@@ -15,11 +15,11 @@ import SwiftUI
     case none, languageSelect, workspacePalette, workspaceCreate, agentPalette, worktreePalette,
       settingsPalette, onboarding, updateChanges, attentionPalette,
       closedAgentsPalette, help, tabAddMenu, harnessModelPalette, harnessApprovalPolicyPalette,
-      harnessSessionsPalette, harnessUsagePopover
+      harnessSessionsPalette, harnessUsagePopover, harnessStashPopover
 
-    /// 外からの入口（メニューバーのピル・ドロップダウン・⌘⌘）が差し替えてはならない画面。言語選択・
-    /// オンボーディング・更新内容は、応えるまで前面に居続ける真のモーダル。ピルやドロップダウンの
-    /// クリックはキー操作と違い、その画面が焦点を握っていても届くので、入口は必ずこれを読む。
+    /// 外からの入口（⌘⌘・メニューバーの権限ヒントなど）が差し替えてはならない画面。言語選択・
+    /// オンボーディング・更新内容は、応えるまで前面に居続ける真のモーダル。画面を差し替えるのではなく閉じる入口は
+    /// `AppShellModel.overlayMustStayOpen` を読む。
     var isModal: Bool {
       switch self {
       case .languageSelect, .onboarding, .updateChanges:
@@ -27,7 +27,7 @@ import SwiftUI
       case .none, .workspacePalette, .workspaceCreate, .agentPalette, .worktreePalette,
         .settingsPalette, .attentionPalette, .closedAgentsPalette, .help, .tabAddMenu,
         .harnessModelPalette, .harnessApprovalPolicyPalette, .harnessSessionsPalette,
-        .harnessUsagePopover:
+        .harnessUsagePopover, .harnessStashPopover:
         false
       }
     }
@@ -39,6 +39,7 @@ import SwiftUI
       case .harnessApprovalPolicyPalette: .approvalPolicy
       case .harnessSessionsPalette: .sessions
       case .harnessUsagePopover: .usage
+      case .harnessStashPopover: .stash
       default: nil
       }
     }
@@ -63,6 +64,10 @@ import SwiftUI
       if overlay != .harnessApprovalPolicyPalette { harnessApprovalPolicyPalette = nil }
       if overlay != .harnessSessionsPalette { harnessSessionsPalette = nil }
       if overlay != .harnessUsagePopover { harnessUsagePopover = nil }
+      if overlay != .harnessStashPopover, let popover = harnessStashPopover {
+        MainActor.assumeIsolated { popover.commitEditing() }
+        harnessStashPopover = nil
+      }
       if overlay.harnessPopoverKind == nil {
         harnessPopoverAnchor = nil
         harnessPopoverFallbackPlacement = .above
@@ -89,6 +94,7 @@ import SwiftUI
   var harnessApprovalPolicyPalette: HarnessApprovalPolicyPaletteModel?
   var harnessSessionsPalette: HarnessSessionsPaletteModel?
   var harnessUsagePopover: HarnessUsagePopoverModel?
+  var harnessStashPopover: HarnessStashPopoverModel?
   /// 開いているハーネスのポップオーバーのアンカー（ウィンドウ座標）。`nil` は未取得（仮置きで描く）。
   var harnessPopoverAnchor: HarnessPopoverAnchorGeometry?
   /// アンカー未取得時の仮置きの配置（提示元の画面に合わせる）。
@@ -100,6 +106,17 @@ import SwiftUI
   init(statusModel: StatusRowModel, content: NSView) {
     self.statusModel = statusModel
     self.content = content
+  }
+
+  /// 前面の画面を外から閉じてはならないか——閉じてはならないのは、応えるまで前面に居る画面（`Overlay.isModal`）が
+  /// 出ている間と、走っている作業の結果を前面の画面が受け取る間。
+  /// メニューバーのクリックはキー操作と違い、その画面が焦点を握っていても届くので、画面を閉じる入口は必ずこれを読む。
+  var overlayMustStayOpen: Bool {
+    switch overlay {
+    case .workspaceCreate: workspaceCreate?.isCloning == true
+    case .worktreePalette: worktreePalette?.isBusy == true
+    default: overlay.isModal
+    }
   }
 
   /// 現在の overlay の入力欄へ focus を再確定する（各モデルの focusToken を進め、描画後に `@FocusState` を
@@ -126,6 +143,7 @@ import SwiftUI
       MainActor.assumeIsolated { harnessApprovalPolicyPalette?.focus() }
     case .harnessSessionsPalette: MainActor.assumeIsolated { harnessSessionsPalette?.focus() }
     case .harnessUsagePopover: MainActor.assumeIsolated { harnessUsagePopover?.focus() }
+    case .harnessStashPopover: MainActor.assumeIsolated { harnessStashPopover?.focus() }
     }
   }
 }
@@ -258,6 +276,12 @@ struct AppShell: View {
         harnessPopover(
           .usage, onDismiss: { popover.onDismiss?() },
           content: { HarnessUsagePopoverCard(model: popover, maxHeight: $0) })
+      }
+    case .harnessStashPopover:
+      if let popover = model.harnessStashPopover {
+        harnessPopover(
+          .stash, onDismiss: { popover.onDismiss?() },
+          content: { HarnessStashPopoverCard(model: popover, maxHeight: $0) })
       }
     }
   }

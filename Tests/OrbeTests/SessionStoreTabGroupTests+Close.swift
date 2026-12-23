@@ -12,8 +12,8 @@ extension SessionStoreTabGroupTests {
     let left = store.current.tabs[0]
 
     guard
-      case .activeTabsChanged = store.removeTab(activeTab(store.current), origin: .gesture)
-    else { return XCTFail("アクティブ workspace のタブを閉じたので描き直す") }
+      case .activeSelectionChanged = store.removeTab(activeTab(store.current), origin: .gesture)
+    else { return XCTFail("選んでいたタブを閉じたので選択が替わる") }
 
     XCTAssertEqual(store.current.selectedTabIndex, 0, "同じ連の左隣")
     XCTAssertTrue(activeTab(store.current) === left)
@@ -25,8 +25,8 @@ extension SessionStoreTabGroupTests {
     let right = store.current.tabs[2]
 
     guard
-      case .activeTabsChanged = store.removeTab(activeTab(store.current), origin: .gesture)
-    else { return XCTFail("アクティブ workspace のタブを閉じたので描き直す") }
+      case .activeSelectionChanged = store.removeTab(activeTab(store.current), origin: .gesture)
+    else { return XCTFail("選んでいたタブを閉じたので選択が替わる") }
 
     XCTAssertEqual(store.current.selectedTabIndex, 1, "index 据え置き＝右隣")
     XCTAssertTrue(activeTab(store.current) === right)
@@ -38,24 +38,10 @@ extension SessionStoreTabGroupTests {
     let right = store.current.tabs[2]
 
     guard
-      case .activeTabsChanged = store.removeTab(activeTab(store.current), origin: .gesture)
-    else { return XCTFail("アクティブ workspace のタブを閉じたので描き直す") }
+      case .activeSelectionChanged = store.removeTab(activeTab(store.current), origin: .gesture)
+    else { return XCTFail("選んでいたタブを閉じたので選択が替わる") }
 
     XCTAssertEqual(store.current.selectedTabIndex, 1)
     XCTAssertTrue(activeTab(store.current) === right, "単独タブは連の規則を持たない")
-  }
-
-  /// アクティブでない連の右端を閉じても active は同じタブを指し続ける（分岐は閉じたのが active のときだけ）。
-  /// 閉じる右端は active より後ろに置く——前に置くと index の繰り上げだけで緑になり、分岐の条件を見ない。
-  func testClosingInactiveRightEndDoesNotMoveFocus() {
-    let store = makeStore(["b", "a", "a"], active: 0)
-    let viewed = activeTab(store.current)
-
-    guard
-      case .activeTabsChanged = store.removeTab(store.current.tabs[2], origin: .gesture)
-    else { return XCTFail("アクティブ workspace のタブを閉じたので描き直す") }
-
-    XCTAssertEqual(store.current.selectedTabIndex, 0)
-    XCTAssertTrue(activeTab(store.current) === viewed, "active は同じタブ")
   }
 }

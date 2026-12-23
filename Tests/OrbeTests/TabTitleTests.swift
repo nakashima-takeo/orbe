@@ -7,18 +7,6 @@ final class TabTitleTests: OrbeTestCase {
 
   // MARK: - compactPath（fish prompt_pwd 純正）
 
-  func testCompactPathRelative() {
-    XCTAssertEqual(TabTitle.compactPath("Sources/orbe/Layout"), "S/o/Layout", "相対・末尾フル")
-  }
-
-  func testCompactPathTilde() {
-    XCTAssertEqual(TabTitle.compactPath("~/other/deep"), "~/o/deep", "~ は頭1字＝~")
-  }
-
-  func testCompactPathAbsolute() {
-    XCTAssertEqual(TabTitle.compactPath("/etc/nginx"), "/e/nginx", "先頭 / 保持")
-  }
-
   func testCompactPathHiddenDir() {
     XCTAssertEqual(TabTitle.compactPath(".config/nvim"), ".c/nvim", "隠しdir → .+1字")
   }

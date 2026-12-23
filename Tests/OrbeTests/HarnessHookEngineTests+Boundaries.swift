@@ -4,28 +4,12 @@ import XCTest
 
 @testable import Orbe
 
-/// `PostToolUse` へ構造化結果と表示用の内容を両方渡すこと、`Stop` は親が子を待たずに止まった時点だけで発火すること、
-/// `allowOnce` の無い自前ツールの許可要求を `Allow all` ではフックなしで自動許可することを守る。
+/// `Stop` は親が子を待たずに止まった時点でだけ発火することと、`allowOnce` の無い自前ツールの許可要求を
+/// `Allow all` ではフックなしで自動許可することを守る。
 ///
-/// 壊れると何が起きるか。codex の読み取り系コマンドでフックがファイル内容を受け取れない。子の報告のたびに `Stop` が
-/// 重複して発火する。`Allow all` の会話が自前ツールの許可確認で止まる。
+/// 壊れると何が起きるか。子の報告のたびに `Stop` が重複して発火する。`Allow all` の会話が自前ツールの許可確認で止まる。
 extension HarnessHookEngineTests {
   private typealias Support = HarnessEngineTestSupport
-
-  func testPostToolUsePassesRawOutputAndDisplayOutputTogether() throws {
-    let provider = StubHarnessContextProvider()
-    provider.hookSource = .fixed(try recordingHooks([.postToolUse]))
-    let hub = try startHub(provider: provider, runner: HarnessHookRunner(), kind: .codex)
-    defer { Support.shutdown(hub) }
-
-    hub.submitHuman(#"!tool-output t1 {"exit_code":0} body log"#)
-    Support.waitForOutcomes(in: hub, atLeast: 1)
-    awaitRecorded(count: 1, "ツール完了 1 件")
-
-    let tool = try XCTUnwrap(recorded(.postToolUse).first)
-    XCTAssertEqual(tool["tool_result"], .object(["exit_code": .int(0)]))
-    XCTAssertEqual(tool["tool_output"], .string("body\nlog"))
-  }
 
   func testStopFiresOnceWhenParentStopsAfterChildReports() throws {
     let provider = StubHarnessContextProvider()

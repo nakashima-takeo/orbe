@@ -123,7 +123,7 @@ do_start() {
     -u GHOSTTY_RESOURCES_DIR -u GHOSTTY_BIN_DIR -u GHOSTTY_SURFACE_ID
     -u GHOSTTY_SHELL_FEATURES -u GHOSTTY_ZSH_ZDOTDIR -u TERMINFO
   )
-  # ORBE_USER_ZDOTDIR は親 GUI（CompletionShim.activate()）が据えたユーザー本来の ZDOTDIR。あれば復元し、
+  # ORBE_USER_ZDOTDIR は親 GUI（CompletionShim）が据えたユーザー本来の ZDOTDIR。あれば復元し、
   # 無くても親 Orbe 内（ORBE_BUNDLE_ID あり）なら親 shim を指す ZDOTDIR を消す。Orbe 外からの起動ではユーザーの値を保つ。
   if [ -n "${ORBE_USER_ZDOTDIR:-}" ]; then
     scrub+=(ZDOTDIR="$ORBE_USER_ZDOTDIR")

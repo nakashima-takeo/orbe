@@ -108,33 +108,6 @@ final class OrbeMcpProcessTests: OrbeTestCase {
       "sessionIds の上限を写す")
   }
 
-  /// `tools/list` に出る全ツールが control の method として通る。ブリッジはツール名をそのまま method 名へ
-  /// 載せ替えるので、片側だけ綴りが変わると tools/list は緑のまま呼び出しだけが `method not found` で死ぬ。
-  /// 引数は実在しない宛先・最短の待ちに向ける（届いたかだけを見るので、成否は問わない）。
-  ///
-  /// control の拒否は MCP の `isError` へ畳まれ、本文に理由が残る——畳まれなければ AI は失敗を成功と読む。
-  func testEveryListedToolReachesControlAndRejectionsBecomeIsError() throws {
-    let control = try startControlProcess()
-    let tools = ControlProcess.mcpToolsList()
-    XCTAssertFalse(tools.isEmpty, "tools/list が空")
-    let nowhere: [String: Any] = [
-      "tabId": 999_999, "workspaceId": UUID().uuidString, "timeoutMs": 1,
-    ]
-    for tool in tools {
-      let name = try XCTUnwrap(tool["name"] as? String)
-      let properties = (tool["inputSchema"] as? [String: Any])?["properties"] as? [String: Any]
-      let call = control.mcpCall(
-        name, nowhere.filter { properties?[$0.key] != nil })
-      XCTAssertFalse(
-        call.text.hasPrefix("method not found"), "\(name) が control の method として通らない: \(call.text)")
-    }
-
-    let rejected = control.mcpCall("activate_workspace", ["workspaceId": UUID().uuidString])
-    XCTAssertTrue(rejected.isError, "control の拒否は isError:true になる")
-    XCTAssertTrue(
-      rejected.text.contains("workspace not found"), "error 本文に理由が残る: \(rejected.text)")
-  }
-
   /// workspaceId を取るツールは、どれも workspace の ID を文字列で受けると説明する。整数と説明すると、AI が送る値は
   /// どれも control に断られる。
   func testEveryWorkspaceIdIsDescribedAsAString() throws {

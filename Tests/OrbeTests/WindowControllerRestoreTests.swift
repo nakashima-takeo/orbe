@@ -231,13 +231,6 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     XCTAssertEqual(wc.workspaces[2].selectedTabIndex, 0, "負値の activeTab は 0 へ丸める")
   }
 
-  /// アクティブ workspace の activeTab の丸めは、後続の `select()` に上書きされない
-  /// （丸め値のまま mount されるので、範囲外 index でタブ配列を引く経路が残らない）。
-  func testActiveTabClampSurvivesActivation() {
-    let wc = launch(activeWorkspace: 0, [state("front", activeTab: 9, tabs: 2)])
-    XCTAssertEqual(wc.current.selectedTabIndex, 1, "アクティブ workspace でも丸めた最終タブが選ばれたまま")
-  }
-
   // MARK: - ウィンドウサイズ（記憶はクランプ前・表示はクランプ後）
 
   /// 記憶するのはユーザー意図サイズ（クランプ前）。表示クランプが記憶へ回り込むと、

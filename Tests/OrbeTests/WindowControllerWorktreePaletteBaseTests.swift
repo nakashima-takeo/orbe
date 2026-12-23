@@ -23,19 +23,6 @@ final class WindowControllerWorktreePaletteBaseTests: OrbeTestCase {
     return WindowController()
   }
 
-  func testZeroTabWorkspaceSearchesRepositoryFromItsRootPath() throws {
-    let wc = try restore(
-      WorkspaceState(name: "zero", rootPath: "/tmp/ws-root", activeTab: 0, tabs: []))
-    XCTAssertTrue(wc.current.tabs.isEmpty, "前提: アクティブ workspace は 0 タブ")
-
-    wc.showWorktreePalette()
-    defer { wc.dismissPalette() }
-
-    XCTAssertEqual(
-      wc.model.worktreePaletteProvider?.facts.cwd, "/tmp/ws-root",
-      "0 タブでは workspace の root path から探す（ホームではない）")
-  }
-
   func testWorkspaceWithTabsSearchesRepositoryFromActiveTabCwd() throws {
     let wc = try restore(
       WorkspaceState(

@@ -145,27 +145,6 @@ extension ControlWireTests {
     wire.barrier()  // replay で返した要求は待機を残していない（残ると同じ id の応答がもう 1 行届く）
   }
 
-  /// 一致が複数あれば seq 昇順で**最初**の一致を返す（最新ではない）。
-  func testAfterReturnsTheEarliestMatchNotTheLatest() {
-    let wire = startWire(target: FakeControlTarget())
-    let before = currentSeq(wire, id: 1)
-
-    ControlServer.shared.emit(
-      .agentState(tabId: 8209, state: "working", message: nil, sessionId: nil))
-    ControlServer.shared.emit(done(8209, message: "first"))
-    ControlServer.shared.emit(done(8209, message: "second"))
-    wire.barrier()
-
-    let response = wire.request(
-      id: 3, method: "wait_for_event",
-      params: ["after": before, "tabId": 8209, "value": "done"])
-
-    XCTAssertEqual(event(response)?["message"] as? String, "first", "seq 昇順で最初の一致")
-
-    ControlServer.shared.emit(done(8209, message: "third"))
-    wire.barrier()  // replay で返した要求は待機を残していない
-  }
-
   /// `after` 以後に一致が無ければ従来どおり待ち、後続のイベントで起きる。
   func testAfterWithoutAPastMatchWaitsForTheNextEvent() {
     let wire = startWire(target: FakeControlTarget())

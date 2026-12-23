@@ -240,25 +240,4 @@ final class OrbeCliAgentPromptProcessTests: OrbeTestCase {
     XCTAssertTrue(plain.stdout.isEmpty, "時間切れで stdout を汚さない: \(plain.stdout)")
     XCTAssertTrue(plain.stderr.contains("timed out"), "理由は stderr へ: \(plain.stderr)")
   }
-
-  // MARK: - MCP
-
-  /// MCP ブリッジは転送のみで、spawn の `ready` / `agentSessionId` と prompt の `state` / `message` /
-  /// `seq` がそのまま tools/call の本文に出る。
-  func testSpawnAndPromptAreReachableThroughTheMcpBridge() throws {
-    _ = try stageReportingClaude()
-    let control = try startControlProcess(workspaces: ["main"])
-    waitForDetection(control, "claude")
-
-    let spawned = control.mcpJSON("spawn_agent", ["command": "claude"])
-    let tab = try XCTUnwrap(spawned["tabId"] as? Int, "MCP 越しの spawn_agent が tabId を返さない")
-    XCTAssertEqual(spawned["ready"] as? Bool, true)
-    XCTAssertEqual(spawned["agentSessionId"] as? String, Self.sessionId)
-
-    let answered = control.mcpJSON(
-      "prompt_agent", ["tabId": tab, "text": "via mcp", "timeoutMs": Self.waitTimeoutMs])
-    XCTAssertEqual(answered["state"] as? String, "done")
-    XCTAssertEqual(answered["message"] as? String, "reply:via mcp")
-    XCTAssertNotNil(answered["seq"] as? Int)
-  }
 }

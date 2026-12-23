@@ -66,25 +66,6 @@ extension EditorDiffTests {
     XCTAssertEqual(removedLines(try engine(diff.newSurface).rows), [0])
   }
 
-  /// 作業ツリー diff は開いた後の作業ツリーの姿に追従する——ファイルを消せば全部の行が削除、戻せば文書との差分、UTF-8 で
-  /// ない中身になれば理由の一文。ほかの変更（未追跡の b.txt）を残し、戻したときに変更が 1 件も無くなって diff が閉じないように
-  /// する。
-  func testAWorkingTreeDiffFollowsTheFileBeingRemovedRestoredAndMadeBinary() throws {
-    try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
-    try repo.write("b.txt", "b\n")
-    let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    waitRows(diff, "変更が出る") { $0.boundaries == [1] }
-    try FileManager.default.removeItem(at: repo.url("a.txt"))
-    waitRows(diff, "消せば全部が削除") { self.removedLines($0) == [0, 1, 2, 3, 4] }
-    XCTAssertNil(diff.document)
-    XCTAssertTrue(repo.git(["checkout", "--", "a.txt"]).isSuccess)
-    waitRows(diff, "戻せば変更なし") { $0.isEmpty }
-    XCTAssertNotNil(diff.document)
-    try Data([0xFF, 0xFE, 0x00, 0x01]).write(to: repo.url("a.txt"))
-    pumpMain(until: { diff.content == .unavailable(.notText) }, "UTF-8 でなくなれば表示できない")
-  }
-
   /// 見せている diff が表示できなくなれば（index の版がバイナリになった）、面は区画の中身から外れ、理由の一文が見える。
   func testADiffThatBecomesUnavailableShowsTheReasonInsteadOfTheSurface() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
@@ -98,26 +79,6 @@ extension EditorDiffTests {
     pumpMain(until: { diff.content == .unavailable(.notText) }, "表示できなくなる")
     XCTAssertEqual(pane.diffNotice, .editorDiffNotText)
     XCTAssertNil(diff.newSurface, "面は区画の中身から外れる")
-  }
-
-  /// 未保存の間にファイルが消えても文書は手放さないが、未保存でなくなれば（undo で戻した）、見せ直した diff は作業ツリーの
-  /// 今の姿（消えた）に戻る。
-  func testADiffCatchesUpWithTheWorkingTreeOnceTheDocumentIsNoLongerUnsaved() throws {
-    let (tab, _) = tab()
-    let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    let responder = document.surface.placeView
-    responder.perform(Selector(("insertText:")), with: "Z")
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    waitRows(diff, "変更が出る") { !$0.isEmpty }
-    try FileManager.default.removeItem(at: repo.url("a.txt"))
-    pumpMain(until: { diff.files.status?.entries["a.txt"]?.unstaged == .deleted }, "消えた")
-    XCTAssertTrue(diff.document === document, "前提: 未保存の間は手放さない")
-
-    tab.group.editor.show(document)
-    try XCTUnwrap(responder.undoManager).undo()
-    pumpMain(until: { !document.isDirty }, "undo で未保存でなくなる")
-    tab.group.editor.selectScreen(.changes)
-    pumpMain(until: { diff.document == nil }, "消えたファイルの diff になる")
   }
 
   /// index が変わってステージ済み diff の新しい側が替わっても（並びの形は同じでも）、面は新しい index の本文を、同じ diff
@@ -199,53 +160,6 @@ extension EditorDiffTests {
       XCTAssertLessThan(after.viewportLines.visible, 100, "前提: 削除行は見えている高さより長い")
       XCTAssertEqual(after.viewportLines.first, 0, "\(mode): 削除行の頭から見え続ける")
       tab.group.editor.closeDiff(on: .changes)
-    }
-  }
-
-  /// インラインのステージ済み diff で削除行の塊の途中を読んでいる間に index が変わって面が作り直されても、同じ HEAD の行
-  /// （読んでいた削除行の同じ段）が上端に残る——行 0 の前の塊でも、`git add` した箇所が読んでいる所より上で index の行の
-  /// 数が変わっても。
-  func testAStagedDiffKeepsTheRowBeingReadInsideTheRemovedLines() throws {
-    let lines = (0..<300).map { "line \($0)" }
-    try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
-    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
-    XCTAssertTrue(repo.git(["commit", "-qm", "long"]).isSuccess)
-    var index = Array(lines[100..<150] + lines[250...])
-    let (tab, _) = tab()
-    let stage = { (text: [String]) in
-      try self.repo.write("long.txt", text.joined(separator: "\n") + "\n")
-      XCTAssertTrue(self.repo.git(["add", "long.txt"]).isSuccess)
-    }
-    try stage(index)
-    let diff = try tab.group.editor.openDiff(id("long.txt", .staged))
-    pumpMain(until: { diff.placement == .placed && diff.newSurface != nil }, "最初の変更区間へ送る")
-    struct Read {
-      let top: RowPosition
-      let change: (inout [String]) -> Void
-      let expected: RowPosition
-      let message: String
-    }
-    let reads = [
-      Read(
-        top: RowPosition(line: 0, offset: -50), change: { $0[20] = "below" },
-        expected: RowPosition(line: 0, offset: -50), message: "行 0 の前の塊"),
-      Read(
-        top: RowPosition(line: 50, offset: -40),
-        change: { $0.insert(contentsOf: ["x", "y", "z"], at: 10) },
-        expected: RowPosition(line: 53, offset: -40), message: "上で 3 行増えた"),
-    ]
-    for read in reads {
-      let (top, expected, message) = (read.top, read.expected, read.message)
-      let before = try engine(diff.newSurface)
-      before.scroll(to: top)
-      before.flush()
-      XCTAssertEqual(before.viewport.top, top, "前提: \(message) の途中を読む")
-      read.change(&index)
-      try stage(index)
-      pumpMain(until: { diff.newSurface !== before && diff.carried == nil }, "\(message): 面が作り直される")
-      let after = try engine(diff.newSurface)
-      after.flush()
-      XCTAssertEqual(after.viewport.top, expected, "\(message): 同じ HEAD の行が上端に残る")
     }
   }
 

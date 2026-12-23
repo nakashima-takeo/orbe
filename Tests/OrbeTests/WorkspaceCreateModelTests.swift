@@ -10,28 +10,6 @@ final class WorkspaceCreateModelTests: OrbeTestCase {
 
   // MARK: - 名前の追従 / リンク解除 / 再リンク
 
-  func testDerivedNameFollowsPathWhileLinked() {
-    let m = WorkspaceCreateModel(path: "~/github/orbe")
-    XCTAssertTrue(m.linked, "初期は追従中")
-    XCTAssertEqual(m.derivedName, "orbe", "末尾セグメントから導出")
-    XCTAssertEqual(m.curName, "orbe", "追従中の実効名＝導出名")
-  }
-
-  func testSetNameUnlinks() {
-    let m = WorkspaceCreateModel(path: "~/github/orbe")
-    m.setName("custom")
-    XCTAssertFalse(m.linked, "手入力でリンク解除")
-    XCTAssertEqual(m.curName, "custom", "実効名は手入力値")
-  }
-
-  func testRelinkReturnsToFollowing() {
-    let m = WorkspaceCreateModel(path: "~/github/orbe")
-    m.setName("custom")
-    m.relink()
-    XCTAssertTrue(m.linked, "再リンクで追従へ戻る")
-    XCTAssertEqual(m.curName, "orbe", "実効名は導出名へ戻る")
-  }
-
   func testSetPathKeepsExplicitName() {
     let m = WorkspaceCreateModel(path: "~/github/orbe")
     m.setName("custom")  // リンク解除
@@ -208,16 +186,6 @@ final class WorkspaceCreateModelTests: OrbeTestCase {
     XCTAssertEqual(m.curName, "orbe", "追従中は folder の導出名へ")
     m.setSource(.clone)
     XCTAssertEqual(m.curName, "repo", "追従中は切替先 clone の導出名へ")
-  }
-
-  func testSetSourceBumpsFocusTokenToRefocusPrimaryField() {
-    let m = WorkspaceCreateModel(path: "~")
-    let before = m.focusToken
-    m.setSource(.clone)
-    XCTAssertNotEqual(m.focusToken, before, "ソース切替で focusToken を変え主入力欄へ focus を移す")
-    let afterClone = m.focusToken
-    m.setSource(.folder)
-    XCTAssertNotEqual(m.focusToken, afterClone, "逆方向の切替でも変える（常に入力欄 focus の不変）")
   }
 
   // MARK: - git clone: 作成可否

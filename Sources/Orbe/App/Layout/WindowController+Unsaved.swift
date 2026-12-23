@@ -5,7 +5,7 @@ import OrbeEditorCore
 /// 2 入口が sheet で共有し、終了の関門（`AppDelegate`）は集める側だけを使ってモーダルで確認する。
 /// 解決の規則は `UnsavedGate`。
 extension WindowController {
-  /// 全 workspace の全連で、閉じれば失われる文書（未保存の列）。終了の関門が読む。
+  /// 全 workspace の全連で、閉じれば失われる文書（未保存の列）。終了の関門と、worktree の掃除の使用中の判定が読む。
   func unsavedDocuments() -> [EditorDocument] {
     workspaces.flatMap { $0.groups.flatMap { $0.unsavedDocuments() } }
   }

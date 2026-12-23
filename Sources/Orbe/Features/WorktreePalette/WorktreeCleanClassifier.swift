@@ -22,12 +22,13 @@ enum WorktreeCleanClassifier {
     /// 行の判断に要る実測（status・取り込み判定・停止中の操作）の着地をまだ待っている path（未発行を
     /// 含む）。この行は「必要な事実が揃っていない」ので選べない。
     var probingPaths: Set<String> = []
-    var tabs: [TabOccupancy] = []
+    var occupancies: [WorktreeOccupancy] = []
   }
 
   /// 各レーンから届いた事実を 1 worktree ぶんずつ突き合わせて行に落とす（レーンをまたぐ組み立ての SSOT）。
   static func rows(_ input: Input) -> [CleanRow] {
-    let occupancy = occupancies(worktreePaths: input.worktrees.map(\.path), tabs: input.tabs)
+    let occupancy = occupancies(
+      worktreePaths: input.worktrees.map(\.path), from: input.occupancies)
     let branchByName = Dictionary(
       input.localBranches.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
     return classify(
@@ -315,13 +316,14 @@ enum WorktreeCleanClassifier {
   private static func axisC(_ f: WorktreeCleanFacts) -> [CleanChip] {
     var out: [CleanChip] = []
     if f.lockReason != nil { out.append(.locked) }
-    // main worktree は常に削除不可という 1 つの事実で言い切る（タブの有無を重ねて言わない）。
+    // main worktree は常に削除不可という 1 つの事実で言い切る（占有を重ねて言わない）。
     if f.isMain { return out + [.mainWorktree] }
-    guard let occupancy = f.occupancy else { return out }
-    switch occupancy.agentState {
-    case "working": out.append(.agentWorking)
-    case "waiting": out.append(.agentWaiting)
-    default: out.append(.tabOpen)
+    switch f.occupancy {
+    case .tab(cwd: _, agentState: "working"): out.append(.agentWorking)
+    case .tab(cwd: _, agentState: "waiting"): out.append(.agentWaiting)
+    case .tab: out.append(.tabOpen)
+    case .unsavedDocument: out.append(.unsavedDocument)
+    case nil: break
     }
     return out
   }
@@ -337,14 +339,14 @@ enum WorktreeCleanClassifier {
     return path.hasPrefix(home) ? "~" + path.dropFirst(home.count) : path
   }
 
-  // MARK: - タブ占有の帰属
+  // MARK: - 占有
 
-  /// タブ群を worktree のパスへ帰属させる（規則は `WorktreeTabAssignment`）。同じ worktree に複数のタブが
-  /// 居たら `AgentRollup.priorityOrder` で状態を 1 つに畳む。
-  static func occupancies(worktreePaths: [String], tabs: [TabOccupancy])
-    -> [String: TabOccupancy]
+  /// worktree のパス → 中にある占有（規則は `WorktreeTabAssignment.contained`）。1 つの worktree に複数あれば
+  /// `WorktreeTabAssignment.foremost` で代表を 1 つ選ぶ。
+  static func occupancies(worktreePaths: [String], from all: [WorktreeOccupancy])
+    -> [String: WorktreeOccupancy]
   {
-    WorktreeTabAssignment.assign(tabs, cwd: \.cwd, to: worktreePaths)
+    WorktreeTabAssignment.contained(all, path: \.path, in: worktreePaths)
       .compactMapValues { WorktreeTabAssignment.foremost($0, state: \.agentState) }
   }
 }

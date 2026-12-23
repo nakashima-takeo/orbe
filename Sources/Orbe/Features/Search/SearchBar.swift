@@ -7,7 +7,7 @@ import SwiftUI
 ///
 /// 中身は `SearchField`（純 SwiftUI）＋ `SearchBarModel`。入力欄は SwiftUI の `TextField`。次へ＝`onSubmit`（IME 確定の
 /// Enter では発火しない）、前へ＝Shift+Return を `onKeyPress` で限定捕捉、閉じる＝Esc。focus は `@FocusState`＋model の
-/// トークン。
+/// 要求。
 final class SearchBar: SurfaceFrontView<SearchField> {
   /// 検索バー本体の固定幅（入力欄固定幅＋左右パディング）。
   static let barWidth: CGFloat = SearchField.fieldWidth + Theme.Space.step * 2
@@ -33,10 +33,23 @@ final class SearchBar: SurfaceFrontView<SearchField> {
   }
   required init?(coder: NSCoder) { fatalError("not supported") }
 
-  /// 入力欄を first responder にする。トークンを進めて SwiftUI 側の `@FocusState` を立てる
-  /// （`SurfaceView` は addSubview 直後にこれを呼ぶ。SwiftUI が描画後に focus を確定する）。
+  /// 入力欄を first responder にするよう、1 回だけ求める（SwiftUI が描画後に focus を確定する）。
   func focusField() {
-    model.focusToken &+= 1
+    model.focusRequested = true
+  }
+
+  /// 入力欄がフォーカスを持っていれば、今のキャレットの位置へフォーカスを戻す処理を返す。端末の面を別の器へ移す側が、
+  /// 移す前に取り、移した後に呼ぶ。面が窓から外れると欄はフォーカスを失い、入れ直しただけでは全選択になって、次の文字が
+  /// それまでの入力を置き換える。
+  func fieldFocusRestorer() -> (() -> Void)? {
+    guard let editor = window?.firstResponder as? NSTextView, editor.isDescendant(of: self),
+      let field = editor.delegate as? NSTextField
+    else { return nil }
+    let selection = editor.selectedRange()
+    return {
+      field.window?.makeFirstResponder(field)
+      field.currentEditor()?.selectedRange = selection
+    }
   }
 
   /// ヒット件数表示を更新する（→ `SearchBarModel.updateCount`）。
@@ -62,8 +75,8 @@ final class SearchBar: SurfaceFrontView<SearchField> {
   var showsUnknownPosition = false
   /// 一致なし（danger 色）か。
   var countIsNoMatch: Bool { matchTotal == 0 }
-  /// 端末のバーの `focusField()` が進める focus トリガ。SwiftUI が監視して `@FocusState` を立てる。
-  var focusToken = 0
+  /// 端末のバーの `focusField()` が立てる、入力欄へフォーカスを入れる要求（その場の 1 回きり。欄が当てて消す）。
+  var focusRequested = false
 
   var onNeedleChange: ((String) -> Void)?
   var onNext: (() -> Void)?
@@ -175,7 +188,12 @@ struct SearchField: View {
     )
     .onChange(of: isFocused) { model.focused = isFocused }
     .onChange(of: model.needle) { model.onNeedleChange?(model.needle) }
-    .onChange(of: model.focusToken, initial: true) { isFocused = true }
+    // `initial` は、端末の面が別の器や窓へ載り直すたびに走る。当てた要求を消し、載り直しではフォーカスを取らない。
+    .onChange(of: model.focusRequested, initial: true) {
+      guard model.focusRequested else { return }
+      model.focusRequested = false
+      isFocused = true
+    }
   }
 }
 

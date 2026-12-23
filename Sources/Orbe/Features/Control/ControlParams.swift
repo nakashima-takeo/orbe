@@ -12,6 +12,8 @@ indirect enum ControlParamType: Equatable {
   /// workspace の ID（`Workspace.id` の UUID の文字列。大文字小文字を問わない）。省略は動詞の既定の workspace を指すので、
   /// 型違いを省略と読むと別の workspace を触る。今の workspace に解くのは target の側（無ければ -32004）。
   case workspaceId
+  /// 絶対パスの文字列。相対パスの基準（呼び出し元の cwd）は要求に載らないので、相対パスと `~` 始まりは拒否する。
+  case absolutePath
   /// JSON の値なら何でも（値の検証は受け手が持つ）。
   case any
   /// `null` で外せる値。鍵が無いのは省略で、`null` とは別。
@@ -114,6 +116,21 @@ struct ControlParams {
   }
   func optionalWorkspaceId() throws(ControlError) -> UUID? {
     try read(Self.workspaceKey, .workspaceId, Self.asWorkspaceId)
+  }
+
+  func absolutePath(_ key: String) throws(ControlError) -> String {
+    try required(key, optionalAbsolutePath(key))
+  }
+  func optionalAbsolutePath(_ key: String) throws(ControlError) -> String? {
+    guard let path = try read(key, .absolutePath, { $0 as? String }) else { return nil }
+    guard Self.isAbsolutePath(path) else { throw invalid(key, "must be an absolute path") }
+    return path
+  }
+
+  /// `/` で始まり、制御文字（U+0000〜U+001F・U+007F）を含まない。ファイルシステムには触れない。
+  private static func isAbsolutePath(_ text: String) -> Bool {
+    text.utf8.first == 0x2F
+      && !text.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
   }
 
   private func required<T>(_ key: String, _ value: T?) throws(ControlError) -> T {

@@ -5,22 +5,10 @@ import XCTest
 
 /// 実 git のリポジトリの足場（`GitFixtureTemplate` と、それを複製する `TempGitRepo`）の契約。
 ///
-/// 壊れると何が起きるか: 生成で起動する git が増えて、足場を複製に替えた分の短縮が黙って消える。複製が、index と作業ツリーの
-/// 食い違ったまま始まり、git で組んだ直後とは違う状態でテストが走る。素の `git status` が index を書き換えるかどうかが
-/// テストの実行の順序と時刻で変わり、ファイル監視に届く通知の数が揺れる。あるテストの書き込みがテンプレートに残り、
-/// 後のテストが別の中身のリポジトリを受け取る。
+/// 壊れると何が起きるか: 複製が、index と作業ツリーの食い違ったまま始まり、git で組んだ直後とは違う状態でテストが走る。
+/// 素の `git status` が index を書き換えるかどうかがテストの実行の順序と時刻で変わり、ファイル監視に届く通知の数が揺れる。
+/// あるテストの書き込みがテンプレートに残り、後のテストが別の中身のリポジトリを受け取る。
 final class GitFixtureTemplateTests: OrbeTestCase {
-  /// テンプレートが在れば、基本形の生成で起動する git は index を合わせる 1 回だけで、初回コミット前の形では 0 回。
-  /// 起動は git 自身の記録（`GIT_TRACE2`）で数える。基本形で 1 回と数えられることが、記録が効いている証拠になる。
-  func testCreatingATempGitRepoLaunchesOneGitAndNoneBeforeTheFirstCommit() throws {
-    _ = try TempGitRepo()
-    _ = try TempGitRepo(initialCommit: false)
-
-    XCTAssertEqual(try gitLaunches { _ = try TempGitRepo() }, 1, "基本形は index を合わせる 1 回")
-    XCTAssertEqual(
-      try gitLaunches { _ = try TempGitRepo(initialCommit: false) }, 0, "追跡ファイルが無いので合わせない")
-  }
-
   /// 複製は、作られた時刻に依らず同じ状態で始まる: index が覚えているファイルの情報が複製の作業ツリーと一致し
   /// （`git diff-files` は index を読み直さずに比べるので、食い違えば追跡ファイルを出力する）、素の `git status` が
   /// `.git/index` を書き換えない。確かめるのは、racy git の窓がいちばん効く場合: テンプレートを作った直後の複製で、
@@ -98,33 +86,9 @@ final class GitFixtureTemplateTests: OrbeTestCase {
       "複製の中の origin に届く")
   }
 
-  /// `TempGitRepo` はテストの作業ディレクトリの下に置かれる（テストの終わりに消え、次のテストへ残らない）。
-  func testTempGitRepoLivesUnderTheTestsWorkingDirectory() throws {
-    let repo = try TempGitRepo()
-
-    XCTAssertTrue(
-      repo.dir.standardizedFileURL.path.hasPrefix(
-        TestScratch.caseDir.standardizedFileURL.path + "/"),
-      "\(repo.dir.path) が \(TestScratch.caseDir.path) の下に無い")
-  }
-
   // MARK: - ヘルパ
 
   private static let identity = ["-c", "user.email=t@example.com", "-c", "user.name=t"]
-
-  /// `body` の間に起動された git の数。`GIT_TRACE2` を作業ディレクトリの中のファイルへ向け、git が起動のたびに書く
-  /// `start` の行を数える。`GIT_TRACE2` は終わりに元へ戻す。
-  private func gitLaunches(_ body: () throws -> Void) throws -> Int {
-    let trace = TestScratch.caseDir.appendingPathComponent("trace2-\(UUID().uuidString)")
-    let previous = ProcessInfo.processInfo.environment["GIT_TRACE2"]
-    setenv("GIT_TRACE2", trace.path, 1)
-    defer {
-      if let previous { setenv("GIT_TRACE2", previous, 1) } else { unsetenv("GIT_TRACE2") }
-    }
-    try body()
-    let lines = ((try? String(contentsOf: trace, encoding: .utf8)) ?? "").split(separator: "\n")
-    return lines.filter { $0.split(separator: " ").dropFirst(2).first == "start" }.count
-  }
 
   /// index の中身と実体（git は書き換えるとき、別のファイルを作って置き換える）。
   private func indexFile(_ url: URL) throws -> IndexFile {

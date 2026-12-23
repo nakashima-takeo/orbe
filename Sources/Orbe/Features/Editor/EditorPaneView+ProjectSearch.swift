@@ -32,7 +32,7 @@ extension EditorPaneView {
     showsSearchPanel && focusIsInSidebar && projectSearch.focusedArea != nil
   }
 
-  /// ⌘⇧F の種——押した時点の焦点がテキスト面で、選択が 1 行以内の非空ならその文字列、ファイル内検索の欄ならその
+  /// ⌘⇧F の種——押した時点の焦点が本体（コード表示か整形表示）で、選択が 1 行以内の非空ならその文字列、ファイル内検索の欄ならその
   /// 検索語。焦点が既に検索パネルにあれば種なし（キャレットの語は使わない。VS Code の `seedWithNearestWord` の既定）。
   /// 選択がプロジェクト検索の置いた選択のままでも種なし（結果を見て回った後の ⌘⇧F で、一致の字を検索語に入れて検索し直さない）。
   func projectSearchSeed() -> String? {
@@ -47,8 +47,11 @@ extension EditorPaneView {
       let text = document.text.substring(selection)
       return text.contains(where: \.isNewline) ? nil : text
     }
-    if findField.isFocused, !search.needle.isEmpty {
-      return search.needle
+    if let rendered, responder === focusTarget {
+      return rendered.selectedText.isEmpty ? nil : rendered.selectedText
+    }
+    if findField.isFocused, let needle = findField.model?.needle, !needle.isEmpty {
+      return needle
     }
     return nil
   }
@@ -68,7 +71,7 @@ extension EditorPaneView {
     sidebar.setOpen(true)
   }
 
-  /// 一致を `opening` の開き方で開く——文書を開いて Files の画面で見せてから、一致を選択に置き、その行を中央へ（見えていても送る。
+  /// 一致を `opening` の開き方で開く——文書をコード表示で開いて Files の画面で見せてから、一致を選択に置き、その行を中央へ（見えていても送る。
   /// VS Code と同じ）、横に隠れていれば寄せる。本文へ焦点を移す開き方でなければ焦点に触らない（クリックでは列が押下で
   /// 焦点を取っていて、遅れて走るキーの開きは、その間に人が移した焦点を奪わない）。
   func openProjectMatch(_ id: ProjectSearch.RowID, _ opening: ProjectSearch.Opening) {
@@ -77,7 +80,7 @@ extension EditorPaneView {
       .appendingPathComponent(id.path)
     let document: EditorDocument
     do {
-      document = try group.editor.open(url, as: opening.mode)
+      document = try group.editor.open(url, as: opening.mode, form: .code)
     } catch {
       NSSound.beep()
       return

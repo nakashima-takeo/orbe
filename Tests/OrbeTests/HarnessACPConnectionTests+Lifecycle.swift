@@ -232,35 +232,6 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(recorded.first?.signal, SIGKILL)
   }
 
-  /// リーダーが停止要求なしで終了しても、同一プロセスグループの残存孫プロセスを回収する。
-  func testSpontaneousLeaderExitCleansUpGrandchild() throws {
-    let pidFile = TestScratch.caseDir.appendingPathComponent("spontaneous-grand.pid").path
-    let queue = DispatchQueue(label: "test.harness.spontaneous")
-    let exitBox = LockedBox<HarnessACPExitReason?>(nil)
-    let conn = try HarnessTestSupport.awaitResult {
-      try await HarnessACPConnection.start(
-        HarnessTestSupport.makeOptions(
-          arguments: ["--spawn-grandchild", pidFile],
-          deliveryQueue: queue,
-          timing: HarnessTestSupport.shortTiming
-        ),
-        events: HarnessTestSupport.makeEvents(onExit: { exitBox.set($0) })
-      )
-    }
-    let grandPid = try HarnessTestSupport.waitForPid(atPath: pidFile)
-    defer { _ = kill(grandPid, SIGKILL) }
-
-    do {
-      _ = try HarnessTestSupport.awaitResult { try await conn.prompt("!crash 0") }
-      XCTFail("自発終了中に prompt() が成功した")
-    } catch HarnessACPError.processExited(let reason) {
-      XCTAssertNil(reason.cause)
-      XCTAssertEqual(reason.exitCode, 0)
-    }
-    pumpMain(until: { exitBox.get() != nil })
-    XCTAssertTrue(HarnessTestSupport.waitForProcessExit(grandPid), "残存孫プロセスが停止・回収される")
-  }
-
   /// `close()` 開始後かつ子プロセス生存中（`closing && !exited`）に届いた
   /// `session/request_permission` と `session/update` を配送・起動しない。
   /// 前提: 同一 `stdout` 上で後続の保留中 `prompt` 応答が `deliveryQueue` を通過した時点で

@@ -52,37 +52,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertNotEqual(readmeSurface.selectedRange, before, "矢印キーがジャンプ先の本文で効く")
   }
 
-  /// 先頭以外のファイルのスレッドへ飛ぶと `keySurface` がジャンプ先の面へ移り、`c` キーがジャンプ先ファイルへコメント欄を開く。
-  func testRevealToNonFirstFileMovesKeySurfaceAndCommentKeyTargetsDestination() throws {
-    let hooks = try key("src/agent/StateHooks.swift")
-    let readme = try key("README.md")
-    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
-    list.followMarks { _ in false }
-    pumpMain(
-      until: { self.list.diff(of: hooks)?.content == .ready }, "前提: 先頭ファイルが用意済み")
-    let hooksSurface = try XCTUnwrap(list.diff(of: hooks)?.newSurface)
-    scene.pane.focusDiff(hooksSurface)
-    XCTAssertTrue(stack.keySurface === hooksSurface, "前提: 先頭ファイルがキー行き先")
-
-    let overview = try XCTUnwrap(list.lead as? PrOverviewZone)
-    overview.zone(.pressed(PrOverviewControl.show("T_ren")))
-    pumpMain(
-      until: {
-        self.list.diff(of: readme)?.comments?.zone(thread: "T_ren")?.isHighlighted == true
-          && self.list.diff(of: readme)?.comments?.isSettled == true
-          && self.list.stack.keySurface === self.list.diff(of: readme)?.newSurface
-      }, "ジャンプ先 README.md がキー行き先になりコメント層も揃う")
-
-    let readmeDiff = try XCTUnwrap(list.diff(of: readme))
-    let readmeSurface = try XCTUnwrap(readmeDiff.newSurface)
-    let text = try XCTUnwrap(readmeDiff.newRevision?.text ?? readmeDiff.document?.text)
-    XCTAssertEqual(list.keySection, readme)
-    readmeSurface.selectedRange = NSRange(location: text.lineStart(0), length: 0)
-    XCTAssertTrue(scene.pane.handleCommentKey(.key("c", [])), "ジャンプ先の行で c が効く")
-    XCTAssertNotNil(readmeDiff.comments?.draft(at: .at(.new, 0)), "ジャンプ先ファイルに欄が開く")
-    XCTAssertNil(list.diff(of: hooks)?.comments?.draft(at: .at(.new, 0)), "先頭ファイルには開かない")
-  }
-
   /// 別ファイルの返信欄に入力中の状態から他ファイルのスレッドへ飛ぶと、元の返信欄の主が直ちに外れ、打鍵が元の返信欄へ入らない。
   func testRevealWhileTypingInAnotherFileReplyFieldDropsFieldFocus() throws {
     let hooks = try key("src/agent/StateHooks.swift")
@@ -235,36 +204,6 @@ extension EditorDiffListPullRequestTests {
       hooksDiff.comments?.draft(at: .at(.new, 11)), "後続のロード完了で空のコメント欄が強制閉鎖されない")
     XCTAssertTrue(draft.composer.isPrimary, "開いたコメント欄の主が奪われない")
     XCTAssertTrue(stack.keySurface === hooksSurface, "キーの行き先も元区画に留まる")
-  }
-
-  /// `.instant` による置けないスレッド失敗でも `onRevealFail` → `revealDidFail` の後処理（`revealing` 解消と宛先面への
-  /// `keySurface` 移動）が働く。
-  func testInstantRevealFailureStillSettlesKeySurfaceAndClearsRevealing() throws {
-    let hooks = try key("src/agent/StateHooks.swift")
-    let readme = try key("README.md")
-    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
-    list.followMarks { _ in false }
-    pumpMain(
-      until: {
-        self.list.diff(of: hooks)?.content == .ready
-          && self.list.diff(of: hooks)?.comments?.isSettled == true
-      }, "前提: 先頭ファイル StateHooks.swift が用意済み")
-    let hooksSurface = try XCTUnwrap(list.diff(of: hooks)?.newSurface)
-
-    list.stack.scroll(toSection: AnyHashable(readme), motion: .instant)
-    stack.place.flush()
-    pumpMain(
-      until: {
-        self.list.diff(of: readme)?.content == .ready
-          && self.list.diff(of: readme)?.comments?.isSettled == true
-      }, "前提: README.md が用意済み")
-    let readmeSurface = try XCTUnwrap(list.diff(of: readme)?.newSurface)
-    stack.keySurface = hooksSurface
-    XCTAssertEqual(list.keySection, hooks, "前提: 元のキー行き先は StateHooks.swift")
-    list.reveal(.thread("T_gone", comment: "C_gone"), in: readme, motion: .instant)
-    XCTAssertNil(list.revealing, ".instant 失敗でも revealing が解消される")
-    XCTAssertTrue(stack.keySurface === readmeSurface, ".instant 失敗でも宛先区画の面へ keySurface が移る")
-    XCTAssertEqual(list.keySection, readme)
   }
 
   private func selectOverviewTitle(_ overview: PrOverviewZone, in stack: MetalSurfaceStack) {

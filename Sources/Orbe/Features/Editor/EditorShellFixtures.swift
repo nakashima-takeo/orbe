@@ -275,7 +275,7 @@
           }
           .editorBarPart(grows: .itemWide)
           if file.isPreview {
-            EditorTag(text: "プレビュー")
+            EditorTag(text: "プレビュー").editorBarPart(drops: .chip)
             EditorTextButton(title: "開いたままにする", style: .filled) {}
           }
           EditorBarFindField(model: field ?? findModel("isEditorOpen", selected: 2, total: 3))

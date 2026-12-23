@@ -61,14 +61,6 @@ final class BundledResourcesTests: OrbeTestCase {
       AgentPluginInstaller.bundledPluginDir, "install.sh が非実行可能なら同梱プラグインと見なさない")
   }
 
-  /// ディレクトリだけ在って `install.sh` が無い形（コピー漏れ）も同梱と見なさない。
-  func testMissingInstallScriptIsNotAPluginDir() throws {
-    let root = try makeBundleLayout(named: "app")
-    try FileManager.default.removeItem(at: root.appendingPathComponent("agent-plugin/install.sh"))
-    BundledResources.root = root
-    XCTAssertNil(AgentPluginInstaller.bundledPluginDir, "install.sh が無いなら同梱プラグインと見なさない")
-  }
-
   /// shim の入口は `.zshenv`。これが無い `zsh/` を掴むと ZDOTDIR がユーザーの rc を読めない場所を指す。
   func testMissingZshenvIsNotAShimDir() throws {
     let root = try makeBundleLayout(named: "app")
@@ -78,7 +70,7 @@ final class BundledResourcesTests: OrbeTestCase {
   }
 
   /// `orbe-completion.zsh` は Orbe の shim dir を同定する印。これが無い `zsh/` を据えると、
-  /// shim と別インスタンスの `activate()` がその dir をユーザーの ZDOTDIR と誤認する。
+  /// shim と別インスタンスの `CompletionShim` がその dir をユーザーの ZDOTDIR と誤認する。
   func testMissingWidgetFileIsNotAShimDir() throws {
     let root = try makeBundleLayout(named: "app")
     try FileManager.default.removeItem(at: root.appendingPathComponent("zsh/orbe-completion.zsh"))

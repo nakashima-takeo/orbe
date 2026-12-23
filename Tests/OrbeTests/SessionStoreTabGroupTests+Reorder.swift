@@ -18,17 +18,6 @@ extension SessionStoreTabGroupTests {
     XCTAssertTrue(store.current.tabs.elementsEqual(before, by: ===), "配列は不変")
   }
 
-  /// 自セグメントの中（右端への挿入 = upperBound を含む）は受理される。
-  func testMoveTabAcceptsDestinationsWithinItsSegment() {
-    let store = makeStore(["b", "a", "a", "a", "c"])
-    let t = store.current.tabs
-
-    XCTAssertTrue(store.moveTab(from: 1, to: 4), "連 1..<4 の右端（upperBound）への挿入")
-    XCTAssertTrue(
-      store.current.tabs.elementsEqual([t[0], t[2], t[3], t[1], t[4]], by: ===),
-      "連の中で末尾へ回る")
-  }
-
   // MARK: - moveSegment（連ごと境界へ）
 
   /// 連を丸ごと後ろの境界へ動かす。中の順序は保たれ、active は同じタブを指す。

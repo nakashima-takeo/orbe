@@ -116,6 +116,7 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
 
   /// `HarnessTabBody` は同一状態内の問い合わせ継続（`waiting → waiting`）で `stateChangedAt` を据え置き、`consumeDoneState()` の
   /// `done → idle` でも時刻を据え置き、`.fatal` による投影消去（`clear`）を最大 1 回だけ通知する。
+  /// 問い合わせが解消した後の `requestFocusInquiry` は保留を残さない。
   func testHarnessTabBodyPreservesTimestampOnSameStateAndDoneConsumeAndClearsOnceOnFatal() throws {
     let registry = HarnessHubRegistry()
     defer { Support.shutdownAll(registry) }
@@ -168,6 +169,8 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
     XCTAssertEqual(
       body.projectedStatus?.stateChangedAt, doneAt,
       "consumeDoneState() による done → idle は stateChangedAt を据え置く")
+    body.requestFocusInquiry(preferredSessionId: secondInq.sessionId)
+    XCTAssertNil(body.pendingFocusInquirySessionId, "問い合わせ待ちでないタブでは保留を残さない")
 
     // .fatal で投影消去（clear）が最大 1 回だけ通知される。
     hub.submitHuman("!crash 1 fatal-boom")

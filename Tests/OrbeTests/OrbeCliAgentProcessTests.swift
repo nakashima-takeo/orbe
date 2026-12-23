@@ -209,29 +209,35 @@ final class OrbeCliAgentProcessTests: OrbeTestCase {
       "空文字の prompt で入力の席が組まれている: \(emptyText)")
   }
 
-  /// `orb agent resume` が resume 形の起動コマンド（`codex resume <id>`）で、`--dir` に渡した場所に agent を起こす。場所の指定が
-  /// 落ちると、再開した会話が workspace の基点で動き、別のフォルダを編集する。
-  func testAgentResumeLaunchesTheResumeCommandInTheGivenDirectory() throws {
-    let dir = TestScratch.caseDir.appendingPathComponent("resume-dir", isDirectory: true)
+  /// `orb agent spawn` と `orb agent resume` は、`--dir` に渡した相対パスを呼び出した場所から解決し、そこで agent を起こす。
+  /// 場所の指定が落ちると、agent が workspace の基点で動き、別のフォルダを編集する。resume は resume 形の起動コマンド
+  /// （`codex resume <id>`）で起こす。
+  func testAgentSpawnAndResumeLaunchInTheGivenDirectory() throws {
+    let dir = TestScratch.caseDir.appendingPathComponent("launch-dir", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    try "RESUMED_HERE\n".write(
+    try "LAUNCHED_HERE\n".write(
       to: dir.appendingPathComponent("here"), atomically: true, encoding: .utf8)
     // 偽 agent は `here` を起動した場所からの相対パスで読むので、指定した場所で動いたときだけ中身が画面に出る。
     let fake = try stageFakeAgent("codex", body: "cat here; exec /bin/cat")
     let control = try startControlProcess(workspaces: ["main"])
     waitForDetection(control, "codex")
+    func launch(_ args: [String]) throws -> Int {
+      let launched = control.orbJSON(
+        ["agent"] + args + ["--dir", "launch-dir"], cwd: TestScratch.caseDir.path)
+      XCTAssertEqual((launched["agent"] as? [String: Any])?["command"] as? String, "codex")
+      XCTAssertNil(launched["sessionId"], "渡した sessionId を反響しない")
+      return try XCTUnwrap(launched["tabId"] as? Int, "\(args) が tabId を返さない")
+    }
+
+    waitForTabText(control, tab: try launch(["spawn", "codex"]), contains: "LAUNCHED_HERE")
 
     let sessionId = UUID().uuidString
-    let resumed = control.orbJSON(["agent", "resume", "codex", sessionId, "--dir", dir.path])
-    let tab = try XCTUnwrap(resumed["tabId"] as? Int, "resume_agent が tabId を返さない")
-    XCTAssertEqual((resumed["agent"] as? [String: Any])?["command"] as? String, "codex")
-    XCTAssertNil(resumed["sessionId"], "渡した sessionId を反響しない")
-
-    let text = waitForTabText(control, tab: tab, contains: fake.marker)
+    let resumed = try launch(["resume", "codex", sessionId])
+    let text = waitForTabText(control, tab: resumed, contains: fake.marker)
     XCTAssertTrue(
       text.contains("resume \(sessionId)"),
       "resume の引数が agent へ渡っていない（素の起動に化けている）: \(text)")
-    waitForTabText(control, tab: tab, contains: "RESUMED_HERE")
+    waitForTabText(control, tab: resumed, contains: "LAUNCHED_HERE")
   }
 
   /// その会話が生きているタブで既に開いていれば、新しく起こさずそのタブを返す（同じ会話を 2 本動かさない）。

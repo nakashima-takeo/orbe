@@ -5,8 +5,8 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 文書とディスク・baseline——外で書き換えられたファイルの差し替えと印、⌘S の失敗と force、ハンクの追従。
-/// 壊れると外部の編集が古いまま見える、⌘S がエージェントの編集を黙って潰す、ガターの差分が違う行に出る。
+/// 文書とディスク——外で書き換えられたファイルの差し替えと印、⌘S の失敗と force。
+/// 壊れると外部の編集が反映されず古い内容が見える、⌘S がエージェントの編集を黙って上書きする。
 @MainActor
 final class EditorDocumentDiskTests: XCTestCase {
   private let registry = LanguageRegistry(queriesRoot: Queries.root)
@@ -84,21 +84,6 @@ final class EditorDocumentDiskTests: XCTestCase {
     XCTAssertFalse(document.isDiskChanged)
     XCTAssertFalse(document.isDirty)
     XCTAssertEqual(diskChanges, [true, false])
-  }
-
-  /// 編集を戻して未保存が解けた文書は、外の書き換えに本文が差し替わり、印は立たない。
-  func testARevertedDocumentTakesTheExternalChange() throws {
-    let url = try temp("g.txt", "old\n")
-    let (document, surface) = try open(url)
-    surface.replace(NSRange(location: 0, length: 0), with: "x")
-    surface.replace(NSRange(location: 0, length: 1), with: "")
-    XCTAssertTrue(document.waitUntilCaughtUp())
-
-    try Data("new\n".utf8).write(to: url)
-    document.reconcileWithDisk()
-    XCTAssertEqual(surface.text, "new\n")
-    XCTAssertFalse(document.isDiskChanged)
-    XCTAssertFalse(document.isDirty)
   }
 
   /// 印が立った未保存の文書を保存時の本文まで戻すと、未保存が解けた時点で照合し直し、外の内容に差し替わる——印が立って
@@ -251,42 +236,6 @@ final class EditorDocumentDiskTests: XCTestCase {
     XCTAssertFalse(plainDocument.isDiskChanged, "BOM だけの変化も受け入れる（本文は同じ）")
     try plainDocument.save()
     XCTAssertEqual(try Data(contentsOf: plain), bom + Data("hi\n".utf8), "外のツールが足した BOM に倣う")
-  }
-
-  // MARK: - ハンク
-
-  /// baseline を置くと裏で行差分を取ってハンクが届き、行の印として面へ押す。編集の直後は、前のハンクを編集でずらした
-  /// もの（足した行が区間に入り、後ろの区間は増えた行の数だけずれる）を出し、裏の結果が届くと置き換わる。baseline を外せば即時に空で、空の印を押す。
-  func testHunksFollowTheBaselineAndEditsThroughTheBackground() throws {
-    let (document, surface) = try open(try temp("e.txt", "a\nb\nc\n"))
-    XCTAssertEqual(document.hunks, [])
-    let pushes = surface.lineMarkPushes
-
-    document.baseline = "a\nc\n"
-    XCTAssertTrue(document.waitUntilCaughtUp())
-    XCTAssertEqual(document.hunks, [LineHunk(oldStart: 1, oldCount: 0, newStart: 2, newCount: 1)])
-    XCTAssertEqual(surface.lineMarkPushes, pushes + 1)
-
-    surface.replace(NSRange(location: 0, length: 0), with: "z\n")
-    XCTAssertEqual(
-      document.hunks,
-      [
-        LineHunk(oldStart: 0, oldCount: 0, newStart: 1, newCount: 1),
-        LineHunk(oldStart: 1, oldCount: 0, newStart: 3, newCount: 1),
-      ], "編集の直後は、足した行が区間に入り、後ろの区間がずれる")
-    XCTAssertTrue(document.waitUntilCaughtUp())
-    XCTAssertEqual(
-      document.hunks,
-      [
-        LineHunk(oldStart: 0, oldCount: 0, newStart: 1, newCount: 1),
-        LineHunk(oldStart: 1, oldCount: 0, newStart: 3, newCount: 1),
-      ])
-
-    let before = surface.lineMarkPushes
-    document.baseline = nil
-    XCTAssertEqual(document.hunks, [])
-    XCTAssertEqual(surface.lineMarkPushes, before + 1)
-    XCTAssertEqual(surface.lineMarks, .empty)
   }
 
   /// 外部変更の差し替えは全体の置換として届くが、文書は本文が実際に変わった区間だけを編集として扱う——変わっていない字の

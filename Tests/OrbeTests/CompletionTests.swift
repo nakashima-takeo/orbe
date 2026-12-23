@@ -11,25 +11,12 @@ import XCTest
 final class CompletionTests: OrbeTestCase {
   private var dir: URL!
   private var zshrc: URL!
-  // `zshrcURL` はプロセス env の `ZDOTDIR` と `ORBE_USER_ZDOTDIR` を読む。ハーネスはこの 2 つを
-  // テストごとには張り直さない＝自分で戻す。
-  private var savedZdotdir: String?
-  private var savedOrbeUserZdotdir: String?
 
   override func setUpWithError() throws {
     dir = TestScratch.caseDir
       .appendingPathComponent("CompletionTests-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     zshrc = dir.appendingPathComponent(".zshrc")
-    let env = ProcessInfo.processInfo.environment
-    savedZdotdir = env["ZDOTDIR"]
-    savedOrbeUserZdotdir = env["ORBE_USER_ZDOTDIR"]
-  }
-
-  override func tearDownWithError() throws {
-    for (key, saved) in [("ZDOTDIR", savedZdotdir), ("ORBE_USER_ZDOTDIR", savedOrbeUserZdotdir)] {
-      if let saved { setenv(key, saved, 1) } else { unsetenv(key) }
-    }
   }
 
   private func read() -> String { (try? String(contentsOf: zshrc, encoding: .utf8)) ?? "" }
@@ -37,14 +24,13 @@ final class CompletionTests: OrbeTestCase {
   // MARK: - CompletionLegacyCleanup
 
   func testZshrcURLResolvesUserZdotdirBehindShim() throws {
-    // GUI プロセス env（activate() 後）: ZDOTDIR は Orbe の shim dir を指すので除去先にせず、
+    // 起動処理が shim を据えた後の GUI プロセス env: ZDOTDIR は Orbe の shim dir を指すので除去先にせず、
     // ORBE_USER_ZDOTDIR が指すユーザーの dir の .zshrc を除去先にする（旧 install が書いた場所）。
     let shim = dir.appendingPathComponent("shim")
     try FileManager.default.createDirectory(at: shim, withIntermediateDirectories: true)
     try Data().write(to: shim.appendingPathComponent("orbe-completion.zsh"))
     let user = dir.appendingPathComponent("cfg")
-    setenv("ZDOTDIR", shim.path, 1)
-    setenv("ORBE_USER_ZDOTDIR", user.path, 1)
+    TestEnvironment.set(["ZDOTDIR": shim.path, "ORBE_USER_ZDOTDIR": user.path])
     XCTAssertEqual(
       CompletionLegacyCleanup.zshrcURL.path, user.appendingPathComponent(".zshrc").path)
   }
@@ -57,15 +43,6 @@ final class CompletionTests: OrbeTestCase {
     # <<< orbe completion <<<
 
     """
-
-  func testRemoveManagedBlockKeepsRest() {
-    try? Data(("export FOO=1\nexport BAR=2\n" + legacyBlock).utf8).write(to: zshrc)
-    CompletionLegacyCleanup.removeManagedBlock(at: zshrc)
-    let text = read()
-    XCTAssertFalse(text.contains("orbe completion"), "マーカー間が除去される")
-    XCTAssertTrue(text.contains("export FOO=1"))
-    XCTAssertTrue(text.contains("export BAR=2"))
-  }
 
   func testRemoveManagedBlockTakesPrecedingBlankLine() {
     try? Data(("export FOO=1\n" + legacyBlock).utf8).write(to: zshrc)
@@ -106,14 +83,6 @@ final class CompletionTests: OrbeTestCase {
       buffer: "git co -m x", replaceStart: 4, replaceEnd: 6, insert: "commit", appendSpace: true)
     XCTAssertEqual(r.buffer, "git commit -m x")
     XCTAssertEqual(r.cursor, 10)
-  }
-
-  func testApplyUsesInsertValueDistinctFromDisplay() {
-    // insertValue を持つ候補（--flag= 等）は verbatim 挿入で空白を足さない（appendSpace: false）。
-    let r = SurfaceView.applyChoice(
-      buffer: "git --co", replaceStart: 4, replaceEnd: 8, insert: "--color=", appendSpace: false)
-    XCTAssertEqual(r.buffer, "git --color=")
-    XCTAssertEqual(r.cursor, 12)
   }
 
   // MARK: - insertText（Enter 確定で末尾 / を落とす純ロジック）

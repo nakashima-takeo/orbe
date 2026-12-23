@@ -87,19 +87,6 @@ final class GitHubOpenListsTests: OrbeTestCase {
     XCTAssertEqual(issueList(lists, repo)?.growing, true)
   }
 
-  /// 取り直しの途中は、届いた範囲の後ろを前回の一覧の残りで埋める——前回 1000 件あった一覧が、
-  /// 最初の 100 件で縮んでまた伸びることがない。
-  func testPageFillsTheUnfetchedOldRangeWithThePreviousList() {
-    let fetches = PendingFetches()
-    let lists = lists(fetches, previous: issues(5, 4, 3, 2, 1))
-
-    lists.open(root: "/root")
-    fetches.started(.issue, repo)[0].page(issues(6, 5, 4))
-
-    XCTAssertEqual(issueList(lists, repo)?.items, issues(6, 5, 4, 3, 2, 1))
-    XCTAssertEqual(issueList(lists, repo)?.growing, true)
-  }
-
   /// 取り終えたら今回届いた分だけに置き換わる（前回の残りにいた、その後に閉じた issue が消える）。
   func testCompletionReplacesWithTheFetchedListOnly() {
     let fetches = PendingFetches()

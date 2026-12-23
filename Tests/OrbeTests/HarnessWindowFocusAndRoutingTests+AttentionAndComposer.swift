@@ -5,8 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `⌘⌘` Attention ジャンプ後の確認ドック着地維持（`dismissPalette()` → 次 tick `reconfirmFocusNextTick()`）、
-/// 問い合わせ全解消時の入力欄復帰、および入力欄焦点中の `⌥↑↓`/`⌃O` を守る。
+/// `⌘⌘` Attention ジャンプ後の確認ドック着地維持（`dismissPalette()` → 次 tick `reconfirmFocusNextTick()`）を守る。
 extension HarnessWindowFocusAndRoutingTests {
   /// `⌘⌘` Attention パレットから子セッションの待ち行を選ぶと、対象セッション切替・該当問い合わせ選択・
   /// 確認ドック着地が行われ、パレット閉鎖後の次 tick `reconfirmFocusNextTick()` でも入力欄へ奪い返されない。
@@ -37,7 +36,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let row = try XCTUnwrap(
       wc.attentionStore.rows.first { $0.tabId == harnessTab.id && $0.state == "waiting" })
 
-    // ⌘⌘ Attention パレットを開き、onFocusRow（focusAttentionRow + dismissPalette）を実行する。
+    // ⌘⌘ Attention パレットを開き、onFocusRow（focusAttentionRow）を実行する。
     wc.showAttentionPalette()
     XCTAssertEqual(wc.model.overlay, .attentionPalette)
     let palette = try XCTUnwrap(wc.model.attentionPalette)
@@ -63,74 +62,5 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(
       window.firstResponder === stream.focusCoordinator.dockFocusView,
       "次 tick の reconfirmFocusNextTick でも確認ドックから入力欄へ奪い返されない")
-  }
-
-  /// 確認カードに焦点がある状態で最後の問い合わせが解消されたとき、畳まれていた入力欄の再マウントを待って
-  /// 優先焦点と実 `firstResponder` が入力欄へ自動復帰する（`pendingComposerFocus` の遅延着地）仕様を固定する。
-  func testInquiryEmptiedReturnsFocusToComposer() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
-    let (wc, window, _, _, stream, hub) = (
-      env.wc, env.window, env.tab, env.body, env.stream, env.hub
-    )
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-
-    hub.submitHuman("!permission single-perm")
-    let inq = try Support.waitForPermission(in: hub, title: "single-perm", sessionId: "s1")
-    let dock = try awaitMountedDockFocus(stream: stream, window: window)
-    XCTAssertFalse(stream.showsComposerInput, "空の下書きで確認待ちへ入ると入力欄を畳む")
-    window.makeFirstResponder(dock)
-    XCTAssertEqual(stream.focusCoordinator.preferredRegion, .inquiryDock)
-    XCTAssertEqual(stream.focusCoordinator.activeFocus, .dock)
-
-    try hub.answer(inquiryId: inq.id, with: .permission(optionId: "allow"))
-    pumpMain(until: { stream.inquiries.isEmpty }, timeout: Support.timeout)
-    _ = try awaitComposerLanding(
-      stream: stream, window: window, "問い合わせ全解消時は再マウントした入力欄へ実 firstResponder を戻す")
-    XCTAssertEqual(stream.focusCoordinator.activeFocus, .composer)
-  }
-
-  /// 入力欄焦点中でも非変換時の `⌥↑` / `⌥↓` ターンジャンプと `⌃O` 全ログ開閉が動作し、入力欄へ文字を漏らさない。
-  func testComposerFocusedTurnJumpAndExpandAll() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
-    let (wc, window, _, _, stream, hub) = (
-      env.wc, env.window, env.tab, env.body, env.stream, env.hub
-    )
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-
-    hub.submitHuman("!say turn-one")
-    Support.waitForOutcomes(in: hub, atLeast: 1)
-    hub.submitHuman("!say turn-two")
-    Support.waitForOutcomes(in: hub, atLeast: 2)
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return stream.displayedTurnAnchorIDs.count >= 2
-          && stream.focusCoordinator.composerTextView?.window != nil
-      },
-      timeout: Support.timeout)
-
-    let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
-    window.makeFirstResponder(composer)
-    XCTAssertEqual(stream.focusCoordinator.activeFocus, .composer)
-
-    let up = String(UnicodeScalar(NSEvent.SpecialKey.upArrow.rawValue)!)
-    let down = String(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!)
-
-    // 入力欄焦点中: ⌥↓ / ⌥↑ ターンジャンプと ⌃O 全ログ開閉が効き、入力欄文字は変化しない。
-    deliverKeyDown(.key(down, .option), to: window)
-    let firstJump = try XCTUnwrap(stream.sessionStates["s1"]?.scrollRequest)
-    deliverKeyDown(.key(up, .option), to: window)
-    let secondJump = try XCTUnwrap(stream.sessionStates["s1"]?.scrollRequest)
-    XCTAssertGreaterThan(secondJump.serial, firstJump.serial)
-
-    deliverKeyDown(.key("o", .control), to: window)
-    XCTAssertTrue(stream.expandAllLogs, "入力欄焦点中でも ⌃O で全ログ開閉できる")
-    XCTAssertEqual(composer.string, "", "ショートカットが入力欄へ文字を漏らさない")
   }
 }

@@ -4,11 +4,13 @@ import XCTest
 
 @testable import Orbe
 
-/// フックの発火境界（会話の開始・終了は 1 回・入力は親だけ・ツール完了は 1 ツール 1 回・停止は正常完了だけ）と、
+/// フックの発火境界（会話の開始・終了は 1 回・入力は親だけ・ツール完了は 1 ツール 1 回・停止は正常完了だけ）、
+/// ツール完了の構造化結果と表示用の内容の受け渡し、
 /// `PermissionRequest` の裁定（自前ツールは対象外・`allow` は 1 回だけ許可・取消と `Allow all` への切替で評価を捨てる）を守る。
 ///
 /// 壊れると何が起きるか。監査ログのフックが同じツールを二重に記録する、または取りこぼす。取り消された要求に古い許可が
-/// 適用される。`Allow all` へ切り替えても、フックの評価が終わるまで要求が止まる。
+/// 適用される。`Allow all` へ切り替えても、フックの評価が終わるまで要求が止まる。codex の読み取り系コマンドで
+/// フックがファイル内容を受け取れない。
 @MainActor
 final class HarnessHookEngineTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
@@ -102,6 +104,7 @@ final class HarnessHookEngineTests: OrbeTestCase {
     XCTAssertEqual(recorded(.stop).count, 1)
   }
 
+  /// 履歴に残る自前ツールでは発火せず、ほかのツールでは構造化結果と表示用の内容を両方渡す。
   func testPostToolUseSkipsSelfToolsRecordedInHistory() throws {
     let provider = StubHarnessContextProvider()
     provider.hookSource = .fixed(try recordingHooks([.postToolUse]))
@@ -110,11 +113,14 @@ final class HarnessHookEngineTests: OrbeTestCase {
 
     hub.submitHuman(
       #"!tool-raw t1 completed ListModels {"server":"orbeharness","tool":"ListModels"} {}"#
-        + "\n" + #"!tool-raw t2 completed run {} {}"#)
+        + "\n" + #"!tool-output t2 {"exit_code":0} body log"#)
     Support.waitForOutcomes(in: hub, atLeast: 1)
     awaitRecorded(count: 1, "自前ツール以外の 1 件だけ")
 
-    XCTAssertEqual(recorded(.postToolUse).first?["tool_use_id"], .string("t2"))
+    let tool = try XCTUnwrap(recorded(.postToolUse).first)
+    XCTAssertEqual(tool["tool_use_id"], .string("t2"))
+    XCTAssertEqual(tool["tool_result"], .object(["exit_code": .int(0)]), "構造化結果を渡す")
+    XCTAssertEqual(tool["tool_output"], .string("body\nlog"), "表示用の内容を渡す")
   }
 
   func testChildFiresSessionStartOnFirstConnection() throws {

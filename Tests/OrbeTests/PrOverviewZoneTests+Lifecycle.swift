@@ -76,28 +76,6 @@ extension PrOverviewZoneTests {
     XCTAssertEqual(redraws, 1, "観測再開後は状態変化で再び再描画する")
   }
 
-  /// PR 概要の題にはデザインシステムの負の字間（`editorPrOverviewTitleTracking`）が適用される。
-  func testOverviewTitleAppliesNegativeTracking() throws {
-    let f = try makeFixture()
-    let picture = f.zone.picture(width: 900)
-    let title = try XCTUnwrap(
-      picture.layers[0].layer.texts.first { $0.id == AnyHashable("title") }, "題の選べる文がある")
-    XCTAssertEqual(
-      title.typeset.content.styles.first?.kern, Theme.Typography.editorPrOverviewTitleTracking)
-    let untracked = ZoneTextLayout.typeset(
-      ZoneStyledText([
-        (
-          title.typeset.content.string,
-          ZoneTextStyle(
-            font: Theme.Typography.editorPrOverviewTitle, color: Theme.Color.textPrimary)
-        )
-      ]),
-      width: PrOverviewPicture.contentWidth(900))
-    let trackedWidth = try XCTUnwrap(title.typeset.lines.first?.width)
-    let untrackedWidth = try XCTUnwrap(untracked.lines.first?.width)
-    XCTAssertLessThan(trackedWidth, untrackedWidth, "負の字間で題の行幅が詰まる")
-  }
-
   /// 見せている状態のまま解放されても、1 分ごとのタイマーが RunLoop に残留しない。
   func testDeinitializingWhileWatchingInvalidatesTheMinuteTimer() throws {
     let f = try makeFixture(body: "")

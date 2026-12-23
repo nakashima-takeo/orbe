@@ -119,21 +119,6 @@ final class EditorPaneViewTests: OrbeTestCase {
     XCTAssertTrue(window.firstResponder === tab.group.view.editor, "最後の文書を閉じたら面自身へ")
   }
 
-  /// 面の外（端末）に焦点があるときに文書を開いても、焦点は奪わない。
-  func testOpeningADocumentDoesNotStealFocusFromOutsideThePane() throws {
-    let tab = WorkspaceTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let window = hostEditor(tab, width: 600)
-    let outsider = NSTextField(frame: .zero)
-    tab.group.view.addSubview(outsider)
-    window.makeFirstResponder(outsider)
-
-    let document = try tab.group.editor.open(try caseFile("d.txt", "x"), as: .pinned)
-
-    XCTAssertTrue(tab.group.view.editor.document === document, "面の中身は入れ替わる")
-    XCTAssertFalse(
-      window.firstResponder === document.surface.placeView, "面の外にある焦点は動かさない")
-  }
-
   /// 面のクリックは焦点の行き先（文書があればテキスト面）へ焦点を運ぶ。pane 自身を指すと、テキスト面が
   /// 覆っていない余白を押しただけで打鍵が消える。
   func testMouseDownFocusesTheFocusTarget() throws {

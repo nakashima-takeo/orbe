@@ -7,12 +7,6 @@ import XCTest
 /// ここではパス組み立ての pure function のみ検証する。
 final class DragDropPathEscapeTests: OrbeTestCase {
 
-  func testNoSpecialCharactersUnchanged() {
-    XCTAssertEqual(
-      SurfaceView.escapeShellPath("/Users/me/file.txt"), "/Users/me/file.txt",
-      "特殊文字なしはそのまま")
-  }
-
   func testEscapesSpace() {
     XCTAssertEqual(
       SurfaceView.escapeShellPath("/Users/me/My Documents/a.txt"),

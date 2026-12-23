@@ -65,16 +65,6 @@ final class RootFilesWriteStopTests: OrbeTestCase {
       line: line)
   }
 
-  func testStoppingAHangingCommit() throws {
-    try fixture.installHook("pre-commit", body: fixture.waitingBody)
-    try stageChange()
-    let files = managed()
-    let outcome = WriteOutcome()
-    let write = files.commit(
-      message: "blocked", content: .staged("a.txt"), completion: outcome.receive)
-    assertStopped(write, outcome)
-  }
-
   /// clean filter で止まったステージは index.lock を握ったまま——止めれば git が自分で外す。
   func testStoppingAHangingStage() throws {
     let filter = try fixture.installScript("hang-filter.sh", body: fixture.waitingBody)

@@ -6,8 +6,8 @@ import XCTest
 /// 再生層への配達経路（ファイル分割の拡張）。鳴らす**判断**そのものは `AgentSoundDecisionTests` が
 /// 純関数で持つ。鳴らすかどうかの成立条件（waiting / done への実変化・見ているタブ・休眠 workspace）は
 /// ②ピルと同じ 1 つの通知（`agentNotification`）が解くので、本体ファイルと +Reprojection のピル側が測る。
-/// ここで測るのは「どの workspace の設定を読むか」「取り込み音源が化けずに届くか」と、設定パレット側の
-/// 「試聴のコールバックが再生層へ繋がっているか」。再生層は隔離ハーネスがフェイクへ差してある。
+/// ここで測るのは「どの workspace の設定を読むか」「参照されなくなった取り込み音源だけが消えるか」と、
+/// 設定パレット側の「試聴のコールバックが再生層へ繋がっているか」。再生層は隔離ハーネスがフェイクに差し替えてある。
 extension WindowControllerReportAgentTests {
   private func recorder(_ wc: WindowController) throws -> SoundPlayerFake {
     try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake, "隔離ハーネスが再生層をフェイクへ差していない")
@@ -22,9 +22,9 @@ extension WindowControllerReportAgentTests {
     let (wc, tabs) = try makeControllerAndTwoActivatedWorkspaces()
     let sound = try recorder(wc)
     wc.settingsStore.applyGlobal(SettingChange(SettingKeys.notificationSound, .preset(.glass)))
+    wc.settingsStore.applyGlobal(SettingChange(SettingKeys.notificationSoundVolume, 30))
     var originOverride = SettingsLayer()
     originOverride[SettingKeys.notificationSound] = .preset(.steel)
-    originOverride[SettingKeys.notificationSoundVolume] = 30
     wc.workspaces[0].settingsOverride = originOverride
     var activeOverride = SettingsLayer()
     activeOverride[SettingKeys.notificationSound] = .preset(.wood)
@@ -35,7 +35,7 @@ extension WindowControllerReportAgentTests {
     wc.controlReportAgent(tab: tabs[0], report: AgentHookReport(agent: "claude", state: "done"))
     XCTAssertEqual(
       sound.played, [SoundPlayerFake.Played.synth(.steel, event: .done, volume: 30)],
-      "アクティブ側でなく発信元 workspace の上書きで鳴る")
+      "案は発信元 workspace の上書き、音量は全体の設定で鳴る（アクティブ側の値は使わない）")
   }
 
   /// 設定パレットの試聴コールバックが再生層へ繋がっている（案は鳴らし、「なし」行は止める）。
@@ -53,28 +53,6 @@ extension WindowControllerReportAgentTests {
     palette.onPreviewSound?(nil, .waiting, 70)
     XCTAssertEqual(sound.stopCount, 1, "「なし」行は鳴らさず止めるだけ")
     XCTAssertEqual(sound.played.count, 1)
-  }
-
-  /// カスタム選択なら、取り込み済み音源が `.imported` のまま再生層へ届く（発信元 workspace の
-  /// 上書きが効く経路も同じ）——解決は `AgentSoundDecision` が持ち、配達の途中で案へ化けない。
-  func testCustomSourceReachesThePlayer() throws {
-    let (wc, tabs) = try makeControllerAndTwoActivatedWorkspaces()
-    let sound = try recorder(wc)
-    wc.settingsStore.applyGlobal(SettingChange(SettingKeys.notificationSound, .custom))
-    var originOverride = SettingsLayer()
-    originOverride[SettingKeys.notificationSoundCustomDone] = CustomSoundSource(
-      file: "origin.wav", name: "origin.mp3", duration: 1.5)
-    wc.workspaces[0].settingsOverride = originOverride
-
-    wc.controlReportAgent(tab: tabs[0], report: AgentHookReport(agent: "claude", state: "done"))
-    XCTAssertEqual(
-      sound.played,
-      [SoundPlayerFake.Played(source: .imported(file: "origin.wav"), event: .done, volume: 90)])
-
-    // アクティブ側（上書き無し＝カスタム未設定）は紋章の同 event 音へ落ちる。
-    wc.controlReportAgent(tab: tabs[1], report: AgentHookReport(agent: "claude", state: "waiting"))
-    XCTAssertEqual(
-      sound.played.last, .synth(NotificationSound.default, event: .waiting, volume: 90))
   }
 
   // MARK: - 参照集合 GC（実経路）

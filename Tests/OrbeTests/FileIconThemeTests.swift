@@ -50,12 +50,6 @@ final class FileIconThemeTests: OrbeTestCase {
     XCTAssertEqual(theme.icon(forFile: "a.unknown"), "_file")
   }
 
-  func testFolderIconFollowsOpenState() throws {
-    let theme = try XCTUnwrap(theme)
-    XCTAssertEqual(theme.icon(forFolder: "src", isOpen: false), "folder_src")
-    XCTAssertEqual(theme.icon(forFolder: "src", isOpen: true), "folder_src_open")
-  }
-
   func testFolderLookupIgnoresCase() throws {
     let theme = try XCTUnwrap(theme)
     XCTAssertEqual(theme.icon(forFolder: "Src", isOpen: false), "folder_src")

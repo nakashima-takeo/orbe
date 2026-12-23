@@ -5,10 +5,10 @@ import XCTest
 /// 偽の `gh` と一時リポジトリの足場（`WorktreePaletteRemoteLedgerProviderTests` とその分冊が使う）。
 extension WorktreePaletteRemoteLedgerProviderTests {
 
-  func makeProvider(cwd: String? = nil) -> (WorktreePaletteModel, WorktreePaletteDataProvider) {
+  func makeProvider() -> (WorktreePaletteModel, WorktreePaletteDataProvider) {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
-      cwd: cwd ?? root, model: model, localization: LocalizationStore(language: .ja),
+      cwd: root, model: model, localization: LocalizationStore(language: .ja),
       worktreeTemplate: WorktreePathTemplate.defaultTemplate, gitHub: GitHubCLI(),
       openLists: .idle())
     return (model, provider)
@@ -117,12 +117,11 @@ extension WorktreePaletteRemoteLedgerProviderTests {
 
   /// ブランチの PR 1 件（`gh pr list --json` の 1 要素）。
   func branchPR(
-    _ number: Int, head: String, state: String, base: String = "main", from repository: String,
-    createdAt: String? = nil
+    _ number: Int, head: String, state: String, from repository: String, createdAt: String? = nil
   ) -> String {
     let parts = repository.split(separator: "/").map(String.init)
     return #"{"number":\#(number),"headRefName":"\#(head)","state":"\#(state)","#
-      + #""baseRefName":"\#(base)","headRepositoryOwner":{"login":"\#(parts[0])"},"#
+      + #""baseRefName":"main","headRepositoryOwner":{"login":"\#(parts[0])"},"#
       + #""headRepository":{"name":"\#(parts[1])"}"#
       + (createdAt.map { #","createdAt":"\#($0)""# } ?? "") + "}"
   }

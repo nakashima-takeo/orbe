@@ -122,7 +122,7 @@ extension MetalSurfaceStack {
     if let request = surface.transaction?.scrollTo, !request.isEmpty {
       let p = surface.position(
         request, over: SIMD2(view.position.x, view.position.y - top),
-        lineCount: surface.currentContent?.text.lineCount ?? 1)
+        in: surface.currentContent?.text)
       view = place.scroll.peek(
         at: shown.t, shift: shown.shift, limits: shown.limits, place: SIMD2(p.x, p.y + top))
     }

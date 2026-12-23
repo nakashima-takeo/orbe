@@ -10,7 +10,7 @@ let package = Package(
     // swift-markdown が使う cmark-gfm。PR のコメントの本文は、入れ子の深さに依らない走査で段にする（→ PrCommentMarkdown）。
     .package(url: "https://github.com/swiftlang/swift-cmark.git", from: "0.8.0"),
     // アプリ内アップデート（appcast + EdDSA 署名検証 + 終了時適用）。UI は自前（SPUUserDriver 実装）。
-    .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.9.0"),
+    .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.11.0"),
     // tree-sitter 本体（C API を OrbeEditorCore から直接呼ぶ）。0.26.12 以降はエラー回復が退行して大きな Swift が
     // 全体 ERROR に崩れるので exact で固定する（docs/guides/build.md）。
     .package(url: "https://github.com/tree-sitter/tree-sitter", exact: "0.26.11"),
@@ -139,6 +139,7 @@ let package = Package(
         .linkedFramework("Metal"),
         .linkedFramework("MetalKit"),
         .linkedFramework("CoreText"),
+        .linkedFramework("WebKit"),
         .linkedFramework("CoreGraphics"),
         .linkedFramework("QuartzCore"),
         .linkedFramework("CoreVideo"),

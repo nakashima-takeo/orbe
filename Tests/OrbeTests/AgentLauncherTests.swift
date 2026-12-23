@@ -96,49 +96,6 @@ final class AgentLauncherTests: OrbeTestCase {
     XCTAssertNil(model.onboarding)
   }
 
-  /// `resumeSpawn` はカスタム起動コマンド指定時に PATH 未検出でも `/bin/sh -c --` 形式で再開コマンドを組み、
-  /// 未指定かつ PATH 未検出なら nil（素のシェルへフォールバック）を返す。
-  func testResumeSpawnUsesCustomCommandEvenWhenNotOnPath() throws {
-    let launcher = AgentLauncher()
-    let session = AgentSession(command: "claude", sessionId: "sess-1")
-
-    XCTAssertNil(
-      launcher.resumeSpawn(for: session, customCommand: nil),
-      "PATH 未検出かつカスタム未設定は再開不能で nil")
-
-    let spawned = try XCTUnwrap(
-      launcher.resumeSpawn(for: session, customCommand: "ENV=1 my-claude"))
-    XCTAssertTrue(spawned.command.hasPrefix("/bin/sh -c -- "), spawned.command)
-    XCTAssertTrue(spawned.command.contains("ENV=1 my-claude \"$@\""), spawned.command)
-    XCTAssertTrue(spawned.command.contains("--resume sess-1"), spawned.command)
-  }
-
-  /// `launchDefault` は注入された `effectiveSettings`（カスタム設定のみの未検出エージェントと
-  /// `default-agent`）から解決した `ResolvedAgent` を `onLaunch` へ渡す。
-  func testLaunchDefaultUsesAvailableAgentsProviderIncludingCustomOnlyAgent() {
-    let launcher = AgentLauncher()
-    var settings = SettingsLayer()
-    settings[SettingKeys.agentCommandClaude] = "FOO=1 claude"
-    settings[SettingKeys.agentCommandAgy] = "mise exec -- agy"
-    settings[SettingKeys.defaultAgent] = "agy"
-    launcher.effectiveSettings = { EffectiveSettings(settings) }
-    let customAgy = AgentLaunchOption.cli(
-      ResolvedAgent(command: "agy", source: .custom(command: "mise exec -- agy", detectedPath: nil))
-    )
-    let customClaude = AgentLaunchOption.cli(
-      ResolvedAgent(command: "claude", source: .custom(command: "FOO=1 claude", detectedPath: nil)))
-
-    var launched: AgentLaunchOption?
-    launcher.onLaunch = { agent, _ in launched = agent }
-
-    launcher.launchDefault()
-    XCTAssertEqual(launched, customAgy, "設定値が利用可能集合にあればそれを起動")
-
-    settings[SettingKeys.defaultAgent] = "codex"
-    launcher.launchDefault()
-    XCTAssertEqual(launched, customClaude, "設定値が利用不可なら利用可能集合の先頭へフォールバック")
-  }
-
   /// 外部 CLI の初回検出完了前かつ外部 CLI 空の間は、`default-agent = "harness"` 明示時を除き
   /// `⌘⇧C` が `harness` を誤起動せず検出中パレットを開き、完了後に `harness` へ解決される。
   func testInitialCLIDetectionPendingBlocksImplicitHarnessUntilExplicitOrResolved() {

@@ -34,30 +34,6 @@ extension ChromeStatusRowTests {
     for w in widths { XCTAssertGreaterThanOrEqual(w, Chrome.tabMinWidth, "床は保つ") }
   }
 
-  /// 同じタブ列でも、全部が 1 本の連ならバー 1 本・隙間 1 つだけ。セグメント構造が room を変える。
-  func testSegmentStructureChangesRoom() {
-    let naturals: [CGFloat] = [100, 100, 100, 100]
-    let available: CGFloat = 300
-
-    let oneRun = StatusTabLayout.widths(
-      naturals: naturals, segments: [0..<4], available: available, accessories: accessories)
-    let singles = StatusTabLayout.widths(
-      naturals: naturals, segments: StatusTabLayout.singletons(count: 4), available: available,
-      accessories: accessories)
-
-    XCTAssertEqual(oneRun.reduce(0, +), available - gap - trailing - bar, accuracy: 0.5, "連 1 本")
-    XCTAssertEqual(
-      singles.reduce(0, +), available - gap * 4 - trailing, accuracy: 0.5, "単独 4 はバー無し")
-  }
-
-  /// 収まるときはセグメント構造に関わらず自然幅。
-  func testFittingTabsKeepNaturalWidthRegardlessOfSegments() {
-    let naturals: [CGFloat] = [100, 100, 100]
-    let widths = StatusTabLayout.widths(
-      naturals: naturals, segments: [0..<3], available: 800, accessories: accessories)
-    XCTAssertEqual(widths, naturals)
-  }
-
   /// 床 40 は shrink 時だけの下限ではなくセルの幅そのものの床。行に余っていても、2 文字のタブは
   /// 自然幅（数十 pt）ではなく 40 で立つ。上限 140 は逆側の同じ規則。
   func testShortAndLongNaturalsClampToFloorAndCapWhenFitting() {

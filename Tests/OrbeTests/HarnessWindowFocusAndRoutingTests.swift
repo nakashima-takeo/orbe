@@ -86,7 +86,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     let stream2 = try XCTUnwrap(body2.hostView.streamModel)
     let connectGate = AsyncGate()
     defer { connectGate.release() }
-    body2.beginConnectTask(pendingFirstInput: "接続完了で送る依頼") { _ in
+    body2.beginConnectTask(pendingFirstInput: .composer("接続完了で送る依頼")) { _ in
       Task { _ = await connectGate.wait(resumeOnCancel: true) }
     }
     XCTAssertFalse(stream2.canCompose, "前提: 初回接続中は入力できない")
@@ -385,7 +385,7 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(hub.hasRunningTurn)
     markIn(activeComposer)
     deliverKeyDown(NSEvent.key("c", .control), to: window)
-    XCTAssertTrue(hub.hasRunningTurn, "変換中の ⌃C は会話を中断しない")
+    XCTAssertNil(hub.sessionById["s1"]?.turn?.cancelled, "変換中の ⌃C は会話を中断しない")
 
     // 対照: 非変換に戻すと同条件で Esc アームと ⌃C 即中断が発火する。
     activeComposer.unmarkText()
