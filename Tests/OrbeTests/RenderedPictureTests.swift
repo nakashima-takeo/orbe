@@ -1,0 +1,71 @@
+import AppKit
+import OrbeEditorCore
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// SVG の整形表示——本体に収まる大きさの絵で、今の本文を見せる。
+///
+/// 壊れると何が起きるか。大きさの指定が無いアイコンが、見えないほど小さく出る。大きい図の端が切れて、見る手段が無い。直した後も
+/// 前の絵が出たままで、直っていないように見える。書きかけの SVG で、何も出ないまま理由が分からない。
+@MainActor
+final class RenderedPictureTests: OrbeTestCase {
+  private static func svg(_ attributes: String) -> String {
+    #"<svg xmlns="http://www.w3.org/2000/svg" \#(attributes)><circle cx="6" cy="6" r="6"/></svg>"#
+  }
+
+  /// 縦横比を保って、はみ出さずに出る。指定された大きさが本体に収まればその大きさで、収まらないか指定が無ければ本体いっぱいに
+  /// 出る。
+  func testAnSvgFitsTheBodyAndKeepsItsProportions() throws {
+    let samples = [
+      (attributes: #"width="200" height="100""#, size: NSSize(width: 200, height: 100)),
+      (attributes: #"viewBox="0 0 24 12""#, size: NSSize(width: 24, height: 12)),
+      (attributes: #"width="4000" height="1000""#, size: NSSize(width: 4000, height: 1000)),
+      (attributes: #"width="500" height="5000""#, size: NSSize(width: 500, height: 5000)),
+    ]
+    let hosted = try hostRendered()
+    for (index, (attributes, size)) in samples.enumerated() {
+      try hosted.show(try caseFile("\(index).svg", Self.svg(attributes)))
+      let found = try hosted.view.run(
+        """
+        const box = document.images[0].getBoundingClientRect();
+        return [box.left, box.top, box.width, box.height, innerWidth, innerHeight];
+        """)
+      let values = try XCTUnwrap(found as? [Double])
+      let picture = NSRect(x: values[0], y: values[1], width: values[2], height: values[3])
+      let body = NSRect(x: 0, y: 0, width: values[4], height: values[5])
+      XCTAssertTrue(body.contains(picture), "\(attributes): \(picture) が \(body) に収まる")
+      XCTAssertEqual(
+        picture.width / picture.height, size.width / size.height, accuracy: 0.01, attributes)
+      if index == 0 {
+        XCTAssertEqual(picture.width, size.width, accuracy: 1, "\(attributes): 指定された大きさ")
+      } else {
+        let share = max(picture.width / body.width, picture.height / body.height)
+        XCTAssertGreaterThan(share, 0.6, "\(attributes): 本体いっぱい")
+      }
+    }
+  }
+
+  /// 保存していない編集も絵に出る。SVG として読めない間は、出せないことが分かる文言を、整形表示のまま出す。
+  func testThePictureFollowsTheTextAndSaysWhenItCannotBeShown() throws {
+    let hosted = try hostRendered()
+    let document = try hosted.show(
+      try caseFile("a.svg", Self.svg(#"width="200" height="100""#)))
+    func replaceText(with text: String) {
+      document.surface.selectedRange = NSRange(location: 0, length: document.text.length)
+      document.surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: text)
+    }
+
+    replaceText(with: "<svg")
+    let title = L10n.string(.editorSvgUnavailableTitle, .ja)
+    try hosted.view.wait(
+      until: "return document.body.innerText.includes('\(title)') && document.images.length === 0",
+      "読めない SVG では、絵の代わりに文言が出る")
+    XCTAssertEqual(hosted.session.form(of: document.url), .rendered)
+
+    replaceText(with: Self.svg(#"width="120" height="60""#))
+    try hosted.view.wait(
+      until: "return document.images[0]?.naturalWidth === 120", "本文が直れば、新しい絵が出る")
+  }
+}
