@@ -105,7 +105,7 @@ final class HelpKeyMonitorTests: OrbeTestCase {
   }
 
   func testCommandReleaseClearsResidualKeys() {
-    // ⌘T 押下中（t の keyUp は ⌘ 押下中は配られない）→ ⌘ 解放で t の残留を全クリア。
+    // ⌘T 押下中 → ⌘ 解放で、押したままの t を落とす。
     let pressed: Set<String> = ["cmd", "t"]
     let released = HelpKeyMonitor.syncingModifiers(pressed, with: flags([]))
     XCTAssertEqual(released, [])

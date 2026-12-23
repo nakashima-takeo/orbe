@@ -240,8 +240,7 @@ enum HelpKeyMonitor {
 
   /// 修飾キーの押下集合を flagsChanged で同期する（左右を device マスクで区別。ctrl は左右とも
   /// 物理配列の単一 `ctrl` へ合流）。修飾キーが変わったら、非修飾キーを落とす。残すと、打鍵が無くても別の組み合わせに
-  /// 一致する（文字を打った直後の ⌃、⌘⌥↑ の ⌥ を先に離した ⌘↑）。⌘ の押下中に離したキーの残留（macOS は keyUp を
-  /// 配らない）も、これで消える。
+  /// 一致する（文字を打った直後の ⌃、⌘⌥↑ の ⌥ を先に離した ⌘↑）。
   static func syncingModifiers(_ pressed: Set<String>, with event: NSEvent) -> Set<String> {
     var next = pressed
     let raw = event.modifierFlags.rawValue
