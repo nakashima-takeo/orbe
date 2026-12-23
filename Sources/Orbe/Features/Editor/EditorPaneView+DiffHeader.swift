@@ -169,7 +169,7 @@ extension EditorPaneView {
       surface === diff.newSurface || surface === diff.oldSurface
     else { return false }
     guard !event.isARepeat else { return true }
-    diffList.cancelPendingReveal()
+    diffList.stack.userDidInput()
     guard let range = commentRange(diff, on: surface), comments.openDraft(range) else {
       NSSound.beep()
       return true

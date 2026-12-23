@@ -307,7 +307,7 @@ extension EditorDiff {
   private func carryTop(to surface: any TextSurface) {
     guard let carried, let plan = appliedPlan else { return }
     self.carried = nil
-    guard !isListed || isAtTop() else { return }
+    guard !isListed || holdsTop() else { return }
     switch carried {
     case .anchor(let anchor):
       let row: LineRow =
