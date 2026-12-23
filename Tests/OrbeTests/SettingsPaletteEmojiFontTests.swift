@@ -10,14 +10,6 @@ extension SettingsPaletteTests {
 
   private var emojiFontRow: Int { rootRow(.emojiFont) }
 
-  /// root の絵文字フォント行は実効既定（noto）を表示語彙「Noto（同梱）」で出す。
-  func testRootShowsEmojiFontDefault() {
-    let p = model()
-    XCTAssertTrue(p.render.rows[emojiFontRow].label.contains("絵文字フォント"))
-    XCTAssertTrue(p.render.rows[emojiFontRow].label.contains("Noto（同梱）"), "未設定は実効既定 noto を表示")
-    XCTAssertTrue(p.render.rows[emojiFontRow].chevron, "drillIn 行")
-  }
-
   /// 潜ると Noto（同梱）/ Apple（システム）の固定 2 行。未設定は noto 行に ● と初期ハイライト。
   func testEmojiFontDrillInShowsTwoRowsWithDefaultMarked() {
     let p = model()

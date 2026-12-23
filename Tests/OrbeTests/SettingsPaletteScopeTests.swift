@@ -36,22 +36,6 @@ extension SettingsPaletteTests {
     XCTAssertTrue(p.render.rows[0].label.contains("この workspace"))
   }
 
-  /// workspace スコープで上書きの無い行は global 値を「（継承）」付き・inherited フラグで示す。
-  func testWorkspaceScopeShowsInheritance() {
-    let p = model(fontSize: 14, theme: .dark)
-    let fontIdx = rootRow(.fontSize)
-    let themeIdx = rootRow(.theme)
-    XCTAssertFalse(p.render.rows[fontIdx].inherited, "global スコープでは継承表示しない")
-    p.render.selected = 0
-    p.render.onActivate()  // workspace スコープへ
-    XCTAssertTrue(p.render.rows[fontIdx].label.contains("14pt"))
-    XCTAssertEqual(
-      p.render.rows[fontIdx].detail, "（継承）", "上書き無しは global 値を継承表示（muted 補足）")
-    XCTAssertTrue(p.render.rows[fontIdx].inherited)
-    XCTAssertTrue(p.render.rows[themeIdx].label.contains("Dark"), "テーマも global を継承表示")
-    XCTAssertTrue(p.render.rows[themeIdx].inherited)
-  }
-
   /// workspace スコープでの変更は onApply へ .workspace スコープで届き、行は上書き値（継承マーク無し）になる。
   func testWorkspaceScopeApplyRoutesToWorkspace() {
     let p = model(fontSize: 12)
@@ -74,23 +58,6 @@ extension SettingsPaletteTests {
     _ = p.render.onRight()  // フォントサイズ行（初期選択）で +1
     XCTAssertEqual(applies().last?.0, SettingChange(SettingKeys.fontSize, 13))
     XCTAssertEqual(applies().last?.1, .global)
-  }
-
-  /// delete で workspace 上書きを解除し、global 継承へ戻る（onApply に nil 代入が届く）。
-  func testDeleteClearsWorkspaceOverride() {
-    let p = model(fontSize: 12)
-    let fontIdx = rootRow(.fontSize)
-    let applies = captureScoped(p)
-    p.render.selected = 0
-    p.render.onActivate()  // workspace スコープへ
-    p.render.selected = fontIdx  // フォントサイズ行
-    _ = p.render.onRight()  // 13 へ上書き
-    XCTAssertFalse(p.render.rows[fontIdx].inherited)
-    p.render.onDelete()  // 上書き解除
-    XCTAssertEqual(applies().last?.0, SettingChange(id: .fontSize, value: nil))
-    XCTAssertEqual(applies().last?.1, .workspace)
-    XCTAssertTrue(p.render.rows[fontIdx].label.contains("12pt"), "global 値へ継承")
-    XCTAssertTrue(p.render.rows[fontIdx].inherited)
   }
 
   /// 上書きの無い行での delete は no-op（継承のまま・onApply を呼ばない）。

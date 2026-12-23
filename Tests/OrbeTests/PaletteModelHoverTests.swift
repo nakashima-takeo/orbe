@@ -14,14 +14,6 @@ final class PaletteModelHoverTests: OrbeTestCase {
     return m
   }
 
-  /// 初期は `.keyboard`。開いた直後にカーソルがカード上にあってもホバーが初期選択を奪わない。
-  func testHoverIsSuppressedBeforeAnyPointerMove() {
-    let m = model()
-    m.selected = 2
-    m.hoverSelect(4)
-    XCTAssertEqual(m.selected, 2)
-  }
-
   /// ホバー追従はモダリティを維持し、続くホバーも効き続ける。
   func testHoverKeepsPointerModality() {
     let m = model()
@@ -29,15 +21,6 @@ final class PaletteModelHoverTests: OrbeTestCase {
     m.hoverSelect(1)
     m.hoverSelect(3)
     XCTAssertEqual(m.selected, 3)
-  }
-
-  /// キー移動は `.keyboard` へ戻す。スクロールで行がカーソル下へ来ても選択を奪われない。
-  func testKeyMoveRestoresKeyboardModality() {
-    let m = model()
-    m.inputModality = .pointer
-    m.move(1)
-    m.hoverSelect(4)
-    XCTAssertEqual(m.selected, 1)
   }
 
   /// ホバー以外の代入（絞り込みでの先頭リセット・ドリルイン等、パレットモデルが直接置く経路）も

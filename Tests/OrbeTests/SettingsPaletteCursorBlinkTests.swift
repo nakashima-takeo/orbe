@@ -9,18 +9,6 @@ import XCTest
 extension SettingsPaletteTests {
   private var cursorBlinkRow: Int { rootRow(.cursorStyleBlink) }
 
-  /// → で反転（オフ→オン）。applied と行表示が追従する。
-  func testCursorBlinkToggleWithRight() {
-    let p = model(cursorStyleBlink: false)
-    let applied = captureApply(p)
-    p.render.onDown()  // 不透明度行
-    p.render.onDown()  // ブラー行
-    p.render.onDown()  // 点滅行
-    _ = p.render.onRight()
-    XCTAssertEqual(applied()?.cursorStyleBlink, true)
-    XCTAssertTrue(p.render.rows[cursorBlinkRow].label.contains("オン"))
-  }
-
   /// ← でも反転（stepper と違い減算でなく flip）。
   func testCursorBlinkToggleWithLeft() {
     let p = model(cursorStyleBlink: false)

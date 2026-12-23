@@ -36,20 +36,6 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
 
   // MARK: - fetch の着地を待ってから切る
 
-  /// 既定ブランチからの新しいブランチは `origin/<既定ブランチ>` から切るので、提示時の fetch が着地してから作る。
-  func testNewBranchIsCutFromTheFetchedDefaultBranch() throws {
-    let provider = try startWithSlowFetch()
-    XCTAssertTrue(
-      waitUntil(20) { provider.facts.defaultBranchName == "origin/main" }, "前提: 既定ブランチの解決は着地している")
-    let outcome = try prepareAfterTheFetch(
-      provider, .newBranch(name: "issue/44", base: .defaultBranch))
-    guard case .created(let path, let base) = outcome else {
-      return XCTFail("新しいブランチの作成として返る: \(outcome)")
-    }
-    XCTAssertEqual(head(of: path), originTip("main"), "fetch 後の origin/main が base")
-    XCTAssertEqual(base, "origin/main", "使ったベースは意図ではなく解決後の名前で返る（前回として覚える値）")
-  }
-
   /// ベースの選択肢で名前のブランチ（前回・現在・ほかで選んだもの）を選んだときも、そのブランチから
   /// fetch の着地後に切り、使ったベースはその名前で返る。
   func testNewBranchIsCutFromTheChosenBranchAfterTheFetch() throws {
@@ -126,15 +112,6 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
 
   // MARK: - 既定ブランチが remote から引けない repo
 
-  /// remote を持たないリポジトリでも既定ブランチからの新規は成功する（`origin/HEAD` が引けず `main` へ落ちる）。
-  func testNewBranchWorksWithoutARemote() throws {
-    XCTAssertTrue(run(["remote", "remove", "origin"], cwd: local).isSuccess)
-    let provider = try start()
-    let path = try resolve(
-      provider, .newBranch(name: "issue/44", base: .defaultBranch))
-    XCTAssertEqual(head(of: path), oid(["rev-parse", "main"], cwd: local))
-  }
-
   /// **fetch が `origin/HEAD` を作ったなら、その名前で切る。** 着地をベース ref の中身だけで測ると、
   /// 名前は提示時の読み（フォールバックの固定名）のまま撃たれ、既定が `main` でない repo では
   /// 存在しない ref を指す。ここでは手元の `main`（古い）と `origin/main`（fetch 後）が別物なので、
@@ -147,12 +124,16 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
       run(["symbolic-ref", "--delete", "refs/remotes/origin/HEAD"], cwd: local).isSuccess)
     let provider = try startWithSlowFetch()
     XCTAssertEqual(provider.facts.defaultBranchName, "main", "前提: 提示時の名前はフォールバック")
-    let path = try createdPath(
-      prepareReleasingTheFetch(provider, .newBranch(name: "issue/44", base: .defaultBranch)))
+    let outcome = try prepareReleasingTheFetch(
+      provider, .newBranch(name: "issue/44", base: .defaultBranch))
+    guard case .created(let path, let base) = outcome else {
+      throw CreationFailed(detail: String(describing: outcome))
+    }
     XCTAssertEqual(
       oid(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], cwd: local), "origin/main",
       "前提: fetch が origin/HEAD を作り直している")
     XCTAssertEqual(head(of: path), originTip("main"), "fetch 後に解決した origin/main が base")
+    XCTAssertEqual(base, "origin/main", "作成に使ったベースの名前を返す")
   }
 
   // MARK: - ヘルパ

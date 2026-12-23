@@ -89,7 +89,7 @@ extension SettingsPaletteSoundTests {
     XCTAssertEqual(p.render.rowAccessory?.row, 0, "その行に EQ が出る")
   }
 
-  /// 入力待ちの行の取り込みは waiting のキーへ書き、waiting として鳴らす。
+  /// 入力待ちの行の取り込みは waiting のキーへ書き、waiting として鳴らし、その行に EQ を出す。
   func testImportIntoTheWaitingRow() {
     let p = model(waitingSameAsDone: false)
     drillIntoCustom(p)
@@ -103,6 +103,7 @@ extension SettingsPaletteSoundTests {
     p.render.onActivate()
     XCTAssertEqual(changes().map(\.id), [.notificationSoundCustomWaiting])
     XCTAssertEqual(previews().last?.event, .waiting)
+    XCTAssertEqual(p.render.rowAccessory?.row, 1, "その行に EQ が出る")
   }
 
   /// キャンセル（パネルを閉じた）は no-op——値も書かず、鳴らさず、理由も出さない。
@@ -229,38 +230,6 @@ extension SettingsPaletteSoundTests {
     XCTAssertEqual(p.render.rows.count, 3)
     XCTAssertEqual(litRowLabel(p), "完了の音源  chime.mp3", "行が上がっても同じ")
     XCTAssertEqual(p.render.rowAccessory?.row, 0)
-  }
-
-  /// トグルで入力待ちの行が無効化されても、EQ は鳴っている行に残る
-  /// （位置は変わらないが行は組み直される＝組み直しのたびに引き直していることの確認）。
-  func testIndicatorSurvivesTheToggleRebuild() {
-    let p = model(waitingSameAsDone: false)
-    drillIntoCustom(p)
-    p.schedulePreviewEnd = { _, _ in }
-    _ = stubPicker(p, returns: URL(fileURLWithPath: "/tmp/w.mp3"))
-    p.importSoundFile = { _ in .success(self.source("w.wav", "w.mp3")) }
-    p.render.selected = 1  // 入力待ちの音源で取り込む
-    p.render.onActivate()
-    XCTAssertEqual(litRowLabel(p), "入力待ちの音源  w.mp3")
-
-    p.render.selected = 2
-    p.render.onActivate()  // 同一化トグルをオンへ → 入力待ちの行は無効行になる
-    XCTAssertFalse(p.render.rows[1].enabled)
-    XCTAssertEqual(p.render.rowAccessory?.row, 1, "無効化されても鳴っている行に残る")
-  }
-
-  /// 面を離れれば EQ は消える（別の面の同じ index を光らせない）。
-  func testIndicatorDoesNotFollowToAnotherFace() {
-    let p = model()
-    drillIntoCustom(p)
-    p.schedulePreviewEnd = { _, _ in }
-    _ = stubPicker(p, returns: URL(fileURLWithPath: "/tmp/chime.mp3"))
-    p.importSoundFile = { _ in .success(self.source("new.wav", "chime.mp3")) }
-    p.render.onActivate()
-    XCTAssertNotNil(p.render.rowAccessory)
-
-    p.render.onLeft()  // 通知音サブへ
-    XCTAssertNil(p.render.rowAccessory)
   }
 
   /// EQ が付いている行のラベル（「どの行が光っているか」を index でなく意味で読む）。

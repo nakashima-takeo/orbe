@@ -10,95 +10,60 @@ import XCTest
 /// 「カーソルを置けない行」から別の語が落ち続ける。到達可能性の上に立てれば、その一群がまとめて落ちる。
 extension WorktreeCleanClassifierTests {
 
-  /// **立った事実は、その行の状態で必ず画面から到達できる。**
-  /// 右クラスタは常に描かれ、内訳と溢れはカーソルを置ける行の下部プレビューでだけ描かれる。
-  /// カーソルを置けない行（使用中）に語を積んだら、それは不到達（＝消えている）。
-  func testEveryRaisedFactIsReachable() {
-    var violations: [String] = []
+  /// 直積は 1 度だけ走査し、不変条件ごとに、破った語とその行の形を集める。
+  func testEveryShapeKeepsTheInvariants() {
+    var unreachable: [String] = []
+    var lossOnSafe: [String] = []
+    var hiddenEvidence: [String] = []
+    var contradictoryRemote: [String] = []
+    var overlapping: [String] = []
     forEachShape { facts in
       let r = row(facts)
+      func collect(_ chips: [CleanChip], into violations: inout [String]) {
+        guard !chips.isEmpty else { return }
+        violations.append("\(chips.map(\.id).joined(separator: "+")) — \(describe(facts))")
+      }
+
+      // 立った事実は、その行の状態で必ず画面から到達できる。右クラスタは常に描かれ、内訳と溢れはカーソルを置ける行の
+      // 下部プレビューでだけ描かれる。カーソルを置けない行（使用中）に語を積んだら、それは不到達（＝消えている）。
       let reachable = r.chips + (r.group != .inUse ? r.lossNotes + r.overflowNotes : [])
-      for chip in r.vocabulary where !reachable.contains(chip) {
-        violations.append("\(chip.id) が不到達 — \(describe(facts))")
-      }
-    }
-    XCTAssertEqual(
-      violations.count, 0,
-      "立った語に画面へ出る経路が無い（先頭 3 件）: \(violations.prefix(3).joined(separator: " / "))")
-  }
+      collect(r.vocabulary.filter { !reachable.contains($0) }, into: &unreachable)
 
-  /// **安全群の行は損失を 1 つも名乗らない。** 安全確認を全部通った行に黄の語が立つのは、
-  /// 語の意味が行の事実と食い違っているということ——安全行は初めからチェック済みで並ぶので、
-  /// 立った時点で「安全の根拠を隠したまま警告だけ出す行」が作れてしまう。
-  func testSafeRowsRaiseNoLoss() {
-    var violations: [String] = []
-    forEachShape { facts in
-      let r = row(facts)
-      guard r.group == .safe else { return }
-      for chip in r.vocabulary where chip.tone == .loss {
-        violations.append("\(chip.id) — \(describe(facts))")
+      if r.group == .safe {
+        // 安全群の行は損失を 1 つも名乗らない。安全行は初めからチェック済みで並ぶので、黄の語が立った時点で
+        // 「安全の根拠を隠したまま警告だけ出す行」になる。
+        collect(r.vocabulary.filter { $0.tone == .loss }, into: &lossOnSafe)
+        // 安全群の行は安全の根拠を必ず右クラスタに出す。溢れに残るのは根拠の言い換えに限る。merged PR チップも
+        // 根拠の表示として数える（証明由来のピルが溢れへ降りる行には、merged PR チップが必ず立つ）。
+        let evidence = r.vocabulary.filter { $0.tone == .safe }
+        collect(evidence.contains(where: r.chips.contains) ? [] : evidence, into: &hiddenEvidence)
+        collect(r.overflowNotes.filter { $0.tone == .loss }, into: &hiddenEvidence)
       }
-    }
-    XCTAssertEqual(
-      violations.count, 0,
-      "安全行が損失を主張した（先頭 3 件）: \(violations.prefix(3).joined(separator: " / "))")
-  }
 
-  /// **安全群の行は安全の根拠を必ず右クラスタに出す。** 安全行の不可視 overflow に残るのは根拠の
-  /// 言い換えに限る、というのが台帳 逸脱 18 の約束——merged PR チップも安全根拠の表示として数える
-  /// （判定には使わない・表示上の根拠としては真の主張）。証明由来のピルが merged PR チップの行で
-  /// overflow へ降りても、その行の右クラスタには merged PR チップが必ず立つ。
-  ///
-  func testSafeRowsAlwaysShowTheirEvidence() {
-    var violations: [String] = []
-    forEachShape { facts in
-      let r = row(facts)
-      guard r.group == .safe else { return }
-      let evidence = r.vocabulary.filter { $0.tone == .safe }
-      if !evidence.isEmpty, !evidence.contains(where: { r.chips.contains($0) }) {
-        violations.append("根拠が右クラスタに無い — \(describe(facts))")
-      }
-      for chip in r.overflowNotes where chip.tone == .loss {
-        violations.append("不到達の溢れが損失を含む: \(chip.id) — \(describe(facts))")
-      }
-    }
-    XCTAssertEqual(
-      violations.count, 0,
-      "安全行が根拠を隠した（先頭 3 件）: \(violations.prefix(3).joined(separator: " / "))")
-  }
-
-  /// **remote 上のコミットの在り方を語る 3 語は排他。** `merged → \<X\>` はマージ済みを、
-  /// `リモート反映済み` は remote に在ることを、`未 push · ローカルのみ` はどこにも残らないことを
-  /// 主張する——前者ほど強く後者を含意/否定するので、2 つ以上が同じ行に立てばどれかが偽になる。
-  func testRemotePresenceVocabularyIsExclusive() {
-    var violations: [String] = []
-    forEachShape { facts in
-      let r = row(facts)
-      let raised = r.vocabulary.filter {
+      // remote 上のコミットの在り方を語る 3 語は排他。`merged → <X>`（マージ済み）は `リモート反映済み`（remote に在る）を
+      // 含意し、`未 push · ローカルのみ`（どこにも残らない）は両方と矛盾するので、2 つ以上が立てば余計か偽の語が混ざる。
+      let presence = r.vocabulary.filter {
         if case .mergedInto = $0 { return true }
         return $0 == .onRemote || $0 == .unpushed
       }
-      if raised.count > 1 {
-        violations.append("\(raised.map(\.id).joined(separator: "+")) — \(describe(facts))")
-      }
+      collect(presence.count > 1 ? presence : [], into: &contradictoryRemote)
+
+      // 溢れの語は、右クラスタにも内訳にも無い（1 行の中で同じ語を 2 度書かない）。
+      collect(
+        r.overflowNotes.filter { r.chips.contains($0) || r.lossNotes.contains($0) },
+        into: &overlapping)
     }
-    XCTAssertEqual(
-      violations.count, 0,
-      "remote の在り方を 2 通りで語った（先頭 3 件）: \(violations.prefix(3).joined(separator: " / "))")
+    assertNone(unreachable, "立った語に画面へ出る経路が無い")
+    assertNone(lossOnSafe, "安全行が損失を主張した")
+    assertNone(hiddenEvidence, "安全行が根拠を隠した")
+    assertNone(contradictoryRemote, "remote の在り方を 2 通りで語った")
+    assertNone(overlapping, "溢れが他の受け皿と重なった")
   }
 
-  /// 2 つの置き場（`lossNotes` / `overflowNotes`）は重ならない（同じ語を下部プレビューに 2 度書かない）。
-  func testTheTwoReceptaclesNeverOverlap() {
-    var violations: [String] = []
-    forEachShape { facts in
-      let r = row(facts)
-      for chip in r.overflowNotes where r.chips.contains(chip) || r.lossNotes.contains(chip) {
-        violations.append("\(chip.id) — \(describe(facts))")
-      }
-    }
+  private func assertNone(_ violations: [String], _ message: String, line: UInt = #line) {
     XCTAssertEqual(
       violations.count, 0,
-      "溢れが他の受け皿と重なった（先頭 3 件）: \(violations.prefix(3).joined(separator: " / "))")
+      "\(message)（先頭 3 件）: \(violations.prefix(3).joined(separator: " / "))", line: line)
   }
 
   /// 分類の入力になりうる形を総当たりする。

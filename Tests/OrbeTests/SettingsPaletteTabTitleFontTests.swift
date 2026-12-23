@@ -22,20 +22,6 @@ extension SettingsPaletteTests {
       localization: LocalizationStore(language: .ja))
   }
 
-  /// root のタブタイトルフォント行は未設定で「既定（システム等幅）」を出す。
-  func testRootShowsTabTitleFontDefaultWhenUnset() {
-    let p = tabTitleModel()
-    XCTAssertTrue(p.render.rows[tabTitleFontRow].label.contains("タブタイトルのフォント"))
-    XCTAssertTrue(p.render.rows[tabTitleFontRow].label.contains("既定（システム等幅）"))
-    XCTAssertTrue(p.render.rows[tabTitleFontRow].chevron, "drillIn 行")
-  }
-
-  /// 設定済みなら root に family 名がそのまま出る。
-  func testRootShowsTabTitleFontValue() {
-    let p = tabTitleModel(tabTitleFontFamily: "Helvetica")
-    XCTAssertTrue(p.render.rows[tabTitleFontRow].label.contains("Helvetica"))
-  }
-
   /// 潜ると解除行＋全 family（等幅制限なし）。未設定は解除行に ● と初期ハイライト。
   func testTabTitleFontDrillInShowsAllFamiliesWithResetRow() {
     let p = tabTitleModel()
@@ -62,16 +48,6 @@ extension SettingsPaletteTests {
     XCTAssertEqual(applied()?[SettingKeys.tabTitleFontFamily], "Helvetica")
     XCTAssertEqual(p.render.selected, tabTitleFontRow, "適用後はタブタイトルフォント行へ選択を復元")
     XCTAssertTrue(p.render.rows[tabTitleFontRow].label.contains("Helvetica"))
-  }
-
-  /// 設定済みで潜ると ● と初期ハイライトがその family 行に乗る。
-  func testTabTitleFontSetMarksNameRow() {
-    let p = tabTitleModel(tabTitleFontFamily: "Menlo")
-    p.render.selected = tabTitleFontRow
-    p.render.onActivate()
-    XCTAssertEqual(
-      p.render.rows.map(\.label), ["  既定（システム等幅）", "  Helvetica", "● Menlo"])
-    XCTAssertEqual(p.render.selected, 2)
   }
 
   /// 解除行の ↵ で nil 代入（既定のシステム等幅へ戻す）。

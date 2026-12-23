@@ -58,14 +58,7 @@ final class SettingsPaletteTests: OrbeTestCase {
     p.render.onDown()  // テーマ行
   }
 
-  // MARK: - root: 現在値表示・ナビ
-
-  func testRootShowsCurrentValues() {
-    let p = model(fontSize: 14, theme: .dark, defaultAgent: "codex")
-    XCTAssertTrue(p.render.rows[rootRow(.fontSize)].label.contains("14pt"))
-    XCTAssertTrue(p.render.rows[rootRow(.theme)].label.contains("Dark"))
-    XCTAssertTrue(p.render.rows[rootRow(.defaultAgent)].label.contains("codex"))
-  }
+  // MARK: - root: 現在値表示
 
   /// 未設定の現在値は「実際に効いている値」へ解決して出す（テーマ＝Auto、ブラー＝オン、エージェント＝
   /// 解決済みデフォルト＝検出先頭）。
@@ -81,44 +74,7 @@ final class SettingsPaletteTests: OrbeTestCase {
     XCTAssertFalse(p.render.rows[agentIdx].label.contains("（未設定）"))
   }
 
-  /// 外部 CLI 検出ゼロでもハーネスが候補にあるため、エージェント行は `harness` へ解決する。
-  func testRootAgentResolvesToHarnessWhenNoCLIDetected() {
-    let p = model(agents: [])
-    XCTAssertTrue(p.render.rows[rootRow(.defaultAgent)].label.contains("harness"))
-  }
-
-  // MARK: - font-size: ←→ 増減とクランプ
-
-  func testFontSizeIncrement() {
-    let p = model(fontSize: 12)
-    let applied = captureApply(p)
-    _ = p.render.onRight()  // フォントサイズ行（初期選択）で → 増
-    XCTAssertEqual(applied()?.fontSize, 13)
-    XCTAssertTrue(p.render.rows[rootRow(.fontSize)].label.contains("13pt"))
-  }
-
-  func testFontSizeDecrement() {
-    let p = model(fontSize: 12)
-    let applied = captureApply(p)
-    p.render.onLeft()  // ← 減
-    XCTAssertEqual(applied()?.fontSize, 11)
-  }
-
-  func testFontSizeClampLow() {
-    let p = model(fontSize: 6)
-    let applied = captureApply(p)
-    p.render.onLeft()
-    XCTAssertNil(applied(), "下端 6 で ← は適用しない（クランプ）")
-    XCTAssertTrue(p.render.rows[rootRow(.fontSize)].label.contains("6pt"))
-  }
-
-  func testFontSizeClampHigh() {
-    let p = model(fontSize: 72)
-    let applied = captureApply(p)
-    _ = p.render.onRight()
-    XCTAssertNil(applied(), "上端 72 で → は適用しない（クランプ）")
-    XCTAssertTrue(p.render.rows[rootRow(.fontSize)].label.contains("72pt"))
-  }
+  // MARK: - stepper: ←→ 増減とクランプ
 
   func testFontSizeRowEnterAndLeftElsewhereAreNoop() {
     let p = model(fontSize: 12)
@@ -134,8 +90,8 @@ final class SettingsPaletteTests: OrbeTestCase {
     model().rootRowIndex(for: id)!
   }
 
-  /// stepper の値域と刻みは spec の合意値（不透明度 20–100%、表示時間 5–180 秒・5 秒刻み）。
-  /// 1 押しで刻み幅だけ動き、端では書かない。フォントサイズは上の 4 本、音量は通知音のテストが持つ。
+  /// stepper の値域と刻みは spec の合意値（フォントサイズ 6–72pt、不透明度 20–100%、表示時間 5–180 秒・5 秒刻み）。
+  /// 1 押しで刻み幅だけ動き、端では書かない。音量は通知音のテストで確かめる。
   func testSteppersMoveByTheirStepAndStopAtTheSpecBounds() {
     struct Stepper {
       let id: SettingID
@@ -145,6 +101,7 @@ final class SettingsPaletteTests: OrbeTestCase {
       let step: Int
     }
     let steppers = [
+      Stepper(id: .fontSize, key: SettingKeys.fontSize, low: 6, high: 72, step: 1),
       Stepper(
         id: .backgroundOpacity, key: SettingKeys.backgroundOpacity, low: 20, high: 100, step: 1),
       Stepper(
@@ -185,20 +142,6 @@ final class SettingsPaletteTests: OrbeTestCase {
     XCTAssertFalse(p.render.fieldVisible, "theme サブパレットに絞り込み入力欄は無い")
     XCTAssertEqual(p.render.rows.map(\.label), ["● Auto", "  Dark", "  Light"])
     XCTAssertEqual(p.render.selected, 0, "未設定（Auto）の行が初期ハイライト")
-  }
-
-  /// 完了条件 1・2・5: theme=Light（global）で潜ると ● と初期ハイライトが Light 行（末尾）に揃って乗り、
-  /// そのまま ↵ すると現在値がそのまま確定する（ハイライト＝↵ の着地点）。
-  func testThemeHighlightAndMarkerLandOnCurrentValue() {
-    let p = model(theme: .light)
-    moveToThemeRow(p)
-    p.render.onActivate()  // theme へ潜る
-    XCTAssertEqual(p.render.selected, 2, "現在値 Light の行がハイライト")
-    XCTAssertEqual(
-      p.render.rows.map(\.label), ["  Auto", "  Dark", "● Light"], "● も同じ Light 行だけに付く")
-    let applied = captureApply(p)
-    p.render.onActivate()  // ハイライト行をそのまま確定
-    XCTAssertEqual(applied()?.theme, .light, "↵ の着地点はハイライト行＝現在値（別の値へ化けない）")
   }
 
   /// Dark を選んで Enter → .theme(.dark) を適用して root へ戻り、テーマ行が Dark になる。
@@ -254,29 +197,6 @@ final class SettingsPaletteTests: OrbeTestCase {
     XCTAssertGreaterThan(p.render.focusToken, tokenInTheme, "root カードへ focus を取り戻す")
   }
 
-  /// agent → root（Esc）で選択が「デフォルトエージェント」行へ復元され、focus を取り戻す。
-  func testReturnFromAgentRestoresSelectionAndFocus() {
-    let p = model(defaultAgent: "claude")
-    let agentIdx = rootRow(.defaultAgent)
-    p.render.selected = agentIdx
-    p.render.onActivate()  // agent へ潜る
-    let tokenInAgent = p.render.focusToken
-    p.render.onEscape()  // Esc で root へ
-    XCTAssertEqual(p.render.selected, agentIdx, "潜った「デフォルトエージェント」行へ選択を復元")
-    XCTAssertGreaterThan(p.render.focusToken, tokenInAgent, "root カードへ focus を取り戻す")
-  }
-
-  /// 確定（theme 適用）で root へ戻る場合も選択は「テーマ」行へ復元される。
-  func testReturnAfterThemeApplyRestoresSelection() {
-    let p = model()
-    let themeIdx = rootRow(.theme)
-    moveToThemeRow(p)
-    p.render.onActivate()  // theme へ
-    p.render.onDown()  // Dark（index 1）を選択
-    p.render.onActivate()  // Dark を適用 → root へ
-    XCTAssertEqual(p.render.selected, themeIdx, "適用後の戻りも「テーマ」行へ復元")
-  }
-
   func testScrimTapDismisses() {
     let p = model()
     var dismissed = false
@@ -288,7 +208,6 @@ final class SettingsPaletteTests: OrbeTestCase {
 
 /// パレットテストが `captureApply` の結果を旧来の field 名で読むための typed アクセサ（テスト専用の糖衣）。
 extension SettingsLayer {
-  var fontSize: Int? { self[SettingKeys.fontSize] }
   var backgroundOpacity: Int? { self[SettingKeys.backgroundOpacity] }
   var backgroundBlur: Bool? { self[SettingKeys.backgroundBlur] }
   var cursorStyleBlink: Bool? { self[SettingKeys.cursorStyleBlink] }

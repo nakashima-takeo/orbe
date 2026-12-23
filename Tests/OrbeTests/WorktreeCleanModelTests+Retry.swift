@@ -70,8 +70,9 @@ extension WorktreeCleanModelTests {
     m.markLanded()
     XCTAssertEqual(m.failureTargetPath, "/wt/safe-b", "末尾行の成功後は直前の末尾へクランプする")
 
-    XCTAssertEqual(
-      m.retryRequests().map(\.path), ["/wt/safe-a", "/wt/safe-b"], "全件再試行は残る全失敗行を返す")
+    let all = m.retryRequests()
+    XCTAssertEqual(all.map(\.path), ["/wt/safe-a", "/wt/safe-b"], "全件再試行は残る全失敗行を返す")
+    XCTAssertEqual(all.map(\.deleteBranch), [true, false], "ブランチを消すかは、確定した依頼のまま")
     m.markFinished(path: "/wt/safe-a", outcome: .failed(failure))
     m.markFinished(path: "/wt/safe-b", outcome: .failed(failure))
     m.markLanded()
