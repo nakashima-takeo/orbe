@@ -221,15 +221,7 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
   /// DI 注入経路では親が symlink（`/tmp -> /private/tmp` 相当）でも誤拒否しない。
   func testDefaultStateDirIsolationAndParentHarnessSymlinkBoundary() throws {
     let savedOverride = HarnessAdapterPersistence.folderOverride
-    let savedStateDir = getenv("ORBE_STATE_DIR").map { String(cString: $0) }
-    defer {
-      HarnessAdapterPersistence.folderOverride = savedOverride
-      if let savedStateDir {
-        setenv("ORBE_STATE_DIR", savedStateDir, 1)
-      } else {
-        unsetenv("ORBE_STATE_DIR")
-      }
-    }
+    defer { HarnessAdapterPersistence.folderOverride = savedOverride }
 
     let stateRoot = TestScratch.caseDir.appendingPathComponent("custom-state", isDirectory: true)
     let realHarness = TestScratch.caseDir.appendingPathComponent(
@@ -240,7 +232,7 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
       at: stateRoot.appendingPathComponent("harness"), withDestinationURL: realHarness)
 
     HarnessAdapterPersistence.folderOverride = nil
-    setenv("ORBE_STATE_DIR", stateRoot.path, 1)
+    TestEnvironment.set(["ORBE_STATE_DIR": stateRoot.path])
     let defaultRoot = try XCTUnwrap(HarnessAdapterPersistence.resolveRootLocation())
     XCTAssertEqual(
       defaultRoot.url.path, stateRoot.appendingPathComponent("harness/adapters").path)
