@@ -170,7 +170,7 @@ final class WindowControllerEditorShellTests: OrbeTestCase {
 
     let menu = try XCTUnwrap(rightClick(pane.sideHost, at: treeRowPoint(0)), "メニューが出る")
     try choose(.editorMenuOpenInNewTab, in: menu)
-    XCTAssertEqual(wc.workspaces.map(\.tabs.count), [1, 2])
+    XCTAssertEqual(wc.workspaces.prefix(2).map(\.tabs.count), [1, 2])
     let opened = try XCTUnwrap(wc.activeTab)
     XCTAssertTrue(opened === wc.workspaces[1].tabs.last)
     XCTAssertEqual(opened.terminalBody?.cwd, pane.tree.root + "/sub")

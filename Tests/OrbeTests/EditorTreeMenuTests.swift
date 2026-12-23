@@ -31,6 +31,7 @@ final class EditorTreeMenuTests: OrbeTestCase {
     let window = hostEditor(tab, width: 900, height: height)
     let hosted = Hosted(repo: repo, tab: tab, window: window)
     showInJapanese(hosted.pane)
+    tab.group.editor.selectScreen(.files)
     pumpMain(until: { hosted.names == rows }, "行が揃う")
     return hosted
   }

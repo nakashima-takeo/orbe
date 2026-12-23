@@ -32,7 +32,7 @@ extension ProjectSearchPaneTests {
   /// 持たない長い行では、欠けた文字列を渡さないよう「一致した行をコピー」を出さない。
   func testAMatchCopiesItsLineAsItWasSearched() throws {
     let long = "needle " + String(repeating: "x", count: SearchMatch.maxLineText)
-    let hosted = try host(["a/b.txt": "one\r\n\t needle here  \r\n", "z.txt": long])
+    let hosted = try host(["a/b.txt": "one\r\n\t needle here  \r\n", "z/long.txt": long])
     showInJapanese(hosted.pane)
     searchAll(hosted, "needle")
     try hosted.repo.write("a/b.txt", "rewritten\n")
@@ -55,7 +55,7 @@ extension ProjectSearchPaneTests {
 
   /// 見出しの「すべて折りたたむ」は、畳まれていないファイルがあるときだけ出て、選ぶまでに全部が畳まれていても、逆に開かない。
   func testAFileRowCollapsesAllAndNeverExpands() throws {
-    let hosted = try host(["a/b.txt": "needle\n", "z.txt": "needle\n"])
+    let hosted = try host(["a/b.txt": "needle\n", "z/c.txt": "needle\n"])
     showInJapanese(hosted.pane)
     searchAll(hosted, "needle")
     let reveal = title(.editorMenuRevealInFinder)
@@ -66,7 +66,7 @@ extension ProjectSearchPaneTests {
     XCTAssertEqual(try copied(.editorMenuCopyRelativePath, from: file), "a/b.txt")
     for _ in 0..<2 {
       try choose(.editorCollapseAll, in: file)
-      XCTAssertEqual(hosted.search.collapsed, ["a/b.txt", "z.txt"])
+      XCTAssertEqual(hosted.search.collapsed, ["a/b.txt", "z/c.txt"])
     }
     XCTAssertEqual(groups(try menu(hosted, row: 0)), [[reveal], copying], "全部が畳まれている")
   }

@@ -11,15 +11,17 @@ extension RowListTests {
   func testAControlClickIsNotAClick() {
     let hosted = host(rowCount: 3)
     placeOffscreen(hosted.window)
+    // 並べた窓は、最初の焦点を列へ入れる。
+    hosted.window.makeFirstResponder(nil)
     let point = hosted.list.convert(NSPoint(x: 40, y: 1.5 * rowHeight), to: nil)
 
     deliverClick(at: point, in: hosted.window, modifierFlags: .control)
     XCTAssertEqual(hosted.source.clicks, [])
-    XCTAssertEqual(hosted.source.focus, [], "焦点も取らない")
+    XCTAssertFalse(hosted.window.firstResponder === hosted.list, "焦点も取らない")
 
     deliverClick(at: point, in: hosted.window)
     XCTAssertEqual(hosted.source.clicks, ["click 1"], "同じ点のふつうのクリック")
-    XCTAssertEqual(hosted.source.focus, [true])
+    XCTAssertTrue(hosted.window.firstResponder === hosted.list)
   }
 
   /// 選択が無いか見えていなければ、メニューを出す場所を持たない。
