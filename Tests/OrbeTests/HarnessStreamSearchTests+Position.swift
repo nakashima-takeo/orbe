@@ -79,6 +79,21 @@ extension HarnessStreamSearchTests {
     XCTAssertEqual(stage.search.bar.matchSelected, 2)
   }
 
+  /// 検索で開いた単一ステップの詳細は、次のステップが加わって一覧に変わっても開いたままにする。
+  func testDetailOpenedBySearchStaysOpenWhenNextStepArrives() throws {
+    let stage = try makeStage(
+      DesignSceneFixtures.harnessSearchStepsSource(outputs: ["read sessionToken"]))
+    stage.openSearch(typing: needle)
+    deliverKeyDown(.specialKey(.carriageReturn), to: stage.window)
+    stage.awaitCurrentMatch("単一ステップの詳細")
+
+    stage.show(
+      DesignSceneFixtures.harnessSearchStepsSource(outputs: ["read sessionToken", "ok"]))
+    stage.awaitAnswer()
+    stage.awaitCurrentMatch("ステップ一覧の中の詳細")
+    XCTAssertEqual(stage.search.bar.matchSelected, 1)
+  }
+
   /// 会話の位置を変えずに検索を閉じ、同じ語で探し直す。
   private func reopenSearch(_ stage: HarnessSearchStage) {
     deliverKeyDown(.key("\u{1b}", []), to: stage.window)

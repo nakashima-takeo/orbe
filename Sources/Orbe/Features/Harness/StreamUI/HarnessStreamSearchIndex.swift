@@ -182,10 +182,9 @@ private struct Collector {
       if !group.usesSingleStepDirectBody {
         collectHeader(step.log, at: fragment, expanding: [steps])
       }
+      // 直出しの詳細でもステップを開く。次のステップが加わって一覧へ変わったときに、詳細が畳まれないようにする。
       let details = HarnessSearchMatch.Expansion(id: step.id, row: fragment.appending(.verb))
-      collectBody(
-        step.log, at: fragment,
-        expanding: group.usesSingleStepDirectBody ? [steps] : [steps, details])
+      collectBody(step.log, at: fragment, expanding: [steps, details])
     }
   }
 
