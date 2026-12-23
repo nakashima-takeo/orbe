@@ -110,6 +110,7 @@ final class JobTemplateTests: XCTestCase {
       (Fixture.command("b", ["shell": "echo \u{600}\(value)"]), ".shell"),
       (Fixture.program("b", "bash", ["-c", "echo \u{600}\(value)"]), ".args[1]"),
       (Fixture.program("b", "sh", ["-e", "-c", script]), ".args[2]"),
+      (Fixture.program("b", "bash", ["+x", "-c", script]), ".args[2]"),
       (Fixture.program("b", "bash", ["-o", "pipefail", "-c", script]), ".args[3]"),
       (Fixture.program("b", "bash", ["-oo", "errexit", "pipefail", "-c", script]), ".args[4]"),
       (Fixture.program("b", "zsh", ["--emulate", "sh", "-c", script]), ".args[3]"),
