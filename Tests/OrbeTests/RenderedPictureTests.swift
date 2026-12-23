@@ -5,10 +5,11 @@ import XCTest
 
 @testable import Orbe
 
-/// SVG の整形表示——本体に収まる大きさの絵で、今の本文を見せる。
+/// SVG の整形表示——本体に収まる大きさの絵で、今の本文を見せる。名前を変えて SVG になった文書も、絵で見せる。
 ///
 /// 壊れると何が起きるか。大きさの指定が無いアイコンが、見えないほど小さく出る。大きい図の端が切れて、見る手段が無い。直した後も
-/// 前の絵が出たままで、直っていないように見える。書きかけの SVG で、何も出ないまま理由が分からない。
+/// 前の絵が出たままで、直っていないように見える。書きかけの SVG で、何も出ないまま理由が分からない。`.md` を `.svg` に変えると、
+/// 絵ではなく SVG のソースを Markdown として読んだものが出る。
 @MainActor
 final class RenderedPictureTests: OrbeTestCase {
   private static func svg(_ attributes: String) -> String {
@@ -76,5 +77,37 @@ final class RenderedPictureTests: OrbeTestCase {
       try hosted.view.wait(
         until: "return document.images[0]?.naturalWidth === 120", "本文が直れば、新しい絵が出る")
     }
+  }
+
+  /// 名前を変えて種類が替わると、見せ方を保ったまま、替わった種類の姿になる。検索の欄・右クリックの項目・右端のボタンも種類に合う。
+  func testRenamingToAnotherKindShowsTheDocumentAsThatKind() throws {
+    let hosted = try hostRendered()
+    let (pane, view) = (hosted.pane, hosted.view)
+    let document = try hosted.show(try caseFile("a.md", "段落\n"))
+    func rename(to name: String) {
+      XCTAssertTrue(hosted.tab.group.rename(document.url, to: name), name)
+      pane.layoutSubtreeIfNeeded()
+    }
+    pane.showSearch(seed: "段落")
+
+    rename(to: "a.svg")
+    hosted.waitShown()
+    try view.wait(
+      until: "return document.body.innerText.includes('\(title(.editorSvgUnavailableTitle))')",
+      "SVG として読む")
+    XCTAssertNil(pane.findField.model, "探す対象の無い欄は閉じる")
+    XCTAssertEqual(pane.renderedContextMenu().items.map(\.title), [])
+
+    rename(to: "a.md")
+    hosted.waitShown()
+    try view.waitVisible("段落")
+    XCTAssertEqual(pane.renderedContextMenu().items.map(\.title), [title(.menuCopy)])
+
+    rename(to: "a.html")
+    XCTAssertTrue(pane.document === document, "コード表示になる")
+    XCTAssertEqual(pane.fileAction, .openInBrowser(saves: false))
+    rename(to: "a.svg")
+    XCTAssertTrue(pane.document === document, "コード表示のまま")
+    XCTAssertEqual(pane.fileAction, .show(.rendered))
   }
 }
