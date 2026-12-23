@@ -318,7 +318,9 @@ extension JobExpression.Node {
           ExpressionValueError.neverContains("an array that has \(other.rawValue)", kind).reason
         ]
       }
-      return nodes.flatMap { impossibleValues(part, $0, scope) }
+      return nodes.flatMap {
+        impossibleValues(part, $0, scope) + impossibleValues($0, part, scope)
+      }
     }
     switch whole.kind(in: scope) {
     case nil, .array: return []
@@ -333,9 +335,25 @@ extension JobExpression.Node {
   private static func impossibleValues(
     _ node: Self, _ other: Self, _ scope: ConditionScope
   ) -> [String] {
-    guard case .reference(let reference) = node, case .literal(.string(let text)) = other,
-      let possible = scope.possibleValues(of: reference), !possible.contains(text)
+    let references = node.references.map(\.text)
+    guard !references.isEmpty, case .literal(.string(let text)) = other,
+      let possible = node.possibleTexts(in: scope), !possible.contains(text)
     else { return [] }
-    return ["\(reference.text) is never \"\(text)\" (possible values: \(possible.quoted))"]
+    return [
+      "\(references.joined(separator: " ?? ")) is never \"\(text)\" "
+        + "(possible values: \(possible.quoted))"
+    ]
+  }
+
+  /// 式の値として、ありうる文字列。決まっていなければ nil。
+  private func possibleTexts(in scope: ConditionScope) -> Set<String>? {
+    switch self {
+    case .literal(.string(let text)): return [text]
+    case .reference(let reference): return scope.possibleValues(of: reference)
+    case .fallback(let first, let second):
+      guard let first = first.possibleTexts(in: scope) else { return nil }
+      return second.possibleTexts(in: scope)?.union(first)
+    case .literal, .list, .not, .and, .or, .compare, .contains: return nil
+    }
   }
 }
