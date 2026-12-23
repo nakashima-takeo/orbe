@@ -22,6 +22,7 @@ public struct RowRanges<Row: RangedRow, Span: ColumnSpan>: Equatable, Sendable {
   }
 
   public private(set) var entries: [Entry] = []
+  /// 全部の行の範囲（行の順に、隙間なく並べる）。
   public private(set) var spans: [Span] = []
 
   public init() {}
@@ -33,6 +34,26 @@ public struct RowRanges<Row: RangedRow, Span: ColumnSpan>: Equatable, Sendable {
     let start = spans.count
     spans.append(contentsOf: added)
     entries.append(Entry(row: row, spans: start..<spans.count))
+  }
+
+  /// 別の列 `other` の、`reaches` が真になる最初の行（→ `firstEntry(where:)`）から、`isTaken` が真の間の行を、行と範囲を写して、
+  /// 最後の行の後ろに足す。
+  mutating func append<OtherRow, OtherSpan>(
+    _ other: RowRanges<OtherRow, OtherSpan>, from reaches: (OtherRow) -> Bool,
+    while isTaken: (OtherRow) -> Bool, row: @escaping (OtherRow) -> Row,
+    span: @escaping (OtherSpan) -> Span
+  ) {
+    let taken = other.entries[other.firstEntry(where: reaches)...].prefix { isTaken($0.row) }
+    guard let first = taken.first, let last = taken.last else { return }
+    let source = first.spans.lowerBound..<last.spans.upperBound
+    let shift = spans.count - source.lowerBound
+    entries.append(
+      contentsOf: taken.lazy.map {
+        Entry(
+          row: row($0.row),
+          spans: ($0.spans.lowerBound + shift)..<($0.spans.upperBound + shift))
+      })
+    spans.append(contentsOf: other.spans[source].lazy.map(span))
   }
 
   /// 行 `line` の範囲（行が無ければ空）。

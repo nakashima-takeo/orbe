@@ -63,18 +63,17 @@ extension InsertedCharacters.Rows {
   ) {
     let isOld = side == .old
     let line = { (pair: LinePair) in isOld ? pair.old : pair.new }
-    for entry in pairs.entries[pairs.firstEntry { line($0) >= lines.lowerBound }...] {
-      guard line(entry.row) < lines.upperBound else { break }
-      append(
+    append(
+      pairs, from: { line($0) >= lines.lowerBound }, while: { line($0) < lines.upperBound },
+      row: {
         InsertedCharacters.Row(
-          line: line(entry.row), source: source,
-          sourceLine: (isOld ? entry.row.new : entry.row.old) + offset),
-        pairs.spans[entry.spans].lazy.map {
-          InsertedCharacters.Span(
-            columns: isOld ? $0.old.upperBound..<$0.old.upperBound : $0.new,
-            text: isOld ? $0.new : $0.old, style: style)
-        })
-    }
+          line: line($0), source: source, sourceLine: (isOld ? $0.new : $0.old) + offset)
+      },
+      span: {
+        InsertedCharacters.Span(
+          columns: isOld ? $0.old.upperBound..<$0.old.upperBound : $0.new,
+          text: isOld ? $0.new : $0.old, style: style)
+      })
   }
 }
 
