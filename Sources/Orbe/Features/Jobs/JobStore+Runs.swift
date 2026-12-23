@@ -1,0 +1,37 @@
+import Foundation
+import OrbeJobCore
+
+extension JobStore {
+  /// 1 周の変化を、1 つのトランザクションで書く。
+  func save(_ changes: JobStateChanges, now: Date) throws {
+    try performRemovingRuns { database in
+      for run in changes.runs { try database.saveRun(run, now: now) }
+      for event in changes.attempts { try database.recordAttempt(event, now: now) }
+      for run in changes.runs { try database.saveSteps(of: run) }
+      for (key, planned) in changes.plannedRuns { try database.setPlannedRun(key, planned) }
+      for (trigger, date) in changes.evaluations { try database.advance(trigger, to: date) }
+      for case .began(let step) in changes.attempts { try database.trimAttempts(of: step) }
+      let removed =
+        changes.runs.contains(where: \.isEnded) ? try database.pruneRuns(now: now) : []
+      return ((), removed)
+    }
+  }
+
+  /// 終わっていない実行。受け付けた順に並ぶ。
+  func activeRuns() throws -> [StoredRun] { try perform { try $0.activeRuns() } }
+
+  /// 終わっていない実行のうち、読めないので続けられないものと、そこから呼ばれた実行を、中断で終わらせる。
+  func endUnreadableRuns(now: Date) throws {
+    try performRemovingRuns { database in
+      try database.endUnreadableRuns(now: now)
+      return ((), try database.pruneRuns(now: now))
+    }
+  }
+
+  func run(_ id: UUID) throws -> StoredRun? { try perform { try $0.run(id) } }
+
+  /// ステップを動かした記録。古い順に並ぶ。
+  func attempts(of step: StepAddress) throws -> [StepAttempt] {
+    try perform { try $0.attempts(of: step) }
+  }
+}
