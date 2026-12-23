@@ -42,12 +42,12 @@ extension JobCalendarDefinition {
 }
 
 extension JSONCursor {
-  /// `Asia/Tokyo` の形。`JST` のような略称は、国によって指すものが違うので受け付けない。
+  /// `Asia/Tokyo` の形と、`UTC`・`GMT`。`JST` のような略称は、国によって指すものが違うので受け付けない。`TimeZone` の名前の一覧は、
+  /// `Asia/Kolkata` や `Etc/UTC` を含まないので、照合には使わない。
   fileprivate func timeZone() -> TimeZone? {
     guard let text = string() else { return nil }
-    guard text == "UTC" || TimeZone.knownTimeZoneIdentifiers.contains(text) else {
-      return fail("unknown time zone \"\(text)\" (use a name such as Asia/Tokyo)")
-    }
-    return TimeZone(identifier: text)
+    guard text.contains("/") || ["UTC", "GMT"].contains(text), let zone = TimeZone(identifier: text)
+    else { return fail("unknown time zone \"\(text)\" (use a name such as Asia/Tokyo, or UTC)") }
+    return zone
   }
 }
