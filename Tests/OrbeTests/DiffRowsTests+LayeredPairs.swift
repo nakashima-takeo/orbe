@@ -73,6 +73,21 @@ extension DiffRowsTests {
     }
   }
 
+  /// まとまった行に差し込む字も、その行が見えていれば先に色が付く——色を先に作る行に、消えた字の行（2 層では古い側の行）と、
+  /// 重なりの上段で増えた字がある index の行が入る。
+  func testTheLinesInsertedIntoVisibleRowsAreColoredFirst() {
+    let version = { (value: Int) in (0..<100).map { "let line\($0) = \(value)" } }
+    let sample = LayeredVersions(head: version(1), index: version(2), work: version(3))
+    XCTAssertEqual(
+      DiffRows.oldLines(
+        from: LineRow(line: 40), runs: [40...49], count: 10, sample.lines.unstaged), [40...50])
+    // 上段の 100 行のうち、40 行目から下が見えている。
+    XCTAssertEqual(
+      DiffRows.layeredIndexLines(
+        from: LineRow(line: 0, offset: -60), runs: [], count: 10, sample.lines, side: false),
+      [40...50])
+  }
+
   /// HEAD の行は、上段の行か旧番号を持つ文書の行として、上から順に 1 度ずつ並ぶ。重なりの index の行は、上段と下段に、1 度ずつ
   /// 並ぶ（対の行は、まとまった行の中）。
   private func assertEveryLineAppearsOnce(
