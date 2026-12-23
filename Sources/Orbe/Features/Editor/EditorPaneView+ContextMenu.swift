@@ -30,7 +30,7 @@ extension EditorPaneView {
   }
 
   /// 標準の操作の項目だけのメニュー（target を持たず焦点の面へ届き、有効かは面が答える）。
-  private func standardMenu(_ items: [(title: L10nKey, action: Selector)]) -> NSMenu {
+  func standardMenu(_ items: [(title: L10nKey, action: Selector)]) -> NSMenu {
     let menu = NSMenu()
     for item in items {
       menu.addItem(
