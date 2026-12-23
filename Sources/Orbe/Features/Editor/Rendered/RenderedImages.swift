@@ -30,7 +30,8 @@ final class RenderedImages: NSObject, WKURLSchemeHandler {
     files?.addObserver(self)
   }
 
-  /// 見せている文書の場所が `document` に替わった。要求された画像のファイルを、新しい場所から引き直す。
+  /// 見せている文書の場所が `document` に替わった。文書の属する根ごと移ると、前の根の監視にはその後の変化が届かないので、
+  /// 監視する根を替え、要求された画像のファイルを新しい場所から引き直す。
   func documentDidMove(to document: URL) {
     let references = Set(requested.values.joined())
     follow(document)
