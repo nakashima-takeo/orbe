@@ -131,6 +131,8 @@ final class EditorDiffList {
   var onHeaderPress: ((EditorDiff.Key, DiffHeaderControl) -> Void)?
   /// 見出しの右クリックのメニューを問う（nil なら出さない）。
   var onHeaderMenu: ((EditorDiff.Key) -> NSMenu?)?
+  /// PR のコメントの右クリックのメニューを問う（nil なら出さない）。
+  var onCommentMenu: ((PrCommentMenuTarget) -> NSMenu?)?
   /// 操作ガターまたは選択バナーから部分操作が要求された。
   var onStageAction: ((EditorDiff.Key, DiffStageAction) -> Void)?
   /// 変更行選択が変わった。
@@ -244,6 +246,7 @@ final class EditorDiffList {
     onConfirm = nil
     onHeaderPress = nil
     onHeaderMenu = nil
+    onCommentMenu = nil
     onStageAction = nil
     onLineSelectionChange = nil
     onDividerDrag = nil
