@@ -330,7 +330,7 @@ extension MetalSurfaceStack.Section {
     }
   }
 
-  /// 見えている先頭を保つずらしと末尾の余白に使う面（左右の面は、行の高さを対で揃えているので右の面）。
+  /// 位置を保つずらしと末尾の余白に使う面（左右の面は、行の高さを対で揃えているので右の面）。
   var anchorSurface: MetalTextSurface? {
     switch body {
     case .surface(let surface): surface

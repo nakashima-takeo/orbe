@@ -132,8 +132,9 @@ extension MetalTextSurface {
     let current = p.y / lineHeight
     let first = policy.firstLine(
       showing: span, first: current, visible: view.limits.viewport.y / lineHeight)
-    // 方針が動かさないときは今の先頭をそのまま返すので、置き直さない（行高との往復で 1ulp ずれた位置を置くと、端を越えて
-    // 見せている間の位置が端へ収められる）。ただし進行中のなめらかな送りは、一瞬の指示でその位置に止める。
+    // 方針が動かさないときは今の先頭をそのまま返すので、範囲を見せる取引（→ `Transaction.revealsRange`）のほかは置き直さない
+    // （行高との往復で 1ulp ずれた位置を置くと、端を越えて見せている間の位置が端へ収められる）。ただし進行中のなめらかな送りは、
+    // 一瞬の指示でその位置に止める。
     if first != current { p.y = first * lineHeight }
     return p == now && !stopsGlide ? nil : p
   }

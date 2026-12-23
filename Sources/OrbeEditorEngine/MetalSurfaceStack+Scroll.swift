@@ -2,7 +2,7 @@ import AppKit
 import OrbeEditorCore
 import simd
 
-/// 出した区画の列——区画の列を丸ごと置いた版と区画の版・区画の id・見えている先頭を保つずらしに使う面の番号（面を持つ区画
+/// 出した区画の列——区画の列を丸ごと置いた版と区画の版・区画の id・位置を保つずらしに使う面の番号（面を持つ区画
 /// だけ。区画の番号で引く）・見せた区画の番号・上端と高さ。
 struct CommittedSections {
   let list: Int
@@ -291,7 +291,7 @@ extension MetalSurfaceStack {
       revealed: revealed.flatMap { indexByID[$0.id] })
   }
 
-  /// 面を持つ区画の、見えている先頭を保つずらしに使う面の番号（区画の番号で引く）。
+  /// 面を持つ区画の、位置を保つずらしに使う面の番号（区画の番号で引く）。
   private func committedAnchorSurfaces() -> [Int: Int] {
     var anchors: [Int: Int] = [:]
     for surface in mounted {
