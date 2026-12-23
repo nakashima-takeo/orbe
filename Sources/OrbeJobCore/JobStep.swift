@@ -153,7 +153,7 @@ public struct CommandLineSpec: Equatable, Sendable {
 /// シェルに渡す引数のうち、シェルがコマンドとして実行しうるもの。オプションの書き方はシェルごとに違い、列挙しきれない（ksh と fish の
 /// `-C` は、次の引数を実行する）。どのシェルでも意味の決まる形だけを読み、それ以外の形では、すべての引数を疑う。
 private struct ShellArguments {
-  private static let names: Set = ["sh", "bash", "zsh", "dash", "ksh", "fish"]
+  private static let names: Set = ["sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish"]
 
   /// スクリプトのファイル。`-c` があれば、スクリプトと `$0` の名前。fish は、スクリプトの後もオプションの解釈を続けるので、名前も含める。
   private let script: Range<Int>
