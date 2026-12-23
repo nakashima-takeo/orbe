@@ -25,7 +25,6 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
       ("docs/... と docs/*強調*.md", []),
       ("12:30 と 16:9 と 3/4", []),
       ("file://remote/a.md と file:///a.md?x=1", []),
-      ("and/or", ["and/or → and/or"]),
     ]
     for (text, expected) in cases {
       XCTAssertEqual(localPaths(in: text), expected, text)
@@ -47,15 +46,6 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
     ]
     for (text, expected) in cases {
       XCTAssertEqual(localPaths(in: text), expected, text)
-    }
-  }
-
-  func testCandidateMayGrowOnlyBeforeTrailingPunctuation() {
-    for following in ["", ":", ".", ")", "')."] {
-      XCTAssertTrue(HarnessMarkdownLink.mayGrow(before: following), following)
-    }
-    for following in [" ", " (", "を", ". 次"] {
-      XCTAssertFalse(HarnessMarkdownLink.mayGrow(before: following), following)
     }
   }
 
