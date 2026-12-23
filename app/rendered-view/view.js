@@ -156,6 +156,8 @@ const OrbeView = (() => {
   }
 
   function clear() {
+    // 要素を外しても画像の読み込みは続き、後から届いた SVG は、見せていなくても解析とレイアウトが走る。
+    window.stop();
     getSelection().removeAllRanges();
     OrbeFind.clear();
     main.replaceChildren();
