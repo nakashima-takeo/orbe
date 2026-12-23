@@ -166,6 +166,7 @@ final class RenderedSafetyTests: OrbeTestCase {
   ///
   /// 接続が無いことは、動画と音声の読み込みが終わり、後から置いた画像の接続が 2 回届いた時点で確かめる。先に置いた要素の接続が
   /// それより前に届くことが前提。規則か CSP を変えたら、両方を一時的に外し、種類ごとに接続がこの時点までに届くことを確かめ直す。
+  /// 別のページへの移動（`<meta http-equiv="refresh">` とフォームの送信）は、この時点より後に接続するので並べない。
   /// `https` のリンクは押さない。WebKit は押された行き先へ先に接続し、それは規則でも CSP でも止まらない。
   func testOnlySecureImagesReachAServerEvenIfTheRebuildIsBypassed() throws {
     let images = try ConnectionCounter()
@@ -225,12 +226,9 @@ final class RenderedSafetyTests: OrbeTestCase {
       <embed src="https://${other}/b.svg">
       <video src="https://${other}/a.mp4" autoplay></video>
       <audio src="https://${other}/a.mp3" autoplay></audio>
-      <svg><use href="https://${other}/c.svg#x"></use></svg>
-      <meta http-equiv="refresh" content="0;url=https://${other}/d.html">
-      <form action="https://${other}/e.html"></form>
+      <svg><image href="https://${other}/c.svg"></image></svg>
       <a href="orbe-rendered://rendered/none" ping="https://${other}/ping">行き先</a>`;
     document.body.append(document.createRange().createContextualFragment(html));
-    document.querySelector("form").submit();
     document.querySelector("body > a").click();
     """
 
