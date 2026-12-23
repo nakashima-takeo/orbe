@@ -85,6 +85,15 @@ final class HelpCatalogTests: OrbeTestCase {
       "発見不能な ⌘⌘ がトップ厳選に載っていない")
   }
 
+  /// 修飾キーだけの行は、⌥ の長押しと ⌘⌘ の 2 つのジェスチャだけ。どちらも画面のどこにも書けないので、行が消えると
+  /// 可視の入口が無くなる。ほかの行が増えると、その行は押しても光らない。
+  func testOnlyTheTwoGesturesAreModifierOnly() {
+    let modifierOnly = HelpCatalog.all.flatMap(\.rows)
+      .filter { Set($0.combo).isSubset(of: HelpCatalog.modifierKeys) }
+      .map(\.key)
+    XCTAssertEqual(modifierOnly, ["⌥", "⌘⌘"])
+  }
+
   /// 行に表示するキーと、押したときに行が光る組み合わせ（combo）は一致する。食い違うと、表示どおりに押しても、
   /// その行が光らない。
   func testDisplayedKeyMatchesCombo() {
