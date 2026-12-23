@@ -23,21 +23,20 @@ extension DiffRows {
     guard case .twoWay(let bucket, let valid) = stage.mode else {
       return StagedInline(rows: inline(lines, new: new, folds: folds), actions: [])
     }
-    var builder = StageGutterBuilder(selection: stage.selection)
+    var builder = StageGutterBuilder(selection: stage.selection, hunks: lines.hunks.count)
     var insertions = InsertionWriter()
-    var spans = SpanWriter(limit: new.lines)
+    var spans = SpanWriter(limit: new.lines, hunks: lines.hunks.count)
     let styles = RowStyles.forTwoWay(bucket)
     var oldNext = 0
     var newNext = 0
-    for hunk in lines.hunks {
+    for blocks in lines.changes {
+      let hunk = blocks.hunk
       if hunk.newLines.lowerBound > newNext {
         spans.emit(newNext, otherNumber: oldNext + 1)
       }
-      let mapped = StageHunkMap(
-        bucket: bucket, valid: valid, lines: lines, oldDisplay: hunk.oldLines,
-        newDisplay: hunk.newLines)
       builder.appendInlineHunk(
-        mapped, styles: styles, source: 0, insertions: &insertions, spans: &spans)
+        StageHunkMap(bucket: bucket, valid: valid, blocks: blocks), styles: styles, source: 0,
+        insertions: &insertions, spans: &spans)
       oldNext = hunk.oldLines.upperBound
       newNext = hunk.newLines.upperBound
     }
@@ -57,17 +56,16 @@ extension DiffRows {
       let plain = side(lines, old: old, new: new, folds: folds)
       return StagedSide(left: plain.left, right: plain.right, actions: [])
     }
-    var builder = StageGutterBuilder(selection: stage.selection)
-    var left = SideWriter(limit: old.lines)
-    var right = SideWriter(limit: new.lines)
+    var builder = StageGutterBuilder(selection: stage.selection, hunks: lines.hunks.count)
+    var left = SideWriter(limit: old.lines, hunks: lines.hunks.count)
+    var right = SideWriter(limit: new.lines, hunks: lines.hunks.count)
     let styles = RowStyles.forTwoWay(bucket)
-    for hunk in lines.hunks {
-      let mapped = StageHunkMap(
-        bucket: bucket, valid: valid, lines: lines, oldDisplay: hunk.oldLines,
-        newDisplay: hunk.newLines)
-      builder.appendSideDocumentHunk(mapped, styles: styles, left: &left, right: &right)
-      left.spans.emit(hunk.oldLines.upperBound)
-      right.spans.emit(hunk.newLines.upperBound)
+    for blocks in lines.changes {
+      builder.appendSideDocumentHunk(
+        StageHunkMap(bucket: bucket, valid: valid, blocks: blocks), styles: styles, left: &left,
+        right: &right)
+      left.spans.emit(blocks.hunk.oldLines.upperBound)
+      right.spans.emit(blocks.hunk.newLines.upperBound)
     }
     return StagedSide(
       left: SurfaceRows(
@@ -83,8 +81,10 @@ extension DiffRows {
     private(set) var actions: [DiffStageAction] = []
     private var placedSelectionButtons = false
 
-    init(selection: DiffLineSelection?) {
+    /// `hunks` は、積むハンクの数の見込み（ハンクごとに、操作を 2 つまで置く）。
+    init(selection: DiffLineSelection?, hunks: Int) {
       self.selection = selection
+      actions.reserveCapacity(hunks * 2)
     }
 
     /// 並列 1 ハンク（左は文書行＋詰め物、右は文書行＋詰め物）を積む。
@@ -134,8 +134,7 @@ extension DiffRows {
     // MARK: - 共通の行状態計算（3 層 `.overlap` からも利用）
 
     func beginHunk(_ map: StageHunkMap) -> StageHunkState {
-      let block = DiffStage.Block(
-        LineHunk(old: map.oldModel, new: map.newModel), valid: map.valid, in: map.lines)
+      let block = DiffStage.Block(map.blocks, valid: map.valid)
       return StageHunkState(
         validOld: block.old, validNew: block.new, lineCount: block.lineCount,
         intersects: DiffStage.intersects(
@@ -148,13 +147,10 @@ extension DiffRows {
       _ map: StageHunkMap, style: Int, state: inout StageHunkState, spans: inout SpanWriter
     ) {
       let oldCount = map.oldDisplay.count
-      guard oldCount > 0 else { return }
       let oldValid = state.validOld.count
       let anyValid = max(oldValid, state.validNew.count)
-      var points: [Int] = [0]
-      if oldValid > 0, oldValid < oldCount { points.append(oldValid) }
-      if anyValid > oldValid, anyValid < oldCount { points.append(anyValid) }
-      for k in points {
+      var k = 0
+      while k < oldCount {
         let isOldValid = k < oldValid
         let isAnyValid = k < anyValid
         let fill = gutterFill(isValid: isAnyValid, isSelected: false, bucket: map.bucket)
@@ -164,6 +160,7 @@ extension DiffRows {
           map.oldDisplay.lowerBound + k, style: style,
           gutter: GutterAttrs(
             fill: fill, buttons: buttons, selectGroup: isOldValid ? map.bucket.rawValue : nil))
+        k = isOldValid ? oldValid : isAnyValid ? anyValid : oldCount
       }
     }
 

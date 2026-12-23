@@ -191,9 +191,10 @@ public enum LinePatch {
       for index in new where keepsNew(index) { out.append(newTokens[index]) }
     }
     var cursor = 0
-    for hunk in correspondence.hunks {
+    for blocks in correspondence.changes {
+      let hunk = blocks.hunk
       out.append(contentsOf: oldTokens[cursor..<hunk.oldLines.lowerBound])
-      for block in correspondence.blocks(in: hunk) {
+      for block in blocks {
         switch block {
         case .pairs(let old, let new):
           for (old, new) in zip(old, new) { append(old: old..<old + 1, new: new..<new + 1) }

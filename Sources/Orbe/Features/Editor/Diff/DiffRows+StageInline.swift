@@ -11,70 +11,65 @@ extension DiffRows.StageGutterBuilder {
     for block in map.blocks {
       switch block {
       case .pairs(let old, let new):
-        appendPairs(
-          map.part(old: old, new: new), style: styles.modified, showsOldNumber: source == 0,
-          state: &state, spans: &spans)
+        appendDocumentRows(
+          DocumentRows(old: old, new: new, style: styles.modified, showsOldNumber: source == 0),
+          of: map, state: &state, spans: &spans)
       case .remainder(let rest):
-        let part = map.part(old: rest.oldLines, new: rest.newLines)
-        appendRemoved(
-          part, style: styles.removed, source: source, state: &state, insertions: &insertions)
-        appendAdded(part, style: styles.added, state: &state, spans: &spans)
+        let removed = removedLines(
+          rest.oldLines, of: map, style: styles.removed, source: source, state: &state)
+        insertions.appendLines(at: map.newDisplay(of: rest.newLines.lowerBound), removed)
+        appendDocumentRows(
+          DocumentRows(old: nil, new: rest.newLines, style: styles.added, showsOldNumber: false),
+          of: map, state: &state, spans: &spans)
       }
     }
   }
 
-  private mutating func appendPairs(
-    _ map: DiffRows.StageHunkMap, style: Int, showsOldNumber: Bool,
-    state: inout DiffRows.StageHunkState, spans: inout DiffRows.SpanWriter
-  ) {
-    let valid = max(map.valid.validOld(map.oldModel).count, map.valid.validNew(map.newModel).count)
-    for k in stateChanges(in: map.newDisplay.count, valid: valid, state) {
-      let row = inlineRowState(
-        map.row(old: map.oldModel.lowerBound + k, new: map.newModel.lowerBound + k),
-        bucket: map.bucket, state: &state)
-      spans.emit(
-        map.newDisplay.lowerBound + k, style: style,
-        otherNumber: showsOldNumber ? map.oldDisplay.lowerBound + k + 1 : nil,
-        override: row.override, gutter: row.gutter)
-    }
+  /// 続く文書行（版行番号）——対の行か、追加の行（古い側の行が無い）。
+  private struct DocumentRows {
+    let old: Range<Int>?
+    let new: Range<Int>
+    let style: Int
+    let showsOldNumber: Bool
   }
 
-  private mutating func appendRemoved(
-    _ map: DiffRows.StageHunkMap, style: Int, source: Int, state: inout DiffRows.StageHunkState,
-    insertions: inout DiffRows.InsertionWriter
-  ) {
-    var removed: [InsertedLine] = []
-    removed.reserveCapacity(map.oldDisplay.count)
-    for k in 0..<map.oldDisplay.count {
-      let row = inlineRowState(
-        map.row(old: map.oldModel.lowerBound + k), bucket: map.bucket, state: &state)
-      removed.append(
-        InsertedLine(
-          line: map.oldDisplay.lowerBound + k, source: source, showsNumber: source == 0,
-          style: style, override: row.override, gutterFill: row.gutter.fill,
-          gutterButtons: row.gutter.buttons, numberSelectGroup: row.gutter.selectGroup))
-    }
-    insertions.appendLines(at: map.newDisplay.lowerBound, removed)
-  }
-
-  private mutating func appendAdded(
-    _ map: DiffRows.StageHunkMap, style: Int, state: inout DiffRows.StageHunkState,
+  private mutating func appendDocumentRows(
+    _ rows: DocumentRows, of map: DiffRows.StageHunkMap, state: inout DiffRows.StageHunkState,
     spans: inout DiffRows.SpanWriter
   ) {
-    let valid = map.valid.validNew(map.newModel).count
-    for k in stateChanges(in: map.newDisplay.count, valid: valid, state) {
-      let row = inlineRowState(
-        map.row(new: map.newModel.lowerBound + k), bucket: map.bucket, state: &state)
+    let valid = max(
+      rows.old.map { map.valid.validOld($0).count } ?? 0, map.valid.validNew(rows.new).count)
+    var k = 0
+    while k < rows.new.count {
+      let (old, new) = (rows.old.map { $0.lowerBound + k }, rows.new.lowerBound + k)
+      let row = inlineRowState(map.row(old: old, new: new), bucket: map.bucket, state: &state)
       spans.emit(
-        map.newDisplay.lowerBound + k, style: style, override: row.override, gutter: row.gutter)
+        map.newDisplay(of: new), style: rows.style,
+        otherNumber: rows.showsOldNumber ? old.map { map.oldDisplay(of: $0) + 1 } : nil,
+        override: row.override, gutter: row.gutter)
+      k = state.nextChange(after: k, in: rows.new.count, valid: valid)
     }
   }
 
-  /// 続く文書行 `count` 行のうち、状態の変わりうる行——選択と交差すれば全部の行、しなければ有効な行と無効な行のそれぞれの
-  /// 先頭（高々 2 つ。有効な行は先頭から `valid` 行）。
-  private func stateChanges(
-    in count: Int, valid: Int, _ state: DiffRows.StageHunkState
-  ) -> [Int] {
-    state.intersects ? Array(0..<count) : [0, valid].filter { $0 < count }
+  private mutating func removedLines(
+    _ lines: Range<Int>, of map: DiffRows.StageHunkMap, style: Int, source: Int,
+    state: inout DiffRows.StageHunkState
+  ) -> [InsertedLine] {
+    lines.map { line in
+      let row = inlineRowState(map.row(old: line), bucket: map.bucket, state: &state)
+      return InsertedLine(
+        line: map.oldDisplay(of: line), source: source, showsNumber: source == 0, style: style,
+        override: row.override, gutterFill: row.gutter.fill, gutterButtons: row.gutter.buttons,
+        numberSelectGroup: row.gutter.selectGroup)
+    }
+  }
+}
+
+extension DiffRows.StageHunkState {
+  /// 続く文書行 `count` 行（有効な行は先頭から `valid` 行）で、行 `k` の後の、状態の変わりうる最初の行（無ければ `count`）——
+  /// 選択と交差すれば次の行、しなければ無効な行の先頭。
+  fileprivate func nextChange(after k: Int, in count: Int, valid: Int) -> Int {
+    if intersects { return k + 1 }
+    return k < valid ? min(valid, count) : count
   }
 }

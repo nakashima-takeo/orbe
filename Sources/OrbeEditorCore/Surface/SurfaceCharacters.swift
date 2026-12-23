@@ -66,14 +66,10 @@ extension SurfaceCharacters.Rows {
   ) {
     let isOld = side == .old
     let line = { (pair: LinePair) in isOld ? pair.old : pair.new }
-    for entry in pairs.entries[pairs.firstEntry { line($0) >= lines.lowerBound }...] {
-      guard line(entry.row) < lines.upperBound else { break }
-      append(
-        SurfaceCharacters.Row(line: line(entry.row) + offset),
-        pairs.spans[entry.spans].lazy.map {
-          SurfaceCharacters.Span(columns: isOld ? $0.old : $0.new, style: style)
-        })
-    }
+    append(
+      pairs, from: { line($0) >= lines.lowerBound }, while: { line($0) < lines.upperBound },
+      row: { SurfaceCharacters.Row(line: line($0) + offset) },
+      span: { SurfaceCharacters.Span(columns: isOld ? $0.old : $0.new, style: style) })
   }
 }
 

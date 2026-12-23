@@ -21,7 +21,11 @@ public struct LineCorrespondence: Equatable, Sendable {
       remainders = hunks
       return
     }
-    remainders = hunks.flatMap { Self.remainders(of: $0, pairs) }
+    var remainders: [LineHunk] = []
+    for blocks in Changes(hunks, pairs) {
+      for case .remainder(let rest) in blocks { remainders.append(rest) }
+    }
+    self.remainders = remainders
   }
 
   /// 変更区間の中の、続く行のまとまり。
@@ -32,16 +36,18 @@ public struct LineCorrespondence: Equatable, Sendable {
     case remainder(LineHunk)
   }
 
-  /// 変更区間 `hunk` の中の行のまとまりを、新しい側の順に並べたもの。区間の中の行の順は、これだけが決める。
-  public func blocks(in hunk: LineHunk) -> [Block] { Self.blocks(in: hunk, pairs) }
+  /// 変更区間ごとの、中の行のまとまり（`hunks` の順）。
+  public var changes: Changes { Changes(hunks, pairs) }
+
+  /// 変更区間 `hunk` の中の行のまとまり。
+  public func blocks(in hunk: LineHunk) -> Blocks {
+    var next = pairs.firstIndex(at: hunk.oldLines.lowerBound, orAfterOn: .old)
+    return Blocks(hunk, pairs, from: &next)
+  }
 
   /// 変更区間 `hunk` の余りの区間。
-  public func remainders(of hunk: LineHunk) -> [LineHunk] { Self.remainders(of: hunk, pairs) }
-
-  private static func remainders(of hunk: LineHunk, _ pairs: [LinePair]) -> [LineHunk] {
-    blocks(in: hunk, pairs).compactMap {
-      if case .remainder(let rest) = $0 { rest } else { nil }
-    }
+  public func remainders(of hunk: LineHunk) -> [LineHunk] {
+    blocks(in: hunk).compactMap { if case .remainder(let rest) = $0 { rest } else { nil } }
   }
 
   /// 古い側の行 `old` と対の、新しい側の行（対の行でなければ nil）。
@@ -55,40 +61,73 @@ public struct LineCorrespondence: Equatable, Sendable {
     let index = pairs.firstIndex(at: new, orAfterOn: .new)
     return index < pairs.count && pairs[index].new == new ? pairs[index].old : nil
   }
+}
 
-  /// 両側とも区間 `hunk` に入る対の数。
-  public func pairCount(in hunk: LineHunk) -> Int {
-    let (old, new) = (hunk.oldLines, hunk.newLines)
-    let first = max(
-      pairs.firstIndex(at: old.lowerBound, orAfterOn: .old),
-      pairs.firstIndex(at: new.lowerBound, orAfterOn: .new))
-    let end = min(
-      pairs.firstIndex(at: old.upperBound, orAfterOn: .old),
-      pairs.firstIndex(at: new.upperBound, orAfterOn: .new))
-    return max(0, end - first)
+extension LineCorrespondence {
+  /// 変更区間ごとの `Blocks` の列。区間も対も昇順なので、どちらも前から 1 回だけ辿る（区間ごとに対を探さない）。
+  public struct Changes: Sequence, IteratorProtocol {
+    private var hunks: IndexingIterator<[LineHunk]>
+    private let pairs: [LinePair]
+    /// まだ渡していない最初の対の添字。
+    private var nextPair = 0
+
+    fileprivate init(_ hunks: [LineHunk], _ pairs: [LinePair]) {
+      (self.hunks, self.pairs) = (hunks.makeIterator(), pairs)
+    }
+
+    public mutating func next() -> Blocks? {
+      hunks.next().map { Blocks($0, pairs, from: &nextPair) }
+    }
   }
 
-  private static func blocks(in hunk: LineHunk, _ pairs: [LinePair]) -> [Block] {
-    var blocks: [Block] = []
-    var (old, new) = (hunk.oldLines.lowerBound, hunk.newLines.lowerBound)
-    func appendRemainder(old oldEnd: Int, new newEnd: Int) {
-      guard old < oldEnd || new < newEnd else { return }
-      blocks.append(.remainder(LineHunk(old: old..<oldEnd, new: new..<newEnd)))
+  /// 変更区間 1 つの中の行のまとまりを、新しい側の順に並べた列。区間の中の行の順は、これだけが決める。まとまりは、取り出すときに
+  /// 対から作る（区間ごとの配列を作らない）。
+  public struct Blocks: Sequence, IteratorProtocol {
+    /// 変更区間。
+    public let hunk: LineHunk
+    /// まだ取り出していない行と対。
+    private var old: Range<Int>
+    private var new: Range<Int>
+    private var pairs: ArraySlice<LinePair>
+
+    /// 対の列 `pairs` の `next` 番目以降から、区間 `hunk` に入る対を取り、`next` をその次へ進める。
+    fileprivate init(_ hunk: LineHunk, _ pairs: [LinePair], from next: inout Int) {
+      self.hunk = hunk
+      (old, new) = (hunk.oldLines, hunk.newLines)
+      while next < pairs.count, pairs[next].old < old.lowerBound { next += 1 }
+      let start = next
+      while next < pairs.count, pairs[next].old < old.upperBound { next += 1 }
+      self.pairs = pairs[start..<next]
     }
-    var index = pairs.firstIndex(at: old, orAfterOn: .old)
-    while index < pairs.count, hunk.oldLines.contains(pairs[index].old) {
-      let first = pairs[index]
+
+    /// 区間の行を末尾から削った `lines` に、両側とも入る対の数。
+    public func pairCount(in lines: LineHunk) -> Int {
+      let (old, new) = (lines.oldLines, lines.newLines)
+      return pairs.prefix { $0.old < old.upperBound && $0.new < new.upperBound }.count
+    }
+
+    public mutating func next() -> Block? {
+      guard let first = pairs.first else {
+        guard !old.isEmpty || !new.isEmpty else { return nil }
+        return .remainder(take(old: old.upperBound, new: new.upperBound))
+      }
+      guard old.lowerBound == first.old, new.lowerBound == first.new else {
+        return .remainder(take(old: first.old, new: first.new))
+      }
       var count = 1
-      while index + count < pairs.count, hunk.oldLines.contains(pairs[index + count].old),
-        pairs[index + count] == LinePair(old: first.old + count, new: first.new + count)
+      while count < pairs.count,
+        pairs[pairs.startIndex + count] == LinePair(old: first.old + count, new: first.new + count)
       { count += 1 }
-      appendRemainder(old: first.old, new: first.new)
-      (old, new) = (first.old + count, first.new + count)
-      blocks.append(.pairs(old: first.old..<old, new: first.new..<new))
-      index += count
+      pairs = pairs.dropFirst(count)
+      let taken = take(old: first.old + count, new: first.new + count)
+      return .pairs(old: taken.oldLines, new: taken.newLines)
     }
-    appendRemainder(old: hunk.oldLines.upperBound, new: hunk.newLines.upperBound)
-    return blocks
+
+    /// 先頭から、古い側の行 `oldEnd` と新しい側の行 `newEnd` の手前までを取り出す。
+    private mutating func take(old oldEnd: Int, new newEnd: Int) -> LineHunk {
+      defer { (old, new) = (oldEnd..<old.upperBound, newEnd..<new.upperBound) }
+      return LineHunk(old: old.lowerBound..<oldEnd, new: new.lowerBound..<newEnd)
+    }
   }
 }
 

@@ -15,7 +15,7 @@ final class LineCorrespondenceTests: XCTestCase {
         LinePair(old: 5, new: 5), LinePair(old: 8, new: 6),
       ])
     XCTAssertEqual(
-      correspondence.blocks(in: hunk),
+      Array(correspondence.blocks(in: hunk)),
       [
         .remainder(LineHunk(old: 2..<3, new: 2..<2)),
         .pairs(old: 3..<5, new: 2..<4),

@@ -83,8 +83,9 @@ extension DiffRows {
       self.layers = layers
       self.stage = stage
       self.stagedStyles = stagedStyles
-      self.builder = StageGutterBuilder(selection: stage.selection)
-      self.spans = SpanWriter(limit: limit)
+      self.builder = StageGutterBuilder(
+        selection: stage.selection, hunks: layers.segments.count)
+      self.spans = SpanWriter(limit: limit, hunks: layers.segments.count)
     }
 
     mutating func build(folds: [DiffFolds.Fold]) -> StagedInline {
@@ -98,14 +99,16 @@ extension DiffRows {
         case .staged:
           appendNonOverlap(
             StageHunkMap(
-              bucket: .staged, valid: stage.stagedValid, lines: layers.staged,
-              oldDisplay: seg.head, newDisplay: seg.worktree, model: (seg.head, seg.index)),
+              bucket: .staged, valid: stage.stagedValid,
+              blocks: layers.staged.blocks(in: LineHunk(old: seg.head, new: seg.index)),
+              display: (seg.head, seg.worktree)),
             styles: stagedStyles)
         case .unstaged:
           appendNonOverlap(
             StageHunkMap(
-              bucket: .unstaged, valid: stage.unstagedValid, lines: layers.unstaged,
-              oldDisplay: seg.head, newDisplay: seg.worktree, model: (seg.index, seg.worktree)),
+              bucket: .unstaged, valid: stage.unstagedValid,
+              blocks: layers.unstaged.blocks(in: LineHunk(old: seg.index, new: seg.worktree)),
+              display: (seg.head, seg.worktree)),
             styles: .forTwoWay(.unstaged))
         case .overlap(let sHunks, let uHunks):
           appendOverlap(seg, staged: sHunks, unstaged: uHunks)
@@ -157,8 +160,7 @@ extension DiffRows {
 
     private mutating func appendStagedHunk(_ hunk: LineHunk, boundary: Int) {
       let map = StageHunkMap(
-        bucket: .staged, valid: stage.stagedValid, lines: layers.staged,
-        oldDisplay: hunk.oldLines, newDisplay: hunk.newLines)
+        bucket: .staged, valid: stage.stagedValid, blocks: layers.staged.blocks(in: hunk))
       var state = builder.beginHunk(map)
       for block in map.blocks {
         switch block {
@@ -204,8 +206,7 @@ extension DiffRows {
           spans.emit(wPos, style: DiffStyle.stepUnstagedContext)
         }
         let map = StageHunkMap(
-          bucket: .unstaged, valid: stage.unstagedValid, lines: layers.unstaged,
-          oldDisplay: hunk.oldLines, newDisplay: hunk.newLines)
+          bucket: .unstaged, valid: stage.unstagedValid, blocks: layers.unstaged.blocks(in: hunk))
         builder.appendInlineHunk(
           map, styles: .overlapUnstaged, source: 1, insertions: &insertions, spans: &spans)
         wPos = hunk.newLines.upperBound
