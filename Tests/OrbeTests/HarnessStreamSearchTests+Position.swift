@@ -82,6 +82,79 @@ extension HarnessStreamSearchTests {
     XCTAssertEqual(stage.search.bar.matchSelected, 2)
   }
 
+  /// 高いコードを挟む会話でも、`Enter` と `⇧Enter` のたびに一致を見せ、両端で循環する。
+  func testReturnRevealsMatchesAcrossTallCode() throws {
+    try assertEveryMatchIsRevealed(lines: 400, size: NSSize(width: 920, height: 680))
+    try assertEveryMatchIsRevealed(lines: 400, size: NSSize(width: 1_440, height: 900))
+    try assertEveryMatchIsRevealed(lines: 120, size: NSSize(width: 1_440, height: 900))
+  }
+
+  /// コードの高さが表示範囲の 100 倍を超えても、一致を見せる。
+  func testReturnRevealsMatchesAcrossCodeFarTallerThanView() throws {
+    try assertEveryMatchIsRevealed(lines: 2_000, size: NSSize(width: 920, height: 300))
+  }
+
+  /// 高いコードと小さな表が何十回も続く会話でも、先頭と末尾の一致の間を直接移る。
+  func testReturnWrapsAcrossLongConversation() throws {
+    let stage = try makeTallCodeStage(
+      lines: 120, turns: 60, size: NSSize(width: 920, height: 680))
+    let last = 120
+    XCTAssertEqual(stage.search.bar.matchTotal, last)
+    for round in 1...3 {
+      pressReturn(.shift, selecting: last, in: stage, "\(round) 回目の末尾への循環")
+      pressReturn([], selecting: 1, in: stage, "\(round) 回目の先頭への循環")
+    }
+  }
+
+  /// 目的の項目の前後を行き来し続けるときは、近づいたとみなさず、移動を打ち切れる。
+  func testApproachDoesNotCountOscillationAsProgress() {
+    var approach = HarnessSearchItemApproach()
+    let distances: [HarnessSearchItemApproach.Distance] = [
+      .items(4, .next), .items(6, .previous), .items(3, .next), .items(6, .previous),
+      .items(3, .next), .unknown, .items(3, .next),
+    ]
+    let results = distances.map { approach.next(distance: $0) }
+    XCTAssertEqual(results.map(\.isCloser), [true, false, true, false, false, false, false])
+    XCTAssertEqual(
+      results.map(\.step),
+      [
+        .jump, .neighbor(.previous), .neighbor(.next), .neighbor(.previous), .neighbor(.next),
+        .backtrack(pages: 1), .neighbor(.next),
+      ])
+  }
+
+  private func makeTallCodeStage(
+    lines: Int, turns: Int = 3, size: NSSize
+  ) throws -> HarnessSearchStage {
+    let stage = try makeStage(
+      DesignSceneFixtures.harnessSearchTallCodeSource(lines: lines, turns: turns), size: size)
+    XCTAssertTrue(stage.window.performKeyEquivalent(with: .specialKey(.upArrow, .command)))
+    stage.settle()
+    stage.openSearch(typing: needle)
+    XCTAssertEqual(stage.search.bar.matchSelected, 1)
+    return stage
+  }
+
+  private func assertEveryMatchIsRevealed(lines: Int, size: NSSize) throws {
+    let stage = try makeTallCodeStage(lines: lines, size: size)
+    let label = "\(lines) 行のコード・高さ \(Int(size.height))"
+    for selected in [1, 2, 3, 4, 5, 6, 1] {
+      pressReturn([], selecting: selected, in: stage, label)
+    }
+    for selected in [6, 5, 4, 3, 2, 1, 6] {
+      pressReturn(.shift, selecting: selected, in: stage, label)
+    }
+  }
+
+  private func pressReturn(
+    _ modifiers: NSEvent.ModifierFlags, selecting selected: Int, in stage: HarnessSearchStage,
+    _ label: String
+  ) {
+    deliverKeyDown(.specialKey(.carriageReturn, modifiers), to: stage.window)
+    stage.waitFor({ stage.search.bar.matchSelected == selected }, "\(label): \(selected) 番目へ進む")
+    stage.awaitCurrentMatch("\(label): \(selected) 番目")
+  }
+
   /// 省略された先に一致がある行は、語を打つだけでは広がらず、最初の `Enter` でその一致を飛ばさずに折り返して見せる。
   func testTruncatedRowUnfoldsOnlyAfterMovingToItsMatch() throws {
     let stage = try makeStage(

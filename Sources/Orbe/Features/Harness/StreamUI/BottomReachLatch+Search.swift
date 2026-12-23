@@ -45,6 +45,48 @@ extension BottomReachLatch {
     }
   }
 
+  /// 会話に出ている項目から `itemID` の項目までの隔たり。
+  func distanceFromShownItems(
+    to itemID: String, in itemIDs: [String]
+  ) -> HarnessSearchItemApproach.Distance {
+    let shown = Set(searchTextViews().keys.map(\.itemId))
+    guard let first = itemIDs.firstIndex(where: shown.contains),
+      let last = itemIDs.lastIndex(where: shown.contains),
+      let target = itemIDs.firstIndex(of: itemID)
+    else { return .unknown }
+    if target < first { return .items(first - target, .previous) }
+    if target > last { return .items(target - last, .next) }
+    return .shown
+  }
+
+  /// 会話に出ている項目の端を表示範囲の中央へ寄せ、隣の項目を出す。
+  func scrollToNeighbor(_ direction: HarnessTurnDirection) {
+    guard let scrollView, let document = scrollView.documentView else { return }
+    let shown = searchTextViews().values
+      .map { $0.convert($0.bounds, to: document) }
+      .reduce(NSRect.null) { $0.union($1) }
+    guard !shown.isNull else { return }
+    let clipView = scrollView.contentView
+    scroll(
+      scrollView,
+      toY: HarnessStreamScrollMath.pageTargetY(
+        direction: direction, passing: shown, documentBounds: document.bounds,
+        clipBounds: clipView.bounds, contentInsets: clipView.contentInsets,
+        isFlipped: document.isFlipped))
+  }
+
+  /// 会話の先頭の側へ `pages` ページ戻る。
+  func scrollBack(pages: Int) {
+    guard let scrollView, let document = scrollView.documentView else { return }
+    let clipView = scrollView.contentView
+    scroll(
+      scrollView,
+      toY: HarnessStreamScrollMath.pageTargetY(
+        direction: .previous, pages: pages, documentBounds: document.bounds,
+        clipBounds: clipView.bounds, contentInsets: clipView.contentInsets,
+        isFlipped: document.isFlipped))
+  }
+
   /// 会話の順に並ぶ `matches` のうち、見えている位置以降の最初の一致の添字。折りたたみの中の一致は、畳まれた行の位置にあるとみなす。
   /// `itemIDs` は表示項目の並び。画面に出ているビューが無い項目のうち、出ている項目より前のものは上に外れている。
   func firstMatchIndexInView(

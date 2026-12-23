@@ -18,9 +18,10 @@ enum HarnessStreamScrollMath {
     return (max(bottomY, documentBounds.maxY + contentInsets.top - clipBounds.height), bottomY)
   }
 
+  /// `pages` ページ進んだ `clipBounds.origin.y`。`shownRect` を渡すと、その `direction` の側の端が表示範囲の中央に届くまで進む。
   static func pageTargetY(
-    direction: HarnessTurnDirection, documentBounds: NSRect, clipBounds: NSRect,
-    contentInsets: NSEdgeInsets, isFlipped: Bool
+    direction: HarnessTurnDirection, pages: Int = 1, passing shownRect: NSRect? = nil,
+    documentBounds: NSRect, clipBounds: NSRect, contentInsets: NSEdgeInsets, isFlipped: Bool
   ) -> CGFloat {
     let limits = verticalBounds(
       documentBounds: documentBounds, clipBounds: clipBounds, contentInsets: contentInsets,
@@ -28,7 +29,13 @@ enum HarnessStreamScrollMath {
     let visibleHeight = max(1, clipBounds.height - contentInsets.top - contentInsets.bottom)
     let step = max(1, visibleHeight - min(pageOverlap, visibleHeight * 0.2))
     let movesTowardLargerY = (direction == .next) == isFlipped
-    let target = clipBounds.origin.y + (movesTowardLargerY ? step : -step)
+    let distance = step * CGFloat(pages)
+    var target = clipBounds.origin.y + (movesTowardLargerY ? distance : -distance)
+    if let shownRect {
+      let edge = movesTowardLargerY ? shownRect.maxY : shownRect.minY
+      let centered = edge - clipBounds.height / 2
+      target = movesTowardLargerY ? max(target, centered) : min(target, centered)
+    }
     return min(max(target, min(limits.topY, limits.bottomY)), max(limits.topY, limits.bottomY))
   }
 

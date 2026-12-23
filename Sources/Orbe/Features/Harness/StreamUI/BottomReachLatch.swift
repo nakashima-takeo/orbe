@@ -23,12 +23,16 @@ final class BottomReachLatch {
 
   /// 移動の収束状態。
   private struct Convergence {
+    static let moveLimit = 12
+
     let goal: ConvergenceGoal
-    var remainingMoves = 12
+    /// あと何回、近づかない移動を続けてよいか。
+    var remainingMoves = Self.moveLimit
     var stableTurns = 0
     /// 着いたか。引数は下端到達の実測。
     let hasArrived: @MainActor (Bool) -> Bool
-    let move: @MainActor () -> Void
+    /// 移動して、前の移動で行き先に近づいていたかを返す。
+    let move: @MainActor () -> Bool
     let onSettled: @MainActor (Bool) -> Void
   }
 
@@ -153,27 +157,40 @@ final class BottomReachLatch {
   ) {
     cancelPendingMove()
     convergence = Convergence(
-      goal: .bottom, hasArrived: { $0 }, move: move, onSettled: onSettled)
+      goal: .bottom, hasArrived: { $0 },
+      move: {
+        move()
+        return false
+      }, onSettled: onSettled)
     scheduleConvergenceCheck()
   }
 
-  /// 現在の検索の一致が見えるまで移動する。一致を描くビューがまだ無ければ `revealItem` で表示項目を出し、ビューが現れたら
-  /// 一致の位置へ縦横に合わせる。途中で回答が確定すると項目の ID が変わるので、行き先は毎回 `search` から読む。
+  /// 現在の検索の一致が見えるまで移動する。一致を描くビューがまだ無ければ、`revealItem` と隣の項目への移動で表示項目を出し、
+  /// ビューが現れたら一致の位置へ縦横に合わせる。途中で回答が確定すると項目の ID が変わるので、行き先は毎回 `search` から読む。
   func convergeToSearchMatch(
     in search: HarnessStreamSearchModel,
     revealItem: @escaping @MainActor (String) -> Void,
     onSettled: @escaping @MainActor (Bool) -> Void
   ) {
     cancelPendingMove()
+    var approach = HarnessSearchItemApproach()
     convergence = Convergence(
       goal: .searchMatch,
       hasArrived: { [self] _ in search.current == nil || showsCurrentMatch(of: search) },
       move: { [self] in
         if let location = currentMatchLocation(of: search) {
           reveal(location)
-        } else if let current = search.current {
-          revealItem(current.fragment.itemId)
+          return false
         }
+        guard let itemID = search.current?.fragment.itemId else { return false }
+        let distance = distanceFromShownItems(to: itemID, in: search.itemIDs)
+        let (step, isCloser) = approach.next(distance: distance)
+        switch step {
+        case .jump: revealItem(itemID)
+        case .neighbor(let direction): scrollToNeighbor(direction)
+        case .backtrack(let pages): scrollBack(pages: pages)
+        }
+        return isCloser
       },
       onSettled: onSettled)
     scheduleConvergenceCheck()
@@ -246,9 +263,10 @@ final class BottomReachLatch {
       current.onSettled(atBottom)
       return
     }
-    if !hasArrived { current.remainingMoves -= 1 }
+    if !hasArrived {
+      current.remainingMoves = current.move() ? Convergence.moveLimit : current.remainingMoves - 1
+    }
     convergence = current
-    if !hasArrived { current.move() }
     scheduleConvergenceCheck()
   }
 
@@ -271,7 +289,7 @@ final class BottomReachLatch {
     moveGeneration &+= 1
   }
 
-  private func scroll(_ scrollView: NSScrollView, toY y: CGFloat) {
+  func scroll(_ scrollView: NSScrollView, toY y: CGFloat) {
     scroll(scrollView, to: NSPoint(x: scrollView.contentView.bounds.origin.x, y: y))
   }
 

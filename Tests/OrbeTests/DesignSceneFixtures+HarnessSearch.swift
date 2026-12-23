@@ -86,6 +86,26 @@ extension DesignSceneFixtures {
       entries: [searchHuman("手順を順に実行してください。")] + steps, pending: [], inquiries: [])
   }
 
+  /// 中ほどに語がある `lines` 行のコードと、語がある小さな表の応答を、`turns` 回繰り返した会話。
+  static func harnessSearchTallCodeSource(
+    lines: Int, turns: Int = 3
+  ) -> HarnessStreamModel.PreviewSource {
+    let code = (1...lines).map { line in
+      line == lines / 2
+        ? "guard let token = store.sessionToken else { return }" : "steps.append(\(line))"
+    }
+    let table = "| 経路 | 値 |\n|---|---|\n| 一覧 | `sessionToken` |"
+    let entries = (1...turns).flatMap { turn in
+      [
+        searchHuman("手順 \(turn) のコードを見せてください。"),
+        .message(text: "```swift\n\(code.joined(separator: "\n"))\n```"),
+        searchHuman("手順 \(turn) の値を表にしてください。"),
+        .message(text: table),
+      ]
+    }
+    return searchSource(entries: entries, pending: [], inquiries: [])
+  }
+
   /// `titles` のコマンドを順に実行した会話。
   static func harnessSearchCommandsSource(titles: [String]) -> HarnessStreamModel.PreviewSource {
     let steps = titles.enumerated().map { index, title in

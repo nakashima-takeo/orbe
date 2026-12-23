@@ -49,6 +49,9 @@ final class HarnessStreamSearchModel {
   /// 今のクエリの結果が揃っているか（会話の追記による照合し直しの間も真）。
   var hasAnswer: Bool { answered != nil && answered == query }
 
+  /// 表示項目の並び。
+  var itemIDs: [String] { stream?.displayedItems.map(\.id) ?? [] }
+
   func attach(stream: HarnessStreamModel) {
     self.stream = stream
   }
@@ -206,7 +209,7 @@ final class HarnessStreamSearchModel {
       let latch = stream.scrollTracker(for: stream.activeDisplayedSessionId).scrollLatch
     else { return 0 }
     return latch.firstMatchIndexInView(
-      of: matches, itemIDs: stream.displayedItems.map(\.id), needle: highlightedNeedle) ?? 0
+      of: matches, itemIDs: itemIDs, needle: highlightedNeedle) ?? 0
   }
 
   /// 同じ所在で、文字列内の順番も同じ一致。無ければ一致の列で同じ番号の一致（履歴は末尾に足されるだけなので、確定で ID が変わった回答でも同じ箇所を指す）。
