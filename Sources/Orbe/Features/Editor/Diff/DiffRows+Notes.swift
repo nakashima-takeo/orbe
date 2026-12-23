@@ -204,6 +204,19 @@ extension DiffRows {
     return first.version == .old ? (lines, 0..<0) : (0..<0, lines)
   }
 
+  /// 並びの行の範囲 `range`（始まりは並びで先に出る行）に付けるコメントの範囲。GitHub の diff は、変更区間の中では古い側の行を
+  /// 全部、新しい側の行より先に並べるが、インラインでは、対の行や追加の行の下に同じ区間の削除行が続く。始まりがそのような
+  /// 新しい側の行、終わりが同じ変更区間の古い側の行なら、GitHub の順では始まりが終わりより後ろになるので、範囲が覆う古い側の
+  /// 行の最初から終わりまでの範囲にする。ほかの範囲はそのまま。
+  static func commentRange(_ range: DiffLineRange, _ lines: LineCorrespondence) -> DiffLineRange {
+    guard range.first.version == .new, range.end.version == .old,
+      case .changed(let hunk, _) = row(ofOld: range.end.line, lines.hunks),
+      hunk.newLines.contains(range.first.line)
+    else { return range }
+    let first = coveredLines(of: range, lines).old.lowerBound
+    return DiffLineRange(start: DiffLine(version: .old, line: first), end: range.end)
+  }
+
   /// 範囲 `range` の始まりから終わりまでの、インラインの並びの順で間に出る行（両端を含む。側ごとの半開区間）。並びの順では、
   /// 文脈の行と対の行が 1 行で両側の番号を持ち、余りの区間では削除行の後に追加の行が来る。古い側の文脈の行と対の行は、対応する
   /// 新しい側の行の所に出る。

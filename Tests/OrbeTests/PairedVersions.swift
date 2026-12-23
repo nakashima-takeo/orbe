@@ -58,6 +58,13 @@ struct InlineRow {
   /// 旧番号（0 始まり。文書の行だけ）。
   let otherLine: Int?
   let selectGroup: Int?
+  /// 行の上書きの番号。
+  let override: Int?
+
+  /// 並びの行を指す diff の行（削除行は古い側、ほかは新しい側）。
+  var diffLine: DiffLine { DiffLine(version: source == nil ? .new : .old, line: line) }
+  /// 古い側の行（追加の行なら nil）。
+  var oldLine: Int? { source == nil ? otherLine : line }
 
   /// 行番号の列で選ぶときの行。
   var number: NumberSelectRow {
@@ -77,7 +84,7 @@ struct InlineRow {
         InlineRow(
           position: LineRow(line: line, offset: index - above.count), source: row.source,
           line: row.line ?? -1, style: row.style, otherLine: nil,
-          selectGroup: row.numberSelectGroup)
+          selectGroup: row.numberSelectGroup, override: row.override)
       }
       guard line < count, let span = rows.spans.last(where: { $0.line <= line }) else {
         return result
@@ -86,7 +93,7 @@ struct InlineRow {
         InlineRow(
           position: LineRow(line: line), source: nil, line: line, style: span.style,
           otherLine: span.otherNumber.map { $0 - 1 + line - span.line },
-          selectGroup: span.numberSelectGroup))
+          selectGroup: span.numberSelectGroup, override: span.override))
       return result
     }
   }

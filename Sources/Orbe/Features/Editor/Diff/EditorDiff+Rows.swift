@@ -14,7 +14,7 @@ extension EditorDiff {
     let nextStageMode = stageMode(for: plan)
     if applied?.plan != plan || applied?.stage != nextStageMode { planChanged = true }
     applied = Applied(mode: mode, plan: plan, stage: nextStageMode)
-    let notes = comments?.notes(shown: shownRevisionTexts) ?? DiffRows.Notes()
+    let notes = notes(for: plan)
     let folds = foldRows(plan.changeHunks, newSide: plan.newSide, notes: notes)
     let stage = stageContext(mode: nextStageMode, clearingSelection: planChanged)
     gutterActions = []
@@ -40,6 +40,15 @@ extension EditorDiff {
       }
       settlePlanChange()
       settled?()
+    }
+  }
+
+  /// 並びに混ぜる注記（コメントの層を持つのは 2 層の差分だけ）。
+  private func notes(for plan: RowPlan) -> DiffRows.Notes {
+    switch plan {
+    case .twoWay(let lines, _):
+      comments?.notes(shown: shownRevisionTexts, lines: lines) ?? DiffRows.Notes()
+    case .layered: DiffRows.Notes()
     }
   }
 

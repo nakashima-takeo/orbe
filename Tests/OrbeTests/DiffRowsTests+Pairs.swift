@@ -69,6 +69,87 @@ extension DiffRowsTests {
     XCTAssertEqual(threaded(side.right, 7), [2, 3])
   }
 
+  /// 並びのどの 2 行の間に引いても、コメントの範囲の始まりは、GitHub の順で終わりより後ろにならない。並びの順のままでは後ろに
+  /// なる範囲は、間の行のうち最初の古い側の行から始まり、地の替わる行もその行から終わりの行まで。ほかの範囲はそのまま。変更区間は、
+  /// 両側 3 行までで、対の組は結べるものの全部を試す。
+  func testCommentRangesKeepTheOrderOfGitHub() throws {
+    var reversed = 0
+    for (old, new) in (0...3).flatMap({ old in (0...3).map { (old, $0) } }) where old + new > 0 {
+      for pairs in pairings(old: 1..<(1 + old), new: 1..<(1 + new)) {
+        // 前後と間に区間の外の行を 1 行ずつ置き、対の無い区間を後ろに続ける。
+        let lines = LineCorrespondence(
+          hunks: [
+            LineHunk(old: 1..<(1 + old), new: 1..<(1 + new)),
+            LineHunk(old: (2 + old)..<(3 + old), new: (2 + new)..<(3 + new)),
+          ], pairs: pairs)
+        reversed += try assertCommentRanges(lines, old: old + 4, new: new + 4)
+      }
+    }
+    XCTAssertGreaterThan(reversed, 0, "前提: 並びの順と GitHub の順が違う範囲がある")
+  }
+
+  /// 行の対応 `lines`（両側の行の数は `old`・`new`）の並びの、2 行の組の全部で範囲を確かめ、並びの順のままでは GitHub の順と逆に
+  /// なる範囲の数を返す。
+  private func assertCommentRanges(_ lines: LineCorrespondence, old: Int, new: Int) throws -> Int {
+    let side = DiffRows.Side(TextRope(Array(repeating: "x", count: new).joined(separator: "\n")))
+    let rows = InlineRow.all(DiffRows.inline(lines, new: side), lines: new)
+    let order = gitHubOrder(lines, old: old, new: new)
+    let isOrdered = { (range: DiffLineRange) in
+      try XCTUnwrap(order[range.first]) <= XCTUnwrap(order[range.end])
+    }
+    var reversed = 0
+    let ends = rows.indices.flatMap { first in (first..<rows.count).map { (first, $0) } }
+    for (first, last) in ends {
+      let range = DiffLineRange(start: rows[first].diffLine, end: rows[last].diffLine)
+      let made = DiffRows.commentRange(range, lines)
+      XCTAssertTrue(try isOrdered(made), "\(lines) \(range) \(made)")
+      guard try !isOrdered(range) else {
+        XCTAssertEqual(made, range, "\(lines)")
+        continue
+      }
+      reversed += 1
+      let start = try XCTUnwrap(rows[first...last].firstIndex { $0.oldLine != nil })
+      let line = DiffLine(version: .old, line: try XCTUnwrap(rows[start].oldLine))
+      XCTAssertEqual(made, DiffLineRange(start: line, end: range.end), "\(lines)")
+      let notes = DiffRows.Notes(overrides: [DiffRows.Override(range: made, kind: .draft)])
+      let noted = InlineRow.all(DiffRows.inline(lines, new: side, notes: notes), lines: new)
+      let grounded = noted.indices.filter { noted[$0].override == DiffStyle.draftOverride }
+      XCTAssertEqual(grounded, Array(start...last), "\(lines) \(range)")
+    }
+    return reversed
+  }
+
+  /// 変更区間の古い側の行 `old` と新しい側の行 `new` に結べる対の組の全部（どちらの側も昇順）。
+  private func pairings(old: Range<Int>, new: Range<Int>) -> [[LinePair]] {
+    guard let first = old.first else { return [[]] }
+    let rest = old.dropFirst()
+    return pairings(old: rest, new: new)
+      + new.flatMap { line in
+        pairings(old: rest, new: (line + 1)..<new.upperBound).map {
+          [LinePair(old: first, new: line)] + $0
+        }
+      }
+  }
+
+  /// GitHub の diff での行の順——変更区間の外の行は両側で 1 行、変更区間の中は古い側の行が全部先。
+  private func gitHubOrder(_ lines: LineCorrespondence, old: Int, new: Int) -> [DiffLine: Int] {
+    var order: [DiffLine: Int] = [:]
+    var (oldNext, newNext) = (0, 0)
+    for hunk in lines.hunks + [LineHunk(old: old..<old, new: new..<new)] {
+      for (oldLine, newLine) in zip(
+        oldNext..<hunk.oldLines.lowerBound, newNext..<hunk.newLines.lowerBound)
+      {
+        let rank = order.count
+        order[DiffLine(version: .old, line: oldLine)] = rank
+        order[DiffLine(version: .new, line: newLine)] = rank
+      }
+      for line in hunk.oldLines { order[DiffLine(version: .old, line: line)] = order.count }
+      for line in hunk.newLines { order[DiffLine(version: .new, line: line)] = order.count }
+      (oldNext, newNext) = (hunk.oldLines.upperBound, hunk.newLines.upperBound)
+    }
+    return order
+  }
+
   /// 乱数の版で、並びの全部の行の位置が、古い側に付けた錨を経て元に戻る。まとまった行の錨は、対の古い側の行。変わった字は、
   /// 消えた字を除けば新しい行、増えた字を除けば古い行になる。
   func testRandomPairsKeepPositionsAndCharacters() {
