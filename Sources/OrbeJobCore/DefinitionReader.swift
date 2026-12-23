@@ -268,8 +268,8 @@ extension JSONCursor {
   /// UTC オフセットの付いた ISO 8601 の日時。
   func instant() -> Date? {
     guard let text = string() else { return nil }
-    // `Date` の読み取りは、2 月 30 日や 25 時を次の日へ繰り越し、後ろに続く文字を無視する。
-    let form = /([0-9-]{10})T([0-9:]{5}):[0-5][0-9](?:Z|[+-][0-9]{2}:?[0-9]{2})/
+    // `Date` の読み取りは、2 月 30 日や 25 時を次の日へ、オフセットの 60 分以上を次の時へ繰り越し、後ろに続く文字を無視する。
+    let form = /([0-9-]{10})T([0-9:]{5}):[0-5][0-9](?:Z|[+-][0-9]{2}:?[0-5][0-9])/
     guard let match = text.wholeMatch(of: form), CivilDate(text: match.1) != nil,
       TimeOfDay(text: match.2) != nil, let instant = try? Date(text, strategy: .iso8601)
     else {
