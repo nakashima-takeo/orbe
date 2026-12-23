@@ -77,8 +77,8 @@ extension JobStoreTests {
     XCTAssertEqual(ended.endedAt, Self.base)
     XCTAssertEqual(
       try reopened.attempts(of: StepAddress(run: run, step: "a")).map(\.end?.reason), ["exit 1"])
-    XCTAssertEqual(
-      try reopened.setJob(bad, in: Self.workspace, basedOn: jobs[0].version, now: Self.base), 2)
+    _ = try reopened.setJob(bad, in: Self.workspace, basedOn: jobs[0].version, now: Self.base)
+    XCTAssertEqual(try reopened.jobs()[0].definition, .success(bad))
   }
 
   /// 続けられない実行と、そこから呼ばれた実行だけが、理由の付いた中断で終わる。

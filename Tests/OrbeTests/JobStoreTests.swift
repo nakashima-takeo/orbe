@@ -32,7 +32,7 @@ final class JobStoreTests: OrbeTestCase {
   func register(
     _ job: JobDefinition, in store: JobStore, at now: Date = base
   ) throws -> JobKey {
-    XCTAssertEqual(try store.setJob(job, in: Self.workspace, basedOn: nil, now: now), 1)
+    _ = try store.setJob(job, in: Self.workspace, basedOn: nil, now: now)
     return Self.key(job.id)
   }
 
@@ -50,7 +50,7 @@ final class JobStoreTests: OrbeTestCase {
       "nightly", ["triggers": [Self.schedule("night", calendar: "jp"), Self.event("pushed")]])
     let paused = try Self.define("paused")
     _ = try store.setCalendar(calendar, basedOn: nil, now: Self.base)
-    _ = try store.setResource("port", capacity: 2, basedOn: nil)
+    let port = try store.setResource("port", capacity: 2, basedOn: nil)
     let key = try register(nightly, in: store)
     try store.setEnabled(false, register(paused, in: store), now: Self.base)
     let night = TriggerAddress(job: key, trigger: "night")
@@ -69,7 +69,7 @@ final class JobStoreTests: OrbeTestCase {
 
     XCTAssertEqual(try reopened.calendars().map(\.definition), [.success(calendar)])
     XCTAssertEqual(
-      try reopened.resources(), [StoredResource(name: "port", version: 1, capacity: 2)])
+      try reopened.resources(), [StoredResource(name: "port", version: port, capacity: 2)])
     XCTAssertEqual(try reopened.jobs().map(\.definition), [.success(nightly), .success(paused)])
     XCTAssertEqual(try reopened.jobs().map(\.isEnabled), [true, false])
     XCTAssertEqual(try reopened.plannedRuns(of: key), planned)
@@ -139,7 +139,8 @@ final class JobStoreTests: OrbeTestCase {
 
   // MARK: - 登録と版
 
-  /// ジョブ・カレンダー・リソースのどれも、元にした版が今の版と違えば拒否し、何も変えない。
+  /// ジョブ・カレンダー・リソースのどれも、元にした版が今の版と違えば拒否し、何も変えない。同じ ID で登録し直したものは、
+  /// 削除する前の版では書き換えられない。
   func testOverwritingRequiresTheCurrentVersion() throws {
     let store = openStore()
     let job = try Self.define("job")
@@ -152,7 +153,7 @@ final class JobStoreTests: OrbeTestCase {
 
     func assertGuarded(
       _ name: String, create: (Int?) throws -> Int, change: (Int?) throws -> Int,
-      stored: () throws -> [AnyHashable]
+      delete: () throws -> Bool, stored: () throws -> [AnyHashable]
     ) throws {
       func assertRefused(_ base: Int?, current: Int?, _ set: (Int?) throws -> Int) {
         XCTAssertThrowsError(try set(base), name) {
@@ -160,23 +161,33 @@ final class JobStoreTests: OrbeTestCase {
         }
       }
       assertRefused(1, current: nil, create)
-      XCTAssertEqual(try create(nil), 1, name)
+      let first = try create(nil)
       let original = try stored()
-      assertRefused(nil, current: 1, change)
-      assertRefused(2, current: 1, change)
+      assertRefused(nil, current: first, change)
       XCTAssertEqual(try stored(), original, "\(name): 拒否したら変えない")
-      XCTAssertEqual(try change(1), 2, name)
-      XCTAssertNotEqual(try stored(), original, "\(name): 今の版なら書き換わる")
+
+      let second = try change(first)
+      let changed = try stored()
+      XCTAssertNotEqual(changed, original, "\(name): 今の版なら書き換わる")
+      assertRefused(first, current: second, create)
+      XCTAssertEqual(try stored(), changed, "\(name): 拒否したら変えない")
+
+      XCTAssertTrue(try delete(), name)
+      let recreated = try create(nil)
+      for stale in [first, second] { assertRefused(stale, current: recreated, change) }
+      XCTAssertEqual(try stored(), original, "\(name): 登録し直したものは変わらない")
     }
     try assertGuarded(
       "ジョブ", create: { try setJob(job, $0) }, change: { try setJob(changedJob, $0) },
+      delete: { try store.deleteJob(Self.key("job"), now: Self.base) },
       stored: { try store.jobs().map(\.json) })
     try assertGuarded(
       "カレンダー", create: { try setCalendar(calendar, $0) },
-      change: { try setCalendar(changedCalendar, $0) },
+      change: { try setCalendar(changedCalendar, $0) }, delete: { try store.deleteCalendar("jp") },
       stored: { try store.calendars().map(\.json) })
     try assertGuarded(
       "リソース", create: { try setResource(1, $0) }, change: { try setResource(2, $0) },
+      delete: { try store.deleteResource("port") },
       stored: { try store.resources().map(\.capacity) })
   }
 
@@ -184,12 +195,14 @@ final class JobStoreTests: OrbeTestCase {
   func testADisabledJobStaysDisabledWhenRewritten() throws {
     let store = openStore()
     let key = try register(Self.define("job"), in: store)
+    let version = try store.jobs().map(\.version)
     try store.setEnabled(false, key, now: Self.base)
+    XCTAssertEqual(try store.jobs().map(\.version), version, "有効と無効の切り替えでは、版は上がらない")
 
-    let version = try store.setJob(
-      Self.define("job", ["name": "changed"]), in: Self.workspace, basedOn: 1, now: Self.base)
+    _ = try store.setJob(
+      Self.define("job", ["name": "changed"]), in: Self.workspace, basedOn: version.first,
+      now: Self.base)
 
-    XCTAssertEqual(version, 2, "有効と無効の切り替えでは、版は上がらない")
     XCTAssertEqual(try store.jobs().map(\.isEnabled), [false])
   }
 
