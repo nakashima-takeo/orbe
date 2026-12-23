@@ -113,13 +113,12 @@ public struct CommandLineSpec: Equatable, Sendable {
     case (let command?, nil):
       let arguments = args?.elements() ?? []
       let name = command.executable()
-      let suspects = name.map { argumentsRun(by: $0, arguments) } ?? 0..<0
+      let shell = name.flatMap { ShellArguments(of: $0, arguments) }
       let templates = arguments.enumerated().compactMap { index, argument -> JobTemplate? in
-        guard suspects.contains(index), argument.embedsValue else { return argument.template() }
-        return argument.fail(
-          "the shell may run {{...}} here as a command; set it in env and read it as \"$NAME\", or "
-            + "pass it after a script file or after -c, a script and a name "
-            + "(bash -c '...' _ {{...}})")
+        if argument.embedsValue, let problem = shell?.problem(ofEmbeddingAt: index) {
+          return argument.fail(problem)
+        }
+        return argument.template()
       }
       program = name.map { .executable($0, args: templates) }
     case (nil, let shell?):
@@ -136,30 +135,6 @@ public struct CommandLineSpec: Equatable, Sendable {
     return program.map { CommandLineSpec(program: $0, env: env, cwd: cwd) }
   }
 
-  private static let shellNames: Set = ["sh", "bash", "zsh", "dash", "ksh", "fish"]
-
-  /// `command` がシェルのとき、コマンドとして実行されうる引数の番号。オプションの書き方はシェルごとに違い、列挙しきれない（ksh と fish の
-  /// `-C` は、次の引数を実行する）。どのシェルでも意味の決まる形だけを読み、それ以外の形では、すべての引数を疑う。
-  private static func argumentsRun(by command: String, _ args: [JSONCursor]) -> Range<Int> {
-    guard isShell(command) else { return 0..<0 }
-    let texts = args.map { argument in
-      if case .string(let text) = argument.value { text } else { "" }
-    }
-    // どのシェルでも値を取らない文字だけの並び。
-    let options = texts.prefix { $0.wholeMatch(of: /-[ceilux]+/) != nil }
-    // `-c` に続くのは、スクリプトと `$0` の名前。fish は、スクリプトの後もオプションの解釈を続けるので、名前までを固定の文字列にする。
-    let leading = texts.dropFirst(options.count).prefix(
-      options.contains { $0.contains("c") } ? 2 : 1)
-    let isClear = leading.allSatisfy { !["-", "+"].contains($0.unicodeScalars.first) }
-    return isClear ? leading.indices : texts.indices
-  }
-
-  /// macOS のファイルシステムは、既定で大文字と小文字を区別しない。`/bin/BASH` も、`s` の異体字を使った `/bin/ſh` も、シェルが動く。
-  private static func isShell(_ command: String) -> Bool {
-    guard let name = command.unicodeScalars.split(separator: "/").last else { return false }
-    return shellNames.contains(String(name).folding(options: .caseInsensitive, locale: nil))
-  }
-
   /// 参照と、それを書いた項目。
   var references: [(field: String, reference: JobReference)] {
     var result: [(String, JobReference)] = []
@@ -172,6 +147,52 @@ public struct CommandLineSpec: Equatable, Sendable {
       result += value.references.map { (JSONCursor.join("env", name), $0) }
     }
     return result
+  }
+}
+
+/// シェルに渡す引数のうち、シェルがコマンドとして実行しうるもの。オプションの書き方はシェルごとに違い、列挙しきれない（ksh と fish の
+/// `-C` は、次の引数を実行する）。どのシェルでも意味の決まる形だけを読み、それ以外の形では、すべての引数を疑う。
+private struct ShellArguments {
+  private static let names: Set = ["sh", "bash", "zsh", "dash", "ksh", "fish"]
+
+  /// スクリプトのファイル。`-c` があれば、スクリプトと `$0` の名前。fish は、スクリプトの後もオプションの解釈を続けるので、名前も含める。
+  private let script: Range<Int>
+  /// `script` の位置に書かれた、読み方の決まらないオプション。
+  private let option: (index: Int, text: String)?
+
+  /// `command` がシェルでなければ nil。
+  init?(of command: String, _ args: [JSONCursor]) {
+    guard Self.isShell(command) else { return nil }
+    let texts = args.map { argument in
+      if case .string(let text) = argument.value { text } else { "" }
+    }
+    // どのシェルでも値を取らない文字だけから成るオプションの並び。
+    let options = texts.prefix { $0.wholeMatch(of: /-[ceilux]+/) != nil }
+    let leading = texts.dropFirst(options.count).prefix(
+      options.contains { $0.contains("c") } ? 2 : 1)
+    script = leading.indices
+    option = zip(leading.indices, leading).first { ["-", "+"].contains($1.unicodeScalars.first) }
+      .map { (index: $0, text: $1) }
+  }
+
+  /// macOS のファイルシステムは、既定で大文字と小文字を区別しない。`/bin/BASH` も、`s` の異体字を使った `/bin/ſh` も、シェルが動く。
+  private static func isShell(_ command: String) -> Bool {
+    guard let name = command.unicodeScalars.split(separator: "/").last else { return false }
+    return names.contains(String(name).folding(options: .caseInsensitive, locale: nil))
+  }
+
+  /// `index` 番目の引数に `{{...}}` を書けない理由。書けるなら nil。
+  func problem(ofEmbeddingAt index: Int) -> String? {
+    if let option, option.index < index {
+      return "cannot tell whether the shell runs {{...}} here as a command, because of "
+        + "\"\(option.text)\"; write no options except -c, -e, -i, -l, -u and -x (turn on the "
+        + "others in the script, as in set -o pipefail), or set {{...}} in env and read it as "
+        + "\"$NAME\""
+    }
+    guard script.contains(index) else { return nil }
+    return
+      "the shell may run {{...}} here as a command; set it in env and read it as \"$NAME\", or "
+      + "pass it after a script file or after -c, a script and a name (bash -c '...' _ {{...}})"
   }
 }
 
