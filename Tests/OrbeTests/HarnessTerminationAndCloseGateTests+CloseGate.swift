@@ -27,7 +27,7 @@ extension HarnessTerminationAndCloseGateTests {
   }
 
   /// 未保存＋稼働中ハーネスの 2 段シート、多重起動抑止、キャンセル・保存失敗後の解放、「保存しない」後の無限ループ防止、
-  /// および休眠タブ閉鎖時の `closed_title == nil` を守る。
+  /// 2 枚目の間に編集した文書の確かめ直し、および休眠タブ閉鎖時の `closed_title == nil` を守る。
   func testGestureCloseTabTwoStageReentrySuppressionCancelAndDormantClosureTitle() throws {
     let (busyId, dormantId) = (UUID(), UUID())
     seedDormantConversation(id: dormantId, title: "本来の会話名")
@@ -82,7 +82,10 @@ extension HarnessTerminationAndCloseGateTests {
     wc.window.endSheet(
       try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
     let harnessSheet = try XCTUnwrap(wc.window.attachedSheet, "2 枚目のハーネス確認が出る")
+    edit(doc)
     wc.window.endSheet(harnessSheet, returnCode: .alertFirstButtonReturn)
+    let reconfirm = try XCTUnwrap(wc.window.attachedSheet, "2 枚目の間の編集は、もう一度確かめる")
+    wc.window.endSheet(reconfirm, returnCode: .alertSecondButtonReturn)
     XCTAssertNil(wc.window.attachedSheet)
     XCTAssertTrue(wc.workspaces[0].tabs.isEmpty)
   }
