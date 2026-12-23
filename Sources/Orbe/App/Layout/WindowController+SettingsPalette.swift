@@ -99,7 +99,7 @@ extension WindowController {
       panel.allowsMultipleSelection = false
       panel.canChooseDirectories = false
       panel.allowedContentTypes = [.audio]
-      let chosen = panel.runModal() == .OK ? panel.url : nil
+      let chosen = panel.runAppModal() == .OK ? panel.url : nil
       self?.model.settingsPalette?.focus()
       self?.reconfirmFocusNextTick()
       return chosen

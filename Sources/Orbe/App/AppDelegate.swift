@@ -19,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   var confirmUnsaved: ([EditorDocument], Language) -> Bool = { unsaved, language in
     MainActor.assumeIsolated {
-      let response = UnsavedGate.alert(count: unsaved.count, language: language).runModal()
+      let response = UnsavedGate.alert(count: unsaved.count, language: language).runAppModal()
       return UnsavedGate.proceed(response, discarding: unsaved)
     }
   }
@@ -27,14 +27,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   var confirmUnsavedStash: (Int, Language) -> Bool = { count, language in
     MainActor.assumeIsolated {
       HarnessCloseGate.shouldProceed(
-        HarnessCloseGate.stashAlert(count: count, language: language).runModal())
+        HarnessCloseGate.stashAlert(count: count, language: language).runAppModal())
     }
   }
 
   var confirmBusy: (HarnessCloseGate.QuitBusyKind, Language) -> Bool = { kind, language in
     MainActor.assumeIsolated {
       HarnessCloseGate.shouldProceed(
-        HarnessCloseGate.quitAlert(kind: kind, language: language).runModal())
+        HarnessCloseGate.quitAlert(kind: kind, language: language).runAppModal())
     }
   }
 
