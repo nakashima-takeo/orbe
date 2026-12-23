@@ -159,17 +159,22 @@ extension MetalTextSurface {
 @MainActor
 extension OrbeTestCase {
   /// 同梱する本物の殻のページ（`app/rendered-view/`）を持つ整形表示の面。初めて文書を見せるまで WebKit は動かない。
-  func makeRenderedView() throws -> RenderedView {
+  /// `make` は、同梱物の根から面を作る。
+  func makeRenderedView(
+    _ make: @MainActor (URL) -> RenderedView? = { RenderedView(root: $0) }
+  ) throws -> RenderedView {
     let root = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    return try XCTUnwrap(
-      RenderedView(root: root.appendingPathComponent("app", isDirectory: true)))
+    return try XCTUnwrap(make(root.appendingPathComponent("app", isDirectory: true)))
   }
 
-  /// 根 `root`（省けばこのテストの隔離ディレクトリ）の連を、整形表示の面を持たせて窓に載せる。
-  func hostRendered(root: String? = nil) throws -> HostedRendered {
+  /// 根 `root`（省けばこのテストの隔離ディレクトリ）の連を、整形表示の面を持たせて窓に載せる。`makeView` は、同梱物の根から
+  /// 面を作る。
+  func hostRendered(
+    root: String? = nil, makeView: @MainActor (URL) -> RenderedView? = { RenderedView(root: $0) }
+  ) throws -> HostedRendered {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
-    let view = try makeRenderedView()
+    let view = try makeRenderedView(makeView)
     let tab = WorkspaceTab.alone(
       cwd: root ?? TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil, language: { .ja }, rendered: view))
