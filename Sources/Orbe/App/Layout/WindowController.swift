@@ -61,6 +61,10 @@ final class WindowController: NSObject, NSWindowDelegate {
   }
   /// ⌥ だけの長押しの判定。成立しているかは入力の事実としてここだけが持つ（窓は複製しない）。
   let optionHold: OptionHoldMonitor
+  /// 主窓の最前面固定。永続化しない（起動時は常に未固定）。
+  var windowPin = WindowPinState()
+  /// 固定中の窓の外側の光。初めて出すときに作る——固定を使わない間は子ウィンドウを持たない。
+  var pinAuraController: WindowPinAuraController?
   // chrome 更新の coalesce 状態。高頻度 report を runloop tick 単位に間引く。
   private var chromeDirty = false
   private var chromeFlushScheduled = false
@@ -312,20 +316,12 @@ final class WindowController: NSObject, NSWindowDelegate {
     syncExposedHarnessConfirmGuard()
     refreshChrome()
     syncWindowBlur()  // 可視後の初回適用（起動時 init は windowNumber 未確定で CGS ブラーが効かない）
+    syncWindowPinPresentation()  // 窓が画面に出る前に固定していれば、外側の光はここで初めて出る
   }
 
   func windowDidResignKey(_ notification: Notification) {
     optionHold.cancel()
     syncActiveHarnessFocus(firstResponder: nil)
     syncExposedHarnessConfirmGuard()
-  }
-
-  // chrome の前面／退いた姿は key でなく main で決める（Orbe のメニューやダイアログが key の間も窓は前面）。
-  func windowDidBecomeMain(_ notification: Notification) {
-    model.windowIsMain = window.isMainWindow
-  }
-
-  func windowDidResignMain(_ notification: Notification) {
-    model.windowIsMain = window.isMainWindow
   }
 }

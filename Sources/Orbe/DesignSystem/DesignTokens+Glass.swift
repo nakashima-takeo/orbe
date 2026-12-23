@@ -58,6 +58,28 @@ extension Theme {
   /// subtle=端末リンクホバー等の控えめな浮遊チップ。
   enum ElevationLevel { case panel, popup, help, subtle }
 
+  // MARK: - WindowPinAura（最前面固定中の窓の外側の光）
+
+  enum WindowPinAura {
+    /// 光のぼかし径（CSS box-shadow の blur）。色は `Theme.Color.windowPinAuraGlow` / `windowPinAuraGlowInactive`。
+    static func blur(isMain: Bool, isDark: Bool) -> CGFloat {
+      switch (isMain, isDark) {
+      case (true, true): 22
+      case (true, false): 20
+      case (false, true): 14
+      case (false, false): 12
+      }
+    }
+
+    /// 窓の辺から光が消え切るまでの距離。
+    static let reach: CGFloat = 24
+    /// 光を描く面が窓の外へ張り出す幅。`reach` に、端で光が切れて見えないための余裕を足す。
+    static let inset: CGFloat = 32
+
+    /// macOS の標準の窓の角丸。角丸を読む公開 API は macOS 27 からなので、固定値で持つ。
+    static let windowCornerRadius: CGFloat = if #available(macOS 26, *) { 16 } else { 10 }
+  }
+
   // MARK: - 生成ヘルパ（`DesignTokens.swift` の private ヘルパは参照不可なので自前で持つ）
 
   fileprivate static func rgb(_ hex: Int, _ a: CGFloat = 1) -> NSColor {

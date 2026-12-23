@@ -6,7 +6,7 @@ updated: 2026-12-23
 
 # Orbe デザインシステム
 
-> ステータス: v0.40.0 · 2026-12-22
+> ステータス: v0.42.0 · 2026-12-23
 > 値の正（SSOT）: chrome/semantic は `Sources/Orbe/DesignSystem/DesignTokens.swift`（機械可読ミラー `docs/design/tokens.json`）／ 識別色（端末 ANSI 16 色・chrome 共有アンカー）は `Sources/Orbe/DesignSystem/OrbePalette.swift`（端末 conf を生成し、chrome アンカーへ定数を供給）／ worktree 識別色 48 色（24 色相 × 2 トーン）を dark / light 別に持つ表は `Sources/Orbe/DesignSystem/WorktreePalette.swift`（`scripts/gen-worktree-palette.py` が oklch から生成・手で編集しない）。
 > ガラス質感・elevation・glow は `Sources/Orbe/DesignSystem/DesignTokens+Glass.swift` が所有（本書は再定義しない）。
 > エディター面のトークン（`editor.*` / `diff.*` / `syntax.*` / `type.editor*` / `layout.editor*` / `opacity.editor*` / `stroke.editor*` / `editorSlider*` `editorScrollbar*`）は `Sources/Orbe/DesignSystem/DesignTokens+Editor.swift` が所有。ただし PR のパネル・PR の概要・PR のコメントの色・字・寸法・モーション（§5 の PR panel・PR overview・PR comments・PR bar parts・PR review popup が使うものと、§2.3 の type の `editorPr…` の行・`motion.editorPrThreadHighlight`）は `Sources/Orbe/DesignSystem/DesignTokens+PullRequest.swift` が所有。上のバーの共通の部品（§5 の Editor bar の札・アイコンのボタン・右端の主な操作のボタン）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorBar.swift`、上のバーの右下の置き場（§5 の Editor dock）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorDock.swift`、1 行の入力欄の枠（§5 の Field frame）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorField.swift`、面の中の確認（§5 の Editor confirm）の字と寸法は `Sources/Orbe/DesignSystem/DesignTokens+EditorConfirm.swift`（幕の色 `editor.confirmVeil` は `DesignTokens+Editor.swift`）、Changes の上のバーの部品とコミットのポップアップ（§5 の Changes bar parts・Commit popup）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorCommit.swift`、ソース管理パネル・区分の一覧の先頭の帯・変更タブ下部の未 push コミット（§5 の Source control panel。§2.3 の type の `editorScm…` の行）の字・寸法・不透明度は `Sources/Orbe/DesignSystem/DesignTokens+SourceControl.swift`、コミット一覧・コミット概要（§5 の Commit list・Commit overview。`editorCommitList…`・`editorCommitOverview…`・`color.editor.commitOverviewCardBorder`）の色・字・寸法・不透明度は `Sources/Orbe/DesignSystem/DesignTokens+Commit.swift`、差分のファイルの見出し（§5 の Diff file header）の字・寸法・不透明度・見出し状態色は `Sources/Orbe/DesignSystem/DesignTokens+EditorDiffHeader.swift`、diff の本体・畳んだ未変更行の帯・3 層差分の重なりステップ見出し・操作ガター・変更行選択と選択バナー（§5 の Diff body・Diff fold band・Diff selection banner）の字・寸法・不透明度・各状態色は `Sources/Orbe/DesignSystem/DesignTokens+EditorDiff.swift` が所有（基本の diff 色は `DesignTokens+Editor.swift`）。整形表示（§5 の Rendered view）の本文の字・行高・幅の上限（`type.editorRenderedBody`・`line.editorRenderedBody`・`layout.editorRenderedMeasure`）は `Sources/Orbe/DesignSystem/DesignTokens+EditorRendered.swift` が所有し、見出しと表の字の大きさ・余白・角丸など、トークンに無い値は `app/rendered-view/rendered.css` が持つ。
@@ -52,6 +52,12 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `accent.primary` | 選択・自分の出番・プロンプト | `#9068f0` | `#6d43d8` |
 | `accent.focus` | フォーカス | `#9068f0` | `#6d43d8` |
 | `accent.bright` | accent の明色変種（tint(accent) 面上の強調文字・タブ行の挿入キャレット） | `#b18aff` | `#6d43d8` |
+| `windowPin.border` | 最前面固定中の窓の全周 1px 縁（窓が main の間。`accent.bright` の α。§5.1） | `rgba(177,138,255,.68)` | `rgba(109,67,216,.66)` |
+| `windowPin.borderInactive` | 最前面固定中の窓の全周 1px 縁（窓が main でない間） | `rgba(177,138,255,.38)` | `rgba(109,67,216,.36)` |
+| `windowPin.flashBorder` | 最前面に固定した瞬間のフラッシュの 1.5px 縁 | `rgba(177,138,255,.92)` | `rgba(109,67,216,.92)` |
+| `windowPin.auraRim` | 最前面固定中の窓のすぐ外側 1px の輪（窓が main の間だけ） | `rgba(177,138,255,.22)` | `rgba(109,67,216,.18)` |
+| `windowPin.auraGlow` | 最前面固定中の窓の外側へ広がる光（窓が main の間。`accent.primary` の α） | `rgba(144,104,240,.30)` | `rgba(109,67,216,.24)` |
+| `windowPin.auraGlowInactive` | 最前面固定中の窓の外側へ広がる光（窓が main でない間） | `rgba(144,104,240,.16)` | `rgba(109,67,216,.13)` |
 | `on.accent` | accent 塗り上のインク＝地色 | `#171420` | `#fcfbfe` |
 | `success` | 成功（青） | `#85adff` | `#1f66c9` |
 | `danger` | エラー（赤） | `#d16969` | `#b4144a` |
@@ -417,6 +423,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `spin` | 1.6s | working スピナー（linear infinite・rotate360） |
 | `float` | 2.6s | waiting 浮遊（ease-in-out infinite・translateY `floatOffset` -1） |
 | `blink` | 1.1s | 点滅（0–55% 表示 / 56–100% 非表示） |
+| `windowPinFlash` | 580ms | 最前面に固定した瞬間の縁のフラッシュ 1 回（20% の時点で最も明るく、前後とも標準イージング） |
 | `editorSliderFadeIn` | 100ms | ミニマップの帯が現れる・消える、スクロールバーのつまみが現れる（linear） |
 | `editorScrollbarFadeOut` | 800ms | つまみが消える（linear）。スクロールが止まって `editorScrollbarHideDelay` 500ms 後に始まる |
 | `editorPrThreadHighlight` | 2s | 見せるよう頼まれた PR のスレッドを強調しておく時間 |
@@ -531,6 +538,12 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
   - workspace 名 `text.muted`。現在地は 2 トーンの強弱を保って一段沈める——弱い断片 `text.mutedInactive`・強い断片と `PR #N` は `text.muted`。ストリップの件数 `text.muted`（idle の減光は残す）。TopBar 設定歯車は `text.mutedInactive`（ホバー時は `text.primary`）。
   - 選択セル＝地 `tab.activeBgInactive`・文字 `text.primary`・グリフは通常の状態色（done の check 線も既定の `checkStroke`）。改名中の入力欄の文字も `text.primary`。非選択セルの文字 `text.muted`。
   - 状態グリフの色・build-id・連内「＋」・`worktree` ボタン・連の地／枠／識別バー・区切り線・挿入キャレットは変えない。
+- **最前面固定中の窓**（→ [chrome](../spec/chrome/chrome.md#最前面固定中の窓)）: 窓の全周を均一な線と外側の光で示し、窓の内側へは光をにじませない。TopBar には何も足さない。
+  - 縁＝窓の角丸に沿う内側 1px `windowPin.border`。暗幕・パレットより手前に描く。
+  - 光＝窓のすぐ外側 1px の輪 `windowPin.auraRim` と、`windowPin.auraGlow` のぼかし（オフセットなし。径は `DesignTokens+Glass.swift` が所有）。macOS の標準の影はそのまま残す。
+  - 窓が main でない間は 1 段抑えて残す——縁 `windowPin.borderInactive`・光 `windowPin.auraGlowInactive`（ぼかしの径も小さくし、輪は出さない）。
+  - 固定した瞬間だけ、縁に 1.5px `windowPin.flashBorder` を重ねて 1 回光らせる（`motion.windowPinFlash`。`reduce motion` では光らせない）。固定を解くときは即時に消す。
+  - ネイティブ・フルスクリーン中は縁も光も出さない。
 - **TabBar（下段 28px・全幅セグメント行）**: 地 `tab.rowBg`・padding 上下 3・左右 5・セグメント間 gap 5（行の端の隙間はセグメント間と同じリズム）。器とセルは §5 Tab 契約。行に収まらないときは**行内の全セル**が幅に比例して縮み（床 40・器ではなく行が再配分の単位）、それ以下は横スクロール。選んでいるタブの連の右端に連内「＋」（§5）、行の末尾に `worktree` ボタン（→§9）——高さ 22・左右余白 8・radius 4・破線枠 1px `createDashBorder`・地なし・ブランチの線画 11pt と `worktree`（chrome 11pt mono・訳さない）を間隔 5・`text.secondary`。ポインタが乗っている間は地 `hoverFill`・`text.primary`・枠 `accent.primary` 50%。並び替えのドラッグ中は挿入先に幅 2 の縦キャレット `accent.bright`（識別色の地の上に立つ）。
 
 ---

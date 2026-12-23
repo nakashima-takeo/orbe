@@ -175,6 +175,25 @@ extension EditorDiffTests {
     XCTAssertNil(layer.draft(at: .at(.new, 3)), "空の欄は閉じる")
   }
 
+  /// 並びに焦点がある間に画面が先に受けるキー（v・c）は、並びが見せた区画を忘れる。
+  func testKeysTakenByThePaneForgetTheRevealedSection() throws {
+    let (diff, tab) = try commentedTab(Remote())
+    let pane = tab.group.view.editor
+    let stack = try XCTUnwrap(pane.diffList?.stack as? MetalSurfaceStack)
+    let surface = try engine(diff.newSurface)
+    pane.focusDiff(surface)
+    let keys: [(String, (NSEvent) -> Bool)] = [
+      ("v", pane.handleViewedKey), ("c", pane.handleCommentKey),
+    ]
+    for (key, handle) in keys {
+      surface.reveal(from: RowPosition(line: 0), to: RowPosition(line: 1), policy: .minimal)
+      stack.place.flush()
+      XCTAssertNotNil(stack.revealed, "前提: \(key)")
+      XCTAssertTrue(handle(.key(key, [])), "前提: \(key) が効く")
+      XCTAssertNil(stack.revealed, key)
+    }
+  }
+
   /// 欄で打っている間は、c を扱わない（字として欄に入る）。
   func testCIsTypedIntoACommentField() throws {
     let (diff, tab) = try commentedTab(Remote())

@@ -113,7 +113,7 @@ extension SurfacePlace {
   }
 
   /// 出す前の状態を箱へ出す——なめらかに送っている目的地の区画の上端か内部位置が変わっていれば目的地を出し直し、版 N（置き場の
-  /// 材料の版 + 1）を添えて、見えている先頭を保つずらし・並びの範囲・置いた位置（と送る動き）をスクロールの箱へ置き、置き場の
+  /// 材料の版 + 1）を添えて、位置を保つずらし・並びの範囲・置いた位置（と送る動き）をスクロールの箱へ置き、置き場の
   /// 鍵の中で、置き場の材料と、出す前の状態を持つ面の材料を書き、描画スレッドを 1 回起こす（置き場の材料は面だけが変わっても
   /// 書き、版を進める——描画スレッドは置き場の材料の版と対の位置で描く）。位置を先・材料を後の順でなければ「新しい位置に古い
   /// 本文」のコマが出る。面の範囲は面に覚える。
@@ -124,7 +124,7 @@ extension SurfacePlace {
     let shift = stack.anchorShift(at: scrollNow)
     let resolved = stack.resolveScroll(at: scrollNow, shift: shift, limits: limits)
     let reshaped = limits != stack.committedLimits
-    let write = stack.didFlush(limits: limits, glideTarget: resolved.nextGlideTarget)
+    let write = stack.didFlush(limits: limits, revealed: resolved.revealed)
     // 見出しを問う処理（近くから外れた見出しの破棄に伴う選択解除）とポインタの引き直しが `keySurface` の出す前の状態と
     // `flushLater()` を起こしうるため、この時点で変更のある面を集め、予約も取り消す。
     let changed = stack.mounted.filter { !$0.pending.isEmpty }

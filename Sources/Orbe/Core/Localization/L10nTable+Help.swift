@@ -29,6 +29,7 @@ extension L10n {
     .helpFooterEscClose: ("閉じる", "close"),
     .helpShortcutHelp: ("ヘルプ / チートシート", "Help / cheat sheet"),
     .helpShortcutSettings: ("設定を開く", "Open settings"),
+    .helpShortcutToggleWindowPin: ("ウィンドウの最前面固定を切替", "Toggle always on top"),
     .helpShortcutOpenEditor: ("cwd を GUI エディタで開く", "Open cwd in GUI editor"),
     .helpShortcutToggleEditorFace: ("エディターを開く・閉じる", "Show or hide the editor"),
     .helpShortcutPeekTabFace: (

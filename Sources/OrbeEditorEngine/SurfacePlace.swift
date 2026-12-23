@@ -238,7 +238,7 @@ final class SurfacePlace {
       }
       guard scroll.apply(input) else { return }
       scrollRevision += 1
-      stack.glideTarget = nil
+      stack.revealed = nil
       wake()
       let shown = syncAfterPositionChange()
       if inputDepth == 1 { pendingInputShown = shown }

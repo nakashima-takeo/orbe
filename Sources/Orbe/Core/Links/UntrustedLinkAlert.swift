@@ -72,7 +72,7 @@ enum UntrustedLinkAlert {
     if let window {
       alert.beginSheetModal(for: window, completionHandler: completion)
     } else {
-      completion(alert.runModal())
+      completion(alert.runAppModal())
     }
   }
 
