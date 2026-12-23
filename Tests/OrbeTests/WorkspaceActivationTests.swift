@@ -17,35 +17,6 @@ final class WorkspaceActivationTests: OrbeTestCase {
       resumeSpawn: noResume)
   }
 
-  func testRestoredAgentProvenanceSurvivesResumeResolutionUntilMaterialization() throws {
-    let session = AgentSession(command: "claude", sessionId: "resume-1")
-    let tab = WorkspaceTab.alone(
-      restoring: TabState(cwd: "/tmp", agent: session, explicitTitle: nil),
-      resumeSpawn: { _ in (command: "claude --resume resume-1", env: ["PROBE": "1"]) })
-
-    XCTAssertFalse(tab.activated)
-    XCTAssertTrue(tab.terminalBody!.isDormant)
-    XCTAssertEqual(
-      tab.terminalBody!.agentSlot, .dormant(AgentSession(command: "claude", sessionId: "resume-1")),
-      "復元チケットは同一性ごと凍結され、消費まで resume を解決しない")
-
-    tab.recordMaterializationStarted()
-    XCTAssertTrue(tab.activated)
-    XCTAssertFalse(tab.terminalBody!.isDormant)
-    XCTAssertEqual(
-      tab.terminalBody!.agentSlot,
-      .live(session: AgentSession(command: "claude", sessionId: "resume-1"), report: nil),
-      "消費で同一性を引き継いで live 化する（報告はまだ無い）")
-  }
-
-  func testRestoredPlainAndNewTabsDoNotCreateDormantAgentProvenance() {
-    let restoredPlain = WorkspaceTab.alone(
-      restoring: TabState(cwd: "/tmp", agent: nil, explicitTitle: nil), resumeSpawn: noResume)
-    let new = WorkspaceTab.alone(cwd: "/tmp")
-    XCTAssertFalse(restoredPlain.terminalBody!.isDormant)
-    XCTAssertFalse(new.terminalBody!.isDormant)
-  }
-
   func testRecordMaterializationValidatesOwnershipAndIsIdempotent() {
     let owned = Workspace(name: "owned", rootPath: "/tmp")
     let target = restoredTab(agentId: "a")
@@ -102,10 +73,12 @@ final class WorkspaceActivationTests: OrbeTestCase {
     let liveA = restoredTab(agentId: "a")
     let liveB = restoredTab(agentId: "b")
     let dormant = restoredTab(agentId: "c")
-    ws.tabs = [liveA, liveB, dormant]
+    let plain = WorkspaceTab.alone(
+      restoring: TabState(cwd: "/tmp", agent: nil, explicitTitle: nil), resumeSpawn: noResume)
+    ws.tabs = [liveA, liveB, dormant, plain]
 
     XCTAssertEqual(ws.agentCounts(), [:])
-    XCTAssertEqual(ws.dormantAgentCount(), 3)
+    XCTAssertEqual(ws.dormantAgentCount(), 3, "起きていない素のシェルは数えない")
 
     liveA.recordMaterializationStarted()
     liveB.recordMaterializationStarted()

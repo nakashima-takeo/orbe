@@ -34,6 +34,8 @@ final class TerminalTabIdentityTests: OrbeTestCase {
     XCTAssertEqual(log(), [.opened(claude)], "同じ同一性の続報では何も出ない")
   }
 
+  /// 同一性が替わると、前の同一性を閉じてから次を開く。sessionId は発行した CLI に属する値なので、CLI が替われば引き継がない
+  /// （引き継ぐと、再開できない CLI と id の組が保存される）。
   func testSessionSwitchClosesThenOpens() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
@@ -45,6 +47,11 @@ final class TerminalTabIdentityTests: OrbeTestCase {
         .closed(claude, origin: .agent, reason: nil),
         .opened(SessionEvent.Agent(command: "claude", sessionId: "s-2")),
       ], "A→B はこの順で closed(A, agent) → opened(B)")
+
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "codex", state: "idle"))
+    XCTAssertEqual(
+      tab.terminalBody!.agentSlot.session, AgentSession(command: "codex", sessionId: nil),
+      "CLI が替われば前の CLI の id を捨てる")
   }
 
   func testClearClosesWithReason() {

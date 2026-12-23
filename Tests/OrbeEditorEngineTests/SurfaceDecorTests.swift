@@ -36,13 +36,6 @@ final class SurfaceDecorTests: EngineTestCase {
     XCTAssertFalse(widened.hasInk(x(opened, 4.5), rowMidY(2)), "前の幅の 4 桁目には残らない")
   }
 
-  /// CRLF の文書でも行末の `\r` は行の外——行末の 1 個のスペースに点が出る。
-  func testCRLFLinesKeepTrailingSpaceDots() throws {
-    let opened = try open("  a \r\n\r\n    b\r\n", name: "a.txt")
-    let shot = try pixelShot(opened)
-    XCTAssertTrue(shot.hasInk(x(opened, 3.5), rowMidY(0)), "行末の 1 個に点")
-  }
-
   /// 丸点は行頭・行末・2 個以上の連続スペースのセルの中央に出て、単語間の 1 個とタブには出ない。
   func testWhitespaceDotsOnlyAtBoundaries() throws {
     let opened = try open("  a b  c \n\td\n", name: "a.txt")

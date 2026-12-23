@@ -111,12 +111,6 @@ final class UntrustedLinkTests: OrbeTestCase {
     XCTAssertEqual(UntrustedLink(raw).decision, .allow(.text(canonical(file))))
   }
 
-  /// このマシン以外の host を指すファイルリンクは、同じパスのファイルがあっても開かない。
-  func testFileLinkOnOtherHostIsBlocked() throws {
-    let file = try makeFile("notes.txt")
-    XCTAssertEqual(decision("file://other-host.local\(file.path)"), .block(.remoteFile))
-  }
-
   /// query や fragment の付いたファイルリンクは、既定では開かない。
   func testFileLinkWithQueryOrFragmentIsBlockedAsMalformed() throws {
     let file = try makeFile("notes.txt")

@@ -33,7 +33,7 @@ extension EditorDiffList {
   /// 位置の引き継ぎ（`carried`）で上端に置き（初めて見せるときは、最初の変更区間へのスクロールを優先する）、返すときは、
   /// 自分の中で見せていた所を添える。一覧の差分の並びは所を添えずに返す（文書の並びが、貸す前の所に戻す）。ただし見出しの
   /// 「ファイルを開く」を押した区画の文書（→ `handingOver`）には、一覧の中で見せていた所を添える。返された所を
-  /// 置くのは文書の並びで、pane が本体に載せるとき（→ `DocumentStack.placeReturnedPosition`）。
+  /// 置くのは文書の並びで、pane が本体に載せるとき（→ `DocumentStack.placeHeldPosition`）。
   func commitSections() {
     let keys = unsettled.union(prepared.keys)
     unsettled = []
@@ -48,8 +48,8 @@ extension EditorDiffList {
     for document in documents where mounted.contains(where: { $0 === document.surface }) {
       next[ObjectIdentifier(document)] = document
     }
-    let leaving = lenders.filter { next[$0.key] == nil }.map {
-      ($0.value, $0.value.document.surface.viewport.top)
+    let leaving = lenders.filter { next[$0.key] == nil }.map { _, lender in
+      (lender, lender.document.surface.readingPosition)
     }
     for key in keys { prepared[key]?.surfacesWillMove(keeping: mounted) }
     let borrowed = next.filter { lenders[$0.key] == nil }.map { key, document in
@@ -66,7 +66,7 @@ extension EditorDiffList {
     }
     for filesTop in borrowed {
       if let single, single.placement == .placed {
-        single.carried = .position(filesTop)
+        single.carried = .reading(filesTop)
         single.viewportDidChange()
       }
     }

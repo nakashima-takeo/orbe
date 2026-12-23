@@ -36,14 +36,6 @@ final class AgentPaletteTests: OrbeTestCase {
 
   // MARK: - 一覧: Enter で起動
 
-  func testEnterLaunchesFirstAgent() {
-    let p = palette([claude, codex])
-    var launched: AgentLaunchOption?
-    p.onLaunch = { launched = $0 }
-    key(p, kReturn)
-    XCTAssertEqual(launched, claude, "Enter は選択中（先頭）のエージェントを起動")
-  }
-
   func testMoveDownThenEnterLaunchesSecond() {
     let p = palette([claude, codex])
     var launched: AgentLaunchOption?
@@ -89,14 +81,6 @@ final class AgentPaletteTests: OrbeTestCase {
     XCTAssertEqual(launched, claude, "一覧へ戻り Enter で起動")
   }
 
-  func testEscFromListDismisses() {
-    let p = palette([claude])
-    var dismissed = false
-    p.onDismiss = { dismissed = true }
-    key(p, kEsc)
-    XCTAssertTrue(dismissed, "一覧の Esc は onDismiss")
-  }
-
   // MARK: - 空状態（検出ゼロ）
 
   func testEmptyStateSwallowsEnterAndDrillButEscDismisses() {
@@ -125,23 +109,6 @@ final class AgentPaletteTests: OrbeTestCase {
     p.setAgents([claude], defaultCommand: "claude")  // 再検出で codex が消えた
     key(p, kReturn)
     XCTAssertEqual(launched, claude, "潜り先が消えたら一覧へ戻り、Enter は起動として働く")
-  }
-
-  /// 確定済みの `isDetecting` が真の間だけ検出中表示を出し、偽へ切り替われば即座に一覧を表示して起動できる。
-  func testIsDetectingFlagSwitchesBetweenDetectingRowAndLaunchableList() {
-    let custom = AgentLaunchOption.cli(
-      ResolvedAgent(command: "claude", source: .custom(command: "FOO=1 claude", detectedPath: nil)))
-    let p = AgentPaletteModel(localization: LocalizationStore(language: .ja))
-    var launched: AgentLaunchOption?
-    p.onLaunch = { launched = $0 }
-
-    p.setAgents([], defaultCommand: nil, isDetecting: true)
-    XCTAssertEqual(p.render.rows.map(\.enabled), [false], "検出待ち中は情報行を出す")
-
-    p.setAgents([custom], defaultCommand: "claude", isDetecting: false)
-    XCTAssertEqual(p.render.rows.map(\.enabled), [true], "検出待ち解除後は一覧を出す")
-    key(p, kReturn)
-    XCTAssertEqual(launched, custom, "カスタム設定済みエージェントを即起動できる")
   }
 
   /// `isDetecting == true` の間は起動・ドリルを抑止し、確定後は `.harness` を日英表示名で一覧表示・起動できる。

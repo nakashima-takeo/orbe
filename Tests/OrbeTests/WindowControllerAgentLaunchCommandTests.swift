@@ -183,6 +183,10 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
       ])
     let dormant = try XCTUnwrap(wc.workspaces[1].tabs.first)
     XCTAssertTrue(dormant.terminalBody!.isDormant, "前提: 背景 WS B の復元タブは休眠中")
+    XCTAssertNil(
+      wc.agentLauncher.resumeSpawn(
+        for: AgentSession(command: "claude", sessionId: "s-dormant"), customCommand: nil),
+      "カスタム起動コマンドが無く PATH でも見つからない CLI は再開できない（素のシェルで開く）")
 
     // 起床直前に WS B のカスタム起動コマンドを設定する。
     _ = try wc.controlConfigSet(

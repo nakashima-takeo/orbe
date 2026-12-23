@@ -233,8 +233,9 @@ extension HarnessWindowFocusAndRoutingTests {
 
     axView.reportedRanges = [NSValue(range: NSRange(location: 0, length: 3))]
     window.makeFirstResponder(axView)
-    deliverKeyDown(NSEvent.key("c", .control), to: window)
-    XCTAssertTrue(hub.hasRunningTurn, "非 NSTextView の非空選択中 ⌃C は素通しし中断しない")
+    XCTAssertFalse(
+      stream.handleLocalKeyDown(NSEvent.key("c", .control)),
+      "非 NSTextView の非空選択中 ⌃C は素通しし中断しない")
 
     axView.reportedRanges = []
     deliverKeyDown(NSEvent.key("c", .control), to: window)

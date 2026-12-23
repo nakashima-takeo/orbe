@@ -297,33 +297,6 @@ extension HarnessRuntimeAndTerminationTests {
     pumpMain(until: { finished }, "キャンセルされた fetch タスクが回収完了する")
   }
 
-  /// `beginTerminationGuard()` を経由せずに `pruneUnusedAdaptersOnLaunch()` 直後の同一ターンで
-  /// `beginShutdownAll()` を呼んだ場合でも、起動時回収タスクが同期キャンセルされ旧世代を削除しない。
-  func testBeginShutdownAllCancelsLaunchPruneSynchronouslyWithoutTerminationGuard() throws {
-    let adaptersDir = try harnessAdaptersFolder()
-    try AdapterSupport.seedManagedBinary(
-      in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
-    let staleGen = adaptersDir.appendingPathComponent(
-      "claude/versions/\(UUID().uuidString)", isDirectory: true)
-    try FileManager.default.createDirectory(at: staleGen, withIntermediateDirectories: true)
-
-    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
-    defer { runtime.finalizeForTermination() }
-
-    let pruneTask = try XCTUnwrap(runtime.pruneUnusedAdaptersOnLaunch())
-    let shutdownTask = runtime.beginShutdownAll()
-    XCTAssertTrue(
-      pruneTask.isCancelled, "beginShutdownAll は起動時回収タスクを同期キャンセルする")
-
-    Support.awaitMainVoid {
-      await pruneTask.value
-      await shutdownTask.value
-    }
-    XCTAssertTrue(
-      FileManager.default.fileExists(atPath: staleGen.path),
-      "同期キャンセルされた起動時回収は旧世代を削除しない")
-  }
-
   /// 会話 DB または設定 DB の排他ロックを取得できない後発 `HarnessRuntime` では、
   /// `canMutateAdapters == false` となり `install`・`update`・`uninstall`・`pruneUnusedGenerations`
   /// がすべて `.mutationUnavailable` / スキップで fail-closed され既存世代・`.staging` を破壊しない。

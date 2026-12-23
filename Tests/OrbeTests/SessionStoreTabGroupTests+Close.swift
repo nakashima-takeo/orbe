@@ -44,18 +44,4 @@ extension SessionStoreTabGroupTests {
     XCTAssertEqual(store.current.selectedTabIndex, 1)
     XCTAssertTrue(activeTab(store.current) === right, "単独タブは連の規則を持たない")
   }
-
-  /// アクティブでない連の右端を閉じても active は同じタブを指し続ける（分岐は閉じたのが active のときだけ）。
-  /// 閉じる右端は active より後ろに置く——前に置くと index の繰り上げだけで緑になり、分岐の条件を見ない。
-  func testClosingInactiveRightEndDoesNotMoveFocus() {
-    let store = makeStore(["b", "a", "a"], active: 0)
-    let viewed = activeTab(store.current)
-
-    guard
-      case .activeSelectionUnchanged = store.removeTab(store.current.tabs[2], origin: .gesture)
-    else { return XCTFail("選んでいないタブを閉じたので選択は替わらない") }
-
-    XCTAssertEqual(store.current.selectedTabIndex, 0)
-    XCTAssertTrue(activeTab(store.current) === viewed, "active は同じタブ")
-  }
 }

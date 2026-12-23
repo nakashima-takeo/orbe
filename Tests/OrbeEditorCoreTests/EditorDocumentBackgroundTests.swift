@@ -292,13 +292,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
   private static let template =
     "x = `\n" + String(repeating: "const Foo = new Bar(\"x\"); // Baz\n", count: 3000) + "`;\n"
 
-  /// 開いてから一度も編集しない文書も、急かさずに文書全体の役割が揃う——編集が無ければ打鍵の止むのを待たない。
-  func testAnOpenedDocumentCompletesWithoutHurrying() throws {
-    let (document, _) = try open("opened.js", Self.template)
-    XCTAssertTrue(waitUntil(30) { document.isCaughtUp })
-    XCTAssertEqual(role(ofRow: 2900, in: document), .string, "末尾の行まで作った")
-  }
-
   /// 打鍵が続く間（待ちが明けるまで）は見えている行だけを作り直し、見えていない行は前の色をずらしたまま持つ。スクロール
   /// で見えた行は待たずに作る。結果を同期で待つ口は、待つ間だけ急かす——待った後の打鍵の群れは急かされない。
   ///

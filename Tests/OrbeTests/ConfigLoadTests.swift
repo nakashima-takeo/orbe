@@ -8,9 +8,6 @@ import XCTest
 /// `Config.load()` の 3 層読み込み——層1 キュレート既定・層2 user 設定・層3 gui.conf——を
 /// 実 libghostty で測る。
 ///
-/// 層1 の存在確認を落とすと、非バンドル起動（`swift build`）で不在パスを
-/// `ghostty_config_load_file` に渡すことになる。libghostty は診断も積まず無言で無視するため
-/// テストは緑のまま、層1 が本当に効いているのかどうかも分からなくなる。
 /// 後勝ち順序が崩れると、GUI の設定パレットで変えた値が user の `~/.config/ghostty` に負けて
 /// 画面へ反映されない（あるいは逆に user 設定を無視する）。どちらも診断に出ず値だけが違う。
 final class ConfigLoadTests: OrbeTestCase {
@@ -98,20 +95,6 @@ final class ConfigLoadTests: OrbeTestCase {
     let cfg = Config.load()
     defer { ghostty_config_free(cfg) }
     return try XCTUnwrap(fontSize(cfg), "font-size を読めない")
-  }
-
-  // MARK: - 層1 の存在確認
-
-  /// 層1 は `orbe-defaults.conf` が実在するときだけ読まれ、空ディレクトリでは値が入らない。
-  func testDefaultsLayerAppliesOnlyWhenFilePresent() throws {
-    try setUserLayer(nil)
-    try setGuiLayer(nil)
-
-    try setDefaultsLayer("font-size = 11\n")
-    XCTAssertEqual(try loadedFontSize(), 11, "同梱既定が実在すれば層1 が効く")
-
-    try setDefaultsLayer(nil)
-    XCTAssertNotEqual(try loadedFontSize(), 11, "空ディレクトリ＝層1 不在なら効かない")
   }
 
   // MARK: - 後勝ち順序

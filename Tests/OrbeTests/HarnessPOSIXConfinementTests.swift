@@ -80,7 +80,7 @@ final class HarnessPOSIXConfinementTests: OrbeTestCase {
 
     // 独立 open file description で列挙しても元 FD 共有ストリームの位置は変わらない。
     let listed = try HarnessPOSIXConfinement.listDirectoryNames(dirFD: rawFD)
-    XCTAssertEqual(Set(listed), expected)
+    XCTAssertEqual(listed.sorted(), expected.sorted(), "重複も欠落も無く列挙する")
 
     while let bytes = try HarnessPOSIXConfinement.nextDirectoryEntryBytes(dirStream) {
       if HarnessPOSIXConfinement.isDotOrDotDot(bytes) { continue }

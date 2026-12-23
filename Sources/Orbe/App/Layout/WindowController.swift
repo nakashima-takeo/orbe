@@ -78,7 +78,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   // 連のエディターが文書を開くときの面の作り方。打ち切った行の印の文言は、面を作る時点の UI の言語で決まる。
   private(set) lazy var editorSurfaces = EditorSurfaces(
     registry: MainActor.assumeIsolated { AppSyntaxRegistry.current() },
-    language: { [weak self] in self?.localization.language ?? .systemDefault })
+    language: { [weak self] in self?.localization.language ?? .systemDefault },
+    rendered: MainActor.assumeIsolated { RenderedView(root: BundledResources.root) })
 
   // 読みは store へ転送する。所有と全ミューテーションは store。
   var workspaces: [Workspace] { store.workspaces }

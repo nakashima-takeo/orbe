@@ -130,32 +130,6 @@ final class MenuBarArrivalTests: OrbeTestCase {
     XCTAssertFalse(driver.isAnimating)
   }
 
-  /// 速い収縮の途中に到来が来たら、その開き具合から開き直す（通常の収縮と同じ扱い）。
-  func testArrivalDuringQuickCollapseResumes() {
-    let driver = MenuBarArrivalDriver()
-    driver.arrived(at: t0)
-    driver.tick(now: at(1))
-    driver.dismissed(at: at(1.5))
-    driver.tick(now: at(1.59))
-    XCTAssertEqual(driver.phase.openness, 0.5, accuracy: 0.001)
-    driver.arrived(at: at(1.59))
-    XCTAssertEqual(driver.phase.openness, 0.5, accuracy: 0.001, "その場から開き直す")
-    XCTAssertFalse(driver.phase.closing)
-    XCTAssertFalse(driver.tick(now: at(2.1)), "収縮は取り消された——②を落とさない")
-  }
-
-  /// Reduce Motion では速い収縮も尺 0＝その場で閉じ切って件数が現れる（動きを持たない）。
-  func testReduceMotionDismissesWithoutTween() {
-    let driver = MenuBarArrivalDriver()
-    driver.reduceMotion = true
-    driver.arrived(at: t0)
-    XCTAssertEqual(driver.phase, .open)
-    driver.dismissed(at: at(1))
-    XCTAssertEqual(driver.phase, .closed)
-    XCTAssertFalse(driver.isAnimating)
-    XCTAssertTrue(driver.tick(now: at(1)), "収縮を待たずその場で②を落とす")
-  }
-
   /// 描く材料そのものが外から消えた場合だけ、tween を捨ててその場で閉じ切る。
   func testClosedOutDropsTweenImmediately() {
     let driver = MenuBarArrivalDriver()

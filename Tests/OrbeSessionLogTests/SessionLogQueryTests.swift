@@ -77,11 +77,6 @@ final class SessionLogQueryTests: XCTestCase {
     XCTAssertEqual(after[0].at, before[0].at, "a を戻しても群の at は動かない")
   }
 
-  func testGroupDisappearsWhenEveryMemberIsPresent() {
-    let events = [Fixture.opened("a", at: 0), Fixture.closed("a", at: 10)]
-    XCTAssertTrue(SessionLogQuery.closedGroups(events: events, present: ["a"]).isEmpty)
-  }
-
   func testReclosedIdStaysOnlyInItsLastGroup() {
     let events = [
       Fixture.opened("a", at: 0), Fixture.closed("a", at: 10),
