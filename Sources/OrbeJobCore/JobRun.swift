@@ -179,9 +179,9 @@ public struct JobRun: Equatable, Sendable {
 
 extension JobRun {
   /// 動いているステップが確認待ちになったこと、または確認待ちから戻ったことを伝える。
-  public mutating func setWaitingInput(_ isWaiting: Bool, _ id: String) {
+  public mutating func setWaitingInput(_ isWaitingInput: Bool, _ id: String) {
     precondition(self[id].state.isActive, "動いていないステップ")
-    self[id].state = isWaiting ? .waitingInput : .running
+    self[id].state = isWaitingInput ? .waitingInput : .running
   }
 
   /// 動いているステップが終わったことを伝える。中断を求めた後の失敗は、止めたために起きたものとみなし、中断にする。

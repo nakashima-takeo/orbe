@@ -113,9 +113,9 @@ public struct CommandLineSpec: Equatable, Sendable {
     case (let command?, nil):
       let arguments = args?.elements() ?? []
       let name = command.executable()
-      let shell = name.flatMap { ShellArguments(of: $0, arguments) }
+      let shellArguments = name.flatMap { ShellArguments(of: $0, arguments) }
       let templates = arguments.enumerated().compactMap { index, argument -> JobTemplate? in
-        if argument.embedsValue, let problem = shell?.problem(ofEmbeddingAt: index) {
+        if argument.embedsValue, let problem = shellArguments?.problem(ofEmbeddingAt: index) {
           return argument.fail(problem)
         }
         return argument.template()
@@ -234,7 +234,7 @@ public struct HarnessStep: Equatable, Sendable {
 }
 
 /// 呼び出すジョブへ渡す値。文字列は、配列とオブジェクトの中のものも展開する。
-public indirect enum ParameterTemplate: Equatable, Sendable {
+public enum ParameterTemplate: Equatable, Sendable {
   case constant(JSONValue)
   case template(JobTemplate)
   case array([ParameterTemplate])
