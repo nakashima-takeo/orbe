@@ -55,6 +55,17 @@ extension ActiveJobRunsTests {
     }
   }
 
+  /// 始めた直後に Orbe が強制終了すると、ジョブを呼んでいないステップが残る。止める対象から漏れると、実行が終わらず、以後の
+  /// 回も起動しない。
+  func testAStepThatHasNotCalledItsJobYetIsStoppedToo() throws {
+    var runner = JobRunner()
+    let outer = try runner.start(caller("outer", calling: "inner"))
+    try runner.operate(outer) { try $0.cancel() }
+    XCTAssertEqual(runner.active.stepsToStop, [StepAddress(run: outer, step: "call")])
+    runner.finish(outer, "call", .failed)
+    XCTAssertEqual(runner[outer].status, .cancelled)
+  }
+
   /// 1 つずつ中断すると、呼んだ実行と一緒に終わった実行を、もう一度中断しようとして異常終了する。
   func testCancellingAllRunsTogetherEndsCallersAndTheRunsTheyCalled() throws {
     var runner = JobRunner()
