@@ -11,6 +11,8 @@ public struct JobDefinition: Equatable, Sendable {
   public let location: JobLocation?
   public let concurrency: JobConcurrency
   public let resources: Set<String>
+  /// 始められずに待つ時間の上限。前の実行が終わるか止まるのを待つときと、リソースの空きを待つときに、待つたびに数える。
+  public let waitTimeoutSeconds: Int?
   public let notify: JobNotify
   public let harness: HarnessPolicies
   public let steps: [JobStep]
@@ -37,6 +39,7 @@ extension JobDefinition {
     let location = fields.optional("location")?.object(JobLocation.read)
     let concurrency = fields.optional("concurrency")?.object(JobConcurrency.read) ?? .skip
     let resources = fields.optional("resources")?.set { $0.identifier() } ?? []
+    let waitTimeout = fields.optional("waitTimeoutSeconds")?.seconds()
     let notify = fields.optional("notify")?.choice(JobNotify.self) ?? .onFailure
     let harness = fields.optional("harness")?.object(HarnessPolicies.read) ?? .inherited
     let steps = fields.required("steps")?.nonEmpty()?.elements()
@@ -45,8 +48,9 @@ extension JobDefinition {
     guard let id else { return nil }
     return JobDefinition(
       id: id, name: name, description: description, params: params, triggers: readTriggers,
-      location: location, concurrency: concurrency, resources: resources, notify: notify,
-      harness: harness, steps: readSteps, document: document)
+      location: location, concurrency: concurrency, resources: resources,
+      waitTimeoutSeconds: waitTimeout, notify: notify, harness: harness, steps: readSteps,
+      document: document)
   }
 
   /// 起動する側が渡した値に既定値を補い、宣言した型に揃える。

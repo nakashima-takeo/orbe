@@ -19,6 +19,13 @@ extension JobDefinition {
         log.report("\(place).\(field)", "\(reference.text) has no value before the job starts")
       }
     }
+    if waitTimeoutSeconds != nil, concurrency == .skip,
+      resources.isEmpty, steps.allSatisfy(\.resources.isEmpty)
+    {
+      log.report(
+        "waitTimeoutSeconds",
+        "has no effect when concurrency is skip and there are no resources (nothing waits)")
+    }
     if harness != .inherited, !steps.contains(where: \.isHarness) {
       log.report("harness", "has no effect without a harness step")
     }
