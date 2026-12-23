@@ -9,7 +9,7 @@ import XCTest
 /// diff の計測。`ORBE_EDITOR_PERF=1` のときだけ走る（`scripts/perf-editor.sh` が回す）。大きな書き換え（→ `LargeRewrite`）で、裏の比べ
 /// 1 回の時間（上限の値の根拠）と、取り直した並びを作って、並びの在る面（インラインの 1 面と並列の 2 面）に置き直す main の
 /// 仕事を記録し、作業ツリー diff の中の打鍵 1 回の main の仕事を測る。diff を開く 1 回は `testOpeningAWorkingTreeDiff`、
-/// 裏の結果を受け取る 1 回は `testReceivingResultsInASideBySideDiff` が測り、並列の diff の打鍵・開く 1 回・見せ方や画面が
+/// 裏の結果を受け取る 1 回は `testReceivingResultsInADiff` が測り、並列の diff の打鍵・開く 1 回・見せ方や画面が
 /// 替わる 1 回は `EditorDiffPerfTests+Side*.swift` が測る。結果は `PERF` で始まる行に出す。
 @MainActor
 final class EditorDiffPerfTests: OrbeTestCase {
@@ -32,38 +32,52 @@ final class EditorDiffPerfTests: OrbeTestCase {
       let lineDiff = CACurrentMediaTime() - started
       let gutter = LineDiff.hunks(old: oldRope, new: newRope, limit: LineDiff.gutter)
 
-      let url = try caseFile("\(UUID().uuidString).swift", new)
-      let surface = try XCTUnwrap(
-        makeMetalTextSurface(style: EditorStyle.make(), omittedLabel: { "\($0)" })
-          as? MetalTextSurface)
-      let document = EditorDocument(
-        url: url, contents: try EditorDocument.read(url), surface: surface,
-        registry: LanguageRegistry(queriesRoot: nil))
-      let source = RevisionDocument(
-        text: old, name: url, registry: LanguageRegistry(queriesRoot: nil))
-      surface.viewStateDidChange(size: CGSize(width: 900, height: 700), scale: 2)
-      let rows = { (hunks: [LineHunk]) -> SurfaceRows in
-        var rows = DiffRows.inline(hunks, new: DiffRows.Side(newRope))
-        rows.sources = [source]
-        return rows
-      }
-      // 取り直す前の並び（区間の一部が違う並び）を、開くときと同じく構成と一緒に置いておく。
-      SurfaceLook(presentation: DiffStyle.inline, rows: rows(Self.earlierHunks(hunks)))
-        .apply(to: surface)
-      document.comparisonPurpose = .diff
-      surface.flush()
-      started = CACurrentMediaTime()
-      surface.setPresentation(DiffStyle.inline, rows: rows(hunks))
-      surface.flush()
-      let place = CACurrentMediaTime() - started
       print(
         "PERF diff", label, "lines", oldRope.lineCount, "/", newRope.lineCount, "hunks",
         hunks.count, "(gutter limit", gutter.count, ") pairs", comparison.pairs.entries.count,
         "background comparison", ms(background), "(pairs and characters",
-        ms(background - lineDiff), ") main rows place", ms(place), "insertions", surface.rows.count)
-      withExtendedLifetime((document, source)) {}
+        ms(background - lineDiff), ")", try placeInlineRows(old: old, new: new, comparison))
       try placeSideRows(label, old: old, new: new, hunks: hunks)
     }
+  }
+
+  /// 取り直す前の並びを構成と一緒に置いた面に、取り直した並び（比べ `comparison`）を置き直して出す main の時間と、古い側の版が
+  /// 替わった並び（削除行と差し込んだ字を全部組み直す）を置き直して出す main の時間。
+  private func placeInlineRows(
+    old: String, new: String, _ comparison: LineComparison
+  ) throws -> String {
+    let url = try caseFile("\(UUID().uuidString).swift", new)
+    let registry = LanguageRegistry(queriesRoot: nil)
+    let surface = try XCTUnwrap(
+      makeMetalTextSurface(style: EditorStyle.make(), omittedLabel: { "\($0)" })
+        as? MetalTextSurface)
+    let document = EditorDocument(
+      url: url, contents: try EditorDocument.read(url), surface: surface, registry: registry)
+    document.comparisonPurpose = .diff
+    let revisions = (0..<2).map { _ in RevisionDocument(text: old, name: url, registry: registry) }
+    surface.viewStateDidChange(size: CGSize(width: 900, height: 700), scale: 2)
+    let rows = { (comparison: LineComparison, source: RevisionDocument) -> SurfaceRows in
+      let characters = DiffRows.inlineCharacters(comparison.pairs)
+      var rows = DiffRows.inline(
+        LineCorrespondence(comparison), new: DiffRows.Side(document.text))
+      rows.sources = [source]
+      rows.characters = characters.characters
+      rows.insertedCharacters = characters.inserted
+      return rows
+    }
+    SurfaceLook(
+      presentation: DiffStyle.inline, rows: rows(Self.earlier(comparison), revisions[0])
+    ).apply(to: surface)
+    surface.flush()
+    let place = revisions.map { source in
+      let started = CACurrentMediaTime()
+      surface.setPresentation(DiffStyle.inline, rows: rows(comparison, source))
+      surface.flush()
+      return CACurrentMediaTime() - started
+    }
+    withExtendedLifetime((document, revisions)) {}
+    return "main rows place \(ms(place[0])) with a renewed old side \(ms(place[1])) insertions "
+      + "\(surface.rows.count)"
   }
 
   /// 並列の 2 面（古い側の版の文書の左と、文書の右。並びの左右の面の区画に載せる）に、取り直す前の並びを構成と一緒に

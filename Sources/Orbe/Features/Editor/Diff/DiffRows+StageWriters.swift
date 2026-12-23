@@ -3,44 +3,67 @@ import OrbeEditorCore
 
 /// `DiffRows` のステージ付き並び・3 層並びが共有する内部補助型群。
 extension DiffRows {
-  /// ハンク 1 つの行スタイル 3 種（追加・削除・詰め物）。
+  /// ハンク 1 つの行スタイル 4 種（追加・削除・1 行にまとめた書き換え・詰め物）。
   struct RowStyles {
     let added: Int
     let removed: Int
+    let modified: Int
     let pad: Int
 
     static func forTwoWay(_ bucket: DiffStageBucket) -> RowStyles {
       bucket == .staged
         ? RowStyles(
-          added: DiffStyle.stagedAdded, removed: DiffStyle.stagedRemoved, pad: DiffStyle.stagedPad)
-        : RowStyles(added: DiffStyle.added, removed: DiffStyle.removed, pad: DiffStyle.pad)
+          added: DiffStyle.stagedAdded, removed: DiffStyle.stagedRemoved,
+          modified: DiffStyle.stagedModified, pad: DiffStyle.stagedPad)
+        : RowStyles(
+          added: DiffStyle.added, removed: DiffStyle.removed, modified: DiffStyle.modified,
+          pad: DiffStyle.pad)
     }
 
     static let overlapUnstaged = RowStyles(
       added: DiffStyle.stepUnstagedAdded, removed: DiffStyle.stepUnstagedRemoved,
-      pad: DiffStyle.stepUnstagedPad)
+      modified: DiffStyle.stepUnstagedModified, pad: DiffStyle.stepUnstagedPad)
   }
 
-  /// ハンク 1 つの表示行範囲と版行範囲の対応。
+  /// ハンク 1 つ（かその一部）の表示行範囲と版行範囲の対応。`lines` は、区分の版行番号での行の対応。
   struct StageHunkMap {
     let bucket: DiffStageBucket
     let valid: DiffStage.ValidLines
+    let lines: LineCorrespondence
     let oldDisplay: Range<Int>
     let newDisplay: Range<Int>
     let oldModel: Range<Int>
     let newModel: Range<Int>
 
     init(
-      bucket: DiffStageBucket, valid: DiffStage.ValidLines,
+      bucket: DiffStageBucket, valid: DiffStage.ValidLines, lines: LineCorrespondence,
       oldDisplay: Range<Int>, newDisplay: Range<Int>,
       model: (old: Range<Int>, new: Range<Int>)? = nil
     ) {
       self.bucket = bucket
       self.valid = valid
+      self.lines = lines
       self.oldDisplay = oldDisplay
       self.newDisplay = newDisplay
       self.oldModel = model?.old ?? oldDisplay
       self.newModel = model?.new ?? newDisplay
+    }
+
+    /// ハンクの中の行のまとまり（版行番号）。
+    var blocks: [LineCorrespondence.Block] {
+      lines.blocks(in: LineHunk(old: oldModel, new: newModel))
+    }
+
+    /// ハンクのうち、版行範囲 `old`・`new` の部分。
+    func part(old: Range<Int>, new: Range<Int>) -> StageHunkMap {
+      let display = { (lines: Range<Int>, model: Range<Int>, display: Range<Int>) in
+        let start = display.lowerBound + lines.lowerBound - model.lowerBound
+        return start..<(start + lines.count)
+      }
+      return StageHunkMap(
+        bucket: bucket, valid: valid, lines: lines,
+        oldDisplay: display(old, oldModel, oldDisplay),
+        newDisplay: display(new, newModel, newDisplay), model: (old, new))
     }
   }
 
@@ -55,6 +78,8 @@ extension DiffRows {
   struct StageHunkState {
     let validOld: Range<Int>
     let validNew: Range<Int>
+    /// 有効範囲の行の数（両側とも入る対は 1 行）。
+    let lineCount: Int
     let intersects: Bool
     var placedNormalButton = false
 
@@ -100,7 +125,7 @@ extension DiffRows {
           items[items.count - 1] = span
           return
         }
-        if otherNumber == nil, last.otherNumber == nil, gutter.buttons == nil,
+        if last.otherNumber.map({ $0 + line - last.line }) == otherNumber, gutter.buttons == nil,
           last.style == style, last.override == override, last.gutterFill == gutter.fill,
           last.numberSelectGroup == gutter.selectGroup
         {

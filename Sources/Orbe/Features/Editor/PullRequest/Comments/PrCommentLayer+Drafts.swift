@@ -64,14 +64,16 @@ extension PrCommentLayer {
 
   // MARK: - 新しいコメントの欄
 
-  /// 範囲 `range`（0 始まり）の終わりの行の下に新しいコメントの欄を開き、焦点を入れる（同じ範囲に送れる欄が開いていれば焦点
-  /// だけ入れる）。どちらでも、欄が見えていなければ、見えるところまで最小限にスクロールする。開いた欄に焦点を入れるのは、
+  /// 並びの行の範囲 `range`（0 始まり）に付けるコメントの範囲（→ `DiffRows.commentRange`）の、終わりの行の下に新しい
+  /// コメントの欄を開き、焦点を入れる（同じ範囲に送れる欄が開いていれば焦点だけ入れる）。どちらでも、欄が見えていなければ、見えるところまで最小限にスクロールする。開いた欄に焦点を入れるのは、
   /// 欄を載せた面が確定した後——それまで主だった別の欄は、そこで焦点が外れたものとして扱う。範囲の両端がコメントできる
   /// 行で、同じまとまりに入るときだけ開き（まとまりをまだ求めていない間は開かない）、開いたか焦点を入れたなら true。欄を
   /// 開く口はここだけで、行の頭の印の知らせとキー c がここを呼ぶ。
   @discardableResult
   func openDraft(_ range: DiffLineRange) -> Bool {
-    guard let placed, commentableHunks(placed.ends)?.holds(range) == true else { return false }
+    guard let placed else { return false }
+    let range = DiffRows.commentRange(range, placed.lines)
+    guard commentableHunks(placed.ends)?.holds(range) == true else { return false }
     if let draft = drafts.first(where: { $0.range == range && !$0.isGone }) {
       focusAndReveal(draft.zone, draft.zone.composer)
       return true

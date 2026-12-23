@@ -72,8 +72,8 @@ final class InsertedCharactersTests: XCTestCase {
     XCTAssertTrue(removed.isEmpty, "行の全部を消す")
   }
 
-  /// 乱数の編集でずらした差し込みは、文書が同じ編集でずらした対から作り直したものと一致し、変わったのに変わらないと
-  /// 知らせることはない。
+  /// 乱数の編集でずらした差し込みは、文書が同じ編集でずらした対から作り直したものと、字の範囲を持つ行で一致し、変わったのに
+  /// 変わらないと知らせることはない。
   func testRandomEditsMoveInsertionsLikeTheDocumentsPairs() throws {
     var random = SeededGenerator(seed: 0x7e31)
     var moved = 0
@@ -86,7 +86,9 @@ final class InsertedCharactersTests: XCTestCase {
         let before = inserted
         let changed = inserted.track(through: edits, in: document.text)
         surface.apply(edits)
-        XCTAssertEqual(inserted, self.inserted(of: document), "回 \(round) の \(step): \(edits)")
+        XCTAssertEqual(
+          inserted.document.drawn, self.inserted(of: document).document.drawn,
+          "回 \(round) の \(step): \(edits)")
         XCTAssertTrue(changed || inserted == before, "回 \(round) の \(step): \(edits)")
         if changed { moved += 1 }
       }

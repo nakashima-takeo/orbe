@@ -67,8 +67,8 @@ final class SurfaceCharactersTests: XCTestCase {
   }
 
   /// 乱数の編集の束（複数の区間・元の字の一部だけを変える置き換え・本文の丸ごとの差し替え）を、裏の結果が届く前に重ねても
-  /// 一致し続け、対と範囲は面に置ける形を保つ。打ち続けている間に遅れて届いた結果を、その後の編集でまとめてずらしても、1 束ずつ
-  /// ずらした結果と同じになる。
+  /// 字の範囲を持つ行で一致し続け、対と範囲は面に置ける形を保つ。打ち続けている間に遅れて届いた結果を、その後の編集でまとめて
+  /// ずらしても、1 束ずつずらした結果と同じになる。
   func testRandomBatchesMoveTheRangesLikeTheDocumentsPairs() throws {
     var random = SeededGenerator(seed: 0xc4a2)
     var moved = 0
@@ -86,7 +86,8 @@ final class SurfaceCharactersTests: XCTestCase {
         characters.track(through: edits, in: document.text)
         surface.apply(edits)
         let context = "回 \(round) の \(step): \(edits)"
-        XCTAssertEqual(characters, ranges(of: document), context)
+        XCTAssertEqual(
+          characters.document.drawn, ranges(of: document).document.drawn, context)
         assertPlaceable(
           document.comparison, old: String(decoding: base, as: UTF16.self), new: surface.text,
           context)
@@ -165,5 +166,14 @@ final class SurfaceCharactersTests: XCTestCase {
       next = end + 1
     }
     return edits
+  }
+}
+
+extension RowRanges {
+  /// 範囲を持つ行だけ（面に描かれる行）。編集で区間に入った行の対は範囲を持たないので、文書の対だけにあり、面の側には無い。
+  var drawn: RowRanges {
+    var drawn = RowRanges()
+    for entry in entries where !entry.spans.isEmpty { drawn.append(entry.row, spans[entry.spans]) }
+    return drawn
   }
 }

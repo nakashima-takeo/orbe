@@ -79,7 +79,7 @@ extension FrameBuilder {
     let top = c.g.segmentTop(item.row, item.segment)
     let line = c.indented(item.indent)
     let visible = visibleGlyphs(item.laid, line)
-    drawCharacterGrounds(item.characters, item.laid, rowTop: top, window: visible.offsets, line)
+    drawCharacterShapes(item.characters, item.laid, rowTop: top, window: visible.offsets, line)
     drawWhitespace(item.laid, rowTop: top, window: visible.offsets, line)
     if let link { drawLinkUnderline(item, link: link, rowTop: top, window: visible.offsets, line) }
     overlays.draw(item.overlay, item.laid, rowTop: top, line.pen)
@@ -248,7 +248,7 @@ extension FrameBuilder {
     _ laid: LaidOutLine, at place: SegmentPlace, _ origin: SurfaceContent, _ c: Context
   ) -> CGFloat {
     let visible = visibleGlyphs(laid, c)
-    drawCharacterGrounds(
+    drawCharacterShapes(
       place.characters, laid, rowTop: place.top, window: visible.offsets, c)
     drawWhitespace(laid, rowTop: place.top, window: visible.offsets, c)
     var roles = origin.roles.cursor(from: place.start)

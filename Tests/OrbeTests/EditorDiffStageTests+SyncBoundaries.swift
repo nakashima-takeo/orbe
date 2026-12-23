@@ -110,7 +110,7 @@ extension EditorDiffStageTests {
     let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
     let document = try XCTUnwrap(diff.document)
     XCTAssertEqual(
-      diff.appliedStageMode,
+      diff.applied?.stage,
       .twoWay(bucket: .unstaged, valid: .init(oldLimit: nil, newLimit: 0)))
     XCTAssertNil(surface.rows.lineSpan(ofLine: 0)?.numberSelectGroup)
 
@@ -120,7 +120,7 @@ extension EditorDiffStageTests {
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertTrue(diff.isCaughtUp, "空→非空1行遷移後も isCaughtUp を維持")
     XCTAssertEqual(
-      diff.appliedStageMode,
+      diff.applied?.stage,
       .twoWay(bucket: .unstaged, valid: .init(oldLimit: nil, newLimit: nil)))
     XCTAssertEqual(
       surface.rows.lineSpan(ofLine: 0)?.numberSelectGroup, DiffStageBucket.unstaged.rawValue)
@@ -163,7 +163,7 @@ extension EditorDiffStageTests {
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertTrue(diff.isCaughtUp, "非空1行→空遷移後も isCaughtUp を維持")
     XCTAssertEqual(
-      diff.appliedStageMode,
+      diff.applied?.stage,
       .twoWay(bucket: .unstaged, valid: .init(oldLimit: nil, newLimit: 0)))
     XCTAssertNil(list.lineSelection)
     XCTAssertTrue(pane.selectionBannerHost.isHidden)
@@ -174,7 +174,7 @@ extension EditorDiffStageTests {
     document.reconcileWithDisk()
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertTrue(diff.isCaughtUp)
-    diff.appliedStageMode = nil
+    diff.applied = diff.applied.map { .init(mode: $0.mode, plan: $0.plan, stage: nil) }
     diff.surface(
       surface, didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
     XCTAssertNil(list.lineSelection, "refreshLineSelection 中の planChanged で選択解除")

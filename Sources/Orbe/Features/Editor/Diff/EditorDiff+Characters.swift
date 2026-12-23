@@ -1,6 +1,7 @@
 import OrbeEditorCore
 
-/// 並列の面の変わった字の範囲——並びと一緒に置き、裏の結果で範囲だけが変われば、並びを置き直さずに範囲だけを面へ渡す。
+/// 面の変わった字の範囲と、行の中へ差し込む字——並びと一緒に置き、裏の結果で字の位置だけが変われば、並びを置き直さずにそれだけを
+/// 面へ渡す（対の組が変われば、並びごと置き直す）。
 extension EditorDiff {
   func hunksDidChange(_ change: EditorDocument.HunksChange) {
     switch change {
@@ -8,22 +9,44 @@ extension EditorDiff {
       sourcesDidChange()
     case .arrived:
       guard presented != nil, !stale, let document, let surface = newSurface else { return }
-      placeCharacters(on: surface)
+      placeComparison(on: surface)
       if document.hunksAreCurrent, placement != .placed || carried != nil {
         placeFirstView(on: surface)
       }
     }
   }
 
-  /// 今の材料の対から、範囲だけを置き直す。面の並びが今の材料のものでない間（底が替わり、並びの置き直しを待つ間）は、範囲の
-  /// 行と並びの行が食い違うので置かない。
-  private func placeCharacters(on surface: any TextSurface) {
-    guard presented == .side, let left = oldSurface, let plan = appliedPlan, plan == buildRowPlan()
-    else { return }
-    let characters = sideCharacters(for: plan)
-    surfaces.transact {
-      left.setCharacters(characters.left)
-      surface.setCharacters(characters.right)
+  /// 届いた比べの結果を面へ渡す——計画が、載っている並びと同じなら変わった字だけを、違えば並びを置き直す。材料が揃わず計画を
+  /// 組めない間（底が替わり、並びの置き直しを待つ間）は何もしない。
+  private func placeComparison(on surface: any TextSurface) {
+    guard let applied, let plan = buildRowPlan() else { return }
+    guard applied.plan == plan else {
+      applyRows()
+      return
+    }
+    switch applied.mode {
+    case .inline:
+      let made = inlineCharacters(for: plan)
+      surfaces.transact {
+        surface.setCharacters(made.characters)
+        surface.setInsertedCharacters(made.inserted)
+      }
+    case .side:
+      guard let left = oldSurface else { return }
+      let characters = sideCharacters(for: plan)
+      surfaces.transact {
+        left.setCharacters(characters.left)
+        surface.setCharacters(characters.right)
+      }
+    }
+  }
+
+  /// 今の材料から組んだ計画 `plan` のインラインの並びの、変わった字。
+  func inlineCharacters(for plan: RowPlan) -> DiffRows.InlineCharacters {
+    switch plan {
+    case .twoWay: DiffRows.inlineCharacters(twoWayPairs)
+    case .layered(let layers, _):
+      DiffRows.layeredInlineCharacters(layers.segments, layeredPairs)
     }
   }
 
@@ -31,7 +54,8 @@ extension EditorDiff {
   func sideCharacters(for plan: RowPlan) -> DiffRows.SideCharacters {
     switch plan {
     case .twoWay: DiffRows.sideCharacters(twoWayPairs)
-    case .layered(let segments, _): DiffRows.layeredSideCharacters(segments, layeredPairs)
+    case .layered(let layers, _):
+      DiffRows.layeredSideCharacters(layers.segments, layeredPairs)
     }
   }
 
@@ -39,7 +63,7 @@ extension EditorDiff {
     switch resolved {
     case .document: document?.comparison.pairs ?? LinePairs()
     case .revisions(_, let comparison, _, _): comparison.pairs
-    case .none, .documentReplacing, .layeredDocument, .layeredRevisions: LinePairs()
+    case .none, .unavailable, .documentReplacing, .layeredDocument, .layeredRevisions: LinePairs()
     }
   }
 
@@ -56,7 +80,8 @@ extension EditorDiff {
       return DiffRows.LayeredPairs(
         staged: layers.staged.pairs, unstaged: layers.unstaged.pairs,
         stagedInWorktree: layers.stagedInWorktree)
-    case .none, .document, .documentReplacing, .revisions: return DiffRows.LayeredPairs()
+    case .none, .unavailable, .document, .documentReplacing, .revisions:
+      return DiffRows.LayeredPairs()
     }
   }
 }

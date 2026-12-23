@@ -3,6 +3,13 @@ import OrbeEditorCore
 
 /// 差分の並びのファイルの見出し——区画ごとの見出しの値を導き、値の元が変われば導き直し、押下を受ける。
 extension EditorDiffList {
+  /// 並びの上端にファイルの見出しが留まっている（先頭の絵の区画が上端を覆って見えている間は false）。
+  var hasStickyHeaderAtTop: Bool {
+    guard lead?.coversTop == true else { return true }
+    guard let first = stack.visibleSections.first else { return false }
+    return first.base is EditorDiff.Key
+  }
+
   /// ファイル `key` の見出し（列に無ければ nil）。
   func header(of key: EditorDiff.Key) -> DiffHeaderZone? { index[key].map { entries[$0].header } }
 

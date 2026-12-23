@@ -100,7 +100,8 @@ extension FrameBuilder {
       for range in Highlights.slice(ranges, visible) {
         let columns = (range.location - row.start)..<(NSMaxRange(range) - row.start)
         for part in row.map.shown(ofColumns: columns, in: row.range) {
-          Self.fill(part, in: (carets, rowTop), ink, to: &highlightShapes, c)
+          let y = rowTop..<(rowTop + c.g.lineHeight.rounded())
+          Self.fill(part, in: (carets, y), ink, to: &highlightShapes, c)
         }
       }
     }

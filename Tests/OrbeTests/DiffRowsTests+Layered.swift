@@ -67,7 +67,6 @@ extension DiffRowsTests {
         LineSpan(line: 2, otherNumber: 3),
         LineSpan(line: 3, style: DiffStyle.stepUnstagedAdded),
         LineSpan(line: 4, otherNumber: 5),
-        LineSpan(line: 5, otherNumber: 6),
       ])
   }
 

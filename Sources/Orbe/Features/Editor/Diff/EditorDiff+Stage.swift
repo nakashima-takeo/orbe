@@ -8,12 +8,11 @@ extension EditorDiff {
 
   /// 3 層差分の有効ハンク進捗比（`.layered` かつ `!isSubmodule` かつ `staged > 0 && unstaged > 0` のときだけ返す）。
   var stageProgress: DiffStageProgress? {
-    guard content == .ready, case .layered(let segments, let newSide)? = appliedPlan,
-      case .layered(let stagedValid, let unstagedValid)? = stageMode(
-        for: .layered(segments: segments, newSide: newSide))
+    guard content == .ready, let plan = applied?.plan, case .layered(let layers, _) = plan,
+      case .layered(let stagedValid, let unstagedValid)? = stageMode(for: plan)
     else { return nil }
     return DiffStage.stageProgress(
-      segments: segments, stagedValid: stagedValid, unstagedValid: unstagedValid)
+      segments: layers.segments, stagedValid: stagedValid, unstagedValid: unstagedValid)
   }
 
   /// 現在の解決状態と並び計画からステージ構成（区分と片側不在末尾センチネル除外範囲）を導く。
@@ -46,11 +45,11 @@ extension EditorDiff {
 
   /// 面 `surface` の行番号選択イベントを座標変換するためのレイアウト。
   func numberSelectLayout(for surface: any TextSurface) -> DiffStage.Layout? {
-    guard content == .ready, let plan = appliedPlan, let mode = stageMode(for: plan),
-      let presented
-    else { return nil }
+    guard content == .ready, let applied, let mode = stageMode(for: applied.plan) else {
+      return nil
+    }
     return DiffStage.Layout(
-      plan: plan, mode: mode, isSide: presented == .side, isLeft: surface === oldSurface)
+      plan: applied.plan, mode: mode, isSide: applied.mode == .side, isLeft: surface === oldSurface)
   }
 
   /// 変更行選択の変化をガターと行強調へ反映する。

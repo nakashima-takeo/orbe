@@ -191,9 +191,9 @@ extension EditorDiffTests {
       guard actualOld == old, actualNew == new else {
         return "両側 \(debug(actualOld)) → \(debug(actualNew))・期待 \(debug(old)) → \(debug(new))"
       }
-      let hunks = expectedHunks(old: old, new: new)
-      guard case .twoWay(let actualHunks, _)? = shown.appliedPlan, actualHunks == hunks else {
-        return "並び \(String(describing: shown.appliedPlan))・期待 \(hunks)"
+      let expected = expectedLines(old: old, new: new)
+      guard case .twoWay(let actual, _)? = shown.applied?.plan, actual == expected else {
+        return "並び \(String(describing: shown.applied?.plan))・期待 \(expected)"
       }
       let expectedSubmodule =
         shown.id.kind == .staged
@@ -202,8 +202,8 @@ extension EditorDiffTests {
         return "サブモジュール \(shown.isSubmodule)・期待 \(expectedSubmodule)"
       }
       guard mode == .inline, let surface = shown.newSurface as? MetalTextSurface else { return nil }
-      let removed = hunks.flatMap { Array($0.oldLines) }
-      let added = hunks.flatMap { Array($0.newLines) }
+      let removed = expected.remainders.flatMap(\.oldLines)
+      let added = expected.remainders.flatMap(\.newLines)
       let lines = DiffRows.Side(new.map(TextRope.init)).lines
       let expectedAddedStyle =
         shown.id.kind == .staged && !expectedSubmodule
@@ -283,15 +283,15 @@ extension EditorDiffTests {
   }
 
   /// 両側の並び——片側だけがサブモジュールの行なら丸ごとの置き換え、ほかは行差分。
-  private func expectedHunks(old: String?, new: String?) -> [LineHunk] {
+  private func expectedLines(old: String?, new: String?) -> LineCorrespondence {
     let (oldRope, newRope) = (old.map(TextRope.init), new.map(TextRope.init))
     let isSubproject = { (text: String?) in text?.hasPrefix("Subproject commit ") == true }
     if let old, let new, isSubproject(old) != isSubproject(new) {
-      return [
+      return LineCorrespondence(hunks: [
         LineHunk(old: 0..<DiffRows.Side(oldRope).lines, new: 0..<DiffRows.Side(newRope).lines)
-      ]
+      ])
     }
-    return DiffRows.hunks(old: oldRope, new: newRope, limit: LineDiff.diff)
+    return LineCorrespondence(DiffRows.comparison(old: oldRope, new: newRope))
   }
 
   private func newRevisionText(_ diff: EditorDiff) -> String? {

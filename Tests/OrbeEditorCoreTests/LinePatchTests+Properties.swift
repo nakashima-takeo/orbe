@@ -2,8 +2,7 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// `LinePatch` の代数的不変条件（固定シードのランダム検証）と `limit` 引数の境界——空選択の恒等性・
-/// 全選択の到達性・未変更行/範囲外混入の不変性・forward/reverse 補集合双対性・ハンク逐次収束・裸 CR 非生成。
+/// `LinePatch` の代数的不変条件（固定シードのランダム検証）——空選択の恒等性・全選択の到達性・未変更行/範囲外混入の不変性・forward/reverse 補集合双対性・ハンク逐次収束・裸 CR 非生成。
 extension LinePatchTests {
   func testRandomPairsSatisfyPatchInvariantsAcrossAllQuadrants() {
     var rng = SeededGenerator(seed: 0x7071)
@@ -18,23 +17,6 @@ extension LinePatchTests {
         assertHunkByHunkConvergence(old: oldText, new: newText, label: label)
       }
     }
-  }
-
-  /// 呼び出し側が渡した `limit` に従って行差分の畳み込み境界が決まる。
-  func testCustomLimitBoundsDiffUsedByPatch() {
-    let old = "1\n2\n3\n4\n5\n"
-    let new = "A\n2\n3\n4\nE\n"
-    // 編集距離 4: `.edits(10)` では 2 ハンクに分かれ row 2 は未変更行として除外される。
-    let separate = LinePatch.apply(
-      old: .present(old), new: .present(new), selection: .init(oldLines: [2]),
-      direction: .forward, limit: .edits(10))
-    XCTAssertEqual(separate, .init(content: .present(old), changed: false))
-
-    // `.edits(2)` では 1 ハンク（0..<5）に畳まれるため row 2 の選択が効く。
-    let collapsed = LinePatch.apply(
-      old: .present(old), new: .present(new), selection: .init(oldLines: [2]),
-      direction: .forward, limit: .edits(2))
-    XCTAssertEqual(collapsed, .init(content: .present("1\n2\n4\n5\n"), changed: true))
   }
 
   // MARK: - 不変条件アサーション
@@ -131,7 +113,10 @@ extension LinePatchTests {
 
   // MARK: - テストデータ生成・補助
 
-  private static let alphabet = ["a", "b", "c", "d", "", "caf\u{E9}", "cafe\u{301}"]
+  /// 対になる行（`let a = 1` と `let a = 2` など）と、ならない行の両方が出る。
+  private static let alphabet = [
+    "a", "b", "", "caf\u{E9}", "cafe\u{301}", "let a = 1", "let a = 2", "let b = 1",
+  ]
 
   private static func randomContent(_ rng: inout SeededGenerator) -> LinePatch.Content {
     switch rng.next() % 12 {

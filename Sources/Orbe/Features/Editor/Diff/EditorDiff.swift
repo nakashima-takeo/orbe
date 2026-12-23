@@ -27,18 +27,17 @@ final class EditorDiff {
   private(set) var resolved: ResolvedState = .none
   /// 3 層 `index` の在否・片側不在時有効行上限（解決時に 1 回だけ算出して保持し、`index.utf8` の反復走査を避ける）。
   private(set) var layeredIndexSide: DiffStage.SideText = .absent
-  /// 直近に `applyRows()` で面へ置いた並び計画（可視行・位置引き継ぎ・行の移動・追いつき判定が共有する）。
-  var appliedPlan: RowPlan?
-  /// 直近に `applyRows()` で面へ置いたステージ構成（`ValidLines` や `isSubmodule` 変化の検知に使う）。
-  var appliedStageMode: DiffStage.Mode?
-  var content: Content = .loading
+  /// 新しい側の面に載っている並び（diff の見え方が載っていなければ nil。可視行・位置引き継ぎ・行の移動・追いつき判定が共有する）。
+  var applied: Applied?
+  /// 見せられる中身（→ `settleContent()`。見せていない間は、最後に見せていたときのまま）。
+  private(set) var content: Content = .loading
   /// 面の焦点が変わった（古い側・新しい側の版の本文の面。作り直した文書にも結び直す）。
   var onFocusChange: ((Bool) -> Void)?
   /// 見せている見せ方（見せていなければ nil）。
   private(set) var presented: Mode?
   /// 中身・面・並びが変わった・初めての位置を決めた（見せている間だけ。差分の並びが区画の中身を置き直す）。
   var onPresentationChange: (() -> Void)?
-  /// 並び計画（`appliedPlan`）が変わった軽量通知（進捗比の更新・行選択の解除に使う）。
+  /// 載っている並びの計画（→ `applied`）が変わった軽量通知（進捗比の更新・行選択の解除に使う）。
   var onPlanChange: (() -> Void)?
   /// 一覧が所有する単一の変更行選択を問う口。
   var currentLineSelection: () -> DiffLineSelection? = { nil }
@@ -137,10 +136,10 @@ final class EditorDiff {
   var document: EditorDocument? { source.document }
 
   /// 新しい側の面（作業ツリーなら文書の面、ほかは diff が持つ面。中身が見せられなければ nil）。
-  var newSurface: (any TextSurface)? {
-    guard content == .ready else { return nil }
-    return document?.surface ?? newRevisionSurface
-  }
+  var newSurface: (any TextSurface)? { content == .ready ? newSideSurface : nil }
+
+  /// 新しい側の面。文書の面には、diff でない見え方が載っていることがある。
+  var newSideSurface: (any TextSurface)? { document?.surface ?? newRevisionSurface }
 
   /// 適用済みの解決結果がサブモジュール由来（`Subproject commit` 仮想テキスト）か。
   var isSubmodule: Bool { resolved.isSubmodule }
@@ -159,16 +158,12 @@ final class EditorDiff {
 
   /// 新しい側の文書が `previous` から替わった（出どころが知らせる）。
   func documentDidSwitch(from previous: EditorDocument?) {
-    let hadPlan = appliedPlan != nil
     dropOldSurface()
     surfacesChanged = true
-    content = .loading
     setResolved(.none)
     if presented != nil, let previous { release(previous) }
-    appliedPlan = nil
-    appliedStageMode = nil
-    gutterActions = []
-    if hadPlan { planChanged = true }
+    clearApplied()
+    settleContent()
     guard presented != nil, let document else { return }
     follow(document)
   }
@@ -177,7 +172,7 @@ final class EditorDiff {
   func setResolved(_ next: ResolvedState, indexSide: DiffStage.SideText? = nil) {
     let previousIndex = resolved.layeredIndex
     resolved = next
-    if appliedPlan != nil, !utf8Equal(previousIndex, next.layeredIndex) {
+    if applied != nil, !utf8Equal(previousIndex, next.layeredIndex) {
       planChanged = true
     }
     if let index = next.layeredIndex {
@@ -223,7 +218,8 @@ final class EditorDiff {
     document?.prepareToShow(until: deadline)
   }
 
-  /// 見せるのをやめる——古い側の面を閉じ、走っている裏計算の受け取りを止め、文書のハンクを追うのをやめる。
+  /// 見せるのをやめる——古い側の面を閉じ、走っている裏計算の受け取りを止め、文書のハンクを追うのをやめる。文書の面は Files の
+  /// 画面と共有しているので、載っている並びも忘れる。
   func dismiss() {
     guard presented != nil else { return }
     presented = nil
@@ -233,7 +229,10 @@ final class EditorDiff {
     stagedComputing = nil
     layeredRevisionsComputing = nil
     dropOldSurface()
-    if let document { release(document) }
+    if let document {
+      release(document)
+      applied = nil
+    }
   }
 
   private func release(_ document: EditorDocument) {
@@ -251,6 +250,30 @@ final class EditorDiff {
     surfacesChanged = true
   }
 
+  /// 載っていた並びが無くなった（文書が替わった・差分を表示できない）。
+  func clearApplied() {
+    if applied != nil { planChanged = true }
+    applied = nil
+    gutterActions = []
+  }
+
+  /// 見せられる中身を決め直す（並びを面へ載せようとした後に呼ぶ）——表示できない理由があればその理由、今の見せ方の並びが
+  /// 載っていれば見せられる、ほかは読み込み中。
+  func settleContent() {
+    let next: Content =
+      if case .unavailable(let reason) = resolved {
+        .unavailable(reason)
+      } else if let applied, applied.mode == presented {
+        .ready
+      } else {
+        .loading
+      }
+    guard next != content else { return }
+    content = next
+    if next != .ready { dropOldSurface() }
+    surfacesChanged = true
+  }
+
   func settleSurfaces() {
     guard surfacesChanged else { return }
     surfacesChanged = false
@@ -264,54 +287,18 @@ final class EditorDiff {
     onPlanChange?()
   }
 
-  /// 底を持たない文書 diff（丸ごと置換・`DU`）、行選択保持中の同ハンク書き換え、および両側実在の空ファイル⇄非空 1 行遷移での
-  /// ステージ構成変化を本文変化で再構築する。
-  private func documentTextDidChange() {
-    guard presented != nil else { return }
-    let hasSelection = currentLineSelection()?.key == id
-    let clearsSelection = hasSelection && !planChanged
-    let stageModeChanged = appliedPlan.map { appliedStageMode != stageMode(for: $0) } ?? false
-    guard needsTextEditRefresh || clearsSelection || stageModeChanged else { return }
-    if clearsSelection { planChanged = true }
-    if needsTextEditRefresh {
-      sourcesDidChange()
-    } else {
-      surfaces.transact {
-        self.applyRows()
-      } then: { [weak self] in
-        self?.settlePlanChange()
-      }
-    }
-  }
-
-  private var needsTextEditRefresh: Bool {
-    switch resolved {
-    case .documentReplacing: true
-    case .layeredDocument(_, let index, _, let unstagedReplaces, _):
-      index == nil || unstagedReplaces
-    default: false
-    }
-  }
-
-  // MARK: - 出どころと側
-
-  func sourcesDidChange() {
-    stale = true
-    guard presented != nil else { return }
-    refresh()
-  }
+  // MARK: - 側の作り直し
 
   /// 古い側を本文 `text`（その版に無ければ nil——空の本文の文書で、大きさは 0 行）にする。変われば作り直す。
   func setOld(_ text: String?) {
     guard !utf8Equal(oldSource, .some(text)) else { return }
     oldSource = .some(text)
-    appliedPlan = nil
-    appliedStageMode = nil
+    applied = nil
     dropOldSurface()
     let revision = RevisionDocument(text: text ?? "", name: id.url, registry: surfaces.registry)
     revision.onRolesChange = { [weak self] ranges in
       guard let self else { return }
-      (document?.surface ?? newRevisionSurface)?.rowSourceRolesDidChange(ranges)
+      newSideSurface?.rowSourceRolesDidChange(ranges)
     }
     revision.onViewportChange = { [weak self] in self?.viewportDidChange() }
     revision.onFocusChange = { [weak self] focused in self?.onFocusChange?(focused) }
@@ -328,7 +315,7 @@ final class EditorDiff {
     revision.onRolesChange = { [weak self] ranges in
       guard let self else { return }
       oldSurface?.rowSourceRolesDidChange(ranges)
-      (document?.surface ?? newRevisionSurface)?.rowSourceRolesDidChange(ranges)
+      newSideSurface?.rowSourceRolesDidChange(ranges)
     }
     middle = revision
     middleSource = indexText
@@ -349,7 +336,7 @@ final class EditorDiff {
     }
   }
 
-  /// 新しい側を版の本文 `text` にする。作り直す前に今の `appliedPlan` から錨を退避し、作り直し後に `appliedPlan` を空にする。
+  /// 新しい側を版の本文 `text` にする。作り直す前に、載っている並び（`applied`）から錨を退避し、その並びを忘れる。
   func setNewRevision(_ text: String?, keepsOld: Bool) {
     guard !utf8Equal(newSource, .some(text)) else { return }
     newSource = .some(text)
@@ -361,8 +348,7 @@ final class EditorDiff {
       dropOldSurface()
       surfacesChanged = true
     }
-    appliedPlan = nil
-    appliedStageMode = nil
+    applied = nil
     let revision = RevisionDocument(text: text ?? "", name: id.url, registry: surfaces.registry)
     newRevision?.detach()
     revision.onViewportChange = { [weak self] in self?.viewportDidChange() }
@@ -376,13 +362,14 @@ final class EditorDiff {
   }
 
   private func carriedAnchor(at top: RowPosition, on surface: any TextSurface) -> Carried {
-    guard let plan = appliedPlan else { return .position(top) }
+    guard let applied else { return .position(top) }
     let row = surface.lineRow(of: top)
-    switch plan {
-    case .twoWay(let hunks, _):
-      return .anchor(DiffRows.anchor(at: row, hunks, side: presented == .side))
-    case .layered(let segments, _):
-      return .anchor(DiffRows.layeredAnchor(at: row, segments, side: presented == .side))
+    switch applied.plan {
+    case .twoWay(let lines, _):
+      return .anchor(DiffRows.anchor(at: row, lines, side: applied.mode == .side))
+    case .layered(let layers, _):
+      return .anchor(
+        DiffRows.layeredAnchor(at: row, layers, side: applied.mode == .side))
     }
   }
 }

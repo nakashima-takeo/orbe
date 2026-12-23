@@ -152,8 +152,8 @@ struct OverlayPen {
   var markedBackground: FrameColor
 }
 
-/// 行に重ねるものの図形——地（選択・未確定の文字の地。字の下）と、上（未確定の文字の下線・キャレット・落とす位置の印）。
-/// 本文と入力欄がそれぞれ持つ。
+/// 行に重ねるものの図形——字の下（選択・未確定の文字の地）と、字の上（未確定の文字の下線・キャレット・落とす位置の印）。本文と
+/// 入力欄がそれぞれ持つ。字の範囲も、地（下）と取り消し線（上）を持つ。
 struct OverlayShapes {
   var under: [ShapeInstance] = []
   var over: [ShapeInstance] = []

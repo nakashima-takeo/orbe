@@ -114,35 +114,44 @@ extension ArraySlice {
   }
 }
 
-/// 字の範囲と、差し込んだ字の地を描く。x は字を描いた行の組版から引き、長い行は横に見えている字の区間（`window`）に掛かる
+/// 字の範囲と、差し込んだ字の、地と取り消し線を描く。x は字を描いた行の組版から引き、長い行は横に見えている字の区間（`window`）に掛かる
 /// 範囲だけを描く。
 extension FrameBuilder {
-  func drawCharacterGrounds(
+  func drawCharacterShapes(
     _ characters: SegmentCharacters, _ line: LaidOutLine, rowTop: Double,
     window: ClosedRange<ShownOffset>?, _ c: Context
   ) {
     guard let window, let carets = line.carets else { return }
+    let height = c.g.lineHeight.rounded()
+    let thickness = max(
+      1, (Double(c.config.decorations.strikethroughThickness) * c.g.scale).rounded())
+    let strikeTop = (rowTop + (height - thickness) / 2).rounded()
+    let (ground, strike) = (rowTop..<(rowTop + height), strikeTop..<(strikeTop + thickness))
     for (style, range) in characters.grounds(in: window) {
-      Self.fill(
-        range, in: (carets, rowTop), c.palette.characterStyles[style].background,
-        to: &characterShapes, c)
+      let ink = c.palette.characterStyles[style]
+      Self.fill(range, in: (carets, ground), ink.background, to: &characterShapes.under, c)
+      if let line = ink.strikethrough {
+        Self.fill(range, in: (carets, strike), line, to: &characterShapes.over, c)
+      }
     }
   }
 
-  /// 段（位置と x の対応と、上端の y）の中の区間 `range` の字の幅だけ、段の高さいっぱいに塗る図形を `shapes` に足す。
+  /// 段の中の区間 `range` の字の幅だけ、縦の範囲 `y`（px）を塗る図形を `shapes` に足す。x は、段の位置と x の対応 `carets` から
+  /// 引く。
   static func fill(
-    _ range: Range<ShownOffset>, in segment: (carets: CaretMap, top: Double), _ color: FrameColor,
-    to shapes: inout [ShapeInstance], _ c: Context
+    _ range: Range<ShownOffset>, in area: (carets: CaretMap, y: Range<Double>),
+    _ color: FrameColor, to shapes: inout [ShapeInstance], _ c: Context
   ) {
     let g = c.g
-    for extent in segment.carets.segments(in: range) {
+    for extent in area.carets.segments(in: range) {
       let left = (c.originX + Double(extent.lowerBound) * g.scale).rounded()
       let right = (c.originX + Double(extent.upperBound) * g.scale).rounded()
       guard right > left else { continue }
       shapes.append(
         ShapeInstance(
           rect: SIMD4(
-            Float(left), Float(segment.top), Float(right - left), Float(g.lineHeight.rounded())),
+            Float(left), Float(area.y.lowerBound), Float(right - left),
+            Float(area.y.upperBound - area.y.lowerBound)),
           color: color.packed, radius: 0, kind: 0))
     }
   }

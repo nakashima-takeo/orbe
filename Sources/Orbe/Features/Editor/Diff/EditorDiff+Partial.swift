@@ -24,11 +24,7 @@ extension EditorDiff {
     guard usesStageGutter, !isSubmodule else {
       return .rejected(.git(.unsupportedForPartial))
     }
-    guard content == .ready, !pending, let appliedPlan, let plan = buildRowPlan(),
-      appliedPlan == plan, appliedStageMode == stageMode(for: plan)
-    else {
-      return .notReady
-    }
+    guard content == .ready, !pending, appliedIsCurrent else { return .notReady }
     let files = RootFiles.shared(for: id.root)
     switch action.operation {
     case .stage:
@@ -178,7 +174,7 @@ extension EditorDiff {
       case .document, .documentReplacing, .revisions:
         guard !forStaged, case .some(let text) = oldSource else { return .failed(.notReady) }
         return .matched(text)
-      case .none:
+      case .none, .unavailable:
         return .failed(.notReady)
       }
     default:

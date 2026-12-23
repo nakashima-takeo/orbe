@@ -143,7 +143,7 @@ extension Renderer {
   /// 範囲の地 → 選択の地・未確定の文字の地 → 強調の地 → 行の装備（空白の丸点・URL の下線）、行番号の列と本文の列に切り取って
   /// 絵の差し込みの箱（影 → 塗り → 枠線。影は行番号の列にも落ち、行番号と印がその上に出る）、本文の列に切り取って
   /// 絵の差し込みの画像 → 絵の差し込みの文の選択の地 → 本文の字と長い行の「ほか N 字」と絵の差し込みの字 → 色付きの
-  /// 字（絵文字など）、絵の差し込みの入力欄ごとにその矩形と本文の列の交わりに切り取って 入力欄の選択と未確定の
+  /// 字（絵文字など）→ 字の範囲の取り消し線、絵の差し込みの入力欄ごとにその矩形と本文の列の交わりに切り取って 入力欄の選択と未確定の
   /// 地 → 字 → 色付きの字 → 下線とキャレット、行番号の列に切り取って 行番号 → git の印・行の頭の線・行の左端の縦バー →
   /// 操作ガターのボタン箱 → 操作ガターのボタンアイコン → 行の頭の印の絵、
   /// 本文の列に切り取って 未確定の文字の下線・キャレット・落とす位置の印、面の全体で 影（上端・ミニマップの左）→
@@ -168,7 +168,7 @@ extension Renderer {
     instances.glyphs(built.wide.text, pass.atlas.monoPages, pass.pipelines.mono, encoder)
     instances.glyphs(built.wide.color, pass.atlas.colorPages, pass.pipelines.color, encoder)
     scissor(built.textScissor)
-    instances.shapes(built.characterShapes, encoder, pass)
+    instances.shapes(built.characterShapes.under, encoder, pass)
     instances.shapes(built.overlays.under, encoder, pass)
     instances.shapes(built.highlightShapes, encoder, pass)
     instances.shapes(built.decorShapes, encoder, pass)
@@ -179,6 +179,7 @@ extension Renderer {
     instances.shapes(built.zoneSelectionShapes, encoder, pass)
     instances.glyphs(built.text, pass.atlas.monoPages, pass.pipelines.mono, encoder)
     instances.glyphs(built.color, pass.atlas.colorPages, pass.pipelines.color, encoder)
+    instances.shapes(built.characterShapes.over, encoder, pass)
     for field in built.fieldLayers {
       scissor(field.scissor)
       instances.shapes(field.overlays.under, encoder, pass)

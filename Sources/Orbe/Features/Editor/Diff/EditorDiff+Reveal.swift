@@ -25,7 +25,9 @@ extension EditorDiff {
       failReveals()
       return
     }
-    guard placement == .placed, isListed || surfacesAreSized, let plan = appliedPlan else { return }
+    guard content == .ready, placement == .placed, isListed || surfacesAreSized,
+      let plan = applied?.plan
+    else { return }
     if let (line, motion) = lineReveal {
       lineReveal = nil
       let surface =
@@ -59,10 +61,10 @@ extension EditorDiff {
       guard inlineOld else { return LineRow(line: line) }
       let anchor = DiffRows.Anchor(line: line, added: 0)
       switch plan {
-      case .twoWay(let hunks, _):
-        return DiffRows.lineRow(of: anchor, hunks, side: false)
-      case .layered(let segments, _):
-        return DiffRows.layeredLineRow(of: anchor, segments, side: false)
+      case .twoWay(let lines, _):
+        return DiffRows.lineRow(of: anchor, lines, side: false)
+      case .layered(let layers, _):
+        return DiffRows.layeredLineRow(of: anchor, layers, side: false)
       }
     }
     surface.reveal(

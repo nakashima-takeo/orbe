@@ -51,8 +51,8 @@ final class FrameBuilder {
   var shapes: [ShapeInstance] = []
   /// 行の型の地（行番号の列の左端から面の右端まで。いちばん下の層）。
   var lineBackgrounds: [ShapeInstance] = []
-  /// 字の範囲の地（本文の列に切り取る）。
-  var characterShapes: [ShapeInstance] = []
+  /// 字の範囲の地と取り消し線（本文の列に切り取る）。
+  var characterShapes = OverlayShapes()
   /// 行の装備（空白の丸点・URL の下線。本文の列に切り取る）。
   var decorShapes: [ShapeInstance] = []
   /// 本文の行に重ねるもの——選択の地と未確定の文字の地、未確定の文字の下線・キャレット・落とす位置の印（本文の列に
@@ -111,7 +111,7 @@ final class FrameBuilder {
     return
       ([
         lineBackgrounds, wide.shapes, shapes, decorShapes, overlays.under, highlightShapes,
-        overlays.over, minimap.decorations, characterShapes,
+        overlays.over, minimap.decorations, characterShapes.under, characterShapes.over,
         shadowShapes, overviewShapes, zoneSelectionShapes,
       ] + fields.flatMap { [$0.overlays.under, $0.overlays.over] })
       .reduce(boxes + glyphs + cells + ((MemoryLayout<GlyphInstance>.stride + 255) & ~255)) {
@@ -282,7 +282,7 @@ final class FrameBuilder {
     for i in gutter.indices { gutter[i].removeAll(keepingCapacity: true) }
     shapes.removeAll(keepingCapacity: true)
     lineBackgrounds.removeAll(keepingCapacity: true)
-    characterShapes.removeAll(keepingCapacity: true)
+    characterShapes.removeAll()
     decorShapes.removeAll(keepingCapacity: true)
     overlays.removeAll()
     highlightShapes.removeAll(keepingCapacity: true)

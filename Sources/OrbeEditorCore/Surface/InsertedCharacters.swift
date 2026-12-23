@@ -52,6 +52,32 @@ public struct InsertedCharacters: Equatable, Sendable {
   }
 }
 
+extension InsertedCharacters.Rows {
+  /// 対 `pairs` の側 `side` の行を、もう片方の側の行の変わった字を差し込む行として、後ろに足す。消えた字、増えた字の順に並ぶ
+  /// ように、新しい側の行には範囲の始まりの前に消えた字を、古い側の行には範囲の終わりに増えた字を差し込む。差し込む字の無い
+  /// 範囲も足す（編集で隣の範囲とまとまるときの端になる）。足すのは `side` の行が `lines` に入る対だけで、字を取る行は、出どころ
+  /// `source` の、`offset` だけずらした行。
+  public mutating func append(
+    _ pairs: LinePairs, into side: LinePair.Side, in lines: Range<Int> = 0..<Int.max,
+    from source: Int, movedBy offset: Int = 0, style: Int
+  ) {
+    let isOld = side == .old
+    let line = { (pair: LinePair) in isOld ? pair.old : pair.new }
+    for entry in pairs.entries[pairs.firstEntry { line($0) >= lines.lowerBound }...] {
+      guard line(entry.row) < lines.upperBound else { break }
+      append(
+        InsertedCharacters.Row(
+          line: line(entry.row), source: source,
+          sourceLine: (isOld ? entry.row.new : entry.row.old) + offset),
+        pairs.spans[entry.spans].lazy.map {
+          InsertedCharacters.Span(
+            columns: isOld ? $0.old.upperBound..<$0.old.upperBound : $0.new,
+            text: isOld ? $0.new : $0.old, style: style)
+        })
+    }
+  }
+}
+
 /// 面が打鍵と描画のたびに呼ぶ口（型の決まった関数で包む理由は `SurfaceCharacters` の同じ口と同じ）。差し込まれる行は、`source` が
 /// nil なら文書の行、番号ならその出どころの行。
 extension InsertedCharacters {

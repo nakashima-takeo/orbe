@@ -5,10 +5,10 @@ import OrbeEditorCore
 extension DiffRows {
   /// 3 層インラインで、新しい側の面に見えている `HEAD` の行の範囲の列。
   static func layeredOldLines(
-    from top: LineRow, runs: [ClosedRange<Int>], count: Int, _ segments: [DiffLayers.Segment]
+    from top: LineRow, runs: [ClosedRange<Int>], count: Int, _ layers: LayeredCorrespondence
   ) -> [ClosedRange<Int>] {
     let count = max(0, count)
-    let map = LayeredMap(segments: segments, side: false)
+    let map = LayeredMap(layers, side: false)
     guard !runs.isEmpty else {
       let start = map.anchor(at: top).line
       return [start...(start + count)]
@@ -23,10 +23,10 @@ extension DiffRows {
 
   /// 3 層表示（並列・インライン共通）で、新しい側の面に見えている重なりブロックの `index` 行の範囲の列。
   static func layeredIndexLines(
-    from top: LineRow, runs: [ClosedRange<Int>], count: Int, _ segments: [DiffLayers.Segment],
+    from top: LineRow, runs: [ClosedRange<Int>], count: Int, _ layers: LayeredCorrespondence,
     side: Bool
   ) -> [ClosedRange<Int>] {
-    LayeredMap(segments: segments, side: side).indexLines(from: top, runs: runs, count: count)
+    LayeredMap(layers, side: side).indexLines(from: top, runs: runs, count: count)
   }
 }
 
@@ -51,6 +51,7 @@ extension DiffRows.LayeredMap {
   }
 
   /// 差し込み行だけが見えている境（`runs.isEmpty && top.offset < 0`）から、上段・下段それぞれの実 `index` 行範囲を写す。
+  /// インラインの上段の対の行（`HEAD` の行）にも、`index` の行の増えた字が差し込まれている。
   private func visibleIndexLinesAtBoundary(_ top: LineRow, limit: Int) -> [ClosedRange<Int>] {
     let boundary = top.line
     let total = boundaryInsertedTotal(at: boundary)
@@ -94,14 +95,14 @@ extension DiffRows.LayeredMap {
       var (hPos, iPos) = (seg.head.lowerBound, seg.index.lowerBound)
       for hunk in sHunks {
         let gap = hunk.oldLines.lowerBound - hPos
-        if side, gap > 0 { emit(cursor: cursor, indexLines: iPos..<(iPos + gap)) }
+        emit(cursor: cursor, indexLines: iPos..<(iPos + gap))
         cursor += gap
         emit(cursor: side ? cursor : cursor + hunk.oldLines.count, indexLines: hunk.newLines)
         cursor += stagedHunkRows(hunk)
         (hPos, iPos) = (hunk.oldLines.upperBound, hunk.newLines.upperBound)
       }
       let tail = seg.head.upperBound - hPos
-      if side, tail > 0 { emit(cursor: cursor, indexLines: iPos..<(iPos + tail)) }
+      emit(cursor: cursor, indexLines: iPos..<(iPos + tail))
       cursor += tail
     }
     for hunk in uHunks {

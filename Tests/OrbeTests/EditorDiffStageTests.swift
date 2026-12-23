@@ -58,10 +58,10 @@ final class EditorDiffStageTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["mv", "ren.txt", "ren2.txt"]).isSuccess)
     let renamed = try tab.group.editor.openDiff(key("ren2.txt", .allChanges))
     pumpMain(until: { renamed.isCaughtUp }, "リネーム準備")
-    guard case .twoWay(let renamedHunks, _)? = renamed.appliedPlan else {
+    guard case .twoWay(let lines, _)? = renamed.applied?.plan else {
       return XCTFail("純粋リネームは .twoWay になる")
     }
-    XCTAssertTrue(renamedHunks.isEmpty, "純粋リネームはテキスト変更 0 件")
+    XCTAssertTrue(lines.hunks.isEmpty, "純粋リネームはテキスト変更 0 件")
     XCTAssertNil(renamed.stageProgress, "テキスト変更 0 件の純粋リネームは nil")
 
     // 5. バイナリ（.unavailable(.notText)）→ nil
@@ -109,10 +109,10 @@ final class EditorDiffStageTests: OrbeTestCase {
 
     let diff = try tab.group.editor.openDiff(key("sub", .workingTree))
     pumpMain(until: { diff.isCaughtUp }, "サブモジュール準備")
-    guard case .twoWay(let twoWayHunks, _)? = diff.appliedPlan else {
+    guard case .twoWay(let lines, _)? = diff.applied?.plan else {
       return XCTFail("2 層サブモジュールは .twoWay")
     }
-    XCTAssertFalse(twoWayHunks.isEmpty, "前提: サブモジュールに非空変更がある")
+    XCTAssertFalse(lines.hunks.isEmpty, "前提: サブモジュールに非空変更がある")
     XCTAssertTrue(diff.isSubmodule, "一次事実でサブモジュール判定")
     XCTAssertTrue(diff.gutterActions.isEmpty, "サブモジュールにはガターボタンを出さない")
     let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
@@ -127,11 +127,11 @@ final class EditorDiffStageTests: OrbeTestCase {
     let layeredSub = try tab.group.editor.openDiff(key("sub", .allChanges))
     pumpMain(
       until: { layeredSub.isCaughtUp && layeredSub.oldSurface != nil }, "3 層サブモジュール並列")
-    guard case .layered(let segments, _)? = layeredSub.appliedPlan else {
+    guard case .layered(let layers, _)? = layeredSub.applied?.plan else {
       return XCTFail("3 層サブモジュールは .layered")
     }
     XCTAssertTrue(
-      segments.contains {
+      layers.segments.contains {
         if case .overlap = $0.kind { return true }
         return false
       }, "前提: A → B → C サブモジュールは .overlap を含む")
@@ -160,7 +160,7 @@ final class EditorDiffStageTests: OrbeTestCase {
     list.present(.inline, widths: DiffSideSplit.Widths(left: 374, right: 374))
     list.prepareToShow()
     pumpMain(until: {
-      list.prepared[keys[0]]?.appliedPlan != nil && list.prepared[keys[1]]?.appliedPlan != nil
+      list.prepared[keys[0]]?.applied?.plan != nil && list.prepared[keys[1]]?.applied?.plan != nil
     })
 
     let diff0 = try XCTUnwrap(list.prepared[keys[0]])
@@ -183,7 +183,7 @@ final class EditorDiffStageTests: OrbeTestCase {
     stack.place.flush()
     pumpMain(until: {
       !list.stack.nearbySections.contains(AnyHashable(keys[1]))
-        && list.prepared[keys[39]]?.appliedPlan != nil
+        && list.prepared[keys[39]]?.applied?.plan != nil
     })
     XCTAssertTrue(list.wanted.contains(keys[1]), "選択中区画はスクロールアウトしても wanted に残る")
     XCTAssertNotNil(list.prepared[keys[1]], "選択中区画は破棄されない")
@@ -277,7 +277,7 @@ final class EditorDiffStageTests: OrbeTestCase {
     pumpMain(until: { fixture.list.lineSelection == nil }, ".unavailable 化で解除")
 
     fixture.sourceA.update(old: "o0\no1\n", new: "n0\nn1\n")
-    pumpMain(until: { remadeA.content == .ready && remadeA.appliedPlan != nil })
+    pumpMain(until: { remadeA.content == .ready && remadeA.applied?.plan != nil })
     remadeA.surface(
       try XCTUnwrap(remadeA.newSurface),
       didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.staged.rawValue))

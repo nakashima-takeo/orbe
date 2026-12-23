@@ -7,7 +7,7 @@ enum DiffStageBucket: Int, Equatable, Hashable, Sendable {
   case unstaged = 1
 }
 
-/// 選択行の版側（古い側か新しい側か）。
+/// 並列で行を選ぶ側（左の面が古い側、右の面が新しい側）。
 enum DiffLineSide: Equatable, Hashable, Sendable {
   case old
   case new
@@ -17,49 +17,6 @@ enum DiffLineSide: Equatable, Hashable, Sendable {
 struct DiffStageProgress: Equatable, Sendable {
   let staged: Int
   let total: Int
-}
-
-/// 1 ファイル内の変更行選択状態。
-struct DiffLineSelection: Equatable {
-  struct SelectableRow: Equatable, Hashable, Sendable {
-    let side: DiffLineSide
-    let line: Int
-  }
-
-  let key: EditorDiff.Key
-  let bucket: DiffStageBucket
-  /// 0 始まり（`staged`: HEAD、`unstaged`: index）。
-  var oldLines: Set<Int>
-  /// 0 始まり（`staged`: index、`unstaged`: 作業ツリー）。
-  var newLines: Set<Int>
-  var anchor: SelectableRow?
-
-  var count: Int { oldLines.count + newLines.count }
-  var isEmpty: Bool { oldLines.isEmpty && newLines.isEmpty }
-  var patchSelection: LinePatch.Selection {
-    LinePatch.Selection(oldLines: oldLines, newLines: newLines)
-  }
-
-  func contains(_ row: SelectableRow) -> Bool {
-    switch row.side {
-    case .old: oldLines.contains(row.line)
-    case .new: newLines.contains(row.line)
-    }
-  }
-
-  mutating func insert(_ row: SelectableRow) {
-    switch row.side {
-    case .old: oldLines.insert(row.line)
-    case .new: newLines.insert(row.line)
-    }
-  }
-
-  mutating func remove(_ row: SelectableRow) {
-    switch row.side {
-    case .old: oldLines.remove(row.line)
-    case .new: newLines.remove(row.line)
-    }
-  }
 }
 
 /// ガターボタンまたは選択バナーから発行される部分操作。
@@ -79,32 +36,28 @@ struct DiffStageAction: Equatable, Sendable {
   let bucket: DiffStageBucket
   let operation: Operation
   let target: Target
+  /// 操作する行の数（両側とも入る対は 1 行）。
+  let lineCount: Int
 
   init(
-    bucket: DiffStageBucket, operation: Operation, oldRange: Range<Int>, newRange: Range<Int>
+    bucket: DiffStageBucket, operation: Operation, oldRange: Range<Int>, newRange: Range<Int>,
+    lineCount: Int
   ) {
     self.bucket = bucket
     self.operation = operation
     self.target = .hunk(old: oldRange, new: newRange)
+    self.lineCount = lineCount
   }
 
-  init(bucket: DiffStageBucket, operation: Operation, selection: LinePatch.Selection) {
+  init(bucket: DiffStageBucket, operation: Operation, selection: DiffLineSelection) {
     self.bucket = bucket
     self.operation = operation
-    self.target = .lines(selection)
+    self.target = .lines(selection.patchSelection)
+    self.lineCount = selection.count
   }
 
   var isSelectedLines: Bool {
     if case .lines = target { true } else { false }
-  }
-
-  var lineCount: Int {
-    switch target {
-    case .hunk(let old, let new):
-      old.count + new.count
-    case .lines(let selection):
-      selection.oldLines.count + selection.newLines.count
-    }
   }
 
   var selection: LinePatch.Selection {

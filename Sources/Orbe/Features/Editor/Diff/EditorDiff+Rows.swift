@@ -3,33 +3,33 @@ import OrbeEditorCore
 
 /// 並び——見せている見せ方の見え方を面に載せる。すべての読み手が `RowPlan` の網羅 `switch` を通る。
 extension EditorDiff {
-  /// 見せている見せ方の見え方を面に載せる（並列なら古い側の面を用意して結ぶ）。
+  /// 見せている見せ方の見え方を面に載せ（並列なら古い側の面を用意して結ぶ）、見せられる中身を決め直す。並びを組めなければ、
+  /// 載っているものはそのまま。
   func applyRows(then settled: (() -> Void)? = nil) {
-    guard let mode = presented, content == .ready, let surface = newSurface, let old,
-      let plan = buildRowPlan()
-    else { return }
+    guard let mode = presented else { return }
+    guard let surface = newSideSurface, let old, let plan = buildRowPlan() else {
+      settleContent()
+      return
+    }
     let nextStageMode = stageMode(for: plan)
-    let changed = appliedPlan != plan || appliedStageMode != nextStageMode
-    appliedPlan = plan
-    appliedStageMode = nextStageMode
-    if changed { planChanged = true }
-    let notes = comments?.notes(shown: shownRevisionTexts) ?? DiffRows.Notes()
+    if applied?.plan != plan || applied?.stage != nextStageMode { planChanged = true }
+    applied = Applied(mode: mode, plan: plan, stage: nextStageMode)
+    let notes = notes(for: plan)
     let folds = foldRows(plan.changeHunks, newSide: plan.newSide, notes: notes)
     let stage = stageContext(mode: nextStageMode, clearingSelection: planChanged)
     gutterActions = []
     var left: (any TextSurface)?
-    let characters = mode == .side ? sideCharacters(for: plan) : DiffRows.SideCharacters()
     let context = ApplyContext(
-      mode: mode, notes: notes, folds: folds, stage: stage, characters: characters, old: old,
-      surface: surface)
+      mode: mode, plan: plan, notes: notes, folds: folds, stage: stage, old: old, surface: surface)
     surfaces.transact {
       switch plan {
-      case .twoWay(let hunks, let newSide):
-        left = applyTwoWay(hunks: hunks, newSide: newSide, context)
-      case .layered(let segments, let newSide):
-        left = applyLayered(segments: segments, newSide: newSide, context)
+      case .twoWay(let lines, let newSide):
+        left = applyTwoWay(lines, newSide: newSide, context)
+      case .layered(let layers, let newSide):
+        left = applyLayered(layers, newSide: newSide, context)
       }
       comments?.place(old: left, new: surface)
+      settleContent()
     } then: { [weak self] in
       guard let self else { return }
       comments?.settlePlacing()
@@ -43,40 +43,53 @@ extension EditorDiff {
     }
   }
 
+  /// 並びに混ぜる注記（コメントの層を持つのは 2 層の差分だけ）。
+  private func notes(for plan: RowPlan) -> DiffRows.Notes {
+    switch plan {
+    case .twoWay(let lines, _):
+      comments?.notes(shown: shownRevisionTexts, lines: lines) ?? DiffRows.Notes()
+    case .layered: DiffRows.Notes()
+    }
+  }
+
   private struct ApplyContext {
     let mode: Mode
+    let plan: RowPlan
     let notes: DiffRows.Notes
     let folds: [DiffFolds.Fold]
     let stage: DiffStage.Context?
-    let characters: DiffRows.SideCharacters
     let old: RevisionDocument
     let surface: any TextSurface
   }
 
   private func applyTwoWay(
-    hunks: [LineHunk], newSide: DiffRows.Side, _ c: ApplyContext
+    _ lines: LineCorrespondence, newSide: DiffRows.Side, _ c: ApplyContext
   ) -> (any TextSurface)? {
     switch c.mode {
     case .inline:
-      applyTwoWayInline(hunks: hunks, newSide: newSide, c)
+      applyTwoWayInline(lines, newSide: newSide, c)
       return nil
     case .side:
-      return applyTwoWaySide(hunks: hunks, newSide: newSide, c)
+      return applyTwoWaySide(lines, newSide: newSide, c)
     }
   }
 
-  private func applyTwoWayInline(hunks: [LineHunk], newSide: DiffRows.Side, _ c: ApplyContext) {
+  private func applyTwoWayInline(
+    _ lines: LineCorrespondence, newSide: DiffRows.Side, _ c: ApplyContext
+  ) {
     var rows: SurfaceRows
     if let stage = c.stage {
-      let built = DiffRows.stagedInline(hunks, new: newSide, folds: c.folds, stage: stage)
+      let built = DiffRows.stagedInline(lines, new: newSide, folds: c.folds, stage: stage)
       rows = built.rows
       gutterActions = built.actions
       rows.actionGutterTarget = self
       rows.numberSelectTarget = self
     } else {
-      rows = DiffRows.inline(hunks, new: newSide, notes: c.notes, folds: c.folds)
+      rows = DiffRows.inline(lines, new: newSide, notes: c.notes, folds: c.folds)
     }
     rows.sources = [c.old]
+    let made = inlineCharacters(for: c.plan)
+    (rows.characters, rows.insertedCharacters) = (made.characters, made.inserted)
     rows.leadingMarkTarget = comments
     rows.foldTarget = self
     let presentation =
@@ -88,23 +101,24 @@ extension EditorDiff {
     ).apply(to: c.surface)
   }
 
-  private func applyTwoWaySide(hunks: [LineHunk], newSide: DiffRows.Side, _ c: ApplyContext)
-    -> (any TextSurface)?
-  {
+  private func applyTwoWaySide(
+    _ lines: LineCorrespondence, newSide: DiffRows.Side, _ c: ApplyContext
+  ) -> (any TextSurface)? {
     var rows: (left: SurfaceRows, right: SurfaceRows)
     if let stage = c.stage {
       let built = DiffRows.stagedSide(
-        hunks, old: oldSide, new: newSide, folds: c.folds, stage: stage)
+        lines, old: oldSide, new: newSide, folds: c.folds, stage: stage)
       rows = (built.left, built.right)
       gutterActions = built.actions
       rows.left.actionGutterTarget = self
       rows.left.numberSelectTarget = self
       rows.right.numberSelectTarget = self
     } else {
-      rows = DiffRows.side(hunks, old: oldSide, new: newSide, notes: c.notes, folds: c.folds)
+      rows = DiffRows.side(
+        lines, old: oldSide, new: newSide, notes: c.notes, folds: c.folds)
     }
-    rows.left.characters = c.characters.left
-    rows.right.characters = c.characters.right
+    let made = sideCharacters(for: c.plan)
+    (rows.left.characters, rows.right.characters) = (made.left, made.right)
     rows.left.leadingMarkTarget = comments
     rows.right.leadingMarkTarget = comments
     rows.left.foldTarget = self
@@ -132,37 +146,40 @@ extension EditorDiff {
   }
 
   private func applyLayered(
-    segments: [DiffLayers.Segment], newSide: DiffRows.Side, _ c: ApplyContext
+    _ layers: LayeredCorrespondence, newSide: DiffRows.Side, _ c: ApplyContext
   ) -> (any TextSurface)? {
-    let hasOverlap = segments.contains {
+    let hasOverlap = layers.segments.contains {
       if case .overlap = $0.kind { return true }
       return false
     }
     let middle = hasOverlap ? ensureMiddle() : self.middle
     switch c.mode {
     case .inline:
-      applyLayeredInline(segments: segments, newSide: newSide, middle: middle, c)
+      applyLayeredInline(layers, newSide: newSide, middle: middle, c)
       return nil
     case .side:
-      return applyLayeredSide(segments: segments, newSide: newSide, middle: middle, c)
+      return applyLayeredSide(layers, newSide: newSide, middle: middle, c)
     }
   }
 
   private func applyLayeredInline(
-    segments: [DiffLayers.Segment], newSide: DiffRows.Side, middle: RevisionDocument?,
+    _ layers: LayeredCorrespondence, newSide: DiffRows.Side, middle: RevisionDocument?,
     _ c: ApplyContext
   ) {
     var rows: SurfaceRows
     if let stage = c.stage {
-      let built = DiffRows.stagedLayeredInline(segments, new: newSide, folds: c.folds, stage: stage)
+      let built = DiffRows.stagedLayeredInline(
+        layers, new: newSide, folds: c.folds, stage: stage)
       rows = built.rows
       gutterActions = built.actions
       rows.actionGutterTarget = self
       rows.numberSelectTarget = self
     } else {
-      rows = DiffRows.layeredInline(segments, new: newSide, folds: c.folds)
+      rows = DiffRows.layeredInline(layers, new: newSide, folds: c.folds)
     }
     rows.sources = middle.map { [c.old, $0] } ?? [c.old]
+    let made = inlineCharacters(for: c.plan)
+    (rows.characters, rows.insertedCharacters) = (made.characters, made.inserted)
     rows.foldTarget = self
     let language = surfaces.language()
     look(
@@ -174,26 +191,27 @@ extension EditorDiff {
   }
 
   private func applyLayeredSide(
-    segments: [DiffLayers.Segment], newSide: DiffRows.Side, middle: RevisionDocument?,
+    _ layers: LayeredCorrespondence, newSide: DiffRows.Side, middle: RevisionDocument?,
     _ c: ApplyContext
   ) -> (any TextSurface)? {
     var rows: (left: SurfaceRows, right: SurfaceRows)
     if let stage = c.stage {
       let built = DiffRows.stagedLayeredSide(
-        segments, old: oldSide, new: newSide, folds: c.folds, stage: stage)
+        layers, old: oldSide, new: newSide, folds: c.folds, stage: stage)
       rows = (built.left, built.right)
       gutterActions = built.actions
       rows.left.actionGutterTarget = self
       rows.left.numberSelectTarget = self
       rows.right.numberSelectTarget = self
     } else {
-      rows = DiffRows.layeredSide(segments, old: oldSide, new: newSide, folds: c.folds)
+      rows = DiffRows.layeredSide(
+        layers, old: oldSide, new: newSide, folds: c.folds)
     }
     let sources: [any SurfaceRowSource] = middle.map { [$0] } ?? []
     rows.left.sources = sources
     rows.right.sources = sources
-    rows.left.characters = c.characters.left
-    rows.right.characters = c.characters.right
+    let made = sideCharacters(for: c.plan)
+    (rows.left.characters, rows.right.characters) = (made.left, made.right)
     rows.left.foldTarget = self
     rows.right.foldTarget = self
     let language = surfaces.language()
@@ -227,23 +245,26 @@ extension EditorDiff {
 
   /// 見えている範囲から、差し込み行の出どころ（古い側・3 層の中間）の色付け優先行を渡す。
   func sendVisibleRemovedLines(on surface: any TextSurface) {
-    guard let mode = presented, let plan = appliedPlan else { return }
+    guard presented != nil, let applied else { return }
+    let mode = applied.mode
     let viewport = surface.viewport
     let top = surface.lineRow(of: viewport.top)
     let count = Int(viewport.visibleLines.rounded(.up))
-    switch plan {
-    case .twoWay(let hunks, _):
+    switch applied.plan {
+    case .twoWay(let lines, _):
       guard mode == .inline, let old else { return }
-      old.setVisible(lines: DiffRows.oldLines(from: top, runs: viewport.lines, count: count, hunks))
-    case .layered(let segments, _):
+      old.setVisible(
+        lines: DiffRows.oldLines(from: top, runs: viewport.lines, count: count, lines))
+    case .layered(let layers, _):
       if mode == .inline, let old {
         old.setVisible(
-          lines: DiffRows.layeredOldLines(from: top, runs: viewport.lines, count: count, segments))
+          lines: DiffRows.layeredOldLines(
+            from: top, runs: viewport.lines, count: count, layers))
       }
       if let middle {
         middle.setVisible(
           lines: DiffRows.layeredIndexLines(
-            from: top, runs: viewport.lines, count: count, segments, side: mode == .side))
+            from: top, runs: viewport.lines, count: count, layers, side: mode == .side))
       }
     }
   }
@@ -293,66 +314,25 @@ extension EditorDiff {
 
   /// 並びが開いた時点に追いついている。
   var isCaughtUp: Bool {
-    guard content == .ready, let appliedPlan, !pending, source.isCaughtUp,
-      let plan = buildRowPlan()
-    else { return false }
-    return appliedPlan == plan && appliedStageMode == stageMode(for: plan)
+    content == .ready && !pending && source.isCaughtUp && appliedIsCurrent
   }
 
   private func carryTop(to surface: any TextSurface) {
-    guard let carried, let plan = appliedPlan else { return }
+    guard let carried, let applied else { return }
     self.carried = nil
     guard !isListed || isAtTop() else { return }
     switch carried {
     case .anchor(let anchor):
       let row: LineRow =
-        switch plan {
-        case .twoWay(let hunks, _):
-          DiffRows.lineRow(of: anchor, hunks, side: presented == .side)
-        case .layered(let segments, _):
-          DiffRows.layeredLineRow(of: anchor, segments, side: presented == .side)
+        switch applied.plan {
+        case .twoWay(let lines, _):
+          DiffRows.lineRow(of: anchor, lines, side: applied.mode == .side)
+        case .layered(let layers, _):
+          DiffRows.layeredLineRow(of: anchor, layers, side: applied.mode == .side)
         }
       surface.scroll(to: surface.position(ofLineRow: row))
     case .position(let position):
       surface.scroll(to: position)
-    }
-  }
-
-  /// 今の解決状態と本文から整合する並び計画を組む（整合していなければ nil）。
-  func buildRowPlan() -> RowPlan? {
-    switch resolved {
-    case .none:
-      return nil
-    case .document(let base):
-      guard let document, utf8Equal(document.hunksBase, base) else { return nil }
-      return .twoWay(hunks: document.hunks, newSide: DiffRows.Side(document.text))
-    case .documentReplacing:
-      guard let document else { return nil }
-      let side = DiffRows.Side(document.text)
-      return .twoWay(hunks: [LineHunk(old: 0..<oldSide.lines, new: 0..<side.lines)], newSide: side)
-    case .revisions(_, let comparison, _, _):
-      return .twoWay(hunks: comparison.hunks, newSide: newRevisionSide)
-    case .layeredDocument(_, let index, let staged, let unstagedReplaces, _):
-      guard let document else { return nil }
-      let side = DiffRows.Side(document.text)
-      let unstagedHunks: [LineHunk]
-      if let index {
-        if unstagedReplaces {
-          unstagedHunks = [LineHunk(old: 0..<Self.lineCount(of: index), new: 0..<side.lines)]
-        } else {
-          guard utf8Equal(document.hunksBase, index) else { return nil }
-          unstagedHunks = document.hunks
-        }
-      } else {
-        unstagedHunks = side.isAbsent ? [] : [LineHunk(old: 0..<0, new: 0..<side.lines)]
-      }
-      return .layered(
-        segments: DiffLayers.merge(
-          staged: staged.hunks, unstaged: unstagedHunks,
-          stagedIndexValidLimit: oldSide.isAbsent ? layeredIndexSide.oneSidedLimit : nil),
-        newSide: side)
-    case .layeredRevisions(_, let layers):
-      return .layered(segments: layers.segments, newSide: newRevisionSide)
     }
   }
 
@@ -375,7 +355,7 @@ extension EditorDiff {
   }
 
   private func revealFirstChange(on surface: any TextSurface) {
-    guard let first = appliedPlan?.changeHunks.first else { return }
+    guard let first = applied?.plan.changeHunks.first else { return }
     let lines = first.newLines
     surface.reveal(
       from: lines.lowerBound > 0 ? .lastSegment(of: lines.lowerBound - 1) : .head(of: 0),

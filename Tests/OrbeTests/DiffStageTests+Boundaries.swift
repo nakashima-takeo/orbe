@@ -92,13 +92,13 @@ extension DiffStageTests {
     // 大規模ハンクに対する少数選択の交差判定（小側走査）
     let smallSel = DiffLineSelection(
       key: key, bucket: .unstaged, oldLines: [], newLines: [lineCount - 1],
-      anchor: .init(side: .new, line: lineCount - 1))
+      anchor: .new(lineCount - 1), in: LineCorrespondence())
     XCTAssertTrue(
       DiffStage.intersects(
         selection: smallSel, bucket: .unstaged, old: 0..<0, new: 0..<(lineCount + 1), valid: valid))
     let sentinelSel = DiffLineSelection(
       key: key, bucket: .unstaged, oldLines: [], newLines: [lineCount],
-      anchor: .init(side: .new, line: lineCount))
+      anchor: .new(lineCount), in: LineCorrespondence())
     XCTAssertFalse(
       DiffStage.intersects(
         selection: sentinelSel, bucket: .unstaged, old: 0..<0, new: 0..<(lineCount + 1),

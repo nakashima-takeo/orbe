@@ -304,7 +304,7 @@ final class EditorDiffTests: OrbeTestCase {
     let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
     document.surface.placeView.perform(Selector(("insertText:")), with: "Z")
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    waitRows(diff, "変更が出る") { !$0.isEmpty }
+    waitRows(diff, "変更が出る") { $0.style(ofLine: 0) == DiffStyle.modified }
     try FileManager.default.removeItem(at: repo.url("a.txt"))
     // status は、消えたことの知らせ（diff が作業ツリーを読み直すきっかけ）の後に取り直される。
     pumpMain(until: { diff.files.status?.entries["a.txt"]?.unstaged == .deleted }, "消えた")

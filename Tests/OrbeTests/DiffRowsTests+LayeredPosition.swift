@@ -168,8 +168,9 @@ extension DiffRowsTests {
       DiffLayers.Segment(head: 2..<52, index: 2..<2, worktree: 0..<0, kind: .staged),
     ]
     for side in [false, true] {
-      let totalBefore = DiffRows.LayeredMap(segments: beforeOverlap, side: side)
-        .boundaryInsertedTotal(at: 0)
+      let totalBefore = DiffRows.LayeredMap(
+        LayeredCorrespondence(unpaired: beforeOverlap), side: side
+      ).boundaryInsertedTotal(at: 0)
       XCTAssertEqual(
         DiffRows.layeredIndexLines(
           from: LineRow(line: 0, offset: -totalBefore), runs: [], count: 10, beforeOverlap,

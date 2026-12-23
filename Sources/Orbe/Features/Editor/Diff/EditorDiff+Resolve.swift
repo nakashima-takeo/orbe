@@ -3,22 +3,47 @@ import OrbeEditorCore
 
 /// 作り直しと裏計算——出どころの答えに従って 2 層・3 層の側と行の比べを揃え、時点整合を守って 1 回の取引で適用する。
 extension EditorDiff {
+  func sourcesDidChange() {
+    stale = true
+    guard presented != nil else { return }
+    refresh()
+  }
+
+  /// 本文変化で再構築するのは、底を持たない文書 diff（丸ごと置換・`DU`）、行選択保持中の同ハンク書き換え、および両側実在の
+  /// 空ファイル⇄非空 1 行遷移でのステージ構成変化。
+  func documentTextDidChange() {
+    guard presented != nil else { return }
+    let hasSelection = currentLineSelection()?.key == id
+    let clearsSelection = hasSelection && !planChanged
+    let stageModeChanged = applied.map { $0.stage != stageMode(for: $0.plan) } ?? false
+    guard needsTextEditRefresh || clearsSelection || stageModeChanged else { return }
+    if clearsSelection { planChanged = true }
+    if needsTextEditRefresh {
+      sourcesDidChange()
+    } else {
+      surfaces.transact {
+        self.applyRows()
+      } then: { [weak self] in
+        self?.settlePlanChange()
+      }
+    }
+  }
+
+  private var needsTextEditRefresh: Bool {
+    switch resolved {
+    case .documentReplacing: true
+    case .layeredDocument(_, let index, _, let unstagedReplaces, _):
+      index == nil || unstagedReplaces
+    default: false
+    }
+  }
+
   /// 今の版の本文の状態から中身・側・行の比べを作り直し、見せていれば並びを置く。
   func refresh() {
     surfaces.transact {
       stale = false
-      let hadPlan = appliedPlan != nil
-      let next = resolve()
-      if next != content {
-        content = next
-        if next != .ready { dropOldSurface() }
-        surfacesChanged = true
-      }
-      if case .unavailable = content {
-        if hadPlan { planChanged = true }
-      } else {
-        applyRows()
-      }
+      resolve()
+      applyRows()
       settleSurfaces()
       if case .unavailable = content { failReveals() }
     } then: { [weak self] in
@@ -26,8 +51,8 @@ extension EditorDiff {
     }
   }
 
-  /// 出どころの答えに従って両側と並びを今の材料に合わせ、中身を決める。
-  private func resolve() -> Content {
+  /// 出どころの答えに従って両側と行の比べを今の材料に合わせる（揃わない間は、前の材料のまま）。表示できなければ理由を置く。
+  private func resolve() {
     let prevRevisions = revisionsComputing
     let prevStaged = stagedComputing
     let prevLayeredRevisions = layeredRevisionsComputing
@@ -36,68 +61,55 @@ extension EditorDiff {
     layeredRevisionsComputing = nil
     pending = false
     let resolution = source.resolve()
-    let waiting: Content = content == .ready ? .ready : .loading
+    if case .unavailable = resolved { setResolved(.none) }
     switch resolution {
     case .wait:
       pending = true
-      return waiting
     case .unavailable(let reason):
-      setResolved(.none)
-      appliedPlan = nil
-      appliedStageMode = nil
-      gutterActions = []
-      return .unavailable(reason)
+      setResolved(.unavailable(reason))
+      clearApplied()
     case .document(let base):
       setOld(base)
       setResolved(.document(base: base))
-      return .ready
     case .documentReplacing(let old, let isSubmodule):
       setOld(old)
       setResolved(.documentReplacing(isSubmodule: isSubmodule))
-      return .ready
     case .revisionsReplacing(let texts, let isSubmodule):
       swapRevisions(texts, lineDiff: false, isSubmodule: isSubmodule) { old, new in
         LineComparison(hunks: [
           LineHunk(old: 0..<DiffRows.Side(old).lines, new: 0..<DiffRows.Side(new).lines)
         ])
       }
-      return .ready
     case .revisions(let texts, let isSubmodule):
-      return resolveRevisions(
-        RevisionSpec(texts: texts, isSubmodule: isSubmodule), previous: prevRevisions,
-        waiting: waiting)
+      resolveRevisions(
+        RevisionSpec(texts: texts, isSubmodule: isSubmodule), previous: prevRevisions)
     case .layeredDocument(let spec):
-      return resolveLayeredDocument(spec, previousStaged: prevStaged, waiting: waiting)
+      resolveLayeredDocument(spec, previousStaged: prevStaged)
     case .layeredRevisions(let spec):
-      return resolveLayeredRevisions(spec, previous: prevLayeredRevisions, waiting: waiting)
+      resolveLayeredRevisions(spec, previous: prevLayeredRevisions)
     }
   }
 
-  private func resolveRevisions(
-    _ spec: RevisionSpec, previous computing: RevisionSpec?, waiting: Content
-  ) -> Content {
+  private func resolveRevisions(_ spec: RevisionSpec, previous computing: RevisionSpec?) {
     if case .revisions(let made, _, true, let wasSubmodule) = resolved,
       made == spec.texts, wasSubmodule == spec.isSubmodule
     {
-      return .ready
+      return
     }
     if Self.diffsInPlace(spec.texts) {
       swapRevisions(spec.texts, lineDiff: true, isSubmodule: spec.isSubmodule) {
         DiffRows.comparison(old: $0, new: $1)
       }
-      return .ready
+      return
     }
     pending = true
     revisionsComputing = spec
     if spec != computing { requestRevisionComparison(spec) }
-    return waiting
   }
 
   /// 3 層文書の解決——`HEAD ↔ index` の行の比べを `document.comparison` と並列先行起動し、
   /// 両方が揃うまで `setOld` も面差し替えもせず前の整合状態を維持する。
-  private func resolveLayeredDocument(
-    _ spec: LayeredDocument, previousStaged: SideTexts?, waiting: Content
-  ) -> Content {
+  private func resolveLayeredDocument(_ spec: LayeredDocument, previousStaged: SideTexts?) {
     guard let index = spec.index else {
       setOld(spec.head)
       let hunks = oldSide.isAbsent ? [] : [LineHunk(old: 0..<oldSide.lines, new: 0..<0)]
@@ -106,32 +118,31 @@ extension EditorDiff {
           head: spec.head, index: nil, staged: LineComparison(hunks: hunks),
           unstagedReplaces: false,
           isSubmodule: spec.isSubmodule))
-      return .ready
+      return
     }
     let staged =
       spec.stagedReplaces
       ? Self.wholeReplacement(old: spec.head, new: index)
       : obtainStagedComparison(head: spec.head, index: index, previous: previousStaged)
     guard let staged, let document,
-      spec.unstagedReplaces || utf8Equal(document.hunksBase, index)
+      spec.unstagedReplaces || utf8Equal(document.hunksBase(for: .diff), index)
     else {
       pending = true
-      return waiting
+      return
     }
     setOld(spec.head)
     setResolved(
       .layeredDocument(
         head: spec.head, index: index, staged: staged,
         unstagedReplaces: spec.unstagedReplaces, isSubmodule: spec.isSubmodule))
-    return .ready
   }
 
   /// 3 層版（`AD`・`MD`・サブモジュール 3 層等）の解決。
   /// 片側 nil や丸ごと置換だけで O(1) 計算できる場合のみ同期解決し、行の比べが要る場合は裏スレッドで両層を揃える。
   private func resolveLayeredRevisions(
-    _ spec: LayeredRevisions, previous computing: LayeredRevisions?, waiting: Content
-  ) -> Content {
-    if case .layeredRevisions(let made, _) = resolved, made == spec { return .ready }
+    _ spec: LayeredRevisions, previous computing: LayeredRevisions?
+  ) {
+    if case .layeredRevisions(let made, _) = resolved, made == spec { return }
     let staged = immediateComparison(
       old: spec.head, new: spec.index, replaces: spec.stagedReplaces, usesStagedCache: true)
     let unstaged = immediateComparison(
@@ -142,12 +153,11 @@ extension EditorDiff {
         staged: staged, unstaged: unstaged,
         stagedIndexValidLimit: spec.head == nil ? indexSide.oneSidedLimit : nil)
       applyLayeredRevisions(spec, layers: layers, indexSide: indexSide)
-      return .ready
+      return
     }
     pending = true
     layeredRevisionsComputing = spec
     if spec != computing { requestRevisionLayers(spec) }
-    return waiting
   }
 
   /// `LineDiff` を走らせず O(1) で得られる比べ（丸ごと置換・片側 nil・キャッシュ一致）。
@@ -201,10 +211,6 @@ extension EditorDiff {
           self.swapRevisions(texts, lineDiff: true, isSubmodule: spec.isSubmodule) { _, _ in
             comparison
           }
-          if self.content != .ready {
-            self.content = .ready
-            self.surfacesChanged = true
-          }
           self.applyRows()
           self.settleSurfaces()
         }
@@ -248,10 +254,6 @@ extension EditorDiff {
         pending = false
         surfaces.transact {
           self.applyLayeredRevisions(spec, layers: layers, indexSide: indexSide)
-          if self.content != .ready {
-            self.content = .ready
-            self.surfacesChanged = true
-          }
           self.applyRows()
           self.settleSurfaces()
         }

@@ -28,6 +28,7 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["commit", "-qm", "long"]).isSuccess)
     var changed = lines
     changed[2] = "rewritten " + lines[2] + " " + lines[2]
+    changed[5] = "short"
     try repo.write("long.txt", changed.joined(separator: "\n") + "\n")
     let (tab, window) = tab()
     let diff = try tab.group.editor.openDiff(id("long.txt", .workingTree))

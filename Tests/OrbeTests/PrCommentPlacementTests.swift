@@ -84,7 +84,7 @@ final class PrCommentPlacementTests: OrbeTestCase {
     let spot = { (text: String) in
       PrCommentPlacement.target(
         of: range, from: EditorDiff.SideTexts(old: self.base, new: self.base),
-        to: EditorDiff.SideTexts(old: self.base, new: text), limit: LineDiff.diff)
+        to: EditorDiff.SideTexts(old: self.base, new: text))
     }
     let moved = spot("zero\n" + base)
     XCTAssertFalse(moved.isGone)
@@ -110,7 +110,7 @@ final class PrCommentPlacementTests: OrbeTestCase {
     let spot = { (old: String, new: String) in
       PrCommentPlacement.target(
         of: range, from: EditorDiff.SideTexts(old: self.base, new: changed),
-        to: EditorDiff.SideTexts(old: old, new: new), limit: LineDiff.diff)
+        to: EditorDiff.SideTexts(old: old, new: new))
     }
     let pushed = spot(base, "zero\n" + changed)
     XCTAssertFalse(pushed.isGone)
@@ -122,6 +122,19 @@ final class PrCommentPlacementTests: OrbeTestCase {
     XCTAssertEqual(rebased.range.end, DiffLine(version: .new, line: 2))
     XCTAssertTrue(spot(base, "one\ntwo\nTHREE!\nfour\n").isGone, "書き換えられた新しい側の行")
     XCTAssertTrue(spot("one\ntwo\nthree!\nfour\n", changed).isGone, "書き換えられた古い側の行")
+  }
+
+  /// 側をまたぐ範囲は、まとまった行を 1 行として覆う——同じ変更区間にある、範囲の外のまとまった行が書き換えられても、範囲の行は
+  /// 無くならない。
+  func testARangeAcrossSidesOfAPairedLineIgnoresTheOtherPairs() {
+    let texts = { (first: Int, second: Int) in "let a = \(first)\nlet b = \(second)\n" }
+    let range = DiffLineRange(
+      start: DiffLine(version: .old, line: 1), end: DiffLine(version: .new, line: 1))
+    let target = PrCommentPlacement.target(
+      of: range, from: EditorDiff.SideTexts(old: texts(1, 1), new: texts(2, 2)),
+      to: EditorDiff.SideTexts(old: texts(1, 1), new: texts(3, 2)))
+    XCTAssertFalse(target.isGone)
+    XCTAssertEqual(target.range, range)
   }
 
   /// 新しい側の行 `new` だけのまとまり 1 つ。

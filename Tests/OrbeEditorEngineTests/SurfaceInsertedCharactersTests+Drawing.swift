@@ -16,10 +16,11 @@ extension SurfaceInsertedCharactersTests {
     let color: UInt32
   }
 
-  /// 1 コマに描いた字と、字の範囲の地と、装備（空白の点・URL の下線）と、選択と、強調の地。
+  /// 1 コマに描いた字と、字の範囲の地と取り消し線と、装備（空白の点・URL の下線）と、選択と、強調の地。
   private struct Drawing: Equatable {
     var glyphs: [Drawn] = []
     var grounds: [Drawn] = []
+    var strikes: [Drawn] = []
     var decorations: [Drawn] = []
     var selections: [Drawn] = []
     var highlights: [Drawn] = []
@@ -33,23 +34,26 @@ extension SurfaceInsertedCharactersTests {
       let shapes = { (shapes: [ShapeInstance]) in
         shapes.map { Drawn(rect: $0.rect, color: $0.color) }
       }
+      let sorted = { (shapes: [Drawn]) in
+        shapes.sorted { ($0.rect.y, $0.rect.x) < ($1.rect.y, $1.rect.x) }
+      }
       return Drawing(
         glyphs: frame.text.joined().map {
           Drawn(rect: SIMD4(lowHalf: $0.position, highHalf: $0.size), uv: $0.uv, color: $0.color)
         }.sorted { ($0.rect.y, $0.rect.x) < ($1.rect.y, $1.rect.x) },
-        grounds: shapes(frame.characterShapes).sorted {
-          ($0.rect.y, $0.rect.x) < ($1.rect.y, $1.rect.x)
-        },
+        grounds: sorted(shapes(frame.characterShapes.under)),
+        strikes: sorted(shapes(frame.characterShapes.over)),
         decorations: shapes(frame.decorShapes), selections: shapes(frame.overlays.under),
         highlights: shapes(frame.highlightShapes))
     }
   }
 
-  /// 役割ごとの色も持つ、字の見え方 3 つ。
+  /// 役割ごとの色も持つ、字の見え方 3 つ（1 つ目は取り消し線も）。
   private var colored: SurfacePresentation {
     var presentation = inline
     presentation.characterStyles = [
-      CharacterStyle(background: .red, roleColors: [.string: .yellow, .keyword: .cyan]),
+      CharacterStyle(
+        background: .red, roleColors: [.string: .yellow, .keyword: .cyan], strikethrough: .orange),
       CharacterStyle(background: .blue, roleColors: [.keyword: .green]),
       CharacterStyle(background: .brown),
     ]
@@ -253,6 +257,7 @@ extension SurfaceInsertedCharactersTests {
         let (actual, expected) = (try drawing(opened), try drawing(reference))
         assertSame(actual.glyphs, expected.glyphs, "\(label): 字")
         assertSame(actual.grounds, expected.grounds, "\(label): 地")
+        assertSame(actual.strikes, expected.strikes, "\(label): 取り消し線")
         let drawn = visible(
           actual.decorations.map {
             SIMD2(Double($0.rect.x + $0.rect.z / 2), Double($0.rect.y + $0.rect.w / 2)) / 2
