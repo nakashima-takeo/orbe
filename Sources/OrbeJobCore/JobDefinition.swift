@@ -139,10 +139,10 @@ extension JSONValue {
   fileprivate var mentionsTemplate: Bool {
     switch self {
     case .null, .bool, .number: false
-    case .string(let text): text.contains("{{")
+    case .string(let text): JobTemplate.isEmbedded(in: text)
     case .array(let items): items.contains(where: \.mentionsTemplate)
     case .object(let fields):
-      fields.contains { $0.key.contains("{{") || $0.value.mentionsTemplate }
+      fields.contains { JobTemplate.isEmbedded(in: $0.key) || $0.value.mentionsTemplate }
     }
   }
 }

@@ -226,7 +226,7 @@ public indirect enum ParameterTemplate: Equatable, Sendable {
 
   static func readFields(_ cursor: JSONCursor) -> [String: ParameterTemplate]? {
     cursor.entries()?.reduce(into: [:]) { result, entry in
-      if entry.key.contains("{{") {
+      if JobTemplate.isEmbedded(in: entry.key) {
         cursor.log.report(entry.cursor.place, "{{...}} is not expanded in a field name")
       }
       result[entry.key] = read(entry.cursor)
@@ -278,13 +278,13 @@ extension JSONCursor {
 
   fileprivate var embedsValue: Bool {
     guard case .string(let text) = value else { return false }
-    return text.contains("{{")
+    return JobTemplate.isEmbedded(in: text)
   }
 
   /// シェルが解釈する文字列。値を埋め込むと、値の中の記号もシェルが解釈するので、`{{...}}` を受け付けない。
   fileprivate func shellText() -> String? {
     guard let text = nonEmpty()?.string() else { return nil }
-    guard !text.contains("{{") else {
+    guard !JobTemplate.isEmbedded(in: text) else {
       return fail(
         "{{...}} is not allowed in a shell command line; set it in env and read it as \"$NAME\"")
     }

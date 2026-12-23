@@ -76,7 +76,7 @@ struct JSONCursor {
   /// `{{...}}` を展開しない文字列。展開されるという誤解に気づけるよう、`{{` を含むものは受け付けない。
   func text() -> String? {
     guard let text = nonEmpty()?.string() else { return nil }
-    guard !text.contains("{{") else { return fail("{{...}} is not expanded here") }
+    guard !JobTemplate.isEmbedded(in: text) else { return fail("{{...}} is not expanded here") }
     return text
   }
 

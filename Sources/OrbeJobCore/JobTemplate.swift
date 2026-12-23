@@ -30,6 +30,15 @@ public struct JobTemplate: Equatable, Sendable {
     self.segments = segments
   }
 
+  /// `text` に `{{...}}` があるか。書き誤って読めないものも、あるとみなす。展開しない場所と、値を書けない場所の検査に使う。文字列の
+  /// `contains` は書記素クラスタ単位で比べ、直前の文字と結合した `{{` を見つけないので、展開と同じ読み取りで調べる。
+  static func isEmbedded(in text: String) -> Bool {
+    guard let template = try? JobTemplate(text) else { return true }
+    return template.segments.contains { segment in
+      if case .value = segment { true } else { false }
+    }
+  }
+
   /// 展開した文字列。値の無い参照を空文字にすると、`git push` の宛先のように、別の意味の指定として動く。
   public func text(_ values: JobValues) throws(ExpressionValueError) -> String {
     var result = ""
