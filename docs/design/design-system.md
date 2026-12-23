@@ -121,7 +121,6 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `editor.selection` | 本文の選択の地・ミニマップの選択 | `#264f78` | `#add6ff` |
 | `editor.selectionInactive` | 焦点の無い面の選択の地 | `#3a3d41` | `#e5ebf1` |
 | `editor.findMatch` | 検索の一致の地・ミニマップの一致 | `rgba(234,92,0,.33)` | `rgba(234,92,0,.33)` |
-| `editor.renderedCheckDark` / `renderedCheckLight` | SVG の透明な所に敷く市松模様の 2 色（明暗共通。黒い線とも白い線ともコントラスト比 3 以上） | `#5a5a5a` / `#949494` | `#5a5a5a` / `#949494` |
 | `editor.findMatchCurrent` | 現在の一致の地（不透明・選択の地の上） | `#9e6a03` | `#a8ac94` |
 | `editor.findLine` | 現在の一致の行全体の地 | `rgba(255,255,255,.043)` | `rgba(253,255,0,.2)` |
 | `editor.selectionOccurrence` | 選択文字列の他の出現の地（面に焦点が無いとき α 半分）・ミニマップの語の出現 | `rgba(173,214,255,.15)` | `rgba(173,214,255,.5)` |
@@ -132,6 +131,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `editor.rulerOccurrence` | スクロールバーの印——語の出現 | `rgba(160,160,160,.8)` | 同 |
 | `editor.scrollShadow` | 先頭の行が上へ隠れている間の本文の上端の影 | `#000000` | `#dddddd` |
 | `editor.minimapShadow` | 本文が右に続くときのミニマップ左端の影 | `rgba(0,0,0,.08)` | 同 |
+| `editor.renderedCheckDark` / `renderedCheckLight` | SVG の透明な所に敷く市松模様の 2 色（明暗共通。黒い線とも白い線ともコントラスト比 3 以上） | `#5a5a5a` / `#949494` | `#5a5a5a` / `#949494` |
 | `syntax.keyword` | 構文: キーワード | `#569cd6` | `#2f63c9` |
 | `syntax.keywordControl` | 構文: 制御の流れ（return / if / for / import …） | `#c586c0` | `#a03a98` |
 | `syntax.type` | 構文: 型 | `#4ec9b0` | `#178a72` |
