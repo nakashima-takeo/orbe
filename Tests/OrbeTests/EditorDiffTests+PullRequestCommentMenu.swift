@@ -177,16 +177,18 @@ extension EditorDiffTests {
 
   /// コメントとコメントの間・返信欄の周り・箱の外では、差分の本文のメニューも出ない。
   func testNoMenuBetweenAndAroundTheComments() throws {
-    let commented = try commented([comment("first", "最初"), comment("reply", "返信")])
+    // 1 列で見せるいちばん広い幅。狭いと、箱の右の余白がスクロールバーのつまみに隠れる。
+    let commented = try commented(
+      [comment("first", "最初"), comment("reply", "返信")], width: Self.sideWidth - 1)
     let inside = try body(commented, "first")
     let reply = try XCTUnwrap(commented.lines("reply").last).band.upperBound
     let field = try XCTUnwrap(commented.entry().hits.fields.first).frame
+    let box = Theme.Layout.editorPrThreadMaxWidth
     let points = [
       "コメントの間": try gap(commented, after: "first"),
       "返信欄の上": CGPoint(x: inside.x, y: (reply + field.minY) / 2),
       "箱の外": CGPoint(
-        x: commented.surface.surfaceLayout.text.width - Theme.Layout.editorPrThreadRight / 2,
-        y: inside.y),
+        x: (box + commented.surface.surfaceLayout.text.width) / 2, y: inside.y),
     ]
     for (name, point) in points {
       XCTAssertNil(try menu(commented, at: point), name)
