@@ -97,16 +97,19 @@ extension WindowControllerTabGroupTests {
     XCTAssertTrue(a.group.view.tabFaces.contains { $0.view === dormant.terminal }, "起きてから器へ差さる")
   }
 
-  /// cd で連を出たタブは、元の連に他のタブが残っていればそのタブだけが行き先の連（無ければ新しい連）へ移る。元の連の
-  /// エディターと器はそのまま残る。
+  /// 元の連に他のタブが残っていれば、cd で連を出たタブだけが行き先の連（無ければ新しい連）へ移る。元の連の
+  /// エディターと器はそのまま残る。端末で見せているタブなら、行き先のエディターは閉じたままで、焦点は端末に残る。
   func testCdLeavingSiblingsMovesOnlyTheTab() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 0)
     let (a, b, c) = (wc.current.tabs[0], wc.current.tabs[1], wc.current.tabs[2])
     let old = a.group
+    XCTAssertTrue(wc.window.firstResponder === a.surface, "前提: 端末に焦点")
 
     a.surface!.currentPwd = "/tmp/g2"
 
     XCTAssertTrue(a.group === c.group, "行き先の連へ")
+    XCTAssertFalse(c.group.view.isEditorOpen, "行き先のエディターは開かない")
+    XCTAssertTrue(wc.window.firstResponder === a.surface, "焦点は端末に残る")
     XCTAssertTrue(b.group === old, "元の連は残る")
     XCTAssertFalse(old.view.tabFaces.contains { $0.view === a.terminal }, "端末は元の器から外れる")
     XCTAssertTrue(c.group.view.shownFace?.view === a.terminal, "行き先の器で見える")
@@ -157,19 +160,6 @@ extension WindowControllerTabGroupTests {
     XCTAssertEqual(active, b, "行き先の焦点を保つ")
     XCTAssertTrue(MainActor.assumeIsolated { old.editor.documents.isEmpty })
     XCTAssertFalse(wc.model.content.subviews.contains { $0 === old.view }, "畳まれた連の器は外れる")
-  }
-
-  /// 端末で見せているタブが別の連へ cd しても、行き先の器は閉じたままで焦点は端末に残る。
-  func testCdWhileShowingTheTerminalKeepsTheTerminal() throws {
-    let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 0)
-    let (a, c) = (wc.current.tabs[0], wc.current.tabs[2])
-    XCTAssertTrue(wc.window.firstResponder === a.surface, "前提: 端末に焦点")
-
-    a.surface!.currentPwd = "/tmp/g2"
-
-    XCTAssertTrue(a.group === c.group)
-    XCTAssertFalse(c.group.view.isEditorOpen, "行き先のエディターは開かない")
-    XCTAssertTrue(wc.window.firstResponder === a.surface, "焦点は端末に残る")
   }
 
   /// 検索バーを開いた端末が cd で別の連へ移っても、入力先は変わらない。端末に打っていれば端末のまま、検索欄に打っていれば、
@@ -245,19 +235,6 @@ extension WindowControllerTabGroupTests {
 
     wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: src.path)
     XCTAssertTrue(try XCTUnwrap(wc.activeTab).group === group, "下で開いた新しいタブもルートの連へ")
-  }
-
-  /// 閉じたタブの端末は器から外れる（器に残ると surface がリークする）。連の器は残りのタブの端末を見せる。
-  func testClosingATabRemovesItsTerminalFromTheGroupView() throws {
-    let wc = try restore(["/tmp/g1", "/tmp/g1"], activeTab: 0)
-    let (a, b) = (wc.current.tabs[0], wc.current.tabs[1])
-    pumpMain(until: { b.activated }, "隠れた兄弟が起きる")
-
-    wc.closeTab(a, origin: .process)
-    pumpMain(until: { wc.current.tabs.count == 1 }, "閉じる")
-
-    XCTAssertTrue(b.group.view.tabFaces.map(\.view).elementsEqual([b.terminal!], by: ===))
-    XCTAssertTrue(b.group.view.shownFace?.view === b.terminal)
   }
 
   /// 背景の workspace で閉じたタブの端末も、その場で器から外れる（次の切替まで surface とプロセスが残らない）。

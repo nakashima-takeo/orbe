@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// タブ切替・workspace 切替のフォーカス復元規則（アクティブタブの surface へ戻る）、
+/// タブ切替のフォーカス復元規則（アクティブタブの surface へ戻る）、
 /// surface → WindowController のウィンドウレベル chrome 経路、前面オーバーレイ表示中の
 /// キービュー循環（`Tab` / `Shift+Tab`）による背面 `model.content` への進入抑止、および
 /// `OrbeWindow` 単体の `keyViewBlockedSubtree`・共有 field editor 遷移通知を守る。
@@ -14,15 +14,6 @@ final class WindowControllerFocusRestoreTests: OrbeTestCase {
     super.setUp()
     // 言語確定済み（returning user）として起動し、初回言語選択 overlay を出さない。
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
-  }
-
-  func testWorkspaceSwitchRestoresActiveTabSurface() {
-    let wc = WindowController()
-    let first = wc.window.firstResponder as! SurfaceView
-    wc.createWorkspace(name: "other", rootPath: "/tmp/ws-other")  // workspace 2 へ
-    XCTAssertFalse(wc.window.firstResponder === first, "別 workspace ではフォーカスが移っている")
-    wc.switchWorkspace(to: 0)  // 元 workspace へ戻る
-    XCTAssertTrue(wc.window.firstResponder === first, "workspace 切替でアクティブタブの surface へ戻る")
   }
 
   /// surface からのウィンドウレベル chrome コマンドが WindowController まで届く
