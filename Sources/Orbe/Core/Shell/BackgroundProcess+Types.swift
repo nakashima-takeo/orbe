@@ -8,7 +8,10 @@ extension BackgroundProcess {
     var environment: [String: String]
     var directory: String
     var stdin: Data?
-    var elapsedLimit: TimeInterval
+    /// 打ち切るまでの経過時間。nil なら打ち切らない。
+    var elapsedLimit: TimeInterval?
+    /// 出力が続けて無いときに、打ち切るまでの時間。nil なら打ち切らない。
+    var idleLimit: TimeInterval?
     var stdout: Capture
     var stderr: Capture
   }
@@ -33,6 +36,7 @@ extension BackgroundProcess {
 
   enum Limit: Equatable {
     case elapsed
+    case idle
     case output
   }
 
