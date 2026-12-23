@@ -25,7 +25,7 @@ public struct StepRun: Equatable, Sendable {
   public internal(set) var reason: String?
   /// 操作で成功とみなした。
   public internal(set) var isForced: Bool
-  /// `subjob` で呼ばれた実行。始まる前に入っていれば、新しく呼ばずに、その実行を失敗か中断したところから続ける。
+  /// `subjob` で呼ばれた実行。ステップが始まる前に値が入っていれば、新しく呼ばずに、その実行を続きから動かす。
   public internal(set) var calledRun: UUID?
 
   public init(

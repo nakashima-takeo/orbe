@@ -43,8 +43,8 @@ extension JobRun {
     return inOrder(followers)
   }
 
-  /// 途中からのやり直し。`given` のステップと、その後続を未着手に戻す。省くと、失敗か中断で終わったすべてのステップから。
-  /// 戻り値は、未着手に戻したステップ。
+  /// 途中からのやり直し。`given` のステップと、その後続を未着手に戻す。戻り値は、未着手に戻したステップ。
+  /// `given` を省くと、失敗か中断で終わったすべてのステップから。`allowFailure` のステップの失敗は除くので、動かし直すなら `given` に渡す。
   @discardableResult
   public mutating func rerun(
     from given: Set<String>? = nil
@@ -59,7 +59,9 @@ extension JobRun {
     let targets =
       given ?? Set(failedSteps + steps.filter { $0.value.state == .cancelled }.map(\.key))
     guard !targets.isEmpty else {
-      throw JobOperationError(reason: "no step has failed or been cancelled; give a step to rerun")
+      throw JobOperationError(
+        reason:
+          "no step has been cancelled or has failed without allowFailure; give a step to rerun")
     }
     for id in targets.sorted() where try !known(id).state.isEnded {
       throw JobOperationError(reason: "step \"\(id)\" has not ended")

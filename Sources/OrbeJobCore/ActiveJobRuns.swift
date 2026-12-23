@@ -24,7 +24,7 @@ public struct ActiveJobRuns: Equatable, Sendable {
     return true
   }
 
-  /// 始めた `subjob` のステップから、ジョブを呼ぶ。終わった実行（ステップの `calledRun`）を渡すと、失敗か中断したところから続ける。
+  /// 始めた `subjob` のステップから、ジョブを呼ぶ。終わった実行（ステップの `calledRun`）を渡すと、指定なしの `rerun` が選ぶのと同じステップから続ける。
   /// 呼ばれた実行が `runs` に残っているステップからは、もう一度呼べない。作り直した後も、残っていれば呼ばずに続ける。
   public mutating func call(_ run: JobRun) throws(JobOperationError) {
     guard let caller = run.caller, self[caller.run]?[caller.step].state == .running else {
