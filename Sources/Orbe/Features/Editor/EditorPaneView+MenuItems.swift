@@ -44,6 +44,11 @@ extension EditorPaneView {
     ]
   }
 
+  func openOnGitHubItems(_ url: URL?) -> [ActionMenu.Item] {
+    guard let url else { return [] }
+    return [item(.editorPrOpenOnGitHub) { $0.onOpenURL(url) }]
+  }
+
   /// パスと行番号をコピー。
   func copyReferenceItem(_ reference: FileReference, path: String) -> ActionMenu.Item {
     item(.editorMenuCopyPathWithLine) { _ in AppPasteboard.copy(reference.text(path: path)) }
