@@ -56,7 +56,7 @@ extension OrbeTestCase {
   }
 }
 
-/// 届いた右クリックを数えて、そこで終える view。
+/// 届いた右クリックを数えて、そこで止める view。
 final class RightClickCounter: NSView {
   private(set) var count = 0
   override func rightMouseDown(with event: NSEvent) { count += 1 }

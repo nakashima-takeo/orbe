@@ -18,7 +18,8 @@ extension OrbeTestCase {
   /// 離すイベントの欠落や画面外ウィンドウの座標置換を避けられる。
   /// 一方で OS のイベントキューを経由しないため、`deliverClick` 全体で `NSApp.currentEvent` は更新されず直前のイベントが残る
   /// （`NSApp.currentEvent` に依存する検証では別途設定が必要）。
-  /// テストが押して離すを `NSApp.sendEvent` で送るのは、この関数だけにする（`.swiftlint.yml` の `test_mouse_delivery`）。
+  /// テストが押して離すを `NSApp.sendEvent` で送るのは、この関数と `deliverRightClick` だけにする（`.swiftlint.yml` の
+  /// `test_mouse_delivery`）。
   func deliverClick(
     at location: NSPoint, in window: NSWindow, clickCount: Int = 1,
     modifierFlags: NSEvent.ModifierFlags = [],
