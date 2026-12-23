@@ -13,7 +13,7 @@ final class ProjectSearchResultsTests: XCTestCase {
   private func match(line: Int, column: Int, length: Int = 1) -> SearchMatch {
     SearchMatch(
       line: line, column: NSRange(location: column, length: length),
-      preview: SearchPreview(before: "", match: "", after: ""))
+      preview: SearchPreview(before: "", match: "", after: ""), lineText: "")
   }
 
   private func disk(_ path: String, _ count: Int) -> SearchFileMatches {
@@ -134,7 +134,8 @@ final class ProjectSearchResultsTests: XCTestCase {
       SearchMatch(
         line: line, column: NSRange(location: column, length: text.utf16.count),
         preview: SearchPreview(
-          line: text as NSString, match: NSRange(location: 0, length: text.utf16.count)))
+          line: text as NSString, match: NSRange(location: 0, length: text.utf16.count)),
+        lineText: text)
     }
     let long = String(repeating: "n", count: 300)
     var results = ProjectSearchResults()
