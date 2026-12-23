@@ -10,6 +10,7 @@ import XCTest
 /// 壊れると何が起きるか。追跡から外れたファイルが、確認なしにゴミ箱へ移る。競合マーカーが残ったまま、解決済みになる。右クリックの後に
 /// できたファイルまでステージや破棄に入る。cd した後に選ぶと、別の worktree の同じ名前のファイルが破棄される。
 extension SourceControlPaneTests {
+  /// 右クリックしても、開いている差分と選択は動かない。
   func testRowMenusDependOnTheStateOfTheFile() throws {
     let repo = try TempGitRepo()
     try commitFile(repo, path: "gone.txt", content: "x\n", message: "gone")
@@ -22,6 +23,9 @@ extension SourceControlPaneTests {
     pumpMain(
       until: { hosted.scm.changes.staged.count == 1 && hosted.scm.changes.changes.count == 3 },
       "両方の区分の行")
+    hosted.scm.click(try row(hosted, .changes, "a.txt"), in: hosted.scm.layout)
+    pumpMain(until: { hosted.pane.diffList != nil }, "a.txt の差分")
+    let shown = hosted.pane.diffList
     let copying = [.editorMenuCopyPath, .editorMenuCopyRelativePath].map(title)
     let opening = [
       .editorMenuOpenFile, .editorMenuEnterReferenceInTerminal, .editorMenuRevealInFinder,
@@ -44,6 +48,8 @@ extension SourceControlPaneTests {
     XCTAssertEqual(
       groups(try menu(hosted, .section(.changes))),
       [[title(.editorScmStageAll)], [title(.editorScmDiscardAll)]], "変更の見出し")
+    XCTAssertTrue(hosted.pane.diffList === shown, "開いている差分は動かない")
+    XCTAssertEqual(hosted.scm.selection, .file(.changes, "a.txt"), "選択は動かない")
   }
 
   /// 「.gitignore に追加」の後は、そのファイルだけが列から消える。
@@ -85,6 +91,29 @@ extension SourceControlPaneTests {
     pumpMain(
       until: { !FileManager.default.fileExists(atPath: repo.url("a.txt").path) },
       "右クリックし直すとゴミ箱へ移る")
+  }
+
+  /// 未追跡のファイルは、確認なしにゴミ箱へ移る。右クリックの後に外でステージかコミットされ、中身も変わっていれば、一覧が
+  /// 追いつく前に選んでも拒否する。
+  func testDiscardingAFileTrackedMeanwhileIsRefusedBeforeTheListCatchesUp() throws {
+    let repo = try TempGitRepo()
+    let hosted = hostRows(repo)
+    let scm = hosted.scm
+    for (path, isCommitted) in [("staged.txt", false), ("committed.txt", true)] {
+      try repo.write(path, "seen\n")
+      let isUntracked = { scm.changes.file(in: .changes, path: path)?.badge == .untracked }
+      pumpMain(until: isUntracked, "未追跡の行")
+      let menu = try menu(hosted, .file(.changes, path))
+      XCTAssertTrue(repo.git(["add", path]).isSuccess)
+      if isCommitted { XCTAssertTrue(repo.git(["commit", "-qm", "c"]).isSuccess) }
+      try repo.write(path, "unseen\n")
+      XCTAssertTrue(isUntracked(), "前提: 一覧はまだ追いついていない")
+
+      try choose(.editorScmDiscard, in: menu)
+      pumpMain(until: { scm.control.operations.isEmpty }, "破棄が終わる")
+      XCTAssertEqual(scm.control.failure?.cause, .git(.contentMismatch), path)
+      XCTAssertEqual(try? String(contentsOf: repo.url(path), encoding: .utf8), "unseen\n", path)
+    }
   }
 
   /// 右クリックの後に競合したファイルはステージしない。右クリックし直せば、解決済みにできる。
