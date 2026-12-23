@@ -23,7 +23,7 @@ enum SQLiteValue: Equatable {
   case null
 }
 
-/// SQLite の接続。解放で閉じる。main からだけ使う。
+/// SQLite の接続。解放で閉じる。同時に使うスレッドは 1 つだけ。裏のスレッドで開いて、main へ渡してよい。
 final class SQLiteDatabase {
   fileprivate let handle: OpaquePointer
 
@@ -179,5 +179,46 @@ extension SQLiteStatement {
 
   func optionalInt64(at column: Int) -> Int64? {
     isNull(at: column) ? nil : int64(at: column)
+  }
+
+  func date(at column: Int) -> Date { Date(millisSince1970: int64(at: column)) }
+
+  func optionalDate(at column: Int) -> Date? {
+    optionalInt64(at: column).map(Date.init(millisSince1970:))
+  }
+
+  func uuid(at column: Int) -> UUID? { UUID(canonical: text(at: column)) }
+}
+
+extension SQLiteValue {
+  static func optional(_ text: String?) -> SQLiteValue { text.map(SQLiteValue.text) ?? .null }
+
+  static func optional(_ int: Int?) -> SQLiteValue { int.map { .integer(Int64($0)) } ?? .null }
+
+  static func optional(_ date: Date?) -> SQLiteValue { date.map(SQLiteValue.date) ?? .null }
+
+  static func optional(_ uuid: UUID?) -> SQLiteValue { uuid.map(SQLiteValue.uuid) ?? .null }
+
+  static func bool(_ flag: Bool) -> SQLiteValue { .integer(flag ? 1 : 0) }
+
+  static func date(_ date: Date) -> SQLiteValue { .integer(date.millisSince1970) }
+
+  static func uuid(_ uuid: UUID) -> SQLiteValue { .text(uuid.uuidString) }
+}
+
+/// DB に書く日時は、1970 年からのミリ秒の整数。
+extension Date {
+  init(millisSince1970 millis: Int64) {
+    self.init(timeIntervalSince1970: Double(millis) / 1000)
+  }
+
+  var millisSince1970: Int64 { Int64((timeIntervalSince1970 * 1000).rounded()) }
+}
+
+extension UUID {
+  /// DB に書く形（大文字）の文字列だけを読む。
+  init?(canonical raw: String?) {
+    guard let raw, let uuid = UUID(uuidString: raw), raw == uuid.uuidString else { return nil }
+    self = uuid
   }
 }
