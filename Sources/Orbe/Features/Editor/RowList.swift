@@ -58,6 +58,8 @@ protocol RowListSource: AnyObject {
   func press(_ row: Int, control: Int, in rows: Rows) -> RowListAnchor<Selection>?
   /// VoiceOver がリストの行 `row` を選んだ。
   func select(_ row: Int, in rows: Rows)
+  /// 行 `row` の右クリックのメニュー（nil なら出さない）。出す前に同じ行で 2 度問われうるので、源の状態は変えない。
+  func menu(for row: Int, in rows: Rows) -> RowListMenu<Rows>?
 }
 
 extension RowListSource {
@@ -65,6 +67,7 @@ extension RowListSource {
   func rowHeights(in rows: Rows) -> [CGFloat]? { nil }
   func rowMetrics(in rows: Rows) -> RowListMetrics? { nil }
   func press(_ row: Int, control: Int, in rows: Rows) -> RowListAnchor<Selection>? { nil }
+  func menu(for row: Int, in rows: Rows) -> RowListMenu<Rows>? { nil }
 }
 
 /// 選べる行の無い源の列は焦点を持たない——押しても焦点を取らず（ほかの列の焦点と選択はそのまま）、キーを受けない。
@@ -94,6 +97,14 @@ extension RowListSource where Selection == Never {
 struct RowListAnchor<ID: Hashable> {
   let pressed: ID
   let successor: ID?
+}
+
+/// 行の右クリックのメニューと、開いている間に枠を付ける対象の行。行の同一性は源だけが知るので、列は組を読み直すたびに
+/// 対象の行を引き直す（行がずれても枠は対象に付いていく）。
+struct RowListMenu<Rows> {
+  let menu: NSMenu
+  /// 組 `rows` での対象の行（無くなった・別のものに替わったなら nil）。
+  let row: (Rows) -> Int?
 }
 
 /// 列が源へ渡すキーの操作。
