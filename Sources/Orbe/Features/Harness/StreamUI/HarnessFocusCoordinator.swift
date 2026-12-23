@@ -207,16 +207,16 @@ final class HarnessFocusCoordinator {
   }
 
   /// 打鍵・貼り付けを受けさせるため入力欄へ焦点を移し、移した入力欄を返す。移すのはホスト面と読み取り専用の選択ビューに
-  /// 焦点があるときだけで、編集可能な欄からは奪わない。未回答の問い合わせがある間は、確認カードへ答えるつもりの打鍵が
-  /// 下書きへ入って誤って送信されるのを防ぐため移さない。続けて同じイベントを配送できるよう、入力コンテキストも同期的に切り替える。
+  /// 焦点があるときだけで、編集可能な欄からは奪わない。未回答の問い合わせがある間と検索欄への着地を待つ間は、確認カードへの答えや
+  /// 検索語のつもりの打鍵が下書きへ入って誤って送信されるのを防ぐため移さない。続けて同じイベントを配送できるよう、入力コンテキストも同期的に切り替える。
   @discardableResult
   func returnFocusToComposerForInput(
     in hostView: HarnessTabHostView?,
     canCompose: Bool,
     hasActiveInquiry: Bool
   ) -> MessageTextView? {
-    guard canCompose, !hasActiveInquiry, let hostView, hostView.ownsKeyRouting,
-      let window = hostView.window
+    guard canCompose, !hasActiveInquiry, !pendingSearchFocus, let hostView,
+      hostView.ownsKeyRouting, let window = hostView.window
     else { return nil }
     guard canYieldFocusToComposer(window.firstResponder, in: hostView),
       let composer = composerTextView, composer.window === window

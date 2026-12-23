@@ -19,9 +19,14 @@ extension HarnessFocusCoordinator {
     return classifyResponder(window.firstResponder, in: hostView) == .search
   }
 
-  /// 検索欄へ焦点を移して全選択する。未マウントなら、マウント時の `applyPendingSearchFocusIfOwned` を待つ。
+  /// 検索欄へ焦点を移して全選択する。未マウントなら、着地までの打鍵が確認カードや入力欄の操作にならないよう焦点をホストへ同期で
+  /// 移し、マウント時の `applyPendingSearchFocusIfOwned` を待つ。
   func requestSearchFocus(in hostView: HarnessTabHostView?) {
     pendingSearchFocus = true
+    guard let field = searchTextView, field.window != nil else {
+      applyFocusIfOwned(hostView, in: hostView)
+      return
+    }
     applyPendingSearchFocusIfOwned(in: hostView)
   }
 
@@ -30,6 +35,9 @@ extension HarnessFocusCoordinator {
       hostView?.ownsKeyRouting == true
     else { return }
     applyFocusIfOwned(field, in: hostView)
+    // 焦点がすでに検索欄にあると変更の通知が届かず `sync` が走らないので、実際の焦点で着地を確かめる。
+    guard field.window?.firstResponder === field else { return }
+    pendingSearchFocus = false
     field.selectAll(nil)
   }
 
