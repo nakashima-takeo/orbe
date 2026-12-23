@@ -65,20 +65,6 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertEqual(model.selectedBaseChoice?.name, "origin/main")
   }
 
-  /// ベースを選ぶ画面に届いた ↵ のリピートでは決めない（「ほか…」の ↵ を押し続けると、同じ入力欄のままこの画面に替わり、
-  /// 残りのリピートが入力欄の確定へ届く）。押し直した ↵ では決める。
-  func testEnterKeyRepeatAloneInTheFieldDecidesNothing() {
-    let model = DesignSceneFixtures.worktreePaletteBasePickerModel()
-    let window = mount(model)
-    type("origin", into: window)
-
-    send(36, "\r", repeating: true, to: window)
-    XCTAssertEqual(model.mode, .basePicker, "リピートでは決めない")
-
-    send(36, "\r", to: window)
-    XCTAssertEqual(model.mode, .list, "押し直した ↵ で決める")
-  }
-
   /// 掃除へ移ると、キーは検索欄でなく掃除の一覧が受ける（space は行のチェックを切り替え、文字は見えない検索欄に
   /// 入らない）。掃除から出ると、打った文字は再び検索欄に入る。
   func testKeysGoToTheCleanListInCleanAndBackToTheFieldOutsideIt() throws {

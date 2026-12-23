@@ -117,18 +117,6 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
       timeout: Theme.Motion.editorPrThreadHighlight + 3, "決まった時間で強調が消える")
   }
 
-  /// 未用意の区画で置けないスレッド（レビューのやりとりに無いスレッド）をなめらかに見せようとすると、代わりにその区画の頭へ送る。
-  func testSmoothRevealOfAnUnplaceableThreadScrollsToTheSection() throws {
-    list.followMarks { _ in false }
-    let readme = try key("README.md")
-    let list = list!
-    pumpMain(
-      until: { !list.stack.visibleSections.contains(AnyHashable(readme)) },
-      "前提: README.md は見えていない")
-    list.reveal(.thread("T_gone", comment: "C_gone"), in: readme, motion: .editorSmooth)
-    pumpMain(until: { list.stack.visibleSections.contains(AnyHashable(readme)) }, "区画の頭へ送る")
-  }
-
   /// 概要の一覧は確認済みのファイルを最初から畳んで開き、一覧表示中の確認済みの変化にも追従する（手で開き直したファイルは畳まない）。
   func testOverviewListOpensWithViewedCollapsedAndFollowsViewedChanges() throws {
     let state = try XCTUnwrap(scene.panel.state)

@@ -164,6 +164,7 @@ extension DesignSceneFixtures {
     kind: HarnessAgentKind? = .claude,
     available: Set<HarnessAgentKind> = Set(HarnessAgentKind.allCases),
     usageStore: HarnessUsageStore? = nil,
+    stashItems: [HarnessStashItem] = [],
     actions: HarnessStreamActions = .none
   ) -> HarnessStreamModel {
     HarnessStreamModel.preview(
@@ -171,7 +172,7 @@ extension DesignSceneFixtures {
       usageStore: usageStore ?? harnessPreviewUsageStore(),
       workingLocation: harnessWorkingLocation(),
       fresh: .init(presentation: harnessDraftPresentation(kind: kind, available: available)),
-      actions: actions)
+      stashItems: stashItems, actions: actions)
   }
 
   /// 未導入の CLI を選択中の 0 ターン目ドラフト（フッター帯の下に 1 行案内）。
@@ -208,7 +209,7 @@ extension DesignSceneFixtures {
         presentation: harnessDraftPresentation(
           kind: .claude, available: Set(HarnessAgentKind.allCases)),
         isConnecting: true,
-        pendingFirstInput: "単一ストリーム UI の設計案を確認してください。",
+        pendingFirstInput: .composer("単一ストリーム UI の設計案を確認してください。"),
         connectingStartedAt: harnessPreviewTurnStartedAt)
     )
   }

@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// 実 `OrbeWindow` ＋ `PaletteCard` 上で、`customBodyFocusesCard` によるカード器キー捕捉境界
-/// （`←`/`→`/`↵`/`⌫`）と、`InstructionTextEditor` の IME 変換中保護・`unmarkText()` 単独確定・
+/// （`←`/`→`/`↵`/`⌫`）と、`OverlayTextEditor` の IME 変換中保護・`unmarkText()` 単独確定・
 /// 6〜10 行レイアウト高さ契約を固定する。
 ///
 /// 壊れると何が起きるか: 非 git 案内・チーム共有詳細面・合成プレビューで `←`/`↵`/`⌫` が効かない、
@@ -78,7 +78,7 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     // 1. ローカル指示（非 git のため初期は編集可能な .workspace 層）: ← と ↵ がエディタへ届く。
     settings.openSubpalette(.harnessInstructions)
     flush(window)
-    pumpMain(until: { window.firstResponder is MessageTextView }, "InstructionTextEditor が焦点を得る")
+    pumpMain(until: { window.firstResponder is MessageTextView }, "OverlayTextEditor が焦点を得る")
     let textView = try XCTUnwrap(window.firstResponder as? MessageTextView)
 
     send(0, "a", to: window)
@@ -139,7 +139,7 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
   }
 
   /// 非 git 案内（`customBodyFocusesCard == true`）から `Tab` で編集可能層へ戻る復路で入力欄が焦点を
-  /// 取り戻し、編集可能 `InstructionTextEditor` からの通常 `Esc` 1 回で二重発火せず同期保存して root
+  /// 取り戻し、編集可能 `OverlayTextEditor` からの通常 `Esc` 1 回で二重発火せず同期保存して root
   /// 絞り込み欄へ焦点が戻ることを実ウィンドウ上で守る。
   func testInstructionEditorRegainsFocusAfterReadOnlyTabAndEscapesCleanly() throws {
     let store = HarnessConfigStore.open()
@@ -164,7 +164,7 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     send(kTab, "\t", to: window)
     XCTAssertFalse(settings.render.customBodyFocusesCard, "編集可能層への復路でカード器キー捕捉を解除")
     pumpMain(
-      until: { window.firstResponder is MessageTextView }, "復路で InstructionTextEditor が焦点を回復")
+      until: { window.firstResponder is MessageTextView }, "復路で OverlayTextEditor が焦点を回復")
 
     send(0, "a", to: window)
     send(11, "b", to: window)
@@ -272,8 +272,8 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
       .cliNative, "再度押し直した通常 → で .cliNative へ戻る")
   }
 
-  /// `InstructionTextEditor` の 6〜10 行（120〜200pt）レイアウト高さ境界を実ウィンドウ上で守る。
-  func testInstructionTextEditorSixToTenLineHeightBounds() throws {
+  /// `OverlayTextEditor` の 6〜10 行（120〜200pt）レイアウト高さ境界を実ウィンドウ上で守る。
+  func testOverlayTextEditorSixToTenLineHeightBounds() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
     let gitDir = try makeDir("card-height", git: true)
@@ -283,7 +283,7 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
 
     settings.openSubpalette(.harnessInstructions)
     flush(window)
-    pumpMain(until: { window.firstResponder is MessageTextView }, "InstructionTextEditor が焦点を得る")
+    pumpMain(until: { window.firstResponder is MessageTextView }, "OverlayTextEditor が焦点を得る")
     let ctrl = try XCTUnwrap(settings.activeSubpalette as? HarnessInstructionsSubpaletteController)
     let textView = try XCTUnwrap(window.firstResponder as? MessageTextView)
     let scroll = try XCTUnwrap(textView.enclosingScrollView)
@@ -297,9 +297,9 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     XCTAssertEqual(scroll.frame.height, 200, accuracy: 1.0, "10 行超は 200pt で上限クランプ")
   }
 
-  /// `InstructionTextEditor` の IME 変換中保護・変換中クリア時の汚染防止・
+  /// `OverlayTextEditor` の IME 変換中保護・変換中クリア時の汚染防止・
   /// `unmarkText()` 単独確定（`onComposition("")` 経路）・変換中タブ切替時の汚染防止を実ウィンドウ上で守る。
-  func testInstructionTextEditorImePathsAndComposingClearGuard() throws {
+  func testOverlayTextEditorImePathsAndComposingClearGuard() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
     let gitDir = try makeDir("card-git", git: true)
@@ -311,7 +311,7 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
 
     settings.openSubpalette(.harnessInstructions)
     flush(window)
-    pumpMain(until: { window.firstResponder is MessageTextView }, "InstructionTextEditor が焦点を得る")
+    pumpMain(until: { window.firstResponder is MessageTextView }, "OverlayTextEditor が焦点を得る")
     let ctrl = try XCTUnwrap(settings.activeSubpalette as? HarnessInstructionsSubpaletteController)
     let textView = try XCTUnwrap(window.firstResponder as? MessageTextView)
     ctrl.editor.currentDraft = ""

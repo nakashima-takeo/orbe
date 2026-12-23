@@ -1,7 +1,7 @@
 import AppKit
 
-/// ハーネスタブのカード直結ポップオーバー（モデル・承認ポリシー・セッション・詳細 Usage）の提示・ライブ追従・
-/// アンカー更新・離脱時自動閉鎖。
+/// ハーネスタブのカード直結ポップオーバー（モデル・承認ポリシー・セッション・詳細 Usage）の提示・ライブ追従と、
+/// Stash を含む全種のアンカー更新・離脱時自動閉鎖。
 extension WindowController {
   func showHarnessModelPalette(for tab: WorkspaceTab) {
     guard let stream = harnessPopoverStream(for: tab) else { return }
@@ -155,7 +155,7 @@ extension WindowController {
   }
 
   /// ストリーム状態・セッション・問い合わせ変化に合わせて開いているポップオーバーを同期更新する。
-  /// 確認待ち中はツールバー由来 3 種（モデル・承認ポリシー・セッション）を自動閉鎖し、Usage は維持する。
+  /// 確認待ち中はモデル・承認ポリシー・セッションを自動閉鎖し、Usage と Stash は維持する。
   func syncOpenHarnessPalettes(for tab: WorkspaceTab) {
     guard let binding = openHarnessPopoverBinding, binding.tabId == tab.id else { return }
     let stream = tab.harnessBody?.hostView.streamModel
@@ -235,6 +235,8 @@ extension WindowController {
         ids = model.harnessSessionsPalette.map { ($0.workspaceId, $0.tabId) }
       case .harnessUsagePopover:
         ids = model.harnessUsagePopover.map { ($0.workspaceId, $0.tabId) }
+      case .harnessStashPopover:
+        ids = model.harnessStashPopover.map { ($0.workspaceId, $0.tabId) }
       default:
         ids = nil
       }
@@ -243,13 +245,13 @@ extension WindowController {
     }
   }
 
-  private func harnessPopoverStream(for tab: WorkspaceTab) -> HarnessStreamModel? {
+  func harnessPopoverStream(for tab: WorkspaceTab) -> HarnessStreamModel? {
     guard !model.overlay.isModal, case .tab(let active) = presentation, active === tab
     else { return nil }
     return tab.harnessBody?.hostView.streamModel
   }
 
-  private func presentHarnessPopover(
+  func presentHarnessPopover(
     _ overlay: AppShellModel.Overlay,
     stream: HarnessStreamModel,
     focus: @MainActor () -> Void

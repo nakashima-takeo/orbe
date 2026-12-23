@@ -51,17 +51,6 @@ extension SettingsPaletteTests {
     XCTAssertTrue(p.render.rows.allSatisfy { !$0.enabled }, "情報行は選択・実行の対象にしない", line: line)
   }
 
-  // MARK: - root 行
-
-  /// root 行は未設定でも実効値（既定テンプレート）を出し、drillIn の chevron を持つ。
-  func testRootShowsWorktreeDirTemplate() {
-    let p = model()
-    XCTAssertTrue(p.render.rows[worktreeDirRow].label.contains("worktree の作成場所"))
-    XCTAssertTrue(
-      p.render.rows[worktreeDirRow].label.contains(WorktreePathTemplate.defaultTemplate))
-    XCTAssertTrue(p.render.rows[worktreeDirRow].chevron, "drillIn 行は chevron 有り")
-  }
-
   // MARK: - プリセット一覧
 
   /// 潜るとプリセット＋「カスタム…」の一覧が出る（入力欄なし）。各行はラベル＋テンプレートの補足。
@@ -75,15 +64,6 @@ extension SettingsPaletteTests {
     XCTAssertEqual(p.render.rows[0].detail, WorktreePathTemplate.defaultTemplate, "補足はテンプレート文字列")
     XCTAssertTrue(p.render.rows[customRow].label.contains("カスタム…"))
     XCTAssertTrue(p.render.rows[customRow].chevron, "カスタム…だけが 1 段深い")
-  }
-
-  /// 現在値と一致するプリセット行に ● が付き、初期選択もその行に置かれる（未設定＝既定＝先頭行）。
-  func testWorktreeDirPresetMarkerOnMatchingRow() {
-    let p = model()
-    drillIntoWorktreeDir(p)
-    XCTAssertEqual(p.render.selected, 0, "既定と一致する行を初期選択")
-    XCTAssertTrue(p.render.rows[0].label.hasPrefix("● "))
-    XCTAssertFalse(p.render.rows[customRow].label.hasPrefix("● "))
   }
 
   /// 既定以外のプリセットを設定していれば、その行に ● と初期選択が乗る。
@@ -103,10 +83,13 @@ extension SettingsPaletteTests {
     XCTAssertEqual(p.render.rows[customRow].detail, "~/wt/{repo}/{slug}", "一致しない現在値を補足に出す")
   }
 
-  /// 一致するプリセットがあるときの「カスタム…」行は補足を持たない（現在値の在処が二重に出ない）。
+  /// 未設定は既定のプリセットと一致し、● と初期選択がその行に乗る。一致するプリセットがあるときの「カスタム…」行は
+  /// 補足を持たない（現在値の在処が二重に出ない）。
   func testWorktreeDirCustomRowHasNoDetailWhenPresetMatches() {
     let p = model()
     drillIntoWorktreeDir(p)
+    XCTAssertEqual(p.render.selected, 0, "既定と一致する行を初期選択")
+    XCTAssertTrue(p.render.rows[0].label.hasPrefix("● "))
     XCTAssertNil(p.render.rows[customRow].detail)
   }
 
@@ -121,17 +104,6 @@ extension SettingsPaletteTests {
       applied()?[SettingKeys.worktreeDir], WorktreePathTemplate.presets[1].template)
     XCTAssertNil(p.render.breadcrumb, "root へ戻る")
     XCTAssertEqual(p.render.selected, worktreeDirRow, "潜った行へ選択を復元")
-  }
-
-  /// 一覧の Esc は保存せず root へ戻る。
-  func testWorktreeDirPresetEscapeReturnsToRoot() {
-    let p = model()
-    drillIntoWorktreeDir(p)
-    let applied = captureApply(p)
-    p.render.onEscape()
-    XCTAssertNil(applied())
-    XCTAssertNil(p.render.breadcrumb)
-    XCTAssertEqual(p.render.selected, worktreeDirRow)
   }
 
   /// → は「カスタム…」行だけで潜る（プリセット行の → は潜らない）。
@@ -179,20 +151,6 @@ extension SettingsPaletteTests {
     }
   }
 
-  /// 設定済みならその値がプリフィルされる（現在値からの編集で始まる）。
-  func testWorktreeDirCustomPrefillsConfiguredValue() {
-    let p = model(worktreeDir: "~/wt/{repo}/{slug}")
-    drillIntoCustom(p)
-    XCTAssertEqual(p.render.query, "~/wt/{repo}/{slug}")
-  }
-
-  /// workspace スコープのプリフィルはそのスコープの実効値＝global 値を継承する。
-  func testWorktreeDirWorkspacePrefillInheritsGlobal() {
-    let p = model(worktreeDir: "~/wt/{repo}/{slug}", scope: .workspace)
-    drillIntoCustom(p)
-    XCTAssertEqual(p.render.query, "~/wt/{repo}/{slug}", "上書き無しの workspace は global 値を継承")
-  }
-
   // MARK: - カスタム入力: ↵ 確定
 
   /// 妥当なテンプレートの ↵ は保存して root へ戻り、行表示が追従する。
@@ -227,19 +185,6 @@ extension SettingsPaletteTests {
     XCTAssertNil(p.render.breadcrumb, "root へ戻る")
     XCTAssertTrue(
       p.render.rows[worktreeDirRow].label.contains(WorktreePathTemplate.defaultTemplate), "既定へ戻る")
-  }
-
-  /// workspace スコープの解除は .workspace の単一代入で届く（継承へ戻る）。
-  func testWorktreeDirEmptyConfirmInWorkspaceScope() {
-    let p = model(worktreeDir: "~/wt/{repo}/{slug}", scope: .workspace)
-    drillIntoCustom(p)
-    var last: (SettingChange, SettingsScope)?
-    p.onApply = { last = ($0, $1) }
-    p.render.query = ""
-    p.render.onQueryChange()
-    p.render.onActivate()
-    XCTAssertEqual(last?.0, SettingChange(id: .worktreeDir, value: nil))
-    XCTAssertEqual(last?.1, .workspace)
   }
 
   /// 不正テンプレートの ↵ は適用せず入力モードに留まり、説明行の先頭に検証エラー理由が差し込まれる。

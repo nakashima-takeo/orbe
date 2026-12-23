@@ -12,6 +12,8 @@ final class HarnessStreamModel {
   let focusCoordinator = HarnessFocusCoordinator()
   let inquiryDock = HarnessInquiryDockModel()
   let composer = HarnessComposerModel()
+  /// 会話の Stash の正本（タブ本体と共有）。画面には `displayedStashItems` を示す。
+  let stash: HarnessStash
   /// 3 CLI のプラン使用量（アプリ全体で共有。プレビューでは `nil`）。
   let usageStore: HarnessUsageStore?
   /// フッター帯・Usage・`⌘M` が読むフォールバックの判定材料（タブ所属 workspace の実効設定と温存）。
@@ -38,10 +40,16 @@ final class HarnessStreamModel {
   var isFreshConnecting = false
   /// 初回接続に失敗して入力待ちか。
   var isFreshFailure = false
+  /// 初回接続中に送っている Stash の `seq`。
+  var connectingStashSeq: Int?
+  /// 初回接続に失敗した入力（失敗中だけ持つ）。再試行と自動再接続はこれで接続をやり直し、別の文へ振り替えない。
+  var failedFreshInput: HarnessHumanInput?
   var sessions: [HarnessStreamSessionSummary] = []
   var inquiries: [HarnessInquiry] = []
   var isLive = false
   var hasRunningTurn = false
+  /// 送った文が予約に入るか。
+  var queuesHumanInput = false
   var isModelSwitching = false
   var approvalPolicy: HarnessApprovalPolicy = .auto
   var isApprovalPolicySwitching = false
@@ -95,8 +103,6 @@ final class HarnessStreamModel {
   @ObservationIgnored var lastSyncedHadBanner = false
   /// 初回接続中に送った入力（本物の発話が届くまで仮の発話カードとして表示する）。
   @ObservationIgnored var inFlightFreshFirstInput: String?
-  /// 初回接続の失敗で入力欄へ戻した原文（自動再接続で送り直してよいかの照合に使う）。
-  @ObservationIgnored var recoveredFreshFailureInput: String?
 
   var activeDisplayedSessionId: String { inspectedSessionId ?? rootSessionId }
 
@@ -120,6 +126,9 @@ final class HarnessStreamModel {
   /// 入力欄をマウントするか。確認待ちの間は予約入力を展開したときだけマウントする。
   var showsComposerInput: Bool { !hasActiveInquiry || isComposerExpandedDuringInquiry }
 
+  /// 予約入力の行を出すか。
+  var showsQueuedInputs: Bool { isLive && !queuedHumanInputs.isEmpty }
+
   /// プレビューの固定時刻（本番では常に `nil`）。
   var previewNow: Date? { previewSource?.previewNow }
 
@@ -138,6 +147,7 @@ final class HarnessStreamModel {
     usageStore: HarnessUsageStore? = nil
   ) {
     self.body = body
+    self.stash = body.stash
     self.actions = actions
     self.localization = localization
     self.usageStore = usageStore
@@ -158,12 +168,14 @@ final class HarnessStreamModel {
   ) {
     self.body = nil
     self.previewSource = preview
+    self.stash = HarnessStash()
     self.actions = actions
     self.localization = localization
     self.usageStore = usageStore
     inquiryDock.attach(stream: self)
     composer.attach(stream: self)
     bindFocusCoordinator()
+    stash.load(preview.stashItems)
     reloadAll()
   }
 
@@ -211,16 +223,6 @@ final class HarnessStreamModel {
     applyDisplayedSessionSwitch(to: normalized)
     rebuildDisplayedSession()
     actions.onStreamStateChanged()
-  }
-
-  func cycleSession(_ direction: HarnessTurnDirection) {
-    guard sessions.count > 1 else { return }
-    let currentIndex = sessions.firstIndex { $0.id == activeDisplayedSessionId } ?? 0
-    let count = sessions.count
-    let nextIndex =
-      direction == .next ? (currentIndex + 1) % count : (currentIndex - 1 + count) % count
-    let nextId = sessions[nextIndex].id
-    inspectSession(nextId == rootSessionId ? nil : nextId)
   }
 
   func isLogExpanded(_ logId: String, in sessionId: String? = nil) -> Bool {

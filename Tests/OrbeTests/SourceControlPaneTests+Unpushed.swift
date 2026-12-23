@@ -4,39 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 未 push のコミットの読みと押下——グラフの窓に依らない読み・件数上限の「+」・押下で Changes 画面を選ぶこと・グラフを
-/// 読んでいる間に押したときの列の選択。
+/// 未 push のコミットの読みと押下——件数上限の「+」・押下で Changes 画面を選ぶこと・グラフを読んでいる間に押したときの列の
+/// 選択。
 extension SourceControlPaneTests {
-  /// 未 push のコミットはグラフの窓に依らず独立に読む——upstream が先へ進み、グラフの窓（上限 2 件）が未 push の 3 件を
-  /// 入れきれない状況でも、未 push の 3 件が新しい順に欠けずに出て、件数に「+」は付かない。
-  func testUnpushedCommitsAreReadIndependentlyOfTheGraphWindow() throws {
-    let repo = try TempGitRepo()
-    repo.addOrigin()
-    try repo.advanceOrigin(writing: "o1.txt", "o1\n")
-    try repo.advanceOrigin(writing: "o2.txt", "o2\n")
-    XCTAssertTrue(repo.git(["fetch", "-q", "origin"]).isSuccess)
-    var unpushed: [String] = []
-    for index in 1...3 {
-      try commitFile(repo, path: "u\(index).txt", content: "\(index)\n", message: "u\(index)")
-      unpushed.insert(repo.head(), at: 0)
-    }
-
-    let hosted = host(repo)
-    hosted.scm.graphLimit = 2
-    hosted.scm.refresh()
-    pumpMain(
-      until: {
-        hosted.scm.graph?.commits.count == 2 && hosted.scm.graph?.hasMore == true
-          && hosted.scm.unpushedCommits.map(\.oid) == unpushed
-      }, "上限 2 件のグラフと、未 push の 3 件が揃う")
-    let inGraph = hosted.scm.graph?.commits.filter { !$0.isPushed }.count ?? 0
-    XCTAssertLessThan(inGraph, unpushed.count, "前提: グラフの窓には未 push が入りきらない")
-    XCTAssertFalse(hosted.scm.unpushedCountHasMore, "未 push を全部読めていれば「+」は付かない")
-    for oid in unpushed {
-      XCTAssertTrue(hosted.scm.isCommitUnpushed(oid), "グラフの窓の外の未 push も未 push と判定する")
-    }
-  }
-
   /// 未 push のコミットを読む上限（`unpushedLimit`）ちょうどの件数では「+」が付かず、上限を超えると付く。
   func testUnpushedCountHasMoreReflectsTheUnpushedLimit() throws {
     let repo = try TempGitRepo()

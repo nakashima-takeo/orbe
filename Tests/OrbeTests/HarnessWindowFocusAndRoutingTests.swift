@@ -86,7 +86,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     let stream2 = try XCTUnwrap(body2.hostView.streamModel)
     let connectGate = AsyncGate()
     defer { connectGate.release() }
-    body2.beginConnectTask(pendingFirstInput: "接続完了で送る依頼") { _ in
+    body2.beginConnectTask(pendingFirstInput: .composer("接続完了で送る依頼")) { _ in
       Task { _ = await connectGate.wait(resumeOnCancel: true) }
     }
     XCTAssertFalse(stream2.canCompose, "前提: 初回接続中は入力できない")

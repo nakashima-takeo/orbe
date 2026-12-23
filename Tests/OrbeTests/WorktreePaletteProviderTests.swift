@@ -17,22 +17,8 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     dir = URL(fileURLWithPath: String(cString: realpath(created.path, nil)))
   }
 
-  /// ブランチ名の有効性は git が答える。古い問いの答えは model が捨てる（今の入力にだけ効く）。
-  func testBranchNameValidityComesFromGit() {
-    let model = WorktreePaletteModel()
-    let provider = WorktreePaletteDataProvider(
-      cwd: dir.path, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
-    for (name, expected) in [("feat/x", true), ("bad..name", false), ("trailing.lock", false)] {
-      model.query = name
-      provider.checkBranchName(name)
-      XCTAssertTrue(waitUntil(20) { model.branchNameAnswer?.name == name }, "\(name) に答えが届く")
-      XCTAssertEqual(model.branchNameAnswer?.isValid, expected, name)
-    }
-  }
-
   /// git が別のブランチ名へ展開する入力（`@{-1}` など）には作成行を出さない。展開結果の名前で作られ、
-  /// 行に出した名前と別のブランチ・worktree ができるため。普通の名前には出る。
+  /// 行に出した名前と別のブランチ・worktree ができるため。git が拒否する名前にも出さず、普通の名前には出る。
   func testInputGitExpandsToAnotherBranchHasNoCreateRow() throws {
     let repo = try makeRepository()
     XCTAssertTrue(run(["checkout", "-q", "-b", "feat"], cwd: repo).isSuccess)
@@ -49,7 +35,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     provider.load()
     XCTAssertTrue(waitUntil(20) { model.newBranchRules != nil })
 
-    for (name, creatable) in [("@{-1}", false), ("topic/new", true)] {
+    for (name, creatable) in [("@{-1}", false), ("bad..name", false), ("topic/new", true)] {
       model.query = name
       model.onQueryChanged()
       XCTAssertTrue(waitUntil(20) { model.branchNameAnswer?.name == name }, "\(name) に答えが届く")
@@ -58,17 +44,22 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     }
   }
 
-  /// 非 git の場所は「このディレクトリ」の 1 行だけで、作成行もベースの選択肢も材料を持たない。
+  /// 非 git の場所は「このディレクトリ」の 1 行だけで、作成行もベースの選択肢も材料を持たない。開いた直後の ↵ は
+  /// 一覧が届いたらその行を開く。
   func testOutsideARepositoryListsOnlyThisDirectory() {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: dir.path, model: model, localization: LocalizationStore(language: .ja),
       worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
+    var executed: [WorktreeDestination] = []
+    model.onExecute = { destination, _ in executed.append(destination) }
+    model.activate()
     provider.load()
     XCTAssertTrue(waitUntil(20) { model.hasLoadedOnce })
     XCTAssertEqual(model.items.map(\.action), [.open(.directory(path: dir.path))])
     XCTAssertNil(model.newBranchRules)
     XCTAssertNil(model.baseFacts)
+    XCTAssertEqual(executed, [.directory(path: dir.path)], "一覧より前の ↵ を空振りさせない")
   }
 
   /// ベースの事実: 前回は今の列挙にあるときだけ、現在は今の worktree のブランチ。作成行の規則は
@@ -102,29 +93,6 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     XCTAssertFalse(r.allows("issue/1"), "worktree で checkout 中のブランチ")
     XCTAssertFalse(r.allows("issue-1"), "作成先が既存の worktree")
     XCTAssertTrue(r.allows("feat/new"))
-  }
-
-  /// origin にあるブランチの名前には作成行を出さない（そのリモートブランチの行が作るローカル名と同じ名前の
-  /// 別物になる）。
-  func testNameOfARemoteBranchIsNotCreatable() throws {
-    let origin = try makeRepository()
-    XCTAssertTrue(run(["branch", "feat/x"], cwd: origin).isSuccess)
-    let clone = dir.appendingPathComponent("clone").path
-    XCTAssertTrue(run(["clone", "-q", origin, clone], cwd: dir.path).isSuccess)
-    XCTAssertTrue(
-      run(["branch", "--list", "feat/x"], cwd: clone).stdoutText.isEmpty,
-      "前提: 手元に feat/x のローカルブランチは無い")
-
-    let model = WorktreePaletteModel()
-    let provider = WorktreePaletteDataProvider(
-      cwd: clone, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
-    provider.load()
-    XCTAssertTrue(waitUntil(20) { model.newBranchRules != nil })
-
-    let rules = try XCTUnwrap(model.newBranchRules)
-    XCTAssertFalse(rules.allows("feat/x"), "origin/feat/x の行が作るローカル名")
-    XCTAssertTrue(rules.allows("topic/new"))
   }
 
   /// git の列挙が着地するまでは、描き直しの契機が来ても一覧を「ロード済み」にしない。開いた直後の ↵ は

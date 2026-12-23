@@ -4,10 +4,12 @@ import Foundation
 /// 退避を次回起動の構造検査へ委ねる。
 @MainActor
 final class HarnessConversationStore {
-  private var database: HarnessConversationDatabase?
+  private(set) var database: HarnessConversationDatabase?
   private(set) var unavailableReason: String?
   let retention: HarnessConversationPersistence.Retention
   private(set) var modelCaches: [HarnessAgentKind: HarnessModelCacheRecord]
+  /// DB に書けていない Stash の最新の一覧（会話 ID ごと）。
+  var unsavedStashes: [String: [HarnessStashItem]] = [:]
   var onFault: ((String) -> Void)?
   private var didNotifyFault = false
 
@@ -82,7 +84,11 @@ final class HarnessConversationStore {
     do {
       try database.transaction {
         try Self.writeSyncBatch(batch, canonicalId: canonicalId, into: database)
+        if let stash = unsavedStashes[canonicalId] {
+          try database.replaceStash(stash, conversationId: canonicalId)
+        }
       }
+      unsavedStashes[canonicalId] = nil
       return true
     } catch {
       NSLog("%@", "[harness] failed to sync conversation \(canonicalId): \(error)")
@@ -259,14 +265,14 @@ final class HarnessConversationStore {
     modelCaches[kind]?.choice
   }
 
-  private func requireDatabase() throws -> HarnessConversationDatabase {
+  func requireDatabase() throws -> HarnessConversationDatabase {
     guard let database else {
       throw HarnessStoreError.databaseUnavailable(unavailableReason ?? "unknown reason")
     }
     return database
   }
 
-  private func faultIfBroken(_ error: Error) {
+  func faultIfBroken(_ error: Error) {
     guard let sqliteError = error as? SQLiteError, sqliteError.isBroken else { return }
     guard database != nil else { return }
     let reason = "harness conversation database broke while running: \(sqliteError)"
@@ -279,7 +285,7 @@ final class HarnessConversationStore {
     }
   }
 
-  private func mapError(_ error: Error) -> HarnessStoreError {
+  func mapError(_ error: Error) -> HarnessStoreError {
     if let storeError = error as? HarnessStoreError { return storeError }
     return .operationFailed(String(describing: error))
   }

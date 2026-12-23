@@ -128,17 +128,19 @@ extension HarnessHub {
     }
   }
 
-  /// 親セッションのターン実行中・モデル／承認ポリシー切替中・未準備中・回復待ち中に受信箱へ待機している利用者入力
-  /// （表示原文）。
-  var queuedHumanInputs: [String] {
-    guard !closing else { return [] }
+  /// いま送った利用者入力が予約になるか（親セッションのターン実行中・モデル／承認ポリシー切替中・未準備中）。
+  /// 子・孫の稼働や未回答の問い合わせだけのときと、新しい入力が待機を解く回復待ちの間は、すぐ配信するため含めない。
+  var queuesHumanInput: Bool {
+    guard !closing else { return false }
     let root = rootSession
-    guard
-      root.turn != nil || root.hasPendingTurnContinuation || root.isModelSwitching
-        || root.isHandoffInProgress || isApprovalPolicySwitching || root.process != .ready
-        || root.recoveryWait != nil
-    else { return [] }
-    return root.inbox.compactMap { item in
+    return root.turn != nil || root.hasPendingTurnContinuation || root.isModelSwitching
+      || root.isHandoffInProgress || isApprovalPolicySwitching || root.process != .ready
+  }
+
+  /// 親セッションの受信箱で待機している利用者入力（表示原文）。回復待ちの間は、配信を待つ古い入力も示す。
+  var queuedHumanInputs: [String] {
+    guard !closing, queuesHumanInput || rootSession.recoveryWait != nil else { return [] }
+    return rootSession.inbox.compactMap { item in
       switch item.delivery.kind {
       case .human, .skill: item.delivery.shown
       default: nil

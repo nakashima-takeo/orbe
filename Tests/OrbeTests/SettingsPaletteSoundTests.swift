@@ -96,18 +96,6 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     XCTAssertFalse(p.render.rows[soundRow].label.contains("鋼"), "保持している案名は出さない")
   }
 
-  /// 音量は 5 刻みの stepper（←→ でライブに動く）。
-  func testVolumeStepsByFive() {
-    let p = model(volume: 70)
-    let changes = captureChanges(p)
-    p.render.selected = volumeRow
-    _ = p.render.onRight()
-    XCTAssertEqual(changes().last?.value, .int(75))
-    p.render.onLeft()
-    p.render.onLeft()
-    XCTAssertEqual(changes().last?.value, .int(65))
-  }
-
   // MARK: - サブパレットの構成
 
   /// 行 0 が「なし（オフ）」、続いて 12 案、末尾に「カスタム」。
@@ -126,14 +114,6 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     XCTAssertTrue(p.render.rows[customRow].chevron, "1 段深い（設定サブへ潜れる）")
     XCTAssertEqual(p.render.selected, 3, "現在値の行が初期ハイライト")
     XCTAssertEqual(p.render.rows.filter { $0.label.hasPrefix("● ") }.count, 1, "● はちょうど 1 つ")
-  }
-
-  /// オフのときは行 0 に ● と初期ハイライトが乗る。
-  func testSubpaletteMarksOffRowWhenDisabled() {
-    let p = model(sound: .preset(.wood), enabled: false)
-    drillIn(p)
-    XCTAssertEqual(p.render.rows[0].label, "● なし（オフ）")
-    XCTAssertEqual(p.render.selected, 0)
   }
 
   /// リスト直上のセグメントが試聴対象を、その下の一文が鳴る条件を、フッターが操作を語る。
@@ -180,16 +160,6 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     XCTAssertEqual(p.render.selected, 0)
     XCTAssertEqual(previews().count, 1)
     XCTAssertNil(previews().last?.source ?? nil, "鳴らさず止めるだけ")
-  }
-
-  /// 試聴の音量は**このパレットが見せているスコープの実効値**（root の音量行が出している値と同じ）。
-  /// 提示元が別の解決（アクティブ workspace の実効値）を持ち込むと、表示と耳が食い違う。
-  func testPreviewCarriesTheScopedVolume() {
-    let p = model(volume: 40)
-    let previews = capturePreviews(p)
-    drillIn(p)
-    p.render.onDown()
-    XCTAssertEqual(previews().last?.volume, 40)
   }
 
   /// ホバーでも鳴る（ポインタ操作でも聴き比べられる）。

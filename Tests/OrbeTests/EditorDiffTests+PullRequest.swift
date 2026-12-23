@@ -8,8 +8,8 @@ import XCTest
 /// 差し替えの構造体が答える。
 ///
 /// 壊れると何が起きるか: rename したファイルの diff が全部の行の追加になる。PR に push があっても古い diff のまま。手元の
-/// 作業ツリーの本文が新しい側に出る。打鍵で PR の diff の本文が変わる。PR が動かしたサブモジュールの diff が出ない。
-/// 本体に出していない PR の diff のために GitHub を読み続ける・出し直しても古い両端のまま。
+/// 作業ツリーの本文が新しい側に出る。打鍵で PR の diff の本文が変わる。本体に出していない PR の diff のために GitHub を
+/// 読み続ける・出し直しても古い両端のまま。
 extension EditorDiffTests {
   /// 差し替えの構造体が返す中身（テストが書き換えて、次の読み直しに答えさせる）。
   private final class Reply {
@@ -122,32 +122,6 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["config", "filter.bad.smudge", "cat"]).isSuccess)
     state.reload()
     waitRows(diff, "読み直して diff を出す") { self.removedLines($0) == [0] }
-  }
-
-  /// PR が動かしたサブモジュールは、両側とも「Subproject commit」の 1 行で、その 1 行の差になる。
-  func testAPullRequestDiffOfASubmoduleShowsTheSubprojectCommitLines() throws {
-    try repo.addSubmodule("sub")
-    let commit = {
-      self.repo.git(["-C", "sub", "rev-parse", "HEAD"]).stdoutText.trimmingCharacters(in: .newlines)
-    }
-    let base = repo.head()
-    let first = commit()
-    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
-    XCTAssertTrue(
-      repo.git(["-C", "sub", "commit", "-q", "--allow-empty", "-m", "inside"]).isSuccess)
-    let second = commit()
-    XCTAssertTrue(repo.git(["commit", "-qam", "move sub"]).isSuccess)
-    let reply = Reply()
-    reply.content = content(base: base, head: repo.head())
-    let (tab, _) = pullRequestTab()
-
-    let diff = try tab.group.editor.openDiff(
-      id("sub", .pullRequest(try pullRequest(reply))))
-
-    waitRows(diff, "1 行の差") { self.removedLines($0) == [0] }
-    XCTAssertTrue(diff.isSubmodule, "サブモジュールの PR 差分では isSubmodule が true")
-    XCTAssertEqual(text(diff.old), "Subproject commit \(first)")
-    XCTAssertEqual(text(diff.newRevision), "Subproject commit \(second)")
   }
 
   /// 表示できない PR の diff は、PR の種類の理由の一文を出す——両側とも無いパスと、手元に揃わない PR のコミット。

@@ -16,6 +16,7 @@ extension HarnessConversationDatabase {
     let conversationIds = try database.verifyConversations()
     let validSessions = try database.verifySessions(conversationIds: conversationIds)
     try database.verifyEntrySequences(validSessions: validSessions)
+    try database.verifyStashes()
     return try database.readModelCachesLenient()
   }
 
@@ -182,6 +183,14 @@ extension HarnessConversationDatabase {
         throw Self.corrupt("non-contiguous entry seq")
       }
     }
+  }
+
+  private func verifyStashes() throws {
+    let hasInvalidRow =
+      try db.select(
+        "SELECT EXISTS(SELECT 1 FROM stashes WHERE seq < 1 OR length(text) = 0)", []
+      ) { $0.int64(at: 0) != 0 }.first ?? false
+    if hasInvalidRow { throw Self.corrupt("invalid stash row") }
   }
 
   private func readModelCachesLenient() throws -> [HarnessAgentKind: HarnessModelCacheRecord] {

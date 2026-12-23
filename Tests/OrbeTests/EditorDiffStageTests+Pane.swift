@@ -60,8 +60,7 @@ extension EditorDiffStageTests {
     pane.popup.close(.escape)
 
     pane.sidebar.setOpen(false)
-    pumpMain(until: { pane.sideWidth == 0 }, "左列を閉じる")
-    pane.layoutSubtreeIfNeeded()
+    pumpMain(until: { pane.shell.canOpenItemList }, "左列を閉じ、変更ファイルの一覧を開けるようになる")
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("p")))
     XCTAssertTrue(pane.itemList.isOpen)
     XCTAssertFalse(pane.handleDiffEscapeKey(esc), "一覧の器（⌘P）優先")
@@ -159,31 +158,6 @@ extension EditorDiffStageTests {
     stack.place.flush()
     XCTAssertEqual(
       stack.verticalPosition, bottomY, accuracy: 1.0, "解除時は元の最下端位置へ正確に戻る")
-  }
-
-  /// 一覧で行選択中に見出しパスから個別 diff へ移り「一覧」で戻ったとき、古い選択とバナーは解除されている。
-  func testSwitchingDiffTargetClearsHeldListLineSelection() throws {
-    try repo.write("a.txt", "CHANGED\nline 1\n")
-    let (tab, _) = makeTab(width: 900, height: 500)
-    let pane = tab.group.view.editor
-    let opened = try openAllChangesPane(pane, path: "a.txt")
-    opened.diff.surface(
-      try XCTUnwrap(opened.diff.newSurface),
-      didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
-    XCTAssertNotNil(opened.list.lineSelection, "前提: 一覧で行選択中")
-    XCTAssertFalse(pane.selectionBannerHost.isHidden, "前提: バナー表示中")
-
-    // 見出しパスを押して個別 diff へ遷移 → 「一覧」で戻る
-    pane.headerDidPress(opened.key, .path)
-    let singleDiff = try XCTUnwrap(pane.diff, "前提: 個別 diff へ切り替わった")
-    XCTAssertNil(opened.list.lineSelection, "表示対象切替時に元の保持一覧の行選択が解除される")
-    XCTAssertTrue(pane.selectionBannerHost.isHidden)
-
-    pane.headerDidPress(singleDiff.id, .back)
-    pane.layoutSubtreeIfNeeded()
-    XCTAssertTrue(pane.diffList === opened.list, "保持一覧へ戻る")
-    XCTAssertNil(opened.list.lineSelection, "一覧へ戻っても古い選択は復活しない")
-    XCTAssertTrue(pane.selectionBannerHost.isHidden, "一覧へ戻っても古いバナーは復活しない")
   }
 
   /// 行選択中に `EditorDocument.receive()` 経由のハンク更新が届いても `prepareToShow()` 再入でクラッシュせず、

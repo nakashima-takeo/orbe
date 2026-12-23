@@ -8,7 +8,7 @@ import XCTest
 /// PR のコミットタブの結合検証——初回先頭コミット自動展開、複数展開・再クリック畳み・個別⇔一覧往復、
 /// マージ注記・空コミット・未 push 札なし。タブ往復・`v`/`c`・レビューポップアップ・⌘P は `+Navigation`、
 /// タブ切替の焦点退避・間引き破棄は `+Focus`、詳細の共有・タブ復帰の同期・`bounds` 回復は `+Recovery`、
-/// PR 切替・force-push・未 fetch 回復は `+Edges`、列から押し出されたコミットと範囲外のコミットは `+Removal`。
+/// PR 切替・未 fetch 回復は `+Edges`、列から押し出されたコミットと範囲外のコミットは `+Removal`。
 @MainActor
 final class PullRequestCommitsPaneTests: OrbeTestCase {
   @MainActor

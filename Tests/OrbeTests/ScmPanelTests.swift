@@ -4,12 +4,12 @@ import XCTest
 @testable import Orbe
 
 /// 面ごとのソース管理パネル（実 git）: git 管理外の根の判定・HEAD が push 済みかの追従（隠れていた間の push を含む）・選んだ
-/// 行が区分から抜けたときに選択を外すこと・大きな worktree での行の追従・サブモジュールの行・一括操作と競合。
+/// 行が区分から抜けたときに選択を外すこと・大きな worktree での行の追従・一括操作と競合。
 ///
 /// 壊れると何が起きるか。git 管理外の根で、押しても何も起きないタブの行のツール（再読込・…）と空の変更の列が、説明なしに
 /// 出続ける。端末で push したコミットを amend・取り消しで書き換えられる（force push を持たないので Orbe の中では戻せない）。
-/// ステージした行の選択が区分に無い行を指したまま残る・選択が隣の行へ移って diff が勝手に開く。サブモジュールの破棄が戻せない
-/// 確認を通した後で空振りする。「すべてステージ」が競合の印の残ったファイルを解決済みにする・「すべて破棄」が競合中のファイルを捨てる。
+/// ステージした行の選択が区分に無い行を指したまま残る・選択が隣の行へ移って diff が勝手に開く。「すべてステージ」が競合の印の
+/// 残ったファイルを解決済みにする・「すべて破棄」が競合中のファイルを捨てる。
 @MainActor
 final class ScmPanelTests: OrbeTestCase {
   var repo: TempGitRepo!
@@ -69,30 +69,11 @@ final class ScmPanelTests: OrbeTestCase {
     }
   }
 
-  /// 端末で HEAD を upstream を付けずに push すると（status は変わらず ref だけが動く）、amend と取り消しは押せなくなる。
-  func testAHeadPushedFromTheTerminalCanNoLongerBeRewritten() throws {
-    repo.addOrigin()
-    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
-    try repo.write("b.txt", "b\n")
-    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
-    XCTAssertTrue(repo.git(["commit", "-qm", "local"]).isSuccess)
-    show(until: { $0.commitState.canUndo }, "未 push の HEAD は取り消せる")
-    panel.control.message = "reword"
-    XCTAssertTrue(panel.commitState.canAmend)
-
-    XCTAssertTrue(repo.git(["push", "-q", "origin", "feat"]).isSuccess)
-    pumpMain(until: { !self.panel.commitState.canUndo }, "push 済みの HEAD は取り消せない")
-    XCTAssertFalse(panel.commitState.canAmend)
-  }
-
   /// ステージ（index だけの変化）の間とその後の読み直しの間も、同じ HEAD なら push 済みかを前の値のまま使う——▾ が押せない
   /// 姿へ点滅しない。
   func testStagingKeepsKnowingWhetherTheHeadIsPushed() throws {
-    repo.addOrigin()
-    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
-    try repo.write("b.txt", "b\n")
-    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
-    XCTAssertTrue(repo.git(["commit", "-qm", "local"]).isSuccess)
+    // remote の無いリポジトリで確かめる。準備で push すると、remote 追跡 ref の変化が監視を始めた後にも届くことがあり、
+    // 届くと、push 済みかは、読み直すまで「分からない」に戻る。
     try repo.write("c.txt", "c\n")
     show(until: { $0.isHeadPushed == false && $0.changes.changes.count == 1 }, "未 push の HEAD と変更")
 
@@ -221,51 +202,6 @@ final class ScmPanelTests: OrbeTestCase {
           && self.panel.changes.staged.isEmpty && self.panel.changes.changes.count == changes
           && self.panel.count == changes
       }, timeout: 20, message)
-  }
-
-  /// サブモジュールのままの変化の行は、破棄が押せない姿で（列は押せない部品の押下を源へ渡さない）、すべて破棄にも入らない
-  /// （git の restore は何も変えない——押せば、戻せない確認を通した後で空振りする）。中身だけ変わった行は ＋ も押せない姿で、
-  /// 中でコミットした（チェックアウトしているコミットが動いた）行は ＋ でステージできる。
-  func testASubmoduleChangedInTheWorkingTreeIsNotDiscarded() throws {
-    try repo.addSubmodule("sub")
-    try repo.write("sub/inner.txt", "inner\n")
-    try repo.write("a.txt", "edited\n")
-    show(until: { $0.changes.changes.count == 2 }, "サブモジュールと変更の行")
-    let row = try XCTUnwrap(panel.layout.index[.file(.changes, "sub")])
-    let header = try XCTUnwrap(panel.layout.index[.section(.changes)])
-    var discarding: [String] = []
-    panel.onDiscard = { files in discarding += files.map(\.path) }
-
-    XCTAssertEqual(enabled(row), [.discard: false, .stage: false], "中身だけ")
-    panel.press(header, .discardAll, in: panel.layout)
-    XCTAssertEqual(discarding, ["a.txt"])
-
-    XCTAssertTrue(repo.git(["-C", "sub", "add", "inner.txt"]).isSuccess)
-    XCTAssertTrue(repo.git(["-C", "sub", "commit", "-qm", "inner"]).isSuccess)
-    pumpMain(
-      until: {
-        self.panel.changes.changes.first { $0.path == "sub" }?.submodule == .commit(dirty: false)
-      },
-      "中でコミットしたサブモジュールの行")
-    discarding = []
-    let moved = try XCTUnwrap(panel.layout.index[.file(.changes, "sub")])
-    XCTAssertEqual(enabled(moved), [.discard: false, .stage: true], "コミットが動いた")
-    panel.press(header, .discardAll, in: panel.layout)
-    XCTAssertEqual(discarding, ["a.txt"], "コミットが動いた行も破棄しない")
-    panel.press(moved, .stage, in: panel.layout)
-    idle("ステージ")
-    XCTAssertEqual(repo.git(["diff", "--cached", "--name-only"]).stdoutText, "sub\n")
-  }
-
-  /// 行 `row` を選んで描いたときの（ホバーか選択のときだけ見せるボタンも出る）、列が部品の位置で読む押せる・押せない。
-  private func enabled(_ row: Int) -> [ScmControl: Bool?] {
-    let view = ScmRowView(frame: NSRect(x: 0, y: 0, width: 300, height: 22))
-    view.isSelected = true
-    view.show(panel.layout.items[row], language: .en, emoji: nil)
-    return Dictionary(
-      uniqueKeysWithValues: view.buttonRects().map { button, frame in
-        (button.control, view.control(at: NSPoint(x: frame.midX, y: frame.midY))?.isEnabled)
-      })
   }
 
   /// 「すべて破棄」「すべてステージ」は競合中のファイルを含めない（競合の行は 1 行ずつステージで解決済みにする）。

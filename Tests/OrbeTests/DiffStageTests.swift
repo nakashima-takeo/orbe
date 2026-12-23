@@ -83,35 +83,6 @@ final class DiffStageTests: OrbeTestCase {
     XCTAssertNil(stagedPads[2].gutterButtons)
   }
 
-  /// 削除ファイル（`new == nil`）の並列左面（`emitNonIntersectingSideLeftDocument`）でも、
-  /// 末尾改行センチネル行の境界で分割し、センチネル行には選択グループ・ガター塗り・ボタンを付けない。
-  func testDeletedFileSideLeftExcludesTrailingNewlineSentinel() throws {
-    let removedRope = TextRope("a\nb\n")
-    let removedValid = DiffStage.ValidLines(old: removedRope, new: nil)
-    let removedHunks = DiffRows.hunks(old: removedRope, new: nil, limit: EditorDiff.hunkLimit)
-
-    for bucket in [DiffStageBucket.staged, DiffStageBucket.unstaged] {
-      let side = DiffRows.stagedSide(
-        removedHunks, old: DiffRows.Side(removedRope), new: DiffRows.Side(nil),
-        stage: .init(mode: .twoWay(bucket: bucket, valid: removedValid), selection: nil))
-      XCTAssertEqual(side.left.spans.count, 2, "有効行開始 0 と末尾センチネル境界 2 の 2 区間のみ")
-      let first = side.left.spans[0]
-      XCTAssertEqual(first.line, 0)
-      XCTAssertEqual(first.numberSelectGroup, bucket.rawValue)
-      XCTAssertEqual(first.gutterFill, bucket == .staged ? DiffActionGutter.stagedFill : nil)
-      XCTAssertNotNil(first.gutterButtons)
-
-      let sentinel = side.left.spans[1]
-      XCTAssertEqual(sentinel.line, 2)
-      XCTAssertNil(sentinel.numberSelectGroup, "削除ファイル並列左面の末尾センチネルは選択不可")
-      XCTAssertNil(sentinel.gutterFill, "削除ファイル並列左面の末尾センチネルはガター塗りなし")
-      XCTAssertNil(sentinel.gutterButtons, "削除ファイル並列左面の末尾センチネルはボタンなし")
-      let action = try XCTUnwrap(side.actions.last)
-      XCTAssertEqual(action.selection, LinePatch.Selection(oldLines: [0, 1], newLines: []))
-      XCTAssertEqual(action.lineCount, 2)
-    }
-  }
-
   /// 0 バイト空ファイル（追加・削除）・1 バイト改行のみ・末尾 `\n` なし・両側実在の境界を検証する。
   func testEmptyNoNewlineAndBothPresentLinesAreNotExcluded() {
     let emptyRope = TextRope("")

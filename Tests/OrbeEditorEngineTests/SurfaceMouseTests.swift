@@ -69,7 +69,9 @@ final class SurfaceMouseTests: EngineTestCase {
     XCTAssertEqual(opened.surface.selectedRange, lines, "印の列は何もしない")
   }
 
-  /// ⌘だけのクリックは URL を離したときに面の取引の外で開き、動かして離せば開かない（その間は選択も伸びない）。
+  /// ⌘だけのクリックは URL を離したときに面の取引の外で開き、動かして離せば開かない（その間は選択も伸びない）。動きが
+  /// 小さくても、離した所が URL の外なら開かない。URL の外の ⌘クリックはキャレットを置き、⌘⇧クリックは URL の上でも選択を
+  /// 伸ばす。
   func testCommandClickOpensALinkOnRelease() throws {
     let opened = try open("see https://example.com/a and file:///tmp/a.txt#L10 now\n")
     _ = host(opened)
@@ -100,9 +102,22 @@ final class SurfaceMouseTests: EngineTestCase {
     try mouse(opened, .leftMouseUp, at: point(opened, row: 0, column: 20), flags: .command)
     XCTAssertEqual(host.links.count, 2, "動かして離せば開かない")
     XCTAssertEqual(opened.surface.selectedRange.length, 0, "その間は選択が伸びない")
+
+    let edge = point(opened, row: 0, column: 24.5)  // URL の最後の字の右寄り
+    try mouse(opened, .leftMouseDown, at: edge, flags: .command)
+    try mouse(opened, .leftMouseUp, at: CGPoint(x: edge.x + 2, y: edge.y), flags: .command)
+    XCTAssertEqual(host.links.count, 2, "動きが 2pt でも URL の外で離せば開かない")
+
     try click(opened, row: 0, column: 10)
     XCTAssertEqual(host.links.count, 2, "素のクリックはキャレットを置くだけ")
     XCTAssertEqual(opened.surface.caretLocation, 10)
+    try click(opened, row: 0, column: 1, flags: .command)
+    XCTAssertEqual(host.links.count, 2, "URL の外の ⌘クリックは開かない")
+    XCTAssertEqual(opened.surface.caretLocation, 1, "URL の外の ⌘クリックはキャレットを置く")
+    try click(opened, row: 0, column: 10, flags: [.command, .shift])
+    XCTAssertEqual(host.links.count, 2, "⌘⇧クリックは URL の上でも開かない")
+    XCTAssertEqual(
+      opened.surface.selectedRange, NSRange(location: 1, length: 9), "⌘⇧クリックは選択を伸ばす")
   }
 
   /// 右から左の字を含む行でも、押した字の見た目の位置にキャレットが置かれる（ヘブライ語・アラビア語・混在の行）。右から
