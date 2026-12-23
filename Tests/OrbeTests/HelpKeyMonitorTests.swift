@@ -4,7 +4,7 @@ import XCTest
 @testable import Orbe
 
 /// ヘルプのキーボード可視化のイベント解決（NSEvent → キー id / 修飾同期）を固定する。
-/// 特に「⌘ 解放で非修飾キーの残留を全クリア」（macOS は ⌘ 押下中の他キー keyUp を配らない）が要。
+/// 特に「修飾キーが変わったら非修飾キーを落とす」（残すと、打鍵が無くても別の行に一致する）が要。
 final class HelpKeyMonitorTests: OrbeTestCase {
   private func key(
     _ chars: String, type: NSEvent.EventType = .keyDown,
@@ -114,5 +114,16 @@ final class HelpKeyMonitorTests: OrbeTestCase {
     let pressed: Set<String> = ["cmd", "shift", "t"]
     let released = HelpKeyMonitor.syncingModifiers(pressed, with: flags(.shift, raw: 0x0002))
     XCTAssertEqual(released, ["shift"])
+  }
+
+  /// 修飾キーを押す・離すだけでは、押したままのキーと組み合わさらない。組み合わさると、打鍵が無くても ⌃O や ⌘↑ の行に
+  /// 一致し、該当行を見せるために検索語と絞り込みが消える。
+  func testModifierChangeDropsHeldKeys() {
+    XCTAssertEqual(
+      HelpKeyMonitor.syncingModifiers(["o"], with: flags(.control, raw: 0x0001)), ["ctrl"],
+      "o を離す前に ⌃ を押す")
+    XCTAssertEqual(
+      HelpKeyMonitor.syncingModifiers(["cmd", "opt", "ud"], with: flags(.command, raw: 0x0008)),
+      ["cmd"], "⌘⌥↑ の ⌥ を先に離す")
   }
 }
