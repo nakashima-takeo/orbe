@@ -18,6 +18,35 @@ final class RenderedFindTests: OrbeTestCase {
     field.onNeedleChange?(needle)
   }
 
+  /// 欄 `field` の件数が、`total` 件のうちの `selected` 件目になるまで待つ。
+  private func wait(
+    _ field: SearchBarModel, for selected: Int?, of total: Int, _ message: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    pumpMain(
+      until: { field.matchSelected == selected && field.matchTotal == total },
+      "\(message): \(String(describing: field.matchSelected)) / \(String(describing: field.matchTotal))",
+      file: file, line: line)
+  }
+
+  /// 整形表示の `index` 番目の字の列 `word` を、人の選択と同じく字の上で選び、届くまで待つ。
+  private func select(_ word: String, at index: Int = 0, in hosted: HostedRendered) throws {
+    XCTAssertTrue(hosted.window.makeFirstResponder(hosted.view.responder))
+    try hosted.view.run(
+      """
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let rest = index;
+      while (walker.nextNode()) {
+        const at = walker.currentNode.data.indexOf(word);
+        if (at < 0 || rest-- > 0) continue;
+        getSelection().setBaseAndExtent(
+          walker.currentNode, at, walker.currentNode, at + word.length);
+        return;
+      }
+      """, ["word": word, "index": index])
+    pumpMain(until: { hosted.pane.rendered?.selectedText == word }, "選んだ字が届く")
+  }
+
   func testFindCountsVisibleTextStepsAroundAndShowsTheMatch() throws {
     let filler = (1...60).map { "段落 \($0)\n" }.joined(separator: "\n")
     let hosted = try hostRendered()
@@ -45,31 +74,74 @@ final class RenderedFindTests: OrbeTestCase {
         """))
     pane.showSearch()
     let field = try XCTUnwrap(pane.findField.model)
-    func waits(_ selected: Int, of total: Int, _ message: String) {
-      pumpMain(
-        until: { field.matchSelected == selected && field.matchTotal == total },
-        "\(message): \(String(describing: field.matchSelected)) / \(String(describing: field.matchTotal))"
-      )
-    }
 
     type("needle", into: field)
-    waits(1, of: 3, "大文字小文字を区別せず、装飾をまたぐ字を続いた字として数える")
+    wait(field, for: 1, of: 3, "大文字小文字を区別せず、装飾をまたぐ字を続いた字として数える")
     field.onNext?()
-    waits(2, of: 3, "次の一致")
+    wait(field, for: 2, of: 3, "次の一致")
     field.onNext?()
-    waits(3, of: 3, "次の一致")
+    wait(field, for: 3, of: 3, "次の一致")
     try view.wait(
       until: """
         const rect = [...document.querySelectorAll("p")].at(-1).getBoundingClientRect();
         return rect.top >= 0 && rect.bottom <= innerHeight;
         """, "見えていない一致は画面に入る")
     field.onNext?()
-    waits(1, of: 3, "末尾の次は先頭")
+    wait(field, for: 1, of: 3, "末尾の次は先頭")
     field.onPrev?()
-    waits(3, of: 3, "先頭の前は末尾")
+    wait(field, for: 3, of: 3, "先頭の前は末尾")
 
     try view.run("document.querySelector('summary').click()")
-    waits(4, of: 4, "開いた折りたたみの中は数える")
+    wait(field, for: 4, of: 4, "開いた折りたたみの中は数える")
+  }
+
+  /// 読めない画像の代わりに出た字も、見えている字として数える。
+  func testFindCountsTheAlternativeTextOfAnUnreadableImage() throws {
+    let hosted = try hostRendered()
+    try hosted.show(try caseFile("a.md", "本文\n"))
+    hosted.pane.showSearch()
+    let field = try XCTUnwrap(hosted.pane.findField.model)
+    type("needle", into: field)
+    wait(field, for: nil, of: 0, "前提: 一致なし")
+    try hosted.show(try caseFile("b.md", "![needle](none.png)\n"))
+    wait(field, for: nil, of: 1, "画像の代わりに出た字を数える")
+  }
+
+  /// 現在の一致は、最後に送った一致か、選んで ⌘F を押した一致。折りたたみを開いて数え直しても、ほかの一致へ移らない。
+  func testTheCurrentMatchIsTheOneLastSteppedToOrSelected() throws {
+    let hosted = try hostRendered()
+    let (pane, view) = (hosted.pane, hosted.view)
+    try hosted.show(
+      try caseFile(
+        "a.md",
+        """
+        needle 一
+
+        needle 二
+
+        needle 三
+
+        <details><summary>折りたたみ</summary>
+
+        needle 四
+
+        </details>
+        """))
+    try select("needle", in: hosted)
+    pane.showSearch()
+    let field = try XCTUnwrap(pane.findField.model)
+    wait(field, for: 1, of: 3, "選んだ字の一致")
+    field.onNext?()
+    field.onNext?()
+    wait(field, for: 3, of: 3, "2 つ先の一致")
+    try view.run("document.querySelector('summary').click()")
+    wait(field, for: 3, of: 4, "折りたたみを開いても、送った一致のまま")
+    field.onPrev?()
+    field.onPrev?()
+    wait(field, for: 1, of: 4, "2 つ前の一致")
+    try select("needle", at: 2, in: hosted)
+    pane.showSearch()
+    wait(field, for: 3, of: 4, "選び直した字の一致")
   }
 
   // MARK: - 読んでいる所と検索
@@ -92,9 +164,7 @@ final class RenderedFindTests: OrbeTestCase {
     hosted.pane.showSearch()
     let field = try XCTUnwrap(hosted.pane.findField.model)
     type("needle", into: field)
-    pumpMain(
-      until: { field.matchSelected == 2 && field.matchTotal == 3 },
-      "画面の上端以降の最初の一致: \(String(describing: field.matchSelected))")
+    wait(field, for: 2, of: 3, "画面の上端以降の最初の一致")
   }
 
   /// 欄を出したまま見せ方を替えると、欄は残り、替わった先の一致を数え直す。画面は動かない。
@@ -109,6 +179,7 @@ final class RenderedFindTests: OrbeTestCase {
     try hosted.scroll(to: "語0050")
 
     hosted.setForm(.code)
+    XCTAssertEqual(field.matchTotal, 3, "数え直すまでは前の件数のまま（「一致なし」を出さない）")
     pumpMain(until: { field.matchTotal == 4 }, "コード表示では、リンクの行き先も数える")
     XCTAssertTrue(pane.findField.model === field, "欄は残る")
     let rows = try XCTUnwrap(
@@ -116,23 +187,25 @@ final class RenderedFindTests: OrbeTestCase {
     XCTAssertEqual(rows, 0, accuracy: 2, "コード表示へ替えても画面は動かない")
 
     pane.shell.setForm(.rendered)
-    XCTAssertEqual(field.matchTotal, 4, "数え直すまでは前の件数のまま（「一致なし」を出さない）")
+    XCTAssertEqual(field.matchTotal, 4, "戻すときも、数え直すまでは前の件数のまま")
     hosted.waitShown()
     pumpMain(until: { field.matchTotal == 3 }, "整形表示の件数に戻る")
     let top = try XCTUnwrap(try view.top(of: "語0050"))
     XCTAssertEqual(top / (try view.lineHeight()), 0, accuracy: 2, "整形表示へ戻しても画面は動かない")
   }
 
-  /// 選んだ字は、⌘⇧F と ⌘F の検索語になる。⌘⇧F を先に見るのは、⌘F で焦点が欄へ移ると、検索語の出どころが欄に替わるため。
+  /// 選んだ字は、⌘⇧F と ⌘F の検索語になり、全角の空白を含んでいても見つかる。⌘⇧F を先に見るのは、⌘F で焦点が欄へ移ると、
+  /// 検索語の出どころが欄に替わるため。
   func testTheSelectedTextBecomesTheNeedle() throws {
     let hosted = try hostRendered()
-    let (pane, view) = (hosted.pane, hosted.view)
-    try hosted.show(try caseFile("a.md", "前の **選ぶ字** の後ろ\n"))
-    XCTAssertTrue(hosted.window.makeFirstResponder(view.responder))
+    let pane = hosted.pane
+    try hosted.show(try caseFile("a.md", "前の **図1\u{3000}概要** の後ろ\n"))
 
-    try view.run("getSelection().selectAllChildren(document.querySelector('strong'))")
-    pumpMain(until: { pane.projectSearchSeed() == "選ぶ字" }, "⌘⇧F の検索語になる")
+    try select("図1\u{3000}概要", in: hosted)
+    XCTAssertEqual(pane.projectSearchSeed(), "図1\u{3000}概要", "⌘⇧F の検索語になる")
     pane.showSearch()
-    XCTAssertEqual(pane.findField.model?.needle, "選ぶ字", "⌘F の検索語になる")
+    let field = try XCTUnwrap(pane.findField.model)
+    XCTAssertEqual(field.needle, "図1\u{3000}概要", "⌘F の検索語になる")
+    wait(field, for: 1, of: 1, "選んだ字が見つかる")
   }
 }

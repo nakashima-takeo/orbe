@@ -49,6 +49,39 @@ extension EditorLinkHoverTests {
     XCTAssertTrue(hosted.session.activeDocument === document, "今の文書は替わらない")
   }
 
+  /// プレビューに出るのは、見えている字ではなく行き先。web は正規化した URL なので、似た字で綴った偽の host を見分けられる。
+  /// 相対の行き先と見出しは、書かれた字で読める。リンクから外れると消える。
+  func testRenderedLinkHoverShowsWhereTheLinkGoes() throws {
+    let links = [
+      ("[https://example.com/shown](https://example.com/actual)", "https://example.com/actual"),
+      ("<a href=\"https://\u{0430}pple.com/\">https://apple.com/</a>", "https://xn--pple-43d.com/"),
+      ("[見せ方](rendered.md#見せ方)", "rendered.md#見せ方"),
+      ("[見出し](#見出し)", "#見出し"),
+    ]
+    let hosted = try hostRendered()
+    try hosted.show(
+      try caseFile("a.md", links.map(\.0).joined(separator: "\n\n") + "\n\nリンクの無い段落\n"))
+    func point(atParagraph index: Int) throws {
+      try hosted.view.run(
+        """
+        const paragraph = document.querySelectorAll("p")[index];
+        const element = paragraph.querySelector("a") ?? paragraph;
+        const box = element.getBoundingClientRect();
+        element.dispatchEvent(new MouseEvent("mouseover", {
+          bubbles: true, clientX: box.left + 4, clientY: box.top + 4,
+        }));
+        """, ["index": index])
+    }
+    for (index, (link, destination)) in links.enumerated() {
+      try point(atParagraph: index)
+      pumpMain(
+        until: { visibleHoverText(hosted.pane) == destination },
+        "\(link): \(String(describing: visibleHoverText(hosted.pane)))")
+    }
+    try point(atParagraph: links.count)
+    pumpMain(until: { visibleHoverText(hosted.pane) == nil }, "リンクから外れると消える")
+  }
+
   /// 見出しの名前は GitHub と同じ規則（小文字にし、記号を除き、空白を `-` に替え、同じ名前には番号を付ける）。
   func testRenderedRelativeLinksOpenTheWorktreeDocumentAtTheHeading() throws {
     let repo = try TempGitRepo(name: "rendered-links")
@@ -94,17 +127,26 @@ extension EditorLinkHoverTests {
       "作業ツリーのルートから辿る")
   }
 
+  /// 名前に残るのは、文字・数字・空白・`-`・絵文字をつなぐ見えない字だけで、画像は字を持たない。
   func testRenderedHeadingLinksMoveWithinTheDocument() throws {
     let filler = (1...40).map { "段落 \($0)\n" }.joined(separator: "\n")
-    let url = try caseFile(
-      "a.md",
-      "[下へ](#読む-所-1)\n\n## 読む 所\n\n\(filler)\n## 読む 所\n\n着いた所\n\n\(filler)")
+    let headings = [
+      ("読む 所", "読む-所-1"), ("① 概要", "-概要"), ("👨\u{200D}💻 開発", "\u{200D}-開発"),
+      ("導入 ![図](missing.png)", "導入-"),
+    ]
+    let links = headings.enumerated().map { "[リンク \($0)](#\($1.1))\n" }
+    let sections = headings.enumerated().map { "## \($1.0)\n\n着いた所 \($0)\n\n\(filler)" }
     let hosted = try hostRendered()
-    let document = try hosted.show(url)
-    try hosted.press(link: "下へ")
-    try hosted.view.wait(until: "return document.scrollingElement.scrollTop > 0", "見出しへ動く")
-    let top = try XCTUnwrap(hosted.view.top(of: "着いた所"))
-    XCTAssertTrue((0...100).contains(top), "見出しが上端に来る: 本文の始まりは \(top)")
+    let document = try hosted.show(
+      try caseFile(
+        "a.md", (links + ["## 読む 所\n\n\(filler)"] + sections).joined(separator: "\n")))
+    for (index, (heading, _)) in headings.enumerated() {
+      try hosted.press(link: "リンク \(index)")
+      let isAtTop = try waitUntil(10) {
+        (0...100).contains(try XCTUnwrap(hosted.view.top(of: "着いた所 \(index)")))
+      }
+      XCTAssertTrue(isAtTop, "「\(heading)」が上端に来る")
+    }
     XCTAssertTrue(hosted.session.activeDocument === document)
   }
 }

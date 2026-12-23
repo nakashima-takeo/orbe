@@ -7,10 +7,10 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 整形表示とエディター面の結び付き——行を指す入口とコード表示、キーと焦点、描画の子プロセスの終了。
+/// 整形表示とエディター面の結び付き——行を指す入口とコード表示、開いている間の変更、キーと焦点、描画の子プロセスの終了。
 ///
-/// 壊れると何が起きるか。検索結果やエラーの行番号を押しても、指した行が見えない。Markdown を読んでいる間だけ ⌘F・⌘S・Esc が
-/// 効かない。描画の子プロセスが落ちると、読んでいた文書が白いまま戻らない。
+/// 壊れると何が起きるか。検索結果やエラーの行番号を押しても、指した行が見えない。新しい文章に古い図が付いたまま残る。Markdown を
+/// 読んでいる間だけ ⌘F・⌘S・Esc が効かない。描画の子プロセスが落ちると、読んでいた文書が白いまま戻らない。
 @MainActor
 final class RenderedPaneTests: OrbeTestCase {
   private static func numbered(_ count: Int) -> String {
@@ -64,7 +64,58 @@ final class RenderedPaneTests: OrbeTestCase {
     XCTAssertTrue(window.firstResponder === document.surface.placeView, "すぐに書ける")
   }
 
+  // MARK: - 開いている間の変更
+
+  /// 同じ見た目の Markdown と HTML を入れ替えても、整形表示のまま新しい本文が出る。
+  func testReplacingMarkdownWithTheSameLookingHTMLKeepsTheRenderedForm() throws {
+    let hosted = try hostRendered()
+    let document = try hosted.show(try caseFile("a.md", "## 背景\n\n後ろの段落\n"))
+    document.surface.selectedRange = NSRange(location: 0, length: 5)
+    document.surface.placeView.perform(
+      #selector(NSResponder.insertText(_:)), with: "<h2>背景</h2>\n\n足した段落")
+    try hosted.view.waitVisible("足した段落")
+    XCTAssertEqual(hosted.session.form(of: document.url), .rendered)
+  }
+
+  func testAChangedImageIsReloadedWithoutReloadingTheOthers() throws {
+    let repo = try TempGitRepo(name: "rendered-pane")
+    for name in ["changed.png", "kept.png"] {
+      try pngImage(side: 2).write(to: repo.url(name))
+    }
+    try repo.write("a.md", "![変わる図](changed.png)\n\n![変わらない図](kept.png)\n")
+    let hosted = try hostRendered(root: repo.root)
+    let view = hosted.view
+    try hosted.show(repo.url("a.md"))
+    let widths = "return JSON.stringify([...document.images].map((image) => image.naturalWidth))"
+    XCTAssertTrue(try waitUntil(10) { try view.run(widths) as? String == "[2,2]" }, "前提: 図が出る")
+    let kept = try XCTUnwrap(try view.run("return document.images[1].src") as? String)
+
+    try pngImage(side: 4).write(to: repo.url("changed.png"))
+    XCTAssertTrue(
+      try waitUntil(10) { try view.run(widths) as? String == "[4,2]" }, "変わった図が新しくなる")
+    XCTAssertEqual(try view.run("return document.images[1].src") as? String, kept, "ほかの図は読み直さない")
+  }
+
   // MARK: - キーと焦点
+
+  private func findFieldHasFocus(_ hosted: HostedRendered) -> Bool {
+    (hosted.window.firstResponder as? NSView)?.isDescendant(of: hosted.pane.barHost) == true
+      && hosted.pane.findField.isFocused
+  }
+
+  /// 欄に焦点を置いたまま見せ方を替えても、焦点は欄に残る。本体へ移ると、次の一致のつもりの Enter が文書に改行を入れる。
+  func testChangingTheFormLeavesTheFocusInTheFindField() throws {
+    let hosted = try hostRendered()
+    try hosted.show(try caseFile("a.md", Self.numbered(20)))
+    hosted.pane.showSearch()
+    pumpMain(until: { findFieldHasFocus(hosted) }, "前提: 欄に焦点")
+    for form in [DocumentForm.code, .rendered] {
+      hosted.setForm(form)
+      flush(hosted.window)
+      XCTAssertTrue(
+        findFieldHasFocus(hosted), "\(form): \(String(describing: hosted.window.firstResponder))")
+    }
+  }
 
   func testFindOpensByKeyAndEscapeReturnsTheFocusToTheRenderedBody() throws {
     let hosted = try hostRendered()
@@ -73,9 +124,7 @@ final class RenderedPaneTests: OrbeTestCase {
     XCTAssertTrue(window.makeFirstResponder(view.responder))
     func openFind() {
       XCTAssertTrue(window.performKeyEquivalent(with: .key("f")), "⌘F は Orbe に届く")
-      pumpMain(
-        until: { (window.firstResponder as? NSView)?.isDescendant(of: pane.barHost) == true },
-        "欄に焦点")
+      pumpMain(until: { findFieldHasFocus(hosted) }, "欄に焦点")
     }
 
     openFind()
