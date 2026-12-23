@@ -9,7 +9,7 @@ public struct JobStep: Equatable, Sendable {
   public let on: CompletionCondition
   public let when: JobExpression?
   public let resources: Set<String>
-  /// 1 回の試行を打ち切るまでの時間。`subjob` では、呼ばれた実行がリソースなどを待つ時間も含めて、終わるまでの全体を数える。
+  /// 定義に書いた、1 回の試行を打ち切るまでの時間。省いたときに効く値は `timeLimitSeconds`。`subjob` では、呼ばれた実行がリソースなどを待つ時間も含めて、終わるまでの全体を数える。
   public let timeoutSeconds: Int?
   /// 失敗しても、実行全体の失敗に数えない。
   public let allowFailure: Bool
@@ -22,6 +22,11 @@ public struct JobStep: Equatable, Sendable {
     case harness(HarnessStep)
     /// `params` は、呼び出すジョブへ渡す値。
     case subjob(job: String, params: [String: ParameterTemplate])
+  }
+
+  /// 1 回の試行を打ち切るまでの時間。nil なら打ち切らない。
+  public var timeLimitSeconds: Int? {
+    if case .command = action { timeoutSeconds ?? 24 * 60 * 60 } else { timeoutSeconds }
   }
 
   static func read(_ fields: FieldReader) -> JobStep? {
