@@ -37,14 +37,14 @@ final class HelpModelTests: OrbeTestCase {
   /// 絞り込み・カテゴリはそのまま残る。
   func testUnmodifiedPressKeepsTheSearch() {
     let m = model()
-    m.category = .group(.helpCatTerminal)
+    m.category = .group(.helpCatViewEdit)
     m.query = "タブ"
     m.pressed = ["return"]
     m.syncPressedMatch(l10n)
     XCTAssertTrue(m.pressedRowIDs.isEmpty, "↵ 単独は ↵ の行にも一致させない")
     XCTAssertNil(m.revealRowID)
     XCTAssertEqual(m.query, "タブ")
-    XCTAssertEqual(m.category, .group(.helpCatTerminal))
+    XCTAssertEqual(m.category, .group(.helpCatViewEdit))
   }
 
   /// 左右修飾キー（rcmd/rshift/ropt）は combo 語彙へ正規化して一致する。
@@ -65,10 +65,10 @@ final class HelpModelTests: OrbeTestCase {
     XCTAssertEqual(
       m.pressedRowIDs,
       [
-        "\(L10nKey.helpCatTerminal.rawValue)/⌘↑",
-        "\(L10nKey.helpCatTerminal.rawValue)/⌘↓",
+        "\(L10nKey.helpCatViewEdit.rawValue)/⌘↑",
+        "\(L10nKey.helpCatViewEdit.rawValue)/⌘↓",
       ])
-    XCTAssertEqual(m.revealRowID, "\(L10nKey.helpCatTerminal.rawValue)/⌘↑")
+    XCTAssertEqual(m.revealRowID, "\(L10nKey.helpCatViewEdit.rawValue)/⌘↑")
   }
 
   /// トップビューに無い combo（⌘R）は「すべて」一覧へ自動遷移して見せる。
