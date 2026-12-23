@@ -266,7 +266,7 @@ const OrbeView = (() => {
     ({ target }) => {
       if (target.localName !== "img") return;
       const image = target.closest("picture") ?? target;
-      const alternative = OrbeRebuild.alternative(target.alt, target.dataset.file);
+      const alternative = OrbeRebuild.alternative(target.alt, target.dataset.destination);
       failed.set(alternative, image);
       swap(image, alternative);
     },

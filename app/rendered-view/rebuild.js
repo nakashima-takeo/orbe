@@ -79,6 +79,10 @@ const OrbeRebuild = (() => {
     return found;
   }
 
+  // チェックリストの箱か。
+  const isCheckbox = (element) =>
+    element?.localName === "input" && element.getAttribute("type") === "checkbox";
+
   // `parent` の直下に書かれた HTML を要素に替える。Markdown から作った要素は印に替えて一緒に読むので、書かれた HTML に
   // 飲み込まれない。後ろを飲み込む HTML と、残さない要素の対の無いタグは、書かれた字のまま出す。
   function expand(parent) {
@@ -89,7 +93,8 @@ const OrbeRebuild = (() => {
       const name = /^\s*<\/?([a-z][^\s/>]*)(?=[\s/>])[^<]*>\s*$/i.exec(source)?.[1].toLowerCase();
       const isPaired = name && !alone.has(index);
       const { end } = read(isPaired ? `${source}</${name}>` : source);
-      return !end || (name && !isPaired && !ALLOWED.has(name) && !end.previousElementSibling);
+      const isRemoved = name && !ALLOWED.has(name) && !isCheckbox(end?.previousElementSibling);
+      return !end || (isRemoved && !isPaired);
     };
     const { content, end } = read(
       nodes
@@ -140,10 +145,12 @@ const OrbeRebuild = (() => {
     return null;
   }
 
-  // 書かれた行き先のファイル名（`data:` の行き先は空）。
-  function fileName(source) {
-    if (/^\s*data:/i.test(source)) return "";
-    const name = source.trim().split(/[?#]/)[0].split(/[\\/]/).pop();
+  // 書かれた行き先を示す字——ファイル名、無ければ行き先そのもの。`data:` は、中身を出さず種類まで。
+  function label(source) {
+    const destination = source.trim();
+    const [data] = /^data:[^;,]*/i.exec(destination) ?? [];
+    if (data) return data;
+    const name = destination.split(/[?#]/)[0].split(/[\\/]/).pop() || destination;
     try {
       return decodeURIComponent(name);
     } catch {
@@ -151,11 +158,11 @@ const OrbeRebuild = (() => {
     }
   }
 
-  // 出せない画像の代わりに置く、代替テキスト（空なら、ファイル名 `file`）。
-  function alternative(text, file) {
+  // 出せない画像の代わりに置く、代替テキスト（空なら、行き先を示す字 `destination`）。
+  function alternative(text, destination) {
     const span = workshop.createElement("span");
     span.className = "alternative";
-    span.textContent = text.trim() === "" ? file : text;
+    span.textContent = text.trim() === "" ? destination : text;
     return span;
   }
 
@@ -189,7 +196,7 @@ const OrbeRebuild = (() => {
       }
       if (node.nodeType !== Node.ELEMENT_NODE) return;
       const name = node.localName;
-      if (name === "input" && node.getAttribute("type") === "checkbox") {
+      if (isCheckbox(node)) {
         into.append(this.checkbox(node));
       } else if (name === "img") {
         into.append(this.image(node));
@@ -243,15 +250,15 @@ const OrbeRebuild = (() => {
     image(node) {
       const text = node.getAttribute("alt") ?? "";
       const source = node.getAttribute("src") ?? "";
-      const file = fileName(source);
+      const destination = label(source);
       const url =
         imageURL(source, this.number) ??
         firstCandidate(node.getAttribute("srcset") ?? "", this.number);
-      if (!url) return alternative(text, file);
+      if (!url) return alternative(text, destination);
       const made = workshop.createElement("img");
       this.attributes("img", node, made);
       made.alt = text;
-      made.dataset.file = file;
+      made.dataset.destination = destination;
       made.src = url;
       return made;
     }
