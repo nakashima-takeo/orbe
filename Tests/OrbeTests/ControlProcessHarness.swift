@@ -247,19 +247,19 @@ final class ControlProcess {
   @discardableResult
   func orb(
     _ args: [String], env extra: [String: String] = [:], stdin: String? = nil,
-    file: StaticString = #filePath, line: UInt = #line
+    cwd: String? = nil, file: StaticString = #filePath, line: UInt = #line
   ) -> Outcome {
     Self.run(
-      Self.executable("orbe-cli"), args, env: Self.childEnv(extra), stdin: stdin,
+      Self.executable("orbe-cli"), args, env: Self.childEnv(extra), stdin: stdin, cwd: cwd,
       file: file, line: line)
   }
 
   /// `orb <args> --json` の stdout を JSON オブジェクトとして読む。tab の id は `IdGen` 採番で予測不能なので、テストは
   /// 必ずこの出力から読む（直書きしない）。
   func orbJSON(
-    _ args: [String], file: StaticString = #filePath, line: UInt = #line
+    _ args: [String], cwd: String? = nil, file: StaticString = #filePath, line: UInt = #line
   ) -> [String: Any] {
-    let outcome = orb(args + ["--json"], file: file, line: line)
+    let outcome = orb(args + ["--json"], cwd: cwd, file: file, line: line)
     XCTAssertEqual(
       outcome.status, 0, "orb \(args.joined(separator: " ")) --json が失敗した: \(outcome.stderr)",
       file: file, line: line)
