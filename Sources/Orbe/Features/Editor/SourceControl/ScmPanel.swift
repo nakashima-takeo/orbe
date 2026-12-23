@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// ソース管理パネルの面ごとの状態——根のサービスの観測（status・git の状態）・件数・区分の中身と変更の列の行の組・グラフ・
 /// 未 push のコミット・HEAD が push 済みか・ステージ済みの行数・選んでいるタブ・絞り込みの文字列・選択・変更の列と絞り込みの欄の焦点。worktree の
@@ -38,6 +38,11 @@ final class ScmPanel {
   var isReadingGraph = false
   /// 未 push のコミット（グラフの窓に依らず読む。読めるまでは nil）。変えるのは `ScmPanel+Reads` の読みだけ。
   var unpushed: GitUnpushedCommits?
+  /// 「未 push のコミット」の行の位置（右クリックの当たり）と、メニューを開いている行のコミット。
+  @ObservationIgnored var unpushedRows = SidebarRows(rowHeight: Theme.Layout.editorScmUnpushedRow)
+  var unpushedMenuTarget: String?
+  /// remote の名前と URL（読めるまでは空）。変えるのは `ScmPanel+Reads` の読みだけ。
+  @ObservationIgnored var remotes: [String: String] = [:]
   /// ステージ済みの行数と、それを読んだ時点のステージ済みの中身の鍵（`ScmChanges.stagedKey`）。ステージ済みが空なら nil。
   /// 変えるのは `ScmPanel+Reads` の読みだけ。
   var stagedLines: (key: Int, counts: GitLineCounts)?
@@ -78,6 +83,8 @@ final class ScmPanel {
     { _, _ in }
   /// 破棄の確認を出す（確認が要らなければそのまま破棄する）。
   @ObservationIgnored var onDiscard: ([ScmChanges.File]) -> Void = { _ in }
+  /// 変更の列の行の右クリックのメニュー（nil なら出さない）。
+  @ObservationIgnored var menu: (ScmRowID) -> NSMenu? = { _ in nil }
   /// 欄の変換を確定する（載っている欄が登録する。欄が無い・変換中でなければ何もしない）。確定した字は、返る前に worktree
   /// のメッセージに入る。
   @ObservationIgnored var confirmComposition: () -> Void = {}
@@ -110,6 +117,7 @@ final class ScmPanel {
   @ObservationIgnored var unpushedLimit = ScmPanel.unpushedPage
   @ObservationIgnored var unpushedJob = Job()
   @ObservationIgnored var headJob = Job()
+  @ObservationIgnored var remotesJob = Job()
   @ObservationIgnored var isReadingStagedLines = false
   var headPush: (commit: String, isPushed: Bool)?
   /// remote 追跡 ref が動きうるきっかけの後、その後に始めた読みが終わるまで（前の値を有効なまま残すと、自分の push の

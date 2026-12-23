@@ -6,7 +6,13 @@ extension EditorPaneView {
   func item(
     _ title: L10nKey, isEnabled: Bool = true, _ action: @escaping (EditorPaneView) -> Void
   ) -> ActionMenu.Item {
-    ActionMenu.Item(L10n.string(title, localization.language), isEnabled) { [weak self] in
+    item(titled: L10n.string(title, localization.language), isEnabled: isEnabled, action)
+  }
+
+  func item(
+    titled title: String, isEnabled: Bool = true, _ action: @escaping (EditorPaneView) -> Void
+  ) -> ActionMenu.Item {
+    ActionMenu.Item(title, isEnabled) { [weak self] in
       guard let self else { return }
       action(self)
     }
@@ -16,6 +22,26 @@ extension EditorPaneView {
   func enterReferenceItems(_ reference: FileReference) -> [ActionMenu.Item] {
     guard underlayKind == .terminal else { return [] }
     return [item(.editorMenuEnterReferenceInTerminal) { $0.group?.onEnterReference?(reference) }]
+  }
+
+  /// 端末に参照を入力（`reference` のファイルの実体があるとき）。
+  func enterExistingReferenceItems(_ reference: FileReference) -> [ActionMenu.Item] {
+    Self.exists(reference.url) ? enterReferenceItems(reference) : []
+  }
+
+  /// ファイルを Files の画面で開く（リンクをたどった先が通常のファイルのとき）。`line` は 1 始まり。
+  func openFileItems(_ url: URL, line: Int? = nil) -> [ActionMenu.Item] {
+    openFileItems(url) { $0.open(url, as: .pinned, lines: line.map { .line($0) }) }
+  }
+
+  func openFileItems(_ url: URL, _ open: @escaping (EditorPaneView) -> Void) -> [ActionMenu.Item] {
+    guard Self.isRegularFile(url) else { return [] }
+    return [
+      item(.editorMenuOpenFile) {
+        guard Self.isRegularFile(url) else { return NSSound.beep() }
+        open($0)
+      }
+    ]
   }
 
   /// パスと行番号をコピー。
@@ -89,9 +115,26 @@ extension EditorPaneView {
     }
   }
 
+  /// 今のソース管理パネルに効く項目。選ぶまでに根が変わっていれば拒否する（同じリポジトリの別の worktree では、同じ
+  /// 相対パスが別のファイルを指す）。
+  func scmItem(titled title: String, _ action: @escaping (EditorPaneView) -> Void)
+    -> ActionMenu.Item
+  {
+    item(titled: title) { [weak scm = self.scm] pane in
+      guard pane.scm === scm else { return NSSound.beep() }
+      action(pane)
+    }
+  }
+
   /// `url` に何か在るか（リンク先の無いシンボリックリンクも在るものとする）。
   private static func exists(_ url: URL) -> Bool {
     (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
+  }
+
+  /// `url` が、リンクをたどった先で通常のファイルか。
+  private static func isRegularFile(_ url: URL) -> Bool {
+    var info = stat()
+    return stat(url.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
   }
 
   /// `url` が、作業フォルダにできるディレクトリか。

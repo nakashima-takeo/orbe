@@ -834,6 +834,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorDiffStageSelectedOther
   case editorDiffUnstageSelectedOne
   case editorDiffUnstageSelectedOther
+  case editorDiffDiscardSelectedOne
+  case editorDiffDiscardSelectedOther
   case editorDiffClearSelection
 
   // MARK: - Editor 面（PR）
@@ -1152,6 +1154,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorMenuCopyMatchedLine
   case editorMenuRename
   case editorMenuMoveToTrash
+  case editorMenuOpenFile
+  case editorMenuAddToGitignore
+  case editorMenuCopyHash
+  case editorMenuCopyMessage
+  case editorMenuCopyBranchName
 
   // MARK: - Link（リンクの確認・ブロック）
   case linkConfirmTitle

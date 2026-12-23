@@ -67,6 +67,10 @@ extension EditorPaneView {
       guard let self, let state = pullRequest.state else { return }
       openCommitFile(oid: oid, file: file, origin: .pullRequest(state), opening: opening)
     }
+    pullRequest.commitTree.menu = { [weak self] commit in
+      guard let self, let state = pullRequest.state else { return nil }
+      return commitMenu(commit, origin: .pullRequest(state))
+    }
     pullRequest.onOpenDiff = { [weak self] key, opening in self?.openScmDiff(key, opening) }
     pullRequest.onShowOverview = { [weak self] in self?.showOverview() }
     pullRequest.onRevealThread = { [weak self] in

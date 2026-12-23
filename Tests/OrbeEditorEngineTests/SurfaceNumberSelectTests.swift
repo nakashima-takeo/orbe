@@ -78,6 +78,32 @@ final class SurfaceNumberSelectTests: EngineTestCase {
     XCTAssertEqual(recorder.events.count, 1, "未変更行クリックで numberSelectTarget は呼ばれない")
   }
 
+  /// 番号で選べる行番号の上は、重なった別の view が押下を受ける。そこでの ⌃クリックにも本文のメニューが出て、AppKit が足す
+  /// AutoFill の項目は、開く直前に除かれる。
+  func testControlClickOnASelectableNumberOpensTheBodyMenuWithoutAutoFill() throws {
+    let env = try makeMixedNumberSelectSurface()
+    let surface = env.opened.surface
+    let view = surface.placed.view
+    let host = RecordingHost()
+    surface.host = host
+    let point = CGPoint(
+      x: surface.surfaceLayout.gutter.numbersStart + 10,
+      y: surface.topInset + CGFloat(surface.rows.y(ofLine: 1)) + surface.config.lineHeight * 0.5)
+    let location = view.convert(point, to: nil)
+    let hit = try XCTUnwrap(env.window.contentView?.hitTest(location))
+    XCTAssertFalse(hit === view, "前提: 当たるのは重なった view")
+    let event = try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: .leftMouseDown, location: location, modifierFlags: .control, timestamp: 0,
+        windowNumber: env.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+        pressure: 1))
+    let menu = try XCTUnwrap(hit.menu(for: event), "メニューが出る")
+    menu.addItem(withTitle: "AutoFill", action: nil, keyEquivalent: "").identifier =
+      NSUserInterfaceItemIdentifier("_NSAutoFill")
+    hit.willOpenMenu(menu, with: event)
+    XCTAssertEqual(menu.items.map(\.title), ["Copy"])
+  }
+
   private struct MixedNumberSelectEnv {
     let opened: Opened
     let window: NSWindow

@@ -4,18 +4,20 @@ import OrbeEditorCore
 /// 本文の面の右クリックのメニュー。面は押した所の事実だけを渡し、項目を決めるのはここだけ。サービスは AppKit が開くときに
 /// 足す。
 extension EditorPaneView {
-  func contextMenu(for target: SurfaceMenuTarget) -> NSMenu {
+  func contextMenu(for target: SurfaceMenuTarget, on surface: (any TextSurface)?) -> NSMenu {
     switch target {
     case .zoneText:
       return standardMenu([(.menuCopy, #selector(NSText.copy(_:)))])
     case .field:
       return editingMenu
     case .body(let pressed):
-      guard let document else { return editingMenu }
-      return ActionMenu.make([
-        linkItems(pressed), editItems(pressed, in: document), searchItems(pressed, in: document),
-        referenceItems(pressed, in: document),
-      ])
+      if let document {
+        return ActionMenu.make([
+          linkItems(pressed), editItems(pressed, in: document), searchItems(pressed, in: document),
+          referenceItems(pressed, in: document),
+        ])
+      }
+      return surface.flatMap { diffBodyMenu(pressed, on: $0) } ?? editingMenu
     }
   }
 
@@ -93,7 +95,7 @@ extension EditorPaneView {
   }
 
   /// 標準の操作 `action` を、窓の first responder から responder chain へ送る。
-  private func sendToFocus(_ action: Selector) {
+  func sendToFocus(_ action: Selector) {
     window?.firstResponder?.tryToPerform(action, with: nil)
   }
 }

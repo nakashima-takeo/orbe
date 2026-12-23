@@ -53,6 +53,8 @@ extension L10n {
     .editorDiffStageSelectedOther: ("選択した %lld 行をステージ", "Stage %lld selected lines"),
     .editorDiffUnstageSelectedOne: ("選択した %lld 行をステージ解除", "Unstage %lld selected line"),
     .editorDiffUnstageSelectedOther: ("選択した %lld 行をステージ解除", "Unstage %lld selected lines"),
+    .editorDiffDiscardSelectedOne: ("選択した %lld 行を破棄", "Discard %lld selected line"),
+    .editorDiffDiscardSelectedOther: ("選択した %lld 行を破棄", "Discard %lld selected lines"),
     .editorDiffClearSelection: ("選択を解除", "Clear selection"),
   ]
 }

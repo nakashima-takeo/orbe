@@ -18,5 +18,10 @@ extension L10n {
     .editorMenuCopyMatchedLine: ("一致した行をコピー", "Copy Matching Line"),
     .editorMenuRename: ("名前を変更", "Rename"),
     .editorMenuMoveToTrash: ("ゴミ箱に入れる", "Move to Trash"),
+    .editorMenuOpenFile: ("ファイルを開く", "Open File"),
+    .editorMenuAddToGitignore: (".gitignore に追加", "Add to .gitignore"),
+    .editorMenuCopyHash: ("ハッシュをコピー", "Copy Hash"),
+    .editorMenuCopyMessage: ("メッセージをコピー", "Copy Message"),
+    .editorMenuCopyBranchName: ("ブランチ名をコピー", "Copy Branch Name"),
   ]
 }

@@ -1,7 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// 一覧・新規作成・改名。
+/// 一覧・新規作成・改名・`.gitignore` への追記。
 extension RootFiles {
   struct Entry: Equatable {
     let name: String
@@ -98,6 +98,13 @@ extension RootFiles {
   func createDirectory(at url: URL) throws {
     guard !Self.exists(url) else { throw Error.alreadyExists(url) }
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+  }
+
+  /// 根の `.gitignore` の末尾に 1 行を足し、status を取り直す。
+  func appendToGitIgnore(_ line: String) throws {
+    try GitIgnoreFile.append(
+      line, to: URL(fileURLWithPath: root).appendingPathComponent(".gitignore"))
+    requestStatusRefresh()
   }
 
   /// ディスクの項目を改名する。先に何か在れば上書きせずに失敗する（同じ項目の大文字と小文字だけの変更は通る）。symlink は

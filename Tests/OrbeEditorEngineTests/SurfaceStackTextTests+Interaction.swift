@@ -233,7 +233,7 @@ private final class CutCopyPasteHost: TextSurfaceHost {
   func openLink(_ raw: String) {}
   func consumeEscape() -> Bool { false }
 
-  func contextMenu(for target: SurfaceMenuTarget) -> NSMenu {
+  func contextMenu(for target: SurfaceMenuTarget, on surface: (any TextSurface)?) -> NSMenu {
     let menu = NSMenu()
     menu.addItem(withTitle: "CopyFromHost", action: #selector(NSText.copy(_:)), keyEquivalent: "")
     guard target != .zoneText else { return menu }

@@ -233,7 +233,8 @@ public protocol SurfaceStackDelegate: AnyObject {
   func stackDidDoubleClickDivider(_ stack: any SurfaceStack)
   /// なめらかな送りが着地または中断で終わった。
   func stackDidEndGlide(_ stack: any SurfaceStack)
-  /// 載っている面の本文へ利用者操作（本文・未変更行番号の押下、本文の編集・選択変更・IME 変換）があった。
+  /// 載っている面の本文へ利用者操作（本文・未変更行番号の押下、本文の編集・選択変更・IME 変換）があった。右クリックは
+  /// 数えない。
   func stack(_ stack: any SurfaceStack, didInteractWithBodyOf surface: any TextSurface)
 }
 

@@ -50,7 +50,7 @@ enum ScmFailureText {
 }
 
 extension SourceControl.Kind {
-  /// 操作の名前（失敗の札の文の頭）。
+  /// 操作の名前。
   var title: L10nKey {
     switch self {
     case .stage: .editorScmStage
