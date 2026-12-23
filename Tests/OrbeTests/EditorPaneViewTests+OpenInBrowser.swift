@@ -8,7 +8,7 @@ import XCTest
 /// HTML の文書を既定のブラウザで開くボタン——未保存なら保存してから開き、保存しなかったときは開かない。
 ///
 /// 壊れると何が起きるか。ブラウザに編集前の内容が出る。上書きを取り消したのにブラウザが前に出る。上書きの確認の間に別の文書が
-/// 本体に出ると、そちらのファイルが開く。名前を変えた後に押すと、前のパスを探して何も開かない。
+/// 本体に出ると、そちらのファイルが開く。ツリーで名前を変えた後に押すと、前のパスを探して何も開かない。
 @MainActor
 final class EditorPaneViewOpenInBrowserTests: OrbeTestCase {
   /// `url` を開いて 1 字打った面。タブは戻り値が持つ。
@@ -61,7 +61,7 @@ final class EditorPaneViewOpenInBrowserTests: OrbeTestCase {
     XCTAssertEqual(TestIsolation.openedInBrowser, [page.url], "上書きすれば、押したときの文書が開く")
   }
 
-  /// 名前を変えた後は、新しいパスのファイルが開く。上書きの確認の間に変えたときも同じ。
+  /// ツリーで名前を変えた後は、新しいパスのファイルが開く。上書きの確認を出した後に場所が替わっても、答えた時点のパスを開く。
   func testARenamedPageOpensAtItsNewPath() throws {
     let (tab, page) = try hostUnsaved(try caseFile("a.html", "<p>本文</p>\n"))
     let pane = tab.group.view.editor
