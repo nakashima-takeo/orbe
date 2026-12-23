@@ -107,7 +107,7 @@ public struct JobRun: Equatable, Sendable {
   public internal(set) var steps: [String: StepRun]
   /// 中断を求めた。動いているステップが止まるまでは、終わらない。
   public internal(set) var cancelRequested: Bool
-  /// 見送り・中断・待ちの打ち切りの理由。
+  /// 見送り・中断・待ちの打ち切りの理由。強制正常ややり直しの後も、中断のままのステップがある間は残す。
   public internal(set) var reason: String?
 
   /// `steps` に無いステップは、始まる前の状態になる。

@@ -178,9 +178,9 @@ extension JobRun {
 
   /// 終わっていた実行は、受け付けからやり直す。順番とリソースを、終わったときに手放しているため。
   private mutating func resume(wasEnded: Bool) {
+    if !steps.values.contains(where: \.state.isCancelled) { reason = nil }
     guard wasEnded else { return settle() }
     stage = .waiting(since: nil)
     cancelRequested = false
-    reason = nil
   }
 }
