@@ -32,8 +32,7 @@ extension JobRun {
     var next = self
     let followers = followers(of: [id])
     try next.reset(followers)
-    var result = JobValues.StepResult(status: .succeeded)
-    if case .ended(let given) = step.state { result = given }
+    var result = step.state.result ?? .init(status: .succeeded)
     result.status = .succeeded
     next[id].state = .ended(result)
     next[id].reason = nil
@@ -57,7 +56,7 @@ extension JobRun {
   @discardableResult
   mutating func restart(from given: Set<String>?) throws(JobOperationError) -> [String] {
     let targets =
-      given ?? Set(failedSteps + steps.filter { $0.value.state == .cancelled }.map(\.key))
+      given ?? Set(failedSteps + steps.filter(\.value.state.isCancelled).map(\.key))
     guard !targets.isEmpty else {
       throw JobOperationError(
         reason:
@@ -167,7 +166,7 @@ extension JobRun {
     let blocks: (StepRun.State) -> Bool
     switch turn(of: step) {
     case .ready, .notYet: return
-    case .cancelled: blocks = { $0 == .cancelled }
+    case .cancelled: blocks = \.isCancelled
     case .never: blocks = { !step.on.accepts($0) }
     }
     let blockers = step.dependsOn.sorted().filter { blocks(self[$0].state) }

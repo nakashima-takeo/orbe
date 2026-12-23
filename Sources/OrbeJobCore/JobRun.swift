@@ -8,8 +8,8 @@ public struct StepRun: Equatable, Sendable {
     case queued(since: Date?)
     case running, waitingInput
     case ended(JobValues.StepResult)
-    /// 終わる前に、実行が中断された。
-    case cancelled
+    /// 終わる前に、実行が中断された。値は、動いていたステップが止まるまでの結果で、始まる前のステップなら nil。
+    case cancelled(JobValues.StepResult?)
   }
 
   /// 始まる前のステップに付ける指定。始める番が来たときに効く。
@@ -61,6 +61,10 @@ extension StepRun.State {
     if case .queued = self { true } else { false }
   }
 
+  var isCancelled: Bool {
+    if case .cancelled = self { true } else { false }
+  }
+
   /// まだ始まっていない。
   var isPending: Bool { self == .planned || isQueued }
 
@@ -68,6 +72,15 @@ extension StepRun.State {
   var isActive: Bool { self == .running || self == .waitingInput }
 
   var isEnded: Bool { !isPending && !isActive }
+
+  /// 終わったか、中断で止まったときの結果。
+  var result: JobValues.StepResult? {
+    switch self {
+    case .planned, .queued, .running, .waitingInput: nil
+    case .ended(let result): result
+    case .cancelled(let result): result
+    }
+  }
 }
 
 /// ジョブの 1 回の実行。
@@ -186,7 +199,7 @@ extension JobRun {
     precondition(self[id].state.isActive, "動いていないステップ")
     precondition(result.status != .skipped, "動いたステップの結果は、成功か失敗")
     let isStopped = cancelRequested && result.status == .failed
-    self[id].state = isStopped ? .cancelled : .ended(result)
+    self[id].state = isStopped ? .cancelled(result) : .ended(result)
     self[id].reason = reason
   }
 
@@ -221,7 +234,7 @@ extension JobRun {
   }
 
   mutating func cancelPendingSteps() {
-    for (id, step) in steps where step.state.isPending { self[id].state = .cancelled }
+    for (id, step) in steps where step.state.isPending { self[id].state = .cancelled(nil) }
   }
 
   /// 先行ステップの終わり方と指定から決まる変化を、すべて進める。`when` が参照するのは先行ステップだけなので、依存の順に調べれば 1 回で
@@ -237,7 +250,7 @@ extension JobRun {
     switch turn(of: step) {
     case .notYet: return
     case .never: self[step.id].state = .ended(.init(status: .skipped))
-    case .cancelled: self[step.id].state = .cancelled
+    case .cancelled: self[step.id].state = .cancelled(nil)
     case .ready:
       switch self[step.id].mark {
       case .hold: return
@@ -277,7 +290,7 @@ extension JobRun {
     let matching = states.filter(step.on.accepts)
     if step.join == .any, !matching.isEmpty { return .ready }
     guard states.allSatisfy(\.isEnded) else { return .notYet }
-    if states.contains(.cancelled) { return .cancelled }
+    if states.contains(where: \.isCancelled) { return .cancelled }
     switch step.join {
     case .all: return matching.count == states.count ? .ready : .never
     case .any: return .never
