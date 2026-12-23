@@ -8,7 +8,8 @@ import XCTest
 /// 壊れると何が起きるか。ルートを取り違えると同じリポジトリのタブが別々のセグメントに割れ
 /// （色バーが 2 色になる）、逆に別 worktree が 1 本に連なる。linked worktree（`.git` が file）を
 /// 見落とすと、worktree 群がすべて main リポジトリのキーへ潰れて Orbe の worktree ワークフローで
-/// 区別がつかなくなる。正準形に揃えないと `/tmp` と `/private/tmp` で同じ場所が 2 キーになる。
+/// 区別がつかなくなる。正準形に揃えないと `/tmp` と `/private/tmp` で同じ場所が 2 キーになる。長いパスの手間が増えると、
+/// 長い行き先の画像を書いた文書を開いただけで、アプリ全体が固まる。
 ///
 /// 探索は `.git` の存在しか見ないので、`git init` は要らず `.git` を置くだけの実ファイルシステムで回す。
 final class GitWorktreeRootTests: OrbeTestCase {
@@ -159,5 +160,21 @@ final class GitWorktreeRootTests: OrbeTestCase {
     XCTAssertEqual(
       GitWorktreeRoot.normalizedPath("/private/tmp"), GitWorktreeRoot.normalizedPath("/tmp"),
       "macOS の /tmp と /private/tmp は同じ正準形")
+  }
+
+  /// 無い末尾は、実在する祖先を解いた先にそのまま足す。末尾がどれだけ長くても、手間は長さに比例する。
+  ///
+  /// 上限は、手元で測った時間（1 万段で 0.003 秒）の 100 倍を超える。1 段ずつ削って確かめる作りでは、同じ長さで 8 秒かかる。
+  func testNormalizedPathOfAMissingPathIsLinear() throws {
+    try mkdir("real")
+    try FileManager.default.createSymbolicLink(
+      at: dir.appendingPathComponent("link"), withDestinationURL: dir.appendingPathComponent("real")
+    )
+    let missing = String(repeating: "/a", count: 10_000)
+    let began = Date()
+    let found = GitWorktreeRoot.normalizedPath(
+      evenIfMissing: dir.appendingPathComponent("link").path + missing)
+    XCTAssertLessThan(Date().timeIntervalSince(began), 0.5)
+    XCTAssertTrue(found == canonical("real") + missing, "実体のパスに末尾を足したもの: \(found.prefix(200))")
   }
 }

@@ -244,7 +244,7 @@ final class RenderedSafetyTests: OrbeTestCase {
   // MARK: - 画像
 
   /// 出る画像は、実体が文書の属する作業ツリーの中に在るものだけ。ほかは代替テキストになり、代替テキストが無ければファイル名に
-  /// なる。
+  /// なる。`<image>` は、HTML の決まりどおり `<img>` と同じに扱う。
   func testOnlyImagesInsideTheWorktreeAreShown() throws {
     let repo = try TempGitRepo(name: "rendered")
     let picture = try pngImage(side: 2)
@@ -280,7 +280,7 @@ final class RenderedSafetyTests: OrbeTestCase {
     let unnamed = ["無い図.png": "img/無い図.png", "接続しない図.png": "http://127.0.0.1:9/接続しない図.png?v=1"]
     let markdown =
       (Array(shown) + Array(hidden)).map { "![\($0.key)](\($0.value))\n" }
-      + unnamed.values.map { "![](\($0))\n" }
+      + unnamed.values.map { "![](\($0))\n" } + ["<image src=\"near.png\" alt=\"image 要素\">\n"]
     let document = try write(Data(markdown.joined(separator: "\n").utf8), "docs/a.md")
 
     let hosted = try hostRendered(root: repo.root)
@@ -297,10 +297,10 @@ final class RenderedSafetyTests: OrbeTestCase {
         """)
       let lists = try XCTUnwrap(found as? [[String]])
       (pictures, alternatives) = (lists[0], lists[1])
-      return pictures.count + alternatives.count == shown.count + hidden.count + unnamed.count
+      return pictures.count + alternatives.count == shown.count + hidden.count + unnamed.count + 1
     }
     XCTAssertTrue(settled, "すべての画像が、出るか代替テキストになるかに決まる")
-    XCTAssertEqual(Set(pictures), Set(shown.keys))
+    XCTAssertEqual(Set(pictures), Set(shown.keys).union(["image 要素"]))
     XCTAssertEqual(Set(alternatives), Set(hidden.keys).union(unnamed.keys))
   }
 
