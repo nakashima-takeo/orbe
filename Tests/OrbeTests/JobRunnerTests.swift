@@ -184,6 +184,26 @@ final class JobRunnerTests: OrbeTestCase {
     XCTAssertEqual(try String(contentsOfFile: log, encoding: .utf8), "a\nc1\nc2\nc2\n")
   }
 
+  /// 終わった実行にも使える。続きがあれば動かし、無ければ、結果だけを改める。
+  func testForcingAFailedStepToSucceedContinuesOrSettlesTheEndedRun() throws {
+    openRunner()
+    try register(
+      "job",
+      steps: [Self.shell("a", "exit 1"), Self.shell("b", "exit 1", ["dependsOn": ["a"]])])
+    let id = try start("job")
+    XCTAssertEqual(try ended(id).status, .failed)
+
+    _ = try runner.forceSucceed(StepAddress(run: id, step: "a"))
+
+    XCTAssertEqual(try ended(id).statuses, ["a": .succeeded, "b": .failed])
+    XCTAssertEqual(try attempts(id, "b").count, 1)
+
+    _ = try runner.forceSucceed(StepAddress(run: id, step: "b"))
+
+    XCTAssertEqual(try stored(id).status, .succeeded)
+    XCTAssertEqual(try attempts(id, "b").count, 1, "動かし直さない")
+  }
+
   // MARK: - 削除
 
   /// 削除した workspace の実行を止め、ジョブと履歴を消す。ほかの workspace の、同じ ID のジョブには触らない。

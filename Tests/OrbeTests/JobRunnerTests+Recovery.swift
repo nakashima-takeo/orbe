@@ -30,6 +30,7 @@ extension JobRunnerTests {
       "held", steps: [Self.shell("a", "true"), Self.shell("b", "true", ["dependsOn": ["a"]])])
     try register(
       "retry", steps: [Self.shell("a", "exit 1", ["retry": ["count": 1, "delaySeconds": 3600]])])
+    try register("new", steps: [Self.shell("a", "true")])
     let (running, waiting) = (try start("job"), try start("job"))
     let (_, late) = (try start("late"), try start("late"))
     let (held, retry) = (try start("held"), try start("retry"))
@@ -42,14 +43,15 @@ extension JobRunnerTests {
 
     let stopping = runner.beginShutdown()
 
-    XCTAssertThrowsError(try start("held"), "終了を始めたら、新しく動かさない")
-    var isStopped = false
+    XCTAssertThrowsError(try start("new"), "終了を始めたら、新しく動かさない")
+    let command = try pid(in: "pid")
+    var isRunningAfterStop: Bool?
     Task {
       await stopping?.value
-      isStopped = true
+      isRunningAfterStop = kill(command, 0) == 0
     }
-    pumpMain(until: { isStopped }, "止まったことが届かない")
-    assertGone(try pid(in: "pid"))
+    pumpMain(until: { isRunningAfterStop != nil }, "止まったことが届かない")
+    XCTAssertEqual(isRunningAfterStop, false, "止まる前に、止まったことにしている")
     XCTAssertEqual(
       try [running, waiting, held, retry].map { try stored($0).status },
       [.cancelled, .queued, .held, .cancelled])
@@ -66,6 +68,9 @@ extension JobRunnerTests {
     XCTAssertEqual(
       try [running, waiting, late, held].map { try stored($0).isCarriedOver },
       [false, true, true, true])
+
+    try runner.release(StepAddress(run: held, step: "b"))
+    XCTAssertEqual(try ended(held).status, .succeeded)
   }
 
   // MARK: - 強制終了の後の回収
