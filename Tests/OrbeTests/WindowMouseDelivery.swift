@@ -18,7 +18,8 @@ extension OrbeTestCase {
   /// 離すイベントの欠落や画面外ウィンドウの座標置換を避けられる。
   /// 一方で OS のイベントキューを経由しないため、`deliverClick` 全体で `NSApp.currentEvent` は更新されず直前のイベントが残る
   /// （`NSApp.currentEvent` に依存する検証では別途設定が必要）。
-  /// テストが押して離すを `NSApp.sendEvent` で送るのは、この関数だけにする（`.swiftlint.yml` の `test_mouse_delivery`）。
+  /// テストが押して離すを `NSApp.sendEvent` で送るのは、この関数と `deliverRightClick` だけにする（`.swiftlint.yml` の
+  /// `test_mouse_delivery`）。
   func deliverClick(
     at location: NSPoint, in window: NSWindow, clickCount: Int = 1,
     modifierFlags: NSEvent.ModifierFlags = [],
@@ -45,6 +46,46 @@ extension OrbeTestCase {
       NSApp.sendEvent(up)
     }
   }
+
+  /// 窓座標（原点は左下）の点を、アプリの配送の口から右ボタンで押して離す。窓は `placeOffscreen` で並べておく。メニューの
+  /// 出る点には使わない（OS のメニューが画面に出て、閉じるまで押下の配送から戻らない）。
+  ///
+  /// 窓・点・ボタンの番号が頼んだとおりのイベントだけを送り、違えば実際の値を添えて落とす。
+  func deliverRightClick(
+    at location: NSPoint, in window: NSWindow,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    guard window.isVisible else {
+      return XCTFail("マウスは並んだ窓にしか届かない。先に placeOffscreen で並べる", file: file, line: line)
+    }
+    let now = ProcessInfo.processInfo.systemUptime
+    let eventNumber = MouseEventNumber.next()
+    for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
+      let event = NSEvent.mouseEvent(
+        with: type, location: location, modifierFlags: [],
+        timestamp: now, windowNumber: window.windowNumber,
+        context: nil, eventNumber: eventNumber, clickCount: 1,
+        pressure: type == .rightMouseDown ? 1 : 0)!
+      object_setClass(event, RightButtonEvent.self)
+      guard event.window === window, event.locationInWindow == location, event.buttonNumber == 1
+      else {
+        let arrived = event.window.map { "\($0.windowNumber)" } ?? "無し"
+        return XCTFail(
+          """
+          右クリックのイベントが頼んだものと違う: 窓 \(arrived)（頼んだ窓 \(window.windowNumber)）・\
+          点 \(event.locationInWindow)（頼んだ点 \(location)）・ボタン \(event.buttonNumber)・窓の枠 \(window.frame)
+          """, file: file, line: line)
+      }
+      NSApp.sendEvent(event)
+    }
+  }
+}
+
+/// 右ボタンの番号（1）を答えるイベント。`NSEvent.mouseEvent` が作る右クリックは番号が 0 で、SwiftUI が左クリックとして扱う。
+/// `CGEvent` で番号を付けて作り直すと、窓の座標が、画面の座標と窓の位置から求め直され、窓の位置の読み方しだいで頼んだ点から
+/// 外れる。作ったイベントのまま番号だけを替えれば、頼んだ点が保たれる。
+private final class RightButtonEvent: NSEvent {
+  override var buttonNumber: Int { 1 }
 }
 
 /// 押下の配送中だけ `NSApplication.nextEvent(matching:until:inMode:dequeue:)` を差し替え、

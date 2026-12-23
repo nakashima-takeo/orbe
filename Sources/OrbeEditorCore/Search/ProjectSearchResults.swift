@@ -5,11 +5,17 @@ public struct SearchMatch: Equatable, Sendable {
   public var line: Int
   public var column: NSRange
   public var preview: SearchPreview
+  /// 検索した時点の行の全文（行末の `\r` を外す）。`maxLineText` を超える行では nil。
+  public var lineText: String?
 
-  public init(line: Int, column: NSRange, preview: SearchPreview) {
+  /// 全文を持つ行の長さの上限（UTF-16）。結果は次の検索まで残るので、1 行が巨大なファイルの全文を溜めない。
+  public static let maxLineText = 4_096
+
+  public init(line: Int, column: NSRange, preview: SearchPreview, lineText: String?) {
     self.line = line
     self.column = column
     self.preview = preview
+    self.lineText = lineText
   }
 
   /// 本文 `text` の区間 `range` の字が、探した字（プレビューの一致。長い一致は頭だけを持つ）と同じか。
@@ -50,7 +56,7 @@ public struct SearchFileMatches: Equatable, Sendable {
   public var count: Int { matches.count }
 
   /// 開いている文書の編集（束の列）に合わせて区間をずらし、区間の版を編集の後の版 `version` にする（編集に掛かる一致は
-  /// 落とす——`EditSweep.track` の規則）。行・行の中の位置・プレビューは取り直すまで前のまま。
+  /// 落とす——`EditSweep.track` の規則）。行・行の中の位置・プレビュー・行の全文は取り直すまで前のまま。
   public mutating func track(_ batches: [EditSweep], version: Int) {
     guard var document else { return }
     var ranges = document.ranges

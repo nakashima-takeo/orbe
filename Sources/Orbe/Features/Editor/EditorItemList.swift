@@ -102,6 +102,12 @@ protocol EditorItemListOwner: AnyObject {
   func itemListCommit(_ id: AnyHashable) -> EditorItemListOutcome
   /// 行 `id` の中の部品（×）を押した。器は開いたまま。
   func itemListPress(_ id: AnyHashable)
+  /// 一覧の行 `id` の右クリックのメニュー（nil なら出さない）。
+  func itemListMenu(for id: AnyHashable) -> NSMenu?
+}
+
+extension EditorItemListOwner {
+  func itemListMenu(for id: AnyHashable) -> NSMenu? { nil }
 }
 
 /// 一覧の器——上のバーの今の項目のボタンに付いて浮く一覧の、開閉・今の中身・詳細に入っている行・選択と、キーと閉じ方を
@@ -219,6 +225,11 @@ final class EditorItemList {
   func press(_ id: AnyHashable) {
     guard isOpen, let owner else { return }
     owner.itemListPress(id)
+  }
+
+  /// 行 `id` の右クリックのメニュー（詳細に入っている間は出さない）。
+  func menu(for id: AnyHashable) -> NSMenu? {
+    detail == nil ? owner?.itemListMenu(for: id) : nil
   }
 
   /// VoiceOver が行 `id` を選んだ。

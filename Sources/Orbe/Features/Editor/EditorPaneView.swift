@@ -46,7 +46,7 @@ final class EditorPaneView: NSView {
   var underlayKind = EditorUnderlayKind.terminal {
     didSet { syncUnderlayKind(from: oldValue) }
   }
-  let sideHost: NSHostingView<EditorSideRoot>
+  let sideHost: EditorMenuHost<EditorSideRoot>
   let faceHost: NSHostingView<EditorFaceRoot>
   /// PR の案内（本体が案内の間だけ見せ、隠すだけで壊さない）。
   let pullRequestNoticeHost: NSHostingView<PrNoticeRoot>
@@ -117,6 +117,11 @@ final class EditorPaneView: NSView {
   private(set) lazy var openFilesList = OpenFilesList(pane: self)
   /// Changes・PR の変更ファイルの一覧を器に載せる側。
   private(set) lazy var changedFilesList = ChangedFilesList(pane: self)
+  /// エクスプローラーの行の並びの位置（右クリックの当たり）と、メニューの対象に枠を付ける橋渡し。
+  var explorerLayout = ExplorerLayout()
+  private(set) lazy var explorerMenuMark = MenuTargetMark<String> { [weak self] in
+    self?.tree.menuTarget = $0
+  }
   /// 上のバーの今の項目のボタンの枠（バーの座標＝面の座標。ボタンが出ていなければ nil）。一覧の矩形の入力。
   var itemButtonFrame: CGRect?
   /// ポップアップの器（上のバーの右端のボタンから、バーの右下に開く）と、ポップアップとその下に並ぶ札を置く host（バーより
@@ -195,7 +200,7 @@ final class EditorPaneView: NSView {
         pullRequest: pullRequest.pullRequest, pullRequestPanel: pullRequest,
         reviewPopup: reviewPopup, findField: findField, localization: localization,
         fontResolver: fontResolver))
-    sideHost = NSHostingView(
+    sideHost = EditorMenuHost(
       rootView: EditorSideRoot(
         shell: shell, tree: tree, search: projectSearch, searchResults: searchResults, scm: scm,
         scmList: scmList, scmGraphList: scmGraphList, pullRequest: pullRequest,
@@ -215,6 +220,7 @@ final class EditorPaneView: NSView {
     wireShell()
     wireSearch()
     wireTree()
+    wireListMenus()
     wireProjectSearch()
     wireCommitDetails()
     wireSourceControl()

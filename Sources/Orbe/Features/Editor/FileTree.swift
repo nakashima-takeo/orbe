@@ -62,11 +62,13 @@ final class FileTree: RootFilesObserver {
     let isDirectory: Bool
   }
 
-  /// 選択表示する行と、その種別（新規作成の挿し先を決める）。種別は選ばせた側が知っているので一緒に持つ——
+  /// 選択表示する行と、その種別（`selectedDirectory` を決める）。種別は選ばせた側が知っているので一緒に持つ——
   /// 一覧のキャッシュから引き直すと、すべて畳んだ後は親の一覧が無く、ディレクトリがファイル扱いになる。
   private(set) var selection: Selection?
   /// 選択表示する行（相対パス）。
   var selected: String? { selection?.path }
+  /// 開いている右クリックのメニューの対象（行か、連なりの段のパス。無ければ nil）。面が書く。
+  var menuTarget: String?
   /// 行内入力。非 nil → nil へ落ちることが「入力の終わり」で、理由（Enter・Esc・取り消し・畳む・閉じる・cd）を
   /// 問わず `onInputEnded` を同期に出す。
   private(set) var newEntry: NewEntry? {
@@ -180,24 +182,18 @@ final class FileTree: RootFilesObserver {
 
   // MARK: - 新規作成
 
-  /// 行内入力を出す。挿す先は、選択がディレクトリならそこから覚えをたどったいちばん深いフォルダ、ファイルならその親、
-  /// 無ければ根。
-  func beginNew(isDirectory: Bool) {
+  /// `directory`（根は空）の一覧を、今ディスクから読めるか。
+  func canRead(_ directory: String) -> Bool {
+    (try? files?.entries(of: url(of: directory))) != nil
+  }
+
+  /// `directory`（根は空）の直下に作る行内入力を出す。
+  func beginNew(isDirectory: Bool, in directory: String) {
     setFilterText("")
-    let directory: String
-    if let selection {
-      directory =
-        selection.isDirectory ? deepest(from: selection.path) : Self.parent(of: selection.path)
-    } else {
-      directory = ""
-    }
     for ancestor in Self.ancestors(of: directory) + [directory] { expand(ancestor) }
     newGeneration += 1
     newEntry = NewEntry(directory: directory, isDirectory: isDirectory, generation: newGeneration)
   }
-
-  /// 入力行の `Row.id`。NUL はファイル名に入らないので実ファイルの行と衝突しない。
-  static func inputRowID(_ entry: NewEntry) -> String { "\0new:\(entry.generation)" }
 
   /// 打ちかけの名前。
   func setNewName(_ name: String) {

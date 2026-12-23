@@ -77,7 +77,7 @@ struct EditorItemListRowListHost: NSViewRepresentable {
 }
 
 /// 一覧の器の host。押してもフォーカスを取らない。影の余白の上の押下は受けず、下の view へ通す（一覧の矩形の中の押下は
-/// 受けて、何もしない）。
+/// 受けて、何もしない）。上に重なる行の列がメニューを出さなかった右クリックも、ここで終える。
 final class EditorItemListHost: NSHostingView<EditorItemListRoot> {
   override var acceptsFirstResponder: Bool { false }
 
@@ -85,4 +85,7 @@ final class EditorItemListHost: NSHostingView<EditorItemListRoot> {
     let panel = frame.insetBy(dx: EditorItemListRoot.margin, dy: EditorItemListRoot.margin)
     return !isHidden && panel.contains(point) ? self : nil
   }
+
+  // AppKit は、メニューの出ない右クリックを、下に重なる view（本文の面）へ渡す。
+  override func rightMouseDown(with event: NSEvent) {}
 }

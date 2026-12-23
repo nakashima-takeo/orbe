@@ -9,5 +9,12 @@ extension L10n {
     .editorMenuEnterReferenceInTerminal: ("端末に参照を入力", "Insert Reference in Terminal"),
     .editorMenuCopyPathWithLine: ("パスと行番号をコピー", "Copy Path and Line Number"),
     .editorMenuOpenDiff: ("差分を開く", "Open Diff"),
+    .editorMenuRevealInFinder: ("Finder に表示", "Reveal in Finder"),
+    .editorMenuOpenInNewTab: ("新しいタブで開く", "Open in New Tab"),
+    .editorMenuCopyPath: ("パスをコピー", "Copy Path"),
+    .editorMenuCopyRelativePath: ("相対パスをコピー", "Copy Relative Path"),
+    .editorMenuCloseOthers: ("ほかのファイルを閉じる", "Close Other Files"),
+    .editorMenuCloseAll: ("すべてのファイルを閉じる", "Close All Files"),
+    .editorMenuCopyMatchedLine: ("一致した行をコピー", "Copy Matching Line"),
   ]
 }

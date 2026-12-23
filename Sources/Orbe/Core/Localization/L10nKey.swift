@@ -1143,6 +1143,13 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorMenuEnterReferenceInTerminal
   case editorMenuCopyPathWithLine
   case editorMenuOpenDiff
+  case editorMenuRevealInFinder
+  case editorMenuOpenInNewTab
+  case editorMenuCopyPath
+  case editorMenuCopyRelativePath
+  case editorMenuCloseOthers
+  case editorMenuCloseAll
+  case editorMenuCopyMatchedLine
 
   // MARK: - Link（リンクの確認・ブロック）
   case linkConfirmTitle

@@ -18,8 +18,8 @@ extension FileTree {
     let depth: Int
     /// 名前の最後の段。
     let name: String
-    /// 連なりの名前の前の段（`docs/spec/`。連なりでなければ空）。
-    let prefix: String
+    /// 連なりの段のパス（先頭からいちばん深いフォルダまで。連なりでなければ空）。
+    let chain: [String]
     let kind: RowKind
     /// 選択がこの行（連なりなら、そのどれか）。
     let isSelected: Bool
@@ -32,6 +32,15 @@ extension FileTree {
     var path = head
     while let child = onlyChild[path] { path = Self.join(path, child) }
     return path
+  }
+
+  /// 入力行の `Row.id`。NUL はファイル名に入らないので実ファイルの行と衝突しない。
+  static func inputRowID(_ entry: NewEntry) -> String { "\0new:\(entry.generation)" }
+
+  /// 選択のあるフォルダ——選択がフォルダなら、その連なりのいちばん深いフォルダ。ファイルならその親。無ければ根。
+  var selectedDirectory: String {
+    guard let selection else { return "" }
+    return selection.isDirectory ? deepest(from: selection.path) : Self.parent(of: selection.path)
   }
 
   /// 選択を含む行の同一性（選択が連なりの途中か、いちばん深いフォルダなら、その連なりの先頭）。選択が無ければ nil。
@@ -84,7 +93,7 @@ extension FileTree {
     if let newEntry = source.newEntry, newEntry.directory == directory {
       out.append(
         Row(
-          id: Self.inputRowID(newEntry), depth: depth, name: "", prefix: "",
+          id: Self.inputRowID(newEntry), depth: depth, name: "", chain: [],
           kind: .input(isDirectory: newEntry.isDirectory, generation: newEntry.generation),
           isSelected: false, isOnSelectionPath: false))
     }
@@ -94,7 +103,7 @@ extension FileTree {
       guard entry.isDirectory else {
         out.append(
           Row(
-            id: path, depth: depth, name: entry.name, prefix: "",
+            id: path, depth: depth, name: entry.name, chain: [],
             kind: .file(url: entry.url, badge: status?.badge(of: path), mark: openMarks[path]),
             isSelected: selected == path,
             isOnSelectionPath: onPath))
@@ -107,7 +116,7 @@ extension FileTree {
       out.append(
         Row(
           id: path, depth: depth, name: chain.isEmpty ? entry.name : Self.name(of: deepest),
-          prefix: chain.dropLast().map { Self.name(of: $0) + "/" }.joined(),
+          chain: chain,
           kind: .directory(isExpanded: isExpanded),
           isSelected: selected.map { chain.isEmpty ? $0 == path : chain.contains($0) } ?? false,
           isOnSelectionPath: onPath))

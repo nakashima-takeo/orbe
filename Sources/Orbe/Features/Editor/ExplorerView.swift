@@ -53,12 +53,22 @@ struct ExplorerView: View {
               }
             }
           }
+          .onGeometryChange(for: CGFloat.self) {
+            $0.frame(in: .named(EditorSideRoot.space)).minY
+          } action: { top in
+            shell.updateExplorerLayout { $0.contentTop = top }
+          }
           .padding(.horizontal, Theme.Layout.editorTreeInset)
           // 最後の行の下に行 1 つ分の空き（末尾まで送っても最後の行が下端に付かない）。つまみが測る中身に含める。
           .padding(.bottom, Theme.Layout.editorRow)
           .sidebarScrollContent(id: Content.tree)
         }
         .scrollIndicators(.never)
+        .onGeometryChange(for: CGRect.self) {
+          $0.frame(in: .named(EditorSideRoot.space))
+        } action: { frame in
+          shell.updateExplorerLayout { $0.viewport = frame }
+        }
         .onScrollGeometryChange(for: ScrollGeometry.self, of: \.self) { _, geometry in
           let range = Self.range(geometry)
           if let path = pendingReveal {
@@ -86,13 +96,15 @@ struct ExplorerView: View {
           if let id = tree.selectedRowID { proxy.scrollTo(id) }
           tree.scrolledSelection = path
         }
-        // 絞り込みの結果が替わったら（字が替わった結果）一覧の先頭へ、絞り込みを解いたら選択を含む行を中ほどへ送る。
+        // 絞り込みの結果が替わったら（字が替わった結果）一覧の先頭へ、絞り込みを解いたら、行内入力の行（無ければ選択を含む
+        // 行）を中ほどへ送る。
         .onChange(of: tree.filter.shown?.text) { _, text in
           guard text != nil else { return }
           Task { @MainActor in proxy.scrollTo(Content.tree, anchor: .top) }
         }
         .onChange(of: tree.filter.isActive) { _, active in
-          guard !active, let id = tree.selectedRowID else { return }
+          let row = tree.newEntry.map(FileTree.inputRowID) ?? tree.selectedRowID
+          guard !active, let id = row else { return }
           Task { @MainActor in proxy.scrollTo(id, anchor: .center) }
         }
       }

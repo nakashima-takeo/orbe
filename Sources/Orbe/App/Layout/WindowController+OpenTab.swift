@@ -22,8 +22,9 @@ extension WindowController {
   }
 
   /// 新タブを 1 枚起こす唯一の経路。GUI（初回起動・⌘T・タブが無いときの ⌘E・エージェント起動・タブ追加メニュー・worktree パレット（キー・
-  /// タブ行の `worktree` ボタン）・workspace 作成）と制御 API（spawn / spawn_agent / resume_agent）が同じ本体を通る——起動の
-  /// され方が経路ごとに割れると、その差は「GUI からは動くが CLI からは動かない」という形で後から必ず出る。
+  /// タブ行の `worktree` ボタン）・エクスプローラーの右クリックのメニュー・workspace 作成）と制御 API（spawn / spawn_agent /
+  /// resume_agent）が同じ本体を通る——起動のされ方が経路ごとに割れると、その差は「GUI からは動くが CLI からは動かない」という
+  /// 形で後から必ず出る。
   ///
   /// `cwd` に nil を渡すと対象 workspace の基点（`baseDirectory(inWorkspaceAt:)`）で起こす。戻り値は、作ったタブの id と
   /// workspace の id で、workspaceIndex が範囲外ならタブを作らず nil。見せ方は `selection`。

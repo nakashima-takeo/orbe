@@ -286,7 +286,7 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertEqual(tab.group.editor.documents.map(\.isDirty), [true], "列の文書が未保存")
     XCTAssertEqual(tab.group.unsavedDocuments().count, 1, "閉じれば失われる文書に数える")
 
-    pane.requestClose(document.url)
+    pane.requestClose([document.url])
     let sheet = try XCTUnwrap(window.attachedSheet, "必ず確認")
     window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
     XCTAssertTrue(tab.group.editor.documents.isEmpty)

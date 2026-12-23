@@ -88,31 +88,8 @@ extension EditorPaneView {
     let reference = FileReference(
       url: document.url, lines: pressed.rows.lowerBound + 1...pressed.rows.upperBound + 1)
     let path = tree.relativePath(of: document.url)
-    var items: [ActionMenu.Item] = []
-    if underlayKind == .terminal {
-      items.append(
-        item(.editorMenuEnterReferenceInTerminal) { $0.group?.onEnterReference?(reference) })
-    }
-    items.append(
-      item(.editorMenuCopyPathWithLine) { _ in
-        AppPasteboard.copy(reference.text(path: path ?? document.url.path))
-      })
-    if let path, let entry = tree.status?.entries[path],
-      let kind = ScmBodyRules.singleKind(of: entry)
-    {
-      let key = EditorDiff.Key(root: tree.root, path: path, kind: kind)
-      items.append(item(.editorMenuOpenDiff) { $0.openScmDiff(key, .commit) })
-    }
-    return items
-  }
-
-  private func item(
-    _ title: L10nKey, isEnabled: Bool = true, _ action: @escaping (EditorPaneView) -> Void
-  ) -> ActionMenu.Item {
-    ActionMenu.Item(L10n.string(title, localization.language), isEnabled) { [weak self] in
-      guard let self else { return }
-      action(self)
-    }
+    return enterReferenceItems(reference)
+      + [copyReferenceItem(reference, path: path ?? document.url.path)] + openDiffItems(path)
   }
 
   /// 標準の操作 `action` を、窓の first responder から responder chain へ送る。

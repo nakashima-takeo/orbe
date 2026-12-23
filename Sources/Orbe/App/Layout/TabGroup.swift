@@ -30,6 +30,8 @@ final class TabGroup {
   var onWindowCommand: ((WindowCommand) -> Void)?
   /// エディターから、見せているタブの端末へ参照を入れるよう上位へ頼む。
   var onEnterReference: ((FileReference) -> Void)?
+  /// エディターから、フォルダを作業場所にした新しいタブを開くよう上位へ頼む。
+  var onOpenTab: ((URL) -> Void)?
   /// エディターで見せているときの現在地が変わったかもしれない（worktree の今の PR の答えが替わった。chrome 更新は上位）。
   var onLocationChange: (() -> Void)?
 
