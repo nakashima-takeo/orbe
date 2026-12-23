@@ -170,6 +170,7 @@ final class JobDefinitionTests: XCTestCase {
         [
           "harness": ["approvalPolicy": "auto"], "concurrency": ["kind": "parallel", "limit": 3],
           "location": ["kind": "worktree", "base": "develop", "cleanup": "keep"],
+          "waitTimeoutSeconds": 900,
         ],
         steps: [
           Fixture.command(
@@ -192,6 +193,7 @@ final class JobDefinitionTests: XCTestCase {
     XCTAssertEqual(job.harness.approval, .auto)
     XCTAssertEqual(job.concurrency, .parallel(limit: 3))
     XCTAssertEqual(job.location, .worktree(base: "develop", cleanup: .keep))
+    XCTAssertEqual(job.waitTimeoutSeconds, 900)
     XCTAssertEqual(job.steps[0].timeoutSeconds, 1800)
     XCTAssertEqual(job.steps[0].resources, ["simulator"])
     XCTAssertTrue(job.steps[0].allowFailure)

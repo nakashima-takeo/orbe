@@ -124,7 +124,11 @@ extension JobDefinitionTests {
     }
     XCTAssertNoThrow(try define(61))
     XCTAssertThrowsError(try define(62))
-    XCTAssertThrowsError(try define(100_000))
+    // 513 段目を開く括弧で終わる JSON を渡すと、`JSONDecoder` が異常終了する。
+    let unclosed = String(repeating: "[", count: 513)
+    XCTAssertThrowsError(try JobDefinition(json: Data(unclosed.utf8)))
+    let job = try Fixture.define(Fixture.job(["params": ["list": ["type": "array"]]]))
+    XCTAssertThrowsError(try job.resolveParams(["list": .string(unclosed)]))
   }
 
   func testSettingsThatWouldHaveNoEffectAreRejected() throws {
@@ -134,6 +138,10 @@ extension JobDefinitionTests {
       (Fixture.command("b", ["dependsOn": [], "on": "failed"]), ".on"),
       (Fixture.command("b", ["dependsOn": ["a"], "join": "allSettled", "on": "failed"]), ".on"),
       (Fixture.command("b", ["args": ["-v"]]), ".args"),
+      (
+        Fixture.command("b", ["timeoutSeconds": 60, "idleTimeoutSeconds": 60]),
+        ".idleTimeoutSeconds"
+      ),
       (Fixture.harness("b", ["model": "opus"]), ".model"),
       (Fixture.harness("b", ["dependsOn": ["h"], "continueFrom": "h", "cli": "codex"]), ".cli"),
       (
@@ -147,6 +155,12 @@ extension JobDefinitionTests {
           ["harness": ["interactionPolicy": "fail"]],
           steps: [Fixture.harness("a", ["interactionTimeoutSeconds": 60])])),
       ["steps[0].interactionTimeoutSeconds"])
+    XCTAssertEqual(
+      try Fixture.places(Fixture.job(["harness": ["approvalPolicy": "auto"]])), ["harness"])
+    // 空の配列は、省略と同じ。
+    XCTAssertEqual(
+      try Fixture.places(
+        Fixture.job(steps: [Fixture.command("a", ["args": [], "dependsOn": []])])), [])
 
     let nine: Fields = ["kind": "weekly", "weekdays": ["mon"], "at": ["09:00"]]
     try assertTriggersRejected([
@@ -161,6 +175,19 @@ extension JobDefinitionTests {
         ], ".activeHours.to"
       ),
     ])
+  }
+
+  /// 前の実行もリソースも待たないジョブでは、待つ時間の上限が効かない。
+  func testAWaitTimeoutNeedsSomethingToWaitFor() throws {
+    func places(_ fields: Fields, step: Fields = [:]) throws -> [String] {
+      try Fixture.places(
+        Fixture.job(
+          fields.merging(["waitTimeoutSeconds": 60]) { $1 }, steps: [Fixture.command("a", step)]))
+    }
+    XCTAssertEqual(try places([:]), ["waitTimeoutSeconds"])
+    XCTAssertEqual(try places(["concurrency": ["kind": "cancelPrevious"]]), [])
+    XCTAssertEqual(try places(["resources": ["simulator"]]), [])
+    XCTAssertEqual(try places([:], step: ["resources": ["simulator"]]), [])
   }
 
   func testIDsInADefinitionDoNotRepeat() throws {
