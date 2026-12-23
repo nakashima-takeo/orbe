@@ -93,6 +93,9 @@ enum TestIsolation {
   /// stateDir 自体をこの長さで抑える（超える環境では無言で制御 API が無効化するので落とす）。
   static let maxRootPathBytes = 90
 
+  /// 既定のブラウザで開くよう頼まれたファイル（テスト 1 件の間。頼まれた順）。
+  private(set) nonisolated(unsafe) static var openedInBrowser: [URL] = []
+
   private nonisolated(unsafe) static var installed = false
 
   static func installOnce() {
@@ -289,6 +292,11 @@ enum TestIsolation {
         "dev.orbe.tests.\(stateDir.lastPathComponent).\(dir.lastPathComponent)"))
     Ghostty.pasteboard = pasteboard
     AppPasteboard.current = pasteboard
+
+    // 既定のブラウザ。既定は本物のブラウザを前面に出し、開発者が使っているアプリからフォーカスを奪う（ほかのアプリが前面に出る
+    // ことは `ScreenIsolation` が検出しないので、どのテストも落ちない）。開くよう頼まれたファイルの記録だけにする。
+    openedInBrowser = []
+    DefaultBrowser.current = { file, _ in openedInBrowser.append(file) }
   }
 
   /// テスト 1 件の終わり（`tearDown` の後）。

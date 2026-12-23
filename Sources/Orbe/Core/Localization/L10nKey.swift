@@ -968,6 +968,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorBarChangedFiles
   case editorBarShowCode
   case editorBarShowRendered
+  case editorBarOpenInBrowser
+  case editorBarSaveAndOpenInBrowser
   case editorItemUnsaved
   case editorItemDiskChanged
 

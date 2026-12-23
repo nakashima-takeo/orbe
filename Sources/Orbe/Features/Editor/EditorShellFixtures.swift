@@ -225,6 +225,23 @@
       .environment(\.localization, LocalizationStore(language: .ja))
     }
 
+    /// Files の画面の上のバーの、今の文書への操作のボタンの姿を上から並べる（左の列を開いた姿）——4 つの名前（幅 1100）と、
+    /// 名前が収まらない姿（幅 640）。
+    @MainActor static func filesActionBars() -> some View {
+      VStack(alignment: .leading, spacing: 8) {
+        ForEach(Array(actionFiles.enumerated()), id: \.offset) { _, file in
+          bar(.files, file: file).frame(width: 1100)
+        }
+        ForEach(Array(actionFiles.enumerated()), id: \.offset) { _, file in
+          bar(.files, file: file).frame(width: 640)
+        }
+      }
+      .padding(.vertical, 8)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      .background(Color.theme.bgBase)
+      .environment(\.localization, LocalizationStore(language: .ja))
+    }
+
     /// ファイル内検索の欄の状態（件数は面と同じく、位置が無ければ `?/全体`）。
     @MainActor private static func findModel(
       _ needle: String, selected: Int?, total: Int?, focused: Bool = true
@@ -239,7 +256,7 @@
 
     /// 画面 `screen` の姿の上のバー。Changes はブランチ名の札・同期・コミット、PR は PR の札・再読込・GitHub で開く・
     /// レビュー、Files は今のファイルのボタン（仮の文書なら「プレビュー」の札と「開いたままにする」つき）・ファイル内検索の欄
-    /// （`field` を渡さなければ、一致ありでフォーカスのある姿）。
+    /// （`field` を渡さなければ、一致ありでフォーカスのある姿）・今の文書への操作のボタン（操作の在る文書だけ）。
     @MainActor static func bar(
       _ screen: EditorScreen, file: EditorShellModel.CurrentFile = currentFile,
       field: SearchBarModel? = nil
@@ -284,7 +301,8 @@
         switch screen {
         case .changes: commitButton(isOpen: false)
         case .pullRequest: reviewButton(isOpen: false)
-        case .files: EmptyView()
+        case .files:
+          if let action = file.action { EditorFileActionButton(action: action) {} }
         }
       }
     }
@@ -292,6 +310,21 @@
     private static let currentFile = EditorShellModel.CurrentFile(
       directory: "App/Layout/", name: "AppShell.swift", isPreview: false, mark: .unsaved,
       showsKeepOpenKey: false)
+
+    private static let actionFiles = [
+      actionFile("guide.md", .show(.code)), actionFile("logo.svg", .show(.rendered)),
+      actionFile("index.html", .openInBrowser(saves: false)),
+      actionFile("index.html", .openInBrowser(saves: true)),
+    ]
+
+    private static func actionFile(
+      _ name: String, _ action: EditorShellModel.FileAction
+    ) -> EditorShellModel.CurrentFile {
+      EditorShellModel.CurrentFile(
+        directory: "docs/", name: name, isPreview: false,
+        mark: action == .openInBrowser(saves: true) ? .unsaved : .none, action: action,
+        showsKeepOpenKey: false)
+    }
 
     private static let previewFile = EditorShellModel.CurrentFile(
       directory: "App/Layout/", name: "AppShell.swift", isPreview: true, mark: .none,

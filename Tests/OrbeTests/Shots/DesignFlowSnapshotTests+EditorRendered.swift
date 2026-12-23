@@ -6,7 +6,7 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// 整形表示の flow。`editor_rendered` は本文の姿・横にはみ出す表とコード・コード表示への切り替え・検索中・リンクのホバーを、
-/// `editor_rendered_bar` は見せ方のボタンの 2 つの名前と、仮の文書の札と検索の欄が並ぶ姿・狭い幅の姿を撮る。
+/// `editor_rendered_bar` は今の文書への操作のボタンの名前と、仮の文書の札と検索の欄が並ぶ姿・狭い幅の姿を撮る。
 extension DesignFlowSnapshotTests {
   func testEditorRendered() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
@@ -61,6 +61,11 @@ extension DesignFlowSnapshotTests {
     func capture(_ index: Int, _ label: String) throws {
       try stage.capture("editor_rendered_bar", index, label, dir: dir)
     }
+    func resize(to width: Int) {
+      let size = NSSize(width: CGFloat(width), height: 220)
+      stage.window.setContentSize(size)
+      stage.group.view.frame = NSRect(origin: .zero, size: size)
+    }
 
     try capture(0, "rendered")
     let url = stage.directory.appendingPathComponent("guide.md").resolvingSymlinksInPath()
@@ -74,10 +79,20 @@ extension DesignFlowSnapshotTests {
     stage.pane.findField.model?.needle = "整形"
     stage.pane.finder?.setNeedle("整形")
     for (index, width) in [1000, 720, 600, 520, 440].enumerated() {
-      let size = NSSize(width: CGFloat(width), height: 220)
-      stage.window.setContentSize(size)
-      stage.group.view.frame = NSRect(origin: .zero, size: size)
+      resize(to: width)
       try capture(2 + index, "preview_find_\(width)")
+    }
+
+    stage.pane.closeSearch()
+    let page = try stage.open("index.html", "<!doctype html>\n<h1>見出し</h1>\n")
+    for (index, width) in [1000, 440].enumerated() {
+      resize(to: width)
+      try capture(7 + index, "html_\(width)")
+    }
+    page.surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: "<!-- 注記 -->\n")
+    for (index, width) in [1000, 440].enumerated() {
+      resize(to: width)
+      try capture(9 + index, "html_unsaved_\(width)")
     }
   }
 }

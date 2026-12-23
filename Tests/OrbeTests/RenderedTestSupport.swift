@@ -33,7 +33,7 @@ struct HostedRendered {
 
   /// 今の文書の見せ方を、上のバーのボタンと同じ経路で替え、見えるまで待つ。
   func setForm(_ form: DocumentForm, file: StaticString = #filePath, line: UInt = #line) {
-    pane.shell.setForm(form)
+    pane.shell.performFileAction(.show(form))
     pane.layoutSubtreeIfNeeded()
     if form == .rendered { waitShown(file: file, line: line) }
   }
