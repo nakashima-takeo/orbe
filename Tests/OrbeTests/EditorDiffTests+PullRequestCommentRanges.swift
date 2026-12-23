@@ -41,6 +41,34 @@ extension EditorDiffTests {
       ])
   }
 
+  /// まとまった行の消えた字の上を右クリックしてからキー c を押すと、行の頭の印を押したときと同じ、新しい側のその行の欄が開く。
+  func testCAfterRightClickingARemovedCharacterCommentsOnTheMergedLine() throws {
+    try repo.write("a.txt", "one\nlet limit = 4096\nreturn limit\n")
+    XCTAssertTrue(repo.git(["commit", "-qam", "limit"]).isSuccess)
+    let (diff, tab) = try commentedTab(Remote()) {
+      try self.repo.write("a.txt", "zero\none\nlet limit = 256\nreturn limit\n")
+    }
+    let pane = tab.group.view.editor
+    let surface = try engine(diff.newSurface)
+    let layer = try XCTUnwrap(diff.comments)
+    let stack = try XCTUnwrap(pane.diffList?.stack as? MetalSurfaceStack)
+    stack.place.flush()
+    XCTAssertEqual(surface.rows.style(ofLine: 2), DiffStyle.modified, "前提: まとまった行")
+    let removed = CGPoint(
+      x: surface.surfaceLayout.column
+        + (CGFloat("let limit = ".count) + 1.3) * surface.config.cell,
+      y: surface.topInset + CGFloat(surface.rows.y(ofLine: 2) - surface.scrollPosition.y)
+        + surface.config.lineHeight / 2)
+    XCTAssertTrue(surface.isOnInsertedCharacter(removed), "前提: 消えた字の上")
+    let menu = try XCTUnwrap(
+      rightClick(
+        stack.place.view,
+        at: surface.viewRect(CGRect(origin: removed, size: .zero)).origin))
+    XCTAssertEqual(groups(menu).count, 1, "編集の項目だけ")
+    XCTAssertTrue(pane.handleCommentKey(.key("c", [])))
+    XCTAssertNotNil(layer.draft(at: .at(.new, 2)))
+  }
+
   /// インラインでまとまった行から、同じ変更区間の下の削除行まで引くと、対の古い側の行から始まる範囲になる——GitHub の diff は、
   /// 変更区間の古い側の行を、新しい側の行より先に並べる。欄・地の替わる行・書く範囲はどれもこの範囲で、まとまった行の地も替わる。
   func testARangeFromAMergedLineToARemovedLineStartsAtTheOldLine() throws {

@@ -89,6 +89,11 @@ struct GitHubRepoName: Hashable {
   /// `owner/name` の name。
   var name: String { String(value.split(separator: "/", maxSplits: 1).last ?? "") }
 
+  /// コミット `oid` のページ。
+  func commitURL(_ oid: String) -> URL? {
+    URL(string: "https://github.com/\(value)/commit/\(oid)")
+  }
+
   /// owner と名前から組む。どちらかが空なら nil。
   init?(owner: String, name: String) {
     guard !owner.isEmpty, !name.isEmpty else { return nil }

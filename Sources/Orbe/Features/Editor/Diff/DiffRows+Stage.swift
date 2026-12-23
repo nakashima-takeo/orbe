@@ -134,11 +134,10 @@ extension DiffRows {
     // MARK: - 共通の行状態計算（3 層 `.overlap` からも利用）
 
     func beginHunk(_ map: StageHunkMap) -> StageHunkState {
-      let valid = LineHunk(
-        old: map.valid.validOld(map.oldModel), new: map.valid.validNew(map.newModel))
+      let block = DiffStage.Block(
+        LineHunk(old: map.oldModel, new: map.newModel), valid: map.valid, in: map.lines)
       return StageHunkState(
-        validOld: valid.oldLines, validNew: valid.newLines,
-        lineCount: valid.oldLines.count + valid.newLines.count - map.lines.pairCount(in: valid),
+        validOld: block.old, validNew: block.new, lineCount: block.lineCount,
         intersects: DiffStage.intersects(
           selection: selection, bucket: map.bucket, old: map.oldModel, new: map.newModel,
           valid: map.valid))

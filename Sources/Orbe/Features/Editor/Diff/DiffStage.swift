@@ -19,7 +19,7 @@ struct DiffStageProgress: Equatable, Sendable {
   let total: Int
 }
 
-/// ガターボタンまたは選択バナーから発行される部分操作。
+/// ガターボタン・選択バナー・右クリックのメニューから発行される部分操作。
 struct DiffStageAction: Equatable, Sendable {
   enum Operation: Equatable, Sendable {
     case stage
@@ -38,6 +38,13 @@ struct DiffStageAction: Equatable, Sendable {
   let target: Target
   /// 操作する行の数（両側とも入る対は 1 行）。
   let lineCount: Int
+
+  init(bucket: DiffStageBucket, operation: Operation, target: Target, lineCount: Int) {
+    self.bucket = bucket
+    self.operation = operation
+    self.target = target
+    self.lineCount = lineCount
+  }
 
   init(
     bucket: DiffStageBucket, operation: Operation, oldRange: Range<Int>, newRange: Range<Int>,
@@ -221,25 +228,12 @@ enum DiffStage {
   static func stageProgress(
     segments: [DiffLayers.Segment], stagedValid: ValidLines, unstagedValid: ValidLines
   ) -> DiffStageProgress? {
-    var staged = 0
-    var unstaged = 0
-    for seg in segments {
-      switch seg.kind {
-      case .staged:
-        if hasValidLines(old: seg.head, new: seg.index, valid: stagedValid) { staged += 1 }
-      case .unstaged:
-        if hasValidLines(old: seg.index, new: seg.worktree, valid: unstagedValid) { unstaged += 1 }
-      case .overlap(let sHunks, let uHunks):
-        for hunk in sHunks
-        where hasValidLines(old: hunk.oldLines, new: hunk.newLines, valid: stagedValid) {
-          staged += 1
-        }
-        for hunk in uHunks
-        where hasValidLines(old: hunk.oldLines, new: hunk.newLines, valid: unstagedValid) {
-          unstaged += 1
-        }
-      }
-    }
+    let staged = hunks(for: .staged, in: segments).count(where: {
+      hasValidLines(old: $0.oldLines, new: $0.newLines, valid: stagedValid)
+    })
+    let unstaged = hunks(for: .unstaged, in: segments).count(where: {
+      hasValidLines(old: $0.oldLines, new: $0.newLines, valid: unstagedValid)
+    })
     guard staged > 0, unstaged > 0 else { return nil }
     return DiffStageProgress(staged: staged, total: staged + unstaged)
   }

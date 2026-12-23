@@ -55,4 +55,21 @@ extension EditorSessionTests {
     let again = try session.open(file, as: .preview)
     XCTAssertEqual(session.form(of: again.url), .rendered)
   }
+
+  /// 名前を変えても見せ方は残る。整形できない種類の名前にしたときだけ、コード表示になる。
+  func testRenamingKeepsTheFormUnlessTheNewNameCannotBeRendered() throws {
+    let session = try renderingSession()
+    let document = try session.open(try caseFile("a.md", "# 見出し\n"), as: .pinned)
+    let renames: [(name: String, form: DocumentForm)] = [
+      ("b.md", .rendered), ("b.txt", .code), ("c.md", .code),
+    ]
+    for (name, form) in renames {
+      let move = PathMove(renaming: document.url.path, to: name)
+      let plan = try XCTUnwrap(session.plan(move))
+      try RootFiles.move(move)
+      session.apply(plan)
+      XCTAssertEqual(document.url.lastPathComponent, name)
+      XCTAssertEqual(session.items.map(\.form), [form], name)
+    }
+  }
 }

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import OrbeEditorCore
 
 /// PR の diff のコメントの層——PR ごとの状態のスレッドを diff の行の下に置き、行の頭の印から新しいコメントの欄を開き、
@@ -23,6 +23,8 @@ final class PrCommentLayer {
   var onRowsChange: (_ then: (() -> Void)?) -> Void = { _ in }
   /// 確認を頼む（送信済みのコメントの削除。確定したら、渡した処理を行わせる）。
   var onConfirm: (EditorConfirmContent, @escaping () -> Void) -> Void = { _, _ in }
+  /// コメントの右クリックのメニューを問う（nil なら出さない）。
+  var onCommentMenu: ((PrCommentMenuTarget) -> NSMenu?)?
   let language: () -> Language
   var threads: [String: PrCommentZone] = [:]
   /// スレッドを最後に置いた所（スレッドの書きかけを作るときの欄の位置と、読み直しが届くまでスレッドをその行に残すのに使う）。

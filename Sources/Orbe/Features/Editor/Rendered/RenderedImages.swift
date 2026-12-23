@@ -30,6 +30,19 @@ final class RenderedImages: NSObject, WKURLSchemeHandler {
     files?.addObserver(self)
   }
 
+  /// 見せている文書の場所が `document` に替わった。文書の属する根ごと移ると、前の根の監視にはその後の変化が届かないので、
+  /// 監視する根を替え、要求された画像のファイルを新しい場所から引き直す。
+  func documentDidMove(to document: URL) {
+    let references = Set(requested.values.joined())
+    follow(document)
+    for reference in references {
+      guard let raw = reference.removingPercentEncoding,
+        let image = Self.image(raw, in: document)
+      else { continue }
+      requested[image.file.path, default: []].insert(reference)
+    }
+  }
+
   func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
     guard let url = urlSchemeTask.request.url else { return }
     pending.insert(ObjectIdentifier(urlSchemeTask))

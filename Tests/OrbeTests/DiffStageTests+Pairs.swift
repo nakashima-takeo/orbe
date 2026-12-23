@@ -177,4 +177,52 @@ extension DiffStageTests {
         DiffStage.selectableRows(for: .unstaged, in: layout), "回 \(round)")
     }
   }
+
+  /// 乱数の 3 つの版で、右クリックのメニューが使うかたまりは、ガターのボタンの対象・行数と一致し、選べる行はどれも、ちょうど 1 つの
+  /// かたまりに（対なら両側とも）入る。
+  func testRandomBlocksMatchTheGutterButtonsAndHoldEverySelectableRow() {
+    var versions = PairedVersions(seed: 0x17)
+    for round in 0..<100 {
+      let head = versions.lines(10)
+      let index = versions.edited(head)
+      let work = versions.edited(index)
+      let side = DiffRows.Side(TextRope(work.joined(separator: "\n")))
+      let lines = LineCorrespondence(from: head, to: work)
+      let layers = LayeredCorrespondence(
+        staged: LineComparison(from: head, to: index),
+        unstaged: LineComparison(from: index, to: work), stagedIndexValidLimit: nil)
+      let twoWay = DiffStage.Mode.twoWay(bucket: .unstaged, valid: .unrestricted)
+      let layered = DiffStage.Mode.layered(
+        stagedValid: .unrestricted, unstagedValid: .unrestricted)
+      assertBlocks(
+        in: DiffStage.Layout(plan: .twoWay(lines, newSide: side), mode: twoWay, isSide: false),
+        match: DiffRows.stagedInline(
+          lines, new: side, stage: .init(mode: twoWay, selection: nil)
+        ).actions, [.unstaged], "2 層の回 \(round)")
+      assertBlocks(
+        in: DiffStage.Layout(plan: .layered(layers, newSide: side), mode: layered, isSide: false),
+        match: DiffRows.stagedLayeredInline(
+          layers, new: side, stage: .init(mode: layered, selection: nil)
+        ).actions, [.staged, .unstaged], "3 層の回 \(round)")
+    }
+  }
+
+  private func assertBlocks(
+    in layout: DiffStage.Layout, match actions: [DiffStageAction], _ buckets: [DiffStageBucket],
+    _ message: String, line: UInt = #line
+  ) {
+    for bucket in buckets {
+      let blocks = DiffStage.blocks(for: bucket, in: layout)
+      let buttons = actions.filter { $0.bucket == bucket && $0.operation != .discard }
+      XCTAssertEqual(
+        blocks.map { .hunk(old: $0.old, new: $0.new) }, buttons.map(\.target),
+        "\(message) \(bucket)", line: line)
+      XCTAssertEqual(
+        blocks.map(\.lineCount), buttons.map(\.lineCount), "\(message) \(bucket)", line: line)
+      for row in DiffStage.selectableRows(for: bucket, in: layout) {
+        XCTAssertEqual(
+          blocks.filter { $0.contains(row) }.count, 1, "\(message) \(bucket) \(row)", line: line)
+      }
+    }
+  }
 }

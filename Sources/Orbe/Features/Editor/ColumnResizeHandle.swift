@@ -102,4 +102,7 @@ final class ColumnResizeHandle: NSView {
     grab = nil
     onRelease?()
   }
+
+  // AppKit は、メニューの出ない右クリックを、下に重なる view（左右の区画）へ渡す。
+  override func rightMouseDown(with event: NSEvent) {}
 }

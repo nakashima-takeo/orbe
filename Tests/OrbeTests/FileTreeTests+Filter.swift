@@ -40,6 +40,17 @@ extension FileTreeTests {
     XCTAssertEqual(tree.filter.shown?.matchCount, 0)
   }
 
+  /// 名前の大文字と小文字だけを変えたフォルダは、git が前の綴りのまま覚えていても、結果にはディスクの綴りで出る。
+  func testFilteredRowsHaveTheSpellingOnDisk() throws {
+    try requireCaseInsensitiveVolume()
+    try FileManager.default.moveItem(atPath: repo.root + "/src", toPath: repo.root + "/SRC")
+    let tree = shownTree()
+
+    filter(tree, "deep")
+    XCTAssertEqual(names(tree), ["SRC/sub", "  deep.md"])
+    XCTAssertEqual(tree.rows.last?.id, "SRC/sub/deep.md")
+  }
+
   /// 絞り込みの間のフォルダの開閉は絞り込みの中だけのもの——押すと畳めて選択は動かず、字を変えると全部開いた形に戻り（新しい字の
   /// 結果が届くまでは前の字の結果のまま）、すべて折りたたむも結果のフォルダだけを畳み、字を空にすると絞り込む前の開閉に戻る。
   /// 絞り込みの間に開いたファイルは、解いたツリーで祖先が開いて選択の行になる。

@@ -28,6 +28,14 @@ final class TabGroup {
   var onEditorChange: (() -> Void)?
   /// エディター面からのウィンドウレベルの chrome キーを上位へ届ける。
   var onWindowCommand: ((WindowCommand) -> Void)?
+  /// エディターから、見せているタブの端末へ参照を入れるよう上位へ頼む。
+  var onEnterReference: ((FileReference) -> Void)?
+  /// エディターから、フォルダを作業場所にした新しいタブを開くよう上位へ頼む。
+  var onOpenTab: ((URL) -> Void)?
+  /// エディターから、ファイルかフォルダの改名を上位へ頼む。できたかを返す。
+  var onRename: ((PathMove) -> Bool)?
+  /// エディターから、ファイルかフォルダをゴミ箱に入れるよう上位へ頼む。
+  var onMoveToTrash: ((URL) -> Void)?
   /// エディターで見せているときの現在地が変わったかもしれない（worktree の今の PR の答えが替わった。chrome 更新は上位）。
   var onLocationChange: (() -> Void)?
 
@@ -44,7 +52,7 @@ final class TabGroup {
     self.key = key
     editor = MainActor.assumeIsolated {
       EditorSession(
-        surfaces: editorSurfaces, defaultScreen: Self.defaultScreen(of: key),
+        surfaces: editorSurfaces, root: key, defaultScreen: Self.defaultScreen(of: key),
         chosenScreen: state?.screen)
     }
     view = GroupFacesView(editor: EditorPaneView(root: key))
@@ -121,7 +129,9 @@ final class TabGroup {
   func rekey(_ key: String) {
     self.key = key
     view.editor.setRoot(key)
-    MainActor.assumeIsolated { editor.rootDidChange(defaultScreen: Self.defaultScreen(of: key)) }
+    MainActor.assumeIsolated {
+      editor.rootDidChange(to: key, defaultScreen: Self.defaultScreen(of: key))
+    }
   }
 
   /// 連の最後のタブが cd で `other` から移ってきた。`other` の開いている文書を自分の列の末尾へ引き取り、`other` の diff は
@@ -181,5 +191,57 @@ final class TabGroup {
     return EditorState.OpenDocuments(
       open: editor.documents.map(\.url.path), active: active.url.path,
       preview: editor.previewURL?.path)
+  }
+}
+
+/// 改名とゴミ箱——この連の何が動くか・何を閉じるかを上位へ答え、ディスクの操作が済んだ後に書き換える。
+extension TabGroup {
+  /// 改名で動くもの（ディスクの操作の前に決めた答え）。
+  struct MovePlan {
+    fileprivate let documents: EditorSession.MovePlan
+    /// 書き換えた後の復元待ち。
+    fileprivate let pending: EditorState.OpenDocuments?
+  }
+
+  /// `move` で何が動くか（読むだけ）。拒否するなら nil（→ `EditorSession.plan`）。
+  func plan(_ move: PathMove) -> MovePlan? {
+    MainActor.assumeIsolated { editor.plan(move) }.map {
+      MovePlan(documents: $0, pending: pendingDocuments?.moved(by: move))
+    }
+  }
+
+  /// `move` の改名が済んだ。文書を先に替えるのは、作り直す差分が、開いている文書の中から同じ実体を見つけるため。知らせは、
+  /// 途中の姿を描かないように最後に 1 回だけ出す。
+  func apply(_ plan: MovePlan, of move: PathMove) {
+    MainActor.assumeIsolated {
+      editor.apply(plan.documents)
+      view.editor.pathsDidMove(move)
+      pendingDocuments = plan.pending
+      editor.settleDiffs(plan.documents)
+      editor.onChange?()
+    }
+  }
+
+  /// `path` の項目自身かその中の、開いている文書とその場所。
+  func openedDocuments(in path: String) -> [ObjectIdentifier: URL] {
+    MainActor.assumeIsolated {
+      let inside = editor.documents.filter {
+        let document = GitWorktreeRoot.normalizedPath(evenIfMissing: $0.url.path)
+        return document == path || document.hasPrefix(path + "/")
+      }
+      return Dictionary(uniqueKeysWithValues: inside.map { (ObjectIdentifier($0), $0.url) })
+    }
+  }
+
+  /// `url` の項目がゴミ箱へ移った。移す前に開いていた文書 `opened` のうち、まだ開いていて場所が替わらず、未保存でないものを
+  /// まとめて閉じる。
+  func didMoveToTrash(_ url: URL, opened: [ObjectIdentifier: URL]) {
+    MainActor.assumeIsolated {
+      view.editor.pathDidDisappear(url)
+      let closing = editor.documents.filter {
+        opened[ObjectIdentifier($0)] == $0.url && !$0.isDirty
+      }
+      editor.close(closing.map(\.url))
+    }
   }
 }

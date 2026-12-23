@@ -2,9 +2,10 @@ import CryptoKit
 import Foundation
 import os
 
-/// 開いたファイル 1 つ。識別（URL）・言語・未保存の有無と、本文の写し（ロープ）・版・役割の並びを持つ。テキスト面とは
-/// 開いてから閉じるまで 1 対 1 で、文書は面の delegate として編集（置換後の文字列つき）を受けてロープを追う。本文の正は
-/// このロープで、面は写し（`surfaceContent`）を引いて描く——面の契約に本文を読む口は無い。
+/// 開いたファイル 1 つ。場所（URL）・言語・未保存の有無と、本文の写し（ロープ）・版・役割の並びを持つ。場所と言語は途中で
+/// 替わりうる（`move(to:)`）ので、文書の同一性はオブジェクトで決まる。テキスト面とは開いてから閉じるまで 1 対 1 で、文書は
+/// 面の delegate として編集（置換後の文字列つき）を受けてロープを追う。本文の正はこのロープで、面は写し（`surfaceContent`）を
+/// 引いて描く——面の契約に本文を読む口は無い。
 ///
 /// 構文色・行差分（ハンク）・検索・出現は、ロープの写し（版つき）から裏の仕事が作る。打鍵 1 回で main がするのは、ロープの
 /// 置換・役割の並びのずらし・裏への依頼だけで、文書の大きさに依らない。裏の結果は受け取り箱に置かれ、main は今の版の結果なら
@@ -20,8 +21,8 @@ import os
 /// 行差分を行の印（git ガター）として面へ押す。
 @MainActor
 public final class EditorDocument {
-  public let url: URL
-  public let language: SyntaxLanguage?
+  public private(set) var url: URL
+  public private(set) var language: SyntaxLanguage?
   public let surface: any TextSurface
   /// 本文の写し。面はこれを引いて描く。
   public private(set) var text: TextRope
@@ -42,6 +43,8 @@ public final class EditorDocument {
     didSet { if isDiskChanged != oldValue { onDiskChange?(isDiskChanged) } }
   }
   public var onDiskChange: ((Bool) -> Void)?
+  /// 無くなった途中のフォルダを、保存で作り直してよいか（持ち主が答える。答える者がいなければ作り直さない）。
+  public var mayRecreateFolders: () -> Bool = { false }
   /// テキスト面が first responder になった／やめた。
   public var onFocusChange: ((Bool) -> Void)?
   /// 比べる底の本文（index 版など）。無ければハンクは空。置くと裏へ行差分を頼む。
@@ -89,16 +92,6 @@ public final class EditorDocument {
   private var isReplacingFromDisk = false
   private var isReceiving = false
 
-  /// `surface` は、まだ文書と結ばれていない面。ロープは読んだ内容から組み、面は結ばれたときに写しを引く。構文の裏の仕事はここで起き、
-  /// 全体の解析と先頭の画面ぶんの役割を作り始める（待たない）。
-  public convenience init(
-    url: URL, contents: Contents, surface: any TextSurface, registry: LanguageRegistry
-  ) {
-    self.init(
-      url: url, contents: contents, surface: surface, registry: registry,
-      quietDelay: SyntaxWorker.quietDelay)
-  }
-
   /// `quietDelay` は、最後の編集から構文の見えていない範囲を作り始めるまでの待ち（テストが差し替える）。
   init(
     url: URL, contents: Contents, surface: any TextSurface, registry: LanguageRegistry,
@@ -123,9 +116,8 @@ public final class EditorDocument {
   }
 
   /// 閉じた文書の大きな部品を手放す口（既定は裏で手放す）。テストは手放す時機を差し替える。
-  var releaseParts: @Sendable (OSAllocatedUnfairLock<ReleasedParts?>) -> Void = { parcel in
-    DispatchQueue.global(qos: .utility).async { parcel.withLock { $0 = nil } }
-  }
+  var releaseParts: @Sendable (OSAllocatedUnfairLock<ReleasedParts?>) -> Void =
+    ReleasedParts.releaseInBackground
 
   /// 構文の裏の仕事に走っている解析を打ち切らせ、閉じた文書の写し・保存時の本文・役割の並び・構文木を持つ裏の仕事は
   /// 裏で手放す（大きな木の解放を main で行わない）。裏へ渡す前に文書の欄から外す——欄は deinit の後に main で解放される
@@ -188,6 +180,21 @@ public final class EditorDocument {
       && pendingRanges.isEmpty
   }
 
+  /// 文書の場所を替える（ファイルの改名）。本文・取り消しの履歴・選択・スクロールは変えない。名前で決まる言語が変わった
+  /// ときだけ、色を消して構文の裏の仕事を起こし直す。
+  public func move(to url: URL) {
+    self.url = url
+    let language = SyntaxLanguage.detect(url: url)
+    guard language != self.language else { return }
+    self.language = language
+    releaseParts(
+      OSAllocatedUnfairLock(
+        initialState: reception.restart(
+          text: text, version: version, language: language, roles: &roles)))
+    if text.length > 0 { surface.rolesDidChange(IndexSet(integersIn: 0..<text.length)) }
+    reception.setVisible(surface.viewport.lines)
+  }
+
   /// 本文の作法（字下げ・改行）を検出し直して面へ押す。
   private func applyConventions() {
     indentation = Indentation.detect(in: text.utf16)
@@ -198,7 +205,7 @@ public final class EditorDocument {
   /// 本文をそのまま UTF-8 で書く（改行・末尾改行は本文のまま。開いたとき BOM があれば付け直す）。
   /// 保存は undo の区切りでもある。force でなければ直前にディスクと照合する（監視の通知が届く前でも
   /// 同じ判定）——未編集なら差し替えてから書き、未保存の本文があれば `diskChanged` で失敗して
-  /// ディスクに触れない。
+  /// ディスクに触れない。無くなった途中のフォルダは、持ち主が許せば（`mayRecreateFolders`）作り直す。
   public func save(force: Bool = false) throws {
     if !force {
       reconcileWithDisk()
@@ -206,7 +213,7 @@ public final class EditorDocument {
     }
     let hasBOM = diskSync.snapshot.hasBOM
     let data = (hasBOM ? Self.bom : Data()) + text.utf8Data()
-    try data.write(to: url, options: .atomic)
+    try write(data)
     diskSync.sync(.init(text: text, digest: SHA256.hash(data: data), hasBOM: hasBOM))
     isDiskChanged = false
     surface.markUndoBoundary()

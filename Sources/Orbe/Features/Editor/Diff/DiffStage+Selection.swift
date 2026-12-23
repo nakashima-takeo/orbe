@@ -1,7 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// `DiffStage` の座標写像・表示順選択可能行リスト・行選択イベント更新の純関数群。
+/// `DiffStage` の座標写像・区分のかたまりの列・表示順選択可能行リスト・行選択イベント更新の純関数群。
 extension DiffStage {
   /// 表示行（`NumberSelectRow`）と `group` を、対象区分と版行番号へ写像する。
   static func mapRow(_ row: NumberSelectRow, group: Int, in layout: Layout)
@@ -29,6 +29,52 @@ extension DiffStage {
         row, bucket: bucket, segments: layers.segments, valid: valid, layout: layout)
     default:
       return nil
+    }
+  }
+
+  /// 変更のかたまり 1 つの、操作できる行の範囲（ガターのボタンの対象と同じ）。
+  struct Block: Equatable {
+    let old: Range<Int>
+    let new: Range<Int>
+    /// 行の数（両側とも入る対は 1 行）。
+    let lineCount: Int
+
+    /// 変更区間 `hunk` のうち、有効行範囲 `valid` に入る行。`lines` は、区分の行の対応。
+    init(_ hunk: LineHunk, valid: ValidLines, in lines: LineCorrespondence) {
+      old = valid.validOld(hunk.oldLines)
+      new = valid.validNew(hunk.newLines)
+      lineCount = old.count + new.count - lines.pairCount(in: LineHunk(old: old, new: new))
+    }
+
+    /// `row` の行を（対なら両側とも）含むか。
+    func contains(_ row: DiffLineSelection.SelectableRow) -> Bool {
+      (row.old.map(old.contains) ?? true) && (row.new.map(new.contains) ?? true)
+    }
+  }
+
+  /// 区分 `bucket` のかたまりを上から並べた列を返す。
+  static func blocks(for bucket: DiffStageBucket, in layout: Layout) -> [Block] {
+    let lines = layout.lines(for: bucket)
+    let valid = layout.valid(for: bucket)
+    let hunks =
+      if case (.layered, .layered(let layers, _)) = (layout.mode, layout.plan) {
+        Self.hunks(for: bucket, in: layers.segments)
+      } else {
+        lines.hunks
+      }
+    return hunks.map { Block($0, valid: valid, in: lines) }
+  }
+
+  /// 3 層の区間の列から、区分 `bucket` の行差分（`staged`: HEAD → index、`unstaged`: index → 作業ツリー）を取り出す。
+  static func hunks(for bucket: DiffStageBucket, in segments: [DiffLayers.Segment]) -> [LineHunk] {
+    segments.flatMap { segment -> [LineHunk] in
+      switch (bucket, segment.kind) {
+      case (.staged, .staged): [LineHunk(old: segment.head, new: segment.index)]
+      case (.unstaged, .unstaged): [LineHunk(old: segment.index, new: segment.worktree)]
+      case (.staged, .overlap(let staged, _)): staged
+      case (.unstaged, .overlap(_, let unstaged)): unstaged
+      default: []
+      }
     }
   }
 

@@ -215,7 +215,8 @@
           isResolved: s.resolved, canReply: true, canResolve: !s.resolved, canUnresolve: s.resolved,
           comments: [
             .init(
-              id: "C_\(s.id)", author: s.author, body: s.body,
+              id: "C_\(s.id)", url: "https://github.com/orbe/orbe/pull/214#discussion_\(s.id)",
+              author: s.author, body: s.body,
               createdAt: Date(timeIntervalSince1970: TimeInterval(now - s.secondsAgo)),
               isPending: false)
           ])

@@ -1,7 +1,7 @@
 import AppKit
 import OrbeEditorCore
 
-/// 差分の並びのファイルの見出し——区画ごとの見出しの値を導き、値の元が変われば導き直し、押下を受ける。
+/// 差分の並びのファイルの見出し——区画ごとの見出しの値を導き、値の元が変われば導き直し、押下と右クリックを受ける。
 extension EditorDiffList {
   /// 並びの上端にファイルの見出しが留まっている（先頭の絵の区画が上端を覆って見えている間は false）。
   var hasStickyHeaderAtTop: Bool {
@@ -38,7 +38,7 @@ extension EditorDiffList {
 
   /// 一覧の「ファイルを開く」は、`onHeaderPress` へ渡す前に、その区画の文書を、返すときに一覧の中で見せていた所を添える文書に
   /// する（Files でも同じ行から出る）。
-  fileprivate func headerDidPress(_ key: EditorDiff.Key, _ control: DiffHeaderControl) {
+  func headerDidPress(_ key: EditorDiff.Key, _ control: DiffHeaderControl) {
     switch control {
     case .toggle: setCollapsed(!isCollapsed(key), of: key)
     case .openFile:
@@ -88,6 +88,8 @@ extension EditorDiffList: DiffHeaderZoneOwner {
   func header(_ zone: DiffHeaderZone, didPress control: DiffHeaderControl) {
     headerDidPress(zone.key, control)
   }
+
+  func menu(of zone: DiffHeaderZone) -> NSMenu? { onHeaderMenu?(zone.key) }
 
   func guardHost(of zone: DiffHeaderZone, for control: DiffHeaderControl) -> DiffHeaderZone
     .GuardHost?

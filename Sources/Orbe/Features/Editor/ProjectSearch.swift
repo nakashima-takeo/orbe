@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import OrbeEditorCore
 import os
 
@@ -66,6 +66,8 @@ final class ProjectSearch {
   @ObservationIgnored var documents: () -> [EditorDocument] = { [] }
   /// 一致を開く。呼ぶのは出口（`open(_:_:)`）だけ。
   @ObservationIgnored var onOpen: (RowID, Opening) -> Void = { _, _ in }
+  /// 行の右クリックのメニュー（pane が組む）。
+  @ObservationIgnored var menu: (Row) -> NSMenu? = { _ in nil }
   /// 焦点の文書の一致の地が変わりうる（結果・選択・見え隠れ）。
   @ObservationIgnored var onGroundChange: () -> Void = {}
   /// 永続する問いが変わった。

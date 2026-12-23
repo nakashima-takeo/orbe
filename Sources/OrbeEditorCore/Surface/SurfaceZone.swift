@@ -13,6 +13,40 @@ public protocol SurfaceZone: AnyObject {
   func picture(width: CGFloat) -> ZonePicture
   /// 押せる場所の知らせ。載せる側は見た目を変えるなら `redrawZone` で描き直させる。
   func zone(_ event: ZoneEvent)
+  /// 絵の中の点 `point` の右クリックのメニュー。`selection` はこの絵の中で選んでいる文（無ければ nil）。nil を返せば、面は
+  /// 選べる文の上でだけ、文のメニューを載せる側に問う。同じ右クリックで 2 回問われうるので、状態を変えない。
+  func menu(at point: CGPoint, selection: ZoneMenuSelection?) -> ZoneMenu?
+}
+
+extension SurfaceZone {
+  public func menu(at point: CGPoint, selection: ZoneMenuSelection?) -> ZoneMenu? { nil }
+}
+
+/// 右クリックした時点で、絵の中で選んでいる文（空でない）。
+public struct ZoneMenuSelection: Equatable {
+  /// 選べる文のまとまりの id（`ZoneText.id`）。
+  public let id: AnyHashable
+  public let text: String
+  /// 押した点がこの選択の上か。
+  public let containsPoint: Bool
+
+  public init(id: AnyHashable, text: String, containsPoint: Bool) {
+    self.id = id
+    self.text = text
+    self.containsPoint = containsPoint
+  }
+}
+
+/// 絵が答える右クリックのメニュー。
+public struct ZoneMenu {
+  public let menu: NSMenu
+  /// 選んでいる文が対象に入るか。入るときだけ、面はキーの行き先を選んでいる文へ移し、サービスの項目を足させる。
+  public let includesSelection: Bool
+
+  public init(menu: NSMenu, includesSelection: Bool) {
+    self.menu = menu
+    self.includesSelection = includesSelection
+  }
 }
 
 /// 押せる場所の知らせ（id は `ZoneButton.id`）。

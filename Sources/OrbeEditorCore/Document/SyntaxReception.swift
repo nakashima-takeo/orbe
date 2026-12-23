@@ -4,10 +4,14 @@ import Foundation
 /// 仕事を起こし、受け取り箱に届いた結果の役割を今の版へ写して置き、見えている範囲を裏へ渡し、初めて見せるときの色の上限
 /// 待ちを行う。受け取り箱は持ち主のもので、持ち主が箱から取った結果のうち構文のものをここへ渡す。
 struct SyntaxReception {
+  private let registry: LanguageRegistry
+  private let inbox: AnalysisInbox
+  private let quietDelay: DispatchTimeInterval
   private(set) var worker: SyntaxWorker?
+  /// 今の裏の仕事の番号（起こし直すたびに進む）。前の裏の仕事が置いた結果を、これと比べて捨てる。
+  private var generation = 0
   /// 最後に受け取った結果の版と、そのとき見えている範囲・全体の作り直しが済んでいたか。
-  private var progress = SyntaxProgress(
-    version: 0, visibleRequest: 0, visibleReady: false, complete: false)
+  private var progress: SyntaxProgress
   /// 見えている行を裏へ渡した依頼の番号（渡すたびに進む）。
   private var visibleRequest = 0
   private(set) var hasBeenShown = false
@@ -17,11 +21,33 @@ struct SyntaxReception {
     text: TextRope, version: Int, language: SyntaxLanguage?, registry: LanguageRegistry,
     inbox: AnalysisInbox, quietDelay: DispatchTimeInterval
   ) {
+    self.registry = registry
+    self.inbox = inbox
+    self.quietDelay = quietDelay
+    progress = .initial(version: version)
+    start(text: text, version: version, language: language)
+  }
+
+  private mutating func start(text: TextRope, version: Int, language: SyntaxLanguage?) {
     worker = language.flatMap { registry.rules(for: $0) }.map {
       SyntaxWorker(
-        text: text, version: version, rules: $0, registry: registry, inbox: inbox,
-        quietDelay: quietDelay)
+        text: text, version: version, generation: generation, rules: $0, registry: registry,
+        inbox: inbox, quietDelay: quietDelay)
     }
+  }
+
+  /// 言語が変わったとき、版 `version` の本文 `text` で裏の仕事を起こし直し、`roles` の色を消す。前の裏の仕事と色を、手放す
+  /// 部品として返す。初めて見せるときの色の上限待ちは、済んでいればやり直さない。
+  mutating func restart(
+    text: TextRope, version: Int, language: SyntaxLanguage?, roles: inout RoleRuns
+  ) -> ReleasedParts {
+    let released = ReleasedParts(
+      text: TextRope(), synced: TextRope(), roles: roles, syntax: release())
+    roles = RoleRuns(length: text.length)
+    generation += 1
+    progress = .initial(version: version)
+    start(text: text, version: version, language: language)
+    return released
   }
 
   /// 最後に受け取った結果の版（裏の仕事が無ければ nil）。これより後ろの版の結果が届きうる。
@@ -41,11 +67,12 @@ struct SyntaxReception {
   }
 
   /// 届いた結果の役割を今の版へ写して `roles` に置き、役割の変わった区間（今の座標）を返す。`edits` は版から今までの編集
-  /// （写せない古い版なら nil）。
+  /// （写せない古い版なら nil）。前の裏の仕事の結果は捨てる。
   mutating func receive(
     _ outcomes: [SyntaxOutcome], roles: inout RoleRuns,
     edits: (Int) -> ArraySlice<VersionedEdit>?
   ) -> IndexSet {
+    let outcomes = outcomes.filter { $0.generation == generation }
     var changedRoles = IndexSet()
     for outcome in outcomes {
       guard let applied = edits(outcome.version) else { continue }
@@ -79,7 +106,7 @@ struct SyntaxReception {
     return true
   }
 
-  /// 裏の仕事を手放す（持ち主を閉じたとき、裏で手放す部品へ移す）。走っている解析を打ち切らせる。
+  /// 裏の仕事を手放す（裏で手放す部品へ移す）。走っている解析を打ち切らせる。
   mutating func release() -> SyntaxWorker? {
     defer { worker = nil }
     worker?.cancel()

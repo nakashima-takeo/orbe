@@ -55,6 +55,36 @@ extension SurfaceInsertedCharactersTests {
     }
   }
 
+  /// 差し込んだ字の上の右クリックは、左のボタンで押したときと同じ所にキャレットを置き、選択の中なら選択を保つ。後ろの字を押しても、
+  /// 差し込みの字数ぶんずれない。
+  func testRightClickingAnInsertionPlacesTheCaretLikeALeftClick() throws {
+    let opened = try inserted()
+    let (surface, host) = (opened.surface, RecordingHost())
+    surface.host = host
+    let view = surface.placed.view
+    func rightClick(_ column: CGFloat) throws {
+      let event = try XCTUnwrap(
+        NSEvent.mouseEvent(
+          with: .rightMouseDown, location: view.convert(spot(opened, column: column), to: nil),
+          modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0,
+          context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+      _ = try XCTUnwrap(view.menu(for: event), "桁 \(column) でメニューが出る")
+    }
+    for column in [CGFloat(2), 3, 5, 6, 8, 9, 11] {
+      try click(opened, atColumn: column)
+      let clicked = surface.editor.state.cursors.primary
+      surface.selectedRange = NSRange(location: 0, length: 0)
+      try rightClick(column)
+      XCTAssertEqual(surface.editor.state.cursors.primary, clicked, "桁 \(column)")
+    }
+    let selection = NSRange(location: 1, length: 4)
+    surface.selectedRange = selection
+    for column in [CGFloat(4), 7] {
+      try rightClick(column)
+      XCTAssertEqual(surface.selectedRange, selection, "選択の中の桁 \(column)")
+    }
+  }
+
   /// 差し込んだ字の上のダブルクリックは、1 回押したときと同じ所にキャレットを置くだけで、⌥ なら足すだけ。トリプルクリックは行を、
   /// 差し込みの隣の字のダブルクリックは語を選ぶ。
   func testDoubleClickingAnInsertionSelectsNothing() throws {

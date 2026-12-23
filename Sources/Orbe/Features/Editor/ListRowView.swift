@@ -1,7 +1,8 @@
 import AppKit
 
-/// 行の列（`RowListView`）の行の view の基底。行の番号と選択（地は editorListSelection。焦点の有無で色を変えない。地の形は派生が
-/// `drawSelection` で決める——既定は行の全面）とポインタの位置を持ち、VoiceOver には行（AX の row）として何行目か・選択を渡す。中身は派生が `drawContent` で描き、中身の文字列（AX の
+/// 行の列（`RowListView`）の行の view の基底。行の番号と、選択（地は editorListSelection。焦点の有無で色を変えない）と、
+/// 右クリックのメニューの対象か（枠）と、ポインタの位置を持ち、VoiceOver には行（AX の row）として何行目か・選択を渡す。
+/// 選択の地と対象の枠は、派生が `ground` で決める同じ形で描く。中身は派生が `drawContent` で描き、中身の文字列（AX の
 /// ラベル）も派生が渡す。押下は列が受ける（行は素通し）——行の中に押せる部品を置く派生は、その位置を `control(at:)` で答える。
 class ListRowView: NSView {
   /// 描いている行の番号（列が枠を割り当てる）。
@@ -15,6 +16,11 @@ class ListRowView: NSView {
       needsDisplay = true
       setAccessibilitySelected(isSelected)
     }
+  }
+
+  /// 開いている右クリックのメニューの対象か。
+  var isMenuTarget = false {
+    didSet { if isMenuTarget != oldValue { needsDisplay = true } }
   }
 
   /// ポインタの位置（行の座標。ポインタがこの行に無ければ nil）。変われば `pointerDidChange` を呼ぶ。
@@ -40,17 +46,20 @@ class ListRowView: NSView {
   override func draw(_ dirtyRect: NSRect) {
     guard let context = NSGraphicsContext.current?.cgContext else { return }
     let colors = RowColors.of(effectiveAppearance)
-    if isSelected { drawSelection(colors.selection, in: context) }
+    let ground = self.ground
+    if isSelected { fill(ground.rect, radius: ground.radius, colors.selection, in: context) }
     drawContent(colors, in: context)
+    if isMenuTarget {
+      strokeInside(
+        ground.rect, radius: ground.radius, width: Theme.Layout.editorMenuTargetStroke,
+        colors.menuTarget, in: context)
+    }
   }
 
-  /// 選択の地を描く（既定は行の全面）。
-  func drawSelection(_ color: CGColor, in context: CGContext) {
-    context.setFillColor(color)
-    context.fill(bounds)
-  }
+  /// 行の地の形（行の座標の矩形と角丸。既定は行の全面で、角は丸めない）。
+  var ground: (rect: NSRect, radius: CGFloat) { (bounds, 0) }
 
-  /// 中身を描く（選択の地の上に）。
+  /// 中身を描く（選択の地の上、対象の枠の下に）。
   func drawContent(_ colors: RowColors, in context: CGContext) {}
 
   /// ポインタが動いた・入った・出た（hover を描く派生が描き直しを決める）。
@@ -84,6 +93,19 @@ class ListRowView: NSView {
     context.setFillColor(color)
     context.addPath(CGPath(roundedRect: rect, cornerWidth: r, cornerHeight: r, transform: nil))
     context.fillPath()
+  }
+
+  /// 角丸の矩形の内側に沿う線。
+  private func strokeInside(
+    _ rect: NSRect, radius: CGFloat, width: CGFloat, _ color: CGColor, in context: CGContext
+  ) {
+    let line = rect.insetBy(dx: width / 2, dy: width / 2)
+    guard line.width > 0, line.height > 0 else { return }
+    let r = max(0, min(radius - width / 2, line.width / 2, line.height / 2))
+    context.setStrokeColor(color)
+    context.setLineWidth(width)
+    context.addPath(CGPath(roundedRect: line, cornerWidth: r, cornerHeight: r, transform: nil))
+    context.strokePath()
   }
 
   /// シェブロン（`EditorGlyphs.chevron` を `size` 角に。開いていると 90° 回す）を、左端 `x`・行の縦の中央に描く。

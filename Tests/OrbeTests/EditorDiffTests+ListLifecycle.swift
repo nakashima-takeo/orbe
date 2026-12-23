@@ -83,7 +83,7 @@ extension EditorDiffTests {
     XCTAssertTrue(editor.documents.contains { $0 === unsaved }, "前提: 未保存文書が列に入る")
 
     // 保存せず閉じる——保持一覧を先に remake してから個別を remake するため、破棄済み文書を拾って落ちない。
-    editor.close(unsaved.url)
+    editor.close([unsaved.url])
     XCTAssertFalse(editor.documents.contains { $0 === unsaved })
     let remadeSingle = try XCTUnwrap(editor.diff(on: .changes))
     pumpMain(until: { remadeSingle.content == .ready }, "作り直した個別 diff が揃う")

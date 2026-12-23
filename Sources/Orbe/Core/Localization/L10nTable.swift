@@ -5,7 +5,7 @@ import Foundation
 /// 辞書はドメイン分冊（本体＋`L10nTable+Settings.swift`＋`L10nTable+Help.swift`＋
 /// `L10nTable+Attention.swift`＋`L10nTable+WorktreePalette.swift`＋`L10nTable+ClosedAgents.swift`＋
 /// `L10nTable+PullRequest.swift`＋`L10nTable+SourceControl.swift`＋`L10nTable+ItemList.swift`＋
-/// `L10nTable+Explorer.swift`＋`L10nTable+TabAddMenu.swift`＋`L10nTable+Diff.swift`＋
+/// `L10nTable+Explorer.swift`＋`L10nTable+EditorMenu.swift`＋`L10nTable+TabAddMenu.swift`＋`L10nTable+Diff.swift`＋
 /// `L10nTable+Harness.swift`＋`L10nTable+HarnessInteraction.swift`＋`L10nTable+HarnessSettings.swift`＋
 /// `L10nTable+HarnessAdapters.swift`＋
 /// `L10nTable+HarnessAdapterErrors.swift`＋`L10nTable+HarnessFallbackRecovery.swift`＋
@@ -22,6 +22,7 @@ enum L10n {
     .merging(itemListTable) { a, _ in a }
     .merging(sourceControlTable) { a, _ in a }
     .merging(explorerTable) { a, _ in a }
+    .merging(editorMenuTable) { a, _ in a }
     .merging(tabAddMenuTable) { a, _ in a }
     .merging(diffTable) { a, _ in a }
     .merging(harnessTable) { a, _ in a }
@@ -249,9 +250,10 @@ enum L10n {
         + "Opening it in Orbe runs git with that repository’s configuration."
     ),
     .linkConfirmOpen: ("開く", "Open Link"),
+    .linkOpen: ("リンクを開く", "Open Link"),
+    .linkCopy: ("リンクをコピー", "Copy Link"),
     .linkBlockedTitle: ("Orbe はこのリンクを開きませんでした", "Orbe Blocked This Link"),
     .linkBlockedOK: ("OK", "OK"),
-    .linkBlockedCopy: ("リンクをコピー", "Copy Link"),
     .linkBlockedMalformed: (
       "対象が Orbe の開ける形のリンクではありません（scheme や宛先が無い、ファイルに query や fragment が付いている等）。",
       "The target is not a link Orbe can open (no scheme, no recipient, or a file link with a query or fragment)."

@@ -58,7 +58,8 @@ extension EditorDiff {
     applyRows()
   }
 
-  private var currentNewRope: TextRope? {
+  /// 新しい側の今の本文（その版に無ければ nil）。
+  var currentNewRope: TextRope? {
     if let document { return document.text }
     return newRevisionSide.isAbsent ? nil : newRevision?.text
   }

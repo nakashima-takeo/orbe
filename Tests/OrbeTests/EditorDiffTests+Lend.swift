@@ -27,7 +27,7 @@ extension EditorDiffTests {
     let lent = try engine(document)
     pumpMain(until: { diff.document === document && lent.stack === list.stack }, "前提: 差分が面を借りる")
 
-    pane.requestClose(document.url)
+    pane.requestClose([document.url])
     let sheet = try XCTUnwrap(window.attachedSheet, "前提: 確認が出る")
     window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
     let reopened = try XCTUnwrap(editor.diff(on: .changes))
