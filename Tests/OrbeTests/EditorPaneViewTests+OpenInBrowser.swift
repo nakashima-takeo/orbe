@@ -8,7 +8,7 @@ import XCTest
 /// HTML の文書を既定のブラウザで開くボタン——未保存なら保存してから開き、保存しなかったときは開かない。
 ///
 /// 壊れると何が起きるか。ブラウザに編集前の内容が出る。上書きを取り消したのにブラウザが前に出る。上書きの確認の間に別の文書が
-/// 本体に出ると、そちらのファイルが開く。
+/// 本体に出ると、そちらのファイルが開く。名前を変えた後に押すと、前のパスを探して何も開かない。
 @MainActor
 final class EditorPaneViewOpenInBrowserTests: OrbeTestCase {
   /// `url` を開いて 1 字打った面。タブは戻り値が持つ。
@@ -59,6 +59,23 @@ final class EditorPaneViewOpenInBrowserTests: OrbeTestCase {
     XCTAssertEqual(TestIsolation.openedInBrowser, [], "答えるまで開かない")
     try answer(.alertFirstButtonReturn, in: tab)
     XCTAssertEqual(TestIsolation.openedInBrowser, [page.url], "上書きすれば、押したときの文書が開く")
+  }
+
+  /// 名前を変えた後は、新しいパスのファイルが開く。上書きの確認の間に変えたときも同じ。
+  func testARenamedPageOpensAtItsNewPath() throws {
+    let (tab, page) = try hostUnsaved(try caseFile("a.html", "<p>本文</p>\n"))
+    let pane = tab.group.view.editor
+    XCTAssertTrue(tab.group.rename(page.url, to: "b.html"))
+    try pane.pressFileAction()
+    XCTAssertEqual(TestIsolation.openedInBrowser.map(\.lastPathComponent), ["b.html"])
+
+    page.surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: "y")
+    try Data("<p>外の変更</p>\n".utf8).write(to: page.url)
+    try pane.pressFileAction()
+    XCTAssertTrue(tab.group.rename(page.url, to: "c.html"))
+    try answer(.alertFirstButtonReturn, in: tab)
+    XCTAssertEqual(TestIsolation.openedInBrowser.map(\.lastPathComponent), ["b.html", "c.html"])
+    XCTAssertEqual(try String(contentsOf: page.url, encoding: .utf8), "xy<p>本文</p>\n")
   }
 
   func testAPageThatCannotBeSavedDoesNotOpen() throws {
