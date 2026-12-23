@@ -43,7 +43,7 @@ extension SurfaceCharactersTests {
       return range.location..<NSMaxRange(range)
     }
     rows.characters = SurfaceCharacters(
-      document: .of([0: [9..<12], 1: [words[0], words[1], boundary - 2..<boundary + 2, words[2]]]),
+      document: .of([0: [9..<12], 1: [words[0], words[1], boundary - 2..<boundary + 1, words[2]]]),
       sources: [.of([1: [0..<3]])])
     surface.setPresentation(presentation, rows: rows)
 
@@ -61,7 +61,7 @@ extension SurfaceCharactersTests {
       Place(name: "文書の行", x: left + 9 * config.cell, top: surface.rows.y(ofLine: 0), length: 3),
       wrapped("1 つ目の範囲", words[0]), wrapped("2 つ目の範囲", words[1]),
       wrapped("段をまたぐ範囲の前の段", boundary - 2..<boundary),
-      wrapped("段をまたぐ範囲の後ろの段", boundary..<boundary + 2),
+      wrapped("段をまたぐ範囲の後ろの段の 1 字", boundary..<boundary + 1),
       wrapped("後ろの段の範囲", words[2]),
       Place(name: "差し込んだ行", x: left, top: surface.rows.top(ofBlock: 0), length: 3),
     ]
