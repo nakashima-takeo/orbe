@@ -169,6 +169,7 @@ extension JobDefinitionTests {
         Fixture.command("b", ["timeoutSeconds": 60, "idleTimeoutSeconds": 60]),
         ".idleTimeoutSeconds"
       ),
+      (Fixture.command("b", ["idleTimeoutSeconds": 24 * 60 * 60]), ".idleTimeoutSeconds"),
       (Fixture.harness("b", ["model": "opus"]), ".model"),
       (Fixture.harness("b", ["dependsOn": ["h"], "continueFrom": "h", "cli": "codex"]), ".cli"),
       (

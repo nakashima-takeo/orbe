@@ -79,7 +79,7 @@ extension JobDefinition {
     return result
   }
 
-  func step(_ id: String) -> JobStep {
+  public func step(_ id: String) -> JobStep {
     guard let step = steps.first(where: { $0.id == id }) else {
       preconditionFailure("定義に無いステップ: \(id)")
     }

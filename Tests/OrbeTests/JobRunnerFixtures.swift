@@ -1,0 +1,129 @@
+import Darwin
+import Foundation
+import OrbeJobCore
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// 製品の `JobRunner` を、テストごとの空のジョブ DB と、本物のコマンドで動かす足場。
+extension JobRunnerTests {
+  /// 開いて、操作できるようになるまで待つ。`isTimed` なら、ステップの時間と停止の猶予は、`clock` を進めたときにだけ経つ。
+  func openRunner(isTimed: Bool = false, now: @escaping () -> Date = { Date() }) {
+    let opened = JobRunner(now: now, clock: isTimed ? timers.clock : .uptime) { [unowned self] in
+      folders[$0]
+    }
+    runners.append(opened)
+    var isReady = false
+    opened.whenReady { isReady = true }
+    pumpMain(until: { isReady }, "ジョブを操作できるようにならない")
+    XCTAssertEqual(opened.phase, .ready)
+  }
+
+  /// 登録する。登録済みなら、書き換える。
+  func register(
+    _ id: String, _ fields: JobFields = [:], steps: [JobFields], in workspace: UUID = workspace
+  ) throws {
+    let definition = try JobStoreTests.define(id, fields, steps: steps)
+    let current = try runner.store.job(JobKey(workspace: workspace, id: id))?.version
+    _ = try runner.store.setJob(definition, in: workspace, basedOn: current, now: Date())
+  }
+
+  nonisolated static func shell(
+    _ id: String, _ script: String, _ fields: JobFields = [:]
+  ) -> JobFields {
+    JobStoreTests.command(id, fields.merging(["shell": script]) { $1 })
+  }
+
+  nonisolated static func subjob(
+    _ id: String, _ job: String, _ fields: JobFields = [:]
+  ) -> JobFields {
+    ["id": id, "kind": "subjob", "job": job].merging(fields) { $1 }
+  }
+
+  func start(_ job: String, _ params: [String: JSONValue] = [:]) throws -> UUID {
+    try runner.start(JobKey(workspace: Self.workspace, id: job), params: params)
+  }
+
+  /// 保存されている実行。
+  func stored(
+    _ run: UUID, file: StaticString = #filePath, line: UInt = #line
+  ) throws -> JobRun {
+    try XCTUnwrap(runner.store.run(run), "実行が無い", file: file, line: line).run.get()
+  }
+
+  /// 終わって保存されるまで待って返す。
+  func ended(
+    _ run: UUID, file: StaticString = #filePath, line: UInt = #line
+  ) throws -> JobRun {
+    pumpMain(
+      until: { (try? runner.store.run(run))?.endedAt != nil }, timeout: 20, "実行が終わらない",
+      file: file, line: line)
+    return try stored(run, file: file, line: line)
+  }
+
+  /// 履歴ごと消えるまで待つ。
+  func assertRemoved(_ run: UUID, file: StaticString = #filePath, line: UInt = #line) {
+    pumpMain(
+      until: { (try? runner.store.activeRuns().contains { $0.id == run }) == false },
+      "実行が終わらない", file: file, line: line)
+    XCTAssertNil(try runner.store.run(run), "履歴が残っている", file: file, line: line)
+  }
+
+  func attempts(_ run: UUID, _ step: String = "a") throws -> [StepAttempt] {
+    try runner.store.attempts(of: StepAddress(run: run, step: step))
+  }
+
+  func path(_ name: String) -> String { TestScratch.caseDir.appendingPathComponent(name).path }
+
+  func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: path(name)) }
+
+  func awaitFile(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+    pumpMain(until: { exists(name) }, timeout: 20, "\(name) が現れない", file: file, line: line)
+  }
+
+  /// `expression` の値を `name` に書く、シェルの文。書き終えてから名前を付けるので、現れた時点で中身を読める。
+  func record(_ expression: String, in name: String) -> String {
+    "echo \(expression) > '\(path(name)).tmp'; mv '\(path(name)).tmp' '\(path(name))'"
+  }
+
+  func pid(in name: String) throws -> pid_t {
+    let text = try String(contentsOfFile: path(name), encoding: .utf8)
+    return try XCTUnwrap(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+  }
+
+  /// 終わって、回収されるまで待つ。
+  func assertGone(_ pid: pid_t, file: StaticString = #filePath, line: UInt = #line) {
+    pumpMain(
+      until: { kill(pid, 0) == -1 && errno == ESRCH }, "プロセスが残っている", file: file, line: line)
+  }
+
+  /// 運転中の DB を直に書き換える。
+  func execute(_ sql: String) throws { try runner.store.perform { try $0.db.exec(sql) } }
+
+  /// 実行の保存が失敗し続けるようにする。
+  func blockSaving() throws {
+    for (event, table) in Self.savingEvents {
+      try execute(
+        "CREATE TRIGGER \(event)_\(table) BEFORE \(event) ON \(table)"
+          + " BEGIN SELECT RAISE(ABORT, 'full'); END")
+    }
+  }
+
+  func unblockSaving() throws {
+    for (event, table) in Self.savingEvents { try execute("DROP TRIGGER \(event)_\(table)") }
+  }
+
+  private static var savingEvents: [(String, String)] {
+    ["INSERT", "UPDATE"].flatMap { event in ["runs", "step_attempts"].map { (event, $0) } }
+  }
+}
+
+extension JobRun {
+  /// 終わったステップの結果。
+  func result(_ step: String) -> JobValues.StepResult? {
+    if case .ended(let result) = steps[step]?.state { result } else { nil }
+  }
+
+  var statuses: [String: JobRunStatus] { steps.mapValues(\.status) }
+}

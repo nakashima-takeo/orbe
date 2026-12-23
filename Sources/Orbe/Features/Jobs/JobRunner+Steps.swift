@@ -1,0 +1,282 @@
+import Foundation
+import OrbeJobCore
+
+/// 動かしているコマンドのステップ。再試行までの間も、同じものを使う。
+@MainActor
+final class RunningCommand {
+  enum State {
+    /// 裏で、起動の内容を決めている。
+    case preparing
+    case running(BackgroundProcess)
+    /// 次の再試行までの間。`end` は、前の試行の結果。
+    case delaying(end: StepAttemptEnd, cancel: () -> Void)
+  }
+
+  let command: JobCommand
+  let retryDelay: TimeInterval
+  var retriesLeft: Int
+  var state = State.preparing
+  var isStopRequested = false
+  /// 起動したが、動かさずに止めた理由。
+  var refusal: String?
+
+  init(_ command: JobCommand, retry: CommandStep.Retry?) {
+    self.command = command
+    retryDelay = TimeInterval(retry?.delaySeconds ?? 0)
+    retriesLeft = retry?.count ?? 0
+  }
+}
+
+extension JobRunner {
+  /// 保存した後に、始まったステップを動かす。
+  func begin(_ address: StepAddress) {
+    guard let run = runs[address.run], run.steps[address.step]?.status == .running else { return }
+    let step = run.definition.step(address.step)
+    guard let folder = run.directory else {
+      let isWorktree = if case .worktree = run.definition.location { true } else { false }
+      return fail(
+        address, step,
+        isWorktree ? "worktree locations are not supported yet" : "the workspace no longer exists")
+    }
+    switch step.action {
+    case .command(let command):
+      guard !run.cancelRequested else { return fail(address, step, "stopped") }
+      do {
+        let running = RunningCommand(
+          try JobCommand(
+            command, timeLimitSeconds: step.timeLimitSeconds, values: run.values, folder: folder,
+            artifacts: try store.artifacts(of: run.id).path),
+          retry: command.retry)
+        commands[address] = running
+        launch(address, running)
+      } catch { fail(address, step, Self.reason(error)) }
+    case .subjob(let job, let params):
+      do {
+        call(try calledRun(address, of: run, job: job, params: params), from: address, step)
+      } catch { fail(address, step, Self.reason(error)) }
+    case .harness: fail(address, step, "harness steps are not supported yet")
+    }
+  }
+
+  private func fail(_ address: StepAddress, _ step: JobStep, _ reason: String) {
+    let isRecorded = if case .command = step.action { true } else { false }
+    finish(address, StepAttemptEnd(succeeded: false, reason: reason), recordsEnd: isRecorded)
+  }
+
+  /// `recordsEnd` は、終わりをまだ記録していない、動かした記録があるか。
+  private func finish(_ address: StepAddress, _ end: StepAttemptEnd, recordsEnd: Bool) {
+    advance(recording: recordsEnd ? [.ended(address, end)] : []) { runs in
+      runs.update(address.run) { $0.finish(address.step, end.result, reason: end.reason) }
+    }
+  }
+
+  private static func reason(_ error: Error) -> String {
+    switch error {
+    case let error as JobCommand.Unlaunchable: error.reason
+    case let error as UnreadableContent: error.reason
+    case let error as ExpressionValueError: error.reason
+    case let error as JobDefinitionError: error.message
+    case let error as JobOperationError: error.reason
+    default: "\(error)"
+    }
+  }
+
+  /// 中断した実行のステップを止め、終わった `subjob` のステップの上限を取り消す。
+  func stopCancelledSteps() {
+    for step in runs.stepsToStop { stop(step) }
+    for (step, cancel) in subjobTimeouts
+    where runs[step.run]?.steps[step.step]?.state != .running
+      && runs[step.run]?.steps[step.step]?.state != .waitingInput
+    {
+      cancel()
+      subjobTimeouts[step] = nil
+    }
+  }
+}
+
+// MARK: - コマンド
+
+extension JobRunner {
+  private func launch(_ address: StepAddress, _ running: RunningCommand) {
+    let outputFile: URL
+    let artifacts: URL
+    do {
+      outputFile = try store.newOutputFile(of: address.run)
+      artifacts = try store.artifacts(of: address.run)
+    } catch {
+      return end(address, running, StepAttemptEnd(succeeded: false, reason: Self.reason(error)))
+    }
+    let command = running.command
+    launchQueue.async {
+      let spec = Result { () throws -> BackgroundProcess.Spec in
+        try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
+        return try command.spec(outputFile: outputFile)
+      }
+      Self.onMain { self.start(address, running, spec, outputFile: outputFile) }
+    }
+  }
+
+  private nonisolated static func onMain(_ body: @escaping @MainActor () -> Void) {
+    DispatchQueue.main.async { MainActor.assumeIsolated(body) }
+  }
+
+  /// 一時停止した状態で起動する。
+  private func start(
+    _ address: StepAddress, _ running: RunningCommand,
+    _ spec: Result<BackgroundProcess.Spec, Error>, outputFile: URL
+  ) {
+    let process: BackgroundProcess
+    do {
+      guard !running.isStopRequested else { throw JobCommand.Unlaunchable(reason: "stopped") }
+      process = BackgroundProcess(try spec.get(), clock: clock)
+    } catch {
+      return end(address, running, StepAttemptEnd(succeeded: false, reason: Self.reason(error)))
+    }
+    running.state = .running(process)
+    let command = running.command
+    process.startSuspended(
+      onLaunch: { group in
+        Self.onMain { self.resume(address, running, process, group) }
+      },
+      { outcome in
+        let end = command.end(outcome, outputFile: outputFile)
+        try? FileManager.default.removeItem(at: outputFile)
+        let canRetry = if case .launchFailed = outcome.ending { false } else { true }
+        Self.onMain { self.end(address, running, end, canRetry: canRetry) }
+      })
+  }
+
+  /// 起動したプロセスを保存してから動かす。どの時点で強制終了しても、記録の無いコマンドは動いていない。
+  private func resume(
+    _ address: StepAddress, _ running: RunningCommand, _ process: BackgroundProcess,
+    _ group: ProcessGroupRecord
+  ) {
+    guard phase == .ready else { return process.stop() }
+    let hadUnsaved = isUnsaved
+    do {
+      try save(runs, recording: [.launched(address, group)])
+      process.resume()
+      if hadUnsaved { advance() }
+    } catch {
+      running.refusal = "could not record the process: \(error)"
+      process.stop()
+    }
+  }
+
+  /// 1 回の試行が終わった。
+  private func end(
+    _ address: StepAddress, _ running: RunningCommand, _ end: StepAttemptEnd,
+    canRetry: Bool = false
+  ) {
+    let end = running.refusal.map { StepAttemptEnd(succeeded: false, reason: $0) } ?? end
+    if !end.succeeded, canRetry, running.refusal == nil, running.retriesLeft > 0,
+      runs[address.run]?.cancelRequested == false
+    {
+      running.retriesLeft -= 1
+      wait(running.retryDelay, toRetry: address, running, after: end)
+      advance(recording: [.ended(address, end)])
+      return
+    }
+    commands[address] = nil
+    finish(address, end, recordsEnd: true)
+    notifyIfIdle()
+  }
+
+  private func wait(
+    _ delay: TimeInterval, toRetry address: StepAddress, _ running: RunningCommand,
+    after end: StepAttemptEnd
+  ) {
+    let cancel = clock.schedule(clock.now() + delay, .main) { [weak self] in
+      self?.retry(address, running, after: end)
+    }
+    running.state = .delaying(end: end, cancel: cancel)
+  }
+
+  private func retry(
+    _ address: StepAddress, _ running: RunningCommand, after end: StepAttemptEnd
+  ) {
+    let hadUnsaved = isUnsaved
+    do { try save(runs, recording: [.began(address)]) } catch {
+      guard phase == .ready else { return }
+      return wait(Self.saveRetryInterval, toRetry: address, running, after: end)
+    }
+    running.state = .preparing
+    launch(address, running)
+    if hadUnsaved { advance() }
+  }
+
+  func stop(_ address: StepAddress) {
+    guard let running = commands[address] else { return }
+    switch running.state {
+    case .preparing: running.isStopRequested = true
+    case .running(let process): process.stop()
+    case .delaying(let end, let cancel):
+      cancel()
+      commands[address] = nil
+      finish(address, end, recordsEnd: false)
+      notifyIfIdle()
+    }
+  }
+}
+
+// MARK: - subjob
+
+extension JobRunner {
+  /// ステップが呼ぶ実行。やり直しで、前に呼んだ実行の続きから始めるときは、その実行。
+  private func calledRun(
+    _ address: StepAddress, of run: JobRun, job: String, params: [String: ParameterTemplate]
+  ) throws -> JobRun {
+    if let id = run.steps[address.step]?.calledRun {
+      guard let stored = try store.run(id) else { throw JobStoreError.notFound }
+      return try stored.run.get()
+    }
+    let nest = sequence(first: run) { run in run.caller.flatMap { self.runs[$0.run] } }
+    guard nest.reduce(0, { count, _ in count + 1 }) <= JobGraph.longestNest else {
+      throw JobOperationError(reason: "subjobs nest more than \(JobGraph.longestNest) levels")
+    }
+    guard let stored = try store.job(JobKey(workspace: run.workspace, id: job)) else {
+      throw JobOperationError(reason: "unknown job \"\(job)\"")
+    }
+    let definition = try stored.definition.get()
+    var given: [String: JSONValue] = [:]
+    for (name, template) in params {
+      do { given[name] = try template.value(run.values) } catch {
+        throw JobOperationError(reason: "params.\(name): \(error.reason)")
+      }
+    }
+    let id = UUID()
+    let inputs = JobValues(
+      params: try definition.resolveParams(given), triggerKind: .subjob,
+      artifacts: try store.artifacts(of: id).path)
+    return JobRun(
+      id: id, workspace: run.workspace, definition: definition, caller: address, inputs: inputs)
+  }
+
+  private func call(_ run: JobRun, from address: StepAddress, _ step: JobStep) {
+    advance { runs in
+      do throws(JobOperationError) { try runs.call(run) } catch {
+        runs.update(address.run) {
+          $0.finish(address.step, .init(status: .failed), reason: error.reason)
+        }
+      }
+    }
+    guard let limit = step.timeLimitSeconds, runs[run.id] != nil else { return }
+    let deadline = clock.now() + TimeInterval(limit)
+    subjobTimeouts[address] = clock.schedule(deadline, .main) { [weak self] in
+      self?.subjobTimeouts[address] = nil
+      self?.advance { runs in
+        guard runs[run.id] != nil else { return }
+        runs.update(run.id) { try? $0.cancel(reason: "timed out after \(limit) s") }
+      }
+    }
+  }
+}
+
+extension StepAttemptEnd {
+  /// 条件式と後続のステップが参照する結果。
+  fileprivate var result: JobValues.StepResult {
+    .init(
+      status: succeeded ? .succeeded : .failed, exitCode: exitCode, output: output?.text,
+      json: json)
+  }
+}

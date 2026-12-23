@@ -1,8 +1,8 @@
 import Foundation
 
-/// 裏の 1 回。子を専用のプロセスグループで起こし、経過時間・出力量の上限で打ち切り、グループごと片付けてから返る。
+/// 裏の 1 回。子を専用のプロセスグループで起こし、経過時間・無出力の時間・出力量の上限で打ち切り、グループごと片付けてから返る。
 ///
-/// 実行の寿命＝グループの寿命。リーダーの終了は回収せずに観測し（`waitid` の `WNOWAIT`）、グループへ SIGTERM を送って
+/// 実行の寿命＝グループの寿命。リーダーの終了は回収せずに観測し（`DispatchSource`）、グループへ SIGTERM を送って
 /// 背景に残った孫を片付けてから、最後にリーダーを回収する。回収してから `killpg` すると、空いた pgid が再利用されたときに
 /// 無関係なグループへシグナルが届くため、この順序は崩さない。打ち切り・停止は SIGTERM → 猶予 → SIGKILL。
 ///
@@ -17,46 +17,94 @@ final class BackgroundProcess {
   private let spec: Spec
   private let clock: TimerClock
   private let queue = DispatchQueue(label: "dev.orbe.background.process")
-  private let done = DispatchSemaphore(value: 0)
 
   private var pid: pid_t = 0
   private var launched = false
+  private var isSuspended = false
   private var stopRequested = false
   private var leaderExited = false
   private var finished = false
-  private var ending: Ending?
   private var stopReason: Ending?
+  private var completion: ((Outcome) -> Void)?
 
   private var stdoutCaptured = Captured()
   private var stderrCaptured = Captured()
   private var stdoutEOF = false
   private var stderrEOF = false
 
-  private var cancelLimit: (@Sendable () -> Void)?
+  private var cancelLimits: [Limit: @Sendable () -> Void] = [:]
+  private var lastOutput: TimerClock.Instant
   private var sources: [DispatchSourceProtocol] = []
 
   init(_ spec: Spec, clock: TimerClock = .uptime) {
     self.spec = spec
     self.clock = clock
+    lastOutput = clock.now()
+  }
+
+  /// 実行を始めて、すぐに返る。終わったら、裏で `completion` を 1 回だけ呼ぶ。終わるまで、自分を保持する。
+  /// `run()` と合わせて、1 インスタンスにつき 1 回だけ呼ぶ。
+  func start(_ completion: @escaping (Outcome) -> Void) {
+    start(isSuspended: false, completion) { [self] in armLimits() }
+  }
+
+  /// 一時停止した状態で起動し、子が動き出す前に、裏で `onLaunch` を呼ぶ。`resume()` を呼ぶと動き出し、`stop()` を呼ぶと動かずに終わる。
+  /// 経過時間と無出力の上限は、動き出してから数える。起動できなければ、`onLaunch` は呼ばない。ほかは `start` と同じ。
+  func startSuspended(
+    onLaunch: @escaping (ProcessGroupRecord) -> Void, _ completion: @escaping (Outcome) -> Void
+  ) {
+    start(isSuspended: true, completion) { [self] in
+      guard let record = ProcessGroupRecord(leader: pid) else {
+        return terminate(.launchFailed(ESRCH))
+      }
+      onLaunch(record)
+    }
+  }
+
+  private func start(
+    isSuspended: Bool, _ completion: @escaping (Outcome) -> Void,
+    onLaunch: @escaping () -> Void
+  ) {
+    queue.async { [self] in
+      self.completion = completion
+      self.isSuspended = isSuspended
+      if stopRequested {
+        complete(.stopped)
+      } else if let errno = launch() {
+        complete(.launchFailed(errno))
+      } else {
+        onLaunch()
+      }
+    }
+  }
+
+  /// `startSuspended` で起動した子を動かす。
+  func resume() {
+    queue.async { [self] in
+      guard isSuspended, stopReason == nil, !leaderExited else { return }
+      isSuspended = false
+      kill(pid, SIGCONT)
+      armLimits()
+    }
   }
 
   /// 実行して終わりまで待つ。呼び出し元スレッドを塞ぐので、裏のスレッドから呼ぶ。1 インスタンスにつき 1 回だけ。
   func run() -> Outcome {
-    let started = queue.sync { () -> Bool in
-      if stopRequested {
-        ending = .stopped
-        return false
-      }
-      if let errno = launch() {
-        ending = .launchFailed(errno)
-        return false
-      }
-      return true
+    let done = DispatchSemaphore(value: 0)
+    var result: Outcome?
+    start { outcome in
+      result = outcome
+      done.signal()
     }
-    if started { done.wait() }
-    return queue.sync {
-      Outcome(ending: ending ?? .stopped, stdout: stdoutCaptured, stderr: stderrCaptured)
-    }
+    done.wait()
+    guard let result else { preconditionFailure("終わりは、結果と一緒に届く") }
+    return result
+  }
+
+  private func complete(_ ending: Ending) {
+    let completion = self.completion
+    self.completion = nil
+    completion?(Outcome(ending: ending, stdout: stdoutCaptured, stderr: stderrCaptured))
   }
 
   /// 止める（SIGTERM → 猶予 → SIGKILL）。どのスレッドからでも、何度呼んでもよい。起こす前なら起こさない。
@@ -114,7 +162,7 @@ final class BackgroundProcess {
     var attr: posix_spawnattr_t?
     posix_spawnattr_init(&attr)
     defer { posix_spawnattr_destroy(&attr) }
-    Self.configure(&attr)
+    Self.configure(&attr, isSuspended: isSuspended)
 
     let argv = ([spec.executable] + spec.arguments).map { strdup($0) } + [nil]
     let envp = spec.environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
@@ -140,53 +188,19 @@ final class BackgroundProcess {
     read(out.read, isStdout: true)
     read(err.read, isStdout: false)
     if let input, let data = spec.stdin { write(data, to: input.write) }
-    armLimit()
     return nil
   }
 
-  /// 子は専用のグループで起こし、fd を漏らさず、Orbe から継ぐシグナルの扱いを素に戻す。
-  private static func configure(_ attr: inout posix_spawnattr_t?) {
-    // CLOEXEC_DEFAULT: Orbe が持つソケット・pty・他の実行の pipe を子に漏らさない（file actions で dup2 した 0〜2 だけが渡る）。
-    posix_spawnattr_setflags(
-      &attr,
-      Int16(
-        POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF
-          | POSIX_SPAWN_SETSIGMASK))
-    posix_spawnattr_setpgroup(&attr, 0)
-    // Orbe は SIGPIPE を無視している。無視は exec を越えて継がれるので、子では既定に戻す。
-    var defaults = sigset_t()
-    sigemptyset(&defaults)
-    sigaddset(&defaults, SIGPIPE)
-    posix_spawnattr_setsigdefault(&attr, &defaults)
-    // シグナルマスクも exec を越えて継がれる。起こすのは GCD のワーカーで、そのマスクを継ぐと SIGTERM が届かない。
-    var unblocked = sigset_t()
-    sigemptyset(&unblocked)
-    posix_spawnattr_setsigmask(&attr, &unblocked)
-  }
-
-  private static func makePipe() -> (read: Int32, write: Int32)? {
-    var fds: [Int32] = [0, 0]
-    guard pipe(&fds) == 0 else { return nil }
-    // 他の起こし口（CLOEXEC_DEFAULT を付けないもの）が同時に起こした子へ継がれると、EOF が来なくなる。
-    for fd in fds { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
-    return (fds[0], fds[1])
-  }
-
-  private static func close(_ pipes: (read: Int32, write: Int32)...) {
-    for pipe in pipes {
-      Darwin.close(pipe.read)
-      Darwin.close(pipe.write)
-    }
-  }
-
-  /// リーダーの終了を、回収せずに待つ。
+  /// リーダーの終了を、回収せずに観測する。既に終わっていても届く。
   private func watchExit() {
-    let child = pid
-    DispatchQueue.global(qos: .utility).async { [self] in
-      var info = siginfo_t()
-      while waitid(P_PID, id_t(child), &info, WEXITED | WNOWAIT) == -1, errno == EINTR {}
-      queue.async { self.noteLeaderExit() }
+    let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: queue)
+    // 取り消すとハンドラごと解放される。それまでの間、`start` の呼び出し元が手放した自分を保持する。
+    source.setEventHandler { [self, unowned source] in
+      source.cancel()
+      noteLeaderExit()
     }
+    sources.append(source)
+    source.resume()
   }
 
   private func read(_ fd: Int32, isStdout: Bool) {
@@ -238,6 +252,7 @@ final class BackgroundProcess {
   // MARK: - 出力
 
   private func receive(_ data: Data, isStdout: Bool) {
+    lastOutput = clock.now()
     if isStdout {
       capture(data, into: &stdoutCaptured, spec.stdout)
     } else {
@@ -256,16 +271,36 @@ final class BackgroundProcess {
 
   // MARK: - 上限と停止
 
-  private func armLimit() {
-    cancelLimit = clock.schedule(clock.now() + spec.elapsedLimit, queue) { [unowned self] in
-      terminate(.limited(.elapsed))
+  private func armLimits() {
+    lastOutput = clock.now()
+    if let limit = spec.elapsedLimit {
+      cancelLimits[.elapsed] = clock.schedule(clock.now() + limit, queue) { [unowned self] in
+        terminate(.limited(.elapsed))
+      }
     }
+    if let limit = spec.idleLimit { armIdleLimit(limit) }
+  }
+
+  /// 出力が届くたびに予約し直すと、出力の多い子で予約ばかりになる。期限が来てから、最後の出力の時刻を調べる。
+  private func armIdleLimit(_ limit: TimeInterval) {
+    cancelLimits[.idle] = clock.schedule(lastOutput + limit, queue) { [unowned self] in
+      if clock.now() < lastOutput + limit {
+        armIdleLimit(limit)
+      } else {
+        terminate(.limited(.idle))
+      }
+    }
+  }
+
+  private func disarmLimits() {
+    for cancel in cancelLimits.values { cancel() }
+    cancelLimits = [:]
   }
 
   private func terminate(_ reason: Ending) {
     guard !finished, stopReason == nil else { return }
     stopReason = reason
-    cancelLimit?()
+    disarmLimits()
     killpg(pid, SIGTERM)
     _ = clock.schedule(clock.now() + Self.killGrace, queue) { [self] in
       if !finished, !leaderExited { killpg(pid, SIGKILL) }
@@ -274,7 +309,7 @@ final class BackgroundProcess {
 
   private func noteLeaderExit() {
     leaderExited = true
-    cancelLimit?()
+    disarmLimits()
     // 背景に残った孫を片付ける。リーダーは未回収なので、pgid は他へ渡っていない。
     if stopReason == nil { killpg(pid, SIGTERM) }
     if stdoutEOF, stderrEOF {
@@ -291,8 +326,7 @@ final class BackgroundProcess {
     for source in sources where !source.isCancelled { source.cancel() }
     var status: Int32 = 0
     let reaped = waitpid(pid, &status, 0) == pid
-    ending = stopReason ?? (reaped ? Self.ending(fromWaitStatus: status) : .exited(-1))
-    done.signal()
+    complete(stopReason ?? (reaped ? Self.ending(fromWaitStatus: status) : .exited(-1)))
   }
 
   static func ending(fromWaitStatus status: Int32) -> Ending {

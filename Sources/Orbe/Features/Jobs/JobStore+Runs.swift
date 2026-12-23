@@ -20,13 +20,17 @@ extension JobStore {
   /// 終わっていない実行。受け付けた順に並ぶ。
   func activeRuns() throws -> [StoredRun] { try perform { try $0.activeRuns() } }
 
-  /// 終わっていない実行のうち、読めないので続けられないものと、そこから呼ばれた実行を、中断で終わらせる。
-  func endUnreadableRuns(now: Date) throws {
+  /// 終わっていない実行のうち、読めないので続けられないものと、そこから呼ばれた実行を、中断で終わらせる。`notes` は、実行ごとに、理由に
+  /// 続けて残す文。
+  func endUnreadableRuns(now: Date, notes: [UUID: String] = [:]) throws {
     try performRemovingRuns { database in
-      try database.endUnreadableRuns(now: now)
+      try database.endUnreadableRuns(now: now, notes: notes)
       return ((), try database.pruneRuns(now: now))
     }
   }
+
+  /// 終わっていない実行の、終わりの記録が無いステップの記録。前の Orbe が動かしていたものを、起動したときに調べる。
+  func openAttempts() throws -> [OpenStepAttempt] { try perform { try $0.openAttempts() } }
 
   func run(_ id: UUID) throws -> StoredRun? { try perform { try $0.run(id) } }
 

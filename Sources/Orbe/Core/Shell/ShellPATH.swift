@@ -163,6 +163,20 @@ final class ShellPATH {
     return dirs.joined(separator: ":")
   }
 
+  /// `path` から順に探した、`name` のプログラムの絶対パス。`path` の中の相対パスは、作業フォルダによって指す先が変わるので探さない。
+  static func executable(named name: String, in path: String) -> String? {
+    for segment in path.split(separator: ":") where segment.hasPrefix("/") {
+      let candidate = segment.hasSuffix("/") ? "\(segment)\(name)" : "\(segment)/\(name)"
+      var isDirectory: ObjCBool = false
+      if FileManager.default.fileExists(atPath: candidate, isDirectory: &isDirectory),
+        !isDirectory.boolValue, access(candidate, X_OK) == 0
+      {
+        return candidate
+      }
+    }
+    return nil
+  }
+
   // MARK: - probe
 
   /// `$SHELL` を login + interactive で起こし、`/usr/bin/env` の出力から PATH を抜く。

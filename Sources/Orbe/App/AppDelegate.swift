@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private var windowController: WindowController!
   private var menuBarController: MenuBarController?
-  private var jobStore: JobStore?
+  private var jobRunner: JobRunner?
   // ⌘⌘ 検知の 2 面。local は前面時（権限不要・常時）、global は背面時（権限あるときだけ install）。
   private var localCmdTap: CmdDoubleTapMonitor?
   private var globalCmdTap: CmdDoubleTapMonitor?
@@ -32,12 +32,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  var confirmBusy: (HarnessCloseGate.QuitBusyKind, Language) -> Bool = { kind, language in
+  var confirmBusy: ([HarnessCloseGate.BusyKind], Language) -> Bool = { kinds, language in
     MainActor.assumeIsolated {
       HarnessCloseGate.shouldProceed(
-        HarnessCloseGate.quitAlert(kind: kind, language: language).runModal())
+        HarnessCloseGate.quitAlert(kinds, language: language).runModal())
     }
   }
+
+  /// ハーネスとジョブが止まるのを待つ時間の上限。過ぎたら、止まりきっていなくても終了する。
+  var shutdownLimit: TimeInterval = 10
 
   var hasTerminalProcessForQuit: () -> Bool = {
     ghostty_app_needs_confirm_quit(Ghostty.shared.app)
@@ -49,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     windowController = WindowController()
-    MainActor.assumeIsolated { openJobStore() }
+    MainActor.assumeIsolated { startJobRunner() }
     // 言語変更（初回言語選択の確定・設定パレットの言語行）でメニューを現在言語へ組み直す。
     windowController.onLanguageChanged = { [weak self] in self?.installMainMenu() }
     // 標準 Edit メニューを据える。無いと ⌘V/⌘C/⌘X/⌘A がオーバーレイの入力欄へ届かない（MainMenu 参照）。
@@ -78,15 +81,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @MainActor
-  private func openJobStore() {
-    let store = JobStore.open(now: Date())
-    jobStore = store
+  private func startJobRunner() {
+    let runner = JobRunner { [weak windowController] id in
+      windowController?.workspaces.first { $0.id == id }?.rootPath
+    }
+    jobRunner = runner
     windowController.onWorkspaceRemoved = { workspace in
-      MainActor.assumeIsolated {
-        do { try store.deleteJobs(in: workspace, now: Date()) } catch {
-          NSLog("%@", "[jobs] failed to delete jobs of workspace \(workspace): \(error)")
-        }
-      }
+      MainActor.assumeIsolated { runner.removeWorkspace(workspace) }
+    }
+    windowController.jobRunsToConfirm = { workspace in
+      MainActor.assumeIsolated { runner.runsToConfirm(in: workspace) }
     }
   }
 
@@ -151,18 +155,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       ControlServer.shared.stop()
       target?.beginTerminationGuard()
-      guard let target, target.needsDeferredHarnessShutdown else {
+      let stops = beginShutdown(windowController: target)
+      guard !stops.isEmpty else {
         terminationState = .readyToTerminate
         return .terminateNow
       }
       terminationState = .shuttingDown
-      let task = target.beginShutdownAllHarnesses()
+      // `asyncAfter` は、待つ長さの約 1 割まで遅れることが許されていて、上限を超えうる。
+      let limitTimer = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+      limitTimer.schedule(deadline: .now() + shutdownLimit, leeway: .nanoseconds(0))
+      limitTimer.setEventHandler { [weak self] in
+        MainActor.assumeIsolated { self?.completeDeferredTermination() }
+      }
+      limitTimer.resume()
       Task { @MainActor [weak self] in
-        await task.value
+        for stop in stops { await stop.value }
+        limitTimer.cancel()
         self?.completeDeferredTermination()
       }
       return .terminateLater
     }
+  }
+
+  /// ハーネスとジョブを同時に止め始め、止まるのを待つものを返す。
+  private func beginShutdown(windowController target: WindowController?) -> [Task<Void, Never>] {
+    let jobs = MainActor.assumeIsolated { jobRunner?.beginShutdown() }
+    let harnesses = target.flatMap {
+      $0.needsDeferredHarnessShutdown ? $0.beginShutdownAllHarnesses() : nil
+    }
+    return [jobs, harnesses].compactMap { $0 }
   }
 
   @MainActor
@@ -172,7 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     replyToShouldTerminate(true)
   }
 
-  /// 未保存の文書→未保存の Stash→端末プロセス＋ハーネス会話（統合 1 回）の順で終了確認する。
+  /// 未保存の文書→未保存の Stash→端末プロセス・ハーネス会話・ジョブ（統合 1 回）の順で終了確認する。
   private func confirmQuitIfNeeded(windowController target: WindowController?) -> Bool {
     let language = target?.localization.language ?? .systemDefault
     if let unsaved = target?.unsavedDocuments(), !unsaved.isEmpty {
@@ -185,21 +206,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if unsavedStashCount > 0 {
       guard confirmUnsavedStash(unsavedStashCount, language) else { return false }
     }
-    let hasTerminal = hasTerminalProcessForQuit()
-    let harnessCount = target?.activeOrWaitingHarnessConversationCount() ?? 0
-    guard
-      let busyKind = HarnessCloseGate.quitBusyKind(
-        hasTerminal: hasTerminal, harnessCount: harnessCount)
-    else { return true }
-    return confirmBusy(busyKind, language)
+    let busyKinds = HarnessCloseGate.busyKinds(
+      hasTerminal: hasTerminalProcessForQuit(),
+      harnessCount: target?.activeOrWaitingHarnessConversationCount() ?? 0,
+      jobCount: MainActor.assumeIsolated { jobRunner?.runsToConfirm(in: nil) } ?? 0)
+    return busyKinds.isEmpty || confirmBusy(busyKinds, language)
   }
 
-  // 終了時に残存ハーネス子プロセス・DB ロック・デバウンス待ちの構成変更を取りこぼさず確定させる。
+  // 終了時に残存ハーネス子プロセス・ジョブのプロセス・DB ロック・デバウンス待ちの構成変更を取りこぼさず確定させる。
   func applicationWillTerminate(_ notification: Notification) {
     ControlServer.shared.stop()
     windowController?.settleSettingsPaletteEditing()
     MainActor.assumeIsolated { windowController?.finalizeHarnessForTermination() }
     windowController?.flushSave()
-    MainActor.assumeIsolated { jobStore?.close() }
+    MainActor.assumeIsolated { jobRunner?.close() }
   }
 }

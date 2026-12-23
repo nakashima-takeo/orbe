@@ -20,3 +20,17 @@ struct StepOutput: Equatable, Sendable {
     self.isTruncated = true
   }
 }
+
+extension StepOutput {
+  /// 末尾の改行は除く。後続の引数へそのまま渡せるように、シェルの `$(...)` と同じ形にする。
+  init(_ captured: BackgroundProcess.Captured) {
+    // 切り詰めた位置が文字の途中なら、欠けた文字を捨てる。
+    let bytes =
+      captured.truncated ? captured.data.drop { $0 & 0xC0 == 0x80 } : captured.data[...]
+    // UTF-8 でないバイトがあっても、読める部分を残す。
+    // swiftlint:disable:next optional_data_string_conversion
+    var text = String(decoding: bytes, as: UTF8.self)
+    while let last = text.last, ["\n", "\r\n"].contains(last) { text.removeLast() }
+    self.init(text, isTruncated: captured.truncated)
+  }
+}

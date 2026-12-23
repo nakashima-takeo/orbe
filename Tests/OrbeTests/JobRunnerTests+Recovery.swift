@@ -1,0 +1,175 @@
+import Darwin
+import OrbeJobCore
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// アプリの終了と強制終了をまたいだ実行。強制終了の代わりに、SIGTERM を受けても終わらないプロセスを残したまま閉じ、同じ DB を開き直す。
+extension JobRunnerTests {
+  private static let port: JobFields = ["resources": ["port"]]
+
+  /// 今動いているコマンドの、プロセスグループの番号。
+  private func runningGroup() throws -> pid_t {
+    try XCTUnwrap(runner.store.openAttempts().first?.processGroup).number
+  }
+
+  // MARK: - 終了
+
+  /// 中断するのは、動いているステップのある実行だけ。待っている実行は残し、前回の終了で残したことを示す印を付けて続ける。待つ時間の
+  /// 上限は、終了していた間も数える。
+  func testQuittingStopsRunningRunsAndWaitingRunsContinueAtTheNextStart() throws {
+    var now = JobStoreTests.base
+    openRunner { now }
+    let gate = try CommandGate()
+    let queue: JobFields = ["concurrency": ["kind": "queue"]]
+    try register("job", queue, steps: [Self.shell("a", "\(record("$$", in: "pid")); \(gate.wait)")])
+    try register(
+      "late", queue.merging(["waitTimeoutSeconds": 60]) { $1 }, steps: [Self.shell("a", gate.wait)])
+    try register(
+      "held", steps: [Self.shell("a", "true"), Self.shell("b", "true", ["dependsOn": ["a"]])])
+    try register(
+      "retry", steps: [Self.shell("a", "exit 1", ["retry": ["count": 1, "delaySeconds": 3600]])])
+    try register("new", steps: [Self.shell("a", "true")])
+    let (running, waiting) = (try start("job"), try start("job"))
+    let (_, late) = (try start("late"), try start("late"))
+    let (held, retry) = (try start("held"), try start("retry"))
+    try runner.hold(StepAddress(run: held, step: "b"))
+    awaitFile("pid")
+    pumpMain(
+      until: {
+        (try? stored(held).status) == .held && (try? attempts(retry).first?.end) != nil
+      }, "前提: 保留と、再試行までの間")
+
+    let stopping = runner.beginShutdown()
+
+    XCTAssertThrowsError(try start("new"), "終了を始めたら、新しく動かさない")
+    let command = try pid(in: "pid")
+    var isRunningAfterStop: Bool?
+    Task {
+      await stopping?.value
+      isRunningAfterStop = kill(command, 0) == 0
+    }
+    pumpMain(until: { isRunningAfterStop != nil }, "止まったことが届かない")
+    XCTAssertEqual(isRunningAfterStop, false, "止まる前に、止まったことにしている")
+    XCTAssertEqual(
+      try [running, waiting, held, retry].map { try stored($0).status },
+      [.cancelled, .queued, .held, .cancelled])
+
+    runner.close()
+    try gate.open()
+    now += 120
+    openRunner { now }
+
+    XCTAssertEqual(try ended(waiting).status, .succeeded)
+    XCTAssertEqual(try ended(late).status, .failed)
+    XCTAssertEqual(try attempts(late), [], "コマンドは動いていない")
+    XCTAssertEqual(try stored(held).status, .held)
+    XCTAssertEqual(
+      try [running, waiting, late, held].map { try stored($0).isCarriedOver },
+      [false, true, true, true])
+
+    try runner.release(StepAddress(run: held, step: "b"))
+    XCTAssertEqual(try ended(held).status, .succeeded)
+  }
+
+  // MARK: - 強制終了の後の回収
+
+  /// 先に中断にすると、残ったプロセスと、リソースの空きを待っていた実行が、同時に動く。
+  func testALeftoverProcessIsStoppedBeforeTheNextRunStarts() throws {
+    openRunner(isTimed: true)
+    let gate = try CommandGate()
+    let agent = HarnessTestSupport.fakeACPPath
+    // 起動したシェルは SIGTERM で先に終わり、SIGTERM を無視する子だけが残る。
+    try register(
+      "holder", Self.port,
+      steps: [
+        Self.shell(
+          "a",
+          "(trap '' TERM; exec '\(agent)' --dump-env '\(path("ready"))' < '\(gate.path)') & "
+            + "\(record("$!", in: "pid")); wait")
+      ])
+    try register(
+      "next", Self.port,
+      steps: [
+        Self.shell(
+          "a", "kill -0 $(cat '\(path("pid"))') 2>/dev/null && echo together || echo alone")
+      ])
+    let holder = try start("holder")
+    for name in ["pid", "ready"] { awaitFile(name) }
+    let next = try start("next")
+    let (leader, left) = (try runningGroup(), try pid(in: "pid"))
+    defer { kill(left, SIGKILL) }
+    runner.close()
+    pumpMain(until: { ProcessGroupRecord(leader: leader) == nil }, "前提: 起動したシェルが終わっている")
+    XCTAssertEqual(kill(left, 0), 0, "前提: 子が残っている")
+
+    openRunner()
+
+    XCTAssertEqual(try ended(next).result("a")?.output, "alone")
+    let interrupted = try stored(holder)
+    XCTAssertEqual(interrupted.status, .cancelled)
+    let reason = try XCTUnwrap(interrupted.reason)
+    XCTAssertFalse(reason.contains("\(leader)"), "止まったので、残っているとは書かない: \(reason)")
+  }
+
+  /// 記録した番号を、無関係なプロセスが使っていることがある。止めずに、残っているかもしれないことを書いて、待っていた実行へ進む。
+  func testAProcessNotProvenToBeOursIsLeftRunningAndNoted() throws {
+    openRunner(isTimed: true)
+    let gate = try CommandGate()
+    // 環境変数を空にし、先頭のプロセスの開始時刻だけで見分けさせる。
+    let script = path("script")
+    try "trap '' TERM; \(record("$$", in: "pid")); \(gate.wait)\n"
+      .write(toFile: script, atomically: true, encoding: .utf8)
+    try register(
+      "holder", Self.port, steps: [Self.shell("a", "exec /usr/bin/env -i /bin/bash '\(script)'")])
+    try register("next", Self.port, steps: [Self.shell("a", "true")])
+    let holder = try start("holder")
+    awaitFile("pid")
+    let next = try start("next")
+    let group = try runningGroup()
+    defer { kill(group, SIGKILL) }
+    try execute("UPDATE step_attempts SET process_started_at = process_started_at - 1")
+    runner.close()
+
+    openRunner()
+
+    XCTAssertEqual(try ended(next).status, .succeeded)
+    XCTAssertEqual(kill(group, 0), 0, "無関係かもしれないプロセスを止めている")
+    let interrupted = try stored(holder)
+    XCTAssertEqual(interrupted.status, .cancelled)
+    let reason = try XCTUnwrap(interrupted.reason)
+    XCTAssertTrue(reason.contains("\(group)"), reason)
+  }
+
+  /// 続けられない実行が 1 つあっても、ほかの実行は続く。
+  func testRunsThatCannotContinueAreCancelledWithoutRunning() throws {
+    openRunner()
+    let gate = try CommandGate()
+    let removed = UUID()
+    folders[removed] = folders[Self.workspace]
+    try register("holder", Self.port, steps: [Self.shell("a", gate.wait)])
+    for (id, workspace) in [
+      ("orphan", removed), ("unreadable", Self.workspace), ("kept", Self.workspace),
+    ] {
+      try register(
+        id, Self.port, steps: [Self.shell("a", "touch '\(path(id))'")], in: workspace)
+    }
+    _ = try start("holder")
+    let orphan = try runner.start(JobKey(workspace: removed, id: "orphan"))
+    let (unreadable, kept) = (try start("unreadable"), try start("kept"))
+    try execute("UPDATE runs SET definition_json = '{}' WHERE job_id = 'unreadable'")
+    runner.close()
+    folders[removed] = nil
+
+    openRunner()
+
+    XCTAssertEqual(try ended(kept).status, .succeeded)
+    for (id, name) in [(orphan, "orphan"), (unreadable, "unreadable")] {
+      let run = try XCTUnwrap(runner.store.run(id), name)
+      XCTAssertEqual(run.status, .cancelled, name)
+      XCTAssertNotNil(run.reason, name)
+      XCTAssertFalse(exists(name), name)
+    }
+  }
+}

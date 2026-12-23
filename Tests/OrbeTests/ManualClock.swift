@@ -181,12 +181,18 @@ final class ManualClock: @unchecked Sendable {
       return (id, due.queue)
     }) {
       // 取り消しは本番のキューの上で起きるので、走らせる直前に、同じキューの上で、まだ張られているかを見る。
-      queue.sync {
+      let run = { [self] in
         guard let fire = lock.withLock({ reservations.removeValue(forKey: id)?.fire }) else {
           return
         }
         fire()
         fired += 1
+      }
+      // テストは main で時刻を進めるので、main の予約に `sync` を使うと、自分を待って止まる。
+      if queue === DispatchQueue.main, Thread.isMainThread {
+        run()
+      } else {
+        queue.sync(execute: run)
       }
     }
     let woken = lock.withLock { () -> [@Sendable () -> Void] in

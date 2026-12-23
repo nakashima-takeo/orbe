@@ -1,11 +1,16 @@
 import Foundation
 
-/// 実行ごとの成果物のフォルダ（`runs/<実行の ID>/artifacts`）。
+/// 実行ごとのフォルダ（`runs/<実行の ID>`）。成果物（`artifacts`）と、ステップの JSON の結果を置く。
 struct JobRunFolders: Sendable {
   let base: URL
 
   func artifacts(of run: UUID) -> URL {
     folder(of: run).appendingPathComponent("artifacts", isDirectory: true)
+  }
+
+  /// ステップが JSON の結果を書くファイル。ステップの ID を名前に使うと、大文字と小文字だけが違う ID のファイルが重なるので、毎回変える。
+  func newOutputFile(of run: UUID) -> URL {
+    folder(of: run).appendingPathComponent("output-\(UUID().uuidString).json")
   }
 
   private func folder(of run: UUID) -> URL {

@@ -80,8 +80,17 @@ struct StepAttemptEnd: Equatable, Sendable {
   var json: JSONValue?
 }
 
+/// 終わりの記録が無い、ステップを動かした記録。
+struct OpenStepAttempt: Equatable {
+  let step: StepAddress
+  /// nil なら、コマンドは動き出していない。
+  let processGroup: ProcessGroupRecord?
+}
+
 enum StepAttemptEvent: Equatable, Sendable {
   case began(StepAddress)
+  /// 起動したプロセスを記録する。コマンドは、この記録を保存した後に動き出す。
+  case launched(StepAddress, ProcessGroupRecord)
   case ended(StepAddress, StepAttemptEnd)
 }
 

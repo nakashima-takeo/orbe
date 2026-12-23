@@ -1,7 +1,7 @@
 import OrbeJobCore
 import XCTest
 
-/// 待つ時間の上限——過ぎても始められないものを、理由を付けて失敗にする。
+/// 待つ時間の上限——始まらないまま過ぎたものを、理由を付けて失敗にする。
 extension ActiveJobRunsTests {
   /// `port` を確保したまま動くジョブ。
   static let port = Fixture.job(["id": "port", "resources": ["port"]])
@@ -79,18 +79,28 @@ extension ActiveJobRunsTests {
     }
   }
 
-  /// スリープから復帰したときは、上限を過ぎていることがある。
-  func testWhatCanStartStartsEvenAfterItsLimit() throws {
+  /// 遅くなりすぎたら動かさずに知らせるための上限なので、始められるようになっていても始めない。スリープからの復帰と、Orbe の終了を
+  /// またいだ後に起きる。
+  func testWhatPassedItsLimitFailsEvenWhenItCanStart() throws {
     var active = ActiveJobRuns()
     let now = Fixture.date("2026-06-19 09:00")
+    let needsPort: Fields = ["resources": ["port"]]
     let port = try Fixture.run(Self.port)
-    let run = try Fixture.run(
-      Fixture.job(["resources": ["port"], "waitTimeoutSeconds": 60]))
-    XCTAssertTrue(active.submit(port) && active.submit(run))
+    let lateRun = try Fixture.run(
+      Fixture.job(needsPort.merging(["id": "run", "waitTimeoutSeconds": 60]) { $1 }))
+    let lateStep = try Fixture.run(
+      Fixture.job(
+        ["id": "step", "waitTimeoutSeconds": 60], steps: [Fixture.command("a", needsPort)]))
+    let patient = try Fixture.run(Fixture.job(needsPort.merging(["id": "patient"]) { $1 }))
+    for run in [port, lateRun, lateStep, patient] { XCTAssertTrue(active.submit(run)) }
     _ = active.startReady(capacities: [:], now: now)
     active.update(port.id) { $0.finish("a", .init(status: .succeeded)) }
-    XCTAssertEqual(
-      active.startReady(capacities: [:], now: now + 3600), [StepAddress(run: run.id, step: "a")])
+
+    let started = active.startReady(capacities: [:], now: now + 3600)
+
+    XCTAssertEqual(started, [StepAddress(run: patient.id, step: "a")], "上限の無い実行は、待っていた時間によらず始まる")
+    let failed = active.takeEnded().filter { $0.status == .failed }
+    XCTAssertEqual(Set(failed.map(\.id)), [lateRun.id, lateStep.id])
   }
 
   /// ステップを保留していても、順番を待つ時間は数える。保留が無くても待つため。

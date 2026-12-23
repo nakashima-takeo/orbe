@@ -14,6 +14,8 @@ public enum JobRunStatus: String, Sendable {
 /// 今の状態ではできない操作。
 public struct JobOperationError: Error, Equatable, Sendable {
   public let reason: String
+
+  public init(reason: String) { self.reason = reason }
 }
 
 /// ある実行の、1 つのステップ。

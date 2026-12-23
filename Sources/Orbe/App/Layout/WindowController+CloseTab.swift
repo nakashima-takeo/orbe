@@ -1,13 +1,14 @@
 import AppKit
 import OrbeEditorCore
 
-/// タブを閉じる合流点と、人の操作のときだけ挟む確認（未保存の文書・未保存の Stash・稼働中ハーネス会話）。
+/// タブを閉じる合流点と、人の操作のときだけ挟む確認（未保存の文書・未保存の Stash・稼働中のハーネス会話とジョブ）。
 extension WindowController {
   /// 閉じると失われる・中断されるもの。
   struct GestureCloseState {
     let unsaved: [EditorDocument]
     let unsavedStashCount: Int
     let busyHarnessCount: Int
+    let busyJobCount: Int
   }
 
   struct GestureCloseTarget {
@@ -32,7 +33,7 @@ extension WindowController {
           let unsaved = self.isLastOfGroup(tab) ? tab.group.unsavedDocuments() : []
           return GestureCloseState(
             unsaved: unsaved, unsavedStashCount: self.unsavedStashCount(in: [tab]),
-            busyHarnessCount: self.hasActiveOrWaitingHarnessWork(tab) ? 1 : 0)
+            busyHarnessCount: self.hasActiveOrWaitingHarnessWork(tab) ? 1 : 0, busyJobCount: 0)
         },
         perform: { [weak self, weak tab] in
           guard let self, let tab else { return }
@@ -55,7 +56,7 @@ extension WindowController {
     /// 破棄を確認した文書と、確認を出した時点の版。
     var discardVersions: [ObjectIdentifier: Int] = [:]
     var stash = false
-    var harness = false
+    var busy = false
 
     /// まだ破棄を確認していない文書と、いまの版（確認の後に書き換わった文書も含む）。
     @MainActor
@@ -100,11 +101,11 @@ extension WindowController {
       next.stash = true
       confirmDiscardStash(
         count: state.unsavedStashCount, then: { proceed(next) }, onCancel: cancel)
-    } else if !confirmed.harness, state.busyHarnessCount > 0 {
-      next.harness = true
-      confirmCloseBusyHarness(
-        count: state.busyHarnessCount, scope: target.scope, then: { proceed(next) },
-        onCancel: cancel)
+    } else if !confirmed.busy, state.busyHarnessCount > 0 || state.busyJobCount > 0 {
+      next.busy = true
+      confirmCloseBusy(
+        count: state.busyHarnessCount, jobCount: state.busyJobCount, scope: target.scope,
+        then: { proceed(next) }, onCancel: cancel)
     } else {
       isConfirmingClose = false
       target.perform()

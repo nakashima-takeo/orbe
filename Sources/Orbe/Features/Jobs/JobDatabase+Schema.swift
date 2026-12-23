@@ -71,6 +71,8 @@ extension JobDatabase {
       payload_json TEXT,
       params_json TEXT NOT NULL,
       definition_json TEXT NOT NULL,
+      directory TEXT,
+      carried_over INTEGER NOT NULL CHECK (carried_over IN (0, 1)),
       CHECK ((caller_run IS NULL) = (caller_step IS NULL)),
       CHECK (caller_run IS NULL OR job IS NULL),
       CHECK (stage = 'waiting' OR waiting_since IS NULL),
@@ -96,8 +98,11 @@ extension JobDatabase {
       error_output TEXT,
       error_output_truncated INTEGER NOT NULL DEFAULT 0 CHECK (error_output_truncated IN (0, 1)),
       json TEXT,
+      process_group INTEGER,
+      process_started_at INTEGER,
       PRIMARY KEY (run_id, step_id, number),
-      CHECK ((ended_at IS NULL) = (outcome IS NULL))
+      CHECK ((ended_at IS NULL) = (outcome IS NULL)),
+      CHECK ((process_group IS NULL) = (process_started_at IS NULL))
     ) STRICT;
 
     CREATE TABLE step_runs (
