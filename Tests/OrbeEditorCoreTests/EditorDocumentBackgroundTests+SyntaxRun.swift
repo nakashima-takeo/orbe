@@ -17,6 +17,19 @@ extension EditorDocumentBackgroundTests {
     pumpMain(until: { reached.withLock { $0 } }, timeout: 30, "構文の裏の仕事の列の目印")
     nextTurn()
   }
+
+  /// 本文を 1 度編集した文書の構文の裏の仕事が、その編集を取り込んだ走りを終えて結果を置くまで、main を止めて待つ。戻った時点で、
+  /// main はその結果をまだ受け取っていない。
+  func finishTheSyntaxRunWithoutReceiving(of document: EditorDocument) throws {
+    let worker = try XCTUnwrap(document.syntax)
+    XCTAssertTrue(sleepUntil(30) { worker.parseCount == 1 }, "編集を取り込む")
+    let reached = OSAllocatedUnfairLock(initialState: false)
+    Task.detached {
+      await worker.mark()
+      reached.withLock { $0 = true }
+    }
+    XCTAssertTrue(sleepUntil(30) { reached.withLock { $0 } }, "構文の裏の仕事の列の目印")
+  }
 }
 
 extension SyntaxWorker {
