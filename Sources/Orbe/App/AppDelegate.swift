@@ -82,6 +82,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     syncGlobalCmdTapMonitor()
   }
 
+  func applicationDidResignActive(_ notification: Notification) {
+    windowController?.keepAppModalAbovePinnedWindow()
+  }
+
   private func syncGlobalCmdTapMonitor() {
     let granted = CmdDoubleTapMonitor.globalMonitoringPermitted
     if granted, globalCmdTap == nil {

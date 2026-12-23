@@ -32,6 +32,13 @@ extension WindowController {
     pinAuraController?.sync(visible: showsAura, isMain: model.windowIsMain)
   }
 
+  /// アプリモーダルの警告とファイル選択を、固定中の主窓より手前に保つ。AppKit は、アプリが背面へ回るとモーダルの窓のレベルを
+  /// 通常へ戻す。
+  func keepAppModalAbovePinnedWindow() {
+    guard windowPin.effectivePinned else { return }
+    NSApp.modalWindow?.level = .modalPanel
+  }
+
   // 装飾は遷移アニメーションが始まる前に外す。始まってから外すと、縁と光が縮小・拡大する窓からずれて残る。
   func windowWillEnterFullScreen(_ notification: Notification) {
     setWindowPinFullScreen(true)
