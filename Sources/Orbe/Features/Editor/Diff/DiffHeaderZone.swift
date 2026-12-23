@@ -62,20 +62,6 @@ enum DiffHeaderControl: Hashable {
   case discardFile
 }
 
-/// 差分のファイルの見出しの持ち主（差分の並び）——見出しの値を導き、絵を描き直させ、押下を受け、誤破棄防止の監視先を答える。
-@MainActor
-protocol DiffHeaderZoneOwner: AnyObject {
-  /// 見出し `zone` の値を導く（値の元が無ければ nil）。
-  func deriveValue(of zone: DiffHeaderZone) -> DiffHeaderValue?
-  /// 見出し `zone` の絵を描き直させる。
-  func redraw(_ zone: DiffHeaderZone)
-  /// 見出し `zone` の押せる場所 `control` が押された。
-  func header(_ zone: DiffHeaderZone, didPress control: DiffHeaderControl)
-  /// 見出し `zone` の押せる場所 `control` の誤破棄防止の監視先（並びが窓に載っていなければ nil）。
-  func guardHost(of zone: DiffHeaderZone, for control: DiffHeaderControl)
-    -> DiffHeaderZone.GuardHost?
-}
-
 /// 差分のファイルの見出し——面の並びが区画の上端に描く絵（→ `DiffHeaderPicture`）。値は持ち主（差分の並び）が置き、押せる
 /// 場所のホバーは見出しが持って持ち主に描き直させ、押下は持ち主へ知らせる。
 @MainActor

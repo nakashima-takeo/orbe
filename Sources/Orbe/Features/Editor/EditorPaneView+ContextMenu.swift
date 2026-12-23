@@ -11,11 +11,13 @@ extension EditorPaneView {
     case .field:
       return editingMenu
     case .body(let pressed):
-      guard let document else { return editingMenu }
-      return ActionMenu.make([
-        linkItems(pressed), editItems(pressed, in: document), searchItems(pressed, in: document),
-        referenceItems(pressed, in: document),
-      ])
+      if let document {
+        return ActionMenu.make([
+          linkItems(pressed), editItems(pressed, in: document), searchItems(pressed, in: document),
+          referenceItems(pressed, in: document),
+        ])
+      }
+      return surface.flatMap { diffBodyMenu(pressed, on: $0) } ?? editingMenu
     }
   }
 
@@ -93,7 +95,7 @@ extension EditorPaneView {
   }
 
   /// 標準の操作 `action` を、窓の first responder から responder chain へ送る。
-  private func sendToFocus(_ action: Selector) {
+  func sendToFocus(_ action: Selector) {
     window?.firstResponder?.tryToPerform(action, with: nil)
   }
 }
