@@ -10,7 +10,7 @@ import XCTest
 /// 整形表示とエディター面の結び付き——行を指す入口とコード表示、開いている間の変更、キーと焦点、描画の子プロセスの終了。
 ///
 /// 壊れると何が起きるか。検索結果やエラーの行番号を押しても、指した行が見えない。新しい文章に古い図が付いたまま残る。Markdown を
-/// 読んでいる間だけ ⌘F・⌘S・Esc が効かない。描画の子プロセスが落ちると、読んでいた文書が白いまま戻らない。
+/// 読んでいる間だけ ⌘F・⌘S・⌘Q・Esc が効かない。描画の子プロセスが落ちると、読んでいた文書が白いまま戻らない。
 @MainActor
 final class RenderedPaneTests: OrbeTestCase {
   private static func numbered(_ count: Int) -> String {
@@ -165,6 +165,15 @@ final class RenderedPaneTests: OrbeTestCase {
 
     XCTAssertTrue(hosted.window.performKeyEquivalent(with: .key("s")))
     XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "足した字と本文\n")
+  }
+
+  /// Orbe が使わない ⌘ のキーは、整形表示に焦点があってもメニューへ渡る（WebKit は、焦点を持つ間の ⌘ のキーをすべて、使った
+  /// ことにする）。
+  func testCommandKeysOrbeDoesNotUseAreLeftToTheMenu() throws {
+    let hosted = try hostRendered()
+    try hosted.show(try caseFile("a.md", "# 見出し\n"))
+    XCTAssertTrue(hosted.window.makeFirstResponder(hosted.view.responder))
+    XCTAssertFalse(hosted.window.performKeyEquivalent(with: .key("q")))
   }
 
   // MARK: - 描画の子プロセスの終了
