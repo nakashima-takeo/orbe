@@ -22,6 +22,8 @@ final class EmojiFontTests: OrbeTestCase {
     XCTAssertFalse(EmojiPresentationRanges.contains(0x2139), "ℹ")
     XCTAssertFalse(EmojiPresentationRanges.contains(0x25AA), "▪")
     XCTAssertFalse(EmojiPresentationRanges.contains(0x25FB), "◻")
+    XCTAssertFalse(EmojiPresentationRanges.contains(0x200D), "ZWJ")
+    XCTAssertFalse(EmojiPresentationRanges.contains(0xFE0F), "VS16")
   }
 
   /// conf 値は ghostty `font-codepoint-map` のキー構文（`U+XXXX`／`U+XXXX-U+YYYY` の comma 連結）。
