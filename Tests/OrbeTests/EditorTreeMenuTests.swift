@@ -5,14 +5,16 @@ import XCTest
 @testable import Orbe
 
 /// エクスプローラーの右クリックのメニュー——項目は押した所で決まる。対象は押した行で、連なりの行なら押した段のフォルダ、行の
-/// 無い所なら根。項目を選ぶまでに対象が無くなるか根が変われば、何もしない。押す点は、行と文字の寸法から求める。
+/// 無い所なら根。項目を選ぶまでに対象が無くなるか根が変われば、何もしない。押す点は、行と文字の寸法から求める。名前の変更は
+/// `EditorTreeMenuTests+Rename`。
 ///
 /// 壊れると何が起きるか。連なりの途中のフォルダを押したのに、いちばん深いフォルダにファイルができる。一覧をスクロールした後に、
-/// 押した行と違うファイルのパスをコピーする。cd した後に選ぶと、別のリポジトリの同じ名前のフォルダに入力の行が出る。
+/// 押した行と違うファイルのパスをコピーする。cd した後に選ぶと、別のリポジトリの同じ名前のフォルダに入力の行が出るか、前の
+/// リポジトリのフォルダがゴミ箱に入る。
 @MainActor
 final class EditorTreeMenuTests: OrbeTestCase {
   @MainActor
-  private struct Hosted {
+  struct Hosted {
     let repo: TempGitRepo
     let tab: WorkspaceTab
     let window: NSWindow
@@ -24,7 +26,7 @@ final class EditorTreeMenuTests: OrbeTestCase {
   }
 
   /// `files` を足したリポジトリ（`a.txt` だけがコミット済み）を根にし、行が `rows` に揃った面。
-  private func host(_ files: [String], rows: [String], height: CGFloat = 400) throws -> Hosted {
+  func host(_ files: [String], rows: [String], height: CGFloat = 400) throws -> Hosted {
     let repo = try TempGitRepo()
     for file in files { try repo.write(file, "x\n") }
     let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
@@ -43,7 +45,7 @@ final class EditorTreeMenuTests: OrbeTestCase {
     return rightClick(hosted.pane.sideHost, at: point)
   }
 
-  private func menu(
+  func menu(
     _ hosted: Hosted, row: Int, x: CGFloat = 80, file: StaticString = #filePath, line: UInt = #line
   ) throws -> NSMenu {
     try XCTUnwrap(
@@ -64,7 +66,7 @@ final class EditorTreeMenuTests: OrbeTestCase {
     pumpMain(until: { hosted.tree.input == nil }, "↵ で入力が終わる")
   }
 
-  private func isFile(_ path: String, _ hosted: Hosted) -> Bool {
+  func isFile(_ path: String, _ hosted: Hosted) -> Bool {
     FileManager.default.fileExists(atPath: hosted.repo.root + "/" + path)
   }
 
@@ -231,28 +233,37 @@ final class EditorTreeMenuTests: OrbeTestCase {
     XCTAssertTrue(isFile("d00/new.txt", hosted))
   }
 
-  /// 選ぶまでにフォルダが消えていれば、新規作成・新しいタブで開く・Finder に表示は何もしない。
+  /// 選ぶまでにフォルダが消えていれば、コピーのほかの項目は何もしない。
   func testItemsDoNothingOnceTheirFolderIsGone() throws {
     let hosted = try host(["docs/a.md"], rows: ["docs", "a.txt"])
     let docs = hosted.repo.root + "/docs"
     var opened: [String] = []
+    var trashed: [String] = []
     hosted.tab.group.onOpenTab = { opened.append($0.path) }
+    hosted.tab.group.onMoveToTrash = { trashed.append($0.path) }
     let menu = try menu(hosted, row: 0)
     try choose(.editorMenuOpenInNewTab, in: menu)
     try choose(.editorMenuRevealInFinder, in: menu)
+    try choose(.editorMenuMoveToTrash, in: menu)
     XCTAssertEqual(opened, [docs])
+    XCTAssertEqual(trashed, [docs])
     XCTAssertEqual(TestIsolation.revealedInFinder.map(\.path), [docs])
 
     try FileManager.default.removeItem(atPath: docs)
-    for key in [L10nKey.editorNewFile, .editorMenuOpenInNewTab, .editorMenuRevealInFinder] {
+    for key in [
+      L10nKey.editorNewFile, .editorMenuOpenInNewTab, .editorMenuRevealInFinder, .editorMenuRename,
+      .editorMenuMoveToTrash,
+    ] {
       try choose(key, in: menu)
     }
     XCTAssertNil(hosted.tree.input)
     XCTAssertEqual(opened, [docs])
+    XCTAssertEqual(trashed, [docs])
     XCTAssertEqual(TestIsolation.revealedInFinder.count, 1)
   }
 
-  /// 選ぶまでに cd で根が変わっていれば、新しい根に同じ名前のフォルダがあっても、新規作成と「差分を開く」は何もしない。
+  /// 選ぶまでに cd で根が変わっていれば、新しい根に同じ名前のフォルダがあっても、新規作成・「差分を開く」・名前の
+  /// 変更・ゴミ箱は何もしない。
   func testItemsDoNothingOnceTheRootHasChanged() throws {
     let hosted = try host(["docs/a.md", "new.txt"], rows: ["docs", "a.txt", "new.txt"])
     pumpMain(until: { hosted.tree.status?.entries["new.txt"] != nil }, "git の状態が届く")
@@ -266,7 +277,10 @@ final class EditorTreeMenuTests: OrbeTestCase {
     try other.write("docs/b.md", "b\n")
     hosted.tab.group.rekey(other.root)
     pumpMain(until: { hosted.names == ["docs", "a.txt"] }, "新しい根の行が揃う")
-    try choose(.editorNewFile, in: folder)
+    hosted.tab.group.onMoveToTrash = { XCTFail("\($0.path) をゴミ箱に入れる") }
+    for key in [L10nKey.editorNewFile, .editorMenuRename, .editorMenuMoveToTrash] {
+      try choose(key, in: folder)
+    }
     try choose(.editorMenuOpenDiff, in: changed)
     XCTAssertNil(hosted.tree.input)
     XCTAssertNil(hosted.pane.diff)
@@ -280,7 +294,7 @@ final class EditorTreeMenuTests: OrbeTestCase {
 }
 
 /// 連なりの行の文字の寸法。`left` は、根の直下の行の名前の左端（左の列の host の座標）。
-private struct ChainMetrics {
+struct ChainMetrics {
   let names: [String]
 
   init(_ names: [String]) { self.names = names }
