@@ -49,9 +49,10 @@ extension MetalTextSurface {
     transact { transaction?.scrollTo.y = .row(position) }
   }
 
-  func readingPosition(of position: RowPosition) -> ReadingPosition {
+  /// 取引の中で並びが変わっていれば、`viewport` を測った、変わる前の並びで字に直す。
+  var readingPosition: ReadingPosition {
     guard let text = currentContent?.text else { return ReadingPosition(offset: 0) }
-    return rows.reading(of: position, in: text)
+    return (transaction?.anchor ?? rows).reading(of: viewport.top, in: text)
   }
 
   func scroll(to reading: ReadingPosition) {

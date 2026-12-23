@@ -5,7 +5,7 @@ import OrbeEditorCore
 /// 受け口・スクロールの位置の持ち主で、差分へ面を貸し、返されたら載せ直す。
 ///
 /// 文書を読んでいた所を、コード表示・整形表示・差分の間で受け渡す唯一の場所でもある。並びの面が見せていない所を読んでいた
-/// （差分から返された・整形表示で読んだ）間だけ、その所を「まだ置いていない位置」（`held`）として持つ。面を貸している間は、
+/// （差分から返された・整形表示で見せた）間だけ、その所を「まだ置いていない位置」（`held`）として持つ。面を貸している間は、
 /// 貸す前の位置を持つ。返された面には差分の見え方が残っていることがあり（差分は見え方を戻さない）、行を pt に直すのは Files の
 /// 見え方の縦の並びでなければならないので、置くのは、pane がこの並びを本体に載せる取引で、Files の見え方を載せた後（→
 /// `placeHeldPosition`）。
@@ -19,6 +19,12 @@ final class DocumentStack {
   struct RenderedPlace: Equatable {
     var position: ReadingPosition
     var shift: Double
+
+    /// 本文が `old` から `new` に変わった後の、同じ所。文書の先頭を見ていれば先頭のまま——先頭に書き足された字を、そのまま見せる。
+    func moved(from old: TextRope, to new: TextRope) -> RenderedPlace {
+      if position == ReadingPosition(offset: 0), shift <= 0 { return self }
+      return RenderedPlace(position: position.moved(from: old, to: new), shift: shift)
+    }
   }
 
   /// まだ置いていない位置。
@@ -45,14 +51,17 @@ final class DocumentStack {
   /// 読んでいた所——まだ置いていない位置を持っていればその位置（今の本文の上に直したもの）、無ければ面の見えている範囲の先頭。
   var place: RenderedPlace {
     guard let held else {
-      let surface = document.surface
-      return RenderedPlace(
-        position: surface.readingPosition(of: surface.viewport.top), shift: 0)
+      return RenderedPlace(position: document.surface.readingPosition, shift: 0)
     }
     guard held.version != document.version else { return held.place }
-    return RenderedPlace(
-      position: held.place.position.moved(from: held.text, to: document.text),
-      shift: held.place.shift)
+    return held.place.moved(from: held.text, to: document.text)
+  }
+
+  /// 整形表示で見せ始める——読んでいた所を、まだ持っていなければ覚える。見せていないコード表示の面は、本文が変わっても
+  /// 縦の位置を保つだけで、読んでいた字を追わない。
+  func holdPlace() {
+    guard held == nil else { return }
+    hold(place, lent: false)
   }
 
   /// 整形表示で読んでいる所が動いた。差分へ貸している間は、貸す前の位置を変えない。

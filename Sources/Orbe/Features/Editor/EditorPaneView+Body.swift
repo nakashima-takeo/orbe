@@ -26,6 +26,7 @@ extension EditorPaneView {
     guard !next.isSame(as: body) else { return }
     clearHoveredLink()
     let hadFocusInside = focusIsInBody
+    let previousDocument = editedDocument
     let previousFinder = finder
     diffList?.clearLineSelection()
     transactSurfaces {
@@ -47,14 +48,16 @@ extension EditorPaneView {
     }
     layoutLinkHover()
     if finder == nil { closeSearch() }
-    search.bind(document)
     if finder !== previousFinder { finder?.seed(findField.model?.needle ?? "") }
+    search.bind(document)
     occurrences.bind(document, focused: window?.firstResponder === focusTarget)
     bindEditedDocument()
     pushFindGround()
     refreshFace()
     needsLayout = true
-    if hadFocusInside, window?.firstResponder !== focusTarget {
+    // 同じ文書の見せ方だけが替わったときは、ファイル内検索の欄の焦点を残す。
+    let keepsFindFocus = findField.isFocused && editedDocument === previousDocument
+    if hadFocusInside, !keepsFindFocus, window?.firstResponder !== focusTarget {
       window?.makeFirstResponder(focusTarget)
     }
     updateDiffWatching()

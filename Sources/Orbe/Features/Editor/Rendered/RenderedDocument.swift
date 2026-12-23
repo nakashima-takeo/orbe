@@ -32,6 +32,7 @@ final class RenderedDocument {
   var onCountChange: ((_ selected: Int?, _ total: Int, _ limited: Bool) -> Void)?
   let view: RenderedView
   private let registry: LanguageRegistry
+  /// 面に渡した中身。
   private var content: Content?
   /// 見せようとしている本文の版（面を借りていなければ nil）。
   private var version: Int?
@@ -78,6 +79,7 @@ final class RenderedDocument {
       return false
     }
     view.lend(to: self)
+    stack.holdPlace()
     show()
     return true
   }
@@ -117,7 +119,11 @@ final class RenderedDocument {
     await Self.wait(for: content.coloring, atMost: EditorDocument.firstColorsWait)
     let colored = content.colors.count
     do {
-      try await view.show({ arguments(content) }, for: self)
+      try await view.show(
+        {
+          self.content = content
+          return arguments(content)
+        }, for: self)
     } catch { return }
     await content.coloring?.value
     guard !Task.isCancelled, content.colors.count > colored else { return }
@@ -144,7 +150,6 @@ final class RenderedDocument {
         ])
       }
     }
-    content = next
     return next
   }
 
@@ -153,7 +158,8 @@ final class RenderedDocument {
     let point = content.html.lines.point(at: place.position.offset)
     let heading = heading.take().map { $0 as Any } ?? NSNull()
     return [
-      "html": content.html.html, "lines": content.html.lines.starts, "colors": content.colors,
+      "version": content.version, "html": content.html.html, "lines": content.html.lines.starts,
+      "colors": content.colors,
       "place": ["line": point.line, "column": point.column, "shift": place.shift],
       "heading": heading, "text": needle, "maximum": TextSearch.limit,
     ]
@@ -191,16 +197,16 @@ final class RenderedDocument {
 
   /// 読んでいる所が動いた。見せているのが前の版なら、今の本文の位置に直す。
   private func didRead(_ message: [String: Any]) {
-    guard let content, let line = message["line"] as? Int, let column = message["column"] as? Int,
+    guard let content, message["version"] as? Int == content.version,
+      let line = message["line"] as? Int, let column = message["column"] as? Int,
       let shift = message["shift"] as? Double
     else { return }
-    let position = ReadingPosition(
-      offset: content.html.lines.offset(at: MarkdownLines.Point(line: line, column: column)))
+    let place = DocumentStack.RenderedPlace(
+      position: ReadingPosition(
+        offset: content.html.lines.offset(at: MarkdownLines.Point(line: line, column: column))),
+      shift: shift)
     let isCurrent = content.version == document.version
-    stack.didRead(
-      DocumentStack.RenderedPlace(
-        position: isCurrent ? position : position.moved(from: content.text, to: document.text),
-        shift: shift))
+    stack.didRead(isCurrent ? place : place.moved(from: content.text, to: document.text))
   }
 
   /// 押されたリンク。相対の行き先はファイルの URL に直す。整形できる文書への、行の指定でない `#` より後ろは見出しとして分ける

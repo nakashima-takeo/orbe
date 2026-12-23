@@ -18,7 +18,7 @@ public struct ReadingPosition: Hashable, Sendable {
     guard offset <= old.length else { return ReadingPosition(offset: new.length + 1, rows: rows) }
     let point = old.point(at: offset)
     var shift = 0
-    for hunk in LineDiff.hunks(old: old, new: new, limit: LineDiff.gutter) {
+    for hunk in LineDiff.hunks(old: old, new: new, limit: .edits(1_000)) {
       guard point.row >= hunk.oldLines.lowerBound else { break }
       if hunk.oldLines.contains(point.row) {
         return moved(point, within: hunk, from: old, to: new)

@@ -167,7 +167,7 @@ final class EditorSearch: EditorFinder {
     guard let document, !needle.isEmpty else {
       awaiting = nil
       matches = []
-      matchesBelongToDocument = true
+      matchesBelongToDocument = document != nil
       publish()
       return
     }

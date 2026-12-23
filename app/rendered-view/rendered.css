@@ -4,6 +4,8 @@
 
 html {
   background: var(--ground);
+  /* 位置は position.js が合わせ直す。WebKit も合わせると、人のスクロールと見分けられない。 */
+  overflow-anchor: none;
 }
 
 body {

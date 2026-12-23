@@ -49,8 +49,7 @@ extension EditorDiffList {
       next[ObjectIdentifier(document)] = document
     }
     let leaving = lenders.filter { next[$0.key] == nil }.map { _, lender in
-      let surface = lender.document.surface
-      return (lender, surface.readingPosition(of: surface.viewport.top))
+      (lender, lender.document.surface.readingPosition)
     }
     for key in keys { prepared[key]?.surfacesWillMove(keeping: mounted) }
     let borrowed = next.filter { lenders[$0.key] == nil }.map { key, document in

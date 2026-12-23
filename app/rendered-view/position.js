@@ -40,11 +40,9 @@ const OrbePosition = (() => {
     return { top: top + viewTop(), bottom: bottom + viewTop() };
   }
 
-  const isFolded = (node) => {
-    const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
-    const details = element.parentElement?.closest("details:not([open])");
-    return Boolean(details) && !element.closest("summary");
-  };
+  // 閉じた折りたたみの中などで、見えていないか。
+  const isHidden = (node) =>
+    !(node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement).checkVisibility();
 
   // 元の本文の範囲 `start`〜`end` が出ている、並んだノード `first`〜`last`。
   class Section {
@@ -64,15 +62,15 @@ const OrbePosition = (() => {
       return box(range);
     }
 
-    // 中の字の列。字で測らない区画（表の行・画像・線）は空。
-    get texts() {
-      const texts = [];
-      texts.count = 0;
-      if (this.first.localName === "tr") return texts;
+    // 中の字のノードの列と、字の数。字で測らない区画（表の行・画像・線）の字の数は 0。
+    texts() {
+      const nodes = [];
+      let count = 0;
+      if (this.first.localName === "tr") return { nodes, count };
       let isBlank = true;
       const add = (node) => {
-        texts.push({ node, start: texts.count });
-        texts.count += node.length;
+        nodes.push({ node, start: count });
+        count += node.length;
         isBlank &&= node.data.trim() === "";
       };
       for (let node = this.first; ; node = node.nextSibling) {
@@ -81,8 +79,7 @@ const OrbePosition = (() => {
         while (walker.nextNode()) add(walker.currentNode);
         if (node === this.last) break;
       }
-      if (isBlank) texts.count = 0;
-      return texts;
+      return { nodes, count: isBlank ? 0 : count };
     }
   }
 
@@ -90,7 +87,7 @@ const OrbePosition = (() => {
   function character(texts, index) {
     const range = document.createRange();
     for (let at = index; at < texts.count; at += 1) {
-      const { node, start } = texts[lastIndex(texts, (text) => text.start <= at)];
+      const { node, start } = texts.nodes[lastIndex(texts.nodes, (text) => text.start <= at)];
       range.setStart(node, at - start);
       range.setEnd(node, at - start + 1);
       const [rect] = range.getClientRects();
@@ -114,6 +111,7 @@ const OrbePosition = (() => {
     return low;
   }
 
+  // 範囲は、見えていない区画も並べて決める。見えている区画だけで決めると、折りたたみを開閉するたびに、同じ位置が別の所を指す。
   function collect() {
     const ranges = new Map();
     const holders = new Set();
@@ -131,18 +129,16 @@ const OrbePosition = (() => {
     }
     const found = [];
     const add = (first, last, start, end) => {
-      if (isFolded(first)) return null;
       const section = new Section(first, last, start, end);
-      const { top, bottom } = section.box;
-      if (bottom <= top) return null;
       found.push(section);
       return section;
     };
     const visit = (node, isWithin) => {
       if (node.nodeType !== Node.ELEMENT_NODE) return;
       const range = ranges.get(node);
-      if (!range && !holders.has(node)) {
-        // 行番号の無い生の HTML。範囲は前後の区画の間とする。
+      // 折りたたみは、見出しと、畳まれる中身を別の区画にする。
+      if (!range && !holders.has(node) && node.localName !== "details") {
+        // 行番号の無い生の HTML。範囲は後で割り当てる。
         if (!isWithin) add(node, node, null, null);
         return;
       }
@@ -151,7 +147,7 @@ const OrbePosition = (() => {
         const end = Math.max(start, offset(range[2], range[3]) + 1);
         if (node.localName === "tr" || !holders.has(node)) {
           const section = add(node, node, start, end);
-          if (section && codes.has(node)) section.codeLine = codes.get(node);
+          if (codes.has(node)) section.codeLine = codes.get(node);
           return;
         }
         // 子のブロックより前に、自分の字を持つ（入れ子のリストの項目など）。
@@ -168,24 +164,52 @@ const OrbePosition = (() => {
     for (const node of OrbeView.main.childNodes) visit(node, false);
 
     let before = 0;
-    found.forEach((section, index) => {
-      if (section.start === null) {
+    let unknown = [];
+    // 行番号の無い、続いた区画に、`before`〜`end` を中身の長さに比例して分ける。
+    const divide = (end) => {
+      const from = before;
+      const lengths = unknown.map(({ first }) => first.outerHTML.length);
+      const total = lengths.reduce((sum, length) => sum + length, 0);
+      let passed = 0;
+      unknown.forEach((section, index) => {
+        passed += lengths[index];
         section.start = before;
-        const next = found.slice(index + 1).find((other) => other.start !== null);
-        section.end = Math.max(before, next ? next.start : before);
+        section.end = from + Math.floor(((end - from) * passed) / total);
+        before = section.end;
+      });
+      unknown = [];
+    };
+    for (const section of found) {
+      if (section.start === null) {
+        unknown.push(section);
+        continue;
       }
       section.start = Math.max(section.start, before);
       section.end = Math.max(section.end, section.start);
+      divide(section.start);
       before = section.end;
-    });
-    return found;
+    }
+    divide(Math.max(before, OrbeView.shown.lines.at(-1)));
+
+    const visible = [];
+    for (const section of found) {
+      if (isHidden(section.first)) {
+        // 畳まれた中身の範囲は、見えている見出しが受け持つ。
+        const last = visible.at(-1);
+        if (last?.first.localName === "summary") last.end = section.end;
+        continue;
+      }
+      const { top, bottom } = section.box;
+      if (bottom > top) visible.push(section);
+    }
+    return visible;
   }
 
   const all = () => (sections ??= collect());
 
   // コードブロックの中身の最初の行。囲みの行の分だけ、始まりの行より下。
   function firstCodeLine(section, texts) {
-    const text = texts.map(({ node }) => node.data).join("");
+    const text = texts.nodes.map(({ node }) => node.data).join("");
     const count = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
     const written = point(section.end - 1).line - section.codeLine + 1;
     return { text, line: section.codeLine + (written > count ? 1 : 0) };
@@ -195,13 +219,13 @@ const OrbePosition = (() => {
   function top(at) {
     const list = all();
     const index = lastIndex(list, (section) => section.start <= at);
-    if (index < 0 || (index === 0 && at === list[0].start)) return 0;
+    if (index < 0 || at === list[0].start) return 0;
     let section = list[index];
     if (at >= section.end && section.end > section.start && index + 1 < list.length) {
       section = list[index + 1];
       return section.box.top;
     }
-    const texts = section.texts;
+    const texts = section.texts();
     const length = Math.max(1, section.end - section.start);
     const share = Math.min(1, (at - section.start) / length);
     if (!texts.count) {
@@ -218,8 +242,8 @@ const OrbePosition = (() => {
       }
       return character(texts, from)?.top ?? section.box.top;
     }
-    const index_ = Math.min(texts.count - 1, Math.floor(share * texts.count));
-    return character(texts, index_)?.top ?? section.box.top;
+    const charIndex = Math.min(texts.count - 1, Math.floor(share * texts.count));
+    return character(texts, charIndex)?.top ?? section.box.top;
   }
 
   // 画面の上端に見えている字の、元の本文の位置。字の行の中ほどの字で測る——元の本文との行き来で数文字ずれても、同じ行に戻る。
@@ -232,9 +256,10 @@ const OrbePosition = (() => {
     const section = list[index];
     const { top, bottom } = section.box;
     if (top >= y) return section.start;
+    // 閉じた折りたたみの見出しは、畳まれた中身の範囲も持つ。途中の位置を返すと、戻ったときに折りたたみが開く。
     if (section.first.localName === "summary") return section.start;
     const length = section.end - section.start;
-    const texts = section.texts;
+    const texts = section.texts();
     if (!texts.count) {
       return section.start + Math.floor(((y - top) / (bottom - top)) * length);
     }
@@ -286,7 +311,7 @@ const OrbePosition = (() => {
   function report() {
     const at = measure();
     current = { ...point(at), shift: viewTop() - top(at) };
-    OrbeView.send("place", current);
+    OrbeView.send("place", { ...current, version: OrbeView.shown.version });
   }
 
   // 要素か、縦の範囲を返すもの（無ければ文書の先頭）を上端に置き、読んでいる所として知らせる。
@@ -316,5 +341,5 @@ const OrbePosition = (() => {
     if (current !== null) scrollTo(top(offset(current.line, current.column)) + current.shift);
   }).observe(OrbeView.main);
 
-  return { place, reveal, report, scrollTo, invalidate, reset, box, isFolded, viewTop };
+  return { place, reveal, report, scrollTo, invalidate, reset, box, isHidden, viewTop };
 })();

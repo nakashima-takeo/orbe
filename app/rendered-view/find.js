@@ -11,7 +11,7 @@ const OrbeFind = (() => {
   // 現在の一致の番号（無ければ -1）。
   let current = -1;
 
-  // 続いた字の列ごとに `take(text, nodes)` を呼ぶ。`text` の空白文字は字数を変えずに半角空白に揃え、`nodes` は字の出どころ。
+  // 続いた字の列ごとに `take(text, nodes)` を呼ぶ。`nodes` は字の出どころ。
   function runs(take) {
     let text = "";
     let nodes = [];
@@ -23,10 +23,10 @@ const OrbeFind = (() => {
     const visit = (node) => {
       if (node.nodeType === Node.TEXT_NODE) {
         nodes.push({ node, start: text.length });
-        text += node.data.replace(/\s/g, " ");
+        text += node.data;
         return;
       }
-      if (node.localName === "img" || OrbePosition.isFolded(node)) return;
+      if (node.localName === "img" || OrbePosition.isHidden(node)) return;
       const isInline = OrbeRebuild.INLINE.has(node.localName);
       if (!isInline) flush();
       for (const child of node.childNodes) visit(child);
@@ -35,10 +35,24 @@ const OrbeFind = (() => {
     visit(OrbeView.main);
   }
 
+  // 名前 `name` の強調を `ranges` に替える。Safari 27.2 までの WebKit は、名前に別の `Highlight` を結び直しても外れた範囲を
+  // 描き直さないので、先に中身を空にする。
+  function paint(name, ranges) {
+    CSS.highlights.get(name)?.clear();
+    CSS.highlights.delete(name);
+    if (ranges.length > 0) CSS.highlights.set(name, new Highlight(...ranges));
+  }
+
+  // 検索語の一致を集め、すべてに地を塗る。空白文字は、どの空白文字とも一致する。
   function search() {
     matches = [];
-    if (needle === "") return;
-    const pattern = new RegExp(needle.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"), "giu");
+    if (needle !== "") collect();
+    paint(ALL, matches);
+  }
+
+  function collect() {
+    const literal = needle.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+    const pattern = new RegExp(literal.replace(/\s/g, "\\s"), "giu");
     runs((text, nodes) => {
       if (matches.length >= limit) return;
       // 一致は前から順に出るので、出どころも前から順に送る。
@@ -62,15 +76,10 @@ const OrbeFind = (() => {
     });
   }
 
-  // 強調を塗り直し、件数を知らせる。
-  function highlight() {
-    const others = new Highlight();
-    matches.forEach((match, index) => {
-      if (index !== current) others.add(match);
-    });
-    CSS.highlights.set(ALL, others);
-    if (current < 0) CSS.highlights.delete(CURRENT);
-    else CSS.highlights.set(CURRENT, new Highlight(matches[current]));
+  // `index` 番目の一致を現在の一致とし（-1 なら無し）、件数を知らせる。現在の一致の地は不透明で、一致の地に重ねる。
+  function select(index) {
+    current = index;
+    paint(CURRENT, current < 0 ? [] : [matches[current]]);
     OrbeView.send("found", {
       text: needle,
       total: matches.length,
@@ -121,37 +130,33 @@ const OrbeFind = (() => {
     needle = text;
     limit = maximum;
     search();
-    current = matches.length === 0 ? -1 : firstVisible() % matches.length;
-    highlight();
+    select(matches.length === 0 ? -1 : firstVisible() % matches.length);
     if (current >= 0) reveal();
   }
 
-  // 検索語 `text` の一致を、画面を動かさずに探し直す。選んでいる字か、前の現在の一致と重なる一致を現在の一致とする。
-  function refresh(text = needle, maximum = limit) {
-    const marks = [matches[current], getSelection().rangeCount > 0 && getSelection().getRangeAt(0)];
+  // 検索語 `text` の一致を、画面を動かさずに探し直す。範囲 `from`（省けば、前の現在の一致）と同じ所から始まる一致を
+  // 現在の一致とする。
+  function refresh(text = needle, maximum = limit, from = matches[current]) {
     needle = text;
     limit = maximum;
     search();
-    current = matches.findIndex((match) =>
-      marks.some(
-        (mark) =>
-          mark &&
-          mark.startContainer === match.startContainer &&
-          mark.startOffset === match.startOffset));
-    highlight();
+    select(
+      matches.findIndex(
+        (match) =>
+          match.startContainer === from?.startContainer && match.startOffset === from.startOffset));
   }
 
   // 字は同じまま、字の置かれたノードが替わった。
   function rebind() {
-    const index = current;
     search();
-    current = index;
-    highlight();
+    select(current);
   }
 
-  // 検索語を置く（画面は動かさない）。
+  // 検索語を置き、選んでいる字の一致を現在の一致とする（画面は動かさない）。
   function mark({ number, text, maximum }) {
-    if (number === OrbeView.shown.number) refresh(text, maximum);
+    if (number !== OrbeView.shown.number) return;
+    const selection = getSelection();
+    refresh(text, maximum, selection.rangeCount > 0 ? selection.getRangeAt(0) : null);
   }
 
   // 次・前の一致へ移る（端では反対の端へ回る）。
@@ -159,9 +164,8 @@ const OrbeFind = (() => {
     if (number !== OrbeView.shown.number) return;
     const count = matches.length;
     if (count === 0) return;
-    if (current >= 0) current = (current + (isForward ? 1 : count - 1)) % count;
-    else current = isForward ? firstVisible() % count : (firstVisible() + count - 1) % count;
-    highlight();
+    if (current >= 0) select((current + (isForward ? 1 : count - 1)) % count);
+    else select((firstVisible() + (isForward ? 0 : count - 1)) % count);
     reveal();
   }
 
@@ -169,8 +173,8 @@ const OrbeFind = (() => {
     needle = "";
     matches = [];
     current = -1;
-    CSS.highlights.delete(ALL);
-    CSS.highlights.delete(CURRENT);
+    paint(ALL, []);
+    paint(CURRENT, []);
   }
 
   return { find, mark, step, refresh, rebind, clear };

@@ -1,4 +1,5 @@
-// 整形した文書を描く側。中身の差し替え・位置・選択・検索の強調だけを行い、判断は Swift 側に置く。
+// 整形した文書を描く側。中身の差し替え・コードの色・見出しへの移動・リンクのクリックとホバー・選択の知らせ・読めない画像の代替を
+// 行う（位置は position.js、検索は find.js）。リンクを開くかなどの判断は Swift 側に置く。
 const OrbeView = (() => {
   "use strict";
 
@@ -83,10 +84,11 @@ const OrbeView = (() => {
   // Swift が呼ぶ口。番号が今と違う呼び出しは、前に見せた文書へのものなので捨てる。
 
   // 中身を入れ、位置と検索の強調を合わせる。番号が替わっていれば、前の中身を残さない。
-  async function show({ number, html, lines, colors, place, heading, text, maximum }) {
+  async function show({ number, version, html, lines, colors, place, heading, text, maximum }) {
     const isFresh = number !== shown.number;
     if (isFresh) clear();
     shown.number = number;
+    shown.version = version;
     shown.lines = lines;
     replace(OrbeRebuild.blocks(html, number));
     paint(colors);
@@ -180,14 +182,14 @@ const OrbeView = (() => {
   document.addEventListener("mousemove", hover);
   document.documentElement.addEventListener("mouseleave", hover);
 
+  // 見えている字が変わった後の始末——区画を測り直し、検索の一致を探し直す。
+  function textDidChange() {
+    OrbePosition.invalidate();
+    OrbeFind.refresh();
+  }
+
   // 折りたたみの開閉で、見えている字が変わる。
-  document.addEventListener(
-    "toggle",
-    () => {
-      OrbePosition.invalidate();
-      OrbeFind.refresh();
-    },
-    true);
+  document.addEventListener("toggle", textDidChange, true);
 
   // 選択——1 行以内の字だけを知らせる。ブロックをまたぐ選択は、文字列を組み立てずに空とする。
   document.addEventListener("selectionchange", () => {
