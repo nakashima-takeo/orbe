@@ -124,7 +124,7 @@ extension EditCommands {
   /// 段より上は文書の先頭、最後の段より下は文書の末尾。選択があって伸ばさないなら、↑は始まり・↓は終わりから動く。↑↓は段を
   /// 1 つ（折り返さない行は 1 行が 1 段）、ページ送りは縦の並びでページの高さだけ離れた所の段（差し込みの上なら、進む向きの
   /// 先の段）へ。着く段が畳んだ行か差し込んだ字だけの段なら、横位置を保って進む向きの先の段へ（→ `RowLayout.stop`）。着いた
-  /// 所が段の終わりより右なら、付きを持つ。
+  /// 位置に描く所が 2 つあれば、付きは x とその段で決まる（→ `Cursor.upstream`）。
   private static func vertical(
     _ cursor: Cursor, by lines: Int, extending: Bool, _ env: EditingEnvironment
   ) -> Cursor {

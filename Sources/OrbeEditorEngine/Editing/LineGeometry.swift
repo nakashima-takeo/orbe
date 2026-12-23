@@ -5,10 +5,10 @@ import OrbeEditorCore
 /// 行の横位置の問い合わせ（↑↓の覚えた位置・クリック・ドラッグ）。位置は行頭からの UTF-16 の距離、x は行の左端（本文の
 /// 区画の行頭。続きの段の字下げを含む）からの pt。折り返した行は段ごとに問う——折り返さない行は 1 段。
 protocol LineGeometry {
-  /// 行 `row` の位置 `column` の段と x。段の境の位置は、付き（`upstream`）なら上の段の終わり、そうでなければ下の段の頭。
+  /// 行 `row` の位置 `column` の段と x。描く所が 2 つある位置は、付き（→ `Cursor.upstream`）なら前、そうでなければ後ろ。
   func place(ofColumn column: Int, row: Int, upstream: Bool) -> (segment: Int, x: CGFloat)
-  /// 行 `row` の段 `segment` の中で x にいちばん近い書記素の境と、その付き（下に段が続く段の終わりなら true）。段の左より左は
-  /// 段の頭、右より右は段の終わり（最後の段なら、描かない部分を含めた行の終わり）。
+  /// 行 `row` の段 `segment` の中で x にいちばん近い書記素の境と、その付き（→ `Cursor.upstream`）。段の左より左は段の頭、
+  /// 右より右は段の終わり（最後の段なら、描かない部分を含めた行の終わり）。
   func column(atX x: CGFloat, row: Int, segment: Int) -> (column: Int, upstream: Bool)
 }
 
@@ -126,9 +126,9 @@ struct ShapedLineGeometry: LineGeometry {
     )
   }
 
-  /// x にいちばん近い描く位置を、キャレットの立てる所へ寄せる。両端が段の中に見えている差し込みの上なら x の近い方の端へ、
-  /// 本文の字の途中なら書記素の境へ（組版の字の単位と OS の書記素が違えば、段の中に見えている端のうち x の近い方へ）。答えの
-  /// 位置は、本文の字のある段なら、必ずその段に描く。
+  /// x にいちばん近い描く位置を、キャレットの立てる所へ寄せる。差し込みの上なら、キャレットが段の中に描かれる端へ（両方描かれる
+  /// か、どちらも描かれなければ、近い方へ）、本文の字の途中なら書記素の境へ（組版の字の単位と OS の書記素が違えば、段の中に
+  /// 見えている端のうち x の近い方へ）。答えの位置は、本文の字のある段なら、必ずその段に描く。
   func column(atX x: CGFloat, row: Int, segment: Int) -> (column: Int, upstream: Bool) {
     let piece = stops(segment, row: row)
     let (range, map, start) = (piece.range, piece.map, piece.lineStart)
@@ -172,8 +172,8 @@ struct MarkedLineGeometry {
   private let anchor: CGFloat
   private let stops: LineStopsCache.Stops
 
-  /// 未確定の先頭より前の中身が変換の前のままでないとき（IME が未確定の内側を指して先頭が後ろへずれた）か、先頭の行の
-  /// 未確定の途中か終わりに字を差し込んでいるときは nil。`rows` は今の本文の縦の並び。
+  /// 未確定の先頭より前の中身が変換の前のままでないとき（IME が未確定の内側を指して先頭が後ろへずれた）か、`range` の
+  /// 途中か終わりに字を差し込んでいるときは nil。`rows` は今の本文の縦の並び。
   init?(
     _ composition: Composition, text: TextRope, rows: RowLayout, cache: LineStopsCache,
     tabWidth: CGFloat

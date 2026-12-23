@@ -14,8 +14,9 @@ public struct SurfaceRows {
   /// 面自身の編集で字に付いて動く（→ `TextSurface.setPresentation`）。範囲だけを置き直すなら `TextSurface.setCharacters`。
   public var characters: SurfaceCharacters
   /// 行の中へ差し込む字（文書の行への差し込みは、置く時点の文書の写しの行で書く。行は昇順、行の中の付き先は昇順で交わらず、
-  /// 始まりが重ならない）。差し込んだ字は、選べず、選択・コピー・検索・保存に入らず、幅に数えて折り返す。面自身の編集で付き先に
-  /// 付いて動く（→ `TextSurface.setPresentation`）。差し込みだけを置き直すなら `TextSurface.setInsertedCharacters`。
+  /// 始まりが重ならない。字を取る範囲も昇順で交わらない）。差し込んだ字は、選べず、選択・コピー・検索・保存に入らず、幅に数えて
+  /// 折り返す。面自身の編集で付き先に付いて動く（→ `TextSurface.setPresentation`）。差し込みだけを置き直すなら
+  /// `TextSurface.setInsertedCharacters`。
   public var insertedCharacters: InsertedCharacters
   /// 行の頭の印の知らせを受けるもの（面は弱く持つ。最後に置いた並びの受け手だけが受ける——中身が今と同じ並びを置けば、
   /// 面は並びを置き直さず、受け手だけを付け替える）。

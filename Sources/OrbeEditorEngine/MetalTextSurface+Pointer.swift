@@ -11,7 +11,7 @@ enum PointerArea {
 struct PointerHit {
   var area: PointerArea
   var row: Int
-  /// いちばん近い書記素の境（最終行より下なら本文の終わり）と、その付き（折り返した行の段の終わりより右）。
+  /// いちばん近い書記素の境（最終行より下なら本文の終わり）と、その付き（→ `Cursor.upstream`）。
   var offset: Int
   var upstream = false
   /// 文書の行の上か（差し込みの上は、次の文書の行に当たるが文書の行の上ではない）。

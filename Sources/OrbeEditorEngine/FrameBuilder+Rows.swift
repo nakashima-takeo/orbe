@@ -255,7 +255,7 @@ extension FrameBuilder {
     return drawText(laid, at: place, visible, roles: &roles, c)
   }
 
-  /// 字を置く段（折り返さない行なら行全体）——役割の並びの座標で表した行頭のオフセットと、上端の y と、段に掛かる字の範囲。
+  /// 字を置く段（折り返さない行なら行全体）——役割の並びの座標で表した行頭のオフセットと、上端の y と、段の字の見え方。
   struct SegmentPlace {
     let start: Int
     let top: Double
@@ -320,7 +320,7 @@ extension FrameBuilder {
     /// 段を組んだ結果と、段に重ねるもの（どちらも位置は段の頭から）。
     let laid: LaidOutLine
     let overlay: SegmentOverlays
-    /// 段に掛かる字の範囲。
+    /// 段の字の見え方。
     let characters: SegmentCharacters
 
     /// 段の区間と、行の対応。

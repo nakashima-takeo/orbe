@@ -3,7 +3,7 @@ import Foundation
 import OrbeEditorCore
 
 /// 1 行を組んだ結果——run ごとのフォント・グリフ・位置（pt、行頭の基線から。y は上が正で、結合文字の記号などだけが
-/// 0 でない）・元の行の UTF-16 の位置（色を引くため）と、行の幅、上限で打ち切って描かない UTF-16 の単位の数、組んだ行。
+/// 0 でない）・組んだ列（行か段）の中の位置と、行の幅、上限で打ち切って描かない UTF-16 の単位の数、組んだ行。
 struct ShapedLine {
   struct Run {
     let font: CTFont
@@ -33,11 +33,11 @@ struct ShapedLine {
 
 /// 行の組版の規則（純関数）。描画スレッドと、横の位置が要る main の操作が同じ規則を使う。
 ///
-/// 行は文書の行（`\n` で割った行）の中身で、見せ方は VS Code の既定（`renderControlCharacters`）と同じ——行末の `\r` は
+/// 組むのは行の中身（→ `Source`）で、見せ方は VS Code の既定（`renderControlCharacters`）と同じ——行末の `\r` は
 /// 描かない、C0 の制御文字は U+2400 台の記号、DEL は U+2421、U+2028・U+2029・U+0085・U+FEFF は U+FFFD、方向を変える
 /// 書式文字（U+202A〜202E・U+2066〜2069・U+200E・U+200F・U+061C）は `[U+202E]` の形の箱で見せる（字の並びを変えない）。
 /// タブは次のタブ位置まで空ける。置き換えは 1 単位を 1 単位にする（箱もタブと同じく 1 単位が何桁かの幅を持つ）ので、
-/// 描く字の位置は元の行の位置と同じ。行は常に左から右の段落として並べる（右から左の字で始まる行でも。VS Code と
+/// 描く字の位置は元（`Source`）の位置と同じ。行は常に左から右の段落として並べる（右から左の字で始まる行でも。VS Code と
 /// 同じ）。1 行で描くのは `limit` 単位まで（書記素の境で切る）で、残りは描かない。
 enum LineShaper {
   static let limit = 10_000
@@ -85,8 +85,8 @@ enum LineShaper {
     return Source(head: ContiguousArray(units.prefix(headLimit)), length: units.count)
   }
 
-  /// 行頭 `start` から次の行頭 `next`（最後の行なら nil）までの行の中身（差し込みを含まない）。読むのは描きうる先頭と、それより長い行だけ
-  /// 行末の 1 単位（`\r` か）。
+  /// 行頭 `start` から次の行頭 `next`（最後の行なら nil）までの行の中身（差し込みを含まない）。読むのは描きうる先頭と、
+  /// それより長い行だけ行末の 1 単位（`\r` か）。
   static func source(start: Int, next: Int?, in text: TextRope) -> Source {
     let end = next.map { $0 - 1 } ?? text.length
     var head = text.units(in: NSRange(location: start, length: min(end - start, headLimit + 1)))

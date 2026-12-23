@@ -182,7 +182,7 @@ extension SurfaceInsertedCharactersTests {
   }
 
   /// ⌘→ は、段の途中から始まって折り返す差し込みの前で止まり、もう一度で行末へ。⌘← は、差し込みの終わる段の最初の本文の字の前で
-  /// 止まり、もう一度で行頭へ。段の端までの削除も同じ所まで。
+  /// 止まり、もう一度で行頭へ。
   func testCommandArrowsStopAroundAnInsertion() throws {
     let opened = try longInsertion("abcdef\n")
     let editor = opened.surface.editor
