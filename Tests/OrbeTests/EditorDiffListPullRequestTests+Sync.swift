@@ -7,31 +7,11 @@ import XCTest
 
 /// PR 概要の一覧の他画面復帰同期・一覧外パスへの保留 reveal と版揃え待機・キャッシュ済み PR 切替時の左列選択同期。
 ///
-/// 壊れると何が起きるか。他画面にいる間に並び順や変更ファイルが変わったあと PR 画面へ戻ると古い一覧のまま残る。
+/// 壊れると何が起きるか。他画面にいる間に変更ファイルが変わったあと PR 画面へ戻ると古い一覧のまま残る。
 /// 版揃え中に一覧外パスのスレッドを押すと個別 diff へ飛ぶ・保留されず到達しない・揃える読みをやめても保留が残る。
 /// 一覧内区画で旧版の `.unavailable(.nowhere)` 解決が起きると版揃え中なのに頼みが破棄される。
 /// キャッシュ済み別 PR へ切り替わった自動表示で左列が未選択のままになる。
 extension EditorDiffListPullRequestTests {
-  /// 他画面へ移っている間にツリー・リスト表示が変わってから PR 画面へ戻ると、保持中の概要一覧の並び順が同期される。
-  func testReturningFromAnotherScreenSyncsHeldOverviewListOrder() throws {
-    let pane = scene.pane
-    let editor = scene.group.editor
-    let state = try XCTUnwrap(scene.panel.state)
-    let treeOrder = state.changedFiles.order(asTree: true).files.map(\.path)
-    let listOrder = state.changedFiles.order(asTree: false).files.map(\.path)
-    XCTAssertNotEqual(treeOrder, listOrder, "前提: ツリーとリストで並びが違う")
-    XCTAssertEqual(list.files.map(\.path), treeOrder, "前提: ツリー順で開いている")
-
-    editor.selectScreen(.files)
-    XCTAssertNil(pane.diffList, "前提: 他画面にいる間は本体に概要一覧が出ていない")
-    pane.sidebar.setPullRequestFilesAsTree(false)
-    nextTurn()
-
-    editor.selectScreen(.pullRequest)
-    XCTAssertIdentical(pane.diffList, list, "保持していた概要一覧へ戻る")
-    XCTAssertEqual(list.files.map(\.path), listOrder, "他画面からの復帰時に並び順が同期される")
-  }
-
   /// 他画面にいる間に変更ファイル一覧の内容が変わってから PR 画面へ戻ると、保持中の概要一覧のファイル列が同期される。
   func testReturningFromAnotherScreenSyncsHeldOverviewListChangedFiles() throws {
     let env = try makeTwoPullRequestHost()

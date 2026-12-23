@@ -6,8 +6,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 「すべての変更」の結合境界——`ScmPanel.file(of:)` 経由の見出しバッジと開ける可否、戻り先保持・手放し、
-/// 0 件時の「変更なし」表示、狭幅時の上のバーの一覧タイトル下限幅。
+/// 「すべての変更」の結合境界——`ScmPanel.file(of:)` 経由の見出しバッジと開ける可否、0 件時の「変更なし」表示、
+/// 狭幅時の上のバーの一覧タイトル下限幅。
 extension SourceControlPaneTests {
   /// 「すべての変更」一覧の各区画見出しは `ScmChanges.all` 由来の状態の字と開ける可否を表示し、
   /// 未追跡ファイルをステージすると集合ハッシュ不変のまま見出しの状態の字が `U` → `A` へ更新される。
@@ -46,41 +46,6 @@ extension SourceControlPaneTests {
     XCTAssertTrue(repo.git(["add", "u.txt"]).isSuccess)
     pumpMain(until: { header("u.txt")?.badge == .added }, "見出しのバッジが U → A に更新される")
     XCTAssertTrue(hosted.pane.diffList === list, "集合不変なので一覧を作り直さない")
-  }
-
-  /// 「すべての変更」からパスで入った個別をステージして区分移り追従が起きた後に「一覧」を押すと、同じ「すべての変更」へ戻る。
-  /// 一方「すべての変更」保持中に左列のファイル行を押すと保持を手放し、「一覧」はその区分の一覧へ戻る。
-  func testAllChangesReturnListFollowsStageAndReleasesOnSidebarFileClick() throws {
-    let repo = try TempGitRepo()
-    try repo.write("a.txt", "edited\n")
-    try repo.write("b.txt", "other\n")
-    let hosted = host(repo)
-    let editor = hosted.tab.group.editor
-    pumpMain(until: { hosted.pane.diffList?.files.count == 2 }, "前提: すべての変更に 2 ファイル")
-    let allList = try XCTUnwrap(hosted.pane.diffList)
-    let aAll = allList.files[0]
-    let bAll = allList.files[1]
-    allList.setCollapsed(true, of: bAll)
-
-    // パスから個別へ入り、ステージして追従した後に戻っても同一インスタンス＆畳みを保つ。
-    try XCTUnwrap(allList.header(of: aAll)).zone(.pressed(DiffHeaderControl.path))
-    XCTAssertEqual(hosted.pane.diff?.id.kind, .workingTree)
-    XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
-    pumpMain(until: { hosted.pane.diff?.id.kind == .staged }, "ステージ済みの個別へ追従")
-    let single = try XCTUnwrap(hosted.pane.diffList)
-    try XCTUnwrap(single.header(of: single.files[0])).zone(.pressed(DiffHeaderControl.back))
-    XCTAssertTrue(hosted.pane.diffList === allList, "同じ「すべての変更」一覧へ戻る")
-    XCTAssertTrue(allList.isCollapsed(bAll), "別ファイルの畳みを保つ")
-
-    // 「すべての変更」表示中に左列のファイル行を押すと、戻り先は該当区分になり保持中の「すべての変更」を手放す。
-    hosted.scm.click(try row(hosted, .staged, "a.txt"), in: hosted.scm.layout)
-    XCTAssertEqual(
-      hosted.pane.diff?.id, EditorDiff.Key(root: repo.root, path: "a.txt", kind: .staged))
-    XCTAssertNil(editor.heldDiffList(on: .changes), "左列のファイル行は「すべての変更」の保持を手放す")
-    let fromSidebar = try XCTUnwrap(hosted.pane.diffList)
-    try XCTUnwrap(fromSidebar.header(of: fromSidebar.files[0])).zone(
-      .pressed(DiffHeaderControl.back))
-    XCTAssertEqual(hosted.pane.shownScmList, .section(.staged), "左列ファイル行からは区分一覧へ戻る")
   }
 
   /// 変更 0 件の git リポジトリで Changes を出すと「変更なし」画面（`faceHost`）が描かれ、

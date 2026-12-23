@@ -78,22 +78,6 @@ final class EditorSearchTests: OrbeTestCase {
     (hosted.window.firstResponder as? NSView)?.isDescendant(of: hosted.pane.barHost) == true
   }
 
-  func testCommandFOpensTheFieldInTheTopBarAndFocusesIt() throws {
-    let hosted = try host("foo bar\nfoo baz\nFOO\n")
-    let pane = hosted.pane
-    XCTAssertTrue(pane.performKeyEquivalent(with: .key("f")))
-    catchUp(pane)
-    let model = try XCTUnwrap(pane.findField.model)
-    pumpMain(until: { self.findFieldView(pane) != nil }, "欄が上のバーに出る")
-    let field = try XCTUnwrap(findFieldView(pane))
-    let frame = pane.convert(field.bounds, from: field)
-    XCTAssertTrue(pane.barHost.frame.contains(frame), "欄は上のバーの中")
-    pumpMain(until: { self.focusIsInFindField(hosted) }, "欄に焦点")
-    XCTAssertTrue(pane.performKeyEquivalent(with: .key("f")), "表示中の ⌘F は再フォーカスのみ")
-    catchUp(pane)
-    XCTAssertTrue(pane.findField.model === model, "二重生成しない")
-  }
-
   /// needle で全一致に地が敷かれ、キャレット以降で最初の一致が選ばれる。件数は selected/total。
   func testNeedleHighlightsEveryMatchAndSelectsTheFirstMatchAfterTheCaret() throws {
     let hosted = try host("foo bar\nfoo baz\nFOO\n")

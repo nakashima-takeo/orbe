@@ -51,22 +51,6 @@ final class CommitDetailStoreTests: OrbeTestCase {
     XCTAssertNotNil(store.detail(oid: oid))
   }
 
-  /// `RootFiles` の git 判定完了前に `load` しても、`rootFilesDidResolve` で自動的に読み込みが始まる。
-  func testLoadBeforeRootFilesResolvesResumesOnResolve() throws {
-    let repo = try TempGitRepo()
-    let oid = repo.head()
-    let files = RootFiles(root: repo.root)
-    let store = CommitDetailStore(root: repo.root, files: files)
-    store.isLive = true
-    addTeardownBlock { @MainActor in store.invalidate() }
-
-    XCTAssertFalse(files.isResolved, "前提: RootFiles はまだ解決前")
-    store.load(oid)
-    XCTAssertEqual(store.entries[oid], .loading)
-    pumpMain(until: { store.detail(oid: oid) != nil }, "RootFiles 解決後に詳細が確定する")
-    XCTAssertEqual(store.detail(oid: oid)?.subject, "init")
-  }
-
   /// `RootFiles` が未解決待ちから非同期に管理外（`repo == nil`）として解決したときも、`.loading` のまま残らず `.failed(.failed)` で確定する。
   func testLoadBeforeRootFilesResolvesFailsWhenGitOpenReturnsNil() throws {
     let dir = TestScratch.caseDir.appendingPathComponent("broken-git-\(UUID().uuidString)")

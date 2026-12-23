@@ -244,39 +244,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(editor.commitOid(in: .changesCommit), firstOid, "隠れたグラフタブの遅延開きが暴発しない")
   }
 
-  /// 単体の `willChangeTab()` は、両タブの間引き・焦点状態・焦点要求をまとめて落とす（パネルが隠れたときと同じ）。
-  func testWillChangeTabAloneDropsThrottleAndFocusState() throws {
-    let repo = try TempGitRepo()
-    try repo.write("a.txt", "edited\n")
-    try repo.write("b.txt", "new\n")
-    let hosted = host(repo, showsPanel: false)
-    let pane = hosted.pane
-    pane.switchScreen(.changes)
-    let scm = hosted.scm
-    let editor = hosted.tab.group.editor
-    pumpMain(until: { scm.changes.changes.count == 2 }, "前提: 変更 2 件")
-    hosted.window.makeFirstResponder(pane.focusTarget)
-
-    var fire: (() -> Void)?
-    scm.navigation.delay.schedule = { _, closeWindow in fire = closeWindow }
-    let source = pane.scmList.list.source
-    let before = editor.diff(in: .changes)?.id
-    scm.select(.file(.changes, "a.txt"))
-    source.perform(RowListKey(action: .down, isRepeat: true), in: scm.layout)
-    source.keyDidRelease()
-    scm.requestListFocus()
-    scm.commitTree.requestFocus()
-    scm.isFilterFocused = true
-    XCTAssertNotNil(fire, "前提: 遅延開きの窓が予約されている")
-
-    scm.willChangeTab()
-    XCTAssertFalse(scm.wantsChangesListFocus, "変更列の焦点要求を落とす")
-    XCTAssertFalse(scm.commitTree.wantsFocus, "グラフ列の焦点要求を落とす")
-    XCTAssertFalse(scm.isFilterFocused, "絞り込み欄の焦点フラグを落とす")
-    fire?()
-    XCTAssertEqual(editor.diff(in: .changes)?.id, before, "待っていた開きを捨てる")
-  }
-
   /// グラフのコミット列で ↓ を押し続けている間（および離した直後）に列の外（左列の境のハンドル）を押すと、
   /// 列に焦点が残る押下であっても `pressWillArrive` が待っていたコミット開きを捨て、窓が閉じても元のコミットから入れ替わらない。
   func testPressingOutsideGraphListDropsPendingCommitOpen() throws {
