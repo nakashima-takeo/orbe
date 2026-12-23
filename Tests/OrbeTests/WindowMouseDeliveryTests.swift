@@ -1,11 +1,13 @@
 import AppKit
+import OrbeTestSupport
 import SwiftUI
 import XCTest
 
-/// マウスを届けるテスト支援（`deliverClick`）の契約を守る。
+/// マウスを届けるテスト支援（`deliverClick`・`deliverRightClick`）の契約を守る。
 /// - 押下で追跡ループに入る部品（入力欄、選べる文字、`nextEvent` / `trackEvents`）へ、押した点の離すイベントを 1 回だけ直接返して戻る。
 /// - 追跡ループに入らない部品や非ブロッキング照会のみの部品には、押下と離上の間にランループ 1 周の境界を挟んで離すイベントを押した点で 1 回届ける。
 /// - 配送後に `NSApplication.nextEvent` の実装を元へ戻し、イベントキューへ離すイベントを残さない。
+/// - 右クリックは、窓を並べた直後でも、押した点で右ボタンとして届く。
 final class WindowMouseDeliveryTests: OrbeTestCase {
   /// 中身を、タイトルバーの無い窓に載せ、画面外へ並べる。
   private func shown(_ content: NSView) -> NSWindow {
@@ -281,5 +283,47 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
 
     XCTAssertEqual(view.trace, ["down", "layout", "up"], "押下の更新パスが離上より前に走る")
     assertNoReleaseLeft()
+  }
+
+  /// 右クリックは、窓を並べた直後でも、押して離すが押した点で 1 回ずつ、右ボタンとして届く。
+  func testARightClickArrivesAtThePressedPointAsTheRightButton() {
+    final class Recorder: NSView {
+      var presses: [NSPoint] = []
+      var releases: [NSPoint] = []
+      var buttons: [Int] = []
+      override func rightMouseDown(with event: NSEvent) {
+        presses.append(event.locationInWindow)
+        buttons.append(event.buttonNumber)
+      }
+      override func rightMouseUp(with event: NSEvent) {
+        releases.append(event.locationInWindow)
+        buttons.append(event.buttonNumber)
+      }
+    }
+    let recorder = Recorder(frame: NSRect(x: 0, y: 0, width: 240, height: 80))
+    let window = shownFake(recorder)
+    let point = NSPoint(x: 150, y: 30)
+
+    deliverRightClick(at: point, in: window)
+
+    XCTAssertEqual(recorder.presses, [point])
+    XCTAssertEqual(recorder.releases, [point])
+    XCTAssertEqual(recorder.buttons, [1, 1])
+  }
+
+  /// 右クリックは、SwiftUI のタップにならない。
+  func testARightClickIsNotATapInSwiftUI() {
+    final class Counter { var taps = 0 }
+    let counter = Counter()
+    let host = NSHostingView(
+      rootView: Color.clear.contentShape(Rectangle()).onTapGesture { counter.taps += 1 })
+    host.frame = NSRect(x: 0, y: 0, width: 240, height: 80)
+    let window = shown(host)
+    let point = NSPoint(x: 150, y: 30)
+
+    deliverRightClick(at: point, in: window)
+    deliverClick(at: point, in: window)
+    pumpMain(until: { counter.taps > 0 }, "左クリックはタップになる")
+    XCTAssertEqual(counter.taps, 1)
   }
 }

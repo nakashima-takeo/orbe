@@ -139,19 +139,19 @@ final class EditorOpenFilesMenuTests: OrbeTestCase {
     let panel = pane.itemListRect
     let row = Theme.Layout.editorItemListRow
     let press = { (point: NSPoint, view: NSView) in
-      try self.deliverRightClick(at: view.convert(point, to: nil), in: hosted.window)
+      self.deliverRightClick(at: view.convert(point, to: nil), in: hosted.window)
     }
 
-    try press(NSPoint(x: 40, y: row / 2), list)
-    try press(
+    press(NSPoint(x: 40, y: row / 2), list)
+    press(
       NSPoint(x: panel.midX, y: panel.maxY - Theme.Layout.editorItemListFooter / 2), pane)
     pane.itemList.perform(.right)
     XCTAssertNotNil(pane.itemList.detail, "前提: 詳細に入った")
-    try press(NSPoint(x: 40, y: row * 1.5), list)
+    press(NSPoint(x: 40, y: row * 1.5), list)
     XCTAssertEqual(behind.count, 0)
     XCTAssertTrue(pane.itemList.isOpen)
 
-    try press(NSPoint(x: panel.maxX + 40, y: panel.midY), pane)
+    press(NSPoint(x: panel.maxX + 40, y: panel.midY), pane)
     XCTAssertEqual(behind.count, 1, "一覧の外の右クリックは届く")
     XCTAssertFalse(pane.itemList.isOpen)
   }

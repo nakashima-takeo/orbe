@@ -83,9 +83,9 @@ extension EditorPaneViewTests {
     placeOffscreen(window)
     let behind = try countRightClicks(behind: pane.sidebarHandle)
 
-    try deliverRightClick(at: panePoint(pane, 264), in: window)
+    deliverRightClick(at: panePoint(pane, 264), in: window)
     XCTAssertEqual(behind.count, 0)
-    try deliverRightClick(at: panePoint(pane, 300), in: window)
+    deliverRightClick(at: panePoint(pane, 300), in: window)
     XCTAssertEqual(behind.count, 1, "当たりの外の右クリックは届く")
   }
 }

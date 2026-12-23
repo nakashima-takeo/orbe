@@ -16,15 +16,15 @@ extension EditorDockTests {
     let behind = try countRightClicks(behind: pane.dockHost)
     let ground = pane.convert(try XCTUnwrap(pane.dockHost.itemFrames.first), from: pane.dockHost)
     let press = { (x: CGFloat) in
-      try self.deliverRightClick(
+      self.deliverRightClick(
         at: pane.convert(NSPoint(x: x, y: ground.midY), to: nil), in: hosted.window)
     }
 
-    try press(ground.minX + 4)
+    press(ground.minX + 4)
     XCTAssertEqual(behind.count, 0)
     XCTAssertTrue(hosted.popup.isOpen)
 
-    try press(ground.minX - 40)
+    press(ground.minX - 40)
     XCTAssertEqual(behind.count, 1, "ポップアップの外の右クリックは届く")
     XCTAssertFalse(hosted.popup.isOpen)
   }
