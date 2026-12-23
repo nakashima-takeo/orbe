@@ -20,12 +20,6 @@ extension SurfaceView {
       bytes: UnsafeRawBufferPointer(start: ptr, count: Int(out.text_len)), encoding: .utf8) ?? ""
   }
 
-  /// テキストをペーストと同様に PTY へ書く。
-  func controlSendText(_ text: String) {
-    guard let surface = surfacePtr else { return }
-    text.withCString { ghostty_surface_text(surface, $0, UInt(text.utf8.count)) }
-  }
-
   /// 解決済みのキー入力を surface へ press / release の 1 打として送る。
   func controlSendKey(_ input: SurfaceKeyInput) {
     for action in [GHOSTTY_ACTION_PRESS, GHOSTTY_ACTION_RELEASE] {

@@ -21,6 +21,7 @@ final class FakeTextSurface: TextSurface {
   }
   var caretLocation: Int { NSMaxRange(selectedRange) }
   var cursorSelections: [NSRange] { [selectedRange] }
+  func selectAllOccurrences() {}
   var searchContinuation: SearchQuestion? { nil }
   private(set) var indentation = Indentation.fallback
   private(set) var lineBreak = LineBreak.lf

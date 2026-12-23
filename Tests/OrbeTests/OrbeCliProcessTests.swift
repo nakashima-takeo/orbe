@@ -332,14 +332,14 @@ final class OrbeCliProcessTests: OrbeTestCase {
       "タブの PATH 先頭が同梱 orb へ解決しない（前置が外れると別インスタンスの orb に落ちる）")
 
     // シェルの起動が終わる前に送ると tty の type-ahead に賭けることになり、失われた入力は
-    // `controlSendText` の無言 no-op として誰も報告しない。プロンプトが描かれてから送る。
+    // `pasteText` の無言 no-op として誰も報告しない。プロンプトが描かれてから送る。
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
         !(surface.controlReadText(scrollback: false) ?? "")
           .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       }, "シェルのプロンプトが描かれない（この後の入力は捨てられうる）")
 
-    surface.controlSendText("echo \"$0\"; orb tab new")
+    surface.pasteText("echo \"$0\"; orb tab new")
     surface.controlSendKey(try XCTUnwrap(ControlKey.parse("enter")))
 
     XCTAssertTrue(

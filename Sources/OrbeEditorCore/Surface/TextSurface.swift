@@ -64,6 +64,9 @@ public protocol TextSurface: AnyObject {
   /// の 1 本。
   var cursorSelections: [NSRange] { get }
 
+  /// 本文の主の選択（空ならキャレットの語）と同じ文字列をすべて選ぶ（⌘⇧L と同じ命令）。本文が主になる。
+  func selectAllOccurrences()
+
   /// 続いている ⌘D・⌘⇧L の問い（続いていなければ nil）。選択文字列の出現の強調が、⌘D と同じ問いで出すために読む。
   var searchContinuation: SearchQuestion? { get }
 
@@ -160,8 +163,8 @@ public protocol TextSurfaceHost: AnyObject {
   func openFiles(_ urls: [URL])
   /// ファイルのパスを本文に入れる文字列（⇧ を押して落とされた・Finder でコピーしたファイルを貼った）。
   func insertionText(forFiles urls: [URL]) -> String
-  /// 右クリックのメニュー。項目は target を持たず、焦点の面へ届く。
-  func contextMenu() -> NSMenu
+  /// 押した所 `target` の右クリックのメニュー。項目を決めるのは載せる側だけ。
+  func contextMenu(for target: SurfaceMenuTarget) -> NSMenu
   /// 本文の URL が ⌘クリックされた。元記述文字列（パーセント符号化前）を渡す。
   func openLink(_ raw: String)
   /// ホバー中のリンク（本文の ⌘ ホバー・絵の差し込みの通常ホバー）が変化した。`url` が `nil` で消去、`windowPoint` は窓座標。

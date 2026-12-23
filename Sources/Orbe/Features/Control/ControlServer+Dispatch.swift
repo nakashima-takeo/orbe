@@ -27,7 +27,7 @@ extension ControlServer {
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let text else { throw p.missing("text") }
     guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
-    terminal.surface.controlSendText(text)
+    terminal.surface.pasteText(text)
     return .success(["ok": true])
   }
 

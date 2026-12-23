@@ -1136,6 +1136,14 @@ enum L10nKey: String, CaseIterable, Sendable {
   // MARK: - Editor 面（コード）
   case editorOmittedCharacters
 
+  // MARK: - Editor 面（右クリックのメニュー。L10nTable+EditorMenu）
+  case editorMenuFindInFile
+  case editorMenuFindInProject
+  case editorMenuSelectAllOccurrences
+  case editorMenuEnterReferenceInTerminal
+  case editorMenuCopyPathWithLine
+  case editorMenuOpenDiff
+
   // MARK: - Link（リンクの確認・ブロック）
   case linkConfirmTitle
   case linkConfirmTitleEditor
@@ -1143,9 +1151,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case linkConfirmMessageDefaultApp
   case linkConfirmMessageExternalGitRepo
   case linkConfirmOpen
+  case linkOpen
+  case linkCopy
   case linkBlockedTitle
   case linkBlockedOK
-  case linkBlockedCopy
   case linkBlockedMalformed
   case linkBlockedUnsafeCharacters
   case linkBlockedInvalidWeb

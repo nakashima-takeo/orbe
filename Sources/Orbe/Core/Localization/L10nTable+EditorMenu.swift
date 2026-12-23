@@ -1,0 +1,13 @@
+import Foundation
+
+/// エディター面の右クリックのメニューの文言分冊。本体 `L10n.table` が結合する。
+extension L10n {
+  static let editorMenuTable: [L10nKey: (ja: String, en: String)] = [
+    .editorMenuFindInFile: ("ファイル内を検索", "Find in File"),
+    .editorMenuFindInProject: ("プロジェクト全体を検索", "Search the Whole Project"),
+    .editorMenuSelectAllOccurrences: ("同じ文字列をすべて選択", "Select All Occurrences"),
+    .editorMenuEnterReferenceInTerminal: ("端末に参照を入力", "Insert Reference in Terminal"),
+    .editorMenuCopyPathWithLine: ("パスと行番号をコピー", "Copy Path and Line Number"),
+    .editorMenuOpenDiff: ("差分を開く", "Open Diff"),
+  ]
+}

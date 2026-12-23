@@ -41,11 +41,8 @@ extension EditorPaneView {
     }
     if let document, responder === focusTarget {
       let selection = document.surface.selectedRange
-      guard selection.length > 0,
-        searchPlacedSelection?.isSelection(selection, in: document) != true
-      else { return nil }
-      let text = document.text.substring(selection)
-      return text.contains(where: \.isNewline) ? nil : text
+      guard searchPlacedSelection?.isSelection(selection, in: document) != true else { return nil }
+      return Self.singleLineText(of: selection, in: document)
     }
     if findField.isFocused, !search.needle.isEmpty {
       return search.needle
