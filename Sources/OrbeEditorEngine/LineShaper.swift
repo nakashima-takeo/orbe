@@ -54,17 +54,13 @@ enum LineShaper {
     /// 行の中身の終わり（打ち切って描かない部分を含む）。
     var end: ShownOffset { ShownOffset(length) }
 
+    /// 行の中へ字を差し込んだ行の、差し込む前の中身の描きうる先頭（差し込みの無い行では nil）。
+    var original: ContiguousArray<UInt16>?
+    /// 差し込んだ字のうち、空白の点を出す並び（昇順）。字を取った行で決める（→ `PlacedInsertedCharacters.source`）。
+    var insertedWhitespace: [Range<ShownOffset>] = []
+
     /// 描きうる先頭の、本文の字（差し込んだ字を除いたもの）。
-    var body: ContiguousArray<UInt16> {
-      guard !map.insertions.isEmpty else { return head }
-      var body = ContiguousArray<UInt16>()
-      var next = 0
-      for insertion in map.insertions where insertion.shown.lowerBound.index < head.count {
-        body += head[next..<insertion.shown.lowerBound.index]
-        next = min(insertion.shown.upperBound.index, head.count)
-      }
-      return body + head[next...]
-    }
+    var body: ContiguousArray<UInt16> { original ?? head }
 
     /// 列の添字の区間 `range` の位置。
     func offsets(_ range: Range<Int>) -> Range<ShownOffset> {

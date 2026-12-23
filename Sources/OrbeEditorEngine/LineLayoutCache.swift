@@ -305,7 +305,8 @@ final class LineLayoutCache {
     let shown = LineShaper.display(source)
     let decor = LineDecor(source, schemes: rowsLinkSchemes)
     reads.insert(
-      (shown, decor), for: key, weight: source.head.count + shown.units.count + decor.weight,
+      (shown, decor), for: key,
+      weight: source.head.count + (source.original?.count ?? 0) + shown.units.count + decor.weight,
       now: clock)
     return (shown, decor)
   }

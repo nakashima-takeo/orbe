@@ -1,7 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// 行の装備の素——見せる空白の並び（差し込んだ字の空白を含む）・URL の区間（途中に差し込んだ字を含む。どれも組んだ列の中の
+/// 行の装備の素——見せる空白の並び（差し込んだ字の空白を含む。昇順）・URL の区間（途中に差し込んだ字を含む。どれも組んだ列の中の
 /// 位置）。行の中身とリンク検出スキーム（`linkSchemes`）で決まるので、組版のキャッシュがその組を鍵に覚え
 /// （`LineLayoutCache.read`）、変わらない限り作り直さない。
 /// 規則は Core の純関数（`WhitespaceRuns`・`LinkDetector`）。
@@ -9,11 +9,17 @@ struct LineDecor: Sendable {
   var whitespace: [Range<ShownOffset>]
   var links: [Range<ShownOffset>]
 
-  /// 読むのは描きうる先頭（`LineShaper.Source`）の UTF-16 単位で、URL は本文の字だけを、URL を含みうる行に限って文字列に
-  /// デコードして読む（サロゲートペアの片割れは U+FFFD（1 単位）として読むので、位置はずれない）。
+  /// 読むのは描きうる先頭（`LineShaper.Source`）の UTF-16 単位。空白は、本文の字なら差し込みの無い本文の行で、差し込んだ
+  /// 字なら字を取った行で決める。URL は本文の字だけを、URL を含みうる行に限って文字列にデコードして読む（サロゲートペアの
+  /// 片割れは U+FFFD（1 単位）として読むので、位置はずれない）。
   init(_ source: LineShaper.Source, schemes: LinkDetector.Schemes) {
-    whitespace = WhitespaceRuns.runs(in: source.head).map(source.offsets)
     let line = source.body
+    let runs = WhitespaceRuns.runs(in: line)
+    whitespace =
+      source.map.insertions.isEmpty
+      ? runs.map(source.offsets)
+      : (runs.flatMap { source.map.shown(ofColumns: $0, in: .whole) } + source.insertedWhitespace)
+        .sorted { $0.lowerBound < $1.lowerBound }
     links =
       !schemes.isEmpty && LinkDetector.mayContainLinks(line)
       ? LinkDetector.links(in: String(decoding: line, as: UTF16.self), schemes: schemes).map {

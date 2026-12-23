@@ -5,8 +5,9 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 差し込んだ字の描き方。基準は、差し込む字を初めから行の中身に持つ面——同じ字が、同じ位置に、同じ色と地で描かれる。壊れると、
-/// 消えた字が無関係な色で出る・差し込みの後ろの字の色と地がずれる・置き直した差し込みが古い字のまま残る。
+/// 差し込んだ字の描き方。基準は、差し込む字を初めから行の中身に持つ面——同じ字が、同じ位置に、同じ色と地で描かれる。空白の点
+/// だけは、本文の字なら差し込みの無い本文の行で、差し込んだ字なら字を取った行で決まる。壊れると、消えた字が無関係な色で出る・
+/// 差し込みの後ろの字の色と地がずれる・語を消した跡に残った空白の点が消える・置き直した差し込みが古い字のまま残る。
 extension SurfaceInsertedCharactersTests {
   /// 描いた字か図形 1 つ。
   private struct Drawn: Equatable {
@@ -60,12 +61,14 @@ extension SurfaceInsertedCharactersTests {
     init(_ content: SurfaceContent) { rowSourceContent = content }
   }
 
-  /// 行の字 1 つ（UTF-16）と、その見え方。`piece` は、続きの字が同じ範囲の字かを見分ける番号。
+  /// 行の字 1 つ（UTF-16）と、その見え方。`piece` は、続きの字が同じ範囲の字かを見分ける番号。`isDotted` は、元の行で点の出る
+  /// 空白か。
   private struct Unit {
     var unit: UInt16
     var role: SyntaxRole?
     var style: Int?
     var piece = 0
+    var isDotted = false
   }
 
   /// 字の列 `lines` を中身に持つ本文と、その字の範囲。
@@ -100,6 +103,9 @@ extension SurfaceInsertedCharactersTests {
   private func units(hasRoles: Bool, _ generator: inout SplitMix) -> [Unit] {
     let pieces = Self.leftToRight.filter { $0 != "👍🏽" } + ["\u{202E}"]
     var units = line(&generator, of: pieces).utf16.map { Unit(unit: $0) }
+    for run in WhitespaceRuns.runs(in: units.map(\.unit)) {
+      for index in run { units[index].isDotted = true }
+    }
     var column = 0
     while hasRoles, column < units.count {
       let end = min(units.count, column + Int.random(in: 1..<9, using: &generator))
@@ -128,7 +134,9 @@ extension SurfaceInsertedCharactersTests {
       let origin = sources[entry.row.source][entry.row.sourceLine]
       for (index, span) in (rows?.spans[entry.spans] ?? []).enumerated().reversed() {
         let units = origin[span.text].map { unit in
-          Unit(unit: unit.unit, role: unit.role, style: span.style, piece: 1000 + index)
+          Unit(
+            unit: unit.unit, role: unit.role, style: span.style, piece: 1000 + index,
+            isDotted: unit.isDotted)
         }
         // 前後に分かれた本文の範囲は、別の範囲になる。
         let column = span.columns.lowerBound
@@ -169,6 +177,34 @@ extension SurfaceInsertedCharactersTests {
         characters: SurfaceCharacters(
           document: content(body).characters, sources: origins.map(\.characters)),
         insertedCharacters: inserted))
+  }
+
+  /// 文書の行に描いた点の中心（pt。左上から）のうち、区画の中に見えているもの。`dots` は描いた点か、点の出る空白の中心。
+  private func visible(_ dots: [SIMD2<Double>], on opened: Opened) -> [SIMD2<Double>] {
+    let surface = opened.surface
+    let area = surface.surfaceLayout.text
+    return dots.filter { dot in
+      guard case .line = surface.rows.item(atY: dot.y - Double(surface.topInset)) else {
+        return false
+      }
+      return dot.x > Double(area.minX) && dot.x < Double(area.maxX) && dot.y < Double(size.height)
+    }.sorted { ($0.y, $0.x) < ($1.y, $1.x) }
+  }
+
+  /// 字の列 `lines` を文書の行の中身に持つ面 `reference` の、点の出る空白の中心。
+  private func dots(of lines: [[Unit]], on reference: Opened) throws -> [SIMD2<Double>] {
+    let surface = reference.surface
+    let env = try XCTUnwrap(surface.bodySite.editingEnvironment())
+    return lines.enumerated().flatMap { row, units in
+      units.indices.filter { units[$0].isDotted }.map { column in
+        let head = env.geometry.place(ofColumn: column, row: row, upstream: false)
+        let tail = env.geometry.place(ofColumn: column + 1, row: row, upstream: true)
+        let top = env.rows.y(ofSegment: head.segment, line: row)
+        return SIMD2(
+          Double(surface.surfaceLayout.column + (head.x + tail.x) / 2),
+          Double(surface.topInset) + top + env.rows.lineHeight / 2)
+      }
+    }
   }
 
   private func assertSame(_ actual: [Drawn], _ expected: [Drawn], _ label: String) {
@@ -212,20 +248,67 @@ extension SurfaceInsertedCharactersTests {
           merged(
             lines, fitted.sources.indices.contains(index) ? fitted.sources[index] : nil, sources)
         }
-        let reference = try self.opened(
-          merged(body, fitted.document, sources), origins, wraps: wraps)
+        let lines = merged(body, fitted.document, sources)
+        let reference = try self.opened(lines, origins, wraps: wraps)
         let (actual, expected) = (try drawing(opened), try drawing(reference))
         assertSame(actual.glyphs, expected.glyphs, "\(label): 字")
         assertSame(actual.grounds, expected.grounds, "\(label): 地")
-        assertSame(actual.decorations, expected.decorations, "\(label): 空白の点")
+        let drawn = visible(
+          actual.decorations.map {
+            SIMD2(Double($0.rect.x + $0.rect.z / 2), Double($0.rect.y + $0.rect.w / 2)) / 2
+          }, on: opened)
+        let dots = visible(try dots(of: lines, on: reference), on: reference)
+        XCTAssertEqual(drawn.count, dots.count, "\(label): 空白の点")
+        for (drawn, dot) in zip(drawn, dots) {
+          XCTAssertEqual(drawn.x, dot.x, accuracy: 0.5, "\(label): 空白の点")
+          XCTAssertEqual(drawn.y, dot.y, accuracy: 0.5, "\(label): 空白の点")
+        }
         groundCount += actual.grounds.count
-        dotCount += actual.decorations.count
+        dotCount += drawn.count
         wrapCount += (0..<5).filter { opened.surface.rows.segments(ofLine: $0) > 1 }.count
       }
     }
     XCTAssertGreaterThan(groundCount, 100, "前提: 地がある")
     XCTAssertGreaterThan(dotCount, 100, "前提: 空白の点がある")
     XCTAssertGreaterThan(wrapCount, 20, "前提: 折り返す行がある")
+  }
+
+  /// 点の出る空白は、本文の字なら本文の行で、差し込んだ字なら字を取った行で決まる——語を消した跡の二重の空白と、行末に残った空白に
+  /// 出て、消えた字の中の 1 個の空白には、本文の空白に接しても出ない。
+  func testDotsFollowTheLineEachSpaceComesFrom() throws {
+    struct Case {
+      let body: String
+      let removed: String
+      /// 差し込む字と、差し込む列。
+      let text: Range<Int>
+      let column: Int
+      let dots: [Int]
+    }
+    let limit = LineShaper.headLimit
+    let long = String(repeating: "y", count: limit)
+    for sample in [
+      Case(
+        body: "return the  value", removed: "return the old value", text: 11..<14, column: 11,
+        dots: [10, 14]),
+      Case(
+        body: "let a = b ", removed: "let a = b // comment", text: 10..<20, column: 10, dots: [9]),
+      Case(body: "a b", removed: "a x b", text: 1..<3, column: 1, dots: []),
+      Case(body: "ab", removed: "a  b", text: 1..<3, column: 1, dots: [1, 2]),
+      Case(body: "ab", removed: "  ab ", text: 0..<2, column: 0, dots: [0, 1]),
+      Case(body: "ab", removed: "ab \r", text: 2..<3, column: 2, dots: [2]),
+      Case(body: " x", removed: long, text: 0..<limit, column: 1, dots: [0]),
+      Case(body: "x y", removed: long, text: 0..<limit, column: 2, dots: []),
+    ] {
+      let columns = sample.column..<sample.column
+      let opened = try opened(
+        sample.body, source: [sample.removed],
+        inserting(sample.text, ofLine: 0, at: columns, line: 0))
+      let source = opened.surface.rows.source(row: 0, in: opened.document.text).source
+      let dots = LineDecor(source, schemes: .all).whitespace.flatMap { run in
+        (0..<run.count).map { ShownOffset(0).distance(to: run.lowerBound) + $0 }
+      }
+      XCTAssertEqual(dots, sample.dots, "「\(sample.body)」へ「\(sample.removed.prefix(24))」")
+    }
   }
 
   /// 本文の字の構文の色は、差し込みがあっても元の字に付いたまま。差し込んだ字は、出どころの役割の色。

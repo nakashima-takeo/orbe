@@ -109,9 +109,11 @@ extension PlacedInsertedCharacters {
     return ShownMap(characters.inserted(into: line, of: source)?.spans ?? [])
   }
 
-  /// 本文 `text` の行 `line`（行頭 `start` から次の行頭 `next` まで。最後の行なら nil）の、描く字の列の元。
+  /// 本文 `text` の行 `line`（行頭 `start` から次の行頭 `next` まで。最後の行なら nil）の、描く字の列の元。`marksWhitespace` が
+  /// 偽なら、差し込んだ字の空白の点を求めない（点を使わない折り返しは、差し込みのある行の全部を読む）。
   func source(
-    line: Int, of source: Int? = nil, start: Int, next: Int?, in text: TextRope
+    line: Int, of source: Int? = nil, start: Int, next: Int?, in text: TextRope,
+    marksWhitespace: Bool = true
   ) -> LineShaper.Source {
     let content = LineShaper.source(start: start, next: next, in: text)
     guard !characters.isEmpty, let inserted = characters.inserted(into: line, of: source) else {
@@ -120,6 +122,7 @@ extension PlacedInsertedCharacters {
     let origin = sources[inserted.row.source].text
     let originStart = origin.lineStart(inserted.row.sourceLine)
     var head = ContiguousArray<UInt16>()
+    var whitespace: [Range<ShownOffset>] = []
     var (column, length) = (0, content.length)
     for span in inserted.spans where !span.text.isEmpty {
       length += span.text.count
@@ -128,12 +131,35 @@ extension PlacedInsertedCharacters {
       column = max(column, end)
       let room = min(span.text.count, LineShaper.headLimit - head.count)
       guard room > 0 else { continue }
-      head += origin.units(
-        in: NSRange(location: originStart + span.text.lowerBound, length: room))
+      let taken = span.text.lowerBound..<span.text.lowerBound + room
+      if marksWhitespace {
+        let shift = head.count - taken.lowerBound
+        whitespace += Self.whitespace(in: taken, ofLine: inserted.row.sourceLine, of: origin).map {
+          ShownOffset($0.lowerBound + shift)..<ShownOffset($0.upperBound + shift)
+        }
+      }
+      head += origin.units(in: NSRange(location: originStart + taken.lowerBound, length: room))
     }
     head += content.head[column...]
     head.removeLast(max(0, head.count - LineShaper.headLimit))
-    return LineShaper.Source(head: head, length: length, map: ShownMap(inserted.spans))
+    return LineShaper.Source(
+      head: head, length: length, map: ShownMap(inserted.spans), original: content.head,
+      insertedWhitespace: whitespace)
+  }
+
+  /// 本文 `text` の行 `line` の字 `columns` のうち、空白の点を出す並び（行の列。昇順）。並びが続くかは隣の 1 単位で、行末の
+  /// `\r` かは後ろの 2 単位で分かるので、読むのはそこまで。
+  private static func whitespace(
+    in columns: Range<Int>, ofLine line: Int, of text: TextRope
+  ) -> [Range<Int>] {
+    let content = text.contentRange(ofRow: line)
+    let from = max(0, columns.lowerBound - 1)
+    let to = min(content.length, columns.upperBound + 2)
+    let units = text.units(in: NSRange(location: content.location + from, length: to - from))
+    return WhitespaceRuns.runs(in: units).compactMap { run in
+      let part = (run.lowerBound + from..<run.upperBound + from).clamped(to: columns)
+      return part.isEmpty ? nil : part
+    }
   }
 
   /// 本文 `text` の連続する行 `lines` の折り返し（1 段に収まる行は nil。→ `LineWrap.wrap(rows:in:_:resuming:)`）。
@@ -150,7 +176,7 @@ extension PlacedInsertedCharacters {
     var next = lines.lowerBound
     for line in inserted {
       if next < line { result += LineWrap.wrap(rows: next..<line, in: text, metrics) }
-      let (shown, _) = self.source(line: line, of: source, in: text)
+      let (shown, _) = self.source(line: line, of: source, in: text, marksWhitespace: false)
       result.append(LineWrap.wrap(LineShaper.display(shown), metrics, resuming: resuming))
       next = line + 1
     }
@@ -162,11 +188,13 @@ extension PlacedInsertedCharacters {
 
   /// 本文 `text` の行 `line` の、描く字の列の元と、行頭のオフセット。
   func source(
-    line: Int, of source: Int? = nil, in text: TextRope
+    line: Int, of source: Int? = nil, in text: TextRope, marksWhitespace: Bool = true
   ) -> (source: LineShaper.Source, start: Int) {
     let start = text.lineStart(line)
     let next = line + 1 < text.lineCount ? text.lineStart(line + 1) : nil
-    return (self.source(line: line, of: source, start: start, next: next, in: text), start)
+    let content = self.source(
+      line: line, of: source, start: start, next: next, in: text, marksWhitespace: marksWhitespace)
+    return (content, start)
   }
 
   /// 文書の行 `line` を列 `column` から後ろで編集しても変わらない、描く字の列の頭の長さ。編集に掛かる差し込みは 1 つにまとまって
