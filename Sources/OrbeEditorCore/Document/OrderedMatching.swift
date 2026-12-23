@@ -12,14 +12,16 @@ enum OrderedMatching {
   /// `score` は、少ない側の 1 つごとに続けて呼ぶ。
   static func best(_ old: Int, _ new: Int, score: (_ old: Int, _ new: Int) -> Int32) -> [Match] {
     guard old > 0, new > 0 else { return [] }
-    guard old > new else { return fewest(old, new, score: score).map { ($0.few, $0.many) } }
-    return fewest(new, old) { score($1, $0) }.map { ($0.many, $0.few) }
+    guard old > new else {
+      return matches(few: old, many: new, score: score).map { ($0.few, $0.many) }
+    }
+    return matches(few: new, many: old) { score($1, $0) }.map { ($0.many, $0.few) }
   }
 
   /// 少ない側 `few` 個と多い側 `many` 個の組。`totals` は、少ない側の要素以降と多い側の要素以降で作れる合計の最大（少ない側の
   /// 要素ごとに、比べる幅の分だけ持つ）。
-  private static func fewest(
-    _ few: Int, _ many: Int, score: (_ few: Int, _ many: Int) -> Int32
+  private static func matches(
+    few: Int, many: Int, score: (_ few: Int, _ many: Int) -> Int32
   ) -> [(few: Int, many: Int)] {
     let isWhole = few * many <= maximumWholeProduct
     let windows = (0..<few).map { row -> Range<Int> in

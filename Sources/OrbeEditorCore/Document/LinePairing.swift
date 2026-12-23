@@ -22,19 +22,19 @@ enum LinePairing {
       let newTokens = newLines.map { LineTokens($0, &table) }
       for match in matches(oldTokens, newTokens, &difference, &similarity) {
         let (before, after) = (oldTokens[match.old], newTokens[match.new])
-        guard
-          let runs = match.isSameExceptSpaces
-            ? runsAroundSpaces(before, after) : difference.runs(before.ids, after.ids)
-        else { continue }
+        let pair = LinePair(
+          old: hunk.oldLines.lowerBound + match.old, new: hunk.newLines.lowerBound + match.new)
+        if match.isSameExceptSpaces {
+          result.append(pair, spaceChanges(before, after))
+          continue
+        }
+        guard let runs = difference.runs(before.ids, after.ids) else { continue }
         let changes = CharacterDiff(runs, old: before, new: after)
         guard
           LineSimilarity.isSimilar(
             common: changes.commonLength, total: before.visibleLength + after.visibleLength)
         else { continue }
-        result.append(
-          LinePair(
-            old: hunk.oldLines.lowerBound + match.old, new: hunk.newLines.lowerBound + match.new),
-          changes.characterChanges())
+        result.append(pair, changes.characterChanges())
       }
     }
     return result
@@ -82,8 +82,7 @@ enum LinePairing {
   ) -> [Match] {
     var numbers: [[Int32]: Int32] = [:]
     let number = { (tokens: LineTokens) -> Int32? in
-      let visible = zip(tokens.ids, tokens.kinds).lazy.filter { $1 != .space }.map(\.0)
-      let key = Array(visible)
+      let key = tokens.visibleUnits
       guard !key.isEmpty else { return nil }
       if let known = numbers[key] { return known }
       numbers[key] = Int32(numbers.count)
@@ -104,24 +103,29 @@ enum LinePairing {
     }
   }
 
-  /// 空白を除けば同じ 2 行の、一致する並び。空白でない語は順に 1 つずつ一致し、その間の空白は前後から揃える。
-  private static func runsAroundSpaces(_ old: LineTokens, _ new: LineTokens) -> [SequenceDiff.Run] {
-    let words = { (tokens: LineTokens) in
-      tokens.kinds.indices.filter { tokens.kinds[$0] != .space } + [tokens.count]
-    }
-    var runs: [SequenceDiff.Run] = []
+  /// 空白を除けば同じ 2 行の、増減した空白の範囲。前後のどちらに寄せても同じ変更になる範囲は、字下げの中なら字下げの終わりへ、
+  /// それ以外は前へ寄せる。
+  private static func spaceChanges(_ old: LineTokens, _ new: LineTokens) -> [CharacterChange] {
+    var result: [CharacterChange] = []
     var next = (old: 0, new: 0)
-    for (oldWord, newWord) in zip(words(old), words(new)) {
-      let (oldSpaces, newSpaces) = (old.ids[next.old..<oldWord], new.ids[next.new..<newWord])
-      let shorter = min(oldSpaces.count, newSpaces.count)
-      let prefix = zip(oldSpaces, newSpaces).prefix { $0 == $1 }.count
+    for (oldEnd, newEnd) in zip(
+      old.visibleColumns + [old.length], new.visibleColumns + [new.length])
+    {
+      let (before, after) = (old.units(in: next.old..<oldEnd), new.units(in: next.new..<newEnd))
+      let shorter = min(before.count, after.count)
+      let common = zip(before, after).prefix { $0 == $1 }.count
       let suffix = min(
-        shorter - prefix, zip(oldSpaces.reversed(), newSpaces.reversed()).prefix { $0 == $1 }.count)
-      runs.append(.init(old: next.old, new: next.new, count: prefix))
-      next = (min(oldWord + 1, old.count), min(newWord + 1, new.count))
-      runs.append(
-        .init(old: oldWord - suffix, new: newWord - suffix, count: next.old - oldWord + suffix))
+        next.old == 0 ? shorter - common : shorter,
+        zip(before.reversed(), after.reversed()).prefix { $0 == $1 }.count)
+      let prefix = min(common, shorter - suffix)
+      if prefix + suffix < max(before.count, after.count) {
+        result.append(
+          CharacterChange(
+            old: (next.old + prefix)..<(oldEnd - suffix),
+            new: (next.new + prefix)..<(newEnd - suffix)))
+      }
+      next = (oldEnd + 1, newEnd + 1)
     }
-    return runs
+    return result
   }
 }

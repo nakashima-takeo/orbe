@@ -14,6 +14,8 @@ struct LineTokens {
   private var starts: [Int32] = []
   /// 空白を除いた字数。
   private(set) var visibleLength = 0
+  /// 行頭の空白の数。
+  private(set) var indentation = 0
   /// 行の字。
   private let line: LineDiff.Line
   private let graphemes: GraphemeBoundaries
@@ -33,12 +35,13 @@ struct LineTokens {
       start = end
     }
     starts.append(Int32(line.count))
+    indentation = kinds.firstIndex { $0 != .space } ?? count
   }
 
   var count: Int { ids.count }
 
-  /// 行頭の空白の数。
-  var indentation: Int { kinds.firstIndex { $0 != .space } ?? count }
+  /// 行の字数。
+  var length: Int { line.count }
 
   func columns(_ tokens: Range<Int>) -> Range<Int> {
     Int(starts[tokens.lowerBound])..<Int(starts[tokens.upperBound])
@@ -47,9 +50,24 @@ struct LineTokens {
   func length(_ tokens: Range<Int>) -> Int { columns(tokens).count }
 
   /// 語 `token` の字。
-  func units(of token: Int) -> LineDiff.Line {
-    let columns = columns(token..<(token + 1))
-    return line[(line.startIndex + columns.lowerBound)..<(line.startIndex + columns.upperBound)]
+  func units(of token: Int) -> LineDiff.Line { units(in: columns(token..<(token + 1))) }
+
+  /// 桁 `columns` の字。
+  func units(in columns: Range<Int>) -> LineDiff.Line {
+    line[(line.startIndex + columns.lowerBound)..<(line.startIndex + columns.upperBound)]
+  }
+
+  /// 空白でない字の桁（ほかの字と 1 つの書記素になる空白は、空白とみなさない）。
+  var visibleColumns: [Int] {
+    line.indices.map { $0 - line.startIndex }.filter {
+      UnitClass(unit($0)) != .space || !graphemes.contains($0) || !graphemes.contains($0 + 1)
+    }
+  }
+
+  /// 空白でない字の並び。書記素の途中の字は、書記素の始まりの字と区別する（空白の有無で書記素のまとまりが変わる 2 行は、同じ
+  /// 並びにならない）。
+  var visibleUnits: [Int32] {
+    visibleColumns.map { Int32(unit($0)) | (graphemes.contains($0) ? 0 : 1 << 16) }
   }
 
   /// 語 `tokens` の、空白を除いた字数。
@@ -66,12 +84,19 @@ struct LineTokens {
   }
 
   /// 英字の語 `token` と、行 `other` の英字の語 `otherToken` の、両側に残る字。
-  /// 片方がもう片方の 1 か所に字を足しただけなら返し（書記素の途中では分けない）、そうでなければ nil。
+  /// 片方がもう片方の 1 か所に字を足しただけなら返し（書記素の途中では分けない）、そうでなければ nil。残る字が 3 字に届かず、
+  /// 長い方の語の半分も越えないなら、書き換えた語に偶然残った字とみなして nil を返す——前後の語が両側で同じなら、その 1 語
+  /// だけの書き換えなので、偶然とはみなさない。
   func kept(_ token: Int, in other: LineTokens, _ otherToken: Int) -> Kept? {
     let (columns, otherColumns) = (
       columns(token..<(token + 1)), other.columns(otherToken..<(otherToken + 1))
     )
     let shorter = min(columns.count, otherColumns.count)
+    guard
+      shorter >= 3 || 2 * shorter > max(columns.count, otherColumns.count)
+        || (id(at: token - 1) == other.id(at: otherToken - 1)
+          && id(at: token + 1) == other.id(at: otherToken + 1))
+    else { return nil }
     var prefix = 0
     while prefix < shorter,
       unit(columns.lowerBound + prefix) == other.unit(otherColumns.lowerBound + prefix)
@@ -96,6 +121,9 @@ struct LineTokens {
   }
 
   private func unit(_ column: Int) -> UInt16 { line[line.startIndex + column] }
+
+  /// 語 `token` の番号（行の外なら nil）。
+  private func id(at token: Int) -> Int32? { ids.indices.contains(token) ? ids[token] : nil }
 }
 
 /// 語の割り方。
