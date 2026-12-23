@@ -107,9 +107,12 @@ extension EditorDiffPerfTests {
   }
 }
 
-/// 計測に使う大きな書き換え。1MB の Swift で、編集の数が diff の上限の近く・上限のすぐ手前（続けて一致する行が最も短い、
-/// 1 行おきの書き換え）・上限越え・全行の 4 つと、変わった行の字数が対を求める上限の近くの 5 つ——長い行、1 行の変更が
-/// 上限いっぱいの長い行、多くの行、全部の行の組を比べる最も大きい区間が続く、似た行と似ていない行。
+/// 計測に使う大きな書き換え。内訳は次のとおり。
+/// - 1MB の Swift の 4 つ——編集の数が、diff の上限の近く・上限のすぐ手前（続けて一致する行が最も短い、1 行おきの書き換え）・
+///   上限越え・全行。
+/// - 変わった行の字数が対を求める上限の近くの 5 つ——長い行、1 行の変更が上限いっぱいの長い行、多くの行、全部の行の組を比べる
+///   最も大きい区間が続くもの（似た行と、似ていない行の 2 つ）。
+/// - その最も大きい区間で、どの行の組も、字を足しただけの語を上限いっぱいの語の組から探すもの。
 @MainActor
 struct LargeRewrite {
   let label: String
@@ -135,8 +138,12 @@ struct LargeRewrite {
       kanji("500k characters in 158-line sections", 31 * 158, 50, 158),
       LargeRewrite(
         label: "500k characters of unlike words in 158-line sections",
-        old: sectioned(wordLines(count: 31 * 158, seed: 7), every: 158),
-        new: sectioned(wordLines(count: 31 * 158, seed: 11), every: 158)),
+        old: sectioned(wordLines(count: 31 * 158, letters: 4, seed: 7), every: 158),
+        new: sectioned(wordLines(count: 31 * 158, letters: 4, seed: 11), every: 158)),
+      LargeRewrite(
+        label: "330k characters of extended short words in 158-line sections",
+        old: sectioned(wordLines(count: 31 * 158, prefix: "a", letters: 1, seed: 7), every: 158),
+        new: sectioned(wordLines(count: 31 * 158, prefix: "a", letters: 2, seed: 11), every: 158)),
       LargeRewrite(label: "1MB edits near the bound", old: source, new: changing { $0 % 9 == 3 }),
       LargeRewrite(
         label: "1MB edits on every other line", old: source,
@@ -156,14 +163,18 @@ struct LargeRewrite {
     }.joined(separator: "\n")
   }
 
-  /// 乱数の英字 4 字の語を 10 個並べた行を `count` 行。
-  private static func wordLines(count: Int, seed: UInt64) -> String {
+  /// `prefix` に乱数の英字を `letters` 字足した語を 10 個並べた行を `count` 行。
+  private static func wordLines(
+    count: Int, prefix: String = "", letters: Int, seed: UInt64
+  ) -> String {
     var seed = seed
     let letter = { () -> UInt16 in
       seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
       return 0x61 + UInt16((seed >> 33) % 26)
     }
-    let word = { String(decoding: (0..<4).map { _ in letter() }, as: UTF16.self) }
+    let word = {
+      prefix + String(decoding: (0..<letters).map { _ in letter() }, as: UTF16.self)
+    }
     return (0..<count).map { _ in (0..<10).map { _ in word() }.joined(separator: " ") }
       .joined(separator: "\n")
   }
