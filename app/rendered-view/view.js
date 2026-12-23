@@ -109,21 +109,44 @@ const OrbeView = (() => {
     }
   }
 
-  // 描いた内容が画面に載るまで待つ。窓が画面に無いとフレームが来ないので、上限を付ける。
-  function painted() {
-    const frames = new Promise((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    return Promise.race([frames, new Promise((resolve) => setTimeout(resolve, 100))]);
+  // `watch` に渡した関数が呼ばれるか、見えているかが変わるまで待つ。
+  const untilVisibilityChangesOr = (watch) =>
+    new Promise((resolve) => {
+      const finish = () => {
+        document.removeEventListener("visibilitychange", finish);
+        resolve();
+      };
+      document.addEventListener("visibilitychange", finish);
+      watch(finish);
+    });
+
+  // 描いた内容が画面に載るまで待つ。見えていない面にはフレームが来ないので、待たない。
+  async function painted() {
+    if (document.hidden) return;
+    await untilVisibilityChangesOr((finish) =>
+      requestAnimationFrame(() => requestAnimationFrame(finish)));
   }
 
-  // Swift が呼ぶ口。番号が今と違う呼び出しは、前に見せた文書へのものなので捨てる。
-
-  // 中身を入れ、位置と検索の強調を合わせる。番号が替わっていれば、前の中身を残さない。
-  async function show({ number, version, html, lines, colors, place, heading, text, maximum }) {
+  // 見せる文書の番号と、本文の版を替える。番号が替われば、前の中身を残さず、true を返す。
+  function begin(number, version) {
     const isFresh = number !== shown.number;
     if (isFresh) clear();
     shown.number = number;
     shown.version = version;
+    return isFresh;
+  }
+
+  // Swift が呼ぶ口。番号が今と違う呼び出しは、前に見せた文書へのものなので捨てる。
+
+  // 空の状態が画面に載るまで待つ。面が本体に載った直後は、見えたことがまだ伝わっていないことがあるので、少し待つ。
+  async function prepare() {
+    if (document.hidden) await untilVisibilityChangesOr((finish) => setTimeout(finish, 100));
+    await painted();
+  }
+
+  // 中身を入れ、位置と検索の強調を合わせる。
+  async function show({ number, version, html, lines, colors, place, heading, text, maximum }) {
+    const isFresh = begin(number, version);
     shown.lines = lines;
     replace(OrbeRebuild.blocks(html, number));
     paint(colors);
@@ -135,9 +158,9 @@ const OrbeView = (() => {
   function clear() {
     getSelection().removeAllRanges();
     OrbeFind.clear();
-    for (const block of shown.blocks) {
-      for (const node of block.nodes) node.remove();
-    }
+    main.replaceChildren();
+    main.className = "";
+    shown.number = 0;
     shown.blocks = [];
     revisions.clear();
     OrbePosition.reset();
@@ -272,5 +295,7 @@ const OrbeView = (() => {
     },
     true);
 
-  return { main, scroller, shown, send, show, clear, color, reload, goTo };
+  return {
+    main, scroller, shown, send, begin, painted, prepare, show, clear, color, reload, goTo,
+  };
 })();

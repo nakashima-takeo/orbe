@@ -1,14 +1,17 @@
+import OrbeEditorCore
 import UniformTypeIdentifiers
 import WebKit
 
-/// 整形表示のスキームで、殻のページと手元の画像を渡す。画像は、symlink を解いた実体が文書の属する作業ツリーの中に在り、種類が
-/// 画像であるときだけ渡す。行き先は文書に書かれた綴りのまま受け、ディスクのパスを面へ出さない。渡した画像のファイルが変わったら
-/// 知らせる。
+/// 整形表示のスキームで、殻のページ・文書の絵・手元の画像を渡す。絵は、今の回の文書が面に見せようとしている本文から渡す。手元の
+/// 画像は、symlink を解いた実体が文書の属する作業ツリーの中に在り、種類が画像であるときだけ渡す。行き先は文書に書かれた綴りの
+/// まま受け、ディスクのパスを面へ出さない。渡した画像のファイルが変わったら知らせる。
 @MainActor
 final class RenderedImages: NSObject, WKURLSchemeHandler {
   private let page: RenderedPage
   /// 見せた回 `number` の文書の URL（今の回でなければ nil）。
   var document: (_ number: Int) -> URL? = { _ in nil }
+  /// 見せた回 `number` の文書の、版 `version` の本文（今の回の、面に見せようとしている版でなければ nil）。
+  var picture: (_ number: Int, _ version: Int) -> TextRope? = { _, _ in nil }
   /// 見せている画像のファイルが変わった。`references` は、そのファイルを指す行き先（URL の `?` より後ろ）。
   var onChange: (_ references: [String]) -> Void = { _ in }
   /// 見せている文書の属する根。
@@ -36,6 +39,13 @@ final class RenderedImages: NSObject, WKURLSchemeHandler {
     if let resource = page.resource(at: url.path) {
       return respond(to: urlSchemeTask, resource.data, type: resource.type)
     }
+    if let text = picture(at: url) {
+      Task {
+        let data = await Task.detached { Self.contents(of: text) }.value
+        respond(to: urlSchemeTask, data, type: "image/svg+xml")
+      }
+      return
+    }
     guard let image = image(at: url) else {
       return fail(urlSchemeTask)
     }
@@ -48,6 +58,15 @@ final class RenderedImages: NSObject, WKURLSchemeHandler {
 
   func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {
     pending.remove(ObjectIdentifier(urlSchemeTask))
+  }
+
+  /// `/picture/<見せた回>/<本文の版>` の本文。
+  private func picture(at url: URL) -> TextRope? {
+    let path = url.pathComponents
+    guard path.count == 4, path[1] == "picture", let number = Int(path[2]),
+      let version = Int(path[3])
+    else { return nil }
+    return picture(number, version)
   }
 
   /// `/image/<見せた回>?<書かれた行き先>` の画像。読み直しでは、見せた回の後ろに読み直した回数が付く。
@@ -71,6 +90,10 @@ final class RenderedImages: NSObject, WKURLSchemeHandler {
       let name = type.preferredMIMEType
     else { return nil }
     return (file, name)
+  }
+
+  nonisolated private static func contents(of text: TextRope) -> Data {
+    Data(text.substring(NSRange(location: 0, length: text.length)).utf8)
   }
 
   nonisolated private static func contents(of file: URL) -> Data? {

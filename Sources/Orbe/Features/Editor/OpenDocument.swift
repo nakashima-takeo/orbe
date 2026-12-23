@@ -11,12 +11,16 @@ struct OpenDocument {
   init(_ stack: DocumentStack, form: DocumentForm?, surfaces: EditorSurfaces) {
     self.stack = stack
     guard form != .code, let view = surfaces.rendered,
-      surfaces.format(of: stack.document.url) != nil
+      let format = surfaces.format(of: stack.document.url)
     else {
       rendered = nil
       return
     }
-    rendered = RenderedDocument(stack: stack, view: view, registry: surfaces.registry)
+    rendered =
+      switch format {
+      case .markdown: RenderedMarkdown(stack: stack, view: view, registry: surfaces.registry)
+      case .svg: RenderedPicture(stack: stack, view: view, language: surfaces.language)
+      }
   }
 
   var document: EditorDocument { stack.document }

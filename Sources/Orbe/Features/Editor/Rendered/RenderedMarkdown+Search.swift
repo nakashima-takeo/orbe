@@ -14,7 +14,7 @@ protocol EditorFinder: AnyObject {
 }
 
 /// 整形表示のファイル内検索——見えている字から探す。探すことと強調は面の中で行い、件数だけを受け取る。
-extension RenderedDocument: EditorFinder {
+extension RenderedMarkdown: EditorFinder {
   func setNeedle(_ needle: String) {
     guard needle != self.needle else { return }
     self.needle = needle
@@ -43,6 +43,7 @@ extension RenderedDocument: EditorFinder {
   /// 件数が届いた。
   func didFind(_ message: [String: Any]) {
     guard message["text"] as? String == needle, let total = message["total"] as? Int else { return }
-    onCountChange?(message["current"] as? Int, total, total >= TextSearch.limit)
+    host?.renderedMatchCountDidChange(
+      selected: message["current"] as? Int, total: total, limited: total >= TextSearch.limit)
   }
 }

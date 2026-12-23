@@ -8,14 +8,6 @@ extension EditorPaneView: RenderedDocumentHost {
     return nil
   }
 
-  /// 整形表示 `shown` の知らせを結ぶ。
-  func wire(_ shown: RenderedDocument) {
-    shown.host = self
-    shown.onCountChange = { [weak self] selected, total, limited in
-      self?.findField.model?.updateCount(selected: selected, total: total, limited: limited)
-    }
-  }
-
   /// 整形表示に面を貸し、新しく借りたら本体に載せる。面が無い間にフォーカスを預かっていたなら、面へ移す。
   func prepareRendered(_ shown: RenderedDocument) {
     guard shown.prepareToShow() else { return }
@@ -25,8 +17,13 @@ extension EditorPaneView: RenderedDocumentHost {
     if holdsFocus { window?.makeFirstResponder(focusTarget) }
   }
 
+  func renderedMatchCountDidChange(selected: Int?, total: Int, limited: Bool) {
+    findField.model?.updateCount(selected: selected, total: total, limited: limited)
+  }
+
   func renderedContextMenu() -> NSMenu {
     let menu = NSMenu()
+    guard rendered?.isSelectable == true else { return menu }
     menu.addItem(
       withTitle: L10n.string(.menuCopy, localization.language), action: #selector(NSText.copy(_:)),
       keyEquivalent: "")
