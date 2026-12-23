@@ -44,8 +44,8 @@ final class JobGraphTests: XCTestCase {
 
     // 呼び出しと完了を合わせた循環は、どちらのジョブを後から登録しても見つかる。
     let restarts = [job("a", after("b"), calling: "b"), job("b")]
-    XCTAssertFalse(try issues(of: "a", among: restarts).isEmpty)
-    XCTAssertFalse(try issues(of: "b", among: restarts).isEmpty)
+    XCTAssertEqual(try issues(of: "a", among: restarts).map(\.place), ["steps[0].job"])
+    XCTAssertEqual(try issues(of: "b", among: restarts).map(\.place), ["id"])
   }
 
   /// ジョブは workspace と ID の組で区別する。
@@ -69,9 +69,9 @@ final class JobGraphTests: XCTestCase {
     }
     for id in ["j0", "j5", "j10"] {
       XCTAssertEqual(try issues(of: id, among: chain(10)), [], id)
-      XCTAssertFalse(try issues(of: id, among: chain(11)).isEmpty, id)
+      XCTAssertEqual(try issues(of: id, among: chain(11)).map(\.place), ["steps[0].job"], id)
     }
-    XCTAssertFalse(try issues(of: "j11", among: chain(11)).isEmpty)
+    XCTAssertEqual(try issues(of: "j11", among: chain(11)).map(\.place), ["id"])
   }
 
   /// `outer` が `middle` を呼び、`middle` が `inner` を呼ぶ。
@@ -93,6 +93,14 @@ final class JobGraphTests: XCTestCase {
 
     XCTAssertEqual(try places(job: ["simulator", "gpu"]), [[], [], []])
     XCTAssertEqual(try places(job: []), [[], [], []])
+
+    // 呼ばれるジョブで、ステップではなくジョブに書いた分も同じ。
+    let jobs = [
+      job("outer", ["resources": ["simulator"]], calling: "inner"),
+      job("inner", ["resources": ["gpu"]]),
+    ]
+    XCTAssertEqual(try issues(of: "outer", among: jobs).map(\.place), ["steps[0].job"])
+    XCTAssertEqual(try issues(of: "inner", among: jobs).map(\.place), ["resources"])
   }
 
   /// 呼ばれる側の変更で合わなくなった値は、呼ばれる側の誤りにしない。誤りにすると、両方を直すときに、どちらも先に登録できなくなる。
