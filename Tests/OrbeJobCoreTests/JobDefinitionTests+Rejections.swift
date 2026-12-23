@@ -111,7 +111,7 @@ extension JobDefinitionTests {
         ])), [])
   }
 
-  /// `default` の値は 3 段目なので、62 重の配列は 64 段目まで届く。深い入れ子を読むと、スタックがあふれて Orbe ごと終了する。
+  /// `default` の配列は、外側のオブジェクト 3 つの中にある。深い入れ子を読むと、スタックがあふれて Orbe ごと終了する。
   func testJSONNestedDeeperThan64LevelsIsRejected() throws {
     func define(_ levels: Int) throws -> JobDefinition {
       let list = String(repeating: "[", count: levels) + String(repeating: "]", count: levels)
@@ -122,8 +122,8 @@ extension JobDefinitionTests {
            "steps": [{"id": "a", "kind": "command", "shell": "true"}]}
           """.utf8))
     }
-    XCTAssertNoThrow(try define(62))
-    XCTAssertThrowsError(try define(63))
+    XCTAssertNoThrow(try define(61))
+    XCTAssertThrowsError(try define(62))
     XCTAssertThrowsError(try define(100_000))
   }
 
