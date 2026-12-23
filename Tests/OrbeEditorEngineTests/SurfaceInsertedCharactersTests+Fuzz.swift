@@ -56,7 +56,7 @@ extension SurfaceInsertedCharactersTests {
   }
 
   /// 左から右へ並ぶ字だけの断片。
-  static let leftToRight = [
+  nonisolated static let leftToRight = [
     "word ", "日本語、", "(x) ", "\t", "identifier_", "👍🏽", "e\u{301}", "    ",
   ]
 

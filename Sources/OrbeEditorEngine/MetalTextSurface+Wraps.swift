@@ -87,9 +87,8 @@ extension MetalTextSurface {
     let text = content.text
     let metrics = wrapMetrics(width: width, tabWidth: tabWidth)
     let characters = rows.insertedCharacters
-    let resumes = characters.placements == unwrapped.placements
     rows.rewrap(unwrapped, version: content.version) {
-      characters.wrap($0, in: text, metrics, resuming: resumes ? $1 : nil)
+      characters.wrap($0, in: text, metrics, resuming: $1)
     }
   }
 

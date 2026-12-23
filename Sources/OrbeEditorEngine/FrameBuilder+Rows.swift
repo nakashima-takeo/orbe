@@ -368,7 +368,7 @@ extension FrameBuilder {
           guard top + g.lineHeight > g.top else { continue }
           let key = LineLayoutCache.Segment(row: row, segment: segment)
           let range = SegmentRange(segment, of: wrap)
-          var laid = cache.redrawn(key, insertions, carets: needsCarets)
+          var laid = cache.reuse(key, insertions, carets: needsCarets)
           if laid == nil {
             if read == nil {
               read = cache.read(
@@ -382,7 +382,7 @@ extension FrameBuilder {
               shown.segment(units, last: range.end == nil), tabColumns: tabColumns,
               config: source.config, fonts: fonts, carets: needsCarets || piece.needsCarets)
             shaped.decor = piece
-            laid = cache.drawing(key, insertions, shaped)
+            laid = cache.keep(key, insertions, shaped)
           }
           result.append(
             RowInFrame(

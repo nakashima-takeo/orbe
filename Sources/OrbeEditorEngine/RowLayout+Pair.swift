@@ -41,7 +41,7 @@ extension RowLayout {
   func itemIndex(ofInserted index: Int) -> Int { (boundary(ofInserted: index) ?? 0) + index }
 
   /// 項目 `index` の折り返し（1 段の項目は nil）と、列と描く位置の対応。項目が無ければ nil。
-  func segments(ofItem index: Int) -> (wrap: WrappedLine?, map: ShownMap)? {
+  func wrapAndMap(ofItem index: Int) -> (wrap: WrappedLine?, map: ShownMap)? {
     guard let wrapping, index >= 0, index < itemCount else { return nil }
     let at = place(ofItem: index)
     guard let block = insertedBlock(from: at), block.boundary <= at.line,

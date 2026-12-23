@@ -327,9 +327,9 @@ extension MetalTextSurface {
         let head = before.map(of: item).target(at: wrap?.start(of: own) ?? 0)
         segment = rows.wrap(of: item)?.segment(at: rows.map(of: item).shown(of: head)) ?? 0
       } else if let partner,
-        let old = partner.before.segments(ofItem: before.itemIndex(of: item)),
+        let old = partner.before.wrapAndMap(ofItem: before.itemIndex(of: item)),
         let wrap = old.wrap, row.segment < wrap.segments,
-        let new = partner.now.segments(ofItem: rows.itemIndex(of: item))
+        let new = partner.now.wrapAndMap(ofItem: rows.itemIndex(of: item))
       {
         let head = old.map.target(at: wrap.start(of: row.segment))
         segment = new.wrap?.segment(at: new.map.shown(of: head)) ?? 0

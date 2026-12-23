@@ -26,7 +26,7 @@ struct RowOverlays {
     let columns = map.column(at: range.start)...(range.end.map(map.column) ?? .max)
     var result = SegmentOverlays()
     if let content {
-      let line = { (range: NSRange) in
+      let lineColumns = { (range: NSRange) in
         let end = max(content.location, min(NSMaxRange(range), NSMaxRange(content)))
         return min(range.location, end) - content.location..<end - content.location
       }
@@ -34,16 +34,16 @@ struct RowOverlays {
       for selection in Highlights.slice(selections, content.location + columns.lowerBound..<tail) {
         result.selections.append(
           SegmentOverlays.Selection(
-            ranges: map.shown(ofColumns: line(selection), in: range),
+            ranges: map.shown(ofColumns: lineColumns(selection), in: range),
             extendsLineEnd: range.end == nil && NSMaxRange(selection) > NSMaxRange(content)))
       }
       result.marked = marked.map { marked in
         SegmentOverlays.Marked(
-          ranges: map.shown(ofColumns: line(marked), in: range), filled: appearance.filled,
+          ranges: map.shown(ofColumns: lineColumns(marked), in: range), filled: appearance.filled,
           clauses: appearance.clauses.map { clause in
             let part = NSRange(
               location: marked.location + clause.range.location, length: clause.range.length)
-            return (map.shown(ofColumns: line(part), in: range), clause)
+            return (map.shown(ofColumns: lineColumns(part), in: range), clause)
           })
       }
     }

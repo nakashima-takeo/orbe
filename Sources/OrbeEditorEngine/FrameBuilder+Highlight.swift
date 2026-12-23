@@ -85,10 +85,10 @@ extension FrameBuilder {
           color: c.palette.currentFindLine.packed, radius: 0, kind: 0))
     }
     guard let window, let carets = row.laid.carets else { return }
-    let column = { (offset: ShownOffset) in
+    let documentOffset = { (offset: ShownOffset) in
       row.start + row.map.column(at: offset.absolute(from: row.range.start))
     }
-    let visible = column(window.lowerBound)..<(column(window.upperBound) + 1)
+    let visible = documentOffset(window.lowerBound)..<(documentOffset(window.upperBound) + 1)
     let occurrence =
       c.focused ? c.palette.selectionOccurrence : c.palette.selectionOccurrenceInactive
     var layers: [([NSRange], FrameColor)] = [

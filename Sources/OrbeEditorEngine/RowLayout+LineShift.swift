@@ -34,6 +34,24 @@ extension RowLayout {
     var end: Int
     var rows: ClosedRange<Int>
     var delta: Int
+
+    /// 編集の束 `edits`（編集前の本文 `before` の座標で、昇順で重ならない）の行の増減。始まりと終わりの行は、本文を前から
+    /// 1 度辿って引く（複数カーソルの打鍵で、編集ごとに木を引かない）。
+    static func of(_ edits: [TextEdit], in before: TextRope) -> [LineChange] {
+      let ends = before.rows(
+        ofAscending: edits.flatMap { edit in
+          [
+            NSRange(location: edit.range.location, length: 0),
+            NSRange(location: NSMaxRange(edit.range), length: 0),
+          ]
+        })
+      return edits.enumerated().map { index, edit in
+        let rows = ends[2 * index].lowerBound...ends[2 * index + 1].lowerBound
+        return LineChange(
+          start: edit.range.location, end: NSMaxRange(edit.range), rows: rows,
+          delta: edit.replacement.reduce(0) { $1 == 0x0A ? $0 + 1 : $0 } - (rows.count - 1))
+      }
+    }
   }
 
   /// 行の重なる編集を 1 つにまとめたもの——編集前の本文の行の区間と、最初の編集の始まり（オフセット）と、行の数の差。

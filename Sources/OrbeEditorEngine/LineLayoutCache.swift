@@ -14,9 +14,6 @@ struct LaidOutLine {
   /// 組んだ列（行か段）の中の位置。
   var offsets: [ShownOffset] = []
   var width: CGFloat = 0
-  /// 組んだ段の終わり（打ち切って描かない単位を含み、改行と行末の `\r` を除く。折り返さない行では行の中身の終わり
-  /// ——`LineShaper.Source.end`）。
-  var end: ShownOffset
   /// 打ち切って描かない単位の数と、行末に出す印（打ち切っていなければ nil）。
   var omitted = 0
   var omittedMark: OmittedMark?
@@ -42,8 +39,7 @@ struct LaidOutLine {
     }
   }
 
-  init(_ shaped: ShapedLine, end: ShownOffset, fonts registry: FontRegistry, decor: LineDecor) {
-    self.end = end
+  init(_ shaped: ShapedLine, fonts registry: FontRegistry, decor: LineDecor) {
     self.decor = decor
     let raised = shaped.runs.contains { $0.ys.contains { $0 != 0 } }
     for run in shaped.runs {
@@ -243,15 +239,15 @@ final class LineLayoutCache {
     config: SurfaceConfig, fonts: FontRegistry, carets: Bool = false
   ) -> LaidOutLine {
     let key = Segment(row: row, segment: 0)
-    return redrawn(key, insertions, carets: carets)
-      ?? drawing(
+    return reuse(key, insertions, carets: carets)
+      ?? keep(
         key, insertions,
         line(source(), tabColumns: tabColumns, config: config, fonts: fonts, carets: carets))
   }
 
   /// 前のコマで描いた段 `segment` を、このコマでも描く。行へ差し込む字 `insertions` が組んだときと違うか、`carets` なのに位置と
   /// x の対応を持たなければ nil。
-  func redrawn(_ segment: Segment, _ insertions: LineInsertions?, carets: Bool) -> LaidOutLine? {
+  func reuse(_ segment: Segment, _ insertions: LineInsertions?, carets: Bool) -> LaidOutLine? {
     guard let drawn = drawnRows[segment], !carets || drawn.laid.carets != nil,
       drawn.insertions == insertions
     else { return nil }
@@ -260,7 +256,7 @@ final class LineLayoutCache {
   }
 
   /// 段 `segment` を組んだ結果 `laid` を、このコマで描く（次のコマの「前のコマで描いた段」になる）。
-  func drawing(
+  func keep(
     _ segment: Segment, _ insertions: LineInsertions?, _ laid: LaidOutLine
   ) -> LaidOutLine {
     frameRows[segment] = Drawn(laid: laid, insertions: insertions?.detached)
@@ -337,8 +333,7 @@ final class LineLayoutCache {
     if let found { return found }
     shapedInFrame += 1
     let shaped = shape()
-    var line = LaidOutLine(
-      shaped, end: shown.end + shown.omitted, fonts: fonts, decor: .empty)
+    var line = LaidOutLine(shaped, fonts: fonts, decor: .empty)
     if carets { line.carets = shaped.carets }
     if line.omitted > 0 {
       line.omittedMark = LaidOutLine.OmittedMark(

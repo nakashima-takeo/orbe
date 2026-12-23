@@ -1,7 +1,6 @@
 /// 描く位置——1 行の、描く字の列の中の位置（UTF-16）。文書の列（`Int`）とは別の型で、行き来は、行ごとの対応（エンジンの
 /// `ShownMap`）を通す。位置どうしの引き算は定義しない——位置は整数の定数で書けるので、引き算があると `start - 1` が `Int` として
 /// 通り、列に混ざる。距離は `distance(to:)` か区間の `count` で得る。
-@frozen
 public struct ShownOffset: Hashable, Sendable, Strideable, ExpressibleByIntegerLiteral {
   @usableFromInline let raw: Int32
 

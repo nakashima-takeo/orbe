@@ -202,6 +202,18 @@ extension SurfaceInsertedCharactersTests {
     XCTAssertEqual(text(opened.document), "\n")
   }
 
+  /// 段の端までの削除は、⌘→ / ⌘← と同じく、差し込みの前と後ろまで。
+  func testDeletingToTheSegmentEndsStopsAroundAnInsertion() throws {
+    for (caret, command, expected) in [
+      (1, EditCommand.deleteToLineEnd, "adef\n"), (5, .deleteToLineStart, "abcf\n"),
+    ] {
+      let opened = try longInsertion("abcdef\n")
+      opened.surface.selectedRange = NSRange(location: caret, length: 0)
+      opened.surface.editor.perform(command)
+      XCTAssertEqual(text(opened.document), expected, "\(command)")
+    }
+  }
+
   /// 行の終わりの差し込みの前では、⌘→ は 1 回で行末——差し込みの後ろ——へ。そこからの ⌘← は行頭へ、⌘⌫ は行頭まで。
   func testCommandArrowsPassATrailingInsertion() throws {
     let opened = try longInsertion("abc\nnext\n")

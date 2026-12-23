@@ -166,20 +166,8 @@ struct RowLayout: Sendable {
         || !insertedCharacters.characters.isEmpty, !edits.isEmpty
     else { return nil }
     let sorted = edits.sorted { $0.range.location < $1.range.location }
-    // 編集の始まりと終わりの行を、本文を前から 1 度辿って引く（複数カーソルの打鍵で、編集ごとに木を引かない）。
-    let ends = before.rows(
-      ofAscending: sorted.flatMap { edit in
-        [
-          NSRange(location: edit.range.location, length: 0),
-          NSRange(location: NSMaxRange(edit.range), length: 0),
-        ]
-      })
-    let changes = sorted.enumerated().map { index, edit in
-      let rows = ends[2 * index].lowerBound...ends[2 * index + 1].lowerBound
-      return LineChange(
-        start: edit.range.location, end: NSMaxRange(edit.range), rows: rows,
-        delta: edit.replacement.reduce(0) { $1 == 0x0A ? $0 + 1 : $0 } - (rows.count - 1))
-    }
+    let changes = LineChange.of(sorted, in: before)
+    // 前の折り返しの手がかりは、ずらす前の差し込みを編集の前の行で引いて作るので、差し込みをずらす前に折り返しを外す。
     let unwrapped = wrapping != nil ? unwrap(changes, in: before) : nil
     var moved = insertedCharacters.track(through: sorted, in: before)
     defer { if moved { version += 1 } }
@@ -365,15 +353,17 @@ extension RowLayout {
   }
 
   /// 折り返しを待つ行 `unwrapped` を `wrap`（連続する文書の行と、前の折り返しの手がかり → 行ごとの折り返し。1 段の行は
-  /// nil）で計算し直し、折り返しを本文の写しの版 `version` のものにする。行ごとの折り返しの木が変わっていれば（段の数が
-  /// 同じでも、段の始まりが動いていれば）版を進める——描画スレッドへ並びを渡し直す。
+  /// nil）で計算し直し、折り返しを本文の写しの版 `version` のものにする。手がかりを渡すのは、行の中への差し込みが、手がかりを
+  /// 作ったときと同じときだけ。行ごとの折り返しの木が変わっていれば（段の数が同じでも、段の始まりが動いていれば）版を進める
+  /// ——描画スレッドへ並びを渡し直す。
   mutating func rewrap(
     _ unwrapped: Unwrapped, version: Int, _ wrap: (Range<Int>, LineWrap.Resume?) -> [WrappedLine?]
   ) {
     guard wrapping != nil else { return }
+    let resumes = insertedCharacters.placements == unwrapped.placements
     var edits: [(lines: Range<Int>, with: [WrappedLine?])] = []
     for (range, resume) in zip(unwrapped.lines, unwrapped.resumes) {
-      let lines = wrap(range, resume)
+      let lines = wrap(range, resumes ? resume : nil)
       if lines.contains(where: { $0 != nil }) { edits.append((range, lines)) }
     }
     wrapping?.version = version
@@ -381,7 +371,8 @@ extension RowLayout {
   }
 
   /// 文書の行と、差し込んだ行（塊をまたいで上から数えた番号）の折り返しを、区間ごとに置き換える（どちらも昇順で重ならず、行の
-  /// 数は変えない）。置き換えた行の高さは、段の数に戻る。
+  /// 数は変えない）。置き換えた行の字の無い段の数は変えない——相手を持つ面では、呼び手が、その行の項目を揃え直す項目に加える
+  /// （→ `Unpaired.note`）。
   mutating func replaceWraps(
     lines: [(lines: Range<Int>, with: [WrappedLine?])],
     inserted: [(lines: Range<Int>, with: [WrappedLine?])] = []
