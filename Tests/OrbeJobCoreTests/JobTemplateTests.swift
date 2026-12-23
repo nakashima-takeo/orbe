@@ -80,21 +80,45 @@ final class JobTemplateTests: XCTestCase {
       ])
   }
 
+  /// 受け取った値を包んで渡し直す `subjob` では、値の入れ子が呼び出しのたびに深くなる。
+  func testAValueThatGrewDeeperThan64LevelsIsNotPassedOn() throws {
+    var deepest = JSONValue.array([])
+    for _ in 1..<64 { deepest = .array([deepest]) }
+    let job = try Fixture.define(
+      Fixture.job(
+        ["params": ["list": ["type": "array"]]],
+        steps: [Fixture.subjob("a", "other", ["params": ["list": ["{{params.list}}"]]])]))
+    guard case .subjob(_, let params) = job.steps[0].action else {
+      return XCTFail("サブジョブのステップとして読めない")
+    }
+    XCTAssertEqual(try job.resolveParams(["list": deepest]), ["list": deepest])
+    XCTAssertThrowsError(try job.resolveParams(["list": .array([deepest])]))
+    XCTAssertThrowsError(
+      try params["list"]?.value(JobValues(params: ["list": deepest], triggerKind: .manual)))
+  }
+
   func testShellCommandLinesCannotEmbedValues() throws {
-    let script = "echo {{params.text}}"
+    let value = "{{params.text}}"
+    let script = "echo \(value)"
     try assertStepsRejected([
       (Fixture.command("b", ["shell": script]), ".shell"),
       (Fixture.program("b", "bash", ["-c", script]), ".args[1]"),
       (Fixture.program("b", "/bin/zsh", ["-lc", script]), ".args[1]"),
       (Fixture.program("b", "sh", ["-e", "-c", script]), ".args[2]"),
       (Fixture.program("b", "bash", ["-o", "pipefail", "-c", script]), ".args[3]"),
-      (Fixture.program("b", "bash", ["-c", script, "_", "{{params.text}}"]), ".args[1]"),
+      (Fixture.program("b", "bash", ["-oo", "errexit", "pipefail", "-c", script]), ".args[4]"),
+      (Fixture.program("b", "zsh", ["--emulate", "sh", "-c", script]), ".args[3]"),
+      (Fixture.program("b", "fish", ["--command", script]), ".args[1]"),
+      (Fixture.program("b", "bash", ["-c", script, "_", value]), ".args[1]"),
+      // スクリプトの直後の引数は、シェルによってはオプションとして読まれる。
+      (Fixture.program("b", "fish", ["-c", "echo $argv", value]), ".args[2]"),
+      (Fixture.program("b", "bash", [value]), ".args[0]"),
     ])
-    // シェルが解釈しない引数には書ける。
+    // スクリプトのファイルの後、`-c` のスクリプトと名前の後、`env` の値には書ける。
     for step in [
-      Fixture.program("b", "bash", ["-c", "echo \"$1\"", "_", "{{params.text}}"]),
-      Fixture.program("b", "bash", ["deploy.sh", "-c", "{{params.text}}"]),
-      Fixture.command("b", ["shell": "echo \"$TEXT\"", "env": ["TEXT": "{{params.text}}"]]),
+      Fixture.program("b", "bash", ["-c", "echo \"$1\"", "_", value]),
+      Fixture.program("b", "bash", ["-e", "deploy.sh", "-c", value]),
+      Fixture.command("b", ["shell": "echo \"$TEXT\"", "env": ["TEXT": value]]),
     ] {
       XCTAssertEqual(try Fixture.places(Fixture.jobEnding(with: step)), [], "\(step)")
     }
