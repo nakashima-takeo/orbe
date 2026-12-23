@@ -57,14 +57,16 @@ extension HarnessTextLayoutManager {
   }
 }
 
-extension HarnessSelectableTextView: HarnessSearchMatchLocating {
-  var currentSearchMatchRect: NSRect? {
-    guard let container = textContainer, let index = harnessLayoutManager.currentSearchIndex,
-      harnessLayoutManager.searchRanges.indices.contains(index)
-    else { return nil }
+extension HarnessSelectableTextView: HarnessSearchTextLocating {
+  var searchString: String { string }
+
+  func searchMatchRect(for range: NSRange) -> NSRect? {
+    guard let container = textContainer, NSMaxRange(range) <= (textStorage?.length ?? 0) else {
+      return nil
+    }
     harnessLayoutManager.ensureLayout(for: container)
     return harnessLayoutManager.searchMatchRects(
-      for: harnessLayoutManager.searchRanges[index], in: container, origin: textContainerOrigin
+      for: range, in: container, origin: textContainerOrigin
     ).reduce(nil) { $0?.union($1) ?? $1 }
   }
 }

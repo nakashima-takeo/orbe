@@ -35,7 +35,6 @@ final class HarnessStreamSearchModel {
   @ObservationIgnored private(set) var awaitsFirstMove = false
   /// 結果が届く前、または最初の移動先が決まる前に求められた移動（最後の 1 回だけ）。
   @ObservationIgnored private(set) var pendingStep: HarnessTurnDirection?
-  @ObservationIgnored private weak var mountedMatchView: (any HarnessSearchMatchLocating)?
   @ObservationIgnored private weak var stream: HarnessStreamModel?
   @ObservationIgnored private var currentIndex: Int?
   /// `matches` を求めたクエリ。
@@ -47,12 +46,6 @@ final class HarnessStreamSearchModel {
 
   /// 今のクエリの結果が揃っているか（会話の追記による照合し直しの間も真）。
   var hasAnswer: Bool { answered != nil && answered == query }
-
-  /// 現在の一致を描いているビュー（表示項目が画面に出ていなければ `nil`）。`LazyVStack` は画面外の項目のビューを隠して保持し、
-  /// その間は位置を更新しないので、隠れているビューは返さない。
-  var currentMatchView: (any HarnessSearchMatchLocating)? {
-    mountedMatchView.flatMap { $0.window == nil || $0.isHiddenOrHasHiddenAncestor ? nil : $0 }
-  }
 
   func attach(stream: HarnessStreamModel) {
     self.stream = stream
@@ -200,15 +193,21 @@ final class HarnessStreamSearchModel {
 
   // MARK: - 現在の一致
 
-  /// 見えている最初の表示項目以降の最初の一致。無ければ会話の先頭の一致。
+  /// 見えている位置以降の最初の一致。無ければ会話の先頭の一致。
   private func firstVisibleIndex() -> Int? {
     guard !matches.isEmpty else { return nil }
     guard let stream else { return 0 }
     let items = stream.displayedItems
-    let visible = stream.scrollTracker(for: stream.activeDisplayedSessionId).visibleItemIDs
-    guard let first = items.firstIndex(where: { visible.contains($0.id) }) else { return 0 }
+    let tracker = stream.scrollTracker(for: stream.activeDisplayedSessionId)
+    guard let first = items.firstIndex(where: { tracker.visibleItemIDs.contains($0.id) }) else {
+      return 0
+    }
     let following = Set(items[first...].map(\.id))
-    return matches.firstIndex { following.contains($0.fragment.itemId) } ?? 0
+    guard let start = matches.firstIndex(where: { following.contains($0.fragment.itemId) }) else {
+      return 0
+    }
+    guard let latch = tracker.scrollLatch else { return start }
+    return latch.firstMatchIndexInView(of: matches[start...], needle: highlightedNeedle) ?? 0
   }
 
   /// 同じ所在で、文字列内の順番も同じ一致。無ければ一致の列で同じ番号の一致（履歴は末尾に足されるだけなので、確定で ID が変わった回答でも同じ箇所を指す）。
@@ -222,11 +221,6 @@ final class HarnessStreamSearchModel {
     currentIndex = index
     let next = index.map { matches[$0] }
     guard next != current else { return }
-    if let next, let current, next.isSameLocation(as: current) {
-      self.current = next
-      return
-    }
-    mountedMatchView = nil
     current = next
   }
 
@@ -264,13 +258,5 @@ final class HarnessStreamSearchModel {
     guard !highlightedNeedle.isEmpty else { return nil }
     let ordinal = current.flatMap { $0.fragment == fragment ? $0.ordinal : nil }
     return HarnessSearchHighlight(needle: highlightedNeedle, currentOrdinal: ordinal)
-  }
-
-  /// 現在の一致を描いたビューを受け取る（それ以外の一致のビューは保持しない）。
-  func report(
-    _ view: any HarnessSearchMatchLocating, fragment: HarnessSearchFragmentID, ordinal: Int
-  ) {
-    guard let current, current.fragment == fragment, current.ordinal == ordinal else { return }
-    mountedMatchView = view
   }
 }

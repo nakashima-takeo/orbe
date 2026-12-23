@@ -60,6 +60,7 @@ class HarnessSelectableTextView: NSTextView {
   private var constrainedCache: ConstrainedSizeCache?
   /// 最後に検索の一致を求めたときの語と内容。
   private var searched: (needle: String, revision: UInt64) = ("", 0)
+  var searchFragment: HarnessSearchFragmentID?
 
   init() {
     let storage = NSTextStorage()

@@ -33,11 +33,18 @@ struct HarnessSearchFragmentID: Hashable, Sendable {
 }
 
 struct HarnessSearchMatch: Equatable, Sendable {
+  /// 一致を隠しうる折りたたみ。
+  struct Expansion: Equatable, Sendable {
+    let id: String
+    /// 畳まれていても見えている行の文字列。
+    let row: HarnessSearchFragmentID
+  }
+
   let fragment: HarnessSearchFragmentID
   /// 同じ文字列の中で何番目の一致か。
   let ordinal: Int
-  /// 見せるために開く折りたたみの ID（外側から順）。
-  let expansionIDs: [String]
+  /// 見せるために開く折りたたみ（外側から順）。
+  let expansions: [Expansion]
 
   func isSameLocation(as other: Self) -> Bool {
     fragment == other.fragment && ordinal == other.ordinal
@@ -105,7 +112,8 @@ private struct Collector {
       collect(group, at: root)
     case .log(let log):
       collectHeader(log, at: root)
-      collectBody(log, at: root, expanding: [log.id])
+      collectBody(
+        log, at: root, expanding: [.init(id: log.id, row: root.appending(.verb))])
     case .turnMeta(let display):
       collect(display, at: root)
     case .parentHandoff(let handoff):
@@ -114,19 +122,20 @@ private struct Collector {
   }
 
   private mutating func add(
-    _ string: String, at fragment: HarnessSearchFragmentID, expanding expansionIDs: [String] = []
+    _ string: String, at fragment: HarnessSearchFragmentID,
+    expanding expansions: [HarnessSearchMatch.Expansion] = []
   ) {
     for ordinal in HarnessStreamSearchIndex.ranges(of: needle, in: string).indices {
       matches.append(
-        HarnessSearchMatch(fragment: fragment, ordinal: ordinal, expansionIDs: expansionIDs))
+        HarnessSearchMatch(fragment: fragment, ordinal: ordinal, expansions: expansions))
     }
   }
 
   private mutating func add(
     _ text: HarnessDisplayText, at fragment: HarnessSearchFragmentID,
-    expanding expansionIDs: [String] = []
+    expanding expansions: [HarnessSearchMatch.Expansion] = []
   ) {
-    add(text.resolve(with: localization, now: now), at: fragment, expanding: expansionIDs)
+    add(text.resolve(with: localization, now: now), at: fragment, expanding: expansions)
   }
 
   // MARK: - 回答
@@ -167,46 +176,49 @@ private struct Collector {
       add(summary.text, at: root.appending(.summary))
     }
     guard group.isExpandable else { return }
+    let steps = HarnessSearchMatch.Expansion(id: group.id, row: root.appending(.headline))
     for step in group.steps {
       let fragment = root.appending(.step(step.id))
-      if group.usesSingleStepDirectBody {
-        collectBody(step.log, at: fragment, expanding: [group.id])
-      } else {
-        collectHeader(step.log, at: fragment, expanding: [group.id])
-        collectBody(step.log, at: fragment, expanding: [group.id, step.id])
+      if !group.usesSingleStepDirectBody {
+        collectHeader(step.log, at: fragment, expanding: [steps])
       }
+      let details = HarnessSearchMatch.Expansion(id: step.id, row: fragment.appending(.verb))
+      collectBody(
+        step.log, at: fragment,
+        expanding: group.usesSingleStepDirectBody ? [steps] : [steps, details])
     }
   }
 
   private mutating func collectHeader(
     _ log: HarnessStreamLogItem, at fragment: HarnessSearchFragmentID,
-    expanding expansionIDs: [String] = []
+    expanding expansions: [HarnessSearchMatch.Expansion] = []
   ) {
-    add(log.verb, at: fragment.appending(.verb), expanding: expansionIDs)
-    add(log.main, at: fragment.appending(.main), expanding: expansionIDs)
+    add(log.verb, at: fragment.appending(.verb), expanding: expansions)
+    add(log.main, at: fragment.appending(.main), expanding: expansions)
     if let pair = log.modelPair {
-      add(pair.shortDisplayLabel, at: fragment.appending(.model), expanding: expansionIDs)
+      add(pair.shortDisplayLabel, at: fragment.appending(.model), expanding: expansions)
     }
     if let note = log.note {
-      add(note, at: fragment.appending(.note), expanding: expansionIDs)
+      add(note, at: fragment.appending(.note), expanding: expansions)
     }
   }
 
   private mutating func collectBody(
-    _ log: HarnessStreamLogItem, at parent: HarnessSearchFragmentID, expanding ids: [String]
+    _ log: HarnessStreamLogItem, at parent: HarnessSearchFragmentID,
+    expanding expansions: [HarnessSearchMatch.Expansion]
   ) {
     for (index, block) in log.bodyBlocks.enumerated() {
       let fragment = parent.appending(.body(index))
       switch block {
       case .prose(let text), .code(let text):
-        add(text, at: fragment, expanding: ids)
+        add(text, at: fragment, expanding: expansions)
       case .detailLine(let text):
-        add(text, at: fragment, expanding: ids)
+        add(text, at: fragment, expanding: expansions)
       case .diff(let path, let result, let source):
         add(
           HarnessDiffText.displayPath(path, isApplied: source != nil),
-          at: fragment.appending(.path), expanding: ids)
-        add(HarnessDiffText.body(of: result), at: fragment.appending(.text), expanding: ids)
+          at: fragment.appending(.path), expanding: expansions)
+        add(HarnessDiffText.body(of: result), at: fragment.appending(.text), expanding: expansions)
       case .sessionLink:
         break
       }
@@ -230,12 +242,12 @@ private struct Collector {
 
   private mutating func add(
     _ pair: HarnessModelPairParts, at fragment: HarnessSearchFragmentID,
-    expanding expansionIDs: [String] = []
+    expanding expansions: [HarnessSearchMatch.Expansion] = []
   ) {
     if let model = pair.namedModel {
-      add(model, at: fragment.appending(.model), expanding: expansionIDs)
+      add(model, at: fragment.appending(.model), expanding: expansions)
     }
-    add(pair.cliLabel, at: fragment.appending(.cli), expanding: expansionIDs)
+    add(pair.cliLabel, at: fragment.appending(.cli), expanding: expansions)
   }
 
   private mutating func collect(
@@ -247,20 +259,22 @@ private struct Collector {
     if let note = handoff.excludedMCPNote(localization) {
       add(note, at: root.appending(.note))
     }
-    let ids = [handoff.id]
+    let expansions = [
+      HarnessSearchMatch.Expansion(id: handoff.id, row: root.appending(.from))
+    ]
     for (index, line) in handoff.detailLines.enumerated() {
       let fragment = root.appending(.line(index))
       switch line {
       case .text(let text), .heading(let text), .more(let text):
-        add(text, at: fragment, expanding: ids)
+        add(text, at: fragment, expanding: expansions)
       case .changedFile(let file):
-        add(file.displayPath, at: fragment, expanding: ids)
+        add(file.displayPath, at: fragment, expanding: expansions)
       case .child(let child):
-        add(child.id, at: fragment.appending(.main), expanding: ids)
+        add(child.id, at: fragment.appending(.main), expanding: expansions)
         if let role = child.role {
-          add(role, at: fragment.appending(.note), expanding: ids)
+          add(role, at: fragment.appending(.note), expanding: expansions)
         }
-        add(child.modelPair, at: fragment, expanding: ids)
+        add(child.modelPair, at: fragment, expanding: expansions)
       }
     }
   }

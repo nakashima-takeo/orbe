@@ -8,11 +8,14 @@ struct HarnessSearchHighlight: Equatable {
   let currentOrdinal: Int?
 }
 
-/// 現在の一致を描くビュー。
+/// 検索対象の文字列 1 つを描くビュー。一致の位置を、色の反映を待たずに答える。
 @MainActor
-protocol HarnessSearchMatchLocating: NSView {
-  /// 現在の一致の矩形（自分の座標）。
-  var currentSearchMatchRect: NSRect? { get }
+protocol HarnessSearchTextLocating: NSView {
+  /// 会話ストリームの外では `nil`。
+  var searchFragment: HarnessSearchFragmentID? { get }
+  var searchString: String { get }
+  /// `searchString` の範囲の矩形（自分の座標）。
+  func searchMatchRect(for range: NSRange) -> NSRect?
 }
 
 /// 検索モデルと、この場所の文字列の所在。会話ストリームの外では渡らない。
@@ -22,12 +25,6 @@ struct HarnessSearchScope: Equatable {
 
   static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.model === rhs.model && lhs.fragment == rhs.fragment
-  }
-
-  @MainActor
-  func report(_ view: any HarnessSearchMatchLocating, highlight: HarnessSearchHighlight?) {
-    guard let ordinal = highlight?.currentOrdinal else { return }
-    model.report(view, fragment: fragment, ordinal: ordinal)
   }
 }
 
@@ -77,41 +74,28 @@ struct HarnessSearchableText: View {
     HarnessSearchHighlightReader { highlight in
       let marked = highlight.flatMap(marked)
       (marked.map { Text($0.text) } ?? plain ?? Text(verbatim: string))
-        .background(alignment: .topLeading) {
-          if let marked, let end = marked.currentEnd, let scope, let highlight {
-            positionMarker(prefix: marked.text[..<end], scope: scope, highlight: highlight)
+        .background {
+          if let scope, scope.model.isPresented {
+            HarnessSearchTextLocator(
+              fragment: scope.fragment, string: string,
+              styled: styled ?? { AttributedString(string) }
+            )
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
           }
         }
         // 省略された先にある現在の一致も、折り返して見せる。
-        .transformEnvironment(\.lineLimit) { if marked?.currentEnd != nil { $0 = nil } }
+        .transformEnvironment(\.lineLimit) { if marked?.hasCurrent == true { $0 = nil } }
     }
   }
 
-  /// 現在の一致の行へ置く透明な目印。一致の終わりまでを同じ書式で組むと、その下端が一致の行に揃う。
-  private func positionMarker(
-    prefix: AttributedSubstring, scope: HarnessSearchScope, highlight: HarnessSearchHighlight
-  ) -> some View {
-    Text(AttributedString(prefix))
-      .fixedSize(horizontal: false, vertical: true)
-      .hidden()
-      .overlay(alignment: .bottomLeading) {
-        Text(verbatim: " ")
-          .hidden()
-          .overlay { HarnessSearchMatchMarker(scope: scope, highlight: highlight) }
-      }
-      .textSelection(.disabled)
-      .allowsHitTesting(false)
-      .accessibilityHidden(true)
-  }
-
-  /// 一致に色を付けた文字列と、現在の一致の終わり。一致が無ければ `nil`。
+  /// 一致に色を付けた文字列と、現在の一致を含むか。一致が無ければ `nil`。
   private func marked(
     _ highlight: HarnessSearchHighlight
-  ) -> (text: AttributedString, currentEnd: AttributedString.Index?)? {
+  ) -> (text: AttributedString, hasCurrent: Bool)? {
     let ranges = HarnessStreamSearchIndex.ranges(of: highlight.needle, in: string)
     guard !ranges.isEmpty else { return nil }
     var text = styled?() ?? AttributedString(string)
-    var currentEnd: AttributedString.Index?
     var source = string.startIndex
     var target = text.startIndex
     // 位置は直前の一致から進めて求める。字形の割り当てが異体字セレクタを足すことがあるので、文字の数で対応させる。
@@ -129,31 +113,67 @@ struct HarnessSearchableText: View {
         nsColor: isCurrent ? Theme.Color.editorFindMatchCurrent : Theme.Color.editorFindMatch)
       if isCurrent {
         text[start..<target].foregroundColor = Color.theme.textPrimary
-        currentEnd = target
       }
     }
-    return (text, currentEnd)
+    return (text, highlight.currentOrdinal.map(ranges.indices.contains) ?? false)
   }
 }
 
-private struct HarnessSearchMatchMarker: NSViewRepresentable {
-  let scope: HarnessSearchScope
-  let highlight: HarnessSearchHighlight
+/// `Text` の背後に同じ大きさで置き、その中の一致の位置を答える透明なビュー。
+private struct HarnessSearchTextLocator: NSViewRepresentable {
+  let fragment: HarnessSearchFragmentID
+  let string: String
+  let styled: () -> AttributedString
 
-  func makeNSView(context: Context) -> MarkerView { MarkerView() }
-
-  func updateNSView(_ view: MarkerView, context: Context) {
-    scope.report(view, highlight: highlight)
+  func makeNSView(context: Context) -> LocatorView {
+    LocatorView(content: self, environment: context.environment)
   }
 
-  final class MarkerView: NSView, HarnessSearchMatchLocating {
+  func updateNSView(_ view: LocatorView, context: Context) {
+    view.content = self
+    view.environment = context.environment
+  }
+
+  final class LocatorView: NSView, HarnessSearchTextLocating {
+    var content: HarnessSearchTextLocator
+    var environment: EnvironmentValues
+
+    init(content: HarnessSearchTextLocator, environment: EnvironmentValues) {
+      self.content = content
+      self.environment = environment
+      super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
     override var isFlipped: Bool { true }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+    var searchFragment: HarnessSearchFragmentID? { content.fragment }
+    var searchString: String { content.string }
+
+    /// 範囲の終わりまでを同じ書式と幅で組むと、その下端が一致の行に揃う。省略された先の一致は、見えている最後の行にあるとみなす。
     /// 語の途中までで組むと、語ごと次の行へ送られる一致を 1 行上に数えることがあるため、次の行までを含める。
-    var currentSearchMatchRect: NSRect? {
-      NSRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.height * 2)
+    func searchMatchRect(for range: NSRange) -> NSRect? {
+      let string = content.string
+      guard bounds.width > 0, NSMaxRange(range) <= string.utf16.count else { return nil }
+      let text = content.styled()
+      // 字形の割り当てが異体字セレクタを足すことがあるので、文字の数で対応させる。
+      let end = text.index(
+        text.startIndex,
+        offsetByCharacters: string.distance(
+          from: string.startIndex, to: String.Index(utf16Offset: NSMaxRange(range), in: string)))
+      let line = size(of: Text(verbatim: " "))
+      let bottom = min(size(of: Text(AttributedString(text[..<end]))).height, bounds.maxY)
+      return NSRect(
+        x: bounds.minX, y: bottom - line.height, width: line.width, height: line.height * 2)
+    }
+
+    private func size(of text: Text) -> CGSize {
+      NSHostingController(rootView: text.lineLimit(nil).environment(\.self, environment))
+        .sizeThatFits(
+          in: CGSize(width: bounds.width.rounded(.up), height: .greatestFiniteMagnitude))
     }
   }
 }

@@ -84,8 +84,8 @@ extension HarnessStreamModel {
     let sid = activeDisplayedSessionId
     prepareExplicitScrollNavigation(.jumpToTarget, in: sid)
     scrollTracker(for: sid).isPinnedToBottom = false
-    for logId in match.expansionIDs where !isLogExpanded(logId, in: sid) {
-      sessionStates[sid, default: HarnessSessionViewState()].expandedOverrides[logId] = true
+    for expansion in match.expansions where !isLogExpanded(expansion.id, in: sid) {
+      sessionStates[sid, default: HarnessSessionViewState()].expandedOverrides[expansion.id] = true
     }
     requestScroll(
       to: match.fragment.itemId, anchor: .top, animated: false, origin: .searchMatch, in: sid)

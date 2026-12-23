@@ -100,13 +100,22 @@ final class HarnessSearchStage {
     XCTAssertTrue(isCurrentMatchVisible, "\(label) の一致が見え続ける", file: file, line: line)
   }
 
+  /// 画面に出ている現在の一致の位置。
+  var currentMatchLocation: BottomReachLatch.MatchLocation? {
+    stream.scrollTracker(for: stream.activeDisplayedSessionId).scrollLatch?
+      .currentMatchLocation(of: search)
+  }
+
   /// 現在の一致の文字が、会話にも内側の横スクロールにも切り取られず、検索欄より下に出ているか。
   /// 本番の移動の判定に頼らず、AppKit が返す文字の位置と可視範囲で確かめる。
   private var isCurrentMatchVisible: Bool {
-    guard let current = search.current, let view = search.currentMatchView,
+    guard let current = search.current, let location = currentMatchLocation,
       let field = stream.focusCoordinator.searchTextView
     else { return false }
-    var rect = view.bounds
+    let view = location.view
+    var rect = location.rect
+    // SwiftUI の文字の位置は AppKit から引けないので、本番の矩形（一致の行と次の行）のうち一致の行を使う。
+    rect.size.height /= 2
     if let textView = view as? NSTextView {
       guard let layout = textView.layoutManager, let container = textView.textContainer,
         let range = matchRange(current.ordinal, in: textView.string)
@@ -134,6 +143,26 @@ final class HarnessSearchStage {
     return found
   }
 
+  /// 会話の下端の中央にポインタを置いて、応答中の回答のリンクの URL を表示する。
+  func hoverLinkAtBottom() throws {
+    var target: (HarnessInlineLinkTextView, HarnessTextLayoutManager.LinkHitRect)?
+    for textView in views(HarnessInlineLinkTextView.self) {
+      guard let container = textView.textContainer else { continue }
+      let hit = textView.harnessLayoutManager.linkHitRects(
+        in: container, origin: textView.textContainerOrigin
+      ).first { $0.payload.url.absoluteString == DesignSceneFixtures.harnessSearchLinkURL }
+      if let hit { target = (textView, hit) }
+    }
+    let (textView, hit) = try XCTUnwrap(target)
+    let viewport = host.linkHoverViewportRect
+    let point = host.convert(NSPoint(x: viewport.midX, y: viewport.minY + 14), to: nil)
+    window.pointer = point
+    XCTAssertTrue(
+      host.linkHoverController.updateHover(
+        owner: textView, link: hit.payload, windowPoint: point))
+    settle()
+  }
+
   func waitFor(_ condition: () -> Bool, _ message: String) {
     pumpMain(
       until: {
@@ -157,9 +186,10 @@ final class HarnessSearchStage {
 
   /// 現在の一致を会話の表示範囲の上端に置くスクロール位置。
   func offsetPuttingCurrentMatchAtTop() throws -> CGFloat {
-    let view = try XCTUnwrap(search.currentMatchView)
-    let rect = try XCTUnwrap(view.currentSearchMatchRect)
-    return view.convert(rect, to: try conversationScrollView().documentView).minY
+    let location = try XCTUnwrap(currentMatchLocation)
+    return location.view.convert(
+      location.rect, to: try conversationScrollView().documentView
+    ).minY
   }
 
   func scroll(to offset: CGFloat) throws {

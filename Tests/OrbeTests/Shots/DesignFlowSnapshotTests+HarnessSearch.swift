@@ -71,22 +71,7 @@ extension HarnessSearchStage {
   /// 下端の左右どちらにも URL が収まらない幅へ窓を狭め、会話の下端の中央にポインタを置いて、リンクの URL を左上へ退避させる。
   fileprivate func hoverLinkAtBottomInNarrowWindow() throws {
     resize(width: 560)
-    var target: (HarnessInlineLinkTextView, HarnessTextLayoutManager.LinkHitRect)?
-    for textView in views(HarnessInlineLinkTextView.self) {
-      guard let container = textView.textContainer else { continue }
-      let hit = textView.harnessLayoutManager.linkHitRects(
-        in: container, origin: textView.textContainerOrigin
-      ).first { $0.payload.url.absoluteString == DesignSceneFixtures.harnessSearchLinkURL }
-      if let hit { target = (textView, hit) }
-    }
-    let (textView, hit) = try XCTUnwrap(target)
-    let viewport = host.linkHoverViewportRect
-    let point = host.convert(NSPoint(x: viewport.midX, y: viewport.minY + 14), to: nil)
-    window.pointer = point
-    XCTAssertTrue(
-      host.linkHoverController.updateHover(
-        owner: textView, link: hit.payload, windowPoint: point))
-    settle()
+    try hoverLinkAtBottom()
     XCTAssertEqual(host.linkHover?.model.corner, .topLeft)
   }
 

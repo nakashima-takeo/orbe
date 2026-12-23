@@ -46,7 +46,7 @@ final class BottomReachLatch {
   /// 下端で終わってもピンを戻さない。
   private(set) var userScrollEndDeterminesPin = true
 
-  private weak var scrollView: NSScrollView?
+  private(set) weak var scrollView: NSScrollView?
   private var keyboardSettleGeneration: UInt64 = 0
   private var convergence: Convergence?
   private var moveGeneration: UInt64 = 0
@@ -167,10 +167,10 @@ final class BottomReachLatch {
     cancelPendingMove()
     convergence = Convergence(
       goal: .searchMatch,
-      hasArrived: { [self] _ in search.current == nil || isShowing(search.currentMatchView) },
+      hasArrived: { [self] _ in search.current == nil || showsCurrentMatch(of: search) },
       move: { [self] in
-        if let view = search.currentMatchView {
-          reveal(view)
+        if let location = currentMatchLocation(of: search) {
+          reveal(location)
         } else if let current = search.current {
           revealItem(current.fragment.itemId)
         }
@@ -182,12 +182,6 @@ final class BottomReachLatch {
   func cancelSearchMatchConvergence() {
     guard convergence?.goal == .searchMatch else { return }
     cancelPendingMove()
-  }
-
-  /// 未反映の描画更新を確定させたうえで、現在の検索の一致が見えているか。
-  func showsCurrentMatch(of search: HarnessStreamSearchModel) -> Bool {
-    scrollView?.window?.contentView?.layoutSubtreeIfNeeded()
-    return isShowing(search.currentMatchView)
   }
 
   func scrollToBottom(_ proxy: ScrollViewProxy) {
@@ -277,65 +271,11 @@ final class BottomReachLatch {
     moveGeneration &+= 1
   }
 
-  // MARK: - 検索の一致
-
-  private func isShowing(_ view: (any HarnessSearchMatchLocating)?) -> Bool {
-    guard let view else { return false }
-    let targets = searchScrollTargets(for: view)
-    return !targets.isEmpty
-      && targets.allSatisfy { scrollView, target in
-        let origin = scrollView.contentView.bounds.origin
-        return abs(origin.x - target.x) < 0.5 && abs(origin.y - target.y) < 0.5
-      }
-  }
-
-  private func reveal(_ view: any HarnessSearchMatchLocating) {
-    for (scrollView, target) in searchScrollTargets(for: view) {
-      scroll(scrollView, to: target)
-    }
-  }
-
-  /// 一致を見せるための、縦（会話）と横（コード・表・diff の内側）のスクロールの行き先。
-  private func searchScrollTargets(
-    for view: any HarnessSearchMatchLocating
-  ) -> [(scrollView: NSScrollView, target: NSPoint)] {
-    guard let scrollView, let document = scrollView.documentView,
-      let rect = view.currentSearchMatchRect
-    else { return [] }
-    let clipView = scrollView.contentView
-    var targets = [
-      (
-        scrollView,
-        NSPoint(
-          x: clipView.bounds.minX,
-          y: HarnessStreamScrollMath.searchTargetY(
-            matchRect: view.convert(rect, to: document), documentBounds: document.bounds,
-            clipBounds: clipView.bounds, contentInsets: clipView.contentInsets,
-            isFlipped: document.isFlipped))
-      )
-    ]
-    if let inner = view.enclosingScrollView, inner !== scrollView,
-      let innerDocument = inner.documentView
-    {
-      let innerBounds = inner.contentView.bounds
-      targets.append(
-        (
-          inner,
-          NSPoint(
-            x: HarnessStreamScrollMath.searchTargetX(
-              matchRect: view.convert(rect, to: innerDocument),
-              documentBounds: innerDocument.bounds, clipBounds: innerBounds),
-            y: innerBounds.minY)
-        ))
-    }
-    return targets
-  }
-
   private func scroll(_ scrollView: NSScrollView, toY y: CGFloat) {
     scroll(scrollView, to: NSPoint(x: scrollView.contentView.bounds.origin.x, y: y))
   }
 
-  private func scroll(_ scrollView: NSScrollView, to origin: NSPoint) {
+  func scroll(_ scrollView: NSScrollView, to origin: NSPoint) {
     let clipView = scrollView.contentView
     let target = NSRect(origin: origin, size: clipView.bounds.size)
     clipView.scroll(to: clipView.constrainBoundsRect(target).origin)

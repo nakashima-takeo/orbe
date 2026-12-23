@@ -9,12 +9,13 @@ import XCTest
 /// 壊れると何が起きるか。件数に数えた一致に色が付かず、`Enter` で移っても何も見えないか、最初の一致を飛ばす。語を打つだけで
 /// 会話がスクロールする。回答が伸びるたびに選んでいた一致が変わる。別のセッションへ移ると、前のセッションの件数と位置が残る。検索の
 /// 途中に確認カードが届くと、打っていた文字がカードの操作になる。閉じるつもりの `Esc` が応答の中断に数えられる。閉じた後も一致の
-/// 色が残る。ドラフトで押した `⌘F` のせいで、会話が始まると次の指示が検索欄に入る。
+/// 色が残る。長い回答の末尾を読みながら探すと、`Enter` で回答の冒頭へ飛ぶ。検索欄が出る前に続けて打った文字が、確認カードへの回答や
+/// 次の指示になる。検索で開いた詳細が、作業が進むと畳まれる。ドラフトで押した `⌘F` のせいで、会話が始まると次の指示が検索欄に入る。
 @MainActor
 final class HarnessStreamSearchTests: OrbeTestCase {
   private let size = NSSize(width: 920, height: 680)
 
-  private func makeStage(
+  func makeStage(
     _ source: HarnessStreamModel.PreviewSource, size: NSSize? = nil
   ) throws -> HarnessSearchStage {
     let stage = try HarnessSearchStage(source: source, size: size ?? self.size)
@@ -23,7 +24,7 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     return stage
   }
 
-  private func makeLongStage() throws -> HarnessSearchStage {
+  func makeLongStage() throws -> HarnessSearchStage {
     try makeStage(
       DesignSceneFixtures.harnessSearchSource(reply: DesignSceneFixtures.harnessSearchReplyHead))
   }
@@ -49,8 +50,7 @@ final class HarnessStreamSearchTests: OrbeTestCase {
           stage.search.step(.next)
           stage.window.contentView?.layoutSubtreeIfNeeded()
           let current = try XCTUnwrap(stage.search.current)
-          let view = stage.search.currentMatchView
-          XCTAssertNotNil(view?.currentSearchMatchRect, "「\(needle)」: \(current)")
+          XCTAssertNotNil(stage.currentMatchLocation, "「\(needle)」: \(current)")
         }
         stage.stream.closeSearch()
       }

@@ -375,7 +375,7 @@ private struct HarnessInlineTextRepresentable: NSViewRepresentable {
 
   private func applySearch(to view: HarnessInlineLinkTextView, context: Context) {
     view.applySearchHighlight(searchHighlight)
-    context.environment.harnessSearchScope?.report(view, highlight: searchHighlight)
+    view.searchFragment = context.environment.harnessSearchScope?.fragment
   }
 
   static func dismantleNSView(_ nsView: HarnessInlineLinkTextView, coordinator: ()) {

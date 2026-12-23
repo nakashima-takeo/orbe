@@ -62,6 +62,24 @@ extension DesignSceneFixtures {
       ], pending: [], inquiries: [])
   }
 
+  /// `request` を送り、短い回答が返った会話。
+  static func harnessSearchRequestSource(request: String) -> HarnessStreamModel.PreviewSource {
+    searchSource(
+      entries: [searchHuman(request), .message(text: "分かれている箇所を直しました。")],
+      pending: [], inquiries: [])
+  }
+
+  /// `outputs` を順に出力したコマンドが、1 つの作業まとめ行に並ぶ会話。
+  static func harnessSearchStepsSource(outputs: [String]) -> HarnessStreamModel.PreviewSource {
+    let steps = outputs.enumerated().map { index, output in
+      HarnessEntry.tool(
+        searchTool(
+          "step-\(index)", title: "make step-\(index)", kind: "execute", output: output))
+    }
+    return searchSource(
+      entries: [searchHuman("手順を順に実行してください。")] + steps, pending: [], inquiries: [])
+  }
+
   /// 「対象」が親に 3 か所、子に 2 か所ある、1 画面に収まる 2 つのセッション。
   static func harnessSearchTwoSessionsSource() -> HarnessStreamModel.PreviewSource {
     var source = HarnessStreamModel.PreviewSource(
