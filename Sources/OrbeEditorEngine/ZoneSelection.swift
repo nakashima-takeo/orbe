@@ -88,6 +88,15 @@ struct ZoneTextSelection: Equatable {
     return rope.substring(range)
   }
 
+  /// 絵の中の点 `point` の右クリックで、絵に渡す選んでいる文（空なら nil）。
+  func menuSelection(at point: CGPoint, in hits: ZoneHits) -> ZoneMenuSelection? {
+    guard let selected = selectedText(in: hits) else { return nil }
+    let spot = hits.button(at: point) == nil ? hits.text(at: point) : nil
+    return ZoneMenuSelection(
+      id: text, text: selected,
+      containsPoint: spot.map { contains(zone: zone, text: $0.0, offset: $0.1) } ?? false)
+  }
+
   /// 前の当たりの表 `previous` から `hits` へ描き直した後の扱い。まとまりを持つ層が前と同じ層・同じ原点なら何もしなくて
   /// よい（ホバーの描き直しで、選んだまとまりの選択の地を計算し直さない）。
   func repaint(_ hits: ZoneHits, previous: ZoneHits) -> Repaint {

@@ -116,34 +116,41 @@ extension MetalTextView {
 
   // MARK: - 右クリック
 
-  /// 右クリック・⌃クリックのメニュー（項目は載せる側が、押した所の事実から決める）。先に変換を確定し、焦点を取り、点の下の
-  /// 行き先を主にする。本文と入力欄は、選択の外で押せばキャレットをそこへ動かし、選択の中（両端を含む）なら選択を保つ。
-  /// 行番号の列と git ガターは、選択の行の外で押せばその行を選ぶ。絵の差し込みと面の並びの絵の選べる文は、選択の外で押せば
-  /// 押した点を選ぶ。絵の差し込みの、ほかに当たらない所は本文を主にするだけ。押せる場所にはメニューを出さない。
+  /// 右クリック・⌃クリックのメニュー（項目は載せる側が、押した所の事実から決める）。面の並びが描く絵には、何も動かさずに
+  /// 先に問う（→ `stackZoneMenu`）。ほかは、先に変換を確定し、焦点を取り、点の下の行き先を主にする。本文と入力欄は、選択の
+  /// 外で押せばキャレットをそこへ動かし、選択の中（両端を含む）なら選択を保つ。行番号の列と git ガターは、選択の行の外で
+  /// 押せばその行を選ぶ（行番号で選べる変更行の番号の列なら、行の先頭へキャレットを置く）。本文と行番号の列の、行番号で
+  /// 選んだ行の上では、選択を保たずにキャレットを置く（→ `placeBodySelection`）。絵の差し込みと面の並びの絵の
+  /// 選べる文は、選択の外で押せば押した点を選ぶ。絵の差し込みの、ほかに当たらない所は本文を主にするだけ。押せる場所には
+  /// メニューを出さない。右クリックは本文への利用者操作に数えない。
   override func menu(for event: NSEvent) -> NSMenu? {
     clearHoveredLink()
     let viewPoint = convert(event.locationInWindow, from: nil)
     guard overview.area(at: viewPoint) == nil else { return nil }
-    if let place, let found = place.stack.text(at: viewPoint) {
-      return stackTextMenu(for: found, in: place)
+    if let place {
+      if let menu = stackZoneMenu(at: viewPoint, in: place) { return menu }
+      if let found = place.stack.text(at: viewPoint) { return stackTextMenu(for: found, in: place) }
     }
     guard let surface = place?.surface(at: viewPoint), let host = surface.host else { return nil }
     let point = surface.local(viewPoint)
     let target = surface.target(at: point)
     switch target {
-    case .button, .leadingMark, .foldBand, .rowBand, .gutterButton, .gutterSpace, .numberSelect:
+    case .button, .leadingMark, .foldBand, .rowBand, .gutterButton, .gutterSpace:
       return nil
-    case .body, .field, .zoneText, .zoneSpace:
+    case .body, .field, .zoneText, .zoneSpace, .numberSelect:
       break
     }
     surface.input {
       self.surface?.primarySite?.editor.finishComposition(.commit)
       window?.makeFirstResponder(self)
-      place?.press(surface, target)
+      place?.stack.makeKey(surface)
       switch target {
       case .body:
         surface.setPrimary(.body)
-        placeSelection(at: point, in: surface.bodySite)
+        placeBodySelection(at: point, in: surface, selectsLine: true)
+      case .numberSelect:
+        surface.setPrimary(.body)
+        placeBodySelection(at: point, in: surface, selectsLine: false)
       case .field(let site):
         if let field = site.field { surface.setPrimary(.field(field.id)) }
         placeSelection(at: point, in: site)
@@ -156,16 +163,16 @@ extension MetalTextView {
         surface.setPrimary(.zoneText)
       case .zoneSpace:
         surface.setPrimary(.body)
-      case .button, .leadingMark, .foldBand, .rowBand, .gutterButton, .gutterSpace, .numberSelect:
+      case .button, .leadingMark, .foldBand, .rowBand, .gutterButton, .gutterSpace:
         break
       }
     }
     switch surface.primary {
-    case .field: return Self.contextMenu(from: host, for: .field)
-    case .zoneText: return Self.contextMenu(from: host, for: .zoneText)
+    case .field: return Self.contextMenu(from: host, for: .field, on: surface)
+    case .zoneText: return Self.contextMenu(from: host, for: .zoneText, on: surface)
     case .body:
       guard let body = bodyMenuTarget(at: point, in: surface) else { return nil }
-      return Self.contextMenu(from: host, for: .body(body))
+      return Self.contextMenu(from: host, for: .body(body), on: surface)
     }
   }
 
@@ -177,11 +184,36 @@ extension MetalTextView {
     guard let text = site.currentContent?.text else { return nil }
     let selection = site.editor.state.cursors.primary.selection
     let area = site.hit(point)?.area
+    let pressed = surface.pressedRow(at: point)
     return SurfaceMenuTarget.Body(
       isOnLineNumbers: area == .numbers || area == .marks, rows: text.rows(of: selection),
       selection: selection,
       word: selection.length == 0 ? EditCommands.regularWord(at: selection.location, text) : nil,
-      link: surface.link(at: point)?.raw, canPaste: site.isEditable && canPaste)
+      link: surface.link(at: point)?.raw, canPaste: site.isEditable && canPaste,
+      pressedRow: pressed?.row, numberSelectGroup: pressed?.group)
+  }
+
+  /// 並びが描く絵が自分で答えるメニュー（絵の上でないか、絵が答えなければ、何も動かさずに nil）。選んでいる文が対象に入る
+  /// ときだけ、変換を確定し、焦点を取り、主をその文にする。入らなければ何も動かさず、サービスの項目も足させない（焦点の
+  /// ある view の選択が対象に見える）。
+  private func stackZoneMenu(at viewPoint: CGPoint, in place: SurfacePlace) -> NSMenu? {
+    let stack = place.stack
+    guard let (entry, point) = stack.entry(of: stack.hit(at: viewPoint)) else { return nil }
+    let selection = stack.textSelection.flatMap {
+      $0.zone == ObjectIdentifier(entry.zone) ? $0.menuSelection(at: point, in: entry.hits) : nil
+    }
+    guard let answer = entry.zone.menu(at: point, selection: selection) else { return nil }
+    if answer.includesSelection {
+      place.inputScope {
+        self.surface?.primarySite?.editor.finishComposition(.commit)
+        window?.makeFirstResponder(self)
+        place.stackTextDidTakePrimary()
+      }
+    } else {
+      answer.menu.allowsContextMenuPlugIns = false
+    }
+    answer.menu.automaticallyInsertsWritingToolsItems = false
+    return answer.menu
   }
 
   /// 並びが描く絵の選べる文の上での右クリック——並び（無ければキーの行き先の面）を載せる側が無ければ何も出さず、あれば
@@ -204,21 +236,35 @@ extension MetalTextView {
         place.stackTextDidTakePrimary()
       }
     }
-    return Self.contextMenu(from: host, for: .zoneText)
+    return Self.contextMenu(from: host, for: .zoneText, on: nil)
   }
 
-  /// 載せる側 `host` の、押した所 `target` のメニュー。Writing Tools を抑止する。
-  private static func contextMenu(from host: any TextSurfaceHost, for target: SurfaceMenuTarget)
-    -> NSMenu
-  {
-    let menu = host.contextMenu(for: target)
+  /// 載せる側 `host` の、面 `surface` の押した所 `target` のメニュー。Writing Tools を抑止する。
+  private static func contextMenu(
+    from host: any TextSurfaceHost, for target: SurfaceMenuTarget, on surface: MetalTextSurface?
+  ) -> NSMenu {
+    let menu = host.contextMenu(for: target, on: surface)
     menu.automaticallyInsertsWritingToolsItems = false
     return menu
   }
 
+  /// 右クリックの点で本文の選択を置く（→ `placeSelection`）。行番号で選んだ行の上では、選択の中でも外と同じく扱い、キャレットだけを
+  /// 置く——本文の選択が残ると、編集の項目だけがほかの項目と違う対象に効く。
+  private func placeBodySelection(
+    at point: CGPoint, in surface: MetalTextSurface, selectsLine: Bool
+  ) {
+    let isNumberSelected = surface.isNumberRowSelected(at: point)
+    placeSelection(
+      at: point, in: surface.bodySite, selectsLine: selectsLine && !isNumberSelected,
+      keepsSelection: !isNumberSelected)
+  }
+
   /// 右クリックの点で場の選択を置く。字の所は、選択の外ならキャレットをそこへ動かす。行番号の列と git ガターは、空でない
-  /// 選択の行の外なら、その行を改行まで選ぶ（文書の行の上でなければ動かさない）。
-  private func placeSelection(at point: CGPoint, in site: EditingSite) {
+  /// 選択の行の外なら、その行を改行まで選ぶ（`selectsLine` が偽なら、行の先頭へキャレットを置く。文書の行の上でなければ
+  /// 動かさない）。`keepsSelection` が偽なら、選択の中でも外と同じく扱う。
+  private func placeSelection(
+    at point: CGPoint, in site: EditingSite, selectsLine: Bool = true, keepsSelection: Bool = true
+  ) {
     guard let hit = site.hit(point), let text = site.currentContent?.text else { return }
     let selection = site.editor.state.cursors.primary.selection
     let inside: Bool
@@ -232,10 +278,10 @@ extension MetalTextView {
     case .numbers, .marks:
       guard hit.onLine else { return }
       inside = text.rows(of: selection).contains(hit.row)
-      cursor = MouseSelection.line(hit.row, text)
+      cursor =
+        selectsLine ? MouseSelection.line(hit.row, text) : Cursor(text.lineStart(hit.row))
     }
-    site.markBodyInteracted()
-    if selection.length == 0 || !inside {
+    if selection.length == 0 || !inside || !keepsSelection {
       site.editor.select(CursorList(cursor), reveal: .none)
     }
   }

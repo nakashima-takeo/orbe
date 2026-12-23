@@ -29,13 +29,13 @@ final class EditorSurfaceHostTests: OrbeTestCase {
     XCTAssertEqual(
       pane.insertionText(forFiles: [sibling]), sibling.standardizedFileURL.path,
       "根と名前の頭が同じだけの隣のフォルダは根の外")
-    let field = pane.contextMenu(for: .field).items
+    let field = pane.contextMenu(for: .field, on: document.surface).items
     XCTAssertEqual(field.map(\.title), ["カット", "コピー", "ペースト"])
     XCTAssertEqual(
       field.map(\.action),
       [#selector(NSText.cut(_:)), #selector(NSText.copy(_:)), #selector(NSText.paste(_:))])
     XCTAssertTrue(field.allSatisfy { $0.target == nil }, "焦点の面へ届く")
-    let zoneText = pane.contextMenu(for: .zoneText).items
+    let zoneText = pane.contextMenu(for: .zoneText, on: nil).items
     XCTAssertEqual(zoneText.map(\.title), ["コピー"], "選べる文ではコピーだけ")
     XCTAssertEqual(zoneText.map(\.action), [#selector(NSText.copy(_:))])
 

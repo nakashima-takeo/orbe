@@ -22,10 +22,14 @@ public enum SurfaceMenuTarget: Equatable, Sendable {
     public let link: String?
     /// 本文を編集でき、貼れるものがあるか。
     public let canPaste: Bool
+    /// 押した行。揃えるための空きの行・帯・絵・最終行より下なら nil。
+    public let pressedRow: NumberSelectRow?
+    /// 押した行の行番号選択の組（行番号で選べない行なら nil）。
+    public let numberSelectGroup: Int?
 
     public init(
       isOnLineNumbers: Bool, rows: ClosedRange<Int>, selection: NSRange, word: NSRange?,
-      link: String?, canPaste: Bool
+      link: String?, canPaste: Bool, pressedRow: NumberSelectRow?, numberSelectGroup: Int?
     ) {
       self.isOnLineNumbers = isOnLineNumbers
       self.rows = rows
@@ -33,6 +37,8 @@ public enum SurfaceMenuTarget: Equatable, Sendable {
       self.word = word
       self.link = link
       self.canPaste = canPaste
+      self.pressedRow = pressedRow
+      self.numberSelectGroup = numberSelectGroup
     }
   }
 }

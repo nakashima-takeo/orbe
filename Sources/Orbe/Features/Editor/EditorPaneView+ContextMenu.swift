@@ -4,7 +4,7 @@ import OrbeEditorCore
 /// 本文の面の右クリックのメニュー。面は押した所の事実だけを渡し、項目を決めるのはここだけ。サービスは AppKit が開くときに
 /// 足す。
 extension EditorPaneView {
-  func contextMenu(for target: SurfaceMenuTarget) -> NSMenu {
+  func contextMenu(for target: SurfaceMenuTarget, on surface: (any TextSurface)?) -> NSMenu {
     switch target {
     case .zoneText:
       return standardMenu([(.menuCopy, #selector(NSText.copy(_:)))])
