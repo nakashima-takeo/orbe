@@ -12,7 +12,7 @@ updated: 2026-12-23
 
 - **採用**: **XCTest と Swift Testing のターゲット単位ハイブリッド構成**（Swift 6.4.2 ツールチェーン同梱）。`Orbe` の実環境・共有状態からの隔離（`TestIsolation`）が要らない独立ライブラリテストターゲット（`OrbePathsTests`, `OrbeSessionLogTests`, `OrbeReportTests`, `OrbeSoundTests`, `OrbeEditorCoreTests` および新設する純ロジック・CLI/MCP コアテストターゲット）から Swift Testing（`import Testing`）を段階導入してプロセス内並列実行を効かせる。一方、`Orbe` 本体の実環境・プロセス全域の共有状態を隔離する必要がある結合テストターゲット（`OrbeTests`）は、テストメソッドごとの明示的な呼び出しなしに `OrbeTestCase` の継承だけで隔離ハーネスを自動起動する仕組みを維持するため XCTest 一本に留める。
 - **棄却**:
-  - **Swift Testing への全面一括移行**: 既存 4,447 関数の一括変換リスクが高く、`XCTestObservationCenter` 相当の自動実行フックがないため `OrbeTests` で隔離漏れを招く。また `Orbe` 本体の `static var *Override` 16 箇所・`setenv` 38 箇所を全廃するまでインプロセス並列化できない。
+  - **Swift Testing への全面一括移行**: 既存 4,447 関数の一括変換リスクが高く、`XCTestObservationCenter` 相当の自動実行フックがないため `OrbeTests` で隔離漏れを招く。また `Orbe` 本体の `static var *Override` 16 箇所と、テストの環境変数の差し替え（`TestEnvironment.set`）を全廃するまでインプロセス並列化できない。
   - **XCTest のみの継続（`--parallel` 有効化）**: テストメソッドごとにプロセスを起動し、そのたびに 112 MB の `OrbeTests` を読み込むため重い。また、パラメータ化・`TestScoping`・ケース単位の繰り返し実行（`ST-0024`）・JSON Event Stream を使えない。
   - **同一ターゲット（`OrbeTests`）内での XCTest と Swift Testing の混在**: macOS の `swift test` は XCTest と Swift Testing を別プロセスで起動するため、Swift Testing 側で `OrbeTestCase.setUp()` が走らず実環境を汚染する。
 - **要点**:
@@ -95,6 +95,7 @@ updated: 2026-12-23
   - `.swiftlint.yml` に新設・改定するカスタムルール:
     - 通常テストでの画面前面化・フォーカス奪取禁止（`setActivationPolicy`, `NSApp.activate`, `NSApplication.shared.activate`, `makeKeyAndOrderFront`, `orderFront`, `orderFrontRegardless` と、ウィンドウを並べる API（`orderBack`, `order(_:relativeTo:)`, `setIsVisible`, `showWindow`）を `Tests/` の全体で error にする）。除外するのは、ウィンドウを画面外へ並べるテスト支援のファイル（`OffscreenWindowPlacement.swift`）と、違反の後にアクティベーションポリシーを戻す隔離のファイル（`ScreenIsolation.swift`）と、画面に出す実機試用ランナー・性能計測のファイル（`EditorRowsTrialTests`・`EditorPresentPerfTests`）。実機試用ランナー・性能計測は、別ターゲットへ分離するまでの間、ファイル名で除外する。隔離がポリシーを戻すことを確かめるテスト（`ScreenIsolationTests`）は、ポリシーを変える 1 行だけを行単位で無効化する。別のルールが、`presentsOnScreen` の宣言を、基底クラスと、画面に出すクラスのファイルの外で error にする。
     - 通常テストでの固定待機禁止（`Thread.sleep`, `usleep`, `Task.sleep`, `RunLoop.*.run(…)` を、待ちのファイル `Tests/OrbeTestSupport/RunLoopWait.swift` の外で error にする。性能計測・実機試用・画像を撮る道具のファイル（`*PerfTests`・`EditorPerfTestSupport`・`EditorRowsTrialTests`・`Shots/`）は対象から外す。インライン無効化は使わない）。そのファイルの `holds(for:)`（否定条件を実時間で見張る）と `pumpMainOnce()`（ランループを 1 周回す）は、呼べるファイルを一覧で限る（`presentsOnScreen` のルールと同じ形）。`holds(for:)` の一覧は、時計を差し替える口が無い箇所と、処理の終わりを観測する口が無い箇所に分けて持つ。条件待ちを「成立しないこと」の確認に使う形（`XCTAssertFalse(waitUntil(…))`）と、反転した expectation（`isInverted`）も error にする。
+    - 環境変数の配列を直接書き換える呼び出し（`setenv`, `unsetenv`, `putenv`）の禁止（`Sources/` と `Tests/` の全体で error にする。除外するのは、libghostty の初期化より前に環境変数を決めるアプリの起動処理 `Sources/Orbe/main.swift` だけ。テストは `TestEnvironment.set` を使う）。
     - `Tests/OrbeTests/` からの `import OrbeEditorEngine` 禁止（本番の `editor_engine_composition_seam` と同じ境界をテスト側にも張る）。
     - `xctest_only_runner` の対象を `TestIsolation` が必要なターゲット限定に絞り、`test_isolation_harness` を `OrbeApp` 依存の全テストターゲットへ拡張。
   - 生成物検査（`main` / 定期 CI）: `scripts/build-app.sh` で dev/release 各構成の `.app` を生成し、`codesign --verify --deep --strict` でのチェックと `PlistBuddy` での項目確認（`CFBundleIdentifier`, `CFBundleShortVersionString`, `CFBundleVersion`, `OrbeBuildID`）を行う。あわせて、同梱物の存在（`orb`, `orbe-report`, `orbe-mcp`, `Sparkle.framework`, `TreeSitter*.bundle` 16 個, `Orbe_OrbeEditorCore.bundle`, `ghostty`/`terminfo`, フォント, `agent-plugin`）、`docs/design/tokens.json` と `DesignTokens.swift` の過不足ない 1 対 1 一致、および L10n 日英網羅を検証する。
@@ -119,7 +120,7 @@ updated: 2026-12-23
 - **Swift Testing は `XCTestObservationCenter` を通らず別プロセスで走る**: `Tests/OrbeTests` 内に `@Test` を 1 本でも書くと、`swiftpm-testing-helper` が `OrbeTestCase.setUp()` を通らず起動し、実 state dir・実 ghostty 設定・実スピーカーへ直結する。Swift Testing は独立ライブラリテストターゲットに厳格分離する。
 - **`ST-0025`（タグフィルタ）は Swift 6.4.2 に未搭載**: `swift test --filter tag:...` は Swift 6.5 機能のため、現行環境ではターゲット名・スイート名規約の `--filter` / `--skip` を使う。
 - **`ST-0021` の相互運用モード既定値**: `Package.swift` が `swift-tools-version: 6.0` の間は `limited` 扱いとなり、Swift Testing のテストの中で呼んだ XCTest のアサート失敗がエラーにならず警告になる（XCTest のテストの中の `#expect`・`Issue.record` の失敗はエラーになる）。共有ヘルパの混在を避けるか、環境変数 `SWIFT_TESTING_XCTEST_INTEROP_MODE` や `swift-tools-version` で `complete` 以上を明示設定する。
-- **`setenv` / `unsetenv` は POSIX でスレッド非安全（MT-Unsafe）**: テスト内に 38 箇所ある環境変数操作を Swift Testing の並列スレッドから呼ぶと `EXC_BAD_ACCESS` や他テスト汚染を起こす。並列実行するターゲットでは環境変数書き換えを禁止し、子プロセス環境の設定は、`Process.environment` に明示的な辞書を渡す方法のみで行う。
+- **環境変数はプロセスに 1 つ**: `TestEnvironment.set` の差し替えは、同じプロセスで並列に走るほかのテストにも見え、並列に呼ぶと戻す先も混ざる。並列実行するターゲットでは環境変数を変えず、子プロセス環境の設定は、`Process.environment` に明示的な辞書を渡す方法のみで行う。
 - **`@TaskLocal` は AppKit・GCD・`libghostty` C コールバックで伝播が切れる**: `@TaskLocal` は構造化並行処理内の `TestScratch.caseDir` 等に限定し、UI や C コールバックを跨ぐ依存はコンストラクタ注入（インスタンス保持）で渡す。
 - **`@MainActor` テストは再入（reentrancy）する**: Swift Testing で `@MainActor` を付けても、`await` 境界で別テストがメインスレッドに割り込む。プロセス共有の AppKit 状態に触るスイートには `@Suite(.serialized)` を必須とし、Swift Concurrency 協調プール上で `RunLoop.current.run` で長時間ブロックしない。
 - **`swift-build#1868` による独立テストターゲットの直列コンパイル**: Swift 6.4 既定の `swift-build` は独立した `.testTarget` を直列コンパイルする。本体モジュールを小さく切り出さずにテストターゲットだけ細分化すると、重複リンクと直列コンパイルでビルド時間が悪化する。
