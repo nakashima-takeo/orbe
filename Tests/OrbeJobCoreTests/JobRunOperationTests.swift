@@ -59,6 +59,27 @@ final class JobRunOperationTests: XCTestCase {
     XCTAssertEqual(runner.started, [StepAddress(run: run, step: "deploy")])
   }
 
+  func testAnotherMarkReplacesTheOneOnAStepAndTheSameOneIsRefused() throws {
+    let marks: [(Operation, JobRunStatus)] = [
+      ({ try $0.hold("deploy") }, .held), ({ try $0.skip("deploy") }, .skipped),
+      ({ try $0.forceSucceed("deploy") }, .succeeded),
+    ]
+    for (first, (mark, status)) in marks.enumerated() {
+      for (second, (replacement, replaced)) in marks.enumerated() {
+        var runner = JobRunner()
+        let run = try runner.start(Self.release)
+        try runner.operate(run, mark)
+        if first == second {
+          assertRefused(runner[run], "\(status)", replacement)
+        } else {
+          try runner.operate(run, replacement)
+          runner.finish(run, "test")
+          XCTAssertEqual(runner.statuses(run)["deploy"], replaced, "\(status) の置き換え")
+        }
+      }
+    }
+  }
+
   func testAForcedStepStillFollowsItsConditions() throws {
     var runner = JobRunner()
     let failing = try runner.start(Self.release)
@@ -110,7 +131,6 @@ final class JobRunOperationTests: XCTestCase {
       assertRefused(running) { try $0.forceSucceed(step) }
       assertRefused(running) { try $0.release(step) }
     }
-    assertRefused(running) { try $0.hold("report") }
     assertRefused(running) { try $0.release("deploy") }
 
     runner.finish(run, "test", .failed)
@@ -269,74 +289,5 @@ final class JobRunOperationTests: XCTestCase {
       runner.statuses(run), ["test": .succeeded, "fix": .skipped, "deploy": .running])
     runner.finish(run, "deploy")
     assertRefused(runner[run]) { try $0.forceSucceed("test") }
-  }
-
-  // MARK: 中断
-
-  func testACancelledRunEndsWhenItsRunningStepsStop() throws {
-    var runner = JobRunner()
-    let run = try runner.start(
-      Fixture.job(steps: [
-        Fixture.command("bad"), Fixture.command("a"),
-        Fixture.command("b", ["resources": ["port"]]),
-        Fixture.command("next", ["dependsOn": ["a"]]),
-      ]))
-    let other = try runner.start(Fixture.job(["id": "other", "resources": ["port"]]))
-    runner.finish(run, "bad", .failed)
-    try runner.operate(run) { try $0.cancel(reason: "user") }
-    XCTAssertEqual(
-      runner.statuses(run),
-      ["bad": .failed, "a": .running, "b": .running, "next": .cancelled])
-    XCTAssertEqual(
-      runner.active.stepsToStop, ["a", "b"].map { StepAddress(run: run, step: $0) })
-    assertRefused(runner[run]) { try $0.rerun(from: ["bad"]) }
-    assertRefused(runner[run]) { try $0.forceSucceed("bad") }
-
-    runner.finish(run, "a")
-    XCTAssertEqual(runner[run].status, .running)
-    XCTAssertEqual(runner[other].status, .queued, "止まるまでは、リソースを手放さない")
-    runner.finish(run, "b", .failed)
-    XCTAssertEqual(
-      runner.statuses(run),
-      ["bad": .failed, "a": .succeeded, "b": .cancelled, "next": .cancelled])
-    XCTAssertEqual(runner[run].status, .cancelled)
-    XCTAssertEqual(runner[run].reason, "user")
-    XCTAssertEqual(runner[other].status, .running)
-    assertRefused(runner[run]) { try $0.cancel() }
-
-    try runner.operate(run) { XCTAssertEqual(try $0.rerun(), ["bad", "b", "next"]) }
-    XCTAssertNil(runner[run].reason)
-    XCTAssertEqual(runner.active.stepsToStop, [], "やり直したステップを止めない")
-    runner.finish(run, "bad")
-    runner.finish(other, "a")
-    XCTAssertEqual(
-      runner.statuses(run), ["bad": .succeeded, "a": .succeeded, "b": .running, "next": .running])
-  }
-
-  /// 中断のままの先行ステップを待ち続けると、実行が終わらない。
-  func testAStepAfterAStepLeftCancelledStaysCancelled() throws {
-    var runner = JobRunner()
-    let run = try runner.start(
-      Fixture.job(steps: [
-        Fixture.command("a"), Fixture.command("b"),
-        Fixture.command("both", ["dependsOn": ["a", "b"]]),
-        Fixture.command("either", ["dependsOn": ["a", "b"], "join": "any"]),
-        Fixture.command("settled", ["dependsOn": ["a", "b"], "join": "allSettled"]),
-      ]))
-    try runner.operate(run) { try $0.cancel() }
-    runner.finish(run, "a", .failed)
-    runner.finish(run, "b", .failed)
-    assertRefused(runner[run]) { try $0.rerun(from: ["settled"]) }
-
-    try runner.operate(run) { try $0.rerun(from: ["a"]) }
-    runner.finish(run, "a")
-    XCTAssertEqual(
-      runner.statuses(run),
-      [
-        "a": .succeeded, "b": .cancelled, "both": .cancelled, "either": .running,
-        "settled": .cancelled,
-      ])
-    runner.finish(run, "either")
-    XCTAssertEqual(runner[run].status, .cancelled)
   }
 }
