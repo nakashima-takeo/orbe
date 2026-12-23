@@ -294,7 +294,7 @@ extension ActiveJobRuns {
   /// 実行の分を、どこから確保するか。リソースを指定した、すぐ外側から。無ければ nil で、全体から。
   private func pool(for run: JobRun) -> Holder? {
     guard let caller = run.caller, let parent = self[caller.run] else { return nil }
-    return parent.step(caller.step).resources.isEmpty
+    return parent.definition.step(caller.step).resources.isEmpty
       ? poolForSteps(of: parent) : Holder(run: parent.id, step: caller.step)
   }
 
@@ -305,7 +305,7 @@ extension ActiveJobRuns {
 
   private func resources(of holder: Holder) -> Set<String> {
     guard let run = self[holder.run] else { return [] }
-    return holder.step.map { run.step($0).resources } ?? run.definition.resources
+    return holder.step.map { run.definition.step($0).resources } ?? run.definition.resources
   }
 
   /// 確保した側ごとの、使っている数。実行とステップの状態から求める。別に記録すると、食い違いが起きる。

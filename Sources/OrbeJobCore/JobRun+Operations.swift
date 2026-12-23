@@ -71,7 +71,7 @@ extension JobRun {
     try next.reset(affected)
     if given != nil {
       for id in targets { next[id].mark = nil }
-      for id in inOrder(targets) { try next.checkCanStart(next.step(id)) }
+      for id in inOrder(targets) { try next.checkCanStart(definition.step(id)) }
     } else {
       for id in targets.subtracting(followers) { next[id].calledRun = self[id].calledRun }
     }
@@ -90,13 +90,6 @@ extension JobRun {
     cancelRequested = true
     self.reason = reason
     cancelPendingSteps()
-  }
-
-  func step(_ id: String) -> JobStep {
-    guard let step = definition.steps.first(where: { $0.id == id }) else {
-      preconditionFailure("定義に無いステップ: \(id)")
-    }
-    return step
   }
 }
 

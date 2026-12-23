@@ -78,6 +78,13 @@ extension JobDefinition {
     return result
   }
 
+  func step(_ id: String) -> JobStep {
+    guard let step = steps.first(where: { $0.id == id }) else {
+      preconditionFailure("定義に無いステップ: \(id)")
+    }
+    return step
+  }
+
   /// 起動する側が渡した値に既定値を補い、宣言した型に揃える。
   public func resolveParams(
     _ given: [String: JSONValue]
