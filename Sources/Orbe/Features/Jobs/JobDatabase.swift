@@ -138,6 +138,10 @@ extension JobDatabase {
     try jobs("ORDER BY workspace_id, id", [])
   }
 
+  func job(_ key: JobKey) throws -> StoredJob? {
+    try jobs("WHERE workspace_id = ?1 AND id = ?2", Self.values(key)).first
+  }
+
   private func jobs(_ clause: String, _ values: [SQLiteValue]) throws -> [StoredJob] {
     try db.select(
       "SELECT workspace_id, id, version, enabled, definition_json FROM jobs \(clause)", values
@@ -156,7 +160,7 @@ extension JobDatabase {
     _ definition: JobDefinition, in workspace: UUID, basedOn base: Int?, now: Date
   ) throws -> Int {
     let key = JobKey(workspace: workspace, id: definition.id)
-    let current = try jobs("WHERE workspace_id = ?1 AND id = ?2", Self.values(key)).first
+    let current = try job(key)
     let version = try nextVersion(after: current?.version, basedOn: base)
     try db.run(
       """
@@ -198,8 +202,7 @@ extension JobDatabase {
   }
 
   func setEnabled(_ isEnabled: Bool, _ job: JobKey, now: Date) throws {
-    guard let current = try jobs("WHERE workspace_id = ?1 AND id = ?2", Self.values(job)).first
-    else { throw JobStoreError.notFound }
+    guard let current = try self.job(job) else { throw JobStoreError.notFound }
     guard current.isEnabled != isEnabled else { return }
     try db.run(
       "UPDATE jobs SET enabled = ?3 WHERE workspace_id = ?1 AND id = ?2",

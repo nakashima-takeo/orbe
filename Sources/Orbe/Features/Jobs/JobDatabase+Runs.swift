@@ -204,14 +204,16 @@ extension JobDatabase {
   }
 
   /// 終わっていない実行のうち読めないものと、そこから呼ばれた実行を、中断で終わらせる。
-  func endUnreadableRuns(now: Date) throws {
+  func endUnreadableRuns(now: Date, notes: [UUID: String]) throws {
     for run in try activeRuns() {
       guard case .failure(let unreadable) = run.run else { continue }
-      try cancelTree(run.id, reason: "the run cannot be continued: \(unreadable.reason)", now: now)
+      let reason = "the run cannot be continued: \(unreadable.reason)"
+      try cancelTree(
+        run.id, reason: { id in notes[id].map { "\(reason); \($0)" } ?? reason }, now: now)
     }
   }
 
-  private func cancelTree(_ run: UUID, reason: String, now: Date) throws {
+  private func cancelTree(_ run: UUID, reason: (UUID) -> String, now: Date) throws {
     let active = try db.select(
       """
       WITH RECURSIVE tree(id) AS (
@@ -221,7 +223,7 @@ extension JobDatabase {
       """, [.uuid(run)]
     ) { try $0.requiredUUID(at: 0) }
     for id in active {
-      let values: [SQLiteValue] = [.uuid(id), .date(now), .text(reason)]
+      let values: [SQLiteValue] = [.uuid(id), .date(now), .text(reason(id))]
       try db.run(
         """
         UPDATE step_attempts SET ended_at = ?2, outcome = 'failed', reason = ?3

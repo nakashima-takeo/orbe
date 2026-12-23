@@ -20,10 +20,11 @@ extension JobStore {
   /// 終わっていない実行。受け付けた順に並ぶ。
   func activeRuns() throws -> [StoredRun] { try perform { try $0.activeRuns() } }
 
-  /// 終わっていない実行のうち、読めないので続けられないものと、そこから呼ばれた実行を、中断で終わらせる。
-  func endUnreadableRuns(now: Date) throws {
+  /// 終わっていない実行のうち、読めないので続けられないものと、そこから呼ばれた実行を、中断で終わらせる。`notes` は、実行ごとに、理由に
+  /// 続けて残す文。
+  func endUnreadableRuns(now: Date, notes: [UUID: String] = [:]) throws {
     try performRemovingRuns { database in
-      try database.endUnreadableRuns(now: now)
+      try database.endUnreadableRuns(now: now, notes: notes)
       return ((), try database.pruneRuns(now: now))
     }
   }

@@ -199,6 +199,8 @@ extension JobStore {
 
   func jobs() throws -> [StoredJob] { try perform { try $0.jobs() } }
 
+  func job(_ key: JobKey) throws -> StoredJob? { try perform { try $0.job(key) } }
+
   func setJob(
     _ definition: JobDefinition, in workspace: UUID, basedOn version: Int?, now: Date
   ) throws -> Int {
