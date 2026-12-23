@@ -89,7 +89,20 @@ extension RenderedView {
   ) throws {
     XCTAssertTrue(
       try waitUntil(10) { try run(script) as? Bool == true },
-      "10 秒以内に成立しない: \(message)", file: file, line: line)
+      "10 秒以内に成立しない: \(message)（\(contents)）", file: file, line: line)
+  }
+
+  /// 面に出ている字と、画像の元の大きさ・置かれた大きさ。
+  private var contents: String {
+    let found = try? run(
+      """
+      const images = [...document.images].map((image) => {
+        const { width, height } = image.getBoundingClientRect();
+        return `画像 ${image.naturalWidth}×${image.naturalHeight}、置かれた大きさ ${width}×${height}`;
+      });
+      return [`字「${document.body.innerText.slice(0, 200)}」`, ...images].join("、");
+      """)
+    return found as? String ?? "面の中身を読めない"
   }
 
   /// 字 `word` の段落が見えるまで待つ（閉じた折りたたみの中の段落は見えていない）。
