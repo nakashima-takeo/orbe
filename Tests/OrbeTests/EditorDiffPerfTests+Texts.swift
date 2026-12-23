@@ -128,6 +128,8 @@ extension EditorDiffPerfTests {
 ///   最も大きい区間が続くもの（似た行と、似ていない行の 2 つ）。
 /// - その最も大きい区間で、どの行にも先頭の字が同じ短い語が並び、両側の語の数の積（100）が、字を足しただけの語を探す上限を
 ///   越えるもの。
+/// - 同じ大きさの区間で、両側の語の数の積が、字を足しただけの語を探す上限ちょうど（36）の 2 つ——似ていない語の行と、先頭の字が
+///   同じ短い語の行。
 @MainActor
 struct LargeRewrite {
   let label: String
@@ -146,19 +148,26 @@ struct LargeRewrite {
         label: label, old: sectioned(texts.old, every: rows), new: sectioned(texts.new, every: rows)
       )
     }
+    let sections = { (label: String, words: Int, prefix: String, old: Int, new: Int) in
+      let text = { (letters: Int, seed: UInt64) in
+        wordLines(count: 31 * 158, words: words, prefix: prefix, letters: letters, seed: seed)
+      }
+      return LargeRewrite(
+        label: label, old: sectioned(text(old, 7), every: 158),
+        new: sectioned(text(new, 11), every: 158))
+    }
     return [
       kanji("500k characters in long lines", 450, 555, nil),
       kanji("500k characters in lines at the edit bound", 200, 1_250, nil),
       kanji("500k characters in many lines", 4_900, 51, nil),
       kanji("500k characters in 158-line sections", 31 * 158, 50, 158),
-      LargeRewrite(
-        label: "500k characters of unlike words in 158-line sections",
-        old: sectioned(wordLines(count: 31 * 158, letters: 4, seed: 7), every: 158),
-        new: sectioned(wordLines(count: 31 * 158, letters: 4, seed: 11), every: 158)),
-      LargeRewrite(
-        label: "330k characters of extended short words in 158-line sections",
-        old: sectioned(wordLines(count: 31 * 158, prefix: "a", letters: 1, seed: 7), every: 158),
-        new: sectioned(wordLines(count: 31 * 158, prefix: "a", letters: 2, seed: 11), every: 158)),
+      sections("500k characters of unlike words in 158-line sections", 10, "", 4, 4),
+      sections("330k characters of extended short words in 158-line sections", 10, "a", 1, 2),
+      sections(
+        "280k characters of unlike words at the word bound in 158-line sections", 6, "", 4, 4),
+      sections(
+        "200k characters of extended short words at the word bound in 158-line sections", 6, "a", 1,
+        2),
       LargeRewrite(label: "1MB edits near the bound", old: source, new: changing { $0 % 9 == 3 }),
       LargeRewrite(
         label: "1MB edits on every other line", old: source,
@@ -178,9 +187,9 @@ struct LargeRewrite {
     }.joined(separator: "\n")
   }
 
-  /// `prefix` に乱数の英字を `letters` 字足した語を 10 個並べた行を `count` 行。
+  /// `prefix` に乱数の英字を `letters` 字足した語を `words` 個並べた行を `count` 行。
   private static func wordLines(
-    count: Int, prefix: String = "", letters: Int, seed: UInt64
+    count: Int, words: Int, prefix: String, letters: Int, seed: UInt64
   ) -> String {
     var seed = seed
     let letter = { () -> UInt16 in
@@ -190,7 +199,7 @@ struct LargeRewrite {
     let word = {
       prefix + String(decoding: (0..<letters).map { _ in letter() }, as: UTF16.self)
     }
-    return (0..<count).map { _ in (0..<10).map { _ in word() }.joined(separator: " ") }
+    return (0..<count).map { _ in (0..<words).map { _ in word() }.joined(separator: " ") }
       .joined(separator: "\n")
   }
 }
