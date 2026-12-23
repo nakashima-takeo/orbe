@@ -112,34 +112,41 @@ struct CharacterDiff {
       && !words.contains { old.kinds[$0] == .letters && old.length($0..<($0 + 1)) >= 3 }
   }
 
-  /// 追加だけ・削除だけの範囲は、前後に同じ語がある分だけずらせる。行頭の字下げの中なら後ろ（字下げの次の字の
-  /// 直前）へ、それ以外は前へ寄せる（字下げの中までは寄せない）。
+  /// 追加だけ・削除だけの範囲は、前後に同じ語がある分だけずらしても、同じ変更になる。行頭の字下げの中の範囲は字下げの終わりへ
+  /// 寄せる。それ以外は、字下げの空白に掛からない位置のうち、前の変更とつながる位置があればそこに置き（1 つの範囲になる）、
+  /// 無ければひとまとまりに見える位置を選ぶ（→ `RangePlacement`）。
   private func shift(_ changes: inout [Change]) {
+    lazy var oldPlacement = RangePlacement(old)
+    lazy var newPlacement = RangePlacement(new)
     for index in changes.indices where changes[index].old.isEmpty || changes[index].new.isEmpty {
       let isAddition = changes[index].old.isEmpty
       let side = isAddition ? \Change.new : \Change.old
       let tokens = isAddition ? new : old
       let range = changes[index][keyPath: side]
       let isInIndentation = range.upperBound <= tokens.indentation
-      let lower = max(
-        index > 0 ? changes[index - 1][keyPath: side].upperBound : 0,
-        isInIndentation ? 0 : min(range.lowerBound, tokens.indentation))
-      let upper =
+      let lower = index > 0 ? changes[index - 1][keyPath: side].upperBound : 0
+      let next =
         index + 1 < changes.count ? changes[index + 1][keyPath: side].lowerBound : tokens.count
-      let indentation = min(upper, tokens.indentation)
-      var offset = 0
-      while range.lowerBound + offset > lower,
-        tokens.ids[range.lowerBound + offset - 1] == tokens.ids[range.upperBound + offset - 1]
-      {
-        offset -= 1
+      let upper = isInIndentation ? min(next, tokens.indentation) : next
+      var (first, last) = (range.lowerBound, range.lowerBound)
+      while first > lower, tokens.ids[first - 1] == tokens.ids[first + range.count - 1] {
+        first -= 1
       }
-      while range.upperBound + offset < indentation,
-        tokens.ids[range.lowerBound + offset] == tokens.ids[range.upperBound + offset]
-      {
-        offset += 1
+      while last + range.count < upper, tokens.ids[last] == tokens.ids[last + range.count] {
+        last += 1
       }
-      changes[index].old = changes[index].old.shifted(by: offset)
-      changes[index].new = changes[index].new.shifted(by: offset)
+      first = max(first, min(last, tokens.indentation))
+      let start: Int
+      if isInIndentation {
+        start = last
+      } else if index > 0, first == lower {
+        start = first
+      } else {
+        let placement = isAddition ? newPlacement : oldPlacement
+        start = placement.start(in: first...last, count: range.count)
+      }
+      changes[index].old = changes[index].old.shifted(by: start - range.lowerBound)
+      changes[index].new = changes[index].new.shifted(by: start - range.lowerBound)
     }
   }
 
@@ -150,6 +157,58 @@ struct CharacterDiff {
     }
     return CharacterChange(
       old: changed(old.columns(change.old)), new: changed(new.columns(change.new)))
+  }
+}
+
+/// ずらしても同じ変更になる範囲の、位置の選び方。
+private struct RangePlacement {
+  private static let openingBrackets = ids("([{「（『【")
+  private static let closingBrackets = ids(")]}」）』】")
+  private static let commas = ids(",、")
+  private static let periods = ids("。")
+
+  private let tokens: LineTokens
+  /// 各語の直前と行の終わりが、引用符（`"` か `` ` ``）の中かどうか。
+  private var isQuoted = [false]
+  /// 各語の直前と行の終わりの、括弧の深さ。
+  private var depths: [Int32] = [0]
+
+  init(_ tokens: LineTokens) {
+    self.tokens = tokens
+    var isInString = false
+    var isInCode = false
+    var depth: Int32 = 0
+    for id in tokens.ids {
+      if id == 0x22 { isInString.toggle() }
+      if id == 0x60 { isInCode.toggle() }
+      if Self.openingBrackets.contains(id) { depth += 1 }
+      if Self.closingBrackets.contains(id) { depth -= 1 }
+      isQuoted.append(isInString || isInCode)
+      depths.append(depth)
+    }
+  }
+
+  /// 記号 `characters` の語の番号（1 字の語は字がそのまま番号になる → `TokenTable`）。
+  private static func ids(_ characters: String) -> Set<Int32> {
+    Set(characters.utf16.map(Int32.init))
+  }
+
+  /// `count` 語の範囲を置く、始まりの語。`starts` のどこから始めても同じ変更になるので、足した・消した要素がひとまとまりに
+  /// 見える位置を選ぶ。まず、引用符の外から始まり、中で括弧が閉じる位置に絞る（無ければ絞らない）。その中で、(1) 句点の直後から
+  /// 句点まで、(2) カンマか読点から始まる、(3) 最も前、の順に、最初に当てはまる位置を採る。
+  func start(in starts: ClosedRange<Int>, count: Int) -> Int {
+    // 範囲の中の語はずらしても巡回シフトするだけなので、始まりと終わりの深さが同じなら、中の最も浅い深さはどの位置でも同じ。
+    let shallowest = depths[starts.lowerBound...(starts.lowerBound + count)].min()
+    let whole = starts.filter {
+      !isQuoted[$0] && depths[$0] == shallowest && depths[$0 + count] == shallowest
+    }
+    let candidates = whole.isEmpty ? Array(starts) : whole
+    let isSentence = { (start: Int) in
+      start > 0 && Self.periods.contains(tokens.ids[start - 1])
+        && Self.periods.contains(tokens.ids[start + count - 1])
+    }
+    return candidates.first(where: isSentence)
+      ?? candidates.first { Self.commas.contains(tokens.ids[$0]) } ?? candidates[0]
   }
 }
 
