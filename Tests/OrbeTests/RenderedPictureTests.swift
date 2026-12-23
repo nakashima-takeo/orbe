@@ -98,6 +98,7 @@ final class RenderedPictureTests: OrbeTestCase {
       #"<svg width="10" height="0.5"><rect width="0"/></svg>"#, #"<svg viewBox="0 0 400 1"/>"#,
       #"<svg stroke-width="0" x:height="0"/>"#, #"<svg id=' width="0"'/>"#, #"<svg width="05"/>"#,
       #"<svg width="0%" style="height:0"/>"#, #"<!-- <svg width="0"/> --><svg/>"#, "<svg", "",
+      #"<!-- a --><svg width="5"><!-- b --><rect width="0"/></svg>"#,
     ]
     for text in zero { XCTAssertTrue(RenderedPicture.hasZeroSize(TextRope(text)), text) }
     for text in others { XCTAssertFalse(RenderedPicture.hasZeroSize(TextRope(text)), text) }
