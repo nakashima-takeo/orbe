@@ -11,6 +11,6 @@ extension WorktreePaletteDataProvider {
       WorktreeBranchListBuilder.Input(
         worktrees: facts.worktrees, localBranches: facts.localBranches,
         remoteBranches: facts.remoteBranches, remoteFetchLanded: facts.remoteFetchLanded,
-        statuses: landedWorktreeStatuses, tabs: tabs))
+        statuses: landedWorktreeStatuses, tabs: usage.tabs))
   }
 }

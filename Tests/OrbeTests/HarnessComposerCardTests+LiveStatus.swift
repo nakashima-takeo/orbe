@@ -331,7 +331,7 @@ extension HarnessComposerCardTests {
         presentation: HarnessDraftPresentation(
           draft: draft, environment: env, connectingTarget: fallbackTarget),
         isConnecting: true,
-        pendingFirstInput: "開始してください"))
+        pendingFirstInput: .composer("開始してください")))
 
     let window = OrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: 760, height: 260),

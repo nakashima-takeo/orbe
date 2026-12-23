@@ -9,21 +9,21 @@ import XCTest
 /// 壊れると何が起きるか: 既存会話 DB が退避されて履歴を失う、作り直した `sessions` の自己参照外部キーが消えた表を
 /// 指したまま残り子の保存が壊れる、明示指定で起動した子が再開後に自動で引き継がれる、過去の会話を開けなくなる。
 extension HarnessConversationStoreTests {
-  /// v3 の会話 DB を開くと退避せず v4 へ移行し、会話・セッション・エントリをそのまま復元する。作り直した
+  /// v3 の会話 DB を開くと退避せず現行の版へ移行し、会話・セッション・エントリをそのまま復元する。作り直した
   /// `sessions` の自己参照外部キーは `sessions` を指し、移行後も子を保存できる。
-  func testV3ToV4MigrationRebuildsSessionsWithoutLoss() throws {
+  func testV3MigrationRebuildsSessionsWithoutLoss() throws {
     let id = UUID().uuidString
     do {
       let store = openStore()
       _ = seedConversation(in: store, id: id, title: "v3既存会話", children: [makeChildItem()])
       store.close()
     }
-    try downgradeSessionsToV3()
+    try downgradeToV3()
 
     do {
       let store = openStore()
       defer { store.close() }
-      XCTAssertEqual(try quarantinedNames(), [], "v3→v4 移行で退避が発生しない")
+      XCTAssertEqual(try quarantinedNames(), [], "v3 からの移行で退避が発生しない")
       let loaded = try store.loadConversation(id: id)
       XCTAssertEqual(loaded.title, "v3既存会話")
       XCTAssertEqual(loaded.sessions.map(\.kind), [.claude, .codex])
@@ -45,7 +45,7 @@ extension HarnessConversationStoreTests {
         "移行後も孫セッションを保存できる")
     }
     let raw = try rawDatabase()
-    XCTAssertEqual(try raw.select("PRAGMA user_version;", []) { $0.int64(at: 0) }, [4])
+    XCTAssertEqual(try raw.select("PRAGMA user_version;", []) { $0.int64(at: 0) }, [5])
     XCTAssertEqual(
       Set(try raw.select("PRAGMA foreign_key_list(sessions);", []) { $0.text(at: 2) ?? "" }),
       ["conversations", "sessions"])
@@ -97,13 +97,14 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(detail.earliestRecoveryAtMs, 1_000)
   }
 
-  /// `sessions` を v3 の形（役割必須の子・`auto_fallback_disabled` 列なし）へ戻し、版を 3 にする。
-  private func downgradeSessionsToV3() throws {
+  /// v3 の構成（`stashes` なし、`sessions` は役割必須の子・`auto_fallback_disabled` 列なし）へ戻し、版を 3 にする。
+  private func downgradeToV3() throws {
     let raw = try rawDatabase()
     try raw.exec(
       """
       PRAGMA foreign_keys = OFF;
       BEGIN;
+      DROP TABLE stashes;
       CREATE TABLE sessions_v3 (
         conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
         id TEXT NOT NULL CHECK (length(id) > 0),

@@ -1,11 +1,13 @@
 import AppKit
 
 /// ハーネスストリーム画面の局所ショートカット分類。
-/// `⌘⌥↑↓`・`⌘M` は `performKeyEquivalent`、`⌥↑↓` と `⌃O` は `OrbeWindow.sendEvent`（非変換時）へ排他分離する。
+/// `⌘⌥↑↓`・`⌘M` は `performKeyEquivalent`、`⌥↑↓`・`⌃O`・`⌃S` は `OrbeWindow.sendEvent`（非変換時）へ排他分離する。
 enum HarnessStreamKeyAction: Equatable {
   case jumpPreviousTurn
   case jumpNextTurn
   case toggleExpandAllLogs
+  /// 入力欄の文の保存、または Stash ポップオーバーの開閉。
+  case stash
   case cyclePreviousSession
   case cycleNextSession
   case toggleModelPalette
@@ -16,6 +18,7 @@ enum HarnessStreamKeyAction: Equatable {
   private static let keyCodeC: UInt16 = 8
   private static let keyCodeM: UInt16 = 46
   private static let keyCodeO: UInt16 = 31
+  private static let keyCodeS: UInt16 = 1
   private static let keyCodeReturn: UInt16 = 36
   private static let keyCodeTab: UInt16 = 48
   private static let keyCodeSpace: UInt16 = 49
@@ -45,7 +48,7 @@ enum HarnessStreamKeyAction: Equatable {
     }
   }
 
-  /// `OrbeWindow.sendEvent` の非変換時 `.keyDown` が受理するアクション（`⌥↑↓` と `⌃O` のみ）。
+  /// `OrbeWindow.sendEvent` の非変換時 `.keyDown` が受理するアクション（`⌥↑↓`・`⌃O`・`⌃S` のみ）。
   static func localKeyDown(for event: NSEvent) -> HarnessStreamKeyAction? {
     let modifiers = event.modifierFlags.intersection(relevantModifiers)
     if modifiers == .option {
@@ -59,6 +62,9 @@ enum HarnessStreamKeyAction: Equatable {
       let char = event.charactersIgnoringModifiers?.lowercased()
       if char == "o" || char == "\u{0f}" || ((char ?? "").isEmpty && event.keyCode == keyCodeO) {
         return .toggleExpandAllLogs
+      }
+      if char == "s" || char == "\u{13}" || ((char ?? "").isEmpty && event.keyCode == keyCodeS) {
+        return .stash
       }
     }
     return nil

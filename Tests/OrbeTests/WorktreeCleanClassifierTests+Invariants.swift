@@ -105,7 +105,7 @@ extension WorktreeCleanClassifierTests {
   /// **群を決めるフィールド（`isPrunable` / `isMain` / `occupancy` / `branch`）も振る**——
   /// 振らないと、不到達が最も起きやすい「安全行」「detached 行」「使用中行」が総当たりの外に残る。
   private func forEachShape(_ body: (WorktreeCleanFacts) -> Void) {
-    let occupancies: [TabOccupancy?] = [nil, TabOccupancy(cwd: "/wt/x", agentState: "waiting")]
+    let occupancies: [WorktreeOccupancy?] = [nil, .tab(cwd: "/wt/x", agentState: "waiting")]
     for branch in [nil, "feat/x"] as [String?] {
       for isPrunable in [false, true] {
         for isMain in [false, true] {
@@ -119,7 +119,7 @@ extension WorktreeCleanClassifierTests {
 
   /// 群が決まった 1 つの形の下で、語彙を決めるフィールドを振る。
   private func forEachDetail(
-    _ branch: String?, _ isPrunable: Bool, _ isMain: Bool, _ occupancy: TabOccupancy?,
+    _ branch: String?, _ isPrunable: Bool, _ isMain: Bool, _ occupancy: WorktreeOccupancy?,
     _ body: (WorktreeCleanFacts) -> Void
   ) {
     let statuses: [GitWorktreeStatusCounts?] = [
