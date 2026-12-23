@@ -138,7 +138,7 @@ public struct CommandLineSpec: Equatable, Sendable {
 
   private static let shellNames: Set = ["sh", "bash", "zsh", "dash", "ksh", "fish"]
 
-  /// `command` がシェルのとき、コマンドとして実行されうる引数の番号。オプションの書き方はシェルごとに違い、並べきれない（ksh と fish の
+  /// `command` がシェルのとき、コマンドとして実行されうる引数の番号。オプションの書き方はシェルごとに違い、列挙しきれない（ksh と fish の
   /// `-C` は、次の引数を実行する）。どのシェルでも意味の決まる形だけを読み、それ以外の形では、すべての引数を疑う。
   private static func argumentsRun(by command: String, _ args: [JSONCursor]) -> Range<Int> {
     guard shellNames.contains(command.split(separator: "/").last.map(String.init) ?? "") else {
@@ -147,7 +147,7 @@ public struct CommandLineSpec: Equatable, Sendable {
     let texts = args.map { argument in
       if case .string(let text) = argument.value { text } else { "" }
     }
-    // どのシェルでも、値を取らない文字だけの並び。
+    // どのシェルでも値を取らない文字だけの並び。
     let options = texts.prefix { $0.wholeMatch(of: /-[ceilux]+/) != nil }
     // `-c` に続くのは、スクリプトと `$0` の名前。fish は、スクリプトの後もオプションの解釈を続けるので、名前までを固定の文字列にする。
     let leading = texts.dropFirst(options.count).prefix(

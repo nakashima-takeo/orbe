@@ -157,7 +157,7 @@ extension JSONValue {
   fileprivate func contains(_ part: JSONValue) throws(ExpressionValueError) -> Bool {
     switch (self, part) {
     case (.string(let text), .string(let piece)):
-      // `String` の `contains` は、表示上の 1 文字のまとまりで比べるので、`\r\n` の中の `\n` を見つけない。
+      // `String` の `contains` は、書記素クラスタ単位で比べるので、`\r\n` の中の `\n` を見つけない。
       return text.precomposedStringWithCanonicalMapping.utf8
         .contains(piece.precomposedStringWithCanonicalMapping.utf8)
     case (.string, _): throw .neverContains("string", part.kind)

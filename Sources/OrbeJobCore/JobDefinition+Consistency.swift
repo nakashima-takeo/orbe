@@ -202,7 +202,7 @@ private struct ConditionScope {
     }
   }
 
-  /// 先行ステップが、`when` を調べるときに取っている状態。`on` で決まっていなければ nil。
+  /// 先行ステップが、`when` を評価するときに取っている状態。`on` で決まっていなければ nil。
   func settledOutcomes(of id: String) -> [StepOutcome]? {
     guard let step, step.join == .all, step.dependsOn.contains(id) else { return nil }
     return switch step.on {
@@ -312,7 +312,7 @@ extension JobExpression.Node {
     return ["\(reference.text) is never \"\(text)\" (possible values: \(possible.quoted))"]
   }
 
-  /// 先行ステップの状態が、`on` で決まっていて、`others` のどれとも等しくならない比較。`on` を書かずに `when` で失敗を調べたステップは、
+  /// 先行ステップの状態が `on` で決まっていて、`others` のどれとも等しくならない比較。`on` を書かずに `when` で失敗を調べたステップは、
   /// 始まることが無い。
   private static func excludedOutcomes(
     _ node: Self, _ others: [Self], _ scope: ConditionScope
