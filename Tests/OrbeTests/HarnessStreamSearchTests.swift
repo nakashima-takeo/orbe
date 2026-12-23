@@ -7,8 +7,9 @@ import XCTest
 /// ハーネスの会話内検索（`⌘F`）を守る。
 ///
 /// 壊れると何が起きるか。件数に数えた一致に色が付かず、`Enter` で移っても何も見えないか、最初の一致を飛ばす。語を打つだけで
-/// 会話が動く。回答が伸びるたびに選んでいた一致が変わる。別のセッションへ移ると、前のセッションの件数と位置が残る。検索の
-/// 途中に確認カードが届くと、打っていた文字がカードの操作になる。閉じた後も一致の色が残る。
+/// 会話がスクロールする。回答が伸びるたびに選んでいた一致が変わる。別のセッションへ移ると、前のセッションの件数と位置が残る。検索の
+/// 途中に確認カードが届くと、打っていた文字がカードの操作になる。閉じるつもりの `Esc` が応答の中断に数えられる。閉じた後も一致の
+/// 色が残る。ドラフトで押した `⌘F` のせいで、会話が始まると次の指示が検索欄に入る。
 @MainActor
 final class HarnessStreamSearchTests: OrbeTestCase {
   private let size = NSSize(width: 920, height: 680)
@@ -175,6 +176,40 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     XCTAssertEqual(stage.focus, .search)
   }
 
+  /// 検索中に届いた確認カードへは、検索欄の `Esc` で移れる。
+  func testEscapeWithPendingInquiryLandsOnInquiryDock() throws {
+    let stage = try makeLongStage()
+    stage.openSearch(typing: "項目")
+    stage.show(
+      DesignSceneFixtures.harnessSearchSource(
+        reply: DesignSceneFixtures.harnessSearchReplyHead,
+        inquiries: [DesignSceneFixtures.harnessSamplePermissionInquiry()]))
+    stage.waitFor({ stage.stream.focusCoordinator.dockFocusView != nil }, "確認カードが出る")
+    XCTAssertEqual(stage.focus, .search, "前提: 焦点は検索欄にある")
+
+    deliverKeyDown(.key("\u{1b}", []), to: stage.window)
+    stage.settle()
+    XCTAssertFalse(stage.search.isPresented)
+    XCTAssertEqual(stage.focus, .dock)
+  }
+
+  /// 会話の無い画面で押した `⌘F` は、後で始まった会話に検索バーを出さない。検索中に会話から離れたら、戻っても検索は閉じたままにする。
+  func testSearchStaysClosedAcrossScreensWithoutConversation() throws {
+    let conversation = DesignSceneFixtures.harnessSearchSource(
+      reply: DesignSceneFixtures.harnessSearchReplyHead)
+    let draft = try XCTUnwrap(DesignSceneFixtures.harnessDraftModel().previewSource)
+    let stage = try makeStage(draft)
+    XCTAssertTrue(stage.window.performKeyEquivalent(with: .key("f")))
+    stage.show(conversation)
+    XCTAssertFalse(stage.search.isPresented)
+    XCTAssertEqual(stage.focus, .composer, "次の指示が検索欄に入らない")
+
+    stage.openSearch(typing: "項目")
+    stage.show(try XCTUnwrap(DesignSceneFixtures.harnessUnavailableModel().previewSource))
+    stage.show(conversation)
+    assertSearchIsCleared(stage)
+  }
+
   /// 検索バーを出したまま会話へ焦点を移した後の `⌘F` は、検索欄へ戻り、次に打つ文字で語を置き換える。
   func testFindAgainReturnsToFieldWithNeedleSelected() throws {
     let stage = try makeLongStage()
@@ -206,6 +241,8 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     _ stage: HarnessSearchStage, file: StaticString = #filePath, line: UInt = #line
   ) {
     XCTAssertFalse(stage.search.isPresented, file: file, line: line)
+    XCTAssertFalse(
+      stage.stream.composer.isInterruptArmed, "閉じる操作を応答の中断に数えない", file: file, line: line)
     XCTAssertEqual(stage.search.bar.needle, "", file: file, line: line)
     XCTAssertNil(stage.search.bar.matchTotal, file: file, line: line)
     stage.settle()
