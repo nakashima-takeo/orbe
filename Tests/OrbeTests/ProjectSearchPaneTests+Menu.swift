@@ -51,6 +51,7 @@ extension ProjectSearchPaneTests {
     XCTAssertEqual(
       groups(try menu(hosted, row: 3)),
       [[.editorMenuEnterReferenceInTerminal, .editorMenuCopyPathWithLine].map(title)], "長い行")
+    XCTAssertNil(hosted.search.selection, "選択は動かない")
   }
 
   /// 見出しの「すべて折りたたむ」は、畳まれていないファイルがあるときだけ出て、選ぶまでに全部が畳まれていても、逆に開かない。

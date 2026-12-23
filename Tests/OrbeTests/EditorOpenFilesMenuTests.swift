@@ -9,7 +9,8 @@ import XCTest
 /// ファイルの状態で決まる。まとめて閉じる対象は右クリックした時点の文書で、未保存があれば確認を 1 回だけ出す。
 ///
 /// 壊れると何が起きるか。「ほかのファイルを閉じる」が、右クリックの後に開いた文書まで閉じる。未保存の文書の数だけ確認が続く。
-/// キャンセルしたのに一部が閉じる。保存に失敗した文書の編集が失われる。
+/// キャンセルしたのに一部が閉じる。保存に失敗した文書の編集が失われる。一覧の見出しを右クリックすると、一覧が閉じて本文の
+/// メニューが出る。
 @MainActor
 final class EditorOpenFilesMenuTests: OrbeTestCase {
   @MainActor
@@ -88,6 +89,9 @@ final class EditorOpenFilesMenuTests: OrbeTestCase {
     pumpMain(
       until: { hosted.pane.tree.status?.entries["new.txt"] != nil }, "git の状態が届く")
     let preview = try menu(hosted, "new.txt")
+    let selection = hosted.pane.itemList.selection
+    _ = try menu(hosted, "a.txt")
+    XCTAssertEqual(hosted.pane.itemList.selection, selection, "選択は動かない")
     XCTAssertEqual(
       groups(preview),
       [
@@ -121,6 +125,36 @@ final class EditorOpenFilesMenuTests: OrbeTestCase {
       rightClick(hosted.pane.barHost, at: NSPoint(x: button.maxX + 10, y: button.midY)), "ボタンの外")
     hosted.pane.switchScreen(.changes)
     XCTAssertNil(rightClick(hosted.pane.barHost, at: center), "Changes の画面")
+  }
+
+  /// ⌘P の一覧の、メニューの出ない所（見出し・下の案内・詳細の行）の右クリックは、後ろの本文へ届かない。
+  func testARightClickWithoutAMenuDoesNotReachTheBodyBehindTheList() throws {
+    let hosted = try host(["a.txt", "b.txt"])
+    let pane = hosted.pane
+    placeOffscreen(hosted.window)
+    pane.toggleItemList()
+    flush(hosted.window)
+    let behind = RightClickCounter(frame: pane.belowBar.bounds)
+    pane.belowBar.addSubview(behind, positioned: .below, relativeTo: pane.itemListHost)
+    let list = pane.itemList.list.list
+    let panel = pane.itemListRect
+    let row = Theme.Layout.editorItemListRow
+    let press = { (point: NSPoint, view: NSView) in
+      try self.deliverRightClick(at: view.convert(point, to: nil), in: hosted.window)
+    }
+
+    try press(NSPoint(x: 40, y: row / 2), list)
+    try press(
+      NSPoint(x: panel.midX, y: panel.maxY - Theme.Layout.editorItemListFooter / 2), pane)
+    pane.itemList.perform(.right)
+    XCTAssertNotNil(pane.itemList.detail, "前提: 詳細に入った")
+    try press(NSPoint(x: 40, y: row * 1.5), list)
+    XCTAssertEqual(behind.count, 0)
+    XCTAssertTrue(pane.itemList.isOpen)
+
+    try press(NSPoint(x: panel.maxX + 40, y: panel.midY), pane)
+    XCTAssertEqual(behind.count, 1, "一覧の外の右クリックは届く")
+    XCTAssertFalse(pane.itemList.isOpen)
   }
 
   // MARK: - まとめて閉じる
@@ -168,4 +202,10 @@ final class EditorOpenFilesMenuTests: OrbeTestCase {
     XCTAssertEqual(try saved("a.txt", hosted), "outside\n")
     XCTAssertTrue(try hosted.document("a.txt").isDirty, "編集は残る")
   }
+}
+
+/// 届いた右クリックを数えて、そこで終える view。
+private final class RightClickCounter: NSView {
+  private(set) var count = 0
+  override func rightMouseDown(with event: NSEvent) { count += 1 }
 }

@@ -95,6 +95,7 @@ final class EditorTreeMenuTests: OrbeTestCase {
     hosted.pane.underlayKind = .harness
     XCTAssertEqual(
       groups(try menu(hosted, row: 1)), [[title(.editorMenuRevealInFinder)], copying], "直下がハーネス")
+    XCTAssertNil(hosted.tree.selection, "選択は動かない")
     hosted.tree.toggle("docs")
     XCTAssertEqual(
       groups(try menu(hosted, row: 6)), [folder, [title(.editorCollapseAll)]], "開いたフォルダがある")
@@ -256,6 +257,7 @@ final class EditorTreeMenuTests: OrbeTestCase {
     let changed = try menu(hosted, row: 2)
     try choose(.editorNewFile, in: folder)
     XCTAssertEqual(hosted.tree.newEntry?.directory, "docs")
+    let blank = try menu(hosted, row: 6)
 
     let other = try TempGitRepo()
     try other.write("docs/b.md", "b\n")
@@ -265,6 +267,12 @@ final class EditorTreeMenuTests: OrbeTestCase {
     try choose(.editorMenuOpenDiff, in: changed)
     XCTAssertNil(hosted.tree.newEntry)
     XCTAssertNil(hosted.pane.diff)
+
+    hosted.tree.toggle("docs")
+    try choose(.editorCollapseAll, in: blank)
+    XCTAssertEqual(hosted.tree.expanded, ["docs"])
+    try choose(.editorCollapseAll, in: menu(hosted, row: 6))
+    XCTAssertEqual(hosted.tree.expanded, [], "今の根のメニュー")
   }
 }
 

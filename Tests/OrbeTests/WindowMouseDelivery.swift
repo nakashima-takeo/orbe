@@ -45,6 +45,29 @@ extension OrbeTestCase {
       NSApp.sendEvent(up)
     }
   }
+
+  /// 窓座標（原点は左下）の点を、アプリの配送の口から右ボタンで押して離す。窓は `placeOffscreen` で並べておく。メニューの
+  /// 出る点には使わない（OS のメニューが画面に出て、閉じるまで押下の配送から戻らない）。
+  func deliverRightClick(
+    at location: NSPoint, in window: NSWindow,
+    file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    guard window.isVisible else {
+      return XCTFail("マウスは並んだ窓にしか届かない。先に placeOffscreen で並べる", file: file, line: line)
+    }
+    let eventNumber = MouseEventNumber.next()
+    for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
+      let made = NSEvent.mouseEvent(
+        with: type, location: location, modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        context: nil, eventNumber: eventNumber, clickCount: 1,
+        pressure: type == .rightMouseDown ? 1 : 0)
+      // 作ったままではボタンの番号が 0 で、SwiftUI が左クリックとして扱う。
+      let event = try XCTUnwrap(made?.cgEvent, file: file, line: line)
+      event.setIntegerValueField(.mouseEventButtonNumber, value: 1)
+      NSApp.sendEvent(try XCTUnwrap(NSEvent(cgEvent: event), file: file, line: line))
+    }
+  }
 }
 
 /// 押下の配送中だけ `NSApplication.nextEvent(matching:until:inMode:dequeue:)` を差し替え、
