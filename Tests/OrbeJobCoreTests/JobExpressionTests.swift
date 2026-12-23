@@ -63,7 +63,7 @@ final class JobExpressionTests: XCTestCase {
 
   func testOperatorsBindFromOrToFallback() throws {
     let conditions: [(String, Bool)] = [
-      ("true || false && false", true), ("(true || false) && false", false),
+      ("true || false && false", true), ("(true || false) && params.count == 0", false),
       ("(!true && false) == false", true), ("!params.count == 0", true),
       ("params.count == trigger.payload.none ?? 3", true),
     ]
