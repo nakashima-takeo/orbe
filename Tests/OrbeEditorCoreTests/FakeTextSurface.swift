@@ -104,6 +104,8 @@ final class FakeTextSurface: TextSurface {
 
   func setCharacters(_ characters: SurfaceCharacters) {}
 
+  func setInsertedCharacters(_ characters: InsertedCharacters) {}
+
   var isEditable = true
 
   func close() {}

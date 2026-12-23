@@ -118,6 +118,10 @@ public protocol TextSurface: AnyObject {
   /// `characterStyles` の範囲に収める。面自身の編集では、範囲は残った字に付いて動く。置き換えた区間に掛かる・接する
   /// 範囲は、置き換えた後の区間まで広がる（→ `RowRanges.track`）。
   ///
+  /// 行の中へ差し込む字（`SurfaceRows.insertedCharacters`）も、行・出どころ・見え方の番号を同じ範囲に収め、面自身の編集では、
+  /// 付き先が字の範囲と同じ規則で動く。付き先と字を取る範囲のうち、行の中身の長さを超える分は切り詰める。ミニマップを出さない
+  /// 構成にだけ置く。
+  ///
   /// 面は、本文と、差し込んだ行が指す出どころの行の UTF-8 のバイト数の合計（相手どうしの 2 面では、2 面の和）が、
   /// 面を作ったときの見え方の上限（`TextSurfaceStyle.wrapLimit`）以下の間だけ、文書の行と差し込んだ行を本文の区画の
   /// 幅で段に折り返す（上限を超えた面は、どちらも折り返さず、横にスクロールする）。折り返すかに、表示の構成は関わらない。
@@ -127,6 +131,10 @@ public protocol TextSurface: AnyObject {
   /// 置いてある並びの字の範囲（`SurfaceRows.characters`）だけを置き直す。並び・折り返し・高さ・スクロールの位置は変わらない。
   /// 同じ値の押し直しは何もしない。
   func setCharacters(_ characters: SurfaceCharacters)
+
+  /// 置いてある並びの、行の中へ差し込む字（`SurfaceRows.insertedCharacters`）だけを置き直す。前と違う行だけを折り返し直し、
+  /// 見えている先頭の行を画面の同じ位置に保つ。同じ値の押し直しは何もしない。
+  func setInsertedCharacters(_ characters: InsertedCharacters)
 
   /// 並びの出どころの役割が変わった（裏から届いた役割で。区間は出どころの写しの座標）。面は出どころの写しを引き直し、区間の
   /// 行を指す差し込んだ行を描き直す。

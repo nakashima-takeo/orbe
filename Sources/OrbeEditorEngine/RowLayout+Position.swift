@@ -3,9 +3,65 @@ import OrbeEditorCore
 
 /// 縦の並びの中の位置・見えている範囲（→ `RowLayout`）。
 extension RowLayout {
-  /// 文書の行 `line` の中で、位置 `column`（行頭からの描く単位）を含む段（→ `WrappedLine.segment`）。
-  func segment(containing column: Int, line: Int, upstream: Bool = false) -> Int {
-    wrap(ofLine: line)?.segment(containing: column, upstream: upstream) ?? 0
+  /// 縦の位置にあるもの——文書の行（と、その行の上端から何段下か。行の高さより小さく、段の数以上になりうる——字を引く
+  /// ときは `clampedTextSegment` で止める）か、塊か、畳みの帯（畳みの添字）。
+  enum Item: Equatable {
+    case line(Int, segment: Int)
+    case block(Int)
+    case band(Int)
+  }
+
+  /// 文書の行 `line` の列 `column` を描く段（→ `WrappedLine.segment`）。
+  func segment(ofColumn column: Int, line: Int, upstream: Bool = false) -> Int {
+    wrap(ofLine: line)?.segment(
+      at: map(ofLine: line).shown(ofColumn: column, upstream: upstream), upstream: upstream) ?? 0
+  }
+
+  /// 文書の行 `line` の段 `segment` に描く本文の字の、列の範囲——最初の字の列と、最後の字の次の列（最後の段なら nil）。
+  func columns(ofSegment segment: Int, line: Int) -> (head: Int, tail: Int?) {
+    let range = SegmentRange(segment, of: wrap(ofLine: line))
+    let map = map(ofLine: line)
+    return (map.column(at: range.start), range.end.map(map.column))
+  }
+
+  /// 段 `from` から進む向き `step`（正なら下、負なら上）に、上下の移動が止まる最初の段——差し込んだ字だけの段を飛ばす。
+  /// `skipsFolds` なら畳んだ行も飛ばし、進む先に見えている行が無ければ、反対の向きの最初の段（→ `landing`）。文書の外の行
+  /// なら、そのまま。
+  func stop(
+    from place: (row: Int, segment: Int), toward step: Int, skipsFolds: Bool, in text: TextRope
+  ) -> (row: Int, segment: Int) {
+    var ((row, segment), step) = (place, step)
+    while (0..<text.lineCount).contains(row) {
+      let line = skipsFolds ? landing(row, toward: step, lineCount: text.lineCount) : row
+      if line != row {
+        step = line - row
+        (row, segment) = (line, step > 0 ? 0 : segments(ofLine: line) - 1)
+      }
+      if let found = stop(inLine: row, from: segment, toward: step, in: text) {
+        return (row, found)
+      }
+      row += step.signum()
+      segment = step > 0 || row < 0 ? 0 : segments(ofLine: row) - 1
+    }
+    return (row, segment)
+  }
+
+  /// 文書の行 `line` の段 `segment` から進む向き `step` に、上下の移動が止まる最初の段（行の中に無ければ nil）。本文の字の無い行に
+  /// 字を差し込んだなら、キャレットを描く最後の段。
+  private func stop(
+    inLine line: Int, from segment: Int, toward step: Int, in text: TextRope
+  ) -> Int? {
+    guard let wrap = wrap(ofLine: line), !map(ofLine: line).insertions.isEmpty else {
+      return segment
+    }
+    let length = text.contentRange(ofRow: line).length
+    guard length > 0 else {
+      return step > 0 || segment == wrap.segments - 1 ? wrap.segments - 1 : nil
+    }
+    let (head, tail) = columns(ofSegment: segment, line: line)
+    guard head == tail ?? length else { return segment }
+    let column = step > 0 ? head : head - 1
+    return (0..<length).contains(column) ? self.segment(ofColumn: column, line: line) : nil
   }
 
   /// 文書の行 `line` の段の下端（表示の単位。行の下の差し込みは含めない）。

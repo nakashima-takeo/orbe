@@ -7,7 +7,8 @@ import OrbeEditorCore
 extension MetalTextSurface {
   func setPresentation(_ presentation: SurfacePresentation, rows: SurfaceRows) {
     precondition(
-      (rows.insertions.isEmpty && rows.folds.isEmpty) || !presentation.showsMinimap,
+      (rows.insertions.isEmpty && rows.folds.isEmpty && rows.insertedCharacters.isEmpty)
+        || !presentation.showsMinimap,
       "差し込みと畳みはミニマップを出していない面にだけ置く")
     precondition(
       !presentation.showsMinimap || stack?.overview != .thumbs,
@@ -15,10 +16,19 @@ extension MetalTextSurface {
     let placesPresentation = presentation != self.presentation
     let placesRows = !holds(rows)
     if !placesRows { retarget(rows) }
-    guard placesPresentation || placesRows else { return setCharacters(rows.characters) }
+    let renewed = IndexSet(rows.sources.indices.filter { !holdsSource(rows.sources[$0], at: $0) })
+    let changes = rows.insertedCharacters.changes(
+      from: self.rows.insertedCharacters.characters, renewed: renewed)
+    guard placesPresentation || placesRows || !changes.isEmpty else {
+      return setCharacters(rows.characters)
+    }
     transact {
       if placesPresentation { placePresentation(presentation, willReplaceRows: placesRows) }
+      placeInsertedCharacters(
+        rows.insertedCharacters, changes, sources: rows.sources.map(\.rowSourceContent.text),
+        renewed: renewed)
       if placesRows { placeRows(rows) }
+      rewrapInsertedCharacters(changes)
       placeCharacters(rows.characters)
     }
   }
@@ -44,10 +54,7 @@ extension MetalTextSurface {
       }
       hoverGutterButton(nil)
       dropFoldBandHover()
-      let sameSources = rows.sources.indices.map { i in
-        i < rowSources.count && rowSources[i].value != nil
-          && rowSources[i].value === rows.sources[i]
-      }
+      let sameSources = rows.sources.indices.map { holdsSource(rows.sources[$0], at: $0) }
       let kept = keptInserted(placing: insertions, lineCount: lineCount, sameSources: sameSources)
       rowSources = rows.sources.map { WeakRowSource(value: $0) }
       leadingMarkTarget = rows.leadingMarkTarget
@@ -212,10 +219,10 @@ extension MetalTextSurface {
   }
 
   /// 今の並びが `rows` と同じ中身か。比べるのは 4 つ——差し込み、区間の見え方、畳み、出どころの配列。受け手
-  /// （→ `retarget`）と字の範囲（→ `setCharacters`）は比べない。数・末尾の区間の始まり・差し込みの境と形（中身の種類・
-  /// 差し込んだ行の数・絵の差し込みと空きの同一性・飾り帯の番号）・畳みを先に比べ、区間と差し込んだ行の中身は最後に比べる。
-  /// 中身の違う並びを軽い比較で早く見分けるため、末尾の区間の始まりを先に確かめる。一致する並びは最後まで比べるので、判定は
-  /// 順に依らない。
+  /// （→ `retarget`）と、字の範囲（→ `setCharacters`）と、行の中へ差し込む字（→ `setInsertedCharacters`）は比べない。
+  /// 数・末尾の区間の始まり・差し込みの境と形（中身の種類・差し込んだ行の数・絵の差し込みと空きの同一性・飾り帯の番号）・
+  /// 畳みを先に比べ、区間と差し込んだ行の中身は最後に比べる。中身の違う並びを軽い比較で早く見分けるため、末尾の区間の
+  /// 始まりを先に確かめる。一致する並びは最後まで比べるので、判定は順に依らない。
   private func holds(_ rows: SurfaceRows) -> Bool {
     let spans = rows.spans
     let laidSpans = self.rows.spans
@@ -229,11 +236,13 @@ extension MetalTextSurface {
   }
 
   private func holdsSources(_ sources: [any SurfaceRowSource]) -> Bool {
-    guard sources.count == rowSources.count else { return false }
-    for i in 0..<sources.count {
-      guard let old = rowSources[i].value, old === sources[i] else { return false }
-    }
-    return true
+    sources.count == rowSources.count
+      && sources.indices.allSatisfy { holdsSource(sources[$0], at: $0) }
+  }
+
+  /// 今の並びの `index` 番目の出どころが `source` か。
+  private func holdsSource(_ source: any SurfaceRowSource, at index: Int) -> Bool {
+    index < rowSources.count && rowSources[index].value === source
   }
 
   /// 中身が今の並びと同じ `rows` については、受け手だけを `rows` のものに付け替える。受け手は知らせるときに引くだけ
@@ -281,11 +290,11 @@ extension MetalTextSurface {
   /// 空きの上なら、その下の差し込んだ行か文書の行）が画面の同じ位置に残るよう、縦の位置を差の分だけずらす（まだ
   /// 出していない並びの置いた位置があればそれを、無ければ箱の位置をずらす）。塊の中の行は差し込んだ行だけを数えた座標で引き当てる
   /// ——読んでいる行と次の文書の行の間の絵の差し込みの高さが変わっても、読んでいる行が動かない。文書の行と差し込んだ行の段は、
-  /// 段の頭の字を含む今の段で引き当てる——折り返しが変わっても、読んでいた字が動かない（段が減っていれば最後の段）。見えて
-  /// いる高さが無いか、文書の先頭（位置 0）にいれば何もしない——先頭では、文書の先頭に置いた塊をそのまま見せる。先頭の
-  /// 段が、項目の高さのうち段の数を超える所（字の無い段）なら、その段の字は、相手の面
-  /// （`partner`）の、同じ順番の項目に在る——相手の面の、取引の前の折り返しでその段の頭の字を引き、今の折り返しでその字を
-  /// 含む段を引く（引けなければ、同じ段の番号）。
+  /// 段の頭の字（行の中へ差し込んだ字なら、その差し込みの同じ字）を含む今の段で引き当てる——折り返しが変わっても、読んでいた
+  /// 字が動かない（段が減っていれば最後の段）。見えている高さが無いか、文書の先頭（位置 0）にいれば何もしない——先頭では、
+  /// 文書の先頭に置いた塊をそのまま見せる。先頭の段が、項目の高さのうち段の数を超える所（字の無い段）なら、その段の字は、
+  /// 相手の面（`partner`）の、同じ順番の項目に在る——相手の面の、取引の前の折り返しでその段の頭の字を引き、今の折り返しで
+  /// その字を含む段を引く（引けなければ、同じ段の番号）。
   func keepFirstVisibleLine(
     from before: RowLayout, lineCount: Int, partner: PartnerRows?, shown: StackShownCache
   ) {
@@ -314,13 +323,15 @@ extension MetalTextSurface {
       var segment = row.segment
       let wrap = before.wrap(of: item)
       if let own = RowLayout.textSegment(row.segment, in: wrap) {
-        segment = rows.wrap(of: item)?.segment(containing: wrap?.start(of: own) ?? 0) ?? 0
+        let head = before.map(of: item).target(at: wrap?.start(of: own) ?? 0)
+        segment = rows.wrap(of: item)?.segment(at: rows.map(of: item).shown(of: head)) ?? 0
       } else if let partner,
-        let old = partner.before.segments(ofItem: before.itemIndex(of: item)),
-        row.segment < old.count, let head = old.wrap?.start(of: row.segment),
-        let new = partner.now.segments(ofItem: rows.itemIndex(of: item))
+        let old = partner.before.wrapAndMap(ofItem: before.itemIndex(of: item)),
+        let wrap = old.wrap, row.segment < wrap.segments,
+        let new = partner.now.wrapAndMap(ofItem: rows.itemIndex(of: item))
       {
-        segment = new.wrap?.segment(containing: head) ?? 0
+        let head = old.map.target(at: wrap.start(of: row.segment))
+        segment = new.wrap?.segment(at: new.map.shown(of: head)) ?? 0
       }
       now = rows.unit(ofLineRow: LineRow(line: row.line, offset: row.offset, segment: segment))
     }

@@ -1,66 +1,141 @@
 import OrbeEditorCore
 
-/// 行の段 1 つに掛かる字の範囲——行の範囲の列と、段の始まり（行頭からの描く単位）。
+/// 行へ差し込む字の見え方の元——差し込みと、字を取る出どころの役割と、字を取る行の行頭のオフセット。
+struct InsertedInk {
+  let spans: ArraySlice<InsertedCharacters.Span>
+  let roles: RoleRuns
+  let start: Int
+
+  /// 差し込みの列 `insertion` に描く字を、差し込みごとに分けたもの（同じ列の差し込みは続けて描く）。
+  func pieces(
+    of insertion: ShownMap.Insertion
+  ) -> [(span: InsertedCharacters.Span, shown: Range<ShownOffset>)] {
+    var start = insertion.shown.lowerBound
+    let first = spans.partitioningIndex { $0.columns.lowerBound >= insertion.column }
+    return spans[first...].prefix { $0.columns.lowerBound == insertion.column }.map { span in
+      let shown = start..<start + span.text.count
+      start = shown.upperBound
+      return (span, shown)
+    }
+  }
+}
+
+/// 行の段 1 つの字の見え方——本文の字の範囲の列と、行へ差し込む字（無ければ nil）と、段の区間と、行の対応。
 struct SegmentCharacters {
   let spans: ArraySlice<SurfaceCharacters.Span>
-  let base: Int
+  let inserted: InsertedInk?
+  let range: SegmentRange
+  let map: ShownMap
 
-  /// 段の中の位置 `offset` と見え方が同じ字の続き——見え方の番号（範囲の外なら nil）と、段の中の区間。
-  func run(at offset: Int) -> (style: Int?, range: Range<Int>) {
-    let column = base + offset
+  /// 同じ色で描く字の続き——役割と、見え方の番号（字の範囲の外なら nil）と、段の中の区間。
+  struct Run {
+    var role: SyntaxRole?
+    var style: Int?
+    var range: Range<ShownOffset>
+  }
+
+  /// 段の中の位置 `offset` の字を含む続き。`roles` は本文の役割の読み口、`start` は行頭のオフセット。
+  func run(at offset: ShownOffset, roles: inout RoleRuns.Cursor, start: Int) -> Run {
+    let shown = offset.absolute(from: range.start)
+    let target = map.target(at: shown)
+    if target.inserted != nil, let run = insertedRun(at: shown) { return run }
+    let column = target.column
+    let (role, colored) = roles.run(at: start + column)
+    let (style, styled) = style(at: column)
+    let columns = styled.clamped(to: colored.lowerBound - start..<colored.upperBound - start)
+    let same = shown - (column - columns.lowerBound)..<shown + (columns.upperBound - column)
+    return Run(
+      role: role, style: style,
+      range: same.clamped(to: map.text(around: shown)).relative(to: range.start))
+  }
+
+  /// 描く位置 `shown` の、差し込んだ字を含む続き。
+  private func insertedRun(at shown: ShownOffset) -> Run? {
+    guard let inserted, let insertion = map.insertion(at: shown),
+      let piece = inserted.pieces(of: insertion).first(where: { $0.shown.contains(shown) })
+    else { return nil }
+    let location = inserted.start + piece.span.text.lowerBound
+    let own = location + piece.shown.lowerBound.distance(to: shown)
+    var roles = inserted.roles.cursor(from: own)
+    let (role, colored) = roles.run(at: own)
+    let same = shown - (own - colored.lowerBound)..<shown + (colored.upperBound - own)
+    return Run(
+      role: role, style: piece.span.style,
+      range: same.clamped(to: piece.shown).relative(to: range.start))
+  }
+
+  /// 地を塗る字の区間のうち、段の中の区間 `window` に掛かるもの——見え方の番号と、段の中の区間。
+  func grounds(in window: ClosedRange<ShownOffset>) -> [(style: Int, range: Range<ShownOffset>)] {
+    let visible = window.lowerBound..<window.upperBound + 1
+    let shown = visible.absolute(from: range.start)
+    let last = map.column(at: shown.upperBound - 1)
+    var grounds: [(style: Int, range: Range<ShownOffset>)] = []
+    for span in spans[first(endingAfter: map.column(at: shown.lowerBound))...] {
+      guard span.columns.lowerBound <= last else { break }
+      for part in map.shown(ofColumns: span.columns, in: range) where part.overlaps(visible) {
+        grounds.append((span.style, part))
+      }
+    }
+    guard let inserted else { return grounds }
+    for insertion in map.insertions(in: shown) {
+      for piece in inserted.pieces(of: insertion) {
+        guard let part = range.part(of: piece.shown), part.overlaps(visible) else { continue }
+        grounds.append((piece.span.style, part))
+      }
+    }
+    return grounds
+  }
+
+  /// 列 `column` の字の見え方の番号（範囲の外なら nil）と、見え方が同じ字の列。
+  private func style(at column: Int) -> (style: Int?, columns: Range<Int>) {
     let index = first(endingAfter: column)
     let start = index > spans.startIndex ? spans[index - 1].columns.upperBound : 0
-    guard index < spans.endIndex else { return (nil, (start - base)..<Int.max) }
+    guard index < spans.endIndex else { return (nil, start..<Int.max) }
     let span = spans[index]
-    guard span.columns.lowerBound <= column else {
-      return (nil, (start - base)..<(span.columns.lowerBound - base))
-    }
-    return (span.style, (span.columns.lowerBound - base)..<(span.columns.upperBound - base))
+    return span.columns.lowerBound <= column
+      ? (span.style, span.columns) : (nil, start..<span.columns.lowerBound)
   }
 
-  /// 段の中の区間 `window` に掛かる範囲。
-  func slice(_ window: ClosedRange<Int>) -> ArraySlice<SurfaceCharacters.Span> {
-    let low = first(endingAfter: base + window.lowerBound)
-    var end = low
-    while end < spans.endIndex, spans[end].columns.lowerBound <= base + window.upperBound {
-      end += 1
-    }
-    return spans[low..<end]
-  }
-
-  /// 終わりが桁 `column` より後ろの最初の範囲の添字（二分探索。長い行は範囲を数千持つ）。
+  /// 終わりが列 `column` より後ろの最初の範囲の添字（二分探索。長い行は範囲を数千持つ）。
   private func first(endingAfter column: Int) -> Int {
-    var (low, high) = (spans.startIndex, spans.endIndex)
+    spans.partitioningIndex { $0.columns.upperBound > column }
+  }
+}
+
+extension ArraySlice {
+  /// `reaches` が真になる最初の要素の添字（昇順に偽から真へ 1 度だけ変わる条件で引く。無ければ `endIndex`）。
+  fileprivate func partitioningIndex(where reaches: (Element) -> Bool) -> Int {
+    var (low, high) = (startIndex, endIndex)
     while low < high {
       let middle = (low + high) / 2
-      if spans[middle].columns.upperBound <= column { low = middle + 1 } else { high = middle }
+      if reaches(self[middle]) { high = middle } else { low = middle + 1 }
     }
     return low
   }
 }
 
-/// 字の範囲の地を描く。x は字を描いた行の組版から引き、長い行は横に見えている字の区間（`window`）に掛かる範囲だけを描く。
+/// 字の範囲と、差し込んだ字の地を描く。x は字を描いた行の組版から引き、長い行は横に見えている字の区間（`window`）に掛かる
+/// 範囲だけを描く。
 extension FrameBuilder {
   func drawCharacterGrounds(
     _ characters: SegmentCharacters, _ line: LaidOutLine, rowTop: Double,
-    window: ClosedRange<Int>?, _ c: Context
+    window: ClosedRange<ShownOffset>?, _ c: Context
   ) {
     guard let window, let carets = line.carets else { return }
-    let base = characters.base
-    for span in characters.slice(window) {
+    for (style, range) in characters.grounds(in: window) {
       Self.fill(
-        span.columns.lowerBound - base..<span.columns.upperBound - base, in: (carets, rowTop),
-        c.palette.characterStyles[span.style].background, to: &characterShapes, c)
+        range, in: (carets, rowTop), c.palette.characterStyles[style].background,
+        to: &characterShapes, c)
     }
   }
 
   /// 段（位置と x の対応と、上端の y）の中の区間 `range` の字の幅だけ、段の高さいっぱいに塗る図形を `shapes` に足す。
   static func fill(
-    _ range: Range<Int>, in segment: (carets: CaretMap, top: Double), _ color: FrameColor,
+    _ range: Range<ShownOffset>, in segment: (carets: CaretMap, top: Double), _ color: FrameColor,
     to shapes: inout [ShapeInstance], _ c: Context
   ) {
     let g = c.g
-    for extent in segment.carets.segments(from: range.lowerBound, to: range.upperBound) {
+    for extent in segment.carets.segments(in: range) {
       let left = (c.originX + Double(extent.lowerBound) * g.scale).rounded()
       let right = (c.originX + Double(extent.upperBound) * g.scale).rounded()
       guard right > left else { continue }

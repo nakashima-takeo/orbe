@@ -24,7 +24,7 @@ extension SurfaceWrapTests {
     try mouse(opened, .leftMouseDown, at: gutter)
     try mouse(opened, .leftMouseUp, at: gutter)
     XCTAssertEqual(opened.surface.selectedRange, line, "続きの段の横の行番号の列を押すと、文書の行を選ぶ")
-    opened.surface.selectedRange = NSRange(location: wrap.start(of: 1) + 2, length: 0)
+    opened.surface.selectedRange = NSRange(location: wrap.column(ofSegment: 1) + 2, length: 0)
     try key(opened, "e", .control, keyCode: 14)
     XCTAssertEqual(
       opened.surface.caretLocation, NSMaxRange(text.contentRange(ofRow: 0)), "⌃E は文書の行末")
@@ -38,10 +38,10 @@ extension SurfaceWrapTests {
     let opened = try opened(words)
     let wrap = try wrap(opened)
     let text = opened.document.text
-    let second = wrap.start(of: 1)
+    let second = wrap.column(ofSegment: 1)
     try click(opened, row: 1, column: 1, clicks: 2)
     let word =
-      (text.substring(NSRange(location: second, length: wrap.start(of: 2) - second))
+      (text.substring(NSRange(location: second, length: wrap.column(ofSegment: 2) - second))
       as NSString).range(of: " ").location
     XCTAssertEqual(
       opened.surface.selectedRange, NSRange(location: second, length: word), "2 段目の頭の語")
@@ -53,7 +53,7 @@ extension SurfaceWrapTests {
     try mouse(opened, .leftMouseDragged, at: right)
     try mouse(opened, .leftMouseUp, at: right)
     XCTAssertEqual(
-      NSMaxRange(opened.surface.selectedRange), wrap.start(of: 2), "右の外は、その段の終わりまで")
+      NSMaxRange(opened.surface.selectedRange), wrap.column(ofSegment: 2), "右の外は、その段の終わりまで")
     XCTAssertEqual(opened.surface.scrollPosition.x, 0, "横にはスクロールしない")
   }
 
@@ -67,7 +67,7 @@ extension SurfaceWrapTests {
     opened.surface.selectedRange = NSRange(location: indent.utf16.count + 3, length: 0)
     try key(opened, String(UnicodeScalar(NSDownArrowFunctionKey)!), keyCode: 125)
     XCTAssertEqual(
-      opened.surface.caretLocation, wrap.start(of: 1) + 3, "字下げの分を引いた桁ではなく、同じ x の字")
+      opened.surface.caretLocation, wrap.column(ofSegment: 1) + 3, "字下げの分を引いた桁ではなく、同じ x の字")
   }
 
   /// 変換中の未確定の字が段をまたいでも、未確定の矩形は、未確定の先頭がある段の 1 段の高さに付き、その段の終わりで切れる
@@ -77,16 +77,16 @@ extension SurfaceWrapTests {
     let window = host(opened, size: CGSize(width: 420, height: 300))
     fakeInputMethod(opened)
     let wrap = try wrap(opened)
-    opened.surface.selectedRange = NSRange(location: wrap.start(of: 2) - 2, length: 0)
+    opened.surface.selectedRange = NSRange(location: wrap.column(ofSegment: 2) - 2, length: 0)
     replay([.mark("かなかなかなかな")], on: opened)
     let client = opened.surface.placed.view
     let marked = client.markedRange()
     let rows = opened.surface.rows
-    let segment = rows.segment(containing: marked.location, line: 0)
+    let segment = rows.segment(ofColumn: marked.location, line: 0)
     XCTAssertEqual(segment, 1, "前提: 未確定の先頭は 2 段目")
     XCTAssertGreaterThan(
-      rows.segment(containing: NSMaxRange(marked) - 1, line: 0), segment, "前提: 未確定は段をまたぐ")
-    let next = try XCTUnwrap(rows.wrap(ofLine: 0)).start(of: segment + 1)
+      rows.segment(ofColumn: NSMaxRange(marked) - 1, line: 0), segment, "前提: 未確定は段をまたぐ")
+    let next = try XCTUnwrap(rows.wrap(ofLine: 0)).column(ofSegment: segment + 1)
     func rect(_ range: NSRange) -> (rect: NSRect, actual: NSRange) {
       var actual = NSRange(location: NSNotFound, length: 0)
       let screen = client.firstRect(forCharacterRange: range, actualRange: &actual)
@@ -114,12 +114,13 @@ extension SurfaceWrapTests {
     let wrap = try wrap(opened)
     opened.surface.selectedRange = NSRange(location: 2, length: 0)
     opened.surface.editor.perform(.move(.end, extending: false))
-    XCTAssertEqual(opened.surface.caretLocation, wrap.start(of: 1), "前提: 段の終わり（付き）")
+    XCTAssertEqual(opened.surface.caretLocation, wrap.column(ofSegment: 1), "前提: 段の終わり（付き）")
     let client = opened.surface.placed.view
     let caret = client.convert(
       window.convertFromScreen(
         client.firstRect(
-          forCharacterRange: NSRange(location: wrap.start(of: 1), length: 0), actualRange: nil)),
+          forCharacterRange: NSRange(location: wrap.column(ofSegment: 1), length: 0),
+          actualRange: nil)),
       from: nil)
     let first = point(opened, row: 0, column: 0)
     XCTAssertEqual(caret.midY, first.y, accuracy: 0.5, "1 段目")
@@ -137,7 +138,7 @@ extension SurfaceWrapTests {
       (opened.document.text.substring(
         NSRange(location: 0, length: opened.document.text.lineEnd(0))) as NSString).range(
         of: "w555")
-    let segment = rows.segment(containing: target.location, line: 0)
+    let segment = rows.segment(ofColumn: target.location, line: 0)
     let viewport = opened.surface.viewport
     XCTAssertGreaterThan(
       CGFloat(segment), CGFloat(viewport.top.offset) + viewport.visibleLines, "前提: 画面の下の外")
@@ -154,7 +155,7 @@ extension SurfaceWrapTests {
     let opened = try opened(words)
     let wrap = try wrap(opened)
     let editor = opened.surface.editor
-    let end = wrap.start(of: 1)
+    let end = wrap.column(ofSegment: 1)
     let last = point(opened, row: 0, column: CGFloat(end - 1) + 0.5)
     opened.surface.selectedRange = NSRange(location: 0, length: end)
     try mouse(opened, .leftMouseDown, at: last)
@@ -181,7 +182,7 @@ extension SurfaceWrapTests {
       x: surface.surfaceLayout.text.maxX - 2, y: point(opened, row: bottom, column: 0).y)
     try mouse(opened, .leftMouseDown, at: at)
     try mouse(opened, .leftMouseUp, at: at)
-    XCTAssertEqual(surface.caretLocation, try wrap(opened).start(of: bottom + 1))
+    XCTAssertEqual(surface.caretLocation, try wrap(opened).column(ofSegment: bottom + 1))
     XCTAssertTrue(surface.editor.state.cursors.primary.upstream)
     XCTAssertEqual(surface.scrollPosition, before, "スクロールしない")
   }
@@ -202,7 +203,7 @@ extension SurfaceWrapTests {
     let top = surface.viewport.top
     XCTAssertEqual(top.line, 0)
     XCTAssertGreaterThan(top.offset, 0, "前提: 続きの段が上端")
-    XCTAssertEqual(surface.selectedRange.location, wrap.start(of: top.offset), "上端の段の頭")
+    XCTAssertEqual(surface.selectedRange.location, wrap.column(ofSegment: top.offset), "上端の段の頭")
     try mouse(opened, .leftMouseUp, at: CGPoint(x: 100, y: 1))
   }
 
@@ -229,7 +230,7 @@ extension SurfaceWrapTests {
     let end = NSMaxRange(surface.selectedRange)
     XCTAssertLessThan(end, opened.document.text.length, "文書の末尾まで伸ばさない")
     XCTAssertLessThan(
-      CGFloat(surface.rows.segment(containing: end - opened.document.text.lineStart(30), line: 30)),
+      CGFloat(surface.rows.segment(ofColumn: end - opened.document.text.lineStart(30), line: 30)),
       CGFloat(viewport.top.offset) + viewport.visibleLines, "見えている段まで")
     try mouse(opened, .leftMouseUp, at: below)
   }
@@ -242,12 +243,13 @@ extension SurfaceWrapTests {
       indent + (0..<30).map { "w\($0)" }.joined(separator: " ") + " " + url + " tail\n")
     let wrap = try wrap(opened)
     let location = (text(opened.document) as NSString).range(of: url).location
-    let segment = opened.surface.rows.segment(containing: location, line: 0)
+    let segment = opened.surface.rows.segment(ofColumn: location, line: 0)
     XCTAssertGreaterThan(segment, 0, "前提: URL は続きの段")
     XCTAssertEqual(
-      opened.surface.rows.segment(containing: location + url.utf16.count - 1, line: 0), segment,
+      opened.surface.rows.segment(ofColumn: location + url.utf16.count - 1, line: 0), segment,
       "前提: URL は 1 つの段に収まる")
-    let column = CGFloat(indent.count + location + url.utf16.count - 1 - wrap.start(of: segment))
+    let column = CGFloat(
+      indent.count + location + url.utf16.count - 1 - wrap.column(ofSegment: segment))
     XCTAssertEqual(
       opened.surface.link(at: point(opened, row: segment, column: column))?.raw, url)
   }

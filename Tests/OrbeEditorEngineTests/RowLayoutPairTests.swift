@@ -39,8 +39,8 @@ final class RowLayoutPairTests: XCTestCase {
     segments == 1
       ? nil
       : WrappedLine(
-        starts: (1..<segments).map { Int32($0 * 10) }, indent: 0,
-        ends: (1..<segments).map { Int32($0 * 10) })
+        starts: (1..<segments).map { ShownOffset($0 * 10) }, indent: 0,
+        ends: (1..<segments).map { ShownOffset($0 * 10) })
   }
 
   private func layout(_ sample: Sample) -> RowLayout {

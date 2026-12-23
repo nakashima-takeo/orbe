@@ -73,7 +73,8 @@ extension MetalTextSurface {
     rows.setWrapping(
       RowLayout.Wrapping(
         width: width, tabWidth: tabWidth, version: content.version,
-        lines: LineWraps(lines: LineWrap.wrap(rows: 0..<text.lineCount, in: text, metrics)),
+        lines: LineWraps(
+          lines: rows.insertedCharacters.wrap(0..<text.lineCount, in: text, metrics)),
         inserted: LineWraps(
           lines: insertedWraps(rows.insertedSources, width: width, tabWidth: tabWidth))))
     return before
@@ -85,8 +86,9 @@ extension MetalTextSurface {
     guard let width = rows.wrapping?.width, let tabWidth = rows.wrapping?.tabWidth else { return }
     let text = content.text
     let metrics = wrapMetrics(width: width, tabWidth: tabWidth)
+    let characters = rows.insertedCharacters
     rows.rewrap(unwrapped, version: content.version) {
-      LineWrap.wrap(rows: $0, in: text, metrics, resuming: $1)
+      characters.wrap($0, in: text, metrics, resuming: $1)
     }
   }
 
@@ -139,6 +141,7 @@ extension MetalTextSurface {
     guard !refs.isEmpty else { return [] }
     guard !inserted.isEmpty else { return Array(repeating: nil, count: refs.count) }
     var metrics: LineWrap.Metrics?
+    let characters = rows.insertedCharacters
     for sourceIndex in inserted.indices {
       guard refs.contains(where: { $0?.source == sourceIndex }) else { continue }
       let content = inserted[sourceIndex].content
@@ -157,7 +160,7 @@ extension MetalTextSurface {
           return created
         }()
       Self.fillSourceWraps(refs, source: sourceIndex, memo: &memo!) {
-        LineWrap.wrap(rows: $0, in: content.text, resolved)
+        characters.wrap($0, of: sourceIndex, in: content.text, resolved)
       }
       inserted[sourceIndex].wraps = memo
     }
@@ -258,8 +261,9 @@ struct InsertedSource {
 
 /// 差し込んだ行が指す出どころの行ごとの折り返しの覚え（main だけが持つ）——出どころ（同一性）と、折り返しの幅・
 /// タブの刻みに対して計算したもの。出どころの写しの本文は、出どころが同じ間は変わらない（→ `SurfaceRowSource`）ので、
-/// 鍵が同じ間は、行の折り返しも変わらない。指さなくなった行の分も、鍵が変わるまで持つ。出どころの行の番号で引く列で
-/// 持つ（行の数だけ引いて足すので、表を引くより軽い。量は出どころの行の数で抑えられる）。
+/// 鍵が同じ間は、行の折り返しも変わらない——行の中へ差し込む字が変わった行だけは、覚えを捨てる（→ `forget`）。指さなくなった
+/// 行の分も、鍵が変わるまで持つ。出どころの行の番号で引く列で持つ（行の数だけ引いて足すので、表を引くより軽い。量は出どころの
+/// 行の数で抑えられる）。
 struct SourceWraps {
   /// 出どころ（弱く持つ——出どころが無くなれば、鍵は合わない）。
   weak var source: AnyObject?
@@ -269,6 +273,8 @@ struct SourceWraps {
   /// 折り返した行（`wrapped` の番号）。
   private(set) var slots: ContiguousArray<Int32>
   private(set) var wrapped: [WrappedLine] = []
+  /// `wrapped` のうち、捨てた行の分の番号。
+  private var vacant: [Int32] = []
 
   static let unknown: Int32 = -2
   static let pending: Int32 = -1
@@ -299,6 +305,14 @@ struct SourceWraps {
     return slot >= 0 && slot != Self.plain ? wrapped[Int(slot)] : nil
   }
 
+  /// 出どころの行 `rows` の覚えを捨てる。
+  mutating func forget(_ rows: [Int]) {
+    for row in rows where row < slots.count {
+      if slots[row] >= 0, slots[row] != Self.plain { vacant.append(slots[row]) }
+      slots[row] = Self.unknown
+    }
+  }
+
   /// 出どころの行の区間 `rows` の折り返し `lines`（1 段の行は nil）を覚える。
   mutating func remember(_ rows: Range<Int>, _ lines: [WrappedLine?]) {
     for (row, line) in zip(rows, lines) {
@@ -306,8 +320,13 @@ struct SourceWraps {
         slots[row] = Self.plain
         continue
       }
-      slots[row] = Int32(wrapped.count)
-      wrapped.append(line)
+      if let slot = vacant.popLast() {
+        slots[row] = slot
+        wrapped[Int(slot)] = line
+      } else {
+        slots[row] = Int32(wrapped.count)
+        wrapped.append(line)
+      }
     }
   }
 }

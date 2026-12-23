@@ -62,7 +62,7 @@ extension MetalTextSurface {
 }
 
 /// 並びの契約に背くところ（→ `MetalTextSurface.zones(validating:lineCount:sourceLines:rowBands:)`・
-/// `MetalTextSurface.validate(_:lineCount:sourceLines:styles:)`）。
+/// 字の範囲と、行の中へ差し込む字の `MetalTextSurface.validate`）。
 enum RowsViolation: Error, Equatable {
   case boundaries
   case spans
@@ -73,6 +73,10 @@ enum RowsViolation: Error, Equatable {
   case characterRows
   case characterColumns
   case characterStyles
+  case insertedCharacterRows
+  case insertedCharacterSources
+  case insertedCharacterColumns
+  case insertedCharacterStyles
 
   var message: String {
     switch self {
@@ -85,6 +89,10 @@ enum RowsViolation: Error, Equatable {
     case .characterRows: "字の範囲の行は重ならない昇順で、文書か出どころの写しの行の範囲（0..<行数）に収める"
     case .characterColumns: "行の中の字の範囲は交わらない昇順に並べる"
     case .characterStyles: "字の範囲の見え方の番号は表示の構成の characterStyles の範囲に収める"
+    case .insertedCharacterRows: "行の中へ差し込む字の行は重ならない昇順で、文書か出どころの写しの行の範囲（0..<行数）に収める"
+    case .insertedCharacterSources: "行の中へ差し込む字を取る行は、出どころの写しの行の範囲（0..<行数）に収める"
+    case .insertedCharacterColumns: "行の中の付き先は交わらず始まりの重ならない昇順に、字を取る範囲は交わらない昇順に並べる"
+    case .insertedCharacterStyles: "行の中へ差し込む字の見え方の番号は表示の構成の characterStyles の範囲に収める"
     }
   }
 }

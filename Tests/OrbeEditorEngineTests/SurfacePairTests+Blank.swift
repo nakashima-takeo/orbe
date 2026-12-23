@@ -111,7 +111,7 @@ extension SurfacePairTests {
       }
     }
     right.flush()
-    let segment = try XCTUnwrap(left.rows.wrap(ofLine: 5)).segment(containing: head)
+    let segment = try XCTUnwrap(left.rows.wrap(ofLine: 5)).segment(at: head)
     XCTAssertGreaterThan(segment, 6, "前提: 狭くなって、読んでいた字の段が下がった")
     XCTAssertEqual(left.viewport.top, RowPosition(line: 5, offset: segment))
     XCTAssertEqual(right.viewport.top, RowPosition(line: 5, offset: segment))

@@ -130,82 +130,6 @@ struct CaretOverlays {
   }
 }
 
-/// 1 行（折り返した行では 1 段）に重ねるもの。キャレットと落とす位置は行（段）の中の位置。
-struct RowOverlays {
-  /// 行（段）の中身の区間（改行と行末の `\r` を除く）。選択か変換中の文字が掛かる行だけ。
-  var content: NSRange?
-  var selections: [NSRange]
-  var carets: [Int]
-  /// キャレットのうち付きのあるもの（段の境なら上の段の終わりに描く。昇順）。
-  var upstream: [Int] = []
-  /// 行に掛かる未確定の範囲と、その見た目（文節の範囲は未確定の先頭から）。
-  let marked: [NSRange]
-  let appearance: MarkedAppearance
-  var drop: Int?
-  /// 改行を含む選択を右端から伸ばすか（行の最後の段だけ）。
-  var extendsLineEnd = true
-
-  /// 位置と x の対応（組版の `CaretMap`）が要るか。
-  var needsCarets: Bool {
-    !selections.isEmpty || !carets.isEmpty || !marked.isEmpty || drop != nil
-  }
-
-  /// 折り返した行の段——段の始まり `base` から、次の段の始まり `end`（最後の段なら nil）まで。選択は段に掛かるものだけに
-  /// 切り（最後の段は改行を含む選択も）、キャレットは段の区間に掛かるものだけを引いて、段の境なら付きのある方を上の段の
-  /// 終わりに、ほかを下の段の頭に置き、位置は段の頭から数え直す——1 行に多くの選択とキャレットがあっても、段ごとに行の
-  /// 全部をなめない。
-  func segment(base: Int, end: Int?) -> RowOverlays {
-    guard base > 0 || end != nil else { return self }
-    var result = self
-    if let content {
-      result.selections = Array(
-        Highlights.slice(
-          selections, (content.location + base)..<(end.map { content.location + $0 } ?? Int.max)))
-    }
-    result.content = content.map { content in
-      let upper = min(end ?? content.length, content.length)
-      return NSRange(location: content.location + base, length: max(0, upper - base))
-    }
-    let window = base...(end ?? Int.max)
-    let near = Self.slice(carets, window)
-    let raised = Self.slice(upstream, window)
-    let holds = { (column: Int, upstream: Bool) -> Bool in
-      guard column >= base, !(column == base && base > 0 && upstream) else { return false }
-      guard let end else { return true }
-      return column < end || (column == end && upstream)
-    }
-    result.carets = near.filter { holds($0, Self.contains(raised, $0)) }.map { $0 - base }
-    result.upstream = raised.filter { holds($0, true) }.map { $0 - base }
-    result.drop = drop.flatMap { holds($0, false) ? $0 - base : nil }
-    result.extendsLineEnd = end == nil
-    return result
-  }
-
-  /// 昇順の列 `items` のうち、`window` の中の値（二分探索）。
-  private static func slice(_ items: [Int], _ window: ClosedRange<Int>) -> ArraySlice<Int> {
-    var low = 0
-    var high = items.count
-    while low < high {
-      let mid = (low + high) / 2
-      if items[mid] < window.lowerBound { low = mid + 1 } else { high = mid }
-    }
-    var end = low
-    while end < items.count, items[end] <= window.upperBound { end += 1 }
-    return items[low..<end]
-  }
-
-  /// 昇順の列 `items` が `value` を持つか（二分探索）。
-  private static func contains(_ items: ArraySlice<Int>, _ value: Int) -> Bool {
-    var low = items.startIndex
-    var high = items.endIndex
-    while low < high {
-      let mid = (low + high) / 2
-      if items[mid] < value { low = mid + 1 } else { high = mid }
-    }
-    return low < items.endIndex && items[low] == value
-  }
-}
-
 /// 行に重ねるものを描く筆——場ごとの行頭の x と行の寸法、色。本文と入力欄が同じ描き方を使う。
 struct OverlayPen {
   /// 行頭の x（px）。
@@ -243,36 +167,24 @@ struct OverlayShapes {
 /// 選択の地とキャレット。どちらの x も、字を描いた行の組版の位置と x の対応（`CaretMap`）から引くので、描いた字と食い違わ
 /// ない。
 extension OverlayShapes {
-  /// 行に重ねるものを積む。
+  /// 段に重ねるものを積む。
   mutating func draw(
-    _ overlay: RowOverlays, _ line: LaidOutLine, rowTop: Double, _ pen: OverlayPen
+    _ overlay: SegmentOverlays, _ line: LaidOutLine, rowTop: Double, _ pen: OverlayPen
   ) {
-    if let content = overlay.content {
-      for selection in overlay.selections {
-        drawSelection(
-          selection, line, content: content, rowTop: rowTop, extendsLineEnd: overlay.extendsLineEnd,
-          pen)
-      }
-      for range in overlay.marked {
-        drawMarked((range, overlay.appearance), line, content: content, rowTop: rowTop, pen)
-      }
-    }
-    for column in overlay.carets { drawCaret(at: column, line, rowTop: rowTop, pen) }
-    if let column = overlay.drop { drawDropIndicator(at: column, line, rowTop: rowTop, pen) }
+    for selection in overlay.selections { drawSelection(selection, line, rowTop: rowTop, pen) }
+    for marked in overlay.marked { drawMarked(marked, line, rowTop: rowTop, pen) }
+    for offset in overlay.carets { drawCaret(at: offset, line, rowTop: rowTop, pen) }
+    if let offset = overlay.drop { drawDropIndicator(at: offset, line, rowTop: rowTop, pen) }
   }
 
-  /// 選択と行の交わりを行の高さいっぱいの矩形で塗る。`content` は行（段）の中身の区間（改行と行末の `\r` を除く）。右から
-  /// 左の字を挟めば、論理の選択を見た目の区間ごとに分けて塗る。選択が行の改行を含めば、`extendsLineEnd`（行の最後の段）
-  /// なら行の右端から半角 1 字ぶん伸ばす。
+  /// 選択の字を行の高さいっぱいの矩形で塗る。右から左の字を挟めば、論理の選択を見た目の区間ごとに分けて塗る。選択が行の改行を
+  /// 含めば、行の右端から半角 1 字ぶん伸ばす。
   mutating func drawSelection(
-    _ selection: NSRange, _ line: LaidOutLine, content: NSRange, rowTop: Double,
-    extendsLineEnd: Bool = true, _ pen: OverlayPen
+    _ selection: SegmentOverlays.Selection, _ line: LaidOutLine, rowTop: Double, _ pen: OverlayPen
   ) {
     guard let carets = line.carets else { return }
-    let from = selection.location - content.location
-    let to = NSMaxRange(selection) - content.location
-    var segments = carets.segments(from: from, to: min(to, content.length))
-    if to > content.length, extendsLineEnd {
+    var segments = selection.ranges.flatMap(carets.segments)
+    if selection.extendsLineEnd {
       segments.append(line.width...(line.width + CGFloat(pen.cell)))
     }
     let bottom = rowTop + pen.lineHeight.rounded()
@@ -304,10 +216,12 @@ extension OverlayShapes {
   }
 
   /// キャレット——見え方の幅と高さで、行の中で縦に中央へ置き、x は装置の画素に揃える。
-  mutating func drawCaret(at column: Int, _ line: LaidOutLine, rowTop: Double, _ pen: OverlayPen) {
+  mutating func drawCaret(
+    at offset: ShownOffset, _ line: LaidOutLine, rowTop: Double, _ pen: OverlayPen
+  ) {
     guard let carets = line.carets else { return }
     let size = pen.caretSize
-    let x = (pen.originX + Double(carets.x(column)) * pen.scale).rounded()
+    let x = (pen.originX + Double(carets.x(at: offset)) * pen.scale).rounded()
     let width = max(1, (Double(size.width) * pen.scale).rounded())
     let height = (Double(size.height) * pen.scale).rounded()
     let top = (rowTop + (pen.lineHeight - height) / 2).rounded()
@@ -323,16 +237,14 @@ extension OverlayShapes {
   /// 変換中の文字を行に描く。文節ごとに角の丸い下線（IME が選んでいる文節は本文の色、他は灰色。太さは同じで、文節の境を
   /// 少し空ける）。属性の無い文字列は既定の未確定の地で塗る。IME が下線や地の色を指定したら従う。
   mutating func drawMarked(
-    _ marked: (range: NSRange, appearance: MarkedAppearance), _ line: LaidOutLine,
-    content: NSRange, rowTop: Double, _ pen: OverlayPen
+    _ marked: SegmentOverlays.Marked, _ line: LaidOutLine, rowTop: Double, _ pen: OverlayPen
   ) {
-    let (range, appearance) = marked
     guard let carets = line.carets else { return }
     let scale = pen.scale
     let baseline = rowTop + pen.baseline
     let bottom = rowTop + pen.lineHeight.rounded()
-    if appearance.filled {
-      for (x0, x1) in Self.extents(range, carets, content, pen) {
+    if marked.filled {
+      for (x0, x1) in Self.extents(marked.ranges, carets, pen) {
         under.append(
           ShapeInstance(
             rect: SIMD4(Float(x0), Float(rowTop), Float(x1 - x0), Float(bottom - rowTop)),
@@ -342,12 +254,10 @@ extension OverlayShapes {
     let thickness = max(1, (1.5 * scale).rounded())
     let inset = scale.rounded()
     let top = (baseline + 1.5 * scale).rounded()
-    for clause in appearance.clauses {
+    for (ranges, clause) in marked.clauses {
       let ink =
         clause.underline ?? (clause.active ? pen.activeClause : pen.markedUnderline).packed
-      let clauseRange = NSRange(
-        location: range.location + clause.range.location, length: clause.range.length)
-      for (x0, x1) in Self.extents(clauseRange, carets, content, pen) {
+      for (x0, x1) in Self.extents(ranges, carets, pen) {
         if let background = clause.background {
           under.append(
             ShapeInstance(
@@ -364,14 +274,11 @@ extension OverlayShapes {
     }
   }
 
-  /// 範囲と行の交わりの見た目の区間の左右の端（px。右から左の字を挟めば複数）。
+  /// 段の中の区間の列の、見た目の区間の左右の端（px。右から左の字を挟めば、1 つの区間が複数に分かれる）。
   private static func extents(
-    _ range: NSRange, _ carets: CaretMap, _ content: NSRange, _ pen: OverlayPen
+    _ ranges: [Range<ShownOffset>], _ carets: CaretMap, _ pen: OverlayPen
   ) -> [(Double, Double)] {
-    let from = max(range.location, content.location) - content.location
-    let to = min(NSMaxRange(range), NSMaxRange(content)) - content.location
-    guard to > from else { return [] }
-    return carets.segments(from: from, to: to).map {
+    ranges.flatMap(carets.segments).map {
       (
         (pen.originX + Double($0.lowerBound) * pen.scale).rounded(),
         (pen.originX + Double($0.upperBound) * pen.scale).rounded()
@@ -381,11 +288,11 @@ extension OverlayShapes {
 
   /// 落とす位置の印——その位置に 2pt 幅の点線（VS Code の `dnd-target`）。色はキャレットの色。
   mutating func drawDropIndicator(
-    at column: Int, _ line: LaidOutLine, rowTop: Double, _ pen: OverlayPen
+    at offset: ShownOffset, _ line: LaidOutLine, rowTop: Double, _ pen: OverlayPen
   ) {
     guard let carets = line.carets else { return }
     let dot = max(1, (2 * pen.scale).rounded())
-    let x = (pen.originX + Double(carets.x(column)) * pen.scale).rounded() - dot / 2
+    let x = (pen.originX + Double(carets.x(at: offset)) * pen.scale).rounded() - dot / 2
     var y = rowTop
     while y < rowTop + pen.lineHeight {
       over.append(

@@ -288,7 +288,7 @@ private struct MinimapRows {
     guard let segment = RowLayout.textSegment(found.offset, in: wrap) else {
       return found.line + 1 < text.lineCount ? text.lineStart(found.line + 1) : text.length
     }
-    return text.lineStart(found.line) + (wrap?.start(of: segment) ?? 0)
+    return text.lineStart(found.line) + layout.columns(ofSegment: segment, line: found.line).head
   }
 
   /// オフセット `offset` を含むミニマップの段（折り返さない面は `TextRope.row(containing:)` と同じ答え）。
@@ -298,7 +298,7 @@ private struct MinimapRows {
     else {
       let line = text.row(containing: offset)
       return layout.height(before: line)
-        + layout.segment(containing: offset - text.lineStart(line), line: line)
+        + layout.segment(ofColumn: offset - text.lineStart(line), line: line)
     }
     var chunk = 0
     var high = chunks.count - 1

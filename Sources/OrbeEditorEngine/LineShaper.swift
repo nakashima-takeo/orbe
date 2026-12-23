@@ -3,14 +3,14 @@ import Foundation
 import OrbeEditorCore
 
 /// 1 行を組んだ結果——run ごとのフォント・グリフ・位置（pt、行頭の基線から。y は上が正で、結合文字の記号などだけが
-/// 0 でない）・元の行の UTF-16 の位置（色を引くため）と、行の幅、上限で打ち切って描かない UTF-16 の単位の数、組んだ行。
+/// 0 でない）・組んだ列（行か段）の中の位置と、行の幅、上限で打ち切って描かない UTF-16 の単位の数、組んだ行。
 struct ShapedLine {
   struct Run {
     let font: CTFont
     let glyphs: [CGGlyph]
     let xs: [CGFloat]
     let ys: [CGFloat]
-    let offsets: [Int]
+    let offsets: [ShownOffset]
   }
 
   let runs: [Run]
@@ -33,25 +33,43 @@ struct ShapedLine {
 
 /// 行の組版の規則（純関数）。描画スレッドと、横の位置が要る main の操作が同じ規則を使う。
 ///
-/// 行は文書の行（`\n` で割った行）の中身で、見せ方は VS Code の既定（`renderControlCharacters`）と同じ——行末の `\r` は
+/// 組むのは行の中身（→ `Source`）で、見せ方は VS Code の既定（`renderControlCharacters`）と同じ——行末の `\r` は
 /// 描かない、C0 の制御文字は U+2400 台の記号、DEL は U+2421、U+2028・U+2029・U+0085・U+FEFF は U+FFFD、方向を変える
 /// 書式文字（U+202A〜202E・U+2066〜2069・U+200E・U+200F・U+061C）は `[U+202E]` の形の箱で見せる（字の並びを変えない）。
 /// タブは次のタブ位置まで空ける。置き換えは 1 単位を 1 単位にする（箱もタブと同じく 1 単位が何桁かの幅を持つ）ので、
-/// 描く字の位置は元の行の位置と同じ。行は常に左から右の段落として並べる（右から左の字で始まる行でも。VS Code と
+/// 描く字の位置は元（`Source`）の位置と同じ。行は常に左から右の段落として並べる（右から左の字で始まる行でも。VS Code と
 /// 同じ）。1 行で描くのは `limit` 単位まで（書記素の境で切る）で、残りは描かない。
 enum LineShaper {
   static let limit = 10_000
   /// 描きうる先頭として読む単位の数（書記素の境を探すために、上限より余分に読む）。
   static let headLimit = limit + Grapheme.reach
 
-  /// 行の中身のうち描きうる先頭（上限と余分まで）と、行の長さ（行末の改行と `\r` を除く）。長い行でも読むのは先頭だけ。
+  /// 描く字の列の元——行の中身（行の中へ差し込む字を継ぎ足したもの）のうち描きうる先頭（上限と余分まで）と、行の長さ（行末の
+  /// 改行と `\r` を除く）と、文書の列との対応。長い行でも読むのは先頭だけ。
   struct Source: Hashable {
     var head: ContiguousArray<UInt16>
     var length: Int
+    var map = ShownMap.identity
+
+    /// 行の中身の終わり（打ち切って描かない部分を含む）。
+    var end: ShownOffset { ShownOffset(length) }
+
+    /// 行の中へ字を差し込んだ行の、差し込む前の中身の描きうる先頭（差し込みの無い行では nil）。
+    var original: ContiguousArray<UInt16>?
+    /// 差し込んだ字のうち、空白の点を出す並び（昇順）。字を取った行で決める（→ `PlacedInsertedCharacters.source`）。
+    var insertedWhitespace: [Range<ShownOffset>] = []
+
+    /// 描きうる先頭の、本文の字（差し込んだ字を除いたもの）。
+    var body: ContiguousArray<UInt16> { original ?? head }
+
+    /// 列の添字の区間 `range` の位置。
+    func offsets(_ range: Range<Int>) -> Range<ShownOffset> {
+      ShownOffset(range.lowerBound)..<ShownOffset(range.upperBound)
+    }
   }
 
-  /// 文書の行 `row` の中身と行頭のオフセット。
-  static func source(row: Int, in text: TextRope) -> (source: Source, start: Int) {
+  /// 入力欄の文の行 `row` の中身と行頭のオフセット（文書の行は `RowLayout.source`）。
+  static func source(fieldRow row: Int, in text: TextRope) -> (source: Source, start: Int) {
     let start = text.lineStart(row)
     let next = row + 1 < text.lineCount ? text.lineStart(row + 1) : nil
     return (source(start: start, next: next, in: text), start)
@@ -63,8 +81,8 @@ enum LineShaper {
     return Source(head: ContiguousArray(units.prefix(headLimit)), length: units.count)
   }
 
-  /// 行頭 `start` から次の行頭 `next`（最後の行なら nil）までの行の中身。読むのは描きうる先頭と、それより長い行だけ
-  /// 行末の 1 単位（`\r` か）。
+  /// 行頭 `start` から次の行頭 `next`（最後の行なら nil）までの行の中身（差し込みを含まない）。読むのは描きうる先頭と、
+  /// それより長い行だけ行末の 1 単位（`\r` か）。
   static func source(start: Int, next: Int?, in text: TextRope) -> Source {
     let end = next.map { $0 - 1 } ?? text.length
     var head = text.units(in: NSRange(location: start, length: min(end - start, headLimit + 1)))
@@ -90,9 +108,13 @@ enum LineShaper {
     var omitted: Int
     var boxes: [Box]
 
+    /// 描く単位の列の終わり。
+    var end: ShownOffset { ShownOffset(units.count) }
+
     /// 描く単位の区間 `range` の段——区間の単位と、区間の中の箱（位置は区間の頭から）。打ち切った単位の数は、行の最後の段
     /// （`last`）だけが持つ。
-    func segment(_ range: Range<Int>, last: Bool) -> Displayed {
+    func segment(_ range: Range<ShownOffset>, last: Bool) -> Displayed {
+      let range = range.lowerBound.index..<range.upperBound.index
       guard range != 0..<units.count || !last else { return self }
       let first = boxes.firstBox(atOrAfter: range.lowerBound)
       let end = boxes.firstBox(atOrAfter: range.upperBound)
@@ -313,7 +335,8 @@ extension ShapedLine {
             runs.append(
               Run(
                 font: label.font, glyphs: label.glyphs, xs: label.xs.map { $0 + position.x },
-                ys: label.ys, offsets: Array(repeating: index, count: label.glyphs.count)))
+                ys: label.ys,
+                offsets: Array(repeating: ShownOffset(index), count: label.glyphs.count)))
           }
         }
         continue
@@ -321,12 +344,12 @@ extension ShapedLine {
       runs.append(
         Run(
           font: runFont, glyphs: glyphs, xs: positions.map(\.x), ys: positions.map(\.y),
-          offsets: indices))
+          offsets: indices.map(ShownOffset.init)))
     }
     let offsets = runs.lazy.flatMap(\.offsets)
     let ordered =
       offsets.count == CTLineGetStringRange(line).length
-      && zip(offsets, 0...).allSatisfy { $0 == $1 }
+      && zip(offsets, 0...).allSatisfy { $0.index == $1 }
     self.init(
       runs: runs, width: CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)), omitted: omitted,
       line: line, simple: ascii && ordered)
@@ -335,7 +358,7 @@ extension ShapedLine {
 
 extension ShapedLine {
   /// 字の元の位置と x の列（run をまたいで並べたもの。x は左から右へ増えていく）。
-  var stops: (offsets: [Int], xs: [CGFloat]) {
+  var stops: (offsets: [ShownOffset], xs: [CGFloat]) {
     (runs.flatMap(\.offsets), runs.flatMap(\.xs))
   }
 }

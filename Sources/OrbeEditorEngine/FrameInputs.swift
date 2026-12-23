@@ -239,6 +239,8 @@ struct FieldPalette: Equatable, Sendable {
 /// だけを持ち、打鍵のたびに行を組まない。`serial` が進むたびに 1 回だけ解く。
 struct HorizontalReveal: Equatable, Sendable {
   var range: NSRange
+  /// 空の区間の付き。
+  var upstream = false
   var serial: Int
 }
 

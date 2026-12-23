@@ -71,8 +71,8 @@ struct Highlights: Equatable, Sendable {
 /// 組版から引き、長い行は横に見えている字の区間に掛かる区間だけを描く。
 extension FrameBuilder {
   func drawHighlights(
-    _ row: RowInFrame, _ highlights: Highlights, rowTop: Double, window: ClosedRange<Int>?,
-    _ c: Context
+    _ row: RowInFrame, _ highlights: Highlights, rowTop: Double,
+    window: ClosedRange<ShownOffset>?, _ c: Context
   ) {
     let g = c.g
     let bottom = rowTop + g.lineHeight.rounded()
@@ -85,7 +85,10 @@ extension FrameBuilder {
           color: c.palette.currentFindLine.packed, radius: 0, kind: 0))
     }
     guard let window, let carets = row.laid.carets else { return }
-    let visible = (row.head + window.lowerBound)..<(row.head + window.upperBound + 1)
+    let documentOffset = { (offset: ShownOffset) in
+      row.start + row.map.column(at: offset.absolute(from: row.range.start))
+    }
+    let visible = documentOffset(window.lowerBound)..<(documentOffset(window.upperBound) + 1)
     let occurrence =
       c.focused ? c.palette.selectionOccurrence : c.palette.selectionOccurrenceInactive
     var layers: [([NSRange], FrameColor)] = [
@@ -95,10 +98,10 @@ extension FrameBuilder {
     layers.append((highlights.current, c.palette.currentFindMatch))
     for (ranges, ink) in layers {
       for range in Highlights.slice(ranges, visible) {
-        let from = max(range.location, row.head) - row.head
-        let to = min(NSMaxRange(range) - row.head, row.laid.length)
-        guard to > from else { continue }
-        Self.fill(from..<to, in: (carets, rowTop), ink, to: &highlightShapes, c)
+        let columns = (range.location - row.start)..<(NSMaxRange(range) - row.start)
+        for part in row.map.shown(ofColumns: columns, in: row.range) {
+          Self.fill(part, in: (carets, rowTop), ink, to: &highlightShapes, c)
+        }
       }
     }
   }

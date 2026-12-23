@@ -27,7 +27,7 @@ extension FrameBuilder {
       let numberFont = c.fonts.id(c.config.gutterFont)
       let laid = layRows(runs, source, text: content.text, cache: cache, c)
       var roles = content.roles.cursor(from: laid.first?.head ?? 0)
-      var hovered: (row: Int, link: NSRange?)?
+      var hovered: (row: Int, link: Range<Int>?)?
       for item in laid {
         let top = g.segmentTop(item.row, item.segment)
         let bottom = g.segmentTop(item.row, item.segment + 1)
@@ -70,10 +70,10 @@ extension FrameBuilder {
     drawActionGutter(source, lineCount: content.text.lineCount, c)
   }
 
-  /// 段 1 つの字の範囲の地・装備・⌘ を押したポインタの下の URL `link`（行の中の位置）の下線・重ねるもの・強調の地・字を、
+  /// 段 1 つの字の範囲の地・装備・⌘ を押したポインタの下の URL `link`（行の列）の下線・重ねるもの・強調の地・字を、
   /// 段の字下げの分だけ右に描く。
   private func drawSegment(
-    _ item: RowInFrame, link: NSRange?, _ source: Source, roles: inout RoleRuns.Cursor,
+    _ item: RowInFrame, link: Range<Int>?, _ source: Source, roles: inout RoleRuns.Cursor,
     _ c: Context
   ) {
     let top = c.g.segmentTop(item.row, item.segment)
@@ -84,7 +84,7 @@ extension FrameBuilder {
     if let link { drawLinkUnderline(item, link: link, rowTop: top, window: visible.offsets, line) }
     overlays.draw(item.overlay, item.laid, rowTop: top, line.pen)
     drawHighlights(item, source.material.highlights, rowTop: top, window: visible.offsets, line)
-    let place = SegmentPlace(start: item.head, top: top, characters: item.characters)
+    let place = SegmentPlace(start: item.start, top: top, characters: item.characters)
     let width = drawText(item.laid, at: place, visible, roles: &roles, line)
     if c.g.rows.wrapping == nil { longestLine = max(longestLine, width) }
   }
@@ -176,16 +176,30 @@ extension FrameBuilder {
         row + 1, rowTop: top, inset: c.gutter.otherInset, font: font, ink: override?.numberColor, c)
     }
     let text = InsertedText(
-      row: row, origin: origin,
-      characters: source.material.characters.spans(ofSource: inserted.source, line: row))
+      row: row, source: inserted.source, origin: origin,
+      characters: source.material.characters.spans(ofSource: inserted.source, line: row),
+      inserted: insertedInk(
+        g.rows.insertedCharacters.insertions(into: row, of: inserted.source), source))
     drawInsertedText(text, at: item, cache: cache, c)
   }
 
-  /// 差し込んだ行の字の元——出どころの写しの行と、その行の字の範囲。
+  /// 行へ差し込む字 `insertions` の見え方の元（差し込みが無ければ nil）。
+  private func insertedInk(_ insertions: LineInsertions?, _ source: Source) -> InsertedInk? {
+    guard let insertions,
+      source.material.rowSourceContents.indices.contains(insertions.source)
+    else { return nil }
+    let origin = source.material.rowSourceContents[insertions.source]
+    return InsertedInk(
+      spans: insertions.spans, roles: origin.roles, start: origin.text.lineStart(insertions.line))
+  }
+
+  /// 差し込んだ行の字の元——出どころの写しの行と、その行の字の範囲と、その行へ差し込む字。
   private struct InsertedText {
     let row: Int
+    let source: Int
     let origin: SurfaceContent
     let characters: ArraySlice<SurfaceCharacters.Span>
+    let inserted: InsertedInk?
   }
 
   /// 塊 `item.block` の `item.line` 行目の差し込んだ行の字 `text` と、字の範囲の地と空白の点を、見えている段ごとに置く（続きの
@@ -194,16 +208,20 @@ extension FrameBuilder {
     _ text: InsertedText, at item: (block: Int, line: Int), cache: LineLayoutCache, _ c: Context
   ) {
     let g = c.g
-    let (lineSource, start) = LineShaper.source(row: text.row, in: text.origin.text)
-    let needsCarets = !text.characters.isEmpty
+    let (lineSource, start) = g.rows.insertedCharacters.source(
+      line: text.row, of: text.source, in: text.origin.text)
+    let needsCarets = !text.characters.isEmpty || text.inserted != nil
+    let characters = { (range: SegmentRange) in
+      SegmentCharacters(
+        spans: text.characters, inserted: text.inserted, range: range, map: lineSource.map)
+    }
     guard let wrap = g.rows.wrap(ofInserted: item.line, inBlock: item.block) else {
       let top = g.insertedTop(block: item.block, line: item.line)
       guard top + g.lineHeight > g.top else { return }
       let laid = cache.line(
         lineSource, tabColumns: c.tabColumns, config: c.config, fonts: c.fonts,
         carets: needsCarets)
-      let place = SegmentPlace(
-        start: start, top: top, characters: SegmentCharacters(spans: text.characters, base: 0))
+      let place = SegmentPlace(start: start, top: top, characters: characters(.whole))
       let width = drawInserted(laid, at: place, text.origin, c)
       if g.rows.wrapping == nil { longestLine = max(longestLine, width) }
       return
@@ -213,17 +231,14 @@ extension FrameBuilder {
       let top = g.insertedTop(block: item.block, line: item.line, segment: segment)
       if top >= g.height { break }
       guard top + g.lineHeight > g.top else { continue }
-      let base = wrap.start(of: segment)
-      let last = segment + 1 == wrap.segments
-      let units = base..<(last ? shown.units.count : wrap.start(of: segment + 1))
+      let range = SegmentRange(segment, of: wrap)
+      let units = range.units(in: shown)
       let piece = decor.segment(units)
       var laid = cache.line(
-        shown.segment(units, last: last), tabColumns: c.tabColumns, config: c.config,
+        shown.segment(units, last: range.end == nil), tabColumns: c.tabColumns, config: c.config,
         fonts: c.fonts, carets: needsCarets || piece.needsCarets)
       laid.decor = piece
-      let place = SegmentPlace(
-        start: start + base, top: top,
-        characters: SegmentCharacters(spans: text.characters, base: base))
+      let place = SegmentPlace(start: start, top: top, characters: characters(range))
       _ = drawInserted(laid, at: place, text.origin, c.indented(segment > 0 ? wrap.indent : 0))
     }
   }
@@ -240,7 +255,7 @@ extension FrameBuilder {
     return drawText(laid, at: place, visible, roles: &roles, c)
   }
 
-  /// 字を置く段（折り返さない行なら行全体）——役割の並びの座標で表した頭のオフセットと、上端の y と、段に掛かる字の範囲。
+  /// 字を置く段（折り返さない行なら行全体）——役割の並びの座標で表した行頭のオフセットと、上端の y と、段の字の見え方。
   struct SegmentPlace {
     let start: Int
     let top: Double
@@ -254,20 +269,18 @@ extension FrameBuilder {
     roles: inout RoleRuns.Cursor, _ c: Context
   ) -> CGFloat {
     let g = c.g
-    let start = segment.start
+    let characters = segment.characters
     let baseline = segment.top + c.pen.baseline
     let originX = c.originX
     if visible.offsets != nil {
-      var run = 0..<0
+      var run: Range<ShownOffset> = 0..<0
       var ink = c.palette.text
       for i in visible.glyphs {
-        let offset = Int(line.offsets[i])
+        let offset = line.offsets[i]
         if !run.contains(offset) {
-          let (role, range) = roles.run(at: start + offset)
-          let characters = segment.characters.run(at: offset)
-          run = characters.range.clamped(
-            to: (range.lowerBound - start)..<(range.upperBound - start))
-          ink = c.palette.ink(role, characters: characters.style)
+          let found = characters.run(at: offset, roles: &roles, start: segment.start)
+          run = found.range
+          ink = c.palette.ink(found.role, characters: found.style)
         }
         let x = originX + Double(line.xs[i]) * g.scale
         let y = line.ys.isEmpty ? baseline : baseline - Double(line.ys[i]) * g.scale
@@ -301,18 +314,20 @@ extension FrameBuilder {
     /// 行頭と次の行頭のオフセット。
     let start: Int
     let end: Int
-    /// 行の中の段と、段の始まり（行頭からの描く単位）・字下げ（pt）。
+    /// 行の中の段と、段の字下げ（pt）。
     let segment: Int
-    let base: Int
     let indent: Float
     /// 段を組んだ結果と、段に重ねるもの（どちらも位置は段の頭から）。
     let laid: LaidOutLine
-    let overlay: RowOverlays
-    /// 段に掛かる字の範囲。
+    let overlay: SegmentOverlays
+    /// 段の字の見え方。
     let characters: SegmentCharacters
 
+    /// 段の区間と、行の対応。
+    var range: SegmentRange { characters.range }
+    var map: ShownMap { characters.map }
     /// 段の頭のオフセット。
-    var head: Int { start + base }
+    var head: Int { start + map.column(at: range.start) }
   }
 
   /// 見えている行の区間の列 `runs`（上から。畳んだ行を除いた続きの範囲ごと）の、見えている段を組む（組版のキャッシュの
@@ -339,42 +354,43 @@ extension FrameBuilder {
         let end = starts[index + 1]
         let overlay = overlays.next(row: row, line: start..<end)
         let characters = source.material.characters.spans(ofLine: row)
+        let insertions = g.rows.insertedCharacters.insertions(into: row)
         let needsCarets =
-          overlay.needsCarets || !characters.isEmpty
+          overlay.needsCarets || !characters.isEmpty || insertions != nil
           || highlights.touches(start..<max(end, start + 1))
         let wrap = g.rows.wrap(ofLine: row)
-        let count = wrap?.segments ?? 1
+        let map = g.rows.map(ofLine: row)
+        let inserted = insertedInk(insertions, source)
         var read: (shown: LineShaper.Displayed, decor: LineDecor)?
-        for segment in 0..<count {
+        for segment in 0..<(wrap?.segments ?? 1) {
           let top = g.segmentTop(row, segment)
           if top >= g.height { break }
           guard top + g.lineHeight > g.top else { continue }
           let key = LineLayoutCache.Segment(row: row, segment: segment)
-          let base = wrap?.start(of: segment) ?? 0
-          var laid = cache.drawn(key, carets: needsCarets)
+          let range = SegmentRange(segment, of: wrap)
+          var laid = cache.reuse(key, insertions, carets: needsCarets)
           if laid == nil {
             if read == nil {
               read = cache.read(
-                LineShaper.source(start: start, next: row < lastRow ? end : nil, in: text))
+                g.rows.insertedCharacters.source(
+                  line: row, start: start, next: row < lastRow ? end : nil, in: text))
             }
             let (shown, decor) = read!
-            let range =
-              base..<(segment + 1 < count ? wrap!.start(of: segment + 1) : shown.units.count)
-            let piece = decor.segment(range)
+            let units = range.units(in: shown)
+            let piece = decor.segment(units)
             var shaped = cache.line(
-              shown.segment(range, last: segment + 1 == count), tabColumns: tabColumns,
+              shown.segment(units, last: range.end == nil), tabColumns: tabColumns,
               config: source.config, fonts: fonts, carets: needsCarets || piece.needsCarets)
             shaped.decor = piece
-            laid = shaped
+            laid = cache.keep(key, insertions, shaped)
           }
-          cache.keep(key, laid!)
           result.append(
             RowInFrame(
-              row: row, start: start, end: end, segment: segment, base: base,
+              row: row, start: start, end: end, segment: segment,
               indent: segment > 0 ? wrap?.indent ?? 0 : 0, laid: laid!,
-              overlay: overlay.segment(
-                base: base, end: segment + 1 < count ? wrap!.start(of: segment + 1) : nil),
-              characters: SegmentCharacters(spans: characters, base: base)))
+              overlay: overlay.segment(range, map),
+              characters: SegmentCharacters(
+                spans: characters, inserted: inserted, range: range, map: map)))
         }
       }
     }

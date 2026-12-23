@@ -38,7 +38,7 @@ extension MetalTextView: NSDraggingSource {
   /// 選択の見えている行の文字を、本文と同じ位置に描いた像と、その矩形（面の座標）。本文と同じ行の組版で組んだ行（折り
   /// 返した行は段）から、選択の中の字を描き、矩形はその行の、選択の地と同じ見た目の区間を囲む（右から左の字が混ざる行でも、
   /// 選んだ字が矩形の中に入る）。行の中に選んだ字が無ければ、選択の端に幅 1 の矩形を置く。
-  private func dragImage(_ selection: NSRange, _ text: TextRope, _ surface: MetalTextSurface)
+  func dragImage(_ selection: NSRange, _ text: TextRope, _ surface: MetalTextSurface)
     -> (NSRect, NSImage)
   {
     let config = surface.config
@@ -85,33 +85,32 @@ extension MetalTextView: NSDraggingSource {
     let config = surface.config
     let p = surface.scrollPosition
     let layout = surface.rows
-    let (source, start) = LineShaper.source(row: row, in: text)
+    let (source, start) = layout.source(row: row, in: text)
     let lineFrom = max(selection.location, start) - start
     let lineTo = min(NSMaxRange(selection), NSMaxRange(text.contentRange(ofRow: row))) - start
     let shown = LineShaper.display(source)
-    let wrap = layout.wrap(ofLine: row)
-    let first = wrap?.segment(containing: lineFrom) ?? 0
-    let last = wrap?.segment(containing: lineTo, upstream: lineTo > lineFrom) ?? 0
+    let (wrap, map) = (layout.wrap(ofLine: row), layout.map(ofLine: row))
+    let first = layout.segment(ofColumn: lineFrom, line: row)
+    let last = layout.segment(ofColumn: lineTo, line: row, upstream: lineTo > lineFrom)
     return (first...max(first, last)).compactMap { segment in
       let top = layout.y(ofSegment: segment, line: row) - p.y
       guard top + Double(config.lineHeight) > 0, top < Double(bounds.height) else { return nil }
-      let base = wrap?.start(of: segment) ?? 0
-      let end = segment < (wrap?.segments ?? 1) - 1 ? wrap?.start(of: segment + 1) : nil
-      let from = max(lineFrom, base) - base
-      let to = min(lineTo, end ?? lineTo) - base
+      let range = SegmentRange(segment, of: wrap)
+      let selected = map.shown(ofColumns: lineFrom..<max(lineFrom, lineTo), in: range)
       let origin = CGPoint(
         x: surface.surfaceLayout.column - CGFloat(p.x)
           + (segment > 0 ? CGFloat(wrap?.indent ?? 0) : 0),
         y: surface.topInset + CGFloat(top))
       let shaped = LineShaper.shape(
-        shown.segment(base..<(end ?? shown.units.count), last: end == nil), font: config.font,
+        shown.segment(range.units(in: shown), last: range.end == nil), font: config.font,
         tabWidth: surface.bodySite.tabWidth)
       let carets = shaped.carets
-      let segments = carets.segments(from: from, to: to)
-      let x0 = segments.first?.lowerBound ?? carets.x(from)
-      let x1 = segments.last?.upperBound ?? x0
+      let segments = selected.flatMap(carets.segments)
+      let edge = max(map.shown(ofColumn: lineFrom), range.start)
+      let x0 = segments.map(\.lowerBound).min() ?? carets.x(at: edge.relative(to: range.start))
+      let x1 = segments.map(\.upperBound).max() ?? x0
       return DragPiece(
-        runs: shaped.runs.map { $0.selecting(from..<max(from, to)) }, origin: origin,
+        runs: shaped.runs.map { $0.selecting(selected) }, origin: origin,
         rect: NSRect(
           origin: CGPoint(x: origin.x + x0, y: origin.y),
           size: CGSize(width: max(1, x1 - x0), height: config.lineHeight)))
@@ -286,9 +285,9 @@ extension MetalTextView: NSDraggingSource {
 }
 
 extension ShapedLine.Run {
-  /// 元の行の区間 `range` の字のグリフだけを残した run。
-  fileprivate func selecting(_ range: Range<Int>) -> ShapedLine.Run {
-    let kept = offsets.indices.filter { range.contains(offsets[$0]) }
+  /// 組んだ列の区間 `ranges` の字のグリフだけを残した run。
+  fileprivate func selecting(_ ranges: [Range<ShownOffset>]) -> ShapedLine.Run {
+    let kept = offsets.indices.filter { index in ranges.contains { $0.contains(offsets[index]) } }
     return ShapedLine.Run(
       font: font, glyphs: kept.map { glyphs[$0] }, xs: kept.map { xs[$0] },
       ys: kept.map { ys[$0] }, offsets: kept.map { offsets[$0] })

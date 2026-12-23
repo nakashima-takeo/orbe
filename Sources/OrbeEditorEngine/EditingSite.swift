@@ -176,8 +176,8 @@ final class EditingSite {
   }
 
   /// 編集の束を 1 回で文の出どころへ渡し、戻ったら写しを引く（取引の中だけ）。束を当てた後の文を返す（結ばれていなければ
-  /// nil）。本文の場の編集だけが、縦の並びの差し込みの境と字の範囲をずらす——渡す前にずらすので、編集の知らせの中で
-  /// 載せる側が編集後の行で置き直した並びと範囲は、そのまま残る。
+  /// nil）。本文の場の編集だけが、縦の並びの差し込みの境と、行の中へ差し込む字と、字の範囲をずらす——渡す前にずらすので、
+  /// 編集の知らせの中で載せる側が編集後の行で置き直した並びと範囲は、そのまま残る。
   func deliver(_ batch: EditBatch) -> TextRope? {
     precondition(change != nil, "場の文の変化は取引の中でだけ渡す")
     guard let before = currentContent?.text else { return nil }
@@ -189,6 +189,7 @@ final class EditingSite {
     change?.content = content
     change?.edited = true
     guard isBody else { return content.text }
+    surface.rows.updateInsertedCharacters { $0.fit(after: batch.edits, in: content.text) }
     if let unwrapped { surface.rewrapEdited(content, unwrapped) }
     // 束は後ろから当たる。後ろの編集は前の行を動かさないので、どの編集の行も束の前の文で数えられる。
     change?.rowEdits += batch.edits.reversed().map {
