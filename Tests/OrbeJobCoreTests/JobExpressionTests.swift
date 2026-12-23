@@ -15,12 +15,14 @@ final class JobExpressionTests: XCTestCase {
     ],
     steps: [
       "a": .init(
-        status: .failed, exitCode: 2, output: "2 failures",
+        status: .failed, exitCode: 2, output: "2 failures\r\ndone",
         json: .object(["ok": .bool(false), "items": .array([.object(["id": .number(7)])])]))
     ],
     triggerID: "night", triggerKind: .schedule,
     payload: .object([
       "branch": .string("main"), "none": .null, "labels": .array([.string("bug")]),
+      // macOS のファイル名のように、濁点を分けて持つ文字列。
+      "file": .string("ガイド".decomposedStringWithCanonicalMapping),
     ]), artifacts: "/runs/1")
 
   private func evaluate(_ condition: String) throws -> Bool {
@@ -34,7 +36,8 @@ final class JobExpressionTests: XCTestCase {
           "triggers": [Fixture.trigger("night", "customEvent", ["event": "e"])],
         ],
         steps: [
-          Fixture.command("a"), Fixture.command("b", ["dependsOn": ["a"], "when": condition]),
+          Fixture.command("a"),
+          Fixture.command("b", ["dependsOn": ["a"], "on": "any", "when": condition]),
         ]))
     return try XCTUnwrap(job.steps[1].when).evaluate(Self.values)
   }
@@ -45,6 +48,8 @@ final class JobExpressionTests: XCTestCase {
       ("steps.a.exitCode < 2", false), ("steps.a.exitCode <= 2", true),
       ("steps.a.exitCode > 2", false), ("steps.a.exitCode >= 2", true), ("'a' < 'b'", true),
       ("steps.a.output contains 'fail'", true), ("'pass' in steps.a.output", false),
+      ("steps.a.output contains '\\n'", true), ("'' in steps.a.output", true),
+      ("trigger.payload.file contains 'ガ'", true), ("trigger.payload.file contains 'カ'", false),
       ("params.config.labels contains 'ui'", true), ("params.count in [1, 2]", false),
       ("params.config.labels[0] == 'bug'", true), ("params.config['max size'] == 10", true),
       ("steps.a.json.items[0].id == 7", true), ("steps.a.json.ok", false),

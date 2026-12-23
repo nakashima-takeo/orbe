@@ -6,7 +6,7 @@ extension JobDefinitionTests {
   func testAStepUsesOnlyTheResultsItWaitsFor() throws {
     let value = "{{steps.a.status}}"
     let uses: [(Fields, String)] = [
-      (Fixture.command("b", ["when": "steps.a.status == 'failed'"]), "when"),
+      (Fixture.command("b", ["when": "steps.a.exitCode == 0"]), "when"),
       (Fixture.program("b", "echo", [value]), "args[0]"),
       (Fixture.command("b", ["env": ["STATUS": value]]), "env.STATUS"),
       (Fixture.harness("b", ["prompt": value]), "prompt"),
@@ -68,6 +68,32 @@ extension JobDefinitionTests {
       "steps.a.exitCode == '0'", "params.count == 'v'", "params.config > 1",
       "params.count contains 1", "params.text", "params.text == 'v' && 1",
     ])
+  }
+
+  /// 先行ステップの状態が `on` で決まっているとき、それ以外の状態を調べるステップは始まることが無い。
+  func testStatusesThatOnRulesOutAreRejected() throws {
+    func issues(_ condition: String, _ fields: Fields = [:]) throws -> [JobDefinitionIssue] {
+      let step = ["dependsOn": ["a"], "when": condition].merging(fields) { $1 }
+      return try Fixture.issues(
+        Fixture.job(steps: [Fixture.command("a"), Fixture.command("b", step)]))
+    }
+    let failed = "steps.a.status == 'failed'"
+    let issue = try XCTUnwrap(issues(failed).first)
+    XCTAssertEqual(issue.place, "steps[1].when")
+    XCTAssertTrue(issue.reason.contains("\"on\": \"failed\""), issue.reason)
+    XCTAssertFalse(try issues("steps.a.status in ['failed', 'skipped']").isEmpty)
+    XCTAssertFalse(try issues("steps.a.status == 'skipped'", ["on": "any"]).isEmpty)
+
+    XCTAssertEqual(try issues(failed, ["on": "failed"]), [])
+    XCTAssertEqual(try issues(failed, ["join": "allSettled"]), [])
+    XCTAssertEqual(try issues(failed, ["join": "any"]), [])
+    XCTAssertEqual(try issues("steps.a.status in ['failed', 'succeeded']"), [])
+    XCTAssertEqual(try issues("steps.a.status != 'failed'"), [])
+    // `on` で決まるのは、直接の先行ステップの状態だけ。
+    let between = Fixture.command("between", ["dependsOn": ["a"], "on": "failed"])
+    let last = Fixture.command("b", ["dependsOn": ["between"], "when": failed])
+    XCTAssertEqual(
+      try Fixture.places(Fixture.job(steps: [Fixture.command("a"), between, last])), [])
   }
 
   func testMalformedConditionsAreRejected() throws {
