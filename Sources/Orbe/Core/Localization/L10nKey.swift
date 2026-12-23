@@ -1771,6 +1771,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutHarnessPrevSession
   case helpShortcutHarnessNextSession
   case helpShortcutHarnessToggleLogs
+  case helpShortcutHarnessInterrupt
   case helpShortcutAttentionPalette
   case helpShortcutFind
   case helpShortcutScrollTop
