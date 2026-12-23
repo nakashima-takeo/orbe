@@ -115,17 +115,18 @@ final class RenderedView: NSView {
     number == self.number ? client : nil
   }
 
-  /// 面を空にする。応えなければ、描画の子プロセスが固まっているので、終わらせて面を捨てる。
+  /// 面を空にする。応えなければ、描画の子プロセスが固まっているので、終わらせて面を捨てる。メモリを上限の半分より多く使っていれば、
+  /// 空にせずに終わらせて捨てる——前の文書の画像は、消してもすぐには解放されず、次の文書の分と合わせて上限を超えうる。
   private func clear() {
     guard isLoaded, clearing == nil else { return }
+    if let footprint = process?.footprint, footprint > memoryLimit / 2 { return discardProcess() }
     let answer = Task { _ = try? await ask("OrbeView.clear()", [:]) }
     clearing = Task { [weak web] in
       let isResponsive = await answer.ends(within: Self.responseLimit)
       clearing = nil
       guard !isResponsive, let web, web === self.web else { return }
       NSLog("[editor] rendered view does not respond")
-      RenderedProcess(of: web)?.terminate()
-      discardWebView()
+      discardProcess()
     }
   }
 
@@ -260,6 +261,15 @@ final class RenderedView: NSView {
   private func discard() {
     isLoaded = false
     fail()
+    discardWebView()
+  }
+
+  /// 描画の子プロセス（番号を得られなければ nil）。
+  private var process: RenderedProcess? { web.flatMap { RenderedProcess(of: $0) } }
+
+  /// 描画の子プロセスを終わらせ、面を捨てる。
+  private func discardProcess() {
+    process?.terminate()
     discardWebView()
   }
 
