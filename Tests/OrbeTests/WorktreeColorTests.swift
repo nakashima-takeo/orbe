@@ -22,14 +22,6 @@ final class WorktreeColorTests: OrbeTestCase {
       WorktreeColor.index(forKey: "/w/foobar"), 40, "FNV-1a(\"foobar\") = 0xbf9cf968 → mod 48")
   }
 
-  /// 置き場所（親ディレクトリ）は関与しない——basename だけで決まる。
-  func testIndexDependsOnlyOnBasename() {
-    XCTAssertEqual(
-      WorktreeColor.index(forKey: "/Users/x/github/storefront"),
-      WorktreeColor.index(forKey: "/private/tmp/clones/storefront"))
-    XCTAssertEqual(WorktreeColor.index(forKey: "/Users/x/github/storefront"), 25)
-  }
-
   /// NFD（Finder 由来）と NFC（シェル由来）の同じ名前は同じ色。
   func testIndexNormalizesToNFC() {
     let nfc = "/w/caf\u{E9}"

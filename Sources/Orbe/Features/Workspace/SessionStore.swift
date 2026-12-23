@@ -278,9 +278,10 @@ final class SessionStore {
   /// `removeTab` の判定結果。呼び出し側はこれに応じてビュー副作用を実行する。
   enum CloseTabOutcome {
     case notFound
-    /// アクティブ workspace のタブが外れた（選択が動いたかに依らず、今の選択を描き直す）。
-    case activeTabsChanged
-    case backgroundChanged
+    /// アクティブ workspace で選んでいたタブが外れ、選択が替わった（空になった場合を含む）。
+    case activeSelectionChanged
+    /// アクティブ workspace の選択は替わらない（選んでいないタブか、別の workspace のタブが外れた）。
+    case activeSelectionUnchanged
   }
 
   /// タブを配列から外して分岐を返す。選択は閉じたタブを選んでいたときだけ動く——右隣（末尾なら左隣）へ、
@@ -295,14 +296,16 @@ final class SessionStore {
     guard let idx = ws.tabs.firstIndex(where: { $0 === tab }) else { return .notFound }
 
     detach(tab, origin: origin)
+    let wasSelected = ws.selectedTab === tab
     let r = Self.segment(containing: idx, in: ws.tabs)
     ws.tabs.remove(at: idx)
-    if ws.selectedTab === tab {
+    if wasSelected {
       let next =
         idx == r.upperBound - 1 && r.lowerBound < idx ? idx - 1 : min(idx, ws.tabs.count - 1)
       ws.selection = ws.tabs.indices.contains(next) ? .tab(ws.tabs[next]) : restingSelection(of: ws)
     }
-    return wsIndex == activeWorkspace ? .activeTabsChanged : .backgroundChanged
+    return wasSelected && wsIndex == activeWorkspace
+      ? .activeSelectionChanged : .activeSelectionUnchanged
   }
 
   /// `index` を除く他 workspace のうち MRU（`lastUsedAt` 最大）の index。他が無ければ nil。

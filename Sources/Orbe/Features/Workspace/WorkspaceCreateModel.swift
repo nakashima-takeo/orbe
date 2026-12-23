@@ -88,7 +88,7 @@ import Foundation
   var pathExists: Bool { Self.isExistingDirectory(path) }
   /// clone 先の親（cloneDir）が実在ディレクトリか（clone の作成可否ガード）。
   var cloneParentExists: Bool { Self.isExistingDirectory(cloneDir) }
-  /// clone 実行中か（待機表示・二重実行防止・esc/Scrim 無視の判定）。
+  /// clone 実行中か（待機表示・二重実行防止・閉じさせない判定）。
   var isCloning: Bool {
     if case .running = cloneState { return true }
     return false

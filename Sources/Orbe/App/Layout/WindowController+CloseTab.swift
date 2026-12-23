@@ -122,7 +122,6 @@ extension WindowController {
   /// `origin` を store へ素通しし、ハーネスタブは同一ターン内で同期停止開始・閉鎖記録まで完了する。
   func performClose(_ tab: WorkspaceTab, origin: TabCloseOrigin) {
     guard !isTerminatingHarness else { return }
-    if statusModel.editingIndex != nil { endTabRename() }
     guard let index = store.workspaceIndex(of: tab) else { return }
     let ws = workspaces[index]
     let outcome = store.removeTab(tab, origin: origin)
@@ -131,13 +130,14 @@ extension WindowController {
     switch outcome {
     case .notFound:
       return
-    case .activeTabsChanged:
+    case .activeSelectionChanged:
       renderSelection()
-    case .backgroundChanged:
+    case .activeSelectionUnchanged:
+      // 描く関数はフォーカスを当て直すので、選択も見せ方も替わらない閉鎖では呼ばない。
+      endTabRenameIfDetached()
       reconcileContent()
       refreshChrome()
     }
-    reloadPalette()
     scheduleSave()
   }
 

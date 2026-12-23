@@ -37,7 +37,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let row = try XCTUnwrap(
       wc.attentionStore.rows.first { $0.tabId == harnessTab.id && $0.state == "waiting" })
 
-    // ⌘⌘ Attention パレットを開き、onFocusRow（focusAttentionRow + dismissPalette）を実行する。
+    // ⌘⌘ Attention パレットを開き、onFocusRow（focusAttentionRow）を実行する。
     wc.showAttentionPalette()
     XCTAssertEqual(wc.model.overlay, .attentionPalette)
     let palette = try XCTUnwrap(wc.model.attentionPalette)

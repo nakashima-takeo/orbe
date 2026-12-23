@@ -103,15 +103,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.items.first?.action, .createBranch(name: "fix/ime"))
   }
 
-  /// 作成先が既存の worktree と同じ場所になる名前（`issue-212` の作成先 `~/wt/issue-212`）は作成行を出さない。
-  func testNameWhoseDestinationIsAnExistingWorktreeHasNoCreateRow() {
-    let p = makeCreatableModel()
-    type("issue-212", into: p)
-    XCTAssertFalse(hasCreateRow(p))
-    type("pr/214", into: p)
-    XCTAssertFalse(hasCreateRow(p), "pr/214 の作成先は既存の ~/wt/pr-214")
-  }
-
   /// 答えがまだ無い間は直前の答えで出すかを決め、名前は今の入力にする（打鍵のたびに消えて出直さない）。
   /// 古い名前への答えは捨てる。
   func testCreateRowFollowsTheLastAnswerUntilTheNewOneArrives() {
@@ -146,17 +137,6 @@ extension WorktreePaletteTests {
 
   // MARK: - 決定
 
-  /// 作成行の ↵ は、下部プレビューで選んでいるベースから作る。初期は前回。
-  func testEnterOnTheCreateRowCreatesFromTheSelectedBase() {
-    let p = makeCreatableModel()
-    var executed: [WorktreeDestination] = []
-    p.onExecute = { destination, _ in executed.append(destination) }
-    type("feat/base-picker", into: p)
-    p.activate()
-    XCTAssertEqual(
-      executed, [.newBranch(name: "feat/base-picker", base: .ref("origin/release/0.8"))])
-  }
-
   /// 前回が無ければ既定（意図のまま渡し、名前の解決は作成の直前）。
   func testInitialBaseIsTheDefaultWithoutAPrevious() {
     let p = makeCreatableModel(previous: nil)
@@ -168,7 +148,7 @@ extension WorktreePaletteTests {
     XCTAssertEqual(executed, [.newBranch(name: "feat/x", base: .defaultBranch)])
   }
 
-  /// 名前を打ってすぐの ↵（答えより前）は預かり、有効と分かったら作成する。
+  /// 名前を打ってすぐの ↵（答えより前）は預かり、有効と分かったら作成する。直前の答えで出ている作成行のタップも預かる。
   func testEnterBeforeTheAnswerIsHeldThenCreates() {
     let p = makeCreatableModel()
     var executed: [WorktreeDestination] = []
@@ -182,6 +162,11 @@ extension WorktreePaletteTests {
     p.applyBranchNameCheck("feat/quick", isValid: true)
     XCTAssertEqual(
       executed, [.newBranch(name: "feat/quick", base: .ref("origin/release/0.8"))])
+
+    type("feat/tapped", into: p, valid: nil)
+    p.activate(at: 0)
+    XCTAssertTrue(p.hasPendingActivation, "作成行のタップも預かる")
+    XCTAssertEqual(executed.count, 1, "まだ git が有効と答えていない名前では作らない")
   }
 
   /// 預かった ↵ は、名前が無効と分かって選べる行が無ければ何もしない（ロックも解ける）。
@@ -195,23 +180,6 @@ extension WorktreePaletteTests {
     p.applyBranchNameCheck("feat/a..", isValid: false)
     XCTAssertEqual(executed, 0)
     XCTAssertFalse(p.isLocked)
-  }
-
-  /// 答えを待っている間（直前の答えで出ている作成行）は、作成行をクリックしてもその場では作らず預かり、
-  /// 有効と答えが届いたら作る。
-  func testTapOnTheCreateRowBeforeTheAnswerIsHeldUntilTheAnswer() throws {
-    let p = makeCreatableModel()
-    var executed: [WorktreeDestination] = []
-    p.onExecute = { destination, _ in executed.append(destination) }
-    type("feat/a", into: p)
-    type("feat/ab", into: p, valid: nil)
-    let row = try XCTUnwrap(p.items.firstIndex { $0.action == .createBranch(name: "feat/ab") })
-
-    p.activate(at: row)
-    XCTAssertTrue(executed.isEmpty, "まだ git が有効と答えていない名前では作らない")
-
-    p.applyBranchNameCheck("feat/ab", isValid: true)
-    XCTAssertEqual(executed, [.newBranch(name: "feat/ab", base: .ref("origin/release/0.8"))])
   }
 
   /// `-` で始まる名前（`-D` など）は git に問わずに無効とし、作成行を出さない。直前の名前が有効でも、

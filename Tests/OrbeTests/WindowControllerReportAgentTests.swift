@@ -254,26 +254,48 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     XCTAssertEqual(tab.terminalBody!.agentReport?.message?.text, "d")
   }
 
-  /// 知らせのピルのクリックと、ドロップダウンの行のクリックは、差し替えてはならない画面（言語選択・オンボーディング・更新内容）が
-  /// 出ている間はタブへ移らない。画面が閉じていれば移る。
+  /// 知らせのピルのクリックと、ドロップダウンの行のクリックは、開いている画面を閉じてそのタブへ移る。外から閉じてはならない画面
+  /// ——応えるまで前面に居る画面（言語選択・オンボーディング・更新内容）と、走っている作業の結果を受け取る画面（clone 中の
+  /// 作成フォーム・worktree を作成中のパレット）——が出ている間は、画面を残し、タブへも移らない。
   ///
-  /// 壊れると何が起きるか: 焦点だけが裏の端末へ移り、画面に向けた esc・↵ が agent に届く。
-  func testClickingANoticeKeepsTheModalScreenAndTheShownWorkspace() throws {
+  /// 壊れると何が起きるか: 応える前に画面が閉じ、続けて打った esc・↵ が agent に届く。clone や worktree の作成の結果を
+  /// 受け取れず、フォルダだけが残る。閉じてよい画面が残ると、移った先のタブがキーを受けない。
+  func testClickingANoticeMovesToTheTabUnlessTheScreenMustStayOpen() throws {
     let (wc, tabs) = try makeControllerAndTwoActivatedWorkspaces()
     let shown = wc.current.id
     let row = AttentionRow(
       tabId: tabs[0].id, workspaceName: "origin", tabTitle: "tab", state: "waiting", message: nil,
       stateChangedAt: Date())
 
-    for modal in [AppShellModel.Overlay.languageSelect, .onboarding, .updateChanges] {
-      wc.model.overlay = modal
+    let clickKeeps = { (screen: AppShellModel.Overlay) in
       wc.focusAttentionRow(row)
-      XCTAssertEqual(wc.presentedOverlay, modal)
-      XCTAssertEqual(wc.current.id, shown, "\(modal): 別の workspace のタブへ移らない")
+      XCTAssertEqual(wc.presentedOverlay, screen, "\(screen): 画面は開いたまま")
+      XCTAssertEqual(wc.current.id, shown, "\(screen): 別の workspace のタブへ移らない")
     }
 
-    wc.model.overlay = .none
+    for modal in [AppShellModel.Overlay.languageSelect, .onboarding, .updateChanges] {
+      wc.model.overlay = modal
+      clickKeeps(modal)
+    }
+
+    wc.showWorkspaceCreate(name: nil)
+    let form = try XCTUnwrap(wc.model.workspaceCreate)
+    form.onClone = { _, _, _ in }  // 完了を呼ばない＝clone 中のまま
+    form.setSource(.clone)
+    form.setCloneURL("https://example.invalid/owner/repo.git")
+    form.submit()
+    XCTAssertTrue(form.isCloning, "前提: clone 中")
+    clickKeeps(.workspaceCreate)
+
+    wc.showWorktreePalette()
+    let palette = try XCTUnwrap(wc.model.worktreePalette)
+    palette.isPreparing = true
+    clickKeeps(.worktreePalette)
+
+    palette.isPreparing = false
     wc.focusAttentionRow(row)
-    XCTAssertTrue(wc.activeTab === tabs[0], "画面が閉じていれば、そのタブへ移る")
+    XCTAssertEqual(wc.presentedOverlay, .none, "作業が走っていなければ画面を閉じる")
+    XCTAssertTrue(wc.activeTab === tabs[0], "そのタブへ移る")
+    XCTAssertTrue(wc.window.firstResponder === tabs[0].surface, "そのタブの端末がフォーカスを受ける")
   }
 }
