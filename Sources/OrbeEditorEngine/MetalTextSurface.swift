@@ -164,22 +164,10 @@ final class MetalTextSurface: TextSurface {
     partner?.partnerDidClose()
   }
 
-  // MARK: - 選択と編集（契約）
+  // MARK: - 編集（契約）
 
   /// 本文の場の編集係。
   var editor: SurfaceEditor { bodySite.editor }
-
-  var selectedRange: NSRange {
-    get { editor.state.cursors.primary.selection }
-    set {
-      transact {
-        setPrimary(.body)
-        editor.setSelection(newValue)
-      }
-    }
-  }
-
-  var caretLocation: Int { editor.state.cursors.primary.position }
 
   /// 本文の場を編集できるか。読むだけにするときは、本文の変換を確定し、AppKit に入力の文脈を取り直させる（読むだけの本文は
   /// 文脈を返さない）。
@@ -194,10 +182,6 @@ final class MetalTextSurface: TextSurface {
       }
     }
   }
-
-  var cursorSelections: [NSRange] { editor.state.cursors.selections }
-
-  var searchContinuation: SearchQuestion? { editor.state.continuation }
 
   func markUndoBoundary() {
     editor.markBoundary()

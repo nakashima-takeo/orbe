@@ -67,7 +67,7 @@ extension DesignFlowSnapshotTests {
     stage.group.editor.setForm(.code, of: url)
     try capture(1, "code")
 
-    stage.group.editor.close(url)
+    stage.group.editor.close([url])
     try stage.group.editor.open(url, as: .preview)
     stage.settle()
     stage.pane.showSearch()

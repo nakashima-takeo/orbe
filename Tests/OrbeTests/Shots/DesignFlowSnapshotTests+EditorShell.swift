@@ -5,9 +5,9 @@ import XCTest
 @testable import Orbe
 
 /// 骨込みのエディター面の flow（fixture は gallery と同じ `EditorShellFixtures`。状態は本物の操作が生む）。
-/// design-system §5 の Editor bar / Explorer が名指しする状態——左の列を閉じた姿（本体が全幅）・行内の新規入力（続けて
-/// 押しても 1 行）・文書 0 の骨込み空状態——と、左の列の境にポインタを載せて境を強調した姿、狭い面の切り詰め中のドラッグ、
-/// 深い行の可視位置への送りを撮る。
+/// design-system §5 の Editor bar / Explorer が名指しする状態——左の列を閉じた姿（本体が全幅）・行内入力（新規作成は続けて
+/// 押しても 1 行、改名は拡張子を除いて選ばれる）・文書 0 の骨込み空状態——と、右クリックのメニューの対象の枠（行と、連なりの段）、左の列の境にポインタを
+/// 載せて境を強調した姿、狭い面の切り詰め中のドラッグ、深い行の可視位置への送りを撮る。
 extension DesignFlowSnapshotTests {
   private func editorScene() throws -> EditorShellFixtures.Scene {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -24,9 +24,22 @@ extension DesignFlowSnapshotTests {
     let group = scene.group
     try flow(
       "editor_shell", size: NSSize(width: 1100, height: 640), render: { scene.view },
+      appearances: [true, false],
       steps: [
         ("open", {}),
-        ("sidebar_handle_hover", { pane.sidebarHandle.hover(true) }),  // 境が accent の色で太く出る
+        (
+          "menu_file",
+          { pane.tree.menuTarget = "Sources/Orbe/Features/Editor/EditorSession.swift" }
+        ),
+        ("menu_chain_segment", { pane.tree.menuTarget = "Sources/Orbe/Features" }),
+        ("menu_chain_deepest", { pane.tree.menuTarget = "Sources/Orbe/Features/Editor" }),
+        (
+          "sidebar_handle_hover",
+          {
+            pane.tree.menuTarget = nil
+            pane.sidebarHandle.hover(true)  // 境が accent の色で太く出る
+          }
+        ),
         (
           "sidebar_closed",
           {
@@ -39,8 +52,13 @@ extension DesignFlowSnapshotTests {
         ("new_folder_input", { pane.shell.createDirectory() }),  // 続けて押す → 入力行は 1 つだけ
         (
           "input_cancelled",
-          { if let entry = pane.tree.newEntry { pane.tree.cancelNew(entry.generation) } }
+          { pane.tree.cancelInput() }
         ),
+        (
+          "rename_input",
+          { pane.beginRename("README.md", isDirectory: false) }  // git の状態の字は右端に残る
+        ),
+        ("rename_cancelled", { pane.tree.cancelInput() }),
         (
           "empty",
           { for document in group.editor.documents { group.editor.close(document) } }
@@ -159,6 +177,18 @@ extension ShotTestCase {
 
   static func arrow(_ key: NSEvent.SpecialKey) -> String { String(UnicodeScalar(key.rawValue)!) }
 
+  /// 列の行 `row` の右クリックのメニューを開いた姿にする（OS のメニューは開かない）。戻り値を呼ぶと閉じた姿に戻る。
+  func openMenu<Source>(_ list: RowListView<Source>, row: Int) -> () -> Void {
+    let rect = list.rect(ofRow: row)
+    let event = list.mouseEvent(.rightMouseDown, at: NSPoint(x: rect.midX, y: rect.midY))
+    guard let menu = list.menu(for: event) else {
+      XCTFail("行 \(row) のメニューが出ない")
+      return {}
+    }
+    menu.delegate?.menuWillOpen?(menu)
+    return { menu.delegate?.menuDidClose?(menu) }
+  }
+
   /// 行の列の行 `index` の × を押す。
   func pressMark(_ pane: EditorPaneView, row index: Int) {
     let list = pane.itemList.list.list
@@ -202,20 +232,30 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// ボタンを押す → ↓ → ↵ で切り替わる → ⌘P で開く → → で詳細 → ← → × で閉じる → esc。左の列を閉じた姿でも開く。
+  /// ボタンを押す → ↓ → ↵ で切り替わる → ⌘P で開く → 選んでいない行のメニュー → → で詳細 → ← → × で閉じる → esc。
+  /// 左の列を閉じた姿でも開く。
   func testEditorShellOpenFiles() throws {
     let size = NSSize(width: 1100, height: 640)
     let scene = try openFilesScene(size: size)
     defer { scene.cleanup() }
     let pane = scene.pane
+    var closeMenu: () -> Void = {}
     try renderInPlace(
-      pane, name: "editor_shell_open_files", dir: previewDir("flows"), appearances: [true],
+      pane, name: "editor_shell_open_files", dir: previewDir("flows"),
+      appearances: [true, false],
       steps: [
         ("button", { pane.shell.toggleItemList() }),
         ("down", { self.listKey(pane, Self.arrow(.downArrow)) }),
         ("enter", { self.listKey(pane, "\r") }),
         ("command_p", { _ = pane.performKeyEquivalent(with: .key("p")) }),
-        ("detail", { self.listKey(pane, Self.arrow(.rightArrow)) }),
+        ("menu", { closeMenu = self.openMenu(pane.itemList.list.list, row: 3) }),
+        (
+          "detail",
+          {
+            closeMenu()
+            self.listKey(pane, Self.arrow(.rightArrow))
+          }
+        ),
         ("back", { self.listKey(pane, Self.arrow(.leftArrow)) }),
         ("close_row", { self.pressMark(pane, row: 4) }),
         ("escape", { self.listKey(pane, "\u{1b}") }),

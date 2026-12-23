@@ -150,9 +150,8 @@ final class ScmRowView: ListRowView {
 
   // MARK: - 描画
 
-  /// 選択の地は帯に角丸 6 で描く。注記の行は選べない。
-  override func drawSelection(_ color: CGColor, in context: CGContext) {
-    fill(band, radius: Theme.Layout.editorTreeRowRadius, color, in: context)
+  override var ground: (rect: NSRect, radius: CGFloat) {
+    (band, Theme.Layout.editorTreeRowRadius)
   }
 
   override func drawContent(_ colors: RowColors, in context: CGContext) {

@@ -223,7 +223,7 @@ extension EditorDiff {
 }
 
 extension DiffStageAction.Operation {
-  /// 失敗の札・実行中の札へ写すソース管理操作の種別。
+  /// 対応するソース管理の操作の種別。
   var scmKind: SourceControl.Kind {
     switch self {
     case .stage: .stage

@@ -31,7 +31,7 @@ extension RootFilesWritesTests {
       XCTAssertEqual(
         try String(contentsOfFile: repo.root + "/" + path, encoding: .utf8), "\(path)\n", path)
     }
-    let trash = try XCTUnwrap(GitRepo.trashDirectoryOverride)
+    let trash = try XCTUnwrap(Trash.directoryOverride)
     let trashed = { (path: String) in
       try String(contentsOf: trash.appendingPathComponent(path), encoding: .utf8)
     }
@@ -60,7 +60,7 @@ extension RootFilesWritesTests {
     }
     XCTAssertNil(discarded.failure)
     XCTAssertEqual(try String(contentsOfFile: repo.root + "/D/x", encoding: .utf8), "tracked\n")
-    let trash = try XCTUnwrap(GitRepo.trashDirectoryOverride)
+    let trash = try XCTUnwrap(Trash.directoryOverride)
     XCTAssertEqual(
       try String(contentsOf: trash.appendingPathComponent("d"), encoding: .utf8),
       "a file where the directory was\n")
@@ -87,7 +87,7 @@ extension RootFilesWritesTests {
     XCTAssertEqual(try String(contentsOfFile: repo.root + "/D/x", encoding: .utf8), "tracked\n")
     XCTAssertFalse(
       repo.git(["ls-files"]).stdoutText.split(separator: "\n").contains("d"), "d は index から外れる")
-    let trash = try XCTUnwrap(GitRepo.trashDirectoryOverride)
+    let trash = try XCTUnwrap(Trash.directoryOverride)
     XCTAssertEqual(
       try String(contentsOf: trash.appendingPathComponent("d"), encoding: .utf8),
       "a file where the directory was\n")

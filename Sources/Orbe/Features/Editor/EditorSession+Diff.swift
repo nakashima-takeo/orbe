@@ -167,6 +167,34 @@ extension EditorSession {
     return nil
   }
 
+  /// Changes 変更タブの差分の並び（一覧と個別。一覧から先に）。
+  var changesDiffLists: [EditorDiffList] {
+    guard let state = slots[.changes] else { return [] }
+    return [state.heldList?.list, state.single].compactMap { $0 }
+  }
+
+  /// Changes の差分の並び（一覧と個別）が用意している区画の新しい側の文書（重ねない）。
+  var diffDocuments: [EditorDocument] {
+    var seen = Set<ObjectIdentifier>()
+    return changesDiffLists.flatMap(\.documents).filter {
+      seen.insert(ObjectIdentifier($0)).inserted
+    }
+  }
+
+  /// 文書 `document` を使っている Changes の差分のうち `isStale` のものを、同じ対象で作り直す（ディスクの姿から読み直す）。
+  /// 一覧を先に作り直す（一覧は区画を手放すだけで、すぐには作らない）ので、個別が作り直すときに、手放す文書を一覧から拾わない。
+  /// 個別を作り直せなければ、個別を閉じる。
+  func remakeDiffs(
+    using document: EditorDocument, where isStale: (EditorDiff) -> Bool = { _ in true }
+  ) {
+    for list in changesDiffLists {
+      guard let diff = list.diff(using: document), isStale(diff), !list.remake(diff.id) else {
+        continue
+      }
+      setSingle(nil, in: .changes)
+    }
+  }
+
   // MARK: - 閉じと解放
 
   /// 指定スロット `slot` の差分の並び（保持している一覧と個別）だけを閉じる。

@@ -126,7 +126,7 @@ public protocol SurfaceActionGutterTarget: AnyObject {
   func surface(_ surface: any TextSurface, didPressGutterButton id: Int)
 }
 
-/// 行番号選択の対象行（文書の行か、差し込んだ行の出どころと行。どちらも 0 始まり）。
+/// 面に並ぶ行（文書の行か、差し込んだ行の出どころと行。どちらも 0 始まり）。
 public enum NumberSelectRow: Equatable, Hashable, Sendable {
   case document(Int)
   case inserted(source: Int, line: Int)

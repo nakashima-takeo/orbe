@@ -129,6 +129,10 @@ final class EditorDiffList {
   var onConfirm: ((EditorConfirmContent, @escaping () -> Void) -> Void)?
   /// 見出しの、並びの外へ渡す部品が押された（→ `DiffHeaderControl`）。
   var onHeaderPress: ((EditorDiff.Key, DiffHeaderControl) -> Void)?
+  /// 見出しの右クリックのメニューを問う（nil なら出さない）。
+  var onHeaderMenu: ((EditorDiff.Key) -> NSMenu?)?
+  /// PR のコメントの右クリックのメニューを問う（nil なら出さない）。
+  var onCommentMenu: ((PrCommentMenuTarget) -> NSMenu?)?
   /// 操作ガターまたは選択バナーから部分操作が要求された。
   var onStageAction: ((EditorDiff.Key, DiffStageAction) -> Void)?
   /// 変更行選択が変わった。
@@ -196,13 +200,6 @@ final class EditorDiffList {
   /// 用意している区画の新しい側の文書。
   var documents: [EditorDocument] { prepared.values.compactMap(\.document) }
 
-  /// 並びの上端にファイルの見出しが留まっている（先頭の絵の区画が上端を覆って見えている間は false）。
-  var hasStickyHeaderAtTop: Bool {
-    guard lead?.coversTop == true else { return true }
-    guard let first = stack.visibleSections.first else { return false }
-    return first.base is EditorDiff.Key
-  }
-
   // MARK: - 見せる
 
   /// 見せ方 `mode` と左右の面の幅 `widths` で見せる——用意している差分 1 つを見せ、近くの区画を用意し直す。
@@ -248,6 +245,8 @@ final class EditorDiffList {
     onFocusChange = nil
     onConfirm = nil
     onHeaderPress = nil
+    onHeaderMenu = nil
+    onCommentMenu = nil
     onStageAction = nil
     onLineSelectionChange = nil
     onDividerDrag = nil

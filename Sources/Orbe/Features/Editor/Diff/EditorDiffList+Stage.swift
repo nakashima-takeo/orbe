@@ -28,6 +28,11 @@ extension EditorDiffList {
         color: Theme.Color.accentPrimary, width: Theme.Layout.editorResizeHighlight))
   }
 
+  /// 面 `surface` を見せている、用意している区画の差分 1 つ。
+  func diff(on surface: any TextSurface) -> EditorDiff? {
+    prepared.values.first { $0.newSurface === surface || $0.oldSurface === surface }
+  }
+
   /// 変更行の番号列で選択操作があった。
   func numberSelectDidOccur(
     _ event: NumberSelectEvent, key: EditorDiff.Key, surface: any TextSurface

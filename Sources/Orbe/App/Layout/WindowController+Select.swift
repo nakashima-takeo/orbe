@@ -17,8 +17,8 @@ extension WindowController {
     select(.tab(current.tabs[index]))
   }
 
-  /// アクティブ workspace の選択を選ぶ（クリック・巡回・新しいタブ・閉じたエージェントを戻す）。エディターを閉じて
-  /// 描く——タブは端末で出る。
+  /// アクティブ workspace の選択を選ぶ（クリック・巡回・新しいタブ・閉じたエージェントを戻す・端末に参照を入力）。
+  /// エディターを閉じて描く——タブは端末で出る。
   func select(_ selection: Workspace.Selection) {
     select(selection, inWorkspaceAt: activeWorkspace)
   }

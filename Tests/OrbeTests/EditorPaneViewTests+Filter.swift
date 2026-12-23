@@ -65,7 +65,7 @@ final class EditorPaneViewFilterTests: OrbeTestCase {
     input.insertText("draft", replacementRange: NSRange(location: 0, length: 0))
 
     try pressField(hosted)
-    pumpMain(until: { hosted.tree.newEntry == nil }, "入力は取り消される")
+    pumpMain(until: { hosted.tree.input == nil }, "入力は取り消される")
     flush(hosted.window)
 
     let field = try inputField(hosted.pane, in: hosted.window)
@@ -88,7 +88,7 @@ final class EditorPaneViewFilterTests: OrbeTestCase {
 
     let input = try inputField(hosted.pane, in: hosted.window)
     input.insertText("new.txt", replacementRange: NSRange(location: 0, length: 0))
-    XCTAssertEqual(hosted.tree.newEntry?.name, "new.txt", "打鍵は入力行に入る")
+    XCTAssertEqual(hosted.tree.input?.name, "new.txt", "打鍵は入力行に入る")
     XCTAssertEqual(hosted.tree.filter.text, "")
   }
 
