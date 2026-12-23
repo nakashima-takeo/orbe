@@ -1,5 +1,6 @@
 import AppKit
 import OrbeTestSupport
+import SwiftUI
 import XCTest
 
 @testable import Orbe
@@ -31,7 +32,7 @@ final class HarnessStreamSearchTests: OrbeTestCase {
       DesignSceneFixtures.harnessSearchSource(reply: DesignSceneFixtures.harnessSearchReplyHead))
   }
 
-  /// 数えた一致には、必ずその語を描いているビューがある（一覧と画面の対応）。
+  /// 数えた一致には、必ずその語を描いているビューがあり、選んだ一致が現在の一致として塗られる（一覧と画面の対応）。
   func testEveryCountedMatchIsDrawnOnScreen() throws {
     let cases: [(model: HarnessStreamModel, needles: [String])] = [
       (DesignSceneFixtures.harnessWorkGroupModel(), ["Harness", "swift", "ステップ"]),
@@ -52,11 +53,35 @@ final class HarnessStreamSearchTests: OrbeTestCase {
           stage.search.step(.next)
           stage.window.contentView?.layoutSubtreeIfNeeded()
           let current = try XCTUnwrap(stage.search.current)
-          XCTAssertNotNil(stage.currentMatchLocation, "「\(needle)」: \(current)")
+          let location = try XCTUnwrap(stage.currentMatchLocation, "「\(needle)」: \(current)")
+          if let textView = location.view as? HarnessSelectableTextView {
+            let layout = textView.harnessLayoutManager
+            XCTAssertEqual(layout.currentSearchIndex, current.ordinal, "「\(needle)」: \(current)")
+            XCTAssertTrue(
+              layout.searchRanges.indices.contains(current.ordinal), "「\(needle)」: \(current)")
+          }
         }
         stage.stream.closeSearch()
       }
     }
+  }
+
+  /// SwiftUI の `Text` で描く文字列では、現在の一致とほかの一致を別の色で塗る。
+  func testSearchableTextColorsCurrentAndOtherMatches() throws {
+    let text = HarnessSearchableText(string: "swift build && swift test")
+    let marked = try XCTUnwrap(
+      text.marked(HarnessSearchHighlight(needle: "swift", currentOrdinal: 1)))
+    let colored = marked.runs.compactMap { run in
+      run.swiftUI.backgroundColor.map { (String(marked[run.range].characters), $0) }
+    }
+    XCTAssertEqual(colored.map(\.0), ["swift", "swift"])
+    XCTAssertEqual(
+      colored.map(\.1),
+      [
+        Color(nsColor: Theme.Color.editorFindMatch),
+        Color(nsColor: Theme.Color.editorFindMatchCurrent),
+      ])
+    XCTAssertNil(text.marked(HarnessSearchHighlight(needle: "cargo", currentOrdinal: nil)))
   }
 
   /// 語を打つだけでは会話を動かさず、`Enter` は折りたたみと横スクロールの先にある一致まで順に見せ、末尾から先頭へ循環する。
