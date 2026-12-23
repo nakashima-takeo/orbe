@@ -12,7 +12,8 @@ extension JobDefinition {
     for (index, trigger) in triggers.enumerated() {
       guard case .event(let source, let gate) = trigger.source else { continue }
       let place = "triggers[\(index)]"
-      for error in gate.when?.typeErrors(in: self) ?? [] { log.report("\(place).when", error) }
+      let scope = ConditionScope(job: self, step: nil)
+      for error in gate.when?.typeErrors(in: scope) ?? [] { log.report("\(place).when", error) }
       guard case .watchCommand(let line, _, _, _) = source else { continue }
       for (field, reference) in line.references {
         log.report("\(place).\(field)", "\(reference.text) has no value before the job starts")
@@ -62,7 +63,8 @@ private struct StepCheck {
           log.report("\(place).\(field)", problem)
         }
       }
-      for error in step.when?.typeErrors(in: job) ?? [] { log.report("\(place).when", error) }
+      let scope = ConditionScope(job: job, step: step)
+      for error in step.when?.typeErrors(in: scope) ?? [] { log.report("\(place).when", error) }
       switch step.action {
       case .command(let command): check(command, of: step, place)
       case .harness(let harness): check(harness, of: step, place)
@@ -165,70 +167,85 @@ extension Set<String> {
   var quoted: String { sorted().map { "\"\($0)\"" }.joined(separator: ", ") }
 }
 
-// MARK: - 条件式の、値の種類
+// MARK: - 条件式の、値の種類と範囲
 
-extension JobDefinition {
+/// 条件式を書いた場所。
+private struct ConditionScope {
+  let job: JobDefinition
+  /// nil なら、きっかけの `when`。
+  let step: JobStep?
+
   /// 参照の値の種類。実行するまで分からなければ nil。
-  fileprivate func kind(of reference: JobReference) -> JSONValue.Kind? {
+  func kind(of reference: JobReference) -> JSONValue.Kind? {
     switch reference {
     case .step(_, .status), .step(_, .output), .triggerID, .triggerKind, .artifacts: .string
     case .step(_, .exitCode): .number
-    case .param(let name, []): params[name]?.kind
+    case .param(let name, []): job.params[name]?.kind
     case .step(_, .json), .param, .payload: nil
     }
   }
 
   /// 参照が取りうる値。決まっていなければ nil。
-  fileprivate func possibleValues(of reference: JobReference) -> Set<String>? {
+  func possibleValues(of reference: JobReference) -> Set<String>? {
     switch reference {
     case .step(_, .status): Set(StepOutcome.allCases.map(\.rawValue))
-    case .triggerID: Set(triggers.map(\.id) + [""])
+    case .triggerID: Set(job.triggers.map(\.id) + [""])
     case .triggerKind: Set(TriggerKind.allCases.map(\.rawValue))
     case .step, .param, .payload, .artifacts: nil
+    }
+  }
+
+  /// 先行ステップが、`when` を調べるときに取っている状態。`on` で決まっていなければ nil。
+  func settledOutcomes(of id: String) -> [StepOutcome]? {
+    guard let step, step.join == .all, step.dependsOn.contains(id) else { return nil }
+    return switch step.on {
+    case .succeeded: [.succeeded]
+    case .failed: [.failed]
+    case .any: [.succeeded, .failed]
     }
   }
 }
 
 extension JobExpression {
   /// どの値が来ても誤りになる書き方と、成り立つことの無い比較。
-  fileprivate func typeErrors(in job: JobDefinition) -> [String] {
-    root.conditionErrors(in: job)
+  fileprivate func typeErrors(in scope: ConditionScope) -> [String] {
+    root.conditionErrors(in: scope)
   }
 }
 
 extension JobExpression.Node {
-  private func kind(in job: JobDefinition) -> JSONValue.Kind? {
+  private func kind(in scope: ConditionScope) -> JSONValue.Kind? {
     switch self {
     case .literal(let value): return value.kind
     case .list: return .array
     case .not, .and, .or, .compare, .contains: return .boolean
     case .fallback(let a, let b):
-      let kind = a.kind(in: job)
-      return b.kind(in: job) == kind ? kind : nil
-    case .reference(let reference): return job.kind(of: reference)
+      let kind = a.kind(in: scope)
+      return b.kind(in: scope) == kind ? kind : nil
+    case .reference(let reference): return scope.kind(of: reference)
     }
   }
 
   /// 真か偽でなければならない場所に書いた式の誤り。
-  fileprivate func conditionErrors(in job: JobDefinition) -> [String] {
-    var errors = errors(in: job)
-    if let kind = kind(in: job), kind != .boolean {
+  fileprivate func conditionErrors(in scope: ConditionScope) -> [String] {
+    var errors = errors(in: scope)
+    if let kind = kind(in: scope), kind != .boolean {
       errors.append(ExpressionValueError.notCondition(kind).reason)
     }
     return errors
   }
 
-  private func errors(in job: JobDefinition) -> [String] {
+  private func errors(in scope: ConditionScope) -> [String] {
     switch self {
     case .literal, .reference: []
-    case .list(let nodes): Self.nullErrors(nodes) + nodes.flatMap { $0.errors(in: job) }
-    case .not(let node): node.conditionErrors(in: job)
-    case .and(let nodes), .or(let nodes): nodes.flatMap { $0.conditionErrors(in: job) }
-    case .fallback(let a, let b): a.errors(in: job) + b.errors(in: job)
+    case .list(let nodes): Self.nullErrors(nodes) + nodes.flatMap { $0.errors(in: scope) }
+    case .not(let node): node.conditionErrors(in: scope)
+    case .and(let nodes), .or(let nodes): nodes.flatMap { $0.conditionErrors(in: scope) }
+    case .fallback(let a, let b): a.errors(in: scope) + b.errors(in: scope)
     case .compare(let comparison, let a, let b):
-      a.errors(in: job) + b.errors(in: job) + Self.compareErrors(comparison, a, b, job)
+      a.errors(in: scope) + b.errors(in: scope) + Self.compareErrors(comparison, a, b, scope)
     case .contains(let whole, let part):
-      whole.errors(in: job) + part.errors(in: job) + Self.containsErrors(whole, part, job)
+      whole.errors(in: scope) + part.errors(in: scope) + Self.containsErrors(whole, part, scope)
     }
   }
 
@@ -237,36 +254,39 @@ extension JobExpression.Node {
   }
 
   private static func compareErrors(
-    _ comparison: JobExpression.Comparison, _ a: Self, _ b: Self, _ job: JobDefinition
+    _ comparison: JobExpression.Comparison, _ a: Self, _ b: Self, _ scope: ConditionScope
   ) -> [String] {
     let isEquality = comparison == .equal || comparison == .notEqual
     let nulls = nullErrors([a, b])
     guard nulls.isEmpty else { return isEquality ? [] : nulls }
-    let kinds = [a, b].map { $0.kind(in: job) }
+    let kinds = [a, b].map { $0.kind(in: scope) }
     let known = Set(kinds.compactMap { $0 })
     guard known.count <= 1, isEquality || known.isSubset(of: [.number, .string]) else {
       let names = kinds.map { $0?.rawValue ?? "a value" }
       return ["cannot use \(comparison.rawValue) between \(names.joined(separator: " and "))"]
     }
-    return impossibleValues(a, b, job) + impossibleValues(b, a, job)
+    let impossible = impossibleValues(a, b, scope) + impossibleValues(b, a, scope)
+    guard comparison == .equal else { return impossible }
+    return impossible + excludedOutcomes(a, [b], scope) + excludedOutcomes(b, [a], scope)
   }
 
   private static func containsErrors(
-    _ whole: Self, _ part: Self, _ job: JobDefinition
+    _ whole: Self, _ part: Self, _ scope: ConditionScope
   ) -> [String] {
     let nulls = nullErrors([whole, part])
     guard nulls.isEmpty else { return nulls }
-    let kind = part.kind(in: job)
+    let kind = part.kind(in: scope)
     if case .list(let nodes) = whole {
-      let other = nodes.lazy.compactMap { $0.kind(in: job) }.first { $0 != .null && $0 != kind }
+      let other = nodes.lazy.compactMap { $0.kind(in: scope) }.first { $0 != .null && $0 != kind }
       if let kind, let other {
         return [
           ExpressionValueError.neverContains("an array that has \(other.rawValue)", kind).reason
         ]
       }
-      return nodes.flatMap { impossibleValues(part, $0, job) }
+      return nodes.flatMap { impossibleValues(part, $0, scope) }
+        + excludedOutcomes(part, nodes, scope)
     }
-    switch whole.kind(in: job) {
+    switch whole.kind(in: scope) {
     case nil, .array: return []
     case .string:
       guard let kind, kind != .string else { return [] }
@@ -277,11 +297,35 @@ extension JobExpression.Node {
 
   /// 取りうる値に含まれない値との比較。`steps.a.status == 'success'` のような綴り違いは、誤りにしないと、成り立たない条件として残り続ける。
   private static func impossibleValues(
-    _ node: Self, _ other: Self, _ job: JobDefinition
+    _ node: Self, _ other: Self, _ scope: ConditionScope
   ) -> [String] {
     guard case .reference(let reference) = node, case .literal(.string(let text)) = other,
-      let possible = job.possibleValues(of: reference), !possible.contains(text)
+      let possible = scope.possibleValues(of: reference), !possible.contains(text)
     else { return [] }
     return ["\(reference.text) is never \"\(text)\" (possible values: \(possible.quoted))"]
+  }
+
+  /// 先行ステップの状態が、`on` で決まっていて、`others` のどれとも等しくならない比較。`on` を書かずに `when` で失敗を調べたステップは、
+  /// 始まることが無い。
+  private static func excludedOutcomes(
+    _ node: Self, _ others: [Self], _ scope: ConditionScope
+  ) -> [String] {
+    guard case .reference(.step(let id, .status)) = node,
+      let settled = scope.settledOutcomes(of: id)
+    else { return [] }
+    let excluded = others.compactMap { other -> StepOutcome? in
+      guard case .literal(.string(let text)) = other else { return nil }
+      return StepOutcome(rawValue: text).flatMap { settled.contains($0) ? nil : $0 }
+    }
+    guard let first = excluded.first, excluded.count == others.count else { return [] }
+    let names = excluded.map { "\"\($0.rawValue)\"" }.joined(separator: " or ")
+    let state = settled.map(\.rawValue).joined(separator: " or ")
+    let remedy =
+      excluded.contains(.skipped)
+      ? "\"join\": \"allSettled\"" : "\"on\": \"\(first.rawValue)\""
+    return [
+      "steps.\(id).status is never \(names) here (this step starts only after \"\(id)\" has "
+        + "\(state)); write \(remedy)"
+    ]
   }
 }
