@@ -2,7 +2,7 @@ import Foundation
 
 /// 裏の 1 回。子を専用のプロセスグループで起こし、経過時間・出力量の上限で打ち切り、グループごと片付けてから返る。
 ///
-/// 実行の寿命＝グループの寿命。リーダーの終了は回収せずに観測し（`waitid` の `WNOWAIT`）、グループへ SIGTERM を送って
+/// 実行の寿命＝グループの寿命。リーダーの終了は回収せずに観測し（`DispatchSource`）、グループへ SIGTERM を送って
 /// 背景に残った孫を片付けてから、最後にリーダーを回収する。回収してから `killpg` すると、空いた pgid が再利用されたときに
 /// 無関係なグループへシグナルが届くため、この順序は崩さない。打ち切り・停止は SIGTERM → 猶予 → SIGKILL。
 ///
@@ -17,15 +17,14 @@ final class BackgroundProcess {
   private let spec: Spec
   private let clock: TimerClock
   private let queue = DispatchQueue(label: "dev.orbe.background.process")
-  private let done = DispatchSemaphore(value: 0)
 
   private var pid: pid_t = 0
   private var launched = false
   private var stopRequested = false
   private var leaderExited = false
   private var finished = false
-  private var ending: Ending?
   private var stopReason: Ending?
+  private var completion: ((Outcome) -> Void)?
 
   private var stdoutCaptured = Captured()
   private var stderrCaptured = Captured()
@@ -40,23 +39,36 @@ final class BackgroundProcess {
     self.clock = clock
   }
 
+  /// 実行を始めて、すぐに返る。終わったら、裏で `completion` を 1 回だけ呼ぶ。終わるまで、自分を保持する。
+  /// `run()` と合わせて、1 インスタンスにつき 1 回だけ呼ぶ。
+  func start(_ completion: @escaping (Outcome) -> Void) {
+    queue.async { [self] in
+      self.completion = completion
+      if stopRequested {
+        complete(.stopped)
+      } else if let errno = launch() {
+        complete(.launchFailed(errno))
+      }
+    }
+  }
+
   /// 実行して終わりまで待つ。呼び出し元スレッドを塞ぐので、裏のスレッドから呼ぶ。1 インスタンスにつき 1 回だけ。
   func run() -> Outcome {
-    let started = queue.sync { () -> Bool in
-      if stopRequested {
-        ending = .stopped
-        return false
-      }
-      if let errno = launch() {
-        ending = .launchFailed(errno)
-        return false
-      }
-      return true
+    let done = DispatchSemaphore(value: 0)
+    var result: Outcome?
+    start { outcome in
+      result = outcome
+      done.signal()
     }
-    if started { done.wait() }
-    return queue.sync {
-      Outcome(ending: ending ?? .stopped, stdout: stdoutCaptured, stderr: stderrCaptured)
-    }
+    done.wait()
+    guard let result else { preconditionFailure("終わりは、結果と一緒に届く") }
+    return result
+  }
+
+  private func complete(_ ending: Ending) {
+    let completion = self.completion
+    self.completion = nil
+    completion?(Outcome(ending: ending, stdout: stdoutCaptured, stderr: stderrCaptured))
   }
 
   /// 止める（SIGTERM → 猶予 → SIGKILL）。どのスレッドからでも、何度呼んでもよい。起こす前なら起こさない。
@@ -179,14 +191,16 @@ final class BackgroundProcess {
     }
   }
 
-  /// リーダーの終了を、回収せずに待つ。
+  /// リーダーの終了を、回収せずに観測する。既に終わっていても届く。
   private func watchExit() {
-    let child = pid
-    DispatchQueue.global(qos: .utility).async { [self] in
-      var info = siginfo_t()
-      while waitid(P_PID, id_t(child), &info, WEXITED | WNOWAIT) == -1, errno == EINTR {}
-      queue.async { self.noteLeaderExit() }
+    let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: queue)
+    // 取り消すとハンドラごと解放される。それまでの間、`start` の呼び出し元が手放した自分を保持する。
+    source.setEventHandler { [self, unowned source] in
+      source.cancel()
+      noteLeaderExit()
     }
+    sources.append(source)
+    source.resume()
   }
 
   private func read(_ fd: Int32, isStdout: Bool) {
@@ -291,8 +305,7 @@ final class BackgroundProcess {
     for source in sources where !source.isCancelled { source.cancel() }
     var status: Int32 = 0
     let reaped = waitpid(pid, &status, 0) == pid
-    ending = stopReason ?? (reaped ? Self.ending(fromWaitStatus: status) : .exited(-1))
-    done.signal()
+    complete(stopReason ?? (reaped ? Self.ending(fromWaitStatus: status) : .exited(-1)))
   }
 
   static func ending(fromWaitStatus status: Int32) -> Ending {
