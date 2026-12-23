@@ -105,6 +105,7 @@ final class FindInProjectTests: OrbeTestCase {
     let pane = tab.group.view.editor
     pane.showSearch()
     let field = try XCTUnwrap(pane.findField.model)
+    field.needle = "oo"
     field.onNeedleChange?("oo")
     pumpMain(until: { (window.firstResponder as? NSView)?.isDescendant(of: pane.barHost) == true })
 

@@ -4,6 +4,13 @@ import OrbeEditorCore
 /// 差分の並び——画面とモードごとのスロット（`DiffSlot`）に保持している一覧（識別つき）と個別の 2 つを持ち、
 /// 画面ごとの表示モード（`DiffMode`）で本体に出すスロットを決める。
 extension EditorSession {
+  /// スロットごとの差分状態（保持している一覧・個別・一覧の見出しパスから入った個別の固定の戻り先）。
+  struct DiffSlotState {
+    var heldList: (id: DiffListID, list: EditorDiffList)?
+    var single: EditorDiffList?
+    var pinnedReturnList: DiffListID?
+  }
+
   /// Changes 変更タブの個別の差分の戻り先の決め方。
   enum DiffReturn: Equatable {
     /// 一覧の見出しパスから入った個別——常に入った一覧へ戻る（その一覧を保持する）。
