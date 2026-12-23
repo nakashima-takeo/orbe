@@ -24,6 +24,8 @@ extension HarnessStreamModel {
     var previewTurnStartedAt: Date?
     var contextUsageBySession: [String: HarnessContextUsage] = [:]
     var workingLocation: HarnessWorkingLocation?
+    /// ログが指すファイルの実在確認。撮影ではファイルシステムを見ない確認へ差し替える。
+    var fileReferenceStore = HarnessFileReferenceStore()
     var draftPresentation: HarnessDraftPresentation?
     var isFreshConnecting = false
     var isFreshFailure = false
@@ -52,6 +54,7 @@ extension HarnessStreamModel {
     usageStore: HarnessUsageStore? = nil,
     fallbackPolicy: HarnessFallbackPolicyReader? = nil,
     workingLocation: HarnessWorkingLocation? = nil,
+    fileReferenceStore: HarnessFileReferenceStore = HarnessFileReferenceStore(),
     fresh: PreviewFreshState? = nil,
     rootExhaustedStop: HarnessFallbackExhaustedDetail? = nil,
     actions: HarnessStreamActions = .none,
@@ -73,6 +76,7 @@ extension HarnessStreamModel {
       previewTurnStartedAt: previewTurnStartedAt,
       contextUsageBySession: contextUsageBySession,
       workingLocation: workingLocation,
+      fileReferenceStore: fileReferenceStore,
       draftPresentation: fresh?.presentation,
       isFreshConnecting: fresh?.isConnecting ?? false,
       isFreshFailure: fresh?.isFailure ?? false,

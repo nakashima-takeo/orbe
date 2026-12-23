@@ -10,6 +10,16 @@ struct HarnessParentHandoffChildItem: Identifiable, Equatable, Sendable {
   let canOpen: Bool
 }
 
+/// 引き継ぎ要約の変更ファイル。
+struct HarnessParentHandoffFileItem: Equatable, Sendable {
+  /// 表示用に無害化・短縮したパス。
+  let displayPath: String
+  /// 記録済みのパス（会話の `cwd` 基準の相対パスか絶対パス）。
+  let path: String
+  let addedLines: Int?
+  let removedLines: Int?
+}
+
 /// セッション内ハンドオフの境界線（`<旧モデル> → <新モデル>`）と引き継ぎ要約。表示文字列は無害化済み。
 struct HarnessParentHandoffItem: Identifiable, Equatable, Sendable {
   let id: String
@@ -18,7 +28,7 @@ struct HarnessParentHandoffItem: Identifiable, Equatable, Sendable {
   /// 自動引き継ぎの理由（手動の切替は `nil`）。
   let reason: HarnessHandoffReasonItem?
   let recentTurnCount: Int
-  let changedFiles: [HarnessHandoffChangedFile]
+  let changedFiles: [HarnessParentHandoffFileItem]
   let totalChangedFileCount: Int
   let resumableChildren: [HarnessParentHandoffChildItem]
   let totalResumableChildCount: Int

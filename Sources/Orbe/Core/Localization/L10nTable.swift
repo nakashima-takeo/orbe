@@ -240,6 +240,7 @@ enum L10n {
     // MARK: Link
     .linkConfirmTitle: ("端末出力のリンクを開きますか？", "Open Link from Terminal Output?"),
     .linkConfirmTitleEditor: ("エディターのリンクを開きますか？", "Open Link from Editor?"),
+    .linkConfirmTitleHarness: ("ハーネスのリンクを開きますか？", "Open Link from Harness?"),
     .linkConfirmMessage: (
       "このリンクは「%@」で開かれます。宛先に心当たりがあり、信頼できる場合だけ開いてください。",
       "This link will open in “%@”. Open it only if you recognize and trust the destination."
@@ -252,6 +253,17 @@ enum L10n {
       "現在の作業ツリー外の git リポジトリに含まれるファイルです。Orbe で開くと、そのリポジトリの設定で git が実行されます。",
       "This file belongs to a git repository outside the current worktree. "
         + "Opening it in Orbe runs git with that repository’s configuration."
+    ),
+    .linkConfirmMessageOutside: (
+      "会話の作業場所の外にある項目です。「%@」で開かれます。宛先に心当たりがあり、信頼できる場合だけ開いてください。",
+      "This item is outside the conversation’s working location. It will open in “%@”. "
+        + "Open it only if you recognize and trust the destination."
+    ),
+    .linkConfirmMessageOutsideDefaultApp: (
+      "会話の作業場所の外にある項目です。既定のアプリで開かれます。宛先に心当たりがあり、信頼できる場合だけ開いてください。",
+      "This item is outside the conversation’s working location. "
+        + "It will open in the default application. "
+        + "Open it only if you recognize and trust the destination."
     ),
     .linkConfirmOpen: ("開く", "Open Link"),
     .linkOpen: ("リンクを開く", "Open Link"),

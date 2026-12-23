@@ -6,7 +6,7 @@ import XCTest
 
 /// `HarnessDiffBuilder` の純削除＋行ズレ・末尾コンテキスト打ち切り・CRLF／混在改行・
 /// NFC/NFD 差分検出・入力サイズ／行数安全上限・1 行スカラ上限・Bidi／制御文字可視化置換、
-/// `HarnessMarkdown` 脚注保護、および `HarnessDiffBlockView` の `allowsEditorInspect` / 500 スカラパスを守る。
+/// `HarnessMarkdown` 脚注保護、および `HarnessDiffBlockView` の適用済み・未適用の案内 / 500 スカラパスを守る。
 extension HarnessDiffAndMarkdownTests {
   /// 純削除ハンクで行数ズレが生じた後のハンク間文脈・後続ハンク行番号と、
   /// 最終ハンク後の末尾コンテキスト打ち切り（`contextLines` 超過分を出さない）を守る。
@@ -200,7 +200,7 @@ extension HarnessDiffAndMarkdownTests {
     XCTAssertEqual(diff.addedCount, 1)
   }
 
-  /// `HarnessDiffBlockView` は `allowsEditorInspect: false` で単数・複数・超過とも `⌘E` 案内を出さず、
+  /// `HarnessDiffBlockView` は未適用の差分で単数・複数・超過とも `⌘E` 案内を出さず、
   /// 201〜500 スカラの長いパスを 200 文字で切らず保持する。
   func testDiffBlockViewPreviewNoticeOmitsCommandEAndKeeps500ScalarPath() throws {
     let en = LocalizationStore(language: .en)
@@ -213,54 +213,54 @@ extension HarnessDiffAndMarkdownTests {
       truncatedRowCount: 2)
 
     let previewOne = try renderedDiffBlockStrings(
-      path: longPath, result: truncatedOne, allowsEditorInspect: false, localization: en)
+      path: longPath, result: truncatedOne, isApplied: false, localization: en)
     XCTAssertTrue(previewOne.contains(longPath), "201〜500 スカラのパスを 200 スカラで切らない: \(previewOne)")
     XCTAssertTrue(previewOne.contains("1 more line omitted."), "got: \(previewOne)")
     XCTAssertFalse(previewOne.contains { $0.contains("⌘E") })
 
     let previewTwo = try renderedDiffBlockStrings(
-      path: "p.swift", result: truncatedTwo, allowsEditorInspect: false, localization: en)
+      path: "p.swift", result: truncatedTwo, isApplied: false, localization: en)
     XCTAssertTrue(previewTwo.contains("2 more lines omitted."))
     XCTAssertFalse(previewTwo.contains { $0.contains("⌘E") })
 
     let previewLarge = try renderedDiffBlockStrings(
-      path: "p.swift", result: .inputTooLarge, allowsEditorInspect: false, localization: en)
+      path: "p.swift", result: .inputTooLarge, isApplied: false, localization: en)
     XCTAssertTrue(previewLarge.contains("Diff is too large to display inline."))
     XCTAssertFalse(previewLarge.contains { $0.contains("⌘E") })
 
-    // 対照: allowsEditorInspect == true のストリームログ展開では ⌘E 案内を含む。
+    // 対照: 適用済みの差分では ⌘E 案内を含む。
     let editorOne = try renderedDiffBlockStrings(
-      path: "p.swift", result: truncatedOne, allowsEditorInspect: true, localization: en)
+      path: "p.swift", result: truncatedOne, isApplied: true, localization: en)
     XCTAssertTrue(editorOne.contains("1 more line omitted. Press ⌘E to view the full diff."))
     let editorLarge = try renderedDiffBlockStrings(
-      path: "p.swift", result: .inputTooLarge, allowsEditorInspect: true, localization: en)
+      path: "p.swift", result: .inputTooLarge, isApplied: true, localization: en)
     let expectedLarge =
       "Diff is too large to display inline. Open in the editor (⌘E) to inspect."
     XCTAssertTrue(editorLarge.contains(expectedLarge))
 
     // 切り詰め後 empty (isTruncatedSource: true) は「差分はありません。」ではなく省略案内を出す。
     let truncatedEmpty = try renderedDiffBlockStrings(
-      path: "single.txt", result: .empty, allowsEditorInspect: false, isTruncatedSource: true,
+      path: "single.txt", result: .empty, isApplied: false, isTruncatedSource: true,
       localization: en)
     XCTAssertTrue(truncatedEmpty.contains("Diff is too large to display inline."))
     XCTAssertFalse(truncatedEmpty.contains("No changes."))
     XCTAssertFalse(truncatedEmpty.contains { $0.contains("⌘E") })
 
     let plainEmpty = try renderedDiffBlockStrings(
-      path: "same.txt", result: .empty, allowsEditorInspect: false, isTruncatedSource: false,
+      path: "same.txt", result: .empty, isApplied: false, isTruncatedSource: false,
       localization: en)
     XCTAssertTrue(plainEmpty.contains("No changes."))
     XCTAssertFalse(plainEmpty.contains("Diff is too large to display inline."))
 
-    // allowsEditorInspect == false は識別子可視化、true は除去系へ分離する（直接未サニタイズ path）。
+    // 未適用は識別子可視化、適用済みは除去系へ分離する（直接未サニタイズ path）。
     let rawPath = " README\u{001B}]0;evil\u{0007}\u{FFFC}.md "
     let edgeSpacePreview = try renderedDiffBlockStrings(
-      path: rawPath, result: truncatedOne, allowsEditorInspect: false, localization: en)
+      path: rawPath, result: truncatedOne, isApplied: false, localization: en)
     XCTAssertTrue(
       edgeSpacePreview.contains("\\u{0020}README\\u{001B}]0;evil\\u{0007}\\u{FFFC}.md\\u{0020}"),
       "got: \(edgeSpacePreview)")
     let edgeSpaceEditor = try renderedDiffBlockStrings(
-      path: rawPath, result: truncatedOne, allowsEditorInspect: true, localization: en)
+      path: rawPath, result: truncatedOne, isApplied: true, localization: en)
     XCTAssertTrue(edgeSpaceEditor.contains("README.md"), "got: \(edgeSpaceEditor)")
     XCTAssertFalse(edgeSpaceEditor.contains { $0.contains("\\u{0020}") || $0.contains("\u{001B}") })
   }
@@ -268,7 +268,7 @@ extension HarnessDiffAndMarkdownTests {
   private func renderedDiffBlockStrings(
     path: String,
     result: HarnessDiffResult,
-    allowsEditorInspect: Bool,
+    isApplied: Bool,
     isTruncatedSource: Bool = false,
     localization: LocalizationStore
   ) throws -> [String] {
@@ -280,7 +280,13 @@ extension HarnessDiffAndMarkdownTests {
       rootView: HarnessDiffBlockView(
         path: path,
         result: result,
-        allowsEditorInspect: allowsEditorInspect,
+        link: isApplied
+          ? HarnessDiffLink(
+            source: HarnessDiffSource(path: path, newText: ""),
+            files: HarnessFileLinkContext(
+              model: .preview(screenMode: .stream(banner: nil)), scope: HarnessFileReferenceScope())
+          )
+          : nil,
         isTruncatedSource: isTruncatedSource
       )
       .frame(width: 640)
@@ -289,6 +295,9 @@ extension HarnessDiffAndMarkdownTests {
     window.contentView = hosting
     defer { window.contentView = nil }
     hosting.layoutSubtreeIfNeeded()
+    // 適用済みの差分では見出しと案内がボタンになる。
+    let buttons = try accessibilityNodes(in: window).filter { $0.role == .button }
     return try accessibilityStaticTexts(in: window)
+      + buttons.flatMap { [$0.label, $0.title].compactMap { $0 } }
   }
 }

@@ -4,6 +4,7 @@ import SwiftUI
 struct HarnessStreamLogRowView: View {
   let item: HarnessStreamLogItem
   let isExpanded: Bool
+  let fileLinks: HarnessFileLinkContext
   let onToggle: () -> Void
   let onOpenSession: (String) -> Void
 
@@ -33,7 +34,7 @@ struct HarnessStreamLogRowView: View {
       }
 
       if let openId = item.openSessionId {
-        HarnessOpenSessionButton(sessionId: openId, onOpenSession: onOpenSession)
+        HarnessLogOpenButton { onOpenSession(openId) }
       }
     }
     .padding(.horizontal, Theme.Layout.harnessLogRowPadX)
@@ -95,31 +96,30 @@ struct HarnessStreamLogRowView: View {
   }
 
   private var expandedBody: some View {
-    HarnessStreamLogBodyView(blocks: item.bodyBlocks, onOpenSession: onOpenSession)
-      .padding(.vertical, Theme.Layout.harnessLogBodyPadY)
-      .harnessGuideRail(
-        indent: Theme.Layout.harnessLogBodyIndent,
-        padLeading: Theme.Layout.harnessLogBodyPadLeading
-      )
-      .padding(.top, Theme.Space.tick)
-      .padding(.bottom, Theme.Space.step)
+    HarnessStreamLogBodyView(
+      blocks: item.bodyBlocks, fileLinks: fileLinks, onOpenSession: onOpenSession
+    )
+    .padding(.vertical, Theme.Layout.harnessLogBodyPadY)
+    .harnessGuideRail(
+      indent: Theme.Layout.harnessLogBodyIndent,
+      padLeading: Theme.Layout.harnessLogBodyPadLeading
+    )
+    .padding(.top, Theme.Space.tick)
+    .padding(.bottom, Theme.Space.step)
   }
 }
 
-/// 1 行ログと展開作業ステップ行で共用する子セッション遷移ボタン（`開く ›`）。
-struct HarnessOpenSessionButton: View {
-  let sessionId: String
-  let onOpenSession: (String) -> Void
+/// 1 行ログ・作業まとめ行・展開作業ステップ行で共用する、子セッションやファイルを開くボタン（`開く ›`）。
+struct HarnessLogOpenButton: View {
+  let action: () -> Void
 
   @Environment(\.localization) private var localization
   @State private var isHovered = false
 
   var body: some View {
-    Button {
-      onOpenSession(sessionId)
-    } label: {
+    Button(action: action) {
       HStack(spacing: Theme.Space.hair) {
-        Text(localization.string(.harnessActionOpenSession))
+        Text(localization.string(.harnessActionOpen))
           .font(Font.theme.harnessLogAction)
         MarkGlyph(
           kind: .chevronRight,
@@ -211,6 +211,7 @@ struct HarnessDiffStatsView: View {
 /// 展開ボディ（プローズ・コード・diff・詳細行・セッションリンク）。1 行ログと作業ステップで共有する。
 struct HarnessStreamLogBodyView: View {
   let blocks: [HarnessStreamLogItem.BodyBlock]
+  let fileLinks: HarnessFileLinkContext
   let onOpenSession: (String) -> Void
 
   @Environment(\.localization) private var localization
@@ -245,9 +246,10 @@ struct HarnessStreamLogBodyView: View {
         .foregroundStyle(Color.theme.textMuted)
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
-    case .diff(let path, let result, let allowsEditorInspect):
+    case .diff(let path, let result, let source):
       HarnessDiffBlockView(
-        path: path, result: result, allowsEditorInspect: allowsEditorInspect)
+        path: path, result: result,
+        link: source.map { HarnessDiffLink(source: $0, files: fileLinks) })
     case .detailLine(let text):
       HarnessDisplayTextView(text: text)
         .font(Font.theme.harnessLogBodyCode)

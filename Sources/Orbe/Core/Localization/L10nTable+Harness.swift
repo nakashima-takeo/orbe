@@ -87,7 +87,8 @@ extension L10n {
     .harnessActionOpenUsage: ("Usage", "Usage"),
     .harnessActionReturnToDraftHelp: ("新しい会話へ戻る", "Return to new conversation"),
     .harnessActionConfigureAdapter: ("ACP アダプタを設定", "Configure ACP adapters"),
-    .harnessActionOpenSession: ("開く", "Open"),
+    .harnessActionOpen: ("開く", "Open"),
+    .harnessOpenFileHelp: ("「%@」を開く", "Open “%@”"),
     .harnessBannerResuming: (
       "前回の会話を再開しています…",
       "Resuming previous conversation…"

@@ -137,7 +137,12 @@ struct HarnessWorkGroup: Identifiable, Equatable {
       || (steps.first?.log.openSessionId != nil)
   }
 
-  /// 単一ステップの詳細ボディをまとめ行の直下へ直接出すか（モデル名や `開く ›` を持つステップはステップ行を経由する）。
+  /// まとめ行から直に開けるファイル（単一ステップのときだけ）。
+  var singleStepFileReference: HarnessLocalPathReference? {
+    steps.count == 1 ? steps.first?.log.fileReference : nil
+  }
+
+  /// 単一ステップの詳細ボディをまとめ行の直下へ直接出すか（モデル名や子セッション遷移口を持つステップはステップ行を経由する）。
   var usesSingleStepDirectBody: Bool {
     guard steps.count == 1, let first = steps.first else { return false }
     return first.log.isExpandable && first.log.openSessionId == nil && first.log.modelPair == nil

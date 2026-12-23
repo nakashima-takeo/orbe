@@ -344,6 +344,7 @@ extension HarnessSessionScrollContentView {
       HarnessParentHandoffRowView(
         item: handoff,
         isExpanded: data.isLogExpanded(handoff.id),
+        fileLinks: data.fileLinks,
         onToggle: { data.onToggleLog(handoff.id) },
         onOpenSession: data.onOpenSession
       )
@@ -351,12 +352,13 @@ extension HarnessSessionScrollContentView {
       HarnessStreamLogRowView(
         item: logItem,
         isExpanded: data.isLogExpanded(logItem.id),
+        fileLinks: data.fileLinks,
         onToggle: { data.onToggleLog(logItem.id) },
         onOpenSession: data.onOpenSession
       )
     case .workGroup(let group):
       HarnessWorkGroupRowView(
-        group: group, isLogExpanded: data.isLogExpanded,
+        group: group, fileLinks: data.fileLinks, isLogExpanded: data.isLogExpanded,
         onToggle: data.onToggleLog, onOpenSession: data.onOpenSession)
     }
   }
