@@ -113,6 +113,27 @@ final class ActiveJobRunsTests: XCTestCase {
     XCTAssertEqual(runner[first].status, .running)
   }
 
+  // MARK: まとめて適用した操作
+
+  /// 前の操作だけが残ると、拒否したのに、実行が進んだり終わったりする。
+  func testARefusedOperationUndoesTheOnesBeforeItInTheSameUpdate() throws {
+    var runner = JobRunner()
+    let running = try runner.start(Fixture.job(["resources": ["port"]]))
+    let waiting = try runner.start(Fixture.job(["id": "waiting", "resources": ["port"]]))
+    assertRefused(runner.active) {
+      try $0.update(running) {
+        try $0.cancel()
+        try $0.hold("a")
+      }
+    }
+    assertRefused(runner.active, "始まる前の実行は、中断した時点で終わる") {
+      try $0.update(waiting) {
+        try $0.cancel()
+        try $0.hold("a")
+      }
+    }
+  }
+
   // MARK: リソース
 
   /// 空いた分から 1 つずつ確保すると、逆の順に確保する実行と、互いを待って止まる。
