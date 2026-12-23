@@ -5,7 +5,8 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// 差し込んだ字の上の当たりと、IME が問う位置。壊れると、差し込みの後ろの字を押すと差し込みの字数ぶん先の字が選ばれる・消えた字を
-/// ダブルクリックすると無関係な語が選ばれる・候補窓が差し込みの幅だけ左に出る。
+/// ダブルクリックすると無関係な語が選ばれる・URL の途中の消えた字を ⌘クリックすると URL が開く・候補窓が差し込みの幅だけ
+/// 左に出る。
 extension SurfaceInsertedCharactersTests {
   /// 行 0 の列 3 の前に「XYZXYZ」を差し込んだ「abcdef」の面。
   private func inserted() throws -> Opened {
@@ -52,6 +53,40 @@ extension SurfaceInsertedCharactersTests {
         surface.character(at: spot(opened, column: sample.column))?.location,
         sample.character, label)
     }
+  }
+
+  /// 差し込んだ字の上のダブルクリックは、1 回押したときと同じ所にキャレットを置くだけで、⌥ なら足すだけ。トリプルクリックは行を、
+  /// 差し込みの隣の字のダブルクリックは語を選ぶ。
+  func testDoubleClickingAnInsertionSelectsNothing() throws {
+    let opened = try opened(
+      "abc def\nnext\n", source: ["XYZXYZ"], inserting(0..<6, ofLine: 0, at: 4..<4, line: 0))
+    let editor = opened.surface.editor
+    func press(_ column: CGFloat, clicks: Int, _ flags: NSEvent.ModifierFlags = []) throws {
+      for count in 1...clicks {
+        let at = spot(opened, column: column)
+        try mouse(opened, .leftMouseDown, at: at, clicks: count, flags: flags)
+        try mouse(opened, .leftMouseUp, at: at, clicks: count, flags: flags)
+      }
+    }
+    for column in [CGFloat(4), 6, 7, 9] {
+      try press(column, clicks: 1)
+      let single = editor.state.cursors
+      try press(column, clicks: 2)
+      XCTAssertEqual(editor.state.cursors, single, "桁 \(column)")
+      XCTAssertEqual(single.primary.selection, NSRange(location: 4, length: 0), "桁 \(column)")
+    }
+    opened.surface.selectedRange = NSRange(location: 9, length: 0)
+    try press(7, clicks: 2, .option)
+    XCTAssertEqual(
+      editor.state.cursors.selections,
+      [NSRange(location: 9, length: 0), NSRange(location: 4, length: 0)], "⌥")
+    opened.surface.selectedRange = NSRange(location: 9, length: 0)
+    try press(7, clicks: 3)
+    XCTAssertEqual(
+      editor.state.cursors.primary.selection, NSRange(location: 0, length: 8), "トリプルクリック")
+    try press(10, clicks: 2)
+    XCTAssertEqual(
+      editor.state.cursors.primary.selection, NSRange(location: 4, length: 3), "隣の字の語")
   }
 
   /// URL の途中の差し込みの上は URL ではなく、その前後は 1 つの URL のまま。

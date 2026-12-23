@@ -81,10 +81,25 @@ extension MetalTextSurface {
   }
 
   /// 点を含む書記素。点が文書の行の字の上でなければ（行番号の列・行末より右・字の無い行・差し込み・差し込んだ字・最終行より
-  /// 下の空き地）nil。当たりと同じ組版の行から引くので、右から左の字の並びでも見た目の字に当たる。`position` はスクロールの位置
-  /// （省けば今の位置）。
+  /// 下の空き地）nil。`position` はスクロールの位置（省けば今の位置）。
   func character(at point: CGPoint, position: SIMD2<Double>? = nil) -> NSRange? {
-    guard let text = currentContent?.text else { return nil }
+    guard let text = currentContent?.text,
+      let (piece, target) = target(at: point, position: position, in: text), target.inserted == nil
+    else { return nil }
+    return text.grapheme(containing: piece.lineStart + target.column)
+  }
+
+  /// 点が、文書の行の中へ差し込んだ字の上か。
+  func isOnInsertedCharacter(_ point: CGPoint) -> Bool {
+    guard let text = currentContent?.text else { return false }
+    return target(at: point, position: nil, in: text)?.target.inserted != nil
+  }
+
+  /// 点の下の、文書の行に描いた字（差し込んだ字を含む）と、その段。当たりと同じ組版の行から引くので、右から左の字の並びでも
+  /// 見た目の字に当たる。字の上でなければ nil。
+  private func target(
+    at point: CGPoint, position: SIMD2<Double>?, in text: TextRope
+  ) -> (piece: SegmentStops, target: ShownMap.Target)? {
     let geometry = ShapedLineGeometry(
       text: text, cache: lineStops, tabWidth: bodySite.tabWidth, rows: rows)
     let p = position ?? scrollPosition
@@ -99,9 +114,8 @@ extension MetalTextSurface {
     guard x >= 0, x < piece.stops.width, let glyph = piece.stops.glyph(atX: x) else {
       return nil
     }
-    let target = piece.map.target(at: piece.stops.offsets[glyph].absolute(from: piece.range.start))
-    guard target.inserted == nil else { return nil }
-    return text.grapheme(containing: piece.lineStart + target.column)
+    let shown = piece.stops.offsets[glyph].absolute(from: piece.range.start)
+    return (piece, piece.map.target(at: shown))
   }
 
   struct LinkHit: Equatable {
