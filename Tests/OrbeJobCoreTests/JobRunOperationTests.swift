@@ -99,6 +99,21 @@ final class JobRunOperationTests: XCTestCase {
     XCTAssertEqual(runner.statuses(unchanged)["deploy"], .skipped)
   }
 
+  /// 動かしていない処理を、後続の `when` や履歴が、正常に終わったものと取り違えない。
+  func testAStepForcedWithoutRunningIsToldApartFromOneThatSucceeded() throws {
+    var runner = JobRunner()
+    let run = try runner.start(Self.release)
+    try runner.operate(run) { try $0.forceSucceed("deploy") }
+    runner.finish(run, "test")
+    XCTAssertEqual(runner[run].values.steps["deploy"], .init(status: .succeeded))
+    XCTAssertEqual(
+      runner[run].steps.filter(\.value.isForced).map(\.key), ["deploy"])
+
+    runner.finish(run, "report")
+    try runner.operate(run) { try $0.rerun(from: ["deploy"]) }
+    XCTAssertEqual(runner[run].steps["deploy"], StepRun(state: .running), "実際に動かした結果になる")
+  }
+
   func testMarksTakeEffectAtOnceOnAStepWaitingForAResource() throws {
     let cases: [(Operation, [String: JobRunStatus])] = [
       ({ try $0.skip("deploy") }, ["deploy": .skipped, "report": .skipped]),
@@ -268,6 +283,7 @@ final class JobRunOperationTests: XCTestCase {
           runner[run].values.steps["deploy"],
           .init(status: .succeeded, exitCode: 1, output: "log"), "後続が参照する出力は残す")
       }
+      XCTAssertEqual(runner[run].steps["deploy"]?.isForced, true, "\(ending)")
       runner.finish(run, "report")
       XCTAssertEqual(runner[run].status, .succeeded, "\(ending)")
     }
