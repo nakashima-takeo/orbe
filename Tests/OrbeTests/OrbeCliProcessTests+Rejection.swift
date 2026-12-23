@@ -147,7 +147,7 @@ extension OrbeCliProcessTests {
   /// 壊れると何が起きるか: `orb tab new --dir "$DIR" --cmd "$CMD"` の `$DIR` が空になる形が、
   /// 引用符の有無で 2 通り入る。無ければトークンごと消えて `orb tab new --dir --cmd claude` になり、
   /// cwd が `--cmd` のタブが**アクティブ WS** に開いて `claude` は捨てられる。あれば空文字が
-  /// そのまま cwd として通り、`orb ws new proj --dir ""` は rootPath が空の workspace を作る。
+  /// 今いる場所に解決され、`orb ws new proj --dir ""` は今いる場所を root にした workspace を作る。
   /// どちらも exit 0 で、終了コードにも stdout にも stderr にも現れない。
   func testValueTakingFlagsRejectFlagLikeValues() {
     // 次のフラグを値に飲む・値なしで終端・空（空白だけを含む）は全フラグ共通の `takeOption` の分岐なので、

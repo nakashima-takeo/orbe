@@ -326,7 +326,7 @@ final class SessionStore {
   }
 
   /// workspace を新規作成して末尾をアクティブにする（タブ起こしは呼び出し側）。`~` は
-  /// `setWorkspaceDir` と同じくホーム展開する（CLI の `--dir '~/x'` 等をリテラル格納させない）。
+  /// `setWorkspaceDir` と同じくホーム展開する（作成フォームは打たれたパスをそのまま渡す）。
   func createWorkspace(name: String, rootPath: String) {
     activeWorkspace = appendWorkspace(name: name, rootPath: rootPath)
   }
