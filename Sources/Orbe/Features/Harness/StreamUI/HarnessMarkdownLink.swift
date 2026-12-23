@@ -67,10 +67,14 @@ enum HarnessMarkdownLink: Sendable, Equatable {
     return UntrustedLink(raw, localHosts: []).webURL.map(Self.web)
   }
 
-  /// Markdown のリンク先に書かれたパス。リンク先は URL の書式なので、行指定でないフラグメントは見出しへのアンカーとして外す。名前の `#` は `%23` と書かれる。
+  /// Markdown のリンク先に書かれたパス。行指定でないフラグメントは、見出しへのアンカーとして外す。
+  /// 最後の `#` の後ろが空か、`/`・`.` を含むときは、`C#/a.cs` や `C#.md` のような名前の一部として残す。
   private static func destinationReference(_ text: String) -> HarnessLocalPathReference? {
     let reference = HarnessLocalPathReference.parse(text)
-    guard reference?.lines == nil, let hash = text.firstIndex(of: "#") else { return reference }
+    guard reference?.lines == nil, let hash = text.lastIndex(of: "#"),
+      case let anchor = text[text.index(after: hash)...], !anchor.isEmpty,
+      !anchor.contains(where: { $0 == "/" || $0 == "." })
+    else { return reference }
     return HarnessLocalPathReference.parse(String(text[..<hash]))
   }
 
