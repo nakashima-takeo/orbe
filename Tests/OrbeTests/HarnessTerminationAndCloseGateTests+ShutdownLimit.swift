@@ -48,7 +48,7 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(delegate.terminationState, .readyToTerminate)
     FileManager.default.createFile(atPath: allowExit, contents: Data())
     pumpMain(until: { !registry.hasAnyLiveEntries }, "子の停止が終わらない")
-    nextTurn()
-    XCTAssertEqual(replies, [true])
+    // 無視された 2 度目の確定は、どこにも現れないので、終わりを待てない。
+    XCTAssertTrue(holds(for: 0.5) { replies == [true] }, "終了を 2 度確定している: \(replies)")
   }
 }
