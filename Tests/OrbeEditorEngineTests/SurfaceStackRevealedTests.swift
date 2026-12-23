@@ -142,6 +142,28 @@ final class SurfaceStackRevealedTests: EngineTestCase {
     XCTAssertEqual(try scene.top(of: "b"), before, accuracy: 0.001)
   }
 
+  /// 範囲を中央に見せた直後に、もう見えている同じ区画の範囲を見せても、送り方も着く所も替わらない——着く所を並びの端で切り詰めて
+  /// いても、出す前に下の区画が伸びれば、先に見せた範囲が中央に着く（「表示」は、スレッドの行とコメントを続けて見せる）。
+  func testRevealingAVisibleRangeKeepsThePendingDestination() throws {
+    let motion = ScrollMotion.smooth(Self.glide(30))
+    // 面の上端から行 7 の中央まで（上に高さ 60 の絵の差し込みがある）。
+    let middle = 60 + 7.5 * 18.0
+    for reduceMotion in [false, true] {
+      let scene = try makeScene()
+      scene.stack.place.reduceMotion = reduceMotion
+      scene.b.surface.reveal(
+        from: RowPosition(line: 7), to: RowPosition(line: 8), policy: .center, motion: motion)
+      XCTAssertEqual(scene.stack.shownPosition.y, 1940, accuracy: 0.001, "前提: 並びの端で切り詰める")
+      scene.b.surface.reveal(scene.inserted, from: 0, to: 60, policy: .minimal, motion: motion)
+      scene.stack.updateSections(
+        [StackSection(id: "tail", body: .picture(BoxZone(height: 800)))], layout: StackLayout())
+      scene.stack.flush()
+      XCTAssertEqual(scene.stack.isGliding, !reduceMotion, "視差効果を減らす \(reduceMotion)")
+      XCTAssertEqual(
+        try scene.top(of: "b") + middle, 300, accuracy: 0.001, "視差効果を減らす \(reduceMotion)")
+    }
+  }
+
   /// 利用者が操作した後（スクロール・押下・打鍵・⌘ の付いたキー・並びの外で受けた操作）は、見えている上端の区画を保つ。
   func testUserInputReturnsTheAnchorToTheFirstVisibleSection() throws {
     let operations: [(String, @MainActor (Scene) throws -> Void)] = [
