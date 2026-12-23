@@ -9,6 +9,18 @@ final class MessageScrollView: NSScrollView {
     // swiftlint:disable:next unused_setter_value
     set { super.scrollerStyle = .overlay }
   }
+
+  /// 寸法を替えた欄の挿入点を、枠が新しい高さになった後に見せ直す。
+  var revealsInsertionPointAfterResize = false
+
+  override func tile() {
+    super.tile()
+    guard revealsInsertionPointAfterResize, let textView = documentView as? NSTextView else {
+      return
+    }
+    revealsInsertionPointAfterResize = false
+    textView.scrollRangeToVisible(textView.selectedRange())
+  }
 }
 
 /// メッセージ欄のテキスト面。空のときプレースホルダを描き、焦点の出入りを知らせる。`onCommit` があれば修飾の無い ↵ はそれを
@@ -114,6 +126,7 @@ final class MessageTextView: NSTextView {
     fitTextContainerWidth()
     contentHeightMayHaveChanged()
     scrollRangeToVisible(selectedRange())
+    (enclosingScrollView as? MessageScrollView)?.revealsInsertionPointAfterResize = true
     needsDisplay = true
   }
 

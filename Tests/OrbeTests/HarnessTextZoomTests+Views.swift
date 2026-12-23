@@ -109,6 +109,54 @@ extension HarnessTextZoomTests {
     }
   }
 
+  /// 表示行数を超える下書きは、大きさを変えても、書いている行が欄の中に見えている。
+  func testInsertionPointStaysVisibleWhenALongDraftIsResized() throws {
+    let coordinator = HarnessFocusCoordinator()
+    let draft = (1...10).map { "\($0) 行目" }.joined(separator: "\n")
+    func field(percent: Int) -> some View {
+      let metrics = HarnessTextMetrics(percent: percent)
+      let lineHeight = metrics.rowHeight(Theme.Layout.harnessComposerInputLineHeight)
+      return HarnessComposerTextField(
+        text: draft, programmaticSerial: 0, discardUndo: true, placeholder: "", isEditable: true,
+        maxLines: 6,
+        metrics: MessageTextView.Metrics(
+          font: metrics.nsFont(Theme.Typography.harnessComposerInput), height: lineHeight,
+          lineHeight: lineHeight, leading: 0, trailing: 0),
+        focusCoordinator: coordinator, focusSlot: .composer, onWindowAttached: { _ in },
+        onUserTextChange: { _ in }, onCompositionChange: { _ in }, onCommit: {},
+        onKeyCommand: { _ in false }
+      )
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxHeight: .infinity, alignment: .bottom)
+    }
+    let hosting = NSHostingView(rootView: field(percent: 100))
+    let window = holdUntilTestEnds(
+      OrbeWindowFake(
+        contentRect: NSRect(x: 0, y: 0, width: 420, height: 400), styleMask: [.borderless],
+        backing: .buffered, defer: false))
+    window.contentView = hosting
+    flush(window)
+    let textView = try XCTUnwrap(coordinator.composerTextView)
+    let scroll = try XCTUnwrap(textView.enclosingScrollView)
+    let end = (draft as NSString).length
+    textView.setSelectedRange(NSRange(location: end, length: 0))
+    textView.scrollRangeToVisible(textView.selectedRange())
+
+    for percent in [200, 100, 90] {
+      let height = scroll.frame.height
+      hosting.rootView = field(percent: percent)
+      flush(window)
+      XCTAssertNotEqual(scroll.frame.height, height, "前提: 欄の高さが変わる")
+      let layout = try XCTUnwrap(textView.layoutManager)
+      let line = layout.lineFragmentRect(
+        forGlyphAt: layout.glyphIndexForCharacter(at: end - 1), effectiveRange: nil
+      ).offsetBy(dx: 0, dy: textView.textContainerOrigin.y)
+      let visible = scroll.contentView.bounds
+      XCTAssertGreaterThanOrEqual(line.minY, visible.minY - 0.5, "\(percent)%")
+      XCTAssertLessThanOrEqual(line.maxY, visible.maxY + 0.5, "\(percent)%")
+    }
+  }
+
   /// 発話カードの文字は、スキル名が付いていても本文と同じ倍率で大きくなる。
   func testUserTurnTextGrowsWithTheConversation() {
     func height(percent: Int, skill: String?) -> CGFloat {
