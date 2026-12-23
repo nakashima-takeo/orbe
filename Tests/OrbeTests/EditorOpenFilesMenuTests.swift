@@ -134,8 +134,7 @@ final class EditorOpenFilesMenuTests: OrbeTestCase {
     placeOffscreen(hosted.window)
     pane.toggleItemList()
     flush(hosted.window)
-    let behind = RightClickCounter(frame: pane.belowBar.bounds)
-    pane.belowBar.addSubview(behind, positioned: .below, relativeTo: pane.itemListHost)
+    let behind = try countRightClicks(behind: pane.itemListHost)
     let list = pane.itemList.list.list
     let panel = pane.itemListRect
     let row = Theme.Layout.editorItemListRow
@@ -202,10 +201,4 @@ final class EditorOpenFilesMenuTests: OrbeTestCase {
     XCTAssertEqual(try saved("a.txt", hosted), "outside\n")
     XCTAssertTrue(try hosted.document("a.txt").isDirty, "編集は残る")
   }
-}
-
-/// 届いた右クリックを数えて、そこで終える view。
-private final class RightClickCounter: NSView {
-  private(set) var count = 0
-  override func rightMouseDown(with event: NSEvent) { count += 1 }
 }

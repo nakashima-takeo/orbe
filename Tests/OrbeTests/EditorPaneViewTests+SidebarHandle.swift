@@ -7,7 +7,7 @@ import XCTest
 /// 左の列の境の当たり——ダブルクリックで標準の幅に戻り、ポインタが載っている間とドラッグ中は境を強調する。
 ///
 /// 壊れると何が起きるか。境のダブルクリックで標準の幅に戻らない。ダブルクリックの 2 回目の押下で掴み、戻した幅がすぐ動く。
-/// ポインタが離れても、ドラッグを終えても境の強調が残る。
+/// ポインタが離れても、ドラッグを終えても境の強調が残る。境を右クリックすると、本文のメニューが出る。
 extension EditorPaneViewTests {
   /// 境のダブルクリックで標準の幅 264 に戻り、2 回目の押下では掴みを始めない（続くドラッグで幅が動かない）。
   func testDoubleClickingTheHandleResetsTheWidth() throws {
@@ -72,5 +72,20 @@ extension EditorPaneViewTests {
     pane.toggleSidebar()
     settled(hidden: false, "前提: 開けば当たりが戻る")
     XCTAssertFalse(handle.isHighlighted, "隠れたら強調も消える")
+  }
+
+  /// 境の当たりの右クリックは、下に重なる左の列と本体へ届かない。
+  func testARightClickOnTheHandleDoesNotReachWhatIsBehindIt() throws {
+    let tab = WorkspaceTab.alone(
+      cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.group.view.editor
+    let window = hostEditor(tab, width: 900)
+    placeOffscreen(window)
+    let behind = try countRightClicks(behind: pane.sidebarHandle)
+
+    try deliverRightClick(at: panePoint(pane, 264), in: window)
+    XCTAssertEqual(behind.count, 0)
+    try deliverRightClick(at: panePoint(pane, 300), in: window)
+    XCTAssertEqual(behind.count, 1, "当たりの外の右クリックは届く")
   }
 }

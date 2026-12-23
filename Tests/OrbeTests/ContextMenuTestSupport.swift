@@ -45,4 +45,19 @@ extension OrbeTestCase {
     guard index >= 0 else { return XCTFail("項目 \(title(key)) が無い", file: file, line: line) }
     menu.performActionForItem(at: index)
   }
+
+  /// `view` のすぐ後ろに、届いた右クリックを数える view を置く。
+  @MainActor
+  func countRightClicks(behind view: NSView) throws -> RightClickCounter {
+    let parent = try XCTUnwrap(view.superview)
+    let counter = RightClickCounter(frame: parent.bounds)
+    parent.addSubview(counter, positioned: .below, relativeTo: view)
+    return counter
+  }
+}
+
+/// 届いた右クリックを数えて、そこで終える view。
+final class RightClickCounter: NSView {
+  private(set) var count = 0
+  override func rightMouseDown(with event: NSEvent) { count += 1 }
 }

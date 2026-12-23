@@ -101,7 +101,7 @@ final class EditorDockTests: OrbeTestCase {
   }
 
   /// ポップアップを開き、置き場の host が並んでいる物の枠を受け取るまで待つ。
-  private func openAndSettle(_ hosted: Hosted, _ owner: Owner) {
+  func openAndSettle(_ hosted: Hosted, _ owner: Owner) {
     hosted.popup.toggle(owner)
     pumpMain(until: { !hosted.pane.dockHost.itemFrames.isEmpty }, "置き場が中身の枠を受け取る")
   }
