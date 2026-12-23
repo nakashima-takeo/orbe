@@ -87,8 +87,11 @@ extension RootFiles {
 
   /// 空ファイルを作る。既に在れば失敗。中間ディレクトリは作らない。
   func createFile(at url: URL) throws {
-    guard !Self.exists(url) else { throw Error.alreadyExists(url) }
-    try Data().write(to: url)
+    do {
+      try Data().write(to: url, options: .withoutOverwriting)
+    } catch CocoaError.fileWriteFileExists {
+      throw Error.alreadyExists(url)
+    }
   }
 
   /// フォルダを作る。既に在れば失敗。中間ディレクトリは作らない。
@@ -98,13 +101,16 @@ extension RootFiles {
   }
 
   /// ディスクの項目を改名する。先に何か在れば上書きせずに失敗する（同じ項目の大文字と小文字だけの変更は通る）。symlink は
-  /// リンク自体を改名する。
+  /// リンク自体を改名する。確かめるのと改名を 1 回で行う——分けると、その間に外でできたファイルを消す。1 回で行う手段の無い
+  /// ファイルシステムでだけ分ける。
   nonisolated static func move(_ move: PathMove) throws {
+    if renamex_np(move.from, move.to, UInt32(RENAME_EXCL)) == 0 { return }
+    let code = errno
+    guard code == ENOTSUP else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
     try FileManager.default.moveItem(atPath: move.from, toPath: move.to)
   }
 
-  /// 一覧と同じ土俵（symlink を辿らない）。`fileExists` は辿るので、壊れた symlink を「無い」と見て
-  /// リンク先（根の外もありうる）へ書いてしまう。
+  /// 一覧と同じ土俵（symlink を辿らない）。`fileExists` は辿るので、壊れた symlink を「無い」と見る。
   private static func exists(_ url: URL) -> Bool {
     (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
   }
