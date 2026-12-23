@@ -123,7 +123,9 @@ public struct CommandLineSpec: Equatable, Sendable {
       }
       program = name.map { .executable($0, args: templates) }
     case (nil, let shell?):
-      if let args { fields.log.report(args.place, "goes with command, not with shell") }
+      if let args, args.value != .array([]) {
+        fields.log.report(args.place, "goes with command, not with shell")
+      }
       program = shell.shellText().map(Program.shell)
     default:
       fields.log.report(
