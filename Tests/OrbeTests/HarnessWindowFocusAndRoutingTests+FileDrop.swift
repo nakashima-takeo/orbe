@@ -107,7 +107,7 @@ extension HarnessWindowFocusAndRoutingTests {
 
     let connectGate = AsyncGate()
     defer { connectGate.release() }
-    body.beginConnectTask(pendingFirstInput: "最初の依頼") { _ in
+    body.beginConnectTask(pendingFirstInput: .composer("最初の依頼")) { _ in
       Task { _ = await connectGate.wait(resumeOnCancel: true) }
     }
     flush(window)

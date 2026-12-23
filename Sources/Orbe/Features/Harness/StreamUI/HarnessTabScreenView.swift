@@ -67,8 +67,9 @@ struct HarnessTabScreenView: View {
 
   private func bannerView(_ banner: HarnessStreamBanner) -> some View {
     HarnessStreamBannerView(
-      banner: banner, actions: model.actions, composer: model.composer,
-      onRetryFreshSubmit: { model.submitComposer() },
+      banner: banner, actions: model.actions,
+      canRetryFreshSubmit: { model.canRetryFreshInput },
+      onRetryFreshSubmit: { model.retryFreshInput() },
       onDismiss: { action in
         switch action {
         case .dismissTransientError: model.clearTransientHandoffError()

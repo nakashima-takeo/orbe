@@ -4,12 +4,6 @@ import Foundation
 final class HarnessTabBody {
   typealias Rebind = @MainActor (HarnessTabBody) -> Void
 
-  enum Change {
-    /// 結合状態の変化。初回接続の失敗・中断で入力欄へ戻す未送信の初回入力を同じ通知で運ぶ。
-    case bodyChanged(recoveredUnsentFirstInput: String? = nil)
-    case hubEvent(HarnessHubEvent)
-  }
-
   /// 実行中の接続タスクと、その世代・開始時刻（寿命を一体で扱う）。世代が一致する実行中タスクだけが
   /// 接続の確立・失敗・後片付けを確定できる。
   private struct ActiveConnectTask {
@@ -19,22 +13,19 @@ final class HarnessTabBody {
     let task: Task<Void, Never>
   }
 
-  struct ProjectionChange {
-    let previousState: String?
-    let current: TabAgentStatus?
-  }
-
   let conversationId: UUID
   private(set) var cwd: String {
     didSet { if cwd != oldValue { markBodyChanged() } }
   }
   let hostView: HarnessTabHostView
+  let stash = HarnessStash()
   var binding: HarnessTabBinding {
     didSet { markBodyChanged() }
   }
   private(set) var conversationTitle: String?
   private(set) var isClosed = false
-  private(set) var pendingFirstInput: String? {
+  /// 初回接続中に預かる入力。Stash 由来の項目は、エンジンへ渡すまで `stash` にも残る。
+  private(set) var pendingFirstInput: HarnessHumanInput? {
     didSet { if pendingFirstInput != oldValue { markBodyChanged() } }
   }
   var projectedStatus: TabAgentStatus?
@@ -48,7 +39,7 @@ final class HarnessTabBody {
   private var isConsumingDone = false
   private var suppressBodyChangeCount = 0
   private var hasDeferredBodyChange = false
-  private var deferredRecoveredUnsentFirstInput: String?
+  private var deferredRecoveredUnsentFirstInput: HarnessHumanInput?
   var suppressProjectionCount = 0
   var hasDeferredProjectionRecompute = false
   var deferredPreserveTimestampOnDoneToIdle = false
@@ -104,15 +95,12 @@ final class HarnessTabBody {
       ?? HarnessTextSanitizer.sanitizeOptionalTitle(conversationTitle)
   }
 
-  func setPendingFirstInput(_ raw: String?) {
-    guard let raw else {
-      pendingFirstInput = nil
-      return
-    }
-    pendingFirstInput = raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : raw
+  func setPendingFirstInput(_ input: HarnessHumanInput) {
+    let isBlank = input.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    pendingFirstInput = isBlank ? nil : input
   }
 
-  func takePendingFirstInput() -> String? {
+  func takePendingFirstInput() -> HarnessHumanInput? {
     defer { pendingFirstInput = nil }
     return pendingFirstInput
   }
@@ -163,7 +151,8 @@ final class HarnessTabBody {
     binding = .live(hub)
     syncConversationTitle(hub.title)
     if let firstInput = takePendingFirstInput() {
-      hub.submitHuman(firstInput)
+      if let seq = firstInput.stashSeq { stash.remove(seq: seq) }
+      hub.submitHuman(firstInput.text)
     }
     observedHub = hub
     observerId = hub.addObserver { [weak self] event in
@@ -194,6 +183,7 @@ final class HarnessTabBody {
     onChange = nil
     onFocusInquiry = nil
     onProjectionChange = nil
+    stash.onChange = nil
     isClosed = true
     rebind = nil
     if case .failed(let reason, let snapshot) = binding, snapshot != nil {
@@ -289,7 +279,7 @@ extension HarnessTabBody {
   func beginConnectTask(
     initialBinding: HarnessTabBinding? = nil,
     connectingTarget: HarnessConnectTarget? = nil,
-    pendingFirstInput: String? = nil,
+    pendingFirstInput: HarnessHumanInput? = nil,
     make: (UInt64) -> Task<Void, Never>
   ) {
     guard !isClosed else { return }
@@ -324,7 +314,7 @@ extension HarnessTabBody {
     return true
   }
 
-  /// 接続失敗。接続中の解除と失敗状態を 1 バッチで確定し、必要なら未送信の初回入力を入力欄へ戻す。
+  /// 接続失敗。接続中の解除と失敗状態を 1 バッチで確定し、必要なら未送信の初回入力を出どころへ戻す。
   @MainActor
   func failConnectTask(
     token: UInt64,
@@ -342,7 +332,7 @@ extension HarnessTabBody {
     }
   }
 
-  /// 接続タスク終了時の後片付け（キャンセル・早期脱出）。未送信の `.fresh` 初回入力は入力欄へ戻す。
+  /// 接続タスク終了時の後片付け（キャンセル・早期脱出）。未送信の `.fresh` 初回入力は出どころへ戻す。
   @MainActor
   func finishConnectTask(token: UInt64) {
     guard isCurrentConnectTask(token: token) else { return }
@@ -355,7 +345,7 @@ extension HarnessTabBody {
     }
   }
 
-  /// 終了確定時・閉鎖時の接続キャンセル（`isClosed` は立てない）。未送信の初回入力は入力欄へ戻さず破棄する。
+  /// 終了確定時・閉鎖時の接続キャンセル（`isClosed` は立てない）。未送信の初回入力は出どころへ戻さず破棄する。
   @MainActor
   func cancelResumeTask() {
     batchProjection {
@@ -380,7 +370,7 @@ extension HarnessTabBody {
     activeConnectTask = nil
   }
 
-  /// 未送信の初回入力を取り出し、バッチ終了の `.bodyChanged` で入力欄へ戻す（バッチ内専用）。
+  /// 未送信の初回入力を取り出し、バッチ終了の `.bodyChanged` で出どころへ戻す（バッチ内専用）。
   func recoverPendingFirstInputLocked() {
     if let unsent = takePendingFirstInput() {
       deferredRecoveredUnsentFirstInput = unsent

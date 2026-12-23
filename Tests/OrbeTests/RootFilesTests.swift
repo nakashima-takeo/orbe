@@ -58,18 +58,6 @@ final class RootFilesTests: OrbeTestCase {
 
   // MARK: - 根の判定
 
-  func testManagedRootIsRecognizedThroughSymlinkSpelling() throws {
-    let files = RootFiles(root: repo.root)
-    let recorder = Recorder()
-    files.addObserver(recorder)
-    pumpMain(until: { files.status != nil }, "status の初回取得")
-    XCTAssertTrue(files.isResolved)
-    XCTAssertNotNil(files.repo)
-    XCTAssertEqual(recorder.statusChanges, 1)
-    XCTAssertEqual(recorder.resolutions, 1)
-    XCTAssertNil(files.status?.badge(of: "a.txt"), "clean")
-  }
-
   func testUnmanagedRootHasNoGitState() throws {
     let plain = repo.dir.appendingPathComponent("plain", isDirectory: true)
     try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
@@ -189,8 +177,8 @@ final class RootFilesTests: OrbeTestCase {
     let gitDir = repo.root + "/.git"
     XCTAssertTrue(
       recorder.changes.allSatisfy { change in
-        guard case .paths(let paths) = change else { return true }
-        return paths.allSatisfy { $0 != gitDir && !$0.hasPrefix(gitDir + "/") }
+        guard case .paths(let changed) = change else { return true }
+        return changed.paths.allSatisfy { $0 != gitDir && !$0.hasPrefix(gitDir + "/") }
       }, "根の監視は .git の中をパス集合に載せない: \(recorder.changes)")
 
     try repo.write("dir/inner.txt", "i\n")

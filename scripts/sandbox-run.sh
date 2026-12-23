@@ -1,25 +1,30 @@
 #!/usr/bin/env bash
-# 隔離した使い捨て Orbe を起こす・叩く・片付ける（.claude/skills/sandbox-run の実体）。
+# 隔離した使い捨て Orbe を起動する・操作する・片付ける（.claude/skills/sandbox-run の実体）。
 #
-#   sandbox-run.sh start [<app>] [--seed <dir>]       隔離起動 → 煙探知 → state_dir / sock / pid / build_id を出す
-#                                                     （--seed: 起こす前に <dir> の中身を state dir へ写す）
+#   sandbox-run.sh start [<app>] [--seed <dir>]       隔離起動 → 煙探知 → state_dir / sock / pid / build_id / expires_at を出す
+#                                                     （--seed: 起動する前に <dir> の中身を state dir へコピーする）
 #   sandbox-run.sh rpc <state_dir> <method> [<params-json>] [<timeout-sec>]
 #                                                     隔離インスタンスの control.sock へ JSON-RPC を 1 本投げ result を出す
-#   sandbox-run.sh stop <state_dir>                   インスタンスを止め、state dir を消す
+#   sandbox-run.sh stop <state_dir>                   インスタンスと、そこから起動したプロセスを終わらせ、state dir を消す
 #
-# 本物の Orbe（常用の workspaces・control.sock）には一切触れない:
+# 本物の Orbe（常用の workspaces・control.sock・OS 側の設定）には一切触れない:
 # - state の隔離: ORBE_STATE_DIR を mktemp -d に向ける（workspaces・control.sock がその直下へ隔離される）。
+#   値はコピーの Info.plist（LSEnvironment）に書く。起動の引数で渡すと、終了して開き直したときに隔離が外れる。
 #   control.sock は AF_UNIX の sun_path 104 バイト上限を超えると警告なく無効化されるので、mktemp -d より深い場所は選ばない。
 # - 環境の隔離: 親 Orbe がタブへ注入した ORBE_SOCK / ORBE_TAB（親インスタンス）、ORBE_REPORT_BIN / ORBE_BUNDLE_ID /
 #   GHOSTTY_* / TERMINFO（親バンドル）、ZDOTDIR（親の補完 shim）を外す。ORBE_STATE_DIR は state しか隔離せず
 #   プロセス環境は素通りするため、残すと隔離インスタンスが本物へ接続したり旧バンドルの資産を読んだりする。
-# - open は使わない: 起動中のインスタンスを前面化するだけで新ビルドに入れ替わらない。バイナリを直接起こす。
+# - identity の隔離: 渡された .app そのものではなく、bundle ID を差し替えたコピー（Orbe Sandbox）を起動する。
+#   フォルダなどへのアクセスの許可・UserDefaults は OS が bundle ID で分けるので、同じ bundle ID では本物の設定に触れる。
+# - プロセスの隔離: LaunchServices（open -n）で起動する。呼び出し元の子として起動すると、呼び出し元のプロセスグループと
+#   一緒に終わり、許可の問い合わせ元も呼び出し元のアプリになる。-n は、動いているインスタンスを前面化するだけで終わるのを防ぐため。
 #
-# 隔離インスタンスはエージェントプラグインを state dir の下へ実体化し、各 CLI へは登録しない（Orbe 側の規約）。
+# 隔離インスタンスは、エージェントプラグインの実体化も各 CLI への登録もしない（Orbe 側の規約）。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TTL_SEC=3600  # 片付けが走らなかったときの自壊時限（孤児化した GUI が CPU を食い続けないため）
+LIFECYCLE="$ROOT/scripts/sandbox-lifecycle.py"
+TTL_SEC=3600  # 片付けが走らなかったときの期限（残った GUI が CPU を使い続けないため）
 
 usage() {
   sed -n '2,9p' "$0" >&2
@@ -54,24 +59,26 @@ print(json.dumps(response.get("result"), ensure_ascii=False))
 PY
 }
 
-kill_wait() {  # pid を止め、消えるまで最大 5 秒待つ
-  local pid="$1"
-  kill "$pid" 2>/dev/null || return 0
-  for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.25; done
-  kill -9 "$pid" 2>/dev/null || true
-}
-
-do_stop() {
-  local state_dir="$1"
-  [ -d "$state_dir" ] || { echo "==> 既に片付いている: $state_dir"; return 0; }
-  if [ -f "$state_dir/watchdog.pid" ]; then
-    local wd; wd="$(cat "$state_dir/watchdog.pid")"
-    pkill -P "$wd" 2>/dev/null || true  # 時限の sleep
-    kill "$wd" 2>/dev/null || true
-  fi
-  [ -f "$state_dir/sandbox.pid" ] && kill_wait "$(cat "$state_dir/sandbox.pid")"
-  rm -rf "$state_dir"
-  echo "==> 片付け完了: $state_dir"
+# 渡された .app を、別 identity のアプリ（Orbe Sandbox）としてコピーする。
+make_copy() {
+  local app="$1" state_dir="$2" copy="$2/.sandbox/Orbe.app" entitlements="$2/.sandbox/entitlements.plist"
+  # -H: シンボリックリンクを渡されても、実体をコピーする。リンクのままでは、以降の書き換えが元の .app に及ぶ。
+  cp -RHc "$app" "$copy"
+  # 署名し直したコピーに quarantine が残っていると、Gatekeeper が起動を止める。
+  xattr -dr com.apple.quarantine "$copy"
+  # SUFeedURL が無ければ更新サイクルは始まらない。更新を適用すると、元の bundle ID の Orbe が隔離なしで起動し直す。
+  /usr/libexec/PlistBuddy \
+    -c "Set :CFBundleIdentifier dev.orbe.app.sandbox" \
+    -c "Set :CFBundleName Orbe Sandbox" \
+    -c "Set :CFBundleDisplayName Orbe Sandbox" \
+    -c "Add :LSEnvironment:ORBE_STATE_DIR string $state_dir" \
+    -c "Delete :SUFeedURL" "$copy/Contents/Info.plist"
+  # 元の実行条件（hardened runtime・entitlements）を引き継ぐ。足す entitlement は、ad-hoc 署名の本体が
+  # Developer ID 署名の同梱 framework を読み込むために要る。同梱物の署名には触れない（--deep を付けない）。
+  codesign -d --entitlements - --xml "$app" >"$entitlements"
+  [ -s "$entitlements" ] || echo '<plist version="1.0"><dict/></plist>' >"$entitlements"
+  /usr/libexec/PlistBuddy -c "Add :com.apple.security.cs.disable-library-validation bool true" "$entitlements"
+  codesign --force --sign - --preserve-metadata=flags,runtime --entitlements "$entitlements" "$copy"
 }
 
 do_start() {
@@ -89,10 +96,26 @@ do_start() {
   local build_id
   build_id="$(/usr/libexec/PlistBuddy -c 'Print :OrbeBuildID' "$app/Contents/Info.plist" 2>/dev/null || echo unknown)"
 
-  local state_dir; state_dir="$(mktemp -d)"
+  # 成功を返すまでは、失敗でも中断でも片付ける。シグナルにもトラップを置くのは、実行中のコマンドが終わってから
+  # 片付けるため。無いと、コピーの書き込みと片付けが重なって state dir が残り、SIGINT は無視されることもある。
+  state_dir=""
+  trap '[ -z "$state_dir" ] || python3 "$LIFECYCLE" stop "$state_dir" >&2' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  state_dir="$(mktemp -d)"
+  mkdir "$state_dir/.sandbox"  # 片付けてよい state dir の印。コピーと管理用の記録もここに置く
   local sock="$state_dir/control.sock" log="$state_dir/orbe.log"
-  # 見本の state（workspaces.json など）は起こす前に置く。起動時に読まれる。
-  [ -z "$seed" ] || cp -R "$seed/." "$state_dir/"
+  fail() {
+    echo "FAIL: $1" >&2
+    [ ! -f "$log" ] || { echo "--- $log (tail)" >&2; tail -n 20 "$log" >&2; }
+    exit 1
+  }
+
+  # 見本の state（workspaces.json など）は起動する前に置く。起動時に読まれる。
+  # 見本が以前の隔離インスタンスの state dir でも、その .app と記録は使わない。
+  [ -z "$seed" ] || rsync -rl --exclude=/.sandbox "$seed/" "$state_dir/" >&2
+  make_copy "$app" "$state_dir"
 
   local scrub=(env
     -u ORBE_STATE_DIR -u ORBE_SOCK -u ORBE_TAB
@@ -100,7 +123,7 @@ do_start() {
     -u GHOSTTY_RESOURCES_DIR -u GHOSTTY_BIN_DIR -u GHOSTTY_SURFACE_ID
     -u GHOSTTY_SHELL_FEATURES -u GHOSTTY_ZSH_ZDOTDIR -u TERMINFO
   )
-  # ORBE_USER_ZDOTDIR は親 GUI（CompletionShim.activate()）が据えたユーザー本来の ZDOTDIR。あれば復元し、
+  # ORBE_USER_ZDOTDIR は親 GUI（CompletionShim）が据えたユーザー本来の ZDOTDIR。あれば復元し、
   # 無くても親 Orbe 内（ORBE_BUNDLE_ID あり）なら親 shim を指す ZDOTDIR を消す。Orbe 外からの起動ではユーザーの値を保つ。
   if [ -n "${ORBE_USER_ZDOTDIR:-}" ]; then
     scrub+=(ZDOTDIR="$ORBE_USER_ZDOTDIR")
@@ -108,29 +131,21 @@ do_start() {
     scrub+=(-u ZDOTDIR)
   fi
 
-  "${scrub[@]}" ORBE_STATE_DIR="$state_dir" "$bin" >"$log" 2>&1 &
-  local pid=$!
-  echo "$pid" >"$state_dir/sandbox.pid"
-  ( sleep "$TTL_SEC"; kill "$pid" 2>/dev/null || true; sleep 1; rm -rf "$state_dir" ) >/dev/null 2>&1 &
-  echo $! >"$state_dir/watchdog.pid"
-
-  fail() {
-    echo "FAIL: $1" >&2
-    [ -f "$log" ] && { echo "--- $log (tail)" >&2; tail -n 20 "$log" >&2; }
-    do_stop "$state_dir" >&2
-    exit 1
-  }
+  local deadline pid
+  deadline=$(($(date +%s) + TTL_SEC))
+  pid="$("${scrub[@]}" python3 "$LIFECYCLE" launch "$state_dir" "$log" "$deadline")" || fail "起動できない"
 
   # GUI の起動から ControlServer が bind するまでには実時間がある。待たずに叩くと健全なバンドルを不合格にする。
   for _ in $(seq 1 40); do [ -S "$sock" ] && break; sleep 0.25; done
   [ -S "$sock" ] || fail "control.sock が 10 秒で現れない（起動経路が ControlServer を張っていない）"
 
   # 煙探知: .app の起動経路と AppDelegate の配線は swift test の守備範囲外なので、ここで機械的に確かめる。
-  # 駆動するのは選ばずに起こした素のシェルタブで、確かめたら閉じる。復元されたタブは休眠のまま起きていないことが
+  # 駆動するのは、選択せずに起こした素のシェルタブで、確かめたら閉じる。復元されたタブは休眠のまま起きていないことが
   # あり（前面でない workspace）、agent のタブもある。既存のタブを選んで起こすと、
-  # 人が見る前に復元された選択（前面の workspace・ボード・タブ）が変わる。
-  # 目印をコマンド行の中で 2 つのリテラルに割り、シェルが引用符除去を評価した出力にしか現れない連結形を待つ
-  # （入力行の描き返しでは合格にならないので、利用者の rc とテーマが走る実 .app でも判定が揺れない）。
+  # 復元された選択（前面の workspace・タブ）が、人が見る前に変わる。
+  # 目印をコマンド行の中で 2 つのリテラルに割り、シェルが引用符除去を行った出力にしか現れない連結形を待つ
+  # （入力行のエコーバックでは合格にならない）。シェルは設定ファイルを読ませずに起動する。確かめるのは起動経路と制御 API で、
+  # 利用者の設定を読むと、目印の行が利用者のシェルの履歴に残る。
   local ready=""
   for _ in $(seq 1 40); do
     rpc_call "$sock" list_workspaces >/dev/null 2>&1 && { ready=1; break; }
@@ -138,7 +153,7 @@ do_start() {
   done
   [ -n "$ready" ] || fail "ウィンドウが 10 秒で制御 API に繋がらない"
   local tab
-  tab="$(rpc_call "$sock" spawn '{"select":false}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["tabId"])')" \
+  tab="$(rpc_call "$sock" spawn '{"select":false,"command":"/bin/zsh -f -i"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["tabId"])')" \
     || fail "spawn に失敗"
   sleep 1  # シェルが立ち上がる猶予
   local marker="L4DONE_${RANDOM}${RANDOM}"
@@ -157,9 +172,11 @@ state_dir=$state_dir
 sock=$sock
 pid=$pid
 build_id=$build_id
+expires_at=$(date -r "$deadline" '+%Y-%m-%d %H:%M')
 log=$log
 smoke=ok
 EOF
+  trap - EXIT
 }
 
 cmd="${1:-}"
@@ -175,7 +192,7 @@ case "$cmd" in
     ;;
   stop)
     [ $# -eq 1 ] || usage
-    do_stop "$1"
+    python3 "$LIFECYCLE" stop "$1"
     ;;
   *) usage ;;
 esac

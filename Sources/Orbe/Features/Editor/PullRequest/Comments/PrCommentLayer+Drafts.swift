@@ -28,6 +28,7 @@ extension PrCommentLayer {
       self?.fieldFocusDidChange(zone, composer, primary: primary)
     }
     zone.onTypeset = { [weak self] zone in self?.zoneDidTypeset(zone) }
+    zone.onMenu = { [weak self] target in self?.onCommentMenu?(target) }
     threads[thread.id] = zone
     return zone
   }

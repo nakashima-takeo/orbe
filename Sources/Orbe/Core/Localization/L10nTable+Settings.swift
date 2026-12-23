@@ -174,9 +174,9 @@ extension L10n {
       "Invalid /bin/sh command syntax. Check the command."
     ),
     .settingsAgentCmdWarnNoDaemon: (
-      "--no-daemon が含まれていません。共有デーモン経由になると、状態報告と MCP が別のタブに紐付くことがあります（このまま確定できます）。",
-      "--no-daemon is missing. Via the shared daemon, status reports and MCP may attach to "
-        + "another tab (you can still confirm)."
+      "--no-daemon が含まれていません。共有デーモン経由になると、Orbe の状態表示と MCP ツールが使えません（このまま確定できます）。",
+      "--no-daemon is missing. Via the shared daemon, Orbe's status indicator and MCP tools "
+        + "are unavailable (you can still confirm)."
     ),
     .settingsAgentCmdWarnSkipPerms: (
       "--dangerously-skip-permissions が含まれていません。1 手ごとの確認待ちが Orbe の状態表示に反映されないことがあります（このまま確定できます）。",
@@ -287,17 +287,6 @@ extension L10n {
     .settingsMenuBarNotificationDuration: ("メニューバー通知の表示時間", "Menu Bar Notification Duration"),
     .settingsScmAutoFetch: ("ソース管理の自動フェッチ", "Source Control Auto Fetch"),
     .settingsSecondsValue: ("%lld秒", "%lld s"),
-    .settingsRunsValueOne: ("%lld回", "%lld run"),
-    .settingsRunsValueOther: ("%lld回", "%lld runs"),
-    .settingsDaysValueOne: ("%lld日", "%lld day"),
-    .settingsDaysValueOther: ("%lld日", "%lld days"),
-    .settingsAutomationRunRetentionCount: (
-      "自動化の実行記録の保持回数", "Automation Run History Count"
-    ),
-    .settingsAutomationRunRetentionDays: ("自動化の実行記録の保持日数", "Automation Run History Days"),
-    .settingsAutomationEventRetentionDays: (
-      "自動化の追記の保持日数", "Automation Appended Items Retention"
-    ),
     .settingsUnset: ("（未設定）", "(unset)"),
     .settingsToggleOn: ("オン", "On"),
     .settingsToggleOff: ("オフ", "Off"),

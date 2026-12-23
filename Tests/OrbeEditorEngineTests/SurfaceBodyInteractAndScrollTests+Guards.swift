@@ -142,8 +142,8 @@ extension SurfaceBodyInteractAndScrollTests {
     XCTAssertEqual(surface.drawn.revision, roRev, "読み取り専用面で空取引を確定しない")
   }
 
-  /// 本文テキスト領域の右クリックは選択内・選択外によらず `didInteractWithBodyOf` を発火し、
-  /// 編集 undo/redo・⌘U でも発火し、`.foldBand` の右クリックはメニューを出さず焦点・変換・通知を動かさないこと。
+  /// 本文テキスト領域の右クリックは選択内・選択外によらず `didInteractWithBodyOf` を発火せず、
+  /// 編集 undo/redo・⌘U では発火し、`.foldBand` の右クリックはメニューを出さず焦点・変換・通知を動かさないこと。
   func testBodyRightClickUndoAndFoldBandRightClickSuppression() throws {
     let opened = try open("alpha beta\ngamma\ndelta\nepsilon\n", name: "a.txt", size: size)
     let surface = opened.surface
@@ -167,24 +167,24 @@ extension SurfaceBodyInteractAndScrollTests {
     let insideSelPt = CGPoint(x: surface.surfaceLayout.text.minX + cell * 2, y: row0Y)
     let outsideSelPt = CGPoint(x: surface.surfaceLayout.text.minX + cell * 8, y: row0Y)
 
-    // 1. 選択内の本文右クリック: 選択を保ったままメニューを返し、bodyInteracted も発火。
+    // 1. 選択内の本文右クリック: 選択を保ったままメニューを返し、bodyInteracted は発火しない。
     surface.selectedRange = NSRange(location: 0, length: 5)
     recorder.count = 0
     let insideMenu = view.menu(for: try rightClickEvent(in: view, window: window, at: insideSelPt))
     XCTAssertNotNil(insideMenu)
     XCTAssertEqual(surface.selectedRange, NSRange(location: 0, length: 5), "選択内右クリックは選択を保つ")
-    XCTAssertEqual(recorder.count, 1, "選択内の本文右クリックでも発火")
+    XCTAssertEqual(recorder.count, 0, "選択内の本文右クリックでは発火しない")
 
-    // 2. 選択外の本文右クリック: キャレットを動かし、メニューを返し、bodyInteracted も発火。
+    // 2. 選択外の本文右クリック: キャレットを動かし、メニューを返し、bodyInteracted は発火しない。
     let outsideMenu = view.menu(
       for: try rightClickEvent(in: view, window: window, at: outsideSelPt))
     XCTAssertNotNil(outsideMenu)
     XCTAssertEqual(surface.selectedRange.length, 0)
-    XCTAssertEqual(recorder.count, 2, "選択外の本文右クリックで発火")
+    XCTAssertEqual(recorder.count, 0, "選択外の本文右クリックでは発火しない")
 
     // 3. ⌘U・undo・redo で発火。
     view.cursorUndo(nil)
-    XCTAssertEqual(recorder.count, 3, "⌘U で発火")
+    XCTAssertEqual(recorder.count, 1, "⌘U で発火")
     view.insertText("Z", replacementRange: NSRange(location: NSNotFound, length: 0))
     recorder.count = 0
     view.undo(nil)

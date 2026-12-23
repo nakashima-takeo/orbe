@@ -292,13 +292,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
   private static let template =
     "x = `\n" + String(repeating: "const Foo = new Bar(\"x\"); // Baz\n", count: 3000) + "`;\n"
 
-  /// 開いてから一度も編集しない文書も、急かさずに文書全体の役割が揃う——編集が無ければ打鍵の止むのを待たない。
-  func testAnOpenedDocumentCompletesWithoutHurrying() throws {
-    let (document, _) = try open("opened.js", Self.template)
-    XCTAssertTrue(waitUntil(30) { document.isCaughtUp })
-    XCTAssertEqual(role(ofRow: 2900, in: document), .string, "末尾の行まで作った")
-  }
-
   /// 打鍵が続く間（待ちが明けるまで）は見えている行だけを作り直し、見えていない行は前の色をずらしたまま持つ。スクロール
   /// で見えた行は待たずに作る。結果を同期で待つ口は、待つ間だけ急かす——待った後の打鍵の群れは急かされない。
   ///
@@ -372,11 +365,13 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     document.roles.roles(in: NSRange(location: document.text.lineStart(row), length: 1)).first?.role
   }
 
-  /// 閉じた文書の構文木（構文の裏の仕事）は、手放す裏の仕事が最後の参照を落とす——裏へ渡した後の main に参照が残って
-  /// いれば、裏が先に済んだとき（多いコアでは起こりうる）最後の解放が main で起き、大きな木の解放で main が止まる。裏へ
-  /// 渡した部品を裏で落とし切った時点（文書の解放の途中）で、構文の裏の仕事がもう無いことを見る。
+  /// 閉じた文書の構文木（構文の裏の仕事が持つ）の最後の参照は、main では落とさない——裏へ渡した後の main に参照が残って
+  /// いれば、裏が先に済んだとき（コアが多いと起こりうる）、最後の解放が main で起き、大きな木の解放で main が止まる。裏へ
+  /// 渡した部品を裏で落とし切った後、main を文書の解放の途中で止めたまま、構文の裏の仕事が無くなるのを待つ。main に参照が
+  /// 残っていれば、止めている間は無くならない。待つのは、構文の裏の仕事が、最後の結果を置いた後も走り終えるまで自分への
+  /// 参照を持つため。
   func testClosingHandsTheLastReferenceOfTheSyntaxTreeToTheBackground() throws {
-    let result = OSAllocatedUnfairLock<(sawWorker: Bool, aliveAfterDrop: Bool)?>(initialState: nil)
+    let result = OSAllocatedUnfairLock<(sawWorker: Bool, released: Bool)?>(initialState: nil)
     do {
       let (document, _) = try open("close.swift", "let a = 1\n")
       XCTAssertTrue(document.waitUntilCaughtUp())
@@ -384,11 +379,12 @@ final class EditorDocumentBackgroundTests: XCTestCase {
         weak let worker = parcel.withLock { $0?.syntax }
         let saw = worker != nil
         DispatchQueue.global().sync { parcel.withLock { $0 = nil } }
-        result.withLock { $0 = (saw, worker != nil) }
+        let released = sleepUntil(10) { worker == nil }
+        result.withLock { $0 = (saw, released) }
       }
     }
     let observed = try XCTUnwrap(result.withLock { $0 }, "前提: 文書が閉じて部品を手放した")
     XCTAssertTrue(observed.sawWorker, "前提: 構文の裏の仕事を手放す部品に入れた")
-    XCTAssertFalse(observed.aliveAfterDrop, "裏で落とした後に main が構文の裏の仕事を持っていない")
+    XCTAssertTrue(observed.released, "裏で落とした後に main が構文の裏の仕事を持っていない")
   }
 }

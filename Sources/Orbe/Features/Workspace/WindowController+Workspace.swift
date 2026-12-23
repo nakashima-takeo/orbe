@@ -4,15 +4,9 @@ import AppKit
 /// WindowController 本体からタブ管理・復元・chrome 更新と関心を分離する。
 extension WindowController {
   /// Home がちょうど 1 つあり、root が専用フォルダを指す状態へそろえ、保存を予約する。
-  /// フォルダそのものの用意は UI 言語の確定を待つ（`prepareHomeFolder`）。
   func ensureHome() {
     store.ensureHome(rootPath: HomeFolder.url.path)
     scheduleSave()
-  }
-
-  /// Home のフォルダを現在の UI 言語の雛形で用意する（Orbe の操作の指示は書き直し、CLAUDE.md は無ければ作る）。
-  func prepareHomeFolder() {
-    HomeFolder.prepare(language: localization.language)
   }
 
   func switchWorkspace(to index: Int) {
@@ -23,7 +17,7 @@ extension WindowController {
 
   /// アクティブ workspace を表示する（今の状態を描く。空ならシェルは起こさない）。workspace の切替（`switchWorkspace`）・
   /// 復元・閉じた後の MRU 繰上げが共有する。選ぶものを決めて別の workspace へ移る経路（`focus_tab`・`open_file`・
-  /// `open_diff`・自動化の知らせ）は `select(_:inWorkspaceAt:inEditor:)` を通る。
+  /// `open_diff`）は `select(_:inWorkspaceAt:inEditor:)` を通る。
   func activateCurrent() {
     store.recordWorkspaceUse(current)  // 前面へ出すこと自体が利用（空でも MRU を進める）
     renderSelection()
@@ -79,7 +73,9 @@ extension WindowController {
             self.store.removalBlocker(currentIndex) == nil
           else { return nil }
           let unsaved = workspace.groups.flatMap { $0.unsavedDocuments() }
-          return (unsaved, self.activeOrWaitingHarnessCount(in: workspace))
+          return GestureCloseState(
+            unsaved: unsaved, unsavedStashCount: self.unsavedStashCount(in: workspace.tabs),
+            busyHarnessCount: self.activeOrWaitingHarnessCount(in: workspace))
         },
         perform: { [weak self, weak workspace] in
           guard let self, let workspace,
@@ -87,46 +83,19 @@ extension WindowController {
           else { return }
           self.performCloseWorkspace(currentIndex, origin: .gesture)
         }
-      ))
+      ), closing: workspace.tabs)
   }
 
   private func performCloseWorkspace(_ index: Int, origin: TabCloseOrigin) {
     guard !isTerminatingHarness, workspaces.indices.contains(index) else { return }
     let ws = workspaces[index]
-    struct HarnessClosureItem {
-      let body: HarnessTabBody
-      let title: String?
-    }
-    let removedId = ws.id
-    let removedRoot = ws.rootPath.isEmpty ? nil : ws.rootPath
-    let harnessClosures: [HarnessClosureItem] = ws.tabs.compactMap { tab in
-      guard let body = tab.harnessBody else { return nil }
-      return HarnessClosureItem(
-        body: body,
-        title: body.closureTitle(explicitTitle: tab.explicitTitle)
-      )
-    }
     let outcome = store.closeWorkspace(index, origin: origin)
     guard outcome != .invalid else { return }
-    dismissSettingsPaletteIfBound(to: removedId)
-    if !harnessClosures.isEmpty {
-      MainActor.assumeIsolated {
-        for item in harnessClosures {
-          item.body.detachForClose()
-          harnessHubRegistry.beginShutdown(
-            conversationId: item.body.conversationId.uuidString,
-            closure: HarnessConversationClosure(
-              origin: origin.sessionLogOrigin, title: item.title),
-            workspaceRootPath: removedRoot,
-            matchingWorkspaceId: removedId
-          )
-        }
-        rescheduleFallbackRecoveryCheck()
-      }
-    }
+    dismissSettingsPaletteIfBound(to: ws.id)
+    closeHarnessConversations(of: ws.tabs, in: ws, origin: origin)
     MainActor.assumeIsolated {
       do {
-        _ = try harnessConfigStore.deleteWorkspaceData(workspaceId: removedId)
+        _ = try harnessConfigStore.deleteWorkspaceData(workspaceId: ws.id)
       } catch {
         NSLog("%@", "[harness] failed to delete workspace config data: \(error)")
       }

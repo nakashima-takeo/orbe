@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// コミット一覧パネルの UI 状態（複数展開・選択・焦点・キー操作・クリック規則）を担う共有モデル。
 /// Changes のグラフタブと PR のコミットタブで共通に使う。
@@ -36,6 +36,8 @@ final class CommitTreeModel {
   @ObservationIgnored var onOpenCommit: (String, ScmPanel.Opening) -> Void = { _, _ in }
   @ObservationIgnored var onOpenFile: FileOpener = { _, _, _ in }
   @ObservationIgnored var onShowMore: () -> Void = {}
+  /// コミットの行の右クリックのメニュー（nil なら出さない）。
+  @ObservationIgnored var menu: (CommitSummary) -> NSMenu? = { _ in nil }
 
   init(details: CommitDetailStore) {
     self.details = details

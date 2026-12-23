@@ -40,9 +40,6 @@ final class SettingsRegistryTests: OrbeTestCase {
       (.notificationSoundCustomWaitingSameAsDone, "notification-sound-custom-waiting-same-as-done"),
       (.menuBarNotificationDuration, "menubar-notification-duration"),
       (.scmAutoFetch, "scm-auto-fetch"),
-      (.automationRunRetentionCount, "automation-run-retention-count"),
-      (.automationRunRetentionDays, "automation-run-retention-days"),
-      (.automationEventRetentionDays, "automation-event-retention-days"),
     ]
     for (id, key) in expected {
       XCTAssertEqual(SettingsRegistry.descriptor(id).key, key)
@@ -82,20 +79,9 @@ final class SettingsRegistryTests: OrbeTestCase {
           SoundRenderer.level(forVolume: volume.range.lowerBound + volume.step)
             / SoundRenderer.level(forVolume: volume.range.lowerBound)),
       1.3695, accuracy: 1e-4, "1 押しの効きは全域 1.3695 dB")
-    let runCount = SettingsRegistry.stepperDomain(.automationRunRetentionCount)
-    XCTAssertEqual(runCount.range, 1...1000)
-    XCTAssertEqual(runCount.step, 1)
-    XCTAssertEqual(runCount.unit, "runs")
-    for id in [SettingID.automationRunRetentionDays, .automationEventRetentionDays] {
-      let days = SettingsRegistry.stepperDomain(id)
-      XCTAssertEqual(days.range, 1...365, "\(id)")
-      XCTAssertEqual(days.step, 1, "\(id)")
-      XCTAssertEqual(days.unit, "days", "\(id)")
-    }
     for id in [
       SettingID.fontSize, .backgroundOpacity, .notificationSoundVolume,
-      .menuBarNotificationDuration, .automationRunRetentionCount, .automationRunRetentionDays,
-      .automationEventRetentionDays,
+      .menuBarNotificationDuration,
     ] {
       XCTAssertEqual(SettingsRegistry.descriptor(id).activation, .stepper)
     }

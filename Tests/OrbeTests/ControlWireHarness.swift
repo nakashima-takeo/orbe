@@ -14,8 +14,8 @@ import XCTest
 ///
 /// `teardown` は client fd を閉じて target を外すだけで、サーバ側の EOF 処理（`connections` からの
 /// 自己除去）が control queue 上で非同期に終わるのは待たない。待たなくてよいのは `emit` が
-/// `connections` 全件へ配るファンアウトだからで、待機を張ったまま終えたテスト（フィルタの素通りを
-/// 見る 2 本）の残骸が起きても、後続テストが張った待機は消費されない。
+/// `connections` 全件へ配るファンアウトだからで、待機を張ったまま終えたテストの残骸が起きても、
+/// 後続テストが張った待機は消費されない。
 ///
 /// 応答を読まない行を残したまま終えるのは別で、`handle` の main hop は実行時に
 /// `ControlServer.shared.target` を読むため後続テストの Fake を汚す。各テストは送った行を
@@ -101,14 +101,12 @@ final class ControlWire {
 
   /// 要求を 1 件送り、その応答を読む。応答の id が送った id と違えば失敗させる——表駆動で
   /// 何十件も往復するとき、1 件の取りこぼしが以降すべてを 1 つずれた応答で緑にしてしまう。
-  /// `callerTabId` は要求の封筒の `caller` に載せる。
   func request(
-    id: Int, method: String, params: [String: Any] = [:], callerTabId: Int? = nil,
+    id: Int, method: String, params: [String: Any] = [:],
     file: StaticString = #filePath, line: UInt = #line
   ) -> [String: Any]? {
-    var request: [String: Any] = ["jsonrpc": "2.0", "id": id, "method": method, "params": params]
-    if let callerTabId { request["caller"] = ["tabId": callerTabId] }
-    send(request, file: file, line: line)
+    send(
+      ["jsonrpc": "2.0", "id": id, "method": method, "params": params], file: file, line: line)
     let response = nextResponse(file: file, line: line)
     XCTAssertEqual(
       response?["id"] as? Int, id,

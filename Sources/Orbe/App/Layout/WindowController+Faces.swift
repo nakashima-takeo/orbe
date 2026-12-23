@@ -7,7 +7,6 @@ extension WindowController {
   /// 上段の現在地・見ているタブ・content の照合がこれを読む。
   enum Presentation {
     case empty
-    case board
     case tab(WorkspaceTab)
     case editor(WorkspaceTab)
     /// エディターで見せているタブを、⌥ だけを押している間、タブ面で見せている（透かし）。焦点と現在地はエディターのまま。
@@ -17,7 +16,6 @@ extension WindowController {
   var presentation: Presentation {
     switch current.selection {
     case .empty: .empty
-    case .board: .board
     case .tab(let tab):
       if tab !== editorShownTab {
         .tab(tab)
@@ -43,7 +41,7 @@ extension WindowController {
     switch presentation {
     case .tab(let tab): .cwd(tab.cwd)
     case .editor(let tab), .peek(let tab): tab.group.editorLocation
-    case .board, .empty: nil
+    case .empty: nil
     }
   }
 
@@ -52,7 +50,7 @@ extension WindowController {
     guard window.isKeyWindow else { return nil }
     switch presentation {
     case .tab(let tab), .peek(let tab): return tab
-    case .editor, .board, .empty: return nil
+    case .editor, .empty: return nil
     }
   }
 
@@ -74,25 +72,15 @@ extension WindowController {
     case .editor(let tab), .peek(let tab):
       tab.group.view.show(facesMode(of: tab.group), animated: true)
       consumeVisibleTabDone()
-    case .tab, .board, .empty: break
+    case .tab, .empty: break
     }
   }
 
-  /// ⌘E。選んでいるタブのエディターを開く・閉じる（動きつき）。選んでいるタブが無ければ（ボード・空）、⌘T が新しいタブを
-  /// 入れる連（root の連）から休眠ハーネスタブ以外の左端のタブ（端末タブまたは既に活性化済みのハーネスタブ）を選んで
-  /// エディターで見せる。root の連が無いか休眠ハーネスタブのみなら、休眠ハーネスタブを起こさず ⌘T と同じ規則で新しい
-  /// シェルのタブを起こし、選んでエディターで見せる。エディターは連が持つので、使える既存タブがあるのに新しいタブを足しても、
-  /// 使わないシェルのタブが増えるだけになる。
+  /// ⌘E。選んでいるタブのエディターを開く・閉じる（動きつき）。選んでいるタブが無ければ（空）、⌘T と同じ規則で新しい
+  /// シェルのタブを起こし、選んでエディターで見せる。
   func toggleEditorFace() {
     guard let tab = activeTab else {
-      let key = GitWorktreeRoot.root(of: store.baseDirectory(inWorkspaceAt: activeWorkspace))
-      if let lead = current.tabs.first(where: {
-        $0.groupKey == key && ($0.isTerminal || $0.activated)
-      }) {
-        showInEditor(lead)
-      } else {
-        openTab(workspaceIndex: activeWorkspace, cwd: nil, selection: .editor)
-      }
+      openTab(workspaceIndex: activeWorkspace, cwd: nil, selection: .editor)
       return
     }
     editorShownTab = editorShownTab === tab ? nil : tab
@@ -106,6 +94,17 @@ extension WindowController {
       return
     }
     select(.tab(tab), inWorkspaceAt: index, inEditor: true)
+  }
+
+  /// エディターで見せているタブの端末の入力の行に、参照 `reference` を入れる。エディターを閉じて端末に焦点を移す。
+  /// 参照は貼り付けとして入れるので、実行はしない。端末のタブでなければ警告音を鳴らして何もしない。
+  func enterReference(_ reference: FileReference) {
+    guard let tab = editorShownTab, let terminal = tab.terminalBody else {
+      NSSound.beep()
+      return
+    }
+    select(.tab(tab))
+    terminal.surface.pasteText(reference.terminalInput(from: terminal.cwd))
   }
 
   /// ⌘⇧F。選んでいるタブをエディターで見せ、Files の画面で左の列を検索パネルにして開き、入力欄に焦点を入れる。種は押した時点の焦点で

@@ -70,6 +70,37 @@ final class RowLayoutTests: XCTestCase {
     }
   }
 
+  /// 読んでいた所に変換して戻すと、同じ位置に戻る（壊れると、差分の削除行の途中を読んでほかの画面へ移り、戻ったときに行の頭へ
+  /// 飛ぶ）。
+  func testAPositionSurvivesTheRoundTripThroughTheReadingPosition() {
+    let text = TextRope(
+      Array(repeating: String(repeating: "x", count: 30), count: 10).joined(separator: "\n"))
+    let threeSegments = WrappedLine(starts: [10, 20], indent: 0, ends: [11, 21])
+    var lines = LineWraps(lines: (0..<10).map { $0 == 3 ? threeSegments : nil })
+    _ = lines.setBlankSegments(3..<4, [BlankRun(lines: 1, each: 2)])
+    var rows = RowLayout(lineHeight: lineHeight)
+    rows.replace(
+      [
+        .init(line: 2, content: .lines([InsertedLine(), InsertedLine()])),
+        .init(line: 5, content: .zone(ObjectIdentifier(NSObject())), height: 30),
+        .init(line: 10, content: .lines([InsertedLine()])),
+      ], spans: [],
+      wrapping: RowLayout.Wrapping(
+        width: 100, tabWidth: 28, version: 0, lines: lines,
+        inserted: LineWraps(lines: [nil, nil, nil])))
+    let positions = [
+      RowPosition(line: 2, offset: -2): "差し込んだ行の中",
+      RowPosition(line: 5, offset: -1): "絵の差し込みの中",
+      RowPosition(line: 10, offset: -1): "最終行の後の差し込みの中",
+      RowPosition(line: 3, offset: 1): "折り返した行の途中の段",
+      RowPosition(line: 3, offset: 4): "字の無い段",
+    ]
+    for (position, message) in positions {
+      XCTAssertEqual(
+        rows.position(ofReading: rows.reading(of: position, in: text), in: text), position, message)
+    }
+  }
+
   /// 差し込んだ行だけを数えた座標は、同じ境の絵の差し込みの高さに依らず同じ差し込んだ行を指し、位置との行き来で戻る。絵の
   /// 差し込みの中の位置は、その下の差し込んだ行の頭になる（壊れると、スレッドを置いた削除行の塊の中で面を作り直したとき、
   /// 先頭が絵の高さの段数だけ前の削除行へずれる）。

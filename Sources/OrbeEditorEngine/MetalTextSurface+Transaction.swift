@@ -53,7 +53,7 @@ struct Transaction {
 }
 
 /// 取引の中で頼まれた位置——軸ごとに後から頼んだものが勝ち、頼まれていない軸は確定のときの位置のまま（面が縦を置く口と、
-/// 並びが横を置く口を同じ取引で呼んでも、呼んだ順に依らず互いに上書きしない）。縦は縦の並びの中の位置でも頼め、確定の
+/// 並びが横を置く口を同じ取引で呼んでも、呼んだ順に依らず互いに上書きしない）。縦は縦の並びの中の位置か読んでいた所でも頼め、確定の
 /// ときの縦の並び（同じ取引の中で置き替えた見え方・差し込みを当てたもの）で位置にする。
 struct ScrollRequest {
   enum Vertical {
@@ -61,6 +61,8 @@ struct ScrollRequest {
     case offset(Double)
     /// 縦の並びの中の位置を上端に置く。
     case row(RowPosition)
+    /// 読んでいた所を上端に置く。
+    case reading(ReadingPosition)
   }
 
   var x: Double?
@@ -157,7 +159,7 @@ extension MetalTextSurface {
     let layout = PointerLayout(rows: rows.version, lineCount: lineCount, targets: pointerTargets)
     let reshaped = layout != pointerLayout
     pointerLayout = layout
-    if let p = position(after: finished, span: span, lineCount: lineCount, shown: shown) {
+    if let p = position(after: finished, span: span, text: text, shown: shown) {
       stack?.place(p, from: self, glide: finished.glide)
     }
     if let content = change.content { pending.content = content }

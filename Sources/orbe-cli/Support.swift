@@ -86,10 +86,9 @@ func timedOutDie(_ result: Any) -> Never {
   exit(124)
 }
 
-/// control を叩き、成功なら result を返す。RPC/接続エラーは出力して終了コード 1 で抜ける。`callerTabId` は要求の封筒に載せる
-/// 呼び出し元タブ。
-func callOrExit(_ method: String, _ params: [String: Any], callerTabId: Int? = nil) -> Any {
-  switch controlRequest(method: method, params: params, callerTabId: callerTabId) {
+/// control を叩き、成功なら result を返す。RPC/接続エラーは出力して終了コード 1 で抜ける。
+func callOrExit(_ method: String, _ params: [String: Any]) -> Any {
+  switch controlRequest(method: method, params: params) {
   case .ok(let result):
     return result
   case .rpcError(let code, let message):
@@ -136,9 +135,9 @@ func hasHelp(_ args: [String]) -> Bool { args.contains("--help") || args.contain
 ///
 /// **値の席は空けられない。**`orb tab new --dir "$DIR" --cmd "$CMD"` の `$DIR` が空になる形が両方入る:
 /// 引用符が無ければトークンごと消えて次のフラグが値に化け（`--dir --cmd claude` は cwd が `--cmd` で
-/// `claude` が捨てられる）、引用符があれば空文字がそのまま cwd として通る。どちらも飲まれた側は
+/// `claude` が捨てられる）、引用符があれば空文字が今いる場所に解決される。どちらも飲まれた側は
 /// 残余に落ちないので `rejectLeftovers` では捕まらず、終了コードにも stdout にも stderr にも
-/// 現れないまま、指定と違う cwd のタブ・rootPath が空の workspace ができる。
+/// 現れないまま、指定と違う cwd のタブ・指定と違う root の workspace ができる。
 func takeOption(_ args: inout [String], _ name: String, requires label: String) -> String? {
   guard let i = args.firstIndex(of: name) else { return nil }
   guard i + 1 < args.count, !args[i + 1].hasPrefix("-"),
@@ -168,6 +167,19 @@ func takeIntOption(
   guard let raw = takeOption(&args, name, requires: label) else { return nil }
   guard let n = Int(raw), n >= minimum else { usageDie("\(name) requires \(label)") }
   return n
+}
+
+/// 利用者が打ったパスを絶対パスへ直す。相対パスの基準（呼び出し元の cwd）を知っているのは `orb` だけで、制御 API は
+/// 絶対パスしか受けない。直せないとき（存在しないユーザーを指す `~nouser`・cwd が消えている場合）はそのまま返し、制御 API の拒否に任せる。
+func absolutePath(_ path: String) -> String {
+  let expanded = (path as NSString).expandingTildeInPath
+  guard !(expanded as NSString).isAbsolutePath else { return expanded }
+  return URL(fileURLWithPath: expanded).standardizedFileURL.path
+}
+
+/// `--dir <path>` を抜き取り、絶対パスへ直して返す。
+func takeDirectory(_ args: inout [String]) -> String? {
+  takeOption(&args, "--dir", requires: "a <path> value").map(absolutePath)
 }
 
 /// `--text` / `--stdin` はちょうど一方が必須（`tab send` / `agent prompt` が同じ規則で受ける）。
@@ -348,9 +360,8 @@ func usageBlock(_ lines: [String]) -> String {
 /// トップ help に載る全サーフェス。ドメインを 1 つ足すときに触るのは、そのドメインのファイルと、
 /// ここの 1 語と、`main.swift` のルーティング 1 行の 3 箇所。
 private let allUsageLines =
-  configUsageLines + wsUsageLines + tabUsageLines + agentUsageLines + taskUsageLines
-  + automationUsageLines + boardUsageLines + sessionUsageLines + waitUsageLines
-  + harnessUsageLines
+  configUsageLines + wsUsageLines + tabUsageLines + agentUsageLines + sessionUsageLines
+  + waitUsageLines + harnessUsageLines
 
 let topUsage = """
   orb — configure and control the running Orbe instance
@@ -364,7 +375,8 @@ let topUsage = """
                         one and is config-only; every other command that takes
                         the flag requires an explicit <id|current>, and the
                         USAGE lines above show which ones do
-    --dir <path>        root/working directory (see the USAGE lines above)
+    --dir <path>        root/working directory (see the USAGE lines above). a
+                        relative path is resolved from the current directory
     --cmd "…"           command to run in the new tab (tab new)
 
   A workspace <id> is an id from `orb ws list` (letter case does not matter).

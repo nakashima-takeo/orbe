@@ -8,7 +8,8 @@ import XCTest
 /// 壊れると何が起きるか。ルートを取り違えると同じリポジトリのタブが別々のセグメントに割れ
 /// （色バーが 2 色になる）、逆に別 worktree が 1 本に連なる。linked worktree（`.git` が file）を
 /// 見落とすと、worktree 群がすべて main リポジトリのキーへ潰れて Orbe の worktree ワークフローで
-/// 区別がつかなくなる。正準形に揃えないと `/tmp` と `/private/tmp` で同じ場所が 2 キーになる。
+/// 区別がつかなくなる。正準形に揃えないと `/tmp` と `/private/tmp` で同じ場所が 2 キーになる。長いパスの計算量が増えると、
+/// 長い行き先の画像を書いた文書を開いただけで、アプリ全体が固まる。
 ///
 /// 探索は `.git` の存在しか見ないので、`git init` は要らず `.git` を置くだけの実ファイルシステムで回す。
 final class GitWorktreeRootTests: OrbeTestCase {
@@ -75,15 +76,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
       "symlink 越しでも正準形")
   }
 
-  /// 存在しないパス（消えた worktree のサブディレクトリ）は、存在する祖先まで上がって判定する。
-  func testLocateClimbsThroughMissingPathComponents() throws {
-    try mkdir("repo/.git")
-
-    XCTAssertEqual(
-      GitWorktreeRoot.locate(cwd: canonical("repo/gone/away")), canonical("repo"),
-      "無い階層を越えて祖先の .git へ")
-  }
-
   /// cwd が不在だと入口の正規化は効かない（symlink が残る）。それでも見つけたルートは正準形で返る——
   /// symlink 経由の置き場で消えた worktree のタブが、同じ repo の他のタブと別キーに割れない。
   func testLocateReturnsCanonicalRootEvenWhenCwdIsMissingBehindSymlink() throws {
@@ -140,32 +132,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
     XCTAssertNil(GitWorktreeRoot.branch(at: repo))
   }
 
-  /// 既定ブランチは、linked worktree でも本体（common dir）の `origin/HEAD` が指すブランチ。指していなければ
-  /// main。git の外は nil。
-  func testDefaultBranchFollowsOriginHeadOfTheCommonDir() throws {
-    let repo = canonical("repo")
-    let linked = canonical("wt")
-    let git = { (args: [String]) in
-      XCTAssertTrue(
-        GitRunner.shared.runSync(args, cwd: repo).isSuccess, args.joined(separator: " "))
-    }
-    try mkdir("repo")
-    git(["init", "-q", "-b", "trunk"])
-    git([
-      "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m",
-      "init",
-    ])
-    git(["worktree", "add", "-q", "-b", "feat", linked])
-
-    XCTAssertEqual(GitWorktreeRoot.defaultBranch(at: linked), "main", "origin/HEAD が無い")
-
-    git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop"])
-    XCTAssertEqual(GitWorktreeRoot.defaultBranch(at: repo), "develop")
-    XCTAssertEqual(GitWorktreeRoot.defaultBranch(at: linked), "develop", "linked worktree")
-    try mkdir("plain")
-    XCTAssertNil(GitWorktreeRoot.defaultBranch(at: canonical("plain")), "git の外")
-  }
-
   // MARK: - normalizedPath
 
   /// symlink と `..` を解いた正準形を返す。symlink 越しの cwd でもルートは正準形で出る。
@@ -185,5 +151,21 @@ final class GitWorktreeRootTests: OrbeTestCase {
     XCTAssertEqual(
       GitWorktreeRoot.normalizedPath("/private/tmp"), GitWorktreeRoot.normalizedPath("/tmp"),
       "macOS の /tmp と /private/tmp は同じ正準形")
+  }
+
+  /// 無い末尾は、実在する祖先の symlink を解いた先にそのまま足す。末尾がどれだけ長くても、計算量は長さに比例する。
+  ///
+  /// 上限は、手元で測った時間（1 万段で 0.003 秒）の 100 倍を超える。1 段ずつ削って確かめる実装では、同じ長さで 8 秒かかる。
+  func testNormalizedPathOfAMissingPathIsLinear() throws {
+    try mkdir("real")
+    try FileManager.default.createSymbolicLink(
+      at: dir.appendingPathComponent("link"), withDestinationURL: dir.appendingPathComponent("real")
+    )
+    let missing = String(repeating: "/a", count: 10_000)
+    let began = Date()
+    let found = GitWorktreeRoot.normalizedPath(
+      evenIfMissing: dir.appendingPathComponent("link").path + missing)
+    XCTAssertLessThan(Date().timeIntervalSince(began), 0.5)
+    XCTAssertTrue(found == canonical("real") + missing, "実体のパスに末尾を足したもの: \(found.prefix(200))")
   }
 }

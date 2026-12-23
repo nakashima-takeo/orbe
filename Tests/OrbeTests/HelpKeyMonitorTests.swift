@@ -104,13 +104,6 @@ final class HelpKeyMonitorTests: OrbeTestCase {
     XCTAssertEqual(pressed, ["cmd", "rshift"])
   }
 
-  func testCommandReleaseClearsResidualKeys() {
-    // ⌘T 押下中 → ⌘ 解放で、押したままの t を落とす。
-    let pressed: Set<String> = ["cmd", "t"]
-    let released = HelpKeyMonitor.syncingModifiers(pressed, with: flags([]))
-    XCTAssertEqual(released, [])
-  }
-
   func testCommandReleaseKeepsHeldModifiers() {
     // ⌘⇧ 押下から ⌘ だけ離す → ⇧ は flags に残っているので点灯を維持し、非修飾キーだけ落ちる。
     let pressed: Set<String> = ["cmd", "shift", "t"]

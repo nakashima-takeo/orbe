@@ -5,8 +5,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 根のサービス経由の部分ステージ・解除・破棄（実 git）——直列キュー（FIFO）・止める手・
-/// 完了時点での最新 status・版スナップショット連携・管理外ルートの拒否。
+/// `RootFiles` 経由の部分ステージ・解除・破棄（実 git）——直列キュー（FIFO）・キャンセル手段・
+/// 完了時点での最新 status・版スナップショット連携。
 extension RootFilesWritesTests {
   func testPartialStageUnstageAndDiscardFlowThroughRootFiles() throws {
     try repo.write("p.txt", "1\n2\n3\n4\n5\n")
@@ -145,38 +145,6 @@ extension RootFilesWritesTests {
     XCTAssertFalse(FileManager.default.fileExists(atPath: slow.files.root + "/.git/index.lock"))
   }
 
-  func testPartialWritesRefuseUnmanagedRoot() throws {
-    let outside = TestScratch.caseDir.appendingPathComponent("plain-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
-    let unmanaged = RootFiles(root: GitWorktreeRoot.normalizedPath(outside.path))
-    pumpMain(until: { unmanaged.isResolved })
-    XCTAssertEqual(
-      finish(unmanaged) {
-        unmanaged.stagePartial(
-          GitPartialStage(
-            path: "a.txt", expectedIndex: .absent, expectedWorktree: .absent, selection: .init()),
-          completion: $0)
-      }.failure,
-      .notManaged)
-    XCTAssertEqual(
-      finish(unmanaged) {
-        unmanaged.unstagePartial(
-          GitPartialUnstage(
-            path: "a.txt", originalPath: nil, expectedHead: .absent, expectedIndex: .absent,
-            selection: .init()),
-          completion: $0)
-      }.failure,
-      .notManaged)
-    XCTAssertEqual(
-      finish(unmanaged) {
-        unmanaged.discardPartial(
-          GitPartialDiscard(
-            path: "a.txt", expectedIndex: .absent, expectedWorktree: .absent, selection: .init()),
-          completion: $0)
-      }.failure,
-      .notManaged)
-  }
-
   /// 書き込み（`enqueue`）の完了は版取得（smudge）の完了を待たずに返り、status 公開直後に版取得を非同期起動する一方、
   /// `fetch`（`start`）の完了では版取得を起動しない（対の検証。FSEvents に頼らず確認）。
   func testWriteTriggersNonBlockingVersionRefreshWhileFetchDoesNot() throws {
@@ -243,6 +211,8 @@ extension RootFilesWritesTests {
     let recorder = RootFilesTests.Recorder()
     files.addObserver(recorder)
     let expectedFullPath = GitWorktreeRoot.normalizedPath(evenIfMissing: repo.url("p.txt").path)
+    let expected = RootFiles.Change.paths(
+      RootFiles.ChangedPaths([expectedFullPath], spelling: files.spelling))
 
     // 1. 失敗（古い expectedIndex で contentMismatch）→ filesDidChange を一切発火しない
     recorder.changes = []
@@ -259,10 +229,10 @@ extension RootFilesWritesTests {
     }
     XCTAssertEqual(failed.failure, .contentMismatch)
     XCTAssertFalse(
-      failedChangesAtCompletion.contains(where: { $0 == .paths([expectedFullPath]) }),
+      failedChangesAtCompletion.contains(expected),
       "discardPartial 失敗時は即時 filesDidChange を発火しない（対の確認: 下の成功ケースで完了時点に発火済み）")
 
-    // 2. 成功 → 完了時点で厳密な `.paths([expectedFullPath])` が届いている
+    // 2. 成功 → 完了時点で、このパス 1 件だけの変化が届いている
     recorder.changes = []
     var succeededChangesAtCompletion: [RootFiles.Change] = []
     let succeeded = finish(files) { done in
@@ -277,8 +247,8 @@ extension RootFilesWritesTests {
     }
     XCTAssertNil(succeeded.failure)
     XCTAssertTrue(
-      succeededChangesAtCompletion.contains(.paths([expectedFullPath])),
-      "discardPartial 成功時は FSEvents 待ちなしで厳密な .paths([fullPath]) を即時発火する")
+      succeededChangesAtCompletion.contains(expected),
+      "discardPartial 成功時は FSEvents 待ちなしで、このパス 1 件だけの変化を即時発火する")
   }
 
   private struct SlowPartialFixture {

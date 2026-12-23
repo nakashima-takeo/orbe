@@ -21,6 +21,7 @@ final class FakeTextSurface: TextSurface {
   }
   var caretLocation: Int { NSMaxRange(selectedRange) }
   var cursorSelections: [NSRange] { [selectedRange] }
+  func selectAllOccurrences() {}
   var searchContinuation: SearchQuestion? { nil }
   private(set) var indentation = Indentation.fallback
   private(set) var lineBreak = LineBreak.lf
@@ -74,6 +75,17 @@ final class FakeTextSurface: TextSurface {
   func reveal(_ range: NSRange, policy: TextReveal) {}
 
   func scroll(to position: RowPosition) {}
+
+  var readingPosition: ReadingPosition {
+    let position = viewport.top
+    let text = TextRope(storage as String)
+    guard position.line < text.lineCount else {
+      return ReadingPosition(offset: text.length + 1, rows: position.offset)
+    }
+    return ReadingPosition(offset: text.lineStart(position.line), rows: position.offset)
+  }
+
+  func scroll(to reading: ReadingPosition) {}
 
   func lineRow(of position: RowPosition) -> LineRow {
     position.offset < 0

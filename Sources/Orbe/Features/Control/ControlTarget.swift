@@ -1,9 +1,7 @@
 import Foundation
 
 /// 外部やエージェントが Orbe を操作するための domain 操作（main でのみ呼ぶ）。実体は WindowController で、ControlServer が main へ hop して叩く。
-protocol ControlTarget:
-  ControlTaskTarget, ControlAutomationTarget, ControlBoardTarget, ControlHarnessTarget
-{
+protocol ControlTarget: ControlHarnessTarget {
   func controlListWorkspaces() -> [[String: Any]]
   /// タブを列挙する。workspaceId 指定でその workspace のタブだけ。未知 id は -32004。
   func controlListTabs(workspaceId: UUID?) -> Result<[[String: Any]], ControlError>
@@ -51,7 +49,7 @@ protocol ControlTarget:
   func controlCreateWorkspace(name: String, rootPath: String?) -> Result<Any, ControlError>
   /// workspace を改名する（id 未発見 -32004・name 空 -32602）。
   func controlRenameWorkspace(workspaceId: UUID, name: String) -> Result<Any, ControlError>
-  /// workspace の rootPath を変更する（id 未発見 -32004・Home -32000・rootPath 空 -32602）。
+  /// workspace の rootPath を変更する（id 未発見 -32004・Home -32000）。
   func controlSetWorkspaceRoot(workspaceId: UUID, rootPath: String) -> Result<Any, ControlError>
   /// workspace を削除する（id 未発見 -32004・Home と最後の通常 workspace は削除不可 -32000）。
   func controlRemoveWorkspace(workspaceId: UUID) -> Result<Any, ControlError>

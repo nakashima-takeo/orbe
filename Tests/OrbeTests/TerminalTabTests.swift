@@ -122,16 +122,10 @@ final class TerminalTabTests: OrbeTestCase {
       tab.tabState(), TabState(cwd: "/work", agent: session, explicitTitle: "api"))
   }
 
-  func testTabStateOmitsSessionWithoutId() {
-    let tab = WorkspaceTab.alone(cwd: "/tmp")
-    setReportedState(tab, "working")  // sessionId 未確定
-    XCTAssertNil(tab.tabState().agent, "resume 不能な同一性は書かない")
-  }
-
   func testRestoringStateSeedsDormantSlotAndTitle() {
     let state = TabState(
       cwd: "/work", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: "api")
-    let tab = WorkspaceTab.alone(restoring: state, resumeSpawn: { _, _ in nil })
+    let tab = WorkspaceTab.alone(restoring: state, resumeSpawn: { _ in nil })
     XCTAssertEqual(tab.surface!.initialCwd, "/work")
     XCTAssertEqual(tab.explicitTitle, "api")
     XCTAssertTrue(tab.terminalBody!.isDormant)

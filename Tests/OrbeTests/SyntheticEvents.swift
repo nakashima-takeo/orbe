@@ -36,9 +36,11 @@ extension NSEvent {
 
 extension NSView {
   /// この view の座標の点で起きたマウスのイベント（窓に載っていなければ窓番号 0）。
-  func mouseEvent(_ type: NSEvent.EventType, at point: NSPoint) -> NSEvent {
+  func mouseEvent(
+    _ type: NSEvent.EventType, at point: NSPoint, modifierFlags: NSEvent.ModifierFlags = []
+  ) -> NSEvent {
     NSEvent.mouseEvent(
-      with: type, location: convert(point, to: nil), modifierFlags: [], timestamp: 0,
+      with: type, location: convert(point, to: nil), modifierFlags: modifierFlags, timestamp: 0,
       windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1,
       pressure: 1)!
   }

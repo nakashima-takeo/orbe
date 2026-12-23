@@ -23,7 +23,7 @@ enum ChromeAction {
   case scrollToTop  // 先頭へジャンプ（端末はスクロールバック・エディターは文書・ハーネスは会話）
   case scrollToBottom  // 末尾へジャンプ（対象は scrollToTop と同じ）
   case toggleHelp  // ヘルプオーバーレイ（ショートカットチートシート）をトグル開閉
-  case toggleEditorFace  // エディターを開く・閉じる。選んでいるタブが無ければ root の連の左端のタブ（連が無ければ root で起こす新しいタブ）をエディターで開く
+  case toggleEditorFace  // エディターを開く・閉じる。選んでいるタブが無ければ shell の新しいタブを開いてエディターで見せる
   case saveDocument  // エディター焦点の文書を保存
   case toggleEditorSidebar  // エディターの左の列（ツリー）を開く・閉じる
   case toggleEditorItemList  // エディターの上のバーの今の項目の一覧を開く・閉じる
@@ -105,8 +105,8 @@ extension ChromeAction {
     return nil
   }
 
-  /// キーを所有する面（端末・エディター・ハーネスの 3 面とボード）。window コマンドは面を問わず上位へ届く。
-  /// エディター専用キーは端末では端末へ素通しし、ハーネスとボードでは消費する。各面共通のキーは焦点の面が
+  /// キーを所有する面（端末・エディター・ハーネスの 3 面）。window コマンドは面を問わず上位へ届く。
+  /// エディター専用キーは端末では端末へ素通しし、ハーネスでは消費する。各面共通のキーは焦点の面が
   /// それぞれの意味で扱い、意味を持たない面では何も起こさず消費する。
   enum Owner {
     case window

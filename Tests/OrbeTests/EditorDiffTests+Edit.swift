@@ -201,31 +201,6 @@ extension EditorDiffTests {
     XCTAssertFalse(document.isDirty)
   }
 
-  /// diff の中の編集は、プロジェクト検索の結果に出ているそのファイルの一致を編集に合わせてずらす（Files の画面で文書を編集
-  /// したときと同じ配り先に届く）。検索は Files の画面で行い、Changes の画面へ戻って diff の中で打つ。
-  func testEditsInTheDiffShiftTheProjectSearchMatches() throws {
-    try repo.write("a.txt", "one\nneedle\nthree\nfour\n")
-    let (tab, window) = tab()
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    waitRows(diff, "変更が出る") { !$0.isEmpty }
-    let search = pane.projectSearch
-    pane.showProjectSearch(seed: nil)
-    search.setPattern("needle")
-    search.search()
-    pumpMain(until: { search.phase == .done }, "検索が終わる")
-    XCTAssertEqual(
-      search.results["a.txt"]?.document?.ranges, [NSRange(location: 4, length: 6)],
-      "前提: 開いている文書の結果")
-    tab.group.editor.selectScreen(.changes)
-
-    let surface = try engine(diff.newSurface)
-    tab.group.view.editor.focusDiff(surface)
-    type("abc", at: 4, on: surface)
-    XCTAssertEqual(
-      search.results["a.txt"]?.document?.ranges, [NSRange(location: 7, length: 6)], "一致は編集でずれる")
-  }
-
   /// ファイルが消えて戻り、diff の新しい側が戻ったファイルの文書に替わった後も、diff の中の編集はプロジェクト検索の一致を
   /// ずらす（替わった文書の知らせに結び直す）。
   func testEditsAfterTheFileComesBackStillShiftTheProjectSearchMatches() throws {

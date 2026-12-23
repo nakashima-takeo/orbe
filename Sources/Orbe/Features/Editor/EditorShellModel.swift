@@ -54,6 +54,8 @@ final class EditorShellModel {
     let isPreview: Bool
     /// 印（無し・未保存・ディスクが変わった）。
     let mark: EditorItemListRow.Mark
+    /// 今の見せ方（整形できない文書は nil）。
+    var form: DocumentForm?
     /// 「開いたままにする」にキーの札 ↵ を付けるか（仮の文書で、検索結果の列にフォーカスがある間——↵ が普通の文書として
     /// 開く操作になる、ただ 1 つの場所）。
     let showsKeepOpenKey: Bool
@@ -89,8 +91,15 @@ final class EditorShellModel {
   @ObservationIgnored var toggleItemList: () -> Void = {}
   /// 上のバーの「開いたままにする」を押した（今の仮の文書を普通の文書にする）。
   @ObservationIgnored var keepOpen: () -> Void = {}
+  /// 上のバーの見せ方のボタンを押した（今の文書をその見せ方にする）。
+  @ObservationIgnored var setForm: (DocumentForm) -> Void = { _ in }
   /// 今の項目のボタンの枠（バーの座標）が変わった。pane の幾何の入力で、写しには書かない。
   @ObservationIgnored var itemButtonFrameDidChange: (CGRect) -> Void = { _ in }
+  /// 画面の札の枠（バーの座標）が変わった。札が消えたか、幅が足りず行から落ちたら nil。pane の右クリックの当たりの入力で、
+  /// 写しには書かない。
+  @ObservationIgnored var barChipFrameDidChange: (EditorScreen, CGRect?) -> Void = { _, _ in }
+  /// エクスプローラーの行の並びの位置が変わった（変わった値を書き込む）。pane の右クリックの当たりの入力で、写しには書かない。
+  @ObservationIgnored var updateExplorerLayout: ((inout ExplorerLayout) -> Void) -> Void = { _ in }
   /// 右端の主な操作のボタン（印）の枠（バーの座標）が変わった。ボタンが消えたら nil。pane の外の押下の判定の入力で、写しには
   /// 書かない。
   @ObservationIgnored var actionButtonFrameDidChange: (UUID, CGRect?) -> Void = { _, _ in }

@@ -7,8 +7,7 @@ import XCTest
 /// 契約は2つ。①アクティブ workspace を削除したら MRU（`lastUsedAt` 最大の他 workspace）を次のアクティブに
 /// する（作成順の隣ではない）。②背景 workspace を削除してもアクティブ workspace の同一性は保つ。
 /// 消せない workspace（Home・最後の通常 workspace）は `SessionStoreHomeTests` が持つ。
-/// 併せて、アクティブ workspace の最後のタブを閉じても `removeTab` は退避せずその場で空を維持する
-/// （ボードを持たなければ選択は空）ことを固定する。
+/// 併せて、アクティブ workspace の最後のタブを閉じても `removeTab` は退避せずその場で空を維持することを固定する。
 /// Workspace は参照型のため、アクティブの同一性は index ではなくオブジェクト参照で照合する。
 final class SessionStoreCloseWorkspaceTests: OrbeTestCase {
 
@@ -67,10 +66,10 @@ final class SessionStoreCloseWorkspaceTests: OrbeTestCase {
     let beta = ws("Beta", t2)
     let store = SessionStore(workspaces: [active, alpha, beta], activeWorkspace: 0)
 
-    guard case .activeTabsChanged = store.removeTab(tab, origin: .gesture) else {
-      return XCTFail("アクティブ workspace の 0タブ化はその場で描き直す")
+    guard case .activeSelectionChanged = store.removeTab(tab, origin: .gesture) else {
+      return XCTFail("アクティブ workspace が 0タブになると選択が空へ替わる")
     }
-    XCTAssertEqual(store.current.selection, .empty, "ボードを持たない workspace は空表示")
+    XCTAssertEqual(store.current.selection, .empty)
     XCTAssertTrue(store.current === active, "退避せず同一 workspace がアクティブのまま")
     XCTAssertTrue(store.current.tabs.isEmpty, "その workspace は0タブの空状態で残る")
   }
@@ -80,25 +79,26 @@ final class SessionStoreCloseWorkspaceTests: OrbeTestCase {
   /// 選択中でないタブを閉じても、選択はそれまで見ていたタブに留まる——後方のタブが消えるときも、
   /// 前方のタブが消えて index が詰まるときも（背景タブの shell exit で起きる）。index をそのまま
   /// 残すと隣のタブへ選択が飛び、見ていた端末が別のものに入れ替わる。
-  /// 見ていたタブがどの時点でも先頭・末尾にならない並びにしてあるので、末尾へ寄せる実装も
-  /// index を据え置く実装も、どちらの脚かで落ちる。
+  /// 見ていたタブが、どちらを閉じる直前でも先頭・末尾にならない並びにしてあるので、末尾へ寄せる実装も
+  /// index を据え置く実装も、どちらかの段階で落ちる。後方で閉じるのは 2 枚の連の右端なので、連の左隣へ移す規則を、閉じたタブを
+  /// 選んでいないときにも適用する実装も落ちる。
   func testRemovingAnotherTabKeepsTheSelectedTab() {
     let active = ws("active", t3)
     let first = WorkspaceTab.alone(cwd: "/a")
     let viewed = WorkspaceTab.alone(cwd: "/b")
-    let mid = WorkspaceTab.alone(cwd: "/c")
+    let mid = WorkspaceTab.alone(cwd: "/d")
     let last = WorkspaceTab.alone(cwd: "/d")
     active.tabs = [first, viewed, mid, last]
     active.selection = .tab(active.tabs[1])
     let store = SessionStore(workspaces: [active], activeWorkspace: 0)
 
-    guard case .activeTabsChanged = store.removeTab(last, origin: .process) else {
-      return XCTFail("後方のタブを閉じたら描き直す")
+    guard case .activeSelectionUnchanged = store.removeTab(last, origin: .process) else {
+      return XCTFail("後方のタブを閉じても選択は替わらない")
     }
     XCTAssertTrue(active.selectedTab === viewed, "後方が消えても見ていたタブが選択されたまま")
 
-    guard case .activeTabsChanged = store.removeTab(first, origin: .process) else {
-      return XCTFail("前方のタブを閉じたら描き直す")
+    guard case .activeSelectionUnchanged = store.removeTab(first, origin: .process) else {
+      return XCTFail("前方のタブを閉じても選択は替わらない")
     }
     XCTAssertTrue(active.selectedTab === viewed, "前方が消えても見ていたタブが選択されたまま")
   }

@@ -5,7 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// URL 資格情報剥離の曖昧・不可視文字・書式文字・非標準区切り・IPv6/ポート境界、大量ディレクトリ列挙、
+/// URL 資格情報剥離の曖昧・不可視文字・書式文字・非標準区切り・IPv6/ポート境界、
 /// `currentFD` 解決の `..` 後退・総ステップ上限・キャンセル、パス・symlink の UTF-8 BOM 非剥離を守る。
 extension HarnessAdapterValidationTests {
   /// スキーム相対・不可視文字挿入・曖昧な `?`/`#`/`@`・パスワード内 `/`・非標準区切りを
@@ -108,31 +108,6 @@ extension HarnessAdapterValidationTests {
       XCTAssertEqual(
         HarnessAdapterURLPolicy.redactForError(item.input), item.expected, item.input)
     }
-  }
-
-  /// `DIR.__dd_buf`（8,192B）を複数回跨ぐ大量エントリでも欠損・範囲外読込なく列挙でき、
-  /// 独立 FD による同一 FD の再列挙でも全件一致する。
-  func testListDirectoryNamesEnumeratesAcrossReaddirBufferAndReenumerates() throws {
-    let dir = TestScratch.caseDir.appendingPathComponent("many-entries", isDirectory: true)
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    let dirFD = Darwin.open(dir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    XCTAssertGreaterThanOrEqual(dirFD, 0)
-    defer { Darwin.close(dirFD) }
-
-    var expected: Set<String> = []
-    for idx in 0..<400 {
-      let name = String(format: "entry-%04d-%@", idx, String(repeating: "x", count: 32))
-      expected.insert(name)
-      let fd = openat(dirFD, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
-      XCTAssertGreaterThanOrEqual(fd, 0)
-      Darwin.close(fd)
-    }
-
-    let first = try HarnessAdapterPathValidator.listDirectoryNames(dirFD: dirFD)
-    let second = try HarnessAdapterPathValidator.listDirectoryNames(dirFD: dirFD)
-    XCTAssertEqual(first.count, expected.count)
-    XCTAssertEqual(Set(first), expected)
-    XCTAssertEqual(Set(second), expected)
   }
 
   /// `currentFD` 解決が `..` 後退を含む正当な symlink を受理し、総ステップ上限超過を

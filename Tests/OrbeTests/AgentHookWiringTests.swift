@@ -68,17 +68,16 @@ final class AgentHookWiringTests: OrbeTestCase {
   }
 
   /// 起動時の idle は、会話が始まる・切り替わる source（起動・再開・/clear・fork）だけに絞る。compact も
-  /// SessionStart を撃ち、自動 compact はターンの途中で走るので、絞らないと作業中の agent を idle と誤認して
-  /// 次の入力を貼る。
+  /// SessionStart を発火し、自動 compact はターンの途中で走るので、絞らないと作業中の agent が idle に見える。
   func testSessionStartIsNarrowedToConversationStarts() throws {
     let entries = try XCTUnwrap(try definitions()["claude"]?["SessionStart"])
     XCTAssertEqual(entries.map(\.matcher), ["startup|resume|clear|fork"])
   }
 
   /// API エラーで終わったターン（Stop の代わりに StopFailure）も、ターンの終わりとして done にする。配線しないと
-  /// working のまま残り、会話へ貼ってよいタブにならない。ただし usage limit（`rate_limit`）は終わりにしない——claude は
-  /// その場でリセットを待って自分で続けるので、done にすると待ちの間に解けた待ちの続きが貼られ、続きが打ち切られる。
-  /// 待ちが続きなしに終わったこと（Notification の `quota_auto_resume_disabled`）を終わりとする。
+  /// 終わったのに working のまま残る。ただし usage limit（`rate_limit`）は終わりにしない——claude は
+  /// その場でリセットを待って自分で続けるので、done にするとまだ続くターンが完了に見える。
+  /// リセット待ちが続きなしに終わったこと（Notification の `quota_auto_resume_disabled`）を終わりとする。
   func testATurnThatEndsInAnAPIErrorIsDoneExceptAUsageLimit() throws {
     let claude = try XCTUnwrap(try definitions()["claude"])
     let failure = try XCTUnwrap(claude["StopFailure"])

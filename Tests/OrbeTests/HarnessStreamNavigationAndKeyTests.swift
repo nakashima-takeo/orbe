@@ -206,15 +206,18 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     let optUp = NSEvent.key(up, .option)
     let optDown = NSEvent.key(down, .option)
     let ctrlO = NSEvent.key("o", .control)
+    let ctrlS = NSEvent.key("s", .control)
     let cmdOptUp = NSEvent.key(up, [.command, .option])
     let cmdOptDown = NSEvent.key(down, [.command, .option])
 
     XCTAssertEqual(HarnessStreamKeyAction.localKeyDown(for: optUp), .jumpPreviousTurn)
     XCTAssertEqual(HarnessStreamKeyAction.localKeyDown(for: optDown), .jumpNextTurn)
     XCTAssertEqual(HarnessStreamKeyAction.localKeyDown(for: ctrlO), .toggleExpandAllLogs)
+    XCTAssertEqual(HarnessStreamKeyAction.localKeyDown(for: ctrlS), .stash)
     XCTAssertNil(HarnessStreamKeyAction.keyEquivalent(for: optUp), "⌥↑ は keyEquivalent で処理しない")
     XCTAssertNil(HarnessStreamKeyAction.keyEquivalent(for: optDown), "⌥↓ は keyEquivalent で処理しない")
     XCTAssertNil(HarnessStreamKeyAction.keyEquivalent(for: ctrlO), "⌃O は keyEquivalent で処理しない")
+    XCTAssertNil(HarnessStreamKeyAction.keyEquivalent(for: ctrlS), "⌃S は keyEquivalent で処理しない")
 
     XCTAssertEqual(HarnessStreamKeyAction.keyEquivalent(for: cmdOptUp), .cyclePreviousSession)
     XCTAssertEqual(HarnessStreamKeyAction.keyEquivalent(for: cmdOptDown), .cycleNextSession)
@@ -228,6 +231,8 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
       NSEvent.key(up, [.control, .option]),
       NSEvent.key("o", .command),
       NSEvent.key("o", .option),
+      NSEvent.key("s", [.control, .shift]),
+      NSEvent.key("s", .command),
     ] {
       XCTAssertNil(HarnessStreamKeyAction.action(for: rejected), "余分または不一致の修飾キーは発火しない")
     }

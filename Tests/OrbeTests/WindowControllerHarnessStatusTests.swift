@@ -5,16 +5,14 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスタブの状態投影が全表示面・通知・制御 API へ一貫反映される契約を守る:
+/// ハーネスタブの状態投影が全表示面・通知へ一貫反映される契約を守る:
 /// - 複数問い合わせ時も `StatusRollupView`・`⌘⌘` Attention（1 タブ 1 行・`inquirySessionId`/`inquiryCount`）・
-///   メニューバー・通知音（エッジのみ）・`WorktreeAgentActivity` の件数が一致し、`focusAttentionRow` が届く。
+///   メニューバー・通知音（エッジのみ）の件数が一致し、`focusAttentionRow` が届く。
 /// - 前面タブの `done` は `done → idle` 順で同期消費され、背面タブの `done` は視認まで通知保持する。
-/// - UI 言語切替で構造化メッセージ（`.turnFailed`）とハーネス名が即追従し、余計な emit を起こさない。
-/// - `list_tabs.agentState`・`start_task` のハーネス競合拒否・`dormantAgentCount` が仕様どおり動く。
+/// - UI 言語切替で構造化メッセージ（`.turnFailed`）が即追従し、余計な emit を起こさない。
 ///
 /// 壊れると何が起きるか。TopBar と Attention とメニューバーで件数が食い違う。2 件目の問い合わせで
 /// 通知音が再鳴動する。前面タブで `done` がイベント履歴から消えるか音が鳴る。言語切替後に古い言語が残る。
-/// `start_task` が稼働中ハーネスのある worktree に 2 体目を起動したり端末用の `prompt_agent` を誤案内したりする。
 @MainActor
 final class WindowControllerHarnessStatusTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -137,8 +135,6 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     let row = try XCTUnwrap(wc.attentionStore.rows.first)
     XCTAssertEqual(row.inquirySessionId, head.sessionId)
     XCTAssertEqual(row.inquiryCount, 2)
-    XCTAssertEqual(wc.worktreeAgents.agents[repo.root]?.state, .waiting)
-    XCTAssertEqual(wc.worktreeAgents.agents[repo.root]?.name, "harness")
 
     // focusAttentionRow: 実ストリームモデル結線後は即時セッション切替＋問い合わせフォーカストークン発行を行う。
     let streamModel = try XCTUnwrap(body.hostView.streamModel)
@@ -153,6 +149,20 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     let secondToken = try XCTUnwrap(streamModel.inquiryFocusRequest)
     XCTAssertEqual(secondToken.sessionId, head.sessionId)
     XCTAssertGreaterThan(secondToken.serial, firstToken.serial, "再ジャンプで単調増加トークンが発行される")
+
+    try verifyAnsweredRowFocusesRemainingInquiry(row, wc: wc, hub: hub, stream: streamModel)
+  }
+
+  /// 先頭の問い合わせを回答しても待ちが続く間、回答前の行からは残りの問い合わせのセッションへ移る。
+  private func verifyAnsweredRowFocusesRemainingInquiry(
+    _ row: AttentionRow, wc: WindowController, hub: HarnessHub, stream: HarnessStreamModel
+  ) throws {
+    let answered = try XCTUnwrap(hub.currentInquiry)
+    let remaining = try XCTUnwrap(hub.inquiries.first { $0.sessionId != answered.sessionId })
+    XCTAssertEqual(stream.activeDisplayedSessionId, answered.sessionId, "前提: 回答する側を表示中")
+    try hub.answer(inquiryId: answered.id, with: .permission(optionId: "allow"))
+    wc.focusAttentionRow(row)
+    XCTAssertEqual(stream.activeDisplayedSessionId, remaining.sessionId)
   }
 
   /// 前面視認中ハーネスタブの `done` は `done → idle` 順で emit して音を出さず同期消費し、
@@ -212,9 +222,9 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     XCTAssertEqual(wc.attentionStore.transient?.retracted, true, "消費で②ピルを取り下げる")
   }
 
-  /// UI 言語切替で構造化メッセージ（`.turnFailed`）と `WorktreeAgentActivity` のハーネス名が即座に
-  /// 新言語へ再展開され、余計な `agent_state` emit や通知音は起きない。
-  func testLanguageSwitchImmediatelyReprojectsHarnessMessageAndWorktreeName() throws {
+  /// UI 言語切替で構造化メッセージ（`.turnFailed`）が即座に新言語へ再展開され、余計な `agent_state` emit や
+  /// 通知音は起きない。
+  func testLanguageSwitchImmediatelyReprojectsHarnessMessage() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(
         name: "main", rootPath: repo.root, activeTab: 0,
@@ -234,7 +244,6 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     pumpMain(until: { harnessTab.agentState == "done" }, "親失敗 done 到達")
     wc.flushChrome()
     XCTAssertEqual(wc.attentionStore.rows.first?.message, "ターンが失敗しました")
-    XCTAssertEqual(wc.worktreeAgents.agents[repo.root]?.name, "harness")
 
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
     let soundsBefore = sound.played.count
@@ -249,7 +258,6 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     wire.barrier()
 
     XCTAssertEqual(wc.attentionStore.rows.first?.message, "Turn failed")
-    XCTAssertEqual(wc.worktreeAgents.agents[repo.root]?.name, "harness")
     XCTAssertEqual(sound.played.count, soundsBefore, "言語切替で追加通知音は鳴らない")
   }
 }

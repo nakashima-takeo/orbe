@@ -5,10 +5,10 @@ import SwiftUI
 /// メニューバー投影（NSStatusItem）の所有者。AppDelegate が起動時に生成し、
 /// `AttentionStore`（単一情報源）を SwiftUI（`MenuBarStatusView`）へ橋渡しする。
 ///
-/// 4 態: ①要対応 0＝減光 ◐ ②状態変化・待ちが解けた瞬間（`store.transient` が生きている間）＝滲み出しピル
+/// 4 態: ①要対応 0＝減光 ◐ ②状態変化の瞬間（`store.transient` が生きている間）＝滲み出しピル
 /// ③収縮後＝◐＋件数（waiting+done のみ） ④クリック＝ドロップダウン（`MenuBarDropdown`）。
-/// ②の間のクリックだけは前面化して行き先へ直行する（agent はそのタブ、タスクはタスク画面でそのタスク）。main スレッド規律
-/// （AppKit・AttentionStore と同じ）で、monitor / timer / target-action はすべて main で届く。
+/// ②の間のクリックだけは前面化してそのタブへ直行する。main スレッド規律（AppKit・AttentionStore と同じ）で、
+/// monitor / timer / target-action はすべて main で届く。
 ///
 /// ②の開閉は `MenuBarArrivalDriver` が位相として持ち、controller が tween 中だけ 1/60s の
 /// ticker を回して「位相を進める → intrinsic を確定させる → `statusItem.length` へ反映」を
@@ -117,18 +117,14 @@ final class MenuBarController: NSObject {
   // MARK: - クリック分岐
 
   @objc private func statusItemClicked() {
-    // ②の間のクリック＝前面化して行き先へ直行。ドロップダウンは開かない。
+    // ②の間のクリック＝前面化してそのタブへ直行。ドロップダウンは開かない。
     // 閉じ方は滞留満了と同じ収縮で、尺だけが速い（②を落とすのは閉じ切った `advance`）。
     // 取り下げ済み（閉じかけ）のピルは②としてもう生きていないので、通常のクリックへ落とす。
     if let transient = store.transient, !transient.retracted {
       driver.dismissed(at: Date())
       advance()
       windowController.window.bringToFront()
-      switch transient.notice {
-      case .agent(let row): windowController.focusAttentionRow(row)
-      case .task(let notice): windowController.showTaskPalette(selecting: notice.taskId)
-      case .automation(let notice): windowController.showAutomation(notice.automationId)
-      }
+      windowController.focusAttentionRow(transient.row)
       closeDropdown()
       return
     }

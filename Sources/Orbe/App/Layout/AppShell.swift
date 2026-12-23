@@ -13,21 +13,21 @@ import SwiftUI
   /// 前面 overlay の種別。`AppShell` が `.overlay` で対応する SwiftUI を compose する。
   enum Overlay {
     case none, languageSelect, workspacePalette, workspaceCreate, agentPalette, worktreePalette,
-      taskPalette, settingsPalette, onboarding, updateChanges, attentionPalette,
+      settingsPalette, onboarding, updateChanges, attentionPalette,
       closedAgentsPalette, help, tabAddMenu, harnessModelPalette, harnessApprovalPolicyPalette,
-      harnessSessionsPalette, harnessUsagePopover
+      harnessSessionsPalette, harnessUsagePopover, harnessStashPopover
 
-    /// 外からの入口（メニューバーのピル・ドロップダウン・⌘⌘）が差し替えてはならない画面。言語選択・
-    /// オンボーディング・更新内容は、応えるまで前面に居続ける真のモーダル。ピルやドロップダウンの
-    /// クリックはキー操作と違い、その画面が焦点を握っていても届くので、入口は必ずこれを読む。
+    /// 外からの入口（⌘⌘・メニューバーの権限ヒントなど）が差し替えてはならない画面。言語選択・
+    /// オンボーディング・更新内容は、応えるまで前面に居続ける真のモーダル。画面を差し替えるのではなく閉じる入口は
+    /// `AppShellModel.overlayMustStayOpen` を読む。
     var isModal: Bool {
       switch self {
       case .languageSelect, .onboarding, .updateChanges:
         true
       case .none, .workspacePalette, .workspaceCreate, .agentPalette, .worktreePalette,
-        .taskPalette, .settingsPalette, .attentionPalette, .closedAgentsPalette, .help, .tabAddMenu,
+        .settingsPalette, .attentionPalette, .closedAgentsPalette, .help, .tabAddMenu,
         .harnessModelPalette, .harnessApprovalPolicyPalette, .harnessSessionsPalette,
-        .harnessUsagePopover:
+        .harnessUsagePopover, .harnessStashPopover:
         false
       }
     }
@@ -39,6 +39,7 @@ import SwiftUI
       case .harnessApprovalPolicyPalette: .approvalPolicy
       case .harnessSessionsPalette: .sessions
       case .harnessUsagePopover: .usage
+      case .harnessStashPopover: .stash
       default: nil
       }
     }
@@ -46,9 +47,9 @@ import SwiftUI
 
   /// 上段 chrome（ネイティブ SwiftUI `StatusRowView` の状態）。
   let statusModel: StatusRowModel
-  /// 端末・エディター・ボードの器（`reconcileContent()` 専有）。
+  /// 端末・エディターの器（`reconcileContent()` 専有）。
   let content: NSView
-  /// アクティブ workspace の選択が空（タブが 0 でボードも無い）か。true のとき content の地は端末もボードも塗らないため、
+  /// アクティブ workspace の選択が空（タブが 0）か。true のとき content の地を端末が塗らないため、
   /// AppShell が baseFill（透過設定追従）で埋める（透過ウィンドウ越しにデスクトップが透けるのを防ぐ）。
   var contentIsEmpty = false
   /// 窓が main window か（WindowController が main の得失で書く）。false の間 chrome は退いた姿で描く。
@@ -63,6 +64,10 @@ import SwiftUI
       if overlay != .harnessApprovalPolicyPalette { harnessApprovalPolicyPalette = nil }
       if overlay != .harnessSessionsPalette { harnessSessionsPalette = nil }
       if overlay != .harnessUsagePopover { harnessUsagePopover = nil }
+      if overlay != .harnessStashPopover, let popover = harnessStashPopover {
+        MainActor.assumeIsolated { popover.commitEditing() }
+        harnessStashPopover = nil
+      }
       if overlay.harnessPopoverKind == nil {
         harnessPopoverAnchor = nil
         harnessPopoverFallbackPlacement = .above
@@ -79,7 +84,6 @@ import SwiftUI
   var worktreePalette: WorktreePaletteModel?
   /// worktree パレットの非同期データ供給元（palette と寿命を揃える。dismiss で解放）。
   var worktreePaletteProvider: WorktreePaletteDataProvider?
-  var taskPalette: TaskPaletteModel?
   var settingsPalette: SettingsPaletteModel?
   var attentionPalette: AttentionPaletteModel?
   var closedAgentsPalette: ClosedAgentsPaletteModel?
@@ -90,6 +94,7 @@ import SwiftUI
   var harnessApprovalPolicyPalette: HarnessApprovalPolicyPaletteModel?
   var harnessSessionsPalette: HarnessSessionsPaletteModel?
   var harnessUsagePopover: HarnessUsagePopoverModel?
+  var harnessStashPopover: HarnessStashPopoverModel?
   /// 開いているハーネスのポップオーバーのアンカー（ウィンドウ座標）。`nil` は未取得（仮置きで描く）。
   var harnessPopoverAnchor: HarnessPopoverAnchorGeometry?
   /// アンカー未取得時の仮置きの配置（提示元の画面に合わせる）。
@@ -101,6 +106,17 @@ import SwiftUI
   init(statusModel: StatusRowModel, content: NSView) {
     self.statusModel = statusModel
     self.content = content
+  }
+
+  /// 前面の画面を外から閉じてはならないか——閉じてはならないのは、応えるまで前面に居る画面（`Overlay.isModal`）が
+  /// 出ている間と、走っている作業の結果を前面の画面が受け取る間。
+  /// メニューバーのクリックはキー操作と違い、その画面が焦点を握っていても届くので、画面を閉じる入口は必ずこれを読む。
+  var overlayMustStayOpen: Bool {
+    switch overlay {
+    case .workspaceCreate: workspaceCreate?.isCloning == true
+    case .worktreePalette: worktreePalette?.isBusy == true
+    default: overlay.isModal
+    }
   }
 
   /// 現在の overlay の入力欄へ focus を再確定する（各モデルの focusToken を進め、描画後に `@FocusState` を
@@ -115,7 +131,6 @@ import SwiftUI
     case .workspaceCreate: workspaceCreate?.focus()
     case .agentPalette: agentPalette?.focus()
     case .worktreePalette: worktreePalette?.focus()
-    case .taskPalette: taskPalette?.focus()
     case .settingsPalette: settingsPalette?.focus()
     case .attentionPalette: attentionPalette?.focus()
     case .closedAgentsPalette: closedAgentsPalette?.focus()
@@ -128,6 +143,7 @@ import SwiftUI
       MainActor.assumeIsolated { harnessApprovalPolicyPalette?.focus() }
     case .harnessSessionsPalette: MainActor.assumeIsolated { harnessSessionsPalette?.focus() }
     case .harnessUsagePopover: MainActor.assumeIsolated { harnessUsagePopover?.focus() }
+    case .harnessStashPopover: MainActor.assumeIsolated { harnessStashPopover?.focus() }
     }
   }
 }
@@ -159,7 +175,7 @@ struct AppShell: View {
           .background(TrafficLightsProbe(model: model.statusModel))
         NSViewContainer(view: model.content)
           // 空のときのみ端末と同濃度の地で埋める（surface が無く BackgroundGlow も透過時は塗らないため）。
-          // baseFill は effectiveOpacity 追従なので背景不透明度の設定変更にライブで従う。タブかボードが載れば
+          // baseFill は effectiveOpacity 追従なので背景不透明度の設定変更にライブで従う。タブが載れば
           // contentIsEmpty=false で clear に戻り二重 veil を避ける。
           .background(model.contentIsEmpty ? translucency.baseFill : Color.clear)
       }
@@ -223,8 +239,6 @@ struct AppShell: View {
       if let palette = model.agentPalette { PaletteOverlay(model: palette.render) }
     case .worktreePalette:
       if let palette = model.worktreePalette { WorktreePaletteOverlay(model: palette) }
-    case .taskPalette:
-      if let palette = model.taskPalette { TaskPaletteOverlay(model: palette) }
     case .settingsPalette:
       if let palette = model.settingsPalette { PaletteOverlay(model: palette.render) }
     case .attentionPalette:
@@ -262,6 +276,12 @@ struct AppShell: View {
         harnessPopover(
           .usage, onDismiss: { popover.onDismiss?() },
           content: { HarnessUsagePopoverCard(model: popover, maxHeight: $0) })
+      }
+    case .harnessStashPopover:
+      if let popover = model.harnessStashPopover {
+        harnessPopover(
+          .stash, onDismiss: { popover.onDismiss?() },
+          content: { HarnessStashPopoverCard(model: popover, maxHeight: $0) })
       }
     }
   }

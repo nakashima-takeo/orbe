@@ -97,7 +97,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
 
     // hub にタイトルを事前確定させ、submitHuman 由来の .titleChanged を分離して attachHub の集約回数を測る。
     hub.updateTitle("既存タイトル")
-    body.setPendingFirstInput("!say ordered-first-input")
+    body.setPendingFirstInput(.composer("!say ordered-first-input"))
     recorder.events.removeAll()
     body.attachHub(hub)
     Support.waitForOutcomes(in: hub, atLeast: 1)
@@ -140,7 +140,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
       case .bodyChanged:
         let isLive: Bool
         if case .live = body.binding { isLive = true } else { isLive = false }
-        events.append(.bodyChanged(isLive: isLive, pendingInput: body.pendingFirstInput))
+        events.append(.bodyChanged(isLive: isLive, pendingInput: body.pendingFirstInput?.text))
       case .hubEvent(.entriesAppended):
         events.append(.entriesAppended)
       case .hubEvent:

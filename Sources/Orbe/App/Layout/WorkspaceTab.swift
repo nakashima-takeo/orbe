@@ -1,7 +1,7 @@
 import AppKit
 import OrbeSessionLog
 
-/// タブ 1 枚が外部（chrome・Attention・通知・タスク画面・制御 API）へ投影するエージェント状態スナップショット。
+/// タブ 1 枚が外部（chrome・Attention・通知・制御 API）へ投影するエージェント状態スナップショット。
 struct TabAgentStatus: Equatable {
   enum Message: Equatable {
     case text(String)
@@ -53,8 +53,8 @@ final class WorkspaceTab {
     case closed(SessionEvent.Agent, origin: SessionEvent.CloseOrigin, reason: String?)
   }
 
-  /// 休眠端末タブの agent セッションを resume 起動の `(command, env)` に解決する（第 2 引数は初回入力）。
-  typealias ResumeSpawn = (AgentSession, String?) -> (command: String, env: [String: String])?
+  /// 休眠端末タブの agent セッションを resume 起動の `(command, env)` に解決する。
+  typealias ResumeSpawn = (AgentSession) -> (command: String, env: [String: String])?
 
   /// 制御チャネルの宛先 ID（外部からこのタブを一意に指す）。
   let id = IdGen.next()

@@ -265,11 +265,11 @@ final class AgentLauncher {
     onDismissPalette?()
   }
 
-  /// 永続から復元した agent セッションを resume 起動の (command, env) に解決する（`firstInput` は会話の最初の入力）。
+  /// 永続から復元した agent セッションを resume 起動の (command, env) に解決する。
   /// `customCommand` が指定されていれば PATH 未検出でも `.custom` で再開する。未指定ならタブへ渡すのと同じ
   /// PATH で絶対パスへ解く。未対応 agent・解決不能なら nil（呼び出し側は素のシェルで復元）。
   func resumeSpawn(
-    for session: AgentSession, customCommand: String? = nil, firstInput: String? = nil
+    for session: AgentSession, customCommand: String? = nil
   ) -> (command: String, env: [String: String])? {
     let env = launchEnvironment
     guard let sessionId = session.sessionId else { return nil }
@@ -285,9 +285,7 @@ final class AgentLauncher {
     } else {
       return nil
     }
-    guard
-      let command = AgentCatalog.resumeCommand(agent, sessionId: sessionId, firstInput: firstInput)
-    else { return nil }
+    guard let command = AgentCatalog.resumeCommand(agent, sessionId: sessionId) else { return nil }
     return (command, env)
   }
 

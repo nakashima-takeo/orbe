@@ -33,6 +33,14 @@ public protocol TextSurface: AnyObject {
   /// 先頭に来る。
   func scroll(to position: RowPosition)
 
+  /// 見えている範囲の先頭（`viewport.top`）を、幅と折り返しに依らない「読んでいた所」で。`viewport` と同じく、取引の中では
+  /// 確定の前の値。
+  var readingPosition: ReadingPosition { get }
+
+  /// 読んでいた所 `reading` を先頭（上端）に置く（`scroll(to: RowPosition)` と同じく、取引の確定のときの縦の並びで決まる）。
+  /// 差し込みの中を指していて、その並びに差し込みが無ければ、行の上端に置く。
+  func scroll(to reading: ReadingPosition)
+
   /// 縦の並びの中の位置 `position` を、行の前の差し込みのうち差し込んだ行だけを数えた座標（と、その項目の中の段）に直す
   /// （絵の差し込みと空きの高さを数えない。絵の差し込みか空きの中なら、その下の差し込んだ行の頭）。絵の差し込みの高さが
   /// 変わっても、同じ差し込んだ行を指す。
@@ -63,6 +71,9 @@ public protocol TextSurface: AnyObject {
   /// 全カーソルの選択（主が先頭。カーソルが 1 本なら `selectedRange` だけ）。読むだけで、外から置く選択は `selectedRange`
   /// の 1 本。
   var cursorSelections: [NSRange] { get }
+
+  /// 本文の主の選択（空ならキャレットの語）と同じ文字列をすべて選ぶ（⌘⇧L と同じ命令）。本文が主になる。
+  func selectAllOccurrences()
 
   /// 続いている ⌘D・⌘⇧L の問い（続いていなければ nil）。選択文字列の出現の強調が、⌘D と同じ問いで出すために読む。
   var searchContinuation: SearchQuestion? { get }
@@ -160,8 +171,9 @@ public protocol TextSurfaceHost: AnyObject {
   func openFiles(_ urls: [URL])
   /// ファイルのパスを本文に入れる文字列（⇧ を押して落とされた・Finder でコピーしたファイルを貼った）。
   func insertionText(forFiles urls: [URL]) -> String
-  /// 右クリックのメニュー。項目は target を持たず、焦点の面へ届く。
-  func contextMenu() -> NSMenu
+  /// 押した所 `target` の右クリックのメニュー。項目を決めるのは載せる側だけ。`surface` は押した面で、行の意味はこの面で
+  /// 決まる（面の並びが描く絵の文なら nil）。
+  func contextMenu(for target: SurfaceMenuTarget, on surface: (any TextSurface)?) -> NSMenu
   /// 本文の URL が ⌘クリックされた。元記述文字列（パーセント符号化前）を渡す。
   func openLink(_ raw: String)
   /// ホバー中のリンク（本文の ⌘ ホバー・絵の差し込みの通常ホバー）が変化した。`url` が `nil` で消去、`windowPoint` は窓座標。

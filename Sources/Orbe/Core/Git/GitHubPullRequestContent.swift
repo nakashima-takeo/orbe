@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// PR 1 件の中身（GitHub 上の一時点のもの）。
@@ -41,7 +42,7 @@ struct GitHubPullRequestContent: Equatable {
   let title: String
   let url: String
   let isDraft: Bool
-  let state: GitHubItemSummary.State
+  let state: GitHubPullRequestState
   /// 説明（書かれた Markdown のまま）。
   let body: String
   /// 作者の login。消えたアカウントなら nil。
@@ -60,6 +61,13 @@ struct GitHubPullRequestContent: Equatable {
   /// PR 全体の追加と削除の行数（GitHub が数えた値）。
   var additions = 0
   var deletions = 0
+
+  /// GitHub の変更ファイルのページの、ファイル `path` の位置。位置の名前（パスの SHA-256）は GitHub が公開している約束ではなく、
+  /// 合わなければページの先頭が開く。
+  func fileURL(_ path: String) -> URL? {
+    let digest = SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined()
+    return URL(string: "\(url)/files#diff-\(digest)")
+  }
 }
 
 /// PR の中身の問い合わせの引数と、答えの読み方。コミットと変更ファイルは `pageSize` 件ずつのページで読み、1 ページを
@@ -128,7 +136,7 @@ enum GitHubPullRequestQuery {
 
     init(from decoder: Decoder) throws {
       let node = try PullRequestNode<FirstNode>.read(decoder)
-      guard let state = GitHubItemSummary.State(rawValue: node.state) else {
+      guard let state = GitHubPullRequestState(rawValue: node.state) else {
         throw DecodingError.dataCorrupted(
           .init(codingPath: decoder.codingPath, debugDescription: "unknown state \(node.state)"))
       }

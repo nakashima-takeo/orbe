@@ -56,4 +56,11 @@ final class CommitListSource: RowListSource {
   func select(_ row: Int, in layout: CommitListLayout) {
     if let id = layout.id(at: row) { model.select(id) }
   }
+
+  func menu(for row: Int, in layout: CommitListLayout) -> RowListMenu<CommitListLayout>? {
+    guard case .commit(let commit, _, _, _, _) = layout.items[row] else { return nil }
+    return model.menu(commit).map {
+      RowListMenu(menu: $0) { $0.index[.commit(oid: commit.oid)] }
+    }
+  }
 }

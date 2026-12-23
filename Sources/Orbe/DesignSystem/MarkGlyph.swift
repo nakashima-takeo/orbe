@@ -13,10 +13,6 @@ enum MarkGlyphKind: Equatable {
   case failure
   /// 停止中（縦の 2 本線）。viewBox 10×10。
   case paused
-  /// 帯の失敗（細い斜めの十字）。viewBox 8×12。
-  case bandFailure
-  /// 提案の受け皿（下向きの矢印と受け皿）。viewBox 12×18。
-  case tray
   /// 外へ開く（右上向きの矢印）。viewBox 9×9。
   case openOut
   /// 左向きの矢印。viewBox 10×8。
@@ -67,12 +63,14 @@ enum MarkGlyphKind: Equatable {
   case refresh
   /// コピー（重なった 2 枚の紙）。viewBox 16×16。
   case copy
+  /// Stash（重なった控え）。viewBox 16×16。
+  case stash
+  /// Stash へ保存（しおりに十字）。viewBox 16×16。
+  case stashSave
 
   fileprivate var box: CGSize {
     switch self {
     case .success, .failure, .paused: CGSize(width: 10, height: 10)
-    case .bandFailure: CGSize(width: 8, height: 12)
-    case .tray: CGSize(width: 12, height: 18)
     case .openOut: CGSize(width: 9, height: 9)
     case .arrowLeft, .arrowRight: CGSize(width: 10, height: 8)
     case .arrowUp, .arrowDown: CGSize(width: 8, height: 10)
@@ -80,21 +78,22 @@ enum MarkGlyphKind: Equatable {
       .refresh:
       CGSize(width: 12, height: 12)
     case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository, .folder,
-      .gear, .history, .copy:
+      .gear, .history, .copy, .stash, .stashSave:
       CGSize(width: 16, height: 16)
     }
   }
 
   var lineWidth: CGFloat {
     switch self {
-    case .success, .failure, .paused, .bandFailure: 1.6
-    case .tray, .search: 1.3
+    case .success, .failure, .paused: 1.6
+    case .search: 1.3
     case .warning, .errorCircle, .gear: 1.25
+    case .stash: 1.35
     case .openOut, .arrowLeft, .arrowRight, .arrowUp, .arrowDown: 1.2
     case .refresh: 1.1
     case .plus, .branch, .terminal, .issue: 1.5
     case .list, .remote, .pullRequest, .trash, .repository, .folder, .chevronLeft, .chevronRight,
-      .chevronDown, .history, .copy:
+      .chevronDown, .history, .copy, .stashSave:
       1.4
     }
   }
@@ -106,12 +105,6 @@ enum MarkGlyphKind: Equatable {
     case .success: return [[p(2, 5.2), p(4.2, 7.4), p(8, 2.8)]]
     case .failure: return [[p(2.6, 2.6), p(7.4, 7.4)], [p(7.4, 2.6), p(2.6, 7.4)]]
     case .paused: return [[p(3.5, 2.4), p(3.5, 7.6)], [p(6.5, 2.4), p(6.5, 7.6)]]
-    case .bandFailure: return [[p(1.6, 3.6), p(6.4, 8.4)], [p(6.4, 3.6), p(1.6, 8.4)]]
-    case .tray:
-      return [
-        [p(6, 4), p(6, 9)], [p(3.5, 6.8), p(6, 9.3), p(8.5, 6.8)],
-        [p(1.5, 10), p(1.5, 13.5), p(10.5, 13.5), p(10.5, 10)],
-      ]
     case .openOut: return [[p(2.5, 6.5), p(6.5, 2.5)], [p(3.3, 2.5), p(6.5, 2.5), p(6.5, 5.7)]]
     case .arrowLeft: return [[p(9, 4), p(1, 4)], [p(4, 1), p(1, 4), p(4, 7)]]
     case .arrowRight: return [[p(1, 4), p(9, 4)], [p(6, 1), p(9, 4), p(6, 7)]]
@@ -144,7 +137,7 @@ enum MarkGlyphKind: Equatable {
     case .chevronDown:
       return [[p(2.5, 4.5), p(6, 8), p(9.5, 4.5)]]
     case .warning, .errorCircle, .branch, .issue, .pullRequest, .folder, .gear, .history, .search,
-      .refresh, .copy:
+      .refresh, .copy, .stash, .stashSave:
       return []
     }
   }
@@ -197,6 +190,10 @@ enum MarkGlyphKind: Equatable {
       Self.addRefresh(to: &path, scale: k)
     case .copy:
       Self.addCopy(to: &path, scale: k)
+    case .stash:
+      path = Self.stashPath(scale: k)
+    case .stashSave:
+      path = Self.stashSavePath(scale: k)
     default:
       for line in strokes {
         guard let first = line.first else { continue }
@@ -310,69 +307,17 @@ struct MarkGlyph: View {
   var body: some View {
     let box = kind.box
     let k = (width ?? box.width) / box.width
-    if kind == .gear {
-      GearGlyph(size: box.width * k, color: color)
-    } else {
+    switch kind {
+    case .gear: GearGlyph(size: box.width * k, color: color)
+    case .stash: StashGlyph(size: box.width * k, color: color)
+    case .stashSave: StashSaveGlyph(size: box.width * k, color: color)
+    default:
       Canvas { context, _ in
         let (path, style) = kind.stroke(scale: k)
         context.stroke(path, with: .color(color), style: style)
       }
       .frame(width: box.width * k, height: box.height * k)
       .accessibilityHidden(true)
-    }
-  }
-}
-
-/// 地図のノードの点。普段は強調色の輪、最新の回が失敗なら赤の輪に斜めの十字、行き先は塗った点、走っている間は
-/// 点の代わりに回る輪、ノード自身を止めていれば沈んだ色の輪に停止の 2 本線（一覧の行の停止と同じ色と印）。
-struct MapNodeGlyph: View {
-  enum Look: Equatable {
-    case idle
-    case failed
-    case running
-    case destination
-    case paused
-  }
-
-  let look: Look
-
-  var body: some View {
-    switch look {
-    case .idle:
-      Circle().strokeBorder(Color.theme.accentPrimary, lineWidth: 1.5)
-        .frame(width: 9, height: 9)
-    case .destination:
-      Circle().fill(Color.theme.accentPrimary).frame(width: 9, height: 9)
-    case .failed:
-      Canvas { context, _ in
-        let ring = Path(ellipseIn: CGRect(x: 1, y: 1, width: 9, height: 9))
-        context.stroke(ring, with: .color(Color.theme.danger), lineWidth: 1.5)
-        var cross = Path()
-        cross.move(to: CGPoint(x: 3.8, y: 3.8))
-        cross.addLine(to: CGPoint(x: 7.2, y: 7.2))
-        cross.move(to: CGPoint(x: 7.2, y: 3.8))
-        cross.addLine(to: CGPoint(x: 3.8, y: 7.2))
-        context.stroke(
-          cross, with: .color(Color.theme.danger),
-          style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
-      }
-      .frame(width: 11, height: 11)
-    case .running:
-      StatusGlyphView(kind: .working, size: 11)
-    case .paused:
-      Canvas { context, _ in
-        let ring = Path(ellipseIn: CGRect(x: 1, y: 1, width: 9, height: 9))
-        context.stroke(ring, with: .color(Color.theme.textMuted), lineWidth: 1.5)
-        var bars = Path()
-        for x in [4.4, 6.6] {
-          bars.move(to: CGPoint(x: x, y: 3.9))
-          bars.addLine(to: CGPoint(x: x, y: 7.1))
-        }
-        context.stroke(
-          bars, with: .color(Color.theme.textMuted),
-          style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
-      }
-      .frame(width: 11, height: 11)
     }
   }
 }

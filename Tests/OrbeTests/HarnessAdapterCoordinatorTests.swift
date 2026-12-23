@@ -118,7 +118,8 @@ final class HarnessAdapterCoordinatorTests: OrbeTestCase {
   }
 
   /// 導入・更新の進捗観測（確定／不定）、節目通知分離、`onAdapterAvailable` 発火条件、
-  /// 失敗時の非発火、および操作キャンセル合流までのスロット排他を守る。
+  /// 失敗時の非発火、操作キャンセル合流までのスロット排他、およびキャンセルで操作が 0 件になったときの
+  /// `onOperationsBecameIdle` 発火を守る。
   func testInstallUpdateProgressCancelAndHooks() throws {
     let adaptersDir = try harnessAdaptersFolder()
     let (v1Tar, v1SHA) = makeBinaryTarGz("#!/bin/sh\necho v1\n")
@@ -149,9 +150,11 @@ final class HarnessAdapterCoordinatorTests: OrbeTestCase {
     pumpMain(until: { coord.registrySnapshot != nil }, "v1 registry 取得")
 
     var milestones = 0
+    var idleFires = 0
     var available: [HarnessAgentKind] = []
     var nextRetryResult = true
     coord.onMilestoneChange = { milestones += 1 }
+    coord.onOperationsBecameIdle = { idleFires += 1 }
     coord.onAdapterAvailable = { kind in
       available.append(kind)
       return nextRetryResult
@@ -169,6 +172,7 @@ final class HarnessAdapterCoordinatorTests: OrbeTestCase {
 
     dlGate.release()
     pumpMain(until: { !coord.isOperationActive(for: .claude) }, "キャンセル合流完了")
+    XCTAssertEqual(idleFires, 1, "キャンセルで操作が 0 件になったときも onOperationsBecameIdle を 1 回発火する")
     XCTAssertEqual(coord.noticeByKind[.claude], .cancelled)
     XCTAssertTrue(available.isEmpty, "キャンセル時は onAdapterAvailable 非発火")
 

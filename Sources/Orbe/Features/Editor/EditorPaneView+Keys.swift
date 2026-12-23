@@ -16,11 +16,12 @@ extension EditorPaneView {
     focusIsInside && !focusIsInSidebar && !focusIsInItemList && !focusIsInDock && !focusIsInConfirm
   }
 
-  /// 焦点の行き先。文書の本体なら文書の並び、差分の本体なら差分の面の並び（キーはその行き先の面が受ける）、面が無ければ
-  /// （PR の案内・空を含む）自分。
+  /// 焦点の行き先。文書の本体なら文書の並びか整形表示の面、差分の本体なら差分の面の並び（キーはその行き先の面が受ける）、面が
+  /// 無ければ（PR の案内・空と、整形表示の面をまだ借りていない間を含む）自分。
   var focusTarget: NSView {
     switch body {
     case .document(let shown): shown.responder
+    case .rendered(let shown): shown.isShown ? shown.view.responder : self
     case .diff(let list): list.stack.responder
     case .pullRequestNotice, .empty: self
     }
@@ -28,13 +29,11 @@ extension EditorPaneView {
 
   override var acceptsFirstResponder: Bool { true }
 
-  /// 焦点を明け渡した。一覧のための預かりはここで終わる。行内入力を預かっていたなら、行き先が決まった次のターンに、
-  /// 入力欄と同じ判定へ通す（戻った行の入力欄なら残り、面の外なら取り消し）。
+  /// 焦点を明け渡した。一覧のための預かりはここで終わる。行内入力を預かっていたなら、入力欄が失ったときと同じ判定へ
+  /// 通す（戻った行の入力欄なら残り、面の外なら取り消し）。
   override func resignFirstResponder() -> Bool {
     endListFocusHold()
-    if let generation = tree.newEntry?.generation {
-      DispatchQueue.main.async { [weak self] in self?.inlineInputLostFocus(generation: generation) }
-    }
+    if let generation = tree.input?.generation { inlineInputLostFocus(generation: generation) }
     return super.resignFirstResponder()
   }
 
@@ -131,12 +130,12 @@ extension EditorPaneView {
           try target.save(force: true)
         } catch {
           NSSound.beep()
-          NSLog("[editor] forced save failed: \(error)")
+          NSLog("%@", "[editor] forced save failed: \(error)")
         }
       }
     } catch {
       NSSound.beep()
-      NSLog("[editor] save failed: \(error)")
+      NSLog("%@", "[editor] save failed: \(error)")
     }
   }
 }

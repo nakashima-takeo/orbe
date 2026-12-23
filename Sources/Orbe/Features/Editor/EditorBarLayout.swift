@@ -13,7 +13,7 @@ enum EditorBarYield: CaseIterable {
   case chipWide
   /// 今の項目のボタンの広い姿。
   case itemWide
-  /// 中ほどの札まるごと。
+  /// 中ほどの札か「プレビュー」の札まるごと。
   case chip
 }
 
@@ -175,6 +175,24 @@ extension View {
       .layoutValue(
         key: EditorBarPartKey.self, value: EditorBarPart(side: side, drops: drops, grows: grows))
   }
+
+  /// 札の枠（`EditorBarRoot.space` の座標）が変わったら知らせる。行の枠の外に置かれている間と、消えたときは nil。
+  func onBarChipFrameChange(_ report: @escaping (CGRect?) -> Void) -> some View {
+    onGeometryChange(for: CGRect?.self) { proxy in
+      proxy.isInEditorBarRow ? proxy.frame(in: .named(EditorBarRoot.space)) : nil
+    } action: {
+      report($0)
+    }
+    .onDisappear { report(nil) }
+  }
+}
+
+private extension GeometryProxy {
+  /// 上のバーの行の枠（`EditorBarLayout.space`）に掛かっているか。
+  var isInEditorBarRow: Bool {
+    guard let row = bounds(of: .named(EditorBarLayout.space)) else { return true }
+    return row.intersects(CGRect(origin: .zero, size: size))
+  }
 }
 
 /// 落としてよい部品の押下を、行の枠（`EditorBarLayout.space`）の中に置かれている間だけ受ける。
@@ -186,9 +204,8 @@ private struct EditorBarDroppable: ViewModifier {
     if isDroppable {
       content
         .allowsHitTesting(isPlaced)
-        .onGeometryChange(for: Bool.self) { proxy in
-          guard let row = proxy.bounds(of: .named(EditorBarLayout.space)) else { return true }
-          return row.intersects(CGRect(origin: .zero, size: proxy.size))
+        .onGeometryChange(for: Bool.self) {
+          $0.isInEditorBarRow
         } action: {
           isPlaced = $0
         }

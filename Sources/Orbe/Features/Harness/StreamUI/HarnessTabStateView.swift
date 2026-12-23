@@ -83,11 +83,11 @@ struct HarnessTabStateView: View {
 
 /// ストリーム・ドラフト上端のバナー（過去ログ閲覧中・再開中・致命終了後・初回接続の失敗・全候補不可・回復待ち・
 /// 全候補枯渇の停止・一時エラー）。
-/// 主・副のボタンと、右端の閉じるボタンを持つ。入力欄の内容は再試行ボタンの末端だけが読む。
+/// 主・副のボタンと、右端の閉じるボタンを持つ。再試行できるかは再試行ボタンの末端だけが読む。
 struct HarnessStreamBannerView: View {
   let banner: HarnessStreamBanner
   let actions: HarnessStreamActions
-  var composer: HarnessComposerModel?
+  var canRetryFreshSubmit: () -> Bool = { true }
   var onRetryFreshSubmit: () -> Void = {}
   var onDismiss: (HarnessStreamBanner.DismissAction) -> Void = { _ in }
   var onInterrupt: () -> Void = {}
@@ -171,7 +171,7 @@ struct HarnessStreamBannerView: View {
         action: actions.onRetryConnect)
     case .retryFreshSubmit:
       HarnessBannerFreshRetryButton(
-        composer: composer, isPrimary: isPrimary, onRetry: onRetryFreshSubmit)
+        canRetry: canRetryFreshSubmit, isPrimary: isPrimary, onRetry: onRetryFreshSubmit)
     case .openModelPalette:
       HarnessActionButton(
         title: localization.string(.harnessActionSwitchModel), isPrimary: isPrimary,
@@ -196,16 +196,16 @@ struct HarnessStreamBannerView: View {
   }
 }
 
-/// 初回失敗の再試行ボタン。入力欄に送れる文字があるときだけ押せる（入力欄の購読をこの末端に閉じる）。
+/// 初回失敗の再試行ボタン。やり直す対象があるときだけ押せる（入力欄・Stash の購読をこの末端に閉じる）。
 private struct HarnessBannerFreshRetryButton: View {
-  let composer: HarnessComposerModel?
+  let canRetry: () -> Bool
   let isPrimary: Bool
   let onRetry: () -> Void
 
   @Environment(\.localization) private var localization
 
   var body: some View {
-    let isEnabled = composer?.hasSubmittableText ?? true
+    let isEnabled = canRetry()
     HarnessActionButton(
       title: localization.string(.harnessActionRetry), isPrimary: isPrimary, action: onRetry
     )

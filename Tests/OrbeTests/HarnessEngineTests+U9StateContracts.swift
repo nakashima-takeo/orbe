@@ -73,6 +73,7 @@ extension HarnessEngineTests {
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: s1Outcomes + 1)
     XCTAssertNil(hub.modelSwitchBlocker, "親ターン終了後の子単独稼働中は親モデル切替を阻まない")
     XCTAssertTrue(hub.hasRunningTurn, "子セッションのみ稼働中でも hasRunningTurn == true")
+    XCTAssertFalse(hub.queuesHumanInput, "子セッションの稼働・確認待ちだけなら、送った文は予約にならない")
 
     let outcomesBefore = Support.outcomeCount(in: hub)
     hub.submitHuman("!permission gate-u9-queue")

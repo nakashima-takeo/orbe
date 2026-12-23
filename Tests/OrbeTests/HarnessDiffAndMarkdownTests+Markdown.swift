@@ -154,6 +154,7 @@ extension HarnessDiffAndMarkdownTests {
 
     guard case .list(let loose) = blocks[1] else { return XCTFail("ルーズリストでない") }
     XCTAssertFalse(loose.isTight)
+    XCTAssertEqual(loose.kind, .bullet)
 
     guard case .list(let tasks) = blocks[2] else { return XCTFail("タスクリストでない") }
     XCTAssertEqual(tasks.items.map(\.task), [.unchecked, .checked, .checked])
@@ -316,13 +317,9 @@ extension HarnessDiffAndMarkdownTests {
     // 明示リンクのラベル中に裸 URL を含んでも外側のリンク先が保たれ二重オートリンク化しない。
     let nested = HarnessMarkdown.blocks("[https://inner.example](https://outer.example)")
     guard case .paragraph(let nestedRuns)? = nested.first else { return XCTFail("段落でない") }
+    let outer = try XCTUnwrap(URL(string: "https://outer.example"))
     XCTAssertEqual(
-      nestedRuns,
-      [
-        HarnessMarkdownInlineRun(
-          "https://inner.example",
-          link: .web(try XCTUnwrap(URL(string: "https://outer.example"))), linkId: 0)
-      ])
+      nestedRuns, [HarnessMarkdownInlineRun("https://inner.example", link: .web(outer), linkId: 0)])
   }
 
   private func assertHTMLCommentsStrippedAndCodeFenceSanitized() {
@@ -365,6 +362,7 @@ extension HarnessDiffAndMarkdownTests {
     }
     XCTAssertEqual(cappedLang?.count, 64, "言語名トークンは 64 スカラで有界化する")
     XCTAssertEqual(body, "body")
+    XCTAssertEqual(HarnessMarkdown.blocks("```\n```"), [.codeBlock(language: nil, code: "")])
   }
 
   private func assertAdjacentInlineCodeDoesNotMerge() throws {

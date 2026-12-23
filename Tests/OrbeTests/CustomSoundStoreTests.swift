@@ -45,19 +45,14 @@ final class CustomSoundStoreTests: OrbeTestCase {
 
   // MARK: - 参照集合 GC
 
-  /// 参照されているファイルは残り、参照されていないファイルだけが消える。
+  /// 参照されているファイルは残り、参照されていないファイルだけが消える。参照集合が空なら全部消える（カスタムをやめて案へ
+  /// 戻したときの後始末）。
   func testCollectGarbageRemovesOnlyUnreferencedFiles() throws {
     try place("kept.wav")
     try place("orphan.wav")
     CustomSoundStore.collectGarbage(referenced: ["kept.wav"])
     XCTAssertEqual(try names(), ["kept.wav"])
-  }
-
-  /// 参照集合が空なら全部消える（カスタムをやめて案へ戻したときの後始末）。
-  func testCollectGarbageWithNoReferencesEmptiesTheDirectory() throws {
-    try place("a.wav")
-    try place("b.wav")
     CustomSoundStore.collectGarbage(referenced: [])
-    XCTAssertTrue(try names().isEmpty)
+    XCTAssertTrue(try names().isEmpty, "参照が無ければ全部消える")
   }
 }

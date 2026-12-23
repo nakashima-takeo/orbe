@@ -190,15 +190,7 @@ final class GearGimmickTests: OrbeTestCase {
       "Reduce Motion 有効環境では隠しギミックが発動しない")
     enableSwiftUIAccessibility()
     let dwell: TimeInterval = 0.06
-    let previousDwell = ProcessInfo.processInfo.environment["ORBE_GEAR_DWELL_SECONDS"]
-    setenv("ORBE_GEAR_DWELL_SECONDS", "\(dwell)", 1)
-    defer {
-      if let previousDwell {
-        setenv("ORBE_GEAR_DWELL_SECONDS", previousDwell, 1)
-      } else {
-        unsetenv("ORBE_GEAR_DWELL_SECONDS")
-      }
-    }
+    TestEnvironment.set(["ORBE_GEAR_DWELL_SECONDS": "\(dwell)"])
 
     let harness = makeHarness(placeWindowOffscreen: true)
     let buttonPoint = try settingsButtonWindowPoint(in: harness)

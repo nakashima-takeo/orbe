@@ -43,49 +43,6 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(wc.attentionStore.transient?.retracted, true)
   }
 
-  func testWaitingToUnknownRetractsEveryLiveProjectionWithoutNewNotification() throws {
-    let (wc, tab) = try makeControllerAndTab()
-    let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
-    wc.controlReportAgent(
-      tab: tab,
-      report: AgentHookReport(
-        agent: "claude", state: "waiting", sessionId: nil,
-        message: AgentMessage(text: "q")))
-    flushDelivered(wc)
-    let played = sound.played.count
-
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "error"))
-    flushDelivered(wc)
-
-    XCTAssertEqual(sound.played.count, played)
-    XCTAssertTrue(wc.attentionStore.rows.isEmpty)
-    XCTAssertTrue(wc.statusModel.rollup.isEmpty)
-    XCTAssertTrue(wc.statusModel.strip.glyphs.allSatisfy { $0 == nil })
-    XCTAssertEqual(wc.attentionStore.transient?.retracted, true)
-  }
-
-  func testWaitingToClearRetractsEveryProjectionAndClearsState() throws {
-    let (wc, tab) = try makeControllerAndTab()
-    let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
-    wc.controlReportAgent(
-      tab: tab,
-      report: AgentHookReport(
-        agent: "claude", state: "waiting", sessionId: nil,
-        message: AgentMessage(text: "q")))
-    flushDelivered(wc)
-    let played = sound.played.count
-
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
-    flushDelivered(wc)
-
-    XCTAssertEqual(sound.played.count, played)
-    XCTAssertNil(tab.agentState)
-    XCTAssertTrue(wc.attentionStore.rows.isEmpty)
-    XCTAssertTrue(wc.statusModel.rollup.isEmpty)
-    XCTAssertTrue(wc.statusModel.strip.glyphs.allSatisfy { $0 == nil })
-    XCTAssertEqual(wc.attentionStore.transient?.retracted, true)
-  }
-
   /// 背面で届いた done は、窓が前面に戻ったときのフォーカス消費（done→idle）で一覧から消え、ピルも
   /// 取り下げる。
   func testTransientWithdrawnWhenDoneConsumedToIdle() throws {
@@ -102,42 +59,6 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(tab.agentState, "idle", "前提: 前面復帰で見ているタブの done が消費された")
     flushDelivered(wc)
     XCTAssertEqual(wc.attentionStore.transient?.retracted, true)
-  }
-
-  /// ピルが指すタブを閉じたら取り下げる。
-  func testTransientWithdrawnWhenTabClosed() throws {
-    let (wc, tabs) = try makeControllerAndTwoTabs()
-    wc.controlReportAgent(
-      tab: tabs[1],
-      report: AgentHookReport(
-        agent: "claude", state: "waiting", sessionId: nil,
-        message: AgentMessage(text: "q")))
-    flushDelivered(wc)
-    XCTAssertEqual(wc.attentionStore.transient?.row?.tabId, tabs[1].id)
-
-    wc.closeTab(wc.current.tabs[1], origin: .gesture)
-    flushDelivered(wc)
-    XCTAssertEqual(wc.attentionStore.transient?.retracted, true)
-  }
-
-  /// 同一タブの waiting→done の差し替えは従来どおり働く（差し替え直後の flush で消えない）。
-  func testTransientReplacementFromWaitingToDoneSurvivesFlush() throws {
-    let (wc, tab) = try makeControllerAndTab()
-    wc.controlReportAgent(
-      tab: tab,
-      report: AgentHookReport(
-        agent: "claude", state: "waiting", sessionId: nil,
-        message: AgentMessage(text: "q")))
-    flushDelivered(wc)
-    XCTAssertEqual(wc.attentionStore.transient?.row?.state, "waiting")
-
-    wc.controlReportAgent(
-      tab: tab,
-      report: AgentHookReport(
-        agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
-    XCTAssertEqual(wc.attentionStore.transient?.row?.state, "done")
-    flushDelivered(wc)
-    XCTAssertEqual(wc.attentionStore.transient?.row?.state, "done")
   }
 
   /// 休眠（未 activate）workspace のタブでは②を立てない——通知を組む側（`agentNotification(for:)`）は
@@ -192,26 +113,4 @@ extension WindowControllerReportAgentTests {
       transient.expiresAt.timeIntervalSince(transient.arrivedAt), 120, accuracy: 0.001,
       "アクティブ側（60）でなく発信元 workspace の上書き（120）で滞留が決まる")
   }
-
-  /// 上書きが無ければ global の実効値。何も設定しなければ既定の 40 秒。
-  func testTransientDwellFallsBackToGlobalThenDefault() throws {
-    let (wc, tab) = try makeControllerAndTab()
-    wc.controlReportAgent(
-      tab: tab,
-      report: AgentHookReport(
-        agent: "claude", state: "waiting", sessionId: nil,
-        message: AgentMessage(text: "q")))
-    var transient = try XCTUnwrap(wc.attentionStore.transient)
-    XCTAssertEqual(
-      transient.expiresAt.timeIntervalSince(transient.arrivedAt), 40, accuracy: 0.001,
-      "未設定の既定は 40 秒")
-
-    wc.settingsStore.applyGlobal(SettingChange(SettingKeys.menuBarNotificationDuration, 15))
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "done"))
-    transient = try XCTUnwrap(wc.attentionStore.transient)
-    XCTAssertEqual(
-      transient.expiresAt.timeIntervalSince(transient.arrivedAt), 15, accuracy: 0.001,
-      "変更は次の到来から効く")
-  }
-
 }

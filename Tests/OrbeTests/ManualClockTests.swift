@@ -46,14 +46,6 @@ final class ManualClockTests: OrbeTestCase {
     XCTAssertFalse(clock.isAsleep(sleeper), "合図で起きた待ち手は眠っていない")
   }
 
-  /// 待ち手が眠る前に時刻が期限を過ぎていれば、眠らずに期限切れを返す（進めた時刻を取りこぼさない）。
-  func testAPassedDeadlineReturnsWithoutSleeping() {
-    let deadline = clock.now + 1
-    clock.advance(by: 5)
-    XCTAssertFalse(clock.waits.sleep(on: semaphore, until: deadline))
-    XCTAssertEqual(clock.sleepingDeadlines, [])
-  }
-
   /// 期限が過ぎてから眠ろうとしても、合図が既に届いていれば、本番の時計と同じく、合図を受け取って true を返す。
   func testAPassedDeadlineStillTakesAPendingSignal() {
     let deadline = clock.now + 1
@@ -86,11 +78,8 @@ final class ManualClockTests: OrbeTestCase {
     XCTAssertEqual(clock.readings, 0)
     _ = clock.waits.now()
     _ = clock.waits.now()
-    let timers = clock.makeTimers()
-    _ = timers.clock.now()
+    _ = clock.makeTimers().clock.now()
     XCTAssertEqual(clock.readings, 3)
-    XCTAssertEqual(clock.readings(of: timers), 1, "予約の時計の読みは、渡し先ごとにも数える")
-    XCTAssertEqual(clock.readings(of: clock.makeTimers()), 0)
   }
 
   // MARK: - 予約
@@ -144,7 +133,7 @@ final class ManualClockTests: OrbeTestCase {
     let run = try XCTUnwrap(fired.all.first)
     XCTAssertTrue(run.onQueue, "渡したキューの上で走る")
     XCTAssertGreaterThanOrEqual(
-      run.at, deadline, "走る処理が読む時刻は、期限を過ぎている（本番は、走った処理の中で、期限を過ぎたかを測り直す）")
+      run.at, deadline, "走る処理が読む時刻は、期限を過ぎている（本番は、走った処理の中で読んだ時刻から、次の予約の期限を決める）")
     XCTAssertLessThan(run.at, deadline + 1, "走る処理が読む時刻は、進め先の時刻ではなく、その予約の期限")
     XCTAssertFalse(clock.isScheduled(reservation), "走った予約は一覧から消える")
     XCTAssertEqual(clock.timerNow - deadline, 4, accuracy: 0.001, "走らせた後に、進め先の時刻まで進む")

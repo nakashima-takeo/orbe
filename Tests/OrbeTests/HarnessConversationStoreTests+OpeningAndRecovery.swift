@@ -10,10 +10,10 @@ import XCTest
 extension HarnessConversationStoreTests {
   // MARK: - 起動時構造検査と 3 段階破損境界
 
-  /// FK 違反・非正規 UUID・親 `s1` 欠落・トポロジカル順違反・`entries.seq` 非連続・非 DB 破損は
+  /// FK 違反・非正規 UUID・親 `s1` 欠落・トポロジカル順違反・`entries.seq` 非連続・Stash の不正行・非 DB 破損は
   /// フォルダごと `conversations-broken-<日時>` へ退避し、兄弟フォルダを残して空 DB で再作成する。
   func testStartupStructuralVerificationQuarantinesBrokenDatabase() throws {
-    for (name, corrupt) in Self.structuralCorruptionCases() {
+    for (name, corrupt) in Self.structuralCorruptionCases() + Self.stashCorruptionCases() {
       let harnessDir = TestScratch.caseDir.appendingPathComponent(name, isDirectory: true)
       let folder = harnessDir.appendingPathComponent("conversations", isDirectory: true)
       let sibling = harnessDir.appendingPathComponent("config", isDirectory: true)
@@ -113,6 +113,25 @@ extension HarnessConversationStoreTests {
     ]
   }
 
+  private static func stashCorruptionCases()
+    -> [(String, (SQLiteDatabase, String) throws -> Void)]
+  {
+    [
+      ("stash-orphan", { db, _ in try insertStash(db, UUID().uuidString, 1, "本文") }),
+      ("stash-zero-seq", { db, id in try insertStash(db, id, 0, "本文") }),
+      ("stash-empty-text", { db, id in try insertStash(db, id, 1, "") }),
+    ]
+  }
+
+  private static func insertStash(
+    _ db: SQLiteDatabase, _ conversationId: String, _ seq: Int64, _ text: String
+  ) throws {
+    try db.run("PRAGMA ignore_check_constraints = ON", [])
+    try db.run(
+      "INSERT INTO stashes (conversation_id, seq, text) VALUES (?, ?, ?)",
+      [.text(conversationId), .integer(seq), .text(text)])
+  }
+
   /// 個別会話の `payload_json` 破損や `entry_type` 不一致はその会話の読込のみ `.corruptConversation` で拒否し、
   /// `model_caches` の不正行は該当 CLI の 1 行のみ無視してフォルダ退避を起こさない。
   func testThreeTierCorruptionBoundaryIsolatesEntryAndModelCache() throws {
@@ -195,13 +214,9 @@ extension HarnessConversationStoreTests {
 
     let savedOverride = HarnessConversationPersistence.folderOverride
     let customState = TestScratch.caseDir.appendingPathComponent("state-env", isDirectory: true)
-    let savedEnv = ProcessInfo.processInfo.environment["ORBE_STATE_DIR"]
-    setenv("ORBE_STATE_DIR", customState.path, 1)
+    TestEnvironment.set(["ORBE_STATE_DIR": customState.path])
     HarnessConversationPersistence.folderOverride = nil
-    defer {
-      HarnessConversationPersistence.folderOverride = savedOverride
-      if let savedEnv { setenv("ORBE_STATE_DIR", savedEnv, 1) } else { unsetenv("ORBE_STATE_DIR") }
-    }
+    defer { HarnessConversationPersistence.folderOverride = savedOverride }
     XCTAssertEqual(
       HarnessConversationPersistence.folder?.path,
       customState.appendingPathComponent("harness/conversations").path

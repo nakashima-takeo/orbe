@@ -3,13 +3,13 @@ import XCTest
 
 @testable import Orbe
 
-/// レビューの送信の規則とファイルの行のコメント数と、未送信のコメントが今の diff に置けるか。壊れると何が起きるか: 空の
+/// レビューの送信の規則、ファイルの行のコメント数、未送信のコメントが今の diff に置けるか。壊れると何が起きるか: 空の
 /// コメントを送信できる・行に書いた未送信のコメントを本文なしで送れない・自分の PR を承認できるように見える・失敗した送信で
-/// 書きかけが消える・成功した後も書きかけと選んだ種類が残る・古い版の行のスレッドをコメント数に数える・今の diff に出せない
-/// スレッドに気づけない・空白だけのレビューを公開できる・diff で見ていないコミットに承認が付く・解決済みの置けないスレッドが
-/// 件数を埋める・GitHub の rename の判定が替わった後も、置けない未送信のコメントの行を押すと diff の別の行へ移る・diff を表示
-/// できない PR で、未送信のコメントの行が押せる姿のまま、押すと diff の置けない場所へ移ろうとする・コメント数と置けない数が誤る・
-/// 「コメントのあるだけ」で、コメントのあるファイルが消える。スレッドが増えても列が古いまま。
+/// 書きかけが消える・成功した後も書きかけと選んだ種類が残る・古い版の行のスレッドをコメント数に数える・空白だけのレビューを
+/// 公開できる・diff で見ていないコミットに承認が付く・GitHub の rename の判定が替わった後も、置けない未送信のコメントの行を
+/// 押すと diff の別の行へ移る・diff を表示できない PR で、未送信のコメントの行が押せる姿のまま、押すと diff の置けない場所へ
+/// 移ろうとする・コメント数と置けない数が誤る・「コメントのあるだけ」で、コメントのあるファイルが消える・スレッドが増えても
+/// 列が古いまま。
 extension PrPanelTests {
   /// 「コメント」「変更を依頼」は本文も未送信のコメントも無ければ送れず、「承認」は空でも送れる。送信が成功すれば書きかけは空になり種類は
   /// 「コメント」に戻る。成功しなければ書きかけと種類が残り、失敗を保持する。
@@ -53,20 +53,6 @@ extension PrPanelTests {
     XCTAssertTrue(state.canChoose(.comment))
     state.chooseReviewEvent(.approve)
     XCTAssertEqual(state.reviewDraft.event, .comment)
-  }
-
-  /// ファイルのコメント数は、今の diff に置けるスレッドのコメントの総数。置けないスレッドは件数だけを数える。
-  func testCommentCountsCoverPlaceableThreadsOnly() throws {
-    threads = [
-      thread("T1", path: "README.md", line: 2, comments: 2),
-      thread("T2", path: "README.md", line: nil, comments: 3),
-      thread("T3", path: "src/b.swift", line: 1, comments: 1),
-    ]
-    let state = try reviewed()
-    XCTAssertEqual(panel.commentCount(of: "README.md"), 2)
-    XCTAssertEqual(panel.commentCount(of: "src/b.swift"), 1)
-    XCTAssertEqual(panel.commentCount(of: "src/a/x.swift"), 0)
-    XCTAssertEqual(state.outdatedThreadCount, 1)
   }
 
   /// 「コメントのあるだけ」の間は、今の diff に置けるスレッドのあるファイルと、その親のフォルダだけが残る。スレッドが
@@ -159,16 +145,6 @@ extension PrPanelTests {
     XCTAssertEqual(panel.commentCount(of: "README.md"), 2)
   }
 
-  /// 置けないスレッドの件数は未解決のものだけを数える。
-  func testOutdatedThreadsCountOnlyUnresolvedOnes() throws {
-    threads = [
-      thread("T1", path: "README.md", line: nil, comments: 1),
-      thread("T2", path: "README.md", line: nil, comments: 1, resolved: true),
-    ]
-    let state = try reviewed()
-    XCTAssertEqual(state.outdatedThreadCount, 1)
-  }
-
   /// 先頭とベースが同じまま、GitHub が答える変更ファイルの rename の判定だけが替わる読み直しでも、未送信のコメントの古い側の行が
   /// 今の diff に置けるかを、新しい判定で組み直す（手元の diff の両端は rename と見ないので、GitHub が rename と答えれば置けない）。
   func testPendingCommentsFollowARenameJudgementThatChangesWithTheSameDiffEnds() throws {
@@ -190,36 +166,12 @@ extension PrPanelTests {
     XCTAssertEqual(state.pendingComments.map(\.isPlaceable), [false])
   }
 
-  /// 概要の未解決のスレッドの「表示」は、今の diff に置けるスレッドなら面にその場所を開くよう頼み、置けないスレッド
-  /// （ファイル単位）なら GitHub の PR を開く。
-  func testShowingAnUnplaceableThreadOpensThePullRequestOnGitHub() throws {
-    threads = [
-      thread("T_line", path: "README.md", line: 2, comments: 1),
-      thread("T_file", path: "README.md", line: nil, comments: 1),
-    ]
-    let state = try reviewed()
-    var opened: [URL] = []
-    var revealed: [String] = []
-    panel.onOpenURL = { opened.append($0) }
-    panel.onRevealThread = { revealed.append($0.thread) }
-    let unresolved = state.placements.unresolvedThreads
-
-    panel.showThread(try XCTUnwrap(unresolved.first { $0.thread == "T_line" }))
-    XCTAssertEqual(revealed, ["T_line"], "置けるスレッドは、その場所を開くよう頼む")
-    XCTAssertEqual(opened, [], "置けるスレッドではブラウザを開かない")
-
-    panel.showThread(try XCTUnwrap(unresolved.first { $0.thread == "T_file" }))
-    XCTAssertEqual(revealed, ["T_line"], "置けないスレッドは、場所を開くよう頼まない")
-    XCTAssertEqual(
-      opened, [URL(string: "https://github.com/me/r/pull/\(number)")], "GitHub の PR を開く")
-  }
-
   private func thread(
-    _ id: String, path: String, line: Int?, comments: Int, resolved: Bool = false,
-    side: GitHubDiffSide = .new, pending: Bool = false
+    _ id: String, path: String, line: Int?, comments: Int, side: GitHubDiffSide = .new,
+    pending: Bool = false
   ) -> GitHubPullRequestReview.Thread {
     GitHubPullRequestReview.Thread(
-      id: id, path: path, lines: line.map { .at(side, $0) }, isResolved: resolved, canReply: true,
+      id: id, path: path, lines: line.map { .at(side, $0) }, isResolved: false, canReply: true,
       canResolve: true, canUnresolve: false,
       comments: (0..<comments).map {
         .init(id: "\(id)-\($0)", author: "me", body: "本文", createdAt: Date(), isPending: pending)

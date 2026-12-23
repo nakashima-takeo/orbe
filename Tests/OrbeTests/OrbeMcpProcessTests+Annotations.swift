@@ -9,9 +9,7 @@ extension OrbeMcpProcessTests {
   /// 承認を求めなくなる。長く待つツールに付くと、codex・claude が並べて呼び、ブリッジは 1 件ずつ応えるので後ろの呼び出しが時間切れになる。
   func testOnlyToolsThatChangeNothingAndReturnAtOnceDeclareReadOnly() {
     let readOnly: Set = [
-      "list_workspaces", "list_tabs", "list_agents", "session_log", "list_tasks",
-      "list_automations", "list_automation_runs", "list_automation_proposals",
-      "list_board_widgets",
+      "list_workspaces", "list_tabs", "list_agents", "session_log",
     ]
     let tools = ControlProcess.mcpToolsList()
     XCTAssertTrue(

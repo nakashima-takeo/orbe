@@ -127,7 +127,7 @@ extension WindowControllerClosedAgentsTests {
       wc.openHarnessTab(workspaceIndex: 0, cwd: dirA, conversationId: freshId, selects: true))
     let freshTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let freshBody = try XCTUnwrap(freshTab.harnessBody)
-    XCTAssertTrue(wc.submitFreshFirstInput("停止待ち後の初回入力", for: freshTab))
+    XCTAssertTrue(wc.submitFreshFirstInput(.composer("停止待ち後の初回入力"), for: freshTab))
     nextTurn()
     XCTAssertTrue(freshBody.isConnecting, "前提: 停止待ち中")
 

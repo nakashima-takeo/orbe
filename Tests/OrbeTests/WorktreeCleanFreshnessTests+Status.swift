@@ -15,13 +15,9 @@ extension WorktreeCleanFreshnessTests {
     try makeWorktree("wt-free", branch: "feat/free")
     try makeWorktree("wt-busy", branch: "feat/busy")
     let model = WorktreePaletteModel()
-    let provider = makeProvider(
-      model,
-      tabs: [
-        WorktreeTabSnapshot(
-          cwd: dir.appendingPathComponent("wt-busy").path, title: "", agentState: nil,
-          isActive: true)
-      ])
+    let busy = WorktreeTabSnapshot(
+      cwd: dir.appendingPathComponent("wt-busy").path, title: "", agentState: nil, isActive: true)
+    let provider = makeProvider(model, usage: { WorktreeUsage(tabs: [busy]) })
 
     provider.load()
 
@@ -114,13 +110,9 @@ extension WorktreeCleanFreshnessTests {
   func testCleanDoesNotWaitForTheStatusOfTheMainOrAnOccupiedWorktree() throws {
     try makeWorktree("wt-busy", branch: "feat/busy")
     let model = WorktreePaletteModel()
-    let provider = makeProvider(
-      model,
-      tabs: [
-        WorktreeTabSnapshot(
-          cwd: dir.appendingPathComponent("wt-busy").path, title: "", agentState: nil,
-          isActive: true)
-      ])
+    let busy = WorktreeTabSnapshot(
+      cwd: dir.appendingPathComponent("wt-busy").path, title: "", agentState: nil, isActive: true)
+    let provider = makeProvider(model, usage: { WorktreeUsage(tabs: [busy]) })
     provider.load()
     XCTAssertTrue(waitUntil(30) { model.classification != nil && !provider.classificationPending })
 

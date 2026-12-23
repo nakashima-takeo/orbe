@@ -13,29 +13,11 @@ func strArrayProp(_ desc: String) -> [String: Any] {
   ["type": "array", "items": ["type": "string"], "description": desc]
 }
 
-func objArrayProp(_ desc: String) -> [String: Any] {
-  ["type": "array", "items": ["type": "object"], "description": desc]
-}
-
-/// タスクの結び付きの列（`add_task` / `update_task`）。
-func taskLinksProp(_ desc: String) -> [String: Any] {
-  [
-    "type": "array",
-    "items": schema(
-      [
-        "kind": strProp("issue / pr（指定どおりに保存し、GitHub に照合しない）"),
-        "repo": strProp("owner/name"),
-        "number": intProp("Issue・PR の番号"),
-      ], required: ["kind", "repo", "number"]),
-    "description": desc,
-  ]
-}
-
 func schema(_ props: [String: Any], required: [String] = []) -> [String: Any] {
   ["type": "object", "properties": props, "required": required]
 }
 
-/// 普段のツール（`tools`）のうち、状態を変えず（Orbe の状態もファイルも書かず、プロセスも起こさない）、待たずに返り、タブの画面の
+/// ツールのうち、状態を変えず（Orbe の状態もファイルも書かず、プロセスも起こさない）、待たずに返り、タブの画面の
 /// 中身を返さないものに付ける MCP の注釈。注釈で承認の要否を決めるクライアント（codex）は、これを持つツールの呼び出しに承認を
 /// 求めない。codex・claude はこれを持つツールを並べて呼ぶが、本ブリッジは 1 件ずつ応えるので、長く待つツールに付けると後ろの
 /// 呼び出しが時間切れになる。状態を変えるツールには注釈を何も付けない——事実どおりの `destructiveHint: false`・`openWorldHint: false` でも
@@ -50,7 +32,7 @@ let tools: [[String: Any]] =
       (
         "description",
         "Orbe の全 workspace を列挙する（id・名前・root path・タブ数・アクティブか・休眠 agent 数 dormantAgentCount"
-          + "〔休眠端末エージェントと休眠ハーネスタブの合算〕・ボードを持つか hasBoard）。"
+          + "〔休眠端末エージェントと休眠ハーネスタブの合算〕）。"
       ),
       ("inputSchema", schema([:])),
     ]),
@@ -137,7 +119,7 @@ let tools: [[String: Any]] =
         "inputSchema",
         schema([
           "workspaceId": strProp("開く workspace（省略時アクティブ。未知 id はエラー）"),
-          "cwd": strProp("作業ディレクトリ（省略時アクティブタブ由来）"),
+          "cwd": strProp("作業ディレクトリの絶対パス（省略時アクティブタブ由来）"),
           "command": strProp("シェルの代わりに起動するコマンド（絶対パス推奨）"),
           "select": boolProp("false で選ばずに起こす（人が見ているタブを変えない。既定 true）"),
         ])
@@ -171,7 +153,7 @@ let tools: [[String: Any]] =
         schema([
           "command": strProp("起動する agent（list_agents の command。省略時は対象 WS の実効デフォルト）"),
           "workspaceId": strProp("開く workspace（省略時アクティブ。未知 id はエラー）"),
-          "cwd": strProp("作業ディレクトリ（省略時は対象 WS のアクティブタブ由来）"),
+          "cwd": strProp("作業ディレクトリの絶対パス（省略時は対象 WS のアクティブタブ由来）"),
           "prompt": strProp("会話の最初の入力（起動の引数として渡す。空文字は省略と同じ）"),
           "timeoutMs": intProp("準備完了を待つ上限 ミリ秒（既定 30000）"),
         ])
@@ -194,7 +176,7 @@ let tools: [[String: Any]] =
             "command": strProp("再開する agent（claude / codex / agy）"),
             "sessionId": strProp("再開するセッション ID"),
             "workspaceId": strProp("開く workspace（省略時アクティブ。未知 id はエラー）"),
-            "cwd": strProp("作業ディレクトリ（省略時は対象 WS のアクティブタブ由来）"),
+            "cwd": strProp("作業ディレクトリの絶対パス（省略時は対象 WS のアクティブタブ由来）"),
             "timeoutMs": intProp("準備完了を待つ上限 ミリ秒（既定 30000）"),
           ], required: ["command", "sessionId"])
       ),
@@ -272,99 +254,4 @@ let tools: [[String: Any]] =
         ])
       ),
     ]),
-    obj([
-      ("name", "list_tasks"),
-      readOnlyAnnotation,
-      (
-        "description",
-        "人と agent が共有するタスク一覧を、作成の新しい順（createdAt の新しい順。同時刻は taskId の大きい方が先）で返す。各要素は taskId・title・status"
-          + "（todo / in_progress / done）・priority（high / medium / low）・description・createdAt、あれば waiting"
-          + "{reason,since}・due（YYYY-MM-DD）・workspaceId と workspaceName・createdBy（追加した agent）・"
-          + "links（結び付いた GitHub の Issue・PR の列 [{kind: issue / pr, repo: owner/name, number}]。先頭が主）・"
-          + "worktree（このタスクの作業の場所＝worktree のルートの絶対パス。ディレクトリが無ければ出ない）。"
-          + "待ちに条件があれば waiting.condition{description,command,everyMinutes,deadline,directory?,"
-          + "agent?{command,sessionId},setAt,checks（確認の回数）,lastCheck?{startedAt,result（success / exited / "
-          + "signaled / limited / stopped / notStarted）,code?（exited の終了コード）,signal?（signaled のシグナル）,"
-          + "limit?（limited の上限: elapsed / idle / output）,reason?（notStarted の理由）,stdout?,stderr?}}。"
-          + "条件で解けた待ちは waiting の代わりに "
-          + "waitResolved{how（satisfied / expired）,at,output?（確認の標準出力）,waiting（解けた待ちと条件。同じ形）}。"
-          + "workspace に付いていないタスク（付き先が削除されたものを含む）は workspaceId を持たない。"
-          + "完了したタスクも削除されるまで残る。description は人も agent も読む前提の欄。"
-      ),
-      ("inputSchema", schema(["workspaceId": strProp("この workspace のタスクだけに絞る")])),
-    ]),
-    obj([
-      ("name", "add_task"),
-      (
-        "description",
-        "タスクを足し、足したタスクを返す（taskId は使い回されない短い整数）。workspaceId を省くと、"
-          + "呼び出し元タブ（この MCP を起こした agent のタブ）の workspace に付く。null で「workspace なし」。"
-          + "呼び出し元タブが分かるのは、この MCP サーバーが Orbe のタブの環境（ORBE_TAB）を受け継いでいるときだけで、"
-          + "受け継がない MCP クライアントからは workspace を省くと「workspace なし」になる。"
-          + "呼び出し元タブの agent が作業中（working）なら、その agent 名が追加者として記録される。"
-          + "links で GitHub の Issue・PR を結び付けられる（先頭が主）。1 つの Issue・PR（repo と number が同じもの）は"
-          + "1 つのタスクにだけ結び付き、ほかのタスクに付いている項目を渡すと、相手の taskId を添えて拒否される。"
-          + "worktree で作業の場所を付けられる（実在するディレクトリの絶対パス。それを含む worktree のルートに揃う）。"
-          + "1 つの worktree は 1 つのタスクにだけ付き、ほかのタスクに付いている worktree は相手の taskId を添えて拒否される。"
-      ),
-      (
-        "inputSchema",
-        schema(
-          [
-            "title": strProp("タイトル（1 行。前後の空白は除かれる）"),
-            "status": strProp("todo / in_progress / done（既定 todo）"),
-            "priority": strProp("high / medium / low（既定 medium）"),
-            "due": strProp("期限（YYYY-MM-DD）"),
-            "waitingReason": strProp("何を待っているか（待ちにする場合）"),
-            "description": strProp("詳細（複数行可。人も agent も読む）"),
-            "links": taskLinksProp("結び付ける GitHub の Issue・PR（先頭が主）"),
-            "worktree": strProp("このタスクの作業の場所（実在するディレクトリの絶対パス）"),
-            "workspaceId": [
-              "type": ["string", "null"],
-              "description": "付ける workspace（省略で呼び出し元タブの workspace、null でなし）",
-            ],
-          ], required: ["title"])
-      ),
-    ]),
-    obj([
-      ("name", "update_task"),
-      (
-        "description",
-        "タスクの項目を変え、変えた後のタスクを返す。渡した項目だけが変わる。完了は status: \"done\""
-          + "（待ちは自動で外れる。完了のまま待ちは入れられない）。due / waitingReason / workspaceId は null で外す。"
-          + "links は渡した列で丸ごと置き換え、[] で全部外す。結び付きを足すときは、今の links を読み、"
-          + "主（先頭）を先頭に保ったまま末尾に足して渡す。ほかのタスクに付いている Issue・PR を付け替えるには、"
-          + "先にそのタスクの links から外してから、このタスクに付ける。worktree は null で外す。"
-          + "ほかのタスクに付いている worktree を付け替えるときも、先にそのタスクから外す。"
-          + "待ちに解ける条件を付ける・外すのは set_wait_condition。"
-      ),
-      (
-        "inputSchema",
-        schema(
-          [
-            "taskId": intProp("対象タスク"),
-            "title": strProp("新しいタイトル"),
-            "status": strProp("todo / in_progress / done"),
-            "priority": strProp("high / medium / low"),
-            "due": ["type": ["string", "null"], "description": "期限（YYYY-MM-DD。null で外す）"],
-            "waitingReason": [
-              "type": ["string", "null"], "description": "待ちの理由（null で待ちと条件を外す）",
-            ],
-            "description": strProp("詳細（置き換え）"),
-            "links": taskLinksProp("結び付ける GitHub の Issue・PR（丸ごと置き換え。先頭が主。[] で全部外す）"),
-            "worktree": [
-              "type": ["string", "null"],
-              "description": "このタスクの作業の場所（実在するディレクトリの絶対パス。null で外す）",
-            ],
-            "workspaceId": [
-              "type": ["string", "null"], "description": "付ける workspace（null でなし）",
-            ],
-          ], required: ["taskId"])
-      ),
-    ]),
-    obj([
-      ("name", "delete_task"),
-      ("description", "タスクを一覧から消す（完了にするだけなら update_task の status: \"done\"）。"),
-      ("inputSchema", schema(["taskId": intProp("消すタスク")], required: ["taskId"])),
-    ]),
-  ] + waitConditionTools + startTaskTools + automationTools + boardTools
+  ]

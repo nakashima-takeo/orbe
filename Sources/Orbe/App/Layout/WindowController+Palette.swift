@@ -41,11 +41,9 @@ extension WindowController {
 
   /// 起動時の初回フロー。preferredLanguage 未設定なら言語選択を Onboarding の前段に出し、確定後に
   /// 既存 Onboarding へ進む。言語ゲートは Onboarding ゲート（導入済みフラグ ＋ 同梱プラグイン有無）とは独立。
-  /// Home のフォルダは雛形の言語が要るので、言語選択の確定時に用意する（選択済みなら init が用意済み）。
   func showFirstRunFlow() {
     if AppStatePersistence.load()?.preferredLanguage == nil {
       showLanguageSelect { [weak self] in
-        self?.prepareHomeFolder()
         self?.agentLauncher.showOnboardingIfNeeded()
       }
     } else {
@@ -66,9 +64,7 @@ extension WindowController {
       self.model.languageSelect = nil
       self.model.overlay = .none
       continuation()
-      if self.model.overlay == .none {
-        self.focusSelection()
-      }
+      self.focusSelection()
       self.reconfirmFocusNextTick()
     }
     model.languageSelect = m
@@ -188,14 +184,13 @@ extension WindowController {
   }
 
   func dismissPalette() {
-    settleTaskPaletteEditing()
     model.overlay = .none
     model.languageSelect = nil
     model.workspacePalette = nil
     model.workspaceCreate = nil
+    model.agentPalette = nil
     model.worktreePalette = nil
     model.worktreePaletteProvider = nil
-    model.taskPalette = nil
     model.settingsPalette = nil
     model.attentionPalette = nil
     model.closedAgentsPalette = nil
@@ -237,6 +232,15 @@ extension WindowController {
     } else {
       model.focusCurrentOverlayField()
     }
+  }
+
+  /// 改名は位置（`editingIndex`）に結び付き、対象は常に選んでいるタブ。位置が選んでいるタブの位置とずれていれば取り消す。選択を
+  /// 替えずにタブの並びを変える経路（選んでいないタブの閉鎖・並び替え）が呼ぶ。
+  func endTabRenameIfDetached() {
+    guard let editing = statusModel.editingIndex, editing != current.selectedTabIndex else {
+      return
+    }
+    endTabRename()
   }
 
   /// アクティブウィンドウに載っている端末面・ハーネス面・エディター面のリンクホバープレビューを消去する。

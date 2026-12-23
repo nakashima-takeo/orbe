@@ -7,7 +7,7 @@ import XCTest
 /// ユーザー rc の source 順・widget bind の最終勝ち・ZDOTDIR のユーザー値復元・
 /// ORBE_USER_ZDOTDIR の消費、という「ブリッジ」を fake HOME で決定論的に確かめる。
 /// zsh の env は明示辞書のみ（継承しない）・`NO_GLOBAL_RCS` で global rc を断つ（開発機 dotfiles で flake させない）。
-/// GUI 側（`userZdotdir` のユーザー値解決・`activate()` の `ORBE_USER_ZDOTDIR` 所有規則）は in-process で検証する。
+/// GUI 側（`userZdotdir` のユーザー値解決・`environmentChanges` の `ORBE_USER_ZDOTDIR` 所有規則）は in-process で検証する。
 final class CompletionShimTests: OrbeTestCase {
   /// リポジトリ実体の shim dir（`app/zsh`）。テストは同梱物でなくソースを直接検証する。
   private static let shimDir = URL(fileURLWithPath: #filePath)
@@ -18,24 +18,12 @@ final class CompletionShimTests: OrbeTestCase {
 
   private var home: URL!
   private var log: URL!
-  // `activate()` が書くプロセス env はハーネスの管轄外＝自分で戻す（zsh 駆動側は env を継承しないので無関係）。
-  private var savedZdotdir: String?
-  private var savedOrbeUserZdotdir: String?
 
   override func setUpWithError() throws {
     home = TestScratch.caseDir
       .appendingPathComponent("CompletionShimTests-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
     log = home.appendingPathComponent("source-order.log")
-    let env = ProcessInfo.processInfo.environment
-    savedZdotdir = env["ZDOTDIR"]
-    savedOrbeUserZdotdir = env["ORBE_USER_ZDOTDIR"]
-  }
-
-  override func tearDownWithError() throws {
-    for (key, saved) in [("ZDOTDIR", savedZdotdir), ("ORBE_USER_ZDOTDIR", savedOrbeUserZdotdir)] {
-      if let saved { setenv(key, saved, 1) } else { unsetenv(key) }
-    }
   }
 
   /// rc ファイルを書く。`marker` 指定時は共有ログへ自分の名前を追記する行を先頭に置く（source 順の証跡）。
@@ -218,15 +206,6 @@ final class CompletionShimTests: OrbeTestCase {
     assertProbe(out, contains: "HOOK:0/0", "フックが precmd_functions / 関数のどちらにも残らない")
   }
 
-  func testOrbeUserZdotdirPointingAtOwnShimDirRecoversToHome() throws {
-    // 自分自身の shim dir を「ユーザーの ZDOTDIR」として渡された形（旧 shim が子 env に残した
-    // ZDOTDIR=<shim dir> を activate() が退避した結果）。旧 shim はここで自分を source し無限再帰した。
-    try writeRc(".zshenv", in: home, marker: "user-zshenv")
-    try writeRc(".zshrc", in: home, marker: "user-zshrc")
-    let out = try runZsh(extraEnv: ["ORBE_USER_ZDOTDIR": Self.shimDir.path])
-    assertRecoveredToHome(out)
-  }
-
   func testOrbeUserZdotdirPointingAtAnotherOrbeShimDirRecoversToHome() throws {
     // 別の Orbe（別 .app・旧版）の shim dir を渡された形（Orbe のタブから起こした Orbe Dev が
     // 親の shim dir を継ぐ経路）。orbe-completion.zsh を持つ dir は同類として同じ扱いになる。
@@ -273,20 +252,14 @@ final class CompletionShimTests: OrbeTestCase {
   func testRepositoryShimDirIsIdentifiedByTheSameMarkerOnBothSides() throws {
     // 門番: Swift の述語がリポジトリ実体を Orbe の shim dir と認める。印 orbe-completion.zsh は Swift と shim に
     // 別々に書かれている。shim 側だけ改名すれば実駆動テストが赤くなるが、Swift 側の述語だけが取り残されると
-    // directoryPath が nil になり、全テスト緑のまま activate() が no-op で補完が全損する——その無音側を止める。
+    // directoryPath が nil になり、全テスト緑のまま environmentChanges() が空を返して補完が全損する——その無音側を止める。
     XCTAssertTrue(CompletionShim.isShimDirectory(Self.shimDir.path))
     let zshenv = try String(
       contentsOf: Self.shimDir.appendingPathComponent(".zshenv"), encoding: .utf8)
     XCTAssertTrue(zshenv.contains("orbe-completion.zsh"))
   }
 
-  func testDirectoryPathIsNilWithoutBundle() {
-    // 同梱物が無い状態（ハーネスが BundledResources.root を管理下の空ディレクトリへ向けている）では
-    // shim dir が解決されない＝ activate() は no-op。
-    XCTAssertNil(CompletionShim.directoryPath)
-  }
-
-  // MARK: - GUI 側: ユーザーの ZDOTDIR の解決と activate() の所有規則
+  // MARK: - GUI 側: ユーザーの ZDOTDIR の解決と environmentChanges() の所有規則
 
   /// `orbe-completion.zsh` を持つ dir＝Orbe の shim dir と同定される dir（本番 / Dev / 旧版の区別なし）。
   private func makeShimDir(named name: String) throws -> String {
@@ -312,15 +285,6 @@ final class CompletionShimTests: OrbeTestCase {
       CompletionShim.userZdotdir(in: ["ZDOTDIR": user, "ORBE_USER_ZDOTDIR": "/elsewhere"]), user)
   }
 
-  func testUserZdotdirFallsBackToOrbeUserZdotdirWhenInheritedZdotdirIsShimDir() throws {
-    // 親 Orbe・汚染シェルから起動された形: 継承 ZDOTDIR は shim dir なのでユーザー値ではなく、
-    // 親が捕捉して渡した ORBE_USER_ZDOTDIR がユーザー値。
-    let parentShim = try makeShimDir(named: "parent-shim")
-    let user = home.appendingPathComponent("cfg").path
-    XCTAssertEqual(
-      CompletionShim.userZdotdir(in: ["ZDOTDIR": parentShim, "ORBE_USER_ZDOTDIR": user]), user)
-  }
-
   func testUserZdotdirIsNilWhenOnlyEmptyOrShimValuesInherited() throws {
     // 空文字・shim dir・不在はどれもユーザー値ではない。
     let parentShim = try makeShimDir(named: "parent-shim")
@@ -330,30 +294,31 @@ final class CompletionShimTests: OrbeTestCase {
       CompletionShim.userZdotdir(in: ["ZDOTDIR": parentShim, "ORBE_USER_ZDOTDIR": parentShim]))
   }
 
-  func testActivateKeepsOrbeUserZdotdirWhenInheritedZdotdirIsShimDir() throws {
+  func testEnvironmentIsNotChangedWithoutBundledShim() {
+    // 同梱の shim が無い起動（`swift run`）では、ユーザーの ZDOTDIR をそのまま残す。ハーネスは BundledResources.root を
+    // 空のディレクトリへ向けているので、既定の状態がこれに当たる。
+    XCTAssertEqual(CompletionShim.environmentChanges(in: ["ZDOTDIR": home.path]), [:])
+  }
+
+  func testEnvironmentChangesKeepOrbeUserZdotdirWhenInheritedZdotdirIsShimDir() throws {
     // 継承 ZDOTDIR が shim dir のとき、親が捕捉したユーザー値（ORBE_USER_ZDOTDIR）を shim dir で
     // 上書きしない。旧実装はここで shim dir を退避し、子の shim が自分を source する種を作っていた。
     let bundled = try installFakeBundle()
     let parentShim = try makeShimDir(named: "parent-shim")
     let user = home.appendingPathComponent("cfg").path
-    setenv("ZDOTDIR", parentShim, 1)
-    setenv("ORBE_USER_ZDOTDIR", user, 1)
-    CompletionShim.activate()
-    let env = ProcessInfo.processInfo.environment
-    XCTAssertEqual(env["ORBE_USER_ZDOTDIR"], user)
-    XCTAssertEqual(env["ZDOTDIR"], bundled, "ZDOTDIR は同梱 shim dir へ向く")
+    XCTAssertEqual(
+      CompletionShim.environmentChanges(in: ["ZDOTDIR": parentShim, "ORBE_USER_ZDOTDIR": user]),
+      ["ZDOTDIR": bundled, "ORBE_USER_ZDOTDIR": user])
   }
 
-  func testActivateUnsetsOrbeUserZdotdirWhenOnlyContaminatedValuesInherited() throws {
+  func testEnvironmentChangesUnsetOrbeUserZdotdirWhenOnlyContaminatedValuesInherited() throws {
     // 継承値が shim dir しか無ければ ORBE_USER_ZDOTDIR は消える。以降 GUI プロセス env の
     // ORBE_USER_ZDOTDIR は「存在すれば必ず正当なユーザー値」と読める（shim がそれを前提に復元する）。
     let bundled = try installFakeBundle()
     let parentShim = try makeShimDir(named: "parent-shim")
-    setenv("ZDOTDIR", parentShim, 1)
-    setenv("ORBE_USER_ZDOTDIR", parentShim, 1)
-    CompletionShim.activate()
-    let env = ProcessInfo.processInfo.environment
-    XCTAssertNil(env["ORBE_USER_ZDOTDIR"], "汚染値を子の shim へ通さない")
-    XCTAssertEqual(env["ZDOTDIR"], bundled, "ZDOTDIR は同梱 shim dir へ向く")
+    XCTAssertEqual(
+      CompletionShim.environmentChanges(
+        in: ["ZDOTDIR": parentShim, "ORBE_USER_ZDOTDIR": parentShim]),
+      ["ZDOTDIR": bundled, "ORBE_USER_ZDOTDIR": nil], "汚染値を子の shim へ通さない")
   }
 }

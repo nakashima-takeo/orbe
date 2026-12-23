@@ -22,7 +22,7 @@ final class RecordingHost: TextSurfaceHost {
     urls.map(\.lastPathComponent).joined(separator: " ")
   }
 
-  func contextMenu() -> NSMenu {
+  func contextMenu(for target: SurfaceMenuTarget, on surface: (any TextSurface)?) -> NSMenu {
     menus += 1
     let menu = NSMenu()
     menu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "")

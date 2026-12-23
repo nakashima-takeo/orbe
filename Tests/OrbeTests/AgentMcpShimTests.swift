@@ -116,7 +116,8 @@ final class AgentMcpShimTests: OrbeTestCase {
   func testMatchingChannelExecsTheTabsBridge() throws {
     for definition in Definition.allCases {
       try? FileManager.default.removeItem(at: mcpLog)
-      assertDelegated(try runShim(definition, bundleId: StateDir.bundleId, stdin: [toolsList]))
+      assertDelegated(
+        try runShim(definition, bundleId: StateDir.channelBundleId, stdin: [toolsList]))
     }
   }
 
@@ -124,14 +125,6 @@ final class AgentMcpShimTests: OrbeTestCase {
   func testMismatchedChannelIsEmptyServer() throws {
     for definition in Definition.allCases {
       assertEmptyServer(try runShim(definition, bundleId: Self.otherChannel, stdin: [toolsList]))
-    }
-  }
-
-  /// Orbe の外（`ORBE_MCP_BIN` 無し）。
-  func testOutsideOrbeIsEmptyServer() throws {
-    for definition in Definition.allCases {
-      assertEmptyServer(
-        try runShim(definition, bundleId: nil, withMcpBin: false, stdin: [toolsList]))
     }
   }
 
@@ -145,7 +138,7 @@ final class AgentMcpShimTests: OrbeTestCase {
         "not json",
         #"{"jsonrpc":"2.0","id":"s","method":"tools/list"}"#,
         #"{"jsonrpc":"2.0","id":3,"method":"ping"}"#,
-        #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_tasks"}}"#,
+        #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_tabs"}}"#,
       ])
     let replies = out.compactMap {
       try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]

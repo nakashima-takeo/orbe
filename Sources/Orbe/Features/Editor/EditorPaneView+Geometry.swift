@@ -103,7 +103,7 @@ extension EditorPaneView {
   /// パネルは隠れたことにする（一覧は画面の間は行を組み続けるが、待っている開き・焦点の要求・欄の変換中の字は捨てる）。
   private func sidebarDidChange(held: EditorShellModel.Panel?) {
     needsLayout = true
-    if !sidebar.isOpen || shell.panel != .files { tree.cancelNew() }
+    if !sidebar.isOpen || shell.panel != .files { tree.cancelInput() }
     if let held, !sidebar.isOpen || shell.panel != held { reclaimSidebarFocus() }
     if !sidebar.isOpen {
       scm.panelDidHide()
@@ -249,7 +249,7 @@ extension EditorPaneView {
     prepareBodyIfVisible()
   }
 
-  /// 面が画面に見えていれば、本体の文書・差分を初めて見せる前の上限つきの待ちを通す（2 回目以降は文書・差分が何もしない）。
+  /// エディター面が画面に見えていれば、本体の整形表示に面を貸し、文書・差分を初めて見せる前の上限つきの待ちを通す（2 回目以降は文書・差分が何もしない）。
   /// 隠れた面・窓に無い面では待たず、面が見えたときに待つ——エディターを閉じた連を復元しても main を止めない。呼ぶのは面の
   /// 配置（`layout()`）の最後だけ。配置は描く前に、main の runloop の 1 周の終わりか、利用者の操作の中の
   /// `layoutSubtreeIfNeeded()` で走り、どちらも文書の受け取りの知らせの外になる。受け取りの知らせの中から pane を同期で配置
@@ -259,22 +259,24 @@ extension EditorPaneView {
     guard isFaceVisible else { return }
     switch body {
     case .document(let shown): shown.document.prepareToShow()
+    case .rendered(let shown): prepareRendered(shown)
     case .diff(let list): list.prepareToShow()
     case .pullRequestNotice, .empty: break
     }
   }
 
-  /// 本体の view（文書の並び・差分の面の並び）を載せる（枠は `placeBodySurfaces` が置く）。左の列の境の当たり（hairline を
+  /// 本体の view（文書の並び・整形表示の面・差分の面の並び）を載せる（枠は `placeBodySurfaces` が置く）。左の列の境の当たり（hairline を
   /// 跨ぐ）は本体の左端と重なるので、本体の view はそれより下。
   func installBody(_ view: NSView) {
     view.autoresizingMask = []
     belowBar.addSubview(view, positioned: .below, relativeTo: sidebarHandle)
   }
 
-  /// 本体の面の枠を置く 1 か所——文書の並びも差分の面の並びも本体の矩形（→ `layoutDiff`）。面を本体に載せる所と配置が、
+  /// 本体の面の枠を置く 1 か所——文書の並びも整形表示の面も差分の面の並びも本体の矩形（→ `layoutDiff`）。面を本体に載せる所と配置が、
   /// どちらもここを通る（枠の式が食い違うと、配置のたびに面が折り返し直す）。
   func placeBodySurfaces() {
     if case .document(let shown) = body { shown.view.frame = bodyRect }
+    if let rendered, rendered.isShown { rendered.view.frame = bodyRect }
     if let diffList {
       layoutDiff(diffList)
     } else if !selectionBannerHost.isHidden {
@@ -288,7 +290,7 @@ extension EditorPaneView {
     .code(showsMinimap: bounds.width > Theme.Layout.editorMinimapHiddenWidth)
   }
 
-  /// 本体が文書なら、そのテキスト面の見え方を今のエディター面の幅に合わせる（配置の最初に呼ぶ）。差分の見せ方と同じく、
+  /// 本体がコード表示なら、そのテキスト面の見え方を今のエディター面の幅に合わせる（配置の最初に呼ぶ）。差分の見せ方と同じく、
   /// エディター面が見えていない間は替えず、見えたときの配置で合わせる。
   func fitDocumentLook() {
     guard isFaceVisible, let document else { return }

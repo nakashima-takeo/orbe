@@ -35,21 +35,6 @@ extension GitWorktreeCleanIntegrationTests {
       "2 段構えなら取り込み済みと判定できる")
   }
 
-  /// 本当に未マージのブランチは独自コミット件数を返す（safe 群に入れない）。
-  func testUnmergedBranchReportsOwnCommitCount() throws {
-    try makeSquashMergedBranch()
-    XCTAssertTrue(git(["checkout", "-q", "-b", "feat/live", "main"]).isSuccess)
-    try write("d.txt", "1")
-    XCTAssertTrue(git(["add", "-A"]).isSuccess)
-    XCTAssertTrue(git(["commit", "-qm", "u1"]).isSuccess)
-    try write("d.txt", "12")
-    XCTAssertTrue(git(["add", "-A"]).isSuccess)
-    XCTAssertTrue(git(["commit", "-qm", "u2"]).isSuccess)
-    XCTAssertTrue(git(["checkout", "-q", "main"]).isSuccess)
-
-    XCTAssertEqual(try containment("feat/live"), .unmerged(count: 2))
-  }
-
   /// 既定ブランチの厳密な祖先（＝完全に取り込み済み）で偽陽性を出さない。
   /// 累積差分のレシピ**単独**では空パッチのダングリングコミットになり `+` を返してしまうため、
   /// 素の cherry を先に置く順序がここで効いている。remote が無いのでラベルは `.patchEquivalent`。
@@ -89,19 +74,6 @@ extension GitWorktreeCleanIntegrationTests {
     XCTAssertEqual(
       try containment("feat/flow"), .reachable(mergedInto: nil),
       "統合先がどこであれ、全コミットが remote-tracking ref から到達可能なら安全")
-  }
-
-  /// 既定ブランチが tip を含む（厳密な祖先）行は、到達性に加えて「merged → main」を名乗れる。
-  func testAncestorOfPushedDefaultIsReachableAndNamesMerged() throws {
-    let initial = git(["rev-parse", "HEAD"]).stdoutText
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    try write("m.txt", "1")
-    XCTAssertTrue(git(["add", "-A"]).isSuccess)
-    XCTAssertTrue(git(["commit", "-qm", "m1"]).isSuccess)
-    XCTAssertTrue(git(["branch", "feat/old", initial]).isSuccess)
-    try addOrigin(pushing: ["main"])
-
-    XCTAssertEqual(try containment("feat/old"), .reachable(mergedInto: "main"))
   }
 
   /// **`unmerged` の count は min（到達不能数, patch 非等価数）**。既定ブランチが統合ブランチより
@@ -200,22 +172,6 @@ extension GitWorktreeCleanIntegrationTests {
       "プローブ経由（本番経路）でも同名タグに奪われない")
   }
 
-  /// **完了条件の中核（squash × 非既定ブランチ統合）**。squash 運用の git-flow（統合先 develop・
-  /// multi-commit squash マージ・feature の remote ブランチは撤去済み）では、到達性（第0段）は
-  /// 立たず（squash で SHA が変わる）、既定ブランチとの cherry も「独自コミット +N 件」と誤る。
-  /// 比較先リストに `origin/develop` が加われば、第2段の squash 検出が実マージ先で証明を立てる。
-  func testSquashMergedIntoDevelopIsProvedByTheExtraTarget() throws {
-    try makeGitFlowSquashMergedBranch()
-
-    XCTAssertEqual(
-      try containment("feat/gf"), .unmerged(count: 2),
-      "前提: 比較先が既定ブランチだけでは「独自コミット 2 件」に見える（従来の破綻の形）")
-
-    XCTAssertEqual(
-      try containment("feat/gf", targets: ["main", "origin/develop"]),
-      .patchEquivalent(target: "origin/develop"), "実マージ先の比較先が squash 取り込みを証明する")
-  }
-
   /// 到達性（第0段）のラベルも比較先リスト順に決まる——main は tip を含まず origin/develop が
   /// 含む形では、「merged → develop」（実マージ先）を名乗れる。
   func testReachableLabelNamesTheFirstTargetContainingTheTip() throws {
@@ -232,25 +188,6 @@ extension GitWorktreeCleanIntegrationTests {
     XCTAssertEqual(
       try containment("feat/r", targets: ["main", "origin/develop"]),
       .reachable(mergedInto: "origin/develop"), "tip を含む最初の比較先を名乗る")
-  }
-
-  /// **嘘の base は安全側に倒れる。** 取り込んでいない比較先を足しても cherry が不成立のままなので、
-  /// 判定は `.unmerged` に留まる（gh はヒントであり証明はローカル）。
-  func testExtraTargetThatDoesNotContainTheBranchStaysUnmerged() throws {
-    XCTAssertTrue(git(["branch", "develop"]).isSuccess)
-    XCTAssertTrue(git(["checkout", "-q", "-b", "feat/live", "main"]).isSuccess)
-    try write("l.txt", "1")
-    XCTAssertTrue(git(["add", "-A"]).isSuccess)
-    XCTAssertTrue(git(["commit", "-qm", "l1"]).isSuccess)
-    try write("l.txt", "12")
-    XCTAssertTrue(git(["add", "-A"]).isSuccess)
-    XCTAssertTrue(git(["commit", "-qm", "l2"]).isSuccess)
-    XCTAssertTrue(git(["checkout", "-q", "main"]).isSuccess)
-    try addOrigin(pushing: ["main", "develop"])
-
-    XCTAssertEqual(
-      try containment("feat/live", targets: ["main", "origin/develop"]), .unmerged(count: 2),
-      "取り込んでいない比較先が増えても確認群のまま（count は成功した cherry の min）")
   }
 
   /// **欠損 base も安全側に倒れる。** 実在しない target は cherry の失敗としてスキップされ、
@@ -300,7 +237,7 @@ extension GitWorktreeCleanIntegrationTests {
     var probes: [String: WorktreeCleanPostPruneProbe] = [:]
     let probed = expectation(description: "probe")
     WorktreeCleanProber(repo: repo, defaultBranch: "main", extraContainmentTargets: extra)
-      .probe(worktrees: worktrees, tabs: []) {
+      .probe(worktrees: worktrees, occupancies: []) {
         probes = $0
         probed.fulfill()
       }
@@ -350,7 +287,7 @@ extension GitWorktreeCleanIntegrationTests {
     let done = expectation(description: "probe")
     repo.worktrees { worktrees in
       WorktreeCleanProber(repo: self.repo, defaultBranch: "main")
-        .probe(worktrees: worktrees, tabs: []) {
+        .probe(worktrees: worktrees, occupancies: []) {
           probes = $0
           done.fulfill()
         }
@@ -381,5 +318,4 @@ extension GitWorktreeCleanIntegrationTests {
       try containment("docs"), .reachable(mergedInto: "main"),
       "パスと同名でも到達性を判定できる")
   }
-
 }

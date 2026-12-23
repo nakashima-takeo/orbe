@@ -3,8 +3,8 @@ import Foundation
 /// `HarnessStreamModel` の状態投影・確定／進行中分離更新・分離キャッシュ・パンくず算出。
 extension HarnessStreamModel {
   /// 全状態を投影し直す。`recoveredUnsentFirstInput` は接続の失敗・中断で戻った未送信の初回入力で、
-  /// 同じ投影の中で入力欄へ戻す（画面モードの切替と入力欄の内容を同一ターンで揃える）。
-  func reloadAll(recoveredUnsentFirstInput: String? = nil) {
+  /// 同じ投影の中で出どころへ戻す（画面モードの切替と入力の内容を同一ターンで揃える）。
+  func reloadAll(recoveredUnsentFirstInput: HarnessHumanInput? = nil) {
     let before = captureRuntimeSyncBefore()
     let wasFreshConnecting = isFreshConnecting
     if let preview = previewSource {
@@ -97,7 +97,7 @@ extension HarnessStreamModel {
       inquiries = liveHub?.inquiries ?? []
       syncRuntimeSnapshot()
     case .recoveredInput(let recovered):
-      composer.restoreRecoveredInput(recovered.map(\.shown).joined(separator: "\n"))
+      restoreUndelivered(recovered)
     case .unreadCompletionChanged, .titleChanged, .fatal:
       break
     }

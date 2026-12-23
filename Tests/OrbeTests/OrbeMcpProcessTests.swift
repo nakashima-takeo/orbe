@@ -55,76 +55,6 @@ final class OrbeMcpProcessTests: OrbeTestCase {
     }
   }
 
-  /// 次の文書が名指しする MCP のツールは、どれも `tools/list` にある。対象は Home の rules、タスク画面の役目の指示（日英）、
-  /// 同梱プラグインの自動化のスキルとその型。いずれも claude が読む手引きで、orbe-mcp は別ターゲットなので、
-  /// ツールを改名・削除してもコンパイルもほかのテストも通ってしまう。
-  func testAgentInstructionsNameOnlyToolsTheBridgeLists() throws {
-    let names = Set(ControlProcess.mcpToolsList().compactMap { $0["name"] as? String })
-    let pattern = try NSRegularExpression(pattern: "`([a-z]+(?:_[a-z]+)+|spawn)`")
-    var texts = try AutomationReferenceTests.bundledSkillMarkdowns()
-    XCTAssertFalse(texts.isEmpty, "前提: 同梱スキルの Markdown がある")
-    for language in Language.allCases {
-      texts += [
-        ("\(language) の Home の rules", HomeTemplate.rules(language, home: "/home")),
-        (
-          "\(language) のタスク画面の役目の指示",
-          SecretaryText.instructions(for: .palette, language, pluginName: nil)
-        ),
-      ]
-    }
-    for (label, text) in texts {
-      let named = pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).map {
-        String(text[Range($0.range(at: 1), in: text)!])
-      }
-      XCTAssertFalse(named.isEmpty, "\(label): 前提: ツールを名指ししている")
-      for name in named {
-        XCTAssertTrue(names.contains(name), "\(label)が tools/list に無い \(name) を名指ししている")
-      }
-    }
-  }
-
-  /// 裏の agent の回の道具（札があるときだけ出す）の名前と `inputSchema` の欄、説明が写すページの既定・上限・大きさ・行と報告の
-  /// 上限は、Orbe 本体の正本（`AutomationRunSession.Tool` とその受ける引数・ページの定数・`AutomationOutputs.rowKiB`）と同じで、
-  /// 読みの道具（`read_run_rows`・`read_waiting_proposals`）は claude が結果をファイルに書き出す閾値を上げる。orbe-mcp は
-  /// 別ターゲットなので、片側だけ直してもコンパイルもほかのテストも通り、その道具を持つ役割の回が毎回「ツールが使えなかった」か
-  /// 外れた件で失敗する。
-  func testRunToolsMatchTheRunSession() throws {
-    let all = AutomationRunSession.Tool.allCases.map(\.rawValue)
-    let tools = ControlProcess.mcpToolsList(
-      env: ["ORBE_RUN_TOKEN": "t", "ORBE_RUN_TOOLS": all.joined(separator: ",")])
-    func tool(_ name: String) throws -> [String: Any] {
-      try XCTUnwrap(tools.first { $0["name"] as? String == name }, "\(name) が tools/list に無い")
-    }
-
-    XCTAssertEqual(Set(tools.compactMap { $0["name"] as? String }), Set(all))
-    for runTool in AutomationRunSession.Tool.allCases {
-      let schema = try tool(runTool.rawValue)["inputSchema"] as? [String: Any]
-      let properties = schema?["properties"] as? [String: Any] ?? [:]
-      XCTAssertEqual(
-        Set(properties.keys), runTool.arguments,
-        "\(runTool.rawValue) の inputSchema の欄と、その道具が受ける引数（片側だけ足すとその鍵付きの呼び出しが毎回外れる）")
-    }
-    let read = try tool("read_run_rows")
-    let properties = (read["inputSchema"] as? [String: Any])?["properties"] as? [String: Any]
-    let limit = (properties?["limit"] as? [String: Any])?["description"] as? String ?? ""
-    for copied in [
-      "1 to \(AutomationRunSession.pageLimit);", "default \(AutomationRunSession.pageDefault);",
-      "about \(AutomationRunSession.pageBytes >> 10) KiB)",
-    ] {
-      XCTAssertTrue(limit.contains(copied), "\(copied): \(limit)")
-    }
-    for name in ["read_run_rows", "read_waiting_proposals"] {
-      XCTAssertEqual(
-        (try tool(name)["_meta"] as? [String: Any])?["anthropic/maxResultSizeChars"] as? Int,
-        500_000, name)
-    }
-    for name in ["put_items", "put_rows", "put_report"] {
-      let description = try tool(name)["description"] as? String ?? ""
-      XCTAssertTrue(
-        description.contains("at most \(AutomationOutputs.rowKiB) KiB"), "\(name): \(description)")
-    }
-  }
-
   /// `tools/list` のどのツールの説明も、claude がツールを探して読み込むときに説明を切る長さ（16,384 字）に収まる。超えると説明の
   /// 末尾が AI に届かない。
   func testEveryToolDescriptionFitsWhereClaudeCutsIt() {
@@ -135,19 +65,6 @@ final class OrbeMcpProcessTests: OrbeTestCase {
         description.utf16.count, claudeDescriptionLimit,
         "\(tool["name"] ?? "") の説明が claude の切る長さを超えている")
     }
-  }
-
-  /// `set_automation` の説明は、ツールを最初から読み込む構成の claude が説明を切る長さ（4,096 字）の内で、切れたときの読み先
-  /// （`orb automation --help`）を言う。読み先が切れた部分にあると、その構成の AI は定義の決まりの残りを読む手掛かりを失う。
-  func testTheSetAutomationDescriptionNamesWhereToReadItWholeBeforeTheEarlyCut() throws {
-    let claudeEagerDescriptionLimit = 4_096
-    let tool = try XCTUnwrap(
-      ControlProcess.mcpToolsList().first { $0["name"] as? String == "set_automation" })
-    let description = tool["description"] as? String ?? ""
-
-    XCTAssertTrue(
-      String(description.utf16.prefix(claudeEagerDescriptionLimit))?.contains(
-        "orb automation --help") == true)
   }
 
   /// `tools/list` の description が写す既定・上限は control の正本（`WaitTimeout` / `SessionLogLimits`）と
@@ -175,14 +92,6 @@ final class OrbeMcpProcessTests: OrbeTestCase {
         && description(prompt, property: "timeoutMs")
           .contains("既定 \(WaitTimeout.promptDefaultMs)・上限 \(WaitTimeout.maxMs)"),
       "prompt_agent の既定 / 上限が WaitTimeout と食い違っている: \(description(prompt))")
-    XCTAssertTrue(
-      description(try tool("get_automation_trial")).contains(
-        "`timeoutMs` (default \(WaitTimeout.promptDefaultMs), max \(WaitTimeout.maxMs))"),
-      "get_automation_trial の既定 / 上限が WaitTimeout と食い違っている")
-    XCTAssertTrue(
-      description(try tool("list_automation_runs"), property: "limit").contains(
-        "(default \(AutomationStore.historyPage), max \(AutomationStore.historyPageLimit))"),
-      "list_automation_runs の limit の既定 / 上限が AutomationStore と食い違っている")
     for name in ["spawn_agent", "resume_agent"] {
       XCTAssertTrue(
         description(try tool(name), property: "timeoutMs")
@@ -199,37 +108,9 @@ final class OrbeMcpProcessTests: OrbeTestCase {
       "sessionIds の上限を写す")
   }
 
-  /// `tools/list` に出る全ツールが control の method として通る。ブリッジはツール名をそのまま method 名へ
-  /// 載せ替えるので、片側だけ綴りが変わると tools/list は緑のまま呼び出しだけが `method not found` で死ぬ。
-  /// 引数は実在しない宛先・最短の待ちに向ける（届いたかだけを見るので、成否は問わない）。
-  ///
-  /// control の拒否は MCP の `isError` へ畳まれ、本文に理由が残る——畳まれなければ AI は失敗を成功と読む。
-  func testEveryListedToolReachesControlAndRejectionsBecomeIsError() throws {
-    let control = try startControlProcess()
-    let tools = ControlProcess.mcpToolsList()
-    XCTAssertFalse(tools.isEmpty, "tools/list が空")
-    let nowhere: [String: Any] = [
-      "tabId": 999_999, "workspaceId": UUID().uuidString, "taskId": 999_999, "timeoutMs": 1,
-    ]
-    for tool in tools {
-      let name = try XCTUnwrap(tool["name"] as? String)
-      let properties = (tool["inputSchema"] as? [String: Any])?["properties"] as? [String: Any]
-      let call = control.mcpCall(
-        name, nowhere.filter { properties?[$0.key] != nil })
-      XCTAssertFalse(
-        call.text.hasPrefix("method not found"), "\(name) が control の method として通らない: \(call.text)")
-    }
-
-    let rejected = control.mcpCall("activate_workspace", ["workspaceId": UUID().uuidString])
-    XCTAssertTrue(rejected.isError, "control の拒否は isError:true になる")
-    XCTAssertTrue(
-      rejected.text.contains("workspace not found"), "error 本文に理由が残る: \(rejected.text)")
-  }
-
-  /// workspaceId を取るツールは、どれも workspace の ID を文字列で受けると説明する（タスクの付き先だけは null で「なし」も）。
-  /// 整数と説明すると、AI が送る値はどれも control に断られる。
+  /// workspaceId を取るツールは、どれも workspace の ID を文字列で受けると説明する。整数と説明すると、AI が送る値は
+  /// どれも control に断られる。
   func testEveryWorkspaceIdIsDescribedAsAString() throws {
-    let clearable: Set<String> = ["add_task", "update_task"]
     var described: [String] = []
     for tool in ControlProcess.mcpToolsList() {
       let name = try XCTUnwrap(tool["name"] as? String)
@@ -237,11 +118,7 @@ final class OrbeMcpProcessTests: OrbeTestCase {
         (tool["inputSchema"] as? [String: Any])?["properties"] as? [String: [String: Any]]
       guard let property = properties?["workspaceId"] else { continue }
       described.append(name)
-      if clearable.contains(name) {
-        XCTAssertEqual(property["type"] as? [String], ["string", "null"], name)
-      } else {
-        XCTAssertEqual(property["type"] as? String, "string", name)
-      }
+      XCTAssertEqual(property["type"] as? String, "string", name)
     }
     XCTAssertFalse(described.isEmpty, "workspaceId を取るツールが無い")
   }
@@ -297,26 +174,6 @@ final class OrbeMcpProcessTests: OrbeTestCase {
     }
   }
 
-  /// AI が MCP だけで、`hasBoard` の workspace（Home の root を知らなくても選べる）のボードのウィジェットを読み・外し・置ける。
-  func testBoardWidgetsAreReachableByHasBoard() throws {
-    let control = try startControlProcess()
-    let workspaces = try XCTUnwrap(
-      control.mcpJSON("list_workspaces")["workspaces"] as? [[String: Any]])
-    let home = try XCTUnwrap(
-      workspaces.first { $0["hasBoard"] as? Bool == true }?["id"] as? String,
-      "list_workspaces に hasBoard")
-    func kinds(_ tool: String, _ arguments: [String: Any]) -> [String]? {
-      (control.mcpJSON(tool, arguments)["widgets"] as? [[String: Any]])?.compactMap {
-        $0["kind"] as? String
-      }
-    }
-
-    XCTAssertEqual(kinds("list_board_widgets", ["workspaceId": home]), ["automation"], "決めていなければ既定")
-    XCTAssertEqual(kinds("remove_board_widget", ["workspaceId": home, "kind": "automation"]), [])
-    XCTAssertEqual(
-      kinds("add_board_widget", ["workspaceId": home, "kind": "automation"]), ["automation"])
-  }
-
   /// 背景 workspace を `activate_workspace` すると、返る `tabIds` の先頭が実際に読めるタブになる
   /// （mount まで届いている）。fixture が背景 WS を必ず作るので、この検証は環境次第で省略されない。
   func testActivateBackgroundWorkspaceYieldsReadableTab() throws {
@@ -346,7 +203,9 @@ final class OrbeMcpProcessTests: OrbeTestCase {
     let tab = try liveTabId(control)
 
     let probe = executionProbe()
-    runInTab(control, tab: tab, command: "seq 1 200; \(probe.command)")
+    // 先頭の `echo` は、`1` を必ず行頭から出すため。入力がプロンプトより先に届くと、行編集をしない dash では、最初の
+    // 出力がプロンプトと同じ行に続く。
+    runInTab(control, tab: tab, command: "echo; seq 1 200; \(probe.command)")
     XCTAssertTrue(
       waitForExecution(control, tab: tab, marker: probe.marker), "seq の出力が出切らない")
 

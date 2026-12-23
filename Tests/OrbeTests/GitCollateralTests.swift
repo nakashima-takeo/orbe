@@ -109,12 +109,12 @@ final class GitCollateralTests: OrbeTestCase {
 
     let observed = expectation(description: "観測と読み取り")
     observed.expectedFulfillmentCount = 4
-    repo.status(comparedTo: nil) { read in
+    repo.status(comparedTo: nil, spelling: .exact) { read in
       guard case .changed(let status) = read else { return XCTFail("status: \(read)") }
       XCTAssertEqual(status.entries["a.txt"]?.staged, .modified)
       observed.fulfill()
     }
-    repo.indexEntries(relativePaths: ["a.txt"]) { entries in
+    repo.indexEntries(relativePaths: ["a.txt"], spelling: .exact) { entries in
       XCTAssertNotNil(entries?["a.txt"])
       observed.fulfill()
     }

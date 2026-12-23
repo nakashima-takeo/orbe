@@ -29,9 +29,14 @@ extension HarnessStreamModel {
     var draftPresentation: HarnessDraftPresentation?
     var isFreshConnecting = false
     var isFreshFailure = false
-    var pendingFirstInput: String?
+    var pendingFirstInput: HarnessHumanInput?
     var connectingStartedAt: Date?
     var rootExhaustedStop: HarnessFallbackExhaustedDetail?
+    var stashItems: [HarnessStashItem] = []
+
+    var queuesHumanInput: Bool {
+      hasRunningTurn || isModelSwitching || isApprovalPolicySwitching
+    }
   }
 
   static func preview(
@@ -58,6 +63,7 @@ extension HarnessStreamModel {
       fileExists: { _ in false }),
     fresh: PreviewFreshState? = nil,
     rootExhaustedStop: HarnessFallbackExhaustedDetail? = nil,
+    stashItems: [HarnessStashItem] = [],
     actions: HarnessStreamActions = .none,
     localization: LocalizationStore = LocalizationStore(language: .systemDefault)
   ) -> HarnessStreamModel {
@@ -83,7 +89,8 @@ extension HarnessStreamModel {
       isFreshFailure: fresh?.isFailure ?? false,
       pendingFirstInput: fresh?.pendingFirstInput,
       connectingStartedAt: fresh?.connectingStartedAt,
-      rootExhaustedStop: rootExhaustedStop
+      rootExhaustedStop: rootExhaustedStop,
+      stashItems: stashItems
     )
     let model = HarnessStreamModel(
       preview: source, actions: actions, localization: localization, usageStore: usageStore)
@@ -105,7 +112,7 @@ extension HarnessStreamModel {
     var presentation: HarnessDraftPresentation
     var isConnecting = false
     var isFailure = false
-    var pendingFirstInput: String?
+    var pendingFirstInput: HarnessHumanInput?
     var connectingStartedAt: Date?
     /// 入力欄に入れておく文。
     var composerDraft: String?

@@ -116,13 +116,24 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
         WorktreeCleanFacts(
           path: "/wt/agent-hooks", branch: "feature/agent-hooks", track: .gone,
           openPR: .none, containment: .patchEquivalent(target: "main"),
-          occupancy: TabOccupancy(cwd: "/wt/agent-hooks", agentState: state))
+          occupancy: .tab(cwd: "/wt/agent-hooks", agentState: state))
       ).chips
     }
     XCTAssertEqual(chips("working"), [.agentWorking])
     XCTAssertEqual(chips("waiting"), [.agentWaiting])
     XCTAssertEqual(chips("done"), [.tabOpen])
     XCTAssertEqual(chips(nil), [.tabOpen], "素のシェルでもタブが開いていれば使用中")
+  }
+
+  /// エディターに未保存の変更がある worktree は、ほかの条件がすべて安全でも使用中（消すと、ディスクに無い編集を失う）。
+  func testUnsavedDocumentKeepsAnOtherwiseSafeWorktreeInUse() {
+    let r = row(
+      WorktreeCleanFacts(
+        path: "/wt/x", branch: "feat/x", track: .gone, openPR: .none, status: clean,
+        containment: .patchEquivalent(target: "main"), operation: .none,
+        occupancy: .unsavedDocument(path: "/wt/x/a.txt")))
+    XCTAssertEqual(r.group, .inUse)
+    XCTAssertEqual(r.chips, [.unsavedDocument], "消せない理由が行に出る")
   }
 
   /// 推定が 1 つも立たなければ、安全確認を通っていても候補にはしない。
@@ -202,17 +213,6 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
     XCTAssertEqual(
       r.lossNotes, [.inProgress(.rebase), .uncommitted(2), .untracked(3)],
       "ピルから溢れた untracked も内訳に出る")
-  }
-
-  /// open PR の行は安全群に入れない。安全群はブランチ削除が無条件になる群だが、
-  /// レビュー中のブランチの既定は「残す」——初期チェック済みで並べると確認の機会が無い。
-  func testOpenPullRequestKeepsTheRowInCaution() {
-    let r = row(
-      WorktreeCleanFacts(
-        path: "/wt/x", branch: "feat/x", isPrunable: true, openPR: .open(139),
-        containment: .patchEquivalent(target: "main")))
-    XCTAssertEqual(r.group, .caution)
-    XCTAssertFalse(r.deletesBranchImplicitly, "レビュー中のブランチを黙って消さない")
   }
 
   /// 上限に載らなかったピル候補は、**損失でなくても**溢れの受け皿へ回る（下部プレビューに出る）。

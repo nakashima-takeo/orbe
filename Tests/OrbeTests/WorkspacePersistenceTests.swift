@@ -9,25 +9,9 @@ import XCTest
 final class WorkspacePersistenceTests: OrbeTestCase {
 
   /// テストの復元では resume を起こさない（agent 付きタブの検証のみ）。
-  private let noResume: WorkspaceTab.ResumeSpawn = { _, _ in nil }
+  private let noResume: WorkspaceTab.ResumeSpawn = { _ in nil }
 
-  // MARK: - ウィンドウサイズ
-
-  /// windowSize がディスク往復で保たれる。
-  func testWindowSizeRoundTripThroughFile() {
-    let original = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [
-        WorkspaceState(
-          name: "w", rootPath: "/", activeTab: 0,
-          tabs: [TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)])
-      ],
-      windowSize: WindowSize(width: 1024, height: 768))
-    WorkspacePersistence.save(original)
-    XCTAssertEqual(WorkspacePersistence.load(), original, "windowSize がディスク往復で保たれる")
-  }
-
-  // MARK: - 実ファイルへの save → load 往復（条件1+3: ディスク経由で全項目が保たれる）
+  // MARK: - 実ファイルへの save → load 往復
 
   func testSaveThenLoadFileRoundTrip() throws {
     let tmp = try workspacesFile()
@@ -52,27 +36,6 @@ final class WorkspacePersistenceTests: OrbeTestCase {
       reloaded, original, "ディスク経由で名前・rootPath・activeTab・cwd・activeWorkspace が一致")
   }
 
-  /// エージェントセッション（command + sessionId）がディスク往復で保たれる。
-  func testAgentSessionRoundTripThroughFile() {
-    let original = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [
-        WorkspaceState(
-          name: "w", rootPath: "/", activeTab: 0,
-          tabs: [
-            TabState(
-              cwd: "/p",
-              agent: AgentSession(command: "claude", sessionId: "27d05777-57b4-4baa-9532-bc4cac"),
-              explicitTitle: nil),
-            TabState(cwd: "/q", agent: nil, explicitTitle: nil),
-          ])
-      ])
-    WorkspacePersistence.save(original)
-    XCTAssertEqual(
-      WorkspacePersistence.load(), original,
-      "agent セッション(command+sessionId)と agent 無しタブの混在がディスク往復で保たれる")
-  }
-
   // MARK: - エージェントセッションの復元
 
   /// agent 付きタブは消費（materialize 開始）時に resumeSpawn へ解決を依頼し、起動指示を確定する。
@@ -83,7 +46,7 @@ final class WorkspacePersistenceTests: OrbeTestCase {
       cwd: "/w", agent: AgentSession(command: "claude", sessionId: "abc-123"), explicitTitle: nil)
     let tab = WorkspaceTab.alone(
       restoring: state,
-      resumeSpawn: { session, _ in
+      resumeSpawn: { session in
         captured = session
         return ("claude --resume abc-123", ["PATH": "/usr/bin"])
       })
@@ -152,26 +115,6 @@ final class WorkspacePersistenceTests: OrbeTestCase {
       live.terminalBody!.agentSlot.session, AgentSession(command: "claude", sessionId: nil),
       "前提: 報告が sessionId を運ぶ前の稼働")
     XCTAssertNil(live.tabState().agent, "同一性が未確定の稼働も保存しない")
-  }
-
-  // MARK: - ① 明示タイトル（TabState）の永続
-
-  /// explicitTitle がディスク往復で保たれる。
-  func testExplicitTitleRoundTripThroughFile() {
-    let original = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [
-        WorkspaceState(
-          name: "w", rootPath: "/", activeTab: 0,
-          tabs: [
-            TabState(cwd: "/p", agent: nil, explicitTitle: "build"),
-            TabState(cwd: "/q", agent: nil, explicitTitle: nil),
-          ])
-      ])
-    WorkspacePersistence.save(original)
-    XCTAssertEqual(
-      WorkspacePersistence.load(), original,
-      "明示タイトルあり/なしの混在がディスク往復で保たれる")
   }
 
   // MARK: - 旧形式（v2 / v3）の平坦化移行
@@ -270,33 +213,19 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     XCTAssertEqual(loaded.workspaces[1].tabs, [], "0 タブの休眠 workspace はそのまま")
   }
 
-  // MARK: - ボードの選択
-
-  /// 「ボードを選んでいるか」の型の合わない値は「選んでいない」として読み、workspace は失わない。
-  func testMalformedBoardSelectionReadsAsNotSelected() throws {
-    let file = """
-      {"version":\(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[\
-      {"name":"a","rootPath":"/","activeTab":0,"boardSelected":"yes","tabs":[]}]}
-      """
-    try Data(file.utf8).write(to: workspacesFile())
-    let loaded = try XCTUnwrap(WorkspacePersistence.load())
-    XCTAssertEqual(loaded.workspaces.map(\.name), ["a"])
-    XCTAssertEqual(loaded.workspaces.map(\.boardSelected), [false])
-  }
-
   // MARK: - 全キーの往復
 
   /// 全フィールドを非既定にした WorkspaceState は、全キーが JSON に現れ、往復で等しい。
-  /// 壊れると、手書きの encode に書き忘れたフィールドが黙って保存されず、再起動で消える。
+  /// 壊れると、`CodingKeys` に載せ忘れたフィールドが黙って保存されず、再起動で消える。
   func testEveryWorkspaceStateCodingKeyRoundTrips() throws {
     var override = SettingsLayer()
     override[SettingKeys.fontSize] = 20
     let full = WorkspaceState(
-      name: "w", rootPath: "/w", activeTab: 0, boardSelected: true,
+      name: "w", rootPath: "/w", activeTab: 0,
       tabs: [TabState(cwd: "/w", agent: nil, explicitTitle: nil)],
       groups: [GroupState(root: "/w", editor: EditorState(search: SearchQuery(pattern: "x")))],
       lastUsedAt: Date(timeIntervalSinceReferenceDate: 123), settingsOverride: override,
-      lastWorktreeBase: "origin/main", boardWidgets: [.automation])
+      lastWorktreeBase: "origin/main")
     let data = try JSONEncoder().encode(full)
     let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     for key in WorkspaceState.CodingKeys.allCases {

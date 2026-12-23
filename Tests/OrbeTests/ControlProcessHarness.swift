@@ -32,8 +32,8 @@ final class ControlProcess {
   // MARK: - ビルド済み実行体の解決
 
   /// プロセス境界のテストが使うバイナリ位置の解決規則: xctest バンドルの親ディレクトリ。
-  /// 「隣に在る」ことは `BuiltExecutablesTests` が先に固定し、プロセス境界の全テストはここを通して同じ出所を引く
-  /// （規則を二重管理しない）。
+  /// プロセス境界の全テストはここを通して同じ場所を参照する（規則を二重管理しない）。`orbe-cli` / `orbe-mcp` は
+  /// どのテストターゲットの依存でもなく、`swift test` がルートパッケージの全ターゲットをビルドするので隣に在る。
   static var builtProductsDirectory: URL {
     Bundle(for: ControlProcess.self).bundleURL.deletingLastPathComponent()
   }
@@ -246,8 +246,8 @@ final class ControlProcess {
   /// そこで詰まり、`processTimeout` にも到達しないまま固まる——渡すのは小さな入力だけにすること。
   @discardableResult
   func orb(
-    _ args: [String], env extra: [String: String] = [:], stdin: String? = nil, cwd: String? = nil,
-    file: StaticString = #filePath, line: UInt = #line
+    _ args: [String], env extra: [String: String] = [:], stdin: String? = nil,
+    cwd: String? = nil, file: StaticString = #filePath, line: UInt = #line
   ) -> Outcome {
     Self.run(
       Self.executable("orbe-cli"), args, env: Self.childEnv(extra), stdin: stdin, cwd: cwd,
@@ -257,10 +257,9 @@ final class ControlProcess {
   /// `orb <args> --json` の stdout を JSON オブジェクトとして読む。tab の id は `IdGen` 採番で予測不能なので、テストは
   /// 必ずこの出力から読む（直書きしない）。
   func orbJSON(
-    _ args: [String], env extra: [String: String] = [:],
-    file: StaticString = #filePath, line: UInt = #line
+    _ args: [String], cwd: String? = nil, file: StaticString = #filePath, line: UInt = #line
   ) -> [String: Any] {
-    let outcome = orb(args + ["--json"], env: extra, file: file, line: line)
+    let outcome = orb(args + ["--json"], cwd: cwd, file: file, line: line)
     XCTAssertEqual(
       outcome.status, 0, "orb \(args.joined(separator: " ")) --json が失敗した: \(outcome.stderr)",
       file: file, line: line)
@@ -280,7 +279,7 @@ final class ControlProcess {
   /// `orbe-mcp` を 1 往復させる: `method` の要求 1 行を stdin へ流し、stdout の **1 行目**を応答として
   /// `result` を返す（応答の前に何かを出す変更が入れば、ここが唯一の破れ口）。`label` は診断用。
   private static func mcpRoundTrip(
-    method: String, params: [String: Any], label: String, env extra: [String: String] = [:],
+    method: String, params: [String: Any], label: String,
     file: StaticString = #filePath, line: UInt = #line
   ) -> [String: Any]? {
     let request: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
@@ -291,7 +290,7 @@ final class ControlProcess {
       return nil
     }
     let outcome = run(
-      executable("orbe-mcp"), [], env: childEnv(extra), stdin: requestLine + "\n", file: file,
+      executable("orbe-mcp"), [], env: childEnv(), stdin: requestLine + "\n", file: file,
       line: line
     )
     guard let out = outcome.stdout.split(separator: "\n").first,
@@ -308,15 +307,15 @@ final class ControlProcess {
   }
 
   /// `tools/call` を 1 往復させ `result.content[0].text` を読む。MCP ブリッジの転送と `isError` の
-  /// 畳み込みも同時に踏む。`env` はブリッジの環境（`ORBE_TAB` でブリッジを起こした agent のタブを装う）。
+  /// 畳み込みも同時に踏む。
   func mcpCall(
-    _ tool: String, _ arguments: [String: Any] = [:], env: [String: String] = [:],
+    _ tool: String, _ arguments: [String: Any] = [:],
     file: StaticString = #filePath, line: UInt = #line
   ) -> (text: String, isError: Bool) {
     guard
       let result = Self.mcpRoundTrip(
         method: "tools/call", params: ["name": tool, "arguments": arguments],
-        label: "tools/call（\(tool)）", env: env, file: file, line: line)
+        label: "tools/call（\(tool)）", file: file, line: line)
     else { return ("", true) }
     guard let content = result["content"] as? [[String: Any]],
       let text = content.first?["text"] as? String
@@ -329,11 +328,11 @@ final class ControlProcess {
 
   /// `tools/list` を 1 往復させ `tools` 配列を返す。socket に触れないのでサーバは要らない。
   static func mcpToolsList(
-    env: [String: String] = [:], file: StaticString = #filePath, line: UInt = #line
+    file: StaticString = #filePath, line: UInt = #line
   ) -> [[String: Any]] {
     guard
       let result = mcpRoundTrip(
-        method: "tools/list", params: [:], label: "tools/list", env: env, file: file, line: line)
+        method: "tools/list", params: [:], label: "tools/list", file: file, line: line)
     else { return [] }
     guard let tools = result["tools"] as? [[String: Any]] else {
       XCTFail("tools/list の result に tools が無い: \(result)", file: file, line: line)
@@ -344,10 +343,10 @@ final class ControlProcess {
 
   /// `mcpCall` の本文を JSON オブジェクトとして読む（成功系の read ツール用）。
   func mcpJSON(
-    _ tool: String, _ arguments: [String: Any] = [:], env: [String: String] = [:],
+    _ tool: String, _ arguments: [String: Any] = [:],
     file: StaticString = #filePath, line: UInt = #line
   ) -> [String: Any] {
-    let call = mcpCall(tool, arguments, env: env, file: file, line: line)
+    let call = mcpCall(tool, arguments, file: file, line: line)
     XCTAssertFalse(call.isError, "\(tool) が error を返した: \(call.text)", file: file, line: line)
     guard let data = call.text.data(using: .utf8),
       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]

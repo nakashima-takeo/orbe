@@ -13,6 +13,12 @@ extension WindowController {
       guard let self, let tab else { return }
       self.handleHarnessProjectionChange(change, for: tab)
     }
+    let conversationId = body.conversationId.uuidString
+    MainActor.assumeIsolated {
+      body.stash.onChange = { [weak conversationStore = harnessConversationStore] items in
+        conversationStore?.saveStash(items, conversationId: conversationId)
+      }
+    }
 
     let actions = makeHarnessStreamActions(for: tab)
     let streamModel = MainActor.assumeIsolated {
@@ -107,7 +113,9 @@ extension WindowController {
       self?.syncActiveHarnessFocus(firstResponder: responder)
     }
     window.onKeyDown = { [weak self] event in
-      guard let self, self.activeHarnessOwnsKeyRouting else { return false }
+      guard let self else { return false }
+      if self.handleHarnessStashPopoverKeyDown(event) { return true }
+      guard self.activeHarnessOwnsKeyRouting else { return false }
       return self.activeTab?.harnessBody?.hostView.handleLocalKeyDown(event) ?? false
     }
     window.onWillLeftMouseDown = { [weak self] event in

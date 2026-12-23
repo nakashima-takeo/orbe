@@ -158,34 +158,10 @@ final class GitRepoObserveTests: OrbeTestCase {
     XCTAssertNil(blob(git, "0000000000000000000000000000000000000000"), "無い OID は nil")
   }
 
-  /// blob は作業ツリーに出したときの中身——`.gitattributes` の eol と smudge filter がパスの属性で掛かる
-  /// （git が clean と言う姿と同じ底）。属性の無いパスでは生の中身。
-  func testBlobIsSmudgedAndEOLConvertedForItsPath() throws {
-    let git = try repo.open()
-    try repo.write(".gitattributes", "*.crlf text eol=crlf\n*.up filter=up\n")
-    XCTAssertTrue(repo.git(["config", "filter.up.smudge", "tr a-z A-Z"]).isSuccess)
-    try repo.write("b.crlf", "one\ntwo\n")
-    try repo.write("c.up", "shout\n")
-    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
-    let entries = try XCTUnwrap(indexEntries(git, ["b.crlf", "c.up"]))
-    let crlf = try XCTUnwrap(entries["b.crlf"])
-    let up = try XCTUnwrap(entries["c.up"])
-    XCTAssertEqual(
-      blob(git, crlf, path: "b.crlf").flatMap { String(data: $0, encoding: .utf8) },
-      "one\r\ntwo\r\n",
-      "eol=crlf が掛かる")
-    XCTAssertEqual(
-      blob(git, crlf, path: "plain.txt").flatMap { String(data: $0, encoding: .utf8) },
-      "one\ntwo\n",
-      "属性の無いパスでは生の中身")
-    XCTAssertEqual(
-      blob(git, up, path: "c.up").flatMap { String(data: $0, encoding: .utf8) }, "SHOUT\n",
-      "smudge が掛かる")
-  }
-
   /// ファイル名は pathspec として解釈しない——`:` 始まり（magic）・`[` `*`（glob）でもそのファイルの
   /// OID が引け、`:(` 始まりで git が fatal にならない（fatal だと根の全 baseline が凍る）。環境が
-  /// `GIT_LITERAL_PATHSPECS` を持っていても（`:(literal)` ごと literal にされる）結果は同じ。
+  /// `GIT_LITERAL_PATHSPECS` を持っていても（`:(literal)` ごと literal にされる）結果は同じ。大文字と小文字の違う綴りは、
+  /// 区別しない規則のときだけ引け、求めた綴りの鍵で返る。
   func testIndexEntriesTakeFileNamesLiterally() throws {
     let git = try repo.open()
     let names = [":colon.txt", ":(x)weird.txt", "brackets[1].txt", "star*.txt", ":^neg.txt"]
@@ -196,15 +172,22 @@ final class GitRepoObserveTests: OrbeTestCase {
     let entries = try XCTUnwrap(indexEntries(git, names))
     XCTAssertEqual(Set(entries.keys), Set(names), "5 つとも引け、glob が index にある囮に当たらない")
 
-    setenv("GIT_LITERAL_PATHSPECS", "1", 1)
-    defer { unsetenv("GIT_LITERAL_PATHSPECS") }
+    TestEnvironment.set(["GIT_LITERAL_PATHSPECS": "1"])
     XCTAssertEqual(
       try XCTUnwrap(indexEntries(git, names)).count, names.count, "環境の pathspec 設定に左右されない")
-    setenv("GIT_ICASE_PATHSPECS", "1", 1)
-    defer { unsetenv("GIT_ICASE_PATHSPECS") }
+    TestEnvironment.set(["GIT_ICASE_PATHSPECS": "1"])
+    XCTAssertNotNil(headEntries(git, ["a.txt"])?["a.txt"], "HEAD の版も、環境の大小無視の設定に左右されない")
+    let uppercased = names.map { $0.uppercased() }
     XCTAssertEqual(
-      try XCTUnwrap(indexEntries(git, names.map { $0.uppercased() })), [:],
-      "大小無視の照合は `:(literal)` を貫通する——別の綴りのキーで返さない")
+      try XCTUnwrap(indexEntries(git, uppercased)), [:],
+      "区別する規則では、環境が大小無視の照合を求めていても当たらない")
+    let ignoringCase = GitPathSpelling(ignoresCase: true)
+    XCTAssertEqual(
+      Set(try XCTUnwrap(indexEntries(git, uppercased, spelling: ignoringCase)).keys),
+      Set(uppercased), "区別しない規則では、5 つとも求めた綴りの鍵で引ける")
+    XCTAssertEqual(
+      try XCTUnwrap(indexEntries(git, names, spelling: ignoringCase)), entries,
+      "一致する綴りの結果は、規則に依らない")
   }
 
   /// サブモジュールの項目は、index・HEAD ともファイルと分けて、gitlink が指すコミットで返す。作業ツリーで取り出している
@@ -264,7 +247,7 @@ final class GitRepoObserveTests: OrbeTestCase {
   private func read(_ git: GitRepo, comparedTo previous: GitStatus?) -> GitStatusRead? {
     var result: GitStatusRead?
     let done = expectation(description: "status")
-    git.status(comparedTo: previous) {
+    git.status(comparedTo: previous, spelling: .exact) {
       result = $0
       done.fulfill()
     }
@@ -277,8 +260,10 @@ final class GitRepoObserveTests: OrbeTestCase {
     files(headVersions(git, paths))
   }
 
-  private func indexEntries(_ git: GitRepo, _ paths: [String]) -> [String: String]? {
-    files(indexVersions(git, paths))
+  private func indexEntries(
+    _ git: GitRepo, _ paths: [String], spelling: GitPathSpelling = .exact
+  ) -> [String: String]? {
+    files(indexVersions(git, paths, spelling: spelling))
   }
 
   private func files(_ entries: [String: GitVersionEntry]?) -> [String: String]? {
@@ -299,10 +284,12 @@ final class GitRepoObserveTests: OrbeTestCase {
     return result
   }
 
-  private func indexVersions(_ git: GitRepo, _ paths: [String]) -> [String: GitVersionEntry]? {
+  private func indexVersions(
+    _ git: GitRepo, _ paths: [String], spelling: GitPathSpelling = .exact
+  ) -> [String: GitVersionEntry]? {
     var result: [String: GitVersionEntry]?
     let done = expectation(description: "ls-files")
-    git.indexEntries(relativePaths: paths) {
+    git.indexEntries(relativePaths: paths, spelling: spelling) {
       result = $0
       done.fulfill()
     }
@@ -321,10 +308,10 @@ final class GitRepoObserveTests: OrbeTestCase {
     return result
   }
 
-  private func blob(_ git: GitRepo, _ oid: String, path: String = "a.txt") -> Data? {
+  private func blob(_ git: GitRepo, _ oid: String) -> Data? {
     var result: Data?
     let done = expectation(description: "cat-file")
-    git.blob(oid: oid, relativePath: path) {
+    git.blob(oid: oid, relativePath: "a.txt") {
       result = $0
       done.fulfill()
     }

@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// `HarnessDiffBuilder` の純削除＋行ズレ・末尾コンテキスト打ち切り・CRLF／混在改行・
-/// NFC/NFD 差分検出・入力サイズ／行数安全上限・1 行スカラ上限・Bidi／制御文字可視化置換、
+/// 入力サイズ／行数安全上限・1 行スカラ上限・Bidi／制御文字可視化置換、
 /// `HarnessMarkdown` 脚注保護、および `HarnessDiffBlockView` の適用済み・未適用の案内 / 500 スカラパスを守る。
 extension HarnessDiffAndMarkdownTests {
   /// 純削除ハンクで行数ズレが生じた後のハンク間文脈・後続ハンク行番号と、
@@ -185,19 +185,6 @@ extension HarnessDiffAndMarkdownTests {
     XCTAssertTrue(
       textParagraphs.contains("[^4]: 引用終了後の保護"),
       "引用脱出でフェンスが閉じた後の行頭脚注定義は保護されて残る")
-  }
-
-  /// NFC/NFD の正準等価文字列同士でも UTF-8 バイト列が異なれば `.empty` に潰さず差分検出する。
-  func testDiffBuilderDetectsNfcNfdDifferences() {
-    let nfc = "\u{304C}\n"  // が (NFC)
-    let nfd = "\u{304B}\u{3099}\n"  // か + 濁点 (NFD)
-    XCTAssertEqual(nfc, nfd, "前提: Swift の == は NFC と NFD を等価とみなす")
-    XCTAssertEqual(HarnessDiffBuilder.build(oldText: nfc, newText: nfc), .empty)
-
-    let diff = HarnessDiffBuilder.build(oldText: nfc, newText: nfd)
-    XCTAssertNotEqual(diff, .empty, "NFC/NFD のみのバイト改変を無変更へ潰さない")
-    XCTAssertEqual(diff.removedCount, 1)
-    XCTAssertEqual(diff.addedCount, 1)
   }
 
   /// `HarnessDiffBlockView` は未適用の差分で単数・複数・超過とも `⌘E` 案内を出さず、

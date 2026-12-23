@@ -89,6 +89,11 @@ struct GitHubRepoName: Hashable {
   /// `owner/name` の name。
   var name: String { String(value.split(separator: "/", maxSplits: 1).last ?? "") }
 
+  /// コミット `oid` のページ。
+  func commitURL(_ oid: String) -> URL? {
+    URL(string: "https://github.com/\(value)/commit/\(oid)")
+  }
+
   /// owner と名前から組む。どちらかが空なら nil。
   init?(owner: String, name: String) {
     guard !owner.isEmpty, !name.isEmpty else { return nil }
@@ -123,7 +128,7 @@ struct GitHubRepoName: Hashable {
   /// アカウントの ssh config の慣習）のときだけ真。
   /// `github.company.com` のような GitHub Enterprise は偽——問い合わせと書き込みは github.com を名指しする
   /// ので、別のホストの owner/name を github.com で読み書きしないため。可用性の判定
-  /// （`GitRepo.originIsGitHub`）・台帳・GitHub タブの既定のリポジトリが共にこの 1 つの規則を読む。
+  /// （`GitRepo.originIsGitHub`）・台帳・open 一覧の既定のリポジトリが共にこの 1 つの規則を読む。
   static func isGitHub(remoteURL url: String) -> Bool {
     guard let (host, isSSH) = host(of: url) else { return false }
     return host == "github.com" || host == "ssh.github.com"
@@ -234,7 +239,7 @@ struct GitHubBranchPR: Decodable, Equatable {
   }
 
   /// `ref` のブランチの PR。`--head` はブランチ名でしか絞れず他人の fork の同名ブランチに立った PR も
-  /// 返るので、ブランチと突き合わせるのは head が等しいものだけ（worktree パレットの掃除と PR の自動の結び付けが
+  /// 返るので、ブランチと突き合わせるのは head が等しいものだけ（worktree パレットの掃除と、ブランチの PR を引く段が
   /// 共にこの規則を通る）。並びは保つ。
   static func filter(_ pullRequests: [GitHubBranchPR], headedBy ref: GitHubBranchRef)
     -> [GitHubBranchPR]
@@ -267,12 +272,8 @@ struct GitHubOpenItem: Equatable {
   /// PR だけが持つ値。
   struct PullRequest: Equatable {
     let isDraft: Bool
-    let review: GitHubItemSummary.ReviewDecision?
-    let checks: GitHubItemSummary.Checks?
-    /// 個人宛のレビュー依頼の login。
-    var reviewers: [String]
-    /// チーム宛のレビュー依頼（`org/slug`）。
-    let teams: [String]
+    let review: GitHubReviewDecision?
+    let checks: GitHubCheckRollup?
     let headRefName: String
     /// head 側のリポジトリ。消えていれば nil。
     let headRepository: GitHubRepoName?
@@ -294,30 +295,20 @@ struct GitHubOpenItem: Equatable {
   /// 本文の平文（GitHub が Markdown を描画した後の文字列。HTML コメントは消えている。無ければ空）。
   let bodyText: String
   /// 担当者の login（先頭 10 人）。
-  var assignees: [String]
+  let assignees: [String]
   /// ラベルの名前（先頭 10 件）。取るのは Issue だけで、PR は空。
   let labels: [String]
   /// PR なら値がある。nil は Issue。
-  var pullRequest: PullRequest?
+  let pullRequest: PullRequest?
 
   var kind: GitHubItemKind { pullRequest == nil ? .issue : .pr }
-
-  /// 表示の規則（`GitHubItemText`）に渡す値。open 一覧の項目なので状態は open。
-  var summary: GitHubItemSummary {
-    GitHubItemSummary(
-      title: title, state: .open,
-      pullRequest: pullRequest.map {
-        GitHubItemSummary.PullRequest(
-          isDraft: $0.isDraft, review: $0.review, checks: $0.checks, author: author)
-      })
-  }
 }
 
 extension GitHubOpenItem: Decodable {
   private enum CodingKeys: String, CodingKey {
     case typename = "__typename"
     case number, title, updatedAt, author, bodyText, assignees, labels, isDraft, reviewDecision,
-      commits, reviewRequests, headRefName, baseRefName, additions, deletions
+      commits, headRefName, baseRefName, additions, deletions
   }
 
   /// 更新日時が読めない項目は、壊れた応答として、その一覧の取得を失敗で終える（並べ直しの鍵が無い）。
@@ -345,21 +336,11 @@ extension GitHubOpenItem: Decodable {
       pullRequest = nil
       return
     }
-    let reviewers =
-      try c.decodeIfPresent(OpenItemReviewRequests.self, forKey: .reviewRequests)?.nodes?
-      .compactMap { $0?.requestedReviewer } ?? []
     pullRequest = PullRequest(
       isDraft: try c.decodeIfPresent(Bool.self, forKey: .isDraft) ?? false,
       review: try c.decodeIfPresent(String.self, forKey: .reviewDecision).flatMap(
-        GitHubItemSummary.ReviewDecision.init(rawValue:)),
+        GitHubReviewDecision.init(rawValue:)),
       checks: try c.decodeIfPresent(GitHubLastCommit.self, forKey: .commits)?.checks,
-      reviewers: reviewers.compactMap { $0.typename == "User" ? $0.login : nil },
-      teams: reviewers.compactMap { reviewer in
-        guard reviewer.typename == "Team", let slug = reviewer.slug,
-          let organization = reviewer.organization?.login
-        else { return nil }
-        return "\(organization)/\(slug)"
-      },
       headRefName: try c.decode(String.self, forKey: .headRefName),
       headRepository: try PullRequestHeadRepository(from: decoder).name,
       baseRefName: try c.decode(String.self, forKey: .baseRefName),
@@ -372,21 +353,3 @@ private struct OpenItemLogin: Decodable { let login: String? }
 private struct OpenItemLogins: Decodable { let nodes: [OpenItemLogin?]? }
 private struct OpenItemLabel: Decodable { let name: String? }
 private struct OpenItemLabels: Decodable { let nodes: [OpenItemLabel?]? }
-
-private struct OpenItemReviewRequests: Decodable {
-  struct Node: Decodable { let requestedReviewer: OpenItemReviewer? }
-  let nodes: [Node?]?
-}
-
-/// `User` は login、`Team` は所属の組織と slug。ほかの種別は読まない。
-private struct OpenItemReviewer: Decodable {
-  enum CodingKeys: String, CodingKey {
-    case typename = "__typename"
-    case login, slug, organization
-  }
-
-  let typename: String
-  let login: String?
-  let slug: String?
-  let organization: OpenItemLogin?
-}

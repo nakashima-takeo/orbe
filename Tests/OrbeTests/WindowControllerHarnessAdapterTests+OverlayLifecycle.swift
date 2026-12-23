@@ -70,9 +70,7 @@ extension WindowControllerHarnessAdapterTests {
   /// ライブ更新購読・`pendingAdapterRetryTab`（操作終了時含む）が保持されることを守る。
   func testUpdateChangesRoundTripPreservesSettingsSubpaletteAndPendingRetry() throws {
     let dlGate = AsyncGate()
-    let shouldFail = LockedBox(true)
-    let transport = makeCodexFakeACPTransport(
-      downloadGate: dlGate, shouldFailDownload: shouldFail)
+    let transport = makeCodexFakeACPTransport(downloadGate: dlGate, shouldFailDownload: true)
     let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
     HarnessAdapterHTTPTransportFactory.makeOverride = { transport }
     defer {
@@ -256,105 +254,5 @@ extension WindowControllerHarnessAdapterTests {
           && wc.harnessConfigStore.instruction(scope: .workspace(wsBId)) == nil
       },
       "デバウンス経過後も削除済み WS の孤児行が書き戻されない")
-  }
-
-  /// アクティブ workspace にカスタムコマンド上書きがある状態でのグローバル変更では
-  /// `errorByKind` をクリアせず、上書き解除後のグローバル変更でのみクリアすることを守る。
-  func testGlobalCustomCommandDoesNotClearErrorWhenActiveWorkspaceOverridesIt() throws {
-    let wc = try restoreWorkspaces([
-      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
-    ])
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-
-    let coord = wc.harnessAdapterCoordinator
-    wc.applySetting(
-      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
-      scope: .workspace, target: wc.workspaces[0])
-    coord.applyPreviewState(errorByKind: [.claude: .httpError(statusCode: 500)])
-
-    // アクティブ WS 上書きがあるためグローバル保存・解除とも実効設定に効かずエラーは残る。
-    wc.applySetting(
-      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
-      scope: .global)
-    XCTAssertEqual(coord.errorByKind[.claude], .httpError(statusCode: 500))
-    wc.applySetting(SettingChange(SettingKeys.harnessAdapterCommandClaude, nil), scope: .global)
-    XCTAssertEqual(coord.errorByKind[.claude], .httpError(statusCode: 500))
-
-    // WS 上書きを解除した後のグローバル保存は実効設定に効くためクリアされる。
-    wc.applySetting(
-      SettingChange(SettingKeys.harnessAdapterCommandClaude, nil),
-      scope: .workspace, target: wc.workspaces[0])
-    coord.applyPreviewState(errorByKind: [.claude: .httpError(statusCode: 502)])
-    wc.applySetting(
-      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
-      scope: .global)
-    XCTAssertNil(coord.errorByKind[.claude])
-  }
-
-  /// 管理導入物破損（`.adapterSetupRequired`）で停止した `.fresh`・`.saved` タブが、
-  /// 設定遷移後の修復（カスタムコマンド設定）で自動再接続することを守る。
-  func testAdapterSetupRequiredAutoRetriesForFreshAndSavedTabs() throws {
-    let claudeDir = try harnessAdaptersFolder().appendingPathComponent("claude", isDirectory: true)
-    try FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
-    try Data("{broken".utf8).write(to: claudeDir.appendingPathComponent("current.json"))
-
-    let savedId = UUID()
-    seedSavedConversation(id: savedId, cwd: repo.root, kind: .claude)
-
-    let wc = try restoreWorkspaces([
-      WorkspaceState(
-        name: "main", rootPath: repo.root, activeTab: 0,
-        tabs: [.terminal(cwd: repo.root), .harness(cwd: repo.root, conversationId: savedId)])
-    ])
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-
-    let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "修復後送信"))
-    let freshTab = try XCTUnwrap(wc.current.tabs.first { $0.id == opened.tabId })
-    let freshBody = try XCTUnwrap(freshTab.harnessBody)
-    pumpMain(
-      until: {
-        if case .adapterSetupRequired(let error) = freshBody.connectFailure,
-          error.focusKind == .claude
-        {
-          return !freshBody.isConnecting
-        }
-        return false
-      }, ".fresh で破損管理導入エラーが .adapterSetupRequired へ着地")
-    XCTAssertNil(freshBody.pendingFirstInput)
-    XCTAssertEqual(
-      freshBody.hostView.streamModel?.composer.draft, "修復後送信", "失敗した初回入力は入力欄へ戻す")
-
-    let savedTab = wc.current.tabs[1]
-    let savedBody = try XCTUnwrap(savedTab.harnessBody)
-    wc.select(.tab(savedTab))
-    pumpMain(
-      until: {
-        if case .adapterSetupRequired(let error) = savedBody.connectFailure,
-          error.focusKind == .claude
-        {
-          return !savedBody.isConnecting
-        }
-        return false
-      }, ".saved で破損管理導入エラーが .adapterSetupRequired へ着地")
-
-    wc.openHarnessAdapterSettings(focusing: .claude, sourceTab: freshTab)
-    wc.applySetting(
-      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
-      scope: .workspace, target: wc.workspaces[0])
-    pumpMain(
-      until: {
-        if case .live = freshBody.binding, case .live = savedBody.binding {
-          return freshBody.pendingFirstInput == nil
-            && freshBody.hostView.streamModel?.composer.draft == ""
-        }
-        return false
-      }, "修復後に .fresh（入力欄の初回入力の自動送信含む）と .saved が自動再接続")
   }
 }

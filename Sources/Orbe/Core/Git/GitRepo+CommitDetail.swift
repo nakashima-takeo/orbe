@@ -62,6 +62,20 @@ extension GitRepo {
       })
   }
 
+  /// コミット `oid` のメッセージの全文（題と本文。末尾の改行は除く）。読めなければ nil。
+  func commitMessage(_ oid: String, completion: @escaping (String?) -> Void) {
+    runner.run(
+      [
+        "log", "-n", "1", "--no-walk", "--no-color", "--no-show-signature", "--encoding=UTF-8",
+        "--format=%B", "--end-of-options", oid, "--",
+      ], cwd: root
+    ) { output in
+      completion(
+        output.isSuccess
+          ? GitRunner.lossyUTF8(Self.droppingTrailingNewlines(output.stdout)) : nil)
+    }
+  }
+
   private func readCommitMetadata(
     oid: String, rawParents: [String], handle: GitRunner.Handle,
     completion: @escaping (Result<GitCommitDetail, GitCommitDetailFailure>) -> Void
@@ -183,16 +197,17 @@ extension GitRepo {
   private static func parseCommitMetadata(_ data: Data) -> CommitMetadata? {
     let fields = data.split(separator: 0, omittingEmptySubsequences: false)
     guard fields.count >= 4 else { return nil }
-    var bodyBytes = fields[3]
-    while let last = bodyBytes.last, last == 0x0A || last == 0x0D {
-      bodyBytes = bodyBytes.dropLast()
-    }
     return CommitMetadata(
-      author: lossyUTF8(fields[0]),
+      author: GitRunner.lossyUTF8(fields[0]),
       authoredAt: String(bytes: fields[1], encoding: .utf8)
         .flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:)),
-      subject: lossyUTF8(fields[2]),
-      body: lossyUTF8(bodyBytes))
+      subject: GitRunner.lossyUTF8(fields[2]),
+      body: GitRunner.lossyUTF8(droppingTrailingNewlines(fields[3])))
+  }
+
+  private static func droppingTrailingNewlines(_ data: Data) -> Data {
+    guard let last = data.lastIndex(where: { $0 != 0x0A && $0 != 0x0D }) else { return Data() }
+    return data[...last]
   }
 
   /// `diff-tree -r -z -M --raw --numstat` の出力を解析してファイル一覧へ結合する。

@@ -15,13 +15,14 @@ import XCTest
 /// 2. ガードの無い optional param は、Fake が受領値を記録して送った値と突き合わせる。
 ///    `messageSource` はここでしか固定できない（欠落しても目に見えず `-32602` にもならない）
 ///
-/// method 名と応答の側（result のキー・宛先への配線・ドメイン失敗の素通し）は
+/// 応答の側（result のキー・宛先への配線・ドメイン失敗の素通し）は
 /// `ControlWireTests+Methods.swift` が持ち、そちらもここの `validRequests` / `fixtures` を使う。
 ///
 /// **新しい method を足すとき**: `validRequests` に 1 行（必須）、必須 param があれば
 /// `requiredParams` に 1 行、`Result` を返すなら `testDomainFailureReachesWireUnchanged` の
 /// `resultReturning` に 1 行、宛先 ID を取るなら `testDestinationIdsReachTheirOwnDomainVerb` に
-/// 1 行。`wait_for_event` と `completion_*` は `testMethodNamesAreFixed` が個別に扱う。
+/// 1 行。`wait_for_event` と無応答の `completion_update` / `completion_end` は `validRequests` に載せず、
+/// `testTheVerbTableIsTheSocketMethods` が個別に足す。
 ///
 /// **担保外**: `get_tab_text` の `scrollback`（値が `SurfaceView` の libghostty 経路へ吸い込まれ、
 /// surface 無しでは真偽の差が観測できない）と、`completion_accept` の `advance` /
@@ -77,20 +78,7 @@ extension ControlWireTests {
       ("completion_accept", ["tabId": tab]),
       ("session_log", ["since": "2026-01-01T00:00:00.000Z", "limit": 10]),
       ("restore_sessions", ["sessionIds": ["sess-1"]]),
-      ("list_tasks", ["workspaceId": ws]),
-      (
-        "add_task",
-        [
-          "title": "経費精算", "status": "in_progress", "priority": "high", "due": "2026-10-06",
-          "waitingReason": "返事", "description": "詳細", "workspaceId": ws,
-          "links": [["kind": "pr", "repo": "o/n", "number": 214]],
-        ]
-      ),
-      ("update_task", ["taskId": 7, "title": "改題"]),
-      ("set_wait_condition", ["taskId": 7, "condition": NSNull()]),
-      ("delete_task", ["taskId": 7]),
-      ("start_task", ["taskId": 7, "branch": "feat/x", "prompt": "直して"]),
-    ] + automationRequests + boardRequests + harnessRequests
+    ] + harnessRequests
   }
 
   /// `validRequests` を method 引きにしたもの。
@@ -140,23 +128,6 @@ extension ControlWireTests {
       RequiredParam(method: "remove_workspace", key: "workspaceId", code: -32602),
       RequiredParam(method: "completion_accept", key: "tabId", code: -32004),
       RequiredParam(method: "restore_sessions", key: "sessionIds", code: -32602),
-      RequiredParam(method: "add_task", key: "title", code: -32602),
-      RequiredParam(method: "update_task", key: "taskId", code: -32602),
-      RequiredParam(method: "set_wait_condition", key: "taskId", code: -32602),
-      RequiredParam(method: "set_wait_condition", key: "condition", code: -32602),
-      RequiredParam(method: "delete_task", key: "taskId", code: -32602),
-      RequiredParam(method: "start_task", key: "taskId", code: -32602),
-      RequiredParam(method: "set_automation", key: "definition", code: -32602),
-      RequiredParam(method: "run_automation", key: "automationId", code: -32602),
-      RequiredParam(method: "pause_automation", key: "automationId", code: -32602),
-      RequiredParam(method: "pause_automation", key: "paused", code: -32602),
-      RequiredParam(method: "delete_automation", key: "automationId", code: -32602),
-      RequiredParam(method: "get_automation_trial", key: "trialId", code: -32602),
-      RequiredParam(method: "list_board_widgets", key: "workspaceId", code: -32602),
-      RequiredParam(method: "add_board_widget", key: "workspaceId", code: -32602),
-      RequiredParam(method: "add_board_widget", key: "kind", code: -32602),
-      RequiredParam(method: "remove_board_widget", key: "workspaceId", code: -32602),
-      RequiredParam(method: "remove_board_widget", key: "kind", code: -32602),
       RequiredParam(method: "harness_plugin_set", key: "plugin", code: -32602),
       RequiredParam(method: "harness_plugin_set", key: "enabled", code: -32602),
       RequiredParam(method: "harness_plugin_set", key: "scope", code: -32602),
@@ -277,9 +248,6 @@ extension ControlWireTests {
       "messageSource は AgentMessage.source へ畳まれる。-32602 ガードが無く欠落しても目に見えないため、"
         + "この経路以外にこの語を固定する手段が無い（#50 が名指しした穴）")
     XCTAssertEqual(reported?.reason, "other", "reason が名前どおり届く（セッションログの closed に載る語）")
-    XCTAssertEqual(
-      reported?.reporterGroup, ProcessGroup.terminalGroup(of: getpid()),
-      "報告者は params でなく接続の向こうのプロセス（ここではテスト自身）から辿る")
   }
 
   /// `spawn` の optional 4 件が名前どおり target へ届く（`select` 以外はガードが無い）。

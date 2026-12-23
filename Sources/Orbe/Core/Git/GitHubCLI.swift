@@ -191,45 +191,18 @@ final class GitHubCLI {
       })
   }
 
-  /// 1 回の問い合わせに載せる項目の上限。1 回を時間上限に収めるため。
-  static let itemsPerQuery = 50
-
-  /// 結び付いた項目の値を、番号で直接まとめて問い合わせる。`itemsPerQuery` ごとの問い合わせに分けて続けて
-  /// 出し、1 回ごとに、その回の ID と答えを `batch` へメインで渡す（答えが nil = その回の失敗）。問い合わせ先は
-  /// リポジトリ名で決まるので、作業ディレクトリはリポジトリに依らない。
-  func items(_ ids: [GitHubItemID], batch: @escaping ([GitHubItemID], GitHubItemsBatch?) -> Void) {
-    let ordered = ids.sorted { ($0.repo.value, $0.number) < ($1.repo.value, $1.number) }
-    let chunks = stride(from: 0, to: ordered.count, by: Self.itemsPerQuery).map {
-      Array(ordered[$0..<min($0 + Self.itemsPerQuery, ordered.count)])
-    }
-    guard !chunks.isEmpty else { return }
-    queue.async {
-      let gh = self.resolveGh()
-      for chunk in chunks {
-        let result = gh.flatMap { gh in
-          GitHubItemQuery.batch(
-            from: self.runSync(gh, GitHubItemQuery.arguments(chunk), cwd: NSHomeDirectory())
-              .stdout, ids: chunk)
-        }
-        DispatchQueue.main.async { batch(chunk, result) }
-      }
-    }
-  }
-
   /// 1 往復を同期で叩いてデコードする。`nil` = 取得失敗（非 0 終了・タイムアウト・デコード失敗）。
   /// ローカル変数だけを触るので、どのレーンから並行に呼んでも安全。
-  func fetchSync<T: Decodable>(_ gh: String, _ args: [String], cwd: String, call: Call = .read)
-    -> T?
-  {
-    try? decodeSync(gh, args, cwd: cwd, call: call).get()
+  func fetchSync<T: Decodable>(_ gh: String, _ args: [String], cwd: String) -> T? {
+    try? decodeSync(gh, args, cwd: cwd).get()
   }
 
   /// 1 往復を同期で叩いてデコードする。0 以外の終了・時間切れ・起動の失敗は分類した失敗、読めない答えは `.reason("")`
   /// （理由が空の「それ以外」）。
   func decodeSync<T: Decodable>(
-    _ gh: String, _ args: [String], cwd: String, call: Call = .read
+    _ gh: String, _ args: [String], cwd: String
   ) -> Result<T, GitHubFailure> {
-    let out = runSync(gh, args, cwd: cwd, call: call)
+    let out = runSync(gh, args, cwd: cwd)
     if let failure = out.failure { return .failure(failure) }
     guard let value = try? JSONDecoder().decode(T.self, from: out.stdout) else {
       return .failure(.reason(""))

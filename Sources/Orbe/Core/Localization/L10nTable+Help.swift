@@ -70,6 +70,10 @@ extension L10n {
       "作業とログをすべて開く・閉じる（ハーネス）", "Show or hide all steps and logs (Harness)"
     ),
     .helpShortcutHarnessInterrupt: ("会話を中断（ハーネス）", "Interrupt the conversation (Harness)"),
+    .helpShortcutHarnessStash: (
+      "入力中の文を Stash へ保存・一覧を開閉（ハーネス）",
+      "Save message to Stash or toggle the list (Harness)"
+    ),
     // 「⌘ を 2 回」はキー表記 ⌘⌘ が語るのでラベルからは落とす（トップ厳選の 1 行に収める）。
     .helpShortcutAttentionPalette: (
       "Attention パレット（要対応のタブ）", "Attention palette (tabs needing you)"

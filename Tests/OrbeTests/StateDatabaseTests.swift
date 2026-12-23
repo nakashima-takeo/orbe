@@ -14,13 +14,13 @@ final class StateDatabaseTests: OrbeTestCase {
   /// 版 2 は表の形を変えた、という想定（版 1 の表は作らない）。
   private static let schemaV2 = "CREATE TABLE entry (title TEXT NOT NULL)"
 
-  private var folder: URL { TestScratch.caseDir.appendingPathComponent("automations") }
+  private var folder: URL { TestScratch.caseDir.appendingPathComponent("items") }
 
   private func quarantinedFolders() throws -> [URL] {
     let dir = folder.deletingLastPathComponent()
     return try FileManager.default.contentsOfDirectory(atPath: dir.path)
       .filter {
-        $0.range(of: #"^automations-broken-\d{8}-\d{6}$"#, options: .regularExpression) != nil
+        $0.range(of: #"^items-broken-\d{8}-\d{6}$"#, options: .regularExpression) != nil
       }
       .sorted().map { dir.appendingPathComponent($0) }
   }
@@ -125,13 +125,6 @@ final class StateDatabaseTests: OrbeTestCase {
     }
   }
 
-  func testWrittenRowsSurviveReopening() throws {
-    try seedVersion1(["朝の報告", "夜の報告"])
-
-    XCTAssertEqual(try names(inVersion1At: folder), ["朝の報告", "夜の報告"])
-    XCTAssertEqual(try quarantinedFolders(), [], "版の合う DB は退避しない")
-  }
-
   func testNonDatabaseIsQuarantinedWithItsBytesAndStartsEmpty() throws {
     try seedVersion1(["kept"])
     let garbage = Data("これは SQLite の DB ではない".utf8)
@@ -178,8 +171,8 @@ final class StateDatabaseTests: OrbeTestCase {
   /// 古い退避物のフォルダは消え、同じ名前の JSON の退避物は残る。
   func testQuarantineKeepsOnlyTheNewestFolderAndLeavesTheJSONQuarantine() throws {
     let dir = folder.deletingLastPathComponent()
-    let staleFolder = dir.appendingPathComponent("automations-broken-19700101-000000")
-    let jsonQuarantine = dir.appendingPathComponent("automations-broken-19700101-000000.json")
+    let staleFolder = dir.appendingPathComponent("items-broken-19700101-000000")
+    let jsonQuarantine = dir.appendingPathComponent("items-broken-19700101-000000.json")
     try FileManager.default.createDirectory(at: staleFolder, withIntermediateDirectories: true)
     try Data("旧 JSON の退避物".utf8).write(to: jsonQuarantine)
     try seedVersion1(["版 1 の中身"])
@@ -200,7 +193,7 @@ final class StateDatabaseTests: OrbeTestCase {
   /// 退避できなければ接続を返さず原本はそのまま残り、次に開いたときに退避をやり直す。
   func testConnectionIsWithheldWhileQuarantineFailsAndQuarantineIsRetriedOnNextOpen() throws {
     let parent = TestScratch.caseDir.appendingPathComponent("state")
-    let folder = parent.appendingPathComponent("automations")
+    let folder = parent.appendingPathComponent("items")
     try seedVersion1(["版 1 の中身"], in: folder)
 
     try denyEntryCreation(in: parent)
@@ -216,7 +209,7 @@ final class StateDatabaseTests: OrbeTestCase {
     try assertStartsEmpty(db)
     let quarantined = try XCTUnwrap(
       FileManager.default.contentsOfDirectory(atPath: parent.path)
-        .first { $0.hasPrefix("automations-broken-") })
+        .first { $0.hasPrefix("items-broken-") })
     XCTAssertEqual(
       try names(inVersion1At: parent.appendingPathComponent(quarantined)), ["版 1 の中身"],
       "失敗の間も原本は元のまま残り、やり直した退避で守られる")

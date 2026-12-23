@@ -106,7 +106,7 @@ private func tabNew(_ rest: [String]) -> Never {
     exit(0)
   }
   var args = rest
-  let dir = takeOption(&args, "--dir", requires: "a <path> value")
+  let dir = takeDirectory(&args)
   let cmd = takeOption(&args, "--cmd", requires: "a value")
   let workspaceId = takeWorkspaceId(&args)
   rejectLeftovers(args, positionals: 0)

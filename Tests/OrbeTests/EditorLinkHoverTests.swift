@@ -381,6 +381,7 @@ private extension EditorBody {
   var view: NSView? {
     switch self {
     case .document(let shown): shown.view
+    case .rendered(let shown): shown.view
     case .diff(let list): list.stack.view
     case .pullRequestNotice, .empty: nil
     }

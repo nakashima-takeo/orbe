@@ -212,7 +212,8 @@ extension MetalTextView {
   /// 変換中はまず IME へ渡す（IME が使わなければ、クリックの入口が変換を確定する）。面の並びの上の押下は、どこを押しても
   /// 並びの受け手へ利用者の操作として知らせる。俯瞰の上の押下は俯瞰が受ける
   /// （テキストの選択・ドラッグ＆ドロップは始まらない）。面の並びの見出し・絵だけの区画・境・つまみの上の押下は並びが受け、
-  /// 離すまでの出来事も並びが受ける。区画の中身の面へは、面の座標の点で渡す。焦点を取らない所（→ `takesNoFocus(at:)`）の
+  /// 離すまでの出来事も並びが受ける。区画の中身の面へは、面の座標の点で渡す。メニューの無い所の ⌃クリックもここへ届くので、
+  /// ⌃ を押した押下ではキーの行き先を移さない。焦点を取らない所（→ `takesNoFocus(at:)`）の
   /// 押下は、窓からは焦点を取らない子 `FocuslessHitView` を経て届く。
   override func mouseDown(with event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
@@ -249,7 +250,7 @@ extension MetalTextView {
       if !isLinkPress(target: target, localPoint: localPoint, event: event, on: surface) {
         clearHoveredLink()
       }
-      place?.press(surface, target)
+      if !event.modifierFlags.contains(.control) { place?.press(surface, target) }
       pointer.mouseDown(event, in: self, target: target)
     }
   }

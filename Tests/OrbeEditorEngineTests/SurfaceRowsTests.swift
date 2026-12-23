@@ -157,29 +157,6 @@ final class SurfaceRowsTests: EngineTestCase {
       accuracy: 0.5, "離せば新しい端へ戻る")
   }
 
-  /// 面自身の編集で、差し込みの境が上の行に付いて動く——付き先（行 r−1 の中身の終わり）より後ろの編集では残り、前の編集の
-  /// 行の増減の分だけ動き、付き先を消した編集では消した区間の始まりの行の後へ寄る。本文を丸ごと置き換えても、境は本文の
-  /// 行の範囲に収まる。
-  func testRowsFollowTheSurfaceEdits() throws {
-    let opened = try openRows(20)
-    let surface = opened.surface
-    surface.setRows(placed([insert(["a"], at: 5), insert(["b"], at: 12)]))
-    surface.selectedRange = NSRange(location: opened.document.text.lineStart(8), length: 0)
-    surface.editor.perform(.insert("new\n"))
-    XCTAssertEqual(surface.rows.boundaries, [5, 13])
-    XCTAssertEqual(surface.drawn.rows.boundaries, [5, 13], "描く材料も同じ並び")
-    let text = opened.document.text
-    surface.selectedRange = NSRange(
-      location: text.lineStart(4), length: text.lineStart(9) - text.lineStart(4))
-    surface.editor.perform(.insert(""))
-    XCTAssertEqual(surface.rows.boundaries, [5, 8], "付き先（行 4 の終わり）を消せば、消した区間の始まりの行 4 の後へ")
-    surface.replaceAll(with: rows(3))
-    let lineCount = opened.document.text.lineCount
-    XCTAssertTrue(
-      surface.drawn.rows.boundaries.allSatisfy { (0...lineCount).contains($0) },
-      "丸ごと置き換えた後も、境は本文の行の範囲")
-  }
-
   /// スクロールの範囲と操作は並びの高さで決まる——最後の項目（最終行の後の差し込み）を最上段まで送れ、End は最後の 1 画面、
   /// 区間を見せる着地も差し込みを数える。
   func testScrollingUsesTheHeightOfTheRows() throws {

@@ -6,12 +6,11 @@ import XCTest
 
 /// エージェントのカスタム起動コマンドに対する `WindowController` 各経路の結合検証。
 /// 制御 API（`list_agents` / `config_list` / `config_set` / `resume_agent`）・休眠タブ起床時の最新 WS 設定解決・
-/// `start_task`・解けた待ちの ⌘↵（`continuationBlock` / `continueWait`）・worktree パレット
-/// のすべてで、PATH 未検出でも対象 workspace の実効カスタム起動コマンドが効き、別 workspace と混線しないことを固定する。
+/// worktree パレットのすべてで、PATH 未検出でも対象 workspace の実効カスタム起動コマンドが効き、別 workspace と混線しないことを固定する。
 ///
 /// 壊れると何が起きるか: アクティブ WS と別 WS のカスタム設定が混線する、休眠タブ起床時に古い設定や素シェルで起きる、
 /// `resume_agent` が別 WS の既存ライブタブを返せず失敗したり別 WS の `launchCommand` を返す、
-/// PATH 未検出のカスタム設定エージェントで `start_task` や「続きから」や worktree パレットが失敗する。
+/// PATH 未検出のカスタム設定エージェントで worktree パレットが失敗する。
 ///
 /// 重要: 実 NSWindow に SurfaceView を接続するため libghostty ランタイムを起動する（GhosttyKit 必須）。
 final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
@@ -37,19 +36,6 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     try JSONEncoder().encode(file).write(to: workspacesFile())
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
     return WindowController()
-  }
-
-  private func startTask(_ wc: WindowController, _ request: TaskStartRequest) -> Result<
-    [String: Any], ControlError
-  > {
-    var outcome: Result<Any, ControlError>?
-    wc.controlStartTask(request) { outcome = $0 }
-    XCTAssertTrue(waitUntil(20) { outcome != nil }, "start_task が答えない")
-    switch outcome {
-    case .success(let value)?: return .success(value as? [String: Any] ?? [:])
-    case .failure(let error)?: return .failure(error)
-    case nil: return .failure(ControlError(code: 0, message: "no answer"))
-    }
   }
 
   /// `list_agents` / `config_list` / `config_set` が対象 WS の実効カスタム起動コマンドを解決し、
@@ -197,6 +183,10 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
       ])
     let dormant = try XCTUnwrap(wc.workspaces[1].tabs.first)
     XCTAssertTrue(dormant.terminalBody!.isDormant, "前提: 背景 WS B の復元タブは休眠中")
+    XCTAssertNil(
+      wc.agentLauncher.resumeSpawn(
+        for: AgentSession(command: "claude", sessionId: "s-dormant"), customCommand: nil),
+      "カスタム起動コマンドが無く PATH でも見つからない CLI は再開できない（素のシェルで開く）")
 
     // 起床直前に WS B のカスタム起動コマンドを設定する。
     _ = try wc.controlConfigSet(
@@ -210,67 +200,6 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     XCTAssertTrue(
       command.contains("WSB_LATE=1 my-claude \"$@\"") && command.contains("--resume s-dormant"),
       "起床時点の所属 WS B の最新設定で再開し、WS A の設定とは混線しない: \(command)")
-  }
-
-  /// PATH 未検出でも対象 WS にカスタム起動コマンドがあれば、`start_task` と
-  /// 解けた待ちの「続きから」（`continuationBlock` / `continueWait`）がどちらも成功し、
-  /// 別 WS にしか設定が無い場合は `.agentMissing` で弾かれる。
-  func testStartTaskAndWaitContinueUseTargetWorkspaceCustomLaunchCommand() throws {
-    var wsBOverride = SettingsLayer()
-    wsBOverride[SettingKeys.agentCommandCodex] = "WSB_TASK=1 my-codex --no-daemon"
-    let wc = try launch(wsBOverride: wsBOverride)
-    let homeId = try XCTUnwrap(wc.store.homeWorkspaceId)
-    _ = try wc.controlConfigSet(
-      key: "agent-command-codex", value: "HOME_TASK=1 my-codex --no-daemon",
-      scope: "workspace", workspaceId: homeId
-    ).get()
-
-    let task = try wc.taskStore.add(TaskDraft(title: "カスタム起動タスク", workspace: homeId))
-    let started = try startTask(wc, TaskStartRequest(taskId: task.id, prompt: "頼み")).get()
-    let agentDict = try XCTUnwrap(started["agent"] as? [String: Any])
-    XCTAssertEqual(agentDict["command"] as? String, "codex")
-    XCTAssertTrue(agentDict["path"] is NSNull)
-    XCTAssertEqual(agentDict["launchCommand"] as? String, "HOME_TASK=1 my-codex --no-daemon")
-    let startedTab = try XCTUnwrap(wc.controlResolveTab(try XCTUnwrap(started["tabId"] as? Int)))
-    XCTAssertTrue(
-      (startedTab.surface!.initialCommand ?? "").contains(
-        "HOME_TASK=1 my-codex --no-daemon \"$@\""),
-      "start_task が対象 WS のカスタム起動コマンドでタブを開く")
-
-    // 解けた待ち: 再開先 WS A には設定が無いので .agentMissing、WS B には設定があるので再開成功。
-    let dir = TestScratch.caseDir.appendingPathComponent("wait-dir", isDirectory: true)
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    func makeResolvedTask(workspace: UUID, session: String) throws -> Int {
-      var draft = TaskDraft(title: "待ち \(session)", workspace: workspace)
-      draft.waitingReason = "確認待ち"
-      let added = try wc.taskStore.addWaiting(
-        draft,
-        WaitConditionRequest(
-          description: "ready", command: "exit 0", everyMinutes: 10,
-          deadline: Date().addingTimeInterval(3600), directory: dir.path,
-          conversation: WaitConversation(command: "codex", sessionId: session, workspace: workspace)
-        ))
-      let now = Date()
-      wc.taskStore.recordCheck(
-        added.id, condition: try XCTUnwrap(added.waiting?.condition?.id),
-        BackgroundRunResult(
-          commandLine: "exit 0", startedAt: now, endedAt: now, ending: .exited(0),
-          output: .command(stdout: .init(data: Data("ok".utf8)), stderr: .init())))
-      return added.id
-    }
-
-    let missingId = try makeResolvedTask(workspace: wsAId, session: "s-miss")
-    XCTAssertEqual(
-      wc.continuationBlock(taskId: missingId), .agentMissing,
-      "別 WS に設定があっても再開先 WS A に無ければ .agentMissing")
-
-    let okId = try makeResolvedTask(workspace: wsBId, session: "s-ok")
-    XCTAssertNil(wc.continuationBlock(taskId: okId), "再開先 WS B にカスタム設定があれば再開可能")
-    XCTAssertNil(wc.continueWait(taskId: okId))
-    let resumedTab = try XCTUnwrap(wc.workspaces[1].tabs.last)
-    XCTAssertTrue(
-      (resumedTab.surface!.initialCommand ?? "").contains("WSB_TASK=1 my-codex --no-daemon \"$@\""),
-      "continueWait が再開先 WS B のカスタム起動コマンドで再開する")
   }
 
   /// worktree パレットの起動先（agent と shell の選択肢）は、パレットを開いた時点でアクティブな WS の実効カスタム起動

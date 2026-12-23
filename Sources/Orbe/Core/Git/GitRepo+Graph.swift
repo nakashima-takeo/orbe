@@ -261,19 +261,12 @@ extension GitRepo {
     return stride(from: 0, to: fields.count - 4, by: 5).map {
       LoggedCommit(
         oid: String(bytes: fields[$0], encoding: .utf8) ?? "",
-        author: lossyUTF8(fields[$0 + 1]),
+        author: GitRunner.lossyUTF8(fields[$0 + 1]),
         authoredAt: String(bytes: fields[$0 + 2], encoding: .utf8)
           .flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:)),
         isMerge: fields[$0 + 3].split(separator: 0x20).count >= 2,
-        subject: lossyUTF8(fields[$0 + 4]))
+        subject: GitRunner.lossyUTF8(fields[$0 + 4]))
     }
-  }
-
-  /// 不正なバイトを U+FFFD へ落として読む。encoding ヘッダの無い非 UTF-8 の題・著者（古い git・他の VCS から取り込んだ
-  /// 履歴）は `--encoding=UTF-8` でも変換されずに出るので、厳密に読むと空になる。
-  static func lossyUTF8(_ bytes: Data) -> String {
-    // swiftlint:disable:next optional_data_string_conversion
-    String(decoding: bytes, as: UTF8.self)
   }
 
   /// コミット → それを指すローカル / remote 追跡ブランチの名前。symref（`origin/HEAD`）は除く。
@@ -316,6 +309,18 @@ extension GitRepo {
         if fields.count == 2 { refs[String(fields[0])] = String(fields[1]) }
       }
       completion(refs)
+    }
+  }
+
+  /// コミット `oid` に届く remote 追跡 ref の名前（`refs/remotes/` を含む）。読めなければ nil。
+  func remoteTrackingRefs(
+    containing oid: String, completion: @escaping ([String]?) -> Void
+  ) {
+    runner.run(
+      ["for-each-ref", "--contains", oid, "--format=%(refname)", "refs/remotes"], cwd: root
+    ) { output in
+      completion(
+        output.isSuccess ? output.stdoutText.split(separator: "\n").map(String.init) : nil)
     }
   }
 

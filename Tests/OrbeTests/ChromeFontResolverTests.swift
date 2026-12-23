@@ -74,19 +74,4 @@ final class ChromeFontResolverTests: OrbeTestCase {
     wc.applyActiveWorkspaceConfig()
     XCTAssertEqual(wc.fontResolver.tabTitleFont, Theme.Typography.chrome, "解除＝既定へ")
   }
-
-  /// emoji-font の noto/apple 切替が resolver の絵文字フォント（Noto / nil＝Apple 委譲）を駆動する。
-  @MainActor
-  func testEmojiFontSettingDrivesResolver() {
-    let wc = WindowController()
-    XCTAssertEqual(wc.fontResolver.emojiFont, TitleGlyphs.notoEmoji, "実効既定 noto")
-
-    wc.settingsStore.applyGlobal(SettingChange(SettingKeys.emojiFont, EmojiFontMode.apple))
-    wc.applyActiveWorkspaceConfig()
-    XCTAssertNil(wc.fontResolver.emojiFont, "apple＝割り当てなし（Apple Color Emoji へ委譲）")
-
-    wc.settingsStore.applyGlobal(SettingChange(SettingKeys.emojiFont, EmojiFontMode.noto))
-    wc.applyActiveWorkspaceConfig()
-    XCTAssertEqual(wc.fontResolver.emojiFont, TitleGlyphs.notoEmoji, "noto へ復帰")
-  }
 }

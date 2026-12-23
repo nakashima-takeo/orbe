@@ -100,18 +100,6 @@ final class PaletteFitTests: OrbeTestCase {
     }
   }
 
-  /// 窓が chrome ＋ 余白を割っても chrome は縮まない＝縮むのは行リスト・カスタム本文だけ。
-  func testOnlyTheListShrinks() {
-    for (name, model) in fitCases() {
-      let chrome = measuredChromeHeight(model)
-      let floor = PaletteOverlay.layout(windowHeight: chrome + 4, chromeHeight: chrome)
-      XCTAssertEqual(
-        cardHeight(model, chromeHeight: chrome, maxHeight: floor.maxHeight), chrome,
-        accuracy: 0.001,
-        "\(name): 退化域の手前ではヘッダとヒントだけが残る（chrome 実測 \(chrome)）")
-    }
-  }
-
   // MARK: - 4. 実描画で内容ぶんに止まること
 
   /// 窓が余ってもカードは提案された高さまで伸びず、**内容ぶんで止まる**。

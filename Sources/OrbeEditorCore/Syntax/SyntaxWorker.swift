@@ -42,6 +42,8 @@ actor SyntaxWorker {
   /// 編集を当てて根を差分で解析した回数（計測が読む）。
   private let parses = OSAllocatedUnfairLock(initialState: 0)
   private let quietDelay: DispatchTimeInterval
+  /// 持ち主が付けた番号。結果に添え、起こし直した後に届いた前の裏の仕事の結果を見分けさせる。
+  private let generation: Int
   private let layers: SyntaxLayers
   private var text: TextRope
   private var version: Int
@@ -58,10 +60,11 @@ actor SyntaxWorker {
   private var parsed = false
 
   init(
-    text: TextRope, version: Int, rules: GrammarRules, registry: LanguageRegistry,
-    inbox: AnalysisInbox, quietDelay: DispatchTimeInterval = SyntaxWorker.quietDelay
+    text: TextRope, version: Int, generation: Int, rules: GrammarRules,
+    registry: LanguageRegistry, inbox: AnalysisInbox, quietDelay: DispatchTimeInterval
   ) {
     self.quietDelay = quietDelay
+    self.generation = generation
     layers = SyntaxLayers(rules: rules, registry: registry, cancellation: cancellation)
     self.text = text
     self.version = version
@@ -226,8 +229,8 @@ actor SyntaxWorker {
   /// 依頼でも、文書が追いついたと分かるように）。
   private func deposit(visibleReady: Bool) {
     let outcome = SyntaxOutcome(
-      version: version, roles: roles, changed: changed, visibleRequest: shownRequest,
-      visibleReady: visibleReady, complete: stale.isEmpty)
+      generation: generation, version: version, roles: roles, changed: changed,
+      visibleRequest: shownRequest, visibleReady: visibleReady, complete: stale.isEmpty)
     changed = IndexSet()
     deposited = version
     depositedRequest = shownRequest
@@ -254,6 +257,8 @@ actor SyntaxWorker {
 
 /// 構文の裏の仕事の 1 区切りの結果。
 struct SyntaxOutcome: Sendable {
+  /// 結果を作った裏の仕事の番号。
+  let generation: Int
   let version: Int
   let roles: RoleRuns
   /// 前の区切りから役割が変わった字（`version` の本文の上）。
@@ -272,4 +277,9 @@ struct SyntaxProgress {
   let visibleRequest: Int
   let visibleReady: Bool
   let complete: Bool
+
+  /// 版 `version` の本文で裏の仕事を起こした時点。
+  static func initial(version: Int) -> SyntaxProgress {
+    SyntaxProgress(version: version, visibleRequest: 0, visibleReady: false, complete: false)
+  }
 }

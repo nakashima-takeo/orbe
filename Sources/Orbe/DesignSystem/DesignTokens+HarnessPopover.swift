@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// ハーネスのカード直結ポップオーバー 4 種・常時 Usage フッター帯・親 CLI 切替の境界線のトークン。
+/// ハーネスのカード直結ポップオーバー・常時 Usage フッター帯・親 CLI 切替の境界線のトークン。
 extension Theme.Color {
   /// Usage のバー（ミニバー・詳細バー）の溝と、通常時の塗り。
   static let harnessUsageBarTrack = harnessPopoverDyn(
@@ -68,7 +68,7 @@ extension Theme.Typography {
 }
 
 extension Theme.Layout {
-  /// 4 種ポップオーバーの共通幾何（角丸・幅・カードとの間隔・内側クランプ・窓端の余白・一覧上限）。
+  /// ポップオーバーの共通幾何（角丸・幅・カードとの間隔・内側クランプ・窓端の余白・一覧上限）。
   static let harnessPopoverRadius: CGFloat = 11
   static let harnessPopoverModelWidth: CGFloat = 356
   static let harnessPopoverApprovalWidth: CGFloat = 278

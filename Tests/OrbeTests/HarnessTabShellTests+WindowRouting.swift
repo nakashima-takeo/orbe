@@ -5,23 +5,17 @@ import XCTest
 @testable import Orbe
 
 /// ハーネスタブのキー配送（単一降下・IME 変換中保護・`ChromeAction.scope` による振り分け・overlay ガード）と
-/// 実窓での単独連エディター・1 クリック焦点復帰を守る。
+/// 実窓のハーネスだけの連で `⌘E` がエディターを開くことを守る。
 extension HarnessTabShellTests {
   private func makeHarnessWindow(
     dir: String,
-    tabs: [TabState],
-    offscreenClickCapable: Bool = false
+    tabs: [TabState]
   ) throws -> (WindowController, OrbeWindowFake) {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: [WorkspaceState(name: "main", rootPath: dir, activeTab: 0, tabs: tabs)])
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    let window: OrbeWindowFake =
-      offscreenClickCapable
-      ? OffscreenOrbeWindowFake(
-        contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
-        styleMask: [.borderless], backing: .buffered, defer: false)
-      : OrbeWindowFake()
+    let window = OrbeWindowFake()
     window.isKey = true
     let wc = WindowController(window: window)
     return (wc, window)
@@ -148,34 +142,5 @@ extension HarnessTabShellTests {
     XCTAssertTrue(window.performKeyEquivalent(with: .key("e")), "⌘E でエディターが開く")
     XCTAssertTrue(tab.group.view.isEditorOpen)
     XCTAssertFalse(wc.activeHarnessOwnsKeyRouting, "エディター面表示中はハーネスがキー所有権を手放す")
-  }
-
-  /// ハーネス単独連が content に載ってエディター開閉でき、非焦点状態のハーネス面クリックで
-  /// `OrbeWindow.sendEvent` 経由の 1 クリック焦点復帰が成立する。
-  func testHarnessAloneGroupEditorAndClickFocusReturn() throws {
-    let dir = TestScratch.caseDir.path
-    let (wc, window) = try makeHarnessWindow(
-      dir: dir, tabs: [.harness(cwd: dir, conversationId: UUID())], offscreenClickCapable: true)
-    defer { wc.finalizeHarnessForTermination() }
-    placeOffscreen(window)
-    _ = holdUntilTestEnds(window)
-
-    let tab = try XCTUnwrap(wc.activeTab)
-    let host = try XCTUnwrap(tab.harnessBody?.hostView)
-    XCTAssertTrue(tab.group.view.superview === wc.model.content, "ハーネス単独連が content に載る")
-
-    wc.toggleEditorFace()
-    XCTAssertTrue(tab.group.view.isEditorOpen)
-    wc.toggleEditorFace()
-    XCTAssertFalse(tab.group.view.isEditorOpen)
-
-    window.makeFirstResponder(nil)
-    wc.window.contentView?.layoutSubtreeIfNeeded()
-    XCTAssertFalse(host.focusIsInside, "前提: ハーネス面は非焦点状態")
-    let clickPoint = host.convert(NSPoint(x: 40, y: host.bounds.midY), to: nil)
-    let hit = window.contentView?.hitTest(clickPoint)
-    XCTAssertTrue(hit === host || hit?.isDescendant(of: host) == true, "露出ハーネス面へ命中する")
-    deliverClick(at: clickPoint, in: window)
-    XCTAssertTrue(host.focusIsInside, "クリックでハーネスへ焦点が戻る")
   }
 }

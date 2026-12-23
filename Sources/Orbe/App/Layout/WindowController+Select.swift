@@ -1,6 +1,6 @@
 import AppKit
 
-/// アクティブ workspace の選択（ボード・タブ・空）を選ぶ命令と巡回、今の状態を画面へ反映する描画、選んでいるものへのフォーカスの戻し。
+/// アクティブ workspace の選択（タブ・空）を選ぶ命令と巡回、今の状態を画面へ反映する描画、選んでいるものへのフォーカスの戻し。
 extension WindowController {
   func nextTab() {
     guard let selection = store.nextSelection() else { return }
@@ -17,8 +17,8 @@ extension WindowController {
     select(.tab(current.tabs[index]))
   }
 
-  /// アクティブ workspace の選択を選ぶ（クリック・巡回・新しいタブ・閉じたエージェントを戻す・ボード）。エディターを閉じて
-  /// 描く——タブは端末で出る。
+  /// アクティブ workspace の選択を選ぶ（クリック・巡回・新しいタブ・閉じたエージェントを戻す・端末に参照を入力）。
+  /// エディターを閉じて描く——タブは端末で出る。
   func select(_ selection: Workspace.Selection) {
     select(selection, inWorkspaceAt: activeWorkspace)
   }
@@ -46,7 +46,8 @@ extension WindowController {
   /// タブの連の器へ見せ方を動きつきで写す（同じタブのまま開閉が変わる命令だけが渡す）。選んでいるタブを即時に materialize
   /// してから content を照合し（`reconcileContent`。見せるものは照合が状態から導く）、フォーカスを見せているものへ戻す。
   /// 未 materialize の隠れタブは後続 tick へ分割して materialize する（surface 誕生を 1 turn で N 個積まない）。選択を記録し直さない
-  /// ので、選択を動かさない経路（タブの閉鎖の後・workspace のアクティブ化・選ばずに足したタブ）はこれだけを呼ぶ。
+  /// ので、選ぶ命令を通らずに見せるものが替わった経路（選んでいたタブの閉鎖の後・workspace のアクティブ化・空の workspace に
+  /// 選ばずにタブを足した後）はこれだけを呼ぶ。選択も見せ方も替わらない経路（選んでいないタブの閉鎖）は呼ばない。
   func renderSelection(animated: Bool = false) {
     let ws = current
     if let shown = editorShownTab, shown !== ws.selectedTab { editorShownTab = nil }
@@ -61,25 +62,13 @@ extension WindowController {
     dismissHarnessPalettesIfDetached()
     if let tab = ws.selectedTab { store.recordMaterialization(of: tab, in: ws) }
     reconcileContent()
-    if store.hasBoard(ws) { projectBoardWidgets() }
-    // overlay 表示中は入力を奪わない（フォーカス復帰は dismiss 側が担う）。
-    if model.overlay == .none {
-      focusSelection()
-    } else {
-      syncActiveHarnessFocus(firstResponder: nil)
-      syncExposedHarnessConfirmGuard()
-    }
+    focusSelection()
     consumeVisibleTabDone()
     refreshChrome()
     scheduleHiddenMounts(for: ws)
     if case .tab(let tab) = presentation, tab.harnessBody != nil {
       MainActor.assumeIsolated { harnessUsageStore.refreshIfStale() }
     }
-  }
-
-  /// 前面の workspace のボードのウィジェットの並びをボードへ反映する唯一の入口（`renderSelection` と、ウィジェットの操作の後）。
-  func projectBoardWidgets() {
-    board.show(store.boardWidgets(of: current) ?? [])
   }
 
   /// タブ 1 枚を materialize し（休眠チケットの消費と起動指示の確定）、content を照合する。端末はそこで連の器へ差さり、
@@ -101,13 +90,15 @@ extension WindowController {
     }
   }
 
-  /// 見せているものへフォーカスを戻す。
+  /// 見せているものへフォーカスを戻す。前面に overlay がある間は動かさない——キー入力の受け手は overlay で、閉じる側が
+  /// overlay を下ろした後にここを呼び直す。
   func focusSelection() {
-    switch presentation {
-    case .tab(let tab): tab.focus(in: window)
-    case .editor(let tab), .peek(let tab): tab.group.view.editor.focusEditor()
-    case .board: board.focus()
-    case .empty: window.makeFirstResponder(nil)
+    if model.overlay == .none {
+      switch presentation {
+      case .tab(let tab): tab.focus(in: window)
+      case .editor(let tab), .peek(let tab): tab.group.view.editor.focusEditor()
+      case .empty: window.makeFirstResponder(nil)
+      }
     }
     syncActiveHarnessFocus(firstResponder: window.firstResponder)
     syncExposedHarnessConfirmGuard()

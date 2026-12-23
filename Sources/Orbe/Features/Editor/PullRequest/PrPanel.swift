@@ -56,6 +56,8 @@ final class PrPanel {
   @ObservationIgnored var onFocusWillClose: () -> Void = {}
   /// 行の diff を開く。
   @ObservationIgnored var onOpenDiff: (EditorDiff.Key, ScmPanel.Opening) -> Void = { _, _ in }
+  /// 変更ファイルの行（根からの相対パス）の右クリックのメニュー（nil なら出さない）。
+  @ObservationIgnored var fileMenu: (String) -> NSMenu? = { _ in nil }
   /// 本体を概要にする（PR の diff を閉じる）。
   @ObservationIgnored var onShowOverview: () -> Void = {}
   /// 概要の未解決のスレッドの、今の diff に置ける行の「表示」を押した（面が、そのファイルの差分を開いてスレッドを見せる）。

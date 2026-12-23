@@ -6,7 +6,7 @@ struct LinkHoverDisplay: Equatable {
   enum Tone: Equatable { case primary, secondary, muted, unsafe }
 
   struct Run: Equatable {
-    let text: String
+    var text: String
     let tone: Tone
   }
 
@@ -110,8 +110,8 @@ enum LinkHoverFormatter {
   static func mergeRuns(_ units: [Unit]) -> [LinkHoverDisplay.Run] {
     var runs: [LinkHoverDisplay.Run] = []
     for unit in units {
-      if unit.tone != .unsafe, let last = runs.last, last.tone == unit.tone {
-        runs[runs.count - 1] = .init(text: last.text + unit.text, tone: last.tone)
+      if unit.tone != .unsafe, runs.last?.tone == unit.tone {
+        runs[runs.count - 1].text += unit.text
       } else {
         runs.append(.init(text: unit.text, tone: unit.tone))
       }

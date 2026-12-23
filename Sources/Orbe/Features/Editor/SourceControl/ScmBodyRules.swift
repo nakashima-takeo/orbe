@@ -1,4 +1,4 @@
-/// Changes の本体の決まり——区分の中身と、本体がいま出している表示だけから答える（状態を持たない）。絞り込みは入力にしない。
+/// Changes の本体の決まり——区分の中身・status の 1 ファイル・本体がいま出している表示だけから答える（状態を持たない）。絞り込みは入力にしない。
 enum ScmBodyRules {
   /// 既定の一覧——変更のあるファイルがあれば「すべての変更」、無ければ nil。
   static func defaultList(_ changes: ScmChanges) -> DiffListID? {
@@ -29,6 +29,13 @@ enum ScmBodyRules {
     let kind: EditorDiff.Kind =
       changes.file(in: .changes, path: key.path) != nil ? .workingTree : .staged
     return EditorDiff.Key(root: key.root, path: key.path, kind: kind)
+  }
+
+  /// status の 1 ファイル `entry` の個別の種類——作業ツリー側の変化か競合があれば作業ツリー diff、無ければステージ済み diff
+  /// （どちらも無ければ nil）。
+  static func singleKind(of entry: GitStatus.Entry) -> EditorDiff.Kind? {
+    if entry.isConflicted || entry.unstaged != nil { return .workingTree }
+    return entry.staged == nil ? nil : .staged
   }
 
   /// 区分を移ったファイルの追従の行き先——個別 `key` のファイルが、前の区分の中身では `key` の種類に当たる区分に在り、新しい

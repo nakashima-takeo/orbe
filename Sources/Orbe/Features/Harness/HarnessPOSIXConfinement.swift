@@ -22,7 +22,6 @@ enum HarnessPOSIXConfinement {
     case openFailed(errno: Int32)
     case fdOpenDirFailed(errno: Int32)
     case readFailed(errno: Int32)
-    case invalidLayout
     case invalidUTF8Entry
   }
 
@@ -61,20 +60,12 @@ enum HarnessPOSIXConfinement {
 
   /// 開かれた `DIR*` から次のエントリの生バイト名を読む。終端は `nil`、エラー時は `DirectoryListError` を投げる。
   static func nextDirectoryEntryBytes(_ dir: UnsafeMutablePointer<DIR>) throws -> [UInt8]? {
-    guard let nameOffset = MemoryLayout<dirent>.offset(of: \.d_name) else {
-      throw DirectoryListError.invalidLayout
-    }
     errno = 0
     guard let entry = readdir(dir) else {
       if errno != 0 { throw DirectoryListError.readFailed(errno: errno) }
       return nil
     }
-    let bounded = max(
-      0, min(Int(entry.pointee.d_namlen), Int(entry.pointee.d_reclen) - nameOffset))
-    let raw = UnsafeRawBufferPointer(
-      start: UnsafeRawPointer(entry).advanced(by: nameOffset), count: bounded)
-    let end = raw.firstIndex(of: 0) ?? bounded
-    return Array(raw[..<end])
+    return DirectoryEntry.nameBytes(entry)
   }
 
   static func isDotOrDotDot(_ bytes: [UInt8]) -> Bool {

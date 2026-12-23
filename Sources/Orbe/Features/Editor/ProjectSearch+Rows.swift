@@ -45,6 +45,14 @@ extension ProjectSearch {
       case .file(let path), .match(let path, _), .gap(let path, _): path
       }
     }
+
+    func moved(to path: String) -> Anchor {
+      switch self {
+      case .file: .file(path)
+      case .match(_, let position): .match(path, position)
+      case .gap(_, let position): .gap(path, position)
+      }
+    }
   }
 
   /// 平らな行を数え直す（まとまりの見出しの位置の表と行の数）。
@@ -92,6 +100,15 @@ extension ProjectSearch {
     return fileRowStarts[file] + 1 + match
   }
 
+  /// 引いてあった行 `row` の今の位置。一致は、まとまりの中の番号が変わっていても中身で引く。
+  func rowIndex(of row: Row) -> Int? {
+    guard case .match(let path, _, let match) = row else { return rowIndex(of: row.id) }
+    guard let file = results[path] else { return nil }
+    let index = lowerBound(.line(match.line, column: match.column.location), in: file)
+    guard index < file.count, file.matches[index] == match else { return nil }
+    return rowIndex(of: RowID(path: path, match: index))
+  }
+
   var isAnyExpanded: Bool { results.files.contains { !collapsed.contains($0.path) } }
 
   func toggleCollapse(_ path: String) {
@@ -101,7 +118,13 @@ extension ProjectSearch {
 
   /// ヘッダーの「すべて折りたたむ／すべて展開」。
   func toggleCollapseAll() {
-    collapsed = isAnyExpanded ? Set(results.files.map(\.path)) : []
+    if isAnyExpanded { return collapseAll() }
+    collapsed = []
+    indexRows()
+  }
+
+  func collapseAll() {
+    collapsed = Set(results.files.map(\.path))
     indexRows()
   }
 

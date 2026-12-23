@@ -12,22 +12,6 @@ extension WindowController {
         guard let self, let tab else { return }
         self.openHarnessAdapterSettings(focusing: kind, sourceTab: tab)
       },
-      onOpenModelPalette: { [weak self, weak tab] in
-        guard let self, let tab else { return }
-        self.showHarnessModelPalette(for: tab)
-      },
-      onOpenApprovalPolicyPalette: { [weak self, weak tab] in
-        guard let self, let tab else { return }
-        self.showHarnessApprovalPolicyPalette(for: tab)
-      },
-      onOpenSessionsPalette: { [weak self, weak tab] in
-        guard let self, let tab else { return }
-        self.showHarnessSessionsPalette(for: tab)
-      },
-      onOpenUsagePopover: { [weak self, weak tab] in
-        guard let self, let tab else { return }
-        self.showHarnessUsagePopover(for: tab)
-      },
       loadInputHistory: { [weak self] cwd in
         guard let self else { return [] }
         return MainActor.assumeIsolated {
@@ -60,16 +44,32 @@ extension WindowController {
       guard let self, let tab else { return }
       MainActor.assumeIsolated { self.openHarnessFile(request, cwd: cwd, from: tab) }
     }
+    bindPopoverActions(to: &actions, for: tab)
     bindFreshDraftActions(to: &actions, for: tab)
     return actions
+  }
+
+  /// カード直結ポップオーバーを開く操作。
+  private func bindPopoverActions(to actions: inout HarnessStreamActions, for tab: WorkspaceTab) {
+    func opening(_ show: @escaping (WindowController, WorkspaceTab) -> Void) -> () -> Void {
+      { [weak self, weak tab] in
+        guard let self, let tab else { return }
+        show(self, tab)
+      }
+    }
+    actions.onOpenModelPalette = opening { $0.showHarnessModelPalette(for: $1) }
+    actions.onOpenApprovalPolicyPalette = opening { $0.showHarnessApprovalPolicyPalette(for: $1) }
+    actions.onOpenSessionsPalette = opening { $0.showHarnessSessionsPalette(for: $1) }
+    actions.onOpenUsagePopover = opening { $0.showHarnessUsagePopover(for: $1) }
+    actions.onOpenStashPopover = opening { $0.showHarnessStashPopover(for: $1) }
   }
 
   /// 0 ターン目（ドラフト・初回接続中・初回失敗）の操作。
   private func bindFreshDraftActions(to actions: inout HarnessStreamActions, for tab: WorkspaceTab)
   {
-    actions.onSubmitFreshFirstInput = { [weak self, weak tab] raw in
+    actions.onSubmitFreshFirstInput = { [weak self, weak tab] input in
       guard let self, let tab else { return false }
-      return MainActor.assumeIsolated { self.submitFreshFirstInput(raw, for: tab) }
+      return MainActor.assumeIsolated { self.submitFreshFirstInput(input, for: tab) }
     }
     actions.onCancelFreshConnect = { [weak self, weak tab] in
       guard let self, let tab else { return }

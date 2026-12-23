@@ -5,7 +5,7 @@ import Foundation
 /// `WorktreeCleanClassifier` が純粋に行う。作業ツリーの汚れは別のレーン（`WorktreePaletteDataProvider+Status`）
 /// が測る。
 ///
-/// タブ占有・main worktree で inUse と判った行はプローブを省く（消せないと分かっている行に
+/// 占有・main worktree で inUse と判った行はプローブを省く（消せないと分かっている行に
 /// プロセスを割かない）。実体が無い（prunable）行は停止中の操作を問わない——失うものが
 /// 無いので、作業ツリー側の安全確認は自動的に満たす。
 struct WorktreeCleanProber {
@@ -23,11 +23,11 @@ struct WorktreeCleanProber {
 
   /// 実測を集めて path → 実測の辞書で返す。completion はメインで返る（`GitRunner` 契約）。
   func probe(
-    worktrees: [GitWorktree], tabs: [TabOccupancy],
+    worktrees: [GitWorktree], occupancies: [WorktreeOccupancy],
     completion: @escaping ([String: WorktreeCleanPostPruneProbe]) -> Void
   ) {
     let occupancy = WorktreeCleanClassifier.occupancies(
-      worktreePaths: worktrees.map(\.path), tabs: tabs)
+      worktreePaths: worktrees.map(\.path), from: occupancies)
     var probes: [String: WorktreeCleanPostPruneProbe] = [:]
     let group = DispatchGroup()
     for worktree in worktrees where !worktree.isMain && occupancy[worktree.path] == nil {

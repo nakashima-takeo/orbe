@@ -4,12 +4,10 @@ import XCTest
 
 @testable import Orbe
 
-/// `report_agent` の Attention 保持（stateChangedAt / 一過性イベント）の契約を固定する。
-/// stateChangedAt は **state の値が実際に変わったときだけ** 動き、waiting/done への実変化だけが
-/// transient を立てる。ここで測るのは打刻・clear での消去・done のフォーカス消費での保持・
-/// ②を立てるかどうかの判断・一覧への投影。文言がどの報告で確定するかは分割した拡張ファイル
-/// +Message が、再投影が配達されるか（②の取り下げ・split での追随）と②の滞留の尺は
-/// +Reprojection が測る。
+/// `report_agent` の報告が、メニューバー②（一過性イベント）・通知音・Attention の一覧へどう反映されるかと、②と一覧の行の
+/// クリックの行き先の契約を固定する。②を立てて音を鳴らすのは waiting / done への実変化だけで、見ているタブでは立てない。
+/// 文言と stateChangedAt がどの報告で決まるかは `TerminalTabTests` の `applyReport` の表が、再投影が配達されるか
+/// （②の取り下げ）と②の滞留の長さは分割した拡張ファイル +Reprojection が測る。
 ///
 /// 重要: WindowControllerControlTests と同様、実 NSWindow に SurfaceView を接続するため
 /// libghostty ランタイムを起動する（ヘッドレスな純ロジック検証ではない）。
@@ -43,8 +41,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
 
   /// 1 workspace 2 タブ（アクティブはタブ0＝見ているタブ）で `window` の上に起動し、
   /// タブ順に並べた各タブ（`tabs[i]` がタブ i）を返す。
-  /// 分割した拡張ファイルからも使うため internal。
-  func makeControllerAndTwoTabs(window: OrbeWindow = OrbeWindow()) throws -> (
+  private func makeControllerAndTwoTabs(window: OrbeWindow) throws -> (
     WindowController, [WorkspaceTab]
   ) {
     let tab = TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)
@@ -103,36 +100,6 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     return (wc, try XCTUnwrap(dormant.tabs.first))
   }
 
-  func testStateChangedAtMovesOnlyOnActualChange() throws {
-    let (wc, tab) = try makeControllerAndTab()
-
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
-    let first = try XCTUnwrap(tab.terminalBody!.agentReport?.stateChangedAt)
-
-    // 同値の連続報告（working→working）では動かない。
-    wc.controlReportAgent(
-      tab: tab,
-      report: AgentHookReport(
-        agent: "claude", state: "working", sessionId: nil,
-        message: AgentMessage(text: "m")))
-    XCTAssertEqual(
-      tab.terminalBody!.agentReport?.stateChangedAt, first, "同値報告で stateChangedAt は動かない")
-
-    // 実変化（working→waiting）で動く。
-    wc.controlReportAgent(
-      tab: tab,
-      report: AgentHookReport(
-        agent: "claude", state: "waiting", sessionId: nil,
-        message: AgentMessage(text: "q")))
-    let second = try XCTUnwrap(tab.terminalBody!.agentReport?.stateChangedAt)
-    XCTAssertNotEqual(second, first, "実変化で stateChangedAt が更新される")
-
-    // 実変化を挟んだ後の同値報告（waiting→waiting）でも動かない＝打刻が drift しない。
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "waiting"))
-    XCTAssertEqual(
-      tab.terminalBody!.agentReport?.stateChangedAt, second, "実変化後の同値報告でも stateChangedAt は動かない")
-  }
-
   /// waiting / done への実変化だけが一過性イベント（メニューバー②）を立て、通知音を鳴らす。
   func testTransientFiresOnlyOnWaitingOrDoneChange() throws {
     let (wc, tab) = try makeControllerAndTab()
@@ -148,9 +115,9 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "q")))
     let transient = try XCTUnwrap(wc.attentionStore.transient)
-    XCTAssertEqual(transient.row?.tabId, tab.id)
-    XCTAssertEqual(transient.row?.state, "waiting")
-    XCTAssertEqual(transient.row?.message, "q")
+    XCTAssertEqual(transient.row.tabId, tab.id)
+    XCTAssertEqual(transient.row.state, "waiting")
+    XCTAssertEqual(transient.row.message, "q")
 
     wc.attentionStore.transient = nil
     wc.controlReportAgent(
@@ -164,7 +131,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
-    XCTAssertEqual(wc.attentionStore.transient?.row?.state, "done")
+    XCTAssertEqual(wc.attentionStore.transient?.row.state, "done")
 
     wc.attentionStore.transient = nil
     wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
@@ -203,21 +170,8 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     XCTAssertTrue(sound.played.isEmpty, "見ているタブでは音も鳴らさない")
   }
 
-  /// 前面のままでも、見ていない別タブなら②は立つ。
-  func testTransientFiresForBackgroundTabWhileKey() throws {
-    let window = OrbeWindowFake()
-    let (wc, tabs) = try makeControllerAndTwoTabs(window: window)
-    window.isKey = true
-
-    wc.controlReportAgent(
-      tab: tabs[1],
-      report: AgentHookReport(
-        agent: "claude", state: "waiting", sessionId: nil,
-        message: AgentMessage(text: "q")))
-    XCTAssertEqual(wc.attentionStore.transient?.row?.tabId, tabs[1].id)
-  }
-
-  /// 抑制は「立てない」だけ。別の場所で起きた変化の既存ピルには触らない。
+  /// 抑制は「立てない」だけ。別の場所で起きた変化を示す既存のピルには触らない。見ていないタブの次の変化は、出ているピルを
+  /// 差し替える。
   func testSuppressionKeepsExistingTransient() throws {
     let window = OrbeWindowFake()
     let (wc, tabs) = try makeControllerAndTwoTabs(window: window)
@@ -228,29 +182,64 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "bg")))
-    XCTAssertEqual(wc.attentionStore.transient?.row?.tabId, tabs[1].id)
+    XCTAssertEqual(wc.attentionStore.transient?.row.tabId, tabs[1].id)
 
     wc.controlReportAgent(
       tab: tabs[0],
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "fg")))
-    XCTAssertEqual(wc.attentionStore.transient?.row?.tabId, tabs[1].id, "抑制は既存のピルを消さない")
-  }
+    XCTAssertEqual(wc.attentionStore.transient?.row.tabId, tabs[1].id, "抑制は既存のピルを消さない")
 
-  /// done のフォーカス消費（done→idle）は stateChangedAt / message を触らない。
-  func testConsumeDoneKeepsAttentionTimestamps() throws {
-    let (wc, tab) = try makeControllerAndTab()
     wc.controlReportAgent(
-      tab: tab,
+      tab: tabs[1],
       report: AgentHookReport(
         agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
-    // 非 nil で拾う——Optional のまま比べると、report が打刻しなくなった退行が nil == nil で
-    // 素通りして、このテストが名乗る契約が黙って検証されなくなる。
-    let at = try XCTUnwrap(tab.terminalBody!.agentReport?.stateChangedAt)
-    wc.current.tabs[0].consumeDoneState()
-    XCTAssertEqual(tab.agentState, "idle")
-    XCTAssertEqual(tab.terminalBody!.agentReport?.stateChangedAt, at)
-    XCTAssertEqual(tab.terminalBody!.agentReport?.message?.text, "d")
+    XCTAssertEqual(wc.attentionStore.transient?.row.state, "done", "入力待ちのピルが完了に替わる")
+  }
+
+  /// 知らせのピルのクリックと、ドロップダウンの行のクリックは、開いている画面を閉じてそのタブへ移る。外から閉じてはならない画面
+  /// ——応えるまで前面に居る画面（言語選択・オンボーディング・更新内容）と、走っている作業の結果を受け取る画面（clone 中の
+  /// 作成フォーム・worktree を作成中のパレット）——が出ている間は、画面を残し、タブへも移らない。
+  ///
+  /// 壊れると何が起きるか: 応える前に画面が閉じ、続けて打った esc・↵ が agent に届く。clone や worktree の作成の結果を
+  /// 受け取れず、フォルダだけが残る。閉じてよい画面が残ると、移った先のタブがキーを受けない。
+  func testClickingANoticeMovesToTheTabUnlessTheScreenMustStayOpen() throws {
+    let (wc, tabs) = try makeControllerAndTwoActivatedWorkspaces()
+    let shown = wc.current.id
+    let row = AttentionRow(
+      tabId: tabs[0].id, workspaceName: "origin", tabTitle: "tab", state: "waiting", message: nil,
+      stateChangedAt: Date())
+
+    let clickKeeps = { (screen: AppShellModel.Overlay) in
+      wc.focusAttentionRow(row)
+      XCTAssertEqual(wc.presentedOverlay, screen, "\(screen): 画面は開いたまま")
+      XCTAssertEqual(wc.current.id, shown, "\(screen): 別の workspace のタブへ移らない")
+    }
+
+    for modal in [AppShellModel.Overlay.languageSelect, .onboarding, .updateChanges] {
+      wc.model.overlay = modal
+      clickKeeps(modal)
+    }
+
+    wc.showWorkspaceCreate(name: nil)
+    let form = try XCTUnwrap(wc.model.workspaceCreate)
+    form.onClone = { _, _, _ in }  // 完了を呼ばない＝clone 中のまま
+    form.setSource(.clone)
+    form.setCloneURL("https://example.invalid/owner/repo.git")
+    form.submit()
+    XCTAssertTrue(form.isCloning, "前提: clone 中")
+    clickKeeps(.workspaceCreate)
+
+    wc.showWorktreePalette()
+    let palette = try XCTUnwrap(wc.model.worktreePalette)
+    palette.isPreparing = true
+    clickKeeps(.worktreePalette)
+
+    palette.isPreparing = false
+    wc.focusAttentionRow(row)
+    XCTAssertEqual(wc.presentedOverlay, .none, "作業が走っていなければ画面を閉じる")
+    XCTAssertTrue(wc.activeTab === tabs[0], "そのタブへ移る")
+    XCTAssertTrue(wc.window.firstResponder === tabs[0].surface, "そのタブの端末がフォーカスを受ける")
   }
 }

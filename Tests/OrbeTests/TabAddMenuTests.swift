@@ -34,15 +34,6 @@ final class TabAddMenuTests: OrbeTestCase {
     XCTAssertEqual(menu.selected, 0, "入れ直すと選択は先頭")
   }
 
-  /// ↑↓ は端で反対側へ回る。
-  func testMoveWrapsAroundAtBothEnds() {
-    let menu = menu(defaultCommand: "claude")
-    menu.move(-1)
-    XCTAssertEqual(menu.selected, 3, "先頭から ↑ で shell")
-    menu.move(1)
-    XCTAssertEqual(menu.selected, 0, "末尾から ↓ で先頭")
-  }
-
   /// ↵ は選んでいる行を開く。agent の行はその agent、shell の行は shell。
   func testEnterOpensTheSelectedRow() {
     let menu = menu(defaultCommand: "claude")

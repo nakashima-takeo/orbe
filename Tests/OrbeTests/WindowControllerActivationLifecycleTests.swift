@@ -122,9 +122,12 @@ final class WindowControllerActivationLifecycleTests: OrbeTestCase {
     XCTAssertEqual(try rollup().map(\.state), ["dormant"])
     XCTAssertEqual(try rollup().map(\.count), [2], "前提: 未消費の復元チケット 2 枚")
 
-    observeAfterAlreadyQueuedJobs {}
-    wc.flushChrome()
-    XCTAssertEqual(try rollup().map(\.count), [1], "1 枚起きた分だけ休眠件数が減る")
+    var countsAtFirstSentinel: [Int] = []
+    observeAfterAlreadyQueuedJobs {
+      wc.flushChrome()
+      countsAtFirstSentinel = (try? rollup().map(\.count)) ?? []
+    }
+    XCTAssertEqual(countsAtFirstSentinel, [1], "1 枚起きた分だけ休眠件数が減る")
 
     observeAfterAlreadyQueuedJobs {}
     wc.flushChrome()

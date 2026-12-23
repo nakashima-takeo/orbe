@@ -17,13 +17,14 @@ extension WindowController {
     /// 選んでエディターで見せる（⌘E）。
     case editor
     /// 選ばずに起こす（`wakeUnselected`）。人が見ている workspace とタブを変えずに、裏でタブを起こす経路
-    /// （`start_task`・`select: false` の `spawn`）が使う。
+    /// （`select: false` の `spawn`）が使う。
     case unselected
   }
 
   /// 新タブを 1 枚起こす唯一の経路。GUI（初回起動・⌘T・タブが無いときの ⌘E・エージェント起動・タブ追加メニュー・worktree パレット（キー・
-  /// タブ行の `worktree` ボタン）・workspace 作成）と制御 API（spawn / spawn_agent / resume_agent）が同じ本体を通る——起動の
-  /// され方が経路ごとに割れると、その差は「GUI からは動くが CLI からは動かない」という形で後から必ず出る。
+  /// タブ行の `worktree` ボタン）・エクスプローラーの右クリックのメニュー・workspace 作成）と制御 API（spawn / spawn_agent /
+  /// resume_agent）が同じ本体を通る——起動のされ方が経路ごとに割れると、その差は「GUI からは動くが CLI からは動かない」という
+  /// 形で後から必ず出る。
   ///
   /// `cwd` に nil を渡すと対象 workspace の基点（`baseDirectory(inWorkspaceAt:)`）で起こす。戻り値は、作ったタブの id と
   /// workspace の id で、workspaceIndex が範囲外ならタブを作らず nil。見せ方は `selection`。
@@ -39,23 +40,17 @@ extension WindowController {
     return place(tab, workspaceIndex: workspaceIndex, selection: selection)
   }
 
-  /// 会話を新しいタブで再開する（続きから・`resume_agent`）。休眠のタブとして足して `openTab` と同じ規則で
-  /// 起こすので、再開の組み立ては休眠のタブの起床（`makeTab` の resolver）の 1 か所を通る。開いた時点で会話のタブの
-  /// 索引に載る（続けて同じ会話を開こうとしても、このタブが見つかる）。`firstInput` は会話の最初の入力。
+  /// 会話を新しいタブで再開する（`resume_agent`）。休眠のタブとして足して `openTab` と同じ規則で起こすので、再開の
+  /// 組み立ては休眠のタブの起床（`makeTab` の resolver）の 1 か所を通る。
   @discardableResult
-  func openResumedTab(
-    _ session: AgentSession, workspaceIndex: Int, cwd: String?, firstInput: String? = nil
-  ) -> OpenedTab? {
+  func openResumedTab(_ session: AgentSession, workspaceIndex: Int, cwd: String?) -> OpenedTab? {
     guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex) else { return nil }
     let state = TabState(
       cwd: cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex), agent: session,
       explicitTitle: nil)
     let ws = workspaces[workspaceIndex]
     let tab = makeTab(from: state, group: group(for: state.cwd, in: ws), in: ws)
-    if let firstInput { tab.terminalBody?.addWakeInput(firstInput) }
-    let opened = place(tab, workspaceIndex: workspaceIndex, selection: .tab)
-    refreshAgentSessionTabs()
-    return opened
+    return place(tab, workspaceIndex: workspaceIndex, selection: .tab)
   }
 
   func place(_ tab: WorkspaceTab, workspaceIndex: Int, selection: NewTabSelection) -> OpenedTab {
@@ -79,7 +74,7 @@ extension WindowController {
   /// `place` が足したばかりのタブを、選ばずに起こす。
   /// 背景 workspace なら前面化せずに起こし、前面の workspace なら隠れタブとして mount する。
   /// 前面の workspace の選択がそのタブなら（空表示だった workspace に足したタブ）、隠すと「選んでいるタブが見えない」状態に
-  /// なるので、描いて見せる。ボードを持つ workspace は空にならないので、そのタブはボードの裏で起きる。
+  /// なるので、描いて見せる。
   private func wakeUnselected(_ tab: WorkspaceTab, inWorkspaceAt index: Int) {
     let ws = workspaces[index]
     guard index == activeWorkspace else { return wakeBackgroundTab(tab, in: ws) }
@@ -191,7 +186,7 @@ extension WindowController {
     applySetting(SettingChange(SettingKeys.defaultAgent, command), scope: scope)
   }
 
-  /// 指定 workspace の実効デフォルト外部 CLI エージェント（`spawn_agent` / `start_task` 専用）。
+  /// 指定 workspace の実効デフォルト外部 CLI エージェント（`spawn_agent` 専用）。
   func resolveDefaultAgent(in workspace: Workspace) -> ResolvedAgent? {
     let settings = settingsStore.effective(override: workspace.settingsOverride)
     let available = AgentCatalog.availableAgents(

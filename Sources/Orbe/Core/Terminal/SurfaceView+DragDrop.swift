@@ -24,28 +24,26 @@ extension SurfaceView {
     return true
   }
 
-  /// シェルに渡せるようパスをバックスラッシュエスケープする（ターミナルのライブバッファへ
-  /// `insertText` で挿入する用途。コマンド文字列をまるごとクォートする用途ではない）。
-  /// 文字集合は upstream Ghostty 本家 `Ghostty.Shell.escape`
+  /// シェルに渡せるようパスをバックスラッシュエスケープする（端末の入力の行へ入れる用途。コマンド文字列をまるごと
+  /// クォートする用途ではない）。文字集合は upstream Ghostty 本家 `Ghostty.Shell.escape`
   /// （ghostty の macos/Sources/Ghostty/Ghostty.Shell.swift）に合わせる。
   ///
-  /// ただし制御文字の除去だけは上流に上乗せしている。挿入先は pty へ生バイトを書くため、
-  /// 制御文字はバックスラッシュを前置しても中和されない——`\` が self-insert された後、
-  /// 続く生バイトを ZLE がそのままキー操作として解釈するため。改行を含む名前のファイル
-  /// （APFS 上で作れる）をドロップすると `^J` が accept-line になり、**ユーザーが Enter を
-  /// 押していないのに**次の行が実行される。タブも同様に補完起動として食われる。
-  /// エスケープでは対処できないので除去する。上流追随の際にこの 1 点を落とさないこと。
+  /// 上流と違う点は 2 つで、上流追随の際にも保つ。
+  /// - 書記素クラスタでなくスカラーで調べる。シェルはバイトで読むので、`;` の後に結合文字が続く名前も、`;` を
+  ///   エスケープしなければそこでコマンドが区切られる。
+  /// - 制御文字（一般カテゴリ Cc）を取り除く。`\` を前置しても、続く生バイトは行編集のキー操作として解釈される——改行を
+  ///   含む名前のファイル（APFS 上で作れる）では Enter を押していないのに行が実行され、タブ文字では補完が起動する。書式文字（Cf）は
+  ///   絵文字をつなぐ文字などで、除くと実在するファイルを指せなくなるので残す。
   static func escapeShellPath(_ path: String) -> String {
-    let escapeCharacters: Set<Character> = [
+    let escapeScalars: Set<Unicode.Scalar> = [
       "\\", " ", "(", ")", "[", "]", "{", "}", "<", ">", "\"", "'", "`", "!", "#", "$", "&", ";",
       "|", "*", "?",
     ]
-    var result = ""
-    for ch in path {
-      if ch.unicodeScalars.allSatisfy({ CharacterSet.controlCharacters.contains($0) }) { continue }
-      if escapeCharacters.contains(ch) { result.append("\\") }
-      result.append(ch)
+    var result = String.UnicodeScalarView()
+    for scalar in path.unicodeScalars where scalar.properties.generalCategory != .control {
+      if escapeScalars.contains(scalar) { result.append("\\") }
+      result.append(scalar)
     }
-    return result
+    return String(result)
   }
 }

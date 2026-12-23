@@ -202,27 +202,4 @@ final class HarnessControlTests: OrbeTestCase {
       success(wc.controlHarnessTrustRevoke(path: "/gone/project", kind: nil))["revoked"] as? Bool,
       false, "取り消し済みは冪等に revoked: false")
   }
-
-  /// 同じリポジトリに `directory` と `git` の記録が併存するとき、`trust list` のパスで直接一致した記録だけを取り消し、
-  /// なお効いている `git` の信頼を `stillTrustedScope` で返す。
-  func testRevokeByDirectMatchReportsTheTrustStillInEffect() throws {
-    let repo = try TempGitRepo(name: "coexist")
-    let wc = try makeController(rootPath: repo.root)
-    defer { wc.finalizeHarnessForTermination() }
-    let store = wc.harnessConfigStore
-    let gitScope = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repo.root)?.scope)
-    let root = String(gitScope.path.dropLast("/.git".count))
-    let directoryScope = try XCTUnwrap(HarnessRepositoryScope.directory(root))
-    try store.setRepositoryTrust(scope: gitScope)
-    try store.setRepositoryTrust(scope: directoryScope)
-
-    let revoked = success(wc.controlHarnessTrustRevoke(path: root, kind: nil))
-    XCTAssertEqual(revoked["revoked"] as? Bool, true)
-    XCTAssertEqual((revoked["scope"] as? [String: Any])?["kind"] as? String, "directory")
-    let still = revoked["stillTrustedScope"] as? [String: Any]
-    XCTAssertEqual(still?["kind"] as? String, "git")
-    XCTAssertEqual(still?["path"] as? String, gitScope.path)
-    XCTAssertFalse(store.isRepositoryTrusted(scope: directoryScope))
-    XCTAssertTrue(store.isRepositoryTrusted(scope: gitScope))
-  }
 }

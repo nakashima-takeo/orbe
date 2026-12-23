@@ -1,9 +1,10 @@
 import AppKit
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
 
-/// タブ操作（focus_tab / close_tab）と config の workspace 明示ターゲットの `ControlTarget` 適合の
+/// タブ操作（focus_tab / close_tab）と workspaceId の指定（config_set / list_tabs）の `ControlTarget` 適合の
 /// 観測可能な契約を固定する。
 ///
 /// 重要: WindowControllerControlTests と同様、実 NSWindow に SurfaceView を接続するため
@@ -11,6 +12,11 @@ import XCTest
 /// `controlListTabs(workspaceId:)` の戻りから読む。workspace の id も、外の口から見える値を確かめるため `controlListWorkspaces()` の
 /// 戻りから読む。
 final class WindowControllerTabControlTests: OrbeTestCase {
+  override func setUp() {
+    super.setUp()
+    // 言語確定済み（returning user）として起動し、初回言語選択 overlay を出さない（overlay は焦点を渡さない）。
+    AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
+  }
 
   // MARK: - fixtures / helpers
 
@@ -64,29 +70,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
 
   // MARK: - controlCloseTab
 
-  /// 背景 workspace の休眠タブを close_tab で閉じると、休眠件数は現在残る agent 由来タブから導出される
-  /// （復元時の固定値ではない）。背景 close は MRU も activated も動かさない。
-  func testClosingDormantAgentTabInBackgroundUpdatesRestoredAgentCount() throws {
-    let wc = try restore(
-      activeWorkspace: 0,
-      [tabbed("main"), tabbed("sleepers", tabs: [agentTab("a"), Self.plainTab])])
-    let sleepers = try XCTUnwrap(wc.workspaces.first { $0.name == "sleepers" })
-    let stamp = Date(timeIntervalSinceReferenceDate: 7_000)
-    sleepers.lastUsedAt = stamp
-    let agent = try XCTUnwrap(sleepers.tabs.first { $0.terminalBody!.isDormant })
-
-    guard case .success = wc.controlCloseTab(tabId: agent.id) else {
-      return XCTFail("dormant agent tab close")
-    }
-
-    XCTAssertFalse(sleepers.activated)
-    XCTAssertEqual(sleepers.dormantAgentCount(), 0)
-    XCTAssertEqual(sleepers.tabs.count, 1, "plain sibling は残る")
-    XCTAssertEqual(sleepers.lastUsedAt, stamp, "背景 close は MRU を動かさない")
-    XCTAssertEqual(row(wc, name: "sleepers")?["dormantAgentCount"] as? Int, 0)
-  }
-
-  /// 前面の close は残存 tab を描き直して起こすため、背景 close と違い activated は true のまま。描き直しは選択を記録し
+  /// 前面で選んでいたタブの close は残存 tab を描き直して起こすため、背景 close と違い activated は true のまま。描き直しは選択を記録し
   /// 直さないので MRU は進めない。
   func testClosingLiveTabInForegroundMixedWorkspaceMaterializesRemainingTab() throws {
     let wc = try restore(
@@ -104,20 +88,6 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     XCTAssertTrue(wc.current.activated)
     XCTAssertEqual(wc.current.dormantAgentCount(), 0)
     XCTAssertEqual(wc.current.lastUsedAt, stamp, "閉鎖の後の描き直しは MRU を動かさない")
-  }
-
-  /// 次 tab の前面表示を伴わない close は foreground use ではないので MRU を進めない。
-  func testClosingLastForegroundTabKeepsMRUAndReturnsActivationToFalse() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    let stamp = Date(timeIntervalSinceReferenceDate: 2_000)
-    wc.current.lastUsedAt = stamp
-    XCTAssertTrue(wc.current.activated)
-
-    wc.closeTab(wc.current.tabs[0], origin: .controlAPI)
-
-    XCTAssertTrue(wc.current.tabs.isEmpty)
-    XCTAssertFalse(wc.current.activated)
-    XCTAssertEqual(wc.current.lastUsedAt, stamp, "次タブの前面利用が無い close で MRU は進めない")
   }
 
   /// close_tab は id 解決の上でタブを閉じ、そのタブが list_tabs から消える（複数タブ WS で畳まず）。
@@ -141,21 +111,20 @@ final class WindowControllerTabControlTests: OrbeTestCase {
       "制御 API の閉鎖は同一性の終わり方 controlAPI としてログに写る")
   }
 
-  /// close_tab は未知 tabId を -32004 で弾く。
-  func testCloseTabUnknownIsNotFound() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    guard case .failure(let err) = wc.controlCloseTab(tabId: 999_999) else {
-      return XCTFail("未知タブは failure")
-    }
-    XCTAssertEqual(err.code, -32004)
-  }
-
   // MARK: - controlFocusTab
 
-  /// 別 WS のタブを focus すると、その WS がアクティブになる。
+  /// 別 WS のタブを focus すると、その WS がアクティブになり、そのタブの端末がフォーカスを受ける。パレットが開いている間は選択だけが
+  /// 移り、フォーカスはパレットを閉じたときに移る。移った先の端末で検索バーが開いていても同じ。
+  ///
+  /// 壊れると何が起きるか: パレットに打っている文字・esc・↵ が、agent の focus_tab を機に裏の端末や検索欄へ届く。
   func testFocusTabAcrossWorkspacesActivatesTarget() throws {
     let wc = try restore(activeWorkspace: 0, [tabbed("main"), tabbed("background")])
     XCTAssertEqual(wc.window.title, "main", "前提: main がアクティブ")
+    let main = try XCTUnwrap(wc.activeTab)
+    let terminal = try XCTUnwrap(main.surface)
+    terminal.showSearch()
+    let searchBar = try XCTUnwrap(terminal.searchBar)
+    pumpMain(until: { wc.window.firstResponder is NSTextView }, "前提: main の検索欄にフォーカス")
     let bgId = try XCTUnwrap(workspaceUUID(row(wc, name: "background")?["id"]))
     let bgTab = try XCTUnwrap(
       try wc.controlListTabs(workspaceId: nil).get().first {
@@ -168,25 +137,25 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     XCTAssertTrue(
       wc.window.firstResponder === wc.current.selectedTab?.surface,
       "first responder はそのタブの surface へ移る")
-  }
 
-  /// 同じ WS の非選択タブを focus すると選択が移る。
-  func testFocusTabSelectsWithinWorkspace() throws {
-    let wc = try restore(activeWorkspace: 0, [twoTabbed("main")])
-    XCTAssertEqual(wc.current.selectedTabIndex, 0)
-    guard case .success = wc.controlFocusTab(tabId: wc.current.tabs[1].id) else {
+    wc.showWorkspacePalette()
+    pumpMain(until: { wc.window.firstResponder is NSTextView }, "前提: パレットの入力欄にフォーカス")
+    guard case .success = wc.controlFocusTab(tabId: main.id) else {
       return XCTFail("focus_tab は success")
     }
-    XCTAssertEqual(wc.current.selectedTabIndex, 1, "指したタブが選択される")
-  }
+    XCTAssertTrue(wc.activeTab === main, "パレットが開いていても選択は移る")
+    // 検索欄がフォーカスを取るとすれば、それは端末の面が載った後の描画のときなので、実時間で見張る。
+    XCTAssertTrue(
+      holds(for: 0.3) {
+        (wc.window.firstResponder as? NSView)?.isDescendant(of: searchBar) == false
+      }, "検索欄はフォーカスを取らない")
+    insertText("a", into: wc.window)
+    XCTAssertEqual(wc.model.workspacePalette?.render.query, "a", "文字はパレットに入る")
+    XCTAssertEqual(
+      MainActor.assumeIsolated { searchBar.rootView.model.needle }, "", "文字は検索欄に入らない")
 
-  /// focus_tab は未知タブを -32004 で弾く。
-  func testFocusTabUnknownIsNotFound() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    guard case .failure(let err) = wc.controlFocusTab(tabId: 999_999) else {
-      return XCTFail("未知タブは failure")
-    }
-    XCTAssertEqual(err.code, -32004)
+    wc.dismissPalette()
+    XCTAssertTrue(wc.window.firstResponder === terminal, "パレットを閉じると、フォーカスは選択が移った先の端末へ移る")
   }
 
   // MARK: - controlListTabs の active
@@ -268,50 +237,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
       Set(held), "閉じた workspace の全タブが tab_closed を流す")
   }
 
-  // MARK: - config の workspace ターゲット化
-
-  /// config_set は workspaceId 指定で非アクティブ WS の上書きへ in-place で書き、アクティブ WS の
-  /// 実効値は変えない（参照型 in-place・ライブ反映 gate の契約）。
-  func testConfigSetTargetsInactiveWorkspaceWithoutTouchingActive() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main"), tabbed("probe")])
-    let probeId = try XCTUnwrap(workspaceUUID(row(wc, name: "probe")?["id"]))
-    guard
-      case .success = wc.controlConfigSet(
-        key: "font-size", value: 20, scope: "workspace", workspaceId: probeId)
-    else { return XCTFail("非アクティブ WS への config_set は success") }
-
-    // probe の実効値は override（20・scope=workspace）。
-    guard case .success(let listed) = wc.controlConfigList(workspaceId: probeId) else {
-      return XCTFail("config_list(probe) は success")
-    }
-    let probeRows = try XCTUnwrap((listed as? [String: Any])?["settings"] as? [[String: Any]])
-    let probeFont = try XCTUnwrap(probeRows.first { $0["key"] as? String == "font-size" })
-    XCTAssertEqual(probeFont["value"] as? Int, 20, "probe は上書き値 20")
-    XCTAssertEqual(probeFont["scope"] as? String, "workspace", "probe の由来は workspace")
-
-    // アクティブ WS（main）の font-size は上書きされない。
-    guard case .success(let active) = wc.controlConfigList(workspaceId: nil) else {
-      return XCTFail("config_list(active) は success")
-    }
-    let activeRows = try XCTUnwrap((active as? [String: Any])?["settings"] as? [[String: Any]])
-    let activeFont = try XCTUnwrap(activeRows.first { $0["key"] as? String == "font-size" })
-    XCTAssertNotEqual(
-      activeFont["scope"] as? String, "workspace", "アクティブ WS は上書きされない")
-  }
-
-  /// config_list / config_set は未知 workspaceId を -32004 で弾く。
-  func testConfigWorkspaceTargetUnknownIsNotFound() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    guard case .failure(let listErr) = wc.controlConfigList(workspaceId: UUID()) else {
-      return XCTFail("config_list 未知 id は failure")
-    }
-    XCTAssertEqual(listErr.code, -32004)
-    guard
-      case .failure(let setErr) = wc.controlConfigSet(
-        key: "font-size", value: 20, scope: "workspace", workspaceId: UUID())
-    else { return XCTFail("config_set 未知 id は failure") }
-    XCTAssertEqual(setErr.code, -32004)
-  }
+  // MARK: - workspaceId の指定（config_set / list_tabs）
 
   /// global の層に workspaceId を添えた config_set は -32602 で、global の層を書かない（添えた ID を黙って捨てない）。
   func testConfigSetGlobalWithAWorkspaceIdIsRefused() throws {

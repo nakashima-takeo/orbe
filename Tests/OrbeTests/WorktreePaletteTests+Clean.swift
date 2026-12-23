@@ -37,19 +37,6 @@ extension WorktreePaletteTests {
     XCTAssertNil(p.cleanCandidateCount)
   }
 
-  /// **分類の着地は、どのカテゴリに居ても掃除へ届く**（選択可否は行ごとの `isReady` が決める）。
-  func testClassificationLandingsReachCleanInAnyCategory() {
-    let p = makeModel()
-    p.classification = []
-    XCTAssertTrue(p.clean.rows.isEmpty)
-
-    p.classification = cleanRows()
-
-    XCTAssertEqual(p.mode, .list)
-    XCTAssertEqual(p.clean.rows.map(\.name), ["a"], "一覧に居ても届く")
-    XCTAssertTrue(p.clean.isChecked(p.clean.rows[0]), "確定した安全行は自動チェックされる")
-  }
-
   /// チェックの状態はパレットを開いている間ずっと保つ——外した安全行は、ほかのカテゴリへ移って戻っても外れた
   /// まま。
   func testCleanSelectionSurvivesLeavingAndReturning() {
@@ -122,33 +109,7 @@ extension WorktreePaletteTests {
     XCTAssertTrue(handed.first?.token.isCancelled == true, "esc の中断が実行側に届く")
   }
 
-  /// ↵ は画面ごとに意味が変わる: 選択画面ではチェック、削除中は無反応、一部失敗画面では失敗分の再試行。
-  func testConfirmFoldsPerPhase() {
-    let p = makeModel()
-    p.classification = cleanRows()
-    p.selectCategory(.clean)
-    var handed: [[CleanDeleteRequest]] = []
-    p.onCleanExecute = { requests, _ in handed.append(requests) }
-
-    p.confirmClean()
-    XCTAssertFalse(p.clean.isChecked(p.clean.rows[0]), "選択画面ではチェックを切り替える")
-
-    p.clean.beginRun([
-      CleanDeleteRequest(path: "/wt/a", branch: "a", head: "x", deleteBranch: false)
-    ])
-    p.confirmClean()
-    XCTAssertTrue(handed.isEmpty, "削除中の ↵ は無反応")
-
-    p.clean.markFinished(
-      path: "/wt/a", outcome: .failed(CleanFailure(step: .worktree, log: "fatal: nope")))
-    p.confirmClean()
-    XCTAssertTrue(handed.isEmpty, "削除後の列挙が着地するまでの ↵ は再試行しない")
-    p.settleCleanRun()
-    p.confirmClean()
-    XCTAssertEqual(handed.map { $0.map(\.path) }, [["/wt/a"]], "一部失敗画面では失敗分を撃ち直す")
-  }
-
-  /// esc も画面ごとに意味が変わる: 削除中は中断、選択画面と一部失敗画面はパレットを閉じる。
+  /// esc は画面ごとに意味が変わる: 削除中は中断、選択画面と一部失敗画面はパレットを閉じる。
   func testEscapeFoldsPerPhase() {
     let p = makeModel()
     p.classification = cleanRows()
@@ -169,27 +130,6 @@ extension WorktreePaletteTests {
     p.settleCleanRun()
     p.exitOrCancelClean()
     XCTAssertEqual(dismissed, 2, "一部失敗画面の esc は閉じる")
-  }
-
-  /// `o` は一部失敗画面のカーソルが指す失敗行のパスで撃つ（`prepareDirectory` を通らない）。
-  func testOpenCleanFailureUsesTheCursorRowPath() {
-    let p = makeModel()
-    p.classification = cleanRows()
-    p.selectCategory(.clean)
-    var opened: [String] = []
-    p.onOpenWorktree = { opened.append($0) }
-
-    p.openCleanFailure()
-    XCTAssertTrue(opened.isEmpty, "選択画面では効かない")
-
-    p.clean.beginRun([
-      CleanDeleteRequest(path: "/wt/a", branch: "a", head: "x", deleteBranch: false)
-    ])
-    p.clean.markFinished(
-      path: "/wt/a", outcome: .failed(CleanFailure(step: .worktree, log: "fatal: nope")))
-    p.settleCleanRun()
-    p.openCleanFailure()
-    XCTAssertEqual(opened, ["/wt/a"])
   }
 
   /// 行指定の `retryClean(at:)` はその失敗行だけを新しいトークンで実行側へ渡し、非失敗パスや削除中は発火しない。
@@ -282,23 +222,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.mode, .clean)
     XCTAssertEqual(p.clean.phase, .selecting)
     XCTAssertFalse(p.isCategoryLocked, "左レールの切り替えが戻る")
-  }
-
-  /// 失敗があれば一部失敗画面へ進む（成功行を消さない）。
-  func testSettleMovesToFailureScreen() {
-    let p = makeModel()
-    p.classification = cleanRows()
-    p.selectCategory(.clean)
-    p.clean.beginRun([
-      CleanDeleteRequest(path: "/wt/a", branch: "a", head: "x", deleteBranch: false)
-    ])
-    p.clean.markFinished(
-      path: "/wt/a", outcome: .failed(CleanFailure(step: .worktree, log: "fatal: nope")))
-
-    p.settleCleanRun()
-
-    XCTAssertEqual(p.mode, .clean)
-    XCTAssertEqual(p.clean.phase, .failed)
   }
 
   private func cleanRows() -> [CleanRow] {

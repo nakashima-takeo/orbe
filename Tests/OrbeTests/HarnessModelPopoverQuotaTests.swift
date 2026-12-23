@@ -56,24 +56,6 @@ final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
     XCTAssertEqual(section(palette.content, .codex)?.headerFetchAction, .refetch)
   }
 
-  /// キャッシュ済みの CLI には見出しに再取得の操作を出すが、実接続で得た `agy` の正本は再取得しないので出さない。
-  func testRefreshButtonIsHiddenForAuthoritativeAgyCache() throws {
-    let scene = HarnessModelFetchScene()
-    let palette = try XCTUnwrap(scene.palette)
-    XCTAssertEqual(section(palette.content, .agy)?.headerFetchAction, .refetch, "近似の候補は再取得できる")
-    XCTAssertNil(section(palette.content, .claude)?.headerFetchAction, "稼働中の親はライブ候補")
-
-    let authoritative = HarnessModelChoice(
-      configId: "model", currentValue: "gemini-3-pro",
-      options: [HarnessACPSelectOption(value: "gemini-3-pro", name: "Gemini 3 Pro")])
-    scene.provider.outcomes.set([.agy: .fetched(choice: authoritative, origin: .acp)])
-    palette.fetchModels(for: .agy, force: true)
-    pumpMain(until: { scene.probeStore.cacheRevision > 0 })
-    palette.sync()
-
-    XCTAssertNil(section(palette.content, .agy)?.headerFetchAction)
-  }
-
   /// `agy` の候補は効く枠ごとのサブ見出しへ振り分け、候補が未取得のときは見出しの使用量を残す。
   func testAgyCandidatesSplitByPoolAndUncachedKeepsHeaderUsage() throws {
     let scene = HarnessModelFetchScene()

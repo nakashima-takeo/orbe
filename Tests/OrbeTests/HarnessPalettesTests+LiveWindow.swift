@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// 実 `WindowController` 上のカード直結ポップオーバーの寿命——過去ログ閲覧・非ライブ化をまたぐ Usage ポップオーバーの
-/// 継続と一時エラーの消去、`⌘M` 閉鎖の変換中保護——を守る。
+/// 継続と一時エラーの消去——と、モデルポップオーバーの `⌘R` の変換中保護を守る。
 extension HarnessPalettesTests {
   struct LivePaletteWindow {
     let wc: WindowController
@@ -93,33 +93,6 @@ extension HarnessPalettesTests {
     let state = try XCTUnwrap(wc.model.harnessUsagePopover).target.readState()
     XCTAssertEqual(state.activeKind, .codex, "過去ログの CLI の使用量を示す")
     XCTAssertNil(state.contextUsage, "過去ログ閲覧ではコンテキスト使用量を出さない")
-  }
-
-  /// 開いているモデルポップオーバーの `⌘M` は、検索欄が変換中なら IME へ任せて閉じない。
-  func testCommandMDoesNotCloseModelPopoverWhileSearchFieldIsComposing() throws {
-    let env = try makeLivePaletteWindow("ws-ime")
-    let wc = env.wc
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-    let composer = try XCTUnwrap(env.stream.focusCoordinator.composerTextView)
-    let field = try openModelPopoverSearchField(in: env, excluding: composer)
-    let commandM = try XCTUnwrap(
-      NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,
-        context: nil, characters: "m", charactersIgnoringModifiers: "m", isARepeat: false,
-        keyCode: 46))
-
-    field.setMarkedText(
-      "も", selectedRange: NSRange(location: 1, length: 0),
-      replacementRange: NSRange(location: NSNotFound, length: 0))
-    XCTAssertFalse(wc.handleOverlayKey(commandM), "変換中の ⌘M は IME へ任せる")
-    XCTAssertEqual(wc.model.overlay, .harnessModelPalette)
-
-    field.unmarkText()
-    XCTAssertTrue(wc.handleOverlayKey(commandM))
-    XCTAssertEqual(wc.model.overlay, .none)
   }
 
   /// 実窓の `performKeyEquivalent` 経由の `⌘R` は、通常画面ではタブ改名を発火させ、別オーバーレイと

@@ -27,7 +27,7 @@ extension ControlServer {
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let text else { throw p.missing("text") }
     guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
-    terminal.surface.controlSendText(text)
+    terminal.surface.pasteText(text)
     return .success(["ok": true])
   }
 
@@ -91,35 +91,19 @@ extension ControlServer {
 
   // MARK: - hook の報告
 
-  /// `report_agent`。報告者は接続の向こうのプロセスなので、接続が取った報告者のグループを報告に添えて main で適用する
-  /// （会話へ貼ってよいかは、報告者が端末の前面のグループに属するかで決まる）。未解決のタブは -32004。
-  func reportAgent(id: Any?, params p: ControlParams, conn: Connection) {
-    let tabId: Int?
-    let report: AgentHookReport?
-    do throws(ControlError) {
-      tabId = try p.optionalInt("tabId")
-      report = try Self.hookReport(p)
-    } catch {
-      return conn.respond(id: id, result: .failure(error))
+  /// `report_agent`。未解決のタブは -32004。
+  static func reportAgent(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
+    -> Result<Any, ControlError>
+  {
+    let tabId = try p.optionalInt("tabId")
+    let report = try hookReport(p)
+    guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
+    guard let report else {
+      return .failure(ControlError(code: -32602, message: "missing agent/state"))
     }
-    let reporterGroup = conn.peerGroup
-    DispatchQueue.main.async {
-      let result: Result<Any, ControlError> = self.onWindow { target in
-        guard let tab = tabId.flatMap(target.controlResolveTab) else {
-          return .failure(Self.tabNotFound)
-        }
-        guard var report else {
-          return .failure(ControlError(code: -32602, message: "missing agent/state"))
-        }
-        guard let terminal = tab.terminalBody else {
-          return .failure(Self.notATerminalTab)
-        }
-        report.reporterGroup = reporterGroup
-        target.controlReportAgent(tab: tab, terminal: terminal, report: report)
-        return .success(["ok": true])
-      }
-      self.queue.async { conn.respond(id: id, result: result) }
-    }
+    guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
+    target.controlReportAgent(tab: tab, terminal: terminal, report: report)
+    return .success(["ok": true])
   }
 
   /// `report_agent` の引数を hook 1 発の報告へ写す。`agent` / `state` が無ければ nil（-32602）。
@@ -149,7 +133,7 @@ extension ControlServer {
     do throws(ControlError) {
       command = try p.optionalString("command")
       workspaceId = try p.optionalWorkspaceId()
-      cwd = try p.optionalString("cwd")
+      cwd = try p.optionalAbsolutePath("cwd")
       prompt = try p.optionalString("prompt")
       timeoutMs = try WaitTimeout.parse(p, default: WaitTimeout.launchDefaultMs)
     } catch {
@@ -171,7 +155,7 @@ extension ControlServer {
       command = try p.string("command")
       sessionId = try p.string("sessionId")
       workspaceId = try p.optionalWorkspaceId()
-      cwd = try p.optionalString("cwd")
+      cwd = try p.optionalAbsolutePath("cwd")
       timeoutMs = try WaitTimeout.parse(p, default: WaitTimeout.launchDefaultMs)
     } catch {
       return conn.respond(id: id, result: .failure(error))
@@ -216,7 +200,8 @@ extension ControlServer {
     -> Result<Any, ControlError>
   {
     let name = try p.string("name")
-    return target.controlCreateWorkspace(name: name, rootPath: try p.optionalString("rootPath"))
+    return target.controlCreateWorkspace(
+      name: name, rootPath: try p.optionalAbsolutePath("rootPath"))
   }
 
   static func renameWorkspace(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
@@ -231,7 +216,7 @@ extension ControlServer {
   {
     let workspaceId = try p.workspaceId()
     return target.controlSetWorkspaceRoot(
-      workspaceId: workspaceId, rootPath: try p.string("rootPath"))
+      workspaceId: workspaceId, rootPath: try p.absolutePath("rootPath"))
   }
 
   static func removeWorkspace(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)

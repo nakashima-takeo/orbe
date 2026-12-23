@@ -47,7 +47,7 @@ final class EditorPaneView: NSView {
   var underlayKind = EditorUnderlayKind.terminal {
     didSet { syncUnderlayKind(from: oldValue) }
   }
-  let sideHost: NSHostingView<EditorSideRoot>
+  let sideHost: EditorMenuHost<EditorSideRoot>
   let faceHost: NSHostingView<EditorFaceRoot>
   /// PR の案内（本体が案内の間だけ見せ、隠すだけで壊さない）。
   let pullRequestNoticeHost: NSHostingView<PrNoticeRoot>
@@ -59,8 +59,10 @@ final class EditorPaneView: NSView {
   var lastReadyBounds: PullRequestReadyBounds?
   /// 変更タブの一覧が裏にある間に区分の中身が変わり、次に本体へ載せるときに同期が要る一覧。
   weak var changesListPendingSync: EditorDiffList?
+  /// 行内入力が焦点を失った後の判定を待っている、その入力の世代（待っていなければ nil）。
+  var inlineInputFocusCheck: Int?
   /// ツリーで最後に選択表示した Files の今の文書（替わったときだけツリーを追従させる）。
-  private var revealedDocument: URL?
+  private weak var revealedDocument: EditorDocument?
   /// 見ている（本体に出ていて、面が見えている）差分の並び。
   var watchedDiffList: EditorDiffList?
   /// 開いた diff や一覧の行が左の列の一覧にまだ無い間の、その行き先（行ができたら選択表示する。`expands` ならコミットの行を
@@ -118,8 +120,21 @@ final class EditorPaneView: NSView {
   private(set) lazy var openFilesList = OpenFilesList(pane: self)
   /// Changes・PR の変更ファイルの一覧を器に載せる側。
   private(set) lazy var changedFilesList = ChangedFilesList(pane: self)
+  /// エクスプローラーの行の並びの位置（右クリックの当たり）と、メニューの対象に枠を付ける橋渡し。
+  var explorerLayout = ExplorerLayout()
+  private(set) lazy var explorerMenuMark = MenuTargetMark<String> { [weak self] in
+    self?.tree.menuTarget = $0
+  }
+  /// 「未 push のコミット」の、メニューの対象の行に枠を付ける橋渡し。
+  private(set) lazy var unpushedMenuMark = MenuTargetMark<String> { [weak self] in
+    self?.scm.unpushedMenuTarget = $0
+  }
   /// 上のバーの今の項目のボタンの枠（バーの座標＝面の座標。ボタンが出ていなければ nil）。一覧の矩形の入力。
   var itemButtonFrame: CGRect?
+  /// 上のバーの札（ブランチ名・PR）の枠（出している画面ごと。バーの座標＝面の座標。札が出ていなければ無い）。
+  var barChipFrames: [EditorScreen: CGRect] = [:]
+  /// 右クリックのメニューから外のページを開く（既定は OS の既定のブラウザ）。
+  var onOpenURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
   /// ポップアップの器（上のバーの右端のボタンから、バーの右下に開く）と、ポップアップとその下に並ぶ札を置く host（バーより
   /// 下の層）。
   let popup: EditorPopup
@@ -196,7 +211,7 @@ final class EditorPaneView: NSView {
         pullRequest: pullRequest.pullRequest, pullRequestPanel: pullRequest,
         reviewPopup: reviewPopup, findField: findField, localization: localization,
         fontResolver: fontResolver))
-    sideHost = NSHostingView(
+    sideHost = EditorMenuHost(
       rootView: EditorSideRoot(
         shell: shell, tree: tree, search: projectSearch, searchResults: searchResults, scm: scm,
         scmList: scmList, scmGraphList: scmGraphList, pullRequest: pullRequest,
@@ -216,6 +231,7 @@ final class EditorPaneView: NSView {
     wireShell()
     wireSearch()
     wireTree()
+    wireListMenus()
     wireProjectSearch()
     wireCommitDetails()
     wireSourceControl()
@@ -283,10 +299,10 @@ final class EditorPaneView: NSView {
     show(group.editor.body)
     refreshFace()
     diffList?.refreshHeaders()
-    let active = group.editor.activeURL
-    if active != revealedDocument {
+    let active = group.editor.activeDocument
+    if active !== revealedDocument {
       revealedDocument = active
-      if let active { tree.reveal(active) }
+      if let active { tree.reveal(active.url) }
     }
     syncPullRequestDiffPath()
     syncCommitTrees()
@@ -304,7 +320,7 @@ final class EditorPaneView: NSView {
     guard root != tree.root else { return }
     confirm.close(.itemGone)
     popup.close(.itemGone)
-    tree.cancelNew()
+    tree.cancelInput()
     // エクスプローラーは同じ欄のまま作り直したツリーへ替わり、欄の焦点を新しいツリーへ写さないので、作り直す前に焦点を面の
     // 行き先へ移す。
     if tree.explorerFocus == .filter { reclaimSidebarFocus() }
