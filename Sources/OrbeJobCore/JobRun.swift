@@ -172,6 +172,7 @@ extension JobRun {
   }
 
   /// 動いているステップが終わったことを伝える。中断を求めた後の失敗は、止めたために起きたものとみなし、中断にする。
+  /// `subjob` のステップは呼ばれた実行と一緒に終わるので、ここで伝えるのは呼べなかったときだけ。打ち切るときは、呼ばれた実行を中断する。
   public mutating func finish(
     _ id: String, _ result: JobValues.StepResult, reason: String? = nil
   ) {

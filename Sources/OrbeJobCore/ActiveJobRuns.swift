@@ -25,10 +25,12 @@ public struct ActiveJobRuns: Equatable, Sendable {
   }
 
   /// 始めた `subjob` のステップから、ジョブを呼ぶ。終わった実行（ステップの `calledRun`）を渡すと、失敗か中断したところから続ける。
+  /// 呼ばれた実行が `runs` に残っているステップからは、もう一度呼べない。作り直した後も、残っていれば呼ばずに続ける。
   public mutating func call(_ run: JobRun) throws(JobOperationError) {
     guard let caller = run.caller, self[caller.run]?[caller.step].state == .running else {
       preconditionFailure("呼ぶステップが動いていない")
     }
+    precondition(!runs.contains { $0.caller == caller }, "呼ばれた実行が残っているステップから、もう一度呼んだ")
     var run = run
     if run.isEnded { try run.restart(from: nil) }
     if let pool = pool(for: run) {
@@ -53,6 +55,11 @@ public struct ActiveJobRuns: Equatable, Sendable {
     }
     var changed = runs[index]
     try change(&changed)
+    for caller in runs.compactMap(\.caller) where caller.run == id {
+      precondition(
+        changed[caller.step].state.isActive,
+        "呼ばれた実行が残っている subjob のステップを終わらせた。打ち切るときは、呼ばれた実行を中断する")
+    }
     runs[index] = changed
     synchronize()
   }
