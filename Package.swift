@@ -74,9 +74,10 @@ let package = Package(
         .unsafeFlags(["-O"], .when(configuration: .debug)),
       ]
     ),
-    // ジョブの定義の検証（書式・条件式・ジョブどうしのつながり）と、予定の計算（営業日の判定・予定の規則の期間への展開・
-    // 起動できなかった回の補完）。Foundation のみで、結果は入力だけから決まる——今の時刻も Mac のタイムゾーンも引数で
-    // 受け取る。違反は target の依存では防げないので、.swiftlint.yml の job_core_* が検査する。
+    // ジョブの定義の検証（書式・条件式・ジョブどうしのつながり）、予定の計算（営業日の判定・予定の規則の期間への展開・
+    // 起動できなかった回の補完）、実行の進み方の計算（運用操作・多重起動・リソースの確保）。Foundation のみで、結果は
+    // 入力だけから決まる——今の時刻も Mac のタイムゾーンも引数で受け取る。違反は target の依存では防げないので、
+    // .swiftlint.yml の job_core_* が検査する。
     .target(
       name: "OrbeJobCore",
       swiftSettings: [.swiftLanguageMode(.v6)]
