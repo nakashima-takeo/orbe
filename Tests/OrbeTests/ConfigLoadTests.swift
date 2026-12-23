@@ -12,26 +12,13 @@ import XCTest
 /// 画面へ反映されない（あるいは逆に user 設定を無視する）。どちらも診断に出ず値だけが違う。
 final class ConfigLoadTests: OrbeTestCase {
 
-  private var savedXdgConfigHome: String?
   private var dir: URL!
 
   override func setUpWithError() throws {
     try super.setUpWithError()
     // ghostty_config_new は ghostty_init 前に呼ぶと SIGSEGV する。ランタイムを先に起こす。
     _ = Ghostty.shared
-    // 層1・層2 の override はハーネスが毎テスト張り直すので、ここで退避する必要はない。
-    // `XDG_CONFIG_HOME` はプロセス env なのでハーネスの管轄外＝自分で戻す。
-    savedXdgConfigHome = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"]
     dir = TestScratch.caseDir
-  }
-
-  override func tearDownWithError() throws {
-    if let savedXdgConfigHome {
-      setenv("XDG_CONFIG_HOME", savedXdgConfigHome, 1)
-    } else {
-      unsetenv("XDG_CONFIG_HOME")
-    }
-    try super.tearDownWithError()
   }
 
   // MARK: - 観測
@@ -73,22 +60,32 @@ final class ConfigLoadTests: OrbeTestCase {
     }
   }
 
-  /// ghostty の既定探索（`ghostty_config_load_default_files`）が走ったら必ず値が入る罠を
-  /// XDG 脚へ仕掛ける。走らなければ値は入らない——罠の有無で「呼ばれたか」を観測できる。
+  /// ghostty の既定の探索が見る 2 か所（XDG と Application Support）の両方に罠がある状態にし、その 2 か所を返す。XDG の側の罠は
+  /// 隔離ハーネスが置いてある。
   ///
-  /// 実ホームには触らない。`XDG_CONFIG_HOME` は libghostty が libc の `getenv` で毎回引き直すので
-  /// プロセス内から曲げられる。もう一方の脚（Application Support）は `NSFileManager` 由来で
-  /// `HOME` を書き換えても曲がらないため、罠は XDG 側にのみ置ける。
-  private func plantDefaultDiscoveryTrap(fontSize: Int) throws {
-    let xdg = dir.appendingPathComponent("xdg", isDirectory: true)
-    let ghostty = xdg.appendingPathComponent("ghostty", isDirectory: true)
-    try FileManager.default.createDirectory(at: ghostty, withIntermediateDirectories: true)
-    // 現行の探索名と 1.3.0 以前の名前の両方に置く（どちらが読まれても罠が発火する）。
-    for name in ["config.ghostty", "config"] {
-      try "font-size = \(fontSize)\n".write(
-        to: ghostty.appendingPathComponent(name), atomically: true, encoding: .utf8)
-    }
-    setenv("XDG_CONFIG_HOME", xdg.path, 1)
+  /// Application Support の場所は `NSFileManager` が決めるので、`CFFIXED_USER_HOME` で作業ディレクトリの下へ向ける。Apple の
+  /// 公開文書に無い変数なので、効かなければ、利用者の実際の設定を読む前にここで失敗させる。
+  private func trapDefaultDiscovery() throws -> [URL] {
+    TestEnvironment.set(["CFFIXED_USER_HOME": dir.path])
+    let support = try XCTUnwrap(
+      FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+        .first { $0.path.hasPrefix(dir.path + "/") },
+      "CFFIXED_USER_HOME で Application Support の場所が変わらない")
+    let ghosttySupport = support.appendingPathComponent("com.mitchellh.ghostty", isDirectory: true)
+    TestIsolation.plantGhosttyTrap(in: ghosttySupport)
+    return [
+      TestIsolation.xdgConfigHome.appendingPathComponent("ghostty", isDirectory: true),
+      ghosttySupport,
+    ]
+  }
+
+  /// `Config.load()` が罠を読んだ跡（libghostty の診断）。読んでいなければ空。
+  private func loadedTraps() -> [String] {
+    let cfg = Config.load()
+    defer { ghostty_config_free(cfg) }
+    return (0..<ghostty_config_diagnostics_count(cfg))
+      .map { String(cString: ghostty_config_get_diagnostic(cfg, $0).message) }
+      .filter { $0.contains(TestIsolation.ghosttyTrapKey) }
   }
 
   private func loadedFontSize() throws -> Float {
@@ -126,20 +123,34 @@ final class ConfigLoadTests: OrbeTestCase {
   /// 既存の後勝ちテストでは検出できない——層2 を不在にしたときに値が入らないことは
   /// 「既定探索が走らなかった」ことを意味せず、罠を置いて初めて区別がつく。
   func testUserOverrideBlocksGhosttyDefaultDiscovery() throws {
-    let trapFontSize: Float = 37
-    try plantDefaultDiscoveryTrap(fontSize: Int(trapFontSize))
+    _ = try trapDefaultDiscovery()
     try setDefaultsLayer(nil)
     try setGuiLayer(nil)
 
-    // override が実ファイルを指すとき: 層2 はそのファイルだけ。罠は入らない。
+    // override が実ファイルを指すとき: 層2 はそのファイルだけ。
     try setUserLayer("font-size = 12\n")
     XCTAssertEqual(try loadedFontSize(), 12, "override が指す 1 ファイルが層2 になる")
+    XCTAssertEqual(loadedTraps(), [], "override が実ファイルを指すとき、既定探索の罠を読まない")
 
     // override が不在ファイルを指すとき（ハーネスが張るのはこの形）: 層2 は空のまま。
-    // 既定探索へフォールバックしないので、罠の値も入らない。
     try setUserLayer(nil)
-    XCTAssertNotEqual(
-      try loadedFontSize(), trapFontSize,
-      "override が不在ファイルでも既定探索へ落ちない（落ちれば実 user 設定が漏れる）")
+    XCTAssertEqual(
+      loadedTraps(), [],
+      "override の指す先が不在ファイルでも既定探索へフォールバックせず、罠を読まない（フォールバックすれば実 user 設定が漏れる）")
+  }
+
+  /// `testUserOverrideBlocksGhosttyDefaultDiscovery` の対。override が無ければ既定探索が走り、2 か所の罠を読んだ跡が残る。
+  /// ghostty が探す場所かファイル名が変わって罠が効かなくなると、ここが落ちる。
+  func testDefaultDiscoveryReadsBothTraps() throws {
+    let trapped = try trapDefaultDiscovery()
+    Config.userFileURLOverride = nil
+
+    let traps = loadedTraps()
+    for dir in trapped {
+      XCTAssertTrue(
+        traps.contains { $0.hasPrefix(dir.path + "/") },
+        "\(dir.path) の罠を読んだ跡が無い。testUserOverrideBlocksGhosttyDefaultDiscovery も既定探索を検出できない: \(traps)"
+      )
+    }
   }
 }

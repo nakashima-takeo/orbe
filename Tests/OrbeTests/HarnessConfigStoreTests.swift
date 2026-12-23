@@ -155,14 +155,10 @@ final class HarnessConfigStoreTests: OrbeTestCase {
   /// `folderOverride` 未設定時は `ORBE_STATE_DIR/harness/config` を指し、会話 DB と分離される。
   func testFolderRespectsOrbeStateDirIsolation() {
     let savedOverride = HarnessConfigPersistence.folderOverride
-    let savedEnv = ProcessInfo.processInfo.environment["ORBE_STATE_DIR"]
     let customState = TestScratch.caseDir.appendingPathComponent("custom-state", isDirectory: true)
-    setenv("ORBE_STATE_DIR", customState.path, 1)
+    TestEnvironment.set(["ORBE_STATE_DIR": customState.path])
     HarnessConfigPersistence.folderOverride = nil
-    defer {
-      HarnessConfigPersistence.folderOverride = savedOverride
-      if let savedEnv { setenv("ORBE_STATE_DIR", savedEnv, 1) } else { unsetenv("ORBE_STATE_DIR") }
-    }
+    defer { HarnessConfigPersistence.folderOverride = savedOverride }
     XCTAssertEqual(
       HarnessConfigPersistence.folder?.path,
       customState.appendingPathComponent("harness/config").path)
