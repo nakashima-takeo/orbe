@@ -23,7 +23,7 @@ public struct StepRun: Equatable, Sendable {
   public internal(set) var mark: Mark?
   /// 失敗した理由。
   public internal(set) var reason: String?
-  /// 操作で成功とみなした。
+  /// 操作で成功とみなした（強制正常）。履歴で、「成功した」と「成功とみなした」を見分けるために持つ。
   public internal(set) var isForced: Bool
   /// `subjob` で呼ばれた実行。ステップが始まる前に値が入っていれば、新しく呼ばずに、その実行を続きから動かす。
   public internal(set) var calledRun: UUID?

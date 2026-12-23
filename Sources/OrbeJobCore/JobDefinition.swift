@@ -11,7 +11,8 @@ public struct JobDefinition: Equatable, Sendable {
   public let location: JobLocation?
   public let concurrency: JobConcurrency
   public let resources: Set<String>
-  /// 始められずに待つ時間の上限。前の実行が終わるか止まるのを待つときと、リソースの空きを待つときに、待つたびに数える。
+  /// 始められずに待つ時間の上限。始まる前の実行が待つ時間（前の実行の終わりとリソースの空き）は通して数え、ステップがリソースの空きを
+  /// 待つ時間は、待つたびに数える。
   public let waitTimeoutSeconds: Int?
   public let notify: JobNotify
   public let harness: HarnessPolicies
@@ -218,8 +219,15 @@ public enum JobConcurrency: Equatable, Sendable {
   }
 }
 
+/// 何を知らせるか。中断は、どの値でも知らせない。
 public enum JobNotify: String, CaseIterable, Sendable {
-  case onFailure, waitingOnly, always, none
+  /// 失敗と確認待ち。
+  case onFailure
+  /// 確認待ちだけ。
+  case waitingOnly
+  /// 失敗・確認待ち・完了。
+  case always
+  case none
 }
 
 /// ハーネスの許可要求と質問の扱い。nil は、外側の指定を引き継ぐ。

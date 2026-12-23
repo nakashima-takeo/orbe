@@ -9,6 +9,7 @@ public struct JobStep: Equatable, Sendable {
   public let on: CompletionCondition
   public let when: JobExpression?
   public let resources: Set<String>
+  /// 1 回の試行を打ち切るまでの時間。`subjob` では、呼ばれた実行がリソースなどを待つ時間も含めて、終わるまでの全体を数える。
   public let timeoutSeconds: Int?
   /// 失敗しても、実行全体の失敗に数えない。
   public let allowFailure: Bool

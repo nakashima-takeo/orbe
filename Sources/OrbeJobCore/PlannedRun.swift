@@ -1,6 +1,7 @@
 import Foundation
 
-/// 予定の 1 回。元の予定日時で区別する。
+/// 予定の 1 回。1 つのジョブの中では、きっかけの ID と元の予定日時の組で区別する。複数の予定のきっかけが、同じ日時に重なることがある
+/// ため。きっかけの ID は、この型ではなく、保存する側のキーが持つ。
 public struct PlannedRun: Equatable, Sendable {
   public enum Status: String, Sendable {
     case planned, held, skipped
