@@ -11,7 +11,7 @@ extension L10n {
     .helpCatGeneral: ("全般", "General"),
     .helpCatWorkspaceTabs: ("ワークスペース・タブ", "Workspaces & Tabs"),
     .helpCatAgents: ("エージェント", "Agents"),
-    .helpCatTerminal: ("ターミナル", "Terminal"),
+    .helpCatViewEdit: ("表示・編集", "View & Edit"),
     .helpTopSubtitle: (
       "全ショートカットは検索または左のカテゴリから", "Search or pick a category on the left for all shortcuts"
     ),
@@ -30,9 +30,9 @@ extension L10n {
     .helpShortcutHelp: ("ヘルプ / チートシート", "Help / cheat sheet"),
     .helpShortcutSettings: ("設定を開く", "Open settings"),
     .helpShortcutOpenEditor: ("cwd を GUI エディタで開く", "Open cwd in GUI editor"),
-    .helpShortcutToggleEditorFace: ("エディターとターミナルを切替", "Switch editor / terminal"),
-    .helpShortcutPeekTerminal: (
-      "押している間、エディターの下のターミナルを表示", "Hold to show the terminal under the editor"
+    .helpShortcutToggleEditorFace: ("エディターを開く・閉じる", "Show or hide the editor"),
+    .helpShortcutPeekTabFace: (
+      "押している間、エディターの下の端末・ハーネスを表示", "Hold to show Terminal / Harness under editor"
     ),
     .helpShortcutSaveDocument: ("エディターのファイルを保存", "Save the editor file"),
     .helpShortcutToggleEditorSidebar: ("エディターのサイドバーを開く・閉じる", "Show or hide the editor sidebar"),
@@ -62,19 +62,30 @@ extension L10n {
     .helpShortcutLaunchDefaultAgent: ("デフォルトエージェントを起動", "Launch default agent"),
     .helpShortcutAgentPalette: ("エージェント起動パレット", "Agent launch palette"),
     .helpShortcutHarnessModel: ("モデルを切替（ハーネス）", "Switch model (Harness)"),
+    .helpShortcutHarnessPrevTurn: ("前の発言へ（ハーネス）", "Previous message (Harness)"),
+    .helpShortcutHarnessNextTurn: ("次の発言へ（ハーネス）", "Next message (Harness)"),
+    .helpShortcutHarnessPrevSession: ("前のセッションへ（ハーネス）", "Previous session (Harness)"),
+    .helpShortcutHarnessNextSession: ("次のセッションへ（ハーネス）", "Next session (Harness)"),
+    .helpShortcutHarnessToggleLogs: (
+      "作業とログをすべて開く・閉じる（ハーネス）", "Show or hide all steps and logs (Harness)"
+    ),
     // 「⌘ を 2 回」はキー表記 ⌘⌘ が語るのでラベルからは落とす（トップ厳選の 1 行に収める）。
     .helpShortcutAttentionPalette: (
       "Attention パレット（要対応のタブ）", "Attention palette (tabs needing you)"
     ),
     .helpShortcutFind: (
-      "検索（端末はスクロールバック・エディターはファイル内）", "Find (scrollback in terminal, in file in editor)"
+      "検索（端末・エディター・ハーネス）", "Find (Terminal, Editor, Harness)"
     ),
-    .helpShortcutScrollTop: ("スクロールバック先頭へ", "Jump to scrollback top"),
-    .helpShortcutScrollBottom: ("スクロールバック末尾へ", "Jump to scrollback bottom"),
+    .helpShortcutScrollTop: (
+      "先頭へ移動（端末・エディター・ハーネス）", "Jump to top (Terminal, Editor, Harness)"
+    ),
+    .helpShortcutScrollBottom: (
+      "末尾へ移動（端末・エディター・ハーネス）", "Jump to bottom (Terminal, Editor, Harness)"
+    ),
     .helpShortcutCopy: ("コピー（選択範囲）", "Copy selection"),
     .helpShortcutPaste: ("ペースト", "Paste"),
-    .helpShortcutFontLarger: ("文字を大きく", "Increase font size"),
-    .helpShortcutFontSmaller: ("文字を小さく", "Decrease font size"),
-    .helpShortcutFontReset: ("文字サイズをリセット", "Reset font size"),
+    .helpShortcutFontLarger: ("文字を大きく（端末・ハーネス）", "Increase font size (Terminal, Harness)"),
+    .helpShortcutFontSmaller: ("文字を小さく（端末・ハーネス）", "Decrease font size (Terminal, Harness)"),
+    .helpShortcutFontReset: ("文字サイズをリセット（端末・ハーネス）", "Reset font size (Terminal, Harness)"),
   ]
 }
