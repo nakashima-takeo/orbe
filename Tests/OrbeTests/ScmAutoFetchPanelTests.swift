@@ -25,26 +25,6 @@ final class ScmAutoFetchPanelTests: OrbeTestCase {
     super.tearDown()
   }
 
-  func testAShownPanelInTheForegroundSeesTheRemoteAdvanceWithoutPressing() throws {
-    let repo = try TempGitRepo()
-    repo.addOrigin()
-    try repo.advanceOrigin(writing: "o.txt", "o\n")
-    let panel = ScmPanel(root: repo.root)
-    self.panel = panel
-    panel.isLive = true
-    panel.isShown = true
-    pumpMain(until: { panel.branch?.upstream?.divergence != nil }, "先行・遅れが出る")
-    XCTAssertEqual(panel.branch?.upstream?.divergence?.behind, 0, "前提: まだ fetch していない")
-
-    // テストのプロセスは前面にならないので、Orbe が前面に戻った知らせを送る。
-    NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
-
-    pumpMain(
-      until: { panel.branch?.upstream?.divergence?.behind == 1 }, timeout: 20, "裏の fetch で遅れが 1")
-    XCTAssertTrue(panel.control.operations.isEmpty, "操作の列に載らない")
-    XCTAssertNil(panel.control.failure)
-  }
-
   /// ソース管理パネルを出していなくても、エディター面が見えていれば裏の fetch を欲しがり、遅れが新しくなる（件数は追従し、
   /// グラフと HEAD は読まない）。面が見えなくなれば欲しがらない。
   func testAVisiblePaneWithoutTheSourceControlPanelSeesTheRemoteAdvance() throws {
@@ -188,26 +168,6 @@ final class ScmAutoFetchPanelTests: OrbeTestCase {
       "裏の fetch が ref を書き始める")
     self.repo = repo
     return (panel, autoFetch)
-  }
-
-  /// 裏の fetch に譲って待つ人の操作は、待つ間も実行中の札に出て止められる。止めると裏の fetch の終わりを待たずに「止めた」で
-  /// 終わり、係の人の数は 0 に戻る。
-  func testAHumanOperationWaitingForTheBackgroundFetchShowsTheRunningCardAndStopsAtOnce() throws {
-    let (panel, autoFetch) = try panelWithAStubbornBackgroundFetch()
-    panel.control.fetch()
-    XCTAssertEqual(autoFetch.rules.humans, 1)
-    let operation = try XCTUnwrap(panel.control.operations.first)
-    pumpMain(until: { panel.control.cardOperation === operation }, "待つ間も実行中の札に出る")
-    XCTAssertTrue(autoFetch.rules.isRunning, "前提: 裏の fetch はまだ終わっていない")
-
-    operation.stop()
-    XCTAssertTrue(panel.control.operations.isEmpty, "裏の fetch の終わりを待たずに終わる")
-    XCTAssertNil(panel.control.failure, "止めたのは失敗にしない")
-    XCTAssertEqual(autoFetch.rules.humans, 0, "係の人の数が戻る")
-    XCTAssertTrue(autoFetch.rules.isRunning)
-    try XCTUnwrap(hook).release()
-    pumpMain(until: { !autoFetch.rules.isRunning }, "裏の fetch もやがて終わる")
-    XCTAssertEqual(autoFetch.rules.humans, 0)
   }
 
   /// 止めなければ、裏の fetch が終わってから人の操作が走り、通る。

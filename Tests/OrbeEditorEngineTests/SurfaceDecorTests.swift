@@ -21,13 +21,19 @@ final class SurfaceDecorTests: EngineTestCase {
       + column * opened.surface.config.cell
   }
 
-  /// タブの表示幅は文書が検出した単位（ここではスペースの行から 2 桁）——2 個のタブの後の字は 4 桁目に立つ。
+  /// タブの表示幅は文書が検出した単位（ここではスペースの行から 2 桁）——2 個のタブの後の字は 4 桁目に立つ。描いた後に
+  /// 単位が替われば、組み直して新しい幅で描く。
   func testTabWidthFollowsTheIndentUnit() throws {
     let opened = try open("f {\n  a\n\t\tx\n}\n", name: "a.txt")
     let shot = try pixelShot(opened)
     XCTAssertEqual(opened.document.indentation.unit, 2)
     XCTAssertTrue(shot.hasInk(x(opened, 4.5), rowMidY(2)), "2 個のタブの後の字は 4 桁目")
     XCTAssertFalse(shot.hasInk(x(opened, 8.5), rowMidY(2)), "既定の 4 桁のタブなら立つ 8 桁目には無い")
+
+    opened.surface.setIndentation(Indentation(unit: 4, usesTabs: false))
+    let widened = try pixelShot(opened)
+    XCTAssertTrue(widened.hasInk(x(opened, 8.5), rowMidY(2)), "単位が 4 桁に替われば 8 桁目")
+    XCTAssertFalse(widened.hasInk(x(opened, 4.5), rowMidY(2)), "前の幅の 4 桁目には残らない")
   }
 
   /// CRLF の文書でも行末の `\r` は行の外——行末の 1 個のスペースに点が出る。

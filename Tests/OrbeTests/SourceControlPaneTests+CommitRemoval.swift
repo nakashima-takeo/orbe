@@ -63,8 +63,9 @@ extension SourceControlPaneTests {
       }, "履歴から消えた c3 を閉じて、新しい先頭が開く")
   }
 
-  /// グラフの窓の外にある未 push のコミットを押すと、本体にその一覧が開き、概要の題は未 push の一覧から引く。左列の選択は外れて焦点は本体へ
-  /// 移り、窓の外にあることで閉じられない。
+  /// グラフの窓の外にある未 push のコミットも未 push と判定し、グラフに続きがあるだけでは件数に「+」を付けない。そのコミットを
+  /// 押すと、本体にその差分一覧が開き、概要の題は未 push の一覧から引く。左列の選択は外れて焦点は本体へ移り、窓の外にあることを
+  /// 理由には閉じない。
   func testUnpushedCommitOutsideTheGraphWindowOpensWithItsSubject() throws {
     let repo = try TempGitRepo()
     repo.addOrigin()
@@ -84,6 +85,8 @@ extension SourceControlPaneTests {
         scm.graph?.commits.count == 1 && scm.graph?.hasMore == true
           && scm.unpushedCommits.map(\.oid).contains(u1) && !scm.isReadingGraph
       }, "前提: 読み終えた上限 1 件のグラフと、窓の外の未 push u1")
+    XCTAssertTrue(scm.isCommitUnpushed(u1), "グラフの窓の外の未 push も未 push と判定する")
+    XCTAssertFalse(scm.unpushedCountHasMore, "未 push を全部読めていれば「+」は付かない")
 
     scm.onSelectUnpushedCommit(u1)
     pumpMain(

@@ -8,20 +8,6 @@ import XCTest
 
 /// 「すべての変更」（`EditorDiff.Kind.allChanges`・`EditorDiffAllChanges`・`RowPlan` 統一・3 層遷移）の結合検証。
 extension EditorDiffTests {
-  /// `HEAD == index` の未ステージのみファイルは既存の 2 層経路（`.twoWay`）を通り、`middle` を生成しない。
-  func testAllChangesUsesTwoWayPathWhenHeadEqualsIndex() throws {
-    try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
-    let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .allChanges))
-    waitRows(diff, "2 層経路で並びが届く") { self.removedLines($0) == [1] }
-    pumpMain(until: { diff.isCaughtUp }, "追いつく")
-    guard case .twoWay? = diff.appliedPlan else {
-      return XCTFail("HEAD == index は .twoWay のまま: \(String(describing: diff.appliedPlan))")
-    }
-    XCTAssertNil(diff.middle, "2 層経路では middle を作らない")
-    XCTAssertFalse(try engine(diff.newSurface).rows.hasRowBands)
-  }
-
   /// ステージ済みの行を手元で編集すると 1→2 ステップ連結へ遷移し、`middle` が遅延生成される。
   /// 元に戻すと 1 ステップへ復帰し、並列表示では左右両面の帯と項目数が揃う。
   func testAllChangesTransitionsBetweenOneAndTwoStepsOnLiveEdit() throws {

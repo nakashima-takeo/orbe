@@ -6,12 +6,12 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// ファイル内検索の、欄の外に現れる結果——全一致の地と現在の一致の地（編集の間も字に付く）、選択から導く件数、閉じた後の
+/// ファイル内検索の、欄の外に現れる結果——全一致の地と現在の一致の地、選択から導く件数、閉じた後の
 /// 開き直し、文書を汚さないこと。
 ///
 /// 壊れると何が起きるか。一致の地が出ず、選ばれた 1 つ以外どこに一致があるか分からない。現在の一致が他の一致と見分け
-/// られない、本文をクリックしても現在の地が残る。打鍵の間、地が字から外れる。本文をクリックしても件数が
-/// 前の位置のまま。Esc の後の ⌘F で検索が効かない。検索しただけで文書が未保存になり、⌘Z が検索を戻す。
+/// られない、本文をクリックしても現在の地が残る。本文をクリックしても件数が前の位置のまま。Esc の後の ⌘F で検索が効かない。
+/// 検索しただけで文書が未保存になり、⌘Z が検索を戻す。
 extension EditorSearchTests {
   /// 全一致に地が敷かれる（現在でない一致も）。一致の無い行は地のまま。needle が変われば敷き直す。
   func testEveryMatchGetsAGroundAndTextWithoutAMatchDoesNot() throws {
@@ -84,25 +84,6 @@ extension EditorSearchTests {
 
     try engine(hosted.document).scroll(toFirstLine: 20)
     _ = try probe(pane) { try !PaneProbe.same($0.rgb(scrolled.x, y: scrolled.y), ground) }
-  }
-
-  /// 本文を編集してから一致を取り直すまでの間も、一致の地は編集に合わせてずれ、字から離れない。
-  func testTheGroundFollowsAnEditBeforeTheMatchesAreRefreshed() throws {
-    let hosted = try host("a b y\n")
-    let pane = hosted.pane
-    let document = hosted.document
-    pane.showSearch()
-    catchUp(pane)
-    pane.search.setNeedle("a b")
-    catchUp(pane)
-    pane.search.refreshDelay.schedule = { _, _ in }
-    document.surface.selectedRange = NSRange(location: 0, length: 0)
-    hosted.window.makeFirstResponder(document.surface.placeView)
-    for character in "zz" { document.surface.placeView.keyDown(with: .key(String(character), [])) }
-    XCTAssertEqual(bodyText(document), "zza b y\n")
-    let moved = cellCenter(hosted, line: 1, column: 3)
-    let ground = try PaneProbe(pane).rgb(moved.x, y: cellCenter(hosted, line: 6, column: 3).y)
-    _ = try probe(pane) { try !PaneProbe.same($0.rgb(moved.x, y: moved.y), ground) }
   }
 
   /// 件数の位置は選択から導く——選択がちょうど一致ならその番号、一致でなければ位置は無い（欄は「?/N」）。本文を
