@@ -34,9 +34,9 @@ func readDocument<T>(
   _ json: Data, _ read: (FieldReader, JSONValue) -> T?
 ) throws(JobDefinitionError) -> T {
   let log = IssueLog()
-  guard let document = try? JSONDecoder().decode(JSONValue.self, from: json) else {
-    log.report("", "not valid JSON (or nested more than \(JSONValue.longestNest) levels)")
-    throw JobDefinitionError(issues: log.issues)
+  let document: JSONValue
+  do { document = try JSONValue(json: json) } catch {
+    throw JobDefinitionError(issues: [JobDefinitionIssue(place: "", reason: error.reason)])
   }
   let result = JSONCursor(value: document, place: "", log: log).object { read($0, document) }
   try log.throwIfAny()

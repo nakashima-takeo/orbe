@@ -61,8 +61,7 @@ extension JobDefinition {
     for (name, param) in params.sorted(by: { $0.key < $1.key }) {
       let place = JSONCursor.join("params", name)
       if let value = given[name] {
-        result[name] = param.accept(value)
-        if result[name] == nil { log.report(place, param.mismatch(value)) }
+        do { result[name] = try param.accept(value) } catch { log.report(place, error.reason) }
       } else {
         result[name] = param.defaultValue
         if result[name] == nil { log.report(place, "required") }
@@ -109,26 +108,30 @@ public struct JobParameter: Equatable, Sendable {
     }
   }
 
-  /// 渡された値を、宣言した型にしたもの。できなければ nil。変換するのは文字列との間だけ（コマンドラインは、値を文字列で渡す）。
-  func accept(_ value: JSONValue) -> JSONValue? {
+  /// 渡された値を、宣言した型にしたもの。変換するのは文字列との間だけ（コマンドラインは、値を文字列で渡す）。
+  func accept(_ value: JSONValue) throws(ExpressionValueError) -> JSONValue {
+    guard value.fits() else { throw .nestedTooDeep }
     switch value {
-    case _ where value.kind == kind: value
-    case .null: nil
-    case .string(let text): (try? JSONValue(text: text)).flatMap { $0.kind == kind ? $0 : nil }
-    default: type == .string ? .string(value.compactText) : nil
+    case _ where value.kind == kind: return value
+    case .string(let text):
+      let read: JSONValue
+      do { read = try JSONValue(json: Data(text.utf8)) } catch {
+        throw ExpressionValueError(reason: "\(mismatch(value)) (\(error.reason))")
+      }
+      if read.kind == kind { return read }
+    case .number, .bool, .array, .object:
+      if type == .string { return .string(value.compactText) }
+    case .null: break
     }
+    throw ExpressionValueError(reason: mismatch(value))
   }
 
-  func mismatch(_ value: JSONValue) -> String {
+  private func mismatch(_ value: JSONValue) -> String {
     "expected \(type.rawValue) (the type of this param), got \(value.kind.rawValue)"
   }
 }
 
 extension JSONValue {
-  fileprivate init(text: String) throws {
-    self = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
-  }
-
   fileprivate var mentionsTemplate: Bool {
     switch self {
     case .null, .bool, .number: false

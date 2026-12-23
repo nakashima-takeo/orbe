@@ -11,24 +11,24 @@ public enum JSONValue: Hashable, Sendable {
 }
 
 extension JSONValue: Codable {
-  /// 読める入れ子の段数。`JSONDecoder` は 1 段ごとに呼び出しが重なり、自身の上限の 512 段では、メイン以外のスレッドのスタックが
-  /// あふれる。
-  static let longestNest = 64
-
   public init(from decoder: Decoder) throws {
     let container = try decoder.singleValueContainer()
-    guard decoder.codingPath.count <= Self.longestNest else {
-      throw DecodingError.dataCorruptedError(in: container, debugDescription: "nested too deeply")
+    /// 種類が違えば nil。種類は合うのに読めない値の誤りは、そのまま投げる。
+    func decode<T: Decodable>(_ type: T.Type) throws -> T? {
+      do { return try container.decode(type) } catch DecodingError.typeMismatch { return nil }
+    }
+    func decodeNumber() throws -> Decimal? {
+      do { return try decode(Decimal.self) } catch { throw UnreadableNumber() }
     }
     if container.decodeNil() {
       self = .null
-    } else if let value = try? container.decode(Bool.self) {
+    } else if let value = try decode(Bool.self) {
       self = .bool(value)
-    } else if let value = try? container.decode(Decimal.self) {
+    } else if let value = try decodeNumber() {
       self = .number(value)
-    } else if let value = try? container.decode(String.self) {
+    } else if let value = try decode(String.self) {
       self = .string(value)
-    } else if let value = try? container.decode([JSONValue].self) {
+    } else if let value = try decode([JSONValue].self) {
       self = .array(value)
     } else {
       self = .object(try container.decode([String: JSONValue].self))
@@ -48,7 +48,84 @@ extension JSONValue: Codable {
   }
 }
 
+/// JSON の数を `Decimal` にできない。
+private struct UnreadableNumber: Error {}
+
+/// JSON を読めない理由。
+enum JSONReadError: Error {
+  case malformed, nestedTooDeep, numberOutOfRange
+
+  var reason: String {
+    switch self {
+    case .malformed: "not valid JSON in UTF-8"
+    case .nestedTooDeep: "nested more than \(JSONValue.longestNest) levels"
+    case .numberOutOfRange: "has a number out of range (about 1e-128 to 1e127)"
+    }
+  }
+}
+
 extension JSONValue {
+  /// 配列とオブジェクトの入れ子の上限。読むときも書き出すときも、1 段ごとに呼び出しが重なり、深い値では、メイン以外のスレッドの
+  /// スタックがあふれる。
+  static let longestNest = 64
+
+  /// 外から届いた JSON を読む。`JSONDecoder` には、512 段を超える入れ子で異常終了する入力があるので、先に深さを調べる。
+  init(json: Data) throws(JSONReadError) {
+    // UTF-16 と UTF-32 の JSON は、必ず 0 のバイトを含む。`JSONDecoder` はどちらも読むので、除かないと、次の走査と読み方がずれる。
+    guard !json.contains(0) else { throw .malformed }
+    let structure = Self.outsideStrings(json)
+    var nest = 0
+    for byte in structure {
+      switch byte {
+      case UInt8(ascii: "["), UInt8(ascii: "{"): nest += 1
+      case UInt8(ascii: "]"), UInt8(ascii: "}"): nest -= 1
+      default: break
+      }
+      guard nest <= Self.longestNest else { throw .nestedTooDeep }
+    }
+    do { self = try JSONDecoder().decode(JSONValue.self, from: json) } catch {
+      // `01` のような書き誤りも、範囲外の数と同じ誤りで届く。
+      throw error is UnreadableNumber && Self.hasOnlyWellFormedNumbers(structure)
+        ? .numberOutOfRange : .malformed
+    }
+  }
+
+  /// 文字列を除いた残り。入れ子の括弧と数は、ここにだけある。
+  private static func outsideStrings(_ json: Data) -> [UInt8] {
+    var rest: [UInt8] = []
+    var isInString = false
+    var isEscaped = false
+    for byte in json {
+      if isEscaped {
+        isEscaped = false
+      } else if byte == UInt8(ascii: "\"") {
+        isInString.toggle()
+      } else if isInString {
+        isEscaped = byte == UInt8(ascii: "\\")
+      } else {
+        rest.append(byte)
+      }
+    }
+    return rest
+  }
+
+  private static func hasOnlyWellFormedNumbers(_ structure: [UInt8]) -> Bool {
+    let form = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?/
+    guard let text = String(bytes: structure, encoding: .utf8) else { return false }
+    return text.matches(of: /[-0-9][-+.0-9eE]*/).allSatisfy {
+      $0.output.wholeMatch(of: form) != nil
+    }
+  }
+
+  /// 配列とオブジェクトの入れ子が、`levels` 段に収まるか。
+  func fits(_ levels: Int = longestNest) -> Bool {
+    switch self {
+    case .null, .bool, .number, .string: true
+    case .array(let items): levels > 0 && items.allSatisfy { $0.fits(levels - 1) }
+    case .object(let fields): levels > 0 && fields.values.allSatisfy { $0.fits(levels - 1) }
+    }
+  }
+
   /// 1 行の JSON。
   var compactText: String {
     let encoder = JSONEncoder()

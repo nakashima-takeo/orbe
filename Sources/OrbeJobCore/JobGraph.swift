@@ -83,8 +83,7 @@ public struct JobGraph: Sendable {
       }
       guard template.references.isEmpty else { continue }
       do {
-        let value = try template.value(JobValues(triggerKind: .manual))
-        if param.accept(value) == nil { log.report(place, param.mismatch(value)) }
+        _ = try param.accept(template.value(JobValues(triggerKind: .manual)))
       } catch { log.report(place, error.reason) }
     }
     for name in target.params.keys.sorted()

@@ -113,6 +113,8 @@ extension JobExpression.Node {
 }
 
 extension ExpressionValueError {
+  static let nestedTooDeep = Self(reason: "the value is \(JSONReadError.nestedTooDeep.reason)")
+
   static func notCondition(_ kind: JSONValue.Kind) -> Self {
     Self(reason: "expected true or false, got \(kind.rawValue)")
   }

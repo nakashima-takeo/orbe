@@ -36,7 +36,7 @@ public struct JobTemplate: Equatable, Sendable {
     for segment in segments {
       switch segment {
       case .text(let text): result += text
-      case .value(let node): result += try node.present(values).embeddedText
+      case .value(let node): result += try Self.value(node, values).embeddedText
       }
     }
     return result
@@ -47,7 +47,16 @@ public struct JobTemplate: Equatable, Sendable {
     guard segments.count == 1, case .value(let node) = segments[0] else {
       return .string(try text(values))
     }
-    return try node.present(values)
+    return try Self.value(node, values)
+  }
+
+  /// 並びの中に置いた値は、元より深くなる。
+  private static func value(
+    _ node: JobExpression.Node, _ values: JobValues
+  ) throws(ExpressionValueError) -> JSONValue {
+    let value = try node.present(values)
+    guard value.fits() else { throw .nestedTooDeep }
+    return value
   }
 
   var references: [JobReference] {

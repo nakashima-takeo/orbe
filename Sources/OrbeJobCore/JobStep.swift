@@ -234,16 +234,22 @@ public indirect enum ParameterTemplate: Equatable, Sendable {
   }
 
   public func value(_ values: JobValues) throws(ExpressionValueError) -> JSONValue {
+    let value = try expanded(values)
+    guard value.fits() else { throw .nestedTooDeep }
+    return value
+  }
+
+  private func expanded(_ values: JobValues) throws(ExpressionValueError) -> JSONValue {
     switch self {
     case .constant(let value): return value
     case .template(let template): return try template.value(values)
     case .array(let items):
       var result: [JSONValue] = []
-      for item in items { result.append(try item.value(values)) }
+      for item in items { result.append(try item.expanded(values)) }
       return .array(result)
     case .object(let fields):
       var result: [String: JSONValue] = [:]
-      for (key, item) in fields { result[key] = try item.value(values) }
+      for (key, item) in fields { result[key] = try item.expanded(values) }
       return .object(result)
     }
   }
