@@ -25,22 +25,27 @@ final class HarnessSelectionAndCopyTests: OrbeTestCase {
 
   // MARK: - diff
 
-  /// 本文の各行は、省略行の前後でも、自分の記号・行番号の行と同じ高さに並ぶ。
+  /// 本文の各行は、文字サイズを変えても、省略行の前後でも、自分の記号・行番号の行と同じ高さに並ぶ。
   /// 記号・行番号・本文は 1 行ずつまとめて読み上げられる。
   func testDiffBodyLinesAlignWithTheirLineNumbersAcrossSeparators() throws {
     enableSwiftUIAccessibility()
-    let window = mount(diffBlock(rows: Self.rows), size: NSSize(width: 400, height: 200))
-    let body = try XCTUnwrap(views(HarnessSelectableTextView.self, in: window).first)
-    let nodes = try accessibilityNodes(in: window)
-    for (label, text) in [
-      ("- 9 let 旧 = \"🚀\"", "let 旧"), ("+ 9 \(Self.longLine)", "let long"),
-      ("+ 123457 end", "end"),
-    ] {
-      let row = try XCTUnwrap(nodes.first { $0.label == label }, "読み上げる行が無い: \(label)")
-      let character = (body.string as NSString).range(of: text).location
-      let line = window.convertToScreen(
-        body.convert(try glyphRect(of: character, in: body), to: nil))
-      XCTAssertEqual(line.midY, row.frame.midY, accuracy: 1, label)
+    for percent in [100, 130] {
+      let window = mount(
+        diffBlock(rows: Self.rows)
+          .environment(\.harnessTextMetrics, HarnessTextMetrics(percent: percent)),
+        size: NSSize(width: 400, height: 200))
+      let body = try XCTUnwrap(views(HarnessSelectableTextView.self, in: window).first)
+      let nodes = try accessibilityNodes(in: window)
+      for (label, text) in [
+        ("- 9 let 旧 = \"🚀\"", "let 旧"), ("+ 9 \(Self.longLine)", "let long"),
+        ("+ 123457 end", "end"),
+      ] {
+        let row = try XCTUnwrap(nodes.first { $0.label == label }, "読み上げる行が無い: \(label)")
+        let character = (body.string as NSString).range(of: text).location
+        let line = window.convertToScreen(
+          body.convert(try glyphRect(of: character, in: body), to: nil))
+        XCTAssertEqual(line.midY, row.frame.midY, accuracy: 1, "\(percent)% \(label)")
+      }
     }
   }
 
