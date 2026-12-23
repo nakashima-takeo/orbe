@@ -1,7 +1,7 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// 外部入力に由来するリンク（端末の画面の文字列から見つけたリンクと OSC 8 リンク・エディター面のコード本文・PR コメント本文など）。
+/// 外部入力に由来するリンク（端末の画面の文字列から見つけたリンクと OSC 8 リンク・エディター面のコード本文や PR コメント本文のリンクなど）。
 /// 開く前に allow / confirm / block の 3 値で判定する（`decision`）。判定は、リンクの文字列・呼び出し元が有効にした指定
 /// （`allowsFileLineFragment` など）・ローカル host 名の集合・ファイルシステムの状態だけから決まる。PR コメントなどの
 /// 本文リンクは、web とメールの URL だけを押せるリンクにする（`webURL`。URL 文字列だけから決まる）。URL ではなくパスで届く
