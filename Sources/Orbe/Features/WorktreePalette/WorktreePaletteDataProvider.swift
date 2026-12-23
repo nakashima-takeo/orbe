@@ -1,8 +1,8 @@
 import Foundation
 
-/// worktree パレットのデータ供給。リポジトリの git・GitHub の事実を集める事実の層（`WorktreeRepoFacts`）の上に、パレットだけの関心——タブの
-/// 占有・前回のベース・作業ツリーの汚れ・掃除の判定材料（ブランチの PR・分類の実測）・打った名前の確認・
-/// Branches の一覧の組み立て・open な Issue・PR の一覧（タスク画面と共有する置き場）の購読・モデルの書き込み——を
+/// worktree パレットのデータ供給。リポジトリの git・GitHub の事実を集める事実の層（`WorktreeRepoFacts`）の上に、パレットだけの関心——worktree の
+/// 使われ方・前回のベース・作業ツリーの汚れ・掃除の判定材料（ブランチの PR・分類の実測）・打った名前の確認・
+/// Branches の一覧の組み立て・open な Issue・PR の一覧の置き場の購読・モデルの書き込み——を
 /// 重ねる。事実の層か一覧の置き場が知らせるたびに、一覧の元を組み直し（`rebuild`）、掃除の判定材料を追従させる。Enter 実行の対象ディレクトリの解決（既存 worktree 再利用／新規作成）は
 /// 事実の層が持つ。
 /// 全メソッドはメインスレッドで呼ばれる（`GitRunner` 契約）。
@@ -11,10 +11,10 @@ final class WorktreePaletteDataProvider {
   private(set) weak var model: WorktreePaletteModel?
   /// 実行失敗メッセージ（palette 表示）を現在言語で出すためのストア。分冊（`+Clean`）も読む。
   var localization: LocalizationStore { facts.localization }
-  /// 開いた時点の全タブ。掃除の占有（`tabOccupancies`）と Branches の一覧の割り当ては、どちらもこの 1 つから導く。
-  let tabs: [WorktreeTabSnapshot]
-  /// 掃除が読むタブの占有（`tabs` の射影）。
-  var tabOccupancies: [TabOccupancy] { tabs.map(\.occupancy) }
+  /// 今の worktree の使われ方を読む口。表示は開いた時点の `usage` で固定し、削除の直前の確認だけがここから読み直す。
+  let currentUsage: () -> WorktreeUsage
+  /// 開いた時点の使われ方。掃除の占有と Branches の一覧の割り当ては、どちらもこの 1 つから導く。
+  let usage: WorktreeUsage
   /// 開いた workspace に保存された前回のベース（読むだけ。書くのはウィンドウ）。
   let previousBase: String?
   /// gh の実行基盤。読み手は分冊（`WorktreePaletteDataProvider+GitHub.swift`）。
@@ -75,7 +75,8 @@ final class WorktreePaletteDataProvider {
 
   init(
     cwd: String, model: WorktreePaletteModel, localization: LocalizationStore,
-    worktreeTemplate: String, tabs: [WorktreeTabSnapshot] = [], previousBase: String? = nil,
+    worktreeTemplate: String, usage: @escaping () -> WorktreeUsage = { WorktreeUsage() },
+    previousBase: String? = nil,
     runner: GitRunner = .shared, gitHub: GitHubCLI = .shared,
     openLists: GitHubOpenLists, viewer: GitHubViewer = .shared
   ) {
@@ -83,7 +84,8 @@ final class WorktreePaletteDataProvider {
       cwd: cwd, localization: localization, worktreeTemplate: worktreeTemplate, runner: runner,
       gitHub: gitHub)
     self.model = model
-    self.tabs = tabs
+    currentUsage = usage
+    self.usage = usage()
     self.previousBase = previousBase
     self.openLists = openLists
     self.viewer = viewer
@@ -139,7 +141,7 @@ final class WorktreePaletteDataProvider {
           worktrees: facts.worktrees, localBranches: facts.localBranches,
           branchPRStates: prStates, probes: cleanProbeInputs(postPrune),
           probingPaths: Set(probingPaths.keys).union(cleanStatusPendingPaths),
-          tabs: tabOccupancies))
+          occupancies: usage.occupancies))
     }
     // 待機表示は行より先に据える（0 行の瞬間にスケルトンを描くかがここで決まる）。
     model.classificationPending = classificationPending(prStates)

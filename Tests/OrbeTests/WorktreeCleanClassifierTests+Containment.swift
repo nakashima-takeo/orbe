@@ -143,7 +143,7 @@ extension WorktreeCleanClassifierTests {
     let r = row(
       WorktreeCleanFacts(
         path: "/wt/x", branch: "feat/x",
-        openPR: .none, occupancy: TabOccupancy(cwd: "/wt/x", agentState: "working")))
+        openPR: .none, occupancy: .tab(cwd: "/wt/x", agentState: "working")))
     XCTAssertEqual(r.group, .inUse)
     XCTAssertFalse(r.vocabulary.contains(.unverified))
   }

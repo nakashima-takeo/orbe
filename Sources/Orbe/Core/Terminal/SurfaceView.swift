@@ -1,6 +1,5 @@
 import AppKit
 import GhosttyKit
-import SwiftUI
 
 /// occlusion（可視性）の導出と差分ゲート（純ロジック。差分ゲートは SurfaceVisibilityTests が検証）。
 /// libghostty の可視性契約: 不可視で `set_occlusion(false)`（描画停止・端末状態は前進）、
@@ -65,13 +64,6 @@ final class SurfaceView: NSView {
 
   /// 内部の surface ハンドル（制御チャネルの読み書きが参照する）。
   var surfacePtr: ghostty_surface_t? { surface }
-
-  /// pty の前面のプロセスグループ（libghostty が pty の親側で `tcgetpgrp` する）。surface が無い・取れなければ nil。
-  var foregroundProcessGroup: pid_t? {
-    guard let surface else { return nil }
-    let group = ghostty_surface_foreground_pid(surface)
-    return group > 0 ? pid_t(truncatingIfNeeded: group) : nil
-  }
 
   // MARK: - スクロールバー状態（更新ロジックは SurfaceView+Scrollbar.swift。ラップ層が読む）
 
@@ -373,7 +365,7 @@ final class SurfaceView: NSView {
 
   /// 補完 popup（非 nil=表示中）と非同期取得の状態（requestSeq=stale ガード・appliedSeq=反映済み token〔不一致中は accept 退避〕・debounce=取得ワーク）。
   var completion: CompletionController?
-  var completionCard: NSHostingView<CompletionSideCard>?
+  var completionCard: SurfaceFrontView<CompletionSideCard>?
   var completionRequestSeq = 0
   var completionAppliedSeq = 0
   var completionDebounce: DispatchWorkItem?

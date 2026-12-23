@@ -111,7 +111,7 @@ semver で次を**理由とともに**提案する（「機能追加が3件・�
 1. **署名・公証** — 受領者を再現する。**DMG に `xattr -w -r com.apple.quarantine "0081;$(printf %x $(date +%s));Safari;$(uuidgen)" <dmg>` でダウンロード状態を付与 → `hdiutil attach <dmg> -mountpoint <dir> -nobrowse` でマウント → マウント内の `Orbe.app` を** `codesign --verify --deep --strict --verbose=2 <app>` と `spctl -a -vv -t exec <app>` で検証する。**codesign が pass し、spctl が `accepted` かつ `source=Notarized Developer ID` でなければ公開しない。** quarantine を付けずに判定しても、受け取った人の状況を再現したことにならない。**マウント先は必ず指定する**——自動命名は同名ボリュームが既にあると `/Volumes/Orbe 1` へ逃げるので、古い DMG が張りっぱなしのとき別バージョンを検証してしまう。このマウントは関門4 でも使うので張ったままにする。
 2. **同一性** — マウント内 `Orbe.app` の `OrbeBuildID`（`/usr/libexec/PlistBuddy -c "Print :OrbeBuildID" <app>/Contents/Info.plist`）が手順4 で控えた SHA と一致する。`CFBundleShortVersionString` がこれから切るタグと一致し、既存タグと重複しない。`CFBundleVersion` が前リリースの整数 +1（Sparkle の新旧比較値）。
 3. **main がクリーン** — 手順1 の状態が保たれている。
-4. **起動確認** — **`/Applications` には入れない。** `sandbox-run` を呼び、関門1 でマウントした `Orbe.app` を対象に隔離インスタンスとして起こす。ユーザーに触ってもらい、**補完（タブキー）まで**試してもらう。GUI アプリが本当に動くかは人間にしか確かめられず、JavaScriptCore の JIT は補完を使った瞬間に初めて走る。**OK が出るまで公開しない。** 終わったら sandbox-run の片付けに続けて `hdiutil detach <dir>` でアンマウントする。
+4. **起動確認** — **`/Applications` には入れない。** `sandbox-run` を呼び、関門1 でマウントした `Orbe.app` を対象に隔離インスタンスとして起動する。起動するのは、bundle ID を差し替えて ad-hoc で署名し直したコピー（JIT の許可と hardened runtime は配布物から引き継ぐ）。配布物そのものの署名は、関門1 と `release-app.sh` の提出前検査が確かめる。ユーザーに触ってもらい、**補完（タブキー）まで**試してもらう。GUI アプリが本当に動くかは人間にしか確かめられず、JavaScriptCore の JIT は補完を使った瞬間に初めて走る。**OK が出るまで公開しない。** 終わったら sandbox-run の片付けに続けて `hdiutil detach <dir>` でアンマウントする。
 
    `/Applications/Orbe.app` の旧版は**そのまま残す**。手順7 の更新経路検証はこれを材料にする——旧版が手元にあるのはリリース直前だけで、上書きすると二度と作れない。
 

@@ -149,7 +149,6 @@ struct ThemeFonts {
   let helpKeyFn = Font(Theme.Typography.helpKeyFn as CTFont)
   let helpKeyArrow = Font(Theme.Typography.helpKeyArrow as CTFont)
   // エディター面の空状態
-  let editorLead = Font(Theme.Typography.editorLead as CTFont)
   let editorEmptyTitle = Font(Theme.Typography.editorEmptyTitle as CTFont)
   let editorEmptyText = Font(Theme.Typography.editorEmptyText as CTFont)
   let editorEmptyButton = Font(Theme.Typography.editorEmptyButton as CTFont)

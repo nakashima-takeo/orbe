@@ -33,7 +33,7 @@ extension WindowController {
     if let normalizedInput, let body = tab.harnessBody {
       MainActor.assumeIsolated {
         startFreshHarnessConnect(
-          body: body, tab: tab, workspace: ws, pendingFirstInput: normalizedInput,
+          body: body, tab: tab, workspace: ws, pendingFirstInput: .composer(normalizedInput),
           preinspected: inspection)
       }
     }
@@ -61,13 +61,13 @@ extension WindowController {
 
   /// ドラフトの初回送信。実際に接続タスクを開始できたときだけ `true` を返す。
   @MainActor
-  func submitFreshFirstInput(_ raw: String, for tab: WorkspaceTab) -> Bool {
+  func submitFreshFirstInput(_ input: HarnessHumanInput, for tab: WorkspaceTab) -> Bool {
     guard !isTerminatingHarness, let body = tab.harnessBody, !body.isClosed,
       !body.isConnecting, case .fresh = body.binding,
       let wsIndex = store.workspaceIndex(of: tab)
     else { return false }
     startFreshHarnessConnect(
-      body: body, tab: tab, workspace: workspaces[wsIndex], pendingFirstInput: raw)
+      body: body, tab: tab, workspace: workspaces[wsIndex], pendingFirstInput: input)
     return body.isConnecting
   }
 
@@ -80,7 +80,7 @@ extension WindowController {
     tab: WorkspaceTab?,
     workspace: Workspace,
     overrideDraft: HarnessDraftConfig? = nil,
-    pendingFirstInput: String? = nil,
+    pendingFirstInput: HarnessHumanInput? = nil,
     preinspected: HarnessWorkspaceInspection? = nil
   ) {
     guard !body.isClosed, !harnessHubRegistry.isTerminating,
@@ -112,7 +112,7 @@ extension WindowController {
   }
 
   /// 初回接続中の中断。同じターンで接続中のハブを停止へ移し（直後の再送信と衝突させない）、
-  /// 未送信の初回入力を入力欄へ戻して、接続中に変わった設定・環境を引き取ったドラフトへ戻す。
+  /// 未送信の初回入力を出どころへ戻して、接続中に変わった設定・環境を引き取ったドラフトへ戻す。
   @MainActor
   func cancelFreshHarnessConnect(for tab: WorkspaceTab) {
     guard let body = tab.harnessBody, !body.isClosed, case .fresh = body.binding,
@@ -143,7 +143,7 @@ extension WindowController {
     let workspace = workspaces[index]
     switch body.binding {
     case .fresh(_, _, .some):
-      body.hostView.streamModel?.submitComposer()
+      body.hostView.streamModel?.retryFreshInput()
     case .saved(let saved, _):
       startHarnessResumeIfNeeded(saved: saved, body: body, tab: tab, workspace: workspace)
     case .failed:

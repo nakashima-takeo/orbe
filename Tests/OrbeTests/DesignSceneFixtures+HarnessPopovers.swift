@@ -292,7 +292,8 @@ extension DesignSceneFixtures {
     inquiries: [HarnessInquiry] = [],
     hasRunningTurn: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
-    fallbackPolicy: HarnessFallbackPolicyReader? = nil
+    fallbackPolicy: HarnessFallbackPolicyReader? = nil,
+    stashItems: [HarnessStashItem] = []
   ) -> HarnessStreamModel {
     let sessions = [
       HarnessStreamSessionSummary(
@@ -319,7 +320,7 @@ extension DesignSceneFixtures {
       contextUsageBySession: ["s1": harnessPreviewContextUsage(tight: tight)],
       usageStore: usageStore ?? harnessPreviewUsageStore(tight: tight),
       fallbackPolicy: fallbackPolicy,
-      workingLocation: harnessWorkingLocation(long: longBranch))
+      workingLocation: harnessWorkingLocation(long: longBranch), stashItems: stashItems)
     model.configurePreviewInteraction(
       isLive: true, hasRunningTurn: hasRunningTurn, approvalPolicy: approvalPolicy)
     return model

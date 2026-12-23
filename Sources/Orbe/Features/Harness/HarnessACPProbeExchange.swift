@@ -63,8 +63,7 @@ enum HarnessAgyCommand {
           directory: FileManager.default.temporaryDirectory.path,
           stdin: nil,
           elapsedLimit: timeout,
-          idleLimit: nil,
-          stdout: .collect(.init(limit: stdoutLimit, overflowStops: true)),
+          stdout: .init(limit: stdoutLimit, overflowStops: true),
           stderr: .init(limit: stderrLimit, overflowStops: false, retention: .tail))))
     let id = stoppers.register { box.process.stop() }
     let outcome = await withTaskCancellationHandler {

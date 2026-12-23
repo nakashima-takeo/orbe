@@ -300,7 +300,7 @@ extension GitWorktreeCleanIntegrationTests {
     var probes: [String: WorktreeCleanPostPruneProbe] = [:]
     let probed = expectation(description: "probe")
     WorktreeCleanProber(repo: repo, defaultBranch: "main", extraContainmentTargets: extra)
-      .probe(worktrees: worktrees, tabs: []) {
+      .probe(worktrees: worktrees, occupancies: []) {
         probes = $0
         probed.fulfill()
       }
@@ -350,7 +350,7 @@ extension GitWorktreeCleanIntegrationTests {
     let done = expectation(description: "probe")
     repo.worktrees { worktrees in
       WorktreeCleanProber(repo: self.repo, defaultBranch: "main")
-        .probe(worktrees: worktrees, tabs: []) {
+        .probe(worktrees: worktrees, occupancies: []) {
           probes = $0
           done.fulfill()
         }

@@ -224,10 +224,10 @@ extension HarnessComposerAndInterruptTests {
     // 空欄でも IME 変換中（isComposing == true）は回収文で上書きしない。
     stream.composer.updateDraftFromUser("")
     stream.composer.setComposing(true)
-    stream.composer.restoreRecoveredInput("should-not-overwrite")
+    XCTAssertFalse(stream.composer.restoreRecoveredInput("should-not-overwrite"))
     XCTAssertEqual(stream.composer.draft, "", "IME 変換中の空欄は回収文で上書きしない")
     stream.composer.setComposing(false)
-    stream.composer.restoreRecoveredInput("restored-when-idle")
+    XCTAssertTrue(stream.composer.restoreRecoveredInput("restored-when-idle"))
     XCTAssertEqual(stream.composer.draft, "restored-when-idle")
     stream.composer.updateDraftFromUser("")
 

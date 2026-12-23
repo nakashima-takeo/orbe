@@ -4,7 +4,7 @@ import Foundation
 /// 同梱 CLI（bare `orb`）・エージェント hook（シム → orbe-report）・MCP シム（→ orbe-mcp）・zsh 補完が読む。
 /// hook はこれらが無ければ no-op。
 /// - ORBE_TAB: 報告元のタブ。
-/// - ORBE_BUNDLE_ID: このインスタンスのチャネル identity。シムが他チャネルの plugin から来た
+/// - ORBE_BUNDLE_ID: このビルドのチャネル identity。シムが他チャネルの plugin から来た
 ///   呼び出しを落とすのに使う（`.app` でなくても常に名乗る。同梱 binary が無ければシムが先に no-op）。
 /// - ORBE_REPORT_BIN: 同梱の状態報告 binary（`orbe-report`）の絶対パス（`swift run` では未解決→未設定＝no-op）。
 /// - ORBE_MCP_BIN: 同梱 MCP ブリッジ（`orbe-mcp`）の絶対パス。プラグインの MCP シムが exec する
@@ -14,7 +14,7 @@ import Foundation
 ///
 /// PATH 以外の注入（`Marker`）はタブの印で、注入する集合と起動時に外す集合（`markerNames`）は同じ定義から出る。
 /// Orbe 自身はこれらを読まないので、別の Orbe のタブから起動されたときは自分の環境から外す（`main.swift`）——
-/// 残すと git の hook・エディタ・裏の agent など全ての子が親のタブを名乗る。
+/// 残すと git の hook・エディタなど全ての子が親のタブを名乗る。
 enum OrbeRuntimeEnv {
   enum Marker: String, CaseIterable {
     case tab = "ORBE_TAB"
@@ -35,6 +35,32 @@ enum OrbeRuntimeEnv {
     "CLAUDE_EFFORT",
     "AI_AGENT",
   ]
+
+  /// シェル統合の機能一覧。libghostty は有効な機能が 1 つも無いとこの変数を設定しないので、起動時に空にしないと、
+  /// 親のタブの値がそのままタブへ渡って Orbe の既定（`orbe-defaults.conf` の `shell-integration-features`）に勝つ。
+  /// 継いでいないときも空の値を設定するのは、この変数が無いと同梱の nushell 統合が `ssh` と `sudo` をエラーにするため。
+  static let shellFeaturesName = "GHOSTTY_SHELL_FEATURES"
+
+  /// PATH から Orbe の GUI 本体のディレクトリを除く。親のタブから継いだ PATH に残っていると、大文字小文字を区別しない
+  /// ファイルシステムではタブの `orbe` が GUI 本体 `Orbe` に解決される。
+  static func removingGUIDirectories(from path: String) -> String {
+    path.split(separator: ":", omittingEmptySubsequences: false)
+      .filter { !isGUIDirectory(String($0)) }
+      .joined(separator: ":")
+  }
+
+  /// Orbe の GUI 本体のディレクトリか。本番 / Dev / 旧版を問わず、`.app/Contents/MacOS` の形をしていて実行可能な
+  /// `Orbe` を持つ dir がそれ。`.app` の中に限るのは、限らないと利用者の `~/bin/orbe` も `Orbe` に一致し、`~/bin` ごと
+  /// 外れるため。
+  private static func isGUIDirectory(_ path: String) -> Bool {
+    let directory = URL(fileURLWithPath: path)
+    let tail = directory.pathComponents.suffix(3)
+    guard tail.count == 3, tail.first?.hasSuffix(".app") == true,
+      tail.dropFirst().elementsEqual(["Contents", "MacOS"])
+    else { return false }
+    return FileManager.default.isExecutableFile(
+      atPath: directory.appendingPathComponent("Orbe").path)
+  }
 
   /// `.app` 同梱の状態報告 binary（`<bundle>/Contents/Resources/bin/orbe-report`）の絶対パス。
   /// `swift run`（バンドル無し）では nil → env 未注入で hook が no-op。
@@ -78,7 +104,7 @@ enum OrbeRuntimeEnv {
 
   /// タブ `tabId` へ注入する印。値の無いもの（`swift run` の同梱 binary 等）は含めない。
   private static func markers(tabId: Int) -> [Marker: String] {
-    var markers: [Marker: String] = [.tab: String(tabId), .bundleId: StateDir.bundleId]
+    var markers: [Marker: String] = [.tab: String(tabId), .bundleId: StateDir.channelBundleId]
     if let bin = reportBinaryPath { markers[.reportBin] = bin }
     if let bin = mcpBinaryPath { markers[.mcpBin] = bin }
     let sock = ControlServer.shared.socketPath

@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// 0 ターン目（ドラフト・初回接続中・初回失敗）の入力欄契約——`/model` 解釈、未送信の初回入力の強制復元、
-/// 単一の送信入口 `submitComposer()` の消去条件、ドラフトでの `/model <id>` 即時反映、失敗バナーの閉じる操作、
+/// 入力欄の送信 `submitComposer()` の消去条件、ドラフトでの `/model <id>` 即時反映、失敗バナーの閉じる操作、
 /// 接続中の停止——を守る。
 ///
 /// 壊れると何が起きるか。接続できなかった初回入力が入力欄から消える。復元した `/skill` 1 語の再送信 `Enter` を
@@ -72,8 +72,8 @@ extension HarnessComposerAndInterruptTests {
     var submitted: [String] = []
     var startsConnect = false
     var actions = HarnessStreamActions()
-    actions.onSubmitFreshFirstInput = { raw in
-      submitted.append(raw)
+    actions.onSubmitFreshFirstInput = { input in
+      submitted.append(input.text)
       return startsConnect
     }
     let stream = makeDraftStream(actions: actions)
@@ -103,8 +103,8 @@ extension HarnessComposerAndInterruptTests {
     var selectedModels: [String] = []
     var paletteOpened = 0
     var actions = HarnessStreamActions()
-    actions.onSubmitFreshFirstInput = { raw in
-      submitted.append(raw)
+    actions.onSubmitFreshFirstInput = { input in
+      submitted.append(input.text)
       return true
     }
     actions.onSetDraftModel = { model, kind in
@@ -167,7 +167,9 @@ extension HarnessComposerAndInterruptTests {
 
     let connecting = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil),
-      fresh: .init(presentation: presentation, isConnecting: true, pendingFirstInput: "接続中の依頼"),
+      fresh: .init(
+        presentation: presentation, isConnecting: true,
+        pendingFirstInput: .composer("接続中の依頼")),
       actions: actions)
     XCTAssertFalse(connecting.canCompose, "接続中は入力できない")
     XCTAssertTrue(connecting.canInterrupt)

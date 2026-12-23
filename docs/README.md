@@ -27,12 +27,11 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 - [libghostty](spec/terminal/libghostty.md) — 埋め込むエンジンの外部契約（変えられない境界）
 - [ime](spec/terminal/ime.md) — 日本語 IME 入力
 - [search](spec/terminal/search.md) — スクロールバック検索（⌘F）
-- [links](spec/terminal/links.md) — リンクを開く（正規表現リンクはそのまま、OSC 8 は 3 段判定）
+- [links](spec/terminal/links.md) — リンクを開く（⌘ ホバーのプレビュー・開く前の 3 段の安全判定・開き先）
 
 **chrome/ — GUI の枠**
 
 - [chrome](spec/chrome/chrome.md) — 常駐 StatusRow（現在地・worktree ごとのタブグループ・状態インジケータ）
-- [board](spec/chrome/board.md) — workspace が持つタブでない面（今は Home。タブ行の左端に固定）
 - [layout](spec/chrome/layout.md) — ウィンドウ構成・1 タブ 1 端末のライフサイクル・ショートカット
 - [menubar](spec/chrome/menubar.md) — メニューバー投影（4 態のピル）
 - [help](spec/chrome/help.md) — ヘルプオーバーレイ（⌘H）
@@ -50,8 +49,6 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 **palette/ — オーバーレイ型 UI**
 
 - [worktree](spec/palette/worktree.md) — worktree・ブランチを選んで新しいタブを開く（⌘⇧X）
-- [tasks](spec/palette/tasks.md) — タスク画面
-- [automation](spec/palette/automation.md) — タスク画面の提案タブ（候補をさばく）
 - [workspace](spec/palette/workspace.md) — workspace 切替・作成（⌘⇧S）・共有 PaletteCard 規律
 - [settings](spec/palette/settings.md) — 設定パレット（⌘,）
 - [attention](spec/palette/attention.md) — 対応すべきエージェントの一覧（⌘⌘）
@@ -73,7 +70,6 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 **platform/ — アプリ基盤**
 
 - [workspace](spec/platform/workspace.md) — 名前付きコンテナの保持・切替・設定上書き
-- [tasks](spec/platform/tasks.md) — 人と agent が共有するタスク一覧（値・不変条件・保存）
 - [config](spec/platform/config.md) — 設定の 3 層読み込みとテーマ
 - [persistence](spec/platform/persistence.md) — 構成の永続と復元・resume
 - [session-log](spec/platform/session-log.md) — エージェントセッションの開始・終了の記録と復元
@@ -95,7 +91,6 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 | workspace | プロジェクトごとにタブ・作業ディレクトリ・設定を束ねる名前付きコンテナ |
 | mount / 休眠 | mount はタブの端末をウィンドウ階層へ載せること。休眠タブは構成を保持し、端末をまだ起動していない状態。表示から外れた起動済みタブとは異なる |
 | worktree パレット | worktree・ブランチを選ぶか新しいブランチ名を打ち、エージェントを起動したタブを開くパレット（⌘⇧X） |
-| タスク画面 | 人と agent が共有するタスク一覧を眺め、足し、片付ける画面 |
 | Attention | 起動済みエージェントの working / waiting / done を横断集約する単一情報源とその表示面。メニューバーの要対応件数は waiting / done のみ |
 | エージェント状態 | タブ単位の `working / waiting / done / idle`。hook 報告で遷移する |
 | チャネル | dev / release のビルド identity。bundle ID から state まで全分離 |

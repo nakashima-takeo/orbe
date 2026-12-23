@@ -31,7 +31,6 @@ final class TerminalTabBody {
   var isDormant: Bool { agentSlot.isDormant }
   var cwd: String { surface.currentPwd ?? surface.initialCwd }
 
-  private var wakeInput: String?
   private let resumeSpawn: WorkspaceTab.ResumeSpawn?
 
   init(tabId: Int, cwd: String, command: String? = nil, env: [String: String] = [:]) {
@@ -54,7 +53,7 @@ final class TerminalTabBody {
   func materialize() {
     if case .dormant(let session) = agentSlot {
       let identity = identity(of: agentSlot)
-      if let spawn = resumeSpawn?(session, wakeInput.take()) {
+      if let spawn = resumeSpawn?(session) {
         surface.initialCommand = spawn.command
         surface.initialEnv = spawn.env
         agentSlot = .live(session: session, report: nil)
@@ -67,11 +66,6 @@ final class TerminalTabBody {
       }
     }
     OrbeRuntimeEnv.inject(into: &surface.initialEnv, tabId: tabId)
-  }
-
-  /// 休眠チケットを起こすとき、再開に会話の最初の入力を 1 度だけ添える（起こす前のみ有効）。
-  func addWakeInput(_ input: String) {
-    if isDormant { wakeInput = input }
   }
 
   /// エージェント hook の状態報告を slot へ適用する。戻り値は state の実変化。
@@ -98,13 +92,11 @@ final class TerminalTabBody {
           session: session,
           report: AgentReport(
             state: report.state, message: keep ? prior.message : report.message,
-            stateChangedAt: prior.stateChangedAt, foregroundGroup: foreground(reportedBy: report)))
+            stateChangedAt: prior.stateChangedAt))
       } else {
         agentSlot = .live(
           session: session,
-          report: AgentReport(
-            state: report.state, message: report.message, stateChangedAt: now,
-            foregroundGroup: foreground(reportedBy: report)))
+          report: AgentReport(state: report.state, message: report.message, stateChangedAt: now))
         changed = true
       }
     }

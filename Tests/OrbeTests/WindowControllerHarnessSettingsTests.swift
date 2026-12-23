@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// `WindowController` における TopBar 設定歯車配線・モーダル保護・複数リポジトリ/休眠ハーネスタブ/
-/// ボードからの対象リポジトリおよび WS 実効の全体の優先順の解決・3 経路離脱フラッシュを守る。
+/// タブ 0 枚からの対象リポジトリおよび WS 実効の全体の優先順の解決・3 経路離脱フラッシュを守る。
 ///
 /// 壊れると何が起きるか: TopBar 歯車で設定パレットが開かない、言語選択やオンボーディング等のモーダルを
 /// 歯車クリックで上書きしてしまう、複数リポジトリ環境や休眠ハーネスタブで誤ったリポジトリ設定を編集する、
@@ -161,7 +161,7 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
       wsRootRepo: wsRootRepo, repoAlpha: repoAlpha, repoBeta: repoBeta, plainDir: plainDir)
   }
 
-  /// 端末タブ・休眠ハーネスタブ（DB 正本 `cwd` 優先）・ボード（`workspace.rootPath` フォールバック）・
+  /// 端末タブ・休眠ハーネスタブ（DB 正本 `cwd` 優先）・タブ 0 枚（`workspace.rootPath` フォールバック）・
   /// 非 git フォルダタブで対象リポジトリとヘッダピル、および workspace の実効の全体優先順から合成プレビューの初期 CLI を正しく解決する。
   func testShowSettingsPaletteResolvesTargetAcrossTabsAndWorkspaceFallbackPriority() throws {
     let fx = try makeMultiRepoFixture()
@@ -192,35 +192,26 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
       "休眠ハーネスタブはキャッシュではなく DB 正本 cwd からリポジトリを解決")
     wc.dismissPalette()
 
-    // 3. ボード選択（activeTab == nil）: Home の実効 workspace.rootPath へフォールバック。
-    wc.select(.board)
+    // 3. 非 git フォルダの端末タブ: directory スコープ解決、ローカル指示は workspace 初期層、チーム共有は「このフォルダ」。
+    wc.select(2)
     wc.showSettingsPalette()
     let p3 = try XCTUnwrap(wc.model.settingsPalette)
     p3.openSubpalette(.harnessInstructions)
-    let expectedHomeName = URL(fileURLWithPath: wc.current.rootPath).lastPathComponent
-    XCTAssertEqual(p3.render.headerPills.first?.label, expectedHomeName)
+    let inst3 = try XCTUnwrap(p3.activeSubpalette as? HarnessInstructionsSubpaletteController)
+    XCTAssertEqual(p3.render.headerPills.first?.label, fx.plainDir.lastPathComponent)
+    XCTAssertEqual(inst3.editor.activeLayer, .workspace)
+    p3.openSubpalette(.harnessSharedRules)
+    XCTAssertEqual(p3.render.segments[1].label, "このフォルダ")
     wc.dismissPalette()
 
-    // 4. 非 git フォルダの端末タブ: directory スコープ解決、ローカル指示は workspace 初期層、チーム共有は「このフォルダ」。
-    wc.select(2)
-    wc.showSettingsPalette()
-    let p4 = try XCTUnwrap(wc.model.settingsPalette)
-    p4.openSubpalette(.harnessInstructions)
-    let inst4 = try XCTUnwrap(p4.activeSubpalette as? HarnessInstructionsSubpaletteController)
-    XCTAssertEqual(p4.render.headerPills.first?.label, fx.plainDir.lastPathComponent)
-    XCTAssertEqual(inst4.editor.activeLayer, .workspace)
-    p4.openSubpalette(.harnessSharedRules)
-    XCTAssertEqual(p4.render.segments[1].label, "このフォルダ")
-    wc.dismissPalette()
-
-    // 5. タブ 0 枚の空 workspace: workspace.rootPath の git リポジトリへフォールバックし、グローバルの優先順の先頭 claude を採用。
+    // 4. タブ 0 枚の空 workspace: workspace.rootPath の git リポジトリへフォールバックし、グローバルの優先順の先頭 claude を採用。
     wc.select(.empty, inWorkspaceAt: 1)
     wc.showSettingsPalette()
-    let p5 = try XCTUnwrap(wc.model.settingsPalette)
-    p5.openSubpalette(.harnessPromptPreview)
-    let preview5 = try XCTUnwrap(p5.activeSubpalette as? HarnessPromptPreviewSubpaletteController)
-    XCTAssertEqual(p5.render.headerPills.first?.label, fx.wsRootRepo.dir.lastPathComponent)
-    XCTAssertEqual(preview5.previewModel.activeAgent, .claude)
+    let p4 = try XCTUnwrap(wc.model.settingsPalette)
+    p4.openSubpalette(.harnessPromptPreview)
+    let preview4 = try XCTUnwrap(p4.activeSubpalette as? HarnessPromptPreviewSubpaletteController)
+    XCTAssertEqual(p4.render.headerPills.first?.label, fx.wsRootRepo.dir.lastPathComponent)
+    XCTAssertEqual(preview4.previewModel.activeAgent, .claude)
   }
 
   /// 外部離脱（`dismissPalette`）・別オーバーレイ差し替え（`overlayDidChange`）・アプリ終了経路

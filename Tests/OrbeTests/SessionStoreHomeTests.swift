@@ -3,13 +3,12 @@ import XCTest
 @testable import Orbe
 
 /// SessionStore が持つ「Home」の契約を固定する。起動時の保証が Home をちょうど 1 つにそろえる
-/// こと、Home と最後の通常 workspace は消せず、Home はディレクトリも変えられないこと。Home だけが持つボードの
-/// 選択と巡回。
+/// こと、Home と最後の通常 workspace は消せず、Home はディレクトリも変えられないこと。タブの巡回。
 ///
 /// 壊れると何が起きるか: 起動のたびに Home が増える、または既存利用者の active がずれる。
-/// Home が消えたり root が専用フォルダから外れたりすると、Home のタスクの作業場と秘書が Orbe の操作の指示の無い場所で起きる。
+/// Home が消えたり root が専用フォルダから外れたりすると、リポジトリに属さない作業の置き場が無くなる。
 /// 通常の workspace を全部消せると、⌘T 等で起こすタブがリポジトリに属さない Home の root で起きる。
-/// ボードが巡回の環から外れると、⌘⇧] / ⌘⇧[ でボードへ戻れない・ボードから出られない。
+/// 巡回の環が切れると、⌘⇧] / ⌘⇧[ が端のタブで止まる。
 final class SessionStoreHomeTests: OrbeTestCase {
   private let root = "/state/home"
 
@@ -26,14 +25,14 @@ final class SessionStoreHomeTests: OrbeTestCase {
     XCTAssertEqual(home.name, "Home")
     XCTAssertEqual(home.rootPath, root)
     XCTAssertTrue(home.tabs.isEmpty)
-    XCTAssertEqual(home.selection, .board, "足した Home はボードを選んでいる")
+    XCTAssertEqual(home.selection, .empty)
     XCTAssertEqual(store.homeWorkspaceId, home.id)
     XCTAssertTrue(store.current === b, "active は動かない")
   }
 
   /// 指している workspace があれば足さず、root だけを専用フォルダへそろえる（名前・位置は保つ）。
   func testEnsureKeepsThePointedWorkspaceAndRealignsItsRoot() {
-    let home = Workspace(name: "secretary", rootPath: "/old/state/home")
+    let home = Workspace(name: "notes", rootPath: "/old/state/home")
     let store = SessionStore()
     store.load(
       workspaces: [home, Workspace(name: "a", rootPath: "/a")], activeWorkspace: 1,
@@ -42,9 +41,8 @@ final class SessionStoreHomeTests: OrbeTestCase {
     store.ensureHome(rootPath: root)
     store.ensureHome(rootPath: root)
 
-    XCTAssertEqual(store.workspaces.map(\.name), ["secretary", "a"], "何度呼んでも増えない")
+    XCTAssertEqual(store.workspaces.map(\.name), ["notes", "a"], "何度呼んでも増えない")
     XCTAssertEqual(home.rootPath, root)
-    XCTAssertEqual(home.selection, .board, "タブ 0 で読み込んだ Home は空でなくボードを選ぶ")
     XCTAssertTrue(store.isHome(0))
     XCTAssertEqual(store.originWorkspaceIndex, 1, "起源は配列で最初の通常 workspace")
   }
@@ -74,7 +72,7 @@ final class SessionStoreHomeTests: OrbeTestCase {
     XCTAssertFalse(store.canChangeDir(2))
     XCTAssertFalse(store.setWorkspaceDir(2, to: "/elsewhere"))
     XCTAssertEqual(store.workspaces[2].rootPath, root)
-    XCTAssertTrue(store.renameWorkspace(2, to: "secretary"))
+    XCTAssertTrue(store.renameWorkspace(2, to: "notes"))
     XCTAssertTrue(store.canChangeDir(0))
   }
 
@@ -95,36 +93,32 @@ final class SessionStoreHomeTests: OrbeTestCase {
     XCTAssertEqual(store.originWorkspaceIndex, 0)
   }
 
-  // MARK: - ボードの巡回
+  // MARK: - タブの巡回
 
-  /// ⌘⇧] / ⌘⇧[ は「ボード → タブ 1 … タブ n → ボード」を 1 つの環として回る。
-  func testCycleRunsThroughTheBoardAndEveryTabAsOneRing() {
+  /// ⌘⇧] / ⌘⇧[ は「タブ 1 … タブ n」を 1 つの環として回る。
+  func testCycleRunsThroughEveryTabAsOneRing() {
     let store = SessionStore()
     store.load(workspaces: [Workspace(name: "a", rootPath: "/a")], activeWorkspace: 0)
-    store.ensureHome(rootPath: root)
-    store.setActiveWorkspace(1)
     let (first, second) = (WorkspaceTab.alone(cwd: "/tmp"), WorkspaceTab.alone(cwd: "/tmp"))
-    _ = store.insertTabUnselected(first, intoWorkspaceAt: 1)
-    _ = store.insertTabUnselected(second, intoWorkspaceAt: 1)
-    XCTAssertEqual(store.current.selection, .board, "前提: ボードを選んでいる")
+    _ = store.insertTabUnselected(first, intoWorkspaceAt: 0)
+    _ = store.insertTabUnselected(second, intoWorkspaceAt: 0)
+    XCTAssertEqual(store.current.selection, .tab(first), "前提: 先頭のタブを選んでいる")
 
     var forward: [Workspace.Selection] = []
-    for _ in 0..<3 {
-      store.nextSelection().map { store.recordSelection($0, inWorkspaceAt: 1) }
+    for _ in 0..<2 {
+      store.nextSelection().map { store.recordSelection($0, inWorkspaceAt: 0) }
       forward.append(store.current.selection)
     }
-    XCTAssertEqual(forward, [.tab(first), .tab(second), .board])
-    XCTAssertEqual(store.prevSelection(), .tab(second), "ボードの前は末尾のタブ")
+    XCTAssertEqual(forward, [.tab(second), .tab(first)])
+    XCTAssertEqual(store.prevSelection(), .tab(second), "先頭の前は末尾のタブ")
   }
 
-  /// タブが 0 枚の Home では、巡回してもボードのまま。
-  func testCycleWithoutTabsStaysOnTheBoard() {
+  /// タブが 0 枚なら巡回先は無い。
+  func testCycleWithoutTabsHasNoDestination() {
     let store = SessionStore()
     store.load(workspaces: [Workspace(name: "a", rootPath: "/a")], activeWorkspace: 0)
-    store.ensureHome(rootPath: root)
-    store.setActiveWorkspace(1)
 
-    XCTAssertEqual(store.nextSelection(), .board)
-    XCTAssertEqual(store.prevSelection(), .board)
+    XCTAssertNil(store.nextSelection())
+    XCTAssertNil(store.prevSelection())
   }
 }

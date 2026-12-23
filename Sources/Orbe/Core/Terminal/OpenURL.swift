@@ -2,14 +2,16 @@ import AppKit
 import GhosttyKit
 import UniformTypeIdentifiers
 
-/// libghostty の OPEN_URL アクションのうち、正規表現で検出したリンク（見えている文字列が対象）の
-/// host 側処理。NSWorkspace で開く。これを実装しないと libghostty の
-/// フォールバック（`internal_os.open`）が走り、`os/open.zig` の無限ループ
-/// （stderr の改行を消費しないループ）を踏んで CPU 暴走・ログ洪水になる。
-/// OSC 8（端末出力が対象を隠せるリンク）は `UntrustedLink` の判定を通す。
+/// libghostty の OPEN_URL アクションの種類と、libghostty が画面の内容を書き出したファイル（`text`・`html`）を開く処理。
+/// 端末のリンク（`unknown`・`osc8`）は `UntrustedLink` の判定を通す。
 enum OpenURL {
   enum Kind {
-    case unknown, text, html, osc8
+    /// 画面の文字列から正規表現で見つけたリンク。未知の種類もここに倒し、判定を通す。
+    case unknown
+    /// libghostty が画面の内容を書き出したファイル。リンクではない。
+    case text, html
+    /// OSC 8 ハイパーリンク。
+    case osc8
 
     init(_ c: ghostty_action_open_url_kind_e) {
       switch c {
@@ -21,18 +23,7 @@ enum OpenURL {
     }
   }
 
-  /// URL 文字列を URL へ解決する（純関数・副作用なし）。
-  /// scheme を持つ真の URL はそのまま、scheme 無し（プレーンなパス）は
-  /// `~` を展開してファイル URL とみなす（ghostty-org/ghostty#8763）。
-  static func resolve(_ raw: String) -> URL {
-    if let candidate = URL(string: raw), candidate.scheme != nil {
-      return candidate
-    }
-    let expanded = NSString(string: raw).standardizingPath
-    return URL(filePath: expanded)
-  }
-
-  /// 解決した URL を macOS の作法で開く（メインスレッドで呼ぶこと）。
+  /// ファイルを macOS の作法で開く（メインスレッドで呼ぶこと）。
   /// text は既定テキストエディタ（拡張子既定 → プレーンテキスト既定の順）、
   /// それ以外は URL の既定アプリで開く。
   static func open(kind: Kind, url: URL) {

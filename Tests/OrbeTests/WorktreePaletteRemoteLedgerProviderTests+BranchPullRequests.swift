@@ -6,7 +6,7 @@ import XCTest
 /// ブランチの PR を引く段（`GitHubBranchPullRequestLookup`）。ブランチごとに GitHub 上の同一性と、
 /// PR の一覧（head がその同一性と等しいものだけ）または引けない理由を答え、リポジトリの台帳も返す。
 ///
-/// 壊れると何が起きるか: 他人の fork の同名ブランチに立った PR がタスクに付く。引けない理由を取り違える
+/// 壊れると何が起きるか: 他人の fork の同名ブランチに立った PR がブランチに付く。引けない理由を取り違える
 /// （GitHub でないリポジトリを「確かめられない」と答える・gh の失敗を「PR が無い」と答える）。
 extension WorktreePaletteRemoteLedgerProviderTests {
   private func lookup(_ branches: Set<String>, cache: GitHubCache = GitHubCache()) throws
@@ -141,7 +141,10 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     let found = try lookup(["feat"])
 
     XCTAssertEqual(Set(calls("P")), ["me/r feat", "up/r feat"])
-    XCTAssertEqual(found.branches["feat"]?.pullRequests?.map(\.number), [5, 9, 3])
+    guard case .gitHub(_, .success(let pullRequests))? = found.branches["feat"] else {
+      return XCTFail("PR の一覧が返る: \(String(describing: found.branches["feat"]))")
+    }
+    XCTAssertEqual(pullRequests.map(\.number), [5, 9, 3])
   }
 
   /// ブランチの PR を引く段は、worktree パレットの掃除が持つブランチの PR のキャッシュを書き換えない——掃除は gh の既定の

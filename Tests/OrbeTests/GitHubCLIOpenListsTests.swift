@@ -3,13 +3,12 @@ import XCTest
 
 @testable import Orbe
 
-/// GitHub タブの問い合わせと書き込み（`GitHubCLI+OpenLists`）: 基点のディレクトリで gh が既定とする
-/// リポジトリ、自分の login とレビュー依頼、自分を担当者・レビュアーに足す書き込み。PATH に偽の `gh` を置き、
-/// 本物の子プロセスで測る。
+/// open な Issue・PR の一覧の問い合わせ（`GitHubCLI+OpenLists`）: 基点のディレクトリで gh が既定とするリポジトリ、
+/// 自分の login とレビュー依頼。PATH に偽の `gh` を置き、本物の子プロセスで測る。
 ///
 /// 壊れると何が起きるか: fork の形で、gh が選ぶ本体ではなく別のリポジトリの一覧が出る。gh が無い・未認証が
 /// 「見つからない」と言われ、直し方が分からない。「レビュー依頼」の札に、自分宛でない PR が入る・チーム宛が
-/// 入らない。書き込みの応答を読み違え、GitHub が黙って捨てたアサインを成功と言う、または成功を失敗と言う。
+/// 入らない。
 final class GitHubCLIOpenListsTests: OrbeTestCase {
   private var dir: URL!
   private let repo = GitHubRepoName(nameWithOwner: "o/n")
@@ -122,48 +121,6 @@ final class GitHubCLIOpenListsTests: OrbeTestCase {
     var answer: GitHubReviewRequests??
     let done = expectation(description: "reviewRequests")
     GitHubCLI().reviewRequests(repo: repo) {
-      answer = $0
-      done.fulfill()
-    }
-    wait(for: [done], timeout: 30)
-    return try XCTUnwrap(answer, "答えが返らない")
-  }
-
-  // MARK: - 自分を足す書き込み
-
-  /// 書き込みは github.com へ送り、自分の login は `-f`（文字列のまま）で渡す——`-F` は数字だけの login を
-  /// 整数に変える。
-  func testAddSelfWritesToGitHubDotComWithTheLoginAsAString() throws {
-    let item = try XCTUnwrap(GitHubItemID(repo: "o/n", number: 221))
-    for role in [GitHubSelfRole.assignee, .reviewer] {
-      let arguments = GitHubCLI.addSelfArguments(as: role, to: item, login: "2048")
-
-      XCTAssertTrue(
-        zip(arguments, arguments.dropFirst()).contains { $0 == ("--hostname", "github.com") },
-        "\(role)")
-      let index = try XCTUnwrap(arguments.firstIndex { $0.hasSuffix("=2048") }, "\(role)")
-      XCTAssertEqual(arguments[index - 1], "-f", "\(role)")
-    }
-  }
-
-  /// 返すのは応答の担当者か個人宛のレビュー依頼の login（成否は呼び手が自分の有無で決める）。失敗は nil。
-  func testAddSelfReturnsThePeopleInTheResponse() throws {
-    try stageGh(stdout: #"{"number":221,"assignees":[{"login":"alice"},{"login":"me"}]}"#)
-    XCTAssertEqual(try addSelf(.assignee), ["alice", "me"])
-
-    try stageGh(stdout: #"{"number":221,"requested_reviewers":[{"login":"me"}]}"#)
-    XCTAssertEqual(try addSelf(.reviewer), ["me"])
-
-    try stageGh(stdout: "", exit: 1)
-    XCTAssertNil(try addSelf(.assignee))
-  }
-
-  private func addSelf(_ role: GitHubSelfRole) throws -> [String]? {
-    var answer: [String]??
-    let done = expectation(description: "addSelf")
-    GitHubCLI().addSelf(
-      as: role, to: try XCTUnwrap(GitHubItemID(repo: "o/n", number: 221)), login: "me"
-    ) {
       answer = $0
       done.fulfill()
     }

@@ -1,11 +1,18 @@
 import AppKit
 import OrbeEditorCore
 
-/// タブを閉じる合流点と、人の操作のときだけ挟む確認（未保存文書・稼働中ハーネス会話）。
+/// タブを閉じる合流点と、人の操作のときだけ挟む確認（未保存の文書・未保存の Stash・稼働中ハーネス会話）。
 extension WindowController {
+  /// 閉じると失われる・中断されるもの。
+  struct GestureCloseState {
+    let unsaved: [EditorDocument]
+    let unsavedStashCount: Int
+    let busyHarnessCount: Int
+  }
+
   struct GestureCloseTarget {
     let scope: HarnessCloseGate.Scope
-    let evaluate: () -> (unsaved: [EditorDocument], busyHarnessCount: Int)?
+    let evaluate: () -> GestureCloseState?
     let perform: () -> Void
   }
 
@@ -23,79 +30,85 @@ extension WindowController {
         evaluate: { [weak self, weak tab] in
           guard let self, let tab, self.store.workspaceIndex(of: tab) != nil else { return nil }
           let unsaved = self.isLastOfGroup(tab) ? tab.group.unsavedDocuments() : []
-          return (unsaved, self.hasActiveOrWaitingHarnessWork(tab) ? 1 : 0)
+          return GestureCloseState(
+            unsaved: unsaved, unsavedStashCount: self.unsavedStashCount(in: [tab]),
+            busyHarnessCount: self.hasActiveOrWaitingHarnessWork(tab) ? 1 : 0)
         },
         perform: { [weak self, weak tab] in
           guard let self, let tab else { return }
           self.performClose(tab, origin: .gesture)
         }
-      ))
+      ), closing: [tab])
   }
 
-  /// タブ閉鎖・workspace 削除で共有する `.gesture` 確認再評価ループ。
-  func beginGestureClose(_ target: GestureCloseTarget) {
+  /// タブ閉鎖・workspace 削除で共有する `.gesture` 確認再評価ループ。`tabs` の会話で書いている途中の文は、
+  /// 失われる Stash の件数に含めるため、最初の評価の前に保存する。
+  func beginGestureClose(_ target: GestureCloseTarget, closing tabs: [WorkspaceTab]) {
     guard !isConfirmingClose else { return }
     isConfirmingClose = true
-    continueGestureClose(target, confirmedDiscardVersions: [:], harnessConfirmed: false)
+    settleHarnessStashEditing(in: tabs)
+    continueGestureClose(target, confirmed: GestureCloseConfirmation())
+  }
+
+  /// 確認済みの項目。
+  private struct GestureCloseConfirmation {
+    /// 破棄を確認した文書と、確認を出した時点の版。
+    var discardVersions: [ObjectIdentifier: Int] = [:]
+    var stash = false
+    var harness = false
+
+    /// まだ破棄を確認していない文書と、いまの版（確認の後に書き換わった文書も含む）。
+    @MainActor
+    func unconfirmed(in unsaved: [EditorDocument]) -> [(document: EditorDocument, version: Int)] {
+      unsaved.filter { discardVersions[ObjectIdentifier($0)] != $0.version }
+        .map { ($0, $0.version) }
+    }
   }
 
   private func continueGestureClose(
     _ target: GestureCloseTarget,
-    confirmedDiscardVersions: [ObjectIdentifier: Int],
-    harnessConfirmed: Bool
+    confirmed: GestureCloseConfirmation
   ) {
     guard !isTerminatingHarness, let state = target.evaluate() else {
       isConfirmingClose = false
       return
     }
-    let (activeConfirmed, unconfirmed, presentedVersions) = MainActor.assumeIsolated {
-      let activeIds = Set(state.unsaved.map(ObjectIdentifier.init))
-      let active = confirmedDiscardVersions.filter { activeIds.contains($0.key) }
-      let pending = state.unsaved.filter { active[ObjectIdentifier($0)] != $0.version }
-      let versions = Dictionary(
-        uniqueKeysWithValues: pending.map { (ObjectIdentifier($0), $0.version) })
-      return (active, pending, versions)
+    let proceed: (GestureCloseConfirmation) -> Void = { [weak self] in
+      self?.continueGestureClose(target, confirmed: $0)
     }
+    let cancel: () -> Void = { [weak self] in self?.isConfirmingClose = false }
+    var next = confirmed
+    let activeIds = Set(state.unsaved.map(ObjectIdentifier.init))
+    next.discardVersions = next.discardVersions.filter { activeIds.contains($0.key) }
+
+    let unconfirmed = MainActor.assumeIsolated { next.unconfirmed(in: state.unsaved) }
     if !unconfirmed.isEmpty {
       confirmDiscard(
-        unconfirmed,
+        unconfirmed.map(\.document),
         currentUnsaved: { target.evaluate()?.unsaved },
-        then: { [weak self] in
-          guard let self else { return }
-          let nextConfirmed = MainActor.assumeIsolated {
-            var next = activeConfirmed
-            for doc in unconfirmed {
-              let id = ObjectIdentifier(doc)
-              if doc.isDirty, let version = presentedVersions[id] {
-                next[id] = version
-              } else {
-                next.removeValue(forKey: id)
-              }
+        then: {
+          MainActor.assumeIsolated {
+            for (document, version) in unconfirmed {
+              next.discardVersions[ObjectIdentifier(document)] = document.isDirty ? version : nil
             }
-            return next
           }
-          self.continueGestureClose(
-            target, confirmedDiscardVersions: nextConfirmed, harnessConfirmed: harnessConfirmed)
+          proceed(next)
         },
-        onCancel: { [weak self] in self?.isConfirmingClose = false }
+        onCancel: cancel
       )
-      return
-    }
-    if !harnessConfirmed, state.busyHarnessCount > 0 {
+    } else if !confirmed.stash, state.unsavedStashCount > 0 {
+      next.stash = true
+      confirmDiscardStash(
+        count: state.unsavedStashCount, then: { proceed(next) }, onCancel: cancel)
+    } else if !confirmed.harness, state.busyHarnessCount > 0 {
+      next.harness = true
       confirmCloseBusyHarness(
-        count: state.busyHarnessCount,
-        scope: target.scope,
-        then: { [weak self] in
-          guard let self else { return }
-          self.continueGestureClose(
-            target, confirmedDiscardVersions: activeConfirmed, harnessConfirmed: true)
-        },
-        onCancel: { [weak self] in self?.isConfirmingClose = false }
-      )
-      return
+        count: state.busyHarnessCount, scope: target.scope, then: { proceed(next) },
+        onCancel: cancel)
+    } else {
+      isConfirmingClose = false
+      target.perform()
     }
-    isConfirmingClose = false
-    target.perform()
   }
 
   /// タブが所属 workspace の中で連の最後の 1 枚か。
@@ -110,24 +123,11 @@ extension WindowController {
   func performClose(_ tab: WorkspaceTab, origin: TabCloseOrigin) {
     guard !isTerminatingHarness else { return }
     if statusModel.editingIndex != nil { endTabRename() }
-    let ws = store.workspaceIndex(of: tab).map { workspaces[$0] }
-    let workspaceId = ws?.id
-    let rootPath = ws.flatMap { $0.rootPath.isEmpty ? nil : $0.rootPath }
-    let closureTitle = tab.harnessBody?.closureTitle(explicitTitle: tab.explicitTitle)
+    guard let index = store.workspaceIndex(of: tab) else { return }
+    let ws = workspaces[index]
     let outcome = store.removeTab(tab, origin: origin)
     guard outcome != .notFound else { return }
-    if case .harness(let body) = tab.body {
-      MainActor.assumeIsolated {
-        body.detachForClose()
-        harnessHubRegistry.beginShutdown(
-          conversationId: body.conversationId.uuidString,
-          closure: HarnessConversationClosure(origin: origin.sessionLogOrigin, title: closureTitle),
-          workspaceRootPath: rootPath,
-          matchingWorkspaceId: workspaceId
-        )
-        rescheduleFallbackRecoveryCheck()
-      }
-    }
+    closeHarnessConversations(of: [tab], in: ws, origin: origin)
     switch outcome {
     case .notFound:
       return
@@ -139,5 +139,31 @@ extension WindowController {
     }
     reloadPalette()
     scheduleSave()
+  }
+
+  /// store から外したタブのハーネス会話を閉じる唯一の合流点。切り離すと Stash の変更が保存先へ届かなくなるため、
+  /// 書いている途中の文を先に保存する。
+  func closeHarnessConversations(
+    of tabs: [WorkspaceTab], in workspace: Workspace, origin: TabCloseOrigin
+  ) {
+    guard tabs.contains(where: { $0.harnessBody != nil }) else { return }
+    settleHarnessStashEditing(in: tabs)
+    MainActor.assumeIsolated {
+      for tab in tabs {
+        guard let body = tab.harnessBody else { continue }
+        let conversationId = body.conversationId.uuidString
+        body.detachForClose()
+        harnessHubRegistry.beginShutdown(
+          conversationId: conversationId,
+          closure: HarnessConversationClosure(
+            origin: origin.sessionLogOrigin,
+            title: body.closureTitle(explicitTitle: tab.explicitTitle)),
+          workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
+          matchingWorkspaceId: workspace.id
+        )
+        harnessConversationStore.discardUnsavedStash(conversationId: conversationId)
+      }
+      rescheduleFallbackRecoveryCheck()
+    }
   }
 }

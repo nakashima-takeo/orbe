@@ -143,8 +143,6 @@ extension HarnessAdapterPathValidator {
       return .ioFailure("ディレクトリの列挙開始に失敗しました（\(String(cString: strerror(code)))）")
     case .readFailed(let code):
       return .ioFailure("ディレクトリの列挙に失敗しました（\(String(cString: strerror(code)))）")
-    case .invalidLayout:
-      return .ioFailure("ディレクトリエントリのレイアウト取得に失敗しました")
     case .invalidUTF8Entry:
       return .ioFailure("ディレクトリエントリ名が不正な UTF-8 です")
     }

@@ -62,9 +62,8 @@ extension RootFiles {
     guard let stream = opendir(path) else { return }
     defer { closedir(stream) }
     while let entry = readdir(stream) {
-      let bytes = withUnsafeBytes(of: entry.pointee.d_name) { raw in Data(raw.prefix { $0 != 0 }) }
-      guard let name = String(bytes: bytes, encoding: .utf8), name != ".", name != "..",
-        isListed(name)
+      guard let name = String(validating: DirectoryEntry.nameBytes(entry), as: UTF8.self),
+        name != ".", name != "..", isListed(name)
       else {
         continue
       }

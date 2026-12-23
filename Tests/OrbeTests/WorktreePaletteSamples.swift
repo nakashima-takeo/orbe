@@ -84,8 +84,7 @@ extension GitHubOpenLists {
   static func idle() -> GitHubOpenLists {
     GitHubOpenLists(
       source: GitHubOpenLists.Source(
-        defaultRepository: { _, _ in }, openItems: { _, _, _, _ in }, reviewRequests: { _, _ in },
-        addSelf: { _, _, _, _ in }),
+        defaultRepository: { _, _ in }, openItems: { _, _, _, _ in }, reviewRequests: { _, _ in }),
       viewer: GitHubViewer())
   }
 }

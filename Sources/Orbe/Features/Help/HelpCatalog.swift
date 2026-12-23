@@ -105,6 +105,7 @@ enum HelpCatalog {
         Row(key: "⌘⌘", label: .helpShortcutAttentionPalette, action: nil, combo: ["cmd"]),
         // ハーネス画面だけが受ける局所キー（chrome は先取りしない）。
         Row(key: "⌘M", label: .helpShortcutHarnessModel, action: nil, combo: ["cmd", "m"]),
+        Row(key: "⌃S", label: .helpShortcutHarnessStash, action: nil, combo: ["ctrl", "s"]),
       ]),
     Group(
       title: .helpCatTerminal,

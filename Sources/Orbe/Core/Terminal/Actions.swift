@@ -114,8 +114,9 @@ extension Ghostty {
   /// OPEN_URL: ターミナル内の URL/ファイルパスを macOS の作法で開く。
   /// これを処理しないと libghostty のフォールバック（`os/open.zig` の無限ループバグ）を踏む。
   /// C 側の `url` ポインタはコールバック中だけ有効なので、bytes を即コピーしてから main へ渡す。
-  /// OSC 8 は端末出力が見えている文字列と別の対象を隠せるので、`UntrustedLink` の判定を通す
-  /// （判定はファイル I/O を伴い、確認・ブロックの表示は描画ロック外で要るため main の次の turn）。
+  /// リンクは端末のプログラムが書いた信頼できない入力なので、`UntrustedLink` の判定を通す（判定はファイル I/O を伴い、確認・
+  /// ブロックの表示は描画ロックの外で行う必要があるため、main の次の turn で行う）。libghostty 自身が画面の内容を書き出した
+  /// ファイルは、そのまま開く。
   private func handleOpenURL(_ action: ghostty_action_s, target: ghostty_target_s) -> Bool {
     let v = action.action.open_url
     let kind = OpenURL.Kind(v.kind)
@@ -126,15 +127,18 @@ extension Ghostty {
       raw = ""
     }
     guard !raw.isEmpty else { return true }
-    guard kind == .osc8 else {
-      DispatchQueue.main.async { OpenURL.open(kind: kind, url: OpenURL.resolve(raw)) }
+    if kind == .text || kind == .html {
+      DispatchQueue.main.async { OpenURL.open(kind: kind, url: URL(fileURLWithPath: raw)) }
       return true
     }
     let surf = surface(of: target)
     DispatchQueue.main.async { [weak self] in
       let view = surf.flatMap { self?.view(for: $0) }
       let language = view?.localization?.language ?? .systemDefault
-      let link = UntrustedLink(raw)
+      // 画面の文字列から見つけたリンクは、見えている文字列そのものが対象。scheme の無いパスも届き、HTML はページとして見せる。
+      let isDetected = kind == .unknown
+      let link = UntrustedLink(
+        raw, allowsSchemelessPath: isDetected, opensHTMLInBrowser: isDetected)
       let decision = link.decision
       switch decision {
       case .allow(let target):

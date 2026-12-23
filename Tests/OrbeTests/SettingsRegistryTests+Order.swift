@@ -16,7 +16,6 @@ extension SettingsRegistryTests {
         .notificationSound, .notificationSoundVolume, .notificationSoundEnabled,
         .menuBarNotificationDuration,
         .worktreeDir, .scmAutoFetch,
-        .automationRunRetentionCount, .automationRunRetentionDays, .automationEventRetentionDays,
       ])
   }
 

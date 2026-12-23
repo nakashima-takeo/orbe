@@ -60,8 +60,7 @@ extension EditorDiffStageTests {
     pane.popup.close(.escape)
 
     pane.sidebar.setOpen(false)
-    pumpMain(until: { pane.sideWidth == 0 }, "左列を閉じる")
-    pane.layoutSubtreeIfNeeded()
+    pumpMain(until: { pane.shell.canOpenItemList }, "左列を閉じ、変更ファイルの一覧を開けるようになる")
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("p")))
     XCTAssertTrue(pane.itemList.isOpen)
     XCTAssertFalse(pane.handleDiffEscapeKey(esc), "一覧の器（⌘P）優先")
