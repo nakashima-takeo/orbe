@@ -68,6 +68,22 @@ final class RenderedRecoveryTests: OrbeTestCase {
     XCTAssertEqual(hosted.session.form(of: document.url), .rendered)
   }
 
+  /// 上限の半分より多くメモリを使っている描画の子プロセスは、文書が面を返すと終わり、次の文書は新しい子プロセスで整形表示のまま出る。
+  /// 残すと、次の文書の分と合わせて上限を超え、次の文書がコード表示に替わる。
+  func testTheNextDocumentIsRenderedInANewProcessAfterOneUsingOverHalfTheMemoryLimit() throws {
+    let hosted = try hostRendered { RenderedView(root: $0, memoryLimit: 400 << 20) }
+    try hosted.show(try caseFile("a.md", "段落\n"))
+    let renderer = try rendererID(of: hosted.view)
+    try hosted.view.run("globalThis.kept = new Uint8Array(250 << 20).fill(1)")
+    XCTAssertEqual(kill(renderer, 0), 0, "前提: 上限は超えていない")
+
+    let next = try hosted.show(try caseFile("b.md", "次の段落\n"))
+    XCTAssertEqual(hosted.session.form(of: next.url), .rendered)
+    XCTAssertTrue(try hosted.view.text().contains("次の段落"))
+    XCTAssertNotEqual(try rendererID(of: hosted.view), renderer)
+    waitUntilEnded(renderer)
+  }
+
   /// 読み込み中の画像は、文書が面を返すと取り消される。残すと、メモリの見張りが止まった後に届き、重い SVG なら止めるものが無い。
   /// 次の文書の画像は取り消されない。
   func testImagesStillLoadingAreCancelledWhenAnotherDocumentTakesTheView() throws {
