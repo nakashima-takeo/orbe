@@ -1,0 +1,182 @@
+import Foundation
+import OrbeJobCore
+
+/// `command` のステップで動かすコマンド。`{{...}}` を展開した内容を持ち、起動の内容の組み立てと、結果の読み取りを受け持つ。
+struct JobCommand: Sendable {
+  /// 起動できない。何度試しても同じ結果になるので、再試行しない。
+  struct Unlaunchable: Error, Equatable {
+    let reason: String
+  }
+
+  private enum Program {
+    case executable(String, args: [String])
+    case shell(String)
+  }
+
+  private static let outputName = "ORBE_JOB_OUTPUT"
+  private static let artifactsName = "ORBE_JOB_ARTIFACTS"
+
+  private let program: Program
+  /// 定義に書いた環境変数。
+  private let env: [String: String]
+  private let folder: String
+  private let artifacts: String
+  private let timeLimitSeconds: Int?
+  private let idleTimeoutSeconds: Int?
+
+  /// `folder` は、ステップを動かすフォルダ。
+  init(
+    _ command: CommandStep, timeLimitSeconds: Int?, values: JobValues, folder: String,
+    artifacts: String
+  ) throws(Unlaunchable) {
+    let line = command.commandLine
+    switch line.program {
+    case .executable(let name, let args):
+      var expanded: [String] = []
+      for (index, arg) in args.enumerated() {
+        expanded.append(try Self.expand(arg, values, "args[\(index)]"))
+      }
+      program = .executable(try Self.checked(name, "command"), args: expanded)
+    case .shell(let text): program = .shell(try Self.checked(text, "shell"))
+    }
+    var env: [String: String] = [:]
+    for (name, value) in line.env { env[name] = try Self.expand(value, values, "env.\(name)") }
+    self.env = env
+    let cwd = try line.cwd.map { cwd throws(Unlaunchable) in try Self.checked(cwd, "cwd") }
+    self.folder = cwd.map { Self.path($0, from: folder) } ?? folder
+    self.artifacts = artifacts
+    self.timeLimitSeconds = timeLimitSeconds
+    idleTimeoutSeconds = command.idleTimeoutSeconds
+  }
+
+  private static func expand(
+    _ template: JobTemplate, _ values: JobValues, _ place: String
+  ) throws(Unlaunchable) -> String {
+    let text: String
+    do { text = try template.text(values) } catch {
+      throw Unlaunchable(reason: "\(place): \(error.reason)")
+    }
+    return try checked(text, place)
+  }
+
+  /// 引数と環境変数は NUL で区切られるので、NUL より後ろは渡らない。
+  private static func checked(_ text: String, _ place: String) throws(Unlaunchable) -> String {
+    guard !text.utf8.contains(0) else {
+      throw Unlaunchable(reason: "\(place): a NUL character cannot be passed to a command")
+    }
+    return text
+  }
+
+  private static func path(_ path: String, from folder: String) -> String {
+    path.hasPrefix("/") ? path : "\(folder)/\(path)"
+  }
+}
+
+extension JobCommand {
+  /// 起動したコマンドの環境変数（`名前=値`）のうち、その実行のほかに使われないもの。
+  static func marker(artifacts: String) -> String { "\(artifactsName)=\(artifacts)" }
+
+  /// 起動の内容。ログインシェルの PATH が決まるのを待つことがあるので、裏のスレッドから呼ぶ。
+  func spec(outputFile: URL) throws(Unlaunchable) -> BackgroundProcess.Spec {
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory),
+      isDirectory.boolValue
+    else { throw Unlaunchable(reason: "the folder to run in does not exist: \(folder)") }
+    var environment = ProcessInfo.processInfo.environment
+    environment["PATH"] = ShellPATH.shared.value(wait: .settled)
+    OrbeRuntimeEnv.prependBundledBin(to: &environment)
+    environment.merge(env) { $1 }
+    // 結果の受け取りと、残ったプロセスの見分けに使うので、定義の指定より優先する。
+    environment[Self.outputName] = outputFile.path
+    environment[Self.artifactsName] = artifacts
+    let (executable, arguments) = try resolve(path: environment["PATH"] ?? "")
+    let capture = BackgroundProcess.Capture(
+      limit: StepOutput.limit, overflowStops: false, retention: .tail)
+    return BackgroundProcess.Spec(
+      executable: executable, arguments: arguments, environment: environment, directory: folder,
+      stdin: nil, elapsedLimit: timeLimitSeconds.map(TimeInterval.init),
+      idleLimit: idleTimeoutSeconds.map(TimeInterval.init), stdout: capture, stderr: capture)
+  }
+
+  private func resolve(path: String) throws(Unlaunchable) -> (String, [String]) {
+    switch program {
+    // `/bin/sh` の中身は利用者が切り替えられ、`pipefail` を受け付けないものがある。
+    case .shell(let text): return ("/bin/bash", ["-o", "pipefail", "-c", text])
+    case .executable(let name, let args):
+      let found =
+        name.contains("/")
+        ? Self.path(name, from: folder) : ShellPATH.executable(named: name, in: path)
+      guard let found, FileManager.default.isExecutableFile(atPath: found) else {
+        throw Unlaunchable(reason: "program not found: \(name)")
+      }
+      return (found, args)
+    }
+  }
+}
+
+extension JobCommand {
+  /// 1 回の試行の結果。`outputFile` を読むので、裏のスレッドから呼ぶ。
+  func end(_ outcome: BackgroundProcess.Outcome, outputFile: URL) -> StepAttemptEnd {
+    var end = StepAttemptEnd(succeeded: outcome.ending == .exited(0))
+    end.reason = reason(for: outcome.ending)
+    if case .launchFailed = outcome.ending { return end }
+    if case .exited(let code) = outcome.ending { end.exitCode = Int(code) }
+    let output = StepOutput(outcome.stdout)
+    end.output = output
+    end.errorOutput = StepOutput(outcome.stderr)
+    do {
+      if let json = try Self.json(at: outputFile) {
+        end.json = json
+      } else if !output.isTruncated {
+        end.json = try? JSONValue(json: Data(output.text.utf8))
+      }
+    } catch {
+      if end.succeeded {
+        end = StepAttemptEnd(
+          succeeded: false, reason: "\(Self.outputName): \(error.reason)", exitCode: end.exitCode,
+          output: end.output, errorOutput: end.errorOutput)
+      }
+    }
+    return end
+  }
+
+  private func reason(for ending: BackgroundProcess.Ending) -> String? {
+    switch ending {
+    case .exited(0): return nil
+    case .exited(141):
+      // 128 + SIGPIPE。
+      guard case .shell = program else { return "exited with 141" }
+      return "exited with 141. A later command in the pipe may have stopped reading first; "
+        + "start the command with \"set +o pipefail;\" to allow that."
+    case .exited(let code): return "exited with \(code)"
+    case .signaled(let signal): return "ended by signal \(signal)"
+    case .limited(.elapsed): return "timed out after \(timeLimitSeconds ?? 0) s"
+    case .limited(.idle): return "no output for \(idleTimeoutSeconds ?? 0) s"
+    case .limited(.output): return "exceeded the output limit"
+    case .stopped: return "stopped"
+    case .launchFailed(E2BIG):
+      return "could not start: the arguments and environment variables are too large; "
+        + "write large values to a file in $\(Self.artifactsName) and pass its path"
+    case .launchFailed(let code): return "could not start: \(String(cString: strerror(code)))"
+    }
+  }
+
+  /// ステップが書いた JSON。書いていなければ nil。
+  private static func json(at file: URL) throws(UnreadableContent) -> JSONValue? {
+    // 名前付きパイプを開いて止まらないように、読み手を待たずに開き、通常のファイルだけを読む。
+    let descriptor = open(file.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+    guard descriptor >= 0 else {
+      if errno == ENOENT { return nil }
+      throw UnreadableContent(reason: String(cString: strerror(errno)))
+    }
+    let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    var status = stat()
+    guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG,
+      let data = try? handle.read(upToCount: StepOutput.limit + 1) ?? Data()
+    else { throw UnreadableContent(reason: "not a readable file") }
+    guard data.count <= StepOutput.limit else {
+      throw UnreadableContent(reason: "larger than \(StepOutput.limit) bytes")
+    }
+    do { return try JSONValue(json: data) } catch { throw UnreadableContent(reason: error.reason) }
+  }
+}
