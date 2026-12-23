@@ -192,21 +192,29 @@ final class WindowControllerFilesTests: OrbeTestCase {
     XCTAssertEqual(try text("box/unsaved.txt"), "xone\n")
   }
 
-  /// ゴミ箱に入れられなければ、ファイルも文書も残る。
-  func testAFailedMoveToTheTrashChangesNothing() throws {
-    let trash = try XCTUnwrap(Trash.directoryOverride)
-    try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
-    // 同じ名前の項目が先に在れば、差し替えたゴミ箱への移動は失敗する。
-    try Data().write(to: trash.appendingPathComponent("stays.txt"))
+  /// 書き込めないフォルダの中とロックされたファイルは、改名もゴミ箱も失敗し、ファイルも文書も元のまま残る。
+  func testWhatCannotBeMovedStaysWithItsDocument() throws {
     let wc = launch()
-    let stays = try editor(wc).open(write("stays.txt"), as: .pinned)
+    let inside = try editor(wc).open(write("sealed/a.txt"), as: .pinned)
+    let locked = try editor(wc).open(write("locked.txt"), as: .pinned)
     let goes = try editor(wc).open(write("goes.txt"), as: .pinned)
+    let manager = FileManager.default
+    let sealed = url("sealed").path
+    addTeardownBlock {
+      try manager.setAttributes([.immutable: false], ofItemAtPath: locked.url.path)
+    }
+    try manager.setAttributes([.posixPermissions: 0o555], ofItemAtPath: sealed)
+    try manager.setAttributes([.immutable: true], ofItemAtPath: locked.url.path)
 
-    wc.moveToTrash(stays.url)
+    for (document, path) in [(inside, "sealed/a.txt"), (locked, "locked.txt")] {
+      XCTAssertFalse(rename(path, to: "b.txt", in: wc), path)
+      wc.moveToTrash(document.url)
+    }
     wc.moveToTrash(goes.url)
-    pumpMain(until: { !editor(wc).documents.contains { $0 === goes } }, "移せたほうは閉じる")
-    XCTAssertTrue(editor(wc).documents.elementsEqual([stays], by: ===))
-    XCTAssertTrue(exists("stays.txt"))
+    pumpMain(until: { !editor(wc).documents.contains { $0 === goes } }, "移せたものは閉じる")
+    XCTAssertTrue(editor(wc).documents.elementsEqual([locked, inside], by: ===))
+    XCTAssertEqual([inside, locked].map(\.url), [url("sealed/a.txt"), url("locked.txt")])
+    XCTAssertEqual([try text("sealed/a.txt"), try text("locked.txt")], ["one\n", "one\n"])
   }
 
   // MARK: - ツリーから

@@ -25,6 +25,23 @@ extension EditorDiffTests {
     XCTAssertTrue(document.isDirty)
   }
 
+  /// ステージ済みの diff は、そのファイルを改名しても同じ diff のまま——比べるのは HEAD と index で、改名はどちらも変えない。
+  func testRenamingAFileLeavesItsStagedDiff() throws {
+    try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
+    XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
+    let (tab, _) = tab()
+    _ = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let diff = try tab.group.editor.openDiff(id("a.txt", .staged))
+    waitRows(diff, "ステージした変更が出る") { self.removedLines($0) == [1] }
+
+    XCTAssertTrue(tab.group.rename(repo.url("a.txt"), to: "b.txt"))
+    pumpMain(
+      until: { diff.files.status?.entries["a.txt"]?.unstaged == .deleted }, "改名が status に出る")
+    nextTurn()
+    XCTAssertTrue(tab.group.editor.diff(on: .changes) === diff)
+    XCTAssertEqual(removedLines(try engine(diff.newSurface).rows), [1])
+  }
+
   /// フォルダの名前の大文字と小文字だけを変えても、中のファイルの diff は同じ文書との差分のまま、その後の書き換えに付いていく。
   func testRenamingOnlyTheCaseOfAFolderKeepsTheDiffsInIt() throws {
     try requireCaseInsensitiveVolume()
