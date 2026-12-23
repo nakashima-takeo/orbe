@@ -1,5 +1,6 @@
 import AppKit
 import OrbeTestSupport
+import WebKit
 import XCTest
 
 @testable import Orbe
@@ -56,9 +57,11 @@ final class RenderedSafetyTests: OrbeTestCase {
 
     <img src="javascript:\(mark)" onerror="\(mark)" alt="絵の代わり">
 
-    <picture><source media="(min-width: 1px)" srcset="wide.png">
+    <picture>
+    <source media="(min-width: 1px)" srcset="wide.png">
     <source media="(prefers-color-scheme: dark)" srcset="a.png 1x, b.png 2x">
-    <img src="c.png" background="d.png" alt="明暗"></picture>
+    <img src="c.png" background="d.png" alt="明暗">
+    </picture>
 
     <table width="240"><tr><td align="center" background="a.png">残るセル</td></tr></table>
 
@@ -91,8 +94,15 @@ final class RenderedSafetyTests: OrbeTestCase {
     """
 
   func testDocumentHTMLLeavesNothingThatRunsLoadsOrNavigates() throws {
+    // 読めない画像は代替テキストに替わり、`picture` ごと無くなるので、本物の画像を置く。
+    for name in ["a.png", "c.png"] { try Self.picture().write(to: try caseFile(name, "")) }
     let hosted = try hostRendered()
+    hosted.window.appearance = NSAppearance(named: .darkAqua)
     try hosted.show(try caseFile("a.md", Self.hostile))
+    try hosted.view.wait(
+      until:
+        "return document.querySelector('picture > img')?.currentSrc.endsWith('?a.png') ?? false",
+      "暗い外観では、明暗で替わる画像の最初の候補が出る")
     let found = try hosted.view.run(
       Self.leftovers,
       ["elements": Self.forbiddenElements, "attributes": Self.forbiddenAttributes])
@@ -115,55 +125,88 @@ final class RenderedSafetyTests: OrbeTestCase {
 
   // MARK: - 外部への接続
 
-  /// 作り直しをすり抜けた要素が面に在っても、つなぐ先は `https` の画像だけで、書かれたスクリプトは動かない。
+  /// 作り直しをすり抜けた要素が面に在っても、つなぐ先は `https` の画像だけで、書かれたスクリプトは動かず、別のページへ移らない。
+  ///
+  /// 守りが 1 つだけ失われても落ちるように、それぞれだけが止めるものを確かめる。読み込みの規則は `preconnect`、CSP は文書の
+  /// CSS と `<base>`、スクリプトの停止は `<noscript>` の中身、移動の拒否は殻のページ自身への移動。
+  ///
+  /// 接続が無いことは、動画と音声の読み込みが終わり、後から置いた画像の接続が 2 回届いた時点で確かめる。先に置いた要素の接続が
+  /// それより前に届くことが前提。規則か CSP を変えたら、両方を一時的に外し、種類ごとに接続がこの時点までに届くことを確かめ直す。
+  /// `https` のリンクは押さない。WebKit は押された行き先へ先に接続し、それは規則でも CSP でも止まらない。
   func testOnlySecureImagesReachAServerEvenIfTheRebuildIsBypassed() throws {
-    let hosted = try hostRendered()
-    try hosted.show(try caseFile("a.md", "本文\n"))
     let images = try ConnectionCounter()
     let others = try ConnectionCounter()
-    let other = "127.0.0.1:\(others.port)"
+    let hosted = try hostRendered()
+    try hosted.show(
+      try caseFile("a.md", "本文\n\n![図](https://127.0.0.1:\(images.port)/a.png)\n"))
+    pumpMain(until: { images.connections > 0 }, "文書に書いた https の画像の接続が届く")
 
-    try hosted.view.run(
-      """
-      const html = `
-        <img src="http://${other}/a.png">
-        <img src="orbe-rendered://rendered/none" onerror="document.documentElement.dataset.ran = 1">
-        <script>document.documentElement.dataset.ran = 1</script>
-        <script src="https://${other}/a.js"></script>
-        <link rel="stylesheet" href="https://${other}/a.css">
-        <link rel="preload" as="script" href="https://${other}/b.js">
-        <link rel="prefetch" href="https://${other}/c.html">
-        <link rel="preconnect" href="https://${other}">
-        <style>@import url("https://${other}/b.css");
-          @font-face { font-family: far; src: url("https://${other}/a.woff2"); }
-          body { font-family: far; }</style>
-        <iframe src="https://${other}/a.html"></iframe>
-        <object data="https://${other}/a.svg"></object>
-        <embed src="https://${other}/b.svg">
-        <video src="https://${other}/a.mp4" autoplay></video>
-        <audio src="https://${other}/a.mp3" autoplay></audio>
-        <svg><use href="https://${other}/c.svg#x"></use></svg>
-        <meta http-equiv="refresh" content="0;url=https://${other}/d.html">
-        <form action="https://${other}/e.html"></form>
-        <a href="https://${other}/f.html" ping="https://${other}/ping">行き先</a>`;
-      document.body.append(document.createRange().createContextualFragment(html));
-      document.querySelector("form").submit();
-      document.querySelector("body > a").click();
-      """, ["other": other])
-
-    // 後から置いた画像の接続が届くまで待つ。先に置いた要素の接続は、それより前に届く。
-    for round in 1...2 {
-      let before = images.connections
-      try hosted.view.run(
-        "const image = new Image(); image.src = url; document.body.append(image);",
-        ["url": "https://127.0.0.1:\(images.port)/\(round).png"])
-      pumpMain(until: { images.connections > before }, "https の画像の接続が届く")
-    }
+    try hosted.view.run(Self.bypass, ["other": "127.0.0.1:\(others.port)"])
+    try hosted.view.wait(
+      until: "return [...document.querySelectorAll('video, audio')].every((media) => media.error)",
+      "動画と音声の読み込みが終わる")
+    for _ in 1...2 { try awaitNewImage(in: hosted) }
     XCTAssertEqual(others.connections, 0)
+
+    let state = try XCTUnwrap(
+      try hosted.view.run(
+        """
+        return {
+          ran: "ran" in document.documentElement.dataset,
+          isStopped: document.querySelector("noscript > b") !== null,
+          base: document.baseURI,
+          isStyled: getComputedStyle(document.body).fontFamily === "far",
+        };
+        """) as? [String: Any])
+    XCTAssertEqual(state["ran"] as? Bool, false, "要素のイベントの処理も script も動かない")
+    XCTAssertEqual(state["isStopped"] as? Bool, true, "文書のスクリプトは、CSP とは別に止まっている")
     XCTAssertEqual(
-      try hosted.view.run("return 'ran' in document.documentElement.dataset") as? Bool, false,
-      "要素のイベントの処理も script も動かない")
+      state["base"] as? String, RenderedPage.url.absoluteString, "相対の行き先の基準は替わらない")
+    XCTAssertEqual(state["isStyled"] as? Bool, false, "文書の CSS は効かない")
+
+    // 殻のページへの移動は規則も CSP も通すので、止めるのは移動の拒否だけ。移ると殻が読み直され、本文が消える。
+    let web = try XCTUnwrap(hosted.view.responder as? WKWebView)
+    web.load(URLRequest(url: RenderedPage.url))
+    pumpMain(until: { !web.isLoading }, "移動の要求が終わる")
     XCTAssertTrue(try hosted.view.text().contains("本文"), "別のページへ移らない")
+  }
+
+  /// 作り直しを通さずに、外部へつなぐ要素と、書かれたスクリプト・CSS・`<base>` を面に置くスクリプト。
+  private static let bypass = """
+    const html = `
+      <img src="http://${other}/a.png">
+      <img src="orbe-rendered://rendered/none" onerror="document.documentElement.dataset.ran = 1">
+      <script>document.documentElement.dataset.ran = 1</script>
+      <script src="https://${other}/a.js"></script>
+      <link rel="stylesheet" href="https://${other}/a.css">
+      <link rel="preload" as="script" href="https://${other}/b.js">
+      <link rel="preconnect" href="https://${other}">
+      <style>@import url("https://${other}/b.css");
+        @font-face { font-family: far; src: url("https://${other}/a.woff2"); }
+        body { font-family: far; }</style>
+      <base href="https://${other}/">
+      <noscript><b></b></noscript>
+      <iframe src="https://${other}/a.html"></iframe>
+      <object data="https://${other}/a.svg"></object>
+      <embed src="https://${other}/b.svg">
+      <video src="https://${other}/a.mp4" autoplay></video>
+      <audio src="https://${other}/a.mp3" autoplay></audio>
+      <svg><use href="https://${other}/c.svg#x"></use></svg>
+      <meta http-equiv="refresh" content="0;url=https://${other}/d.html">
+      <form action="https://${other}/e.html"></form>
+      <a href="orbe-rendered://rendered/none" ping="https://${other}/ping">行き先</a>`;
+    document.body.append(document.createRange().createContextualFragment(html));
+    document.querySelector("form").submit();
+    document.querySelector("body > a").click();
+    """
+
+  /// 新しい画像を置き、その接続が届くまで待つ。前の接続のやり直しを数えないよう、待つ口を毎回替える。
+  private func awaitNewImage(in hosted: HostedRendered) throws {
+    let server = try ConnectionCounter()
+    try hosted.view.run(
+      "const image = new Image(); image.src = url; document.body.append(image);",
+      ["url": "https://127.0.0.1:\(server.port)/a.png"])
+    pumpMain(until: { server.connections > 0 }, "後から置いた画像の接続が届く")
   }
 
   // MARK: - 画像

@@ -9,6 +9,12 @@ import XCTest
 /// 壊れると何が起きるか。見えている語が「一致なし」になる。件数に見えない一致が混ざり、Enter を押しても何も動かない。
 @MainActor
 final class RenderedFindTests: OrbeTestCase {
+  /// 欄 `field` に検索語 `needle` を打つ。
+  private func type(_ needle: String, into field: SearchBarModel) {
+    field.needle = needle
+    field.onNeedleChange?(needle)
+  }
+
   func testFindCountsVisibleTextStepsAroundAndShowsTheMatch() throws {
     let filler = (1...60).map { "段落 \($0)\n" }.joined(separator: "\n")
     let hosted = try hostRendered()
@@ -43,7 +49,7 @@ final class RenderedFindTests: OrbeTestCase {
       )
     }
 
-    field.onNeedleChange?("needle")
+    type("needle", into: field)
     waits(1, of: 3, "大文字小文字を区別せず、装飾をまたぐ字を続いた字として数える")
     field.onNext?()
     waits(2, of: 3, "次の一致")
