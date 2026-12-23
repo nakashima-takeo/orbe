@@ -10,9 +10,16 @@ struct JobDatabase {
   func transaction<T>(_ body: () throws -> T) throws -> T { try db.transaction(body) }
 
   /// `basedOn` は、書き換えの元にした版。nil なら、新しく作る。
-  private static func nextVersion(after current: Int?, basedOn base: Int?) throws -> Int {
+  /// 番号は、DB 全体で 1 つの通し番号から取る。対象ごとに数えると、削除してから同じ ID で作ったものが、削除する前と同じ版に
+  /// なり、削除する前の版を元にした書き換えを受け付ける。
+  private func nextVersion(after current: Int?, basedOn base: Int?) throws -> Int {
     guard base == current else { throw JobStoreError.versionMismatch(current: current) }
-    return (current ?? 0) + 1
+    return try db.select(
+      """
+      INSERT INTO last_version (id, version) VALUES (1, 1)
+      ON CONFLICT (id) DO UPDATE SET version = version + 1 RETURNING version
+      """, []
+    ) { $0.int(at: 0) }[0]
   }
 
   static func text(_ json: Data) -> String {
@@ -62,7 +69,7 @@ extension JobDatabase {
     let current = try db.select(
       "SELECT version FROM calendars WHERE id = ?1", [.text(definition.id)]
     ) { $0.int(at: 0) }.first
-    let version = try Self.nextVersion(after: current, basedOn: base)
+    let version = try nextVersion(after: current, basedOn: base)
     try db.run(
       """
       INSERT INTO calendars (id, version, definition_json) VALUES (?1, ?2, ?3)
@@ -104,7 +111,7 @@ extension JobDatabase {
     let current = try db.select(
       "SELECT version FROM resources WHERE name = ?1", [.text(name)]
     ) { $0.int(at: 0) }.first
-    let version = try Self.nextVersion(after: current, basedOn: base)
+    let version = try nextVersion(after: current, basedOn: base)
     try db.run(
       """
       INSERT INTO resources (name, version, capacity) VALUES (?1, ?2, ?3)
@@ -150,7 +157,7 @@ extension JobDatabase {
   ) throws -> Int {
     let key = JobKey(workspace: workspace, id: definition.id)
     let current = try jobs("WHERE workspace_id = ?1 AND id = ?2", Self.values(key)).first
-    let version = try Self.nextVersion(after: current?.version, basedOn: base)
+    let version = try nextVersion(after: current?.version, basedOn: base)
     try db.run(
       """
       INSERT INTO jobs (workspace_id, id, version, enabled, definition_json)

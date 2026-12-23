@@ -2,6 +2,11 @@ extension JobDatabase {
   static let version: Int32 = 1
 
   static let schema = """
+    CREATE TABLE last_version (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      version INTEGER NOT NULL CHECK (version >= 1)
+    ) STRICT;
+
     CREATE TABLE calendars (
       id TEXT PRIMARY KEY CHECK (length(id) > 0),
       version INTEGER NOT NULL CHECK (version >= 1),
