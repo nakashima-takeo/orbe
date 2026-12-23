@@ -201,7 +201,6 @@ final class WindowController: NSObject, NSWindowDelegate {
         self?.activeTab?.terminalBody?.surface.clearHoveredLink()
       }
     }
-    window.onFrameChange = { [weak self] in self?.pinAuraController?.syncFrame() }
   }
 
   /// ⌥ だけの長押しの判定へ、成立の条件と成立・終わりの知らせ先を配線する。

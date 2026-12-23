@@ -24,9 +24,6 @@ class OrbeWindow: NSWindow {
   /// `.flagsChanged` を `super.sendEvent` より前に受ける最小フック。
   var onFlagsChanged: ((NSEvent) -> Void)?
 
-  /// フレームを変えた直後の通知。`windowDidResize` より早く届くので、フレームに追従する子ウィンドウが遅れない。
-  var onFrameChange: (() -> Void)?
-
   /// `super.sendEvent(_:)` が現在配送中のイベント（配送外は `nil`）。
   /// `NSApp.currentEvent` と異なり合成イベント配送でも配送中の実イベントを返す。
   private(set) var dispatchingEvent: NSEvent?
@@ -49,17 +46,6 @@ class OrbeWindow: NSWindow {
   func bringToFront() {
     NSApp.activate(ignoringOtherApps: true)
     makeKeyAndOrderFront(nil)
-  }
-
-  override func setFrame(_ frameRect: NSRect, display flag: Bool) {
-    super.setFrame(frameRect, display: flag)
-    onFrameChange?()
-  }
-
-  override func setFrame(_ frameRect: NSRect, display displayFlag: Bool, animate animateFlag: Bool)
-  {
-    super.setFrame(frameRect, display: displayFlag, animate: animateFlag)
-    onFrameChange?()
   }
 
   @discardableResult
