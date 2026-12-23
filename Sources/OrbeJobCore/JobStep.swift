@@ -113,9 +113,13 @@ public struct CommandLineSpec: Equatable, Sendable {
     case (let command?, nil):
       let arguments = args?.elements() ?? []
       let name = command.executable()
-      let script = name.flatMap { shellScript(of: $0, arguments) }
-      let templates = arguments.compactMap {
-        $0.place == script?.place && $0.shellText() == nil ? nil : $0.template()
+      let suspects = name.map { argumentsRun(by: $0, arguments) } ?? 0..<0
+      let templates = arguments.enumerated().compactMap { index, argument -> JobTemplate? in
+        guard suspects.contains(index), argument.embedsValue else { return argument.template() }
+        return argument.fail(
+          "the shell may run {{...}} here as a command; set it in env and read it as \"$NAME\", or "
+            + "pass it after a script file or after -c, a script and a name "
+            + "(bash -c '...' _ {{...}})")
       }
       program = name.map { .executable($0, args: templates) }
     case (nil, let shell?):
@@ -132,28 +136,22 @@ public struct CommandLineSpec: Equatable, Sendable {
 
   private static let shellNames: Set = ["sh", "bash", "zsh", "dash", "ksh", "fish"]
 
-  /// `bash -c '…'` の形で渡す、シェルの文字列。
-  private static func shellScript(of command: String, _ args: [JSONCursor]) -> JSONCursor? {
+  /// `command` がシェルのとき、コマンドとして実行されうる引数の番号。オプションの書き方はシェルごとに違い、並べきれない（ksh と fish の
+  /// `-C` は、次の引数を実行する）。どのシェルでも意味の決まる形だけを読み、それ以外の形では、すべての引数を疑う。
+  private static func argumentsRun(by command: String, _ args: [JSONCursor]) -> Range<Int> {
     guard shellNames.contains(command.split(separator: "/").last.map(String.init) ?? "") else {
-      return nil
+      return 0..<0
     }
-    var takesScript = false
-    var isOptionValue = false
-    for arg in args {
-      guard case .string(let text) = arg.value else { return nil }
-      if isOptionValue {
-        isOptionValue = false
-      } else if text.hasPrefix("--") {
-        isOptionValue = ["--rcfile", "--init-file"].contains(text)
-      } else if text.hasPrefix("-") || text.hasPrefix("+") {
-        takesScript = takesScript || text.contains("c")
-        // `-o pipefail` と `-O extglob`。
-        isOptionValue = text.lowercased().contains("o")
-      } else {
-        return takesScript ? arg : nil
-      }
+    let texts = args.map { argument in
+      if case .string(let text) = argument.value { text } else { "" }
     }
-    return nil
+    // どのシェルでも、値を取らない文字だけの並び。
+    let options = texts.prefix { $0.wholeMatch(of: /-[ceilux]+/) != nil }
+    // `-c` に続くのは、スクリプトと `$0` の名前。fish は、スクリプトの後もオプションの解釈を続けるので、名前までを固定の文字列にする。
+    let leading = texts.dropFirst(options.count).prefix(
+      options.contains { $0.contains("c") } ? 2 : 1)
+    let isClear = leading.allSatisfy { !$0.hasPrefix("-") && !$0.hasPrefix("+") }
+    return isClear ? leading.indices : texts.indices
   }
 
   /// 参照と、それを書いた項目。
@@ -274,6 +272,11 @@ extension JSONCursor {
           + "shell")
     }
     return text
+  }
+
+  fileprivate var embedsValue: Bool {
+    guard case .string(let text) = value else { return false }
+    return text.contains("{{")
   }
 
   /// シェルが解釈する文字列。値を埋め込むと、値の中の記号もシェルが解釈するので、`{{...}}` を受け付けない。
