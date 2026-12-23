@@ -172,16 +172,18 @@ extension MetalSurfaceStack {
 
   /// 載っている面 `surface` の範囲を見せる位置 `p`（面の座標）を、面の区画を宛先にして置く（`glide` があれば、そこへなめらかに
   /// 送る）。範囲がもう見えていて動かさないとき（`p` が nil）も、出す前の位置か今の位置を、面の区画の宛先に置き直す（送らずに
-  /// 置く。出す前の位置が送る頼みなら送る）——ただし、すでに送り始めていれば、その目的地へ送り続ける。
+  /// 置く。出す前の位置が送る頼みなら送る）——ただし、出す前の位置がこの区画の宛先なら、範囲に収める前の `offset` を失わない
+  /// よう、その宛先を残し、すでに送り始めていれば、その目的地へ送り続ける。
   func reveal(at p: SIMD2<Double>?, from surface: MetalTextSurface, glide: ScrollGlide?) {
     guard let index = indexBySurface[ObjectIdentifier(surface)],
       p != nil || pendingPosition != nil || !isGliding
     else { return }
+    let id = sectionIDs[index]
+    if p == nil, case .destination(let pending) = pendingPosition, pending.id == id { return }
     let glide = p != nil || hasPendingGlide ? glide : nil
     let shown = shownPosition
     let p = p ?? SIMD2(shown.x, shown.y - geometry.top(index))
-    placeDestination(
-      ScrollDestination(x: p.x, id: sectionIDs[index], offset: p.y, glide: glide))
+    placeDestination(ScrollDestination(x: p.x, id: id, offset: p.y, glide: glide))
   }
 
   /// 出す前の絶対位置を、縦に `dy` ずらす（置いた後に、その位置に掛かる区画の基準面の見えている先頭の所が縦の並びの変化で
