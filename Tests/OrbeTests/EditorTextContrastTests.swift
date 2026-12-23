@@ -21,29 +21,47 @@ final class EditorTextContrastTests: OrbeTestCase {
     }
   }
 
-  /// 並列の diff の変わった字は、本文の色でもどの構文の色でも、行の地と字の地を `bg.base` に重ねた地に対して 3:1 を保つ——ステージ済みの
-  /// 下地を敷く行でも、明暗どちらの配色でも。
+  /// diff の変わった字は、本文の色でもどの構文の色でも、行の地と字の地を `bg.base` に重ねた地に対して 3:1 を保つ——並列の行でも、
+  /// インラインのまとまった行の消えた字と増えた字でも、ステージ済みの下地を敷く行でも、明暗どちらの配色でも。
   @MainActor
   func testSyntaxTextOnChangedCharactersMeetsThreeToOne() throws {
-    let looks = DiffStyle.changesLayeredSideLeft
+    let (side, inline) = (DiffStyle.changesLayeredSideLeft, DiffStyle.changesLayeredInline)
     for name in [NSAppearance.Name.aqua, .darkAqua] {
-      for (number, row) in looks.lineStyles.enumerated() {
-        guard case .color(let rowGround)? = row.background else { continue }
-        let style = looks.characterStyles[
+      for (number, row) in side.lineStyles.enumerated() {
+        guard case .color(let ground)? = row.background else { continue }
+        let style = side.characterStyles[
           row.sign == "+" ? DiffStyle.addedCharacters : DiffStyle.removedCharacters]
-        let grounds = [Theme.Color.bgBase, row.underlay, rowGround, style.background]
-        let ground = try composited(grounds.compactMap { $0 }, in: name)
-        let inks =
-          [("本文", Theme.Color.editorText)]
-          + Theme.Color.syntaxRoleColors.map { ("\($0)", style.roleColors[$0] ?? $1) }
-        for (role, color) in inks {
-          let ink = try composited([color], in: name)
-          let ratio = OrbePalette.contrastRatio(ink, ground)
-          XCTAssertGreaterThanOrEqual(
-            ratio, 3,
-            "\(name.rawValue) の行の見え方 \(number) で \(role) が 3 未満（\(String(format: "%.2f", ratio))）")
+        try assertReadable(style, on: [row.underlay, ground], in: name, "並列の行の見え方 \(number)")
+      }
+      for number in [
+        DiffStyle.modified, DiffStyle.stagedModified, DiffStyle.stepStagedModified,
+        DiffStyle.stepUnstagedModified,
+      ] {
+        for style in inline.characterStyles {
+          try assertReadable(
+            style, on: [inline.lineStyles[number].underlay], in: name,
+            "インラインの行の見え方 \(number)")
         }
       }
+    }
+  }
+
+  /// 見え方 `style` の字が、行の地 `grounds` と字の地を `bg.base` に重ねた地に対して 3:1 を保つ。
+  private func assertReadable(
+    _ style: CharacterStyle, on grounds: [NSColor?], in name: NSAppearance.Name, _ place: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    let colors = [Theme.Color.bgBase] + grounds.compactMap { $0 } + [style.background]
+    let ground = try composited(colors, in: name)
+    let inks =
+      [("本文", Theme.Color.editorText)]
+      + Theme.Color.syntaxRoleColors.map { ("\($0)", style.roleColors[$0] ?? $1) }
+    for (role, color) in inks {
+      let ratio = OrbePalette.contrastRatio(try composited([color], in: name), ground)
+      XCTAssertGreaterThanOrEqual(
+        ratio, 3,
+        "\(name.rawValue) の\(place)で \(role) が 3 未満（\(String(format: "%.2f", ratio))）",
+        file: file, line: line)
     }
   }
 
