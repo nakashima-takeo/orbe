@@ -185,6 +185,7 @@ extension JobRun {
   }
 
   /// 動いているステップが終わったことを伝える。中断を求めた後の失敗は、止めたために起きたものとみなし、中断にする。
+  /// `result` は、成功か失敗だけ。`skipped` を渡すと異常終了する。
   /// `subjob` のステップは呼ばれた実行と一緒に終わるので、ここで伝えるのは呼べなかったときだけ。打ち切るときは、呼ばれた実行を中断する。
   public mutating func finish(
     _ id: String, _ result: JobValues.StepResult, reason: String? = nil
@@ -203,7 +204,8 @@ extension JobRun {
     self[id].reason = reason
   }
 
-  /// 起動を見送った実行にする。
+  /// 起動を見送った実行にする。見送れるのは、どのステップも終わっていない、始まる前の実行だけ。途中からやり直した実行のように、終わった
+  /// ステップがあると異常終了する。
   public mutating func dismiss(reason: String) {
     precondition(isWaiting && steps.values.allSatisfy(\.state.isPending), "始まっていない実行だけを見送れる")
     stage = .dismissed

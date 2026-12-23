@@ -2,8 +2,14 @@ import Foundation
 
 /// 終わっていない実行の全体。どの実行とステップを今始めるかを、多重起動の指定とリソースの空きから決める。
 ///
-/// 変わった実行は、`takeEnded` で取り出したものも含め、まとめて 1 つのトランザクションで保存する。呼んだ実行と呼ばれた実行を
-/// 別々に保存すると、間で強制終了したときに食い違い、作り直した後に異常終了する。
+/// `submit`・`call`・`update`・`cancel` の後は、毎回、次の順に進める。
+/// 1. `startReady` を呼ぶ。
+/// 2. 変わった実行を、`takeEnded` で取り出したものも含め、まとめて 1 つのトランザクションで保存する。呼んだ実行と呼ばれた実行を
+///    別々に保存すると、間で強制終了したときに食い違い、作り直した後に異常終了する。操作した実行のほかも変わるので、変わった実行は、
+///    前後の `runs` を比べて求める。
+/// 3. 始まったステップを動かす。`subjob` は、中断を求めた後でも `call` する。保存より先に動かすと、強制終了の後に、動いていたかも
+///    しれないステップを見分けられない。
+/// 4. `stepsToStop` を止める。
 public struct ActiveJobRuns: Equatable, Sendable {
   /// 受け付けた順。呼ばれた実行は、必ず、呼んだ実行より後にある。
   public private(set) var runs: [JobRun]
@@ -43,7 +49,8 @@ public struct ActiveJobRuns: Equatable, Sendable {
     if let pool = pool(for: run) {
       let missing = run.definition.allResources.subtracting(resources(of: pool))
       guard missing.isEmpty else {
-        // 呼ぶ側が始まった後に、呼ばれるジョブの定義が変わると起こる。受け付けると、空くことの無いリソースを待ち続ける。
+        // 呼ぶ側が始まった後に、呼ばれるジョブの定義が変わると起こる。受け付けると、全体の空きを調べずに始まるので、
+        // ほかの実行と同時に同じリソースを使うことがある。
         throw JobOperationError(
           reason:
             "job \"\(run.definition.id)\" needs \(missing.quoted), which its caller does not hold")
@@ -84,7 +91,8 @@ public struct ActiveJobRuns: Equatable, Sendable {
     return ended
   }
 
-  /// 中断を求めた実行の、まだ動いているステップ。呼ばれた実行が残っている `subjob` のステップは、その実行と一緒に終わるので含まない。
+  /// 中断を求めた実行の、まだ動いているステップ。まだ `call` していない `subjob` のステップも含む。呼ばれた実行が残っている `subjob` の
+  /// ステップは、その実行と一緒に終わるので含まない。
   public var stepsToStop: [StepAddress] {
     let calling = Set(runs.compactMap(\.caller))
     return runs.filter(\.cancelRequested).flatMap { run in
