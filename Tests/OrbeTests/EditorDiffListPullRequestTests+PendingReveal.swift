@@ -43,31 +43,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertNil(held.diff(of: addedKey), "畳まれた区画の diff が誤って用意されない")
   }
 
-  /// `alignHeads` 中に一覧外パスを `pendingReveal` に保留した状態で、そのパスが未到着・版不一致のまま PR が非 open（`.closed`）化
-  /// しても保留 reveal が即破棄される。
-  func testClosingPullRequestDiscardsPendingRevealWhenPathHasNotArrived() throws {
-    let env = try makeTwoPullRequestHost()
-    defer { env.cleanup() }
-    let (held, state) = try openPullRequestOverview(in: env)
-
-    let head2 = String(repeating: "2", count: 40)
-    try startMismatchedAlignment(
-      in: env, state: state, head2: head2,
-      threads: [makeSampleThread(id: "T_missing", path: "missing.swift", comment: "C_missing")])
-
-    let unresolved = try XCTUnwrap(
-      state.placements.unresolvedThreads.first { $0.thread == "T_missing" })
-    env.pane.pullRequest.showThread(unresolved)
-    XCTAssertEqual(held.pendingReveal?.key.path, "missing.swift", "前提: 保留 reveal が積まれる")
-
-    env.gitHub1.content = .success(env.makeContentAt(1, ["first.swift"], env.head, .closed))
-    env.gitHub1.answerReview()
-    env.gitHub1.answerContent()
-    pumpMain(until: { !state.isOpenPullRequest }, "前提: PR が未到着のまま .closed になる")
-    XCTAssertNil(held.pendingReveal, "未到着・版不一致でも非 open 化で保留 reveal が破棄される")
-    XCTAssertNil(held.revealing)
-  }
-
   /// 旧版 diff を表示中で版不一致の間に reveal 待機しているスレッドが `review.threads` から消えつつ `alignHeads` が停止したとき、
   /// `revealRequest` と `EditorDiffList.revealing` が残留せず破棄される。
   func testDisappearedThreadDiscardsRevealRequestWhenAlignmentStopsAtMismatchedHead() throws {

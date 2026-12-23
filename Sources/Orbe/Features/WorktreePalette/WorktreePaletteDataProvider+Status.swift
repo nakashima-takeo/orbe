@@ -12,7 +12,7 @@ enum WorktreeStatusState: Equatable {
 /// 台帳（`worktreeStatuses`）を読む——同じ worktree に `git status` を 2 回実行せず、一覧と掃除の画面が別の時点の
 /// 件数を出さない。
 ///
-/// 取得するのは実体のある全 worktree（本体・タブ使用中を含む）。git の列挙が着地するたびに、台帳に無い path にだけ
+/// 取得するのは実体のある全 worktree（本体・使用中を含む）。git の列挙が着地するたびに、台帳に無い path にだけ
 /// 取得を発行する。fetch では取得し直さない（fetch は作業ツリーを変えない）。削除の完了でだけ台帳を捨てて取得し直す。
 /// 削除の直前の安全確認（`WorktreeCleaner`）は、この台帳とは別に取り直す。
 extension WorktreePaletteDataProvider {
@@ -52,14 +52,14 @@ extension WorktreePaletteDataProvider {
     }
   }
 
-  /// 掃除の画面が汚れを読む行（本体でない・タブの占有が無い・実体のある worktree）のうち、台帳に確定値（件数、または
+  /// 掃除の画面が汚れを読む行（本体でない・占有が無い・実体のある worktree）のうち、台帳に確定値（件数、または
   /// 確かめられなかった）がまだ無い path。台帳に記録が無い（未発行・捨てた直後）も取得中に含める——記録が無いことを
   /// 「確かめられなかった」と読むと、削除後の取得し直しの間に、安全群の行が確認群へ移る。安全群の行に一度だけ自動で
-  /// 付く削除のチェックも、そこで失われる。掃除の画面が汚れを読まない行（本体・タブ使用中）の取得は数えない——
+  /// 付く削除のチェックも、そこで失われる。掃除の画面が汚れを読まない行（本体・使用中）の取得は数えない——
   /// 掃除の画面をそれらの取得で待たせる理由が無い。
   var cleanStatusPendingPaths: Set<String> {
     let occupied = WorktreeCleanClassifier.occupancies(
-      worktreePaths: facts.worktrees.map(\.path), tabs: tabOccupancies)
+      worktreePaths: facts.worktrees.map(\.path), from: usage.occupancies)
     return Set(
       facts.worktrees.filter { worktree in
         guard !worktree.isMain, !worktree.isPrunable, occupied[worktree.path] == nil else {

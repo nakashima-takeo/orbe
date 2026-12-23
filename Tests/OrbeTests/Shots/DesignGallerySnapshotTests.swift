@@ -57,37 +57,43 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     try writePNG(
       languageSelectSnapshot(.en), size: cardSize, name: "language_select_en.png", dir: dir)
 
-    try renderPaletteSnapshots(dir: dir, cardSize: cardSize)
+    // まとまりを 1 つ撮り終えるごとに、そこで使った窓を手放す。まとまりの途中では手放さない——同じ面やモデルを続けて撮る
+    // ので、窓が消えると、面は git の変化を受け取らなくなり、押下中のキーなどの状態も消える。
+    func section(_ render: @MainActor (URL) throws -> Void) throws {
+      try autoreleasepool { try render(dir) }
+    }
 
-    try renderWorktreePaletteSnapshots(dir: dir)
+    try section { try renderPaletteSnapshots(dir: $0, cardSize: cardSize) }
+
+    try section(renderWorktreePaletteSnapshots(dir:))
 
     // エディター面は StatusRow の段より前に撮る。連（segments）の段を撮った後は、この test の中で
     // main queue のブロックが入れ子の run loop で捌かれなくなり（原因未特定・test 内の状態）、
     // git の子プロセスの完了（main へ dispatch）を待つ骨の fixture が揃わない。
-    try renderEditorSnapshots(dir: dir)
-    try renderEditorShellSnapshots(dir: dir)
-    try renderEditorBarSnapshots(dir: dir)
-    try renderEditorDockSnapshots(dir: dir)
-    try renderEditorShellOpenFilesSnapshots(dir: dir)
-    try renderEditorSearchSnapshots(dir: dir)
-    try renderEditorScmSnapshots(dir: dir)
-    try renderEditorPullRequestSnapshots(dir: dir)
+    try section(renderEditorSnapshots(dir:))
+    try section(renderEditorShellSnapshots(dir:))
+    try section(renderEditorBarSnapshots(dir:))
+    try section(renderEditorDockSnapshots(dir:))
+    try section(renderEditorShellOpenFilesSnapshots(dir:))
+    try section(renderEditorSearchSnapshots(dir:))
+    try section(renderEditorScmSnapshots(dir:))
+    try section(renderEditorPullRequestSnapshots(dir:))
 
     // SearchBar（empty / typing / no-match / match / overflow）。
     try writePNG(
       SearchBarFixtures.gallery(), size: NSSize(width: 320, height: 320),
       name: "searchbar.png", dir: dir)
 
-    try renderCompletionSnapshot(dir: dir)
-    try renderStatusRowSnapshots(dir: dir)
-    try renderStatusRowSegmentSnapshots(dir: dir)
-    try renderStatusRowEditorSnapshots(dir: dir)
-    try renderWorkspaceCreateSnapshots(dir: dir)
-    try renderUpdateSnapshots(dir: dir)
-    try renderAttentionSnapshots(dir: dir)
-    try renderHelpSnapshots(dir: dir)
-    try renderHarnessSnapshots(dir: dir)
-    try renderLinkHoverSnapshots(dir: dir)
+    try section(renderCompletionSnapshot(dir:))
+    try section(renderStatusRowSnapshots(dir:))
+    try section(renderStatusRowSegmentSnapshots(dir:))
+    try section(renderStatusRowEditorSnapshots(dir:))
+    try section(renderWorkspaceCreateSnapshots(dir:))
+    try section(renderUpdateSnapshots(dir:))
+    try section(renderAttentionSnapshots(dir:))
+    try section(renderHelpSnapshots(dir:))
+    try section(renderHarnessSnapshots(dir:))
+    try section(renderLinkHoverSnapshots(dir:))
   }
 
   /// StatusRow（最上段 chrome）の状態。gallery は borderless 窓なので信号機は無く、

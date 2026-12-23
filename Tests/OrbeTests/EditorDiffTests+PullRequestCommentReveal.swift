@@ -7,8 +7,8 @@ import XCTest
 
 /// レビューのポップアップの未送信のコメントの行から、その場所へ移る——ポップアップが閉じ、概要の一覧を本体に出して左の列で
 /// 「概要」の行を選び、焦点が本文へ移る。スレッドを置いたら、その行と押したコメントが見える位置へなめらかに動き、畳んだ
-/// スレッドが開いて強調される。概要の未解決のスレッドの「表示」も同じ所へ移る。見せる頼みは、利用者が diff を操作したら捨てる。
-/// PR の中身とレビューのやりとりは差し替えの構造体が答える。
+/// スレッドが開いて強調される。見せる頼みは、利用者が diff を操作したら捨てる。PR の中身とレビューのやりとりは差し替えの
+/// 構造体が答える。
 ///
 /// 壊れると何が起きるか: 未送信のコメントの行を押しても、別のファイルの diff のままになる。diff の先頭（最初の変更区間）に出て、
 /// コメントの行を探し直すことになる。解決済みで畳んだスレッドが畳まれたままで、コメントが見えない。同じ概要の一覧を
@@ -59,25 +59,6 @@ extension EditorDiffTests {
     XCTAssertTrue(pane.diffList === overviewList, "前提: 同じ概要の一覧のまま")
     pumpMain(until: { self.shows(surface, line: 79) }, "置いてあるスレッドなら、行 80 へ動く")
     XCTAssertEqual(diff.comments?.zone(thread: "T_mid")?.isCollapsed, false, "置いてある畳んだスレッドが開く")
-  }
-
-  /// 概要の未解決のスレッドの「表示」も同じ所へ移る——ほかのファイルの個別 diff から、概要の一覧の行 150 が見える所へ。
-  func testShowingAnUnresolvedThreadFromTheOverviewRevealsItsLine() throws {
-    let remote = Remote()
-    remote.threads = [pendingThread("T_far", line: 150)]
-    let opened = try longCommentedTab(remote, withSecondFile: true)
-    let pane = opened.tab.group.view.editor
-    let state = try XCTUnwrap(pane.pullRequest.state)
-    _ = try open(state, path: "b.txt", into: opened.tab)
-    XCTAssertEqual(pane.diff?.id.path, "b.txt", "前提: ほかのファイルの diff を見ている")
-
-    pane.pullRequest.showThread(
-      try XCTUnwrap(state.placements.unresolvedThreads.first { $0.thread == "T_far" }))
-    XCTAssertEqual(pane.shownDiffList, .pullRequestOverview(state), "概要の一覧が出る")
-    let diff = try overviewDiff("a.txt", in: pane)
-    pumpMain(until: { diff.placement == .placed && diff.newSurface != nil }, "位置を決める")
-    let surface = try engine(diff.newSurface)
-    pumpMain(until: { self.shows(surface, line: 149) }, "行 150 が見える")
   }
 
   /// 古い側の行のコメントの行を押すと、古い版の行の位置へ移る。古い版の行 11〜110 の 100 行を新しい 50 行に置き換えた PR で、

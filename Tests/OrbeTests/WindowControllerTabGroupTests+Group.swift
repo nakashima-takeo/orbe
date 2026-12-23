@@ -162,6 +162,43 @@ extension WindowControllerTabGroupTests {
     XCTAssertFalse(wc.model.content.subviews.contains { $0 === old.view }, "畳まれた連の器は外れる")
   }
 
+  /// 検索バーを開いた端末が cd で別の連へ移っても、入力先は変わらない。端末に打っていれば端末のまま、検索欄に打っていれば、
+  /// 検索欄のキャレットの位置から続けて打てる。
+  ///
+  /// 壊れると何が起きるか: 端末で cd した次のコマンドが検索欄に入る。検索語を打っている途中で残りの文字がシェルへ届く、
+  /// または打った検索語が全選択に変わって、次の 1 文字で消える。
+  func testCdWithTheSearchBarOpenKeepsTheInputTarget() throws {
+    let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 0)
+    let (a, b, c) = (wc.current.tabs[0], wc.current.tabs[1], wc.current.tabs[2])
+    let terminal = try XCTUnwrap(a.surface)
+    terminal.showSearch()
+    let bar = try XCTUnwrap(terminal.searchBar)
+    let needle = { MainActor.assumeIsolated { bar.rootView.model.needle } }
+    let fieldEditor = { () -> NSTextView? in
+      guard let editor = wc.window.firstResponder as? NSTextView, editor.isDescendant(of: bar)
+      else { return nil }
+      return editor
+    }
+    pumpMain(until: { fieldEditor() != nil }, "検索欄にフォーカス")
+    insertText("abc", into: wc.window)
+    XCTAssertEqual(needle(), "abc", "前提: 検索欄に入る")
+
+    // 検索欄がフォーカスを取る・手放すのは、面が載り直した後の描画のときなので、実時間で見張る。
+    wc.window.makeFirstResponder(terminal)
+    terminal.currentPwd = "/tmp/g2"
+    XCTAssertTrue(a.group === c.group)
+    XCTAssertTrue(holds(for: 0.3) { wc.window.firstResponder === terminal }, "端末に残る")
+
+    terminal.showSearch()
+    pumpMain(until: { fieldEditor() != nil }, "検索を開き直すと検索欄にフォーカス")
+    fieldEditor()?.setSelectedRange(NSRange(location: 1, length: 0))
+    terminal.currentPwd = "/tmp/g1"
+    XCTAssertTrue(a.group === b.group)
+    XCTAssertTrue(holds(for: 0.3) { fieldEditor() != nil }, "検索欄に残る")
+    insertText("Z", into: wc.window)
+    XCTAssertEqual(needle(), "aZbc", "キャレットの位置から続けて打てる")
+  }
+
   /// エディターで見せているタブが別の連へ cd すると、見せ方はそのままで行き先の連のエディターが出る。元の連の器は閉じる。
   func testCdWhileShowingTheEditorShowsTheDestinationEditor() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 0)

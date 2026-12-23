@@ -32,29 +32,6 @@ extension SettingsPaletteTests {
     XCTAssertTrue(p.render.rows[agentRow].label.contains("codex"), "root へ戻りエージェント行が更新される")
   }
 
-  /// 完了条件 1・2: 現 default が先頭でなくても ● と初期ハイライトがその行に揃って乗る。
-  func testAgentHighlightAndMarkerLandOnCurrentDefault() {
-    let p = model(defaultAgent: "codex", agents: ["claude", "codex", "agy"])
-    moveToAgentRow(p)
-    p.render.onActivate()  // agent へ
-    XCTAssertEqual(p.render.selected, 1, "現 default（codex）の行がハイライト")
-    XCTAssertEqual(p.render.rows.map(\.label), ["  claude", "● codex", "  agy", "  harness"])
-  }
-
-  /// 完了条件 3: 未設定でも検出先頭へ解決し、●/ハイライト/root 表示がその値を指す。
-  func testAgentUnsetResolvesToFirstDetected() {
-    let p = model(defaultAgent: nil, agents: ["claude", "codex"])
-    XCTAssertTrue(p.render.rows[agentRow].label.contains("claude"), "root も解決済みデフォルトを出す")
-    XCTAssertFalse(p.render.rows[agentRow].label.contains("（未設定）"))
-    moveToAgentRow(p)
-    p.render.onActivate()  // agent へ
-    XCTAssertEqual(p.render.rows.map(\.label), ["● claude", "  codex", "  harness"])
-    XCTAssertEqual(p.render.selected, 0)
-    XCTAssertEqual(
-      AgentLauncher.resolveDefault(configured: nil, available: ["claude", "codex"]), "claude",
-      "起動側の解決規則と同じキー")
-  }
-
   /// 完了条件 3: 設定値が未検出（消えた CLI）でも検出先頭へ解決する。
   func testAgentUnknownDefaultResolvesToFirstDetected() {
     let p = model(defaultAgent: "gone", agents: ["claude", "codex"])

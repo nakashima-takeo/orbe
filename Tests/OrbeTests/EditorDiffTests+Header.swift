@@ -119,25 +119,6 @@ extension EditorDiffTests {
     XCTAssertEqual(document.surface.placeView.frame.minY, pane.bodyRect.minY)
   }
 
-  /// 打って未保存になると見出しに未保存の丸が出て、保存すると消える。
-  func testTheHeaderShowsTheUnsavedDot() throws {
-    try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
-    let (tab, window) = tab()
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
-    waitRows(diff, "変更が出る") { !$0.isEmpty }
-    let surface = try engine(diff.newSurface)
-    pane.focusDiff(surface)
-    XCTAssertEqual(pane.diffHeader?.header.mark, EditorItemListRow.Mark.none)
-    surface.selectedRange = NSRange(location: 0, length: 0)
-    surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: "Z")
-    pumpMain(until: { pane.diffHeader?.header.mark == .unsaved }, "未保存の丸が出る")
-    XCTAssertTrue(pane.performKeyEquivalent(with: .key("s")))
-    pumpMain(
-      until: { pane.diffHeader?.header.mark == EditorItemListRow.Mark.none }, "保存で消える")
-  }
-
   /// 見出しの行数は、git がディスクと index について数えた値で、状態の字が変わらない書き換え（同じファイルの保存）にも
   /// 付いてくる。
   func testTheHeaderLineCountsFollowTheDisk() throws {

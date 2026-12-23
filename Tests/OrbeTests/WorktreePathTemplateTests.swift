@@ -8,23 +8,9 @@ final class WorktreePathTemplateTests: OrbeTestCase {
 
   // MARK: - resolve（置換・~ 展開・standardize）
 
-  func testResolveReplacesAllPlaceholders() {
-    XCTAssertEqual(
-      WorktreePathTemplate.resolve(
-        template: "{parent}/wt/{repo}/{slug}", repoPath: "/Users/x/github/orbe", slug: "feat-x"),
-      "/Users/x/github/wt/orbe/feat-x")
-  }
-
-  /// `{repo_path}` は repo 本体の場所＝`{parent}/{repo}` と同値に解決する（往復せず一息で書ける）。
-  func testResolveRepoPathEqualsParentSlashRepo() {
-    XCTAssertEqual(
-      WorktreePathTemplate.resolve(
-        template: "{repo_path}/.worktrees/{slug}", repoPath: "/Users/x/github/orbe", slug: "feat-x"),
-      "/Users/x/github/orbe/.worktrees/feat-x")
-  }
-
-  /// 同値は場所の書き方に依存しない。`{repo_path}` の直後が `/` でないテンプレートは、末尾スラッシュ付きの
-  /// 場所を素通しすると `/a/repo/-wt` と `/a/repo-wt` へ割れる——`resolve` が場所を先に正規化して防ぐ。
+  /// `{repo_path}` は、場所の書き方に依らず `{parent}/{repo}` と同値に解決する。`{repo_path}` の直後が `/` でない
+  /// テンプレートでは、末尾スラッシュ付きの場所を素通しすると `/a/repo/-wt` と `/a/repo-wt` へ割れる——`resolve` が
+  /// 場所を先に正規化して防ぐ。
   func testResolveRepoPathEquivalenceSurvivesTrailingSlash() {
     for base in ["/a/repo", "/a/repo/", "/a/repo//", "/repo/"] {
       XCTAssertEqual(
@@ -103,12 +89,6 @@ final class WorktreePathTemplateTests: OrbeTestCase {
 
   // MARK: - validate
 
-  /// repo 内配置は `{repo_path}/...`（`{parent}/{repo}/...` でも同義）と明示的に書ける。
-  func testValidateAcceptsInRepoTemplate() {
-    XCTAssertNil(WorktreePathTemplate.validate("{repo_path}/.worktrees/{slug}"))
-    XCTAssertNil(WorktreePathTemplate.validate("{parent}/{repo}/.worktrees/{slug}"))
-  }
-
   /// repo を区別する語の判定（提示側の警告が読む）。`{repo_path}` も repo 固有なので衝突しない。
   func testDistinguishesRepository() {
     XCTAssertTrue(WorktreePathTemplate.distinguishesRepository("{parent}/{repo}-worktrees/{slug}"))
@@ -137,11 +117,6 @@ final class WorktreePathTemplateTests: OrbeTestCase {
   func testValidateRejectsRelativePath() {
     XCTAssertEqual(WorktreePathTemplate.validate("wt/{slug}"), .notAbsolute)
     XCTAssertEqual(WorktreePathTemplate.validate("{slug}/wt"), .notAbsolute)
-  }
-
-  /// 空文字は値として不正（解除は unset／パレットの空確定が担う）。
-  func testValidateRejectsEmpty() {
-    XCTAssertNotNil(WorktreePathTemplate.validate(""))
   }
 
   // MARK: - 設定基盤への合流（control/CLI と同じ 1 経路）

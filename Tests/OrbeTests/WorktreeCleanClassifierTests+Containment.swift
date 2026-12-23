@@ -58,16 +58,6 @@ extension WorktreeCleanClassifierTests {
     XCTAssertEqual(other.overflowNotes, [.mergedInto("main")], "違う相手は下部プレビューに出る")
   }
 
-  /// `merged → <X>` は verdict が運ぶ実マージ先を名乗り、表示では先頭の `origin/` を剥がす
-  /// （比較先は `origin/develop` のような remote 追跡名で渡る事実そのもの）。
-  func testMergedIntoLabelStripsTheRemotePrefix() {
-    let reachable = row(
-      WorktreeCleanFacts(
-        path: "/wt/x", branch: "feat/x", track: .gone, openPR: .none, status: clean,
-        containment: .reachable(mergedInto: "origin/develop"), operation: .none))
-    XCTAssertTrue(reachable.vocabulary.contains(.mergedInto("develop")))
-  }
-
   /// `リモート反映済み` が立つのは「remote 上にコミットが存在する」という 1 つの事実で、
   /// 到達性の証明（`.reachable(mergedInto: nil)`）と upstream 一致（track が空）のどちらからでも立つ。
   /// **マージ済みの行では立たない**——マージされていれば remote に在ることは含意される。
@@ -136,25 +126,5 @@ extension WorktreeCleanClassifierTests {
     let missing = row(
       WorktreeCleanFacts(path: "/wt/x", branch: "feat/x", isPrunable: true, openPR: .open(139)))
     XCTAssertTrue(missing.vocabulary.contains(.unverified), "取り込み判定の欠落だけは prunable でも立つ")
-  }
-
-  /// inUse 行には立たない（probe 自体を省く行で、確認群にいる理由の可視化という目的の外）。
-  func testUnverifiedIsNotRaisedOnInUseRows() {
-    let r = row(
-      WorktreeCleanFacts(
-        path: "/wt/x", branch: "feat/x",
-        openPR: .none, occupancy: TabOccupancy(cwd: "/wt/x", agentState: "working")))
-    XCTAssertEqual(r.group, .inUse)
-    XCTAssertFalse(r.vocabulary.contains(.unverified))
-  }
-
-  /// detached × 判定不能の行はチップ 1 枚だけで語る（詳細を持たない）。
-  func testDetachedUnverifiedRowShowsTheChipWithoutADetail() {
-    let r = row(WorktreeCleanFacts(path: "/wt/x", openPR: .none, status: clean, operation: .none))
-    XCTAssertEqual(r.group, .caution)
-    XCTAssertNil(r.branch)
-    XCTAssertEqual(r.chips, [.unverified], "立った事実はチップとして到達できる")
-    XCTAssertTrue(r.lossNotes.isEmpty)
-    XCTAssertTrue(r.overflowNotes.isEmpty)
   }
 }

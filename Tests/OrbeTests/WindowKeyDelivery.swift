@@ -20,6 +20,16 @@ extension OrbeTestCase {
     window.sendEvent(dequeued)
   }
 
+  /// 確定した文字を、フォーカスを持つ入力先へ入力メソッドと同じ口で渡す。文字がどこへ入るかを確かめるときに使う。キーで
+  /// 送ると、実行環境で選ばれている入力ソース（日本語入力など）によって結果が変わる。
+  func insertText(_ text: String, into window: NSWindow) {
+    guard let client = window.firstResponder as? NSTextInputClient else {
+      return XCTFail("文字を受ける入力先にフォーカスが無い")
+    }
+    client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+    flush(window)
+  }
+
   /// 呼ぶ前に main のキューへ積まれていた仕事を走らせ終え、その後に、保留中の SwiftUI の更新（`.onChange`、同じホストの
   /// 中の焦点の移動、`scrollTo`）を 1 回、同期に走らせる。本番の 1 周と同じ順（積まれていた仕事 → 更新）にする。
   /// モデルを書き換えただけでは更新は走らないので、キーを送らずに状態だけ変えた後にも呼ぶ（呼ばないと、更新の中でしか

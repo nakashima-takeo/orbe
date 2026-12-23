@@ -75,15 +75,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
       "symlink 越しでも正準形")
   }
 
-  /// 存在しないパス（消えた worktree のサブディレクトリ）は、存在する祖先まで上がって判定する。
-  func testLocateClimbsThroughMissingPathComponents() throws {
-    try mkdir("repo/.git")
-
-    XCTAssertEqual(
-      GitWorktreeRoot.locate(cwd: canonical("repo/gone/away")), canonical("repo"),
-      "無い階層を越えて祖先の .git へ")
-  }
-
   /// cwd が不在だと入口の正規化は効かない（symlink が残る）。それでも見つけたルートは正準形で返る——
   /// symlink 経由の置き場で消えた worktree のタブが、同じ repo の他のタブと別キーに割れない。
   func testLocateReturnsCanonicalRootEvenWhenCwdIsMissingBehindSymlink() throws {

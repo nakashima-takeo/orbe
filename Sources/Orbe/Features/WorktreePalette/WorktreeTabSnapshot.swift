@@ -1,7 +1,6 @@
 import Foundation
 
-/// パレットを開いた時点のタブ 1 枚（`SessionStore` を worktree パレットから見せないための値型）。
-/// 掃除の画面（clean）が読むタブの占有（`TabOccupancy`）はこの射影。
+/// ある時点のタブ 1 枚（`SessionStore` を worktree パレットから見せないための値型）。
 struct WorktreeTabSnapshot: Equatable {
   /// タブの実効 cwd。
   let cwd: String
@@ -15,23 +14,38 @@ struct WorktreeTabSnapshot: Equatable {
   /// タブグリフに出す状態種別。
   var agentStateKind: AgentStateIcon.Kind? { AgentStateIcon.tabKind(state: agentState) }
 
-  var occupancy: TabOccupancy { TabOccupancy(cwd: cwd, agentState: agentState) }
+  var occupancy: WorktreeOccupancy { .tab(cwd: cwd, agentState: agentState) }
 }
 
-/// タブを worktree へ割り当てる規則。掃除の画面（clean）の「使用中」と Branches の一覧の「タブの占有あり」は
-/// 同じ割り当てを読む——規則が 2 つあると、一覧ではタブが居る worktree を掃除の画面が消せる（またはその逆）。
+/// ある時点の worktree の使われ方。
+struct WorktreeUsage: Equatable {
+  /// 全 workspace の全タブ。
+  var tabs: [WorktreeTabSnapshot] = []
+  /// 全 workspace のエディターの未保存の文書の実体パス。
+  var unsavedDocuments: [String] = []
+
+  /// 掃除の画面（clean）が読む占有。同順位では先のものが代表になる（`WorktreeTabAssignment.foremost`）ので、
+  /// タブを先に並べる。
+  var occupancies: [WorktreeOccupancy] {
+    tabs.map(\.occupancy) + unsavedDocuments.map { .unsavedDocument(path: $0) }
+  }
+}
+
+/// タブや文書と worktree を、パスで突き合わせる規則。問いは 2 つある。
+/// - `assign`: そのタブをどの worktree の行に出すか（Branches の一覧の「タブの占有あり」）。1 つのタブは 1 つの worktree にだけ付く。
+/// - `contained`: そのディレクトリを消すと何が巻き込まれるか（掃除の画面（clean）の「使用中」）。入れ子の worktree では、内側にあるものは
+///   外側にも内側にも付く。`assign` の割り当て先を必ず含むので、一覧でタブが居る worktree を掃除の画面が消せることは無い。
 ///
-/// - worktree のパスとタブの cwd を `GitWorktreeRoot.normalizedPath` で正準形に揃える（macOS では `/tmp` `/var` が symlink で、OSC 7 の
+/// - worktree のパスと、タブの cwd・文書のパスを `GitWorktreeRoot.normalizedPath` で正準形に揃える（macOS では `/tmp` `/var` が symlink で、OSC 7 の
 ///   pwd と `git worktree list` のパスが素では一致しない）。
-/// - タブ行のセグメント所属（`WorkspaceTab.groupKey`＝`.git` を祖先方向へ探す同期判定）とは別の割り当て。
-///   こちらは `git worktree list` への最長前方一致なので、submodule や入れ子 repo にいるタブは親 worktree に
+/// - タブ行のセグメント所属（`WorkspaceTab.groupKey`＝`.git` を祖先方向へ探す同期判定）とは別の規則。
+///   こちらは `git worktree list` のパスへの前方一致なので、submodule や入れ子 repo にいるタブは親 worktree に
 ///   割り当てつつ、タブ行では自身のキーで別セグメントになりうる。
-/// - 子ディレクトリにいるタブも割り当てる。判定は**パス構成要素単位**の前方一致で、文字列 prefix ではない
+/// - 子ディレクトリにあるものも数える。判定は**パス構成要素単位**の前方一致で、文字列 prefix ではない
 ///   （`/a/foo` が `/a/foobar` に誤ヒットする）。
-/// - worktree が入れ子になっている構成があるので**最も長く一致した worktree に割り当てる**（1 つのタブを親と
-///   子の両方に数えない）。
 enum WorktreeTabAssignment {
-  /// worktree のパス → そこに居るタブの列（タブの順を保つ）。どこにも割り当たらないタブは除外する。
+  /// worktree のパス → そこに居るタブの列（タブの順を保つ）。**最も長く一致した worktree に割り当てる**。どこにも
+  /// 割り当たらないタブは除外する。
   static func assign<Tab>(_ tabs: [Tab], cwd: (Tab) -> String, to worktreePaths: [String])
     -> [String: [Tab]]
   {
@@ -49,10 +63,24 @@ enum WorktreeTabAssignment {
     return out
   }
 
-  /// 同じ worktree に居るタブのうち、状態を代表する 1 枚（`AgentRollup.priorityOrder` で waiting > working >
-  /// done > その他。同順位なら先のタブ）。
-  static func foremost<Tab>(_ tabs: [Tab], state: (Tab) -> String?) -> Tab? {
-    tabs.min { priority(state($0)) < priority(state($1)) }
+  /// worktree のパス → そのディレクトリの中にあるものの列（渡した順を保つ）。中に何も無い worktree は除外する。
+  static func contained<Item>(_ items: [Item], path: (Item) -> String, in worktreePaths: [String])
+    -> [String: [Item]]
+  {
+    let located = items.map { ($0, components(path($0))) }
+    var out: [String: [Item]] = [:]
+    for worktreePath in worktreePaths {
+      let root = components(worktreePath)
+      let inside = located.filter { isPrefix(root, of: $0.1) }.map(\.0)
+      if !inside.isEmpty { out[worktreePath] = inside }
+    }
+    return out
+  }
+
+  /// 同じ worktree に付いたもののうち、状態を代表する 1 つ（`AgentRollup.priorityOrder` で waiting > working >
+  /// done > その他。同順位なら先のもの）。
+  static func foremost<Item>(_ items: [Item], state: (Item) -> String?) -> Item? {
+    items.min { priority(state($0)) < priority(state($1)) }
   }
 
   private static func priority(_ state: String?) -> Int {

@@ -49,7 +49,8 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("新しい入力"))
   }
 
-  /// 回復待ちの親で手動のモデル切替が失敗したら、待機と予約を無傷で戻す。
+  /// 回復待ちの親で手動のモデル切替が失敗したら、待機と予約を無傷で戻す。切替の実行中に送る文は
+  /// 予約入力に入る。
   func testFailedManualModelSwitchRestoresRecoveryWait() throws {
     let (hub, world) = try startHub(
       chain: [Support.fake(.claude)],
@@ -59,9 +60,15 @@ extension HarnessAutoFallbackEngineTests {
     pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
     let generation = hub.rootSession.recoveryWait?.generation
     let scheduled = world.pendingTimers.map(\.fireAt)
+    var queuesWhileSwitching: [Bool] = []
+    _ = hub.addObserver { [weak hub] _ in
+      if let hub, hub.isModelSwitching { queuesWhileSwitching.append(hub.queuesHumanInput) }
+    }
 
     let result = try Support.awaitMain { await hub.setModel("fake-large", origin: .manual) }
 
+    XCTAssertEqual(queuesWhileSwitching.first, true)
+    XCTAssertFalse(hub.queuesHumanInput)
     guard case .rejected = result else { return XCTFail("切替は失敗する: \(result)") }
     let wait = try XCTUnwrap(hub.rootSession.recoveryWait, "回復待ちを保つ")
     XCTAssertEqual(wait.generation, generation)

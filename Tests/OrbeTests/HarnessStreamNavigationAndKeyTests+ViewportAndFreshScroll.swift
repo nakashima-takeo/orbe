@@ -77,7 +77,7 @@ extension HarnessStreamNavigationAndKeyTests {
       waitsBySession: [:], previewNow: Date(timeIntervalSince1970: 1_700_000_042))
     connecting.draftPresentation = presentation
     connecting.isFreshConnecting = true
-    connecting.pendingFirstInput = longInput
+    connecting.pendingFirstInput = .composer(longInput)
     model.previewSource = connecting
     model.reloadAll()
 

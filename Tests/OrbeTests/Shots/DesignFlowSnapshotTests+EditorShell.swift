@@ -143,9 +143,7 @@ extension ShotTestCase {
         pane.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         pane.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(pane.bitmapImageRepForCachingDisplay(in: pane.bounds))
-        pane.cacheDisplay(in: pane.bounds, to: rep)
-        let data = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+        let data = try XCTUnwrap(capturePNG(pane))
         let url = dir.appendingPathComponent(
           String(format: "%@_%02d_%@%@.png", name, idx, step.label, dark ? "" : "_light"))
         try data.write(to: url)

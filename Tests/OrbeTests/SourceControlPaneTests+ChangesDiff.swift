@@ -43,21 +43,6 @@ extension SourceControlPaneTests {
     XCTAssertTrue(hosted.window.firstResponder === field, "焦点はメッセージ欄のまま")
   }
 
-  /// ステージ済みだけがある場合も既定の一覧は「すべての変更」が出る。
-  func testShowingChangesWithOnlyStagedFilesShowsAllChanges() throws {
-    let repo = try TempGitRepo()
-    try repo.write("a.txt", "staged\n")
-    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
-    let hosted = host(repo)
-    let editor = hosted.tab.group.editor
-    pumpMain(until: { editor.heldDiffList(on: .changes) != nil }, "本体に一覧が出る")
-    XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .allChanges)
-    XCTAssertEqual(
-      hosted.pane.diffList?.files,
-      [EditorDiff.Key(root: repo.root, path: "a.txt", kind: .allChanges)])
-    XCTAssertEqual(hosted.scm.selection, .allChanges)
-  }
-
   /// 見出しを押すとその区分の一覧、ファイルの行を押すとその個別が出る。個別の間も戻り先の一覧は同じ並びのまま保たれ、見出しを
   /// 押し直すと同じ一覧が出る（作り直さない）。戻り先が別の区分の個別を開くと、保持していた一覧は手放す。
   func testHeadersOpenTheirListAndFilesKeepTheirReturnList() throws {

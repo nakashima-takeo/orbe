@@ -23,6 +23,8 @@ extension HarnessAutoFallbackEngineTests {
     hub.submitHuman("!say 回復後")
     pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
     XCTAssertEqual(Probe.deliveredCount(hub), 1, "回復待ちの間は配信しない")
+    XCTAssertEqual(hub.queuedHumanInputs, ["!say 回復後"], "配信を待つ入力は予約の行に出す")
+    XCTAssertFalse(hub.queuesHumanInput, "新しく送る入力は待機を解くので、予約にならない")
     XCTAssertEqual(world.pendingTimers.map(\.fireAt), [world.now.addingTimeInterval(605)])
     XCTAssertEqual(
       hub.sessionSnapshot(id: "s1")?.recoveryWait?.earliestRecoveryAt,

@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -11,6 +12,11 @@ import XCTest
 /// `controlListTabs(workspaceId:)` の戻りから読む。workspace の id も、外の口から見える値を確かめるため `controlListWorkspaces()` の
 /// 戻りから読む。
 final class WindowControllerTabControlTests: OrbeTestCase {
+  override func setUp() {
+    super.setUp()
+    // 言語確定済み（returning user）として起動し、初回言語選択 overlay を出さない（overlay は焦点を渡さない）。
+    AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
+  }
 
   // MARK: - fixtures / helpers
 
@@ -64,7 +70,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
 
   // MARK: - controlCloseTab
 
-  /// 前面の close は残存 tab を描き直して起こすため、背景 close と違い activated は true のまま。描き直しは選択を記録し
+  /// 前面で選んでいたタブの close は残存 tab を描き直して起こすため、背景 close と違い activated は true のまま。描き直しは選択を記録し
   /// 直さないので MRU は進めない。
   func testClosingLiveTabInForegroundMixedWorkspaceMaterializesRemainingTab() throws {
     let wc = try restore(
@@ -107,10 +113,18 @@ final class WindowControllerTabControlTests: OrbeTestCase {
 
   // MARK: - controlFocusTab
 
-  /// 別 WS のタブを focus すると、その WS がアクティブになる。
+  /// 別 WS のタブを focus すると、その WS がアクティブになり、そのタブの端末がフォーカスを受ける。パレットが開いている間は選択だけが
+  /// 移り、フォーカスはパレットを閉じたときに移る。移った先の端末で検索バーが開いていても同じ。
+  ///
+  /// 壊れると何が起きるか: パレットに打っている文字・esc・↵ が、agent の focus_tab を機に裏の端末や検索欄へ届く。
   func testFocusTabAcrossWorkspacesActivatesTarget() throws {
     let wc = try restore(activeWorkspace: 0, [tabbed("main"), tabbed("background")])
     XCTAssertEqual(wc.window.title, "main", "前提: main がアクティブ")
+    let main = try XCTUnwrap(wc.activeTab)
+    let terminal = try XCTUnwrap(main.surface)
+    terminal.showSearch()
+    let searchBar = try XCTUnwrap(terminal.searchBar)
+    pumpMain(until: { wc.window.firstResponder is NSTextView }, "前提: main の検索欄にフォーカス")
     let bgId = try XCTUnwrap(workspaceUUID(row(wc, name: "background")?["id"]))
     let bgTab = try XCTUnwrap(
       try wc.controlListTabs(workspaceId: nil).get().first {
@@ -123,6 +137,25 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     XCTAssertTrue(
       wc.window.firstResponder === wc.current.selectedTab?.surface,
       "first responder はそのタブの surface へ移る")
+
+    wc.showWorkspacePalette()
+    pumpMain(until: { wc.window.firstResponder is NSTextView }, "前提: パレットの入力欄にフォーカス")
+    guard case .success = wc.controlFocusTab(tabId: main.id) else {
+      return XCTFail("focus_tab は success")
+    }
+    XCTAssertTrue(wc.activeTab === main, "パレットが開いていても選択は移る")
+    // 検索欄がフォーカスを取るとすれば、それは端末の面が載った後の描画のときなので、実時間で見張る。
+    XCTAssertTrue(
+      holds(for: 0.3) {
+        (wc.window.firstResponder as? NSView)?.isDescendant(of: searchBar) == false
+      }, "検索欄はフォーカスを取らない")
+    insertText("a", into: wc.window)
+    XCTAssertEqual(wc.model.workspacePalette?.render.query, "a", "文字はパレットに入る")
+    XCTAssertEqual(
+      MainActor.assumeIsolated { searchBar.rootView.model.needle }, "", "文字は検索欄に入らない")
+
+    wc.dismissPalette()
+    XCTAssertTrue(wc.window.firstResponder === terminal, "パレットを閉じると、フォーカスは選択が移った先の端末へ移る")
   }
 
   // MARK: - controlListTabs の active

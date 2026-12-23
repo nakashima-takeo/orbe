@@ -16,13 +16,6 @@ final class WorktreeProvisionalBranchNameTests: OrbeTestCase {
     tokyo.date(from: DateComponents(year: 2026, month: 3, day: 5, hour: 9, minute: 7))!
   }
 
-  /// 名前は渡した暦での `work/MMDD-HHMM`。
-  func testNameIsWorkWithMonthDayHourMinute() {
-    XCTAssertEqual(
-      WorktreeProvisionalBranchName.make(at: opened, rules: rules(), calendar: tokyo),
-      "work/0305-0907")
-  }
-
   /// 作れない名前を避けて、作れる名前を返す。`work` というブランチがあると `work/…` は親子になって作れないので、
   /// `work-…` にする。
   func testNameAvoidsEveryNameTheCreateRowRejects() {

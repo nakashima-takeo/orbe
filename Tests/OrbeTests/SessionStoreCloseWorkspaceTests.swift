@@ -66,8 +66,8 @@ final class SessionStoreCloseWorkspaceTests: OrbeTestCase {
     let beta = ws("Beta", t2)
     let store = SessionStore(workspaces: [active, alpha, beta], activeWorkspace: 0)
 
-    guard case .activeTabsChanged = store.removeTab(tab, origin: .gesture) else {
-      return XCTFail("アクティブ workspace の 0タブ化はその場で描き直す")
+    guard case .activeSelectionChanged = store.removeTab(tab, origin: .gesture) else {
+      return XCTFail("アクティブ workspace が 0タブになると選択が空へ替わる")
     }
     XCTAssertEqual(store.current.selection, .empty)
     XCTAssertTrue(store.current === active, "退避せず同一 workspace がアクティブのまま")
@@ -91,13 +91,13 @@ final class SessionStoreCloseWorkspaceTests: OrbeTestCase {
     active.selection = .tab(active.tabs[1])
     let store = SessionStore(workspaces: [active], activeWorkspace: 0)
 
-    guard case .activeTabsChanged = store.removeTab(last, origin: .process) else {
-      return XCTFail("後方のタブを閉じたら描き直す")
+    guard case .activeSelectionUnchanged = store.removeTab(last, origin: .process) else {
+      return XCTFail("後方のタブを閉じても選択は替わらない")
     }
     XCTAssertTrue(active.selectedTab === viewed, "後方が消えても見ていたタブが選択されたまま")
 
-    guard case .activeTabsChanged = store.removeTab(first, origin: .process) else {
-      return XCTFail("前方のタブを閉じたら描き直す")
+    guard case .activeSelectionUnchanged = store.removeTab(first, origin: .process) else {
+      return XCTFail("前方のタブを閉じても選択は替わらない")
     }
     XCTAssertTrue(active.selectedTab === viewed, "前方が消えても見ていたタブが選択されたまま")
   }

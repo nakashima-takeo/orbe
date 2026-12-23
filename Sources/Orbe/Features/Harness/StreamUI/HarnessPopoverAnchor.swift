@@ -7,6 +7,7 @@ enum HarnessPopoverAnchorSlot: Hashable, CaseIterable {
   case model
   case approvalPolicy
   case sessions
+  case stash
   case usageFooter
 }
 
@@ -16,6 +17,7 @@ enum HarnessPopoverAnchorKind: Equatable, Sendable {
   case approvalPolicy
   case sessions
   case usage
+  case stash
 
   var triggerSlot: HarnessPopoverAnchorSlot {
     switch self {
@@ -23,6 +25,7 @@ enum HarnessPopoverAnchorKind: Equatable, Sendable {
     case .approvalPolicy: .approvalPolicy
     case .sessions: .sessions
     case .usage: .usageFooter
+    case .stash: .stash
     }
   }
 
@@ -32,7 +35,13 @@ enum HarnessPopoverAnchorKind: Equatable, Sendable {
     case .approvalPolicy: Theme.Layout.harnessPopoverApprovalWidth
     case .sessions: Theme.Layout.harnessPopoverSessionsWidth
     case .usage: Theme.Layout.harnessPopoverUsageWidth
+    case .stash: Theme.Layout.harnessPopoverStashWidth
     }
+  }
+
+  /// カードの上の余白が足りないときも保つ器の高さ。
+  var minHeight: CGFloat {
+    self == .stash ? Theme.Layout.harnessPopoverStashMinHeight : 0
   }
 }
 
@@ -196,8 +205,12 @@ enum HarnessPopoverLayout {
     let reference = kind == .usage ? (anchor.trigger ?? card) : card
     switch anchor.placement {
     case .above:
-      let edge = reference.minY - gap
       let top = windowSize.height < 140 ? Theme.Space.step : topSafeInset
+      let above = reference.minY - gap
+      // 最小の高さに足りない分だけ、下端をカードへ重ねる（窓の外へは出さない）。
+      let edge =
+        kind.minHeight > 0
+        ? max(above, min(top + kind.minHeight, windowSize.height - windowInset)) : above
       return HarnessPopoverFrame(
         x: x, width: width, edgeY: edge, maxHeight: max(0, edge - top), placement: .above)
     case .below:
