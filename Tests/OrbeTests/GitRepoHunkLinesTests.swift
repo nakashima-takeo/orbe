@@ -162,8 +162,7 @@ final class GitRepoHunkLinesTests: OrbeTestCase {
   /// Orbe の環境に `GIT_DIFF_OPTS`（文脈の行数を変える）があっても、GitHub と同じ形の答え。
   func testGitDiffOptionsInTheEnvironmentDoNotChangeTheAnswer() throws {
     let changes = try changesThatDependOnTheDiffShape()
-    setenv("GIT_DIFF_OPTS", "--unified=0", 1)
-    defer { unsetenv("GIT_DIFF_OPTS") }
+    TestEnvironment.set(["GIT_DIFF_OPTS": "--unified=0"])
 
     XCTAssertEqual(hunkLines(changes.base, changes.head, "a.txt"), changes.answers["a.txt"])
   }
