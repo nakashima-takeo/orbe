@@ -319,11 +319,11 @@ final class FileTree: RootFilesObserver {
     switch change {
     case .scanAll:
       reloadAll()
-    case .paths(let paths):
+    case .paths(let changed):
       var directories = Set<String>()
       var direct = Set<String>()
       var lookaheads = Set<String>()
-      for path in paths {
+      for path in changed.paths {
         guard let relative = relativePath(ofAbsolute: path) else { continue }
         var listed = Self.parent(of: relative)
         while !listed.isEmpty, !expanded.contains(listed) { listed = Self.parent(of: listed) }

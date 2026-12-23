@@ -14,6 +14,13 @@ extension RootFiles {
     case alreadyExists(URL)
   }
 
+  /// 実体のパス `url` の根からの相対パス（根の外なら nil）。
+  func relativePath(of url: URL) -> String? {
+    let path = GitWorktreeRoot.normalizedPath(url.path)
+    guard path.hasPrefix(root + "/") else { return nil }
+    return String(path.dropFirst(root.count + 1))
+  }
+
   /// 名前 `name` の項目を一覧に出すか。`.git` は、フォルダでもファイル（worktree・サブモジュールの印や、壊れた `.git`）でも
   /// 出さない。ツリーの一覧・連なりの先読み・絞り込みの対象の走査が、この 1 つの判定で数える。
   nonisolated static func isListed(_ name: String) -> Bool {
