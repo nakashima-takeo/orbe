@@ -1,6 +1,6 @@
 import Foundation
 
-/// ハーネスのログから、ファイルを開く要求。
+/// ハーネスのログと回答の本文から、ファイルを開く要求。
 struct HarnessFileOpenRequest: Equatable, Sendable {
   enum Position: Equatable, Sendable {
     /// ファイル内の行。
