@@ -159,6 +159,20 @@ enum Theme {
       light: OrbePalette.Chrome.accentLight, lightA: 0.12,
       dark: OrbePalette.Chrome.accentDark, darkA: 0.12)
 
+    // 最前面固定中の窓の全周の縁と、窓の外側へ広がる光（accent 基調・dark の縁は accentBright の値）。
+    static let windowPinBorder = dynA(light: 0x6d43d8, lightA: 0.66, dark: 0xb18aff, darkA: 0.68)
+    static let windowPinBorderInactive = dynA(
+      light: 0x6d43d8, lightA: 0.36, dark: 0xb18aff, darkA: 0.38)
+    static let windowPinFlashBorder = dynA(
+      light: 0x6d43d8, lightA: 0.92, dark: 0xb18aff, darkA: 0.92)
+    static let windowPinAuraRim = dynA(light: 0x6d43d8, lightA: 0.18, dark: 0xb18aff, darkA: 0.22)
+    static let windowPinAuraGlow = dynA(
+      light: OrbePalette.Chrome.accentLight, lightA: 0.24,
+      dark: OrbePalette.Chrome.accentDark, darkA: 0.30)
+    static let windowPinAuraGlowInactive = dynA(
+      light: OrbePalette.Chrome.accentLight, lightA: 0.13,
+      dark: OrbePalette.Chrome.accentDark, darkA: 0.16)
+
     // MARK: 生成ヘルパ
     /// worktree 識別色 48 本を、番号ごとの (light hex, dark hex) から作る。
     private static func worktreeColors(_ make: (Int, Int) -> NSColor) -> [NSColor] {
@@ -295,6 +309,7 @@ enum Theme {
     static let blink: Double = 1.1  // 点滅（0–55% 表示 / 56–100% 非表示）
     static let eq: Double = 0.5  // 試聴 EQ の 1 往復（ease-in-out infinite）
     static let eqStagger: Double = 0.15  // EQ 3 本の位相ずらし
+    static let windowPinFlash: Double = 0.58  // 最前面に固定した瞬間の縁のフラッシュ（1 回）
   }
 }
 
