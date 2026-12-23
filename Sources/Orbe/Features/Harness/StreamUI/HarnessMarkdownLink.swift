@@ -113,7 +113,9 @@ enum HarnessMarkdownLink: Sendable, Equatable {
 
     private static let separators: Set<Character> = ["<", ">", "\"", "`", "|", ",", ";"]
     private static let leadingPunctuation: Set<Character> = ["(", "[", "{", "'", ":"]
-    private static let outerDelimiters = Set<Character>(",;:\"'()[]{}、。，．：（）「」『』【】")
+    private static let outerDelimiters = Set<Character>(
+      ",;:\"'()[]{}、。，．：・！？（）「」『』【】")
+    private static let sentenceEnders: Set<Character> = [".", "!", "?"]
 
     func matches(
       in range: Range<String.Index>
@@ -145,8 +147,12 @@ enum HarnessMarkdownLink: Sendable, Equatable {
         guard isDelimited else { return false }
       }
       guard last == "/" else { return true }
-      return fragment.endIndex == text.endIndex
-        ? !continuesAfter : Self.isOuterDelimiter(text[fragment.endIndex])
+      var end = fragment.endIndex
+      // 文末の 1 文字は区切りとみなす。`docs/...` は省略なので、2 文字以上続くものは含めない。
+      if end < text.endIndex, Self.sentenceEnders.contains(text[end]) {
+        end = text.index(after: end)
+      }
+      return end == text.endIndex ? !continuesAfter : Self.isOuterDelimiter(text[end])
     }
 
     private static func isOuterDelimiter(_ character: Character) -> Bool {

@@ -13,6 +13,8 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
       ("範囲は a/b.swift#L3-L9 です", ["a/b.swift#L3-L9 → a/b.swift L3-L9"]),
       ("(docs/a.md)。", ["docs/a.md → docs/a.md"]),
       ("docs/、", ["docs/ → docs/"]),
+      ("in docs/.", ["docs/ → docs/"]),
+      ("docs/？", ["docs/ → docs/"]),
       ("場所:/abs/a.swift", ["/abs/a.swift → /abs/a.swift"]),
       (
         "file:///a/b%20c.md#L7 と x/y.md",
