@@ -148,3 +148,41 @@ struct HarnessWorkGroup: Identifiable, Equatable {
     return first.log.isExpandable && first.log.openSessionId == nil && first.log.modelPair == nil
   }
 }
+
+// MARK: - 文言
+
+extension HarnessWorkGroup {
+  /// 見出し。通常は「N 件の作業」、思考だけのときは「思考」／「思考 N 件」。
+  func headline(_ localization: LocalizationStore) -> String {
+    guard isThoughtOnly else {
+      return localization.plural(
+        workStepCount, one: .harnessWorkStepsOne, other: .harnessWorkStepsOther)
+    }
+    if workStepCount == 1 { return localization.string(.harnessWorkThought) }
+    return localization.format(.harnessWorkThoughtCount, workStepCount)
+  }
+
+  /// 見出しに添える要約（思考抜粋・単一ステップ要約・複数ステップの委譲ロール併記・カテゴリ内訳）。
+  func summary(
+    _ localization: LocalizationStore, now: Date = Date()
+  ) -> (text: String, isMono: Bool)? {
+    if isThoughtOnly {
+      let excerpt =
+        activeSummaryStep.map { $0.log.main.resolve(with: localization, now: now) } ?? ""
+      return excerpt.isEmpty ? nil : (excerpt, false)
+    }
+    if let single = singlePrimaryStep {
+      let verb = single.category.label.resolve(with: localization, now: now)
+      let main = single.log.main.resolve(with: localization, now: now)
+      let text = main.isEmpty ? verb : "\(verb) · \(main)"
+      return (text, !single.category.usesProseLabel)
+    }
+    if !delegatedRoles.isEmpty {
+      return (delegatedRoles.joined(separator: ", "), false)
+    }
+    let breakdown = breakdown.map {
+      "\($0.category.label.resolve(with: localization, now: now)) \($0.count)"
+    }
+    return breakdown.isEmpty ? nil : (breakdown.joined(separator: " · "), false)
+  }
+}

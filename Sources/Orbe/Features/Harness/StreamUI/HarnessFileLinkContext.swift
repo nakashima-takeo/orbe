@@ -104,7 +104,7 @@ struct HarnessFileLinkText: View {
 
   private var button: some View {
     Button(action: action) {
-      Text(verbatim: text)
+      HarnessSearchableText(string: text)
         .foregroundStyle(isHovered ? Color.theme.accentBright : Color.theme.textMuted)
         .textSelection(.disabled)
         .contentShape(Rectangle())

@@ -175,24 +175,26 @@ struct HarnessMarkdownInlineTextView: View {
       )
       if let caret {
         HarnessStreamingCaretTimeline(caret: caret) { visible in
-          HarnessBleedLayout(bleed: bleed) {
-            HarnessInlineTextRepresentable(
-              config: config,
-              hasLinks: hasLinks,
-              isCaretVisible: visible,
-              linkHoverController: linkHoverController
-            )
-          }
+          textView(config: config, hasLinks: hasLinks, isCaretVisible: visible)
         }
       } else {
-        HarnessBleedLayout(bleed: bleed) {
-          HarnessInlineTextRepresentable(
-            config: config,
-            hasLinks: hasLinks,
-            isCaretVisible: false,
-            linkHoverController: linkHoverController
-          )
-        }
+        textView(config: config, hasLinks: hasLinks, isCaretVisible: false)
+      }
+    }
+  }
+
+  private func textView(
+    config: HarnessSelectableTextView.ContentConfiguration, hasLinks: Bool, isCaretVisible: Bool
+  ) -> some View {
+    HarnessBleedLayout(bleed: config.bleed) {
+      HarnessSearchHighlightReader { highlight in
+        HarnessInlineTextRepresentable(
+          config: config,
+          hasLinks: hasLinks,
+          isCaretVisible: isCaretVisible,
+          searchHighlight: highlight,
+          linkHoverController: linkHoverController
+        )
       }
     }
   }
@@ -335,6 +337,7 @@ private struct HarnessInlineTextRepresentable: NSViewRepresentable {
   let config: HarnessSelectableTextView.ContentConfiguration
   let hasLinks: Bool
   let isCaretVisible: Bool
+  let searchHighlight: HarnessSearchHighlight?
   let linkHoverController: HarnessLinkHoverController?
 
   func makeNSView(context: Context) -> HarnessInlineLinkTextView {
@@ -342,6 +345,7 @@ private struct HarnessInlineTextRepresentable: NSViewRepresentable {
     view.linkHoverController = linkHoverController
     view.applyMenuContext(from: context.environment)
     view.applyContentIfNeeded(config)
+    applySearch(to: view, context: context)
     view.setHasLinks(hasLinks)
     view.setCaretVisible(isCaretVisible)
     return view
@@ -354,6 +358,7 @@ private struct HarnessInlineTextRepresentable: NSViewRepresentable {
     }
     nsView.applyMenuContext(from: context.environment)
     let changed = nsView.applyContentIfNeeded(config)
+    applySearch(to: nsView, context: context)
     nsView.setHasLinks(hasLinks)
     if changed {
       nsView.cancelPendingLinkInteraction()
@@ -366,6 +371,11 @@ private struct HarnessInlineTextRepresentable: NSViewRepresentable {
     _ proposal: ProposedViewSize, nsView: HarnessInlineLinkTextView, context: Context
   ) -> CGSize? {
     nsView.fittingSize(for: proposal)
+  }
+
+  private func applySearch(to view: HarnessInlineLinkTextView, context: Context) {
+    view.applySearchHighlight(searchHighlight)
+    view.searchFragment = context.environment.harnessSearchScope?.fragment
   }
 
   static func dismantleNSView(_ nsView: HarnessInlineLinkTextView, coordinator: ()) {

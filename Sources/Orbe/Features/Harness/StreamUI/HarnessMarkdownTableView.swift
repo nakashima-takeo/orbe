@@ -254,6 +254,7 @@ struct HarnessMarkdownTableView: View {
             alignment: table.alignments[col],
             caret: targetCaretCell?.row == 0 && targetCaretCell?.col == col ? caret : nil
           )
+          .harnessSearchPart(.cell(row: 0, column: col))
         }
         // 本体セル
         ForEach(table.rows.indices, id: \.self) { rowIndex in
@@ -266,6 +267,7 @@ struct HarnessMarkdownTableView: View {
               caret: targetCaretCell?.row == rowIndex + 1 && targetCaretCell?.col == col
                 ? caret : nil
             )
+            .harnessSearchPart(.cell(row: rowIndex + 1, column: col))
           }
         }
       }

@@ -60,8 +60,8 @@ final class SearchBar: NSView {
   }
 }
 
-/// 検索の欄の入力・表示状態を保持する SwiftUI モデル。端末の検索バー（`SearchBar`）とエディターのファイル内検索の欄
-/// （`EditorBarFindField`）が、件数の出し方と更新の規則を共有する。
+/// 検索の欄の入力・表示状態を保持する SwiftUI モデル。端末の検索バー（`SearchBar`）・エディターのファイル内検索の欄
+/// （`EditorBarFindField`）・ハーネスの会話内検索（`HarnessStreamSearchBarView`）が、件数の出し方と更新の規則を共有する。
 @MainActor @Observable final class SearchBarModel {
   var needle = ""
   var focused = false {
@@ -121,9 +121,7 @@ final class SearchBar: NSView {
   }
 }
 
-/// 検索バーの宣言的レイアウト（§5.5）。地は bg.sunken＋1px surface.1＋radius md。
-/// 入力中は外枠 2px accent.focus リングで focus を示す。件数は captionDigit。
-/// no-match は danger(赤)。入力欄は純 SwiftUI `TextField`。
+/// 端末の検索バー（§5.5）。枠と件数は `SearchFieldShell`、入力欄は純 SwiftUI `TextField`。
 struct SearchField: View {
   /// コンテナ（ガラス枠）の固定幅。VS Code find widget 方式で件数の有無・桁数に依らず窓幅を一定に保つ。
   /// 入力欄は残り幅を埋める flex。最悪件数（EN "No matches"＝64pt）でも入力欄は 256-8-64≒184pt を保つ。
@@ -137,7 +135,7 @@ struct SearchField: View {
   @FocusState private var isFocused: Bool
 
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.step) {
+    SearchFieldShell(model: model, translucency: translucency, localization: localization) {
       TextField("", text: $model.needle)
         .textFieldStyle(.plain)
         .font(Font.theme.body)
@@ -161,42 +159,7 @@ struct SearchField: View {
           model.onClose?()
           return .handled
         }
-        // 入力欄は残り幅を埋める flex。件数が出るとその自然幅ぶん入力欄が縮むだけで、コンテナ幅は一定。
-        // focus は外枠リングが示すため下線は持たない。上下対称 padding が TextField を枠の縦中央へ載せる。
-        .frame(maxWidth: .infinity)
-      if let countText = model.countText(localization) {
-        Text(countText)
-          .font(Font.theme.captionDigit)
-          .foregroundStyle(model.countIsNoMatch ? Color.theme.danger : Color.theme.textMuted)
-          .fixedSize()
-      }
     }
-    // コンテナを固定幅にし、件数の有無・桁数で窓の外形が変わらないようにする（VS Code find widget 方式）。
-    .frame(width: SearchField.fieldWidth)
-    .padding(.horizontal, Theme.Space.step)
-    .padding(.vertical, Theme.Space.step)
-    // 端末上に浮くバーなのでガラス面（popup）で背後を鎮める（bgSunken は半透明トークンで沈まない）。
-    // blur=ON か不透明時のみ withinWindow ブラーで背後（端末）を鎮め、透過かつ blur=OFF は素通し半透明。
-    // surface tint は effectiveOpacity でスケールし、端末・chrome と veil 濃度を揃える（均一ガラス）。
-    .background {
-      ZStack {
-        if !translucency.translucent || translucency.blur {
-          VisualEffectView(material: .menu)
-        }
-        Color(nsColor: Theme.Glass.surface(.popup)).opacity(translucency.effectiveOpacity)
-      }
-    }
-    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
-    .overlay(
-      RoundedRectangle(cornerRadius: Theme.Radius.md)
-        .strokeBorder(
-          Color(nsColor: Theme.Glass.border(.popup)), lineWidth: Theme.Stroke.hairline)
-    )
-    .overlay(
-      RoundedRectangle(cornerRadius: Theme.Radius.md)
-        .strokeBorder(
-          Color.theme.accentFocus, lineWidth: model.typing ? Theme.Stroke.focusRing : 0)
-    )
     .onChange(of: isFocused) { model.focused = isFocused }
     .onChange(of: model.needle) { model.onNeedleChange?(model.needle) }
     .onChange(of: model.focusToken, initial: true) { isFocused = true }

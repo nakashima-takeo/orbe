@@ -12,6 +12,7 @@ extension DesignGallerySnapshotTests {
     try renderHarnessMarkdownSnapshots(dir: dir)
     try renderHarnessInteractiveAndPaletteSnapshots(size: size, dir: dir)
     try renderHarnessTurnSpineSnapshots(dir: dir)
+    try renderHarnessSearchSnapshots(size: size, dir: dir)
   }
 
   /// ハーネス Assistant Markdown の全要素・エッジケース・実会話ショット（Dark / Light ペア）。
@@ -201,9 +202,11 @@ extension DesignGallerySnapshotTests {
     while Date() < deadline {
       host.layoutSubtreeIfNeeded()
       let target: NSView? =
-        shot.focus == .dock
-        ? model.focusCoordinator.dockFocusView
-        : model.focusCoordinator.composerTextView
+        switch shot.focus {
+        case .dock: model.focusCoordinator.dockFocusView
+        case .search: model.focusCoordinator.searchTextView
+        default: model.focusCoordinator.composerTextView
+        }
       if let target, target.window === window {
         window.makeFirstResponder(target)
         break

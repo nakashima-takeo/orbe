@@ -21,6 +21,7 @@ extension HarnessStreamModel {
     switch action {
     case .scrollToTop: jumpToTop()
     case .scrollToBottom: jumpToBottom(animated: false)
+    case .find: presentSearch()
     }
     return true
   }
@@ -69,6 +70,11 @@ extension HarnessStreamModel {
       }
     }
 
+    if responder == .search, let direction = HarnessStreamKeyAction.searchStep(for: event) {
+      advanceSearch(direction)
+      return true
+    }
+
     if responder == .dock {
       if let dockKey = HarnessStreamKeyAction.dockKey(for: event) {
         inquiryDock.handleDockKey(dockKey, isRepeat: event.isARepeat)
@@ -106,7 +112,7 @@ extension HarnessStreamModel {
     switch responder {
     case .composer: focusCoordinator.composerTextView?.canScrollVertically == true
     case .dockOther: focusCoordinator.dockOtherTextView?.canScrollVertically == true
-    case .dock, .host, .other: false
+    case .dock, .search, .host, .other: false
     }
   }
 
@@ -121,6 +127,10 @@ extension HarnessStreamModel {
     if event.isARepeat { return true }
     if isSlashPopupActive(for: responder) {
       composer.dismissSlashPopup()
+      return true
+    }
+    if search.isPresented, [.search, .host, .other].contains(responder) {
+      closeSearch()
       return true
     }
     if responder == .dockOther {
@@ -155,7 +165,7 @@ extension HarnessStreamModel {
     case .dock, .host:
       interruptConversation()
       return true
-    case .composer, .dockOther, .other:
+    case .composer, .dockOther, .search, .other:
       guard
         !focusCoordinator.hasActiveTextSelection(
           for: event, responderKind: responder, in: boundBody?.hostView)
@@ -193,7 +203,7 @@ extension HarnessStreamModel {
       }
       focusInquiryDock()
       return true
-    case .host, .other:
+    case .search, .host, .other:
       if hasActiveInquiry {
         focusInquiryDock()
       } else if canCompose {

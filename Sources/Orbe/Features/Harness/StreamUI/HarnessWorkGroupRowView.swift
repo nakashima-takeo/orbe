@@ -23,6 +23,7 @@ struct HarnessWorkGroupRowView: View {
           HarnessStreamLogBodyView(
             blocks: step.log.bodyBlocks, fileLinks: fileLinks, onOpenSession: onOpenSession
           )
+          .harnessSearchPart(.step(step.id))
           .padding(.vertical, Theme.Layout.harnessLogBodyPadY)
           .harnessGuideRail(
             indent: Theme.Layout.harnessWorkTreeIndent,
@@ -71,18 +72,20 @@ struct HarnessWorkGroupRowView: View {
     HStack(spacing: Theme.Space.note) {
       leadingGlyph(isOpen: isOpen)
         .frame(width: Theme.Layout.harnessLogDotWidth, alignment: .center)
-      Text(headline)
+      HarnessSearchableText(string: group.headline(localization))
+        .harnessSearchPart(.headline)
         .font(Font.theme.harnessWorkSummary)
         .foregroundStyle(
           isHovered && isClickable ? Color.theme.textSecondary : Color.theme.textMuted
         )
         .lineLimit(1)
         .fixedSize()
-      if let detail = detailText {
+      if let detail = group.summary(localization) {
         Text(verbatim: "·")
           .font(Font.theme.harnessWorkDetail)
           .foregroundStyle(Color.theme.harnessTextSubtle)
-        Text(detail.text)
+        HarnessSearchableText(string: detail.text)
+          .harnessSearchPart(.summary)
           .font(detail.isMono ? Font.theme.harnessWorkDetailMono : Font.theme.harnessWorkDetail)
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)
@@ -144,37 +147,6 @@ struct HarnessWorkGroupRowView: View {
       Color.theme.tintRed, in: RoundedRectangle(cornerRadius: Theme.Layout.harnessWorkBadgeRadius))
   }
 
-  /// 見出し。通常は「N 件の作業」、思考だけのときは「思考」／「思考 N 件」。
-  private var headline: String {
-    guard group.isThoughtOnly else {
-      return localization.plural(
-        group.workStepCount, one: .harnessWorkStepsOne, other: .harnessWorkStepsOther)
-    }
-    if group.workStepCount == 1 { return localization.string(.harnessWorkThought) }
-    return localization.format(.harnessWorkThoughtCount, group.workStepCount)
-  }
-
-  /// 見出しに添える要約（思考抜粋・単一ステップ要約・複数ステップの委譲ロール併記・カテゴリ内訳）。
-  private var detailText: (text: String, isMono: Bool)? {
-    if group.isThoughtOnly {
-      let excerpt = group.activeSummaryStep.map { $0.log.main.resolve(with: localization) } ?? ""
-      return excerpt.isEmpty ? nil : (excerpt, false)
-    }
-    if let single = group.singlePrimaryStep {
-      let verb = single.category.label.resolve(with: localization)
-      let main = single.log.main.resolve(with: localization)
-      let text = main.isEmpty ? verb : "\(verb) · \(main)"
-      return (text, !single.category.usesProseLabel)
-    }
-    if !group.delegatedRoles.isEmpty {
-      return (group.delegatedRoles.joined(separator: ", "), false)
-    }
-    let breakdown = group.breakdown.map {
-      "\($0.category.label.resolve(with: localization)) \($0.count)"
-    }
-    return breakdown.isEmpty ? nil : (breakdown.joined(separator: " · "), false)
-  }
-
   // MARK: - ステップツリー
 
   private var stepTree: some View {
@@ -185,7 +157,9 @@ struct HarnessWorkGroupRowView: View {
           isExpanded: step.log.isExpandable && isLogExpanded(step.id),
           fileLinks: fileLinks,
           onToggle: { onToggle(step.id) },
-          onOpenSession: onOpenSession)
+          onOpenSession: onOpenSession
+        )
+        .harnessSearchPart(.step(step.id))
       }
     }
     .harnessGuideRail(
@@ -265,13 +239,15 @@ private struct HarnessWorkStepRowView: View {
     return HStack(spacing: Theme.Layout.harnessLogRowGap) {
       HarnessLogDotGlyph(
         dot: step.log.dot, isExpandable: step.log.isExpandable, isExpanded: isExpanded)
-      Text(step.log.verb.resolve(with: localization))
+      HarnessSearchableText(string: step.log.verb.resolve(with: localization))
+        .harnessSearchPart(.verb)
         .font(verbUsesProse ? Font.theme.harnessWorkDetail : Font.theme.harnessWorkDetailMono)
         .foregroundStyle(verbColor(usesProse: verbUsesProse))
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
         .frame(minWidth: Theme.Layout.harnessWorkStepVerbWidth, alignment: .leading)
-      Text(step.log.main.resolve(with: localization))
+      HarnessSearchableText(string: step.log.main.resolve(with: localization))
+        .harnessSearchPart(.main)
         .font(
           step.category.usesProseMain
             ? Font.theme.harnessWorkDetail : Font.theme.harnessWorkDetailMono
@@ -281,7 +257,8 @@ private struct HarnessWorkStepRowView: View {
         .truncationMode(.tail)
         .layoutPriority(step.log.modelPair == nil ? 0 : 1)
       if let pair = step.log.modelPair {
-        Text(verbatim: pair.shortDisplayLabel)
+        HarnessSearchableText(string: pair.shortDisplayLabel)
+          .harnessSearchPart(.model)
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)
@@ -293,6 +270,7 @@ private struct HarnessWorkStepRowView: View {
       }
       if let note = step.log.note {
         HarnessDisplayTextView(text: note)
+          .harnessSearchPart(.note)
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)

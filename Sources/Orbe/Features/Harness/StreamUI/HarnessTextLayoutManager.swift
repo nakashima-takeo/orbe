@@ -100,6 +100,9 @@ final class HarnessTextLayoutManager: NSLayoutManager {
   var hoveredLinkId: Int?
   var showsCaret = false
   var isCaretVisible = false
+  /// 検索の一致（文字範囲、昇順）と、その中の現在の一致。
+  var searchRanges: [NSRange] = []
+  var currentSearchIndex: Int?
 
   override init() {
     let font = Theme.Typography.harnessMdBody
@@ -119,10 +122,13 @@ final class HarnessTextLayoutManager: NSLayoutManager {
   }
 
   override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
-    if glyphsToShow.length > 0, let container = textContainers.first {
-      drawCodeChips(forGlyphRange: glyphsToShow, in: container, at: origin)
+    guard glyphsToShow.length > 0, let container = textContainers.first else {
+      super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+      return
     }
+    drawCodeChips(forGlyphRange: glyphsToShow, in: container, at: origin)
     super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+    drawSearchMatches(forGlyphRange: glyphsToShow, in: container, at: origin)
   }
 
   override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {

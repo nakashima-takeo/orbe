@@ -5,6 +5,7 @@ import SwiftUI
 enum HarnessFaceChromeAction: Equatable {
   case scrollToTop
   case scrollToBottom
+  case find
 }
 
 /// Z=0 層（`GroupFacesView.tabFace`）に載るハーネスタブ専用 `NSView` ホスト。
@@ -132,7 +133,10 @@ final class HarnessTabHostView: NSView {
       case .scrollToBottom:
         return onHarnessFaceAction?(.scrollToBottom) == true
           || super.performKeyEquivalent(with: event)
-      case .increaseFontSize, .decreaseFontSize, .resetFontSize, .find, .saveDocument,
+      case .find:
+        _ = onHarnessFaceAction?(.find)
+        return true
+      case .increaseFontSize, .decreaseFontSize, .resetFontSize, .saveDocument,
         .toggleEditorSidebar, .toggleEditorItemList:
         return true
       }

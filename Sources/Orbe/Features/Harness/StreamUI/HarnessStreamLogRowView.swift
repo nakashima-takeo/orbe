@@ -49,13 +49,15 @@ struct HarnessStreamLogRowView: View {
     HStack(spacing: Theme.Layout.harnessLogRowGap) {
       HarnessLogDotGlyph(
         dot: item.dot, isExpandable: item.isExpandable, isExpanded: isExpanded)
-      Text(item.verb.resolve(with: localization))
+      HarnessSearchableText(string: item.verb.resolve(with: localization))
+        .harnessSearchPart(.verb)
         .font(Font.theme.harnessLogRow)
         .foregroundStyle(verbColor)
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
         .frame(minWidth: Theme.Layout.harnessLogVerbMinWidth, alignment: .leading)
-      Text(item.main.resolve(with: localization))
+      HarnessSearchableText(string: item.main.resolve(with: localization))
+        .harnessSearchPart(.main)
         .font(Font.theme.harnessLogRow)
         .foregroundStyle(mainColor)
         .lineLimit(1)
@@ -63,6 +65,7 @@ struct HarnessStreamLogRowView: View {
       Spacer(minLength: 0)
       if let note = item.note {
         HarnessDisplayTextView(text: note)
+          .harnessSearchPart(.note)
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)
@@ -220,6 +223,7 @@ struct HarnessStreamLogBodyView: View {
     VStack(alignment: .leading, spacing: Theme.Space.note) {
       ForEach(blocks.indices, id: \.self) { index in
         blockView(blocks[index])
+          .harnessSearchPart(.body(index))
       }
     }
   }
@@ -228,7 +232,7 @@ struct HarnessStreamLogBodyView: View {
   private func blockView(_ block: HarnessStreamLogItem.BodyBlock) -> some View {
     switch block {
     case .prose(let text):
-      Text(verbatim: text)
+      HarnessSearchableText(string: text)
         .font(Font.theme.harnessLogBodyProse)
         .lineSpacing(
           Theme.Typography.harnessLogBodyProse.extraLeading(lineHeight: Theme.Typography.lineBody)
@@ -237,7 +241,7 @@ struct HarnessStreamLogBodyView: View {
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
     case .code(let text):
-      Text(verbatim: text)
+      HarnessSearchableText(string: text)
         .font(Font.theme.harnessLogBodyCode)
         .lineSpacing(
           Theme.Typography.harnessLogBodyCode.extraLeading(

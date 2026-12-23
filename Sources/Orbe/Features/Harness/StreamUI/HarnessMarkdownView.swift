@@ -53,6 +53,7 @@ private struct HarnessMarkdownBlockListView: View {
             : 0
           let blockCaret = index == blocks.count - 1 ? caret : nil
           blockView(blocks[index], caret: blockCaret)
+            .harnessSearchPart(.block(index))
             .padding(.top, topGap)
         }
       }
@@ -234,6 +235,7 @@ private struct HarnessMarkdownListView: View {
         isStaticPreview: isStaticPreview,
         caret: itemCaret
       )
+      .harnessSearchPart(.listItem(index))
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }

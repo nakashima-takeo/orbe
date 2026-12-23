@@ -77,15 +77,25 @@ struct HarnessModelPairParts: Equatable, Sendable {
       cli: kind.rawValue)
   }
 
+  /// 表示するモデル名（未設定・空は `nil`）。
+  var namedModel: String? {
+    guard let model, !model.isEmpty else { return nil }
+    return model
+  }
+
+  /// モデル名に添える CLI 名。モデル名が無ければ括弧を付けない。
+  var cliLabel: String {
+    namedModel == nil ? cli : "(\(cli))"
+  }
+
   var plainText: String {
-    guard let model, !model.isEmpty else { return cli }
-    return "\(model) (\(cli))"
+    guard let namedModel else { return cli }
+    return "\(namedModel) \(cliLabel)"
   }
 
   /// 狭い 1 行（作業ステップ行・ハンドオフ境界ピル・セッション一覧）で使う短いモデル名。未設定時は CLI 名を返す。
   var shortDisplayLabel: String {
-    guard let model, !model.isEmpty else { return cli }
-    return model
+    namedModel ?? cli
   }
 }
 
