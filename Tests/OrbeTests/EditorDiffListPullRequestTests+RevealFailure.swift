@@ -51,7 +51,8 @@ extension EditorDiffListPullRequestTests {
   }
 
   /// `reduceMotion == false` で 1 画面以内の元区画から表示不可区画へ `.editorSmooth` 失敗着地するとき、送り中は元区画を
-  /// 拾わず `keySurface`/`keySection` を空に保ち、着地後に着地先の先頭面区画へ揃う。
+  /// 拾わず `keySurface`/`keySection` を空に保ち、途中で止めれば止まった位置の先頭面区画へ、着地すれば着地先の先頭面区画へ
+  /// 揃う。
   func testRevealDidFailOnUnavailableSectionClearsPreviousKeySurfaceAndSection() throws {
     let emit = try key("src/agent/EmitBuffer.swift")
     let registry = try key("src/agent/HookRegistry.swift")
@@ -80,6 +81,14 @@ extension EditorDiffListPullRequestTests {
     XCTAssertTrue(stack.visibleSections.contains(AnyHashable(emit)), "前提: 送り開始直後は元区画が見えている")
     XCTAssertNil(stack.keySurface, "送り中は 1 画面以内の元区画を誤って拾わず nil を保つ")
     XCTAssertNil(list.keySection)
+
+    stack.stopGlide()
+    XCTAssertTrue(stack.keySurface === emitSurface, "途中で止めると、止まった位置に見えている先頭の面へ揃う")
+    XCTAssertEqual(list.keySection, emit)
+
+    startUnavailableRevealFail(in: registry, thread: "T_gone", comment: "C_gone", stack: stack)
+    XCTAssertTrue(stack.isGliding, "前提: もう一度なめらかな送りが進行中")
+    XCTAssertNil(stack.keySurface, "送り直しても、送り中は行き先を無しに保つ")
 
     pumpMain(
       until: {

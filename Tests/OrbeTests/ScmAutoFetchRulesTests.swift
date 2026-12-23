@@ -114,6 +114,10 @@ final class ScmAutoFetchRulesTests: OrbeTestCase {
     XCTAssertEqual(rules.delay(at: at(10)), interval)
     rules.networkStepDidFinish(.pull, .conflicted(.rebase), at: at(20))
     XCTAssertEqual(rules.delay(at: at(20)), interval, "競合で止まったプルも取り込んでいる")
+    rules.networkStepDidFinish(.pull, nil, at: at(30))
+    XCTAssertEqual(rules.delay(at: at(30)), interval, "通ったプルも取り込んでいる")
+    rules.networkStepDidFinish(.push, .reason("x"), at: at(31))
+    XCTAssertEqual(rules.delay(at: at(31)), interval - 1, "後の push が落ちても、プルの終わりから数える")
   }
 
   /// 止まっている間に、remote 追跡 ref の値が止まった時点から変わっていれば解ける（端末・エージェントの push・fetch）。値が
