@@ -39,7 +39,9 @@ extension EditorLinkHoverTests {
     let asked = try sheet(after: "資料")
     XCTAssertTrue(
       asked.labels.contains(L10n.string(.linkConfirmTitleEditor, .ja)), "\(asked.labels)")
-    XCTAssertEqual(asked.targetText, GitWorktreeRoot.normalizedPath(archive.path), "開く実体を見せる")
+    let resolved = try XCTUnwrap(realpath(archive.path, nil))
+    defer { free(resolved) }
+    XCTAssertEqual(asked.targetText, String(cString: resolved), "開く実体を見せる")
 
     let invisible = try sheet(after: "公式")
     XCTAssertTrue(
