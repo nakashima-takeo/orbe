@@ -132,8 +132,7 @@ extension EditorPaneView {
     let oid = commit.oid
     switch origin {
     case .pullRequest(let state):
-      guard let url = state.key.id.repo.commitURL(oid) else { return [] }
-      return [item(.editorPrOpenOnGitHub) { $0.onOpenURL(url) }]
+      return openOnGitHubItems(state.key.id.repo.commitURL(oid))
     case .changes:
       let scm = self.scm
       guard !commit.isUnpushed, !scm.gitHubRemotes.isEmpty else { return [] }

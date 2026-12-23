@@ -73,6 +73,17 @@ final class PrListSource: RowListSource {
     panel.select(layout.id(at: row))
   }
 
+  /// ファイルの行だけに出す。
+  func menu(for row: Int, in layout: PrLayout) -> RowListMenu<PrLayout>? {
+    guard case .file(let path, _, _) = layout.items[row] else { return nil }
+    let state = panel.state
+    return panel.fileMenu(path).map {
+      RowListMenu(menu: $0) { [panel] in
+        panel.state === state ? $0.index[.file(path)] : nil
+      }
+    }
+  }
+
   // MARK: - 行の中身
 
   /// 行 `item` を描くのに要る、行の組の外の事実（確認済みの数・ツリーで見せているか・ファイルのコメントの数）。

@@ -1,7 +1,8 @@
 import AppKit
 
-/// 右クリックのメニューの項目。当てはまらない項目は出さない（薄い表示にするのは本文の編集の項目だけ）。対象は項目を組む時点で
-/// 決める。対象の実体や根が要る項目は、選ぶまでにそれが無くなっていたら、音を鳴らして拒否する。
+/// 右クリックのメニューの項目。当てはまらない項目は出さない（薄い表示にするのは、本文の編集の項目と PR のコメントの「コピー」
+/// だけ）。対象は項目を組む時点で決める。対象の実体や根が要る項目は、選ぶまでにそれが無くなっていたら、音を鳴らして
+/// 拒否する。
 extension EditorPaneView {
   func item(
     _ title: L10nKey, isEnabled: Bool = true, _ action: @escaping (EditorPaneView) -> Void
@@ -42,6 +43,11 @@ extension EditorPaneView {
         open($0)
       }
     ]
+  }
+
+  func openOnGitHubItems(_ url: URL?) -> [ActionMenu.Item] {
+    guard let url else { return [] }
+    return [item(.editorPrOpenOnGitHub) { $0.onOpenURL(url) }]
   }
 
   /// パスと行番号をコピー。

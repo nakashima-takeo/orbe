@@ -130,7 +130,7 @@ final class EditorPaneView: NSView {
   }
   /// 上のバーの今の項目のボタンの枠（バーの座標＝面の座標。ボタンが出ていなければ nil）。一覧の矩形の入力。
   var itemButtonFrame: CGRect?
-  /// 上のバーの札（ブランチ名）の枠（出している画面ごと。バーの座標＝面の座標。札が出ていなければ無い）。
+  /// 上のバーの札（ブランチ名・PR）の枠（出している画面ごと。バーの座標＝面の座標。札が出ていなければ無い）。
   var barChipFrames: [EditorScreen: CGRect] = [:]
   /// 右クリックのメニューから外のページを開く（既定は OS の既定のブラウザ）。
   var onOpenURL: (URL) -> Void = { NSWorkspace.shared.open($0) }

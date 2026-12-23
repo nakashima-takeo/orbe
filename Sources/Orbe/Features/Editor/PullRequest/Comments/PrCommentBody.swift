@@ -72,6 +72,12 @@ struct PrCommentBody: Sendable {
   }
 }
 
+/// 本文の選べる文のまとまりの id——コメントの id と、本文の中の段の番号。
+struct PrCommentTextID: Hashable {
+  let comment: String
+  let block: Int
+}
+
 /// 本文の層の要素と選べる文を積む（座標は本文の左上から）。
 private struct Parts {
   let comment: String
@@ -143,7 +149,7 @@ private struct Parts {
     decorate(typeset, block, left: left, tops: tops, baselines: baselines)
     texts.append(
       ZoneText(
-        id: "\(comment)#\(index)", typeset: typeset,
+        id: PrCommentTextID(comment: comment, block: index), typeset: typeset,
         origins: baselines.map { CGPoint(x: left, y: $0) }))
     return height
   }
@@ -191,7 +197,7 @@ private struct Parts {
       }
       texts.append(
         ZoneText(
-          id: "\(comment)#\(index)", typeset: typeset,
+          id: PrCommentTextID(comment: comment, block: index), typeset: typeset,
           origins: baselines.map { CGPoint(x: frame.minX + textLeft, y: $0) }))
     }
     let border = EditorStyle.hairline(Theme.Opacity.editorPrSuggestionBorder)

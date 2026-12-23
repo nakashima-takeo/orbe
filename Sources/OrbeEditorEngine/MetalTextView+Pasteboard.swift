@@ -2,7 +2,7 @@ import AppKit
 import OrbeEditorCore
 
 /// コピー・カット・ペースト（VS Code の既定）、サービス、右クリックのメニュー。どれも主の場で動き、IME 以外の入口なので、
-/// 先に変換を確定してから動く。
+/// 先に変換を確定してから動く（何も動かさない右クリックを除く → `menuAnswered`）。
 extension MetalTextView {
   /// 行ごと写した印（Orbe の型。中身は空）。
   static let entireLineType = NSPasteboard.PasteboardType("dev.orbe.editor.line")
@@ -116,64 +116,65 @@ extension MetalTextView {
 
   // MARK: - 右クリック
 
-  /// 右クリック・⌃クリックのメニュー（項目は載せる側が、押した所の事実から決める）。面の並びが描く絵には、何も動かさずに
-  /// 先に問う（→ `stackZoneMenu`）。ほかは、先に変換を確定し、焦点を取り、点の下の行き先を主にする。本文と入力欄は、選択の
-  /// 外で押せばキャレットをそこへ動かし、選択の中（両端を含む）なら選択を保つ。行番号の列と git ガターは、選択の行の外で
-  /// 押せばその行を選ぶ（行番号で選べる変更行の番号の列なら、行の先頭へキャレットを置く）。本文と行番号の列の、行番号で
-  /// 選んだ行の上では、選択を保たずにキャレットを置く（→ `placeBodySelection`）。絵の差し込みと面の並びの絵の
-  /// 選べる文は、選択の外で押せば押した点を選ぶ。絵の差し込みの、ほかに当たらない所は本文を主にするだけ。押せる場所には
-  /// メニューを出さない。右クリックは本文への利用者操作に数えない。
+  /// 右クリック・⌃クリックのメニュー（項目は載せる側か絵が、押した所の事実から決める）。面の並びが描く絵と絵の差し込みの
+  /// 上では、何も動かさずに先に絵に問う（→ `menuAnswered`）。絵が答えなければ、選べる文の上でだけ、選択の外なら押した点を
+  /// 選んで、その文のメニューを出す。本文と入力欄は、先に変換を確定し、焦点を取り、点の下の行き先を主にする——選択の外で
+  /// 押せばキャレットをそこへ動かし、選択の中（両端を含む）なら選択を保つ。行番号の列と git ガターは、選択の行の外で押せば
+  /// その行を選ぶ（行番号で選べる変更行の番号の列なら、行の先頭へキャレットを置く）。本文と行番号の列の、行番号で選んだ行の
+  /// 上では、選択を保たずにキャレットを置く（→ `placeBodySelection`）。絵の差し込みの押せる場所には、選んでいる文の上の
+  /// リンクを除いて、メニューを出さない。右クリックは本文への利用者操作に数えない。
   override func menu(for event: NSEvent) -> NSMenu? {
     clearHoveredLink()
     let viewPoint = convert(event.locationInWindow, from: nil)
-    guard overview.area(at: viewPoint) == nil else { return nil }
-    if let place {
-      if let menu = stackZoneMenu(at: viewPoint, in: place) { return menu }
-      if let found = place.stack.text(at: viewPoint) { return stackTextMenu(for: found, in: place) }
-    }
-    guard let surface = place?.surface(at: viewPoint), let host = surface.host else { return nil }
+    guard overview.area(at: viewPoint) == nil, let place else { return nil }
+    if let menu = stackZoneMenu(at: viewPoint, in: place) { return menu }
+    if let found = place.stack.text(at: viewPoint) { return stackTextMenu(for: found, in: place) }
+    guard let surface = place.surface(at: viewPoint), let host = surface.host else { return nil }
     let point = surface.local(viewPoint)
-    let target = surface.target(at: point)
-    switch target {
-    case .button, .leadingMark, .foldBand, .rowBand, .gutterButton, .gutterSpace:
+    switch surface.target(at: point) {
+    case .leadingMark, .foldBand, .rowBand, .gutterButton, .gutterSpace:
       return nil
-    case .body, .field, .zoneText, .zoneSpace, .numberSelect:
-      break
+    case .button(let entry, _):
+      return zoneMenu(at: point, of: entry, on: surface, in: place, onlyOnSelection: true)
+    case .zoneText(let entry, _, _), .zoneSpace(let entry):
+      return zoneMenu(at: point, of: entry, on: surface, in: place)
+    case .field(let site):
+      takeKey(surface, in: place) {
+        if let field = site.field { surface.setPrimary(.field(field.id)) }
+        placeSelection(at: point, in: site)
+      }
+      return Self.contextMenu(from: host, for: .field, on: surface)
+    case .body:
+      return bodyMenu(at: point, on: surface, in: place, selectsLine: true)
+    case .numberSelect:
+      return bodyMenu(at: point, on: surface, in: place, selectsLine: false)
     }
+  }
+
+  /// 変換を確定し、焦点を取り、面 `surface` をキーの行き先にしてから、`body` で主と選択を置く。
+  private func takeKey(
+    _ surface: MetalTextSurface, in place: SurfacePlace, _ body: () -> Void
+  ) {
     surface.input {
       self.surface?.primarySite?.editor.finishComposition(.commit)
       window?.makeFirstResponder(self)
-      place?.stack.makeKey(surface)
-      switch target {
-      case .body:
-        surface.setPrimary(.body)
-        placeBodySelection(at: point, in: surface, selectsLine: true)
-      case .numberSelect:
-        surface.setPrimary(.body)
-        placeBodySelection(at: point, in: surface, selectsLine: false)
-      case .field(let site):
-        if let field = site.field { surface.setPrimary(.field(field.id)) }
-        placeSelection(at: point, in: site)
-      case .zoneText(let entry, let text, let offset):
-        if surface.zoneSelection?.contains(
-          zone: ObjectIdentifier(entry.zone), text: text, offset: offset) != true
-        {
-          surface.beginZoneSelection(entry, text: text, offset: offset, clicks: 1, extending: false)
-        }
-        surface.setPrimary(.zoneText)
-      case .zoneSpace:
-        surface.setPrimary(.body)
-      case .button, .leadingMark, .foldBand, .rowBand, .gutterButton, .gutterSpace:
-        break
-      }
+      place.stack.makeKey(surface)
+      body()
     }
-    switch surface.primary {
-    case .field: return Self.contextMenu(from: host, for: .field, on: surface)
-    case .zoneText: return Self.contextMenu(from: host, for: .zoneText, on: surface)
-    case .body:
-      guard let body = bodyMenuTarget(at: point, in: surface) else { return nil }
-      return Self.contextMenu(from: host, for: .body(body), on: surface)
+  }
+
+  /// 本文を主にし、選択を置いてから（→ `placeBodySelection`）出す、本文のメニュー。
+  private func bodyMenu(
+    at point: CGPoint, on surface: MetalTextSurface, in place: SurfacePlace, selectsLine: Bool
+  ) -> NSMenu? {
+    takeKey(surface, in: place) {
+      surface.setPrimary(.body)
+      placeBodySelection(at: point, in: surface, selectsLine: selectsLine)
     }
+    guard let host = surface.host, let body = bodyMenuTarget(at: point, in: surface) else {
+      return nil
+    }
+    return Self.contextMenu(from: host, for: .body(body), on: surface)
   }
 
   /// 本文の場の今の選択と、点 `point` の下の事実（写しが無ければ nil）。
@@ -193,27 +194,66 @@ extension MetalTextView {
       pressedRow: pressed?.row, numberSelectGroup: pressed?.group)
   }
 
-  /// 並びが描く絵が自分で答えるメニュー（絵の上でないか、絵が答えなければ、何も動かさずに nil）。選んでいる文が対象に入る
-  /// ときだけ、変換を確定し、焦点を取り、主をその文にする。入らなければ何も動かさず、サービスの項目も足させない（焦点の
-  /// ある view の選択が対象に見える）。
-  private func stackZoneMenu(at viewPoint: CGPoint, in place: SurfacePlace) -> NSMenu? {
-    let stack = place.stack
-    guard let (entry, point) = stack.entry(of: stack.hit(at: viewPoint)) else { return nil }
-    let selection = stack.textSelection.flatMap {
-      $0.zone == ObjectIdentifier(entry.zone) ? $0.menuSelection(at: point, in: entry.hits) : nil
-    }
+  /// 絵 `entry` が自分で答える、絵の中の点 `point` のメニュー（絵が答えなければ、何も動かさずに nil）。`selection` は、その絵の
+  /// 中の今の選択。選んでいる文が対象に入るときだけ、変換を確定し、焦点を取り、`takePrimary` で主をその文にする。入らなければ
+  /// 何も動かさず、サービスの項目も足させない（足すと、焦点のある view の選択が対象に見える）。
+  private func menuAnswered(
+    by entry: ZoneEntry, at point: CGPoint, selection: ZoneMenuSelection?, in place: SurfacePlace,
+    takePrimary: () -> Void
+  ) -> NSMenu? {
     guard let answer = entry.zone.menu(at: point, selection: selection) else { return nil }
     if answer.includesSelection {
       place.inputScope {
         self.surface?.primarySite?.editor.finishComposition(.commit)
         window?.makeFirstResponder(self)
-        place.stackTextDidTakePrimary()
+        takePrimary()
       }
     } else {
       answer.menu.allowsContextMenuPlugIns = false
     }
     answer.menu.automaticallyInsertsWritingToolsItems = false
     return answer.menu
+  }
+
+  /// 絵の差し込み `entry` の上の点 `point`（面の座標）のメニュー。絵が答えなければ、選べる文の上でだけ、選択の外なら押した点を
+  /// 選んで主を絵の差し込みの文にし、その文のメニューを返す。`onlyOnSelection` なら、選んでいる文の上でなければ、絵に問わずに
+  /// nil。
+  private func zoneMenu(
+    at point: CGPoint, of entry: ZoneEntry, on surface: MetalTextSurface, in place: SurfacePlace,
+    onlyOnSelection: Bool = false
+  ) -> NSMenu? {
+    let zone = ObjectIdentifier(entry.zone)
+    guard let local = surface.zonePoint(point, in: zone) else { return nil }
+    let selection = surface.zoneSelection.flatMap {
+      $0.zone == zone ? $0.menuSelection(at: local, in: entry.hits) : nil
+    }
+    if onlyOnSelection, selection?.containsPoint != true { return nil }
+    let answered = menuAnswered(by: entry, at: local, selection: selection, in: place) {
+      place.stack.makeKey(surface)
+    }
+    if let answered { return answered }
+    guard let host = surface.host, let (text, offset) = entry.hits.text(at: local) else {
+      return nil
+    }
+    takeKey(surface, in: place) {
+      if surface.zoneSelection?.contains(zone: zone, text: text, offset: offset) != true {
+        surface.beginZoneSelection(entry, text: text, offset: offset, clicks: 1, extending: false)
+      }
+      surface.setPrimary(.zoneText)
+    }
+    return Self.contextMenu(from: host, for: .zoneText, on: surface)
+  }
+
+  /// 並びが描く絵が自分で答えるメニュー（絵の上でないか、絵が答えなければ、何も動かさずに nil）。
+  private func stackZoneMenu(at viewPoint: CGPoint, in place: SurfacePlace) -> NSMenu? {
+    let stack = place.stack
+    guard let (entry, point) = stack.entry(of: stack.hit(at: viewPoint)) else { return nil }
+    let selection = stack.textSelection.flatMap {
+      $0.zone == ObjectIdentifier(entry.zone) ? $0.menuSelection(at: point, in: entry.hits) : nil
+    }
+    return menuAnswered(by: entry, at: point, selection: selection, in: place) {
+      place.stackTextDidTakePrimary()
+    }
   }
 
   /// 並びが描く絵の選べる文の上での右クリック——並び（無ければキーの行き先の面）を載せる側が無ければ何も出さず、あれば

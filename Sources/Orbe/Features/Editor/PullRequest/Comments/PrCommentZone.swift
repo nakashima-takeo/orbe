@@ -66,6 +66,8 @@ final class PrCommentZone: SurfaceZone {
   var onTextChange: (PrCommentZone) -> Void = { _ in }
   /// 人がコメント（id）の編集の欄の本文を変えた。
   var onEditChange: (PrCommentZone, String) -> Void = { _, _ in }
+  /// コメントの右クリックのメニューを問う（nil なら出さない。→ `menu(at:selection:)`）。
+  var onMenu: (PrCommentMenuTarget) -> NSMenu? = { _ in nil }
 
   /// 畳むを選んでいる。畳んだ姿（頭だけ）になるのは、畳むを選んでいて、編集の欄が無い間（→ `picture(width:)`）。
   var isCollapsed = false {
@@ -125,6 +127,8 @@ final class PrCommentZone: SurfaceZone {
   private(set) var hovered: PrCommentControl?
   /// 最後に組んだ絵のリンクの行き先（コメントの id → 本文の層の中の通し番号 → URL）。
   private var links: [String: [Int: URL]] = [:]
+  /// 最後に組んだ絵の箱の横の範囲（絵の座標）。
+  private(set) var boxSpan: Range<CGFloat> = 0..<0
   /// 最後に組んだ開いた絵の、コメントごとの縦の範囲（コメントの id → 絵の座標の上端〜下端。畳んだ絵・欄なら空）。
   private(set) var commentSpans: [String: Range<CGFloat>] = [:]
   /// 最後に組んだ絵の高さ。
@@ -293,6 +297,7 @@ final class PrCommentZone: SurfaceZone {
         width: width)
     }
     links = composed.links
+    boxSpan = composed.box
     commentSpans = composed.comments
     pictureHeight = composed.picture.height
     return composed.picture
