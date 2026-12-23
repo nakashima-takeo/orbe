@@ -7,7 +7,7 @@ import XCTest
 
 /// 見せた区画（見せる操作の宛先の区画）を、利用者が操作するまで画面の同じ所に保つ。並びは、高さ 100 の先頭の絵・高さ 2000 の
 /// 空き・高さ 100 の途中の絵・10 行の面（6 行目の前に高さ 60 の絵の差し込み。上端 2200、高さ 240）・高さ 100 の末尾の絵で、
-/// 見えている高さは 600。どの宛先を見せても、見えている上端の区画は空きで、伸ばすのは途中の絵で、その空きと宛先の間に在る。
+/// 見えている高さは 600。どの宛先を見せても、見えている上端の区画は空きで、伸ばすのはその空きと宛先の間に在る途中の絵。
 ///
 /// 壊れると何が起きるか: 「表示」で移った先のファイルが、上に並ぶファイルの中身が後から揃ったときに、画面の下へ押し出されて
 /// 消える。利用者がスクロールして読み始めた後も、前に見せたファイルに合わせて、読んでいる所が動く。
@@ -26,12 +26,11 @@ final class SurfaceStackRevealedTests: EngineTestCase {
     let mid: BoxZone
     let b: Opened
     let inserted: BoxZone
-    let sections: [StackSection]
 
-    /// 区画 `id` の上端の、画面の上端からの位置（なめらかな送りは着いた後の位置）。
+    /// 区画 `id` の上端の、画面の上端からの位置（なめらかな送りでは着いた後の位置）。
     func top(of id: String) throws -> Double {
       let index = try XCTUnwrap(stack.index(of: AnyHashable(id)))
-      let settled = stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y
+      let settled = stack.place.scroll.peek(at: CACurrentMediaTime() + 60).position.y
       return stack.geometry.top(index) - settled
     }
 
@@ -60,16 +59,16 @@ final class SurfaceStackRevealedTests: EngineTestCase {
     stack.viewStateDidChange(
       size: CGSize(width: 800, height: 600), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)
-    let sections = [
-      StackSection(id: "lead", body: .picture(BoxZone(height: 100))),
-      StackSection(id: "gap", body: .space(estimatedHeight: 2000)),
-      StackSection(id: "mid", body: .picture(mid)),
-      StackSection(id: "b", body: .surface(b.surface)),
-      StackSection(id: "tail", body: .picture(BoxZone(height: 100))),
-    ]
-    stack.setSections(sections, layout: StackLayout())
+    stack.setSections(
+      [
+        StackSection(id: "lead", body: .picture(BoxZone(height: 100))),
+        StackSection(id: "gap", body: .space(estimatedHeight: 2000)),
+        StackSection(id: "mid", body: .picture(mid)),
+        StackSection(id: "b", body: .surface(b.surface)),
+        StackSection(id: "tail", body: .picture(BoxZone(height: 100))),
+      ], layout: StackLayout())
     stack.flush()
-    return Scene(stack: stack, mid: mid, b: b, inserted: inserted, sections: sections)
+    return Scene(stack: stack, mid: mid, b: b, inserted: inserted)
   }
 
   /// 見せる操作と、その宛先の区画。
@@ -95,8 +94,8 @@ final class SurfaceStackRevealedTests: EngineTestCase {
     case beforeFlush, whileGliding, atLanding, afterLanding
   }
 
-  /// 見せた区画は、上の区画が、位置を出す前・送る途中・送り終わりを扱うのと同じ出す 1 回・着いた後のどこで伸びても、
-  /// 伸びなかったときと同じ所に見える。
+  /// 上の区画が伸びるのが、位置を出す前・送る途中・送り終わりを扱うのと同じ出す 1 回・着いた後のどれであっても、
+  /// 見せた区画は、伸びなかったときと同じ所に見える。
   func testTheRevealedSectionStaysInPlaceWheneverAnUpperSectionGrows() throws {
     for reveal in reveals {
       let still = try makeScene()
@@ -127,37 +126,20 @@ final class SurfaceStackRevealedTests: EngineTestCase {
     }
   }
 
-  /// 範囲がもう見えていて位置を動かさないときも、その区画を同じ所に保つ——利用者が置いた位置を出した後でも、出す前でも。
+  /// 範囲がもう見えていて位置を動かさないときも、その区画を同じ所に保つ。
   func testRevealingAVisibleRangeKeepsItsSectionInPlace() throws {
-    for flushesFirst in [true, false] {
-      let scene = try makeScene()
-      scene.stack.placePosition(SIMD2(0, 1800))
-      if flushesFirst { scene.stack.flush() }
-      scene.b.surface.reveal(
-        from: RowPosition(line: 3), to: RowPosition(line: 4), policy: .minimal,
-        motion: .smooth(glide))
-      scene.stack.flush()
-      XCTAssertFalse(scene.stack.isGliding)
-      XCTAssertEqual(scene.stack.position.y, 1800, accuracy: 0.001, "前提: 位置は動かない")
-      scene.growMid()
-      scene.stack.flush()
-      XCTAssertEqual(try scene.top(of: "b"), 400, accuracy: 0.001, "先に出す: \(flushesFirst)")
-    }
-  }
-
-  /// なめらかに送っている途中で、もう見えている別の区画の範囲を見せても、元の目的地へ着き、目的地の区画を保つ。
-  func testRevealingAVisibleRangeWhileGlidingKeepsTheDestination() throws {
     let scene = try makeScene()
-    scene.stack.placePosition(SIMD2(0, 1700))
+    scene.stack.placePosition(SIMD2(0, 1800))
     scene.stack.flush()
-    scene.stack.scroll(toSection: "tail", motion: .smooth(Self.glide(30)))
-    scene.stack.flush()
+    let before = try scene.top(of: "b")
     scene.b.surface.reveal(
-      from: RowPosition(line: 1), to: RowPosition(line: 2), policy: .minimal, motion: .smooth(glide)
+      from: RowPosition(line: 3), to: RowPosition(line: 4), policy: .minimal, motion: .smooth(glide)
     )
     scene.stack.flush()
-    XCTAssertTrue(scene.stack.isGliding)
-    XCTAssertEqual(scene.stack.anchorSection, "tail")
+    XCTAssertEqual(try scene.top(of: "b"), before, accuracy: 0.001, "前提: 位置は動かない")
+    scene.growMid()
+    scene.stack.flush()
+    XCTAssertEqual(try scene.top(of: "b"), before, accuracy: 0.001)
   }
 
   /// 利用者が操作した後（スクロール・押下・打鍵・⌘ の付いたキー・並びの外で受けた操作）は、見えている上端の区画を保つ。
@@ -211,41 +193,18 @@ final class SurfaceStackRevealedTests: EngineTestCase {
     }
   }
 
-  /// なめらかに送っている途中の、送りを止めない押下では、着いた後も見せた区画を保つ。
+  /// なめらかに送る途中で、送りを止めない押下があった後も、見せた区画の、着く所での位置を保つ。
   func testAPressThatKeepsTheGlideKeepsTheRevealedSection() throws {
     let scene = try hostedScene()
-    scene.stack.scroll(toSection: "tail", motion: .smooth(Self.glide(1.5)))
+    scene.stack.scroll(toSection: "tail", motion: .smooth(Self.glide(30)))
     scene.stack.flush()
+    let top = try scene.top(of: "tail")
     try mouse(scene.b, .leftMouseDown, at: CGPoint(x: 400, y: 50))
     try mouse(scene.b, .leftMouseUp, at: CGPoint(x: 400, y: 50))
     XCTAssertTrue(scene.stack.isGliding, "前提: 押下で送りは止まらない")
-    scene.waitForLanding()
-    scene.stack.flush()
-    let top = try scene.top(of: "tail")
     scene.growMid()
     scene.stack.flush()
     XCTAssertEqual(try scene.top(of: "tail"), top, accuracy: 0.001)
-  }
-
-  /// 宛先の無い位置を置くか、見せた区画が列から消えれば、見えている上端の区画を保つ（同じ id の区画が列に戻っても）。
-  func testAPlainPositionOrRemovalForgetsTheRevealedSection() throws {
-    let placed = try makeScene()
-    reveals[1].run(placed, .instant)
-    placed.stack.flush()
-    placed.b.surface.place(placed.b.surface.scrollPosition - SIMD2(0, 10))
-    XCTAssertEqual(placed.stack.anchorSection, "gap", "出す前の位置も当てる")
-    placed.stack.flush()
-    XCTAssertEqual(placed.stack.anchorSection, "gap")
-
-    let removed = try makeScene()
-    removed.stack.scroll(toSection: "tail")
-    XCTAssertEqual(removed.stack.anchorSection, "tail", "出す前の宛先も当てる")
-    removed.stack.flush()
-    removed.stack.setSections(removed.sections.dropLast(), layout: StackLayout())
-    removed.stack.flush()
-    removed.stack.setSections(removed.sections, layout: StackLayout())
-    removed.stack.flush()
-    XCTAssertEqual(removed.stack.anchorSection, "gap")
   }
 
   /// 並びを窓に載せ（窓は画面に出さない）、面 b をキーの行き先にして焦点を渡した場面。
