@@ -273,7 +273,8 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
   private func assertInlineCodeDirectAdjacentNewlineAndLinkEdges(font: NSFont, doubleGap: CGFloat)
     throws
   {
-    let link = try XCTUnwrap(URL(string: "https://example.com"))
+    let url = try XCTUnwrap(URL(string: "https://example.com"))
+    let link = HarnessMarkdownLink.web(url)
     let edgeRuns = [
       HarnessMarkdownInlineRun("c1", style: .code, link: link),
       HarnessMarkdownInlineRun("c2", style: .code, link: link),
@@ -300,7 +301,7 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     XCTAssertNotNil(c1Tail.linkId, "リンク内コードランにも下線用 linkId が付く")
     XCTAssertEqual(c1Head.linkId, c1Tail.linkId, "分割された同一リンク内コードランは同じ linkId を持つ")
     XCTAssertNotEqual(c1Tail.linkId, c2Seg.linkId, "隣接リンク内コードランは独立 linkId を持つ")
-    XCTAssertEqual(c1Tail.link, link, "リンク内コードでもクリック先 URL は維持する")
+    XCTAssertEqual(c1Tail.link, .web(url), "リンク内コードでもクリック先 URL は維持する")
     XCTAssertNil(c3Seg.linkId, "リンク外のインラインコードには下線用 linkId を付けない")
     let plainLinkSeg = try XCTUnwrap(edgeSegs.last)
     XCTAssertNotNil(plainLinkSeg.linkId, "通常リンクランには下線用 linkId が付く")

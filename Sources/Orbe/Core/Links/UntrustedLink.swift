@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 /// 外部入力に由来するリンク（端末出力の OSC 8・エディター面のコード本文・PR コメント本文など）。
 /// 開く前に allow / confirm / block の 3 値で判定する（`decision`）。判定は URL 文字列・ローカル
 /// host 名の集合・ファイルシステムの状態だけから決まる。PR コメントなどの本文リンクは、web とメールの URL だけを
-/// 押せるリンクにする（`webURL`。URL 文字列だけから決まる）。URL ではなくパスで届くローカルファイル（ハーネスのログ）は
+/// 押せるリンクにする（`webURL`。URL 文字列だけから決まる）。URL ではなくパスで届くローカルファイル（ハーネスのログと回答の本文）は
 /// `init(localPath:)` から同じ判定を通す。
 ///
 /// ローカルファイルの危険はファイルの型ではなく Launch Services が選ぶ handler にある（拡張子の無い
@@ -341,6 +341,14 @@ extension UntrustedLink {
       }
       guard let line = positiveLineNumber(rest) else { return nil }
       return .line(line)
+    }
+
+    /// `parse` が受理する形のフラグメント（`#` は含まない）。
+    var fragment: String {
+      switch self {
+      case .line(let line): "L\(line)"
+      case .range(let range): "L\(range.lowerBound)-L\(range.upperBound)"
+      }
     }
 
     /// 1 以上の行番号（先頭ゼロ不可・ASCII 数字のみ）。

@@ -89,6 +89,8 @@ extension L10n {
     .harnessActionConfigureAdapter: ("ACP アダプタを設定", "Configure ACP adapters"),
     .harnessActionOpen: ("開く", "Open"),
     .harnessOpenFileHelp: ("「%@」を開く", "Open “%@”"),
+    .harnessLinkOpenInEditor: ("エディターで開く", "Open in Editor"),
+    .harnessLinkCopyPath: ("パスをコピー", "Copy Path"),
     .harnessBannerResuming: (
       "前回の会話を再開しています…",
       "Resuming previous conversation…"

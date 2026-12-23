@@ -27,7 +27,9 @@ struct HarnessStreamItemView: View {
     case .assistantMessage(let blocks, let copySource):
       HarnessAssistantMessageView(
         blocks: blocks, copySource: copySource, highlightStore: data.highlightStore,
-        showsStreamingCaret: showsStreamingCaret, isStaticPreview: data.isStaticPreview)
+        showsStreamingCaret: showsStreamingCaret, isStaticPreview: data.isStaticPreview
+      )
+      .environment(\.harnessFileLinks, data.fileLinks)
     case .turnMeta(let display):
       turnMetaView(display)
     case .parentHandoff(let handoff):

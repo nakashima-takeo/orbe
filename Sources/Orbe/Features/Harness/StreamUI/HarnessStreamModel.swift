@@ -69,7 +69,7 @@ final class HarnessStreamModel {
   private(set) var displayedContextUsage: HarnessContextUsage?
   /// 作業場所（フォルダ・ブランチ）。`refreshWorkingLocation()` の契機でだけ読み直す。
   var workingLocation: HarnessWorkingLocation?
-  /// ログが指すファイルの実在確認の基準。`refreshWorkingLocation()` で進む。
+  /// ログと回答の本文が指すファイルの実在確認の基準。`refreshWorkingLocation()` で進む。
   var fileReferenceScope = HarnessFileReferenceScope()
 
   @ObservationIgnored var liveProgressById: [String: HarnessSessionLiveProgress] = [:]

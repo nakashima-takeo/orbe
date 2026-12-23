@@ -5,6 +5,12 @@ import XCTest
 
 @testable import Orbe
 
+extension HarnessMarkdownLink {
+  var webURLString: String? {
+    if case .web(let url) = self { url.absoluteString } else { nil }
+  }
+}
+
 /// `HarnessLinkHoverTests` 全体で共有するマウント・フィクスチャ・ヒット矩形・イベント補助。
 extension HarnessLinkHoverTests {
   struct HostedStreamFixture {
@@ -185,7 +191,7 @@ extension HarnessLinkHoverTests {
     guard let container = textView.textContainer else { return [] }
     return textView.harnessLayoutManager
       .linkHitRects(in: container, origin: textView.textContainerOrigin)
-      .filter { $0.payload.url.absoluteString == url }
+      .filter { $0.payload.target.previewURL == url }
   }
 
   func hitTestLocal(_ localPoint: NSPoint, in view: NSView) -> NSView? {

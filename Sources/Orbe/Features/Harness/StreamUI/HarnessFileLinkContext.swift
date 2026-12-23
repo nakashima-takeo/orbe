@@ -31,54 +31,85 @@ struct HarnessDiffLink: Equatable {
   }
 }
 
+private struct HarnessFileLinksKey: EnvironmentKey {
+  static let defaultValue: HarnessFileLinkContext? = nil
+}
+
+extension EnvironmentValues {
+  /// 回答の本文のローカルパスを開くコンテキスト。`nil` の場所では、ローカルパスをリンクにしない。
+  var harnessFileLinks: HarnessFileLinkContext? {
+    get { self[HarnessFileLinksKey.self] }
+    set { self[HarnessFileLinksKey.self] = newValue }
+  }
+}
+
+/// 書かれたパスの実在を確かめ、実在したものを「書かれたパス → 絶対パス」で中身へ渡す。
+struct HarnessFileReferenceReader<Content: View>: View {
+  let paths: [String]
+  let links: HarnessFileLinkContext?
+  @ViewBuilder let content: ([String: String]) -> Content
+
+  private struct CheckID: Equatable {
+    let keys: [HarnessFileReferenceKey]
+    let revision: UInt64
+  }
+
+  @State private var checked: [HarnessFileReferenceKey: HarnessFileReferenceResolution] = [:]
+
+  var body: some View {
+    content(resolvedPaths)
+      .task(id: checkID) { await check() }
+  }
+
+  private var checkID: CheckID? {
+    guard let links, !paths.isEmpty else { return nil }
+    return CheckID(
+      keys: paths.map { HarnessFileReferenceKey(path: $0, scope: links.scope) },
+      revision: links.scope.revision)
+  }
+
+  private var resolvedPaths: [String: String] {
+    guard let links else { return [:] }
+    let store = links.model.fileReferenceStore
+    let isStaticPreview = links.model.previewNow != nil
+    var result: [String: String] = [:]
+    for path in paths {
+      let key = HarnessFileReferenceKey(path: path, scope: links.scope)
+      // `body` が読まなかった `@State` への書き込みは再評価を起こさないので、ストアより先に読む。
+      let resolution =
+        isStaticPreview ? store.resolveSync(key) : checked[key] ?? store.latest(key)
+      result[path] = resolution?.path
+    }
+    return result
+  }
+
+  /// 結果は 1 回でまとめて反映する。パスごとに反映すると、同じ段落を何度も組み直す。
+  private func check() async {
+    guard let links, let checkID, links.model.previewNow == nil else { return }
+    var next: [HarnessFileReferenceKey: HarnessFileReferenceResolution] = [:]
+    for key in checkID.keys {
+      next[key] = await links.model.fileReferenceStore.resolve(key)
+      guard !Task.isCancelled else { return }
+    }
+    checked = next
+  }
+}
+
 /// 参照の実在を確かめ、実在したファイルを開く要求を中身へ渡す。`nil` は参照が無い・実在しない・確認前。
 struct HarnessFilePresenceView<Content: View>: View {
   let reference: HarnessLocalPathReference?
   let links: HarnessFileLinkContext
   @ViewBuilder let content: (HarnessFileOpenRequest?) -> Content
 
-  private struct Checked: Equatable {
-    let key: HarnessFileReferenceKey
-    let resolution: HarnessFileReferenceResolution
-  }
-
-  private struct CheckID: Equatable {
-    let key: HarnessFileReferenceKey?
-    let revision: UInt64
-  }
-
-  @State private var checked: Checked?
-
   var body: some View {
-    content(openRequest)
-      .task(id: CheckID(key: key, revision: links.scope.revision)) { await check() }
-  }
-
-  private var key: HarnessFileReferenceKey? {
-    reference.map { HarnessFileReferenceKey(path: $0.path, scope: links.scope) }
-  }
-
-  private var store: HarnessFileReferenceStore { links.model.fileReferenceStore }
-
-  private var isStaticPreview: Bool { links.model.previewNow != nil }
-
-  /// 確認し直している間は、同じ参照と基準の直前の結果を使う。
-  private var openRequest: HarnessFileOpenRequest? {
-    guard let reference, let key else { return nil }
-    let resolution =
-      isStaticPreview
-      ? store.resolveSync(key)
-      : store.cached(key) ?? (checked?.key == key ? checked?.resolution : nil)
-    return resolution?.path.map {
-      HarnessFileOpenRequest(path: $0, position: reference.lines.map { .lines($0) })
+    HarnessFileReferenceReader(paths: reference.map { [$0.path] } ?? [], links: links) { resolved in
+      content(openRequest(in: resolved))
     }
   }
 
-  private func check() async {
-    guard !isStaticPreview, let key else { return }
-    let resolution = await store.resolve(key)
-    guard !Task.isCancelled else { return }
-    checked = Checked(key: key, resolution: resolution)
+  private func openRequest(in resolved: [String: String]) -> HarnessFileOpenRequest? {
+    guard let reference, let path = resolved[reference.path] else { return nil }
+    return HarnessFileOpenRequest(path: path, position: reference.lines.map { .lines($0) })
   }
 }
 

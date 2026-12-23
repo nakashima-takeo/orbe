@@ -1,5 +1,4 @@
 import Foundation
-import OrbeEditorCore
 import cmark_gfm
 import cmark_gfm_extensions
 
@@ -72,17 +71,16 @@ extension HarnessMarkdown {
 
     private mutating func enterInlineOrExtension(_ node: Node) {
       switch cmark_node_get_type(node) {
-      case CMARK_NODE_TEXT: appendTextWithAutolinks(HarnessMarkdown.literal(node))
+      case CMARK_NODE_TEXT: appendTextWithLinks(node)
       case CMARK_NODE_CODE: appendInlineCode(HarnessMarkdown.literal(node))
       case CMARK_NODE_SOFTBREAK, CMARK_NODE_LINEBREAK: appendInlineRun("\n")
       case CMARK_NODE_EMPH: emphasisDepth += 1
       case CMARK_NODE_STRONG: strongDepth += 1
       case CMARK_NODE_LINK:
         flushPendingRun()
-        let destination = HarnessMarkdown.string(cmark_node_get_url(node))
-        let url = UntrustedLink(destination, localHosts: []).webURL
-        let id = url != nil ? allocateLinkId() : nil
-        links.append(LinkEntry(url: url, id: id))
+        let link = HarnessMarkdownLink.destination(
+          HarnessMarkdown.string(cmark_node_get_url(node)))
+        links.append(LinkEntry(link: link, id: link != nil ? allocateLinkId() : nil))
       case CMARK_NODE_IMAGE: appendInlineRun("![")
       case CMARK_NODE_HTML_INLINE:
         appendInlineRun(MarkdownHTMLComments.strip(HarnessMarkdown.literal(node)))
@@ -262,12 +260,12 @@ extension HarnessMarkdown.Converter {
   private struct PendingRun {
     var text: String
     let style: HarnessMarkdownInlineStyle
-    let link: URL?
+    let link: HarnessMarkdownLink?
     let linkId: Int?
   }
 
   private struct LinkEntry {
-    let url: URL?
+    let link: HarnessMarkdownLink?
     let id: Int?
   }
 
@@ -322,29 +320,35 @@ extension HarnessMarkdown.Converter {
     }
   }
 
-  private mutating func appendTextWithAutolinks(_ string: String) {
+  private mutating func appendTextWithLinks(_ node: HarnessMarkdown.Node) {
+    let string = HarnessMarkdown.literal(node)
     guard collectingInlines, !string.isEmpty else { return }
-    guard links.isEmpty, LinkDetector.mayContainLinks(string.utf16) else {
+    guard links.isEmpty else {
       appendInlineRun(string)
       return
     }
     let units = string as NSString
     var location = 0
-    for match in LinkDetector.links(in: string, schemes: .web) {
+    for match in HarnessMarkdownLink.matches(
+      in: string,
+      continuesBefore: Self.continuesLine(cmark_node_previous(node)),
+      continuesAfter: Self.continuesLine(cmark_node_next(node)))
+    {
       appendInlineRun(
         units.substring(
-          with: NSRange(location: location, length: match.range.location - location))
-      )
-      flushPendingRun()
-      let url = UntrustedLink(match.raw, localHosts: []).webURL
-      let id = url != nil ? allocateLinkId() : nil
-      links.append(LinkEntry(url: url, id: id))
-      appendInlineRun(match.raw)
-      flushPendingRun()
+          with: NSRange(location: location, length: match.range.location - location)))
+      links.append(LinkEntry(link: match.link, id: allocateLinkId()))
+      appendInlineRun(units.substring(with: match.range))
       links.removeLast()
       location = NSMaxRange(match.range)
     }
     appendInlineRun(units.substring(from: location))
+  }
+
+  private static func continuesLine(_ sibling: HarnessMarkdown.Node?) -> Bool {
+    guard let sibling else { return false }
+    let type = cmark_node_get_type(sibling)
+    return type != CMARK_NODE_SOFTBREAK && type != CMARK_NODE_LINEBREAK
   }
 
   private mutating func appendInlineCode(_ code: String) {
@@ -352,11 +356,14 @@ extension HarnessMarkdown.Converter {
     flushPendingRun()
     var style: HarnessMarkdownInlineStyle = [.code]
     if strikeDepth > 0 { style.insert(.strikethrough) }
+    let entry = links.last ?? linkEntry(forInlineCode: code)
     // 隣接するインラインコードランはチップ境界を保持するためマージしない。
-    let activeLink = links.last
     inlineRuns.append(
-      HarnessMarkdownInlineRun(
-        code, style: style, link: activeLink?.url, linkId: activeLink?.id))
+      HarnessMarkdownInlineRun(code, style: style, link: entry?.link, linkId: entry?.id))
+  }
+
+  private mutating func linkEntry(forInlineCode code: String) -> LinkEntry? {
+    HarnessMarkdownLink.inlineCode(code).map { LinkEntry(link: $0, id: allocateLinkId()) }
   }
 
   private mutating func appendInlineRun(_ text: String) {
@@ -366,7 +373,7 @@ extension HarnessMarkdown.Converter {
     if emphasisDepth > 0 { style.insert(.emphasis) }
     if strikeDepth > 0 { style.insert(.strikethrough) }
     let activeLink = links.last
-    let link = activeLink?.url
+    let link = activeLink?.link
     let linkId = activeLink?.id
     if pendingRun?.style == style, pendingRun?.link == link, pendingRun?.linkId == linkId {
       pendingRun?.text += text

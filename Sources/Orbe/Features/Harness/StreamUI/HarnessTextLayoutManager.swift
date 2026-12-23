@@ -1,28 +1,40 @@
 import AppKit
 
+/// 押せるリンクの開く先。
+enum HarnessInlineLinkTarget: Sendable, Equatable {
+  case web(URL)
+  /// 実在を確かめた絶対パス。
+  case file(path: String, lines: UntrustedLink.LineTarget?)
+
+  /// ホバーに出す正規化した URL。
+  var previewURL: String {
+    switch self {
+    case .web(let url): return url.absoluteString
+    case .file(let path, let lines):
+      let url = URL(filePath: path, directoryHint: .notDirectory).absoluteString
+      return lines.map { "\(url)#\($0.fragment)" } ?? url
+    }
+  }
+}
+
 /// `NSAttributedString` 上でリンク 1 インスタンスを一意に表す不変ペイロード。
 /// `NSObject` 準拠で値等価を実装し、TextKit の属性ラン統合と等価比較を正常に機能させる。
 final class HarnessInlineLinkPayload: NSObject, Sendable {
   let id: Int
-  let url: URL
+  let target: HarnessInlineLinkTarget
 
-  init(id: Int, url: URL) {
+  init(id: Int, target: HarnessInlineLinkTarget) {
     self.id = id
-    self.url = url
+    self.target = target
     super.init()
   }
 
   override func isEqual(_ object: Any?) -> Bool {
     guard let other = object as? HarnessInlineLinkPayload else { return false }
-    return id == other.id && url == other.url
+    return id == other.id && target == other.target
   }
 
-  override var hash: Int {
-    var hasher = Hasher()
-    hasher.combine(id)
-    hasher.combine(url)
-    return hasher.finalize()
-  }
+  override var hash: Int { id.hashValue }
 }
 
 extension NSAttributedString.Key {

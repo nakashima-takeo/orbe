@@ -91,7 +91,7 @@ final class TabGroup {
     MainActor.assumeIsolated { editor.documentsToDiscard() }
   }
 
-  /// エディターでファイルを普通の文書として開いて今の文書にし、Files の画面を選ぶ（制御 API とハーネスのログの入口。
+  /// エディターでファイルを普通の文書として開いて今の文書にし、Files の画面を選ぶ（制御 API と、ハーネスのログと回答の本文の入口。
   /// 開いたファイルを人の次のクリックが入れ替えない）。読めない・UTF-8 でない・テキスト面を作れない（Metal の装置が無い）は
   /// throw し、画面を選ばない。
   @discardableResult

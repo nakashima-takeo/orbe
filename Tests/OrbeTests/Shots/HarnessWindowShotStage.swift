@@ -111,10 +111,12 @@ class HarnessWindowShotStage {
     window.contentView?.layoutSubtreeIfNeeded()
   }
 
-  private func pointerEvent(at windowPoint: NSPoint) -> NSEvent? {
+  func pointerEvent(
+    _ type: NSEvent.EventType = .mouseMoved, at windowPoint: NSPoint
+  ) -> NSEvent? {
     NSEvent.mouseEvent(
-      with: .mouseMoved, location: windowPoint, modifierFlags: [],
+      with: type, location: windowPoint, modifierFlags: [],
       timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-      context: nil, eventNumber: 0, clickCount: 0, pressure: 0)
+      context: nil, eventNumber: 0, clickCount: type == .mouseMoved ? 0 : 1, pressure: 0)
   }
 }

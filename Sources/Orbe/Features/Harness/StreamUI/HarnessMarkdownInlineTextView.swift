@@ -15,12 +15,50 @@ struct HarnessMarkdownInlineTextView: View {
 
   @Environment(\.harnessLinkHover) private var linkHoverController
   @Environment(\.harnessTextMetrics) private var textMetrics
+  @Environment(\.harnessFileLinks) private var fileLinks
 
   var body: some View {
+    let runs = caret == nil ? runs : Self.withoutGrowingPath(runs)
+    HarnessFileReferenceReader(paths: Self.localPaths(in: runs), links: fileLinks) { resolved in
+      content(runs: runs, resolvedPaths: resolved)
+    }
+  }
+
+  private static func localPaths(in runs: [HarnessMarkdownInlineRun]) -> [String] {
+    runs.compactMap { run in
+      if case .localPath(let reference)? = run.link { reference.path } else { nil }
+    }
+  }
+
+  /// 続きが届くと伸びうる末尾の候補を平文にする。`Sources/Orbe` まで届いた時点でフォルダのリンクになり、続きで消えるのを防ぐ。
+  private static func withoutGrowingPath(
+    _ runs: [HarnessMarkdownInlineRun]
+  ) -> [HarnessMarkdownInlineRun] {
+    var result = runs
+    var following = ""
+    var growingLinkId: Int?
+    for (index, run) in runs.enumerated().reversed() {
+      guard
+        HarnessMarkdownLink.mayGrow(before: following)
+          || (growingLinkId != nil && run.linkId == growingLinkId)
+      else { break }
+      if case .localPath? = run.link {
+        growingLinkId = run.linkId
+        result[index] = HarnessMarkdownInlineRun(run.text, style: run.style)
+      }
+      following = run.text + following
+    }
+    return result
+  }
+
+  @ViewBuilder
+  private func content(
+    runs: [HarnessMarkdownInlineRun], resolvedPaths: [String: String]
+  ) -> some View {
     let font = effectiveBaseFont
     let targetLineHeight = font.pointSize * lineHeight
     let segments = HarnessInlineCodeSpacing.buildSegments(
-      from: runs, baseFont: font, textMetrics: textMetrics)
+      from: runs, baseFont: font, textMetrics: textMetrics, resolvedPaths: resolvedPaths)
     if segments.isEmpty {
       if let caret {
         HarnessStreamingCaretBar(caret: caret)
@@ -68,7 +106,8 @@ struct HarnessMarkdownInlineTextView: View {
           hasLinks: hasLinks,
           isCaretVisible: isCaretVisible,
           searchHighlight: highlight,
-          linkHoverController: linkHoverController
+          linkHoverController: linkHoverController,
+          fileLinks: fileLinks
         )
       }
     }
@@ -158,7 +197,7 @@ struct HarnessMarkdownInlineTextView: View {
         attrs[.harnessInlineCodeChipId] = chipId
       }
       if let link = segment.link, let linkId = segment.linkId {
-        attrs[.harnessLinkInstance] = HarnessInlineLinkPayload(id: linkId, url: link)
+        attrs[.harnessLinkInstance] = HarnessInlineLinkPayload(id: linkId, target: link)
       }
       result.append(NSAttributedString(string: segment.text, attributes: attrs))
     }
@@ -215,11 +254,13 @@ private struct HarnessInlineTextRepresentable: NSViewRepresentable {
   let isCaretVisible: Bool
   let searchHighlight: HarnessSearchHighlight?
   let linkHoverController: HarnessLinkHoverController?
+  let fileLinks: HarnessFileLinkContext?
 
   func makeNSView(context: Context) -> HarnessInlineLinkTextView {
     let view = HarnessInlineLinkTextView()
     view.linkHoverController = linkHoverController
     view.applyMenuContext(from: context.environment)
+    view.fileLinks = fileLinks
     view.applyContentIfNeeded(config)
     applySearch(to: view, context: context)
     view.setHasLinks(hasLinks)
@@ -233,6 +274,7 @@ private struct HarnessInlineTextRepresentable: NSViewRepresentable {
       nsView.linkHoverController = linkHoverController
     }
     nsView.applyMenuContext(from: context.environment)
+    nsView.fileLinks = fileLinks
     let changed = nsView.applyContentIfNeeded(config)
     applySearch(to: nsView, context: context)
     nsView.setHasLinks(hasLinks)
