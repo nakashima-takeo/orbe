@@ -1,6 +1,6 @@
 import Foundation
 
-/// ハーネスの確認カード、浮遊コンポーザーカード（入力欄・ツールバー・進行中表示）、`/` 補完、カード直結ポップオーバー 4 種・
+/// ハーネスの確認カード、浮遊コンポーザーカード（入力欄・ツールバー・進行中表示）、`/` 補完、カード直結ポップオーバー・
 /// 常時 Usage フッター帯の文言分冊。
 extension L10n {
   static let harnessInteractionTable: [L10nKey: (ja: String, en: String)] = [
@@ -151,6 +151,22 @@ extension L10n {
       "Cannot switch models while a turn is active or queued."
     ),
     .harnessSessionsPaletteEmpty: ("セッションはありません。", "No sessions."),
+    .harnessStashCount: ("Stash %lld", "Stash %lld"),
+    .harnessStashOpenHelp: ("Stash を開く", "Open Stash"),
+    .harnessStashOpenShortcutHelp: ("Stash を開く (⌃S)", "Open Stash (⌃S)"),
+    .harnessStashSaveComposer: ("Stash へ保存", "Save to Stash"),
+    .harnessStashSaveComposerHelp: ("Stash (⌃S)", "Stash (⌃S)"),
+    .harnessStashEmpty: ("Stash はありません", "Stash is empty"),
+    .harnessStashAddRow: ("Stash を追加", "Add to Stash"),
+    .harnessStashAddPlaceholder: ("Stash に追加…", "Add to Stash…"),
+    .harnessStashEditField: ("Stash を編集", "Edit Stash"),
+    .harnessStashClose: ("閉じる", "Close"),
+    .harnessStashSave: ("保存", "Save"),
+    .harnessStashAdd: ("追加", "Add"),
+    .harnessStashDelete: ("削除", "Delete"),
+    .harnessStashSend: ("送信", "Send"),
+    .harnessStashSendToQueue: ("予約へ送信", "Send to queue"),
+    .harnessStashSendShortcutHelp: ("%@ (⌘↵)", "%@ (⌘↵)"),
     .harnessSessionWaitingBadge: ("待ち %lld", "%lld waiting"),
     .harnessApprovalPaletteNextTurnNotice: (
       "Ask・Auto への変更は次ターンから反映されます（Allow all は即時自動承認されます。進行中のターンを止めるには中断してください）。",

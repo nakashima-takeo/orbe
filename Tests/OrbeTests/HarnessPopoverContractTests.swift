@@ -144,7 +144,7 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     XCTAssertEqual(plain(.codex, "gpt\u{202E}-5"), "gpt-5 (codex)")
   }
 
-  /// 左 3 種はトリガー左端に揃えてカード内へ収め、Usage はカード右端に揃える。上向きは下端をカード直上に、
+  /// モデル・承認ポリシー・セッション・Stash はトリガー左端に揃えてカード内へ収め、Usage はカード右端に揃える。上向きは下端をカード直上に、
   /// 下向きは上端をカード直下に置き、高さの上限は窓の余白から決める。
   func testPopoverLayoutAnchorsToCardAndClampsInside() {
     let windowSize = CGSize(width: 920, height: 680)
@@ -187,6 +187,27 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     XCTAssertEqual(below.frameMinY, centered.maxY + Theme.Layout.harnessPopoverCardGap)
     XCTAssertEqual(
       below.maxHeight, windowSize.height - Theme.Layout.harnessPopoverWindowInset - below.frameMinY)
+  }
+
+  /// Stash は、カードの上の余白が足りないときだけ、最小の高さに足りない分を下端の側で補ってカードへ重なる。
+  func testStashPopoverKeepsMinimumHeightByOverlappingCard() {
+    let minHeight = Theme.Layout.harnessPopoverStashMinHeight
+    let windowSize = CGSize(width: 920, height: 480)
+    let compute = { (kind: HarnessPopoverAnchorKind, cardY: CGFloat) in
+      let card = CGRect(x: 90, y: cardY, width: 740, height: 120)
+      return HarnessPopoverLayout.compute(
+        kind: kind, anchor: .init(card: card, trigger: nil, placement: .above),
+        windowSize: windowSize, topSafeInset: 40)
+    }
+    let tight = compute(.stash, 120)
+    XCTAssertEqual(tight.frameMinY, 40)
+    XCTAssertEqual(tight.maxHeight, minHeight)
+    XCTAssertEqual(
+      compute(.model, 120).edgeY, 120 - Theme.Layout.harnessPopoverCardGap, "ほかの種別は重ねない")
+
+    let roomy = compute(.stash, 320)
+    XCTAssertEqual(roomy.edgeY, 320 - Theme.Layout.harnessPopoverCardGap)
+    XCTAssertGreaterThan(roomy.maxHeight, minHeight)
   }
 
   /// カードが最小幅より狭い窓でもポップオーバーは窓の内側に収まり、アンカー未取得時の仮置きも下部中央から窓内に開く。

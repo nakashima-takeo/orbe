@@ -28,7 +28,7 @@ extension HarnessTabBody {
     draft: HarnessDraftConfig,
     environment: HarnessDraftEnvironment,
     failure: HarnessConnectFailure,
-    pendingFirstInput: String? = nil
+    pendingFirstInput: HarnessHumanInput? = nil
   ) {
     guard !isClosed else { return }
     batchProjection {
@@ -56,7 +56,7 @@ extension HarnessTabBody {
     }
   }
 
-  /// 初回接続中の中断。接続を取り消し、未送信の初回入力を入力欄へ戻し、接続中に変わった設定・環境
+  /// 初回接続中の中断。接続を取り消し、未送信の初回入力を出どころへ戻し、接続中に変わった設定・環境
   /// （`inspection`）を未解決の CLI と未明示の承認ポリシーへ反映してドラフトへ戻す。
   @MainActor
   func cancelFreshConnect(refreshedBy inspection: HarnessWorkspaceInspection? = nil) {

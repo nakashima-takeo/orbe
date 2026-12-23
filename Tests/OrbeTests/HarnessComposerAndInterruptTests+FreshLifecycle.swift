@@ -20,7 +20,9 @@ extension HarnessComposerAndInterruptTests {
       kind: .claude, available: Set(HarnessAgentKind.allCases))
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil),
-      fresh: .init(presentation: presentation, isConnecting: true, pendingFirstInput: "最初の依頼"))
+      fresh: .init(
+        presentation: presentation, isConnecting: true,
+        pendingFirstInput: .composer("最初の依頼")))
     XCTAssertEqual(
       model.displayedItems.last?.id, HarnessStreamModel.freshPendingInputItemId, "接続中はカードを示す")
 
@@ -67,20 +69,23 @@ extension HarnessComposerAndInterruptTests {
           presentation: DesignSceneFixtures.harnessDraftPresentation(
             kind: .claude, available: Set(HarnessAgentKind.allCases)),
           isFailure: true))
-      stream.reloadAll(recoveredUnsentFirstInput: raw)
+      stream.reloadAll(recoveredUnsentFirstInput: .composer(raw))
       return stream
     }
 
-    XCTAssertEqual(failedStream(recovered: "原文の依頼").autoRetryFreshInput(), "原文の依頼")
+    func resent(_ raw: String) -> HarnessHumanInput? {
+      failedStream(recovered: raw).autoRetryFreshInput(editingStashSeq: nil)
+    }
+
+    XCTAssertEqual(resent("原文の依頼"), .composer("原文の依頼"))
 
     let composing = failedStream(recovered: "原文の依頼")
     composing.composer.setComposing(true)
-    XCTAssertNil(composing.autoRetryFreshInput(), "変換中は送り直さない")
+    XCTAssertNil(composing.autoRetryFreshInput(editingStashSeq: nil), "変換中は送り直さない")
 
-    XCTAssertNil(failedStream(recovered: "   ").autoRetryFreshInput(), "空白だけの入力は送り直さない")
-    XCTAssertNil(failedStream(recovered: "/model").autoRetryFreshInput(), "`/model` はポップオーバー指示")
-    XCTAssertNil(
-      failedStream(recovered: "/model gpt-5.4").autoRetryFreshInput(), "`/model <id>` はモデル指定")
+    XCTAssertNil(resent("   "), "空白だけの入力は送り直さない")
+    XCTAssertNil(resent("/model"), "`/model` はポップオーバー指示")
+    XCTAssertNil(resent("/model gpt-5.4"), "`/model <id>` はモデル指定")
   }
 
   /// ドラフトはカード直下へ下向き、ストリームは入力欄の直上へ上向きに置き、残りの高さで縮める。
@@ -128,8 +133,8 @@ extension HarnessComposerAndInterruptTests {
   func testSuppressedSlashPopupDoesNotStealComposerKeys() {
     var submitted: [String] = []
     var actions = HarnessStreamActions()
-    actions.onSubmitFreshFirstInput = { raw in
-      submitted.append(raw)
+    actions.onSubmitFreshFirstInput = { input in
+      submitted.append(input.text)
       return false
     }
     let stream = HarnessStreamModel.preview(

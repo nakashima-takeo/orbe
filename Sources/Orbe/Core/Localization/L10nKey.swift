@@ -1394,6 +1394,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessCloseConfirmWorkspaceTitleOther
   case harnessCloseConfirmWorkspaceMessage
   case harnessCloseConfirmRemoveWorkspace
+  case harnessStashDiscardConfirmTitle
+  case harnessStashDiscardConfirmMessage
+  case harnessStashDiscardConfirmProceed
   case harnessStateDormantTitle
   case harnessStateDormantDetail
   case harnessStateFatalTitle
@@ -1598,6 +1601,22 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelBlockerNotReady
   case harnessModelBlockerTurnActive
   case harnessSessionsPaletteEmpty
+  case harnessStashCount
+  case harnessStashOpenHelp
+  case harnessStashOpenShortcutHelp
+  case harnessStashSaveComposer
+  case harnessStashSaveComposerHelp
+  case harnessStashEmpty
+  case harnessStashAddRow
+  case harnessStashAddPlaceholder
+  case harnessStashEditField
+  case harnessStashClose
+  case harnessStashSave
+  case harnessStashAdd
+  case harnessStashDelete
+  case harnessStashSend
+  case harnessStashSendToQueue
+  case harnessStashSendShortcutHelp
   case harnessSessionWaitingBadge
   case harnessApprovalPaletteNextTurnNotice
   case harnessApprovalPaletteErrorFallback
@@ -1641,6 +1660,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessHandoffSummaryMore
   case harnessHandoffToggleHelp
   case helpShortcutHarnessModel
+  case helpShortcutHarnessStash
   case harnessSessionStateWaitingRecovery
   case harnessLivePhaseWaitingRecovery
   case harnessHandoffTriggerQuota

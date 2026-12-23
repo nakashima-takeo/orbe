@@ -29,49 +29,59 @@ extension HarnessStreamModel {
     presentation: HarnessDraftPresentation?,
     isConnecting: Bool,
     isFailure: Bool,
-    pendingFirstInput: String?
+    pendingFirstInput: HarnessHumanInput?
   ) {
     if draftPresentation != presentation { draftPresentation = presentation }
     if isFreshConnecting != isConnecting { isFreshConnecting = isConnecting }
     if isFreshFailure != isFailure { isFreshFailure = isFailure }
-    if isConnecting, let pendingFirstInput, !pendingFirstInput.isEmpty {
-      inFlightFreshFirstInput = pendingFirstInput
+    if !isFailure, failedFreshInput != nil { failedFreshInput = nil }
+    if isConnecting, let pendingFirstInput {
+      inFlightFreshFirstInput = pendingFirstInput.text
     }
+    let connectingSeq = isConnecting ? pendingFirstInput?.stashSeq : nil
+    if connectingStashSeq != connectingSeq { connectingStashSeq = connectingSeq }
   }
 
-  /// 接続の失敗・中断で戻った未送信の初回入力を入力欄へ戻し、失敗中に限り自動再接続の照合用に控える。
-  func applyRecoveredUnsentFirstInput(_ recovered: String?) {
-    if let recovered {
-      composer.forceRestoreUnsentFirstInput(recovered)
+  /// 接続の失敗・中断で戻った未送信の初回入力を出どころへ戻し、失敗中はやり直す対象として覚える。
+  /// Stash の項目は送信中も `stash` に残っているため、戻す操作を要しない。
+  func applyRecoveredUnsentFirstInput(_ recovered: HarnessHumanInput?) {
+    guard let recovered else { return }
+    if recovered.origin == .composer { composer.forceRestoreUnsentFirstInput(recovered.text) }
+    if isFreshFailure { failedFreshInput = recovered }
+  }
+
+  /// 失敗した初回送信をやり直せるか。
+  var canRetryFreshInput: Bool {
+    guard let seq = failedFreshInput?.stashSeq else { return composer.hasSubmittableText }
+    return stash.item(seq: seq) != nil
+  }
+
+  /// 失敗した初回送信をやり直す。Stash 由来なら今の本文を送る。
+  func retryFreshInput() {
+    guard let seq = failedFreshInput?.stashSeq else { return submitComposer() }
+    if let item = stash.item(seq: seq) { submit(.stash(item)) }
+  }
+
+  /// アダプタ導入後の自動再接続で送り直す入力。失敗したときの原文から変わったもの・変換中や編集中のものは
+  /// 書きかけとみなし、`nil` を返す。
+  func autoRetryFreshInput(editingStashSeq: Int?) -> HarnessHumanInput? {
+    guard let failed = failedFreshInput else { return nil }
+    let isUnchanged =
+      switch failed.origin {
+      case .composer:
+        !composer.isComposing && composer.hasSubmittableText && composer.draft == failed.text
+      case .stash(let seq):
+        editingStashSeq != seq && stash.item(seq: seq)?.text == failed.text
+      }
+    guard isUnchanged, HarnessSlashCommandParser.parseModelCommand(failed.text) == nil else {
+      return nil
     }
-    if !isFreshFailure {
-      recoveredFreshFailureInput = nil
-    } else if let recovered {
-      recoveredFreshFailureInput = recovered
-    }
+    return failed
   }
 
-  /// 初回失敗の入力欄が、戻した原文のまま送り直せる状態か。
-  var canAutoSubmitOnFreshRetry: Bool {
-    isFreshFailure
-      && !composer.isComposing
-      && recoveredFreshFailureInput != nil
-      && composer.draft == recoveredFreshFailureInput
-      && composer.hasSubmittableText
-  }
-
-  /// アダプタ導入後の自動再接続で送り直す原文。送り直せないときは `nil`。
-  func autoRetryFreshInput() -> String? {
-    guard canAutoSubmitOnFreshRetry else { return nil }
-    let raw = composer.draft
-    guard HarnessSlashCommandParser.parseModelCommand(raw) == nil else { return nil }
-    return raw
-  }
-
-  /// 自動再接続が始まったあとの入力欄の後片付け。
-  func clearComposerForAutoRetry() {
-    composer.clearAfterSubmit()
-    recoveredFreshFailureInput = nil
+  /// 初回接続が始まったあとの入力欄の後片付け（Stash 由来なら入力欄に触れない）。
+  func clearComposerAfterFreshStart(of input: HarnessHumanInput) {
+    if input.origin == .composer { composer.clearAfterSubmit() }
   }
 
   /// 初回失敗のバナーを閉じてドラフトへ戻る（入力欄の内容は保つ）。
@@ -81,20 +91,18 @@ extension HarnessStreamModel {
   }
 
   /// ドラフト・初回失敗での送信。`/model <id>` は接続せずドラフトのモデルへ反映する。
-  func submitFreshComposer(raw: String) {
-    if case .setModel(let model) = HarnessSlashCommandParser.parseModelCommand(raw) {
+  func submitFresh(_ input: HarnessHumanInput) -> Bool {
+    if case .setModel(let model) = HarnessSlashCommandParser.parseModelCommand(input.text) {
       if let kind = draftPresentation?.kind, HarnessIdentifier.isValidModelName(model) {
-        composer.clearAfterSubmit()
-        recoveredFreshFailureInput = nil
+        consume(input)
         actions.onSetDraftModel(model, kind)
       } else {
         openModelPalette()
       }
-      return
+      return true
     }
-    if actions.onSubmitFreshFirstInput(raw) {
-      composer.clearAfterSubmit()
-      recoveredFreshFailureInput = nil
-    }
+    guard actions.onSubmitFreshFirstInput(input) else { return false }
+    clearComposerAfterFreshStart(of: input)
+    return true
   }
 }

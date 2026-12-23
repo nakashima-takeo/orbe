@@ -1,5 +1,18 @@
 import Foundation
 
+extension HarnessTabBody {
+  enum Change {
+    /// 結合状態の変化。初回接続の失敗・中断で出どころへ戻す未送信の初回入力を同じ通知で運ぶ。
+    case bodyChanged(recoveredUnsentFirstInput: HarnessHumanInput? = nil)
+    case hubEvent(HarnessHubEvent)
+  }
+
+  struct ProjectionChange {
+    let previousState: String?
+    let current: TabAgentStatus?
+  }
+}
+
 enum HarnessTabUnavailableReason: Equatable {
   case databaseUnavailable(String)
   case corruptConversation

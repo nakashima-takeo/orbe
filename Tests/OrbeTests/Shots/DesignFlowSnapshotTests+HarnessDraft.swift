@@ -82,7 +82,7 @@ private final class HarnessDraftFlowDriver {
   @ObservationIgnored weak var stream: HarnessStreamModel?
   @ObservationIgnored private(set) var draft = HarnessDraftConfig(
     kind: .claude, model: "claude-opus-4-7")
-  @ObservationIgnored private var pendingFirstInput: String?
+  @ObservationIgnored private var pendingFirstInput: HarnessHumanInput?
   @ObservationIgnored private let environment = DesignSceneFixtures.harnessDraftEnvironment(
     available: Set(HarnessAgentKind.allCases))
 
@@ -92,7 +92,7 @@ private final class HarnessDraftFlowDriver {
 
   var actions: HarnessStreamActions {
     HarnessStreamActions(
-      onSubmitFreshFirstInput: { [weak self] raw in self?.beginConnect(raw) ?? false },
+      onSubmitFreshFirstInput: { [weak self] input in self?.beginConnect(input) ?? false },
       onCancelFreshConnect: { [weak self] in self?.cancelConnect() },
       onSetDraftModel: { [weak self] model, kind in self?.selectModel(model, kind: kind) },
       onReturnToDraft: { [weak self] in self?.project(.draft(banner: nil)) },
@@ -150,7 +150,7 @@ private final class HarnessDraftFlowDriver {
     }
   }
 
-  /// 初回接続が失敗した結果を投影する（未送信の初回入力は入力欄へ戻る）。
+  /// 初回接続が失敗した結果を投影する（未送信の初回入力は出どころへ戻る）。
   func failConnect(detail: String) {
     let recovered = pendingFirstInput
     pendingFirstInput = nil
@@ -181,8 +181,8 @@ private final class HarnessDraftFlowDriver {
     project(.draft(banner: nil))
   }
 
-  private func beginConnect(_ raw: String) -> Bool {
-    pendingFirstInput = raw
+  private func beginConnect(_ input: HarnessHumanInput) -> Bool {
+    pendingFirstInput = input
     project(.stream(banner: nil), connecting: true)
     return true
   }
@@ -195,7 +195,7 @@ private final class HarnessDraftFlowDriver {
 
   private func project(
     _ mode: HarnessStreamScreenMode, connecting: Bool = false, failure: Bool = false,
-    recovered: String? = nil
+    recovered: HarnessHumanInput? = nil
   ) {
     guard let stream else { return }
     let presentation = HarnessDraftPresentation(draft: draft, environment: environment)
