@@ -24,7 +24,7 @@ struct HarnessFileConfirmation: Equatable {
 
   enum Reason: Equatable {
     case unclassified
-    /// 作業場所とは別の git リポジトリ・worktree にあるテキスト。
+    /// 作業場所の外の git リポジトリ・worktree にあるテキスト。
     case externalGitRepository
     case outsideWorkingLocation
   }
@@ -73,13 +73,12 @@ enum HarnessFileOpenDecision: Equatable {
   /// 内は、`cwd` の worktree の根（git の外なら `cwd`）の配下で、かつ同じ worktree に属する場所。配下にある別の
   /// リポジトリや worktree は外。`cwd` が分からない、またはもう無ければ、すべて外。
   private static func place(of url: URL, cwd: String) -> Place {
-    // 消えたフォルダから worktree の根を求めると、祖先にある別の checkout になる。
-    guard FileManager.default.fileExists(atPath: cwd) else { return .outside }
     let path = GitWorktreeRoot.normalizedPath(url.path)
     let directory = url.hasDirectoryPath ? path : (path as NSString).deletingLastPathComponent
     let repository = GitWorktreeRoot.locate(cwd: directory)
     let ownRepository = GitWorktreeRoot.locate(cwd: cwd)
-    guard repository == ownRepository else {
+    // 消えたフォルダから求めた worktree の根は祖先にある別の checkout なので、一致しても内とみなさない。
+    guard FileManager.default.fileExists(atPath: cwd), repository == ownRepository else {
       return repository == nil ? .outside : .externalRepository
     }
     let root = ownRepository ?? GitWorktreeRoot.normalizedPath(cwd)
