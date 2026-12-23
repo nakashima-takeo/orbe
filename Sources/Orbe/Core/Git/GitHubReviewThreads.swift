@@ -37,6 +37,8 @@ enum GitHubReviewEvent: String, Equatable {
 struct GitHubPullRequestReview: Equatable {
   struct Comment: Equatable {
     let id: String
+    /// GitHub のページの、このコメントの位置の URL。
+    let url: String
     /// 書いた人の login。消えたアカウントなら nil。
     let author: String?
     /// 本文（書かれた Markdown のまま）。
@@ -49,10 +51,11 @@ struct GitHubPullRequestReview: Equatable {
     let canDelete: Bool
 
     init(
-      id: String, author: String?, body: String, createdAt: Date, isPending: Bool,
+      id: String, url: String, author: String?, body: String, createdAt: Date, isPending: Bool,
       canEdit: Bool = false, canDelete: Bool = false
     ) {
       self.id = id
+      self.url = url
       self.author = author
       self.body = body
       self.createdAt = createdAt
@@ -101,7 +104,7 @@ enum GitHubReviewQuery {
   private static let threadsFields =
     "nodes{id isResolved isOutdated path line diffSide startLine startDiffSide subjectType "
     + "viewerCanResolve viewerCanUnresolve "
-    + "viewerCanReply comments(first:\(pageSize)){nodes{id author{login} body createdAt state "
+    + "viewerCanReply comments(first:\(pageSize)){nodes{id url author{login} body createdAt state "
     + "viewerDidAuthor viewerCanUpdate viewerCanDelete}}} "
     + "pageInfo{hasNextPage endCursor}"
 
@@ -299,7 +302,7 @@ extension GitHubPullRequestReview.Thread: Decodable {
 
 extension GitHubPullRequestReview.Comment: Decodable {
   private enum CodingKeys: String, CodingKey {
-    case id, author, body, createdAt, state, viewerDidAuthor, viewerCanUpdate, viewerCanDelete
+    case id, url, author, body, createdAt, state, viewerDidAuthor, viewerCanUpdate, viewerCanDelete
   }
 
   private struct Author: Decodable { let login: String? }
@@ -310,6 +313,7 @@ extension GitHubPullRequestReview.Comment: Decodable {
     let isOwn = try c.decode(Bool.self, forKey: .viewerDidAuthor)
     self.init(
       id: try c.decode(String.self, forKey: .id),
+      url: try c.decode(String.self, forKey: .url),
       author: try c.decodeIfPresent(Author.self, forKey: .author)?.login,
       body: try c.decode(String.self, forKey: .body),
       createdAt: try Date(c.decode(String.self, forKey: .createdAt), strategy: .iso8601),
