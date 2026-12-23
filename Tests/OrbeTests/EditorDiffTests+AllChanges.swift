@@ -128,7 +128,7 @@ extension EditorDiffTests {
   }
 
   /// 2 層（未ステージのみ）→ 3 層（ステージ済み）→ 3 層（重なり）→ 2 層（ステージ解除）の往復で、
-  /// `middle` の生成・破棄と `appliedPlan`・`ScmPanel.lineCounts` が破綻せず整合する。
+  /// `middle` の生成・破棄と `applied.plan`・`ScmPanel.lineCounts` が破綻せず整合する。
   func testAllChangesRoundTripsBetweenTwoWayAndLayeredWithoutStaleState() throws {
     try repo.write("a.txt", "one\nEDIT1\nthree\nfour\n")
     let (tab, _) = tab()
