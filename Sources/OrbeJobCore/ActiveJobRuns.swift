@@ -152,21 +152,21 @@ public struct JobWait: Equatable, Sendable {
 }
 
 extension ActiveJobRuns {
-  /// 今始められる実行とステップをすべて始め、始めたステップを返す。残ったものは、待つ時間の上限を過ぎていれば失敗にする。
+  /// 待つ時間の上限を過ぎたものを、始められるかによらず失敗にしてから、今始められる実行とステップをすべて始め、始めたステップを返す。
   /// `capacities` には 1 以上の値を渡す。容量が 0 のリソースを求めるものは、待ち続ける。`capacities` に無いリソースの容量は 1。
   public mutating func startReady(capacities: [String: Int], now: Date) -> [StepAddress] {
+    expireWaits(capacities, now)
     var started: [StepAddress] = []
-    repeat {
-      while let next = candidates(capacities).first(where: { $0.cause == nil }) {
-        if let step = next.step {
-          runs[next.index].start(step)
-          started.append(StepAddress(run: runs[next.index].id, step: step))
-        } else {
-          runs[next.index].begin()
-        }
-        synchronize()
+    while let next = candidates(capacities).first(where: { $0.cause == nil }) {
+      if let step = next.step {
+        runs[next.index].start(step)
+        started.append(StepAddress(run: runs[next.index].id, step: step))
+      } else {
+        runs[next.index].begin()
       }
-    } while expireWaits(capacities, now)
+      synchronize()
+    }
+    recordWaits(capacities, now)
     return started
   }
 
@@ -187,30 +187,33 @@ extension ActiveJobRuns {
     }.min()
   }
 
-  /// 待ち始めた時刻を記録し、上限を過ぎたものを失敗にする。失敗にしたものがあれば true を返す。
   /// 1 件ごとに空きを調べ直すと、多くの待ちの上限が一斉に来たときに、件数の 2 乗の時間がかかる。
-  private mutating func expireWaits(_ capacities: [String: Int], _ now: Date) -> Bool {
+  private mutating func expireWaits(_ capacities: [String: Int], _ now: Date) {
     var expired: Set<Int> = []
     for candidate in candidates(capacities) {
-      guard let cause = candidate.cause else { continue }
       let run = runs[candidate.index]
-      let since: Date
-      if let step = candidate.step {
-        since = run[step].state.waitingSince ?? now
-        runs[candidate.index][step].state = .queued(since: since)
-      } else {
-        since = run.stage.waitingSince ?? now
-        runs[candidate.index].stage = .waiting(since: since)
-      }
-      guard let limit = run.definition.waitTimeoutSeconds, let deadline = run.waitDeadline(since),
+      guard let since = run.waitingSince(candidate.step),
+        let limit = run.definition.waitTimeoutSeconds, let deadline = run.waitDeadline(since),
         deadline <= now
       else { continue }
+      let cause = candidate.cause.map { "for \($0.text)" } ?? "to start"
       runs[candidate.index].expire(
-        candidate.step, reason: "waited \(limit) s (waitTimeoutSeconds) for \(cause.text)")
+        candidate.step, reason: "waited \(limit) s (waitTimeoutSeconds) \(cause)")
       expired.insert(candidate.index)
     }
     if !expired.isEmpty { synchronize(recorded: expired) }
-    return !expired.isEmpty
+  }
+
+  /// 始められなかったものに、待ち始めた時刻を記録する。
+  private mutating func recordWaits(_ capacities: [String: Int], _ now: Date) {
+    for candidate in candidates(capacities)
+    where runs[candidate.index].waitingSince(candidate.step) == nil {
+      if let step = candidate.step {
+        runs[candidate.index][step].state = .queued(since: now)
+      } else {
+        runs[candidate.index].stage = .waiting(since: now)
+      }
+    }
   }
 
   private struct Candidate {
@@ -278,6 +281,11 @@ extension JobRun.Stage {
 }
 
 extension JobRun {
+  /// `step` が nil なら、始まる前の実行が待ち始めた時刻。
+  fileprivate func waitingSince(_ step: String?) -> Date? {
+    if let step { self[step].state.waitingSince } else { stage.waitingSince }
+  }
+
   fileprivate func waitDeadline(_ since: Date) -> Date? {
     definition.waitTimeoutSeconds.map { since.addingTimeInterval(TimeInterval($0)) }
   }
