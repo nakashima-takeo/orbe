@@ -44,14 +44,16 @@ public struct ActiveJobRuns: Equatable, Sendable {
     update(caller.run) { $0[caller.step].calledRun = run.id }
   }
 
-  /// 1 つの実行の状態を変え、呼んだ実行と呼ばれた実行へ伝える。
+  /// 1 つの実行の状態を変え、呼んだ実行と呼ばれた実行へ伝える。`change` が誤りを投げれば、何も変えない。
   public mutating func update<E>(
     _ id: UUID, _ change: (inout JobRun) throws(E) -> Void
   ) throws(E) {
     guard let index = runs.firstIndex(where: { $0.id == id }) else {
       preconditionFailure("終わった実行か、受け付けていない実行")
     }
-    try change(&runs[index])
+    var changed = runs[index]
+    try change(&changed)
+    runs[index] = changed
     synchronize()
   }
 
