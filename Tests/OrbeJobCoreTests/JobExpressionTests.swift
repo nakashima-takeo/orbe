@@ -89,6 +89,9 @@ final class JobExpressionTests: XCTestCase {
     XCTAssertTrue(try evaluate("trigger.payload.tag == null && trigger.payload.none == null"))
     XCTAssertTrue(try evaluate("trigger.payload.branch != null"))
     XCTAssertTrue(try evaluate("(trigger.payload.tag ?? 'v1') == 'v1'"))
+    // 左で決まれば右を評価しないので、先に `null` と比べれば、値が無くても誤りにならない。
+    XCTAssertFalse(try evaluate("trigger.payload.tag != null && trigger.payload.tag == 'v1'"))
+    XCTAssertTrue(try evaluate("trigger.payload.tag == null || trigger.payload.tag == 'v1'"))
   }
 
   /// 定義の検証では種類が分からない値どうしも、評価で種類が違えば「等しくない」とはみなさない。
@@ -109,5 +112,8 @@ final class JobExpressionTests: XCTestCase {
     XCTAssertTrue(try evaluate(String(repeating: "!", count: 32) + "true"))
     XCTAssertThrowsError(try evaluate(String(repeating: "!", count: 33) + "true"))
     XCTAssertThrowsError(try evaluate(String(repeating: "(", count: 100_000)))
+    let fallback = "trigger.payload.tag ?? "
+    XCTAssertTrue(try evaluate(String(repeating: fallback, count: 32) + "true"))
+    XCTAssertThrowsError(try evaluate(String(repeating: fallback, count: 33) + "true"))
   }
 }
