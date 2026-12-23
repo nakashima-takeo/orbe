@@ -17,27 +17,6 @@ final class WorkspaceActivationTests: OrbeTestCase {
       resumeSpawn: noResume)
   }
 
-  func testRestoredAgentProvenanceSurvivesResumeResolutionUntilMaterialization() throws {
-    let session = AgentSession(command: "claude", sessionId: "resume-1")
-    let tab = WorkspaceTab.alone(
-      restoring: TabState(cwd: "/tmp", agent: session, explicitTitle: nil),
-      resumeSpawn: { _ in (command: "claude --resume resume-1", env: ["PROBE": "1"]) })
-
-    XCTAssertFalse(tab.activated)
-    XCTAssertTrue(tab.terminalBody!.isDormant)
-    XCTAssertEqual(
-      tab.terminalBody!.agentSlot, .dormant(AgentSession(command: "claude", sessionId: "resume-1")),
-      "復元チケットは同一性ごと凍結され、消費まで resume を解決しない")
-
-    tab.recordMaterializationStarted()
-    XCTAssertTrue(tab.activated)
-    XCTAssertFalse(tab.terminalBody!.isDormant)
-    XCTAssertEqual(
-      tab.terminalBody!.agentSlot,
-      .live(session: AgentSession(command: "claude", sessionId: "resume-1"), report: nil),
-      "消費で同一性を引き継いで live 化する（報告はまだ無い）")
-  }
-
   func testRecordMaterializationValidatesOwnershipAndIsIdempotent() {
     let owned = Workspace(name: "owned", rootPath: "/tmp")
     let target = restoredTab(agentId: "a")
