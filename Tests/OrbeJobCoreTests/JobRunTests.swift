@@ -88,6 +88,23 @@ final class JobRunTests: XCTestCase {
       ["test": .succeeded, "deploy": .skipped, "report": .skipped, "cleanup": .running])
   }
 
+  /// これから決まる状態を「無い」とみなすと、先行ステップを後に書いた定義だけ、後続が動かない。
+  func testAConditionSeesHowPrecedingStepsEndedWhateverOrderTheyAreWrittenIn() throws {
+    let steps = [
+      Fixture.command("test"), Fixture.command("fix", ["dependsOn": ["test"], "on": "failed"]),
+      Fixture.command(
+        "deploy",
+        ["dependsOn": ["test", "fix"], "join": "any", "when": "steps.fix.status == 'skipped'"]),
+    ]
+    for steps in [steps, steps.reversed()] {
+      var runner = JobRunner()
+      let run = try runner.start(Fixture.job(steps: steps))
+      runner.finish(run, "test")
+      XCTAssertEqual(
+        runner.statuses(run), ["test": .succeeded, "fix": .skipped, "deploy": .running])
+    }
+  }
+
   /// 誤りをスキップにすると、動かなかった原因が残らない。
   func testAConditionThatCannotBeEvaluatedFailsTheStep() throws {
     var runner = JobRunner()

@@ -49,6 +49,36 @@ extension ActiveJobRunsTests {
     XCTAssertTrue(reason.contains("port"), reason)
   }
 
+  /// 1 つずつ後続へ進めると、`b` がまだ失敗していないうちに `fix` の条件を評価する。
+  func testStepsThatFailAtTheSameLimitAreAllSeenByWhatFollows() throws {
+    let waiting: Fields = ["resources": ["port"]]
+    let fix = Fixture.command(
+      "fix",
+      [
+        "dependsOn": ["a", "b"], "join": "any", "on": "failed",
+        "when": "steps.b.status == 'failed'",
+      ])
+    for ids in [["a", "b"], ["b", "a"]] {
+      var runner = JobRunner()
+      _ = try runner.start(Self.port)
+      let steps = try runner.start(
+        Fixture.job(
+          ["waitTimeoutSeconds": 60], steps: ids.map { Fixture.command($0, waiting) } + [fix]))
+      let calls = try runner.start(
+        Fixture.job(["id": "calls"], steps: ids.map { Fixture.subjob($0, "inner") } + [fix]))
+      for caller in runner.started {
+        _ = try runner.call(
+          Fixture.job(waiting.merging(["id": "inner", "waitTimeoutSeconds": 60]) { $1 }),
+          from: caller)
+      }
+      runner.wait(60)
+      for run in [steps, calls] {
+        XCTAssertEqual(
+          runner.statuses(run), ["a": .failed, "b": .failed, "fix": .running], "\(ids)")
+      }
+    }
+  }
+
   /// スリープから復帰したときは、上限を過ぎていることがある。
   func testWhatCanStartStartsEvenAfterItsLimit() throws {
     var active = ActiveJobRuns()
