@@ -70,7 +70,7 @@ final class BundledResourcesTests: OrbeTestCase {
   }
 
   /// `orbe-completion.zsh` は Orbe の shim dir を同定する印。これが無い `zsh/` を据えると、
-  /// shim と別インスタンスの `activate()` がその dir をユーザーの ZDOTDIR と誤認する。
+  /// shim と別インスタンスの `CompletionShim` がその dir をユーザーの ZDOTDIR と誤認する。
   func testMissingWidgetFileIsNotAShimDir() throws {
     let root = try makeBundleLayout(named: "app")
     try FileManager.default.removeItem(at: root.appendingPathComponent("zsh/orbe-completion.zsh"))

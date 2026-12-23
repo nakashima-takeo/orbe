@@ -43,7 +43,9 @@ case nil:
 
 // zsh 補完の ZDOTDIR shim を GUI プロセス env に据える。surface spawn の base env は
 // プロセス env そのものなので、Ghostty 初期化（下の Ghostty.shared）より前に一度だけ行う。
-CompletionShim.activate()
+for (name, value) in CompletionShim.environmentChanges() {
+  if let value { setenv(name, value, 1) } else { unsetenv(name) }
+}
 
 // 子プロセスへ渡す PATH の解決を背景で仕掛ける。ログインシェルは重い rc を持ちうるので、
 // libghostty 初期化とウィンドウ復元の裏を頭出しに使い、誰かが PATH を要るまでに着地させる。
