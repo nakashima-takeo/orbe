@@ -67,6 +67,8 @@ final class FileTree: RootFilesObserver {
   private(set) var selection: Selection?
   /// 選択表示する行（相対パス）。
   var selected: String? { selection?.path }
+  /// 開いている右クリックのメニューの対象（行か、連なりの段のパス。無ければ nil）。面が書く。
+  var menuTarget: String?
   /// 行内入力。非 nil → nil へ落ちることが「入力の終わり」で、理由（Enter・Esc・取り消し・畳む・閉じる・cd）を
   /// 問わず `onInputEnded` を同期に出す。
   private(set) var newEntry: NewEntry? {

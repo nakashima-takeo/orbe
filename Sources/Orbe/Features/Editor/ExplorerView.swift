@@ -53,12 +53,22 @@ struct ExplorerView: View {
               }
             }
           }
+          .onGeometryChange(for: CGFloat.self) {
+            $0.frame(in: .named(EditorSideRoot.space)).minY
+          } action: { top in
+            shell.updateExplorerLayout { $0.contentTop = top }
+          }
           .padding(.horizontal, Theme.Layout.editorTreeInset)
           // 最後の行の下に行 1 つ分の空き（末尾まで送っても最後の行が下端に付かない）。つまみが測る中身に含める。
           .padding(.bottom, Theme.Layout.editorRow)
           .sidebarScrollContent(id: Content.tree)
         }
         .scrollIndicators(.never)
+        .onGeometryChange(for: CGRect.self) {
+          $0.frame(in: .named(EditorSideRoot.space))
+        } action: { frame in
+          shell.updateExplorerLayout { $0.viewport = frame }
+        }
         .onScrollGeometryChange(for: ScrollGeometry.self, of: \.self) { _, geometry in
           let range = Self.range(geometry)
           if let path = pendingReveal {

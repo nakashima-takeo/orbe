@@ -93,6 +93,9 @@ enum TestIsolation {
   /// stateDir 自体をこの長さで抑える（超える環境では無言で制御 API が無効化するので落とす）。
   static let maxRootPathBytes = 90
 
+  /// このテストの間に Finder で見せるよう頼まれた項目。
+  private(set) nonisolated(unsafe) static var revealedInFinder: [URL] = []
+
   private nonisolated(unsafe) static var installed = false
 
   static func installOnce() {
@@ -196,7 +199,7 @@ enum TestIsolation {
   /// テスト 1 件の作業ディレクトリ（`TestScratch.caseDir`）の下へ、隔離の seam を向け直す。
   ///
   /// 値の素性（永続ファイル・Home のフォルダ・同梱リソース根・プラグイン実体化先・ghostty user 層・通知音の再生層・
-  /// 端末のクリップボード・ゴミ箱）に関わらず **毎テスト無条件に張り直す**。テストが自分で書き換えても
+  /// 端末のクリップボード・ゴミ箱・Finder での表示）に関わらず **毎テスト無条件に張り直す**。テストが自分で書き換えても
   /// 次のテストへ漏れず、戻し忘れが起きえない——申告制を残さないため。`CompletionLearning` だけは `shared` が in-memory へ
   /// 焼き付ける都合で per-test にできず、`installOnce` の固定のままにする。
   ///
@@ -289,6 +292,11 @@ enum TestIsolation {
         "dev.orbe.tests.\(stateDir.lastPathComponent).\(dir.lastPathComponent)"))
     Ghostty.pasteboard = pasteboard
     AppPasteboard.current = pasteboard
+
+    // Finder での表示。既定は本物の Finder を前面に出し、開発者が使っているアプリからフォーカスを奪う（ほかのアプリが
+    // 前面に出ることは `ScreenIsolation` が検出しないので、どのテストも落ちない）。見せるよう頼まれた項目の記録だけにする。
+    revealedInFinder = []
+    FinderReveal.current = { revealedInFinder.append($0) }
   }
 
   /// テスト 1 件の終わり（`tearDown` の後）。

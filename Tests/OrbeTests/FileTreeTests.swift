@@ -30,7 +30,7 @@ final class FileTreeTests: OrbeTestCase {
 
   /// 行の名前（深さぶんの字下げと、連なりの名前の前の段を付けた形）。
   func names(_ tree: FileTree) -> [String] {
-    tree.rows.map { String(repeating: "  ", count: $0.depth) + $0.prefix + $0.name }
+    tree.rows.map { String(repeating: "  ", count: $0.depth) + $0.shownName }
   }
 
   func testLiveTreeListsTheRootAndExpandsDirectoriesLazily() {
@@ -246,5 +246,12 @@ extension FileTree.Row {
   var isInput: Bool {
     if case .input = kind { return true }
     return false
+  }
+}
+
+extension FileTree.Row {
+  /// 行に出る名前（連なりは段を `/` でつないだ形）。
+  @MainActor var shownName: String {
+    chain.dropLast().map { FileTree.name(of: $0) + "/" }.joined() + name
   }
 }

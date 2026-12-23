@@ -32,7 +32,7 @@ extension FileTreeTests {
     XCTAssertEqual(
       names(tree), ["docs", "guide/spec/editor", "  files.md", "  shell.md", "src", "a.txt"])
     let selected = try XCTUnwrap(tree.rows.first { $0.id == tree.selectedRowID })
-    XCTAssertEqual(selected.prefix + selected.name, "guide/spec/editor", "選択を含む行は連なりの行")
+    XCTAssertEqual(selected.shownName, "guide/spec/editor", "選択を含む行は連なりの行")
     XCTAssertTrue(selected.isSelected)
 
     tree.beginNew(isDirectory: false, in: tree.selectedDirectory)

@@ -30,6 +30,10 @@ extension WindowController {
     }
     group.onWindowCommand = { [weak self] command in self?.handleWindowCommand(command) }
     group.onEnterReference = { [weak self] reference in self?.enterReference(reference) }
+    group.onOpenTab = { [weak self] directory in
+      guard let self else { return }
+      openTab(workspaceIndex: activeWorkspace, cwd: directory.path)
+    }
     group.onLocationChange = { [weak self] in self?.refreshChrome() }
     group.view.configure(
       translucency: chromeTranslucency, localization: localization, fontResolver: fontResolver,

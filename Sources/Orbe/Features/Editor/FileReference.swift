@@ -1,14 +1,15 @@
 import Foundation
 
-/// ファイルと行の範囲の参照（`パス:83`・`パス:83-86`）。パスの起点は届け先が決める。
+/// ファイルか、ファイルと行の範囲の参照（`パス`・`パス:83`・`パス:83-86`）。パスの起点は届け先が決める。
 struct FileReference: Equatable {
   let url: URL
-  /// 1 始まりの行の範囲。
-  let lines: ClosedRange<Int>
+  /// 1 始まりの行の範囲（ファイルそのものなら nil）。
+  var lines: ClosedRange<Int>?
 
   /// `path` に行を付けた参照。
   func text(path: String) -> String {
-    lines.count == 1
+    guard let lines else { return path }
+    return lines.count == 1
       ? "\(path):\(lines.lowerBound)" : "\(path):\(lines.lowerBound)-\(lines.upperBound)"
   }
 

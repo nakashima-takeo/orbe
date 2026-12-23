@@ -309,7 +309,7 @@ struct EditorPeekHint: View {
 }
 
 /// 上のバーの host。押してもフォーカスを取らない——フォーカスはバーの操作が決める（画面の切り替え・左の列の開閉）。
-final class EditorBarHost: NSHostingView<EditorBarRoot> {
+final class EditorBarHost: EditorMenuHost<EditorBarRoot> {
   override var acceptsFirstResponder: Bool { false }
 }
 
