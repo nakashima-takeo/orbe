@@ -121,7 +121,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `editor.selection` | 本文の選択の地・ミニマップの選択 | `#264f78` | `#add6ff` |
 | `editor.selectionInactive` | 焦点の無い面の選択の地 | `#3a3d41` | `#e5ebf1` |
 | `editor.findMatch` | 検索の一致の地・ミニマップの一致 | `rgba(234,92,0,.33)` | `rgba(234,92,0,.33)` |
-| `editor.renderedCheckDark` / `renderedCheckLight` | SVG の透明な所に敷く市松模様の 2 色（明暗共通。黒い線とも白い線ともコントラスト比 3 以上） | `#595959` / `#959595` | `#595959` / `#959595` |
+| `editor.renderedCheckDark` / `renderedCheckLight` | SVG の透明な所に敷く市松模様の 2 色（明暗共通。黒い線とも白い線ともコントラスト比 3 以上） | `#5a5a5a` / `#949494` | `#5a5a5a` / `#949494` |
 | `editor.findMatchCurrent` | 現在の一致の地（不透明・選択の地の上） | `#9e6a03` | `#a8ac94` |
 | `editor.findLine` | 現在の一致の行全体の地 | `rgba(255,255,255,.043)` | `rgba(253,255,0,.2)` |
 | `editor.selectionOccurrence` | 選択文字列の他の出現の地（面に焦点が無いとき α 半分）・ミニマップの語の出現 | `rgba(173,214,255,.15)` | `rgba(173,214,255,.5)` |

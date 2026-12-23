@@ -19,6 +19,6 @@ extension Theme.Layout {
 extension Theme.Color {
   /// SVG の透明な所に敷く市松模様の 2 色（明暗共通）。どちらのマスの上でも黒い線と白い線の両方がコントラスト比 3 以上になる
   /// 範囲で、2 色を最も離してある——近い 2 色では、灰色の線が模様に紛れる。
-  static let editorRenderedCheckDark = editorHex(0x595959)
-  static let editorRenderedCheckLight = editorHex(0x959595)
+  static let editorRenderedCheckDark = editorHex(0x5a5a5a)
+  static let editorRenderedCheckLight = editorHex(0x949494)
 }
