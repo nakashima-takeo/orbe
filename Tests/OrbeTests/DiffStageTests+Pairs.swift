@@ -77,6 +77,32 @@ extension DiffStageTests {
     XCTAssertEqual(widened?.anchor, .pair(old: 3, new: 2))
   }
 
+  /// インラインで選んだまとまった行を起点に、並列で ⇧クリックすると、押した面の側で起点の行から押した行までを選ぶ。起点に
+  /// その側の行が無ければ、押した行だけを足す。
+  func testAnInlineAnchorExtendsOnThePressedSide() {
+    let inline = layout(isSide: false)
+    let paired = DiffStage.applyEvent(
+      .toggle(.document(1), group: group), to: nil, key: key, in: inline)
+    XCTAssertEqual(paired?.anchor, .pair(old: 2, new: 1), "前提: 起点はまとまった行")
+    let right = DiffStage.applyEvent(
+      .extend(to: .document(3), group: group), to: paired, key: key, in: layout(isSide: true))
+    XCTAssertEqual(right?.oldLines, [2])
+    XCTAssertEqual(right?.newLines, [1, 2, 3])
+    let left = DiffStage.applyEvent(
+      .extend(to: .document(4), group: group), to: paired, key: key,
+      in: layout(isSide: true, isLeft: true))
+    XCTAssertEqual(left?.oldLines, [2, 3, 4])
+    XCTAssertEqual(left?.newLines, [1])
+    let added = DiffStage.applyEvent(
+      .toggle(.document(3), group: group), to: nil, key: key, in: inline)
+    XCTAssertEqual(added?.anchor, .new(3), "前提: 起点は追加の行")
+    let other = DiffStage.applyEvent(
+      .extend(to: .document(1), group: group), to: added, key: key,
+      in: layout(isSide: true, isLeft: true))
+    XCTAssertEqual(other?.oldLines, [1])
+    XCTAssertEqual(other?.newLines, [3])
+  }
+
   /// ハンク操作の行数は、対を 1 行と数えた行数で、見せ方に依らない。ボタンはハンクの先頭の行に出る。
   func testTheLineCountOfAHunkCountsAPairOnce() throws {
     let context = DiffStage.Context(

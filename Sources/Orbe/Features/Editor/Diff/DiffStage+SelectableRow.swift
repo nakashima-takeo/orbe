@@ -113,6 +113,15 @@ extension DiffLineSelection.SelectableRow {
     }
   }
 
+  /// 側 `side` の行（その側が無ければ nil。`side` が nil なら、この行のまま）。
+  func part(_ side: DiffLineSide?) -> Self? {
+    switch side {
+    case .old: old.map { .old($0) }
+    case .new: new.map { .new($0) }
+    case nil: self
+    }
+  }
+
   /// 有効な側（どちらも無効なら nil）。
   func valid(in valid: DiffStage.ValidLines) -> Self? {
     Self(

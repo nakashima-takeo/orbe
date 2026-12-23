@@ -117,7 +117,8 @@ extension DiffStage {
     let lines = layout.lines(for: bucket)
     var next = baseSelection(current, key: key, bucket: bucket)
     let ordered = selectableRows(for: bucket, in: layout, sideFilter: layout.sideFilter)
-    if let anchor = next.anchor, let i = ordered.firstIndex(of: anchor),
+    // 並列の列は片側の行だけなので、インラインで選んだ対の起点は、押した面の側の行で探す。
+    if let anchor = next.anchor?.part(layout.sideFilter), let i = ordered.firstIndex(of: anchor),
       let j = ordered.firstIndex(of: target)
     {
       next.insert(ordered[min(i, j)...max(i, j)], in: lines)
