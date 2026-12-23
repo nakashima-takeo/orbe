@@ -108,12 +108,14 @@ public struct JobParameter: Equatable, Sendable {
   public let description: String?
 
   static func read(_ fields: FieldReader) -> JobParameter {
-    let type = fields.optional("type")?.choice(ValueType.self) ?? .string
+    let declared = fields.optional("type")
+    let type = declared == nil ? .string : declared?.choice(ValueType.self)
     let given = fields.optional("default")
     let param = JobParameter(
-      type: type, defaultValue: given?.value, description: fields.optional("description")?.text())
+      type: type ?? .string, defaultValue: given?.value,
+      description: fields.optional("description")?.text())
     if let given {
-      if given.value.kind != param.kind {
+      if type != nil, given.value.kind != param.kind {
         fields.log.report(given.place, param.mismatch(given.value))
       }
       if given.value.mentionsTemplate {
