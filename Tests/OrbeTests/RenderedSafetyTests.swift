@@ -145,6 +145,18 @@ final class RenderedSafetyTests: OrbeTestCase {
     }
   }
 
+  /// コードの囲みを付けずに書いた要素の名前は、閉じタグを持たない要素でも、書かれた字で読める。チェックリストの箱は箱のまま。
+  func testTagNamesWrittenAsProseStayReadable() throws {
+    let hosted = try hostRendered()
+    let prose = "List<object> の <base> に、<input> と <meta> を足す"
+    try hosted.show(try caseFile("a.md", "\(prose)\n\n- [ ] 作業 <input type=\"checkbox\">\n"))
+    let text = try hosted.view.text()
+    XCTAssertTrue(text.contains(prose), text)
+    XCTAssertEqual(
+      try hosted.view.run("return document.querySelectorAll('input').length") as? Int, 2,
+      "チェックリストの箱と、書かれた箱")
+  }
+
   // MARK: - 外部への接続
 
   /// 作り直しをすり抜けた要素が面に在っても、つなぐ先は `https` の画像だけで、書かれたスクリプトは動かず、別のページへ移らない。
@@ -292,6 +304,31 @@ final class RenderedSafetyTests: OrbeTestCase {
     XCTAssertTrue(settled, "すべての画像が、出るか代替テキストになるかに決まる")
     XCTAssertEqual(Set(pictures), Set(shown.keys))
     XCTAssertEqual(Set(alternatives), Set(hidden.keys).union(unnamed.keys))
+  }
+
+  /// 代替テキストもファイル名も無い画像は、欠けていることが分かるように行き先を出す（`data:` は種類まで）。行き先の無い `img` は
+  /// 何も出さない。
+  func testAnImageWithoutAnyNameShowsItsDestination() throws {
+    let hosted = try hostRendered()
+    try hosted.show(
+      try caseFile(
+        "a.md",
+        """
+        ![](http://127.0.0.1:9/)
+
+        ![](data:image/png;base64,iVBORw0KGgo=)
+
+        前<img>後
+        """))
+    let found = try hosted.view.run(
+      """
+      return [...document.querySelectorAll("p")].map((p) => {
+        const isShown = [...p.children].some((child) => child.getClientRects().length > 0);
+        return [p.textContent, isShown ? "枠" : ""];
+      });
+      """)
+    XCTAssertEqual(
+      found as? [[String]], [["http://127.0.0.1:9/", "枠"], ["data:image/png", "枠"], ["前後", ""]])
   }
 }
 

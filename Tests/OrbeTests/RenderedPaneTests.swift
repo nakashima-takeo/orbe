@@ -77,22 +77,35 @@ final class RenderedPaneTests: OrbeTestCase {
     XCTAssertEqual(hosted.session.form(of: document.url), .rendered)
   }
 
-  func testAChangedImageIsReloadedWithoutReloadingTheOthers() throws {
+  /// 読み直すのは、ファイルが変わった画像と、無かったファイルができた画像だけ。symlink のフォルダの下にできた画像も出る。
+  func testOnlyTheImagesWhoseFilesChangedOrAppearedAreReloaded() throws {
     let repo = try TempGitRepo(name: "rendered-pane")
     for name in ["changed.png", "kept.png"] {
       try pngImage(side: 2).write(to: repo.url(name))
     }
-    try repo.write("a.md", "![変わる図](changed.png)\n\n![変わらない図](kept.png)\n")
+    try FileManager.default.createDirectory(
+      at: repo.url("shared"), withIntermediateDirectories: false)
+    try FileManager.default.createSymbolicLink(
+      at: repo.url("linked"), withDestinationURL: repo.url("shared"))
+    try repo.write(
+      "a.md", "![変わる図](changed.png)\n\n![変わらない図](kept.png)\n\n![後からできる図](linked/later.png)\n")
     let hosted = try hostRendered(root: repo.root)
     let view = hosted.view
     try hosted.show(repo.url("a.md"))
-    let widths = "return JSON.stringify([...document.images].map((image) => image.naturalWidth))"
-    XCTAssertTrue(try waitUntil(10) { try view.run(widths) as? String == "[2,2]" }, "前提: 図が出る")
-    let kept = try XCTUnwrap(try view.run("return document.images[1].src") as? String)
+    func waitWidths(_ widths: String, _ message: String) throws {
+      try view.wait(
+        until:
+          "return [...document.images].map((image) => image.naturalWidth).join() === '\(widths)'",
+        message)
+    }
+    try waitWidths("2,2", "前提: ファイルの在る図だけが出る")
 
+    try pngImage(side: 3).write(to: repo.url("shared/later.png"))
+    try waitWidths("2,2,3", "後からできた図が出る")
+    // 知らせは書いた順に届くので、開く前の書き込みの知らせによる読み直しは、ここまでに済んでいる。
+    let kept = try XCTUnwrap(try view.run("return document.images[1].src") as? String)
     try pngImage(side: 4).write(to: repo.url("changed.png"))
-    XCTAssertTrue(
-      try waitUntil(10) { try view.run(widths) as? String == "[4,2]" }, "変わった図が新しくなる")
+    try waitWidths("4,2,3", "変わった図が新しくなる")
     XCTAssertEqual(try view.run("return document.images[1].src") as? String, kept, "ほかの図は読み直さない")
   }
 

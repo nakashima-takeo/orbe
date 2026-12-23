@@ -52,13 +52,16 @@ extension EditorLinkHoverTests {
   }
 
   /// プレビューに出るのは、見えている字ではなく行き先。web は正規化した URL なので、似た字で綴った偽の host を見分けられる。
-  /// 相対の行き先と見出しは、書かれた字で読める。リンクから外れると消える。
+  /// 相対の行き先と見出しは、書かれた字で読める。ただし、字に戻すと URL に見える行き先は、手元のファイルを開くリンクが web へ
+  /// 行くように見えるので、書かれたまま出す。リンクから外れると消える。
   func testRenderedLinkHoverShowsWhereTheLinkGoes() throws {
     let links = [
       ("[https://example.com/shown](https://example.com/actual)", "https://example.com/actual"),
       ("<a href=\"https://\u{0430}pple.com/\">apple.com</a>", "https://xn--pple-43d.com/"),
       ("[見せ方](rendered.md#見せ方)", "rendered.md#見せ方"),
       ("[見出し](#見出し)", "#見出し"),
+      ("[公式](https%3A//apple.com/setup.html)", "https%3A//apple.com/setup.html"),
+      ("[公式](%20https%3A//apple.com/setup.html)", "%20https%3A//apple.com/setup.html"),
     ]
     let hosted = try hostRendered()
     try hosted.show(
@@ -129,7 +132,8 @@ extension EditorLinkHoverTests {
       "作業ツリーのルートから辿る")
   }
 
-  /// 名前に残るのは、文字・数字・空白・`-`・絵文字をつなぐ見えない字だけで、画像は字を持たない。
+  /// 名前に残るのは、文字・数字・空白・`-`・絵文字をつなぐ見えない字だけで、画像は字を持たない。`#` だけの行き先は、名前の空に
+  /// なる見出しが在っても、文書の先頭。
   func testRenderedHeadingLinksMoveWithinTheDocument() throws {
     let filler = (1...40).map { "段落 \($0)\n" }.joined(separator: "\n")
     let headings = [
@@ -141,7 +145,9 @@ extension EditorLinkHoverTests {
     let hosted = try hostRendered()
     let document = try hosted.show(
       try caseFile(
-        "a.md", (links + ["## 読む 所\n\n\(filler)"] + sections).joined(separator: "\n")))
+        "a.md",
+        (links + ["[先頭へ](#)\n", "## 読む 所\n\n\(filler)", "## 🎉\n\n\(filler)"] + sections)
+          .joined(separator: "\n")))
     for (index, (heading, _)) in headings.enumerated() {
       try hosted.press(link: "リンク \(index)")
       let isAtTop = try waitUntil(10) {
@@ -149,6 +155,9 @@ extension EditorLinkHoverTests {
       }
       XCTAssertTrue(isAtTop, "「\(heading)」が上端に来る")
     }
+    try hosted.press(link: "先頭へ")
+    try hosted.view.wait(
+      until: "return document.scrollingElement.scrollTop === 0", "文書の先頭へ動く")
     XCTAssertTrue(hosted.session.activeDocument === document)
   }
 }
