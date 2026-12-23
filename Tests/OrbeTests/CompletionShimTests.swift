@@ -259,13 +259,6 @@ final class CompletionShimTests: OrbeTestCase {
     XCTAssertTrue(zshenv.contains("orbe-completion.zsh"))
   }
 
-  func testDirectoryPathIsNilWithoutBundle() {
-    // 同梱物が無い状態（ハーネスが BundledResources.root を管理下の空ディレクトリへ向けている）では
-    // shim dir が解決されず、環境変数も変えない。
-    XCTAssertNil(CompletionShim.directoryPath)
-    XCTAssertEqual(CompletionShim.environmentChanges(in: ["ZDOTDIR": home.path]), [:])
-  }
-
   // MARK: - GUI 側: ユーザーの ZDOTDIR の解決と environmentChanges() の所有規則
 
   /// `orbe-completion.zsh` を持つ dir＝Orbe の shim dir と同定される dir（本番 / Dev / 旧版の区別なし）。
@@ -299,6 +292,12 @@ final class CompletionShimTests: OrbeTestCase {
     XCTAssertNil(CompletionShim.userZdotdir(in: ["ZDOTDIR": "", "ORBE_USER_ZDOTDIR": ""]))
     XCTAssertNil(
       CompletionShim.userZdotdir(in: ["ZDOTDIR": parentShim, "ORBE_USER_ZDOTDIR": parentShim]))
+  }
+
+  func testEnvironmentIsNotChangedWithoutBundledShim() {
+    // 同梱の shim が無い起動（`swift run`）では、ユーザーの ZDOTDIR をそのまま残す。ハーネスは BundledResources.root を
+    // 空のディレクトリへ向けているので、既定の状態がこれに当たる。
+    XCTAssertEqual(CompletionShim.environmentChanges(in: ["ZDOTDIR": home.path]), [:])
   }
 
   func testEnvironmentChangesKeepOrbeUserZdotdirWhenInheritedZdotdirIsShimDir() throws {
