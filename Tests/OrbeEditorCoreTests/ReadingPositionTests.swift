@@ -21,6 +21,20 @@ final class ReadingPositionTests: XCTestCase {
     }
   }
 
+  /// 読んでいる所の前と後ろの、遠く離れた行が一緒に変わっても、同じ行を指す。
+  func testThePlaceStaysBetweenChangesFarApart() {
+    let lines = (0..<2_000).map { "line \($0)" }
+    var changed = lines
+    changed[1_900] = "changed"
+    changed.insert(contentsOf: ["added", "added", "added"], at: 100)
+    let (old, new) = (
+      TextRope(lines.joined(separator: "\n")), TextRope(changed.joined(separator: "\n"))
+    )
+    XCTAssertEqual(
+      ReadingPosition(offset: old.lineStart(1_000)).moved(from: old, to: new),
+      ReadingPosition(offset: new.lineStart(1_003)))
+  }
+
   /// 最終行の後の差し込みの中を読んでいれば、本文が変わっても最終行の後に留まる。
   func testThePlaceAfterTheLastLineStaysAfterTheLastLine() {
     let (old, new) = (TextRope("a\nb"), TextRope("x\na\nb"))
