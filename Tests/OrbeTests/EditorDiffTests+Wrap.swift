@@ -73,6 +73,7 @@ extension EditorDiffTests {
     let (tab, _) = tab()
     let (editor, pane) = (tab.group.editor, tab.group.view.editor)
     let document = try editor.open(repo.url("long.txt"), as: .pinned)
+    editor.show(document)
     pane.layoutSubtreeIfNeeded()
     pumpMain(until: { document.hunksBase != nil }, "前提: 行差分が揃い、diff が開いてすぐに面を借りる")
     let surface = try engine(document.surface)
@@ -93,7 +94,10 @@ extension EditorDiffTests {
     XCTAssertEqual(surface.viewport.top, RowPosition(line: 20, offset: 2), "Files へ戻る")
 
     let diff = try editor.openDiff(id("long.txt", .workingTree))
+    editor.selectScreen(.changes)
+    pane.layoutSubtreeIfNeeded()
     waitRows(diff, "前提: 並びが届く") { !$0.isEmpty }
+    pumpMain(until: { diff.placement == .placed }, "前提: 最初の変更へ送り終える")
     openAllFolds(diff)
     editor.show(document)
     pane.layoutSubtreeIfNeeded()

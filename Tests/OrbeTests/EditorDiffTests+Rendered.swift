@@ -19,6 +19,7 @@ extension EditorDiffTests {
     session.selectScreen(.changes)
     pane.layoutSubtreeIfNeeded()
     waitRows(diff, "足した段落が追加に出る") { $0.style(ofLine: 2) == DiffStyle.added }
+    pumpMain(until: { diff.placement == .placed }, "前提: 最初の変更へ送り終える")
     openAllFolds(diff)
     let text = try XCTUnwrap(diff.document).text
     let surface = try engine(diff.newSurface)

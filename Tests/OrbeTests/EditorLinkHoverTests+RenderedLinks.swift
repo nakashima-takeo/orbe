@@ -56,7 +56,7 @@ extension EditorLinkHoverTests {
   func testRenderedLinkHoverShowsWhereTheLinkGoes() throws {
     let links = [
       ("[https://example.com/shown](https://example.com/actual)", "https://example.com/actual"),
-      ("<a href=\"https://\u{0430}pple.com/\">https://apple.com/</a>", "https://xn--pple-43d.com/"),
+      ("<a href=\"https://\u{0430}pple.com/\">apple.com</a>", "https://xn--pple-43d.com/"),
       ("[見せ方](rendered.md#見せ方)", "rendered.md#見せ方"),
       ("[見出し](#見出し)", "#見出し"),
     ]
