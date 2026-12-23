@@ -1,8 +1,8 @@
 import AppKit
 import OrbeEditorCore
 
-/// エクスプローラー・検索結果・開いているファイル（上のバーのボタンと ⌘P の一覧）の右クリックのメニュー。押した所の対象を
-/// 一覧から受け、項目を決めるのはここだけ。
+/// エクスプローラー・検索結果・開いているファイル（上のバーのボタンと ⌘P の一覧）の右クリックのメニューと、上のバーの
+/// 右クリックの振り分け。押した所の対象を一覧から受け、項目を決めるのはここだけ。
 extension EditorPaneView {
   func wireListMenus() {
     shell.updateExplorerLayout = { [weak self] change in
@@ -10,7 +10,26 @@ extension EditorPaneView {
       change(&explorerLayout)
     }
     sideHost.menuAt = { [weak self] point in self?.explorerMenu(at: point) }
-    barHost.menuAt = { [weak self] point in self?.currentFileMenu(at: point) }
+    shell.barChipFrameDidChange = { [weak self] screen, frame in
+      self?.barChipFrames[screen] = frame
+    }
+    barHost.menuAt = { [weak self] point in self?.barMenu(at: point) }
+  }
+
+  /// 上のバーの点に出すメニュー（Files は今の項目のボタン、Changes はブランチ名の札の上だけ）。
+  private func barMenu(at point: NSPoint) -> NSMenu? {
+    guard let session = group?.editor else { return nil }
+    switch session.screen {
+    case .files:
+      guard let url = session.activeURL, itemButtonFrame?.contains(point) == true else {
+        return nil
+      }
+      return openFileMenu(url)
+    case .changes:
+      return barChipFrames[.changes]?.contains(point) == true ? branchMenu() : nil
+    case .pullRequest:
+      return nil
+    }
   }
 
   // MARK: - エクスプローラー
@@ -61,14 +80,6 @@ extension EditorPaneView {
   }
 
   // MARK: - 開いているファイル
-
-  /// 上のバーの点に出すメニュー（Files の画面の、今の項目のボタンの上だけ）。
-  private func currentFileMenu(at point: NSPoint) -> NSMenu? {
-    guard let session = group?.editor, session.screen == .files, let url = session.activeURL,
-      itemButtonFrame?.contains(point) == true
-    else { return nil }
-    return openFileMenu(url)
-  }
 
   /// 開いている文書 `url` のメニュー。「ほか」と「すべて」が指すのは、今開いている文書。
   func openFileMenu(_ url: URL) -> NSMenu? {

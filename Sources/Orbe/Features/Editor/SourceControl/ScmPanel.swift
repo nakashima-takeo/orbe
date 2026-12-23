@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// ソース管理パネルの面ごとの状態——根のサービスの観測（status・git の状態）・件数・区分の中身と変更の列の行の組・グラフ・
 /// 未 push のコミット・HEAD が push 済みか・ステージ済みの行数・選んでいるタブ・絞り込みの文字列・選択・変更の列と絞り込みの欄の焦点。worktree の
@@ -80,6 +80,8 @@ final class ScmPanel {
     { _, _ in }
   /// 破棄の確認を出す（確認が要らなければそのまま破棄する）。
   @ObservationIgnored var onDiscard: ([ScmChanges.File]) -> Void = { _ in }
+  /// 変更の列の行の右クリックのメニュー（nil なら出さない）。
+  @ObservationIgnored var menu: (ScmRowID) -> NSMenu? = { _ in nil }
   /// 欄の変換を確定する（載っている欄が登録する。欄が無い・変換中でなければ何もしない）。確定した字は、返る前に worktree
   /// のメッセージに入る。
   @ObservationIgnored var confirmComposition: () -> Void = {}

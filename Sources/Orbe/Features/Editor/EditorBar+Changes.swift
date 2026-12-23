@@ -11,6 +11,7 @@ extension EditorBarRoot {
         HStack(spacing: Self.spacing) {
           EditorBarSeparator()
           ScmBranchChip(label: branch.label)
+            .onBarChipFrameChange { shell.barChipFrameDidChange(.changes, $0) }
         }
         .editorBarPart(drops: .chip, grows: .chipWide)
       }
@@ -30,8 +31,8 @@ extension EditorBarRoot {
   }
 }
 
-/// ブランチ名の札（表示だけ）。ブランチの印と名前（detached HEAD は短い sha）。名前は、幅が無ければ末尾を省略し、先頭の 4 字と
-/// 「…」より狭くならない。
+/// ブランチ名の札（押せない。右クリックのメニューは pane が出す）。ブランチの印と名前（detached HEAD は短い sha）。名前は、
+/// 幅が無ければ末尾を省略し、先頭の 4 字と「…」より狭くならない。
 struct ScmBranchChip: View {
   let label: String
 
