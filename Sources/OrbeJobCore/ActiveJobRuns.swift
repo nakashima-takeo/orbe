@@ -16,8 +16,11 @@ public struct ActiveJobRuns: Equatable, Sendable {
 
   /// `subjob` で呼ばれたのではない実行を受け付ける。同じジョブの実行が終わっていないために起動しないときは、受け付けずに false を返す。
   /// 渡せるのは、終わっていない実行だけ。終わった実行は、操作した後も終わったままのことがあるので、`isEnded` を確かめてから渡す。
+  /// 受け付け済みの実行への操作は、`update` で行う。
   public mutating func submit(_ run: JobRun) -> Bool {
-    precondition(run.caller == nil && !run.isEnded, "呼ばれた実行か、終わった実行")
+    precondition(
+      run.caller == nil && !run.isEnded && self[run.id] == nil,
+      "呼ばれた実行か、終わった実行か、受け付け済みの実行")
     let isPrevious = { (other: JobRun) in other.caller == nil && other.job == run.job }
     switch run.definition.concurrency {
     case .skip: if runs.contains(where: isPrevious) { return false }
