@@ -4,7 +4,7 @@ struct LineSimilarity {
   private static let similarPercent = 60
   /// 足した字を探すときの、相手の行に同じ語が無い英字の語の数の、両側の積の上限。
   /// 似ている行どうしはそういう語が少ないので、越える組では、一致する語だけを数える。
-  private static let maximumWordProduct = 100
+  private static let maximumWordProduct = 64
 
   /// 比べる 1 行の、語ごとの数（語の番号で引く）。
   private var counts: [Int32] = []
