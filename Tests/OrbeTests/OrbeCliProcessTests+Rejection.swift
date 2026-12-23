@@ -140,7 +140,7 @@ extension OrbeCliProcessTests {
   }
 
   /// 値必須フラグ（`--dir` / `--cmd`）の値の席は空けられない——`-` 始まり・空文字・値なしは usage エラー。`ws dir` の
-  /// `<path>` の席も、空文字は usage エラー。
+  /// `<path>` の席も、空（空白だけを含む）は usage エラー。
   ///
   /// 飲むと**飲まれたトークンは残余に落ちない**ので `rejectLeftoverFlags` では捕まらない——門番を
   /// 全サブコマンドへ通しても塞がらない、値の席から入る別経路になる。
@@ -158,7 +158,7 @@ extension OrbeCliProcessTests {
       (["tab", "new", "--dir", "--cmd", "claude"], "--dir requires a <path> value"),
       (["tab", "new", "--dir"], "--dir requires a <path> value"),
       (["ws", "new", "proj", "--dir", ""], "--dir requires a <path> value"),
-      (["ws", "dir", "current", ""], "ws dir requires <id|current> <path>"),
+      (["ws", "dir", "current", "  "], "ws dir requires <id|current> <path>"),
       (["tab", "send", "5", "--text", "  "], "--text requires a value"),
     ] {
       failure(
