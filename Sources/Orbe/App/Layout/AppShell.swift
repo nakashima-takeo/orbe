@@ -54,6 +54,10 @@ import SwiftUI
   var contentIsEmpty = false
   /// 窓が main window か（WindowController が main の得失で書く）。false の間 chrome は退いた姿で描く。
   var windowIsMain = false
+  /// 最前面固定の縁を出すか（WindowController が固定の状態を反映する）。
+  var windowPinShown = false
+  /// 最前面に固定した回数。増えた瞬間に縁を 1 回光らせる。
+  var windowPinFlashToken = 0
 
   /// 前面 overlay の種別と、その描画状態（@Observable モデル）。提示元が立て下げる。
   /// タブ追加メニュー（モデルがある＝メニューが前面）とハーネスのポップオーバーのモデルは種別に結び、それぞれの種別を離れた時点で解放する。
@@ -200,6 +204,10 @@ struct AppShell: View {
       if let menu = model.tabAddMenu {
         TabAddMenuLayer(model: menu, heading: tabAddMenuHeading, anchors: anchors)
       }
+    }
+    // 最前面固定は窓そのものの状態なので、その縁は暗幕やメニューよりも手前で全周に描く。
+    .overlay {
+      WindowPinOverlay(shown: model.windowPinShown, flashToken: model.windowPinFlashToken)
     }
     // タイトルバー非表示・fullSizeContentView の窓全面を占める（chrome が信号機帯まで届く）。
     // SwiftUI 既定のタイトルバー safe-area インセットを無効化し、chrome を窓最上段まで全面レイアウトする。

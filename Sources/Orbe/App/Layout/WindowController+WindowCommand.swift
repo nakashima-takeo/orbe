@@ -20,6 +20,7 @@ extension WindowController {
     case .toggleHelp: showHelp()
     case .toggleEditorFace: toggleEditorFace()
     case .findInProject: findInProject()
+    case .toggleWindowPin: toggleWindowPin()
     }
   }
 
