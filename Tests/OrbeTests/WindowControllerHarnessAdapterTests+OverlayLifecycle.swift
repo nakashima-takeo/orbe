@@ -70,9 +70,7 @@ extension WindowControllerHarnessAdapterTests {
   /// ライブ更新購読・`pendingAdapterRetryTab`（操作終了時含む）が保持されることを守る。
   func testUpdateChangesRoundTripPreservesSettingsSubpaletteAndPendingRetry() throws {
     let dlGate = AsyncGate()
-    let shouldFail = LockedBox(true)
-    let transport = makeCodexFakeACPTransport(
-      downloadGate: dlGate, shouldFailDownload: shouldFail)
+    let transport = makeCodexFakeACPTransport(downloadGate: dlGate, shouldFailDownload: true)
     let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
     HarnessAdapterHTTPTransportFactory.makeOverride = { transport }
     defer {

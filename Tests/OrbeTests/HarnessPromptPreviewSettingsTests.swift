@@ -83,6 +83,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     let model = HarnessPromptPreviewModel(context: ctx)
     XCTAssertTrue(model.isConfigAvailable)
     XCTAssertEqual(model.preview.skillCount, 2)
+    XCTAssertEqual(model.preview.repositoryTarget, fx.target)
     XCTAssertEqual(
       model.preview.sections.map(\.kind),
       [

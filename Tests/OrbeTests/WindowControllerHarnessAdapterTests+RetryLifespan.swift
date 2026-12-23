@@ -79,8 +79,7 @@ extension WindowControllerHarnessAdapterTests {
   /// `pendingAdapterRetryTab` をクリアし、後続の設定変更で背景タブが誤再接続されないことを守る。
   func testClosedOperationFailureClearsPendingRetry() throws {
     let dlGate = AsyncGate()
-    let transport = makeCodexFakeACPTransport(
-      downloadGate: dlGate, shouldFailDownload: LockedBox(true))
+    let transport = makeCodexFakeACPTransport(downloadGate: dlGate, shouldFailDownload: true)
     let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
     HarnessAdapterHTTPTransportFactory.makeOverride = { transport }
     defer {

@@ -132,7 +132,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
 
   func makeCodexFakeACPTransport(
     downloadGate: AsyncGate? = nil,
-    shouldFailDownload: LockedBox<Bool>? = nil
+    shouldFailDownload: Bool = false
   ) -> StubHarnessAdapterHTTPTransport {
     let script = "#!/bin/sh\nexec '\(HarnessTestSupport.fakeACPPath)' --cli-style codex \"$@\"\n"
     let archive = TarGz.buildTarGz([
@@ -167,7 +167,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
           _ = await downloadGate.wait(resumeOnCancel: false)
           try Task.checkCancellation()
         }
-        if shouldFailDownload?.get() == true {
+        if shouldFailDownload {
           throw HarnessAdapterError.httpError(statusCode: 500)
         }
         try archive.write(to: dest)

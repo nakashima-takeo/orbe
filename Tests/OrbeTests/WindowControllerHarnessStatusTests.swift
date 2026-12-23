@@ -149,6 +149,20 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     let secondToken = try XCTUnwrap(streamModel.inquiryFocusRequest)
     XCTAssertEqual(secondToken.sessionId, head.sessionId)
     XCTAssertGreaterThan(secondToken.serial, firstToken.serial, "再ジャンプで単調増加トークンが発行される")
+
+    try verifyAnsweredRowFocusesRemainingInquiry(row, wc: wc, hub: hub, stream: streamModel)
+  }
+
+  /// 先頭の問い合わせを回答しても待ちが続く間、回答前の行からは残りの問い合わせのセッションへ移る。
+  private func verifyAnsweredRowFocusesRemainingInquiry(
+    _ row: AttentionRow, wc: WindowController, hub: HarnessHub, stream: HarnessStreamModel
+  ) throws {
+    let answered = try XCTUnwrap(hub.currentInquiry)
+    let remaining = try XCTUnwrap(hub.inquiries.first { $0.sessionId != answered.sessionId })
+    XCTAssertEqual(stream.activeDisplayedSessionId, answered.sessionId, "前提: 回答する側を表示中")
+    try hub.answer(inquiryId: answered.id, with: .permission(optionId: "allow"))
+    wc.focusAttentionRow(row)
+    XCTAssertEqual(stream.activeDisplayedSessionId, remaining.sessionId)
   }
 
   /// 前面視認中ハーネスタブの `done` は `done → idle` 順で emit して音を出さず同期消費し、
