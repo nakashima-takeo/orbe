@@ -7,7 +7,8 @@ import WebKit
 /// 終わってから次に借りられるまで）は、地の色だけを見せる。WebKit の描画を止めないよう、中身は `isHidden` ではなく不透明度で隠す。
 ///
 /// 描画が固まる場合は 2 つに分けて扱う。中身を描き終えない（描けない）ときは、借り手に面を返させ、面は残す。描画の子プロセスが
-/// 応えないときは、面を捨てて作り直す。別の子プロセスで描く GPU の側が固まった場合は、面を作り直しても解けない。
+/// 応えないときは、子プロセスを終わらせ、面を捨てて作り直す。別の子プロセスで描く GPU の側が固まった場合は、面を作り直しても
+/// 解けない。面を使っている間は、描画の子プロセスのメモリも見張る（`RenderedMemoryGuard`）。
 @MainActor
 final class RenderedView: NSView {
   /// 「空にする」に応えるのを待つ上限（秒）。
@@ -28,6 +29,8 @@ final class RenderedView: NSView {
   private var clearing: Task<Void, Never>?
   /// 貸した面を用意している。
   private var preparing: Task<Void, any Error>?
+  /// 前に借りていた文書の残りが、面に在りうる。その間に子プロセスが終わっても、今の借り手のせいではない。
+  private var hasLeftovers = false
   /// 描き終えるのを待っている中身の数。
   private var drawingCount = 0
   private let drawingLimit: TimeInterval
@@ -35,13 +38,19 @@ final class RenderedView: NSView {
     NSLog("[editor] rendered view did not finish drawing in time")
     self?.fail()
   }
+  private let memoryLimit: UInt64
+  private lazy var memoryGuard = RenderedMemoryGuard(limit: memoryLimit) { [weak self] in
+    guard let self, client != nil || clearing != nil else { return nil }
+    return web
+  }
 
   /// 同梱物の根 `root` に殻のページの資源が無ければ nil（整形表示を持たない構成）。`drawingLimit` は、中身を描き終えるのを待つ
-  /// 上限（秒）。
-  init?(root: URL?, drawingLimit: TimeInterval = 10) {
+  /// 上限（秒）。`memoryLimit` は、描画の子プロセスに許すメモリ（バイト）。
+  init?(root: URL?, drawingLimit: TimeInterval = 10, memoryLimit: UInt64 = 2 << 30) {
     guard let page = RenderedPage(root: root) else { return nil }
     self.page = page
     self.drawingLimit = drawingLimit
+    self.memoryLimit = memoryLimit
     images = RenderedImages(page: page)
     super.init(frame: .zero)
     wantsLayer = true
@@ -78,6 +87,7 @@ final class RenderedView: NSView {
     client?.release()
     turn(to: document)
     if web == nil { makeWebView() }
+    memoryGuard.start()
     preparing = Task { try await prepare() }
   }
 
@@ -93,6 +103,7 @@ final class RenderedView: NSView {
   private func turn(to document: RenderedDocument?) {
     client = document
     number += 1
+    hasLeftovers = web != nil
     drawingCount = 0
     deadline.stop()
     images.follow(document?.document.url)
@@ -104,7 +115,7 @@ final class RenderedView: NSView {
     number == self.number ? client : nil
   }
 
-  /// 面を空にする。応えなければ、描画の子プロセスが固まっているので、面を捨てる。
+  /// 面を空にする。応えなければ、描画の子プロセスが固まっているので、終わらせて面を捨てる。
   private func clear() {
     guard isLoaded, clearing == nil else { return }
     let answer = Task { _ = try? await ask("OrbeView.clear()", [:]) }
@@ -113,16 +124,23 @@ final class RenderedView: NSView {
       clearing = nil
       guard !isResponsive, let web, web === self.web else { return }
       NSLog("[editor] rendered view does not respond")
+      RenderedProcess(of: web)?.terminate()
       discardWebView()
     }
   }
 
   /// 貸した面を用意する——前の「空にする」が済み、殻のページが読み込まれ、空の状態が画面に載るのを待つ。前の文書で固まった描画が
-  /// 解けるのを待つ時間は、次の文書の時限に数えない。
+  /// 解けるのを待つ時間は、次の文書の時限に数えない。待つ間に面が作り直されたら、新しい面で待ち直す。
   private func prepare() async throws {
     await clearing?.value
-    try await loading?.value
-    try await ask("await OrbeView.prepare()", [:])
+    weak let web = web
+    do {
+      try await loading?.value
+      try await ask("await OrbeView.prepare()", [:])
+    } catch {
+      guard let current = self.web, current !== web else { throw error }
+      try await prepare()
+    }
   }
 
   /// 見えている借り手には失敗を知らせ、面を返させる。見えていない借り手は、次に見えたときに借り直す。
@@ -161,6 +179,7 @@ final class RenderedView: NSView {
   /// 面の関数 `function` を呼び、描き終えるのを待つ。時限は、先に頼んだ中身を待つ間も数え続け、1 つ描き終えるたびに 0 に戻す——
   /// 固まった面に本文の変更が続けて届いても、数え直さない。
   private func draw(_ function: String, _ content: [String: Any], for number: Int) async throws {
+    hasLeftovers = false
     if drawingCount == 0 { deadline.start() }
     drawingCount += 1
     defer {
@@ -214,6 +233,7 @@ final class RenderedView: NSView {
     web.alphaValue = 0
     addSubview(web)
     self.web = web
+    hasLeftovers = false
     loading = Task { try await load(web) }
   }
 
@@ -232,9 +252,9 @@ final class RenderedView: NSView {
     didLoad.take()?.resume(with: result)
   }
 
-  /// 描画の子プロセスが終わったか、殻のページが働かないときに呼ぶ。借り手に面を返させて、面を捨て、次に借りられたときに作り直す。
-  /// 見えている借り手には失敗を知らせる——同じ文書を自動で開き直すと、落ちることを繰り返す。知らせるのは捨てる前——先に捨てると、面の持つ
-  /// 焦点が窓へ落ち、替わりの見せ方へ移らない。
+  /// 今の借り手の中身で描画の子プロセスが終わったか、殻のページが働かないときに呼ぶ。借り手に面を返させて、面を捨て、次に
+  /// 借りられたときに作り直す。見えている借り手には失敗を知らせる——同じ文書を自動で開き直すと、落ちることを繰り返す。知らせるのは
+  /// 捨てる前——先に捨てると、面の持つ焦点が窓へ落ち、替わりの見せ方へ移らない。
   private func discard() {
     isLoaded = false
     fail()
@@ -295,7 +315,7 @@ extension RenderedView: WKNavigationDelegate {
 
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     guard webView === web else { return }
-    discard()
+    if hasLeftovers { discardWebView() } else { discard() }
   }
 }
 
