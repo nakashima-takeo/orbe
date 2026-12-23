@@ -74,6 +74,7 @@ extension JobDefinitionTests {
     try assertConditionsRejected([
       "steps.a.status == 'success'", "steps.a.status in ['failed', 'success']",
       "!('success' in [steps.a.status])", "(steps.a.status ?? 'none') != 'success'",
+      "(steps.a.status ?? null) != 'success'",
       "trigger.id == 'nigth'", "trigger.kind != 'timer'",
       "steps.a.exitCode == '0'", "params.count == 'v'", "params.config > 1",
       "params.count contains 1", "params.text", "params.text == 'v' && 1",

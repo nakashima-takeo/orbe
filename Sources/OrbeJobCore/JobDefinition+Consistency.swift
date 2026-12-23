@@ -347,11 +347,12 @@ extension JobExpression.Node {
   private func possibleTexts(in scope: ConditionScope) -> Set<String>? {
     switch self {
     case .literal(.string(let text)): return [text]
+    case .literal: return []
     case .reference(let reference): return scope.possibleValues(of: reference)
     case .fallback(let first, let second):
       guard let first = first.possibleTexts(in: scope) else { return nil }
       return second.possibleTexts(in: scope)?.union(first)
-    case .literal, .list, .not, .and, .or, .compare, .contains: return nil
+    case .list, .not, .and, .or, .compare, .contains: return nil
     }
   }
 }
