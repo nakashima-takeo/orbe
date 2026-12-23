@@ -6,8 +6,9 @@ import simd
 /// スクロール——main の操作（区間を見せる・俯瞰の操作で決めた位置）と、取引の終わりに当てる見せ方（指の出来事とスクロールだけのキーは並びが受ける）。
 /// 位置は載っている並びのもので、載っていない面への位置の操作は何もしない。
 extension MetalTextSurface {
-  /// 利用者が面を操作した（スクロール・押下・右クリック・打鍵・メニューのコマンド）ことを載せる側へ知らせる。
+  /// 利用者が面を操作したことを、載っている並びと、面の受け手へ知らせる。
   func userDidInput() {
+    stack?.userDidInput()
     delegate?.surfaceDidReceiveUserInput(self)
   }
 

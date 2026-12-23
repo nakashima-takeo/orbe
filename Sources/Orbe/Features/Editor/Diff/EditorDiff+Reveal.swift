@@ -78,8 +78,7 @@ extension EditorDiff {
     comments?.failRevealIfPending()
   }
 
-  /// 利用者が diff の面を操作した（スクロール・押下・右クリック・打鍵・メニューのコマンド）。行とスレッドを見せるという頼みを
-  /// 破棄する。
+  /// 利用者が diff の面か並びを操作した。行とスレッドを見せるという頼みを破棄する。
   func userDidInput() {
     lineReveal = nil
     comments?.userDidOperate()

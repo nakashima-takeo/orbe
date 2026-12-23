@@ -14,8 +14,14 @@ extension EditorPaneView {
   func selectionBannerRoot() -> DiffSelectionBanner {
     DiffSelectionBanner(
       state: selectionBanner, localization: localization, fontResolver: fontResolver,
-      onAction: { [weak self] operation in self?.diffList?.performSelectedAction(operation) },
-      onClear: { [weak self] in self?.diffList?.clearLineSelection() })
+      onAction: { [weak self] operation in
+        self?.diffList?.stack.userDidInput()
+        self?.diffList?.performSelectedAction(operation)
+      },
+      onClear: { [weak self] in
+        self?.diffList?.stack.userDidInput()
+        self?.diffList?.clearLineSelection()
+      })
   }
 
   /// 操作ガターまたは選択バナーからの部分操作を、用意してすぐ実行する。

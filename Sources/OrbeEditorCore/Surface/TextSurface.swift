@@ -194,10 +194,8 @@ public protocol TextSurfaceDelegate: AnyObject {
   func surface(_ surface: any TextSurface, focusDidChange focused: Bool)
   /// `viewport` が変わった（スクロール・窓の高さ）。
   func surfaceDidChangeViewport(_ surface: any TextSurface)
-  /// 利用者が面を操作した（スクロール・押下・右クリック・打鍵・メニューのコマンド）。数えるのは、面を載せた並びの view が面へ
-  /// 回したスクロールホイール・押下・右クリック・`keyDown` と、key equivalent の段で面が自分で処理する打鍵（入力欄の ⌘↵・
-  /// 複数カーソルのキー。キーリピートも）と、面が行うメニューのコマンド（⌘V など、キーで選んだものも）。
-  /// 面が処理せずに流すキー（アプリのショートカット）と、載せる側が頼んだ移動（区間を見せる・位置を置く）は含まない。
+  /// 並びが受けた利用者の操作（数えるもの → `SurfaceStackDelegate.stackDidReceiveUserInput`）のうち、この面へ回したもの。点を
+  /// 持つ操作（押下・右クリック・ドロップ）は点の下の面へ、ほかはキーの行き先の面へ回す。
   func surfaceDidReceiveUserInput(_ surface: any TextSurface)
   /// 選択が変わった——どれかのカーソルの選択か、続いている ⌘D の問いが変わった。
   func surfaceDidChangeSelection(_ surface: any TextSurface)

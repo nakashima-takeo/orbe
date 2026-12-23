@@ -349,6 +349,7 @@ extension MetalTextView {
 extension MetalTextView: @preconcurrency NSServicesMenuRequestor {
   /// サービスへ選択の平文を渡す（主が選べる文なら、選んだその文）。
   func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+    userDidInput(on: surface)
     if zoneTextIsPrimary {
       guard types.contains(.string), let text = zoneSelectedText else { return false }
       pboard.declareTypes([.string], owner: nil)

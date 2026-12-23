@@ -164,6 +164,7 @@ final class MetalTextView: TextSurfaceInputView {
     guard composing, let surface else { return false }
     var used = false
     surface.input { used = super.offerKeyEquivalentToInputMethod(event) }
+    if used { userDidInput(on: surface) }
     return used
   }
 
@@ -308,10 +309,13 @@ final class MetalTextView: TextSurfaceInputView {
 
   // MARK: - 出来事
 
-  /// 利用者の操作を、並びと、それを受ける面 `surface` へ知らせる。
+  /// 利用者の操作を、並びと、それを受ける面 `surface`（無ければ並びだけ）へ知らせる。
   func userDidInput(on surface: MetalTextSurface?) {
-    place?.stack.userDidInput()
-    surface?.userDidInput()
+    guard let surface else {
+      place?.stack.userDidInput()
+      return
+    }
+    surface.userDidInput()
   }
 
   override func scrollWheel(with event: NSEvent) {

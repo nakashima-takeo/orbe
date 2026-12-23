@@ -60,8 +60,8 @@ public protocol SurfaceStack: AnyObject {
   /// いる間は、送りを止めない操作では忘れない）。まだ確定していない置いた位置を当てた値。
   var anchorSection: AnyHashable? { get }
 
-  /// 利用者の操作（スクロール・押下・右クリック・打鍵・メニューのコマンド）を、並びの外で受けて並びへ届ける。並びが自分で受けた
-  /// 操作と同じに扱い、受け手へ知らせる（→ `SurfaceStackDelegate.stackDidReceiveUserInput`）。
+  /// 並びの中身への利用者の操作（並びに焦点がある間の打鍵・並びに添えたボタンの押下）を、並びの外で受けて並びへ届ける。並びが
+  /// 自分で受けた操作と同じに扱い、受け手へ知らせる（→ `SurfaceStackDelegate.stackDidReceiveUserInput`）。
   func userDidInput()
 
   /// 区画 `id` の頭を、送り方 `motion` で上端に置く（列に無い id なら何もしない）。
@@ -235,8 +235,12 @@ public protocol SurfaceStackDelegate: AnyObject {
   func stackDidChangeSections(_ stack: any SurfaceStack)
   /// キーの行き先の面が変わった。
   func stackDidChangeKeySurface(_ stack: any SurfaceStack)
-  /// 並びが利用者の操作（スクロール・押下・右クリック・打鍵・メニューのコマンド。どの区画の上かに依らない）を受けたか、並びの
-  /// 外で受けた操作が届いた。
+  /// 並びが利用者の操作を受けたか、並びの外で受けた操作が届いた。数えるのは、スクロール（ドラッグで運ぶ物を端に寄せた自動の
+  /// スクロールも）・押下・右クリック・ドロップ・打鍵（面が処理する key equivalent と、IME が使ったキーも）・打鍵を通らない
+  /// IME の入力（候補窓のクリック・絵文字の一覧など）・メニューとサービスのコマンド（⌘V など、キーで選んだものも）で、どの
+  /// 区画の上かに依らない。面も並びも処理せずに流すキー（アプリのショートカット）・ホバー・無視する IME の呼び出し・載せる側が
+  /// 頼んだ移動（区間を見せる・位置を置く）は数えない。押下と右クリックの続き（ドラッグ・離し・メニューの項目）は、始まりで
+  /// 知らせる。1 つの操作で 2 回以上届くことがある（打鍵が IME の入力とコマンドになるとき）。
   func stackDidReceiveUserInput(_ stack: any SurfaceStack)
   /// 境が引かれた（`left` は、ポインタの位置から出した左の面の幅）。
   func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat)

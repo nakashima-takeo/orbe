@@ -145,6 +145,7 @@ extension EditorPaneView {
       headerFacts(diff.id, diff, .single).header.viewed != nil, let place = viewedKeyPlace()
     else { return false }
     guard !event.isARepeat else { return true }
+    if place == .body { diffList?.stack.userDidInput() }
     if place == .list, !alignBodyWithListSelection() {
       NSSound.beep()
       return true

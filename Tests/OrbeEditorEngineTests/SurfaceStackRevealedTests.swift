@@ -21,7 +21,7 @@ final class SurfaceStackRevealedTests: EngineTestCase {
   }
 
   @MainActor
-  private struct Scene {
+  struct Scene {
     let stack: MetalSurfaceStack
     let mid: BoxZone
     let b: Opened
@@ -164,62 +164,20 @@ final class SurfaceStackRevealedTests: EngineTestCase {
     }
   }
 
-  /// 利用者が操作した後（スクロール・押下・右クリック・打鍵・面が処理する ⌘ の付いたキー・メインメニューから届くコマンド・並びの
-  /// 外で受けた操作）は、見えている上端の区画を保つ。
+  /// 利用者の操作（→ `SurfaceStackDelegate.stackDidReceiveUserInput`）は、どの入口から届いても並びの受け手へ知らせ、その後は
+  /// 見えている上端の区画を保つ。
   func testUserInputReturnsTheAnchorToTheFirstVisibleSection() throws {
-    let operations: [(String, @MainActor (Scene) throws -> Void)] = [
-      (
-        "スクロール",
-        {
-          let event = try XCTUnwrap(
-            CGEvent(
-              scrollWheelEvent2Source: SyntheticInput.source, units: .line, wheelCount: 1,
-              wheel1: -1, wheel2: 0, wheel3: 0))
-          $0.stack.place.view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))
-        }
-      ),
-      (
-        "押下",
-        { [self] in
-          try mouse($0.b, .leftMouseDown, at: CGPoint(x: 400, y: 50))
-          try mouse($0.b, .leftMouseUp, at: CGPoint(x: 400, y: 50))
-        }
-      ),
-      (
-        "右クリック",
-        {
-          let view = $0.stack.place.view
-          let event = try XCTUnwrap(
-            NSEvent.mouseEvent(
-              with: .rightMouseDown, location: view.convert(CGPoint(x: 400, y: 50), to: nil),
-              modifierFlags: [], timestamp: CACurrentMediaTime(),
-              windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0,
-              clickCount: 1, pressure: 1))
-          _ = view.menu(for: event)
-        }
-      ),
-      ("打鍵", { [self] in try key($0.b, String(UnicodeScalar(NSRightArrowFunctionKey)!)) }),
-      (
-        "⌘ の付いたキー",
-        {
-          let view = $0.stack.place.view
-          let event = try XCTUnwrap(
-            NSEvent.keyEvent(
-              with: .keyDown, location: .zero, modifierFlags: .command,
-              timestamp: CACurrentMediaTime(), windowNumber: view.window?.windowNumber ?? 0,
-              context: nil, characters: "d", charactersIgnoringModifiers: "d", isARepeat: false,
-              keyCode: 0))
-          XCTAssertTrue(view.performKeyEquivalent(with: event), "前提: 面が処理する")
-        }
-      ),
-      ("並びの外で受けた操作", { $0.stack.userDidInput() }),
-    ]
-    for (name, operate) in operations + menuCommands {
+    for operation in events + commands + drops + inputMethodCalls {
+      let name = operation.name
       let scene = try hostedScene()
+      if operation.composing { compose(scene) }
       reveals[1].run(scene, .instant)
       scene.stack.flush()
       XCTAssertEqual(scene.stack.anchorSection, "b", "前提: \(name)")
-      try operate(scene)
+      let recorder = UserInputRecorder()
+      scene.stack.delegate = recorder
+      try operation.run(scene)
+      XCTAssertGreaterThan(recorder.count, 0, "\(name): 受け手へ知らせる")
       scene.stack.flush()
       XCTAssertEqual(scene.stack.anchorSection, "gap", name)
       let top = try scene.top(of: "gap")
@@ -229,15 +187,27 @@ final class SurfaceStackRevealedTests: EngineTestCase {
     }
   }
 
-  /// メインメニューの編集の項目（⌘X など、キーで選んでも同じ）が、焦点の面へ送るコマンド。
-  private var menuCommands: [(String, @MainActor (Scene) throws -> Void)] {
-    let commands: [(String, Selector)] = [
-      ("カット", #selector(NSText.cut(_:))), ("コピー", #selector(NSText.copy(_:))),
-      ("ペースト", #selector(NSText.paste(_:))), ("取り消す", Selector(("undo:"))),
-      ("やり直す", Selector(("redo:"))), ("すべてを選択", #selector(NSResponder.selectAll(_:))),
+  /// 無視する IME の呼び出し（変換中でないときの空の文字と確定・載せる側が変換を終える間の呼び出し）は、利用者の操作に数えない。
+  func testIgnoredInputMethodCallsKeepTheRevealedSection() throws {
+    let ignored = [
+      Operation(name: "空の未確定の文字") { IMECall.mark("").send(to: $0.stack.place.view) },
+      Operation(name: "空の文字の入力") { IMECall.insert("").send(to: $0.stack.place.view) },
+      Operation(name: "変換中でないときの確定") { IMECall.unmark.send(to: $0.stack.place.view) },
+      Operation(name: "載せる側が変換を終える間の入力", composing: true) {
+        $0.b.surface.commitMarkedText()
+      },
     ]
-    return commands.map { name, command in
-      (name, { XCTAssertTrue($0.stack.place.view.tryToPerform(command, with: nil), "前提: 面が受ける") })
+    for operation in ignored {
+      let scene = try hostedScene()
+      if operation.composing { compose(scene) }
+      reveals[1].run(scene, .instant)
+      scene.stack.flush()
+      let recorder = UserInputRecorder()
+      scene.stack.delegate = recorder
+      try operation.run(scene)
+      scene.stack.flush()
+      XCTAssertEqual(recorder.count, 0, operation.name)
+      XCTAssertEqual(scene.stack.anchorSection, "b", operation.name)
     }
   }
 

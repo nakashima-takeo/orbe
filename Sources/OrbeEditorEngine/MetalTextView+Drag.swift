@@ -185,6 +185,7 @@ extension MetalTextView: NSDraggingSource {
       dropSurface = place?.surface(at: point)
     }
     guard let surface = dropSurface else { return false }
+    userDidInput(on: surface)
     var performed = false
     surface.inputScope { performed = performDrop(sender) }
     return performed
@@ -277,6 +278,7 @@ extension MetalTextView: NSDraggingSource {
       return
     }
     guard let last = dropScrollTime else { return }
+    userDidInput(on: surface)
     let visible = (bounds.height - surface.topInset) / band
     let speed = DragScrollSpeed.speed(outside: min(abs(depth), band) / band, visible: visible)
     var p = surface.scrollState(at: now).position
