@@ -130,16 +130,18 @@ final class RenderedView: NSView {
   }
 
   /// 貸した面を用意する——前の「空にする」が済み、殻のページが読み込まれ、空の状態が画面に載るのを待つ。前の文書で固まった描画が
-  /// 解けるのを待つ時間は、次の文書の時限に数えない。待つ間に面が作り直されたら、新しい面で待ち直す。
+  /// 解けるのを待つ時間は、次の文書の時限に数えない。
   private func prepare() async throws {
     await clearing?.value
-    weak let web = web
-    do {
-      try await loading?.value
-      try await ask("await OrbeView.prepare()", [:])
-    } catch {
-      guard let current = self.web, current !== web else { throw error }
-      try await prepare()
+    try await loading?.value
+    try await ask("await OrbeView.prepare()", [:])
+  }
+
+  /// 貸した面の用意が済むのを待つ。待つ間に面が作り直されたら、新しい面の用意を待ち直す。
+  private func waitPrepared() async throws {
+    while let awaited = preparing {
+      let result = await awaited.result
+      if awaited == preparing { return try result.get() }
     }
   }
 
@@ -163,7 +165,7 @@ final class RenderedView: NSView {
     }
     do {
       try check()
-      try await preparing?.value
+      try await waitPrepared()
       try check()
       try await draw(function, content(), for: number)
       try check()
@@ -261,7 +263,7 @@ final class RenderedView: NSView {
     discardWebView()
   }
 
-  /// 面を捨てる。借り手がいれば作り直し、前の面が持っていた焦点を移す。
+  /// 面を捨てる。借り手がいれば作り直して用意し、前の面が持っていた焦点を移す。
   private func discardWebView() {
     let old = web
     web = nil
@@ -270,6 +272,7 @@ final class RenderedView: NSView {
     finishLoading(.failure(URLError(.cancelled)))
     if client != nil {
       makeWebView()
+      preparing = Task { try await prepare() }
       if window?.firstResponder === old { window?.makeFirstResponder(web) }
     }
     old?.removeFromSuperview()
