@@ -39,9 +39,7 @@ final class EditorBodyMenuTests: OrbeTestCase {
   private func editor(at root: String) -> WorkspaceTab {
     let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     hostEditor(tab, width: 900)
-    tab.group.view.editor.configure(
-      translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
-      fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
+    showInJapanese(tab.group.view.editor)
     return tab
   }
 
@@ -69,25 +67,8 @@ final class EditorBodyMenuTests: OrbeTestCase {
     return try XCTUnwrap(view.menu(for: event), "メニューが出る", file: file, line: line)
   }
 
-  private func title(_ key: L10nKey) -> String { L10n.string(key, .ja) }
-
-  /// 区切り線で分けた組ごとの項目。
-  private func groups(_ menu: NSMenu) -> [[String]] {
-    menu.items.split(omittingEmptySubsequences: false, whereSeparator: \.isSeparatorItem)
-      .map { $0.map(\.title) }
-  }
-
   private func disabled(_ menu: NSMenu) -> [String] {
     menu.items.filter { !$0.isSeparatorItem && !$0.isEnabled }.map(\.title)
-  }
-
-  /// 文言が `key` の項目を選ぶ。
-  private func choose(
-    _ key: L10nKey, in menu: NSMenu, file: StaticString = #filePath, line: UInt = #line
-  ) throws {
-    let index = menu.indexOfItem(withTitle: title(key))
-    guard index >= 0 else { return XCTFail("項目 \(title(key)) が無い", file: file, line: line) }
-    menu.performActionForItem(at: index)
   }
 
   private var editing: [String] { [.menuCut, .menuCopy, .menuPaste].map(title) }
