@@ -5,9 +5,10 @@ import XCTest
 @testable import Orbe
 
 /// ソース管理パネルの flow（fixture は `ScmFixtures`——本物の git の場。状態は本物の操作が生む）:
-/// 初期状態（ステージ済み 1・変更 3・未 push 3 と origin 2 のグラフ、変更の行を選ぶ）→ 絞り込み（一致の無い区分は注記の行）
-/// → 端末でコミットして変更なし（両方の区分が「なし」・同期 ↑N ↓M）→ push して先行も遅れも無い（数の無い同期）→ upstream の無いブランチ
-/// （ブランチを公開）→ git 管理外。実行中の札・失敗の札・破棄の確認は、窓に付けた面の中で撮る `testEditorScmActions`。
+/// 初期状態（ステージ済み 1・変更 3・未 push 3 と origin 2 のグラフ、変更の行を選ぶ）→ 選んでいない変更の行のメニュー（行に枠）
+/// → 絞り込み（一致の無い区分は注記の行）→ 端末でコミットして変更なし（両方の区分が「なし」・同期 ↑N ↓M）→ push して先行も
+/// 遅れも無い（数の無い同期）→ upstream の無いブランチ（ブランチを公開）→ git 管理外。実行中の札・失敗の札・破棄の確認は、
+/// 窓に付けた面の中で撮る `testEditorScmActions`。
 extension DesignFlowSnapshotTests {
   func testEditorScm() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -28,9 +29,10 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 初期状態・絞り込み（コミットのポップアップは、窓に付けた面の中で撮る `testEditorScmCommit`）。
+  /// 初期状態・行のメニュー・絞り込み（コミットのポップアップは、窓に付けた面の中で撮る `testEditorScmCommit`）。
   private func panelSteps(_ scene: ScmFixtures.Scene) -> [(label: String, action: () -> Void)] {
     let panel = scene.panel
+    var closeMenu: () -> Void = {}
     return [
       (
         "open",
@@ -40,8 +42,18 @@ extension DesignFlowSnapshotTests {
         }
       ),
       (
+        "menu",
+        {
+          guard let row = panel.layout.index[.file(.changes, "README.md")] else {
+            return XCTFail("README.md の行が無い")
+          }
+          closeMenu = self.openMenu(scene.pane.scmList.list, row: row)
+        }
+      ),
+      (
         "filtered",
         {
+          closeMenu()
           panel.setFilter("Hook")
           pumpMain(until: { panel.layout.items.count == 6 }, "絞り込んだ行の組")
         }
