@@ -34,6 +34,15 @@ final class JobCalendarDefinitionTests: XCTestCase {
     XCTAssertEqual(try define(["id": "always"]).calendar, JobCalendar())
   }
 
+  /// `TimeZone` の名前の一覧に無い名前も、指すタイムゾーンが決まれば書ける。
+  func testTimeZoneNamesThatPointToOneZoneAreAccepted() throws {
+    for name in ["Asia/Kolkata", "Etc/UTC", "US/Pacific", "UTC", "GMT"] {
+      XCTAssertEqual(
+        try define(["id": "office", "timeZone": name]).calendar.timeZone,
+        TimeZone(identifier: name), name)
+    }
+  }
+
   func testMistakesAreReturnedAtOnce() {
     XCTAssertThrowsError(
       try define([
