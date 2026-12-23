@@ -23,14 +23,12 @@ extension L10n {
       "終了すると稼働中・待ち中の会話は中断され、ここまでの履歴は保存されます。",
       "Quitting will interrupt active or waiting conversations. History up to this point will be saved."
     ),
-    .quitConfirmBothTitle: (
-      "実行中のプロセスとハーネス会話があります",
-      "Processes and harness conversations are still running"
+    .quitConfirmJobTitle: ("実行中のジョブがあります", "A job is still running"),
+    .quitConfirmJobMessage: (
+      "終了すると実行中のジョブは中断され、自動ではやり直されません。",
+      "Quitting will interrupt running jobs. They will not be rerun automatically."
     ),
-    .quitConfirmBothMessage: (
-      "終了すると実行中のプロセスと会話は中断されます。ハーネス会話の履歴は保存されます。",
-      "Quitting will interrupt running processes and conversations. Harness conversation history will be saved."
-    ),
+    .quitConfirmMultipleTitle: ("実行中の処理があります", "Work is still in progress"),
     .harnessCloseConfirmTabTitle: (
       "実行中のハーネス会話があります",
       "A harness conversation is still running"
@@ -51,6 +49,18 @@ extension L10n {
     .harnessCloseConfirmWorkspaceMessage: (
       "削除すると稼働中・待ち中の会話は中断され、ここまでの履歴は保存されます。",
       "Removing this workspace will interrupt active or waiting work. History up to this point will be saved."
+    ),
+    .jobCloseConfirmWorkspaceTitle: (
+      "この workspace に実行中のジョブがあります",
+      "A job is still running in this workspace"
+    ),
+    .jobCloseConfirmWorkspaceMessage: (
+      "削除すると実行中のジョブは中断され、登録したジョブと履歴も削除されます。",
+      "Removing this workspace will interrupt running jobs and delete its jobs and their history."
+    ),
+    .closeConfirmWorkspaceMultipleTitle: (
+      "この workspace に実行中の処理があります",
+      "Work is still in progress in this workspace"
     ),
     .harnessCloseConfirmRemoveWorkspace: ("削除", "Remove"),
     .harnessStashDiscardConfirmTitle: (

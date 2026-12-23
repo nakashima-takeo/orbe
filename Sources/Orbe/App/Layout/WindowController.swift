@@ -44,6 +44,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   var onLanguageChanged: (() -> Void)?
   // workspace を削除した通知。画面からの削除と制御 API からの削除のどちらでも出る。
   var onWorkspaceRemoved: ((UUID) -> Void)?
+  // workspace を画面から削除する前に、中断してよいかを確認するジョブの実行の数。
+  var jobRunsToConfirm: ((UUID) -> Int)?
   // 保存系（WindowController+Persistence）が別ファイルから触るため internal。
   let saveDelay = MainActor.assumeIsolated { EditorDelay() }
   // 設定パレットのドメインA連続変更（font-size ←→ 長押し等）の reloadConfig 畳み込み（WindowController+Palette）。

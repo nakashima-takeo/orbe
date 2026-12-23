@@ -352,21 +352,24 @@ extension WindowController {
     }
   }
 
-  func confirmCloseBusyHarness(
+  func confirmCloseBusy(
     count: Int,
+    jobCount: Int,
     scope: HarnessCloseGate.Scope,
     then proceed: @escaping () -> Void,
     onCancel: @escaping () -> Void
   ) {
     MainActor.assumeIsolated {
-      HarnessCloseGate.closeAlert(count: count, scope: scope, language: localization.language)
-        .beginSheetModal(for: window) { response in
-          if HarnessCloseGate.shouldProceed(response) {
-            proceed()
-          } else {
-            onCancel()
-          }
+      HarnessCloseGate.closeAlert(
+        count: count, jobCount: jobCount, scope: scope, language: localization.language
+      )
+      .beginSheetModal(for: window) { response in
+        if HarnessCloseGate.shouldProceed(response) {
+          proceed()
+        } else {
+          onCancel()
         }
+      }
     }
   }
 }

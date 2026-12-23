@@ -31,8 +31,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case quitConfirmMessage
   case quitConfirmHarnessTitle
   case quitConfirmHarnessMessage
-  case quitConfirmBothTitle
-  case quitConfirmBothMessage
+  case quitConfirmJobTitle
+  case quitConfirmJobMessage
+  case quitConfirmMultipleTitle
   case quitConfirmQuit
   case quitConfirmCancel
 
@@ -1393,6 +1394,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessCloseConfirmWorkspaceTitleOne
   case harnessCloseConfirmWorkspaceTitleOther
   case harnessCloseConfirmWorkspaceMessage
+  case jobCloseConfirmWorkspaceTitle
+  case jobCloseConfirmWorkspaceMessage
+  case closeConfirmWorkspaceMultipleTitle
   case harnessCloseConfirmRemoveWorkspace
   case harnessStashDiscardConfirmTitle
   case harnessStashDiscardConfirmMessage
