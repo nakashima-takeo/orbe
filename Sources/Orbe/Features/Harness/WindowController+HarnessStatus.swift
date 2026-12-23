@@ -55,6 +55,7 @@ extension WindowController {
         .environment(\.localization, localization)
         .environment(\.chromeFontResolver, fontResolver)
         .environment(\.harnessLinkHover, body.hostView.linkHoverController)
+        .environment(\.harnessTextZoom, harnessTextZoom)
     )
     body.hostView.setContent(hostingView)
   }

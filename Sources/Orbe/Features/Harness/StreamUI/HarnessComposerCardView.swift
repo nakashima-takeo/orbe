@@ -13,14 +13,19 @@ struct HarnessComposerCardView: View {
   let stream: HarnessStreamModel
 
   @Environment(\.localization) private var localization
+  @Environment(\.harnessTextZoom) private var textZoom
 
-  private static let composerMetrics = MessageTextView.Metrics(
-    font: Theme.Typography.harnessComposerInput,
-    height: Theme.Layout.harnessComposerInputLineHeight,
-    lineHeight: Theme.Layout.harnessComposerInputLineHeight,
-    leading: 0,
-    trailing: 0
-  )
+  private var inputMetrics: MessageTextView.Metrics {
+    let textMetrics = textZoom?.metrics ?? .standard
+    let lineHeight = textMetrics.rowHeight(Theme.Layout.harnessComposerInputLineHeight)
+    return MessageTextView.Metrics(
+      font: textMetrics.nsFont(Theme.Typography.harnessComposerInput),
+      height: lineHeight,
+      lineHeight: lineHeight,
+      leading: 0,
+      trailing: 0
+    )
+  }
 
   var body: some View {
     let hasFooter = stream.usageStore != nil
@@ -104,7 +109,7 @@ struct HarnessComposerCardView: View {
       placeholder: localization.string(placeholderKey),
       isEditable: stream.canCompose,
       maxLines: 6,
-      metrics: Self.composerMetrics,
+      metrics: inputMetrics,
       focusCoordinator: stream.focusCoordinator,
       focusSlot: .composer,
       onWindowAttached: { _ in stream.handleComposerTextViewAttached() },

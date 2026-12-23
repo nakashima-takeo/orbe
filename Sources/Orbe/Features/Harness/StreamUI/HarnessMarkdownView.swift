@@ -37,6 +37,8 @@ private struct HarnessMarkdownBlockListView: View {
   let isStaticPreview: Bool
   let caret: HarnessStreamingCaret?
 
+  @Environment(\.harnessTextMetrics) private var textMetrics
+
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       if blocks.isEmpty {
@@ -49,7 +51,7 @@ private struct HarnessMarkdownBlockListView: View {
             index > 0
             ? HarnessMarkdownSpacing.gap(
               after: blocks[index - 1], before: blocks[index],
-              inTightList: inTightList, inListItem: inListItem)
+              inTightList: inTightList, inListItem: inListItem, textMetrics: textMetrics)
             : 0
           let blockCaret = index == blocks.count - 1 ? caret : nil
           blockView(blocks[index], caret: blockCaret)
@@ -70,7 +72,7 @@ private struct HarnessMarkdownBlockListView: View {
     case .paragraph(let runs):
       HarnessMarkdownInlineTextView(
         runs: runs,
-        baseFont: Theme.Typography.harnessMdBody,
+        baseFont: textMetrics.nsFont(Theme.Typography.harnessMdBody),
         lineHeight: Theme.Typography.harnessMdBodyLineHeight,
         baseColor: baseTextColor,
         caret: blockCaret
@@ -105,7 +107,7 @@ private struct HarnessMarkdownBlockListView: View {
   private func headingView(
     level: Int, runs: [HarnessMarkdownInlineRun], caret blockCaret: HarnessStreamingCaret?
   ) -> some View {
-    let spec = HarnessMarkdownSpacing.headingSpec(for: level)
+    let spec = HarnessMarkdownSpacing.headingSpec(for: level, textMetrics: textMetrics)
     return VStack(alignment: .leading, spacing: 0) {
       HarnessMarkdownInlineTextView(
         runs: runs,
@@ -155,7 +157,7 @@ private struct HarnessMarkdownBlockListView: View {
   }
 
   private func thematicBreakView(caret blockCaret: HarnessStreamingCaret?) -> some View {
-    VStack(alignment: .leading, spacing: Theme.Space.note) {
+    VStack(alignment: .leading, spacing: textMetrics.length(Theme.Space.note)) {
       Rectangle()
         .fill(Color.theme.surface1)
         .frame(height: Theme.Stroke.hairline)
@@ -177,24 +179,25 @@ private struct HarnessMarkdownListView: View {
   let caret: HarnessStreamingCaret?
 
   @Environment(\.localization) private var localization
+  @Environment(\.harnessTextMetrics) private var textMetrics
 
   private var itemGap: CGFloat {
-    list.isTight ? Theme.Layout.harnessMdListTightGap : Theme.Layout.harnessMdListLooseGap
+    textMetrics.length(
+      list.isTight ? Theme.Layout.harnessMdListTightGap : Theme.Layout.harnessMdListLooseGap)
   }
 
   private var firstLineCenterY: CGFloat {
-    Theme.Typography.harnessMdBody.pointSize * Theme.Typography.harnessMdBodyLineHeight / 2
+    textMetrics.length(
+      Theme.Typography.harnessMdBody.pointSize * Theme.Typography.harnessMdBodyLineHeight) / 2
   }
 
   private var orderedLeadWidth: CGFloat {
-    guard case .ordered(let start) = list.kind else {
-      return Theme.Layout.harnessMdOrderedMinLeadWidth
-    }
+    let minWidth = textMetrics.length(Theme.Layout.harnessMdOrderedMinLeadWidth)
+    guard case .ordered(let start) = list.kind else { return minWidth }
     let maxNumber = start + max(0, list.items.count - 1)
     let sample = "\(maxNumber)." as NSString
-    let measured = ceil(
-      sample.size(withAttributes: [.font: Theme.Typography.harnessMdListNumber]).width)
-    return max(Theme.Layout.harnessMdOrderedMinLeadWidth, measured)
+    let font = textMetrics.nsFont(Theme.Typography.harnessMdListNumber)
+    return max(minWidth, ceil(sample.size(withAttributes: [.font: font]).width))
   }
 
   var body: some View {
@@ -222,7 +225,7 @@ private struct HarnessMarkdownListView: View {
       if case .ordered = list.kind { return Theme.Layout.harnessMdOrderedGap }
       return Theme.Layout.harnessMdBulletGap
     }()
-    return HStack(alignment: .top, spacing: spacing) {
+    return HStack(alignment: .top, spacing: textMetrics.length(spacing)) {
       markerView(for: item, index: index)
       HarnessMarkdownBlockListView(
         blocks: item.blocks,
@@ -242,21 +245,23 @@ private struct HarnessMarkdownListView: View {
   private func markerView(for item: HarnessMarkdownListItem, index: Int) -> some View {
     if let task = item.task {
       taskBoxView(checked: task == .checked)
-        .padding(.top, max(0, firstLineCenterY - Theme.Layout.harnessMdTaskBoxSize / 2))
+        .padding(
+          .top, max(0, firstLineCenterY - textMetrics.length(Theme.Layout.harnessMdTaskBoxSize) / 2)
+        )
     } else {
       switch list.kind {
       case .ordered(let start):
-        let bodyExtra = Theme.Typography.harnessMdBody.extraLeading(
+        let bodyExtra = textMetrics.nsFont(Theme.Typography.harnessMdBody).extraLeading(
           lineHeight: Theme.Typography.harnessMdBodyLineHeight)
         Text(verbatim: "\(start + index).")
-          .font(Font.theme.harnessMdListNumber)
+          .font(textMetrics.font(Theme.Typography.harnessMdListNumber))
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .frame(width: orderedLeadWidth, alignment: .trailing)
-          .padding(.top, bodyExtra / 2 + 1)
+          .padding(.top, bodyExtra / 2 + textMetrics.length(1))
       case .bullet:
         bulletShapeView(depth: bulletDepth)
           .frame(
-            width: Theme.Layout.harnessMdBulletLeadWidth,
+            width: textMetrics.length(Theme.Layout.harnessMdBulletLeadWidth),
             height: firstLineCenterY * 2,
             alignment: .trailing
           )
@@ -265,8 +270,9 @@ private struct HarnessMarkdownListView: View {
   }
 
   private func taskBoxView(checked: Bool) -> some View {
-    let size = Theme.Layout.harnessMdTaskBoxSize
-    let shape = RoundedRectangle(cornerRadius: Theme.Layout.harnessMdTaskBoxRadius)
+    let size = textMetrics.length(Theme.Layout.harnessMdTaskBoxSize)
+    let shape = RoundedRectangle(
+      cornerRadius: textMetrics.length(Theme.Layout.harnessMdTaskBoxRadius))
     let label = localization.string(
       checked ? .harnessMarkdownTaskChecked : .harnessMarkdownTaskUnchecked)
     return ZStack {
@@ -274,7 +280,7 @@ private struct HarnessMarkdownListView: View {
         shape.fill(Color.theme.accentPrimary)
         MarkGlyph(
           kind: .success,
-          width: Theme.Layout.harnessMdTaskCheckSize,
+          width: textMetrics.length(Theme.Layout.harnessMdTaskCheckSize),
           color: Color.theme.accentCheckStroke
         )
       } else {
@@ -292,23 +298,26 @@ private struct HarnessMarkdownListView: View {
 
   @ViewBuilder
   private func bulletShapeView(depth: Int) -> some View {
+    let size = textMetrics.length(Theme.Layout.harnessMdBulletSize)
     switch depth {
     case 0:
       Circle()
         .fill(Color.theme.harnessTextSubtle)
-        .frame(width: Theme.Layout.harnessMdBulletSize, height: Theme.Layout.harnessMdBulletSize)
+        .frame(width: size, height: size)
     case 1:
       Circle()
         .strokeBorder(
-          Color.theme.harnessTextSubtle, lineWidth: Theme.Layout.harnessMdBulletRingStroke
+          Color.theme.harnessTextSubtle,
+          lineWidth: textMetrics.length(Theme.Layout.harnessMdBulletRingStroke)
         )
-        .frame(width: Theme.Layout.harnessMdBulletSize, height: Theme.Layout.harnessMdBulletSize)
+        .frame(width: size, height: size)
     default:
-      RoundedRectangle(cornerRadius: Theme.Layout.harnessMdBulletSquareRadius)
-        .fill(Color.theme.harnessTextSubtle)
-        .frame(
-          width: Theme.Layout.harnessMdBulletSquareSize,
-          height: Theme.Layout.harnessMdBulletSquareSize)
+      let squareSize = textMetrics.length(Theme.Layout.harnessMdBulletSquareSize)
+      RoundedRectangle(
+        cornerRadius: textMetrics.length(Theme.Layout.harnessMdBulletSquareRadius)
+      )
+      .fill(Color.theme.harnessTextSubtle)
+      .frame(width: squareSize, height: squareSize)
     }
   }
 }

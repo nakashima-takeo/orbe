@@ -11,6 +11,7 @@ struct HarnessUserTurnCardView: View {
   let isStaticPreview: Bool
 
   @Environment(\.chromeFontResolver) private var fontResolver
+  @Environment(\.harnessTextMetrics) private var textMetrics
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var highlightOpacity: Double = 0
 
@@ -23,7 +24,7 @@ struct HarnessUserTurnCardView: View {
     let active = activeHighlight
     return HStack(alignment: .firstTextBaseline, spacing: Theme.Layout.harnessUserCardGap) {
       Text(verbatim: "❯")
-        .font(Font.theme.harnessUserPrompt)
+        .font(textMetrics.font(Theme.Typography.harnessUserPrompt))
         .foregroundStyle(Color.theme.accentBright)
         .fixedSize()
       userTurnText(skill: skill, text: text)
@@ -54,31 +55,28 @@ struct HarnessUserTurnCardView: View {
 
   @ViewBuilder
   private func userTurnText(skill: String?, text: String) -> some View {
+    let bodyFont = textMetrics.nsFont(Theme.Typography.harnessUserBody)
+    let lineSpacing = bodyFont.extraLeading(
+      lineHeight: Theme.Typography.harnessUserBodyLineHeight)
     if let skill {
       if text.isEmpty {
         Text(verbatim: skill)
-          .font(Font.theme.harnessUserSkill)
+          .font(textMetrics.font(Theme.Typography.harnessUserSkill))
           .foregroundStyle(Color.theme.accentBright)
       } else {
         (Text(verbatim: "\(skill) ")
-          .font(Font.theme.harnessUserSkill)
+          .font(textMetrics.font(Theme.Typography.harnessUserSkill))
           .foregroundStyle(Color.theme.accentBright)
-          + fontResolver.text(text, base: Theme.Typography.harnessUserBody)
-          .font(Font.theme.harnessUserBody)
+          + fontResolver.text(text, base: bodyFont)
+          .font(Font(bodyFont as CTFont))
           .foregroundStyle(Color.theme.harnessUserTextStrong))
-          .lineSpacing(
-            Theme.Typography.harnessUserBody.extraLeading(
-              lineHeight: Theme.Typography.harnessUserBodyLineHeight)
-          )
+          .lineSpacing(lineSpacing)
           .fixedSize(horizontal: false, vertical: true)
       }
     } else {
-      fontResolver.text(text, base: Theme.Typography.harnessUserBody)
-        .font(Font.theme.harnessUserBody)
-        .lineSpacing(
-          Theme.Typography.harnessUserBody.extraLeading(
-            lineHeight: Theme.Typography.harnessUserBodyLineHeight)
-        )
+      fontResolver.text(text, base: bodyFont)
+        .font(Font(bodyFont as CTFont))
+        .lineSpacing(lineSpacing)
         .foregroundStyle(Color.theme.harnessUserTextStrong)
         .fixedSize(horizontal: false, vertical: true)
     }

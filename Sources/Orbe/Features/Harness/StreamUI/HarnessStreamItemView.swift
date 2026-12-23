@@ -7,6 +7,8 @@ struct HarnessStreamItemView: View {
   let isFirst: Bool
   let showsStreamingCaret: Bool
 
+  @Environment(\.harnessTextMetrics) private var textMetrics
+
   var body: some View {
     switch item.kind {
     case .userTurn(let skill, let text):
@@ -46,7 +48,8 @@ struct HarnessStreamItemView: View {
     return HStack(spacing: Theme.Space.note) {
       if let pair = display.modelPair {
         HarnessModelPairView(
-          parts: pair, font: Theme.Typography.harnessMeta, modelColor: color, cliColor: color)
+          parts: pair, font: textMetrics.nsFont(Theme.Typography.harnessMeta),
+          modelColor: color, cliColor: color)
       } else if let model = display.modelOnly {
         Text(verbatim: model)
           .lineLimit(1)
@@ -59,7 +62,7 @@ struct HarnessStreamItemView: View {
         Text(verbatim: duration).fixedSize()
       }
     }
-    .font(Font.theme.harnessMeta)
+    .font(textMetrics.font(Theme.Typography.harnessMeta))
     .foregroundStyle(color)
     .textSelection(.enabled)
     .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)

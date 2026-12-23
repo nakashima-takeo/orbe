@@ -53,7 +53,8 @@ extension WindowController {
       onStreamStateChanged: { [weak self, weak tab] in
         guard let self, let tab else { return }
         self.syncOpenHarnessPalettes(for: tab)
-      }
+      },
+      onAdjustTextZoom: { [weak self] in self?.harnessTextZoom.adjust($0) }
     )
     bindFreshDraftActions(to: &actions, for: tab)
     return actions

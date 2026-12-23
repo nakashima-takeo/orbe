@@ -65,6 +65,7 @@ struct HarnessCopyButton: View {
   let onCopy: () -> Void
 
   @Environment(\.localization) private var localization
+  @Environment(\.harnessTextMetrics) private var textMetrics
   @State private var isHovering = false
 
   var body: some View {
@@ -83,26 +84,27 @@ struct HarnessCopyButton: View {
 
   private var button: some View {
     let isFloating = style != .bar
-    let shape = RoundedRectangle(cornerRadius: Theme.Layout.harnessMdCopyButtonRadius)
+    let shape = RoundedRectangle(
+      cornerRadius: textMetrics.length(Theme.Layout.harnessMdCopyButtonRadius))
     let foreground: Color =
       isCopied
       ? Color.theme.success
       : (isHovering ? Color.theme.textPrimary : Color.theme.textMuted)
     return Button(action: onCopy) {
-      HStack(spacing: Theme.Layout.harnessMdCopyButtonGap) {
+      HStack(spacing: textMetrics.length(Theme.Layout.harnessMdCopyButtonGap)) {
         MarkGlyph(
           kind: isCopied ? .success : .copy,
-          width: Theme.Layout.harnessMdCopyGlyphSize,
+          width: textMetrics.length(Theme.Layout.harnessMdCopyGlyphSize),
           color: foreground
         )
         if style != .floatingIcon {
           Text(verbatim: label)
-            .font(Font.theme.harnessMdCopyButton)
+            .font(textMetrics.font(Theme.Typography.harnessMdCopyButton))
             .foregroundStyle(foreground)
         }
       }
-      .padding(.horizontal, Theme.Layout.harnessMdCopyButtonPadX)
-      .padding(.vertical, Theme.Layout.harnessMdCopyButtonPadY)
+      .padding(.horizontal, textMetrics.length(Theme.Layout.harnessMdCopyButtonPadX))
+      .padding(.vertical, textMetrics.length(Theme.Layout.harnessMdCopyButtonPadY))
       .background {
         if isFloating {
           shape.fill(Color.theme.bgBase)

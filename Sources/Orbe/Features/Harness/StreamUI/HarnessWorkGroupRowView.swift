@@ -9,6 +9,7 @@ struct HarnessWorkGroupRowView: View {
   let onOpenSession: (String) -> Void
 
   @Environment(\.localization) private var localization
+  @Environment(\.harnessTextMetrics) private var textMetrics
   @State private var isHovered = false
 
   var body: some View {
@@ -20,8 +21,8 @@ struct HarnessWorkGroupRowView: View {
           HarnessStreamLogBodyView(blocks: step.log.bodyBlocks, onOpenSession: onOpenSession)
             .padding(.vertical, Theme.Layout.harnessLogBodyPadY)
             .harnessGuideRail(
-              indent: Theme.Layout.harnessWorkTreeIndent,
-              padLeading: Theme.Layout.harnessWorkTreePadLeading
+              indent: textMetrics.length(Theme.Layout.harnessWorkTreeIndent),
+              padLeading: textMetrics.length(Theme.Layout.harnessWorkTreePadLeading)
             )
             .padding(.top, Theme.Space.tick)
             .padding(.bottom, Theme.Space.step)
@@ -54,18 +55,22 @@ struct HarnessWorkGroupRowView: View {
   private func summaryLabel(isOpen: Bool) -> some View {
     HStack(spacing: Theme.Space.note) {
       leadingGlyph(isOpen: isOpen)
-        .frame(width: Theme.Layout.harnessLogDotWidth, alignment: .center)
+        .frame(width: textMetrics.length(Theme.Layout.harnessLogDotWidth), alignment: .center)
       Text(headline)
-        .font(Font.theme.harnessWorkSummary)
+        .font(textMetrics.font(Theme.Typography.harnessWorkSummary))
         .foregroundStyle(headlineColor)
         .lineLimit(1)
         .fixedSize()
       if let detail = detailText {
         Text(verbatim: "·")
-          .font(Font.theme.harnessWorkDetail)
+          .font(textMetrics.font(Theme.Typography.harnessWorkDetail))
           .foregroundStyle(Color.theme.harnessTextSubtle)
         Text(detail.text)
-          .font(detail.isMono ? Font.theme.harnessWorkDetailMono : Font.theme.harnessWorkDetail)
+          .font(
+            detail.isMono
+              ? textMetrics.font(Theme.Typography.harnessWorkDetailMono)
+              : textMetrics.font(Theme.Typography.harnessWorkDetail)
+          )
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)
           .truncationMode(.tail)
@@ -94,7 +99,7 @@ struct HarnessWorkGroupRowView: View {
     if group.isExpandable {
       MarkGlyph(
         kind: isOpen ? .chevronDown : .chevronRight,
-        width: Theme.Layout.harnessLogChevronSize,
+        width: textMetrics.length(Theme.Layout.harnessLogChevronSize),
         color: Color.theme.harnessTextSubtle)
     } else {
       HarnessLogDotGlyph(
@@ -114,15 +119,17 @@ struct HarnessWorkGroupRowView: View {
   private var failureBadge: some View {
     HStack(spacing: Theme.Space.tick) {
       MarkGlyph(
-        kind: .failure, width: Theme.Layout.harnessLogChevronSize, color: Color.theme.danger)
+        kind: .failure, width: textMetrics.length(Theme.Layout.harnessLogChevronSize),
+        color: Color.theme.danger)
       Text(localization.format(.harnessWorkFailedCount, group.failedCount))
-        .font(Font.theme.harnessWorkBadge)
+        .font(textMetrics.font(Theme.Typography.harnessWorkBadge))
         .foregroundStyle(Color.theme.danger)
     }
-    .padding(.horizontal, Theme.Layout.harnessWorkBadgePadX)
-    .padding(.vertical, Theme.Layout.harnessWorkBadgePadY)
+    .padding(.horizontal, textMetrics.length(Theme.Layout.harnessWorkBadgePadX))
+    .padding(.vertical, textMetrics.length(Theme.Layout.harnessWorkBadgePadY))
     .background(
-      Color.theme.tintRed, in: RoundedRectangle(cornerRadius: Theme.Layout.harnessWorkBadgeRadius))
+      Color.theme.tintRed,
+      in: RoundedRectangle(cornerRadius: textMetrics.length(Theme.Layout.harnessWorkBadgeRadius)))
   }
 
   private var summaryBackground: Color {
@@ -178,8 +185,8 @@ struct HarnessWorkGroupRowView: View {
       }
     }
     .harnessGuideRail(
-      indent: Theme.Layout.harnessWorkTreeIndent,
-      padLeading: Theme.Layout.harnessWorkTreePadLeading
+      indent: textMetrics.length(Theme.Layout.harnessWorkTreeIndent),
+      padLeading: textMetrics.length(Theme.Layout.harnessWorkTreePadLeading)
     )
     .padding(.top, Theme.Space.tick)
     .padding(.bottom, Theme.Space.step)
@@ -194,6 +201,7 @@ private struct HarnessWorkStepRowView: View {
   let onOpenSession: (String) -> Void
 
   @Environment(\.localization) private var localization
+  @Environment(\.harnessTextMetrics) private var textMetrics
   @State private var isHovered = false
 
   var body: some View {
@@ -203,8 +211,8 @@ private struct HarnessWorkStepRowView: View {
         HarnessStreamLogBodyView(blocks: step.log.bodyBlocks, onOpenSession: onOpenSession)
           .padding(.vertical, Theme.Layout.harnessLogBodyPadY)
           .harnessGuideRail(
-            indent: Theme.Layout.harnessWorkStepDetailIndent,
-            padLeading: Theme.Layout.harnessLogBodyPadLeading
+            indent: textMetrics.length(Theme.Layout.harnessWorkStepDetailIndent),
+            padLeading: textMetrics.length(Theme.Layout.harnessLogBodyPadLeading)
           )
           .padding(.top, Theme.Space.tick)
           .padding(.bottom, Theme.Space.step)
@@ -241,15 +249,21 @@ private struct HarnessWorkStepRowView: View {
       HarnessLogDotGlyph(
         dot: step.log.dot, isExpandable: step.log.isExpandable, isExpanded: isExpanded)
       Text(step.log.verb.resolve(with: localization))
-        .font(verbUsesProse ? Font.theme.harnessWorkDetail : Font.theme.harnessWorkDetailMono)
+        .font(
+          verbUsesProse
+            ? textMetrics.font(Theme.Typography.harnessWorkDetail)
+            : textMetrics.font(Theme.Typography.harnessWorkDetailMono)
+        )
         .foregroundStyle(verbColor(usesProse: verbUsesProse))
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
-        .frame(minWidth: Theme.Layout.harnessWorkStepVerbWidth, alignment: .leading)
+        .frame(
+          minWidth: textMetrics.length(Theme.Layout.harnessWorkStepVerbWidth), alignment: .leading)
       Text(step.log.main.resolve(with: localization))
         .font(
           step.category.usesProseMain
-            ? Font.theme.harnessWorkDetail : Font.theme.harnessWorkDetailMono
+            ? textMetrics.font(Theme.Typography.harnessWorkDetail)
+            : textMetrics.font(Theme.Typography.harnessWorkDetailMono)
         )
         .foregroundStyle(
           isHovered && step.log.isExpandable ? Color.theme.textSecondary : Color.theme.textMuted
@@ -259,7 +273,7 @@ private struct HarnessWorkStepRowView: View {
         .layoutPriority(step.log.modelPair == nil ? 0 : 1)
       if let pair = step.log.modelPair {
         Text(verbatim: pair.shortDisplayLabel)
-          .font(Font.theme.harnessMeta)
+          .font(textMetrics.font(Theme.Typography.harnessMeta))
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)
           .truncationMode(.tail)
@@ -270,7 +284,7 @@ private struct HarnessWorkStepRowView: View {
       }
       if let note = step.log.note {
         HarnessDisplayTextView(text: note)
-          .font(Font.theme.harnessMeta)
+          .font(textMetrics.font(Theme.Typography.harnessMeta))
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)
           .truncationMode(.tail)

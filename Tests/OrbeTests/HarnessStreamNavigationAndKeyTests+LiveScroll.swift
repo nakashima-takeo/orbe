@@ -303,7 +303,8 @@ extension HarnessStreamNavigationAndKeyTests {
   }
 
   func mountStreamScrollWindow(
-    model: HarnessStreamModel, height: CGFloat = 140, reduceMotion: Bool = false
+    model: HarnessStreamModel, height: CGFloat = 140, reduceMotion: Bool = false,
+    textZoom: HarnessTextZoom? = nil
   ) throws -> (OffscreenOrbeWindowFake, NSScrollView) {
     let window = OffscreenOrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: 420, height: height),
@@ -313,6 +314,7 @@ extension HarnessStreamNavigationAndKeyTests {
         .frame(width: 420, height: height)
         .environment(\.localization, LocalizationStore(language: .ja))
         .environment(\.chromeFontResolver, ChromeFontResolver())
+        .environment(\.harnessTextZoom, textZoom)
         .environment(\._accessibilityReduceMotion, reduceMotion))
     window.contentView = hosting
     placeOffscreen(window)

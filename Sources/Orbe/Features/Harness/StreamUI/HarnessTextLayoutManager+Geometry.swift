@@ -71,8 +71,8 @@ extension HarnessTextLayoutManager {
   func caretRect(in container: NSTextContainer, origin: NSPoint) -> NSRect? {
     guard showsCaret else { return nil }
     ensureLayout(for: container)
-    let caretHeight = Theme.Layout.harnessStreamCaretHeight
-    let caretWidth = Theme.Layout.harnessStreamCaretWidth
+    let caretHeight = textMetrics.length(Theme.Layout.harnessStreamCaretHeight)
+    let caretWidth = textMetrics.length(Theme.Layout.harnessStreamCaretWidth)
     let extraRect = extraLineFragmentRect
     if extraRect.height > 0 {
       let baselineY = origin.y + extraRect.minY + lineLayoutDelegate.baseline
@@ -106,7 +106,7 @@ extension HarnessTextLayoutManager {
     let isCodeTail =
       (textStorage?.attribute(.harnessInlineCodeChipId, at: lastChar, effectiveRange: nil) as? Int)
       != nil
-    let chipTail: CGFloat = isCodeTail ? Self.chipPadX : 0
+    let chipTail: CGFloat = isCodeTail ? chipPadX : 0
     let runRect = boundingRect(forGlyphRange: visibleRange, in: container)
     let rawTrailingX =
       runRect.width > 0
@@ -116,7 +116,7 @@ extension HarnessTextLayoutManager {
     let baselineY = origin.y + lineRect.minY + location(forGlyphAt: visibleEnd).y
     let centerY = baselineY - (baseFont.ascender + baseFont.descender) / 2
     return NSRect(
-      x: trailingX + Theme.Layout.harnessStreamCaretLeadingGap,
+      x: trailingX + textMetrics.length(Theme.Layout.harnessStreamCaretLeadingGap),
       y: centerY - caretHeight / 2,
       width: caretWidth,
       height: caretHeight
@@ -129,15 +129,14 @@ extension HarnessTextLayoutManager {
     NSGraphicsContext.saveGraphicsState()
     defer { NSGraphicsContext.restoreGraphicsState() }
     let inset = Theme.Stroke.hairline / 2
-    let innerRadius = max(0, Self.chipRadius - inset)
+    let radius = chipRadius
+    let innerRadius = max(0, radius - inset)
     enumerateLineFragments(forGlyphRange: glyphsToShow) { lineRect, _, _, lineRange, _ in
       let chips = self.codeChipRectsInLine(
         lineRange: lineRange, lineRect: lineRect, container: container, origin: origin)
       for chipRect in chips {
         Theme.Color.harnessMdInlineCodeBg.setFill()
-        NSBezierPath(
-          roundedRect: chipRect, xRadius: Self.chipRadius, yRadius: Self.chipRadius
-        ).fill()
+        NSBezierPath(roundedRect: chipRect, xRadius: radius, yRadius: radius).fill()
         let borderRect = chipRect.insetBy(dx: inset, dy: inset)
         let borderPath = NSBezierPath(
           roundedRect: borderRect, xRadius: innerRadius, yRadius: innerRadius)
@@ -236,10 +235,10 @@ extension HarnessTextLayoutManager {
       let baselineY = origin.y + lineRect.minY + location(forGlyphAt: index).y
       rects.append(
         NSRect(
-          x: minX - Self.chipPadX,
-          y: baselineY - Self.codeFont.ascender - Self.chipPadY,
-          width: (maxX - minX) + Self.chipPadX * 2,
-          height: (Self.codeFont.ascender - Self.codeFont.descender) + Self.chipPadY * 2
+          x: minX - chipPadX,
+          y: baselineY - codeFont.ascender - chipPadY,
+          width: (maxX - minX) + chipPadX * 2,
+          height: (codeFont.ascender - codeFont.descender) + chipPadY * 2
         ))
       index = end
     }
@@ -309,20 +308,21 @@ extension HarnessTextLayoutManager {
     let baselineY = origin.y + lineRect.minY + location(forGlyphAt: runGlyphRange.location).y
     let hairline = Theme.Stroke.hairline
     if chipId != nil {
-      let underlineY = baselineY - Self.codeFont.descender + Self.chipPadY + Theme.Space.hair
+      let underlineY =
+        baselineY - codeFont.descender + chipPadY + textMetrics.length(Theme.Space.hair)
       let underlineRect = NSRect(x: minX, y: underlineY, width: maxX - minX, height: hairline)
-      let hitTop = baselineY - Self.codeFont.ascender - Self.chipPadY
+      let hitTop = baselineY - codeFont.ascender - chipPadY
       let hitBottom = underlineY + hairline
       let hitRect = NSRect(
-        x: minX - Self.chipPadX,
+        x: minX - chipPadX,
         y: hitTop,
-        width: (maxX - minX) + Self.chipPadX * 2,
+        width: (maxX - minX) + chipPadX * 2,
         height: max(0, hitBottom - hitTop)
       )
       return UnderlineSegment(
         payload: payload, underlineRect: underlineRect, hitRect: hitRect)
     }
-    let underlineY = baselineY + Theme.Layout.harnessMdLinkUnderlineOffset
+    let underlineY = baselineY + textMetrics.length(Theme.Layout.harnessMdLinkUnderlineOffset)
     let underlineRect = NSRect(x: minX, y: underlineY, width: maxX - minX, height: hairline)
     let hitTop = baselineY - baseFont.ascender
     let hitBottom = max(baselineY - baseFont.descender, underlineY + hairline)

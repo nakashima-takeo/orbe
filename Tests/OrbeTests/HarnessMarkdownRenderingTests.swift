@@ -142,7 +142,7 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
   }
 
   /// コードブロックの `HighlightTaskKey`・`ResolvedSpans.spansForDisplay` の UTF-8 生比較／生プレフィックス
-  /// 維持と、`attributedCode` の UTF-16 サロゲートペア適用・異常スパン安全スキップを守る。
+  /// 維持と、`attributedCode` の UTF-16 サロゲートペア適用を守る。
   func testCodeBlockUTF8EqualityPrefixRetentionAndUTF16SpanApplication() throws {
     let nfc = "let \u{304C} = 1"
     let nfd = "let \u{304B}\u{3099} = 1"
@@ -176,11 +176,12 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
       emptyResolved.spansForDisplay(language: "swift", code: "let x = 1"),
       "空コードの保持結果は任意コードへのプレフィックス一致にしない")
 
-    // UTF-16 サロゲートペア後の実スパン適用＋境界外・逆転・重複スパンの安全スキップ。
+    // UTF-16 サロゲートペア後の実スパン適用。
     let code = "let 絵 = \"🚀\"\nfunc ok() {}"
     let registry = LanguageRegistry(queriesRoot: Self.buildQueriesRoot)
     let realSpans = registry.highlightSync(code: code, language: "swift")
-    let colored = HarnessMarkdownCodeBlockView.attributedCode(code, spans: realSpans)
+    let colored = HarnessMarkdownCodeBlockView.attributedCode(
+      code, spans: realSpans, textMetrics: .standard)
     let funcRange = (code as NSString).range(of: "func")
     XCTAssertNotEqual(funcRange.location, NSNotFound)
     let expectedKeyword = try XCTUnwrap(Theme.Color.syntaxRoleColors[.keyword])
@@ -191,14 +192,20 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
         in: NSRange(location: 0, length: colored.length)) as? NSColor,
       expectedKeyword)
     XCTAssertEqual(funcEffective, funcRange)
+  }
 
+  /// 重複・空・範囲超過の彩色範囲が混ざっても、本文を変えず、正しい範囲だけを彩色する。
+  func testAttributedCodeSkipsInvalidHighlightSpans() throws {
+    let code = "let 絵 = \"🚀\"\nfunc ok() {}"
+    let expectedKeyword = try XCTUnwrap(Theme.Color.syntaxRoleColors[.keyword])
     let hostileSpans = [
       HighlightSpan(range: NSRange(location: 0, length: 3), role: .keyword),
       HighlightSpan(range: NSRange(location: 1, length: 2), role: .string),  // 後退重複
       HighlightSpan(range: NSRange(location: 5, length: 0), role: .comment),  // 空範囲
       HighlightSpan(range: NSRange(location: 0, length: 999), role: .type),  // 範囲超過
     ]
-    let safe = HarnessMarkdownCodeBlockView.attributedCode(code, spans: hostileSpans)
+    let safe = HarnessMarkdownCodeBlockView.attributedCode(
+      code, spans: hostileSpans, textMetrics: .standard)
     XCTAssertEqual(safe.string, code)
     let letRange = (code as NSString).range(of: "let")
     var letEffective = NSRange()
@@ -215,8 +222,8 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
   func testInlineCodeSpacingPreservesCopyPurityAndSatisfiesGeometricGaps() throws {
     let font = Theme.Typography.harnessMdBody
     let spaceWidth = HarnessInlineCodeSpacing.characterWidth(" ", font: font)
-    let singleGap = HarnessInlineCodeSpacing.singleGap
-    let doubleGap = HarnessInlineCodeSpacing.doubleGap
+    let singleGap = HarnessInlineCodeSpacing.singleGap(.standard)
+    let doubleGap = HarnessInlineCodeSpacing.doubleGap(.standard)
 
     // 1. 非空白→コード→非空白（複数文字ランは末尾 1 文字だけへ trailingKern を分割付与）。
     let nonSpaceRuns = [
@@ -224,7 +231,8 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
       HarnessMarkdownInlineRun("code", style: .code),
       HarnessMarkdownInlineRun("後文"),
     ]
-    let nonSpaceSegs = HarnessInlineCodeSpacing.buildSegments(from: nonSpaceRuns, baseFont: font)
+    let nonSpaceSegs = HarnessInlineCodeSpacing.buildSegments(
+      from: nonSpaceRuns, baseFont: font, textMetrics: .standard)
     XCTAssertEqual(nonSpaceSegs.map(\.text).joined(), "前文code後文", "不可視文字を一切挿入しない")
     XCTAssertEqual(nonSpaceSegs.map(\.text), ["前", "文", "cod", "e", "後文"])
     XCTAssertEqual(nonSpaceSegs.map(\.trailingKern), [0, singleGap, 0, singleGap, 0])
@@ -235,7 +243,8 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
       HarnessMarkdownInlineRun("x", style: .code),
       HarnessMarkdownInlineRun(" b"),
     ]
-    let spacedSegs = HarnessInlineCodeSpacing.buildSegments(from: spacedRuns, baseFont: font)
+    let spacedSegs = HarnessInlineCodeSpacing.buildSegments(
+      from: spacedRuns, baseFont: font, textMetrics: .standard)
     XCTAssertEqual(spacedSegs.map(\.text).joined(), "a x b")
     let leadingSpaceKern = try XCTUnwrap(spacedSegs.first { $0.text == " " }?.trailingKern)
     let codeTailKern = try XCTUnwrap(spacedSegs.first { $0.text == "x" }?.trailingKern)
@@ -250,7 +259,7 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
       HarnessMarkdownInlineRun("b", style: .code),
     ]
     let twoWithSpaceSegs = HarnessInlineCodeSpacing.buildSegments(
-      from: twoWithSpace, baseFont: font)
+      from: twoWithSpace, baseFont: font, textMetrics: .standard)
     XCTAssertEqual(
       twoWithSpaceSegs[0].trailingKern, twoWithSpaceSegs[1].trailingKern, accuracy: 0.001)
     XCTAssertGreaterThanOrEqual(
@@ -273,7 +282,8 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
       HarnessMarkdownInlineRun("\u{3000}"),
       HarnessMarkdownInlineRun("link", link: link),
     ]
-    let edgeSegs = HarnessInlineCodeSpacing.buildSegments(from: edgeRuns, baseFont: font)
+    let edgeSegs = HarnessInlineCodeSpacing.buildSegments(
+      from: edgeRuns, baseFont: font, textMetrics: .standard)
     XCTAssertEqual(edgeSegs.map(\.text).joined(), "c1c2\nc3\u{3000}link")
     let c1Head = try XCTUnwrap(edgeSegs.first { $0.text == "c" })
     let c1Tail = try XCTUnwrap(edgeSegs.first { $0.text == "1" })

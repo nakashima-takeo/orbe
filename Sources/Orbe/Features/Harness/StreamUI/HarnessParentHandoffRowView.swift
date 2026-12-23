@@ -10,6 +10,7 @@ struct HarnessParentHandoffRowView: View {
   let onOpenSession: (String) -> Void
 
   @Environment(\.localization) private var l10n
+  @Environment(\.harnessTextMetrics) private var textMetrics
   @State private var isHovered = false
 
   var body: some View {
@@ -30,17 +31,17 @@ struct HarnessParentHandoffRowView: View {
       Button(action: onToggle) {
         HStack(spacing: Theme.Space.note) {
           Text(verbatim: labels.from)
-            .font(Font.theme.harnessHandoffLabel)
+            .font(textMetrics.font(Theme.Typography.harnessHandoffLabel))
             .foregroundStyle(Color.theme.harnessTextSubtle)
             .lineLimit(1)
             .truncationMode(.tail)
           MarkGlyph(
-            kind: .arrowRight, width: Theme.Layout.harnessHandoffArrowSize,
+            kind: .arrowRight, width: textMetrics.length(Theme.Layout.harnessHandoffArrowSize),
             color: Color.theme.harnessTextSubtle
           )
           .fixedSize()
           Text(verbatim: labels.to)
-            .font(Font.theme.harnessHandoffLabel)
+            .font(textMetrics.font(Theme.Typography.harnessHandoffLabel))
             .foregroundStyle(Color.theme.textSecondary)
             .lineLimit(1)
             .truncationMode(.tail)
@@ -50,14 +51,15 @@ struct HarnessParentHandoffRowView: View {
                 item.excludedMCPServers.count, one: .harnessLogNoteMCPExcludedOne,
                 other: .harnessLogNoteMCPExcludedOther)
             )
-            .font(Font.theme.harnessHandoffLabel)
+            .font(textMetrics.font(Theme.Typography.harnessHandoffLabel))
             .foregroundStyle(Color.theme.harnessTextSubtle)
             .lineLimit(1)
             .truncationMode(.tail)
           }
           MarkGlyph(
             kind: isExpanded ? .chevronDown : .chevronRight,
-            width: Theme.Layout.harnessHandoffChevronSize, color: Color.theme.harnessTextSubtle
+            width: textMetrics.length(Theme.Layout.harnessHandoffChevronSize),
+            color: Color.theme.harnessTextSubtle
           )
           .fixedSize()
         }
@@ -130,7 +132,7 @@ struct HarnessParentHandoffRowView: View {
             HarnessStreamEntryMapper.mcpExclusionKey(excluded.reason), excluded.name))
       }
     }
-    .font(Font.theme.harnessHandoffDetail)
+    .font(textMetrics.font(Theme.Typography.harnessHandoffDetail))
     .foregroundStyle(Color.theme.textMuted)
     .textSelection(.enabled)
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -139,7 +141,7 @@ struct HarnessParentHandoffRowView: View {
     .overlay(alignment: .leading) {
       Rectangle().fill(Color.theme.harnessLogGuide).frame(width: Theme.Stroke.hairline)
     }
-    .padding(.leading, Theme.Layout.harnessHandoffDetailIndent)
+    .padding(.leading, textMetrics.length(Theme.Layout.harnessHandoffDetailIndent))
     .padding(.top, Theme.Space.note)
   }
 
@@ -148,7 +150,7 @@ struct HarnessParentHandoffRowView: View {
     let removed = file.removedLines ?? 0
     return HStack(spacing: Theme.Space.step) {
       Text(file.path)
-        .font(Font.theme.harnessHandoffLabel)
+        .font(textMetrics.font(Theme.Typography.harnessHandoffLabel))
         .lineLimit(1)
         .truncationMode(.middle)
       if added > 0 || removed > 0 {
@@ -160,12 +162,12 @@ struct HarnessParentHandoffRowView: View {
   @ViewBuilder
   private func childLine(_ child: HarnessParentHandoffChildItem) -> some View {
     let label = HStack(spacing: Theme.Space.step) {
-      Text(child.id).font(Font.theme.harnessHandoffLabel)
+      Text(child.id).font(textMetrics.font(Theme.Typography.harnessHandoffLabel))
       if let role = child.role {
         Text(role)
       }
       HarnessModelPairView(
-        parts: child.modelPair, font: Theme.Typography.harnessHandoffLabel,
+        parts: child.modelPair, font: textMetrics.nsFont(Theme.Typography.harnessHandoffLabel),
         modelColor: Color.theme.harnessTextSubtle, cliColor: Color.theme.harnessTextSubtle)
     }
     .lineLimit(1)

@@ -19,6 +19,7 @@ struct HarnessStreamActions {
     []
   }
   var onStreamStateChanged: () -> Void = {}
+  var onAdjustTextZoom: @MainActor (HarnessTextZoom.Adjustment) -> Void = { _ in }
 
   static let none = HarnessStreamActions()
 }

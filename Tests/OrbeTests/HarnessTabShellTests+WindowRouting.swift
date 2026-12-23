@@ -27,6 +27,19 @@ extension HarnessTabShellTests {
     return (wc, window)
   }
 
+  private func mountEditor(in host: HarnessTabHostView) -> (OrbeWindowFake, NSTextView) {
+    let editor = NSTextView(frame: host.bounds)
+    host.setContent(editor)
+    host.focusTarget = { editor }
+    let window = OrbeWindowFake(
+      contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    _ = holdUntilTestEnds(window)
+    host.focus(in: window)
+    return (window, editor)
+  }
+
   /// 正常配線された `HarnessTabHostView` は IME 変換中保護・window コマンドの転送・面ローカル操作の振り分け・overlay ガードを行う。
   func testHarnessTabHostViewKeyRoutingIMEProtectionAndOverlayGuard() {
     var overlayOpen = false
@@ -42,18 +55,8 @@ extension HarnessTabShellTests {
       return showsStream
     }
 
-    let editor = NSTextView(frame: host.bounds)
-    host.setContent(editor)
-    host.focusTarget = { editor }
-
-    let window = OrbeWindowFake(
-      contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    window.contentView = host
-    _ = holdUntilTestEnds(window)
+    let (window, editor) = mountEditor(in: host)
     defer { window.contentView = nil }
-
-    host.focus(in: window)
     XCTAssertTrue(host.ownsKeyRouting)
 
     // 1. IME 変換中は window コマンドも面ローカル操作も素通しする。
@@ -76,7 +79,7 @@ extension HarnessTabShellTests {
     XCTAssertEqual(faceActions, [.scrollToTop, .scrollToBottom])
     // ハーネスで働かない面ローカル操作は無動作で消費し、window コマンドは転送する。
     for event in [
-      NSEvent.key("f"), NSEvent.key("s"), NSEvent.key("b"), NSEvent.key("="),
+      NSEvent.key("f"), NSEvent.key("s"), NSEvent.key("b"),
     ] {
       XCTAssertTrue(host.performKeyEquivalent(with: event), "ハーネスで働かないキーは消費する")
     }
@@ -96,6 +99,41 @@ extension HarnessTabShellTests {
     host.isHidden = false
     window.makeFirstResponder(nil)
     XCTAssertFalse(host.ownsKeyRouting)
+  }
+
+  /// 文字サイズのキーは面へ渡し、面が受けない状態でも消費する。IME 変換中は渡さずに素通しする。
+  func testTextZoomKeysReachTheFaceAndAreConsumedEvenWhenDeclined() {
+    let host = HarnessTabHostView()
+    host.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+    var received: [HarnessFaceChromeAction] = []
+    var accepts = true
+    host.onHarnessFaceAction = { action in
+      received.append(action)
+      return accepts
+    }
+    let (window, editor) = mountEditor(in: host)
+    defer { window.contentView = nil }
+
+    for isAccepted in [true, false] {
+      accepts = isAccepted
+      received = []
+      for key in ["+", "=", "-", "0"] {
+        XCTAssertTrue(host.performKeyEquivalent(with: .key(key)), "\(key) \(isAccepted)")
+      }
+      XCTAssertEqual(
+        received,
+        [
+          .adjustTextZoom(.increase), .adjustTextZoom(.increase), .adjustTextZoom(.decrease),
+          .adjustTextZoom(.reset),
+        ])
+    }
+
+    received = []
+    editor.setMarkedText(
+      "へんかん", selectedRange: NSRange(location: 4, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    XCTAssertFalse(host.performKeyEquivalent(with: .key("=")))
+    XCTAssertEqual(received, [])
   }
 
   /// 実窓 `WindowController` で前面ハーネス焦点時に `ownsKeyRouting` が成立し、
