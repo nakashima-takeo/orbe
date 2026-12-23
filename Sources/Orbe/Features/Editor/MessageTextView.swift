@@ -22,7 +22,7 @@ final class MessageTextView: NSTextView {
   }
 
   /// 欄の寸法。
-  struct Metrics {
+  struct Metrics: Equatable {
     var font: NSFont
     /// 1 行のときの欄の高さ（行の高さ ＋ 上下の余白）。
     var height: CGFloat
@@ -57,15 +57,9 @@ final class MessageTextView: NSTextView {
   private let storage: NSTextStorage
   /// 高さの問いだけに使う組み（同じ文字の系に足した 2 つ目のレイアウト。表示の組みに触れずに、問われた幅で組む）。
   private let measuring: NSTextContainer
-  private let metrics: Metrics
-  /// 行の高さ。
-  private let textLineHeight: CGFloat
-  /// 1 行のときに欄の高さが `metrics.height` になる上下の余白。
-  private let verticalInset: CGFloat
+  private var typesetting: Typesetting
   /// 欄の文の属性（字体・段落・色）。
-  let attributes: [NSAttributedString.Key: Any]
-  /// 行の高さを決めた欄の行の組み方（2 つの組みの両方に当てる。組みは持ち主を弱く持つので、ここで持つ）。
-  private let lineLayout: MessageLineLayout?
+  var attributes: [NSAttributedString.Key: Any] { typesetting.attributes }
 
   /// 寸法 `metrics` の欄。
   init(metrics: Metrics) {
@@ -84,27 +78,7 @@ final class MessageTextView: NSTextView {
     storage.addLayoutManager(measuringLayout)
     self.storage = storage
     self.measuring = measuring
-    self.metrics = metrics
-    let natural = layout.defaultLineHeight(for: metrics.font)
-    textLineHeight = metrics.lineHeight ?? natural
-    verticalInset = (metrics.height - textLineHeight) / 2
-    var attributes: [NSAttributedString.Key: Any] = [
-      .font: metrics.font, .foregroundColor: Theme.Color.textPrimary,
-    ]
-    if let lineHeight = metrics.lineHeight {
-      // 字の無い行（空の欄・末尾の改行の後）の高さは段落の行の高さで決まる。字の在る行は組み方が決める。
-      let paragraph = NSMutableParagraphStyle()
-      paragraph.minimumLineHeight = lineHeight
-      paragraph.maximumLineHeight = lineHeight
-      attributes[.paragraphStyle] = paragraph
-      let lineLayout = MessageLineLayout(lineHeight: lineHeight, font: metrics.font)
-      layout.delegate = lineLayout
-      measuringLayout.delegate = lineLayout
-      self.lineLayout = lineLayout
-    } else {
-      lineLayout = nil
-    }
-    self.attributes = attributes
+    typesetting = Typesetting(metrics: metrics)
     super.init(frame: .zero, textContainer: container)
     font = metrics.font
     textColor = Theme.Color.textPrimary
@@ -119,37 +93,67 @@ final class MessageTextView: NSTextView {
     isHorizontallyResizable = false
     // 上限を開けないと、テキスト面は見えている枠より高くならず、10 行を越えた分へスクロールできない。
     maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
-    textContainerInset = NSSize(width: 0, height: verticalInset)
-    defaultParagraphStyle = attributes[.paragraphStyle] as? NSParagraphStyle
-    typingAttributes = attributes
+    installTypesetting()
   }
   required init?(coder: NSCoder) { fatalError("not supported") }
 
+  /// 寸法を替える。文字列・選択・取り消しの履歴・変換中の字は保ち、編集としては扱わない（変更を知らせない）。
+  func applyMetrics(_ metrics: Metrics) {
+    guard metrics != typesetting.metrics else { return }
+    typesetting = Typesetting(metrics: metrics)
+    installTypesetting()
+    alignTypeAttributes()
+    fitTextContainerWidth()
+    contentHeightMayHaveChanged()
+    scrollRangeToVisible(selectedRange())
+    needsDisplay = true
+  }
+
+  private func installTypesetting() {
+    layoutManager?.delegate = typesetting.lineLayout
+    measuring.layoutManager?.delegate = typesetting.lineLayout
+    defaultParagraphStyle = typesetting.typeAttributes[.paragraphStyle] as? NSParagraphStyle
+    typingAttributes = attributes
+    textContainerInset = NSSize(width: 0, height: typesetting.verticalInset)
+  }
+
+  /// 欄の文の全体の字体と段落を、今の寸法に揃える。ほかの属性（変換中の下線など）には触れない。
+  private func alignTypeAttributes() {
+    storage.addAttributes(
+      typesetting.typeAttributes, range: NSRange(location: 0, length: storage.length))
+  }
+
   /// 行の左右の余白（テキストコンテナの左右は同じ余白しか持てないので、左はコンテナの原点で動かす）。
   override var textContainerOrigin: NSPoint {
-    NSPoint(x: metrics.leading, y: super.textContainerOrigin.y)
+    NSPoint(x: typesetting.metrics.leading, y: super.textContainerOrigin.y)
   }
 
   /// 表示の組みの幅の持ち主はテキスト面の枠だけ（高さの問いは別の組みで答える）。
   override func setFrameSize(_ newSize: NSSize) {
     super.setFrameSize(newSize)
+    fitTextContainerWidth()
+  }
+
+  private func fitTextContainerWidth() {
+    let metrics = typesetting.metrics
     textContainer?.size = NSSize(
-      width: max(0, newSize.width - metrics.leading - metrics.trailing),
+      width: max(0, frame.width - metrics.leading - metrics.trailing),
       height: CGFloat.greatestFiniteMagnitude)
   }
 
   /// 幅 `width` で中身が収まる高さ（`maxLines` 行まで）。表示の組みには触れず、問われた幅だけで決まる。組むのは `maxLines`
   /// 行の分まで（長い貼り付けでも、問いのたびに全文を組まない）。
   func fittingHeight(width: CGFloat, maxLines: Int) -> CGFloat {
-    let limit = textLineHeight * CGFloat(maxLines)
+    let metrics = typesetting.metrics
+    let limit = typesetting.textLineHeight * CGFloat(maxLines)
     guard let layout = measuring.layoutManager else { return metrics.height }
     let size = NSSize(
       width: max(0, width - metrics.leading - metrics.trailing), height: .greatestFiniteMagnitude)
     if measuring.size != size { measuring.size = size }
     layout.ensureLayout(
       forBoundingRect: NSRect(x: 0, y: 0, width: size.width, height: limit), in: measuring)
-    let used = max(layout.usedRect(for: measuring).height, textLineHeight)
-    return min(used, limit) + verticalInset * 2
+    let used = max(layout.usedRect(for: measuring).height, typesetting.textLineHeight)
+    return min(used, limit) + typesetting.verticalInset * 2
   }
 
   override func viewDidMoveToWindow() {
@@ -172,17 +176,18 @@ final class MessageTextView: NSTextView {
   override func draw(_ dirtyRect: NSRect) {
     super.draw(dirtyRect)
     guard string.isEmpty, !hasMarkedText(), !placeholder.isEmpty else { return }
+    let metrics = typesetting.metrics
     let placeholderAttributes: [NSAttributedString.Key: Any] = [
       .font: metrics.font, .foregroundColor: placeholderColor,
     ]
     let origin = textContainerOrigin
     let line = NSAttributedString(string: placeholder, attributes: placeholderAttributes)
     // 行の高さを決めた欄では、字を行の上下の中央に置く（字の在る行の組み方と同じ位置）。
-    let top = lineLayout.map { $0.baseline - metrics.font.ascender } ?? 0
+    let top = typesetting.lineLayout.map { $0.baseline - metrics.font.ascender } ?? 0
     line.draw(
       with: NSRect(
         x: origin.x, y: origin.y + top, width: max(0, bounds.width - origin.x - metrics.trailing),
-        height: textLineHeight - top),
+        height: typesetting.textLineHeight - top),
       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
   }
 
@@ -257,6 +262,8 @@ final class MessageTextView: NSTextView {
   }
 
   override func didChangeText() {
+    // 取り消しの履歴は文字を編集時の字体ごと覚えているので、戻った文字を今の寸法に揃える。
+    if let undoManager, undoManager.isUndoing || undoManager.isRedoing { alignTypeAttributes() }
     super.didChangeText()
     needsDisplay = true
     contentHeightMayHaveChanged()
