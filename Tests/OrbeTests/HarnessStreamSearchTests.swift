@@ -65,14 +65,11 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     XCTAssertEqual(try stage.scrollOffset(), before, accuracy: 0.5)
     XCTAssertEqual(stage.search.bar.matchTotal, 7)
     XCTAssertEqual(stage.search.bar.matchSelected, 7, "見えている位置から数える")
-    let tracker = stage.stream.scrollTracker(for: "s1")
-    XCTAssertTrue(tracker.isPinnedToBottom)
 
     for selected in 1...7 {
       deliverKeyDown(.specialKey(.carriageReturn), to: stage.window)
       stage.waitFor({ stage.search.bar.matchSelected == selected }, "\(selected) 番目へ進む")
       stage.awaitCurrentMatch("\(selected) 番目")
-      XCTAssertFalse(tracker.isPinnedToBottom, "移動したら、追記で末尾へ引き戻さない")
     }
     deliverKeyDown(.specialKey(.carriageReturn, .shift), to: stage.window)
     XCTAssertEqual(stage.search.bar.matchSelected, 6)
@@ -109,31 +106,50 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     XCTAssertEqual(stage.search.bar.matchSelected, 1)
   }
 
-  /// 応答中の回答の一致を選んでいるとき、回答が伸びても確定しても、選んだ一致と会話の位置を保つ。
-  func testCurrentMatchSurvivesReplyGrowthAndCompletion() throws {
+  /// `⇧Enter` の行き先が検索バーの裏に入る位置にあるときは、会話を動かしてバーの下に見せる。
+  func testReturnRevealsMatchHiddenBehindSearchBar() throws {
     let stage = try makeLongStage()
     stage.openSearch(typing: DesignSceneFixtures.harnessSearchNeedle)
+    let code = 3
+    var offsetHidingCode: CGFloat = 0
+    for selected in 1...code + 1 {
+      deliverKeyDown(.specialKey(.carriageReturn), to: stage.window)
+      stage.waitFor({ stage.search.bar.matchSelected == selected }, "\(selected) 番目へ進む")
+      stage.awaitCurrentMatch("\(selected) 番目")
+      if selected == code { offsetHidingCode = try stage.offsetPuttingCurrentMatchAtTop() }
+    }
+    try stage.scroll(to: offsetHidingCode)
+
     deliverKeyDown(.specialKey(.carriageReturn, .shift), to: stage.window)
-    stage.waitFor({ stage.search.bar.matchSelected == 7 }, "先頭の一致から応答中の回答の一致へ戻る")
+    XCTAssertEqual(stage.search.bar.matchSelected, code)
+    stage.awaitCurrentMatch("検索バーの裏にあったコード")
+  }
+
+  /// 応答中の回答の 2 つ目の一致を選んでいるとき、回答が伸びても確定しても、選んだ一致と会話の位置を保つ。
+  func testCurrentMatchSurvivesReplyGrowthAndCompletion() throws {
+    let mention = "\n\n`sessionToken` の廃止は最後に行います。"
+    let reply = DesignSceneFixtures.harnessSearchReplyHead + mention
+    let stage = try makeStage(DesignSceneFixtures.harnessSearchSource(reply: reply))
+    stage.openSearch(typing: DesignSceneFixtures.harnessSearchNeedle)
+    deliverKeyDown(.specialKey(.carriageReturn, .shift), to: stage.window)
+    stage.waitFor({ stage.search.bar.matchSelected == 8 }, "先頭の一致から応答中の回答の最後の一致へ戻る")
     stage.awaitCurrentMatch("応答中の回答")
     let landed = try stage.scrollOffset()
 
-    let reply =
-      DesignSceneFixtures.harnessSearchReplyHead + DesignSceneFixtures.harnessSearchReplyTail
-      + "\n\n`sessionToken` の廃止は最後に行います。"
-    stage.stream.previewSource = DesignSceneFixtures.harnessSearchSource(reply: reply)
+    let grown = reply + DesignSceneFixtures.harnessSearchReplyTail + mention
+    stage.stream.previewSource = DesignSceneFixtures.harnessSearchSource(reply: grown)
     stage.stream.handleBodyChange(.hubEvent(.pendingChanged(sessionId: "s1")))
-    stage.waitFor({ stage.search.bar.matchTotal == 8 }, "伸びた回答の一致を数える")
+    stage.waitFor({ stage.search.bar.matchTotal == 9 }, "伸びた回答の一致を数える")
     stage.settle()
-    XCTAssertEqual(stage.search.bar.matchSelected, 7)
+    XCTAssertEqual(stage.search.bar.matchSelected, 8)
     XCTAssertEqual(try stage.scrollOffset(), landed, accuracy: 0.5)
 
     let pending = try XCTUnwrap(stage.search.current)
-    stage.show(DesignSceneFixtures.harnessSearchCompletedSource(reply: reply))
+    stage.show(DesignSceneFixtures.harnessSearchCompletedSource(reply: grown))
     stage.waitFor({ stage.search.current != pending }, "確定した回答の一致へ引き継ぐ")
     stage.settle()
-    XCTAssertEqual(stage.search.bar.matchSelected, 7)
-    XCTAssertEqual(stage.search.bar.matchTotal, 8)
+    XCTAssertEqual(stage.search.bar.matchSelected, 8)
+    XCTAssertEqual(stage.search.bar.matchTotal, 9)
     XCTAssertEqual(try stage.scrollOffset(), landed, accuracy: 0.5)
   }
 

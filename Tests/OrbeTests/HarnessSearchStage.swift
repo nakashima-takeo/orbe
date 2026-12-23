@@ -152,11 +152,29 @@ final class HarnessSearchStage {
 
   /// 会話のスクロール位置。
   func scrollOffset() throws -> CGFloat {
-    let outermost = try XCTUnwrap(
+    try conversationScrollView().contentView.bounds.minY
+  }
+
+  /// 現在の一致を会話の表示範囲の上端に置くスクロール位置。
+  func offsetPuttingCurrentMatchAtTop() throws -> CGFloat {
+    let view = try XCTUnwrap(search.currentMatchView)
+    let rect = try XCTUnwrap(view.currentSearchMatchRect)
+    return view.convert(rect, to: try conversationScrollView().documentView).minY
+  }
+
+  func scroll(to offset: CGFloat) throws {
+    let scrollView = try conversationScrollView()
+    scrollView.contentView.scroll(to: NSPoint(x: 0, y: offset))
+    scrollView.reflectScrolledClipView(scrollView.contentView)
+    settle()
+    XCTAssertEqual(try scrollOffset(), offset, accuracy: 0.5)
+  }
+
+  private func conversationScrollView() throws -> NSScrollView {
+    try XCTUnwrap(
       views(NSScrollView.self).max {
         ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0)
       })
-    return outermost.contentView.bounds.minY
   }
 
   func views<V: NSView>(_ type: V.Type) -> [V] {
