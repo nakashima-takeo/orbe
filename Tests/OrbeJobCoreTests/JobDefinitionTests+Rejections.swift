@@ -6,9 +6,16 @@ extension JobDefinitionTests {
   func testAllMistakesAreReturnedAtOnce() throws {
     let issues = try Fixture.issues(
       Fixture.job(
-        ["name": NSNull(), "notify": "sometimes", "owner": "me"],
+        [
+          "name": NSNull(), "notify": "sometimes", "owner": "me",
+          "triggers": [
+            Fixture.trigger(
+              "t", "customEvent", ["event": "e", "activeHours": ["from": "9:00", "to": "24:00"]])
+          ],
+        ],
         steps: [
-          ["id": "a", "kind": "script"],
+          // `kind` が分からなければ、`run` を受け付けるかどうかも分からない。
+          ["id": "a", "kind": "script", "run": "npm test"],
           Fixture.command("b", ["timeoutSeconds": "60", "when": "1 +"]),
           // 読めなかったステップへの参照は、誤りに数えない。
           Fixture.command("c", ["dependsOn": ["a"], "dependson": ["a"]]),
@@ -16,8 +23,8 @@ extension JobDefinitionTests {
     XCTAssertEqual(
       Set(issues.map(\.place)),
       [
-        "name", "notify", "owner", "steps[0].kind", "steps[1].timeoutSeconds", "steps[1].when",
-        "steps[2].dependson",
+        "name", "notify", "owner", "triggers[0].activeHours.from", "triggers[0].activeHours.to",
+        "steps[0].kind", "steps[1].timeoutSeconds", "steps[1].when", "steps[2].dependson",
       ])
     let unknown = try XCTUnwrap(issues.first { $0.place == "steps[2].dependson" })
     XCTAssertTrue(unknown.reason.contains("dependsOn"), unknown.reason)
@@ -102,6 +109,9 @@ extension JobDefinitionTests {
         ".cooldownSeconds"
       ),
     ])
+    XCTAssertEqual(
+      try Fixture.places(Fixture.job(["concurrency": ["kind": "parallel", "limit": 1]])),
+      ["concurrency.limit"])
     XCTAssertEqual(try Fixture.places(Fixture.job(steps: [])), ["steps"])
     XCTAssertEqual(
       try Fixture.places(
@@ -109,6 +119,17 @@ extension JobDefinitionTests {
           Fixture.command(String(repeating: "x", count: 64)),
           Fixture.program("b", "/Applications/My Tool.app/run", []),
         ])), [])
+  }
+
+  /// `Date` の読み取りは、2 月 30 日を 3 月 2 日へ繰り越すので、書いた人が気づかないまま、違う日時に起動する。
+  func testATimeThatDoesNotExistIsNotReadAsAnotherTime() throws {
+    try assertTriggersRejected(
+      ["2026-02-30T09:00:00+09:00", "2026-12-23T25:00:00+09:00", "2026-12-23T09:00:00+09:60"].map {
+        (
+          ["kind": "schedule", "rule": ["kind": "interval", "minutes": 60, "from": $0]],
+          ".rule.from"
+        )
+      })
   }
 
   /// `default` の配列は、外側のオブジェクト 3 つの中にある。深い入れ子を読むと、スタックがあふれて Orbe ごと終了する。
@@ -127,6 +148,12 @@ extension JobDefinitionTests {
     // 513 段目を開く括弧で終わる JSON を渡すと、`JSONDecoder` が異常終了する。
     let unclosed = String(repeating: "[", count: 513)
     XCTAssertThrowsError(try JobDefinition(json: Data(unclosed.utf8)))
+    // 文字列の中の括弧は数えない。文字列の中の閉じる括弧まで数えると、同じ 513 段目を見逃す。
+    let closing = String(repeating: "]", count: 513)
+    XCTAssertThrowsError(
+      try JobDefinition(json: Data("[\"\(closing)\",\(unclosed.dropFirst())".utf8)))
+    let text = "\"" + String(repeating: "[", count: 65)
+    XCTAssertEqual(try Fixture.places(Fixture.job(["description": text])), [])
     let job = try Fixture.define(Fixture.job(["params": ["list": ["type": "array"]]]))
     XCTAssertThrowsError(try job.resolveParams(["list": .string(unclosed)]))
   }

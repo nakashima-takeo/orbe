@@ -41,5 +41,9 @@ extension JobDefinitionTests {
     XCTAssertEqual(
       Set(try Fixture.places(Fixture.job(["params": params]))),
       ["params.count.default", "params.name.default"])
+    // 型が読めなければ、値が合うかどうかも分からない。
+    XCTAssertEqual(
+      try Fixture.places(Fixture.job(["params": ["count": ["type": "integer", "default": 5]]])),
+      ["params.count.type"])
   }
 }
