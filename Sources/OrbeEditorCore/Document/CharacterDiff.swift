@@ -1,13 +1,24 @@
 /// 行の中の字の差分。語を単位に比べ、変わった字の範囲を、読める大きさに整えて返す。
+/// 字下げは字下げと、本文（字下げの後）は本文と比べる。1 つの列として比べると、字下げの空白が本文の語の間の空白と一致し、
+/// 変わっていない語の対応が外れる。
 struct CharacterDiff {
   private let old: LineTokens
   private let new: LineTokens
+  /// 字下げの変更（変わらなければ空）。
+  private let indentation: Change
+  /// 本文の変更。
   private var changes: [Change] = []
 
-  /// 書き換え前の行 `old` と後の行 `new` の差分。`runs` は両側で一致する語の並び。
-  init(_ runs: [SequenceDiff.Run], old: LineTokens, new: LineTokens) {
+  /// 書き換え前の行 `old` と後の行 `new` の差分。字下げと本文の編集の数の和が `SequenceDiff.maximumEdits` を越えれば nil。
+  init?(_ old: LineTokens, _ new: LineTokens, _ difference: inout SequenceDiff) {
     (self.old, self.new) = (old, new)
-    var (oldNext, newNext) = (0, 0)
+    indentation = Self.indentationChange(old, new)
+    guard
+      let runs = difference.runs(
+        old.ids[old.indentation...], new.ids[new.indentation...],
+        limit: SequenceDiff.maximumEdits - indentation.old.count - indentation.new.count)
+    else { return nil }
+    var (oldNext, newNext) = (old.indentation, new.indentation)
     let end = SequenceDiff.Run(old: old.count, new: new.count, count: 0)
     for run in runs + [end] {
       append(Change(old: oldNext..<run.old, new: newNext..<run.new))
@@ -25,6 +36,16 @@ struct CharacterDiff {
 
     var isEmpty: Bool { old.isEmpty && new.isEmpty }
     var keepsCharacters: Bool { prefix + suffix > 0 }
+  }
+
+  /// 両側の字下げの、前後に同じ空白を残した変更。前後のどちらに寄せても同じ変更になる範囲は、字下げの終わりへ寄せる。
+  private static func indentationChange(_ old: LineTokens, _ new: LineTokens) -> Change {
+    let (before, after) = (old.ids.prefix(old.indentation), new.ids.prefix(new.indentation))
+    let prefix = zip(before, after).prefix { $0 == $1 }.count
+    let suffix = zip(before.dropFirst(prefix).reversed(), after.dropFirst(prefix).reversed())
+      .prefix { $0 == $1 }.count
+    return Change(
+      old: prefix..<(before.count - suffix), new: prefix..<(after.count - suffix))
   }
 
   /// 一致する語の間に残った語 `rest` を、字を足しただけの語の組と、その間の残りに分けて足す。組は、順序を保って、残る字の数の
@@ -65,6 +86,7 @@ struct CharacterDiff {
   func characterChanges() -> [CharacterChange] {
     var changes = joined()
     shift(&changes)
+    if !indentation.isEmpty { changes.insert(indentation, at: 0) }
     var result: [CharacterChange] = []
     for change in changes.map(characters) {
       if let last = result.last, last.old.upperBound == change.old.lowerBound,
@@ -112,9 +134,8 @@ struct CharacterDiff {
       && !words.contains { old.kinds[$0] == .letters && old.length($0..<($0 + 1)) >= 3 }
   }
 
-  /// 追加だけ・削除だけの範囲は、前後に同じ語がある分だけずらしても、同じ変更になる。行頭の字下げの中の範囲は字下げの終わりへ
-  /// 寄せる。それ以外は、字下げの空白に掛からない位置のうち、前の変更とつながる位置があればそこに置き（1 つの範囲になる）、
-  /// 無ければひとまとまりに見える位置を選ぶ（→ `RangePlacement`）。
+  /// 追加だけ・削除だけの範囲は、前後に同じ語がある分だけずらしても、同じ変更になる。前の変更とつながる位置が
+  /// あればそこに置き（1 つの範囲になる）、無ければひとまとまりに見える位置を選ぶ（→ `RangePlacement`）。
   private func shift(_ changes: inout [Change]) {
     lazy var oldPlacement = RangePlacement(old)
     lazy var newPlacement = RangePlacement(new)
@@ -123,11 +144,10 @@ struct CharacterDiff {
       let side = isAddition ? \Change.new : \Change.old
       let tokens = isAddition ? new : old
       let range = changes[index][keyPath: side]
-      let isInIndentation = range.upperBound <= tokens.indentation
-      let lower = index > 0 ? changes[index - 1][keyPath: side].upperBound : 0
-      let next =
+      let lower =
+        index > 0 ? changes[index - 1][keyPath: side].upperBound : tokens.indentation
+      let upper =
         index + 1 < changes.count ? changes[index + 1][keyPath: side].lowerBound : tokens.count
-      let upper = isInIndentation ? min(next, tokens.indentation) : next
       var (first, last) = (range.lowerBound, range.lowerBound)
       while first > lower, tokens.ids[first - 1] == tokens.ids[first + range.count - 1] {
         first -= 1
@@ -135,11 +155,8 @@ struct CharacterDiff {
       while last + range.count < upper, tokens.ids[last] == tokens.ids[last + range.count] {
         last += 1
       }
-      first = max(first, min(last, tokens.indentation))
       let start: Int
-      if isInIndentation {
-        start = last
-      } else if index > 0, first == lower {
+      if index > 0, first == lower {
         start = first
       } else {
         let placement = isAddition ? newPlacement : oldPlacement

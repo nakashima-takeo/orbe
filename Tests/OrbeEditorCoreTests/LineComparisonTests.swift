@@ -66,6 +66,17 @@ final class LineComparisonTests: XCTestCase {
     Case(
       name: "行頭に足した語は、字下げに掛からない", old: ["    makeBuffer(size)"],
       new: ["    «return »makeBuffer(size)"]),
+    Case(
+      name: "字下げと語の両方が変わっても、変わっていない語には付かない",
+      old: ["    guard« let last = tail,» last.merges(event) else { return }"],
+      new: ["    «  »guard last.merges(event) else { return }"]),
+    Case(
+      name: "タブの字下げを空白に変えても、変わっていない語には付かない",
+      old: ["«\t»guard« let last = tail,» last.merges(event) else { return }"],
+      new: ["«    »guard last.merges(event) else { return }"]),
+    Case(
+      name: "字下げの字が替わっても、1 語だけの書き換えなら足した字", old: ["«\t»id = makeValue(1)"],
+      new: ["«    »id«entifier» = makeValue(1)"]),
     Case(name: "画面の 1 字は割らない", old: ["let mark = \"«👍»\""], new: ["let mark = \"«👍🏽»\""]),
     Case(
       name: "字下げだけを変えた行は、よく似た別の行より優先",
@@ -195,6 +206,70 @@ final class LineComparisonTests: XCTestCase {
     XCTAssertGreaterThan(marked, 300, "前提: 変わった字のある対が数多く出る")
   }
 
+  /// 乱数の書き換えでも、両側の字下げをどう変えても、本文の地は動かない。字下げの変更に引かれて地が広がると、変わっていない語が
+  /// 消えた字と増えた字の両方に見える。
+  func testTheMarksInTheBodyDoNotDependOnTheIndentation() {
+    var random = SeededGenerator(seed: 0x623)
+    let pieces = [
+      "guard", "let", "last", "items", "item", "value", " ", " ", " ", " = ", ", ", ".", "(", ")",
+      "1", "20", "\t", "日本", "の", "。",
+    ]
+    let indentations = ["", "  ", "    ", "      ", "\t", "\t\t", "\t  "]
+    func rest(_ counts: ClosedRange<Int>) -> [String] {
+      (0..<Int.random(in: counts, using: &random)).map { _ in
+        pieces[Int.random(in: pieces.indices, using: &random)]
+      }
+    }
+    let rewrites = (0..<200).map { _ in
+      let old = ["self"] + rest(4...14)
+      var new = old
+      for _ in 0..<Int.random(in: 1...3, using: &random) {
+        let start = Int.random(in: 0..<new.count, using: &random)
+        let end = min(new.count, start + Int.random(in: 0...3, using: &random))
+        new.replaceSubrange(start..<end, with: (start == 0 ? ["call"] : []) + rest(0...2))
+      }
+      return (old: old.joined(), new: new.joined())
+    }
+    let expected = bodyMarks(rewrites, "", "")
+    XCTAssertGreaterThan(expected.joined().joined().count, 200, "前提: 変わった字のある対が数多く出る")
+    for before in indentations {
+      for after in indentations {
+        let marks = bodyMarks(rewrites, before, after)
+        for (index, rewrite) in rewrites.enumerated() {
+          XCTAssertEqual(
+            marks[index], expected[index],
+            "\(before.debugDescription) → \(after.debugDescription): \(rewrite)")
+        }
+      }
+    }
+  }
+
+  /// 書き換えの前に字下げ `before` を、後に `after` を付けたときの、書き換えごとの、両側の本文の地（字下げを除いた桁）。
+  private func bodyMarks(
+    _ rewrites: [(old: String, new: String)], _ before: String, _ after: String
+  ) -> [[[Range<Int>]]] {
+    // 書き換えごとに別の区間になるように、変わらない行を挟む。
+    let text = { (indentation: String, bodies: [String]) in
+      TextRope(
+        bodies.enumerated().map { "\(indentation)\($1)\n// \($0)" }.joined(separator: "\n"))
+    }
+    let pairs = LineComparison(
+      old: text(before, rewrites.map(\.old)), new: text(after, rewrites.map(\.new)), for: .diff
+    ).pairs
+    var result = [[[Range<Int>]]](repeating: [[], []], count: rewrites.count)
+    for entry in pairs.entries {
+      let changes = pairs.spans[entry.spans]
+      result[entry.row.old / 2] = [(before, changes.map(\.old)), (after, changes.map(\.new))]
+        .map { indentation, ranges in
+          let start = indentation.utf16.count
+          return ranges.filter { $0.upperBound > start }
+            .map { (max($0.lowerBound, start) - start)..<($0.upperBound - start) }
+            .filter { !$0.isEmpty }
+        }
+    }
+    return result
+  }
+
   /// 行 `line` の書記素の境の桁。
   private func graphemeBoundaries(_ line: [UInt16]) -> Set<Int> {
     var column = 0
@@ -238,6 +313,10 @@ final class LineComparisonTests: XCTestCase {
       (name: "字数の合計が上限を越える", old: word + " 1", new: word + " 22", isMarked: false),
       (name: "1 行の中の変更が上限", old: original, new: rewritten(edits), isMarked: true),
       (name: "1 行の中の変更が上限を越える", old: original, new: rewritten(edits + 1), isMarked: false),
+      (name: "字下げを含めて上限", old: original, new: "  " + rewritten(edits - 1), isMarked: true),
+      (
+        name: "字下げを含めて上限を越える", old: original, new: "   " + rewritten(edits - 1), isMarked: false
+      ),
       (name: "空白だけの変更は上限を越えても地が付く", old: words(" "), new: words("  "), isMarked: true),
       (name: "行の数の合計が上限", old: "x", new: indented(rest), isMarked: true),
       (name: "行の数の合計が上限を越える", old: "x", new: indented(rest + 1), isMarked: false),

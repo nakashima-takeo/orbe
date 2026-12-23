@@ -86,15 +86,16 @@ struct LineTokens {
   /// 英字の語 `token` と、行 `other` の英字の語 `otherToken` の、両側に残る字。
   /// 片方がもう片方の 1 か所に字を足しただけなら返し（書記素の途中では分けない）、そうでなければ nil。残る字が 3 字に届かず、
   /// 長い方の語の半分も越えないなら、書き換えた語に偶然残った字とみなして nil を返す——前後の語が両側で同じなら、その 1 語
-  /// だけの書き換えなので、偶然とはみなさない。
+  /// だけの書き換えなので、偶然とはみなさない（どちらも字下げの直後の語なら、字下げが違っても、前は同じとみなす）。
   func kept(_ token: Int, in other: LineTokens, _ otherToken: Int) -> Kept? {
     let (columns, otherColumns) = (
       columns(token..<(token + 1)), other.columns(otherToken..<(otherToken + 1))
     )
     let shorter = min(columns.count, otherColumns.count)
+    let isFirst = token == indentation && otherToken == other.indentation
     guard
       shorter >= 3 || 2 * shorter > max(columns.count, otherColumns.count)
-        || (id(at: token - 1) == other.id(at: otherToken - 1)
+        || ((isFirst || id(at: token - 1) == other.id(at: otherToken - 1))
           && id(at: token + 1) == other.id(at: otherToken + 1))
     else { return nil }
     var prefix = 0

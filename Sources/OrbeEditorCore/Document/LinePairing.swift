@@ -28,9 +28,7 @@ enum LinePairing {
           result.append(pair, spaceChanges(before, after))
           continue
         }
-        guard let runs = difference.runs(before.ids, after.ids) else { continue }
-        let changes = CharacterDiff(runs, old: before, new: after)
-        guard
+        guard let changes = CharacterDiff(before, after, &difference),
           LineSimilarity.isSimilar(
             common: changes.commonLength, total: before.visibleLength + after.visibleLength)
         else { continue }
@@ -94,7 +92,7 @@ enum LinePairing {
     let oldLines = old.indices.filter { isShared(oldNumbers[$0]) }
     let newLines = new.indices.filter { isShared(newNumbers[$0]) }
     let runs = difference.runs(
-      oldLines.compactMap { oldNumbers[$0] }, newLines.compactMap { newNumbers[$0] })
+      oldLines.compactMap { oldNumbers[$0] }[...], newLines.compactMap { newNumbers[$0] }[...])
     return (runs ?? []).flatMap { run in
       (0..<run.count).map {
         Match(

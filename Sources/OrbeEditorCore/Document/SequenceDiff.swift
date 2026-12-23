@@ -16,35 +16,41 @@ struct SequenceDiff {
   /// 編集の数ごとの、届いた位置（d のときは、対角線 −d から d まで 1 つおきに d + 1 個。d の昇順）。
   private var trace: [Int32] = []
 
-  /// 一致する並び（昇順。間に挟まる番号が、消えた番号と増えた番号）。編集の数が上限を越えれば nil。
-  mutating func runs(_ old: [Int32], _ new: [Int32]) -> [Run]? {
+  /// 一致する並び（昇順。間に挟まる番号が、消えた番号と増えた番号）。位置は元の列の添字で返す。編集の数が `limit`
+  /// （`maximumEdits` 以下）を越えれば nil。
+  mutating func runs(
+    _ old: ArraySlice<Int32>, _ new: ArraySlice<Int32>, limit: Int = maximumEdits
+  ) -> [Run]? {
     let shorter = min(old.count, new.count)
-    guard max(old.count, new.count) - shorter <= Self.maximumEdits else { return nil }
+    guard max(old.count, new.count) - shorter <= limit else { return nil }
     var prefix = 0
-    while prefix < shorter, old[prefix] == new[prefix] { prefix += 1 }
+    while prefix < shorter, old[old.startIndex + prefix] == new[new.startIndex + prefix] {
+      prefix += 1
+    }
     var suffix = 0
     while suffix < shorter - prefix,
-      old[old.count - 1 - suffix] == new[new.count - 1 - suffix]
+      old[old.endIndex - 1 - suffix] == new[new.endIndex - 1 - suffix]
     {
       suffix += 1
     }
-    var runs = prefix > 0 ? [Run(old: 0, new: 0, count: prefix)] : []
+    let (oldStart, newStart) = (old.startIndex + prefix, new.startIndex + prefix)
+    let (oldEnd, newEnd) = (old.endIndex - suffix, new.endIndex - suffix)
+    var runs = prefix > 0 ? [Run(old: old.startIndex, new: new.startIndex, count: prefix)] : []
     if prefix + suffix < shorter {
-      let (oldEnd, newEnd) = (old.count - suffix, new.count - suffix)
-      guard
-        let middle = middleRuns(old[prefix..<oldEnd], new[prefix..<newEnd])
+      guard let middle = middleRuns(old[oldStart..<oldEnd], new[newStart..<newEnd], limit: limit)
       else { return nil }
       runs += middle
     }
-    if suffix > 0 {
-      runs.append(Run(old: old.count - suffix, new: new.count - suffix, count: suffix))
-    }
+    if suffix > 0 { runs.append(Run(old: oldEnd, new: newEnd, count: suffix)) }
     return runs
   }
 
-  /// 両側とも空でない残りの、一致する並び。位置は元の列の添字で返す。
-  private mutating func middleRuns(_ old: ArraySlice<Int32>, _ new: ArraySlice<Int32>) -> [Run]? {
-    guard let edits = Self.advance(old, new, reach: &reach, trace: &trace) else { return nil }
+  /// 両側とも空でない残りの、一致する並び。
+  private mutating func middleRuns(
+    _ old: ArraySlice<Int32>, _ new: ArraySlice<Int32>, limit: Int
+  ) -> [Run]? {
+    guard let edits = Self.advance(old, new, limit: limit, reach: &reach, trace: &trace)
+    else { return nil }
     var runs: [Run] = []
     var (x, y) = (old.count, new.count)
     for d in stride(from: edits, through: 0, by: -1) {
@@ -73,11 +79,12 @@ struct SequenceDiff {
     Int(trace[edits * (edits + 1) / 2 + (diagonal + edits) / 2])
   }
 
-  /// 編集の数を 1 ずつ増やしながら両方の列の終わりまで進め、届いたときの編集の数を返す。上限までに届かなければ nil。
+  /// 編集の数を 1 ずつ増やしながら両方の列の終わりまで進め、届いたときの編集の数を返す。`limit` までに届かなければ nil。
   private static func advance(
-    _ old: ArraySlice<Int32>, _ new: ArraySlice<Int32>, reach: inout [Int32], trace: inout [Int32]
+    _ old: ArraySlice<Int32>, _ new: ArraySlice<Int32>, limit: Int, reach: inout [Int32],
+    trace: inout [Int32]
   ) -> Int? {
-    let bound = min(maximumEdits, old.count + new.count)
+    let bound = min(limit, old.count + new.count)
     let center = maximumEdits + 1
     reach[center + 1] = 0
     trace.removeAll(keepingCapacity: true)
