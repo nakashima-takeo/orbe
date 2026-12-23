@@ -24,14 +24,15 @@ extension RowLayout {
     return (map.column(at: range.start), range.end.map(map.column))
   }
 
-  /// 段 `from` から進む向き `step`（正なら下、負なら上）に、↑↓ が止まる最初の段——差し込んだ字だけの段と畳んだ行を飛ばす。
-  /// 進む先に見えている行が無ければ、反対の向きの最初の段（→ `landing`）。文書の外の行なら、そのまま。
+  /// 段 `from` から進む向き `step`（正なら下、負なら上）に、上下の移動が止まる最初の段——差し込んだ字だけの段を飛ばす。
+  /// `skipsFolds` なら畳んだ行も飛ばし、進む先に見えている行が無ければ、反対の向きの最初の段（→ `landing`）。文書の外の行
+  /// なら、そのまま。
   func stop(
-    from place: (row: Int, segment: Int), toward step: Int, in text: TextRope
+    from place: (row: Int, segment: Int), toward step: Int, skipsFolds: Bool, in text: TextRope
   ) -> (row: Int, segment: Int) {
     var ((row, segment), step) = (place, step)
     while (0..<text.lineCount).contains(row) {
-      let line = landing(row, toward: step, lineCount: text.lineCount)
+      let line = skipsFolds ? landing(row, toward: step, lineCount: text.lineCount) : row
       if line != row {
         step = line - row
         (row, segment) = (line, step > 0 ? 0 : segments(ofLine: line) - 1)
@@ -45,7 +46,7 @@ extension RowLayout {
     return (row, segment)
   }
 
-  /// 文書の行 `line` の段 `segment` から進む向き `step` に、↑↓ が止まる最初の段（行の中に無ければ nil）。本文の字の無い行に
+  /// 文書の行 `line` の段 `segment` から進む向き `step` に、上下の移動が止まる最初の段（行の中に無ければ nil）。本文の字の無い行に
   /// 字を差し込んだなら、キャレットを描く最後の段。
   private func stop(
     inLine line: Int, from segment: Int, toward step: Int, in text: TextRope

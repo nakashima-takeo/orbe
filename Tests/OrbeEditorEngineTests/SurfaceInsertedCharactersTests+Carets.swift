@@ -77,59 +77,99 @@ extension SurfaceInsertedCharactersTests {
     XCTAssertGreaterThan(checked, 5000, "前提: 差し込みのある段を多く確かめる")
   }
 
-  /// ↑↓ と ⌥⌘↑↓ は、本文の字のある段（字の無い行ではキャレットの立つ段）を 1 つずつ進み、差し込んだ字だけの段を飛ばす。
+  /// 上下の移動が止まる段——本文の字のある段と、字の無い行ではキャレットの立つ段——ごとの、乱数で選んだキャレットの立つ所と、
+  /// 差し込んだ字だけの段の数。
+  private func stops(
+    _ opened: Opened, _ generator: inout SplitMix
+  ) throws -> (places: [Place], skipped: Int) {
+    let env = try XCTUnwrap(opened.surface.bodySite.editingEnvironment())
+    var (stops, skipped) = ([Place](), 0)
+    for row in 0..<env.text.lineCount {
+      let length = env.text.contentRange(ofRow: row).length
+      let places = try places(opened, row: row)
+      for segment in 0..<env.rows.segments(ofLine: row) {
+        let columns = env.rows.columns(ofSegment: segment, line: row)
+        let isBlank = length == 0 && segment == env.rows.segments(ofLine: row) - 1
+        guard isBlank || columns.head < columns.tail ?? length else {
+          skipped += 1
+          continue
+        }
+        stops.append(
+          try XCTUnwrap(places.filter { $0.segment == segment }.randomElement(using: &generator)))
+      }
+    }
+    return (stops, skipped)
+  }
+
+  /// `place` から `command` を送った後の、カーソルごとの行と段。
+  private func moved(
+    _ opened: Opened, from place: Place, _ command: EditCommand
+  ) throws -> [[Int]] {
+    let editor = opened.surface.editor
+    opened.surface.inputScope { editor.select(CursorList(place.cursor), reveal: .none) }
+    editor.perform(command)
+    let env = try XCTUnwrap(opened.surface.bodySite.editingEnvironment())
+    return editor.state.cursors.all.map { cursor in
+      let row = env.text.row(containing: cursor.position)
+      let place = env.geometry.place(
+        ofColumn: cursor.position - env.text.lineStart(row), row: row, upstream: cursor.upstream)
+      return [row, place.segment]
+    }
+  }
+
+  /// ↑↓ は、本文の字のある段（字の無い行ではキャレットの立つ段）を 1 つずつ進み、差し込んだ字だけの段を飛ばす。
   func testVerticalMovesStopAtEverySegmentWithText() throws {
     var generator = SplitMix(seed: 0x62)
     var skipped = 0
     for round in 0..<80 {
       let opened = try random(&generator)
-      let editor = opened.surface.editor
-      let env = try XCTUnwrap(opened.surface.bodySite.editingEnvironment())
-      let rows = env.rows
-      var stops: [Place] = []
-      for row in 0..<env.text.lineCount {
-        let length = env.text.contentRange(ofRow: row).length
-        let places = try places(opened, row: row)
-        for segment in 0..<rows.segments(ofLine: row) {
-          let columns = rows.columns(ofSegment: segment, line: row)
-          let isBlank = length == 0 && segment == rows.segments(ofLine: row) - 1
-          guard isBlank || columns.head < columns.tail ?? length else {
-            skipped += 1
-            continue
-          }
-          stops.append(
-            try XCTUnwrap(places.filter { $0.segment == segment }.randomElement(using: &generator)))
-        }
-      }
-      func moved(from place: Place, _ command: EditCommand) -> [[Int]] {
-        opened.surface.inputScope { editor.select(CursorList(place.cursor), reveal: .none) }
-        editor.perform(command)
-        return editor.state.cursors.all.map { cursor in
-          let row = env.text.row(containing: cursor.position)
-          let place = env.geometry.place(
-            ofColumn: cursor.position - env.text.lineStart(row), row: row,
-            upstream: cursor.upstream)
-          return [row, place.segment]
-        }
-      }
-      for (upper, lower) in zip(stops, stops.dropFirst()) {
+      let stops = try stops(opened, &generator)
+      skipped += stops.skipped
+      for (upper, lower) in zip(stops.places, stops.places.dropFirst()) {
         let label = "回 \(round): \(upper) と \(lower)"
-        let (above, below) = ([upper.row, upper.segment], [lower.row, lower.segment])
-        XCTAssertEqual(moved(from: lower, .move(.up, extending: false)), [above], "↑ \(label)")
-        XCTAssertEqual(moved(from: upper, .move(.down, extending: false)), [below], "↓ \(label)")
-        // 差し込みの前から後ろへ動くと、本文の位置は変わらず、足したカーソルは元のカーソルとまとまる。
-        let isSame = opened.surface.caretLocation == upper.cursor.position
         XCTAssertEqual(
-          moved(from: upper, .insertCursor(below: true)), isSame ? [above] : [above, below],
-          "⌥⌘↓ \(label)")
+          try moved(opened, from: lower, .move(.up, extending: false)),
+          [[upper.row, upper.segment]], "↑ \(label)")
+        XCTAssertEqual(
+          try moved(opened, from: upper, .move(.down, extending: false)),
+          [[lower.row, lower.segment]], "↓ \(label)")
       }
-      let (first, last) = try (XCTUnwrap(stops.first), XCTUnwrap(stops.last))
-      _ = moved(from: last, .move(.down, extending: false))
-      XCTAssertEqual(opened.surface.caretLocation, env.text.length, "最後の段の ↓ は文書の末尾")
-      _ = moved(from: first, .move(.up, extending: false))
+      let (first, last) = try (XCTUnwrap(stops.places.first), XCTUnwrap(stops.places.last))
+      _ = try moved(opened, from: last, .move(.down, extending: false))
+      XCTAssertEqual(
+        opened.surface.caretLocation, opened.document.text.length, "最後の段の ↓ は文書の末尾")
+      _ = try moved(opened, from: first, .move(.up, extending: false))
       XCTAssertEqual(opened.surface.caretLocation, 0, "先頭の段の ↑ は文書の先頭")
     }
     XCTAssertGreaterThan(skipped, 10, "前提: 差し込んだ字だけの段がある")
+  }
+
+  /// ⌥⌘↑↓ は、↑↓ を繰り返して本文の位置が初めて変わる段へカーソルを足す——差し込みの前と後ろは、本文では同じ位置。
+  func testAddingACursorPassesThePlacesAtTheSamePosition() throws {
+    var generator = SplitMix(seed: 0x64)
+    var passed = 0
+    for round in 0..<80 {
+      let opened = try random(&generator)
+      let stops = try stops(opened, &generator).places
+      for (index, origin) in stops.enumerated() {
+        for step in [1, -1] {
+          var expected = [[origin.row, origin.segment]]
+          _ = try moved(opened, from: origin, .cancel)
+          for next in stride(from: index + step, to: step > 0 ? stops.count : -1, by: step) {
+            opened.surface.editor.perform(.move(step > 0 ? .down : .up, extending: false))
+            guard opened.surface.caretLocation == origin.cursor.position else {
+              expected.append([stops[next].row, stops[next].segment])
+              break
+            }
+            passed += 1
+          }
+          XCTAssertEqual(
+            try moved(opened, from: origin, .insertCursor(below: step > 0)), expected,
+            "回 \(round) の向き \(step): \(origin)")
+        }
+      }
+    }
+    XCTAssertGreaterThan(passed, 3, "前提: 1 段動いても、本文の位置が変わらない所がある")
   }
 
   /// 折り返す差し込み（行 0 の列 3 の前）を置いた面。

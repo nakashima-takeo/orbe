@@ -140,8 +140,9 @@ extension EditCommands {
     let origin = (row: row, segment: place.segment)
     let target =
       abs(lines) > 1
-      ? env.rows.stop(from: paged(from: origin, by: lines, env.rows), toward: lines, in: text)
-      : stepped(from: origin, by: lines, env.rows, text)
+      ? env.rows.stop(
+        from: paged(from: origin, by: lines, env.rows), toward: lines, skipsFolds: true, in: text)
+      : stepped(from: origin, by: lines, skipsFolds: true, env.rows, text)
     if target.row < 0 {
       return cursor.moved(to: 0, extending: extending, desiredX: from == 0 ? nil : x)
     }
@@ -155,10 +156,11 @@ extension EditCommands {
       upstream: found.upstream)
   }
 
-  /// 文書の行 `from.row` の段 `from.segment` から `lines`（1 か −1）の向きに、↑↓ が止まる次の段（→ `RowLayout.stop`）。文書の
-  /// 外は、その外の行の段 0。
+  /// 文書の行 `from.row` の段 `from.segment` から `lines`（1 か −1）の向きに、上下の移動が止まる次の段（→ `RowLayout.stop`）。
+  /// 文書の外は、その外の行の段 0。
   static func stepped(
-    from: (row: Int, segment: Int), by lines: Int, _ rows: RowLayout, _ text: TextRope
+    from: (row: Int, segment: Int), by lines: Int, skipsFolds: Bool, _ rows: RowLayout,
+    _ text: TextRope
   ) -> (row: Int, segment: Int) {
     var next = (row: from.row, segment: from.segment + lines)
     if next.segment < 0 {
@@ -167,7 +169,7 @@ extension EditCommands {
     } else if next.segment >= rows.segments(ofLine: from.row) {
       next = (from.row + 1, 0)
     }
-    return rows.stop(from: next, toward: lines, in: text)
+    return rows.stop(from: next, toward: lines, skipsFolds: skipsFolds, in: text)
   }
 
   /// 文書の行 `from.row` の段 `from.segment` から縦の並びで `lines` 段の高さだけ離れた所の段。行の高さのうち段の数を超える
