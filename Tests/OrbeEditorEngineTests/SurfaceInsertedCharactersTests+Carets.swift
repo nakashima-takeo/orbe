@@ -172,6 +172,28 @@ extension SurfaceInsertedCharactersTests {
     XCTAssertGreaterThan(passed, 3, "前提: 1 段動いても、本文の位置が変わらない所がある")
   }
 
+  /// ページ送りは、差し込んだ字だけの段に着けば、進む向きの次の、本文の字のある段へ進む——1 ページより長い差し込みも越える。
+  func testPagingPassesAnInsertionLongerThanThePage() throws {
+    let removed = long("old", words: 200)
+    let body = "head\nabcdef\n" + (0..<40).map { "line \($0)" }.joined(separator: "\n")
+    let opened = try opened(
+      body, source: [removed], inserting(0..<removed.utf16.count, ofLine: 0, at: 3..<3, line: 1))
+    let surface = opened.surface
+    let last = surface.rows.segments(ofLine: 1) - 1
+    let pageLines = try XCTUnwrap(surface.bodySite.editingEnvironment()).pageLines
+    XCTAssertGreaterThan(last, pageLines + 1, "前提: 差し込みは 1 ページより長い")
+    let segment = {
+      surface.rows.segment(
+        ofColumn: surface.caretLocation - 5, line: 1,
+        upstream: surface.editor.state.cursors.primary.upstream)
+    }
+    surface.selectedRange = NSRange(location: 0, length: 0)
+    surface.editor.perform(.move(.pageDown, extending: false))
+    XCTAssertEqual([surface.caretLocation, segment()], [8, last], "差し込みの後ろ")
+    surface.editor.perform(.move(.pageUp, extending: false))
+    XCTAssertEqual([surface.caretLocation, segment()], [5, 0], "差し込みのある行の頭")
+  }
+
   /// 折り返す差し込み（行 0 の列 3 の前）を置いた面。
   private func longInsertion(_ body: String) throws -> Opened {
     let removed = long("old", words: 40)
