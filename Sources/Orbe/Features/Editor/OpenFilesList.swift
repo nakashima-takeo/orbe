@@ -74,7 +74,7 @@ final class OpenFilesList: EditorItemListOwner {
     }
     switch id.base as? OpenFileAction {
     case .keepOpen(let url): pane.group?.editor.pin(url)
-    case .close(let url): pane.requestClose(url)
+    case .close(let url): pane.requestClose([url])
     case nil: return .stay
     }
     return .back
@@ -82,6 +82,6 @@ final class OpenFilesList: EditorItemListOwner {
 
   /// 行の × は文書を閉じ（未保存なら確認が出る）、一覧は開いたまま。
   func itemListPress(_ id: AnyHashable) {
-    if let url = id.base as? URL { pane.requestClose(url) }
+    if let url = id.base as? URL { pane.requestClose([url]) }
   }
 }

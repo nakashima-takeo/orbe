@@ -145,7 +145,7 @@ extension EditorDiffPerfTests {
         })
       XCTAssertTrue(pumpUntilCaughtUp(document))
       session.closeDiff(on: .changes)
-      session.close(document.url)
+      session.close([document.url])
     }
     return times
   }

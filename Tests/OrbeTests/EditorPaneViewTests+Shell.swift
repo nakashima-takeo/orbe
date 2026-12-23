@@ -61,7 +61,7 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     try endsWhenTheStateDrops("cd") { tab.group.rekey(GitWorktreeRoot.root(of: other.path)) }
   }
 
-  /// 骨の操作（上のバーの画面の切り替え・上のバーの左の列の開閉・新規ファイル・ツリーの行・開いている文書の切り替え・
+  /// 骨の操作（上のバーの画面の切り替え・上のバーの左の列の開閉・新規ファイル・新規フォルダ・ツリーの行・開いている文書の切り替え・
   /// すべて折りたたむ・行内入力の確定）は pane に結線され、セッション・ツリー・焦点へ届く。閉包はどれも既定値持ちなので、
   /// 結線が 1 本外れてもコンパイルは通り、操作が無反応のまま緑になる——それをここで固定する。
   func testShellActionsReachTheSessionTreeAndFocus() throws {
@@ -93,6 +93,8 @@ final class EditorPaneViewShellTests: OrbeTestCase {
 
     pane.tree.toggle("d")
     XCTAssertEqual(pane.tree.expanded, ["d"], "ツリーのディレクトリが開く")
+    pane.shell.createDirectory()
+    XCTAssertEqual(pane.tree.newEntry?.directory, "d", "新規フォルダも選択したディレクトリに挿す")
     pane.shell.createFile()
     XCTAssertEqual(pane.tree.newEntry?.directory, "d", "選択したディレクトリに挿す")
     pane.tree.setNewName("x.swift")

@@ -76,7 +76,7 @@ final class FileTreePerfTests: OrbeTestCase {
 
   /// 連なりの行の数。
   private func chainRows(_ tree: FileTree) -> Int {
-    tree.rows.filter { !$0.prefix.isEmpty }.count
+    tree.rows.filter { !$0.chain.isEmpty }.count
   }
 
   /// 裏から届く仕事を捌き終えるまで main を回す（計る 1 回に、前の回の残りを混ぜない）。

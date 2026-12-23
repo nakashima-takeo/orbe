@@ -86,13 +86,15 @@ struct ExplorerView: View {
           if let id = tree.selectedRowID { proxy.scrollTo(id) }
           tree.scrolledSelection = path
         }
-        // 絞り込みの結果が替わったら（字が替わった結果）一覧の先頭へ、絞り込みを解いたら選択を含む行を中ほどへ送る。
+        // 絞り込みの結果が替わったら（字が替わった結果）一覧の先頭へ、絞り込みを解いたら、行内入力の行（無ければ選択を含む
+        // 行）を中ほどへ送る。
         .onChange(of: tree.filter.shown?.text) { _, text in
           guard text != nil else { return }
           Task { @MainActor in proxy.scrollTo(Content.tree, anchor: .top) }
         }
         .onChange(of: tree.filter.isActive) { _, active in
-          guard !active, let id = tree.selectedRowID else { return }
+          let row = tree.newEntry.map(FileTree.inputRowID) ?? tree.selectedRowID
+          guard !active, let id = row else { return }
           Task { @MainActor in proxy.scrollTo(id, anchor: .center) }
         }
       }

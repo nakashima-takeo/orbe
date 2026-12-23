@@ -223,15 +223,24 @@ final class EditorSession {
     try editedDocument?.save(force: force)
   }
 
-  /// 文書 `url` を列から外す。未保存でも確認しない（確認は呼ぶ側の pane が出す）。今の文書だったなら、1 つ前に使った文書
-  /// （列の次の文書）が今の文書になる。Changes の差分の並びの区画が使っていれば文書は生き続ける——ただし未保存のまま外す
+  /// 文書 `urls` を列から外す（列に無いものは飛ばす）。未保存でも確認しない（確認は呼ぶ側の pane が出す）。今の文書が
+  /// 外れたなら、残りのうち最後に使った文書（列の先頭）が今の文書になる。全部を外してから文書を手放すので、途中の文書は今の
+  /// 文書にならず、変わった知らせも 1 回だけ出る。
+  func close(_ urls: [URL]) {
+    let closing = Set(urls)
+    let closed = documents.filter { closing.contains($0.url) }
+    guard !closed.isEmpty else { return }
+    documents.removeAll { closing.contains($0.url) }
+    if let previewURL, closing.contains(previewURL) { self.previewURL = nil }
+    for document in closed { discard(document) }
+    onChange?()
+  }
+
+  /// 列から外した文書を手放す。Changes の差分の並びの区画が使っていれば文書は生き続ける——ただし未保存のまま外した
   /// （保存しないで閉じる）なら、文書ごと捨て、使っていた区画の差分を同じ対象で作り直す（ディスクの姿から読み直す）。一覧を
   /// 先に作り直す（一覧は区画を手放すだけで、すぐには作らない）ので、個別が作り直すときに、捨てた文書を一覧から拾わない。個別を
   /// 作り直せなければ、個別を閉じる。
-  func close(_ url: URL) {
-    guard let index = documents.firstIndex(where: { $0.url == url }) else { return }
-    let closed = documents.remove(at: index)
-    if previewURL == url { previewURL = nil }
+  private func discard(_ closed: EditorDocument) {
     let users = changesDiffLists.filter { $0.diff(using: closed) != nil }
     if closed.isDirty, !users.isEmpty {
       held[ObjectIdentifier(closed)] = nil
@@ -242,7 +251,6 @@ final class EditorSession {
     } else {
       release(closed)
     }
-    onChange?()
   }
 
   /// 列から外した・差分の並びが手放した文書を、もう持ち主（列・Changes の差分の並びの区画）が無ければ閉じる。

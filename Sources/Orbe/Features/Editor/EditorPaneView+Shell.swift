@@ -5,8 +5,14 @@ import OrbeEditorCore
 extension EditorPaneView {
   func wireShell() {
     shell.open = { [weak self] url, mode in self?.open(url, as: mode) }
-    shell.createFile = { [weak self] in self?.beginNew(isDirectory: false) }
-    shell.createDirectory = { [weak self] in self?.beginNew(isDirectory: true) }
+    shell.createFile = { [weak self] in
+      guard let self else { return }
+      beginNew(isDirectory: false, in: tree.selectedDirectory)
+    }
+    shell.createDirectory = { [weak self] in
+      guard let self else { return }
+      beginNew(isDirectory: true, in: tree.selectedDirectory)
+    }
     shell.collapseAll = { [weak self] in self?.tree.collapseAll() }
     shell.closeDocument = { [weak self] url, frame in self?.closeFromTree(url, markFrame: frame) }
     shell.focusBody = { [weak self] in self?.focusEditor() }
@@ -174,21 +180,23 @@ extension EditorPaneView {
     focusEditor()
   }
 
-  /// 文書 `url` を閉じる。文書が未保存なら必ず確認を sheet で出し、保存／保存しないで閉じる（保存が外部変更で失敗すれば閉じない）。
-  /// 応答が返るまでにその文書が列から消えていれば何もしない。
-  func requestClose(_ url: URL) {
-    guard let group, let document = group.editor.document(at: url) else { return }
-    guard document.isDirty, let window else {
-      group.editor.close(url)
+  /// 開いている文書 `urls` をまとめて閉じる。未保存の文書があれば必ず、その数を添えた確認を 1 回だけ sheet で出し、保存／
+  /// 保存しないで閉じる（保存が外部変更などで 1 つでも失敗すれば、1 つも閉じない）。応答が返るまでに列から消えた文書は
+  /// 対象から外す。
+  func requestClose(_ urls: [URL]) {
+    guard let group else { return }
+    let documents = urls.compactMap(group.editor.document(at:))
+    let unsaved = documents.filter(\.isDirty).count
+    guard unsaved > 0, let window else {
+      group.editor.close(urls)
       return
     }
-    let alert = UnsavedGate.alert(count: 1, language: localization.language)
-    alert.beginSheetModal(for: window) { [weak self, weak document] response in
-      guard let self, let group = self.group, let document,
-        group.editor.document(at: url) === document,
-        UnsavedGate.proceed(response, discarding: [document])
-      else { return }
-      group.editor.close(url)
+    let alert = UnsavedGate.alert(count: unsaved, language: localization.language)
+    alert.beginSheetModal(for: window) { [weak self] response in
+      guard let group = self?.group else { return }
+      let open = documents.filter { group.editor.document(at: $0.url) === $0 }
+      guard UnsavedGate.proceed(response, discarding: open.filter(\.isDirty)) else { return }
+      group.editor.close(open.map(\.url))
     }
   }
 
@@ -204,15 +212,17 @@ extension EditorPaneView {
         window: window, frame: sideHost.convert(markFrame, to: nil)
       ) { [weak self] _ in self?.tree.openMarks[path] != nil }
     }
-    requestClose(url)
+    requestClose([url])
   }
 
-  /// 行内入力を出す前に pane 自身を first responder にする——入力欄は焦点を面が持っている（窓か面自身）ときだけ取る
+  /// `directory`（根からの相対。根は空）の直下に作る行内入力を出す。読めない挿し先は、焦点を動かさずに beep して拒否する。
+  /// 出す前に pane 自身を first responder にする——入力欄は、焦点を面が持っている（窓か面自身）ときだけ取る
   /// （`inlineInputMayTakeFocus`）。続けて出したときは前の入力欄がここで焦点を手放し、新しい行が「面が持っている」と
   /// 見て取る。
-  func beginNew(isDirectory: Bool) {
+  func beginNew(isDirectory: Bool, in directory: String) {
+    guard tree.canRead(directory) else { return NSSound.beep() }
     window?.makeFirstResponder(self)
-    tree.beginNew(isDirectory: isDirectory)
+    tree.beginNew(isDirectory: isDirectory, in: directory)
   }
 
   /// 入力欄が焦点を失った（エクスプローラーの中の入力のどれにも焦点が無くなった）。別の view（端末・テキスト面・面自身）へ

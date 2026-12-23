@@ -177,12 +177,12 @@ final class UnsavedGateTests: OrbeTestCase {
     let a = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
     let b = try tab.group.editor.open(repo.url("b.txt"), as: .pinned)
 
-    pane.requestClose(b.url)
+    pane.requestClose([b.url])
     XCTAssertEqual(tab.group.editor.documents.count, 1, "未保存でなければそのまま閉じる")
     XCTAssertNil(window.attachedSheet)
 
     edit(a)
-    pane.requestClose(a.url)
+    pane.requestClose([a.url])
     XCTAssertEqual(tab.group.editor.documents.count, 1, "未保存なら確認")
     window.endSheet(try XCTUnwrap(window.attachedSheet), returnCode: .alertFirstButtonReturn)
     XCTAssertTrue(tab.group.editor.documents.isEmpty, "保存して閉じる")

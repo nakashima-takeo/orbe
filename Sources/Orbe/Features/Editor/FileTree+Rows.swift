@@ -34,6 +34,15 @@ extension FileTree {
     return path
   }
 
+  /// 入力行の `Row.id`。NUL はファイル名に入らないので実ファイルの行と衝突しない。
+  static func inputRowID(_ entry: NewEntry) -> String { "\0new:\(entry.generation)" }
+
+  /// 選択のあるフォルダ——選択がフォルダなら、その連なりのいちばん深いフォルダ。ファイルならその親。無ければ根。
+  var selectedDirectory: String {
+    guard let selection else { return "" }
+    return selection.isDirectory ? deepest(from: selection.path) : Self.parent(of: selection.path)
+  }
+
   /// 選択を含む行の同一性（選択が連なりの途中か、いちばん深いフォルダなら、その連なりの先頭）。選択が無ければ nil。
   var selectedRowID: String? {
     guard let selection else { return nil }

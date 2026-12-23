@@ -35,7 +35,7 @@ extension FileTreeTests {
     XCTAssertEqual(selected.prefix + selected.name, "guide/spec/editor", "選択を含む行は連なりの行")
     XCTAssertTrue(selected.isSelected)
 
-    tree.beginNew(isDirectory: false)
+    tree.beginNew(isDirectory: false, in: tree.selectedDirectory)
     XCTAssertEqual(tree.newEntry?.directory, "guide/spec/editor", "挿し先はいちばん深いフォルダ")
     XCTAssertEqual(tree.rows.firstIndex(where: \.isInput), 2, "入力行は連なりの行のすぐ下")
     tree.cancelNew()

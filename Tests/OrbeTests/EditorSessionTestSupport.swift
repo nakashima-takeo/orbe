@@ -8,7 +8,7 @@ import OrbeEditorCore
 extension EditorSession {
   func activate(_ document: EditorDocument) { activate(document.url) }
   func pin(_ document: EditorDocument) { pin(document.url) }
-  func close(_ document: EditorDocument) { close(document.url) }
+  func close(_ document: EditorDocument) { close([document.url]) }
 
   /// 文書を今の文書にして Files の画面を選ぶ（開いている文書を人が選んだのと同じ）。
   func show(_ document: EditorDocument) {

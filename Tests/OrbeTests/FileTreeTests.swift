@@ -165,7 +165,7 @@ final class FileTreeTests: OrbeTestCase {
     tree.onInputEnded = { ended += 1 }
     tree.toggle("src")
     tree.toggle("src/sub")
-    tree.beginNew(isDirectory: false)
+    tree.beginNew(isDirectory: false, in: tree.selectedDirectory)
     XCTAssertEqual(tree.newEntry?.directory, "src/sub")
 
     tree.toggle("docs")
@@ -187,7 +187,7 @@ final class FileTreeTests: OrbeTestCase {
     tree.collapseAll()
     XCTAssertNil(tree.entries["src"], "前提: 親の一覧は無い")
 
-    tree.beginNew(isDirectory: true)
+    tree.beginNew(isDirectory: true, in: tree.selectedDirectory)
     XCTAssertEqual(tree.newEntry?.directory, "src/sub", "選択したディレクトリに挿す（その親ではない）")
     XCTAssertEqual(tree.expanded, ["src", "src/sub"], "挿し先まで開き直す")
   }
@@ -199,7 +199,7 @@ final class FileTreeTests: OrbeTestCase {
     tree.onCreated = { created.append($0) }
     tree.reveal(repo.url("src/main.swift"))
 
-    tree.beginNew(isDirectory: false)
+    tree.beginNew(isDirectory: false, in: tree.selectedDirectory)
     XCTAssertEqual(tree.newEntry?.directory, "src", "ファイルの選択はその親へ")
     XCTAssertEqual(tree.newEntry?.isDirectory, false)
     XCTAssertEqual(tree.rows.first(where: \.isInput)?.depth, 1, "入力行は親の子の先頭")
@@ -219,7 +219,7 @@ final class FileTreeTests: OrbeTestCase {
     XCTAssertTrue(tree.rows.contains { $0.id == "src/fresh.swift" }, "作った直後に親を取り直す")
 
     tree.toggle("docs")
-    tree.beginNew(isDirectory: true)
+    tree.beginNew(isDirectory: true, in: tree.selectedDirectory)
     XCTAssertEqual(tree.newEntry?.directory, "docs", "ディレクトリの選択はそこへ")
     XCTAssertEqual(tree.newEntry?.isDirectory, true)
     XCTAssertTrue(commit(tree, "guides"))
@@ -227,9 +227,9 @@ final class FileTreeTests: OrbeTestCase {
       tree.rows.contains { $0.id == "docs/guides" && $0.kind == .directory(isExpanded: false) })
     XCTAssertEqual(created.count, 1, "フォルダは開かない")
 
-    tree.beginNew(isDirectory: false)
+    tree.beginNew(isDirectory: false, in: tree.selectedDirectory)
     let first = try XCTUnwrap(tree.newEntry)
-    tree.beginNew(isDirectory: true)
+    tree.beginNew(isDirectory: true, in: tree.selectedDirectory)
     let second = try XCTUnwrap(tree.newEntry)
     XCTAssertNotEqual(first.generation, second.generation, "出すたびに世代が進む（行の同一性が変わる）")
     XCTAssertNotEqual(
