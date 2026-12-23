@@ -28,6 +28,9 @@ extension JobStore {
     }
   }
 
+  /// 終わっていない実行の、終わりの記録が無いステップの記録。前の Orbe が動かしていたものを、起動したときに調べる。
+  func openAttempts() throws -> [OpenStepAttempt] { try perform { try $0.openAttempts() } }
+
   func run(_ id: UUID) throws -> StoredRun? { try perform { try $0.run(id) } }
 
   /// ステップを動かした記録。古い順に並ぶ。

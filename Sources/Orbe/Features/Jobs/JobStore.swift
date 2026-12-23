@@ -170,6 +170,11 @@ final class JobStore {
 
   /// 実行の成果物のフォルダ。作るのは、使う側。
   func artifacts(of run: UUID) throws -> URL { try requireDatabase().folders.artifacts(of: run) }
+
+  /// ステップが JSON の結果を書くファイル。呼ぶたびに、違う名前になる。
+  func newOutputFile(of run: UUID) throws -> URL {
+    try requireDatabase().folders.newOutputFile(of: run)
+  }
 }
 
 /// 書き換えは、`basedOn` が今の版と同じときだけ受け付け、新しい版を返す。`basedOn` が nil なら、新しく作る。

@@ -19,6 +19,8 @@ struct RunRow {
   let payload: String?
   let params: String
   let definition: String
+  let directory: String?
+  let isCarriedOver: Bool
 
   func run(steps: [StepRow], artifacts: String) throws(UnreadableContent) -> JobRun {
     let definition: JobDefinition
@@ -35,7 +37,8 @@ struct RunRow {
       payload: try payload.map(JSONValue.init(text:)), artifacts: artifacts)
     return JobRun(
       id: id, workspace: job.workspace, definition: definition, caller: caller, inputs: inputs,
-      stage: stage, steps: restored, cancelRequested: cancelRequested, reason: reason)
+      stage: stage, steps: restored, cancelRequested: cancelRequested, reason: reason,
+      directory: directory, isCarriedOver: isCarriedOver)
   }
 }
 

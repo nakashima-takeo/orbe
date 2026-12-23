@@ -16,18 +16,20 @@ extension JobDatabase {
       INSERT INTO runs (
         id, position, job, workspace_id, job_id, caller_run, caller_step, status, accepted_at,
         started_at, ended_at, stage, waiting_since, cancel_requested, reason, trigger_id,
-        trigger_kind, payload_json, params_json, definition_json)
+        trigger_kind, payload_json, params_json, definition_json, directory, carried_over)
       VALUES (
         ?1, (SELECT coalesce(max(position), 0) + 1 FROM runs),
         CASE WHEN ?4 IS NULL THEN (SELECT number FROM jobs WHERE workspace_id = ?2 AND id = ?3) END,
-        ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+        ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
+        ?19, ?20)
       ON CONFLICT (id) DO UPDATE SET
         position = CASE WHEN runs.ended_at IS NOT NULL AND excluded.ended_at IS NULL
           THEN excluded.position ELSE runs.position END,
         status = excluded.status, started_at = coalesce(runs.started_at, excluded.started_at),
         ended_at = excluded.ended_at, stage = excluded.stage,
         waiting_since = excluded.waiting_since, cancel_requested = excluded.cancel_requested,
-        reason = excluded.reason
+        reason = excluded.reason, directory = excluded.directory,
+        carried_over = excluded.carried_over
       """,
       [
         .uuid(run.id), .uuid(run.workspace), .text(run.definition.id), .optional(run.caller?.run),
@@ -37,27 +39,44 @@ extension JobDatabase {
         .optional(run.reason), .text(run.inputs.triggerID),
         .text(run.inputs.triggerKind.rawValue), .optional(try run.inputs.payload.map(Self.json)),
         .text(try Self.encode(params: run.inputs.params)), .text(Self.text(run.definition.json)),
+        .optional(run.directory), .bool(run.isCarriedOver),
       ])
   }
 
+  /// 今動かしている記録に絞る条件。`?1` を実行の ID、`?2` をステップの ID とする文に埋め込む。
+  private static let isOpenAttempt = """
+    run_id = ?1 AND step_id = ?2 AND ended_at IS NULL
+      AND number = (SELECT max(number) FROM step_attempts WHERE run_id = ?1 AND step_id = ?2)
+    """
+
   func recordAttempt(_ event: StepAttemptEvent, now: Date) throws {
+    let step: StepAddress
+    let recorded: [Void]
     switch event {
     case .began(let step):
-      try db.run(
+      return try db.run(
         """
         INSERT INTO step_attempts (run_id, step_id, number, started_at)
         SELECT ?1, ?2, coalesce(max(number), 0) + 1, ?3
         FROM step_attempts WHERE run_id = ?1 AND step_id = ?2
         """, Self.values(step) + [.date(now)])
-    case .ended(let step, let end):
-      let isRecorded = try !db.select(
+    case .launched(let launched, let group):
+      step = launched
+      recorded = try db.select(
+        """
+        UPDATE step_attempts SET process_group = ?3, process_started_at = ?4
+        WHERE \(Self.isOpenAttempt) RETURNING number
+        """,
+        Self.values(step) + [.integer(Int64(group.number)), .integer(group.startedAt)]
+      ) { _ in }
+    case .ended(let ended, let end):
+      step = ended
+      recorded = try db.select(
         """
         UPDATE step_attempts SET
           ended_at = ?3, outcome = ?4, reason = ?5, exit_code = ?6, output = ?7,
           output_truncated = ?8, error_output = ?9, error_output_truncated = ?10, json = ?11
-        WHERE run_id = ?1 AND step_id = ?2 AND ended_at IS NULL
-          AND number = (SELECT max(number) FROM step_attempts WHERE run_id = ?1 AND step_id = ?2)
-        RETURNING number
+        WHERE \(Self.isOpenAttempt) RETURNING number
         """,
         Self.values(step) + [
           .date(now), .text((end.succeeded ? StepOutcome.succeeded : .failed).rawValue),
@@ -65,10 +84,30 @@ extension JobDatabase {
           .bool(end.output?.isTruncated == true), .optional(end.errorOutput?.text),
           .bool(end.errorOutput?.isTruncated == true), .optional(try end.json.map(Self.json)),
         ]
-      ) { _ in }.isEmpty
-      guard isRecorded else {
-        throw JobStoreError.failed("step \"\(step.step)\" of run \(step.run) has not begun")
-      }
+      ) { _ in }
+    }
+    guard !recorded.isEmpty else {
+      throw JobStoreError.failed("step \"\(step.step)\" of run \(step.run) has not begun")
+    }
+  }
+
+  /// 終わっていない実行の、終わりの記録が無いもの。読めない実行のものも含む。
+  func openAttempts() throws -> [OpenStepAttempt] {
+    try db.select(
+      """
+      SELECT a.run_id, a.step_id, a.process_group, a.process_started_at
+      FROM runs CROSS JOIN step_attempts a ON a.run_id = runs.id
+      WHERE runs.ended_at IS NULL AND a.ended_at IS NULL
+      ORDER BY runs.position
+      """, []
+    ) { row in
+      let number = row.optionalInt64(at: 2).map(pid_t.init)
+      let startedAt = row.optionalInt64(at: 3)
+      return OpenStepAttempt(
+        step: StepAddress(run: try row.requiredUUID(at: 0), step: try row.requiredText(at: 1)),
+        processGroup: number.flatMap { number in
+          startedAt.map { ProcessGroupRecord(number: number, startedAt: $0) }
+        })
     }
   }
 
@@ -240,7 +279,7 @@ extension JobDatabase {
       """
       SELECT id, workspace_id, job_id, caller_run, caller_step, status, accepted_at, started_at,
         ended_at, stage, waiting_since, cancel_requested, reason, trigger_id, trigger_kind,
-        payload_json, params_json, definition_json
+        payload_json, params_json, definition_json, directory, carried_over
       FROM runs \(clause)
       """, values
     ) { row in
@@ -257,7 +296,8 @@ extension JobDatabase {
         cancelRequested: row.int(at: 11) == 1, reason: row.text(at: 12),
         triggerID: try row.requiredText(at: 13), triggerKind: try row.requiredText(at: 14),
         payload: row.text(at: 15), params: try row.requiredText(at: 16),
-        definition: try row.requiredText(at: 17))
+        definition: try row.requiredText(at: 17), directory: row.text(at: 18),
+        isCarriedOver: row.int(at: 19) == 1)
     }
     return try rows.map { row in
       let steps = try steps(of: row.id)
