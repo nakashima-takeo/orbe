@@ -1,0 +1,94 @@
+import OrbeJobCore
+import XCTest
+
+/// 待つ時間の上限——過ぎても始められないものを、理由を付けて失敗にする。
+extension ActiveJobRunsTests {
+  /// `port` を確保したまま動くジョブ。
+  static let port = Fixture.job(["id": "port", "resources": ["port"]])
+
+  /// 順番を待ち、続けてリソースを待つ間も、通して数える。
+  func testARunThatWaitsPastItsLimitFails() throws {
+    var runner = JobRunner()
+    let nightly = Fixture.job([
+      "concurrency": ["kind": "queue"], "resources": ["port"], "waitTimeoutSeconds": 60,
+    ])
+    let first = try runner.start(nightly)
+    let port = try runner.start(Self.port)
+    let second = try runner.start(nightly)
+    XCTAssertEqual(runner.cause(second), .previousRun)
+    runner.wait(40)
+    runner.finish(first, "a")
+    XCTAssertEqual(runner.cause(second), .resources(["port"]))
+    XCTAssertEqual(runner.secondsToDeadline, 20)
+    runner.wait(19)
+    XCTAssertEqual(runner[second].status, .queued)
+    runner.wait(1)
+    XCTAssertEqual(runner[second].status, .failed, "スキップでは、既定の通知で気づけない")
+    let reason = try XCTUnwrap(runner[second].reason)
+    XCTAssertTrue(reason.contains("port"), reason)
+
+    try runner.operate(second) { try $0.rerun() }
+    XCTAssertEqual(runner.secondsToDeadline, 60, "やり直したら、数え直す")
+    runner.finish(port, "a")
+    XCTAssertEqual(runner[second].status, .running)
+  }
+
+  func testAStepThatWaitsPastItsLimitFailsAndItsFollowersGoOn() throws {
+    var runner = JobRunner()
+    _ = try runner.start(Self.port)
+    let run = try runner.start(
+      Fixture.job(
+        ["waitTimeoutSeconds": 60],
+        steps: [
+          Fixture.command("deploy", ["resources": ["port"]]),
+          Fixture.command("report", ["dependsOn": ["deploy"], "on": "failed"]),
+        ]))
+    runner.wait(60)
+    XCTAssertEqual(runner.statuses(run), ["deploy": .failed, "report": .running])
+    let reason = try XCTUnwrap(runner[run].steps["deploy"]?.reason)
+    XCTAssertTrue(reason.contains("port"), reason)
+  }
+
+  /// スリープから復帰したときは、上限を過ぎていることがある。
+  func testWhatCanStartStartsEvenAfterItsLimit() throws {
+    var active = ActiveJobRuns()
+    let now = Fixture.date("2026-06-19 09:00")
+    let port = try Fixture.run(Self.port)
+    let run = try Fixture.run(
+      Fixture.job(["resources": ["port"], "waitTimeoutSeconds": 60]))
+    XCTAssertTrue(active.submit(port) && active.submit(run))
+    _ = active.startReady(capacities: [:], now: now)
+    active.update(port.id) { $0.finish("a", .init(status: .succeeded)) }
+    XCTAssertEqual(
+      active.startReady(capacities: [:], now: now + 3600), [StepAddress(run: run.id, step: "a")])
+  }
+
+  /// ステップを保留していても、順番を待つ時間は数える。保留が無くても待つため。
+  func testARunWaitingForItsTurnFailsAtItsLimitEvenWithAHeldStep() throws {
+    var runner = JobRunner()
+    let nightly = Fixture.job(["concurrency": ["kind": "queue"], "waitTimeoutSeconds": 60])
+    _ = try runner.start(nightly)
+    let second = try runner.start(nightly)
+    runner.wait(50)
+    try runner.operate(second) { try $0.hold("a") }
+    XCTAssertEqual(runner.secondsToDeadline, 10)
+    runner.wait(10)
+    XCTAssertEqual(runner[second].status, .failed)
+  }
+
+  /// 人が止めていた時間で、失敗にしない。
+  func testTheTimeAStepIsHeldDoesNotCount() throws {
+    var runner = JobRunner()
+    _ = try runner.start(Self.port)
+    let run = try runner.start(
+      Fixture.job(
+        ["waitTimeoutSeconds": 60], steps: [Fixture.command("a", ["resources": ["port"]])]))
+    runner.wait(50)
+    try runner.operate(run) { try $0.hold("a") }
+    XCTAssertNil(runner.secondsToDeadline)
+    runner.wait(3600)
+    XCTAssertEqual(runner.statuses(run), ["a": .held])
+    try runner.operate(run) { try $0.release("a") }
+    XCTAssertEqual(runner.secondsToDeadline, 60)
+  }
+}
