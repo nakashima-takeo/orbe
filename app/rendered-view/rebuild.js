@@ -86,7 +86,7 @@ const OrbeRebuild = (() => {
     const sources = nodes.map((node) => (node.localName === "orbe-html" ? node.textContent : ""));
     const alone = unpaired(sources);
     const isText = (source, index) => {
-      const name = /^\s*<\/?([a-z][^\s/>]*)[^<]*>\s*$/i.exec(source)?.[1].toLowerCase();
+      const name = /^\s*<\/?([a-z][^\s/>]*)(?=[\s/>])[^<]*>\s*$/i.exec(source)?.[1].toLowerCase();
       const isPaired = name && !alone.has(index);
       const { end } = read(isPaired ? `${source}</${name}>` : source);
       return !end || (name && !isPaired && !ALLOWED.has(name) && !end.previousElementSibling);
@@ -134,7 +134,7 @@ const OrbeRebuild = (() => {
   // 候補のうち、出せる最初の 1 つ。候補を並べて残すと、窓の幅や画素の密度で要求が変わり、外へ伝わる。
   function firstCandidate(srcset, number) {
     for (const [candidate] of srcset.matchAll(/[^\s,]\S*(?:\s+[^,]*)?/g)) {
-      const url = imageURL(candidate.split(/\s/)[0].replace(/,+$/, ""), number);
+      const url = imageURL(candidate.split(/\s/)[0].replace(/(?<!,),+$/, ""), number);
       if (url) return url;
     }
     return null;
