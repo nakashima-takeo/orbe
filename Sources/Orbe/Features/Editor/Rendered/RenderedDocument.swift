@@ -198,11 +198,14 @@ final class RenderedDocument {
   }
 
   /// リンクのプレビューに出す行き先。web とメールは正規化した URL（偽の綴りの host を見分けられる）、相対の行き先と見出しは
-  /// `%XX` を字に戻したもの。
+  /// `%XX` を字に戻したもの（戻すと URL に見えるものは、書かれたまま）。
   private static func preview(of destination: String) -> String {
     if let url = UntrustedLink(destination, localHosts: []).webURL { return url.absoluteString }
-    guard RenderedReference.isRelative(destination) else { return destination }
-    return destination.removingPercentEncoding ?? destination
+    guard RenderedReference.isRelative(destination),
+      let decoded = destination.removingPercentEncoding,
+      RenderedReference.isRelative(decoded.trimmingCharacters(in: .whitespaces))
+    else { return destination }
+    return decoded
   }
 
   /// 読んでいる所が動いた。面に渡した中身と違う版の知らせは、中身が替わる前に送られたものなので捨てる。

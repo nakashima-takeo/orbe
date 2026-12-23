@@ -57,7 +57,8 @@ final class RenderedImages: NSObject, WKURLSchemeHandler {
       let reference = url.query(percentEncoded: true), let raw = reference.removingPercentEncoding,
       let document = document(number), let image = Self.image(raw, in: document)
     else { return nil }
-    requested[image.file.path, default: []].insert(reference)
+    let file = GitWorktreeRoot.normalizedPath(evenIfMissing: image.file.path)
+    requested[file, default: []].insert(reference)
     return image
   }
 

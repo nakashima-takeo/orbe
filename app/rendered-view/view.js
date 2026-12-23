@@ -203,7 +203,7 @@ const OrbeView = (() => {
     try {
       name = decodeURIComponent(fragment);
     } catch {}
-    const element = target(name);
+    const element = name === "" ? null : target(name);
     if (!element && name !== "" && name.toLowerCase() !== "top") return false;
     OrbePosition.reveal(element);
     return true;
