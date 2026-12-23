@@ -176,12 +176,18 @@ extension JobRun {
   public mutating func finish(
     _ id: String, _ result: JobValues.StepResult, reason: String? = nil
   ) {
+    record(id, result, reason: reason)
+    settle()
+  }
+
+  /// 結果を記録するだけの `finish`。複数のステップが同時に終わったときは、すべて記録してから `settle` を呼ぶ。1 つずつ進めると、
+  /// 後続の `when` の結果が、記録した順で変わる。
+  mutating func record(_ id: String, _ result: JobValues.StepResult, reason: String?) {
     precondition(self[id].state.isActive, "動いていないステップ")
     precondition(result.status != .skipped, "動いたステップの結果は、成功か失敗")
     let isStopped = cancelRequested && result.status == .failed
     self[id].state = isStopped ? .cancelled : .ended(result)
     self[id].reason = reason
-    settle()
   }
 
   /// 起動を見送った実行にする。
@@ -202,12 +208,11 @@ extension JobRun {
     self[id].state = .running
   }
 
-  /// 待つ時間の上限を過ぎた。`step` が nil なら、始まる前の実行。
+  /// 待つ時間の上限を過ぎた。`step` が nil なら、始まる前の実行。後続へ進むには、`record` と同じく `settle` を呼ぶ。
   mutating func expire(_ step: String?, reason: String) {
     if let step {
       self[step].state = .ended(.init(status: .failed))
       self[step].reason = reason
-      settle()
     } else {
       stage = .expired
       self.reason = reason

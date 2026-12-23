@@ -91,13 +91,17 @@ public struct ActiveJobRuns: Equatable, Sendable {
   }
 
   /// 呼ばれた実行へ中断を、呼んだ実行へ終わりと確認待ちを伝え、終わった実行を取り除く。
-  private mutating func synchronize() {
+  /// `recorded` は、ステップの終わりを記録しただけで、後続へ進めていない実行の番号。
+  private mutating func synchronize(recorded: Set<Int> = []) {
     for index in runs.indices {
       guard let caller = runs[index].caller, let parent = self[caller.run], parent.cancelRequested
       else { continue }
       runs[index].stop(reason: parent.reason)
     }
+    var recorded = recorded
     for index in runs.indices.reversed() {
+      // 呼ばれた実行はすべて後ろにあるので、同時に終わったステップは、ここまでにすべて記録されている。
+      if recorded.contains(index) { runs[index].settle() }
       let run = runs[index]
       if run.isEnded {
         runs.remove(at: index)
@@ -105,12 +109,15 @@ public struct ActiveJobRuns: Equatable, Sendable {
       }
       guard let caller = run.caller, let parent = runs.firstIndex(where: { $0.id == caller.run })
       else { continue }
-      if !run.isEnded {
+      guard run.isEnded else {
         runs[parent].setWaitingInput(run.status == .waitingInput, caller.step)
-      } else if run.status == .succeeded {
-        runs[parent].finish(caller.step, .init(status: .succeeded))
+        continue
+      }
+      recorded.insert(parent)
+      if run.status == .succeeded {
+        runs[parent].record(caller.step, .init(status: .succeeded), reason: nil)
       } else {
-        runs[parent].finish(
+        runs[parent].record(
           caller.step, .init(status: .failed),
           reason: run.reason ?? "job \"\(run.definition.id)\" \(run.status.rawValue)")
       }
@@ -172,7 +179,7 @@ extension ActiveJobRuns {
   /// 待ち始めた時刻を記録し、上限を過ぎたものを失敗にする。失敗にしたものがあれば true を返す。
   /// 1 件ごとに空きを調べ直すと、多くの待ちの上限が一斉に来たときに、件数の 2 乗の時間がかかる。
   private mutating func expireWaits(_ capacities: [String: Int], _ now: Date) -> Bool {
-    var hasExpired = false
+    var expired: Set<Int> = []
     for candidate in candidates(capacities) {
       guard let cause = candidate.cause else { continue }
       let run = runs[candidate.index]
@@ -189,10 +196,10 @@ extension ActiveJobRuns {
       else { continue }
       runs[candidate.index].expire(
         candidate.step, reason: "waited \(limit) s (waitTimeoutSeconds) for \(cause.text)")
-      hasExpired = true
+      expired.insert(candidate.index)
     }
-    if hasExpired { synchronize() }
-    return hasExpired
+    if !expired.isEmpty { synchronize(recorded: expired) }
+    return !expired.isEmpty
   }
 
   private struct Candidate {
