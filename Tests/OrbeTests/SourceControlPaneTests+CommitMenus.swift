@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// コミットの行（グラフの列・「未 push のコミット」）の右クリックのメニュー——「GitHub で開く」は push 済みのコミットに、「最後の
-/// コミットを取り消す」は未 push の最新のコミットにだけ出る。
+/// コミットを取り消す」は未 push の最新のコミットにだけ出る。右クリックしても、本体に出ているものと選択は動かない。
 ///
 /// 壊れると何が起きるか。push 済みのコミットを取り消して、履歴が食い違う。右クリックの後に端末で作ったコミットを取り消す。
 /// 複数の remote があるとき、そのコミットの無いリポジトリのページが開く。一覧をスクロールした後に、別のコミットのハッシュを
@@ -22,12 +22,17 @@ extension SourceControlPaneTests {
     setURL("https://github.com/me/r.git", of: "origin", repo)
     let hosted = try hostGraph(repo, latest: latest)
     let copying = [.editorMenuCopyHash, .editorMenuCopyMessage].map(title)
+    let tree = hosted.scm.commitTree
+    pumpMain(until: { tree.selection == .commit(oid: latest) }, "最新のコミットが自動で開く")
+    let shown = try XCTUnwrap(hosted.pane.diffList)
 
     let page = try menu(hosted, pushed)
     XCTAssertEqual(groups(page), [[title(.editorPrOpenOnGitHub)] + copying], "push 済み")
     XCTAssertEqual(groups(try menu(hosted, first)), [copying], "最新でない未 push")
     let menu = try menu(hosted, latest)
     XCTAssertEqual(groups(menu), [copying, [title(.editorScmUndo)]], "未 push の最新")
+    XCTAssertTrue(hosted.pane.diffList === shown, "本体は動かない")
+    XCTAssertEqual(tree.selection, .commit(oid: latest), "選択は動かない")
 
     var opened: [URL] = []
     hosted.pane.onOpenURL = { opened.append($0) }
@@ -127,6 +132,7 @@ extension SourceControlPaneTests {
     scroll.reflectScrolledClipView(scroll.contentView)
     pumpMain(until: { scm.unpushedRows.contentTop < viewport.minY - row }, "スクロールが届く")
     XCTAssertEqual(try copiedHash(rightClick(side, at: firstRow)), commits[2])
+    XCTAssertNil(hosted.pane.diffList, "押したコミットは開かない")
   }
 
   // MARK: - 足場

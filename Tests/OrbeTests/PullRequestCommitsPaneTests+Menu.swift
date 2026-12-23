@@ -17,10 +17,15 @@ extension PullRequestCommitsPaneTests {
     gitHub.commits = [.init(oid: commit, headline: "f", author: "alice")]
     let hosted = host(repo)
     showInJapanese(hosted.pane)
+    let scm = hosted.pane.scm
+    hosted.pane.switchScreen(.changes)
+    pumpMain(until: { scm.commitState.canUndo }, "Changes の画面の読み込み")
+    hosted.pane.switchScreen(.pullRequest)
     hosted.panel.onSelectTab(.commits)
     let list = hosted.pane.pullRequestCommitList.list
     pumpMain(until: { list.drawn.index[.commit(oid: commit)] != nil }, "コミットの行")
     let row = try XCTUnwrap(list.drawn.index[.commit(oid: commit)])
+    XCTAssertTrue(scm.commitState.canUndo, "前提: Changes の画面では取り消せる")
     let menu = try XCTUnwrap(
       rightClick(list, at: NSPoint(x: 60, y: list.rect(ofRow: row).midY)), "メニューが出る")
 
