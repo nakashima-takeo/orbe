@@ -110,6 +110,30 @@ final class SurfaceInsertedCharactersTests: EngineTestCase {
     XCTAssertEqual(opened.surface.rows.version, version)
   }
 
+  /// 2 つのカーソルで同時に消し、1 つ目が行を継いで、2 つ目のカーソルの行と、差し込みのある次の行の行番号がずれても、どの行の
+  /// 折り返しも、同じ本文と差し込みを一から置いた面と同じ。
+  func testDeletingAtCursorsOnSeveralLinesKeepsTheWraps() throws {
+    let removed = long("old", words: 40)
+    let opened = try opened(
+      ["head", "head", long("aaa"), long("bbb")].joined(separator: "\n"), source: [removed],
+      inserting(0..<removed.utf16.count, ofLine: 0, at: 0..<3, line: 3))
+    let surface = opened.surface
+    let before = opened.document.text
+    surface.inputScope {
+      surface.editor.select(
+        CursorList(Cursor(before.lineStart(1)), others: [Cursor(before.lineStart(2) + 5)]),
+        reveal: .none)
+    }
+    surface.placed.view.deleteBackward(nil)
+    XCTAssertEqual(opened.document.text.lineCount, 3, "前提: 行が 1 つ減った")
+    let expected = try self.opened(
+      text(opened.document), source: [removed], surface.rows.insertedCharacters.characters)
+    for line in 0..<3 {
+      XCTAssertEqual(
+        surface.rows.wrap(ofLine: line), expected.surface.rows.wrap(ofLine: line), "行 \(line)")
+    }
+  }
+
   /// 契約に背く差し込みを見分ける。
   func testTheContractRejectsMalformedInsertions() throws {
     typealias Span = InsertedCharacters.Span
