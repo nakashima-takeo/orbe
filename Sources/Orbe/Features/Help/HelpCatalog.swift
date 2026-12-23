@@ -158,6 +158,15 @@ enum HelpCatalog {
     return row.key
   }
 
+  /// 試し押しとして扱う組み合わせか（該当行を光らせ、検索欄へは渡さない）。どれかの行の `combo` との完全一致で決める。
+  /// 修飾のみの組み合わせと修飾を含まない組み合わせは除く。前者を許すと、他のショートカットを試し押しする途中の
+  /// ⌘ や ⌥ の押下でも毎回 ⌘⌘ や ⌥ の行のハイライトと自動スクロールが走る。後者は検索欄へのタイプ（↵ も検索欄が
+  /// 受ける）で、行に一致させると、該当行を見せるために絞り込みが解除され、検索語が消える。
+  static func isTrialCombo(_ combo: Set<String>) -> Bool {
+    !combo.isSubset(of: modifierKeys) && !combo.isDisjoint(with: modifierKeys)
+      && all.contains { $0.rows.contains { Set($0.combo) == combo } }
+  }
+
   /// 全ショートカット件数（サイドバー「すべて」の件数）。
   static let totalCount = all.reduce(0) { $0 + $1.rows.count }
 

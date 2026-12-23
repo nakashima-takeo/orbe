@@ -42,19 +42,14 @@ import SwiftUI
     category == .top && trimmedQuery.isEmpty && fkey == nil
   }
 
-  /// 実押下の変化を行ハイライトへ同期する（pressed の変更点から呼ぶ）。
-  /// 一致判定は正規化済み押下集合と combo の完全一致。現在のビューに該当行が無ければ
+  /// 実押下の変化を行ハイライトへ同期する（pressed を変更する箇所から呼ぶ）。
+  /// 一致判定は正規化済み押下集合に対する `HelpCatalog.isTrialCombo`（キーボードの点灯は
+  /// `pressed` をそのまま読むので、一致しない押下でも起きる）。現在のビューに該当行が無ければ
   /// 「すべて」一覧へ自動遷移し、検索・キー絞り込みが該当行を隠すときだけクリアして必ず見せる。
-  /// キー解放ではビューを戻さない（押した答えを見続けられる）。
+  /// キー解放ではビューを戻さない（押した結果を見続けられる）。
   func syncPressedMatch(_ l10n: LocalizationStore) {
     let combo = Set(pressed.map(Self.normalizedComboID))
-    // 修飾のみの押下と修飾を含まない押下は一致に使わない。前者を許すと、他のショートカットを試し押しする途中の
-    // ⌘ や ⌥ の押下でも毎回 ⌘⌘ や ⌥ の行のハイライトと自動スクロールが走る。後者は検索欄へのタイプ（↵ も検索欄が受ける）で、
-    // 一致させると下の自動遷移が検索語を消す。キーボードの点灯は pressed をそのまま読む別経路で、どちらでも起きる。
-    guard !combo.isSubset(of: HelpCatalog.modifierKeys),
-      !combo.isDisjoint(with: HelpCatalog.modifierKeys),
-      HelpCatalog.all.contains(where: { $0.rows.contains { Set($0.combo) == combo } })
-    else {
+    guard HelpCatalog.isTrialCombo(combo) else {
       pressedRowIDs = []
       revealRowID = nil
       return

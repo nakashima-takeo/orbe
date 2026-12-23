@@ -24,16 +24,46 @@ final class HelpKeyMonitorTests: OrbeTestCase {
       isARepeat: false, keyCode: 0)!
   }
 
-  /// ヘルプ表示中の ⌘ 併用 keyDown は実動作（メニュー keyEquivalent 含む）を消費して
-  /// 点灯にだけ使う。素通しは ⌘H（トグル閉じ）だけ。
+  /// 本物の ↑ の打鍵。矢印キーには、fn を押していなくても `.function` と `.numericPad` が付く。
+  private func upArrow(_ modifierFlags: NSEvent.ModifierFlags) -> NSEvent {
+    key(
+      String(UnicodeScalar(NSEvent.SpecialKey.upArrow.rawValue)!),
+      modifierFlags: modifierFlags.union([.function, .numericPad]))
+  }
+
+  /// ヘルプ表示中の ⌘ 併用 keyDown は消費して実動作（メニュー keyEquivalent 含む）を抑止し、
+  /// 点灯にだけ使う。素通しは ⌘H（トグル閉じ）だけ。変換中も同じ。
   func testConsumesCommandKeyDownExceptHelpToggle() {
-    XCTAssertTrue(HelpKeyMonitor.consumesKeyDown(key("q", modifierFlags: .command)))  // ⌘Q 終了
-    XCTAssertTrue(  // ⌘⌥H ほかを隠す
-      HelpKeyMonitor.consumesKeyDown(key("h", modifierFlags: [.command, .option])))
-    // ⌘H だけは閉じ経路（performKeyEquivalent のトグル特例）へ素通し。
-    XCTAssertFalse(HelpKeyMonitor.consumesKeyDown(key("h", modifierFlags: .command)))
-    // 非修飾キー（検索欄への入力）は素通し。
-    XCTAssertFalse(HelpKeyMonitor.consumesKeyDown(key("a")))
+    for composing in [false, true] {
+      func consumes(_ event: NSEvent) -> Bool {
+        HelpKeyMonitor.consumesKeyDown(event, composing: composing)
+      }
+      XCTAssertTrue(consumes(key("q", modifierFlags: .command)), "⌘Q 終了")
+      XCTAssertTrue(consumes(key("h", modifierFlags: [.command, .option])), "⌘⌥H ほかを隠す")
+      XCTAssertTrue(consumes(upArrow([.command, .option])), "⌘⌥↑")
+      // ⌘H だけは閉じ経路（performKeyEquivalent のトグル特例）へ素通し。
+      XCTAssertFalse(consumes(key("h", modifierFlags: .command)))
+    }
+  }
+
+  /// ⌘ の無い keyDown は、一覧にある修飾キーつきの組み合わせだけを消費する。検索欄への入力と、欄の編集のキーは奪わない。
+  /// 変換中は、その組み合わせも入力メソッドへ渡す。
+  func testConsumesListedCombosWithoutCommandUnlessComposing() {
+    let listed = [
+      ("⌥↑", upArrow(.option)), ("⌃O", key("o", modifierFlags: .control)),
+      ("⌃⇧⇥", key("\u{19}", modifierFlags: [.control, .shift])),
+    ]
+    for (name, event) in listed {
+      XCTAssertTrue(HelpKeyMonitor.consumesKeyDown(event, composing: false), name)
+      XCTAssertFalse(HelpKeyMonitor.consumesKeyDown(event, composing: true), "変換中の \(name)")
+    }
+    let unlisted = [
+      ("a", key("a")), ("↵", key("\r")), ("⌥O", key("o", modifierFlags: .option)),
+      ("⌃A", key("a", modifierFlags: .control)), ("⌥⇧↑", upArrow([.option, .shift])),
+    ]
+    for (name, event) in unlisted {
+      XCTAssertFalse(HelpKeyMonitor.consumesKeyDown(event, composing: false), name)
+    }
   }
 
   func testKeyIDResolvesCharactersAndSpecialKeys() {

@@ -4,9 +4,7 @@ import SwiftUI
 
 /// キーボード物理可視化（6段配列）。点灯＝行ホバーの combo ∪ 実押下 ∪ キー絞り込み選択。
 /// 使用キー（ショートカットに登場するキー）はクリックで絞り込みトグル、非使用キーは暗く非対話。
-/// 実押下は表示中のみ張る NSEvent ローカルモニタで拾う。ヘルプは「試し押しの場」なので、
-/// ⌘ 併用 keyDown は実動作（⌘Q 終了などメニュー keyEquivalent 含む）を消費して点灯にだけ使い、
-/// ⌘H（トグル閉じ）だけを既定経路へ素通しする。
+/// 実押下は表示中のみ張る NSEvent ローカルモニタで拾う（点灯と消費の規則は `HelpKeyMonitor.handle`）。
 struct HelpKeyboardView: View {
   @Bindable var model: HelpModel
   let ink: HelpInk
@@ -136,26 +134,13 @@ struct HelpKeyboardView: View {
 
   // MARK: - 実押下の NSEvent ローカルモニタ
 
-  /// keyDown/keyUp/flagsChanged を表示中のみ購読する。非修飾キー（検索欄への入力・esc 閉じ）と
-  /// keyUp/flagsChanged は素通しで既存経路と共存し、⌘ 併用 keyDown だけは消費（return nil）して
-  /// 実動作を抑止する（消費判定は `HelpKeyMonitor.consumesKeyDown`）。
+  /// keyDown/keyUp/flagsChanged を表示中のみ購読する。
   private func installMonitor() {
     guard monitor == nil else { return }
     monitor = NSEvent.addLocalMonitorForEvents(
       matching: [.keyDown, .keyUp, .flagsChanged]
     ) { event in
-      switch event.type {
-      case .keyDown:
-        if let id = HelpKeyMonitor.keyID(for: event) { model.pressed.insert(id) }
-        if HelpKeyMonitor.consumesKeyDown(event) { return nil }
-      case .keyUp:
-        if let id = HelpKeyMonitor.keyID(for: event) { model.pressed.remove(id) }
-      case .flagsChanged:
-        model.pressed = HelpKeyMonitor.syncingModifiers(model.pressed, with: event)
-      default:
-        break
-      }
-      return event
+      HelpKeyMonitor.handle(event, model: model)
     }
   }
 
@@ -166,15 +151,50 @@ struct HelpKeyboardView: View {
   }
 }
 
-/// NSEvent → キーボード可視化のキー id 解決と修飾キー同期（純ロジック・テスト可能）。
+/// ヘルプ表示中のキーの受け手。NSEvent をキー id へ解決して点灯に反映し、検索欄へ渡すかを決める。
 enum HelpKeyMonitor {
+  /// 押下を `model.pressed` へ反映し、既定の経路へ渡すイベントを返す（消費するなら nil）。
+  /// 変換中は試し押しの組み合わせ（`HelpCatalog.isTrialCombo`）を点灯させない。点灯させると行に一致し、
+  /// 該当行を見せるために検索語や絞り込みが変わって、変換中の欄と食い違う。
+  static func handle(_ event: NSEvent, model: HelpModel) -> NSEvent? {
+    switch event.type {
+    case .keyDown:
+      let composing = IMEComposition.composingTextView(in: event.window) != nil
+      if !(composing && isTrialPress(event)), let id = keyID(for: event) {
+        model.pressed.insert(id)
+      }
+      if consumesKeyDown(event, composing: composing) { return nil }
+    case .keyUp:
+      if let id = keyID(for: event) { model.pressed.remove(id) }
+    case .flagsChanged:
+      model.pressed = syncingModifiers(model.pressed, with: event)
+    default:
+      break
+    }
+    return event
+  }
+
   /// ヘルプ表示中に消費する keyDown か。⌘ 併用はメニュー keyEquivalent（⌘Q 終了・⌘⌥H 等）まで
   /// 含めて実動作を抑止し点灯にだけ使う。
-  /// 例外は ⌘H のみ＝閉じ経路（`ChromeHostingView.performKeyEquivalent` →
-  /// `handleWindowKeyCommand` のトグル特例）と同一判定で素通しする。
-  static func consumesKeyDown(_ event: NSEvent) -> Bool {
-    guard event.modifierFlags.contains(.command) else { return false }
+  /// 例外は ⌘H のみで、閉じ経路（`ChromeHostingView.performKeyEquivalent` →
+  /// `handleWindowKeyCommand` のトグル特例）と同一の判定により素通しする。
+  /// ⌘ の無い打鍵は、試し押しの組み合わせだけを消費する。検索欄へ渡すと、⌃O は検索語を改行に置き換え、⌥↑ は
+  /// 選択を外すため。変換中は入力メソッドのキーなので渡す。
+  static func consumesKeyDown(_ event: NSEvent, composing: Bool) -> Bool {
+    guard event.modifierFlags.contains(.command) else {
+      return !composing && isTrialPress(event)
+    }
     return Keybindings.chromeAction(for: event) != .toggleHelp
+  }
+
+  /// 試し押しの組み合わせの打鍵か。`fn` は含めない（矢印キーの打鍵には、fn を押していなくても `.function` が付く）。
+  private static func isTrialPress(_ event: NSEvent) -> Bool {
+    guard let key = keyID(for: event) else { return false }
+    let modifiers: [(flag: NSEvent.ModifierFlags, id: String)] = [
+      (.command, "cmd"), (.shift, "shift"), (.option, "opt"), (.control, "ctrl"),
+    ]
+    let held = modifiers.filter { event.modifierFlags.contains($0.flag) }.map(\.id)
+    return HelpCatalog.isTrialCombo(Set(held + [key]))
   }
 
   /// keyDown/keyUp → キー id。可視化対象外（F キー・未知文字）は nil。↑↓ は `ud` に合流。
