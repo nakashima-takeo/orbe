@@ -104,6 +104,11 @@ final class JobTemplateTests: XCTestCase {
       (Fixture.command("b", ["shell": script]), ".shell"),
       (Fixture.program("b", "bash", ["-c", script]), ".args[1]"),
       (Fixture.program("b", "/bin/zsh", ["-lc", script]), ".args[1]"),
+      // macOS では、大文字で書いてもシェルが動く。
+      (Fixture.program("b", "/bin/BASH", ["-c", script]), ".args[1]"),
+      // 直前の文字と結合して 1 文字になる `{{` も、展開される。
+      (Fixture.command("b", ["shell": "echo \u{600}\(value)"]), ".shell"),
+      (Fixture.program("b", "bash", ["-c", "echo \u{600}\(value)"]), ".args[1]"),
       (Fixture.program("b", "sh", ["-e", "-c", script]), ".args[2]"),
       (Fixture.program("b", "bash", ["-o", "pipefail", "-c", script]), ".args[3]"),
       (Fixture.program("b", "bash", ["-oo", "errexit", "pipefail", "-c", script]), ".args[4]"),
@@ -114,6 +119,11 @@ final class JobTemplateTests: XCTestCase {
       (Fixture.program("b", "fish", ["-c", "echo $argv", value]), ".args[2]"),
       (Fixture.program("b", "bash", [value]), ".args[0]"),
     ])
+    // `-c` の位置は正しいので、原因のオプションを示さないと直せない。
+    let strict = Fixture.program("b", "bash", ["-euo", "pipefail", "-c", "echo", "_", value])
+    let issue = try XCTUnwrap(Fixture.issues(Fixture.jobEnding(with: strict)).first)
+    XCTAssertEqual(issue.place, "steps[3].args[5]")
+    XCTAssertTrue(issue.reason.contains("-euo"), issue.reason)
     // スクリプトのファイルの後、`-c` のスクリプトと名前の後、`env` の値には書ける。
     for step in [
       Fixture.program("b", "bash", ["-c", "echo \"$1\"", "_", value]),
