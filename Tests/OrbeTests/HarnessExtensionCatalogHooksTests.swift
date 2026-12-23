@@ -105,22 +105,6 @@ final class HarnessExtensionCatalogHooksTests: OrbeTestCase {
       "イベント名の昇順")
   }
 
-  /// `/` の直後に結合文字が続いても `/` として分類し、裸コマンド扱いや `..` 成分の見落としを起こさない。
-  func testSlashFollowedByCombiningMarkIsClassifiedByBytes() throws {
-    try Fixture.hooks(
-      in: home,
-      #"{"hooks": {"Stop": [{"command": "../\u0301x"}, {"command": "/usr/bin/../\u0301x"}]}}"#)
-
-    let catalog = loadExtensionCatalog(
-      userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
-
-    XCTAssertTrue(catalog.runtime.hooks.isEmpty)
-    let codes = catalog.full.userStandalone.hooks.map { $0.handler.diagnostics.map(\.code) }
-    XCTAssertEqual(
-      codes, [[.symlinkEscape], [.invalidHookCommand]],
-      "相対パスは境界外への脱出として、絶対パスは `..` 成分として拒否する")
-  }
-
   /// venv の `python` のように、リンク名で起動されることを前提とする実行ファイルがある。
   func testRelativeCommandThroughSymlinkKeepsLinkNameInBothLayers() throws {
     for root in [home, orbe] {

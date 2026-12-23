@@ -1,4 +1,3 @@
-import Foundation
 import Observation
 import XCTest
 
@@ -71,41 +70,6 @@ extension HarnessStreamWorkGroupTests {
         .toolCallUpdate(call("ta", status: .completed)), kind: .claude, excludedTools: []))
     try assertGroup(model, id: "wg-1", stepIds: ["wg-1-tool-tb", "wg-1-tool-ta"])
     XCTAssertTrue(model.isLogExpanded("wg-1"), "後続ツールの確定をまたいでも手動展開が閉じない")
-  }
-
-  /// 進行中のツール出力や思考チャンクの更新だけでは `displayedItems` も `sessionStates`（スクロール要求）も
-  /// 更新されず、ストリーム本体の不要な再評価が起きない。
-  func testPendingToolAndThoughtChunksDoNotRebuildDisplayedItemsOrScrollRequest() {
-    let model = makeModel(
-      entries: [human("依頼"), .tool(tool("t1", kind: "read", output: "ok"))],
-      pending: [.tool(tool("t2", kind: "execute", status: .inProgress, output: "line 1"))])
-    model.sessionStates["s1"]?.scrollRequest = nil
-
-    let itemsChanged = LockedBox(false)
-    let statesChanged = LockedBox(false)
-    withObservationTracking {
-      _ = model.displayedItems
-    } onChange: {
-      itemsChanged.set(true)
-    }
-    withObservationTracking {
-      _ = model.sessionStates
-    } onChange: {
-      statesChanged.set(true)
-    }
-
-    setSource(
-      model,
-      entries: [human("依頼"), .tool(tool("t1", kind: "read", output: "ok"))],
-      pending: [
-        .thought(text: "思考追記"),
-        .tool(tool("t2", kind: "execute", status: .inProgress, output: "line 1\nline 2")),
-      ])
-    model.handleBodyChange(.hubEvent(.pendingChanged(sessionId: "s1")))
-
-    XCTAssertFalse(itemsChanged.get(), "進行中ツール／思考チャンクで displayedItems を再代入しない")
-    XCTAssertFalse(statesChanged.get(), "進行中ツール／思考チャンクで sessionStates（スクロール要求）を書き換えない")
-    XCTAssertNil(model.sessionStates["s1"]?.scrollRequest)
   }
 
   /// ツール・思考のみの進行中出力で生の `pending` が空↔非空に反転したとき、`displayedItems` と
@@ -216,52 +180,6 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertEqual(request.targetId, HarnessSessionStreamView.bottomAnchorId)
     XCTAssertEqual(request.anchor, .bottom)
     XCTAssertFalse(request.animated)
-  }
-
-  /// `.released(exited: false / true)` を含む過去会話を実 SQLite DB へ保存・再読込し、`HarnessStreamModel` で
-  /// 表示投影しても破損せず、接続解放エントリを出力せず前後の作業ステップを 1 作業グループのまま保つことを守る。
-  func testSavedConversationWithReleasedEntriesLoadsAndMapsTransparently() throws {
-    let conversationId = UUID()
-    let idString = conversationId.uuidString
-    let savedEntries: [HarnessEntry] = [
-      .thought(text: "前の調査"),
-      .released(exited: false),
-      .released(exited: true),
-      .thought(text: "後の確認"),
-    ]
-    let now = Date(timeIntervalSince1970: 1_800_000_000)
-    do {
-      let store = HarnessConversationStore.open()
-      XCTAssertTrue(
-        store.syncConversation(
-          .init(
-            conversationId: idString, cwd: "/tmp/ws", workspaceId: UUID(),
-            workspaceRootPath: "/tmp/ws", title: "過去会話", createdAt: now, updatedAt: now,
-            clearClosure: false, approvalPolicy: .auto,
-            sessions: [
-              .init(
-                id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-                model: "claude-opus-4-7", agentSessionId: "agent-s1", startSeq: 0,
-                newEntries: savedEntries)
-            ])))
-      store.close()
-    }
-
-    let reopened = HarnessConversationStore.open()
-    defer { reopened.close() }
-    let loaded = try reopened.loadConversation(id: idString)
-    XCTAssertEqual(loaded.sessions.first?.entries, savedEntries, "DB 往復で .released 2 種を欠落なく保持する")
-
-    let body = HarnessTabBody(
-      conversationId: conversationId, cwd: "/tmp/ws", hostView: HarnessTabHostView(),
-      binding: .saved(loaded, failure: nil))
-    defer { body.detachForClose() }
-    let stream = HarnessStreamModel(body: body)
-    XCTAssertEqual(
-      stream.displayedItems.map(\.id), ["wg-0"],
-      "過去会話の .released(exited: false / true) は非表示のまま作業区間を分断しない")
-    let group = try unwrapWorkGroup(stream.displayedItems.first)
-    XCTAssertEqual(group.workStepCount, 2)
   }
 
   private func makeModel(

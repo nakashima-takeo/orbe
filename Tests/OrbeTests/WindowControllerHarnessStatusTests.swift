@@ -5,12 +5,11 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスタブの状態投影が全表示面・通知・制御 API へ一貫反映される契約を守る:
+/// ハーネスタブの状態投影が全表示面・通知へ一貫反映される契約を守る:
 /// - 複数問い合わせ時も `StatusRollupView`・`⌘⌘` Attention（1 タブ 1 行・`inquirySessionId`/`inquiryCount`）・
 ///   メニューバー・通知音（エッジのみ）の件数が一致し、`focusAttentionRow` が届く。
 /// - 前面タブの `done` は `done → idle` 順で同期消費され、背面タブの `done` は視認まで通知保持する。
 /// - UI 言語切替で構造化メッセージ（`.turnFailed`）が即追従し、余計な emit を起こさない。
-/// - `list_tabs.agentState`・`dormantAgentCount` が仕様どおり動く。
 ///
 /// 壊れると何が起きるか。TopBar と Attention とメニューバーで件数が食い違う。2 件目の問い合わせで
 /// 通知音が再鳴動する。前面タブで `done` がイベント履歴から消えるか音が鳴る。言語切替後に古い言語が残る。
@@ -150,6 +149,20 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     let secondToken = try XCTUnwrap(streamModel.inquiryFocusRequest)
     XCTAssertEqual(secondToken.sessionId, head.sessionId)
     XCTAssertGreaterThan(secondToken.serial, firstToken.serial, "再ジャンプで単調増加トークンが発行される")
+
+    try verifyAnsweredRowFocusesRemainingInquiry(row, wc: wc, hub: hub, stream: streamModel)
+  }
+
+  /// 先頭の問い合わせを回答しても待ちが続く間、回答前の行からは残りの問い合わせのセッションへ移る。
+  private func verifyAnsweredRowFocusesRemainingInquiry(
+    _ row: AttentionRow, wc: WindowController, hub: HarnessHub, stream: HarnessStreamModel
+  ) throws {
+    let answered = try XCTUnwrap(hub.currentInquiry)
+    let remaining = try XCTUnwrap(hub.inquiries.first { $0.sessionId != answered.sessionId })
+    XCTAssertEqual(stream.activeDisplayedSessionId, answered.sessionId, "前提: 回答する側を表示中")
+    try hub.answer(inquiryId: answered.id, with: .permission(optionId: "allow"))
+    wc.focusAttentionRow(row)
+    XCTAssertEqual(stream.activeDisplayedSessionId, remaining.sessionId)
   }
 
   /// 前面視認中ハーネスタブの `done` は `done → idle` 順で emit して音を出さず同期消費し、

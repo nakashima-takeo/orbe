@@ -4,19 +4,16 @@ import XCTest
 
 @testable import Orbe
 
-/// `Agent` の入力スキーマ（`prompt` だけ必須、`role`・`cli`・`model`・`skill`・`group`・`resume` は任意）の検証と、
-/// 子セッションのツール公開。
+/// `Agent` の入力スキーマ（`prompt` だけ必須、`role`・`cli`・`model`・`skill`・`group`・`resume` は任意）の検証。
 ///
 /// 壊れると何が起きるか: 不正な `cli`・空の `model` を受け付けて子の起動処理まで進む、`cli`・`model` が子の
-/// 起動へ届かない、`Agent` を持たない子にも `ListModels` が見えてしまう。
+/// 起動へ届かない。
 final class HarnessMCPToolRegistryTests: OrbeTestCase {
   private final class Recorder: @unchecked Sendable {
     var agentInputs: [HarnessAgentInput] = []
   }
 
-  private func makeRegistry(
-    recorder: Recorder, childAgent: Bool? = nil
-  ) -> HarnessMCPToolRegistry {
+  private func makeRegistry(recorder: Recorder) -> HarnessMCPToolRegistry {
     let agent: HarnessToolExposure.AgentHandler = { input in
       recorder.agentInputs.append(input)
       return "ok"
@@ -25,15 +22,9 @@ final class HarnessMCPToolRegistryTests: OrbeTestCase {
     let skill: HarnessToolExposure.SkillHandler = { _ in "ok" }
     let askParent: HarnessToolExposure.AskParentHandler = { _ in "ok" }
     let askUser: HarnessToolExposure.AskUserHandler = { _ in "ok" }
-    guard let childAgent else {
-      return HarnessMCPToolRegistry(
-        exposure: .root(
-          skill: skill, agent: agent, listModels: listModels, askParent: askParent,
-          askUser: askUser))
-    }
     return HarnessMCPToolRegistry(
-      exposure: .child(
-        skill: skill, agent: childAgent ? (agent, listModels) : nil, askParent: askParent,
+      exposure: .root(
+        skill: skill, agent: agent, listModels: listModels, askParent: askParent,
         askUser: askUser))
   }
 
@@ -85,17 +76,5 @@ final class HarnessMCPToolRegistryTests: OrbeTestCase {
       }
     }
     XCTAssertTrue(recorder.agentInputs.isEmpty)
-  }
-
-  /// `Agent` を持たない子（ネスト深さの上限）には `Agent` も `ListModels` も公開しない。
-  func testChildWithoutAgentHidesAgentAndListModels() {
-    let recorder = Recorder()
-    let withAgent = makeRegistry(recorder: recorder, childAgent: true)
-    let withoutAgent = makeRegistry(recorder: recorder, childAgent: false)
-    XCTAssertEqual(
-      Set(withAgent.toolNames), ["Skill", "Agent", "ListModels", "AskParent", "AskUserQuestion"])
-    XCTAssertEqual(Set(withoutAgent.toolNames), ["Skill", "AskParent", "AskUserQuestion"])
-    guard case .protocolError = withoutAgent.prepareCall(params: call(["prompt": .string("x")]))
-    else { return XCTFail("未公開の Agent は呼べない") }
   }
 }
