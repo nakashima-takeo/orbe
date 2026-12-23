@@ -92,6 +92,15 @@ extension RenderedView {
       "10 秒以内に成立しない: \(message)", file: file, line: line)
   }
 
+  /// 字 `word` の段落が見えるまで待つ（閉じた折りたたみの中の段落は見えていない）。
+  func waitVisible(_ word: String, file: StaticString = #filePath, line: UInt = #line) throws {
+    let isVisible = """
+      [...document.querySelectorAll("p")].some(
+        (p) => p.textContent.includes("\(word)") && p.checkVisibility())
+      """
+    try wait(until: "return \(isVisible)", "「\(word)」が見える", file: file, line: line)
+  }
+
   /// 面に出ている字のすべて。
   func text() throws -> String {
     try XCTUnwrap(try run("return document.body.innerText") as? String)
@@ -172,6 +181,16 @@ extension OrbeTestCase {
     tab.group.editor.selectScreen(.files)
     addTeardownBlock { withExtendedLifetime(tab) {} }
     return HostedRendered(view: view, tab: tab, window: window)
+  }
+
+  /// 1 辺が `side` px の PNG 画像。
+  func pngImage(side: Int) throws -> Data {
+    let rep = try XCTUnwrap(
+      NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0))
+    return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
   }
 
   /// Esc を押したイベント。

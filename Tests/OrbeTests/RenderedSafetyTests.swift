@@ -40,7 +40,7 @@ final class RenderedSafetyTests: OrbeTestCase {
 
     <iframe srcdoc="<script>\(mark)</script>"></iframe><object data="a.svg"></object><embed src="a.svg">
 
-    <video src="a.mp4" onloadstart="\(mark)"></video><audio src="a.mp3" onerror="\(mark)"></audio>
+    <video src="a.mp4" onloadstart="\(mark)">動画の代わり</video><audio src="a.mp3" onerror="\(mark)"></audio>
 
     <form action="a.html"><input name="q" autofocus onfocus="\(mark)">
     <button formaction="a.html">送る</button><textarea>中</textarea></form>
@@ -95,7 +95,7 @@ final class RenderedSafetyTests: OrbeTestCase {
 
   func testDocumentHTMLLeavesNothingThatRunsLoadsOrNavigates() throws {
     // 読めない画像は代替テキストに替わり、`picture` ごと無くなるので、本物の画像を置く。
-    for name in ["a.png", "c.png"] { try Self.picture().write(to: try caseFile(name, "")) }
+    for name in ["a.png", "c.png"] { try pngImage(side: 2).write(to: try caseFile(name, "")) }
     let hosted = try hostRendered()
     hosted.window.appearance = NSAppearance(named: .darkAqua)
     try hosted.show(try caseFile("a.md", Self.hostile))
@@ -112,7 +112,9 @@ final class RenderedSafetyTests: OrbeTestCase {
       false, "書かれたスクリプトは動かない")
 
     let text = try hosted.view.text()
-    for kept in ["見出し", "折りたたみ", "残る中身", "行き先", "絵の代わり", "残るセル", "作業", "最後の字"] {
+    for kept in [
+      "見出し", "動画の代わり", "送る", "折りたたみ", "残る中身", "行き先", "絵の代わり", "残るセル", "作業", "最後の字",
+    ] {
       XCTAssertTrue(text.contains(kept), "「\(kept)」は残る: \(text)")
     }
     let layout = try hosted.view.run(
@@ -121,6 +123,26 @@ final class RenderedSafetyTests: OrbeTestCase {
       return [cell.align, cell.closest("table").getAttribute("width")];
       """)
     XCTAssertEqual(layout as? [String], ["center", "240"], "寄せと幅は効く")
+  }
+
+  /// 閉じていないタグや引用符の後ろの本文は消えない。タグの名前を囲みなしで書いた技術文書が、そこで終わって見えないように。
+  func testTextAfterAnUnclosedTagStaysVisible() throws {
+    let hosted = try hostRendered()
+    let openings = [
+      "戻り値は List<object> です。", "題は <title> に書く。", "<select>", "<template>", "<details>",
+      "<div title='閉じない引用符",
+    ]
+    for (index, opening) in openings.enumerated() {
+      try hosted.show(try caseFile("\(index).md", "\(opening)\n\n# 後ろの見出し\n\n後ろの段落\n"))
+      let isVisible = try hosted.view.run(
+        """
+        return ["後ろの見出し", "後ろの段落"].every((text) =>
+          [...document.querySelectorAll("h1, p")].some(
+            (element) => element.textContent === text && element.checkVisibility()));
+        """)
+      let text = try hosted.view.text()
+      XCTAssertEqual(isVisible as? Bool, true, "\(opening): \(text)")
+    }
   }
 
   // MARK: - 外部への接続
@@ -211,10 +233,11 @@ final class RenderedSafetyTests: OrbeTestCase {
 
   // MARK: - 画像
 
-  /// 出る画像は、実体が文書の属する作業ツリーの中に在るものだけ。ほかは代替テキストになる。
+  /// 出る画像は、実体が文書の属する作業ツリーの中に在るものだけ。ほかは代替テキストになり、代替テキストが無ければファイル名に
+  /// なる。
   func testOnlyImagesInsideTheWorktreeAreShown() throws {
     let repo = try TempGitRepo(name: "rendered")
-    let picture = try Self.picture()
+    let picture = try pngImage(side: 2)
     func write(_ data: Data, _ path: String) throws -> URL {
       let url = repo.url(path)
       try FileManager.default.createDirectory(
@@ -244,7 +267,10 @@ final class RenderedSafetyTests: OrbeTestCase {
       "data": "data:image/png;base64,\(picture.base64EncodedString())",
       "file": near.absoluteString, "面のスキーム": "orbe-rendered://rendered/image/1?near.png",
     ]
-    let markdown = (Array(shown) + Array(hidden)).map { "![\($0.key)](\($0.value))\n" }
+    let unnamed = ["無い図.png": "img/無い図.png", "接続しない図.png": "http://127.0.0.1:9/接続しない図.png?v=1"]
+    let markdown =
+      (Array(shown) + Array(hidden)).map { "![\($0.key)](\($0.value))\n" }
+      + unnamed.values.map { "![](\($0))\n" }
     let document = try write(Data(markdown.joined(separator: "\n").utf8), "docs/a.md")
 
     let hosted = try hostRendered(root: repo.root)
@@ -261,20 +287,11 @@ final class RenderedSafetyTests: OrbeTestCase {
         """)
       let lists = try XCTUnwrap(found as? [[String]])
       (pictures, alternatives) = (lists[0], lists[1])
-      return pictures.count + alternatives.count == shown.count + hidden.count
+      return pictures.count + alternatives.count == shown.count + hidden.count + unnamed.count
     }
     XCTAssertTrue(settled, "すべての画像が、出るか代替テキストになるかに決まる")
     XCTAssertEqual(Set(pictures), Set(shown.keys))
-    XCTAssertEqual(Set(alternatives), Set(hidden.keys))
-  }
-
-  private static func picture() throws -> Data {
-    let rep = try XCTUnwrap(
-      NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4,
-        hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
-        bitsPerPixel: 0))
-    return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+    XCTAssertEqual(Set(alternatives), Set(hidden.keys).union(unnamed.keys))
   }
 }
 
