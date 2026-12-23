@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 検索欄への着地を待つ間の打鍵と、検索欄から出た後の焦点。
+/// `⌘F` に続く打鍵の行き先と、検索欄から出た後の焦点。
 extension HarnessStreamSearchTests {
   private func source(inquiries: [HarnessInquiry]) -> HarnessStreamModel.PreviewSource {
     DesignSceneFixtures.harnessSearchSource(
@@ -28,8 +28,8 @@ extension HarnessStreamSearchTests {
     stage.waitFor({ stage.focus == .dock }, "確認カードに着地する")
   }
 
-  /// 確認カードで押した `⌘F` に続く打鍵は、検索欄が出る前でも確認カードを操作しない。
-  func testKeysRightAfterFindDoNotOperateInquiryDock() throws {
+  /// 確認カードで押した `⌘F` に続く打鍵は、確認カードを操作せず、先頭の文字から検索欄に入る。
+  func testKeysRightAfterFindInInquiryDockEnterSearchField() throws {
     let stage = try makeStage(source(inquiries: [inquiry]))
     stage.waitFor({ stage.focus == .dock }, "前提: 確認カードに焦点がある")
     let selected = { stage.stream.inquiryDock.permissionDraftsById["p1"]?.selectedButtonIndex }
@@ -37,22 +37,22 @@ extension HarnessStreamSearchTests {
     XCTAssertEqual(selected(), 2, "前提: 数字キーで選択が変わる")
 
     XCTAssertTrue(stage.window.performKeyEquivalent(with: .key("f")))
-    XCTAssertTrue(stage.window.firstResponder === stage.host)
     deliverKeyDown(.key("1", []), to: stage.window)
+    XCTAssertEqual(stage.search.bar.needle, "1")
+    stage.settle()
+    deliverKeyDown(.key("2", []), to: stage.window)
+    XCTAssertEqual(stage.search.bar.needle, "12", "着地の後始末が打った文字を選択せず、次の打鍵で置き換わらない")
     XCTAssertEqual(selected(), 2)
-    XCTAssertTrue(stage.window.firstResponder === stage.host)
-    stage.waitFor({ stage.focus == .search }, "検索欄に着地する")
   }
 
-  /// 入力欄で押した `⌘F` に続く打鍵は、検索欄が出る前でも次の指示に混ざらない。
-  func testKeysRightAfterFindDoNotEnterComposer() throws {
+  /// 入力欄で押した `⌘F` に続く打鍵は、次の指示に混ざらず、先頭の文字から検索欄に入る。
+  func testKeysRightAfterFindInComposerEnterSearchField() throws {
     let stage = try makeLongStage()
     XCTAssertEqual(stage.focus, .composer, "前提: 入力欄に焦点がある")
     XCTAssertTrue(stage.window.performKeyEquivalent(with: .key("f")))
     deliverKeyDown(.key("a", []), to: stage.window)
-    XCTAssertTrue(stage.window.firstResponder === stage.host)
+    XCTAssertEqual(stage.search.bar.needle, "a")
     XCTAssertEqual(stage.stream.composer.draft, "")
-    stage.waitFor({ stage.focus == .search }, "検索欄に着地する")
   }
 
   /// 検索欄の `Tab` と `⇧Tab` は、確認カード、無ければ入力欄へ移り、検索バーと語を残す。

@@ -6,8 +6,11 @@ extension HarnessStreamModel {
   func presentSearch() {
     composer.disarmInterrupt()
     search.present()
-    boundBody?.hostView.updateLinkHoverTopTrailingReserved()
-    focusCoordinator.requestSearchFocus(in: boundBody?.hostView)
+    let hostView = boundBody?.hostView
+    // 続く打鍵を検索欄で受けられるよう、検索欄をこの場で出す。
+    hostView?.layoutSubtreeIfNeeded()
+    hostView?.updateLinkHoverTopTrailingReserved()
+    focusCoordinator.requestSearchFocus(in: hostView)
   }
 
   /// 検索バーを閉じて語・件数・色を捨てる。検索で開いた折りたたみは戻さない。検索欄に焦点があったときだけ、既定の着地先へ移す。
