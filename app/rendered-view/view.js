@@ -163,12 +163,22 @@ const OrbeView = (() => {
     OrbeFind.rebind();
   }
 
+  // 見出しの字。画像の代わりに出した字は、GitHub の名前に入らない。
+  function headingText(heading) {
+    const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
+    let text = "";
+    while (walker.nextNode()) {
+      const { data, parentElement } = walker.currentNode;
+      if (!parentElement.closest(".alternative")) text += data;
+    }
+    return text;
+  }
+
   // 見出しの名前（GitHub と同じ規則）。
   function slug(text) {
     return text
-      .trim()
       .toLowerCase()
-      .replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, "")
+      .replace(/[^\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\p{Join_Control}\- ]/gu, "")
       .replaceAll(" ", "-");
   }
 
@@ -179,7 +189,7 @@ const OrbeView = (() => {
     }
     const counts = new Map();
     for (const heading of main.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
-      const base = slug(heading.textContent);
+      const base = slug(headingText(heading));
       const count = counts.get(base) ?? 0;
       counts.set(base, count + 1);
       if ((count === 0 ? base : `${base}-${count}`) === name.toLowerCase()) return heading;

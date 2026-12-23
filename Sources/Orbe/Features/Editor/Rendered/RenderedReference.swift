@@ -9,8 +9,7 @@ struct RenderedReference {
 
   /// スキームか host を持つ行き先と、パスの無い行き先は nil。
   init?(_ raw: String, from document: URL) {
-    let absolute = "^([A-Za-z][A-Za-z0-9+.-]*:|[/\\\\]{2})"
-    guard raw.range(of: absolute, options: .regularExpression) == nil else { return nil }
+    guard Self.isRelative(raw) else { return nil }
     let parts = raw.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
     let written = parts[0].prefix { $0 != "?" }
     guard !written.isEmpty, let path = String(written).removingPercentEncoding,
@@ -20,6 +19,12 @@ struct RenderedReference {
       path.hasPrefix("/") ? Self.root(of: document) : document.deletingLastPathComponent().path
     file = URL(fileURLWithPath: base + "/" + path).standardizedFileURL
     fragment = parts.count > 1 ? String(parts[1]) : nil
+  }
+
+  /// 行き先 `raw` が、スキームも host も持たないか。
+  static func isRelative(_ raw: String) -> Bool {
+    let absolute = "^([A-Za-z][A-Za-z0-9+.-]*:|[/\\\\]{2})"
+    return raw.range(of: absolute, options: .regularExpression) == nil
   }
 
   /// 文書の属する作業ツリーのルート（git の外なら文書のフォルダ）。

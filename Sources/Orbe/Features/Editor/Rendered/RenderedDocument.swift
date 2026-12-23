@@ -188,14 +188,24 @@ final class RenderedDocument {
     switch kind {
     case "place": didRead(message)
     case "link": (message["destination"] as? String).map(open)
-    case "hover": host?.hoveredLinkDidChange(message["destination"] as? String, at: point)
+    case "hover":
+      host?.hoveredLinkDidChange(
+        (message["destination"] as? String).map(Self.preview), at: point)
     case "selection": selectedText = message["text"] as? String ?? ""
     case "found": didFind(message)
     default: break
     }
   }
 
-  /// 読んでいる所が動いた。見せているのが前の版なら、今の本文の位置に直す。
+  /// リンクのプレビューに出す行き先。web とメールは正規化した URL（偽の綴りの host を見分けられる）、相対の行き先と見出しは
+  /// `%XX` を字に戻したもの。
+  private static func preview(of destination: String) -> String {
+    if let url = UntrustedLink(destination, localHosts: []).webURL { return url.absoluteString }
+    guard RenderedReference.isRelative(destination) else { return destination }
+    return destination.removingPercentEncoding ?? destination
+  }
+
+  /// 読んでいる所が動いた。面に渡した中身と違う版の知らせは、中身が替わる前に送られたものなので捨てる。
   private func didRead(_ message: [String: Any]) {
     guard let content, message["version"] as? Int == content.version,
       let line = message["line"] as? Int, let column = message["column"] as? Int,

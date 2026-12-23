@@ -80,6 +80,7 @@ struct EditorBarRoot: View {
       itemButton(help: .editorBarOpenFiles) { EditorCurrentFileLabel(file: file) }
       if file.isPreview {
         EditorTag(text: localization.string(.editorOpenFilesPreview))
+          .editorBarPart(drops: .chip)
         EditorTextButton(
           title: localization.string(.editorOpenFilesKeepOpen),
           key: file.showsKeepOpenKey ? .glyph(EditorGlyphs.returnKey) : nil, style: .filled,
