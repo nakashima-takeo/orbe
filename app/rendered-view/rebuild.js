@@ -7,22 +7,20 @@ const OrbeRebuild = (() => {
     (
       "a abbr address article aside b bdi bdo blockquote br caption center cite code col colgroup " +
       "dd del details dfn div dl dt em figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img " +
-      "ins kbd li mark nav ol p picture pre q rp rt ruby s samp section small source span strike " +
+      "ins kbd li mark nav ol p picture pre q rt ruby s samp section small source span strike " +
       "strong sub summary sup table tbody td tfoot th thead time tr tt u ul var wbr"
     ).split(" "));
 
-  // 子ごと捨てる要素。
+  // 子ごと捨てる要素——中身が、読ませるための字ではない。
   const DROPPED = new Set(
     (
-      "applet area audio base button canvas datalist embed fieldset frame frameset head iframe input " +
-      "keygen link map math meta meter noembed noframes noscript object optgroup option output " +
-      "param progress script select slot style svg template textarea title track video"
+      "datalist iframe math noembed noframes rp script select style svg template textarea title"
     ).split(" "));
 
-  // 行の中に並ぶ要素。
+  // 検索が、前後の字と続けて読む要素。字を区切る `br` は含めない。
   const INLINE = new Set(
     (
-      "a abbr b bdi bdo cite code del dfn em i ins kbd mark picture q rp rt ruby s samp small span " +
+      "a abbr b bdi bdo cite code del dfn em i ins kbd mark picture q rt ruby s samp small span " +
       "strike strong sub sup time tt u var wbr"
     ).split(" "));
 
@@ -45,6 +43,81 @@ const OrbeRebuild = (() => {
   const workshop = document.implementation.createHTMLDocument("");
 
   const SOURCE_RANGE = /^(\d+):(\d+)-(\d+):(\d+)$/;
+
+  // 書かれた HTML を読むときに置く印の名前。文書が同じ名前を書けないよう、毎回変える。
+  const MARK = `orbe-${Math.random().toString(36).slice(2)}`;
+
+  // HTML を本文の中身として読む所。範囲は、生きている数だけ文書の変更を遅くするので、1 つを使い回す。
+  const reader = workshop.createRange();
+  reader.selectNodeContents(workshop.body);
+
+  const escape = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+
+  // HTML `source` を読む。`end` は、後ろに続く中身が入る所の印。`source` が後ろを飲み込むなら null。
+  function read(source) {
+    const content = reader.createContextualFragment(`${source}<${MARK}></${MARK}>`);
+    return { content, end: content.querySelector(MARK) };
+  }
+
+  // 書かれた HTML の列 `sources` のうち、対の無いタグを持つものの番号。
+  function unpaired(sources) {
+    const found = new Set();
+    const starts = new Map();
+    sources.forEach((source, index) => {
+      for (const [, slash, written] of source.matchAll(/<(\/?)([a-z][^\s/>]*)/gi)) {
+        const name = written.toLowerCase();
+        if (!starts.has(name)) starts.set(name, []);
+        const start = slash ? starts.get(name).pop() : undefined;
+        if (start !== undefined) {
+          found.delete(start);
+          continue;
+        }
+        found.add(index);
+        if (!slash) starts.get(name).push(index);
+      }
+    });
+    return found;
+  }
+
+  // `parent` の直下に書かれた HTML を要素に替える。Markdown から作った要素は印に替えて一緒に読むので、書かれた HTML に
+  // 飲み込まれない。後ろを飲み込む HTML と、残さない要素の対の無いタグは、書かれた字のまま出す。
+  function expand(parent) {
+    const nodes = [...parent.childNodes];
+    const sources = nodes.map((node) => (node.localName === "orbe-html" ? node.textContent : ""));
+    const alone = unpaired(sources);
+    const isText = (source, index) => {
+      const name = /^\s*<\/?([a-z][^\s/>]*)[^<]*>\s*$/i.exec(source)?.[1].toLowerCase();
+      const isPaired = name && !alone.has(index);
+      const { end } = read(isPaired ? `${source}</${name}>` : source);
+      return !end || (name && !isPaired && !ALLOWED.has(name) && !end.previousElementSibling);
+    };
+    const { content, end } = read(
+      nodes
+        .map((node, index) => {
+          const source = sources[index];
+          if (source) return isText(source, index) ? escape(source) : source;
+          if (node.nodeType === Node.TEXT_NODE) return escape(node.data);
+          const mark = node.cloneNode(false);
+          mark.setAttribute(MARK, index);
+          return mark.outerHTML;
+        })
+        .join(""));
+    // 閉じていない要素に、後ろの本文を隠させない。
+    for (let open = end?.parentElement, outer; open; open = outer) {
+      outer = open.parentElement;
+      if (open.localName === "details") open.setAttribute("open", "");
+      if (DROPPED.has(open.localName)) open.replaceWith(...open.childNodes);
+    }
+    end?.remove();
+    // `data-sourcepos` は cmark の付ける範囲の印なので、文書が書いたものは外す。
+    for (const written of content.querySelectorAll("[data-sourcepos]")) {
+      written.removeAttribute("data-sourcepos");
+    }
+    for (const mark of content.querySelectorAll(`[${MARK}]`)) {
+      mark.replaceWith(nodes[mark.getAttribute(MARK)]);
+    }
+    parent.replaceChildren(content);
+  }
 
   // 画像の行き先。`https` はそのまま、相対は Orbe が画像を渡すスキームへ。ほかは出さない（null）。
   function imageURL(raw, number) {
@@ -184,6 +257,8 @@ const OrbeRebuild = (() => {
   // 最上位のブロックの列に作り直す。`key` は、元の本文での位置に依らない中身。
   function blocks(html, number) {
     const body = new DOMParser().parseFromString(html, "text/html").body;
+    const written = [...body.querySelectorAll("orbe-html")];
+    new Set(written.map((node) => node.parentNode)).forEach(expand);
     const result = [];
     for (const node of body.childNodes) {
       if (node.nodeType === Node.TEXT_NODE && node.data.trim() === "") continue;

@@ -2,9 +2,9 @@ import Foundation
 import cmark_gfm
 import cmark_gfm_extensions
 
-/// Markdown の本文から作る HTML。GFM の表・取り消し線・タスクリスト・裸の URL を読み、文書に書かれた HTML はそのまま残す
-/// （安全にするのは受け取る側）。先頭の front matter は出さない。ブロックには元の範囲の印（`data-sourcepos`）が付き、その行と桁は
-/// `lines` で本文の位置に直せる。
+/// Markdown の本文から作る HTML。GFM の表・取り消し線・タスクリスト・裸の URL を読み、文書に書かれた HTML は、要素 `orbe-html` で
+/// 包んだ字にして残す（読んで安全にするのは受け取る側）。先頭の front matter は出さない。ブロックには元の範囲の印
+/// （`data-sourcepos`）が付き、その行と桁は `lines` で本文の位置に直せる。
 struct MarkdownHTML: Sendable {
   /// 言語名の付いたコードブロック。
   struct CodeBlock: Sendable {
@@ -64,8 +64,8 @@ struct MarkdownHTML: Sendable {
     return cmark_parser_finish(parser)
   }
 
-  /// タスクの完了を、原文の行頭の印に合わせ（cmark は、本文に `[x]` を含む未完了のタスクも完了と読む）、言語名の付いたコード
-  /// ブロックを集める。
+  /// タスクの完了を、原文の行頭の印に合わせ（cmark は、本文に `[x]` を含む未完了のタスクも完了と読む）、書かれた HTML を字として
+  /// 包み（Markdown から作った HTML と見分けられる）、言語名の付いたコードブロックを集める。
   private static func settle(_ document: MarkdownFootnotes.Node, source: String) -> [CodeBlock] {
     guard let iterator = cmark_iter_new(document) else { return [] }
     defer { cmark_iter_free(iterator) }
@@ -76,7 +76,15 @@ struct MarkdownHTML: Sendable {
       if event == CMARK_EVENT_DONE { return codeBlocks }
       guard event == CMARK_EVENT_ENTER, let node = cmark_iter_get_node(iterator) else { continue }
       let line = Int(cmark_node_get_start_line(node))
-      if cmark_node_get_type(node) == CMARK_NODE_CODE_BLOCK {
+      let type = cmark_node_get_type(node)
+      if type == CMARK_NODE_IMAGE {
+        // 中身は代替テキストの属性になり、要素を置けない。
+        cmark_iter_reset(iterator, node, CMARK_EVENT_EXIT)
+      } else if type == CMARK_NODE_HTML_BLOCK || type == CMARK_NODE_HTML_INLINE {
+        let escaped = MarkdownFootnotes.literal(node)
+          .replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+        cmark_node_set_literal(node, "<orbe-html>\(escaped)</orbe-html>")
+      } else if type == CMARK_NODE_CODE_BLOCK {
         let language = cmark_node_get_fence_info(node).map { String(cString: $0) } ?? ""
         guard !language.isEmpty else { continue }
         codeBlocks.append(
@@ -147,12 +155,27 @@ struct MarkdownLines: Sendable {
     return utf8[starts[line]..<end].reduce(origins[line]) { $0 + Self.units($1) }
   }
 
-  /// 先頭の front matter を、同じ長さの空白の行に替える（ほかの行の位置は動かない）。
+  /// 先頭の front matter を、同じ長さの空白の行に替える（ほかの行の位置は動かない）。閉じる行までが設定の形の行でなければ、
+  /// 区切り線で始まる本文とみなして残す。
   fileprivate mutating func blankFrontMatter() {
     guard isRule("---", 0),
-      let last = starts.indices.dropFirst().first(where: { isRule("---", $0) || isRule("...", $0) })
+      let last = (1..<starts.count).first(where: { isRule("---", $0) || isRule("...", $0) }),
+      last > 1, isKey(1), (2..<last).allSatisfy({ isKey($0) || continuesKey($0) })
     else { return }
     for index in 0..<end(of: last) where utf8[index] != 0x0A { utf8[index] = 0x20 }
+  }
+
+  /// YAML のキーの行。
+  private func isKey(_ line: Int) -> Bool {
+    let text = String(bytes: utf8[starts[line]..<end(of: line)], encoding: .utf8)
+    return text?.firstMatch(of: #/^[^\s#\->|*+`\[\]{}][^:]*:(\s|$)/#) != nil
+  }
+
+  /// YAML のキーに続く行——空の行・字下げした行・並びの項目・コメント。
+  private func continuesKey(_ line: Int) -> Bool {
+    let bytes = utf8[starts[line]..<end(of: line)]
+    guard let first = bytes.first else { return true }
+    return first == 0x20 || first == 0x09 || first == 0x23 || bytes.starts(with: "- ".utf8)
   }
 
   private func isRule(_ mark: String, _ line: Int) -> Bool {
