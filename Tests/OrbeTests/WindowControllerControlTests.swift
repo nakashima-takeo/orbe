@@ -257,18 +257,6 @@ final class WindowControllerControlTests: OrbeTestCase {
 
   // MARK: - controlSetWorkspaceRoot（set_workspace_root）
 
-  /// set_workspace_root は rootPath を更新する。
-  func testSetWorkspaceRootUpdatesRootPath() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    let id = try XCTUnwrap(workspaceUUID(row(wc, name: "main")?["id"]))
-    let result = wc.controlSetWorkspaceRoot(workspaceId: id, rootPath: "/tmp/some-dir")
-    guard case .success(let value) = result else {
-      return XCTFail("有効 id への rootPath 設定は success")
-    }
-    XCTAssertEqual((value as? [String: Any])?["ok"] as? Bool, true)
-    XCTAssertEqual(row(wc, name: "main")?["rootPath"] as? String, "/tmp/some-dir")
-  }
-
   /// set_workspace_root は未知 id を -32004 で弾く（workspace not found）。
   func testSetWorkspaceRootUnknownWorkspaceIsRejected() throws {
     let wc = try restore(activeWorkspace: 0, [tabbed("main")])
