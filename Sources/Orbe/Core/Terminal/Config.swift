@@ -7,7 +7,8 @@ import GhosttyKit
 enum Config {
   /// テスト用に user 層の読み込み先を 1 ファイルへ差し替える（他の永続と同じ seam）。本番は nil。
   /// 非 nil のとき `ghostty_config_load_default_files` を呼ばないため、XDG（`~/.config/ghostty`）と
-  /// macOS の application support（bundle id ハードコードで env が効かない）の両脚がまとめて外れる。
+  /// macOS の application support（bundle id は ghostty のもので固定。場所は `XDG_CONFIG_HOME` や `HOME` では
+  /// 変わらない）の両脚がまとめて外れる。
   static var userFileURLOverride: URL?
 
   static func load() -> ghostty_config_t {

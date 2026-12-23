@@ -17,6 +17,10 @@ enum TestEnvironment {
   }
 
   /// テスト 1 件の間だけ変える（`nil` で外す）。戻すのは隔離ハーネス。
+  ///
+  /// libghostty が自分で読む環境変数（`XDG_CONFIG_HOME`・`SHELL` など）と、タブのシェルの土台になる環境は、これでは
+  /// 変えられない。`ghostty_init` の後に変えても libghostty には届かず、前に変えると `restore` の後も libghostty には
+  /// 残る。これらは `TestIsolation.installOnce` で決める。
   static func set(_ changes: [String: String?]) {
     if original == nil { original = _NSGetEnviron().pointee }
     replaceEnviron(applying: changes)

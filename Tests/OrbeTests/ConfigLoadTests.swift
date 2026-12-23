@@ -118,7 +118,7 @@ final class ConfigLoadTests: OrbeTestCase {
   /// `userFileURLOverride` が非 nil なら、層2 はその 1 ファイルに限定され、ghostty 自身の
   /// 既定探索（`~/.config/ghostty` と Application Support）は走らない。
   ///
-  /// 隔離ハーネスの ghostty 遮断はこの一点に全乗りしている。ここが崩れると `swift test` が
+  /// 隔離ハーネスのうち、Application Support の側の遮断はこの一点だけに依る。ここが崩れると `swift test` が
   /// 開発者の実 ghostty 設定を読み始め、テストは「手元のマシンの状態」を測るものへ変質する。
   /// 既存の後勝ちテストでは検出できない——層2 を不在にしたときに値が入らないことは
   /// 「既定探索が走らなかった」ことを意味せず、罠を置いて初めて区別がつく。
