@@ -40,14 +40,14 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(policy.approvalPolicy, .auto, "明示選択した承認ポリシーは上書きしない")
   }
 
-  /// 初回接続の失敗・中断・早期終了は未送信の初回入力を 1 回の `.bodyChanged` で入力欄へ戻し、終了・閉鎖用の
+  /// 初回接続の失敗・中断・早期終了は未送信の初回入力を 1 回の `.bodyChanged` で出どころへ戻し、終了・閉鎖用の
   /// 取消は戻さずに捨てる。接続中はドラフトの変更を受け付けない。
   func testFreshConnectOperationsRecoverUnsentFirstInputInSingleChange() {
     let body = HarnessTabBody(
       conversationId: UUID(), cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(),
       binding: .fresh(draft: HarnessDraftConfig(kind: nil)))
     defer { body.detachForClose() }
-    var recovered: [String?] = []
+    var recovered: [HarnessHumanInput?] = []
     body.onChange = { change in
       if case .bodyChanged(let input) = change { recovered.append(input) }
     }
@@ -55,14 +55,14 @@ extension HarnessStreamStateAndMappingTests {
     defer { gate.release() }
     var token: UInt64 = 0
     let begin = { (input: String) in
-      body.beginConnectTask(pendingFirstInput: input) { next in
+      body.beginConnectTask(pendingFirstInput: .composer(input)) { next in
         token = next
         return Task { _ = await gate.wait(resumeOnCancel: true) }
       }
     }
 
     begin("中断する依頼")
-    XCTAssertEqual(recovered, [nil], "接続開始は 1 回だけ通知し、入力欄へ戻すものは無い")
+    XCTAssertEqual(recovered, [nil], "接続開始は 1 回だけ通知し、戻すものは無い")
     body.updateFreshDraft { $0.select(kind: .codex, model: nil) }
     XCTAssertNil(body.draftConfig?.kind, "接続中はドラフトの変更を受け付けない")
     let agyOnly = HarnessFallbackFixtures.statuses(available: [.agy])
@@ -72,7 +72,7 @@ extension HarnessStreamStateAndMappingTests {
         environment: HarnessDraftEnvironment(adapterStatuses: agyOnly),
         config: .emptyAvailable, workspaceId: nil,
         policy: HarnessFallbackFixtures.policy(available: [.agy])))
-    XCTAssertEqual(recovered, [nil, "中断する依頼"], "中断は 1 回の通知で初回入力を戻す")
+    XCTAssertEqual(recovered, [nil, .composer("中断する依頼")], "中断は 1 回の通知で初回入力を戻す")
     XCTAssertFalse(body.isConnecting)
     XCTAssertNil(body.pendingFirstInput)
     XCTAssertEqual(body.draftConfig?.kind, .agy, "未解決の CLI は中断時に導入済みの CLI で補う")
@@ -82,18 +82,18 @@ extension HarnessStreamStateAndMappingTests {
     body.failConnectTask(
       token: token, binding: .fresh(draft: HarnessDraftConfig(kind: .agy), failure: .other("x")),
       recoverUnsentFirstInput: true)
-    XCTAssertEqual(recovered, [nil, "失敗する依頼"])
+    XCTAssertEqual(recovered, [nil, .composer("失敗する依頼")])
     XCTAssertEqual(body.connectFailure, .other("x"))
 
     recovered.removeAll()
     begin("早期終了する依頼")
     body.finishConnectTask(token: token)
-    XCTAssertEqual(recovered, [nil, "早期終了する依頼"], "接続せずに終わった初回入力も黙って消さない")
+    XCTAssertEqual(recovered, [nil, .composer("早期終了する依頼")], "接続せずに終わった初回入力も黙って消さない")
 
     recovered.removeAll()
     begin("終了で捨てる依頼")
     body.cancelResumeTask()
-    XCTAssertEqual(recovered, [nil, nil], "終了・閉鎖用の取消は入力欄へ戻さない")
+    XCTAssertEqual(recovered, [nil, nil], "終了・閉鎖用の取消は戻さない")
     XCTAssertNil(body.pendingFirstInput)
   }
 }

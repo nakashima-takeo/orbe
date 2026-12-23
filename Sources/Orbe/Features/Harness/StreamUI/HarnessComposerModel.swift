@@ -138,16 +138,14 @@ final class HarnessComposerModel {
     replaceDraftProgrammatically("", discardUndo: true)
   }
 
-  func restoreRecoveredInput(_ recovered: String) {
-    guard !recovered.isEmpty, !isComposing,
-      draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    else {
-      return
-    }
+  /// 入力欄が空かつ非変換なら文を入れて `true` を返す（書きかけは上書きしない）。
+  func restoreRecoveredInput(_ recovered: String) -> Bool {
+    guard !isComposing, !hasSubmittableText else { return false }
     historyIndex = nil
     historyEntries = []
     stashedDraft = nil
     replaceDraftProgrammatically(recovered, discardUndo: false)
+    return true
   }
 
   /// 接続の失敗・中断で戻った未送信の初回入力を、入力中の内容に関わらず入力欄へ戻す。

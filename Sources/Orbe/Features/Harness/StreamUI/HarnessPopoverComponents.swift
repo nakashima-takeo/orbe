@@ -1,17 +1,21 @@
 import SwiftUI
 
-/// カード直結ポップオーバー 4 種で共通のキー受け口（器を常設の focus 先にして ↑↓・⌘↑↓・↵・esc・⇥ を受ける）。
+/// カード直結ポップオーバーで共通のキー受け口（器を常設の focus 先にして ↑↓・⌘↑↓・↵・→・esc・⇥ を受ける）。
 /// 検索欄を持つ面では ↵ を入力欄の確定（IME 変換確定では発火しない `onSubmit`）へ委ね、←→ は欄のカーソル移動に残す。
+/// 祖先のキー受けには内側の欄より先にキーが届くため、複数行の欄で編集している間は ⇥ 以外をすべて欄へ通す。
 struct HarnessPopoverKeyCapture: ViewModifier {
   let hasField: Bool
+  let isEditing: Bool
   let onMove: (Int) -> Void
   let onJump: (Int) -> Void
   let onActivate: () -> Void
+  let onForward: (() -> Void)?
   let onEscape: () -> Void
 
   func body(content: Content) -> some View {
     content
       .onKeyPress { press in
+        guard !isEditing else { return .ignored }
         switch press.key {
         case .upArrow:
           if press.modifiers.contains(.command) { onJump(-1) } else { onMove(-1) }
@@ -19,12 +23,16 @@ struct HarnessPopoverKeyCapture: ViewModifier {
         case .downArrow:
           if press.modifiers.contains(.command) { onJump(1) } else { onMove(1) }
           return .handled
+        case .rightArrow:
+          guard let onForward else { return .ignored }
+          onForward()
+          return .handled
         default:
           return .ignored
         }
       }
       .onKeyPress(keys: [.return]) { press in
-        guard !hasField else { return .ignored }
+        guard !hasField, !isEditing else { return .ignored }
         if KeyInput(press).isRepeat { return .handled }
         onActivate()
         return .handled
@@ -33,6 +41,7 @@ struct HarnessPopoverKeyCapture: ViewModifier {
       .onKeyPress(keys: [.tab]) { _ in .handled }
       .onKeyPress(.backtab) { .handled }
       .onKeyPress(.escape) {
+        guard !isEditing else { return .ignored }
         onEscape()
         return .handled
       }
@@ -123,15 +132,17 @@ struct HarnessPopoverStatusBand: View {
 extension View {
   func harnessPopoverKeyCapture(
     hasField: Bool,
+    isEditing: Bool = false,
     onMove: @escaping (Int) -> Void,
     onJump: @escaping (Int) -> Void,
     onActivate: @escaping () -> Void,
+    onForward: (() -> Void)? = nil,
     onEscape: @escaping () -> Void
   ) -> some View {
     modifier(
       HarnessPopoverKeyCapture(
-        hasField: hasField, onMove: onMove, onJump: onJump, onActivate: onActivate,
-        onEscape: onEscape))
+        hasField: hasField, isEditing: isEditing, onMove: onMove, onJump: onJump,
+        onActivate: onActivate, onForward: onForward, onEscape: onEscape))
   }
 
   func harnessPopoverRowBackground(isSelected: Bool, isEnabled: Bool = true) -> some View {

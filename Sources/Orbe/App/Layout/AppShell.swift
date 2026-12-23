@@ -15,7 +15,7 @@ import SwiftUI
     case none, languageSelect, workspacePalette, workspaceCreate, agentPalette, worktreePalette,
       settingsPalette, onboarding, updateChanges, attentionPalette,
       closedAgentsPalette, help, tabAddMenu, harnessModelPalette, harnessApprovalPolicyPalette,
-      harnessSessionsPalette, harnessUsagePopover
+      harnessSessionsPalette, harnessUsagePopover, harnessStashPopover
 
     /// 外からの入口（メニューバーのピル・ドロップダウン・⌘⌘）が差し替えてはならない画面。言語選択・
     /// オンボーディング・更新内容は、応えるまで前面に居続ける真のモーダル。ピルやドロップダウンの
@@ -27,7 +27,7 @@ import SwiftUI
       case .none, .workspacePalette, .workspaceCreate, .agentPalette, .worktreePalette,
         .settingsPalette, .attentionPalette, .closedAgentsPalette, .help, .tabAddMenu,
         .harnessModelPalette, .harnessApprovalPolicyPalette, .harnessSessionsPalette,
-        .harnessUsagePopover:
+        .harnessUsagePopover, .harnessStashPopover:
         false
       }
     }
@@ -39,6 +39,7 @@ import SwiftUI
       case .harnessApprovalPolicyPalette: .approvalPolicy
       case .harnessSessionsPalette: .sessions
       case .harnessUsagePopover: .usage
+      case .harnessStashPopover: .stash
       default: nil
       }
     }
@@ -63,6 +64,10 @@ import SwiftUI
       if overlay != .harnessApprovalPolicyPalette { harnessApprovalPolicyPalette = nil }
       if overlay != .harnessSessionsPalette { harnessSessionsPalette = nil }
       if overlay != .harnessUsagePopover { harnessUsagePopover = nil }
+      if overlay != .harnessStashPopover, let popover = harnessStashPopover {
+        MainActor.assumeIsolated { popover.commitEditing() }
+        harnessStashPopover = nil
+      }
       if overlay.harnessPopoverKind == nil {
         harnessPopoverAnchor = nil
         harnessPopoverFallbackPlacement = .above
@@ -89,6 +94,7 @@ import SwiftUI
   var harnessApprovalPolicyPalette: HarnessApprovalPolicyPaletteModel?
   var harnessSessionsPalette: HarnessSessionsPaletteModel?
   var harnessUsagePopover: HarnessUsagePopoverModel?
+  var harnessStashPopover: HarnessStashPopoverModel?
   /// 開いているハーネスのポップオーバーのアンカー（ウィンドウ座標）。`nil` は未取得（仮置きで描く）。
   var harnessPopoverAnchor: HarnessPopoverAnchorGeometry?
   /// アンカー未取得時の仮置きの配置（提示元の画面に合わせる）。
@@ -126,6 +132,7 @@ import SwiftUI
       MainActor.assumeIsolated { harnessApprovalPolicyPalette?.focus() }
     case .harnessSessionsPalette: MainActor.assumeIsolated { harnessSessionsPalette?.focus() }
     case .harnessUsagePopover: MainActor.assumeIsolated { harnessUsagePopover?.focus() }
+    case .harnessStashPopover: MainActor.assumeIsolated { harnessStashPopover?.focus() }
     }
   }
 }
@@ -258,6 +265,12 @@ struct AppShell: View {
         harnessPopover(
           .usage, onDismiss: { popover.onDismiss?() },
           content: { HarnessUsagePopoverCard(model: popover, maxHeight: $0) })
+      }
+    case .harnessStashPopover:
+      if let popover = model.harnessStashPopover {
+        harnessPopover(
+          .stash, onDismiss: { popover.onDismiss?() },
+          content: { HarnessStashPopoverCard(model: popover, maxHeight: $0) })
       }
     }
   }
