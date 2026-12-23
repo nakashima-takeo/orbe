@@ -43,7 +43,7 @@ enum DiffRows {
 
   /// インライン——新しい側の面に、対の行は新しい側の行 1 行（型「変更」と旧番号）として置く。余りの区間は、削除行を
   /// 「古い側の行を指す差し込み」として余りの区間の新しい側の始まりの境に置き、追加の行を型「追加」で置く。文脈の区間には旧番号の
-  /// 始まりを渡す（差し込みの出どころは呼び手が添える）。区間の中の行の順は `LineCorrespondence.blocks(in:)`。畳み（`folds`）は新しい側の
+  /// 始まりを渡す（差し込みの出どころは呼び手が添える）。区間の中の行の順は `LineCorrespondence.Blocks`。畳み（`folds`）は新しい側の
   /// 行を畳む。注記（`notes`）があれば、絵の差し込みを行の下に置き、コメントできる行には印の組（まとまりの番号。同じまとまりの
   /// 削除行と新しい側の行は同じ組）を、地を替える範囲の行（並びの順で範囲の始まりから終わりまでの間の行の全部）には上書きを
   /// 付ける——新しい側の行の絵はその行の後（次の区間の削除行より上）、古い側の行の絵は、削除行ならその削除行の直後（削除行の
@@ -57,9 +57,10 @@ enum DiffRows {
     var runs: [Int: [InsertedLine]] = [:]
     var oldNext = 0
     var newNext = 0
-    for hunk in lines.hunks {
+    for blocks in lines.changes {
+      let hunk = blocks.hunk
       if hunk.newLines.lowerBound > newNext { spans.add(newNext, otherNumber: oldNext + 1) }
-      for block in lines.blocks(in: hunk) {
+      for block in blocks {
         switch block {
         case .pairs(let old, let new):
           spans.add(new.lowerBound, style: DiffStyle.modified, otherNumber: old.lowerBound + 1)

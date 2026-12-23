@@ -22,9 +22,10 @@ extension DiffRows {
     init(_ layers: LayeredCorrespondence, oldLimit: Int, newLimit: Int, stage: LayeredStage?) {
       self.layers = layers
       self.stage = stage
-      self.builder = StageGutterBuilder(selection: stage?.selection)
-      self.left = SideWriter(limit: oldLimit)
-      self.right = SideWriter(limit: newLimit)
+      self.builder = StageGutterBuilder(
+        selection: stage?.selection, hunks: layers.segments.count)
+      self.left = SideWriter(limit: oldLimit, hunks: layers.segments.count)
+      self.right = SideWriter(limit: newLimit, hunks: layers.segments.count)
     }
 
     mutating func build(folds: [DiffFolds.Fold]) -> StagedSide {
@@ -53,11 +54,11 @@ extension DiffRows {
     ) {
       if let stage {
         let valid = bucket == .staged ? stage.stagedValid : stage.unstagedValid
+        let lines = bucket == .staged ? layers.staged : layers.unstaged
         let map = StageHunkMap(
-          bucket: bucket, valid: valid, lines: bucket == .staged ? layers.staged : layers.unstaged,
-          oldDisplay: seg.head,
-          newDisplay: seg.worktree,
-          model: model)
+          bucket: bucket, valid: valid,
+          blocks: lines.blocks(in: LineHunk(old: model.old, new: model.new)),
+          display: (seg.head, seg.worktree))
         builder.appendSideDocumentHunk(map, styles: .forTwoWay(bucket), left: &left, right: &right)
         return
       }
@@ -119,9 +120,7 @@ extension DiffRows {
         return
       }
       let map = StageHunkMap(
-        bucket: .staged, valid: stage.stagedValid, lines: layers.staged,
-        oldDisplay: hunk.oldLines,
-        newDisplay: hunk.newLines)
+        bucket: .staged, valid: stage.stagedValid, blocks: layers.staged.blocks(in: hunk))
       var state = builder.beginHunk(map)
       if !state.intersects {
         appendNonIntersectingSideStagedHunk(map, rightBoundary: rightBoundary, state: &state)
@@ -229,9 +228,7 @@ extension DiffRows {
         return
       }
       let map = StageHunkMap(
-        bucket: .unstaged, valid: stage.unstagedValid, lines: layers.unstaged,
-        oldDisplay: hunk.oldLines,
-        newDisplay: hunk.newLines)
+        bucket: .unstaged, valid: stage.unstagedValid, blocks: layers.unstaged.blocks(in: hunk))
       var state = builder.beginHunk(map)
       if !state.intersects {
         appendNonIntersectingSideUnstagedHunk(map, leftBoundary: leftBoundary, state: &state)

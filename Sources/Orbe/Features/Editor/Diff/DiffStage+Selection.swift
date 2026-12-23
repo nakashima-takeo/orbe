@@ -32,7 +32,7 @@ extension DiffStage {
     }
   }
 
-  /// 同一区分の選択可能な全変更行を表示順に並べた列を返す。インラインの順は `LineCorrespondence.blocks(in:)`。
+  /// 同一区分の選択可能な全変更行を表示順に並べた列を返す。インラインの順は `LineCorrespondence.Blocks`。
   /// 並列の範囲選択・ドラッグ選択では押した面だけを対象にするため `sideFilter` で片側へ絞る。
   static func selectableRows(
     for bucket: DiffStageBucket, in layout: Layout, sideFilter: DiffLineSide? = nil
@@ -40,12 +40,12 @@ extension DiffStage {
     let lines = layout.lines(for: bucket)
     let valid = layout.valid(for: bucket)
     var rows: [DiffLineSelection.SelectableRow?] = []
-    for hunk in lines.hunks {
+    for blocks in lines.changes {
       if layout.isSide {
-        appendSideRows(of: hunk, sideFilter: sideFilter, to: &rows)
+        appendSideRows(of: blocks.hunk, sideFilter: sideFilter, to: &rows)
         continue
       }
-      for block in lines.blocks(in: hunk) {
+      for block in blocks {
         switch block {
         case .pairs(let old, let new):
           rows += zip(old, new).map { .pair(old: $0, new: $1) }

@@ -25,46 +25,36 @@ extension DiffRows {
       modified: DiffStyle.stepUnstagedModified, pad: DiffStyle.stepUnstagedPad)
   }
 
-  /// ハンク 1 つ（かその一部）の表示行範囲と版行範囲の対応。`lines` は、区分の版行番号での行の対応。
+  /// ハンク 1 つの表示行範囲と版行範囲の対応。
   struct StageHunkMap {
     let bucket: DiffStageBucket
     let valid: DiffStage.ValidLines
-    let lines: LineCorrespondence
+    /// ハンクの中の行のまとまり（版行番号）。
+    let blocks: LineCorrespondence.Blocks
     let oldDisplay: Range<Int>
     let newDisplay: Range<Int>
     let oldModel: Range<Int>
     let newModel: Range<Int>
 
+    /// `display` を省けば、表示行は版行と同じ。
     init(
-      bucket: DiffStageBucket, valid: DiffStage.ValidLines, lines: LineCorrespondence,
-      oldDisplay: Range<Int>, newDisplay: Range<Int>,
-      model: (old: Range<Int>, new: Range<Int>)? = nil
+      bucket: DiffStageBucket, valid: DiffStage.ValidLines, blocks: LineCorrespondence.Blocks,
+      display: (old: Range<Int>, new: Range<Int>)? = nil
     ) {
       self.bucket = bucket
       self.valid = valid
-      self.lines = lines
-      self.oldDisplay = oldDisplay
-      self.newDisplay = newDisplay
-      self.oldModel = model?.old ?? oldDisplay
-      self.newModel = model?.new ?? newDisplay
+      self.blocks = blocks
+      oldModel = blocks.hunk.oldLines
+      newModel = blocks.hunk.newLines
+      oldDisplay = display?.old ?? oldModel
+      newDisplay = display?.new ?? newModel
     }
 
-    /// ハンクの中の行のまとまり（版行番号）。
-    var blocks: [LineCorrespondence.Block] {
-      lines.blocks(in: LineHunk(old: oldModel, new: newModel))
-    }
+    /// 古い側の版行 `line` の表示行。
+    func oldDisplay(of line: Int) -> Int { oldDisplay.lowerBound + line - oldModel.lowerBound }
 
-    /// ハンクのうち、版行範囲 `old`・`new` の部分。
-    func part(old: Range<Int>, new: Range<Int>) -> StageHunkMap {
-      let display = { (lines: Range<Int>, model: Range<Int>, display: Range<Int>) in
-        let start = display.lowerBound + lines.lowerBound - model.lowerBound
-        return start..<(start + lines.count)
-      }
-      return StageHunkMap(
-        bucket: bucket, valid: valid, lines: lines,
-        oldDisplay: display(old, oldModel, oldDisplay),
-        newDisplay: display(new, newModel, newDisplay), model: (old, new))
-    }
+    /// 新しい側の版行 `line` の表示行。
+    func newDisplay(of line: Int) -> Int { newDisplay.lowerBound + line - newModel.lowerBound }
   }
 
   /// 1 行分のガター・番号選択属性の束。
@@ -107,8 +97,10 @@ extension DiffRows {
     let limit: Int
     private(set) var items: [LineSpan] = []
 
-    init(limit: Int) {
+    /// `hunks` は、積むハンクの数の見込み（ハンクごとに、ハンクの行と、その後の文脈の行の区間を置く）。
+    init(limit: Int, hunks: Int) {
       self.limit = limit
+      items.reserveCapacity(hunks * 2 + 1)
     }
 
     mutating func emit(
@@ -146,7 +138,7 @@ extension DiffRows {
       guard !lines.isEmpty else { return }
       if pendingBoundary != boundary { flush() }
       pendingBoundary = boundary
-      pendingLines.append(contentsOf: lines)
+      if pendingLines.isEmpty { pendingLines = lines } else { pendingLines += lines }
     }
 
     mutating func appendLine(at boundary: Int, _ line: InsertedLine) {
@@ -187,8 +179,8 @@ extension DiffRows {
     var insertions = InsertionWriter()
     var spans: SpanWriter
 
-    init(limit: Int) {
-      spans = SpanWriter(limit: limit)
+    init(limit: Int, hunks: Int) {
+      spans = SpanWriter(limit: limit, hunks: hunks)
     }
   }
 }
