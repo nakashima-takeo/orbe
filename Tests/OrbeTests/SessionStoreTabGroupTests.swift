@@ -126,9 +126,9 @@ final class SessionStoreTabGroupTests: OrbeTestCase {
     XCTAssertEqual(keys(store.current), ["a", "a", "b", "b"])
     XCTAssertTrue(activeTab(store.current) === before, "選択は同じタブのまま（index は 2 へ）")
 
-    let background = workspace(["a"], active: 0)
+    let background = workspace(["a", "b"], active: 0)
     let two = SessionStore(workspaces: [workspace(["x"]), background], activeWorkspace: 0)
-    XCTAssertEqual(two.insertTabUnselected(tab("z"), intoWorkspaceAt: 1), 1, "同キーが無ければ末尾")
+    XCTAssertEqual(two.insertTabUnselected(tab("z"), intoWorkspaceAt: 1), 2, "同キーが無ければ末尾")
     XCTAssertEqual(background.selectedTabIndex, 0, "背景 workspace の active は動かない")
   }
 }

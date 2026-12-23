@@ -144,6 +144,10 @@ final class ControlWireTests: OrbeTestCase {
 
     XCTAssertEqual(errorCode(response), -32700, "壊れた JSON は -32700。黙って捨てるとクライアントがハングする")
     XCTAssertTrue(response?["id"] is NSNull, "読めない行から id は取れないので null")
+
+    // 構文は JSON だが、文字列が UTF-8 として読めない。
+    wire.sendRaw(Data([0x7B, 0x22, 0x61, 0x22, 0x3A, 0x22, 0xFF, 0xFE, 0x22, 0x7D, 0x0A]))
+    XCTAssertEqual(errorCode(wire.nextResponse()), -32700, "不正 UTF-8 は -32700")
   }
 
   /// 最上位スカラは -32700。`JSONSerialization` は `.fragmentsAllowed` 無しで最上位スカラを

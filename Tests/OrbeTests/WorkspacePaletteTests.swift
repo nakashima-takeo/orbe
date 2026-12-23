@@ -122,28 +122,28 @@ final class WorkspacePaletteTests: OrbeTestCase {
     XCTAssertEqual(renamed?.1, "api", "改名は現名プリフィルで確定")
   }
 
-  /// 削除後、一覧のハイライト（render.selected）は最上段固定ではなくアクティブ workspace の行を指す。
+  /// 削除後、一覧のハイライト（render.selected）はアクティブ workspace の行を指す。
   /// onClose は host の closeWorkspace→reloadPalette→setItems を模し、削除済みを除き新アクティブ反映済みの
-  /// items を再投入する。アクティブが起源(row 0)でない配置で、選択が row 0 に固定されないことを固定する。
+  /// items を再投入する。アクティブ B 自身を消して D(row2) へ移る配置なので、最上段（row 0）に固定する実装も、
+  /// 削除前のアクティブの行（row 1）を残す実装も落ちる。
   func testCloseHighlightsActiveWorkspaceRowNotTop() {
     let p = palette()
-    // 表示順 [origin(row0), B(row1・アクティブ), C(row2)]。C を削除する。
-    p.setItems(items([("origin", false), ("B", true), ("C", false)]))
+    // 表示順 [origin(row0), B(row1・アクティブ), C(row2), D(row3)]。B を削除する。
+    p.setItems(items([("origin", false), ("B", true), ("C", false), ("D", false)]))
     var closed: Int?
     p.onClose = { idx in
       closed = idx
-      // 削除後の再読込を模す：C を除き、アクティブ B(row1) 反映済みで再投入。
-      p.setItems(self.items([("origin", false), ("B", true)]))
+      // 削除後の再読込を模す：B を除き、新アクティブ D(row2) 反映済みで再投入。
+      p.setItems(self.items([("origin", false), ("C", false), ("D", true)]))
     }
     send(p, down)  // B(row1)
-    send(p, down)  // C(row2)
-    send(p, right)  // C の詳細メニューへ（[改名, ディレクトリ, 削除]）
+    send(p, right)  // B の詳細メニューへ（[改名, ディレクトリ, 削除]）
     key(p, kDown)  // ディレクトリ
     key(p, kDown)  // 削除
     key(p, kReturn)  // 削除実行
-    XCTAssertEqual(closed, 2, "潜った先(C・index 2)の close")
-    XCTAssertEqual(p.render.selected, 1, "削除後ハイライトはアクティブ B の行(row1)。最上段固定ではない")
-    XCTAssertEqual(p.render.rows[p.render.selected].label, "B", "選択行はアクティブ workspace")
+    XCTAssertEqual(closed, 1, "潜った先(B・index 1)の close")
+    XCTAssertEqual(p.render.selected, 2, "削除後ハイライトは新アクティブ D の行(row2)")
+    XCTAssertEqual(p.render.rows[p.render.selected].label, "D", "選択行はアクティブ workspace")
   }
 
   /// 詳細メニューの「ディレクトリ」は現ディレクトリをプリフィルし、Enter で確定すると onSetDir を発火する。
@@ -241,7 +241,7 @@ final class WorkspacePaletteTests: OrbeTestCase {
   }
 }
 
-// MARK: - 削除後ハイライト（アクティブ WS 自身の削除）
+// MARK: - アクティブ workspace の行への選択
 
 extension WorkspacePaletteTests {
 

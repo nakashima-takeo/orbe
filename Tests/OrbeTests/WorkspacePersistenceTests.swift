@@ -11,7 +11,7 @@ final class WorkspacePersistenceTests: OrbeTestCase {
   /// テストの復元では resume を起こさない（agent 付きタブの検証のみ）。
   private let noResume: WorkspaceTab.ResumeSpawn = { _ in nil }
 
-  // MARK: - 実ファイルへの save → load 往復（条件1+3: ディスク経由で全項目が保たれる）
+  // MARK: - 実ファイルへの save → load 往復
 
   func testSaveThenLoadFileRoundTrip() throws {
     let tmp = try workspacesFile()
