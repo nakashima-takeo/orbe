@@ -13,14 +13,19 @@ final class JobScheduleTests: XCTestCase {
     let wednesday = try XCTUnwrap(CivilDate(year: 2026, month: 6, day: 17))
     calendar.overrides = [wednesday: .closed]
 
-    XCTAssertEqual(
-      try Fixture.starts(
-        .businessDays(.every, at: [TimeOfDay("02:00")]), after: "2026-06-15 00:00",
-        through: "2026-06-23 23:59", calendar: calendar),
-      [
-        "2026-06-16 02:00", "2026-06-17 02:00", "2026-06-19 02:00", "2026-06-20 02:00",
-        "2026-06-23 02:00",
-      ])
+    let rules: [JobSchedule.Rule] = [
+      .businessDays(.every, at: [TimeOfDay("02:00"), TimeOfDay("14:00")]),
+      .interval(minutes: 12 * 60, from: Fixture.date("2026-06-15 02:00"), onClosedDay: .skip),
+    ]
+    for rule in rules {
+      XCTAssertEqual(
+        try Fixture.starts(
+          rule, after: "2026-06-15 00:00", through: "2026-06-21 23:59", calendar: calendar),
+        [
+          "2026-06-15 14:00", "2026-06-16 02:00", "2026-06-16 14:00", "2026-06-17 02:00",
+          "2026-06-18 14:00", "2026-06-19 02:00", "2026-06-19 14:00", "2026-06-20 02:00",
+        ], "\(rule)")
+    }
   }
 
   /// 毎月の規則は暦の 1 日に起動し、営業日かどうかだけを前日の運用日で判定する（6 月 1 日は月曜で、前日は休業日）。
