@@ -29,7 +29,21 @@ extension EditorPaneView {
 
   func wireTree() {
     tree.onCreated = { [weak self] url in self?.open(url, as: .pinned) }
+    tree.onRename = { [weak self] move in self?.group?.onRename?(move) ?? false }
     tree.onInputEnded = { [weak self] in self?.inlineInputDidEnd() }
+  }
+
+  /// 改名が済んだ（文書は新しい場所に在る）。ツリーと検索結果のパスを移す。
+  func pathsDidMove(_ move: PathMove) {
+    guard let move = move.relative(to: tree.root) else { return }
+    tree.pathsDidMove(move)
+    projectSearch.pathsDidMove(move)
+  }
+
+  /// `url` の項目がゴミ箱へ移った。
+  func pathDidDisappear(_ url: URL) {
+    guard let path = tree.relativePath(ofAbsolute: url.path) else { return }
+    tree.pathDidDisappear(path)
   }
 
   /// フォーカスの場所——左の列の一覧か、本体。
@@ -225,22 +239,43 @@ extension EditorPaneView {
     tree.beginNew(isDirectory: isDirectory, in: directory)
   }
 
-  /// 入力欄が焦点を失った（エクスプローラーの中の入力のどれにも焦点が無くなった）。別の view（端末・テキスト面・面自身）へ
-  /// 移ったなら取り消し＝入力の終わり。窓へ落ちたなら人の操作ではない（容器が行を捨てた）ので、入力は生かしたまま焦点を面が
-  /// 預かる——行が戻れば入力欄が取り直し、預かっている間に面が焦点を外へ明け渡せば `resignFirstResponder` から同じ判定を通る。
-  /// 判定は、エクスプローラーの入力のフォーカスの値で決める（入力欄が取り直していれば取り消さない）。
+  /// `path`（根からの相対）の名前を変える行内入力を出す。拒否と焦点の扱いは `beginNew` と同じ。
+  func beginRename(_ path: String, isDirectory: Bool) {
+    guard tree.canRead(FileTree.parent(of: path)) else { return NSSound.beep() }
+    window?.makeFirstResponder(self)
+    tree.beginRename(path, isDirectory: isDirectory)
+  }
+
+  /// 行内入力が焦点を失った（入力欄が手放したか、預かっていた面が明け渡した）。行き先はまだ決まっていないので、次のターンに
+  /// 判定する（`settleInlineInputFocus`）。判定は、続けて動いても最後の居場所で 1 度だけ行う——知らせごとに判定すると、
+  /// 1 つ目で面が預かった焦点を、2 つ目が「面自身へ移った」と取り違えて入力を取り消す。
   func inlineInputLostFocus(generation: Int) {
-    guard let window else { return }
+    let isScheduled = inlineInputFocusCheck != nil
+    inlineInputFocusCheck = generation
+    guard !isScheduled else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, let generation = inlineInputFocusCheck else { return }
+      inlineInputFocusCheck = nil
+      settleInlineInputFocus(generation: generation)
+    }
+  }
+
+  /// 失った焦点の行き先で、行内入力の扱いを決める。別の view（端末・テキスト面・面自身）へ移ったなら取り消し＝入力の終わり。
+  /// 窓へ落ちたなら人の操作ではない（容器が行を捨てた）ので、入力は生かしたまま焦点を面が預かる——行が戻れば入力欄が取り直し、
+  /// 預かっている間に面が焦点を外へ明け渡せば、`resignFirstResponder` から同じ判定を通る。入力欄が取り直していれば
+  /// （エクスプローラーのフォーカスの値で見る）取り消さない。
+  private func settleInlineInputFocus(generation: Int) {
+    guard let window, tree.input?.generation == generation else { return }
     if window.firstResponder === window {
       window.makeFirstResponder(self)
       return
     }
     guard tree.explorerFocus != .input(generation: generation) else { return }
-    tree.cancelNew(generation)
+    tree.cancelInput(generation)
   }
 
-  /// 行内入力が終わった（状態が落ちた。Enter・Esc・取り消し・すべて折りたたむ・作成先を畳む・
-  /// 左の列を閉じる・cd）。
+  /// 行内入力が終わった（状態が落ちた。Enter・Esc・取り消し・すべて折りたたむ・入力行を置くフォルダを畳む・
+  /// 左の列を閉じる・cd・名前を変える行が無くなった）。
   func inlineInputDidEnd() {
     // 入力の途中で絞り込みの欄を押して終わったなら、焦点は欄に残す。
     guard tree.explorerFocus != .filter else { return }

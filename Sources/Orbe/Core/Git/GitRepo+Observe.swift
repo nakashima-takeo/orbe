@@ -28,17 +28,27 @@ extension GitRepo {
     "--renames", "--untracked-files=all", "--ignore-submodules=none",
   ]
 
+  /// ディスクの綴りと git の綴りの突き合わせの規則（`core.ignorecase`）。読めなければ綴りの一致だけを見る。
+  func readPathSpelling(completion: @escaping (GitPathSpelling) -> Void) {
+    let arguments = ["config", "--type=bool", "--default=false", "core.ignorecase"]
+    runner.run(arguments, cwd: root) { output in
+      let value = output.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+      completion(GitPathSpelling(ignoresCase: output.isSuccess && value == "true"))
+    }
+  }
+
   /// worktree の status を `previous` と比べて返す（nil と比べれば、成功は必ず `changed`）。未追跡が多いと出力も値も
   /// 大きい（2 万件で約 0.4MB・2 万エントリ）ので、解析と比較は裏のスレッドで済ませ、main には変わったかと新しい値だけを
   /// 渡す。同じだったときの新しい値も裏で捨てる。
   func status(
-    comparedTo previous: GitStatus?, completion: @escaping (GitStatusRead) -> Void
+    comparedTo previous: GitStatus?, spelling: GitPathSpelling,
+    completion: @escaping (GitStatusRead) -> Void
   ) {
     runner.run(
       Self.statusArguments, cwd: root,
       transform: { output -> GitStatusRead in
         guard output.isSuccess else { return .failed }
-        let status = GitStatus.parse(output.stdout)
+        let status = GitStatus.parse(output.stdout, spelling: spelling)
         return status == previous ? .unchanged : .changed(status)
       }, completion: completion)
   }
@@ -55,15 +65,30 @@ extension GitRepo {
   /// パスはファイル名そのもの（ユーザーのデータ）なので pathspec として解釈させない——`:` 始まりは magic、
   /// `*` `[` は glob で、`:(` 始まりは fatal になって根の全 baseline が凍る。`:(literal)` を前置し、
   /// これを無効化する環境変数は `GitRunner` が落とす。
+  ///
+  /// 大文字と小文字を区別しない規則では、git にも区別せずに探させ、返った行を規則で突き合わせる。返す表の鍵は、いつも
+  /// `relativePaths` の綴り。
   func indexEntries(
-    relativePaths: [String], completion: @escaping ([String: GitVersionEntry]?) -> Void
+    relativePaths: [String], spelling: GitPathSpelling,
+    completion: @escaping ([String: GitVersionEntry]?) -> Void
   ) {
     guard !relativePaths.isEmpty else {
       completion([:])
       return
     }
+    let settle = { (entries: [String: GitVersionEntry]) in
+      let folded = spelling.folded(entries.keys)
+      var found: [String: GitVersionEntry] = [:]
+      for path in relativePaths {
+        found[path] = spelling.gitPath(of: path, in: entries, folded: folded).flatMap {
+          entries[$0]
+        }
+      }
+      completion(found)
+    }
+    let magic = spelling.ignoresCase ? ":(icase,literal)" : ":(literal)"
     runner.run(
-      ["ls-files", "-s", "-z", "--"] + relativePaths.map { ":(literal)" + $0 }, cwd: root
+      ["ls-files", "-s", "-z", "--"] + relativePaths.map { magic + $0 }, cwd: root
     ) { [runner, root] output in
       guard output.isSuccess else {
         completion(nil)
@@ -71,7 +96,7 @@ extension GitRepo {
       }
       var (entries, emptyBlobPaths) = Self.parseIndexEntries(output.stdout)
       guard !emptyBlobPaths.isEmpty else {
-        completion(entries)
+        settle(entries)
         return
       }
       runner.run(
@@ -89,7 +114,7 @@ extension GitRepo {
           else { continue }
           entries[path] = .intentToAdd(oid)
         }
-        completion(entries)
+        settle(entries)
       }
     }
   }
@@ -138,8 +163,9 @@ extension GitRepo {
   /// コミット。無いもの・ディレクトリは含まない）。空の問い合わせは git を起こさない。git が失敗したら（手元に無いコミットを
   /// 含む）nil。種類はツリーの項目の型で読む——gitlink は git の版を問わず `commit` と答える。
   ///
-  /// パスは `indexEntries` と同じく `:(literal)` を前置した pathspec で argv に渡す——macOS の git は argv のパスを
-  /// `core.precomposeunicode` で NFC に揃えて照合するので、ディスク上の NFD の綴りでも index と同じく引ける。
+  /// パスは `indexEntries` と同じ理由で `:(literal)` を前置した pathspec で argv に渡す（大文字と小文字は常に区別する）——
+  /// macOS の git は argv のパスを `core.precomposeunicode` で NFC に揃えて照合するので、ディスク上の NFD の綴りでも index と
+  /// 同じく引ける。
   func treeEntries(
     at commit: String, relativePaths: [String],
     completion: @escaping ([String: GitVersionEntry]?) -> Void

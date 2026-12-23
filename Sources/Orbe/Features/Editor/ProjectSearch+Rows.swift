@@ -45,6 +45,14 @@ extension ProjectSearch {
       case .file(let path), .match(let path, _), .gap(let path, _): path
       }
     }
+
+    func moved(to path: String) -> Anchor {
+      switch self {
+      case .file: .file(path)
+      case .match(_, let position): .match(path, position)
+      case .gap(_, let position): .gap(path, position)
+      }
+    }
   }
 
   /// 平らな行を数え直す（まとまりの見出しの位置の表と行の数）。

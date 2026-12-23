@@ -58,8 +58,10 @@ final class EditorPaneView: NSView {
   var lastReadyBounds: PullRequestReadyBounds?
   /// 変更タブの一覧が裏にある間に区分の中身が変わり、次に本体へ載せるときに同期が要る一覧。
   weak var changesListPendingSync: EditorDiffList?
+  /// 行内入力が焦点を失った後の判定を待っている、その入力の世代（待っていなければ nil）。
+  var inlineInputFocusCheck: Int?
   /// ツリーで最後に選択表示した Files の今の文書（替わったときだけツリーを追従させる）。
-  private var revealedDocument: URL?
+  private weak var revealedDocument: EditorDocument?
   /// 見ている（本体に出ていて、面が見えている）差分の並び。
   var watchedDiffList: EditorDiffList?
   /// 開いた diff や一覧の行が左の列の一覧にまだ無い間の、その行き先（行ができたら選択表示する。`expands` ならコミットの行を
@@ -288,10 +290,10 @@ final class EditorPaneView: NSView {
     show(group.editor.body)
     refreshFace()
     diffList?.refreshHeaders()
-    let active = group.editor.activeURL
-    if active != revealedDocument {
+    let active = group.editor.activeDocument
+    if active !== revealedDocument {
       revealedDocument = active
-      if let active { tree.reveal(active) }
+      if let active { tree.reveal(active.url) }
     }
     syncPullRequestDiffPath()
     syncCommitTrees()
@@ -309,7 +311,7 @@ final class EditorPaneView: NSView {
     guard root != tree.root else { return }
     confirm.close(.itemGone)
     popup.close(.itemGone)
-    tree.cancelNew()
+    tree.cancelInput()
     // エクスプローラーは同じ欄のまま作り直したツリーへ替わり、欄の焦点を新しいツリーへ写さないので、作り直す前に焦点を面の
     // 行き先へ移す。
     if tree.explorerFocus == .filter { reclaimSidebarFocus() }

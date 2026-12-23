@@ -189,8 +189,8 @@ final class RootFilesTests: OrbeTestCase {
     let gitDir = repo.root + "/.git"
     XCTAssertTrue(
       recorder.changes.allSatisfy { change in
-        guard case .paths(let paths) = change else { return true }
-        return paths.allSatisfy { $0 != gitDir && !$0.hasPrefix(gitDir + "/") }
+        guard case .paths(let changed) = change else { return true }
+        return changed.paths.allSatisfy { $0 != gitDir && !$0.hasPrefix(gitDir + "/") }
       }, "根の監視は .git の中をパス集合に載せない: \(recorder.changes)")
 
     try repo.write("dir/inner.txt", "i\n")

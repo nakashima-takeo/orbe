@@ -32,6 +32,8 @@ final class FileTreeFilter {
     let paths: [String]
     let names: [[UInt8]]
     let isTruncated: Bool
+    /// `paths` の綴り（git の綴り）とディスクの綴りの突き合わせの規則。
+    let spelling: GitPathSpelling
   }
 
   /// 合ったファイルとして出す上限。
@@ -146,10 +148,11 @@ final class FileTreeFilter {
     }
     isListing = true
     let generation = listGeneration
+    let spelling = files.spelling
     files.listFilterPaths { [weak self, weak files] list in
       guard let self else { return }
       isListing = false
-      if generation == listGeneration { take(list, generation: generation) }
+      if generation == listGeneration { take(list, spelling: spelling, generation: generation) }
       if listAgain, let files {
         listAgain = false
         relist(files)
@@ -159,12 +162,13 @@ final class FileTreeFilter {
 
   /// 世代 `generation` の取得の結果を受け取る。一覧ならインデックスを裏で作り、作り終えたときも一覧が捨てられていなければ
   /// 差し替える。
-  private func take(_ list: RootFiles.PathList, generation: Int) {
+  private func take(_ list: RootFiles.PathList, spelling: GitPathSpelling, generation: Int) {
     switch list {
     case .listed(let paths, let isTruncated):
       let root = self.root
       queue.async {
-        let index = Self.index(root: root, paths: paths, isTruncated: isTruncated)
+        let index = Self.index(
+          root: root, paths: paths, isTruncated: isTruncated, spelling: spelling)
         DispatchQueue.main.async { [weak self] in
           guard let self, generation == listGeneration else { return }
           adopt(index)
@@ -224,15 +228,18 @@ final class FileTreeFilter {
   }
 
   /// 照合のインデックスを作る（名前を正規化して小文字にそろえる。裏で 1 度だけ）。
-  nonisolated static func index(root: URL, paths: [String], isTruncated: Bool) -> Index {
+  nonisolated static func index(
+    root: URL, paths: [String], isTruncated: Bool, spelling: GitPathSpelling = .exact
+  ) -> Index {
     let names = paths.map { path in
       let name = path.split(separator: "/").last.map(String.init) ?? path
       return Array(fold(name).utf8)
     }
-    return Index(root: root, paths: paths, names: names, isTruncated: isTruncated)
+    return Index(
+      root: root, paths: paths, names: names, isTruncated: isTruncated, spelling: spelling)
   }
 
-  /// 名前に字を含むパスを一覧の順に上限まで集め、フォルダの木を作る（裏で呼ぶ）。
+  /// 名前に字を含むパスを一覧の順に上限まで集め、フォルダの木をディスクの綴りで作る（裏で呼ぶ）。
   nonisolated static func result(of index: Index, text: String) -> Result {
     let query = Array(fold(text).utf8)
     var matched: [String] = []
@@ -244,23 +251,16 @@ final class FileTreeFilter {
       }
       matched.append(index.paths[offset])
     }
-    var files: [String: [String]] = [:]
-    var folders: [String: Set<String>] = [:]
-    for path in matched {
-      var parent = ""
-      let components = path.split(separator: "/").map(String.init)
-      for component in components.dropLast() {
-        folders[parent, default: []].insert(component)
-        parent = parent.isEmpty ? component : parent + "/" + component
-      }
-      files[parent, default: []].append(components.last ?? path)
-    }
+    var tree = ResultTree(root: index.root.path, spelling: index.spelling)
+    for path in matched { tree.add(path) }
     var children: [String: [RootFiles.Entry]] = [:]
     var onlyChild: [String: String] = [:]
-    for folder in Set(files.keys).union(folders.keys) {
+    for folder in Set(tree.files.keys).union(tree.folders.keys) {
       let base = folder.isEmpty ? index.root : index.root.appendingPathComponent(folder)
-      let subfolders = (folders[folder] ?? []).sorted(by: FileNameOrder.precedes)
-      let names = (files[folder] ?? []).sorted(by: FileNameOrder.precedes)
+      let subfolders = (tree.folders[folder] ?? []).sorted(by: FileNameOrder.precedes)
+      // git の綴りでは別々の項目が、ディスクでは同じ 1 つを指すことがある。並べると隣り合うので、1 つにまとめる。
+      let names = (tree.files[folder] ?? []).sorted(by: FileNameOrder.precedes)
+        .reduce(into: [String]()) { if $0.last != $1 { $0.append($1) } }
       children[folder] =
         subfolders.map {
           RootFiles.Entry(
@@ -292,5 +292,58 @@ final class FileTreeFilter {
       start += 1
     }
     return false
+  }
+}
+
+/// 結果 1 回分の、フォルダごとの中身。git の綴りのパスを受け取り、ディスクの綴りで持つ。
+private struct ResultTree {
+  /// フォルダ（根からの相対。根は空）の直下の、ファイルとフォルダの名前。
+  private(set) var files: [String: [String]] = [:]
+  private(set) var folders: [String: Set<String>] = [:]
+  private let root: String
+  private let spelling: GitPathSpelling
+  /// git の綴りのフォルダ → ディスクの綴りのフォルダ。
+  private var placed = ["": ""]
+  /// 読んだフォルダの、ディスクにある名前。
+  private var listed: [String: Set<String>] = [:]
+
+  init(root: String, spelling: GitPathSpelling) {
+    self.root = root
+    self.spelling = spelling
+  }
+
+  mutating func add(_ path: String) {
+    let folder = place(FileTree.parent(of: path))
+    files[folder, default: []].append(diskName(of: FileTree.name(of: path), in: folder))
+  }
+
+  /// `folder` とその祖先を木に入れ、ディスクの綴りを返す。
+  private mutating func place(_ folder: String) -> String {
+    if let known = placed[folder] { return known }
+    let parent = place(FileTree.parent(of: folder))
+    let name = diskName(of: FileTree.name(of: folder), in: parent)
+    folders[parent, default: []].insert(name)
+    let path = FileTree.join(parent, name)
+    placed[folder] = path
+    return path
+  }
+
+  /// `folder`（ディスクの綴り）の項目 `name` の、ディスクの綴り（見つからなければそのまま）。
+  private mutating func diskName(of name: String, in folder: String) -> String {
+    guard spelling.ignoresCase else { return name }
+    let names = listed[folder] ?? read(folder)
+    if names.contains(name) { return name }
+    let key = spelling.key(name)
+    return names.first { spelling.key($0) == key } ?? name
+  }
+
+  private mutating func read(_ folder: String) -> Set<String> {
+    var names = Set<String>()
+    RootFiles.forEachChild(of: FileTree.join(root, folder)) { name, _ in
+      names.insert(name)
+      return true
+    }
+    listed[folder] = names
+    return names
   }
 }

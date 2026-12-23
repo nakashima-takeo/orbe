@@ -19,4 +19,23 @@ extension EditorDocument {
     else { throw EditorDocumentError.notUTF8(url) }
     return Contents(text: text, digest: SHA256.hash(data: data), hasBOM: hasBOM)
   }
+
+  /// `data` をファイルへ書く。無くなった途中のフォルダは、持ち主が許せば（`mayRecreateFolders`）作り直す。
+  func write(_ data: Data) throws {
+    if mayRecreateFolders() {
+      try FileManager.default.createDirectory(
+        at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    }
+    try data.write(to: url, options: .atomic)
+  }
+
+  /// `surface` は、まだ文書と結ばれていない面。ロープは読んだ内容から組み、面は結ばれたときに写しを引く。構文の裏の仕事はここで起き、
+  /// 全体の解析と先頭の画面ぶんの役割を作り始める（待たない）。
+  public convenience init(
+    url: URL, contents: Contents, surface: any TextSurface, registry: LanguageRegistry
+  ) {
+    self.init(
+      url: url, contents: contents, surface: surface, registry: registry,
+      quietDelay: SyntaxWorker.quietDelay)
+  }
 }

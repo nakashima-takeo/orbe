@@ -24,8 +24,8 @@ final class FileTreeTests: OrbeTestCase {
 
   /// 名前を打って Enter。
   private func commit(_ tree: FileTree, _ name: String) -> Bool {
-    tree.setNewName(name)
-    return tree.commitNew()
+    tree.setInputName(name)
+    return tree.commitInput()
   }
 
   /// 行の名前（深さぶんの字下げと、連なりの名前の前の段を付けた形）。
@@ -166,15 +166,15 @@ final class FileTreeTests: OrbeTestCase {
     tree.toggle("src")
     tree.toggle("src/sub")
     tree.beginNew(isDirectory: false, in: tree.selectedDirectory)
-    XCTAssertEqual(tree.newEntry?.directory, "src/sub")
+    XCTAssertEqual(tree.input?.directory, "src/sub")
 
     tree.toggle("docs")
     tree.toggle("docs")
-    XCTAssertNotNil(tree.newEntry, "無関係のディレクトリを畳んでも残る")
+    XCTAssertNotNil(tree.input, "無関係のディレクトリを畳んでも残る")
     XCTAssertEqual(ended, 0)
 
     tree.toggle("src")
-    XCTAssertNil(tree.newEntry, "祖先を畳めば終わる")
+    XCTAssertNil(tree.input, "祖先を畳めば終わる")
     XCTAssertEqual(ended, 1, "終わりは 1 回")
   }
 
@@ -188,7 +188,7 @@ final class FileTreeTests: OrbeTestCase {
     XCTAssertNil(tree.entries["src"], "前提: 親の一覧は無い")
 
     tree.beginNew(isDirectory: true, in: tree.selectedDirectory)
-    XCTAssertEqual(tree.newEntry?.directory, "src/sub", "選択したディレクトリに挿す（その親ではない）")
+    XCTAssertEqual(tree.input?.directory, "src/sub", "選択したディレクトリに挿す（その親ではない）")
     XCTAssertEqual(tree.expanded, ["src", "src/sub"], "挿し先まで開き直す")
   }
 
@@ -200,52 +200,45 @@ final class FileTreeTests: OrbeTestCase {
     tree.reveal(repo.url("src/main.swift"))
 
     tree.beginNew(isDirectory: false, in: tree.selectedDirectory)
-    XCTAssertEqual(tree.newEntry?.directory, "src", "ファイルの選択はその親へ")
-    XCTAssertEqual(tree.newEntry?.isDirectory, false)
+    XCTAssertEqual(tree.input?.directory, "src", "ファイルの選択はその親へ")
+    XCTAssertEqual(tree.input?.isDirectory, false)
     XCTAssertEqual(tree.rows.first(where: \.isInput)?.depth, 1, "入力行は親の子の先頭")
     XCTAssertEqual(tree.rows.firstIndex(where: \.isInput), 2, "docs・src の次")
 
     XCTAssertFalse(commit(tree, "main.swift"), "既に在れば入力に留まる")
-    XCTAssertEqual(tree.newEntry?.name, "main.swift", "弾かれても打ちかけは残る")
+    XCTAssertEqual(tree.input?.name, "main.swift", "弾かれても打ちかけは残る")
     XCTAssertFalse(commit(tree, " "), "空は無効")
     XCTAssertFalse(commit(tree, "nested/x.swift"), "`/` 入りは無効（中間ディレクトリは作らない）")
     XCTAssertFalse(FileManager.default.fileExists(atPath: repo.root + "/src/nested"))
-    XCTAssertNotNil(tree.newEntry)
+    XCTAssertNotNil(tree.input)
 
     XCTAssertTrue(commit(tree, "fresh.swift"))
-    XCTAssertNil(tree.newEntry)
+    XCTAssertNil(tree.input)
     XCTAssertTrue(FileManager.default.fileExists(atPath: repo.root + "/src/fresh.swift"))
     XCTAssertEqual(created, [repo.url("src/fresh.swift")], "ファイルは開く")
     XCTAssertTrue(tree.rows.contains { $0.id == "src/fresh.swift" }, "作った直後に親を取り直す")
 
     tree.toggle("docs")
     tree.beginNew(isDirectory: true, in: tree.selectedDirectory)
-    XCTAssertEqual(tree.newEntry?.directory, "docs", "ディレクトリの選択はそこへ")
-    XCTAssertEqual(tree.newEntry?.isDirectory, true)
+    XCTAssertEqual(tree.input?.directory, "docs", "ディレクトリの選択はそこへ")
+    XCTAssertEqual(tree.input?.isDirectory, true)
     XCTAssertTrue(commit(tree, "guides"))
     XCTAssertTrue(
       tree.rows.contains { $0.id == "docs/guides" && $0.kind == .directory(isExpanded: false) })
     XCTAssertEqual(created.count, 1, "フォルダは開かない")
 
     tree.beginNew(isDirectory: false, in: tree.selectedDirectory)
-    let first = try XCTUnwrap(tree.newEntry)
+    let first = try XCTUnwrap(tree.input)
     tree.beginNew(isDirectory: true, in: tree.selectedDirectory)
-    let second = try XCTUnwrap(tree.newEntry)
+    let second = try XCTUnwrap(tree.input)
     XCTAssertNotEqual(first.generation, second.generation, "出すたびに世代が進む（行の同一性が変わる）")
     XCTAssertNotEqual(
       FileTree.inputRowID(first), FileTree.inputRowID(second), "同じ挿し先でも別の行")
     XCTAssertEqual(tree.rows.filter(\.isInput).count, 1, "入力行は 1 つだけ")
-    tree.cancelNew(first.generation)
-    XCTAssertNotNil(tree.newEntry, "古い世代の取り消しは今の入力に触れない")
-    tree.cancelNew(second.generation)
-    XCTAssertNil(tree.newEntry)
-  }
-}
-
-extension FileTree.Row {
-  var isInput: Bool {
-    if case .input = kind { return true }
-    return false
+    tree.cancelInput(first.generation)
+    XCTAssertNotNil(tree.input, "古い世代の取り消しは今の入力に触れない")
+    tree.cancelInput(second.generation)
+    XCTAssertNil(tree.input)
   }
 }
 

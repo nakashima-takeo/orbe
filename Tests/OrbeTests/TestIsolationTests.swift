@@ -64,7 +64,7 @@ final class TestIsolationTests: OrbeTestCase {
       AgentPluginInstaller.stablePluginDirOverride, BundledResources.root,
       CustomSoundStore.directoryURLOverride,
       HomeFolder.urlOverride, AgentSessionLog.fileURLOverride, Config.userFileURLOverride,
-      GitRepo.trashDirectoryOverride,
+      Trash.directoryOverride,
     ] {
       let url = try XCTUnwrap(url, "per-test の override が張られていない")
       XCTAssertEqual(url.deletingLastPathComponent().path, dir.path)

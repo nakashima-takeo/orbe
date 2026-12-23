@@ -124,7 +124,8 @@ extension RootFiles {
       { [weak self] repo, handle, done in
         repo.discardPartial(request, handle: handle) { failure in
           if failure == nil, let self {
-            self.notify { $0.rootFiles(self, filesDidChange: .paths([fullPath])) }
+            let changed = ChangedPaths([fullPath], spelling: self.spelling)
+            self.notify { $0.rootFiles(self, filesDidChange: .paths(changed)) }
           }
           done(failure)
         }

@@ -5,8 +5,8 @@ import XCTest
 @testable import Orbe
 
 /// 骨込みのエディター面の flow（fixture は gallery と同じ `EditorShellFixtures`。状態は本物の操作が生む）。
-/// design-system §5 の Editor bar / Explorer が名指しする状態——左の列を閉じた姿（本体が全幅）・行内の新規入力（続けて
-/// 押しても 1 行）・文書 0 の骨込み空状態——と、右クリックのメニューの対象の枠（行と、連なりの段）、左の列の境にポインタを
+/// design-system §5 の Editor bar / Explorer が名指しする状態——左の列を閉じた姿（本体が全幅）・行内入力（新規作成は続けて
+/// 押しても 1 行、改名は拡張子を除いて選ばれる）・文書 0 の骨込み空状態——と、右クリックのメニューの対象の枠（行と、連なりの段）、左の列の境にポインタを
 /// 載せて境を強調した姿、狭い面の切り詰め中のドラッグ、深い行の可視位置への送りを撮る。
 extension DesignFlowSnapshotTests {
   private func editorScene() throws -> EditorShellFixtures.Scene {
@@ -52,8 +52,13 @@ extension DesignFlowSnapshotTests {
         ("new_folder_input", { pane.shell.createDirectory() }),  // 続けて押す → 入力行は 1 つだけ
         (
           "input_cancelled",
-          { if let entry = pane.tree.newEntry { pane.tree.cancelNew(entry.generation) } }
+          { pane.tree.cancelInput() }
         ),
+        (
+          "rename_input",
+          { pane.beginRename("README.md", isDirectory: false) }  // git の状態の字は右端に残る
+        ),
+        ("rename_cancelled", { pane.tree.cancelInput() }),
         (
           "empty",
           { for document in group.editor.documents { group.editor.close(document) } }

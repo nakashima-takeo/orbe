@@ -16,5 +16,7 @@ extension L10n {
     .editorMenuCloseOthers: ("ほかのファイルを閉じる", "Close Other Files"),
     .editorMenuCloseAll: ("すべてのファイルを閉じる", "Close All Files"),
     .editorMenuCopyMatchedLine: ("一致した行をコピー", "Copy Matching Line"),
+    .editorMenuRename: ("名前を変更", "Rename"),
+    .editorMenuMoveToTrash: ("ゴミ箱に入れる", "Move to Trash"),
   ]
 }

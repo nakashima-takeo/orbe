@@ -61,6 +61,20 @@ final class ProjectSearchResultsTests: XCTestCase {
     XCTAssertEqual(together.files.map(\.path), ["a", "b", "e", "f", "g"])
   }
 
+  /// ファイルが移れば、まとまりは一致を保って新しいパスの位置へ移り、そのパスに在ったまとまりを置き換える。除くパスへ移った
+  /// まとまりは消える。
+  func testMovedFilesTakeThePlaceOfTheirNewPath() {
+    var results = ProjectSearchResults()
+    for file in [disk("a/x", 2), disk("a/y", 1), disk("c/z", 1), disk("m/x", 3)] {
+      results.set(file)
+    }
+    results.move(
+      to: { $0.hasPrefix("a/") ? "m/" + $0.dropFirst(2) : nil }, unless: { $0 == "m/y" })
+    XCTAssertEqual(results.files.map(\.path), ["c/z", "m/x"])
+    XCTAssertEqual(results["m/x"]?.count, 2)
+    XCTAssertEqual(results.total, 3)
+  }
+
   /// 総数は上限で止まり、はみ出したまとまりは一致も文書の区間も削る。ちょうど上限でも打ち切りとして見せる。
   func testTheTotalStopsAtTheLimitTrimmingTheOverflowingFile() {
     var results = ProjectSearchResults()

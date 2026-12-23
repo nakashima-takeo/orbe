@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-/// エクスプローラーのツリー——根の実ファイルの、展開集合・一覧・git status・選択・行内の新規入力。
+/// エクスプローラーのツリー——根の実ファイルの、展開集合・一覧・git status・選択・行内入力。
 /// 面が画面に見えている間だけ（`isLive`）根のサービスを握り、離すと監視は止まるが一覧と status の
 /// キャッシュは保つ（隠れて戻るたびに空から描き直さない）。
 ///
@@ -16,17 +16,6 @@ import Foundation
 /// 新しく取ったフォルダの開いていない子フォルダは、覚えの有無に依らず調べ直す（先読みしない根では覚えを消す）。
 @MainActor @Observable
 final class FileTree: RootFilesObserver {
-  /// 行内入力の状態。打ちかけの名前もここに持つ——view の寿命（容器が行を捨てて作り直す）に依らない。
-  struct NewEntry: Equatable {
-    /// 挿す先のディレクトリ（相対パス。根は空）。
-    let directory: String
-    let isDirectory: Bool
-    /// 出すたびに進む番号。行の同一性を出すたびに作り直し、取り消しを「その入力がまだ出ている間」に限る
-    /// ——古い入力の blur が新しい入力を消さない。
-    let generation: Int
-    var name = ""
-  }
-
   /// 根（正規形）。
   let root: String
   private(set) var expanded: Set<String> = []
@@ -44,9 +33,9 @@ final class FileTree: RootFilesObserver {
     case input(generation: Int)
   }
 
-  /// エクスプローラーの中の 2 つの入力のどちらがフォーカスを持つか（無ければ nil）。view が、フォーカスが変わるたびに写す
-  /// （行内入力から絞り込みの欄へ移るのは 1 回の変化として届く）。行内入力から絞り込みの欄へ移ったら、その入力を取り消す。欄に入ったら
-  /// 対象の一覧が無いか古ければ取り、欄から出て字が空なら一覧を捨てる。
+  /// エクスプローラーの中の 2 つの入力のどちらがフォーカスを持つか（無ければ nil）。入力欄が、フォーカスの出入りのたびに写す
+  /// （片方からもう片方へ移るときは nil を通る）。絞り込みの欄に入ったら対象の一覧が無いか古ければ取り、欄から出て字が空なら
+  /// 一覧を捨てる。
   var explorerFocus: ExplorerFocus? {
     didSet { if explorerFocus != oldValue { explorerFocusDidChange(from: oldValue) } }
   }
@@ -69,17 +58,19 @@ final class FileTree: RootFilesObserver {
   var selected: String? { selection?.path }
   /// 開いている右クリックのメニューの対象（行か、連なりの段のパス。無ければ nil）。面が書く。
   var menuTarget: String?
-  /// 行内入力。非 nil → nil へ落ちることが「入力の終わり」で、理由（Enter・Esc・取り消し・畳む・閉じる・cd）を
-  /// 問わず `onInputEnded` を同期に出す。
-  private(set) var newEntry: NewEntry? {
-    didSet { if oldValue != nil, newEntry == nil { onInputEnded?() } }
+  /// 行内入力（→ `FileTree+Input`）。非 nil → nil へ落ちることが「入力の終わり」で、理由（Enter・Esc・取り消し・畳む・
+  /// 閉じる・cd・名前を変える行が無くなった）を問わず `onInputEnded` を同期に出す。
+  var input: InlineInput? {
+    didSet { if oldValue != nil, input == nil { onInputEnded?() } }
   }
-  private var newGeneration = 0
+  @ObservationIgnored var inputGeneration = 0
   /// 行内入力でファイルを作った（呼び手が開く）。
   @ObservationIgnored var onCreated: ((URL) -> Void)?
+  /// 行内入力で名前を確定した。改名して、できたかを返す（呼び手がウィンドウに頼む）。
+  @ObservationIgnored var onRename: ((PathMove) -> Bool)?
   /// 行内入力が終わった（呼び手が焦点を引き取る）。
   @ObservationIgnored var onInputEnded: (() -> Void)?
-  @ObservationIgnored private var files: RootFiles?
+  @ObservationIgnored private(set) var files: RootFiles?
   @ObservationIgnored private let lookahead: FileTreeLookahead
   /// 一覧のスクロール位置（送れる範囲に対する比。0 が先頭、1 が末尾）。画面を切り替えて・左の列を閉じて一覧の view が
   /// 作り直されても戻すために、ツリーが覚える。
@@ -139,7 +130,7 @@ final class FileTree: RootFilesObserver {
     if filter.shown != nil { return filter.collapseAll() }
     expanded = []
     entries = entries.filter { $0.key.isEmpty }
-    newEntry = nil
+    input = nil
   }
 
   /// 文書をアクティブにした。根の下なら祖先を開いてその行を選択表示し、根の外なら選択を外す。
@@ -151,94 +142,32 @@ final class FileTree: RootFilesObserver {
     revealPath(path, isDirectory: false)
   }
 
-  private func revealPath(_ path: String, isDirectory: Bool) {
+  /// 祖先を開いて `path` を選択表示する。
+  func revealPath(_ path: String, isDirectory: Bool) {
     for ancestor in Self.ancestors(of: path) { expand(ancestor) }
     selection = Selection(path: path, isDirectory: isDirectory)
   }
 
-  private func expand(_ directory: String) {
+  func expand(_ directory: String) {
     guard !directory.isEmpty else { return }
     expanded.insert(directory)
     if entries[directory] == nil { reload(directory) }
   }
 
-  /// 畳む（配下ごと）。挿し先が畳まれれば入力行は画面から消えるので、入力も終わる。
+  /// 畳む（配下ごと）。入力行を置くフォルダが畳まれれば入力行は画面から消えるので、入力も終わる。
   private func collapse(_ directory: String) {
     for path in expanded where path == directory || path.hasPrefix(directory + "/") {
       expanded.remove(path)
       entries[path] = nil
     }
-    if let newEntry,
-      newEntry.directory == directory || newEntry.directory.hasPrefix(directory + "/")
-    {
-      self.newEntry = nil
+    if let input, input.directory == directory || input.directory.hasPrefix(directory + "/") {
+      self.input = nil
     }
   }
 
   /// 開いている印の写しを置き換える（変わったときだけ書く）。
   func setOpenMarks(_ marks: [String: EditorItemListRow.Mark]) {
     if marks != openMarks { openMarks = marks }
-  }
-
-  // MARK: - 新規作成
-
-  /// `directory`（根は空）の一覧を、今ディスクから読めるか。
-  func canRead(_ directory: String) -> Bool {
-    (try? files?.entries(of: url(of: directory))) != nil
-  }
-
-  /// `directory`（根は空）の直下に作る行内入力を出す。
-  func beginNew(isDirectory: Bool, in directory: String) {
-    setFilterText("")
-    for ancestor in Self.ancestors(of: directory) + [directory] { expand(ancestor) }
-    newGeneration += 1
-    newEntry = NewEntry(directory: directory, isDirectory: isDirectory, generation: newGeneration)
-  }
-
-  /// 打ちかけの名前。
-  func setNewName(_ name: String) {
-    newEntry?.name = name
-  }
-
-  /// 名前を確定して作る。空・`/` 入り・既に在る・作れないは beep して入力に留まる（false）。
-  /// 作った変化は監視が拾うが、体感のため親をその場で取り直す。ファイルなら `onCreated` で開く。
-  @discardableResult
-  func commitNew() -> Bool {
-    guard let newEntry, let files else { return false }
-    let name = newEntry.name.trimmingCharacters(in: .whitespaces)
-    guard !name.isEmpty, !name.contains("/") else {
-      NSSound.beep()
-      return false
-    }
-    let url = url(of: newEntry.directory).appendingPathComponent(
-      name, isDirectory: newEntry.isDirectory)
-    do {
-      if newEntry.isDirectory {
-        try files.createDirectory(at: url)
-      } else {
-        try files.createFile(at: url)
-      }
-    } catch {
-      NSSound.beep()
-      return false
-    }
-    self.newEntry = nil
-    reload(newEntry.directory)
-    selection = Selection(
-      path: Self.join(newEntry.directory, name), isDirectory: newEntry.isDirectory)
-    if !newEntry.isDirectory { onCreated?(url) }
-    return true
-  }
-
-  /// 行内入力を取り消す。その世代がまだ出ているときだけ（古い入力の blur は今の入力に触れない）。
-  func cancelNew(_ generation: Int) {
-    guard newEntry?.generation == generation else { return }
-    newEntry = nil
-  }
-
-  /// 出ている行内入力を取り消す（サイドバーを閉じる・cd）。
-  func cancelNew() {
-    newEntry = nil
   }
 
   // MARK: - 一覧
@@ -253,10 +182,11 @@ final class FileTree: RootFilesObserver {
       reload(directory, fresh: true, lookaheads: &lookaheads)
     }
     requestLookahead(lookaheads)
+    endRenameIfRowIsGone()
   }
 
   /// 一覧を取り直す（ほかの取り直しと先読みを束ねない 1 回）。
-  private func reload(_ directory: String) {
+  func reload(_ directory: String) {
     var lookaheads = Set<String>()
     reload(directory, fresh: false, lookaheads: &lookaheads)
     requestLookahead(lookaheads)
@@ -307,50 +237,82 @@ final class FileTree: RootFilesObserver {
       var memo = onlyChild
       for (path, child) in result where !expanded.contains(path) { memo[path] = child }
       if memo != onlyChild { onlyChild = memo }
+      endRenameIfRowIsGone()
     }
   }
 
   // MARK: - 通知
 
-  /// 変わったパスを含む、一覧を持つフォルダのうちいちばん深いものを求める。パスがその直下なら一覧を取り直し、そのパスが
-  /// 開いていない子フォルダなら、その連なりを先読みへ頼む。直下でなければ、その一覧の子のうちパスを含むフォルダの連なりを
-  /// 先読みへ頼む。
   func rootFiles(_ files: RootFiles, filesDidChange change: RootFiles.Change) {
     switch change {
-    case .scanAll:
-      reloadAll()
-    case .paths(let paths):
-      var directories = Set<String>()
-      var direct = Set<String>()
-      var lookaheads = Set<String>()
-      for path in paths {
-        guard let relative = relativePath(ofAbsolute: path) else { continue }
-        var listed = Self.parent(of: relative)
-        while !listed.isEmpty, !expanded.contains(listed) { listed = Self.parent(of: listed) }
-        let child = Self.child(of: listed, toward: relative)
-        if child == relative {
-          directories.insert(listed)
-          direct.insert(child)
-        } else if !expanded.contains(child) {
-          lookaheads.insert(child)
-        }
-      }
-      // 浅い順。親の取り直しで畳まれたディレクトリは取り直さない。
-      for directory in directories.sorted(by: { $0.count < $1.count })
-      where directory.isEmpty || expanded.contains(directory) {
-        reload(directory, fresh: false, lookaheads: &lookaheads)
-      }
-      for child in direct where !expanded.contains(child) && isListedFolder(child) {
+    case .scanAll: reloadAll()
+    case .paths(let changed): refresh(changed.paths.compactMap(relativePath(ofAbsolute:)))
+    }
+    filterSawChange()
+  }
+
+  /// 変わったパス `paths` を含む、一覧を持つフォルダのうちいちばん深いものを求める。パスがその直下なら一覧を取り直し、
+  /// そのパスが開いていない子フォルダなら、その連なりを先読みへ頼む。直下でなければ、その一覧の子のうちパスを含むフォルダの
+  /// 連なりを先読みへ頼む。`directories` は、ほかに一覧を取り直すフォルダ。
+  private func refresh(_ paths: [String], reloading directories: Set<String> = []) {
+    var directories = directories
+    var direct = Set<String>()
+    var lookaheads = Set<String>()
+    for path in paths {
+      var listed = Self.parent(of: path)
+      while !listed.isEmpty, !expanded.contains(listed) { listed = Self.parent(of: listed) }
+      let child = Self.child(of: listed, toward: path)
+      if child == path {
+        directories.insert(listed)
+        direct.insert(child)
+      } else if !expanded.contains(child) {
         lookaheads.insert(child)
       }
-      requestLookahead(lookaheads)
     }
+    // 浅い順。親の取り直しで畳まれたディレクトリは取り直さない。
+    for directory in directories.sorted(by: { $0.count < $1.count })
+    where directory.isEmpty || expanded.contains(directory) {
+      reload(directory, fresh: false, lookaheads: &lookaheads)
+    }
+    for child in direct where !expanded.contains(child) && isListedFolder(child) {
+      lookaheads.insert(child)
+    }
+    requestLookahead(lookaheads)
+    endRenameIfRowIsGone()
+  }
+
+  // MARK: - 改名と、無くなった項目
+
+  /// `move`（根からの相対）の改名が済んだ。開いているフォルダ・一覧・連なりの覚え・選択・行内入力のパスを移し、親と、
+  /// 動いた中の開いているフォルダの一覧を取り直す（一覧の URL は前のパスのまま）。
+  func pathsDidMove(_ move: PathMove) {
+    func moved(_ path: String) -> String { move.destination(of: path) ?? path }
+    let reopened = Set(expanded.compactMap(move.destination(of:)))
+    expanded = Set(expanded.map(moved))
+    entries = Dictionary(entries.map { (moved($0.key), $0.value) }, uniquingKeysWith: { $1 })
+    var memo: [String: String] = [:]
+    for (path, child) in onlyChild {
+      memo[moved(path)] = Self.name(of: moved(Self.join(path, child)))
+    }
+    onlyChild = memo
+    selection = selection.map { Selection(path: moved($0.path), isDirectory: $0.isDirectory) }
+    scrolledSelection = scrolledSelection.map(moved)
+    input = input?.moved(by: move)
+    refresh([move.from, move.to], reloading: reopened)
+    filterSawChange()
+  }
+
+  /// `path`（根からの相対）の項目が無くなった。親の一覧を取り直し、それかその中を選んでいれば選択を外す。
+  func pathDidDisappear(_ path: String) {
+    refresh([path])
+    if let selected, selected == path || selected.hasPrefix(path + "/") { selection = nil }
     filterSawChange()
   }
 
   /// git 管理下かの判定が済んだ。判定の前に先読みを頼めなかった分も含め、一覧に在る開いていないフォルダを全部扱い直す。
   func rootFilesDidResolve(_ files: RootFiles) {
     requestLookahead(listedFolders.subtracting(expanded))
+    endRenameIfRowIsGone()
     filterSawChange()
   }
 
@@ -369,7 +331,6 @@ final class FileTree: RootFilesObserver {
   }
 
   private func explorerFocusDidChange(from old: ExplorerFocus?) {
-    if case .input(let generation) = old, explorerFocus == .filter { cancelNew(generation) }
     if explorerFocus == .filter {
       if filter.isStale, let files { filter.relist(files) }
     } else if old == .filter, !filter.isActive {

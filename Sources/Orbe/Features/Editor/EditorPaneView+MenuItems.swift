@@ -23,10 +23,10 @@ extension EditorPaneView {
     item(.editorMenuCopyPathWithLine) { _ in AppPasteboard.copy(reference.text(path: path)) }
   }
 
-  /// 差分を開く（根からの相対パス `path` に変更があるとき）。
+  /// 差分を開く（根からの相対パス `path` に変更があるとき）。差分の対象は、変更の一覧の行と同じく git の綴りのパス。
   func openDiffItems(_ path: String?) -> [ActionMenu.Item] {
-    guard let path, let entry = tree.status?.entries[path],
-      let kind = ScmBodyRules.singleKind(of: entry)
+    guard let status = tree.status, let path = path.flatMap(status.gitPath(of:)),
+      let entry = status.entries[path], let kind = ScmBodyRules.singleKind(of: entry)
     else { return [] }
     let key = EditorDiff.Key(root: tree.root, path: path, kind: kind)
     return [treeItem(.editorMenuOpenDiff) { $0.openScmDiff(key, .commit) }]
@@ -60,6 +60,21 @@ extension EditorPaneView {
       item(.editorMenuOpenInNewTab) {
         guard Self.canEnter(url) else { return NSSound.beep() }
         $0.group?.onOpenTab?(url)
+      },
+    ]
+  }
+
+  /// 名前を変更・ゴミ箱に入れる（根からの相対パス `path`）。
+  func moveItems(_ path: String, isDirectory: Bool) -> [ActionMenu.Item] {
+    let url = tree.url(of: path)
+    return [
+      treeItem(.editorMenuRename) {
+        guard Self.exists(url) else { return NSSound.beep() }
+        $0.beginRename(path, isDirectory: isDirectory)
+      },
+      treeItem(.editorMenuMoveToTrash) {
+        guard Self.exists(url) else { return NSSound.beep() }
+        $0.group?.onMoveToTrash?(url)
       },
     ]
   }
