@@ -40,10 +40,15 @@ extension BottomReachLatch {
   }
 
   /// 会話の順に並ぶ `matches` のうち、見えている位置以降の最初の一致の添字。折りたたみの中の一致は、畳まれた行の位置にあるとみなす。
-  func firstMatchIndexInView(of matches: ArraySlice<HarnessSearchMatch>, needle: String) -> Int? {
+  /// `itemIDs` は表示項目の並び。画面に出ているビューが無い項目のうち、出ている項目より前のものは上に外れている。
+  func firstMatchIndexInView(
+    of matches: [HarnessSearchMatch], itemIDs: [String], needle: String
+  ) -> Int? {
     scrollView?.window?.contentView?.layoutSubtreeIfNeeded()
     let views = searchTextViews()
-    var remaining = matches
+    let shown = Set(views.keys.map(\.itemId))
+    let following = Set(itemIDs.drop { !shown.contains($0) })
+    var remaining = matches.drop { !following.contains($0.fragment.itemId) }
     while let first = remaining.first {
       let sameText = remaining.prefix { $0.fragment == first.fragment }
       let index: Int

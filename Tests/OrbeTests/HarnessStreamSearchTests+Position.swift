@@ -63,6 +63,25 @@ extension HarnessStreamSearchTests {
     XCTAssertEqual(stage.search.bar.matchSelected, 2)
   }
 
+  /// 表示範囲の 100 倍より高い項目の途中を見ながら語を打っても、会話の先頭ではなく、見えている位置以降の一致を選ぶ。
+  func testTypingSelectsFirstMatchInViewWithinItemFarTallerThanView() throws {
+    let request = (1...900).map { line in
+      [2, 450, 898].contains(line) ? "\(line). sessionToken を渡す。" : "\(line). 順に確かめる。"
+    }
+    let stage = try makeStage(
+      DesignSceneFixtures.harnessSearchRequestSource(request: request.joined(separator: "\n")),
+      size: NSSize(width: 920, height: 300))
+    XCTAssertTrue(stage.window.performKeyEquivalent(with: .specialKey(.upArrow, .command)))
+    stage.settle()
+    try stage.scroll(to: try stage.documentHeight() / 3)
+    let tracker = stage.stream.scrollTracker(for: stage.stream.activeDisplayedSessionId)
+    stage.waitFor({ tracker.visibleItemIDs.isEmpty }, "前提: 項目が高すぎて、見えている項目に数えられない")
+
+    stage.openSearch(typing: needle)
+    XCTAssertEqual(stage.search.bar.matchTotal, 3)
+    XCTAssertEqual(stage.search.bar.matchSelected, 2)
+  }
+
   /// 畳まれたステップの中の一致は、その行が上に外れていれば選ばない。
   func testTypingSkipsMatchInFoldedStepAboveView() throws {
     let long = (1...80).map { $0 == 78 ? "done: sessionToken" : "line \($0)" }

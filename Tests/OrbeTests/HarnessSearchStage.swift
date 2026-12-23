@@ -184,6 +184,11 @@ final class HarnessSearchStage {
     try conversationScrollView().contentView.bounds.minY
   }
 
+  /// 会話の全体の高さ。
+  func documentHeight() throws -> CGFloat {
+    try XCTUnwrap(conversationScrollView().documentView).frame.height
+  }
+
   /// 現在の一致を会話の表示範囲の上端に置くスクロール位置。
   func offsetPuttingCurrentMatchAtTop() throws -> CGFloat {
     let location = try XCTUnwrap(currentMatchLocation)

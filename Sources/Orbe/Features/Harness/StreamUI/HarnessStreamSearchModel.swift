@@ -196,18 +196,11 @@ final class HarnessStreamSearchModel {
   /// 見えている位置以降の最初の一致。無ければ会話の先頭の一致。
   private func firstVisibleIndex() -> Int? {
     guard !matches.isEmpty else { return nil }
-    guard let stream else { return 0 }
-    let items = stream.displayedItems
-    let tracker = stream.scrollTracker(for: stream.activeDisplayedSessionId)
-    guard let first = items.firstIndex(where: { tracker.visibleItemIDs.contains($0.id) }) else {
-      return 0
-    }
-    let following = Set(items[first...].map(\.id))
-    guard let start = matches.firstIndex(where: { following.contains($0.fragment.itemId) }) else {
-      return 0
-    }
-    guard let latch = tracker.scrollLatch else { return start }
-    return latch.firstMatchIndexInView(of: matches[start...], needle: highlightedNeedle) ?? 0
+    guard let stream,
+      let latch = stream.scrollTracker(for: stream.activeDisplayedSessionId).scrollLatch
+    else { return 0 }
+    return latch.firstMatchIndexInView(
+      of: matches, itemIDs: stream.displayedItems.map(\.id), needle: highlightedNeedle) ?? 0
   }
 
   /// 同じ所在で、文字列内の順番も同じ一致。無ければ一致の列で同じ番号の一致（履歴は末尾に足されるだけなので、確定で ID が変わった回答でも同じ箇所を指す）。
