@@ -238,6 +238,31 @@ extension EditorDiffStageTests {
     pumpMain(until: { self.index("a.txt").dropFirst(3).first == "UNSEEN" }, "右クリックし直すとステージできる")
   }
 
+  /// 未追跡のファイルの本文からの破棄は、確かめてから、ファイルごとゴミ箱へ移す。確かめている間に外で中身が変われば拒否する。
+  func testDiscardingAnUntrackedFileIsRefusedOnceItHasChanged() throws {
+    try repo.write("new.txt", "SEEN\n")
+    let (tab, _) = makeTab()
+    let pane = tab.group.view.editor
+    let scm = pane.scm
+    let opened = try openAllChangesPane(pane, path: "new.txt")
+    let document = try XCTUnwrap(opened.diff.document)
+    try choose(.editorScmDiscard, in: try menu(opened.list, "new.txt", .document(0)))
+    XCTAssertTrue(pane.confirm.isShown, "確かめる")
+    try repo.write("new.txt", "UNSEEN\n")
+    pane.confirm.confirm()
+    pumpMain(until: { scm.control.failure != nil && scm.control.operations.isEmpty }, "破棄の失敗")
+    XCTAssertEqual(work("new.txt", 0), "UNSEEN", "見ていない中身を破棄しない")
+
+    pumpMain(
+      until: { self.bodyText(document).contains("UNSEEN") && opened.diff.isCaughtUp },
+      "差分が新しい中身に追いつく")
+    try choose(.editorScmDiscard, in: try menu(opened.list, "new.txt", .document(0)))
+    pane.confirm.confirm()
+    pumpMain(
+      until: { !FileManager.default.fileExists(atPath: self.repo.url("new.txt").path) },
+      "右クリックし直すとゴミ箱へ移る")
+  }
+
   // MARK: - 足場
 
   /// 12 行（"line 0"〜"line 11"）を `change` で変えて、`path` に書く。
@@ -285,6 +310,7 @@ extension EditorDiffStageTests {
     file: StaticString = #filePath, line: UInt = #line
   ) throws -> NSMenu {
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack, file: file, line: line)
+    stack.place.view.pasteboard = AppPasteboard.current
     list.prepareToShow()
     stack.place.flush()
     let key = try XCTUnwrap(list.files.first { $0.path == path }, file: file, line: line)
