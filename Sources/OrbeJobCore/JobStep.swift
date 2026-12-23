@@ -141,9 +141,7 @@ public struct CommandLineSpec: Equatable, Sendable {
   /// `command` がシェルのとき、コマンドとして実行されうる引数の番号。オプションの書き方はシェルごとに違い、列挙しきれない（ksh と fish の
   /// `-C` は、次の引数を実行する）。どのシェルでも意味の決まる形だけを読み、それ以外の形では、すべての引数を疑う。
   private static func argumentsRun(by command: String, _ args: [JSONCursor]) -> Range<Int> {
-    guard shellNames.contains(command.split(separator: "/").last.map(String.init) ?? "") else {
-      return 0..<0
-    }
+    guard isShell(command) else { return 0..<0 }
     let texts = args.map { argument in
       if case .string(let text) = argument.value { text } else { "" }
     }
@@ -152,8 +150,14 @@ public struct CommandLineSpec: Equatable, Sendable {
     // `-c` に続くのは、スクリプトと `$0` の名前。fish は、スクリプトの後もオプションの解釈を続けるので、名前までを固定の文字列にする。
     let leading = texts.dropFirst(options.count).prefix(
       options.contains { $0.contains("c") } ? 2 : 1)
-    let isClear = leading.allSatisfy { !$0.hasPrefix("-") && !$0.hasPrefix("+") }
+    let isClear = leading.allSatisfy { !["-", "+"].contains($0.unicodeScalars.first) }
     return isClear ? leading.indices : texts.indices
+  }
+
+  /// macOS のファイルシステムは、既定で大文字と小文字を区別しない。`/bin/BASH` も、`s` の異体字を使った `/bin/ſh` も、シェルが動く。
+  private static func isShell(_ command: String) -> Bool {
+    guard let name = command.unicodeScalars.split(separator: "/").last else { return false }
+    return shellNames.contains(String(name).folding(options: .caseInsensitive, locale: nil))
   }
 
   /// 参照と、それを書いた項目。
@@ -268,7 +272,7 @@ extension JSONCursor {
   /// プログラムの名前かパス。`/` の無い名前に空白があれば、シェルへ渡すつもりの文字列とみなす。
   fileprivate func executable() -> String? {
     guard let text = text() else { return nil }
-    if !text.contains("/"), text.contains(where: \.isWhitespace) {
+    if !text.unicodeScalars.contains("/"), text.contains(where: \.isWhitespace) {
       return fail(
         "must be a program name or path; put arguments in args, or write a shell command line in "
           + "shell")
