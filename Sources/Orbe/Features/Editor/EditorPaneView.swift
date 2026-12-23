@@ -124,6 +124,10 @@ final class EditorPaneView: NSView {
   private(set) lazy var explorerMenuMark = MenuTargetMark<String> { [weak self] in
     self?.tree.menuTarget = $0
   }
+  /// 「未 push のコミット」の、メニューの対象の行に枠を付ける橋渡し。
+  private(set) lazy var unpushedMenuMark = MenuTargetMark<String> { [weak self] in
+    self?.scm.unpushedMenuTarget = $0
+  }
   /// 上のバーの今の項目のボタンの枠（バーの座標＝面の座標。ボタンが出ていなければ nil）。一覧の矩形の入力。
   var itemButtonFrame: CGRect?
   /// 上のバーの札（ブランチ名）の枠（出している画面ごと。バーの座標＝面の座標。札が出ていなければ無い）。

@@ -1,19 +1,28 @@
 import AppKit
 import OrbeEditorCore
 
-/// エクスプローラー・検索結果・開いているファイル（上のバーのボタンと ⌘P の一覧）の右クリックのメニューと、上のバーの
-/// 右クリックの振り分け。押した所の対象を一覧から受け、項目を決めるのはここだけ。
+/// エクスプローラー・検索結果・開いているファイル（上のバーのボタンと ⌘P の一覧）の右クリックのメニューと、左の列の host と
+/// 上のバーの右クリックの振り分け。押した所の対象を一覧から受け、項目を決めるのはここだけ。
 extension EditorPaneView {
   func wireListMenus() {
     shell.updateExplorerLayout = { [weak self] change in
       guard let self else { return }
       change(&explorerLayout)
     }
-    sideHost.menuAt = { [weak self] point in self?.explorerMenu(at: point) }
+    sideHost.menuAt = { [weak self] point in self?.sideMenu(at: point) }
     shell.barChipFrameDidChange = { [weak self] screen, frame in
       self?.barChipFrames[screen] = frame
     }
     barHost.menuAt = { [weak self] point in self?.barMenu(at: point) }
+  }
+
+  /// 左の列の host の点に出すメニュー（エクスプローラーと「未 push のコミット」の行。ほかの行の列のメニューは、その列の view が出す）。
+  private func sideMenu(at point: NSPoint) -> NSMenu? {
+    switch shell.panel {
+    case .files: explorerMenu(at: point)
+    case .sourceControl: unpushedCommitMenu(at: point)
+    case .search, .pullRequest: nil
+    }
   }
 
   /// 上のバーの点に出すメニュー（Files は今の項目のボタン、Changes はブランチ名の札の上だけ）。
@@ -34,9 +43,9 @@ extension EditorPaneView {
 
   // MARK: - エクスプローラー
 
-  /// 左の列の host の点に出すメニュー。一覧の外と行内入力の行では出さない。行の無い所は根が対象で、枠は付けない。
+  /// 一覧の外と行内入力の行では出さない。行の無い所は根が対象で、枠は付けない。
   private func explorerMenu(at point: NSPoint) -> NSMenu? {
-    guard tree.isExplorerShown, let index = explorerLayout.row(at: point) else { return nil }
+    guard tree.isExplorerShown, let index = explorerLayout.rows.index(at: point) else { return nil }
     let rows = tree.rows
     guard rows.indices.contains(index) else { return rootMenu(rows) }
     let row = rows[index]

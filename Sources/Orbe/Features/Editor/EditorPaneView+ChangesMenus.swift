@@ -113,6 +113,18 @@ extension EditorPaneView {
     ])
   }
 
+  /// 左の列の host の点にある「未 push のコミット」の行のメニュー（グラフのコミットの行と同じ。行の上でなければ nil）。
+  func unpushedCommitMenu(at point: NSPoint) -> NSMenu? {
+    let commits = scm.unpushedCommits
+    guard scm.tab == .changes, let index = scm.unpushedRows.index(at: point),
+      commits.indices.contains(index),
+      let commit = scm.unpushedCommitSummary(of: commits[index].oid)
+    else { return nil }
+    let menu = commitMenu(commit, origin: .changes)
+    unpushedMenuMark.attach(commit.oid, to: menu)
+    return menu
+  }
+
   /// GitHub で開く（PR のコミットか、push 済みで GitHub の remote があるとき）。
   private func openCommitItems(_ commit: CommitSummary, origin: CommitOrigin)
     -> [ActionMenu.Item]

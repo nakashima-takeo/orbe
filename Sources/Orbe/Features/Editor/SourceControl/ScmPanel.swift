@@ -38,6 +38,9 @@ final class ScmPanel {
   var isReadingGraph = false
   /// 未 push のコミット（グラフの窓に依らず読む。読めるまでは nil）。変えるのは `ScmPanel+Reads` の読みだけ。
   var unpushed: GitUnpushedCommits?
+  /// 「未 push のコミット」の行の位置（右クリックの当たり）と、メニューを開いている行のコミット。
+  @ObservationIgnored var unpushedRows = SidebarRows(rowHeight: Theme.Layout.editorScmUnpushedRow)
+  var unpushedMenuTarget: String?
   /// remote の名前と URL（読めるまでは空）。変えるのは `ScmPanel+Reads` の読みだけ。
   @ObservationIgnored var remotes: [String: String] = [:]
   /// ステージ済みの行数と、それを読んだ時点のステージ済みの中身の鍵（`ScmChanges.stagedKey`）。ステージ済みが空なら nil。
