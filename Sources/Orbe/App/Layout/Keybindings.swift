@@ -3,9 +3,9 @@ import AppKit
 /// Orbe（chrome）が先取りするキー操作。surface へは転送しない。
 /// mac 慣習ベースのキュレート既定の単一ソース。
 enum ChromeAction {
-  case increaseFontSize
-  case decreaseFontSize
-  case resetFontSize
+  case increaseFontSize  // 文字を大きくする（端末は端末の文字・ハーネスは会話と入力欄）
+  case decreaseFontSize  // 文字を小さくする（対象は increaseFontSize と同じ）
+  case resetFontSize  // 文字を標準の大きさに戻す（対象は increaseFontSize と同じ）
   case closeTab
   case showClosedAgentsPalette  // 閉じたエージェント パレットを開く
   case nextTab
@@ -106,11 +106,10 @@ extension ChromeAction {
   }
 
   /// キーを所有する面（端末・エディター・ハーネスの 3 面とボード）。window コマンドは面を問わず上位へ届く。
-  /// 端末専用キーは端末以外の面では何も起こさず消費する。エディター専用キーは端末では端末へ素通しし、
-  /// ハーネスとボードでは消費する。各面共通のキーは焦点の面がそれぞれの意味で扱う。
+  /// エディター専用キーは端末では端末へ素通しし、ハーネスとボードでは消費する。各面共通のキーは焦点の面が
+  /// それぞれの意味で扱い、意味を持たない面では何も起こさず消費する。
   enum Owner {
     case window
-    case terminal
     case editor
     case eachFace
   }
@@ -121,11 +120,10 @@ extension ChromeAction {
       return .window
     case .faceLocal(let local):
       switch local {
-      case .increaseFontSize, .decreaseFontSize, .resetFontSize:
-        return .terminal
       case .saveDocument, .toggleEditorSidebar, .toggleEditorItemList:
         return .editor
-      case .find, .scrollToTop, .scrollToBottom:
+      case .increaseFontSize, .decreaseFontSize, .resetFontSize, .find, .scrollToTop,
+        .scrollToBottom:
         return .eachFace
       }
     }

@@ -83,18 +83,22 @@ extension EditorPaneView {
       default: saveEdited()
       }
       return true
-    case .terminal:
-      return true
     case .eachFace:
-      guard action == .find else { return super.performKeyEquivalent(with: event) }
-      showSearch()
-      return true
+      switch action {
+      case .find:
+        showSearch()
+        return true
+      case .increaseFontSize, .decreaseFontSize, .resetFontSize:
+        return true
+      default:
+        return super.performKeyEquivalent(with: event)
+      }
     }
   }
 
   /// 面の中の確認にフォーカスがある間の ⌘ つきのキー。窓のキー（タブの切り替え・⌘W など）は今までどおり連経由で上位へ
   /// 渡す——面が隠れれば確認はキャンセルで閉じ、ほかへフォーカスが移れば見張りが閉じる。エディターのキー（⌘S・⌘B・⌘P）と、
-  /// 端末のキー・各面共通のキー（⌘F・⌘↑↓）は、幕の裏で働かないよう何もせずに消費する。chrome キーでないキーは扱わない
+  /// 各面共通のキー（⌘F・⌘↑↓・⌘+ / ⌘- / ⌘0）は、幕の裏で働かないよう何もせずに消費する。chrome キーでないキーは扱わない
   /// （メニューへ。宛先は確認の host から辿るので、幕の裏の面には届かない）。
   private func confirmKeyEquivalent(_ event: NSEvent) -> Bool {
     guard let action = Keybindings.chromeAction(for: event) else { return false }
