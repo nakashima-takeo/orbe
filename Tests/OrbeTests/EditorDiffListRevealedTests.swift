@@ -18,8 +18,10 @@ final class EditorDiffListRevealedTests: OrbeTestCase {
     let keys = ["top.swift", "shown.swift"].map {
       EditorDiff.Key(root: "/work", path: $0, kind: .staged)
     }
+    let lines = { (numbers: Range<Int>) in numbers.map { "new \($0)\n" }.joined() }
     let sources = [
-      keys[0]: ReplacedSides(old: 1, new: 0..<40), keys[1]: ReplacedSides(old: 1, new: 0..<3),
+      keys[0]: MutableStageSource(old: "old 1\n", new: lines(0..<40)),
+      keys[1]: MutableStageSource(old: "old 1\n", new: lines(0..<3)),
     ]
     let list = try EditorDiffList(
       shape: .files, files: keys, surfaces: surfaces,
@@ -43,9 +45,7 @@ final class EditorDiffListRevealedTests: OrbeTestCase {
       return stack.geometry.top(index) - stack.shownPosition.y
     }
     let replaceTop = { (old: Int, new: Range<Int>) in
-      sources[keys[0]]?.old = old
-      sources[keys[0]]?.new = new
-      sources[keys[0]]?.onChange?(.material)
+      sources[keys[0]]?.update(old: "old \(old)\n", new: lines(new))
       pumpMain(
         until: {
           let diff = list.diff(of: keys[0])
@@ -59,31 +59,12 @@ final class EditorDiffListRevealedTests: OrbeTestCase {
     XCTAssertEqual(try shownTop(), before, accuracy: 0.001, "見せたファイルは動かない")
 
     stack.userDidInput()
-    let line = try XCTUnwrap(list.diff(of: keys[0])?.newSurface?.viewport.top.line)
+    let topLine = { list.diff(of: keys[0])?.newSurface?.viewport.top.line }
+    let line = try XCTUnwrap(topLine())
     XCTAssertGreaterThan(line, 0, "前提: 上端のファイルの途中の行が先頭に見えている")
-    replaceTop(2, -20..<60)
-    XCTAssertEqual(
-      list.diff(of: keys[0])?.newSurface?.viewport.top.line, line + 20,
-      "操作の後は、上端のファイルの読んでいた行を保つ（その上に 20 行増えた）")
+    replaceTop(3, 0..<80)
+    XCTAssertEqual(topLine(), line, "操作の後は、見せたファイルに合わせて読んでいた行を動かさない（その下に 20 行増えた）")
+    replaceTop(3, -20..<80)
+    XCTAssertEqual(topLine(), line + 20, "上端のファイルの読んでいた行を保つ（その上に 20 行増えた）")
   }
-}
-
-/// 両側を丸ごと置き換える差分を返す出どころ（その場で中身が決まる。git を読まない）。古い側は 1 行、新しい側は番号 `new` の行。
-@MainActor
-private final class ReplacedSides: EditorDiffSource {
-  var onChange: ((EditorDiff.SourceChange) -> Void)?
-  var old: Int
-  var new: Range<Int>
-
-  init(old: Int, new: Range<Int>) {
-    self.old = old
-    self.new = new
-  }
-
-  func resolve() -> EditorDiff.Resolution {
-    .revisionsReplacing(
-      EditorDiff.SideTexts(old: "old \(old)\n", new: new.map { "new \($0)\n" }.joined()))
-  }
-
-  var isCaughtUp: Bool { true }
 }
