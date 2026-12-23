@@ -79,6 +79,30 @@ final class RenderedPictureTests: OrbeTestCase {
     }
   }
 
+  /// 幅か高さが 0 の SVG だけを、根の要素に書かれた字で見分ける。取り違えると、描ける SVG を断るか、何も描かれない絵を出す。
+  func testOnlyAZeroWidthOrHeightOnTheRootCountsAsZeroSize() {
+    let zero = [
+      #"<svg width="0" height="100"/>"#, #"<svg viewBox="0 0 24 12" height='0px'>"#,
+      #"<svg width = " .0em ">"#, #"<svg width="0.0e3">"#,
+      """
+      <?xml version="1.0"?>
+      <!-- don't: <svg width="5"> -->
+      <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "svg11.dtd" [
+        <!-- it's ]> --> <!ENTITY a "<svg width='5'>">
+      ]>
+      <s:svg xmlns:s="http://www.w3.org/2000/svg"
+        id=">" width="0">
+      """,
+    ]
+    let others = [
+      #"<svg width="10" height="0.5"><rect width="0"/></svg>"#, #"<svg viewBox="0 0 400 1"/>"#,
+      #"<svg stroke-width="0" x:height="0"/>"#, #"<svg id=' width="0"'/>"#, #"<svg width="05"/>"#,
+      #"<svg width="0%" style="height:0"/>"#, #"<!-- <svg width="0"/> --><svg/>"#, "<svg", "",
+    ]
+    for text in zero { XCTAssertTrue(RenderedPicture.hasZeroSize(TextRope(text)), text) }
+    for text in others { XCTAssertFalse(RenderedPicture.hasZeroSize(TextRope(text)), text) }
+  }
+
   /// 名前を変えて種類が替わると、見せ方を保ったまま、替わった種類の姿になる。検索の欄・右クリックの項目・右端のボタンも種類に合う。
   func testRenamingToAnotherKindShowsTheDocumentAsThatKind() throws {
     let hosted = try hostRendered()

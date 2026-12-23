@@ -2,9 +2,9 @@ import OrbeEditorCore
 import UniformTypeIdentifiers
 import WebKit
 
-/// 整形表示のスキームで、殻のページ・文書の絵・手元の画像を渡す。絵は、今の回の文書が面に見せようとしている本文から渡す。手元の
-/// 画像は、symlink を解いた実体が文書の属する作業ツリーの中に在り、種類が画像であるときだけ渡す。行き先は文書に書かれた綴りの
-/// まま受け、ディスクのパスを面へ出さない。渡した画像のファイルが変わったら知らせる。
+/// 整形表示のスキームで、殻のページ・文書の絵・手元の画像を渡す。絵は、今の回の文書が面に見せようとしている本文を、描くものが
+/// あるときだけ渡す。手元の画像は、symlink を解いた実体が文書の属する作業ツリーの中に在り、種類が画像であるときだけ渡す。行き先は
+/// 文書に書かれた綴りのまま受け、ディスクのパスを面へ出さない。渡した画像のファイルが変わったら知らせる。
 @MainActor
 final class RenderedImages: NSObject, WKURLSchemeHandler {
   private let page: RenderedPage
@@ -54,7 +54,10 @@ final class RenderedImages: NSObject, WKURLSchemeHandler {
     }
     if let text = picture(at: url) {
       Task {
-        let data = await Task.detached { Self.contents(of: text) }.value
+        let data = await Task.detached {
+          RenderedPicture.hasZeroSize(text) ? nil : Self.contents(of: text)
+        }.value
+        guard let data else { return fail(urlSchemeTask) }
         respond(to: urlSchemeTask, data, type: "image/svg+xml")
       }
       return
