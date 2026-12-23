@@ -334,9 +334,3 @@ extension JobConcurrency {
     }
   }
 }
-
-extension JobDefinition {
-  fileprivate var allResources: Set<String> {
-    steps.reduce(into: resources) { $0.formUnion($1.resources) }
-  }
-}

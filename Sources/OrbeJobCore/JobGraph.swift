@@ -155,9 +155,8 @@ public struct JobGraph: Sendable {
   /// `key` のジョブと、その先で呼ばれるジョブが求めるリソース。
   private func requested(by key: JobKey) -> Set<String> {
     let called = Reachability(from: key, next: calls).nodes
-    return ([key] + called).compactMap { jobs[$0] }.reduce(into: []) { result, job in
-      result.formUnion(job.resources)
-      for step in job.steps { result.formUnion(step.resources) }
+    return ([key] + called).compactMap { jobs[$0] }.reduce(into: []) {
+      $0.formUnion($1.allResources)
     }
   }
 

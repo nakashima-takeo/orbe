@@ -32,6 +32,10 @@ extension JobDefinition {
   /// 受け取った JSON を 1 行にしたもの。項目から組み立て直さないのは、そうすると省いた項目が既定値で埋まるため。
   public var json: Data { Data(document.compactText.utf8) }
 
+  var allResources: Set<String> {
+    steps.reduce(into: resources) { $0.formUnion($1.resources) }
+  }
+
   private static func read(_ fields: FieldReader, document: JSONValue) -> JobDefinition? {
     let id = fields.required("id")?.identifier()
     let name = fields.optional("name")?.text()
