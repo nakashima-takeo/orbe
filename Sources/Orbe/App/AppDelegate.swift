@@ -161,11 +161,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateNow
       }
       terminationState = .shuttingDown
+      // `asyncAfter` は、待つ長さの約 1 割まで遅れることが許されていて、上限を超えうる。
+      let limitTimer = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+      limitTimer.schedule(deadline: .now() + shutdownLimit, leeway: .nanoseconds(0))
+      limitTimer.setEventHandler { [weak self] in
+        MainActor.assumeIsolated { self?.completeDeferredTermination() }
+      }
+      limitTimer.resume()
       Task { @MainActor [weak self] in
         for stop in stops { await stop.value }
-        self?.completeDeferredTermination()
-      }
-      DispatchQueue.main.asyncAfter(deadline: .now() + shutdownLimit) { [weak self] in
+        limitTimer.cancel()
         self?.completeDeferredTermination()
       }
       return .terminateLater
