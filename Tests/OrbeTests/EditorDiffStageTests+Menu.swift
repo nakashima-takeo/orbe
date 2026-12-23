@@ -298,7 +298,7 @@ extension EditorDiffStageTests {
   }
 
   /// `key` の個別の差分を開く。
-  private func open(_ key: EditorDiff.Key, in tab: WorkspaceTab) throws -> EditorDiffList {
+  func open(_ key: EditorDiff.Key, in tab: WorkspaceTab) throws -> EditorDiffList {
     let diff = try tab.group.editor.openDiff(key)
     pumpMain(until: { diff.isCaughtUp && diff.applied != nil }, "\(key.kind) の差分")
     return try XCTUnwrap(tab.group.view.editor.diffList)

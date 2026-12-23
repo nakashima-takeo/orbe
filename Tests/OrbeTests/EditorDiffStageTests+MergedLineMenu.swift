@@ -211,6 +211,35 @@ extension EditorDiffStageTests {
     }
   }
 
+  /// 続けて書き換えた行の先頭でない行を、左右の差分の左か重なりの上段で押しても、行番号は、その行を書き換えた今の行の番号になる。
+  func testALaterMergedLineRefersToItsOwnCurrentLine() throws {
+    try commitSource()
+    try writeSource(["// NEW"] + source([3: "count", 4: "count"]))
+    let (wide, _) = makeTab(width: 1280)
+    let single = try open(key("m.txt", .workingTree), in: wide)
+    pumpMain(until: { single.single?.oldSurface != nil }, "並列になる")
+    let changed = try menu(single, "m.txt", .document(4), onOldSide: true)
+    XCTAssertEqual(try copied(changed), code(4, "width"), "前提: 左の行を押している")
+    XCTAssertEqual(try reference(changed), "m.txt:6", "未ステージの差分の左")
+
+    try writeSource(source([3: "depth", 4: "depth"]))
+    XCTAssertTrue(repo.git(["add", "m.txt"]).isSuccess)
+    try writeSource(["// NEW"] + source([3: "count", 4: "count"]))
+    let (side, _) = makeTab(width: 1280)
+    let sides = try openAllChangesPane(side.group.view.editor, path: "m.txt", waitForSide: true)
+    let left = try menu(sides.list, "m.txt", .document(4), onOldSide: true, bucket: .staged)
+    XCTAssertEqual(try copied(left), code(4, "width"), "前提: 左の行を押している")
+    XCTAssertEqual(try reference(left), "m.txt:6", "重なりの左")
+
+    let (narrow, _) = makeTab()
+    let inline = try openAllChangesPane(narrow.group.view.editor, path: "m.txt")
+    XCTAssertEqual(inline.diff.presented, .inline, "前提: インライン")
+    let upper = try menu(
+      inline.list, "m.txt", .inserted(source: 0, line: 4), bucket: .staged)
+    XCTAssertEqual(try copied(upper), code(4, "depth"), "前提: 上段のまとまった行を押している")
+    XCTAssertEqual(try reference(upper), "m.txt:6", "重なりの上段")
+  }
+
   // MARK: - 足場
 
   /// 押す所と、面の横の位置。消えた字は、`compute(` の直後に差し込まれる。
