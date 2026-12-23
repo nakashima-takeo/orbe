@@ -57,6 +57,23 @@ extension EditorDiffTests {
     XCTAssertTrue(surface.rows.isEmpty)
   }
 
+  /// 元の仮の文書のファイルを、行き先の Changes の diff が既に使っていれば、diff の文書が仮の文書になる——次に仮で開いた
+  /// ファイルと入れ替わる。
+  func testAbsorbKeepsAFileTemporaryWhenTheDiffAlreadyHasItsDocument() throws {
+    try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
+    try repo.write("b.txt", "b\n")
+    let (dest, _) = tab()
+    let diff = try dest.group.editor.openDiff(id("a.txt", .workingTree))
+    let from = bareGroup()
+    _ = try from.editor.open(repo.url("a.txt"), as: .preview)
+
+    dest.group.absorb(from)
+
+    XCTAssertTrue(dest.group.editor.documents.first === diff.document)
+    _ = try dest.group.editor.open(repo.url("b.txt"), as: .preview)
+    XCTAssertEqual(dest.group.editor.documents.map(\.url), [repo.url("b.txt")])
+  }
+
   /// 勝つのは片側だけが未保存ならその側の文書（→ `EditorSession.adopt`）。行き先の Changes の diff も勝った文書を使う。
   func testAbsorbLeavesOneDocumentPerFileAcrossTheDocumentsAndTheDiff() throws {
     try repo.write("b.txt", "b\n")
