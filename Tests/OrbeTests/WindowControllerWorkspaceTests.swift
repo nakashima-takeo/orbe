@@ -43,6 +43,20 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
     XCTAssertEqual(wc.window.title, "default", "アクティブ削除後は残った workspace がアクティブ")
   }
 
+  /// 削除した workspace だけを、1 度だけ知らせる。知らせないと、workspace の無いジョブが残り、消していないのに知らせると、ジョブと履歴を失う。
+  func testOnlyARemovedWorkspaceIsReported() {
+    let wc = WindowController()
+    var removed: [UUID] = []
+    wc.onWorkspaceRemoved = { removed.append($0) }
+    wc.createWorkspace(name: "second", rootPath: "/tmp/ws-second")
+    let second = wc.workspaces[wc.activeWorkspace].id
+
+    wc.closeWorkspace(wc.activeWorkspace, origin: .gesture)
+    wc.closeWorkspace(wc.activeWorkspace, origin: .gesture)  // 最後の通常 workspace は削除できない
+
+    XCTAssertEqual(removed, [second])
+  }
+
   // MARK: - パレットの並びと、行の詳細メニュー
 
   /// Home が最上段、起源 workspace（配列で最初の通常 workspace）が 2 段目に MRU より優先して固定される。
