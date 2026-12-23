@@ -138,8 +138,7 @@ final class MetalTextView: TextSurfaceInputView {
     if Self.submitKeys.contains(chord), let surface, let site = surface.primarySite,
       let field = site.field
     {
-      place?.stack.userDidInput()
-      surface.userDidInput()
+      userDidInput(on: surface)
       guard !event.isARepeat else { return true }
       surface.input(keystroke: event.timestamp) {
         site.editor.finishComposition(.commit)
@@ -150,8 +149,7 @@ final class MetalTextView: TextSurfaceInputView {
     guard let selector = Self.multiCursorKeys[chord] else {
       return super.performKeyEquivalent(with: event)
     }
-    place?.stack.userDidInput()
-    surface?.userDidInput()
+    userDidInput(on: surface)
     surface?.input(keystroke: event.timestamp) { _ = perform(selector, with: nil) }
     return true
   }
@@ -310,9 +308,14 @@ final class MetalTextView: TextSurfaceInputView {
 
   // MARK: - 出来事
 
-  override func scrollWheel(with event: NSEvent) {
-    surface?.userDidInput()
+  /// 利用者の操作を、並びと、それを受ける面 `surface` へ知らせる。
+  func userDidInput(on surface: MetalTextSurface?) {
     place?.stack.userDidInput()
+    surface?.userDidInput()
+  }
+
+  override func scrollWheel(with event: NSEvent) {
+    userDidInput(on: surface)
     place?.scrollWheel(event)
   }
 
@@ -325,7 +328,7 @@ final class MetalTextView: TextSurfaceInputView {
   /// DefaultKeyBinding の連続セレクタ）も、IME が「確定 → 次の未確定」を続けて呼ぶ打鍵も、呼び出しごとの状態はその場で
   /// 更新し、描くのは打鍵の後の 1 状態だけ。打鍵の時刻は取引が材料へ添える（打鍵→画面の遅れ）。
   override func keyDown(with event: NSEvent) {
-    place?.stack.userDidInput()
+    userDidInput(on: surface)
     guard let surface else {
       // 面の並びでキーの行き先が無い間も、スクロールだけのキーは並びが受ける。
       place?.inputScope {
@@ -334,7 +337,6 @@ final class MetalTextView: TextSurfaceInputView {
       }
       return
     }
-    surface.userDidInput()
     surface.inputScope {
       if !zoneTextIsPrimary { place?.stack.stopGlide() }
       surface.transact(keystroke: event.timestamp) { interpretKeyEvents([event]) }

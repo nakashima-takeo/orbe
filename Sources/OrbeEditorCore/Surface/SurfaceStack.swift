@@ -60,8 +60,8 @@ public protocol SurfaceStack: AnyObject {
   /// いる間は、送りを止めない操作では忘れない）。まだ確定していない置いた位置を当てた値。
   var anchorSection: AnyHashable? { get }
 
-  /// 利用者の操作（スクロール・押下・打鍵）を、並びの外で受けて並びへ届ける。並びが自分で受けた操作と同じに扱い、受け手へ
-  /// 知らせる（→ `SurfaceStackDelegate.stackDidReceiveUserInput`）。
+  /// 利用者の操作（スクロール・押下・右クリック・打鍵・メニューのコマンド）を、並びの外で受けて並びへ届ける。並びが自分で受けた
+  /// 操作と同じに扱い、受け手へ知らせる（→ `SurfaceStackDelegate.stackDidReceiveUserInput`）。
   func userDidInput()
 
   /// 区画 `id` の頭を、送り方 `motion` で上端に置く（列に無い id なら何もしない）。
@@ -235,7 +235,8 @@ public protocol SurfaceStackDelegate: AnyObject {
   func stackDidChangeSections(_ stack: any SurfaceStack)
   /// キーの行き先の面が変わった。
   func stackDidChangeKeySurface(_ stack: any SurfaceStack)
-  /// 並びが利用者の操作（スクロール・押下・打鍵。どの区画の上かに依らない）を受けたか、並びの外で受けた操作が届いた。
+  /// 並びが利用者の操作（スクロール・押下・右クリック・打鍵・メニューのコマンド。どの区画の上かに依らない）を受けたか、並びの
+  /// 外で受けた操作が届いた。
   func stackDidReceiveUserInput(_ stack: any SurfaceStack)
   /// 境が引かれた（`left` は、ポインタの位置から出した左の面の幅）。
   func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat)
@@ -243,8 +244,8 @@ public protocol SurfaceStackDelegate: AnyObject {
   func stackDidDoubleClickDivider(_ stack: any SurfaceStack)
   /// なめらかな送りが着地または中断で終わった。
   func stackDidEndGlide(_ stack: any SurfaceStack)
-  /// 載っている面の本文へ利用者操作（本文・未変更行番号の押下、本文の編集・選択変更・IME 変換）があった。右クリックは
-  /// 数えない。
+  /// 載っている面の本文へ利用者操作（本文・未変更行番号の押下、本文の編集・選択変更・IME 変換）があった。
+  /// `stackDidReceiveUserInput` と違い、右クリックは数えない。
   func stack(_ stack: any SurfaceStack, didInteractWithBodyOf surface: any TextSurface)
 }
 

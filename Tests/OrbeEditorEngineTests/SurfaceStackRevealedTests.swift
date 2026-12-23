@@ -164,7 +164,8 @@ final class SurfaceStackRevealedTests: EngineTestCase {
     }
   }
 
-  /// 利用者が操作した後（スクロール・押下・打鍵・⌘ の付いたキー・並びの外で受けた操作）は、見えている上端の区画を保つ。
+  /// 利用者が操作した後（スクロール・押下・右クリック・打鍵・面が処理する ⌘ の付いたキー・メインメニューから届くコマンド・並びの
+  /// 外で受けた操作）は、見えている上端の区画を保つ。
   func testUserInputReturnsTheAnchorToTheFirstVisibleSection() throws {
     let operations: [(String, @MainActor (Scene) throws -> Void)] = [
       (
@@ -184,6 +185,19 @@ final class SurfaceStackRevealedTests: EngineTestCase {
           try mouse($0.b, .leftMouseUp, at: CGPoint(x: 400, y: 50))
         }
       ),
+      (
+        "右クリック",
+        {
+          let view = $0.stack.place.view
+          let event = try XCTUnwrap(
+            NSEvent.mouseEvent(
+              with: .rightMouseDown, location: view.convert(CGPoint(x: 400, y: 50), to: nil),
+              modifierFlags: [], timestamp: CACurrentMediaTime(),
+              windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0,
+              clickCount: 1, pressure: 1))
+          _ = view.menu(for: event)
+        }
+      ),
       ("打鍵", { [self] in try key($0.b, String(UnicodeScalar(NSRightArrowFunctionKey)!)) }),
       (
         "⌘ の付いたキー",
@@ -200,7 +214,7 @@ final class SurfaceStackRevealedTests: EngineTestCase {
       ),
       ("並びの外で受けた操作", { $0.stack.userDidInput() }),
     ]
-    for (name, operate) in operations {
+    for (name, operate) in operations + menuCommands {
       let scene = try hostedScene()
       reveals[1].run(scene, .instant)
       scene.stack.flush()
@@ -212,6 +226,18 @@ final class SurfaceStackRevealedTests: EngineTestCase {
       scene.growMid()
       scene.stack.flush()
       XCTAssertEqual(try scene.top(of: "gap"), top, accuracy: 0.001, name)
+    }
+  }
+
+  /// メインメニューの編集の項目（⌘X など、キーで選んでも同じ）が、焦点の面へ送るコマンド。
+  private var menuCommands: [(String, @MainActor (Scene) throws -> Void)] {
+    let commands: [(String, Selector)] = [
+      ("カット", #selector(NSText.cut(_:))), ("コピー", #selector(NSText.copy(_:))),
+      ("ペースト", #selector(NSText.paste(_:))), ("取り消す", Selector(("undo:"))),
+      ("やり直す", Selector(("redo:"))), ("すべてを選択", #selector(NSResponder.selectAll(_:))),
+    ]
+    return commands.map { name, command in
+      (name, { XCTAssertTrue($0.stack.place.view.tryToPerform(command, with: nil), "前提: 面が受ける") })
     }
   }
 
@@ -242,7 +268,14 @@ final class SurfaceStackRevealedTests: EngineTestCase {
     scene.stack.place.reduceMotion = false
     scene.stack.keySurface = scene.b.surface
     scene.stack.flush()
-    addTeardownBlock { @MainActor in window.contentView = nil }
+    let board = NSPasteboard(name: NSPasteboard.Name("dev.orbe.test.\(UUID().uuidString)"))
+    board.declareTypes([.string], owner: nil)
+    board.setString("x", forType: .string)
+    scene.stack.place.view.pasteboard = board
+    addTeardownBlock { @MainActor in
+      window.contentView = nil
+      board.releaseGlobally()
+    }
     return scene
   }
 }

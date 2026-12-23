@@ -17,21 +17,22 @@ extension MetalTextView {
   /// 載せる。主が選べる文（絵の差し込みの文か、面の並びが描く絵の文）なら、選んだまとまりの文の部分を平文で写す（折り
   /// 返しで改行は入らない。選択が空なら何もしない）。
   @objc func copy(_ sender: Any?) {
-    guard !zoneTextIsPrimary else {
+    command {
+      guard zoneTextIsPrimary else { return writeCopy() }
       guard let text = zoneSelectedText else { return }
       pasteboard.declareTypes([.string], owner: nil)
       pasteboard.setString(text, forType: .string)
-      return
     }
-    surface?.inputScope { writeCopy() }
   }
 
   /// 写してから消す。選択が空なら行を消す。主の場が読むだけなら何もしない。
   @objc func cut(_ sender: Any?) {
     guard editable else { return }
-    surface?.input {
-      writeCopy()
-      surface?.primarySite?.editor.perform(.cut)
+    command {
+      surface?.transact {
+        writeCopy()
+        surface?.primarySite?.editor.perform(.cut)
+      }
     }
   }
 
@@ -40,17 +41,19 @@ extension MetalTextView {
   @objc func paste(_ sender: Any?) {
     guard let surface, let site = surface.primarySite else { return }
     let editor = site.editor
-    surface.input {
-      editor.finishComposition(.commit, interacted: true)
-      if let host = surface.host, let urls = fileURLs(on: pasteboard) {
-        editor.perform(.paste(host.insertionText(forFiles: urls), entireLine: false))
-        return
+    command {
+      surface.transact {
+        editor.finishComposition(.commit, interacted: true)
+        if let host = surface.host, let urls = fileURLs(on: pasteboard) {
+          editor.perform(.paste(host.insertionText(forFiles: urls), entireLine: false))
+          return
+        }
+        guard let string = pasteboard.string(forType: .string) else { return }
+        editor.perform(
+          .paste(
+            string, entireLine: pasteboard.availableType(from: [Self.entireLineType]) != nil,
+            pieces: pasteboard.propertyList(forType: Self.piecesType) as? [String]))
       }
-      guard let string = pasteboard.string(forType: .string) else { return }
-      editor.perform(
-        .paste(
-          string, entireLine: pasteboard.availableType(from: [Self.entireLineType]) != nil,
-          pieces: pasteboard.propertyList(forType: Self.piecesType) as? [String]))
     }
   }
 
@@ -122,10 +125,12 @@ extension MetalTextView {
   /// 押せばキャレットをそこへ動かし、選択の中（両端を含む）なら選択を保つ。行番号の列と git ガターは、選択の行の外で押せば
   /// その行を選ぶ（行番号で選べる変更行の番号の列なら、行の先頭へキャレットを置く）。本文と行番号の列の、行番号で選んだ行の
   /// 上では、選択を保たずにキャレットを置く（→ `placeBodySelection`）。絵の差し込みの押せる場所には、選んでいる文の上の
-  /// リンクを除いて、メニューを出さない。右クリックは本文への利用者操作に数えない。
+  /// リンクを除いて、メニューを出さない。右クリックは、押下と同じくどこを押しても利用者の操作として知らせるが、本文への
+  /// 利用者操作（→ `SurfaceStackDelegate.stack(_:didInteractWithBodyOf:)`）には数えない。
   override func menu(for event: NSEvent) -> NSMenu? {
     clearHoveredLink()
     let viewPoint = convert(event.locationInWindow, from: nil)
+    userDidInput(on: place?.surface(at: viewPoint))
     guard overview.area(at: viewPoint) == nil, let place else { return nil }
     if let menu = stackZoneMenu(at: viewPoint, in: place) { return menu }
     if let found = place.stack.text(at: viewPoint) { return stackTextMenu(for: found, in: place) }
@@ -363,10 +368,10 @@ extension MetalTextView: @preconcurrency NSServicesMenuRequestor {
 
   /// サービスが返した平文で主の場の選択を置き換える（前後で区切る。主が選べる文か読むだけの場なら受けない）。
   func readSelection(from pboard: NSPasteboard) -> Bool {
-    guard let surface, let site = surface.primarySite, site.isEditable,
+    guard let site = surface?.primarySite, site.isEditable,
       let string = pboard.string(forType: .string)
     else { return false }
-    surface.inputScope { site.editor.perform(.paste(string, entireLine: false)) }
+    command { site.editor.perform(.paste(string, entireLine: false)) }
     return true
   }
 }
