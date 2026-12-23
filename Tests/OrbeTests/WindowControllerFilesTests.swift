@@ -5,7 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// エディターからの、ファイルとフォルダの改名とゴミ箱。開いている文書は全 workspace の全連に在りうるので、どの連の文書も
+/// エディターからの、ファイルとフォルダの改名とゴミ箱への移動。開いている文書は全 workspace の全連に在りうるので、どの連の文書も
 /// 新しい場所に付いていき、未保存の編集を失わない。拒否したときと失敗したときは、ファイルも文書も元のまま。
 ///
 /// 壊れると何が起きるか。改名した後の ⌘S が、前の名前のファイルを作り直す。ほかの workspace で開いている同じファイルが前の
@@ -125,7 +125,7 @@ final class WindowControllerFilesTests: OrbeTestCase {
       Set(try FileManager.default.contentsOfDirectory(atPath: dir.path)), ["A.txt", "b.txt"])
   }
 
-  /// 行き先に、外で消えたファイルの未保存の文書が開いていれば、改名しない——1 つのファイルに文書が 2 つできる。未保存で
+  /// 行き先に、外で消えたファイルの未保存の文書が開いていれば、改名しない——改名すると 1 つのファイルに文書が 2 つできる。未保存で
   /// なければ、その文書を閉じて改名する。
   func testAnUnsavedDocumentAtTheDestinationRefusesTheRename() throws {
     let wc = launch()

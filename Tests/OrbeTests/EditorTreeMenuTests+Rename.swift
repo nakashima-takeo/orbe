@@ -22,7 +22,7 @@ extension EditorTreeMenuTests {
     field.keyDown(with: .key("\r", []))
   }
 
-  /// 根をこの連だけで改名できる面。
+  /// `files` を足したリポジトリを根にし、ツリーの改名を、この連だけを相手に行う面。
   private func hostRenaming(_ files: [String], rows: [String]) throws -> Hosted {
     let hosted = try host(files, rows: rows)
     hosted.tab.group.onRename = { [weak group = hosted.tab.group] move in
@@ -48,7 +48,7 @@ extension EditorTreeMenuTests {
     }
   }
 
-  /// フォルダを改名しても、開いていた中はそのままで、ほかの行の選択は動かない。改名したフォルダの中を選んでいれば、選択は
+  /// フォルダを改名しても、開閉はそのままで、ほかの行の選択は動かない。改名したフォルダの中を選んでいれば、選択は
   /// 新しいパスに付いていく。文書は開かない。
   func testRenamingAFolderKeepsWhatIsOpenAndSelected() throws {
     let hosted = try hostRenaming(["docs/sub/x.md", "docs/z.md"], rows: ["docs", "a.txt"])
@@ -107,8 +107,8 @@ extension EditorTreeMenuTests {
     XCTAssertEqual(hosted.names, ["a.txt"])
   }
 
-  /// フォルダの名前の大文字と小文字だけを変えても、git が前の綴りのまま覚えている中のファイルは、変更のあるファイルのまま——
-  /// 状態の字が付き、「差分を開く」が index の版との差分を開き、文書の git の印も index の版と比べる。
+  /// フォルダの名前の大文字と小文字だけを変えても、中のファイル（git は前の綴りのまま覚えている）は、変更のあるファイルのまま——
+  /// 状態の字が付き、「差分を開く」が index の版との差分を開き、文書の git の印も index の版と比べて出る。
   func testAFolderRenamedOnlyInCaseKeepsTheGitStateOfItsFiles() throws {
     try requireCaseInsensitiveVolume()
     let hosted = try hostRenaming(["docs/a.md"], rows: ["docs", "a.txt"])

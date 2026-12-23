@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// ツリーで改名したファイルの diff。壊れると、改名した後も前のパスの diff が、もう無いファイルの変更を見せ続ける。名前の
+/// ツリーで改名したファイルの diff。壊れると、改名した後も前のパスの diff が、もう無いファイルの変更を見せ続け、名前の
 /// 大文字と小文字だけを変えると、変更が「全部の行を消した」に化ける。
 extension EditorDiffTests {
   /// 前のパスの diff は、文書が未保存でも、全部の行の削除になる。文書は未保存のまま新しい名前に付いていく。

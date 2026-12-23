@@ -16,8 +16,8 @@ extension TabGroup {
 }
 
 extension OrbeTestCase {
-  /// 大文字と小文字だけが違う名前が同じ項目を指すボリュームでだけ起きることのテストが、先頭で呼ぶ。区別するボリュームでは
-  /// 飛ばす。
+  /// 大文字と小文字だけが違う名前が同じ項目を指すボリュームでしか起きないことを確かめるテストは、先頭でこれを呼ぶ。区別する
+  /// ボリュームでは飛ばす。
   func requireCaseInsensitiveVolume() throws {
     let volume = try TestScratch.caseDir.resourceValues(
       forKeys: [.volumeSupportsCaseSensitiveNamesKey])

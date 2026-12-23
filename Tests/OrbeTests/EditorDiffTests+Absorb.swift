@@ -57,7 +57,7 @@ extension EditorDiffTests {
     XCTAssertTrue(surface.rows.isEmpty)
   }
 
-  /// 元の仮の文書のファイルを、行き先の Changes の diff が既に使っていれば、diff の文書が仮の文書になる——次に仮で開いた
+  /// 元の連の仮の文書のファイルを、行き先の Changes の diff が既に使っていれば、diff の文書が仮の文書になる——次に仮で開いた
   /// ファイルと入れ替わる。
   func testAbsorbKeepsAFileTemporaryWhenTheDiffAlreadyHasItsDocument() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")

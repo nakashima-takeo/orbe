@@ -18,7 +18,7 @@ extension EditorDocumentBackgroundTests {
     nextTurn()
   }
 
-  /// 本文を 1 度編集した文書の構文の裏の仕事が、その編集を取り込んだ走りを終えて結果を置くまで、main を止めて待つ。戻った時点で、
+  /// 本文を 1 度編集した文書について、構文の裏の仕事がその編集を取り込んだ走りを終えて結果を置くまで、main を止めて待つ。戻った時点で、
   /// main はその結果をまだ受け取っていない。
   func finishTheSyntaxRunWithoutReceiving(of document: EditorDocument) throws {
     let worker = try XCTUnwrap(document.syntax)

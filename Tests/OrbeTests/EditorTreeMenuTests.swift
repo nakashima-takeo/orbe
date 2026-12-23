@@ -233,7 +233,7 @@ final class EditorTreeMenuTests: OrbeTestCase {
     XCTAssertTrue(isFile("d00/new.txt", hosted))
   }
 
-  /// 選ぶまでにフォルダが消えていれば、コピーのほかの項目は何もしない。
+  /// 選ぶまでにフォルダが消えていれば、コピー以外の項目は何もしない。
   func testItemsDoNothingOnceTheirFolderIsGone() throws {
     let hosted = try host(["docs/a.md"], rows: ["docs", "a.txt"])
     let docs = hosted.repo.root + "/docs"
