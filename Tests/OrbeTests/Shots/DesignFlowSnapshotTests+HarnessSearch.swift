@@ -65,7 +65,7 @@ extension HarnessSearchStage {
       reply: DesignSceneFixtures.harnessSearchReplyHead
         + DesignSceneFixtures.harnessSearchReplyTail)
     stream.handleBodyChange(.hubEvent(.pendingChanged(sessionId: "s1")))
-    settle(0.4)
+    pause(0.4)
   }
 
   /// 下端の左右どちらにも URL が収まらない幅へ窓を狭め、会話の下端の中央にポインタを置いて、リンクの URL を左上へ退避させる。
@@ -92,7 +92,7 @@ extension HarnessSearchStage {
 
   private func resize(width: CGFloat) {
     window.setContentSize(NSSize(width: width, height: 680))
-    settle(0.4)
+    pause(0.4)
   }
 
   fileprivate func clearHover() {
@@ -100,8 +100,14 @@ extension HarnessSearchStage {
     resize(width: 920)
   }
 
-  fileprivate func capture(index: Int, label: String, dark: Bool, dir: URL) throws {
+  /// 表示のアニメーションが収まるまで待つ。
+  private func pause(_ seconds: TimeInterval) {
+    RunLoop.current.run(until: Date().addingTimeInterval(seconds))
     settle()
+  }
+
+  fileprivate func capture(index: Int, label: String, dark: Bool, dir: URL) throws {
+    pause(0.2)
     let target = try XCTUnwrap(window.contentView)
     let rep = try XCTUnwrap(target.bitmapImageRepForCachingDisplay(in: target.bounds))
     target.cacheDisplay(in: target.bounds, to: rep)

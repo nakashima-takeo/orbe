@@ -62,6 +62,24 @@ extension DesignSceneFixtures {
       ], pending: [], inquiries: [])
   }
 
+  /// 「対象」が親に 3 か所、子に 2 か所ある、1 画面に収まる 2 つのセッション。
+  static func harnessSearchTwoSessionsSource() -> HarnessStreamModel.PreviewSource {
+    var source = HarnessStreamModel.PreviewSource(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo/github/orbe",
+      sessions: [
+        harnessLiveSession("s1", seq: 1, state: .idle),
+        harnessLiveSession("s2", seq: 2, parentId: "s1", role: "worker", state: .idle),
+      ],
+      entriesBySession: [
+        "s1": [searchHuman("対象を挙げてください。"), .message(text: "対象 A と対象 B です。")],
+        "s2": [searchHuman("確かめてください。"), .message(text: "対象 A を読み、対象 B と比べました。")],
+      ],
+      pendingBySession: [:], activeGroupsByParent: [:], inquiries: [], waitsBySession: [:],
+      previewNow: designOpenedAt, workingLocation: harnessWorkingLocation())
+    source.isLiveOverride = true
+    return source
+  }
+
   private static func searchSource(
     entries: [HarnessEntry], pending: [HarnessPendingEntry], inquiries: [HarnessInquiry]
   ) -> HarnessStreamModel.PreviewSource {

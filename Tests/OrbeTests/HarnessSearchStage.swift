@@ -49,7 +49,7 @@ final class HarnessSearchStage {
     host.teardownLinkHover()
     controller.finalizeHarnessForTermination()
     window.contentView = nil
-    RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+    nextTurn()
   }
 
   func show(_ source: HarnessStreamModel.PreviewSource) {
@@ -63,17 +63,29 @@ final class HarnessSearchStage {
     XCTAssertTrue(window.performKeyEquivalent(with: .specialKey(.downArrow, .command)))
     let tracker = stream.scrollTracker(for: stream.activeDisplayedSessionId)
     waitFor(
-      { tracker.isPinnedToBottom && tracker.scrollLatch?.measureAtBottom() == true }, "末尾へ移る")
-    settle(0.3)
+      {
+        tracker.isPinnedToBottom && tracker.scrollLatch?.measureAtBottom() == true
+          && tracker.scrollLatch?.isConvergingToBottom == false
+      }, "末尾へ移る")
+    settle()
   }
 
   /// `⌘F` で検索バーを開き、語を入れて、結果が届くまで待つ。
   func openSearch(typing needle: String) {
+    pressFind()
+    type(needle)
+    awaitAnswer()
+  }
+
+  func pressFind() {
     XCTAssertTrue(window.performKeyEquivalent(with: .key("f")))
     waitFor({ self.focus == .search }, "検索欄に焦点が入る")
-    stream.focusCoordinator.searchTextView?.insertText(
-      needle, replacementRange: NSRange(location: NSNotFound, length: 0))
-    awaitAnswer()
+  }
+
+  /// 焦点のある欄へ文字を入れる。
+  func type(_ text: String) {
+    (window.firstResponder as? NSTextView)?.insertText(
+      text, replacementRange: NSRange(location: NSNotFound, length: 0))
   }
 
   func awaitAnswer() {
@@ -81,13 +93,45 @@ final class HarnessSearchStage {
     settle()
   }
 
-  func awaitCurrentMatch(_ label: String) {
-    waitFor(
-      {
-        self.stream.scrollTracker(for: self.stream.activeDisplayedSessionId).scrollLatch?
-          .showsCurrentMatch(of: self.search) == true
-      }, "\(label) の一致が見える")
+  /// 現在の一致が見えるまで待ち、移動が落ち着いた後も見えていることを確かめる。
+  func awaitCurrentMatch(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
+    waitFor({ self.isCurrentMatchVisible }, "\(label) の一致が見える")
     settle()
+    XCTAssertTrue(isCurrentMatchVisible, "\(label) の一致が見え続ける", file: file, line: line)
+  }
+
+  /// 現在の一致の文字が、会話にも内側の横スクロールにも切り取られず、検索欄より下に出ているか。
+  /// 本番の移動の判定に頼らず、AppKit が返す文字の位置と可視範囲で確かめる。
+  private var isCurrentMatchVisible: Bool {
+    guard let current = search.current, let view = search.currentMatchView,
+      let field = stream.focusCoordinator.searchTextView
+    else { return false }
+    var rect = view.bounds
+    if let textView = view as? NSTextView {
+      guard let layout = textView.layoutManager, let container = textView.textContainer,
+        let range = matchRange(current.ordinal, in: textView.string)
+      else { return false }
+      let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+      let origin = textView.textContainerOrigin
+      rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
+        .offsetBy(dx: origin.x, dy: origin.y)
+    }
+    return !rect.isEmpty && view.visibleRect.contains(rect.insetBy(dx: 0.5, dy: 0.5))
+      && view.convert(rect, to: nil).maxY <= field.convert(field.visibleRect, to: nil).minY
+  }
+
+  /// `text` の中で `ordinal` 番目（0 始まり）に現れる、検索欄の語。
+  private func matchRange(_ ordinal: Int, in text: String) -> NSRange? {
+    let string = text as NSString
+    var found = NSRange(location: 0, length: 0)
+    for _ in 0...ordinal {
+      let start = NSMaxRange(found)
+      found = string.range(
+        of: search.bar.needle, options: .caseInsensitive,
+        range: NSRange(location: start, length: string.length - start))
+      guard found.location != NSNotFound else { return nil }
+    }
+    return found
   }
 
   func waitFor(_ condition: () -> Bool, _ message: String) {
@@ -98,10 +142,12 @@ final class HarnessSearchStage {
       }, message)
   }
 
-  func settle(_ seconds: TimeInterval = 0.1) {
-    window.contentView?.layoutSubtreeIfNeeded()
-    RunLoop.current.run(until: Date().addingTimeInterval(seconds))
-    window.contentView?.layoutSubtreeIfNeeded()
+  /// main のキューに積まれた処理と、それに続く画面の更新を済ませる。一致への収束（3 ターン）が終わるのに足りる回数だけ繰り返す。
+  func settle() {
+    for _ in 0..<6 {
+      nextTurn()
+      window.contentView?.layoutSubtreeIfNeeded()
+    }
   }
 
   /// 会話のスクロール位置。

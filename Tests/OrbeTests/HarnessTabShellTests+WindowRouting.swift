@@ -74,9 +74,7 @@ extension HarnessTabShellTests {
     XCTAssertTrue(host.performKeyEquivalent(with: .specialKey(.upArrow, .command)))
     XCTAssertTrue(host.performKeyEquivalent(with: .specialKey(.downArrow, .command)))
     XCTAssertEqual(faceActions, [.scrollToTop, .scrollToBottom])
-    // ⌘F は面の操作として渡す。ハーネスで働かない面ローカル操作は無動作で消費し、window コマンドは転送する。
-    XCTAssertTrue(host.performKeyEquivalent(with: .key("f")))
-    XCTAssertEqual(faceActions.last, .find)
+    // ハーネスで働かない面ローカル操作は無動作で消費し、window コマンドは転送する。
     for event in [
       NSEvent.key("s"), NSEvent.key("b"), NSEvent.key("="),
     ] {
