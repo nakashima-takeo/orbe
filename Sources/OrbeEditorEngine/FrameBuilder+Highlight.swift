@@ -93,21 +93,12 @@ extension FrameBuilder {
     ]
     layers.insert((highlights.find, c.palette.findMatch), at: highlights.crowded ? 0 : 2)
     layers.append((highlights.current, c.palette.currentFindMatch))
-    let originX = c.originX
     for (ranges, ink) in layers {
       for range in Highlights.slice(ranges, visible) {
         let from = max(range.location, row.head) - row.head
         let to = min(NSMaxRange(range) - row.head, row.laid.length)
         guard to > from else { continue }
-        for segment in carets.segments(from: from, to: to) {
-          let left = (originX + Double(segment.lowerBound) * g.scale).rounded()
-          let right = (originX + Double(segment.upperBound) * g.scale).rounded()
-          guard right > left else { continue }
-          highlightShapes.append(
-            ShapeInstance(
-              rect: SIMD4(Float(left), Float(rowTop), Float(right - left), Float(bottom - rowTop)),
-              color: ink.packed, radius: 0, kind: 0))
-        }
+        Self.fill(from..<to, in: (carets, rowTop), ink, to: &highlightShapes, c)
       }
     }
   }

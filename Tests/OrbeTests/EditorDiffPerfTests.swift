@@ -6,11 +6,11 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// diff の計測。`ORBE_EDITOR_PERF=1` のときだけ走る（`scripts/perf-editor.sh` が回す）。1MB の Swift の大きな書き換え
-/// ——編集の数が diff の上限の近く・上限越え・全行——で、裏の行差分の時間（上限の値の根拠）と、取り直した並びを作って、
-/// 並びの在る面（インラインの 1 面と並列の 2 面）に置き直す main の仕事を記録し、作業ツリー diff の中の打鍵 1 回の main の
-/// 仕事を測る。diff を開く 1 回は `testOpeningAWorkingTreeDiff` が測り、並列の diff の打鍵・開く 1 回・見せ方や画面が替わる
-/// 1 回は `EditorDiffPerfTests+Side*.swift` が測る。結果は `PERF` で始まる行に出す。
+/// diff の計測。`ORBE_EDITOR_PERF=1` のときだけ走る（`scripts/perf-editor.sh` が回す）。大きな書き換え（→ `LargeRewrite`）で、裏の比べ
+/// 1 回の時間（上限の値の根拠）と、取り直した並びを作って、並びの在る面（インラインの 1 面と並列の 2 面）に置き直す main の
+/// 仕事を記録し、作業ツリー diff の中の打鍵 1 回の main の仕事を測る。diff を開く 1 回は `testOpeningAWorkingTreeDiff`、
+/// 裏の結果を受け取る 1 回は `testReceivingResultsInASideBySideDiff` が測り、並列の diff の打鍵・開く 1 回・見せ方や画面が
+/// 替わる 1 回は `EditorDiffPerfTests+Side*.swift` が測る。結果は `PERF` で始まる行に出す。
 @MainActor
 final class EditorDiffPerfTests: OrbeTestCase {
   override func setUpWithError() throws {
@@ -21,21 +21,15 @@ final class EditorDiffPerfTests: OrbeTestCase {
   }
 
   func testLargeRewrite() throws {
-    let source = EditorTypingPerfTests.swiftSource(bytes: 1_000_000)
-    let lines = source.components(separatedBy: "\n")
-    let changing = { (every: Int) in
-      lines.enumerated().map { $0 % every == 3 ? $1 + " // changed" : $1 }.joined(separator: "\n")
-    }
-    let cases = [
-      ("1MB edits near the bound", source, changing(9)),
-      ("1MB edits over the bound", source, changing(4)),
-      ("1MB whole rewrite", source, lines.map { $0 + " // rewritten" }.joined(separator: "\n")),
-    ]
-    for (label, old, new) in cases {
+    for rewrite in LargeRewrite.all() {
+      let (label, old, new) = (rewrite.label, rewrite.old, rewrite.new)
       let (oldRope, newRope) = (TextRope(old), TextRope(new))
       var started = CACurrentMediaTime()
-      let hunks = LineDiff.hunks(old: oldRope, new: newRope, limit: EditorDiff.hunkLimit)
+      let comparison = LineComparison(old: oldRope, new: newRope, for: .diff)
       let background = CACurrentMediaTime() - started
+      started = CACurrentMediaTime()
+      let hunks = LineDiff.hunks(old: oldRope, new: newRope, limit: LineDiff.diff)
+      let lineDiff = CACurrentMediaTime() - started
       let gutter = LineDiff.hunks(old: oldRope, new: newRope, limit: LineDiff.gutter)
 
       let url = try caseFile("\(UUID().uuidString).swift", new)
@@ -56,7 +50,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
       // 取り直す前の並び（区間の一部が違う並び）を、開くときと同じく構成と一緒に置いておく。
       SurfaceLook(presentation: DiffStyle.inline, rows: rows(Self.earlierHunks(hunks)))
         .apply(to: surface)
-      document.hunkLimit = EditorDiff.hunkLimit
+      document.comparisonPurpose = .diff
       surface.flush()
       started = CACurrentMediaTime()
       surface.setPresentation(DiffStyle.inline, rows: rows(hunks))
@@ -64,8 +58,9 @@ final class EditorDiffPerfTests: OrbeTestCase {
       let place = CACurrentMediaTime() - started
       print(
         "PERF diff", label, "lines", oldRope.lineCount, "/", newRope.lineCount, "hunks",
-        hunks.count, "(gutter limit", gutter.count, ") background line diff", ms(background),
-        "main rows place", ms(place), "insertions", surface.rows.count)
+        hunks.count, "(gutter limit", gutter.count, ") pairs", comparison.pairs.entries.count,
+        "background comparison", ms(background), "(pairs and characters",
+        ms(background - lineDiff), ") main rows place", ms(place), "insertions", surface.rows.count)
       withExtendedLifetime((document, source)) {}
       try placeSideRows(label, old: old, new: new, hunks: hunks)
     }
@@ -92,7 +87,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
     let earlier = DiffRows.side(Self.earlierHunks(hunks), old: sides.old, new: sides.new)
     SurfaceLook(presentation: DiffStyle.side, rows: earlier.left).apply(to: left)
     SurfaceLook(presentation: DiffStyle.side, rows: earlier.right).apply(to: right)
-    document.hunkLimit = EditorDiff.hunkLimit
+    document.comparisonPurpose = .diff
     let stack = try XCTUnwrap(
       makeMetalSurfaceStack(style: style, overview: .thumbs) as? MetalSurfaceStack)
     stack.viewStateDidChange(
@@ -127,7 +122,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
     let new = lines.enumerated().map { $0 % 100 == 3 ? $1 + " // changed" : $1 }
       .joined(separator: "\n")
     let (oldRope, newRope) = (TextRope(source), TextRope(new))
-    let hunks = LineDiff.hunks(old: oldRope, new: newRope, limit: EditorDiff.hunkLimit)
+    let hunks = LineDiff.hunks(old: oldRope, new: newRope, limit: LineDiff.diff)
     let url = try caseFile("\(UUID().uuidString).swift", new)
     let surface = try XCTUnwrap(
       makeMetalTextSurface(style: EditorStyle.make(), omittedLabel: { "\($0)" })

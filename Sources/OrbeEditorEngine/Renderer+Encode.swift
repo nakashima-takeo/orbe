@@ -139,8 +139,8 @@ extension Renderer {
   /// 段で、呼び手が `setTarget` で同じ左上を置いておく）、切り取りはどれも `clip`（描く先の px）の中に収める。
   ///
   /// 面 1 コマの重ねる順（ここが唯一の置き場）。下から、上端の余白の下に切り取って 行の型の地 → 面の幅の層（畳みの帯と
-  /// 行の境の飾り帯）の箱 → 図形 → 画像 → 字 → 色付きの字、本文の列に切り取って 選択の
-  /// 地・未確定の文字の地 → 強調の地 → 行の装備（空白の丸点・URL の下線）、行番号の列と本文の列に切り取って
+  /// 行の境の飾り帯）の箱 → 図形 → 画像 → 字 → 色付きの字、本文の列に切り取って 字の
+  /// 範囲の地 → 選択の地・未確定の文字の地 → 強調の地 → 行の装備（空白の丸点・URL の下線）、行番号の列と本文の列に切り取って
   /// 絵の差し込みの箱（影 → 塗り → 枠線。影は行番号の列にも落ち、行番号と印がその上に出る）、本文の列に切り取って
   /// 絵の差し込みの画像 → 絵の差し込みの文の選択の地 → 本文の字と長い行の「ほか N 字」と絵の差し込みの字 → 色付きの
   /// 字（絵文字など）、絵の差し込みの入力欄ごとにその矩形と本文の列の交わりに切り取って 入力欄の選択と未確定の
@@ -168,6 +168,7 @@ extension Renderer {
     instances.glyphs(built.wide.text, pass.atlas.monoPages, pass.pipelines.mono, encoder)
     instances.glyphs(built.wide.color, pass.atlas.colorPages, pass.pipelines.color, encoder)
     scissor(built.textScissor)
+    instances.shapes(built.characterShapes, encoder, pass)
     instances.shapes(built.overlays.under, encoder, pass)
     instances.shapes(built.highlightShapes, encoder, pass)
     instances.shapes(built.decorShapes, encoder, pass)

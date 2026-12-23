@@ -312,16 +312,35 @@ extension EditorDiff {
     }
   }
 
+  /// 3 層版の 2 つの行の比べ（`HEAD → index` と `index → 作業ツリー`）と、それを分解した区間列。
+  struct RevisionLayers: Sendable {
+    let staged: LineComparison
+    let unstaged: LineComparison
+    let segments: [DiffLayers.Segment]
+    /// `staged` の対の新しい側を、作業ツリーの行へ移したもの（→ `LinePairs.carried(through:)`）。
+    let stagedInWorktree: LinePairs
+
+    init(staged: LineComparison, unstaged: LineComparison, stagedIndexValidLimit: Int?) {
+      self.staged = staged
+      self.unstaged = unstaged
+      segments = DiffLayers.merge(
+        staged: staged.hunks, unstaged: unstaged.hunks,
+        stagedIndexValidLimit: stagedIndexValidLimit)
+      stagedInWorktree = staged.pairs.carried(through: unstaged.hunks)
+    }
+  }
+
   /// 解決済みの両側・3 層状態の排他表現（2 層⇄3 層遷移時に旧状態が残らないように 1 箇所で持つ）。
   enum ResolvedState {
     case none
     case document(base: String)
     case documentReplacing(isSubmodule: Bool)
-    case revisions(texts: SideTexts, hunks: [LineHunk], lineDiff: Bool, isSubmodule: Bool)
+    case revisions(
+      texts: SideTexts, comparison: LineComparison, lineDiff: Bool, isSubmodule: Bool)
     case layeredDocument(
-      head: String?, index: String?, stagedHunks: [LineHunk], unstagedReplaces: Bool,
+      head: String?, index: String?, staged: LineComparison, unstagedReplaces: Bool,
       isSubmodule: Bool)
-    case layeredRevisions(LayeredRevisions, segments: [DiffLayers.Segment])
+    case layeredRevisions(LayeredRevisions, layers: RevisionLayers)
 
     /// 3 層状態で使う中間（`index` 版）の本文。2 層状態・index 不在・未解決では nil。
     var layeredIndex: String? {

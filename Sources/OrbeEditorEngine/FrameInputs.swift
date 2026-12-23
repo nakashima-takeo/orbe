@@ -260,6 +260,8 @@ struct FrameMaterial: Sendable {
   var rows = RowLayout(lineHeight: 1)
   /// 差し込んだ行の出どころの写しの配列（並びと同じ書き込みで置き、出どころの役割が変われば置き直す）。
   var rowSourceContents: [SurfaceContent] = []
+  /// 見え方を替える字の範囲（文書の行の範囲は、写しと同じ書き込みでずらして置く）。
+  var characters = SurfaceCharacters()
   /// 表示の構成のうち、配置と描き方に効くもの。
   var arrangement = SurfaceArrangement()
   /// 絵の差し込みを描く材料（絵の差し込みの同一性で引く。並びの塊の中身と同じ書き込みで置く）。

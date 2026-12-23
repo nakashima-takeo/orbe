@@ -234,7 +234,7 @@ extension EditorDiffStageTests {
     XCTAssertFalse(diff.hasBeenShown)
 
     // `baseline` 更新 → `waitUntilCaughtUp()` が `EditorDocument.receive()`（`isReceiving == true`）内で
-    // `settleHunks` → `onPlanChange` → `clearLineSelection` → `diffLineSelectionDidChange` を駆動する。
+    // `announceHunks` → `onPlanChange` → `clearLineSelection` → `diffLineSelectionDidChange` を駆動する。
     // 末尾側の行だけ差を変えることで、表示中の上端より上の行高を保ったまま `RowPlan` を変化させる。
     var updatedBase = lines
     updatedBase[58] = "BASE 58"

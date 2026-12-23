@@ -334,10 +334,10 @@ final class EditorDocumentTests: XCTestCase {
     let start = text.point(at: at)
     text.replace(NSRange(location: at, length: 0), with: insertion)
     let edit = log.append(
-      TextEdit(range: NSRange(location: at, length: 0), replacement: insertion), start: start,
-      oldEnd: start,
-      newEnd: TextPoint(row: start.row, column: start.column + insertion.utf16.count),
-      keepsStartRow: false)
+      TextEdit(range: NSRange(location: at, length: 0), replacement: insertion),
+      at: EditSpan(
+        start: start, oldEnd: start,
+        newEnd: TextPoint(row: start.row, column: start.column + insertion.utf16.count)))
     _ = layer.apply([edit], text: text)
     return (layer, text)
   }

@@ -2,8 +2,9 @@ import AppKit
 import OrbeEditorCore
 
 /// diff の面の表示の構成と行の型（色は `Theme` のトークン）。行の型の番号は `DiffRows` が指す。字は型に依らず構文の色で、
-/// 追加・削除は行の地と記号の列の ＋ / − で見分ける。並列で、左右の行を揃えるためだけに在る所——詰め物・対の行より
-/// 段が少ない行の下の、字の無い段・スレッドの反対側の空き——は、どれも詰め物の型の斜線で出る。
+/// 追加・削除は行の地と記号の列の ＋ / − で見分ける。並列では、変わった字の地を濃くし、その上で読みにくい構文の色だけを
+/// 置き換える。並列で、左右の行を揃えるためだけに在る所——詰め物・反対側の行より段が少ない行の下の、字の無い段・スレッドの
+/// 反対側の空き——は、どれも詰め物の型の斜線で出る。
 enum DiffStyle {
   /// 行の型の番号。
   static let added = 0
@@ -24,6 +25,9 @@ enum DiffStyle {
   static let threadOverride = 0
   static let draftOverride = 1
   static let selectedOverride = 0
+  /// 並列の変わった字の見え方の番号——消えた字と増えた字。
+  static let removedCharacters = 0
+  static let addedCharacters = 1
 
   /// インライン——番号 2 列（旧・新）・記号の列・印の列なし・ミニマップなし。値は 1 度だけ作る（色の値の同一性で面が
   /// 同じ構成の押し直しを見分ける）。
@@ -39,7 +43,7 @@ enum DiffStyle {
     SurfacePresentation(
       showsMinimap: false, numberWidth: Theme.Layout.editorDiffNumber,
       numberTrailing: Theme.Layout.editorDiffNumberTrailingSide, showsMarks: false,
-      lineStyles: lineStyles, gapStyle: pad)
+      lineStyles: lineStyles, characterStyles: characterStyles, gapStyle: pad)
 
   /// 3 層差分（すべての変更）のインライン・並列左（左端縦バーあり）・並列右（左端縦バーなし）。
   static let layeredInline =
@@ -53,13 +57,15 @@ enum DiffStyle {
     SurfacePresentation(
       showsMinimap: false, numberWidth: Theme.Layout.editorDiffNumber,
       numberTrailing: Theme.Layout.editorDiffNumberTrailingSide, showsMarks: false,
-      lineStyles: layeredLineStyles(withBar: true), gapStyle: pad)
+      lineStyles: layeredLineStyles(withBar: true), characterStyles: characterStyles,
+      gapStyle: pad)
 
   static let layeredSideRight =
     SurfacePresentation(
       showsMinimap: false, numberWidth: Theme.Layout.editorDiffNumber,
       numberTrailing: Theme.Layout.editorDiffNumberTrailingSide, showsMarks: false,
-      lineStyles: layeredLineStyles(withBar: false), gapStyle: pad)
+      lineStyles: layeredLineStyles(withBar: false), characterStyles: characterStyles,
+      gapStyle: pad)
 
   /// PR の diff のインラインと並列の片側——ほかの diff の構成に、行の頭のコメントの印と、行の上書きを足したもの。
   static let pullRequestInline = commenting(inline)
@@ -107,6 +113,16 @@ enum DiffStyle {
         signColor: Theme.Color.diffRemoved),
       LineStyle(background: hatch),
     ]
+
+  /// 並列の変わった字——行の地に重ねる濃い地と、その上の字の色。
+  private static let characterStyles: [CharacterStyle] = [
+    CharacterStyle(
+      background: Theme.Color.editorDiffRemovedCharacter,
+      roleColors: Theme.Color.editorDiffCharacterRoles),
+    CharacterStyle(
+      background: Theme.Color.editorDiffAddedCharacter,
+      roleColors: Theme.Color.editorDiffCharacterRoles),
+  ]
 
   /// 3 層差分用の行の型（0〜2 は通常差分と共通、3〜6 は重なり上段、7〜10 は重なり下段）。
   private static func layeredLineStyles(withBar: Bool) -> [LineStyle] {

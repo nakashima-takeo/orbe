@@ -15,10 +15,11 @@ extension MetalTextSurface {
     let placesPresentation = presentation != self.presentation
     let placesRows = !holds(rows)
     if !placesRows { retarget(rows) }
-    guard placesPresentation || placesRows else { return }
+    guard placesPresentation || placesRows else { return setCharacters(rows.characters) }
     transact {
       if placesPresentation { placePresentation(presentation, willReplaceRows: placesRows) }
       if placesRows { placeRows(rows) }
+      placeCharacters(rows.characters)
     }
   }
 
@@ -177,6 +178,7 @@ extension MetalTextSurface {
     let restyles =
       presentation.lineStyles != self.presentation.lineStyles
       || presentation.lineOverrides != self.presentation.lineOverrides
+      || presentation.characterStyles != self.presentation.characterStyles
       || presentation.gapStyle != self.presentation.gapStyle
       || presentation.leadingMark?.lineColor != self.presentation.leadingMark?.lineColor
       || presentation.foldBand != self.presentation.foldBand
@@ -209,10 +211,11 @@ extension MetalTextSurface {
     }
   }
 
-  /// 今の並びが `rows` と同じ中身か。比べるのは 4 つ——差し込み、区間の見え方、畳み、出どころの配列。受け手は比べない
-  /// （→ `retarget`）。数・末尾の区間の始まり・差し込みの境と形（中身の種類・差し込んだ行の数・絵の差し込みと空きの
-  /// 同一性・飾り帯の番号）・畳みを先に比べ、区間と差し込んだ行の中身は最後に比べる。中身の違う並びを軽い比較で早く
-  /// 見分けるため、末尾の区間の始まりを先に確かめる。一致する並びは最後まで比べるので、判定は順に依らない。
+  /// 今の並びが `rows` と同じ中身か。比べるのは 4 つ——差し込み、区間の見え方、畳み、出どころの配列。受け手
+  /// （→ `retarget`）と字の範囲（→ `setCharacters`）は比べない。数・末尾の区間の始まり・差し込みの境と形（中身の種類・
+  /// 差し込んだ行の数・絵の差し込みと空きの同一性・飾り帯の番号）・畳みを先に比べ、区間と差し込んだ行の中身は最後に比べる。
+  /// 中身の違う並びを軽い比較で早く見分けるため、末尾の区間の始まりを先に確かめる。一致する並びは最後まで比べるので、判定は
+  /// 順に依らない。
   private func holds(_ rows: SurfaceRows) -> Bool {
     let spans = rows.spans
     let laidSpans = self.rows.spans

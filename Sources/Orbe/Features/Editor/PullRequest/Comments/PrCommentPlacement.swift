@@ -69,7 +69,7 @@ final class PrCommentPlacement {
   ) {
     computing = ends
     isMoving = true
-    let (origin, limit) = (origin, EditorDiff.hunkLimit)
+    let (origin, limit) = (origin, LineDiff.diff)
     Task.detached(priority: .userInitiated) { [weak self] in
       let target = Self.target(of: origin.range, from: origin.basis, to: shown, limit: limit)
       await MainActor.run { [weak self] in

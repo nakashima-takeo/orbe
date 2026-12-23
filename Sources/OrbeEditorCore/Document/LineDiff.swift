@@ -58,26 +58,43 @@ public enum LineDiff {
   /// ガターの上限（残りの行数）。
   public static let maximumComparedLines = 1_000
   public static let gutter = Limit.lines(maximumComparedLines)
+  /// diff の上限。編集の数で切るので、大きなファイルの離れた変更も行ごとに取り、1MB 級でも 1 秒未満に収まる。
+  public static let diff = Limit.edits(10_000)
 
-  /// 本文の写しは、差分を取る間だけ連続した UTF-16 の列に写す（Myers が行を任意の順に引くため。取り終えたら手放す）。
+  /// 底の本文と写しの行差分。
   public static func hunks(base: String, current: TextRope, limit: Limit = gutter) -> [LineHunk] {
-    if base.isEmpty { return againstEmpty(Ends(current), isNew: true) }
-    if current.length == 0 { return againstEmpty(Ends(base), isNew: false) }
-    return hunks(ContiguousArray(base.utf16), current.contiguousUnits(), limit: limit)
+    compared(base: base, current: current, limit: limit).hunks
   }
 
   /// 2 つの写しの行差分（`old` が底）。
   public static func hunks(old: TextRope, new: TextRope, limit: Limit) -> [LineHunk] {
-    if old.length == 0 { return againstEmpty(Ends(new), isNew: true) }
-    if new.length == 0 { return againstEmpty(Ends(old), isNew: false) }
-    return hunks(old.contiguousUnits(), new.contiguousUnits(), limit: limit)
+    compared(old: old, new: new, limit: limit).hunks
   }
 
   /// 2 つの本文の行差分（`old` が底）。
   public static func hunks(old: String, new: String, limit: Limit = gutter) -> [LineHunk] {
-    if old.isEmpty { return againstEmpty(Ends(new), isNew: true) }
-    if new.isEmpty { return againstEmpty(Ends(old), isNew: false) }
-    return hunks(ContiguousArray(old.utf16), ContiguousArray(new.utf16), limit: limit)
+    if old.isEmpty { return againstEmpty(Ends(new), isNew: true).hunks }
+    if new.isEmpty { return againstEmpty(Ends(old), isNew: false).hunks }
+    return compared(ContiguousArray(old.utf16), ContiguousArray(new.utf16), limit: limit).hunks
+  }
+
+  /// 行差分と、それを取るために割った両側の行（片側が空の本文なら、行を割らないので nil）。
+  struct Compared {
+    let hunks: [LineHunk]
+    var lines: (old: [Line], new: [Line])?
+  }
+
+  /// 本文の写しは、差分を取る間だけ連続した UTF-16 の列に写す（Myers が行を任意の順に引くため。取り終えたら手放す）。
+  static func compared(base: String, current: TextRope, limit: Limit) -> Compared {
+    if base.isEmpty { return againstEmpty(Ends(current), isNew: true) }
+    if current.length == 0 { return againstEmpty(Ends(base), isNew: false) }
+    return compared(ContiguousArray(base.utf16), current.contiguousUnits(), limit: limit)
+  }
+
+  static func compared(old: TextRope, new: TextRope, limit: Limit) -> Compared {
+    if old.length == 0 { return againstEmpty(Ends(new), isNew: true) }
+    if new.length == 0 { return againstEmpty(Ends(old), isNew: false) }
+    return compared(old.contiguousUnits(), new.contiguousUnits(), limit: limit)
   }
 
   /// 本文の端——先頭と末尾の単位と、行の数（空の本文には無い）。
@@ -107,23 +124,23 @@ public enum LineDiff {
   /// 空の本文と空でない本文の行差分を、行を割らずに端の行だけで決める（本文が写しなら、空の本文との diff を本文の
   /// 大きさに依らない手間で出す）。空の本文の 1 行は、本文の先頭か末尾の空の行とだけ対応させる（途中の空の行には
   /// 結ばない）。区間は初めから塊の切れ目にある。`isNew` なら本文が新しい側（両側とも空なら区間は無い）。
-  private static func againstEmpty(_ text: Ends?, isNew: Bool) -> [LineHunk] {
-    guard let text else { return [] }
+  private static func againstEmpty(_ text: Ends?, isNew: Bool) -> Compared {
+    guard let text else { return Compared(hunks: []) }
     let firstIsEmpty = text.first == newline
     let shared = firstIsEmpty || text.last == newline ? 1 : 0
     let start = firstIsEmpty ? 1 : 0
     let emptyRest = 1 - shared
     let textRest = text.lineCount - shared
-    return [
+    return Compared(hunks: [
       isNew
         ? hunk(oldStart: start, oldCount: emptyRest, newStart: start, newCount: textRest)
         : hunk(oldStart: start, oldCount: textRest, newStart: start, newCount: emptyRest)
-    ]
+    ])
   }
 
-  private static func hunks(
+  private static func compared(
     _ baseUnits: ContiguousArray<UInt16>, _ currentUnits: ContiguousArray<UInt16>, limit: Limit
-  ) -> [LineHunk] {
+  ) -> Compared {
     let old = lines(of: baseUnits)
     let new = lines(of: currentUnits)
     let tail = baseUnits.last == newline && currentUnits.last == newline ? 1 : 0
@@ -131,7 +148,7 @@ public enum LineDiff {
     let rest = restHunks(
       old[prefix..<(old.count - suffix)], new[prefix..<(new.count - suffix)], prefix: prefix,
       limit: limit)
-    return alignedToBlocks(rest, old, new, tail: tail)
+    return Compared(hunks: alignedToBlocks(rest, old, new, tail: tail), lines: (old, new))
   }
 
   /// 共通の先頭 `prefix` 行と共通の末尾を落とした残りの行差分。

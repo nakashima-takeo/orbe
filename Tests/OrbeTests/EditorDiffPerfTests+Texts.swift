@@ -1,7 +1,8 @@
 import Foundation
 import OrbeEditorCore
 
-/// diff の計測の本文と区間——長い行の日本語の段落とその書き換え・ASCII の行・取り直す前の区間の列。
+/// diff の計測の本文と区間——長い行の日本語の段落とその書き換え・字を等間隔に替えた漢字の行・ASCII の行・取り直す前の
+/// 区間の列。
 extension EditorDiffPerfTests {
   /// 取り直す前の区間の列——区間が 2 つ以上なら、10 個に 1 個を除いたもの（取り直すと、その区間の削除行が加わる）。1 つ
   /// なら、真ん中で 2 つに割ったもの（取り直すと、同じ削除行のまま区間の形だけが変わる）。
@@ -71,6 +72,27 @@ extension EditorDiffPerfTests {
     }.joined(separator: "\n")
   }
 
+  /// 1 行 `length` 字の漢字（1 字が 1 語になる）の行を `lines` 行並べた本文と、そのどの行も字の 2/5 を等間隔に替えた
+  /// 本文。替える字の割合は、行が対になる範囲で差分が最も重くなるようにしてある。
+  static func rewrittenCharacters(lines: Int, length: Int) -> (old: String, new: String) {
+    var seed: UInt64 = 7
+    let character = { () -> UInt16 in
+      seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+      return 0x4E00 + UInt16((seed >> 33) % 20_000)
+    }
+    let old = (0..<lines).map { _ in (0..<length).map { _ in character() } }
+    let new = old.map { line -> [UInt16] in
+      var line = line
+      let count = length * 2 / 5
+      for k in 0..<count { line[k * length / count] = character() }
+      return line
+    }
+    let text = { (lines: [[UInt16]]) in
+      lines.map { String(decoding: $0, as: UTF16.self) }.joined(separator: "\n")
+    }
+    return (text(old), text(new))
+  }
+
   /// 長さ `length` の ASCII の行（Swift の宣言の形）を `count` 行。
   static func asciiLines(count: Int, length: Int) -> [String] {
     (0..<count).map { row in
@@ -82,5 +104,78 @@ extension EditorDiffPerfTests {
       }
       return String(line.prefix(length))
     }
+  }
+}
+
+/// 計測に使う大きな書き換え。内訳は次のとおり。
+/// - 1MB の Swift の 4 つ——編集の数が、diff の上限の近く・上限のすぐ手前（続けて一致する行が最も短い、1 行おきの書き換え）・
+///   上限越え・全行。
+/// - 変わった行の字数が対を求める上限の近くの 5 つ——長い行、1 行の変更が上限いっぱいの長い行、多くの行、全部の行の組を比べる
+///   最も大きい区間が続くもの（似た行と、似ていない行の 2 つ）。
+/// - その最も大きい区間で、どの行の組も、字を足しただけの語を上限いっぱいの語の組から探すもの。
+@MainActor
+struct LargeRewrite {
+  let label: String
+  let old: String
+  let new: String
+
+  static func all() -> [LargeRewrite] {
+    let source = EditorTypingPerfTests.swiftSource(bytes: 1_000_000)
+    let lines = source.components(separatedBy: "\n")
+    let changing = { (isChanged: (Int) -> Bool) in
+      lines.enumerated().map { isChanged($0) ? $1 + " // changed" : $1 }.joined(separator: "\n")
+    }
+    let kanji = { (label: String, lines: Int, length: Int, rows: Int?) in
+      let texts = EditorDiffPerfTests.rewrittenCharacters(lines: lines, length: length)
+      return LargeRewrite(
+        label: label, old: sectioned(texts.old, every: rows), new: sectioned(texts.new, every: rows)
+      )
+    }
+    return [
+      kanji("500k characters in long lines", 450, 555, nil),
+      kanji("500k characters in lines at the edit bound", 200, 1_250, nil),
+      kanji("500k characters in many lines", 4_900, 51, nil),
+      kanji("500k characters in 158-line sections", 31 * 158, 50, 158),
+      LargeRewrite(
+        label: "500k characters of unlike words in 158-line sections",
+        old: sectioned(wordLines(count: 31 * 158, letters: 4, seed: 7), every: 158),
+        new: sectioned(wordLines(count: 31 * 158, letters: 4, seed: 11), every: 158)),
+      LargeRewrite(
+        label: "330k characters of extended short words in 158-line sections",
+        old: sectioned(wordLines(count: 31 * 158, prefix: "a", letters: 1, seed: 7), every: 158),
+        new: sectioned(wordLines(count: 31 * 158, prefix: "a", letters: 2, seed: 11), every: 158)),
+      LargeRewrite(label: "1MB edits near the bound", old: source, new: changing { $0 % 9 == 3 }),
+      LargeRewrite(
+        label: "1MB edits on every other line", old: source,
+        new: changing { $0 % 2 == 1 && $0 < 9_800 }),
+      LargeRewrite(label: "1MB edits over the bound", old: source, new: changing { $0 % 4 == 3 }),
+      LargeRewrite(
+        label: "1MB whole rewrite", old: source,
+        new: lines.map { $0 + " // rewritten" }.joined(separator: "\n")),
+    ]
+  }
+
+  /// 本文 `text` の `rows` 行ごとの前に、両側で同じ行を足した本文（nil なら `text` のまま）。
+  private static func sectioned(_ text: String, every rows: Int?) -> String {
+    guard let rows else { return text }
+    return text.components(separatedBy: "\n").enumerated().flatMap { index, line in
+      index % rows == 0 ? ["// section \(index / rows)", line] : [line]
+    }.joined(separator: "\n")
+  }
+
+  /// `prefix` に乱数の英字を `letters` 字足した語を 10 個並べた行を `count` 行。
+  private static func wordLines(
+    count: Int, prefix: String = "", letters: Int, seed: UInt64
+  ) -> String {
+    var seed = seed
+    let letter = { () -> UInt16 in
+      seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+      return 0x61 + UInt16((seed >> 33) % 26)
+    }
+    let word = {
+      prefix + String(decoding: (0..<letters).map { _ in letter() }, as: UTF16.self)
+    }
+    return (0..<count).map { _ in (0..<10).map { _ in word() }.joined(separator: " ") }
+      .joined(separator: "\n")
   }
 }

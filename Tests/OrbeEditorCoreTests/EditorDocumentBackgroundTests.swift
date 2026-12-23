@@ -29,45 +29,46 @@ final class EditorDocumentBackgroundTests: XCTestCase {
 
   // MARK: - 古い版の結果
 
-  /// 行差分の上限は文書が受け取る値で、変えると裏へ頼み直し、既定（ガター）では 1 区間に畳む大きな書き換えも行ごとの区間に
-  /// なる。上限を戻せば畳んだ区間に戻る。ハンクの底（`hunksBase`）は、底を置き直したときだけ、届くまで前の底のまま。
-  func testTheHunkLimitIsTheDocumentsAndRequestsAgain() throws {
+  /// 何のために比べるかは文書が受け取る値で、変えると裏へ頼み直す。diff に変えれば、既定（行の印）では 1 区間に
+  /// 畳む大きな書き換えも行ごとの区間になる。戻せば畳んだ区間に戻る。ハンクの底（`hunksBase`）は、底を置き直した
+  /// ときだけ、届くまで前の底のまま。
+  func testTheComparisonPurposeIsTheDocumentsAndRequestsAgain() throws {
     let n = LineDiff.maximumComparedLines
     let old = (0..<n).map { "old \($0)\n" }.joined()
     let new = (0..<n).map { $0 % 100 == 0 ? "new \($0)\n" : "old \($0)\n" }.joined()
     let (document, _) = try open("big.txt", new)
     document.baseline = old
     XCTAssertTrue(document.waitUntilCaughtUp())
-    XCTAssertEqual(document.hunks.count, 1, "前提: 既定の上限では 1 区間に畳む")
+    XCTAssertEqual(document.hunks.count, 1, "前提: 行の印のための比べでは 1 区間に畳む")
     var notified = 0
     document.onHunksChange = { if $0 == .changed { notified += 1 } }
-    document.hunkLimit = .edits(n)
-    XCTAssertEqual(document.hunksBase, old, "上限だけを変えた間は、前の上限の結果のまま今の底のハンク")
+    document.comparisonPurpose = .diff
+    XCTAssertEqual(document.hunksBase, old, "目的だけを変えた間は、前の目的の結果のまま今の底のハンク")
     XCTAssertTrue(document.waitUntilCaughtUp())
-    XCTAssertEqual(document.hunks.count, n / 100, "変えた上限で行ごとに取り直す")
-    XCTAssertGreaterThan(notified, 0, "上限を変えて取り直したハンクは、値が変わったとして知らせる")
+    XCTAssertEqual(document.hunks.count, n / 100, "diff のための比べで行ごとに取り直す")
+    XCTAssertGreaterThan(notified, 0, "目的を変えて取り直したハンクは、値が変わったとして知らせる")
     document.baseline = old + "tail\n"
     XCTAssertEqual(document.hunksBase, old, "底を変えたら、届くまで前の底とそのハンク")
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertEqual(document.hunksBase, old + "tail\n")
     document.baseline = old
-    document.hunkLimit = LineDiff.gutter
+    document.comparisonPurpose = .marks
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertEqual(document.hunks.count, 1)
   }
 
-  /// 同じ上限を置き直しても頼み直さない——見え方を載せ直すたびに上限を押す呼び手が、届いた結果の知らせでまた載せ直しても、
-  /// 裏の行差分が回り続けない。
-  func testSettingTheSameHunkLimitAgainRequestsNothing() throws {
+  /// 同じ目的を置き直しても頼み直さない——見え方を載せ直すたびに目的を押す呼び手が、届いた結果の知らせでまた載せ直しても、
+  /// 裏の比べが回り続けない。
+  func testSettingTheSameComparisonPurposeAgainRequestsNothing() throws {
     let (document, _) = try open("same.txt", "a\nb\n")
     document.baseline = "a\n"
-    document.hunkLimit = .edits(10)
+    document.comparisonPurpose = .diff
     XCTAssertTrue(document.waitUntilCaughtUp())
     var notified = 0
     document.onHunksChange = { _ in notified += 1 }
-    document.hunkLimit = .edits(10)
+    document.comparisonPurpose = .diff
     XCTAssertTrue(document.waitUntilCaughtUp())
-    XCTAssertEqual(notified, 0, "同じ上限では結果が届かない")
+    XCTAssertEqual(notified, 0, "同じ目的では結果が届かない")
   }
 
   /// 問いを頼んでから結果が届くまでに本文が変われば、結果はその後の編集に合わせてずらして届く——編集より後ろの一致は
@@ -138,7 +139,7 @@ final class EditorDocumentBackgroundTests: XCTestCase {
       $0.offset.isMultiple(of: 2) ? "let changed\($0.offset) = 1\n" : $0.element
     }
     let (document, surface) = try open("slow.swift", current.joined())
-    document.hunkLimit = LineDiff.Limit.edits(10_000)
+    document.comparisonPurpose = .diff
     document.baseline = base.joined()
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30))
     var keystrokes = 0

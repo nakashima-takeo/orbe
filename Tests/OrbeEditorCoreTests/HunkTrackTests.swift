@@ -171,6 +171,38 @@ final class HunkTrackTests: XCTestCase {
     XCTAssertEqual(other.hunks, tracked, "届く結果と同じ")
   }
 
+  /// 複数のカーソルで、連続する行を同時に消す・戻すときも、変えていない始まりの行を区間に入れない（届く結果と同じ印）。
+  func testABatchOnConsecutiveRowsKeepsTheStartRow() throws {
+    let cases = [
+      (
+        name: "空行 2 つの Backspace", text: "abc\n\n\nxyz\n", at: [3, 4], length: 1, to: "",
+        hunk: LineHunk(oldStart: 2, oldCount: 2, newStart: 1, newCount: 0)
+      ),
+      (
+        name: "1 字だけの行の、行頭と行末での Backspace", text: "abc\nd\nxyz\n", at: [3, 4], length: 1, to: "",
+        hunk: LineHunk(oldStart: 2, oldCount: 1, newStart: 1, newCount: 0)
+      ),
+      (
+        name: "空行 2 つの Backspace の取り消し", text: "abc\nxyz\n", at: [3, 3], length: 0, to: "\n",
+        hunk: LineHunk(oldStart: 1, oldCount: 0, newStart: 2, newCount: 2)
+      ),
+      (
+        name: "行末から次の行末までの選択 2 つの削除", text: "abc\nde\nfg\nxyz\n", at: [3, 6], length: 3, to: "",
+        hunk: LineHunk(oldStart: 2, oldCount: 2, newStart: 1, newCount: 0)
+      ),
+    ]
+    for item in cases {
+      let (document, surface) = try opened(item.text, base: item.text)
+      surface.apply(
+        item.at.map {
+          TextEdit(range: NSRange(location: $0, length: item.length), replacement: item.to)
+        })
+      XCTAssertEqual(document.hunks, [item.hunk], item.name)
+      XCTAssertTrue(document.waitUntilCaughtUp())
+      XCTAssertEqual(document.hunks, [item.hunk], "届く結果と同じ: \(item.name)")
+    }
+  }
+
   /// 行をつなぐ削除は、始まりの行と終わりの行の残りが違えば、始まりの行を変更に入れる（つないだ行は中身が変わる）。
   func testADeletionJoiningRowsWithDifferentRestsChangesTheStartRow() throws {
     let base = "ab\ncd\n"

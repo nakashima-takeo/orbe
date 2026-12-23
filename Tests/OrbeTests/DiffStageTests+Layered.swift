@@ -16,8 +16,8 @@ extension DiffStageTests {
     let head = TextRope("0\n1\n2\n3\n4\n5\n6\n7\n")
     let index = TextRope("0\n1\n2\n3\n4\nS5a\nS5b\n6\n7\n")
     let work = TextRope("0\nU1a\nU1b\nU1c\n2\n3\n4\nS5a\nS5b\n6\n7\n")
-    let stagedHunks = DiffRows.hunks(old: head, new: index, limit: EditorDiff.hunkLimit)
-    let unstagedHunks = DiffRows.hunks(old: index, new: work, limit: EditorDiff.hunkLimit)
+    let stagedHunks = DiffRows.hunks(old: head, new: index, limit: LineDiff.diff)
+    let unstagedHunks = DiffRows.hunks(old: index, new: work, limit: LineDiff.diff)
     let segments = DiffLayers.merge(staged: stagedHunks, unstaged: unstagedHunks)
     let mode = DiffStage.Mode.layered(stagedValid: .unrestricted, unstagedValid: .unrestricted)
     let plan = EditorDiff.RowPlan.layered(segments: segments, newSide: DiffRows.Side(work))
@@ -34,8 +34,8 @@ extension DiffStageTests {
     let index2 = TextRope("0\nS1a\nS1b\nS1c\n2\n3\n4\n5\n6\n7\n")
     let work2 = TextRope("0\nS1a\nS1b\nS1c\n2\n3\n4\n5\n7\n")
     let segs2 = DiffLayers.merge(
-      staged: DiffRows.hunks(old: head2, new: index2, limit: EditorDiff.hunkLimit),
-      unstaged: DiffRows.hunks(old: index2, new: work2, limit: EditorDiff.hunkLimit))
+      staged: DiffRows.hunks(old: head2, new: index2, limit: LineDiff.diff),
+      unstaged: DiffRows.hunks(old: index2, new: work2, limit: LineDiff.diff))
     let plan2 = EditorDiff.RowPlan.layered(segments: segs2, newSide: DiffRows.Side(work2))
     let inlineLayout2 = DiffStage.Layout(plan: plan2, mode: mode, isSide: false)
     let mappedInlineDel = DiffStage.mapRow(
@@ -56,8 +56,8 @@ extension DiffStageTests {
     let index = TextRope("0\nI1a\nI1b\n2\n3\n4\n")
     let work = TextRope("0\nW1\n2\n3\nW4\n")
     let segments = DiffLayers.merge(
-      staged: DiffRows.hunks(old: head, new: index, limit: EditorDiff.hunkLimit),
-      unstaged: DiffRows.hunks(old: index, new: work, limit: EditorDiff.hunkLimit))
+      staged: DiffRows.hunks(old: head, new: index, limit: LineDiff.diff),
+      unstaged: DiffRows.hunks(old: index, new: work, limit: LineDiff.diff))
     let mode = DiffStage.Mode.layered(stagedValid: .unrestricted, unstagedValid: .unrestricted)
     let plan = EditorDiff.RowPlan.layered(segments: segments, newSide: DiffRows.Side(work))
 
@@ -196,8 +196,8 @@ extension DiffStageTests {
     let index = TextRope("0\nS1\n2\nI3a\nI3b\n4\n5\n6\n")
     let work = TextRope("0\nS1\n2\nW3\n4\nU5\n6\n")
     let segments = DiffLayers.merge(
-      staged: DiffRows.hunks(old: head, new: index, limit: EditorDiff.hunkLimit),
-      unstaged: DiffRows.hunks(old: index, new: work, limit: EditorDiff.hunkLimit))
+      staged: DiffRows.hunks(old: head, new: index, limit: LineDiff.diff),
+      unstaged: DiffRows.hunks(old: index, new: work, limit: LineDiff.diff))
     let mode = DiffStage.Mode.layered(stagedValid: .unrestricted, unstagedValid: .unrestricted)
     let plan = EditorDiff.RowPlan.layered(segments: segments, newSide: DiffRows.Side(work))
     let inlineLayout = DiffStage.Layout(plan: plan, mode: mode, isSide: false)

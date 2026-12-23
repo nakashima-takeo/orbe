@@ -88,7 +88,7 @@ extension EditorDiffTests {
     XCTAssertNil(first.presented)
     XCTAssertEqual(surface.presentation, look, "見せなくなった面の見え方を戻さない")
     XCTAssertNil(surface.rows.wrapping, "見えない面の行を折り返し直さない")
-    XCTAssertEqual(document.hunkLimit, LineDiff.gutter, "行差分の上限はガターの上限に戻る")
+    XCTAssertEqual(document.comparisonPurpose, .marks, "比べの目的は行の印に戻る")
     tab.group.editor.show(document)
     XCTAssertEqual(surface.presentation, tab.group.view.editor.documentLook.presentation)
     XCTAssertTrue(surface.rows.isEmpty)

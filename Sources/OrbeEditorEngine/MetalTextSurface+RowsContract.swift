@@ -61,7 +61,8 @@ extension MetalTextSurface {
   }
 }
 
-/// 並びの契約に背くところ（→ `MetalTextSurface.zones(validating:lineCount:sourceLines:rowBands:)`）。
+/// 並びの契約に背くところ（→ `MetalTextSurface.zones(validating:lineCount:sourceLines:rowBands:)`・
+/// `MetalTextSurface.validate(_:lineCount:sourceLines:styles:)`）。
 enum RowsViolation: Error, Equatable {
   case boundaries
   case spans
@@ -69,6 +70,9 @@ enum RowsViolation: Error, Equatable {
   case insertedLines
   case rowBands
   case repeatedZone
+  case characterRows
+  case characterColumns
+  case characterStyles
 
   var message: String {
     switch self {
@@ -78,6 +82,9 @@ enum RowsViolation: Error, Equatable {
     case .insertedLines: "差し込んだ行が指す行は、出どころの写しの行の範囲（0..<行数）に収める"
     case .rowBands: "飾り帯の番号は表示の構成の rowBands の範囲に収める"
     case .repeatedZone: "同じ絵の差し込みは並びに 1 度だけ置く"
+    case .characterRows: "字の範囲の行は重ならない昇順で、文書か出どころの写しの行の範囲（0..<行数）に収める"
+    case .characterColumns: "行の中の字の範囲は交わらない昇順に並べる"
+    case .characterStyles: "字の範囲の見え方の番号は表示の構成の characterStyles の範囲に収める"
     }
   }
 }

@@ -10,7 +10,7 @@ import XCTest
 extension DiffRowsTests {
   private func layeredHunks(_ a: String?, _ b: String?) -> [LineHunk] {
     DiffRows.hunks(
-      old: a.map(TextRope.init), new: b.map(TextRope.init), limit: EditorDiff.hunkLimit)
+      old: a.map(TextRope.init), new: b.map(TextRope.init), limit: LineDiff.diff)
   }
 
   /// 3 層インライン——重なり ①〜③ で帯順・出どころ・番号有無・スタイル・文脈復帰が正しい。

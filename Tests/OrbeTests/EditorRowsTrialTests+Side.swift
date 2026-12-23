@@ -127,7 +127,7 @@ extension EditorRowsTrialTests {
     window.isReleasedWhenClosed = false
     window.appearance = NSAppearance(named: .darkAqua)
     let side = DiffRows.side(
-      LineDiff.hunks(base: old, current: TextRope(new), limit: EditorDiff.hunkLimit),
+      LineDiff.hunks(base: old, current: TextRope(new), limit: LineDiff.diff),
       old: DiffRows.Side(TextRope(old)), new: DiffRows.Side(TextRope(new)))
     let rows = [side.left, side.right]
     for (pane, rows) in zip(panes, rows) {

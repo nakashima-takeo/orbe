@@ -91,7 +91,7 @@ extension LinePatchTests {
   }
 
   private func assertHunkByHunkConvergence(old: String, new: String, label: String) {
-    let initial = LineDiff.hunks(old: old, new: new, limit: .edits(10_000))
+    let initial = LineDiff.hunks(old: old, new: new, limit: LineDiff.diff)
     guard !initial.isEmpty else { return }
 
     var curFwd = old
@@ -103,7 +103,7 @@ extension LinePatchTests {
       XCTAssertTrue(step.changed, "forward 逐次収束 changed \(label)")
       guard case .present(let next) = step.content else { return XCTFail("present 期待 \(label)") }
       XCTAssertFalse(Self.containsBareCR(.present(next)), "forward 逐次収束 裸 CR \(label)")
-      let nextHunks = LineDiff.hunks(old: next, new: new, limit: .edits(10_000))
+      let nextHunks = LineDiff.hunks(old: next, new: new, limit: LineDiff.diff)
       XCTAssertLessThan(nextHunks.count, remaining.count, "forward ハンク数減少 \(label)")
       curFwd = next
       remaining = nextHunks
@@ -120,7 +120,7 @@ extension LinePatchTests {
       XCTAssertTrue(step.changed, "reverse 逐次収束 changed \(label)")
       guard case .present(let next) = step.content else { return XCTFail("present 期待 \(label)") }
       XCTAssertFalse(Self.containsBareCR(.present(next)), "reverse 逐次収束 裸 CR \(label)")
-      let nextHunks = LineDiff.hunks(old: old, new: next, limit: .edits(10_000))
+      let nextHunks = LineDiff.hunks(old: old, new: next, limit: LineDiff.diff)
       XCTAssertLessThan(nextHunks.count, remaining.count, "reverse ハンク数減少 \(label)")
       curRev = next
       remaining = nextHunks
@@ -162,7 +162,7 @@ extension LinePatchTests {
     case (.present(let text), .absent):
       return (Set(0..<max(1, physicalLineCount(text))), [])
     case (.present(let oldText), .present(let newText)):
-      let hunks = LineDiff.hunks(old: oldText, new: newText, limit: .edits(10_000))
+      let hunks = LineDiff.hunks(old: oldText, new: newText, limit: LineDiff.diff)
       return (Set(hunks.flatMap(\.oldLines)), Set(hunks.flatMap(\.newLines)))
     }
   }
