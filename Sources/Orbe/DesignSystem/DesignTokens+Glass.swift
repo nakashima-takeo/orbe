@@ -76,7 +76,7 @@ extension Theme {
     /// 光を描く面が窓の外へ張り出す幅。`reach` に、端で光が切れて見えないための余裕を足す。
     static let inset: CGFloat = 32
 
-    /// macOS の標準の窓の角丸。窓の外から角の形を知る公開 API は無い。
+    /// macOS の標準の窓の角丸。角丸を読む公開 API は macOS 27 からなので、固定値で持つ。
     static let windowCornerRadius: CGFloat = if #available(macOS 26, *) { 16 } else { 10 }
   }
 

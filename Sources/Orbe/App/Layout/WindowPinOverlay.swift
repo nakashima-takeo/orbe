@@ -45,7 +45,8 @@ private struct WindowEdge: View {
   var body: some View {
     if #available(macOS 26, *) {
       // 実窓の角丸に追従する。最小値は、窓の角丸が伝わらない見本系で使う。
-      let edge = ConcentricRectangle(corners: .concentric(minimum: .fixed(Theme.Radius.card)))
+      let edge = ConcentricRectangle(
+        corners: .concentric(minimum: .fixed(Theme.WindowPinAura.windowCornerRadius)))
       // 窓の辺を中心に倍の太さで引き、外側の半分を切り落とす。`padding` で太さの半分だけ寄せると、寄せる幅が画素の境目へ
       // 丸められ、辺ごとに太さが変わる。
       edge.stroke(color, lineWidth: width * 2).clipShape(edge)
