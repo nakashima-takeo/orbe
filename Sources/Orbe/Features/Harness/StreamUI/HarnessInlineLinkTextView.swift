@@ -49,6 +49,7 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
   private static let selectionModifiers: NSEvent.ModifierFlags = [.shift, .option, .control]
 
   weak var linkHoverController: HarnessLinkHoverController?
+  var fileLinks: HarnessFileLinkContext?
 
   private(set) var hasLinks = false
   private var linkTrackingArea: NSTrackingArea?
@@ -208,7 +209,7 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
       linkHoverController?.clearAll()
       let upLocal = convert(event.locationInWindow, from: nil)
       if linkHit(at: upLocal)?.id == press.link.id {
-        openLink(press.link.url)
+        openLink(press.link.target)
       }
       return
     }
@@ -232,12 +233,26 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
   }
 
   override func linkMenuItems(at localPoint: NSPoint) -> [ActionMenu.Item] {
-    guard let url = linkHit(at: localPoint)?.url else { return [] }
+    guard let target = linkHit(at: localPoint)?.target else { return [] }
+    let labels: (open: L10nKey, copy: L10nKey)
+    let copied: String
+    switch target {
+    case .web(let url):
+      labels = (.linkOpen, .linkCopy)
+      copied = url.absoluteString
+    case .file(let path, _):
+      let opensInEditor =
+        if case .allow(.text) = UntrustedLink(localPath: path).decision { true } else { false }
+      labels = (
+        opensInEditor ? .harnessLinkOpenInEditor : .harnessActionOpen, .harnessLinkCopyPath
+      )
+      copied = path
+    }
     return [
-      ActionMenu.Item(localization.string(.linkOpen), true) { [weak self] in self?.openLink(url) },
-      ActionMenu.Item(localization.string(.linkCopy), true) {
-        AppPasteboard.copy(url.absoluteString)
+      ActionMenu.Item(localization.string(labels.open), true) { [weak self] in
+        self?.openLink(target)
       },
+      ActionMenu.Item(localization.string(labels.copy), true) { AppPasteboard.copy(copied) },
     ]
   }
 
@@ -267,11 +282,16 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
 
   // MARK: - Private Helpers
 
-  private func openLink(_ url: URL) {
-    if let controller = linkHoverController {
-      controller.openURL(url)
-    } else {
-      NSWorkspace.shared.open(url)
+  private func openLink(_ target: HarnessInlineLinkTarget) {
+    switch target {
+    case .web(let url):
+      if let controller = linkHoverController {
+        controller.openURL(url)
+      } else {
+        NSWorkspace.shared.open(url)
+      }
+    case .file(let path, let lines):
+      fileLinks?.open(HarnessFileOpenRequest(path: path, position: lines.map { .lines($0) }))
     }
   }
 

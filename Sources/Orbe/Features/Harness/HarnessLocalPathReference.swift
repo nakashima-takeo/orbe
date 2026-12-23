@@ -50,12 +50,13 @@ struct HarnessLocalPathReference: Equatable, Sendable {
     return .range(first...last)
   }
 
-  /// 絶対パス。相対パスは `cwd` 基準で、`cwd` が空なら `nil`。
+  /// 絶対パス。相対パスは `cwd` 基準で、`cwd` が空なら `nil`。末尾の `/` は、フォルダだけを指すので残す。
   static func absolutePath(_ path: String, cwd: String) -> String? {
     if path.hasPrefix("/") { return path }
     if path.hasPrefix("~/") { return NSHomeDirectory() + path.dropFirst() }
     guard !path.isEmpty, !cwd.isEmpty else { return nil }
-    return (cwd as NSString).appendingPathComponent(path)
+    let joined = (cwd as NSString).appendingPathComponent(path)
+    return path.hasSuffix("/") && !joined.hasSuffix("/") ? joined + "/" : joined
   }
 
   /// 実在を確かめる絶対パスの候補（優先順）。相対パスは `cwd` 基準、worktree の根基準の順。

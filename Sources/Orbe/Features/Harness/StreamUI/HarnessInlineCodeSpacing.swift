@@ -4,7 +4,7 @@ import AppKit
 struct HarnessInlineSegment: Equatable {
   let text: String
   let style: HarnessMarkdownInlineStyle
-  let link: URL?
+  let link: HarnessInlineLinkTarget?
   let chipId: Int?
   let linkId: Int?
   let trailingKern: CGFloat
@@ -31,10 +31,12 @@ enum HarnessInlineCodeSpacing {
   /// `[HarnessMarkdownInlineRun]` を境界 `kern` 付きの描画セグメント列へ展開する。
   /// `\n` 境界には `kern` を付与しない。`run.linkId` が与えられていればそれを引き継ぎ、
   /// 単体テスト等で未採番のリンクランには衝突しない決定論的 ID を補う。
+  /// `resolvedPaths` は、書かれたパスのうち実在したものの絶対パス。無いパスの候補はリンクにしない。
   static func buildSegments(
     from rawRuns: [HarnessMarkdownInlineRun],
     baseFont: NSFont,
-    textMetrics: HarnessTextMetrics
+    textMetrics: HarnessTextMetrics,
+    resolvedPaths: [String: String] = [:]
   ) -> [HarnessInlineSegment] {
     let runs = rawRuns.filter { !$0.text.isEmpty }
     guard !runs.isEmpty else { return [] }
@@ -50,8 +52,9 @@ enum HarnessInlineCodeSpacing {
       let isCode = run.style.contains(.code)
       let chipId: Int? = isCode ? nextChipId : nil
       if isCode { nextChipId += 1 }
+      let link = run.link.flatMap { target(of: $0, resolvedPaths: resolvedPaths) }
       let linkId: Int?
-      if run.link != nil {
+      if link != nil {
         if let assigned = run.linkId {
           linkId = assigned
         } else {
@@ -68,20 +71,30 @@ enum HarnessInlineCodeSpacing {
         let tail = String(run.text.suffix(1))
         segments.append(
           HarnessInlineSegment(
-            text: head, style: run.style, link: run.link,
+            text: head, style: run.style, link: link,
             chipId: chipId, linkId: linkId, trailingKern: 0))
         segments.append(
           HarnessInlineSegment(
-            text: tail, style: run.style, link: run.link,
+            text: tail, style: run.style, link: link,
             chipId: chipId, linkId: linkId, trailingKern: kern))
       } else {
         segments.append(
           HarnessInlineSegment(
-            text: run.text, style: run.style, link: run.link,
+            text: run.text, style: run.style, link: link,
             chipId: chipId, linkId: linkId, trailingKern: kern))
       }
     }
     return segments
+  }
+
+  private static func target(
+    of link: HarnessMarkdownLink, resolvedPaths: [String: String]
+  ) -> HarnessInlineLinkTarget? {
+    switch link {
+    case .web(let url): .web(url)
+    case .localPath(let reference):
+      resolvedPaths[reference.path].map { .file(path: $0, lines: reference.lines) }
+    }
   }
 
   private static func computeTrailingKerns(

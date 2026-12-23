@@ -1806,6 +1806,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessActionReturnToDraftHelp
   case harnessActionOpen
   case harnessOpenFileHelp
+  case harnessLinkOpenInEditor
+  case harnessLinkCopyPath
   case harnessBannerResuming
   case harnessBannerSavedDisconnected
   case harnessBannerAdapterMissingAll

@@ -17,12 +17,19 @@ struct HarnessBoundedCache<Key: Hashable, Value> {
   mutating func value(for key: Key, make: () -> Value) -> Value {
     if let cached = storage[key] { return cached }
     let created = make()
-    if storage.count >= limit, !order.isEmpty {
-      let oldest = order.removeFirst()
-      storage.removeValue(forKey: oldest)
-    }
-    storage[key] = created
-    order.append(key)
+    setValue(created, for: key)
     return created
+  }
+
+  /// 既存のキーは値だけを替え、挿入順を変えない。
+  mutating func setValue(_ value: Value, for key: Key) {
+    if storage[key] == nil {
+      if storage.count >= limit, !order.isEmpty {
+        let oldest = order.removeFirst()
+        storage.removeValue(forKey: oldest)
+      }
+      order.append(key)
+    }
+    storage[key] = value
   }
 }

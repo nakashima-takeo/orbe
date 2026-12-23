@@ -2,7 +2,7 @@ import AppKit
 import OrbeEditorCore
 import UniformTypeIdentifiers
 
-/// ハーネスのログが指すファイルを開く。開けないときは面を切り替えない。
+/// ハーネスのログと回答の本文が指すファイルを開く。開けないときは面を切り替えない。
 extension WindowController {
   @MainActor
   func openHarnessFile(_ request: HarnessFileOpenRequest, cwd: String, from tab: WorkspaceTab) {

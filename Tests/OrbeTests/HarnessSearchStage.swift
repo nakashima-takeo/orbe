@@ -150,7 +150,7 @@ final class HarnessSearchStage {
       guard let container = textView.textContainer else { continue }
       let hit = textView.harnessLayoutManager.linkHitRects(
         in: container, origin: textView.textContainerOrigin
-      ).first { $0.payload.url.absoluteString == DesignSceneFixtures.harnessSearchLinkURL }
+      ).first { $0.payload.target.previewURL == DesignSceneFixtures.harnessSearchLinkURL }
       if let hit { target = (textView, hit) }
     }
     let (textView, hit) = try XCTUnwrap(target)

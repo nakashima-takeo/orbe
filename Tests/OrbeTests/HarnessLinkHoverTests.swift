@@ -32,7 +32,7 @@ final class HarnessLinkHoverTests: OrbeTestCase {
       return XCTFail("段落が生成されていない")
     }
 
-    let composite = runs.filter { $0.link?.absoluteString == "https://example.com/one" }
+    let composite = runs.filter { $0.link?.webURLString == "https://example.com/one" }
     XCTAssertEqual(composite.map(\.text), ["前 ", "code", " 後"])
     let compositeIds = Set(composite.compactMap(\.linkId))
     XCTAssertEqual(compositeIds.count, 1, "単一リンク内テキストとコードは同一 linkId へ束ねる")
@@ -52,7 +52,7 @@ final class HarnessLinkHoverTests: OrbeTestCase {
 
     let idn = runs.first { $0.text == "国際" }
     XCTAssertEqual(
-      idn?.link?.absoluteString, "https://xn--r8jz45g.jp/%E3%83%86%E3%82%B9%E3%83%88",
+      idn?.link?.webURLString, "https://xn--r8jz45g.jp/%E3%83%86%E3%82%B9%E3%83%88",
       "IDN と非 ASCII パスを正規化 URL として保持する")
 
     let rejected = runs.first { $0.text.contains("拒否") }

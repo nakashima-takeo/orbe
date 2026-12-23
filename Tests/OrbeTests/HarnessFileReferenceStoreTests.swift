@@ -6,7 +6,7 @@ import os
 
 @testable import Orbe
 
-/// ログが指すファイルの実在確認（開くファイルの選び方・裏での確認と確かめ直し）と、それに従う「開く ›」を守る。
+/// ログと回答の本文が指すファイルの実在確認（開くファイルの選び方・裏での確認と確かめ直し）と、それに従う「開く ›」を守る。
 ///
 /// 壊れると何が起きるか。実在するファイルに「開く ›」が出ない。消えたファイルに「開く ›」が残る。別のフォルダの同名の
 /// ファイルが開く。
@@ -24,6 +24,7 @@ final class HarnessFileReferenceStoreTests: OrbeTestCase {
     let home = NSHomeDirectory() + "/home.swift"
     let files = FakeFiles([
       "/w/sub/both.swift", "/w/both.swift", "/w/root.swift", "/x/a.swift", home, "a.swift",
+      "/w/sub/docs/", "/w/sub/docs/../both.swift",
     ])
     let store = HarnessFileReferenceStore(fileExists: { files.exists($0) })
     let cases: [(HarnessFileReferenceKey, String?)] = [
@@ -32,12 +33,16 @@ final class HarnessFileReferenceStoreTests: OrbeTestCase {
       (key("/x/a.swift"), "/x/a.swift"),
       (key("~/home.swift"), home),
       (key("gone.swift"), nil),
+      (key("docs/"), "/w/sub/docs"),
+      (key("docs/../both.swift"), "/w/sub/both.swift"),
+      (key("gone/../both.swift"), nil),
+      (key("both.swift/"), nil),
       (key("a.swift", cwd: "", worktreeRoot: ""), nil),
     ]
     for (key, expected) in cases {
       let resolution = await store.resolve(key)
       XCTAssertEqual(resolution.path, expected, key.path)
-      XCTAssertEqual(store.cached(key), resolution, "確認済みの結果は待たずに読める: \(key.path)")
+      XCTAssertEqual(store.latest(key), resolution, "確認済みの結果は待たずに読める: \(key.path)")
     }
   }
 
@@ -54,7 +59,20 @@ final class HarnessFileReferenceStoreTests: OrbeTestCase {
     let results = await [first.value, second.value]
     XCTAssertEqual(results.map(\.path), ["/w/sub/a.swift", "/w/sub/a.swift"])
     XCTAssertEqual(files.probed, ["/w/sub/a.swift"], "確認は 1 回に合流する")
-    XCTAssertNil(store.cached(key("a.swift")))
+    XCTAssertNil(store.latest(key("a.swift")))
+  }
+
+  /// 確かめ直しが終わるまでは、直前の結果を読める。ビューが作り直されてもリンクが途切れない。
+  func testLatestResultStaysReadableUntilRecheckFinishes() async {
+    let files = FakeFiles(["/w/sub/a.swift"])
+    let store = HarnessFileReferenceStore(fileExists: { files.exists($0) })
+    _ = await store.resolve(key("a.swift"))
+    files.replace([])
+    store.invalidate()
+    XCTAssertEqual(store.latest(key("a.swift"))?.path, "/w/sub/a.swift")
+    let rechecked = await store.resolve(key("a.swift"))
+    XCTAssertNil(rechecked.path)
+    XCTAssertEqual(store.latest(key("a.swift")), rechecked)
   }
 
   /// 作業フォルダが消えた会話では、祖先にある別の checkout から同名のファイルを探さない。

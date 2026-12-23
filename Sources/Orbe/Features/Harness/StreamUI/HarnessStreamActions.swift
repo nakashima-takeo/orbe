@@ -20,7 +20,7 @@ struct HarnessStreamActions {
   }
   var onStreamStateChanged: () -> Void = {}
   var onAdjustTextZoom: @MainActor (HarnessTextZoom.Adjustment) -> Void = { _ in }
-  /// ログが指すファイルを開く。`cwd` は会話の作業場所。
+  /// ログと回答の本文が指すファイルを開く。`cwd` は会話の作業場所。
   var onOpenFile: (_ request: HarnessFileOpenRequest, _ cwd: String) -> Void = { _, _ in }
 
   static let none = HarnessStreamActions()
