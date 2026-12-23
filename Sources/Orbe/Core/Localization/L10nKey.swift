@@ -1524,9 +1524,12 @@ enum L10nKey: String, CaseIterable, Sendable {
   // MARK: - Link（リンクの確認・ブロック）
   case linkConfirmTitle
   case linkConfirmTitleEditor
+  case linkConfirmTitleHarness
   case linkConfirmMessage
   case linkConfirmMessageDefaultApp
   case linkConfirmMessageExternalGitRepo
+  case linkConfirmMessageOutside
+  case linkConfirmMessageOutsideDefaultApp
   case linkConfirmOpen
   case linkOpen
   case linkCopy
@@ -1801,7 +1804,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessActionSelectModel
   case harnessActionOpenUsage
   case harnessActionReturnToDraftHelp
-  case harnessActionOpenSession
+  case harnessActionOpen
+  case harnessOpenFileHelp
   case harnessBannerResuming
   case harnessBannerSavedDisconnected
   case harnessBannerAdapterMissingAll

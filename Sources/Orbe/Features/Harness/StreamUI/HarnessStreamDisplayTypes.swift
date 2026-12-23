@@ -182,6 +182,12 @@ struct HarnessDiffStats: Equatable, Sendable {
   let removed: Int
 }
 
+/// 適用済みの差分の原本。`path` は記録済みのパス。
+struct HarnessDiffSource: Equatable, Sendable {
+  let path: String
+  let newText: String
+}
+
 struct HarnessStreamLogItem: Identifiable, Equatable {
   enum DotKind: Equatable {
     case chevron
@@ -195,7 +201,8 @@ struct HarnessStreamLogItem: Identifiable, Equatable {
   enum BodyBlock: Equatable {
     case prose(String)
     case code(String)
-    case diff(path: String, result: HarnessDiffResult, allowsEditorInspect: Bool)
+    /// `source` は適用済みの差分の原本。`nil` は未適用。
+    case diff(path: String, result: HarnessDiffResult, source: HarnessDiffSource?)
     case detailLine(HarnessDisplayText)
     case sessionLink(sessionId: String, label: HarnessDisplayText)
   }
@@ -209,6 +216,8 @@ struct HarnessStreamLogItem: Identifiable, Equatable {
   let diffStats: HarnessDiffStats?
   let note: HarnessDisplayText?
   let openSessionId: String?
+  /// 題名から読んだファイル。実在するとは限らない。
+  let fileReference: HarnessLocalPathReference?
   let isWarningEmphasis: Bool
   let bodyBlocks: [BodyBlock]
 
@@ -218,8 +227,8 @@ struct HarnessStreamLogItem: Identifiable, Equatable {
   func withId(_ newId: String) -> HarnessStreamLogItem {
     HarnessStreamLogItem(
       id: newId, dot: dot, verb: verb, main: main, modelPair: modelPair, diffStats: diffStats,
-      note: note, openSessionId: openSessionId, isWarningEmphasis: isWarningEmphasis,
-      bodyBlocks: bodyBlocks)
+      note: note, openSessionId: openSessionId, fileReference: fileReference,
+      isWarningEmphasis: isWarningEmphasis, bodyBlocks: bodyBlocks)
   }
 }
 
@@ -248,6 +257,11 @@ struct HarnessStreamItem: Identifiable, Equatable {
   let turnIndex: Int?
   let isTurnAnchor: Bool
   let kind: Kind
+
+  /// 発話カードに出る、スキル名と本文をつないだ文字列。
+  static func userTurnText(skill: String?, text: String) -> String {
+    [skill, text.isEmpty ? nil : text].compactMap(\.self).joined(separator: " ")
+  }
 }
 
 struct HarnessScrollRequest: Equatable {
@@ -255,6 +269,8 @@ struct HarnessScrollRequest: Equatable {
   enum Origin: Equatable {
     case autoFollow
     case userJump
+    /// 現在の検索の一致が見えるまで移動する。
+    case searchMatch
   }
 
   let targetId: String
@@ -302,8 +318,11 @@ struct HarnessSessionStreamData {
   let isStaticPreview: Bool
   /// コードブロック構文ハイライトの非観測ストア（タブ単位で所有）。
   let highlightStore: HarnessCodeHighlightStore
+  let fileLinks: HarnessFileLinkContext
   /// 発話カードの着地ハイライトだけを末端で購読するための参照。
   let turnSpine: HarnessTurnSpineModel
+  /// 一致の色を末端で購読するための参照。
+  let search: HarnessStreamSearchModel
   let scrollRequest: HarnessScrollRequest?
   /// 明示的なログ・作業まとめ行の展開・折りたたみ直後の下端判定を次描画で確定するための消費型要求。
   let layoutSettleRequest: HarnessLayoutSettleRequest?

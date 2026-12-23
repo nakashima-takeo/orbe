@@ -5,6 +5,7 @@ import SwiftUI
 enum HarnessFaceChromeAction: Equatable {
   case scrollToTop
   case scrollToBottom
+  case find
   case adjustTextZoom(HarnessTextZoom.Adjustment)
 }
 
@@ -133,13 +134,16 @@ final class HarnessTabHostView: NSView {
       case .scrollToBottom:
         return onHarnessFaceAction?(.scrollToBottom) == true
           || super.performKeyEquivalent(with: event)
+      case .find:
+        _ = onHarnessFaceAction?(.find)
+        return true
       case .increaseFontSize:
         return adjustTextZoom(.increase)
       case .decreaseFontSize:
         return adjustTextZoom(.decrease)
       case .resetFontSize:
         return adjustTextZoom(.reset)
-      case .find, .saveDocument, .toggleEditorSidebar, .toggleEditorItemList:
+      case .saveDocument, .toggleEditorSidebar, .toggleEditorItemList:
         return true
       }
     }

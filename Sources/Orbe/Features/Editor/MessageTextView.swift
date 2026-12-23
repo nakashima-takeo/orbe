@@ -41,6 +41,14 @@ final class MessageTextView: NSTextView {
   }
   /// 改行入力を許すか。false にすると単一行モード（自動折り返しのみ・⇧↵ や ⌃↵ で改行しない）。
   var allowsNewlines = true
+  /// 欄の幅で折り返すか。false にすると、長い 1 行をカーソルに合わせて横スクロールする。
+  var wrapsLines = true {
+    didSet {
+      guard wrapsLines != oldValue else { return }
+      isHorizontallyResizable = !wrapsLines
+      setFrameSize(frame.size)
+    }
+  }
   var onFocus: ((Bool) -> Void)?
   var onWindow: (() -> Void)?
   /// 修飾の無い ↵ を押した（何も入れない）。無ければ ↵ は改行。
@@ -130,6 +138,14 @@ final class MessageTextView: NSTextView {
 
   /// 表示の組みの幅の持ち主はテキスト面の枠だけ（高さの問いは別の組みで答える）。
   override func setFrameSize(_ newSize: NSSize) {
+    guard wrapsLines else {
+      if let textContainer, textContainer.size.width != Self.unwrappedWidth {
+        textContainer.size = NSSize(
+          width: Self.unwrappedWidth, height: CGFloat.greatestFiniteMagnitude)
+      }
+      super.setFrameSize(NSSize(width: unwrappedFrameWidth, height: newSize.height))
+      return
+    }
     super.setFrameSize(newSize)
     fitTextContainerWidth()
   }
@@ -139,6 +155,20 @@ final class MessageTextView: NSTextView {
     textContainer?.size = NSSize(
       width: max(0, frame.width - metrics.leading - metrics.trailing),
       height: CGFloat.greatestFiniteMagnitude)
+  }
+
+  /// 折り返さない組みの幅（上限の無い値では TextKit の座標が溢れる）。
+  private static let unwrappedWidth: CGFloat = 10_000_000
+
+  /// 折り返さない欄の幅。中身と行末のカーソルが収まり、見えている枠より狭くしない。
+  private var unwrappedFrameWidth: CGFloat {
+    guard let layout = layoutManager, let container = textContainer else { return frame.width }
+    layout.ensureLayout(for: container)
+    let metrics = typesetting.metrics
+    let content =
+      metrics.leading + ceil(layout.usedRect(for: container).width) + metrics.trailing
+      + Theme.Space.hair
+    return max(content, enclosingScrollView?.contentView.bounds.width ?? 0)
   }
 
   /// 幅 `width` で中身が収まる高さ（`maxLines` 行まで）。表示の組みには触れず、問われた幅だけで決まる。組むのは `maxLines`
@@ -310,46 +340,6 @@ final class MessageTextView: NSTextView {
 }
 
 extension MessageTextView {
-  /// 中身が見えている高さを越え、縦にスクロールできるか。長い貼り付けの直後でも全文を組まないよう、見えている高さを
-  /// 少し越える分までだけ組んで判定する。
-  var canScrollVertically: Bool {
-    guard let scrollView = enclosingScrollView else { return false }
-    let visibleHeight = scrollView.contentView.bounds.height
-    guard visibleHeight > 0 else { return false }
-    if bounds.height > visibleHeight + 1 { return true }
-    guard let layout = layoutManager, let container = textContainer, container.size.width > 0 else {
-      return false
-    }
-    let verticalInsets = textContainerInset.height * 2
-    layout.ensureLayout(
-      forBoundingRect: NSRect(
-        x: 0, y: 0, width: container.size.width, height: max(1, visibleHeight - verticalInsets + 2)),
-      in: container)
-    return layout.usedRect(for: container).height + verticalInsets > visibleHeight + 1
-  }
-
-  /// キャレットが先頭の視覚行にあるか（空欄・未レイアウト時は論理改行で判定）。
-  var isCaretAtFirstVisualLine: Bool {
-    let text = string as NSString
-    let length = text.length
-    guard length > 0 else { return true }
-    let pos = min(selectedRange().location, length)
-    guard let layout = layoutManager, let container = textContainer,
-      container.size.width > 0
-    else {
-      return !text.substring(to: pos).contains("\n")
-    }
-    layout.ensureLayout(for: container)
-    let glyphCount = layout.numberOfGlyphs
-    guard glyphCount > 0 else { return true }
-    if pos == length, layout.extraLineFragmentRect.height > 0 { return false }
-    let glyphIndex =
-      pos >= length ? glyphCount - 1 : min(layout.glyphIndexForCharacter(at: pos), glyphCount - 1)
-    var effectiveRange = NSRange(location: 0, length: 0)
-    _ = layout.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &effectiveRange)
-    return effectiveRange.location == 0
-  }
-
   /// IME 変換確定・属性適用・高さ再計算・キャレット末尾配置を束ねるプログラム置換。
   func applyProgrammaticText(_ message: String, discardUndo: Bool) {
     confirmComposition()

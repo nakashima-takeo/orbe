@@ -56,6 +56,10 @@ extension WindowController {
       },
       onAdjustTextZoom: { [weak self] in self?.harnessTextZoom.adjust($0) }
     )
+    actions.onOpenFile = { [weak self, weak tab] request, cwd in
+      guard let self, let tab else { return }
+      MainActor.assumeIsolated { self.openHarnessFile(request, cwd: cwd, from: tab) }
+    }
     bindFreshDraftActions(to: &actions, for: tab)
     return actions
   }

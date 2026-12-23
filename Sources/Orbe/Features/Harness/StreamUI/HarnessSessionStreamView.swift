@@ -86,9 +86,8 @@ private struct HarnessSessionScrollContentView: View {
           let afterHandoff = Self.idsFollowingHandoff(data.items)
           ForEach(data.items) { item in
             HarnessStreamItemView(
-              item: item, data: data,
-              isFirst: item.id == firstId || afterHandoff.contains(item.id),
-              showsStreamingCaret: item.id == data.streamingCaretItemId
+              item: item, isFirst: item.id == firstId || afterHandoff.contains(item.id),
+              showsStreamingCaret: item.id == data.streamingCaretItemId, data: data
             )
             .id(item.id)
             .onScrollVisibilityChange(threshold: 0.01) { visible in
@@ -195,7 +194,9 @@ private struct HarnessSessionScrollContentView: View {
     guard let request,
       liveStream.sessionStates[data.sessionId]?.scrollRequest?.serial == request.serial
     else { return }
-    if request.movesImmediatelyToBottom(reduceMotion: reduceMotion) {
+    if request.origin == .searchMatch {
+      moveToSearchMatch(proxy)
+    } else if request.movesImmediatelyToBottom(reduceMotion: reduceMotion) {
       moveToBottom(origin: request.origin, proxy: proxy)
     } else if request.targetId == HarnessSessionStreamView.topAnchorId {
       moveToTop(proxy)
@@ -211,7 +212,7 @@ private struct HarnessSessionScrollContentView: View {
       guard !bottomReach.isUserScrolling else { return }
       bottomReach.beginIntent(.autoFollowBottom)
       followBottomAnchor(proxy)
-    case .userJump:
+    case .userJump, .searchMatch:
       bottomReach.beginIntent(.jumpToBottom(animated: false))
       followBottomAnchor(proxy)
       convergeToBottomAnchor(proxy)
@@ -228,6 +229,14 @@ private struct HarnessSessionScrollContentView: View {
     bottomReach.beginIntent(.jumpToTop)
     proxy.scrollTo(HarnessSessionStreamView.topAnchorId, anchor: .top)
     bottomReach.scheduleKeyboardSettle(data.onNearBottomChange)
+  }
+
+  private func moveToSearchMatch(_ proxy: ScrollViewProxy) {
+    bottomReach.beginIntent(.jumpToTarget)
+    if let latest = bottomReach.latest { data.onNearBottomChange(latest) }
+    bottomReach.convergeToSearchMatch(
+      in: data.search, revealItem: { proxy.scrollTo($0, anchor: .top) },
+      onSettled: data.onNearBottomChange)
   }
 
   private func moveToTarget(_ request: HarnessScrollRequest, proxy: ScrollViewProxy) {

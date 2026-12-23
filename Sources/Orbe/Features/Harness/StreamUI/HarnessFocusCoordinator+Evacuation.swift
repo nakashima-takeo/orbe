@@ -119,7 +119,7 @@ extension HarnessFocusCoordinator {
     case .host:
       // 確認カードからの退避先、または 0→1 到着で入力欄から安全退避した先。どちらも入力欄へ戻す。
       needsEvacuation = true
-    case .composer:
+    case .composer, .search:
       needsEvacuation = false
     }
     guard needsEvacuation else { return }
@@ -234,11 +234,13 @@ extension HarnessFocusCoordinator {
     evacuateResponder(to: hostView, fallback: hostView, in: window)
   }
 
-  /// 入力できなくなったときに `hostView` 以外の任意焦点を同期的に `hostView` へ退避する。
+  /// 入力できなくなったときに、`hostView` と検索欄以外の任意焦点を同期的に `hostView` へ退避する。
   func evacuateToHostIfNeeded(in hostView: HarnessTabHostView?) {
     clearPendingComposerFocus()
     clearPendingAutoDockLanding()
-    guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
+    guard let hostView, hostView.ownsKeyRouting, let window = hostView.window,
+      classifyResponder(window.firstResponder, in: hostView) != .search
+    else { return }
     evacuateResponder(to: hostView, fallback: hostView, in: window)
   }
 
@@ -274,7 +276,7 @@ extension HarnessFocusCoordinator {
     return hostView
   }
 
-  private func evacuateResponder(
+  func evacuateResponder(
     to target: NSResponder,
     fallback hostView: HarnessTabHostView,
     in window: NSWindow

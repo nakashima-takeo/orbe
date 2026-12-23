@@ -304,7 +304,11 @@ extension HarnessStreamLifecycleTests {
     }
     XCTAssertEqual(
       hugeLog.bodyBlocks,
-      [.diff(path: "huge.txt", result: .inputTooLarge, allowsEditorInspect: true)])
+      [
+        .diff(
+          path: "huge.txt", result: .inputTooLarge,
+          source: HarnessDiffSource(path: "huge.txt", newText: hugeText))
+      ])
     XCTAssertEqual(
       Array(model.currentSessionDiffReuse.keys), [smallKey],
       "1 MiB 超 diff を currentSessionDiffReuse へ格納しない")

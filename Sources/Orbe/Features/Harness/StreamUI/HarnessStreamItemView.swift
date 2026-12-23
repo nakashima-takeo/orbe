@@ -1,15 +1,24 @@
 import SwiftUI
 
-/// ストリームの表示項目 1 件。
+/// 表示項目 1 件。
 struct HarnessStreamItemView: View {
   let item: HarnessStreamItem
-  let data: HarnessSessionStreamData
   let isFirst: Bool
   let showsStreamingCaret: Bool
+  let data: HarnessSessionStreamData
 
   @Environment(\.harnessTextMetrics) private var textMetrics
 
   var body: some View {
+    content
+      .environment(
+        \.harnessSearchScope,
+        HarnessSearchScope(
+          model: data.search, fragment: HarnessSearchFragmentID(itemId: item.id)))
+  }
+
+  @ViewBuilder
+  private var content: some View {
     switch item.kind {
     case .userTurn(let skill, let text):
       HarnessUserTurnCardView(
@@ -25,6 +34,7 @@ struct HarnessStreamItemView: View {
       HarnessParentHandoffRowView(
         item: handoff,
         isExpanded: data.isLogExpanded(handoff.id),
+        fileLinks: data.fileLinks,
         onToggle: { data.onToggleLog(handoff.id) },
         onOpenSession: data.onOpenSession
       )
@@ -32,12 +42,13 @@ struct HarnessStreamItemView: View {
       HarnessStreamLogRowView(
         item: logItem,
         isExpanded: data.isLogExpanded(logItem.id),
+        fileLinks: data.fileLinks,
         onToggle: { data.onToggleLog(logItem.id) },
         onOpenSession: data.onOpenSession
       )
     case .workGroup(let group):
       HarnessWorkGroupRowView(
-        group: group, isLogExpanded: data.isLogExpanded,
+        group: group, fileLinks: data.fileLinks, isLogExpanded: data.isLogExpanded,
         onToggle: data.onToggleLog, onOpenSession: data.onOpenSession)
     }
   }
@@ -51,7 +62,8 @@ struct HarnessStreamItemView: View {
           parts: pair, font: textMetrics.nsFont(Theme.Typography.harnessMeta),
           modelColor: color, cliColor: color)
       } else if let model = display.modelOnly {
-        Text(verbatim: model)
+        HarnessSearchableText(string: model)
+          .harnessSearchPart(.model)
           .lineLimit(1)
           .truncationMode(.tail)
       }
@@ -59,7 +71,9 @@ struct HarnessStreamItemView: View {
         if display.modelPair != nil || display.modelOnly != nil {
           Text(verbatim: "·").fixedSize()
         }
-        Text(verbatim: duration).fixedSize()
+        HarnessSearchableText(string: duration)
+          .harnessSearchPart(.duration)
+          .fixedSize()
       }
     }
     .font(textMetrics.font(Theme.Typography.harnessMeta))

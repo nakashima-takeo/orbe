@@ -213,10 +213,10 @@ struct HarnessMarkdownCodeBlockView: View {
           )
           if let caret {
             HarnessStreamingCaretTimeline(caret: caret) { visible in
-              HarnessSelectableTextRepresentable(config: config, isCaretVisible: visible)
+              HarnessSelectableText(config: config, isCaretVisible: visible)
             }
           } else {
-            HarnessSelectableTextRepresentable(config: config)
+            HarnessSelectableText(config: config)
           }
         }
       }

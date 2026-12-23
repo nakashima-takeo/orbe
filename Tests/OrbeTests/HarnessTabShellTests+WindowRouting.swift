@@ -78,9 +78,7 @@ extension HarnessTabShellTests {
     XCTAssertTrue(host.performKeyEquivalent(with: .specialKey(.downArrow, .command)))
     XCTAssertEqual(faceActions, [.scrollToTop, .scrollToBottom])
     // ハーネスで働かない面ローカル操作は無動作で消費し、window コマンドは転送する。
-    for event in [
-      NSEvent.key("f"), NSEvent.key("s"), NSEvent.key("b"),
-    ] {
+    for event in [NSEvent.key("s"), NSEvent.key("b")] {
       XCTAssertTrue(host.performKeyEquivalent(with: event), "ハーネスで働かないキーは消費する")
     }
     XCTAssertTrue(commands.isEmpty)
@@ -145,7 +143,7 @@ extension HarnessTabShellTests {
     nextTurn()
     host.focus(in: window)
 
-    XCTAssertTrue(window.performKeyEquivalent(with: .key("f")), "⌘F は無動作で消費する")
+    XCTAssertTrue(window.performKeyEquivalent(with: .key("f")), "⌘F はドラフトでも消費する")
     XCTAssertTrue(window.performKeyEquivalent(with: .key("b")), "⌘B は無動作で消費する")
     XCTAssertTrue(window.performKeyEquivalent(with: .key("e")), "⌘E でエディターが開く")
     XCTAssertTrue(tab.group.view.isEditorOpen)
