@@ -109,12 +109,17 @@ public struct JobRun: Equatable, Sendable {
   public internal(set) var cancelRequested: Bool
   /// 見送り・中断・待ちの打ち切りの理由。強制正常ややり直しの後も、中断のままのステップがある間は残す。
   public internal(set) var reason: String?
+  /// ステップを動かすフォルダ。最初のステップを始めるときに決まり、やり直しでも変わらない。
+  public private(set) var directory: String?
+  /// 始まる前か、ステップの間で待っているときに、Orbe の終了をまたいだ。
+  public internal(set) var isCarriedOver: Bool
 
   /// `steps` に無いステップは、始まる前の状態になる。
   public init(
     id: UUID, workspace: UUID, definition: JobDefinition, caller: StepAddress? = nil,
     inputs: JobValues, stage: Stage = .waiting(since: nil), steps: [String: StepRun] = [:],
-    cancelRequested: Bool = false, reason: String? = nil
+    cancelRequested: Bool = false, reason: String? = nil, directory: String? = nil,
+    isCarriedOver: Bool = false
   ) {
     self.id = id
     self.workspace = workspace
@@ -126,11 +131,16 @@ public struct JobRun: Equatable, Sendable {
       uniqueKeysWithValues: definition.steps.map { ($0.id, steps[$0.id] ?? StepRun()) })
     self.cancelRequested = cancelRequested
     self.reason = reason
+    self.directory = directory
+    self.isCarriedOver = isCarriedOver
   }
 
   public var job: JobKey { JobKey(workspace: workspace, id: definition.id) }
 
   public var isEnded: Bool { steps.values.allSatisfy(\.state.isEnded) }
+
+  /// 動いているステップがある。確認待ちのステップも含む。
+  public var hasActiveSteps: Bool { steps.values.contains { $0.state.isActive } }
 
   var isWaiting: Bool {
     if case .waiting = stage { true } else { false }
@@ -178,6 +188,11 @@ public struct JobRun: Equatable, Sendable {
 }
 
 extension JobRun {
+  public mutating func setDirectory(_ path: String) {
+    precondition(directory == nil, "ステップを動かすフォルダは決まっている")
+    directory = path
+  }
+
   /// 動いているステップが確認待ちになったこと、または確認待ちから戻ったことを伝える。
   public mutating func setWaitingInput(_ isWaitingInput: Bool, _ id: String) {
     precondition(self[id].state.isActive, "動いていないステップ")

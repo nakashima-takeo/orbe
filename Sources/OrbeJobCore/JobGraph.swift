@@ -14,7 +14,7 @@ public struct JobKey: Hashable, Sendable {
 /// 登録済みのジョブ全体の、`subjob` の呼び出しと、完了での起動のつながり。
 public struct JobGraph: Sendable {
   /// `subjob` の入れ子の上限。
-  private static let longestNest = 10
+  public static let longestNest = 10
 
   private let jobs: [JobKey: JobDefinition]
   /// そのジョブを `subjob` で呼ぶジョブ。

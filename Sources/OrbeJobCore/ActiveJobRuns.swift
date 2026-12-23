@@ -3,7 +3,7 @@ import Foundation
 /// 終わっていない実行の全体。どの実行とステップを今始めるかを、多重起動の指定とリソースの空きから決める。
 ///
 /// `submit`・`call`・`update`・`cancel` の後は、毎回、次の順に進める。
-/// 1. `startReady` を呼ぶ。
+/// 1. `startReady` を呼び、初めてステップの始まった実行に、動くフォルダを決める（`setDirectory`）。
 /// 2. 変わった実行を、`takeEnded` で取り出したものも含め、まとめて 1 つのトランザクションで保存する。呼んだ実行と呼ばれた実行を
 ///    別々に保存すると、間で強制終了したときに食い違い、作り直した後に異常終了する。操作した実行のほかも変わるので、変わった実行は、
 ///    前後の `runs` を比べて求める。
@@ -83,6 +83,11 @@ public struct ActiveJobRuns: Equatable, Sendable {
   public mutating func cancel(reason: String, where matches: (JobRun) -> Bool) {
     for index in runs.indices where matches(runs[index]) { runs[index].stop(reason: reason) }
     synchronize()
+  }
+
+  /// 残っている実行に、Orbe の終了をまたいだ印を付ける。
+  public mutating func markCarriedOver() {
+    for index in runs.indices { runs[index].isCarriedOver = true }
   }
 
   /// 終わった実行を取り出す。
