@@ -86,8 +86,16 @@ final class RenderedWindowTests: OrbeTestCase {
     wc.toggleEditorFace()
     try assertReads("two", wc, "2 つ目のタブへ移る")
     wc.toggleEditorFace()
+    pumpMain(until: { !groups[1].view.isFading }, timeout: 2, "閉じる動きが終わる")
+    XCTAssertFalse(view.isVisible, "前提: 閉じたエディターの面は隠れている")
+    let document = try XCTUnwrap(groups[1].editor.activeDocument)
+    document.surface.selectedRange = NSRange(location: 0, length: 0)
+    document.surface.placeView.perform(
+      #selector(NSResponder.insertText(_:)), with: "閉じている間の字\n\n")
     wc.toggleEditorFace()
     try assertReads("two", wc, "エディターを閉じて開き直す")
+    try view.wait(
+      until: "return document.body.innerText.includes('閉じている間の字')", "閉じている間に変わった本文が出る")
 
     wc.select(0)
     wc.toggleEditorFace()
