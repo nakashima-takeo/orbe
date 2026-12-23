@@ -18,6 +18,9 @@ extension JobDefinition {
         log.report("\(place).\(field)", "\(reference.text) has no value before the job starts")
       }
     }
+    if harness != .inherited, !steps.contains(where: \.isHarness) {
+      log.report("harness", "has no effect without a harness step")
+    }
     StepCheck(self, log).run()
   }
 
@@ -60,7 +63,11 @@ private struct StepCheck {
         }
       }
       for error in step.when?.typeErrors(in: job) ?? [] { log.report("\(place).when", error) }
-      if case .harness(let harness) = step.action { check(harness, of: step, place) }
+      switch step.action {
+      case .command(let command): check(command, of: step, place)
+      case .harness(let harness): check(harness, of: step, place)
+      case .subjob: break
+      }
       let extra = step.resources.subtracting(job.resources)
       if !job.resources.isEmpty, !extra.isEmpty {
         log.report(
@@ -80,6 +87,14 @@ private struct StepCheck {
     }
   }
 
+  private func check(_ command: CommandStep, of step: JobStep, _ place: String) {
+    guard let idle = command.idleTimeoutSeconds, let limit = step.timeoutSeconds, idle >= limit
+    else { return }
+    log.report(
+      "\(place).idleTimeoutSeconds",
+      "has no effect unless it is shorter than timeoutSeconds (\(limit))")
+  }
+
   private func check(_ harness: HarnessStep, of step: JobStep, _ place: String) {
     if let source = harness.continueFrom, let problem = problem(ofContinuing: source, in: step) {
       log.report("\(place).continueFrom", problem)
@@ -96,10 +111,7 @@ private struct StepCheck {
 
   private func problem(ofContinuing source: String, in step: JobStep) -> String? {
     if let problem = orderProblem(of: source, in: step) { return problem }
-    guard case .harness = steps[source]?.action else {
-      return "\"\(source)\" is not a harness step"
-    }
-    return nil
+    return steps[source]?.isHarness == true ? nil : "\"\(source)\" is not a harness step"
   }
 
   private func problem(of reference: JobReference, in step: JobStep) -> String? {
@@ -130,6 +142,10 @@ private struct StepCheck {
 }
 
 extension JobStep {
+  fileprivate var isHarness: Bool {
+    if case .harness = action { true } else { false }
+  }
+
   /// 参照と、それを書いた項目。
   fileprivate var references: [(field: String, reference: JobReference)] {
     let conditions = (when?.references ?? []).map { (field: "when", reference: $0) }
