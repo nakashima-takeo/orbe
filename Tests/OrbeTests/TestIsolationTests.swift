@@ -126,7 +126,7 @@ final class TestIsolationTests: OrbeTestCase {
     let environment = ProcessInfo.processInfo.environment
     let config = try XCTUnwrap(environment["GH_CONFIG_DIR"])
     XCTAssertEqual(
-      URL(fileURLWithPath: config).deletingLastPathComponent().path, TestScratch.caseDir.path)
+      URL(fileURLWithPath: config).deletingLastPathComponent().path, TestIsolation.stateDir.path)
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: config), [], "空の設定")
     for key in ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"] {
       XCTAssertNil(environment[key], "\(key) が残っていない")
@@ -147,8 +147,8 @@ final class TestIsolationTests: OrbeTestCase {
       "前のテストのディレクトリが残っている＝後始末が効いていない")
     XCTAssertEqual(
       Set(try FileManager.default.contentsOfDirectory(atPath: dir.path)),
-      ["resources", "gh-config"],
-      "配られた直後のディレクトリは、ハーネスが用意する空の同梱リソース根と gh の設定ディレクトリだけを持つ")
+      ["resources"],
+      "配られた直後のディレクトリは、ハーネスが用意する空の同梱リソース根だけを持つ")
   }
 
   /// ハーネス用 Unix ソケットの配置先は `sun_path`（104 バイト）対策で `TestScratch.root` 直下へ向けられている。

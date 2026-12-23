@@ -214,13 +214,9 @@ extension HarnessConversationStoreTests {
 
     let savedOverride = HarnessConversationPersistence.folderOverride
     let customState = TestScratch.caseDir.appendingPathComponent("state-env", isDirectory: true)
-    let savedEnv = ProcessInfo.processInfo.environment["ORBE_STATE_DIR"]
-    setenv("ORBE_STATE_DIR", customState.path, 1)
+    TestEnvironment.set(["ORBE_STATE_DIR": customState.path])
     HarnessConversationPersistence.folderOverride = nil
-    defer {
-      HarnessConversationPersistence.folderOverride = savedOverride
-      if let savedEnv { setenv("ORBE_STATE_DIR", savedEnv, 1) } else { unsetenv("ORBE_STATE_DIR") }
-    }
+    defer { HarnessConversationPersistence.folderOverride = savedOverride }
     XCTAssertEqual(
       HarnessConversationPersistence.folder?.path,
       customState.appendingPathComponent("harness/conversations").path
