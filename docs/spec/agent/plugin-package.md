@@ -68,7 +68,7 @@ claude の背景のセッション（空の入力欄での ←・`/bg`・終了�
 プラグインは状態追跡の hook に加えて MCP サーバーを 1 つ持つ。**サーバー名はプラグイン名と同じ**（[channel](../platform/channel.md)）——codex はサーバー名がプラグインをまたいで共通なので、dev と release で分けないと片方しか起動しない。宣言は hooks と同じく各 CLI のマニフェストが自分の定義だけを指し、どれも `mcp/orbe-mcp.sh`（MCP シム）を起動する。
 
 - **claude**: `.claude-plugin/plugin.json` の `mcpServers`。プラグインルート変数を展開した絶対パスで呼ぶ（相対パスでは起動に失敗する）。
-- **codex**: codex 専用のディレクトリの `.codex-plugin/plugin.json` の `mcpServers`。cwd をプラグインルートにした相対パスで呼び、そのディレクトリにコピーした MCP シムを起動する。codex は MCP サーバーへ親の環境のうち既定の数個（`HOME`・`PATH` など）と名指しされた変数しか渡さないので、シムとブリッジが読む変数（`ORBE_MCP_BIN`・`ORBE_BUNDLE_ID`・`ORBE_SOCK`）と、タブの印の `ORBE_TAB` を `env_vars` で名指しして通す。ブリッジは `ORBE_TAB` を読まないが、名指しを外すと codex 専用のディレクトリの中身が変わり、今の中身に対する codex の hook の承認が外れるので、含めておく。引数で CLI 名（`codex`）を渡す——ブリッジの[デーモン経由の呼び出しの判定](#デーモン経由の呼び出しの判定)が読む。
+- **codex**: codex 専用のディレクトリの `.codex-plugin/plugin.json` の `mcpServers`。cwd をプラグインルートにした相対パスで呼び、そのディレクトリにコピーした MCP シムを起動する。codex は MCP サーバーへ親の環境のうち既定の数個（`HOME`・`PATH` など）と、名指しされた変数しか渡さないので、Orbe がタブへ注入する変数（[notify](notify.md) の tab identity）のうち、シムとブリッジが読む `ORBE_MCP_BIN`・`ORBE_BUNDLE_ID`・`ORBE_SOCK` を `env_vars` で名指しして通す。引数で CLI 名（`codex`）を渡す——ブリッジの[デーモン経由の呼び出しの判定](#デーモン経由の呼び出しの判定)が読む。
 - **agy**: プラグインのルートの `mcp_config.json`。相対パスで呼ぶ——agy は MCP サーバーをステージ済みプラグインルートを cwd にして起こし、相対の command をそこから解く。親の環境（`ORBE_MCP_BIN` など）はそのまま MCP サーバーへ渡る。Orbe の外では空サーバーが接続できたサーバーとして扱われ、print モードでも対話画面でも警告は出ない（HOME を一時ディレクトリに差し替えた隔離環境の agy で確かめた）。
 
 プラグインのルートに `.mcp.json`（claude も codex も既定の置き場として読む）は置かない。
