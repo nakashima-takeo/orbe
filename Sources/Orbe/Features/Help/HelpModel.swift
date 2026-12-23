@@ -19,6 +19,8 @@ import SwiftUI
   var hoverRow: (id: String, combo: [String])?
   /// 実押下中のキー id 集合（表示中のみ NSEvent ローカルモニタが増減。キーボード点灯用）。
   var pressed: Set<String> = []
+  /// 直近の押し始め（リピートでない keyDown）を消費したか。押し続けて届くリピートを検索欄へ渡すかの判定に使う。
+  var pressConsumed = false
   /// 実押下が combo と完全一致してハイライト中の行 id 集合（同 combo の複数行は全行対象。
   /// キーボード点灯と同期して `syncPressedMatch` が立て下げる）。
   private(set) var pressedRowIDs: Set<String> = []

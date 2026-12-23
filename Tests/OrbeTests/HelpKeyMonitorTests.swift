@@ -8,11 +8,11 @@ import XCTest
 final class HelpKeyMonitorTests: OrbeTestCase {
   private func key(
     _ chars: String, type: NSEvent.EventType = .keyDown,
-    modifierFlags: NSEvent.ModifierFlags = []
+    modifierFlags: NSEvent.ModifierFlags = [], isARepeat: Bool = false
   ) -> NSEvent {
     NSEvent.keyEvent(
       with: type, location: .zero, modifierFlags: modifierFlags, timestamp: 0, windowNumber: 0,
-      context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false,
+      context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: isARepeat,
       keyCode: 0)!
   }
 
@@ -25,10 +25,12 @@ final class HelpKeyMonitorTests: OrbeTestCase {
   }
 
   /// 本物の ↑ の打鍵。矢印キーには、fn を押していなくても `.function` と `.numericPad` が付く。
-  private func upArrow(_ modifierFlags: NSEvent.ModifierFlags) -> NSEvent {
+  private func upArrow(
+    _ modifierFlags: NSEvent.ModifierFlags, isARepeat: Bool = false
+  ) -> NSEvent {
     key(
       String(UnicodeScalar(NSEvent.SpecialKey.upArrow.rawValue)!),
-      modifierFlags: modifierFlags.union([.function, .numericPad]))
+      modifierFlags: modifierFlags.union([.function, .numericPad]), isARepeat: isARepeat)
   }
 
   /// ヘルプ表示中の ⌘ 併用 keyDown は消費して実動作（メニュー keyEquivalent 含む）を抑止し、
@@ -125,5 +127,25 @@ final class HelpKeyMonitorTests: OrbeTestCase {
     XCTAssertEqual(
       HelpKeyMonitor.syncingModifiers(["cmd", "opt", "ud"], with: flags(.command, raw: 0x0008)),
       ["cmd"], "⌘⌥↑ の ⌥ を先に離す")
+  }
+
+  /// 押し続けたまま修飾キーを先に離しても、リピートは別の行の組み合わせにならない。そうなると、該当行を見せるために
+  /// 検索語と絞り込みが消える。
+  func testRepeatAfterModifierReleaseDoesNotLightAnotherCombo() {
+    let model = HelpModel()
+    XCTAssertNil(HelpKeyMonitor.handle(upArrow([.command, .option]), model: model))
+    _ = HelpKeyMonitor.handle(flags(.command, raw: 0x0008), model: model)
+    XCTAssertNil(HelpKeyMonitor.handle(upArrow(.command, isARepeat: true), model: model))
+    XCTAssertEqual(model.pressed, ["cmd"])
+  }
+
+  /// 押し始めを消費したキーのリピートは、修飾キーを先に離した後も検索欄へ渡さない。次に押し直した打鍵は渡す。
+  func testRepeatOfConsumedPressStaysConsumedAfterModifierRelease() {
+    let model = HelpModel()
+    XCTAssertNil(HelpKeyMonitor.handle(key("c", modifierFlags: .control), model: model))
+    _ = HelpKeyMonitor.handle(flags([]), model: model)
+    XCTAssertNil(HelpKeyMonitor.handle(key("c", isARepeat: true), model: model))
+    XCTAssertEqual(model.pressed, [])
+    XCTAssertNotNil(HelpKeyMonitor.handle(key("c"), model: model))
   }
 }

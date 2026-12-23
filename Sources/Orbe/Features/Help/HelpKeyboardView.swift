@@ -156,14 +156,20 @@ enum HelpKeyMonitor {
   /// 押下を `model.pressed` へ反映し、既定の経路へ渡すイベントを返す（消費するなら nil）。
   /// 変換中は試し押しの組み合わせ（`HelpCatalog.isTrialCombo`）を点灯させない。点灯させると行に一致し、
   /// 該当行を見せるために検索語や絞り込みが変わって、変換中の欄と食い違う。
+  /// リピートは新しい打鍵として扱わない。点灯させず、押し始めを消費していれば、修飾キーが変わった後も消費する。
+  /// 新しい打鍵として扱うと、修飾キーの変化で消灯したキーが戻って別の行に一致する。また、⌃C の ⌃ を先に離しただけで c が
+  /// 検索欄に入る。
   static func handle(_ event: NSEvent, model: HelpModel) -> NSEvent? {
     switch event.type {
     case .keyDown:
       let composing = IMEComposition.composingTextView(in: event.window) != nil
+      let consumes = consumesKeyDown(event, composing: composing)
+      if event.isARepeat { return consumes || model.pressConsumed ? nil : event }
+      model.pressConsumed = consumes
       if !(composing && isTrialPress(event)), let id = keyID(for: event) {
         model.pressed.insert(id)
       }
-      if consumesKeyDown(event, composing: composing) { return nil }
+      if consumes { return nil }
     case .keyUp:
       if let id = keyID(for: event) { model.pressed.remove(id) }
     case .flagsChanged:
