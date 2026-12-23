@@ -57,15 +57,16 @@ final class RenderedImages: NSObject, WKURLSchemeHandler {
       let reference = url.query(percentEncoded: true), let raw = reference.removingPercentEncoding,
       let document = document(number), let image = Self.image(raw, in: document)
     else { return nil }
-    let file = GitWorktreeRoot.normalizedPath(evenIfMissing: image.file.path)
-    requested[file, default: []].insert(reference)
+    requested[image.file.path, default: []].insert(reference)
     return image
   }
 
   /// 文書 `document` に書かれた行き先 `raw` の画像と種類（渡せないものは nil）。
   static func image(_ raw: String, in document: URL) -> (file: URL, type: String)? {
-    guard let file = RenderedReference(raw, from: document)?.file.resolvingSymlinksInPath(),
-      file.path.hasPrefix(RenderedReference.root(of: document) + "/"),
+    guard let reference = RenderedReference(raw, from: document) else { return nil }
+    let file = URL(
+      fileURLWithPath: GitWorktreeRoot.normalizedPath(evenIfMissing: reference.file.path))
+    guard file.path.hasPrefix(RenderedReference.root(of: document) + "/"),
       let type = UTType(filenameExtension: file.pathExtension), type.conforms(to: .image),
       let name = type.preferredMIMEType
     else { return nil }
