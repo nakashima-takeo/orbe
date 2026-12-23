@@ -219,16 +219,12 @@ extension JobRun {
     for (id, step) in steps where step.state.isPending { self[id].state = .cancelled }
   }
 
-  /// 先行ステップの終わり方と指定から決まる変化を、変わらなくなるまで進める。
+  /// 先行ステップの終わり方と指定から決まる変化を、すべて進める。`when` が参照するのは先行ステップだけなので、依存の順に調べれば 1 回で
+  /// 済み、これから決まる状態を「無い」とみなして評価することも無い。
   mutating func settle() {
     guard stage == .begun else { return }
-    var isChanged = true
-    while isChanged {
-      isChanged = false
-      for step in definition.steps where self[step.id].state == .planned {
-        advance(step)
-        if self[step.id].state != .planned { isChanged = true }
-      }
+    for step in definition.stepsInDependencyOrder where self[step.id].state == .planned {
+      advance(step)
     }
   }
 

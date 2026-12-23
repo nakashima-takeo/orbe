@@ -16,6 +16,8 @@ public struct JobDefinition: Equatable, Sendable {
   public let notify: JobNotify
   public let harness: HarnessPolicies
   public let steps: [JobStep]
+  /// 先行ステップが必ず前に来るように並べた `steps`。
+  let stepsInDependencyOrder: [JobStep]
   private let document: JSONValue
 }
 
@@ -50,7 +52,26 @@ extension JobDefinition {
       id: id, name: name, description: description, params: params, triggers: readTriggers,
       location: location, concurrency: concurrency, resources: resources,
       waitTimeoutSeconds: waitTimeout, notify: notify, harness: harness, steps: readSteps,
-      document: document)
+      stepsInDependencyOrder: inDependencyOrder(readSteps), document: document)
+  }
+
+  /// 循環しているステップと、無いステップを待つステップは含まない。どちらも、後の検査で誤りになる。
+  private static func inDependencyOrder(_ steps: [JobStep]) -> [JobStep] {
+    var followers: [String: [Int]] = [:]
+    for (index, step) in steps.enumerated() {
+      for id in step.dependsOn { followers[id, default: []].append(index) }
+    }
+    var unplaced = steps.map(\.dependsOn.count)
+    var result = steps.filter(\.dependsOn.isEmpty)
+    var next = 0
+    while next < result.count {
+      for index in followers[result[next].id] ?? [] {
+        unplaced[index] -= 1
+        if unplaced[index] == 0 { result.append(steps[index]) }
+      }
+      next += 1
+    }
+    return result
   }
 
   /// 起動する側が渡した値に既定値を補い、宣言した型に揃える。
