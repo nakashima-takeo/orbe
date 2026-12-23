@@ -28,10 +28,11 @@ final class EditorTreeMenuTests: OrbeTestCase {
     let repo = try TempGitRepo()
     for file in files { try repo.write(file, "x\n") }
     let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    // 変更があると既定の画面は Changes になる。
+    tab.group.editor.selectScreen(.files)
     let window = hostEditor(tab, width: 900, height: height)
     let hosted = Hosted(repo: repo, tab: tab, window: window)
     showInJapanese(hosted.pane)
-    tab.group.editor.selectScreen(.files)
     pumpMain(until: { hosted.names == rows }, "行が揃う")
     return hosted
   }
