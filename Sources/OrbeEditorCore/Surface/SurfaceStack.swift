@@ -60,8 +60,8 @@ public protocol SurfaceStack: AnyObject {
   /// いる間は、送りを止めない操作では忘れない）。まだ確定していない置いた位置を当てた値。
   var anchorSection: AnyHashable? { get }
 
-  /// 並びの中身への利用者の操作（並びに焦点がある間の打鍵・並びに添えたボタンの押下）を、並びの外で受けて並びへ届ける。並びが
-  /// 自分で受けた操作と同じに扱い、受け手へ知らせる（→ `SurfaceStackDelegate.stackDidReceiveUserInput`）。
+  /// 並びの中身への利用者の操作（画面が先に受けるキー・並びに添えたボタンの押下）を、並びの外で受けて並びへ届ける。並びが自分で
+  /// 受けた操作と同じに扱い、受け手へ知らせる（→ `SurfaceStackDelegate.stackDidReceiveUserInput`）。
   func userDidInput()
 
   /// 区画 `id` の頭を、送り方 `motion` で上端に置く（列に無い id なら何もしない）。
