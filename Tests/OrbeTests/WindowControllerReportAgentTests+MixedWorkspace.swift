@@ -7,7 +7,6 @@ private struct MixedBackgroundFixture {
   let wc: WindowController
   let workspace: Workspace
   let live: WorkspaceTab
-  let dormant: WorkspaceTab
 }
 
 /// 背景 workspace が live / dormant タブ混在になったときの投影。注意喚起と常時集計が workspace 全体
@@ -31,7 +30,6 @@ extension WindowControllerReportAgentTests {
     try JSONEncoder().encode(file).write(to: workspacesFile())
     let wc = WindowController()
     let workspace = try XCTUnwrap(wc.workspaces.first { $0.name == "mixed" })
-    let dormant = try XCTUnwrap(workspace.tabs.first)
     workspace.lastUsedAt = Date(timeIntervalSinceReferenceDate: 9_000)
     let tabId = try wc.controlSpawn(workspaceId: workspace.id, cwd: nil, command: nil).get()
     let live = try XCTUnwrap(wc.controlResolveTab(tabId))
@@ -41,7 +39,7 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(workspace.tabs.filter(\.activated).count, 1)
     XCTAssertEqual(workspace.tabs.filter { !$0.activated }.count, 1)
     XCTAssertEqual(workspace.dormantAgentCount(), 1)
-    return MixedBackgroundFixture(wc: wc, workspace: workspace, live: live, dormant: dormant)
+    return MixedBackgroundFixture(wc: wc, workspace: workspace, live: live)
   }
 
   func testBackgroundMixedWaitingReachesAttentionTransientSoundAndTopBar() throws {

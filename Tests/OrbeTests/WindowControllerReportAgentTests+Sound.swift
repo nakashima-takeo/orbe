@@ -22,9 +22,9 @@ extension WindowControllerReportAgentTests {
     let (wc, tabs) = try makeControllerAndTwoActivatedWorkspaces()
     let sound = try recorder(wc)
     wc.settingsStore.applyGlobal(SettingChange(SettingKeys.notificationSound, .preset(.glass)))
+    wc.settingsStore.applyGlobal(SettingChange(SettingKeys.notificationSoundVolume, 30))
     var originOverride = SettingsLayer()
     originOverride[SettingKeys.notificationSound] = .preset(.steel)
-    originOverride[SettingKeys.notificationSoundVolume] = 30
     wc.workspaces[0].settingsOverride = originOverride
     var activeOverride = SettingsLayer()
     activeOverride[SettingKeys.notificationSound] = .preset(.wood)
@@ -35,7 +35,7 @@ extension WindowControllerReportAgentTests {
     wc.controlReportAgent(tab: tabs[0], report: AgentHookReport(agent: "claude", state: "done"))
     XCTAssertEqual(
       sound.played, [SoundPlayerFake.Played.synth(.steel, event: .done, volume: 30)],
-      "アクティブ側でなく発信元 workspace の上書きで鳴る")
+      "案は発信元 workspace の上書き、音量は全体の設定で鳴る（アクティブ側の値は使わない）")
   }
 
   /// 設定パレットの試聴コールバックが再生層へ繋がっている（案は鳴らし、「なし」行は止める）。

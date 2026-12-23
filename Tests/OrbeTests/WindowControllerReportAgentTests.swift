@@ -41,8 +41,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
 
   /// 1 workspace 2 タブ（アクティブはタブ0＝見ているタブ）で `window` の上に起動し、
   /// タブ順に並べた各タブ（`tabs[i]` がタブ i）を返す。
-  /// 分割した拡張ファイルからも使うため internal。
-  func makeControllerAndTwoTabs(window: OrbeWindow = OrbeWindow()) throws -> (
+  private func makeControllerAndTwoTabs(window: OrbeWindow) throws -> (
     WindowController, [WorkspaceTab]
   ) {
     let tab = TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)

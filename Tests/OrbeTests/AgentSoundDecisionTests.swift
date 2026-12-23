@@ -87,10 +87,9 @@ final class AgentSoundDecisionTests: OrbeTestCase {
               available
               ? .imported(file: usesDoneFile ? done.file : waiting.file)
               : .synth(NotificationSound.default)
-            XCTAssertEqual(
-              plan?.source, expected,
-              "\(event)/same=\(sameAsDone)/done=\(hasDone)/waiting=\(hasWaiting)")
-            XCTAssertEqual(plan?.event, event, "同一化しても、鳴らす event は替わらない")
+            let label = "\(event)/same=\(sameAsDone)/done=\(hasDone)/waiting=\(hasWaiting)"
+            XCTAssertEqual(plan?.source, expected, label)
+            XCTAssertEqual(plan?.event, event, "\(label): 同一化しても、鳴らす event は替わらない")
           }
         }
       }

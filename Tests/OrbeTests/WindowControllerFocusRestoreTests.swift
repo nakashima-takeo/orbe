@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// タブ切替・workspace 切替のフォーカス復元規則（アクティブタブの surface へ戻る）、
+/// タブ切替のフォーカス復元規則（アクティブタブの surface へ戻る）、
 /// surface → WindowController のウィンドウレベル chrome 経路、前面オーバーレイ表示中の
 /// キービュー循環（`Tab` / `Shift+Tab`）による背面 `model.content` への進入抑止、および
 /// `OrbeWindow` 単体の `keyViewBlockedSubtree`・共有 field editor 遷移通知を守る。

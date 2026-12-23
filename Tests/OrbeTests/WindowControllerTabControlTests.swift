@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// タブ操作（focus_tab / close_tab）と config の workspace 明示ターゲットの `ControlTarget` 適合の
+/// タブ操作（focus_tab / close_tab）と workspaceId の指定（config_set / list_tabs）の `ControlTarget` 適合の
 /// 観測可能な契約を固定する。
 ///
 /// 重要: WindowControllerControlTests と同様、実 NSWindow に SurfaceView を接続するため
@@ -204,7 +204,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
       Set(held), "閉じた workspace の全タブが tab_closed を流す")
   }
 
-  // MARK: - config の workspace ターゲット化
+  // MARK: - workspaceId の指定（config_set / list_tabs）
 
   /// global の層に workspaceId を添えた config_set は -32602 で、global の層を書かない（添えた ID を黙って捨てない）。
   func testConfigSetGlobalWithAWorkspaceIdIsRefused() throws {

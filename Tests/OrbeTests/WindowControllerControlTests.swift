@@ -109,6 +109,7 @@ final class WindowControllerControlTests: OrbeTestCase {
     XCTAssertEqual(projected["active"] as? Bool, true)
     XCTAssertEqual(projected["activated"] as? Bool, false, "前面選択と起床済みタブの有無は別軸")
     XCTAssertEqual(projected["dormantAgentCount"] as? Int, 0)
+    XCTAssertNotNil(wc.current.lastUsedAt, "0 タブでも、前面に出せば最近使った順が進む")
   }
 
   // MARK: - 拒否する操作（エラーコードを返し、何も変えない）

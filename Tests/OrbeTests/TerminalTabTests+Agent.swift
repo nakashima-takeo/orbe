@@ -52,6 +52,7 @@ extension TerminalTabTests {
       let why: String
     }
     let ask = "赤と青どちらが好きですか"
+    let nextAsk = "緑と黄どちらが好きですか"
     let permission = "Claude needs your permission"
     let steps: [Step] = [
       .init(state: "working", shows: nil, moves: true, why: "最初の報告"),
@@ -73,6 +74,9 @@ extension TerminalTabTests {
       .init(
         state: "waiting", text: ask, source: "tool", shows: ask, moves: false,
         why: "ツール由来の文言は通知を上書きする"),
+      .init(
+        state: "waiting", text: nextAsk, source: "tool", shows: nextAsk, moves: false,
+        why: "ツール由来の文言どうしは、新しい報告のものになる"),
       .init(
         state: "done", text: "PR #142", source: "tool", shows: "PR #142", moves: true, why: "完了の応答"),
       .init(
