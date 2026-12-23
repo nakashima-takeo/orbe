@@ -123,6 +123,7 @@ let package = Package(
         "OrbePaths",
         "OrbeSessionLog",
         "OrbeSound",
+        "OrbeJobCore",
         "OrbeEditorCore",
         "OrbeEditorEngine",
         .product(name: "Markdown", package: "swift-markdown"),

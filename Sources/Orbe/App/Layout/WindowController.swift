@@ -42,6 +42,8 @@ final class WindowController: NSObject, NSWindowDelegate {
       ?? .systemDefault)
   // 言語変更の通知（AppDelegate がメインメニューの再構築へ配線する）。
   var onLanguageChanged: (() -> Void)?
+  // workspace を削除した通知。画面からの削除と制御 API からの削除のどちらでも出る。
+  var onWorkspaceRemoved: ((UUID) -> Void)?
   // 保存系（WindowController+Persistence）が別ファイルから触るため internal。
   let saveDelay = MainActor.assumeIsolated { EditorDelay() }
   // 設定パレットのドメインA連続変更（font-size ←→ 長押し等）の reloadConfig 畳み込み（WindowController+Palette）。

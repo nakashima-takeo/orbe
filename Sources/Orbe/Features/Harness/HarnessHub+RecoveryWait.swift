@@ -75,7 +75,7 @@ extension HarnessHub {
 
   static func recoveryDates(_ detail: HarnessFallbackExhaustedDetail) -> [Date?] {
     detail.candidates.filter(\.reason.isRecoverableQuota).map {
-      $0.reason.resetAtMs.map(HarnessConversationPersistence.date)
+      $0.reason.resetAtMs.map(Date.init(millisSince1970:))
     }
   }
 

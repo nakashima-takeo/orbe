@@ -282,7 +282,7 @@ extension HarnessAutoFallbackReason {
     case .quotaExhausted(let poolLabel, let resetAtMs):
       self.init(
         trigger: .quotaExhausted, poolLabel: poolLabel, thresholdPercent: nil,
-        resetAtMs: resetAtMs ?? exceededResetAt.map(HarnessConversationPersistence.millis))
+        resetAtMs: resetAtMs ?? exceededResetAt.map(\.millisSince1970))
     case .thresholdReached(let poolLabel, let percent, let resetAtMs):
       self.init(
         trigger: .thresholdReached, poolLabel: poolLabel, thresholdPercent: percent,
@@ -295,7 +295,7 @@ extension HarnessAutoFallbackReason {
     case .switchFailed, nil:
       self.init(
         trigger: .quotaExhausted, poolLabel: nil, thresholdPercent: nil,
-        resetAtMs: exceededResetAt.map(HarnessConversationPersistence.millis))
+        resetAtMs: exceededResetAt.map(\.millisSince1970))
     }
   }
 }

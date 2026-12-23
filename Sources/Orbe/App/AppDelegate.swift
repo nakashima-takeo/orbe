@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private var windowController: WindowController!
   private var menuBarController: MenuBarController?
+  private var jobStore: JobStore?
   // ⌘⌘ 検知の 2 面。local は前面時（権限不要・常時）、global は背面時（権限あるときだけ install）。
   private var localCmdTap: CmdDoubleTapMonitor?
   private var globalCmdTap: CmdDoubleTapMonitor?
@@ -48,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     windowController = WindowController()
+    MainActor.assumeIsolated { openJobStore() }
     // 言語変更（初回言語選択の確定・設定パレットの言語行）でメニューを現在言語へ組み直す。
     windowController.onLanguageChanged = { [weak self] in self?.installMainMenu() }
     // 標準 Edit メニューを据える。無いと ⌘V/⌘C/⌘X/⌘A がオーバーレイの入力欄へ届かない（MainMenu 参照）。
@@ -73,6 +75,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     syncGlobalCmdTapMonitor()
     windowController.pruneUnusedHarnessAdaptersOnLaunch()
+  }
+
+  @MainActor
+  private func openJobStore() {
+    let store = JobStore.open(now: Date())
+    jobStore = store
+    windowController.onWorkspaceRemoved = { workspace in
+      MainActor.assumeIsolated {
+        do { try store.deleteJobs(in: workspace, now: Date()) } catch {
+          NSLog("%@", "[jobs] failed to delete jobs of workspace \(workspace): \(error)")
+        }
+      }
+    }
   }
 
   /// 権限（Accessibility / Input Monitoring）の付与・剥奪を activation 契機で再評価し、
@@ -185,5 +200,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     windowController?.settleSettingsPaletteEditing()
     MainActor.assumeIsolated { windowController?.finalizeHarnessForTermination() }
     windowController?.flushSave()
+    MainActor.assumeIsolated { jobStore?.close() }
   }
 }

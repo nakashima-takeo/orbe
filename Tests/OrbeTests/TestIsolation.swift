@@ -73,6 +73,7 @@ extension OrbeTestCase {
   func harnessAdaptersFolder() throws -> URL {
     try XCTUnwrap(HarnessAdapterPersistence.folder)
   }
+  func jobsFolder() throws -> URL { try XCTUnwrap(JobStore.folder) }
 }
 
 /// テストプロセス全体の隔離。`installOnce()` は冪等で、最初の 1 回だけ実際に張る。
@@ -305,6 +306,7 @@ enum TestIsolation {
       dir
       .appendingPathComponent("harness", isDirectory: true)
       .appendingPathComponent("config", isDirectory: true)
+    JobStore.folderOverride = dir.appendingPathComponent("jobs", isDirectory: true)
     // DB 退避対象外の兄弟フォルダとして遅延作成する。通信・npm 実行・使用量取得とモデル候補取得の CLI 起動も毎テスト無条件で遮断する。
     HarnessAdapterPersistence.folderOverride =
       dir

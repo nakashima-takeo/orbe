@@ -42,7 +42,7 @@ extension HarnessConversationDatabase {
         HarnessConversationPersistence.isCanonicalUUID(id),
         ids.insert(id).inserted,
         statement.text(at: 1) != nil,
-        HarnessConversationPersistence.decodeCanonicalUUID(statement.text(at: 2)) != nil,
+        statement.uuid(at: 2) != nil,
         let rootPath = statement.text(at: 3), !rootPath.isEmpty,
         statement.text(at: 4) != nil,
         let rawPolicy = statement.text(at: 8),
@@ -219,7 +219,7 @@ extension HarnessConversationDatabase {
           currentValue: currentValue,
           options: options
         ),
-        updatedAt: HarnessConversationPersistence.date(statement.int64(at: 4))
+        updatedAt: statement.date(at: 4)
       )
     }
     return caches

@@ -1,0 +1,121 @@
+extension JobDatabase {
+  static let version: Int32 = 1
+
+  static let schema = """
+    CREATE TABLE last_version (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      version INTEGER NOT NULL CHECK (version >= 1)
+    ) STRICT;
+
+    CREATE TABLE calendars (
+      id TEXT PRIMARY KEY CHECK (length(id) > 0),
+      version INTEGER NOT NULL CHECK (version >= 1),
+      definition_json TEXT NOT NULL
+    ) STRICT;
+
+    CREATE TABLE resources (
+      name TEXT PRIMARY KEY CHECK (length(name) > 0),
+      version INTEGER NOT NULL CHECK (version >= 1),
+      capacity INTEGER NOT NULL CHECK (capacity >= 1)
+    ) STRICT;
+
+    CREATE TABLE jobs (
+      number INTEGER PRIMARY KEY,
+      workspace_id TEXT NOT NULL,
+      id TEXT NOT NULL CHECK (length(id) > 0),
+      version INTEGER NOT NULL CHECK (version >= 1),
+      enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+      definition_json TEXT NOT NULL,
+      UNIQUE (workspace_id, id)
+    ) STRICT;
+
+    CREATE TABLE triggers (
+      job INTEGER NOT NULL REFERENCES jobs(number) ON DELETE CASCADE,
+      id TEXT NOT NULL CHECK (length(id) > 0),
+      kind TEXT NOT NULL,
+      evaluated_at INTEGER NOT NULL,
+      PRIMARY KEY (job, id)
+    ) STRICT;
+
+    CREATE TABLE planned_run_changes (
+      job INTEGER NOT NULL,
+      trigger_id TEXT NOT NULL,
+      scheduled_at INTEGER NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('planned', 'held', 'skipped', 'started')),
+      moved_to INTEGER,
+      PRIMARY KEY (job, trigger_id, scheduled_at),
+      FOREIGN KEY (job, trigger_id) REFERENCES triggers(job, id) ON DELETE CASCADE,
+      CHECK (status <> 'planned' OR moved_to IS NOT NULL)
+    ) STRICT;
+
+    CREATE TABLE runs (
+      id TEXT PRIMARY KEY,
+      position INTEGER NOT NULL UNIQUE,
+      job INTEGER REFERENCES jobs(number) ON DELETE SET NULL,
+      workspace_id TEXT NOT NULL,
+      job_id TEXT NOT NULL CHECK (length(job_id) > 0),
+      caller_run TEXT REFERENCES runs(id) ON DELETE CASCADE,
+      caller_step TEXT,
+      status TEXT NOT NULL CHECK (
+        status IN ('held', 'queued', 'running', 'waitingInput', 'succeeded', 'failed', 'skipped', 'cancelled')
+      ),
+      accepted_at INTEGER NOT NULL,
+      started_at INTEGER,
+      ended_at INTEGER,
+      stage TEXT NOT NULL CHECK (stage IN ('waiting', 'begun', 'dismissed', 'expired')),
+      waiting_since INTEGER,
+      cancel_requested INTEGER NOT NULL CHECK (cancel_requested IN (0, 1)),
+      reason TEXT,
+      trigger_id TEXT NOT NULL,
+      trigger_kind TEXT NOT NULL,
+      payload_json TEXT,
+      params_json TEXT NOT NULL,
+      definition_json TEXT NOT NULL,
+      CHECK ((caller_run IS NULL) = (caller_step IS NULL)),
+      CHECK (caller_run IS NULL OR job IS NULL),
+      CHECK (stage = 'waiting' OR waiting_since IS NULL),
+      CHECK ((ended_at IS NULL) = (status IN ('held', 'queued', 'running', 'waitingInput')))
+    ) STRICT;
+
+    CREATE INDEX idx_runs_job_position ON runs (job, position);
+    CREATE INDEX idx_runs_caller ON runs (caller_run) WHERE caller_run IS NOT NULL;
+    CREATE INDEX idx_runs_active ON runs (position) WHERE ended_at IS NULL;
+    CREATE INDEX idx_runs_job_ended ON runs (job, (stage = 'dismissed'), ended_at);
+
+    CREATE TABLE step_attempts (
+      run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+      step_id TEXT NOT NULL,
+      number INTEGER NOT NULL CHECK (number >= 1),
+      started_at INTEGER NOT NULL,
+      ended_at INTEGER,
+      outcome TEXT CHECK (outcome IN ('succeeded', 'failed')),
+      reason TEXT,
+      exit_code INTEGER,
+      output TEXT,
+      output_truncated INTEGER NOT NULL DEFAULT 0 CHECK (output_truncated IN (0, 1)),
+      error_output TEXT,
+      error_output_truncated INTEGER NOT NULL DEFAULT 0 CHECK (error_output_truncated IN (0, 1)),
+      json TEXT,
+      PRIMARY KEY (run_id, step_id, number),
+      CHECK ((ended_at IS NULL) = (outcome IS NULL))
+    ) STRICT;
+
+    CREATE TABLE step_runs (
+      run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+      step_id TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('planned', 'queued', 'running', 'waitingInput', 'ended', 'cancelled')),
+      queued_since INTEGER,
+      outcome TEXT CHECK (outcome IN ('succeeded', 'failed', 'skipped')),
+      result_attempt INTEGER,
+      mark TEXT CHECK (mark IN ('hold', 'skip', 'succeed')),
+      is_forced INTEGER NOT NULL CHECK (is_forced IN (0, 1)),
+      reason TEXT,
+      called_run TEXT,
+      PRIMARY KEY (run_id, step_id),
+      FOREIGN KEY (run_id, step_id, result_attempt) REFERENCES step_attempts(run_id, step_id, number),
+      CHECK (state = 'queued' OR queued_since IS NULL),
+      CHECK (CASE state WHEN 'ended' THEN outcome IS NOT NULL WHEN 'cancelled' THEN 1 ELSE outcome IS NULL END),
+      CHECK (result_attempt IS NULL OR outcome IS NOT NULL)
+    ) STRICT;
+    """
+}

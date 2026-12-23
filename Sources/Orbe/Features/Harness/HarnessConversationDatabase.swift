@@ -296,7 +296,7 @@ final class HarnessConversationDatabase {
   }
 
   static func instant(_ date: Date) -> SQLiteValue {
-    .integer(HarnessConversationPersistence.millis(date))
+    .date(date)
   }
 
   static func text(_ value: String?) -> SQLiteValue {

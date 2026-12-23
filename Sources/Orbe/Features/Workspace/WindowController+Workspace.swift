@@ -100,6 +100,7 @@ extension WindowController {
         NSLog("%@", "[harness] failed to delete workspace config data: \(error)")
       }
     }
+    onWorkspaceRemoved?(ws.id)
     switch outcome {
     case .invalid:
       return

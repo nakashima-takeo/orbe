@@ -85,7 +85,7 @@ extension HarnessAdapterManager {
       kind: entry.kind,
       registryId: entry.kind.registryId,
       version: entry.version,
-      installedAtMillis: HarnessConversationPersistence.millis(deps.now()),
+      installedAtMillis: deps.now().millisSince1970,
       distribution: manifestDistribution
     )
     try HarnessAdapterPersistence.writeManifest(manifest, to: job.manifestURL)
