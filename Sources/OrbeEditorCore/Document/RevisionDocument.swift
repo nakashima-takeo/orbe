@@ -22,7 +22,7 @@ public final class RevisionDocument {
   public var onFocusChange: ((Bool) -> Void)?
   /// 結んだ面の見えている範囲が変わった。
   public var onViewportChange: (() -> Void)?
-  /// 利用者が結んだ面を操作した（スクロール・押下・打鍵）。
+  /// 利用者が結んだ面を操作した（→ `TextSurfaceDelegate.surfaceDidReceiveUserInput`）。
   public var onUserInput: (() -> Void)?
 
   private let inbox = AnalysisInbox()

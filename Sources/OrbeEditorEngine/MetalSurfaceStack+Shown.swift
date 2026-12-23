@@ -2,10 +2,10 @@ import AppKit
 import OrbeEditorCore
 import simd
 
-/// 並びのある時刻の見せ方——出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置・相対縦補正量を当てた並びの位置と
+/// 並びのある時刻の見せ方——出す前の、並びの範囲・位置を保つずらし・置いた位置・相対縦補正量を当てた並びの位置と
 /// 範囲と、それを求めた値。載っている面それぞれの位置と範囲は、ここから区画の上端を引いて出す（→ `surfaceView`）。
 struct StackShown {
-  /// 求めた時刻と、見えている先頭を保つずらし・並びの範囲。
+  /// 求めた時刻と、位置を保つずらし・並びの範囲。
   let t: Double
   let shift: Double
   let limits: LimitsUpdate
@@ -16,7 +16,7 @@ struct StackShown {
   let stamp: Stamp
 
   /// 見せ方を決める値——区画の上端と高さの版・出した回数・main がスクロールの箱の物理を動かした回数・並びの大きさ・出す前の
-  /// 置いた位置と相対縦補正量・見えている先頭の行を保つずらしを取った面とそのずらし。
+  /// 置いた位置と相対縦補正量・見せた区画・見えている先頭の行を保つずらしを取った面とそのずらし。
   struct Stamp {
     let geometry: Int
     let flushes: Int
@@ -24,6 +24,7 @@ struct StackShown {
     let size: CGSize
     let pending: PendingPosition?
     let delta: Double
+    let revealed: StackSectionID?
     let anchor: MetalTextSurface?
     let anchorShift: Double
   }
@@ -50,18 +51,19 @@ extension MetalSurfaceStack {
       stamp: StackShown.Stamp(
         geometry: geometryVersion, flushes: flushes, scrollRevision: place.scrollRevision,
         size: size, pending: pendingPosition,
-        delta: pendingScrollDeltaY, anchor: anchor.surface,
+        delta: pendingScrollDeltaY, revealed: revealed?.id, anchor: anchor.surface,
         anchorShift: anchor.surface?.pending.shift ?? 0))
   }
 
   /// 見せ方 `shown` が今も同じか——区画の上端と高さ・出した回数・main がスクロールの箱の物理を動かした回数・並びの大きさ・
-  /// 出す前の置いた位置と相対縦補正量・見えている先頭の行を保つずらしのどれも、求めたときから変わっていない。
+  /// 出す前の置いた位置と相対縦補正量・見せた区画・見えている先頭の行を保つずらしのどれも、求めたときから変わっていない。
   func isCurrent(_ shown: StackShown) -> Bool {
     _ = geometry
     let stamp = shown.stamp
     return stamp.geometry == geometryVersion && stamp.flushes == flushes
       && stamp.scrollRevision == place.scrollRevision && stamp.size == size
       && stamp.pending == pendingPosition && stamp.delta == pendingScrollDeltaY
+      && stamp.revealed == revealed?.id
       && (stamp.anchor?.pending.shift ?? 0) == stamp.anchorShift
   }
 

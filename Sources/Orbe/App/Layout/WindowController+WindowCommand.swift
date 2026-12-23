@@ -20,6 +20,7 @@ extension WindowController {
     case .toggleHelp: showHelp()
     case .toggleEditorFace: toggleEditorFace()
     case .findInProject: findInProject()
+    case .toggleWindowPin: toggleWindowPin()
     }
   }
 
@@ -30,7 +31,7 @@ extension WindowController {
       let alert = NSAlert()
       alert.messageText = localization.string(.editorNotFoundTitle)
       alert.informativeText = localization.string(.editorNotFoundMessage)
-      alert.runModal()
+      alert.runAppModal()
       return
     }
     EditorLauncher.open(store.baseDirectory(inWorkspaceAt: store.activeWorkspace), editor: editor)
