@@ -74,8 +74,7 @@ extension HarnessConversationDatabase {
     guard let id = statement.text(at: 0),
       HarnessConversationPersistence.isCanonicalUUID(id),
       let rowCwd = statement.text(at: 1),
-      let rowWorkspaceId = HarnessConversationPersistence.decodeCanonicalUUID(
-        statement.text(at: 2)),
+      let rowWorkspaceId = statement.uuid(at: 2),
       let rootPath = statement.text(at: 3), !rootPath.isEmpty,
       let title = statement.text(at: 4),
       let createdAt = statement.optionalInt64(at: 5),
@@ -100,8 +99,8 @@ extension HarnessConversationDatabase {
       title: title,
       rootKind: rootKind,
       rootModel: statement.text(at: 12),
-      createdAt: HarnessConversationPersistence.date(createdAt),
-      updatedAt: HarnessConversationPersistence.date(updatedAt),
+      createdAt: Date(millisSince1970: createdAt),
+      updatedAt: Date(millisSince1970: updatedAt),
       closure: closure
     )
   }
@@ -171,7 +170,7 @@ extension HarnessConversationDatabase {
         id: statement.int64(at: 0),
         cwd: statement.text(at: 1) ?? cwd,
         text: statement.text(at: 2) ?? "",
-        createdAt: HarnessConversationPersistence.date(statement.int64(at: 3))
+        createdAt: statement.date(at: 3)
       )
     }
   }
@@ -188,7 +187,7 @@ extension HarnessConversationDatabase {
       guard let rowId = statement.text(at: 0),
         HarnessConversationPersistence.isCanonicalUUID(rowId),
         let cwd = statement.text(at: 1),
-        let workspaceId = HarnessConversationPersistence.decodeCanonicalUUID(statement.text(at: 2)),
+        let workspaceId = statement.uuid(at: 2),
         let rootPath = statement.text(at: 3), !rootPath.isEmpty,
         let title = statement.text(at: 4),
         let createdAt = statement.optionalInt64(at: 5),
@@ -209,8 +208,8 @@ extension HarnessConversationDatabase {
         workspaceId: workspaceId,
         workspaceRootPath: rootPath,
         title: title,
-        createdAt: HarnessConversationPersistence.date(createdAt),
-        updatedAt: HarnessConversationPersistence.date(updatedAt),
+        createdAt: Date(millisSince1970: createdAt),
+        updatedAt: Date(millisSince1970: updatedAt),
         closure: closure,
         approvalPolicy: approvalPolicy
       )
@@ -320,7 +319,7 @@ extension HarnessConversationDatabase {
       throw Self.corrupt("closed conversation has empty closed_title")
     }
     return HarnessConversationClosure(
-      closedAt: HarnessConversationPersistence.date(closedAt),
+      closedAt: Date(millisSince1970: closedAt),
       origin: origin,
       title: title
     )

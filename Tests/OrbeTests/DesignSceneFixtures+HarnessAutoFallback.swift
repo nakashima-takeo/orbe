@@ -14,8 +14,7 @@ extension DesignSceneFixtures {
   }
 
   private static func autoFallbackMillis(after minutes: Int) -> Int64 {
-    HarnessConversationPersistence.millis(
-      designOpenedAt.addingTimeInterval(TimeInterval(minutes * 60)))
+    designOpenedAt.addingTimeInterval(TimeInterval(minutes * 60)).millisSince1970
   }
 
   static let harnessAutoFallbackExhaustedDetail = HarnessFallbackExhaustedDetail(

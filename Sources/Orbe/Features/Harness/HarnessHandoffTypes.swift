@@ -103,7 +103,7 @@ struct HarnessParentHandoffEntry: Equatable, Sendable {
   /// 新しい CLI への接続時に送信しなかった外部 MCP サーバー（サーバー名の生 UTF-8 昇順）。
   var excludedMCPServers: [HarnessExcludedMCPServer] = []
 
-  var reasonResetAt: Date? { reasonResetAtMs.map(HarnessConversationPersistence.date) }
+  var reasonResetAt: Date? { reasonResetAtMs.map(Date.init(millisSince1970:)) }
 }
 
 extension HarnessParentHandoffEntry {
