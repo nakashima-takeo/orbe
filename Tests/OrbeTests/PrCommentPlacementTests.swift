@@ -124,6 +124,19 @@ final class PrCommentPlacementTests: OrbeTestCase {
     XCTAssertTrue(spot("one\ntwo\nthree!\nfour\n", changed).isGone, "書き換えられた古い側の行")
   }
 
+  /// 側をまたぐ範囲は、まとまった行を 1 行として覆う——同じ変更区間にある、範囲の外のまとまった行が書き換えられても、範囲の行は
+  /// 無くならない。
+  func testARangeAcrossSidesOfAPairedLineIgnoresTheOtherPairs() {
+    let texts = { (first: Int, second: Int) in "let a = \(first)\nlet b = \(second)\n" }
+    let range = DiffLineRange(
+      start: DiffLine(version: .old, line: 1), end: DiffLine(version: .new, line: 1))
+    let target = PrCommentPlacement.target(
+      of: range, from: EditorDiff.SideTexts(old: texts(1, 1), new: texts(2, 2)),
+      to: EditorDiff.SideTexts(old: texts(1, 1), new: texts(3, 2)))
+    XCTAssertFalse(target.isGone)
+    XCTAssertEqual(target.range, range)
+  }
+
   /// 新しい側の行 `new` だけのまとまり 1 つ。
   private static func hunks(new: Range<Int>) -> DiffRows.CommentHunks {
     DiffRows.CommentHunks(items: [.init(old: 0..<0, new: new)])
