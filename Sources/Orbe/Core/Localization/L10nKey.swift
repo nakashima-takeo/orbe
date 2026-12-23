@@ -1375,6 +1375,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpFooterEscClose
   case helpShortcutHelp
   case helpShortcutSettings
+  case helpShortcutToggleWindowPin
   case helpShortcutOpenEditor
   case helpShortcutToggleEditorFace
   case helpShortcutPeekTerminal

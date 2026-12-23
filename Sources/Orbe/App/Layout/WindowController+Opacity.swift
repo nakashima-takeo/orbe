@@ -51,5 +51,6 @@ extension WindowController {
   func windowDidExitFullScreen(_ notification: Notification) {
     syncWindowOpacity()
     syncWindowBlur()
+    setWindowPinFullScreen(false)
   }
 }

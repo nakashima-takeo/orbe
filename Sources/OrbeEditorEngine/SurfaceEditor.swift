@@ -159,6 +159,7 @@ final class SurfaceEditor {
   ) {
     guard !discarding, site.isEditable, let text = site.editingEnvironment()?.text else { return }
     guard composition != nil || !string.isEmpty else { return }
+    site.surface.userDidInput()
     let units = ContiguousArray(string.utf16)
     site.transact(reveal: .minimal) {
       guard let placed = compose(replacement, units, text) else { return }
@@ -177,14 +178,12 @@ final class SurfaceEditor {
   /// NSTextView と同じ（`CompositionRules.selection`。変換中は IME の選択に当て、他のカーソルは自分の置き換えた範囲に
   /// 対して主と同じ相対の位置）。
   func insertText(_ string: String, replacement: NSRange) {
-    guard !discarding, site.isEditable else { return }
+    guard !discarding, site.isEditable, let length = site.textLength else { return }
+    let range = CompositionRules.replacement(replacement, length: length)
+    guard composition != nil || range != nil || !string.isEmpty else { return }
+    site.surface.userDidInput()
     guard let composing = composition else {
-      guard let length = site.textLength else { return }
-      guard let range = CompositionRules.replacement(replacement, length: length) else {
-        if !string.isEmpty { perform(.insert(string)) }
-        return
-      }
-      return perform(.replace(range, string))
+      return perform(range.map { .replace($0, string) } ?? .insert(string))
     }
     guard let text = site.editingEnvironment()?.text else { return }
     site.transact(reveal: .minimal) {
@@ -209,6 +208,7 @@ final class SurfaceEditor {
   /// 未確定の文字を確定として残す。
   func unmarkText() {
     guard !discarding, composition != nil else { return }
+    site.surface.userDidInput()
     site.transact {
       site.markBodyInteracted()
       end(.commit)

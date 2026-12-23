@@ -49,7 +49,8 @@ final class EditorDiff {
   var gutterActions: [DiffStageAction] = []
   /// 一覧の区画として見せる（個別の差分でない）。
   var isListed = false
-  var isAtTop: () -> Bool = { true }
+  /// 並びの上端に見えていて、並びが位置を保つ基準の区画でもある（→ `SurfaceStack.anchorSection`）。
+  var holdsTop: () -> Bool = { true }
   /// 今の古い側・中間・新しい側の本文の元と大きさ。
   private(set) var oldSource: String??
   var middleSource: String?

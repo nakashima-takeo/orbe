@@ -103,6 +103,7 @@ extension WindowController {
   // ユーザーのリサイズ確定で意図サイズを記憶し、保存を予約する（高頻度なドラッグはデバウンスでまとまる）。
   // 復元時の programmatic な setFrame による発火はフラグで弾く（クランプ縮小値を拾わない）。
   func windowDidResize(_ notification: Notification) {
+    pinAuraController?.syncFrame()
     DispatchQueue.main.async { [weak self] in self?.refreshHarnessPopoverAnchor() }
     guard !isApplyingRestoredSize else { return }
     rememberedWindowSize = WindowSize(

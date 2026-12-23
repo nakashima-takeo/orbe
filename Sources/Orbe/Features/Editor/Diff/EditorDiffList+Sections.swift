@@ -190,7 +190,7 @@ extension EditorDiffList {
   }
 
   /// 利用者の操作により、未完了の見せる頼みを捨てる（強調は時間まで残す）。
-  func cancelPendingReveal() {
+  private func cancelPendingReveal() {
     revealing = nil
     pendingReveal = nil
     for diff in prepared.values { diff.userDidInput() }

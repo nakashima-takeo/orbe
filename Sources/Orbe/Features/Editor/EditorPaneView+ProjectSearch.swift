@@ -202,6 +202,7 @@ extension EditorPaneView {
       let diffList, diffList.lineSelection != nil
     else { return false }
     guard !event.isARepeat else { return true }
+    diffList.stack.userDidInput()
     diffList.clearLineSelection()
     swallowedRepeat = "\u{1b}"
     return true

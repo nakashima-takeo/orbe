@@ -121,7 +121,8 @@ public protocol TextSurface: AnyObject {
   /// 置いた後は、面自身の編集で境が上の行に付いて動く（境 `line` は行 `line`−1 の中身の終わりに付き、そこから始まる
   /// 編集では動かず、付き先を消した編集では消した区間の始まりの行の後へ寄り、付き先より前の編集の行の増減だけずれる。
   /// 境 0 は動かない。区間の始まりも同じ規則で動き、もう一方の番号は変わらない）。差し込みの高さが変わっても、
-  /// 見えている先頭の行は画面の同じ位置に残る。面は置いた絵の差し込みを保持し、置き直しで外れたものは手放す。
+  /// 見えている先頭の行は画面の同じ位置に残る（面の並びが別の区画を基準に位置を保つ間を除く
+  /// → `SurfaceStack.anchorSection`）。面は置いた絵の差し込みを保持し、置き直しで外れたものは手放す。
   /// 面の中の本文の区画の幅で、絵の差し込みに絵を問う——番号の列・記号の列・印の列で本文の区画の幅が変われば、新しい幅で
   /// 問い直す。
   ///
@@ -136,7 +137,7 @@ public protocol TextSurface: AnyObject {
   /// 面は、本文と、差し込んだ行が指す出どころの行の UTF-8 のバイト数の合計（相手どうしの 2 面では、2 面の和）が、
   /// 面を作ったときの見え方の上限（`TextSurfaceStyle.wrapLimit`）以下の間だけ、文書の行と差し込んだ行を本文の区画の
   /// 幅で段に折り返す（上限を超えた面は、どちらも折り返さず、横にスクロールする）。折り返すかに、表示の構成は関わらない。
-  /// 折り返しが変わっても、見えていた先頭の段の頭の字は画面の同じ位置に残る。
+  /// 折り返しが変わっても、見えていた先頭の段の頭の字は画面の同じ位置に残る（面の並びが別の区画を基準に位置を保つ間を除く）。
   func setPresentation(_ presentation: SurfacePresentation, rows: SurfaceRows)
 
   /// 置いてある並びの字の範囲（`SurfaceRows.characters`）だけを置き直す。並び・折り返し・高さ・スクロールの位置は変わらない。
@@ -209,9 +210,8 @@ public protocol TextSurfaceDelegate: AnyObject {
   func surface(_ surface: any TextSurface, focusDidChange focused: Bool)
   /// `viewport` が変わった（スクロール・窓の高さ）。
   func surfaceDidChangeViewport(_ surface: any TextSurface)
-  /// 利用者が面を操作した（スクロール・押下・打鍵）。数えるのは、面を載せた並びの view が面へ回したスクロールホイール・
-  /// 押下・`keyDown` と、key equivalent の段で面が自分で処理する打鍵（入力欄の ⌘↵・複数カーソルのキー。キーリピートも）。
-  /// 面が処理せずに流すキー（アプリのショートカット）と、載せる側が頼んだ移動（区間を見せる・位置を置く）は含まない。
+  /// 並びが受けた利用者の操作（数えるもの → `SurfaceStackDelegate.stackDidReceiveUserInput`）のうち、この面へ回したもの。点を
+  /// 持つ操作（押下・右クリック・ドロップ）は点の下の面へ、ほかはキーの行き先の面へ回す。
   func surfaceDidReceiveUserInput(_ surface: any TextSurface)
   /// 選択が変わった——どれかのカーソルの選択か、続いている ⌘D の問いが変わった。
   func surfaceDidChangeSelection(_ surface: any TextSurface)
