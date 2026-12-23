@@ -112,6 +112,110 @@ extension JobExpression.Node {
   }
 }
 
+// MARK: - ありうる値の範囲での評価
+
+/// 式の値として、ありうるもの。
+struct PossibleValues {
+  /// nil は、どの値もありうる。
+  let values: Set<JSONValue>?
+  let canBeMissing: Bool
+
+  static let anything = Self(values: nil, canBeMissing: true)
+
+  fileprivate static func flag(canBeTrue: Bool, canBeFalse: Bool) -> Self {
+    var values: Set<JSONValue> = []
+    if canBeTrue { values.insert(.bool(true)) }
+    if canBeFalse { values.insert(.bool(false)) }
+    return Self(values: values, canBeMissing: false)
+  }
+
+  fileprivate func canBe(_ flag: Bool) -> Bool { values?.contains(.bool(flag)) ?? true }
+
+  fileprivate var canBePresent: Bool { values?.isEmpty != true }
+}
+
+extension JobExpression {
+  /// 条件が成り立ちうるか。参照どうしの関係は見ないので、実際には成り立たない条件を「成り立ちうる」とすることはあるが、その逆は無い。
+  func canBeTrue(_ possible: (JobReference) -> PossibleValues) -> Bool {
+    root.possibleValues(possible).canBe(true)
+  }
+}
+
+extension JobExpression.Node {
+  /// `value(_:)` と同じ規則を、ありうる値のすべてに当てはめたもの。評価が誤りになる組み合わせは、値が得られないので含まない。
+  fileprivate func possibleValues(
+    _ possible: (JobReference) -> PossibleValues
+  ) -> PossibleValues {
+    switch self {
+    case .literal(.null): return PossibleValues(values: [], canBeMissing: true)
+    case .literal(let value): return PossibleValues(values: [value], canBeMissing: false)
+    case .reference(let reference): return possible(reference)
+    case .list: return PossibleValues(values: nil, canBeMissing: false)
+    case .not(let node):
+      let value = node.possibleValues(possible)
+      return .flag(canBeTrue: value.canBe(false), canBeFalse: value.canBe(true))
+    case .and(let nodes):
+      let (canStop, canFinish) = Self.scan(nodes, until: false, possible)
+      return .flag(canBeTrue: canFinish, canBeFalse: canStop)
+    case .or(let nodes):
+      let (canStop, canFinish) = Self.scan(nodes, until: true, possible)
+      return .flag(canBeTrue: canStop, canBeFalse: canFinish)
+    case .fallback(let first, let second):
+      let first = first.possibleValues(possible)
+      guard first.canBeMissing else { return first }
+      let second = second.possibleValues(possible)
+      return PossibleValues(
+        values: first.values.flatMap { values in second.values.map { values.union($0) } },
+        canBeMissing: second.canBeMissing)
+    case .compare(.equal, let a, .literal(.null)), .compare(.equal, .literal(.null), let a):
+      let value = a.possibleValues(possible)
+      return .flag(canBeTrue: value.canBeMissing, canBeFalse: value.canBePresent)
+    case .compare(.notEqual, let a, .literal(.null)), .compare(.notEqual, .literal(.null), let a):
+      let value = a.possibleValues(possible)
+      return .flag(canBeTrue: value.canBePresent, canBeFalse: value.canBeMissing)
+    case .compare(let comparison, let a, let b):
+      return Self.pairs(
+        a.possibleValues(possible), b.possibleValues(possible), comparison.holds)
+    case .contains(.list(let nodes), let part):
+      guard let parts = part.possibleValues(possible).values else {
+        return .flag(canBeTrue: true, canBeFalse: true)
+      }
+      let items = nodes.map { $0.possibleValues(possible).values }
+      return .flag(
+        canBeTrue: parts.contains { part in items.contains { $0?.contains(part) ?? true } },
+        canBeFalse: parts.contains { part in items.allSatisfy { $0 != [part] } })
+    case .contains(let whole, let part):
+      return Self.pairs(whole.possibleValues(possible), part.possibleValues(possible)) {
+        try $0.contains($1)
+      }
+    }
+  }
+
+  /// `&&` と `||` を左から調べる。`stop` になったところで止まりうるかと、最後まで `stop` にならずに進みうるか。
+  private static func scan(
+    _ nodes: [Self], until stop: Bool, _ possible: (JobReference) -> PossibleValues
+  ) -> (canStop: Bool, canFinish: Bool) {
+    var canStop = false
+    for node in nodes {
+      let value = node.possibleValues(possible)
+      if value.canBe(stop) { canStop = true }
+      if !value.canBe(!stop) { return (canStop, false) }
+    }
+    return (canStop, true)
+  }
+
+  private static func pairs(
+    _ a: PossibleValues, _ b: PossibleValues,
+    _ check: (JSONValue, JSONValue) throws -> Bool
+  ) -> PossibleValues {
+    guard let a = a.values, let b = b.values else {
+      return .flag(canBeTrue: true, canBeFalse: true)
+    }
+    let results = a.flatMap { a in b.compactMap { b in try? check(a, b) } }
+    return .flag(canBeTrue: results.contains(true), canBeFalse: results.contains(false))
+  }
+}
+
 extension ExpressionValueError {
   static let nestedTooDeep = Self(reason: "the value is \(JSONReadError.nestedTooDeep.reason)")
 
