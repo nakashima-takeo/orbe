@@ -21,8 +21,11 @@ final class LineComparisonTests: XCTestCase {
       name: "語は全体", old: ["renderer.notify(.hooksDid«Emit»)"],
       new: ["renderer.notify(.hooksDid«Flush»)"]),
     Case(
-      name: "語に字を足しただけなら、足した字", old: ["for item in queue.pending {"],
-      new: ["for item«s» in queue.pending {"]),
+      name: "語に字を足しただけなら、足した字。間の同じ語には付かない", old: ["let item = item.«x»"],
+      new: ["let item«s» = item«s».«y»"]),
+    Case(
+      name: "大文字の並びから字を消しただけなら、消した字", old: ["load(contentsOf: baseURL«s»)"],
+      new: ["load(contentsOf: baseURL)"]),
     Case(
       name: "引数の追加", old: ["func applyEmit(_ event: AgentEvent) {"],
       new: ["func applyEmit(_ event: AgentEvent«, coalesce: Bool = true») {"]),
@@ -37,6 +40,13 @@ final class LineComparisonTests: XCTestCase {
       new: ["return frame.width(«a - b»)"]),
     Case(
       name: "字下げだけの変更は、増えた空白", old: ["  buffer.append(event)"], new: ["  «  »buffer.append(event)"]),
+    Case(
+      name: "空白だけの変更は、増減した空白", old: ["  case idle«    » = \"idle\""],
+      new: ["  «  »case idle = \"idle\""]),
+    Case(
+      name: "行頭に足した語は、字下げに掛からない", old: ["    makeBuffer(size)"],
+      new: ["    «return »makeBuffer(size)"]),
+    Case(name: "画面の 1 字は割らない", old: ["let mark = \"«👍»\""], new: ["let mark = \"«👍🏽»\""]),
     Case(
       name: "字下げだけを変えた行は、よく似た別の行より優先",
       old: ["  items.append(first)", "  items.append(second)"],
@@ -53,8 +63,14 @@ final class LineComparisonTests: XCTestCase {
     Case(
       name: "似ていない行には付かない", old: ["buffer.removeAll()"], new: ["renderer.notify(.hooksDidFlush)"]),
     Case(
-      name: "何十行も続く書き換えでも、対応する行どうし", old: (0..<60).map { "let row\($0) = «1»" },
-      new: ["import Foundation"] + (0..<60).map { "let row\($0) = «2»" }),
+      name: "同じ語でも、並びが違う行には付かない", old: ["f(alpha, gamma, delta)"],
+      new: ["f(delta, gamma, alpha)"]),
+    Case(
+      name: "書き換えの後に何倍もの行を足しても、対応する行どうし", old: (0..<20).map { "let row\($0) = «1»" },
+      new: (0..<20).map { "let row\($0) = «2»" } + (0..<120).map { "// note \($0 * 7919)" }),
+    Case(
+      name: "何百行も続く書き換えでも、対応する行どうし", old: (0..<200).map { "let row\($0) = «1»" },
+      new: ["import Foundation"] + (0..<200).map { "let row\($0) = «2»" }),
     Case(
       name: "行末の CR の違いには付かない", old: ["let limit = «64»\r", "let name = value\r"],
       new: ["let limit = «256»", "let name = value"]),
@@ -73,12 +89,13 @@ final class LineComparisonTests: XCTestCase {
     }
   }
 
-  /// 乱数の書き換えでも、対にした 2 行は、地の付いた字を除けば同じ字になる（変わった字の付け漏れが無い）。
+  /// 乱数の書き換えでも、対にした 2 行は、地の付いた字を除けば同じ字になり（変わった字の付け漏れが無い）、地は画面の 1 字
+  /// （書記素）の途中で始まりも終わりもしない。途中で切れた範囲は、幅が無く描かれない。
   func testNoChangedCharacterOfAPairIsLeftUnmarked() {
     var random = SeededGenerator(seed: 0x623)
     let pieces = [
       "let ", "count", "maxLen", " = ", "12", "340", " + ", "(", ")", ", ", "  ", "\t", "日本", "の",
-      "👍", "👎", "é", "\r",
+      "👍", "👎", "🏽", "👩\u{200D}", "💻", "é", "e", "\u{301}", "ﾊ", "ﾟ", "\r",
     ]
     func line() -> [String] {
       (0..<Int.random(in: 0...12, using: &random)).map { _ in
@@ -113,10 +130,29 @@ final class LineComparisonTests: XCTestCase {
         XCTAssertEqual(
           unmarked(oldLines[entry.row.old], changes.map(\.old)),
           unmarked(newLines[entry.row.new], changes.map(\.new)), context)
+        let sides = [
+          (oldLines[entry.row.old], changes.map(\.old)),
+          (newLines[entry.row.new], changes.map(\.new)),
+        ]
+        for (line, ranges) in sides {
+          let ends = ranges.flatMap { [$0.lowerBound, $0.upperBound] }
+          XCTAssertTrue(
+            graphemeBoundaries(line).isSuperset(of: ends), "範囲の端は書記素の境: \(context)")
+        }
         marked += changes.count
       }
     }
     XCTAssertGreaterThan(marked, 300, "前提: 変わった字のある対が数多く出る")
+  }
+
+  /// 行 `line` の書記素の境の桁。
+  private func graphemeBoundaries(_ line: [UInt16]) -> Set<Int> {
+    var column = 0
+    let ends = String(decoding: line, as: UTF16.self).map { character in
+      column += character.utf16.count
+      return column
+    }
+    return Set(ends + [0])
   }
 
   /// 地の付かない字（行末の CR は画面に出ない字なので除く）。
@@ -127,8 +163,9 @@ final class LineComparisonTests: XCTestCase {
     return rest
   }
 
-  /// 比べる量が上限を越える書き換えには、行の区間だけを出す（裏の計算が終わらず、検索や diff の更新が待たされるのを防ぐ）。
-  /// 打ち切りは字の数で決めるので、同じ本文ならいつでも同じ結果になる。
+  /// 比べる量が上限を越える書き換えには、行の区間だけを出す（裏の計算が終わらず、検索や diff の更新が待たされるのと、行の対を
+  /// 選ぶ計算が桁あふれでアプリを止めるのを防ぐ）。
+  /// 打ち切りは時間ではなく量で決めるので、同じ本文ならいつでも同じ結果になる。
   func testRewritesBeyondTheLimitsKeepTheHunksWithoutMarks() {
     let word = String(repeating: "a", count: LinePairing.maximumUnits / 2 - 2)
     let characters = (0..<2 * SequenceDiff.maximumEdits).map { UInt16(0x4E00 + $0) }
@@ -139,17 +176,23 @@ final class LineComparisonTests: XCTestCase {
     }
     let edits = SequenceDiff.maximumEdits / 2
     let original = String(decoding: characters, as: UTF16.self)
+    let indented = { (count: Int) in
+      Array(repeating: "  x", count: count).joined(separator: "\n")
+    }
+    let rest = LinePairing.maximumLines - 1
     let cases = [
       (name: "字数の合計が上限", old: word + " 1", new: word + " 2", isMarked: true),
       (name: "字数の合計が上限を越える", old: word + " 1", new: word + " 22", isMarked: false),
       (name: "1 行の中の変更が上限", old: original, new: rewritten(edits), isMarked: true),
       (name: "1 行の中の変更が上限を越える", old: original, new: rewritten(edits + 1), isMarked: false),
+      (name: "行の数の合計が上限", old: "x", new: indented(rest), isMarked: true),
+      (name: "行の数の合計が上限を越える", old: "x", new: indented(rest + 1), isMarked: false),
     ]
     for item in cases {
       let comparison = LineComparison(
         old: TextRope(item.old), new: TextRope(item.new), for: .diff)
-      XCTAssertEqual(
-        comparison.hunks, [LineHunk(old: 0..<1, new: 0..<1)], item.name)
+      let all = LineHunk(old: 0..<units(item.old).count, new: 0..<units(item.new).count)
+      XCTAssertEqual(comparison.hunks, [all], item.name)
       XCTAssertEqual(!comparison.pairs.spans.isEmpty, item.isMarked, item.name)
     }
   }
