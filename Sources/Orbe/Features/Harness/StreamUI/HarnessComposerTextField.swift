@@ -58,6 +58,7 @@ struct HarnessComposerTextField: NSViewRepresentable {
     let coordinator = context.coordinator
     coordinator.field = self
     guard let textView = scroll.documentView as? MessageTextView else { return }
+    textView.applyMetrics(metrics)
     textView.placeholder = placeholder
     textView.isEditable = isEditable
     // 焦点の着地で先に編集可能へ切り替わっていても、描画側の切替を起点にキャレットの点滅を再開させる。

@@ -7,6 +7,8 @@ struct HarnessStreamItemView: View {
   let showsStreamingCaret: Bool
   let data: HarnessSessionStreamData
 
+  @Environment(\.harnessTextMetrics) private var textMetrics
+
   var body: some View {
     content
       .environment(
@@ -57,7 +59,8 @@ struct HarnessStreamItemView: View {
     return HStack(spacing: Theme.Space.note) {
       if let pair = display.modelPair {
         HarnessModelPairView(
-          parts: pair, font: Theme.Typography.harnessMeta, modelColor: color, cliColor: color)
+          parts: pair, font: textMetrics.nsFont(Theme.Typography.harnessMeta),
+          modelColor: color, cliColor: color)
       } else if let model = display.modelOnly {
         HarnessSearchableText(string: model)
           .harnessSearchPart(.model)
@@ -73,7 +76,7 @@ struct HarnessStreamItemView: View {
           .fixedSize()
       }
     }
-    .font(Font.theme.harnessMeta)
+    .font(textMetrics.font(Theme.Typography.harnessMeta))
     .foregroundStyle(color)
     .textSelection(.enabled)
     .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)

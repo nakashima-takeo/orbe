@@ -19,10 +19,12 @@ class HarnessSelectableTextView: NSTextView {
     static let zero = Bleed()
   }
 
+  /// `attributedString`・`baseFont`・`lineHeight` は倍率を掛けた後の値。
   struct ContentConfiguration {
     let attributedString: NSAttributedString
     let baseFont: NSFont
     let lineHeight: CGFloat
+    let textMetrics: HarnessTextMetrics
     let wrapMode: WrapMode
     let bleed: Bleed
     let showsCaret: Bool
@@ -108,6 +110,7 @@ class HarnessSelectableTextView: NSTextView {
       && bleed == config.bleed
       && abs(targetLineHeight - config.lineHeight) < 0.001
       && configuredBaseFont == config.baseFont
+      && harnessLayoutManager.textMetrics == config.textMetrics
       && harnessLayoutManager.showsCaret == config.showsCaret
       && endsWithCodeChip == config.endsWithCodeChip
       && appliedSource?.isEqual(to: config.attributedString) == true
@@ -119,7 +122,7 @@ class HarnessSelectableTextView: NSTextView {
     configuredBaseFont = config.baseFont
     endsWithCodeChip = config.endsWithCodeChip
     harnessLayoutManager.configureTypography(
-      baseFont: config.baseFont, lineHeight: config.lineHeight)
+      baseFont: config.baseFont, lineHeight: config.lineHeight, textMetrics: config.textMetrics)
     harnessLayoutManager.showsCaret = config.showsCaret
 
     if let container = textContainer {
@@ -200,6 +203,7 @@ class HarnessSelectableTextView: NSTextView {
       measured = HarnessTextLayoutManager.measureLayout(
         layoutManager: harnessLayoutManager,
         in: container,
+        textMetrics: harnessLayoutManager.textMetrics,
         showsCaret: harnessLayoutManager.showsCaret,
         endsWithCodeChip: endsWithCodeChip
       )
@@ -209,6 +213,7 @@ class HarnessSelectableTextView: NSTextView {
         width: logicalW,
         lineHeight: targetLineHeight,
         baseFont: configuredBaseFont,
+        textMetrics: harnessLayoutManager.textMetrics,
         showsCaret: harnessLayoutManager.showsCaret,
         endsWithCodeChip: endsWithCodeChip
       )
@@ -232,6 +237,7 @@ class HarnessSelectableTextView: NSTextView {
       measured = HarnessTextLayoutManager.measureLayout(
         layoutManager: harnessLayoutManager,
         in: container,
+        textMetrics: harnessLayoutManager.textMetrics,
         showsCaret: harnessLayoutManager.showsCaret,
         endsWithCodeChip: endsWithCodeChip
       )
@@ -255,6 +261,7 @@ class HarnessSelectableTextView: NSTextView {
       width: Self.unconstrainedWidth,
       lineHeight: targetLineHeight,
       baseFont: configuredBaseFont,
+      textMetrics: harnessLayoutManager.textMetrics,
       showsCaret: harnessLayoutManager.showsCaret,
       endsWithCodeChip: endsWithCodeChip
     )

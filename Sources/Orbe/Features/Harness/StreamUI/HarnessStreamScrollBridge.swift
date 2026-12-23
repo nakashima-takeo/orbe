@@ -91,13 +91,16 @@ enum HarnessStreamScrollMath {
   }
 }
 
-/// ストリームの縦スクロールの監視値。高さは端数の揺れを変化とみなさないよう量子化する。
+/// ストリームの縦スクロールの監視値。高さは端数の揺れを変化とみなさないよう量子化する。文字の倍率は、その変更による
+/// 高さの変化を最初の通知で見分けるために含める。
 struct HarnessStreamScrollMetrics: Equatable {
   let atBottom: Bool
   let viewportHeight: CGFloat
   let contentHeight: CGFloat
+  let textMetrics: HarnessTextMetrics
 
-  init(_ geometry: ScrollGeometry) {
+  init(_ geometry: ScrollGeometry, textMetrics: HarnessTextMetrics) {
+    self.textMetrics = textMetrics
     atBottom = HarnessStreamScrollMath.isAtBottom(geometry)
     viewportHeight = HarnessStreamScrollMath.quantizedHeight(geometry.containerSize.height)
     contentHeight = HarnessStreamScrollMath.quantizedHeight(geometry.contentSize.height)

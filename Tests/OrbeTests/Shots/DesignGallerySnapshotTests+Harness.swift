@@ -12,6 +12,7 @@ extension DesignGallerySnapshotTests {
     try renderHarnessMarkdownSnapshots(dir: dir)
     try renderHarnessInteractiveAndPaletteSnapshots(size: size, dir: dir)
     try renderHarnessTurnSpineSnapshots(dir: dir)
+    try renderHarnessTextZoomSnapshots(dir: dir)
     try renderHarnessSearchSnapshots(size: size, dir: dir)
   }
 
@@ -32,19 +33,9 @@ extension DesignGallerySnapshotTests {
   }
 
   private func renderHarnessStreamAndStateSnapshots(size: NSSize, dir: URL) throws {
-    let rootModel = DesignSceneFixtures.harnessRichStreamModel()
-    let diffGroup = try XCTUnwrap(
-      rootModel.displayedItems.workGroups.first { $0.totalDiffStats != nil },
-      "harness_stream_root の展開対象 diff 作業グループが存在する")
-    let diffStepId = try XCTUnwrap(
-      diffGroup.steps.first { $0.log.diffStats != nil }?.id,
-      "diff 作業グループ内に展開対象ステップが存在する")
-    rootModel.toggleLogExpanded(diffGroup.id)
-    if !diffGroup.usesSingleStepDirectBody {
-      rootModel.toggleLogExpanded(diffStepId)
-    }
     try writePNG(
-      harnessStage(rootModel), size: size, name: "harness_stream_root.png", dir: dir)
+      harnessStage(try harnessStreamModelWithExpandedDiff()), size: size,
+      name: "harness_stream_root.png", dir: dir)
     try renderHarnessWorkGroupSnapshots(dir: dir)
 
     let grandchildModel = DesignSceneFixtures.harnessRichStreamModel(inspectedSessionId: "s6")
@@ -252,8 +243,44 @@ extension DesignGallerySnapshotTests {
       size: size, name: "harness_open_file_logs.png", dir: dir)
   }
 
-  func harnessStage(_ model: HarnessStreamModel) -> some View {
+  private func harnessStreamModelWithExpandedDiff() throws -> HarnessStreamModel {
+    let model = DesignSceneFixtures.harnessRichStreamModel()
+    let diffGroup = try XCTUnwrap(
+      model.displayedItems.workGroups.first { $0.totalDiffStats != nil },
+      "展開対象の diff 作業グループが存在する")
+    let diffStepId = try XCTUnwrap(
+      diffGroup.steps.first { $0.log.diffStats != nil }?.id,
+      "diff 作業グループ内に展開対象ステップが存在する")
+    model.toggleLogExpanded(diffGroup.id)
+    if !diffGroup.usesSingleStepDirectBody {
+      model.toggleLogExpanded(diffStepId)
+    }
+    return model
+  }
+
+  /// 倍率ごとの会話と入力欄。確認カードなど会話の外の部品は、どの倍率でも同じ大きさで写る。
+  private func renderHarnessTextZoomSnapshots(dir: URL) throws {
+    for percent in [80, 120, 140] {
+      func write(_ model: HarnessStreamModel, height: CGFloat, name: String) throws {
+        try writePNG(
+          harnessStage(model, textZoomPercent: percent), size: NSSize(width: 920, height: height),
+          name: "harness_text_zoom_\(name)_\(percent).png", dir: dir)
+      }
+      try write(
+        DesignSceneFixtures.harnessMarkdownHeadingsAndCodeModel(), height: 1_320,
+        name: "headings_code")
+      try write(
+        DesignSceneFixtures.harnessMarkdownTablesListsQuotesModel(), height: 1_440,
+        name: "tables_lists")
+      try write(try harnessStreamModelWithExpandedDiff(), height: 1_040, name: "stream")
+      try write(
+        DesignSceneFixtures.harnessInquiryPermissionModel(), height: 1_040, name: "permission")
+    }
+  }
+
+  func harnessStage(_ model: HarnessStreamModel, textZoomPercent: Int = 100) -> some View {
     HarnessTabScreenView(model: model)
+      .environment(\.harnessTextZoom, HarnessTextZoom(percent: textZoomPercent))
       .environment(\.chromeTranslucency, ChromeTranslucency())
       .environment(\.localization, LocalizationStore(language: .ja))
       .environment(\.chromeFontResolver, ChromeFontResolver())

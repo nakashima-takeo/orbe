@@ -26,6 +26,7 @@ struct HarnessDiffBlockView: View {
   var showsPathHeader = true
 
   @Environment(\.localization) private var localization
+  @Environment(\.harnessTextMetrics) private var textMetrics
 
   var body: some View {
     let displayPath = HarnessDiffText.displayPath(path, isApplied: link != nil)
@@ -33,7 +34,7 @@ struct HarnessDiffBlockView: View {
       if showsPathHeader, !displayPath.isEmpty {
         pathHeader(displayPath)
           .harnessSearchPart(.path)
-          .font(Font.theme.harnessMeta)
+          .font(textMetrics.font(Theme.Typography.harnessMeta))
           .lineLimit(1)
           .truncationMode(.middle)
           .padding(.bottom, Theme.Space.hair)
@@ -45,7 +46,7 @@ struct HarnessDiffBlockView: View {
           line: nil)
       } else if result.rows.isEmpty {
         Text(localization.string(.harnessDiffEmpty))
-          .font(Font.theme.harnessMeta)
+          .font(textMetrics.font(Theme.Typography.harnessMeta))
           .foregroundStyle(Color.theme.textMuted)
       } else {
         HarnessDiffRowsView(rows: result.rows, link: link)
@@ -92,7 +93,7 @@ struct HarnessDiffBlockView: View {
       }
     }
     .environment(\.harnessSearchScope, nil)
-    .font(Font.theme.harnessMeta)
+    .font(textMetrics.font(Theme.Typography.harnessMeta))
   }
 }
 
@@ -110,9 +111,8 @@ private struct HarnessDiffRowsView: View {
   let rows: [HarnessDiffRow]
   let link: HarnessDiffLink?
 
-  private static let rowHeight = Theme.Layout.harnessDiffRowHeight
-
   @Environment(\.localization) private var localization
+  @Environment(\.harnessTextMetrics) private var textMetrics
 
   var body: some View {
     let lineNumberWidth = lineNumberWidth
@@ -127,23 +127,31 @@ private struct HarnessDiffRowsView: View {
           .padding(.trailing, Theme.Space.step)
       }
       .scrollIndicators(.never)
-      .padding(
-        .leading,
-        Theme.Space.tick + lineNumberWidth + Theme.Space.step + Theme.Layout.harnessDiffSignWidth)
+      .padding(.leading, Theme.Space.tick + lineNumberWidth + Theme.Space.step + signWidth)
     }
+  }
+
+  private var rowHeight: CGFloat {
+    textMetrics.rowHeight(Theme.Layout.harnessDiffRowHeight)
+  }
+
+  private var signWidth: CGFloat {
+    textMetrics.length(Theme.Layout.harnessDiffSignWidth)
   }
 
   private var lineNumberWidth: CGFloat {
     let sample = "\(rows.compactMap { $0.line?.number }.max() ?? 0)" as NSString
-    let measured = ceil(sample.size(withAttributes: [.font: Theme.Typography.harnessMeta]).width)
-    return max(Theme.Layout.harnessDiffLineNumberWidth, measured)
+    let font = textMetrics.nsFont(Theme.Typography.harnessMeta)
+    let measured = ceil(sample.size(withAttributes: [.font: font]).width)
+    return max(textMetrics.length(Theme.Layout.harnessDiffLineNumberWidth), measured)
   }
 
   private var bodyConfiguration: HarnessSelectableTextView.ContentConfiguration {
     HarnessSelectableTextView.ContentConfiguration(
       attributedString: attributedBody,
-      baseFont: Theme.Typography.harnessLogBodyCode,
-      lineHeight: Self.rowHeight,
+      baseFont: textMetrics.nsFont(Theme.Typography.harnessLogBodyCode),
+      lineHeight: rowHeight,
+      textMetrics: textMetrics,
       wrapMode: .unwrapped,
       bleed: .zero,
       showsCaret: false,
@@ -152,15 +160,11 @@ private struct HarnessDiffRowsView: View {
   }
 
   private var attributedBody: NSAttributedString {
-    let paragraph = NSMutableParagraphStyle()
-    paragraph.minimumLineHeight = Self.rowHeight
-    paragraph.maximumLineHeight = Self.rowHeight
-    paragraph.lineBreakMode = .byClipping
-    // 既定のタブ位置は 28pt 間隔で 12 個までしか無く、それより右のタブは間隔を指定しないと幅が 0 になる。
-    paragraph.defaultTabInterval = 28
+    let font = textMetrics.nsFont(Theme.Typography.harnessLogBodyCode)
+    let paragraph = textMetrics.codeParagraph(lineHeight: rowHeight)
     let paragraphAfterSeparator = NSMutableParagraphStyle()
     paragraphAfterSeparator.setParagraphStyle(paragraph)
-    paragraphAfterSeparator.paragraphSpacingBefore = Self.rowHeight
+    paragraphAfterSeparator.paragraphSpacingBefore = rowHeight
 
     let result = NSMutableAttributedString()
     let lastLineIndex = rows.lastIndex { $0.line != nil }
@@ -174,7 +178,7 @@ private struct HarnessDiffRowsView: View {
         NSAttributedString(
           string: index == lastLineIndex ? line.text : line.text + "\n",
           attributes: [
-            .font: Theme.Typography.harnessLogBodyCode,
+            .font: font,
             .foregroundColor: Theme.Color.textPrimary,
             .paragraphStyle: followsSeparator ? paragraphAfterSeparator : paragraph,
           ]))
@@ -184,22 +188,24 @@ private struct HarnessDiffRowsView: View {
   }
 
   @ViewBuilder
-  private func baseRow(_ row: HarnessDiffRow, lineNumberWidth: CGFloat) -> some View {
+  private func baseRow(
+    _ row: HarnessDiffRow, lineNumberWidth: CGFloat
+  ) -> some View {
     if let line = row.line {
       HarnessDiffBaseRowView(
-        line: line, lineNumberWidth: lineNumberWidth,
+        line: line, lineNumberWidth: lineNumberWidth, signWidth: signWidth, rowHeight: rowHeight,
         link: row.newLineNumber == nil ? nil : link)
     } else if case .hunkSeparator(let skipped) = row {
       Text(
         localization.plural(
           skipped, one: .harnessDiffHunkSkippedOne, other: .harnessDiffHunkSkippedOther)
       )
-      .font(Font.theme.harnessMeta)
+      .font(textMetrics.font(Theme.Typography.harnessMeta))
       .foregroundStyle(Color.theme.harnessTextSubtle)
       .lineLimit(1)
       .padding(.horizontal, Theme.Space.step)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .frame(height: Self.rowHeight)
+      .frame(height: rowHeight)
       .background(Color.theme.bgSunken)
     }
   }
@@ -210,8 +216,11 @@ private struct HarnessDiffRowsView: View {
 private struct HarnessDiffBaseRowView: View {
   let line: HarnessDiffRow.Line
   let lineNumberWidth: CGFloat
+  let signWidth: CGFloat
+  let rowHeight: CGFloat
   let link: HarnessDiffLink?
 
+  @Environment(\.harnessTextMetrics) private var textMetrics
   @State private var isHovered = false
 
   var body: some View {
@@ -243,17 +252,17 @@ private struct HarnessDiffBaseRowView: View {
   private var gutterLabel: some View {
     HStack(alignment: .firstTextBaseline, spacing: 0) {
       Text(verbatim: "\(line.number)")
-        .font(Font.theme.harnessMeta)
+        .font(textMetrics.font(Theme.Typography.harnessMeta))
         .foregroundStyle(isHovered ? Color.theme.accentBright : Color.theme.harnessTextSubtle)
         .frame(width: lineNumberWidth, alignment: .trailing)
         .padding(.trailing, Theme.Space.step)
       Text(verbatim: line.sign)
-        .font(Font.theme.harnessDiffSign)
+        .font(textMetrics.font(Theme.Typography.harnessDiffSign))
         .foregroundStyle(line.signColor)
-        .frame(width: Theme.Layout.harnessDiffSignWidth, alignment: .leading)
+        .frame(width: signWidth, alignment: .leading)
     }
     .padding(.leading, Theme.Space.tick)
-    .frame(height: Theme.Layout.harnessDiffRowHeight)
+    .frame(height: rowHeight)
     .contentShape(Rectangle())
   }
 }

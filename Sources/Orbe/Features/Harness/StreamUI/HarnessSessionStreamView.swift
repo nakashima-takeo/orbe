@@ -10,9 +10,12 @@ struct HarnessSessionStreamView: View {
   let data: HarnessSessionStreamData
   let liveStream: HarnessStreamModel
 
+  @Environment(\.harnessTextZoom) private var textZoom
+
   var body: some View {
     HarnessSessionScrollContentView(data: data, liveStream: liveStream)
       .id(data.sessionId)
+      .environment(\.harnessTextMetrics, textZoom?.metrics ?? .standard)
   }
 }
 
@@ -21,6 +24,7 @@ private struct HarnessSessionScrollContentView: View {
   let liveStream: HarnessStreamModel
 
   @Environment(\.localization) private var localization
+  @Environment(\.harnessTextMetrics) private var textMetrics
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   /// 下端到達の最新実測値と、明示的な下端追従・レイアウト確定・手動スクロールの調停。
   @State private var bottomReach = BottomReachLatch()
@@ -45,7 +49,7 @@ private struct HarnessSessionScrollContentView: View {
         handleScrollPhaseChange(oldPhase: oldPhase, newPhase: newPhase, geometry: context.geometry)
       }
       .onScrollGeometryChange(for: HarnessStreamScrollMetrics.self) { geometry in
-        let metrics = HarnessStreamScrollMetrics(geometry)
+        let metrics = HarnessStreamScrollMetrics(geometry, textMetrics: textMetrics)
         bottomReach.latest = metrics.atBottom
         return metrics
       } action: { oldMetrics, newMetrics in
@@ -73,7 +77,7 @@ private struct HarnessSessionScrollContentView: View {
         if data.items.isEmpty {
           if data.showsEmptyPlaceholder {
             Text(localization.string(.harnessStreamEmpty))
-              .font(Font.theme.harnessStateBody)
+              .font(textMetrics.font(Theme.Typography.harnessStateBody))
               .foregroundStyle(Color.theme.textMuted)
               .padding(.top, Theme.Space.step)
           }
@@ -141,6 +145,14 @@ private struct HarnessSessionScrollContentView: View {
     newMetrics: HarnessStreamScrollMetrics,
     proxy: ScrollViewProxy
   ) {
+    if newMetrics.textMetrics != oldMetrics.textMetrics, !bottomReach.isUserScrolling,
+      data.canAutoFollowBottom()
+    {
+      bottomReach.beginIntent(.autoFollowBottom)
+      bottomReach.scrollToBottom(proxy)
+      convergeToBottomAnchor(proxy)
+      return
+    }
     if newMetrics.contentHeight != oldMetrics.contentHeight {
       bottomReach.contentHeightDidChange()
       guard
@@ -203,10 +215,14 @@ private struct HarnessSessionScrollContentView: View {
     case .userJump, .searchMatch:
       bottomReach.beginIntent(.jumpToBottom(animated: false))
       followBottomAnchor(proxy)
-      bottomReach.convergeToBottom(
-        move: { bottomReach.scrollToBottom(proxy) },
-        onSettled: data.onNearBottomChange)
+      convergeToBottomAnchor(proxy)
     }
+  }
+
+  private func convergeToBottomAnchor(_ proxy: ScrollViewProxy) {
+    bottomReach.convergeToBottom(
+      move: { bottomReach.scrollToBottom(proxy) },
+      onSettled: data.onNearBottomChange)
   }
 
   private func moveToTop(_ proxy: ScrollViewProxy) {

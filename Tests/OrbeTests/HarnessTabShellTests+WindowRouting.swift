@@ -70,14 +70,15 @@ extension HarnessTabShellTests {
     // 2. 非変換中: ⌘↑ / ⌘↓ は会話ストリームの表示中だけ処理し、それ以外は素通しする。
     XCTAssertFalse(host.performKeyEquivalent(with: .specialKey(.upArrow, .command)))
     XCTAssertFalse(host.performKeyEquivalent(with: .specialKey(.downArrow, .command)))
+    for key in ["+", "=", "-", "0"] {
+      XCTAssertTrue(host.performKeyEquivalent(with: .key(key)), "⌘\(key) は面が受けなくても消費する")
+    }
     showsStream = true
     XCTAssertTrue(host.performKeyEquivalent(with: .specialKey(.upArrow, .command)))
     XCTAssertTrue(host.performKeyEquivalent(with: .specialKey(.downArrow, .command)))
     XCTAssertEqual(faceActions, [.scrollToTop, .scrollToBottom])
     // ハーネスで働かない面ローカル操作は無動作で消費し、window コマンドは転送する。
-    for event in [
-      NSEvent.key("s"), NSEvent.key("b"), NSEvent.key("="),
-    ] {
+    for event in [NSEvent.key("s"), NSEvent.key("b")] {
       XCTAssertTrue(host.performKeyEquivalent(with: event), "ハーネスで働かないキーは消費する")
     }
     XCTAssertTrue(commands.isEmpty)

@@ -11,6 +11,7 @@ struct HarnessUserTurnCardView: View {
   let isStaticPreview: Bool
 
   @Environment(\.chromeFontResolver) private var fontResolver
+  @Environment(\.harnessTextMetrics) private var textMetrics
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var highlightOpacity: Double = 0
 
@@ -23,7 +24,7 @@ struct HarnessUserTurnCardView: View {
     let active = activeHighlight
     return HStack(alignment: .firstTextBaseline, spacing: Theme.Layout.harnessUserCardGap) {
       Text(verbatim: "❯")
-        .font(Font.theme.harnessUserPrompt)
+        .font(textMetrics.font(Theme.Typography.harnessUserPrompt))
         .foregroundStyle(Color.theme.accentBright)
         .fixedSize()
       userTurnText
@@ -56,38 +57,38 @@ struct HarnessUserTurnCardView: View {
   @ViewBuilder
   private var userTurnText: some View {
     let string = HarnessStreamItem.userTurnText(skill: skill, text: text)
+    let bodyFont = textMetrics.nsFont(Theme.Typography.harnessUserBody)
     if skill != nil, text.isEmpty {
       HarnessSearchableText(string: string)
-        .font(Font.theme.harnessUserSkill)
+        .font(textMetrics.font(Theme.Typography.harnessUserSkill))
         .foregroundStyle(Color.theme.accentBright)
     } else {
       HarnessSearchableText(
-        string: string, plain: plainText(skill: skill),
-        styled: { attributedText(skill: skill) }
+        string: string, plain: plainText(skill: skill, bodyFont: bodyFont),
+        styled: { attributedText(skill: skill, bodyFont: bodyFont) }
       )
-      .font(Font.theme.harnessUserBody)
+      .font(Font(bodyFont as CTFont))
       .lineSpacing(
-        Theme.Typography.harnessUserBody.extraLeading(
-          lineHeight: Theme.Typography.harnessUserBodyLineHeight)
+        bodyFont.extraLeading(lineHeight: Theme.Typography.harnessUserBodyLineHeight)
       )
       .foregroundStyle(Color.theme.harnessUserTextStrong)
       .fixedSize(horizontal: false, vertical: true)
     }
   }
 
-  private func plainText(skill: String?) -> Text {
-    let body = fontResolver.text(text, base: Theme.Typography.harnessUserBody)
+  private func plainText(skill: String?, bodyFont: NSFont) -> Text {
+    let body = fontResolver.text(text, base: bodyFont)
     guard let skill else { return body }
     return Text(verbatim: "\(skill) ")
-      .font(Font.theme.harnessUserSkill)
+      .font(textMetrics.font(Theme.Typography.harnessUserSkill))
       .foregroundStyle(Color.theme.accentBright) + body
   }
 
-  private func attributedText(skill: String?) -> AttributedString {
-    let body = fontResolver.attributed(text, base: Theme.Typography.harnessUserBody)
+  private func attributedText(skill: String?, bodyFont: NSFont) -> AttributedString {
+    let body = fontResolver.attributed(text, base: bodyFont)
     guard let skill else { return body }
     var lead = AttributedString("\(skill) ")
-    lead.font = Font.theme.harnessUserSkill
+    lead.font = textMetrics.font(Theme.Typography.harnessUserSkill)
     lead.foregroundColor = Color.theme.accentBright
     return lead + body
   }

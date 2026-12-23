@@ -6,6 +6,7 @@ enum HarnessFaceChromeAction: Equatable {
   case scrollToTop
   case scrollToBottom
   case find
+  case adjustTextZoom(HarnessTextZoom.Adjustment)
 }
 
 /// Z=0 層（`GroupFacesView.tabFace`）に載るハーネスタブ専用 `NSView` ホスト。
@@ -136,11 +137,22 @@ final class HarnessTabHostView: NSView {
       case .find:
         _ = onHarnessFaceAction?(.find)
         return true
-      case .increaseFontSize, .decreaseFontSize, .resetFontSize, .saveDocument,
-        .toggleEditorSidebar, .toggleEditorItemList:
+      case .increaseFontSize:
+        return adjustTextZoom(.increase)
+      case .decreaseFontSize:
+        return adjustTextZoom(.decrease)
+      case .resetFontSize:
+        return adjustTextZoom(.reset)
+      case .saveDocument, .toggleEditorSidebar, .toggleEditorItemList:
         return true
       }
     }
+  }
+
+  /// 倍率が変わらないとき（範囲の端・状態パネルの表示中）も、キーは消費する。
+  private func adjustTextZoom(_ adjustment: HarnessTextZoom.Adjustment) -> Bool {
+    _ = onHarnessFaceAction?(.adjustTextZoom(adjustment))
+    return true
   }
 
   /// `OrbeWindow.sendEvent` の非変換時 `.keyDown` から呼ばれるハーネス単一関門キー裁定入口。

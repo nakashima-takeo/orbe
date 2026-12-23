@@ -17,11 +17,20 @@ extension HarnessStreamModel {
   }
 
   func handleFaceAction(_ action: HarnessFaceChromeAction) -> Bool {
-    guard screenMode.isStream else { return false }
     switch action {
-    case .scrollToTop: jumpToTop()
-    case .scrollToBottom: jumpToBottom(animated: false)
-    case .find: presentSearch()
+    case .scrollToTop:
+      guard screenMode.isStream else { return false }
+      jumpToTop()
+    case .scrollToBottom:
+      guard screenMode.isStream else { return false }
+      jumpToBottom(animated: false)
+    case .find:
+      guard screenMode.isStream else { return false }
+      presentSearch()
+    case .adjustTextZoom(let adjustment):
+      guard !screenMode.isStatePanel else { return false }
+      composer.disarmInterrupt()
+      actions.onAdjustTextZoom(adjustment)
     }
     return true
   }

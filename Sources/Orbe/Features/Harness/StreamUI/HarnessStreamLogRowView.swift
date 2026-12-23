@@ -9,6 +9,7 @@ struct HarnessStreamLogRowView: View {
   let onOpenSession: (String) -> Void
 
   @Environment(\.localization) private var localization
+  @Environment(\.harnessTextMetrics) private var textMetrics
   @State private var isHovered = false
 
   var body: some View {
@@ -51,14 +52,15 @@ struct HarnessStreamLogRowView: View {
         dot: item.dot, isExpandable: item.isExpandable, isExpanded: isExpanded)
       HarnessSearchableText(string: item.verb.resolve(with: localization))
         .harnessSearchPart(.verb)
-        .font(Font.theme.harnessLogRow)
+        .font(textMetrics.font(Theme.Typography.harnessLogRow))
         .foregroundStyle(verbColor)
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
-        .frame(minWidth: Theme.Layout.harnessLogVerbMinWidth, alignment: .leading)
+        .frame(
+          minWidth: textMetrics.length(Theme.Layout.harnessLogVerbMinWidth), alignment: .leading)
       HarnessSearchableText(string: item.main.resolve(with: localization))
         .harnessSearchPart(.main)
-        .font(Font.theme.harnessLogRow)
+        .font(textMetrics.font(Theme.Typography.harnessLogRow))
         .foregroundStyle(mainColor)
         .lineLimit(1)
         .truncationMode(.tail)
@@ -66,7 +68,7 @@ struct HarnessStreamLogRowView: View {
       if let note = item.note {
         HarnessDisplayTextView(text: note)
           .harnessSearchPart(.note)
-          .font(Font.theme.harnessMeta)
+          .font(textMetrics.font(Theme.Typography.harnessMeta))
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)
           .truncationMode(.tail)
@@ -104,8 +106,8 @@ struct HarnessStreamLogRowView: View {
     )
     .padding(.vertical, Theme.Layout.harnessLogBodyPadY)
     .harnessGuideRail(
-      indent: Theme.Layout.harnessLogBodyIndent,
-      padLeading: Theme.Layout.harnessLogBodyPadLeading
+      indent: textMetrics.length(Theme.Layout.harnessLogBodyIndent),
+      padLeading: textMetrics.length(Theme.Layout.harnessLogBodyPadLeading)
     )
     .padding(.top, Theme.Space.tick)
     .padding(.bottom, Theme.Space.step)
@@ -117,16 +119,17 @@ struct HarnessLogOpenButton: View {
   let action: () -> Void
 
   @Environment(\.localization) private var localization
+  @Environment(\.harnessTextMetrics) private var textMetrics
   @State private var isHovered = false
 
   var body: some View {
     Button(action: action) {
       HStack(spacing: Theme.Space.hair) {
         Text(localization.string(.harnessActionOpen))
-          .font(Font.theme.harnessLogAction)
+          .font(textMetrics.font(Theme.Typography.harnessLogAction))
         MarkGlyph(
           kind: .chevronRight,
-          width: Theme.Layout.harnessLogChevronSize,
+          width: textMetrics.length(Theme.Layout.harnessLogChevronSize),
           color: isHovered ? Color.theme.accentBright : Color.theme.harnessTextSubtle
         )
       }
@@ -146,9 +149,11 @@ struct HarnessLogDotGlyph: View {
   let isExpandable: Bool
   let isExpanded: Bool
 
+  @Environment(\.harnessTextMetrics) private var textMetrics
+
   var body: some View {
     glyph
-      .frame(width: Theme.Layout.harnessLogDotWidth, alignment: .center)
+      .frame(width: textMetrics.length(Theme.Layout.harnessLogDotWidth), alignment: .center)
   }
 
   @ViewBuilder
@@ -158,32 +163,32 @@ struct HarnessLogDotGlyph: View {
       if isExpandable {
         MarkGlyph(
           kind: isExpanded ? .chevronDown : .chevronRight,
-          width: Theme.Layout.harnessLogChevronSize,
+          width: textMetrics.length(Theme.Layout.harnessLogChevronSize),
           color: Color.theme.harnessTextSubtle
         )
       } else {
         Color.clear
       }
     case .waiting:
-      StatusGlyphView(kind: .waiting, size: Theme.Layout.harnessLogGlyphSize)
+      StatusGlyphView(kind: .waiting, size: textMetrics.length(Theme.Layout.harnessLogGlyphSize))
     case .done:
       MarkGlyph(
         kind: .success,
-        width: Theme.Layout.harnessLogGlyphSize,
+        width: textMetrics.length(Theme.Layout.harnessLogGlyphSize),
         color: Color.theme.harnessTextSubtle
       )
     case .idle:
-      StatusGlyphView(kind: .idle, size: Theme.Layout.harnessLogGlyphSize)
+      StatusGlyphView(kind: .idle, size: textMetrics.length(Theme.Layout.harnessLogGlyphSize))
     case .failure:
       MarkGlyph(
         kind: .failure,
-        width: Theme.Layout.harnessLogGlyphSize,
+        width: textMetrics.length(Theme.Layout.harnessLogGlyphSize),
         color: Color.theme.danger
       )
     case .warning:
       MarkGlyph(
         kind: .warning,
-        width: Theme.Layout.harnessLogGlyphSize,
+        width: textMetrics.length(Theme.Layout.harnessLogGlyphSize),
         color: Color.theme.conflict
       )
     }
@@ -194,16 +199,18 @@ struct HarnessLogDotGlyph: View {
 struct HarnessDiffStatsView: View {
   let stats: HarnessDiffStats
 
+  @Environment(\.harnessTextMetrics) private var textMetrics
+
   var body: some View {
     HStack(spacing: Theme.Space.tick) {
       if stats.added > 0 {
         Text(verbatim: "+\(stats.added)")
-          .font(Font.theme.harnessMeta)
+          .font(textMetrics.font(Theme.Typography.harnessMeta))
           .foregroundStyle(Color.theme.diffAdded)
       }
       if stats.removed > 0 {
         Text(verbatim: "−\(stats.removed)")
-          .font(Font.theme.harnessMeta)
+          .font(textMetrics.font(Theme.Typography.harnessMeta))
           .foregroundStyle(Color.theme.diffRemoved)
       }
     }
@@ -218,6 +225,7 @@ struct HarnessStreamLogBodyView: View {
   let onOpenSession: (String) -> Void
 
   @Environment(\.localization) private var localization
+  @Environment(\.harnessTextMetrics) private var textMetrics
 
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Space.note) {
@@ -233,18 +241,19 @@ struct HarnessStreamLogBodyView: View {
     switch block {
     case .prose(let text):
       HarnessSearchableText(string: text)
-        .font(Font.theme.harnessLogBodyProse)
+        .font(textMetrics.font(Theme.Typography.harnessLogBodyProse))
         .lineSpacing(
-          Theme.Typography.harnessLogBodyProse.extraLeading(lineHeight: Theme.Typography.lineBody)
+          textMetrics.nsFont(Theme.Typography.harnessLogBodyProse).extraLeading(
+            lineHeight: Theme.Typography.lineBody)
         )
         .foregroundStyle(Color.theme.textSecondary)
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
     case .code(let text):
       HarnessSearchableText(string: text)
-        .font(Font.theme.harnessLogBodyCode)
+        .font(textMetrics.font(Theme.Typography.harnessLogBodyCode))
         .lineSpacing(
-          Theme.Typography.harnessLogBodyCode.extraLeading(
+          textMetrics.nsFont(Theme.Typography.harnessLogBodyCode).extraLeading(
             lineHeight: Theme.Typography.lineTerminal)
         )
         .foregroundStyle(Color.theme.textMuted)
@@ -256,7 +265,7 @@ struct HarnessStreamLogBodyView: View {
         link: source.map { HarnessDiffLink(source: $0, files: fileLinks) })
     case .detailLine(let text):
       HarnessDisplayTextView(text: text)
-        .font(Font.theme.harnessLogBodyCode)
+        .font(textMetrics.font(Theme.Typography.harnessLogBodyCode))
         .foregroundStyle(Color.theme.textMuted)
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
@@ -266,10 +275,10 @@ struct HarnessStreamLogBodyView: View {
       } label: {
         HStack(spacing: Theme.Space.hair) {
           Text(label.resolve(with: localization))
-            .font(Font.theme.harnessLogAction)
+            .font(textMetrics.font(Theme.Typography.harnessLogAction))
           MarkGlyph(
             kind: .chevronRight,
-            width: Theme.Layout.harnessLogChevronSize,
+            width: textMetrics.length(Theme.Layout.harnessLogChevronSize),
             color: Color.theme.accentBright
           )
         }

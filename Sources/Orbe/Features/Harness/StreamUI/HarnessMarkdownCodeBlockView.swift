@@ -14,6 +14,7 @@ struct HarnessMarkdownCodeBlockView: View {
   let isStaticPreview: Bool
   var caret: HarnessStreamingCaret?
 
+  @Environment(\.harnessTextMetrics) private var textMetrics
   @State private var viewportWidth: CGFloat = 0
   @State private var isHoveringCard = false
   @State private var copyFeedback = HarnessCopyFeedback()
@@ -161,14 +162,14 @@ struct HarnessMarkdownCodeBlockView: View {
   private func headerBar(language: String) -> some View {
     HStack(spacing: Theme.Space.step) {
       Text(verbatim: language)
-        .font(Font.theme.harnessMdCodeHeader)
+        .font(textMetrics.font(Theme.Typography.harnessMdCodeHeader))
         .foregroundStyle(Color.theme.harnessTextSubtle)
         .lineLimit(1)
         .truncationMode(.tail)
       Spacer(minLength: Theme.Space.step)
       copyButton(style: .bar)
     }
-    .frame(height: Theme.Layout.harnessMdCodeHeaderHeight)
+    .frame(height: textMetrics.length(Theme.Layout.harnessMdCodeHeaderHeight))
     .padding(.leading, Theme.Layout.harnessMdCodeHeaderPadLeading)
     .padding(.trailing, Theme.Layout.harnessMdCodeHeaderPadTrailing)
     .background(Color.theme.harnessMdCodeHeaderBg)
@@ -184,7 +185,7 @@ struct HarnessMarkdownCodeBlockView: View {
   }
 
   private var codeBodyView: some View {
-    let font = Theme.Typography.harnessMdCode
+    let font = textMetrics.nsFont(Theme.Typography.harnessMdCode)
     let targetLineHeight = font.pointSize * Theme.Typography.harnessMdCodeLineHeight
     let padX = Theme.Layout.harnessMdCodePadX
     let padY = Theme.Layout.harnessMdCodePadY
@@ -198,11 +199,13 @@ struct HarnessMarkdownCodeBlockView: View {
             Color.clear.frame(height: targetLineHeight)
           }
         } else {
-          let attributed = Self.attributedCode(code, spans: activeSpans)
+          let attributed = Self.attributedCode(
+            code, spans: activeSpans, textMetrics: textMetrics)
           let config = HarnessSelectableTextView.ContentConfiguration(
             attributedString: attributed,
             baseFont: font,
             lineHeight: targetLineHeight,
+            textMetrics: textMetrics,
             wrapMode: .unwrapped,
             bleed: .zero,
             showsCaret: caret != nil,
@@ -254,17 +257,15 @@ struct HarnessMarkdownCodeBlockView: View {
   }
 
   /// UTF-16 オフセットの `[HighlightSpan]` を単一走査で `NSAttributedString` へ適用する。
-  static func attributedCode(_ code: String, spans: [HighlightSpan]) -> NSAttributedString {
-    let font = Theme.Typography.harnessMdCode
+  static func attributedCode(
+    _ code: String, spans: [HighlightSpan], textMetrics: HarnessTextMetrics
+  ) -> NSAttributedString {
+    let font = textMetrics.nsFont(Theme.Typography.harnessMdCode)
     let targetLineHeight = font.pointSize * Theme.Typography.harnessMdCodeLineHeight
-    let paragraph = NSMutableParagraphStyle()
-    paragraph.minimumLineHeight = targetLineHeight
-    paragraph.maximumLineHeight = targetLineHeight
-    paragraph.lineBreakMode = .byClipping
     let baseAttributes: [NSAttributedString.Key: Any] = [
       .font: font,
       .foregroundColor: Theme.Color.textPrimary,
-      .paragraphStyle: paragraph,
+      .paragraphStyle: textMetrics.codeParagraph(lineHeight: targetLineHeight),
     ]
     let result = NSMutableAttributedString(string: code, attributes: baseAttributes)
     guard !spans.isEmpty else { return result }

@@ -5,8 +5,10 @@ struct HarnessStreamingCaret: Equatable {
   let isStatic: Bool
 
   /// キャレットが本文右端から占有する幅（字との間隔＋棒の幅）。
-  static let trailingExtent =
-    Theme.Layout.harnessStreamCaretLeadingGap + Theme.Layout.harnessStreamCaretWidth
+  static func trailingExtent(_ textMetrics: HarnessTextMetrics) -> CGFloat {
+    textMetrics.length(
+      Theme.Layout.harnessStreamCaretLeadingGap + Theme.Layout.harnessStreamCaretWidth)
+  }
 }
 
 /// 生成中キャレット共通の点滅時計（定数エポック起点・`Theme.Motion.blink / 2` 周期）。
@@ -46,13 +48,15 @@ struct HarnessStreamingCaretTimeline<Content: View>: View {
 struct HarnessStreamingCaretBar: View {
   let caret: HarnessStreamingCaret
 
+  @Environment(\.harnessTextMetrics) private var textMetrics
+
   var body: some View {
     HarnessStreamingCaretTimeline(caret: caret) { visible in
-      RoundedRectangle(cornerRadius: Theme.Layout.harnessStreamCaretRadius)
+      RoundedRectangle(cornerRadius: textMetrics.length(Theme.Layout.harnessStreamCaretRadius))
         .fill(Color.theme.stateWorking)
         .frame(
-          width: Theme.Layout.harnessStreamCaretWidth,
-          height: Theme.Layout.harnessStreamCaretHeight
+          width: textMetrics.length(Theme.Layout.harnessStreamCaretWidth),
+          height: textMetrics.length(Theme.Layout.harnessStreamCaretHeight)
         )
         .opacity(visible ? 1 : 0)
     }

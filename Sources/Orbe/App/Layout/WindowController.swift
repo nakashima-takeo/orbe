@@ -34,6 +34,9 @@ final class WindowController: NSObject, NSWindowDelegate {
   // エディター面のサイドバーの幅と開閉。アプリ全体で 1 つ（連・workspace をまたいで同じ）で、
   // app-state から起こして各連の面へ配る。
   let editorSidebar = MainActor.assumeIsolated { EditorSidebarState.loaded() }
+  // ハーネスの会話と入力欄の文字の倍率。アプリ全体で 1 つで、app-state から復元して各ハーネスタブの
+  // NSHostingView root へ Environment 注入する。
+  let harnessTextZoom = MainActor.assumeIsolated { HarnessTextZoom.loaded() }
   // 現在の UI 言語ホルダー。起動時に app-state の preferredLanguage（未設定は OS 追従）で解決し、
   // NSHostingView root（AppShell）へ Environment 注入する。言語変更は初回言語画面と
   // 設定パレットの言語行が行い、@Observable 経由で全 chrome を一斉再描画する。

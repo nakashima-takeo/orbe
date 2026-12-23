@@ -90,13 +90,10 @@ final class HarnessTextLayoutManager: NSLayoutManager {
     let hitRect: NSRect
   }
 
-  static let chipPadX = Theme.Layout.harnessMdInlineCodePadX
-  static let chipPadY = Theme.Layout.harnessMdInlineCodePadY
-  static let chipRadius = Theme.Layout.harnessMdInlineCodeRadius
-  static let codeFont = Theme.Typography.harnessMdInlineCode
-
   let lineLayoutDelegate: HarnessLineLayoutDelegate
-  var baseFont: NSFont
+  private(set) var baseFont: NSFont
+  private(set) var textMetrics = HarnessTextMetrics.standard
+  private(set) var codeFont = Theme.Typography.harnessMdInlineCode
   var hoveredLinkId: Int?
   var showsCaret = false
   var isCaretVisible = false
@@ -116,8 +113,17 @@ final class HarnessTextLayoutManager: NSLayoutManager {
 
   required init?(coder: NSCoder) { fatalError("not supported") }
 
-  func configureTypography(baseFont: NSFont, lineHeight: CGFloat) {
+  var chipPadX: CGFloat { textMetrics.length(Theme.Layout.harnessMdInlineCodePadX) }
+  var chipPadY: CGFloat { textMetrics.length(Theme.Layout.harnessMdInlineCodePadY) }
+  var chipRadius: CGFloat { textMetrics.length(Theme.Layout.harnessMdInlineCodeRadius) }
+
+  /// `baseFont` と `lineHeight` は倍率を掛けた後の値で受ける。
+  func configureTypography(
+    baseFont: NSFont, lineHeight: CGFloat, textMetrics: HarnessTextMetrics
+  ) {
     self.baseFont = baseFont
+    self.textMetrics = textMetrics
+    codeFont = textMetrics.nsFont(Theme.Typography.harnessMdInlineCode)
     lineLayoutDelegate.update(lineHeight: lineHeight, font: baseFont)
   }
 
@@ -145,7 +151,7 @@ final class HarnessTextLayoutManager: NSLayoutManager {
     guard rect.insetBy(dx: -1, dy: -1).intersects(dirtyRect) else { return }
     NSGraphicsContext.saveGraphicsState()
     Theme.Color.stateWorking.setFill()
-    let radius = Theme.Layout.harnessStreamCaretRadius
+    let radius = textMetrics.length(Theme.Layout.harnessStreamCaretRadius)
     NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
     NSGraphicsContext.restoreGraphicsState()
   }
@@ -154,6 +160,7 @@ final class HarnessTextLayoutManager: NSLayoutManager {
   static func measureLayout(
     layoutManager: NSLayoutManager,
     in container: NSTextContainer,
+    textMetrics: HarnessTextMetrics,
     showsCaret: Bool,
     endsWithCodeChip: Bool
   ) -> CGSize {
@@ -173,8 +180,9 @@ final class HarnessTextLayoutManager: NSLayoutManager {
         var lineWidth = usedRect.width
         let isLastLine = NSMaxRange(lineRange) == glyphCount && extraRect.height <= 0
         if showsCaret, isLastLine {
-          let chipTail: CGFloat = endsWithCodeChip ? chipPadX : 0
-          lineWidth += chipTail + HarnessStreamingCaret.trailingExtent
+          let chipTail: CGFloat =
+            endsWithCodeChip ? textMetrics.length(Theme.Layout.harnessMdInlineCodePadX) : 0
+          lineWidth += chipTail + HarnessStreamingCaret.trailingExtent(textMetrics)
         }
         maxWidth = max(maxWidth, lineWidth)
         totalHeight = max(totalHeight, lineRect.maxY)
@@ -183,7 +191,7 @@ final class HarnessTextLayoutManager: NSLayoutManager {
     }
     if extraRect.height > 0 {
       if showsCaret {
-        maxWidth = max(maxWidth, Theme.Layout.harnessStreamCaretWidth)
+        maxWidth = max(maxWidth, textMetrics.length(Theme.Layout.harnessStreamCaretWidth))
       }
       totalHeight = max(totalHeight, extraRect.maxY)
     }
