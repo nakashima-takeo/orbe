@@ -17,7 +17,8 @@ const OrbeRebuild = (() => {
       "datalist iframe math noembed noframes rp script select style svg template textarea title"
     ).split(" "));
 
-  // 検索が、前後の字と続けて読む要素。字を区切る `br` は含めない。
+  // 検索が、前後の字と続けて読む要素。これに無い要素と並ぶ字は、強調が付くように包む（→ `wrapTexts`）。字を区切る `br` は
+  // 含めない。
   const INLINE = new Set(
     (
       "a abbr b bdi bdo cite code del dfn em i ins kbd mark picture q rt ruby s samp small span " +

@@ -75,7 +75,7 @@ updated: 2026-12-22
 
 以下に示す表示形式・構造保護の中央省略・退避・非対話の規則は、エディター面（→ [editor/code](../editor/code.md#行の装備)・[editor/pull-request-comments](../editor/pull-request-comments.md#スレッドの姿と操作)・[editor/pull-request-overview](../editor/pull-request-overview.md#概要の区画)）およびハーネス面（→ [agent/harness-stream](../agent/harness-stream.md#履歴進行中出力の表示とログ開閉)）のリンクホバープレビューと共通である。
 
-- **表示文字列の扱い**: 端末では `MOUSE_OVER_LINK` がリンクの由来（正規表現か OSC 8 か）を伝えないため、正規表現で検出された裸のファイルパスも `file://` への書き換えやファイル I/O を行わず、通知された生文字列のまま表示する（不正な OSC 8 相対リンクとの混同を防ぎ、ホバー中の I/O 負荷をゼロに保つため）。エディター面のコード本文は本文の元記述文字列をそのまま渡し、PR コメント・PR 概要・ハーネス Assistant 本文の Markdown リンクと、整形表示の `http`・`https`・`mailto` のリンクは `UntrustedLink` 検証後の正規化 URL（punycode・パーセント符号化済み）を渡して IDN ホモグラフ対策と実際の遷移先明示を優先する。整形表示の相対の行き先と `#見出し` は、`%XX` を字に戻して渡す（→ [rendered](../editor/rendered.md#リンク)）。
+- **表示文字列の扱い**: 端末では `MOUSE_OVER_LINK` がリンクの由来（正規表現か OSC 8 か）を伝えないため、正規表現で検出された裸のファイルパスも `file://` への書き換えやファイル I/O を行わず、通知された生文字列のまま表示する（不正な OSC 8 相対リンクとの混同を防ぎ、ホバー中の I/O 負荷をゼロに保つため）。エディター面のコード本文は本文の元記述文字列をそのまま渡し、PR コメント・PR 概要・ハーネス Assistant 本文の Markdown リンクと、整形表示の `http`・`https`・`mailto` のリンクは `UntrustedLink` 検証後の正規化 URL（punycode・パーセント符号化済み）を渡して IDN ホモグラフ対策と実際の遷移先明示を優先する。整形表示の相対の行き先と `#見出し` は、`%XX` を字に戻して渡す（戻すと URL に見えるものは、書かれたまま。→ [rendered](../editor/rendered.md#リンク)）。
 - **2 トーン強調**:
   - `http://`・`https://`: スキームを抑え、authority 内に `@` がある場合は最後の `@` まで（`userinfo@`）を副色へ落として実ホスト名（ポート含む）のみを主色で強調し、パス以降を副色とする。実ホスト名が空の壊れた形式は全体を主色とする。
   - `file://`: スキームとクエリ／フラグメントを抑え、親ディレクトリ（および非空ホスト名）を副色、末尾のファイル名（ディレクトリ URL は末尾セグメント）を主色で強調する。

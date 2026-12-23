@@ -65,7 +65,8 @@ struct MarkdownHTML: Sendable {
   }
 
   /// タスクの完了を、原文の行頭の印に合わせ（cmark は、本文に `[x]` を含む未完了のタスクも完了と読む）、書かれた HTML を字として
-  /// 包み（Markdown から作った HTML と見分けられる）、言語名の付いたコードブロックを集める。
+  /// 包み（Markdown から作った HTML と見分けられる）、段落に続く表の範囲を分け（→ `separate`）、言語名の付いたコードブロックを
+  /// 集める。
   private static func settle(_ document: MarkdownFootnotes.Node, source: String) -> [CodeBlock] {
     guard let iterator = cmark_iter_new(document) else { return [] }
     defer { cmark_iter_free(iterator) }
