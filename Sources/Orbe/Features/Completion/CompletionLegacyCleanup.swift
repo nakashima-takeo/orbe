@@ -7,9 +7,9 @@ enum CompletionLegacyCleanup {
   private static let beginMarker = "# >>> orbe completion >>>"
   private static let endMarker = "# <<< orbe completion <<<"
 
-  /// 除去対象の zshrc。旧 install が書いた場所と同じ解決（ユーザーの `$ZDOTDIR` 尊重・無ければ
-  /// home 直下）なので除去も同じ場所を見る。GUI プロセスの ZDOTDIR は `CompletionShim.activate()`
-  /// が shim へ向けた後なので、ユーザー値は shim と同じ解決（`CompletionShim.userZdotdir`）で引く。
+  /// 除去対象の zshrc。旧 install が書き込み先を決めた解決（ユーザーの `$ZDOTDIR` 尊重・無ければ
+  /// home 直下）と同じなので、除去も同じ場所を見る。GUI プロセスの ZDOTDIR は起動処理（`main.swift`）が
+  /// shim へ向けた後なので、ユーザー値は shim と同じ解決（`CompletionShim.userZdotdir`）で引く。
   static var zshrcURL: URL {
     let dir = CompletionShim.userZdotdir() ?? FileManager.default.homeDirectoryForCurrentUser.path
     return URL(fileURLWithPath: dir).appendingPathComponent(".zshrc")

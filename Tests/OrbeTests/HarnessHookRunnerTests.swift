@@ -226,11 +226,7 @@ final class HarnessHookRunnerTests: OrbeTestCase {
       event: .userPromptSubmit, source: .user, plugin: "kit", pluginRootPath: bin.path,
       command: .bareCommand("record"), args: [])
     let runner = HarnessHookRunner(pathProvider: { "\(bin.path):/usr/bin:/bin" })
-    let savedTab = ProcessInfo.processInfo.environment["ORBE_TAB"]
-    setenv("ORBE_TAB", "tab", 1)
-    defer {
-      if let savedTab { setenv("ORBE_TAB", savedTab, 1) } else { unsetenv("ORBE_TAB") }
-    }
+    TestEnvironment.set(["ORBE_TAB": "tab"])
 
     runner.emit(
       .userPromptSubmit(prompt: "こんにちは", skill: "kit:review"),

@@ -171,12 +171,10 @@ final class GitRepoObserveTests: OrbeTestCase {
     let entries = try XCTUnwrap(indexEntries(git, names))
     XCTAssertEqual(Set(entries.keys), Set(names), "5 つとも引け、glob が index にある囮に当たらない")
 
-    setenv("GIT_LITERAL_PATHSPECS", "1", 1)
-    defer { unsetenv("GIT_LITERAL_PATHSPECS") }
+    TestEnvironment.set(["GIT_LITERAL_PATHSPECS": "1"])
     XCTAssertEqual(
       try XCTUnwrap(indexEntries(git, names)).count, names.count, "環境の pathspec 設定に左右されない")
-    setenv("GIT_ICASE_PATHSPECS", "1", 1)
-    defer { unsetenv("GIT_ICASE_PATHSPECS") }
+    TestEnvironment.set(["GIT_ICASE_PATHSPECS": "1"])
     XCTAssertEqual(
       try XCTUnwrap(indexEntries(git, names.map { $0.uppercased() })), [:],
       "大小無視の照合は `:(literal)` を貫通する——別の綴りのキーで返さない")
