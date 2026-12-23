@@ -20,8 +20,10 @@ public struct JobDefinitionError: Error, Equatable, Sendable {
 final class IssueLog {
   private(set) var issues: [JobDefinitionIssue] = []
 
+  /// 同じ場所の同じ誤りは、1 件にまとめる。
   func report(_ place: String, _ reason: String) {
-    issues.append(JobDefinitionIssue(place: place, reason: reason))
+    let issue = JobDefinitionIssue(place: place, reason: reason)
+    if !issues.contains(issue) { issues.append(issue) }
   }
 
   func throwIfAny() throws(JobDefinitionError) {
