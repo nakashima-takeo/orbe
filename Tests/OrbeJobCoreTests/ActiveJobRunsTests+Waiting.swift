@@ -63,6 +63,19 @@ extension ActiveJobRunsTests {
       active.startReady(capacities: [:], now: now + 3600), [StepAddress(run: run.id, step: "a")])
   }
 
+  /// ステップを保留していても、順番を待つ時間は数える。保留が無くても待つため。
+  func testARunWaitingForItsTurnFailsAtItsLimitEvenWithAHeldStep() throws {
+    var runner = JobRunner()
+    let nightly = Fixture.job(["concurrency": ["kind": "queue"], "waitTimeoutSeconds": 60])
+    _ = try runner.start(nightly)
+    let second = try runner.start(nightly)
+    runner.wait(50)
+    try runner.operate(second) { try $0.hold("a") }
+    XCTAssertEqual(runner.secondsToDeadline, 10)
+    runner.wait(10)
+    XCTAssertEqual(runner[second].status, .failed)
+  }
+
   /// 人が止めていた時間で、失敗にしない。
   func testTheTimeAStepIsHeldDoesNotCount() throws {
     var runner = JobRunner()
