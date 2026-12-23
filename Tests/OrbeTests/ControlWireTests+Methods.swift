@@ -3,15 +3,15 @@ import XCTest
 
 @testable import Orbe
 
-/// 制御プロトコルの**method 名**と、その method が返すもの・ドメインへ届けるものを固定する。
+/// 制御プロトコルの各 method が返すものと、ドメインへ届けるものを固定する。
 ///
 /// 壊れると何が起きるか: `ControlServer` が result を包むキーを改名しても、method を別の
-/// ドメイン動詞へ誤配線しても、宛先 ID を定数へ潰しても、`error` の有無しか見ていなければ
+/// ドメイン動詞へ誤配線しても、宛先 ID を定数に置き換えても、`error` の有無しか見ていなければ
 /// 1 本も落ちない。`orb tab list` は `result.tabs` を `?? []` で読むので、サーバ側だけ
 /// 改名すればエラーも出さず空表示になる——#50 が名指しした対照実験の応答側。
 ///
-/// params の語（必須・型・optional）は `ControlWireTests+Params.swift` が持ち、ここは
-/// その表（`validRequests` / `fixtures`）を借りて method と応答の側を見る。
+/// method 名の過不足は `ControlWireTests+Keys.swift`、params の語（必須・型・optional）は
+/// `ControlWireTests+Params.swift` が持ち、ここは後者の表（`validRequests` / `fixtures`）を借りて応答の側を見る。
 extension ControlWireTests {
 
   // MARK: - ドメインが返したエラーの素通し
@@ -61,41 +61,7 @@ extension ControlWireTests {
     }
   }
 
-  // MARK: - 方式 3: method 名
-
-  /// spec に載る socket メソッドは、いずれも `-32601` を返さない。
-  /// method 名を改名すると未知メソッドに落ちてここが赤くなる。
-  func testMethodNamesAreFixed() {
-    let fake = FakeControlTarget()
-    let wire = startWire(target: fake)
-    var id = 0
-
-    for entry in validRequests(fake) {
-      id += 1
-      XCTAssertNotEqual(
-        errorCode(wire.request(id: id, method: entry.method, params: entry.params)), -32601,
-        "\(entry.method) は既知の method（改名すると -32601 に落ちる）")
-    }
-
-    // wait_for_event は待機を張るので即時応答しない。短い timeoutMs で必ず 1 行返させる。
-    id += 1
-    XCTAssertNotEqual(
-      errorCode(wire.request(id: id, method: "wait_for_event", params: ["timeoutMs": 10])), -32601,
-      "wait_for_event は動詞の表にある（改名すると -32601 に落ちる）")
-
-    // 無応答契約の 2 つ。改名されると動詞の表から外れて -32601 の行を書くので、
-    // barrier の応答より先に届く＝ここで捕まる。
-    wire.send([
-      "jsonrpc": "2.0", "id": 900, "method": "completion_update",
-      "params": ["tabId": fake.tabId, "buffer": "ls ", "cursor": 3],
-    ])
-    wire.send([
-      "jsonrpc": "2.0", "id": 901, "method": "completion_end", "params": ["tabId": fake.tabId],
-    ])
-    wire.barrier()
-  }
-
-  // MARK: - 方式 4: 成功側（応答キーと宛先への配線）
+  // MARK: - 成功側（応答キーと宛先への配線）
 
   /// `list_*` は要素配列を自分の名前のキーで包む。3 つを違う長さにしてあるので、包みキーの
   /// 改名も別の list への誤配線もここで落ちる。押さえないと、サーバ側だけ `tabs` を改名した

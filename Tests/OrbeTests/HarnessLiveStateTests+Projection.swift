@@ -52,7 +52,7 @@ extension HarnessLiveStateTests {
     XCTAssertEqual(body.projectedStatus?.stateChangedAt, connectingAt)
 
     // firstInput ありの attachHub は "working" 継続・stateChangedAt 維持・遅延 finishConnectTask も no-op。
-    body.setPendingFirstInput("!say hi\n!hang")
+    body.setPendingFirstInput(.composer("!say hi\n!hang"))
     clock = Date(timeIntervalSince1970: 2_000)
     body.attachHub(hub)
     body.finishConnectTask(token: activeToken)

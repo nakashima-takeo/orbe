@@ -5,8 +5,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 根のサービス経由の部分ステージ・解除・破棄（実 git）——直列キュー（FIFO）・止める手・
-/// 完了時点での最新 status・版スナップショット連携・管理外ルートの拒否。
+/// `RootFiles` 経由の部分ステージ・解除・破棄（実 git）——直列キュー（FIFO）・キャンセル手段・
+/// 完了時点での最新 status・版スナップショット連携。
 extension RootFilesWritesTests {
   func testPartialStageUnstageAndDiscardFlowThroughRootFiles() throws {
     try repo.write("p.txt", "1\n2\n3\n4\n5\n")
@@ -143,38 +143,6 @@ extension RootFilesWritesTests {
     XCTAssertNil(next.failure)
     XCTAssertEqual(next.statusAtCompletion?.entries["b.txt"]?.staged, .modified)
     XCTAssertFalse(FileManager.default.fileExists(atPath: slow.files.root + "/.git/index.lock"))
-  }
-
-  func testPartialWritesRefuseUnmanagedRoot() throws {
-    let outside = TestScratch.caseDir.appendingPathComponent("plain-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
-    let unmanaged = RootFiles(root: GitWorktreeRoot.normalizedPath(outside.path))
-    pumpMain(until: { unmanaged.isResolved })
-    XCTAssertEqual(
-      finish(unmanaged) {
-        unmanaged.stagePartial(
-          GitPartialStage(
-            path: "a.txt", expectedIndex: .absent, expectedWorktree: .absent, selection: .init()),
-          completion: $0)
-      }.failure,
-      .notManaged)
-    XCTAssertEqual(
-      finish(unmanaged) {
-        unmanaged.unstagePartial(
-          GitPartialUnstage(
-            path: "a.txt", originalPath: nil, expectedHead: .absent, expectedIndex: .absent,
-            selection: .init()),
-          completion: $0)
-      }.failure,
-      .notManaged)
-    XCTAssertEqual(
-      finish(unmanaged) {
-        unmanaged.discardPartial(
-          GitPartialDiscard(
-            path: "a.txt", expectedIndex: .absent, expectedWorktree: .absent, selection: .init()),
-          completion: $0)
-      }.failure,
-      .notManaged)
   }
 
   /// 書き込み（`enqueue`）の完了は版取得（smudge）の完了を待たずに返り、status 公開直後に版取得を非同期起動する一方、

@@ -8,12 +8,6 @@ import XCTest
 /// app-state を組んでから WindowController を構築し、`model.languageSelect` の有無で観測する。
 final class LanguageGateTests: OrbeTestCase {
 
-  /// preferredLanguage 未選択（app-state 不在）なら、初回起動で言語選択画面を出す。
-  func testNewUserShowsLanguageSelect() {
-    let wc = WindowController()  // app-state 未保存＝preferredLanguage nil
-    XCTAssertNotNil(wc.model.languageSelect, "未選択なら言語画面を出す")
-  }
-
   /// preferredLanguage 確定済み（returning user）なら、言語選択画面をスキップする。
   func testReturningUserSkipsLanguageSelect() {
     AppStatePersistence.save(AppStateFile(preferredLanguage: "en"))

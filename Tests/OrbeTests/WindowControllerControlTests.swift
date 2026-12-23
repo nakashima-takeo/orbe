@@ -3,9 +3,9 @@ import XCTest
 
 @testable import Orbe
 
-/// u1（制御 API 拡張）で加わった `ControlTarget` 適合の観測可能な契約を固定する。
-/// 対象は `activate_workspace` の実体 `controlActivateWorkspace` と、`list_workspaces` への
-/// `dormantAgentCount` 露出。
+/// workspace を操作する制御 API の、`ControlTarget` 適合の観測可能な契約を固定する。
+/// 対象は `activate_workspace` の実体 `controlActivateWorkspace`、root の既定、`spawn` の cwd、拒否する操作の
+/// エラーコード。
 ///
 /// 重要: WindowControllerWorkspaceTests と同様、実 NSWindow に SurfaceView を接続するため
 /// **libghostty ランタイムを起動する**（GhosttyKit 必須）。ヘッドレスな純ロジック検証ではない。
@@ -16,6 +16,11 @@ import XCTest
 /// 休眠 workspace が list_workspaces / list_tabs にどう写るかは分割した拡張ファイル
 /// `+DormantProjection` が測る。ハーネス（`restore` / `tabbed` / `agentTab` / `row`）は本体が持つ。
 final class WindowControllerControlTests: OrbeTestCase {
+  override func setUp() {
+    super.setUp()
+    // 言語確定済み（returning user）として起動し、初回言語選択 overlay を出さない（overlay は焦点を渡さない）。
+    AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
+  }
 
   // MARK: - fixtures / helpers
 
@@ -49,24 +54,6 @@ final class WindowControllerControlTests: OrbeTestCase {
   }
 
   // MARK: - controlActivateWorkspace
-
-  /// 背景（active==false）workspace を activate すると、その workspace がアクティブになり、
-  /// 戻り値は自身の id と当該 workspace のタブ ID 群（非空）。
-  func testActivateBackgroundWorkspaceMakesItActiveAndReturnsTabIds() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main"), tabbed("background")])
-    XCTAssertEqual(wc.window.title, "main")
-
-    let bg = try XCTUnwrap(row(wc, name: "background"))
-    let bgId = try XCTUnwrap(workspaceUUID(bg["id"]))
-    XCTAssertEqual(bg["active"] as? Bool, false, "activate 前は背景（非アクティブ）")
-
-    let result = try XCTUnwrap(
-      wc.controlActivateWorkspace(workspaceId: bgId), "既知 id の activate は非 nil")
-    XCTAssertEqual(result.activeWorkspaceId, bgId, "戻りの activeWorkspaceId は指定した背景 WS 自身")
-    XCTAssertFalse(result.tabIds.isEmpty, "全タブ mount 後のタブ ID 群を返す")
-    XCTAssertEqual(wc.window.title, "background", "背景 WS が前面化しアクティブになる")
-    XCTAssertEqual(row(wc, name: "background")?["active"] as? Bool, true, "list 上も active になる")
-  }
 
   /// 既にアクティブな workspace への activate は no-op で成功する（冪等）——切替も採番も起きず、
   /// 自身の id を返し title は変わらない。
@@ -127,63 +114,10 @@ final class WindowControllerControlTests: OrbeTestCase {
     XCTAssertEqual(projected["active"] as? Bool, true)
     XCTAssertEqual(projected["activated"] as? Bool, false, "前面選択と起床済みタブの有無は別軸")
     XCTAssertEqual(projected["dormantAgentCount"] as? Int, 0)
+    XCTAssertNotNil(wc.current.lastUsedAt, "0 タブでも、前面に出せば最近使った順が進む")
   }
 
-  // MARK: - controlListWorkspaces の dormantAgentCount 露出
-
-  /// 休眠 workspace の dormantAgentCount は永続復元した agent 付きタブ数を反映する
-  /// （agentState には出ない休眠 agent を、この永続カウントで露出する）。
-  func testListWorkspacesDormantAgentCountReflectsPersistedAgents() throws {
-    let wc = try restore(
-      activeWorkspace: 0,
-      [
-        tabbed("main"),
-        tabbed("sleepers", tabs: [agentTab("a"), agentTab("b")]),  // 休眠 agent 2
-        tabbed("quiet"),  // 休眠 agent 0
-      ])
-    XCTAssertEqual(
-      row(wc, name: "sleepers")?["dormantAgentCount"] as? Int, 2, "永続 agent タブ 2 を反映")
-    XCTAssertEqual(
-      row(wc, name: "quiet")?["dormantAgentCount"] as? Int, 0, "agent 無しの休眠 WS は 0")
-  }
-
-  // MARK: - controlListTabs の agentSessionId 露出
-
-  /// 休眠（未消費チケット）タブは、同一性（agentSessionId）は露出するが状態（agentState）は
-  /// 出さない——報告は live にしか存在しないため。resume 非対応 CLI で固定する: resume 可能な
-  /// 休眠は従来から値が出ており、「復元時に解決できないチケットを捨てる」設計への差し戻しは
-  /// 未対応 CLI 側でしか観測できない。orbe-cli / orbe-mcp は agentSessionId を resume の鍵、
-  /// agentState を状態として別軸で読む。
-  func testListTabsExposesDormantTicketSessionIdWithoutState() throws {
-    let wc = try restore(
-      activeWorkspace: 0, [tabbed("main"), tabbed("sleeping", tabs: [agentTab("zzz")])])
-    XCTAssertEqual(
-      row(wc, name: "sleeping")?["activated"] as? Bool, false, "前提: 未 activate＝チケットは未消費")
-
-    let tab = try XCTUnwrap(
-      try wc.controlListTabs(workspaceId: nil).get().first {
-        $0["workspaceName"] as? String == "sleeping"
-      })
-
-    XCTAssertEqual(tab["agentSessionId"] as? String, "zzz", "休眠のあいだも resume の鍵は見える")
-    XCTAssertTrue(tab["agentState"] is NSNull, "休眠タブに報告状態は無い")
-  }
-
-  // MARK: - controlConfigSet / controlRemoveWorkspace のエラー契約（ライブ反映前の guard）
-
-  /// 完了条件7-③: config_set は default-agent の workspace スコープを受理する（全設定 WS 可）。
-  /// アクティブ WS の上書き層へ書かれる。
-  func testConfigSetAcceptsDefaultAgentWithWorkspaceScope() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    let result = wc.controlConfigSet(
-      key: SettingsRegistry.confKey(.defaultAgent), value: "claude", scope: "workspace",
-      workspaceId: nil)
-    guard case .success = result else {
-      return XCTFail("default-agent + workspace は受理される")
-    }
-    XCTAssertEqual(
-      wc.current.settingsOverride?[SettingKeys.defaultAgent], "claude", "WS 上書き層へ書かれる")
-  }
+  // MARK: - 拒否する操作（エラーコードを返し、何も変えない）
 
   /// config_set は未知 scope を -32602 で弾く（global/workspace 以外は受け付けない）。
   func testConfigSetRejectsInvalidScope() throws {
@@ -231,74 +165,39 @@ final class WindowControllerControlTests: OrbeTestCase {
     XCTAssertEqual(home.name, "notes")
   }
 
-  /// remove_workspace は未知 id を -32004 で弾く（workspace not found）。
-  func testRemoveUnknownWorkspaceIsRejected() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main"), tabbed("other")])
-    guard case .failure(let err) = wc.controlRemoveWorkspace(workspaceId: UUID()) else {
-      return XCTFail("未知 id の削除は failure")
-    }
-    XCTAssertEqual(err.code, -32004, "workspace not found")
-  }
-
-  /// rename_workspace は未知 id を -32004 で弾く（workspace not found）。
-  func testRenameUnknownWorkspaceIsRejected() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    guard case .failure(let err) = wc.controlRenameWorkspace(workspaceId: UUID(), name: "x") else {
-      return XCTFail("未知 id の改名は failure")
-    }
-    XCTAssertEqual(err.code, -32004, "workspace not found")
-    XCTAssertEqual(row(wc, name: "main")?["name"] as? String, "main", "どの workspace も改名しない")
-  }
-
-  // MARK: - controlSetWorkspaceRoot（set_workspace_root）
-
-  /// set_workspace_root は rootPath を更新し `~` をホーム展開する（GUI のディレクトリ変更と同一意味論）。
-  func testSetWorkspaceRootUpdatesRootPath() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    let id = try XCTUnwrap(workspaceUUID(row(wc, name: "main")?["id"]))
-    let result = wc.controlSetWorkspaceRoot(workspaceId: id, rootPath: "~/some-dir")
-    guard case .success(let value) = result else {
-      return XCTFail("有効 id への rootPath 設定は success")
-    }
-    XCTAssertEqual((value as? [String: Any])?["ok"] as? Bool, true)
-    XCTAssertEqual(
-      row(wc, name: "main")?["rootPath"] as? String,
-      ("~/some-dir" as NSString).expandingTildeInPath, "`~` はホーム展開して格納される")
-  }
-
-  /// set_workspace_root は未知 id を -32004 で弾く（workspace not found）。
-  func testSetWorkspaceRootUnknownWorkspaceIsRejected() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    let result = wc.controlSetWorkspaceRoot(workspaceId: UUID(), rootPath: "/tmp")
-    guard case .failure(let err) = result else {
-      return XCTFail("未知 id への rootPath 設定は failure")
-    }
-    XCTAssertEqual(err.code, -32004, "workspace not found")
-  }
-
-  /// set_workspace_root は trim 後空の rootPath を -32602 で弾き、rootPath を変えない。
-  func testSetWorkspaceRootEmptyPathIsRejected() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    let id = try XCTUnwrap(workspaceUUID(row(wc, name: "main")?["id"]))
-    guard case .failure(let err) = wc.controlSetWorkspaceRoot(workspaceId: id, rootPath: "   ")
-    else { return XCTFail("空 rootPath は failure") }
-    XCTAssertEqual(err.code, -32602, "workspace rootPath is empty")
-    XCTAssertEqual(row(wc, name: "main")?["rootPath"] as? String, "/tmp", "rootPath は据え置き")
-  }
-
-  /// create_workspace も、渡された rootPath が trim 後空なら -32602 で弾き workspace を作らない。
+  /// 未知の workspace・タブへの操作は -32004 で拒否し、何も変えない。
   ///
-  /// 壊れると何が起きるか: rootPath が空白だけの workspace ができる。rootPath はその WS の全タブの
-  /// cwd と worktree の基点なので、以後そこで開くタブもエージェントも意図と違う場所で走る。
-  /// `set_workspace_root` が同じ値を -32602 で弾くのに `create_workspace` だけ通す割れ方になる。
-  func testCreateWorkspaceEmptyRootPathIsRejected() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    let before = wc.workspaces.count
-    guard case .failure(let err) = wc.controlCreateWorkspace(name: "proj", rootPath: "   ")
-    else { return XCTFail("空 rootPath での作成は failure") }
-    XCTAssertEqual(err.code, -32602, "workspace rootPath is empty")
-    XCTAssertEqual(wc.workspaces.count, before, "弾いた作成で workspace が増えない")
+  /// 未知の workspace への spawn を通すと、アクティブな workspace へ黙ってタブが開く。
+  func testUnknownTargetsAreRejectedWithoutChanges() throws {
+    let wc = try restore(activeWorkspace: 0, [tabbed("main"), tabbed("other")])
+    let unknown = UUID()
+    func errorCode<T>(_ result: Result<T, ControlError>) -> Int? {
+      if case .failure(let error) = result { return error.code }
+      return nil
+    }
+    func state() -> [String] {
+      wc.workspaces.map { "\($0.name) \($0.rootPath) \($0.tabs.count)" }
+    }
+    let before = state()
+
+    let unknownTargets: KeyValuePairs<String, Int?> = [
+      "remove_workspace": errorCode(wc.controlRemoveWorkspace(workspaceId: unknown)),
+      "rename_workspace": errorCode(wc.controlRenameWorkspace(workspaceId: unknown, name: "x")),
+      "set_workspace_root": errorCode(
+        wc.controlSetWorkspaceRoot(workspaceId: unknown, rootPath: "/tmp/x")),
+      "spawn": errorCode(wc.controlSpawn(workspaceId: unknown, cwd: nil, command: nil)),
+      "close_tab": errorCode(wc.controlCloseTab(tabId: 999_999)),
+      "focus_tab": errorCode(wc.controlFocusTab(tabId: 999_999)),
+      "config_list": errorCode(wc.controlConfigList(workspaceId: unknown)),
+      "config_set": errorCode(
+        wc.controlConfigSet(key: "font-size", value: 20, scope: "workspace", workspaceId: unknown)),
+    ]
+    for (operation, code) in unknownTargets { XCTAssertEqual(code, -32004, operation) }
+
+    XCTAssertEqual(state(), before, "workspace の名前・root・数とタブの枚数は変わらない")
   }
+
+  // MARK: - controlCreateWorkspace の root の既定（create_workspace）
 
   /// rootPath を省略した create_workspace は、アクティブタブの cwd に関わらずホームを root にして作る。
   ///
@@ -324,19 +223,6 @@ final class WindowControllerControlTests: OrbeTestCase {
 
   // MARK: - controlSpawn の cwd フォールバック（spawn）
 
-  /// cwd 省略の spawn は対象 workspace の rootPath で開く（0タブ＝タブ不在のフォールバック）。
-  /// GUI（Cmd+T）の baseDirectory と同一意味論で、従来の「常にホーム」ギャップの是正。
-  func testSpawnWithoutCwdFallsBackToWorkspaceRootPath() throws {
-    let wc = try restore(
-      activeWorkspace: 0,
-      [WorkspaceState(name: "empty", rootPath: "/tmp/empty-root", activeTab: 0, tabs: [])])
-    let id = try XCTUnwrap(workspaceUUID(row(wc, name: "empty")?["id"]))
-    let tabId = try wc.controlSpawn(workspaceId: id, cwd: nil, command: nil).get()
-    let tab = try wc.controlListTabs(workspaceId: nil).get().first { $0["tabId"] as? Int == tabId }
-    XCTAssertEqual(
-      tab?["cwd"] as? String, "/tmp/empty-root", "cwd 省略はホームでなく対象 WS の rootPath")
-  }
-
   /// cwd 省略で非アクティブ workspace へ spawn しても、アクティブ側でなく**対象 workspace の**
   /// rootPath へフォールバックする（フォールバック解決は対象 workspace 基準の契約）。
   func testSpawnWithoutCwdIntoInactiveWorkspaceUsesItsRootPath() throws {
@@ -352,17 +238,5 @@ final class WindowControllerControlTests: OrbeTestCase {
     XCTAssertEqual(
       tab?["cwd"] as? String, "/tmp/bg-root", "対象（背景）WS の rootPath で開く")
     XCTAssertEqual(wc.window.title, "main", "アクティブ WS は変わらない")
-  }
-
-  /// 未知の workspaceId への spawn は -32004 で、どの workspace にもタブを開かない（アクティブへ黙って開かない）。
-  func testSpawnIntoAnUnknownWorkspaceOpensNothing() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    let before = try wc.controlListTabs(workspaceId: nil).get().count
-
-    guard case .failure(let error) = wc.controlSpawn(workspaceId: UUID(), cwd: nil, command: nil)
-    else { return XCTFail("未知 workspace への spawn が通った") }
-
-    XCTAssertEqual(error.code, -32004)
-    XCTAssertEqual(try wc.controlListTabs(workspaceId: nil).get().count, before, "タブは増えない")
   }
 }

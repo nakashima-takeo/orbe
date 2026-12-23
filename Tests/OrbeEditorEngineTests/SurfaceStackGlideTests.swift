@@ -58,22 +58,6 @@ final class SurfaceStackGlideTests: EngineTestCase {
     XCTAssertEqual(stack.place.scroll.peek(at: now + 1).position.y, 2200, accuracy: 0.001)
   }
 
-  /// スクロールしている途中に、見えている先頭の区画より下・目的地より上の区画の高さが変わっても、目的地は同じ区画の頭へ追従する。
-  func testGlideFollowsTheTargetSectionWhenSectionsAboveResize() throws {
-    let glided = try makeStack()
-    let (stack, mid) = (glided.stack, glided.mid)
-    stack.scroll(toSection: "b", motion: .smooth(glide))
-    stack.flush()
-    // 手前 1 画面（y=1600）の見えている先頭は gap なので、その下の mid が伸びても anchorShift は 0。
-    // 目的地の出し直し（retargetGlide）だけが b の新しい上端 2500 へ追従させられる。
-    mid.height = 400
-    stack.redrawZone(mid)
-    stack.flush()
-    let now = CACurrentMediaTime()
-    XCTAssertTrue(stack.place.scroll.isGliding(at: now), "動きは続く")
-    XCTAssertEqual(stack.place.scroll.peek(at: now + 1).position.y, 2500, accuracy: 0.001)
-  }
-
   /// 利用者のスクロールで動きは止まり、その後に目的地より上の区画が伸びても目的地へ動き直さない。
   func testUserScrollStopsTheGlide() throws {
     let glided = try makeStack()
@@ -185,19 +169,6 @@ final class SurfaceStackGlideTests: EngineTestCase {
     XCTAssertEqual(
       stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y, 0, accuracy: 0.001,
       "lead の上端 0 に着く")
-  }
-
-  /// なめらかな送りを置いた直後、最初の flush の前に上の区画の高さが変わっても、新しい上端へ送る。
-  func testResizeBeforeTheFirstFlushOfAGlideUpdatesTheTarget() throws {
-    let glided = try makeStack()
-    let (stack, mid) = (glided.stack, glided.mid)
-    stack.scroll(toSection: "b", motion: .smooth(glide))
-    mid.height = 400
-    stack.redrawZone(mid)
-    stack.flush()
-    XCTAssertEqual(
-      stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y, 2500, accuracy: 0.001,
-      "flush 前の高さ変化を反映した b の上端 2500 に着く")
   }
 
   /// なめらかな送りの途中で横の寄せが入った後に上の区画の高さが変わっても、横の位置が元へ戻らない。

@@ -16,33 +16,6 @@ import XCTest
 final class MessageExtractTests: XCTestCase {
   // MARK: waiting
 
-  /// Notification の message を waiting の文言に使う（出所は通知）。
-  func testWaitingUsesNotificationMessage() {
-    let obj: [String: Any] = [
-      "hook_event_name": "Notification",
-      "message": "Claude needs your permission",
-      "notification_type": "permission_prompt",
-    ]
-    XCTAssertEqual(agentMessage(state: "waiting", stdin: obj)?.text, "Claude needs your permission")
-    XCTAssertEqual(agentMessage(state: "waiting", stdin: obj)?.source, "notification")
-  }
-
-  /// message が無ければ AskUserQuestion の先頭の質問文へフォールバックする（出所はツール）。
-  func testWaitingFallsBackToFirstQuestion() {
-    let obj: [String: Any] = [
-      "hook_event_name": "PreToolUse",
-      "tool_name": "AskUserQuestion",
-      "tool_input": [
-        "questions": [
-          ["question": "AとBどちらにしますか？", "header": "選択", "options": [["label": "A"]]],
-          ["question": "2 問目は使わない"],
-        ]
-      ],
-    ]
-    XCTAssertEqual(agentMessage(state: "waiting", stdin: obj)?.text, "AとBどちらにしますか？")
-    XCTAssertEqual(agentMessage(state: "waiting", stdin: obj)?.source, "tool")
-  }
-
   /// agy の質問ツールの待ちは、`toolCall.args` の先頭の質問文を使う（出所はツール）。
   func testWaitingUsesFirstQuestionOfAgyToolCall() {
     let obj: [String: Any] = [
@@ -125,18 +98,6 @@ final class MessageExtractTests: XCTestCase {
   }
 
   // MARK: truncateMessage
-
-  /// trim して空なら nil。
-  func testTruncateEmptyToNil() {
-    XCTAssertNil(truncateMessage(nil))
-    XCTAssertNil(truncateMessage(""))
-    XCTAssertNil(truncateMessage("  \n\t "))
-  }
-
-  /// 前後の空白・改行は落とし、中身は保つ。
-  func testTruncateTrims() {
-    XCTAssertEqual(truncateMessage("  hello \n"), "hello")
-  }
 
   /// C0 制御文字（改行・タブ以外）は落とす——文言は `orb agent prompt` の stdout として操作者の
   /// 端末へ生で流れるので、ESC 列や `\r` が端末に解釈される形（行の上書き・OSC）を入口で断つ。

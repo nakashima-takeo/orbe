@@ -116,7 +116,7 @@ private func agentSpawn(_ rest: [String]) -> Never {
     exit(0)
   }
   if text != nil && useStdin { usageDie("pass only one of --text / --stdin") }
-  let dir = takeOption(&args, "--dir", requires: "a <path> value")
+  let dir = takeDirectory(&args)
   let workspaceId = takeWorkspaceId(&args)
   let timeoutMs = takeIntOption(&args, "--timeout-ms", requires: "a positive <milliseconds>")
   rejectLeftovers(args, positionals: 1)
@@ -137,7 +137,7 @@ private func agentResume(_ rest: [String]) -> Never {
     exit(0)
   }
   var args = rest
-  let dir = takeOption(&args, "--dir", requires: "a <path> value")
+  let dir = takeDirectory(&args)
   let workspaceId = takeWorkspaceId(&args)
   let timeoutMs = takeIntOption(&args, "--timeout-ms", requires: "a positive <milliseconds>")
   rejectLeftovers(args, positionals: 2)

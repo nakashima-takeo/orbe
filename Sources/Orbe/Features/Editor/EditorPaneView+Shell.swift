@@ -17,6 +17,10 @@ extension EditorPaneView {
     shell.closeDocument = { [weak self] url, frame in self?.closeFromTree(url, markFrame: frame) }
     shell.focusBody = { [weak self] in self?.focusEditor() }
     shell.selectScreen = { [weak self] screen in self?.switchScreen(screen) }
+    shell.setForm = { [weak self] form in
+      guard let session = self?.group?.editor, let url = session.activeURL else { return }
+      session.setForm(form, of: url)
+    }
     shell.toggleSidebar = { [weak self] in self?.toggleSidebar() }
     shell.inlineInputLostFocus = { [weak self] generation in
       self?.inlineInputLostFocus(generation: generation)
@@ -28,7 +32,7 @@ extension EditorPaneView {
   }
 
   func wireTree() {
-    tree.onCreated = { [weak self] url in self?.open(url, as: .pinned) }
+    tree.onCreated = { [weak self] url in self?.open(url, as: .pinned, form: .code) }
     tree.onRename = { [weak self] move in self?.group?.onRename?(move) ?? false }
     tree.onInputEnded = { [weak self] in self?.inlineInputDidEnd() }
   }
@@ -146,13 +150,17 @@ extension EditorPaneView {
 
   /// 骨・リンクから `mode` で開いて Files の画面を選ぶ。読めないときは beep（`open_file` と同じ理由でエラー面は持たない）し、
   /// 画面を選ばない。開けたらその行を選択し、行指定があれば配置を確定させて該当行（範囲なら選択）を中央へ送り、焦点を面へ移す。
+  /// 見せ方は、行指定があればコード表示、見出し `heading` の指定があれば整形表示（その見出しへ送る）、ほかは `form`（→
+  /// `EditorSession.open`）。
   func open(
-    _ url: URL, as mode: EditorSession.OpenMode, lines: UntrustedLink.LineTarget? = nil
+    _ url: URL, as mode: EditorSession.OpenMode, form: DocumentForm? = nil,
+    lines: UntrustedLink.LineTarget? = nil, heading: String? = nil
   ) {
     guard let group else { return }
     let document: EditorDocument
     do {
-      document = try group.editor.open(url, as: mode)
+      document = try group.editor.open(
+        url, as: mode, form: lines != nil ? .code : heading != nil ? .rendered : form)
     } catch {
       NSSound.beep()
       return
@@ -165,6 +173,7 @@ extension EditorPaneView {
       document.surface.selectedRange = range
       document.surface.reveal(range, policy: .center)
     }
+    if let heading { rendered?.reveal(heading: heading) }
     focusEditor()
   }
 

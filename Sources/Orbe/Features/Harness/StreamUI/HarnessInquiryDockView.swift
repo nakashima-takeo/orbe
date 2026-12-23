@@ -62,7 +62,7 @@ struct HarnessInquiryDockView: View {
     .clipShape(
       HarnessComposerCardTopShape(
         isRounded: true,
-        isBottomRounded: !stream.showsComposerInput
+        isBottomRounded: !stream.showsComposerInput && !stream.showsQueuedInputs
       )
     )
     .contentShape(Rectangle())

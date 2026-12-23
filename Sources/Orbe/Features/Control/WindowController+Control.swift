@@ -129,15 +129,14 @@ extension WindowController: ControlTarget {
 
   // MARK: - タブ操作（focus・close）
 
-  /// 指定タブへフォーカスする（focus_tab）。別 WS ならその WS をアクティブにし（途中の画面は描かない）、タブを選んで
-  /// （エディターを開いていれば閉じる）その端末へ first responder を移す（既フォーカスでも
-  /// 成功＝冪等）。Attention / メニューバーの「そのタブへ移動」も同じ経路を通る。
+  /// 指定タブへフォーカスする（focus_tab）。別 WS ならその WS をアクティブにし（途中の画面は描かない）、タブを選ぶ
+  /// （エディターを開いていれば閉じる）。フォーカスは描画が移す——前面に overlay がある間は動かず、閉じたときに移る
+  /// （`focusSelection`）。既フォーカスでも成功＝冪等。Attention / メニューバーの「そのタブへ移動」も同じ経路を通る。
   func controlFocusTab(tabId: Int) -> Result<Any, ControlError> {
     guard let tab = controlResolveTab(tabId), let index = store.workspaceIndex(of: tab) else {
       return .failure(ControlError(code: -32004, message: "tab not found"))
     }
     select(.tab(tab), inWorkspaceAt: index)
-    focusSelection()
     return .success(["ok": true])
   }
 
@@ -332,12 +331,6 @@ extension WindowController: ControlTarget {
 
   /// workspace を新規作成しアクティブ化する（config CLI `ws new`）。name 空は -32602。
   func controlCreateWorkspace(name: String, rootPath: String?) -> Result<Any, ControlError> {
-    // rootPath を渡すなら中身が要る。省略（nil）は既定（ホーム）だが、空白だけの文字列は非 nil として
-    // 採られ、その WS の全タブの cwd と worktree の基点が空のまま作られてしまう。
-    // `set_workspace_root` / `rename_workspace` と同じ形で弾く。
-    if let rootPath, rootPath.trimmingCharacters(in: .whitespaces).isEmpty {
-      return .failure(ControlError(code: -32602, message: "workspace rootPath is empty"))
-    }
     let root = rootPath ?? SessionStore.defaultNewWorkspaceRoot
     guard let id = createWorkspace(name: name, rootPath: root) else {
       return .failure(ControlError(code: -32602, message: "workspace name is empty"))
@@ -358,8 +351,8 @@ extension WindowController: ControlTarget {
     return .success(["ok": true])
   }
 
-  /// workspace の rootPath を変更する（`ws dir`）。id 未発見 -32004・Home -32000・rootPath 空 -32602。
-  /// 意味論は GUI（パレットのディレクトリ変更）と同一: trim・`~` ホーム展開・実在チェックなし。
+  /// workspace の rootPath を変更する（`ws dir`）。id 未発見 -32004・Home -32000。GUI（パレットのディレクトリ変更）と
+  /// 同じ経路で、実在は確かめない。
   func controlSetWorkspaceRoot(workspaceId: UUID, rootPath: String) -> Result<Any, ControlError> {
     guard let index = workspaces.firstIndex(where: { $0.id == workspaceId }) else {
       return .failure(ControlError(code: -32004, message: "workspace not found"))
@@ -367,9 +360,6 @@ extension WindowController: ControlTarget {
     guard store.canChangeDir(index) else {
       return .failure(
         ControlError(code: -32000, message: "cannot change Home's directory"))
-    }
-    guard !rootPath.trimmingCharacters(in: .whitespaces).isEmpty else {
-      return .failure(ControlError(code: -32602, message: "workspace rootPath is empty"))
     }
     setWorkspaceDir(index, to: rootPath)
     return .success(["ok": true])

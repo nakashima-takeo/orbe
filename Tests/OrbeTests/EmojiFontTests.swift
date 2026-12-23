@@ -22,10 +22,6 @@ final class EmojiFontTests: OrbeTestCase {
     XCTAssertFalse(EmojiPresentationRanges.contains(0x2139), "ℹ")
     XCTAssertFalse(EmojiPresentationRanges.contains(0x25AA), "▪")
     XCTAssertFalse(EmojiPresentationRanges.contains(0x25FB), "◻")
-  }
-
-  /// ZWJ・VS16 は default-ignorable（クラスタ shaping 側が処理）なので map に含めない。
-  func testRangesExcludeJoinersAndVariationSelectors() {
     XCTAssertFalse(EmojiPresentationRanges.contains(0x200D), "ZWJ")
     XCTAssertFalse(EmojiPresentationRanges.contains(0xFE0F), "VS16")
   }

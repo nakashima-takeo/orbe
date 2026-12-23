@@ -218,17 +218,24 @@ final class ScmRowsTests: OrbeTestCase {
   }
 
   /// 同じ行の枠に、ボタンの押せる・押せないだけが違う行を描き直させると、ボタンの姿が入れ替わる（パス・印は同じなので、
-  /// 中身の同一性にボタンの可否が入っていないと前の姿のまま残る）。
+  /// 中身の同一性にボタンの可否が入っていないと前の姿のまま残る）。列が部品の位置から読み取る可否も、描いたボタンと同じ（列は
+  /// 押せない部品の押下を源へ渡さない）。
   @MainActor
   func testARowRedrawnWithOnlyItsButtonsChangedShowsTheNewButtons() {
-    let view = ScmRowView(frame: .zero)
+    let view = ScmRowView(frame: NSRect(x: 0, y: 0, width: 300, height: 22))
+    view.isSelected = true
     func enabled(_ submodule: GitStatus.SubmoduleChange?) -> [Bool] {
       let file = ScmChanges.File(
         row: GitStatus.Row(path: "sub", originalPath: nil), badge: .modified,
         opensAsFile: true, discardMovesToTrash: false, submodule: submodule)
       view.show(.file(.changes, file), language: .en, emoji: nil)
       guard case .file(let content) = view.content else { return [] }
-      return content.buttons.map(\.isEnabled)
+      let drawn = content.buttons.map(\.isEnabled)
+      XCTAssertEqual(
+        view.buttonRects().compactMap {
+          view.control(at: NSPoint(x: $0.1.midX, y: $0.1.midY))?.isEnabled
+        }, drawn, "列が部品の位置から読み取る可否")
+      return drawn
     }
     XCTAssertEqual(enabled(.content), [false, false], "破棄・ステージ")
     XCTAssertEqual(enabled(.commit(dirty: false)), [false, true])

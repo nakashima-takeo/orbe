@@ -271,8 +271,8 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertFalse(wc.isTerminatingHarness, "キャンセル後は終了確定状態にならない")
   }
 
-  /// `HarnessCloseGate` のアラート組立（`quitAlert` 3 種出し分け・`closeAlert` 日英 `%lld` 展開・破壊ボタン・Esc）と
-  /// `shouldProceed` の両値を守る。
+  /// `HarnessCloseGate` のアラート組立（`quitAlert` 3 種出し分け・`closeAlert` 日英 `%lld` 展開・`stashAlert` の件数・
+  /// 破壊的アクションのボタン・Esc）と `shouldProceed` の両値を守る。
   func testHarnessCloseGateAlertsAndShouldProceed() {
     for language in [Language.ja, .en] {
       let term = HarnessCloseGate.quitAlert(kind: .terminalOnly, language: language)
@@ -290,7 +290,9 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
       XCTAssertNotEqual(wsOne.messageText, wsMany.messageText)
       XCTAssertTrue(wsMany.messageText.contains("2"), "複数件は %lld が展開される: \(wsMany.messageText)")
       XCTAssertFalse(wsMany.messageText.contains("%lld"), "未展開書式を残さない")
-      for alert in [tabAlert, wsOne, wsMany] {
+      let stash = HarnessCloseGate.stashAlert(count: 3, language: language)
+      XCTAssertTrue(stash.messageText.contains("3"), "失う件数を示す: \(stash.messageText)")
+      for alert in [tabAlert, wsOne, wsMany, stash] {
         XCTAssertEqual(alert.buttons.count, 2)
         XCTAssertTrue(alert.buttons[0].hasDestructiveAction)
         XCTAssertEqual(alert.buttons[1].keyEquivalent, "\u{1b}", "Esc はキャンセル")

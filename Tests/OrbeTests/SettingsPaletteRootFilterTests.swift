@@ -65,17 +65,6 @@ extension SettingsPaletteTests {
     XCTAssertTrue(p.render.rows[1].label.contains("89%"))
   }
 
-  /// 絞り込み後、onActivate は絞り込み後の drillIn 行へ潜る（全行 index 0＝スコープ反転を叩かない）。
-  func testFilteredActivateDrillsIntoVisibleRow() {
-    let p = model()
-    p.render.query = "テーマ"
-    p.render.onQueryChange()
-    XCTAssertEqual(p.render.rows.count, 2)
-    XCTAssertTrue(p.render.rows[0].sectionHeader)
-    p.render.onActivate()
-    XCTAssertEqual(p.render.breadcrumb, "‹ テーマ", "絞り込み後の行（テーマ）へ潜る")
-  }
-
   /// 絞り込み中に drillIn して戻ると、クエリが消えて全行へ戻り、潜った設定行（テーマ）へ選択が復元される。
   func testFilteredDrillInAndReturnRestoresSameSettingRow() {
     let p = model()

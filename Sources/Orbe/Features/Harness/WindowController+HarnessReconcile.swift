@@ -164,8 +164,8 @@ extension WindowController {
     case notStarted
   }
 
-  /// 失敗した初回入力を入力欄に保ったままなら、その原文で接続をやり直す。書き換え中・変換中・空・`/model` なら
-  /// 送信せず、失敗を解除してドラフトへ戻すだけにする（書きかけを奪わない）。
+  /// 失敗した初回入力が原文のまま出どころ（入力欄・Stash）に残っていれば、その原文で接続をやり直す。書き換え中・
+  /// 変換中・編集中・空・`/model` なら送信せず、失敗を解除してドラフトへ戻すだけにする（書きかけを奪わない）。
   @MainActor
   private func autoRetryFreshTab(
     _ tab: WorkspaceTab,
@@ -174,7 +174,11 @@ extension WindowController {
     workspace: Workspace,
     inspection: HarnessWorkspaceInspection
   ) -> AutoRetryOutcome {
-    guard let stream = body.hostView.streamModel, let raw = stream.autoRetryFreshInput() else {
+    guard let stream = body.hostView.streamModel,
+      let input = stream.autoRetryFreshInput(
+        editingStashSeq: model.harnessStashPopover?.stream === stream
+          ? model.harnessStashPopover?.editedSeq : nil)
+    else {
       body.updateDraftEnvironment(inspection.environment) { draft, _ in
         draft.fillUnresolvedKind(inspection.firstAvailableKind)
         draft.applyImplicitApprovalPolicy(inspection.approvalPolicy)
@@ -184,9 +188,9 @@ extension WindowController {
     }
     startFreshHarnessConnect(
       body: body, tab: tab, workspace: workspace, overrideDraft: draft,
-      pendingFirstInput: raw, preinspected: inspection)
+      pendingFirstInput: input, preinspected: inspection)
     guard body.isConnecting else { return .notStarted }
-    stream.clearComposerForAutoRetry()
+    stream.clearComposerAfterFreshStart(of: input)
     return .started
   }
 

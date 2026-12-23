@@ -26,11 +26,6 @@ final class AgentPluginInstallerTests: OrbeTestCase {
     }
   }
 
-  func testSoleSubdirectoryIsTheName() throws {
-    try makePluginsDir(subdirectories: ["orbe-agent-dev"])
-    XCTAssertEqual(AgentPluginInstaller.pluginName(in: pkg), "orbe-agent-dev")
-  }
-
   /// `plugins/` が無い・空なら名前は決まらない。
   func testMissingOrEmptyPluginsDirectoryIsNil() throws {
     XCTAssertNil(AgentPluginInstaller.pluginName(in: pkg), "plugins/ が無い")

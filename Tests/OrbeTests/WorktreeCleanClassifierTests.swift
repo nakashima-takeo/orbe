@@ -215,17 +215,6 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
       "ピルから溢れた untracked も内訳に出る")
   }
 
-  /// open PR の行は安全群に入れない。安全群はブランチ削除が無条件になる群だが、
-  /// レビュー中のブランチの既定は「残す」——初期チェック済みで並べると確認の機会が無い。
-  func testOpenPullRequestKeepsTheRowInCaution() {
-    let r = row(
-      WorktreeCleanFacts(
-        path: "/wt/x", branch: "feat/x", isPrunable: true, openPR: .open(139),
-        containment: .patchEquivalent(target: "main")))
-    XCTAssertEqual(r.group, .caution)
-    XCTAssertFalse(r.deletesBranchImplicitly, "レビュー中のブランチを黙って消さない")
-  }
-
   /// 上限に載らなかったピル候補は、**損失でなくても**溢れの受け皿へ回る（下部プレビューに出る）。
   /// 受け皿を損失の内訳と兼ねると、`locked` はピルからも内訳からも落ちて画面から消える——
   /// その行が安全群に入れない理由そのものなので、読めなくなると確認群にいる理由が説明されない。

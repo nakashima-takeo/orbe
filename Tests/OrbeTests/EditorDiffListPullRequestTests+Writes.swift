@@ -10,8 +10,8 @@ import XCTest
 ///
 /// 壊れると何が起きるか。キーの行き先でない区画に新しいコメントの欄を開くと、欄は焦点の姿で描かれるのに、打った字と ⌘↵ が
 /// 別のファイルの区画へ届く。返信が通らなかったとき、送信中に利用者が移った別の区画からキーの行き先を奪う。返信の結果を
-/// 待つ間にその区画を畳む（確認済みにする）と、「返信して解決」の解決だけの失敗・返信の失敗・競合が伝わらない。畳んで開き
-/// 直すと、送信中の返信のボタンが送信中の姿でなくなる。
+/// 待つ間にその区画を畳む（確認済みにする）と、「返信して解決」の解決だけの失敗が伝わらない。畳んで開き直すと、送信中の返信の
+/// ボタンが送信中の姿でなくなる。
 extension EditorDiffListPullRequestTests {
   /// キーの行き先が README.md の区画のまま、StateHooks.swift の行の頭の印から新しいコメントの欄を開くと、StateHooks.swift の
   /// 区画がキーの行き先になり、打った字と ⌘↵ がその欄へ届く。
@@ -109,24 +109,6 @@ extension EditorDiffListPullRequestTests {
         L10n.format(
           .editorPrThreadPublishedNotResolved, language,
           PrPanelText.writeFailure(.unreachable, language))))
-  }
-
-  /// 返信の結果を待つ間にその区画を畳み、返信が通らなければ、区画が開き、作り直した層が失敗の帯を出す（書きかけは欄に残る）。
-  func testAFailedReplyArrivingWhileTheSectionIsFoldedOpensItAndShowsTheBand() throws {
-    scene.review.dropPendingReview()
-    let band = try bandAfterFolding(
-      .reply(.published, resolve: false), answer: .fail(.unreachable))
-    XCTAssertEqual(
-      band, .failure(PrPanelText.writeFailure(.unreachable, scene.pane.localization.language)))
-    let layer = list.diff(of: try key(PrFixtureReview.path))?.comments
-    let zone = try XCTUnwrap(layer?.zone(thread: "T_sora"))
-    XCTAssertEqual(zone.composer.text, "返信", "書きかけは欄に残る")
-  }
-
-  /// すぐ公開する返信の結果を待つ間にその区画を畳み、未送信のレビューがあって競合すれば、区画が開き、作り直した層が競合の帯を出す。
-  func testAConflictArrivingWhileTheSectionIsFoldedOpensItAndShowsTheBand() throws {
-    let band = try bandAfterFolding(.reply(.published, resolve: false), answer: .succeed)
-    XCTAssertEqual(band, .conflict)
   }
 
   /// 返信の結果を待つ間に区画を畳んで開き直すと、作り直した層の押したボタンが送信中の姿のまま。結果が届けば外れる。

@@ -98,6 +98,8 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     XCTAssertEqual(frontTerm["kind"] as? String, "terminal")
 
     let wsRows = wc.controlListWorkspaces()
+    let frontRow = try XCTUnwrap(wsRows.first { ($0["name"] as? String) == "front" })
+    XCTAssertEqual(frontRow["dormantAgentCount"] as? Int, 0, "選択中で起床済みのハーネスは休眠に数えない")
     let bgRow = try XCTUnwrap(wsRows.first { ($0["name"] as? String) == "bg" })
     XCTAssertEqual(bgRow["tabCount"] as? Int, 2)
     XCTAssertEqual(bgRow["dormantAgentCount"] as? Int, 2, "dormantAgentCount に休眠ハーネスも含める")

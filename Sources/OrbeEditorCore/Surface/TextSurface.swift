@@ -33,6 +33,14 @@ public protocol TextSurface: AnyObject {
   /// 先頭に来る。
   func scroll(to position: RowPosition)
 
+  /// 見えている範囲の先頭（`viewport.top`）を、幅と折り返しに依らない「読んでいた所」で。`viewport` と同じく、取引の中では
+  /// 確定の前の値。
+  var readingPosition: ReadingPosition { get }
+
+  /// 読んでいた所 `reading` を先頭（上端）に置く（`scroll(to: RowPosition)` と同じく、取引の確定のときの縦の並びで決まる）。
+  /// 差し込みの中を指していて、その並びに差し込みが無ければ、行の上端に置く。
+  func scroll(to reading: ReadingPosition)
+
   /// 縦の並びの中の位置 `position` を、行の前の差し込みのうち差し込んだ行だけを数えた座標（と、その項目の中の段）に直す
   /// （絵の差し込みと空きの高さを数えない。絵の差し込みか空きの中なら、その下の差し込んだ行の頭）。絵の差し込みの高さが
   /// 変わっても、同じ差し込んだ行を指す。

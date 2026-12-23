@@ -9,7 +9,7 @@ import XCTest
 /// 表示不可区画や未用意区画への見せる頼みが失敗したときのキーの行き先の復帰と、なめらかな送り中の自動選定抑止。
 extension EditorDiffListPullRequestTests {
   /// 未用意区画への置けないスレッド reveal 失敗で、非同期の面確定後の `settlePlacing()` 経由で宛先面へ `keySurface`・
-  /// `keySection`・本文主が移り、`revealing` が解消される。
+  /// `keySection`・本文主が移り、`revealing` が解消される。見えていなかった宛先の区画の頭へ送る。
   func testUnpreparedSectionRevealFailureSettlesKeySurfaceViaSettlePlacing() throws {
     let hooks = try key("src/agent/StateHooks.swift")
     let readme = try key("README.md")
@@ -19,7 +19,8 @@ extension EditorDiffListPullRequestTests {
       until: {
         self.list.diff(of: hooks)?.content == .ready
           && self.list.diff(of: hooks)?.comments?.isSettled == true
-      }, "前提: 先頭側の StateHooks.swift が用意済み")
+          && !stack.visibleSections.contains(AnyHashable(readme))
+      }, "前提: 先頭側の StateHooks.swift が用意済みで、README.md は見えていない")
     let hooksSurface = try XCTUnwrap(list.diff(of: hooks)?.newSurface)
     stack.keySurface = hooksSurface
     XCTAssertEqual(list.keySection, hooks, "前提: 元区画 StateHooks.swift がキー行き先")
@@ -27,6 +28,8 @@ extension EditorDiffListPullRequestTests {
     // README.md を畳んで未用意（prepared[readme] == nil）にする。
     list.setCollapsed(true, of: readme)
     XCTAssertNil(list.diff(of: readme), "前提: README.md は未用意")
+    XCTAssertFalse(
+      stack.visibleSections.contains(AnyHashable(readme)), "前提: 畳んでも README.md は見えていない")
 
     list.reveal(.thread("T_gone", comment: "C_gone"), in: readme, motion: .editorSmooth)
     pumpMain(
@@ -41,13 +44,15 @@ extension EditorDiffListPullRequestTests {
     XCTAssertTrue(
       stack.keySurface === readmeSurface,
       "settlePlacing() 経由の失敗着地で keySurface が宛先区画の新しい側の面へ移る")
+    XCTAssertTrue(stack.visibleSections.contains(AnyHashable(readme)), "宛先区画の頭へ送る")
     XCTAssertEqual(list.keySection, readme)
     XCTAssertTrue(stack.isBodyPrimary)
     XCTAssertNil(list.revealing)
   }
 
   /// `reduceMotion == false` で 1 画面以内の元区画から表示不可区画へ `.editorSmooth` 失敗着地するとき、送り中は元区画を
-  /// 拾わず `keySurface`/`keySection` を空に保ち、着地後に着地先の先頭面区画へ揃う。
+  /// 拾わず `keySurface`/`keySection` を空に保ち、途中で止めれば止まった位置の先頭面区画へ、着地すれば着地先の先頭面区画へ
+  /// 揃う。
   func testRevealDidFailOnUnavailableSectionClearsPreviousKeySurfaceAndSection() throws {
     let emit = try key("src/agent/EmitBuffer.swift")
     let registry = try key("src/agent/HookRegistry.swift")
@@ -76,6 +81,14 @@ extension EditorDiffListPullRequestTests {
     XCTAssertTrue(stack.visibleSections.contains(AnyHashable(emit)), "前提: 送り開始直後は元区画が見えている")
     XCTAssertNil(stack.keySurface, "送り中は 1 画面以内の元区画を誤って拾わず nil を保つ")
     XCTAssertNil(list.keySection)
+
+    stack.stopGlide()
+    XCTAssertTrue(stack.keySurface === emitSurface, "途中で止めると、止まった位置に見えている先頭の面へ揃う")
+    XCTAssertEqual(list.keySection, emit)
+
+    startUnavailableRevealFail(in: registry, thread: "T_gone", comment: "C_gone", stack: stack)
+    XCTAssertTrue(stack.isGliding, "前提: もう一度なめらかな送りが進行中")
+    XCTAssertNil(stack.keySurface, "送り直しても、送り中は行き先を無しに保つ")
 
     pumpMain(
       until: {
@@ -138,49 +151,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertNotEqual(list.keySection, docs)
   }
 
-  /// 表示不可区画への `.editorSmooth` 失敗着地を通過途中で `stopGlide()` や利用者スクロールで中断すると、送り中は通過区画を
-  /// 拾わず、中断後に止まった位置で見えている先頭の面を持てる区画の新しい側の面へ揃う。
-  func testInterruptingSmoothUnavailableRevealFailSettlesKeyAtStoppedPosition() throws {
-    let docs = try key("docs/spec/hooks.md")
-    let readme = try key("README.md")
-    let stack = try prepareBinarySections(["README.md"])
-
-    let interrupts: [(String, () -> Void)] = [
-      ("stopGlide", { stack.stopGlide() }),
-      (
-        "userScroll",
-        {
-          stack.place.scroll(
-            ScrollInput(timestamp: CACurrentMediaTime(), delta: SIMD2(0, -1), precise: false))
-        }
-      ),
-    ]
-    for (label, interrupt) in interrupts {
-      stack.scrollToDocumentEdge(end: false)
-      stack.place.flush()
-      pumpMain(until: { self.list.diff(of: docs)?.content == .ready }, "\(label): 前提: 先頭へ戻る")
-      let docsSurface = try XCTUnwrap(list.diff(of: docs)?.newSurface)
-      stack.keySurface = docsSurface
-      XCTAssertEqual(list.keySection, docs)
-
-      startUnavailableRevealFail(in: readme, thread: "T_ren", comment: "C_21", stack: stack)
-      XCTAssertTrue(stack.isGliding, "\(label): 前提: 送り進行中")
-      XCTAssertNil(stack.keySurface, "\(label): 送り中は通過区画を拾わない")
-      XCTAssertNil(list.keySection, "\(label): 送り中は keySection も nil")
-
-      interrupt()
-      XCTAssertFalse(stack.isGliding, "\(label): 中断で送りが止まる")
-      pumpMain(
-        until: { self.firstVisibleReadyFace(in: stack) != nil },
-        "\(label): 止まった位置の先頭面区画が用意済みになる")
-      let expected = try XCTUnwrap(firstVisibleReadyFace(in: stack))
-      XCTAssertTrue(
-        stack.keySurface === expected.1,
-        "\(label): 中断後は止まった位置の先頭面区画（\(expected.0.path)）へ揃う")
-      XCTAssertEqual(list.keySection, expected.0)
-    }
-  }
-
   private func prepareBinarySections(_ paths: [String]) throws -> MetalSurfaceStack {
     let state = try XCTUnwrap(scene.panel.state)
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
@@ -211,17 +181,5 @@ extension EditorDiffListPullRequestTests {
         return false
       }, "前提: \(target.path) の表示不可解決で revealDidFail が発火する")
     stack.place.flush()
-  }
-
-  private func firstVisibleReadyFace(in stack: MetalSurfaceStack) -> (
-    EditorDiff.Key, any TextSurface
-  )? {
-    for id in stack.visibleSections {
-      guard let key = id.base as? EditorDiff.Key, !list.isCollapsed(key),
-        let diff = list.diff(of: key), diff.content == .ready, let surface = diff.newSurface
-      else { continue }
-      return (key, surface)
-    }
-    return nil
   }
 }

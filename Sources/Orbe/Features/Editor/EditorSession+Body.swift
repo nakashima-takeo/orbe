@@ -3,20 +3,22 @@ import OrbeEditorCore
 
 /// 本体——今の画面と、その表示モードから導く中身。
 extension EditorSession {
-  /// 本体——画面の中身。Files は今の文書、Changes と PR は表示モードが指すスロットの個別か保持している一覧（コミットの一覧と
-  /// 個別を含む）。無ければ Changes は空、PR は案内。
+  /// 本体——画面の中身。Files は今の文書（見せ方で、文書の並びか整形表示）、Changes と PR は表示モードが指すスロットの個別か
+  /// 保持している一覧（コミットの一覧と個別を含む）。無ければ Changes は空、PR は案内。
   var body: EditorBody {
     switch screen {
-    case .files: activeDocument.map { .document(documentStack(of: $0)) } ?? .empty
+    case .files: items.first?.body ?? .empty
     case .changes: diffList(on: .changes).map(EditorBody.diff) ?? .empty
     case .pullRequest: diffList(on: .pullRequest).map(EditorBody.diff) ?? .pullRequestNotice
     }
   }
 
-  /// 本体で編集している文書——本体が文書ならその文書、差分の並びならキーの行き先の区画の新しい側の文書（無ければ nil）。
+  /// 本体で編集している文書——本体が文書ならその文書（整形表示を含む）、差分の並びならキーの行き先の区画の新しい側の文書
+  /// （無ければ nil）。
   var editedDocument: EditorDocument? {
     switch body {
     case .document(let shown): shown.document
+    case .rendered(let shown): shown.document
     case .diff(let list): list.editedDocument
     case .pullRequestNotice, .empty: nil
     }

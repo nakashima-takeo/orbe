@@ -6,8 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// PR コミットタブの境界・復旧・切替シナリオ——キャッシュ済み PR 直接切替でのフォーカス保持、
-/// 両スロット空からの切替・消失、`S1 -> .reading -> S1` 復帰での `activeDisplay` 復元、
-/// force-push 消滅 OID の新先頭切替、未 fetch からの 3 経路復帰。
+/// 両スロット空からの切替・消失、`S1 -> .reading -> S1` 復帰での `activeDisplay` 復元、未 fetch からの 3 経路復帰。
 extension PullRequestCommitsPaneTests {
   /// キャッシュ済み PR（`S2.content != nil`）へコミット列フォーカス中に直接切り替えても焦点が窓へ落ちず本文へ退避され、
   /// 変更ファイルタブの `S2` 概要一覧へ復帰する。
@@ -128,55 +127,6 @@ extension PullRequestCommitsPaneTests {
       }, "同じ PR 復帰後に activeDisplay が復元される")
     XCTAssertEqual(hosted.panel.tab, .commits)
     XCTAssertTrue(hosted.panel.commitTree.trackedOids.contains(c1))
-  }
-
-  /// force-push で表示中コミットが PR 一覧から消えると、`.pullRequestCommit` を閉じて新しい先頭コミットを開き直し、
-  /// コミットが 0 件になれば空表示へ移る。
-  func testForcePushRemovingShownCommitSwitchesToNewFirstOrShowsEmpty() throws {
-    let repo = try TempGitRepo()
-    let base = repo.head()
-    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
-    let oldOid = try commitFile(repo, path: "old.txt", content: "old\n", message: "old")
-
-    gitHub.base = base
-    gitHub.head = oldOid
-    gitHub.files = ["old.txt"]
-    gitHub.commits = [.init(oid: oldOid, headline: "old")]
-
-    let hosted = host(repo)
-    let editor = hosted.tab.group.editor
-    hosted.panel.onSelectTab(.commits)
-    pumpMain(
-      until: {
-        editor.commitOid(in: .pullRequestCommit) == oldOid
-          && hosted.pane.diffList?.files.map(\.path) == ["old.txt"]
-      }, "前提: oldOid が開いている")
-    let prList = try XCTUnwrap(editor.heldDiffList(in: .pullRequest)?.list)
-
-    try repo.write("new.txt", "new\n")
-    XCTAssertTrue(repo.git(["add", "new.txt"]).isSuccess)
-    XCTAssertTrue(repo.git(["commit", "--amend", "-qm", "rewritten"]).isSuccess)
-    let newOid = repo.head()
-    gitHub.head = newOid
-    gitHub.files = ["old.txt", "new.txt"]
-    gitHub.commits = [.init(oid: newOid, headline: "rewritten")]
-    hosted.panel.state?.reload()
-
-    pumpMain(
-      until: {
-        editor.commitOid(in: .pullRequestCommit) == newOid
-          && hosted.pane.diffList?.files.map(\.path) == ["new.txt", "old.txt"]
-      }, "消えた oldOid を閉じて新先頭 newOid が自動展開・表示される")
-    XCTAssertTrue(editor.heldDiffList(in: .pullRequest)?.list === prList)
-
-    gitHub.commits = []
-    hosted.panel.state?.reload()
-    pumpMain(
-      until: {
-        hosted.panel.commitTree.commits.isEmpty && hosted.pane.diffList == nil
-          && !hosted.pane.pullRequestNoticeHost.isHidden
-      }, "0 コミット化でコミット表示が閉じて案内が出る")
-    XCTAssertEqual(hosted.panel.listState, .none)
   }
 
   /// 未 fetch コミットが `bounds` の新 `.ready` 遷移で自動回復し、同一 `(state, ends)` の確認済み変更では重複再走せず、

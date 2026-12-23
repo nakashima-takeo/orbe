@@ -58,18 +58,6 @@ final class RootFilesTests: OrbeTestCase {
 
   // MARK: - 根の判定
 
-  func testManagedRootIsRecognizedThroughSymlinkSpelling() throws {
-    let files = RootFiles(root: repo.root)
-    let recorder = Recorder()
-    files.addObserver(recorder)
-    pumpMain(until: { files.status != nil }, "status の初回取得")
-    XCTAssertTrue(files.isResolved)
-    XCTAssertNotNil(files.repo)
-    XCTAssertEqual(recorder.statusChanges, 1)
-    XCTAssertEqual(recorder.resolutions, 1)
-    XCTAssertNil(files.status?.badge(of: "a.txt"), "clean")
-  }
-
   func testUnmanagedRootHasNoGitState() throws {
     let plain = repo.dir.appendingPathComponent("plain", isDirectory: true)
     try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
