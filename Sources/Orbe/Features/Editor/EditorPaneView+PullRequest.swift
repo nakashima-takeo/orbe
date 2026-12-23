@@ -72,6 +72,7 @@ extension EditorPaneView {
       return commitMenu(commit, origin: .pullRequest(state))
     }
     pullRequest.onOpenDiff = { [weak self] key, opening in self?.openScmDiff(key, opening) }
+    pullRequest.fileMenu = { [weak self] path in self?.pullRequestFileMenu(path) }
     pullRequest.onShowOverview = { [weak self] in self?.showOverview() }
     pullRequest.onRevealThread = { [weak self] in
       self?.reveal(path: $0.path, thread: $0.thread, comment: $0.comment)

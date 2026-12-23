@@ -25,7 +25,7 @@ extension EditorPaneView {
     }
   }
 
-  /// 上のバーの点に出すメニュー（Files は今の項目のボタン、Changes はブランチ名の札の上だけ）。
+  /// 上のバーの点に出すメニュー（Files は今の項目のボタン、Changes はブランチ名の札、PR は PR の札の上だけ）。
   private func barMenu(at point: NSPoint) -> NSMenu? {
     guard let session = group?.editor else { return nil }
     switch session.screen {
@@ -37,7 +37,7 @@ extension EditorPaneView {
     case .changes:
       return barChipFrames[.changes]?.contains(point) == true ? branchMenu() : nil
     case .pullRequest:
-      return nil
+      return barChipFrames[.pullRequest]?.contains(point) == true ? pullRequestMenu() : nil
     }
   }
 
