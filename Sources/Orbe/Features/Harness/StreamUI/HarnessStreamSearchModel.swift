@@ -48,9 +48,10 @@ final class HarnessStreamSearchModel {
   /// 今のクエリの結果が揃っているか（会話の追記による照合し直しの間も真）。
   var hasAnswer: Bool { answered != nil && answered == query }
 
-  /// 現在の一致を描いているビュー（画面に出ていなければ `nil`）。
+  /// 現在の一致を描いているビュー（表示項目が画面に出ていなければ `nil`）。`LazyVStack` は画面外の項目のビューを隠して保持し、
+  /// その間は位置を更新しないので、隠れているビューは返さない。
   var currentMatchView: (any HarnessSearchMatchLocating)? {
-    mountedMatchView.flatMap { $0.window == nil ? nil : $0 }
+    mountedMatchView.flatMap { $0.window == nil || $0.isHiddenOrHasHiddenAncestor ? nil : $0 }
   }
 
   func attach(stream: HarnessStreamModel) {
