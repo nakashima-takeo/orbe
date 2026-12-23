@@ -13,7 +13,7 @@ enum HarnessMarkdownLink: Sendable, Equatable {
     if let url = URL(string: text), url.scheme?.lowercased() == "file" {
       return fileURLReference(url).map(Self.localPath)
     }
-    guard let written = HarnessLocalPathReference.parse(text), !hasScheme(written.path) else {
+    guard let written = destinationReference(text), !hasScheme(written.path) else {
       return nil
     }
     return safe(
@@ -65,6 +65,13 @@ enum HarnessMarkdownLink: Sendable, Equatable {
       return URL(string: raw).flatMap(fileURLReference).map(Self.localPath)
     }
     return UntrustedLink(raw, localHosts: []).webURL.map(Self.web)
+  }
+
+  /// Markdown のリンク先に書かれたパス。リンク先は URL の書式なので、行指定でないフラグメントは見出しへのアンカーとして外す。名前の `#` は `%23` と書かれる。
+  private static func destinationReference(_ text: String) -> HarnessLocalPathReference? {
+    let reference = HarnessLocalPathReference.parse(text)
+    guard reference?.lines == nil, let hash = text.firstIndex(of: "#") else { return reference }
+    return HarnessLocalPathReference.parse(String(text[..<hash]))
   }
 
   /// このマシンを指し、query を持たない `file:` URL のパス。フラグメントは行指定だけを受ける。
