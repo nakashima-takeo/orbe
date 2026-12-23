@@ -161,26 +161,51 @@ final class RenderedPositionTests: OrbeTestCase {
     XCTAssertNotEqual(stack.place, place, "今の画面から届いた位置は受け取る")
   }
 
+  /// 幅が変わって上の折り返しが増えても、読んでいる語は上端に留まる。
+  func testANarrowerWindowKeepsTheWordBeingRead() throws {
+    let hosted = try hostRendered()
+    let view = hosted.view
+    try hosted.show(try caseFile("a.md", Self.document()))
+    try hosted.scroll(to: "語0140")
+    let width = try XCTUnwrap(view.run("return innerWidth") as? Double)
+
+    hosted.window.setContentSize(NSSize(width: 600, height: 400))
+    hosted.window.contentView?.layoutSubtreeIfNeeded()
+    try view.wait(until: "return innerWidth < \(width)", "前提: 面が狭くなる")
+    let limit = Self.tolerance * (try view.lineHeight())
+    var top = Double.infinity
+    let isKept = try waitUntil(10) {
+      top = try XCTUnwrap(view.top(of: "語0140"))
+      return abs(top) <= limit
+    }
+    XCTAssertTrue(isKept, "語0140 は上端から \(top) px")
+  }
+
   // MARK: - 行の印が無い HTML
+
+  /// 閉じた折りたたみを並べた文書。
+  private static let questions =
+    "# 見出し\n\n"
+    + (1...60).map { number in
+      let answer = (1...12).map { "\n続き \($0)" }.joined()
+      return String(
+        format: "<details><summary>問%04d</summary>\n\n答%04d%@\n\n</details>\n", number, number,
+        answer)
+    }.joined(separator: "\n")
 
   func testADocumentOfHTMLAloneOpensAtTheTop() throws {
     let paragraphs = (1...60).map { String(format: "<p>語%04d</p>", $0) }
     let hosted = try hostRendered()
     try hosted.show(try caseFile("a.md", paragraphs.joined(separator: "\n\n") + "\n"))
-    XCTAssertGreaterThanOrEqual(try XCTUnwrap(hosted.view.top(of: "語0001")), 0)
+    XCTAssertEqual(try hosted.view.run("return document.scrollingElement.scrollTop") as? Double, 0)
   }
 
   /// 閉じた折りたたみが並ぶ所を読んでいる間に、下の折りたたみを開いて上に書き足されても、読んでいる見出しは動かない。コード
   /// 表示では、その見出しが上端の近くに出る（HTML の中の位置は長さの割合で求めるので、数行ずれる）。
   func testAQuestionAmongClosedDetailsStaysInPlace() throws {
-    let questions = (1...60).map {
-      String(
-        format: "<details><summary>問%04d</summary>\n\n答%04d\n\n</details>\n", $0, $0)
-    }
     let hosted = try hostRendered()
     let view = hosted.view
-    let document = try hosted.show(
-      try caseFile("a.md", "# 見出し\n\n" + questions.joined(separator: "\n")))
+    let document = try hosted.show(try caseFile("a.md", Self.questions))
     try hosted.scroll(to: "問0020")
     let before = try XCTUnwrap(view.top(of: "問0020"))
 

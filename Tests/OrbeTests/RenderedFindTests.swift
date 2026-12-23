@@ -194,18 +194,18 @@ final class RenderedFindTests: OrbeTestCase {
     XCTAssertEqual(top / (try view.lineHeight()), 0, accuracy: 2, "整形表示へ戻しても画面は動かない")
   }
 
-  /// 選んだ字は、⌘⇧F と ⌘F の検索語になり、全角の空白を含んでいても見つかる。⌘⇧F を先に見るのは、⌘F で焦点が欄へ移ると、
-  /// 検索語の出どころが欄に替わるため。
+  /// 選んだ字は、⌘⇧F と ⌘F の検索語になる。空白は全角・半角・改行を区別しないので、元の本文で行が分かれている同じ字も見つかる。
+  /// ⌘⇧F を先に見るのは、⌘F で焦点が欄へ移ると、検索語の出どころが欄に替わるため。
   func testTheSelectedTextBecomesTheNeedle() throws {
     let hosted = try hostRendered()
     let pane = hosted.pane
-    try hosted.show(try caseFile("a.md", "前の **図1\u{3000}概要** の後ろ\n"))
+    try hosted.show(try caseFile("a.md", "前の **図1\u{3000}概要** の後ろ\n\n図1\n概要\n"))
 
     try select("図1\u{3000}概要", in: hosted)
     XCTAssertEqual(pane.projectSearchSeed(), "図1\u{3000}概要", "⌘⇧F の検索語になる")
     pane.showSearch()
     let field = try XCTUnwrap(pane.findField.model)
     XCTAssertEqual(field.needle, "図1\u{3000}概要", "⌘F の検索語になる")
-    wait(field, for: 1, of: 1, "選んだ字が見つかる")
+    wait(field, for: 1, of: 2, "選んだ字と、行の分かれた同じ字が見つかる")
   }
 }

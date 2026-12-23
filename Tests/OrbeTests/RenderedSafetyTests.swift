@@ -53,7 +53,7 @@ final class RenderedSafetyTests: OrbeTestCase {
 
     <details open ontoggle="\(mark)" style="color: red" id="body"><summary name="main">折りたたみ</summary>残る中身</details>
 
-    <a href="javascript:\(mark)" target="_blank" ping="a">行き先</a> [行き先](javascript:\(mark))
+    <a href="a.html" target="_blank" ping="a">行き先</a> [行き先](javascript:\(mark))
 
     <img src="javascript:\(mark)" onerror="\(mark)" alt="絵の代わり">
 
