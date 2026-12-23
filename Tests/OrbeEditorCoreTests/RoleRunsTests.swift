@@ -112,8 +112,8 @@ final class RoleRunsTests: XCTestCase {
     }
   }
 
-  /// 記録は結果を待っている版より後ろだけを持つ。捨てた版の結果は写せない。
-  func testTheLogKeepsEditsSinceTheOldestAwaitedVersion() {
+  /// 版を指して捨てると、その版より後ろの編集だけが残る。その版より古い版の結果は写せない。
+  func testTheLogKeepsEditsAfterTheDiscardedVersion() {
     var log = EditLog()
     for index in 0..<5 {
       _ = log.append(

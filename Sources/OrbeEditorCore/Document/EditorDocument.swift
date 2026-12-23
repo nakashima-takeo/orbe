@@ -318,7 +318,7 @@ public final class EditorDocument {
 
 extension EditorDocument: TextSurfaceDelegate {
   /// 面の編集の束を後ろから 1 つずつ当てる——束の範囲は束の前の座標なので、後ろから当てればどれもその直前の本文の座標のまま
-  /// 使える（座標の変換はここ 1 か所）。どの編集も、変わらない先頭と末尾を落とした最小の区間として写し・役割・構文・配り先へ
+  /// 使える（→ `EditSpan.applying`）。どの編集も、変わらない先頭と末尾を落とした最小の区間として写し・役割・構文・配り先へ
   /// 渡す（外部変更の差し替えでも、変わっていない字は役割を保ち、構文も差分で解析する）。版は編集 1 つで 1 進み、行の印・
   /// 行差分の依頼・配り先への知らせは束ごとに 1 回。
   public func surface(_ surface: any TextSurface, didChange edits: [TextEdit]) {

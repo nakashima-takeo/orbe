@@ -5,6 +5,8 @@ struct EditSpan: Equatable, Sendable {
   let start: TextPoint
   let oldEnd: TextPoint
   let newEnd: TextPoint
+  /// 行頭から行頭までの編集（行ごとの挿入・削除）か。終わりの行の中身を変えない。
+  let isRowwise: Bool
   /// 行をまたぐ編集で、始まりの行の中身を変えないか（→ `EditedRows`）。
   let keepsStartRow: Bool
   /// 行をまたぐ編集で、始まりの行が、編集の後の始まりの行に続くか。
@@ -22,8 +24,8 @@ struct EditSpan: Equatable, Sendable {
     head: Int = 0, tail: Int = 0
   ) {
     (self.start, self.oldEnd, self.newEnd) = (start, oldEnd, newEnd)
+    isRowwise = start.column == 0 && oldEnd.column == 0 && newEnd.column == 0
     self.keepsStartRow = keepsStartRow
-    let isRowwise = start.column == 0 && oldEnd.column == 0 && newEnd.column == 0
     let isShared = start.row == oldEnd.row || start.row == newEnd.row
     startRowStays = !isRowwise && (keepsStartRow || (head > 0 && !(isShared && tail > head)))
     endRowMoves = isRowwise || (tail > 0 && !(isShared && startRowStays))
@@ -72,7 +74,7 @@ extension EditSpan {
     }
     guard spans.contains(where: { $0.start.row != $0.oldEnd.row || $0.start.row != $0.newEnd.row })
     else { return zip(edits, spans).reversed() }
-    return zip(edits, resting(spans, edits, in: text)).reversed()
+    return zip(edits, withPlacements(spans, edits, in: text)).reversed()
   }
 
   /// 行 `first` から行 `last` までに掛かる編集の位置。残る字は数えない。
@@ -88,9 +90,9 @@ extension EditSpan {
       newEnd: TextPoint(row: first + breaks, column: breaks == 0 ? start.column + tail : tail))
   }
 
-  /// 位置 `spans` に、編集の前後で残る字の数を足す。同じ行の後ろに別の編集があれば、その編集を当てた後の行で数える（その編集が
-  /// 差し込んだ字は数えない）。
-  private static func resting(
+  /// 位置 `spans` に、編集の前と後ろに残る字の数と、始まりの行の中身を変えないかを足す。同じ行の後ろに別の編集があれば、どちらも
+  /// その編集を当てた後の行で決める（その編集が差し込んだ字は、残る字に数えない）。
+  private static func withPlacements(
     _ spans: [EditSpan], _ edits: [TextEdit], in text: TextRope
   ) -> [EditSpan] {
     var heads: [Int] = []
@@ -102,23 +104,22 @@ extension EditSpan {
     }
     var result = spans
     var tail = 0
+    // 同じ行の後ろにある編集を当てた本文。
+    var current = text
     for index in spans.indices.reversed() {
       let (span, end) = (spans[index], NSMaxRange(edits[index].range))
       if index + 1 < spans.count, spans[index + 1].start.row == span.oldEnd.row {
-        let next = spans[index + 1]
+        let (next, edit) = (spans[index + 1], edits[index + 1])
         if next.newEnd.row != next.start.row { tail = 0 }
-        tail += text.visibleLength(end..<edits[index + 1].range.location)
-        // 終わりの行の残りは後ろの編集で変わるので、始まりの行の中身が変わらないとは判定しない。
-        result[index] = EditSpan(
-          start: span.start, oldEnd: span.oldEnd, newEnd: span.newEnd, head: heads[index],
-          tail: tail)
+        tail += text.visibleLength(end..<edit.range.location)
+        current.replace(edit.range, with: edit.replacement)
       } else {
         tail = text.visibleLength(end..<text.lineEnd(span.oldEnd.row))
-        result[index] = EditSpan(
-          start: span.start, oldEnd: span.oldEnd, newEnd: span.newEnd,
-          keepsStartRow: text.keepsStartRow(edits[index], start: span.start, oldEnd: span.oldEnd),
-          head: heads[index], tail: tail)
       }
+      result[index] = EditSpan(
+        start: span.start, oldEnd: span.oldEnd, newEnd: span.newEnd,
+        keepsStartRow: current.keepsStartRow(edits[index], start: span.start, oldEnd: span.oldEnd),
+        head: heads[index], tail: tail)
     }
     return result
   }
