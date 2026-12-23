@@ -22,9 +22,16 @@ extension JobDefinitionTests {
       XCTAssertEqual(try places(waitingFor: ["a"]), [], field)
       XCTAssertEqual(try places(waitingFor: ["between"]), [], field)
     }
+    func after(_ condition: String) -> Fields {
+      Fixture.command("b", ["dependsOn": ["a"], "when": condition])
+    }
     try assertStepsRejected([
       (Fixture.command("b", ["when": "steps.b.status == 'failed'"]), ".when"),
       (Fixture.command("b", ["when": "steps.missing.status == 'failed'"]), ".when"),
+      // 式のどこに書いた参照も調べる。`a` だけを待っている。
+      (after("steps.a.exitCode == 0 && steps.h.status == 'failed'"), ".when"),
+      (after("!(steps.h.status == 'failed')"), ".when"),
+      (after("'failed' == steps.h.status"), ".when"),
       (Fixture.command("b", ["dependsOn": ["missing"]]), ".dependsOn"),
       (Fixture.harness("b", ["continueFrom": "h"]), ".continueFrom"),
       (Fixture.harness("b", ["dependsOn": ["a"], "continueFrom": "a"]), ".continueFrom"),
@@ -51,9 +58,11 @@ extension JobDefinitionTests {
     func places(_ kind: String, _ fields: Fields) throws -> [String] {
       try Fixture.places(Fixture.job(["triggers": [Fixture.trigger("t", kind, fields)]]))
     }
-    XCTAssertEqual(
-      try places("customEvent", ["event": "e", "when": "run.artifacts != null"]),
-      ["triggers[0].when"])
+    for condition in ["run.artifacts != null", "trigger.id == 'nigth'"] {
+      XCTAssertEqual(
+        try places("customEvent", ["event": "e", "when": condition]), ["triggers[0].when"],
+        condition)
+    }
     XCTAssertEqual(
       try places(
         "watchCommand",
@@ -64,6 +73,7 @@ extension JobDefinitionTests {
   func testComparisonsThatAlwaysFailOrNeverMatchAreRejected() throws {
     try assertConditionsRejected([
       "steps.a.status == 'success'", "steps.a.status in ['failed', 'success']",
+      "!('success' in [steps.a.status])", "(steps.a.status ?? 'none') != 'success'",
       "trigger.id == 'nigth'", "trigger.kind != 'timer'",
       "steps.a.exitCode == '0'", "params.count == 'v'", "params.config > 1",
       "params.count contains 1", "params.text", "params.text == 'v' && 1",
@@ -96,6 +106,7 @@ extension JobDefinitionTests {
     let possible: [(String, Fields)] = [
       (failed, ["on": "failed"]), (failed, ["join": "allSettled"]),
       (failed, ["join": "any", "dependsOn": ["a", "c"]]), ("\(failed) || params.force", [:]),
+      ("(steps.a.status ?? 'none') == 'none'", ["join": "any", "dependsOn": ["a", "c"]]),
       ("\(failed) || steps.a.status == 'succeeded'", [:]), ("!(\(failed))", [:]),
       ("steps.a.status in ['failed', 'succeeded']", [:]), ("steps.a.status != 'failed'", [:]),
     ]

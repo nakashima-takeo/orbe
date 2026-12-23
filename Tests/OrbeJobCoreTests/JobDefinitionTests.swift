@@ -139,7 +139,9 @@ final class JobDefinitionTests: XCTestCase {
               "command": "git", "args": ["rev-parse", "HEAD"], "intervalSeconds": 60,
               "timeoutSeconds": 10, "on": "outputChanged",
             ]),
-          Fixture.trigger("pushed", "customEvent", ["event": "git-pushed"]),
+          Fixture.trigger(
+            "pushed", "customEvent",
+            ["event": "git-pushed", "when": "trigger.payload.branch == 'main'"]),
           Fixture.trigger(
             "built", "jobCompleted", ["job": "build", "workspaceId": other, "on": "failed"]),
         ]
@@ -158,6 +160,9 @@ final class JobDefinitionTests: XCTestCase {
         job.events[1].source
     else { return XCTFail("\(job.events[1].source)") }
     XCTAssertEqual(job.events[2].source, .customEvent("git-pushed"))
+    let otherBranch = JobValues(
+      triggerKind: .customEvent, payload: .object(["branch": .string("fix")]))
+    XCTAssertEqual(try job.events[2].gate.when?.evaluate(otherBranch), false)
     XCTAssertEqual(
       job.events[3].source,
       .jobCompleted(job: "build", workspace: UUID(uuidString: other), on: .failed)
