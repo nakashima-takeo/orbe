@@ -1,8 +1,8 @@
 import AppKit
 import OrbeEditorCore
 
-/// ソース管理パネルの結線——行から一覧と個別を開く・区分の中身の差し替えに本体を追わせる・破棄の確認・左列のタブの切り替え・
-/// 列（変更の列・グラフの列）の ⌘↑（コミットのポップアップを開く）。
+/// ソース管理パネルの結線——行から一覧と個別を開く・行の右クリックのメニュー・区分の中身の差し替えに本体を追わせる・破棄の
+/// 確認・左列のタブの切り替え・列（変更の列・グラフの列）の ⌘↑（コミットのポップアップを開く）。
 extension EditorPaneView {
   static func scmList(_ scm: ScmPanel) -> RowList<ScmListSource> {
     RowList(source: ScmListSource(panel: scm), rowHeight: Theme.Layout.editorRow)
@@ -14,6 +14,7 @@ extension EditorPaneView {
       self?.changesDidApply(previous: previous, emptied: emptied)
     }
     scm.onDiscard = { [weak self] files in self?.confirmDiscard(files) }
+    scm.menu = { [weak self] id in self?.changesRowMenu(id) }
     scm.onListStateChange = { [weak self] in self?.reconcileWithLists() }
     scm.onSelectTab = { [weak self] tab in self?.selectScmTab(tab) }
     scm.onGraphDidRead = { [weak self] in self?.graphDidRead() }
@@ -25,6 +26,7 @@ extension EditorPaneView {
     scm.commitTree.onOpenFile = { [weak self] oid, file, opening in
       self?.openCommitFile(oid: oid, file: file, origin: .changes, opening: opening)
     }
+    scm.commitTree.menu = { [weak self] commit in self?.commitMenu(commit, origin: .changes) }
     scm.commitTree.onShowMore = { [weak self] in self?.scm.showMoreCommits() }
     scm.autoFetchEnabled = { [weak self] in self?.settings()[SettingKeys.scmAutoFetch] ?? false }
     commitPopup.language = { [weak self] in self?.localization.language ?? .systemDefault }

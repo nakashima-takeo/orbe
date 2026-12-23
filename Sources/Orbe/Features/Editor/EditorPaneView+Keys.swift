@@ -29,13 +29,11 @@ extension EditorPaneView {
 
   override var acceptsFirstResponder: Bool { true }
 
-  /// 焦点を明け渡した。一覧のための預かりはここで終わる。行内入力を預かっていたなら、行き先が決まった次のターンに、
-  /// 入力欄と同じ判定へ通す（戻った行の入力欄なら残り、面の外なら取り消し）。
+  /// 焦点を明け渡した。一覧のための預かりはここで終わる。行内入力を預かっていたなら、入力欄が失ったときと同じ判定へ
+  /// 通す（戻った行の入力欄なら残り、面の外なら取り消し）。
   override func resignFirstResponder() -> Bool {
     endListFocusHold()
-    if let generation = tree.newEntry?.generation {
-      DispatchQueue.main.async { [weak self] in self?.inlineInputLostFocus(generation: generation) }
-    }
+    if let generation = tree.input?.generation { inlineInputLostFocus(generation: generation) }
     return super.resignFirstResponder()
   }
 

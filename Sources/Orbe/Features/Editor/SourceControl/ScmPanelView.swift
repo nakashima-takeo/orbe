@@ -65,10 +65,12 @@ private struct ScmTabs: View {
   /// …（項目は開いた時点の姿で照らす）。
   private func moreMenu() -> NSMenu {
     let canNetwork = panel.commitState.canNetwork
-    return ScmMenu.make([
-      ScmMenu.Item(l10n.string(.editorScmPull), canNetwork, panel.pull),
-      ScmMenu.Item(l10n.string(.editorScmPush), canNetwork, panel.control.push),
-      ScmMenu.Item(l10n.string(.editorScmFetch), canNetwork, panel.control.fetch),
+    return ActionMenu.make([
+      [
+        ActionMenu.Item(l10n.string(.editorScmPull), canNetwork, panel.pull),
+        ActionMenu.Item(l10n.string(.editorScmPush), canNetwork, panel.control.push),
+        ActionMenu.Item(l10n.string(.editorScmFetch), canNetwork, panel.control.fetch),
+      ]
     ])
   }
 }
@@ -186,6 +188,16 @@ private struct ScmUnpushedCommitsFooter: View {
           let listHeight = CGFloat(visibleRows) * Theme.Layout.editorScmUnpushedRow
           ScrollView(.vertical) {
             rows(commits)
+              .onGeometryChange(for: CGFloat.self) {
+                $0.frame(in: .named(EditorSideRoot.space)).minY
+              } action: {
+                panel.unpushedRows.contentTop = $0
+              }
+          }
+          .onGeometryChange(for: CGRect.self) {
+            $0.frame(in: .named(EditorSideRoot.space))
+          } action: {
+            panel.unpushedRows.viewport = $0
           }
           .scrollBounceBehavior(.basedOnSize)
           .scrollIndicators(
@@ -203,7 +215,9 @@ private struct ScmUnpushedCommitsFooter: View {
   private func rows(_ commits: [GitUnpushedCommit]) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       ForEach(commits, id: \.oid) { commit in
-        ScmUnpushedCommitRow(commit: commit) {
+        ScmUnpushedCommitRow(
+          commit: commit, isMenuTarget: commit.oid == panel.unpushedMenuTarget
+        ) {
           panel.onSelectUnpushedCommit(commit.oid)
         }
       }
@@ -213,6 +227,8 @@ private struct ScmUnpushedCommitsFooter: View {
 
 private struct ScmUnpushedCommitRow: View {
   let commit: GitUnpushedCommit
+  /// 右クリックのメニューの対象か（枠を付ける）。
+  let isMenuTarget: Bool
   let action: () -> Void
   @State private var hovering = false
 
@@ -241,6 +257,15 @@ private struct ScmUnpushedCommitRow: View {
           hovering
             ? Color.theme.surfaceInk.opacity(Theme.Opacity.editorScmUnpushedRowHover) : .clear)
     )
+    .overlay {
+      if isMenuTarget {
+        RoundedRectangle(cornerRadius: Theme.Layout.editorScmUnpushedRowRadius)
+          .strokeBorder(
+            Color.theme.accentPrimary, lineWidth: Theme.Layout.editorMenuTargetStroke
+          )
+          .allowsHitTesting(false)
+      }
+    }
     .contentShape(Rectangle())
     .onHover { hovering = $0 }
     .onTapGesture(perform: action)

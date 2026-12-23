@@ -96,6 +96,17 @@ extension WindowController {
     select(.tab(tab), inWorkspaceAt: index, inEditor: true)
   }
 
+  /// エディターで見せているタブの端末の入力の行に、参照 `reference` を入れる。エディターを閉じて端末に焦点を移す。
+  /// 参照は貼り付けとして入れるので、実行はしない。端末のタブでなければ警告音を鳴らして何もしない。
+  func enterReference(_ reference: FileReference) {
+    guard let tab = editorShownTab, let terminal = tab.terminalBody else {
+      NSSound.beep()
+      return
+    }
+    select(.tab(tab))
+    terminal.surface.pasteText(reference.terminalInput(from: terminal.cwd))
+  }
+
   /// ⌘⇧F。選んでいるタブをエディターで見せ、Files の画面で左の列を検索パネルにして開き、入力欄に焦点を入れる。種は押した時点の焦点で
   /// 決めるので、エディターを開く前に取る。選んでいるタブが無ければ no-op。
   func findInProject() {

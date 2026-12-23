@@ -147,13 +147,16 @@ struct UntrustedLink {
   /// 元の文字列（block ではその理由——別ホスト・query 等——が見えるように）。
   func displayString(for decision: Decision) -> String {
     if case .confirm(let url) = decision, url.isFileURL { return Self.visualized(url.path) }
-    return Self.visualized(raw)
+    return visibleString
   }
+
+  /// 元の文字列。不可視文字は `\u{XXXX}` に可視化する。
+  var visibleString: String { Self.visualized(raw) }
 
   /// block の「リンクをコピー」が置く文字列。file はローカルのパス（ホスト名が変わった直後に自分の
   /// ファイルが別ホストと判定されたときの逃げ道）、それ以外は元の文字列。
   var copyString: String {
-    guard let url = URL(string: raw), url.isFileURL else { return Self.visualized(raw) }
+    guard let url = URL(string: raw), url.isFileURL else { return visibleString }
     return Self.visualized((Self.canonicalFileURL(url) ?? url.standardizedFileURL).path)
   }
 

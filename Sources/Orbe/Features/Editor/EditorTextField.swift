@@ -1,16 +1,21 @@
 import AppKit
 import SwiftUI
 
-/// エディターの 1 行の入力欄（AppKit の `NSTextField`）。ツリーの絞り込みの欄・検索の列の入力欄・上のバーのファイル内検索の
-/// 欄が使う。フォーカスの要求は、欄が窓に載った時点か、要求が来た時点に、欄が当てる——フォーカスが無ければ first responder に
-/// なり、在れば全選択する。フォーカスの出入り・字の変化（打鍵・貼り付け・取り消し・やり直し。変換中の字は確定するまで入れない）・
+/// エディターの 1 行の入力欄（AppKit の `NSTextField`）。ツリーの絞り込みの欄と行内入力・検索の列の入力欄・上のバーの
+/// ファイル内検索の欄が使う。フォーカスの要求は、欄が窓に載った時点か、要求が来た時点に、欄が当てる——フォーカスが無ければ
+/// first responder になり、在れば全選択する。フォーカスが入ったときは全選択するか、`initialSelection` を選ぶ。
+/// フォーカスの出入り・字の変化（打鍵・貼り付け・取り消し・やり直し。変換中の字は確定するまで入れない）・
 /// ↵・⇧↵・esc は閉包で使う側へ知らせる。⇥・⇧⇥ は何もしない。取り消しの履歴は欄ごとに持ち、中身を外から差し替えたら捨てる。
 /// 入力欄の枠（`EditorFieldFrame`）の中に置けば、枠を押したときにフォーカスを受ける。
 struct EditorTextField: NSViewRepresentable {
   let text: String
   let placeholder: String
+  /// 読み上げの名前（nil なら `placeholder`）。
+  var accessibilityName: String?
   let font: NSFont
   let placeholderColor: NSColor
+  /// フォーカスが入ったときの選択（nil なら全選択）。
+  var initialSelection: NSRange?
   /// フォーカスを入れる要求があるか。当てたら（断られても）`requestDidApply` を呼ぶ。
   var wantsFocus = false
   var requestDidApply: () -> Void = {}
@@ -35,7 +40,7 @@ struct EditorTextField: NSViewRepresentable {
     field.font = font
     field.placeholderAttributedString = NSAttributedString(
       string: placeholder, attributes: [.font: font, .foregroundColor: placeholderColor])
-    field.setAccessibilityLabel(placeholder)
+    field.setAccessibilityLabel(accessibilityName ?? placeholder)
     context.environment.editorFieldFocusTarget?.field = field
     if field.stringValue != text, (field.currentEditor() as? NSTextView)?.hasMarkedText() != true {
       // 差し替えは取り消しの履歴に積まず、古い履歴も捨てる——古い履歴の範囲は今の中身と食い違う。
@@ -96,7 +101,8 @@ struct EditorTextField: NSViewRepresentable {
   }
 
   final class Field: NSTextField, NSTextViewDelegate {
-    weak var coordinator: Coordinator?
+    /// 欄が持つ——SwiftUI は欄を窓から外す前に coordinator を手放すので、弱く持つと、外れて抜けたフォーカスを知らせられない。
+    var coordinator: Coordinator?
 
     init() {
       super.init(frame: .zero)
@@ -122,7 +128,9 @@ struct EditorTextField: NSViewRepresentable {
     override func becomeFirstResponder() -> Bool {
       let became = super.becomeFirstResponder()
       if became {
-        (currentEditor() as? NSTextView)?.insertionPointColor = Theme.Color.accentPrimary
+        let editor = currentEditor() as? NSTextView
+        editor?.insertionPointColor = Theme.Color.accentPrimary
+        if let selection = coordinator?.view?.initialSelection { editor?.selectedRange = selection }
         coordinator?.view?.onFocusChange(true)
       }
       return became

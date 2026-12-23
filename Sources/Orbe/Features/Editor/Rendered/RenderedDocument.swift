@@ -85,6 +85,9 @@ class RenderedDocument {
     view.giveBack(from: self)
   }
 
+  /// 文書の場所が替わった。
+  func documentDidMove() { view.documentDidMove(self) }
+
   /// 本文が変わった。
   func textDidChange() {
     guard isShown else { return }

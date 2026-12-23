@@ -10,6 +10,7 @@ extension EditorPaneView {
     projectSearch.onOpen = { [weak self] id, opening in self?.openProjectMatch(id, opening) }
     projectSearch.onGroundChange = { [weak self] in self?.pushFindGround() }
     projectSearch.onLeave = { [weak self] in self?.showExplorer() }
+    projectSearch.menu = { [weak self] row in self?.searchResultMenu(row) }
   }
 
   /// Files の左の列をエクスプローラーにする。一致の地とパネルにあった焦点の後始末は、左の列の中身が替わったときの 1 か所が
@@ -41,11 +42,8 @@ extension EditorPaneView {
     }
     if let document, responder === focusTarget {
       let selection = document.surface.selectedRange
-      guard selection.length > 0,
-        searchPlacedSelection?.isSelection(selection, in: document) != true
-      else { return nil }
-      let text = document.text.substring(selection)
-      return text.contains(where: \.isNewline) ? nil : text
+      guard searchPlacedSelection?.isSelection(selection, in: document) != true else { return nil }
+      return Self.singleLineText(of: selection, in: document)
     }
     if let rendered, responder === focusTarget {
       return rendered.selectedText.isEmpty ? nil : rendered.selectedText
@@ -71,13 +69,17 @@ extension EditorPaneView {
     sidebar.setOpen(true)
   }
 
+  /// 検索結果のまとまり `path` のファイル。
+  func searchResultURL(_ path: String) -> URL {
+    URL(fileURLWithPath: projectSearch.root, isDirectory: true).appendingPathComponent(path)
+  }
+
   /// 一致を `opening` の開き方で開く——文書をコード表示で開いて Files の画面で見せてから、一致を選択に置き、その行を中央へ（見えていても送る。
   /// VS Code と同じ）、横に隠れていれば寄せる。本文へ焦点を移す開き方でなければ焦点に触らない（クリックでは列が押下で
   /// 焦点を取っていて、遅れて走るキーの開きは、その間に人が移した焦点を奪わない）。
   func openProjectMatch(_ id: ProjectSearch.RowID, _ opening: ProjectSearch.Opening) {
     guard let group else { return }
-    let url = URL(fileURLWithPath: projectSearch.root, isDirectory: true)
-      .appendingPathComponent(id.path)
+    let url = searchResultURL(id.path)
     let document: EditorDocument
     do {
       document = try group.editor.open(url, as: opening.mode, form: .code)

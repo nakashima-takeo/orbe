@@ -101,6 +101,12 @@ final class RenderedView: NSView {
     removeFromSuperview()
   }
 
+  /// `document` の文書の場所が替わった。今の借り手でなければ何もしない。
+  func documentDidMove(_ document: RenderedDocument) {
+    guard client === document else { return }
+    images.documentDidMove(to: document.document.url)
+  }
+
   /// 借り手を `document` に替える（nil なら無くす）。
   private func turn(to document: RenderedDocument?) {
     client = document

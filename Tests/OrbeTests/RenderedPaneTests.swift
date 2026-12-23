@@ -60,7 +60,7 @@ final class RenderedPaneTests: OrbeTestCase {
     let field = try inputField(pane, in: window)
     field.insertText("new.md", replacementRange: NSRange(location: 0, length: 0))
     field.keyDown(with: .key("\r", []))
-    pumpMain(until: { pane.tree.newEntry == nil }, "Enter で入力が終わる")
+    pumpMain(until: { pane.tree.input == nil }, "Enter で入力が終わる")
     let document = try XCTUnwrap(pane.document)
     XCTAssertEqual(document.url.lastPathComponent, "new.md")
     XCTAssertTrue(window.firstResponder === document.surface.placeView, "すぐに書ける")
@@ -150,6 +150,32 @@ final class RenderedPaneTests: OrbeTestCase {
     try pngImage(side: 4).write(to: repo.url("changed.png"))
     try waitWidths("4,2,3", "変わった図が新しくなる")
     XCTAssertEqual(try view.run("return document.images[1].src") as? String, kept, "ほかの図は読み直さない")
+  }
+
+  /// git の管理外のフォルダの名前を変えて文書の属する根が替わった後も、図のファイルが変わるたびに新しい図が出る。
+  func testAnImageIsReloadedAfterTheRootOfItsDocumentIsRenamed() throws {
+    let former = TestScratch.caseDir.appendingPathComponent("former", isDirectory: true)
+    try FileManager.default.createDirectory(at: former, withIntermediateDirectories: false)
+    try pngImage(side: 2).write(to: former.appendingPathComponent("figure.png"))
+    let hosted = try hostRendered()
+    let document = try hosted.show(try caseFile("former/a.md", "![図](figure.png)\n"))
+    func waitWidth(_ width: Int, _ message: String) throws {
+      try hosted.view.wait(until: "return document.images[0]?.naturalWidth === \(width)", message)
+    }
+    try waitWidth(2, "前提: 図が出る")
+
+    let root = RenderedReference.root(of: document.url)
+    let (group, move) = (hosted.tab.group, PathMove(renaming: former.path, to: "renamed"))
+    let plan = try XCTUnwrap(group.plan(move))
+    try RootFiles.move(move)
+    group.apply(plan, of: move)
+    XCTAssertNotEqual(RenderedReference.root(of: document.url), root, "前提: 根が替わる")
+    // 前の根の監視も改名を 1 回だけ知らせ、図を読み直させる。その後の変化が届くことを見るため、2 回変える。
+    let figure = document.url.deletingLastPathComponent().appendingPathComponent("figure.png")
+    for side in [3, 4] {
+      try pngImage(side: side).write(to: figure)
+      try waitWidth(side, "変わった図が新しくなる（1 辺 \(side)）")
+    }
   }
 
   // MARK: - キーと焦点

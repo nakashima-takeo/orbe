@@ -26,6 +26,16 @@ struct OpenDocument {
   var document: EditorDocument { stack.document }
   var form: DocumentForm { rendered == nil ? .code : .rendered }
   var body: EditorBody { rendered.map(EditorBody.rendered) ?? .document(stack) }
+
+  /// 文書の場所が替わった後の項目。整形できる種類のままなら見せ方を保ち、そうでなければコード表示にする。
+  func moved(surfaces: EditorSurfaces) -> OpenDocument {
+    guard let rendered else { return self }
+    guard surfaces.format(of: document.url) != nil else {
+      return OpenDocument(stack, form: .code, surfaces: surfaces)
+    }
+    rendered.documentDidMove()
+    return self
+  }
 }
 
 extension EditorSession {

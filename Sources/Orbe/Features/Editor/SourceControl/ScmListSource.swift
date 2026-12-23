@@ -67,4 +67,9 @@ final class ScmListSource: RowListSource {
   func select(_ row: Int, in layout: ScmLayout) {
     if let id = layout.id(at: row) { panel.select(id) }
   }
+
+  func menu(for row: Int, in layout: ScmLayout) -> RowListMenu<ScmLayout>? {
+    guard let id = layout.id(at: row) else { return nil }
+    return panel.menu(id).map { RowListMenu(menu: $0) { $0.index[id] } }
+  }
 }

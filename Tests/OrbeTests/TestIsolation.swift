@@ -93,6 +93,9 @@ enum TestIsolation {
   /// stateDir 自体をこの長さで抑える（超える環境では無言で制御 API が無効化するので落とす）。
   static let maxRootPathBytes = 90
 
+  /// このテストの間に Finder で見せるよう頼まれた項目。
+  private(set) nonisolated(unsafe) static var revealedInFinder: [URL] = []
+
   /// `XDG_CONFIG_HOME` の向き先。
   static var xdgConfigHome: URL {
     stateDir.appendingPathComponent("xdg-config", isDirectory: true)
@@ -235,7 +238,7 @@ enum TestIsolation {
   /// テスト 1 件の作業ディレクトリ（`TestScratch.caseDir`）の下へ、隔離の seam を向け直す。
   ///
   /// 値の素性（永続ファイル・Home のフォルダ・同梱リソース根・プラグイン実体化先・ghostty user 層・通知音の再生層・
-  /// 端末のクリップボード・ゴミ箱）に関わらず **毎テスト無条件に張り直す**。テストが自分で書き換えても
+  /// 端末のクリップボード・ゴミ箱・既定のブラウザ・Finder での表示）に関わらず **毎テスト無条件に張り直す**。テストが自分で書き換えても
   /// 次のテストへ漏れず、戻し忘れが起きえない——申告制を残さないため。`CompletionLearning` だけは `shared` が in-memory へ
   /// 焼き付ける都合で per-test にできず、`installOnce` の固定のままにする。
   ///
@@ -278,8 +281,8 @@ enum TestIsolation {
     // 書いたファイルが次のテストへ残る。他の永続と同じく caseDir の下へ張り直す。
     CustomSoundStore.directoryURLOverride = dir.appendingPathComponent("sounds", isDirectory: true)
 
-    // 未追跡の破棄の行き先。既定は利用者の実ゴミ箱で、落ちたテストは移したファイルを戻せない。
-    GitRepo.trashDirectoryOverride = dir.appendingPathComponent("trash", isDirectory: true)
+    // ゴミ箱の行き先（未追跡の破棄と、ツリーの「ゴミ箱に入れる」）。既定は利用者の実ゴミ箱で、落ちたテストは移したファイルを戻せない。
+    Trash.directoryOverride = dir.appendingPathComponent("trash", isDirectory: true)
 
     // Home のフォルダ。既定は `ORBE_STATE_DIR` 直下＝テスト間で共有される根なので、
     // 一度作ると以降のテストで「あれば触らない」が効いてしまう。caseDir の下へ張り直す。
@@ -330,6 +333,11 @@ enum TestIsolation {
     // ことは `ScreenIsolation` が検出しないので、どのテストも落ちない）。開くよう頼まれたファイルの記録だけにする。
     openedInBrowser = []
     DefaultBrowser.current = { file, _ in openedInBrowser.append(file) }
+
+    // Finder での表示。既定は本物の Finder を前面に出し、開発者が使っているアプリからフォーカスを奪う（ほかのアプリが
+    // 前面に出ることは `ScreenIsolation` が検出しないので、どのテストも落ちない）。見せるよう頼まれた項目の記録だけにする。
+    revealedInFinder = []
+    FinderReveal.current = { revealedInFinder.append($0) }
   }
 
   /// テスト 1 件の終わり（`tearDown` の後）。

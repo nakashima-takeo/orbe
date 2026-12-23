@@ -13,7 +13,7 @@ final class ProjectSearchResultsTests: XCTestCase {
   private func match(line: Int, column: Int, length: Int = 1) -> SearchMatch {
     SearchMatch(
       line: line, column: NSRange(location: column, length: length),
-      preview: SearchPreview(before: "", match: "", after: ""))
+      preview: SearchPreview(before: "", match: "", after: ""), lineText: "")
   }
 
   private func disk(_ path: String, _ count: Int) -> SearchFileMatches {
@@ -59,6 +59,20 @@ final class ProjectSearchResultsTests: XCTestCase {
     together.set(sorted: batch)
     XCTAssertEqual(together, oneByOne)
     XCTAssertEqual(together.files.map(\.path), ["a", "b", "e", "f", "g"])
+  }
+
+  /// ファイルが移れば、まとまりは一致を保って新しいパスの位置へ移り、そのパスに在ったまとまりを置き換える。除くパスへ移った
+  /// まとまりは消える。
+  func testMovedFilesTakeThePlaceOfTheirNewPath() {
+    var results = ProjectSearchResults()
+    for file in [disk("a/x", 2), disk("a/y", 1), disk("c/z", 1), disk("m/x", 3)] {
+      results.set(file)
+    }
+    results.move(
+      to: { $0.hasPrefix("a/") ? "m/" + $0.dropFirst(2) : nil }, unless: { $0 == "m/y" })
+    XCTAssertEqual(results.files.map(\.path), ["c/z", "m/x"])
+    XCTAssertEqual(results["m/x"]?.count, 2)
+    XCTAssertEqual(results.total, 3)
   }
 
   /// 総数は上限で止まり、はみ出したまとまりは一致も文書の区間も削る。ちょうど上限でも打ち切りとして見せる。
@@ -134,7 +148,8 @@ final class ProjectSearchResultsTests: XCTestCase {
       SearchMatch(
         line: line, column: NSRange(location: column, length: text.utf16.count),
         preview: SearchPreview(
-          line: text as NSString, match: NSRange(location: 0, length: text.utf16.count)))
+          line: text as NSString, match: NSRange(location: 0, length: text.utf16.count)),
+        lineText: text)
     }
     let long = String(repeating: "n", count: 300)
     var results = ProjectSearchResults()

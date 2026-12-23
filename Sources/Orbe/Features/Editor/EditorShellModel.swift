@@ -103,6 +103,11 @@ final class EditorShellModel {
   @ObservationIgnored var performFileAction: (FileAction) -> Void = { _ in }
   /// 今の項目のボタンの枠（バーの座標）が変わった。pane の幾何の入力で、写しには書かない。
   @ObservationIgnored var itemButtonFrameDidChange: (CGRect) -> Void = { _ in }
+  /// 画面の札の枠（バーの座標）が変わった。札が消えたか、幅が足りず行から落ちたら nil。pane の右クリックの当たりの入力で、
+  /// 写しには書かない。
+  @ObservationIgnored var barChipFrameDidChange: (EditorScreen, CGRect?) -> Void = { _, _ in }
+  /// エクスプローラーの行の並びの位置が変わった（変わった値を書き込む）。pane の右クリックの当たりの入力で、写しには書かない。
+  @ObservationIgnored var updateExplorerLayout: ((inout ExplorerLayout) -> Void) -> Void = { _ in }
   /// 右端の主な操作のボタン（印）の枠（バーの座標）が変わった。ボタンが消えたら nil。pane の外の押下の判定の入力で、写しには
   /// 書かない。
   @ObservationIgnored var actionButtonFrameDidChange: (UUID, CGRect?) -> Void = { _, _ in }

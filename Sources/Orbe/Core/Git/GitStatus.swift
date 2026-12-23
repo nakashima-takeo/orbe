@@ -146,11 +146,31 @@ struct GitStatus: Equatable {
   let branch: Branch?
   /// index と HEAD が違うパス（rename は元パスも）の index の版。XY が同じまま index の中身が変わったことも、値の違いになる。
   let stagedVersions: [String: IndexVersion]
+  private let spelling: GitPathSpelling
+  /// `entries` の綴りを、大文字と小文字を区別しない鍵で引く表（→ `GitPathSpelling.folded`）。
+  private let folded: [String: String]
 
-  /// 完全一致のエントリがあれば、競合なら conflicted、そうでなければ `unstaged ?? staged` の印（`Badge.init`）。無ければ
-  /// 未追跡ディレクトリの中なら untracked。
+  init(
+    entries: [String: Entry], untrackedDirectories: [String], branch: Branch?,
+    stagedVersions: [String: IndexVersion], spelling: GitPathSpelling = .exact
+  ) {
+    self.entries = entries
+    self.untrackedDirectories = untrackedDirectories
+    self.branch = branch
+    self.stagedVersions = stagedVersions
+    self.spelling = spelling
+    folded = spelling.folded(entries.keys)
+  }
+
+  /// ディスクの綴り `relativePath` のファイルの、`entries` が持つ git の綴り。変化が無ければ nil。
+  func gitPath(of relativePath: String) -> String? {
+    spelling.gitPath(of: relativePath, in: entries, folded: folded)
+  }
+
+  /// ディスクの綴り `relativePath` のファイルの印。エントリがあれば（→ `gitPath(of:)`）、競合なら conflicted、そうでなければ
+  /// `unstaged ?? staged` の印（`Badge.init`）。無ければ、未追跡ディレクトリの中なら untracked。
   func badge(of relativePath: String) -> Badge? {
-    if let entry = entries[relativePath] {
+    if let path = gitPath(of: relativePath), let entry = entries[path] {
       if entry.isConflicted { return .conflicted }
       return (entry.unstaged ?? entry.staged).map(Badge.init)
     }
@@ -162,7 +182,7 @@ struct GitStatus: Equatable {
 
   /// NUL 区切りの porcelain v2。`1`（通常）・`2`（rename・copy。次のトークンが元パス）・`u`（競合）・
   /// `?`（未追跡）・`# branch.*`（ブランチのヘッダ）を読み、`!`（ignored）・他のヘッダ・不正なトークンは捨てる。
-  static func parse(_ data: Data) -> GitStatus {
+  static func parse(_ data: Data, spelling: GitPathSpelling = .exact) -> GitStatus {
     var entries: [String: Entry] = [:]
     var versions: [String: IndexVersion] = [:]
     var directories: [String] = []
@@ -201,7 +221,7 @@ struct GitStatus: Equatable {
     }
     return GitStatus(
       entries: entries, untrackedDirectories: directories, branch: headers.branch,
-      stagedVersions: versions)
+      stagedVersions: versions, spelling: spelling)
   }
 
   /// トークンを行（`2` の行は元パスのトークンと組）に分ける。行の種類は UTF-8 として読む前のバイトで決める——UTF-8 で

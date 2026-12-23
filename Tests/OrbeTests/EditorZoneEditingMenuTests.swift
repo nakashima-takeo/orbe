@@ -60,10 +60,10 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     return try send(item, scene, file: file, line: line)
   }
 
-  /// 右クリックのメニュー（点 `point` は絵の差し込みの中の座標、nil なら本文の行 0）を出し、セレクタが `action` の
-  /// 項目を選ぶ。項目が有効だったかを返す（項目が無ければ nil）。
+  /// 右クリックのメニュー（点 `point` は絵の差し込みの中の座標、nil なら本文の行 0）を出し、文言が `title` の項目を選ぶ。
+  /// 項目が有効だったかを返す（項目が無ければ nil）。
   private func contextMenu(
-    at point: CGPoint?, choose action: Selector, _ scene: Scene,
+    at point: CGPoint?, choose title: L10nKey, _ scene: Scene,
     file: StaticString = #filePath, line: UInt = #line
   ) throws -> Bool? {
     let surface = scene.surface
@@ -76,9 +76,16 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
         modifierFlags: [], timestamp: 0, windowNumber: scene.window.windowNumber, context: nil,
         eventNumber: 0, clickCount: 1, pressure: 1), file: file, line: line)
     let menu = try XCTUnwrap(surface.placed.view.menu(for: event), file: file, line: line)
-    guard let item = menu.items.first(where: { $0.action == action }) else { return nil }
-    XCTAssertNil(item.target, "右クリックの項目も first responder の連鎖へ配る", file: file, line: line)
-    return try send(item, scene, file: file, line: line)
+    let language = scene.tab.group.view.editor.localization.language
+    guard let item = menu.items.first(where: { $0.title == L10n.string(title, language) }) else {
+      return nil
+    }
+    guard let target = item.target else {
+      return try send(item, scene, file: file, line: line)
+    }
+    guard item.isEnabled else { return false }
+    _ = target.perform(try XCTUnwrap(item.action, file: file, line: line))
+    return true
   }
 
   private func send(
@@ -142,7 +149,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     let frame = try hits(scene).fields[0].frame
     XCTAssertEqual(
       try contextMenu(
-        at: CGPoint(x: frame.maxX - 4, y: frame.midY), choose: #selector(NSText.paste(_:)), scene),
+        at: CGPoint(x: frame.maxX - 4, y: frame.midY), choose: .menuPaste, scene),
       true)
     XCTAssertEqual(field.string, reply + reply, "右クリックのペーストは入力欄の末尾に貼る")
     XCTAssertEqual(scene.surface.primary, .field("reply"))
@@ -156,7 +163,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     let body = try XCTUnwrap(try hits(scene).lines(of: "body-0").first)
     let at = CGPoint(x: body.origin.x + 20, y: body.origin.y - 4)
     XCTAssertEqual(
-      try contextMenu(at: at, choose: #selector(NSText.paste(_:)), scene), nil,
+      try contextMenu(at: at, choose: .menuPaste, scene), nil,
       "絵の差し込みの文のメニューにペーストは無い")
     XCTAssertEqual(scene.surface.primary, .zoneText)
     XCTAssertTrue(try press("a", .command, scene))
@@ -165,7 +172,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     XCTAssertTrue(copied.hasPrefix("tail だけ見ると"), "⌘A ⌘C はコメントの本文全体を写す: \(copied)")
     XCTAssertTrue(copied.contains("merges(event)"))
     scene.surface.placed.view.pasteboard.clearContents()
-    XCTAssertEqual(try contextMenu(at: at, choose: #selector(NSText.copy(_:)), scene), true)
+    XCTAssertEqual(try contextMenu(at: at, choose: .menuCopy, scene), true)
     XCTAssertEqual(clipboard(scene), copied, "右クリックのコピーは選んだ文を写す")
     let reply = scene.thread.field.string
     XCTAssertFalse(try press("x", .command, scene))
@@ -175,7 +182,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     XCTAssertEqual(scene.thread.field.string, reply, "入力欄も変わらない")
   }
 
-  /// 本文が主なら、同じキーと右クリックの貼り付けは本文に効く（入力欄は変わらない）。
+  /// 本文が主なら、同じキーと右クリックのカット・コピー・ペーストは本文に効く（入力欄は変わらない）。
   func testEditingKeysAndTheContextMenuWorkInTheBody() throws {
     let scene = try scene()
     let reply = scene.thread.field.string
@@ -191,8 +198,15 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     XCTAssertEqual(documentText(scene), "")
     XCTAssertTrue(try press("z", [.command, .shift], scene))
     XCTAssertEqual(documentText(scene), Self.source)
-    XCTAssertEqual(try contextMenu(at: nil, choose: #selector(NSText.paste(_:)), scene), true)
+    XCTAssertEqual(try contextMenu(at: nil, choose: .menuPaste, scene), true)
     XCTAssertEqual(documentText(scene).count, Self.source.count * 2, "右クリックのペーストは本文に貼る")
+    let pasted = documentText(scene)
+    XCTAssertTrue(try press("a", .command, scene))
+    XCTAssertEqual(try contextMenu(at: nil, choose: .menuCopy, scene), true)
+    XCTAssertEqual(clipboard(scene), pasted, "右クリックのコピーは本文の選択を写す")
+    XCTAssertEqual(documentText(scene), pasted, "コピーは本文を変えない")
+    XCTAssertEqual(try contextMenu(at: nil, choose: .menuCut, scene), true)
+    XCTAssertEqual(documentText(scene), "", "右クリックのカットは本文の選択を切り取る")
     XCTAssertEqual(scene.thread.field.string, reply, "入力欄は変わらない")
   }
 }

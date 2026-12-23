@@ -22,12 +22,8 @@ extension EditorPaneView: RenderedDocumentHost {
   }
 
   func renderedContextMenu() -> NSMenu {
-    let menu = NSMenu()
-    guard rendered?.isSelectable == true else { return menu }
-    menu.addItem(
-      withTitle: L10n.string(.menuCopy, localization.language), action: #selector(NSText.copy(_:)),
-      keyEquivalent: "")
-    return menu
+    guard rendered?.isSelectable == true else { return NSMenu() }
+    return standardMenu([(.menuCopy, #selector(NSText.copy(_:)))])
   }
 
   func renderedViewDidFail(_ rendered: RenderedDocument) {

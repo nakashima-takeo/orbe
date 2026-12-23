@@ -99,6 +99,6 @@ struct PrCommentCanvas {
       picture: ZonePicture(
         height: outer.maxY + Theme.Layout.editorPrThreadBottom,
         layers: [(.zero, ZoneLayer(elements: ground))] + layers),
-      links: links)
+      box: outer.minX..<outer.maxX, links: links)
   }
 }

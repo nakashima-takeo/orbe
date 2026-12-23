@@ -135,8 +135,8 @@ final class EditorItemListRowView: ListRowView {
 
   // MARK: - 描画
 
-  override func drawSelection(_ color: CGColor, in context: CGContext) {
-    fill(bounds, radius: Theme.Layout.editorItemListRowRadius, color, in: context)
+  override var ground: (rect: NSRect, radius: CGFloat) {
+    (bounds, Theme.Layout.editorItemListRowRadius)
   }
 
   override func drawContent(_ colors: RowColors, in context: CGContext) {

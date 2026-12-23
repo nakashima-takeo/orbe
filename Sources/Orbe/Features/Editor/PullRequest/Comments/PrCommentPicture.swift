@@ -42,10 +42,11 @@ enum PrCommentPicture {
     let isGone: Bool
   }
 
-  /// 組んだ絵と、その絵のリンクの行き先（コメントの id → 本文の層の中の通し番号 → URL）と、開いたスレッドのコメントごとの
-  /// 縦の範囲（コメントの id → 絵の座標の上端〜下端）。
+  /// 組んだ絵と、箱の横の範囲と、その絵のリンクの行き先（コメントの id → 本文の層の中の通し番号 → URL）と、開いた
+  /// スレッドのコメントごとの縦の範囲（コメントの id → 絵の座標の上端〜下端）。
   struct Composed {
     let picture: ZonePicture
+    let box: Range<CGFloat>
     let links: [String: [Int: URL]]
     var comments: [String: Range<CGFloat>] = [:]
   }
