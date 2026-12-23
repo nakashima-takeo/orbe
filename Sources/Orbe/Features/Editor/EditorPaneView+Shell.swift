@@ -169,13 +169,14 @@ extension EditorPaneView {
     revealOpened(document, lines: lines, heading: heading)
   }
 
-  /// 開いた文書のツリーの行を選択し、行指定があれば配置を確定させて該当行（範囲なら選択）を中央へ、見出し `heading` の指定が
-  /// あれば整形表示のその見出しへ送り、焦点を面へ移す。
+  /// 開いた文書のツリーの行を選択し、行指定があればコード表示に替え、配置を確定させて該当行（範囲なら選択）を中央へ送り、
+  /// 見出し `heading` の指定があれば整形表示のその見出しへ送り、焦点を面へ移す。
   func revealOpened(
     _ document: EditorDocument, lines: UntrustedLink.LineTarget?, heading: String? = nil
   ) {
     tree.reveal(document.url)
     if let lines {
+      group?.editor.setForm(.code, of: document.url)
       layoutSubtreeIfNeeded()
       let range = Self.selectionRange(for: lines, in: document.text)
       document.surface.selectedRange = range

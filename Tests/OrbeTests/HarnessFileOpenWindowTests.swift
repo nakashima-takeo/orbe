@@ -7,7 +7,8 @@ import XCTest
 
 /// ログからファイルを開く操作を、実 `WindowController` の面の切り替え・行の選択・シートで守る。
 ///
-/// 壊れると何が起きるか。開けないファイルで会話の画面が失われる。作業場所の外のファイルが確認なしで開く。
+/// 壊れると何が起きるか。開けないファイルで会話の画面が失われる。作業場所の外のファイルが確認なしで開く。行を指した
+/// Markdown へのリンクを押しても、指した行が見えない。
 @MainActor
 final class HarnessFileOpenWindowTests: OrbeTestCase {
   private struct Fixture {
@@ -98,6 +99,77 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     fx.open("a.swift", .lines(.line(3)))
     XCTAssertEqual(
       document.surface.selectedRange, NSRange(location: document.text.lineStart(2), length: 0))
+  }
+
+  private static let markdownLines = (1...200).map { "- 項目 \($0)" }
+
+  /// 今の文書がコード表示で、行 `line`（1 起算）を選び、中央に見せていることを確かめる。
+  private func assertCodeForm(
+    of name: String, at line: Int, _ fx: Fixture,
+    file: StaticString = #filePath, sourceLine: UInt = #line
+  ) throws {
+    let editor = fx.tab.group.editor
+    let document = try XCTUnwrap(editor.activeDocument, file: file, line: sourceLine)
+    XCTAssertEqual(document.url.lastPathComponent, name, file: file, line: sourceLine)
+    XCTAssertEqual(editor.form(of: document.url), .code, name, file: file, line: sourceLine)
+    XCTAssertEqual(
+      document.surface.selectedRange,
+      NSRange(location: document.text.lineStart(line - 1), length: 0), name,
+      file: file, line: sourceLine)
+    let visible = document.surface.viewport.lines
+    let middle =
+      (try XCTUnwrap(visible.first).lowerBound + XCTUnwrap(visible.last).upperBound) / 2
+    XCTAssertEqual(
+      Double(middle), Double(line - 1), accuracy: 2, "\(name) の該当行が中央にある",
+      file: file, line: sourceLine)
+    XCTAssertTrue(
+      fx.window.firstResponder === document.surface.placeView, name, file: file, line: sourceLine)
+  }
+
+  /// 行が決まる Markdown は、整形表示ではなくコード表示で開いて、その行を見せる。
+  func testMarkdownWithLineOpensInCodeFormAtLine() throws {
+    try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
+    try bundleRenderedPage()
+    let fx = try makeFixture()
+    let text = Self.markdownLines.joined(separator: "\n") + "\n"
+    try write(text, "lines.md", in: fx.cwd)
+    try write(text, "diff.md", in: fx.cwd)
+
+    fx.open("lines.md", .lines(.line(120)))
+    flush(fx.window)
+    try assertCodeForm(of: "lines.md", at: 120, fx)
+
+    let fragment = Self.markdownLines[118..<123].joined(separator: "\n")
+    fx.open("diff.md", .diffLine(number: 2, newText: fragment))
+    flush(fx.window)
+    try assertCodeForm(of: "diff.md", at: 120, fx)
+  }
+
+  /// 行が決まらない Markdown は整形表示で開く。整形表示で読んでいる文書も、行を指定して開けばコード表示に替わり、
+  /// 読んでいた所ではなくその行を見せる。
+  func testRenderedMarkdownSwitchesToCodeFormOnlyWhenLineIsKnown() throws {
+    try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
+    try bundleRenderedPage()
+    let fx = try makeFixture()
+    try write(Self.markdownLines.joined(separator: "\n") + "\n", "a.md", in: fx.cwd)
+    let editor = fx.tab.group.editor
+
+    fx.open("a.md")
+    let document = try XCTUnwrap(editor.activeDocument)
+    XCTAssertEqual(editor.form(of: document.url), .rendered)
+    fx.open("a.md", .diffLine(number: 1, newText: "消えた行"))
+    XCTAssertEqual(editor.form(of: document.url), .rendered, "行が決まらなければ見せ方を変えない")
+
+    let rendered = try XCTUnwrap(fx.controller.editorSurfaces.rendered)
+    rendered.waitShown(in: fx.tab.group.view.editor)
+    let stack = editor.documentStack(of: document)
+    let start = stack.place
+    try rendered.run("document.scrollingElement.scrollTop = 600")
+    pumpMain(until: { stack.place != start }, "読んでいる所が届く")
+
+    fx.open("a.md", .lines(.line(150)))
+    flush(fx.window)
+    try assertCodeForm(of: "a.md", at: 150, fx)
   }
 
   func testUnopenableFilesKeepConversation() throws {
