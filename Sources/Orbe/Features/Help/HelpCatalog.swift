@@ -34,6 +34,9 @@ enum HelpCatalog {
         Row(key: "⌘H", label: .helpShortcutHelp, action: .toggleHelp, combo: ["cmd", "h"]),
         Row(key: "⌘,", label: .helpShortcutSettings, action: .showSettings, combo: ["cmd", ","]),
         Row(
+          key: "⌘⇧P", label: .helpShortcutToggleWindowPin, action: .toggleWindowPin,
+          combo: ["cmd", "shift", "p"]),
+        Row(
           key: "⌘E", label: .helpShortcutToggleEditorFace, action: .toggleEditorFace,
           combo: ["cmd", "e"]),
         // ⌥ だけの長押し。⌘⌘ と同じく画面に書けないジェスチャなので、ここに載せる。combo は ⌥ 単独（修飾のみの combo は

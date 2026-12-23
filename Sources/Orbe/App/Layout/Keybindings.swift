@@ -27,6 +27,7 @@ enum ChromeAction {
   case saveDocument  // エディター焦点の文書を保存
   case toggleEditorSidebar  // エディターの左の列（ツリー）を開く・閉じる
   case toggleEditorItemList  // エディターの上のバーの今の項目の一覧を開く・閉じる
+  case toggleWindowPin  // 主窓を最前面に固定する・固定を解く
 }
 
 /// 面（surface・エディター pane）から届く、ウィンドウレベルの chrome 操作（タブ・workspace）。
@@ -46,6 +47,7 @@ enum WindowCommand {
   case toggleHelp
   case toggleEditorFace
   case findInProject
+  case toggleWindowPin
 }
 
 /// ハーネスタブ面（Z=0）に焦点がある間の `ChromeAction` 振り分け分類。
@@ -74,6 +76,7 @@ extension ChromeAction {
     case .toggleHelp: return .window(.toggleHelp)
     case .toggleEditorFace: return .window(.toggleEditorFace)
     case .findInProject: return .window(.findInProject)
+    case .toggleWindowPin: return .window(.toggleWindowPin)
     case .increaseFontSize, .decreaseFontSize, .resetFontSize, .saveDocument,
       .toggleEditorSidebar, .toggleEditorItemList, .find:
       return .block
@@ -101,6 +104,7 @@ extension ChromeAction {
     case .toggleHelp: return .toggleHelp
     case .toggleEditorFace: return .toggleEditorFace
     case .findInProject: return .findInProject
+    case .toggleWindowPin: return .toggleWindowPin
     case .increaseFontSize, .decreaseFontSize, .resetFontSize, .find,
       .scrollToTop, .scrollToBottom, .saveDocument, .toggleEditorSidebar, .toggleEditorItemList:
       return nil
@@ -121,7 +125,7 @@ extension ChromeAction {
     switch self {
     case .closeTab, .showClosedAgentsPalette, .nextTab, .prevTab, .switchWorkspace,
       .launchDefaultAgent, .showAgentPalette, .showWorktreePalette, .newTab, .openEditor,
-      .rename, .showSettings, .toggleHelp, .toggleEditorFace, .findInProject:
+      .rename, .showSettings, .toggleHelp, .toggleEditorFace, .findInProject, .toggleWindowPin:
       return .window
     case .increaseFontSize, .decreaseFontSize, .resetFontSize:
       return .terminal
@@ -141,7 +145,7 @@ extension WindowCommand {
     switch self {
     case .showClosedAgentsPalette, .switchWorkspace,
       .launchDefaultAgent, .showAgentPalette, .showWorktreePalette, .newTab, .openEditor,
-      .showSettings, .toggleHelp, .toggleEditorFace:
+      .showSettings, .toggleHelp, .toggleEditorFace, .toggleWindowPin:
       return true
     case .nextTab, .prevTab, .renameTab, .closeTab, .findInProject:
       return false
@@ -181,6 +185,7 @@ enum Keybindings {
     case "s": return .saveDocument  // Cmd+S
     case "b": return .toggleEditorSidebar  // Cmd+B
     case "p": return .toggleEditorItemList  // Cmd+P
+    case "P": return .toggleWindowPin  // Cmd+Shift+P
     case "w": return .closeTab  // Cmd+W
     case "t": return .newTab  // Cmd+T
     case "T": return .showClosedAgentsPalette  // Cmd+Shift+T
