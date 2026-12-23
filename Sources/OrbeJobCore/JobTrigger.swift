@@ -197,7 +197,8 @@ public struct EventGate: Equatable, Sendable {
     static func read(_ fields: FieldReader) -> ActiveHours? {
       let from = fields.required("from")?.timeOfDay()
       let to = fields.required("to")
-      guard let from, let end = to?.timeOfDay() else { return nil }
+      let end = to?.timeOfDay()
+      guard let from, let end else { return nil }
       return from == end ? to?.fail("must differ from from") : ActiveHours(from: from, to: end)
     }
   }
