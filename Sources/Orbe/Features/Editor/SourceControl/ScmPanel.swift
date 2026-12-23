@@ -38,6 +38,8 @@ final class ScmPanel {
   var isReadingGraph = false
   /// 未 push のコミット（グラフの窓に依らず読む。読めるまでは nil）。変えるのは `ScmPanel+Reads` の読みだけ。
   var unpushed: GitUnpushedCommits?
+  /// remote の名前と URL（読めるまでは空）。変えるのは `ScmPanel+Reads` の読みだけ。
+  @ObservationIgnored var remotes: [String: String] = [:]
   /// ステージ済みの行数と、それを読んだ時点のステージ済みの中身の鍵（`ScmChanges.stagedKey`）。ステージ済みが空なら nil。
   /// 変えるのは `ScmPanel+Reads` の読みだけ。
   var stagedLines: (key: Int, counts: GitLineCounts)?
@@ -110,6 +112,7 @@ final class ScmPanel {
   @ObservationIgnored var unpushedLimit = ScmPanel.unpushedPage
   @ObservationIgnored var unpushedJob = Job()
   @ObservationIgnored var headJob = Job()
+  @ObservationIgnored var remotesJob = Job()
   @ObservationIgnored var isReadingStagedLines = false
   var headPush: (commit: String, isPushed: Bool)?
   /// remote 追跡 ref が動きうるきっかけの後、その後に始めた読みが終わるまで（前の値を有効なまま残すと、自分の push の
