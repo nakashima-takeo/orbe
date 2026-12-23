@@ -78,7 +78,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   // 連のエディターが文書を開くときの面の作り方。打ち切った行の印の文言は、面を作る時点の UI の言語で決まる。
   private(set) lazy var editorSurfaces = EditorSurfaces(
     registry: MainActor.assumeIsolated { AppSyntaxRegistry.current() },
-    language: { [weak self] in self?.localization.language ?? .systemDefault })
+    language: { [weak self] in self?.localization.language ?? .systemDefault },
+    rendered: MainActor.assumeIsolated { RenderedView(root: BundledResources.root) })
 
   // 読みは store へ転送する。所有と全ミューテーションは store。
   var workspaces: [Workspace] { store.workspaces }
@@ -204,11 +205,10 @@ final class WindowController: NSObject, NSWindowDelegate {
     optionHold.onChange = { [weak self] in self?.optionHoldDidChange() }
   }
 
-  /// アクティブ workspace のタブ順が変わった（並び替え・cd 再判定）。順が変わると editingIndex
-  /// （位置 index）が別タブを指す（count 不変で StatusRowView 側の onChange も検知不能）ので編集中なら
-  /// 畳み、current.tabs 順を再投影して新順を workspaces.json へ（1 秒デバウンス）。
+  /// アクティブ workspace のタブ順が変わった（並び替え・cd 再判定）。改名中のタブの位置がずれていれば改名を取り消し、
+  /// current.tabs 順を再投影して新順を workspaces.json へ（1 秒デバウンス）。
   private func tabsDidReorder() {
-    if statusModel.editingIndex != nil { endTabRename() }
+    endTabRenameIfDetached()
     refreshChrome()
     scheduleSave()
   }
@@ -277,8 +277,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   }
 
   /// OSC 7 の cwd 報告を受けた。根が変わっていれば連を付け替え（`moveToGroup`）、隣接不変条件が破れていれば
-  /// タブを移し（アクティブ workspace の順が変わったときだけ打ちかけの改名を畳む）、content を照合し、行の cwd 表示を
-  /// 更新し、永続保存を予約する。
+  /// タブを移し、content を照合し、行の cwd 表示を更新し、永続保存を予約する。連を移ると端末の面が載り直すので、検索欄に
+  /// 打っている最中ならそこへ、そうでなければ見せているものへフォーカスを戻す。
   private func tabDidReportPwd(_ tab: WorkspaceTab?) {
     guard let tab else { return }
     let key = GitWorktreeRoot.root(of: tab.cwd)
@@ -288,10 +288,11 @@ final class WindowController: NSObject, NSWindowDelegate {
       return
     }
     let old = tab.group
+    let restoreSearchFocus = tab.terminalBody?.surface.searchBar?.fieldFocusRestorer()
     moveToGroup(tab, key: key)
     let reordered = store.regroup(tab) == activeWorkspace
     reconcileContent()
-    if tab.group !== old, tab === activeTab, model.overlay == .none { focusSelection() }
+    if tab.group !== old, tab === activeTab { (restoreSearchFocus ?? focusSelection)() }
     if reordered {
       tabsDidReorder()
     } else {

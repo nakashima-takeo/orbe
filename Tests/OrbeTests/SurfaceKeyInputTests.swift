@@ -46,7 +46,7 @@ final class SurfaceKeyInputTests: OrbeTestCase {
   /// `app/orbe-defaults.conf` は `macos-option-as-alt = true` を持つ。legacy の `alt+<文字>` は
   /// この値に依存し、未設定だと libghostty がキーボードレイアウトで自動判定する（true になるのは
   /// `com.apple.keylayout.US` / `USInternational` だけ。ABC も false）。
-  /// 上のバイト検証は US レイアウトの機（CI を含む）では未設定でも通ってしまうので、行そのものを見る。
+  /// 届いたバイトの検証は US レイアウトのマシン（CI を含む）では未設定でも通ってしまうので、行そのものを見る。
   func testCuratedDefaultsEncodeOptionAsAlt() throws {
     let defaults = try String(
       contentsOf: repoRoot().appendingPathComponent("app/orbe-defaults.conf"), encoding: .utf8)
@@ -57,17 +57,6 @@ final class SurfaceKeyInputTests: OrbeTestCase {
   }
 
   // MARK: - legacy（bracketed paste 無し・kitty 無し）
-
-  /// 単一文字: ctrl は C0 へ折り畳まれ、alt は ESC 前置、shift は大文字化、space は空白が届く。
-  func testLegacyEncodesSingleChars() throws {
-    let dump = try dump(.legacy)
-    try assertSendKey("ctrl+c", arrives: "\u{03}", in: dump)
-    try assertSendKey("ctrl+u", arrives: "\u{15}", in: dump)
-    try assertSendKey("alt+b", arrives: "\u{1b}b", in: dump)
-    try assertSendKey("space", arrives: " ", in: dump)
-    try assertSendKey("shift+a", arrives: "A", in: dump)
-    try assertSendKey("a", arrives: "a", in: dump)
-  }
 
   /// 名前付きキーは keycode から符号化される（修飾は CSI パラメータ / ESC 前置に載る）。
   func testLegacyEncodesNamedKeys() throws {

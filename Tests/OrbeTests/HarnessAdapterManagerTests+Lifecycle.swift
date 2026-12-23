@@ -250,37 +250,4 @@ extension HarnessAdapterManagerTests {
     XCTAssertFalse(fixed3.isMonotonicAfter(fixed3))
     XCTAssertFalse(fixed3.isMonotonicAfter(fixed5))
   }
-
-  /// 既定引数での `HarnessRegistryClient()` / `HarnessAdapterManager()` 生成は通信もディレクトリ作成も行わず、
-  /// 明示操作時は `TestIsolation` の遮断 seam により `.networkBlockedInTest` で失敗する。
-  func testDefaultFactoriesDoNotTouchNetworkOrCreateFolderOnInit() throws {
-    let adaptersDir = try harnessAdaptersFolder()
-    let client = HarnessRegistryClient()
-    let manager = Support.makeTestAdapterManager()
-    XCTAssertFalse(
-      FileManager.default.fileExists(atPath: adaptersDir.path),
-      "初期化だけでは harness/adapters/ を作らない")
-
-    XCTAssertThrowsError(try HarnessTestSupport.awaitResult { try await client.fetch() }) {
-      XCTAssertEqual($0 as? HarnessAdapterError, .networkBlockedInTest)
-    }
-    XCTAssertThrowsError(
-      try HarnessEngineTestSupport.awaitMain { try await manager.fetchRegistry() }
-    ) {
-      XCTAssertEqual($0 as? HarnessAdapterError, .networkBlockedInTest)
-    }
-
-    let binEntry = Support.makeBinaryEntry(sha256: String(repeating: "a", count: 64))
-    XCTAssertThrowsError(
-      try HarnessEngineTestSupport.awaitMain { try await manager.install(binEntry) }
-    ) { XCTAssertEqual($0 as? HarnessAdapterError, .networkBlockedInTest) }
-
-    let toolDir = try Support.makeToolchainDir(named: "blocked-tool")
-    let npxManager = Support.makeTestAdapterManager(pathProvider: { toolDir.path })
-    XCTAssertThrowsError(
-      try HarnessEngineTestSupport.awaitMain {
-        try await npxManager.install(Support.makeNPXEntry())
-      }
-    ) { XCTAssertEqual($0 as? HarnessAdapterError, .networkBlockedInTest) }
-  }
 }

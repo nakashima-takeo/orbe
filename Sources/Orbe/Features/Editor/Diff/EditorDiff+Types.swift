@@ -208,12 +208,14 @@ extension EditorDiff {
     case placed
   }
 
-  /// 作り直した新しい側の面で先頭に置く所。
+  /// 作り直した・借りた新しい側の面で先頭に置く所。
   enum Carried {
     /// 変わらない古い側の行の錨（新しい並びで位置に戻す）。
     case anchor(DiffRows.Anchor)
     /// 前の面の位置（両側とも変わったので錨が無い）。
     case position(RowPosition)
+    /// 文書の並びが渡した、Files で読んでいた所。
+    case reading(ReadingPosition)
   }
 
   /// 古い側と新しい側の本文（その版に無い側は nil）。

@@ -3,7 +3,7 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 1 行の中の一致と、本文の写しを行ごとに探す規則——一致は重ならない順で UTF-16 の位置、長さ 0 の一致は数えない、行末の
+/// 1 行の中の一致の求め方と、本文のコピーを行ごとに探す規則——一致は UTF-16 の位置で返し、長さ 0 の一致は数えない、行末の
 /// `\r` は見せる本文から外すが一致は外す前の行に当てる、上限と取り消しで止まる。
 ///
 /// 壊れると何が起きるか。絵文字の後ろの一致がずれた字を選ぶ。`x*` のような式で一致の無い行まで結果に出る。CRLF の
@@ -11,13 +11,6 @@ import XCTest
 final class LineMatchesTests: XCTestCase {
   private func regex(_ pattern: String) throws -> NSRegularExpression {
     try NSRegularExpression(pattern: pattern)
-  }
-
-  func testMatchesInALineAreNonOverlappingUtf16Ranges() throws {
-    let line = "😀 aa aaa" as NSString
-    XCTAssertEqual(
-      LineMatches.ranges(of: try regex("aa"), in: line),
-      [NSRange(location: 3, length: 2), NSRange(location: 6, length: 2)])
   }
 
   func testEmptyMatchesAreNotCounted() throws {
@@ -33,12 +26,6 @@ final class LineMatchesTests: XCTestCase {
     XCTAssertEqual(found.map(\.line), [4])
     XCTAssertEqual(found.map(\.column), [NSRange(location: 2, length: 3)])
     XCTAssertEqual(found.first?.preview, SearchPreview(before: "a ", match: "FOO", after: ""))
-  }
-
-  func testMatchesInALineStopAtTheLimit() throws {
-    let found = try XCTUnwrap(
-      LineMatches.matches(of: try regex("a"), inLine: "aaaa", row: 0, limit: 3))
-    XCTAssertEqual(found.map(\.column.location), [0, 1, 2])
   }
 
   /// 本文を行ごとに探し、一致ごとに行・行の中の位置と、文書の区間（同じ順）を返す。

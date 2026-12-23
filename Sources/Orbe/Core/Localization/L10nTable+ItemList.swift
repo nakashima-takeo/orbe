@@ -6,6 +6,8 @@ extension L10n {
   static let itemListTable: [L10nKey: (ja: String, en: String)] = [
     .editorBarOpenFiles: ("開いているファイルの一覧", "Open Files"),
     .editorBarChangedFiles: ("変更ファイルの一覧", "Changed Files"),
+    .editorBarShowCode: ("コード表示", "Show Code"),
+    .editorBarShowRendered: ("整形表示", "Show Rendered"),
     .editorItemUnsaved: ("未保存", "Unsaved"),
     .editorItemDiskChanged: ("ディスク上で変更されています", "Changed on Disk"),
     .editorItemListSwitch: ("切替", "Switch"),

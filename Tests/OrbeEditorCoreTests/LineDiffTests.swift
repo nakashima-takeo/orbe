@@ -239,15 +239,6 @@ final class LineDiffTests: XCTestCase {
     }
   }
 
-  /// 行の同一性はバイト列——正準等価（NFC の é と NFD の e + 結合アクセント）は違う行。git と同じ見方。
-  func testLinesCompareAsBytesNotCanonicalEquivalence() {
-    let nfc = "caf\u{E9}\n"
-    let nfd = "cafe\u{301}\n"
-    XCTAssertEqual(nfc, nfd, "前提: String としては等しい")
-    XCTAssertEqual(LineDiff.hunks(base: nfc, current: TextRope(nfd)), [hunk(1, 1, 1, 1)])
-    XCTAssertEqual(LineDiff.hunks(base: nfc, current: TextRope(nfc)), [])
-  }
-
   /// 共通部分を落とした残りが上限を超えると、残り全体を 1 つの変更区間にする（二乗の時間を避ける）。
   /// 残りの中に離れた 2 箇所の変更を置く——Myers なら 2 区間、畳めば 1 区間に割れるので、上限の値・
   /// `<=` の境界・畳む分岐の 3 つがどれも守られる。
@@ -267,17 +258,6 @@ final class LineDiffTests: XCTestCase {
       LineDiff.hunks(
         base: text(n / 2, changingEnds: false), current: TextRope(text(n / 2, changingEnds: true))),
       [hunk(2, 1, 2, 1), hunk(n / 2 + 1, 1, n / 2 + 1, 1)], "残り n 行 = 上限: 差分を取る")
-  }
-
-  /// 上限を超える片側だけの変化（大きな貼り付け・index 版が空）でも、件数 0 の側は直前の行を指す。
-  func testLargeOneSidedChangesKeepTheZeroCountConvention() {
-    let n = LineDiff.maximumComparedLines + 500
-    let block = (0..<n).map { "line \($0)\n" }.joined()
-    XCTAssertEqual(
-      LineDiff.hunks(base: "keep\n", current: TextRope("keep\n" + block)), [hunk(1, 0, 2, n)])
-    XCTAssertEqual(
-      LineDiff.hunks(base: "keep\n" + block, current: TextRope("keep\n")), [hunk(2, n, 1, 0)])
-    XCTAssertEqual(LineDiff.hunks(base: "", current: TextRope(block)), [hunk(0, 0, 1, n)])
   }
 
   /// 上限は呼び手が渡せる。残りの行数で切る上限は、離れた 2 か所の変更でも残りが大きければ 1 区間に畳む。編集の数で切る

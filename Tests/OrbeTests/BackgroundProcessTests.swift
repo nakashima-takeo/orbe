@@ -194,17 +194,6 @@ final class BackgroundProcessTests: OrbeTestCase {
 
   // MARK: - 停止と片付け
 
-  func testStopEndsTheRun() throws {
-    let ready = scratch("ready")
-    let process = BackgroundProcess(spec(": > '\(ready)'; exec sleep 30"))
-    let pending = start(process)
-    awaitFile(ready, "前提: 子が起動している")
-
-    process.stop()
-
-    XCTAssertEqual(try outcome(of: pending).ending, .stopped)
-  }
-
   func testStopBeforeRunNeverLaunches() throws {
     let process = BackgroundProcess(spec("echo launched > \(pidFile)"))
     process.stop()

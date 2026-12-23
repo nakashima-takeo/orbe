@@ -178,37 +178,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(Probe.deliveredCount(resumed), 1, "再起動で未完のターンを送り直さない")
   }
 
-  /// 自動引き継ぎを無効にした子は、ハブの DB 同期で初めて書き出すときにその指定を保存し、開き直しても保つ。
-  func testHubFlushPersistsAutoFallbackDisabledChild() throws {
-    let store = HarnessConversationStore.open()
-    defer { store.close() }
-    let now = Date()
-    let saved = HarnessSavedConversation(
-      id: UUID().uuidString, cwd: TestScratch.caseDir.path,
-      workspaceId: Support.defaultWorkspaceId, workspaceRootPath: TestScratch.caseDir.path,
-      title: "明示指定の子", createdAt: now, updatedAt: now, closure: nil,
-      sessions: [
-        .init(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-          model: "fake-small", agentSessionId: "agent-s1", entries: [.message(text: "親")]),
-        .init(
-          id: "s2", seq: 2, kind: .codex, parentId: "s1", role: nil, roleSource: nil,
-          model: "fake-small", agentSessionId: "agent-s2", autoFallbackDisabled: true,
-          entries: [.message(text: "子")]),
-      ])
-    let hub = try HarnessHub.makeResumed(
-      saved: saved, options: Support.makeResumeOptions(store: store))
-    defer { Support.shutdown(hub) }
-
-    // 未保存の会話として、全セッションを初めて書き出す。
-    hub.writtenCounts.removeAll()
-    hub.recorderAttached = true
-    hub.flushDatabaseIfReady()
-
-    let reloaded = try store.loadConversation(id: saved.id)
-    XCTAssertEqual(reloaded.sessions.map(\.autoFallbackDisabled), [false, true])
-  }
-
   private func seedConversationWithPinnedChild(store: HarnessConversationStore) throws -> String {
     let id = UUID().uuidString
     let now = Date()

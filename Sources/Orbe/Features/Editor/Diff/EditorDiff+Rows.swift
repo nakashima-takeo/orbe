@@ -331,8 +331,8 @@ extension EditorDiff {
           DiffRows.layeredLineRow(of: anchor, layers, side: applied.mode == .side)
         }
       surface.scroll(to: surface.position(ofLineRow: row))
-    case .position(let position):
-      surface.scroll(to: position)
+    case .position(let position): surface.scroll(to: position)
+    case .reading(let reading): surface.scroll(to: reading)
     }
   }
 

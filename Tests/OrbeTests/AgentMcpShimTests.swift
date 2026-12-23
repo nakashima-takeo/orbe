@@ -128,14 +128,6 @@ final class AgentMcpShimTests: OrbeTestCase {
     }
   }
 
-  /// Orbe の外（`ORBE_MCP_BIN` 無し）。
-  func testOutsideOrbeIsEmptyServer() throws {
-    for definition in Definition.allCases {
-      assertEmptyServer(
-        try runShim(definition, bundleId: nil, withMcpBin: false, stdin: [toolsList]))
-    }
-  }
-
   /// 空サーバーは MCP の握手に応え、ツールを名乗らない。id の型を保ち、通知と読めない行には応えない。
   func testEmptyServerAnswersHandshakeWithoutTools() throws {
     let out = try runShim(

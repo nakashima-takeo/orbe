@@ -18,7 +18,7 @@ extension EditorPaneView {
     projectSearch.documentDidShow(next)
   }
 
-  /// 文書 `document` の「変わった」を検索・出現の強調・プロジェクト検索へ配る。ファイル内検索と出現の強調は差分の
+  /// 文書 `document` の「変わった」を検索・出現の強調・整形表示・プロジェクト検索へ配る。ファイル内検索と出現の強調は差分の
   /// 本体では相手の文書を持たないので、配っても何もしない。本文と見えている範囲は、差分が見せている間だけ自分で追う。
   private func observe(_ document: EditorDocument, _ on: Bool) {
     document.onSelectionChange =
@@ -34,6 +34,7 @@ extension EditorPaneView {
       ? { [weak self, unowned document] edits in
         guard let self else { return }
         search.textDidChange(edits)
+        rendered?.textDidChange()
         occurrences.textDidChange()
         projectSearch.documentDidEdit(document, edits)
       } : nil

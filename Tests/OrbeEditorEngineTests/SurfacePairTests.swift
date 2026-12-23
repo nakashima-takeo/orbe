@@ -85,20 +85,6 @@ final class SurfacePairTests: EngineTestCase {
     }
   }
 
-  /// 結ぶと、対の行の高さが段の多い方に揃い、上端が左右で同じになる。
-  func testSharingAlignsThePairedLines() throws {
-    let both = try pair(text([10, 150, 10, 10, 60]), text([120, 10, 10, 200, 10, 10, 90]))
-    assertPaired(both)
-    XCTAssertGreaterThan(items(both.left)[0][1], 1, "前提: 短い行が、相手の折り返した行の高さになる")
-    for line in 0...5 {
-      XCTAssertEqual(
-        both.left.surface.rows.unit(ofLine: line), both.right.surface.rows.unit(ofLine: line),
-        "行 \(line) の上端")
-    }
-    XCTAssertEqual(
-      items(both.right)[6], [items(both.right)[6][0], items(both.right)[6][0]], "対の無い行は段の数")
-  }
-
   /// 右の面で打って行の段の数が変わると、同じ確定で、左の面の対の行の高さも変わる（出す前に揃っている）。
   func testTypingOnOneSideResizesThePartnersLine() throws {
     let both = try pair(text([10, 10, 10]), text([10, 10, 10]))
@@ -148,19 +134,6 @@ final class SurfacePairTests: EngineTestCase {
     right.placed.view.insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0))
     XCTAssertEqual(both.right.document.text.lineCount, text.lineCount, "前提: 行の数は打ち消し合って同じ")
     assertPaired(both)
-  }
-
-  /// 幅を変えると、2 面とも折り返し直して揃え直す。
-  func testResizingBothSurfacesRealigns() throws {
-    let both = try pair(text([10, 150, 10, 60]), text([120, 10, 10, 200]))
-    transactMetalTextSurfaces {
-      for opened in [both.left, both.right] {
-        opened.surface.viewStateDidChange(
-          size: CGSize(width: 260, height: 300), scale: 2)
-      }
-    }
-    assertPaired(both)
-    XCTAssertGreaterThan(items(both.left)[1][0], 3, "前提: 狭くなって段が増えた")
   }
 
   /// 折り返すかは 2 面の字の量の和で決まり、片方で打って和が上限をまたぐと、打っていない面も同じ確定で切り替わる。

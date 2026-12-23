@@ -184,6 +184,32 @@ extension RowLayout {
     return top + max(Double(position.offset), -inserted)
   }
 
+  /// 位置 `position` の読んでいた所（本文 `text` の上）。段は、その段の頭の字の位置に直す。
+  func reading(of position: RowPosition, in text: TextRope) -> ReadingPosition {
+    guard position.line < text.lineCount else {
+      return ReadingPosition(offset: text.length + 1, rows: min(0, position.offset))
+    }
+    let head = text.lineStart(position.line)
+    guard position.offset >= 0 else {
+      return ReadingPosition(offset: head, rows: position.offset)
+    }
+    let offset = min(position.offset, max(0, height(ofLine: position.line) - 1))
+    let segment = clampedTextSegment(offset, line: position.line)
+    return ReadingPosition(
+      offset: head + columns(ofSegment: segment, line: position.line).head, rows: offset - segment)
+  }
+
+  /// 読んでいた所 `reading` の位置（`reading(of:in:)` の逆）——字を含む段から数える。
+  func position(ofReading reading: ReadingPosition, in text: TextRope) -> RowPosition {
+    guard reading.offset <= text.length else {
+      return RowPosition(line: text.lineCount, offset: min(0, reading.rows))
+    }
+    let point = text.point(at: reading.offset)
+    guard reading.rows >= 0 else { return RowPosition(line: point.row, offset: reading.rows) }
+    return RowPosition(
+      line: point.row, offset: segment(ofColumn: point.column, line: point.row) + reading.rows)
+  }
+
   // MARK: - 見えている範囲
 
   /// 縦の位置 `y`（端を越えていれば端に収めたもの）で先頭に見えている所（表示の単位）——文書の行の中なら隠れている割合を

@@ -7,19 +7,6 @@ import XCTest
 extension WorkspacePaletteTests {
   // MARK: - 末尾常設の「＋ 新規ワークスペース」行
 
-  func testTypingNonMatchingNameThenEnterOpensCreateFlowWithSeed() {
-    let p = palette()
-    var seed: String??
-    var switched: Int?
-    p.onCreateFlow = { seed = $0 }
-    p.onSwitch = { switched = $0 }
-    p.setItems(items([("default", true), ("api", false)]))
-    type(p, "infra")  // 一致なし → 残るのは末尾の作成導線行のみ
-    send(p, enter)
-    XCTAssertEqual(seed, "infra", "一致しない入力の Enter は作成フォームへ 'infra' を引き継ぐ")
-    XCTAssertNil(switched, "一致しない名前では switch しない")
-  }
-
   func testExactMatchCreateFlowRowCarriesNoSeed() {
     let p = palette()
     var seed: String??

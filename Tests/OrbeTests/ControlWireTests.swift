@@ -144,15 +144,9 @@ final class ControlWireTests: OrbeTestCase {
 
     XCTAssertEqual(errorCode(response), -32700, "壊れた JSON は -32700。黙って捨てるとクライアントがハングする")
     XCTAssertTrue(response?["id"] is NSNull, "読めない行から id は取れないので null")
-  }
 
-  /// UTF-8 として不正なバイト列も -32700。
-  func testInvalidUtf8IsParseError() {
-    let wire = startWire(target: FakeControlTarget())
-
-    // {"a":"<0xff 0xfe>"} ——構文は JSON だが文字列が UTF-8 として復号できない。
+    // 構文は JSON だが、文字列が UTF-8 として読めない。
     wire.sendRaw(Data([0x7B, 0x22, 0x61, 0x22, 0x3A, 0x22, 0xFF, 0xFE, 0x22, 0x7D, 0x0A]))
-
     XCTAssertEqual(errorCode(wire.nextResponse()), -32700, "不正 UTF-8 は -32700")
   }
 

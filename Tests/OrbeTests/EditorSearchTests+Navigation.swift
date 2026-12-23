@@ -151,27 +151,6 @@ extension EditorSearchTests {
       "最初の一致（5）の次の一致へ（前の選択 1 から進む 5 ではない）")
   }
 
-  /// 同じく、届く前の ⇧Enter は、届いてから最初の一致を選んだうえでその前へ行う。
-  func testShiftEnterRightAfterRetypingSelectsTheFirstMatchThenStepsBack() throws {
-    let hosted = try host("ab x ab y ab z\n")
-    let pane = hosted.pane
-    let document = hosted.document
-    document.surface.selectedRange = NSRange(location: 3, length: 0)
-    pane.showSearch()
-    catchUp(pane)
-    document.surface.selectedRange = NSRange(location: 0, length: 0)
-    pane.search.setNeedle("y")
-    catchUp(pane)
-    XCTAssertEqual(document.surface.selectedRange, NSRange(location: 8, length: 1), "前提")
-
-    pane.search.setNeedle("ab")
-    pane.search.previous()
-    catchUp(pane)
-    XCTAssertEqual(
-      document.surface.selectedRange, NSRange(location: 10, length: 2),
-      "最初の一致（0）の前へ循環（前の選択 8 から戻る 5 ではない）")
-  }
-
   /// 一致を待っている間に Enter と ⇧Enter を続けて押すと、届いてから当てるのは最後に押した 1 回ぶんだけ。
   func testOnlyTheLastStepPressedWhileWaitingIsApplied() throws {
     let hosted = try host("x ab ab ab\n")

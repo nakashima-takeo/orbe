@@ -61,6 +61,58 @@ extension EditorDiffTests {
       left.rows.height(ofInserted: 0, inBlock: 0), right.rows.segments(ofLine: 6), "詰め物は、足した行の高さ")
   }
 
+  /// 折り返した行の途中の段を読んでいれば、diff を見て Files へ戻っても、Files で読み直して diff へ戻っても、同じ字の段が
+  /// 上端に来る。
+  func testTheSegmentBeingReadSurvivesTheTripBetweenFilesAndTheDiff() throws {
+    let lines = longLines(60)
+    try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "long"]).isSuccess)
+    var changed = lines
+    changed[50] = "changed"
+    try repo.write("long.txt", changed.joined(separator: "\n") + "\n")
+    let (tab, _) = tab()
+    let (editor, pane) = (tab.group.editor, tab.group.view.editor)
+    let document = try editor.open(repo.url("long.txt"), as: .pinned)
+    editor.show(document)
+    pane.layoutSubtreeIfNeeded()
+    let surface = try engine(document.surface)
+    func read(line: Int) {
+      surface.scroll(to: RowPosition(line: line, offset: 2))
+      surface.flush()
+      XCTAssertEqual(
+        surface.viewport.top, RowPosition(line: line, offset: 2), "前提: 折り返した行の 3 段目を読む")
+    }
+
+    read(line: 20)
+    let list = try openList(tab, ["long.txt"])
+    pumpMain(
+      until: { list.diff(of: id("long.txt", .workingTree))?.newSurface === surface },
+      "前提: diff が面を借りる")
+    editor.show(document)
+    pane.layoutSubtreeIfNeeded()
+    surface.flush()
+    XCTAssertEqual(surface.viewport.top, RowPosition(line: 20, offset: 2), "Files へ戻る")
+
+    let diff = try editor.openDiff(id("long.txt", .workingTree))
+    editor.selectScreen(.changes)
+    pane.layoutSubtreeIfNeeded()
+    waitRows(diff, "前提: 並びが届く") { !$0.isEmpty }
+    pumpMain(until: { diff.placement == .placed }, "前提: 最初の変更へスクロールし終える")
+    openAllFolds(diff)
+    editor.show(document)
+    pane.layoutSubtreeIfNeeded()
+    read(line: 30)
+    let column = surface.rows.columns(ofSegment: 2, line: 30).head
+    editor.selectScreen(.changes)
+    pane.layoutSubtreeIfNeeded()
+    waitRows(diff, "前提: diff へ戻る") { !$0.isEmpty }
+    surface.flush()
+    let segment = surface.rows.segment(ofColumn: column, line: 30)
+    XCTAssertGreaterThan(segment, 0, "前提: 読んでいた字は、diff でも行の途中の段に在る")
+    XCTAssertEqual(surface.viewport.top, RowPosition(line: 30, offset: segment), "diff へ戻る")
+  }
+
   /// 変更ファイルの一覧で次のファイルへ移っても、見せなくなる文書の面の見え方は戻さず、見えない面の行を折り返し直さない
   /// （面は文書の並びへ返り、その並びはまだ大きさを持たないので、折り返しを外すだけになる）。その文書を Files で見せたときに、
   /// コードの見え方になる。

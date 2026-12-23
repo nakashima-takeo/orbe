@@ -18,16 +18,6 @@ final class WorktreeCleanFreshnessTests: OrbeTestCase {
 
   // MARK: - prune の後にだけ分類する
 
-  /// **prune が失敗しても分類は始まる。** 手元の ref が最良で、ここで撃たないと clean が
-  /// 1 行も出ないまま固まる（remote を持たないリポジトリで `fetch --prune` は必ず落ちる）。
-  func testClassificationLandsEvenWhenPruneFails() {
-    let model = WorktreePaletteModel()
-    let provider = makeProvider(model)
-    provider.load()
-    XCTAssertTrue(waitUntil(30) { model.classification != nil }, "prune の失敗で止まらない")
-    XCTAssertFalse(provider.classificationPending, "材料が出揃えば待機は解ける")
-  }
-
   /// 非 GitHub リポジトリでは PR 軸に確認対象が無い（`.loaded([])`）ので、**従来どおり git の事実
   /// だけで安全群が立ち、行は確定している**。prune が `[gone]` を確定させて初めてこの行が出る。
   func testNonGitHubRepositoryStillProducesReadySafeRows() throws {

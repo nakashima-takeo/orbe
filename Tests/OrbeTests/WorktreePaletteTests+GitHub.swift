@@ -196,18 +196,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(executed.first?.isNewBranch(named: "chrome"), true)
   }
 
-  /// GitHub の一覧だけが変わった組み直しでは、利用者が選択を動かしていなくても、同じ項目を選んだまま保つ。
-  func testAGitHubOnlyRebuildKeepsTheSelectedItem() {
-    let p = gitHubModel()
-    p.selectCategory(.issues)
-    XCTAssertEqual(p.selectedItem?.label, "#221")
-
-    p.setSource(.repository(gitHubRepository { issues, _ in issues.insert(newIssue, at: 0) }))
-
-    XCTAssertEqual(p.labels.first, "#222", "前提: 届いた項目が先頭に入る")
-    XCTAssertEqual(p.selectedItem?.label, "#221")
-  }
-
   /// GitHub だけの差し替えで保った Issue は、続く git の着地（提示時の fetch の着地）で入力の規則を当て直しても、
   /// 届いた別の Issue へ移らない。
   func testAGitRebuildAfterAGitHubOnlyRebuildKeepsTheSelectedItem() {

@@ -131,6 +131,7 @@ let package = Package(
         .linkedFramework("Metal"),
         .linkedFramework("MetalKit"),
         .linkedFramework("CoreText"),
+        .linkedFramework("WebKit"),
         .linkedFramework("CoreGraphics"),
         .linkedFramework("QuartzCore"),
         .linkedFramework("CoreVideo"),

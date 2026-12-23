@@ -385,7 +385,7 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(hub.hasRunningTurn)
     markIn(activeComposer)
     deliverKeyDown(NSEvent.key("c", .control), to: window)
-    XCTAssertTrue(hub.hasRunningTurn, "変換中の ⌃C は会話を中断しない")
+    XCTAssertNil(hub.sessionById["s1"]?.turn?.cancelled, "変換中の ⌃C は会話を中断しない")
 
     // 対照: 非変換に戻すと同条件で Esc アームと ⌃C 即中断が発火する。
     activeComposer.unmarkText()

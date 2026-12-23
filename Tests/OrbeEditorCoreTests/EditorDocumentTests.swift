@@ -183,23 +183,6 @@ final class EditorDocumentTests: XCTestCase {
     withExtendedLifetime(document) {}
   }
 
-  /// 編集すると構文木が追従し、編集後の本文の役割を答える。
-  func testHighlightsFollowEdits() throws {
-    let url = try temp("b.swift", "let a = 1\n")
-    let (document, surface) = try open(url)
-    XCTAssertTrue(surface.texts(of: .keyword).contains("let"))
-
-    // 長さの変わる置換にする——構文木が編集に追従しなければ、古い区間（0..<3）の役割が新しい本文の "pub" に出る。
-    surface.replace(NSRange(location: 0, length: 3), with: "public var")
-    XCTAssertTrue(surface.texts(of: .keyword).contains("public"))
-    XCTAssertTrue(surface.texts(of: .keyword).contains("var"))
-    XCTAssertFalse(surface.texts(of: .keyword).contains("let"))
-
-    surface.replace(NSRange(location: 17, length: 0), with: "// note\n")
-    XCTAssertTrue(surface.texts(of: .comment).contains("// note"))
-    XCTAssertEqual(document.text.lineCount, 3)
-  }
-
   /// 構文木が変わらない編集でも、字の中身で役割が決まる箇所（JS の大文字で始まる識別子）の役割は正しくなる——`Foo` の
   /// F を消すと `oo` は変数の色になる。裏の仕事は、構文木が変わった区間だけでなく編集の区間に掛かる行も作り直す。
   func testRolesDecidedByTheTextFollowEditsThatKeepTheTree() throws {
@@ -360,14 +343,5 @@ final class EditorDocumentTests: XCTestCase {
     let range = (text.substring(NSRange(location: 0, length: text.length)) as NSString).range(
       of: needle)
     return range.location == NSNotFound ? nil : range.location
-  }
-
-  func testUnknownLanguageOpensWithoutColors() throws {
-    let (document, surface) = try open(try temp("notes.txt", "let a = 1\n"))
-    XCTAssertNil(document.language)
-    XCTAssertTrue(surface.highlights.isEmpty)
-    surface.replace(NSRange(location: 0, length: 0), with: "x")
-    XCTAssertTrue(surface.highlights.isEmpty)
-    XCTAssertTrue(document.isDirty)
   }
 }

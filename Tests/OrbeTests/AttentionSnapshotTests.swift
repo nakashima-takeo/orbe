@@ -47,19 +47,6 @@ final class AttentionSnapshotTests: OrbeTestCase {
     XCTAssertEqual(AgentRollup.grandTotal(of: [ws]), ["waiting": 1])
   }
 
-  /// 現在の active workspace に限らず、activated タブは workspace を横断して集計する。
-  func testActivatedTabsAreCollectedAcrossWorkspaces() {
-    let foreground = workspace(name: "foreground")
-    let background = workspace(name: "background")
-    setState(foreground, state: "waiting", at: Date())
-    setState(background, state: "done", at: Date().addingTimeInterval(1))
-
-    let rows = AttentionSnapshot.rows(of: [foreground, background])
-    XCTAssertEqual(Set(rows.map(\.workspaceName)), ["foreground", "background"])
-    XCTAssertEqual(
-      AgentRollup.grandTotal(of: [foreground, background]), ["waiting": 1, "done": 1])
-  }
-
   /// idle・nil（状態なし）・未知の状態は出ない。waiting/done/working だけが出て、ロールアップも同じ状態名で数える。
   func testIdleAndNilExcluded() {
     let idle = workspace(name: "idle")

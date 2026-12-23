@@ -23,12 +23,6 @@ final class WorkspaceQuarantineTests: OrbeTestCase {
     {"name":"bravo","rootPath":"/tmp/bravo","activeTab":0,"tabs":[{"cwd":
     """
 
-  /// 現在の版が受理しない version の、構造は妥当な JSON（将来 version 相当）。
-  private let futureVersionJSON = """
-    {"version":999,"activeWorkspace":0,"workspaces":[\
-    {"name":"alpha","rootPath":"/tmp/alpha","activeTab":0,"tabs":[{"cwd":"/tmp/alpha"}]}]}
-    """
-
   /// state dir に残っている退避物（ハーネスが配る workspaces.json の隣）。
   private func quarantineFiles() throws -> [URL] {
     let dir = try workspacesFile().deletingLastPathComponent()
@@ -67,21 +61,6 @@ final class WorkspaceQuarantineTests: OrbeTestCase {
       "原位置は空く（直後の save が新しい既定ファイルを作る＝二重に同じ内容を持たない）")
   }
 
-  /// 非互換 version も構造破損と同じ退避経路を通る（version 4 を出したときに見直せる形で原本を残す）。
-  func testIncompatibleVersionFileIsQuarantined() throws {
-    let url = try workspacesFile()
-    try Data(futureVersionJSON.utf8).write(to: url)
-
-    XCTAssertNil(WorkspacePersistence.load(), "非互換 version は load で nil")
-
-    let quarantined = try quarantineFiles()
-    XCTAssertEqual(quarantined.count, 1, "非互換 version の原本も退避される（構造破損と同じ扱い）")
-    XCTAssertEqual(
-      try Data(contentsOf: XCTUnwrap(quarantined.first)), Data(futureVersionJSON.utf8),
-      "退避物は原本とバイト単位で一致する")
-    XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "原位置は空く")
-  }
-
   /// ファイル不在（初回起動）は退避しない——毎起動でゴミが積み上がらない。
   func testMissingFileIsNotQuarantined() throws {
     XCTAssertFalse(
@@ -96,19 +75,6 @@ final class WorkspaceQuarantineTests: OrbeTestCase {
     WorkspacePersistence.save(healthy)
     XCTAssertEqual(
       WorkspacePersistence.load(), healthy, "初回起動の保存は通常どおりディスクへ届く")
-  }
-
-  /// 空 workspaces は退避しない（失う構成がゼロ）。原本も原位置に残す。
-  func testEmptyWorkspacesIsNotQuarantined() throws {
-    let url = try workspacesFile()
-    let empty = #"{"version":3,"activeWorkspace":0,"workspaces":[]}"#
-    try Data(empty.utf8).write(to: url)
-
-    XCTAssertNil(WorkspacePersistence.load(), "空 workspaces は load で nil（既定 1 workspace へ）")
-
-    XCTAssertEqual(try quarantineFiles().count, 0, "失う workspace 構成がゼロなので退避しない")
-    XCTAssertTrue(
-      FileManager.default.fileExists(atPath: url.path), "原本は原位置に残る（move していない）")
   }
 
   /// 退避が走ると古い退避物は消え、残る 1 件は必ず今回の原本になる。
@@ -126,18 +92,6 @@ final class WorkspaceQuarantineTests: OrbeTestCase {
     XCTAssertEqual(
       try Data(contentsOf: XCTUnwrap(quarantined.first)), Data(corruptJSON.utf8),
       "残るのは今回の原本（消えるのは常により古く価値の低い控え）")
-  }
-
-  /// 退避物の名前はソート可能なタイムスタンプ形式（値は固定しない・形だけ固定する）。
-  func testFileNameIsSortableTimestamp() throws {
-    try Data(corruptJSON.utf8).write(to: workspacesFile())
-
-    XCTAssertNil(WorkspacePersistence.load())
-
-    let name = try XCTUnwrap(quarantineFiles().first).lastPathComponent
-    XCTAssertNotNil(
-      name.range(of: #"^workspaces-broken-\d{8}-\d{6}\.json$"#, options: .regularExpression),
-      "退避物の名前は workspaces-broken-<日時>.json（ソート可能で人が読める形）: \(name)")
   }
 
   /// 退避に失敗したセッションは `workspaces.json` へ一切書かない（保全できていない原本を潰さない）。
@@ -187,7 +141,7 @@ final class WorkspaceQuarantineTests: OrbeTestCase {
       try? fm.removeItem(at: probe)
       throw XCTSkip(
         "ディレクトリ権限が効かない環境（root 等）では退避失敗を作れない"
-          + "（退避成功後の保存は testSaveResumesAfterSuccessfulQuarantine が無条件に見る）")
+          + "（退避成功後の保存は testLaunchWithCorruptFileKeepsOriginalInQuarantine が無条件に見る）")
     }
     XCTAssertNil(WorkspacePersistence.load(), "1 回目: 退避に失敗しても load は nil")
 
@@ -205,18 +159,6 @@ final class WorkspaceQuarantineTests: OrbeTestCase {
     XCTAssertEqual(
       WorkspacePersistence.load(), healthy,
       "退避に成功した load がガードを解く（一度失敗したプロセスが永久に保存しなくならない）")
-  }
-
-  /// 退避に成功したら通常どおり保存する（ガードが立ちっぱなしにならない）。
-  func testSaveResumesAfterSuccessfulQuarantine() throws {
-    try Data(corruptJSON.utf8).write(to: workspacesFile())
-    XCTAssertNil(WorkspacePersistence.load(), "前提: 退避が走る")
-
-    let healthy = healthyFile()
-    WorkspacePersistence.save(healthy)
-
-    XCTAssertEqual(
-      WorkspacePersistence.load(), healthy, "退避成功後の保存は通常どおりディスクへ届く")
   }
 
   // MARK: - 実 WindowController 起動

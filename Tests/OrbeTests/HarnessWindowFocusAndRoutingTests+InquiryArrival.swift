@@ -173,6 +173,8 @@ extension HarnessWindowFocusAndRoutingTests {
     window.makeFirstResponder(otherView)
     deliverKeyDown(NSEvent.key("\t", []), to: window)
     XCTAssertTrue(window.firstResponder === composer, "非確認待ちの .other から Tab 1 打で入力欄へ移る")
+    XCTAssertTrue(
+      stream.handleLocalKeyDown(NSEvent.key("o", .control)), "入力欄に焦点がある間も ⌃O を処理し、入力欄へ渡さない")
 
     // 2. 選択保護中の .other（確認待ち）および .host から Tab 1 打で確認カード本体へ移る。
     otherView.string = "keep selection"

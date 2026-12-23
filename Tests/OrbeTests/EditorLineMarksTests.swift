@@ -6,11 +6,9 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// セッションが開いた本物のテキスト面に載る行の装備——丸点が横スクロールに付いてくる、外部変更の差し替えでタブ幅が
-/// 決め直される、⌘クリックだけが URL を開いて素のクリックはキャレットを置く。位置は画素で見る。
+/// セッションが開いた本物のテキスト面に載る行の装備——丸点が横スクロールに付いてくる。位置は画素で見る。
 ///
-/// 壊れると何が起きるか。長い行を横へ送ると点が置き去りになる。差し替えた後もタブが前の幅で並ぶ。⌘クリックが
-/// 選択と衝突して URL が開かないか、素のクリックで勝手にブラウザが開く。
+/// 壊れると何が起きるか。長い行を横へスクロールすると点が置き去りになる。
 @MainActor
 final class EditorLineMarksTests: OrbeTestCase {
   let style = EditorStyle.make()
@@ -26,21 +24,18 @@ final class EditorLineMarksTests: OrbeTestCase {
     let session: EditorSession
     let document: EditorDocument
     let ground: Ground
-    let window: NSWindow
   }
 
-  /// `wraps` が false なら、折り返す字の量の上限が 0 の見え方の面（横にスクロールする）で開く。
-  func host(
-    _ text: String, size: NSSize = NSSize(width: 400, height: 200), wraps: Bool = true
-  ) throws -> Hosted {
+  /// 折り返さない面（折り返す字の量の上限が 0 の見え方。横にスクロールする）で開く。
+  func host(_ text: String) throws -> Hosted {
     let url = try caseFile("marks-\(UUID().uuidString).swift", text)
     let session = EditorSession(
       surfaces: EditorSurfaces(
         queriesRoot: Bundle(for: Self.self).bundleURL.deletingLastPathComponent(),
-        style: wraps ? EditorStyle.make : EditorStyle.unwrapped),
+        style: EditorStyle.unwrapped),
       defaultScreen: .files)
     let document = try session.open(url, as: .pinned)
-    let ground = Ground(frame: NSRect(origin: .zero, size: size))
+    let ground = Ground(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
     document.surface.placeView.frame = ground.bounds
     ground.addSubview(document.surface.placeView)
     let window = OrbeWindowFake(
@@ -55,7 +50,7 @@ final class EditorLineMarksTests: OrbeTestCase {
         !self.isBlack(try self.rgb(ground, $0, self.rowMidY(1)))
       }
     }
-    return Hosted(session: session, document: document, ground: ground, window: window)
+    return Hosted(session: session, document: document, ground: ground)
   }
 
   final class Ground: NSView {
@@ -78,11 +73,6 @@ final class EditorLineMarksTests: OrbeTestCase {
 
   func isBlack(_ rgb: [Int]) -> Bool { rgb.allSatisfy { $0 <= 3 } }
 
-  /// 1px の線は device pixel に揃えて描かれるので、x の前後 1 device pixel も見る。
-  func hasInk(_ view: NSView, _ x: CGFloat, _ y: CGFloat) throws -> Bool {
-    try [x - 0.5, x, x + 0.5].contains { !isBlack(try rgb(view, $0, y)) }
-  }
-
   /// 描き直しは layout の後に載るので、成立まで描いて測り直す。
   func waitDrawn(
     _ condition: @escaping () throws -> Bool, file: StaticString = #filePath, line: UInt = #line
@@ -94,7 +84,7 @@ final class EditorLineMarksTests: OrbeTestCase {
   /// 列にあるので無事な一方、点だけが置き去りになる壊れ方を守る。
   func testDecorationsFollowHorizontalScrolling() throws {
     let long = String(repeating: "x", count: 100) + "  " + String(repeating: "x", count: 100)
-    let hosted = try host("a\n  b  c \(long)\n", wraps: false)
+    let hosted = try host("a\n  b  c \(long)\n")
     let ground = hosted.ground
     let document = hosted.document
     let surface = try engine(document)

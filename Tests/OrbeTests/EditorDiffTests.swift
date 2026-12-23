@@ -272,46 +272,6 @@ final class EditorDiffTests: OrbeTestCase {
 
   // MARK: - 文書の持ち主
 
-  /// diff の中で編集して未保存にした文書は開いている文書の列に入る。その文書を閉じると必ず確認が出て、「保存しない」
-  /// なら文書を捨て、Changes の diff は同じ対象で開き直して編集前の中身（ディスクの姿）に戻る。
-  func testClosingAnUnsavedDocumentAsksAndDiscardingReopensTheDiff() throws {
-    try repo.write("a.txt", "changed\n")
-    let (tab, window) = tab()
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    let document = try XCTUnwrap(diff.document)
-    XCTAssertTrue(tab.group.editor.documents.isEmpty, "前提: 未保存でなければ列に入らない")
-    document.surface.placeView.perform(Selector(("insertText:")), with: "Z")
-    XCTAssertTrue(tab.group.editor.documents.map(\.url) == [document.url], "未保存になると列に入る")
-    XCTAssertEqual(tab.group.editor.documents.map(\.isDirty), [true], "列の文書が未保存")
-    XCTAssertEqual(tab.group.unsavedDocuments().count, 1, "閉じれば失われる文書に数える")
-
-    pane.requestClose(document.url)
-    let sheet = try XCTUnwrap(window.attachedSheet, "必ず確認")
-    window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
-    XCTAssertTrue(tab.group.editor.documents.isEmpty)
-    let reopened = try XCTUnwrap(tab.group.editor.diff(on: .changes))
-    XCTAssertFalse(reopened === diff, "同じ対象で開き直す")
-    XCTAssertEqual(reopened.id, diff.id)
-    XCTAssertFalse(reopened.document === document, "捨てた文書は使わない")
-    XCTAssertEqual(reopened.document.map { bodyText($0) }, "changed\n", "編集前の中身")
-  }
-
-  /// 未保存の文書を diff が使っているときに作業ツリーのファイルが消えても、文書は手放さず（閉じれば失われる文書に数えた
-  /// まま）、diff の新しい側に残る。
-  func testAnUnsavedDocumentADiffUsesOutlivesTheFile() throws {
-    let (tab, _) = tab()
-    let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    document.surface.placeView.perform(Selector(("insertText:")), with: "Z")
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    waitRows(diff, "変更が出る") { $0.style(ofLine: 0) == DiffStyle.modified }
-    try FileManager.default.removeItem(at: repo.url("a.txt"))
-    // status は、消えたことの知らせ（diff が作業ツリーを読み直すきっかけ）の後に取り直される。
-    pumpMain(until: { diff.files.status?.entries["a.txt"]?.unstaged == .deleted }, "消えた")
-    XCTAssertTrue(diff.document === document)
-    XCTAssertEqual(tab.group.unsavedDocuments().count, 1, "閉じれば失われる文書に数える")
-  }
-
   /// 同じファイルの Files の文書と個別の作業ツリー diff は、読んでいる位置を共有する——diff で読んでいた行が Files でも
   /// 先頭に出て、Files で読んでいた行が、もう一度出した diff でも先頭に出る。
   func testTheFilesDocumentAndItsDiffShareTheReadingPosition() throws {

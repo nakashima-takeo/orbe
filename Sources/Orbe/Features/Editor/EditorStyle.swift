@@ -122,7 +122,7 @@ enum EditorSurfaceError: Error, Equatable {
   case noMetalDevice
 }
 
-/// セッションが文書を開くときに使う、queries の所在と面の作り方。テキストエンジン（OrbeEditorEngine）と合成する唯一の
+/// セッションが文書を開くときに使う、queries の所在と面の作り方と、整形表示の面。テキストエンジン（OrbeEditorEngine）と合成する唯一の
 /// 場所。テストは fake の面を作るものを渡せる。
 struct EditorSurfaces {
   let registry: LanguageRegistry
@@ -135,6 +135,8 @@ struct EditorSurfaces {
   let prepare: @MainActor () -> Void
   /// 面の上に描く文言（打ち切った行の印・PR のスレッド）の言語。
   let language: @MainActor () -> Language
+  /// 整形表示の面。無ければ、どの文書もコード表示だけになる。
+  let rendered: RenderedView?
   /// いくつかの面への操作を 1 つの取引にまとめる口（→ `transact`）。
   private let batch: @MainActor (() -> Void, (() -> Void)?) -> Void
 
@@ -143,6 +145,7 @@ struct EditorSurfaces {
     makeStack: @escaping @MainActor (StackOverview) -> (any SurfaceStack)? = { _ in nil },
     prepare: @escaping @MainActor () -> Void = {},
     language: @escaping @MainActor () -> Language = { .systemDefault },
+    rendered: RenderedView? = nil,
     batch: @escaping @MainActor (() -> Void, (() -> Void)?) -> Void = { body, then in
       body()
       then?()
@@ -153,7 +156,13 @@ struct EditorSurfaces {
     self.makeStack = makeStack
     self.prepare = prepare
     self.language = language
+    self.rendered = rendered
     self.batch = batch
+  }
+
+  /// 文書 `url` を整形表示にできるなら、その種類。
+  func format(of url: URL) -> RenderedFormat? {
+    rendered == nil ? nil : RenderedFormat(url)
   }
 
   /// いくつかの面への操作を、1 つの取引にまとめる——`body` の中で触れた面（並びの view の枠の変更を含む）は（閉じた面を
@@ -171,7 +180,8 @@ struct EditorSurfaces {
   init(
     registry: LanguageRegistry,
     language: @escaping @MainActor () -> Language = { .systemDefault },
-    style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make
+    style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make,
+    rendered: RenderedView? = nil
   ) {
     self.init(
       registry: registry,
@@ -180,17 +190,19 @@ struct EditorSurfaces {
         return makeMetalTextSurface(style: style(), omittedLabel: { label($0) })
       },
       makeStack: { makeMetalSurfaceStack(style: style(), overview: $0) },
-      prepare: prepareMetalTextEngine, language: language,
+      prepare: prepareMetalTextEngine, language: language, rendered: rendered,
       batch: { body, then in transactMetalTextSurfaces(body, then: then) })
   }
 
   /// 本物の面を、指定の根の queries で組む。
   init(
     queriesRoot: URL?, language: @escaping @MainActor () -> Language = { .systemDefault },
-    style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make
+    style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make,
+    rendered: RenderedView? = nil
   ) {
     self.init(
-      registry: LanguageRegistry(queriesRoot: queriesRoot), language: language, style: style)
+      registry: LanguageRegistry(queriesRoot: queriesRoot), language: language, style: style,
+      rendered: rendered)
   }
 
   /// queries は `.app` の同梱物（`BundledResources.root` 直下の資源バンドル）から解く。

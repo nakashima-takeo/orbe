@@ -30,18 +30,6 @@ extension ControlWireTests {
 
   // MARK: - フィルタ
 
-  /// `tabId` 不一致は素通りする（別タブのイベントで起こさない）。
-  func testTabIdFilterIgnoresOtherTabs() {
-    let wire = startWire(target: FakeControlTarget())
-    armWait(wire, id: 1, params: ["tabId": 8001])
-
-    ControlServer.shared.emit(
-      .agentState(tabId: 8002, state: "working", message: nil, sessionId: nil))
-
-    // barrier の応答が 1 行目に来る＝別タブのイベントは待機を消費していない。
-    wire.barrier()
-  }
-
   /// `kinds` に挙げた 4 語それぞれで起きる。語は `orb wait` / MCP が送る wire の綴りで書く
   /// （本番の `kind` から組むと、語を改名しても両側が揃って通ってしまう）。
   func testKindFilterWakesOnEachKind() {

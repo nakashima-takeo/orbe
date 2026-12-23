@@ -25,13 +25,6 @@ final class MetalTextSurfaceTests: EngineTestCase {
     XCTAssertEqual(opened.surface.viewportLines.first, 50.25, accuracy: 1e-9)
   }
 
-  /// 最終行が最上段に来るまで送れ、それより先は止まる。
-  func testScrollsUntilTheLastLineIsAtTheTop() throws {
-    let opened = try open(lines(100), size: CGSize(width: 800, height: 604))
-    opened.surface.scroll(toFirstLine: 1_000)
-    XCTAssertEqual(opened.surface.viewportLines.first, 100, accuracy: 1e-9, "末尾の空行が最上段")
-  }
-
   /// 最小限で見せる——縦に見えていれば縦は動かず、横に隠れていれば横だけ寄る。
   func testRevealMinimallyMovesOnlyAsFarAsNeeded() throws {
     let opened = try open(

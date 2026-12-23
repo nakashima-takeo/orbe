@@ -49,6 +49,7 @@ extension HarnessStreamNavigationAndKeyTests {
     nextTurn()
     XCTAssertTrue(tracker.isPinnedToBottom, "前提: 下端ピン有効状態から上スクロール離脱を検証する")
     XCTAssertFalse(model.showsComposerLiveStatus, "最下部表示中はコンポーザー上段の進行中行を出さない")
+    XCTAssertFalse(tracker.visibleItemIDs.isEmpty, "ビューの可視通知が表示中の項目として届く")
 
     // 2. 手動で十分上へスクロールして離脱するとコンポーザー上段の進行中行が現れる。
     scrollManuallyUp(scrollView: scrollView, window: window)

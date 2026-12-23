@@ -4,10 +4,11 @@ import XCTest
 
 @testable import Orbe
 
-/// `ScmOwnWrites` の部分操作（単一パス統一）と連続コミット整合のテスト。
+/// `ScmOwnWrites` の部分操作（単一パス統一）と連続コミット整合、`SourceControl` の操作の列と重なる操作の拒否のテスト。
 ///
 /// 壊れると何が起きるか。リネームや実行権限変更が残るファイルの部分解除直後のコミットで `.contentMismatch` になる、
-/// 意図しない自動 `add -A` で無関係ファイルまでコミットされる、部分破棄でゴミ箱へ移したファイルが `stagingFirst` に残る。
+/// 意図しない自動 `add -A` で無関係ファイルまでコミットされる、部分破棄でゴミ箱へ移したファイルが `stagingFirst` に残る、
+/// 同じ worktree でネット操作が重なる、push と並んで amend・取り消しが走り、push したコミットを書き換える。
 @MainActor
 final class ScmOwnWritesTests: OrbeTestCase {
   private func scratchControl() -> SourceControl {
@@ -190,6 +191,36 @@ final class ScmOwnWritesTests: OrbeTestCase {
     XCTAssertEqual(
       Set(rewriteFailWrites.content(changes).stagingFirst.map(\.path)), ["trash.txt", "keep.txt"])
     XCTAssertTrue(rewriteFailWrites.content(changes).unknown.isEmpty)
+  }
+
+  /// 操作の列にある操作と重なる操作は、始めずに拒否して失敗の文で知らせる——ボタンの可否に頼らない（メニューを開いている間に
+  /// 別の窓で始まった場合などに、すり抜ける）。ネット操作（コミットしてプッシュは、コミットの段の間も）が列にある間はネット操作と
+  /// amend・取り消しを、HEAD の書き換えが列にある間はプッシュと公開を拒否する。書き換えの後に順番どおり走る同期は拒否しない。
+  func testOperationsThatOverlapAQueuedOneAreRefused() throws {
+    let control = scratchControl()
+    let refused = { (kind: SourceControl.Kind, cause: SourceControl.FailureCause) in
+      SourceControl.Failure(kind: kind, cause: cause)
+    }
+    let network = try XCTUnwrap(control.enqueue(.commitAndPush, .commit))
+    control.fetch()
+    XCTAssertEqual(control.failure, refused(.fetch, .networkBusy))
+    control.amend(.staged())
+    XCTAssertEqual(control.failure, refused(.amend, .rewriteDuringNetwork))
+    control.undoLastCommit(.movedByOwnWrite)
+    XCTAssertEqual(control.failure, refused(.undo, .rewriteDuringNetwork))
+    XCTAssertEqual(control.operations.map(\.kind), [.commitAndPush])
+    control.finish(network, .cancelled)
+
+    let rewrite = try XCTUnwrap(control.enqueue(.amend, .amend))
+    control.push()
+    XCTAssertEqual(control.failure, refused(.push, .pushDuringRewrite))
+    control.publish()
+    XCTAssertEqual(control.failure, refused(.publish, .pushDuringRewrite))
+    control.sync()
+    XCTAssertNil(control.failure, "同期は拒否しない")
+    XCTAssertEqual(control.operations.map(\.kind), [.amend, .sync])
+    control.finish(rewrite, .cancelled)
+    pumpMain(until: { control.operations.isEmpty }, "同期は git 管理外の根なので git を起動せずに終わる")
   }
 
   /// 実 git で `RM`（リネーム＋実行権限変更）の本文変更を部分解除した直後に連続コミットしても、

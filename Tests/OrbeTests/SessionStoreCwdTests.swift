@@ -23,6 +23,15 @@ final class SessionStoreCwdTests: OrbeTestCase {
     XCTAssertEqual(store.baseDirectory(inWorkspaceAt: 0), "/tmp/ws-root")
   }
 
+  /// パレットで root に打たれた `~` は、ホームに展開される。展開しないと、文字どおりの `~/…` のフォルダは開けず、タブがホームで開く。
+  func testTildeTypedAsTheRootResolvesToHome() {
+    let store = makeStore(rootPath: "/tmp/ws-root", tabs: [])
+    store.setWorkspaceDir(0, to: "~/proj")
+    XCTAssertEqual(
+      store.baseDirectory(inWorkspaceAt: 0),
+      FileManager.default.homeDirectoryForCurrentUser.path + "/proj")
+  }
+
   /// タブ有り：選んでいるタブの cwd（ここでは initialCwd）を引き継ぎ、選んでいないタブの cwd も rootPath も使わない。
   func testSelectedTabCwdWinsOverOtherTabsAndRootPath() {
     let store = makeStore(

@@ -75,6 +75,17 @@ final class FakeTextSurface: TextSurface {
 
   func scroll(to position: RowPosition) {}
 
+  var readingPosition: ReadingPosition {
+    let position = viewport.top
+    let text = TextRope(storage as String)
+    guard position.line < text.lineCount else {
+      return ReadingPosition(offset: text.length + 1, rows: position.offset)
+    }
+    return ReadingPosition(offset: text.lineStart(position.line), rows: position.offset)
+  }
+
+  func scroll(to reading: ReadingPosition) {}
+
   func lineRow(of position: RowPosition) -> LineRow {
     position.offset < 0
       ? LineRow(line: position.line, offset: position.offset)
