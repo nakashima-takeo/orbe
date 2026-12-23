@@ -39,10 +39,30 @@ final class LineComparisonTests: XCTestCase {
       name: "書き換えに挟まれた短い一致は、つなげて 1 つ", old: ["return frame.width(«x + y»)"],
       new: ["return frame.width(«a - b»)"]),
     Case(
+      name: "書き換えた語に偶然残った字でも、途切れない", old: ["Text(target.«name»).font(.headline)"],
+      new: ["Text(target.«displayName(l10n: l10n)»).font(.headline)"]),
+    Case(
+      name: "1 語だけの書き換えなら、残る字が短くても足した字", old: ["let id = 1"],
+      new: ["let id«entifier» = 1"]),
+    Case(
+      name: "足した要素の中に元と同じ語があっても、途切れない",
+      old: [
+        "lineBackgrounds, shapes, decorShapes, overlays.under, highlightShapes«, overlays.over»,"
+      ],
+      new: [
+        "lineBackgrounds, «wide.shapes, »shapes, decorShapes, overlays.under, highlightShapes,"
+      ]),
+    Case(
       name: "字下げだけの変更は、増えた空白", old: ["  buffer.append(event)"], new: ["  «  »buffer.append(event)"]),
     Case(
       name: "空白だけの変更は、増減した空白", old: ["  case idle«    » = \"idle\""],
       new: ["  «  »case idle = \"idle\""]),
+    Case(
+      name: "空白どうしの書き換えに挟まれた字には付かない", old: ["x«\t»=«\t»1"],
+      new: ["x«    »=«    »1"]),
+    Case(
+      name: "空白で語の区切り方が変わっても、増減した空白", old: ["} else« »if (ready) {"],
+      new: ["} elseif (ready) {"]),
     Case(
       name: "行頭に足した語は、字下げに掛からない", old: ["    makeBuffer(size)"],
       new: ["    «return »makeBuffer(size)"]),
@@ -66,6 +86,12 @@ final class LineComparisonTests: XCTestCase {
       name: "同じ語でも、並びが違う行には付かない", old: ["f(alpha, gamma, delta)"],
       new: ["f(delta, gamma, alpha)"]),
     Case(
+      name: "並びの違う行が先にあっても、並びの同じ行と比べる", old: ["case .branches: \"Branches\""],
+      new: [
+        "case .newBranch: \"New branch\"",
+        "case .branches«(let repository)»: \"Branches« · \\(repository)»\"",
+      ]),
+    Case(
       name: "書き換えの後に何倍もの行を足しても、対応する行どうし", old: (0..<20).map { "let row\($0) = «1»" },
       new: (0..<20).map { "let row\($0) = «2»" } + (0..<120).map { "// note \($0 * 7919)" }),
     Case(
@@ -86,6 +112,30 @@ final class LineComparisonTests: XCTestCase {
       let pairs = LineComparison(old: TextRope(old), new: TextRope(new), for: .diff).pairs
       XCTAssertEqual(pairs.marked(.old, in: old), item.old, "書き換え前: \(item.name)")
       XCTAssertEqual(pairs.marked(.new, in: new), item.new, "書き換え後: \(item.name)")
+    }
+  }
+
+  /// 前後の字と同じ字で始まるか終わる変更は、範囲を前後にずらしても同じ変更になる。それでも、足した・消した字だけに地が付く——1 字ずつ
+  /// 打つ間も、打っていない閉じ引用符・閉じ括弧・前の文へ、地が動かない。
+  func testTheMarkStaysOnTheInsertedCharacters() {
+    let cases = [
+      (before: "[\"foo\", \"bar\"", inserted: ", \"baz\", \"qux\"", after: "]"),
+      (before: "let name = \"foo\"", inserted: " + \"bar\"", after: ""),
+      (before: "items.map(parse)", inserted: ".filter(isValid)", after: ""),
+      (before: "apply(offset: Int", inserted: ", length: Int", after: ")"),
+      (before: "結果が届くと、画面を更新する。", inserted: "古い値は破棄する。", after: ""),
+    ]
+    for item in cases {
+      let plain = item.before + item.after
+      for count in 1...item.inserted.count {
+        let inserted = item.inserted.prefix(count)
+        let long = item.before + inserted + item.after
+        let marked = item.before + "«\(inserted)»" + item.after
+        let added = LineComparison(old: TextRope(plain), new: TextRope(long), for: .diff).pairs
+        XCTAssertEqual(added.marked(.new, in: long), [marked], "足した字")
+        let removed = LineComparison(old: TextRope(long), new: TextRope(plain), for: .diff).pairs
+        XCTAssertEqual(removed.marked(.old, in: long), [marked], "消した字")
+      }
     }
   }
 
@@ -180,11 +230,15 @@ final class LineComparisonTests: XCTestCase {
       Array(repeating: "  x", count: count).joined(separator: "\n")
     }
     let rest = LinePairing.maximumLines - 1
+    let words = { (space: String) in
+      Array(repeating: "a", count: SequenceDiff.maximumEdits + 2).joined(separator: space)
+    }
     let cases = [
       (name: "字数の合計が上限", old: word + " 1", new: word + " 2", isMarked: true),
       (name: "字数の合計が上限を越える", old: word + " 1", new: word + " 22", isMarked: false),
       (name: "1 行の中の変更が上限", old: original, new: rewritten(edits), isMarked: true),
       (name: "1 行の中の変更が上限を越える", old: original, new: rewritten(edits + 1), isMarked: false),
+      (name: "空白だけの変更は上限を越えても地が付く", old: words(" "), new: words("  "), isMarked: true),
       (name: "行の数の合計が上限", old: "x", new: indented(rest), isMarked: true),
       (name: "行の数の合計が上限を越える", old: "x", new: indented(rest + 1), isMarked: false),
     ]
