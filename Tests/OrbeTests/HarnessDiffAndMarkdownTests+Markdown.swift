@@ -295,11 +295,11 @@ extension HarnessDiffAndMarkdownTests {
     guard case .paragraph(let runs)? = blocks.first else {
       return XCTFail("段落でない: \(blocks)")
     }
-    let linkedTexts = runs.compactMap { run in run.link.map { (run.text, $0.absoluteString) } }
+    let linkedTexts = runs.compactMap { run in run.link?.webURLString.map { (run.text, $0) } }
     XCTAssertEqual(
       linkedTexts.map(\.0),
       ["安全", "メール", "裸入り", "https://bare.example/path"],
-      "許可スキームの明示リンクと裸 URL のみがリンク化され、危険スキームと画像 URL は除外される")
+      "許可スキームの明示リンクと裸 URL のみが Web リンクになり、危険スキームと画像 URL は除外される")
     XCTAssertEqual(
       linkedTexts.map(\.1),
       [
@@ -317,12 +317,9 @@ extension HarnessDiffAndMarkdownTests {
     // 明示リンクのラベル中に裸 URL を含んでも外側のリンク先が保たれ二重オートリンク化しない。
     let nested = HarnessMarkdown.blocks("[https://inner.example](https://outer.example)")
     guard case .paragraph(let nestedRuns)? = nested.first else { return XCTFail("段落でない") }
+    let outer = try XCTUnwrap(URL(string: "https://outer.example"))
     XCTAssertEqual(
-      nestedRuns,
-      [
-        HarnessMarkdownInlineRun(
-          "https://inner.example", link: URL(string: "https://outer.example"), linkId: 0)
-      ])
+      nestedRuns, [HarnessMarkdownInlineRun("https://inner.example", link: .web(outer), linkId: 0)])
   }
 
   private func assertHTMLCommentsStrippedAndCodeFenceSanitized() {
@@ -378,7 +375,7 @@ extension HarnessDiffAndMarkdownTests {
       codeRuns.map(\.text), ["a", "b"],
       "隣接するインラインコードは同一リンク下でも自動マージせずチップ境界を保持する")
     XCTAssertEqual(
-      codeRuns.map { $0.link?.absoluteString },
+      codeRuns.map { $0.link?.webURLString },
       ["https://example.com", "https://example.com"])
   }
 

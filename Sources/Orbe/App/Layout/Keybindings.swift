@@ -3,9 +3,9 @@ import AppKit
 /// Orbe（chrome）が先取りするキー操作。surface へは転送しない。
 /// mac 慣習ベースのキュレート既定の単一ソース。
 enum ChromeAction {
-  case increaseFontSize
-  case decreaseFontSize
-  case resetFontSize
+  case increaseFontSize  // 文字を大きくする（端末は端末の文字・ハーネスは会話と入力欄）
+  case decreaseFontSize  // 文字を小さくする（対象は increaseFontSize と同じ）
+  case resetFontSize  // 文字を標準の大きさに戻す（対象は increaseFontSize と同じ）
   case closeTab
   case showClosedAgentsPalette  // 閉じたエージェント パレットを開く
   case nextTab
@@ -20,8 +20,8 @@ enum ChromeAction {
   case openEditor  // 基点（選んでいるタブの cwd、無ければ workspace の root）を GUI エディタで開く
   case rename  // フォーカス中タブをリネーム
   case showSettings  // 設定パレットを開く
-  case scrollToTop  // スクロールバック先頭へジャンプ
-  case scrollToBottom  // スクロールバック末尾へジャンプ
+  case scrollToTop  // 先頭へジャンプ（端末はスクロールバック・エディターは文書・ハーネスは会話）
+  case scrollToBottom  // 末尾へジャンプ（対象は scrollToTop と同じ）
   case toggleHelp  // ヘルプオーバーレイ（ショートカットチートシート）をトグル開閉
   case toggleEditorFace  // エディターを開く・閉じる。選んでいるタブが無ければ shell の新しいタブを開いてエディターで見せる
   case saveDocument  // エディター焦点の文書を保存
@@ -30,7 +30,7 @@ enum ChromeAction {
   case toggleWindowPin  // 主窓を最前面に固定する・固定を解く
 }
 
-/// 面（surface・エディター pane）から届く、ウィンドウレベルの chrome 操作（タブ・workspace）。
+/// 面（surface・エディター pane・ハーネスのホスト面）から届く、ウィンドウレベルの chrome 操作（タブ・workspace）。
 enum WindowCommand {
   case closeTab
   case showClosedAgentsPalette
@@ -50,16 +50,29 @@ enum WindowCommand {
   case toggleWindowPin
 }
 
-/// ハーネスタブ面（Z=0）に焦点がある間の `ChromeAction` 振り分け分類。
-enum HarnessKeyRouting: Equatable {
+/// 焦点の面がそれぞれの意味で扱う（または無効として消費・素通しする）面ローカル操作。
+enum FaceLocalChromeAction: Equatable {
+  case increaseFontSize
+  case decreaseFontSize
+  case resetFontSize
+  case find
+  case scrollToTop
+  case scrollToBottom
+  case saveDocument
+  case toggleEditorSidebar
+  case toggleEditorItemList
+}
+
+/// `ChromeAction` の排他分類。
+enum ChromeActionScope: Equatable {
   case window(WindowCommand)
-  case block
-  case passthrough
+  case faceLocal(FaceLocalChromeAction)
 }
 
 extension ChromeAction {
-  /// ハーネスタブ焦点時の単一キー振り分け（default 無しの網羅 switch）。
-  var harnessRouting: HarnessKeyRouting {
+  /// ウィンドウ共通と面ローカルの分類。各面のキー経路と window レベル経路（`ChromeHostingView`）が共有する。
+  /// 網羅 switch（default 無し）＝新ケース追加時に分類をコンパイルで求める。
+  var scope: ChromeActionScope {
     switch self {
     case .closeTab: return .window(.closeTab)
     case .showClosedAgentsPalette: return .window(.showClosedAgentsPalette)
@@ -77,62 +90,45 @@ extension ChromeAction {
     case .toggleEditorFace: return .window(.toggleEditorFace)
     case .findInProject: return .window(.findInProject)
     case .toggleWindowPin: return .window(.toggleWindowPin)
-    case .increaseFontSize, .decreaseFontSize, .resetFontSize, .saveDocument,
-      .toggleEditorSidebar, .toggleEditorItemList, .find:
-      return .block
-    case .scrollToTop, .scrollToBottom:
-      return .passthrough
+    case .increaseFontSize: return .faceLocal(.increaseFontSize)
+    case .decreaseFontSize: return .faceLocal(.decreaseFontSize)
+    case .resetFontSize: return .faceLocal(.resetFontSize)
+    case .find: return .faceLocal(.find)
+    case .scrollToTop: return .faceLocal(.scrollToTop)
+    case .scrollToBottom: return .faceLocal(.scrollToBottom)
+    case .saveDocument: return .faceLocal(.saveDocument)
+    case .toggleEditorSidebar: return .faceLocal(.toggleEditorSidebar)
+    case .toggleEditorItemList: return .faceLocal(.toggleEditorItemList)
     }
   }
 
-  /// WindowController へ届く window コマンドへの写像。各面ローカル操作は nil。
-  /// 各面のキー経路と window レベル経路（`ChromeHostingView`）が共有する単一ソース mapping（網羅 switch）。
+  /// WindowController へ届く window コマンド。面ローカル操作は nil。
   var windowCommand: WindowCommand? {
-    switch self {
-    case .closeTab: return .closeTab
-    case .showClosedAgentsPalette: return .showClosedAgentsPalette
-    case .nextTab: return .nextTab
-    case .prevTab: return .prevTab
-    case .switchWorkspace: return .switchWorkspace
-    case .launchDefaultAgent: return .launchDefaultAgent
-    case .showAgentPalette: return .showAgentPalette
-    case .showWorktreePalette: return .showWorktreePalette
-    case .newTab: return .newTab
-    case .openEditor: return .openEditor
-    case .rename: return .renameTab
-    case .showSettings: return .showSettings
-    case .toggleHelp: return .toggleHelp
-    case .toggleEditorFace: return .toggleEditorFace
-    case .findInProject: return .findInProject
-    case .toggleWindowPin: return .toggleWindowPin
-    case .increaseFontSize, .decreaseFontSize, .resetFontSize, .find,
-      .scrollToTop, .scrollToBottom, .saveDocument, .toggleEditorSidebar, .toggleEditorItemList:
-      return nil
-    }
+    if case .window(let command) = scope { return command }
+    return nil
   }
 
-  /// キーを所有する面。window コマンドは面を問わず上位へ、端末専用キーはエディター焦点中に消え、
-  /// エディター専用キーは端末焦点中に端末へ素通しし、両面キーは焦点の面がそれぞれの意味で扱う。
+  /// キーを所有する面（端末・エディター・ハーネスの 3 面）。window コマンドは面を問わず上位へ届く。
+  /// エディター専用キーは端末では端末へ素通しし、ハーネスでは消費する。各面共通のキーは焦点の面が
+  /// それぞれの意味で扱い、意味を持たない面では何も起こさず消費する。
   enum Owner {
     case window
-    case terminal
     case editor
     case eachFace
   }
 
-  /// 網羅 switch（default 無し）＝新ケース追加時に所有面の分類をコンパイルで求める。
   var owner: Owner {
-    switch self {
-    case .closeTab, .showClosedAgentsPalette, .nextTab, .prevTab, .switchWorkspace,
-      .launchDefaultAgent, .showAgentPalette, .showWorktreePalette, .newTab, .openEditor,
-      .rename, .showSettings, .toggleHelp, .toggleEditorFace, .findInProject, .toggleWindowPin:
+    switch scope {
+    case .window:
       return .window
-    case .increaseFontSize, .decreaseFontSize, .resetFontSize:
-      return .terminal
-    case .saveDocument, .toggleEditorSidebar, .toggleEditorItemList:
-      return .editor
-    case .find, .scrollToTop, .scrollToBottom:
-      return .eachFace
+    case .faceLocal(let local):
+      switch local {
+      case .saveDocument, .toggleEditorSidebar, .toggleEditorItemList:
+        return .editor
+      case .increaseFontSize, .decreaseFontSize, .resetFontSize, .find, .scrollToTop,
+        .scrollToBottom:
+        return .eachFace
+      }
     }
   }
 }

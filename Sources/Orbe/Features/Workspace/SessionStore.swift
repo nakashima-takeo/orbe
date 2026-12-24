@@ -349,11 +349,10 @@ final class SessionStore {
   /// workspace のディレクトリ設定（rootPath）を変更する。`~` はホーム展開する（空・範囲外・
   /// `canChangeDir` が偽は false）。
   @discardableResult func setWorkspaceDir(_ index: Int, to path: String) -> Bool {
-    let trimmed = path.trimmingCharacters(in: .whitespaces)
-    guard workspaces.indices.contains(index), canChangeDir(index), !trimmed.isEmpty else {
+    guard workspaces.indices.contains(index), canChangeDir(index), !path.isEmpty else {
       return false
     }
-    workspaces[index].rootPath = (trimmed as NSString).expandingTildeInPath
+    workspaces[index].rootPath = (path as NSString).expandingTildeInPath
     return true
   }
 

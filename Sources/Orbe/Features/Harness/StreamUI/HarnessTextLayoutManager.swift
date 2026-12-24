@@ -1,28 +1,40 @@
 import AppKit
 
+/// 押せるリンクの開く先。
+enum HarnessInlineLinkTarget: Sendable, Equatable {
+  case web(URL)
+  /// 実在を確かめた絶対パス。
+  case file(path: String, lines: UntrustedLink.LineTarget?)
+
+  /// ホバーに出す正規化した URL。
+  var previewURL: String {
+    switch self {
+    case .web(let url): return url.absoluteString
+    case .file(let path, let lines):
+      let url = URL(filePath: path, directoryHint: .notDirectory).absoluteString
+      return lines.map { "\(url)#\($0.fragment)" } ?? url
+    }
+  }
+}
+
 /// `NSAttributedString` 上でリンク 1 インスタンスを一意に表す不変ペイロード。
 /// `NSObject` 準拠で値等価を実装し、TextKit の属性ラン統合と等価比較を正常に機能させる。
 final class HarnessInlineLinkPayload: NSObject, Sendable {
   let id: Int
-  let url: URL
+  let target: HarnessInlineLinkTarget
 
-  init(id: Int, url: URL) {
+  init(id: Int, target: HarnessInlineLinkTarget) {
     self.id = id
-    self.url = url
+    self.target = target
     super.init()
   }
 
   override func isEqual(_ object: Any?) -> Bool {
     guard let other = object as? HarnessInlineLinkPayload else { return false }
-    return id == other.id && url == other.url
+    return id == other.id && target == other.target
   }
 
-  override var hash: Int {
-    var hasher = Hasher()
-    hasher.combine(id)
-    hasher.combine(url)
-    return hasher.finalize()
-  }
+  override var hash: Int { id.hashValue }
 }
 
 extension NSAttributedString.Key {
@@ -38,6 +50,7 @@ extension NSAttributedString.Key {
 }
 
 /// 全行の行高を一定に固定し、主フォントの字面を行の上下中央へ配置する TextKit 1 デリゲート。
+/// 段落前の余白（`paragraphSpacingBefore`）は行高に含めず、行の上に空ける。
 final class HarnessLineLayoutDelegate: NSObject, NSLayoutManagerDelegate {
   private(set) var lineHeight: CGFloat
   private(set) var baseline: CGFloat
@@ -66,6 +79,8 @@ final class HarnessLineLayoutDelegate: NSObject, NSLayoutManagerDelegate {
     in textContainer: NSTextContainer,
     forGlyphRange glyphRange: NSRange
   ) -> Bool {
+    let spacingBefore = lineFragmentUsedRect.pointee.minY - lineFragmentRect.pointee.minY
+    lineFragmentRect.pointee.origin.y += spacingBefore
     lineFragmentRect.pointee.size.height = lineHeight
     lineFragmentUsedRect.pointee.size.height = lineHeight
     baselineOffset.pointee = baseline
@@ -73,7 +88,7 @@ final class HarnessLineLayoutDelegate: NSObject, NSLayoutManagerDelegate {
   }
 }
 
-/// ハーネス Assistant 本文・コードブロック専用の TextKit 1 レイアウトマネージャ。
+/// ハーネス Assistant 本文・コードブロック・diff 本文共用の TextKit 1 レイアウトマネージャ。
 /// インラインコードチップ・常時／ホバー強調リンク下線・生成中キャレットの描画と当たり矩形を単一計算源で共有する。
 final class HarnessTextLayoutManager: NSLayoutManager {
   struct LinkHitRect {
@@ -87,16 +102,16 @@ final class HarnessTextLayoutManager: NSLayoutManager {
     let hitRect: NSRect
   }
 
-  static let chipPadX = Theme.Layout.harnessMdInlineCodePadX
-  static let chipPadY = Theme.Layout.harnessMdInlineCodePadY
-  static let chipRadius = Theme.Layout.harnessMdInlineCodeRadius
-  static let codeFont = Theme.Typography.harnessMdInlineCode
-
   let lineLayoutDelegate: HarnessLineLayoutDelegate
-  var baseFont: NSFont
+  private(set) var baseFont: NSFont
+  private(set) var textMetrics = HarnessTextMetrics.standard
+  private(set) var codeFont = Theme.Typography.harnessMdInlineCode
   var hoveredLinkId: Int?
   var showsCaret = false
   var isCaretVisible = false
+  /// 検索の一致（文字範囲、昇順）と、その中の現在の一致。
+  var searchRanges: [NSRange] = []
+  var currentSearchIndex: Int?
 
   override init() {
     let font = Theme.Typography.harnessMdBody
@@ -110,16 +125,28 @@ final class HarnessTextLayoutManager: NSLayoutManager {
 
   required init?(coder: NSCoder) { fatalError("not supported") }
 
-  func configureTypography(baseFont: NSFont, lineHeight: CGFloat) {
+  var chipPadX: CGFloat { textMetrics.length(Theme.Layout.harnessMdInlineCodePadX) }
+  var chipPadY: CGFloat { textMetrics.length(Theme.Layout.harnessMdInlineCodePadY) }
+  var chipRadius: CGFloat { textMetrics.length(Theme.Layout.harnessMdInlineCodeRadius) }
+
+  /// `baseFont` と `lineHeight` は倍率を掛けた後の値で受ける。
+  func configureTypography(
+    baseFont: NSFont, lineHeight: CGFloat, textMetrics: HarnessTextMetrics
+  ) {
     self.baseFont = baseFont
+    self.textMetrics = textMetrics
+    codeFont = textMetrics.nsFont(Theme.Typography.harnessMdInlineCode)
     lineLayoutDelegate.update(lineHeight: lineHeight, font: baseFont)
   }
 
   override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
-    if glyphsToShow.length > 0, let container = textContainers.first {
-      drawCodeChips(forGlyphRange: glyphsToShow, in: container, at: origin)
+    guard glyphsToShow.length > 0, let container = textContainers.first else {
+      super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+      return
     }
+    drawCodeChips(forGlyphRange: glyphsToShow, in: container, at: origin)
     super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+    drawSearchMatches(forGlyphRange: glyphsToShow, in: container, at: origin)
   }
 
   override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
@@ -136,7 +163,7 @@ final class HarnessTextLayoutManager: NSLayoutManager {
     guard rect.insetBy(dx: -1, dy: -1).intersects(dirtyRect) else { return }
     NSGraphicsContext.saveGraphicsState()
     Theme.Color.stateWorking.setFill()
-    let radius = Theme.Layout.harnessStreamCaretRadius
+    let radius = textMetrics.length(Theme.Layout.harnessStreamCaretRadius)
     NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
     NSGraphicsContext.restoreGraphicsState()
   }
@@ -145,6 +172,7 @@ final class HarnessTextLayoutManager: NSLayoutManager {
   static func measureLayout(
     layoutManager: NSLayoutManager,
     in container: NSTextContainer,
+    textMetrics: HarnessTextMetrics,
     showsCaret: Bool,
     endsWithCodeChip: Bool
   ) -> CGSize {
@@ -164,8 +192,9 @@ final class HarnessTextLayoutManager: NSLayoutManager {
         var lineWidth = usedRect.width
         let isLastLine = NSMaxRange(lineRange) == glyphCount && extraRect.height <= 0
         if showsCaret, isLastLine {
-          let chipTail: CGFloat = endsWithCodeChip ? chipPadX : 0
-          lineWidth += chipTail + HarnessStreamingCaret.trailingExtent
+          let chipTail: CGFloat =
+            endsWithCodeChip ? textMetrics.length(Theme.Layout.harnessMdInlineCodePadX) : 0
+          lineWidth += chipTail + HarnessStreamingCaret.trailingExtent(textMetrics)
         }
         maxWidth = max(maxWidth, lineWidth)
         totalHeight = max(totalHeight, lineRect.maxY)
@@ -174,7 +203,7 @@ final class HarnessTextLayoutManager: NSLayoutManager {
     }
     if extraRect.height > 0 {
       if showsCaret {
-        maxWidth = max(maxWidth, Theme.Layout.harnessStreamCaretWidth)
+        maxWidth = max(maxWidth, textMetrics.length(Theme.Layout.harnessStreamCaretWidth))
       }
       totalHeight = max(totalHeight, extraRect.maxY)
     }

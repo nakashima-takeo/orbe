@@ -13,12 +13,13 @@ extension DesignSceneFixtures {
       通常の本文段落（14pt / 行高 1.68 / `textPrimary`）。**太字の強調**、*イタリックと Italic*、\
       ***太字斜体***、~~取り消し線~~、\
       そして許可された外部リンク https://docs.anthropic.com/en/api/overview と \
-      [`リンク内コード`](https://example.com/code) と不許可リンク [禁止](file:///etc/passwd) が混在しても\
+      [`リンク内コード`](https://example.com/code) と不許可リンク [禁止](vscode://file/etc/passwd) が混在しても\
       視覚バランスが崩れないことを確認します。
 
       折り返しと隣接エッジケース：`Sources/Orbe/Features/Harness/StreamUI/HarnessMarkdownView.swift` や \
       `/var/folders/jz/379yxrqs0bvbrhxc2y7nhxzm0000gn/T/claude-usage-cache.json`、さらに直接隣接 \
-      `alpha`**`beta`** と空白挟み `gamma` `delta` です。
+      `alpha`**`beta`** と空白挟み `gamma` `delta` です。通常テキストの docs/design/design-system.md:183 も\
+      実在すればリンクになり、docs/removed.md や 12:30・16:9 は平文のままです。
 
       ## H2: セクション見出し（16.5pt・1px 下線）
 
@@ -58,7 +59,11 @@ extension DesignSceneFixtures {
     return harnessMarkdownSceneModel(
       prompt: "見出し H1〜H6・インラインコード・コードブロックを 1 画面で確認したい",
       reply: markdown,
-      pendingReply: nil
+      pendingReply: nil,
+      existingFiles: [
+        "Sources/Orbe/Features/Harness/StreamUI/HarnessMarkdownView.swift",
+        "docs/design/design-system.md",
+      ]
     )
   }
 
@@ -72,6 +77,7 @@ extension DesignSceneFixtures {
       | `harnessMdH1` | 大見出し（下端 6pt パディング＋1px 下線） | 19pt | 28pt | 11pt |
       | `harnessMdH2` | セクション見出し（下端 5pt パディング＋1px 下線） | 16.5pt | 26pt | 9pt |
       | `harnessMdBody` | 長文の日本語説明が入っても短い数値列を押し潰さず、長文列だけ自然に折り返す | 14pt | 0pt | 14pt |
+      | `docs/design/tokens.json` | 値の一覧。説明は docs/design/design-system.md にある | — | — | — |
 
       | 識別子 | 対象モジュール | 入力サイズ | 出力サイズ | 所要時間 | キャッシュ | 対象言語 | スクロール方式 | 備考 |
       | --- | --- | ---: | ---: | ---: | :---: | --- | --- | --- |
@@ -84,6 +90,7 @@ extension DesignSceneFixtures {
         - レベル 1（中抜き丸マーカー）
           - レベル 2（小四角マーカー）
       - 複数行に折り返すリスト項目でも、2 行目以降の左端が 1 行目の本文開始位置にピタッと揃い、視線がガタつきません。
+      - 実装は Sources/Orbe/Features/Harness/StreamUI/HarnessMarkdownView.swift:42 にあります。
 
       9. 9 番目の項目（1 桁と 2 桁の右端が揃う確認）
       10. 10 番目の項目（`monospacedDigit` で桁ズレなし）
@@ -95,7 +102,7 @@ extension DesignSceneFixtures {
       ## 引用と水平線
 
       > **設計契約:** 変換層は `PrCommentMarkdown` から分離し、PR コメントの描画・既存テストへ一切の影響を与えません\
-      （[docs/spec/agent/harness-stream.md](https://example.com/spec)）。
+      （[ストリームの仕様](docs/spec/agent/harness-stream.md)）。
       >
       > - 引用内のリストや `インラインコード` も同じ規則で描画します。
 
@@ -105,11 +112,19 @@ extension DesignSceneFixtures {
       """
     let pending =
       "`HarnessQuotaEvaluatorTests` の全 14 件を確認しています。"
-      + "`fiveHour == nil` かつ `sevenDay` 超過の境界ケースも既にカバーされて"
+      + "`fiveHour == nil` かつ `sevenDay` 超過の境界ケースもカバー済みです。"
+      + "判定の実装は Sources/Orbe/Features/Harness/HarnessQuotaEvaluator.swift:"
     return harnessMarkdownSceneModel(
       prompt: "表・ネストリスト・タスクリスト・引用・水平線・生成中キャレットを確認したい",
       reply: markdown,
-      pendingReply: pending
+      pendingReply: pending,
+      existingFiles: [
+        "Sources/Orbe/Features/Harness/HarnessQuotaEvaluator.swift",
+        "Sources/Orbe/Features/Harness/StreamUI/HarnessMarkdownView.swift",
+        "docs/design/design-system.md",
+        "docs/design/tokens.json",
+        "docs/spec/agent/harness-stream.md",
+      ]
     )
   }
 
@@ -155,8 +170,11 @@ extension DesignSceneFixtures {
   private static func harnessMarkdownSceneModel(
     prompt: String,
     reply: String,
-    pendingReply: String?
+    pendingReply: String?,
+    existingFiles: [String] = []
   ) -> HarnessStreamModel {
+    let cwd = "/Users/demo/github/orbe"
+    let existing = Set(existingFiles.map { "\(cwd)/\($0)" })
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
@@ -176,14 +194,15 @@ extension DesignSceneFixtures {
       pendingReply.map { ["s1": [.message(text: $0)]] } ?? [:]
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil),
-      cwd: "/Users/demo/github/orbe",
+      cwd: cwd,
       sessions: sessions,
       entriesBySession: ["s1": entries],
       pendingBySession: pending,
       previewNow: designOpenedAt,
       previewTurnStartedAt: harnessPreviewTurnStartedAt,
       usageStore: harnessPreviewUsageStore(),
-      workingLocation: harnessWorkingLocation()
+      workingLocation: harnessWorkingLocation(),
+      fileReferenceStore: HarnessFileReferenceStore(fileExists: { existing.contains($0) })
     )
     if pendingReply != nil {
       model.configurePreviewInteraction(isLive: true, hasRunningTurn: true)

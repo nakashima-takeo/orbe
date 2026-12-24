@@ -49,7 +49,7 @@ extension HarnessEngineTests {
     XCTAssertEqual(Self.connectedEntries(hub, "s2").first?.excludedMCPServers, bothExcluded)
     pumpMain(
       until: { hub.parentHandoffBlocker == nil }, timeout: Support.timeout,
-      "子のアダプタの停止が終わり、親 CLI を切り替えられる")
+      "子の CLI の回収が終わり、親を切り替えられる")
 
     let result = try Support.awaitMain {
       await hub.handoffRoot(to: .codex, model: .cliDefault, origin: .manual)

@@ -90,7 +90,9 @@ final class OrbeCliProcessTests: OrbeTestCase {
       created["rootPath"] as? String, "/tmp", "ws new: --dir <path> が rootPath として効く")
 
     step(control, ["ws", "rename", "\(scratchId)", "renamed"], expect: "renamed workspace")
-    step(control, ["ws", "dir", "\(scratchId)", "/tmp/l4-root"], expect: "set workspace")
+    let newRoot = TestScratch.caseDir.standardizedFileURL.appendingPathComponent("l4-root").path
+    try FileManager.default.createDirectory(atPath: newRoot, withIntermediateDirectories: true)
+    step(control, ["ws", "dir", "\(scratchId)", newRoot], expect: "set workspace")
     // ws new は作成と同時にアクティブ化するため、ここは冪等 activate ではない実際の切り替えになる。
     step(control, ["ws", "switch", "\(mainId)"], expect: "switched to workspace \(mainId)")
 
@@ -103,7 +105,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
       "ws rename: 改名が一覧に反映される")
     XCTAssertEqual(
       afterSwitch.first(where: { $0["id"] as? String == scratchId })?["rootPath"] as? String,
-      "/tmp/l4-root", "ws dir: rootPath の変更が一覧に反映される")
+      newRoot, "ws dir: rootPath の変更が一覧に反映される")
     return scratchId
   }
 

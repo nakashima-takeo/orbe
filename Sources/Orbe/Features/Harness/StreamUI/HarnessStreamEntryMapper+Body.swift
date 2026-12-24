@@ -124,7 +124,7 @@ extension HarnessStreamEntryMapper {
       path: String,
       oldText: String?,
       newText: String,
-      allowsEditorInspect: Bool,
+      source: HarnessDiffSource?,
       diffResult: (String?, String) -> HarnessDiffResult
     ) -> HarnessDiffResult? {
       guard canAcceptBlock else {
@@ -132,7 +132,7 @@ extension HarnessStreamEntryMapper {
         return nil
       }
       let result = diffResult(oldText, newText)
-      blocks.append(.diff(path: path, result: result, allowsEditorInspect: allowsEditorInspect))
+      blocks.append(.diff(path: path, result: result, source: source))
       return result
     }
 

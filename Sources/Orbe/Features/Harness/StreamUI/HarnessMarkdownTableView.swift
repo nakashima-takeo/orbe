@@ -52,6 +52,7 @@ struct HarnessMarkdownTableLayout: Layout {
   let columnCount: Int
   let bodyRowCount: Int
   let availableWidth: CGFloat
+  let textMetrics: HarnessTextMetrics
 
   struct Metrics {
     var columnWidths: [CGFloat]
@@ -64,15 +65,17 @@ struct HarnessMarkdownTableLayout: Layout {
   static func computeColumnWidths(
     headerNaturals: [CGFloat],
     columnNaturals: [CGFloat],
-    availableWidth: CGFloat
+    availableWidth: CGFloat,
+    textMetrics: HarnessTextMetrics
   ) -> [CGFloat] {
     let count = columnNaturals.count
     guard count > 0 else { return [] }
     let targetWidth = max(1, availableWidth)
     let naturals = columnNaturals.map { max(1, $0) }
+    let headerCapWidth = textMetrics.length(Theme.Layout.harnessMdTableHeaderCapWidth)
+    let colMinFloor = textMetrics.length(Theme.Layout.harnessMdTableColMinFloor)
     let floors: [CGFloat] = (0..<count).map { col in
-      let headerCap = min(headerNaturals[col], Theme.Layout.harnessMdTableHeaderCapWidth)
-      let minFloor = max(headerCap, Theme.Layout.harnessMdTableColMinFloor)
+      let minFloor = max(min(headerNaturals[col], headerCapWidth), colMinFloor)
       return min(naturals[col], minFloor)
     }
 
@@ -110,8 +113,9 @@ struct HarnessMarkdownTableLayout: Layout {
       return widths
     }
 
-    // ③ 最小許容幅の和が溢れる多列: 各列を上限 280pt で切り、横スクロールへ回す。
-    return naturals.map { min($0, Theme.Layout.harnessMdTableScrollColMax) }
+    // ③ 最小許容幅の和が溢れる多列: 各列を上限幅で切り、横スクロールへ回す。
+    let scrollColMax = textMetrics.length(Theme.Layout.harnessMdTableScrollColMax)
+    return naturals.map { min($0, scrollColMax) }
   }
 
   func makeCache(subviews: Subviews) -> Metrics {
@@ -183,7 +187,8 @@ struct HarnessMarkdownTableLayout: Layout {
     let widths = Self.computeColumnWidths(
       headerNaturals: headerNaturals,
       columnNaturals: columnNaturals,
-      availableWidth: availableWidth
+      availableWidth: availableWidth,
+      textMetrics: textMetrics
     )
     var rowHeights = Array(repeating: CGFloat(0), count: totalRows)
     for row in 0..<totalRows {
@@ -210,6 +215,7 @@ struct HarnessMarkdownTableView: View {
   var baseTextColor: NSColor = Theme.Color.textPrimary
   var caret: HarnessStreamingCaret?
 
+  @Environment(\.harnessTextMetrics) private var textMetrics
   @State private var viewportWidth: CGFloat = 0
   @State private var hoverState = HarnessTableHoverState()
 
@@ -236,7 +242,8 @@ struct HarnessMarkdownTableView: View {
       HarnessMarkdownTableLayout(
         columnCount: table.columnCount,
         bodyRowCount: table.rows.count,
-        availableWidth: effectiveViewportWidth
+        availableWidth: effectiveViewportWidth,
+        textMetrics: textMetrics
       ) {
         // 行背景（ヘッダー + 本体行）
         headerRowBackground
@@ -254,6 +261,7 @@ struct HarnessMarkdownTableView: View {
             alignment: table.alignments[col],
             caret: targetCaretCell?.row == 0 && targetCaretCell?.col == col ? caret : nil
           )
+          .harnessSearchPart(.cell(row: 0, column: col))
         }
         // 本体セル
         ForEach(table.rows.indices, id: \.self) { rowIndex in
@@ -266,6 +274,7 @@ struct HarnessMarkdownTableView: View {
               caret: targetCaretCell?.row == rowIndex + 1 && targetCaretCell?.col == col
                 ? caret : nil
             )
+            .harnessSearchPart(.cell(row: rowIndex + 1, column: col))
           }
         }
       }
@@ -304,7 +313,7 @@ struct HarnessMarkdownTableView: View {
     ZStack(alignment: frameAlignment(for: alignment)) {
       HarnessMarkdownInlineTextView(
         runs: runs,
-        baseFont: Theme.Typography.harnessMdTableHeader,
+        baseFont: textMetrics.nsFont(Theme.Typography.harnessMdTableHeader),
         lineHeight: Theme.Typography.harnessMdTableLineHeight,
         baseColor: baseTextColor,
         alignment: textAlignment(for: alignment),
@@ -328,7 +337,7 @@ struct HarnessMarkdownTableView: View {
     ZStack(alignment: frameAlignment(for: alignment)) {
       HarnessMarkdownInlineTextView(
         runs: runs,
-        baseFont: Theme.Typography.harnessMdTable,
+        baseFont: textMetrics.nsFont(Theme.Typography.harnessMdTable),
         lineHeight: Theme.Typography.harnessMdTableLineHeight,
         baseColor: baseTextColor,
         alignment: textAlignment(for: alignment),

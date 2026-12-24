@@ -349,12 +349,13 @@ extension HarnessStreamEntryMapper {
     diffStats: HarnessDiffStats? = nil,
     note: HarnessDisplayText? = nil,
     openSessionId: String? = nil,
+    fileReference: HarnessLocalPathReference? = nil,
     isWarningEmphasis: Bool = false,
     bodyBlocks: [HarnessStreamLogItem.BodyBlock] = []
   ) -> HarnessStreamLogItem {
     HarnessStreamLogItem(
       id: id, dot: dot, verb: verb, main: main, modelPair: modelPair, diffStats: diffStats,
-      note: note, openSessionId: openSessionId, isWarningEmphasis: isWarningEmphasis,
-      bodyBlocks: bodyBlocks)
+      note: note, openSessionId: openSessionId, fileReference: fileReference,
+      isWarningEmphasis: isWarningEmphasis, bodyBlocks: bodyBlocks)
   }
 }

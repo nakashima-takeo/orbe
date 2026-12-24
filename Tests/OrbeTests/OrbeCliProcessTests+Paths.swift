@@ -26,10 +26,10 @@ extension OrbeCliProcessTests {
     XCTAssertEqual(try activeRoot(), here, "ws new --dir . は今いる場所")
     _ = control.orbJSON(["ws", "dir", "current", "../sibling"], cwd: here)
     XCTAssertEqual(try activeRoot(), sibling, "ws dir ../sibling は今いる場所の隣")
-    _ = control.orbJSON(["ws", "dir", "current", "~/proj"], cwd: here)
+    _ = control.orbJSON(["ws", "dir", "current", "~/Library"], cwd: here)
     XCTAssertEqual(
-      try activeRoot(), FileManager.default.homeDirectoryForCurrentUser.path + "/proj",
-      "ws dir ~/proj はホームの下")
+      try activeRoot(), FileManager.default.homeDirectoryForCurrentUser.path + "/Library",
+      "ws dir ~/Library はホームの下")
 
     let opened = control.orbJSON(["tab", "new", "--dir", "../sibling"], cwd: here)["tabId"] as? Int
     let tabs = try XCTUnwrap(control.orbJSON(["tab", "list"])["tabs"] as? [[String: Any]])
