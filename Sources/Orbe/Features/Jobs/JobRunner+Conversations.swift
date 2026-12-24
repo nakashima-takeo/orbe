@@ -33,7 +33,7 @@ final class RunningConversation {
   let policies: ConversationPolicies
   let timeLimitSeconds: Int?
 
-  /// 会話に求めるもの。使い始めたら nil。
+  /// 会話に求めるもの。使い始めるか、使わずに終わったら nil。
   fileprivate var request: JobConversations.Request?
   /// 会話の ID を試行に保存した。
   fileprivate var isAssigned = false

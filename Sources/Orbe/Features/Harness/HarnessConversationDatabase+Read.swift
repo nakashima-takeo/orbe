@@ -27,7 +27,7 @@ extension HarnessConversationDatabase {
     let autoFallbackDisabled: Bool
   }
 
-  /// `restorableOnly` は、復元できる会話（利用者が開いて、閉じた会話）だけを閉じた日時の新しい順に返す。
+  /// `restorableOnly` は、復元できる会話（利用者が始めて、閉じた会話）だけを閉じた日時の新しい順に返す。
   func listConversations(
     workspaceId: UUID? = nil,
     workspaceRootPath: String? = nil,
