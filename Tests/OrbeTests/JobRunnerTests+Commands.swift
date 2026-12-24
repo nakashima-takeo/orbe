@@ -74,12 +74,15 @@ extension JobRunnerTests {
     var exitCode: Int?
   }
 
-  /// どの失敗にも理由が残る。もう一度試すのは、コマンドが動いた失敗だけ。起動できない失敗は、繰り返しても同じ結果になる。
-  func testOnlyCommandsThatRanAreRetried() throws {
+  /// どの失敗にも理由が残る。もう一度試すのは、コマンドが失敗で終わったときだけ。起動できない失敗は、繰り返しても同じ結果になり、
+  /// 終了コード 0 の後の、結果の JSON の誤りでは、コマンドの作業は済んでいる。
+  func testOnlyCommandsThatEndedInFailureAreRetried() throws {
     let unset: JobFields = ["dependsOn": ["ok"], "env": ["V": "{{steps.ok.json.n}}"]]
     let failures = [
       Failure(step: Self.shell("code", "exit 3"), attempts: 2, exitCode: 3),
       Failure(step: Self.shell("signal", "kill -KILL $$"), attempts: 2),
+      Failure(
+        step: Self.shell("json", #"echo '{' > "$ORBE_JOB_OUTPUT""#), attempts: 1, exitCode: 0),
       Failure(
         step: ["id": "program", "kind": "command", "command": "no-such-program"], attempts: 1),
       Failure(step: Self.shell("folder", "true", ["cwd": "no-such-folder"]), attempts: 1),

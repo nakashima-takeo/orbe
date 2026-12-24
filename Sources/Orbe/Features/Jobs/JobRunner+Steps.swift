@@ -141,7 +141,12 @@ extension JobRunner {
       { outcome in
         let end = command.end(outcome, outputFile: outputFile)
         try? FileManager.default.removeItem(at: outputFile)
-        let canRetry = if case .launchFailed = outcome.ending { false } else { true }
+        // 終了コード 0 の後の失敗は、結果の JSON の誤り。コマンドの作業は済んでいるので、繰り返さない。
+        let canRetry =
+          switch outcome.ending {
+          case .launchFailed, .exited(0): false
+          default: true
+          }
         Self.onMain { self.end(address, running, end, canRetry: canRetry) }
       })
   }
