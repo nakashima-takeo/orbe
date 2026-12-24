@@ -13,6 +13,12 @@ struct EventTrigger {
   var checkRetryAt: Date?
   /// 最後に知らせた理由。同じ理由が続く間は、もう一度知らせない。
   var reported: [TriggerProblem.Kind: String] = [:]
+
+  /// `previous` の `hadRun` を引き継ぐ。前回の結果と比べるときに使うので、結果を捨てていれば、引き継がない。
+  mutating func inheritRun(from previous: EventTrigger) {
+    let isDiscarded = previous.state.lastCheck != nil && state.lastCheck == nil
+    if previous.hadRun, !isDiscarded { hadRun = true }
+  }
 }
 
 /// 利用者に知らせる、きっかけの問題。
@@ -237,11 +243,13 @@ extension JobRunner {
           address: address, definition: definition, rules: rules,
           state: states[rules.trigger.id] ?? EventTriggerState())
         trigger.state.clamp(to: time)
-        if let previous = eventTriggers[address], previous.rules.trigger == rules.trigger {
-          trigger.state.inheritLaunches(from: previous.state)
-          trigger.hadRun = previous.hadRun
-          trigger.checkRetryAt = previous.checkRetryAt
-          trigger.reported = previous.reported
+        if let previous = eventTriggers[address] {
+          trigger.inheritRun(from: previous)
+          if previous.rules.trigger == rules.trigger {
+            trigger.state.inheritLaunches(from: previous.state)
+            trigger.checkRetryAt = previous.checkRetryAt
+            trigger.reported = previous.reported
+          }
         }
         loaded[address] = trigger
       }

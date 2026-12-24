@@ -58,6 +58,50 @@ extension JobRunnerTests {
     XCTAssertEqual(try runs(of: "job").count, 2)
   }
 
+  /// 前回の結果と比べ続ける書き換えでは、次に見つける変化がジョブ自身によるものかもしれないことも残る。終わった直後の確認が
+  /// 動いている間に書き換えても同じ。
+  func testTheJobsOwnChangeDoesNotStartItAgainAfterTheIntervalIsChanged() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    for job in ["before", "during"] {
+      let steps = [Self.shell("a", "echo more >> '\(path(job))'")]
+      let setInterval = { [self] (interval: Int) in
+        let trigger = watch(["shell": "cat '\(path(job))'", "intervalSeconds": interval])
+        try register(job, ["triggers": [trigger]], steps: steps)
+      }
+      try write("1", to: job)
+      try setInterval(60)
+      check(job)
+      now += 60
+      try write("2", to: job)
+      check(job)
+      _ = try settledRuns(of: job)
+
+      if job == "during" {
+        now += 10
+        runner.tick()
+        XCTAssertTrue(runner.checks.keys.contains { $0.job.id == job }, "前提: 確認が動いている")
+      }
+      try setInterval(120)
+      if job == "before" { now += 10 }
+      check(job)
+      XCTAssertEqual(try runs(of: job).map(\.status), [.succeeded, .skipped], job)
+    }
+  }
+
+  /// コマンドを変えると、前回の結果は残らない。実行の直後でも、新しいコマンドの最初の成功で起動する。
+  func testTheFirstSuccessOfAChangedCommandStartsTheJobRightAfterARun() throws {
+    openRunner { Self.at("08:00") }
+    for (count, command) in ["true", "true; true"].enumerated() {
+      try register(
+        "job", ["triggers": [watch(["shell": command, "on": "succeeded"])]],
+        steps: [Self.shell("a", "true")])
+      check()
+      XCTAssertEqual(
+        try settledRuns(of: "job").map(\.status), Array(repeating: .succeeded, count: count + 1))
+    }
+  }
+
   /// `skip` のジョブで、終わった直後の確認が翌朝になると、夜の間のほかの変化も、ジョブ自身によるものとして見送る。ほかの指定で夜に
   /// 確認すると、実行の間の変化が、時間帯の外のものとして捨てられ、翌朝に起動しない。
   func testAChangeAroundARunThatEndsAfterTheHoursStartsTheJobTheNextMorning() throws {

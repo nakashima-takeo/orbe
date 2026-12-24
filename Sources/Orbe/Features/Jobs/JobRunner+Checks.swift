@@ -140,7 +140,10 @@ extension JobRunner {
     var next = runs
     var changes = JobStateChanges(checks: [.ended(address, check: check.id)])
     do {
-      if !check.isStopped, let trigger = eventTriggers[address] {
+      if check.isStopped {
+        // 結果を使わないので、実行の間の変化は、まだ確かめていない。
+        eventTriggers[address]?.inheritRun(from: check.trigger)
+      } else if let trigger = eventTriggers[address] {
         try receive(end, of: check, trigger, in: &next, &changes)
       }
       follow(try startAndSave(next, adding: changes))
@@ -156,7 +159,7 @@ extension JobRunner {
     let address = check.trigger.address
     NSLog("%@", "[jobs] failed to save a watch command, retrying: \(error)")
     eventTriggers[address]?.checkRetryAt = currentTime() + Self.saveRetryInterval
-    if check.trigger.hadRun { eventTriggers[address]?.hadRun = true }
+    eventTriggers[address]?.inheritRun(from: check.trigger)
   }
 
   private func receive(
