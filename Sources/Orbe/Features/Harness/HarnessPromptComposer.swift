@@ -178,7 +178,7 @@ extension HarnessPromptComposer {
   ) -> HarnessSystemPromptPreview {
     let baseText = HarnessPromptTemplate.render(
       mode: plan.mode, hasAgentTool: plan.hasAgentTool,
-      hasControlServer: HarnessControlMCPServer.socketPath != nil)
+      hasControlServer: HarnessControlMCPServer.socketPath != nil, workspaceId: workspaceId)
     var sections: [HarnessPromptSection] = [
       HarnessPromptSection(kind: .baseTemplate, text: baseText, body: baseText)
     ]

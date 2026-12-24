@@ -5,7 +5,8 @@ import Foundation
 /// hook はこれらが無ければ no-op。
 ///
 /// このうち ORBE_SOCK と PATH は「どの Orbe に繋ぐか」を表す接続情報で、タブに属さない。ハーネスの CLI へは
-/// 接続情報だけを渡す（`injectConnection`）——残りも渡すと、会話が端末タブとして状態を報告する。
+/// 接続情報だけを渡す（`injectConnection`）。会話の状態は Orbe が CLI との接続から直接受け取り、ハーネスタブ宛ての
+/// hook の報告（`report_agent`）は拒否するので、残りは要らない。
 ///
 /// - ORBE_TAB: 報告元のタブ。
 /// - ORBE_BUNDLE_ID: このビルドのチャネル identity。シムが他チャネルの plugin から来た
@@ -16,7 +17,7 @@ import Foundation
 /// - ORBE_SOCK: このインスタンスの制御 socket。
 /// - PATH: 同梱 CLI（bare `orb`）の bin/ を前置。衝突は改名で解消済みゆえ順序非依存で解決する。
 ///
-/// PATH 以外の注入（`Marker`）はタブの印で、注入する集合と起動時に外す集合（`markerNames`）は同じ定義から出る。
+/// PATH 以外の注入（`Marker`）は、注入する集合と起動時に外す集合（`markerNames`）が同じ定義から出る。
 /// Orbe 自身はこれらを読まないので、別の Orbe のタブから起動されたときは自分の環境から外す（`main.swift`）——
 /// 残すと git の hook・エディタなど全ての子が親のタブを名乗る。
 enum OrbeRuntimeEnv {
