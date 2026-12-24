@@ -139,18 +139,20 @@ extension ControlServer {
     issues.map { ["place": $0.place, "reason": $0.reason] }
   }
 
-  private enum JobAction: String { case enable, disable, delete }
+  private enum JobAction: String { case enable, disable, delete, cancelWaiting }
 
   @MainActor
   static func operateJob(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let key = JobKey(workspace: try p.workspaceId(), id: try p.string("jobId"))
     guard let action = JobAction(rawValue: try p.string("action")) else {
-      throw p.invalid("action", "pass enable, disable, or delete")
+      throw p.invalid("action", "pass enable, disable, delete, or cancelWaiting")
     }
     switch action {
     case .enable: try jobs.setEnabled(true, key)
     case .disable: try jobs.setEnabled(false, key)
     case .delete: return try requireFound(jobs.delete(key))
+    case .cancelWaiting:
+      return ["ok": true, "cancelledRunIds": try jobs.cancelWaitingRuns(of: key).map(\.uuidString)]
     }
     return ["ok": true]
   }

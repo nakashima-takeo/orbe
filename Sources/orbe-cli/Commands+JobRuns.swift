@@ -14,6 +14,7 @@ let jobRunUsageLines = [
   "orb job force-succeed <run> --step <id> [--json]",
   "orb job rerun <run> [--step <id>]... [--json]",
   "orb job cancel <run> [--json]",
+  "orb job cancel-waiting <job> [--workspace <id|current>] [--json]",
   "orb job runs [<job>] [--workspace <id|current>] [--before <cursor>] [--limit <n>] [--json]",
   "orb job show <run> [--json]",
   "orb job wait <run> [--timeout-ms <ms>] [--json]",
@@ -30,6 +31,8 @@ let jobRunUsageNotes = """
   --step (a step of a run). run-now starts a planned run ahead of its time.
   rerun starts again from the given steps, or from every step that failed or was
   cancelled. Failed steps with allowFailure are restarted only when given.
+  cancel-waiting cancels the runs of the job that have not started yet, and
+  leaves the started ones running.
   runs prints newest first. --before takes the cursor that the previous page
   printed on stderr. Runs called by another run are not listed.
   wait blocks until the run ends or waits for input (default 3600000 ms). Exit 0:
@@ -43,8 +46,8 @@ let jobRunActions: [String: ([String]) -> Never] = [
   "run": jobRun, "plans": jobPlans, "hold": { jobMark("hold", $0) },
   "release": { jobMark("release", $0) }, "skip": { jobMark("skip", $0) },
   "reschedule": jobReschedule, "run-now": jobRunNow, "force-succeed": jobForceSucceed,
-  "rerun": jobRerun, "cancel": jobCancel, "runs": jobRuns, "show": jobShow, "wait": jobWait,
-  "log": jobLog,
+  "rerun": jobRerun, "cancel": jobCancel, "cancel-waiting": jobCancelWaiting, "runs": jobRuns,
+  "show": jobShow, "wait": jobWait, "log": jobLog,
 ]
 
 // MARK: - 引数
@@ -244,5 +247,17 @@ private func jobCancel(_ args: [String]) -> Never {
   let run = runArgument(args, "cancel")
   respond(callJobOrExit("job_cancel", ["runId": run])) { _ in
     print("ok: cancel \(run.text ?? "")")
+  }
+}
+
+private func jobCancelWaiting(_ args: [String]) -> Never {
+  let (job, workspace) = takeJob(args, verb: "job cancel-waiting")
+  let params = [
+    "workspaceId": resolveJobWorkspace(workspace), "jobId": .string(job),
+    "action": .string("cancelWaiting"),
+  ]
+  respond(callJobOrExit("job_operate", params)) {
+    let count = $0["cancelledRunIds"]?.elements.count ?? 0
+    print("ok: cancel-waiting \(tsvCell(job)) (runs: \(count))")
   }
 }
