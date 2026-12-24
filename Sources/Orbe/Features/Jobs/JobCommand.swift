@@ -143,8 +143,9 @@ extension JobCommand {
     }
     if outcome.isOutputCutOff {
       let note =
-        "the output stayed open after the command ended, so the child processes left in its "
-        + "process group were stopped; the output may be incomplete"
+        "standard output or standard error was still open when Orbe stopped waiting for it after "
+        + "the command ended, so the recorded output may be incomplete; redirect the output of "
+        + "background processes to a file to avoid this"
       end.reason = end.reason.map { "\($0); \(note)" } ?? note
     }
     return end
