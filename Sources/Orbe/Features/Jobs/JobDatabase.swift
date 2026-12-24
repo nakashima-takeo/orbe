@@ -128,9 +128,9 @@ extension JobDatabase {
 
 extension JobDatabase {
   /// `?1` を workspace の ID、`?2` をジョブの ID とする文に埋め込む、ジョブの行の番号。
-  private static let jobNumber = "(SELECT number FROM jobs WHERE workspace_id = ?1 AND id = ?2)"
+  static let jobNumber = "(SELECT number FROM jobs WHERE workspace_id = ?1 AND id = ?2)"
 
-  private static func values(_ job: JobKey) -> [SQLiteValue] {
+  static func values(_ job: JobKey) -> [SQLiteValue] {
     [.uuid(job.workspace), .text(job.id)]
   }
 
