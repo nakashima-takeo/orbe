@@ -66,9 +66,65 @@ func usageExit(_ usage: String, _ status: Int32) -> Never {
   exit(status)
 }
 
+// MARK: - 定義
+
+/// `--file <path>` と `--stdin`。
+struct DocumentSource {
+  let file: String?
+  let useStdin: Bool
+}
+
+func takeDocumentSource(_ args: inout [String]) -> DocumentSource {
+  DocumentSource(
+    file: takeOption(&args, "--file", requires: "a <path> value"),
+    useStdin: takeFlag(&args, "--stdin"))
+}
+
+/// JSON を読む。ちょうど一方の指定が要る。読めなければ usage エラー。
+func readDocument(_ source: DocumentSource, verb: String) -> JSONValue {
+  let name: String
+  let data: Data
+  switch (source.file, source.useStdin) {
+  case (let file?, false):
+    name = file
+    do { data = try Data(contentsOf: URL(fileURLWithPath: absolutePath(file))) } catch {
+      usageDie("cannot read \(file): \(error.localizedDescription)")
+    }
+  case (nil, true):
+    name = "--stdin"
+    data = FileHandle.standardInput.readDataToEndOfFile()
+  case (nil, false): usageDie("\(verb) requires --file or --stdin")
+  case (_?, true): usageDie("pass only one of --file / --stdin")
+  }
+  // 入れ子の上限は、制御 API が、定義か書き出しかに応じて調べる。
+  do { return try JSONValue(json: data, outerNest: JSONValue.messageNest) } catch {
+    usageDie("\(name): \(error.reason)")
+  }
+}
+
+/// 定義だけを標準出力へ出し、そのまま直して登録し直せるようにする。版などは標準エラーへ出す。
+func printDefinition(_ stored: JSONValue, state: String? = nil) {
+  if let version = stored["version"]?.integer {
+    stderrLine(
+      (["version \(version)", state] as [String?]).compactMap(\.self).joined(separator: ", "))
+  }
+  if let error = stored["error"]?.text { stderrLine("unreadable: \(error)") }
+  if let definition = stored["definition"] { printJSON(definition) }
+}
+
+/// 定義の誤りか注意を、1 件 1 行で標準エラーへ出す。
+func printIssues(_ label: String, _ issues: JSONValue?) {
+  for issue in issues?.elements ?? [] {
+    let parts = [label, issue["place"]?.text, issue["reason"]?.text].compactMap(\.self)
+    stderrLine(parts.filter { !$0.isEmpty }.joined(separator: ": "))
+  }
+}
+
 // MARK: - 値
 
 extension JSONValue {
+  init(integer: Int) { self = .number(Decimal(integer)) }
+
   subscript(_ key: String) -> JSONValue? {
     if case .object(let fields) = self { fields[key] } else { nil }
   }
