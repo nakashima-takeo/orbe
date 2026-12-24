@@ -5,12 +5,12 @@ import Foundation
 enum HarnessControlMCPServer {
   static let serverName = "orbecontrol"
 
-  /// 接続先は `env` で明示する。codex は MCP サーバーへ CLI の環境をほとんど渡さず、接続先を持たない `orbe-mcp` は
-  /// 既定のパスの Orbe へ繋がるため。制御 socket が無い Orbe では、同じ理由で `nil` を返して送らない。
-  static func spec(
-    bridgeBinaryPath: String,
-    socketPath: String? = OrbeRuntimeEnv.controlSocketPath
-  ) -> HarnessACPMCPServer? {
+  /// 接続先の制御 socket。接続先を持たない `orbe-mcp` は既定のパスの Orbe へ繋がるため、`nil` ならサーバーを会話へ
+  /// 送らず、システムプロンプトでも案内しない。
+  static var socketPath: String? { OrbeRuntimeEnv.controlSocketPath }
+
+  /// 接続先は `env` で明示する。codex は MCP サーバーへ CLI の環境をほとんど渡さないため。
+  static func spec(bridgeBinaryPath: String) -> HarnessACPMCPServer? {
     socketPath.map {
       HarnessACPMCPServer(
         name: serverName, command: bridgeBinaryPath, args: [],

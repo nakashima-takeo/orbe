@@ -10,11 +10,13 @@ enum HarnessPromptTemplate {
     case unavailableRole
   }
 
-  static func render(mode: RoleMode, hasAgentTool: Bool) -> String {
+  static func render(mode: RoleMode, hasAgentTool: Bool, hasControlServer: Bool) -> String {
     let describesSkill = mode != .unavailableRole
     let describesAgent = describesSkill && (mode == .root || hasAgentTool)
     var sections = [
-      introSection(describesSkill: describesSkill, describesAgent: describesAgent)
+      introSection(
+        describesSkill: describesSkill, describesAgent: describesAgent,
+        describesControl: hasControlServer)
     ]
     if mode == .rolelessChild {
       sections.append(rolelessChildSection)
@@ -35,7 +37,9 @@ enum HarnessPromptTemplate {
   }
 
   /// CLI 自身のツールとの使い分けは、このセッションで使えるツールの分だけを書く。
-  private static func introSection(describesSkill: Bool, describesAgent: Bool) -> String {
+  private static func introSection(
+    describesSkill: Bool, describesAgent: Bool, describesControl: Bool
+  ) -> String {
     let harness = HarnessMCPServer.serverName
     var rules: [String] = []
     if describesSkill {
@@ -53,11 +57,13 @@ enum HarnessPromptTemplate {
         """)
     }
     rules.append("- 利用者への質問: `\(harness)` の `AskUserQuestion` を使用します。")
-    rules.append(
-      """
-      - Orbe のタブ・workspace・端末のエージェントの操作: MCP サーバー `\(HarnessControlMCPServer.serverName)` のツールを使用します。\
-      この会話を動かしている Orbe に接続しています。
-      """)
+    if describesControl {
+      rules.append(
+        """
+        - Orbe のタブ・workspace・端末のエージェントの操作: MCP サーバー `\(HarnessControlMCPServer.serverName)` のツールを使用します。\
+        この会話を動かしている Orbe に接続しています。
+        """)
+    }
     return """
       # Orbe ハーネス
 

@@ -124,7 +124,7 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       [.baseTemplate, .sharedInstruction(.claudeMd), .sharedInstruction(.agentsMd)])
   }
 
-  /// ベーステンプレートの結合契約（`orbeharness`・`HarnessDeliveryKind` 8 種・境界タグ・親の `AskParent` 不可）と、
+  /// ベーステンプレートの結合契約（`orbeharness`・`orbecontrol`・`HarnessDeliveryKind` 8 種・境界タグ・親の `AskParent` 不可）と、
   /// 子実行時合成が接続時に採用した役割の定義を正本とし、ツール節・一覧を MCP 公開境界と一致させることを守る。
   func testTemplateContractsAndAdoptedChildRoleAuthoritativeness() throws {
     let base = TestScratch.caseDir.appendingPathComponent("adopted-role", isDirectory: true)
@@ -135,11 +135,16 @@ final class HarnessPromptComposerTests: OrbeTestCase {
     try writeRoles(
       in: userRoot, #"{"worker": {"description": "d", "instructions": "disk-body"}}"#)
 
-    let rootText = HarnessPromptTemplate.render(mode: .root, hasAgentTool: false)
+    let rootText = HarnessPromptTemplate.render(
+      mode: .root, hasAgentTool: false, hasControlServer: true)
     XCTAssertTrue(rootText.contains("`\(HarnessMCPServer.serverName)`"))
     XCTAssertTrue(rootText.contains("## Skill"))
     XCTAssertTrue(rootText.contains("## Agent"))
     XCTAssertTrue(rootText.contains("親セッションからは使用できません"))
+    XCTAssertTrue(rootText.contains("`\(HarnessControlMCPServer.serverName)`"))
+    XCTAssertFalse(
+      HarnessPromptTemplate.render(mode: .root, hasAgentTool: false, hasControlServer: false)
+        .contains(HarnessControlMCPServer.serverName), "送らないサーバーは案内しない")
     XCTAssertTrue(rootText.contains("<<<ORBE_DELIVERY"))
     XCTAssertTrue(rootText.contains("<<<END_ORBE_DELIVERY"))
     let allKinds: [HarnessDeliveryKind] = [
