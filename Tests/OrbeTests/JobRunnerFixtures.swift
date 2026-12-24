@@ -27,7 +27,21 @@ extension JobRunnerTests {
       JobRunner(
         now: now, clock: clock,
         localTimeZone: { [unowned self] in localTimeZone }, extensionCatalog: { _ in nil },
-        workspaceFolder: { [unowned self] in folders[$0] }))
+        workspaceFolder: { [unowned self] in folders[$0] }, harness: JobConversations(harness)))
+  }
+
+  /// どの CLI も、偽の CLI になる。受け取った環境変数を `agent-env.json` に残す。
+  static func fakeHarness() -> HarnessRuntime {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    var layer = SettingsLayer()
+    for kind in HarnessAgentKind.allCases {
+      layer[SettingKeys.harnessAdapterCommand(for: kind)] =
+        "'\(HarnessTestSupport.fakeACPPath)' --cli-style \(kind.rawValue)"
+        + " --dump-env '\(TestScratch.caseDir.appendingPathComponent("agent-env.json").path)'"
+    }
+    let settings = EffectiveSettings(layer)
+    runtime.effectiveSettingsForWorkspace = { _ in settings }
+    return runtime
   }
 
   /// 登録する。登録済みなら、書き換える。

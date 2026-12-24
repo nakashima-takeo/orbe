@@ -139,9 +139,9 @@ extension JobRunner {
   func beginShutdown() -> Task<Void, Never>? {
     isQuitting = true
     advance { $0.cancel(reason: "Orbe quit", where: \.hasActiveSteps) }
-    guard !commands.isEmpty else { return nil }
+    guard !isIdle else { return nil }
     return Task {
-      guard !commands.isEmpty else { return }
+      guard !isIdle else { return }
       await withCheckedContinuation { idleWaiters.append($0.resume) }
     }
   }

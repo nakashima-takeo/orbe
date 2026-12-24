@@ -1,0 +1,202 @@
+import Foundation
+import OrbeJobCore
+
+/// ジョブのステップが会話を使うときの、ハーネスへの唯一の入口。
+@MainActor
+final class JobConversations {
+  /// 会話を始められない理由。
+  struct Unavailable: Error, Equatable {
+    let reason: String
+  }
+
+  /// 会話に求めるもの。
+  struct Request {
+    let step: HarnessStep
+    /// `{{...}}` を展開した指示文。
+    let prompt: String
+    let approval: HarnessApprovalPolicy
+    let workspace: UUID
+    let workspaceFolder: String
+    /// 会話を動かすフォルダ。
+    let folder: String
+  }
+
+  /// 始め方の決まった会話。
+  struct Opening {
+    let message: HarnessDelivery
+    fileprivate let request: Request
+    fileprivate let target: HarnessAgentLaunchTarget
+    fileprivate let role: HarnessRoleDefinition?
+    fileprivate let context: HarnessContextProvider
+  }
+
+  private let runtime: HarnessRuntime
+
+  init(_ runtime: HarnessRuntime) { self.runtime = runtime }
+
+  /// ロールとスキルを確かめ、起動先を決める。会話は作らない。モデルの一覧の取得を待つことがある。
+  func prepare(_ request: Request) async throws -> Opening {
+    let context = runtime.hubRegistry.makeContextProvider(
+      tabCwd: request.folder, workspaceRootPath: request.workspaceFolder,
+      workspaceId: request.workspace)
+    let (role, skill) = try Self.roleAndSkill(of: request.step, in: context)
+    let target = try await launchTarget(of: request.step, role: role, in: request.workspace)
+    return Opening(
+      message: Self.message(request.prompt, skill), request: request, target: target, role: role,
+      context: context)
+  }
+
+  /// 新しい会話を開き、指示文を受け取れるようになるまで待つ。
+  func open(
+    _ opening: Opening, as id: UUID, recorder: HarnessProcessRecorder
+  ) async throws -> HarnessHub {
+    let request = opening.request
+    return try await runtime.hubRegistry.openNew(
+      HarnessHubOptions(
+        conversationId: id.uuidString, cwd: request.folder, workspaceId: request.workspace,
+        workspaceRootPath: request.workspaceFolder, kind: opening.target.kind,
+        model: opening.target.model, initialModelMode: opening.target.initialModelMode,
+        origin: .job, role: opening.role,
+        autoFallbackDisabled: opening.target.autoFallbackDisabled,
+        approvalPolicy: request.approval, adapterLauncher: launcher(for: request.workspace),
+        contextProvider: opening.context, owner: .job, processRecorder: recorder))
+  }
+
+  /// 会話のプロセスと、会話が起こしたフックが、すべて終わるまで待つ。
+  func stop(_ id: UUID) async {
+    await runtime.hubRegistry.shutdown(conversationId: id.uuidString)
+    await runtime.hookRunner.waitForHooks(ofConversation: id.uuidString)
+  }
+
+  private func launcher(for workspace: UUID) -> HarnessAdapterLauncher {
+    runtime.adapterResolver.makeLauncher { [runtime] in
+      MainActor.assumeIsolated { runtime.effectiveSettingsForWorkspace(workspace) }
+    }
+  }
+
+  private static func message(
+    _ prompt: String, _ skill: HarnessSkillDefinition?
+  ) -> HarnessDelivery {
+    guard let skill else { return HarnessMessages.humanMessage(prompt) }
+    return HarnessMessages.humanSkill(
+      shown: "/\(skill.name) \(prompt)", skill: skill, args: prompt)
+  }
+
+  private static func roleAndSkill(
+    of step: HarnessStep, in context: HarnessContextProvider
+  ) throws(Unavailable) -> (HarnessRoleDefinition?, HarnessSkillDefinition?) {
+    if let role = step.role {
+      switch context.resolveRoleForStart(name: role, skillName: step.skill) {
+      case .available(let role, let skill): return (role, skill)
+      case .roleUnavailable(let reason): throw Unavailable(reason: "role: \(reason)")
+      case .skillUnavailable(let reason): throw Unavailable(reason: "skill: \(reason)")
+      }
+    }
+    guard let skill = step.skill else { return (nil, nil) }
+    switch context.resolveSkill(name: skill) {
+    case .available(let skill): return (nil, skill)
+    case .unavailable(let reason): throw Unavailable(reason: "skill: \(reason)")
+    }
+  }
+}
+
+// MARK: - 起動先
+
+extension JobConversations {
+  /// 子エージェントの起動と同じ決め方をする。`cli` を省き、優先順も空なら、新しいタブの初期値にする。
+  private func launchTarget(
+    of step: HarnessStep, role: HarnessRoleDefinition?, in workspace: UUID
+  ) async throws -> HarnessAgentLaunchTarget {
+    var probe: HarnessAgentModelProbeOutcome?
+    while true {
+      let settings = runtime.effectiveSettingsForWorkspace(workspace)
+      let inspection = HarnessWorkspaceInspection.make(
+        settings: settings, workspaceId: workspace, runtime: runtime)
+      let resolution = HarnessFallbackResolver.resolveAgentLaunch(
+        try Self.launchRequest(of: step, role: role, inspection),
+        modelOptions: { kind in
+          runtime.modelCatalog(settings: settings).entry(for: kind).options.map(\.value)
+        }, didProbeModelOptions: probe != nil)
+      switch resolution {
+      case .launch(let target): return target
+      case .needsModelProbe(let kind):
+        probe =
+          await runtime.hubRegistry.agentModelOptionsProbe?(kind, workspace)
+          ?? .failed("the models cannot be read")
+      case .allFallbackCandidatesUnavailable(let resolution):
+        return try Self.candidateToRecover(in: resolution, now: inspection.policy.now)
+      case .explicitModelInvalid(let kind, let requested, let models):
+        let known = models.isEmpty ? "" : "; its models are \(models.joined(separator: ", "))"
+        throw Unavailable(reason: "\"\(requested)\" is not a model of \(kind.rawValue)\(known)")
+      case .explicitModelOptionsUnavailable(let kind, let requested):
+        let detail = if case .failed(let reason) = probe { ": \(reason)" } else { "" }
+        throw Unavailable(
+          reason: "could not read the models of \(kind.rawValue) to check \"\(requested)\"\(detail)"
+        )
+      case .explicitTargetUnavailable(let evaluation):
+        throw Unavailable(reason: Self.reason(evaluation, now: inspection.policy.now))
+      }
+    }
+  }
+
+  private static func launchRequest(
+    of step: HarnessStep, role: HarnessRoleDefinition?, _ inspection: HarnessWorkspaceInspection
+  ) throws(Unavailable) -> HarnessAgentLaunchRequest {
+    let explicitKind = step.cli.map(HarnessAgentKind.init)
+    let initial = inspection.makeInitialDraft()
+    guard let callerKind = explicitKind ?? initial.kind else {
+      let error = HarnessAdapterResolver.representativeError(
+        from: inspection.environment.adapterStatuses)
+      throw Unavailable(
+        reason: "no agent CLI can be used: \(HarnessSession.describeError(error))")
+    }
+    let priority = role.map {
+      inspection.config.resolveRoleFallbackPriority(
+        for: $0.name, workspaceId: inspection.workspaceId)
+    }
+    return HarnessAgentLaunchRequest(
+      explicitKind: explicitKind, explicitModel: step.model,
+      effectiveChain: priority?.effectiveChain ?? inspection.rootChain,
+      roleSpecificChain: priority.map { $0.isRoleSpecific ? $0.effectiveChain : [] } ?? [],
+      callerKind: callerKind, callerModel: initial.model,
+      lastManualModel: explicitKind.flatMap { inspection.config.lastManualModel(for: $0) },
+      policy: inspection.policy)
+  }
+
+  /// 上限に達しただけの候補なら、開いておけば、ハーネスが枠の回復を待って指示文を送る。
+  private static func candidateToRecover(
+    in resolution: HarnessChainResolution, now: Date
+  ) throws(Unavailable) -> HarnessAgentLaunchTarget {
+    let candidates = zip(resolution.chain, resolution.evaluations)
+    let recovering = candidates.first { _, evaluation in
+      if case .quotaReached = evaluation.unavailability { true } else { false }
+    }
+    guard let (candidate, _) = recovering else {
+      let reasons = resolution.evaluations.map { reason($0, now: now) }
+      throw Unavailable(
+        reason: (["no candidate of the fallback priority can be used"] + reasons)
+          .joined(separator: "\n"))
+    }
+    return HarnessAgentLaunchTarget(
+      kind: candidate.kind, model: candidate.model, initialModelMode: .required, assigned: true,
+      autoFallbackDisabled: false)
+  }
+
+  private static func reason(_ evaluation: HarnessCandidateEvaluation, now: Date) -> String {
+    let target = [evaluation.kind.rawValue, evaluation.model].compactMap(\.self)
+      .joined(separator: "/")
+    return "\(target) cannot be used: "
+      + HarnessMessages.fallbackUnavailableReason(evaluation, now: now)
+  }
+}
+
+extension HarnessAgentKind {
+  fileprivate init(_ cli: HarnessStep.CLI) {
+    self =
+      switch cli {
+      case .claude: .claude
+      case .codex: .codex
+      case .agy: .agy
+      }
+  }
+}

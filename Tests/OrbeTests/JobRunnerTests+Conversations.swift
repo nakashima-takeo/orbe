@@ -1,0 +1,191 @@
+import OrbeJobCore
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// `harness` のステップを、本物の会話と偽の CLI で動かす。
+extension JobRunnerTests {
+  private typealias Support = HarnessEngineTestSupport
+
+  nonisolated static func agent(
+    _ id: String, _ prompt: String, _ fields: JobFields = [:]
+  ) -> JobFields {
+    ["id": id, "kind": "harness", "prompt": prompt].merging(fields) { $1 }
+  }
+
+  /// 動いている会話が 1 つになるまで待って返す。
+  private func conversation(
+    file: StaticString = #filePath, line: UInt = #line
+  ) throws -> HarnessHub {
+    pumpMain(
+      until: { !harness.hubRegistry.activeHubs.isEmpty }, timeout: 20, "会話が開かない", file: file,
+      line: line)
+    return try XCTUnwrap(harness.hubRegistry.activeHubs.first, file: file, line: line)
+  }
+
+  private func awaitStatus(
+    _ status: JobRunStatus, _ run: UUID, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    pumpMain(
+      until: { runner.runs[run]?.status == status }, timeout: 20, "\(status) にならない", file: file,
+      line: line)
+  }
+
+  // MARK: - 結果
+
+  /// 最終発言が後のステップへ渡り、会話とプロセスは、ステップが終わった時点で残っていない。
+  func testAnAgentStepHandsItsFinalMessageToLaterSteps() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    try register(
+      "job", ["params": ["name": ["type": "string"]]],
+      steps: [
+        Self.agent("a", "!say 途中\n!ran build\n!say {\"to\":\"{{params.name}}\"}"),
+        Self.shell(
+          "b", "echo \"$TO\"", ["env": ["TO": "{{steps.a.json.to}}"], "dependsOn": ["a"]]),
+      ])
+
+    let id = try start("job", ["name": .string("main")])
+    let hub = try conversation()
+    let process = try XCTUnwrap(hub.rootSession.connection).process.pid
+    let run = try ended(id)
+
+    XCTAssertEqual(run.status, .succeeded)
+    XCTAssertEqual(run.steps["b"]?.state.result?.output, "main")
+    let conversation = try XCTUnwrap(run.steps["a"]?.state.result?.conversation)
+    XCTAssertEqual(
+      try harness.conversationStore.loadConversation(id: conversation.uuidString).origin, .job)
+    // 残ったプロセスの見分けと、AI が実行する `orb` の宛先に使う。
+    let environment = try HarnessTestSupport.readJSON(atPath: path("agent-env.json"))
+    XCTAssertEqual(
+      environment["ORBE_JOB_ARTIFACTS"], .string(try runner.store.artifacts(of: id).path))
+    XCTAssertEqual(environment["ORBE_JOB_WORKSPACE"], .string(Self.workspace.uuidString))
+    XCTAssertTrue(HarnessTestSupport.isProcessGone(process))
+    XCTAssertFalse(harness.hubRegistry.isHeldByJob(conversationId: conversation.uuidString))
+  }
+
+  /// 始められない・途中で落ちた・ターンが失敗した AI のステップは、理由を残して失敗する。
+  func testAnAgentStepThatCannotFinishFailsWithTheReason() throws {
+    try Support.stageBundledOrbeMcp()
+    let models = StubHarnessModelProbeProvider()
+    models.outcomes.set([
+      .claude: .fetched(
+        choice: HarnessModelChoice(
+          configId: "model", currentValue: "m1",
+          options: [HarnessACPSelectOption(value: "m1", name: "M1")]),
+        origin: .acp)
+    ])
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    openRunner()
+    let cases: [(JobFields, String)] = [
+      (Self.agent("a", "!say x", ["role": "none"]), "role: "),
+      (Self.agent("a", "!say x", ["cli": "claude", "model": "none"]), "\"none\" is not a model"),
+      (Self.agent("a", "{{params.blank}}"), "prompt: "),
+      (Self.agent("a", "!say 途中\n!stop refusal"), "refusal"),
+      (Self.agent("a", "!crash 3 broken"), "3"),
+    ]
+    for (index, (step, reason)) in cases.enumerated() {
+      let params: JobFields = ["blank": ["type": "string", "default": " \n"]]
+      try registerUnchecked("job\(index)", ["params": params], steps: [step])
+
+      let run = try ended(start("job\(index)"))
+
+      XCTAssertEqual(run.status, .failed, reason)
+      let actual = run.steps["a"]?.reason ?? ""
+      XCTAssertTrue(actual.contains(reason), "\(reason): \(actual)")
+    }
+  }
+
+  // MARK: - 確認待ち
+
+  /// 確認待ちの間は時間の上限が進まず、答えると続きから動く。
+  func testTheTimeLimitStopsWhileTheAgentWaitsForAnAnswer() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner(isTimed: true)
+    try register(
+      "job", steps: [Self.agent("a", "!permission deploy\n!hang", ["timeoutSeconds": 60])])
+    let id = try start("job")
+    let hub = try conversation()
+    awaitStatus(.waitingInput, id)
+    clock.advance(by: 1000)
+    XCTAssertTrue(holds(for: 0.3) { runner.runs[id]?.status == .waitingInput })
+
+    let inquiry = try XCTUnwrap(hub.currentInquiry)
+    try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+
+    awaitStatus(.running, id)
+    pumpMain(
+      until: { hub.rootSession.transcript.finalMessage() == "permission: allow" }, "前提: AI の発言が届く")
+    try pass(60, "残りの時間での打ち切り")
+    let run = try ended(id)
+    XCTAssertEqual(run.steps["a"]?.reason, "timed out after 60 s")
+    XCTAssertEqual(run.steps["a"]?.state.result?.output, "permission: allow", "その回の発言は残る")
+  }
+
+  func testAnUnansweredAgentFailsAsItsPolicySays() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner(isTimed: true)
+    try register(
+      "wait", steps: [Self.agent("a", "!permission deploy", ["interactionTimeoutSeconds": 30])])
+    try register(
+      "fail", ["harness": ["interactionPolicy": "fail"]],
+      steps: [Self.agent("a", "!permission deploy")])
+
+    let waiting = try start("wait")
+    awaitStatus(.waitingInput, waiting)
+    try pass(30, "確認待ちの上限")
+    XCTAssertEqual(try ended(waiting).steps["a"]?.reason, "no answer for 30 s")
+    XCTAssertEqual(
+      try ended(start("fail")).steps["a"]?.reason,
+      "the agent needs an answer, and interactionPolicy is fail")
+  }
+
+  /// 利用者が AI を止めても、結果が無いので失敗にせず、次の入力を待つ。
+  func testAnInterruptedAgentWaitsForTheNextInput() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    try register("job", steps: [Self.agent("a", "!say 最初\n!hang")])
+    let id = try start("job")
+    let hub = try conversation()
+    pumpMain(until: { hub.rootSession.turn != nil }, "前提: AI が動いている")
+
+    _ = hub.interrupt()
+
+    awaitStatus(.waitingInput, id)
+    hub.submitHuman("!say 直した")
+    XCTAssertEqual(try ended(id).steps["a"]?.state.result?.output, "直した")
+  }
+
+  // MARK: - 停止
+
+  /// 会話を開く前・開いている途中・動いている間のどこで中断しても、会話が止まってから中断になる。
+  func testCancellingAndQuittingStopTheConversation() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    try register("job", steps: [Self.agent("a", "!hang")])
+    let registry = harness.hubRegistry
+    let moments: [(String, () -> Bool)] = [
+      ("開く前", { registry.openConversationIds.isEmpty }),
+      ("開いている途中", { !registry.openConversationIds.isEmpty && registry.activeHubs.isEmpty }),
+      ("動いている間", { registry.activeHubs.first?.rootSession.turn != nil }),
+    ]
+    for (moment, hasCome) in moments {
+      let id = try start("job")
+      pumpMain(until: hasCome, "前提: \(moment)")
+
+      try runner.cancel(id)
+
+      XCTAssertEqual(try ended(id).status, .cancelled, moment)
+      XCTAssertFalse(registry.hasAnyLiveEntries, moment)
+    }
+
+    let id = try start("job")
+    let process = try XCTUnwrap(conversation().rootSession.connection).process.pid
+    let stopped = try XCTUnwrap(runner.beginShutdown())
+    Support.awaitMainVoid { await stopped.value }
+
+    XCTAssertEqual(try stored(id).status, .cancelled)
+    XCTAssertTrue(HarnessTestSupport.isProcessGone(process))
+  }
+}

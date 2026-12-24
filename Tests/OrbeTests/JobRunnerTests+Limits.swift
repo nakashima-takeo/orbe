@@ -7,7 +7,7 @@ import XCTest
 /// 終わらないコマンドの打ち切りと再試行。手で進める時計の上で確かめる。
 extension JobRunnerTests {
   /// 今から `seconds` 後の予約が張られるのを待ち、そこまで時刻を進める。
-  private func pass(
+  func pass(
     _ seconds: TimeInterval, _ message: String, file: StaticString = #filePath, line: UInt = #line
   ) throws {
     let deadline = clock.timerNow + seconds

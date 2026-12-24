@@ -35,6 +35,7 @@ final class ControlWire {
   let target: FakeControlTarget?
   /// ワークスペースは `FakeControlTarget.workspaceId` の 1 つで、何も登録していない。
   let jobs: JobRunner
+  private let harness: HarnessRuntime
 
   private var clientFD: Int32 = -1
   /// 読んだが行に切れていない残り。
@@ -47,12 +48,16 @@ final class ControlWire {
 
   init(target: FakeControlTarget?) {
     self.target = target
-    jobs = MainActor.assumeIsolated {
-      JobRunner(
-        extensionCatalog: { _ in nil },
-        workspaceFolder: {
-          $0 == FakeControlTarget.workspaceId ? TestScratch.caseDir.path : nil
-        })
+    (harness, jobs) = MainActor.assumeIsolated {
+      let harness = HarnessRuntime.open(for: .absentOrEmpty)
+      return (
+        harness,
+        JobRunner(
+          extensionCatalog: { _ in nil },
+          workspaceFolder: {
+            $0 == FakeControlTarget.workspaceId ? TestScratch.caseDir.path : nil
+          }, harness: JobConversations(harness))
+      )
     }
     ControlServer.shared.target = target
     ControlServer.shared.jobs = jobs
@@ -105,6 +110,7 @@ final class ControlWire {
       jobs.whenReady { isReady = true }
       pumpMain(until: { isReady }, "ジョブ基盤が使えるようにならない")
       jobs.close()
+      harness.finalizeForTermination()
     }
   }
 

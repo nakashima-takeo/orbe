@@ -16,20 +16,17 @@ extension HarnessHub {
       if HarnessIdentifier.isValidSkillName(slash.command),
         case .available(let skill) = contextProvider.resolveSkill(name: slash.command)
       {
-        let delivery = HarnessMessages.humanSkill(shown: text, skill: skill, args: slash.argument)
-        releaseRootRecoveryWaitForNewInput()
-        rootSession.enqueue(delivery: delivery, answers: nil, startsTurn: true)
-        notify(.sessionsChanged)
-        return
+        return send(HarnessMessages.humanSkill(shown: text, skill: skill, args: slash.argument))
       }
     }
+    send(HarnessMessages.humanMessage(text))
+  }
 
+  /// `/` を解釈せず、入力履歴にも残さずに、親へ送る。
+  func send(_ delivery: HarnessDelivery) {
+    guard !closing else { return }
     releaseRootRecoveryWaitForNewInput()
-    rootSession.enqueue(
-      delivery: HarnessMessages.humanMessage(text),
-      answers: nil,
-      startsTurn: true
-    )
+    rootSession.enqueue(delivery: delivery, answers: nil, startsTurn: true)
     notify(.sessionsChanged)
   }
 

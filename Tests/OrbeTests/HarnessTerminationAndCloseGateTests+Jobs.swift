@@ -44,7 +44,7 @@ extension HarnessTerminationAndCloseGateTests {
     defer { wc.finalizeHarnessForTermination() }
     let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
     let target = wc.workspaces[index].id
-    let before = launchJobRunner()
+    let before = launchJobRunner(wc)
     var isRegistered = false
     before.whenReady {
       isRegistered =
@@ -52,7 +52,7 @@ extension HarnessTerminationAndCloseGateTests {
     }
     pumpMain(until: { isRegistered }, "前提: ジョブを登録できている")
     before.close()
-    let runner = launchJobRunner()
+    let runner = launchJobRunner(wc)
     defer { runner.close() }
     wc.connectJobs(runner)
 
@@ -67,8 +67,10 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(runner.jobCount(in: target), 0)
   }
 
-  private func launchJobRunner() -> JobRunner {
-    JobRunner(extensionCatalog: { _ in nil }, workspaceFolder: { [repo] _ in repo?.root })
+  private func launchJobRunner(_ window: WindowController) -> JobRunner {
+    JobRunner(
+      extensionCatalog: { _ in nil }, workspaceFolder: { [repo] _ in repo?.root },
+      harness: JobConversations(window.harnessRuntime))
   }
 
   /// 確認は 1 回にまとめ、失われるものの説明を、どれも省かない。登録したジョブは、消える件数も示す。

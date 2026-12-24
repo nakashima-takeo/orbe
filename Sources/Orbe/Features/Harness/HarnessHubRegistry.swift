@@ -334,7 +334,7 @@ extension HarnessHubRegistry {
     }
   }
 
-  private func makeContextProvider(
+  func makeContextProvider(
     tabCwd: String?,
     workspaceRootPath: String,
     workspaceId: UUID
