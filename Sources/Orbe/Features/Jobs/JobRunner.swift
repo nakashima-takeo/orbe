@@ -36,7 +36,7 @@ final class JobRunner {
 
   private(set) var runs = ActiveJobRuns()
   /// 終わっていない実行の、最後に保存した内容。変わった実行は、これと比べて求める。
-  private var savedRuns: [UUID: JobRun] = [:]
+  private(set) var savedRuns: [UUID: JobRun] = [:]
   /// 保存できていない、ステップを動かした記録。状態からは求め直せない。
   private var unsavedAttempts: [StepAttemptEvent] = []
   /// 保存に失敗し、`runs` が DB より先に進んでいる。

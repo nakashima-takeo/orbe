@@ -38,6 +38,30 @@ extension JobRunnerTests {
     }
   }
 
+  /// 保存できていない実行だけが待ち続ける。
+  func testAWaitDoesNotDependOnOtherRunsBeingSaved() throws {
+    openRunner(isTimed: true)
+    let gate = try CommandGate()
+    try register("saved", steps: [Self.shell("a", "true")])
+    try register("unsaved", steps: [Self.shell("a", "touch '\(path("ran"))'; \(gate.wait)")])
+    let saved = try start("saved")
+    XCTAssertEqual(try ended(saved).status, .succeeded)
+    let unsaved = try start("unsaved")
+    awaitFile("ran")
+    try blockSaving()
+    try gate.open()
+    pumpMain(until: { runner.commands.isEmpty }, "前提: コマンドの終わりが届いている")
+    XCTAssertTrue(runner.isUnsaved, "前提: 終わりを保存できていない")
+
+    let missing = UUID()
+    var returned: [UUID] = []
+    for run in [saved, unsaved, missing] {
+      try runner.wait(for: run, seconds: 3600) { _ in returned.append(run) }
+    }
+
+    XCTAssertEqual(returned, [saved, missing])
+  }
+
   /// 人が答えるまで進まないので、終わりと同じように返る。確認待ちにするのはハーネスのステップなので、ここでは状態を直接変える。
   func testAWaitReturnsWhileTheRunWaitsForInput() throws {
     openRunner()

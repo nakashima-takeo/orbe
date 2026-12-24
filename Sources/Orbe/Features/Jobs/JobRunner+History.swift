@@ -73,11 +73,12 @@ extension JobRunner {
     runWaiters[id] = RunWaiter(run: run, cancelTimeout: cancel, wake: wake)
   }
 
-  /// 保存する前に知らせると、続く参照が、終わる前の内容を返す。
+  /// この実行の変化を保存する前に知らせると、続く参照が、終わる前の内容を返す。
   private func isSettled(_ run: UUID) -> Bool {
     guard phase == .ready else { return true }
-    guard !isUnsaved else { return false }
-    return runs[run].map { $0.status == .waitingInput } ?? true
+    let current = runs[run]
+    guard savedRuns[run] == current else { return false }
+    return current.map { $0.status == .waitingInput } ?? true
   }
 
   /// 待っていた実行が落ち着いた `RunWaiter` を起こす。
