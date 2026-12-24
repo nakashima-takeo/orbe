@@ -111,10 +111,8 @@ extension JobDatabase {
       error_output_truncated INTEGER NOT NULL DEFAULT 0 CHECK (error_output_truncated IN (0, 1)),
       json TEXT,
       process_group INTEGER,
-      process_members TEXT,
       PRIMARY KEY (run_id, step_id, number),
-      CHECK ((ended_at IS NULL) = (outcome IS NULL)),
-      CHECK ((process_group IS NULL) = (process_members IS NULL))
+      CHECK ((ended_at IS NULL) = (outcome IS NULL))
     ) STRICT;
 
     CREATE TABLE step_runs (

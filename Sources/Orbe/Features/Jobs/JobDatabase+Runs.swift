@@ -61,16 +61,13 @@ extension JobDatabase {
         SELECT ?1, ?2, coalesce(max(number), 0) + 1, ?3
         FROM step_attempts WHERE run_id = ?1 AND step_id = ?2
         """, Self.values(step) + [.date(now)])
-    case .processes(let running, let group):
-      step = running
+    case .launched(let launched, let group):
+      step = launched
       recorded = try db.select(
         """
-        UPDATE step_attempts SET process_group = ?3, process_members = ?4
+        UPDATE step_attempts SET process_group = ?3
         WHERE \(Self.isOpenAttempt) RETURNING number
-        """,
-        Self.values(step) + [
-          .integer(Int64(group.number)), .text(try Self.json(group.members)),
-        ]
+        """, Self.values(step) + [.integer(Int64(group))]
       ) { _ in }
     case .ended(let ended, let end):
       step = ended
@@ -98,7 +95,7 @@ extension JobDatabase {
   func openAttempts() throws -> [OpenStepAttempt] {
     try db.select(
       """
-      SELECT a.run_id, a.step_id, a.process_group, a.process_members
+      SELECT a.run_id, a.step_id, a.process_group
       FROM runs CROSS JOIN step_attempts a ON a.run_id = runs.id
       WHERE runs.ended_at IS NULL AND a.ended_at IS NULL
       ORDER BY runs.position
@@ -106,12 +103,7 @@ extension JobDatabase {
     ) { row in
       OpenStepAttempt(
         step: StepAddress(run: try row.requiredUUID(at: 0), step: try row.requiredText(at: 1)),
-        processGroup: try row.optionalInt64(at: 2).map { number in
-          ProcessGroupRecord(
-            number: pid_t(number),
-            members: try JSONDecoder().decode(
-              Set<ProcessIdentity>.self, from: Data(try row.requiredText(at: 3).utf8)))
-        })
+        processGroup: row.optionalInt64(at: 2).map { pid_t($0) })
     }
   }
 

@@ -1,86 +1,83 @@
+import Darwin
 import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
 
-/// 一時停止した状態で起動した子の、プロセスの保存。起動した側が途中で消えても、保存した記録から、残ったプロセスを証明できる。
+/// 一時停止した状態で起動した子の、グループの記録。起動した側が途中で消えても、記録した時刻までに始まったプロセスから、グループを証明できる。
 extension BackgroundProcessTests {
-  private final class Recorded {
+  private struct Recorded {
     let process: BackgroundProcess
-    let pending = Pending()
-    var saves: [ProcessGroupRecord] = []
-    /// 保存を終えたことにして、続きへ進める。nil なら、保存はすぐに終わる。
-    var held: (() -> Void)?
-
-    init(_ process: BackgroundProcess) { self.process = process }
+    let record: ProcessGroupRecord
+    let pending: Pending
   }
 
-  private func startRecorded(_ script: String, isHeld: Bool = false) -> Recorded {
-    let run = Recorded(timed(spec(script)))
+  /// 起動して動かし、`ready` ができるまで待つ。
+  private func startRecorded(_ script: String, ready: String) -> Recorded {
+    let run = Recorded(
+      process: timed(spec(script)),
+      record: ProcessGroupRecord(file: URL(fileURLWithPath: scratch("group"))),
+      pending: Pending())
     run.process.startSuspended(
-      onLaunch: { _ in run.process.resume() },
-      save: { record, proceed in
-        DispatchQueue.main.async {
-          run.saves.append(record)
-          if isHeld { run.held = proceed } else { proceed() }
-        }
-      }, { outcome in DispatchQueue.main.async { run.pending.outcome = outcome } })
+      record: { _ in run.record }, onLaunch: { _ in run.process.resume() },
+      { outcome in DispatchQueue.main.async { run.pending.outcome = outcome } })
+    awaitFile(ready, "前提: 子が準備を終えている")
     return run
   }
 
-  private func passKillGrace() throws {
-    let kill = try XCTUnwrap(
-      clock.awaitReservation(where: { $0.owner == runTimers.id }), "SIGKILL の予約が張られる")
-    clock.advance(to: kill.deadline)
-  }
-
-  /// 保存を待つ間も、止める呼び出しは返る。main で保存するので、返らないと、互いに待ち合って止まる。
-  func testTheGroupIsSignalledOnlyAfterItsProcessesAreSaved() throws {
+  /// 更新が 1 つでも欠けると、その間に始まったプロセスだけが残ったときに、証明できない。
+  func testTheRecordAdvancesUntilTheCommandEndsAndIsThenRemoved() throws {
     let ready = scratch("ready")
     let run = startRecorded(
-      "(trap '' TERM; : > '\(ready)'; exec sleep 30) & \(recordPID); wait", isHeld: true)
-    for file in [ready, pidFile] { awaitFile(file, "前提: 子が準備を終えている") }
-    let child = try pid(in: pidFile)
+      "trap '' TERM; : > '\(ready)'; while :; do /bin/sleep 0.05; done", ready: ready)
+    XCTAssertNotNil(run.record.time)
+
+    let running = mach_absolute_time()
+    XCTAssertLessThan(try XCTUnwrap(run.record.time), running)
+    clock.advance(by: 1)
+    XCTAssertGreaterThan(try XCTUnwrap(run.record.time), running, "動いている間に更新していない")
+
+    let stopping = mach_absolute_time()
+    run.process.stopSignalSync()
+    XCTAssertGreaterThan(try XCTUnwrap(run.record.time), stopping, "SIGTERM を送る前に更新していない")
+
+    clock.advance(by: BackgroundProcess.Grace().kill)
+    XCTAssertEqual(try outcome(of: run.pending).ending, .stopped)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: run.record.file.path))
+  }
+
+  /// 子を残してすぐに終わるコマンドでは、定期の更新が一度も来ないうちに、先頭のプロセスが終わる。
+  func testTheRecordAdvancesAfterTheLeaderExits() throws {
+    let (ready, go) = (scratch("ready"), scratch("go"))
+    let run = startRecorded(
+      "(trap '' TERM; : > '\(ready)'; exec /bin/sleep 30) & until [ -e '\(go)' ]; do /bin/sleep 0.05; done",
+      ready: ready)
+    let exiting = mach_absolute_time()
+
+    touch(go)
+
+    pumpMain(until: { run.record.time.map { $0 > exiting } == true }, "先頭のプロセスが終わった後に更新していない")
 
     run.process.stopSignalSync()
+    let stopping = mach_absolute_time()
+    pumpMain(until: { run.record.time.map { $0 > stopping } == true }, "止めている間に更新していない")
 
-    pumpMain(until: { !run.saves.isEmpty }, "保存が要求される")
-    XCTAssertTrue(run.saves[0].members.contains { $0.pid == child })
-    XCTAssertEqual(clock.scheduled, [], "保存を待たずに止め始めている")
-    try XCTUnwrap(run.held)()
-    try passKillGrace()
-    XCTAssertEqual(try outcome(of: run.pending).ending, .stopped)
-    XCTAssertEqual(run.saves.count, 1)
+    clock.advance(by: BackgroundProcess.Grace().kill)
+    XCTAssertEqual(try outcome(of: run.pending).ending, .exited(0))
   }
 
-  func testAProcessThatAppearsWhileStoppingIsSaved() throws {
-    let (ready, late) = (scratch("ready"), scratch("late"))
-    let run = startRecorded(
-      "trap '/bin/sleep 30 & echo $! > \"\(late).tmp\"; mv \"\(late).tmp\" \"\(late)\"' TERM; "
-        + ": > '\(ready)'; while :; do /bin/sleep 0.05; done")
-    awaitFile(ready, "前提: シェルが準備を終えている")
+  /// 記録の無いコマンドが動くと、起動した側が消えた後に、残ったプロセスを止められない。
+  func testACommandWhoseRecordCannotBeCreatedNeverRuns() throws {
+    let ran = scratch("ran")
+    let process = timed(spec(": > '\(ran)'"))
+    let pending = Pending()
+    process.startSuspended(
+      record: { _ in ProcessGroupRecord(file: URL(fileURLWithPath: self.scratch("missing/group")))
+      },
+      onLaunch: { _ in process.resume() },
+      { outcome in DispatchQueue.main.async { pending.outcome = outcome } })
 
-    run.process.stop()
-
-    awaitFile(late, "前提: 止め始めた後に、子が増えている")
-    let child = try pid(in: late)
-    pumpMain(
-      until: { run.saves.last?.members.contains { $0.pid == child } == true }, "増えた子が保存される")
-    try passKillGrace()
-    XCTAssertEqual(try outcome(of: run.pending).ending, .stopped)
-  }
-
-  /// 保存は、ディスクへの書き込みを待つ。コマンドのたびに増えると、短いコマンドが遅くなる。
-  func testACommandWithoutChildrenIsNotSavedAgain() throws {
-    let ended = startRecorded("true")
-    XCTAssertEqual(try outcome(of: ended.pending).ending, .exited(0))
-
-    let ready = scratch("ready")
-    let stopped = startRecorded(": > '\(ready)'; exec sleep 30")
-    awaitFile(ready, "前提: 子が起動している")
-    stopped.process.stop()
-    XCTAssertEqual(try outcome(of: stopped.pending).ending, .stopped)
-
-    XCTAssertEqual(ended.saves + stopped.saves, [])
+    XCTAssertEqual(try outcome(of: pending).ending, .launchFailed(ENOENT))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: ran))
   }
 }

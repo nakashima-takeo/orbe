@@ -1,6 +1,6 @@
 import Foundation
 
-/// 実行ごとのフォルダ（`runs/<実行の ID>`）。成果物（`artifacts`）と、ステップの JSON の結果を置く。
+/// 実行ごとのフォルダ（`runs/<実行の ID>`）。成果物（`artifacts`）と、ステップの JSON の結果と、動いているプロセスグループの記録を置く。
 struct JobRunFolders: Sendable {
   let base: URL
 
@@ -11,6 +11,11 @@ struct JobRunFolders: Sendable {
   /// ステップが JSON の結果を書くファイル。ステップの ID を名前に使うと、大文字と小文字だけが違う ID のファイルが重なるので、毎回変える。
   func newOutputFile(of run: UUID) -> URL {
     folder(of: run).appendingPathComponent("output-\(UUID().uuidString).json")
+  }
+
+  /// 番号が `group` のプロセスグループの記録。Orbe が強制終了して残った記録は、フォルダごと消す。
+  func groupRecord(_ group: pid_t, of run: UUID) -> ProcessGroupRecord {
+    ProcessGroupRecord(file: folder(of: run).appendingPathComponent("group-\(group)"))
   }
 
   private func folder(of run: UUID) -> URL {

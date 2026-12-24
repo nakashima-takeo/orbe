@@ -4,13 +4,20 @@ import XCTest
 
 @testable import Orbe
 
+/// テストが起動した子が終わったか。終わっていて、まだ回収していない子も、終わったものとして扱う。
+func hasExited(_ child: pid_t) -> Bool {
+  var info = siginfo_t()
+  return waitid(P_PID, id_t(child), &info, WEXITED | WNOWAIT | WNOHANG) != 0 || info.si_pid == child
+}
+
 /// 起動した側が消えて残ったプロセスグループのうち、自分が起動したと証明できるものだけを止めること。
 ///
 /// 壊れると何が起きるか: 記録した番号を使い回した、無関係なプロセスを止める。止められたはずのプロセスが、前回の起動から動き続ける。
 final class LeftoverProcessGroupTests: OrbeTestCase {
   private final class Child {
     let process: BackgroundProcess
-    var record: ProcessGroupRecord?
+    let launchedAt = mach_absolute_time()
+    var number: pid_t?
     var outcome: BackgroundProcess.Outcome?
 
     init(_ process: BackgroundProcess) { self.process = process }
@@ -30,12 +37,15 @@ final class LeftoverProcessGroupTests: OrbeTestCase {
           directory: TestScratch.caseDir.path, stdin: nil, stdout: output, stderr: output),
         clock: ManualClock().makeTimers().clock))
     child.process.startSuspended(
-      onLaunch: { record in
-        DispatchQueue.main.async { child.record = record }
+      record: { [file = path("launched-\(run)")] _ in
+        ProcessGroupRecord(file: URL(fileURLWithPath: file))
+      },
+      onLaunch: { number in
+        DispatchQueue.main.async { child.number = number }
         child.process.resume()
-      }, save: { $1() }, { outcome in DispatchQueue.main.async { child.outcome = outcome } })
+      }, { outcome in DispatchQueue.main.async { child.outcome = outcome } })
     pumpMain(
-      until: { child.record != nil && FileManager.default.fileExists(atPath: path(ready)) },
+      until: { child.number != nil && FileManager.default.fileExists(atPath: path(ready)) },
       "前提: 子が動いている")
     return child
   }
@@ -49,59 +59,71 @@ final class LeftoverProcessGroupTests: OrbeTestCase {
       ready: ready)
   }
 
-  /// 裏で止め始める。`onSave` は、保存する記録が届くたびに、メインスレッドで呼ぶ。
+  /// `child` のグループと、`contents` を書いた記録。`contents` が nil なら、ファイルを作らない。
+  private func group(
+    _ child: Child, marker: String = "RUN=other", contents: String?
+  ) throws -> LeftoverProcessGroup {
+    let number = try XCTUnwrap(child.number)
+    let record = ProcessGroupRecord(file: URL(fileURLWithPath: path("record-\(number)")))
+    try contents?.write(to: record.file, atomically: false, encoding: .utf8)
+    return LeftoverProcessGroup(number: number, record: record, marker: marker)
+  }
+
+  /// 裏で止め始める。
   private func stop(
     _ groups: [LeftoverProcessGroup], killGrace: TimeInterval, clock: TimerClock = .uptime,
-    onSave: @escaping ([ProcessGroupRecord: ProcessGroupRecord]) -> Void = { _ in },
-    _ completion: @escaping (Set<ProcessGroupRecord>) -> Void = { _ in }
+    _ completion: @escaping (Set<LeftoverProcessGroup>) -> Void = { _ in }
   ) {
     DispatchQueue.global().async {
-      let remaining = try? LeftoverProcessGroup.stop(
-        groups, killGrace: killGrace, clock: clock,
-        save: { records in DispatchQueue.main.async { onSave(records) } })
-      DispatchQueue.main.async { completion(remaining ?? []) }
+      let remaining = LeftoverProcessGroup.stop(groups, killGrace: killGrace, clock: clock)
+      DispatchQueue.main.async { completion(remaining) }
     }
   }
 
+  /// 番号を使い回したグループのプロセスは、記録した時刻より後に始まっている。記録を読めないときは、何も証明しない。
   func testOnlyGroupsProvenToBeOursAreStopped() throws {
     let gate = try CommandGate()
-    let (byTime, byMarker, unrelated) = (
-      launch(run: "time", holding: gate), launch(run: "marker", holding: gate),
-      launch(run: "unrelated", holding: gate)
-    )
-    defer { for child in [byTime, byMarker, unrelated] { child.process.stop() } }
-    func group(_ child: Child, startsAt offset: Int64, marker: String) throws
-      -> LeftoverProcessGroup
-    {
-      let record = try XCTUnwrap(child.record)
-      let members = record.members.map {
-        ProcessIdentity(pid: $0.pid, startedAt: $0.startedAt + offset)
-      }
-      return LeftoverProcessGroup(
-        record: .init(number: record.number, members: Set(members)), marker: marker)
+    let children = Dictionary(
+      uniqueKeysWithValues: ["time", "marker", "reused", "rebooted", "broken", "missing"].map {
+        ($0, launch(run: $0, holding: gate))
+      })
+    defer { for child in children.values { child.process.stop() } }
+    let written = try String(contentsOfFile: path("launched-time"), encoding: .utf8)
+    let session = try XCTUnwrap(written.split(separator: " ").first)
+    func contents(_ session: some StringProtocol, _ time: UInt64) -> String {
+      "\(session) \(String(format: "%016llx", time))"
     }
-    let other = try group(unrelated, startsAt: -1, marker: "RUN=other")
-    let groups = [
-      try group(byTime, startsAt: 0, marker: "RUN=other"),
-      try group(byMarker, startsAt: -1, marker: "RUN=marker"), other,
+    func child(_ name: String) throws -> Child { try XCTUnwrap(children[name]) }
+    let now = mach_absolute_time()
+    let ours = [
+      try group(child("time"), contents: contents(session, now)),
+      try group(
+        child("marker"), marker: "RUN=marker",
+        contents: contents(session, child("marker").launchedAt)),
+    ]
+    let others = [
+      try group(child("reused"), contents: contents(session, child("reused").launchedAt)),
+      try group(child("rebooted"), contents: contents(UUID().uuidString, now)),
+      try group(child("broken"), contents: contents(session, now) + "0"),
+      try group(child("missing"), contents: nil),
     ]
 
-    var remaining: Set<ProcessGroupRecord>?
-    stop(groups, killGrace: 1) { remaining = $0 }
+    var remaining: Set<LeftoverProcessGroup>?
+    stop(ours + others, killGrace: 1) { remaining = $0 }
     pumpMain(until: { remaining != nil }, "止める処理が返らない")
 
-    XCTAssertEqual(remaining, [other.record])
-    for child in [byTime, byMarker] {
+    XCTAssertEqual(remaining, Set(others))
+    for name in ["time", "marker"] {
+      let child = try child(name)
       pumpMain(until: { child.outcome != nil }, "証明できた子が残っている")
-      XCTAssertEqual(child.outcome?.ending, .signaled(SIGTERM))
+      XCTAssertEqual(child.outcome?.ending, .signaled(SIGTERM), name)
     }
-    XCTAssertEqual(kill(other.record.number, 0), 0)
-    XCTAssertNil(unrelated.outcome)
+    for other in others { XCTAssertEqual(kill(other.number, 0), 0) }
   }
 
-  /// 止めている途中で止める側が消えても、保存した記録から、次に証明できること。シェルは SIGTERM を受けると、SIGTERM を無視する
-  /// プロセスを残して終わる。残るのは macOS に付属するプログラムなので、環境変数からは証明できない。
-  func testSavedRecordsProveAGroupWhoseProcessesWereReplacedWhileStopping() throws {
+  /// 止めている途中で止める側が消えても、記録から、次に証明できること。シェルは SIGTERM を受けると、SIGTERM を無視するプロセスを残して
+  /// 終わる。残るのは macOS に付属するプログラムなので、環境変数からは証明できない。
+  func testAGroupWhoseProcessesWereReplacedWhileStoppingIsStillProven() throws {
     let child = launch(
       run: "replaced",
       """
@@ -109,27 +131,26 @@ final class LeftoverProcessGroupTests: OrbeTestCase {
         while [ ! -e "\(path("go"))" ]; do /bin/sleep 0.05; done; exit' TERM
       touch '\(path("ready"))'; while :; do /bin/sleep 0.05; done
       """, ready: "ready")
-    let launched = try XCTUnwrap(child.record)
-    defer { if child.outcome == nil { killpg(launched.number, SIGKILL) } }
-    var saved = launched
-    func left() -> pid_t? {
-      (try? String(contentsOfFile: path("left"), encoding: .utf8))
-        .flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-    }
+    let launched = try String(contentsOfFile: path("launched-replaced"), encoding: .utf8)
+    let first = try group(child, contents: launched)
+    defer { if child.outcome == nil { killpg(first.number, SIGKILL) } }
 
-    // 猶予が切れないので、シェルが終わった後も待ち続ける。これを、途中で消えた側とする。
-    stop(
-      [LeftoverProcessGroup(record: launched, marker: "RUN=other")], killGrace: 1,
-      clock: ManualClock().makeTimers().clock,
-      onSave: { saved = $0[launched] ?? saved })
+    // 猶予が切れないので、シェルが終わった後も待ち続ける。
+    stop([first], killGrace: 1, clock: ManualClock().makeTimers().clock)
     pumpMain(
-      until: { left().map { pid in saved.members.contains { $0.pid == pid } } == true },
-      "止め始めた後に生まれたプロセスが保存されない")
+      until: { FileManager.default.fileExists(atPath: path("left")) }, "前提: 止め始めた後に、子が増えている")
+    let left = mach_absolute_time()
+    pumpMain(until: { first.record.time.map { $0 > left } == true }, "止めている間に更新していない")
+    // 止める側は、ここで消えたものとする。この後の更新は、次に止める側の証明に使わない。
+    let interrupted = ProcessGroupRecord(file: URL(fileURLWithPath: path("interrupted")))
+    try FileManager.default.copyItem(at: first.record.file, to: interrupted.file)
     FileManager.default.createFile(atPath: path("go"), contents: nil)
-    pumpMain(until: { ProcessGroupRecord(leader: launched.number) == nil }, "前提: シェルが終わっている")
+    pumpMain(until: { hasExited(first.number) }, "前提: シェルが終わっている")
 
-    stop([LeftoverProcessGroup(record: saved, marker: "RUN=other")], killGrace: 0.1)
+    stop(
+      [LeftoverProcessGroup(number: first.number, record: interrupted, marker: "RUN=other")],
+      killGrace: 0.1)
 
-    pumpMain(until: { child.outcome != nil }, "保存した記録から証明できず、残っている")
+    pumpMain(until: { child.outcome != nil }, "記録から証明できず、残っている")
   }
 }

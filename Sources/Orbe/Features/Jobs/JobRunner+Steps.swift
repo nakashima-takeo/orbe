@@ -127,8 +127,10 @@ extension JobRunner {
     _ spec: Result<BackgroundProcess.Spec, Error>, outputFile: URL
   ) {
     let process: BackgroundProcess
+    let record: (pid_t) -> ProcessGroupRecord
     do {
       guard !running.isStopRequested else { throw JobCommand.Unlaunchable(reason: "stopped") }
+      record = try store.groupRecords(of: address.run)
       process = BackgroundProcess(try spec.get(), clock: clock)
     } catch {
       return end(address, running, StepAttemptEnd(succeeded: false, reason: Self.reason(error)))
@@ -136,14 +138,9 @@ extension JobRunner {
     running.state = .running(process)
     let command = running.command
     process.startSuspended(
+      record: record,
       onLaunch: { group in
         Self.onMain { self.resume(address, running, process, group) }
-      },
-      save: { group, proceed in
-        Self.onMain {
-          self.saveProcesses(address, group)
-          proceed()
-        }
       },
       { outcome in
         let end = command.end(outcome, outputFile: outputFile)
@@ -158,24 +155,14 @@ extension JobRunner {
       })
   }
 
-  /// 起動したプロセスを保存してから動かす。どの時点で強制終了しても、記録の無いコマンドは動いていない。
+  /// 起動したプロセスグループの番号を保存してから動かす。どの時点で強制終了しても、記録の無いコマンドは動いていない。
   private func resume(
-    _ address: StepAddress, _ running: RunningCommand, _ process: BackgroundProcess,
-    _ group: ProcessGroupRecord
+    _ address: StepAddress, _ running: RunningCommand, _ process: BackgroundProcess, _ group: pid_t
   ) {
     guard phase == .ready else { return process.stop() }
-    do { try record(.processes(address, group), then: process.resume) } catch {
+    do { try record(.launched(address, group: group), then: process.resume) } catch {
       running.refusal = "could not record the process: \(error)"
       process.stop()
-    }
-  }
-
-  /// コマンドを止めている途中で Orbe が終わっても、次の起動で証明できるように、グループにいるプロセスを保存する。
-  private func saveProcesses(_ address: StepAddress, _ group: ProcessGroupRecord) {
-    do { try record(.processes(address, group)) {} } catch {
-      // 保存できなくても止める。空き容量を使い切っているコマンドが残ると、保存できないままになる。終了は、コマンドが止まるのを待つので、
-      // 終了を始めた後でも、その場で止め切れる。
-      NSLog("%@", "[jobs] failed to save the processes to stop: \(error)")
     }
   }
 

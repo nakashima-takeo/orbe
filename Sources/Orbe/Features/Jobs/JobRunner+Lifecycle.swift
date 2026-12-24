@@ -10,46 +10,24 @@ extension JobRunner {
     guard store.isAvailable else { return giveUp(store.unavailableReason ?? "") }
     do {
       let attempts = try store.openAttempts()
-      let groups = try attempts.compactMap { attempt in
-        try attempt.processGroup.map { record in
-          LeftoverProcessGroup(
-            record: record,
-            marker: JobCommand.marker(
-              artifacts: try store.artifacts(of: attempt.step.run).path))
-        }
+      var groups: [StepAddress: LeftoverProcessGroup] = [:]
+      for attempt in attempts {
+        guard let number = attempt.processGroup else { continue }
+        let run = attempt.step.run
+        groups[attempt.step] = LeftoverProcessGroup(
+          number: number, record: try store.groupRecords(of: run)(number),
+          marker: JobCommand.marker(artifacts: try store.artifacts(of: run).path))
       }
-      DispatchQueue.global(qos: .userInitiated).async { [clock] in
-        let remaining = try? LeftoverProcessGroup.stop(
-          groups, killGrace: JobCommand.grace.kill, clock: clock
-        ) { records in
-          try DispatchQueue.main.sync {
-            try MainActor.assumeIsolated { try self.saveProcesses(records, of: attempts) }
-          }
-        }
-        guard let remaining else { return }
+      DispatchQueue.global(qos: .userInitiated).async { [clock, groups] in
+        let remaining = LeftoverProcessGroup.stop(
+          Array(groups.values), killGrace: JobCommand.grace.kill, clock: clock)
         DispatchQueue.main.async {
-          MainActor.assumeIsolated { self.restoreRuns(attempts, remaining) }
+          MainActor.assumeIsolated {
+            self.restoreRuns(attempts, groups.filter { remaining.contains($0.value) })
+          }
         }
       }
     } catch { giveUp("the job database is unavailable: \(error)") }
-  }
-
-  /// 残ったプロセスを止めている途中で Orbe が終わっても、次の起動で証明できるように、今の記録を保存する。`records` のキーは、`attempts` が
-  /// 持つ記録。エラーを投げるのは、止めるのをやめるとき。
-  private func saveProcesses(
-    _ records: [ProcessGroupRecord: ProcessGroupRecord], of attempts: [OpenStepAttempt]
-  ) throws {
-    let events = attempts.compactMap { attempt in
-      attempt.processGroup.flatMap { records[$0] }.map {
-        StepAttemptEvent.processes(attempt.step, $0)
-      }
-    }
-    do { try store.save(JobStateChanges(attempts: events), now: now()) } catch {
-      // 終了は、残ったプロセスが止まるのを待たない。保存せずに止め始めると、止め切れないまま、証明に使えるプロセスだけが先に終わる。
-      if isQuitting { throw error }
-      // 保存できなくても止める。空き容量を使い切っているプロセスが残ると、保存できないままになる。
-      NSLog("%@", "[jobs] failed to save the processes to stop: \(error)")
-    }
   }
 
   private func giveUp(_ reason: String) {
@@ -59,18 +37,18 @@ extension JobRunner {
 
   /// `remaining` は、止められなかったかもしれないプロセスグループ。
   private func restoreRuns(
-    _ attempts: [OpenStepAttempt], _ remaining: Set<ProcessGroupRecord>
+    _ attempts: [OpenStepAttempt], _ remaining: [StepAddress: LeftoverProcessGroup]
   ) {
     guard !isQuitting else { return }
     guard store.isAvailable else { return giveUp(store.unavailableReason ?? "") }
     var reasons: [StepAddress: String] = [:]
     var notes: [UUID: String] = [:]
     for attempt in attempts {
-      guard let group = attempt.processGroup else {
+      guard attempt.processGroup != nil else {
         reasons[attempt.step] = "Orbe ended before this attempt started"
         continue
       }
-      guard remaining.contains(group) else { continue }
+      guard let group = remaining[attempt.step] else { continue }
       let note = "process group \(group.number) may still be running"
       reasons[attempt.step] = "\(Self.interruption); \(note)"
       notes[attempt.step.run] = notes[attempt.step.run].map { "\($0); \(note)" } ?? note
@@ -143,8 +121,8 @@ extension JobRunner {
     }
   }
 
-  /// DB を閉じる。止まりきっていないプロセスは、次の起動の回収が止める。閉じた後は、保存も、止まるのを待つこともできないので、ここでは
-  /// 止め始めない。
+  /// DB を閉じる。止まりきっていないプロセスは、次の起動の回収が止める。ここで止め始めると、止まるのを待てないので、止め始めた後に始まった
+  /// プロセスだけが残って、次の起動で証明できないことがある。
   func close() {
     isQuitting = true
     timeZoneObserver.map(NotificationCenter.default.removeObserver)

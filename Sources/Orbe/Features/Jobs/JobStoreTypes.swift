@@ -103,14 +103,14 @@ struct StepAttemptEnd: Equatable, Sendable {
 /// 終わりの記録が無い、ステップを動かした記録。
 struct OpenStepAttempt: Equatable {
   let step: StepAddress
-  /// nil なら、コマンドは動き出していない。
-  let processGroup: ProcessGroupRecord?
+  /// 起動したプロセスグループの番号。nil なら、コマンドは動き出していない。
+  let processGroup: pid_t?
 }
 
 enum StepAttemptEvent: Equatable, Sendable {
   case began(StepAddress)
-  /// 今のプロセスを記録する。コマンドを動かす前・止める前と、先頭のプロセスが終わった後に保存する。
-  case processes(StepAddress, ProcessGroupRecord)
+  /// プロセスグループを起動した。コマンドを動かす前に保存する。
+  case launched(StepAddress, group: pid_t)
   case ended(StepAddress, StepAttemptEnd)
 }
 

@@ -61,7 +61,7 @@ extension JobRunnerTests {
     XCTAssertEqual(try stored(id).status, .cancelled)
   }
 
-  /// 空き容量が無いと、コマンドのプロセスを保存できない。止めずに終了すると、空き容量を使い切っているコマンドが動き続ける。
+  /// 空き容量が無いと、中断を保存できない。止めずに終了すると、空き容量を使い切っているコマンドが動き続ける。
   func testQuittingStopsTheCommandWithinTheLimitEvenIfItCannotBeSaved() throws {
     openRunner(isTimed: true)
     try register("job", steps: [Self.shell("a", "\(stubbornSleep(pidIn: "pid")); wait")])

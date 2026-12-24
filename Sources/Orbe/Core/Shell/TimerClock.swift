@@ -1,8 +1,8 @@
 import Foundation
 
-/// 予約の時計。現在の時刻と、期限になったら、渡したキューの上で 1 回走らせる予約を持つ。裏の 1 回（`BackgroundProcess`）が、
-/// 時刻の読みと、打ち切りの上限と猶予の予約を、ここに通す。残ったプロセスの片付け（`LeftoverProcessGroup`）は、時刻の読みだけを
-/// 通す。本番は稼働時間（`uptime`）。
+/// 予約の時計。現在の時刻と、期限になったら、渡したキューの上で 1 回走らせる予約を持つ。裏の 1 回の実行（`BackgroundProcess`）が、
+/// 時刻の読み取りと、打ち切りの上限・猶予・グループの記録の更新の予約を、ここに通す。残ったプロセスの片付け（`LeftoverProcessGroup`）は、
+/// 時刻の読み取りだけを通す。本番は稼働時間（`uptime`）。
 struct TimerClock: Sendable {
   /// この時計の時刻。できるのは、秒を足す・比べる・差を秒で取ることだけ。
   struct Instant: Comparable, Sendable {

@@ -11,7 +11,13 @@ extension JobRunnerTests {
 
   /// 今動いているコマンドの、プロセスグループの番号。
   func runningGroup() throws -> pid_t {
-    try XCTUnwrap(runner.store.openAttempts().first?.processGroup).number
+    try XCTUnwrap(runner.store.openAttempts().first?.processGroup)
+  }
+
+  /// 番号が `group` のグループが、最後にいつ `run` のものだったかの記録。
+  private func groupRecord(_ group: pid_t, of run: UUID) throws -> URL {
+    JobRunFolders(base: try jobsFolder().appendingPathComponent("runs")).groupRecord(group, of: run)
+      .file
   }
 
   /// SIGTERM を無視する子（環境変数は読み取れる）を、テストが終わるまで背景で動かし、番号を
@@ -120,8 +126,9 @@ extension JobRunnerTests {
     defer { kill(left, SIGKILL) }
     runner.close()
     // Orbe が消えた後に、起動したシェルが先に終わる。残った子は、環境変数から証明する。
+    try FileManager.default.removeItem(at: groupRecord(leader, of: holder))
     kill(leader, SIGTERM)
-    pumpMain(until: { ProcessGroupRecord(leader: leader) == nil }, "前提: 起動したシェルが終わっている")
+    pumpMain(until: { hasExited(leader) }, "前提: 起動したシェルが終わっている")
 
     let restarted = ManualClock()
     launchRunner(clock: restarted.makeTimers().clock)
@@ -151,50 +158,18 @@ extension JobRunnerTests {
     let next = try start("next")
     let (leader, left) = (try runningGroup(), try pid(in: "pid"))
     defer { kill(left, SIGKILL) }
-    runner.close()
+    clock.advance(by: 1)
+    try crash()
 
     launchRunner(clock: ManualClock().makeTimers().clock)
-    pumpMain(until: { ProcessGroupRecord(leader: leader) == nil }, "起動したシェルが止まらない")
+    pumpMain(until: { hasExited(leader) }, "起動したシェルが止まらない")
     XCTAssertEqual(runner.phase, .preparing, "前提: 回収の途中")
-    runner.close()
+    try crash()
     XCTAssertEqual(kill(left, 0), 0, "前提: 子が残っている")
 
     reopenStoppingLeftovers()
 
     XCTAssertEqual(try ended(next).result("a")?.output, "alone")
-  }
-
-  /// 空き容量を使い切っているプロセスが残ると、保存できないままになる。
-  func testALeftoverProcessIsStoppedEvenIfItCannotBeSaved() throws {
-    openRunner(isTimed: true)
-    let gate = try CommandGate()
-    try register(
-      "job", steps: [Self.shell("a", "\(stubbornAgent(gate, pidIn: "pid")); wait")])
-    let job = try start("job")
-    for name in ["pid", "ready"] { awaitFile(name) }
-    let left = try pid(in: "pid")
-    defer { kill(left, SIGKILL) }
-    runner.close()
-
-    let restarted = ManualClock()
-    launchRunner(clock: restarted.makeTimers().clock)
-    // 閉じる前にトリガーを足すと、開くときの検査で、DB が退避される。
-    var isBlocked = false
-    runner.store.whenSettled {
-      isBlocked =
-        (try? self.execute(
-          """
-          CREATE TRIGGER full BEFORE UPDATE OF process_members ON step_attempts
-          BEGIN SELECT RAISE(ABORT, 'full'); END
-          """)) != nil
-    }
-    pumpMain(until: { restarted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
-    restarted.advance(by: JobCommand.grace.kill * 1.1)
-    awaitReady()
-
-    XCTAssertTrue(isBlocked, "前提: 保存できない")
-    assertGone(left)
-    XCTAssertEqual(try stored(job).status, .cancelled)
   }
 
   /// 動き出す前に終わったコマンドは、何もしていないので、やり直してよい。動き出した後に終わったものと、理由で見分けられる。
@@ -222,14 +197,14 @@ extension JobRunnerTests {
     XCTAssertFalse(exists("ran"))
   }
 
-  /// 記録した番号を、無関係なプロセスが使っていることがある。止めずに、残っているかもしれないことを書いて、待っていた実行へ進む。
+  /// 保存した番号を、無関係なプロセスが使っていることがある。止めずに、残っているかもしれないことを書いて、待っていた実行へ進む。
   /// 終了の前に中断を求めていた実行でも書く。
   func testAProcessNotProvenToBeOursIsLeftRunningAndNoted() throws {
     for isCancelled in [false, true] {
       openRunner(isTimed: true)
       let name = "holder-\(isCancelled)"
       let gate = try CommandGate(name)
-      // 環境変数を空にし、記録したプロセスの開始時刻だけで見分けさせる。
+      // 環境変数を空にし、グループの記録だけで見分けさせる。
       let script = path("script-\(isCancelled)")
       try "trap '' TERM; \(record("$$", in: "pid-\(isCancelled)")); \(gate.wait)\n"
         .write(toFile: script, atomically: true, encoding: .utf8)
@@ -242,12 +217,8 @@ extension JobRunnerTests {
       let group = try runningGroup()
       defer { kill(group, SIGKILL) }
       if isCancelled { try runner.cancel(holder) }
-      try execute(
-        """
-        UPDATE step_attempts SET process_members = json_set(
-          process_members, '$[0].startedAt', process_members ->> '$[0].startedAt' - 1)
-        """)
       runner.close()
+      try FileManager.default.removeItem(at: groupRecord(group, of: holder))
 
       openRunner()
 
