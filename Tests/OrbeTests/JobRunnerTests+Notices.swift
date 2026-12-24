@@ -109,6 +109,8 @@ extension JobRunnerTests {
     awaitStatus(.waitingInput, queued)
 
     XCTAssertEqual(try stored(interrupted).status, .cancelled)
+    XCTAssertNotNil(
+      try stored(interrupted).steps["a"]?.state.result?.conversation, "中断したステップの会話が残らない")
     XCTAssertEqual(before.notices + after.notices, ["確認待ち asking"])
   }
 
@@ -140,6 +142,36 @@ extension JobRunnerTests {
     XCTAssertEqual(try steps(), ["failed", "waiting", "done"])
     XCTAssertEqual(try steps("s"), ["waiting"])
     XCTAssertThrowsError(try steps("none"))
+  }
+
+  /// 確認待ちが 2 つあるときは、受け付けた順ではなく、待ち始めた順に並べる。
+  func testTheLongestWaitComesFirst() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    try register(
+      "job",
+      steps: [
+        Self.agent("again", "!permission first\n!permission second"),
+        Self.agent("longest", "!permission deploy"),
+      ])
+    let id = try start("job")
+    pumpMain(until: { runner.waitNotices.count == 2 }, timeout: 20, "前提: 確認待ちがそろう")
+    let again = try XCTUnwrap(runner.conversations.first)
+    XCTAssertEqual(again.address.step, "again", "前提: 先に受け付けている")
+    let first = again.wait
+
+    try allow(XCTUnwrap(again.hub))
+    pumpMain(
+      until: { again.wait != nil && again.wait != first && runner.waitNotices.count == 2 },
+      timeout: 20, "前提: もう一度確認待ちになる")
+
+    XCTAssertEqual(
+      try runner.conversationsToOpen(of: id).map(\.step.step), ["longest", "again"])
+    XCTAssertEqual(
+      runner.waitNotices.map(\.wait),
+      ["longest", "again"].map { step in
+        runner.conversations.first { $0.address.step == step }?.wait
+      })
   }
 
   /// 成功で完了した実行では、許した失敗の会話を先に開かない。失敗した実行と、ステップを指定したときは先に開く。

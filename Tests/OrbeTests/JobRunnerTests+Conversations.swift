@@ -169,6 +169,7 @@ extension JobRunnerTests {
       "job", steps: [Self.agent("a", "!permission deploy\n!hang", ["timeoutSeconds": 60])])
     let id = try start("job")
     let hub = try conversation()
+    clock.advance(by: 20)
     awaitStatus(.waitingInput, id)
     clock.advance(by: 1000)
     XCTAssertTrue(holds(for: 0.3) { runner.runs[id]?.status == .waitingInput })
@@ -179,7 +180,7 @@ extension JobRunnerTests {
     awaitStatus(.running, id)
     pumpMain(
       until: { hub.rootSession.transcript.finalMessage() == "permission: allow" }, "前提: AI の発言が届く")
-    try pass(60, "残りの時間での打ち切り")
+    try pass(40, "残りの時間での打ち切り")
     let run = try ended(id)
     XCTAssertEqual(run.steps["a"]?.reason, "timed out after 60 s")
     XCTAssertEqual(run.steps["a"]?.state.result?.output, "permission: allow", "その回の発言は残る")
@@ -272,6 +273,23 @@ extension JobRunnerTests {
       hub.submitHuman("!say 直した")
       XCTAssertEqual(try ended(id).steps["a"]?.state.result?.output, "直した", policy)
     }
+  }
+
+  /// 親のターンが終わっても、子エージェントが終わるまで、ステップは終わらない。子が許可を求めたときも、確認待ちになる。
+  func testAStepLastsUntilItsChildAgentsEnd() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    try register("job", steps: [Self.agent("a", #"!tool Agent {"prompt":"!permission deploy"}"#)])
+    let id = try start("job")
+    let hub = try conversation()
+    awaitStatus(.waitingInput, id)
+    pumpMain(until: { hub.rootSession.turn == nil }, "前提: 親のターンが終わっている")
+    let inquiry = try XCTUnwrap(hub.currentInquiry)
+    XCTAssertNotEqual(inquiry.sessionId, hub.rootSession.id, "前提: 子が許可を求めている")
+
+    try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+
+    XCTAssertEqual(try ended(id).status, .succeeded)
   }
 
   // MARK: - 停止
