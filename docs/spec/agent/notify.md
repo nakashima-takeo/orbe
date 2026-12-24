@@ -1,7 +1,7 @@
 ---
 title: エージェント通知の配管
 description: エージェント CLI の hook が状態とセッション ID を .app 同梱 CLI 経由で制御ソケットへ報告し、発信元タブに保持する配管
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # エージェント通知の配管
@@ -26,7 +26,7 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
 - `ORBE_MCP_BIN`（`.app` 内 `orbe-mcp` の絶対パス）。`swift run`（バンドル無し）では未解決→未注入で、プラグインの MCP シムは空サーバーになる（[plugin-package](plugin-package.md)）。
 - `ORBE_BUNDLE_ID`（チャネルの bundle ID。隔離起動ではプロセスの bundle ID と違う——[channel](../platform/channel.md)）。dev / release のプラグインは別枠として両方 enabled になるため、シムが自チャネル以外の呼び出しを落とすのに使う（[plugin-package](plugin-package.md)）。
 
-接続情報はタブが無くても成り立つので、ハーネスの会話の CLI にも渡す（[harness](harness.md#acp-v1-接続契約)）。タブの印は渡さない。渡すと、会話の CLI の hook が端末タブの状態として報告する。
+接続情報はタブが無くても成り立つので、ハーネスの会話の CLI にも渡す（[harness](harness.md#acp-v1-接続契約)）。タブの印は渡さない。会話の状態は Orbe が CLI との接続から直接受け取り、ハーネスタブ宛ての hook の報告（`report_agent`）は拒否する（[control/api](../control/api.md#ハーネスタブに対する動詞の分類と検証順)）ため、印があっても使われない。印が無ければ、会話の CLI の hook は何もせずに終わる。
 
 注入する `ORBE_*` の変数を Orbe 自身は読まないので、別の Orbe のタブから起動されたときは、それらを起動時に自分の環境から外す（外す集合は、タブへ注入する変数と同じ定義から出る）。残すと git の hook・エディタなど全ての子が親のタブを名乗り、親の Orbe のタブの状態として報告してしまう。注入しない変数（`ORBE_STATE_DIR` など）は外さない。
 
