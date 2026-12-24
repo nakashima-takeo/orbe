@@ -56,8 +56,11 @@ enum HomeExitPart {
   /// ストリームの領域。先頭の発言の文を、入力欄の文の位置から動かす。
   case stream
 
-  /// 今の位置から Home での位置までのずれ。`card` は Home での入力カードの外枠、`place` は適用先の今の矩形。
-  fileprivate func distance(from card: CGRect, to place: CGRect) -> CGSize {
+  /// 今の位置から Home での位置までのずれ。`card` は Home での入力カードの外枠、`place` は適用先の今の矩形、
+  /// `textMetrics` は入力欄と発言の文字の倍率。
+  fileprivate func distance(
+    from card: CGRect, to place: CGRect, textMetrics: HarnessTextMetrics
+  ) -> CGSize {
     typealias Layout = Theme.Layout
     switch self {
     case .composer:
@@ -65,9 +68,10 @@ enum HomeExitPart {
         width: 0, height: card.minY - place.minY - Layout.harnessComposerOuterPadTop)
     case .stream:
       let border = Theme.Stroke.hairline
-      let font = Theme.Typography.harnessComposerInput
+      let font = textMetrics.nsFont(Theme.Typography.harnessComposerInput)
+      let lineHeight = textMetrics.rowHeight(Layout.harnessComposerInputLineHeight)
       // 入力欄の行は字より高く、字は行の中ほどに載る。発言の文は行の上端から始まる。
-      let lead = (Layout.harnessComposerInputLineHeight - font.ascender + font.descender) / 2
+      let lead = (lineHeight - font.ascender + font.descender) / 2
       let input = CGPoint(
         x: card.minX + border + Layout.harnessComposerInputPadX,
         y: card.minY + border + Layout.harnessComposerInputPadTop + lead)
@@ -75,7 +79,7 @@ enum HomeExitPart {
         dx: max(0, place.width - Layout.harnessStreamMaxWidth) / 2 + Layout.harnessStreamPadX, dy: 0
       )
       let turn = CGPoint(
-        x: column.minX + HarnessUserTurnCardView.textInset,
+        x: column.minX + HarnessUserTurnCardView.textInset(textMetrics),
         y: column.minY + Layout.harnessStreamPadTop + Layout.harnessUserCardPadY)
       return CGSize(width: input.x - turn.x, height: input.y - turn.y)
     }
@@ -85,6 +89,8 @@ enum HomeExitPart {
 private struct HomeExitEffect: ViewModifier {
   let home: HomeScreenModel?
   let part: HomeExitPart
+
+  @Environment(\.harnessTextZoom) private var textZoom
   /// ストリームの領域は送信で初めて現れ、動かす元の姿を持たない。1 度描くまでは起点に置く。
   @State private var hasAppeared = false
 
@@ -95,7 +101,10 @@ private struct HomeExitEffect: ViewModifier {
     let isAtStart = home?.isPresented == true || (isMoving && !hasAppeared)
     let elapsed = isAtStart ? 0 : held ?? Theme.Motion.homeExit
     content.animation(isMoving ? .linear(duration: Theme.Motion.homeExit) : nil) {
-      $0.modifier(HomeExitFrame(elapsed: elapsed, origin: origin, part: part))
+      $0.modifier(
+        HomeExitFrame(
+          elapsed: elapsed, origin: origin, part: part,
+          textMetrics: textZoom?.metrics ?? .standard))
     }
     .onAppear { hasAppeared = true }
   }
@@ -106,6 +115,7 @@ private struct HomeExitFrame: ViewModifier, Animatable {
   /// 移る間だけある。打ち切った後も `elapsed` の補間は続くので、無ければ `elapsed` によらず動き終えた姿にする。
   let origin: CGRect?
   let part: HomeExitPart
+  let textMetrics: HarnessTextMetrics
 
   nonisolated var animatableData: Double {
     get { elapsed }
@@ -114,13 +124,14 @@ private struct HomeExitFrame: ViewModifier, Animatable {
 
   func body(content: Content) -> some View {
     let motion = origin == nil ? .settled : HomeExitMotion(elapsed: elapsed)
-    let (origin, part) = (origin, part)
+    let (origin, part, textMetrics) = (origin, part, textMetrics)
     let remaining = part == .composer ? motion.cardRemaining : motion.textRemaining
     content
       .environment(\.homeExitMotion, motion)
       .visualEffect { content, proxy in
         let distance = origin.map {
-          part.distance(from: $0, to: proxy.frame(in: .harnessScreen))
+          part.distance(
+            from: $0, to: proxy.frame(in: .harnessScreen), textMetrics: textMetrics)
         }
         return content.offset(
           x: (distance?.width ?? 0) * remaining, y: (distance?.height ?? 0) * remaining)

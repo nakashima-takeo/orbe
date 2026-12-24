@@ -17,14 +17,14 @@ struct HarnessUserTurnCardView: View {
   @State private var highlightOpacity: Double = 0
 
   /// カードの左端から文の左端まで。
-  static let textInset: CGFloat = {
-    let prompt = NSAttributedString(
-      string: promptMark, attributes: [.font: Theme.Typography.harnessUserPrompt])
+  nonisolated static func textInset(_ textMetrics: HarnessTextMetrics) -> CGFloat {
+    let font = textMetrics.nsFont(Theme.Typography.harnessUserPrompt)
+    let prompt = NSAttributedString(string: promptMark, attributes: [.font: font])
     return Theme.Layout.harnessUserCardPadX + prompt.size().width
       + Theme.Layout.harnessUserCardGap
-  }()
+  }
 
-  private static let promptMark = "❯"
+  private nonisolated static let promptMark = "❯"
 
   private var activeHighlight: HarnessTurnLandingHighlight? {
     spine.landingHighlight?.anchorId == itemId ? spine.landingHighlight : nil
