@@ -53,6 +53,8 @@ extension JobRunnerTests {
     try register("deploy", ["triggers": [main]], steps: steps)
     try register("log", ["triggers": [Self.event()]], steps: steps)
     try register("idle", ["triggers": [Self.event(["event": "tagged"])]], steps: steps)
+    try register("disabled", ["triggers": [Self.event()]], steps: steps)
+    try runner.setEnabled(false, JobStoreTests.key("disabled"))
     try register("deploy", ["triggers": [main]], steps: steps, in: other)
 
     let outcomes = try emit(.object(["branch": .string("fix")]))
@@ -98,7 +100,45 @@ extension JobRunnerTests {
     XCTAssertEqual(try settledRuns(of: "job").map(\.inputs.payload), [.number(2)])
     runner.close()
     openRunner { now }
-    XCTAssertEqual(try settledRuns(of: "job").count, 1)
+    runner.tick()
+    XCTAssertEqual(try runs(of: "job").count, 1)
+  }
+
+  func testAWaitingEventStartsWithoutAnyOtherEvent() throws {
+    openRunner()
+    try register(
+      "job", ["triggers": [Self.event(["debounceSeconds": 1])]], steps: [Self.shell("a", "true")])
+    XCTAssertEqual(try emit()["job"], .pending)
+
+    pumpMain(until: { (try? self.runs(of: "job").count) == 1 }, "待ち終えても起動しない")
+  }
+
+  /// 起動した実行と、待ち終えたことの、どちらか一方だけが残ると、同じできごとで 2 度起動するか、起動しないまま失われる。
+  func testAWaitingEventThatCannotBeSavedStartsOnceItCan() throws {
+    for table in ["runs", "triggers"] {
+      var now = Self.at("08:00")
+      openRunner(isTimed: true) { now }
+      let job = "blocked-\(table)"
+      try register(
+        job, ["triggers": [Self.event(["debounceSeconds": 60])]], steps: [Self.shell("a", "true")])
+      XCTAssertEqual(try emit()[job], .pending)
+      let events = ["INSERT", "UPDATE"]
+      for event in events {
+        try execute(
+          "CREATE TRIGGER block_\(event) BEFORE \(event) ON \(table)"
+            + " BEGIN SELECT RAISE(ABORT, 'full'); END")
+      }
+      now = Self.at("08:01")
+
+      runner.tick()
+      clock.advance(by: JobRunner.saveRetryInterval)
+      XCTAssertEqual(try runs(of: job), [], table)
+
+      for event in events { try execute("DROP TRIGGER block_\(event)") }
+      clock.advance(by: JobRunner.saveRetryInterval)
+      XCTAssertEqual(try settledRuns(of: job).map(\.status), [.succeeded], table)
+      runner.close()
+    }
   }
 
   func testAConditionErrorIsKeptInTheHistory() throws {
@@ -117,14 +157,17 @@ extension JobRunnerTests {
     XCTAssertEqual(run.inputs.payload, .object(["n": .string("x")]))
   }
 
-  /// 止めたことは起動し直しても残り、有効にする操作で再開する。
+  /// ほかのジョブを登録しても、起動の回数は 0 に戻らない。止めたことは Orbe を起動し直しても残り、有効にする操作で再開する。
   func testATriggerThatStartsTooOftenStopsUntilEnabled() throws {
     let now = Self.at("08:00")
     openRunner { now }
     try register(
       "job", ["triggers": [Self.event()], "concurrency": ["kind": "queue"]],
       steps: [Self.shell("a", "true", ["when": "trigger.payload == 1"])])
-    for _ in 0..<100 { _ = try emit() }
+    for count in 0..<100 {
+      if count == 50 { try register("other", steps: [Self.shell("a", "true")]) }
+      _ = try emit()
+    }
 
     let stopped = EventOutcome.stopped(reason: "started 100 times in 10 minutes")
     XCTAssertEqual(try emit()["job"], stopped)
@@ -152,7 +195,9 @@ extension JobRunnerTests {
     folders[other] = path("")
     openRunner()
     let record = [Self.shell("a", "true")]
-    try register("build", steps: [Self.shell("a", "exit 1")])
+    try register(
+      "build",
+      steps: [Self.shell("a", "exit 1"), Self.shell("lint", "exit 1", ["allowFailure": true])])
     try register("parent", steps: [Self.subjob("s", "build")])
     try register(
       "failed", ["triggers": [Self.completion("build", ["on": "failed"])]], steps: record)
@@ -178,40 +223,67 @@ extension JobRunnerTests {
 
     _ = try runner.forceSucceed(StepAddress(run: build, step: "a"))
     XCTAssertEqual(try settledRuns(of: "succeeded").count, 1)
+    _ = try runner.forceSucceed(StepAddress(run: build, step: "lint"))
+    XCTAssertEqual(try settledRuns(of: "succeeded").count, 1, "実行が成功のまま変わらない操作で起動した")
     XCTAssertEqual(try settledRuns(of: "failed").count, 2)
   }
 
-  func testACancelledRunStartsNothing() throws {
+  func testACancelledOrSkippedRunStartsNothing() throws {
     openRunner()
     let gate = try CommandGate()
-    try register("build", steps: [Self.shell("a", gate.wait)])
+    try register("build", ["triggers": [Self.event()]], steps: [Self.shell("a", gate.wait)])
     try register(
       "next", ["triggers": [Self.completion("build", ["on": "any"])]],
       steps: [Self.shell("a", "true")])
     let build = try start("build")
+    guard case .skipped = try emit()["build"] else { return XCTFail("前提: 見送っている") }
     try runner.cancel(build)
     XCTAssertEqual(try ended(build).status, .cancelled)
     XCTAssertEqual(try runs(of: "next"), [])
   }
 
-  /// 終わりを保存できない間は起動せず、保存できたときに 1 回だけ起動する。
-  func testACompletionThatCouldNotBeSavedStartsOnceAfterSaving() throws {
+  /// 続きを保存できなければ、終わりも保存しない。終わりだけが残ると、続きを保存する前に強制終了したときに、続きが失われる。保存できたら 1 回だけ起動する。
+  func testACompletionIsSavedOnlyTogetherWithTheRunItStarts() throws {
     openRunner(isTimed: true)
     let gate = try CommandGate()
     try register("build", steps: [Self.shell("a", "touch '\(path("started"))'; \(gate.wait)")])
     try register(
       "next", ["triggers": [Self.completion("build")]], steps: [Self.shell("a", "true")])
-    _ = try start("build")
+    let build = try start("build")
     awaitFile("started")
-    try blockSaving()
+    try execute(
+      "CREATE TRIGGER full BEFORE INSERT ON runs WHEN NEW.job_id = 'next'"
+        + " BEGIN SELECT RAISE(ABORT, 'full'); END")
     try gate.open()
     pumpMain(until: { runner.isUnsaved }, "前提: 終わりを保存できていない")
-    XCTAssertEqual(try runs(of: "next"), [])
+    XCTAssertEqual(try stored(build).status, .running)
 
-    try unblockSaving()
+    try execute("DROP TRIGGER full")
     clock.advance(by: JobRunner.saveRetryInterval)
-    pumpMain(until: { (try? self.runs(of: "next").count) == 1 }, "起動しない")
+    XCTAssertEqual(try ended(build).status, .succeeded)
     XCTAssertEqual(try settledRuns(of: "next").map(\.status), [.succeeded])
+  }
+
+  /// Orbe を起動した直後に終わりが決まる実行も、続きを起動する。
+  func testAWaitThatExpiredWhileOrbeWasClosedStartsTheNextJob() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    let gate = try CommandGate()
+    try register(
+      "build", ["concurrency": ["kind": "queue"], "waitTimeoutSeconds": 60],
+      steps: [Self.shell("a", gate.wait)])
+    try register(
+      "next", ["triggers": [Self.completion("build", ["on": "failed"])]],
+      steps: [Self.shell("a", "true")])
+    let (_, waiting) = (try start("build"), try start("build"))
+    runner.close()
+
+    now += 120
+    openRunner { now }
+
+    XCTAssertEqual(try ended(waiting).status, .failed)
+    XCTAssertEqual(
+      try settledRuns(of: "next").map(\.inputs.payload), [try stored(waiting).completionPayload])
   }
 
   /// 終了を始める直前に成功で終わっていた実行の続きは、次に Orbe を起動したときに始める。

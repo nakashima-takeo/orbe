@@ -137,6 +137,7 @@ extension JobRunnerTests {
     XCTAssertEqual(rows(orb(["list"]).stdout)[0][4], "-")
     let resumed = orb(["get", "job"]).stderr
     XCTAssertTrue(resumed.contains("trigger e: active\n"), resumed)
+    XCTAssertEqual(rows(orb(["emit", "pushed"]).stdout)[0][2], "accepted")
   }
 
   /// 起動するはずのきっかけが起動しなかったときだけ、失敗で終わる。受け取るきっかけが無いことは、失敗にしない。
