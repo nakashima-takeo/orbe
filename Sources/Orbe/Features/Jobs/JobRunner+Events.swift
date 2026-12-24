@@ -68,6 +68,35 @@ extension JobRunner {
     }
   }
 
+  /// 終わった実行を取り出し、その完了で起動する実行を受け付ける。
+  func takeEndedRuns(
+    from runs: inout ActiveJobRuns, _ changes: inout JobStateChanges
+  ) throws -> [JobRun] {
+    // 終わった後に強制正常で成功に変わった実行は、`changes.runs` にだけある。
+    var completed = try changes.runs.filter {
+      try $0.isEnded && store.run($0.id)?.status != $0.status
+    }
+    var ended: [JobRun] = []
+    repeat {
+      for run in completed { try accept(completionOf: run, in: &runs, &changes) }
+      completed = runs.takeEnded()
+      ended += completed
+    } while !completed.isEmpty
+    return ended
+  }
+
+  private func accept(
+    completionOf run: JobRun, in runs: inout ActiveJobRuns, _ changes: inout JobStateChanges
+  ) throws {
+    let receivers = eventTriggers.values.filter {
+      $0.rules.source.isCompleted(by: run, in: $0.address.job.workspace)
+    }
+    for address in receivers.map(\.address).sorted() {
+      _ = try accept(
+        run.completionPayload, at: address, asOf: currentTime(), in: &runs, &changes)
+    }
+  }
+
   /// 今起きたイベントか、ほかのジョブの完了を受け付ける。
   private func accept(
     _ payload: JSONValue, at address: TriggerAddress, asOf time: Date,

@@ -56,6 +56,8 @@ final class JobRunner {
   /// 1 本にする。
   let launchQueue = DispatchQueue(label: "dev.orbe.jobs.launch", qos: .userInitiated)
 
+  /// 保存しながら受け付けた、まだ始めていない実行がある。
+  private var hasRunsToStart = false
   /// 保存した後に行うこと。行う間に次の 1 周が始まるので、順に取り出す。
   private var followUps: [() -> Void] = []
   private var isFollowingUp = false
@@ -187,11 +189,15 @@ extension JobRunner {
 
   /// `next` を保存し、今の状態にする。`changes` は、`next` からは求められないもの。その `runs` には、まとめて受け付けた実行と、`next` に
   /// 入っていない、操作した後も終わったままの実行を渡す。受け付けた実行は、渡した順に番号が付き、`next` の内容で保存する。
-  /// 保存できていなかった変化も書くが、止めていた続きは進めない。
+  /// 保存できていなかった変化も書くが、止めていた続きは進めない。終わった実行があれば、その完了で起動する実行も受け付ける。始めるのは、
+  /// 次の 1 周。
   private func save(_ next: ActiveJobRuns, adding changes: JobStateChanges) throws {
     var next = next
     var changes = changes
-    let changed = next.takeEnded() + next.runs.filter { savedRuns[$0.id] != $0 }
+    let accepted = changes.runs.count
+    let ended = try takeEndedRuns(from: &next, &changes)
+    let hasAccepted = changes.runs.count > accepted
+    let changed = ended + next.runs.filter { savedRuns[$0.id] != $0 }
     changes.runs = Self.callersFirst(changes.runs + changed)
     changes.attempts = unsavedAttempts + changes.attempts
     if changes != JobStateChanges() { try store.save(changes, now: now()) }
@@ -203,6 +209,7 @@ extension JobRunner {
     runs = next
     unsavedAttempts = []
     isUnsaved = false
+    hasRunsToStart = hasRunsToStart || hasAccepted
     cancelSaveRetry?()
     cancelSaveRetry = nil
   }
@@ -225,6 +232,10 @@ extension JobRunner {
   func follow(_ started: [StepAddress]) {
     followUps += started.map { step in { [weak self] in self?.begin(step) } }
     followUps.append { [weak self] in self?.stopCancelledSteps() }
+    if hasRunsToStart {
+      hasRunsToStart = false
+      followUps.append { [weak self] in self?.advance() }
+    }
     guard !isFollowingUp else { return }
     isFollowingUp = true
     while !followUps.isEmpty { followUps.removeFirst()() }

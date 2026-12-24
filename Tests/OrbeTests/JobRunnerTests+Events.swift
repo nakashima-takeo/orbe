@@ -5,12 +5,17 @@ import XCTest
 
 @testable import Orbe
 
-/// イベントによる起動。
+/// イベントとほかのジョブの完了による起動。
 ///
-/// 壊れると何が起きるか: イベントを送ったのにジョブが動かず、送った側は気づかない。
+/// 壊れると何が起きるか: イベントを送ったのにジョブが動かず、送った側は気づかない。ビルドの後に続くはずのデプロイが、Orbe の強制終了で失われるか、
+/// 2 度動く。
 extension JobRunnerTests {
   static func event(_ fields: JobFields = [:]) -> JobFields {
     ["id": "e", "kind": "customEvent", "event": "pushed"].merging(fields) { $1 }
+  }
+
+  static func completion(_ job: String, _ fields: JobFields = [:]) -> JobFields {
+    ["id": "after", "kind": "jobCompleted", "job": job].merging(fields) { $1 }
   }
 
   func emit(
@@ -138,5 +143,98 @@ extension JobRunnerTests {
     XCTAssertThrowsError(try emit())
     try unblockSaving()
     XCTAssertEqual(try settledRuns(of: "job"), [])
+  }
+
+  // MARK: - ほかのジョブの完了
+
+  func testACompletionStartsTheJobsThatWaitForIt() throws {
+    let other = UUID()
+    folders[other] = path("")
+    openRunner()
+    let record = [Self.shell("a", "true")]
+    try register("build", steps: [Self.shell("a", "exit 1")])
+    try register("parent", steps: [Self.subjob("s", "build")])
+    try register(
+      "failed", ["triggers": [Self.completion("build", ["on": "failed"])]], steps: record)
+    try register("succeeded", ["triggers": [Self.completion("build")]], steps: record)
+    try register(
+      "remote",
+      [
+        "triggers": [
+          Self.completion("build", ["on": "any", "workspaceId": Self.workspace.uuidString])
+        ]
+      ], steps: record, in: other)
+
+    let build = try start("build")
+    _ = try ended(build)
+    _ = try settledRuns(of: "failed")
+    _ = try ended(start("parent"))
+
+    let runs = try settledRuns(of: "failed")
+    XCTAssertEqual(runs.map(\.status), [.succeeded, .succeeded], "subjob で呼ばれた実行の終わりでも起動する")
+    XCTAssertEqual(runs[0].inputs.payload, try stored(build).completionPayload)
+    XCTAssertEqual(try self.runs(of: "remote").count, 2)
+    XCTAssertEqual(try self.runs(of: "succeeded"), [])
+
+    _ = try runner.forceSucceed(StepAddress(run: build, step: "a"))
+    XCTAssertEqual(try settledRuns(of: "succeeded").count, 1)
+    XCTAssertEqual(try settledRuns(of: "failed").count, 2)
+  }
+
+  func testACancelledRunStartsNothing() throws {
+    openRunner()
+    let gate = try CommandGate()
+    try register("build", steps: [Self.shell("a", gate.wait)])
+    try register(
+      "next", ["triggers": [Self.completion("build", ["on": "any"])]],
+      steps: [Self.shell("a", "true")])
+    let build = try start("build")
+    try runner.cancel(build)
+    XCTAssertEqual(try ended(build).status, .cancelled)
+    XCTAssertEqual(try runs(of: "next"), [])
+  }
+
+  /// 終わりを保存できない間は起動せず、保存できたときに 1 回だけ起動する。
+  func testACompletionThatCouldNotBeSavedStartsOnceAfterSaving() throws {
+    openRunner(isTimed: true)
+    let gate = try CommandGate()
+    try register("build", steps: [Self.shell("a", "touch '\(path("started"))'; \(gate.wait)")])
+    try register(
+      "next", ["triggers": [Self.completion("build")]], steps: [Self.shell("a", "true")])
+    _ = try start("build")
+    awaitFile("started")
+    try blockSaving()
+    try gate.open()
+    pumpMain(until: { runner.isUnsaved }, "前提: 終わりを保存できていない")
+    XCTAssertEqual(try runs(of: "next"), [])
+
+    try unblockSaving()
+    clock.advance(by: JobRunner.saveRetryInterval)
+    pumpMain(until: { (try? self.runs(of: "next").count) == 1 }, "起動しない")
+    XCTAssertEqual(try settledRuns(of: "next").map(\.status), [.succeeded])
+  }
+
+  /// 終了を始める直前に成功で終わっていた実行の続きは、次に Orbe を起動したときに始める。
+  func testACompletionWhileQuittingStartsAfterRestart() throws {
+    openRunner()
+    let gate = try CommandGate()
+    try register("build", steps: [Self.shell("a", "\(record("$$", in: "pid")); \(gate.wait)")])
+    try register(
+      "next", ["triggers": [Self.completion("build")]], steps: [Self.shell("a", "true")])
+    let build = try start("build")
+    awaitFile("pid")
+    let command = try pid(in: "pid")
+    try gate.open()
+    // メインスレッドを進めずに待つので、コマンドの終わりは、Orbe の終了を始めた後に届く。
+    let deadline = Date() + 10
+    while kill(command, 0) == 0, Date() < deadline { usleep(1_000) }
+
+    _ = runner.beginShutdown()
+    XCTAssertEqual(try ended(build).status, .succeeded)
+    XCTAssertEqual(try runs(of: "next").map(\.status), [.queued])
+    runner.close()
+
+    openRunner()
+    XCTAssertEqual(try settledRuns(of: "next").map(\.status), [.succeeded])
   }
 }
