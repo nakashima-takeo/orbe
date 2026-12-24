@@ -133,7 +133,6 @@ updated: 2026-12-24
 | 種類 | 項目 |
 |---|---|
 | `schedule` | `rule`（必須。[予定の規則](#予定の規則)）・`calendar`（カレンダーの ID）・`misfire`（[補完](#起動できなかった回の補完)。省くと `coalesceLatest`） |
-| `fileWatch` | `paths`（必須。workspace のフォルダからの相対パスか絶対パス）・`exclude`（`.gitignore` の書き方） |
 | `watchCommand` | `command` と `args`、または `shell`。`env`・`cwd`（workspace のフォルダからの相対パスか絶対パス）・`intervalSeconds`（必須）・`timeoutSeconds`・`on`（必須）。`on` は、`outputChanged`（成功したときの出力が、前回成功したときの出力と違う）か `succeeded`（前回が失敗か今回が初回で、成功した） |
 | `customEvent` | `event`（必須。イベントの名前） |
 | `jobCompleted` | `job`（必須）・`workspaceId`（workspace の UUID。省くと同じ workspace）・`on`（ステップの `on` と同じ。省くと `succeeded`） |

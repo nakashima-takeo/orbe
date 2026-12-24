@@ -127,17 +127,12 @@ final class JobDefinitionTests: XCTestCase {
       Fixture.job([
         "triggers": [
           Fixture.trigger(
-            "saved", "fileWatch",
-            [
-              "paths": ["Sources"], "exclude": ["*.log"], "calendar": "office",
-              "activeHours": ["from": "22:00", "to": "06:00"], "debounceSeconds": 5,
-              "cooldownSeconds": 600,
-            ]),
-          Fixture.trigger(
             "changed", "watchCommand",
             [
               "command": "git", "args": ["rev-parse", "HEAD"], "intervalSeconds": 60,
-              "timeoutSeconds": 10, "on": "outputChanged",
+              "timeoutSeconds": 10, "on": "outputChanged", "calendar": "office",
+              "activeHours": ["from": "22:00", "to": "06:00"], "debounceSeconds": 5,
+              "cooldownSeconds": 600,
             ]),
           Fixture.trigger(
             "pushed", "customEvent",
@@ -147,24 +142,23 @@ final class JobDefinitionTests: XCTestCase {
         ]
       ]))
 
-    XCTAssertEqual(job.triggers.map(\.id), ["saved", "changed", "pushed", "built"])
-    XCTAssertEqual(job.events[0].source, .fileWatch(paths: ["Sources"], exclude: ["*.log"]))
+    XCTAssertEqual(job.triggers.map(\.id), ["changed", "pushed", "built"])
+    guard
+      case .watchCommand(_, intervalSeconds: 60, timeoutSeconds: 10, on: .outputChanged) =
+        job.events[0].source
+    else { return XCTFail("\(job.events[0].source)") }
     let gate = job.events[0].gate
     XCTAssertEqual(gate.calendar, "office")
     XCTAssertEqual(gate.activeHours?.from, TimeOfDay("22:00"))
     XCTAssertEqual(gate.activeHours?.to, TimeOfDay("06:00"))
     XCTAssertEqual(gate.debounceSeconds, 5)
     XCTAssertEqual(gate.cooldownSeconds, 600)
-    guard
-      case .watchCommand(_, intervalSeconds: 60, timeoutSeconds: 10, on: .outputChanged) =
-        job.events[1].source
-    else { return XCTFail("\(job.events[1].source)") }
-    XCTAssertEqual(job.events[2].source, .customEvent("git-pushed"))
+    XCTAssertEqual(job.events[1].source, .customEvent("git-pushed"))
     let otherBranch = JobValues(
       triggerKind: .customEvent, payload: .object(["branch": .string("fix")]))
-    XCTAssertEqual(try job.events[2].gate.when?.evaluate(otherBranch), false)
+    XCTAssertEqual(try job.events[1].gate.when?.evaluate(otherBranch), false)
     XCTAssertEqual(
-      job.events[3].source,
+      job.events[2].source,
       .jobCompleted(job: "build", workspace: UUID(uuidString: other), on: .failed)
     )
   }

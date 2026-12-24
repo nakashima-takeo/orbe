@@ -54,7 +54,7 @@ public enum StepOutcome: String, CaseIterable, Sendable {
 
 /// 実行を始めたもの。
 public enum TriggerKind: String, CaseIterable, Sendable {
-  case schedule, fileWatch, watchCommand, customEvent, jobCompleted
+  case schedule, watchCommand, customEvent, jobCompleted
   /// きっかけによらない起動。
   case manual, subjob
 }

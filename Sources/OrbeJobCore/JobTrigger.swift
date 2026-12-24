@@ -13,7 +13,6 @@ public struct JobTrigger: Equatable, Sendable {
     let id = fields.required("id")?.identifier()
     let source = fields.kind([
       TriggerKind.schedule.rawValue: { ScheduleTrigger.read($0).map(Source.schedule) },
-      TriggerKind.fileWatch.rawValue: { event($0, EventSource.readFileWatch) },
       TriggerKind.watchCommand.rawValue: { event($0, EventSource.readWatchCommand) },
       TriggerKind.customEvent.rawValue: { event($0, EventSource.readCustomEvent) },
       TriggerKind.jobCompleted.rawValue: { event($0, EventSource.readJobCompleted) },
@@ -138,8 +137,6 @@ extension JobSchedule {
 
 /// 予定以外のきっかけ。
 public enum EventSource: Equatable, Sendable {
-  /// `paths` は、ワークスペースのフォルダからの相対パスか絶対パス。`exclude` は `.gitignore` の書き方。
-  case fileWatch(paths: [String], exclude: [String])
   case watchCommand(CommandLineSpec, intervalSeconds: Int, timeoutSeconds: Int?, on: WatchCondition)
   case customEvent(String)
   /// `workspace` が nil なら、このジョブと同じワークスペース。
@@ -150,12 +147,6 @@ public enum EventSource: Equatable, Sendable {
     case outputChanged
     /// 前回が失敗か今回が初回で、成功した。
     case succeeded
-  }
-
-  fileprivate static func readFileWatch(_ fields: FieldReader) -> EventSource? {
-    let paths = fields.required("paths")?.nonEmpty()?.elements()?.compactMap { $0.text() }
-    let exclude = fields.optional("exclude")?.elements()?.compactMap { $0.text() } ?? []
-    return paths.map { .fileWatch(paths: $0, exclude: exclude) }
   }
 
   fileprivate static func readWatchCommand(_ fields: FieldReader) -> EventSource? {

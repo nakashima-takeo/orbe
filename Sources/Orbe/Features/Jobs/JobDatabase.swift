@@ -297,7 +297,6 @@ extension JobTrigger {
   fileprivate var kind: TriggerKind {
     switch source {
     case .schedule: .schedule
-    case .event(.fileWatch, _): .fileWatch
     case .event(.watchCommand, _): .watchCommand
     case .event(.customEvent, _): .customEvent
     case .event(.jobCompleted, _): .jobCompleted

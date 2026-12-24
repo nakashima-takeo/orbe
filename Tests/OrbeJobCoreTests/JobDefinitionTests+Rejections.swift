@@ -99,7 +99,6 @@ extension JobDefinitionTests {
     try assertTriggersRejected(
       rules.map { (["kind": "schedule", "calendar": "office", "rule": $0], ".rule.\($1)") })
     try assertTriggersRejected([
-      (["kind": "fileWatch", "paths": []], ".paths"),
       // 予定の起動は、規則そのもので絞る。
       (
         [
@@ -107,7 +106,7 @@ extension JobDefinitionTests {
           "rule": ["kind": "cron", "expression": "0 9 * * *"],
         ],
         ".cooldownSeconds"
-      ),
+      )
     ])
     XCTAssertEqual(
       try Fixture.places(Fixture.job(["concurrency": ["kind": "parallel", "limit": 1]])),
