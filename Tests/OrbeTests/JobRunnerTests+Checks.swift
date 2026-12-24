@@ -11,9 +11,9 @@ import XCTest
 /// 壊れると何が起きるか: 監視している対象が変わってもジョブが動かないか、変わっていないのに動く。ジョブ自身の変更で起動が際限なく続く。Orbe を
 /// 終了した後も、監視コマンドのプロセスが残る。
 extension JobRunnerTests {
-  private static let watched = TriggerAddress(job: JobStoreTests.key("job"), trigger: "w")
+  static let watched = TriggerAddress(job: JobStoreTests.key("job"), trigger: "w")
 
-  private func watch(_ fields: JobFields = [:]) -> JobFields {
+  func watch(_ fields: JobFields = [:]) -> JobFields {
     let trigger: JobFields = [
       "id": "w", "kind": "watchCommand", "shell": "cat '\(path("value"))'", "intervalSeconds": 60,
       "on": "outputChanged",
@@ -21,12 +21,12 @@ extension JobRunnerTests {
     return trigger.merging(fields) { $1 }
   }
 
-  private func write(_ value: String, to name: String = "value") throws {
+  func write(_ value: String, to name: String = "value") throws {
     try value.write(toFile: path(name), atomically: true, encoding: .utf8)
   }
 
   /// `now` を決めた後に、その時刻の確認が終わるまで待つ。
-  private func check(_ job: String = "job", file: StaticString = #filePath, line: UInt = #line) {
+  func check(_ job: String = "job", file: StaticString = #filePath, line: UInt = #line) {
     let time = runner.now()
     let trigger = TriggerAddress(job: JobStoreTests.key(job), trigger: "w")
     runner.tick()
@@ -162,116 +162,6 @@ extension JobRunnerTests {
     let last = try runner.eventStates(of: Self.watched.job)["w"]?.lastCheck
     XCTAssertEqual(last?.succeeded, false)
     XCTAssertNotNil(last?.reason)
-  }
-
-  // MARK: - ジョブの実行の間の変化
-
-  /// 始まるのを待つ実行がある間の変化は、その実行が扱う。1 つの実行が長いジョブで、待つ実行を増やし続けない。
-  func testTheCommandDoesNotRunWhileARunWaitsToStart() throws {
-    var now = Self.at("08:00")
-    openRunner { now }
-    let gate = try CommandGate()
-    try write("1")
-    try register(
-      "job", ["triggers": [watch()], "concurrency": ["kind": "queue"]],
-      steps: [Self.shell("a", gate.wait)])
-    check()
-    for value in ["2", "3"] {
-      now += 60
-      try write(value)
-      runner.tick()
-      XCTAssertFalse(runner.checks.isEmpty, "動かすときは、`tick` の中で動かし始める")
-      check()
-    }
-    XCTAssertEqual(try runs(of: "job").map(\.status), [.running, .queued])
-
-    now += 60
-    try write("4")
-    runner.tick()
-    XCTAssertTrue(runner.checks.isEmpty)
-
-    try gate.open()
-    pumpMain(until: { (try? self.runs(of: "job").count) == 3 }, "待っていた実行が始まっても、変化を見つけない")
-  }
-
-  /// 見送ったことは、実行 1 つにつき 1 回だけ履歴に残す。
-  func testTheJobsOwnChangeDoesNotStartItAgain() throws {
-    var now = Self.at("08:00")
-    openRunner { now }
-    try write("1")
-    try register(
-      "job", ["triggers": [watch()]], steps: [Self.shell("a", "echo more >> '\(path("value"))'")])
-    check()
-    now += 60
-    try write("2")
-    check()
-    _ = try settledRuns(of: "job")
-
-    now += 10
-    check()
-    XCTAssertEqual(try runs(of: "job").map(\.status), [.succeeded, .skipped])
-    now += 60
-    check()
-    XCTAssertEqual(try runs(of: "job").count, 2)
-  }
-
-  /// `skip` のジョブで、終わった直後の確認が翌朝になると、夜の間のほかの変化も、ジョブ自身によるものとして見送る。ほかの指定で夜に
-  /// 確認すると、実行の間の変化が、時間帯の外のものとして捨てられ、翌朝に起動しない。
-  func testAChangeAroundARunThatEndsAfterTheHoursStartsTheJobTheNextMorning() throws {
-    var now = Self.at("17:00")
-    openRunner { now }
-    let gate = try CommandGate()
-    let jobs = ["skip", "queue"]
-    for job in jobs {
-      try write("1", to: job)
-      let trigger = watch([
-        "shell": "cat '\(path(job))'", "activeHours": ["from": "09:00", "to": "18:00"],
-      ])
-      try register(
-        job, ["triggers": [trigger], "concurrency": ["kind": job]],
-        steps: [Self.shell("a", gate.wait)])
-      check(job)
-    }
-    for job in jobs { try write("2", to: job) }
-    now = Self.at("17:59")
-    for job in jobs {
-      check(job)
-      XCTAssertEqual(try runs(of: job).map(\.status), [.running], job)
-    }
-
-    try write("3", to: "queue")
-    now = Self.at("18:01")
-    try gate.open()
-    for job in jobs { _ = try settledRuns(of: job) }
-    check("skip")
-    now = Self.at("23:00")
-    try write("3", to: "skip")
-
-    now = Self.at("33:00")
-    for job in jobs {
-      check(job)
-      XCTAssertEqual(try settledRuns(of: job).map(\.status), [.succeeded, .succeeded], job)
-    }
-  }
-
-  func testAQueuedJobThatKeepsChangingWhatItWatchesIsStopped() throws {
-    var now = Self.at("08:00")
-    openRunner { now }
-    try write("1")
-    try register(
-      "job", ["triggers": [watch()], "concurrency": ["kind": "queue"]],
-      steps: [Self.shell("a", "echo more >> '\(path("value"))'")])
-    check()
-    try write("2")
-    for _ in 0..<20 where runner.eventTriggers[Self.watched]?.state.stop == nil {
-      now += 10 * 60
-      check()
-      _ = try settledRuns(of: "job")
-    }
-    XCTAssertEqual(
-      try runner.eventStates(of: Self.watched.job)["w"]?.stop?.reason,
-      "started 10 times in a row because of changes made during its own runs")
-    XCTAssertEqual(try runs(of: "job").count, 11, "最初の 1 回は、利用者の変更による起動")
   }
 
   // MARK: - 保存とプロセス
