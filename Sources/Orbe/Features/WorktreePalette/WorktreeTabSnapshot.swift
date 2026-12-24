@@ -36,8 +36,8 @@ struct WorktreeUsage: Equatable {
 /// - `contained`: そのディレクトリを消すと何が巻き込まれるか（掃除の画面（clean）の「使用中」）。入れ子の worktree では、内側にあるものは
 ///   外側にも内側にも付く。`assign` の割り当て先を必ず含むので、一覧でタブが居る worktree を掃除の画面が消せることは無い。
 ///
-/// - worktree のパスと、タブの cwd・文書のパスを `GitWorktreeRoot.normalizedPath` で正準形に揃える（macOS では `/tmp` `/var` が symlink で、OSC 7 の
-///   pwd と `git worktree list` のパスが素では一致しない）。
+/// - worktree のパスと、タブの cwd・文書のパスを `GitWorktreeRoot.normalizedPath(evenIfMissing:)` で正準形に揃える（macOS では `/tmp` `/var` が
+///   symlink で、OSC 7 の pwd と `git worktree list` のパスが素では一致しない）。文書のファイルや cwd は、もう無いことがある。
 /// - タブ行のセグメント所属（`WorkspaceTab.groupKey`＝`.git` を祖先方向へ探す同期判定）とは別の規則。
 ///   こちらは `git worktree list` のパスへの前方一致なので、submodule や入れ子 repo にいるタブは親 worktree に
 ///   割り当てつつ、タブ行では自身のキーで別セグメントになりうる。
@@ -91,7 +91,7 @@ enum WorktreeTabAssignment {
   }
 
   private static func components(_ path: String) -> [String] {
-    GitWorktreeRoot.normalizedPath(path).split(separator: "/").map(String.init)
+    GitWorktreeRoot.normalizedPath(evenIfMissing: path).split(separator: "/").map(String.init)
   }
 
   private static func isPrefix(_ prefix: [String], of path: [String]) -> Bool {
