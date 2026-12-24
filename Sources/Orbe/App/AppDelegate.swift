@@ -134,11 +134,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    handleShouldTerminate(windowController: windowController)
+    handleShouldTerminate(windowController: windowController, jobRunner: jobRunner)
   }
 
   func handleShouldTerminate(
-    windowController target: WindowController?
+    windowController target: WindowController?, jobRunner: JobRunner?
   ) -> NSApplication.TerminateReply {
     switch terminationState {
     case .readyToTerminate:
@@ -149,13 +149,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return .terminateLater
     case .idle:
       terminationState = .confirming
-      guard confirmQuitIfNeeded(windowController: target) else {
+      guard confirmQuitIfNeeded(windowController: target, jobRunner: jobRunner) else {
         terminationState = .idle
         return .terminateCancel
       }
       ControlServer.shared.stop()
       target?.beginTerminationGuard()
-      let stops = beginShutdown(windowController: target)
+      let stops = beginShutdown(windowController: target, jobRunner: jobRunner)
       guard !stops.isEmpty else {
         terminationState = .readyToTerminate
         return .terminateNow
@@ -178,7 +178,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   /// ハーネスとジョブを同時に止め始め、止まるのを待つものを返す。
-  private func beginShutdown(windowController target: WindowController?) -> [Task<Void, Never>] {
+  private func beginShutdown(
+    windowController target: WindowController?, jobRunner: JobRunner?
+  ) -> [Task<Void, Never>] {
     let jobs = MainActor.assumeIsolated { jobRunner?.beginShutdown() }
     let harnesses = target.flatMap {
       $0.needsDeferredHarnessShutdown ? $0.beginShutdownAllHarnesses() : nil
@@ -194,7 +196,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   /// 未保存の文書→未保存の Stash→端末プロセス・ハーネス会話・ジョブ（統合 1 回）の順で終了確認する。
-  private func confirmQuitIfNeeded(windowController target: WindowController?) -> Bool {
+  private func confirmQuitIfNeeded(
+    windowController target: WindowController?, jobRunner: JobRunner?
+  ) -> Bool {
     let language = target?.localization.language ?? .systemDefault
     if let unsaved = target?.unsavedDocuments(), !unsaved.isEmpty {
       guard confirmUnsaved(unsaved, language) else { return false }

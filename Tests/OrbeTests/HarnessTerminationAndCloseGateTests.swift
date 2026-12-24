@@ -303,3 +303,12 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertFalse(HarnessCloseGate.shouldProceed(.alertSecondButtonReturn))
   }
 }
+
+extension AppDelegate {
+  /// ジョブの実行基盤が無いときの終了。
+  func handleShouldTerminate(
+    windowController: WindowController?
+  ) -> NSApplication.TerminateReply {
+    handleShouldTerminate(windowController: windowController, jobRunner: nil)
+  }
+}
