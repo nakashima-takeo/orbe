@@ -54,6 +54,14 @@ final class RunningConversation {
   fileprivate var countingSince: TimerClock.Instant?
   fileprivate var cancelDeadline: (() -> Void)?
 
+  /// 作業を進めている。ほかのステップが会話を使い終えること、利用者の答え、利用枠の回復のどれかだけを待つ間は false。
+  var isWorking: Bool {
+    guard request == nil, wait == nil else { return false }
+    guard let sessions = hub?.sessionList, sessions.contains(where: { $0.recoveryWait != nil })
+    else { return true }
+    return sessions.contains { [.connecting, .working].contains($0.state(hasPermission: false)) }
+  }
+
   /// 決まった結果。会話が止まり切ってから記録する。
   fileprivate(set) var end: StepAttemptEnd?
 
@@ -190,6 +198,7 @@ extension JobRunner {
     Self.onMain { [weak self] in
       running.isReviewScheduled = false
       self?.review(running)
+      self?.syncActivity()
     }
   }
 

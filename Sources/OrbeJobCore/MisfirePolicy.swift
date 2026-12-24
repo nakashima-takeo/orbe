@@ -15,7 +15,7 @@ public enum MisfirePolicy: Equatable, Sendable {
   public var waitsForPreviousRun: Bool { self == .catchUpAll }
 
   /// 定刻の起動とみなす遅れの幅。タイマーは予定の時刻より必ずわずかに遅れて発火する。
-  private static let onTime: TimeInterval = 60
+  public static let onTime: TimeInterval = 60
 
   /// 今起動する回の起動日時。`due` の末尾部分になる。`due` には、まだ起動していない回の、`now` 以前の起動日時（時刻を変えた回は、
   /// 変えた後の日時）を昇順で渡す（検査しない）。

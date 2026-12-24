@@ -28,6 +28,8 @@ final class JobRunner {
   /// ワークスペースのフォルダ。ワークスペースが無ければ nil。
   let workspaceFolder: (UUID) -> String?
   let harness: JobConversations
+  /// macOS が Orbe の動きを抑えるのを止める。返したものを解放すると、止めるのを終える。
+  let beginActivity: () -> AnyObject
 
   var phase = Phase.preparing
   /// アプリの終了を始めた。新しいステップを始めない。
@@ -86,6 +88,10 @@ final class JobRunner {
   var clockObserver: NSObjectProtocol?
   /// 次に予定を評価する時刻。早すぎる分には、何も起動しないだけで済む。
   var nextEvaluation = Date.distantPast
+  /// 次の起動日時。1 日の間に無ければ nil。
+  var nextPlannedStart: Date?
+  /// macOS が Orbe の動きを抑えるのを止めている。
+  var activity: AnyObject?
   /// 時刻の来た起動に失敗し、やり直しを予約している。
   var cancelLaunchRetry: (() -> Void)?
 
@@ -94,7 +100,8 @@ final class JobRunner {
     folder: URL? = nil, now: @escaping () -> Date = { Date() }, clock: TimerClock = .uptime,
     localTimeZone: @escaping () -> TimeZone = { .current },
     extensionCatalog: @escaping (UUID) -> HarnessExtensionRuntimeView?,
-    workspaceFolder: @escaping (UUID) -> String?, harness: JobConversations
+    workspaceFolder: @escaping (UUID) -> String?, harness: JobConversations,
+    beginActivity: @escaping () -> AnyObject = JobRunner.preventAppNap
   ) {
     self.now = now
     self.clock = clock
@@ -103,6 +110,7 @@ final class JobRunner {
     self.extensionCatalog = extensionCatalog
     self.workspaceFolder = workspaceFolder
     self.harness = harness
+    self.beginActivity = beginActivity
     var onFault: ((String) -> Void)?
     store = JobStore.open(folder: folder, now: now()) { onFault?($0) }
     onFault = { [weak self] in self?.abandon($0) }
@@ -133,6 +141,7 @@ extension JobRunner {
     let started = try startAndSave(next, adding: changes)
     for planned in changes.plannedRuns.values {
       nextEvaluation = min(nextEvaluation, planned.startsAt)
+      nextPlannedStart = min(nextPlannedStart ?? .distantFuture, planned.startsAt)
     }
     follow(started)
     return result
@@ -275,14 +284,17 @@ extension JobRunner {
     wakeRunWaiters()
   }
 
-  /// 待つ時間の上限と、次に起動するか監視コマンドを動かす時刻の、早い方に合わせる。
-  /// どちらも Mac がスリープしていた間も進むので、壁時計に合わせる。
+  /// 待つ時間の上限と、次に起動するか監視コマンドを動かす時刻と、次の予定に備える時刻の、最も早いものに合わせる。
+  /// どれも Mac がスリープしていた間も進むので、壁時計に合わせる。
   func armTimer() {
+    syncActivity()
     timer?.cancel()
     timer = nil
     guard phase == .ready, !isUnsaved, !isQuitting else { return }
-    let launch = cancelLaunchRetry == nil ? nextLaunch(after: currentTime()) : nil
-    guard let deadline = [runs.nextWaitDeadline, launch].compactMap(\.self).min() else { return }
+    let time = currentTime()
+    let launch = cancelLaunchRetry == nil ? nextLaunch(after: time) : nil
+    let deadlines = [runs.nextWaitDeadline, launch, activityStart(after: time)]
+    guard let deadline = deadlines.compactMap(\.self).min() else { return }
     let timer = DispatchSource.makeTimerSource(queue: .main)
     timer.setEventHandler { [weak self] in
       MainActor.assumeIsolated { self?.tick() }
@@ -295,7 +307,9 @@ extension JobRunner {
   /// 動かしているプロセスが無い。
   var isIdle: Bool { commands.isEmpty && conversations.isEmpty && checks.isEmpty }
 
+  /// 動かしているものが終わったら呼ぶ。
   func notifyIfIdle() {
+    syncActivity()
     guard isIdle else { return }
     let waiters = idleWaiters
     idleWaiters = []
@@ -318,8 +332,7 @@ extension JobRunner {
     unsavedAttempts = []
     unsavedChecks = []
     unsavedUnreadableRuns = [:]
-    timer?.cancel()
-    timer = nil
+    armTimer()
     cancelSaveRetry?()
     cancelSaveRetry = nil
     cancelLaunchRetry?()

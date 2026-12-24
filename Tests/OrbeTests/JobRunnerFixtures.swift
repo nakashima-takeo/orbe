@@ -27,7 +27,12 @@ extension JobRunnerTests {
       JobRunner(
         now: now, clock: clock,
         localTimeZone: { [unowned self] in localTimeZone }, extensionCatalog: { _ in nil },
-        workspaceFolder: { [unowned self] in folders[$0] }, harness: JobConversations(harness)))
+        workspaceFolder: { [unowned self] in folders[$0] }, harness: JobConversations(harness),
+        beginActivity: { [unowned self] in
+          let begun = NSObject()
+          activity = begun
+          return begun
+        }))
   }
 
   static func fakeHarness() -> HarnessRuntime {
