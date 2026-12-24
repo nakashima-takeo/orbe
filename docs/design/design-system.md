@@ -1,7 +1,7 @@
 ---
 title: Orbe デザインシステム
 description: 外観の思想・契約を記す自由記述ドキュメント。値の正は DesignSystem/ の Swift、思想・契約の正は本書
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Orbe デザインシステム

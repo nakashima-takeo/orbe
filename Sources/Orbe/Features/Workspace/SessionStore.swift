@@ -26,7 +26,7 @@ enum TabCloseOrigin {
 }
 
 /// 1 タブと、その居場所の workspace の index。
-/// `SessionStore.allTabs()` の走査結果と `restoreDormantTab` の戻り値が共有する。
+/// 走査（`SessionStore.allTabs()`・`listedTabs()`）と、休眠タブの復元の戻り値が共有する。
 struct TabRef {
   let workspaceIndex: Int
   let tab: WorkspaceTab
