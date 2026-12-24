@@ -313,6 +313,9 @@ extension JobRunner {
 extension ActiveJobRuns {
   /// 動かした記録（`StepAttemptEvent`）を残すステップか。
   func recordsAttempts(of step: StepAddress) -> Bool {
-    if case .command = self[step.run]?.definition.step(step.step).action { true } else { false }
+    switch self[step.run]?.definition.step(step.step).action {
+    case .command, .harness: true
+    case .subjob, nil: false
+    }
   }
 }

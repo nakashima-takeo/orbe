@@ -270,7 +270,7 @@ final class JobRunnerTests: OrbeTestCase {
     let run = try start("many")
     pumpMain(
       until: {
-        (try? runner.store.openAttempts().count { $0.processGroup != nil }) == count
+        (try? runner.store.openAttempts().count { !$0.processGroups.isEmpty }) == count
       }, timeout: 30, "前提: すべてのコマンドが動いている")
 
     let done = DispatchSemaphore(value: 0)

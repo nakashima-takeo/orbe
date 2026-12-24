@@ -61,7 +61,8 @@ final class JobStore {
   /// 履歴の回収と、消し残したフォルダを探すことまで行う。フォルダを探すのは、新しい実行のフォルダができる前に済ませる。
   private nonisolated static func openDatabase(folder: URL, now: Date) -> State {
     switch StateDatabase.open(
-      folder: folder, version: JobDatabase.version, schema: JobDatabase.schema, read: { _ in })
+      folder: folder, version: JobDatabase.version, schema: JobDatabase.schema,
+      read: { try JobDatabase.recordHistoryStart(in: $0, now: now) })
     {
     case .refused(let reason):
       return .unavailable("the job database is unavailable: the database \(reason)")

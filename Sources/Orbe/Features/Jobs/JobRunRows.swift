@@ -53,13 +53,14 @@ struct StepRow {
   let exitCode: Int?
   let output: String?
   let json: String?
+  let conversation: UUID?
 
   func run() throws(UnreadableContent) -> StepRun {
     var result: JobValues.StepResult?
     if let status = outcome.flatMap(StepOutcome.init(rawValue:)) {
       result = .init(
         status: status, exitCode: exitCode, output: output,
-        json: try json.map(JSONValue.init(text:)))
+        json: try json.map(JSONValue.init(text:)), conversation: conversation)
     }
     guard
       let state = StepRun.State(

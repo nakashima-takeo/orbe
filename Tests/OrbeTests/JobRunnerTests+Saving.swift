@@ -95,7 +95,7 @@ extension JobRunnerTests {
     openRunner()
     try execute(
       """
-      CREATE TRIGGER full BEFORE UPDATE OF process_group ON step_attempts
+      CREATE TRIGGER full BEFORE INSERT ON step_processes
       BEGIN SELECT RAISE(ABORT, 'full'); END
       """)
     try register(

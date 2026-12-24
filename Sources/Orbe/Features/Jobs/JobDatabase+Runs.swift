@@ -61,12 +61,23 @@ extension JobDatabase {
         SELECT ?1, ?2, coalesce(max(number), 0) + 1, ?3
         FROM step_attempts WHERE run_id = ?1 AND step_id = ?2
         """, Self.values(step) + [.date(now)])
+    case .assigned(let assigned, let conversation):
+      step = assigned
+      recorded = try db.select(
+        """
+        UPDATE step_attempts SET conversation_id = ?3
+        WHERE \(Self.isOpenAttempt) RETURNING number
+        """, Self.values(step) + [.uuid(conversation)]
+      ) { _ in }
     case .processes(let running, let group):
       step = running
       recorded = try db.select(
         """
-        UPDATE step_attempts SET process_group = ?3, process_members = ?4
-        WHERE \(Self.isOpenAttempt) RETURNING number
+        INSERT INTO step_processes (run_id, step_id, attempt, process_group, process_members)
+        SELECT run_id, step_id, number, ?3, ?4 FROM step_attempts
+        WHERE \(Self.isOpenAttempt)
+        ON CONFLICT DO UPDATE SET process_members = excluded.process_members
+        RETURNING attempt
         """,
         Self.values(step) + [
           .integer(Int64(group.number)), .text(try Self.json(group.members)),
@@ -96,23 +107,35 @@ extension JobDatabase {
 
   /// 終わっていない実行の、終わりの記録が無いもの。読めない実行のものも含む。
   func openAttempts() throws -> [OpenStepAttempt] {
-    try db.select(
+    var attempts: [OpenStepAttempt] = []
+    for row in try db.select(
       """
-      SELECT a.run_id, a.step_id, a.process_group, a.process_members
+      SELECT a.run_id, a.step_id, a.conversation_id, p.process_group, p.process_members
       FROM runs CROSS JOIN step_attempts a ON a.run_id = runs.id
+        LEFT JOIN step_processes p
+          ON p.run_id = a.run_id AND p.step_id = a.step_id AND p.attempt = a.number
       WHERE runs.ended_at IS NULL AND a.ended_at IS NULL
-      ORDER BY runs.position
-      """, []
-    ) { row in
-      OpenStepAttempt(
-        step: StepAddress(run: try row.requiredUUID(at: 0), step: try row.requiredText(at: 1)),
-        processGroup: try row.optionalInt64(at: 2).map { number in
-          ProcessGroupRecord(
-            number: pid_t(number),
-            members: try JSONDecoder().decode(
-              Set<ProcessIdentity>.self, from: Data(try row.requiredText(at: 3).utf8)))
-        })
+      ORDER BY runs.position, a.step_id
+      """, [],
+      { row in
+        (
+          step: StepAddress(run: try row.requiredUUID(at: 0), step: try row.requiredText(at: 1)),
+          conversation: row.uuid(at: 2),
+          group: try row.optionalInt64(at: 3).map { number in
+            ProcessGroupRecord(
+              number: pid_t(number),
+              members: try JSONDecoder().decode(
+                Set<ProcessIdentity>.self, from: Data(try row.requiredText(at: 4).utf8)))
+          }
+        )
+      })
+    {
+      if attempts.last?.step != row.step {
+        attempts.append(OpenStepAttempt(step: row.step, conversation: row.conversation))
+      }
+      if let group = row.group { attempts[attempts.count - 1].processGroups.append(group) }
     }
+    return attempts
   }
 
   func saveSteps(of run: JobRun) throws {
@@ -141,12 +164,11 @@ extension JobDatabase {
     }
   }
 
-  /// 終了コードと出力と JSON は、ステップを動かしたときにしか生まれない。あれば、最も新しい記録のものになる。
+  /// 状態のほかの値は、ステップを動かしたときにしか生まれない。あれば、最も新しい記録のものになる。
   private func resultAttempt(
     of step: StepAddress, _ result: JobValues.StepResult?
   ) throws -> Int? {
-    guard let result, result.exitCode != nil || result.output != nil || result.json != nil
-    else { return nil }
+    guard let result, result != JobValues.StepResult(status: result.status) else { return nil }
     let latest = try db.select(
       """
       SELECT number, ended_at IS NOT NULL FROM step_attempts
@@ -335,7 +357,7 @@ extension JobDatabase {
     try db.select(
       """
       SELECT s.step_id, s.state, s.queued_since, s.outcome, s.mark, s.is_forced, s.reason,
-        s.called_run, a.exit_code, a.output, a.json
+        s.called_run, a.exit_code, a.output, a.json, a.conversation_id
       FROM step_runs s LEFT JOIN step_attempts a
         ON a.run_id = s.run_id AND a.step_id = s.step_id AND a.number = s.result_attempt
       WHERE s.run_id = ?1
@@ -346,7 +368,7 @@ extension JobDatabase {
         queuedSince: row.optionalDate(at: 2), outcome: row.text(at: 3), mark: row.text(at: 4),
         isForced: row.int(at: 5) == 1, reason: row.text(at: 6), calledRun: row.uuid(at: 7),
         exitCode: row.optionalInt64(at: 8).map(Int.init), output: row.text(at: 9),
-        json: row.text(at: 10))
+        json: row.text(at: 10), conversation: row.uuid(at: 11))
     }
   }
 }

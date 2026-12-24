@@ -11,7 +11,7 @@ extension JobRunnerTests {
 
   /// 今動いているコマンドの、プロセスグループの番号。
   private func runningGroup() throws -> pid_t {
-    try XCTUnwrap(runner.store.openAttempts().first?.processGroup).number
+    try XCTUnwrap(runner.store.openAttempts().first?.processGroups.first).number
   }
 
   /// SIGTERM を無視する子（環境変数は読み取れる）を、テストが終わるまで背景で動かし、番号を
@@ -185,7 +185,7 @@ extension JobRunnerTests {
       isBlocked =
         (try? self.execute(
           """
-          CREATE TRIGGER full BEFORE UPDATE OF process_members ON step_attempts
+          CREATE TRIGGER full BEFORE UPDATE OF process_members ON step_processes
           BEGIN SELECT RAISE(ABORT, 'full'); END
           """)) != nil
     }
@@ -245,7 +245,7 @@ extension JobRunnerTests {
       if isCancelled { try runner.cancel(holder) }
       try execute(
         """
-        UPDATE step_attempts SET process_members = json_set(
+        UPDATE step_processes SET process_members = json_set(
           process_members, '$[0].startedAt', process_members ->> '$[0].startedAt' - 1)
         """)
       runner.close()
