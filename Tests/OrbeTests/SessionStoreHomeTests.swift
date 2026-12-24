@@ -3,11 +3,13 @@ import XCTest
 @testable import Orbe
 
 /// SessionStore が持つ「Home」の契約を固定する。起動時の保証が Home をちょうど 1 つにそろえる
-/// こと、Home と最後の通常 workspace は消せず、Home はディレクトリも変えられないこと。タブの巡回。
+/// こと、Home と最後の通常 workspace は消せず、Home はディレクトリも変えられないこと、固定のタブが必ず残ること、
+/// タブの巡回。
 ///
 /// 壊れると何が起きるか: 起動のたびに Home が増える、または既存利用者の active がずれる。
 /// Home が消えたり root が専用フォルダから外れたりすると、リポジトリに属さない作業の置き場が無くなる。
-/// 通常の workspace を全部消せると、⌘T 等で起こすタブがリポジトリに属さない Home の root で起きる。
+/// 通常の workspace を全部消せると、⌘T 等で開くタブがリポジトリに属さない Home の root で開く。
+/// 固定のタブが残らないと、会話をすべて閉じた Home が空の画面になり、次の依頼を書く場所が無くなる。
 /// 巡回の環が切れると、⌘⇧] / ⌘⇧[ が端のタブで止まる。
 final class SessionStoreHomeTests: OrbeTestCase {
   private let root = "/state/home"
@@ -99,23 +101,45 @@ final class SessionStoreHomeTests: OrbeTestCase {
     XCTAssertEqual(store.originWorkspaceIndex, 0)
   }
 
+  // MARK: - 固定のタブ
+
+  /// Home だけを持ち、固定のタブを選んでいる store と、その固定のタブ。
+  private func homeOnly() throws -> (store: SessionStore, fixed: WorkspaceTab) {
+    let store = SessionStore()
+    ensureHome(store)
+    return (store, try XCTUnwrap(store.home).tab)
+  }
+
+  /// 並びのタブをすべて閉じても Home は空にならず、固定のタブへ戻る。固定のタブは閉じる対象にならない。
+  func testClosingEveryTabOfHomeReturnsToTheFixedTab() throws {
+    let (store, fixed) = try homeOnly()
+    let conversation = WorkspaceTab.alone(cwd: root)
+    _ = store.insertTabUnselected(conversation, intoWorkspaceAt: 0)
+    XCTAssertTrue(store.recordSelection(.tab(conversation), inWorkspaceAt: 0))
+
+    XCTAssertEqual(store.removeTab(conversation, origin: .gesture), .activeSelectionChanged)
+    XCTAssertEqual(store.current.selection, .tab(fixed))
+
+    XCTAssertEqual(store.removeTab(fixed, origin: .gesture), .notFound)
+    XCTAssertEqual(store.current.selection, .tab(fixed))
+  }
+
   // MARK: - タブの巡回
 
-  /// ⌘⇧] / ⌘⇧[ は「タブ 1 … タブ n」を 1 つの環として回る。
-  func testCycleRunsThroughEveryTabAsOneRing() {
-    let store = SessionStore()
-    store.load(workspaces: [Workspace(name: "a", rootPath: "/a")], activeWorkspace: 0)
+  /// ⌘⇧] / ⌘⇧[ は「固定のタブ・タブ 1 … タブ n」を 1 つの環として回る。
+  func testCycleRunsThroughTheFixedTabAndEveryTabAsOneRing() throws {
+    let (store, fixed) = try homeOnly()
     let (first, second) = (WorkspaceTab.alone(cwd: "/tmp"), WorkspaceTab.alone(cwd: "/tmp"))
     _ = store.insertTabUnselected(first, intoWorkspaceAt: 0)
     _ = store.insertTabUnselected(second, intoWorkspaceAt: 0)
-    XCTAssertEqual(store.current.selection, .tab(first), "前提: 先頭のタブを選んでいる")
+    XCTAssertEqual(store.current.selection, .tab(fixed), "前提: 固定のタブを選んでいる")
 
     var forward: [Workspace.Selection] = []
-    for _ in 0..<2 {
+    for _ in 0..<3 {
       store.nextSelection().map { store.recordSelection($0, inWorkspaceAt: 0) }
       forward.append(store.current.selection)
     }
-    XCTAssertEqual(forward, [.tab(second), .tab(first)])
+    XCTAssertEqual(forward, [.tab(first), .tab(second), .tab(fixed)])
     XCTAssertEqual(store.prevSelection(), .tab(second), "先頭の前は末尾のタブ")
   }
 
