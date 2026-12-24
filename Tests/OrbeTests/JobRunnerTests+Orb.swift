@@ -60,7 +60,10 @@ extension JobRunnerTests {
     try gate.open()
     orb(wait, status: 0)
 
-    orb(["wait", try start("failing").uuidString], status: 4)
+    let failing = try start("failing")
+    let shown = orb(["wait", failing.uuidString], status: 4).stdout
+    let reason = try XCTUnwrap(ended(failing).steps["a"]?.reason)
+    XCTAssertEqual(shown, "failed\ta: \(reason)\n")
   }
 
   func testAFailedRunCanBeReadAndResumed() throws {
