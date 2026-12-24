@@ -7,8 +7,7 @@ import Foundation
 ///
 /// 保存を待つ間も `queue` を塞がない。保存する側のスレッドが `queue` を待っていても、互いに待ち合って止まることは無い。
 final class ProcessGroupRecorder {
-  /// 記録を保存し、続けてよければ `proceed` を 1 回呼ぶ。呼ばなければ、それより後のシグナルを送らない。`proceed` は、どのスレッドから
-  /// 呼んでもよい。
+  /// 記録を保存し、終えたら `proceed` を 1 回呼ぶ。保存できなくても呼ぶ。`proceed` は、どのスレッドから呼んでもよい。
   typealias Save = (ProcessGroupRecord, _ proceed: @escaping () -> Void) -> Void
 
   private static let pollInterval: TimeInterval = 0.02

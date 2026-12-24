@@ -141,8 +141,8 @@ extension JobRunner {
       },
       save: { group, proceed in
         Self.onMain {
-          let save = { try self.record(.processes(address, group)) {} }
-          if (try? self.saveBeforeStopping(save)) != nil { proceed() }
+          self.saveProcesses(address, group)
+          proceed()
         }
       },
       { outcome in
@@ -167,6 +167,15 @@ extension JobRunner {
     do { try record(.processes(address, group), then: process.resume) } catch {
       running.refusal = "could not record the process: \(error)"
       process.stop()
+    }
+  }
+
+  /// コマンドを止めている途中で Orbe が終わっても、次の起動で証明できるように、グループにいるプロセスを保存する。
+  private func saveProcesses(_ address: StepAddress, _ group: ProcessGroupRecord) {
+    do { try record(.processes(address, group)) {} } catch {
+      // 保存できなくても止める。空き容量を使い切っているコマンドが残ると、保存できないままになる。終了は、コマンドが止まるのを待つので、
+      // 終了を始めた後でも、その場で止め切れる。
+      NSLog("%@", "[jobs] failed to save the processes to stop: \(error)")
     }
   }
 

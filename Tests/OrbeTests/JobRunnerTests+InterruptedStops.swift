@@ -52,39 +52,35 @@ extension JobRunnerTests {
     runner.close()
   }
 
-  /// 保存できないまま止め始めると、途中で Orbe が消えたときに、残ったプロセスを証明できない。
-  func testACommandThatCannotBeSavedWhileQuittingIsLeftToTheNextStart() throws {
+  /// 終了は、残ったプロセスが止まるのを待たない。保存せずに止め始めると、次の起動で証明できない。
+  func testARecoveryThatCannotSaveWhileQuittingLeavesTheProcessesToTheNextStart() throws {
     openRunner(isTimed: true)
     try register(
       "holder", Self.port, steps: [Self.shell("a", "\(stubbornSleep(pidIn: "pid")); wait")])
     try register("next", Self.port, steps: [checkingStep(pidIn: "pid")])
-    let holder = try start("holder")
+    _ = try start("holder")
     for name in ["pid", "pid.ready"] { awaitFile(name) }
     let next = try start("next")
     let left = try pid(in: "pid")
     defer { kill(left, SIGKILL) }
-    try blockSaving()
+    runner.close()
 
-    _ = runner.beginShutdown()
-
-    guard case .running(let process)? = runner.commands.values.first?.state else {
-      return XCTFail("前提: コマンドが動いている")
+    var (isBlocked, saves) = (false, 0)
+    launchRunner(clock: ManualClock().makeTimers().clock) {
+      saves += 1
+      return Date()
     }
-    // 保存を要求し終え、保存を試みた後の続きが済むのを待つ。
-    process.stopSignalSync()
-    var isSaved = false
-    DispatchQueue.main.async { isSaved = true }
-    pumpMain(until: { isSaved }, "保存を試みている")
-    process.stopSignalSync()
-    let killing = clock.timerNow + JobCommand.grace.kill
-    XCTAssertFalse(
-      clock.scheduled.contains { abs($0.deadline - killing) < 0.001 }, "保存できないまま止め始めている")
+    runner.store.whenSettled {
+      isBlocked = (try? self.blockSaving()) != nil
+      _ = self.runner.beginShutdown()
+      saves = 0
+    }
+    pumpMain(until: { isBlocked && saves > 0 }, "回収が、止める前に保存を試みない")
     try unblockSaving()
     runner.close()
 
     reopenStoppingLeftovers()
 
     XCTAssertEqual(try ended(next).result("a")?.output, "alone")
-    XCTAssertEqual(try stored(holder).status, .cancelled)
   }
 }

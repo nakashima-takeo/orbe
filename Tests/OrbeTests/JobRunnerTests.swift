@@ -26,13 +26,15 @@ final class JobRunnerTests: OrbeTestCase {
 
   /// テストの成否によらず、起動したコマンドを残さない。
   override func tearDown() {
-    for runner in runners { _ = runner.beginShutdown() }
+    for runner in runners {
+      runner.close()
+      for step in runner.commands.keys { runner.stop(step) }
+    }
     pumpMain(
       until: {
         clock.advance(by: JobCommand.grace.kill)
         return runners.allSatisfy { $0.commands.isEmpty }
       }, "コマンドが残っている")
-    for runner in runners { runner.close() }
     super.tearDown()
   }
 

@@ -23,9 +23,7 @@ extension JobRunner {
           groups, killGrace: JobCommand.grace.kill, clock: clock
         ) { records in
           try DispatchQueue.main.sync {
-            try MainActor.assumeIsolated {
-              try self.saveBeforeStopping { try self.saveProcesses(records, of: attempts) }
-            }
+            try MainActor.assumeIsolated { try self.saveProcesses(records, of: attempts) }
           }
         }
         guard let remaining else { return }
@@ -36,7 +34,8 @@ extension JobRunner {
     } catch { giveUp("the job database is unavailable: \(error)") }
   }
 
-  /// `records` のキーは、`attempts` が持つ記録。
+  /// 残ったプロセスを止めている途中で Orbe が終わっても、次の起動で証明できるように、今の記録を保存する。`records` のキーは、`attempts` が
+  /// 持つ記録。エラーを投げるのは、止めるのをやめるとき。
   private func saveProcesses(
     _ records: [ProcessGroupRecord: ProcessGroupRecord], of attempts: [OpenStepAttempt]
   ) throws {
@@ -45,14 +44,8 @@ extension JobRunner {
         StepAttemptEvent.processes(attempt.step, $0)
       }
     }
-    try store.save(JobStateChanges(attempts: events), now: now())
-  }
-
-  /// 止めている途中で Orbe が終わっても、次の起動で証明できるように、今のプロセスを `save` で保存する。エラーを投げるのは、止めるのを
-  /// やめるとき。
-  func saveBeforeStopping(_ save: () throws -> Void) throws {
-    do { try save() } catch {
-      // もう終了するので、続きは次の起動に任せる。
+    do { try store.save(JobStateChanges(attempts: events), now: now()) } catch {
+      // 終了は、残ったプロセスが止まるのを待たない。保存せずに止め始めると、止め切れないまま、証明に使えるプロセスだけが先に終わる。
       if isQuitting { throw error }
       // 保存できなくても止める。空き容量を使い切っているプロセスが残ると、保存できないままになる。
       NSLog("%@", "[jobs] failed to save the processes to stop: \(error)")
@@ -150,12 +143,13 @@ extension JobRunner {
     }
   }
 
-  /// DB を閉じる。止まりきっていないプロセスは、次の起動の回収が止める。
+  /// DB を閉じる。止まりきっていないプロセスは、次の起動の回収が止める。閉じた後は、保存も、止まるのを待つこともできないので、ここでは
+  /// 止め始めない。
   func close() {
     isQuitting = true
     timeZoneObserver.map(NotificationCenter.default.removeObserver)
     timeZoneObserver = nil
-    abandon("the job database is closed")
+    discardRuns("the job database is closed")
     store.close()
   }
 }

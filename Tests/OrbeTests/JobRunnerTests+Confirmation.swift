@@ -60,4 +60,29 @@ extension JobRunnerTests {
     XCTAssertEqual(asked, [[.job], [.job]])
     XCTAssertEqual(try stored(id).status, .cancelled)
   }
+
+  /// 空き容量が無いと、コマンドのプロセスを保存できない。止めずに終了すると、空き容量を使い切っているコマンドが動き続ける。
+  func testQuittingStopsTheCommandWithinTheLimitEvenIfItCannotBeSaved() throws {
+    openRunner(isTimed: true)
+    try register("job", steps: [Self.shell("a", "\(stubbornSleep(pidIn: "pid")); wait")])
+    _ = try start("job")
+    for name in ["pid", "pid.ready"] { awaitFile(name) }
+    let child = try pid(in: "pid")
+    defer { kill(child, SIGKILL) }
+    let delegate = AppDelegate()
+    var isRunningAtReply: [Bool] = []
+    delegate.hasTerminalProcessForQuit = { false }
+    delegate.confirmBusy = { _, _ in true }
+    delegate.replyToShouldTerminate = { _ in isRunningAtReply.append(kill(child, 0) == 0) }
+    try blockSaving()
+    let began = clock.timerNow
+
+    XCTAssertEqual(
+      delegate.handleShouldTerminate(windowController: nil, jobRunner: runner), .terminateLater)
+    try pass(JobCommand.grace.kill, "SIGKILL までの時間")
+    pumpMain(until: { !isRunningAtReply.isEmpty }, "終了が確定しない")
+
+    XCTAssertEqual(isRunningAtReply, [false], "子が残っている")
+    XCTAssertLessThan(clock.timerNow - began, delegate.shutdownLimit)
+  }
 }
