@@ -128,7 +128,7 @@ extension JobRunnerTests {
     defer { kill(left, SIGKILL) }
     runner.close()
     // Orbe が消えた後に、起動したシェルが先に終わる。残った子は、環境変数から証明する。
-    try FileManager.default.removeItem(at: groupRecord(leader, of: holder).file)
+    try groupRecord(leader, of: holder).update(to: 0)
     kill(leader, SIGTERM)
     pumpMain(until: { reapIfExited(leader) }, "前提: 起動したシェルが終わっている")
 
@@ -219,7 +219,7 @@ extension JobRunnerTests {
       defer { kill(group, SIGKILL) }
       if isCancelled { try runner.cancel(holder) }
       runner.close()
-      try FileManager.default.removeItem(at: groupRecord(group, of: holder).file)
+      try groupRecord(group, of: holder).update(to: 0)
 
       openRunner()
 
