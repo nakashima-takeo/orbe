@@ -37,12 +37,19 @@ extension JobRunner {
     _ attempts: [OpenStepAttempt], _ remaining: Set<ProcessGroupRecord>
   ) {
     guard !isQuitting, phase == .preparing else { return }
+    var reasons: [StepAddress: String] = [:]
     var notes: [UUID: String] = [:]
     for attempt in attempts {
-      guard let group = attempt.processGroup, remaining.contains(group) else { continue }
+      guard let group = attempt.processGroup else {
+        reasons[attempt.step] = "Orbe ended before this attempt started"
+        continue
+      }
+      guard remaining.contains(group) else { continue }
       let note = "process group \(group.number) may still be running"
+      reasons[attempt.step] = "\(Self.interruption); \(note)"
       notes[attempt.step.run] = notes[attempt.step.run].map { "\($0); \(note)" } ?? note
     }
+    let reason = { (step: StepAddress) in reasons[step] ?? Self.interruption }
     let restored: [JobRun]
     do {
       try store.endUnreadableRuns(now: now(), notes: notes)
@@ -51,27 +58,25 @@ extension JobRunner {
     settle(.ready, restored: restored)
     let ids = Set(restored.map(\.id))
     let ends = attempts.map(\.step).filter { ids.contains($0.run) }.map {
-      StepAttemptEvent.ended($0, StepAttemptEnd(succeeded: false, reason: Self.interruption))
+      StepAttemptEvent.ended($0, StepAttemptEnd(succeeded: false, reason: reason($0)))
     }
-    advance(recording: ends) { endInterruptedRuns(&$0, notes) }
+    advance(recording: ends) { endInterruptedRuns(&$0, reason) }
     notifyReady()
   }
 
   private static let interruption = "Orbe ended before the step finished"
 
-  private func endInterruptedRuns(_ runs: inout ActiveJobRuns, _ notes: [UUID: String]) {
-    let isOrphan = { [workspaceFolder] (run: JobRun) in workspaceFolder(run.workspace) == nil }
-    let orphaned = "the workspace no longer exists"
-    for run in runs.runs {
-      guard let note = notes[run.id] else { continue }
-      let reason = isOrphan(run) ? orphaned : Self.interruption
-      runs.cancel(reason: "\(reason); \(note)") { $0.id == run.id }
+  /// `reason` は、動いていたステップを終わらせる理由。実行の理由に付けると、終了の前に中断を求めていた実行では残らない。
+  private func endInterruptedRuns(
+    _ runs: inout ActiveJobRuns, _ reason: (StepAddress) -> String
+  ) {
+    runs.cancel(reason: "the workspace no longer exists") { [workspaceFolder] in
+      workspaceFolder($0.workspace) == nil
     }
-    runs.cancel(reason: orphaned, where: isOrphan)
     runs.cancel(reason: Self.interruption, where: \.hasActiveSteps)
     for step in runs.stepsToStop {
       runs.update(step.run) {
-        $0.finish(step.step, .init(status: .failed), reason: Self.interruption)
+        $0.finish(step.step, .init(status: .failed), reason: reason(step))
       }
     }
     runs.markCarriedOver()

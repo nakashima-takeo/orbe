@@ -109,37 +109,68 @@ extension JobRunnerTests {
     XCTAssertEqual(try ended(next).result("a")?.output, "alone")
     let interrupted = try stored(holder)
     XCTAssertEqual(interrupted.status, .cancelled)
-    let reason = try XCTUnwrap(interrupted.reason)
+    let reason = try XCTUnwrap(interrupted.steps["a"]?.reason)
     XCTAssertFalse(reason.contains("\(leader)"), "止まったので、残っているとは書かない: \(reason)")
   }
 
-  /// 記録した番号を、無関係なプロセスが使っていることがある。止めずに、残っているかもしれないことを書いて、待っていた実行へ進む。
-  func testAProcessNotProvenToBeOursIsLeftRunningAndNoted() throws {
-    openRunner(isTimed: true)
+  /// 動き出す前に終わったコマンドは、何もしていないので、やり直してよい。動き出した後に終わったものと、理由で見分けられる。
+  func testAnInterruptedCommandThatNeverStartedIsToldApartFromOneThatDid() throws {
+    openRunner()
     let gate = try CommandGate()
-    // 環境変数を空にし、先頭のプロセスの開始時刻だけで見分けさせる。
-    let script = path("script")
-    try "trap '' TERM; \(record("$$", in: "pid")); \(gate.wait)\n"
-      .write(toFile: script, atomically: true, encoding: .utf8)
     try register(
-      "holder", Self.port, steps: [Self.shell("a", "exec /usr/bin/env -i /bin/bash '\(script)'")])
-    try register("next", Self.port, steps: [Self.shell("a", "true")])
-    let holder = try start("holder")
+      "job", steps: [Self.shell("a", "\(record("$$", in: "pid")); \(gate.wait)")])
+    try register("unstarted", steps: [Self.shell("a", "touch '\(path("ran"))'")])
+    let started = try start("job")
     awaitFile("pid")
-    let next = try start("next")
-    let group = try runningGroup()
-    defer { kill(group, SIGKILL) }
-    try execute("UPDATE step_attempts SET process_started_micros = process_started_micros - 1")
+    let isClosed = DispatchSemaphore(value: 0)
+    runner.launchQueue.async { isClosed.wait() }
+    let unstarted = try start("unstarted")
     runner.close()
+    isClosed.signal()
 
     openRunner()
 
-    XCTAssertEqual(try ended(next).status, .succeeded)
-    XCTAssertEqual(kill(group, 0), 0, "無関係かもしれないプロセスを止めている")
-    let interrupted = try stored(holder)
-    XCTAssertEqual(interrupted.status, .cancelled)
-    let reason = try XCTUnwrap(interrupted.reason)
-    XCTAssertTrue(reason.contains("\(group)"), reason)
+    let runs = try [started, unstarted].map { try stored($0) }
+    XCTAssertEqual(runs.map(\.status), [.cancelled, .cancelled])
+    let reasons = try runs.map { try XCTUnwrap($0.steps["a"]?.reason) }
+    XCTAssertNotEqual(reasons[0], reasons[1])
+    XCTAssertEqual(try attempts(unstarted).map(\.end?.reason), [reasons[1]])
+    XCTAssertFalse(exists("ran"))
+  }
+
+  /// 記録した番号を、無関係なプロセスが使っていることがある。止めずに、残っているかもしれないことを書いて、待っていた実行へ進む。
+  /// 終了の前に中断を求めていた実行でも書く。
+  func testAProcessNotProvenToBeOursIsLeftRunningAndNoted() throws {
+    for isCancelled in [false, true] {
+      openRunner(isTimed: true)
+      let name = "holder-\(isCancelled)"
+      let gate = try CommandGate(name)
+      // 環境変数を空にし、先頭のプロセスの開始時刻だけで見分けさせる。
+      let script = path("script-\(isCancelled)")
+      try "trap '' TERM; \(record("$$", in: "pid-\(isCancelled)")); \(gate.wait)\n"
+        .write(toFile: script, atomically: true, encoding: .utf8)
+      try register(
+        name, Self.port, steps: [Self.shell("a", "exec /usr/bin/env -i /bin/bash '\(script)'")])
+      try register("next", Self.port, steps: [Self.shell("a", "true")])
+      let holder = try start(name)
+      awaitFile("pid-\(isCancelled)")
+      let next = try start("next")
+      let group = try runningGroup()
+      defer { kill(group, SIGKILL) }
+      if isCancelled { try runner.cancel(holder) }
+      try execute("UPDATE step_attempts SET process_started_micros = process_started_micros - 1")
+      runner.close()
+
+      openRunner()
+
+      XCTAssertEqual(try ended(next).status, .succeeded, name)
+      XCTAssertEqual(kill(group, 0), 0, "\(name): 無関係かもしれないプロセスを止めている")
+      let interrupted = try stored(holder)
+      XCTAssertEqual(interrupted.status, .cancelled, name)
+      let reason = try XCTUnwrap(interrupted.steps["a"]?.reason, name)
+      XCTAssertTrue(reason.contains("\(group)"), reason)
+      runner.close()
+    }
   }
 
   /// 続けられない実行が 1 つあっても、ほかの実行は続く。
