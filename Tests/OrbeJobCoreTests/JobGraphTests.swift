@@ -19,7 +19,9 @@ final class JobGraphTests: XCTestCase {
         all[JobKey(workspace: workspace, id: job.id)] = job
       }
     }
-    return JobGraph(all).issues(of: JobKey(workspace: workspace, id: id))
+    let graph = JobGraph(
+      all, calendars: [], resources: [], workspaces: [Self.here, Self.there])
+    return graph.issues(of: JobKey(workspace: workspace, id: id))
   }
 
   private func job(_ id: String, _ fields: Fields = [:], calling called: String? = nil) -> Fields {

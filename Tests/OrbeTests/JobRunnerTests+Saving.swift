@@ -1,6 +1,7 @@
 import Darwin
 import OrbeJobCore
 import OrbeTestSupport
+import SQLite3
 import XCTest
 
 @testable import Orbe
@@ -155,5 +156,19 @@ extension JobRunnerTests {
 
     assertGone(try pid(in: "pid"))
     XCTAssertThrowsError(try start("job"))
+  }
+
+  /// 操作できるようになる前に DB が壊れたときも、待っている操作に知らせる。知らせないと、制御 API の返事も、画面からのワークスペースの削除も、止まったままになる。
+  func testWaitingOperationsAreAnsweredWhenTheDatabaseBreaksDuringRecovery() {
+    launchRunner { Date() }
+    var isAnswered = false
+    runner.whenReady { isAnswered = true }
+    runner.store.whenSettled { [runner] in
+      try? runner.store.perform { _ in throw SQLiteError(code: SQLITE_CORRUPT, message: "") }
+    }
+
+    pumpMain(until: { isAnswered }, "待っている操作に知らせない")
+
+    XCTAssertFalse(runner.store.isAvailable, "前提: 壊れたとみなしている")
   }
 }

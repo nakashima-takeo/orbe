@@ -7,6 +7,16 @@ enum HarnessCloseGate {
     case workspace
   }
 
+  /// workspace を削除すると失われるジョブの数。
+  struct WorkspaceJobs: Equatable {
+    /// 中断される実行。
+    var running = 0
+    /// 履歴ごと消える、登録したジョブ。
+    var registered = 0
+
+    var isEmpty: Bool { running == 0 && registered == 0 }
+  }
+
   /// 終了すると中断されるもの。
   enum BusyKind: Equatable {
     case terminal
@@ -29,9 +39,9 @@ enum HarnessCloseGate {
     describe(
       kinds.map { kind in
         switch kind {
-        case .terminal: (.quitConfirmTitle, .quitConfirmMessage)
-        case .harness: (.quitConfirmHarnessTitle, .quitConfirmHarnessMessage)
-        case .job: (.quitConfirmJobTitle, .quitConfirmJobMessage)
+        case .terminal: (.quitConfirmTitle, L10n.string(.quitConfirmMessage, language))
+        case .harness: (.quitConfirmHarnessTitle, L10n.string(.quitConfirmHarnessMessage, language))
+        case .job: (.quitConfirmJobTitle, L10n.string(.quitConfirmJobMessage, language))
         }
       }, orTogether: .quitConfirmMultipleTitle, in: alert, language)
     alert.addButton(withTitle: L10n.string(.quitConfirmQuit, language))
@@ -42,18 +52,17 @@ enum HarnessCloseGate {
   /// 1 種類ならその見出しと説明を、2 種類以上なら、まとめた見出しの下に、それぞれの説明を並べる。
   @MainActor
   private static func describe(
-    _ items: [(title: L10nKey, message: L10nKey)], orTogether title: L10nKey, in alert: NSAlert,
+    _ items: [(title: L10nKey, message: String)], orTogether title: L10nKey, in alert: NSAlert,
     _ language: Language
   ) {
     alert.messageText = L10n.string(items.count == 1 ? items[0].title : title, language)
-    alert.informativeText = items.map { L10n.string($0.message, language) }
-      .joined(separator: "\n")
+    alert.informativeText = items.map(\.message).joined(separator: "\n")
   }
 
-  /// `count` は中断される会話の数、`jobCount` は中断されるジョブの実行の数。どちらかは 1 以上。
+  /// `count` は中断される会話の数。`jobs` が空なら、1 以上。
   @MainActor
   static func closeAlert(
-    count: Int, jobCount: Int = 0, scope: Scope, language: Language
+    count: Int, jobs: WorkspaceJobs = WorkspaceJobs(), scope: Scope, language: Language
   ) -> NSAlert {
     let alert = NSAlert()
     let confirmKey: L10nKey
@@ -63,15 +72,27 @@ enum HarnessCloseGate {
       alert.informativeText = L10n.string(.harnessCloseConfirmTabMessage, language)
       confirmKey = .harnessCloseConfirmClose
     case .workspace:
-      var items: [(title: L10nKey, message: L10nKey)] = []
+      var items: [(title: L10nKey, message: String)] = []
       if count > 0 {
-        items.append((.harnessCloseConfirmWorkspaceTitleOne, .harnessCloseConfirmWorkspaceMessage))
+        items.append(
+          (
+            .harnessCloseConfirmWorkspaceTitleOne,
+            L10n.string(.harnessCloseConfirmWorkspaceMessage, language)
+          ))
       }
-      if jobCount > 0 {
-        items.append((.jobCloseConfirmWorkspaceTitle, .jobCloseConfirmWorkspaceMessage))
+      if jobs.running > 0 {
+        items.append(
+          (.jobCloseConfirmWorkspaceTitle, L10n.string(.jobCloseConfirmWorkspaceMessage, language)))
+      }
+      if jobs.registered > 0 {
+        items.append(
+          (
+            .registeredJobRemoveConfirmTitle,
+            L10n.format(.registeredJobRemoveConfirmMessage, language, jobs.registered)
+          ))
       }
       describe(items, orTogether: .closeConfirmWorkspaceMultipleTitle, in: alert, language)
-      if count > 1, jobCount == 0 {
+      if count > 1, jobs.isEmpty {
         alert.messageText = L10n.format(.harnessCloseConfirmWorkspaceTitleOther, language, count)
       }
       confirmKey = .harnessCloseConfirmRemoveWorkspace

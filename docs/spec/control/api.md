@@ -1,7 +1,7 @@
 ---
 title: 制御 API（外部 → Orbe）
 description: Unix socket 上の JSON-RPC でタブ/workspace/エージェント/ハーネスを操作する out-of-band 制御チャネルと、イベント履歴（seq）・待機・MCP ブリッジ・ツール群・mount 境界
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # 制御 API（外部 → Orbe）
@@ -12,7 +12,7 @@ updated: 2026-12-23
 
 Unix domain socket `control.sock`（workspaces.json と並置・パーミッション 0600）。置き場は `StateDir` が一元解決し、`ORBE_STATE_DIR`（非空）設定時はその dir 直下（検証用の隔離インスタンス。[persistence](../platform/persistence.md) と同じ解決）。プロトコルは改行区切り JSON-RPC 2.0。プロセスに 1 つで、起動は `applicationDidFinishLaunching`・終了で socket を unlink する。accept/受信/行分割/応答/イベント配信/timeout は専用シリアルキュー 1 本上で直列実行し、domain 操作は main へ hop する（libghostty surface API と AppKit は main 規律）。AF_UNIX の sun_path 長上限を超えるパスでは無効化される。
 
-接続 fd は accept 後に非ブロッキング化し、I/O がキューをブロックしない——詰まった 1 接続が accept・他接続・event 配信・timeout を巻き添えにしないため。送信は per-connection 出力バッファ経由で、書込不可は書込可能まで待機・EINTR はリトライ・EPIPE 等は切断。出力滞留が上限を超えた接続は切断する。受信は改行が来ないまま 1 行が上限を超えた接続を切断する（メモリ枯渇防止）。
+接続 fd は accept 後に非ブロッキング化し、I/O がキューをブロックしない——詰まった 1 接続が accept・他接続・event 配信・timeout を巻き添えにしないため。送信は per-connection 出力バッファ経由で、書込不可は書込可能まで待機・EINTR はリトライ・EPIPE 等は切断。出力滞留が 8 MiB を超えた接続と、改行が来ないまま受信の 1 行が 8 MiB を超えた接続は切断する（メモリ枯渇防止）。受信の上限を送信に揃えるのは、大きな応答で受け取った内容を、そのまま要求に入れて送り返せるようにするため。
 
 ## エラー
 
@@ -22,15 +22,18 @@ Unix domain socket `control.sock`（workspaces.json と並置・パーミッシ�
 - `-32600` JSON だがリクエストオブジェクトでない（配列・`method` 欠落）。`id` は取れれば返す。
 - `-32601` 未知の method。method 名だけで決まり、ウィンドウの有無を見ない——「その動詞が無い」と「今は実行できない」をクライアントが状態に依らず区別できるように。
 - `-32602` params の欠落・型不一致・値域外と、動詞が受けない引数の鍵（入れ子のオブジェクトの欄を含む）・オブジェクトでない params・封筒の知らない鍵。
-- `-32004` 宛先（tab / workspace）が見つからない。宛先 ID を解決へ直に渡すメソッド（`get_tab_text` / `send_text` / `send_key` / `report_agent` / `completion_accept`）は `tabId` の欠落もここに落ちる（型の違う `tabId` は、ほかの引数と同じく `-32602`）。
+- `-32004` 宛先（tab / workspace / ジョブなど）が見つからない。宛先 ID を解決へ直に渡すメソッド（`get_tab_text` / `send_text` / `send_key` / `report_agent` / `completion_accept`）は `tabId` の欠落もここに落ちる（型の違う `tabId` は、ほかの引数と同じく `-32602`）。
+- `-32009` 書き換えの元にした版が、今の版と違う。何も変えず、文言に今の版を添える（対処は、読み直して、直して、送り直す。引数の誤りの `-32602` とも、今の状態ではできない `-32000` とも分ける）。
 - `-32006` `wait_for_event` の `after` が履歴の保持範囲より古い（対処は seq を取り直す。呼び出し側のバグである `-32602` と分ける）。
-- `-32000` 実行できない（ウィンドウ未接続・spawn 失敗・端末専用動詞のハーネスタブ宛呼び出し `tab is not a terminal`・アプリ終了確定後の `target` 層 `close_tab` / `remove_workspace` / `restore_sessions` / `harness_plugin_set` / `harness_priority_set` / `harness_trust_revoke` `application is terminating`〔終了確定直後に `ControlServer` を即時停止して新規受付停止・既存接続切断・`target` 解除を行うため、`target` 層の防御契約〕・ハーネス設定 DB 利用不可〔`harness_status` を除く `harness_*` 動詞〕・消せない workspace の削除・Home の root 変更・`prompt_agent` の busy / 未 mount・ready 待ち中のエージェント消滅）。
+- `-32000` 実行できない（ウィンドウ未接続・spawn 失敗・端末専用動詞のハーネスタブ宛呼び出し `tab is not a terminal`・アプリ終了確定後の `target` 層 `close_tab` / `remove_workspace` / `restore_sessions` / `harness_plugin_set` / `harness_priority_set` / `harness_trust_revoke` `application is terminating`〔終了確定直後に `ControlServer` を即時停止して新規受付停止・既存接続切断・`target` 解除を行うため、`target` 層の防御契約〕・ハーネス設定 DB 利用不可〔`harness_status` を除く `harness_*` 動詞〕・消せない workspace の削除・Home の root 変更・`prompt_agent` の busy / 未 mount・ready 待ち中のエージェント消滅・[ジョブの動詞](#ジョブの登録と確認の動詞)でのジョブ DB 利用不可と、今の状態ではできない操作）。
 
 無応答契約を持つのは `completion_update` / `completion_end` の 2 つだけで、他は必ず 1 行応答を返す——読めない行にも返すことで、クライアントが応答待ちでハングしない。無応答の 2 つは、拒否すべき要求（知らない鍵・型違い・オブジェクトでない params・知らない鍵を持つ封筒）を何もせずに捨てる。
 
 ### 引数の照らし
 
 どの動詞も、受ける引数の鍵と型を 1 つの表（動詞の表）に持つ。受け口は method を表で引き（無い method は封筒と params の形によらず `-32601`）、封筒が `jsonrpc`・`id`・`method`・`params` のほかに鍵を持たないこと（`unknown <鍵>`。書き損じた `params` を省略と読むと引数が黙って消える）、`params` がオブジェクトであること（省けば引数なし。配列・数・文字列・真偽値・`null` は `invalid params`）、表に無い鍵が無いこと（`unknown <鍵>`）を照らしてから動詞に渡す。動詞は引数を全部読んで型を確かめてから宛先を解き値を確かめるので、知らない鍵と型の違う値の拒否（`invalid <鍵>`）は、宛先が見つからない・値の不正より先に返る。型の違う値を省略と同じに読む動詞は無い——書き損じた鍵や型違いの値が黙って既定に倒れると、AI は指定が効いたと思ったまま別のことが起きる（ホームでタブが開くなど）。入れ子のオブジェクトは読む動詞が自分の欄で照らし、拒否のエラーは場所を示す（`unknown chain[0].effort`）。
+
+ジョブの定義のような JSON の値は、数を書き換えずに読む。制御 API のほかの引数の読み方では、`9136.7` のような小数が、近い別の値になることがあるため。入れ子が深すぎる値と、読めない大きさの数を含む要求は、`-32602 invalid params: <理由>` で拒否する。
 
 `cwd` と `rootPath` は絶対パスだけを受ける。相対パス・`~` 始まり・空・制御文字を含む文字列は、型の違う値と同じ段階で拒否する（`-32602 invalid <鍵>: must be an absolute path`）。要求には呼び出し元の cwd が載らず、相対パスを受けると指定と違う場所でタブが開くため。相対パスと `~` は送る側が絶対パスへ直す（`orb` の規則は [cli](cli.md#共通)）。
 
@@ -42,6 +45,8 @@ Unix domain socket `control.sock`（workspaces.json と並置・パーミッシ�
 - workspace … workspace の ID（UUID の文字列。保存と同じ大文字・ハイフン付きの 36 文字で返し、入力は大文字小文字を問わない）。再起動・改名・root の変更で変わらず、使い回さない——AI が書き留めた ID が、再起動の後に別の workspace を指すことが無い（[workspace](../platform/workspace.md)）。tab の ID と型が違うので、取り違えは形の誤りとして断られる。
 
 workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を読む。欄が無ければ省略（動詞の既定）、UUID の文字列ならその workspace（今の workspace に無ければ `-32004 workspace not found`）、それ以外の値（整数・真偽値・UUID でない文字列・`null`）は `-32602 invalid workspaceId`。型違いを省略と同じに読まないのは、省略が動詞の既定の workspace を指すので、指定と違う workspace を黙って触るため。
+
+例外は、既にあるジョブを指すとき。無くなった workspace の ID でも、ジョブが残っていれば受け付ける。受け付けないと、残ったジョブを調べることも消すこともできないため。
 
 ## イベントと履歴（seq）
 
@@ -57,7 +62,7 @@ workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を
 
 ## ツール
 
-JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツールの `inputSchema` の欄はその動詞が受ける引数の鍵とちょうど同じ。ただし `report_agent`・`config_*`・workspace CRUD・`focus_tab`/`close_tab`/`open_file`/`open_diff`・`completion_*`・`harness_*` は socket 専用で、MCP のツールには出さない。`report_agent` を呼ぶのは状態報告の `orbe-report`（→ [agent/notify](../agent/notify.md)）、`config_*`・workspace CRUD・`focus_tab`/`close_tab`・`harness_*` を呼ぶのは `orb`（→ [cli](cli.md)）、`completion_*` を呼ぶのは zsh の補完の widget（→ [completion](../palette/completion.md)）。`open_file`/`open_diff` を呼ぶ同梱のクライアントは無く、呼び手が control.sock へ直に要求を書いて呼ぶ。
+JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツールの `inputSchema` の欄はその動詞が受ける引数の鍵とちょうど同じ。ただし `report_agent`・`config_*`・workspace CRUD・`focus_tab`/`close_tab`/`open_file`/`open_diff`・`completion_*`・`harness_*`・`calendar_*`・`job_*` は socket 専用で、MCP のツールには出さない。`report_agent` を呼ぶのは状態報告の `orbe-report`（→ [agent/notify](../agent/notify.md)）、`config_*`・workspace CRUD・`focus_tab`/`close_tab`・`harness_*`・`calendar_*`・`job_*` を呼ぶのは `orb`（→ [cli](cli.md)）、`completion_*` を呼ぶのは zsh の補完の widget（→ [completion](../palette/completion.md)）。`open_file`/`open_diff` を呼ぶ同梱のクライアントは無く、呼び手が control.sock へ直に要求を書いて呼ぶ。
 
 - `list_workspaces` → `{workspaces:[…]}` … id・name・rootPath・active・tabCount・activated・dormantAgentCount。`activated` は配下にmaterialize開始済みタブが1枚以上あるかを表す現在値で、0タブまたは全タブ未activatedならfalse。`dormantAgentCount` は現在残る未消費の復元チケット（休眠端末エージェントと永続復元・閉じたエージェント復元の休眠ハーネスタブの合算。新規起動ハーネスタブは背景でも即時起床するため含まない）を持つタブの数で、混在workspaceでは `activated: true` と正の値が同時に成立する。0タブworkspaceを前面化した場合は `active: true, activated: false, dormantAgentCount: 0` となる。
 - `list_tabs {workspaceId?}` → `{tabs:[…], seq}` … tabId・workspaceId・workspaceName・kind（`"terminal"` | `"harness"`）・title（両形態共通の報告タイトル。端末は `surface.title`、ハーネスは `conversationTitle` で未取得は `""`）・cwd（休眠ハーネスタブは選択再結合前の保存キャッシュ値。DB 正本 `cwd` を事前参照するのは `open_file` / `open_diff` のみで、再結合による収束時もハーネスタブは `pwd` イベントを発火しないため最新値は `list_tabs` で再取得する）・agentState（端末の状態語または接続中・接続済みハーネスタブの投影状態語 `"waiting"` / `"working"` / `"done"` / `"idle"`。接続試行中のハーネスタブは `"working"` を返し、失敗・取消で消去、初回入力なし接続完了で `"idle"` へ遷移する。未報告・未接続・休眠は `null`）・agentSessionId（端末 resume 用・未設定またはハーネスタブは `null`）・active（その workspace で選択中のタブ。背景 workspace でも 1 枚 true で、前面かは `list_workspaces` の `active` と合わせて分かる）。`workspaceId` 省略は全 workspace 横断、指定でその workspace のタブだけ（未知 id は `-32004`）。タブ順。`seq` は snapshot 時点の履歴位置で、tab の状態と同じ瞬間の値。
@@ -116,6 +121,28 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 検証の順は、プロトコル層で型・必須・語彙・識別子・パスの字句（`-32602`）→ `dir` の実在（`-32602`）→ workspace（`-32004`）→ アプリの終了中（書き込みと取消のみ、`-32000`）→ 設定 DB（`-32000`）。設定 DB が使えないとき、`harness_status` だけは `config.available:false` と理由を添えて成功し、ほかの 7 動詞は `-32000` で拒否する。
 
 応答に環境変数とヘッダーの値を載せない。MCP サーバーは stdio なら環境変数の名前（`envKeys`）、http ならヘッダーの名前（`headerNames`）だけを出し、値は出さない。スキルの本文とロールの指示の本文も出さない。MCP サーバーの `url` と、MCP サーバー・フックの `args`（`${PLUGIN_ROOT}` だけ展開した値）は定義の値をそのまま出す。
+
+### ジョブの登録と確認の動詞
+
+ジョブ（[jobs](../platform/jobs.md)）の動詞は、ウィンドウではなくジョブ基盤が応える。Orbe の起動直後で、前の Orbe が残したプロセスを止めている間などに呼ぶと、操作できるようになるのを待ってから応える。
+
+- `calendar_list {calendarId?}` → `{calendars:[{calendarId, version, definition, error?}]}` … 登録したカレンダー。`calendarId` を渡すとその 1 件で、無ければ `-32004`。保存した定義を読めないものも省かず、`error` に理由を、`definition` に保存した JSON を載せる。
+- `calendar_set {definition, version?}` → `{calendarId, version}` … カレンダーの登録と書き換え。
+- `calendar_delete {calendarId}` → `{ok}` … 使っているジョブがあれば、ジョブと場所を示して `-32000`。
+- `job_resource_list` → `{resources:[{name, capacity, version}]}` … 登録したリソース。
+- `job_resource_set {name, capacity, version?}` → `{name, version}` … リソースの容量（1 以上）の登録と書き換え。
+- `job_resource_delete {name}` → `{ok}`
+- `job_list {workspaceId?}` → `{jobs:[{workspaceId, workspaceExists, jobId, name?, version, enabled, error?}]}` … 登録したジョブ。`workspaceId` の省略は、すべての workspace。workspace が無くなって残ったジョブは、`workspaceExists` が偽になる。保存した定義を読めないジョブも省かず、`error` に理由を載せる。
+- `job_get {workspaceId, jobId}` → `job_list` の 1 件に `definition` を足したもの。保存した定義を読めないときも、保存した JSON を載せる。
+- `job_set {workspaceId, definition, version?}` → `{workspaceId, jobId, version, warnings}` … ジョブの登録と書き換え。
+- `job_dry_run {workspaceId, definition, days?}` → `{jobId?, currentVersion?, issues, warnings, steps:[{stepId, timeoutSeconds?}], plans:[{triggerId, scheduledAt}], truncated}` … [ドライラン](../platform/jobs.md#ドライラン)。`days` は 1〜366 で、既定は 31。定義に誤りがあっても成功の応答で、`issues` に載せ、`steps` と `plans` は空にする。`jobId` と `currentVersion` は、定義を読めないときには無い。`timeoutSeconds` は、上限の無いステップには無い。`truncated` は、`plans` を件数の上限で切ったかどうか。
+- `job_operate {workspaceId, jobId, action}` → `{ok}` … `action` は `enable`・`disable`・`delete`。`delete` は、使っているジョブがあれば、ジョブと場所を示して `-32000`。
+- `job_export {workspaceId}` → `{bundle}` … [書き出し](../platform/jobs.md#書き出しと読み込み)。
+- `job_import {workspaceId, bundle}` → `{calendars:[{calendarId, version, added}], resources:[{name, version, added}], jobs:[{jobId, version, added}], warnings}` … 読み込み。`added` は、加えたか（真）、同じ内容で登録済みだったか（偽）。内容の違うものがあれば、種類・ID・今の版を 1 行 1 件で示して `-32009`。
+
+`definition` と `bundle` には JSON の値をそのまま渡す（文字列にしない）。`version` は書き換えの元にした[版](../platform/jobs.md#登録と版)で、省けば新しい登録になる。`issues` と `warnings` の要素は `{place, reason}`。定義と書き出しの誤りは `-32602` で、`場所: 理由` を 1 行 1 件で、すべて示す。`scheduledAt` は、きっかけのカレンダーのタイムゾーンのオフセットが付いた ISO 8601。
+
+### ジョブの起動と実行の動詞
 
 ### ハーネスタブに対する動詞の分類と検証順
 

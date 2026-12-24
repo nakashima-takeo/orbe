@@ -116,15 +116,6 @@ private func runHarnessTrust(_ args: [String]) -> Never {
 
 // MARK: - 引数
 
-/// `--workspace <id|current>` の生トークン。UUID か `current` でなければ usage エラー。解決は送る直前まで遅らせる。
-private func takeHarnessWorkspace(_ args: inout [String]) -> String? {
-  guard let token = takeOption(&args, "--workspace", requires: "an <id>") else { return nil }
-  guard UUID(uuidString: token) != nil || token == "current" else {
-    usageDie("invalid workspace id: \(token)")
-  }
-  return token
-}
-
 private func requireAbsolutePath(_ path: String, _ label: String) {
   guard path.hasPrefix("/") else { usageDie("\(label) requires an absolute path: \(path)") }
 }
@@ -150,7 +141,7 @@ private func harnessRead(
   _ args: [String], method: String, render: ([String: Any]) -> Void
 ) -> Never {
   var rest = args
-  let workspace = takeHarnessWorkspace(&rest)
+  let workspace = takeWorkspaceToken(&rest)
   let dir = takeOption(&rest, "--dir", requires: "an <absPath>")
   if hasHelp(rest) { harnessUsageExit(0) }
   rejectLeftovers(rest, positionals: 0)
@@ -163,7 +154,7 @@ private func harnessRead(
 
 private func harnessPluginSet(_ args: [String], action: String, enabled: Any) -> Never {
   var rest = args
-  let workspace = takeHarnessWorkspace(&rest)
+  let workspace = takeWorkspaceToken(&rest)
   if hasHelp(rest) { harnessUsageExit(0) }
   rejectLeftovers(rest, positionals: 1)
   guard let plugin = rest.first else { usageDie("harness plugin \(action) requires <plugin>") }
@@ -178,7 +169,7 @@ private func harnessPluginSet(_ args: [String], action: String, enabled: Any) ->
 private func harnessPrioritySet(_ args: [String]) -> Never {
   var rest = args
   let role = takeOption(&rest, "--role", requires: "a <name>")
-  let workspace = takeHarnessWorkspace(&rest)
+  let workspace = takeWorkspaceToken(&rest)
   let empty = takeFlag(&rest, "--empty")
   if hasHelp(rest) { harnessUsageExit(0) }
   rejectLeftovers(rest, positionals: rest.count)
@@ -207,7 +198,7 @@ private func harnessPrioritySet(_ args: [String]) -> Never {
 private func harnessPriorityUnset(_ args: [String]) -> Never {
   var rest = args
   let role = takeOption(&rest, "--role", requires: "a <name>")
-  let workspace = takeHarnessWorkspace(&rest)
+  let workspace = takeWorkspaceToken(&rest)
   if hasHelp(rest) { harnessUsageExit(0) }
   rejectLeftovers(rest, positionals: 0)
   var params = harnessScopeParams(workspace)

@@ -23,8 +23,10 @@ public struct JobDefinition: Equatable, Sendable {
 }
 
 extension JobDefinition {
-  public init(json: Data) throws(JobDefinitionError) {
-    self = try readDocument(json, Self.read)
+  public init(json: Data) throws(JobDefinitionError) { try self.init(JSONValue(definition: json)) }
+
+  public init(_ document: JSONValue) throws(JobDefinitionError) {
+    self = try readDocument(document, Self.read)
     let log = IssueLog()
     checkConsistency(log)
     try log.throwIfAny()
@@ -33,7 +35,8 @@ extension JobDefinition {
   /// 受け取った JSON を 1 行にしたもの。項目から組み立て直さないのは、そうすると省いた項目が既定値で埋まるため。
   public var json: Data { Data(document.compactText.utf8) }
 
-  var allResources: Set<String> {
+  /// ジョブとステップが使うリソース。
+  public var allResources: Set<String> {
     steps.reduce(into: resources) { $0.formUnion($1.resources) }
   }
 

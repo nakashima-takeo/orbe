@@ -58,11 +58,16 @@ public struct TriggerPlan: Sendable {
     }
   }
 
-  /// 起動する実行の付帯情報。`scheduledAt` は、元の予定日時を、定義に書く日時と同じ形にしたもの。
+  /// 起動する実行の付帯情報。`scheduledAt` は、元の予定日時。
   public func payload(of run: PlannedRun) -> JSONValue {
-    let style = Date.ISO8601FormatStyle(
-      timeZoneSeparator: .colon, timeZone: calendar.timeZone ?? localTimeZone)
-    return .object(["scheduledAt": .string(run.scheduledAt.formatted(style))])
+    .object(["scheduledAt": .string(text(of: run.scheduledAt))])
+  }
+
+  /// 定義に書く日時と同じ形の、カレンダーのタイムゾーンの日時。
+  public func text(of date: Date) -> String {
+    date.formatted(
+      Date.ISO8601FormatStyle(
+        timeZoneSeparator: .colon, timeZone: calendar.timeZone ?? localTimeZone))
   }
 
   private func runs(after start: Date, through end: Date) -> [PlannedRun] {

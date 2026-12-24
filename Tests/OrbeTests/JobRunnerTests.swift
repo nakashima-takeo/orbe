@@ -244,6 +244,7 @@ final class JobRunnerTests: OrbeTestCase {
     try register("caller", steps: [Self.subjob("s", "job")])
     let caller = try start("caller")
     let called = try XCTUnwrap(stored(caller).steps["s"]?.calledRun)
+    try register("caller", steps: [Self.shell("a", "true")])
 
     XCTAssertTrue(try runner.delete(JobKey(workspace: Self.workspace, id: "job")))
 

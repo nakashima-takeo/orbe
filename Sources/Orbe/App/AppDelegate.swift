@@ -82,16 +82,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   @MainActor
   private func startJobRunner() {
-    let runner = JobRunner { [weak windowController] id in
-      windowController?.workspaces.first { $0.id == id }?.rootPath
-    }
+    let runner = JobRunner(
+      extensionCatalog: { [weak windowController] in
+        windowController?.harnessRuntimeCatalog(workspaceId: $0)
+      },
+      workspaceFolder: { [weak windowController] id in
+        windowController?.workspaces.first { $0.id == id }?.rootPath
+      })
     jobRunner = runner
-    windowController.onWorkspaceRemoved = { workspace in
-      MainActor.assumeIsolated { runner.removeWorkspace(workspace) }
-    }
-    windowController.jobRunsToConfirm = { workspace in
-      MainActor.assumeIsolated { runner.runsToConfirm(in: workspace) }
-    }
+    ControlServer.shared.jobs = runner
+    windowController.connectJobs(runner)
   }
 
   /// 権限（Accessibility / Input Monitoring）の付与・剥奪を activation 契機で再評価し、

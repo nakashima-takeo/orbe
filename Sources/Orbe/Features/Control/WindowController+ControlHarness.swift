@@ -121,6 +121,12 @@ extension WindowController {
     }
   }
 
+  /// ジョブの定義のロールとスキルを確かめる、workspace の実行用カタログ。workspace が無ければ nil。
+  func harnessRuntimeCatalog(workspaceId: UUID) -> HarnessExtensionRuntimeView? {
+    try? harnessInspection(workspaceId: workspaceId, dir: nil, requiresConfig: false).get()
+      .catalog.runtime
+  }
+
   // MARK: - 共通
 
   private func harnessWorkspace(_ id: UUID?) -> Workspace? {

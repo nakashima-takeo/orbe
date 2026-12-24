@@ -9,7 +9,11 @@ public struct JobCalendarDefinition: Equatable, Sendable {
 }
 
 extension JobCalendarDefinition {
-  public init(json: Data) throws(JobDefinitionError) { self = try readDocument(json, Self.read) }
+  public init(json: Data) throws(JobDefinitionError) { try self.init(JSONValue(definition: json)) }
+
+  public init(_ document: JSONValue) throws(JobDefinitionError) {
+    self = try readDocument(document, Self.read)
+  }
 
   /// 受け取った JSON を 1 行にしたもの。
   public var json: Data { Data(document.compactText.utf8) }

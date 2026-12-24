@@ -26,7 +26,7 @@ extension JobRunnerTests {
     runners.append(
       JobRunner(
         now: now, clock: clock,
-        localTimeZone: { [unowned self] in localTimeZone },
+        localTimeZone: { [unowned self] in localTimeZone }, extensionCatalog: { _ in nil },
         workspaceFolder: { [unowned self] in folders[$0] }))
   }
 
@@ -39,6 +39,13 @@ extension JobRunnerTests {
     _ = try runner.setJob(definition, in: workspace, basedOn: current)
   }
 
+  /// 検査を通さずに登録する。登録した後に指していたものが無くなった定義の代わりにする。
+  func registerUnchecked(_ id: String, _ fields: JobFields = [:], steps: [JobFields]) throws {
+    _ = try runner.store.setJob(
+      JobStoreTests.define(id, fields, steps: steps), in: Self.workspace, basedOn: nil,
+      now: runner.currentTime())
+  }
+
   nonisolated static func shell(
     _ id: String, _ script: String, _ fields: JobFields = [:]
   ) -> JobFields {
@@ -49,6 +56,11 @@ extension JobRunnerTests {
     _ id: String, _ job: String, _ fields: JobFields = [:]
   ) -> JobFields {
     ["id": id, "kind": "subjob", "job": job].merging(fields) { $1 }
+  }
+
+  /// すべてのジョブの、今から `period` の間の予定。
+  func listed(within period: TimeInterval = 7 * 24 * 3600) throws -> [ListedPlannedRun] {
+    try runner.plannedRuns(in: .all, within: period, limit: 1000).runs
   }
 
   func start(_ job: String, _ params: [String: JSONValue] = [:]) throws -> UUID {
