@@ -116,9 +116,9 @@ extension HarnessHub {
         HarnessFallbackExhaustedCandidate(
           kind: session.kind, model: session.currentModel, reason: reason)
       ])
-      failChildWithoutTurn(
-        session, reason: HarnessMessages.fallbackDisabledUnavailableReason,
-        fallbackExhausted: detail)
+      stopUndeliveredExhausted(
+        session, detail: detail,
+        childFailureReason: HarnessMessages.fallbackDisabledUnavailableReason)
       return .handled
     }
     guard let plan = fallbackPlan(for: session) else { return .proceed }
