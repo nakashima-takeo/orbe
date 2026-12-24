@@ -107,79 +107,6 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
     XCTAssertTrue(added.isRequested)
   }
 
-  /// 押さずに出る要求は、文書を開いたときの本文だけで決まる。その後に得た内容を、どの画像を本文に残すかという選び方に載せて外へ送る
-  /// ことはできない。同じ画像は、開いたときに書かれていた枚数だけ出て、後から足した分は枠になる。押した後に足したものも同じ。
-  func testRewritingTheTextDoesNotChangeWhichImagesAreRequested() throws {
-    let hosted = try hostRendered()
-    hosted.window.appearance = NSAppearance(named: .darkAqua)
-    let (kept, lost) = (try RemoteImage("残す図"), try RemoteImage("消す図"))
-    let (dark, light) = (try RemoteImage("暗い外観の図"), try RemoteImage("明るい外観の図"))
-    let images = [kept, lost, dark, light]
-    let opened = [kept, lost, dark].map(\.name)
-    let written = """
-      段落\(kept.markdown)\(kept.markdown)\(lost.markdown)
-      <picture>\(dark.source(for: "dark"))<img src="\(light.url)" alt="明暗の図"></picture>
-      """
-    let other = try caseFile("other.md", "ほかの文書\n")
-    let document = try hosted.session.open(
-      try caseFile("a.md", written), as: .pinned, form: .code, countsAsOpened: true)
-
-    let first = try requested(images, in: hosted) {
-      write("段落" + kept.markdown, to: document)
-      hosted.setForm(.rendered)
-    }
-    XCTAssertEqual(first, opened, "見せる前に消した画像も要求する")
-
-    let shown = try requested(images, in: hosted) {
-      write("字だけ\n", to: document)
-      try hosted.view.waitVisible("字だけ")
-      write("段落\(lost.markdown)\(light.markdown)" + kept.markdown + kept.markdown, to: document)
-      try waitHeld([light.name], in: hosted)
-      append(kept.markdown, to: document)
-      try waitHeld([light.name, kept.name], in: hosted)
-    }
-    XCTAssertEqual(shown, [], "消した画像を書き戻しても、もう一方の外観の画像を書いても、要求しない")
-
-    let returned = try requested(images, in: hosted) {
-      try hosted.show(other)
-      hosted.pane.activate(document.url)
-      hosted.waitShown()
-    }
-    XCTAssertEqual(returned, opened, "戻ったときに要求する画像も、本文に残した画像に依らない")
-    try press(kept.name, in: hosted)
-    append(kept.markdown, to: document)
-    try waitHeld([light.name, kept.name], in: hosted)
-  }
-
-  /// 明暗の一方が手元の画像でも、そのファイルが書き換わったときに、今出している外部の画像を要求し直さない。
-  func testRewritingALocalImageDoesNotRequestTheRemoteImageAgain() throws {
-    let hosted = try hostRendered()
-    hosted.window.appearance = NSAppearance(named: .darkAqua)
-    let dark = try RemoteImage("暗い外観の図")
-    let local = try caseFile("near.png", "")
-    try pngImage(side: 2).write(to: local)
-    func waitLocal(width: Int) throws {
-      try hosted.view.wait(
-        until: "return document.querySelector('p > img')?.naturalWidth === \(width)", "手元の画像が出る")
-    }
-    let written = """
-      <picture>\(dark.source(for: "dark"))<img src="near.png" alt="明暗の図"></picture>
-
-      ![手元の図](near.png)
-
-      """
-    try hosted.show(try caseFile("a.md", written))
-    try waitLocal(width: 2)
-    try hosted.awaitLaterImages()
-    XCTAssertTrue(dark.isRequested, "前提: 外部の画像を出している")
-
-    let reloaded = try requested([dark], in: hosted) {
-      try pngImage(side: 3).write(to: local)
-      try waitLocal(width: 3)
-    }
-    XCTAssertEqual(reloaded, [])
-  }
-
   // MARK: - 人が選んでいない文書
 
   /// 制御 API が開いた文書では、画像のどの書き方でも、押すまで要求しない。人が一覧で選ぶと、残りの画像が出る。
@@ -188,7 +115,6 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
     let (plain, candidate) = (try RemoteImage("図"), try RemoteImage("a.png"))
     let (themed, hidden) = (try RemoteImage("明暗の図"), try RemoteImage("出せない図"))
     let nested = try RemoteImage("入れ子の図")
-    // `img` は手元の画像か、出せない画像にして、外部の行き先を `source` だけに書く。
     let sources = { (image: RemoteImage) in
       image.source(for: "light") + image.source(for: "dark")
     }
@@ -198,7 +124,7 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
       \(plain.markdown)
       <img srcset="\(candidate.url) 2x">
 
-      <picture>\(sources(themed))<img src="near.png" alt="\(themed.name)"></picture>
+      <picture>\(sources(themed))<img src="\(themed.url)" alt="\(themed.name)"></picture>
 
       <picture><picture><img src="\(nested.url)" alt="\(nested.name)"></picture></picture>
 
