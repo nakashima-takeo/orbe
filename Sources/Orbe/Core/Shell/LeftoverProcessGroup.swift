@@ -59,9 +59,9 @@ struct LeftoverProcessGroup: Hashable, Sendable {
     mutating func refresh() {
       // グループを調べ終えた後に時刻を取ると、それより前にグループが空になって、番号が使い回されていることがある。
       let now = mach_absolute_time()
-      let members = LeftoverProcessGroup.members(of: group.number)
-      isEmpty = members.isEmpty
-      isProven = members.contains(where: isOwned)
+      isProven = LeftoverProcessGroup.members(of: group.number).contains(where: isOwned)
+      // 一覧を取った後に回収されたプロセスからは、証明できない。空になったかは、一覧を取り直して決める。
+      isEmpty = !isProven && LeftoverProcessGroup.members(of: group.number).isEmpty
       guard isProven else { return }
       ownedAt = now
       group.record.update(to: now)
