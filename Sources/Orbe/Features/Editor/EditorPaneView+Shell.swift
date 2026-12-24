@@ -158,7 +158,7 @@ extension EditorPaneView {
     do {
       document = try group.editor.open(
         url, as: mode, form: lines != nil ? .code : heading != nil ? .rendered : form,
-        chosenByPerson: true)
+        countsAsOpened: true)
     } catch {
       NSSound.beep()
       return

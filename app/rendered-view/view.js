@@ -145,8 +145,8 @@ const OrbeView = (() => {
     await painted();
   }
 
-  // 中身を入れ、位置と検索の強調を合わせる。`opened` は、人が文書を選んだときの本文の HTML（今の本文と同じなら true、行き先を
-  // 読み取り済みなら null）。その本文に書かれた外部の画像の行き先を、取得してよい行き先に足し、Swift に知らせる。
+  // 中身を入れ、位置と検索の強調を合わせる。`opened` は、文書を開いたときの本文の HTML（今の本文と同じなら true、開いたものとして
+  // 数える前と、行き先を読み取った後は null）。その本文に書かれた外部の画像の行き先を、取得してよい行き先に足し、Swift に知らせる。
   async function show({
     number, version, html, opened, allowed, label, lines, colors, place, heading, text, maximum,
   }) {

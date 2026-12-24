@@ -100,8 +100,8 @@ final class TabGroup {
   }
 
   /// エディターでファイルを普通の文書として開いて今の文書にし、Files の画面を選ぶ（制御 API の入口。エージェントが見せた
-  /// ファイルを人の次のクリックが入れ替えない。人が選んだとは数えない）。読めない・UTF-8 でない・テキスト面を作れない（Metal の
-  /// 装置が無い）は throw し、画面を選ばない。
+  /// ファイルを人の次のクリックが入れ替えない。開いたものとして数えない → `RemoteImages`）。読めない・UTF-8 でない・
+  /// テキスト面を作れない（Metal の装置が無い）は throw し、画面を選ばない。
   func openFile(_ url: URL) throws {
     try MainActor.assumeIsolated {
       try editor.open(url, as: .pinned)

@@ -107,9 +107,10 @@ final class RenderedMarkdown: RenderedDocument {
     return next
   }
 
-  /// 人が選んだときの本文について面に渡す値——今の本文 `text` と同じなら true、違えばその HTML、行き先を読み取り済みなら null。
+  /// 文書を開いたときの本文について面に渡す値——今の本文 `text` と同じなら true、違えば開いたときの本文の HTML。開いたものとして
+  /// 数える前と、行き先を読み取った後は null。
   private func openedContent(beside text: TextRope) async -> Any {
-    guard let opened = remoteImages.opened else { return NSNull() }
+    guard let opened = remoteImages.openedText else { return NSNull() }
     let html = await Task.detached(priority: .userInitiated) { () -> String? in
       let written = opened.substring(NSRange(location: 0, length: opened.length))
       let current = text.substring(NSRange(location: 0, length: text.length))
@@ -149,14 +150,14 @@ final class RenderedMarkdown: RenderedDocument {
         (message["destination"] as? String).map(Self.preview), at: point)
     case "selection": selection = message["text"] as? String ?? ""
     case "found": didFind(message)
-    case "opened": (message["destinations"] as? [String]).map(remoteImages.didReadOpened)
+    case "opened": (message["destinations"] as? [String]).map(remoteImages.didReadOpenedText)
     case "image": (message["destinations"] as? [String]).map(load)
     default: break
     }
   }
 
-  /// リンクのプレビューに出す、リンクか外部の画像の行き先。web とメールは正規化した URL（本物に似せた綴りの host を見分けられる）、相対の行き先と見出しは
-  /// `%XX` を字に戻したもの（戻すと URL に見えるものは、書かれたまま）。
+  /// リンクのプレビューに出す、リンクか外部の画像の行き先。web とメールは正規化した URL（本物に似せた綴りの host を見分けられる）、
+  /// 相対の行き先と見出しは `%XX` を字に戻したもの（戻すと URL に見えるものは、書かれたまま）。
   private static func preview(of destination: String) -> String {
     if let url = UntrustedLink(destination, localHosts: []).webURL { return url.absoluteString }
     guard RenderedReference.isRelative(destination),

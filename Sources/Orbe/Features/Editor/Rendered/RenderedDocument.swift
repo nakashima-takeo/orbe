@@ -51,7 +51,7 @@ class RenderedDocument {
   /// 見出し `heading`（書かれたままの `#` より後ろ）を上端に置く。
   func reveal(heading: String) {}
 
-  /// 人が文書を選び、取得してよい外部の画像が変わった。
+  /// 取得してよい外部の画像が変わった。
   func remoteImagesDidChange() {}
 
   /// ファイル内検索の相手（検索できない種類は nil）。

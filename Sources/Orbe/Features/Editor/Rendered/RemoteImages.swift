@@ -2,27 +2,28 @@ import OrbeEditorCore
 
 /// 文書に書かれた外部の画像の行き先のうち、取得してよいもの。
 ///
-/// 取得してよいのは、人が文書を選んだときの本文に書かれていた画像と、人が押した画像だけ。人が選ぶまでは、押した画像のほかは取得しない。
+/// 取得してよいのは、文書を開いたときの本文に書かれていた画像と、人が押した画像だけ。開いたものとして数えるのは、人が開いたときと、
+/// 再起動で復元したとき。
 @MainActor
 final class RemoteImages {
-  /// 取得してよい行き先（`opened` に書かれているものは、面が読み取るまで入らない）。
+  /// 取得してよい行き先（`openedText` に書かれているものは、面が読み取るまで入らない）。
   private(set) var allowed: Set<String> = []
-  /// 人が文書を選んだときの本文（選ぶ前と、行き先を読み取った後は nil）。
-  private(set) var opened: TextRope?
-  private var isChosen = false
+  /// 文書を開いたときの本文（開いたものとして数える前と、行き先を読み取った後は nil）。
+  private(set) var openedText: TextRope?
+  private var isOpened = false
 
-  /// 人が、本文が `text` の文書を選んだ。働くのは初めの 1 回だけで、そのときは true。
-  func choose(_ text: TextRope) -> Bool {
-    guard !isChosen else { return false }
-    isChosen = true
-    opened = text
+  /// 本文 `text` で、文書を開いたものとして数える。働くのは初めの 1 回だけで、そのときは true。
+  func countAsOpened(with text: TextRope) -> Bool {
+    guard !isOpened else { return false }
+    isOpened = true
+    openedText = text
     return true
   }
 
-  /// `opened` に書かれている行き先 `destinations` を読み取った。
-  func didReadOpened(_ destinations: [String]) {
+  /// `openedText` に書かれている行き先 `destinations` を読み取った。
+  func didReadOpenedText(_ destinations: [String]) {
     allow(destinations)
-    opened = nil
+    openedText = nil
   }
 
   /// 行き先 `destinations` の画像を取得してよい。

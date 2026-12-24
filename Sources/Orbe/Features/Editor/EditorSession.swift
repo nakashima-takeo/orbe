@@ -103,17 +103,19 @@ final class EditorSession {
   func documentsToDiscard() -> [EditorDocument] { documents.filter(\.isDirty) }
 
   /// 永続から戻す。保存の順で列の末尾へ開き（読めないパスは黙って落とす）、`preview` のパスの文書を仮にする（既に未保存なら
-  /// 普通の文書にする）。見せ方は既定にし、人が選んだとは数えない。既に居るものは壊さない——materialize より先に制御 API の `open_file` が文書を開いていれば、その文書の
-  /// 開き方と今の文書を保つ。先に文書が無かったときだけ、`active` の文書を先頭（今の文書）へ移す——保存の順が最近使った順で
-  /// なかった状態からも、今の文書が先頭で戻る。通知は 1 本にまとめる。
+  /// 普通の文書にする）。見せ方は既定にし、開いたものとして数える（既に居る文書も。→ `RemoteImages`）。既に居るものは壊さない——materialize より
+  /// 先に制御 API の `open_file` が文書を開いていれば、その文書の開き方と今の文書を保つ。先に文書が無かったときだけ、`active` の文書を
+  /// 先頭（今の文書）へ移す——保存の順が最近使った順でなかった状態からも、今の文書が先頭で戻る。通知は 1 本にまとめる。
   func restore(paths: [String], active: String, preview: String?) {
     let before = items.count
     let previewURL = preview.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }
     for path in paths {
       let url = locate(URL(fileURLWithPath: path))
-      guard document(at: url) == nil, let document = try? document(for: url) else { continue }
-      items.append(item(document))
-      if previewDocument == nil, url == previewURL { previewDocument = document }
+      if index(of: url) == nil, let document = try? document(for: url) {
+        items.append(item(document))
+        if previewDocument == nil, url == previewURL { previewDocument = document }
+      }
+      if let index = index(of: url) { items[index].countAsOpened() }
     }
     guard items.count > before else { return }
     if before == 0 { moveToFront(URL(fileURLWithPath: active).resolvingSymlinksInPath()) }
@@ -127,20 +129,16 @@ final class EditorSession {
   /// 既に開いていればそれを使う。読めない・UTF-8 でなければ文書のエラー、テキスト面を作れなければ
   /// `EditorSurfaceError.noMetalDevice` で失敗し、列・仮の文書は変わらない。文書の識別は symlink を解いた実体のパス——
   /// 保存は一時ファイルの rename なので、リンクのパスへ書くとリンク自体が通常ファイルに置き換わり実体へ届かない。同じ実体を
-  /// 別の綴りで開いても文書が 2 つに分かれない。`chosenByPerson` は、人がこの文書を選んだか（→ `RemoteImages`）。
+  /// 別の綴りで開いても文書が 2 つに分かれない。`countsAsOpened` は、開いたものとして数えるか（→ `RemoteImages`）。
   @discardableResult
   func open(
-    _ url: URL, as mode: OpenMode, form: DocumentForm? = nil, chosenByPerson: Bool = false
+    _ url: URL, as mode: OpenMode, form: DocumentForm? = nil, countsAsOpened: Bool = false
   ) throws -> EditorDocument {
     let url = locate(url)
-    if let existing = items.first(where: { $0.document.url == url }) {
-      if chosenByPerson { existing.choose() }
-      focus(url, as: mode, form: form)
-      return existing.document
-    }
-    let item = item(try document(for: url), form: form)
-    if chosenByPerson { item.choose() }
-    place(item, as: mode)
+    let existing = items.first { $0.document.url == url }
+    let item = try existing ?? self.item(document(for: url), form: form)
+    if countsAsOpened { item.countAsOpened() }
+    if existing == nil { place(item, as: mode) } else { focus(url, as: mode, form: form) }
     return item.document
   }
 
@@ -170,10 +168,10 @@ final class EditorSession {
     onChange?()
   }
 
-  /// 人が、開いている文書 `url` を選んだ。今の文書にする（列に無ければ何もしない）。
+  /// 人が、開いている文書 `url` を一覧で選んだ。今の文書にする（列に無ければ何もしない）。
   func activate(_ url: URL) {
     guard let index = index(of: url) else { return }
-    items[index].choose()
+    items[index].countAsOpened()
     focus(url, as: .preview)
   }
 

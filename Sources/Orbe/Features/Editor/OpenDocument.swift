@@ -45,9 +45,11 @@ struct OpenDocument {
       stack ?? self.stack, form: form ?? self.form, remoteImages: remoteImages, surfaces: surfaces)
   }
 
-  /// 人がこの文書を選んだ。
-  func choose() {
-    if remoteImages.choose(document.text) { rendered?.document.remoteImagesDidChange() }
+  /// 今の本文で、文書を開いたものとして数える（→ `RemoteImages`）。
+  func countAsOpened() {
+    if remoteImages.countAsOpened(with: document.text) {
+      rendered?.document.remoteImagesDidChange()
+    }
   }
 
   /// 文書の場所が替わった後の項目。見せ方を保つが、整形表示の文書の種類が替わったら、替わった種類の整形表示にする（整形できない

@@ -83,7 +83,7 @@ extension EditorPaneView {
     let document: EditorDocument
     do {
       document = try group.editor.open(
-        url, as: opening.mode, form: .code, chosenByPerson: true)
+        url, as: opening.mode, form: .code, countsAsOpened: true)
     } catch {
       NSSound.beep()
       return

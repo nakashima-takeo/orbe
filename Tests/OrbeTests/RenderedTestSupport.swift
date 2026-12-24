@@ -16,12 +16,12 @@ struct HostedRendered {
   var pane: EditorPaneView { tab.group.view.editor }
   var session: EditorSession { tab.group.editor }
 
-  /// 人が選んだときと同じように `url` を開き、整形表示の中身が見えるまで待つ。
+  /// 人が開いたときと同じように `url` を開き、整形表示の中身が見えるまで待つ。
   @discardableResult
   func show(_ url: URL, file: StaticString = #filePath, line: UInt = #line) throws
     -> EditorDocument
   {
-    let document = try session.open(url, as: .pinned, chosenByPerson: true)
+    let document = try session.open(url, as: .pinned, countsAsOpened: true)
     waitShown(file: file, line: line)
     return document
   }
