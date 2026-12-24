@@ -29,20 +29,28 @@ extension JobRunnerTests {
       .sessions[0].kind
   }
 
-  /// 始める前にすべての候補の枠が尽きていれば、回復してから始める。CLI を指定したステップは、待たずに失敗する。
+  /// 始める前にすべての候補の枠が尽きていれば、回復してから始める。CLI やモデルを指定したステップは、待たずに失敗する。
   func testAnAgentStepStartsOnceTheQuotaRecoversUnlessItNamesItsCLI() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()
     try prioritize(.codex, .claude)
     for kind in [HarnessAgentKind.codex, .claude] { setQuota(kind, usedPercent: 100) }
     try register("any", steps: [Self.agent("a", "!say 回復後")])
-    try register("named", steps: [Self.agent("a", "!say x", ["cli": "codex"])])
+    harness.hubRegistry.commitModelCache(
+      kind: .codex,
+      choice: HarnessModelChoice(
+        configId: "model", currentValue: "fake-small",
+        options: [HarnessACPSelectOption(value: "fake-small", name: "Small")]),
+      origin: .acp)
 
-    let named = try ended(start("named"))
-    XCTAssertEqual(named.status, .failed)
-    XCTAssertTrue(
-      named.steps["a"]?.reason?.contains("codex/fake-small cannot be used") == true,
-      named.steps["a"]?.reason ?? "")
+    let named: [JobFields] = [["cli": "codex"], ["cli": "codex", "model": "fake-small"]]
+    for (index, fields) in named.enumerated() {
+      try register("named\(index)", steps: [Self.agent("a", "!say x", fields)])
+      let run = try ended(start("named\(index)"))
+      XCTAssertEqual(run.status, .failed, "\(fields)")
+      let reason = run.steps["a"]?.reason ?? ""
+      XCTAssertTrue(reason.contains("codex/fake-small cannot be used"), "\(fields): \(reason)")
+    }
 
     let id = try start("any")
     let hub = try conversation()
