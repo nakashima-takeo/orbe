@@ -68,7 +68,7 @@ extension JobRunnerTests {
     XCTAssertFalse(harness.hubRegistry.isHeldByJob(conversationId: conversation.uuidString))
   }
 
-  /// AI が実行する `orb` は、別のチャネルの `orb` が PATH にあっても、同梱のものになる。利用者が開いた会話の PATH は変えない。
+  /// AI が実行する `orb` は、別のチャネルの `orb` が PATH にあっても、同梱のものになる。利用者が始めた会話の PATH は変えない。
   func testAnAgentFindsTheBundledOrbFirst() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()

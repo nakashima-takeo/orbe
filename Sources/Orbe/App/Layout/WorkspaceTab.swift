@@ -92,7 +92,7 @@ final class WorkspaceTab {
     return nil
   }
 
-  /// 端末・ハーネス両形態のエージェント状態スナップショット（単一読み口）。
+  /// 端末・ハーネス両形態のエージェント状態スナップショット。一覧・件数・通知では `attentionStatus` を読む。
   var agentStatus: TabAgentStatus? {
     switch body {
     case .terminal(let b):
