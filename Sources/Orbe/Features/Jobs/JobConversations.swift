@@ -6,8 +6,9 @@ import OrbeSessionLog
 @MainActor
 final class JobConversations {
   /// 会話を始められない理由。
-  struct Unavailable: Error, Equatable {
+  struct Unavailable: LocalizedError, Equatable {
     let reason: String
+    var errorDescription: String? { reason }
   }
 
   /// 会話に求めるもの。
