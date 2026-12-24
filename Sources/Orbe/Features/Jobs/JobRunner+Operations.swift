@@ -77,7 +77,7 @@ extension JobRunner {
   private func resume(
     _ id: UUID, _ operation: (inout JobRun) throws -> [String]
   ) throws -> [String] {
-    try perform { runs, changes in
+    let resetSteps = try perform { runs, changes in
       var reset: [String] = []
       guard runs[id] == nil else {
         try runs.update(id) { reset = try operation(&$0) }
@@ -91,6 +91,8 @@ extension JobRunner {
       if run.isEnded { changes.runs.append(run) } else { try submit(run, to: &runs) }
       return reset
     }
+    onRunResumed?(id)
+    return resetSteps
   }
 
   /// 単独で起動した実行を中断し、ジョブを履歴ごと消す。ほかのジョブから呼ばれた実行は、呼んだ実行の一部なので続ける。中断より先に消すと、

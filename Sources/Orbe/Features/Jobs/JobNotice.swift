@@ -64,13 +64,13 @@ extension JobRunner {
     }
   }
 
-  /// 確認待ちの知らせのうち、いちばん長く待っているもの。
-  var longestWaitNotice: JobNotice? {
+  /// 確認待ちの知らせ。長く待っている順に並ぶ。
+  var waitNotices: [JobNotice] {
     conversations.filter { $0.wait == $0.consideredWait }
       .compactMap { running in
         running.wait.flatMap { wait in waitNotice(of: running).map { (wait.since, $0) } }
       }
-      .min { $0.0 < $1.0 }?.1
+      .sorted { $0.0 < $1.0 }.map(\.1)
   }
 
   private func waitNotice(of running: RunningConversation) -> JobNotice? {

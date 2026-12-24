@@ -30,7 +30,7 @@ extension JobRunnerTests {
       let id = try start("parent")
       let hub = try conversation()
       awaitStatus(.waitingInput, id)
-      XCTAssertEqual(runner.longestWaitNotice?.name, failed.isEmpty ? nil : "parent", notify)
+      XCTAssertEqual(runner.waitNotices.first?.name, failed.isEmpty ? nil : "parent", notify)
       try allow(hub)
       XCTAssertEqual(try ended(id).status, .failed)
       XCTAssertEqual(noticed.take(), failed, notify)
@@ -67,20 +67,20 @@ extension JobRunnerTests {
     try unblockSaving()
     try pass(10, "保存のやり直し")
     pumpMain(until: { noticed.notices.count == 1 }, "1 回目を知らせない")
-    let first = try XCTUnwrap(runner.longestWaitNotice?.wait)
+    let first = try XCTUnwrap(runner.waitNotices.first?.wait)
 
     try allow(hub)
 
     pumpMain(until: { noticed.notices.count == 2 }, "2 回目を知らせない")
     XCTAssertEqual(endedWaits, [first])
-    let second = try XCTUnwrap(runner.longestWaitNotice?.wait)
+    let second = try XCTUnwrap(runner.waitNotices.first?.wait)
     XCTAssertNotEqual(second, first)
 
     try blockSaving()
     try allow(hub)
     pumpMain(until: { runner.conversations.isEmpty }, timeout: 20, "会話が終わらない")
     XCTAssertEqual(endedWaits, [first, second])
-    XCTAssertNil(runner.longestWaitNotice)
+    XCTAssertNil(runner.waitNotices.first)
     XCTAssertEqual(noticed.take(), ["確認待ち job", "確認待ち job"], "保存できていない結果を知らせた")
     try unblockSaving()
     try pass(10, "保存のやり直し")
@@ -129,7 +129,7 @@ extension JobRunnerTests {
     }
     let id = try start("job")
     pumpMain(
-      until: { runner.longestWaitNotice != nil && runner.runs[id]?.statuses["failed"] == .failed },
+      until: { runner.waitNotices.first != nil && runner.runs[id]?.statuses["failed"] == .failed },
       timeout: 20, "前提: 確認待ちと失敗がそろう")
 
     XCTAssertEqual(try steps(), ["waiting", "failed", "done"])
