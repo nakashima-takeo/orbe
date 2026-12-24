@@ -51,7 +51,7 @@ extension JobRunnerTests {
     let process = try XCTUnwrap(hub.rootSession.connection).process.pid
     XCTAssertEqual(
       try runner.store.openAttempts().flatMap(\.processGroups).map(\.number), [process],
-      "強制終了した後の起動で、残ったプロセスを止められない")
+      "Orbe が強制終了した後の起動で、残ったプロセスを止められない")
     let run = try ended(id)
 
     XCTAssertEqual(run.status, .succeeded)
@@ -85,7 +85,7 @@ extension JobRunnerTests {
     XCTAssertEqual(environment["PATH"], .string("\(bundled):\(path)"))
   }
 
-  /// ロールの優先順とスキルの本文を使う。指示文の先頭の `/` は、スキルの呼び出しにならない。
+  /// ロールの CLI の優先順とスキルの本文を使う。指示文の先頭の `/` は、スキルの呼び出しにならない。
   func testAnAgentUsesTheRoleAndSkillNamedByItsStep() throws {
     try Support.stageBundledOrbeMcp()
     try ExtensionCatalogFixture.roles(
@@ -242,7 +242,7 @@ extension JobRunnerTests {
     pumpMain(until: { !harness.hubRegistry.hasAnyLiveEntries }, "前提: 会話が止まっている")
 
     XCTAssertTrue(
-      holds(for: 0.3) { runner.runs[id]?.steps["a"]?.status == .running }, "フックの途中で終わっている")
+      holds(for: 0.3) { runner.runs[id]?.steps["a"]?.status == .running }, "フックの途中でステップが終わっている")
 
     try gate.open()
     XCTAssertEqual(try ended(id).status, .succeeded)

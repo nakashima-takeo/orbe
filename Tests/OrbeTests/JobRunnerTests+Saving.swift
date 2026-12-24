@@ -90,7 +90,7 @@ extension JobRunnerTests {
     XCTAssertEqual(runner.runs[waiting]?.status, .queued)
   }
 
-  /// 番号の記録が無いコマンドか AI が動くと、Orbe が強制終了した後に、残ったプロセスを見つけられない。
+  /// プロセスの番号の記録が無いコマンドか AI が動くと、Orbe が強制終了した後に、残ったプロセスを見つけられない。
   func testAStepWhoseProcessCannotBeRecordedNeverRuns() throws {
     try HarnessEngineTestSupport.stageBundledOrbeMcp()
     openRunner()
