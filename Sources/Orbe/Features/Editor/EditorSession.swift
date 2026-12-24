@@ -129,7 +129,8 @@ final class EditorSession {
   /// 既に開いていればそれを使う。読めない・UTF-8 でなければ文書のエラー、テキスト面を作れなければ
   /// `EditorSurfaceError.noMetalDevice` で失敗し、列・仮の文書は変わらない。文書の識別は symlink を解いた実体のパス——
   /// 保存は一時ファイルの rename なので、リンクのパスへ書くとリンク自体が通常ファイルに置き換わり実体へ届かない。同じ実体を
-  /// 別の綴りで開いても文書が 2 つに分かれない。`countsAsOpened` は、開いたものとして数えるか（→ `RemoteImages`）。
+  /// 別の綴りで開いても文書が 2 つに分かれない。`countsAsOpened` は、開いたものとして数えるか——初めて数えるときは、今の本文に
+  /// 書かれた外部の画像を、押さなくても取得してよいことにする（→ `RemoteImages`）。
   @discardableResult
   func open(
     _ url: URL, as mode: OpenMode, form: DocumentForm? = nil, countsAsOpened: Bool = false
