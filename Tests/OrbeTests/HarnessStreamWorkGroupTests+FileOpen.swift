@@ -153,8 +153,8 @@ extension HarnessStreamWorkGroupTests {
       })
   }
 
-  /// 案内を押すと、押した場所に対応する行を指す。見出しは行を指さないので、最初に変わった行を補う。対応する行が無ければ行を
-  /// 指定しない。
+  /// 見出しと案内を押した人は、行を選んでいない。見出しでは最初に変わった行を、省略の案内では表示している最後の行を補う。対応する
+  /// 行が無ければ行を指定しない。
   func testDiffHeaderAndNoticesChooseLine() throws {
     let removedOnly = HarnessDiffResult(
       rows: [.removed(lineNumber: 4, text: "x"), .context(lineNumber: 4, text: "a")],
@@ -168,7 +168,7 @@ extension HarnessStreamWorkGroupTests {
     for item in [
       DiffLinkCase(result: removedOnly, button: "p.swift", position: .suggested(line(4))),
       DiffLinkCase(result: truncated, button: "p.swift", position: .suggested(line(2))),
-      DiffLinkCase(result: truncated, button: "残り 5 行", position: .pointed(line(3))),
+      DiffLinkCase(result: truncated, button: "残り 5 行", position: .suggested(line(3))),
       DiffLinkCase(result: .inputTooLarge, button: "p.swift", position: nil),
       DiffLinkCase(result: .inputTooLarge, button: "差分が大きい", position: nil),
     ] {
