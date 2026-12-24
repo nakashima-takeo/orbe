@@ -47,7 +47,7 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
       cacheDirectory: cacheDir
     )
     let runner = BackgroundProcessHarnessAdapterNPXRunner()
-    XCTAssertEqual(BackgroundProcessHarnessAdapterNPXRunner.elapsedLimit, 600)
+    XCTAssertEqual(BackgroundProcessHarnessAdapterNPXRunner.elapsedLimit, 3_600)
 
     try HarnessTestSupport.awaitResult {
       try await runner.installPackage(
