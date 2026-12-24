@@ -137,9 +137,11 @@ extension HarnessSession {
       exposure: exposure,
       relayBinaryPath: host.relayBinaryPath
     )
-    let systemPrompt = host.contextProvider.composeSystemPrompt(
+    let basePrompt = host.contextProvider.composeSystemPrompt(
       kind: kind,
       session: .forSession(isRoot: isRoot, role: roleDef, canSpawnAgent: canSpawnChildByDepth))
+    let systemPrompt = Self.systemPrompt(
+      basePrompt, handoffBlock: resumed ? nil : host.lastHandoffBlock(for: self))
     let externalMCP = Self.resolveExternalMCPServers(host: host, command: command)
     let initialModel = modelOverride ?? (resumed ? currentModel : requestedInitialModel)
     let initialModelMode: HarnessACPInitialModelMode =

@@ -28,6 +28,7 @@ protocol HarnessSessionHost: AnyObject {
   var monotonicNow: () -> TimeInterval { get }
 
   func makeToolExposure(for session: HarnessSession, token: UInt64) -> HarnessToolExposure
+  func lastHandoffBlock(for session: HarnessSession) -> String?
   func handlePermission(
     _ request: HarnessACPPermissionRequest,
     for session: HarnessSession
