@@ -16,7 +16,7 @@ extension HarnessTerminationAndCloseGateTests {
     let target = wc.workspaces[index].id
     var removed: [UUID] = []
     wc.onWorkspaceRemoved = { removed.append($0) }
-    wc.jobRunsToConfirm = { $0 == target ? 1 : 0 }
+    wc.jobsToConfirm = { HarnessCloseGate.WorkspaceJobs(running: $0 == target ? 1 : 0) }
 
     wc.closeWorkspace(index, origin: .gesture)
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
@@ -38,7 +38,8 @@ extension HarnessTerminationAndCloseGateTests {
       }
       func close(_ harnesses: Int, _ jobs: Int) -> String {
         HarnessCloseGate.closeAlert(
-          count: harnesses, jobCount: jobs, scope: .workspace, language: language
+          count: harnesses, jobs: HarnessCloseGate.WorkspaceJobs(running: jobs), scope: .workspace,
+          language: language
         ).informativeText
       }
       for alone in [close(1, 0), close(0, 1)] {

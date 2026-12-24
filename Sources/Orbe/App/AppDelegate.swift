@@ -94,8 +94,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     windowController.onWorkspaceRemoved = { workspace in
       MainActor.assumeIsolated { runner.removeWorkspace(workspace) }
     }
-    windowController.jobRunsToConfirm = { workspace in
-      MainActor.assumeIsolated { runner.runsToConfirm(in: workspace) }
+    windowController.jobsToConfirm = { workspace in
+      MainActor.assumeIsolated {
+        HarnessCloseGate.WorkspaceJobs(
+          running: runner.runsToConfirm(in: workspace), registered: runner.jobCount(in: workspace))
+      }
     }
   }
 
