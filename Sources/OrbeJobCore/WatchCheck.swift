@@ -36,6 +36,17 @@ public struct WatchCheck: Equatable, Sendable {
   }
 }
 
+extension EventSource.WatchCondition {
+  /// `check` が、次の確認と比べる元になるか。
+  public func isBasis(_ check: WatchCheck) -> Bool {
+    switch self {
+    case .outputChanged: check.succeeded
+    // 失敗から成功に変わったことを見るので、失敗した回とも比べる。
+    case .succeeded: true
+    }
+  }
+}
+
 extension EventTriggerState {
   /// 実行が終わった後の確認を、前の確認からあける時間。
   private static let gapAfterRun: TimeInterval = 10

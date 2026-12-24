@@ -58,8 +58,8 @@ extension JobRunnerTests {
     XCTAssertEqual(try runs(of: "job").count, 2)
   }
 
-  /// 前回の結果と比べ続ける書き換えでは、次に見つける変化がジョブ自身によるものかもしれないことも残る。終わった直後の確認が
-  /// 動いている間に書き換えても同じ。
+  /// 前回の結果と比べ続ける書き換えでは、次に見つける変化がジョブ自身によるものかもしれないことも残る。
+  /// 終わった直後の確認が動いている間に書き換えても同じ。
   func testTheJobsOwnChangeDoesNotStartItAgainAfterTheIntervalIsChanged() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -86,6 +86,60 @@ extension JobRunnerTests {
       if job == "before" { now += 10 }
       check(job)
       XCTAssertEqual(try runs(of: job).map(\.status), [.succeeded, .skipped], job)
+    }
+  }
+
+  /// 終わった直後の確認が失敗すると、比べる元は、実行の前の出力のまま残る。後で見つけたジョブ自身の変化を、
+  /// 別の変化とみなすと、起動が際限なく続く。失敗は長く続くことがあるので、終わった直後のように急いで繰り返さない。
+  func testTheJobsOwnChangeIsNotMistakenAfterTheCheckFollowingTheRunFails() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    for (kind, status) in [("skip", JobRunStatus.skipped), ("queue", .succeeded)] {
+      let command = "test ! -e '\(path(kind + ".down"))' && cat '\(path(kind))'"
+      try write("1", to: kind)
+      try register(
+        kind, ["triggers": [watch(["shell": command])], "concurrency": ["kind": kind]],
+        steps: [Self.shell("a", "echo more >> '\(path(kind))'; touch '\(path(kind + ".down"))'")])
+      check(kind)
+      now += 60
+      try write("2", to: kind)
+      check(kind)
+      _ = try settledRuns(of: kind)
+
+      now += 10
+      check(kind)
+      now += 10
+      runner.tick()
+      XCTAssertFalse(runner.checks.keys.contains { $0.job.id == kind }, "\(kind): 間隔を待っていない")
+      try FileManager.default.removeItem(atPath: path(kind + ".down"))
+      now += 50
+      check(kind)
+      XCTAssertEqual(try settledRuns(of: kind).map(\.status), [.succeeded, status], kind)
+      let trigger = TriggerAddress(job: JobStoreTests.key(kind), trigger: "w")
+      XCTAssertEqual(
+        runner.eventTriggers[trigger]?.state.repeats?.count, kind == "queue" ? 1 : nil,
+        "\(kind): 続いた回数")
+      try runner.setEnabled(false, trigger.job)
+    }
+  }
+
+  /// 起動したジョブが目印のファイルを消し、次に置かれるのを待つ使い方。`succeeded` は失敗した回とも比べるので、
+  /// 消した後の確認が、次の比べる元になる。
+  func testAFileConsumedByTheJobStartsItAgainWhenItReappears() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    try register(
+      "job", ["triggers": [watch(["on": "succeeded"])]],
+      steps: [Self.shell("a", "rm '\(path("value"))'")])
+    check()
+    for count in 1...2 {
+      now += 60
+      try write("1")
+      check()
+      XCTAssertEqual(
+        try settledRuns(of: "job").map(\.status), Array(repeating: .succeeded, count: count))
+      now += 10
+      check()
     }
   }
 

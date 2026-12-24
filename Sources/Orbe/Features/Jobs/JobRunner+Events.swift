@@ -7,17 +7,34 @@ struct EventTrigger {
   let definition: JobDefinition
   let rules: EventRules
   var state: EventTriggerState
-  /// 監視コマンドを前に動かし始めてから、ジョブの実行があった。次に見つかる変化は、その実行によるものかもしれない。
+  /// 比べる元の結果より後に、ジョブの実行があった。次に見つかる変化は、その実行によるものかもしれない。
   var hadRun = false
+  /// 監視コマンドを前に動かし始めてから、ジョブの実行があった。終わった直後に、もう一度動かす。真なら `hadRun` も真。
+  var needsCheckAfterRun = false
   /// 監視コマンドの結果を保存できなかったので、やり直す時刻。
   var checkRetryAt: Date?
   /// 最後に知らせた理由。同じ理由が続く間は、もう一度知らせない。
   var reported: [TriggerProblem.Kind: String] = [:]
 
-  /// `previous` の `hadRun` を引き継ぐ。前回の結果と比べるときに使うので、結果を捨てていれば、引き継がない。
+  /// ジョブの実行がある。
+  mutating func noteRun() {
+    hadRun = true
+    needsCheckAfterRun = true
+  }
+
+  /// 監視コマンドの結果が、比べる元になった。動かし始めた後の実行だけが、比べる元より後になる。
+  mutating func renewBasis() { hadRun = needsCheckAfterRun }
+
+  /// `started` で始めた監視コマンドの結果を使えなかった。終わった直後の 1 回だったなら、もう一度動かす。
+  mutating func repeatCheck(startedAs started: EventTrigger) {
+    if hadRun, started.needsCheckAfterRun { needsCheckAfterRun = true }
+  }
+
+  /// 実行があったことを、`previous` から引き継ぐ。前回の結果を捨てていれば、比べる元が無いので、引き継がない。
   mutating func inheritRun(from previous: EventTrigger) {
-    let isDiscarded = previous.state.lastCheck != nil && state.lastCheck == nil
-    if previous.hadRun, !isDiscarded { hadRun = true }
+    guard previous.state.lastCheck == nil || state.lastCheck != nil else { return }
+    hadRun = previous.hadRun
+    needsCheckAfterRun = previous.needsCheckAfterRun
   }
 }
 

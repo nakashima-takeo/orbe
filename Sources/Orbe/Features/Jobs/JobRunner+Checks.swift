@@ -46,7 +46,7 @@ extension JobRunner {
   /// 監視を、きっかけの表と、終わっていない実行に合わせる。
   func syncWatching() {
     for address in eventTriggers.keys where runs.hasRun(of: address.job) {
-      eventTriggers[address]?.hadRun = true
+      eventTriggers[address]?.noteRun()
     }
     stopOutdatedChecks()
     guard phase == .ready, !isUnsaved, !isQuitting else { return }
@@ -66,7 +66,7 @@ extension JobRunner {
       // 実行の間の変化では起動しないので、確かめても使わない。
       !(trigger.rules.skipsDuringRun && hasRun),
       let next = trigger.state.nextCheck(
-        by: trigger.rules, now: time, isAfterRun: trigger.hadRun && !hasRun)
+        by: trigger.rules, now: time, isAfterRun: trigger.needsCheckAfterRun && !hasRun)
     else { return nil }
     return max(next, trigger.checkRetryAt ?? next)
   }
@@ -80,7 +80,7 @@ extension JobRunner {
       let outputFile = try? store.newOutputFile(of: check.id)
     else { return }
     checks[address] = check
-    eventTriggers[address]?.hadRun = runs.hasRun(of: address.job)
+    eventTriggers[address]?.needsCheckAfterRun = runs.hasRun(of: address.job)
     eventTriggers[address]?.checkRetryAt = nil
     launchQueue.async {
       let prepared = Result { () throws -> (JobCommand, BackgroundProcess.Spec) in
@@ -140,13 +140,15 @@ extension JobRunner {
     var next = runs
     var changes = JobStateChanges(checks: [.ended(check.id)])
     do {
+      var isBasis = false
       if check.isStopped {
-        // 結果を使わないので、実行の間の変化は、まだ確かめていない。
-        eventTriggers[address]?.inheritRun(from: check.trigger)
+        eventTriggers[address]?.repeatCheck(startedAs: check.trigger)
       } else if let trigger = eventTriggers[address] {
-        try receive(end, of: check, trigger, in: &next, &changes)
+        isBasis = try receive(end, of: check, trigger, in: &next, &changes)
       }
-      follow(try startAndSave(next, adding: changes))
+      let started = try startAndSave(next, adding: changes)
+      if isBasis { eventTriggers[address]?.renewBasis() }
+      follow(started)
     } catch {
       unsavedChecks.append(.ended(check.id))
       retry(check, after: error)
@@ -160,20 +162,21 @@ extension JobRunner {
     let address = check.trigger.address
     NSLog("%@", "[jobs] failed to save a watch command, retrying: \(error)")
     eventTriggers[address]?.checkRetryAt = currentTime() + Self.saveRetryInterval
-    eventTriggers[address]?.inheritRun(from: check.trigger)
+    eventTriggers[address]?.repeatCheck(startedAs: check.trigger)
   }
 
+  /// 戻り値は、この結果が次の確認と比べる元になるか。
   private func receive(
     _ end: CheckEnd, of check: RunningCheck, _ trigger: EventTrigger,
     in runs: inout ActiveJobRuns, _ changes: inout JobStateChanges
-  ) throws {
-    guard case .watchCommand(_, _, _, let condition) = trigger.rules.source else { return }
+  ) throws -> Bool {
+    guard case .watchCommand(_, _, _, let condition) = trigger.rules.source else { return false }
     let time = currentTime()
     var state = trigger.state
-    let isMet = state.record(
-      WatchCheck(
-        at: time, succeeded: end.failure == nil, exitCode: end.exitCode, reason: end.failure,
-        outputDigest: end.outputDigest), on: condition)
+    let result = WatchCheck(
+      at: time, succeeded: end.failure == nil, exitCode: end.exitCode, reason: end.failure,
+      outputDigest: end.outputDigest)
+    let isMet = state.record(result, on: condition)
     changes.triggers[trigger.address] = state
     if let failure = end.failure {
       let isLasting =
@@ -183,12 +186,13 @@ extension JobRunner {
     } else {
       clearReport(.check, of: trigger.address)
     }
-    guard isMet, let payload = end.payload else { return }
-    // 監視コマンドが動いている間に実行が始まるか終わったときは、見つけた変化がその実行によるものかを見分けられない。
-    let isDuringRun =
-      check.trigger.hadRun || trigger.hadRun || runs.hasRun(of: trigger.address.job)
-    let event = TriggerEvent(at: check.startedAt, payload: payload, isDuringRun: isDuringRun)
-    _ = try accept(event, at: trigger.address, asOf: time, in: &runs, &changes)
+    if isMet, let payload = end.payload {
+      let event = TriggerEvent(
+        at: check.startedAt, payload: payload,
+        isDuringRun: trigger.hadRun || runs.hasRun(of: trigger.address.job))
+      _ = try accept(event, at: trigger.address, asOf: time, in: &runs, &changes)
+    }
+    return condition.isBasis(result)
   }
 
   /// 止まったか、内容が変わったか、無くなったきっかけの監視コマンドを止める。
