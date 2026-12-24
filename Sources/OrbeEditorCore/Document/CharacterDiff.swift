@@ -82,10 +82,14 @@ struct CharacterDiff {
     }
   }
 
-  /// 字を足しただけ・消しただけか——片方の行の字（空白を除く）が、もう片方の行にすべて残る（残る字が無ければ偽）。
-  var isAdditionOrRemoval: Bool {
-    let shorter = min(old.visibleLength, new.visibleLength)
-    return shorter > 0 && commonLength == shorter
+  /// 字を足しただけか、行末の語を残して字を消しただけか（空白は数えない。両側に残る字が無ければ偽）。
+  /// 行を消して打ち直す途中の行は、字を消しただけの形になりやすい。行末の語を見ないと、打つうちに対が何度も付いたり
+  /// 外れたりする。
+  var isAdditionOrInnerRemoval: Bool {
+    let common = commonLength
+    guard common > 0 else { return false }
+    return common == old.visibleLength
+      || common == new.visibleLength && old.lastVisibleID == new.lastVisibleID
   }
 
   /// 変わった字の範囲。

@@ -72,7 +72,7 @@ enum LinePairing {
       let (before, after) = (old[row], new[newRow])
       // 語の差分は手間が掛かるので、足しただけ・消しただけになりえない行では取らない。
       guard before.isContained(in: after) || after.isContained(in: before),
-        let changes = CharacterDiff(before, after, &difference), changes.isAdditionOrRemoval
+        let changes = CharacterDiff(before, after, &difference), changes.isAdditionOrInnerRemoval
       else { return [] }
       return [Match(old: row, new: newRow, changes: changes.characterChanges())]
     }

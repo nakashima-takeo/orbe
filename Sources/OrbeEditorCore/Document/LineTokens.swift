@@ -75,6 +75,9 @@ struct LineTokens {
     tokens.reduce(0) { kinds[$1] == .space ? $0 : $0 + length($1..<($1 + 1)) }
   }
 
+  /// 行の最後の、空白でない語の番号（無ければ nil）。
+  var lastVisibleID: Int32? { kinds.lastIndex { $0 != .space }.map { ids[$0] } }
+
   /// 空白を除いた字が、並びを保って、行 `other` にすべてあるか。
   func isContained(in other: LineTokens) -> Bool {
     let units = { (tokens: LineTokens) in
