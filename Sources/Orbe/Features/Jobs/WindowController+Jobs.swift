@@ -24,6 +24,12 @@ extension WindowController {
       self.deliver(notification)
     }
     runner.onWaitEnded = { [weak attentionStore] in attentionStore?.waitEnded($0) }
+    isUsedByJobRun = { conversation in MainActor.assumeIsolated { runner.isUsing(conversation) } }
+    runner.harness.onHubChange = { [weak self] in self?.rebindConversation($0) }
+    runner.onRunsEnded = { [weak self] in self?.resumeConversationsAwaitingJobs() }
+    runner.whenReady { [weak self] in
+      MainActor.assumeIsolated { self?.resumeConversationsAwaitingJobs() }
+    }
   }
 }
 
@@ -122,6 +128,24 @@ extension WindowController {
       body.requestFocusInquiry(preferredSessionId: inquiry.sessionId)
     }
     return tab
+  }
+
+  /// タブで開いている会話を、今の状態に合わせてつなぎ直す。
+  @MainActor
+  private func rebindConversation(_ conversation: UUID) {
+    guard let tab = store.tab(forHarnessConversationId: conversation), let body = tab.harnessBody,
+      !body.isDormant, let index = store.workspaceIndex(of: tab)
+    else { return }
+    loadAndBindConversation(body: body, tab: tab, workspace: workspaces[index])
+  }
+
+  /// 使っていた実行が終わった会話を、普通の会話としてつなぐ。
+  @MainActor
+  private func resumeConversationsAwaitingJobs() {
+    for body in workspaces.flatMap(\.tabs).compactMap(\.harnessBody)
+    where body.isAwaitingJob && !isUsedByJobRun(body.conversationId) {
+      rebindConversation(body.conversationId)
+    }
   }
 
   /// 会話の動くフォルダ。つながっても保存されてもいない会話なら nil。

@@ -131,6 +131,8 @@ extension JobRunner {
       }
       running.isAssigned = true
       startDeadline(running)
+      try await harness.takeFromTab(running.id)
+      guard running.end == nil else { return }
       let hub = try await harness.open(
         opening, as: running.id,
         recorder: recorder(
@@ -175,7 +177,7 @@ extension JobRunner {
     case .fatal(let message): running.fatalError = message
     case .sessionsChanged, .inquiriesChanged, .entriesAppended: break
     case .pendingChanged, .liveProgressChanged, .contextUsageChanged, .unreadCompletionChanged,
-      .titleChanged, .recoveredInput, .closedByJob:
+      .titleChanged, .recoveredInput:
       return
     }
     // 終わりの判断は取り消せない。更新の途中の、実際には無い状態を見ないように、一段落した後に 1 回だけ見る。

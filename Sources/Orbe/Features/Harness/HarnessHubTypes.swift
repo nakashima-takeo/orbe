@@ -112,8 +112,6 @@ enum HarnessHubEvent: Equatable {
   case unreadCompletionChanged(Bool)
   case titleChanged(String)
   case fatal(String)
-  /// 動かしていたジョブが会話を閉じた。会話は保存済み。
-  case closedByJob
   /// 全候補枯渇の即停止・手動切替で回復待ちを解いたとき、未配信だった利用者入力をコンポーザーへ戻す。
   case recoveredInput([HarnessDelivery])
 }

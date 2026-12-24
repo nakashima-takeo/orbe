@@ -57,7 +57,6 @@ final class HarnessTabBody {
   var onProjectionChange: ((ProjectionChange) -> Void)?
   var onFocusInquiry: ((String) -> Void)?
   var onChange: ((Change) -> Void)?
-  var onClosedByJob: (() -> Void)?
 
   var isDormant: Bool {
     if case .dormant = binding { return true }
@@ -188,7 +187,6 @@ final class HarnessTabBody {
     onChange = nil
     onFocusInquiry = nil
     onProjectionChange = nil
-    onClosedByJob = nil
     stash.onChange = nil
     isClosed = true
     rebind = nil
@@ -226,7 +224,6 @@ final class HarnessTabBody {
         }
         recomputeProjection()
       }
-    case .closedByJob: onClosedByJob?()
     case .entriesAppended, .pendingChanged, .liveProgressChanged, .contextUsageChanged,
       .recoveredInput:
       onChange?(.hubEvent(event))

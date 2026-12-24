@@ -32,6 +32,15 @@ extension JobRunner {
     return waiting + others.filter(\.hasFailed) + others.filter { !$0.hasFailed }
   }
 
+  /// 終わっていない実行のステップが使った会話か。操作できるようになるまでは分からないので、使っているとみなす。
+  func isUsing(_ conversation: UUID) -> Bool {
+    switch phase {
+    case .preparing: true
+    case .ready: (try? store.runs(using: conversation))?.contains { runs[$0] != nil } ?? false
+    case .unavailable: false
+    }
+  }
+
   /// 始められずに待っている理由。実行の ID で引く。
   func waits() throws -> [UUID: [JobWait]] {
     let capacities = Dictionary(

@@ -8,7 +8,8 @@ import XCTest
 /// 本物のジョブ・会話・ウィンドウの状態を、偽の CLI で動かす。
 ///
 /// 壊れると何が起きるか: 確認待ちを知らせるピルから、答える場所へ行けない。同じ会話のタブが増える。
-/// タブを閉じるとジョブが止まる。選びかけの答えが消える。ジョブが終わった会話のタブがエラーになる。
+/// タブを閉じるとジョブが止まる。選びかけの答えが消える。ステップの間にタブが会話をつなぎ、次のステップが続けられない。
+/// ジョブが終わった後、会話を続けられない。
 /// ジョブの会話が、エージェントの一覧と件数に混ざる。
 @MainActor
 final class JobConversationTabTests: OrbeTestCase {
@@ -26,10 +27,10 @@ final class JobConversationTabTests: OrbeTestCase {
     window.isKey = true
     wc = WindowController(window: window)
     let settings = JobRunnerTests.fakeHarnessSettings()
-    wc.harnessRuntime.effectiveSettingsForWorkspace = { _ in settings }
-    runner = JobRunner(
-      extensionCatalog: { _ in nil }, workspaceFolder: { _ in TestScratch.caseDir.path },
-      harness: JobConversations(wc.harnessRuntime))
+    for key in HarnessAgentKind.allCases.map(SettingKeys.harnessAdapterCommand) {
+      wc.settingsStore.applyGlobal(SettingChange(key, settings[key]))
+    }
+    runner = makeRunner()
     wc.connectJobs(runner)
     var isReady = false
     runner.whenReady { isReady = true }
@@ -85,12 +86,96 @@ final class JobConversationTabTests: OrbeTestCase {
     guard case .live(let hub) = body.binding else { return XCTFail("つながっていない") }
     try hub.answer(inquiryId: inquiry, with: .question(answers: ["A", "B"]))
 
-    pumpMain(until: { runner.runs[id] == nil }, timeout: 20, "ジョブが続かない")
+    try awaitRun(id)
     XCTAssertEqual(try runner.store.run(id)?.run.get().status, .succeeded)
-    guard case .saved(_, failure: nil) = body.binding else {
-      return XCTFail("保存した会話の表示へ戻らない: \(body.binding)")
-    }
     XCTAssertEqual(wc.attentionStore.transient?.retracted, true, "答えたら、知らせを取り下げる")
+  }
+
+  /// ステップの間は、理由を見せて入力を受け付けず、つなぎ直しもしない。次のステップが会話を続けるとつながり、実行が終わると、
+  /// タブが会話の持ち主になる。
+  func testATabWaitsBetweenStepsAndTakesOverAfterTheRun() throws {
+    let gate = try CommandGate()
+    let id = try start(steps: [
+      JobRunnerTests.agent("a", "!permission first"),
+      JobRunnerTests.shell("wait", gate.wait, ["dependsOn": ["a"]]),
+      JobRunnerTests.agent(
+        "b", "!permission second", ["continueFrom": "a", "dependsOn": ["wait"]]),
+    ])
+    wc.openConversation(of: try XCTUnwrap(awaitJobPill().jobNotice))
+    let tab = try XCTUnwrap(wc.visibleTab)
+    let body = try XCTUnwrap(tab.harnessBody)
+    let stream = try XCTUnwrap(body.hostView.streamModel)
+    try allow(in: body)
+
+    pumpMain(
+      until: { runner.runs[id]?.steps["wait"]?.status == .running }, timeout: 20, "前のステップが終わらない")
+    wc.retryHarnessConnect(for: tab)
+
+    XCTAssertTrue(body.isAwaitingJob, "\(body.binding)")
+    XCTAssertFalse(body.isConnecting)
+    XCTAssertFalse(stream.canCompose)
+    XCTAssertEqual(stream.displayedBanner?.message, .key(.harnessBannerAwaitingJob))
+    XCTAssertFalse(stream.displayedItems.isEmpty, "履歴は読める")
+
+    try gate.open()
+    pumpMain(until: { body.isHeldByJob }, timeout: 20, "次のステップの会話につながらない")
+    try allow(in: body)
+    try awaitRun(id)
+
+    XCTAssertEqual(try runner.store.run(id)?.run.get().status, .succeeded)
+    XCTAssertTrue(wc.visibleTab === tab)
+    XCTAssertEqual(try tabHub(of: body).owner, .tab)
+    XCTAssertTrue(stream.canCompose)
+    XCTAssertNil(stream.displayedBanner)
+  }
+
+  /// やり直したステップが続ける会話を、タブがつないでいるとき。AI が休んでいれば、ジョブが引き取り、終わるとタブへ返す。AI が
+  /// 動いていれば、タブの作業を止めずに、ステップを失敗にする。
+  func testARerunTakesTheConversationFromAnIdleTabOnly() throws {
+    let id = try start(steps: [
+      JobRunnerTests.agent("a", "!say 1"),
+      JobRunnerTests.agent("b", "!permission deploy", ["continueFrom": "a", "dependsOn": ["a"]]),
+    ])
+    wc.openConversation(of: try XCTUnwrap(awaitJobPill().jobNotice))
+    let body = try XCTUnwrap(wc.visibleTab?.harnessBody)
+    try allow(in: body)
+    try awaitRun(id)
+    _ = try tabHub(of: body)
+
+    _ = try runner.rerun(id, from: ["b"])
+    pumpMain(until: { body.isHeldByJob }, timeout: 20, "ジョブが会話を引き取らない")
+    try allow(in: body)
+    try awaitRun(id)
+    XCTAssertEqual(try runner.store.run(id)?.run.get().status, .succeeded)
+
+    let hub = try tabHub(of: body)
+    hub.submitHuman("!permission mine")
+    pumpMain(until: { hub.currentInquiry != nil }, timeout: 20, "タブの会話が動かない")
+    _ = try runner.rerun(id, from: ["b"])
+    try awaitRun(id)
+
+    let run = try XCTUnwrap(runner.store.run(id)).run.get()
+    XCTAssertEqual(
+      run.steps["b"]?.reason, "continueFrom: the conversation is in use in a tab")
+    XCTAssertTrue(try tabHub(of: body) === hub)
+    XCTAssertNotNil(hub.currentInquiry, "タブの作業は続く")
+  }
+
+  /// Orbe の起動の直後は、会話を使う実行が残っているかが分かるまで、タブからつながない。
+  func testATabConnectsOnceTheLeftoverRunsAreKnown() throws {
+    let id = try start("!say 1")
+    try awaitRun(id)
+    let conversation = try XCTUnwrap(runner.conversationsToOpen(of: id).first)
+    runner.close()
+    runner = makeRunner()
+    wc.connectJobs(runner)
+    XCTAssertEqual(runner.phase, .preparing, "前提")
+
+    let tab = try XCTUnwrap(wc.openFirst(of: [conversation])?.tab)
+
+    let body = try XCTUnwrap(tab.harnessBody)
+    XCTAssertTrue(body.isAwaitingJob, "\(body.binding)")
+    XCTAssertEqual(try tabHub(of: body).owner, .tab)
   }
 
   /// 見落とした確認待ちは、見ているタブの会話でも、出ている知らせでもないときにだけ、もう一度知らせる。
@@ -121,11 +206,42 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertEqual(wc.attentionStore.rows, [])
   }
 
+  private func makeRunner() -> JobRunner {
+    JobRunner(
+      extensionCatalog: { _ in nil }, workspaceFolder: { _ in TestScratch.caseDir.path },
+      harness: JobConversations(wc.harnessRuntime))
+  }
+
   private func start(_ prompt: String) throws -> UUID {
+    try start(steps: [JobRunnerTests.agent("a", prompt)])
+  }
+
+  private func start(steps: [JobFields]) throws -> UUID {
     let workspace = wc.current.id
-    let definition = try JobStoreTests.define("job", steps: [JobRunnerTests.agent("a", prompt)])
+    let definition = try JobStoreTests.define("job", steps: steps)
     _ = try runner.setJob(definition, in: workspace, basedOn: nil)
     return try runner.start(JobKey(workspace: workspace, id: "job"), params: [:])
+  }
+
+  private func awaitRun(_ id: UUID) throws {
+    pumpMain(until: { runner.runs[id] == nil }, timeout: 20, "実行が終わらない")
+  }
+
+  /// ジョブの手を離れ、タブがつないだ会話。
+  private func tabHub(of body: HarnessTabBody) throws -> HarnessHub {
+    pumpMain(until: { Self.hub(of: body)?.owner == .tab }, timeout: 20, "タブがつながらない")
+    return try XCTUnwrap(Self.hub(of: body))
+  }
+
+  private static func hub(of body: HarnessTabBody) -> HarnessHub? {
+    if case .live(let hub) = body.binding { hub } else { nil }
+  }
+
+  private func allow(in body: HarnessTabBody) throws {
+    pumpMain(until: { Self.hub(of: body)?.currentInquiry != nil }, timeout: 20, "確認待ちにならない")
+    let hub = try XCTUnwrap(Self.hub(of: body))
+    try hub.answer(
+      inquiryId: XCTUnwrap(hub.currentInquiry).id, with: .permission(optionId: "allow"))
   }
 
   private func inquiryDock(

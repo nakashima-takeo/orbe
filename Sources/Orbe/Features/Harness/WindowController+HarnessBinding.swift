@@ -2,7 +2,7 @@ import Foundation
 
 /// 会話 DB の会話を、タブに読み込んでつなぐ。
 extension WindowController {
-  /// 会話を読み、つなぐ。ジョブが動かしている会話なら、ジョブのハブにつなぐ。
+  /// 会話を読み、つなぐ。ジョブのハブが動かしていればそのハブにつなぎ、ジョブの実行が使っていれば、つながずに待つ。
   @MainActor
   func loadAndBindConversation(
     body: HarnessTabBody,
@@ -25,16 +25,6 @@ extension WindowController {
       } catch HarnessStoreError.conversationNotFound {
         bindEmptyConversation(body: body, tab: tab, workspace: workspace)
       }
-    }
-  }
-
-  /// ジョブが閉じた会話を、つなぎ直さずに、保存した内容で見せる。
-  @MainActor
-  func showConversationClosedByJob(_ body: HarnessTabBody) {
-    guard !isTerminatingHarness else { return }
-    showingLoadFailure(in: body) {
-      body.applySavedConversation(
-        try harnessConversationStore.loadConversation(id: body.conversationId.uuidString))
     }
   }
 

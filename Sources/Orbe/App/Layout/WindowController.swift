@@ -50,6 +50,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   var jobsToConfirm: ((UUID) -> HarnessCloseGate.WorkspaceJobs)?
   // ジョブの実行の会話。開く順に並ぶ。
   var jobConversations: ((_ run: UUID) throws -> [StepConversation])?
+  // 終わっていないジョブの実行が使っている会話か。ジョブにつなぐまでは分からないので、使っているとみなす。
+  var isUsedByJobRun: (_ conversation: UUID) -> Bool = { _ in true }
   // ジョブの確認待ちの知らせのうち、いちばん長く待っているもの。
   var longestJobWait: (() -> JobNotice?)?
   // 保存系（WindowController+Persistence）が別ファイルから触るため internal。

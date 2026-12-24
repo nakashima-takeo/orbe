@@ -1428,6 +1428,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessActionOpenSession
   case harnessBannerResuming
   case harnessBannerSavedDisconnected
+  case harnessBannerAwaitingJob
   case harnessBannerAdapterMissingAll
   case harnessBannerAdapterMissingKind
   case harnessBannerResumeFailed

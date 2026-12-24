@@ -54,6 +54,8 @@ final class JobRunner {
   var runWaiters: [UUID: RunWaiter] = [:]
   var onNotice: ((JobNotice) -> Void)?
   var onWaitEnded: ((ConversationWait) -> Void)?
+  /// 実行の終わりを保存したか、記録できなくなってすべての実行を止めた。
+  var onRunsEnded: (() -> Void)?
   /// 起動の内容を決めるスレッド。ログインシェルの PATH を待つことがあるので、同時に始まったコマンドの数だけスレッドを塞がないように、
   /// 1 本にする。
   let launchQueue = DispatchQueue(label: "dev.orbe.jobs.launch", qos: .userInitiated)
@@ -204,6 +206,7 @@ extension JobRunner {
     cancelSaveRetry = nil
     let notices = takeWaitNotices() + ended.compactMap(JobNotice.init(ended:))
     followUps += notices.map { notice in { [weak self] in self?.onNotice?(notice) } }
+    if !ended.isEmpty { followUps.append { [weak self] in self?.onRunsEnded?() } }
   }
 
   /// 呼んだ実行が、呼ばれた実行より先に来るように並べる。同じ実行が 2 つあれば、前の位置に、後の内容で置く。
@@ -277,6 +280,7 @@ extension JobRunner {
     subjobTimeouts = [:]
     for step in [StepAddress](commands.keys) + conversations.map(\.address) { stop(step) }
     wakeRunWaiters()
+    onRunsEnded?()
   }
 }
 
