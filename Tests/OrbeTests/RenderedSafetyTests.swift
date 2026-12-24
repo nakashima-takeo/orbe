@@ -128,14 +128,17 @@ final class RenderedSafetyTests: OrbeTestCase {
   /// 閉じていないタグや引用符の後ろの本文は消えない。タグの名前を囲みなしで書いた技術文書が、そこで終わって見えないように。
   func testTextAfterAnUnclosedTagStaysVisible() throws {
     let hosted = try hostRendered()
+    let following = "# 後ろの見出し\n\n後ろの段落\n"
     let openings = [
       "戻り値は List<object> です。", "題は <title> に書く。", "<select>", "<template>", "<details>",
-      "<div title='閉じない引用符", "<picture>\n<img src=\"https://127.0.0.1:9/a.png\" alt=\"図\">",
+      "<div title='閉じない引用符",
     ]
-    for (index, opening) in openings.enumerated() {
+    let image = "<img src=\"https://127.0.0.1:9/a.png\" alt=\"図\">"
+    let picture = "<picture>\n\(image)\n\n\(following)\n\(image)\n"
+    let pictures = [picture, "<p>\n\(picture)</p>\n", "<div>\n\(picture)</div>\n"]
+    for (index, text) in (openings.map { "\($0)\n\n\(following)" } + pictures).enumerated() {
       // この文書は開いたものとして数えないので、外部の画像は枠になる。
-      try hosted.session.open(
-        try caseFile("\(index).md", "\(opening)\n\n# 後ろの見出し\n\n後ろの段落\n"), as: .pinned)
+      try hosted.session.open(try caseFile("\(index).md", text), as: .pinned)
       hosted.waitShown()
       let isVisible = try hosted.view.run(
         """
@@ -143,8 +146,8 @@ final class RenderedSafetyTests: OrbeTestCase {
           [...document.querySelectorAll("h1, p")].some(
             (element) => element.textContent === text && element.checkVisibility()));
         """)
-      let text = try hosted.view.text()
-      XCTAssertEqual(isVisible as? Bool, true, "\(opening): \(text)")
+      let shown = try hosted.view.text()
+      XCTAssertEqual(isVisible as? Bool, true, "\(text)\n出ている字: \(shown)")
     }
   }
 
