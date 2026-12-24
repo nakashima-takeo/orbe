@@ -1,0 +1,67 @@
+import Foundation
+
+/// 監視コマンドの、1 回の確認の結果。
+public struct WatchCheck: Equatable, Sendable {
+  /// 終わった時刻。
+  public internal(set) var at: Date
+  public let succeeded: Bool
+  public let exitCode: Int?
+  /// 失敗した理由。
+  public let reason: String?
+  /// 最後に成功したときの標準出力のハッシュ値。成功したことが無ければ nil。
+  public internal(set) var outputDigest: String?
+  /// 続けて失敗した回数。
+  public internal(set) var failures: Int
+
+  public init(
+    at: Date, succeeded: Bool, exitCode: Int? = nil, reason: String? = nil,
+    outputDigest: String? = nil, failures: Int = 0
+  ) {
+    self.at = at
+    self.succeeded = succeeded
+    self.exitCode = exitCode
+    self.reason = reason
+    self.outputDigest = outputDigest
+    self.failures = failures
+  }
+
+  /// 起動する実行へ渡す付帯情報。`json` の入れ子が深く、履歴から読み戻せなくなるときは nil。
+  public static func payload(output: String, json: JSONValue?, exitCode: Int) -> JSONValue? {
+    var fields: [String: JSONValue] = [
+      "output": .string(output), "exitCode": .number(Decimal(exitCode)),
+    ]
+    fields["json"] = json
+    let payload = JSONValue.object(fields)
+    return payload.fits() ? payload : nil
+  }
+}
+
+extension EventTriggerState {
+  /// 実行が終わった後の確認を、前の確認からあける時間。
+  private static let gapAfterRun: TimeInterval = 10
+
+  /// 監視コマンドを次に動かす時刻。`isAfterRun` なら、実行の間の変化を見分けるための、終わった直後の確認。
+  /// 監視コマンドのきっかけでないか、止まっているか、開く時刻が無ければ nil。
+  public func nextCheck(by rules: EventRules, now: Date, isAfterRun: Bool) -> Date? {
+    guard stop == nil, case .watchCommand(_, let interval, _, _) = rules.source else { return nil }
+    let gap = isAfterRun ? Self.gapAfterRun : TimeInterval(interval)
+    return rules.hours.nextOpening(from: max(lastCheck.map { $0.at + gap } ?? now, now))
+  }
+
+  /// 確認の結果を覚える。戻り値は、起動の条件に合うか。
+  public mutating func record(_ check: WatchCheck, on condition: EventSource.WatchCondition) -> Bool
+  {
+    let previous = lastCheck
+    var check = check
+    if !check.succeeded {
+      check.outputDigest = previous?.outputDigest
+      check.failures = (previous?.failures ?? 0) + 1
+    }
+    lastCheck = check
+    guard check.succeeded else { return false }
+    return switch condition {
+    case .outputChanged: previous?.outputDigest.map { $0 != check.outputDigest } ?? false
+    case .succeeded: previous?.succeeded != true
+    }
+  }
+}

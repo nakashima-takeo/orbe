@@ -20,6 +20,11 @@ public struct ActiveJobRuns: Equatable, Sendable {
 
   public subscript(id: UUID) -> JobRun? { runs.first { $0.id == id } }
 
+  /// ジョブの終わっていない実行があるか。ほかのジョブから呼ばれた実行は、多重起動の指定が及ばないので含まない。
+  public func hasRun(of job: JobKey) -> Bool {
+    runs.contains { $0.caller == nil && $0.job == job }
+  }
+
   /// 人の操作で起動した実行を受け付ける。同じジョブの実行が終わっていないために起動しないときは、受け付けずに false を返す。
   /// 渡せるのは、終わっていない実行だけ。終わった実行は、操作した後も終わったままのことがあるので、`isEnded` を確かめてから渡す。
   /// 受け付け済みの実行への操作は、`update` で行う。

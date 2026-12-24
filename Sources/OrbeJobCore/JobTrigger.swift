@@ -9,6 +9,13 @@ public struct JobTrigger: Equatable, Sendable {
     case event(EventSource, EventGate)
   }
 
+  public var kind: TriggerKind {
+    switch source {
+    case .schedule: .schedule
+    case .event(let source, _): source.kind
+    }
+  }
+
   static func read(_ fields: FieldReader) -> JobTrigger? {
     let id = fields.required("id")?.identifier()
     let source = fields.kind([
@@ -137,7 +144,7 @@ extension JobSchedule {
 
 /// 予定以外のきっかけ。
 public enum EventSource: Equatable, Sendable {
-  case watchCommand(CommandLineSpec, intervalSeconds: Int, timeoutSeconds: Int?, on: WatchCondition)
+  case watchCommand(CommandLineSpec, intervalSeconds: Int, timeoutSeconds: Int, on: WatchCondition)
   case customEvent(String)
   /// `workspace` が nil なら、このジョブと同じワークスペース。
   case jobCompleted(job: String, workspace: UUID?, on: CompletionCondition)
@@ -149,10 +156,22 @@ public enum EventSource: Equatable, Sendable {
     case succeeded
   }
 
+  /// 監視コマンドを動かす間隔の下限。
+  static let shortestWatchInterval = 10
+
+  var kind: TriggerKind {
+    switch self {
+    case .watchCommand: .watchCommand
+    case .customEvent: .customEvent
+    case .jobCompleted: .jobCompleted
+    }
+  }
+
   fileprivate static func readWatchCommand(_ fields: FieldReader) -> EventSource? {
     let line = CommandLineSpec.read(fields)
-    let interval = fields.required("intervalSeconds")?.seconds()
-    let timeout = fields.optional("timeoutSeconds")?.seconds()
+    let interval = fields.required("intervalSeconds")?.seconds(from: shortestWatchInterval)
+    // 応答しなくなったコマンドで、監視が止まったままにならないようにする。
+    let timeout = fields.optional("timeoutSeconds")?.seconds() ?? 10 * 60
     let on = fields.required("on")?.choice(WatchCondition.self)
     guard let line, let interval, let on else { return nil }
     return .watchCommand(line, intervalSeconds: interval, timeoutSeconds: timeout, on: on)

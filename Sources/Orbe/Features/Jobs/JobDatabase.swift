@@ -293,17 +293,6 @@ extension JobDatabase {
   }
 }
 
-extension JobTrigger {
-  fileprivate var kind: TriggerKind {
-    switch source {
-    case .schedule: .schedule
-    case .event(.watchCommand, _): .watchCommand
-    case .event(.customEvent, _): .customEvent
-    case .event(.jobCompleted, _): .jobCompleted
-    }
-  }
-}
-
 extension JobDefinition {
   /// 保存した定義を読む。
   static func read(_ json: String) -> Result<JobDefinition, UnreadableContent> {

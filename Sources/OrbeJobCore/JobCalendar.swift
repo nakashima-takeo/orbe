@@ -36,7 +36,7 @@ public struct JobCalendar: Equatable, Sendable {
 }
 
 /// 運用日と日時の対応。
-struct OperatingClock {
+struct OperatingClock: Equatable, Sendable {
   private let dayBoundary: TimeOfDay
   private let gregorian: Calendar
 

@@ -136,6 +136,9 @@ extension JSONValue {
     }
   }
 
+  /// 入れ子が上限を超え、保存しても読み戻せない。
+  public var isNestedTooDeep: Bool { !fits() }
+
   /// 1 行の JSON。
   public var compactText: String {
     let encoder = JSONEncoder()
