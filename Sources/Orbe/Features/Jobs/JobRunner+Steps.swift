@@ -154,7 +154,7 @@ extension JobRunner {
     guard phase == .ready else { return process.stop() }
     let hadUnsaved = isUnsaved
     do {
-      try save(runs, recording: [.launched(address, group)])
+      try save(runs, adding: JobStateChanges(attempts: [.launched(address, group)]))
       process.resume()
       if hadUnsaved { advance() }
     } catch {
@@ -196,7 +196,7 @@ extension JobRunner {
     _ address: StepAddress, _ running: RunningCommand, after end: StepAttemptEnd
   ) {
     let hadUnsaved = isUnsaved
-    do { try save(runs, recording: [.began(address)]) } catch {
+    do { try save(runs, adding: JobStateChanges(attempts: [.began(address)])) } catch {
       guard phase == .ready else { return }
       return wait(Self.saveRetryInterval, toRetry: address, running, after: end)
     }

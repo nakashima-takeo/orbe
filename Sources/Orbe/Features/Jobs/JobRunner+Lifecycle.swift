@@ -115,6 +115,8 @@ extension JobRunner {
     for command in commands.values {
       if case .running(let process) = command.state { process.stopSignalSync() }
     }
+    timeZoneObserver.map(NotificationCenter.default.removeObserver)
+    timeZoneObserver = nil
     abandon("the job database is closed")
     store.close()
   }
