@@ -386,10 +386,12 @@ extension DesignFlowSnapshotTests {
     )
   }
 
-  func harnessFlowStage(_ model: HarnessStreamModel) -> some View {
+  func harnessFlowStage(
+    _ model: HarnessStreamModel, _ localization: LocalizationStore = .init(language: .ja)
+  ) -> some View {
     HarnessTabScreenView(model: model)
       .environment(\.chromeTranslucency, ChromeTranslucency())
-      .environment(\.localization, LocalizationStore(language: .ja))
+      .environment(\.localization, localization)
       .environment(\.chromeFontResolver, ChromeFontResolver())
   }
 }

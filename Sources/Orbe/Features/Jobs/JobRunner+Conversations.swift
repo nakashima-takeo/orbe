@@ -45,7 +45,10 @@ final class RunningConversation {
   fileprivate var fatalError: String?
   fileprivate var isReviewScheduled = false
 
-  fileprivate(set) var isWaitingInput = false
+  /// 今の確認待ち。動作中か、終わりが決まった後なら nil。
+  fileprivate(set) var wait: ConversationWait?
+  /// 知らせるかどうかを決めた確認待ち。
+  var consideredWait: ConversationWait?
   /// 時間の上限までの残り。確認待ちの間は減らない。
   fileprivate var timeLeft: TimeInterval?
   fileprivate var countingSince: TimerClock.Instant?
@@ -128,6 +131,8 @@ extension JobRunner {
       }
       running.isAssigned = true
       startDeadline(running)
+      try await harness.takeFromTab(running.id)
+      guard running.end == nil else { return }
       let hub = try await harness.open(
         opening, as: running.id,
         recorder: recorder(
@@ -202,12 +207,15 @@ extension JobRunner {
   }
 
   private func setWaitingInput(_ isWaitingInput: Bool, _ running: RunningConversation) {
-    guard running.isWaitingInput != isWaitingInput else { return }
-    if isWaitingInput, let since = running.countingSince {
-      running.timeLeft? -= clock.now() - since
+    guard (running.wait != nil) != isWaitingInput else { return }
+    if isWaitingInput {
+      if let since = running.countingSince { running.timeLeft? -= clock.now() - since }
+      running.wait = ConversationWait(conversation: running.id, since: clock.now())
+    } else if let wait = running.wait {
+      running.wait = nil
+      onWaitEnded?(wait)
     }
-    running.isWaitingInput = isWaitingInput
-    startDeadline(running)
+    if running.end == nil { startDeadline(running) }
     let address = running.address
     advance { runs in
       runs.update(address.run) { $0.setWaitingInput(isWaitingInput, address.step) }
@@ -221,7 +229,7 @@ extension JobRunner {
     running.countingSince = now
     let limit: TimeInterval?
     let reason: String
-    if running.isWaitingInput {
+    if running.wait != nil {
       let seconds = running.policies.interactionTimeoutSeconds
       limit = TimeInterval(seconds)
       reason = "no answer for \(seconds) s"
@@ -266,6 +274,8 @@ extension JobRunner {
     }
     running.end = end
     running.cancelDeadline?()
+    // 会話が止まり切るまでの間に、答えを待っている実行として見せない。
+    setWaitingInput(false, running)
     Task {
       if isUsingConversation { await harness.stop(running.id) }
       conversations.removeAll { $0 === running }

@@ -111,14 +111,14 @@ final class WorkspaceTab {
     harnessBody?.isHeldByJob == true ? nil : agentStatus
   }
 
-  /// 報告中の状態文字列（タブのインジケータ・ロールアップ・制御 API が読む共通読み口）。
+  /// 報告中の状態文字列（タブのインジケータ・制御 API が読む共通読み口）。
   var agentState: String? { agentStatus?.state }
 
-  /// 未消費の復元チケット（休眠エージェント）を保持しているか。
+  /// 未消費の復元チケット（休眠エージェント）を保持しているか。ジョブの実行が使っている会話は、起きていても数えないので、含まない。
   var isDormantAgent: Bool {
     switch body {
     case .terminal(let b): b.isDormant
-    case .harness(let b): !activated && b.isDormant
+    case .harness(let b): !activated && b.isDormant && !b.isUsedByJobRun()
     }
   }
 

@@ -123,6 +123,7 @@ extension WindowController {
     body.cancelFreshConnect(refreshedBy: inspection)
   }
 
+  /// ジョブの実行が使っている会話は、つながずに待つ。
   @MainActor
   func startHarnessResumeIfNeeded(
     saved: HarnessSavedConversation,
@@ -130,6 +131,10 @@ extension WindowController {
     tab: WorkspaceTab?,
     workspace: Workspace?
   ) {
+    if isUsedByJobRun(body.conversationId) {
+      body.awaitJob(saved)
+      return
+    }
     startHarnessConnect(
       mode: .resume(saved: saved, customConnector: harnessResumeConnector),
       body: body, tab: tab, workspace: workspace)
@@ -148,7 +153,7 @@ extension WindowController {
       startHarnessResumeIfNeeded(saved: saved, body: body, tab: tab, workspace: workspace)
     case .failed:
       loadAndBindConversation(body: body, tab: tab, workspace: workspace)
-    case .fresh(_, _, .none), .dormant, .live, .unavailable:
+    case .fresh(_, _, .none), .dormant, .awaitingJob, .live, .unavailable:
       break
     }
   }

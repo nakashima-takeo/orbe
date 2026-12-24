@@ -7,7 +7,7 @@ extension HarnessTabBody {
     switch binding {
     case .fresh(_, _, let failure), .saved(_, let failure):
       failure
-    case .dormant, .live, .failed, .unavailable:
+    case .dormant, .awaitingJob, .live, .failed, .unavailable:
       nil
     }
   }

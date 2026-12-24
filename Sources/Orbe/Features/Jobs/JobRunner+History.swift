@@ -19,6 +19,33 @@ extension JobRunner {
     return try store.detail(of: run)
   }
 
+  /// 実行かステップの会話。利用者が見たいはずの順に並ぶ。
+  /// 長く待っている確認待ち、失敗したステップ、最後に終わったもの、動作中のものの順。
+  func conversationsToOpen(of run: UUID, step: String? = nil) throws -> [StepConversation] {
+    try requireReady()
+    let all = try store.conversations(of: run, step: step)
+    let waits = conversations.compactMap { running in
+      running.wait.map { (step: running.address, since: $0.since) }
+    }.sorted { $0.since < $1.since }
+    let waiting = waits.compactMap { wait in all.first { $0.step == wait.step } }
+    let others = all.filter { !waiting.contains($0) }
+    return waiting + others.filter(\.hasFailed) + others.filter { !$0.hasFailed }
+  }
+
+  /// 終わっていない実行のステップが、動かしている会話か使い終えた会話か。操作できるようになるまでは分からないので、
+  /// ジョブの会話をすべて使っているとみなす。
+  func isUsing(_ conversation: UUID) -> Bool {
+    switch phase {
+    case .preparing: harness.isJobConversation(conversation)
+    case .ready:
+      conversations.contains { $0.id == conversation }
+        || runs.runs.contains { run in
+          run.steps.values.contains { $0.state.result?.conversation == conversation }
+        }
+    case .unavailable: false
+    }
+  }
+
   /// 始められずに待っている理由。実行の ID で引く。
   func waits() throws -> [UUID: [JobWait]] {
     let capacities = Dictionary(

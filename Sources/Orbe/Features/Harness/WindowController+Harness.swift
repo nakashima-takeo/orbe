@@ -145,6 +145,9 @@ extension WindowController {
       }
     )
     weakTab = tab
+    tab.harnessBody?.isUsedByJobRun = { [weak self] in
+      self?.isUsedByJobRun(conversationId) == true
+    }
     return wire(tab)
   }
 
@@ -155,46 +158,6 @@ extension WindowController {
     workspace: Workspace?
   ) {
     loadAndBindConversation(body: body, tab: tab, workspace: workspace)
-  }
-
-  @MainActor
-  func loadAndBindConversation(
-    body: HarnessTabBody,
-    tab: WorkspaceTab?,
-    workspace: Workspace?
-  ) {
-    guard !body.isClosed, !isTerminatingHarness else { return }
-    let id = body.conversationId.uuidString
-    do {
-      let saved = try harnessConversationStore.loadConversation(id: id)
-      // 以後はメモリの一覧が正。再接続や読み直しで上書きしない。
-      if body.isDormant {
-        body.stash.load(try harnessConversationStore.loadStash(conversationId: id))
-      }
-      body.applySavedConversation(saved)
-      startHarnessResumeIfNeeded(saved: saved, body: body, tab: tab, workspace: workspace)
-    } catch HarnessStoreError.conversationNotFound {
-      bindEmptyConversation(body: body, tab: tab, workspace: workspace)
-    } catch HarnessStoreError.corruptConversation {
-      body.binding = .unavailable(.corruptConversation)
-    } catch HarnessStoreError.databaseUnavailable(let reason) {
-      body.binding = .unavailable(.databaseUnavailable(reason))
-    } catch {
-      body.binding = .unavailable(.loadFailed(error.localizedDescription))
-    }
-  }
-
-  /// DB 未保存の空会話の復元。0 ターン目ドラフトで待つ。
-  @MainActor
-  private func bindEmptyConversation(
-    body: HarnessTabBody,
-    tab: WorkspaceTab?,
-    workspace: Workspace?
-  ) {
-    let resolvedWorkspace =
-      workspace ?? tab.flatMap { t in store.workspaceIndex(of: t).map { workspaces[$0] } }
-    let (draft, inspection) = makeInitialDraft(for: resolvedWorkspace)
-    body.applyFreshDraft(draft, environment: inspection.environment)
   }
 
   /// DB 正本の `cwd` と `workspaces.json` キャッシュの乖離を連・保存へ収束させる。

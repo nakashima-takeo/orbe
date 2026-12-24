@@ -161,6 +161,8 @@ enum HarnessConnectFailure: Equatable, Sendable {
 enum HarnessTabBinding {
   case dormant
   case saved(HarnessSavedConversation, failure: HarnessConnectFailure? = nil)
+  /// ジョブの実行が使っている会話。実行が終わるまで、タブからはつながない。
+  case awaitingJob(HarnessSavedConversation)
   /// 未保存の新規会話。0 ターン目ドラフトの構成・環境と、初回接続の失敗を持つ。
   case fresh(
     draft: HarnessDraftConfig = HarnessDraftConfig(),

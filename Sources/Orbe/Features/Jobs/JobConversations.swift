@@ -34,6 +34,8 @@ final class JobConversations {
   }
 
   private let runtime: HarnessRuntime
+  /// 会話を動かすハブを、開いたか、止め始めた。止め始めたときは、会話を保存した後に呼ぶ。
+  var onHubChange: ((_ conversation: UUID) -> Void)?
 
   init(_ runtime: HarnessRuntime) { self.runtime = runtime }
 
@@ -56,14 +58,33 @@ final class JobConversations {
     return Opening(message: message, request: request, start: (target, role), context: context)
   }
 
+  /// 続ける会話をタブがつないでいれば、切り離す。AI が動いていれば、利用者の作業を止めないように、誤りにする。
+  func takeFromTab(_ id: UUID) async throws(Unavailable) {
+    guard runtime.hubRegistry.activeHub(for: id.uuidString)?.hasActiveOrWaitingWork != true else {
+      throw Unavailable(reason: "continueFrom: the conversation is in use in a tab")
+    }
+    await close(id)
+  }
+
   /// 会話を開き、指示文を受け取れるようになるまで待つ。
   func open(
     _ opening: Opening, as id: UUID, recorder: HarnessProcessRecorder
   ) async throws -> HarnessHub {
+    let hub =
+      if let (target, role) = opening.start {
+        try await openNew(id, opening, target, role, recorder: recorder)
+      } else {
+        try await resume(id, opening, recorder: recorder)
+      }
+    onHubChange?(id)
+    return hub
+  }
+
+  private func openNew(
+    _ id: UUID, _ opening: Opening, _ target: HarnessAgentLaunchTarget,
+    _ role: HarnessRoleDefinition?, recorder: HarnessProcessRecorder
+  ) async throws -> HarnessHub {
     let request = opening.request
-    guard let (target, role) = opening.start else {
-      return try await resume(id, opening, recorder: recorder)
-    }
     return try await runtime.hubRegistry.openNew(
       HarnessHubOptions(
         conversationId: id.uuidString, cwd: request.folder, workspaceId: request.workspace,
@@ -99,14 +120,25 @@ final class JobConversations {
       registry.isHeldByJob(conversationId: id.uuidString)
         || !registry.openConversationIds.contains(id.uuidString)
     else { return }
-    await registry.shutdown(conversationId: id.uuidString)
+    await close(id)
     await runtime.hookRunner.waitForHooks(ofConversation: id.uuidString)
+  }
+
+  /// 会話のプロセスが、すべて終わるまで待つ。
+  private func close(_ id: UUID) async {
+    let registry = runtime.hubRegistry
+    registry.activeHub(for: id.uuidString)?.emitSessionEndIfNeeded(reason: .closed)
+    let stopping = registry.beginShutdown(conversationId: id.uuidString)
+    onHubChange?(id)
+    await stopping?.value
   }
 
   /// 会話 DB に残っている、ジョブの会話。
   func savedConversations() throws -> [HarnessConversationStore.JobConversation] {
     try runtime.conversationStore.jobConversations()
   }
+
+  func isJobConversation(_ id: UUID) -> Bool { runtime.conversationStore.isJobConversation(id) }
 
   /// 動いている会話と、タブで開いている会話は残す。どの会話がタブにあるか分からなければ、1 件も消さない。
   func delete(_ conversations: [UUID]) throws {

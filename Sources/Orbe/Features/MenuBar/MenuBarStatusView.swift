@@ -6,7 +6,8 @@ import SwiftUI
 /// 静止画とテストで確かめられる。
 ///
 /// ① 要対応 0・閉じ切り: 減光した ◐ だけ（地なし・数字なし・水平余白も持たない）。
-/// ② `store.transient` が生きている間: 状態グリフ 11＋WS 名（上限で省略）＋文言（残り予算まで）を
+/// ② `store.transient` が生きている間: タブなら状態グリフ 11＋WS 名（上限で省略）＋文言（残り予算まで）、
+///    ジョブの知らせならジョブの印 12＋ジョブ名（残り予算まで）＋状態の語を、
 ///    **1 つの箱**として滲み出し、件数は仕舞われる。祝いは艶の走査 1 本が担う。
 /// ③ 閉じ切りで要対応あり: ◐＋件数（waiting+done のみ）。地 surfaceInk 16%。
 /// ④ ドロップダウン表示中はピル地を accent 35% に。
@@ -27,6 +28,9 @@ struct MenuBarStatusView: View {
 
   /// ②ピルの WS 名スロット上限。超えた分は省略し、余った分は文言が吸う。
   private static let transientWorkspaceCap: CGFloat = 120
+
+  /// ②ピルの、ジョブの状態の語のスロット上限。どの言語のどの語も収まり、残りをジョブ名が吸う。
+  private static let transientJobStatusCap: CGFloat = 56
 
   /// 件数スロット上限（原典の数字スロット `max-width: 22px`）。上限を宣言することで、
   /// 前にある文言スロットに対して自分の取り分を予算の中に残す。
@@ -103,8 +107,8 @@ struct MenuBarStatusView: View {
   var body: some View {
     PillRow(spacing: Theme.Space.note, budget: Self.pillBudget) {
       brandGlyph.pillSlot(gap: 0, fold: 1)
-      if let row = store.transient?.row {
-        transientGroup(row).pillSlot(gap: Theme.Space.note, fold: textFold)
+      if let content = store.transient?.content {
+        transientGroup(content).pillSlot(gap: Theme.Space.note, fold: textFold)
       }
       if slotCount > 0 {
         Text("\(slotCount)")
@@ -123,23 +127,39 @@ struct MenuBarStatusView: View {
     .padding(.horizontal, Theme.Space.hair)
   }
 
-  /// ②の中身（状態グリフ・WS 名・文言）。**これで 1 つのスロット**——原典は 3 つを 1 枚の
+  /// ②の中身。**これで 1 つのスロット**——原典は 3 つを 1 枚の
   /// `max-width` の箱に入れて畳むので、滲み出しは左から途切れず一続きに現れ、収縮では右から
   /// 一続きに消える。3 つを個別に畳むと、同じ瞬間に WS 名も文言も字の途中で切れた断片が並ぶ。
-  /// 内側の予算配分（WS 名は上限までハグ・文言が残りを吸う）はここが担う。
-  private func transientGroup(_ row: AttentionRow) -> some View {
+  /// 内側の予算配分（タブなら文言、ジョブならジョブ名が残りを吸う）はここが担う。
+  private func transientGroup(_ content: AttentionStore.TransientContent) -> some View {
     PillRow(spacing: Theme.Space.note, budget: Self.textBudget) {
-      if let kind = AgentStateIcon.kind(state: row.state) {
-        StatusGlyphView(kind: kind, size: 11, symbol: iconResolver.symbol(for: kind))
-          .environment(\.colorScheme, .dark)
+      switch content {
+      case .tab(let row): tabSlots(row)
+      case .job(let notice, let status): jobSlots(notice, status)
       }
-      textSlot(row.workspaceName, color: Color.theme.textPrimary)
-        .pillSlotCap(Self.transientWorkspaceCap)
-      // 上限を宣言せず残り予算を吸う。インクは WS 名より一段沈めて「名前 → 中身」の順を作る
-      // （より暗い副次インク #a49bb4 は②の地に対し 4.3:1 で、design-system §3 の本文 4.5:1 を
-      // 満たさない。`textSecondary` は #b8afc4＝5.4:1 で、条件を満たすうちの最も近い階調）。
-      textSlot(row.message ?? row.tabTitle, color: Color.theme.textSecondary)
     }
+  }
+
+  @ViewBuilder private func tabSlots(_ row: AttentionRow) -> some View {
+    if let kind = AgentStateIcon.kind(state: row.state) {
+      StatusGlyphView(kind: kind, size: 11, symbol: iconResolver.symbol(for: kind))
+        .environment(\.colorScheme, .dark)
+    }
+    textSlot(row.workspaceName, color: Color.theme.textPrimary)
+      .pillSlotCap(Self.transientWorkspaceCap)
+    // 上限を宣言せず残り予算を吸う。インクは WS 名より一段沈めて「名前 → 中身」の順を作る
+    // （より暗い副次インク #a49bb4 は②の地に対し 4.3:1 で、design-system §3 の本文 4.5:1 を
+    // 満たさない。`textSecondary` は #b8afc4＝5.4:1 で、条件を満たすうちの最も近い階調）。
+    textSlot(row.message ?? row.tabTitle, color: Color.theme.textSecondary)
+  }
+
+  /// エージェントの知らせと見分けられるように、状態グリフではなくジョブの印を置く。
+  @ViewBuilder private func jobSlots(_ notice: JobNotice, _ status: String) -> some View {
+    MarkGlyph(kind: .job, width: 12, color: notice.event.color)
+      .environment(\.colorScheme, .dark)
+    textSlot(notice.name, color: Color.theme.textPrimary)
+    textSlot(status, color: Color.theme.textSecondary)
+      .pillSlotCap(Self.transientJobStatusCap)
   }
 
   /// ◐。①③④は前景モノクロ（.primary＝メニューバー外観追従）で、他の常駐アイコンと同じ
@@ -216,6 +236,16 @@ struct MenuBarStatusView: View {
     .clipShape(Self.pillShape)
     .environment(\.colorScheme, .dark)
     .allowsHitTesting(false)
+  }
+}
+
+extension JobNotice.Event {
+  fileprivate var color: Color {
+    switch self {
+    case .waitingInput: Color.theme.stateWaiting
+    case .failed: Color.theme.danger
+    case .succeeded: Color.theme.stateDone
+    }
   }
 }
 

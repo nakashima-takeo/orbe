@@ -7,7 +7,8 @@ import SwiftUI
 ///
 /// 4 態: ①要対応 0＝減光 ◐ ②状態変化の瞬間（`store.transient` が生きている間）＝滲み出しピル
 /// ③収縮後＝◐＋件数（waiting+done のみ） ④クリック＝ドロップダウン（`MenuBarDropdown`）。
-/// ②の間のクリックだけは前面化してそのタブへ直行する。main スレッド規律（AppKit・AttentionStore と同じ）で、
+/// ②の間のクリックだけは前面化して、知らせているタブかジョブの会話へ直行する。
+/// main スレッド規律（AppKit・AttentionStore と同じ）で、
 /// monitor / timer / target-action はすべて main で届く。
 ///
 /// ②の開閉は `MenuBarArrivalDriver` が位相として持ち、controller が tween 中だけ 1/60s の
@@ -117,14 +118,17 @@ final class MenuBarController: NSObject {
   // MARK: - クリック分岐
 
   @objc private func statusItemClicked() {
-    // ②の間のクリック＝前面化してそのタブへ直行。ドロップダウンは開かない。
+    // ②の間のクリック＝前面化して、知らせているタブかジョブの会話へ直行。ドロップダウンは開かない。
     // 閉じ方は滞留満了と同じ収縮で、尺だけが速い（②を落とすのは閉じ切った `advance`）。
     // 取り下げ済み（閉じかけ）のピルは②としてもう生きていないので、通常のクリックへ落とす。
     if let transient = store.transient, !transient.retracted {
       driver.dismissed(at: Date())
       advance()
       windowController.window.bringToFront()
-      windowController.focusAttentionRow(transient.row)
+      switch transient.content {
+      case .tab(let row): windowController.focusAttentionRow(row)
+      case .job(let notice, _): windowController.openConversation(of: notice)
+      }
       closeDropdown()
       return
     }

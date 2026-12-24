@@ -15,11 +15,18 @@ import Observation
   /// working の減光集約 1 行の素材（件数と WS 名。0 件は nil）。書式は描画側が L10n で組む。
   var workingSummary: (count: Int, names: [String])? { AttentionSnapshot.workingSummary(rows) }
 
-  /// メニューバー②（見ていないタブの状態変化の滲み出し）の一過性イベント。
+  /// メニューバー②の中身と宛先。
+  enum TransientContent {
+    case tab(AttentionRow)
+    /// `status` は、知らせる状態を表す短い語。
+    case job(JobNotice, status: String)
+  }
+
+  /// メニューバー②（見ていないタブの状態変化と、ジョブの知らせの滲み出し）の一過性イベント。
   /// 立てるのは窓の通知の流し口（`WindowController.deliver`）だけ。
   /// 期限管理（ホバー延長・収縮）は MenuBarController が担う。
   struct Transient {
-    let row: AttentionRow
+    let content: TransientContent
     /// 到来時刻。ホバー延長では変わらない——MenuBarController が「新しい到来か」を見分ける印
     /// （同じ tabId の積み替えも新しい到来なので `tabId` の比較では見分けられない）。
     let arrivedAt: Date
@@ -32,6 +39,14 @@ import Observation
     /// 投影元が消えて取り下げが決まった。ここから閉じるだけで、②としてはもう生きていない
     /// （中身は収縮を描き切るために残す——落とすのは閉じ切った `MenuBarController`）。
     var retracted = false
+
+    var row: AttentionRow? {
+      if case .tab(let row) = content { row } else { nil }
+    }
+
+    var jobNotice: JobNotice? {
+      if case .job(let notice, _) = content { notice } else { nil }
+    }
   }
   var transient: Transient?
 
@@ -39,14 +54,14 @@ import Observation
   /// 実効設定（`menubar-notification-duration`）から解決して渡し、その到来が終わるまで動かない。
   /// store が既定を持たないのは、発信元を知らない store が設定の既定と別口の既定を作らないため。
   /// ホバー延長は MenuBarController が `expiresAt` を伸ばす。
-  func noteTransient(_ row: AttentionRow, dwell: TimeInterval, now: Date = Date()) {
+  func noteTransient(_ content: TransientContent, dwell: TimeInterval, now: Date = Date()) {
     transient = Transient(
-      row: row, arrivedAt: now, arrivedCount: count,
+      content: content, arrivedAt: now, arrivedCount: count,
       expiresAt: now.addingTimeInterval(dwell))
   }
 
   /// 行 snapshot を差し替え、②が指す行が一覧（`listRows`）に**同じ状態で**居なければ取り下げる。
-  /// ②は一覧の投影なので、投影元が消えた（`idle` へ落ちた・`clear` された・閉じられた）／別の
+  /// タブの②は一覧の投影なので、投影元が消えた（`idle` へ落ちた・`clear` された・閉じられた）／別の
   /// 状態になった（`working` へ戻った）ピルは残さない。行が残っている間の中身は更新しない
   /// （差し替えは report 経路が新しい行で立て直す）。
   ///
@@ -57,10 +72,13 @@ import Observation
   /// まだ行に反映されていない変化を先に立てられる。
   func apply(rows newRows: [AttentionRow]) {
     rows = newRows
-    guard let transient, !transient.retracted else { return }
-    let projected = listRows.contains {
-      $0.tabId == transient.row.tabId && $0.state == transient.row.state
-    }
+    guard let transient, !transient.retracted, let row = transient.row else { return }
+    let projected = listRows.contains { $0.tabId == row.tabId && $0.state == row.state }
     if !projected { self.transient?.retracted = true }
+  }
+
+  /// ジョブの確認待ちが解けたので、それを知らせている②を取り下げる。
+  func waitEnded(_ wait: ConversationWait) {
+    if transient?.jobNotice?.wait == wait { transient?.retracted = true }
   }
 }

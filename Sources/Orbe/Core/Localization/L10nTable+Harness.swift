@@ -123,6 +123,10 @@ extension L10n {
       "未接続（過去ログ閲覧中）",
       "Disconnected (viewing saved history)"
     ),
+    .harnessBannerAwaitingJob: (
+      "ジョブの実行中です。実行が終わると、この会話を続けられます。",
+      "A job is running. You can continue this conversation when the run ends."
+    ),
     .harnessBannerAdapterMissingAll: (
       "ACP アダプタ未導入（過去ログ閲覧中）",
       "No ACP adapter installed (viewing saved history)"

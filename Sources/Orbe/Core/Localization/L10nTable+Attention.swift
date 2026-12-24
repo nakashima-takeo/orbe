@@ -16,6 +16,10 @@ extension L10n {
       "背面からの ⌘⌘ はアクセシビリティ許可で使えます — クリックで設定へ",
       "⌘⌘ from the background needs Accessibility permission — click to open settings"
     ),
+    // ジョブを知らせるピルの、状態の語。
+    .menubarJobWaiting: ("確認待ち", "Waiting"),
+    .menubarJobFailed: ("失敗", "Failed"),
+    .menubarJobDone: ("完了", "Done"),
     .settingsGlobalCmdTapLabel: ("グローバル ⌘⌘（メニューバー）", "Global ⌘⌘ (menu bar)"),
     .settingsGlobalCmdTapGranted: ("有効", "Enabled"),
     .settingsGlobalCmdTapDenied: (

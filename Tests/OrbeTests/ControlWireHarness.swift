@@ -144,8 +144,9 @@ final class ControlWire {
 
   /// バイト列をそのまま送る（不正 JSON・不正 UTF-8・行の分割送信用）。改行は付けない。
   func sendRaw(_ bytes: Data, file: StaticString = #filePath, line: UInt = #line) {
-    let deadline = Date().addingTimeInterval(Self.deadlineSeconds)
     var sent = 0
+    // 最後に送れてから、空くのを待った時間。混んでいてこのプロセスが動けなかった時間は数えない。
+    var waited: TimeInterval = 0
     while sent < bytes.count {
       let n = bytes.withUnsafeBytes { raw -> Int in
         let base = raw.bindMemory(to: UInt8.self).baseAddress!
@@ -153,19 +154,19 @@ final class ControlWire {
       }
       if n > 0 {
         sent += n
+        waited = 0
         continue
       }
       if n < 0 && errno == EINTR { continue }
       if n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) {
-        let remaining = deadline.timeIntervalSinceNow
-        guard remaining > 0 else {
+        guard waited < Self.deadlineSeconds else {
           XCTFail("送信バッファが空かない（サーバが読み進めていない）", file: file, line: line)
           return
         }
         // 書き込み可能になった瞬間に再開する。runloop を一定刻みで回す形にすると、socket の
-        // 送信バッファ（8 KiB）を空けるたびに刻みぶん止まり、1 MiB の送出だけで締切の大半を食う。
+        // 送信バッファ（8 KiB）を空けるたびに刻みぶん止まり、大きな送信ほど遅くなる。
         var pfd = pollfd(fd: clientFD, events: Int16(POLLOUT), revents: 0)
-        _ = poll(&pfd, 1, Int32(min(remaining, Self.stepSeconds) * 1000))
+        if poll(&pfd, 1, Int32(Self.stepSeconds * 1000)) == 0 { waited += Self.stepSeconds }
         continue
       }
       // EPIPE 等。上限超過で切られたケース（overflow）はこれが正常な帰結なので黙って抜ける。

@@ -1316,6 +1316,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case menubarClickToTab
   case menubarOpenOrbe
   case menubarPermissionHint
+  case menubarJobWaiting
+  case menubarJobFailed
+  case menubarJobDone
   case settingsGlobalCmdTapLabel
   case settingsGlobalCmdTapGranted
   case settingsGlobalCmdTapDenied
@@ -1425,6 +1428,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessActionOpenSession
   case harnessBannerResuming
   case harnessBannerSavedDisconnected
+  case harnessBannerAwaitingJob
   case harnessBannerAdapterMissingAll
   case harnessBannerAdapterMissingKind
   case harnessBannerResumeFailed
@@ -1711,6 +1715,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessBannerRecoverySoon
   case harnessBannerRecoveryOthers
   case harnessBannerExhaustedStop
+  case harnessBannerPinnedStop
   case harnessBannerExhaustedStopDismissHelp
   case harnessActionStopConversation
   case harnessActionOpenNamedSession

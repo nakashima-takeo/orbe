@@ -53,9 +53,13 @@ enum JobRunControlJSON {
     fields["payload"] = run.payload?.controlValue
     fields["cancelRequested"] = run.cancelRequested
     switch run.content {
-    case .success(let run):
-      fields["steps"] = run.definition.steps.compactMap { step in
-        run.steps[step.id].map { self.step(step.id, $0, quotaWait: quotaWaits[step.id]) }
+    case .success(let content):
+      fields["steps"] = content.definition.steps.compactMap { step in
+        content.steps[step.id].map {
+          self.step(
+            step.id, $0, quotaWait: quotaWaits[step.id],
+            openConversation: run.openConversations[step.id])
+        }
       }
     case .failure(let error): fields["error"] = error.reason
     }
@@ -63,7 +67,7 @@ enum JobRunControlJSON {
   }
 
   private static func step(
-    _ id: String, _ step: StepRun, quotaWait: String?
+    _ id: String, _ step: StepRun, quotaWait: String?, openConversation: UUID?
   ) -> [String: Any] {
     var fields: [String: Any] = [
       "stepId": id, "status": step.status.rawValue, "forced": step.isForced,
@@ -72,6 +76,7 @@ enum JobRunControlJSON {
     fields["reason"] = step.reason ?? quotaWait
     fields["exitCode"] = step.state.result?.exitCode
     fields["calledRunId"] = step.calledRun?.uuidString
+    fields["conversationId"] = (step.state.result?.conversation ?? openConversation)?.uuidString
     return fields
   }
 
@@ -84,6 +89,7 @@ enum JobRunControlJSON {
     fields["succeeded"] = attempt.succeeded
     fields["reason"] = attempt.reason
     fields["exitCode"] = attempt.exitCode
+    fields["conversationId"] = attempt.conversation?.uuidString
     fields["stdout"] = attempt.output.map(output)
     fields["stderr"] = attempt.errorOutput.map(output)
     fields["json"] = attempt.json?.controlValue

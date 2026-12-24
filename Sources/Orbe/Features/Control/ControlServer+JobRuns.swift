@@ -148,6 +148,24 @@ extension ControlServer {
     }
   }
 
+  func openJobConversation(id: Any?, params p: ControlParams, conn: Connection) {
+    let run: UUID
+    let step: String?
+    do throws(ControlError) {
+      run = try p.runId()
+      step = try p.optionalString("stepId")
+    } catch {
+      return conn.respond(id: id, result: .failure(error))
+    }
+    withJobs(id: id, conn: conn, missing: "run") { jobs in
+      guard let target = self.target else {
+        throw ControlError(code: -32000, message: "no window")
+      }
+      return try target.controlOpenConversation(try jobs.conversationsToOpen(of: run, step: step))
+        .get()
+    }
+  }
+
   @MainActor
   static func operateJobStep(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let action = try p.string("action")

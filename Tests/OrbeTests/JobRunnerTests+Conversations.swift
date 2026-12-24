@@ -223,6 +223,36 @@ extension JobRunnerTests {
     XCTAssertEqual(try ended(start("step")).status, .succeeded)
   }
 
+  /// 終わりが決まった実行を待つと、会話が止まり切ってから、終わりの状態で返る。
+  /// もう答えられない確認待ちの知らせは、終わりが決まった時点で取り下げ、知らせ直さない。
+  func testAWaitDoesNotReturnTheConfirmationThatIsBeingStopped() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner(isTimed: true)
+    try register(
+      "job", steps: [Self.agent("a", "!permission deploy", ["interactionTimeoutSeconds": 30])])
+    let ends: [(JobRunStatus, (UUID) throws -> Void)] = [
+      (.cancelled, { try self.runner.cancel($0) }),
+      (.failed, { _ in try self.pass(30, "確認待ちの上限") }),
+    ]
+    for (status, end) in ends {
+      var endedWaits: [ConversationWait] = []
+      runner.onWaitEnded = { endedWaits.append($0) }
+      let id = try start("job")
+      awaitStatus(.waitingInput, id)
+      let wait = try XCTUnwrap(runner.longestWaitNotice?.wait)
+
+      try end(id)
+      awaitStatus(.running, id)
+      XCTAssertEqual(endedWaits, [wait])
+      XCTAssertNil(runner.longestWaitNotice)
+      var returned: JobRunStatus?
+      try runner.wait(for: id, seconds: 3600) { _ in returned = try? self.stored(id).status }
+
+      XCTAssertEqual(try ended(id).status, status)
+      XCTAssertEqual(returned, status)
+    }
+  }
+
   /// 利用者が AI を止めても、結果が無いので失敗にせず、次の入力を待つ。
   func testAnInterruptedAgentWaitsForTheNextInput() throws {
     try Support.stageBundledOrbeMcp()

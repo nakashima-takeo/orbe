@@ -60,6 +60,8 @@ extension JobRunnerTests {
     awaitStatus(.waitingInput, id)
     clock.advance(by: 1000)
     XCTAssertTrue(holds(for: 0.3) { runner.runs[id]?.steps["c"]?.status == .running })
+    XCTAssertEqual(
+      try runner.conversationsToOpen(of: id).first?.step.step, "b", "同じ会話を使った a ではない")
 
     let hub = try conversation()
     try hub.answer(

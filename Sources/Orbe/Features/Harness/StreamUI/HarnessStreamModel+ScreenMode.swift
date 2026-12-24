@@ -14,6 +14,11 @@ extension HarnessStreamModel {
       return .stream(banner: banner)
     case .saved(_, let failure):
       return .stream(banner: savedBanner(isConnecting: body.isConnecting, failure: failure))
+    case .awaitingJob:
+      return .stream(
+        banner: HarnessStreamBanner(
+          tone: .neutral, isConnecting: true, message: .key(.harnessBannerAwaitingJob),
+          primaryAction: nil, secondaryActions: []))
     case .live:
       return .stream(banner: nil)
     case .failed(let reason, let snapshot):

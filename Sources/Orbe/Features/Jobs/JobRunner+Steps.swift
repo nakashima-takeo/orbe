@@ -243,8 +243,7 @@ extension JobRunner {
       guard let stored = try store.run(id) else { throw JobStoreError.notFound }
       return try stored.run.get()
     }
-    let nest = sequence(first: run) { run in run.caller.flatMap { self.runs[$0.run] } }
-    guard nest.reduce(0, { count, _ in count + 1 }) <= JobGraph.longestNest else {
+    guard runs.callers(of: run).count < JobGraph.longestNest else {
       throw JobOperationError(reason: "subjobs nest more than \(JobGraph.longestNest) levels")
     }
     guard let stored = try store.job(JobKey(workspace: run.workspace, id: job)) else {

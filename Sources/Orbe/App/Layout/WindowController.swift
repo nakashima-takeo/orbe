@@ -48,6 +48,14 @@ final class WindowController: NSObject, NSWindowDelegate {
   var whenJobsReady: (@escaping () -> Void) -> Void = { $0() }
   // workspace を画面から削除する前に、失ってよいかを確認するジョブの数。`whenJobsReady` を待ってから呼ぶ。
   var jobsToConfirm: ((UUID) -> HarnessCloseGate.WorkspaceJobs)?
+  // ジョブの実行の会話。開く順に並ぶ。
+  var jobConversations: ((_ run: UUID) throws -> [StepConversation])?
+  // 終わっていないジョブの実行が使っている会話か。ジョブにつなぐまでは、ジョブの会話をすべて使っているとみなす。
+  lazy var isUsedByJobRun: (_ conversation: UUID) -> Bool = { [harnessRuntime] conversation in
+    MainActor.assumeIsolated { harnessRuntime.conversationStore.isJobConversation(conversation) }
+  }
+  // ジョブの確認待ちの知らせのうち、いちばん長く待っているもの。
+  var longestJobWait: (() -> JobNotice?)?
   // 保存系（WindowController+Persistence）が別ファイルから触るため internal。
   let saveDelay = MainActor.assumeIsolated { EditorDelay() }
   // 設定パレットのドメインA連続変更（font-size ←→ 長押し等）の reloadConfig 畳み込み（WindowController+Palette）。

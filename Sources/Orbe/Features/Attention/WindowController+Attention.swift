@@ -66,20 +66,30 @@ extension WindowController {
   /// 到来が終わるまで動かない——設定を変えても今出ているピルには効かず、次の到来から効く。
   func deliver(_ notification: ChromeNotification) {
     playNotificationSound(notification)
+    showTransient(notification)
+  }
+
+  /// 知らせ 1 件を、音を鳴らさずにメニューバー②へ流す。
+  func showTransient(_ notification: ChromeNotification) {
     attentionStore.noteTransient(
-      notification.row,
+      notification.content,
       dwell: TimeInterval(notification.settings[SettingKeys.menuBarNotificationDuration]))
   }
 
   /// 知らせ 1 件の文脈。メニューバー②と通知音は、この 1 つを投影する面。
   struct ChromeNotification {
-    let row: AttentionRow
-    /// 発信元のタブが属する workspace の実効設定。workspace 上書き（「この workspace で起きた
+    let content: AttentionStore.TransientContent
+    /// 発信元のタブかジョブが属する workspace の実効設定。workspace 上書き（「この workspace で起きた
     /// 変化の通知はこう」）が意味を持つのはこの読み方だけ——見ている workspace の値ではない。
     let settings: EffectiveSettings
 
     /// 鳴らす音。
-    var soundEvent: AgentSoundEvent? { AgentSoundEvent(rawValue: row.state) }
+    var soundEvent: AgentSoundEvent? {
+      switch content {
+      case .tab(let row): AgentSoundEvent(rawValue: row.state)
+      case .job(let notice, _): notice.wait == nil ? .done : .waiting
+      }
+    }
   }
 
   /// 状態変化 1 件を通知として成立させる（成立しなければ nil＝どの面も何もしない）。
@@ -105,6 +115,6 @@ extension WindowController {
       inquirySessionId: status.inquirySessionId,
       inquiryCount: status.inquiryCount)
     return ChromeNotification(
-      row: row, settings: settingsStore.effective(override: ws.settingsOverride))
+      content: .tab(row), settings: settingsStore.effective(override: ws.settingsOverride))
   }
 }

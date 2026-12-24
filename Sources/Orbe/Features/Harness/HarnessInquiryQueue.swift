@@ -40,6 +40,14 @@ struct HarnessInquiry: Equatable, Sendable {
   let id: String
   let sessionId: String
   let kind: HarnessInquiryKind
+  let draft: HarnessInquiryDraft
+
+  @MainActor init(id: String, sessionId: String, kind: HarnessInquiryKind) {
+    self.id = id
+    self.sessionId = sessionId
+    self.kind = kind
+    draft = HarnessInquiryDraft(kind)
+  }
 
   var isPermission: Bool {
     if case .permission = kind { return true }

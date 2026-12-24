@@ -57,7 +57,7 @@ extension HarnessStreamModel {
     switch body.binding {
     case .live(let hub):
       return hub.approvalPolicy
-    case .saved(let saved, _):
+    case .saved(let saved, _), .awaitingJob(let saved):
       return saved.approvalPolicy
     case .failed:
       return body.lastFatalSnapshot?.approvalPolicy ?? .auto
