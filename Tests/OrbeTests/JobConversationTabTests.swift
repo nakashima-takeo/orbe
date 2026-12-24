@@ -61,6 +61,7 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertEqual(wc.current.tabs.count, others.count + 1, "同じ会話のタブは 1 枚")
     XCTAssertTrue(wc.visibleTab === tab)
     XCTAssertEqual(tab.agentState, "waiting", "タブ自身の印は出す")
+    wc.flushChrome()
     XCTAssertEqual(wc.attentionStore.rows, [])
     XCTAssertEqual(AgentRollup.grandTotal(of: wc.workspaces), [:])
     let (dock, inquiry) = try inquiryDock(of: tab)
