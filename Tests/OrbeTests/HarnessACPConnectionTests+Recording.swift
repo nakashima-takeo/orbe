@@ -16,8 +16,7 @@ extension HarnessACPConnectionTests {
         HarnessTestSupport.makeOptions(
           arguments: ["--dump-env", environment],
           processRecorder: HarnessProcessRecorder(environment: ["MARK": "run"]) { group in
-            usleep(300_000)
-            ranBeforeRecording.set(hasRun())
+            ranBeforeRecording.set(!holds(for: 0.3) { !hasRun() })
             recorded.mutate { $0.append(group) }
           }),
         events: HarnessTestSupport.makeEvents())
