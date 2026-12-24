@@ -94,7 +94,8 @@ extension ControlServer {
   private static func detail(of run: UUID, in jobs: JobRunner) throws -> [String: Any] {
     let detail = try jobs.detail(of: run)
     return [
-      "run": JobRunControlJSON.detail(detail, waits: try jobs.waits()[run] ?? []),
+      "run": JobRunControlJSON.detail(
+        detail, waits: try jobs.waits()[run] ?? [], quotaWaits: jobs.quotaWaits(of: run)),
       "waitingRuns": jobs.runs.waitingRuns(in: .job(detail.summary.job)).count,
     ]
   }

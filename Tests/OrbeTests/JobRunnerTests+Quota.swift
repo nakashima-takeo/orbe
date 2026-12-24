@@ -57,9 +57,11 @@ extension JobRunnerTests {
     let hub = try conversation()
     pumpMain(until: { hub.rootSession.recoveryWait != nil }, timeout: 20, "枠の回復を待たない")
     XCTAssertEqual(runner.runs[id]?.status, .running)
+    XCTAssertEqual(runner.quotaWaits(of: id), ["a": "waiting for quota to recover"])
 
     setQuota(.codex, usedPercent: 10)
     XCTAssertEqual(try ended(id).result("a")?.output, "回復後")
+    XCTAssertEqual(runner.quotaWaits(of: id), [:])
   }
 
   /// 途中で枠が尽きると、次の候補が続ける。CLI を指定したステップと、その会話を続けるステップは、別の CLI へ移らずに失敗する。
