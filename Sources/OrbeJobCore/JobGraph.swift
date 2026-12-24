@@ -101,13 +101,13 @@ public struct JobGraph: Sendable {
   /// `key` の定義で、登録は妨げないが、書き誤りかもしれないもの。
   public func warnings(of key: JobKey) -> [JobDefinitionIssue] {
     guard let job = jobs[key] else { return [] }
-    let resources = job.resourceUses.flatMap { use in
+    let unregistered = job.resourceUses.flatMap { use in
       use.resources.subtracting(resources).sorted().map {
         JobDefinitionIssue(
           place: use.place, reason: "resource \"\($0)\" is not registered; its capacity is 1")
       }
     }
-    return resources + job.missedChanges
+    return unregistered + job.missedChanges
   }
 
   /// `key` のジョブを呼び出しているか、その完了をきっかけにしているジョブ。
