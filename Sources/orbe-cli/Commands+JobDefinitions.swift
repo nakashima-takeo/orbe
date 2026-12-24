@@ -58,8 +58,7 @@ private func jobList(_ args: [String]) -> Never {
   let workspace = takeWorkspaceToken(&rest)
   if hasHelp(rest) { usageExit(jobUsage, 0) }
   rejectLeftovers(rest, positionals: 0)
-  let params = workspace.map { ["workspaceId": JSONValue.string(resolveWorkspaceId($0))] } ?? [:]
-  respond(callJobOrExit("job_list", params)) { result in
+  respond(callJobOrExit("job_list", scopeParams(nil, workspace))) { result in
     for job in result["jobs"]?.elements ?? [] {
       let marks = [
         job["workspaceExists"]?.flag == false ? "missing-workspace" : nil,

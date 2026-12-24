@@ -83,6 +83,21 @@ func timedOutDie(_ result: Any) -> Never {
   exit(124)
 }
 
+/// `<group>` 直下の操作へ振り分ける。操作が無ければ usage（exit 2）、`--help` は exit 0。
+func commandGroup(
+  _ args: [String], _ group: String, _ actions: [String: ([String]) -> Never], _ usage: String
+) -> Never {
+  guard let action = args.first else { usageExit(usage, 2) }
+  if let run = actions[action] { run(Array(args.dropFirst())) }
+  if hasHelp([action]) { usageExit(usage, 0) }
+  usageDie("unknown \(group) command: \(action)")
+}
+
+func usageExit(_ usage: String, _ status: Int32) -> Never {
+  print(usage)
+  exit(status)
+}
+
 /// control を叩き、成功なら result を返す。
 func callOrExit(_ method: String, _ params: [String: Any]) -> Any {
   valueOrExit(controlRequest(method: method, params: params))
@@ -244,9 +259,7 @@ func takeWorkspaceTarget(_ args: inout [String], positionals: Int) -> WorkspaceT
 ///
 /// 値の席の規則（`-` 始まり・空を取らない）は `takeOption` が唯一持つ（ここで二重実装しない）。
 func takeWorkspaceId(_ args: inout [String]) -> String? {
-  guard let token = takeOption(&args, "--workspace", requires: "an <id>") else { return nil }
-  guard let id = workspaceIdIfResolvable(token) else { usageDie("invalid workspace id: \(token)") }
-  return id
+  takeWorkspaceToken(&args).map(resolveWorkspaceId)
 }
 
 /// `--workspace <id|current>` の生トークン。UUID か `current` でなければ usage エラー。`current` の解決は制御 API を呼ぶので、

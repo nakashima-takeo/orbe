@@ -103,10 +103,7 @@ private struct PlannedRunOptions {
 private func jobRun(_ args: [String]) -> Never {
   var rest = args
   let given = takeOptions(&rest, "--param", requires: "<name>=<value>")
-  let workspace = takeWorkspaceToken(&rest)
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
-  let job = jobArgument(rest, "run")
+  let (job, workspace) = takeJob(rest, verb: "job run")
   var values: [String: JSONValue] = [:]
   for param in given {
     guard let equals = param.firstIndex(of: "="), equals != param.startIndex else {

@@ -51,21 +51,6 @@ func respond(
   exit(0)
 }
 
-/// `<group>` 直下の操作へ振り分ける。操作が無ければ usage（exit 2）、`--help` は exit 0。
-func commandGroup(
-  _ args: [String], _ group: String, _ actions: [String: ([String]) -> Never], _ usage: String
-) -> Never {
-  guard let action = args.first else { usageExit(usage, 2) }
-  if let run = actions[action] { run(Array(args.dropFirst())) }
-  if hasHelp([action]) { usageExit(usage, 0) }
-  usageDie("unknown \(group) command: \(action)")
-}
-
-func usageExit(_ usage: String, _ status: Int32) -> Never {
-  print(usage)
-  exit(status)
-}
-
 // MARK: - 定義
 
 /// `--file <path>` と `--stdin`。
