@@ -33,6 +33,8 @@ final class BackgroundProcess {
 
   private var stdoutCaptured = Captured()
   private var stderrCaptured = Captured()
+  private var stdoutPipe: Int32 = -1
+  private var stderrPipe: Int32 = -1
   private var stdoutEOF = false
   private var stderrEOF = false
 
@@ -189,6 +191,7 @@ final class BackgroundProcess {
     pid = child
     launched = true
     watchExit()
+    (stdoutPipe, stderrPipe) = (out.read, err.read)
     read(out.read, isStdout: true)
     read(err.read, isStdout: false)
     if let input, let data = spec.stdin { write(data, to: input.write) }
@@ -211,23 +214,28 @@ final class BackgroundProcess {
     _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
     let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
     source.setEventHandler { [unowned self, unowned source] in
-      var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-      while true {
-        let count = Darwin.read(fd, &buffer, buffer.count)
-        if count > 0 {
-          receive(Data(buffer[0..<count]), isStdout: isStdout)
-          continue
-        }
-        if count < 0, errno == EINTR { continue }
-        if count < 0, errno == EAGAIN { return }
-        source.cancel()
-        noteEOF(isStdout: isStdout)
-        return
-      }
+      guard receiveAvailable(fd, isStdout: isStdout) else { return }
+      source.cancel()
+      noteEOF(isStdout: isStdout)
     }
     source.setCancelHandler { Darwin.close(fd) }
     sources.append(source)
     source.resume()
+  }
+
+  /// pipe にある分をすべて受け取る。EOF に達したら true。
+  private func receiveAvailable(_ fd: Int32, isStdout: Bool) -> Bool {
+    var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+    while true {
+      let count = Darwin.read(fd, &buffer, buffer.count)
+      if count > 0 {
+        receive(Data(buffer[0..<count]), isStdout: isStdout)
+      } else if count == 0 || (errno != EINTR && errno != EAGAIN) {
+        return true
+      } else if errno == EAGAIN {
+        return false
+      }
+    }
   }
 
   private func write(_ data: Data, to fd: Int32) {
@@ -347,6 +355,9 @@ final class BackgroundProcess {
   }
 
   private func finish() {
+    // 残りが終わる直前に書いた出力は、読む番がまだ来ていないことがある。
+    if !stdoutEOF { _ = receiveAvailable(stdoutPipe, isStdout: true) }
+    if !stderrEOF { _ = receiveAvailable(stderrPipe, isStdout: false) }
     finished = true
     for source in sources where !source.isCancelled { source.cancel() }
     var status: Int32 = 0
