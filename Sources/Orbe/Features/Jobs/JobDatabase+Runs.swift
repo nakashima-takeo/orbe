@@ -164,7 +164,7 @@ extension JobDatabase {
     }
   }
 
-  /// 状態のほかの値は、ステップを動かしたときにしか生まれない。あれば、最も新しい記録のものになる。
+  /// 状態以外の値は、ステップを動かしたときにしか生まれない。あれば、最も新しい記録のものになる。
   private func resultAttempt(
     of step: StepAddress, _ result: JobValues.StepResult?
   ) throws -> Int? {

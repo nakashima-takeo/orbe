@@ -65,7 +65,7 @@ extension JobRunnerTests {
     XCTAssertFalse(harness.hubRegistry.isHeldByJob(conversationId: conversation.uuidString))
   }
 
-  /// 始められない・途中で落ちた・ターンが失敗した AI のステップは、理由を残して失敗する。
+  /// 始められない・途中で異常終了した・ターンが失敗した AI のステップは、理由を残して失敗する。
   func testAnAgentStepThatCannotFinishFailsWithTheReason() throws {
     try Support.stageBundledOrbeMcp()
     let models = StubHarnessModelProbeProvider()

@@ -89,7 +89,7 @@ final class JobConversations {
     }
   }
 
-  /// 会話のプロセスと、会話が起こしたフックが、すべて終わるまで待つ。タブが持つ会話には触れない。
+  /// 会話のプロセスと、会話が起動したフックが、すべて終わるまで待つ。タブが持つ会話には触れない。
   func stop(_ id: UUID) async {
     let registry = runtime.hubRegistry
     guard

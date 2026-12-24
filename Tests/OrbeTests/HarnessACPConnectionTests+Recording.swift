@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 記録する方法を渡した接続では、AI のプロセスが、番号を保存した後にだけ動き出すこと。
+/// 記録する方法を渡した接続では、AI のプロセスが、その番号が保存された後にだけ動き出すこと。
 extension HarnessACPConnectionTests {
   func testTheProcessRunsOnlyAfterItIsRecorded() throws {
     let environment = TestScratch.caseDir.appendingPathComponent("env.json").path

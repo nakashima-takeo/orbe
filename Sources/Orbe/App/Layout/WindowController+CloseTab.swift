@@ -143,7 +143,7 @@ extension WindowController {
     scheduleSave()
   }
 
-  /// store から外したタブのハーネス会話を閉じる唯一の合流点。ジョブの会話からは、タブを離すだけにする。切り離すと Stash の
+  /// store から外したタブのハーネス会話を閉じる唯一の合流点。ジョブの会話は閉じず、タブを切り離すだけにする。切り離すと Stash の
   /// 変更が保存先へ届かなくなるため、書いている途中の文を先に保存する。
   func closeHarnessConversations(
     of tabs: [WorkspaceTab], in workspace: Workspace, origin: TabCloseOrigin

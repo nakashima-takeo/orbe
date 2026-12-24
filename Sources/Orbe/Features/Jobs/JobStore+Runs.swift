@@ -34,7 +34,7 @@ extension JobStore {
 
   func run(_ id: UUID) throws -> StoredRun? { try perform { try $0.run(id) } }
 
-  /// 残っている試行が使った会話と、履歴を持ち始めた時刻。読めない ID が 1 つでもあれば、誤りを投げる。
+  /// 残っている試行が使った会話と、履歴を持ち始めた時刻。読めない ID が 1 つでもあれば、エラーを投げる。
   func referencedConversations() throws -> (conversations: Set<UUID>, since: Date) {
     try perform { try $0.referencedConversations() }
   }

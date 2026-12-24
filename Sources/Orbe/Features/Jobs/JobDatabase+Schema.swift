@@ -121,7 +121,7 @@ extension JobDatabase {
       CHECK ((ended_at IS NULL) = (outcome IS NULL))
     ) STRICT;
 
-    -- 使っている会話をすべて取り出す。索引が無いと、長い出力の先にある `conversation_id` を、全件から読む。
+    -- 使っている会話をすべて取り出すための索引。無いと、長い出力より後ろの列の `conversation_id` を、全行走査で読む。
     CREATE INDEX idx_attempts_conversation ON step_attempts (conversation_id)
       WHERE conversation_id IS NOT NULL;
 
