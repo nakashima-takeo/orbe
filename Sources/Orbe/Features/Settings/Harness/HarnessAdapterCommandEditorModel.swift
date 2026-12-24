@@ -244,7 +244,8 @@ final class HarnessAdapterCommandEditorModel {
 
 extension HarnessAdapterCommandEditorModel {
   func fallbackSummary(_ l10n: LocalizationStore) -> String {
-    if let source = fallbackStatus.activeSource {
+    switch fallbackStatus.resolution {
+    case .launchable(let source):
       switch source {
       case .managed(let manifest):
         return l10n.format(
@@ -255,15 +256,15 @@ extension HarnessAdapterCommandEditorModel {
           .harnessAdapterSourcePath,
           HarnessAdapterPresentation.formattedPath(executable, kind: kind))
       case .custom:
-        break
+        return l10n.string(.harnessAdapterSourceMissing)
       }
-    }
-    if let error = fallbackStatus.resolutionError {
+    case .installing:
+      return l10n.string(.harnessAdapterSourceMissing)
+    case .failed(let error):
       return error.isMissingAdapter
         ? l10n.string(.harnessAdapterSourceMissing)
         : HarnessAdapterPresentation.errorMessage(error, l10n: l10n)
     }
-    return l10n.string(.harnessAdapterSourceMissing)
   }
 
   func errorMessage(_ error: AgentLaunchCommand.SyntaxError, l10n: LocalizationStore) -> String {
