@@ -136,7 +136,7 @@ extension JobRunner {
       guard running.end == nil else { return }
       let hub = try await harness.open(
         opening, as: running.id,
-        recorder: recorder(
+        recorder: try recorder(
           running,
           environment: JobCommand.conversationEnvironment(
             artifacts: request.artifacts, workspace: request.workspace)))
@@ -158,16 +158,15 @@ extension JobRunner {
   /// どの時点で強制終了しても、記録の無い AI が動いていないように、保存できたプロセスだけを動かす。
   private func recorder(
     _ running: RunningConversation, environment: [String: String]
-  ) -> HarnessProcessRecorder {
-    HarnessProcessRecorder(environment: environment) { [weak self, weak running] group in
+  ) throws -> HarnessProcessRecorder {
+    HarnessProcessRecorder(
+      environment: environment, record: try store.groupRecords(of: running.address.run)
+    ) { [weak self, weak running] group in
       guard let self, phase == .ready, let running, running.end == nil else {
         throw JobConversations.Unavailable(reason: "stopped")
       }
-      do {
-        try store.groupRecords(of: running.address.run)(group).create()
-        let launched = StepAttemptEvent.launched(running.address, group: group)
-        try record(JobStateChanges(attempts: [launched])) {}
-      } catch {
+      let launched = StepAttemptEvent.launched(running.address, group: group)
+      do { try record(JobStateChanges(attempts: [launched])) {} } catch {
         throw JobConversations.Unavailable(reason: "could not record the process: \(error)")
       }
     }

@@ -40,14 +40,16 @@ extension JobRunnerTests {
   }
 
   /// 閉じた `runner` が残したコマンドを、開き直した側が、猶予の後に止めて、操作できるようになるまで待つ。`clock` を進めると、閉じた
-  /// `runner` が張った SIGKILL の予約が走るので、別の時計を使う。`act` は、止め終わる前に行う。
-  func reopenStoppingLeftovers(_ act: () throws -> Void = {}) throws {
+  /// `runner` が登録した SIGKILL の予約が実行されるので、別の時計を使い、それを返す。`act` は、止め終わる前に行う。
+  @discardableResult
+  func reopenStoppingLeftovers(_ act: () throws -> Void = {}) throws -> ManualClock {
     let restarted = ManualClock()
     launchRunner(clock: restarted.makeTimers().clock)
     pumpMain(until: { restarted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
     try act()
     restarted.advance(by: JobCommand.grace.kill * 1.1)
     awaitReady()
+    return restarted
   }
 
   // MARK: - 終了
@@ -127,7 +129,7 @@ extension JobRunnerTests {
     defer { kill(left, SIGKILL) }
     runner.close()
     // Orbe が消えた後に、起動したシェルが先に終わる。残った子は、環境変数から証明する。
-    try FileManager.default.removeItem(at: groupRecord(leader, of: holder).file)
+    try groupRecord(leader, of: holder).update(to: 0)
     kill(leader, SIGTERM)
     pumpMain(until: { reapIfExited(leader) }, "前提: 起動したシェルが終わっている")
 
@@ -218,7 +220,7 @@ extension JobRunnerTests {
       defer { kill(group, SIGKILL) }
       if isCancelled { try runner.cancel(holder) }
       runner.close()
-      try FileManager.default.removeItem(at: groupRecord(group, of: holder).file)
+      try groupRecord(group, of: holder).update(to: 0)
 
       openRunner()
 

@@ -80,10 +80,12 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
 
 /// 起動した AI のプロセスを、動き出す前に記録する方法。
 struct HarnessProcessRecorder {
-  /// AI のプロセスに渡す環境変数。先頭のプロセスが終わった後も、記録したグループだと見分けるのに使う。
+  /// AI のプロセスに渡す環境変数。最後に記録した時刻より後に始まったプロセスも、同じグループのものだと見分けるのに使う。
   let environment: [String: String]
+  /// 番号ごとの、グループの記録。
+  let record: @Sendable (pid_t) -> ProcessGroupRecord
   /// 一時停止しているプロセスのグループの番号を保存する。エラーを投げると、動かさずに止める。
-  let record: @MainActor (pid_t) throws -> Void
+  let save: @MainActor (pid_t) throws -> Void
 }
 
 struct HarnessACPStartOptions {
