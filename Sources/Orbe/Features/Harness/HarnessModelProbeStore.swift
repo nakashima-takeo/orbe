@@ -103,7 +103,10 @@ final class HarnessModelProbeStore {
       return .preservedAuthoritative
     }
     guard !isAdapterMutating(kind) else {
-      statusByKind[kind] = .failed(HarnessMessages.modelProbeAdapterMutating)
+      // 画面からの取得が導入の終わりを待っている間は、取得中の表示を保つ。
+      if !waitingForInstall.keys.contains(where: { $0.kind == kind }) {
+        statusByKind[kind] = .failed(HarnessMessages.modelProbeAdapterMutating)
+      }
       return .failed(HarnessMessages.modelProbeAdapterMutating)
     }
     beginProbe(kind)
