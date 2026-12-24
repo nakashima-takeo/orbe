@@ -4,7 +4,7 @@ import OrbeSessionLog
 // orbe-cli の出力・終了・引数ヘルパ。main.swift（socket クライアント）・`Commands+<ドメイン>.swift`
 // （サブコマンド）が共用する。
 // 終了コードは 0 成功 / 2 usage エラー / 1 RPC・接続エラー / 124 待機の時間切れ /
-// 3・4 は `agent prompt` の待ち・終了（Commands+Agent.swift）。
+// 3・4 は `agent prompt` の待ち・終了（Commands+Agent.swift）と、`job wait` の確認待ち・成功以外の終わり（Commands+JobHistory.swift）。
 
 // MARK: - 出力・終了
 

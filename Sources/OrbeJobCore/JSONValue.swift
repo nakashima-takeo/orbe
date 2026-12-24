@@ -137,7 +137,7 @@ extension JSONValue {
   }
 
   /// 1 行の JSON。
-  var compactText: String {
+  public var compactText: String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     guard let data = try? encoder.encode(self), let text = String(bytes: data, encoding: .utf8)
