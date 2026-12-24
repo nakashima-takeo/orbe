@@ -105,7 +105,9 @@ extension JobRunnerTests {
     XCTAssertEqual(session.role, "reviewer")
     XCTAssertEqual(session.kind, .codex)
     XCTAssertTrue(named.output?.contains("スキルの本文") == true, named.output ?? "")
-    XCTAssertEqual(try ended(start("plain")).result("a")?.output, "/check\n!echo")
+    let plain = try XCTUnwrap(ended(start("plain")).result("a")?.output)
+    XCTAssertTrue(plain.hasPrefix("<<<ORBE_DELIVERY kind=\"human\""), "CLI のコマンドになる: \(plain)")
+    XCTAssertTrue(plain.contains("\n/check\n!echo\n"), plain)
   }
 
   /// 始められない・途中で異常終了した・ターンが失敗した AI のステップは、理由を残して失敗する。
