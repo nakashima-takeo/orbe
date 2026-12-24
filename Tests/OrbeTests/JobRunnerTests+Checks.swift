@@ -55,6 +55,10 @@ extension JobRunnerTests {
     XCTAssertEqual(try settledRuns(of: "job").map { $0.result("a")?.output }, ["2"])
     now += 60
     check()
+    let folders = try jobsFolder().appendingPathComponent("runs").path
+    pumpMain(
+      until: { (try? FileManager.default.contentsOfDirectory(atPath: folders).count) == 1 },
+      "監視コマンドを動かすたびに、フォルダが残る")
     runner.close()
 
     now += 60
@@ -80,7 +84,114 @@ extension JobRunnerTests {
     XCTAssertEqual(try settledRuns(of: "job").count, 1)
   }
 
+  /// 時計が戻っても、戻った分だけ長く待つことは無い。
+  func testTheCommandRunsAtEachIntervalWithoutAnyOtherEvent() throws {
+    var shift: TimeInterval = 0
+    openRunner { Date() + shift }
+    try write("1")
+    try register("job", ["triggers": [watch()]], steps: [Self.shell("a", "true")])
+    let lastCheck = { self.runner.eventTriggers[Self.watched]?.state.lastCheck?.at }
+    pumpMain(until: { lastCheck() != nil }, "登録した直後に動かない")
+    for change in [-3600.0, 59] {
+      shift += change
+      NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
+      nextTurn()
+    }
+    let previous = try XCTUnwrap(lastCheck())
+
+    pumpMain(until: { lastCheck() != previous }, "間隔が過ぎても動かない")
+  }
+
+  /// 時間帯の間に動かし始めれば、終わったのが時間帯の外でも、見つけた変化を捨てない。
+  func testTheCommandRunsOnlyInTheHoursAndItsLastChangeIsKept() throws {
+    var now = Self.at("17:00")
+    openRunner { now }
+    try write("1")
+    let hours = ["from": "09:00", "to": "18:00"]
+    try register(
+      "job", ["triggers": [watch(["activeHours": hours])]],
+      steps: [Self.shell("a", "echo \"$V\"", ["env": ["V": "{{trigger.payload.output}}"]])])
+    check()
+    try write("2")
+    now = Self.at("17:59")
+    runner.tick()
+    XCTAssertFalse(runner.checks.isEmpty, "時間帯の間は、`tick` の中で動かし始める")
+    now = Self.at("18:01")
+    pumpMain(until: { runner.checks.isEmpty }, "監視コマンドが終わらない")
+
+    now = Self.at("20:00")
+    runner.tick()
+    XCTAssertTrue(runner.checks.isEmpty)
+    XCTAssertEqual(try runs(of: "job"), [])
+
+    now = Self.at("33:00")
+    runner.tick()
+    XCTAssertEqual(try settledRuns(of: "job").map { $0.result("a")?.output }, ["2"])
+  }
+
+  /// 応答しなくなったコマンドのために、監視が止まったままにならない。
+  func testAHungCommandIsStoppedAndRunsAgain() throws {
+    var now = Self.at("08:00")
+    openRunner(isTimed: true) { now }
+    let gate = try CommandGate()
+    try register(
+      "job", ["triggers": [watch(["shell": "\(record("$$", in: "pid")); \(gate.wait)"])]],
+      steps: [Self.shell("a", "true")])
+    awaitFile("pid")
+
+    try pass(10 * 60, "10 分後の打ち切り")
+
+    assertGone(try pid(in: "pid"))
+    pumpMain(until: { runner.checks.isEmpty }, "監視コマンドが終わらない")
+    now += 60
+    runner.tick()
+    XCTAssertFalse(runner.checks.isEmpty)
+  }
+
+  /// 途中までの出力を比べると、残らなかった部分の変化を見落とす。
+  func testAnOutputTooLongToCompareIsAFailure() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    try write("1" + String(repeating: "x", count: StepOutput.limit))
+    try register("job", ["triggers": [watch()]], steps: [Self.shell("a", "true")])
+    check()
+    now += 60
+    try write("2" + String(repeating: "x", count: StepOutput.limit))
+    check()
+    let last = try runner.eventStates(of: Self.watched.job)["w"]?.lastCheck
+    XCTAssertEqual(last?.succeeded, false)
+    XCTAssertNotNil(last?.reason)
+  }
+
   // MARK: - ジョブの実行の間の変化
+
+  /// 始まるのを待つ実行がある間の変化は、その実行が扱う。1 つの実行が長いジョブで、待つ実行を増やし続けない。
+  func testTheCommandDoesNotRunWhileARunWaitsToStart() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    let gate = try CommandGate()
+    try write("1")
+    try register(
+      "job", ["triggers": [watch()], "concurrency": ["kind": "queue"]],
+      steps: [Self.shell("a", gate.wait)])
+    check()
+    for value in ["2", "3"] {
+      now += 60
+      try write(value)
+      runner.tick()
+      XCTAssertFalse(runner.checks.isEmpty, "動かすときは、`tick` の中で動かし始める")
+      check()
+    }
+    XCTAssertEqual(try runs(of: "job").map(\.status), [.running, .queued])
+
+    now += 60
+    try write("4")
+    runner.tick()
+    XCTAssertTrue(runner.checks.isEmpty)
+
+    try gate.open()
+    pumpMain(until: { (try? self.runs(of: "job").count) == 3 }, "待っていた実行が始まっても、変化を見つけない")
+  }
 
   /// 見送ったことは、実行 1 つにつき 1 回だけ履歴に残す。
   func testTheJobsOwnChangeDoesNotStartItAgain() throws {
@@ -148,6 +259,26 @@ extension JobRunnerTests {
     XCTAssertEqual(try settledRuns(of: "job").count, 1)
   }
 
+  /// プロセスの記録が無いコマンドが動くと、Orbe が強制終了した後に、残ったプロセスを見つけられない。
+  func testAWatchCommandWhoseProcessCannotBeRecordedNeverRuns() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    try register("job", steps: [Self.shell("a", "true")])
+    try execute(
+      "CREATE TRIGGER full BEFORE UPDATE OF check_group ON triggers"
+        + " WHEN NEW.check_group IS NOT NULL BEGIN SELECT RAISE(ABORT, 'full'); END")
+    try register(
+      "job", ["triggers": [watch(["shell": "touch '\(path("ran"))'"])]],
+      steps: [Self.shell("a", "true")])
+    pumpMain(until: { runner.checks.isEmpty }, "監視コマンドが終わらない")
+    XCTAssertFalse(exists("ran"))
+
+    try execute("DROP TRIGGER full")
+    now += JobRunner.saveRetryInterval
+    check()
+    XCTAssertTrue(exists("ran"))
+  }
+
   func testQuittingWaitsUntilTheCommandIsGone() throws {
     openRunner()
     let gate = try CommandGate()
@@ -187,14 +318,37 @@ extension JobRunnerTests {
     assertGone(command)
   }
 
-  func testRemovingTheTriggerStopsTheCommand() throws {
+  /// 使わなくなったきっかけのコマンドが動き続けても、画面に出ないので気づけない。
+  func testTheCommandStopsWhenItsTriggerIsNoLongerUsed() throws {
     openRunner()
     let gate = try CommandGate()
-    try register(
-      "job", ["triggers": [watch(["shell": "\(record("$$", in: "pid")); \(gate.wait)"])]],
-      steps: [Self.shell("a", "true")])
-    awaitFile("pid")
-    try register("job", steps: [Self.shell("a", "true")])
-    assertGone(try pid(in: "pid"))
+    let steps = [Self.shell("a", "true")]
+    let changes: [(String, (JobKey) throws -> Void)] = [
+      (
+        "changed",
+        { [self] in try register($0.id, ["triggers": [watch()]], steps: steps, in: $0.workspace) }
+      ),
+      ("disabled", { [self] in try runner.setEnabled(false, $0) }),
+      ("deleted", { [self] in XCTAssertTrue(try runner.delete($0)) }),
+      (
+        "removed",
+        { [self] in
+          folders[$0.workspace] = nil
+          runner.removeWorkspace($0.workspace)
+        }
+      ),
+    ]
+    for (name, change) in changes {
+      let job = JobKey(workspace: UUID(), id: "job")
+      folders[job.workspace] = path("")
+      let script = "\(record("$$", in: name)); \(gate.wait)"
+      try register(
+        job.id, ["triggers": [watch(["shell": script])]], steps: steps, in: job.workspace)
+      awaitFile(name)
+
+      try change(job)
+
+      assertGone(try pid(in: name))
+    }
   }
 }
