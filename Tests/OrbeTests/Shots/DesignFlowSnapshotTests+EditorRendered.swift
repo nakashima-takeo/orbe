@@ -6,7 +6,8 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// 整形表示の flow。`editor_rendered` は本文の姿・横にはみ出す表とコード・コード表示への切り替え・検索中・リンクのホバーを、
-/// `editor_rendered_bar` は見せ方のボタンの 2 つの名前と、仮の文書の札と検索の欄が並ぶ姿・狭い幅の姿を撮る。
+/// `editor_rendered_svg` は透明な所のある絵・本体より大きい絵・出せない SVG を、`editor_rendered_bar` は今の文書への操作の
+/// ボタンの名前と、仮の文書の札と検索の欄が並ぶ姿・狭い幅の姿を撮る。
 extension DesignFlowSnapshotTests {
   func testEditorRendered() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
@@ -53,6 +54,38 @@ extension DesignFlowSnapshotTests {
     try capture(7, "link_hover")
   }
 
+  func testEditorRenderedSvg() throws {
+    try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
+    let stage = try RenderedStage(size: NSSize(width: 900, height: 600))
+    defer { stage.tearDown() }
+    let dir = previewDir("flows")
+    func cross(_ color: String) -> String {
+      """
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="\(color)" stroke-width="2">
+        <path d="M4 4l16 16M20 4 4 20"/>
+      </svg>
+      """
+    }
+    let samples = [
+      ("black", cross("#000000")), ("white", cross("#ffffff")), ("gray", cross("#6b7280")),
+      (
+        "large",
+        """
+        <svg xmlns="http://www.w3.org/2000/svg" width="4000" height="1000">
+          <rect width="4000" height="1000" fill="#f4f1fb"/>
+          <circle cx="500" cy="500" r="440" fill="#6d43d8"/>
+          <rect x="1200" y="120" width="2600" height="760" rx="60" fill="none" stroke="#1f7a4d" stroke-width="24"/>
+        </svg>
+        """
+      ),
+      ("unavailable", #"<svg xmlns="http://www.w3.org/2000/svg"><rect></svg>"#),
+    ]
+    for (index, (name, text)) in samples.enumerated() {
+      try stage.open("\(name).svg", text)
+      try stage.capture("editor_rendered_svg", index, name, dir: dir)
+    }
+  }
+
   func testEditorRenderedBar() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let stage = try RenderedStage(size: NSSize(width: 1000, height: 220))
@@ -60,6 +93,11 @@ extension DesignFlowSnapshotTests {
     let dir = previewDir("flows")
     func capture(_ index: Int, _ label: String) throws {
       try stage.capture("editor_rendered_bar", index, label, dir: dir)
+    }
+    func resize(to width: Int) {
+      let size = NSSize(width: CGFloat(width), height: 220)
+      stage.window.setContentSize(size)
+      stage.group.view.frame = NSRect(origin: .zero, size: size)
     }
 
     try capture(0, "rendered")
@@ -74,10 +112,20 @@ extension DesignFlowSnapshotTests {
     stage.pane.findField.model?.needle = "整形"
     stage.pane.finder?.setNeedle("整形")
     for (index, width) in [1000, 720, 600, 520, 440].enumerated() {
-      let size = NSSize(width: CGFloat(width), height: 220)
-      stage.window.setContentSize(size)
-      stage.group.view.frame = NSRect(origin: .zero, size: size)
+      resize(to: width)
       try capture(2 + index, "preview_find_\(width)")
+    }
+
+    stage.pane.closeSearch()
+    let page = try stage.open("index.html", "<!doctype html>\n<h1>見出し</h1>\n")
+    for (index, width) in [1000, 440].enumerated() {
+      resize(to: width)
+      try capture(7 + index, "html_\(width)")
+    }
+    page.surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: "<!-- 注記 -->\n")
+    for (index, width) in [1000, 440].enumerated() {
+      resize(to: width)
+      try capture(9 + index, "html_unsaved_\(width)")
     }
   }
 }

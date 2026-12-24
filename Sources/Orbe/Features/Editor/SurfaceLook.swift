@@ -6,7 +6,7 @@ import OrbeEditorCore
 /// 側は、見え方を戻さない。次のものは見え方に含めない。
 /// - 編集できるか: 文書の種類が決める（ファイルの文書の面は編集でき、git の版の本文の面は読むだけ）。
 /// - スクロールの共有: 並列の相手の面は diff が持ち、diff がその面を閉じれば共有が外れる。
-/// - 文書の行差分の上限: diff がその文書のハンクを追っている間だけ diff の上限で、diff が出し入れする。
+/// - 文書がハンクを取る比べ方: diff がその文書のハンクを追っている間だけ diff のための比べ方で、diff が切り替える。
 struct SurfaceLook {
   var presentation: SurfacePresentation
   var rows: SurfaceRows

@@ -112,14 +112,15 @@ final class RoleRunsTests: XCTestCase {
     }
   }
 
-  /// 記録は結果を待っている版より後ろだけを持つ。捨てた版の結果は写せない。
-  func testTheLogKeepsEditsSinceTheOldestAwaitedVersion() {
+  /// 版を指して捨てると、その版より後ろの編集だけが残る。その版より古い版の結果は写せない。
+  func testTheLogKeepsEditsAfterTheDiscardedVersion() {
     var log = EditLog()
     for index in 0..<5 {
       _ = log.append(
         TextEdit(range: NSRange(location: index, length: 0), replacement: "x"),
-        start: TextPoint(row: 0, column: index), oldEnd: TextPoint(row: 0, column: index),
-        newEnd: TextPoint(row: 0, column: index + 1), keepsStartRow: false)
+        at: EditSpan(
+          start: TextPoint(row: 0, column: index), oldEnd: TextPoint(row: 0, column: index),
+          newEnd: TextPoint(row: 0, column: index + 1)))
     }
     XCTAssertEqual(log.version, 5)
     XCTAssertEqual(log.edits(since: 2)?.map(\.version), [3, 4, 5])

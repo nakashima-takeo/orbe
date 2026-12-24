@@ -101,6 +101,35 @@ final class RowLayoutTests: XCTestCase {
     }
   }
 
+  /// 行の途中に本文でない字を差し込んだ行の段を読んでいても、読んでいた所は本文の字を指し、戻すと同じ段に戻る（壊れると、
+  /// インラインの diff からほかの画面へ移ったとき、消えた字の数だけ後ろの字が上端に来る）。
+  func testTheReadingPositionSkipsTheInsertedCharacters() {
+    let text = TextRope(
+      Array(repeating: String(repeating: "x", count: 30), count: 3).joined(separator: "\n"))
+    let fiveSegments = WrappedLine(
+      starts: [10, 20, 30, 40], indent: 0, ends: [11, 21, 31, 41])
+    var rows = RowLayout(lineHeight: lineHeight)
+    rows.replace(
+      [], spans: [],
+      wrapping: RowLayout.Wrapping(
+        width: 100, tabWidth: 28, version: 0, lines: LineWraps(lines: [nil, fiveSegments, nil]),
+        inserted: LineWraps(lines: [])))
+    var characters = InsertedCharacters()
+    characters.document.append(
+      .init(line: 1, source: 0, sourceLine: 0), [.init(columns: 5..<5, text: 0..<12, style: 0)])
+    rows.updateInsertedCharacters {
+      $0.place(
+        characters, characters.changes(from: InsertedCharacters()), in: text,
+        sources: [TextRope("removed text")], renewed: [])
+      return true
+    }
+    let position = RowPosition(line: 1, offset: 2)
+    let reading = rows.reading(of: position, in: text)
+    XCTAssertEqual(
+      reading, ReadingPosition(offset: text.lineStart(1) + 8), "3 段目の頭の字の、本文の位置")
+    XCTAssertEqual(rows.position(ofReading: reading, in: text), position, "同じ段に戻る")
+  }
+
   /// 差し込んだ行だけを数えた座標は、同じ境の絵の差し込みの高さに依らず同じ差し込んだ行を指し、位置との行き来で戻る。絵の
   /// 差し込みの中の位置は、その下の差し込んだ行の頭になる（壊れると、スレッドを置いた削除行の塊の中で面を作り直したとき、
   /// 先頭が絵の高さの段数だけ前の削除行へずれる）。

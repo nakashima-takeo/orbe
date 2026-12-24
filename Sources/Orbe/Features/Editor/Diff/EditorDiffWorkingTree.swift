@@ -82,7 +82,7 @@ final class EditorDiffWorkingTree: EditorDiffSource {
           : .revisionsReplacing(texts, isSubmodule: directorySubmodule)
       }
       // 文書の行差分が新しい底に対する結果になるまでは、前の底とその行差分の組のまま。
-      guard let base = document.hunksBase else { return .wait }
+      guard let base = document.hunksBase(for: .diff) else { return .wait }
       return .document(base: base)
     }
     let isSubmodule = indexSubmodule || directorySubmodule
@@ -98,7 +98,7 @@ final class EditorDiffWorkingTree: EditorDiffSource {
     guard let document,
       case .text(let base)? = files.state(of: RootFiles.Version(path: id.path, revision: .index))
     else { return true }
-    return document.hunksAreCurrent && utf8Equal(document.hunksBase, base)
+    return document.hunksAreCurrent && utf8Equal(document.hunksBase(for: .diff), base)
   }
 }
 

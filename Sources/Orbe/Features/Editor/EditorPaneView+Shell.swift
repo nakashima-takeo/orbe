@@ -17,10 +17,7 @@ extension EditorPaneView {
     shell.closeDocument = { [weak self] url, frame in self?.closeFromTree(url, markFrame: frame) }
     shell.focusBody = { [weak self] in self?.focusEditor() }
     shell.selectScreen = { [weak self] screen in self?.switchScreen(screen) }
-    shell.setForm = { [weak self] form in
-      guard let session = self?.group?.editor, let url = session.activeURL else { return }
-      session.setForm(form, of: url)
-    }
+    shell.performFileAction = { [weak self] action in self?.performFileAction(action) }
     shell.toggleSidebar = { [weak self] in self?.toggleSidebar() }
     shell.inlineInputLostFocus = { [weak self] generation in
       self?.inlineInputLostFocus(generation: generation)

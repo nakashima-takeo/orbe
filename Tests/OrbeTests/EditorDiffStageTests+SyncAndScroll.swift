@@ -248,7 +248,7 @@ extension EditorDiffStageTests {
     list.onRelease = { diff in
       guard diff === diff1 else { return }
       releasedState = ReleasedState(
-        content: diff.content, hasPlan: diff.appliedPlan != nil,
+        content: diff.content, hasPlan: diff.applied?.plan != nil,
         surfacesChanged: diff.surfacesChanged)
     }
 

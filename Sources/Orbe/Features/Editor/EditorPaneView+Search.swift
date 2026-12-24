@@ -3,7 +3,7 @@ import OrbeEditorCore
 
 /// ファイル内検索。欄は上のバーの Files の中ほど（`EditorBarFindField`）で、出している間の欄の状態は面ごとの持ち主
 /// （`findField`）が持つ。欄の状態の型と件数の規則は、端末のスクロールバック検索のバーと共有する。相手（`finder`）は、
-/// コード表示なら `EditorSearch`（規則は Core）、整形表示なら `RenderedDocument`。
+/// コード表示なら `EditorSearch`（規則は Core）、Markdown の整形表示なら `RenderedMarkdown`。
 extension EditorPaneView {
   /// 検索の状態の知らせを結ぶ——件数は欄へ、一致の変化は一致の地へ、検索語の変化は検索の状態の写しへ。
   func wireSearch() {
@@ -19,8 +19,11 @@ extension EditorPaneView {
   /// （VS Code の seedSearchStringFromSelection の既定。整形表示にキャレットは無いので、選択だけ）。選択は動かさない。種は
   /// 検索へ直接渡し、欄には表示としてコピーする（初回描画前の値では SwiftUI の `onChange` が走らず、描画後なら走るが同じ
   /// 検索語なので検索は何もしない）。欄が既にあれば、種で検索語を取り直し（種が無ければ前の検索語のまま）、欄にフォーカスを
-  /// 入れて全選択する（VS Code と同じ）。文書が無ければ何も起きない。
+  /// 入れて全選択する（VS Code と同じ）。検索できない整形表示（SVG）は、先にコード表示に替える。文書が無ければ何も起きない。
   func showSearch(seed given: String? = nil) {
+    if let rendered, rendered.finder == nil {
+      group?.editor.setForm(.code, of: rendered.document.url)
+    }
     guard let finder else { return }
     let seed = given ?? searchSeed
     if let field = findField.model {
@@ -71,7 +74,7 @@ extension EditorPaneView {
     guard findField.model != nil else { return }
     if findField.isFocused { window?.makeFirstResponder(focusTarget) }
     search.close()
-    rendered?.close()
+    rendered?.finder?.close()
     findField.close()
     syncFindState()
   }

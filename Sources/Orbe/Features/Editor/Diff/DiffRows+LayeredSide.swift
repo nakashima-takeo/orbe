@@ -4,28 +4,32 @@ import OrbeEditorCore
 /// 3 層並列差分の統一ビルダー（ステージ有無を `LayeredStage?` で 1 本化する）。
 extension DiffRows {
   static func buildLayeredSide(
-    _ segments: [DiffLayers.Segment], old: Side, new: Side, folds: [DiffFolds.Fold],
+    _ layers: LayeredCorrespondence, old: Side, new: Side, folds: [DiffFolds.Fold],
     stage: LayeredStage?
   ) -> StagedSide {
-    var emitter = LayeredSideBuilder(oldLimit: old.lines, newLimit: new.lines, stage: stage)
-    return emitter.build(segments, folds: folds)
+    var emitter = LayeredSideBuilder(
+      layers, oldLimit: old.lines, newLimit: new.lines, stage: stage)
+    return emitter.build(folds: folds)
   }
 
   private struct LayeredSideBuilder {
+    let layers: LayeredCorrespondence
     let stage: LayeredStage?
     var builder: StageGutterBuilder
     var left: SideWriter
     var right: SideWriter
 
-    init(oldLimit: Int, newLimit: Int, stage: LayeredStage?) {
+    init(_ layers: LayeredCorrespondence, oldLimit: Int, newLimit: Int, stage: LayeredStage?) {
+      self.layers = layers
       self.stage = stage
-      self.builder = StageGutterBuilder(selection: stage?.selection)
-      self.left = SideWriter(limit: oldLimit)
-      self.right = SideWriter(limit: newLimit)
+      self.builder = StageGutterBuilder(
+        selection: stage?.selection, hunks: layers.segments.count)
+      self.left = SideWriter(limit: oldLimit, hunks: layers.segments.count)
+      self.right = SideWriter(limit: newLimit, hunks: layers.segments.count)
     }
 
-    mutating func build(_ segments: [DiffLayers.Segment], folds: [DiffFolds.Fold]) -> StagedSide {
-      for seg in segments {
+    mutating func build(folds: [DiffFolds.Fold]) -> StagedSide {
+      for seg in layers.segments {
         switch seg.kind {
         case .staged:
           appendNonOverlap(seg, bucket: .staged, model: (seg.head, seg.index))
@@ -50,9 +54,11 @@ extension DiffRows {
     ) {
       if let stage {
         let valid = bucket == .staged ? stage.stagedValid : stage.unstagedValid
+        let lines = bucket == .staged ? layers.staged : layers.unstaged
         let map = StageHunkMap(
-          bucket: bucket, valid: valid, oldDisplay: seg.head, newDisplay: seg.worktree,
-          model: model)
+          bucket: bucket, valid: valid,
+          blocks: lines.blocks(in: LineHunk(old: model.old, new: model.new)),
+          display: (seg.head, seg.worktree))
         builder.appendSideDocumentHunk(map, styles: .forTwoWay(bucket), left: &left, right: &right)
         return
       }
@@ -114,8 +120,7 @@ extension DiffRows {
         return
       }
       let map = StageHunkMap(
-        bucket: .staged, valid: stage.stagedValid, oldDisplay: hunk.oldLines,
-        newDisplay: hunk.newLines)
+        bucket: .staged, valid: stage.stagedValid, blocks: layers.staged.blocks(in: hunk))
       var state = builder.beginHunk(map)
       if !state.intersects {
         appendNonIntersectingSideStagedHunk(map, rightBoundary: rightBoundary, state: &state)
@@ -223,8 +228,7 @@ extension DiffRows {
         return
       }
       let map = StageHunkMap(
-        bucket: .unstaged, valid: stage.unstagedValid, oldDisplay: hunk.oldLines,
-        newDisplay: hunk.newLines)
+        bucket: .unstaged, valid: stage.unstagedValid, blocks: layers.unstaged.blocks(in: hunk))
       var state = builder.beginHunk(map)
       if !state.intersects {
         appendNonIntersectingSideUnstagedHunk(map, leftBoundary: leftBoundary, state: &state)

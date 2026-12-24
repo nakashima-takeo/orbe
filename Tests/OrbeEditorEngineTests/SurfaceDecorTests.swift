@@ -167,10 +167,10 @@ final class SurfaceDecorTests: EngineTestCase {
     let opened = try focusedHost(lead + url + " end\n", name: "a.txt")
     let wrap = try XCTUnwrap(opened.surface.rows.wrap(ofLine: 0), "前提: 行 0 は折り返す")
     let start = (lead as NSString).length
-    let segment = opened.surface.rows.segment(containing: start, line: 0)
-    let next = wrap.start(of: segment + 1)
+    let segment = opened.surface.rows.segment(ofColumn: start, line: 0)
+    let next = wrap.column(ofSegment: segment + 1)
     XCTAssertLessThan(next, start + (url as NSString).length, "前提: URL は段をまたぐ")
-    let head = CGFloat(start - wrap.start(of: segment)) + 1.5
+    let head = CGFloat(start - wrap.column(ofSegment: segment)) + 1.5
     hover(opened, at: point(opened, row: segment + 1, column: 1))
     let shot = try pixelShot(opened)
     XCTAssertTrue(shot.hasInk(x(opened, head), underlineY(opened, row: segment)), "前の段の部分")

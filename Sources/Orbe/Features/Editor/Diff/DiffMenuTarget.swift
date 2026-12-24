@@ -7,9 +7,11 @@ struct DiffMenuTarget: Equatable {
   struct Change: Equatable {
     let bucket: DiffStageBucket
     let target: DiffStageAction.Target
+    /// 対象の行の数（両側とも入る対は 1 行）。
+    let lineCount: Int
 
     func action(_ operation: DiffStageAction.Operation) -> DiffStageAction {
-      DiffStageAction(bucket: bucket, operation: operation, target: target)
+      DiffStageAction(bucket: bucket, operation: operation, target: target, lineCount: lineCount)
     }
   }
 
@@ -22,7 +24,8 @@ struct DiffMenuTarget: Equatable {
   /// 押した行が変更した行でなければ nil。
   let change: Change?
 
-  /// 行差分 `hunks` の古い側の行 `line` に当たる新しい側の行。消えた行なら、その次に並ぶ新しい側の行。
+  /// 対の行を区間の外の行とみなす行差分 `hunks`（→ `LineCorrespondence.remainders`）の、古い側の行 `line` に当たる新しい側の行。
+  /// 対の無い消えた行なら、その次に並ぶ新しい側の行。
   static func newLine(ofOld line: Int, _ hunks: [LineHunk]) -> Int {
     switch DiffRows.row(ofOld: line, hunks) {
     case .changed(let hunk, _): hunk.newLines.lowerBound
@@ -44,6 +47,14 @@ private struct VersionLine {
   let line: Int
 }
 
+/// 行番号で選んだ行。
+private struct SelectedLines {
+  /// コピーする行（並びの順。まとまった行は、新しい側の行 1 つ）。
+  let copied: [VersionLine]
+  /// 両側それぞれの、最初と最後の行。
+  let ends: [VersionLine]
+}
+
 extension EditorDiff {
   /// 面 `surface` で押した所 `pressed` の対象（版の行の上でなければ nil）。
   ///
@@ -53,46 +64,58 @@ extension EditorDiff {
   func menuTarget(_ pressed: SurfaceMenuTarget.Body, on surface: any TextSurface)
     -> DiffMenuTarget?
   {
-    guard content == .ready, let plan = appliedPlan, let row = pressed.pressedRow,
-      let line = versionLine(of: row, on: surface)
+    guard content == .ready, let plan = applied?.plan, let row = pressed.pressedRow,
+      let line = versionLine(of: row, on: surface, in: plan)
     else { return nil }
     let stage = stageTarget(of: row, group: pressed.numberSelectGroup, on: surface)
-    let selected = stage?.selected
-    let lines: [VersionLine]
+    let ends: [VersionLine]
     let text: String?
-    if selected == nil, case .document = row, pressed.selection.length > 0 {
-      lines = [pressed.rows.lowerBound, pressed.rows.upperBound].map {
+    if let selected = stage?.selected {
+      ends = selected.ends
+      text = self.text(of: selected.copied)
+    } else if case .document = row, pressed.selection.length > 0 {
+      ends = [pressed.rows.lowerBound, pressed.rows.upperBound].map {
         VersionLine(version: line.version, line: $0)
       }
       text = nil
     } else {
-      lines = selected ?? [line]
-      text = self.text(of: lines)
+      ends = [line]
+      text = self.text(of: [line])
     }
-    // 行は並びの順で、新しい側の行への対応は単調なので、両端だけを変換する。
-    let first = lines.first.flatMap { newLine(of: $0, in: plan) }
-    let last = lines.last.flatMap { newLine(of: $0, in: plan) }
+    // 新しい側の行への対応は、どちらの側でも単調なので、両端だけを変換する。
+    let numbers = ends.compactMap { newLine(of: $0, in: plan) }
     return DiffMenuTarget(
       pressedLine: newLine(of: line, in: plan),
-      lines: first.flatMap { first in last.map { first...max(first, $0) } }, text: text,
+      lines: numbers.min().flatMap { first in numbers.max().map { first...$0 } }, text: text,
       change: stage?.change)
   }
 
-  private func versionLine(of row: NumberSelectRow, on surface: any TextSurface) -> VersionLine? {
+  private func versionLine(
+    of row: NumberSelectRow, on surface: any TextSurface, in plan: RowPlan
+  ) -> VersionLine? {
     switch row {
     case .document(let line):
       let version: TextVersion = surface === oldSurface ? .old : .new
       guard text(of: version) != nil else { return nil }
       return VersionLine(version: version, line: line)
     case .inserted(let source, let line):
-      return VersionLine(version: presented == .inline && source == 0 ? .old : .middle, line: line)
+      guard presented == .inline, source == 0 else {
+        return VersionLine(version: .middle, line: line)
+      }
+      // 重なりの上段のまとまった行は HEAD の行に描くが、ほかのまとまった行と同じく、新しい側（index）の行として扱う。
+      if case .layered(let layers, _) = plan,
+        let index = layers.staged.newLine(pairedWithOld: line)
+      {
+        return VersionLine(version: .middle, line: index)
+      }
+      return VersionLine(version: .old, line: line)
     }
   }
 
   /// 押した行 `row` の部分操作の対象と、`row` を含む行番号の選択があればその選択の行。
   private func stageTarget(
     of row: NumberSelectRow, group: Int?, on surface: any TextSurface
-  ) -> (change: DiffMenuTarget.Change, selected: [VersionLine]?)? {
+  ) -> (change: DiffMenuTarget.Change, selected: SelectedLines?)? {
     guard let group, let layout = numberSelectLayout(for: surface),
       let (bucket, target) = DiffStage.mapRow(row, group: group, in: layout)
     else { return nil }
@@ -101,33 +124,46 @@ extension EditorDiff {
       selection.contains(target)
     {
       return (
-        DiffMenuTarget.Change(bucket: bucket, target: .lines(selection.patchSelection)),
-        versionLines(of: selection, in: blocks, plan: layout.plan)
+        DiffMenuTarget.Change(
+          bucket: bucket, target: .lines(selection.patchSelection), lineCount: selection.count),
+        selectedLines(selection, in: blocks, layout)
       )
     }
     return blocks.first { $0.contains(target) }.map {
-      (DiffMenuTarget.Change(bucket: bucket, target: .hunk(old: $0.old, new: $0.new)), nil)
+      (
+        DiffMenuTarget.Change(
+          bucket: bucket, target: .hunk(old: $0.old, new: $0.new), lineCount: $0.lineCount), nil
+      )
     }
   }
 
-  /// 行番号で選んだ行を、かたまりごとに、消した行、足した行の順に並べた列。
-  private func versionLines(
-    of selection: DiffLineSelection, in blocks: [DiffStage.Block], plan: RowPlan
-  ) -> [VersionLine] {
+  /// 行番号で選んだ行。コピーする行の順は、インラインでは並びの順、並列ではかたまりごとに、消した行、足した行の順。
+  private func selectedLines(
+    _ selection: DiffLineSelection, in blocks: [DiffStage.Block], _ layout: DiffStage.Layout
+  ) -> SelectedLines {
     let versions: (old: TextVersion, new: TextVersion) =
-      switch (plan, selection.bucket) {
+      switch (layout.plan, selection.bucket) {
       case (.twoWay, _): (.old, .new)
       case (.layered, .staged): (.old, .middle)
       case (.layered, .unstaged): (.middle, .new)
       }
-    return blocks.flatMap { block in
-      block.old.filter(selection.oldLines.contains).map {
-        VersionLine(version: versions.old, line: $0)
-      }
-        + block.new.filter(selection.newLines.contains).map {
-          VersionLine(version: versions.new, line: $0)
+    let old = { VersionLine(version: versions.old, line: $0) }
+    let new = { VersionLine(version: versions.new, line: $0) }
+    let copied =
+      if layout.isSide {
+        blocks.flatMap { block in
+          block.old.filter(selection.oldLines.contains).map(old)
+            + block.new.filter(selection.newLines.contains).map(new)
         }
-    }
+      } else {
+        DiffStage.selectableRows(for: selection.bucket, in: layout).filter(selection.contains)
+          .compactMap { $0.new.map(new) ?? $0.old.map(old) }
+      }
+    let (oldLines, newLines) = (selection.oldLines, selection.newLines)
+    return SelectedLines(
+      copied: copied,
+      ends: [oldLines.min(), oldLines.max()].compactMap { $0.map(old) }
+        + [newLines.min(), newLines.max()].compactMap { $0.map(new) })
   }
 
   private func newLine(of line: VersionLine, in plan: RowPlan) -> Int? {
@@ -136,21 +172,21 @@ extension EditorDiff {
     switch (line.version, plan) {
     case (.new, _):
       mapped = line.line
-    case (_, .twoWay(let hunks, _)):
-      mapped = DiffMenuTarget.newLine(ofOld: line.line, hunks)
-    case (_, .layered(let segments, _)):
+    case (_, .twoWay(let lines, _)):
+      mapped = DiffMenuTarget.newLine(ofOld: line.line, lines.remainders)
+    case (_, .layered(let layers, _)):
       if line.version == .old,
-        let emptied = segments.first(where: { $0.index.isEmpty && $0.head.contains(line.line) })
+        let emptied = layers.remainders.first(where: {
+          $0.index.isEmpty && $0.head.contains(line.line)
+        })
       {
         // index で消えた行を index の境に対応づけると、同じ境に未ステージで足した行の後ろへずれる。
         mapped = emptied.worktree.lowerBound
       } else {
         let index =
           line.version == .old
-          ? DiffMenuTarget.newLine(ofOld: line.line, DiffStage.hunks(for: .staged, in: segments))
-          : line.line
-        mapped = DiffMenuTarget.newLine(
-          ofOld: index, DiffStage.hunks(for: .unstaged, in: segments))
+          ? DiffMenuTarget.newLine(ofOld: line.line, layers.staged.remainders) : line.line
+        mapped = DiffMenuTarget.newLine(ofOld: index, layers.unstaged.remainders)
       }
     }
     return min(mapped, new.lineCount - 1)

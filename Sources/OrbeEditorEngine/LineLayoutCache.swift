@@ -11,17 +11,14 @@ struct LaidOutLine {
   var xs: [Float] = []
   /// 基線からの y（pt、上が正）。全部 0 の行（ほとんどの行）では空。
   var ys: [Float] = []
-  /// 元の行の UTF-16 の位置。
-  var offsets: [Int32] = []
+  /// 組んだ列（行か段）の中の位置。
+  var offsets: [ShownOffset] = []
   var width: CGFloat = 0
-  /// 組んだ段の長さ（UTF-16。打ち切って描かない単位を含み、改行と行末の `\r` を除く。折り返さない行では行の中身の長さ
-  /// ——`LineShaper.Source.length`）。
-  var length: Int
   /// 打ち切って描かない単位の数と、行末に出す印（打ち切っていなければ nil）。
   var omitted = 0
   var omittedMark: OmittedMark?
-  /// 行の中の位置と x の対応（キャレット・選択の地・強調の地・装備・横の「見えるところまで」が要る行だけ。要るまで
-  /// 作らない）。
+  /// 組んだ列の中の位置と x の対応（キャレット・字の範囲の地・選択の地・強調の地・装備・横の「見えるところまで」が要る行
+  /// だけ。要るまで作らない）。
   var carets: CaretMap?
   /// 行の装備の素。
   var decor: LineDecor
@@ -42,8 +39,7 @@ struct LaidOutLine {
     }
   }
 
-  init(_ shaped: ShapedLine, length: Int, fonts registry: FontRegistry, decor: LineDecor) {
-    self.length = length
+  init(_ shaped: ShapedLine, fonts registry: FontRegistry, decor: LineDecor) {
     self.decor = decor
     let raised = shaped.runs.contains { $0.ys.contains { $0 != 0 } }
     for run in shaped.runs {
@@ -52,7 +48,7 @@ struct LaidOutLine {
       glyphs.append(contentsOf: run.glyphs)
       xs.append(contentsOf: run.xs.map(Float.init))
       if raised { ys.append(contentsOf: run.ys.map(Float.init)) }
-      offsets.append(contentsOf: run.offsets.map { Int32($0) })
+      offsets.append(contentsOf: run.offsets)
     }
     width = shaped.width
     omitted = shaped.omitted
@@ -119,8 +115,8 @@ private struct Bounded<Key: Hashable, Value> {
 /// 描画スレッドの行の組版のキャッシュ（面ごと）。2 段で引く。組む単位は行の段（折り返さない行は行全体の 1 段）。
 ///
 /// - 前のコマで描いた段（写しの版と行と段 → 組んだ結果）: 定常のスクロールでは見えている段のほとんどがここで当たり、行の
-///   中身を写さず・ハッシュしない。本文の編集は変わった行の段だけを捨て、後ろの行をずらす。版かタブの桁か折り返しの幅か
-///   リンク検出スキームが知らない形で変われば全部捨てる。
+///   中身をコピーもハッシュもしない。本文の編集は変わった行の段だけを捨て、後ろの行をずらす。版かタブの桁か折り返しの幅か
+///   リンク検出スキームが知らない形で変われば全部捨てる。行へ差し込む字は版に依らず変わるので、段ごとに比べる。
 /// - 描く単位の列（行か段の中身）とタブの桁を鍵にした結果（フォントはキャッシュごとに固定——本文は面のフォント、入力欄は
 ///   入力欄のフォント）: 編集をまたいでも同じ中身の段は組み直さない。装備は行の中身とリンク検出スキームで決まる（段の中身
 ///   だけでは決まらない）ので、鍵にも結果にも入れず、引いた呼び手が置く。
@@ -165,8 +161,14 @@ final class LineLayoutCache {
   private(set) var shapedTotal = 0
   /// 行の中身を読んだ（読みの表に無かった）行の数の、面を結んでからの合計。
   private(set) var readTotal = 0
-  private var drawnRows: [Segment: LaidOutLine] = [:]
-  private var frameRows: [Segment: LaidOutLine] = [:]
+  /// 描いた段と、組んだときに行へ差し込んでいた字。
+  private struct Drawn {
+    let laid: LaidOutLine
+    let insertions: LineInsertions?
+  }
+
+  private var drawnRows: [Segment: Drawn] = [:]
+  private var frameRows: [Segment: Drawn] = [:]
   private var rowsVersion: Int?
   private var rowsTabColumns: Int?
   private var rowsWrapWidth: Double?
@@ -231,27 +233,33 @@ final class LineLayoutCache {
   }
 
   /// このコマで描く行 `row` を、行全体を 1 段として組んだ結果。前のコマで描いた行に無ければ、行の中身 `source` を読んで
-  /// 引く。`carets` なら位置と x の対応も持たせる。
+  /// 引く。`insertions` は行へ差し込む字。`carets` なら位置と x の対応も持たせる。
   func line(
-    row: Int, source: () -> LineShaper.Source, tabColumns: Int, config: SurfaceConfig,
-    fonts: FontRegistry, carets: Bool = false
+    row: Int, insertions: LineInsertions? = nil, source: () -> LineShaper.Source, tabColumns: Int,
+    config: SurfaceConfig, fonts: FontRegistry, carets: Bool = false
   ) -> LaidOutLine {
     let key = Segment(row: row, segment: 0)
-    if let laid = drawn(key, carets: carets) { return keep(key, laid) }
-    return keep(
-      key, line(source(), tabColumns: tabColumns, config: config, fonts: fonts, carets: carets))
+    return reuse(key, insertions, carets: carets)
+      ?? keep(
+        key, insertions,
+        line(source(), tabColumns: tabColumns, config: config, fonts: fonts, carets: carets))
   }
 
-  /// 前のコマで描いた段 `segment`（`carets` なら位置と x の対応を持つもの。無ければ nil）。
-  func drawn(_ segment: Segment, carets: Bool) -> LaidOutLine? {
-    guard let laid = drawnRows[segment], !carets || laid.carets != nil else { return nil }
-    return laid
+  /// 前のコマで描いた段 `segment` を、このコマでも描く。行へ差し込む字 `insertions` が組んだときと違うか、`carets` なのに位置と
+  /// x の対応を持たなければ nil。
+  func reuse(_ segment: Segment, _ insertions: LineInsertions?, carets: Bool) -> LaidOutLine? {
+    guard let drawn = drawnRows[segment], !carets || drawn.laid.carets != nil,
+      drawn.insertions == insertions
+    else { return nil }
+    frameRows[segment] = drawn
+    return drawn.laid
   }
 
-  /// 段 `segment` をこのコマで描く（次のコマの「前のコマで描いた段」になる）。
-  @discardableResult
-  func keep(_ segment: Segment, _ laid: LaidOutLine) -> LaidOutLine {
-    frameRows[segment] = laid
+  /// 段 `segment` を組んだ結果 `laid` を、このコマで描く（次のコマの「前のコマで描いた段」になる）。
+  func keep(
+    _ segment: Segment, _ insertions: LineInsertions?, _ laid: LaidOutLine
+  ) -> LaidOutLine {
+    frameRows[segment] = Drawn(laid: laid, insertions: insertions?.detached)
     return laid
   }
 
@@ -262,11 +270,9 @@ final class LineLayoutCache {
   }
 
   /// 編集 `edit` の後の行へ写す（変わった行の段は捨て、後ろの行はずらす）。
-  private static func shifted(_ rows: [Segment: LaidOutLine], by edit: RowEdit) -> [Segment:
-    LaidOutLine]
-  {
+  private static func shifted(_ rows: [Segment: Drawn], by edit: RowEdit) -> [Segment: Drawn] {
     let delta = edit.inserted - edit.rows.count
-    var result: [Segment: LaidOutLine] = [:]
+    var result: [Segment: Drawn] = [:]
     for (key, value) in rows {
       if key.row < edit.rows.lowerBound {
         result[key] = value
@@ -299,7 +305,8 @@ final class LineLayoutCache {
     let shown = LineShaper.display(source)
     let decor = LineDecor(source, schemes: rowsLinkSchemes)
     reads.insert(
-      (shown, decor), for: key, weight: source.head.count + shown.units.count + decor.weight,
+      (shown, decor), for: key,
+      weight: source.head.count + (source.original?.count ?? 0) + shown.units.count + decor.weight,
       now: clock)
     return (shown, decor)
   }
@@ -327,8 +334,7 @@ final class LineLayoutCache {
     if let found { return found }
     shapedInFrame += 1
     let shaped = shape()
-    var line = LaidOutLine(
-      shaped, length: shown.units.count + shown.omitted, fonts: fonts, decor: .empty)
+    var line = LaidOutLine(shaped, fonts: fonts, decor: .empty)
     if carets { line.carets = shaped.carets }
     if line.omitted > 0 {
       line.omittedMark = LaidOutLine.OmittedMark(

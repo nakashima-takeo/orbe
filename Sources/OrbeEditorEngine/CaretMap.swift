@@ -1,11 +1,12 @@
 import CoreText
 import Foundation
+import OrbeEditorCore
 
-/// 行の中の位置と x の対応。描画スレッド（キャレット・選択の地・横の「見えるところまで」）と main（↑↓の横位置）が同じ
+/// 組んだ列（行か段）の中の位置と x の対応。描画スレッド（キャレット・選択の地・横の「見えるところまで」）と main（↑↓の横位置）が同じ
 /// 対応を使うので、キャレット・選択の地の端が描いた字と食い違わない（クリックの当たりは同じ組版の行から Core Text が引く）。組んだ行の双方向の対応
 /// （`CTLineEnumerateCaretOffsets` の字ごとの前と後ろの縁）から作り、右から左の字の並びでも字の見た目の位置に合う。
 struct CaretMap: Sendable {
-  /// 見た目の順（左から右）の run——元の行の区間と、右から左か。
+  /// 見た目の順（左から右）の run——組んだ列の区間と、右から左か。
   struct Run: Sendable {
     let range: Range<Int>
     let rightToLeft: Bool
@@ -64,14 +65,14 @@ struct CaretMap: Sendable {
   var count: Int { primary.count - 1 }
 
   /// 位置のキャレットの x（主）。
-  func x(_ offset: Int) -> CGFloat {
-    offset > count ? width : CGFloat(primary[max(0, offset)])
+  func x(at offset: ShownOffset) -> CGFloat {
+    offset.index > count ? width : CGFloat(primary[max(0, offset.index)])
   }
 
-  /// 元の行の区間 `from..<to` を塗る見た目の区間（左から右）。右から左の字を挟めば、論理の 1 区間が見た目では複数に分かれる。
-  func segments(from: Int, to: Int) -> [ClosedRange<CGFloat>] {
-    let from = max(0, from)
-    let to = min(to, count)
+  /// 組んだ列の区間 `range` を塗る見た目の区間（左から右）。右から左の字を挟めば、論理の 1 区間が見た目では複数に分かれる。
+  func segments(in range: Range<ShownOffset>) -> [ClosedRange<CGFloat>] {
+    let from = max(0, range.lowerBound.index)
+    let to = min(range.upperBound.index, count)
     var result: [ClosedRange<CGFloat>] = []
     for run in runs {
       let lower = max(from, run.range.lowerBound)
@@ -87,5 +88,12 @@ struct CaretMap: Sendable {
       }
     }
     return result
+  }
+}
+
+extension CTLine {
+  /// x にいちばん近い位置（右から左の字の並びでも見た目に合う）。
+  func offset(nearestX x: CGFloat) -> ShownOffset {
+    ShownOffset(max(0, CTLineGetStringIndexForPosition(self, CGPoint(x: x, y: 0))))
   }
 }

@@ -54,11 +54,19 @@ final class EditorShellModel {
     let isPreview: Bool
     /// 印（無し・未保存・ディスクが変わった）。
     let mark: EditorItemListRow.Mark
-    /// 今の見せ方（整形できない文書は nil）。
-    var form: DocumentForm?
+    /// 右端のボタンの操作（無い種類の文書は nil）。
+    var action: FileAction?
     /// 「開いたままにする」にキーの札 ↵ を付けるか（仮の文書で、検索結果の列にフォーカスがある間——↵ が普通の文書として
     /// 開く操作になる、ただ 1 つの場所）。
     let showsKeepOpenKey: Bool
+  }
+
+  /// 上のバーの右端のボタンが行う、今の文書への操作。
+  enum FileAction: Equatable {
+    /// 見せ方を `DocumentForm` に替える。
+    case show(DocumentForm)
+    /// 既定のブラウザで開く。`saves` なら、先に保存する。
+    case openInBrowser(saves: Bool)
   }
 
   /// 左の列に出している中身（pane が画面から決めて写す）。
@@ -91,8 +99,8 @@ final class EditorShellModel {
   @ObservationIgnored var toggleItemList: () -> Void = {}
   /// 上のバーの「開いたままにする」を押した（今の仮の文書を普通の文書にする）。
   @ObservationIgnored var keepOpen: () -> Void = {}
-  /// 上のバーの見せ方のボタンを押した（今の文書をその見せ方にする）。
-  @ObservationIgnored var setForm: (DocumentForm) -> Void = { _ in }
+  /// 上のバーの右端のボタンを押した（今の文書にその操作を行う）。
+  @ObservationIgnored var performFileAction: (FileAction) -> Void = { _ in }
   /// 今の項目のボタンの枠（バーの座標）が変わった。pane の幾何の入力で、写しには書かない。
   @ObservationIgnored var itemButtonFrameDidChange: (CGRect) -> Void = { _ in }
   /// 画面の札の枠（バーの座標）が変わった。札が消えたか、幅が足りず行から落ちたら nil。pane の右クリックの当たりの入力で、

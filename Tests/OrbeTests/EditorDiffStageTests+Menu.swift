@@ -280,12 +280,12 @@ extension EditorDiffStageTests {
   }
 
   /// 作業ツリーの `path` の行 `line`（書き直しの途中などで、まだ無ければ nil）。
-  private func work(_ path: String, _ line: Int) -> String? {
+  func work(_ path: String, _ line: Int) -> String? {
     let text = try? String(contentsOf: repo.url(path), encoding: .utf8)
     return text?.components(separatedBy: "\n").dropFirst(line).first
   }
 
-  private func index(_ path: String) -> [String] {
+  func index(_ path: String) -> [String] {
     repo.git(["show", ":" + path]).stdoutText.components(separatedBy: "\n")
   }
 
@@ -298,15 +298,18 @@ extension EditorDiffStageTests {
   }
 
   /// `key` の個別の差分を開く。
-  private func open(_ key: EditorDiff.Key, in tab: WorkspaceTab) throws -> EditorDiffList {
+  func open(_ key: EditorDiff.Key, in tab: WorkspaceTab) throws -> EditorDiffList {
     let diff = try tab.group.editor.openDiff(key)
-    pumpMain(until: { diff.isCaughtUp && diff.appliedPlan != nil }, "\(key.kind) の差分")
+    pumpMain(until: { diff.isCaughtUp && diff.applied != nil }, "\(key.kind) の差分")
     return try XCTUnwrap(tab.group.view.editor.diffList)
   }
 
-  /// `path` の差分の行 `row` の本文（`onOldSide` なら左右の差分の左）を右クリックして出るメニュー。
-  private func menu(
+  /// `path` の差分の行 `row`（`onOldSide` なら左右の差分の左。差し込んだ行なら区分 `bucket` のもの）の、面の横の位置 `x`
+  /// （無ければ本文の行頭）、上から `segment` 段目を右クリックして出るメニュー。
+  func menu(
     _ list: EditorDiffList, _ path: String, _ row: NumberSelectRow, onOldSide: Bool = false,
+    bucket: DiffStageBucket = .unstaged, segment: Int = 0,
+    x: ((MetalTextSurface) -> CGFloat)? = nil,
     file: StaticString = #filePath, line: UInt = #line
   ) throws -> NSMenu {
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack, file: file, line: line)
@@ -322,14 +325,13 @@ extension EditorDiffStageTests {
       case .document(let line): surface.rows.y(ofLine: line)
       case .inserted:
         try XCTUnwrap(
-          surface.contentTop(of: row, group: DiffStageBucket.unstaged.rawValue), file: file,
-          line: line)
+          surface.contentTop(of: row, group: bucket.rawValue), file: file, line: line)
       }
     let point = surface.viewRect(
       CGRect(
-        x: surface.surfaceLayout.text.minX + 2,
+        x: x?(surface) ?? surface.surfaceLayout.text.minX + 2,
         y: surface.topInset + CGFloat(top - surface.scrollPosition.y)
-          + surface.config.lineHeight / 2, width: 0, height: 0)
+          + (CGFloat(segment) + 0.5) * surface.config.lineHeight, width: 0, height: 0)
     ).origin
     return try XCTUnwrap(
       rightClick(stack.place.view, at: point), "メニューが出る", file: file, line: line)
@@ -347,12 +349,12 @@ extension EditorDiffStageTests {
       rightClick(stack.place.view, at: NSPoint(x: frame.midX, y: frame.midY)), "メニューが出る")
   }
 
-  private func copied(_ menu: NSMenu) throws -> String? {
+  func copied(_ menu: NSMenu) throws -> String? {
     try choose(.menuCopy, in: menu)
     return AppPasteboard.current.string(forType: .string)
   }
 
-  private func reference(_ menu: NSMenu) throws -> String? {
+  func reference(_ menu: NSMenu) throws -> String? {
     try choose(.editorMenuCopyPathWithLine, in: menu)
     return AppPasteboard.current.string(forType: .string)
   }

@@ -141,7 +141,7 @@ final class EditorDiffAllChanges: EditorDiffSource {
       case .text(let indexText)? = files.state(
         of: RootFiles.Version(path: id.path, revision: .index))
     else { return true }
-    return document.hunksAreCurrent && utf8Equal(document.hunksBase, indexText)
+    return document.hunksAreCurrent && utf8Equal(document.hunksBase(for: .diff), indexText)
   }
 
   // MARK: - 作業ツリーの姿ごとの解決
@@ -175,7 +175,7 @@ final class EditorDiffAllChanges: EditorDiffSource {
     let isSubmodule = head.isSubmodule || index.isSubmodule
     if versionsEqual(head, index) {
       if case .text(let indexText) = index {
-        guard utf8Equal(document.hunksBase, indexText) else { return .wait }
+        guard utf8Equal(document.hunksBase(for: .diff), indexText) else { return .wait }
         return .document(base: indexText)
       }
       return .documentReplacing(old: head.sideText, isSubmodule: isSubmodule)

@@ -160,7 +160,7 @@ final class LinePatchTests: XCTestCase {
   func testHunkAndLineSelectionAndUnchangedLinesExclusion() {
     let old = "1\n2\n3\n4\n5\n"
     let new = "1\nTWO\nTHREE\n4\nFIVE\n"
-    let hunks = LineDiff.hunks(old: old, new: new, limit: .edits(10_000))
+    let hunks = LineDiff.hunks(old: old, new: new, limit: LineDiff.diff)
     XCTAssertEqual(hunks.count, 2)
 
     // 1 つ目のハンクだけステージ
@@ -191,6 +191,40 @@ final class LinePatchTests: XCTestCase {
         old: .present(old), new: .present(new),
         selection: .init(oldLines: [0, 3], newLines: [0, 3]), direction: .forward),
       .init(content: .present(old), changed: false))
+  }
+
+  /// 連続する行を書き換えた区間から途中の 1 行だけを選ぶと、対になる行は元の位置で入れ替わる。対にならない行は、残した古い行の
+  /// 後ろに並ぶ。
+  func testALineInTheMiddleOfAHunkKeepsItsPlaceWhenItIsPaired() {
+    let old = "let a = 1\nlet b = 1\nlet c = 1\n"
+    let new = "let a = 2\nlet b = 2\nlet c = 2\n"
+    XCTAssertEqual(
+      LinePatch.apply(
+        old: .present(old), new: .present(new), selection: .init(oldLines: [1], newLines: [1]),
+        direction: .forward),
+      .init(content: .present("let a = 1\nlet b = 2\nlet c = 1\n"), changed: true))
+    XCTAssertEqual(
+      LinePatch.apply(
+        old: .present(old), new: .present(new), selection: .init(oldLines: [1], newLines: [1]),
+        direction: .reverse),
+      .init(content: .present("let a = 2\nlet b = 1\nlet c = 2\n"), changed: true))
+    // 対の片側だけを選べば、両方の行がその位置に並ぶ。
+    XCTAssertEqual(
+      LinePatch.apply(
+        old: .present(old), new: .present(new), selection: .init(newLines: [1]),
+        direction: .forward),
+      .init(content: .present("let a = 1\nlet b = 1\nlet b = 2\nlet c = 1\n"), changed: true))
+    // 対の後ろに足した行と、末尾改行の削除は、対の行と別に選べる。
+    XCTAssertEqual(
+      LinePatch.apply(
+        old: .present("x\nlet a = 1\n"), new: .present("x\nlet a = 2\nadded"),
+        selection: .init(oldLines: [1], newLines: [1]), direction: .forward),
+      .init(content: .present("x\nlet a = 2\n"), changed: true))
+    XCTAssertEqual(
+      LinePatch.apply(
+        old: .present("a\nb\nc\n"), new: .present("A\nB\nC\n"),
+        selection: .init(oldLines: [1], newLines: [1]), direction: .forward),
+      .init(content: .present("a\nc\nB\n"), changed: true))
   }
 
   func testTrailingNewlineSentinelPreservesPosition() {
@@ -252,7 +286,7 @@ final class LinePatchTests: XCTestCase {
     let nfc = "caf\u{E9}\n"
     let nfd = "cafe\u{301}\n"
     XCTAssertEqual(nfc, nfd, "前提: String.== では等しい")
-    let hunks = LineDiff.hunks(old: nfc, new: nfd, limit: .edits(10_000))
+    let hunks = LineDiff.hunks(old: nfc, new: nfd, limit: LineDiff.diff)
     XCTAssertEqual(hunks.count, 1)
 
     let applied = LinePatch.apply(

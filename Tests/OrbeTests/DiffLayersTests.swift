@@ -249,8 +249,8 @@ final class DiffLayersTests: OrbeTestCase {
       let headRope = TextRope(head.map { $0 + "\n" }.joined())
       let indexRope = TextRope(index.map { $0 + "\n" }.joined())
       let workRope = TextRope(worktree.map { $0 + "\n" }.joined())
-      let staged = LineDiff.hunks(old: headRope, new: indexRope, limit: EditorDiff.hunkLimit)
-      let unstaged = LineDiff.hunks(old: indexRope, new: workRope, limit: EditorDiff.hunkLimit)
+      let staged = LineDiff.hunks(old: headRope, new: indexRope, limit: LineDiff.diff)
+      let unstaged = LineDiff.hunks(old: indexRope, new: workRope, limit: LineDiff.diff)
       let segments = DiffLayers.merge(staged: staged, unstaged: unstaged)
       verifyInvariants(
         segments,

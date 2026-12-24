@@ -29,6 +29,8 @@ public struct SurfacePresentation: Equatable {
   /// 行の上書き。文書の行の区間（`LineSpan.override`）と差し込んだ行（`InsertedLine.override`）と、行の頭の印を引いている
   /// 範囲（`LeadingMark.dragOverride`）が番号で指す。
   public var lineOverrides: [LineOverride]
+  /// 字の範囲の見え方。範囲（`SurfaceCharacters.Span.style`）が番号で指す。
+  public var characterStyles: [CharacterStyle]
   /// 行の頭の印の見え方（nil なら頭の列を持たず、印を出さない）。
   public var leadingMark: LeadingMark?
   /// 面が、相手の面と行を揃えるために作る空きに当てる行の型（`lineStyles` の番号。nil なら何も
@@ -53,7 +55,8 @@ public struct SurfacePresentation: Equatable {
     numberWidth: CGFloat? = nil,
     numberTrailing: CGFloat? = nil, signWidth: CGFloat = 0, showsMarks: Bool = true,
     lineStyles: [LineStyle] = [], lineOverrides: [LineOverride] = [],
-    leadingMark: LeadingMark? = nil, gapStyle: Int? = nil, foldBand: FoldBand? = nil,
+    characterStyles: [CharacterStyle] = [], leadingMark: LeadingMark? = nil, gapStyle: Int? = nil,
+    foldBand: FoldBand? = nil,
     rowBands: [RowBand] = [], actionGutter: ActionGutter? = nil,
     numberSelectHover: NSColor? = nil, numberSelectDragOverride: Int? = nil,
     linkSchemes: LinkDetector.Schemes = .all
@@ -68,6 +71,7 @@ public struct SurfacePresentation: Equatable {
     self.showsMarks = showsMarks
     self.lineStyles = lineStyles
     self.lineOverrides = lineOverrides
+    self.characterStyles = characterStyles
     self.leadingMark = leadingMark
     self.gapStyle = gapStyle
     self.foldBand = foldBand
@@ -94,7 +98,7 @@ public struct LeadingBar: Equatable {
 }
 
 /// 行の型——行の見え方。色は名前つき（dynamic）の NSColor を渡し、外観は面が描くときに解く。面は型の意味（追加・削除・
-/// 詰め物）を知らない。字は型に依らず構文の色で描く。
+/// 詰め物）を知らない。字は型に依らず構文の色で描く（字の範囲の中だけ、`CharacterStyle` の色に替わる）。
 public struct LineStyle: Equatable {
   /// 行の地（行番号の列の左端から面の右端——縦スクロールバーの列の下——まで）。
   public var background: LineBackground?

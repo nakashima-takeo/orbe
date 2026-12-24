@@ -180,7 +180,7 @@ extension EditorDiffStageTests {
     let pane = tab.group.view.editor
     let diff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
     tab.group.editor.selectScreen(.changes)
-    pumpMain(until: { diff.content == .ready && diff.appliedPlan != nil }, "diff 準備")
+    pumpMain(until: { diff.content == .ready && diff.applied?.plan != nil }, "diff 準備")
     diff.openFolds(diff.folding.placed.map(\.old))
     pane.layoutSubtreeIfNeeded()
     let list = try XCTUnwrap(pane.diffList)

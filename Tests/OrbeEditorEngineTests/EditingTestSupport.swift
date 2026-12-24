@@ -11,8 +11,10 @@ enum Editing {
   static let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular) as CTFont
   static let cache = LineStopsCache(font: font)
   static var cell: CGFloat {
-    LineShaper.shape(LineShaper.source(row: 0, in: TextRope(" ")).source, font: font, tabWidth: 0)
-      .width
+    LineShaper.shape(
+      LineShaper.source(fieldRow: 0, in: TextRope(" ")).source, font: font, tabWidth: 0
+    )
+    .width
   }
 
   /// 「|」（キャレット）か「[」「]」（選択。`[` が動かない側、`]` がキャレット）を含む本文の、状態と本文。

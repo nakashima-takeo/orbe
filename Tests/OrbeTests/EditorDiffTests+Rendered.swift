@@ -34,6 +34,7 @@ extension EditorDiffTests {
     try hosted.scroll(to: "語0350")
     session.selectScreen(.changes)
     pane.layoutSubtreeIfNeeded()
+    pumpMain(until: { diff.isCaughtUp && diff.carried == nil }, "前提: 戻った diff の並びが出る")
     let rows = try XCTUnwrap(surface.rowsBelowTop(of: "語0350", in: text))
     XCTAssertEqual(rows, 0, accuracy: 2)
   }

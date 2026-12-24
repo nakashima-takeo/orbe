@@ -20,7 +20,7 @@ extension EditorDiffStageTests {
     let pane = tab.group.view.editor
     let diff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
     tab.group.editor.selectScreen(.changes)
-    pumpMain(until: { diff.content == .ready && diff.appliedPlan != nil }, "diff 準備")
+    pumpMain(until: { diff.content == .ready && diff.applied?.plan != nil }, "diff 準備")
     let list = try XCTUnwrap(pane.diffList)
     let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
     window.makeFirstResponder(list.stack.responder)
@@ -128,7 +128,7 @@ extension EditorDiffStageTests {
     let pane = tab.group.view.editor
     let diff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
     tab.group.editor.selectScreen(.changes)
-    pumpMain(until: { diff.content == .ready && diff.appliedPlan != nil }, "diff 準備")
+    pumpMain(until: { diff.content == .ready && diff.applied != nil }, "diff 準備")
     let stack = try XCTUnwrap(pane.diffList?.stack as? MetalSurfaceStack)
     let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
     window.makeFirstResponder(stack.responder)
@@ -209,7 +209,7 @@ extension EditorDiffStageTests {
     tab.group.editor.selectScreen(.changes)
     pane.layoutSubtreeIfNeeded()
     pumpMain(
-      until: { diff.content == .ready && diff.appliedPlan != nil && diff.placement == .placed },
+      until: { diff.content == .ready && diff.applied?.plan != nil && diff.placement == .placed },
       "非表示 pane で diff 準備完了")
     let list = try XCTUnwrap(pane.diffList)
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
@@ -237,7 +237,7 @@ extension EditorDiffStageTests {
     XCTAssertFalse(diff.hasBeenShown)
 
     // `baseline` 更新 → `waitUntilCaughtUp()` が `EditorDocument.receive()`（`isReceiving == true`）内で
-    // `settleHunks` → `onPlanChange` → `clearLineSelection` → `diffLineSelectionDidChange` を駆動する。
+    // `announceHunks` → `onPlanChange` → `clearLineSelection` → `diffLineSelectionDidChange` を駆動する。
     // 末尾側の行だけ差を変えることで、表示中の上端より上の行高を保ったまま `RowPlan` を変化させる。
     var updatedBase = lines
     updatedBase[58] = "BASE 58"

@@ -143,6 +143,43 @@ final class SurfaceFoldsTests: EngineTestCase {
     XCTAssertEqual(line(of: surface), 189, "進む先に見えている行が無ければ手前で止まる")
   }
 
+  /// ⌥⌘↑↓ は、帯に接する行からは隣の畳んだ行へカーソルを足し、受け手へ畳みの添字を渡す（受け手が畳みを開く）。
+  func testAddingACursorNextToABandEntersTheFold() throws {
+    struct Case {
+      let folds: [Range<Int>]
+      /// 選択の両端の行と列。
+      let from: [[Int]]
+      let below: Bool
+      /// カーソルごとの、選択の両端の行（元のカーソル、足したカーソルの順）。
+      let expected: [[Int]]
+    }
+    for sample in [
+      Case(
+        folds: [10..<50], from: [[9, 0], [9, 0]], below: true, expected: [[9, 9], [10, 10]]),
+      Case(
+        folds: [10..<50], from: [[50, 0], [50, 0]], below: false, expected: [[50, 50], [49, 49]]),
+      Case(
+        folds: [10..<60], from: [[9, 0], [9, 0]], below: true, expected: [[9, 9], [10, 10]]),
+      Case(folds: [10..<50], from: [[8, 2], [9, 4]], below: true, expected: [[8, 10]]),
+    ] {
+      let opened = try hostedRows(59)
+      let surface = opened.surface
+      let target = FoldRecorder()
+      surface.setRows(folded(sample.folds, target: target))
+      surface.flush()
+      let text = try XCTUnwrap(surface.currentContent?.text)
+      let ends = sample.from.map { text.lineStart($0[0]) + $0[1] }
+      surface.selectedRange = NSRange(location: ends[0], length: ends[1] - ends[0])
+      surface.editor.perform(.insertCursor(below: sample.below))
+      surface.flush()
+      let selections = surface.editor.state.cursors.all.map(\.selection)
+      XCTAssertEqual(
+        selections.map { [$0.location, NSMaxRange($0)].map(text.row(containing:)) },
+        sample.expected, "\(sample)")
+      XCTAssertEqual(target.entered, [IndexSet(integer: 0)], "\(sample)")
+    }
+  }
+
   /// キャレットが畳んだ行に在るまま選択が変わると、確定の前に受け手へ畳みの添字を渡し、受け手がその場で置き直した並びで
   /// 確定する。並びを置いただけ・範囲の選択では呼ばない。
   func testACaretInsideAFoldAsksTheTargetToOpenIt() throws {

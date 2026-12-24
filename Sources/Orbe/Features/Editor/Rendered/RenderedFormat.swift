@@ -11,10 +11,12 @@ enum DocumentForm {
 /// 整形できる文書の種類（拡張子で決まる）。
 enum RenderedFormat {
   case markdown
+  case svg
 
   init?(_ url: URL) {
     switch url.pathExtension.lowercased() {
     case "md", "markdown": self = .markdown
+    case "svg": self = .svg
     default: return nil
     }
   }

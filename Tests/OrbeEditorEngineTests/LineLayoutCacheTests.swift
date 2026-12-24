@@ -11,7 +11,7 @@ final class LineLayoutCacheTests: XCTestCase {
   private let fonts = FontRegistry()
 
   private func source(_ string: String) -> LineShaper.Source {
-    LineShaper.source(row: 0, in: TextRope(string)).source
+    LineShaper.source(fieldRow: 0, in: TextRope(string)).source
   }
 
   @discardableResult

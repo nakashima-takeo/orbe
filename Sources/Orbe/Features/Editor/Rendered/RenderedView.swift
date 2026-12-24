@@ -5,8 +5,17 @@ import WebKit
 ///
 /// 殻のページは初めて借りられたときに読み込み、以後は中身だけを替える。借りられてから中身が整うまで（と、描画の子プロセスが
 /// 終わってから次に借りられるまで）は、地の色だけを見せる。WebKit の描画を止めないよう、中身は `isHidden` ではなく不透明度で隠す。
+///
+/// 描画が固まる場合は 2 つに分けて扱う。中身を描き終えない（描けない）ときは、借り手に面を返させる。描画の子プロセスが応えない
+/// ときは、子プロセスを終わらせ、面を捨てて作り直す。別の子プロセスで描く GPU の側が固まった場合は、面を作り直しても解けない。
+///
+/// 面を使っている間は、描画の子プロセスのメモリも見張る（`RenderedMemoryGuard`）。返されたときに多く使っていれば、固まって
+/// いなくても、子プロセスを終わらせて面を捨てる。
 @MainActor
 final class RenderedView: NSView {
+  /// 「空にする」に応えるのを待つ上限（秒）。
+  private static let responseLimit: TimeInterval = 1
+
   /// 面を借りている文書。
   private(set) weak var client: RenderedDocument?
   /// 借りた回の番号。前の回への返事と知らせを見分ける。
@@ -18,18 +27,39 @@ final class RenderedView: NSView {
   private var didLoad: CheckedContinuation<Void, any Error>?
   /// 殻のページを読み込み終えた。
   private var isLoaded = false
+  /// 返された面を空にしている。
+  private var clearing: Task<Void, Never>?
+  /// 貸した面を用意している。
+  private var preparing: Task<Void, any Error>?
+  /// 前に借りていた文書の残りが、面に在りうる。その間に子プロセスが終わっても、今の借り手のせいではない。
+  private var hasLeftovers = false
+  /// 描き終えるのを待っている中身の数。
+  private var drawingCount = 0
+  private let drawingLimit: TimeInterval
+  private lazy var deadline = RenderedDeadline(of: self, limit: drawingLimit) { [weak self] in
+    NSLog("[editor] rendered view did not finish drawing in time")
+    self?.fail()
+  }
+  private let memoryLimit: UInt64
+  private lazy var memoryGuard = RenderedMemoryGuard(limit: memoryLimit) { [weak self] in
+    guard let self, client != nil || clearing != nil else { return nil }
+    return web
+  }
 
-  /// 同梱物の根 `root` に殻のページの資源が無ければ nil（整形表示を持たない構成）。
-  init?(root: URL?) {
+  /// 同梱物の根 `root` に殻のページの資源が無ければ nil（整形表示を持たない構成）。`drawingLimit` は、中身を描き終えるのを待つ
+  /// 上限（秒）。`memoryLimit` は、描画の子プロセスに許すメモリ（バイト）。
+  init?(root: URL?, drawingLimit: TimeInterval = 10, memoryLimit: UInt64 = 2 << 30) {
     guard let page = RenderedPage(root: root) else { return nil }
     self.page = page
+    self.drawingLimit = drawingLimit
+    self.memoryLimit = memoryLimit
     images = RenderedImages(page: page)
     super.init(frame: .zero)
     wantsLayer = true
     autoresizingMask = []
-    images.document = { [weak self] number in
-      guard let self, number == self.number else { return nil }
-      return client?.document.url
+    images.document = { [weak self] number in self?.client(at: number)?.document.url }
+    images.picture = { [weak self] number, version in
+      self?.client(at: number)?.picture(version: version)
     }
     images.onChange = { [weak self] references in
       guard let self, let client else { return }
@@ -57,22 +87,17 @@ final class RenderedView: NSView {
   /// 面を `document` に貸す。前の借り手からは取り上げる。
   func lend(to document: RenderedDocument) {
     client?.release()
-    client = document
-    number += 1
-    images.follow(document.document.url)
-    let web = web ?? makeWebView()
-    web.alphaValue = 0
-    if loading == nil { loading = Task { try await load(web) } }
+    turn(to: document)
+    if web == nil { makeWebView() }
+    memoryGuard.start()
+    preparing = Task { try await prepare() }
   }
 
   /// `document` が面を返す。今の借り手でなければ何もしない。
   func giveBack(from document: RenderedDocument) {
     guard client === document else { return }
-    client = nil
-    images.follow(nil)
-    number += 1
-    web?.alphaValue = 0
-    if isLoaded { run("OrbeView.clear()", [:]) }
+    turn(to: nil)
+    clear()
     removeFromSuperview()
   }
 
@@ -82,12 +107,65 @@ final class RenderedView: NSView {
     images.documentDidMove(to: document.document.url)
   }
 
+  /// 借り手を `document` に替える（nil なら無くす）。
+  private func turn(to document: RenderedDocument?) {
+    client = document
+    number += 1
+    hasLeftovers = web != nil
+    drawingCount = 0
+    deadline.stop()
+    images.follow(document?.document.url)
+    web?.alphaValue = 0
+  }
+
+  /// 借りた回 `number` の借り手（今の回でなければ nil）。
+  private func client(at number: Int) -> RenderedDocument? {
+    number == self.number ? client : nil
+  }
+
+  /// 面を空にする。応えなければ、描画の子プロセスが固まっているので、終わらせて面を捨てる。メモリを上限の半分より多く使っていれば、
+  /// 空にせずに終わらせて捨てる——前の文書の画像は、消してもすぐには解放されず、次の文書の分と合わせて上限を超えうる。
+  private func clear() {
+    guard isLoaded, clearing == nil else { return }
+    if let footprint = process?.footprint, footprint > memoryLimit / 2 { return discardProcess() }
+    let answer = Task { _ = try? await ask("OrbeView.clear()", [:]) }
+    clearing = Task { [weak web] in
+      let isResponsive = await answer.ends(within: Self.responseLimit)
+      clearing = nil
+      guard !isResponsive, let web, web === self.web else { return }
+      NSLog("[editor] rendered view does not respond")
+      discardProcess()
+    }
+  }
+
+  /// 貸した面を用意する——前の「空にする」が済み、殻のページが読み込まれ、空の状態が画面に載るのを待つ。前の文書で固まった描画が
+  /// 解けるのを待つ時間は、次の文書の時限に数えない。
+  private func prepare() async throws {
+    await clearing?.value
+    try await loading?.value
+    try await ask("await OrbeView.prepare()", [:])
+  }
+
+  /// 貸した面の用意が済むのを待つ。待つ間に面が作り直されたら、新しい面の用意を待ち直す。
+  private func waitPrepared() async throws {
+    while let awaited = preparing {
+      let result = await awaited.result
+      if awaited == preparing { return try result.get() }
+    }
+  }
+
+  /// 見えている借り手には失敗を知らせ、面を返させる。見えていない借り手は、次に見えたときに借り直す。
+  private func fail() {
+    if isVisible { client?.viewDidFail() }
+    client?.release()
+  }
+
   // MARK: - 中身
 
-  /// `document` の中身を入れ、位置が合って描き終えたら見せる。殻のページを読み込み終えるまで待ってから、中身 `content` を取得する。
-  /// 待つ間に借り手が替わったか、取り消されたら `CancellationError`。
+  /// 面の関数 `function` で `document` の中身を入れ、描き終えたら見せる。貸した面の用意を待ってから、関数に渡す値 `content` を
+  /// 取得する。待つ間に借り手が替わったか、取り消されたら `CancellationError`。
   func show(
-    _ content: () -> [String: Any], for document: RenderedDocument
+    _ function: String, _ content: () -> [String: Any], for document: RenderedDocument
   ) async throws {
     let number = number
     func check() throws {
@@ -96,12 +174,9 @@ final class RenderedView: NSView {
     }
     do {
       try check()
-      try await loading?.value
+      try await waitPrepared()
       try check()
-      _ = try await web?.callAsyncJavaScript(
-        "await OrbeView.show(page)",
-        arguments: ["page": content().merging(["number": number]) { $1 }], in: nil,
-        contentWorld: RenderedPage.world)
+      try await draw(function, content(), for: number)
       try check()
       web?.alphaValue = 1
     } catch {
@@ -112,19 +187,45 @@ final class RenderedView: NSView {
     }
   }
 
+  /// 面の関数 `function` を呼び、描き終えるのを待つ。時限は、先に頼んだ中身を待つ間も数え続け、1 つ描き終えるたびに 0 に戻す——
+  /// 固まった面に本文の変更が続けて届いても、数え直さない。
+  private func draw(_ function: String, _ content: [String: Any], for number: Int) async throws {
+    hasLeftovers = false
+    if drawingCount == 0 { deadline.start() }
+    drawingCount += 1
+    defer {
+      if number == self.number {
+        drawingCount -= 1
+        if drawingCount == 0 { deadline.stop() } else { deadline.start() }
+      }
+    }
+    try await ask(
+      "await \(function)(argument)", ["argument": content.merging(["number": number]) { $1 }])
+  }
+
   /// 見せている中身への操作 `function` を頼む。`document` が借り手でないか、殻のページがまだ無ければ何もしない。
   func call(_ function: String, _ arguments: [String: Any], for document: RenderedDocument) {
     guard client === document, isLoaded else { return }
-    run("\(function)(argument)", ["argument": arguments.merging(["number": number]) { $1 }])
+    web?.callAsyncJavaScript(
+      "\(function)(argument)",
+      arguments: ["argument": arguments.merging(["number": number]) { $1 }],
+      in: nil, in: RenderedPage.world)
   }
 
-  private func run(_ script: String, _ arguments: [String: Any]) {
-    web?.callAsyncJavaScript(script, arguments: arguments, in: nil, in: RenderedPage.world)
+  /// 面にスクリプト `script` を頼み、返事を待つ。待つ間、面を保持しない——保持すると、返事の来ない面を捨てても解放されない。
+  private func ask(_ script: String, _ arguments: [String: Any]) async throws {
+    try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, any Error>) in
+      guard let web else { return reply.resume(throwing: CancellationError()) }
+      web.callAsyncJavaScript(script, arguments: arguments, in: nil, in: RenderedPage.world) {
+        reply.resume(with: $0.map { _ in })
+      }
+    }
   }
 
   // MARK: - 殻のページ
 
-  private func makeWebView() -> RenderedWebView {
+  /// 面を作り、殻のページを読み込み始める。
+  private func makeWebView() {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .nonPersistent()
     configuration.defaultWebpagePreferences.allowsContentJavaScript = false
@@ -140,9 +241,11 @@ final class RenderedView: NSView {
     web.owner = self
     web.allowsLinkPreview = false
     web.autoresizingMask = [.width, .height]
+    web.alphaValue = 0
     addSubview(web)
     self.web = web
-    return web
+    hasLeftovers = false
+    loading = Task { try await load(web) }
   }
 
   private func load(_ web: RenderedWebView) async throws {
@@ -160,18 +263,37 @@ final class RenderedView: NSView {
     didLoad.take()?.resume(with: result)
   }
 
-  /// 描画の子プロセスが終わったか、殻のページが働かない。面の中身を捨て、次に借りられたときに作り直す。見えている借り手には
-  /// 失敗を知らせる——同じ文書を自動で開き直すと、落ちることを繰り返す。知らせるのは捨てる前——先に捨てると、面の持つ焦点が窓へ
-  /// 落ち、替わりの見せ方へ移らない。
+  /// 今の借り手の中身で描画の子プロセスが終わったか、殻のページが働かないときに呼ぶ。借り手に面を返させて、面を捨て、次に
+  /// 借りられたときに作り直す。見えている借り手には失敗を知らせる——同じ文書を自動で開き直すと、落ちることを繰り返す。知らせるのは
+  /// 捨てる前——先に捨てると、面の持つ焦点が窓へ落ち、替わりの見せ方へ移らない。
   private func discard() {
     isLoaded = false
-    if isVisible { client?.viewDidFail() }
-    client?.release()
-    number += 1
-    web?.removeFromSuperview()
+    fail()
+    discardWebView()
+  }
+
+  /// 描画の子プロセス（番号を得られなければ nil）。
+  private var process: RenderedProcess? { web.flatMap { RenderedProcess(of: $0) } }
+
+  /// 描画の子プロセスを終わらせ、面を捨てる。
+  private func discardProcess() {
+    process?.terminate()
+    discardWebView()
+  }
+
+  /// 面を捨てる。借り手がいれば作り直して用意し、前の面が持っていた焦点を移す。
+  private func discardWebView() {
+    let old = web
     web = nil
     loading = nil
+    isLoaded = false
     finishLoading(.failure(URLError(.cancelled)))
+    if client != nil {
+      makeWebView()
+      preparing = Task { try await prepare() }
+      if window?.firstResponder === old { window?.makeFirstResponder(web) }
+    }
+    old?.removeFromSuperview()
   }
 
   /// 描く側からの知らせ `message`。前の回の知らせは捨てる。
@@ -214,7 +336,7 @@ extension RenderedView: WKNavigationDelegate {
 
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     guard webView === web else { return }
-    discard()
+    if hasLeftovers { discardWebView() } else { discard() }
   }
 }
 
