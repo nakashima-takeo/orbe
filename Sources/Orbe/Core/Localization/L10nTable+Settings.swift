@@ -230,9 +230,8 @@ extension L10n {
     ),
     .settingsHarnessFallbackScopeHelp: ("スコープを切替", "Switch scope"),
     .settingsHarnessFallbackCaption: (
-      "親、役割なしの子エージェント、および優先順が未設定の役割に適用される全体の既定優先順です。",
-      "Default priority applied to the parent session, roleless child agents, and roles without "
-        + "a dedicated priority."
+      "役割なしの会話と、優先順が未設定の役割に適用される全体の既定優先順です。",
+      "Default priority applied to roleless conversations and roles without a dedicated priority."
     ),
     .settingsHarnessFallbackMoveUp: ("上へ (⌥↑)", "Move up (⌥↑)"),
     .settingsHarnessFallbackMoveDown: ("下へ (⌥↓)", "Move down (⌥↓)"),
@@ -272,6 +271,15 @@ extension L10n {
     ),
     .settingsHarnessAdapterCommandAgy: (
       "agy の ACP アダプタコマンド", "agy ACP Adapter Command"
+    ),
+    .settingsJobDefaultApprovalPolicy: (
+      "ジョブの承認ポリシーの既定", "Default Job Approval Policy"
+    ),
+    .settingsJobDefaultInteractionPolicy: (
+      "ジョブの確認待ちの扱いの既定", "Default Job Interaction Policy"
+    ),
+    .settingsJobDefaultInteractionTimeout: (
+      "ジョブの確認待ちの上限の既定", "Default Job Interaction Timeout"
     ),
     .settingsBackgroundOpacity: ("背景の不透明度", "Background Opacity"),
     .settingsBackgroundBlur: ("背景のブラー", "Background Blur"),

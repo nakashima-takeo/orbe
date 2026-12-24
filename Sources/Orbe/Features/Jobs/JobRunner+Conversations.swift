@@ -1,22 +1,25 @@
 import Foundation
 import OrbeJobCore
 
-/// 会話に適用するポリシー。ステップ、ジョブの順に、指定のあるものを使う。
+/// 会話に適用するポリシー。ステップ、ジョブ、設定（`job-default-*`）の順に、指定のあるものを使う。
 struct ConversationPolicies: Equatable {
   let approval: HarnessApprovalPolicy
   let interaction: HarnessPolicies.Interaction
   let interactionTimeoutSeconds: Int
 
-  init(step: HarnessPolicies, job: HarnessPolicies) {
+  init(step: HarnessPolicies, job: HarnessPolicies, settings: EffectiveSettings) {
     approval =
       switch step.approval ?? job.approval {
       case .ask: .ask
-      case .auto, nil: .auto
+      case .auto: .auto
       case .never: .never
+      case nil: settings[SettingKeys.jobDefaultApprovalPolicy]
       }
-    interaction = step.interaction ?? job.interaction ?? .wait
+    interaction =
+      step.interaction ?? job.interaction ?? settings[SettingKeys.jobDefaultInteractionPolicy]
     interactionTimeoutSeconds =
-      step.interactionTimeoutSeconds ?? job.interactionTimeoutSeconds ?? 24 * 60 * 60
+      step.interactionTimeoutSeconds ?? job.interactionTimeoutSeconds
+      ?? settings[SettingKeys.jobDefaultInteractionTimeout]
   }
 }
 
@@ -81,7 +84,9 @@ extension JobRunner {
     try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
     let running = RunningConversation(
       address, id: try Self.conversation(of: step, in: run),
-      policies: ConversationPolicies(step: step.policies, job: run.definition.harness),
+      policies: ConversationPolicies(
+        step: step.policies, job: run.definition.harness,
+        settings: harness.settings(of: run.workspace)),
       timeLimitSeconds: run.definition.step(address.step).timeLimitSeconds)
     let request = JobConversations.Request(
       step: step, prompt: prompt, approval: running.policies.approval,

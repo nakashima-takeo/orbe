@@ -22,7 +22,8 @@ extension SettingsPaletteModel {
     case .notificationSoundCustomDone, .notificationSoundCustomWaiting,
       .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
       .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
-      .harnessFallbackThreshold, .harnessFallbackOverage:
+      .harnessFallbackThreshold, .harnessFallbackOverage,
+      .jobDefaultApprovalPolicy, .jobDefaultInteractionPolicy, .jobDefaultInteractionTimeout:
       // root に行を持たない（`SettingsRegistry.nonRootIDs`）。
       return .root
     }

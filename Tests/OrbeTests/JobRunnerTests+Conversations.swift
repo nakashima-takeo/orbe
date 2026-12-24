@@ -141,6 +141,28 @@ extension JobRunnerTests {
       "the agent needs an answer, and interactionPolicy is fail")
   }
 
+  /// ステップ、ジョブ、設定の順に、指定のあるポリシーを使う。
+  func testPoliciesComeFromTheStepThenTheJobThenTheSettings() throws {
+    try Support.stageBundledOrbeMcp()
+    var layer = harness.effectiveSettingsForWorkspace(Self.workspace).layer
+    layer[SettingKeys.jobDefaultApprovalPolicy] = .never
+    layer[SettingKeys.jobDefaultInteractionPolicy] = .fail
+    let settings = EffectiveSettings(layer)
+    harness.effectiveSettingsForWorkspace = { _ in settings }
+    openRunner()
+    let ask: JobFields = ["harness": ["approvalPolicy": "ask"]]
+    try register("settings", steps: [Self.agent("a", "!permission deploy")])
+    try register("job", ask, steps: [Self.agent("a", "!permission deploy")])
+    try register(
+      "step", ask, steps: [Self.agent("a", "!permission deploy", ["approvalPolicy": "never"])])
+
+    XCTAssertEqual(try ended(start("settings")).status, .succeeded)
+    XCTAssertEqual(
+      try ended(start("job")).steps["a"]?.reason,
+      "the agent needs an answer, and interactionPolicy is fail")
+    XCTAssertEqual(try ended(start("step")).status, .succeeded)
+  }
+
   /// 利用者が AI を止めても、結果が無いので失敗にせず、次の入力を待つ。
   func testAnInterruptedAgentWaitsForTheNextInput() throws {
     try Support.stageBundledOrbeMcp()

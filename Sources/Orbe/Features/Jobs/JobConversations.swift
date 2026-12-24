@@ -34,6 +34,11 @@ final class JobConversations {
 
   init(_ runtime: HarnessRuntime) { self.runtime = runtime }
 
+  /// ワークスペースの実効設定。
+  func settings(of workspace: UUID) -> EffectiveSettings {
+    runtime.effectiveSettingsForWorkspace(workspace)
+  }
+
   /// ロールとスキルを確かめ、起動先を決める。会話は作らない。モデルの一覧の取得を待つことがある。
   func prepare(_ request: Request) async throws -> Opening {
     let context = runtime.hubRegistry.makeContextProvider(
@@ -96,8 +101,8 @@ final class JobConversations {
   }
 
   private func launcher(for workspace: UUID) -> HarnessAdapterLauncher {
-    runtime.adapterResolver.makeLauncher { [runtime] in
-      MainActor.assumeIsolated { runtime.effectiveSettingsForWorkspace(workspace) }
+    runtime.adapterResolver.makeLauncher { [self] in
+      MainActor.assumeIsolated { settings(of: workspace) }
     }
   }
 
@@ -136,7 +141,7 @@ extension JobConversations {
   ) async throws -> HarnessAgentLaunchTarget {
     var probe: HarnessAgentModelProbeOutcome?
     while true {
-      let settings = runtime.effectiveSettingsForWorkspace(workspace)
+      let settings = settings(of: workspace)
       let inspection = HarnessWorkspaceInspection.make(
         settings: settings, workspaceId: workspace, runtime: runtime)
       let resolution = HarnessFallbackResolver.resolveAgentLaunch(

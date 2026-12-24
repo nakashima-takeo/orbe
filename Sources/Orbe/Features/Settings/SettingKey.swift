@@ -1,4 +1,5 @@
 import Foundation
+import OrbeJobCore
 import OrbeSound
 
 /// 設定項目の識別子。値の担体はスコープ非依存の `SettingsLayer`（SettingID→型付き値のマップ）で、
@@ -12,7 +13,8 @@ enum SettingID: CaseIterable {
     fontFamily, tabTitleFontFamily, emojiFont, agentStateIcons,
     worktreeDir, notificationSound, notificationSoundVolume, notificationSoundEnabled,
     notificationSoundCustomDone, notificationSoundCustomWaiting,
-    notificationSoundCustomWaitingSameAsDone, menuBarNotificationDuration, scmAutoFetch
+    notificationSoundCustomWaitingSameAsDone, menuBarNotificationDuration, scmAutoFetch,
+    jobDefaultApprovalPolicy, jobDefaultInteractionPolicy, jobDefaultInteractionTimeout
 }
 
 /// unset が固有の意味を持つ項目（fontFamily＝既定チェーン・defaultAgent＝検出先頭）の phantom-typed key。
@@ -49,6 +51,11 @@ enum SettingKeys {
   static let menuBarNotificationDuration = DefaultedSettingKey<Int>(.menuBarNotificationDuration)
   /// エディター面が見えている間の裏の fetch。
   static let scmAutoFetch = DefaultedSettingKey<Bool>(.scmAutoFetch)
+  static let jobDefaultApprovalPolicy = DefaultedSettingKey<HarnessApprovalPolicy>(
+    .jobDefaultApprovalPolicy)
+  static let jobDefaultInteractionPolicy = DefaultedSettingKey<HarnessPolicies.Interaction>(
+    .jobDefaultInteractionPolicy)
+  static let jobDefaultInteractionTimeout = DefaultedSettingKey<Int>(.jobDefaultInteractionTimeout)
   static let fontFamily = SettingKey<String>(.fontFamily)  // nil＝既定チェーンへ解決
   static let tabTitleFontFamily = SettingKey<String>(.tabTitleFontFamily)  // nil＝システム等幅 11pt
   static let defaultAgent = SettingKey<String>(.defaultAgent)  // nil＝検出先頭へ fallback
