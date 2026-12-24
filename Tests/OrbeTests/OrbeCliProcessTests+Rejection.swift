@@ -103,7 +103,7 @@ extension OrbeCliProcessTests {
   /// `orb tab list 2` は絞り込みが効かず全 WS のタブが出て、`orb tab close 5 6` は 6 に触れない。
   /// いずれも exit 0 で、終了コードにも stdout にも stderr にも現れない。
   ///
-  /// 40 サブコマンド（`session restore` は位置引数が可変長で溢れが無い）を全て並べるのは、席の数が
+  /// 55 サブコマンド（`session restore` は位置引数が可変長で溢れが無い）を全て並べるのは、席の数が
   /// 各コマンドの申告制だから——1 つ書き忘れても他が緑なら気づけない。`ORBE_TAB` を置くのは、tab 系が既定へ逸れる前に落ちることを見るため。
   func testExcessPositionalsAreRejectedInsteadOfSilentlyDropped() {
     for args in [
@@ -131,29 +131,48 @@ extension OrbeCliProcessTests {
       ["session", "log", "extra"],
       ["session", "closed", "extra"],
       ["wait", "5", "6"],
-      ["job", "list", "extra"],
-      ["job", "get", "nightly", "extra"],
-      ["job", "set", "job.json", "--workspace", "current"],  // --file の書き忘れ
-      ["job", "dry-run", "job.json", "--workspace", "current"],
-      ["job", "enable", "nightly", "extra"],
-      ["job", "disable", "nightly", "extra"],
-      ["job", "delete", "nightly", "extra"],
-      ["job", "export", "bundle.json"],
-      ["job", "import", "bundle.json", "--workspace", "current"],
-      ["job", "resource", "list", "extra"],
-      ["job", "resource", "set", "db", "2"],  // --capacity の書き忘れ
-      ["job", "resource", "delete", "db", "extra"],
-      ["calendar", "list", "extra"],
-      ["calendar", "get", "jp", "extra"],
-      ["calendar", "set", "jp.json"],
-      ["calendar", "delete", "jp", "extra"],
-    ] {
+    ] + Self.excessJobPositionals {
       failure(
         ControlProcess.orbWithoutServer(args, env: ["ORBE_TAB": "1"]), code: 2,
         message: "unexpected argument:",
         "席から溢れた `\(args.joined(separator: " "))`")
     }
   }
+
+  /// ジョブとカレンダーの、溢れた位置引数。
+  private static let excessJobPositionals = [
+    ["job", "list", "extra"],
+    ["job", "get", "nightly", "extra"],
+    ["job", "set", "job.json", "--workspace", "current"],  // --file の書き忘れ
+    ["job", "dry-run", "job.json", "--workspace", "current"],
+    ["job", "enable", "nightly", "extra"],
+    ["job", "disable", "nightly", "extra"],
+    ["job", "delete", "nightly", "extra"],
+    ["job", "export", "bundle.json"],
+    ["job", "import", "bundle.json", "--workspace", "current"],
+    ["job", "resource", "list", "extra"],
+    ["job", "resource", "set", "db", "2"],  // --capacity の書き忘れ
+    ["job", "resource", "delete", "db", "extra"],
+    ["calendar", "list", "extra"],
+    ["calendar", "get", "jp", "extra"],
+    ["calendar", "set", "jp.json"],
+    ["calendar", "delete", "jp", "extra"],
+    ["job", "run", "deploy", "extra"],
+    ["job", "plans", "deploy", "extra"],
+    ["job", "hold", "deploy", "extra", "--step", "a"],
+    ["job", "release", "deploy", "extra", "--step", "a"],
+    ["job", "skip", "deploy", "extra", "--step", "a"],
+    ["job", "reschedule", "deploy", "extra"],
+    ["job", "run-now", "deploy", "extra"],
+    ["job", "force-succeed", "run-1", "extra"],
+    ["job", "rerun", "run-1", "a"],  // --step の書き忘れ
+    ["job", "cancel", "run-1", "extra"],
+    ["job", "cancel-waiting", "deploy", "extra"],
+    ["job", "runs", "deploy", "extra"],
+    ["job", "show", "run-1", "extra"],
+    ["job", "wait", "run-1", "extra"],
+    ["job", "log", "run-1", "a"],  // --step の書き忘れ
+  ]
 
   /// 値必須フラグ（`--dir` / `--cmd`）の値の席は空けられない——`-` 始まり・空文字・値なしは usage エラー。`ws dir` の
   /// `<path>` の席も、空（空白だけを含む）は usage エラー。

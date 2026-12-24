@@ -62,13 +62,13 @@ func writeAll(_ fd: Int32, _ data: Data) -> Bool {
   }
 }
 
-/// 改行終端の 1 行を読む。1 接続に要求は 1 つなので、改行の後ろに次の応答は無い。
-func readResponseLine(_ fd: Int32) -> Data {
+/// 改行終端の 1 行を読む。1 接続に要求は 1 つなので、改行の後ろに次の応答は無い。改行の前に接続が切れたら nil。
+func readResponseLine(_ fd: Int32) -> Data? {
   var line = Data()
   var chunk = [UInt8](repeating: 0, count: 64 * 1024)
   while true {
     let count = read(fd, &chunk, chunk.count)
-    guard count > 0 else { return line }
+    guard count > 0 else { return nil }
     if let end = chunk[..<count].firstIndex(of: 0x0A) { return line + chunk[..<end] }
     line += chunk[..<count]
   }
@@ -85,7 +85,13 @@ func exchange(_ request: Data) throws(TransportFailure) -> Data {
   }
   defer { close(fd) }
   guard writeAll(fd, request + [0x0A]) else { throw TransportFailure(message: "write failed") }
-  return readResponseLine(fd)
+  guard let line = readResponseLine(fd) else {
+    // Orbe は、送れる大きさを超える応答を、送らずに接続を切る。
+    throw TransportFailure(
+      message: "connection closed before the response arrived "
+        + "(Orbe may have quit, or the response may be too large)")
+  }
+  return line
 }
 
 func controlRequest(method: String, params: [String: Any]) -> RPCResult<Any> {

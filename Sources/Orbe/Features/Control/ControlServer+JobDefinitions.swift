@@ -111,8 +111,7 @@ extension ControlServer {
   static func dryRunJob(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let workspace = try p.workspaceId()
     let document = try p.json("definition")
-    let days = try p.optionalInt("days") ?? 31
-    guard (1...366).contains(days) else { throw p.invalid("days", "pass 1 to 366") }
+    let days = try p.optionalInt("days", in: 1...366) ?? 31
     let result = try jobs.dryRun(
       document, in: workspace, within: TimeInterval(days) * 24 * 60 * 60, limit: longestPlan)
     var response: [String: Any] = [
@@ -140,18 +139,20 @@ extension ControlServer {
     issues.map { ["place": $0.place, "reason": $0.reason] }
   }
 
-  private enum JobAction: String { case enable, disable, delete }
+  private enum JobAction: String { case enable, disable, delete, cancelWaiting }
 
   @MainActor
   static func operateJob(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let key = JobKey(workspace: try p.workspaceId(), id: try p.string("jobId"))
     guard let action = JobAction(rawValue: try p.string("action")) else {
-      throw p.invalid("action", "pass enable, disable, or delete")
+      throw p.invalid("action", "pass enable, disable, delete, or cancelWaiting")
     }
     switch action {
     case .enable: try jobs.setEnabled(true, key)
     case .disable: try jobs.setEnabled(false, key)
     case .delete: return try requireFound(jobs.delete(key))
+    case .cancelWaiting:
+      return ["ok": true, "cancelledRunIds": try jobs.cancelWaitingRuns(of: key).map(\.uuidString)]
     }
     return ["ok": true]
   }

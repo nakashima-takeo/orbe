@@ -257,6 +257,11 @@ final class BackgroundProcess {
     }
   }
 
+  /// 今までに受け取った標準出力と標準エラー出力を、裏のスレッドで `body` に渡す。上限で切り詰めている。
+  func readCaptured(_ body: @escaping (Captured, Captured) -> Void) {
+    queue.async { [self] in body(stdoutCaptured, stderrCaptured) }
+  }
+
   private func noteEOF(isStdout: Bool) {
     if isStdout {
       stdoutEOF = true
