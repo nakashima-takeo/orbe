@@ -105,6 +105,25 @@ extension JobStoreTests {
     XCTAssertEqual(whole.json, json)
   }
 
+  /// 空の出力と、強制終了などで残らなかった出力を区別できる。
+  func testAnEmptyOutputIsNotReportedAsMissing() throws {
+    let store = openStore()
+    let job = try Self.define("job")
+    try register(job, in: store)
+    var runner = StoredJobRunner(store, now: Self.base)
+    let run = try runner.start(job)
+    try runner.finish(
+      run, "a", StepAttemptEnd(succeeded: true, output: StepOutput("", isTruncated: true)))
+
+    let range = RunLogRange(step: nil, attempt: nil, tailBytes: 100)
+    let attempt = try XCTUnwrap(store.log(of: run, range).attempts.first)
+
+    XCTAssertEqual(attempt.output?.text, "")
+    XCTAssertEqual(attempt.output?.isTruncated, true)
+    XCTAssertEqual(attempt.output?.savedBytes, 0)
+    XCTAssertNil(attempt.errorOutput)
+  }
+
   /// 番号の打ち間違いと、残す範囲を過ぎて消えた記録を、出力の無い記録と区別できる。
   func testAskingForAnAttemptThatIsNotKeptIsRefusedWithTheReason() throws {
     let store = openStore()

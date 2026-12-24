@@ -112,10 +112,12 @@ extension JobDatabase {
         .uuid(step.run), .text(step.step), .integer(Int64(number)), .integer(Int64(tailBytes)),
       ]
     ) { row in
+      // 空の出力では、`substr` が NULL を返す。出力の有無は、大きさの列で決める。
       func output(at column: Int) -> OutputTail? {
-        row.data(at: column).map {
+        row.optionalInt64(at: column + 1).map {
           OutputTail(
-            $0, savedBytes: row.int(at: column + 1), isTruncated: row.int(at: column + 2) == 1)
+            row.data(at: column) ?? Data(), savedBytes: Int($0),
+            isTruncated: row.int(at: column + 2) == 1)
         }
       }
       return LoggedAttempt(
