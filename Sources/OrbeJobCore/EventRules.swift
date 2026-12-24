@@ -6,11 +6,14 @@ public struct TriggerEvent: Equatable, Sendable {
   public let payload: JSONValue
   /// ジョブの前の実行が終わる前に起きた。
   public let isDuringRun: Bool
+  /// 監視コマンドが見つけた変化で、ジョブ自身によるものかもしれない。
+  public let mayBeOwnChange: Bool
 
-  public init(at: Date, payload: JSONValue, isDuringRun: Bool) {
+  public init(at: Date, payload: JSONValue, isDuringRun: Bool, mayBeOwnChange: Bool = false) {
     self.at = at
     self.payload = payload
     self.isDuringRun = isDuringRun
+    self.mayBeOwnChange = mayBeOwnChange
   }
 }
 

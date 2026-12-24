@@ -7,7 +7,8 @@ struct EventTrigger {
   let definition: JobDefinition
   let rules: EventRules
   var state: EventTriggerState
-  /// 比べる元の結果より後に、ジョブの実行があった。次に見つかる変化は、その実行によるものかもしれない。
+  /// Orbe を起動してから、比べる元の結果より後に、ジョブの実行があった。次に見つかる変化は、その実行によるものかもしれない。
+  /// 前の Orbe が動いていた間の実行は含めない。含めると、`skip` のジョブが、Orbe を終了していた間のほかの人の変更まで見送る。
   var hadRun = false
   /// 監視コマンドを前に動かし始めてから、ジョブの実行があった。終わった直後に、もう一度動かす。真なら `hadRun` も真。
   var needsCheckAfterRun = false
@@ -30,9 +31,8 @@ struct EventTrigger {
     if hadRun, started.needsCheckAfterRun { needsCheckAfterRun = true }
   }
 
-  /// 実行があったことを、`previous` から引き継ぐ。前回の結果を捨てていれば、比べる元が無いので、引き継がない。
+  /// 実行があったことを、`previous` から引き継ぐ。
   mutating func inheritRun(from previous: EventTrigger) {
-    guard previous.state.lastCheck == nil || state.lastCheck != nil else { return }
     hadRun = previous.hadRun
     needsCheckAfterRun = previous.needsCheckAfterRun
   }

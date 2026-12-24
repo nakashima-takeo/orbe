@@ -205,6 +205,7 @@ extension JobRunner {
     var changes = changes
     let accepted = changes.runs.count
     let ended = try takeEndedRuns(from: &next, &changes)
+    noteRuns(next, in: &changes)
     let hasAccepted = changes.runs.count > accepted
     let changed = ended + next.runs.filter { savedRuns[$0.id] != $0 }
     changes.runs = Self.callersFirst(changes.runs + changed)

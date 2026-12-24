@@ -23,9 +23,11 @@ final class EventTriggerStateTests: XCTestCase {
 
   private func event(
     _ seconds: TimeInterval, _ payload: JSONValue = .null,
-    isDuringRun: Bool = false
+    isDuringRun: Bool = false, mayBeOwnChange: Bool = false
   ) -> TriggerEvent {
-    TriggerEvent(at: start + seconds, payload: payload, isDuringRun: isDuringRun)
+    TriggerEvent(
+      at: start + seconds, payload: payload, isDuringRun: isDuringRun,
+      mayBeOwnChange: mayBeOwnChange)
   }
 
   func testEventsWithinTheDebounceLaunchOnceWithTheLastPayload() throws {
@@ -98,11 +100,13 @@ final class EventTriggerStateTests: XCTestCase {
 
   /// `interval` 秒おきのできごとで起動し続ける。止まるまでの起動の回数と、止まった理由を返す。
   private func launches(
-    _ rules: EventRules, every interval: TimeInterval, isDuringRun: Bool, limit: Int = 300
+    _ rules: EventRules, every interval: TimeInterval, isDuringRun: Bool = false,
+    mayBeOwnChange: Bool = false, limit: Int = 300
   ) -> (Int, String?) {
     var state = EventTriggerState()
     for count in 0..<limit {
-      let event = event(Double(count) * interval, isDuringRun: isDuringRun)
+      let event = event(
+        Double(count) * interval, isDuringRun: isDuringRun, mayBeOwnChange: mayBeOwnChange)
       _ = state.receive(event, by: rules)
       let due = state.nextLaunch(by: rules, now: event.at) ?? event.at
       guard case .launched = state.launchPending(at: due, by: rules, isBlocked: false) else {
@@ -120,18 +124,18 @@ final class EventTriggerStateTests: XCTestCase {
       "started \(count) times in a row because of changes made during its own runs"
     }
 
-    let fast = launches(custom, every: 1, isDuringRun: false)
+    let fast = launches(custom, every: 1)
     XCTAssertEqual(fast.0, 100)
     XCTAssertEqual(fast.1, "started 100 times in 10 minutes")
     XCTAssertEqual(launches(custom, every: 10, isDuringRun: true).0, 300)
 
-    let slow = launches(watch, every: 300, isDuringRun: true)
+    let slow = launches(watch, every: 300, mayBeOwnChange: true)
     XCTAssertEqual(slow.0, 12)
     XCTAssertEqual(slow.1, repeated(12))
-    XCTAssertEqual(launches(watch, every: 10, isDuringRun: true).1, repeated(100))
-    XCTAssertEqual(launches(watch, every: 300, isDuringRun: false).0, 300)
+    XCTAssertEqual(launches(watch, every: 10, mayBeOwnChange: true).1, repeated(100))
+    XCTAssertEqual(launches(watch, every: 300).0, 300)
     // `cooldownSeconds` の明けを待って続くのは、利用者が決めた頻度。
-    XCTAssertEqual(launches(cooled, every: 300, isDuringRun: true).0, 300)
+    XCTAssertEqual(launches(cooled, every: 300, mayBeOwnChange: true).0, 300)
   }
 
   func testWatchCheckComparesWithTheLastSuccessfulOutput() throws {

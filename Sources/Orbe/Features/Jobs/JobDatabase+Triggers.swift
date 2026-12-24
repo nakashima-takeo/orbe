@@ -150,15 +150,16 @@ extension PendingEvent {
   fileprivate init?(json: String) {
     guard let fields = JSONValue.fields(json: json), let firstAt = fields["firstAt"]?.date,
       let lastAt = fields["lastAt"]?.date, let payload = fields["payload"],
-      case .bool(let isDuringRun)? = fields["isDuringRun"]
+      case .bool(let mayBeOwnChange)? = fields["mayBeOwnChange"]
     else { return nil }
-    self.init(firstAt: firstAt, lastAt: lastAt, payload: payload, isDuringRun: isDuringRun)
+    self.init(
+      firstAt: firstAt, lastAt: lastAt, payload: payload, mayBeOwnChange: mayBeOwnChange)
   }
 
   fileprivate var json: String {
     JSONValue.object([
       "firstAt": .date(firstAt), "lastAt": .date(lastAt), "payload": payload,
-      "isDuringRun": .bool(isDuringRun),
+      "mayBeOwnChange": .bool(mayBeOwnChange),
     ]).compactText
   }
 }
@@ -166,17 +167,19 @@ extension PendingEvent {
 extension WatchCheck {
   fileprivate init?(at: Date, json: String) {
     guard let fields = JSONValue.fields(json: json),
-      case .bool(let succeeded)? = fields["succeeded"]
+      case .bool(let succeeded)? = fields["succeeded"],
+      case .bool(let isFollowedByRun)? = fields["isFollowedByRun"]
     else { return nil }
     self.init(
       at: at, succeeded: succeeded, exitCode: fields["exitCode"]?.integer,
       reason: fields["reason"]?.text, outputDigest: fields["outputDigest"]?.text,
-      failures: fields["failures"]?.integer ?? 0)
+      failures: fields["failures"]?.integer ?? 0, isFollowedByRun: isFollowedByRun)
   }
 
   fileprivate var json: String {
     var fields: [String: JSONValue] = [
       "succeeded": .bool(succeeded), "failures": .number(Decimal(failures)),
+      "isFollowedByRun": .bool(isFollowedByRun),
     ]
     fields["exitCode"] = exitCode.map { .number(Decimal($0)) }
     fields["reason"] = reason.map(JSONValue.string)

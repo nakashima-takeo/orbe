@@ -24,11 +24,11 @@ extension JobStoreTests {
     stop: .init(at: hours(1), reason: "started 100 times in 10 minutes"), launchedAt: hours(1),
     pending: PendingEvent(
       firstAt: base, lastAt: hours(1), payload: .object(["n": .number(1.5), "a": .array([.null])]),
-      isDuringRun: true),
+      mayBeOwnChange: true),
     repeats: .init(count: 3, since: base),
     lastCheck: WatchCheck(
       at: hours(1), succeeded: false, exitCode: 2, reason: "exited with 2", outputDigest: "ab",
-      failures: 4))
+      failures: 4, isFollowedByRun: true))
 
   private func registerEvents(in store: JobStore) throws -> JobKey {
     let key = try register(

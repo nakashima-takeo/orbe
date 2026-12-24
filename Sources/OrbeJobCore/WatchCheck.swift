@@ -12,10 +12,12 @@ public struct WatchCheck: Equatable, Sendable {
   public internal(set) var outputDigest: String?
   /// 続けて失敗した回数。
   public internal(set) var failures: Int
+  /// 次の確認で比べる元になる結果より後に、ジョブの実行があった。
+  public internal(set) var isFollowedByRun: Bool
 
   public init(
     at: Date, succeeded: Bool, exitCode: Int? = nil, reason: String? = nil,
-    outputDigest: String? = nil, failures: Int = 0
+    outputDigest: String? = nil, failures: Int = 0, isFollowedByRun: Bool = false
   ) {
     self.at = at
     self.succeeded = succeeded
@@ -23,6 +25,7 @@ public struct WatchCheck: Equatable, Sendable {
     self.reason = reason
     self.outputDigest = outputDigest
     self.failures = failures
+    self.isFollowedByRun = isFollowedByRun
   }
 
   /// 起動する実行へ渡す付帯情報。`json` の入れ子が深く、履歴から読み戻せなくなるときは nil。
@@ -57,11 +60,15 @@ extension EventTriggerState {
     guard stop == nil, case .watchCommand(_, let interval, _, _) = rules.source else { return nil }
     let gap = isAfterRun ? Self.gapAfterRun : TimeInterval(interval)
     let ready = max(lastCheck.map { $0.at + gap } ?? now, now)
-    // 実行の間の変化では起動しないので、比べる元を取り直すだけになる。開くまで待つと、その間のほかの変化も、実行によるものと見分けられない。
+    // `skip` のジョブは、実行の間の変化では起動しないので、比べる元を取り直すだけになる。開くまで待つと、その間のほかの変化も、
+    // 実行によるものと見分けられない。前回の結果が無ければ、取り直すものが無いので、開くまで待つ。
     // ほかのジョブは、実行の間の変化でも起動する。閉じている間に動かすと、その変化を捨てるので、開くまで待つ。
-    if isAfterRun, rules.skipsDuringRun { return ready }
+    if isAfterRun, rules.skipsDuringRun, lastCheck != nil { return ready }
     return rules.hours.nextOpening(from: ready)
   }
+
+  /// ジョブの実行があることを覚える。
+  public mutating func noteRun() { lastCheck?.isFollowedByRun = true }
 
   /// 確認の結果を覚える。戻り値は、起動の条件に合うか。
   public mutating func record(_ check: WatchCheck, on condition: EventSource.WatchCondition) -> Bool
@@ -72,6 +79,7 @@ extension EventTriggerState {
       check.outputDigest = previous?.outputDigest
       check.failures = (previous?.failures ?? 0) + 1
     }
+    if !condition.isBasis(check) { check.isFollowedByRun = previous?.isFollowedByRun ?? false }
     lastCheck = check
     guard check.succeeded else { return false }
     return switch condition {

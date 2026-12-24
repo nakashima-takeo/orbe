@@ -63,6 +63,16 @@ extension JobRunner {
     }
   }
 
+  /// `runs` の実行があることを、監視の状態に加える。実行の保存と分けて書くと、間で Orbe が終了したときに、次に見つける変化が、
+  /// ジョブ自身によるものかもしれない、という情報が失われる。
+  func noteRuns(_ runs: ActiveJobRuns, in changes: inout JobStateChanges) {
+    for (address, trigger) in eventTriggers where runs.hasRun(of: address.job) {
+      var state = changes.triggers[address] ?? trigger.state
+      state.noteRun()
+      if state != trigger.state { changes.triggers[address] = state }
+    }
+  }
+
   /// 監視コマンドを次に動かす時刻。動いている間と、ジョブの実行が始まるか終わるのを待つ間は nil。
   func nextCheck(of trigger: EventTrigger, after time: Date) -> Date? {
     let job = trigger.address.job
@@ -182,7 +192,7 @@ extension JobRunner {
     var state = trigger.state
     let result = WatchCheck(
       at: time, succeeded: end.failure == nil, exitCode: end.exitCode, reason: end.reason,
-      outputDigest: end.outputDigest)
+      outputDigest: end.outputDigest, isFollowedByRun: trigger.needsCheckAfterRun)
     let isMet = state.record(result, on: condition)
     changes.triggers[trigger.address] = state
     if let failure = end.failure {
@@ -197,10 +207,14 @@ extension JobRunner {
       clearReport(.check, of: trigger.address)
     }
     if isMet, let payload = end.payload {
-      // 動いている間に時計が戻ると、始めた時刻が今より先になり、起動がその分だけ遅れる。
+      let hasRun = runs.hasRun(of: trigger.address.job)
+      let previous = trigger.state.lastCheck
       let event = TriggerEvent(
+        // 動いている間に時計が戻ると、始めた時刻が今より先になり、そのまま使うと起動がその分だけ遅れる。
         at: min(check.startedAt, time), payload: payload,
-        isDuringRun: trigger.hadRun || runs.hasRun(of: trigger.address.job))
+        // 最初の結果は変化ではないので、前の実行によるものかを問わない。
+        isDuringRun: previous != nil && trigger.hadRun || hasRun,
+        mayBeOwnChange: previous?.isFollowedByRun == true || hasRun)
       _ = try accept(event, at: trigger.address, asOf: time, in: &runs, &changes)
     }
     return condition.isBasis(result)

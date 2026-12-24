@@ -6,14 +6,14 @@ public struct PendingEvent: Equatable, Sendable {
   public internal(set) var lastAt: Date
   /// 最後のできごとのもの。
   public let payload: JSONValue
-  /// 最初のできごとが、前の実行が終わる前に起きた。
-  public let isDuringRun: Bool
+  /// 最初のできごとが、ジョブ自身による変化かもしれない。
+  public let mayBeOwnChange: Bool
 
-  public init(firstAt: Date, lastAt: Date, payload: JSONValue, isDuringRun: Bool) {
+  public init(firstAt: Date, lastAt: Date, payload: JSONValue, mayBeOwnChange: Bool) {
     self.firstAt = firstAt
     self.lastAt = lastAt
     self.payload = payload
-    self.isDuringRun = isDuringRun
+    self.mayBeOwnChange = mayBeOwnChange
   }
 }
 
@@ -30,7 +30,7 @@ public struct EventTriggerState: Equatable, Sendable {
     }
   }
 
-  /// 監視コマンドの、前の実行の間の変化による起動が、途切れずに続いている分。
+  /// ジョブ自身によるものかもしれない変化での起動が、途切れずに続いている分。
   public struct Repeats: Equatable, Sendable {
     public let count: Int
     /// 最初の起動の時刻。
@@ -86,8 +86,8 @@ private enum Limit {
   /// どのきっかけも、`period` の間にこの数だけ起動したら止める。続けて起動した数の上限にも使う。
   static let launches = 100
   static let period: TimeInterval = 10 * 60
-  /// 実行の間の変化による起動が、この数と時間の両方を超えて続いたら止める。続けて届いた変化を 1 つずつ片付ける使い方を、数だけでは
-  /// 見分けられないため。
+  /// ジョブ自身によるものかもしれない変化での起動が続き、この数と時間の両方に達したら止める。続けて届いた変化を 1 つずつ片付ける
+  /// 使い方を、数だけでは見分けられないため。
   static let repeats = 10
   static let repeatPeriod: TimeInterval = 60 * 60
 }
@@ -117,7 +117,7 @@ extension EventTriggerState {
     if rules.skipsDuringRun, event.isDuringRun { return .missed }
     pending = PendingEvent(
       firstAt: pending?.firstAt ?? event.at, lastAt: event.at, payload: event.payload,
-      isDuringRun: pending?.isDuringRun ?? event.isDuringRun)
+      mayBeOwnChange: pending?.mayBeOwnChange ?? event.mayBeOwnChange)
     return .pending
   }
 }
@@ -154,8 +154,7 @@ extension EventTriggerState {
     guard !isBlocked else { return .missed(pending.payload) }
     recentLaunches = recentLaunches.filter { $0 > now - Limit.period }
     // `cooldownSeconds` の明けを待った起動は、利用者が決めた頻度で続いている。
-    let isRepeat =
-      rules.trigger.kind == .watchCommand && pending.isDuringRun && !due.waitsForCooldown
+    let isRepeat = pending.mayBeOwnChange && !due.waitsForCooldown
     if !isRepeat { repeats = nil }
     if let reason = reasonToStop(at: now) {
       stop = Stop(at: now, reason: reason)

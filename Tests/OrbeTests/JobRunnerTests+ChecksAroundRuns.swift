@@ -58,6 +58,50 @@ extension JobRunnerTests {
     XCTAssertEqual(try runs(of: "job").count, 2)
   }
 
+  /// 監視コマンドが対象を読んだ後に実行が加えた変化は、その実行がコマンドより先に終わっていても、次の確認で見つかる。
+  func testAChangeByARunThatEndsDuringACheckDoesNotStartTheJobAgain() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    let gate = try CommandGate()
+    try write("1")
+    let command = "cat '\(path("value"))'; touch '\(path("read"))'; \(gate.wait)"
+    try register(
+      "job", ["triggers": [watch(["shell": command])]],
+      steps: [Self.shell("a", "echo more >> '\(path("value"))'")])
+    awaitFile("read")
+    XCTAssertEqual(try ended(start("job")).status, .succeeded)
+    XCTAssertFalse(runner.checks.isEmpty, "前提: 監視コマンドが動いている")
+    try gate.open()
+    pumpMain(until: { runner.checks.isEmpty }, "監視コマンドが終わらない")
+
+    now += 10
+    check()
+    XCTAssertEqual(try runs(of: "job").map(\.status), [.succeeded, .skipped])
+  }
+
+  /// `skip` のジョブでも、Orbe が終了していた間のほかの人の変更を見落とさないように、開き直した後の変化では起動する。ジョブ自身による
+  /// ものかもしれないので、続いた回数に数える。
+  func testAChangeFoundAfterReopeningStartsTheJobAndIsCountedAsARepeat() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    try write("1")
+    try register(
+      "job", ["triggers": [watch()]], steps: [Self.shell("a", "echo more >> '\(path("value"))'")])
+    check()
+    try write("2")
+    for count in 1...3 {
+      now += 60
+      check()
+      XCTAssertEqual(
+        try settledRuns(of: "job").map(\.status), Array(repeating: .succeeded, count: count))
+      XCTAssertEqual(
+        try runner.eventStates(of: Self.watched.job)["w"]?.repeats?.count,
+        count == 1 ? nil : count - 1)
+      runner.close()
+      openRunner { now }
+    }
+  }
+
   /// 前回の結果と比べ続ける書き換えでは、次に見つける変化がジョブ自身によるものかもしれないことも残る。
   /// 終わった直後の確認が動いている間に書き換えても同じ。
   func testTheJobsOwnChangeDoesNotStartItAgainAfterTheIntervalIsChanged() throws {
@@ -156,6 +200,55 @@ extension JobRunnerTests {
     }
   }
 
+  /// 前回の結果が無い間に終わった実行は、最初の成功での起動を妨げない。最初の結果は変化ではないので、実行によるものかを問わない。
+  func testARunDuringTheFirstCheckDoesNotUseUpTheFirstSuccess() throws {
+    openRunner { Self.at("08:00") }
+    for job in ["kept", "fixed"] {
+      let gate = try CommandGate(job)
+      let setCommand = { [self] (command: String) in
+        try register(
+          job, ["triggers": [watch(["shell": command, "on": "succeeded"])]],
+          steps: [Self.shell("a", "true")])
+      }
+      try setCommand(gate.wait)
+      XCTAssertEqual(try ended(start(job)).status, .succeeded)
+      let trigger = TriggerAddress(job: JobStoreTests.key(job), trigger: "w")
+      XCTAssertNil(runner.eventTriggers[trigger]?.state.lastCheck, "前提: 最初の結果が出ていない")
+
+      if job == "kept" { try gate.open() } else { try setCommand("true") }
+      check(job)
+      XCTAssertEqual(try settledRuns(of: job).map(\.status), [.succeeded, .succeeded], job)
+    }
+  }
+
+  func testARunByAnotherKindOfTriggerDoesNotUseUpTheFirstSuccess() throws {
+    openRunner { Self.at("08:00") }
+    let steps = [Self.shell("a", "true")]
+    try register("job", ["triggers": [Self.event(["id": "w"])]], steps: steps)
+    _ = try emit()
+    _ = try settledRuns(of: "job")
+
+    try register(
+      "job", ["triggers": [watch(["shell": "true", "on": "succeeded"])]], steps: steps)
+    check()
+    XCTAssertEqual(try settledRuns(of: "job").map(\.status), [.succeeded, .succeeded])
+  }
+
+  /// 時間帯の外で確かめると、最初の成功が、起動しないまま前回の結果になる。
+  func testARunOutsideTheHoursDoesNotUseUpTheFirstSuccess() throws {
+    var now = Self.at("20:00")
+    openRunner { now }
+    let trigger = watch([
+      "shell": "true", "on": "succeeded", "activeHours": ["from": "09:00", "to": "18:00"],
+    ])
+    try register("job", ["triggers": [trigger]], steps: [Self.shell("a", "true")])
+    XCTAssertEqual(try ended(start("job")).status, .succeeded)
+
+    now = Self.at("33:00")
+    check()
+    XCTAssertEqual(try settledRuns(of: "job").map(\.status), [.succeeded, .succeeded])
+  }
+
   /// `skip` のジョブで、終わった直後の確認が翌朝になると、夜の間のほかの変化も、ジョブ自身によるものとして見送る。ほかの指定で夜に
   /// 確認すると、実行の間の変化が、時間帯の外のものとして捨てられ、翌朝に起動しない。
   func testAChangeAroundARunThatEndsAfterTheHoursStartsTheJobTheNextMorning() throws {
@@ -196,6 +289,18 @@ extension JobRunnerTests {
   }
 
   func testAQueuedJobThatKeepsChangingWhatItWatchesIsStopped() throws {
+    try repeatUntilStopped()
+  }
+
+  /// 0 から数え直すと、Orbe を起動し直すたびに、止まるまでの起動が増える。
+  func testRepeatedStartsAreCountedAcrossReopening() throws {
+    try repeatUntilStopped(reopeningAt: 4)
+  }
+
+  /// 監視している対象を自分で変えるジョブが止まるまで進める。`reopeningAt` 回目に起動した実行が終わった所で、開き直す。
+  private func repeatUntilStopped(
+    reopeningAt reopened: Int? = nil, file: StaticString = #filePath, line: UInt = #line
+  ) throws {
     var now = Self.at("08:00")
     openRunner { now }
     try write("1")
@@ -207,11 +312,16 @@ extension JobRunnerTests {
     for _ in 0..<20 where runner.eventTriggers[Self.watched]?.state.stop == nil {
       now += 10 * 60
       check()
-      _ = try settledRuns(of: "job")
+      if try settledRuns(of: "job").count == reopened {
+        runner.close()
+        openRunner { now }
+      }
     }
     XCTAssertEqual(
       try runner.eventStates(of: Self.watched.job)["w"]?.stop?.reason,
-      "started 10 times in a row because of changes made during its own runs")
-    XCTAssertEqual(try runs(of: "job").count, 11, "最初の 1 回は、利用者の変更による起動")
+      "started 10 times in a row because of changes made during its own runs", file: file,
+      line: line)
+    XCTAssertEqual(
+      try runs(of: "job").count, 11, "最初の 1 回は、利用者の変更による起動", file: file, line: line)
   }
 }
