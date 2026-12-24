@@ -39,6 +39,8 @@ final class JobRunner {
   private(set) var savedRuns: [UUID: JobRun] = [:]
   /// 保存できていない、ステップを動かした記録。状態からは求め直せない。
   private var unsavedAttempts: [StepAttemptEvent] = []
+  /// できごとで起動するきっかけのうち、有効で、ワークスペースがあり、定義とカレンダーを読めるジョブのもの。
+  var eventTriggers: [TriggerAddress: EventTrigger] = [:]
   /// 保存に失敗し、`runs` が DB より先に進んでいる。
   private(set) var isUnsaved = false
 
@@ -188,6 +190,10 @@ extension JobRunner {
     changes.attempts = unsavedAttempts + changes.attempts
     if changes != JobStateChanges() { try store.save(changes, now: now()) }
     for run in changes.runs { savedRuns[run.id] = run.isEnded ? nil : run }
+    for (address, state) in changes.triggers {
+      eventTriggers[address]?.state = state
+      reportStop(of: address)
+    }
     runs = next
     unsavedAttempts = []
     isUnsaved = false
@@ -265,6 +271,7 @@ extension JobRunner {
     cancelSaveRetry = nil
     cancelEvaluationRetry?()
     cancelEvaluationRetry = nil
+    eventTriggers = [:]
     for cancel in subjobTimeouts.values { cancel() }
     subjobTimeouts = [:]
     wakeRunWaiters()
