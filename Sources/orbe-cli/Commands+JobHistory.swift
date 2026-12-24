@@ -143,6 +143,18 @@ func jobLog(_ args: [String]) -> Never {
   respond(result) { $0["attempts"]?.elements.forEach(printAttempt) }
 }
 
+func jobOpenConversation(_ args: [String]) -> Never {
+  var rest = args
+  let step = takeOption(&rest, "--step", requires: "an <id>")
+  if hasHelp(rest) { usageExit(jobUsage, 0) }
+  rejectLeftovers(rest, positionals: 1)
+  var params = ["runId": runArgument(rest, "open-conversation")]
+  params["stepId"] = step.map(JSONValue.string)
+  respond(callJobOrExit("job_open_conversation", params)) {
+    print($0["tabId"]?.integer.map(String.init) ?? "")
+  }
+}
+
 /// 見出しの行に続けて、出力をそのまま出す。
 private func printAttempt(_ attempt: JSONValue) {
   let outcome = attempt["succeeded"]?.flag.map { $0 ? "succeeded" : "failed" } ?? "running"

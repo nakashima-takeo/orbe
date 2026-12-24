@@ -56,6 +56,11 @@ protocol ControlTarget: ControlHarnessTarget {
   /// 閉じたセッションを休眠チケットとして戻す（restore_sessions）。id ごとの status（restored / already-present /
   /// unknown）を返す。窓は onWindow が保証する。
   func controlRestoreSessions(sessionIds: [String]) -> Result<Any, ControlError>
+  /// ジョブの会話のうち、開ける最初のもののタブを選ぶ（job_open_conversation）。
+  /// タブが無ければ作る。開ける会話が無ければ -32000。
+  func controlOpenConversation(
+    _ conversations: [StepConversation]
+  ) -> Result<[String: Any], ControlError>
 }
 
 struct ControlError: Error {
