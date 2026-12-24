@@ -181,7 +181,7 @@ final class RenderedSafetyTests: OrbeTestCase {
     try hosted.view.wait(
       until: "return [...document.querySelectorAll('video, audio')].every((media) => media.error)",
       "動画と音声の読み込みが終わる")
-    for _ in 1...2 { try awaitNewImage(in: hosted) }
+    try hosted.awaitLaterImages()
     XCTAssertEqual(others.connections, 0)
 
     let state = try XCTUnwrap(
@@ -244,21 +244,12 @@ final class RenderedSafetyTests: OrbeTestCase {
       """
     let hosted = try hostRendered()
     try hosted.show(try caseFile("a.svg", svg))
-    for _ in 1...2 { try awaitNewImage(in: hosted) }
+    try hosted.awaitLaterImages()
     XCTAssertEqual(server.connections, 0)
 
     try hosted.view.run(
       "document.body.append(document.createRange().createContextualFragment(svg))", ["svg": svg])
     pumpMain(until: { server.connections > 0 }, "対照の確認: ページに直接置いた SVG の画像の接続が届く")
-  }
-
-  /// 新しい画像を置き、その接続が届くまで待つ。前の接続の再試行を数えないよう、待ち受けるポートを毎回替える。
-  private func awaitNewImage(in hosted: HostedRendered) throws {
-    let server = try ConnectionCounter()
-    try hosted.view.run(
-      "const image = new Image(); image.src = url; document.body.append(image);",
-      ["url": "https://127.0.0.1:\(server.port)/a.png"])
-    pumpMain(until: { server.connections > 0 }, "後から置いた画像の接続が届く")
   }
 
   // MARK: - 画像
@@ -348,47 +339,4 @@ final class RenderedSafetyTests: OrbeTestCase {
     XCTAssertEqual(
       found as? [[String]], [["http://127.0.0.1:9/", "枠"], ["data:image/png", "枠"], ["前後", ""]])
   }
-}
-
-/// 127.0.0.1 の空いているポートで待ち、届いた接続を数えてすぐ閉じる。
-private final class ConnectionCounter: @unchecked Sendable {
-  let port: UInt16
-  private let source: any DispatchSourceRead
-  private let lock = NSLock()
-  private var count = 0
-
-  var connections: Int { lock.withLock { count } }
-
-  init() throws {
-    let descriptor = socket(AF_INET, SOCK_STREAM, 0)
-    var address = sockaddr_in()
-    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-    address.sin_family = sa_family_t(AF_INET)
-    address.sin_addr.s_addr = inet_addr("127.0.0.1")
-    var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-    let isListening = withUnsafeMutablePointer(to: &address) { pointer in
-      pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-        bind(descriptor, $0, length) == 0 && listen(descriptor, 64) == 0
-          && getsockname(descriptor, $0, &length) == 0
-      }
-    }
-    guard isListening else {
-      let code = POSIXErrorCode(rawValue: errno) ?? .EIO
-      close(descriptor)
-      throw POSIXError(code)
-    }
-    port = UInt16(bigEndian: address.sin_port)
-    source = DispatchSource.makeReadSource(
-      fileDescriptor: descriptor, queue: DispatchQueue(label: "connection-counter"))
-    source.setEventHandler { [weak self] in
-      let accepted = accept(descriptor, nil, nil)
-      guard accepted >= 0 else { return }
-      close(accepted)
-      self?.lock.withLock { self?.count += 1 }
-    }
-    source.setCancelHandler { close(descriptor) }
-    source.resume()
-  }
-
-  deinit { source.cancel() }
 }
