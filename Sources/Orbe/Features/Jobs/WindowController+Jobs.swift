@@ -25,7 +25,10 @@ extension WindowController {
     }
     runner.onWaitEnded = { [weak attentionStore] in attentionStore?.waitEnded($0) }
     isUsedByJobRun = { conversation in MainActor.assumeIsolated { runner.isUsing(conversation) } }
-    runner.harness.onHubChange = { [weak self] in self?.rebindConversation($0) }
+    runner.harness.onHubChange = { [weak self] in
+      self?.rebindConversation($0)
+      self?.refreshChrome()
+    }
     runner.onRunsEnded = { [weak self] in self?.resumeConversationsAwaitingJobs() }
     runner.whenReady { [weak self] in
       MainActor.assumeIsolated { self?.resumeConversationsAwaitingJobs() }
@@ -139,13 +142,14 @@ extension WindowController {
     loadAndBindConversation(body: body, tab: tab, workspace: workspaces[index])
   }
 
-  /// 使っていた実行が終わった会話を、普通の会話としてつなぐ。
+  /// 使っていた実行が終わった会話を、普通の会話としてつなぎ、休んでいるタブなら件数に入れる。
   @MainActor
   private func resumeConversationsAwaitingJobs() {
     for body in workspaces.flatMap(\.tabs).compactMap(\.harnessBody)
     where body.isAwaitingJob && !isUsedByJobRun(body.conversationId) {
       rebindConversation(body.conversationId)
     }
+    refreshChrome()
   }
 
   /// 会話の動くフォルダ。つながっても保存されてもいない会話なら nil。

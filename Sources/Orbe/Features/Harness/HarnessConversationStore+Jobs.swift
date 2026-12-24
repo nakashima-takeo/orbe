@@ -15,6 +15,11 @@ extension HarnessConversationStore {
     }
   }
 
+  /// 保存されていない会話と、読めない会話は false。
+  func isJobConversation(_ id: UUID) -> Bool {
+    (try? database?.isJobConversation(id)) ?? false
+  }
+
   /// 手動の会話の ID が混ざっていても、ジョブの会話だけを消す。
   func deleteJobConversations(_ ids: [UUID]) throws {
     let database = try requireDatabase()
@@ -36,6 +41,13 @@ extension HarnessConversationDatabase {
       guard let id = row.uuid(at: 0) else { throw Self.corrupt("invalid conversation id") }
       return .init(id: id, createdAt: row.date(at: 1))
     }
+  }
+
+  fileprivate func isJobConversation(_ id: UUID) throws -> Bool {
+    try !db.select(
+      "SELECT 1 FROM conversations WHERE id = ? AND origin = ?",
+      [.uuid(id), .text(HarnessConversationOrigin.job.rawValue)]
+    ) { _ in true }.isEmpty
   }
 
   fileprivate func deleteJobConversation(_ id: UUID) throws {

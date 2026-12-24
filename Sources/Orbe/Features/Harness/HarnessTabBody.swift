@@ -57,6 +57,8 @@ final class HarnessTabBody {
   var onProjectionChange: ((ProjectionChange) -> Void)?
   var onFocusInquiry: ((String) -> Void)?
   var onChange: ((Change) -> Void)?
+  /// 会話を、終わっていないジョブの実行が使っているか。
+  var isUsedByJobRun: () -> Bool = { false }
 
   var isDormant: Bool {
     if case .dormant = binding { return true }

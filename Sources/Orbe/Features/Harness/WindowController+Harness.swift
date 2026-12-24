@@ -145,6 +145,9 @@ extension WindowController {
       }
     )
     weakTab = tab
+    tab.harnessBody?.isUsedByJobRun = { [weak self] in
+      self?.isUsedByJobRun(conversationId) == true
+    }
     return wire(tab)
   }
 

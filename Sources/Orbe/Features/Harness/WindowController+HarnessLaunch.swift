@@ -131,7 +131,7 @@ extension WindowController {
     tab: WorkspaceTab?,
     workspace: Workspace?
   ) {
-    if saved.origin == .job, isUsedByJobRun(body.conversationId) {
+    if isUsedByJobRun(body.conversationId) {
       body.awaitJob(saved)
       return
     }

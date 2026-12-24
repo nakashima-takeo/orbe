@@ -11,7 +11,7 @@ import XCTest
 /// 壊れると何が起きるか: 確認待ちを知らせるピルから、答える場所へ行けない。同じ会話のタブが増える。
 /// タブを閉じるとジョブが止まる。選びかけの答えが消える。ステップの間にタブが会話をつなぎ、次のステップが続けられない。
 /// ジョブが終わった後、会話を続けられない。
-/// ジョブの会話が、エージェントの一覧と件数に混ざる。
+/// ジョブの会話が、エージェントの一覧と件数に混ざる。実行が終わった会話が、件数から漏れる。
 @MainActor
 final class JobConversationTabTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
@@ -259,6 +259,44 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertEqual(body.hostView.streamModel?.canCompose, true)
   }
 
+  /// 再起動の後の休んでいるタブも、起きているタブと同じ基準で件数に入れる。会話を使う実行が残っているかが分かるまでと、残っている間は
+  /// 数えない。実行が終わると、workspace パレットを開いたままでも、ほかの会話と同じように数える。
+  func testADormantTabIsCountedOnceTheRunIsOver() throws {
+    let id = try start(steps: [
+      JobRunnerTests.agent("a", "!say 1"),
+      JobRunnerTests.agent("b", "!say 2", ["continueFrom": "a", "dependsOn": ["a"]]),
+    ])
+    let last = StepAddress(run: id, step: "b")
+    try runner.hold(last)
+    pumpMain(
+      until: { runner.runs[id]?.steps["a"]?.status == .succeeded && runner.isIdle }, timeout: 20,
+      "前のステップが終わらない")
+    let conversation = try XCTUnwrap(runner.conversationsToOpen(of: id).first).id
+    runner.close()
+    runner = makeRunner()
+    wc.connectJobs(runner)
+    _ = wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: TestScratch.caseDir.path)
+    for conversation in [UUID(), conversation] {
+      XCTAssertNotNil(
+        wc.restoreDormantHarnessTab(
+          cwd: TestScratch.caseDir.path, conversationId: conversation,
+          intoWorkspaceAt: wc.activeWorkspace))
+    }
+    XCTAssertEqual(runner.phase, .preparing, "前提")
+    XCTAssertEqual(wc.current.dormantAgentCount(), 1, "ジョブと関係のない会話だけを数える")
+
+    pumpMain(until: { runner.phase == .ready }, "ジョブを操作できるようにならない")
+    XCTAssertNotNil(runner.runs[id], "前提: 実行が残っている")
+    wc.showWorkspacePalette()
+    let palette = try XCTUnwrap(wc.model.workspacePalette)
+    let counts = { palette.items.first(where: \.isActive)?.live.rollup.map(\.count) }
+    XCTAssertEqual(counts(), [1])
+
+    try runner.release(last)
+    try awaitRun(id)
+    pumpMain(until: { counts() == [2] }, "終わった実行の会話を数えない")
+  }
+
   /// 見落とした確認待ちは、その会話のタブを見ておらず、その知らせが出てもいないときだけ、音を鳴らさず再び知らせる。
   func testAMissedWaitIsShownAgain() throws {
     _ = try start("!permission deploy")
@@ -297,7 +335,9 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertEqual(wc.attentionStore.transient?.jobNotice?.event, .failed(run: id))
     XCTAssertEqual(try playedSounds(), [.waiting, .waiting, .done])
   }
+}
 
+extension JobConversationTabTests {
   private func makeRunner() -> JobRunner {
     JobRunner(
       extensionCatalog: { _ in nil }, workspaceFolder: { _ in TestScratch.caseDir.path },

@@ -138,6 +138,8 @@ final class JobConversations {
     try runtime.conversationStore.jobConversations()
   }
 
+  func isJobConversation(_ id: UUID) -> Bool { runtime.conversationStore.isJobConversation(id) }
+
   /// 動いている会話と、タブで開いている会話は残す。どの会話がタブにあるか分からなければ、1 件も消さない。
   func delete(_ conversations: [UUID]) throws {
     guard let inTabs = runtime.conversationsInTabs() else {

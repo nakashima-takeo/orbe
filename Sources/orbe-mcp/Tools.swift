@@ -32,7 +32,7 @@ let tools: [[String: Any]] =
       (
         "description",
         "Orbe の全 workspace を列挙する（id・名前・root path・タブ数・アクティブか・休眠 agent 数 dormantAgentCount"
-          + "〔休眠端末エージェントと休眠ハーネスタブの合算〕）。"
+          + "〔休眠端末エージェントと休眠ハーネスタブの合算。終わっていないジョブの実行が使っている会話は除く〕）。"
       ),
       ("inputSchema", schema([:])),
     ]),
