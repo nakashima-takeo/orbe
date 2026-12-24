@@ -118,12 +118,14 @@ private func jobSet(_ args: [String]) -> Never {
 
 private func jobDryRun(_ args: [String]) -> Never {
   var rest = args
-  let days = takeIntOption(&rest, "--days", requires: "a number of days (1 to 366)")
-  if let days, days > 366 { usageDie("--days requires a number of days (1 to 366)") }
+  let days = takeIntOption(&rest, "--days", requires: "a positive <n>")
   let (definition, workspace) = takeWorkspaceDocument(&rest, verb: "job dry-run")
   var params = ["workspaceId": workspace, "definition": definition]
   params["days"] = days.map(JSONValue.init(integer:))
   let result = callJobOrExit("job_dry_run", params)
+  if result["truncated"]?.flag == true {
+    stderrLine("truncated: later planned runs omitted (lower --days)")
+  }
   if wantJSON { printJSON(.object(result)) } else { printDryRun(result) }
   exit(result["issues"]?.elements.isEmpty == true ? 0 : 1)
 }
@@ -137,7 +139,6 @@ private func printDryRun(_ result: [String: JSONValue]) {
   for plan in result["plans"]?.elements ?? [] {
     printRow(["plan", plan["triggerId"]?.text, plan["scheduledAt"]?.text])
   }
-  if result["truncated"]?.flag == true { stderrLine("warning: later planned runs are omitted") }
 }
 
 private func jobExport(_ args: [String]) -> Never {
