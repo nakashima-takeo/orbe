@@ -40,11 +40,12 @@ extension JobRunnerTests {
   }
 
   /// 閉じた `runner` が残したコマンドを、開き直した側が、猶予の後に止めて、操作できるようになるまで待つ。`clock` を進めると、閉じた
-  /// `runner` が張った SIGKILL の予約が走るので、別の時計を使う。
-  func reopenStoppingLeftovers() {
+  /// `runner` が張った SIGKILL の予約が走るので、別の時計を使う。`act` は、止め終わる前に行う。
+  func reopenStoppingLeftovers(_ act: () throws -> Void = {}) throws {
     let restarted = ManualClock()
     launchRunner(clock: restarted.makeTimers().clock)
     pumpMain(until: { restarted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
+    try act()
     restarted.advance(by: JobCommand.grace.kill * 1.1)
     awaitReady()
   }
@@ -166,7 +167,7 @@ extension JobRunnerTests {
     try crash()
     XCTAssertEqual(kill(left, 0), 0, "前提: 子が残っている")
 
-    reopenStoppingLeftovers()
+    try reopenStoppingLeftovers()
 
     XCTAssertEqual(try ended(next).result("a")?.output, "alone")
   }

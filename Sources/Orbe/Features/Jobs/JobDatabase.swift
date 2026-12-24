@@ -178,43 +178,23 @@ extension JobDatabase {
     return version
   }
 
-  /// 無くなったか、種類の変わったきっかけの行は、予定への変更ごと消す。新しいきっかけと内容の変わったきっかけは、
-  /// 今の時刻までを評価済みにする。`previous` は、前の定義を読めなければ空。
-  private func replaceTriggers(
-    of job: JobKey, _ previous: [JobTrigger], with triggers: [JobTrigger], now: Date
-  ) throws {
-    let kinds = Dictionary(uniqueKeysWithValues: triggers.map { ($0.id, $0.kind.rawValue) })
-    for (id, kind) in try triggerKinds(of: job) where kinds[id] != kind {
-      try db.run(
-        "DELETE FROM triggers WHERE job_number = \(Self.jobNumber) AND id = ?3",
-        Self.values(job) + [.text(id)])
-    }
-    for trigger in triggers where !previous.contains(trigger) {
-      try db.run(
-        """
-        INSERT INTO triggers (job_number, id, kind, evaluated_at)
-        VALUES (\(Self.jobNumber), ?3, ?4, ?5) ON CONFLICT (job_number, id) DO NOTHING
-        """, Self.values(job) + [.text(trigger.id), .text(trigger.kind.rawValue), .date(now)])
-      try advance(TriggerAddress(job: job, trigger: trigger.id), to: now)
-    }
-  }
-
-  private func triggerKinds(of job: JobKey) throws -> [String: String] {
-    Dictionary(
-      uniqueKeysWithValues: try db.select(
-        "SELECT id, kind FROM triggers WHERE job_number = \(Self.jobNumber)", Self.values(job)
-      ) { (try $0.requiredText(at: 0), try $0.requiredText(at: 1)) })
-  }
-
+  /// 無効だったジョブを有効にすると、すべてのきっかけを始め直す。有効なジョブでは、止まったきっかけだけを始め直す。
   func setEnabled(_ isEnabled: Bool, _ job: JobKey, now: Date) throws {
     guard let current = try self.job(job) else { throw JobStoreError.notFound }
-    guard current.isEnabled != isEnabled else { return }
-    try db.run(
-      "UPDATE jobs SET enabled = ?3 WHERE workspace_id = ?1 AND id = ?2",
-      Self.values(job) + [.bool(isEnabled)])
+    if current.isEnabled != isEnabled {
+      try db.run(
+        "UPDATE jobs SET enabled = ?3 WHERE workspace_id = ?1 AND id = ?2",
+        Self.values(job) + [.bool(isEnabled)])
+    }
     guard isEnabled else { return }
-    for id in try triggerKinds(of: job).keys {
-      try advance(TriggerAddress(job: job, trigger: id), to: now)
+    let restarted =
+      current.isEnabled
+      ? try eventStates(of: job).filter { $0.value.stop != nil }.map(\.key)
+      : Array(try triggerKinds(of: job).keys)
+    for id in restarted {
+      let trigger = TriggerAddress(job: job, trigger: id)
+      try advance(trigger, to: now)
+      try restart(trigger, keepsCheck: false)
     }
   }
 
@@ -290,18 +270,6 @@ extension JobDatabase {
       ON CONFLICT (job_number, trigger_id, scheduled_at) DO UPDATE SET
         status = excluded.status, moved_to = excluded.moved_to
       """, place + [.text(planned.status.rawValue), .optional(planned.movedTo)])
-  }
-}
-
-extension JobTrigger {
-  fileprivate var kind: TriggerKind {
-    switch source {
-    case .schedule: .schedule
-    case .event(.fileWatch, _): .fileWatch
-    case .event(.watchCommand, _): .watchCommand
-    case .event(.customEvent, _): .customEvent
-    case .event(.jobCompleted, _): .jobCompleted
-    }
   }
 }
 

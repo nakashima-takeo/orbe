@@ -9,11 +9,17 @@ public struct JobTrigger: Equatable, Sendable {
     case event(EventSource, EventGate)
   }
 
+  public var kind: TriggerKind {
+    switch source {
+    case .schedule: .schedule
+    case .event(let source, _): source.kind
+    }
+  }
+
   static func read(_ fields: FieldReader) -> JobTrigger? {
     let id = fields.required("id")?.identifier()
     let source = fields.kind([
       TriggerKind.schedule.rawValue: { ScheduleTrigger.read($0).map(Source.schedule) },
-      TriggerKind.fileWatch.rawValue: { event($0, EventSource.readFileWatch) },
       TriggerKind.watchCommand.rawValue: { event($0, EventSource.readWatchCommand) },
       TriggerKind.customEvent.rawValue: { event($0, EventSource.readCustomEvent) },
       TriggerKind.jobCompleted.rawValue: { event($0, EventSource.readJobCompleted) },
@@ -138,9 +144,7 @@ extension JobSchedule {
 
 /// 予定以外のきっかけ。
 public enum EventSource: Equatable, Sendable {
-  /// `paths` は、ワークスペースのフォルダからの相対パスか絶対パス。`exclude` は `.gitignore` の書き方。
-  case fileWatch(paths: [String], exclude: [String])
-  case watchCommand(CommandLineSpec, intervalSeconds: Int, timeoutSeconds: Int?, on: WatchCondition)
+  case watchCommand(CommandLineSpec, intervalSeconds: Int, timeoutSeconds: Int, on: WatchCondition)
   case customEvent(String)
   /// `workspace` が nil なら、このジョブと同じワークスペース。
   case jobCompleted(job: String, workspace: UUID?, on: CompletionCondition)
@@ -152,24 +156,36 @@ public enum EventSource: Equatable, Sendable {
     case succeeded
   }
 
-  fileprivate static func readFileWatch(_ fields: FieldReader) -> EventSource? {
-    let paths = fields.required("paths")?.nonEmpty()?.elements()?.compactMap { $0.text() }
-    let exclude = fields.optional("exclude")?.elements()?.compactMap { $0.text() } ?? []
-    return paths.map { .fileWatch(paths: $0, exclude: exclude) }
+  /// 監視コマンドを動かす間隔の下限。
+  static let shortestWatchInterval = 10
+
+  var kind: TriggerKind {
+    switch self {
+    case .watchCommand: .watchCommand
+    case .customEvent: .customEvent
+    case .jobCompleted: .jobCompleted
+    }
   }
 
   fileprivate static func readWatchCommand(_ fields: FieldReader) -> EventSource? {
     let line = CommandLineSpec.read(fields)
-    let interval = fields.required("intervalSeconds")?.seconds()
-    let timeout = fields.optional("timeoutSeconds")?.seconds()
+    let interval = fields.required("intervalSeconds")?.seconds(from: shortestWatchInterval)
+    // 応答しなくなったコマンドで、監視が止まったままにならないようにする。
+    let timeout = fields.optional("timeoutSeconds")?.seconds() ?? 10 * 60
     let on = fields.required("on")?.choice(WatchCondition.self)
     guard let line, let interval, let on else { return nil }
     return .watchCommand(line, intervalSeconds: interval, timeoutSeconds: timeout, on: on)
   }
 
   fileprivate static func readCustomEvent(_ fields: FieldReader) -> EventSource? {
-    fields.required("event")?.identifier().map { .customEvent($0) }
+    guard let field = fields.required("event"), let event = field.string() else { return nil }
+    if let issue = eventNameIssue(event) { return field.fail(issue) }
+    return .customEvent(event)
   }
+
+  /// イベントの名前に使えなければ、使える文字の説明。
+  /// 使えない名前で送ると、受け取るきっかけが無いだけに見えて、誤りに気づけない。
+  public static func eventNameIssue(_ event: String) -> String? { identifierIssue(event) }
 
   fileprivate static func readJobCompleted(_ fields: FieldReader) -> EventSource? {
     let job = fields.required("job")?.identifier()

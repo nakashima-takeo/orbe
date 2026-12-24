@@ -99,7 +99,10 @@ extension JobDefinitionTests {
     try assertTriggersRejected(
       rules.map { (["kind": "schedule", "calendar": "office", "rule": $0], ".rule.\($1)") })
     try assertTriggersRejected([
-      (["kind": "fileWatch", "paths": []], ".paths"),
+      (
+        ["kind": "watchCommand", "shell": "ls", "intervalSeconds": 9, "on": "succeeded"],
+        ".intervalSeconds"
+      ),
       // 予定の起動は、規則そのもので絞る。
       (
         [

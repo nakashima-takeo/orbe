@@ -259,12 +259,10 @@ final class BackgroundProcess {
 
   private func armLimits() {
     lastOutput = clock.now()
-    if let limit = spec.elapsedLimit {
-      let deadline = clock.now() + limit
-      elapsedDeadline = deadline
-      cancelLimits[.elapsed] = clock.schedule(deadline, queue) { [unowned self] in
-        terminate(.limited(.elapsed))
-      }
+    let deadline = clock.now() + spec.elapsedLimit
+    elapsedDeadline = deadline
+    cancelLimits[.elapsed] = clock.schedule(deadline, queue) { [unowned self] in
+      terminate(.limited(.elapsed))
     }
     if let limit = spec.idleLimit { armIdleLimit(limit) }
   }

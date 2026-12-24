@@ -17,16 +17,20 @@ let jobDefinitionUsageLines = [
 ]
 
 let jobDefinitionUsageNotes = """
-  Without --workspace, export and the commands that take <job> use the workspace
-  of the current tab (ORBE_TAB), then the workspace of the job that runs the
-  command (ORBE_JOB_WORKSPACE). list, and plans and runs without <job>, cover
-  every workspace instead. set, dry-run and import always require --workspace
-  <id>, and refuse current: it is the active workspace, not the calling one.
-  list marks a job whose workspace no longer exists as missing-workspace, and a
-  job whose stored definition cannot be read as unreadable.
-  get prints only the definition to stdout, and its version and state to
-  stderr. To change a job, edit that JSON and pass it to set with --version;
-  without --version, set registers a new job.
+  Without --workspace, export, emit and the commands that take <job> use the
+  workspace of the current tab (ORBE_TAB), then the workspace of the job that
+  runs the command (ORBE_JOB_WORKSPACE). list, and plans and runs without <job>,
+  cover every workspace instead. set, dry-run and import always require
+  --workspace <id>, and refuse current: it is the active workspace, not the
+  calling one.
+  list marks a job whose workspace no longer exists as missing-workspace, a job
+  whose stored definition cannot be read as unreadable, and a job with a trigger
+  that was stopped after starting it too often as stopped-trigger. enable starts
+  the stopped triggers again.
+  get prints only the definition to stdout, and its version, its state and the
+  state of the triggers other than schedule to stderr. To change a job, edit
+  that JSON and pass it to set with --version; without --version, set registers
+  a new job.
   dry-run registers nothing. It prints the errors and warnings of the
   definition, the time limit of each step in seconds, and the planned start
   times in the next --days days (1 to 366, default 31), at most 1000. It exits
@@ -63,6 +67,7 @@ private func jobList(_ args: [String]) -> Never {
       let marks = [
         job["workspaceExists"]?.flag == false ? "missing-workspace" : nil,
         job["error"] == nil ? nil : "unreadable",
+        job["stoppedTriggers"]?.elements.isEmpty == false ? "stopped-trigger" : nil,
       ].compactMap(\.self)
       printRow([
         job["workspaceId"]?.text, job["jobId"]?.text, job["version"]?.integer.map(String.init),
@@ -82,7 +87,20 @@ private func jobGet(_ args: [String]) -> Never {
   respond(callJobOrExit("job_get", params)) { result in
     let job = JSONValue.object(result)
     printDefinition(job, state: stateText(job))
+    for trigger in job["triggers"]?.elements ?? [] { stderrLine(triggerText(trigger)) }
   }
+}
+
+private func triggerText(_ trigger: JSONValue) -> String {
+  var parts = [trigger["state"]?.text ?? ""]
+  if let reason = trigger["reason"]?.text { parts.append(tsvCell(reason)) }
+  if let startsAt = trigger["startsAt"]?.text { parts.append("starts the job at \(startsAt)") }
+  if let check = trigger["lastCheck"], let at = check["at"]?.text {
+    let result = check["succeeded"]?.flag == true ? "succeeded" : "failed"
+    let reason = check["reason"]?.text.map { " (\(tsvCell($0)))" } ?? ""
+    parts.append("last check \(result) at \(at)\(reason)")
+  }
+  return "trigger \(trigger["triggerId"]?.text ?? ""): \(parts.joined(separator: "; "))"
 }
 
 private func jobOperate(_ action: String, _ args: [String]) -> Never {
@@ -111,7 +129,7 @@ private func jobSet(_ args: [String]) -> Never {
   var params = ["workspaceId": workspace, "definition": definition]
   params["version"] = version.map(JSONValue.init(integer:))
   let result = callJobOrExit("job_set", params)
-  noteIfDisabled(result)
+  noteWhatStaysStopped(result)
   respond(result) { result in
     printIssues("warning", result["warnings"])
     printRow([result["jobId"]?.text, result["version"]?.integer.map(String.init)])
@@ -128,7 +146,7 @@ private func jobDryRun(_ args: [String]) -> Never {
   if result["truncated"]?.flag == true {
     stderrLine("truncated: later planned runs omitted (lower --days)")
   }
-  noteIfDisabled(result)
+  noteWhatStaysStopped(result)
   if wantJSON { printJSON(.object(result)) } else { printDryRun(result) }
   exit(result["issues"]?.elements.isEmpty == true ? 0 : 1)
 }
@@ -144,10 +162,16 @@ private func printDryRun(_ result: [String: JSONValue]) {
   }
 }
 
-/// 無効のジョブは、定義を直しても、無効のまま変わらない。
-private func noteIfDisabled(_ result: [String: JSONValue]) {
-  guard result["enabled"]?.flag == false else { return }
-  stderrLine("disabled: the job does not start automatically (see: orb job enable)")
+/// 無効のジョブと、止めたきっかけは、定義を直しても、そのまま変わらない。
+private func noteWhatStaysStopped(_ result: [String: JSONValue]) {
+  if result["enabled"]?.flag == false {
+    stderrLine("disabled: the job does not start automatically (see: orb job enable)")
+  }
+  for trigger in result["stoppedTriggers"]?.elements ?? [] {
+    stderrLine(
+      "stopped-trigger: \(tsvCell(trigger.text ?? "")) does not start the job "
+        + "(see: orb job enable)")
+  }
 }
 
 private func jobExport(_ args: [String]) -> Never {

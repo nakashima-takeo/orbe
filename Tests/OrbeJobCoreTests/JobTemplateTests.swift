@@ -151,13 +151,9 @@ final class JobTemplateTests: XCTestCase {
     let job: Fields = [
       "name": value, "description": value, "location": ["kind": "worktree", "base": value],
       "params": ["list": ["type": "array", "default": [value]]],
-      "triggers": [Fixture.trigger("t", "fileWatch", ["paths": [value], "exclude": [value]])],
     ]
     XCTAssertEqual(
       Set(try Fixture.places(Fixture.job(job))),
-      [
-        "name", "description", "location.base", "params.list.default", "triggers[0].paths[0]",
-        "triggers[0].exclude[0]",
-      ])
+      ["name", "description", "location.base", "params.list.default"])
   }
 }

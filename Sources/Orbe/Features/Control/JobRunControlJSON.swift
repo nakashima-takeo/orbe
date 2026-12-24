@@ -2,7 +2,7 @@ import Foundation
 import OrbeJobCore
 import OrbeSessionLog
 
-/// 予定の回と実行の、応答に載せる形。実行の日時は UTC、予定の日時はカレンダーのタイムゾーンで書く。
+/// 予定の回・実行・できごとで起動するきっかけの、応答に載せる形。予定の日時はカレンダーのタイムゾーン、ほかの日時は UTC で書く。
 enum JobRunControlJSON {
   static func plan(_ entry: ListedPlannedRun) -> [String: Any] {
     let trigger = entry.schedule.address
@@ -13,6 +13,53 @@ enum JobRunControlJSON {
       "startsAt": entry.schedule.plan.text(of: entry.run.startsAt),
       "status": entry.run.status.rawValue,
     ]
+  }
+
+  /// `startsAt` は、待っているできごとで起動する時刻。
+  static func eventTrigger(
+    _ trigger: JobTrigger, _ state: EventTriggerState, startsAt: Date?
+  ) -> [String: Any] {
+    var fields: [String: Any] = [
+      "triggerId": trigger.id, "kind": trigger.kind.rawValue,
+      "state": state.stop == nil ? "active" : "stopped",
+    ]
+    fields["reason"] = state.stop?.reason
+    fields["stoppedAt"] = (state.stop?.at).map(SessionEvent.iso8601)
+    fields["startsAt"] = startsAt.map(SessionEvent.iso8601)
+    if let check = state.lastCheck {
+      var last: [String: Any] = [
+        "at": SessionEvent.iso8601(check.at), "succeeded": check.succeeded,
+      ]
+      last["exitCode"] = check.exitCode
+      last["reason"] = check.reason
+      fields["lastCheck"] = last
+    }
+    return fields
+  }
+
+  static func emitted(_ event: EmittedEvent) -> [String: Any] {
+    var fields: [String: Any] = [
+      "jobId": event.trigger.job.id, "triggerId": event.trigger.trigger,
+    ]
+    switch event.outcome {
+    case .accepted(let run):
+      fields["result"] = "accepted"
+      fields["runId"] = run.uuidString
+    case .pending: fields["result"] = "pending"
+    case .skipped(let run):
+      fields["result"] = "skipped"
+      fields["runId"] = run.uuidString
+    case .closed: fields["result"] = "closed"
+    case .notMatched: fields["result"] = "notMatched"
+    case .stopped(let reason):
+      fields["result"] = "stopped"
+      fields["reason"] = reason
+    case .failed(let run, let reason):
+      fields["result"] = "failed"
+      fields["runId"] = run.uuidString
+      fields["reason"] = reason
+    }
+    return fields
   }
 
   static func summary(_ run: RunSummary, waits: [JobWait]) -> [String: Any] {
@@ -41,13 +88,26 @@ enum JobRunControlJSON {
     return fields
   }
 
-  static func detail(_ run: RunDetail, waits: [JobWait]) -> [String: Any] {
+  /// 詳細にそのまま載せる付帯情報の、JSON にしたときの長さの上限（バイト）。監視コマンドの出力などが入って大きくなると、状態を見るだけの
+  /// AI のコンテキストを使い切る。
+  private static let longestPayload = 16_384
+
+  /// `includesWholePayload` なら、付帯情報を大きさによらず載せる。
+  static func detail(
+    _ run: RunDetail, waits: [JobWait], includesWholePayload: Bool
+  ) -> [String: Any] {
     var fields = summary(run.summary, waits: waits)
     fields["caller"] = run.caller.map { ["runId": $0.run.uuidString, "stepId": $0.step] }
     fields["directory"] = run.directory
     fields["artifacts"] = run.artifacts
     fields["params"] = run.params.mapValues(\.controlValue)
-    fields["payload"] = run.payload?.controlValue
+    if let payload = run.payload {
+      let bytes = payload.compactText.utf8.count
+      fields["payloadBytes"] = bytes
+      if includesWholePayload || bytes <= longestPayload {
+        fields["payload"] = payload.controlValue
+      }
+    }
     fields["cancelRequested"] = run.cancelRequested
     switch run.content {
     case .success(let run):

@@ -1,7 +1,7 @@
 import Foundation
 import OrbeJobCore
 
-/// `command` のステップで動かすコマンド。`{{...}}` を展開した内容を持ち、起動の内容の組み立てと、結果の読み取りを受け持つ。
+/// `command` のステップか、監視コマンドのきっかけで動かすコマンド。`{{...}}` を展開した内容を持ち、起動の内容の組み立てと、結果の読み取りを受け持つ。
 struct JobCommand: Sendable {
   /// 起動できない。何度試しても同じ結果になるので、再試行しない。
   struct Unlaunchable: Error, Equatable {
@@ -33,15 +33,14 @@ struct JobCommand: Sendable {
   private let folder: String
   private let artifacts: String
   private let workspace: UUID
-  private let timeLimitSeconds: Int?
+  private let timeLimitSeconds: Int
   private let idleTimeoutSeconds: Int?
 
-  /// `folder` は、ステップを動かすフォルダ。
+  /// `folder` は、定義に `cwd` が無いときに動かすフォルダ。
   init(
-    _ command: CommandStep, timeLimitSeconds: Int?, values: JobValues, folder: String,
-    artifacts: String, workspace: UUID
+    _ line: CommandLineSpec, timeLimitSeconds: Int, idleTimeoutSeconds: Int?, values: JobValues,
+    folder: String, artifacts: String, workspace: UUID
   ) throws(Unlaunchable) {
-    let line = command.commandLine
     switch line.program {
     case .executable(let name, let args):
       var expanded: [String] = []
@@ -59,7 +58,7 @@ struct JobCommand: Sendable {
     self.artifacts = artifacts
     self.workspace = workspace
     self.timeLimitSeconds = timeLimitSeconds
-    idleTimeoutSeconds = command.idleTimeoutSeconds
+    self.idleTimeoutSeconds = idleTimeoutSeconds
   }
 
   private static func expand(
@@ -110,7 +109,7 @@ extension JobCommand {
       limit: StepOutput.limit, overflowStops: false, retention: .tail)
     return BackgroundProcess.Spec(
       executable: executable, arguments: arguments, environment: environment, directory: folder,
-      stdin: nil, elapsedLimit: timeLimitSeconds.map(TimeInterval.init),
+      stdin: nil, elapsedLimit: TimeInterval(timeLimitSeconds),
       idleLimit: idleTimeoutSeconds.map(TimeInterval.init), stdout: capture, stderr: capture,
       grace: Self.grace)
   }
@@ -175,7 +174,7 @@ extension JobCommand {
         + "start the command with \"set +o pipefail;\" to allow that"
     case .exited(let code): return "exited with \(code)"
     case .signaled(let signal): return "ended by signal \(signal)"
-    case .limited(.elapsed): return "timed out after \(timeLimitSeconds ?? 0) s"
+    case .limited(.elapsed): return "timed out after \(timeLimitSeconds) s"
     case .limited(.idle): return "no output for \(idleTimeoutSeconds ?? 0) s"
     case .limited(.output): return "exceeded the output limit"
     case .stopped: return "stopped"

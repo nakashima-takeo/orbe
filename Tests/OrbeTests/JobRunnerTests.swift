@@ -33,7 +33,7 @@ final class JobRunnerTests: OrbeTestCase {
     pumpMain(
       until: {
         clock.advance(by: JobCommand.grace.kill)
-        return runners.allSatisfy { $0.commands.isEmpty }
+        return runners.allSatisfy { $0.commands.isEmpty && $0.checks.isEmpty }
       }, "コマンドが残っている")
     super.tearDown()
   }

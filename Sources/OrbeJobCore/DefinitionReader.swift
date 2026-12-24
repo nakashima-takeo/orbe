@@ -111,7 +111,7 @@ struct JSONCursor {
   /// ID と名前。条件式の `steps.<id>` とコマンドの引数に、そのまま書ける綴りだけを受け付ける。
   func identifier() -> String? {
     guard let text = string() else { return nil }
-    guard isIdentifier(text) else { return fail(identifierRule) }
+    if let issue = identifierIssue(text) { return fail(issue) }
     return text
   }
 
@@ -252,6 +252,9 @@ final class FieldReader {
 }
 
 private let identifierRule = "must be 1-64 letters, digits, _ or - (ASCII), not starting with -"
+
+/// ID に使えなければ、使える文字の説明。
+func identifierIssue(_ text: String) -> String? { isIdentifier(text) ? nil : identifierRule }
 
 func isIdentifier(_ text: String) -> Bool {
   (1...64).contains(text.utf8.count) && text.first != "-"

@@ -98,7 +98,7 @@ extension ControlWireTests {
     case .bool: 1
     case .string, .workspaceId, .runId, .dateTime, .absolutePath: 1
     case .strings, .objects, .jsonObject: "x"
-    case .any: nil
+    case .any, .json: nil
     case .clearable(let type): wrongValue(for: type)
     }
   }

@@ -52,10 +52,14 @@ extension ControlServer {
     "job_start": ControlVerb(
       ["workspaceId": .workspaceId, "jobId": .string, "params": .jsonObject],
       .jobs(missing: "job", startJob)),
+    "job_emit": ControlVerb(
+      ["workspaceId": .workspaceId, "event": .string, "payload": .json],
+      .jobs(missing: "workspace", emitEvent)),
     "job_run_list": ControlVerb(
       ["workspaceId": .workspaceId, "jobId": .string, "before": .int, "limit": .int],
       .jobs(missing: "job", listJobRuns)),
-    "job_run_get": ControlVerb(["runId": .runId], .jobs(missing: "run", getJobRun)),
+    "job_run_get": ControlVerb(
+      ["runId": .runId, "fullPayload": .bool], .jobs(missing: "run", getJobRun)),
     "job_run_wait": ControlVerb(
       ["runId": .runId, "timeoutMs": .int], .connection(waitForJobRun)),
     "job_run_log": ControlVerb(

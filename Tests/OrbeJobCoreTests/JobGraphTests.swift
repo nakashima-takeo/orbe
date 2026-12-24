@@ -105,6 +105,18 @@ final class JobGraphTests: XCTestCase {
     XCTAssertEqual(try issues(of: "inner", among: jobs).map(\.place), ["resources"])
   }
 
+  func testAWatchThatMissesChangesDuringARunIsWarned() throws {
+    let watch = Fixture.trigger(
+      "w", "watchCommand", ["shell": "ls", "intervalSeconds": 60, "on": "outputChanged"])
+    let key = JobKey(workspace: Self.here, id: "job")
+    for (concurrency, places) in [("skip", ["triggers[0]"]), ("queue", [])] {
+      let definition = try Fixture.define(
+        job("job", ["triggers": [watch], "concurrency": ["kind": concurrency]]))
+      let graph = JobGraph([key: definition], calendars: [], resources: [], workspaces: [])
+      XCTAssertEqual(graph.warnings(of: key).map(\.place), places)
+    }
+  }
+
   /// 呼ばれる側の変更で合わなくなった値は、呼ばれる側の誤りにしない。誤りにすると、両方を直すときに、どちらも先に登録できなくなる。
   func testValuesPassedToASubjobMustFitItsParams() throws {
     let build = job(
