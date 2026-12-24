@@ -270,7 +270,7 @@ extension JobConversations {
       autoFallbackDisabled: false)
   }
 
-  static let noUsableCandidate = "no candidate of the fallback priority can be used"
+  nonisolated static let noUsableCandidate = "no candidate of the fallback priority can be used"
 
   private static func reason(_ evaluation: HarnessCandidateEvaluation) -> String {
     let target = [evaluation.kind.rawValue, evaluation.model].compactMap(\.self)
