@@ -243,7 +243,7 @@ extension WindowController {
   }
 
   /// アダプタ起因で再開に失敗した会話が必要とする CLI。
-  private static func requiredAdapterKind(
+  static func requiredAdapterKind(
     of saved: HarnessSavedConversation, failure: HarnessConnectFailure
   ) -> HarnessAgentKind? {
     switch failure {
