@@ -114,14 +114,18 @@ const OrbeRebuild = (() => {
     for (let open = end?.parentElement, outer; open; open = outer) {
       outer = open.parentElement;
       if (open.localName === "details") open.setAttribute("open", "");
-      // 画像を出せない `picture` は、中身ごと代わりの枠になる。
-      if (open.localName === "picture") {
-        const nodes = [...open.childNodes];
-        open.after(...nodes.slice(nodes.findIndex(({ localName }) => localName === "img") + 1));
-      }
       if (DROPPED.has(open.localName)) open.replaceWith(...open.childNodes);
     }
     end?.remove();
+    // `picture` は、画像を出さないとき、中身ごと枠に替わる。中に残すのは画像 1 枚——最初の `img` と、その前の `source`——だけにし、
+    // ほかは書かれた順のまま前後へ出す。
+    for (const picture of content.querySelectorAll("picture")) {
+      const children = [...picture.childNodes];
+      const image = children.findIndex(({ localName }) => localName === "img");
+      const isPart = ({ localName }) => localName === "source" || localName === "img";
+      picture.before(...children.slice(0, image + 1).filter((child) => !isPart(child)));
+      picture.after(...children.slice(image + 1));
+    }
     // `data-sourcepos` は cmark の付ける範囲の印なので、文書が書いたものは外す。
     for (const written of content.querySelectorAll("[data-sourcepos]")) {
       written.removeAttribute("data-sourcepos");
