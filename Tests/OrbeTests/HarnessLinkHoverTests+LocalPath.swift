@@ -28,6 +28,7 @@ extension HarnessLinkHoverTests {
 
         - 地の文 Sources/a.swift:10-20 と Sources/gone.swift と 12:30
         - [設計](docs/%E8%A8%AD%E8%A8%88%20%E6%9B%B8.md)
+        - [見出し](docs/%E8%A8%AD%E8%A8%88%20%E6%9B%B8.md#%E8%A1%A8%E7%A4%BA)
 
         > 引用 `Sources/a.swift:3` と `Sources/gone.swift:3`
 
@@ -44,6 +45,7 @@ extension HarnessLinkHoverTests {
       "\(base)/Sources/a.swift#L1", "\(base)/Sources/a.swift#L10-L20",
       "\(base)/docs/%E8%A8%AD%E8%A8%88%20%E6%9B%B8.md", "\(base)/Sources/a.swift#L3",
       "\(base)/docs/%E8%A8%AD%E8%A8%88%20%E6%9B%B8.md#L4",
+      "\(base)/docs/%E8%A8%AD%E8%A8%88%20%E6%9B%B8.md#表示",
     ]
     func shown() -> Set<String> {
       Set(localLinks(in: window).map(\.hit.payload.target.previewURL))

@@ -48,6 +48,7 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
       ("[節](docs/C%23.md)", ["節 → docs/C#.md"]),
       ("[型](/repo/C#/Program.cs)", ["型 → /repo/C#/Program.cs"]),
       ("[節](C#/a.md#表示)", ["節 → C#/a.md #表示"]),
+      ("[実装](Sources/a.swift#load)", ["実装 → Sources/a.swift"]),
       ("[言語](docs/C#)", ["言語 → docs/C#"]),
       ("[節](#表示)", []),
       ("[外部](vscode://file/a.md)", []),

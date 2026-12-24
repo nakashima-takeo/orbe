@@ -23,16 +23,18 @@ extension DesignFlowSnapshotTests {
       try stage.capture(index: 2, label: "plain_text_hover", dir: dir)
       try stage.hover("guide.md")
       try stage.capture(index: 3, label: "explicit_link_hover", dir: dir)
+      try stage.hover("guide.md#準備")
+      try stage.capture(index: 4, label: "heading_link_hover", dir: dir)
       try stage.hover("Step.swift#L64")
-      try stage.capture(index: 4, label: "table_cell_hover", dir: dir)
+      try stage.capture(index: 5, label: "table_cell_hover", dir: dir)
 
       try stage.dragAcrossLink("Step.swift#L10-L20")
-      try stage.capture(index: 5, label: "drag_selection", dir: dir)
+      try stage.capture(index: 6, label: "drag_selection", dir: dir)
 
       deliverClick(at: try stage.center(of: "Step.swift#L42"), in: stage.window)
       stage.settle()
       try stage.assertEditorShows(line: 42)
-      try stage.capture(index: 6, label: "editor_opened", dir: dir)
+      try stage.capture(index: 7, label: "editor_opened", dir: dir)
     }
   }
 }
@@ -45,6 +47,7 @@ private final class HarnessLocalLinkFlowStage: HarnessWindowShotStage {
     - 判定: `Sources/HarnessStreamStep.swift:42`
     - 範囲: Sources/HarnessStreamStep.swift:10-20 で手順を列挙しています。
     - 手順書: [手順の `guide.md` を開く](docs/guide.md)
+    - 準備: [手順書の「準備」](docs/guide.md#%E6%BA%96%E5%82%99)
     - 実在しないパス: `Sources/Removed.swift:8` と docs/removed.md
 
     12:30 に 16:9 の画面で確認しました。`let ratio = 3 / 4` はコード片です。
@@ -66,7 +69,7 @@ private final class HarnessLocalLinkFlowStage: HarnessWindowShotStage {
     let steps = (1...150).map { "  case step\($0) = \($0)" }
     let source = (["enum HarnessStreamStep: Int {"] + steps + ["}", ""]).joined(separator: "\n")
     for (path, text) in [
-      ("Sources/HarnessStreamStep.swift", source), ("docs/guide.md", "# 手順\n"),
+      ("Sources/HarnessStreamStep.swift", source), ("docs/guide.md", "# 手順\n\n## 準備\n"),
     ] {
       let url = cwd.appendingPathComponent(path)
       try FileManager.default.createDirectory(
@@ -91,6 +94,7 @@ private final class HarnessLocalLinkFlowStage: HarnessWindowShotStage {
         "\(base)/Sources/HarnessStreamStep.swift#L10-L20",
         "\(base)/Sources/HarnessStreamStep.swift#L64",
         "\(base)/docs/guide.md",
+        "\(base)/docs/guide.md#準備",
       ])
   }
 
