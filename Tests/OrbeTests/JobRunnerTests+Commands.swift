@@ -52,6 +52,29 @@ extension JobRunnerTests {
     XCTAssertEqual(run.statuses, ["a": .succeeded])
   }
 
+  /// 定義に `env` を書かなくても、ログインシェルの PATH にあるプログラムと、同梱の `orb` を使える。Orbe の環境変数も渡る。
+  func testWithoutItsOwnEnvironmentACommandFindsTheProgramsOfTheLoginShell() throws {
+    let login = path("login")
+    let bundled = try XCTUnwrap(BundledResources.root).appendingPathComponent("bin").path
+    for (folder, name) in [(login, "tool"), (bundled, "orb")] {
+      try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(folder)/\(name)", withDestinationPath: "/bin/echo")
+    }
+    ShellPATH.shared = ShellPATH(probe: { "\(login):/usr/bin:/bin" })
+    TestEnvironment.set(["INHERITED": "yes"])
+
+    let run = try runSteps([
+      ["id": "named", "kind": "command", "command": "tool", "args": ["x"]],
+      ["id": "absolute", "kind": "command", "command": "\(login)/tool", "args": ["x"]],
+      Self.shell("shell", #"echo "$(tool login) $(orb bundled) $INHERITED""#),
+    ])
+
+    XCTAssertEqual(run.result("named")?.output, "x")
+    XCTAssertEqual(run.result("absolute")?.output, "x")
+    XCTAssertEqual(run.result("shell")?.output, "login bundled yes")
+  }
+
   /// `shell` は、パイプの途中の失敗も失敗とみなす。`;` で並べたコマンドは、前が失敗しても進む。
   func testAFailureInsideAPipeFailsOnlyShellSteps() throws {
     let run = try runSteps([
@@ -152,6 +175,7 @@ extension JobRunnerTests {
 
     XCTAssertEqual(run.result("output")?.json, try JSONValue(json: Data(#"{"n":1}"#.utf8)))
     XCTAssertEqual(run.result("file")?.json, .number(2), "ファイルが、標準出力より優先する")
+    XCTAssertEqual(run.result("cut")?.output?.last, "1", "上限を超えた出力は、末尾が残る")
     for step in ["text", "cut"] {
       XCTAssertEqual(run.statuses[step], .succeeded, step)
       XCTAssertNil(run.result(step)?.json, step)

@@ -20,13 +20,14 @@ final class StepOutputTests: OrbeTestCase {
     XCTAssertTrue(over.isTruncated)
   }
 
-  func testTruncationDoesNotSplitACharacter() {
-    let family: Character = "👨‍👩‍👧"
-    let output = StepOutput(String(repeating: family, count: Self.limit / 18 + 10))
+  /// コマンドの出力は、上限を超えると、末尾の上限分のバイトだけが届くので、文字の途中から始まることがある。
+  func testAnOutputThatStartsInsideACharacterBeginsAtTheNextOne() {
+    let full = Data((String(repeating: "あ", count: Self.limit / 3) + "z\n").utf8)
+    let captured = BackgroundProcess.Captured(data: full.suffix(Self.limit), truncated: true)
+
+    let output = StepOutput(captured)
 
     XCTAssertTrue(output.isTruncated)
-    XCTAssertTrue(output.text.allSatisfy { $0 == family })
-    XCTAssertLessThanOrEqual(output.text.utf8.count, Self.limit)
-    XCTAssertGreaterThan(output.text.utf8.count, Self.limit - 2 * 18, "残せる分は残す")
+    XCTAssertEqual(output.text, String(repeating: "あ", count: Self.limit / 3 - 1) + "z")
   }
 }
