@@ -1,13 +1,10 @@
 import Foundation
 import OrbeSessionLog
 
-// orbe-cli の出力・終了・引数ヘルパと、全ドメインを束ねるトップ usage。main.swift（socket
-// クライアント）・`Commands+<ドメイン>.swift`（サブコマンド）が共用する。
+// orbe-cli の出力・終了・引数ヘルパ。main.swift（socket クライアント）・`Commands+<ドメイン>.swift`
+// （サブコマンド）が共用する。
 // 終了コードは 0 成功 / 2 usage エラー / 1 RPC・接続エラー / 124 待機の時間切れ /
 // 3・4 は `agent prompt` の待ち・終了（Commands+Agent.swift）。
-//
-// 各ドメインの USAGE 行と usage テキストは `Commands+<ドメイン>.swift` が持ち、`topUsage` は
-// それらを合成する——ドメインの説明文がそのドメインのファイルの中だけで完結するように。
 
 // MARK: - 出力・終了
 
@@ -86,9 +83,14 @@ func timedOutDie(_ result: Any) -> Never {
   exit(124)
 }
 
-/// control を叩き、成功なら result を返す。RPC/接続エラーは出力して終了コード 1 で抜ける。
+/// control を叩き、成功なら result を返す。
 func callOrExit(_ method: String, _ params: [String: Any]) -> Any {
-  switch controlRequest(method: method, params: params) {
+  valueOrExit(controlRequest(method: method, params: params))
+}
+
+/// 成功なら result を返す。RPC/接続エラーは出力して終了コード 1 で抜ける。
+func valueOrExit<Value>(_ response: RPCResult<Value>) -> Value {
+  switch response {
   case .ok(let result):
     return result
   case .rpcError(let code, let message):
@@ -247,6 +249,16 @@ func takeWorkspaceId(_ args: inout [String]) -> String? {
   return id
 }
 
+/// `--workspace <id|current>` の生トークン。UUID か `current` でなければ usage エラー。`current` の解決は制御 API を呼ぶので、
+/// 残りの引数を調べ終えてから行う。
+func takeWorkspaceToken(_ args: inout [String]) -> String? {
+  guard let token = takeOption(&args, "--workspace", requires: "an <id>") else { return nil }
+  guard UUID(uuidString: token) != nil || token == "current" else {
+    usageDie("invalid workspace id: \(token)")
+  }
+  return token
+}
+
 /// フラグを取り切った後の残余を検査する。**全サブコマンドがこの関数を通る。**
 ///
 /// `positionals` はそのサブコマンドが持つ位置引数の席の数。これを超えて残ったトークンは
@@ -348,50 +360,3 @@ func resolveWorkspaceId(_ arg: String) -> String {
   guard let id = workspaceIdIfResolvable(arg) else { usageDie("invalid workspace id: \(arg)") }
   return id
 }
-
-// MARK: - usage テキスト（ドメインの USAGE 行は `Commands+<ドメイン>.swift` が持つ）
-
-/// USAGE 行の並びを help 本文へ落とす（2 スペース字下げ）。ドメイン単体の usage と `topUsage` が
-/// 同じ 1 つの配列を同じ体裁で組む。
-func usageBlock(_ lines: [String]) -> String {
-  lines.map { "  " + $0 }.joined(separator: "\n")
-}
-
-/// トップ help に載る全サーフェス。ドメインを 1 つ足すときに触るのは、そのドメインのファイルと、
-/// ここの 1 語と、`main.swift` のルーティング 1 行の 3 箇所。
-private let allUsageLines =
-  configUsageLines + wsUsageLines + tabUsageLines + agentUsageLines + sessionUsageLines
-  + waitUsageLines + harnessUsageLines
-
-let topUsage = """
-  orb — configure and control the running Orbe instance
-
-  USAGE:
-  \(usageBlock(allUsageLines))
-
-  COMMON FLAGS:
-    --json              machine-readable JSON output (read commands / errors)
-    --workspace [<id>]  target a workspace. bare --workspace means the active
-                        one and is config-only; every other command that takes
-                        the flag requires an explicit <id|current>, and the
-                        USAGE lines above show which ones do
-    --dir <path>        root/working directory (see the USAGE lines above). a
-                        relative path is resolved from the current directory
-    --cmd "…"           command to run in the new tab (tab new)
-
-  A workspace <id> is an id from `orb ws list` (letter case does not matter).
-  tab commands default to the current tab via ORBE_TAB. Outside a Orbe tab,
-  pass an explicit id (see: orb tab list). wait is not a tab command and never
-  falls back to ORBE_TAB — omitting <tab> watches every tab.
-  Resolves the target instance from ORBE_STATE_DIR / ORBE_SOCK. Run inside a
-  Orbe tab, or the control socket must be reachable; otherwise exits non-zero.
-  Every --json result that comes straight from control carries seq, the
-  event-history position at that moment; pass it to `orb wait --after` to catch
-  events that happen right after. Two exceptions have no seq: `config get`
-  prints a single row extracted from config_list, and `session closed` is a
-  view the CLI derives from session_log and list_tabs.
-  Exit codes: 0 success, 2 usage error, 1 RPC/connection error (also session
-  restore when an id is unknown), 124 timed out (wait / agent prompt / agent
-  spawn / agent resume), 3 agent prompt: agent is waiting for input,
-  4 agent prompt: agent session ended.
-  """
