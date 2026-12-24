@@ -228,6 +228,9 @@ extension JobRunnerTests {
     let steps = try stored(started).steps
     XCTAssertEqual(["b", "c", "d"].map { steps[$0]?.mark }, [.hold, nil, .skip])
 
+    XCTAssertEqual(orb(["open-conversation", run, "--step", "b"]).stdout, "7\n")
+    orb(["open-conversation", run, "--step", "none"], status: 1)
+
     XCTAssertEqual(orb(["cancel-waiting", "job"]).stdout, "ok: cancel-waiting job (runs: 1)\n")
     XCTAssertEqual(try stored(waiting).status, .cancelled)
 

@@ -100,7 +100,6 @@ final class FakeControlTarget: ControlTarget {
   private(set) var removedWorkspaceIds: [UUID] = []
   private(set) var activatedWorkspaceIds: [UUID] = []
   private(set) var focusedTabIds: [Int] = []
-  private(set) var conversationsToOpen: [[StepConversation]] = []
   private(set) var openedFiles: [(tabId: Int, path: String)] = []
   /// `open_diff` で受けたもの。
   struct OpenedDiff {
@@ -277,7 +276,6 @@ final class FakeControlTarget: ControlTarget {
   func controlOpenConversation(
     _ conversations: [StepConversation]
   ) -> Result<[String: Any], ControlError> {
-    conversationsToOpen.append(conversations)
-    return .success(["ok": true])
+    .success(["ok": true, "tabId": 7])
   }
 }
