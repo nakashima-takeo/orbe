@@ -19,10 +19,13 @@ extension JobDefinition {
         log.report("\(place).\(field)", "\(reference.text) has no value before the job starts")
       }
     }
-    if waitTimeoutSeconds != nil, concurrency == .skip, allResources.isEmpty {
+    if waitTimeoutSeconds != nil, concurrency == .skip, allResources.isEmpty,
+      !triggers.contains(where: \.waitsForPreviousRun)
+    {
       log.report(
         "waitTimeoutSeconds",
-        "has no effect when concurrency is skip and there are no resources (nothing waits)")
+        "has no effect when concurrency is skip, there are no resources, "
+          + "and no schedule trigger has the misfire catchUpAll (nothing waits)")
     }
     if harness != .inherited, !steps.contains(where: \.isHarness) {
       log.report("harness", "has no effect without a harness step")
@@ -35,6 +38,12 @@ extension JobDefinition {
     for (index, id) in ids.enumerated() where !seen.insert(id).inserted {
       log.report("\(place)[\(index)].id", "duplicate \"\(id)\"")
     }
+  }
+}
+
+extension JobTrigger {
+  fileprivate var waitsForPreviousRun: Bool {
+    if case .schedule(let schedule) = source { schedule.misfire.waitsForPreviousRun } else { false }
   }
 }
 

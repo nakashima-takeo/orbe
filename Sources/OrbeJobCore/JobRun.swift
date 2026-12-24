@@ -89,7 +89,7 @@ public struct JobRun: Equatable, Sendable {
     /// 前の実行の終わりか、リソースの空きを待っている。`since` の意味は、ステップの `queued` と同じ。
     case waiting(since: Date?)
     case begun
-    /// 前の実行が終わっていないので、起動を見送った。
+    /// 起動を見送った。前の実行が終わっていないか、予定の回を操作でスキップした。
     case dismissed
     /// 始まらないまま、待つ時間の上限を過ぎた。
     case expired
