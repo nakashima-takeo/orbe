@@ -78,6 +78,25 @@ extension BackgroundProcessTests {
     }
   }
 
+  /// 動いているコマンドを止めた後は、pipe を握り続ける孫がいても、出力が閉じるのを待たずに返る。
+  func testStopOfARunningCommandDoesNotStartTheDrain() throws {
+    let ready = scratch("ready")
+    var spec = spec("\(escapedChild(ready)); \(exitOnSignal)")
+    spec.grace = Self.grace
+    let process = timed(spec)
+    let pending = start(process)
+    defer { killProcess(pidIn: pidFile) }
+    awaitFile(ready, "前提: 孫がグループから逃げている")
+    awaitFile(pidFile, "前提: 孫の pid が書かれている")
+
+    process.stop()
+
+    let outcome = try outcome(of: pending)
+    XCTAssertEqual(outcome.ending, .stopped)
+    XCTAssertFalse(outcome.isOutputCutOff)
+    XCTAssertTrue(try isAlive(pidIn: pidFile), "前提: 逃げた孫が pipe を握っていて EOF は来ていない")
+  }
+
   /// 出力が閉じるのを待っている間に止めると、pipe を握り続ける孫がいても、時計を進めずに返る。
   func testStopEndsTheDrain() throws {
     let ready = scratch("ready")
