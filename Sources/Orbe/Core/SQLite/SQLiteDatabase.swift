@@ -146,6 +146,13 @@ final class SQLiteStatement {
     return String(validating: UnsafeBufferPointer(start: bytes, count: count), as: UTF8.self)
   }
 
+  /// `BLOB` の値。空の値も、nil ではなく空の `Data` で返す。
+  func data(at column: Int) -> Data? {
+    guard !isNull(at: column) else { return nil }
+    guard let bytes = sqlite3_column_blob(handle, Int32(column)) else { return Data() }
+    return Data(bytes: bytes, count: Int(sqlite3_column_bytes(handle, Int32(column))))
+  }
+
   func isNull(at column: Int) -> Bool {
     sqlite3_column_type(handle, Int32(column)) == SQLITE_NULL
   }
