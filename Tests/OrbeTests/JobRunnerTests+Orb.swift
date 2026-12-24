@@ -94,6 +94,32 @@ extension JobRunnerTests {
     XCTAssertTrue(second.hasPrefix("== a\t2\tsucceeded\t0\t"), second)
   }
 
+  /// 起動するはずのきっかけが起動しなかったときだけ、失敗で終わる。受け取るきっかけが無いことは、失敗にしない。
+  func testEmitTellsWhatEachTriggerDid() throws {
+    openRunner()
+    serveOrb()
+    for (job, when) in [("deploy", "trigger.payload.n > 1"), ("log", "trigger.payload.n == 1")] {
+      try register(
+        job, ["triggers": [Self.event(["when": when])]],
+        steps: [Self.shell("a", "echo \"$N\"", ["env": ["N": "{{trigger.payload.n}}"]])])
+    }
+
+    let emitted = rows(orb(["emit", "pushed", "--payload", #"{"n":2}"#]).stdout)
+    XCTAssertEqual(
+      emitted.map { Array($0.prefix(3)) },
+      [["deploy", "e", "accepted"], ["log", "e", "notMatched"]])
+    orb(["wait", emitted[0][3]])
+    XCTAssertTrue(orb(["log", emitted[0][3]]).stdout.contains("\n2\n"))
+
+    let unheard = orb(["emit", "tagged"])
+    XCTAssertEqual(unheard.stdout, "")
+    XCTAssertTrue(unheard.stderr.contains("tagged"), unheard.stderr)
+
+    let failed = rows(orb(["emit", "pushed", "--payload", #"{"n":"x"}"#], status: 1).stdout)
+    XCTAssertEqual(failed[0].prefix(3), ["deploy", "e", "failed"])
+    XCTAssertTrue(failed[0][4].hasPrefix("when: "), "\(failed)")
+  }
+
   /// 始まっていない実行の数は、1 ページの件数によらない。
   func testRunsShowsPageByPageWhatEachRunWaitsFor() throws {
     openRunner()

@@ -15,6 +15,30 @@ enum JobRunControlJSON {
     ]
   }
 
+  static func emitted(_ event: EmittedEvent) -> [String: Any] {
+    var fields: [String: Any] = [
+      "jobId": event.trigger.job.id, "triggerId": event.trigger.trigger,
+    ]
+    switch event.outcome {
+    case .accepted(let run):
+      fields["result"] = "accepted"
+      fields["runId"] = run.uuidString
+    case .pending: fields["result"] = "pending"
+    case .skipped(let run):
+      fields["result"] = "skipped"
+      fields["runId"] = run.uuidString
+    case .closed: fields["result"] = "closed"
+    case .notMatched: fields["result"] = "notMatched"
+    case .stopped(let reason):
+      fields["result"] = "stopped"
+      fields["reason"] = reason
+    case .failed(let reason):
+      fields["result"] = "failed"
+      fields["reason"] = reason
+    }
+    return fields
+  }
+
   static func summary(_ run: RunSummary, waits: [JobWait]) -> [String: Any] {
     var fields: [String: Any] = [
       "runId": run.id.uuidString, "workspaceId": run.job.workspace.uuidString,

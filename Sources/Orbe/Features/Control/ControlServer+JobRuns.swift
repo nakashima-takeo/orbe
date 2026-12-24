@@ -66,6 +66,24 @@ extension ControlServer {
     let params = try p.optionalJsonObject("params") ?? [:]
     return ["runId": try jobs.start(key, params: params).uuidString]
   }
+
+  /// イベントの付帯情報の、JSON にしたときの長さの上限（バイト）。
+  private static let largestPayload = 256 * 1024
+
+  @MainActor
+  static func emitEvent(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
+    let workspace = try p.workspaceId()
+    let event = try p.string("event")
+    let payload = p.optionalJson("payload") ?? .null
+    if payload.isNestedTooDeep {
+      throw p.invalid("payload", JSONReadError.nestedTooDeep.reason)
+    }
+    guard payload.compactText.utf8.count <= largestPayload else {
+      throw p.invalid("payload", "larger than \(largestPayload) bytes")
+    }
+    let emitted = try jobs.emit(event, payload: payload, in: workspace)
+    return ["triggers": emitted.map(JobRunControlJSON.emitted)]
+  }
 }
 
 /// 実行の動詞。

@@ -17,11 +17,12 @@ let jobDefinitionUsageLines = [
 ]
 
 let jobDefinitionUsageNotes = """
-  Without --workspace, export and the commands that take <job> use the workspace
-  of the current tab (ORBE_TAB), then the workspace of the job that runs the
-  command (ORBE_JOB_WORKSPACE). list, and plans and runs without <job>, cover
-  every workspace instead. set, dry-run and import always require --workspace
-  <id>, and refuse current: it is the active workspace, not the calling one.
+  Without --workspace, export, emit and the commands that take <job> use the
+  workspace of the current tab (ORBE_TAB), then the workspace of the job that
+  runs the command (ORBE_JOB_WORKSPACE). list, and plans and runs without <job>,
+  cover every workspace instead. set, dry-run and import always require
+  --workspace <id>, and refuse current: it is the active workspace, not the
+  calling one.
   list marks a job whose workspace no longer exists as missing-workspace, and a
   job whose stored definition cannot be read as unreadable.
   get prints only the definition to stdout, and its version and state to
