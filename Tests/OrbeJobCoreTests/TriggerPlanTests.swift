@@ -78,6 +78,13 @@ final class TriggerPlanTests: XCTestCase {
     XCTAssertEqual(plan.run(scheduledAt: Self.at("23:00")), Self.run("23:00"))
   }
 
+  /// 操作で指す元の予定日時は、外から届く。紀元をまたぐ日時でも、予定に無いと答える。
+  func testAskingForAnOccurrenceAtTheStartOfTheCommonEraIsAnswered() throws {
+    let plan = try hourly(evaluatedAt: "08:00", timeZone: .gmt)
+
+    XCTAssertNil(plan.run(scheduledAt: .distantPast))
+  }
+
   /// 評価し終えた回は、もう起動しない。一覧に出すと、起動しない回を保留したり、時刻を変えたりできてしまう。
   func testWhenTheClockGoesBackTheEvaluatedOccurrencesStayInThePast() throws {
     let held = Self.run("11:00", .held)

@@ -76,11 +76,10 @@ struct OperatingClock {
   func start(of day: CivilDate) -> Date { instant(on: day, at: dayBoundary) }
 
   func operatingDay(containing instant: Date) -> CivilDate {
-    let date = CivilDate(
-      dayNumber: CivilDate.dayNumber(
-        year: gregorian.component(.year, from: instant),
-        month: gregorian.component(.month, from: instant),
-        day: gregorian.component(.day, from: instant)))
+    // `Calendar` の年は紀元を含まないので、紀元前 1 年と西暦 1 年を見分けられない。
+    let offset = gregorian.timeZone.secondsFromGMT(for: instant)
+    let local = instant.timeIntervalSince1970 + TimeInterval(offset)
+    let date = CivilDate(dayNumber: Int((local / 86400).rounded(.down)))
     return instant < start(of: date) ? date.advanced(by: -1) : date
   }
 
