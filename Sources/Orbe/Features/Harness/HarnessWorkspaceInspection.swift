@@ -70,8 +70,9 @@ struct HarnessWorkspaceInspection {
       updatedDraft: draft, currentFailure: failure, kindChanged: kindChanged)
   }
 
-  /// 環境が変わったあとの初回接続失敗の判定。アダプタ起因の失敗は、失敗した CLI（失敗が CLI を持たなければドラフトの
-  /// CLI）が使えるようになったときだけ解除し、依然使えなければ最新の診断へ差し替える。全候補不可は起動時解決を
+  /// 環境が変わったあとの初回接続失敗の判定。アダプタ起因の失敗は、失敗した CLI が使えるようになったときだけ解除し、
+  /// 依然使えなければ最新の診断へ差し替える。CLI なしで送信したときの失敗が指す CLI は、全 CLI から選んだ代表エラーの
+  /// もので、送信先ではないため、CLI が補われたら（`kindChanged`）その CLI で判定する。全候補不可は起動時解決を
   /// やり直し、起動できるようになれば解除する。それ以外の失敗は CLI の選択が変わったときだけ解除する。
   func resolveFreshFailure(
     updatedDraft: HarnessDraftConfig,
@@ -81,9 +82,10 @@ struct HarnessWorkspaceInspection {
     guard let currentFailure else { return nil }
     switch currentFailure {
     case .adapterNotInstalled, .adapterSetupRequired:
-      guard let kind = currentFailure.focusKind ?? updatedDraft.kind else {
+      guard let selectedKind = updatedDraft.kind else {
         return .from(HarnessAdapterResolver.representativeError(from: environment.adapterStatuses))
       }
+      let kind = kindChanged ? selectedKind : currentFailure.focusKind ?? selectedKind
       guard let status = environment.adapterStatuses[kind], !status.isAvailable else {
         return nil
       }

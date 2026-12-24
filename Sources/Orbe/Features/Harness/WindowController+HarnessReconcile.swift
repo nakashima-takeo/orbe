@@ -222,9 +222,9 @@ extension WindowController {
     }
   }
 
-  /// アダプタの導入・コマンド変更で原因が解消したか。単一 CLI の失敗は、失敗した CLI（失敗が CLI を持たなければ
-  /// ドラフトの CLI、どちらも無ければ変わった CLI のどれか）が使えるようになったとき、全候補不可は起動時解決で起動
-  /// できるようになったときに解消とみなす。
+  /// アダプタの導入・コマンド変更で原因が解消したか。単一 CLI の失敗は、失敗した CLI（CLI なしで送信したときの失敗は、
+  /// 変わった CLI のどれか）が使えるようになったとき、全候補不可は起動時解決で起動できるようになったときに
+  /// 解消とみなす。
   private static func canAutoRetryFreshTab(
     draft: HarnessDraftConfig,
     failure: HarnessConnectFailure,
@@ -235,7 +235,7 @@ extension WindowController {
       if case .launch = inspection.resolveRootLaunch(for: draft) { return true }
       return false
     }
-    let target = failure.focusKind ?? draft.kind
+    let target = draft.kind.map { failure.focusKind ?? $0 }
     return trigger.changedAdapterKinds.contains { kind in
       (target == nil || kind == target)
         && inspection.environment.adapterStatuses[kind]?.isAvailable == true

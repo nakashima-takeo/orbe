@@ -63,16 +63,16 @@ struct HarnessDraftConfig: Equatable, Sendable {
     approvalPolicyIsExplicit = true
   }
 
-  /// 自動で決めた初期値を、新規タブの初期選択 `initial` で選び直す（固定した選択は変えない）。戻り値は CLI か
-  /// モデルが変わったか。
+  /// 自動で決めた初期値を、新規タブの初期選択 `initial` で選び直す（固定した選択は変えない）。戻り値は CLI が
+  /// 変わったか。
   @discardableResult
   mutating func reselect(from initial: HarnessDraftConfig) -> Bool {
     guard !selectionIsFixed else { return false }
-    let changed = kind != initial.kind || model != initial.model
+    let kindChanged = kind != initial.kind
     kind = initial.kind
     model = initial.model
     selectionIsFixed = initial.selectionIsFixed
-    return changed
+    return kindChanged
   }
 
   /// 未解決の CLI を、新規タブの初期選択 `initial` で補う（解決済みなら何もしない）。戻り値は CLI を補ったか。
@@ -114,7 +114,7 @@ enum HarnessConnectFailure: Equatable, Sendable {
   case allFallbackCandidatesUnavailable(earliestRecoveryAt: Date?, hasAdapterProblemOnly: Bool)
   case other(String)
 
-  /// 「ACP アダプタを設定」遷移時のフォーカス先 CLI。
+  /// 失敗が指す CLI。失敗が解消したかの判定に使う。
   var focusKind: HarnessAgentKind? {
     switch self {
     case .adapterNotInstalled(let kind): kind
