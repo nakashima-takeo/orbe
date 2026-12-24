@@ -1,7 +1,7 @@
 ---
 title: エージェント通知の配管
 description: エージェント CLI の hook が状態とセッション ID を .app 同梱 CLI 経由で制御ソケットへ報告し、発信元タブに保持する配管
-updated: 2026-12-22
+updated: 2026-12-25
 ---
 
 # エージェント通知の配管
@@ -12,15 +12,23 @@ updated: 2026-12-22
 
 ## tab identity（env で運ぶ）
 
-tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タブに、materialize 開始時（surface 生成の前）に注入する。
+tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タブに、materialize 開始時（surface 生成の前）に注入する。注入する変数は、どの Orbe に繋ぐかを表す接続情報と、どのタブかを表すタブの印に分かれる。
+
+接続情報:
+
+- `ORBE_SOCK`（このインスタンスの socket パス・隔離インスタンスは `ORBE_STATE_DIR` から解決したもの）。
+- `PATH` への同梱 `bin/` の前置（[cli](../control/cli.md#配布path)）。
+
+タブの印:
 
 - `ORBE_TAB`（このタブの id）。
-- `ORBE_SOCK`（このインスタンスの socket パス・隔離インスタンスは `ORBE_STATE_DIR` 解決ぶん）。
 - `ORBE_REPORT_BIN`（`.app` 内 `orbe-report` の絶対パス）。`swift run`（バンドル無し）では未解決→未注入で hook は no-op。binary は走っている `.app` 自身のものを指すため、プロトコル skew が起きない。
 - `ORBE_MCP_BIN`（`.app` 内 `orbe-mcp` の絶対パス）。`swift run`（バンドル無し）では未解決→未注入で、プラグインの MCP シムは空サーバーになる（[plugin-package](plugin-package.md)）。
 - `ORBE_BUNDLE_ID`（チャネルの bundle ID。隔離起動ではプロセスの bundle ID と違う——[channel](../platform/channel.md)）。dev / release のプラグインは別枠として両方 enabled になるため、シムが自チャネル以外の呼び出しを落とすのに使う（[plugin-package](plugin-package.md)）。
 
-これらの印はタブに属する。Orbe 自身は読まないので、別の Orbe のタブから起動されたときは、タブへ注入する変数と同じ定義の集合を、起動時に自分の環境から外す。残すと git の hook・エディタなど全ての子が親のタブを名乗り、親の Orbe のタブの状態として報告してしまう。注入しない変数（`ORBE_STATE_DIR` など）は外さない。
+接続情報はタブが無くても成り立つので、ハーネスの会話の CLI にも渡す（[harness](harness.md#acp-v1-接続契約)）。タブの印は渡さない。会話の状態は Orbe が CLI との接続から直接受け取り、ハーネスタブ宛ての hook の報告（`report_agent`）は拒否する（[control/api](../control/api.md#ハーネスタブに対する動詞の分類と検証順)）ため、印があっても使われない。印が無ければ、会話の CLI の hook は何もせずに終わる。
+
+注入する `ORBE_*` の変数を Orbe 自身は読まないので、別の Orbe のタブから起動されたときは、それらを起動時に自分の環境から外す（外す集合は、タブへ注入する変数と同じ定義から出る）。残すと git の hook・エディタなど全ての子が親のタブを名乗り、親の Orbe のタブの状態として報告してしまう。注入しない変数（`ORBE_STATE_DIR` など）は外さない。
 
 親のタブからは、シェル統合の機能一覧（`GHOSTTY_SHELL_FEATURES`）と、PATH に載った Orbe の GUI 本体のディレクトリも継ぐことがある。起動時に、機能一覧は空にし、ディレクトリは PATH から外す。残すと、Orbe の既定で止めたシェル統合の機能がタブで有効になり（[libghostty](../terminal/libghostty.md#性質)）、タブの `orbe` が GUI 本体に解決される（[cli](../control/cli.md#配布path)）。機能一覧を継いでいないときも空の値を設定するのは、同梱の nushell 統合がこの変数を必須とするため（[libghostty](../terminal/libghostty.md#性質)）。PATH から外すのは、本番・Dev・旧版を問わず、`.app/Contents/MacOS` の形をしていて、中に実行可能な `Orbe` がある項目。`.app` の中に限るのは、利用者自身の `~/bin/orbe` がある `~/bin` を外さないため。
 

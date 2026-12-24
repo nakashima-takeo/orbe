@@ -157,7 +157,11 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 第 1 引数が `--relay` の場合（`orbe-mcp --relay <socketPath>`）は、`control.sock` の解決と `codex` の位置引数判定を一切行わず、stdio と指定された Unix ドメインソケット間の常設 1 接続の透過双方向バイト中継として動作する。`stdin` EOF ではソケットの書き込み側を `shutdown(SHUT_WR)` して残りの応答を `stdout` へ書き切り、上流・下流の I/O エラー（`stdout` の `EPIPE` を除く）は stderr へ出して終了コード 1、引数不正は終了コード 2 で終了する。ハーネス実行層の 5 ツール MCP サーバーへの接続に用いる（→ [agent/harness](../agent/harness.md#mcp-透過中継とソケット契約)）。
 
-配布は `.app` 同梱とエージェントプラグインで行う。`orbe-mcp` は `.app` に同梱され、タブには `ORBE_MCP_BIN` でその絶対パスが注入される。配布プラグインの MCP 定義が起こすシムが、自分のチャネルの Orbe のタブではこれへ exec し、それ以外ではツール 0 個の空サーバーとして応答する（[agent/plugin-package](../agent/plugin-package.md)）。したがって Orbe のタブで起こした claude / codex / agy には、利用者が何も設定しなくても Orbe のツールが出て（codex はデーモンを使わずに動くものだけ。デーモン経由の codex には出ない——[agent/plugin-package](../agent/plugin-package.md#デーモン経由の呼び出しの判定)）、ブリッジはタブの `ORBE_SOCK` でそのタブの Orbe にだけつながる。PATH から探さないのは、利用者の rc が PATH を並べ替えると別の `orbe-mcp` を掴むため。
+`orbe-mcp` は `.app` に同梱し、端末タブのエージェントへはエージェントプラグインが、ハーネスの会話の CLI へは Orbe が直接渡す。
+
+端末タブには `ORBE_MCP_BIN` でその絶対パスが注入される。配布プラグインの MCP 定義が起こすシムが、自分のチャネルの Orbe のタブではこれへ exec し、それ以外ではツール 0 個の空サーバーとして応答する（[agent/plugin-package](../agent/plugin-package.md)）。したがって Orbe のタブで起こした claude / codex / agy には、利用者が何も設定しなくても Orbe のツールが出て（codex はデーモンを使わずに動くものだけ。デーモン経由の codex には出ない——[agent/plugin-package](../agent/plugin-package.md#デーモン経由の呼び出しの判定)）、ブリッジはタブの `ORBE_SOCK` でそのタブの Orbe にだけつながる。PATH から探さないのは、利用者の rc が PATH を並べ替えると別の `orbe-mcp` を掴むため。
+
+ハーネスの会話では、ACP のセッションへ送る MCP サーバーの 1 つ `orbecontrol` として、同梱の `orbe-mcp` の絶対パスと、その会話を動かしている Orbe の `ORBE_SOCK` を渡す（[agent/harness](../agent/harness.md#orbe-の操作orbecontrol)）。プラグインの有無やチャネルに左右されない。引数を渡さないので、codex のデーモンの判定も掛からない。
 
 [`scripts/orbe-mcp.sh`](../../../scripts/orbe-mcp.sh) は開発用の道具で、Orbe を再起動せずにツールを試すためにある。MCP クライアントへこの絶対パスを stdio サーバーの起動コマンドとして登録すると、毎回 `swift build` を通してから exec する（stale バイナリが別チャネルの socket を掴まないため・[channel](../platform/channel.md)）。接続先 control.sock は app と同じ規則で `ORBE_STATE_DIR` を honor するため、隔離インスタンスと bridge を同じ `ORBE_STATE_DIR` で起こせば、その隔離インスタンスを MCP で駆動できる。
 

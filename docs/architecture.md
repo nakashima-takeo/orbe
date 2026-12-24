@@ -1,7 +1,7 @@
 ---
 title: 全体構成
 description: 実行体と制御チャネル・state dir・Sources/ モジュール構成の一望図
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # 全体構成
@@ -83,7 +83,7 @@ Orbe が**タブへ注入する**もの（外部契約。CLI・hook・補完が�
 | 変数 | 意味 | spec |
 |---|---|---|
 | `ORBE_TAB` | タブ自身の ID | [agent/notify](spec/agent/notify.md) |
-| `ORBE_SOCK` | このインスタンスの control.sock 絶対パス | 同上 |
+| `ORBE_SOCK` | このインスタンスの control.sock 絶対パス。ハーネスの会話の CLI にも渡す | 同上 |
 | `ORBE_REPORT_BIN` | 同梱 `orbe-report` の絶対パス | 同上 |
 | `ORBE_BUNDLE_ID` | チャネル identity（dev/release 判別） | 同上 |
 | `ZDOTDIR` | zsh shim（補完の自動有効化） | [palette/completion](spec/palette/completion.md) |
