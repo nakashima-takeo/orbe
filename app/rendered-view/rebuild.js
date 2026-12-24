@@ -333,5 +333,5 @@ const OrbeRebuild = (() => {
     return result;
   }
 
-  return { INLINE, workshop, blocks, alternative };
+  return { INLINE, blocks, alternative };
 })();

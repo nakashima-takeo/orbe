@@ -39,23 +39,25 @@ const OrbeRemote = (() => {
     return counts;
   }
 
-  // 組 `name` の画像を作り、要求する。外部の行き先を `src` と `srcset` に入れるのは、ここだけ。別の文書で組み立ててから移すと、
-  // 今の外観に合う行き先だけが要求される。
+  // 組 `name` の画像を作り、要求する。外部の行き先を `src` と `srcset` に入れるのは、ここだけ。ほかの文書で作って移すと、WebKit の
+  // 版によっては、要求した結果が要素に残らず、本文に置くときに要求し直す。`img` の行き先は、`picture` に入れてから書く。先に書くと、
+  // 今の外観に合わない行き先も要求する。
   function make(name) {
-    const { workshop } = OrbeRebuild;
-    const made = JSON.parse(name).map(([media, destination]) => {
-      const part = workshop.createElement(media ? "source" : "img");
-      if (media) part.media = media;
-      part[media ? "srcset" : "src"] = destination;
-      return part;
-    });
-    const image = made.at(-1);
+    const sources = JSON.parse(name);
+    const [, destination] = sources.pop();
+    const image = document.createElement("img");
     image.addEventListener("error", () => broken.add(image));
     image.addEventListener("load", () => broken.delete(image));
-    if (made.length === 1) return document.adoptNode(image);
-    const picture = workshop.createElement("picture");
-    picture.append(...made);
-    return document.adoptNode(picture);
+    let made = image;
+    if (sources.length > 0) {
+      made = document.createElement("picture");
+      for (const [media, srcset] of sources) {
+        made.append(Object.assign(document.createElement("source"), { media, srcset }));
+      }
+      made.append(image);
+    }
+    image.src = destination;
+    return made;
   }
 
   // 取得してよい画像 `permitted`（組ごとの枚数）のうち、まだ要求していない分を要求する。
