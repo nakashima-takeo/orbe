@@ -148,11 +148,15 @@ extension JobRunnerTests {
     try register("next", Self.port, steps: [Self.shell("a", "true")])
     let holder = try start("holder")
     var leaders: [pid_t] = []
+    var connections: [HarnessACPConnection] = []
     pumpMain(
       until: {
         leaders = (try? runner.store.openAttempts().first?.processGroups) ?? []
-        return leaders.count == 2 && leaders.allSatisfy { exists("left-\($0)") }
-      }, timeout: 20, "前提: 親と子の CLI が動いている")
+        connections = harness.hubRegistry.activeHubs.flatMap(\.sessionList)
+          .compactMap(\.connection)
+        return leaders.count == 2 && Set(connections.map(\.process.pid)) == Set(leaders)
+          && leaders.allSatisfy { exists("left-\($0)") }
+      }, timeout: 20, "前提: 親と子の CLI につながっている")
     let left = try leaders.map { try pid(in: "left-\($0)") }
     defer { for pid in left { kill(pid, SIGKILL) } }
     let next = try start("next")
@@ -163,8 +167,6 @@ extension JobRunnerTests {
       "動いている間に更新していない")
 
     // 強制終了した Orbe は、CLI の終わりに気づいて片付けることも、記録を更新することも無い。
-    let connections = try conversation().sessionList.compactMap(\.connection)
-    XCTAssertEqual(Set(connections.map(\.process.pid)), Set(leaders), "前提")
     for connection in connections { connection.ioQueue.suspend() }
     defer { for connection in connections { connection.ioQueue.resume() } }
     try crash()
