@@ -45,7 +45,7 @@ extension JobRunner {
         let running = RunningCommand(
           try JobCommand(
             command, timeLimitSeconds: step.timeLimitSeconds, values: run.values, folder: folder,
-            artifacts: try store.artifacts(of: run.id).path),
+            artifacts: try store.artifacts(of: run.id).path, workspace: run.workspace),
           retry: command.retry)
         commands[address] = running
         launch(address, running)

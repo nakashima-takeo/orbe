@@ -13,8 +13,16 @@ struct JobCommand: Sendable {
     case shell(String)
   }
 
-  private static let outputName = "ORBE_JOB_OUTPUT"
-  private static let artifactsName = "ORBE_JOB_ARTIFACTS"
+  /// Orbe が値を決める環境変数。別の Orbe から継いだ値は、起動時に外す（`main.swift`）。
+  enum Variable: String, CaseIterable {
+    case output = "ORBE_JOB_OUTPUT"
+    case artifacts = "ORBE_JOB_ARTIFACTS"
+    /// `orb` が、`--workspace` を省いたときの宛先にする。
+    case workspace = "ORBE_JOB_WORKSPACE"
+  }
+
+  static var variableNames: [String] { Variable.allCases.map(\.rawValue) }
+
   /// 終わるのが遅れるより、出力が失われたり後始末が途中で止められたりする方が困るので、長く待つ。アプリの終了は、プロセスが止まるのを最長 10 秒待つ。
   /// `kill` は、SIGKILL の後の猶予と合わせても、それに収まる長さにする。
   static let grace = BackgroundProcess.Grace(drain: 10, kill: 5)
@@ -24,13 +32,14 @@ struct JobCommand: Sendable {
   private let env: [String: String]
   private let folder: String
   private let artifacts: String
+  private let workspace: UUID
   private let timeLimitSeconds: Int?
   private let idleTimeoutSeconds: Int?
 
   /// `folder` は、ステップを動かすフォルダ。
   init(
     _ command: CommandStep, timeLimitSeconds: Int?, values: JobValues, folder: String,
-    artifacts: String
+    artifacts: String, workspace: UUID
   ) throws(Unlaunchable) {
     let line = command.commandLine
     switch line.program {
@@ -48,6 +57,7 @@ struct JobCommand: Sendable {
     let cwd = try line.cwd.map { cwd throws(Unlaunchable) in try Self.checked(cwd, "cwd") }
     self.folder = cwd.map { Self.path($0, from: folder) } ?? folder
     self.artifacts = artifacts
+    self.workspace = workspace
     self.timeLimitSeconds = timeLimitSeconds
     idleTimeoutSeconds = command.idleTimeoutSeconds
   }
@@ -77,7 +87,9 @@ struct JobCommand: Sendable {
 
 extension JobCommand {
   /// 起動したコマンドの環境変数（`名前=値`）のうち、その実行のほかに使われないもの。
-  static func marker(artifacts: String) -> String { "\(artifactsName)=\(artifacts)" }
+  static func marker(artifacts: String) -> String {
+    "\(Variable.artifacts.rawValue)=\(artifacts)"
+  }
 
   /// 起動の内容。ログインシェルの PATH が決まるのを待つことがあるので、裏のスレッドから呼ぶ。
   func spec(outputFile: URL) throws(Unlaunchable) -> BackgroundProcess.Spec {
@@ -89,9 +101,10 @@ extension JobCommand {
     environment["PATH"] = ShellPATH.shared.value(wait: .settled)
     OrbeRuntimeEnv.prependBundledBin(to: &environment)
     environment.merge(env) { $1 }
-    // 結果の受け取りと、残ったプロセスの見分けに使うので、定義の指定より優先する。
-    environment[Self.outputName] = outputFile.path
-    environment[Self.artifactsName] = artifacts
+    // 結果の受け取り・残ったプロセスの見分け・`orb` の宛先に使うので、定義の指定より優先する。
+    environment[Variable.output.rawValue] = outputFile.path
+    environment[Variable.artifacts.rawValue] = artifacts
+    environment[Variable.workspace.rawValue] = workspace.uuidString
     let (executable, arguments) = try resolve(path: environment["PATH"] ?? "")
     let capture = BackgroundProcess.Capture(
       limit: StepOutput.limit, overflowStops: false, retention: .tail)
@@ -137,7 +150,8 @@ extension JobCommand {
     } catch {
       if end.succeeded {
         end = StepAttemptEnd(
-          succeeded: false, reason: "\(Self.outputName): \(error.reason)", exitCode: end.exitCode,
+          succeeded: false, reason: "\(Variable.output.rawValue): \(error.reason)",
+          exitCode: end.exitCode,
           output: end.output, errorOutput: end.errorOutput)
       }
     }
@@ -166,7 +180,7 @@ extension JobCommand {
     case .stopped: return "stopped"
     case .launchFailed(E2BIG):
       return "could not start: the arguments and environment variables are too large; "
-        + "write large values to a file in $\(Self.artifactsName) and pass its path"
+        + "write large values to a file in $\(Variable.artifacts.rawValue) and pass its path"
     case .launchFailed(let code): return "could not start: \(String(cString: strerror(code)))"
     }
   }
