@@ -20,9 +20,12 @@ public struct ActiveJobRuns: Equatable, Sendable {
 
   public subscript(id: UUID) -> JobRun? { runs.first { $0.id == id } }
 
-  /// ジョブの終わっていない実行があるか。ほかのジョブから呼ばれた実行は、多重起動の指定が及ばないので含まない。
-  public func hasRun(of job: JobKey) -> Bool {
-    runs.contains { $0.caller == nil && $0.job == job }
+  /// ジョブの終わっていない実行があるか。
+  public func hasRun(of job: JobKey) -> Bool { runs.contains { Self.isRun($0, of: job) } }
+
+  /// ほかのジョブから呼ばれた実行は、多重起動の指定が及ばないので含まない。
+  private static func isRun(_ run: JobRun, of job: JobKey) -> Bool {
+    run.caller == nil && run.job == job
   }
 
   /// このきっかけで起動し、まだ始まっていない実行があるか。
@@ -35,11 +38,11 @@ public struct ActiveJobRuns: Equatable, Sendable {
   /// 受け付け済みの実行への操作は、`update` で行う。
   public mutating func submit(_ run: JobRun) -> Bool {
     requireNew(run)
-    let isPrevious = { (other: JobRun) in other.caller == nil && other.job == run.job }
     switch run.definition.concurrency {
-    case .skip: if runs.contains(where: isPrevious) { return false }
+    case .skip: if hasRun(of: run.job) { return false }
     case .queue, .parallel: break
-    case .cancelPrevious: cancel(reason: "a newer run started", where: isPrevious)
+    case .cancelPrevious:
+      cancel(reason: "a newer run started") { Self.isRun($0, of: run.job) }
     }
     runs.append(run)
     return true

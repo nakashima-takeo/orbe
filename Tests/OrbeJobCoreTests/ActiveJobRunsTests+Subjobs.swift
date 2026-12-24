@@ -169,7 +169,9 @@ extension ActiveJobRunsTests {
     let outer = try runner.start(caller("outer", calling: "inner"))
     let called = try runner.call(Self.inner, from: StepAddress(run: outer, step: "call"))
     XCTAssertEqual(runner[called].status, .running)
+    XCTAssertTrue(runner.active.hasRun(of: runner[called].job))
     runner.finish(alone, "test", .failed)
+    XCTAssertFalse(runner.active.hasRun(of: runner[called].job))
     let again = try runner.start(Self.inner)
     XCTAssertEqual(runner[again].status, .running)
   }
