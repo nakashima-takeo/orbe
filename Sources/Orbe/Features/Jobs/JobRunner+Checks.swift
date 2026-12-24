@@ -148,6 +148,7 @@ extension JobRunner {
       }
       follow(try startAndSave(next, adding: changes))
     } catch {
+      unsavedChecks.append(.ended(check.id))
       retry(check, after: error)
       armTimer()
     }

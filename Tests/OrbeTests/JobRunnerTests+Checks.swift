@@ -75,8 +75,7 @@ extension JobRunnerTests {
     try register(
       "job", ["triggers": [watch(["on": "succeeded"])]], steps: [Self.shell("a", "true")])
     check()
-    XCTAssertEqual(
-      try runner.eventStates(of: Self.watched.job)["w"]?.lastCheck?.reason, "exited with 1")
+    XCTAssertEqual(try runner.eventStates(of: Self.watched.job)["w"]?.lastCheck?.exitCode, 1)
     try write("1")
     for _ in 0..<2 {
       now += 60

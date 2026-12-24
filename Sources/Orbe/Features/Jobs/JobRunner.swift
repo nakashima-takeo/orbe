@@ -39,6 +39,8 @@ final class JobRunner {
   private(set) var savedRuns: [UUID: JobRun] = [:]
   /// 保存できていない、ステップを動かした記録。状態からは求め直せない。
   private var unsavedAttempts: [StepAttemptEvent] = []
+  /// 保存できていない、監視コマンドを動かした記録。
+  var unsavedChecks: [WatchCheckEvent] = []
   /// できごとで起動するきっかけのうち、有効で、ワークスペースがあり、定義とカレンダーを読めるジョブのもの。
   var eventTriggers: [TriggerAddress: EventTrigger] = [:]
   /// `eventTriggers` を作り直せていない。
@@ -140,17 +142,21 @@ extension JobRunner {
 
   /// 起きたことを 1 周進める。保存できなくても状態には反映し、新しいステップを始めずに、時間をおいて保存し直す。
   func advance(
-    recording events: [StepAttemptEvent] = [], _ change: (inout ActiveJobRuns) -> Void = { _ in }
+    recording attempts: [StepAttemptEvent] = [], checks: [WatchCheckEvent] = [],
+    _ change: (inout ActiveJobRuns) -> Void = { _ in }
   ) {
     guard phase == .ready else { return }
     var next = runs
     change(&next)
-    do { follow(try startAndSave(next, adding: JobStateChanges(attempts: events))) } catch {
+    do {
+      follow(try startAndSave(next, adding: JobStateChanges(attempts: attempts, checks: checks)))
+    } catch {
       // DB が使えなくなったときは、`abandon` がすべてを止めている。
       guard phase == .ready else { return }
       NSLog("%@", "[jobs] failed to save runs, retrying: \(error)")
       runs = next
-      unsavedAttempts += events
+      unsavedAttempts += attempts
+      unsavedChecks += checks
       isUnsaved = true
       if cancelSaveRetry == nil {
         let retryAt = clock.now() + Self.saveRetryInterval
@@ -203,6 +209,7 @@ extension JobRunner {
     let changed = ended + next.runs.filter { savedRuns[$0.id] != $0 }
     changes.runs = Self.callersFirst(changes.runs + changed)
     changes.attempts = unsavedAttempts + changes.attempts
+    changes.checks = unsavedChecks + changes.checks
     if changes != JobStateChanges() { try store.save(changes, now: now()) }
     for run in changes.runs { savedRuns[run.id] = run.isEnded ? nil : run }
     for (address, state) in changes.triggers {
@@ -211,6 +218,7 @@ extension JobRunner {
     }
     runs = next
     unsavedAttempts = []
+    unsavedChecks = []
     isUnsaved = false
     hasRunsToStart = hasRunsToStart || hasAccepted
     cancelSaveRetry?()
@@ -285,6 +293,7 @@ extension JobRunner {
     runs = ActiveJobRuns()
     savedRuns = [:]
     unsavedAttempts = []
+    unsavedChecks = []
     timer?.cancel()
     timer = nil
     cancelSaveRetry?()

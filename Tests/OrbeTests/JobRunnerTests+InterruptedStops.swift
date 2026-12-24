@@ -49,27 +49,53 @@ extension JobRunnerTests {
       ),
     ]
     for (name, change) in changes {
-      openRunner(isTimed: true)
-      let job = JobKey(workspace: UUID(), id: "job")
-      folders[job.workspace] = path("")
-      let script = "\(stubbornSleep(pidIn: name)); wait"
-      try register(
-        job.id, ["triggers": [watch(["shell": script])]], steps: steps, in: job.workspace)
-      for file in [name, name + ".ready"] { awaitFile(file) }
-      let leader = try XCTUnwrap(runner.store.openChecks().first?.processGroup)
-      let left = try pid(in: name)
+      let left = try leaveAWatchCommand(name, change)
       defer { kill(left, SIGKILL) }
-
-      try change(job)
-
-      pumpMain(until: { reapIfExited(leader) }, "\(name): シェルが終わらない")
-      try crash()
-      XCTAssertEqual(kill(left, 0), 0, "\(name): 前提: 子が残っている")
-      reopenStoppingLeftovers()
+      try reopenStoppingLeftovers()
       assertGone(left)
       XCTAssertEqual(try runner.store.openChecks(), [], name)
       runner.close()
     }
+  }
+
+  /// 空き容量が無いまま起動しても、ジョブを使える。残った監視コマンドを止めた記録は、書けるようになってから保存する。
+  func testALeftoverCommandWhoseEndCannotBeSavedDoesNotDisableJobs() throws {
+    let left = try leaveAWatchCommand("left") { XCTAssertTrue(try runner.delete($0)) }
+    defer { kill(left, SIGKILL) }
+    try reopenStoppingLeftovers {
+      try execute(
+        "CREATE TRIGGER full BEFORE DELETE ON open_checks BEGIN SELECT RAISE(ABORT, 'full'); END")
+    }
+    assertGone(left)
+    XCTAssertEqual(try runner.store.openChecks().count, 1, "前提: 記録を消せていない")
+
+    try execute("DROP TRIGGER full")
+    try register("job", steps: [Self.shell("a", "true")])
+    XCTAssertEqual(try ended(start("job")).status, .succeeded)
+    XCTAssertEqual(try runner.store.openChecks(), [])
+  }
+
+  /// 監視コマンドが動いている間に `change` を行い、起動したシェルだけが終わった所で強制終了する。戻り値は、残った子。
+  private func leaveAWatchCommand(
+    _ name: String, _ change: (JobKey) throws -> Void
+  ) throws -> pid_t {
+    openRunner(isTimed: true)
+    let job = JobKey(workspace: UUID(), id: "job")
+    folders[job.workspace] = path("")
+    let script = "\(stubbornSleep(pidIn: name)); wait"
+    try register(
+      job.id, ["triggers": [watch(["shell": script])]], steps: [Self.shell("a", "true")],
+      in: job.workspace)
+    for file in [name, name + ".ready"] { awaitFile(file) }
+    let leader = try XCTUnwrap(runner.store.openChecks().first?.processGroup)
+    let left = try pid(in: name)
+
+    try change(job)
+
+    pumpMain(until: { reapIfExited(leader) }, "\(name): シェルが終わらない")
+    try crash()
+    XCTAssertEqual(kill(left, 0), 0, "\(name): 前提: 子が残っている")
+    return left
   }
 
   /// `leaveAProcess` のシェルが自分で終わるようにする。
@@ -104,7 +130,7 @@ extension JobRunnerTests {
     if !endsAfterCrash { try crash() }
     XCTAssertEqual(kill(left, 0), 0, "\(name): 前提: 子が残っている")
 
-    reopenStoppingLeftovers()
+    try reopenStoppingLeftovers()
 
     XCTAssertEqual(try ended(next).result("a")?.output, "alone", name)
     XCTAssertEqual(try stored(holder).status, .cancelled, name)
