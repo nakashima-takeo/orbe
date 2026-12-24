@@ -47,6 +47,8 @@ public struct EventTriggerState: Equatable, Sendable {
   public private(set) var launchedAt: Date?
   public private(set) var pending: PendingEvent?
   public private(set) var repeats: Repeats?
+  /// 最後のできごとで `when` の計算が誤りになったときの理由。
+  public private(set) var conditionError: String?
   public internal(set) var lastCheck: WatchCheck?
 
   /// 直近の `Limit.period` の間に起動した時刻。保存しない。
@@ -54,12 +56,13 @@ public struct EventTriggerState: Equatable, Sendable {
 
   public init(
     stop: Stop? = nil, launchedAt: Date? = nil, pending: PendingEvent? = nil,
-    repeats: Repeats? = nil, lastCheck: WatchCheck? = nil
+    repeats: Repeats? = nil, conditionError: String? = nil, lastCheck: WatchCheck? = nil
   ) {
     self.stop = stop
     self.launchedAt = launchedAt
     self.pending = pending
     self.repeats = repeats
+    self.conditionError = conditionError
     self.lastCheck = lastCheck
   }
 
@@ -111,7 +114,12 @@ extension EventTriggerState {
     guard stop == nil else { return .stopped }
     guard rules.hours.isOpen(at: event.at) else { return .closed }
     // まとめた後に確かめると、条件に合ったできごとが、後から来た合わないものに置き換わる。
-    do { guard try rules.matches(event.payload) else { return .notMatched } } catch {
+    do {
+      let isMatched = try rules.matches(event.payload)
+      conditionError = nil
+      guard isMatched else { return .notMatched }
+    } catch {
+      conditionError = error.reason
       return .failed(reason: error.reason)
     }
     if rules.skipsDuringRun, event.isDuringRun { return .missed }
@@ -186,5 +194,28 @@ extension EventTriggerState {
         || repeats.count >= Limit.repeats && now >= repeats.since + Limit.repeatPeriod
     else { return nil }
     return "started \(repeats.count) times in a row because of changes made during its own runs"
+  }
+}
+
+extension EventTriggerState {
+  /// 放っておくと、できごとが起きてもジョブが起動しない問題。
+  public enum Problem: Equatable, Sendable {
+    /// 起動を繰り返しすぎたので止めた。
+    case stopped
+    /// 監視コマンドの失敗が続き、起動の条件に合うかを確かめられない。
+    case check
+    /// `when` の計算が誤りになる。
+    case condition(reason: String)
+  }
+
+  /// 監視コマンドの失敗が何回続いたら問題とみなすか。通信の途切れなどの、すぐに直る失敗を除くため。
+  private static let lastingFailures = 3
+
+  public var problems: [Problem] {
+    var problems: [Problem] = []
+    if stop != nil { problems.append(.stopped) }
+    if let lastCheck, lastCheck.failures >= Self.lastingFailures { problems.append(.check) }
+    if let conditionError { problems.append(.condition(reason: conditionError)) }
+    return problems
   }
 }

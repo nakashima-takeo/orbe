@@ -225,10 +225,7 @@ extension JobRunner {
     changes.checks = unsavedChecks + changes.checks
     if changes != JobStateChanges() { try store.save(changes, now: now()) }
     for run in changes.runs { savedRuns[run.id] = run.isEnded ? nil : run }
-    for (address, state) in changes.triggers {
-      eventTriggers[address]?.state = state
-      reportStop(of: address)
-    }
+    let problems = apply(changes.triggers)
     runs = next
     unsavedAttempts = []
     unsavedChecks = []
@@ -236,7 +233,7 @@ extension JobRunner {
     hasRunsToStart = hasRunsToStart || hasAccepted
     cancelSaveRetry?()
     cancelSaveRetry = nil
-    let notices = takeWaitNotices() + ended.compactMap(JobNotice.init(ended:))
+    let notices = takeWaitNotices() + ended.compactMap(JobNotice.init(ended:)) + problems
     followUps += notices.map { notice in { [weak self] in self?.onNotice?(notice) } }
     if !ended.isEmpty { followUps.append { [weak self] in self?.onRunsEnded?() } }
   }

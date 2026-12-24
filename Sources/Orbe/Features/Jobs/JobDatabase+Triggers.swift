@@ -37,14 +37,14 @@ extension JobDatabase {
       ) { (try $0.requiredText(at: 0), try $0.requiredText(at: 1)) })
   }
 
-  /// できごとで起動するきっかけを始め直す。待っているできごと・停止・続いた回数を捨てる。`keepsCheck` でなければ、監視コマンドの
+  /// できごとで起動するきっかけを始め直す。待っているできごと・停止・続いた回数・`when` の誤りを捨てる。`keepsCheck` でなければ、監視コマンドの
   /// 前回の結果も捨てる。
   func restart(_ trigger: TriggerAddress, keepsCheck: Bool) throws {
     try db.run(
       """
       UPDATE triggers SET
         stopped_at = NULL, stop_reason = NULL, pending_json = NULL,
-        repeat_count = NULL, repeat_since = NULL
+        repeat_count = NULL, repeat_since = NULL, condition_error = NULL
         \(keepsCheck ? "" : ", checked_at = NULL, check_json = NULL")
       WHERE job_number = \(Self.jobNumber) AND id = ?3
       """, Self.values(trigger.job) + [.text(trigger.trigger)])
@@ -56,7 +56,7 @@ extension JobDatabase {
       uniqueKeysWithValues: try db.select(
         """
         SELECT id, stopped_at, stop_reason, launched_at, pending_json, repeat_count, repeat_since,
-          checked_at, check_json
+          condition_error, checked_at, check_json
         FROM triggers WHERE job_number = \(Self.jobNumber)
         """, Self.values(job)
       ) { row in
@@ -69,8 +69,9 @@ extension JobDatabase {
           repeats: row.optionalDate(at: 6).map {
             EventTriggerState.Repeats(count: row.int(at: 5), since: $0)
           },
-          lastCheck: row.optionalDate(at: 7).flatMap { at in
-            row.text(at: 8).flatMap { WatchCheck(at: at, json: $0) }
+          conditionError: row.text(at: 7),
+          lastCheck: row.optionalDate(at: 8).flatMap { at in
+            row.text(at: 9).flatMap { WatchCheck(at: at, json: $0) }
           })
         return (try row.requiredText(at: 0), state)
       })
@@ -82,14 +83,16 @@ extension JobDatabase {
       """
       UPDATE triggers SET
         stopped_at = ?4, stop_reason = ?5, launched_at = ?6, pending_json = ?7,
-        repeat_count = ?8, repeat_since = ?9, checked_at = ?10, check_json = ?11
+        repeat_count = ?8, repeat_since = ?9, condition_error = ?10, checked_at = ?11,
+        check_json = ?12
       WHERE job_number = \(Self.jobNumber) AND id = ?3
       """,
       Self.values(trigger.job) + [
         .text(trigger.trigger), .optional(state.stop?.at), .optional(state.stop?.reason),
         .optional(state.launchedAt), .optional(state.pending?.json),
         .optional(state.repeats?.count), .optional(state.repeats?.since),
-        .optional(state.lastCheck?.at), .optional(state.lastCheck?.json),
+        .optional(state.conditionError), .optional(state.lastCheck?.at),
+        .optional(state.lastCheck?.json),
       ])
   }
 }

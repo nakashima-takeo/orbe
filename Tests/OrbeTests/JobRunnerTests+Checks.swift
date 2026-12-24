@@ -204,38 +204,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 続いた失敗は 1 回だけ知らせる。標準エラーの時刻などが毎回変わっても、別の問題とみなさない。標準エラーは、認証の情報を含むことが
-  /// あるので、知らせに出さない。
-  func testALastingFailureIsReportedOnceEvenIfItsErrorOutputChanges() throws {
-    var now = Self.at("08:00")
-    openRunner { now }
-    try register(
-      "job", ["triggers": [watch(["shell": "uuidgen >&2; exit 1"])]],
-      steps: [Self.shell("a", "true")])
-    for _ in 0..<4 {
-      check()
-      now += 60
-    }
-    XCTAssertEqual(runner.eventTriggers[Self.watched]?.reported, [.check: "exited with 1"])
-  }
-
-  /// エラーメッセージには、確認ごとのフォルダの名前が入る。そのまま理由にすると、確認のたびに、別の問題として知らせる。
-  func testAFolderThatCannotBeCreatedIsReportedOnce() throws {
-    var now = Self.at("08:00")
-    openRunner { now }
-    let folder = try jobsFolder().appendingPathComponent("runs")
-    try? FileManager.default.removeItem(at: folder)
-    try "".write(to: folder, atomically: true, encoding: .utf8)
-    try register("job", ["triggers": [watch()]], steps: [Self.shell("a", "true")])
-    var reasons: Set<String?> = []
-    for _ in 0..<2 {
-      check()
-      reasons.insert(runner.eventTriggers[Self.watched]?.reported[.check])
-      now += 60
-    }
-    XCTAssertEqual(reasons, ["could not create a folder for the command"])
-  }
-
   // MARK: - 保存とプロセス
 
   /// 結果を保存できなければ、起動もしない。保存できるようになってから、同じ変化で 1 回だけ起動する。

@@ -20,6 +20,9 @@ extension L10n {
     .menubarJobWaiting: ("確認待ち", "Waiting"),
     .menubarJobFailed: ("失敗", "Failed"),
     .menubarJobDone: ("完了", "Done"),
+    .menubarJobStopped: ("起動停止", "Stopped"),
+    .menubarJobCheckFailed: ("監視失敗", "Watch failed"),
+    .menubarJobConditionError: ("条件の誤り", "Bad condition"),
     // 知らせた失敗のほかに、気づかれていない失敗が何件あるか。
     .menubarJobOthers: ("ほか %lld 件", "+%lld more"),
     .settingsGlobalCmdTapLabel: ("グローバル ⌘⌘（メニューバー）", "Global ⌘⌘ (menu bar)"),

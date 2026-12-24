@@ -8,6 +8,7 @@ struct JobNotice: Equatable {
     case waitingInput(run: UUID, ConversationWait)
     case failed(run: UUID)
     case succeeded(run: UUID)
+    case triggerProblem(EventTriggerState.Problem, trigger: String)
   }
 
   let job: JobKey
@@ -18,10 +19,15 @@ struct JobNotice: Equatable {
     if case .waitingInput(_, let wait) = event { wait } else { nil }
   }
 
-  var run: UUID {
+  var run: UUID? {
     switch event {
     case .waitingInput(let run, _), .failed(let run), .succeeded(let run): run
+    case .triggerProblem: nil
     }
+  }
+
+  var isTriggerProblem: Bool {
+    if case .triggerProblem = event { true } else { false }
   }
 }
 
@@ -34,9 +40,15 @@ struct ConversationWait: Equatable {
 }
 
 extension JobNotice {
+  private init?(
+    _ job: JobKey, _ definition: JobDefinition, _ event: Event, _ kind: JobNotify.Event
+  ) {
+    guard definition.notify.includes(kind) else { return nil }
+    self.init(job: job, name: definition.name ?? definition.id, event: event)
+  }
+
   private init?(_ run: JobRun, _ event: Event, _ kind: JobNotify.Event) {
-    guard run.definition.notify.includes(kind) else { return nil }
-    self.init(job: run.job, name: run.definition.name ?? run.definition.id, event: event)
+    self.init(run.job, run.definition, event, kind)
   }
 
   /// `outermost` は、いちばん外側の実行。
@@ -53,9 +65,34 @@ extension JobNotice {
     default: return nil
     }
   }
+
+  /// ジョブの作業が行われないのは、実行が失敗したときと同じなので、`notify` では失敗として扱う。
+  init?(_ problem: EventTriggerState.Problem, of trigger: EventTrigger) {
+    self.init(
+      trigger.address.job, trigger.definition,
+      .triggerProblem(problem, trigger: trigger.address.trigger), .failed)
+  }
 }
 
 extension JobRunner {
+  /// きっかけの状態を、保存した `states` に替える。新しく起きた問題の知らせを返す。
+  func apply(_ states: [TriggerAddress: EventTriggerState]) -> [JobNotice] {
+    states.sorted { $0.key < $1.key }.flatMap { address, state -> [JobNotice] in
+      let known = eventTriggers[address]?.state.problems ?? []
+      eventTriggers[address]?.state = state
+      guard let trigger = eventTriggers[address] else { return [] }
+      return state.problems.filter { !known.contains($0) }
+        .compactMap { JobNotice($0, of: trigger) }
+    }
+  }
+
+  /// きっかけに今ある問題の知らせ。
+  var triggerProblemNotices: [JobNotice] {
+    eventTriggers.values.flatMap { trigger in
+      trigger.state.problems.compactMap { JobNotice($0, of: trigger) }
+    }
+  }
+
   /// 知らせるかどうかをまだ決めていない確認待ちの知らせ。
   func takeWaitNotices() -> [JobNotice] {
     conversations.filter { $0.wait != $0.consideredWait }.compactMap { running in

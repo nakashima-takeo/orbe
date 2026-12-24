@@ -207,7 +207,7 @@ extension JobRunnerTests {
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
   }
 
-  private func recordNotices() -> NoticeRecord {
+  func recordNotices() -> NoticeRecord {
     let record = NoticeRecord()
     runner.onNotice = { notice in
       let event =
@@ -215,6 +215,9 @@ extension JobRunnerTests {
         case .waitingInput: "確認待ち"
         case .failed: "失敗"
         case .succeeded: "完了"
+        case .triggerProblem(.stopped, _): "起動停止"
+        case .triggerProblem(.check, _): "監視失敗"
+        case .triggerProblem(.condition, _): "条件の誤り"
         }
       record.notices.append("\(event) \(notice.name)")
     }
@@ -222,7 +225,7 @@ extension JobRunnerTests {
   }
 }
 
-private final class NoticeRecord {
+final class NoticeRecord {
   var notices: [String] = []
 
   func take() -> [String] {

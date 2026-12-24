@@ -30,7 +30,9 @@ struct MenuBarStatusView: View {
   private static let transientWorkspaceCap: CGFloat = 120
 
   /// ②ピルの、ジョブの状態の語のスロット上限。どの言語のどの語も収まり、残りをジョブ名が吸う。
+  /// きっかけの問題の語は長いので、ほかの知らせのジョブ名を狭めないように分ける。
   private static let transientJobStatusCap: CGFloat = 56
+  private static let transientTriggerProblemCap: CGFloat = 90
 
   /// ②ピルの、ほかに同じ知らせが何件あるかのスロット上限。3 桁まで収まる。
   private static let transientOthersCap: CGFloat = 68
@@ -164,7 +166,8 @@ struct MenuBarStatusView: View {
       .environment(\.colorScheme, .dark)
     textSlot(notice.name, color: Color.theme.textPrimary)
     textSlot(status, color: Color.theme.textSecondary)
-      .pillSlotCap(Self.transientJobStatusCap)
+      .pillSlotCap(
+        notice.isTriggerProblem ? Self.transientTriggerProblemCap : Self.transientJobStatusCap)
     if let others {
       textSlot(others, color: Color.theme.textSecondary).pillSlotCap(Self.transientOthersCap)
     }
@@ -251,7 +254,7 @@ extension JobNotice.Event {
   fileprivate var color: Color {
     switch self {
     case .waitingInput: Color.theme.stateWaiting
-    case .failed: Color.theme.danger
+    case .failed, .triggerProblem: Color.theme.danger
     case .succeeded: Color.theme.stateDone
     }
   }

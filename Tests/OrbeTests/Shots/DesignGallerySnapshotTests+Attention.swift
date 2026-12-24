@@ -78,7 +78,8 @@ extension DesignGallerySnapshotTests {
     .background(Color.theme.bgBase)
   }
 
-  /// ジョブの知らせ（確認待ち・失敗・完了）と、長いジョブ名と、出し直した失敗。最後の 1 本は、見比べるためのエージェントの知らせ。
+  /// ジョブの知らせ（確認待ち・失敗・完了・きっかけの問題）と、長いジョブ名と、出し直した知らせ。最後の 1 本は、見比べるための
+  /// エージェントの知らせ。
   private func menuBarJobStrip(_ language: Language) -> some View {
     let localization = LocalizationStore(language: language)
     let run = UUID()
@@ -105,6 +106,12 @@ extension DesignGallerySnapshotTests {
       job(
         "リリースノートの下書きと依存パッケージの更新確認と公開前の点検をまとめて行うジョブ", .failed(run: run),
         .menubarJobFailed, others: 143),
+      job("nightly-review", .triggerProblem(.stopped, trigger: "t"), .menubarJobStopped),
+      job("nightly-review", .triggerProblem(.check, trigger: "t"), .menubarJobCheckFailed),
+      job(
+        "リリースノートの下書きと依存パッケージの更新確認と公開前の点検をまとめて行うジョブ",
+        .triggerProblem(.condition(reason: ""), trigger: "t"), .menubarJobConditionError,
+        others: 143),
       .tab(agent),
     ]
     let stores = contents.map { content -> AttentionStore in
@@ -144,7 +151,7 @@ extension DesignGallerySnapshotTests {
       name: "menubar_states.png", dir: dir)
     for language in [Language.ja, .en] {
       try writePNG(
-        menuBarJobStrip(language), size: NSSize(width: 420, height: 300),
+        menuBarJobStrip(language), size: NSSize(width: 420, height: 400),
         name: "menubar_jobs_\(language.rawValue).png", dir: dir)
     }
 

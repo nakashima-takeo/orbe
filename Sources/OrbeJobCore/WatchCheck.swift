@@ -10,7 +10,7 @@ public struct WatchCheck: Equatable, Sendable {
   public let reason: String?
   /// 最後に成功したときの標準出力のハッシュ値。成功したことが無ければ nil。
   public internal(set) var outputDigest: String?
-  /// 続けて失敗した回数。
+  /// 起動の条件に合うかを確かめられない失敗が、続いた回数。
   public internal(set) var failures: Int
   /// 次の確認で比べる元になる結果より後に、ジョブの実行があった。
   public internal(set) var isFollowedByRun: Bool
@@ -40,6 +40,15 @@ public struct WatchCheck: Equatable, Sendable {
 }
 
 extension EventSource.WatchCondition {
+  /// `check` で、起動の条件に合うかを確かめられたか。
+  fileprivate func isKnown(from check: WatchCheck) -> Bool {
+    switch self {
+    case .outputChanged: check.succeeded
+    // 0 以外の終了コードは、条件に合わないという結果。
+    case .succeeded: check.succeeded || check.exitCode.map { $0 != 0 } == true
+    }
+  }
+
   /// `check` が、次の確認と比べる元になるか。
   public func isBasis(_ check: WatchCheck) -> Bool {
     switch self {
@@ -75,10 +84,8 @@ extension EventTriggerState {
   {
     let previous = lastCheck
     var check = check
-    if !check.succeeded {
-      check.outputDigest = previous?.outputDigest
-      check.failures = (previous?.failures ?? 0) + 1
-    }
+    if !check.succeeded { check.outputDigest = previous?.outputDigest }
+    if !condition.isKnown(from: check) { check.failures = (previous?.failures ?? 0) + 1 }
     if !condition.isBasis(check) { check.isFollowedByRun = previous?.isFollowedByRun ?? false }
     lastCheck = check
     guard check.succeeded else { return false }

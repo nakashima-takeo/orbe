@@ -58,6 +58,7 @@ extension JobDatabase {
       pending_json TEXT,
       repeat_count INTEGER,
       repeat_since INTEGER,
+      condition_error TEXT,
       checked_at INTEGER,
       check_json TEXT,
       PRIMARY KEY (job_number, id),

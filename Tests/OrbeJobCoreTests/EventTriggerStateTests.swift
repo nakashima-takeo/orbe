@@ -153,6 +153,22 @@ final class EventTriggerStateTests: XCTestCase {
       [true, false, false, false, true])
   }
 
+  /// `succeeded` では、0 以外の終了コードは「まだ条件に合わない」という結果なので、何回続いても問題ではない。
+  func testOnlyLastingFailuresToKnowTheResultAreAProblem() {
+    func problems(
+      _ exitCodes: [Int?], on condition: EventSource.WatchCondition
+    ) -> [[EventTriggerState.Problem]] {
+      var state = EventTriggerState()
+      return exitCodes.map { code in
+        _ = state.record(WatchCheck(at: start, succeeded: false, exitCode: code), on: condition)
+        return state.problems
+      }
+    }
+    XCTAssertEqual(problems([1, nil, 1], on: .outputChanged), [[], [], [.check]])
+    XCTAssertEqual(problems([1, 1, 1, nil], on: .succeeded), [[], [], [], []])
+    XCTAssertEqual(problems([nil, 0, nil, 1], on: .succeeded), [[], [], [.check], []])
+  }
+
   /// 入れ子が 64 段を超える付帯情報で起動すると、その実行を履歴から読み戻せない。
   func testAWatchPayloadNestedToTheLimitCanBeReadBack() throws {
     func payload(_ levels: Int) throws -> JSONValue? {

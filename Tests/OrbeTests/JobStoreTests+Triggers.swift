@@ -30,7 +30,7 @@ extension JobStoreTests {
     pending: PendingEvent(
       firstAt: base, lastAt: hours(1), payload: .object(["n": .number(1.5), "a": nested]),
       mayBeOwnChange: true),
-    repeats: .init(count: 3, since: base),
+    repeats: .init(count: 3, since: base), conditionError: "cannot compare",
     lastCheck: WatchCheck(
       at: hours(1), succeeded: false, exitCode: 2, reason: "exited with 2", outputDigest: "ab",
       failures: 4, isFollowedByRun: true))

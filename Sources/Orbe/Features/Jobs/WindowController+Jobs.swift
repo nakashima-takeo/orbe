@@ -19,11 +19,14 @@ extension WindowController {
       try MainActor.assumeIsolated { try runner.conversationsToOpen(of: run) }
     }
     jobWaitNotices = { MainActor.assumeIsolated { runner.waitNotices } }
+    triggerProblemNotices = { MainActor.assumeIsolated { runner.triggerProblemNotices } }
     runner.onNotice = { [weak self] notice in
       guard let self, let notification = self.notification(for: notice) else { return }
       self.deliver(notification)
-      if case .failed = notice.event, !self.window.isKeyWindow {
-        self.attentionStore.missedJobFailures.append(notice)
+      switch notice.event {
+      case .failed, .triggerProblem:
+        if !self.window.isKeyWindow { self.attentionStore.noteMissed(notice) }
+      case .waitingInput, .succeeded: break
       }
     }
     runner.onWaitEnded = { [weak attentionStore] in attentionStore?.waitEnded($0) }
@@ -34,7 +37,7 @@ extension WindowController {
     }
     runner.onRunsEnded = { [weak self] in self?.resumeConversationsAwaitingJobs() }
     runner.onRunResumed = { [weak self] run in
-      self?.attentionStore.missedJobFailures.removeAll { $0.run == run }
+      self?.attentionStore.missedJobNotices.removeAll { $0.run == run }
       self?.resumeConversationsAwaitingJobs()
     }
     runner.whenReady { [weak self] in
@@ -60,6 +63,9 @@ extension WindowController {
       case .waitingInput: .menubarJobWaiting
       case .failed: .menubarJobFailed
       case .succeeded: .menubarJobDone
+      case .triggerProblem(.stopped, _): .menubarJobStopped
+      case .triggerProblem(.check, _): .menubarJobCheckFailed
+      case .triggerProblem(.condition, _): .menubarJobConditionError
       }
     return ChromeNotification(
       content: .job(
@@ -68,22 +74,36 @@ extension WindowController {
       settings: settingsStore.effective(override: workspace.settingsOverride))
   }
 
-  /// 見落としたままにしないように、気づかれていない失敗か、いちばん長く待っている確認待ちを、音を鳴らさずにもう一度知らせる。
-  /// ほかの知らせのピルが出ている間は替えない。
+  /// 見落としたままにしないように、気づかれていないきっかけの問題か、気づかれていない失敗か、いちばん長く待っている確認待ちを、
+  /// 音を鳴らさずにもう一度知らせる。ほかの知らせのピルが出ている間は替えない。
   ///
-  /// 失敗は 1 回だけ出し直すので、ロック画面の裏で消えないように、Orbe が前面のときだけ出す。確認待ちは何度でも出し直すので、失敗を先にする。
+  /// 問題と失敗は 1 回だけ出し直すので、ロック画面の裏で消えないように、Orbe が前面のときだけ出す。確認待ちは何度でも出し直すので、後にする。
+  /// 問題を失敗より先にするのは、直すまで、その後の起動もすべて失われるため。
   func remindOfJobs(isFrontmost: Bool) {
     let showing = attentionStore.transient.flatMap { $0.isShowing ? $0 : nil }
-    let failures = attentionStore.missedJobFailures.filter { notification(for: $0) != nil }
-    if isFrontmost, let latest = failures.last, showing == nil || showing?.jobNotice == latest,
-      let notification = notification(for: latest, others: failures.count - 1)
+    let missed = missedJobNotices()
+    let problems = missed.filter(\.isTriggerProblem)
+    let failures = missed.filter { !$0.isTriggerProblem }
+    let first = problems.isEmpty ? failures : problems
+    if isFrontmost, let latest = first.last, showing == nil || showing?.jobNotice == latest,
+      let notification = notification(for: latest, others: first.count - 1)
     {
-      attentionStore.missedJobFailures = []
+      attentionStore.missedJobNotices = problems.isEmpty ? [] : failures
       return showTransient(notification)
     }
     guard showing == nil else { return }
     let waits = (jobWaitNotices?() ?? []).lazy.compactMap { self.notification(for: $0) }
     waits.first.map(showTransient)
+  }
+
+  /// 気づかれていない問題と失敗のうち、今も知らせられるもの。直った問題は除く。
+  private func missedJobNotices() -> [JobNotice] {
+    let problems = triggerProblemNotices?() ?? []
+    return attentionStore.missedJobNotices.filter { notice in
+      notification(for: notice) != nil
+        && (!notice.isTriggerProblem
+          || problems.contains { $0.job == notice.job && $0.event == notice.event })
+    }
   }
 }
 
@@ -93,7 +113,7 @@ extension WindowController {
   /// 知らせのピルから、ジョブの会話へ移る。開ける会話が無ければ、ジョブのワークスペースへ移る。
   func openConversation(of notice: JobNotice) {
     guard !model.overlayMustStayOpen else { return }
-    let conversations = (try? jobConversations?(notice.run)) ?? []
+    let conversations = notice.run.flatMap { try? jobConversations?($0) } ?? []
     if openFirst(of: conversations) == nil,
       let index = workspaces.firstIndex(where: { $0.id == notice.job.workspace })
     {

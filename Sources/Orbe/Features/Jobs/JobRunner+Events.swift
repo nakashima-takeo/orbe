@@ -14,8 +14,6 @@ struct EventTrigger {
   var needsCheckAfterRun = false
   /// 監視コマンドの結果を保存できなかったので、やり直す時刻。
   var checkRetryAt: Date?
-  /// 最後に知らせた理由。同じ理由が続く間は、もう一度知らせない。
-  var reported: [TriggerProblem.Kind: String] = [:]
 
   /// ジョブの実行がある。
   mutating func noteRun() {
@@ -36,23 +34,6 @@ struct EventTrigger {
     hadRun = previous.hadRun
     needsCheckAfterRun = previous.needsCheckAfterRun
   }
-}
-
-/// 利用者に知らせる、きっかけの問題。
-struct TriggerProblem: Equatable {
-  enum Kind: Hashable {
-    /// 起動を繰り返しすぎたので止めた。利用者が再開するまで起動しない。
-    case stopped
-    /// `when` の誤り。
-    case condition
-    /// 監視コマンドの失敗が続き、変化を確かめられない。
-    case check
-  }
-
-  let trigger: TriggerAddress
-  let jobName: String
-  let kind: Kind
-  let reason: String
 }
 
 /// できごとを受け付けた結果。
@@ -148,14 +129,10 @@ extension JobRunner {
     let reception = state.receive(event, by: trigger.rules)
     if state != trigger.state { changes.triggers[address] = state }
     switch reception {
-    case .pending:
-      clearReport(.condition, of: address)
-      return try launchPending(address, at: time, in: &runs, &changes) ?? .pending
+    case .pending: return try launchPending(address, at: time, in: &runs, &changes) ?? .pending
     case .stopped: return .stopped(reason: state.stop?.reason ?? "")
     case .closed: return .closed
-    case .notMatched:
-      clearReport(.condition, of: address)
-      return .notMatched
+    case .notMatched: return .notMatched
     case .failed(let reason):
       return try refuse(trigger, event.payload, reason, in: &runs, &changes)
     case .missed:
@@ -202,7 +179,6 @@ extension JobRunner {
     let run = try run(of: trigger, payload)
     runs.dismiss(run, reason: reason)
     changes.runs.append(run)
-    report(.condition, reason, of: trigger.address)
     return .failed(run: run.id, reason: reason)
   }
 
@@ -270,7 +246,6 @@ extension JobRunner {
           if previous.rules.trigger == rules.trigger {
             trigger.state.inheritLaunches(from: previous.state)
             trigger.checkRetryAt = previous.checkRetryAt
-            trigger.reported = previous.reported
           }
         }
         loaded[address] = trigger
@@ -278,34 +253,6 @@ extension JobRunner {
     }
     eventTriggers = loaded
     areEventTriggersOutdated = false
-    for address in loaded.keys { reportStop(of: address) }
-  }
-}
-
-/// 知らせる問題。
-extension JobRunner {
-  /// 止めたことは、保存してから知らせる。
-  func reportStop(of address: TriggerAddress) {
-    if let stop = eventTriggers[address]?.state.stop {
-      report(.stopped, stop.reason, of: address)
-    } else {
-      clearReport(.stopped, of: address)
-    }
-  }
-
-  /// 同じ理由の問題は、1 回だけ知らせる。
-  func report(_ kind: TriggerProblem.Kind, _ reason: String, of address: TriggerAddress) {
-    guard let trigger = eventTriggers[address], trigger.reported[kind] != reason else { return }
-    eventTriggers[address]?.reported[kind] = reason
-    let problem = TriggerProblem(
-      trigger: address, jobName: trigger.definition.name ?? address.job.id, kind: kind,
-      reason: reason)
-    NSLog("%@", "[jobs] trigger problem: \(problem)")
-  }
-
-  /// 問題が無くなった。次に起きたら、同じ理由でも知らせる。
-  func clearReport(_ kind: TriggerProblem.Kind, of address: TriggerAddress) {
-    eventTriggers[address]?.reported[kind] = nil
   }
 }
 

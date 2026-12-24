@@ -53,8 +53,8 @@ import Observation
   }
   var transient: Transient?
 
-  /// Orbe が前面に無い間に知らせて、まだ気づかれていないジョブの失敗。古い順に並ぶ。
-  var missedJobFailures: [JobNotice] = []
+  /// Orbe が前面に無い間に知らせて、まだ気づかれていない、ジョブの失敗ときっかけの問題。古い順に並ぶ。
+  var missedJobNotices: [JobNotice] = []
 
   /// 一過性イベントを立てる。`dwell`（滞留秒）は到来の属性——立てる側が発信元 workspace の
   /// 実効設定（`menubar-notification-duration`）から解決して渡し、その到来が終わるまで動かない。
@@ -83,10 +83,16 @@ import Observation
     if !projected { self.transient?.retracted = true }
   }
 
+  /// 同じきっかけの問題が、直ってからまた起きることがある。1 件に数え、並び順は新しい方に合わせる。
+  func noteMissed(_ notice: JobNotice) {
+    missedJobNotices.removeAll { $0 == notice }
+    missedJobNotices.append(notice)
+  }
+
   /// ②がクリックされて閉じ始めた。閉じ切る前の 2 回目のクリックも②へのクリックとして扱えるように、取り下げにはしない。
   func transientClicked() {
     transient?.expiresAt = Date()
-    missedJobFailures.removeAll { $0 == transient?.jobNotice }
+    missedJobNotices.removeAll { $0 == transient?.jobNotice }
   }
 
   /// ジョブの確認待ちが解けたので、それを知らせている②を取り下げる。

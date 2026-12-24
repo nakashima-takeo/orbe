@@ -101,6 +101,47 @@ extension JobConversationTabTests {
     XCTAssertNil(shown)
   }
 
+  /// 前面に無い間に見落としたきっかけの問題は、失敗より先に 1 回だけ知らせ直す。直った問題は出さない。
+  func testMissedTriggerProblemsComeBeforeFailures() throws {
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    window.isKey = false
+    try misfire("fixed")
+    try misfire("older")
+    try misfire("latest")
+    let failed = try fail("failing")
+    _ = try runner.emit("fixed", payload: .number(1), in: wc.current.id)
+
+    window.isKey = true
+    expirePill()
+    wc.remindOfJobs(isFrontmost: true)
+    XCTAssertEqual(shown?.name, "latest")
+    XCTAssertEqual(shown?.isTriggerProblem, true)
+    XCTAssertEqual(others, "ほか 1 件")
+
+    expirePill()
+    wc.remindOfJobs(isFrontmost: true)
+    XCTAssertEqual(shown?.event, .failed(run: failed))
+    XCTAssertNil(others)
+
+    expirePill()
+    wc.attentionStore.transient = nil
+    wc.remindOfJobs(isFrontmost: true)
+    XCTAssertNil(shown)
+  }
+
+  /// きっかけの問題には、開く会話が無い。
+  func testClickingATriggerProblemGoesToTheWorkspaceOfTheJob() throws {
+    try misfire("job")
+    let notice = try XCTUnwrap(shown)
+    let workspace = wc.current.id
+    wc.createWorkspace(name: "other", rootPath: TestScratch.caseDir.path)
+    XCTAssertNotEqual(wc.current.id, workspace, "前提: 別の workspace にいる")
+
+    wc.openConversation(of: notice)
+
+    XCTAssertEqual(wc.current.id, workspace)
+  }
+
   /// 会話のタブを開いていても、知らせるのはジョブだけ。タブの状態の変化としては知らせず、確認待ちも結果も 1 回ずつになる。
   func testAnOpenTabDoesNotRepeatTheNotices() throws {
     let id = try start("!permission first\n!permission second\n!stop refusal")
@@ -135,6 +176,17 @@ extension JobConversationTabTests {
     try awaitRun(id)
     XCTAssertEqual(shown?.event, .failed(run: id), "前提: 失敗を知らせる")
     return id
+  }
+
+  /// ジョブと同じ名前のイベントで `when` の計算を誤りにし、その知らせが出るまで待つ。
+  private func misfire(_ job: String) throws {
+    let trigger = JobRunnerTests.event(["event": job, "when": "trigger.payload > 0"])
+    _ = try runner.setJob(
+      JobStoreTests.define(
+        job, ["triggers": [trigger]], steps: [JobRunnerTests.shell("a", "true")]),
+      in: wc.current.id, basedOn: nil)
+    _ = try runner.emit(job, payload: .string("x"), in: wc.current.id)
+    XCTAssertEqual(shown?.name, job, "前提: 問題を知らせる")
   }
 
   private func playedSounds() throws -> [AgentSoundEvent] {
