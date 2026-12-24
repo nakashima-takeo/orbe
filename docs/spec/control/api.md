@@ -1,6 +1,6 @@
 ---
 title: 制御 API（外部 → Orbe）
-description: Unix socket 上の JSON-RPC でタブ/workspace/エージェント/ハーネスを操作する out-of-band 制御チャネルと、イベント履歴（seq）・待機・MCP ブリッジ・ツール群・mount 境界
+description: Unix socket 上の JSON-RPC でタブ/workspace/エージェント/ハーネス/カレンダー/ジョブを操作する out-of-band 制御チャネルと、イベント履歴（seq）・待機・MCP ブリッジ・ツール群・mount 境界
 updated: 2026-12-24
 ---
 
@@ -23,7 +23,7 @@ Unix domain socket `control.sock`（workspaces.json と並置・パーミッシ�
 - `-32601` 未知の method。method 名だけで決まり、ウィンドウの有無を見ない——「その動詞が無い」と「今は実行できない」をクライアントが状態に依らず区別できるように。
 - `-32602` params の欠落・型不一致・値域外と、動詞が受けない引数の鍵（入れ子のオブジェクトの欄を含む）・オブジェクトでない params・封筒の知らない鍵。
 - `-32004` 宛先（tab / workspace / ジョブなど）が見つからない。宛先 ID を解決へ直に渡すメソッド（`get_tab_text` / `send_text` / `send_key` / `report_agent` / `completion_accept`）は `tabId` の欠落もここに落ちる（型の違う `tabId` は、ほかの引数と同じく `-32602`）。
-- `-32009` 書き換えの元にした版が、今の版と違う。何も変えず、文言に今の版を添える（対処は、読み直して、直して、送り直す。引数の誤りの `-32602` とも、今の状態ではできない `-32000` とも分ける）。
+- `-32009` 書き換えの元にした版が、今の版と違うか、書き換えるものが無い。何も変えず、文言に今の版か、無いことを添える（対処は、読み直して、直して、送り直す。引数の誤りの `-32602` とも、今の状態ではできない `-32000` とも分ける）。
 - `-32006` `wait_for_event` の `after` が履歴の保持範囲より古い（対処は seq を取り直す。呼び出し側のバグである `-32602` と分ける）。
 - `-32000` 実行できない（ウィンドウ未接続・spawn 失敗・端末専用動詞のハーネスタブ宛呼び出し `tab is not a terminal`・アプリ終了確定後の `target` 層 `close_tab` / `remove_workspace` / `restore_sessions` / `harness_plugin_set` / `harness_priority_set` / `harness_trust_revoke` `application is terminating`〔終了確定直後に `ControlServer` を即時停止して新規受付停止・既存接続切断・`target` 解除を行うため、`target` 層の防御契約〕・ハーネス設定 DB 利用不可〔`harness_status` を除く `harness_*` 動詞〕・消せない workspace の削除・Home の root 変更・`prompt_agent` の busy / 未 mount・ready 待ち中のエージェント消滅・[ジョブの動詞](#ジョブの登録と確認の動詞)でのジョブ DB 利用不可と、今の状態ではできない操作）。
 
@@ -134,13 +134,13 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 - `job_resource_delete {name}` → `{ok}`
 - `job_list {workspaceId?}` → `{jobs:[{workspaceId, workspaceExists, jobId, name?, version, enabled, error?}]}` … 登録したジョブ。`workspaceId` の省略は、すべての workspace。workspace が無くなって残ったジョブは、`workspaceExists` が偽になる。保存した定義を読めないジョブも省かず、`error` に理由を載せる。
 - `job_get {workspaceId, jobId}` → `job_list` の 1 件に `definition` を足したもの。保存した定義を読めないときも、保存した JSON を載せる。
-- `job_set {workspaceId, definition, version?}` → `{workspaceId, jobId, version, warnings}` … ジョブの登録と書き換え。
-- `job_dry_run {workspaceId, definition, days?}` → `{jobId?, currentVersion?, issues, warnings, steps:[{stepId, timeoutSeconds?}], plans:[{triggerId, scheduledAt}], truncated}` … [ドライラン](../platform/jobs.md#ドライラン)。`days` は 1〜366 で、既定は 31。定義に誤りがあっても成功の応答で、`issues` に載せ、`steps` と `plans` は空にする。`jobId` と `currentVersion` は、定義を読めないときには無い。`timeoutSeconds` は、上限の無いステップには無い。`truncated` は、`plans` を件数の上限で切ったかどうか。
-- `job_operate {workspaceId, jobId, action}` → `{ok, cancelledRunIds?}` … `action` は `enable`・`disable`・`delete`・`cancelWaiting`。`cancelWaiting` は、[まだ始まっていない実行をまとめて中断し](../platform/jobs.md#待っている実行のまとめ取り消し)、その実行の ID を `cancelledRunIds` で返す。`delete` は、使っているジョブがあれば、ジョブと場所を示して `-32000`。
+- `job_set {workspaceId, definition, version?}` → `{workspaceId, jobId, version, enabled, warnings}` … ジョブの登録と書き換え。`enabled` は、登録した後に[有効かどうか](../platform/jobs.md#登録と版)。
+- `job_dry_run {workspaceId, definition, days?}` → `{jobId?, currentVersion?, enabled?, issues, warnings, steps:[{stepId, timeoutSeconds?}], plans:[{triggerId, scheduledAt}], truncated}` … [ドライラン](../platform/jobs.md#ドライラン)。`days` は 1〜366 で、既定は 31。定義に誤りがあっても成功の応答で、`issues` に載せ、`steps` と `plans` は空にする。`enabled` は、登録した後に有効かどうか。`jobId`・`currentVersion`・`enabled` は、定義を読めないときには無い。`timeoutSeconds` は、上限の無いステップには無い。`truncated` は、`plans` を件数の上限で切ったかどうか。
+- `job_operate {workspaceId, jobId, action}` → `{ok, cancelledRuns?}` … `action` は `enable`・`disable`・`delete`・`cancelWaiting`。`cancelWaiting` は、[まだ始まっていない実行をまとめて中断し](../platform/jobs.md#待っている実行のまとめ取り消し)、その件数を `cancelledRuns` で返す。`delete` は、使っているジョブがあれば、ジョブと場所を示して `-32000`。
 - `job_export {workspaceId}` → `{bundle}` … [書き出し](../platform/jobs.md#書き出しと読み込み)。
 - `job_import {workspaceId, bundle}` → `{calendars:[{calendarId, version, added}], resources:[{name, version, added}], jobs:[{jobId, version, added}], warnings}` … 読み込み。`added` は、加えたか（真）、同じ内容で登録済みだったか（偽）。内容の違うものがあれば、種類・ID・今の版を 1 行 1 件で示して `-32009`。
 
-`definition` と `bundle` には JSON の値をそのまま渡す（文字列にしない）。`version` は書き換えの元にした[版](../platform/jobs.md#登録と版)で、省けば新しい登録になる。`issues` と `warnings` の要素は `{place, reason}`。定義と書き出しの誤りは `-32602` で、`場所: 理由` を 1 行 1 件で、すべて示す。`scheduledAt` は、きっかけのカレンダーのタイムゾーンのオフセットが付いた ISO 8601。
+`definition` と `bundle` には JSON のオブジェクトをそのまま渡す（文字列にしない）。`version` は書き換えの元にした[版](../platform/jobs.md#登録と版)で、省けば新しい登録になる。`issues` と `warnings` の要素は `{place, reason}`。定義と `bundle` の誤りは `-32602` とし、`場所: 理由` を 1 行 1 件で、すべて示す。`scheduledAt` は、きっかけのカレンダーのタイムゾーン（無ければ Mac）のオフセットが付いた ISO 8601。
 
 ### ジョブの起動と実行の動詞
 
@@ -148,16 +148,16 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 予定の回は `workspaceId`・`jobId`・`triggerId`・`scheduledAt`（元の予定日時）の組で、実行は `runId`（UUID の文字列）で指す。`jobId` は `workspaceId` と一緒にだけ渡せる。ジョブの ID は workspace ごとに決まるため。`workspaceId` と `jobId` をどちらも省ける動詞では、省くとすべてのジョブが対象になる。
 
-- `job_plan_list {workspaceId?, jobId?, days?}` → `{plans:[{workspaceId, jobId, triggerId, scheduledAt, startsAt, status}], truncated}` … [先の予定](../platform/jobs.md#予定の一覧)を、起動日時の順に返す。`days` は今からの日数で、1〜366、既定は 7。1000 件を超えた分は省き、`truncated` を真にする。
-- `job_plan_operate {workspaceId, jobId, triggerId, scheduledAt, action}` → `{ok, runId?}` … `action` は `hold`・`release`・`skip`・`runNow`。先行起動と、起動日時を過ぎた保留の解除で実行が始まると、`runId` を返す。
+- `job_plan_list {workspaceId?, jobId?, days?}` → `{plans:[{workspaceId, jobId, triggerId, scheduledAt, startsAt, status}], truncated}` … [先の予定](../platform/jobs.md#予定の一覧)を、起動日時の順に返す。`days` は今からの日数で、1〜366、既定は 7。`status` は、`planned`（起動を待っている）・`held`（保留）・`skipped`（スキップ）・`started`（先行起動した）。1000 件を超えた分は省き、`truncated` を真にする。
+- `job_plan_operate {workspaceId, jobId, triggerId, scheduledAt, action}` → `{ok, runId?}` … `action` は `hold`・`release`・`skip`・`runNow`。`release` は、保留の解除と、スキップの取り消し。先行起動と、起動日時を過ぎた保留の解除で実行が始まると、`runId` を返す。
 - `job_plan_reschedule {workspaceId, jobId, triggerId, scheduledAt, startsAt}` → `{ok}` … 起動日時を `startsAt` に変える。
 - `job_start {workspaceId, jobId, params?}` → `{runId}` … ジョブを起動する。`params` は、[ジョブが宣言したパラメータ](../platform/jobs.md#ジョブの項目)の名前と値のオブジェクト。
 - `job_run_list {workspaceId?, jobId?, before?, limit?}` → `{runs:[…], nextBefore?, waitingRuns}` … 実行の要約を、[受け付けの新しい順](../platform/jobs.md#一覧と詳細)に返す。`limit` は 1〜500、既定は 50。続きがあれば `nextBefore` が付き、次の呼び出しの `before` に渡す。`waitingRuns` は、対象のジョブ全体の、まだ始まっていない実行の数で、ページの区切りによらない。要約は `{runId, workspaceId, jobId, status, reason?, triggerKind, triggerId?, acceptedAt, startedAt?, endedAt?, carriedOver, waits}`。`waits` は、始められない理由の `{stepId?, cause, resources?}` の配列で、`cause` は `previousRun`（前の実行の終わり）か `resources`（リソースの空き）。`carriedOver` は、始まる前かステップの間で待っているときに Orbe の終了をまたいだ実行で真になる。
-- `job_run_get {runId}` → `{run, waitingRuns}` … 実行の詳細。要約に `caller?`（呼んだ実行とステップの `{runId, stepId}`）・`directory?`・`artifacts`・`params`・`payload?`・`cancelRequested`・`steps` を足した形。`steps` は `{stepId, status, mark?, reason?, forced, exitCode?, calledRunId?}` の配列。保存した定義を読めない実行は、`steps` の代わりに `error` を返す。`waitingRuns` は、同じジョブの、まだ始まっていない実行の数。
+- `job_run_get {runId}` → `{run, waitingRuns}` … 実行の詳細。要約に `caller?`（呼んだ実行とステップの `{runId, stepId}`）・`directory?`・`artifacts`・`params`・`payload?`・`cancelRequested`・`steps` を足した形。`steps` は `{stepId, status, mark?, reason?, forced, exitCode?, calledRunId?}` の配列。`mark` は、ステップに付けた操作で、`hold`（保留）・`skip`（スキップ）・`succeed`（強制正常）。`forced` は、強制正常で成功にしたステップで真になる。保存した定義を読めない実行は、`steps` の代わりに `error` を返す。`waitingRuns` は、同じジョブの、まだ始まっていない実行の数。
 - `job_run_wait {runId, timeoutMs?}` → `job_run_get` と同じ応答 … 実行が、終わるか、確認待ちになるまで[待つ](../platform/jobs.md#完了待ち)。時間が過ぎると、`timedOut: true` を足して返す。`timeoutMs` の既定は 1 時間、上限は 24 時間。待っている間に実行が履歴から消えると `-32004`。
 - `job_run_log {runId, stepId?, attempt?, tailBytes?}` → `{attempts:[…], truncated}` … [ステップを動かした記録](../platform/jobs.md#ログの参照)を、古い順に返す。`attempt` は `stepId` と一緒にだけ渡せる。その実行に無い `stepId` と、記録が残っていない `attempt` は `-32000`。`tailBytes` は、出力 1 つにつき返す末尾の大きさで、1〜262144、既定は 16384。応答が大きくなりすぎるときは、古い記録を省き、`truncated` を真にする。記録は `{stepId, attempt, startedAt, endedAt?, succeeded?, reason?, exitCode?, stdout?, stderr?, json?, jsonBytes?}` で、動いている間は `endedAt` と `succeeded` が無い。`stdout` と `stderr` は `{text, truncated, savedBytes}`。`truncated` は先頭が欠けていること、`savedBytes` は保存してある大きさを示す。`json` は、`tailBytes` に収まるときだけ返す。
 - `job_step_operate {runId, stepId, action}` → `{ok, resetStepIds}` … `action` は `hold`・`release`・`skip`・`forceSucceed`。`resetStepIds` は、強制正常で未着手に戻したステップ。
-- `job_rerun {runId, stepIds?}` → `{ok, resetStepIds}` … 途中からやり直す。`stepIds` を省くと、失敗（`allowFailure` のステップの失敗を除く）か中断で終わった[すべてのステップ](../platform/jobs.md#実行とステップへの操作)から。
+- `job_rerun {runId, stepIds?}` → `{ok, resetStepIds}` … 途中からやり直す。`stepIds` を省くと、失敗（`allowFailure` のステップの失敗を除く）か中断で終わった[すべてのステップ](../platform/jobs.md#実行とステップへの操作)から。空の配列は `-32602`。
 - `job_cancel {runId}` → `{ok}` … 実行の中断を求める。動いているステップが止まるのを待たずに応える。止まったことは `job_run_wait` で確かめる。
 
 ### ハーネスタブに対する動詞の分類と検証順
