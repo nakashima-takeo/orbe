@@ -35,6 +35,7 @@ extension WindowController {
     runner.onRunsEnded = { [weak self] in self?.resumeConversationsAwaitingJobs() }
     runner.onRunResumed = { [weak self] run in
       self?.attentionStore.missedJobFailures.removeAll { $0.run == run }
+      self?.resumeConversationsAwaitingJobs()
     }
     runner.whenReady { [weak self] in
       MainActor.assumeIsolated { self?.resumeConversationsAwaitingJobs() }

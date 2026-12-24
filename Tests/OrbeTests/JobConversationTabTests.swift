@@ -233,6 +233,26 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertEqual(try tabHub(of: body).owner, .tab)
   }
 
+  /// 独立したステップが動いている間にやり直すと、前の会話のタブは、実行が終わるのを待たずに持ち主になる。
+  func testARerunReleasesThePreviousConversationWhileTheRunGoesOn() throws {
+    let gate = try CommandGate()
+    let id = try start(steps: [
+      JobRunnerTests.agent("a", "!say 1"), JobRunnerTests.shell("wait", gate.wait),
+    ])
+    pumpMain(
+      until: { runner.runs[id]?.steps["a"]?.status == .succeeded }, timeout: 20, "前のステップが終わらない")
+    let body = try XCTUnwrap(
+      wc.openFirst(of: runner.conversationsToOpen(of: id))?.tab.harnessBody)
+    XCTAssertTrue(body.isAwaitingJob, "\(body.binding)")
+
+    _ = try runner.rerun(id, from: ["a"])
+
+    XCTAssertEqual(try tabHub(of: body).owner, .tab)
+    XCTAssertNotNil(runner.runs[id], "前提: 実行は続いている")
+    try gate.open()
+    try awaitRun(id)
+  }
+
   /// Orbe の起動の直後は、会話を使う実行が残っているかが分かるまで、タブからつながない。
   /// Orbe を閉じたときに答えを待っていた会話も、実行が中断になった後に、タブで続けられる。
   func testATabConnectsOnceTheLeftoverRunsAreKnown() throws {
