@@ -259,6 +259,19 @@ final class JobConversationTabTests: OrbeTestCase {
     try awaitRun(id)
   }
 
+  /// 会話 DB が使えなくなっても、ジョブが動かしている会話は開けて、答えられる。
+  func testAWaitingConversationIsAnsweredWithoutTheConversationDatabase() throws {
+    let id = try start("!permission deploy")
+    let notice = try XCTUnwrap(awaitJobPill().jobNotice)
+    wc.harnessConversationStore.close()
+
+    wc.openConversation(of: notice)
+    try allow(in: XCTUnwrap(wc.visibleTab?.harnessBody))
+
+    try awaitRun(id)
+    XCTAssertEqual(try runner.store.run(id)?.run.get().status, .succeeded)
+  }
+
   /// Orbe の起動の直後は、会話を使う実行が残っているかが分かるまで、タブからつながない。
   /// Orbe を閉じたときに答えを待っていた会話も、実行が中断になった後に、タブで続けられる。
   func testATabConnectsOnceTheLeftoverRunsAreKnown() throws {
