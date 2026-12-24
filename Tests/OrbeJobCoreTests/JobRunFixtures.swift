@@ -46,6 +46,12 @@ struct JobRunner {
     return isAccepted
   }
 
+  /// 自動で起動する。
+  mutating func submitAutomatically(_ run: JobRun, waitsForPreviousRun: Bool) {
+    active.submitAutomatically(run, waitsForPreviousRun: waitsForPreviousRun)
+    proceed()
+  }
+
   /// 受け付けられるジョブを起動する。
   mutating func start(
     _ job: Fields, file: StaticString = #filePath, line: UInt = #line

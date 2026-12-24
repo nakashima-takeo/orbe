@@ -216,6 +216,12 @@ extension JobDefinitionTests {
     XCTAssertEqual(try places(["concurrency": ["kind": "cancelPrevious"]]), [])
     XCTAssertEqual(try places(["resources": ["simulator"]]), [])
     XCTAssertEqual(try places([:], step: ["resources": ["simulator"]]), [])
+    let nightly = Fixture.trigger(
+      "nightly", "schedule",
+      [
+        "rule": ["kind": "cron", "expression": "0 22 * * *"], "misfire": ["kind": "catchUpAll"],
+      ])
+    XCTAssertEqual(try places(["triggers": [nightly]]), [], "すべて補完の回は、前の実行を待つ")
   }
 
   func testIDsInADefinitionDoNotRepeat() throws {
