@@ -37,7 +37,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
         hunks.count, "(gutter limit", gutter.count, ") pairs", comparison.pairs.entries.count,
         "background comparison", ms(background), "(pairs and characters",
         ms(background - lineDiff), ")", try placeInlineRows(old: old, new: new, comparison))
-      try placeSideRows(label, old: old, new: new, hunks: hunks)
+      try placeSideRows(label, old: old, new: new, comparison)
     }
   }
 
@@ -81,8 +81,10 @@ final class EditorDiffPerfTests: OrbeTestCase {
   }
 
   /// 並列の 2 面（古い側の版の文書の左と、文書の右。並びの左右の面の区画に載せる）に、取り直す前の並びを構成と一緒に
-  /// 置いておき、取り直した並び（区間 `hunks`）を 2 面に置き直して出す main の時間を記録する。
-  private func placeSideRows(_ label: String, old: String, new: String, hunks: [LineHunk]) throws {
+  /// 置いておき、取り直した並び（比べ `comparison`）を 2 面に置き直して出す main の時間を記録する。
+  private func placeSideRows(
+    _ label: String, old: String, new: String, _ comparison: LineComparison
+  ) throws {
     let url = try caseFile("\(UUID().uuidString).swift", new)
     let registry = LanguageRegistry(queriesRoot: nil)
     let style = EditorStyle.make()
@@ -98,7 +100,8 @@ final class EditorDiffPerfTests: OrbeTestCase {
     for surface in [left, right] {
       surface.viewStateDidChange(size: CGSize(width: 568, height: 700), scale: 2)
     }
-    let earlier = DiffRows.side(Self.earlierHunks(hunks), old: sides.old, new: sides.new)
+    let earlier = DiffRows.side(
+      LineCorrespondence(Self.earlier(comparison)), old: sides.old, new: sides.new)
     SurfaceLook(presentation: DiffStyle.side, rows: earlier.left).apply(to: left)
     SurfaceLook(presentation: DiffStyle.side, rows: earlier.right).apply(to: right)
     document.comparisonPurpose = .diff
@@ -112,8 +115,9 @@ final class EditorDiffPerfTests: OrbeTestCase {
       layout: StackLayout(leftWidth: 568))
     left.flush()
     right.flush()
+    let lines = LineCorrespondence(comparison)
     let started = CACurrentMediaTime()
-    let rows = DiffRows.side(hunks, old: sides.old, new: sides.new)
+    let rows = DiffRows.side(lines, old: sides.old, new: sides.new)
     transactMetalTextSurfaces {
       left.setPresentation(DiffStyle.side, rows: rows.left)
       right.setPresentation(DiffStyle.side, rows: rows.right)

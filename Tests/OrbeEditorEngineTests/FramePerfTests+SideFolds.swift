@@ -16,8 +16,8 @@ extension FramePerfTests {
       lines, period: 16, change: { $0 + " // changed" }, added: { ["let added\($0) = \($0)"] })
     let (left, right) = try attachSide(diff)
     let counts = (old: left.document.text.lineCount, new: right.document.text.lineCount)
-    let rows = Self.sideRows(diff.hunks, old: counts.old, new: counts.new)
-    let folds = Self.sideFolds(diff.hunks, old: counts.old, new: counts.new)
+    let rows = Self.sideRows(diff.lines, old: counts.old, new: counts.new)
+    let folds = Self.sideFolds(diff.lines.hunks, old: counts.old, new: counts.new)
     for (opened, rows, folds, band) in [
       (left, rows.left, folds.old, Self.foldBand(labeled: true)),
       (right, rows.right, folds.new, Self.foldBand(labeled: false)),

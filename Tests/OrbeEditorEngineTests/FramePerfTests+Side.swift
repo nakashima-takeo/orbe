@@ -6,8 +6,8 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// 並列の diff の面の計測（`FramePerfTests` と同じ場で、`ORBE_EDITOR_PERF=1` のときだけ走る）の、本文・並び・打鍵の場面。面は
-/// 窓 1400 の並列の片側と同じ大きさで開き、構成は製品の並列の構成（`DiffStyle.side`）と同じ。並びは行差分の区間から、製品の
-/// 並列の並び（`DiffRows.side`）と同じ規則で作る。打鍵は右の面で打ち、関門は `testTypingInDiff` の並列の右と同じ（打鍵→
+/// 窓 1400 の並列の片側と同じ大きさで開き、構成は製品の並列の構成（`DiffStyle.side`）と同じ。並びは行の対応から、製品の
+/// 並列の並び（`DiffRows.side`）と同じ規則で作る。打鍵は右の面で行い、関門は `testTypingInDiff` の並列の右と同じ（打鍵→
 /// present の中央値 12.5ms・p95 17ms、打鍵 1 回の main の仕事 p99 1ms）。壊れると、折り返した行の多い並列の diff の中で
 /// 打った字が遅れて出る。
 extension FramePerfTests {
@@ -21,7 +21,7 @@ extension FramePerfTests {
       lines, period: 20, change: Self.changingMiddle,
       added: { [Self.changingMiddle(lines[($0 * 20 + 8) % lines.count]), ""] })
     let (_, right) = try attachSide(diff)
-    let changed = diff.hunks.filter { $0.oldLines.count == 1 && $0.newLines.count == 1 }
+    let changed = diff.lines.hunks.filter { $0.oldLines.count == 1 && $0.newLines.count == 1 }
     let row = changed[changed.count / 2].newLines.lowerBound
     let text = right.document.text
     _ = gateStrokes(
@@ -55,12 +55,30 @@ extension FramePerfTests {
         }
       }
       let text = right.document.text
-      let row = Self.contextRow(diff.hunks, in: text, from: text.lineCount / 2)
-      let hunks = diff.hunks
+      let lines = diff.lines
+      let row = Self.contextRow(lines.hunks, in: text, from: text.lineCount / 2)
       _ = gateStrokes(
         right, scenario: "typing", label: label, caret: text.lineStart(row) + 4,
-        stroke: lineBreaks(left: left, right: right) { Self.breaking(hunks, row: row, by: $0) })
+        stroke: lineBreaks(left: left, right: right) { Self.breaking(lines, row: row, by: $0) })
     }
+  }
+
+  /// 対と詰め物が交互に並ぶ 1 つの区間（→ `alternatingDiff`）の、真ん中の足した行で Enter を打つ。
+  func testTypingInASideBySideDiffAlternatingPairsAndPads() throws {
+    let diff = Self.alternatingDiff()
+    let (left, right) = try attachSide(diff)
+    let hunk = try XCTUnwrap(diff.lines.hunks.first)
+    let row = hunk.newLines.count / 2 / 3 * 3 + 1
+    _ = gateStrokes(
+      right, scenario: "typing", label: "alternating pairs and pads diff side added line",
+      caret: right.document.text.lineStart(row) + 4,
+      stroke: lineBreaks(left: left, right: right) { count in
+        LineCorrespondence(
+          hunks: [LineHunk(old: hunk.oldLines, new: 0..<hunk.newLines.count + count)],
+          pairs: diff.lines.pairs.map {
+            $0.new > row ? LinePair(old: $0.old, new: $0.new + count) : $0
+          })
+      })
   }
 
   /// 新しいファイル（左は全部が詰め物）の、上限に近い大きさ（2.3MB）の日本語の段落の先頭で Enter を打つ。
@@ -69,23 +87,25 @@ extension FramePerfTests {
     XCTAssertLessThan(text.utf8.count, Self.wrapLimit, "前提: 上限より小さい")
     let lines = TextRope(text).lineCount
     let (left, right) = try attachSide(
-      SideDiff(old: nil, new: text, hunks: [LineHunk(old: 0..<0, new: 0..<lines)]))
+      SideDiff(
+        old: nil, new: text,
+        lines: LineCorrespondence(hunks: [LineHunk(old: 0..<0, new: 0..<lines)])))
     _ = gateStrokes(
       right, scenario: "typing", label: "near-limit new file diff side head", caret: 0,
       stroke: lineBreaks(left: left, right: right, absentOld: true) {
-        [LineHunk(old: 0..<0, new: 0..<lines + $0)]
+        LineCorrespondence(hunks: [LineHunk(old: 0..<0, new: 0..<lines + $0)])
       })
   }
 
   /// Enter の打鍵——右の面で改行し、載せる側と同じように、同じ取引の中で、行の増えた本文の並びを 2 面に置き直す（打鍵は
-  /// 右の面の入力の処理の中で流れる）。`hunks` は、Enter を `n` 回打った後の行差分の区間。並びは、関門にかける 2 つの
-  /// 間隔の打鍵の数だけ、先に作っておく。
+  /// 右の面の入力の処理の中で実行される）。`lines` は、Enter を `n` 回打った後の行の対応。並びは、関門にかける 2 つの間隔の打鍵の
+  /// 数だけ、先に作っておく。
   func lineBreaks(
-    left: Opened, right: Opened, absentOld: Bool = false, hunks: (Int) -> [LineHunk]
+    left: Opened, right: Opened, absentOld: Bool = false, lines: (Int) -> LineCorrespondence
   ) -> @MainActor (MetalTextSurface, Int) -> Void {
     let old = absentOld ? 0 : left.document.text.lineCount
     let new = right.document.text.lineCount
-    let placed = (1...120).map { Self.sideRows(hunks($0), old: old, new: new + $0) }
+    let placed = (1...120).map { Self.sideRows(lines($0), old: old, new: new + $0) }
     var typed = 0
     return { surface, _ in
       surface.editor.perform(.insert("\n"))
@@ -95,9 +115,11 @@ extension FramePerfTests {
     }
   }
 
-  /// 行差分の区間 `hunks` の本文の、文脈の行 `row`（新しい側）の途中で Enter を `count` 回打った後の区間——打った行は、
-  /// 古い側の 1 行が新しい側の `count + 1` 行になった区間になり、それより下の区間は、新しい側が `count` 行ずれる。
-  static func breaking(_ hunks: [LineHunk], row: Int, by count: Int) -> [LineHunk] {
+  /// 行の対応 `lines` の本文の、文脈の行 `row`（新しい側）の途中で Enter を `count` 回打った後の対応——打った行は、古い側の
+  /// 1 行が新しい側の `count + 1` 行になった区間になり、古い側の行は、打った所より後ろの字が残る最後の行と対になる。それより下の
+  /// 区間と対は、新しい側が `count` 行ずれる。
+  static func breaking(_ lines: LineCorrespondence, row: Int, by count: Int) -> LineCorrespondence {
+    let hunks = lines.hunks
     let above = hunks.filter { $0.newLines.upperBound <= row }
     let old = row - above.reduce(0) { $0 + $1.newLines.count - $1.oldLines.count }
     let below = hunks.dropFirst(above.count).map { hunk in
@@ -105,16 +127,19 @@ extension FramePerfTests {
         old: hunk.oldLines,
         new: (hunk.newLines.lowerBound + count)..<(hunk.newLines.upperBound + count))
     }
-    return above + [LineHunk(old: old..<old + 1, new: row..<row + 1 + count)] + below
+    return LineCorrespondence(
+      hunks: above + [LineHunk(old: old..<old + 1, new: row..<row + 1 + count)] + below,
+      pairs: lines.pairs.filter { $0.new < row } + [LinePair(old: old, new: row + count)]
+        + lines.pairs.filter { $0.new > row }.map { LinePair(old: $0.old, new: $0.new + count) })
   }
 
   // MARK: - 並列の diff の本文と並び
 
-  /// 並列の diff 1 つ——古い側・新しい側の本文（nil はその版に無い側）と、その行差分の区間。
+  /// 並列の diff 1 つ——古い側・新しい側の本文（nil はその版に無い側）と、その行の対応。
   struct SideDiff {
     var old: String?
     var new: String?
-    var hunks: [LineHunk]
+    var lines: LineCorrespondence
   }
 
   /// 並列の片側の構成（→ `diffPresentation(columns: 1)`）。`absent` はその版に無い側（番号を描かない）。
@@ -124,16 +149,20 @@ extension FramePerfTests {
     return presentation
   }
 
-  /// 行差分の区間 `hunks` の、古い側 `old` 行・新しい側 `new` 行（その版に無い側は 0 行）の並列の並び——区間の左に型
-  /// 「削除」、右に型「追加」を置き、削除と追加の数の差だけ、短い側の区間の後ろに詰め物を置く。
-  static func sideRows(_ hunks: [LineHunk], old: Int, new: Int) -> (
+  /// 行の対応 `lines` の、古い側 `old` 行・新しい側 `new` 行（その版に無い側は 0 行）の並列の並び——区間の左に型「削除」、右に
+  /// 型「追加」を置き、まとまり（→ `LineCorrespondence.Block`）ごとに、行の少ない側のまとまりの後ろに、足りない数の詰め物を置く。
+  static func sideRows(_ lines: LineCorrespondence, old: Int, new: Int) -> (
     left: SurfaceRows, right: SurfaceRows
   ) {
     var left = SideRowsBuilder(limit: old, style: 1)
     var right = SideRowsBuilder(limit: new, style: 0)
-    for hunk in hunks {
-      left.add(hunk.oldLines, pads: hunk.newLines.count - hunk.oldLines.count)
-      right.add(hunk.newLines, pads: hunk.oldLines.count - hunk.newLines.count)
+    for blocks in lines.changes {
+      for block in blocks.map(\.lines) {
+        left.add(block.oldLines, pads: block.newLines.count - block.oldLines.count)
+        right.add(block.newLines, pads: block.oldLines.count - block.newLines.count)
+      }
+      left.end(at: blocks.hunk.oldLines.upperBound)
+      right.end(at: blocks.hunk.newLines.upperBound)
     }
     return (left.rows, right.rows)
   }
@@ -146,7 +175,7 @@ extension FramePerfTests {
     let left = try open(diff.old ?? "", size: size, placed: false)
     let right = try open(diff.new ?? "", size: size, placed: false)
     let rows = Self.sideRows(
-      diff.hunks, old: diff.old == nil ? 0 : left.document.text.lineCount,
+      diff.lines, old: diff.old == nil ? 0 : left.document.text.lineCount,
       new: diff.new == nil ? 0 : right.document.text.lineCount)
     left.surface.setPresentation(Self.sidePresentation(absent: diff.old == nil), rows: rows.left)
     right.surface.setPresentation(Self.sidePresentation(absent: diff.new == nil), rows: rows.right)
@@ -197,6 +226,7 @@ extension FramePerfTests {
     var old: [String] = []
     var new: [String] = []
     var hunks: [LineHunk] = []
+    var pairs: [LinePair] = []
     var total = 0
     for (k, start) in stride(from: 0, through: lines.count - period, by: period).enumerated() {
       let unit = Array(lines[start..<start + period])
@@ -212,12 +242,29 @@ extension FramePerfTests {
         LineHunk(old: o + 2..<o + 4, new: n + 2..<n + 2),
         LineHunk(old: o + 6..<o + 6, new: n + 4..<n + 4 + more.count),
       ]
+      pairs.append(LinePair(old: o, new: n))
       old += unit
       new += next
     }
     return SideDiff(
       old: old.joined(separator: "\n") + "\n", new: new.joined(separator: "\n") + "\n",
-      hunks: hunks)
+      lines: LineCorrespondence(hunks: hunks, pairs: pairs))
+  }
+
+  /// 全部の行が 1 つの変更区間に入り、対と詰め物が 1 段ずつ交互に並ぶ diff——古い側の 3 行ごとに、1・2 行目を書き換え（対に
+  /// なる）、その間に 1 行を足し、3 行目を消す。変わった行の数と字の数は、対を求める上限のすぐ手前。
+  static func alternatingDiff() -> SideDiff {
+    let old = asciiLines(count: 4_800, length: 45)
+    var new: [String] = []
+    var pairs: [LinePair] = []
+    for start in stride(from: 0, to: old.count, by: 3) {
+      pairs += [LinePair(old: start, new: start), LinePair(old: start + 1, new: start + 2)]
+      new += [old[start] + " // changed", "let added\(start) = 0", old[start + 1] + " // changed"]
+    }
+    return SideDiff(
+      old: old.joined(separator: "\n"), new: new.joined(separator: "\n"),
+      lines: LineCorrespondence(
+        hunks: [LineHunk(old: 0..<old.count, new: 0..<new.count)], pairs: pairs))
   }
 
   /// 行 `line` の真ん中に語を足した行。
@@ -259,7 +306,7 @@ extension FramePerfTests {
   }
 }
 
-/// 並列の片側の並びを、区間の順に組む。
+/// 並列の片側の並びを、変更区間の中のまとまりの順に組む。
 private struct SideRowsBuilder {
   let limit: Int
   let style: Int
@@ -273,7 +320,7 @@ private struct SideRowsBuilder {
 
   var rows: SurfaceRows { SurfaceRows(insertions: insertions, spans: spans) }
 
-  /// 区間の片側 `lines` に型を付け、`pads` が正なら、その数の詰め物を区間の後ろに置く。
+  /// まとまりの片側 `lines` に型を付け、`pads` が正なら、その数の詰め物をまとまりの後ろに置く。
   mutating func add(_ lines: Range<Int>, pads: Int) {
     if !lines.isEmpty { span(lines.lowerBound, style: style) }
     if pads > 0 {
@@ -282,17 +329,16 @@ private struct SideRowsBuilder {
           line: lines.upperBound,
           content: .lines(Array(repeating: InsertedLine(style: 2), count: pads))))
     }
-    span(lines.upperBound, style: nil)
   }
 
-  /// 区間の始まりを置く（同じ行に重ねれば後の方を残し、面の行の外は置かない）。
+  /// 変更区間を、片側の行 `line` の手前で終える。
+  mutating func end(at line: Int) { span(line, style: nil) }
+
+  /// 型の区間の始まりを置く（前の区間と同じ型なら足さず、同じ行に重ねれば後の方を残し、面の行の外は置かない）。
   private mutating func span(_ line: Int, style: Int?) {
     guard line < limit else { return }
-    let span = LineSpan(line: line, style: style)
-    if spans.last?.line == line {
-      spans[spans.count - 1] = span
-    } else {
-      spans.append(span)
-    }
+    if spans.last?.line == line { spans.removeLast() }
+    if let last = spans.last, last.style == style { return }
+    spans.append(LineSpan(line: line, style: style))
   }
 }
