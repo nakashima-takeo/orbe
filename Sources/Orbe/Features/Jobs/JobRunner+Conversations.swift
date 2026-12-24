@@ -209,20 +209,15 @@ extension JobRunner {
     if isWaitingInput {
       if let since = running.countingSince { running.timeLeft? -= clock.now() - since }
       running.wait = ConversationWait(conversation: running.id, since: clock.now())
-    } else {
-      endWait(running)
+    } else if let wait = running.wait {
+      running.wait = nil
+      onWaitEnded?(wait)
     }
-    startDeadline(running)
+    if running.end == nil { startDeadline(running) }
     let address = running.address
     advance { runs in
       runs.update(address.run) { $0.setWaitingInput(isWaitingInput, address.step) }
     }
-  }
-
-  private func endWait(_ running: RunningConversation) {
-    guard let wait = running.wait else { return }
-    running.wait = nil
-    onWaitEnded?(wait)
   }
 
   /// 確認待ちの間は確認待ちの上限を、それ以外では時間の上限の残りを数える。
@@ -277,7 +272,8 @@ extension JobRunner {
     }
     running.end = end
     running.cancelDeadline?()
-    endWait(running)
+    // 会話が止まり切るまでの間に、答えを待っている実行として見せない。
+    setWaitingInput(false, running)
     Task {
       if isUsingConversation { await harness.stop(running.id) }
       conversations.removeAll { $0 === running }
