@@ -97,39 +97,19 @@ extension JobDatabase {
 extension JobDatabase {
   func recordCheck(_ event: WatchCheckEvent) throws {
     switch event {
-    case .launched(let trigger, let check, let group):
+    case .launched(let check, let group):
       try db.run(
-        """
-        UPDATE triggers SET check_id = ?4, check_group = ?5
-        WHERE job_number = \(Self.jobNumber) AND id = ?3
-        """,
-        Self.values(trigger.job) + [
-          .text(trigger.trigger), .uuid(check), .integer(Int64(group)),
-        ])
-    case .ended(let trigger, let check):
-      try db.run(
-        """
-        UPDATE triggers SET check_id = NULL, check_group = NULL
-        WHERE job_number = \(Self.jobNumber) AND id = ?3 AND check_id = ?4
-        """, Self.values(trigger.job) + [.text(trigger.trigger), .uuid(check)])
+        "INSERT INTO open_checks (id, process_group) VALUES (?1, ?2)",
+        [.uuid(check), .integer(Int64(group))])
+    case .ended(let check):
+      try db.run("DELETE FROM open_checks WHERE id = ?1", [.uuid(check)])
     }
   }
 
-  /// 終わりの記録が無い監視コマンドのプロセス。
+  /// 終わりの記録が無い、監視コマンドの確認。
   func openChecks() throws -> [OpenWatchCheck] {
-    try db.select(
-      """
-      SELECT jobs.workspace_id, jobs.id, triggers.id, check_id, check_group
-      FROM triggers JOIN jobs ON jobs.number = triggers.job_number
-      WHERE check_id IS NOT NULL
-      """, []
-    ) { row in
-      OpenWatchCheck(
-        trigger: TriggerAddress(
-          job: JobKey(workspace: try row.requiredUUID(at: 0), id: try row.requiredText(at: 1)),
-          trigger: try row.requiredText(at: 2)),
-        id: try row.requiredUUID(at: 3),
-        processGroup: pid_t(row.int(at: 4)))
+    try db.select("SELECT id, process_group FROM open_checks", []) { row in
+      OpenWatchCheck(id: try row.requiredUUID(at: 0), processGroup: pid_t(row.int(at: 1)))
     }
   }
 }

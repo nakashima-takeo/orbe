@@ -27,6 +27,51 @@ extension JobRunnerTests {
     try leaveAProcess("crash", endsAfterCrash: true) { _ in clock.advance(by: 1) }
   }
 
+  /// 監視コマンドの記録がきっかけと一緒に消えると、止め始めてから強制終了したときに、残ったプロセスを見つけられない。
+  func testAWatchCommandLeftAfterItsTriggerIsGoneIsStoppedAtTheNextStart() throws {
+    let steps = [Self.shell("a", "true")]
+    let changes: [(String, (JobKey) throws -> Void)] = [
+      ("deleted", { [self] in XCTAssertTrue(try runner.delete($0)) }),
+      ("untriggered", { [self] in try register($0.id, steps: steps, in: $0.workspace) }),
+      (
+        "retyped",
+        { [self] in
+          try register(
+            $0.id, ["triggers": [Self.event(["id": "w"])]], steps: steps, in: $0.workspace)
+        }
+      ),
+      (
+        "removed",
+        { [self] in
+          folders[$0.workspace] = nil
+          runner.removeWorkspace($0.workspace)
+        }
+      ),
+    ]
+    for (name, change) in changes {
+      openRunner(isTimed: true)
+      let job = JobKey(workspace: UUID(), id: "job")
+      folders[job.workspace] = path("")
+      let script = "\(stubbornSleep(pidIn: name)); wait"
+      try register(
+        job.id, ["triggers": [watch(["shell": script])]], steps: steps, in: job.workspace)
+      for file in [name, name + ".ready"] { awaitFile(file) }
+      let leader = try XCTUnwrap(runner.store.openChecks().first?.processGroup)
+      let left = try pid(in: name)
+      defer { kill(left, SIGKILL) }
+
+      try change(job)
+
+      pumpMain(until: { reapIfExited(leader) }, "\(name): シェルが終わらない")
+      try crash()
+      XCTAssertEqual(kill(left, 0), 0, "\(name): 前提: 子が残っている")
+      reopenStoppingLeftovers()
+      assertGone(left)
+      XCTAssertEqual(try runner.store.openChecks(), [], name)
+      runner.close()
+    }
+  }
+
   /// `leaveAProcess` のシェルが自分で終わるようにする。
   private func endShell(_ name: String) {
     FileManager.default.createFile(atPath: path(name + ".go"), contents: nil)

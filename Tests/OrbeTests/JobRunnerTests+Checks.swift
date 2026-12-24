@@ -195,8 +195,7 @@ extension JobRunnerTests {
     openRunner { now }
     try register("job", steps: [Self.shell("a", "true")])
     try execute(
-      "CREATE TRIGGER full BEFORE UPDATE OF check_group ON triggers"
-        + " WHEN NEW.check_group IS NOT NULL BEGIN SELECT RAISE(ABORT, 'full'); END")
+      "CREATE TRIGGER full BEFORE INSERT ON open_checks BEGIN SELECT RAISE(ABORT, 'full'); END")
     try register(
       "job", ["triggers": [watch(["shell": "touch '\(path("ran"))'"])]],
       steps: [Self.shell("a", "true")])

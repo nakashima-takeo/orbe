@@ -64,7 +64,7 @@ extension JobRunner {
     let restored: [JobRun]
     do {
       try store.endUnreadableRuns(now: now(), notes: notes)
-      let ended = checks.map { WatchCheckEvent.ended($0.trigger, check: $0.id) }
+      let ended = checks.map { WatchCheckEvent.ended($0.id) }
       try store.save(JobStateChanges(checks: ended), now: now())
       restored = try store.activeRuns().map { try $0.run.get() }
     } catch { return giveUp("the job database is unavailable: \(error)") }

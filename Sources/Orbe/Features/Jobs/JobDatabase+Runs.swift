@@ -203,8 +203,7 @@ extension JobDatabase {
   func folderIDs() throws -> Set<UUID> {
     Set(
       try db.select(
-        "SELECT id FROM runs UNION ALL SELECT check_id FROM triggers WHERE check_id IS NOT NULL",
-        []
+        "SELECT id FROM runs UNION ALL SELECT id FROM open_checks", []
       ) { try $0.requiredUUID(at: 0) })
   }
 

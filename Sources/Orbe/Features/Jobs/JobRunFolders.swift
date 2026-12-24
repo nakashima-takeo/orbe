@@ -1,6 +1,7 @@
 import Foundation
 
-/// 実行ごとのフォルダ（`runs/<実行の ID>`）。成果物（`artifacts`）と、ステップの JSON の結果と、動いているプロセスグループの記録を置く。
+/// 実行と、監視コマンドの 1 回の確認ごとのフォルダ（`runs/<ID>`）。
+/// 成果物（`artifacts`）と、JSON の結果と、動いているプロセスグループの記録を置く。
 struct JobRunFolders: Sendable {
   let base: URL
 
@@ -14,7 +15,7 @@ struct JobRunFolders: Sendable {
   }
 
   /// 番号が `group` のプロセスグループの記録。Orbe が先に終わって残った記録は、次の起動で、グループが空だと確かめたら消す。
-  /// 確かめられなかった記録は、実行のフォルダごと消す。
+  /// 確かめられなかった記録は、`run` のフォルダごと消す。
   func groupRecord(_ group: pid_t, of run: UUID) -> ProcessGroupRecord {
     ProcessGroupRecord(file: folder(of: run).appendingPathComponent("group-\(group)"))
   }

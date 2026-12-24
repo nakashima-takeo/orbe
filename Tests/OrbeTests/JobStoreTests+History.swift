@@ -154,13 +154,17 @@ extension JobStoreTests {
     XCTAssertEqual(try stored([active], in: store), [])
   }
 
-  /// 消し残した成果物は次の起動で消え、残っている実行の成果物は消えない。
-  func testOnlyArtifactsWithoutARunAreDeletedOnOpening() throws {
+  /// 消し残したフォルダは次の起動で消える。残っている実行と、終わりの記録が無い監視コマンドの確認のフォルダは消えない。
+  /// 確認のフォルダには、残ったプロセスを止めるときに使う記録がある。
+  func testOnlyFoldersNoLongerInUseAreDeletedOnOpening() throws {
     let store = openStore()
     let job = try Self.define("job")
     try register(job, in: store)
     let kept = try createArtifacts(
       of: saveEndedRun(of: job, in: store, at: Self.base), in: store)
+    let check = UUID()
+    let checked = try createArtifacts(of: check, in: store)
+    try store.save(JobStateChanges(checks: [.launched(check, group: 1)]), now: Self.base)
     let leftover = try createArtifacts(of: UUID(), in: store)
     store.close()
 
@@ -169,6 +173,10 @@ extension JobStoreTests {
 
     pumpMain(until: { !FileManager.default.fileExists(atPath: leftover.path) }, "消し残しが残っている")
     XCTAssertTrue(FileManager.default.fileExists(atPath: kept.path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: checked.path))
+
+    try reopened.save(JobStateChanges(checks: [.ended(check)]), now: Self.base)
+    pumpMain(until: { !FileManager.default.fileExists(atPath: checked.path) }, "確認のフォルダが残っている")
   }
 
   // MARK: - やり直しとログ

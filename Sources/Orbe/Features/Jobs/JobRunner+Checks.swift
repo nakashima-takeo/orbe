@@ -125,8 +125,8 @@ extension JobRunner {
   /// 起動したプロセスグループの番号を保存してから動かす。
   private func resume(_ check: RunningCheck, _ process: BackgroundProcess, _ group: pid_t) {
     guard phase == .ready, !check.isStopped else { return process.stop() }
-    let launched = WatchCheckEvent.launched(check.trigger.address, check: check.id, group: group)
-    do { try record(JobStateChanges(checks: [launched]), then: process.resume) } catch {
+    let launched = JobStateChanges(checks: [.launched(check.id, group: group)])
+    do { try record(launched, then: process.resume) } catch {
       retry(check, after: error)
       stop(check)
     }
@@ -138,7 +138,7 @@ extension JobRunner {
     defer { notifyIfIdle() }
     guard phase == .ready else { return }
     var next = runs
-    var changes = JobStateChanges(checks: [.ended(address, check: check.id)])
+    var changes = JobStateChanges(checks: [.ended(check.id)])
     do {
       if check.isStopped {
         // 結果を使わないので、実行の間の変化は、まだ確かめていない。

@@ -114,20 +114,19 @@ enum StepAttemptEvent: Equatable, Sendable {
   case ended(StepAddress, StepAttemptEnd)
 }
 
-/// 監視コマンドを動かしたプロセスの記録。
+/// 監視コマンドを動かしたプロセスの記録。値は、その回の確認の ID。
 enum WatchCheckEvent: Equatable, Sendable {
-  /// プロセスグループを起動した。監視コマンドを動かす前に保存する。`check` は、その回の確認の ID。
-  case launched(TriggerAddress, check: UUID, group: pid_t)
-  case ended(TriggerAddress, check: UUID)
+  /// プロセスグループを起動した。監視コマンドを動かす前に保存する。
+  case launched(UUID, group: pid_t)
+  case ended(UUID)
 
   var endedCheck: UUID? {
-    if case .ended(_, let check) = self { check } else { nil }
+    if case .ended(let check) = self { check } else { nil }
   }
 }
 
-/// 終わりの記録が無い、監視コマンドのプロセス。
+/// 終わりの記録が無い、監視コマンドの確認。
 struct OpenWatchCheck: Equatable {
-  let trigger: TriggerAddress
   let id: UUID
   let processGroup: pid_t
 }
