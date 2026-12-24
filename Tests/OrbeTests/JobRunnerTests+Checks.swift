@@ -178,6 +178,41 @@ extension JobRunnerTests {
     XCTAssertNotNil(last?.reason)
   }
 
+  /// 監視コマンドの出力はどこにも残らないので、理由に無いと、打ち間違いの原因を追えない。
+  func testTheReasonOfAFailedCheckShowsTheLastLineOfItsErrorOutput() throws {
+    let long = String(repeating: "x", count: 300)
+    let cases = [
+      (#"printf 'first\n\033no such\ttool\n \n' >&2; exit 127"#, "127; stderr: no such tool"),
+      ("echo \(long) >&2; exit 2", "2; stderr: \(long.prefix(200))"),
+      ("exit 3", "3"),
+    ]
+    openRunner()
+    for (index, (command, reason)) in cases.enumerated() {
+      let job = "job\(index)"
+      try register(
+        job, ["triggers": [watch(["shell": command])]], steps: [Self.shell("a", "true")])
+      let trigger = TriggerAddress(job: JobStoreTests.key(job), trigger: "w")
+      pumpMain(
+        until: { runner.eventTriggers[trigger]?.state.lastCheck != nil }, "監視コマンドの結果が出ない")
+      XCTAssertEqual(
+        runner.eventTriggers[trigger]?.state.lastCheck?.reason, "exited with \(reason)")
+    }
+  }
+
+  /// 続いた失敗は 1 回だけ知らせる。標準エラーの時刻などが毎回変わっても、別の問題とみなさない。
+  func testALastingFailureIsReportedOnceEvenIfItsErrorOutputChanges() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    try register(
+      "job", ["triggers": [watch(["shell": "uuidgen >&2; exit 1"])]],
+      steps: [Self.shell("a", "true")])
+    for _ in 0..<4 {
+      check()
+      now += 60
+    }
+    XCTAssertEqual(runner.eventTriggers[Self.watched]?.reported, [.check: "exited with 1"])
+  }
+
   // MARK: - 保存とプロセス
 
   /// 結果を保存できなければ、起動もしない。保存できるようになってから、同じ変化で 1 回だけ起動する。

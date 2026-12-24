@@ -30,12 +30,19 @@ private struct CheckEnd: Sendable {
   var exitCode: Int?
   /// 失敗した理由。
   var failure: String?
+  /// 失敗したときの、標準エラーの最後の行。出力は保存しないので、理由に添えて原因を追えるようにする。
+  var errorLine: String?
   /// 何度動かしても同じ失敗になる。
   var isPersistent = false
   /// 標準出力のハッシュ値。
   var outputDigest: String?
   /// 起動する実行へ渡す付帯情報。
   var payload: JSONValue?
+
+  /// 記録と知らせに出す理由。
+  var reason: String? {
+    failure.map { failure in errorLine.map { "\(failure); stderr: \($0)" } ?? failure }
+  }
 }
 
 /// 監視コマンド。起動・記録・後始末の手順は、`command` のステップと同じ。
@@ -174,7 +181,7 @@ extension JobRunner {
     let time = currentTime()
     var state = trigger.state
     let result = WatchCheck(
-      at: time, succeeded: end.failure == nil, exitCode: end.exitCode, reason: end.failure,
+      at: time, succeeded: end.failure == nil, exitCode: end.exitCode, reason: end.reason,
       outputDigest: end.outputDigest)
     let isMet = state.record(result, on: condition)
     changes.triggers[trigger.address] = state
@@ -182,7 +189,10 @@ extension JobRunner {
       let isLasting =
         condition == .outputChanged
         && state.lastCheck.map { $0.failures >= Self.failuresToReport } == true
-      if end.isPersistent || isLasting { report(.check, failure, of: trigger.address) }
+      if end.isPersistent || isLasting {
+        // 標準エラーには時刻などの毎回変わる値が入るので、失敗した理由だけで、同じ問題かを見分ける。
+        report(.check, end.reason ?? failure, cause: failure, of: trigger.address)
+      }
     } else {
       clearReport(.check, of: trigger.address)
     }
@@ -222,6 +232,7 @@ extension JobCommand {
     guard end.succeeded, let output = end.output, let exitCode = end.exitCode else {
       return CheckEnd(
         exitCode: end.exitCode, failure: end.reason ?? "failed",
+        errorLine: end.errorOutput.flatMap { Self.lastLine(of: $0.text) },
         isPersistent: outcome.ending == .limited(.elapsed))
     }
     guard !output.isTruncated else {
@@ -237,5 +248,15 @@ extension JobCommand {
     }
     let digest = SHA256.hash(data: outcome.stdout.data).map { String(format: "%02x", $0) }
     return CheckEnd(exitCode: exitCode, outputDigest: digest.joined(), payload: payload)
+  }
+
+  /// 空でない最後の行の、先頭から 200 文字まで。制御文字は空白にする。
+  private static func lastLine(of text: String) -> String? {
+    for line in text.split(whereSeparator: \.isNewline).reversed() {
+      let shown = line.components(separatedBy: .controlCharacters).joined(separator: " ")
+        .trimmingCharacters(in: .whitespaces)
+      if !shown.isEmpty { return String(shown.prefix(200)) }
+    }
+    return nil
   }
 }
