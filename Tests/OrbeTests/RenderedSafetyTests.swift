@@ -232,6 +232,26 @@ final class RenderedSafetyTests: OrbeTestCase {
     document.querySelector("body > a").click();
     """
 
+  /// SVG は画像として描くので、中の画像を読み込まない。ページの守りは `https` の画像を通すので、これを止めているのは描き方だけ。
+  ///
+  /// 接続が無いことは、後から置いた画像の接続が 2 回届いた時点で確かめる。SVG の描き方を変えたら、画像ではなくページに直接置いて描くと
+  /// 接続がこの時点までに届くことを、確かめ直す。
+  func testAnSvgLoadsNothingItRefersTo() throws {
+    let server = try ConnectionCounter()
+    let svg = """
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">
+      <image href="https://127.0.0.1:\(server.port)/a.png" width="20" height="20"/></svg>
+      """
+    let hosted = try hostRendered()
+    try hosted.show(try caseFile("a.svg", svg))
+    for _ in 1...2 { try awaitNewImage(in: hosted) }
+    XCTAssertEqual(server.connections, 0)
+
+    try hosted.view.run(
+      "document.body.append(document.createRange().createContextualFragment(svg))", ["svg": svg])
+    pumpMain(until: { server.connections > 0 }, "対照の確認: ページに直接置いた SVG の画像の接続が届く")
+  }
+
   /// 新しい画像を置き、その接続が届くまで待つ。前の接続の再試行を数えないよう、待ち受けるポートを毎回替える。
   private func awaitNewImage(in hosted: HostedRendered) throws {
     let server = try ConnectionCounter()

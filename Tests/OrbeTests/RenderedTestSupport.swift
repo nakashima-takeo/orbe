@@ -33,7 +33,7 @@ struct HostedRendered {
 
   /// 今の文書の見せ方を、上のバーのボタンと同じ経路で替え、見えるまで待つ。
   func setForm(_ form: DocumentForm, file: StaticString = #filePath, line: UInt = #line) {
-    pane.shell.setForm(form)
+    pane.shell.performFileAction(.show(form))
     pane.layoutSubtreeIfNeeded()
     if form == .rendered { waitShown(file: file, line: line) }
   }
@@ -89,7 +89,20 @@ extension RenderedView {
   ) throws {
     XCTAssertTrue(
       try waitUntil(10) { try run(script) as? Bool == true },
-      "10 秒以内に成立しない: \(message)", file: file, line: line)
+      "10 秒以内に成立しない: \(message)（\(contents)）", file: file, line: line)
+  }
+
+  /// 面に出ている字と、画像の元の大きさ・置かれた大きさ。
+  private var contents: String {
+    let found = try? run(
+      """
+      const images = [...document.images].map((image) => {
+        const { width, height } = image.getBoundingClientRect();
+        return `画像 ${image.naturalWidth}×${image.naturalHeight}、置かれた大きさ ${width}×${height}`;
+      });
+      return [`字「${document.body.innerText.slice(0, 200)}」`, ...images].join("、");
+      """)
+    return found as? String ?? "面の中身を読めない"
   }
 
   /// 字 `word` の段落が見えるまで待つ（閉じた折りたたみの中の段落は見えていない）。
@@ -159,17 +172,22 @@ extension MetalTextSurface {
 @MainActor
 extension OrbeTestCase {
   /// 同梱する本物の殻のページ（`app/rendered-view/`）を持つ整形表示の面。初めて文書を見せるまで WebKit は動かない。
-  func makeRenderedView() throws -> RenderedView {
+  /// `make` は、同梱物の根から面を作る。
+  func makeRenderedView(
+    _ make: @MainActor (URL) -> RenderedView? = { RenderedView(root: $0) }
+  ) throws -> RenderedView {
     let root = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    return try XCTUnwrap(
-      RenderedView(root: root.appendingPathComponent("app", isDirectory: true)))
+    return try XCTUnwrap(make(root.appendingPathComponent("app", isDirectory: true)))
   }
 
-  /// 根 `root`（省けばこのテストの隔離ディレクトリ）の連を、整形表示の面を持たせて窓に載せる。
-  func hostRendered(root: String? = nil) throws -> HostedRendered {
+  /// 根 `root`（省けばこのテストの隔離ディレクトリ）の連を、整形表示の面を持たせて窓に載せる。`makeView` は、同梱物の根から
+  /// 面を作る。
+  func hostRendered(
+    root: String? = nil, makeView: @MainActor (URL) -> RenderedView? = { RenderedView(root: $0) }
+  ) throws -> HostedRendered {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
-    let view = try makeRenderedView()
+    let view = try makeRenderedView(makeView)
     let tab = WorkspaceTab.alone(
       cwd: root ?? TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil, language: { .ja }, rendered: view))

@@ -54,6 +54,14 @@ final class RenderedStage {
     window.contentView = nil
   }
 
+  /// 名前 `name`・本文 `text` のファイルを作って開く。
+  @discardableResult
+  func open(_ name: String, _ text: String) throws -> EditorDocument {
+    let file = directory.appendingPathComponent(name)
+    try text.write(to: file, atomically: true, encoding: .utf8)
+    return try group.editor.open(file, as: .pinned)
+  }
+
   /// 整形表示の中身が見えるまで（コード表示なら面が描き終えるまで）待つ。
   func settle() {
     pane.layoutSubtreeIfNeeded()

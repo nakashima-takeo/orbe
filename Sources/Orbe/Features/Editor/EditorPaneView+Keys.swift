@@ -106,16 +106,17 @@ extension EditorPaneView {
   /// 面の無い本体で通常の打鍵を飲む（面があれば打鍵はテキスト面に届き、ここへは来ない）。
   override func keyDown(with event: NSEvent) {}
 
-  /// ⌘S。本体で編集している文書を保存する。ディスクが変わっていて失敗したら「上書き／キャンセル」を sheet で出し、上書きで
+  /// ⌘S。本体で編集している文書を保存し、保存できたら、その文書を渡して `next` を呼ぶ。ディスクが変わっていて失敗したら「上書き／キャンセル」を sheet で出し、上書きで
   /// force 保存する。force 保存するのは同意した文書——sheet の間もセッションは動く（エージェントの `open_file` が本体を
   /// 差し替える）ので、応答時点の本体ではなく出した時点の文書を束ね、まだ居ることを確かめてから書く
   /// （`requestClose` と同型）。それ以外の失敗は beep（`open` と同じ理由でエラー面は持たない）。
-  private func saveEdited() {
-    guard let group else { return }
+  func saveEdited(then next: @escaping (EditorDocument) -> Void = { _ in }) {
+    guard let group, let target = group.editor.editedDocument else { return }
     do {
       try group.editor.saveEdited()
+      next(target)
     } catch EditorDocumentError.diskChanged {
-      guard let window, let target = group.editor.editedDocument else { return }
+      guard let window else { return }
       let alert = UnsavedGate.overwriteAlert(language: localization.language)
       alert.beginSheetModal(for: window) { [weak self, weak target] response in
         guard let self, let group = self.group, let target,
@@ -124,6 +125,7 @@ extension EditorPaneView {
         else { return }
         do {
           try target.save(force: true)
+          next(target)
         } catch {
           NSSound.beep()
           NSLog("%@", "[editor] forced save failed: \(error)")
