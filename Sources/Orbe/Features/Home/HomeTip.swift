@@ -67,7 +67,8 @@ enum HomeTip: CaseIterable {
 }
 
 /// tips の順番。Home の固定のタブは送るたびに替わるので、画面ごとではなくアプリで 1 つ持つ。
-/// 20 回を 1 組とし、組の中の無作為な 1 回だけレアを出す。操作の tips もレアも、一巡するまで同じものを出さず、巡の境目でも同じものを続けて出さない。
+/// 20 回を 1 組とし、組の中の無作為な 1 回だけレアを出す。操作の tip もレアの tip も、それぞれ一巡するまで同じ tip を 2 度出さない。
+/// 組や巡が替わるときも、直前と同じ tip は出さない。
 final class HomeTipRotation {
   static let groupSize = 20
 
@@ -75,17 +76,11 @@ final class HomeTipRotation {
   private var rares = Deck(all: HomeTip.allCases.filter(\.isRare))
   private var position = 0
   private var rarePosition = 0
-  private var generator: any RandomNumberGenerator
-
-  init(generator: any RandomNumberGenerator = SystemRandomNumberGenerator()) {
-    self.generator = generator
-  }
 
   func next() -> HomeTip {
-    if position == 0 { rarePosition = Int.random(in: 0..<Self.groupSize, using: &generator) }
+    if position == 0 { rarePosition = Int.random(in: 0..<Self.groupSize) }
     defer { position = (position + 1) % Self.groupSize }
-    return position == rarePosition
-      ? rares.draw(using: &generator) : operations.draw(using: &generator)
+    return position == rarePosition ? rares.draw() : operations.draw()
   }
 
   /// 一巡するまで重ならない無作為な順。
@@ -96,9 +91,9 @@ final class HomeTipRotation {
 
     init(all: [HomeTip]) { self.all = all }
 
-    mutating func draw(using generator: inout some RandomNumberGenerator) -> HomeTip {
+    mutating func draw() -> HomeTip {
       if rest.isEmpty {
-        rest = all.shuffled(using: &generator)
+        rest = all.shuffled()
         if rest.last == last { rest.swapAt(0, rest.count - 1) }
       }
       let tip = rest.removeLast()
