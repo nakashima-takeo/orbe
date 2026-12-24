@@ -16,6 +16,10 @@ struct HarnessDelivery: Codable, Equatable, Sendable {
   let summary: String
   let shown: String
   let text: String
+  /// 本文の先頭の `/` を、CLI のコマンドとして解釈させない。
+  var escapesCommands = false
+
+  private enum CodingKeys: String, CodingKey { case kind, summary, shown, text }
 }
 
 /// `delivered` エントリに記録する配信要約（プロンプト本文 `text` は除外する）。

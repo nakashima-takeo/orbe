@@ -291,6 +291,17 @@ extension HarnessTranscriptTests {
     XCTAssertTrue(nonce.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) })
   }
 
+  /// ジョブの指示文は、`/` で始まっても CLI のコマンドにしない。利用者がタブで打つコマンドは、そのまま CLI へ届く。
+  func testOnlyJobPromptsKeepCommandsFromTheCLI() {
+    XCTAssertEqual(
+      HarnessMessages.formatTurnPrompt([HarnessMessages.jobPrompt(" \n/compact")]) { "0123" },
+      "<<<ORBE_DELIVERY kind=\"human\" boundary=\"0123\">>>\n \n/compact\n"
+        + "<<<END_ORBE_DELIVERY boundary=\"0123\">>>")
+    XCTAssertEqual(HarnessMessages.formatTurnPrompt([HarnessMessages.jobPrompt("a /b")]), "a /b")
+    XCTAssertEqual(
+      HarnessMessages.formatTurnPrompt([HarnessMessages.humanMessage("/compact")]), "/compact")
+  }
+
   /// `/<スキル>`・`Skill` ツール・`Agent(skill:)` の 3 経路が共通書式（`スキルのディレクトリ` と
   /// 相対パス解決案内・前後 Unicode 空白トリム・空ブロック省略・`## 引数` / `## 依頼内容`）を共有し、
   /// `[Orbe]` 接頭辞を付けず単独素通し（境界タグ接頭辞含有時のみノンス囲み）を守る。
