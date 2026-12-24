@@ -26,18 +26,21 @@ enum JobConversationProgress: Equatable {
     } else if state.isWorkingState {
       self = .working
     } else {
-      self = Self.result(root.transcript.committed.dropFirst(start))
+      self = Self.result(
+        root.transcript.committed.dropFirst(start), isPinned: root.autoFallbackDisabled)
     }
   }
 
-  private static func result(_ entries: ArraySlice<HarnessEntry>) -> Self {
+  @MainActor
+  private static func result(_ entries: ArraySlice<HarnessEntry>, isPinned: Bool) -> Self {
     for entry in entries.reversed() {
       switch entry {
       case .outcome(.completed): return .succeeded
       case .outcome(.failed(let reason, _, let exhausted)):
-        return .failed(exhausted == nil ? reason : JobConversations.noUsableCandidate)
+        return .failed(
+          exhausted.map { JobConversations.reason($0, isPinned: isPinned) } ?? reason)
       case .fallbackExhausted(let entry) where entry.mode == .stopped:
-        return .failed(JobConversations.noUsableCandidate)
+        return .failed(JobConversations.reason(entry.detail, isPinned: isPinned))
       case .outcome(.cancelled), .cancelled, .fallbackExhausted: return .interrupted
       default: continue
       }
