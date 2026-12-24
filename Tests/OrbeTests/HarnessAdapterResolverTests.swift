@@ -170,6 +170,23 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
     XCTAssertNil(claudeCmd.environment?["DISABLE_MCP_CONFIG_FILTERING"])
   }
 
+  /// 会話が持つ起動コマンドの解決口は、作った後の設定の変更に従う。
+  @MainActor
+  func testLauncherFollowsSettingsChangedAfterCreation() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { runtime.finalizeForTermination() }
+    var current = SettingsLayer()
+    current[SettingKeys.harnessAdapterCommandClaude] = "old-claude --acp"
+    let launcher = runtime.makeAdapterLauncher { EffectiveSettings(current) }
+    let arguments = {
+      try HarnessEngineTestSupport.awaitMain { try await launcher(.claude) }.arguments
+    }
+    XCTAssertEqual(try arguments(), ["-c", "--", "old-claude --acp \"$@\"", "_"])
+
+    current[SettingKeys.harnessAdapterCommandClaude] = "new-claude --acp"
+    XCTAssertEqual(try arguments(), ["-c", "--", "new-claude --acp \"$@\"", "_"])
+  }
+
   /// `inspect` はカスタム設定有効時でも管理導入・PATH・Node・更新判定（更新あり/最新/先行）を一貫して返す。
   func testInspectReportsCompleteStatusAndUpdateState() throws {
     let binDir = TestScratch.caseDir.appendingPathComponent("path-bin", isDirectory: true)
