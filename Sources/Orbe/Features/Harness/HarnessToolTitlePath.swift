@@ -6,7 +6,7 @@ enum HarnessToolTitlePath {
   /// Codex のフォルダ一覧の題名。`'…'` は末尾の 1 要素へ縮めた表示名で、場所が決まらない。
   private static let folderListPrefix = "List files in "
 
-  /// 題名の行はエージェントの道具が書いたもので、人が指した行ではない。
+  /// `開く ›` はファイルを開く操作で、人は行を選んでいないので、題名の行は Orbe が補った行にする。
   static func reference(kind: String?, title: String) -> HarnessLocalPathReference? {
     guard let kind = kind?.lowercased(), kind == "read" || kind == "edit",
       !title.hasPrefix(folderListPrefix)

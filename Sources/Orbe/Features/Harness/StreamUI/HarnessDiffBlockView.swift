@@ -87,7 +87,7 @@ struct HarnessDiffBlockView: View {
   private func notice(_ text: String, line: Int?) -> some View {
     Group {
       if let link {
-        HarnessFileLinkText(text: text) { link.open(line: line) }
+        HarnessFileLinkText(text: text) { link.open(suggestedLine: line) }
       } else {
         Text(verbatim: text).foregroundStyle(Color.theme.textMuted)
       }
