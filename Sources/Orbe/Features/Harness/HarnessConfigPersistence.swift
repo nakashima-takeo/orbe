@@ -71,20 +71,8 @@ enum HarnessConfigPersistence {
     }
   }
 
-  static func millis(_ date: Date) -> Int64 {
-    date.millisSince1970
-  }
-
-  static func date(_ millis: Int64) -> Date {
-    Date(millisSince1970: millis)
-  }
-
   static func storedInstant(_ date: Date) -> Date {
     HarnessConversationPersistence.storedInstant(date)
-  }
-
-  static func decodeCanonicalUUID(_ raw: String?) -> UUID? {
-    UUID(canonical: raw)
   }
 
   static func isValidDigestSHA256(_ digest: String) -> Bool {

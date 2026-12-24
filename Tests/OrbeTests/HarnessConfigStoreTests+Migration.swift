@@ -51,10 +51,10 @@ extension HarnessConfigStoreTests {
       [
         HarnessSharedInstructionTrustRecord(
           scope: scope, file: .agentsMd, digestSHA256: Self.digest2,
-          trustedAt: HarnessConfigPersistence.date(2)),
+          trustedAt: Date(millisSince1970: 2)),
         HarnessSharedInstructionTrustRecord(
           scope: scope, file: .claudeMd, digestSHA256: Self.digest1,
-          trustedAt: HarnessConfigPersistence.date(1)),
+          trustedAt: Date(millisSince1970: 1)),
       ],
       "チーム共有ファイルの行だけをダイジェストと信頼時刻ごと引き継ぐ")
     migrated.close()
