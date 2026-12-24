@@ -40,6 +40,42 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("auto-retried"))
   }
 
+  /// CLI を選ばずに送って失敗したタブは、失敗の表示が指す CLI（設定に問題がある codex）とは別の CLI が使えるように
+  /// なっても復帰する。前面のタブは原文を送り直し、背景のタブは送らずにドラフトへ戻る。
+  func testFailureWithoutSelectedCLIRecoversWhenAnotherCLIBecomesAvailable() throws {
+    try breakManagedCodexAdapter()
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let launch = { (input: String, selects: Bool) throws -> HarnessTabBody in
+      let opened = try XCTUnwrap(
+        wc.launchHarnessTab(
+          workspaceIndex: 0, cwd: self.repo.root, firstInput: input, selects: selects))
+      let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
+      self.waitForAdapterSetupRequired(body: body, kind: .codex, "前提: codex の設定エラーで失敗する")
+      XCTAssertNil(body.draftConfig?.kind, "前提: CLI を選んでいない")
+      return body
+    }
+    let background = try launch("!say background", false)
+    let front = try launch("!say resent", true)
+
+    wc.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()), scope: .global)
+    XCTAssertFalse(background.isConnecting)
+    XCTAssertNil(background.connectFailure)
+    XCTAssertEqual(background.hostView.streamModel?.composer.draft, "!say background")
+    pumpMain(
+      until: {
+        guard case .live(let hub) = front.binding else { return false }
+        return Support.outcomeCount(in: hub) >= 1
+      }, "使えるようになった claude で送り直す")
+    guard case .live(let hub) = front.binding else { return XCTFail(".live でない") }
+    XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("resent"))
+  }
+
   /// 全候補がアダプタ起因だけで使えずに止まったタブは、アダプタのコマンド変更（判定材料の変更通知を伴う本番の経路）で
   /// 起動できるようになると、通知で失敗表示が先に外れることなく原文のまま自動再接続して送る。
   func testAdapterOnlyAllCandidatesUnavailableAutoReconnectsAfterCommandChange() throws {

@@ -102,6 +102,95 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex))
   }
 
+  /// 優先順で退避した先の導入が失敗すると、選んでいる CLI が使えても待ち続けず、退避先の未導入を示して文を戻す。
+  func testInstallFailureOfFallbackCLIIsReportedEvenIfSelectedCLIIsAvailable() throws {
+    let gate = AsyncGate()
+    let wc = try openWithDetectedCLIs(
+      [.codex], transport: makeCodexFakeACPTransport(downloadGate: gate, shouldFailDownload: true))
+    defer {
+      gate.release()
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let config = wc.harnessConfigStore
+    try config.recordManualSelection(kind: .claude, model: "fake-small")
+    try config.setPoolReserved(true, kind: .claude, poolId: HarnessQuotaPool.claudeBasePoolId)
+    try config.setGlobalFallbackPriority(
+      [HarnessFallbackCandidate(kind: .codex, model: "fake-large")], scope: .global)
+    wc.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()), scope: .global)
+    let (body, stream) = try launchDraft(in: wc)
+    pumpMain(until: { gate.hasEntered }, "codex の導入が始まる")
+    stream.composer.updateDraftFromUser("!say undelivered")
+    submitAndWaitForInstall(stream, in: wc)
+    XCTAssertEqual(body.connectingTarget?.kind, .codex, "前提: 温存中の claude から codex へ退避する")
+
+    gate.release()
+    pumpMain(until: { !body.isConnecting }, "導入の失敗で待機が終わる")
+    XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex))
+    XCTAssertEqual(stream.composer.draft, "!say undelivered")
+  }
+
+  /// 待っていた導入が失敗しても、接続の失敗が確定する前に導入がやり直されれば、送った文を入力欄へ戻さずに待ち続け、
+  /// 完了後に 1 回だけ届ける。
+  func testMessageStaysInFlightWhenInstallRestartsBeforeFailureSettles() throws {
+    let gates = [AsyncGate(), AsyncGate()]
+    let wc = try openWithDetectedCLIs(
+      [.codex], transport: makeTransportFailingFirstDownload(gates: gates))
+    defer {
+      gates.forEach { $0.release() }
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let (body, stream) = try launchDraft(in: wc)
+    pumpMain(until: { gates[0].hasEntered }, "codex の導入が始まる")
+    stream.composer.updateDraftFromUser("!say sent-once")
+    submitAndWaitForInstall(stream, in: wc)
+
+    restartInstallBeforeFailureSettles(releasing: gates[0], in: wc)
+    XCTAssertTrue(body.isConnecting)
+    XCTAssertEqual(stream.composer.draft, "")
+
+    gates[1].release()
+    pumpMain(
+      until: {
+        guard case .live(let hub) = body.binding else { return false }
+        return Support.outcomeCount(in: hub) >= 1
+      }, "やり直した導入の完了で接続して送る")
+    guard case .live(let hub) = body.binding else { return XCTFail(".live でない") }
+    XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("sent-once"))
+    XCTAssertEqual(HarnessAutoFallbackProbe.deliveredCount(hub), 1)
+    XCTAssertEqual(stream.composer.draft, "")
+  }
+
+  /// 保存済みの会話の再開も、接続の失敗が確定する前に導入がやり直されれば、失敗を示さずに待ち続け、完了後に再開する。
+  func testResumeKeepsWaitingWhenInstallRestartsBeforeFailureSettles() throws {
+    let gates = [AsyncGate(), AsyncGate()]
+    let savedId = UUID()
+    seedSavedConversation(id: savedId, cwd: repo.root, kind: .codex)
+    let wc = try openWithDetectedCLIs(
+      [.codex], transport: makeTransportFailingFirstDownload(gates: gates),
+      tabs: [.terminal(cwd: repo.root), .harness(cwd: repo.root, conversationId: savedId)])
+    defer {
+      gates.forEach { $0.release() }
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    pumpMain(until: { gates[0].hasEntered }, "codex の導入が始まる")
+    let tab = wc.current.tabs[1]
+    wc.select(.tab(tab))
+    let body = try XCTUnwrap(tab.harnessBody)
+    waitForConnectionAwaitingInstall(in: wc)
+
+    restartInstallBeforeFailureSettles(releasing: gates[0], in: wc)
+    XCTAssertTrue(body.isConnecting)
+    XCTAssertNil(body.connectFailure)
+
+    gates[1].release()
+    pumpMain(
+      until: { if case .live = body.binding { true } else { false } }, "やり直した導入の完了で再開する")
+  }
+
   /// 導入を待つあいだに停止すると、送信だけを取り消して文を入力欄へ戻す。導入は続き、終わっても送り直さない。
   func testStopWhileWaitingForInstallCancelsOnlyTheMessage() throws {
     let gate = AsyncGate()
@@ -174,14 +263,15 @@ extension WindowControllerHarnessAdapterTests {
 
   /// 検出できる CLI を PATH に置き、自動導入を有効にして開く。起動時の検出は、メインキューが回るまで終わらない。
   private func openWithDetectedCLIs(
-    _ kinds: [HarnessAgentKind], transport: StubHarnessAdapterHTTPTransport
+    _ kinds: [HarnessAgentKind], transport: StubHarnessAdapterHTTPTransport,
+    tabs: [TabState] = []
   ) throws -> WindowController {
     let bin = TestScratch.caseDir.appendingPathComponent("cli-bin", isDirectory: true)
     for kind in kinds { try AdapterSupport.makeExecutable(in: bin, name: kind.rawValue) }
     AdapterSupport.useShellPath("\(bin.path):/usr/bin:/bin")
     HarnessAdapterHTTPTransportFactory.makeOverride = { transport }
     let wc = try restoreWorkspaces(
-      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: tabs)])
     wc.harnessRuntime.installsAdaptersAutomatically = true
     return wc
   }
@@ -196,13 +286,54 @@ extension WindowControllerHarnessAdapterTests {
   /// 入力欄の文を送り、codex の起動コマンドの解決が導入の完了を待ち始めるまで進める。
   private func submitAndWaitForInstall(_ stream: HarnessStreamModel, in wc: WindowController) {
     stream.submitComposer()
+    waitForConnectionAwaitingInstall(in: wc)
+  }
+
+  private func waitForConnectionAwaitingInstall(
+    in wc: WindowController, after failedHub: HarnessHub? = nil
+  ) {
     pumpMain(
       until: {
-        guard case .starting(let hub)? = wc.harnessHubRegistry.entries.values.first else {
-          return false
-        }
+        guard case .starting(let hub)? = wc.harnessHubRegistry.entries.values.first,
+          hub !== failedHub
+        else { return false }
         return hub.rootSession.process == .connecting
       }, "起動コマンドの解決を始める")
     nextTurn()
+  }
+
+  /// codex の配布物の取得を、`gates` の順に待たせ、1 回目だけ失敗させる。
+  private func makeTransportFailingFirstDownload(
+    gates: [AsyncGate]
+  ) throws -> StubHarnessAdapterHTTPTransport {
+    let downloads = LockedBox(0)
+    return try AdapterSupport.makeRegistryTransport(
+      [.codex: fakeACPDistribution(.codex)],
+      beforeDownload: {
+        let index = downloads.mutate { count in
+          defer { count += 1 }
+          return count
+        }
+        _ = await gates[index].wait()
+        if index == 0 { throw HarnessAdapterError.httpError(statusCode: 500) }
+      })
+  }
+
+  /// 接続が待っている導入を失敗させ、起動コマンドの解決が失敗してからタブの失敗が確定するまでの間に、導入をやり直す。
+  /// やり直した導入を待つ接続が始まったら戻る。
+  private func restartInstallBeforeFailureSettles(
+    releasing gate: AsyncGate, in wc: WindowController
+  ) {
+    guard case .starting(let hub)? = wc.harnessHubRegistry.entries.values.first else {
+      return XCTFail("前提: 接続が導入を待っている")
+    }
+    var restarted = false
+    _ = hub.addObserver { [weak hub] _ in
+      guard let hub, !restarted, hub.rootSession.process != .connecting else { return }
+      restarted = true
+      wc.harnessAdapterCoordinator.install(kind: .codex)
+    }
+    gate.release()
+    waitForConnectionAwaitingInstall(in: wc, after: hub)
   }
 }
