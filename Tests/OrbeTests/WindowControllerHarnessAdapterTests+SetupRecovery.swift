@@ -13,7 +13,7 @@ extension WindowControllerHarnessAdapterTests {
   func testAdapterSetupRequiredManagedInstallRepairAndSavedNilKindFallbackAutoRetry() throws {
     try breakManagedCodexAdapter()
 
-    let transport = makeCodexFakeACPTransport()
+    let transport = try makeCodexFakeACPTransport()
     let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
     HarnessAdapterHTTPTransportFactory.makeOverride = { transport }
     defer { HarnessAdapterHTTPTransportFactory.makeOverride = prevFactory }
@@ -75,8 +75,7 @@ extension WindowControllerHarnessAdapterTests {
     _ = try AdapterSupport.makeExecutable(
       in: pathDir, name: HarnessAgentKind.claude.pathExecutable, body: claudeBody)
     let testPath = "\(pathDir.path):/usr/bin:/bin"
-    AppStatePersistence.save(AppStateFile(cachedShellPath: testPath, preferredLanguage: "ja"))
-    ShellPATH.shared = ShellPATH(probe: { testPath })
+    AdapterSupport.useShellPath(testPath)
 
     for kind: HarnessAgentKind in [.claude, .codex] {
       let dir = try harnessAdaptersFolder().appendingPathComponent(kind.rawValue, isDirectory: true)

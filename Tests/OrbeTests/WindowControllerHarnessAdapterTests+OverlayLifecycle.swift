@@ -14,7 +14,7 @@ extension WindowControllerHarnessAdapterTests {
   /// その後の `.updateChanges` 閉鎖での誤復帰防止を守る。
   func testOverlaySwapReleasesSettingsAndProtectsBackgroundResult() throws {
     let dlGate = AsyncGate()
-    let transport = makeCodexFakeACPTransport(downloadGate: dlGate)
+    let transport = try makeCodexFakeACPTransport(downloadGate: dlGate)
     let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
     HarnessAdapterHTTPTransportFactory.makeOverride = { transport }
     defer {
@@ -71,7 +71,7 @@ extension WindowControllerHarnessAdapterTests {
   func testUpdateChangesRoundTripPreservesSettingsSubpaletteAndPendingRetry() throws {
     try breakManagedCodexAdapter()
     let dlGate = AsyncGate()
-    let transport = makeCodexFakeACPTransport(downloadGate: dlGate, shouldFailDownload: true)
+    let transport = try makeCodexFakeACPTransport(downloadGate: dlGate, shouldFailDownload: true)
     let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
     HarnessAdapterHTTPTransportFactory.makeOverride = { transport }
     defer {

@@ -16,7 +16,6 @@ import XCTest
 final class WindowControllerHarnessAdapterTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
   typealias AdapterSupport = HarnessAdapterTestSupport
-  typealias TarGz = HarnessAdapterTarGzBuilder
 
   var repo: TempGitRepo!
 
@@ -130,39 +129,14 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     wc.dismissPalette()
   }
 
+  /// 偽の ACP エージェントを codex のアダプタとして配る Registry と配布物。
   func makeCodexFakeACPTransport(
     downloadGate: AsyncGate? = nil,
     shouldFailDownload: Bool = false
-  ) -> StubHarnessAdapterHTTPTransport {
-    let script = "#!/bin/sh\nexec '\(HarnessTestSupport.fakeACPPath)' --cli-style codex \"$@\"\n"
-    let archive = TarGz.buildTarGz([
-      TarGz.file("bin/codex-acp", content: Data(script.utf8), mode: 0o755)
-    ])
-    let sha = AdapterSupport.sha256Hex(archive)
-    let regJSON = """
-      {
-        "version": "1",
-        "agents": [
-          {
-            "id": "codex-acp",
-            "name": "Codex ACP",
-            "version": "0.10.0",
-            "distribution": {
-              "binary": {
-                "darwin-aarch64": {
-                  "archive": "https://cdn.example.com/codex-acp.tar.gz",
-                  "sha256": "\(sha)",
-                  "cmd": "bin/codex-acp"
-                }
-              }
-            }
-          }
-        ]
-      }
-      """
-    return StubHarnessAdapterHTTPTransport(
-      fetch: { _, _ in Data(regJSON.utf8) },
-      download: { _, dest, _, _ in
+  ) throws -> StubHarnessAdapterHTTPTransport {
+    try AdapterSupport.makeRegistryTransport(
+      [.codex: fakeACPDistribution(.codex)], version: "0.10.0",
+      beforeDownload: {
         if let downloadGate {
           _ = await downloadGate.wait(resumeOnCancel: false)
           try Task.checkCancellation()
@@ -170,15 +144,19 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
         if shouldFailDownload {
           throw HarnessAdapterError.httpError(statusCode: 500)
         }
-        try archive.write(to: dest)
-        return Int64(archive.count)
       })
   }
 
-  /// 実 `coordinator.install` 完了後の自動再接続で、`.fresh` が選択中の CLI と照合されること、
+  func fakeACPDistribution(_ kind: HarnessAgentKind) -> AdapterSupport.RegistryDistribution {
+    .binary(
+      script: "#!/bin/sh\nexec '\(HarnessTestSupport.fakeACPPath)' --cli-style \(kind.rawValue)"
+        + " \"$@\"\n")
+  }
+
+  /// 実 `coordinator.install` による自動再接続で、`.fresh` が選択中の CLI と照合されること、
   /// `pendingFirstInput` 自動送信・設定パレット非閉鎖・`Notice.autoRetried == true`・背景タブ非トリガを守る。
   func testFreshAutoRetryLatestKindAndInput() throws {
-    let transport = makeCodexFakeACPTransport()
+    let transport = try makeCodexFakeACPTransport()
     let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
     HarnessAdapterHTTPTransportFactory.makeOverride = { transport }
     defer { HarnessAdapterHTTPTransportFactory.makeOverride = prevFactory }
@@ -219,7 +197,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     XCTAssertEqual(fgBody.connectFailure, .adapterNotInstalled(.codex))
     XCTAssertTrue(wc.pendingAdapterRetryTab === fgTab, "自動再接続の発火前は遷移元タブを保持")
 
-    // 3. 実 coordinator 経由で codex を導入完了 → 前面タブのみ自動再接続・firstInput 送信・パレット維持。
+    // 3. 実 coordinator 経由で codex を導入 → 前面タブのみ自動再接続・firstInput 送信・パレット維持。
     wc.harnessAdapterCoordinator.fetchRegistry()
     pumpMain(until: { wc.harnessAdapterCoordinator.registrySnapshot != nil }, "registry 取得")
     wc.harnessAdapterCoordinator.install(kind: .codex)
@@ -227,7 +205,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       until: {
         guard case .live(let hub) = fgBody.binding else { return false }
         return Support.outcomeCount(in: hub) >= 1
-      }, "codex 導入完了で自動再接続し pendingFirstInput が自動送信される")
+      }, "codex の導入で自動再接続し pendingFirstInput が自動送信される")
 
     guard case .live(let hub) = fgBody.binding else { return XCTFail(".live でない") }
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("auto-reconnected"))
