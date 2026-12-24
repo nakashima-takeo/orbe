@@ -24,8 +24,10 @@ extension JobRunner {
   func conversationsToOpen(of run: UUID, step: String? = nil) throws -> [StepConversation] {
     try requireReady()
     let all = try store.conversations(of: run, step: step)
-    let waits = conversations.compactMap(\.wait).sorted { $0.since < $1.since }
-    let waiting = waits.compactMap { wait in all.first { $0.id == wait.conversation } }
+    let waits = conversations.compactMap { running in
+      running.wait.map { (step: running.address, since: $0.since) }
+    }.sorted { $0.since < $1.since }
+    let waiting = waits.compactMap { wait in all.first { $0.step == wait.step } }
     let others = all.filter { !waiting.contains($0) }
     return waiting + others.filter(\.hasFailed) + others.filter { !$0.hasFailed }
   }
