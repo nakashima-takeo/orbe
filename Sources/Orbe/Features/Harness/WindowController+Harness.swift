@@ -354,14 +354,14 @@ extension WindowController {
 
   func confirmCloseBusy(
     count: Int,
-    jobCount: Int,
+    jobs: HarnessCloseGate.WorkspaceJobs,
     scope: HarnessCloseGate.Scope,
     then proceed: @escaping () -> Void,
     onCancel: @escaping () -> Void
   ) {
     MainActor.assumeIsolated {
       HarnessCloseGate.closeAlert(
-        count: count, jobCount: jobCount, scope: scope, language: localization.language
+        count: count, jobs: jobs, scope: scope, language: localization.language
       )
       .beginSheetModal(for: window) { response in
         if HarnessCloseGate.shouldProceed(response) {

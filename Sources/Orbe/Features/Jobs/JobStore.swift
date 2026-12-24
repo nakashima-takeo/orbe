@@ -202,12 +202,43 @@ extension JobStore {
 
   func jobs() throws -> [StoredJob] { try perform { try $0.jobs() } }
 
+  func jobCount(in workspace: UUID) throws -> Int {
+    try perform { try $0.jobCount(in: workspace) }
+  }
+
   func job(_ key: JobKey) throws -> StoredJob? { try perform { try $0.job(key) } }
 
   func setJob(
     _ definition: JobDefinition, in workspace: UUID, basedOn version: Int?, now: Date
   ) throws -> Int {
     try perform { try $0.setJob(definition, in: workspace, basedOn: version, now: now) }
+  }
+
+  /// まとめて新しく作る。1 つでも作れなければ、何も変えない。
+  func add(
+    calendars: [JobCalendarDefinition], resources: [JobResource], jobs: [JobBundle.Job],
+    to workspace: UUID, now: Date
+  ) throws -> BundleVersions {
+    try perform { database in
+      var versions = BundleVersions()
+      for calendar in calendars {
+        versions.calendars[calendar.id] = try database.setCalendar(
+          calendar, basedOn: nil, now: now)
+      }
+      for resource in resources {
+        versions.resources[resource.name] = try database.setResource(
+          resource.name, capacity: resource.capacity, basedOn: nil)
+      }
+      for job in jobs {
+        let id = job.definition.id
+        versions.jobs[id] = try database.setJob(
+          job.definition, in: workspace, basedOn: nil, now: now)
+        if !job.isEnabled {
+          try database.setEnabled(false, JobKey(workspace: workspace, id: id), now: now)
+        }
+      }
+      return versions
+    }
   }
 
   func setEnabled(_ isEnabled: Bool, _ job: JobKey, now: Date) throws {

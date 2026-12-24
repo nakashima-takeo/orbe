@@ -1,0 +1,92 @@
+import Foundation
+import OrbeJobCore
+import OrbeSessionLog
+
+/// 予定の回と実行の、応答に載せる形。実行の日時は UTC、予定の日時はカレンダーのタイムゾーンで書く。
+enum JobRunControlJSON {
+  static func plan(_ entry: ListedPlannedRun) -> [String: Any] {
+    let trigger = entry.schedule.address
+    return [
+      "workspaceId": trigger.job.workspace.uuidString, "jobId": trigger.job.id,
+      "triggerId": trigger.trigger,
+      "scheduledAt": entry.schedule.plan.text(of: entry.run.scheduledAt),
+      "startsAt": entry.schedule.plan.text(of: entry.run.startsAt),
+      "status": entry.run.status.rawValue,
+    ]
+  }
+
+  static func summary(_ run: RunSummary, waits: [JobWait]) -> [String: Any] {
+    var fields: [String: Any] = [
+      "runId": run.id.uuidString, "workspaceId": run.job.workspace.uuidString,
+      "jobId": run.job.id, "status": run.status.rawValue, "triggerKind": run.triggerKind,
+      "acceptedAt": SessionEvent.iso8601(run.acceptedAt), "carriedOver": run.isCarriedOver,
+      "waits": waits.map(wait),
+    ]
+    fields["reason"] = run.reason
+    fields["triggerId"] = run.triggerID.isEmpty ? nil : run.triggerID
+    fields["startedAt"] = run.startedAt.map(SessionEvent.iso8601)
+    fields["endedAt"] = run.endedAt.map(SessionEvent.iso8601)
+    return fields
+  }
+
+  private static func wait(_ wait: JobWait) -> [String: Any] {
+    var fields: [String: Any] = [:]
+    fields["stepId"] = wait.step
+    switch wait.cause {
+    case .previousRun: fields["cause"] = "previousRun"
+    case .resources(let names):
+      fields["cause"] = "resources"
+      fields["resources"] = names.sorted()
+    }
+    return fields
+  }
+
+  static func detail(_ run: RunDetail, waits: [JobWait]) -> [String: Any] {
+    var fields = summary(run.summary, waits: waits)
+    fields["caller"] = run.caller.map { ["runId": $0.run.uuidString, "stepId": $0.step] }
+    fields["directory"] = run.directory
+    fields["artifacts"] = run.artifacts
+    fields["params"] = run.params.mapValues(\.controlValue)
+    fields["payload"] = run.payload?.controlValue
+    fields["cancelRequested"] = run.cancelRequested
+    switch run.content {
+    case .success(let run):
+      fields["steps"] = run.definition.steps.compactMap { step in
+        run.steps[step.id].map { self.step(step.id, $0) }
+      }
+    case .failure(let error): fields["error"] = error.reason
+    }
+    return fields
+  }
+
+  private static func step(_ id: String, _ step: StepRun) -> [String: Any] {
+    var fields: [String: Any] = [
+      "stepId": id, "status": step.status.rawValue, "forced": step.isForced,
+    ]
+    fields["mark"] = step.mark?.rawValue
+    fields["reason"] = step.reason
+    fields["exitCode"] = step.state.result?.exitCode
+    fields["calledRunId"] = step.calledRun?.uuidString
+    return fields
+  }
+
+  static func attempt(_ attempt: LoggedAttempt) -> [String: Any] {
+    var fields: [String: Any] = [
+      "stepId": attempt.step, "attempt": attempt.number,
+      "startedAt": SessionEvent.iso8601(attempt.startedAt),
+    ]
+    fields["endedAt"] = attempt.endedAt.map(SessionEvent.iso8601)
+    fields["succeeded"] = attempt.succeeded
+    fields["reason"] = attempt.reason
+    fields["exitCode"] = attempt.exitCode
+    fields["stdout"] = attempt.output.map(output)
+    fields["stderr"] = attempt.errorOutput.map(output)
+    fields["json"] = attempt.json?.controlValue
+    fields["jsonBytes"] = attempt.jsonBytes
+    return fields
+  }
+
+  private static func output(_ output: OutputTail) -> [String: Any] {
+    ["text": output.text, "truncated": output.isTruncated, "savedBytes": output.savedBytes]
+  }
+}

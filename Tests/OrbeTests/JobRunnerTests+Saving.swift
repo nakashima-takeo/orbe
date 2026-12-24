@@ -1,6 +1,7 @@
 import Darwin
 import OrbeJobCore
 import OrbeTestSupport
+import SQLite3
 import XCTest
 
 @testable import Orbe
@@ -71,6 +72,22 @@ extension JobRunnerTests {
     XCTAssertEqual(run.status, .succeeded)
     XCTAssertEqual(run.result("b")?.output, "out")
     XCTAssertEqual(try stored(hog).status, .cancelled)
+  }
+
+  /// 1 つの実行の中断と違い、まだ何も動かしていないので、保存できなければ拒否する。
+  func testCancellingTheWaitingRunsIsRefusedWhenItCannotBeSaved() throws {
+    openRunner()
+    let gate = try CommandGate()
+    try register(
+      "job", ["concurrency": ["kind": "queue"]], steps: [Self.shell("a", gate.wait)])
+    _ = try start("job")
+    let waiting = try start("job")
+    try blockSaving()
+
+    XCTAssertThrowsError(try runner.cancelWaitingRuns(of: JobStoreTests.key("job")))
+
+    XCTAssertEqual(try stored(waiting).status, .queued)
+    XCTAssertEqual(runner.runs[waiting]?.status, .queued)
   }
 
   /// 番号の記録が無いコマンドが動くと、Orbe が強制終了した後に、残ったプロセスを見つけられない。
@@ -155,5 +172,19 @@ extension JobRunnerTests {
 
     assertGone(try pid(in: "pid"))
     XCTAssertThrowsError(try start("job"))
+  }
+
+  /// 操作できるようになる前に DB が壊れたときも、待っている操作に知らせる。知らせないと、制御 API の返事も、画面からのワークスペースの削除も、止まったままになる。
+  func testWaitingOperationsAreAnsweredWhenTheDatabaseBreaksDuringRecovery() {
+    launchRunner { Date() }
+    var isAnswered = false
+    runner.whenReady { isAnswered = true }
+    runner.store.whenSettled { [runner] in
+      try? runner.store.perform { _ in throw SQLiteError(code: SQLITE_CORRUPT, message: "") }
+    }
+
+    pumpMain(until: { isAnswered }, "待っている操作に知らせない")
+
+    XCTAssertFalse(runner.store.isAvailable, "前提: 壊れたとみなしている")
   }
 }

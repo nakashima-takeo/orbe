@@ -83,7 +83,7 @@ extension JobDatabase {
     CREATE INDEX idx_runs_job_position ON runs (job_number, position);
     CREATE INDEX idx_runs_caller ON runs (caller_run) WHERE caller_run IS NOT NULL;
     CREATE INDEX idx_runs_active ON runs (position) WHERE ended_at IS NULL;
-    CREATE INDEX idx_runs_job_ended ON runs (job_number, (stage = 'dismissed'), ended_at);
+    CREATE INDEX idx_runs_job_ended ON runs (job_number, (started_at IS NULL), ended_at, position);
     -- ジョブの無い実行を探す。列を変えると、SQLite がこの索引を選ばず、呼ばれた実行もすべて読むことがある。`EXPLAIN QUERY PLAN` で確かめる。
     CREATE INDEX idx_runs_ownerless ON runs (job_number) WHERE job_number IS NULL AND caller_run IS NULL;
 

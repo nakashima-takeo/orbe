@@ -53,6 +53,16 @@ extension JobRunner {
     advance { $0.update(run) { try? $0.cancel(reason: reason) } }
   }
 
+  /// まだ始まっていない回をすべて中断し、その件数を返す。
+  func cancelWaitingRuns(of job: JobKey) throws -> Int {
+    try perform { runs, _ in
+      guard try store.job(job) != nil else { throw JobStoreError.notFound }
+      let waiting = Set(runs.waitingRuns(in: .job(job)).map(\.id))
+      runs.cancel(reason: "cancelled while waiting") { waiting.contains($0.id) }
+      return waiting.count
+    }
+  }
+
   /// 強制正常。戻り値は、未着手に戻したステップ。
   func forceSucceed(_ step: StepAddress) throws -> [String] {
     try resume(step.run) { try $0.forceSucceed(step.step) }
@@ -81,10 +91,12 @@ extension JobRunner {
     }
   }
 
-  /// 単独で起動した実行を中断し、ジョブを履歴ごと消す。ほかのジョブから呼ばれた実行は、呼んだ実行の一部なので続ける。先に消すと、
+  /// 単独で起動した実行を中断し、ジョブを履歴ごと消す。ほかのジョブから呼ばれた実行は、呼んだ実行の一部なので続ける。中断より先に消すと、
   /// 中断を保存する前に強制終了したときに、消したジョブの待っていた実行が、次の起動で動く。中断を保存できなければ、消さない。
+  /// 使っているジョブがあれば消さない。ワークスペースの無いジョブは、残っても起動できないので、使われていても消せる。
   func delete(_ job: JobKey) throws -> Bool {
     try requireReady()
+    if hasWorkspace(job.workspace) { try requireUnused("job", by: graph().users(of: job)) }
     advance { runs in
       runs.cancel(reason: "the job was deleted") { $0.caller == nil && $0.job == job }
     }

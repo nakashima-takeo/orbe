@@ -173,22 +173,25 @@ extension JobDatabase {
     [.uuid(step.run), .text(step.step)]
   }
 
-  /// 残す範囲を過ぎた実行を、呼ばれた実行ごと消し、消した実行の ID を返す。範囲は、見送った実行と、それ以外の実行で、別々に
-  /// 数える。ジョブの無い実行は、範囲に関係なく消す。
-  /// `CROSS JOIN` で結合の順を固定しないと、`runs` を全件読む。`(stage = 'dismissed')` は、索引と同じ式で書く。
+  /// 残す範囲を過ぎた実行を、呼ばれた実行ごと消し、消した実行の ID を返す。範囲は、一度も始まらなかった実行と、始まった実行で、
+  /// 別々に数える。ジョブの無い実行は、範囲に関係なく消す。
+  /// `CROSS JOIN` で結合の順を固定しないと、`runs` を全件読む。`(started_at IS NULL)` は、索引と同じ式で書く。回数の範囲と
+  /// 日数の範囲は、1 つの上限にまとめる。分けて書くと、SQLite が、回数の範囲の端を、実行を 1 件調べるたびに求め直す。
   func pruneRuns(now: Date) throws -> [UUID] {
     let limit = now.addingTimeInterval(-Double(Self.retentionDays * 24 * 60 * 60))
     let expired = try db.select(
       """
       WITH RECURSIVE expired(id) AS (
         SELECT runs.id
-        FROM jobs CROSS JOIN (SELECT 0 AS dismissed UNION ALL SELECT 1) AS kind CROSS JOIN runs
-          ON runs.job_number = jobs.number AND (runs.stage = 'dismissed') = kind.dismissed
-          AND runs.ended_at < min(?1, (
-            SELECT newer.ended_at FROM runs AS newer
-            WHERE newer.job_number = jobs.number AND (newer.stage = 'dismissed') = kind.dismissed
+        FROM jobs CROSS JOIN (SELECT 0 AS unstarted UNION ALL SELECT 1) AS kind CROSS JOIN runs
+          ON runs.job_number = jobs.number AND (runs.started_at IS NULL) = kind.unstarted
+          AND (runs.ended_at, runs.position) < (
+            SELECT min(newer.ended_at, ?1), iif(newer.ended_at < ?1, newer.position, 0)
+            FROM runs AS newer
+            WHERE newer.job_number = jobs.number AND (newer.started_at IS NULL) = kind.unstarted
               AND newer.ended_at IS NOT NULL
-            ORDER BY newer.ended_at DESC LIMIT 1 OFFSET \(Self.keptRuns - 1)))
+            ORDER BY newer.ended_at DESC, newer.position DESC
+            LIMIT 1 OFFSET \(Self.keptRuns - 1))
         UNION ALL
         SELECT id FROM runs
         WHERE job_number IS NULL AND caller_run IS NULL AND ended_at IS NOT NULL

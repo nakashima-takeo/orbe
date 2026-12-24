@@ -17,7 +17,7 @@ extension JobRunnerTests {
       "job", ["triggers": [JobStoreTests.schedule("night")]], steps: [Self.shell("a", "true")])
 
     XCTAssertEqual(
-      try runner.plannedRuns().map(\.run.scheduledAt), [JobStoreTests.hours(86)], "月曜 22:00 の 1 件")
+      try listed().map(\.run.scheduledAt), [JobStoreTests.hours(86)], "月曜 22:00 の 1 件")
     for hours in [24.0, 48, 72, 86] {
       now = JobStoreTests.hours(hours)
       runner.tick()
@@ -37,7 +37,7 @@ extension JobRunnerTests {
     try register("job", ["triggers": triggers], steps: [Self.shell("a", "true")])
 
     XCTAssertEqual(
-      try runner.plannedRuns(within: 2 * 3600).map(\.key.trigger.trigger),
+      try listed(within: 2 * 3600).map(\.schedule.address.trigger),
       ["half", "hour", "half", "hour"])
     now = Self.at("10:10")
     runner.tick()
@@ -58,7 +58,7 @@ extension JobRunnerTests {
       let trigger: JobFields = ["id": "daily", "kind": "schedule", "calendar": "jp", "rule": rule]
       try self.register("job", ["triggers": [trigger]], steps: [Self.shell("a", "true")])
     }
-    func list() throws -> [PlannedRun] { try runner.plannedRuns(within: 5 * 24 * 3600).map(\.run) }
+    func list() throws -> [PlannedRun] { try listed(within: 5 * 24 * 3600).map(\.run) }
     let calendar = try runner.setCalendar(JobStoreTests.calendar("jp"), basedOn: nil)
     try register(at: ["09:00"])
     let friday = PlannedRun(scheduledAt: Self.at("09:00"))

@@ -84,7 +84,8 @@ extension ControlWireTests {
         id += 1
         let response = wire.request(id: id, method: entry.method, params: params)
         XCTAssertEqual(errorCode(response), -32602, "\(entry.method).\(key)")
-        XCTAssertEqual(message(response), "invalid \(key)", "\(entry.method).\(key)")
+        let guidance = type == .jsonObject ? ": must be an object" : ""
+        XCTAssertEqual(message(response), "invalid \(key)\(guidance)", "\(entry.method).\(key)")
       }
     }
   }
@@ -95,8 +96,8 @@ extension ControlWireTests {
     switch type {
     case .int: "1"
     case .bool: 1
-    case .string, .workspaceId, .absolutePath: 1
-    case .strings, .objects: "x"
+    case .string, .workspaceId, .runId, .dateTime, .absolutePath: 1
+    case .strings, .objects, .jsonObject: "x"
     case .any: nil
     case .clearable(let type): wrongValue(for: type)
     }

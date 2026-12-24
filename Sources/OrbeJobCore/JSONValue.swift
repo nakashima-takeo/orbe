@@ -74,8 +74,13 @@ extension JSONValue {
   /// スタックがあふれる。
   static let longestNest = 64
 
+  /// 制御 API の要求と応答が、値の外側に加える入れ子の段数の上限。書き出し（`JobBundle`）に入れた定義が、いちばん深い
+  /// （`{"params":{"bundle":…}}`）。
+  public static let messageNest = 2 + JobBundle.nest
+
   /// 外から届いた JSON を読む。`JSONDecoder` には、512 段を超える入れ子で異常終了する入力があるので、先に深さを調べる。
-  public init(json: Data) throws(JSONReadError) {
+  /// `outerNest` は、値を包む封筒の段数。その分だけ、入れ子の上限を増やす。
+  public init(json: Data, outerNest: Int = 0) throws(JSONReadError) {
     // UTF-16 と UTF-32 の JSON は、必ず 0 のバイトを含む。`JSONDecoder` はどちらも読むので、除かないと、次の走査と読み方がずれる。
     guard !json.contains(0) else { throw .malformed }
     let structure = Self.outsideStrings(json)
@@ -86,7 +91,7 @@ extension JSONValue {
       case UInt8(ascii: "]"), UInt8(ascii: "}"): nest -= 1
       default: break
       }
-      guard nest <= Self.longestNest else { throw .nestedTooDeep }
+      guard nest <= Self.longestNest + outerNest else { throw .nestedTooDeep }
     }
     do { self = try JSONDecoder().decode(DecodedValue.self, from: json).value } catch {
       // `01` のような書き誤りも、範囲外の数と同じ誤りで届く。
@@ -132,7 +137,7 @@ extension JSONValue {
   }
 
   /// 1 行の JSON。
-  var compactText: String {
+  public var compactText: String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     guard let data = try? encoder.encode(self), let text = String(bytes: data, encoding: .utf8)

@@ -83,7 +83,7 @@ struct ControlEventRecord {
   }
 }
 
-/// 待機動詞（wait_for_event / prompt_agent / spawn_agent / resume_agent）の `timeoutMs` 検証。
+/// 待機動詞（wait_for_event / prompt_agent / spawn_agent / resume_agent / job_run_wait）の `timeoutMs` 検証。
 /// 既定値は動詞ごとに違うので呼び出し側が渡す。CLI help と MCP description はその値を写しており、
 /// ドリフトはプロセス境界の help / `tools/list` テストが突き合わせて落とす（`KINDS:` / `KEYS:` と同じ守り方）。
 enum WaitTimeout {
@@ -94,7 +94,7 @@ enum WaitTimeout {
   /// `wait_for_event` の既定（30 秒）。長ポーリング 1 回分として MCP クライアント側のツール
   /// タイムアウトに収まる長さで、続きはクライアントが `after` で繋ぐ。
   static let eventDefaultMs = 30_000
-  /// `prompt_agent` の既定（1 時間）。エージェントの 1 ターン（応答か質問で止まるまで）を覆う
+  /// `prompt_agent` と `job_run_wait` の既定（1 時間）。エージェントの 1 ターン（応答か質問で止まるまで）を覆う
   /// 長さ——`eventDefaultMs` では実作業の途中で切れ、`maxMs` まで伸ばすと放置された待機が丸一日残る。
   static let promptDefaultMs = 3_600_000
   /// `spawn_agent` / `resume_agent` の既定（30 秒）。新タブ＋ログインシェル＋agent 起動＋最初の

@@ -52,78 +52,51 @@ let harnessUsage = """
 // MARK: - サブコマンド
 
 func runHarness(_ args: [String]) -> Never {
-  let rest = Array(args.dropFirst())
-  switch args.first {
-  case "status": harnessRead(rest, method: "harness_status", render: printHarnessStatus)
-  case "plugin": runHarnessPlugin(rest)
-  case "role": runHarnessRole(rest)
-  case "priority": runHarnessPriority(rest)
-  case "trust": runHarnessTrust(rest)
-  case nil: harnessUsageExit(2)
-  case .some(let other):
-    if hasHelp([other]) { harnessUsageExit(0) }
-    usageDie("unknown harness command: \(other)")
-  }
-}
-
-private func harnessUsageExit(_ status: Int32) -> Never {
-  print(harnessUsage)
-  exit(status)
-}
-
-/// `<group>` 直下の操作へ振り分ける。操作が無ければ usage（exit 2）、`--help` は exit 0。
-private func harnessGroup(
-  _ args: [String], group: String, _ actions: [String: ([String]) -> Never]
-) -> Never {
-  guard let action = args.first else { harnessUsageExit(2) }
-  if let run = actions[action] { run(Array(args.dropFirst())) }
-  if hasHelp([action]) { harnessUsageExit(0) }
-  usageDie("unknown harness \(group) command: \(action)")
+  commandGroup(
+    args, "harness",
+    [
+      "status": { harnessRead($0, method: "harness_status", render: printHarnessStatus) },
+      "plugin": runHarnessPlugin, "role": runHarnessRole, "priority": runHarnessPriority,
+      "trust": runHarnessTrust,
+    ], harnessUsage)
 }
 
 private func runHarnessPlugin(_ args: [String]) -> Never {
-  harnessGroup(
-    args, group: "plugin",
+  commandGroup(
+    args, "harness plugin",
     [
       "list": { harnessRead($0, method: "harness_plugin_list", render: printHarnessPluginList) },
       "enable": { harnessPluginSet($0, action: "enable", enabled: true) },
       "disable": { harnessPluginSet($0, action: "disable", enabled: false) },
       "unset": { harnessPluginSet($0, action: "unset", enabled: NSNull()) },
-    ])
+    ], harnessUsage)
 }
 
 private func runHarnessRole(_ args: [String]) -> Never {
-  harnessGroup(
-    args, group: "role",
-    ["list": { harnessRead($0, method: "harness_role_list", render: printHarnessRoleList) }])
+  commandGroup(
+    args, "harness role",
+    ["list": { harnessRead($0, method: "harness_role_list", render: printHarnessRoleList) }],
+    harnessUsage)
 }
 
 private func runHarnessPriority(_ args: [String]) -> Never {
-  harnessGroup(
-    args, group: "priority",
+  commandGroup(
+    args, "harness priority",
     [
       "list": {
         harnessRead($0, method: "harness_priority_list", render: printHarnessPriorityList)
       },
       "set": harnessPrioritySet,
       "unset": harnessPriorityUnset,
-    ])
+    ], harnessUsage)
 }
 
 private func runHarnessTrust(_ args: [String]) -> Never {
-  harnessGroup(args, group: "trust", ["list": harnessTrustList, "revoke": harnessTrustRevoke])
+  commandGroup(
+    args, "harness trust", ["list": harnessTrustList, "revoke": harnessTrustRevoke], harnessUsage)
 }
 
 // MARK: - 引数
-
-/// `--workspace <id|current>` の生トークン。UUID か `current` でなければ usage エラー。解決は送る直前まで遅らせる。
-private func takeHarnessWorkspace(_ args: inout [String]) -> String? {
-  guard let token = takeOption(&args, "--workspace", requires: "an <id>") else { return nil }
-  guard UUID(uuidString: token) != nil || token == "current" else {
-    usageDie("invalid workspace id: \(token)")
-  }
-  return token
-}
 
 private func requireAbsolutePath(_ path: String, _ label: String) {
   guard path.hasPrefix("/") else { usageDie("\(label) requires an absolute path: \(path)") }
@@ -150,9 +123,9 @@ private func harnessRead(
   _ args: [String], method: String, render: ([String: Any]) -> Void
 ) -> Never {
   var rest = args
-  let workspace = takeHarnessWorkspace(&rest)
+  let workspace = takeWorkspaceToken(&rest)
   let dir = takeOption(&rest, "--dir", requires: "an <absPath>")
-  if hasHelp(rest) { harnessUsageExit(0) }
+  if hasHelp(rest) { usageExit(harnessUsage, 0) }
   rejectLeftovers(rest, positionals: 0)
   if let dir { requireAbsolutePath(dir, "--dir") }
   var params: [String: Any] = [:]
@@ -163,8 +136,8 @@ private func harnessRead(
 
 private func harnessPluginSet(_ args: [String], action: String, enabled: Any) -> Never {
   var rest = args
-  let workspace = takeHarnessWorkspace(&rest)
-  if hasHelp(rest) { harnessUsageExit(0) }
+  let workspace = takeWorkspaceToken(&rest)
+  if hasHelp(rest) { usageExit(harnessUsage, 0) }
   rejectLeftovers(rest, positionals: 1)
   guard let plugin = rest.first else { usageDie("harness plugin \(action) requires <plugin>") }
   var params = harnessScopeParams(workspace)
@@ -178,9 +151,9 @@ private func harnessPluginSet(_ args: [String], action: String, enabled: Any) ->
 private func harnessPrioritySet(_ args: [String]) -> Never {
   var rest = args
   let role = takeOption(&rest, "--role", requires: "a <name>")
-  let workspace = takeHarnessWorkspace(&rest)
+  let workspace = takeWorkspaceToken(&rest)
   let empty = takeFlag(&rest, "--empty")
-  if hasHelp(rest) { harnessUsageExit(0) }
+  if hasHelp(rest) { usageExit(harnessUsage, 0) }
   rejectLeftovers(rest, positionals: rest.count)
   if empty {
     guard rest.isEmpty else { usageDie("pass <cli>:<model>... or --empty, not both") }
@@ -207,8 +180,8 @@ private func harnessPrioritySet(_ args: [String]) -> Never {
 private func harnessPriorityUnset(_ args: [String]) -> Never {
   var rest = args
   let role = takeOption(&rest, "--role", requires: "a <name>")
-  let workspace = takeHarnessWorkspace(&rest)
-  if hasHelp(rest) { harnessUsageExit(0) }
+  let workspace = takeWorkspaceToken(&rest)
+  if hasHelp(rest) { usageExit(harnessUsage, 0) }
   rejectLeftovers(rest, positionals: 0)
   var params = harnessScopeParams(workspace)
   params["chain"] = NSNull()
@@ -219,7 +192,7 @@ private func harnessPriorityUnset(_ args: [String]) -> Never {
 }
 
 private func harnessTrustList(_ args: [String]) -> Never {
-  if hasHelp(args) { harnessUsageExit(0) }
+  if hasHelp(args) { usageExit(harnessUsage, 0) }
   rejectLeftovers(args, positionals: 0)
   harnessRespond(callOrExit("harness_trust_list", [:]), printHarnessTrustList)
 }
@@ -227,7 +200,7 @@ private func harnessTrustList(_ args: [String]) -> Never {
 private func harnessTrustRevoke(_ args: [String]) -> Never {
   var rest = args
   let kind = takeOption(&rest, "--kind", requires: "git or directory")
-  if hasHelp(rest) { harnessUsageExit(0) }
+  if hasHelp(rest) { usageExit(harnessUsage, 0) }
   rejectLeftovers(rest, positionals: 1)
   guard let path = rest.first else { usageDie("harness trust revoke requires <absPath>") }
   requireAbsolutePath(path, "harness trust revoke")

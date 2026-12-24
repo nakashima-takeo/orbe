@@ -14,7 +14,7 @@ import XCTest
 /// **help を読んで組み立てる利用者と AI にとっての語彙**だけで、打てば通る機能が「無いもの」になる。
 /// どれもサーバ不要で出る経路なので、ここは `WindowController` を立てずに測る。
 extension OrbeCliProcessTests {
-  /// `orb agent --help` / `orb wait --help` が写す既定タイムアウトは control の `WaitTimeout` と同じ値。
+  /// `orb agent --help` / `orb wait --help` / `orb job --help` が写す既定タイムアウトは control の `WaitTimeout` と同じ値。
   ///
   /// 既定を決めるのは control で、help は socket 不達でも出す必要があるため値を写している。写しが
   /// 古い値を言い続けると、`--timeout-ms` を省く利用者と AI が待ち時間を誤って見積もる。
@@ -33,6 +33,12 @@ extension OrbeCliProcessTests {
     XCTAssertTrue(
       wait.stdout.contains("--timeout-ms defaults to \(WaitTimeout.eventDefaultMs)"),
       "wait --help の既定が WaitTimeout.eventDefaultMs と食い違っている: \(wait.stdout)")
+
+    let job = ControlProcess.orbWithoutServer(["job", "--help"])
+    XCTAssertEqual(job.status, 0, "job --help は socket 不達でも exit 0: \(job.stderr)")
+    XCTAssertTrue(
+      job.stdout.contains("(default \(WaitTimeout.promptDefaultMs) ms)"),
+      "job --help の wait の既定が WaitTimeout.promptDefaultMs と食い違っている: \(job.stdout)")
   }
 
   /// `orb tab --help` の `KEYS:` は control の `ControlKey.namedKeys` と同じ集合。
@@ -100,9 +106,10 @@ extension OrbeCliProcessTests {
     }
   }
 
-  /// `--workspace` に**値を必須で**取るコマンドの USAGE 行は、その値が `<id|current>` だと示す。
+  /// `--workspace` に**値を必須で**取るコマンドの USAGE 行は、その値が `<id|current>` だと示す。`current` を受けない
+  /// コマンド（`job` の登録）の行は、`<id>` だけを示す。
   ///
-  /// `current` は数値 id と対等な指定で、受け付ける側は全ドメイン共通の 1 実装
+  /// 受けるコマンドでは、`current` は workspace の ID と対等な指定で、解決は全ドメイン共通の 1 実装
   /// （`testWorkspaceFlagIsStrictWhereSpecRequiresAnId` が振る舞いを固定している）。
   ///
   /// どの行を測るかは binary 自身に決めさせる: bare `--workspace` が `requires an <id>` で落ちる
@@ -127,9 +134,11 @@ extension OrbeCliProcessTests {
       let bare = ControlProcess.orbWithoutServer(command + ["--workspace"])
       guard bare.stderr.contains("--workspace requires an <id>") else { continue }
       measured.append(line)
+      let current = ControlProcess.orbWithoutServer(command + ["--workspace", "current"])
+      let value = current.stderr.contains("not current") ? "<id>" : "<id|current>"
       XCTAssertTrue(
-        line.contains("--workspace <id|current>"),
-        "値必須の --workspace が current も取ることを usage が示していない: \(line)")
+        line.contains("--workspace \(value)"),
+        "値必須の --workspace が current を取るかどうかを、usage が正しく示していない: \(line)")
     }
     XCTAssertFalse(
       measured.isEmpty, "値必須の --workspace を持つコマンドが 1 つも見つからない（判定の空振り）")

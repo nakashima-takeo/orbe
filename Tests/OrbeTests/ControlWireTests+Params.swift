@@ -78,7 +78,7 @@ extension ControlWireTests {
       ("completion_accept", ["tabId": tab]),
       ("session_log", ["since": "2026-01-01T00:00:00.000Z", "limit": 10]),
       ("restore_sessions", ["sessionIds": ["sess-1"]]),
-    ] + harnessRequests
+    ] + harnessRequests + jobRequests + jobRunRequests
   }
 
   /// `validRequests` を method 引きにしたもの。
@@ -134,37 +134,60 @@ extension ControlWireTests {
       RequiredParam(method: "harness_priority_set", key: "chain", code: -32602),
       RequiredParam(method: "harness_priority_set", key: "scope", code: -32602),
       RequiredParam(method: "harness_trust_revoke", key: "path", code: -32602),
-    ]
+      RequiredParam(method: "calendar_set", key: "definition", code: -32602),
+      RequiredParam(method: "calendar_delete", key: "calendarId", code: -32602),
+      RequiredParam(method: "job_resource_set", key: "name", code: -32602),
+      RequiredParam(method: "job_resource_set", key: "capacity", code: -32602),
+      RequiredParam(method: "job_resource_delete", key: "name", code: -32602),
+      RequiredParam(method: "job_get", key: "workspaceId", code: -32602),
+      RequiredParam(method: "job_get", key: "jobId", code: -32602),
+      RequiredParam(method: "job_set", key: "workspaceId", code: -32602),
+      RequiredParam(method: "job_set", key: "definition", code: -32602),
+      RequiredParam(method: "job_dry_run", key: "workspaceId", code: -32602),
+      RequiredParam(method: "job_dry_run", key: "definition", code: -32602),
+      RequiredParam(method: "job_operate", key: "workspaceId", code: -32602),
+      RequiredParam(method: "job_operate", key: "jobId", code: -32602),
+      RequiredParam(method: "job_operate", key: "action", code: -32602),
+      RequiredParam(method: "job_export", key: "workspaceId", code: -32602),
+      RequiredParam(method: "job_import", key: "workspaceId", code: -32602),
+      RequiredParam(method: "job_import", key: "bundle", code: -32602),
+    ] + requiredJobRunParams
   }
 
   // MARK: - 方式 1: ガードのある必須 param
 
   /// 正しい名前の一式は成功し、必須キーを 1 つ落とすと定められたコードになる。
   /// サーバ側でキーを改名すると「落とした」のと同じになり、成功側の assert が落ちる。
-  func testRequiredParamNamesAreFixed() {
+  func testRequiredParamNamesAreFixed() throws {
+    try storeJobs()
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
+    registerJobTargets(on: wire)
     let fixtures = fixtures(fake)
     var id = 0
 
-    for spec in requiredParams {
-      guard let full = fixtures[spec.method] else {
-        XCTFail("\(spec.method) の正しい params 一式が表に無い")
+    // ジョブの操作は、同じものを 2 度は受け付けないので、正しい一式は method ごとに 1 度だけ送る。
+    let methods = Dictionary(grouping: requiredParams, by: \.method).sorted { $0.key < $1.key }
+    for (method, specs) in methods {
+      guard let full = fixtures[method] else {
+        XCTFail("\(method) の正しい params 一式が表に無い")
         continue
       }
       id += 1
-      let accepted = wire.request(id: id, method: spec.method, params: full)
+      let accepted = wire.request(id: id, method: method, params: full)
       XCTAssertNil(
         accepted?["error"],
-        "\(spec.method) は正しいキー名（\(full.keys.sorted().joined(separator: ", "))）で成功する"
+        "\(method) は正しいキー名（\(full.keys.sorted().joined(separator: ", "))）で成功する"
           + "——サーバ側だけキーを改名するとここが落ちる")
 
-      id += 1
-      var dropped = full
-      dropped[spec.key] = nil
-      XCTAssertEqual(
-        errorCode(wire.request(id: id, method: spec.method, params: dropped)), spec.code,
-        "\(spec.method) から \(spec.key) を落とすと \(spec.code)")
+      for spec in specs {
+        id += 1
+        var dropped = full
+        dropped[spec.key] = nil
+        XCTAssertEqual(
+          errorCode(wire.request(id: id, method: method, params: dropped)), spec.code,
+          "\(method) から \(spec.key) を落とすと \(spec.code)")
+      }
     }
   }
 

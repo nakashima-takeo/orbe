@@ -23,6 +23,8 @@ final class JobRunner {
   let clock: TimerClock
   /// 今の Mac のタイムゾーンを読む。
   let readTimeZone: () -> TimeZone
+  /// ワークスペースで使えるロールとスキル。ワークスペースが無ければ nil。
+  let extensionCatalog: (UUID) -> HarnessExtensionRuntimeView?
   /// ワークスペースのフォルダ。ワークスペースが無ければ nil。
   let workspaceFolder: (UUID) -> String?
 
@@ -34,7 +36,7 @@ final class JobRunner {
 
   private(set) var runs = ActiveJobRuns()
   /// 終わっていない実行の、最後に保存した内容。変わった実行は、これと比べて求める。
-  private var savedRuns: [UUID: JobRun] = [:]
+  private(set) var savedRuns: [UUID: JobRun] = [:]
   /// 保存できていない、ステップを動かした記録。状態からは求め直せない。
   private var unsavedAttempts: [StepAttemptEvent] = []
   /// 保存に失敗し、`runs` が DB より先に進んでいる。
@@ -44,6 +46,8 @@ final class JobRunner {
   var commands: [StepAddress: RunningCommand] = [:]
   /// `subjob` のステップの時間の上限の予約を、取り消す閉包。
   var subjobTimeouts: [StepAddress: () -> Void] = [:]
+  /// 実行が落ち着くのを待つもの。
+  var runWaiters: [UUID: RunWaiter] = [:]
   /// 起動の内容を決めるスレッド。ログインシェルの PATH を待つことがあるので、同時に始まったコマンドの数だけスレッドを塞がないように、
   /// 1 本にする。
   let launchQueue = DispatchQueue(label: "dev.orbe.jobs.launch", qos: .userInitiated)
@@ -68,12 +72,14 @@ final class JobRunner {
   init(
     folder: URL? = nil, now: @escaping () -> Date = { Date() }, clock: TimerClock = .uptime,
     localTimeZone: @escaping () -> TimeZone = { .current },
+    extensionCatalog: @escaping (UUID) -> HarnessExtensionRuntimeView?,
     workspaceFolder: @escaping (UUID) -> String?
   ) {
     self.now = now
     self.clock = clock
     readTimeZone = localTimeZone
     self.localTimeZone = localTimeZone()
+    self.extensionCatalog = extensionCatalog
     self.workspaceFolder = workspaceFolder
     var onFault: ((String) -> Void)?
     store = JobStore.open(folder: folder, now: now()) { onFault?($0) }
@@ -213,6 +219,7 @@ extension JobRunner {
     isFollowingUp = false
     armTimer()
     notifyIfIdle()
+    wakeRunWaiters()
   }
 
   /// 待つ時間の上限と、次に予定を評価する時刻の、早い方に合わせる。どちらも Mac がスリープしていた間も進むので、壁時計に合わせる。
@@ -255,6 +262,7 @@ extension JobRunner {
     for cancel in subjobTimeouts.values { cancel() }
     subjobTimeouts = [:]
     for step in commands.keys { stop(step) }
+    wakeRunWaiters()
   }
 }
 

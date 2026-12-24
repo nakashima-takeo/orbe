@@ -6,15 +6,20 @@ import XCTest
 
 /// 履歴を残す範囲・削除・ステップのログ。
 extension JobStoreTests {
-  /// 1 度も動かずに終わった実行を保存する。
-  private func saveEndedRun(
-    of job: JobDefinition, in store: JobStore, at now: Date,
-    _ end: (inout JobRun) throws -> Void = { try $0.cancel() }
-  ) throws -> UUID {
+  /// 中断で終わった実行。
+  private func cancelledRun(of job: JobDefinition, stage: JobRun.Stage) throws -> JobRun {
     var run = JobRun(
       id: UUID(), workspace: Self.workspace, definition: job,
-      inputs: JobValues(triggerKind: .manual))
-    try end(&run)
+      inputs: JobValues(triggerKind: .manual), stage: stage)
+    try run.cancel()
+    return run
+  }
+
+  /// 始まった後に終わった実行を保存する。
+  private func saveEndedRun(
+    of job: JobDefinition, in store: JobStore, at now: Date
+  ) throws -> UUID {
+    let run = try cancelledRun(of: job, stage: .begun)
     try store.save(JobStateChanges(runs: [run]), now: now)
     return run.id
   }
@@ -61,23 +66,49 @@ extension JobStoreTests {
       try stored(recent, in: reopened), Array(recent.dropFirst()), "100 回を超えても、7 日以内は残る")
   }
 
-  /// 見送りが続いても、動いた実行の履歴を押し出さない。残す範囲を外れた履歴は、ほかのジョブの実行が終わったときにも消す。
-  func testDismissedRunsAreCountedSeparately() throws {
+  /// 見送りや、始まる前の中断が続いても、動いた実行の履歴を押し出さない。残す範囲を外れた履歴は、ほかのジョブの実行が終わったときにも消す。
+  func testRunsThatNeverStartedAreCountedSeparately() throws {
     let store = openStore()
     let (job, other) = (try Self.define("job"), try Self.define("other"))
     for job in [job, other] { try register(job, in: store) }
-    var (ran, dismissed): ([UUID], [UUID]) = ([], [])
+    var (ran, neverStarted): ([UUID], [UUID]) = ([], [])
     for second in 0..<101 {
       let now = Self.base.addingTimeInterval(Double(second))
       ran.append(try saveEndedRun(of: job, in: store, at: now))
-      dismissed.append(
-        try saveEndedRun(of: job, in: store, at: now) { $0.dismiss(reason: "still running") })
+      var dismissed = JobRun(
+        id: UUID(), workspace: Self.workspace, definition: job,
+        inputs: JobValues(triggerKind: .schedule))
+      dismissed.dismiss(reason: "still running")
+      let ended =
+        try second.isMultiple(of: 2)
+        ? dismissed : cancelledRun(of: job, stage: .waiting(since: nil))
+      try store.save(JobStateChanges(runs: [ended]), now: now)
+      neverStarted.append(ended.id)
     }
 
     _ = try saveEndedRun(of: other, in: store, at: Self.hours(60 * 24))
 
     XCTAssertEqual(try stored(ran, in: store), Array(ran.dropFirst()))
-    XCTAssertEqual(try stored(dismissed, in: store), Array(dismissed.dropFirst()))
+    XCTAssertEqual(try stored(neverStarted, in: store), Array(neverStarted.dropFirst()))
+  }
+
+  /// まとめて取り消した実行は、終わった日時がすべて同じになる。日時だけで古さを決めると、何件あっても消えない。
+  func testOfRunsCancelledTogetherOnlyTheLatestHundredAreKept() throws {
+    let store = openStore()
+    let (job, other) = (try Self.define("job"), try Self.define("other"))
+    for job in [job, other] { try register(job, in: store) }
+    let ran = try saveEndedRun(of: job, in: store, at: Self.base)
+    let cancelled = try (0..<103).map { _ in
+      try cancelledRun(of: job, stage: .waiting(since: nil))
+    }
+
+    try store.save(JobStateChanges(runs: cancelled), now: Self.hours(30 * 24))
+    XCTAssertEqual(try stored([ran], in: store), [ran], "取り消しが、動いた実行の履歴を押し出している")
+    _ = try saveEndedRun(of: other, in: store, at: Self.hours(60 * 24))
+
+    XCTAssertEqual(
+      try stored([ran] + cancelled.map(\.id), in: store),
+      [ran] + cancelled.dropFirst(3).map(\.id))
   }
 
   /// 呼ばれた実行は、呼ばれたジョブを削除しても残り、呼んだ実行と一緒に消える。

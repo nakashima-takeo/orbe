@@ -82,7 +82,7 @@ func endReason(from obj: [String: Any]?) -> String? {
 }
 
 /// 文言の整形。C0 制御文字（改行・タブ以外）を落とし、trim して空なら nil、1000 文字で切る（表示は
-/// 3 行 clamp。制御ソケットの 1 行上限〔ControlLineFramer 1MiB〕に対する防御でもあり、十分下回る）。
+/// 3 行 clamp。制御ソケットの 1 行上限〔ControlLineFramer〕に対する防御でもあり、十分下回る）。
 /// 制御文字を落とすのは、文言がエージェント（＝untrusted な入力を読む LLM）の生成文で、`orb agent
 /// prompt` の stdout として操作者の端末へ生で流れるため——ESC 列が端末に解釈されると行の上書きに
 /// よる出力の偽装や OSC の副作用が成立する。正当な応答が制御文字を要する場面は無い。
