@@ -40,13 +40,15 @@ extension JobRunnerTests {
   }
 
   /// 閉じた `runner` が残したコマンドを、開き直した側が、猶予の後に止めて、操作できるようになるまで待つ。`clock` を進めると、閉じた
-  /// `runner` が張った SIGKILL の予約が走るので、別の時計を使う。
-  func reopenStoppingLeftovers() {
+  /// `runner` が登録した SIGKILL の予約が実行されるので、別の時計を使い、それを返す。
+  @discardableResult
+  func reopenStoppingLeftovers() -> ManualClock {
     let restarted = ManualClock()
     launchRunner(clock: restarted.makeTimers().clock)
     pumpMain(until: { restarted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
     restarted.advance(by: JobCommand.grace.kill * 1.1)
     awaitReady()
+    return restarted
   }
 
   // MARK: - 終了

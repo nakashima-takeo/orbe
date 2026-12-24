@@ -27,6 +27,32 @@ extension JobRunnerTests {
     try leaveAProcess("crash", endsAfterCrash: true) { _ in clock.advance(by: 1) }
   }
 
+  /// 止めた後の記録を保存できない。中断にするのは、空き容量ができて、保存できてから。
+  func testLeftoverProcessesAreStoppedOnAFullDisk() throws {
+    openRunner(isTimed: true)
+    try register(
+      "holder", Self.port, steps: [Self.shell("a", "\(stubbornSleep(pidIn: "pid")); wait")])
+    try register("next", Self.port, steps: [checkingStep(pidIn: "pid")])
+    let holder = try start("holder")
+    for name in ["pid", "pid.ready"] { awaitFile(name) }
+    let next = try start("next")
+    let left = try pid(in: "pid")
+    defer { kill(left, SIGKILL) }
+    try crash()
+
+    var restarted = ManualClock()
+    try withFullDisk(in: jobsFolder()) {
+      restarted = reopenStoppingLeftovers()
+
+      assertGone(left)
+      XCTAssertEqual(try stored(holder).status, .running, "前提: 保存できていない")
+    }
+    restarted.advance(by: JobRunner.saveRetryInterval)
+
+    XCTAssertEqual(try ended(next).result("a")?.output, "alone")
+    XCTAssertEqual(try stored(holder).status, .cancelled)
+  }
+
   /// `leaveAProcess` のシェルが自分で終わるようにする。
   private func endShell(_ name: String) {
     FileManager.default.createFile(atPath: path(name + ".go"), contents: nil)
