@@ -104,16 +104,16 @@ struct StepAttemptEnd: Equatable, Sendable {
 struct OpenStepAttempt: Equatable {
   let step: StepAddress
   var conversation: UUID?
-  /// 空なら、プロセスは動き出していない。
-  var processGroups: [ProcessGroupRecord] = []
+  /// 起動したプロセスグループの番号。空なら、プロセスは動き出していない。
+  var processGroups: [pid_t] = []
 }
 
 enum StepAttemptEvent: Equatable, Sendable {
   case began(StepAddress)
   /// 使う会話を記録する。会話は、この記録を保存した後に作る。
   case assigned(StepAddress, conversation: UUID)
-  /// 今のプロセスを記録する。プロセスを動かす前と、残ったプロセスを止める前に保存する。1 回の試行で、グループごとに 1 つずつ持てる。
-  case processes(StepAddress, ProcessGroupRecord)
+  /// プロセスグループを起動した。プロセスを動かす前に保存する。1 回の試行で、グループごとに 1 つずつ持てる。
+  case launched(StepAddress, group: pid_t)
   case ended(StepAddress, StepAttemptEnd)
 }
 

@@ -36,7 +36,7 @@ final class JobConversationTabTests: OrbeTestCase {
   }
 
   override func tearDown() {
-    runner.close()
+    runner.closeAndStop()
     pumpMain(until: { runner.isIdle }, timeout: 20, "会話が残っている")
     wc.finalizeHarnessForTermination()
     super.tearDown()
@@ -226,7 +226,7 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertTrue(body.isHeldByJob, "\(body.binding)")
 
     let cli = try XCTUnwrap(runner.store.openAttempts().first?.processGroups.first)
-    XCTAssertEqual(kill(cli.number, SIGKILL), 0)
+    XCTAssertEqual(kill(cli, SIGKILL), 0)
     try awaitRun(id)
 
     XCTAssertEqual(try runner.store.run(id)?.run.get().status, .failed)
@@ -240,7 +240,7 @@ final class JobConversationTabTests: OrbeTestCase {
     let id = try start("!permission deploy")
     _ = try awaitJobPill()
     let conversation = try XCTUnwrap(runner.conversationsToOpen(of: id).first)
-    runner.close()
+    runner.closeAndStop()
     pumpMain(until: { runner.isIdle }, timeout: 20, "前提: 会話が止まる")
     runner = makeRunner()
     wc.connectJobs(runner)

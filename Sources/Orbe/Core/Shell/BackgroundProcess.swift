@@ -31,6 +31,7 @@ final class BackgroundProcess {
   private var finished = false
   private var stopReason: Ending?
   private var completion: ((Outcome) -> Void)?
+  private var recorder: ProcessGroupRecorder?
 
   private var stdoutCaptured = Captured()
   private var stderrCaptured = Captured()
@@ -57,15 +58,19 @@ final class BackgroundProcess {
   }
 
   /// 一時停止した状態で起動し、子が動き出す前に、裏で `onLaunch` を呼ぶ。`resume()` を呼ぶと動き出し、`stop()` を呼ぶと動かずに終わる。
-  /// 経過時間と無出力の上限は、動き出してから数える。起動できなければ、`onLaunch` は呼ばない。ほかは `start` と同じ。
+  /// 経過時間と無出力の上限は、動き出してから数える。ほかは `start` と同じ。
+  ///
+  /// 自分が先に消えても、残ったプロセスを次に見つけられるように、`record` が返すファイルへ、グループの記録を残す。`record` と `onLaunch` には、
+  /// グループの番号を渡す。起動できないか、記録を作れなければ、`onLaunch` は呼ばずに `.launchFailed` で終わる。
   func startSuspended(
-    onLaunch: @escaping (ProcessGroupRecord) -> Void, _ completion: @escaping (Outcome) -> Void
+    record: @escaping (pid_t) -> ProcessGroupRecord, onLaunch: @escaping (pid_t) -> Void,
+    _ completion: @escaping (Outcome) -> Void
   ) {
     start(isSuspended: true, completion) { [self] in
-      guard let record = ProcessGroupRecord(leader: pid) else {
-        return terminate(.launchFailed(ESRCH))
-      }
-      onLaunch(record)
+      do throws(POSIXError) {
+        recorder = try ProcessGroupRecorder(record(pid), queue: queue, clock: clock)
+        onLaunch(pid)
+      } catch { terminate(.launchFailed(error.code.rawValue)) }
     }
   }
 
@@ -172,7 +177,9 @@ final class BackgroundProcess {
     (stdoutPipe, stderrPipe) = (out.read, err.read)
     read(out.read, isStdout: true)
     read(err.read, isStdout: false)
-    if let input, let data = spec.stdin { write(data, to: input.write) }
+    if let input, let data = spec.stdin {
+      sources.append(Self.write(data, to: input.write, on: queue))
+    }
     return nil
   }
 
@@ -221,29 +228,6 @@ final class BackgroundProcess {
     if !stdoutEOF { stdoutEOF = receiveAvailable(stdoutPipe, isStdout: true) }
     if !stderrEOF { stderrEOF = receiveAvailable(stderrPipe, isStdout: false) }
     return stdoutEOF && stderrEOF
-  }
-
-  private func write(_ data: Data, to fd: Int32) {
-    _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
-    _ = fcntl(fd, F_SETNOSIGPIPE, 1)
-    var remaining = data
-    let source = DispatchSource.makeWriteSource(fileDescriptor: fd, queue: queue)
-    source.setEventHandler { [unowned source] in
-      while !remaining.isEmpty {
-        let count = remaining.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
-        if count > 0 {
-          remaining.removeFirst(count)
-          continue
-        }
-        if count < 0, errno == EINTR { continue }
-        if count < 0, errno == EAGAIN { return }
-        break
-      }
-      source.cancel()
-    }
-    source.setCancelHandler { Darwin.close(fd) }
-    sources.append(source)
-    source.resume()
   }
 
   // MARK: - 出力
@@ -320,10 +304,10 @@ final class BackgroundProcess {
   private func endGroup() {
     guard !isEndingGroup else { return }
     isEndingGroup = true
-    killpg(pid, SIGTERM)
+    signalGroup(SIGTERM)
     _ = clock.schedule(clock.now() + spec.grace.kill, queue) { [self] in
       guard !finished else { return }
-      killpg(pid, SIGKILL)
+      signalGroup(SIGKILL)
       // SIGKILL でも消えないもの（カーネルの中で止まっているものなど）を、無期限には待たない。
       _ = clock.schedule(clock.now() + Self.reapGrace, queue) { [self] in
         gaveUpGroup = true
@@ -332,9 +316,15 @@ final class BackgroundProcess {
     }
   }
 
+  private func signalGroup(_ signal: Int32) {
+    recorder?.update()
+    killpg(pid, signal)
+  }
+
   private func noteLeaderExit() {
     leaderExited = true
     disarmLimits()
+    recorder?.update()
     if !drainEnded, !(stdoutEOF && stderrEOF) {
       _ = clock.schedule(drainDeadline, queue) { [self] in
         endDrain()
@@ -365,6 +355,7 @@ final class BackgroundProcess {
     guard !finished, leaderExited, drainEnded || (stdoutEOF && stderrEOF) else { return }
     let isEmpty = LeftoverProcessGroup.members(of: pid).allSatisfy { $0 == pid }
     guard !isEmpty, !gaveUpGroup else { return finish() }
+    recorder?.update()
     endGroup()
     // グループが空になったことを知らせる仕組みは無いので、繰り返し調べる。
     queue.asyncAfter(deadline: .now() + Self.pollInterval) { [self] in finishIfEnded() }
@@ -374,6 +365,7 @@ final class BackgroundProcess {
     // 残りが終わる直前に書いた出力は、読む番がまだ来ていないことがある。
     _ = receiveRest()
     finished = true
+    recorder?.end()
     for source in sources where !source.isCancelled { source.cancel() }
     var status: Int32 = 0
     let reaped = waitpid(pid, &status, 0) == pid

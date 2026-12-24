@@ -14,7 +14,7 @@ extension HarnessEngineTests {
     let registry = HarnessHubRegistry(store: store)
     defer { Support.shutdownAll(registry) }
     let id = UUID().uuidString
-    var recorded: [ProcessGroupRecord] = []
+    var recorded: [pid_t] = []
     let recorder = HarnessProcessRecorder(environment: [:]) { recorded.append($0) }
     let hub = try Support.awaitMain {
       try await registry.openNew(
@@ -49,6 +49,6 @@ extension HarnessEngineTests {
         saved: saved, options: Support.makeResumeOptions(owner: .job, processRecorder: recorder))
     }
     XCTAssertTrue(registry.isHeldByJob(conversationId: id))
-    XCTAssertEqual(Set(recorded.map(\.number)).count, 4, "開き直し")
+    XCTAssertEqual(Set(recorded).count, 4, "開き直し")
   }
 }

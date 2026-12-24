@@ -162,7 +162,10 @@ extension JobRunner {
       guard let self, phase == .ready, let running, running.end == nil else {
         throw JobConversations.Unavailable(reason: "stopped")
       }
-      do { try record(.processes(running.address, group)) {} } catch {
+      do {
+        try store.groupRecords(of: running.address.run)(group).create()
+        try record(.launched(running.address, group: group)) {}
+      } catch {
         throw JobConversations.Unavailable(reason: "could not record the process: \(error)")
       }
     }

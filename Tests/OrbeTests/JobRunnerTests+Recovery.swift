@@ -5,13 +5,19 @@ import XCTest
 
 @testable import Orbe
 
-/// アプリの終了と強制終了をまたいだ実行。強制終了の代わりに、SIGTERM を受けても終わらないプロセスを残したまま閉じ、同じ DB を開き直す。
+/// アプリの終了と強制終了をまたいだ実行。強制終了の代わりに、コマンドを動かしたまま閉じ、同じ保存データか、そのコピー（`crash`）を
+/// 開き直す。
 extension JobRunnerTests {
-  private static let port: JobFields = ["resources": ["port"]]
+  static let port: JobFields = ["resources": ["port"]]
 
   /// 今動いているコマンドの、プロセスグループの番号。
-  private func runningGroup() throws -> pid_t {
-    try XCTUnwrap(runner.store.openAttempts().first?.processGroups.first).number
+  func runningGroup() throws -> pid_t {
+    try XCTUnwrap(runner.store.openAttempts().first?.processGroups.first)
+  }
+
+  /// 番号が `group` のグループが、最後にいつ `run` のものだったかの記録。
+  func groupRecord(_ group: pid_t, of run: UUID) throws -> ProcessGroupRecord {
+    JobRunFolders(base: try jobsFolder().appendingPathComponent("runs")).groupRecord(group, of: run)
   }
 
   /// SIGTERM を無視する子（環境変数は読み取れる）を、テストが終わるまで背景で動かし、番号を
@@ -21,9 +27,26 @@ extension JobRunnerTests {
       + " < '\(gate.path)') & \(record("$!", in: name))"
   }
 
-  /// `pid` の子が動いていれば `together`、いなければ `alone` を出力するステップ。
-  private var checkingStep: JobFields {
-    Self.shell("a", "kill -0 $(cat '\(path("pid"))') 2>/dev/null && echo together || echo alone")
+  /// SIGTERM を無視する macOS 付属のプログラムを、背景で動かし、番号を `name` に書く、シェルの文。SIGTERM を無視し始めると `name.ready`
+  /// ができる。
+  func stubbornSleep(pidIn name: String) -> String {
+    "(trap '' TERM; touch '\(path(name + ".ready"))'; exec /bin/sleep 120) & "
+      + record("$!", in: name)
+  }
+
+  /// `name` の子が動いていれば `together`、いなければ `alone` を出力するステップ。
+  func checkingStep(pidIn name: String) -> JobFields {
+    Self.shell("a", "kill -0 $(cat '\(path(name))') 2>/dev/null && echo together || echo alone")
+  }
+
+  /// 閉じた `runner` が残したコマンドを、開き直した側が、猶予の後に止めて、操作できるようになるまで待つ。`clock` を進めると、閉じた
+  /// `runner` が張った SIGKILL の予約が走るので、別の時計を使う。
+  func reopenStoppingLeftovers() {
+    let restarted = ManualClock()
+    launchRunner(clock: restarted.makeTimers().clock)
+    pumpMain(until: { restarted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
+    restarted.advance(by: JobCommand.grace.kill * 1.1)
+    awaitReady()
   }
 
   // MARK: - 終了
@@ -92,21 +115,21 @@ extension JobRunnerTests {
   func testALeftoverProcessIsStoppedBeforeTheNextRunStarts() throws {
     openRunner(isTimed: true)
     let gate = try CommandGate()
-    // 起動したシェルは SIGTERM で先に終わり、SIGTERM を無視する子だけが残る。
     try register(
       "holder", Self.port,
       steps: [Self.shell("a", "\(stubbornAgent(gate, pidIn: "pid")); wait")])
-    try register("next", Self.port, steps: [checkingStep])
+    try register("next", Self.port, steps: [checkingStep(pidIn: "pid")])
     let holder = try start("holder")
     for name in ["pid", "ready"] { awaitFile(name) }
     let next = try start("next")
     let (leader, left) = (try runningGroup(), try pid(in: "pid"))
     defer { kill(left, SIGKILL) }
     runner.close()
-    pumpMain(until: { ProcessGroupRecord(leader: leader) == nil }, "前提: 起動したシェルが終わっている")
-    XCTAssertEqual(kill(left, 0), 0, "前提: 子が残っている")
+    // Orbe が消えた後に、起動したシェルが先に終わる。残った子は、環境変数から証明する。
+    try FileManager.default.removeItem(at: groupRecord(leader, of: holder).file)
+    kill(leader, SIGTERM)
+    pumpMain(until: { reapIfExited(leader) }, "前提: 起動したシェルが終わっている")
 
-    // `clock` を進めると、閉じた `runner` が張った SIGKILL の予約が走る。
     let restarted = ManualClock()
     launchRunner(clock: restarted.makeTimers().clock)
     pumpMain(until: { restarted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
@@ -124,78 +147,28 @@ extension JobRunnerTests {
     XCTAssertFalse(reason.contains("\(leader)"), "止まったので、残っているとは書かない: \(reason)")
   }
 
-  /// 回収の途中で終わると、証明に使ったプロセスが先に消えて、環境変数を読めない macOS 付属のプログラムだけが残ることがある。
+  /// 回収の途中で終わると、SIGTERM で先に終わるシェルが消えて、環境変数を読めない macOS 付属のプログラムだけが残ることがある。
   func testProcessesLeftByAnInterruptedRecoveryAreStoppedBeforeTheNextRunStarts() throws {
     openRunner(isTimed: true)
-    let gate = try CommandGate()
     try register(
-      "holder", Self.port,
-      steps: [
-        Self.shell(
-          "a",
-          "\(stubbornAgent(gate, pidIn: "agent")); "
-            + "(trap '' TERM; touch '\(path("sleeping"))'; exec /bin/sleep 120) & "
-            + "\(record("$!", in: "pid")); wait")
-      ])
-    try register("next", Self.port, steps: [checkingStep])
+      "holder", Self.port, steps: [Self.shell("a", "\(stubbornSleep(pidIn: "pid")); wait")])
+    try register("next", Self.port, steps: [checkingStep(pidIn: "pid")])
     _ = try start("holder")
-    for name in ["agent", "pid", "ready", "sleeping"] { awaitFile(name) }
+    for name in ["pid", "pid.ready"] { awaitFile(name) }
     let next = try start("next")
     let (leader, left) = (try runningGroup(), try pid(in: "pid"))
     defer { kill(left, SIGKILL) }
-    runner.close()
-    pumpMain(until: { ProcessGroupRecord(leader: leader) == nil }, "前提: 起動したシェルが終わっている")
+    try crash()
 
-    let interrupted = ManualClock()
-    launchRunner(clock: interrupted.makeTimers().clock)
-    pumpMain(until: { interrupted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
-    let agent = try pid(in: "agent")
-    kill(agent, SIGKILL)
-    assertGone(agent)
+    launchRunner(clock: ManualClock().makeTimers().clock)
+    pumpMain(until: { reapIfExited(leader) }, "起動したシェルが止まらない")
     XCTAssertEqual(runner.phase, .preparing, "前提: 回収の途中")
-    runner.close()
+    try crash()
     XCTAssertEqual(kill(left, 0), 0, "前提: 子が残っている")
 
-    let restarted = ManualClock()
-    launchRunner(clock: restarted.makeTimers().clock)
-    pumpMain(until: { restarted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
-    restarted.advance(by: JobCommand.grace.kill * 1.1)
-    awaitReady()
+    reopenStoppingLeftovers()
 
     XCTAssertEqual(try ended(next).result("a")?.output, "alone")
-  }
-
-  /// 空き容量を使い切っているプロセスが残ると、保存できないままになる。
-  func testALeftoverProcessIsStoppedEvenIfItCannotBeSaved() throws {
-    openRunner(isTimed: true)
-    let gate = try CommandGate()
-    try register(
-      "job", steps: [Self.shell("a", "\(stubbornAgent(gate, pidIn: "pid")); wait")])
-    let job = try start("job")
-    for name in ["pid", "ready"] { awaitFile(name) }
-    let left = try pid(in: "pid")
-    defer { kill(left, SIGKILL) }
-    runner.close()
-
-    let restarted = ManualClock()
-    launchRunner(clock: restarted.makeTimers().clock)
-    // 閉じる前にトリガーを足すと、開くときの検査で、DB が退避される。
-    var isBlocked = false
-    runner.store.whenSettled {
-      isBlocked =
-        (try? self.execute(
-          """
-          CREATE TRIGGER full BEFORE UPDATE OF process_members ON step_processes
-          BEGIN SELECT RAISE(ABORT, 'full'); END
-          """)) != nil
-    }
-    pumpMain(until: { restarted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
-    restarted.advance(by: JobCommand.grace.kill * 1.1)
-    awaitReady()
-
-    XCTAssertTrue(isBlocked, "前提: 保存できない")
-    assertGone(left)
-    XCTAssertEqual(try stored(job).status, .cancelled)
   }
 
   /// 動き出す前に終わったコマンドは、何もしていないので、やり直してよい。動き出した後に終わったものと、理由で見分けられる。
@@ -223,14 +196,14 @@ extension JobRunnerTests {
     XCTAssertFalse(exists("ran"))
   }
 
-  /// 記録した番号を、無関係なプロセスが使っていることがある。止めずに、残っているかもしれないことを書いて、待っていた実行へ進む。
+  /// 保存した番号を、無関係なプロセスが使っていることがある。止めずに、残っているかもしれないことを書いて、待っていた実行へ進む。
   /// 終了の前に中断を求めていた実行でも書く。
   func testAProcessNotProvenToBeOursIsLeftRunningAndNoted() throws {
     for isCancelled in [false, true] {
       openRunner(isTimed: true)
       let name = "holder-\(isCancelled)"
       let gate = try CommandGate(name)
-      // 環境変数を空にし、記録したプロセスの開始時刻だけで見分けさせる。
+      // 環境変数を空にし、グループの記録だけで見分けさせる。
       let script = path("script-\(isCancelled)")
       try "trap '' TERM; \(record("$$", in: "pid-\(isCancelled)")); \(gate.wait)\n"
         .write(toFile: script, atomically: true, encoding: .utf8)
@@ -243,12 +216,8 @@ extension JobRunnerTests {
       let group = try runningGroup()
       defer { kill(group, SIGKILL) }
       if isCancelled { try runner.cancel(holder) }
-      try execute(
-        """
-        UPDATE step_processes SET process_members = json_set(
-          process_members, '$[0].startedAt', process_members ->> '$[0].startedAt' - 1)
-        """)
       runner.close()
+      try FileManager.default.removeItem(at: groupRecord(group, of: holder).file)
 
       openRunner()
 

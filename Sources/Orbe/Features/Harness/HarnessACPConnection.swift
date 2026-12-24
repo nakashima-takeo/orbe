@@ -175,10 +175,8 @@ final class HarnessACPConnection: @unchecked Sendable {
   /// どの時点で Orbe が強制終了しても、記録の無い AI が動いていないようにする。
   @MainActor
   private func resume(recordedBy recorder: HarnessProcessRecorder) throws {
-    guard let group = ProcessGroupRecord(leader: process.pid) else {
-      throw HarnessACPError.connectionClosed
-    }
-    try recorder.record(group)
+    guard !hasExited else { throw HarnessACPError.connectionClosed }
+    try recorder.record(process.pid)
     process.resume()
   }
 

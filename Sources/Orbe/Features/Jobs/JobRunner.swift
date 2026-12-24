@@ -266,6 +266,13 @@ extension JobRunner {
 
   /// 記録できなくなったので、すべての実行を止める。記録できないまま動かすと、次の起動で、残ったプロセスを見つけられない。
   func abandon(_ reason: String) {
+    discardRuns(reason)
+    for step in [StepAddress](commands.keys) + conversations.map(\.address) { stop(step) }
+    onRunsEnded?()
+  }
+
+  /// 操作を受け付けず、実行を進めないようにする。動いているコマンドと会話は止めない。
+  func discardRuns(_ reason: String) {
     phase = .unavailable(reason)
     runs = ActiveJobRuns()
     savedRuns = [:]
@@ -278,9 +285,7 @@ extension JobRunner {
     cancelEvaluationRetry = nil
     for cancel in subjobTimeouts.values { cancel() }
     subjobTimeouts = [:]
-    for step in [StepAddress](commands.keys) + conversations.map(\.address) { stop(step) }
     wakeRunWaiters()
-    onRunsEnded?()
   }
 }
 

@@ -9,7 +9,7 @@ extension HarnessACPConnectionTests {
   func testTheProcessRunsOnlyAfterItIsRecorded() throws {
     let environment = TestScratch.caseDir.appendingPathComponent("env.json").path
     let hasRun = { FileManager.default.fileExists(atPath: environment) }
-    let recorded = LockedBox<[ProcessGroupRecord]>([])
+    let recorded = LockedBox<[pid_t]>([])
     let ranBeforeRecording = LockedBox(false)
     let conn = try HarnessTestSupport.awaitResult {
       try await HarnessACPConnection.start(
@@ -25,7 +25,7 @@ extension HarnessACPConnectionTests {
     defer { HarnessTestSupport.closeConnection(conn) }
 
     XCTAssertFalse(ranBeforeRecording.get())
-    XCTAssertEqual(recorded.get().map(\.number), [conn.process.pid])
+    XCTAssertEqual(recorded.get(), [conn.process.pid])
     XCTAssertEqual(try HarnessTestSupport.readJSON(atPath: environment)["MARK"]?.stringValue, "run")
   }
 
@@ -41,7 +41,7 @@ extension HarnessACPConnectionTests {
           HarnessTestSupport.makeOptions(
             arguments: ["--dump-env", environment],
             processRecorder: HarnessProcessRecorder(environment: [:]) { group in
-              recorded.set(group.number)
+              recorded.set(group)
               throw Full()
             }),
           events: HarnessTestSupport.makeEvents())

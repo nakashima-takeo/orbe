@@ -69,19 +69,16 @@ extension JobDatabase {
         WHERE \(Self.isOpenAttempt) RETURNING number
         """, Self.values(step) + [.uuid(conversation)]
       ) { _ in }
-    case .processes(let running, let group):
-      step = running
+    case .launched(let launched, let group):
+      step = launched
       recorded = try db.select(
         """
-        INSERT INTO step_processes (run_id, step_id, attempt, process_group, process_members)
-        SELECT run_id, step_id, number, ?3, ?4 FROM step_attempts
+        INSERT INTO step_processes (run_id, step_id, attempt, process_group)
+        SELECT run_id, step_id, number, ?3 FROM step_attempts
         WHERE \(Self.isOpenAttempt)
-        ON CONFLICT DO UPDATE SET process_members = excluded.process_members
+        ON CONFLICT DO UPDATE SET process_group = excluded.process_group
         RETURNING attempt
-        """,
-        Self.values(step) + [
-          .integer(Int64(group.number)), .text(try Self.json(group.members)),
-        ]
+        """, Self.values(step) + [.integer(Int64(group))]
       ) { _ in }
     case .ended(let ended, let end):
       step = ended
@@ -110,7 +107,7 @@ extension JobDatabase {
     var attempts: [OpenStepAttempt] = []
     for row in try db.select(
       """
-      SELECT a.run_id, a.step_id, a.conversation_id, p.process_group, p.process_members
+      SELECT a.run_id, a.step_id, a.conversation_id, p.process_group
       FROM runs CROSS JOIN step_attempts a ON a.run_id = runs.id
         LEFT JOIN step_processes p
           ON p.run_id = a.run_id AND p.step_id = a.step_id AND p.attempt = a.number
@@ -121,12 +118,7 @@ extension JobDatabase {
         (
           step: StepAddress(run: try row.requiredUUID(at: 0), step: try row.requiredText(at: 1)),
           conversation: row.uuid(at: 2),
-          group: try row.optionalInt64(at: 3).map { number in
-            ProcessGroupRecord(
-              number: pid_t(number),
-              members: try JSONDecoder().decode(
-                Set<ProcessIdentity>.self, from: Data(try row.requiredText(at: 4).utf8)))
-          }
+          group: row.optionalInt64(at: 3).map { pid_t($0) }
         )
       })
     {

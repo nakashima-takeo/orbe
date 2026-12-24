@@ -101,7 +101,7 @@ extension JobRunnerTests {
     let (interrupted, queued) = (try start("asking"), try start("asking"))
     awaitStatus(.waitingInput, interrupted)
     XCTAssertEqual(before.take(), ["失敗 failing", "確認待ち asking"])
-    runner.close()
+    runner.closeAndStop()
     pumpMain(until: { runner.isIdle }, timeout: 20, "前提: 会話が止まる")
 
     launchRunner { Date() }

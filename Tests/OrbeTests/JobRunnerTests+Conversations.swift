@@ -50,7 +50,7 @@ extension JobRunnerTests {
     let hub = try conversation()
     let process = try XCTUnwrap(hub.rootSession.connection).process.pid
     XCTAssertEqual(
-      try runner.store.openAttempts().flatMap(\.processGroups).map(\.number), [process],
+      try runner.store.openAttempts().flatMap(\.processGroups), [process],
       "Orbe が強制終了した後の起動で、残ったプロセスを止められない")
     let run = try ended(id)
 

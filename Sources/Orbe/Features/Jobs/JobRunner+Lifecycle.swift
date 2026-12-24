@@ -10,42 +10,26 @@ extension JobRunner {
     guard store.isAvailable else { return giveUp(store.unavailableReason ?? "") }
     do {
       let attempts = try store.openAttempts()
-      let groups = try attempts.flatMap { attempt in
-        let marker = JobCommand.marker(artifacts: try store.artifacts(of: attempt.step.run).path)
-        return attempt.processGroups.map { LeftoverProcessGroup(record: $0, marker: marker) }
-      }
-      DispatchQueue.global(qos: .userInitiated).async { [clock] in
-        let remaining = try? LeftoverProcessGroup.stop(
-          groups, killGrace: JobCommand.grace.kill, clock: clock
-        ) { records in
-          try DispatchQueue.main.sync {
-            try MainActor.assumeIsolated { try self.saveProcesses(records, of: attempts) }
-          }
+      var groups: [StepAddress: [LeftoverProcessGroup]] = [:]
+      for attempt in attempts {
+        let run = attempt.step.run
+        let record = try store.groupRecords(of: run)
+        let marker = JobCommand.marker(artifacts: try store.artifacts(of: run).path)
+        groups[attempt.step] = attempt.processGroups.map {
+          LeftoverProcessGroup(number: $0, record: record($0), marker: marker)
         }
-        guard let remaining else { return }
+      }
+      DispatchQueue.global(qos: .userInitiated).async { [clock, groups] in
+        let remaining = LeftoverProcessGroup.stop(
+          groups.values.flatMap(\.self), killGrace: JobCommand.grace.kill, clock: clock)
         DispatchQueue.main.async {
-          MainActor.assumeIsolated { self.restoreRuns(attempts, remaining) }
+          MainActor.assumeIsolated {
+            self.restoreRuns(
+              attempts, groups.mapValues { $0.filter(remaining.contains) })
+          }
         }
       }
     } catch { giveUp("the job database is unavailable: \(error)") }
-  }
-
-  /// 残ったプロセスを止めている途中で Orbe が終わっても、次の起動で証明できるように、今の記録を保存する。`records` のキーは、`attempts` が
-  /// 持つ記録。エラーを投げるのは、止めるのをやめるとき。
-  private func saveProcesses(
-    _ records: [ProcessGroupRecord: ProcessGroupRecord], of attempts: [OpenStepAttempt]
-  ) throws {
-    let events = attempts.flatMap { attempt in
-      attempt.processGroups.compactMap { records[$0] }.map {
-        StepAttemptEvent.processes(attempt.step, $0)
-      }
-    }
-    do { try store.save(JobStateChanges(attempts: events), now: now()) } catch {
-      // もう終了するので、続きは次の起動に任せる。
-      if isQuitting { throw error }
-      // 保存できなくても止める。空き容量を使い切っているプロセスが残ると、保存できないままになる。
-      NSLog("%@", "[jobs] failed to save the processes to stop: \(error)")
-    }
   }
 
   private func giveUp(_ reason: String) {
@@ -55,7 +39,7 @@ extension JobRunner {
 
   /// `remaining` は、止められなかったかもしれないプロセスグループ。
   private func restoreRuns(
-    _ attempts: [OpenStepAttempt], _ remaining: Set<ProcessGroupRecord>
+    _ attempts: [OpenStepAttempt], _ remaining: [StepAddress: [LeftoverProcessGroup]]
   ) {
     guard !isQuitting else { return }
     guard store.isAvailable else { return giveUp(store.unavailableReason ?? "") }
@@ -66,8 +50,7 @@ extension JobRunner {
         reasons[attempt.step] = "Orbe ended before this attempt started"
         continue
       }
-      let left = attempt.processGroups.filter(remaining.contains)
-      guard !left.isEmpty else { continue }
+      guard let left = remaining[attempt.step], !left.isEmpty else { continue }
       let note = left.map { "process group \($0.number) may still be running" }
         .joined(separator: "; ")
       reasons[attempt.step] = "\(Self.interruption); \(note)"
@@ -147,15 +130,13 @@ extension JobRunner {
     }
   }
 
-  /// 止まりきっていないプロセスへ停止を送り、DB を閉じる。記録は、次の起動の回収が終わらせる。
+  /// DB を閉じる。止まりきっていないプロセスは、次の起動の回収が止める。ここで止め始めると、止まるのを待てないので、止め始めた後に始まった
+  /// プロセスだけが残って、次の起動で証明できないことがある。
   func close() {
     isQuitting = true
-    for command in commands.values {
-      if case .running(let process) = command.state { process.stopSignalSync() }
-    }
     timeZoneObserver.map(NotificationCenter.default.removeObserver)
     timeZoneObserver = nil
-    abandon("the job database is closed")
+    discardRuns("the job database is closed")
     store.close()
   }
 }

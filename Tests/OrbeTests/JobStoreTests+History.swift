@@ -232,18 +232,14 @@ extension JobStoreTests {
     let run = try runner.start(job)
     let step = StepAddress(run: run, step: "a")
     let conversation = UUID()
-    let groups = [7, 9].map { number in
-      ProcessGroupRecord(number: number, members: [ProcessIdentity(pid: number, startedAt: 1)])
-    }
-    let earlier = ProcessGroupRecord(number: 7, members: [ProcessIdentity(pid: 7, startedAt: 0)])
     try store.save(
       JobStateChanges(
         attempts: [.assigned(step, conversation: conversation)]
-          + ([earlier] + groups).map { .processes(step, $0) }), now: Self.base)
+          + [7, 9, 7].map { .launched(step, group: $0) }), now: Self.base)
     XCTAssertEqual(
       try store.openAttempts(),
-      [OpenStepAttempt(step: step, conversation: conversation, processGroups: groups)],
-      "同じ番号のグループは、後の記録だけが残る")
+      [OpenStepAttempt(step: step, conversation: conversation, processGroups: [7, 9])],
+      "番号が使い回されても、1 つだけ残る")
 
     try runner.finish(
       run, "a", StepAttemptEnd(succeeded: false, reason: "stopped"), conversation: conversation)

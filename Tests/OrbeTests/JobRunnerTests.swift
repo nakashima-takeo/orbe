@@ -25,9 +25,9 @@ final class JobRunnerTests: OrbeTestCase {
   var runners: [JobRunner] = []
   var runner: JobRunner { runners[runners.count - 1] }
 
-  /// テストの成否によらず、起動したコマンドを残さない。
+  /// テストの成否によらず、起動したコマンドと会話を残さない。
   override func tearDown() {
-    for runner in runners { runner.close() }
+    for runner in runners { runner.closeAndStop() }
     pumpMain(
       until: {
         clock.advance(by: JobCommand.grace.kill)

@@ -227,7 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     return busyKinds.isEmpty || confirmBusy(busyKinds, language)
   }
 
-  // 終了時に残存ハーネス子プロセス・ジョブのプロセス・DB ロック・デバウンス待ちの構成変更を取りこぼさず確定させる。
+  // 終了時に残存ハーネス子プロセス・DB ロック・デバウンス待ちの構成変更を取りこぼさず確定させる。
   func applicationWillTerminate(_ notification: Notification) {
     ControlServer.shared.stop()
     windowController?.settleSettingsPaletteEditing()
