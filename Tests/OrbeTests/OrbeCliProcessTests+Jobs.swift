@@ -284,6 +284,20 @@ extension OrbeCliProcessTests {
       ])
   }
 
+  // MARK: - 送信
+
+  /// Orbe は、大きすぎる要求を受け取り終える前に、接続を切る。
+  func testARequestTooLargeForOrbeFailsWithTheReason() throws {
+    let control = try startControlProcess()
+    let script = String(repeating: "x", count: 9 << 20)
+    let definition = try file(
+      "large.json", Self.job("job", #"{"id":"a","kind":"command","shell":"\#(script)"}"#))
+
+    failure(
+      control.orb(["job", "set", "--file", definition, "--workspace", UUID().uuidString]), code: 1,
+      message: "the request may be too large", "大きすぎる要求")
+  }
+
   // MARK: - 送る前の拒否
 
   /// 登録する先と、読む元は、推測しない。標準入力に何か来ていても、`--stdin` が無ければ読まない。

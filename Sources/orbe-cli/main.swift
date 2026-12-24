@@ -24,6 +24,10 @@ enum RPCResult<Value> {
 func connectControl() -> Int32? {
   let fd = socket(AF_UNIX, SOCK_STREAM, 0)
   guard fd >= 0 else { return nil }
+  // Orbe が送信の途中で接続を切っても、SIGPIPE で黙って終わらず、書き込みの失敗として返す。プロセス全体で無視すると、出力を途中で
+  // 閉じる `| head` で、`FileHandle` が異常終了する。
+  var noSigPipe: Int32 = 1
+  _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
   var addr = sockaddr_un()
   addr.sun_family = sa_family_t(AF_UNIX)
   let pathBytes = socketPath.utf8CString
@@ -84,12 +88,16 @@ func exchange(_ request: Data) throws(TransportFailure) -> Data {
     throw TransportFailure(message: "Orbe not running (cannot connect \(socketPath))")
   }
   defer { close(fd) }
-  guard writeAll(fd, request + [0x0A]) else { throw TransportFailure(message: "write failed") }
+  // Orbe は、大きさの上限を超える要求と応答で、接続を切る。
+  guard writeAll(fd, request + [0x0A]) else {
+    throw TransportFailure(
+      message: "connection closed while sending the request "
+        + "(Orbe may have quit, or the request may be too large)")
+  }
   guard let line = readResponseLine(fd) else {
-    // Orbe は、送れる大きさを超える応答を、送らずに接続を切る。
     throw TransportFailure(
       message: "connection closed before the response arrived "
-        + "(Orbe may have quit, or the response may be too large)")
+        + "(Orbe may have quit, or the request or the response may be too large)")
   }
   return line
 }
