@@ -223,6 +223,37 @@ extension JobStoreTests {
     XCTAssertEqual(try store.run(run)?.endedAt, Self.hours(2), "履歴を残す範囲は、終わり直した日時で決まる")
   }
 
+  /// 発言も終了コードも無い失敗でも、使った会話は結果に残る。残らないと、後のステップが同じ会話を続けられない。
+  func testTheConversationOfAStepComesBackEvenWithoutOtherResults() throws {
+    let store = openStore()
+    let job = try Self.define("job")
+    try register(job, in: store)
+    var runner = StoredJobRunner(store, now: Self.base)
+    let run = try runner.start(job)
+    let step = StepAddress(run: run, step: "a")
+    let conversation = UUID()
+    let groups = [7, 9].map { number in
+      ProcessGroupRecord(number: number, members: [ProcessIdentity(pid: number, startedAt: 1)])
+    }
+    let earlier = ProcessGroupRecord(number: 7, members: [ProcessIdentity(pid: 7, startedAt: 0)])
+    try store.save(
+      JobStateChanges(
+        attempts: [.assigned(step, conversation: conversation)]
+          + ([earlier] + groups).map { .processes(step, $0) }), now: Self.base)
+    XCTAssertEqual(
+      try store.openAttempts(),
+      [OpenStepAttempt(step: step, conversation: conversation, processGroups: groups)],
+      "同じ番号のグループは、後の記録だけが残る")
+
+    try runner.finish(
+      run, "a", StepAttemptEnd(succeeded: false, reason: "stopped"), conversation: conversation)
+    store.close()
+
+    XCTAssertEqual(
+      try XCTUnwrap(openStore().run(run)).run.get().values.steps["a"],
+      .init(status: .failed, conversation: conversation))
+  }
+
   /// 進め直した実行は、受け付けからやり直すので、待っている実行の後ろに並ぶ。
   func testARerunGoesBehindTheRunsAlreadyWaiting() throws {
     let store = openStore()
