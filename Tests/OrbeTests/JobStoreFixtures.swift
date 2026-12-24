@@ -33,9 +33,11 @@ extension JobStoreTests {
     ["id": id, "kind": "customEvent", "event": "pushed"]
   }
 
-  nonisolated static func calendar(_ id: String) throws -> JobCalendarDefinition {
-    try JobCalendarDefinition(
-      json: JSONSerialization.data(withJSONObject: ["id": id, "closedWeekdays": ["sat", "sun"]]))
+  nonisolated static func calendar(
+    _ id: String, _ fields: JobFields = [:]
+  ) throws -> JobCalendarDefinition {
+    let calendar = ["id": id, "closedWeekdays": ["sat", "sun"]].merging(fields) { $1 }
+    return try JobCalendarDefinition(json: JSONSerialization.data(withJSONObject: calendar))
   }
 }
 

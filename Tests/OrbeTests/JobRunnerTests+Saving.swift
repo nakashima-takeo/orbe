@@ -43,6 +43,7 @@ extension JobRunnerTests {
     assertGone(try pid(in: "pid"))
     try gate.open()
     pumpMain(until: { runner.commands.isEmpty }, "前提: コマンドの終わりが届いている")
+    clock.advance(by: JobRunner.saveRetryInterval)
 
     XCTAssertFalse(exists("b"))
     XCTAssertEqual(try stored(job).statuses, ["a": .running, "b": .planned])

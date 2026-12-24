@@ -125,6 +125,59 @@ extension JobRunnerTests {
   }
 }
 
+/// 予定のきっかけと、予定で起動した実行。時刻は 2027-01-15（金）の UTC で書く。
+extension JobRunnerTests {
+  /// "HH:mm"。
+  static func at(_ time: String) -> Date {
+    let parts = time.split(separator: ":").compactMap { Double($0) }
+    return JobStoreTests.hours(parts[0] - 8 + parts[1] / 60)
+  }
+
+  /// `from`（"HH:mm"）から 1 時間おきに起動するきっかけ。
+  static func hourly(
+    _ id: String = "hourly", from: String = "00:00", misfire: String = "coalesceLatest",
+    calendar: String? = nil
+  ) -> JobFields {
+    let trigger: JobFields = [
+      "id": id, "kind": "schedule", "misfire": ["kind": misfire],
+      "rule": ["kind": "interval", "minutes": 60, "from": "2027-01-15T\(from):00Z"],
+    ]
+    return trigger.merging(calendar.map { ["calendar": $0] } ?? [:]) { $1 }
+  }
+
+  func planned(
+    _ job: String, _ time: String, trigger: String = "hourly"
+  ) -> PlannedRunKey {
+    PlannedRunKey(
+      trigger: TriggerAddress(job: JobStoreTests.key(job), trigger: trigger),
+      scheduledAt: Self.at(time))
+  }
+
+  /// 予定で起動した実行の、きっかけの ID・元の予定日時の時刻・状態。受け付けた順に並ぶ。
+  func history(_ job: String) throws -> [String] {
+    let runs = try runner.store.perform {
+      try $0.db.select(
+        "SELECT id FROM runs WHERE job_id = ?1 AND trigger_kind = 'schedule' ORDER BY position",
+        [.text(job)]
+      ) { try $0.requiredUUID(at: 0) }
+    }
+    return try runs.map {
+      let run = try stored($0)
+      guard case .object(let payload) = run.inputs.payload,
+        case .string(let date) = payload["scheduledAt"]
+      else { return "予定日時が無い" }
+      let time = date.dropFirst("2027-01-15T".count)
+      return "\(run.inputs.triggerID) \(time.prefix(5))\(time.dropFirst(8)) \(run.status)"
+    }
+  }
+
+  /// 起動した実行がすべて終わるまで待って返す。
+  func settledHistory(_ job: String) throws -> [String] {
+    pumpMain(until: { (try? runner.store.activeRuns().isEmpty) == true }, "実行が終わらない")
+    return try history(job)
+  }
+}
+
 extension JobRun {
   /// 終わったステップの結果。
   func result(_ step: String) -> JobValues.StepResult? {

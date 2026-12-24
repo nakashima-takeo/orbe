@@ -9,55 +9,6 @@ import XCTest
 /// 壊れると何が起きるか: 予定の時刻にジョブが起動しない。Orbe の終了やスリープをまたぐと、同じ回が 2 度起動するか、失われる。保留や
 /// スキップをした回が起動する。人が起動した実行を、それより古い予定が中断する。
 extension JobRunnerTests {
-  /// "HH:mm"。
-  private static func at(_ time: String) -> Date {
-    let parts = time.split(separator: ":").compactMap { Double($0) }
-    return JobStoreTests.hours(parts[0] - 8 + parts[1] / 60)
-  }
-
-  /// 毎時 0 分に起動するきっかけ。
-  private static func hourly(
-    _ id: String = "hourly", misfire: String = "coalesceLatest", calendar: String? = nil
-  ) -> JobFields {
-    let trigger: JobFields = [
-      "id": id, "kind": "schedule", "misfire": ["kind": misfire],
-      "rule": ["kind": "interval", "minutes": 60, "from": "2027-01-15T00:00:00Z"],
-    ]
-    return trigger.merging(calendar.map { ["calendar": $0] } ?? [:]) { $1 }
-  }
-
-  private func planned(
-    _ job: String, _ time: String, trigger: String = "hourly"
-  ) -> PlannedRunKey {
-    PlannedRunKey(
-      trigger: TriggerAddress(job: JobStoreTests.key(job), trigger: trigger),
-      scheduledAt: Self.at(time))
-  }
-
-  /// 予定で起動した実行の、きっかけの ID・元の予定日時の時刻・状態。受け付けた順に並ぶ。
-  private func history(_ job: String) throws -> [String] {
-    let runs = try runner.store.perform {
-      try $0.db.select(
-        "SELECT id FROM runs WHERE job_id = ?1 AND trigger_kind = 'schedule' ORDER BY position",
-        [.text(job)]
-      ) { try $0.requiredUUID(at: 0) }
-    }
-    return try runs.map {
-      let run = try stored($0)
-      guard case .object(let payload) = run.inputs.payload,
-        case .string(let date) = payload["scheduledAt"]
-      else { return "予定日時が無い" }
-      let time = date.dropFirst("2027-01-15T".count)
-      return "\(run.inputs.triggerID) \(time.prefix(5))\(time.dropFirst(8)) \(run.status)"
-    }
-  }
-
-  /// 起動した実行がすべて終わるまで待って返す。
-  private func settledHistory(_ job: String) throws -> [String] {
-    pumpMain(until: { (try? runner.store.activeRuns().isEmpty) == true }, "実行が終わらない")
-    return try history(job)
-  }
-
   // MARK: - 予定の時刻
 
   /// 登録した後も、時刻を変えた後も、ほかに何も起きなくても、時刻が来れば起動する。
@@ -129,6 +80,7 @@ extension JobRunnerTests {
       now = Self.at("09:00")
 
       runner.tick()
+      clock.advance(by: JobRunner.saveRetryInterval)
 
       XCTAssertEqual(try history(job), [], table)
       XCTAssertThrowsError(
@@ -310,16 +262,20 @@ extension JobRunnerTests {
     XCTAssertEqual(try settledHistory("job"), expected + ["hourly 09:00Z succeeded"])
   }
 
-  /// 起動した印だけが残ると、その回は、起動しないまま消える。
+  /// 起動した印だけが残ると、その回は、起動しないまま消える。人の操作は、「すべて補完」の回でも、順番を待たずに拒否する。
   func testAPlannedRunIsUnchangedWhenStartingItIsRefused() throws {
     var now = Self.at("08:00")
     openRunner { now }
     let gate = try CommandGate()
-    try register("job", ["triggers": [Self.hourly()]], steps: [Self.shell("a", gate.wait)])
+    try register(
+      "job", ["triggers": [Self.hourly(misfire: "catchUpAll")]],
+      steps: [Self.shell("a", gate.wait)])
     try runner.hold(planned("job", "09:00"))
     now = Self.at("09:30")
     let manual = try start("job")
     let before = try runner.plannedRuns().map(\.run)
+    XCTAssertEqual(
+      before.first, PlannedRun(scheduledAt: Self.at("09:00"), status: .held), "時刻を過ぎた保留")
 
     XCTAssertThrowsError(try runner.release(planned("job", "09:00")))
     XCTAssertThrowsError(try runner.start(planned("job", "10:00")))
@@ -374,5 +330,9 @@ extension JobRunnerTests {
     XCTAssertEqual(
       try runner.plannedRuns(within: 24 * 3600).map(\.run.scheduledAt),
       [Self.at("06:15"), Self.at("27:00")])
+    now = Self.at("06:15")
+    runner.tick()
+    XCTAssertEqual(
+      try settledHistory("job"), ["daily 12:15+09:00 succeeded", "daily 12:15+06:00 succeeded"])
   }
 }
