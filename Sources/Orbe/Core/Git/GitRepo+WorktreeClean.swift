@@ -247,18 +247,6 @@ extension GitRepo {
     }
   }
 
-  /// 順番が来たら、何も確かめずに、ロックごと worktree を削除する。作成か削除の途中で止まった worktree に使う。
-  func discardWorktree(
-    path: String, completion: @escaping (GitWorktreeCleanFailure?) -> Void
-  ) {
-    GitWorktreeQueue.enter(commonDir, handle: .init()) { leave in
-      self.runner.run(["worktree", "remove", "-f", "-f", path], cwd: self.root) { output in
-        leave()
-        completion(GitRepo.cleanFailure(output))
-      }
-    }
-  }
-
   /// ローカルブランチを、`expectedOid` の先端であることを条件に削除する。
   /// 成功なら nil、失敗なら実質的な失敗理由。
   ///

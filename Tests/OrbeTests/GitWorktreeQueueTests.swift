@@ -111,19 +111,21 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
     let repo = try XCTUnwrap(
       try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
     let handle = GitRunner.Handle()
+    let mark = GitCreationMark(creator: "test")
     var failure: GitFailure?
     repo.addWorktree(
-      path: fixture.worktreePath, base: "main",
-      newBranch: GitNewBranch(name: "created", tracksBase: false), mainWorktree: fixture.root,
+      GitMarkedWorktree(
+        path: fixture.worktreePath, branch: "created", commit: "main", mainWorktree: fixture.root,
+        mark: mark),
       handle: handle
     ) { failure = $0 }
     XCTAssertTrue(fixture.pumpUntilHung())
     handle.cancel()
     pumpMain(until: { failure != nil })
-    if FileManager.default.fileExists(atPath: fixture.worktreePath) {
-      XCTAssertNil(
-        try gitResult { repo.discardWorktree(path: fixture.worktreePath, completion: $0) })
-    }
+    XCTAssertEqual(
+      try gitResult {
+        repo.discardWorktree(path: fixture.worktreePath, mark: mark, completion: $0)
+      }, .discarded)
     XCTAssertEqual(GitWorktreeCondition(ofWorktreeAt: fixture.worktreePath), .missing)
   }
 }

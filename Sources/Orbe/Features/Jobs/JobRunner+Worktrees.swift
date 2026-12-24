@@ -61,7 +61,7 @@ extension JobRunner {
     creations[run] = nil
     let end = StepAttemptEnd(succeeded: false, reason: reason)
     let ends = creation.steps.filter(runs.recordsAttempts).map { StepAttemptEvent.ended($0, end) }
-    let changed = worktrees[run].map { [run: Self.record(ofRemoved: $0, left: left)] }
+    let changed = worktrees[run].map { [run: Self.record(ofRemoved: $0, run, left: left)] }
     advance(recording: ends, worktrees: changed ?? [:]) { runs in
       runs.update(run) {
         $0.finish(creation.steps.map(\.step), .init(status: .failed), reason: reason)
@@ -72,9 +72,11 @@ extension JobRunner {
 
   /// 消した作業場の記録。`left` は、消せずに残ったものの説明。作りかけで何も残っていなければ、記録も消し、やり直すとまた作れるように
   /// する。
-  static func record(ofRemoved worktree: JobWorktree, left: [String]) -> JobWorktree? {
+  static func record(
+    ofRemoved worktree: JobWorktree, _ run: UUID, left: [String]
+  ) -> JobWorktree? {
     guard worktree.state != .creating || !left.isEmpty else { return nil }
-    let isGone = GitWorktreeCondition(ofWorktreeAt: worktree.path) == .missing
+    let isGone = worktree.condition(of: run) == .missing
     return worktree.with(
       isGone ? .removed : .kept, reason: left.isEmpty ? nil : left.joined(separator: "; "))
   }
@@ -113,9 +115,7 @@ extension JobRunner {
         throw JobOperationError(
           reason: "the worktree of the run is being cleaned up; try again later")
       case .ready, .kept, .removed:
-        guard worktree.state != .removed,
-          GitWorktreeCondition(ofWorktreeAt: worktree.path) == .intact
-        else {
+        guard worktree.state != .removed, worktree.condition(of: id) == .intact else {
           throw JobOperationError(reason: "the worktree of the run no longer exists; \(advice)")
         }
         if worktree.state == .kept { reused[id] = worktree.with(.ready) }

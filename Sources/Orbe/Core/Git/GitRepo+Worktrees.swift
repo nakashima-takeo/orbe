@@ -229,6 +229,18 @@ extension GitRepo {
     path: String, base: String, newBranch: GitNewBranch?, mainWorktree: String,
     handle: GitRunner.Handle = .init(), completion: @escaping (GitFailure?) -> Void
   ) {
+    createWorktree(at: path, mainWorktree: mainWorktree, handle: handle, completion: completion) {
+      self.runWorktreeAdd(
+        path: path, base: base, newBranch: newBranch, handle: handle, completion: $0)
+    }
+  }
+
+  /// 順番が来たら `create` で worktree を作り、作れたら、共有 exclude に除外を入れる。
+  func createWorktree(
+    at path: String, mainWorktree: String, handle: GitRunner.Handle,
+    completion: @escaping (GitFailure?) -> Void,
+    by create: @escaping (_ done: @escaping (GitFailure?) -> Void) -> Void
+  ) {
     GitWorktreeQueue.enter(commonDir, handle: handle) { leave in
       // 除外の対象は作成の**前**に決める——作成後は親が実在してしまい、その親を容れ物として Orbe が
       // 作ったのか、ユーザーの既存ディレクトリなのかを判別できなくなる。
@@ -236,7 +248,7 @@ extension GitRepo {
         worktreePath: path, worktreeRoot: mainWorktree,
         parentIsNew: !FileManager.default.fileExists(
           atPath: (path as NSString).deletingLastPathComponent))
-      self.runWorktreeAdd(path: path, base: base, newBranch: newBranch, handle: handle) { failure in
+      create { failure in
         guard failure == nil else {
           leave()
           return completion(failure)
@@ -251,7 +263,7 @@ extension GitRepo {
     }
   }
 
-  private func runWorktreeAdd(
+  func runWorktreeAdd(
     path: String, base: String, newBranch: GitNewBranch?, handle: GitRunner.Handle,
     completion: @escaping (GitFailure?) -> Void
   ) {
@@ -286,7 +298,7 @@ extension GitRepo {
   }
 
   /// 失敗した実行を理由へ写す。打ち切りは git が何も言い残していないので、stderr でなく `.timedOut`。
-  private static func failure(from output: GitRunner.Output) -> GitFailure {
+  static func failure(from output: GitRunner.Output) -> GitFailure {
     output.timedOut ? .timedOut : .reason(failureReason(of: output))
   }
 

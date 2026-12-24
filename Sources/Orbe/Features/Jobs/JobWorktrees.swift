@@ -14,6 +14,7 @@ final class JobWorktrees {
 
   /// 場所と、もとにするコミットの決まった作業場。
   struct Plan {
+    let run: UUID
     let repo: GitRepo
     /// 状態は `creating`。
     let worktree: JobWorktree
@@ -50,7 +51,7 @@ final class JobWorktrees {
       throw Failure(reason: "the place for the worktree is already taken: \(path)")
     }
     return Plan(
-      repo: repo,
+      run: request.run.id, repo: repo,
       worktree: JobWorktree(
         state: .creating, repository: main, path: path, branch: branch,
         folder: Self.relativePath(of: request.workspaceFolder, in: repo.root), commit: commit,
@@ -62,9 +63,10 @@ final class JobWorktrees {
     let worktree = plan.worktree
     let failure = await Self.value { completion in
       plan.repo.addWorktree(
-        path: worktree.path, base: worktree.commit,
-        newBranch: GitNewBranch(name: worktree.branch, tracksBase: false),
-        mainWorktree: worktree.repository, handle: handle, completion: completion)
+        GitMarkedWorktree(
+          path: worktree.path, branch: worktree.branch, commit: worktree.commit,
+          mainWorktree: worktree.repository, mark: .job(run: plan.run)),
+        handle: handle, completion: completion)
     }
     let reason: String
     if handle.isCancelled {
@@ -76,7 +78,7 @@ final class JobWorktrees {
     } else {
       return
     }
-    throw Failure(reason: reason, left: await discard(worktree, in: plan.repo))
+    throw Failure(reason: reason, left: await discard(worktree, of: plan.run, in: plan.repo))
   }
 
   func repository(of worktree: JobWorktree) async -> GitRepo? {
@@ -198,33 +200,33 @@ extension JobWorktrees {
     await Self.value { repo.removeWorktree(path: worktree.path, unless: check, completion: $0) }
   }
 
-  /// 作成か削除の途中で止まった作業場と、使わなかったブランチを消す。返すのは、残ったものの説明。
-  func discard(_ worktree: JobWorktree, in repo: GitRepo) async -> [String] {
-    let removeRegistration = {
-      await Self.value { repo.discardWorktree(path: worktree.path, completion: $0) }
+  /// 作成か削除の途中で止まった `run` の作業場と、使わなかったブランチを消す。`run` が作ったと確かめられないものは消さない。返すのは、
+  /// 残ったものの説明。
+  func discard(_ worktree: JobWorktree, of run: UUID, in repo: GitRepo) async -> [String] {
+    let path = worktree.path
+    let result = await Self.value {
+      repo.discardWorktree(path: path, mark: .job(run: run), completion: $0)
     }
-    _ = await removeRegistration()
-    if Self.isOccupied(worktree.path), Self.canDeleteFolder(of: worktree) {
-      await Task.detached { try? FileManager.default.removeItem(atPath: worktree.path) }.value
-      _ = await removeRegistration()
-    }
-    let left = Self.isOccupied(worktree.path) ? ["could not remove \(worktree.path)"] : []
-    return left + [await deleteUnusedBranch(of: worktree, in: repo)].compactMap(\.self)
+    let folder: String? =
+      switch result {
+      case .discarded: nil
+      case .foreign: "\(path) is left: \(Self.unproven)"
+      case .failed: "could not remove \(path)"
+      }
+    return [folder, await deleteUnusedBranch(of: worktree, run, in: repo)].compactMap(\.self)
   }
 
-  /// 記録が壊れていても、main worktree や、それを含むフォルダは消さない。
-  private static func canDeleteFolder(of worktree: JobWorktree) -> Bool {
-    let path = GitWorktreeRoot.normalizedPath(worktree.path)
-    let main = GitWorktreeRoot.normalizedPath(worktree.repository)
-    return worktree.path.hasPrefix("/") && path != "/" && main != path
-      && !main.hasPrefix(path + "/")
-  }
+  private static let unproven = "it is not known to have been made by this run"
 
-  /// 作った後にコミットが増えておらず、ほかの worktree も使っていないブランチを消す。残したら、その説明を返す。
-  func deleteUnusedBranch(of worktree: JobWorktree, in repo: GitRepo) async -> String? {
+  /// `run` が作り、その後にコミットが増えておらず、ほかの worktree も使っていないブランチを消す。残したら、その説明を返す。
+  func deleteUnusedBranch(
+    of worktree: JobWorktree, _ run: UUID, in repo: GitRepo
+  ) async -> String? {
     let branch = worktree.branch
     let tip = await Self.value { repo.commit(of: "refs/heads/\(branch)", completion: $0) }
     guard let tip else { return nil }
+    guard await Self.value({ repo.hasMark(.job(run: run), onBranch: branch, completion: $0) })
+    else { return "branch \(branch) is left: \(Self.unproven)" }
     let added = await Self.value {
       repo.commitCount(ofBranch: branch, since: worktree.commit, completion: $0)
     }
@@ -243,6 +245,18 @@ extension JobWorktrees {
       repo.deleteBranch(name: branch, expectedOid: tip, completion: $0)
     }
     return failure.map { "branch \(branch) is left: \($0.text)" }
+  }
+}
+
+extension GitCreationMark {
+  static func job(run: UUID) -> Self { .init(creator: "job run \(run.uuidString)") }
+}
+
+extension JobWorktree {
+  /// 実物の状態。`run` が作ったと確かめられないフォルダが同じ場所にあれば、作業場は無いとみなす。
+  func condition(of run: UUID) -> GitWorktreeCondition {
+    GitCreationMark.job(run: run).isOn(folder: path)
+      ? GitWorktreeCondition(ofWorktreeAt: path) : .missing
   }
 }
 

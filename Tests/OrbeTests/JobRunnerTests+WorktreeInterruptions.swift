@@ -16,7 +16,7 @@ extension JobRunnerTests {
   }
 
   /// 登録もブランチも、main のほかに残っていない。
-  private func assertOnlyMain(
+  func assertOnlyMain(
     in root: String, file: StaticString = #filePath, line: UInt = #line
   ) {
     let git = { GitRunner.shared.runSync($0, cwd: root).stdoutText }

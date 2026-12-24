@@ -63,7 +63,7 @@ extension JobRunner {
     guard let worktree = worktrees[run] else { return }
     let policy: Policy?
     do { policy = try self.policy(for: worktree, of: run) } catch { return postponeReclaim() }
-    let condition = GitWorktreeCondition(ofWorktreeAt: worktree.path)
+    let condition = worktree.condition(of: run)
     let isInterrupted = worktree.state != .ready && condition != .intact
     if !isInterrupted {
       guard let policy else { return keep(run, "the job definition cannot be read") }
@@ -77,7 +77,7 @@ extension JobRunner {
       return keep(run, "could not open the repository \(worktree.repository)")
     }
     if isInterrupted || condition == .missing {
-      finishRemoval(of: worktree, run, left: await git.discard(worktree, in: repo))
+      finishRemoval(of: worktree, run, left: await git.discard(worktree, of: run, in: repo))
     } else if condition == .intact, let policy {
       await removeIfSafe(worktree, of: run, policy, in: repo)
     } else {
@@ -111,15 +111,15 @@ extension JobRunner {
     }
     switch removal {
     case .removed:
-      let left = await git.deleteUnusedBranch(of: worktree, in: repo)
+      let left = await git.deleteUnusedBranch(of: worktree, run, in: repo)
       finishRemoval(of: worktree, run, left: [left].compactMap(\.self))
     case .refused(.keep(let reason)): keep(run, reason)
     case .refused(.outdated): return
     case .failed(let failure):
-      guard GitWorktreeCondition(ofWorktreeAt: worktree.path) != .intact else {
+      guard worktree.condition(of: run) != .intact else {
         return keep(run, "could not remove it: \(failure.text)")
       }
-      finishRemoval(of: worktree, run, left: await git.discard(worktree, in: repo))
+      finishRemoval(of: worktree, run, left: await git.discard(worktree, of: run, in: repo))
     }
   }
 
@@ -134,7 +134,9 @@ extension JobRunner {
     Task {
       let findings = await git.inspect(worktree, in: repo)
       // 調べている間にもタブは開くので、ここから削除を始めるまでは、メインスレッドを離れない。
-      guard isReclaimable(run) else { return verdict(.outdated) }
+      guard isReclaimable(run), worktree.condition(of: run) == .intact else {
+        return verdict(.outdated)
+      }
       let answer = JobWorktree.verdict(
         policy.cleanup, after: policy.status, occupant: occupant(of: worktree, run), findings)
       if case .keep(let reason) = answer { return verdict(.keep(reason)) }
@@ -181,6 +183,6 @@ extension JobRunner {
   }
 
   private func finishRemoval(of worktree: JobWorktree, _ run: UUID, left: [String]) {
-    advance(worktrees: [run: Self.record(ofRemoved: worktree, left: left)])
+    advance(worktrees: [run: Self.record(ofRemoved: worktree, run, left: left)])
   }
 }

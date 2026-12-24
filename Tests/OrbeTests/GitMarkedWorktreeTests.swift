@@ -1,0 +1,139 @@
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// 印を付けて作るブランチと worktree。既にあるものを奪わず、印の無いものを消さない。
+final class GitMarkedWorktreeTests: OrbeTestCase {
+  private let mark = GitCreationMark(creator: "test 1")
+  private let other = GitCreationMark(creator: "test 10")
+
+  private func add(
+    _ branch: String, at path: String, commit: String = "main", in fixture: TempGitRepo
+  ) throws -> GitFailure? {
+    let repo = try fixture.open()
+    return try gitResult {
+      repo.addWorktree(
+        GitMarkedWorktree(
+          path: path, branch: branch, commit: commit, mainWorktree: fixture.root, mark: mark),
+        handle: .init(), completion: $0)
+    }
+  }
+
+  private func hasMark(
+    _ mark: GitCreationMark, _ branch: String, in fixture: TempGitRepo
+  ) throws -> Bool {
+    let repo = try fixture.open()
+    return try gitResult { repo.hasMark(mark, onBranch: branch, completion: $0) }
+  }
+
+  private func discard(_ path: String, in fixture: TempGitRepo) throws -> GitWorktreeDiscard {
+    let repo = try fixture.open()
+    return try gitResult { repo.discardWorktree(path: path, mark: mark, completion: $0) }
+  }
+
+  // MARK: - 印
+
+  func testAFolderIsMarkedOnlyWhenItIsMade() throws {
+    let folder = TestScratch.caseDir.appendingPathComponent("parent/folder").path
+    let manager = FileManager.default
+    XCTAssertNil(mark.createFolder(at: folder))
+    XCTAssertTrue(mark.isOn(folder: folder))
+    XCTAssertFalse(other.isOn(folder: folder))
+    XCTAssertFalse(GitCreationMark(creator: "test").isOn(folder: folder))
+    XCTAssertEqual(other.createFolder(at: folder), .reason("\(folder): File exists"))
+    XCTAssertTrue(mark.isOn(folder: folder), "既にあるフォルダの印は変えない")
+
+    let link = folder + "-link"
+    try manager.createSymbolicLink(atPath: link, withDestinationPath: folder)
+    XCTAssertFalse(mark.isOn(folder: link), "リンクの先は見ない")
+    try manager.removeItem(atPath: folder)
+    XCTAssertEqual(mark.createFolder(at: link), .reason("\(link): File exists"), "リンク切れ")
+    try manager.createDirectory(atPath: folder, withIntermediateDirectories: false)
+    XCTAssertFalse(mark.isOn(folder: folder), "作り直したフォルダ")
+  }
+
+  func testABranchKeepsItsMarkUntilItIsMadeAgain() throws {
+    let fixture = try TempGitRepo()
+    let path = fixture.root + "-wt"
+    XCTAssertNil(try add("topic", at: path, in: fixture))
+    XCTAssertTrue(
+      fixture.git(["commit", "-q", "--allow-empty", "-m", "x"], in: path).isSuccess)
+    XCTAssertTrue(try hasMark(mark, "topic", in: fixture))
+    XCTAssertFalse(try hasMark(other, "topic", in: fixture))
+    XCTAssertFalse(try hasMark(mark, "main", in: fixture))
+    XCTAssertFalse(try hasMark(mark, "missing", in: fixture))
+
+    XCTAssertTrue(fixture.git(["checkout", "-q", "--detach"], in: path).isSuccess)
+    XCTAssertTrue(fixture.git(["branch", "-q", "-D", "topic"]).isSuccess)
+    XCTAssertTrue(fixture.git(["branch", "topic"]).isSuccess)
+    XCTAssertFalse(try hasMark(mark, "topic", in: fixture), "作り直したブランチ")
+  }
+
+  // MARK: - 作る
+
+  func testAnExistingBranchOrFolderIsNotTaken() throws {
+    let fixture = try TempGitRepo()
+    let path = fixture.root + "-wt"
+    XCTAssertTrue(fixture.git(["branch", "taken"]).isSuccess)
+    guard case .reason(let reason) = try add("taken", at: path, in: fixture) else {
+      return XCTFail("既にあるブランチで作れた")
+    }
+    XCTAssertTrue(reason.contains("already exists"), reason)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: path))
+    XCTAssertFalse(try hasMark(mark, "taken", in: fixture))
+
+    try fixture.write("mine.txt", "mine\n", in: path)
+    XCTAssertEqual(try add("topic", at: path, in: fixture), .reason("\(path): File exists"))
+    XCTAssertEqual(try discard(path, in: fixture), .foreign)
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: path), ["mine.txt"])
+  }
+
+  /// main worktree の中に、置き場のフォルダごと作ったら、置き場を 1 行で除外する。
+  func testTheNewContainerInsideTheRepositoryIsExcludedOnce() throws {
+    let fixture = try TempGitRepo()
+    for name in ["a", "b"] {
+      XCTAssertNil(try add(name, at: "\(fixture.root)/.worktrees/\(name)", in: fixture))
+    }
+    let exclude = try String(contentsOfFile: fixture.root + "/.git/info/exclude", encoding: .utf8)
+    XCTAssertEqual(
+      exclude.split(separator: "\n").filter { $0.hasPrefix("/") }, ["/.worktrees/"])
+  }
+
+  // MARK: - 消す
+
+  func testDiscardingRemovesWhatGitWrote() throws {
+    let fixture = try TempGitRepo()
+    let path = fixture.root + "-wt"
+    let ways: [(String) throws -> Void] = [
+      { _ in },
+      { try FileManager.default.removeItem(atPath: $0 + "/.git") },
+      { try FileManager.default.removeItem(atPath: $0) },
+      {
+        let gitDir = try XCTUnwrap(GitWorktreeOperationProbe.gitDir(worktreeAt: $0))
+        try "initializing".write(toFile: gitDir + "/locked", atomically: true, encoding: .utf8)
+      },
+    ]
+    for (index, breakWorktree) in ways.enumerated() {
+      XCTAssertNil(try add("topic\(index)", at: path, in: fixture))
+      try breakWorktree(path)
+      XCTAssertEqual(try discard(path, in: fixture), .discarded, "\(index)")
+      XCTAssertFalse(FileManager.default.fileExists(atPath: path), "\(index)")
+      XCTAssertFalse(
+        fixture.git(["worktree", "list", "--porcelain"]).stdoutText.contains(path), "\(index)")
+    }
+  }
+
+  /// フォルダを作ってから git が書き始めるまでに置かれたファイルは、消さない。
+  func testDiscardingKeepsFilesInAFolderGitHasNotWrittenTo() throws {
+    let fixture = try TempGitRepo()
+    let path = fixture.root + "-wt"
+    XCTAssertNil(mark.createFolder(at: path))
+    try fixture.write("mine.txt", "mine\n", in: path)
+    XCTAssertEqual(try discard(path, in: fixture), .failed)
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: path), ["mine.txt"])
+
+    try FileManager.default.removeItem(atPath: path + "/mine.txt")
+    XCTAssertEqual(try discard(path, in: fixture), .discarded)
+  }
+}

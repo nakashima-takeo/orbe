@@ -48,7 +48,7 @@ enum JobRunControlJSON {
     var fields = summary(run.summary, waits: waits)
     fields["caller"] = run.caller.map { ["runId": $0.run.uuidString, "stepId": $0.step] }
     fields["directory"] = run.directory
-    fields["worktree"] = run.worktree.map(worktree)
+    fields["worktree"] = run.worktree.map { worktree($0, of: run.summary.id) }
     fields["artifacts"] = run.artifacts
     fields["params"] = run.params.mapValues(\.controlValue)
     fields["payload"] = run.payload?.controlValue
@@ -67,9 +67,8 @@ enum JobRunControlJSON {
     return fields
   }
 
-  private static func worktree(_ worktree: JobWorktree) -> [String: Any] {
-    let isMissing =
-      worktree.state == .kept && GitWorktreeCondition(ofWorktreeAt: worktree.path) == .missing
+  private static func worktree(_ worktree: JobWorktree, of run: UUID) -> [String: Any] {
+    let isMissing = worktree.state == .kept && worktree.condition(of: run) == .missing
     var fields: [String: Any] = [
       "path": worktree.path, "branch": worktree.branch, "commit": worktree.commit,
       "state": isMissing ? "missing" : worktree.state.rawValue,
