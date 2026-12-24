@@ -48,7 +48,7 @@ private struct RandomJobs {
   private static let capacities = ["sim": 2, "port": 1]
 
   private var random: SeededRandom
-  private var runner = JobRunner(capacities: capacities)
+  private var runner = FakeJobRunner(capacities: capacities)
   private var known: [UUID] = []
 
   init(seed: UInt64) { random = SeededRandom(state: seed) }

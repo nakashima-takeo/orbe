@@ -27,7 +27,7 @@ final class JobRunOperationTests: XCTestCase {
       ({ try $0.hold("deploy") }, ["test": .succeeded, "deploy": .held, "report": .planned]),
     ]
     for (mark, expected) in cases {
-      var runner = JobRunner()
+      var runner = FakeJobRunner()
       let run = try runner.start(Self.release)
       try runner.operate(run, mark)
       XCTAssertEqual(runner.started, [], "\(expected)")
@@ -43,7 +43,7 @@ final class JobRunOperationTests: XCTestCase {
       { try $0.hold("deploy") }, { try $0.skip("deploy") }, { try $0.forceSucceed("deploy") },
     ]
     for (index, mark) in marks.enumerated() {
-      var runner = JobRunner()
+      var runner = FakeJobRunner()
       let run = try runner.start(Self.release)
       try runner.operate(run, mark)
       try runner.operate(run) { try $0.release("deploy") }
@@ -51,7 +51,7 @@ final class JobRunOperationTests: XCTestCase {
       XCTAssertEqual(runner.statuses(run)["deploy"], .running, "\(index)")
     }
 
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     let run = try runner.start(Self.release)
     try runner.operate(run) { try $0.hold("deploy") }
     runner.finish(run, "test")
@@ -66,7 +66,7 @@ final class JobRunOperationTests: XCTestCase {
     ]
     for (first, (mark, status)) in marks.enumerated() {
       for (second, (replacement, replaced)) in marks.enumerated() {
-        var runner = JobRunner()
+        var runner = FakeJobRunner()
         let run = try runner.start(Self.release)
         try runner.operate(run, mark)
         if first == second {
@@ -81,7 +81,7 @@ final class JobRunOperationTests: XCTestCase {
   }
 
   func testAForcedStepStillFollowsItsConditions() throws {
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     let failing = try runner.start(Self.release)
     try runner.operate(failing) { try $0.forceSucceed("deploy") }
     runner.finish(failing, "test", .failed)
@@ -101,7 +101,7 @@ final class JobRunOperationTests: XCTestCase {
 
   /// 動かしていない処理を、後続の `when` や履歴が、正常に終わったものと取り違えない。
   func testAStepForcedWithoutRunningIsToldApartFromOneThatSucceeded() throws {
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     let run = try runner.start(Self.release)
     try runner.operate(run) { try $0.forceSucceed("deploy") }
     runner.finish(run, "test")
@@ -121,7 +121,7 @@ final class JobRunOperationTests: XCTestCase {
       ({ try $0.hold("deploy") }, ["deploy": .held, "report": .planned]),
     ]
     for (mark, expected) in cases {
-      var runner = JobRunner()
+      var runner = FakeJobRunner()
       let other = try runner.start(Fixture.job(["id": "other", "resources": ["port"]]))
       let run = try runner.start(
         Fixture.job(steps: [
@@ -136,7 +136,7 @@ final class JobRunOperationTests: XCTestCase {
   }
 
   func testOnlyAStepThatHasNotStartedCanBeMarked() throws {
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     let run = try runner.start(Self.release)
     try runner.operate(run) { try $0.hold("report") }
     let running = runner[run]
@@ -156,7 +156,7 @@ final class JobRunOperationTests: XCTestCase {
   // MARK: 途中からのやり直し
 
   func testARerunRunsOnlyTheFailedStepAndItsFollowers() throws {
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     let run = try runner.start(
       Fixture.job(steps: [
         Fixture.command("build"), Fixture.command("lint"),
@@ -183,7 +183,7 @@ final class JobRunOperationTests: XCTestCase {
 
   /// 受け付けからやり直すと、動いているステップを残したまま、先に待つ実行へリソースを渡す。
   func testAnUnfinishedRunKeepsItsResourcesWhileItsFailedStepIsRerun() throws {
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     let sim = try runner.start(Fixture.job(["id": "sim", "resources": ["sim"]]))
     let both = try runner.start(Fixture.job(["id": "both", "resources": ["sim", "port"]]))
     let run = try runner.start(
@@ -196,7 +196,7 @@ final class JobRunOperationTests: XCTestCase {
   }
 
   func testARerunWithoutAStepTakesEveryFailureThatFailsTheRun() throws {
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     let run = try runner.start(
       Fixture.job(steps: [
         Fixture.command("a"), Fixture.command("b"), Fixture.command("c", ["allowFailure": true]),
@@ -213,7 +213,7 @@ final class JobRunOperationTests: XCTestCase {
 
   /// 未着手に戻しても始まらないステップと、動いているステップからは、やり直せない。
   func testARerunFromAStepRequiresThatItCanStart() throws {
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     let run = try runner.start(Self.release)
     runner.finish(run, "test", .failed)
     assertRefused(runner[run]) { try $0.rerun(from: ["deploy"]) }
@@ -231,7 +231,7 @@ final class JobRunOperationTests: XCTestCase {
   }
 
   func testMarksSurviveARerunExceptOnTheStepItNames() throws {
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     let run = try runner.start(Self.release)
     try runner.operate(run) { try $0.skip("deploy") }
     runner.finish(run, "test", .failed)
@@ -247,7 +247,7 @@ final class JobRunOperationTests: XCTestCase {
   // MARK: 終わったステップの強制正常
 
   func testForcingAnEndedStepContinuesWithItsFollowers() throws {
-    let endings: [(JobRunStatus, (inout JobRunner, UUID) throws -> Void)] = [
+    let endings: [(JobRunStatus, (inout FakeJobRunner, UUID) throws -> Void)] = [
       (
         .failed,
         { runner, run in
@@ -271,7 +271,7 @@ final class JobRunOperationTests: XCTestCase {
       ),
     ]
     for (ending, end) in endings {
-      var runner = JobRunner()
+      var runner = FakeJobRunner()
       let run = try runner.start(Self.release)
       try end(&runner, run)
       XCTAssertEqual(runner.statuses(run)["deploy"], ending)
@@ -290,7 +290,7 @@ final class JobRunOperationTests: XCTestCase {
   }
 
   func testForcingAFailureUndoesItsRecovery() throws {
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     let run = try runner.start(
       Fixture.job(steps: [
         Fixture.command("test"), Fixture.command("fix", ["dependsOn": ["test"], "on": "failed"]),

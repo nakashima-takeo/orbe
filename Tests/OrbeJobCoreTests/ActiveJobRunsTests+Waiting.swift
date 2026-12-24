@@ -8,7 +8,7 @@ extension ActiveJobRunsTests {
 
   /// 順番を待ち、続けてリソースを待つ間も、通して数える。
   func testARunThatWaitsPastItsLimitFails() throws {
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     let nightly = Fixture.job([
       "concurrency": ["kind": "queue"], "resources": ["port"], "waitTimeoutSeconds": 60,
     ])
@@ -34,7 +34,7 @@ extension ActiveJobRunsTests {
   }
 
   func testAStepThatWaitsPastItsLimitFailsAndItsFollowersGoOn() throws {
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     _ = try runner.start(Self.port)
     let run = try runner.start(
       Fixture.job(
@@ -59,7 +59,7 @@ extension ActiveJobRunsTests {
         "when": "steps.b.status == 'failed'",
       ])
     for ids in [["a", "b"], ["b", "a"]] {
-      var runner = JobRunner()
+      var runner = FakeJobRunner()
       _ = try runner.start(Self.port)
       let steps = try runner.start(
         Fixture.job(
@@ -105,7 +105,7 @@ extension ActiveJobRunsTests {
 
   /// ステップを保留していても、順番を待つ時間は数える。保留が無くても待つため。
   func testARunWaitingForItsTurnFailsAtItsLimitEvenWithAHeldStep() throws {
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     let nightly = Fixture.job(["concurrency": ["kind": "queue"], "waitTimeoutSeconds": 60])
     _ = try runner.start(nightly)
     let second = try runner.start(nightly)
@@ -118,7 +118,7 @@ extension ActiveJobRunsTests {
 
   /// 人が止めていた時間で、失敗にしない。
   func testTheTimeAStepIsHeldDoesNotCount() throws {
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     _ = try runner.start(Self.port)
     let run = try runner.start(
       Fixture.job(

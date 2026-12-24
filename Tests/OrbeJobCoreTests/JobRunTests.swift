@@ -9,8 +9,8 @@ final class JobRunTests: XCTestCase {
   /// 先行ステップの `a` と `b` が、渡した終わり方をした実行。
   private func play(
     _ steps: [Fields], ending outcomes: [String: StepOutcome]
-  ) throws -> (JobRunner, UUID) {
-    var runner = JobRunner()
+  ) throws -> (FakeJobRunner, UUID) {
+    var runner = FakeJobRunner()
     var run = try Fixture.run(Fixture.job(steps: steps))
     for (id, outcome) in outcomes where outcome == .skipped { try run.skip(id) }
     XCTAssertTrue(runner.submit(run))
@@ -51,7 +51,7 @@ final class JobRunTests: XCTestCase {
   }
 
   func testOnlyAnAnyJoinStartsBeforeEveryPrecedingStepEnds() throws {
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     let joins = ["all", "any", "allSettled"].map {
       Fixture.command($0, ["dependsOn": ["a", "b"], "join": $0])
     }
@@ -74,7 +74,7 @@ final class JobRunTests: XCTestCase {
         "deploy", ["dependsOn": ["test"], "when": "steps.test.output == 'changed'"]),
       Fixture.command("test"),
     ]
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     let changed = try runner.start(Fixture.job(["id": "changed"], steps: steps))
     runner.finish(changed, "test", output: "changed")
     XCTAssertEqual(
@@ -97,7 +97,7 @@ final class JobRunTests: XCTestCase {
         ["dependsOn": ["test", "fix"], "join": "any", "when": "steps.fix.status == 'skipped'"]),
     ]
     for steps in [steps, steps.reversed()] {
-      var runner = JobRunner()
+      var runner = FakeJobRunner()
       let run = try runner.start(Fixture.job(steps: steps))
       runner.finish(run, "test")
       XCTAssertEqual(
@@ -107,7 +107,7 @@ final class JobRunTests: XCTestCase {
 
   /// 誤りをスキップにすると、動かなかった原因が残らない。
   func testAConditionThatCannotBeEvaluatedFailsTheStep() throws {
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     let run = try runner.start(
       Fixture.job(steps: [
         Fixture.command("a"),
@@ -133,7 +133,7 @@ final class JobRunTests: XCTestCase {
   }
 
   func testTheStatusOfAnUnfinishedRunTellsWhatItIsDoing() throws {
-    var runner = JobRunner()
+    var runner = FakeJobRunner()
     let other = try runner.start(Fixture.job(["id": "other", "resources": ["port"]]))
     let run = try runner.start(
       Fixture.job(steps: [
