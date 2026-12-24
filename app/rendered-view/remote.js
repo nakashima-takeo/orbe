@@ -24,11 +24,9 @@ const OrbeRemote = (() => {
     return [...new Set(found)];
   }
 
-  // 書かれた画像 `image` の行き先の組。
-  function signature(image) {
-    const destinations = parts(image).map(({ media, dataset }) => [media ?? "", dataset.remote]);
-    return JSON.stringify([image.localName, ...destinations]);
-  }
+  // 書かれた画像 `image` の行き先の組。`source` の無い `picture` は、ふつうの画像と同じ組になる。
+  const signature = (image) =>
+    JSON.stringify(parts(image).map(({ media, dataset }) => [media ?? "", dataset.remote]));
 
   // ブロックの列 `blocks` に書かれた外部の画像の、組ごとの枚数。
   function count(blocks) {
@@ -43,14 +41,13 @@ const OrbeRemote = (() => {
   // 今の外観に合う行き先だけが要求される。
   function make(name) {
     const { workshop } = OrbeRebuild;
-    const [kind, ...destinations] = JSON.parse(name);
-    const made = destinations.map(([media, destination]) => {
+    const made = JSON.parse(name).map(([media, destination]) => {
       const part = workshop.createElement(media ? "source" : "img");
       if (media) part.media = media;
       part[media ? "srcset" : "src"] = destination;
       return part;
     });
-    if (kind === "img") return document.adoptNode(made[0]);
+    if (made.length === 1) return document.adoptNode(made[0]);
     const picture = workshop.createElement("picture");
     picture.append(...made);
     return document.adoptNode(picture);
