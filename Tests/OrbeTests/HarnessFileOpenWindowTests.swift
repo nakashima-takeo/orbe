@@ -76,7 +76,7 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     try write(lines.joined(separator: "\n") + "\n", "a.swift", in: fx.cwd)
 
     let fragment = lines[118..<123].joined(separator: "\n")
-    fx.open("a.swift", .diffLine(number: 2, newText: fragment))
+    fx.open("a.swift", .pointed(.diff(number: 2, newText: fragment)))
     flush(fx.window)
     XCTAssertTrue(fx.controller.editorShownTab === fx.tab)
     XCTAssertNil(fx.window.attachedSheet)
@@ -92,11 +92,11 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     XCTAssertEqual(Double(middle), 119, accuracy: 2, "該当行が中央にある")
     XCTAssertTrue(fx.window.firstResponder === document.surface.placeView)
 
-    fx.open("a.swift", .diffLine(number: 1, newText: "消えた行"))
+    fx.open("a.swift", .pointed(.diff(number: 1, newText: "消えた行")))
     XCTAssertEqual(
       document.surface.selectedRange, NSRange(location: document.text.lineStart(119), length: 0),
       "行が決まらなければ動かさない")
-    fx.open("a.swift", .lines(.line(3)))
+    fx.open("a.swift", .pointed(.file(.line(3))))
     XCTAssertEqual(
       document.surface.selectedRange, NSRange(location: document.text.lineStart(2), length: 0))
   }
@@ -135,12 +135,12 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     try write(text, "lines.md", in: fx.cwd)
     try write(text, "diff.md", in: fx.cwd)
 
-    fx.open("lines.md", .lines(.line(120)))
+    fx.open("lines.md", .pointed(.file(.line(120))))
     flush(fx.window)
     try assertCodeForm(of: "lines.md", at: 120, fx)
 
     let fragment = Self.markdownLines[118..<123].joined(separator: "\n")
-    fx.open("diff.md", .diffLine(number: 2, newText: fragment))
+    fx.open("diff.md", .pointed(.diff(number: 2, newText: fragment)))
     flush(fx.window)
     try assertCodeForm(of: "diff.md", at: 120, fx)
   }
@@ -157,7 +157,7 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     fx.open("a.md")
     let document = try XCTUnwrap(editor.activeDocument)
     XCTAssertEqual(editor.form(of: document.url), .rendered)
-    fx.open("a.md", .diffLine(number: 1, newText: "消えた行"))
+    fx.open("a.md", .pointed(.diff(number: 1, newText: "消えた行")))
     XCTAssertEqual(editor.form(of: document.url), .rendered, "行が決まらなければ見せ方を変えない")
 
     let rendered = try XCTUnwrap(fx.controller.editorSurfaces.rendered)
@@ -167,7 +167,7 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     try rendered.run("document.scrollingElement.scrollTop = 600")
     pumpMain(until: { stack.place != start }, "読んでいる所が届く")
 
-    fx.open("a.md", .lines(.line(150)))
+    fx.open("a.md", .pointed(.file(.line(150))))
     flush(fx.window)
     try assertCodeForm(of: "a.md", at: 150, fx)
   }

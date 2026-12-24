@@ -156,9 +156,10 @@ const OrbeView = (() => {
 
   // 中身を入れ、位置と検索の強調を合わせる。`allowed` は、取得してよい外部の画像（→ remote.js）。`opened` は、文書を開いたときの
   // 本文の HTML（今の本文と同じなら true、開いたものとして数える前と、画像を読み取った後は null）。その本文に書かれた外部の画像も
-  // 取得してよいものとし、Swift に知らせる。
+  // 取得してよいものとし、Swift に知らせる。`place` が閉じた折りたたみの中なら、初めて見せるときと `unfolds` のときは開いて見せる。
   async function show({
-    number, version, html, opened, allowed, action, lines, colors, place, heading, text, maximum,
+    number, version, html, opened, allowed, action, lines, colors, place, unfolds, heading, text,
+    maximum,
   }) {
     const isFresh = begin(number, version);
     shown.lines = lines;
@@ -173,7 +174,7 @@ const OrbeView = (() => {
     replace(next);
     OrbeRemote.fill();
     paint(colors);
-    if (heading === null || !goTo(heading)) OrbePosition.place(place, isFresh);
+    if (heading === null || !goTo(heading)) OrbePosition.place(place, isFresh || unfolds);
     OrbeFind.refresh(text, maximum);
     await painted();
   }

@@ -72,7 +72,7 @@ struct HarnessDiffBlockView: View {
   private func pathHeader(_ displayPath: String) -> some View {
     if let link {
       HarnessFileLinkText(text: displayPath, copyText: displayPath) {
-        link.open(line: result.firstChangedLineNumber)
+        link.open(suggestedLine: result.firstChangedLineNumber)
       }
       .help(localization.format(.harnessOpenFileHelp, displayPath))
     } else {

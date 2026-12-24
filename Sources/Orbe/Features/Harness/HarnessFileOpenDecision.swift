@@ -2,11 +2,21 @@ import Foundation
 
 /// ハーネスのログと回答の本文から、ファイルを開く要求。
 struct HarnessFileOpenRequest: Equatable, Sendable {
+  /// ファイルの中の、見せる所。
   enum Position: Equatable, Sendable {
+    /// 人が指した行。
+    case pointed(Line)
+    /// 人が行を指さずに開いたときに、Orbe が補った行。
+    case suggested(Line)
+    /// Markdown のファイルの見出し（書かれたままの、`#` より後ろ）。
+    case heading(String)
+  }
+
+  enum Line: Equatable, Sendable {
     /// ファイル内の行。
-    case lines(UntrustedLink.LineTarget)
+    case file(UntrustedLink.LineTarget)
     /// diff の新しい側の行番号（断片の中の番号）と、断片の本文。
-    case diffLine(number: Int, newText: String)
+    case diff(number: Int, newText: String)
   }
 
   /// 記録済みのパス、または実在確認が返した絶対パス。相対パスの基準は会話の `cwd`。

@@ -63,7 +63,7 @@ extension HarnessLinkHoverTests {
     let file = try XCTUnwrap(links.first { $0.hit.payload.target.previewURL.hasSuffix("#L42") })
     let folder = try XCTUnwrap(links.first { $0.hit.payload.id != file.hit.payload.id })
     let request = HarnessFileOpenRequest(
-      path: cwd + "/Sources/a.swift", position: .lines(.line(42)))
+      path: cwd + "/Sources/a.swift", position: .pointed(.file(.line(42))))
 
     deliverClick(at: center(of: file), in: window)
     XCTAssertEqual(recorder.requests, [request])
@@ -102,7 +102,7 @@ extension HarnessLinkHoverTests {
         ).environment(\.harnessFileLinks, links))
       XCTAssertEqual(
         localLinks(in: window).map(\.hit.payload.target),
-        expected.map { .file(path: $0, lines: nil) }, "\(text) 生成中: \(isStreaming)")
+        expected.map { .file(path: $0, position: nil) }, "\(text) 生成中: \(isStreaming)")
     }
   }
 

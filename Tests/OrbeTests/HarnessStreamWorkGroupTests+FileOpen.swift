@@ -18,7 +18,7 @@ extension HarnessStreamWorkGroupTests {
   private struct DiffLinkCase {
     let result: HarnessDiffResult
     let button: String
-    let line: Int?
+    let position: HarnessFileOpenRequest.Position?
   }
 
   /// `existing` だけが実在する会話（`cwd` は `/w`）。
@@ -103,7 +103,8 @@ extension HarnessStreamWorkGroupTests {
 
   /// 単一ステップのまとめ行は、題名の行指定つきで開く。詳細があれば行のクリックは開閉、無ければ行のクリックで開く。
   func testSingleStepSummaryOpensWithLinesFromTitle() throws {
-    let request = HarnessFileOpenRequest(path: "/w/src/a.swift", position: .lines(.line(10)))
+    let request = HarnessFileOpenRequest(
+      path: "/w/src/a.swift", position: .suggested(.file(.line(10))))
     for (output, openButton) in [("", "src/a.swift"), ("x", "「/w/src/a.swift」")] {
       let entry = HarnessToolEntry(
         id: "t", title: "Read src/a.swift (10 - 20)", kind: "read", status: .completed, content: [],
@@ -148,11 +149,12 @@ extension HarnessStreamWorkGroupTests {
       recorder.requests,
       [2, 1].map {
         HarnessFileOpenRequest(
-          path: "Sources/e.swift", position: .diffLine(number: $0, newText: "a\nc\n"))
+          path: "Sources/e.swift", position: .pointed(.diff(number: $0, newText: "a\nc\n")))
       })
   }
 
-  /// 見出しや案内を押すと、押した場所に対応する行へ移動する。対応する行が無ければ行を指定しない。
+  /// 案内を押すと、押した場所に対応する行を指す。見出しは行を指さないので、最初に変わった行を補う。対応する行が無ければ行を
+  /// 指定しない。
   func testDiffHeaderAndNoticesChooseLine() throws {
     let removedOnly = HarnessDiffResult(
       rows: [.removed(lineNumber: 4, text: "x"), .context(lineNumber: 4, text: "a")],
@@ -162,12 +164,13 @@ extension HarnessStreamWorkGroupTests {
         .context(lineNumber: 1, text: "a"), .added(lineNumber: 2, text: "b"),
         .added(lineNumber: 3, text: "c"), .removed(lineNumber: 9, text: "d"),
       ], addedCount: 2, removedCount: 1, truncatedRowCount: 5)
+    func line(_ number: Int) -> HarnessFileOpenRequest.Line { .diff(number: number, newText: "n") }
     for item in [
-      DiffLinkCase(result: removedOnly, button: "p.swift", line: 4),
-      DiffLinkCase(result: truncated, button: "p.swift", line: 2),
-      DiffLinkCase(result: truncated, button: "残り 5 行", line: 3),
-      DiffLinkCase(result: .inputTooLarge, button: "p.swift", line: nil),
-      DiffLinkCase(result: .inputTooLarge, button: "差分が大きい", line: nil),
+      DiffLinkCase(result: removedOnly, button: "p.swift", position: .suggested(line(4))),
+      DiffLinkCase(result: truncated, button: "p.swift", position: .suggested(line(2))),
+      DiffLinkCase(result: truncated, button: "残り 5 行", position: .pointed(line(3))),
+      DiffLinkCase(result: .inputTooLarge, button: "p.swift", position: nil),
+      DiffLinkCase(result: .inputTooLarge, button: "差分が大きい", position: nil),
     ] {
       let recorder = Recorder()
       let link = HarnessDiffLink(
@@ -178,11 +181,8 @@ extension HarnessStreamWorkGroupTests {
         XCTAssertTrue(try button(item.button, in: nodes).performPress())
       }
       XCTAssertEqual(
-        recorder.requests,
-        [
-          HarnessFileOpenRequest(
-            path: "p.swift", position: item.line.map { .diffLine(number: $0, newText: "n") })
-        ], item.button)
+        recorder.requests, [HarnessFileOpenRequest(path: "p.swift", position: item.position)],
+        item.button)
     }
   }
 

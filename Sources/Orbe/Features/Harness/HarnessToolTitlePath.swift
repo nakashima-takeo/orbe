@@ -1,26 +1,28 @@
 import Foundation
 
-/// 読み取り・編集ツールの題名（`Read <パス> (10 - 50)`・`Read file '<パス>'` など）が指すパスと行指定。
+/// 読み取り・編集ツールの題名（`Read <パス> (10 - 50)`・`Read file '<パス>'` など）が指すパスと、そのファイルの中の見せる所。
 enum HarnessToolTitlePath {
   private static let verbs = ["Read ", "Write ", "Edit ", "View Image "]
   /// Codex のフォルダ一覧の題名。`'…'` は末尾の 1 要素へ縮めた表示名で、場所が決まらない。
   private static let folderListPrefix = "List files in "
 
+  /// 題名の行はエージェントの道具が書いたもので、人が指した行ではない。
   static func reference(kind: String?, title: String) -> HarnessLocalPathReference? {
     guard let kind = kind?.lowercased(), kind == "read" || kind == "edit",
       !title.hasPrefix(folderListPrefix)
     else { return nil }
-    let (rest, lines) = splitLineSuffix(title)
-    let path = quotedTail(of: rest) ?? withoutVerb(rest)
-    guard let lines else { return .parse(path) }
-    return path.isEmpty ? nil : HarnessLocalPathReference(path: path, lines: lines)
+    let (rest, firstLine) = splitReadRange(title)
+    var (path, lines) = (quotedTail(of: rest) ?? withoutVerb(rest), firstLine)
+    guard !path.isEmpty else { return nil }
+    if lines == nil { (path, lines) = HarnessLocalPathReference.split(path) }
+    return HarnessLocalPathReference(path: path, position: lines.map { .suggested(.file($0)) })
   }
 
-  /// 末尾の ` (10 - 50)`・` (from line 10)` を外す。範囲はエージェントが一度に読んだ量で、箇所を示すものではないので、
-  /// 先頭の行だけを指す。
-  private static func splitLineSuffix(
+  /// 末尾の読み取り範囲 ` (10 - 50)`・` (from line 10)` を外し、先頭の行を返す。範囲はエージェントが一度に読んだ量で、
+  /// 箇所を示すものではない。
+  private static func splitReadRange(
     _ title: String
-  ) -> (rest: String, lines: UntrustedLink.LineTarget?) {
+  ) -> (rest: String, firstLine: UntrustedLink.LineTarget?) {
     guard title.last == ")", let open = title.lastIndex(of: "("), open > title.startIndex else {
       return (title, nil)
     }
