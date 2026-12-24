@@ -30,8 +30,8 @@ private struct CheckEnd: Sendable {
   var exitCode: Int?
   /// 失敗した理由。
   var failure: String?
-  /// 失敗したときの、標準エラーの最後の行。出力は保存しないので、理由に添えて原因を追えるようにする。
-  var errorLine: String?
+  /// 失敗したときの、標準エラーの末尾。出力は保存しないので、理由に添えて原因を追えるようにする。
+  var errorOutput: String?
   /// 何度動かしても同じ失敗になる。
   var isPersistent = false
   /// 標準出力のハッシュ値。
@@ -39,9 +39,9 @@ private struct CheckEnd: Sendable {
   /// 起動する実行へ渡す付帯情報。
   var payload: JSONValue?
 
-  /// 記録と知らせに出す理由。
+  /// 記録に出す理由。
   var reason: String? {
-    failure.map { failure in errorLine.map { "\(failure); stderr: \($0)" } ?? failure }
+    failure.map { failure in errorOutput.map { "\(failure); stderr: \($0)" } ?? failure }
   }
 }
 
@@ -101,7 +101,12 @@ extension JobRunner {
     eventTriggers[address]?.checkRetryAt = nil
     launchQueue.async {
       let prepared = Result { () throws -> (JobCommand, BackgroundProcess.Spec) in
-        try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
+        do {
+          try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
+        } catch {
+          // エラーメッセージは、確認ごとのフォルダの名前を含み、毎回変わる。
+          throw JobCommand.Unlaunchable(reason: "could not create a folder for the command")
+        }
         let command = try JobCommand(
           line, timeLimitSeconds: timeout, idleTimeoutSeconds: nil,
           values: JobValues(triggerKind: .watchCommand),
@@ -200,8 +205,8 @@ extension JobRunner {
         condition == .outputChanged
         && state.lastCheck.map { $0.failures >= Self.failuresToReport } == true
       if end.isPersistent || isLasting {
-        // 標準エラーには時刻などの毎回変わる値が入るので、失敗した理由だけで、同じ問題かを見分ける。
-        report(.check, end.reason ?? failure, cause: failure, of: trigger.address)
+        // 標準エラーは、認証の情報や、時刻などの毎回変わる値を含むことがあるので、知らせに出さない。
+        report(.check, failure, of: trigger.address)
       }
     } else {
       clearReport(.check, of: trigger.address)
@@ -246,7 +251,7 @@ extension JobCommand {
     guard end.succeeded, let output = end.output, let exitCode = end.exitCode else {
       return CheckEnd(
         exitCode: end.exitCode, failure: end.reason ?? "failed",
-        errorLine: end.errorOutput.flatMap { Self.lastLine(of: $0.text) },
+        errorOutput: end.errorOutput.flatMap { Self.tail(of: $0.text) },
         isPersistent: outcome.ending == .limited(.elapsed))
     }
     guard !output.isTruncated else {
@@ -264,13 +269,10 @@ extension JobCommand {
     return CheckEnd(exitCode: exitCode, outputDigest: digest.joined(), payload: payload)
   }
 
-  /// 空でない最後の行の、先頭から 200 文字まで。制御文字は空白にする。
-  private static func lastLine(of text: String) -> String? {
-    for line in text.split(whereSeparator: \.isNewline).reversed() {
-      let shown = line.components(separatedBy: .controlCharacters).joined(separator: " ")
-        .trimmingCharacters(in: .whitespaces)
-      if !shown.isEmpty { return String(shown.prefix(200)) }
-    }
-    return nil
+  /// 末尾の 1,000 文字まで。改行と制御文字は空白にし、続く空白は 1 つにまとめる。空なら nil。
+  private static func tail(of text: String) -> String? {
+    let words = text.components(separatedBy: .whitespacesAndNewlines.union(.controlCharacters))
+    let shown = words.filter { !$0.isEmpty }.joined(separator: " ").suffix(1000)
+    return shown.isEmpty ? nil : String(shown)
   }
 }

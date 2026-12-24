@@ -293,13 +293,10 @@ extension JobRunner {
     }
   }
 
-  /// 同じ問題は、1 回だけ知らせる。`reason` に毎回変わる値を添えるときは、同じ問題かを見分ける理由を `cause` に渡す。
-  func report(
-    _ kind: TriggerProblem.Kind, _ reason: String, cause: String? = nil, of address: TriggerAddress
-  ) {
-    let cause = cause ?? reason
-    guard let trigger = eventTriggers[address], trigger.reported[kind] != cause else { return }
-    eventTriggers[address]?.reported[kind] = cause
+  /// 同じ理由の問題は、1 回だけ知らせる。
+  func report(_ kind: TriggerProblem.Kind, _ reason: String, of address: TriggerAddress) {
+    guard let trigger = eventTriggers[address], trigger.reported[kind] != reason else { return }
+    eventTriggers[address]?.reported[kind] = reason
     let problem = TriggerProblem(
       trigger: address, jobName: trigger.definition.name ?? address.job.id, kind: kind,
       reason: reason)

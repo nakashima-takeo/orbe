@@ -179,12 +179,15 @@ extension JobRunnerTests {
   }
 
   /// 監視コマンドの出力はどこにも残らないので、理由に無いと、打ち間違いの原因を追えない。
-  func testTheReasonOfAFailedCheckShowsTheLastLineOfItsErrorOutput() throws {
-    let long = String(repeating: "x", count: 300)
+  func testTheReasonOfAFailedCheckShowsTheEndOfItsErrorOutput() throws {
+    let long = String(repeating: "x", count: 1000)
     let cases = [
-      (#"printf 'first\n\033no such\ttool\n \n' >&2; exit 127"#, "127; stderr: no such tool"),
-      ("echo \(long) >&2; exit 2", "2; stderr: \(long.prefix(200))"),
-      ("exit 3", "3"),
+      (
+        #"printf 'no such\ttool\n\n\033check the path.\n \n' >&2; exit 127"#,
+        "127; stderr: no such tool check the path."
+      ),
+      ("printf 'cut\\n\(long)' >&2; exit 2", "2; stderr: \(long)"),
+      ("echo ' ' >&2; exit 3", "3"),
     ]
     openRunner()
     for (index, (command, reason)) in cases.enumerated() {
@@ -199,7 +202,8 @@ extension JobRunnerTests {
     }
   }
 
-  /// 続いた失敗は 1 回だけ知らせる。標準エラーの時刻などが毎回変わっても、別の問題とみなさない。
+  /// 続いた失敗は 1 回だけ知らせる。標準エラーの時刻などが毎回変わっても、別の問題とみなさない。標準エラーは、認証の情報を含むことが
+  /// あるので、知らせに出さない。
   func testALastingFailureIsReportedOnceEvenIfItsErrorOutputChanges() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -211,6 +215,23 @@ extension JobRunnerTests {
       now += 60
     }
     XCTAssertEqual(runner.eventTriggers[Self.watched]?.reported, [.check: "exited with 1"])
+  }
+
+  /// エラーメッセージには、確認ごとのフォルダの名前が入る。そのまま理由にすると、確認のたびに、別の問題として知らせる。
+  func testAFolderThatCannotBeCreatedIsReportedOnce() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    let folder = try jobsFolder().appendingPathComponent("runs")
+    try? FileManager.default.removeItem(at: folder)
+    try "".write(to: folder, atomically: true, encoding: .utf8)
+    try register("job", ["triggers": [watch()]], steps: [Self.shell("a", "true")])
+    var reasons: Set<String?> = []
+    for _ in 0..<2 {
+      check()
+      reasons.insert(runner.eventTriggers[Self.watched]?.reported[.check])
+      now += 60
+    }
+    XCTAssertEqual(reasons, ["could not create a folder for the command"])
   }
 
   // MARK: - 保存とプロセス
