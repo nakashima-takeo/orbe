@@ -110,6 +110,22 @@ updated: 2026-12-24
 
 ### job（起動と実行の操作）
 
+操作の意味は [jobs](../platform/jobs.md#運用操作) にある。`<time>` は、UTC オフセットの付いた ISO 8601（`2026-12-23T09:00:00+09:00`）。予定の回を指す `--at` には、元の予定日時（`job plans` の 4 列目）を渡す。人間向けの一覧では、無い値は `-`。
+
+- `orb job run <job> [--param <name>=<value>]... [--workspace <id|current>] [--json]` … ジョブを起動し、実行の ID を出力する。`--param` の値は、[ジョブが宣言した型](../platform/jobs.md#ジョブの項目)に直して渡る。
+- `orb job plans [<job>] [--workspace <id|current>] [--days <n>] [--json]` … 先の予定。1 行 1 回（`workspaceId jobId triggerId 元の予定日時 起動日時 状態` のタブ区切り）。`<job>` と `--workspace` を省くと、すべての workspace。件数の上限を超えて省いた回があるときは、stderr で知らせる。
+- `orb job hold|release|skip <job> --trigger <id> --at <time> [--workspace <id|current>] [--json]` … 予定の回を、保留・解除・スキップする。
+- `orb job hold|release|skip <run> --step <id> [--json]` … 実行のステップを、保留・解除・スキップする。予定の回の指定と一緒には使えない。
+- `orb job reschedule <job> --trigger <id> --at <time> --to <time> [--workspace <id|current>] [--json]` … 予定の回の起動日時を変える。
+- `orb job run-now <job> --trigger <id> --at <time> [--workspace <id|current>] [--json]` … 予定の回を先行起動し、実行の ID を出力する。
+- `orb job force-succeed <run> --step <id> [--json]` … ステップを強制正常にする。
+- `orb job rerun <run> [--step <id>]... [--json]` … 途中からやり直す。`--step` を省くと、失敗（`allowFailure` のステップの失敗を除く）か中断で終わったすべてのステップから。
+- `orb job cancel <run> [--json]` … 実行の中断を求める。止まるまでは待たない。
+- `orb job runs [<job>] [--workspace <id|current>] [--before <cursor>] [--limit <n>] [--json]` … 実行の一覧。1 行 1 実行（`runId workspaceId jobId 状態 きっかけ 受け付け 開始 終了 待ちの理由 理由` のタブ区切り）。待ちの理由は、前の実行の終わりなら `previousRun`、リソースの空きならリソースの名前で、ステップが待っていれば先頭に `<ステップ>:` が付く。続きを読む `--before` の値と、まだ始まっていない実行の数は、stderr で知らせる。
+- `orb job show <run> [--json]` … 実行の詳細。`名前: 値` の行の後に、ステップの表（`stepId 状態 付けた操作 終了コード 呼んだ実行 理由` のタブ区切り）が続く。
+- `orb job wait <run> [--timeout-ms <ms>] [--json]` … 実行が、終わるか、確認待ちになるまで待ち、`状態 理由` を出力する。既定 timeout は 1 時間。終了コードは、成功=0、確認待ち=3、失敗・中断・見送り=4、時間切れ=124。`orb job wait … && 次の処理` が、成功したときだけ進むようにするため。3 を分けるのは、答えれば続きが進むため。
+- `orb job log <run> [--step <id> [--attempt <n>]] [--tail-bytes <n>] [--json]` … ステップを動かした記録を、古い順に出力する。記録ごとに、`==` で始まる見出し（ステップ・番号・結果・終了コード・開始・終了・理由）の後に、`-- stdout` と `-- stderr` に分けて、出力をそのまま書く。先頭を省いた出力には `(tail)` を付ける。
+
 ### 待機
 
 - `orb wait [<tab>] [--kind <kind>]... [--value <value>] [--after <seq>] [--timeout-ms <ms>] [--json]` … 状態変化イベントを待つ低水準の口。`--kind` は繰り返せ、省略は全 kind。`--value` は kind 固有値の一致（`--kind agent_state --value done` 等）。`--after` は「この seq より後」（0 以上）で、既に済んだ一致があれば待たずに返る。既定 timeout は 30 秒。
