@@ -75,6 +75,33 @@ extension JobRunnerTests {
     XCTAssertEqual(try runner.store.openChecks(), [])
   }
 
+  /// 空き容量が無く、残す範囲を外れた履歴を消せないまま起動しても、ジョブを使える。
+  func testOldRunsThatCannotBeDeletedDoNotDisableJobs() throws {
+    var old: UUID?
+    let left = try leaveAWatchCommand("left") {
+      XCTAssertTrue(try runner.delete($0))
+      try register("job", steps: [Self.shell("a", "true")])
+      old = try start("job")
+      _ = try ended(XCTUnwrap(old))
+    }
+    defer { kill(left, SIGKILL) }
+    let expired = try XCTUnwrap(old)
+    try reopenStoppingLeftovers {
+      // ジョブを削除した後の、終わった実行と同じ形にする。
+      try execute(
+        """
+        UPDATE runs SET job_number = NULL;
+        CREATE TRIGGER full BEFORE DELETE ON runs BEGIN SELECT RAISE(ABORT, 'full'); END
+        """)
+    }
+    XCTAssertNotNil(try runner.store.run(expired), "前提: 履歴を消せていない")
+
+    let run = try start("job")
+    try execute("DROP TRIGGER full")
+    XCTAssertEqual(try ended(run).status, .succeeded)
+    XCTAssertNil(try runner.store.run(expired))
+  }
+
   /// 監視コマンドが動いている間に `change` を行い、起動したシェルだけが終わった所で強制終了する。戻り値は、残った子。
   private func leaveAWatchCommand(
     _ name: String, _ change: (JobKey) throws -> Void

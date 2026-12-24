@@ -25,10 +25,7 @@ extension JobStore {
   /// 終わっていない実行のうち、読めないので続けられないものと、そこから呼ばれた実行を、中断で終わらせる。`notes` は、実行ごとに、理由に
   /// 続けて残す文。
   func endUnreadableRuns(now: Date, notes: [UUID: String] = [:]) throws {
-    try performRemovingRuns { database in
-      try database.endUnreadableRuns(now: now, notes: notes)
-      return ((), try database.pruneRuns(now: now))
-    }
+    try perform { try $0.endUnreadableRuns(now: now, notes: notes) }
   }
 
   /// 終わっていない実行の、終わりの記録が無いステップの記録。前の Orbe が動かしていたものを、起動したときに調べる。
