@@ -40,8 +40,8 @@ extension HarnessACPConnectionTests {
           processRecorder: HarnessProcessRecorder(
             environment: ["MARK": "run"], record: { _ in record },
             save: { group in
-              usleep(300_000)
-              ranBeforeRecording.set(FileManager.default.fileExists(atPath: environment))
+              ranBeforeRecording.set(
+                !holds(for: 0.3) { !FileManager.default.fileExists(atPath: environment) })
               recorded.mutate { $0.append(group) }
             })),
         events: HarnessTestSupport.makeEvents())
