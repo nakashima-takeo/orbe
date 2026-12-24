@@ -138,18 +138,23 @@ extension JobDatabase {
     }[0]
   }
 
+  /// `step` を指定したときは、そのステップの失敗を、許されていても失敗とみなす。
   func conversations(of run: UUID, step: String?) throws -> [StepConversation] {
     try db.select(
       """
-      WITH RECURSIVE nest (run_id, step_id, outcome, called_run) AS (
-        SELECT run_id, step_id, outcome, called_run FROM step_runs
-        WHERE run_id = ?1 AND (?2 IS NULL OR step_id = ?2)
+      WITH RECURSIVE nest (run_id, step_id, outcome, called_run, is_allowed) AS (
+        SELECT top.run_id, top.step_id, top.outcome, top.called_run,
+          ?2 IS NULL AND runs.status = 'succeeded'
+        FROM step_runs top JOIN runs ON runs.id = top.run_id
+        WHERE top.run_id = ?1 AND (?2 IS NULL OR top.step_id = ?2)
         UNION ALL
-        SELECT called.run_id, called.step_id, called.outcome, called.called_run
+        SELECT called.run_id, called.step_id, called.outcome, called.called_run,
+          nest.is_allowed OR runs.status = 'succeeded'
         FROM nest JOIN step_runs called ON called.run_id = nest.called_run
+          JOIN runs ON runs.id = called.run_id
       )
       SELECT nest.run_id, nest.step_id, a.conversation_id, runs.workspace_id,
-        nest.outcome IS 'failed'
+        nest.outcome IS 'failed' AND NOT nest.is_allowed
       FROM nest JOIN runs ON runs.id = nest.run_id
         JOIN step_attempts a ON a.run_id = nest.run_id AND a.step_id = nest.step_id
           AND a.number = (

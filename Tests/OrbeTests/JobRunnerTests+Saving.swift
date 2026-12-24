@@ -90,22 +90,25 @@ extension JobRunnerTests {
     XCTAssertEqual(runner.runs[waiting]?.status, .queued)
   }
 
-  /// プロセスの番号の記録が無いコマンドか AI が動くと、Orbe が強制終了した後に、残ったプロセスを見つけられない。
-  func testAStepWhoseProcessCannotBeRecordedNeverRuns() throws {
+  /// プロセスの番号の記録が無いコマンドか AI が動くと、Orbe が強制終了した後に、残ったプロセスを見つけられない。会話の ID の記録が
+  /// 無い AI が動くと、どの実行のものか分からない会話が残る。
+  func testAStepThatCannotBeRecordedNeverRuns() throws {
     try HarnessEngineTestSupport.stageBundledOrbeMcp()
     openRunner()
-    try execute(
-      """
-      CREATE TRIGGER full BEFORE INSERT ON step_processes
-      BEGIN SELECT RAISE(ABORT, 'full'); END
-      """)
     try register(
       "command", steps: [Self.shell("a", "touch '\(path("ran"))'", ["retry": ["count": 3]])])
     try register("agent", steps: [Self.agent("a", "!say x")])
 
-    for (job, trace) in [("command", "ran"), ("agent", "agent-env.json")] {
-      XCTAssertEqual(try ended(start(job)).status, .failed, job)
-      XCTAssertFalse(exists(trace), job)
+    for (writing, job, trace) in [
+      ("INSERT ON step_processes", "command", "ran"),
+      ("INSERT ON step_processes", "agent", "agent-env.json"),
+      ("UPDATE OF conversation_id ON step_attempts", "agent", "agent-env.json"),
+    ] {
+      try execute(
+        "CREATE TRIGGER full BEFORE \(writing) BEGIN SELECT RAISE(ABORT, 'full'); END")
+      XCTAssertEqual(try ended(start(job)).status, .failed, "\(job): \(writing)")
+      XCTAssertFalse(exists(trace), "\(job): \(writing)")
+      try execute("DROP TRIGGER full")
     }
   }
 

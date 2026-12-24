@@ -33,7 +33,7 @@ final class RunningConversation {
   let policies: ConversationPolicies
   let timeLimitSeconds: Int?
 
-  /// 会話に求めるもの。使い始めたら nil。
+  /// 会話に求めるもの。使い始めるか、使わずに終わったら nil。
   fileprivate var request: JobConversations.Request?
   /// 会話の ID を試行に保存した。
   fileprivate var isAssigned = false
@@ -201,11 +201,11 @@ extension JobRunner {
     }
     switch JobConversationProgress(of: hub, since: running.entriesBeforePrompt) {
     case .working: setWaitingInput(false, running)
-    case .waitingInput where running.policies.interaction == .fail:
+    case .waitingAnswer where running.policies.interaction == .fail:
       settle(
         running, succeeded: false,
         "the agent needs an answer, and interactionPolicy is fail")
-    case .waitingInput: setWaitingInput(true, running)
+    case .waitingAnswer, .interrupted: setWaitingInput(true, running)
     case .succeeded: settle(running, succeeded: true)
     case .failed(let reason): settle(running, succeeded: false, reason)
     }

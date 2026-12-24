@@ -6,8 +6,9 @@ import OrbeSessionLog
 @MainActor
 final class JobConversations {
   /// 会話を始められない理由。
-  struct Unavailable: Error, Equatable {
+  struct Unavailable: LocalizedError, Equatable {
     let reason: String
+    var errorDescription: String? { reason }
   }
 
   /// 会話に求めるもの。
@@ -167,7 +168,7 @@ final class JobConversations {
   private static func message(
     _ prompt: String, _ skill: HarnessSkillDefinition?
   ) -> HarnessDelivery {
-    guard let skill else { return HarnessMessages.humanMessage(prompt) }
+    guard let skill else { return HarnessMessages.jobPrompt(prompt) }
     return HarnessMessages.humanSkill(
       shown: "/\(skill.name) \(prompt)", skill: skill, args: prompt)
   }
@@ -270,23 +271,53 @@ extension JobConversations {
       autoFallbackDisabled: false)
   }
 
-  static let noUsableCandidate = "no candidate of the fallback priority can be used"
+  private static let noUsableCandidate = "no candidate of the fallback priority can be used"
+
+  /// 枠が尽きて止まった会話の、使えない起動先と理由。`isPinned` は、起動先を移らないと決めた会話か。
+  static func reason(_ exhausted: HarnessFallbackExhaustedDetail, isPinned: Bool) -> String {
+    let candidates = exhausted.candidates.map { candidate in
+      let detail =
+        switch candidate.reason {
+        case .quotaExhausted(let pool, let reset):
+          quota(pool, isUsedUp: true, until: reset.map(Date.init(millisSince1970:)))
+        case .thresholdReached(let pool, _, let reset):
+          quota(pool, isUsedUp: false, until: reset.map(Date.init(millisSince1970:)))
+        case .poolReserved: reserved
+        case .adapterUnavailable: "its CLI is unavailable"
+        case .switchFailed(let detail): HarnessTextSanitizer.sanitizeTitle(detail)
+        }
+      return unusable(candidate.kind, candidate.model, detail)
+    }
+    return ((isPinned ? [] : [noUsableCandidate]) + candidates).joined(separator: "\n")
+  }
 
   private static func reason(_ evaluation: HarnessCandidateEvaluation) -> String {
-    let target = [evaluation.kind.rawValue, evaluation.model].compactMap(\.self)
-      .joined(separator: "/")
     let detail: String? =
       switch evaluation.unavailability {
       case .adapterUnavailable(let error): error.localizedMessage(.en)
-      case .reserved: "its quota is reserved"
+      case .reserved: reserved
       case .quotaReached(_, let isHardLimit, let slot, let recoveryAt, _):
-        [
-          "the", slot.map(HarnessUsagePresentation.windowLabel),
-          isHardLimit ? "quota is used up" : "quota has reached the switch threshold",
-          recoveryAt.map { "until \(SessionEvent.iso8601($0))" },
-        ].compactMap(\.self).joined(separator: " ")
+        quota(
+          slot.map(HarnessUsagePresentation.windowLabel), isUsedUp: isHardLimit, until: recoveryAt)
       case nil: nil
       }
+    return unusable(evaluation.kind, evaluation.model, detail)
+  }
+
+  private static let reserved = "its quota is reserved"
+
+  private static func quota(_ name: String?, isUsedUp: Bool, until recovery: Date?) -> String {
+    [
+      "the", name.map { HarnessTextSanitizer.sanitizeTitle($0) },
+      isUsedUp ? "quota is used up" : "quota has reached the switch threshold",
+      recovery.map { "until \(SessionEvent.iso8601($0))" },
+    ].compactMap(\.self).joined(separator: " ")
+  }
+
+  private static func unusable(
+    _ kind: HarnessAgentKind, _ model: String?, _ detail: String?
+  ) -> String {
+    let target = [kind.rawValue, model].compactMap(\.self).joined(separator: "/")
     return "\(target) cannot be used" + (detail.map { ": \($0)" } ?? "")
   }
 }

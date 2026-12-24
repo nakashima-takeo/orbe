@@ -141,10 +141,8 @@ extension HarnessHub {
     let session = spec.session
     let shouldInjectAndLog =
       !session.isRoot || isMaterialized || writtenCounts[session.id] != nil
-    var source = HarnessHandoffContext.Source(
-      target: session, subtreeSessions: [session] + collectDescendants(of: session.id),
-      cwd: cwd, contextProvider: contextProvider, fromKind: session.kind,
-      fromModel: session.currentModel)
+    var source = handoffSource(
+      for: session, fromKind: session.kind, fromModel: session.currentModel)
     source.targetEntryLimit = spec.contextEntryLimit
     source.inProgressTurnHint = spec.inProgressTurnHint
     let context = shouldInjectAndLog ? HarnessHandoffContext.extract(source) : nil
@@ -157,6 +155,27 @@ extension HarnessHub {
       spec: spec, oldConn: session.connection, oldToken: session.connectionToken,
       fromKind: session.kind, fromModel: session.currentModel, context: context,
       prepared: prepared)
+  }
+
+  private func handoffSource(
+    for session: HarnessSession, fromKind: HarnessAgentKind, fromModel: String?
+  ) -> HarnessHandoffContext.Source {
+    HarnessHandoffContext.Source(
+      target: session, subtreeSessions: [session] + collectDescendants(of: session.id),
+      cwd: cwd, contextProvider: contextProvider, fromKind: fromKind, fromModel: fromModel)
+  }
+
+  /// 最後の引き継ぎで渡した文脈を、履歴から作り直す。引き継いだことが無ければ nil。
+  func lastHandoffBlock(for session: HarnessSession) -> String? {
+    let entries = session.transcript.committed
+    for (index, entry) in entries.enumerated().reversed() {
+      guard case .parentHandoff(let handoff) = entry else { continue }
+      var source = handoffSource(
+        for: session, fromKind: handoff.fromKind, fromModel: handoff.fromModel)
+      source.targetEntryLimit = index
+      return HarnessHandoffContext.extract(source).promptBlock
+    }
+    return nil
   }
 
   private func finishHandoff(

@@ -173,6 +173,7 @@ extension OrbeCliProcessTests {
     ["job", "show", "run-1", "extra"],
     ["job", "wait", "run-1", "extra"],
     ["job", "log", "run-1", "a"],  // --step の書き忘れ
+    ["job", "open-conversation", "run-1", "a"],  // --step の書き忘れ
   ]
 
   /// 値必須フラグ（`--dir` / `--cmd`）の値の席は空けられない——`-` 始まり・空文字・値なしは usage エラー。`ws dir` の

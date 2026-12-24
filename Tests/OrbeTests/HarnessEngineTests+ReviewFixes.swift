@@ -78,7 +78,10 @@ extension HarnessEngineTests {
           sessions: [
             .init(
               id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-              model: "fake-large", agentSessionId: "a1", startSeq: 0, newEntries: []),
+              model: "fake-large", agentSessionId: "a1", startSeq: 0,
+              newEntries: [
+                .delivered(items: [.init(kind: .human, summary: "依頼", shown: "依頼")])
+              ]),
             .init(
               id: "s2", seq: 2, kind: .claude, parentId: "s1", role: "worker", roleSource: .user,
               model: "retired-child", agentSessionId: "a2", startSeq: 0, newEntries: []),
