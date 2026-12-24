@@ -88,7 +88,8 @@ extension RenderedRemoteImagesTests {
     XCTAssertEqual(reloaded, [])
   }
 
-  /// 読み込めた画像は、元の大きさが 0 でも（幅を画面の単位で書いた SVG）、段落が書き換わったときに代替テキストにならない。
+  /// 読み込めた画像は、元の大きさが 0 でも、段落が書き換わったときに代替テキストにならない。幅を画面の単位で書いた SVG の元の大きさは、
+  /// WebKit の版によって 0 になる。
   ///
   /// テストでは外部の画像を読み込めないので、失敗したところで手元の SVG に替える。
   func testALoadedImageWithoutANaturalSizeStaysWhenItsParagraphChanges() throws {
@@ -101,16 +102,16 @@ extension RenderedRemoteImagesTests {
       window.addEventListener("error", (event) => {
         event.stopPropagation();
         event.target.src = document.querySelector("main img[src^=orbe-rendered]").src;
+        event.target.addEventListener("load", () => { window.isReplaced = true; });
       }, true);
       """)
     let written = "![手元の図](wide.svg)\n\n段落" + (try RemoteImage("外部の図").markdown)
     let document = try hosted.show(try caseFile("a.md", written))
-    let images = "[...document.querySelectorAll('main img[src^=orbe-rendered]')]"
-    let loaded = "\(images).filter((image) => image.complete && image.naturalWidth === 0)"
-    try hosted.view.wait(until: "return \(loaded).length === 2", "どちらの画像も、大きさ 0 で読み込める")
+    try hosted.view.wait(until: "return window.isReplaced === true", "替えた画像を読み込める")
 
     write(written.replacingOccurrences(of: "![外部", with: "書き換え![外部"), to: document)
     try hosted.view.waitVisible("書き換え")
+    let images = "document.querySelectorAll('main img[src^=orbe-rendered]')"
     XCTAssertEqual(try hosted.view.run("return \(images).length") as? Int, 2, "画像のまま")
   }
 }
