@@ -6,7 +6,7 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree パレットに渡す占有（`WorktreeOccupancy`）が、全 workspace × 全タブ（休眠 workspace も含む）と
+/// worktree パレットに渡す占有（`WorktreeOccupancy`）が、全 workspace × 全タブ（休眠 workspace と Home の固定のタブも含む）と
 /// エディターの未保存の文書から組まれることを固定する。占有は「使用中の worktree は消せない」の判定材料で、
 /// 前面 workspace だけを見ると背景で開いたままの worktree を掃除でき、未保存の文書を占有から落とすと編集を保存先ごと失う。
 /// どのタブがアクティブかは Branches の一覧の「現在」の材料で、取り違えると別の worktree に「現在」が付く。
@@ -56,10 +56,12 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
       [
         .tab(cwd: "/tmp/wt/a/reported", agentState: "working"),
         .tab(cwd: "/tmp/wt/c", agentState: nil),
+        .tab(cwd: HomeFolder.url.path, agentState: nil),
         .unsavedDocument(path: edited.url.path),
-      ], "全 workspace の全タブを実効 cwd と agent 状態で載せ（休眠 workspace も落とさない）、保存済みの文書は載せない")
+      ],
+      "全 workspace の全タブを実効 cwd と agent 状態で載せ（休眠 workspace も Home の固定のタブも落とさない）、保存済みの文書は載せない")
     XCTAssertEqual(
-      provider.usage.tabs.map(\.isActive), [true, false],
+      provider.usage.tabs.map(\.isActive), [true, false, false],
       "アクティブなのは前面 workspace で選ばれているタブだけ")
 
     edit(saved)
@@ -113,7 +115,9 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     let occupancies = try XCTUnwrap(wc.model.worktreePaletteProvider?.usage.occupancies)
     XCTAssertEqual(
       occupancies.map(\.path),
-      ["/tmp/wt/active", "/tmp/wt/canonical-harness", "/tmp/wt/missing-in-db"])
+      [
+        "/tmp/wt/active", "/tmp/wt/canonical-harness", "/tmp/wt/missing-in-db", HomeFolder.url.path,
+      ])
     XCTAssertFalse(dormantCanonical.activated, "占有判定で休眠ハーネスタブを起こさない")
     XCTAssertFalse(dormantMissing.activated, "フォールバック時も休眠ハーネスタブを起こさない")
     XCTAssertTrue(wc.harnessConversationStore.isAvailable)
@@ -127,7 +131,7 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     let fallbackOccupancies = try XCTUnwrap(wc.model.worktreePaletteProvider?.usage.occupancies)
     XCTAssertEqual(
       fallbackOccupancies.map(\.path),
-      ["/tmp/wt/active", "/tmp/wt/stale-cache", "/tmp/wt/missing-in-db"],
+      ["/tmp/wt/active", "/tmp/wt/stale-cache", "/tmp/wt/missing-in-db", HomeFolder.url.path],
       "DB 利用不可時は休眠ハーネスタブのキャッシュ cwd へフォールバックする")
     XCTAssertFalse(dormantCanonical.activated)
     XCTAssertFalse(dormantMissing.activated)
