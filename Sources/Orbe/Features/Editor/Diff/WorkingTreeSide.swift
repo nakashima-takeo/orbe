@@ -142,11 +142,7 @@ final class WorkingTreeSide {
   private func readWorkingTree() throws -> Side {
     if isIgnoredRemoval { return .missing }
     let url = id.url
-    let parent = (id.root as NSString).appendingPathComponent(
-      (id.path as NSString).deletingLastPathComponent)
-    guard
-      GitWorktreeRoot.normalizedPath(evenIfMissing: url.deletingLastPathComponent().path) == parent
-    else { return .missing }
+    guard !passesSymbolicLink else { return .missing }
     guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else {
       return .missing
     }
@@ -168,6 +164,16 @@ final class WorkingTreeSide {
       return .unavailable(.notText)
     } catch {
       return .unavailable(.unreadable)
+    }
+  }
+
+  /// 根から親フォルダまでの途中に、シンボリックリンクがあるか。
+  private var passesSymbolicLink: Bool {
+    var directory = id.root
+    return (id.path as NSString).deletingLastPathComponent.split(separator: "/").contains {
+      directory += "/\($0)"
+      let attributes = try? FileManager.default.attributesOfItem(atPath: directory)
+      return attributes?[.type] as? FileAttributeType == .typeSymbolicLink
     }
   }
 

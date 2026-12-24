@@ -186,7 +186,7 @@ final class RenderedFindTests: OrbeTestCase {
       try engine(document).rowsBelowTop(of: "語0050", in: document.text))
     XCTAssertEqual(rows, 0, accuracy: 2, "コード表示へ替えても画面は動かない")
 
-    pane.shell.setForm(.rendered)
+    pane.shell.performFileAction(.show(.rendered))
     XCTAssertEqual(field.matchTotal, 4, "戻すときも、数え直すまでは前の件数のまま")
     hosted.waitShown()
     pumpMain(until: { field.matchTotal == 3 }, "整形表示の件数に戻る")

@@ -8,6 +8,13 @@ extension L10n {
     .editorBarChangedFiles: ("変更ファイルの一覧", "Changed Files"),
     .editorBarShowCode: ("コード表示", "Show Code"),
     .editorBarShowRendered: ("整形表示", "Show Rendered"),
+    .editorBarOpenInBrowser: ("ブラウザで開く", "Open in Browser"),
+    .editorBarSaveAndOpenInBrowser: ("保存してブラウザで開く", "Save and Open in Browser"),
+    .editorSvgUnavailableTitle: ("SVG を表示できません", "Can’t Show SVG"),
+    .editorSvgUnavailableLead: (
+      "コード表示で内容を確認できます", "Use Show Code to check the contents"
+    ),
+    .editorRenderedLoadRemoteImage: ("外部の画像を読み込む（%@）", "Load Remote Image (%@)"),
     .editorItemUnsaved: ("未保存", "Unsaved"),
     .editorItemDiskChanged: ("ディスク上で変更されています", "Changed on Disk"),
     .editorItemListSwitch: ("切替", "Switch"),

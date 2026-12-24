@@ -58,7 +58,7 @@ final class HarnessLinkHoverController {
       clearAll()
       return false
     }
-    if let onApplyOverlay, !onApplyOverlay(link.url.absoluteString, windowPoint) {
+    if let onApplyOverlay, !onApplyOverlay(link.target.previewURL, windowPoint) {
       clearAll()
       return false
     }
@@ -119,7 +119,7 @@ final class HarnessLinkHoverController {
       clearAll()
       return
     }
-    if let onApplyOverlay, !onApplyOverlay(link.url.absoluteString, windowPoint) {
+    if let onApplyOverlay, !onApplyOverlay(link.target.previewURL, windowPoint) {
       clearAll()
     }
   }

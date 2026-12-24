@@ -17,13 +17,13 @@ struct HarnessMarkdownInlineStyle: OptionSet, Sendable, Equatable {
 struct HarnessMarkdownInlineRun: Sendable, Equatable {
   let text: String
   let style: HarnessMarkdownInlineStyle
-  let link: URL?
+  let link: HarnessMarkdownLink?
   let linkId: Int?
 
   init(
     _ text: String,
     style: HarnessMarkdownInlineStyle = [],
-    link: URL? = nil,
+    link: HarnessMarkdownLink? = nil,
     linkId: Int? = nil
   ) {
     self.text = text

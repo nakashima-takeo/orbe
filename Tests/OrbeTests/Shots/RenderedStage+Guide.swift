@@ -89,4 +89,33 @@ extension RenderedStage {
 
     [^1]: 脚注の本文。
     """##
+
+  /// 読み込んでいない外部の画像の枠の見本の本文。
+  static let remote = """
+    # 外部の画像
+
+    ![構成図](https://127.0.0.1:9/diagram.png)
+
+    段落の途中に ![状態の図](https://127.0.0.1:9/state.png) が在っても、前後の字と同じ行に並ぶ。代替テキストの無い画像は
+    ![](https://127.0.0.1:9/images/architecture-overview.png) のようにファイル名を出す。
+
+    [![ビルドの結果](https://127.0.0.1:9/badge.svg?branch=main)](https://127.0.0.1:9/ci) と、リンクの字
+    [仕様書](spec.md) が並ぶ。
+
+    ![書き込みの要求が届いてから、文書の変更が画面に載るまでの流れを、面・セッション・根のサービスの 3 つに分けて示した長い代替テキストの図](https://127.0.0.1:9/flow.png)
+
+    ![長いサーバーの名前](https://github.com.user-images-and-static-assets.distribution-network-for-documents.\
+    example-of-a-long-server-name.localhost:9/a.png)
+
+    <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://dark.localhost:9/logo.png">
+    <img src="https://light.localhost:9/logo.png" alt="明暗で替わる画像">
+    </picture>
+
+    | 名前 | 図 |
+    |---|---|
+    | 表の中 | ![セルの図](https://127.0.0.1:9/cell.png) |
+
+    ![読めない画像](missing.png)
+    """
 }

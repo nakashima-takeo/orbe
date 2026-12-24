@@ -90,7 +90,9 @@ final class OrbeCliProcessTests: OrbeTestCase {
       created["rootPath"] as? String, "/tmp", "ws new: --dir <path> が rootPath として効く")
 
     step(control, ["ws", "rename", "\(scratchId)", "renamed"], expect: "renamed workspace")
-    step(control, ["ws", "dir", "\(scratchId)", "/tmp/l4-root"], expect: "set workspace")
+    let newRoot = TestScratch.caseDir.standardizedFileURL.appendingPathComponent("l4-root").path
+    try FileManager.default.createDirectory(atPath: newRoot, withIntermediateDirectories: true)
+    step(control, ["ws", "dir", "\(scratchId)", newRoot], expect: "set workspace")
     // ws new は作成と同時にアクティブ化するため、ここは冪等 activate ではない実際の切り替えになる。
     step(control, ["ws", "switch", "\(mainId)"], expect: "switched to workspace \(mainId)")
 
@@ -103,7 +105,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
       "ws rename: 改名が一覧に反映される")
     XCTAssertEqual(
       afterSwitch.first(where: { $0["id"] as? String == scratchId })?["rootPath"] as? String,
-      "/tmp/l4-root", "ws dir: rootPath の変更が一覧に反映される")
+      newRoot, "ws dir: rootPath の変更が一覧に反映される")
     return scratchId
   }
 
@@ -332,14 +334,14 @@ final class OrbeCliProcessTests: OrbeTestCase {
       "タブの PATH 先頭が同梱 orb へ解決しない（前置が外れると別インスタンスの orb に落ちる）")
 
     // シェルの起動が終わる前に送ると tty の type-ahead に賭けることになり、失われた入力は
-    // `controlSendText` の無言 no-op として誰も報告しない。プロンプトが描かれてから送る。
+    // `pasteText` の無言 no-op として誰も報告しない。プロンプトが描かれてから送る。
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
         !(surface.controlReadText(scrollback: false) ?? "")
           .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       }, "シェルのプロンプトが描かれない（この後の入力は捨てられうる）")
 
-    surface.controlSendText("echo \"$0\"; orb tab new")
+    surface.pasteText("echo \"$0\"; orb tab new")
     surface.controlSendKey(try XCTUnwrap(ControlKey.parse("enter")))
 
     XCTAssertTrue(

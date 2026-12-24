@@ -141,25 +141,25 @@ extension HarnessStreamStateAndMappingTests {
   }
 
   private func assertParentHandoffPillLabelBoundaries() {
-    let normal = HarnessParentHandoffRowView.pillLabels(
+    let normal = HarnessParentHandoffItem.dividerLabels(
       from: .modelPair(kind: .claude, model: "claude-opus-4-7"),
       to: .modelPair(kind: .codex, model: "gpt-5.4"))
     XCTAssertEqual(normal.from, "opus-4-7")
     XCTAssertEqual(normal.to, "gpt-5.4")
 
-    let unset = HarnessParentHandoffRowView.pillLabels(
+    let unset = HarnessParentHandoffItem.dividerLabels(
       from: .modelPair(kind: .claude, model: nil),
       to: .modelPair(kind: .codex, model: nil))
     XCTAssertEqual(unset.from, "claude")
     XCTAssertEqual(unset.to, "codex")
 
-    let sameModelDiffCLI = HarnessParentHandoffRowView.pillLabels(
+    let sameModelDiffCLI = HarnessParentHandoffItem.dividerLabels(
       from: .modelPair(kind: .claude, model: "shared-model"),
       to: .modelPair(kind: .codex, model: "shared-model"))
     XCTAssertEqual(sameModelDiffCLI.from, "shared-model (claude)")
     XCTAssertEqual(sameModelDiffCLI.to, "shared-model (codex)")
 
-    let shortCollisionDiffCLI = HarnessParentHandoffRowView.pillLabels(
+    let shortCollisionDiffCLI = HarnessParentHandoffItem.dividerLabels(
       from: .modelPair(kind: .claude, model: "codex"),
       to: .modelPair(kind: .codex, model: nil))
     XCTAssertEqual(
@@ -167,7 +167,7 @@ extension HarnessStreamStateAndMappingTests {
       "片方モデル未設定でも短縮表記が一致する別 CLI 切替では CLI を併記する")
     XCTAssertEqual(shortCollisionDiffCLI.to, "codex")
 
-    let sameCLI = HarnessParentHandoffRowView.pillLabels(
+    let sameCLI = HarnessParentHandoffItem.dividerLabels(
       from: .modelPair(kind: .claude, model: "claude-opus-4-7"),
       to: .modelPair(kind: .claude, model: "claude-opus-4-7"))
     XCTAssertEqual(sameCLI.from, "opus-4-7")
@@ -199,7 +199,10 @@ extension HarnessStreamStateAndMappingTests {
       styleMask: [.borderless], backing: .buffered, defer: false)
     let hosting = NSHostingView(
       rootView: HarnessParentHandoffRowView(
-        item: item, isExpanded: true, onToggle: {}, onOpenSession: { _ in }
+        item: item, isExpanded: true,
+        fileLinks: HarnessFileLinkContext(
+          model: .preview(screenMode: .stream(banner: nil)), scope: HarnessFileReferenceScope()),
+        onToggle: {}, onOpenSession: { _ in }
       )
       .frame(width: 640)
       .environment(\.localization, Self.ja)

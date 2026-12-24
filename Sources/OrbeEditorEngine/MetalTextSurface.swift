@@ -85,6 +85,8 @@ final class MetalTextSurface: TextSurface {
   weak var actionGutterTarget: (any SurfaceActionGutterTarget)?
   weak var numberSelectTarget: (any SurfaceNumberSelectTarget)?
   var inserted: [InsertedSource] = []
+  /// 見え方を替える字の範囲（取引の中で置き・ずらし、材料へ書く）。
+  var characters = SurfaceCharacters()
   /// ポインタの下の、印を出せる行と、引いている範囲と、表示の構成の印の絵を描いた材料。
   var leadingMarkHover: LeadingMarkSpot?
   var leadingMarkDrag: LeadingMarkDrag?
@@ -164,22 +166,10 @@ final class MetalTextSurface: TextSurface {
     partner?.partnerDidClose()
   }
 
-  // MARK: - 選択と編集（契約）
+  // MARK: - 編集（契約）
 
   /// 本文の場の編集係。
   var editor: SurfaceEditor { bodySite.editor }
-
-  var selectedRange: NSRange {
-    get { editor.state.cursors.primary.selection }
-    set {
-      transact {
-        setPrimary(.body)
-        editor.setSelection(newValue)
-      }
-    }
-  }
-
-  var caretLocation: Int { editor.state.cursors.primary.position }
 
   /// 本文の場を編集できるか。読むだけにするときは、本文の変換を確定し、AppKit に入力の文脈を取り直させる（読むだけの本文は
   /// 文脈を返さない）。
@@ -194,10 +184,6 @@ final class MetalTextSurface: TextSurface {
       }
     }
   }
-
-  var cursorSelections: [NSRange] { editor.state.cursors.selections }
-
-  var searchContinuation: SearchQuestion? { editor.state.continuation }
 
   func markUndoBoundary() {
     editor.markBoundary()
@@ -378,12 +364,6 @@ final class MetalTextSurface: TextSurface {
   func snapshot() -> CGImage? {
     place?.snapshot()
   }
-}
-
-/// 差し込んだ行の出どころを弱く保持する枠（diff 終了後に古い版を握り続けない）。
-@MainActor
-struct WeakRowSource {
-  weak var value: (any SurfaceRowSource)?
 }
 
 /// アクセシビリティの「点滅しない挿入ポイント」。独自のキャレットを描くアプリはこれに従う。

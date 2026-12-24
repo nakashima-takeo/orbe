@@ -27,6 +27,8 @@ struct Transaction {
   var revealingRows: (from: RowPosition, to: RowPosition)?
   /// 見せる縦の範囲を、絵の差し込みの中の範囲で頼んだ（本文の場。`revealing` は横の寄せだけに使う）。
   var revealingZone: ZoneSpan?
+  /// 2 つの位置の間か、絵の差し込みの中の範囲を見せる（キャレットを追う見せ方と違い、面の区画を宛先にして見せる）。
+  var revealsRange: Bool { revealingRows != nil || revealingZone != nil }
   /// 見せ方の位置へなめらかに送る動き（nil ならその場で置く）。
   var glide: ScrollGlide?
   /// 見せ方の前に置くスクロールの位置（スクロールだけのキー・ドラッグの自動スクロール・位置を置く口）。
@@ -159,8 +161,11 @@ extension MetalTextSurface {
     let layout = PointerLayout(rows: rows.version, lineCount: lineCount, targets: pointerTargets)
     let reshaped = layout != pointerLayout
     pointerLayout = layout
-    if let p = position(after: finished, span: span, text: text, shown: shown) {
-      stack?.place(p, from: self, glide: finished.glide)
+    let p = position(after: finished, span: span, text: text, shown: shown)
+    if span != nil, finished.revealsRange {
+      stack?.reveal(at: p, from: self, glide: finished.glide)
+    } else if let p {
+      stack?.place(p, from: self)
     }
     if let content = change.content { pending.content = content }
     let refocused = focused != finished.focused || primary != finished.primary
@@ -195,7 +200,11 @@ extension MetalTextSurface {
     let caretRange = NSRange(location: cursors.primary.position, length: 0)
     let reveal =
       revealsBody
-      ? HorizontalReveal(range: finished.revealing ?? caretRange, serial: revealSerial) : nil
+      ? HorizontalReveal(
+        range: finished.revealing ?? caretRange,
+        upstream: finished.revealing == nil
+          ? cursors.primary.upstream : finished.revealingUpstream,
+        serial: revealSerial) : nil
     let edited = change.edited
     return { material in
       for write in writes { write(&material) }
@@ -278,7 +287,7 @@ extension MetalTextSurface {
   ) {
     if let before = finished.anchor ?? rewrapped, finished.scrollTo.y == nil {
       keepFirstVisibleLine(from: before, lineCount: lineCount, partner: partner, shown: shown)
-      stack?.shiftGlideOffset(from: self) { offset in
+      stack?.shiftDestination(from: self) { offset in
         rowShift(at: offset, from: before, lineCount: lineCount, partner: partner)
       }
     }

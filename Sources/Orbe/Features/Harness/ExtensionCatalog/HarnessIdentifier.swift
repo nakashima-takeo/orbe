@@ -8,7 +8,9 @@ enum HarnessIdentifier {
   static let maxModelScalars = 256
   static let reservedStandaloneSkillName = "model"
   static let maxMCPServerNameBytes = 128
-  static let reservedMCPServerName = "orbeharness"
+  static let reservedMCPServerNames = [
+    HarnessMCPServer.serverName, HarnessControlMCPServer.serverName,
+  ]
 
   /// 修飾名の構造化値。`plugin` が `nil` のときは単発（接頭辞なし）。順序は `rawValue` の生 UTF-8 昇順。
   struct QualifiedName: Hashable, Comparable, Sendable {
@@ -75,8 +77,9 @@ enum HarnessIdentifier {
 
   /// Orbe 自身の MCP サーバー名（ASCII 大文字小文字を区別しない）。
   static func isReservedMCPServerName(_ name: String) -> Bool {
-    name.utf8.count == reservedMCPServerName.utf8.count
-      && name.lowercased() == reservedMCPServerName
+    reservedMCPServerNames.contains {
+      name.utf8.count == $0.utf8.count && name.lowercased() == $0
+    }
   }
 
   /// 1〜256 スカラー、前後に空白なし、不可視・なりすまし文字なし。

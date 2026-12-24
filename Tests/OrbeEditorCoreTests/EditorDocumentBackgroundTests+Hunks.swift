@@ -5,10 +5,10 @@ import XCTest
 
 extension EditorDocumentBackgroundTests {
   /// ハンクの知らせは値が変わったときだけ出る——行の数を変えない打鍵では出さず、行の数を変える打鍵では「変わった」を
-  /// 出す。値の同じ結果が届いて追いついたときは「追いついた」だけを出す。
+  /// 出す。値の同じ結果が届いたときは「届いた」だけを出す。
   ///
   /// 壊れると何が起きるか。差分を出している間、字を打つたびに差分が縦の並びの全体を導き直し、大きな差分で打鍵が重くなる。
-  /// 「追いついた」が出なければ、Files で開いている文書の差分を開いても最初の変更へ送られない。
+  /// 「届いた」が出なければ、Files で開いている文書の差分を開いても最初の変更へ送られない。
   func testHunksAreAnnouncedOnlyWhenTheirValuesChange() throws {
     let (document, surface) = try open("n.txt", "a\nb\nc\n")
     document.baseline = "a\nx\nc\n"
@@ -18,9 +18,9 @@ extension EditorDocumentBackgroundTests {
     surface.replace(NSRange(location: 2, length: 0), with: "z")
     XCTAssertEqual(changes, [], "行の数を変えない打鍵では知らせない")
     XCTAssertTrue(document.waitUntilCaughtUp())
-    XCTAssertEqual(changes, [.caughtUp], "変更行の中の打鍵は値を変えないので、追いついたことだけを知らせる")
+    XCTAssertEqual(changes, [.arrived], "変更行の中の打鍵は値を変えないので、届いたことだけを知らせる")
     surface.replace(NSRange(location: 0, length: 0), with: "\n")
-    XCTAssertEqual(changes, [.caughtUp, .changed], "行の数を変える打鍵では、ずらしたハンクを知らせる")
+    XCTAssertEqual(changes, [.arrived, .changed], "行の数を変える打鍵では、ずらしたハンクを知らせる")
     XCTAssertTrue(document.waitUntilCaughtUp())
   }
 
@@ -48,14 +48,29 @@ extension EditorDocumentBackgroundTests {
     document.baseline = nfc
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertEqual(document.hunks.count, 1)
-    XCTAssertTrue(utf8Equal(document.hunksBase, nfc))
+    XCTAssertTrue(utf8Equal(document.hunksBase(for: .marks), nfc))
 
     var changes: [EditorDocument.HunksChange] = []
     document.onHunksChange = { changes.append($0) }
     document.baseline = nfd
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertEqual(document.hunks, [])
-    XCTAssertTrue(utf8Equal(document.hunksBase, nfd))
+    XCTAssertTrue(utf8Equal(document.hunksBase(for: .marks), nfd))
     XCTAssertEqual(changes, [.changed])
+  }
+
+  /// 目的の変わった結果は、区間も底も同じでも、値が変わったとして知らせる——行の印から diff へ替えて待つ画面が、変更の無い
+  /// ファイルでも動き出す。
+  func testAResultForAnotherPurposeIsAnnouncedAsAChangeEvenWithTheSameHunks() throws {
+    let (document, _) = try open("same.txt", "a\nb\n")
+    document.baseline = "a\nb\n"
+    XCTAssertTrue(document.waitUntilCaughtUp())
+    var changes: [EditorDocument.HunksChange] = []
+    document.onHunksChange = { changes.append($0) }
+    document.comparisonPurpose = .diff
+    XCTAssertTrue(document.waitUntilCaughtUp())
+    XCTAssertEqual(changes, [.changed])
+    XCTAssertEqual(document.hunks, [])
+    XCTAssertEqual(document.hunksBase(for: .diff), "a\nb\n")
   }
 }

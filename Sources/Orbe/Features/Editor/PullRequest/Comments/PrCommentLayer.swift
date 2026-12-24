@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import OrbeEditorCore
 
 /// PR の diff のコメントの層——PR ごとの状態のスレッドを diff の行の下に置き、行の頭の印から新しいコメントの欄を開き、
@@ -23,6 +23,8 @@ final class PrCommentLayer {
   var onRowsChange: (_ then: (() -> Void)?) -> Void = { _ in }
   /// 確認を頼む（送信済みのコメントの削除。確定したら、渡した処理を行わせる）。
   var onConfirm: (EditorConfirmContent, @escaping () -> Void) -> Void = { _, _ in }
+  /// コメントの右クリックのメニューを問う（nil なら出さない）。
+  var onCommentMenu: ((PrCommentMenuTarget) -> NSMenu?)?
   let language: () -> Language
   var threads: [String: PrCommentZone] = [:]
   /// スレッドを最後に置いた所（スレッドの書きかけを作るときの欄の位置と、読み直しが届くまでスレッドをその行に残すのに使う）。
@@ -44,7 +46,7 @@ final class PrCommentLayer {
   private(set) var shownThreads: [String: DiffRows.Zone] = [:]
   /// 求めた（求めている）コメントできる行のまとまりの、両端と結果。
   private var commentable: (ends: PullRequestState.DiffEnds, hunks: GitDiffHunkLines?)?
-  /// 最後に並びへ注記を渡した両端とその両側の本文、並列の古い側の面（インラインでは nil）。
+  /// 最後に並びへ注記を渡した両端とその両側の本文と行の対応、並列の古い側の面（インラインでは nil）。
   private(set) var placed: Placed?
   /// 並びを置いている間（注記を渡してから、置いた面が確定するまで）の、注記に載せた絵の差し込みと、主のまま別の面へ
   /// 移った欄と、その間に入力欄の主が外れた欄。並びを置き直すと、前の面は並びから外れた入力欄の場を閉じて主を本文へ
@@ -77,10 +79,11 @@ final class PrCommentLayer {
     var failedReveal: ScrollMotion?
   }
 
-  /// diff の両端と両側の本文。
-  struct Placed: Equatable {
+  /// diff の両端と両側の本文と、両側の行の対応。
+  struct Placed {
     let ends: PullRequestState.DiffEnds
     let shown: EditorDiff.SideTexts
+    let lines: LineCorrespondence
   }
 
   init(pullRequest: EditorDiffPullRequest, language: @escaping () -> Language) {
@@ -132,14 +135,14 @@ final class PrCommentLayer {
 
   // MARK: - 並び
 
-  /// diff が見せている両側の本文 `shown` の並びに混ぜる注記。PR ごとの書きかけのうち層にまだ無いものを欄にし、スレッドの値と
+  /// diff が見せている両側の本文 `shown`（行の対応は `lines`）の並びに混ぜる注記。PR ごとの書きかけのうち層にまだ無いものを欄にし、スレッドの値と
   /// 書き込みの最中かと、状態が知る未送信のレビュー（どのスレッドの絵にも）を絵の差し込みへ写し、見せている両端の先頭のコミットで読んだスレッドのうち今の diff に置けるもの
   /// （`PullRequestState.placement` が置けると答えるもの）と、行を追う欄（新しいコメントの欄と、書きかけを持ったまま置けなくなったスレッド）を
   /// 置く。行を導いた両端が見せている両端と違う欄は、欄の起点から今の版の行を導き始める。見せている本文が前に注記を渡した本文のままなら、そのときの
   /// 両端で置く（出どころが新しい両端の本文を読み終えても、diff がそれを見せるまでは前の両端）。両端が分からなければ何も
   /// 置かない。
-  func notes(shown: EditorDiff.SideTexts?) -> DiffRows.Notes {
-    let (notes, failedReveal) = compose(shown: shown)
+  func notes(shown: EditorDiff.SideTexts?, lines: LineCorrespondence) -> DiffRows.Notes {
+    let (notes, failedReveal) = compose(shown: shown, lines: lines)
     // 面が確定する前にもう一度置き直すなら、前の回に移った・外れた主と、置き始めたときのキーの行き先の欄と、失敗した見せる
     // 頼みを持ち越す（確定の後の 1 回で扱う）。
     placing = Placing(
@@ -153,7 +156,7 @@ final class PrCommentLayer {
     return notes
   }
 
-  private func compose(shown: EditorDiff.SideTexts?) -> (
+  private func compose(shown: EditorDiff.SideTexts?, lines: LineCorrespondence) -> (
     notes: DiffRows.Notes, failedReveal: ScrollMotion?
   ) {
     guard let shown,
@@ -162,7 +165,7 @@ final class PrCommentLayer {
       placed = nil
       return (DiffRows.Notes(), nil)
     }
-    let current = Placed(ends: ends, shown: shown)
+    let current = Placed(ends: ends, shown: shown, lines: lines)
     placed = current
     let language = language()
     var notes = DiffRows.Notes()
@@ -355,7 +358,7 @@ final class PrCommentLayer {
 }
 
 /// 行の頭の印——並列の古い側の面の行とインラインの差し込んだ削除行では古い側の行、ほかでは新しい側の行として、知らされた
-/// 最初の行から最後の行までの範囲に、新しいコメントの欄を開く（→ `openDraft`）。
+/// 最初の行から最後の行までの範囲（並びの順）に、新しいコメントの欄を開く（→ `openDraft`）。
 extension PrCommentLayer: SurfaceLeadingMarkTarget {
   func surface(
     _ surface: any TextSurface, didMarkFrom first: LeadingMarkLine, to last: LeadingMarkLine

@@ -134,12 +134,9 @@ extension FrameBuilder {
     rulerSpans.caretSpans = ruler.carets(
       at: zip(text.rows(ofAscending: points), carets).map { lines, caret in
         let row = lines.lowerBound
-        let segment =
-          rows.wrap(ofLine: row).map {
-            $0.segment(
-              containing: min(caret, text.length) - text.lineStart(row),
-              upstream: upstream.contains(caret))
-          } ?? 0
+        let segment = rows.segment(
+          ofColumn: min(caret, text.length) - text.lineStart(row), line: row,
+          upstream: upstream.contains(caret))
         return CGFloat(rows.unit(ofLine: row) + Double(segment))
       })
   }
@@ -208,17 +205,14 @@ extension FrameBuilder {
           rows.unit(ofLine: span.lowerBound))..<CGFloat(
             rows.unit(endOfLine: span.upperBound))
       }
-      let first = rows.wrap(ofLine: span.lowerBound).map {
-        $0.segment(containing: range.location - text.lineStart(span.lowerBound))
-      }
-      let last = rows.wrap(ofLine: span.upperBound).map {
-        $0.segment(
-          containing: NSMaxRange(range) - text.lineStart(span.upperBound),
-          upstream: range.length > 0)
-      }
+      let first = rows.segment(
+        ofColumn: range.location - text.lineStart(span.lowerBound), line: span.lowerBound)
+      let last = rows.segment(
+        ofColumn: NSMaxRange(range) - text.lineStart(span.upperBound), line: span.upperBound,
+        upstream: range.length > 0)
       return CGFloat(
-        rows.unit(ofLine: span.lowerBound) + Double(first ?? 0))..<CGFloat(
-          rows.unit(ofLine: span.upperBound) + Double(last ?? 0) + 1)
+        rows.unit(ofLine: span.lowerBound) + Double(first))..<CGFloat(
+          rows.unit(ofLine: span.upperBound) + Double(last) + 1)
     }
   }
 }

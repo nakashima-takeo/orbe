@@ -133,6 +133,8 @@ extension DiffHeaderPictureTests {
 
     func deriveValue(of zone: DiffHeaderZone) -> DiffHeaderValue? { initial }
 
+    func menu(of zone: DiffHeaderZone) -> NSMenu? { nil }
+
     func redraw(_ zone: DiffHeaderZone) {
       let pic = zone.picture(width: 900)
       let next: DiffHeaderControl? =

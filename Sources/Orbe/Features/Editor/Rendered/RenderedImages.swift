@@ -1,14 +1,17 @@
+import OrbeEditorCore
 import UniformTypeIdentifiers
 import WebKit
 
-/// 整形表示のスキームで、殻のページと手元の画像を渡す。画像は、symlink を解いた実体が文書の属する作業ツリーの中に在り、種類が
-/// 画像であるときだけ渡す。行き先は文書に書かれた綴りのまま受け、ディスクのパスを面へ出さない。渡した画像のファイルが変わったら
-/// 知らせる。
+/// 整形表示のスキームで、殻のページ・文書の絵・手元の画像を渡す。絵は、今の回の文書が面に見せようとしている本文を、描くものが
+/// あるときだけ渡す。手元の画像は、symlink を解いた実体が文書の属する作業ツリーの中に在り、種類が画像であるときだけ渡す。行き先は
+/// 文書に書かれた綴りのまま受け、ディスクのパスを面へ出さない。渡した画像のファイルが変わったら知らせる。
 @MainActor
 final class RenderedImages: NSObject, WKURLSchemeHandler {
   private let page: RenderedPage
   /// 見せた回 `number` の文書の URL（今の回でなければ nil）。
   var document: (_ number: Int) -> URL? = { _ in nil }
+  /// 見せた回 `number` の文書の、版 `version` の本文（今の回の、面に見せようとしている版でなければ nil）。
+  var picture: (_ number: Int, _ version: Int) -> TextRope? = { _, _ in nil }
   /// 見せている画像のファイルが変わった。`references` は、そのファイルを指す行き先（URL の `?` より後ろ）。
   var onChange: (_ references: [String]) -> Void = { _ in }
   /// 見せている文書の属する根。
@@ -30,11 +33,34 @@ final class RenderedImages: NSObject, WKURLSchemeHandler {
     files?.addObserver(self)
   }
 
+  /// 見せている文書の場所が `document` に替わった。文書の属する根ごと移ると、前の根の監視にはその後の変化が届かないので、
+  /// 監視する根を替え、要求された画像のファイルを新しい場所から引き直す。
+  func documentDidMove(to document: URL) {
+    let references = Set(requested.values.joined())
+    follow(document)
+    for reference in references {
+      guard let raw = reference.removingPercentEncoding,
+        let image = Self.image(raw, in: document)
+      else { continue }
+      requested[image.file.path, default: []].insert(reference)
+    }
+  }
+
   func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
     guard let url = urlSchemeTask.request.url else { return }
     pending.insert(ObjectIdentifier(urlSchemeTask))
     if let resource = page.resource(at: url.path) {
       return respond(to: urlSchemeTask, resource.data, type: resource.type)
+    }
+    if let text = picture(at: url) {
+      Task {
+        let data = await Task.detached {
+          RenderedPicture.hasZeroSize(text) ? nil : Self.contents(of: text)
+        }.value
+        guard let data else { return fail(urlSchemeTask) }
+        respond(to: urlSchemeTask, data, type: "image/svg+xml")
+      }
+      return
     }
     guard let image = image(at: url) else {
       return fail(urlSchemeTask)
@@ -48,6 +74,15 @@ final class RenderedImages: NSObject, WKURLSchemeHandler {
 
   func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {
     pending.remove(ObjectIdentifier(urlSchemeTask))
+  }
+
+  /// `/picture/<見せた回>/<本文の版>` の本文。
+  private func picture(at url: URL) -> TextRope? {
+    let path = url.pathComponents
+    guard path.count == 4, path[1] == "picture", let number = Int(path[2]),
+      let version = Int(path[3])
+    else { return nil }
+    return picture(number, version)
   }
 
   /// `/image/<見せた回>?<書かれた行き先>` の画像。読み直しでは、見せた回の後ろに読み直した回数が付く。
@@ -71,6 +106,10 @@ final class RenderedImages: NSObject, WKURLSchemeHandler {
       let name = type.preferredMIMEType
     else { return nil }
     return (file, name)
+  }
+
+  nonisolated private static func contents(of text: TextRope) -> Data {
+    Data(text.substring(NSRange(location: 0, length: text.length)).utf8)
   }
 
   nonisolated private static func contents(of file: URL) -> Data? {

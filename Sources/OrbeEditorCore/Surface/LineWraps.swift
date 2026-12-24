@@ -1,15 +1,15 @@
 import Foundation
 
-/// 折り返した行——2 段目からの段の始まり（描く単位の位置。昇順）と、続きの段の字下げ（pt）。段の始まりが描く単位の数と
-/// 同じなら、その段は打ち切った行の末尾の印だけを持つ。
+/// 折り返した行——2 段目からの段の始まり（昇順）と、続きの段の字下げ（pt）。段の始まりが描く単位の数と同じなら、その段は
+/// 打ち切った行の末尾の印だけを持つ。
 public struct WrappedLine: Equatable, Sendable {
-  public var starts: [Int32]
+  public var starts: [ShownOffset]
   public var indent: Float
   /// 最後の段より前の各段について、その段の終わりを決めるために読んだ、描く単位の区間の終わり（その位置を含まない）。
   /// これより後ろだけを変えた編集では、その段の終わりは変わらない（→ `LineWrap.Resume`）。
-  public var ends: [Int32]
+  public var ends: [ShownOffset]
 
-  public init(starts: [Int32], indent: Float, ends: [Int32]) {
+  public init(starts: [ShownOffset], indent: Float, ends: [ShownOffset]) {
     self.starts = starts
     self.indent = indent
     self.ends = ends
@@ -18,17 +18,17 @@ public struct WrappedLine: Equatable, Sendable {
   /// 段の数。
   public var segments: Int { starts.count + 1 }
 
-  /// 段 `segment` の始まり（描く単位の位置）。
-  public func start(of segment: Int) -> Int { segment == 0 ? 0 : Int(starts[segment - 1]) }
+  /// 段 `segment` の始まり。
+  public func start(of segment: Int) -> ShownOffset { segment == 0 ? 0 : starts[segment - 1] }
 
-  /// 位置 `column`（描く単位）を含む段。段の境の位置は、`upstream`（付き）なら上の段の終わり、そうでなければ下の段の頭。
-  public func segment(containing column: Int, upstream: Bool = false) -> Int {
+  /// 位置 `offset` を含む段。段の境の位置は、`upstream`（付き）なら上の段の終わり、そうでなければ下の段の頭。
+  public func segment(at offset: ShownOffset, upstream: Bool = false) -> Int {
     var low = 0
     var high = starts.count
     while low < high {
       let mid = (low + high) / 2
-      let start = Int(starts[mid])
-      if start < column || (start == column && !upstream) { low = mid + 1 } else { high = mid }
+      let start = starts[mid]
+      if start < offset || (start == offset && !upstream) { low = mid + 1 } else { high = mid }
     }
     return low
   }

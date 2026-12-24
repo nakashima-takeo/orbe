@@ -71,8 +71,8 @@ struct Highlights: Equatable, Sendable {
 /// 組版から引き、長い行は横に見えている字の区間に掛かる区間だけを描く。
 extension FrameBuilder {
   func drawHighlights(
-    _ row: RowInFrame, _ highlights: Highlights, rowTop: Double, window: ClosedRange<Int>?,
-    _ c: Context
+    _ row: RowInFrame, _ highlights: Highlights, rowTop: Double,
+    window: ClosedRange<ShownOffset>?, _ c: Context
   ) {
     let g = c.g
     let bottom = rowTop + g.lineHeight.rounded()
@@ -85,7 +85,10 @@ extension FrameBuilder {
           color: c.palette.currentFindLine.packed, radius: 0, kind: 0))
     }
     guard let window, let carets = row.laid.carets else { return }
-    let visible = (row.head + window.lowerBound)..<(row.head + window.upperBound + 1)
+    let documentOffset = { (offset: ShownOffset) in
+      row.start + row.map.column(at: offset.absolute(from: row.range.start))
+    }
+    let visible = documentOffset(window.lowerBound)..<(documentOffset(window.upperBound) + 1)
     let occurrence =
       c.focused ? c.palette.selectionOccurrence : c.palette.selectionOccurrenceInactive
     var layers: [([NSRange], FrameColor)] = [
@@ -93,20 +96,12 @@ extension FrameBuilder {
     ]
     layers.insert((highlights.find, c.palette.findMatch), at: highlights.crowded ? 0 : 2)
     layers.append((highlights.current, c.palette.currentFindMatch))
-    let originX = c.originX
     for (ranges, ink) in layers {
       for range in Highlights.slice(ranges, visible) {
-        let from = max(range.location, row.head) - row.head
-        let to = min(NSMaxRange(range) - row.head, row.laid.length)
-        guard to > from else { continue }
-        for segment in carets.segments(from: from, to: to) {
-          let left = (originX + Double(segment.lowerBound) * g.scale).rounded()
-          let right = (originX + Double(segment.upperBound) * g.scale).rounded()
-          guard right > left else { continue }
-          highlightShapes.append(
-            ShapeInstance(
-              rect: SIMD4(Float(left), Float(rowTop), Float(right - left), Float(bottom - rowTop)),
-              color: ink.packed, radius: 0, kind: 0))
+        let columns = (range.location - row.start)..<(NSMaxRange(range) - row.start)
+        for part in row.map.shown(ofColumns: columns, in: row.range) {
+          let y = rowTop..<(rowTop + c.g.lineHeight.rounded())
+          Self.fill(part, in: (carets, y), ink, to: &highlightShapes, c)
         }
       }
     }

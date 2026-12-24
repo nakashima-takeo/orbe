@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   var confirmUnsaved: ([EditorDocument], Language) -> Bool = { unsaved, language in
     MainActor.assumeIsolated {
-      let response = UnsavedGate.alert(count: unsaved.count, language: language).runModal()
+      let response = UnsavedGate.alert(count: unsaved.count, language: language).runAppModal()
       return UnsavedGate.proceed(response, discarding: unsaved)
     }
   }
@@ -28,14 +28,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   var confirmUnsavedStash: (Int, Language) -> Bool = { count, language in
     MainActor.assumeIsolated {
       HarnessCloseGate.shouldProceed(
-        HarnessCloseGate.stashAlert(count: count, language: language).runModal())
+        HarnessCloseGate.stashAlert(count: count, language: language).runAppModal())
     }
   }
 
   var confirmBusy: ([HarnessCloseGate.BusyKind], Language) -> Bool = { kinds, language in
     MainActor.assumeIsolated {
       HarnessCloseGate.shouldProceed(
-        HarnessCloseGate.quitAlert(kinds, language: language).runModal())
+        HarnessCloseGate.quitAlert(kinds, language: language).runAppModal())
     }
   }
 
@@ -99,6 +99,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// プロセス再起動まで効かないことがある——誘導文言に再起動の注記がある）。
   func applicationDidBecomeActive(_ notification: Notification) {
     syncGlobalCmdTapMonitor()
+  }
+
+  func applicationDidResignActive(_ notification: Notification) {
+    windowController?.keepAppModalAbovePinnedWindow()
   }
 
   private func syncGlobalCmdTapMonitor() {

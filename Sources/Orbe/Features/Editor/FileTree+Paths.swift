@@ -41,7 +41,7 @@ extension FileTree {
     return !present.contains(String(path[..<end]))
   }
 
-  static func join(_ directory: String, _ name: String) -> String {
+  nonisolated static func join(_ directory: String, _ name: String) -> String {
     directory.isEmpty ? name : directory + "/" + name
   }
 
@@ -53,12 +53,12 @@ extension FileTree {
   }
 
   /// パスの最後の段。
-  static func name(of path: String) -> String {
+  nonisolated static func name(of path: String) -> String {
     guard let slash = path.lastIndex(of: "/") else { return path }
     return String(path[path.index(after: slash)...])
   }
 
-  static func parent(of path: String) -> String {
+  nonisolated static func parent(of path: String) -> String {
     guard let slash = path.lastIndex(of: "/") else { return "" }
     return String(path[..<slash])
   }

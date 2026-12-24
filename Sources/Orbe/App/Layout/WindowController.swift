@@ -34,6 +34,9 @@ final class WindowController: NSObject, NSWindowDelegate {
   // エディター面のサイドバーの幅と開閉。アプリ全体で 1 つ（連・workspace をまたいで同じ）で、
   // app-state から起こして各連の面へ配る。
   let editorSidebar = MainActor.assumeIsolated { EditorSidebarState.loaded() }
+  // ハーネスの会話と入力欄の文字の倍率。アプリ全体で 1 つで、app-state から復元して各ハーネスタブの
+  // NSHostingView root へ Environment 注入する。
+  let harnessTextZoom = MainActor.assumeIsolated { HarnessTextZoom.loaded() }
   // 現在の UI 言語ホルダー。起動時に app-state の preferredLanguage（未設定は OS 追従）で解決し、
   // NSHostingView root（AppShell）へ Environment 注入する。言語変更は初回言語画面と
   // 設定パレットの言語行が行い、@Observable 経由で全 chrome を一斉再描画する。
@@ -64,6 +67,10 @@ final class WindowController: NSObject, NSWindowDelegate {
   }
   /// ⌥ だけの長押しの判定。成立しているかは入力の事実としてここだけが持つ（窓は複製しない）。
   let optionHold: OptionHoldMonitor
+  /// 主窓の最前面固定。永続化しない（起動時は常に未固定）。
+  var windowPin = WindowPinState()
+  /// 固定中の窓の外側の光。初めて出すときに作る——固定を使わない間は子ウィンドウを持たない。
+  var pinAuraController: WindowPinAuraController?
   // chrome 更新の coalesce 状態。高頻度 report を runloop tick 単位に間引く。
   private var chromeDirty = false
   private var chromeFlushScheduled = false
@@ -315,20 +322,12 @@ final class WindowController: NSObject, NSWindowDelegate {
     syncExposedHarnessConfirmGuard()
     refreshChrome()
     syncWindowBlur()  // 可視後の初回適用（起動時 init は windowNumber 未確定で CGS ブラーが効かない）
+    syncWindowPinPresentation()  // 窓が画面に出る前に固定していれば、外側の光はここで初めて出る
   }
 
   func windowDidResignKey(_ notification: Notification) {
     optionHold.cancel()
     syncActiveHarnessFocus(firstResponder: nil)
     syncExposedHarnessConfirmGuard()
-  }
-
-  // chrome の前面／退いた姿は key でなく main で決める（Orbe のメニューやダイアログが key の間も窓は前面）。
-  func windowDidBecomeMain(_ notification: Notification) {
-    model.windowIsMain = window.isMainWindow
-  }
-
-  func windowDidResignMain(_ notification: Notification) {
-    model.windowIsMain = window.isMainWindow
   }
 }

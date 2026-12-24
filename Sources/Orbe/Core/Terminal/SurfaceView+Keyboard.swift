@@ -19,7 +19,7 @@ extension SurfaceView {
     // 従来どおり ghostty へ素通しする。
     if let action = Keybindings.chromeAction(for: event) {
       switch action.owner {
-      case .window, .terminal, .eachFace:
+      case .window, .eachFace:
         perform(action)
         return
       case .editor:

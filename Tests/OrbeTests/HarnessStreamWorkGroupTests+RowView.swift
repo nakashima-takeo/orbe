@@ -7,6 +7,11 @@ import XCTest
 /// 実 `HarnessWorkGroupRowView` の描画契約（まとめ行の単一ステップ詳細 vs 複数ステップのロール一覧・
 /// 展開ステップ行の短縮モデル名と `開く ›` ボタン独立動作・長い `note` でのボタン保護）を守る。
 extension HarnessStreamWorkGroupTests {
+  private static var noFileLinks: HarnessFileLinkContext {
+    HarnessFileLinkContext(
+      model: .preview(screenMode: .stream(banner: nil)), scope: HarnessFileReferenceScope())
+  }
+
   private struct SingleStepDetailCase {
     let label: String
     let entries: [HarnessEntry]
@@ -33,6 +38,7 @@ extension HarnessStreamWorkGroupTests {
     let hosting = NSHostingView(
       rootView: HarnessWorkGroupRowView(
         group: group,
+        fileLinks: Self.noFileLinks,
         isLogExpanded: { $0 == group.id },
         onToggle: { toggledIds.append($0) },
         onOpenSession: { openedIds.append($0) }
@@ -126,7 +132,7 @@ extension HarnessStreamWorkGroupTests {
     toggledIds: () -> [String],
     openedIds: () -> [String]
   ) throws {
-    let openTitle = L10n.string(.harnessActionOpenSession, .ja)
+    let openTitle = L10n.string(.harnessActionOpen, .ja)
     let openButtons = buttons.filter {
       [$0.label, $0.title].compactMap { $0 }.joined(separator: " ") == openTitle
     }
@@ -156,7 +162,8 @@ extension HarnessStreamWorkGroupTests {
       styleMask: [.borderless], backing: .buffered, defer: false)
     let hosting = NSHostingView(
       rootView: HarnessWorkGroupRowView(
-        group: group, isLogExpanded: { _ in false }, onToggle: { _ in }, onOpenSession: { _ in }
+        group: group, fileLinks: Self.noFileLinks, isLogExpanded: { _ in false },
+        onToggle: { _ in }, onOpenSession: { _ in }
       )
       .frame(width: 640)
       .environment(\.localization, LocalizationStore(language: .ja))

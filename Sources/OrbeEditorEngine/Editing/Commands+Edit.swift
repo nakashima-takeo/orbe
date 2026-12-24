@@ -270,10 +270,11 @@ extension EditCommands {
     let row = text.row(containing: selection.location)
     let lineStart = text.lineStart(row)
     var start = lineStart
-    if let wrap = rows?.wrap(ofLine: row) {
+    if let rows {
       let column = selection.location - lineStart
-      let head = wrap.start(
-        of: wrap.segment(containing: column, upstream: cursor.upstream(at: selection.location)))
+      let segment = rows.segment(
+        ofColumn: column, line: row, upstream: cursor.upstream(at: selection.location))
+      let head = rows.columns(ofSegment: segment, line: row).head
       if head > 0, column > head || selection.length > 0 { start = lineStart + head }
     }
     if selection.length > 0 {
@@ -295,11 +296,11 @@ extension EditCommands {
     guard selection.length == 0 else { return selection }
     let row = text.row(containing: selection.location)
     let lineStart = text.lineStart(row)
-    if let wrap = rows?.wrap(ofLine: row) {
+    if let rows {
       let column = selection.location - lineStart
-      let segment = wrap.segment(containing: column, upstream: cursor.upstream)
-      if segment + 1 < wrap.segments, column < wrap.start(of: segment + 1) {
-        return NSRange(location: selection.location, length: wrap.start(of: segment + 1) - column)
+      let segment = rows.segment(ofColumn: column, line: row, upstream: cursor.upstream)
+      if let tail = rows.columns(ofSegment: segment, line: row).tail, column < tail {
+        return NSRange(location: selection.location, length: tail - column)
       }
     }
     let end = NSMaxRange(text.contentRange(ofRow: row))

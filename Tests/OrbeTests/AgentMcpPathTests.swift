@@ -13,10 +13,14 @@ import XCTest
 /// これで足りれば他の CLI でも足りる。codex はサーバーを会話を動かしているプロセスの直接の子として起動するので、
 /// デーモンを使わない codex はタブの端末の中から、デーモン経由の codex は端末を持たない親から起動する。
 ///
+/// ハーネスの会話の CLI は、プラグインではなく Orbe が渡す `orbecontrol` の定義でサーバーを起動するので、その定義の経路も
+/// 1 本で通す。
+///
 /// 区間ごとの検証は別に在る（シムのチャネル判定と空サーバーは `AgentMcpShimTests`）。
 ///
 /// 壊れると何が起きるか: Orbe のタブの agent に Orbe のツールが 1 つも出ない。しかもエラーにならない——シムは
-/// 選べなければ空サーバーとして正常に応答する。
+/// 選べなければ空サーバーとして正常に応答する。ハーネスの会話では、ツールが使えないか、会話を動かしているのとは別の Orbe の
+/// タブを操作する。
 final class AgentMcpPathTests: OrbeTestCase {
   /// codex の MCP 定義のうち、起動方法を決める 4 つ。
   private struct CodexServer {
@@ -54,6 +58,15 @@ final class AgentMcpPathTests: OrbeTestCase {
 
   private func tools(_ responses: [[String: Any]], id: Int) -> [Any]? {
     (responses.first { $0["id"] as? Int == id }?["result"] as? [String: Any])?["tools"] as? [Any]
+  }
+
+  /// `tools/call` の応答の本文を JSON オブジェクトとして読む。
+  private func toolResult(_ responses: [[String: Any]], id: Int) throws -> [String: Any] {
+    let call = responses.first { $0["id"] as? Int == id }?["result"] as? [String: Any]
+    let text = try XCTUnwrap(
+      (call?["content"] as? [[String: Any]])?.first?["text"] as? String, "\(responses)")
+    return try XCTUnwrap(
+      try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any], text)
   }
 
   private let toolsList: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": "tools/list"]
@@ -105,12 +118,9 @@ final class AgentMcpPathTests: OrbeTestCase {
     let replies = responses((try? String(contentsOf: out, encoding: .utf8)) ?? "")
 
     XCTAssertFalse((tools(replies, id: 1) ?? []).isEmpty, "Orbe のツールが並ぶ（空サーバーに落ちていない）")
-    let call = replies.first { $0["id"] as? Int == 2 }?["result"] as? [String: Any]
-    let text = try XCTUnwrap(
-      (call?["content"] as? [[String: Any]])?.first?["text"] as? String, "\(replies)")
-    let spawned = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+    let spawned = try toolResult(replies, id: 2)
     XCTAssertNotNil(
-      control.target.controlResolveTab(try XCTUnwrap(spawned?["tabId"] as? Int, text)),
+      control.target.controlResolveTab(try XCTUnwrap(spawned["tabId"] as? Int, "\(spawned)")),
       "ツール呼び出しがタブを開く")
   }
 
@@ -144,5 +154,44 @@ final class AgentMcpPathTests: OrbeTestCase {
 
     XCTAssertFalse(
       (tools(runDetached([]), id: 1) ?? []).isEmpty, "CLI 名を渡さない定義ではツールが並ぶ")
+  }
+
+  /// ハーネスの会話の CLI が受け取った `orbecontrol` の定義どおりに、端末を持たない CLI の子として、CLI の環境を渡さずに
+  /// 起動したサーバーのツール呼び出しが、その会話を動かしている Orbe に届く。
+  @MainActor
+  func testHarnessDefinitionConnectsTheBridgeToTheOrbeRunningTheConversation() throws {
+    typealias Support = HarnessEngineTestSupport
+    let control = try startControlProcess()
+    let dump = TestScratch.caseDir.appendingPathComponent("session.json").path
+    let hub = try Support.awaitMain {
+      try await HarnessHub.start(
+        Support.makeOptions(
+          kind: .codex, launcher: Support.fakeLauncher(defaultArgs: ["--dump-session", dump])))
+    }
+    defer { Support.shutdown(hub) }
+    let sent = try HarnessTestSupport.readJSON(atPath: dump)["params"]?["mcpServers"]?.arrayValue
+    let server = try XCTUnwrap(sent?.first { $0["name"]?.stringValue == "orbecontrol" })
+    // 接続先が欠けると既定のパスの Orbe へ繋がるので、既定のパスが開発者の実環境を指さないようにしておく。
+    var env = ["PATH": "/usr/bin:/bin", "CFFIXED_USER_HOME": TestScratch.caseDir.path]
+    for variable in server["env"]?.arrayValue ?? [] {
+      env[try XCTUnwrap(variable["name"]?.stringValue)] = variable["value"]?.stringValue
+    }
+
+    let replies = responses(
+      ControlProcess.runDetached(
+        URL(fileURLWithPath: try XCTUnwrap(server["command"]?.stringValue)),
+        server["args"]?.arrayValue?.compactMap(\.stringValue) ?? [], env: env,
+        stdin: try requestLines([
+          [
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": ["name": "list_workspaces"],
+          ]
+        ]), child: .newGroup
+      ).stdout)
+
+    let workspaces = try toolResult(replies, id: 1)["workspaces"] as? [[String: Any]]
+    XCTAssertEqual(
+      workspaces?.compactMap { $0["id"] as? String },
+      control.target.workspaces.map(\.id.uuidString), "この Orbe のワークスペースが返る")
   }
 }

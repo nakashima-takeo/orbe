@@ -47,6 +47,9 @@ extension WindowController {
     body.hostView.onHarnessKeyEquivalent = { [weak streamModel] event in
       MainActor.assumeIsolated { streamModel?.handleKeyEquivalent(event) ?? false }
     }
+    body.hostView.onHarnessFaceAction = { [weak streamModel] action in
+      MainActor.assumeIsolated { streamModel?.handleFaceAction(action) ?? false }
+    }
     body.hostView.onHarnessKeyDown = { [weak streamModel] event in
       MainActor.assumeIsolated { streamModel?.handleLocalKeyDown(event) ?? false }
     }
@@ -58,6 +61,7 @@ extension WindowController {
         .environment(\.localization, localization)
         .environment(\.chromeFontResolver, fontResolver)
         .environment(\.harnessLinkHover, body.hostView.linkHoverController)
+        .environment(\.harnessTextZoom, harnessTextZoom)
     )
     body.hostView.setContent(hostingView)
   }

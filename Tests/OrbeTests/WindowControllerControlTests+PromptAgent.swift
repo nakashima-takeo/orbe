@@ -9,7 +9,7 @@ import XCTest
 ///
 /// 壊れると何が起きるか: `waiting`（permission ダイアログ / AskUserQuestion が開いている）へ
 /// text＋Enter が届けば、既定選択の確定＝ツール実行の承認が「テキストを送る」動詞の副作用として起きる。
-/// 未 mount のタブへ通せば、`controlSendText` が no-op のまま待機だけが張られ、時間切れまで黙る。
+/// 未 mount のタブへ通せば、`pasteText` が no-op のまま待機だけが張られ、時間切れまで黙る。
 /// 逆に `idle` / `done` / 報告なしを拒めば、prompt はどこにも届かない動詞になる。
 extension WindowControllerControlTests {
   /// 実効 state ごとの受け入れ。`working` / `waiting` だけが拒まれ、message は現在の state と

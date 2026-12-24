@@ -312,6 +312,18 @@ extension GitRepo {
     }
   }
 
+  /// コミット `oid` に届く remote 追跡 ref の名前（`refs/remotes/` を含む）。読めなければ nil。
+  func remoteTrackingRefs(
+    containing oid: String, completion: @escaping ([String]?) -> Void
+  ) {
+    runner.run(
+      ["for-each-ref", "--contains", oid, "--format=%(refname)", "refs/remotes"], cwd: root
+    ) { output in
+      completion(
+        output.isSuccess ? output.stdoutText.split(separator: "\n").map(String.init) : nil)
+    }
+  }
+
   /// `oids` から届くコミットのうち、どの remote 追跡ブランチからも届かないもの。remote 追跡ブランチが無ければ git を起こさず全部。
   private func unpushed(
     _ oids: [String], hasRemotes: Bool, completion: @escaping (Set<String>?) -> Void

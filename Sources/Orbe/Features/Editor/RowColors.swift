@@ -15,6 +15,8 @@ struct RowColors {
   let tertiary: CGColor
   /// 選択の地 `editorListSelection`（焦点の有無で変えない）。
   let selection: CGColor
+  /// 右クリックのメニューの対象の枠 `accent.primary`。
+  let menuTarget: CGColor
 
   @MainActor private static let resolved = PerAppearance { RowColors() }
 
@@ -27,6 +29,7 @@ struct RowColors {
     text = Theme.Color.editorText.cgColor
     tertiary = Theme.Color.editorTertiary.cgColor
     selection = Theme.Color.editorListSelection.cgColor
+    menuTarget = Theme.Color.accentPrimary.cgColor
   }
 }
 

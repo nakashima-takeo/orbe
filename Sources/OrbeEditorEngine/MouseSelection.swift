@@ -154,7 +154,11 @@ final class MouseSelection: NSObject {
       return
     }
     version = site.currentContent?.version
-    let (cursor, reveal) = pressed(hit, clicks: event.clickCount, shift: shift, from: primary, text)
+    // 差し込んだ字は選べないので、その上のダブルクリックは、1 回押したときと同じくキャレットだけを置く。
+    let clicks =
+      event.clickCount == 2 && site.isBody && surface.isOnInsertedCharacter(point)
+      ? 1 : event.clickCount
+    let (cursor, reveal) = pressed(hit, clicks: clicks, shift: shift, from: primary, text)
     guard adds else { return press(others: [], moving: cursor, reveal: reveal) }
     if event.clickCount == 1 || hit.area == .numbers {
       if removeCursor(at: cursor.position, from: current) {
@@ -338,7 +342,7 @@ final class MouseSelection: NSObject {
   // MARK: - 伸ばす
 
   /// 行を改行まで選ぶ（単位は行）。
-  private static func line(_ row: Int, _ text: TextRope) -> Cursor {
+  static func line(_ row: Int, _ text: TextRope) -> Cursor {
     let range = NSRange(
       location: text.lineStart(row), length: text.lineEnd(row) - text.lineStart(row))
     return Cursor(selectionStart: range, unit: .line, position: NSMaxRange(range))

@@ -136,7 +136,8 @@ private struct EditorDockFrame: ViewModifier {
   }
 }
 
-/// 置き場の host。押してもフォーカスを取らない。並んでいる物の枠の中の押下だけを受け、ほかは下の view へ通す。
+/// 置き場の host。押してもフォーカスを取らない。並んでいる物の枠の中の押下だけを受け、ほかは下の view へ通す。中の view が
+/// メニューを出さなかった右クリックは、ここで終える。
 final class EditorDockHost: NSHostingView<EditorDockRoot> {
   /// 並んでいる物の枠（host の座標）。
   var itemFrames: [CGRect] = []
@@ -148,6 +149,9 @@ final class EditorDockHost: NSHostingView<EditorDockRoot> {
     guard itemFrames.contains(where: { $0.contains(local) }) else { return nil }
     return super.hitTest(point)
   }
+
+  // AppKit は、メニューの出ない右クリックを、下に重なる view（本文の面）へ渡す。
+  override func rightMouseDown(with event: NSEvent) {}
 }
 
 /// ポップアップの地——popup の段のガラス・角丸 14・影。色 `tint` を渡すと、縁の線（色 .5）・上端から 132 までの縦の

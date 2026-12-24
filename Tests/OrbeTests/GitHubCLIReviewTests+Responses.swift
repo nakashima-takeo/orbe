@@ -8,14 +8,16 @@ extension GitHubCLIReviewTests {
   )
     -> String
   {
-    #"{"id":"\#(id)","isResolved":false,"isOutdated":\#(outdated),"path":"a.swift","line":\#(line),"#
+    let url = "https://github.com/o/2048/pull/7#discussion_"
+    return
+      #"{"id":"\#(id)","isResolved":false,"isOutdated":\#(outdated),"path":"a.swift","line":\#(line),"#
       + #""diffSide":"\#(side)","#
       + #""subjectType":"\#(subject)","viewerCanResolve":true,"viewerCanUnresolve":false,"#
-      + #""viewerCanReply":true,"comments":{"nodes":[{"id":"C\#(id)","author":{"login":"you"},"#
-      + #""body":"b","createdAt":"2026-11-17T01:02:03Z","state":"PENDING","viewerDidAuthor":true,"#
-      + #""viewerCanUpdate":true,"viewerCanDelete":true},{"id":"D\#(id)","author":null,"body":"c","#
-      + #""createdAt":"2026-11-17T02:00:00Z","state":"SUBMITTED","viewerDidAuthor":false,"#
-      + #""viewerCanUpdate":true,"viewerCanDelete":true}]}}"#
+      + #""viewerCanReply":true,"comments":{"nodes":[{"id":"C\#(id)","url":"\#(url)C\#(id)","#
+      + #""author":{"login":"you"},"body":"b","createdAt":"2026-11-17T01:02:03Z","state":"PENDING","#
+      + #""viewerDidAuthor":true,"viewerCanUpdate":true,"viewerCanDelete":true},"#
+      + #"{"id":"D\#(id)","url":"\#(url)D\#(id)","author":null,"body":"c","createdAt":"2026-11-17T02:00:00Z","#
+      + #""state":"SUBMITTED","viewerDidAuthor":false,"viewerCanUpdate":true,"viewerCanDelete":true}]}}"#
   }
 
   func threads(_ nodes: [String], next cursor: String?) -> String {

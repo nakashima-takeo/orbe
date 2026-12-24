@@ -44,14 +44,8 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     }
   }
 
-  private static let claudeDisallowedTools = [
-    "Skill",
-    "Agent",
-    "Task",
-    "AskUserQuestion",
-    "SendMessage",
-    "EnterPlanMode",
-  ]
+  /// 計画の承認で CLI の側の確認の段階が変わると、会話の承認ポリシーと食い違うため無効にする。
+  private static let claudeDisallowedTools = ["EnterPlanMode"]
 
   var sessionMeta: [String: HarnessJSONValue] {
     switch self {

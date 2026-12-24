@@ -173,9 +173,6 @@ extension GitRepo {
       }, completion: completion)
   }
 
-  /// ゴミ箱の行き先の差し替え（テスト用。隔離ハーネスが毎テスト caseDir の下へ張る）。nil なら利用者のゴミ箱。
-  nonisolated(unsafe) static var trashDirectoryOverride: URL?
-
   /// index でサブモジュール（gitlink）のエントリの mode。
   private static let gitlinkMode = Data("160000 ".utf8)
 
@@ -220,7 +217,7 @@ extension GitRepo {
           break
         }
         do {
-          try Self.moveToTrash(url)
+          try Trash.move(url)
         } catch {
           failure = .reason(error.localizedDescription)
           break
@@ -228,16 +225,6 @@ extension GitRepo {
       }
       DispatchQueue.main.async { completion(failure) }
     }
-  }
-
-  private static func moveToTrash(_ url: URL) throws {
-    guard let directory = trashDirectoryOverride else {
-      try FileManager.default.trashItem(at: url, resultingItemURL: nil)
-      return
-    }
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    try FileManager.default.moveItem(
-      at: url, to: directory.appendingPathComponent(url.lastPathComponent))
   }
 
   /// パスの操作。空なら git を起こさずに成功で返す——パスの無い `add -A`・`reset`・`restore`・`rm` は全体に効く。

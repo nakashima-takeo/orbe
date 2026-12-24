@@ -20,6 +20,22 @@ extension RowLayout {
     }
   }
 
+  /// y にある行（`lineCount` 行の文書）と、その行番号選択の組。詰め物・帯・絵の上と、最終行より下なら nil。
+  func pressedRow(atY y: Double, lineCount: Int) -> (row: NumberSelectRow, group: Int?)? {
+    switch item(atY: y) {
+    case .line(let line, _):
+      guard (0..<lineCount).contains(line) else { return nil }
+      return (.document(line), lineSpan(ofLine: line)?.numberSelectGroup)
+    case .block(let index):
+      guard case .lines(let lines) = contents[index], !lines.isEmpty else { return nil }
+      let pressed = lines[inserted(atY: y, block: index).line]
+      guard let line = pressed.line else { return nil }
+      return (.inserted(source: pressed.source, line: line), pressed.numberSelectGroup)
+    case .band:
+      return nil
+    }
+  }
+
   /// 行 `row` の、行番号選択できる行としての値（選択の組が無ければ nil）。
   func numberSelectSpot(of row: LeadingMarkRow, lineCount: Int) -> NumberSelectSpot? {
     switch row {

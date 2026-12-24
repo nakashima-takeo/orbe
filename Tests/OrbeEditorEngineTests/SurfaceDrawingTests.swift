@@ -53,7 +53,7 @@ final class SurfaceDrawingTests: EngineTestCase {
     let wrap = try XCTUnwrap(opened.surface.rows.wrap(ofLine: 0), "前提: 行 0 は折り返す")
     let last = wrap.segments - 1
     let end = NSMaxRange(opened.document.text.contentRange(ofRow: 0))
-    let from = wrap.start(of: 1) - 2
+    let from = wrap.column(ofSegment: 1) - 2
     opened.surface.updateFocus(true)
     opened.surface.selectedRange = NSRange(
       location: from, length: opened.document.text.lineStart(1) - from)
@@ -63,9 +63,9 @@ final class SurfaceDrawingTests: EngineTestCase {
       return pixel(image, x: at.x, y: at.y)
     }
     XCTAssertEqual(rgb(ground(0, CGFloat(from) + 0.5)), selection, "1 段目の選んだ字")
-    XCTAssertEqual(ground(0, CGFloat(wrap.start(of: 1)) + 0.5)[3], 0, "1 段目の終わりの先は伸ばさない")
+    XCTAssertEqual(ground(0, CGFloat(wrap.column(ofSegment: 1)) + 0.5)[3], 0, "1 段目の終わりの先は伸ばさない")
     XCTAssertEqual(rgb(ground(1, 0.5)), selection, "2 段目の選んだ字")
-    let tail = CGFloat(end - wrap.start(of: last))
+    let tail = CGFloat(end - wrap.column(ofSegment: last))
     XCTAssertEqual(rgb(ground(last, tail + 0.5)), selection, "最後の段は改行の分の半角 1 字")
     XCTAssertEqual(ground(last, tail + 1.5)[3], 0)
   }
@@ -74,7 +74,8 @@ final class SurfaceDrawingTests: EngineTestCase {
   func testACaretOnASegmentBoundaryIsDrawnWhereItsAffinityPoints() throws {
     let opened = try open((0..<40).map { "word\($0)" }.joined(separator: " ") + "\n")
     _ = host(opened, size: CGSize(width: 420, height: 300))
-    let boundary = try XCTUnwrap(opened.surface.rows.wrap(ofLine: 0), "前提: 行 0 は折り返す").start(of: 1)
+    let boundary = try XCTUnwrap(opened.surface.rows.wrap(ofLine: 0), "前提: 行 0 は折り返す").column(
+      ofSegment: 1)
     opened.surface.updateFocus(true)
     let dy = opened.surface.config.lineHeight / 2
     let end = probe(opened, row: 0, column: CGFloat(boundary), dy: dy)

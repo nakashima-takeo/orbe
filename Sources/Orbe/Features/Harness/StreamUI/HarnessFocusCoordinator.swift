@@ -1,54 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// `NSViewRepresentable` の新旧ビュー交差でも新ビュー参照を失わないための弱参照リスト。
-private struct WeakViewList<V: NSView> {
-  private struct Entry {
-    weak var view: V?
-  }
-
-  private var entries: [Entry] = []
-
-  var isEmpty: Bool {
-    entries.allSatisfy { $0.view == nil }
-  }
-
-  /// 死参照を除き、未登録時のみ末尾へ追加する。
-  @discardableResult
-  mutating func register(_ view: V) -> Bool {
-    pruneDead()
-    guard !entries.contains(where: { $0.view === view }) else { return false }
-    entries.append(Entry(view: view))
-    return true
-  }
-
-  /// 死参照を除き、`===` 一致要素のみを削除する。
-  @discardableResult
-  mutating func unregister(_ view: V) -> Bool {
-    pruneDead()
-    let before = entries.count
-    entries.removeAll { $0.view === view }
-    return entries.count != before
-  }
-
-  /// ウィンドウ所属済みの最新生存要素を優先し、無ければ最新生存要素を返す。
-  var preferred: V? {
-    if let mounted = entries.last(where: { $0.view?.window != nil })?.view {
-      return mounted
-    }
-    return entries.last(where: { $0.view != nil })?.view
-  }
-
-  func contains(_ responder: NSResponder) -> Bool {
-    entries.contains { $0.view === responder }
-  }
-
-  private mutating func pruneDead() {
-    entries.removeAll { $0.view == nil }
-  }
-}
-
-/// ハーネスタブ内の 4 焦点域（ホスト・下部入力欄・確認ドック選択域・ドック「その他」入力欄）を
+/// ハーネスタブ内の 5 焦点域（ホスト・下部入力欄・確認ドック選択域・ドック「その他」入力欄・検索欄）を
 /// AppKit の実 `firstResponder` を単一真実源として調停する。
 @MainActor
 @Observable
@@ -63,12 +16,14 @@ final class HarnessFocusCoordinator {
     case composer
     case dock
     case dockOther
+    case search
   }
 
   enum ResponderKind: Equatable {
     case composer
     case dock
     case dockOther
+    case search
     case host
     case other
   }
@@ -102,9 +57,12 @@ final class HarnessFocusCoordinator {
   @ObservationIgnored private(set) var pendingComposerFocus = false
   /// 問い合わせ 0→1 到着時の未確定な自動着地要求（着地直前の第 2 ガードを通過して初めて確定する）。
   @ObservationIgnored private(set) var pendingAutoDockLanding = false
+  /// 開いた検索欄への着地要求。着地するか検索を閉じるまで保つ。
+  @ObservationIgnored var pendingSearchFocus = false
   @ObservationIgnored private var composerViews = WeakViewList<MessageTextView>()
   @ObservationIgnored private var dockFocusViews = WeakViewList<HarnessInquiryFocusView>()
   @ObservationIgnored private var dockOtherViews = WeakViewList<MessageTextView>()
+  @ObservationIgnored var searchViews = WeakViewList<MessageTextView>()
   @ObservationIgnored private var regionAnchorViews: [ContentRegion: WeakViewList<NSView>] = [:]
 
   var composerTextView: MessageTextView? { composerViews.preferred }
@@ -132,6 +90,12 @@ final class HarnessFocusCoordinator {
       nextFocus = .dock
       preferredRegion = .inquiryDock
       prefersOtherInput = false
+    } else if let responder = effectiveResponder, searchViews.contains(responder) {
+      // 検索欄に焦点を置いた後は、確認カードが組み直されても焦点を奪わせない。
+      nextFocus = .search
+      preferredRegion = .composer
+      prefersOtherInput = false
+      pendingSearchFocus = false
     } else {
       nextFocus = .none
     }
@@ -242,6 +206,46 @@ final class HarnessFocusCoordinator {
     applyFocusIfOwned(hostView, in: hostView)
   }
 
+  /// 打鍵・貼り付けを受けさせるため入力欄へ焦点を移し、移した入力欄を返す。移すのはホスト面と読み取り専用の選択ビューに
+  /// 焦点があるときだけで、編集可能な欄からは奪わない。未回答の問い合わせがある間と検索欄への着地を待つ間は、確認カードへの答えや
+  /// 検索語のつもりの打鍵が下書きへ入って誤って送信されるのを防ぐため移さない。続けて同じイベントを配送できるよう、入力コンテキストも同期的に切り替える。
+  @discardableResult
+  func returnFocusToComposerForInput(
+    in hostView: HarnessTabHostView?,
+    canCompose: Bool,
+    hasActiveInquiry: Bool
+  ) -> MessageTextView? {
+    guard canCompose, !hasActiveInquiry, !pendingSearchFocus, let hostView,
+      hostView.ownsKeyRouting, let window = hostView.window
+    else { return nil }
+    guard canYieldFocusToComposer(window.firstResponder, in: hostView),
+      let composer = composerTextView, composer.window === window
+    else { return nil }
+    preferComposer()
+    let target = prepareComposerForFocus(composer)
+    guard window.makeFirstResponder(target), window.firstResponder === target else { return nil }
+    if let context = target.inputContext, NSTextInputContext.current !== context {
+      context.activate()
+    }
+    return target
+  }
+
+  private func canYieldFocusToComposer(
+    _ responder: NSResponder?, in hostView: HarnessTabHostView
+  ) -> Bool {
+    switch classifyResponder(responder, in: hostView) {
+    case .host: true
+    case .other: !Self.isEditableTextInput(responder)
+    case .composer, .dock, .dockOther, .search: false
+    }
+  }
+
+  private static func isEditableTextInput(_ responder: NSResponder?) -> Bool {
+    if let textView = responder as? NSTextView { return textView.isEditable }
+    if let textField = responder as? NSTextField { return textField.isEditable }
+    return false
+  }
+
   /// マウントされた入力欄へ待機中の着地要求を反映する。
   func applyPendingComposerFocusIfOwned(
     in hostView: HarnessTabHostView?,
@@ -271,6 +275,7 @@ final class HarnessFocusCoordinator {
       case .composer: return .composer
       case .dock: return .dock
       case .dockOther: return .dockOther
+      case .search: return .search
       case .none: return .host
       }
     }
@@ -283,7 +288,7 @@ final class HarnessFocusCoordinator {
     let changed = previous != focus
     activeFocus = focus
     switch focus {
-    case .composer:
+    case .composer, .search:
       preferComposer()
     case .dock:
       preferInquiryDock(otherInput: false)
@@ -297,7 +302,7 @@ final class HarnessFocusCoordinator {
     }
   }
 
-  private func registerView<V: NSView>(
+  func registerView<V: NSView>(
     _ view: V,
     list: ReferenceWritableKeyPath<HarnessFocusCoordinator, WeakViewList<V>>
   ) {
@@ -310,7 +315,7 @@ final class HarnessFocusCoordinator {
     }
   }
 
-  private func unregisterView<V: NSView>(
+  func unregisterView<V: NSView>(
     _ view: V,
     list: ReferenceWritableKeyPath<HarnessFocusCoordinator, WeakViewList<V>>,
     focus: ActiveFocus
@@ -330,6 +335,7 @@ final class HarnessFocusCoordinator {
     if let responder, composerViews.contains(responder) { return .composer }
     if let responder, dockOtherViews.contains(responder) { return .dockOther }
     if let responder, dockFocusViews.contains(responder) { return .dock }
+    if let responder, searchViews.contains(responder) { return .search }
     if let responder, let hostView, responder === hostView { return .host }
     return .other
   }
