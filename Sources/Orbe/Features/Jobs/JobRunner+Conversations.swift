@@ -28,6 +28,8 @@ final class RunningConversation {
   let policies: ConversationPolicies
   let timeLimitSeconds: Int?
 
+  /// 会話を使い始める処理。使い始めたら nil。
+  fileprivate var start: (() -> Void)?
   /// 会話の ID を試行に保存した。
   fileprivate var isAssigned = false
   /// 指示文を送った会話。
@@ -62,10 +64,10 @@ final class RunningConversation {
 
 extension JobRunner {
   func converse(
-    _ address: StepAddress, _ harness: HarnessStep, of run: JobRun, folder: String
+    _ address: StepAddress, _ step: HarnessStep, of run: JobRun, folder: String
   ) throws {
     let prompt: String
-    do { prompt = try harness.prompt.text(run.values) } catch {
+    do { prompt = try step.prompt.text(run.values) } catch {
       throw JobConversations.Unavailable(reason: "prompt: \(error.reason)")
     }
     guard !prompt.allSatisfy(\.isWhitespace) else {
@@ -78,14 +80,35 @@ extension JobRunner {
     let artifacts = try store.artifacts(of: run.id)
     try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
     let running = RunningConversation(
-      address, id: UUID(),
-      policies: ConversationPolicies(step: harness.policies, job: run.definition.harness),
+      address, id: try Self.conversation(of: step, in: run),
+      policies: ConversationPolicies(step: step.policies, job: run.definition.harness),
       timeLimitSeconds: run.definition.step(address.step).timeLimitSeconds)
-    conversations.append(running)
     let request = JobConversations.Request(
-      step: harness, prompt: prompt, approval: running.policies.approval,
+      step: step, prompt: prompt, approval: running.policies.approval,
       workspace: run.workspace, workspaceFolder: workspaceFolder, folder: folder)
-    Task { await open(running, request, artifacts: artifacts.path) }
+    running.start = { [weak self] in
+      Task { await self?.open(running, request, artifacts: artifacts.path) }
+    }
+    conversations.append(running)
+    startNext(using: running.id)
+  }
+
+  /// 引き継ぎ元が使った会話か、新しい会話。
+  private static func conversation(of step: HarnessStep, in run: JobRun) throws -> UUID {
+    guard let source = step.continueFrom else { return UUID() }
+    guard let conversation = run.steps[source]?.state.result?.conversation else {
+      throw JobConversations.Unavailable(
+        reason: "continueFrom: step \"\(source)\" has no conversation to continue")
+    }
+    return conversation
+  }
+
+  /// 1 つの会話を使うステップは、同時には 1 つ。ほかは、受け付けた順に待つ。
+  private func startNext(using conversation: UUID) {
+    guard let first = conversations.first(where: { $0.id == conversation }) else { return }
+    let start = first.start
+    first.start = nil
+    start?()
   }
 
   private func open(
@@ -222,6 +245,8 @@ extension JobRunner {
     _ running: RunningConversation, succeeded: Bool, _ reason: String? = nil
   ) {
     guard running.end == nil else { return }
+    let isUsingConversation = running.start == nil
+    running.start = nil
     var end = StepAttemptEnd(succeeded: succeeded, reason: reason)
     if let hub = running.hub {
       let output = StepOutput(hub.rootSession.transcript.finalMessage())
@@ -234,10 +259,11 @@ extension JobRunner {
     running.end = end
     running.cancelDeadline?()
     Task {
-      await harness.stop(running.id)
+      if isUsingConversation { await harness.stop(running.id) }
       conversations.removeAll { $0 === running }
       finish(
         running.address, end, conversation: running.isAssigned ? running.id : nil, recordsEnd: true)
+      startNext(using: running.id)
       notifyIfIdle()
     }
   }

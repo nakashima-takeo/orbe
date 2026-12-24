@@ -100,7 +100,7 @@ extension HarnessHub {
       isMaterialized: true,
       recorderAttached: false,
       sessionSeq: maxSessionSeq,
-      approvalPolicy: saved.approvalPolicy,
+      approvalPolicy: options.approvalPolicy ?? saved.approvalPolicy,
       origin: saved.origin
     )
     let runtime = RuntimeDependencies(
@@ -134,6 +134,7 @@ extension HarnessHub {
           requestedInitialModel: nil,
           requestedInitialModelMode: .fallbackToCurrent,
           restoredModel: restoredModel,
+          resumedModelMode: options.modelMode(of: savedSession),
           restoredAgentSessionId: savedSession.agentSessionId,
           restoredEntries: savedSession.entries,
           initialRoleDefinition: nil,

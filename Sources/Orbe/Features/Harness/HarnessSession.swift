@@ -67,6 +67,8 @@ final class HarnessSession {
     let requestedInitialModel: String?
     let requestedInitialModelMode: HarnessACPInitialModelMode
     let restoredModel: String?
+    /// つなぎ直すときの、今のモデルの適用のしかた。
+    let resumedModelMode: HarnessACPInitialModelMode
     let restoredAgentSessionId: String?
     let restoredEntries: [HarnessEntry]
     let initialRoleDefinition: HarnessRoleDefinition?
@@ -81,6 +83,7 @@ final class HarnessSession {
       requestedInitialModel: String?,
       requestedInitialModelMode: HarnessACPInitialModelMode = .required,
       restoredModel: String?,
+      resumedModelMode: HarnessACPInitialModelMode = .fallbackToCurrent,
       restoredAgentSessionId: String?,
       restoredEntries: [HarnessEntry],
       initialRoleDefinition: HarnessRoleDefinition?,
@@ -94,6 +97,7 @@ final class HarnessSession {
       self.requestedInitialModel = requestedInitialModel
       self.requestedInitialModelMode = requestedInitialModelMode
       self.restoredModel = restoredModel
+      self.resumedModelMode = resumedModelMode
       self.restoredAgentSessionId = restoredAgentSessionId
       self.restoredEntries = restoredEntries
       self.initialRoleDefinition = initialRoleDefinition
@@ -119,6 +123,7 @@ final class HarnessSession {
 
   var requestedInitialModel: String?
   let requestedInitialModelMode: HarnessACPInitialModelMode
+  let resumedModelMode: HarnessACPInitialModelMode
   var initialRoleDefinition: HarnessRoleDefinition?
   var currentModel: String?
   var agentSessionId: String?
@@ -167,6 +172,7 @@ final class HarnessSession {
     self.roleIdentity = config.roleIdentity
     self.requestedInitialModel = config.requestedInitialModel
     self.requestedInitialModelMode = config.requestedInitialModelMode
+    self.resumedModelMode = config.resumedModelMode
     self.initialRoleDefinition = config.initialRoleDefinition
     self.currentModel = config.restoredModel
     self.agentSessionId = config.restoredAgentSessionId

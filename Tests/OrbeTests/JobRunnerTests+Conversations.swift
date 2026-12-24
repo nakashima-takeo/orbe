@@ -15,7 +15,7 @@ extension JobRunnerTests {
   }
 
   /// 動いている会話が 1 つになるまで待って返す。
-  private func conversation(
+  func conversation(
     file: StaticString = #filePath, line: UInt = #line
   ) throws -> HarnessHub {
     pumpMain(
@@ -24,7 +24,7 @@ extension JobRunnerTests {
     return try XCTUnwrap(harness.hubRegistry.activeHubs.first, file: file, line: line)
   }
 
-  private func awaitStatus(
+  func awaitStatus(
     _ status: JobRunStatus, _ run: UUID, file: StaticString = #filePath, line: UInt = #line
   ) {
     pumpMain(

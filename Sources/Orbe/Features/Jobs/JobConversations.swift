@@ -25,8 +25,8 @@ final class JobConversations {
   struct Opening {
     let message: HarnessDelivery
     fileprivate let request: Request
-    fileprivate let target: HarnessAgentLaunchTarget
-    fileprivate let role: HarnessRoleDefinition?
+    /// nil なら、保存した会話を続ける。
+    fileprivate let start: (target: HarnessAgentLaunchTarget, role: HarnessRoleDefinition?)?
     fileprivate let context: HarnessContextProvider
   }
 
@@ -40,31 +40,58 @@ final class JobConversations {
       tabCwd: request.folder, workspaceRootPath: request.workspaceFolder,
       workspaceId: request.workspace)
     let (role, skill) = try Self.roleAndSkill(of: request.step, in: context)
+    let message = Self.message(request.prompt, skill)
+    guard request.step.continueFrom == nil else {
+      return Opening(message: message, request: request, start: nil, context: context)
+    }
     let target = try await launchTarget(of: request.step, role: role, in: request.workspace)
-    return Opening(
-      message: Self.message(request.prompt, skill), request: request, target: target, role: role,
-      context: context)
+    return Opening(message: message, request: request, start: (target, role), context: context)
   }
 
-  /// 新しい会話を開き、指示文を受け取れるようになるまで待つ。
+  /// 会話を開き、指示文を受け取れるようになるまで待つ。
   func open(
     _ opening: Opening, as id: UUID, recorder: HarnessProcessRecorder
   ) async throws -> HarnessHub {
     let request = opening.request
+    guard let (target, role) = opening.start else {
+      return try await resume(id, opening, recorder: recorder)
+    }
     return try await runtime.hubRegistry.openNew(
       HarnessHubOptions(
         conversationId: id.uuidString, cwd: request.folder, workspaceId: request.workspace,
-        workspaceRootPath: request.workspaceFolder, kind: opening.target.kind,
-        model: opening.target.model, initialModelMode: opening.target.initialModelMode,
-        origin: .job, role: opening.role,
-        autoFallbackDisabled: opening.target.autoFallbackDisabled,
+        workspaceRootPath: request.workspaceFolder, kind: target.kind,
+        model: target.model, initialModelMode: target.initialModelMode, origin: .job, role: role,
+        autoFallbackDisabled: target.autoFallbackDisabled,
         approvalPolicy: request.approval, adapterLauncher: launcher(for: request.workspace),
         contextProvider: opening.context, owner: .job, processRecorder: recorder))
   }
 
-  /// 会話のプロセスと、会話が起こしたフックが、すべて終わるまで待つ。
+  /// 前のステップで指定した CLI とモデルからは、続けるときも移らない。
+  private func resume(
+    _ id: UUID, _ opening: Opening, recorder: HarnessProcessRecorder
+  ) async throws -> HarnessHub {
+    let request = opening.request
+    do {
+      return try await runtime.hubRegistry.openResumed(
+        conversationId: id.uuidString,
+        options: HarnessHubResumeOptions(
+          approvalPolicy: request.approval, pinnedModelMode: .required,
+          adapterLauncher: launcher(for: request.workspace), contextProvider: opening.context,
+          contextWorkspaceId: request.workspace, contextWorkspaceRootPath: request.workspaceFolder,
+          owner: .job, processRecorder: recorder))
+    } catch let error as HarnessStoreError {
+      throw Unavailable(reason: "continueFrom: \(error.localizedDescription)")
+    }
+  }
+
+  /// 会話のプロセスと、会話が起こしたフックが、すべて終わるまで待つ。タブが持つ会話には触れない。
   func stop(_ id: UUID) async {
-    await runtime.hubRegistry.shutdown(conversationId: id.uuidString)
+    let registry = runtime.hubRegistry
+    guard
+      registry.isHeldByJob(conversationId: id.uuidString)
+        || !registry.openConversationIds.contains(id.uuidString)
+    else { return }
+    await registry.shutdown(conversationId: id.uuidString)
     await runtime.hookRunner.waitForHooks(ofConversation: id.uuidString)
   }
 

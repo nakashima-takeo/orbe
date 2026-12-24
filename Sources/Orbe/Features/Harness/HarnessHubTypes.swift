@@ -250,6 +250,10 @@ struct HarnessHubOptions {
 
 struct HarnessHubResumeOptions {
   let model: String?
+  /// 保存した承認ポリシーの代わりに使う値。
+  let approvalPolicy: HarnessApprovalPolicy?
+  /// ほかの候補へ移らないと決めた親を、保存したモデルで開けないときの扱い。
+  let pinnedModelMode: HarnessACPInitialModelMode
   let adapterLauncher: HarnessAdapterLauncher
   private(set) var contextProvider: HarnessContextProvider?
   let contextWorkspaceId: UUID?
@@ -267,6 +271,8 @@ struct HarnessHubResumeOptions {
 
   init(
     model: String? = nil,
+    approvalPolicy: HarnessApprovalPolicy? = nil,
+    pinnedModelMode: HarnessACPInitialModelMode = .fallbackToCurrent,
     adapterLauncher: @escaping HarnessAdapterLauncher,
     contextProvider: HarnessContextProvider? = nil,
     contextWorkspaceId: UUID? = nil,
@@ -282,6 +288,8 @@ struct HarnessHubResumeOptions {
     processRecorder: HarnessProcessRecorder? = nil
   ) {
     self.model = model
+    self.approvalPolicy = approvalPolicy
+    self.pinnedModelMode = pinnedModelMode
     self.adapterLauncher = adapterLauncher
     self.contextProvider = contextProvider
     self.contextWorkspaceId = contextWorkspaceId
@@ -295,6 +303,10 @@ struct HarnessHubResumeOptions {
     self.onUsageSignal = onUsageSignal
     self.owner = owner
     self.processRecorder = processRecorder
+  }
+
+  func modelMode(of session: HarnessSavedSession) -> HarnessACPInitialModelMode {
+    session.parentId == nil && session.autoFallbackDisabled ? pinnedModelMode : .fallbackToCurrent
   }
 
   func withResolvedRegistryWiring(
