@@ -45,6 +45,7 @@ extension ControlWireTests {
       Rejection(
         "job_dry_run", with(["definition": job("x", command), "days": 367]), -32602, ["days"]),
       Rejection("job_operate", used.merging(["action": "stop"]) { $1 }, -32602, ["action"]),
+      Rejection("job_rerun", ["runId": UUID().uuidString, "stepIds": []], -32602, ["stepIds"]),
       // 宛先を直す。
       Rejection("job_get", missing, -32004, ["job"]),
       Rejection("job_operate", missing.merging(["action": "delete"]) { $1 }, -32004, ["job"]),

@@ -165,8 +165,9 @@ extension ControlServer {
   @MainActor
   static func rerunJob(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let run = try p.runId()
-    let steps = try p.optionalStrings("stepIds").map(Set.init)
-    return ["ok": true, "resetStepIds": try jobs.rerun(run, from: steps)]
+    let steps = try p.optionalStrings("stepIds")
+    if steps?.isEmpty == true { throw p.invalid("stepIds", "pass at least one step, or omit it") }
+    return ["ok": true, "resetStepIds": try jobs.rerun(run, from: steps.map(Set.init))]
   }
 
   @MainActor
