@@ -196,6 +196,15 @@ const OrbeRebuild = (() => {
     }
   }
 
+  // `picture` の `source` を、`img` と同じ側（外部か手元）のものだけにする。両方を残すと、手元の画像を読み直すだけで、外部の画像の
+  // 要求が出ることがある。
+  function removeMixedSources(picture) {
+    const isRemote = ({ dataset }) => Boolean(dataset.remote);
+    for (const part of [...picture.children]) {
+      if (isRemote(part) !== isRemote(picture.lastElementChild)) part.remove();
+    }
+  }
+
   class Builder {
     constructor(number) {
       this.number = number;
@@ -243,6 +252,7 @@ const OrbeRebuild = (() => {
       const anchor = node.getAttribute("id") ?? node.getAttribute("name");
       if (anchor) made.setAttribute("data-anchor", anchor);
       this.children(node, made);
+      if (name === "picture") removeMixedSources(made);
       if ([...made.children].some((child) => !INLINE.has(child.localName))) wrapTexts(made);
       if (name === "pre" && range && made.firstChild?.localName === "code") {
         const language = node.querySelector("code").getAttribute("class");
@@ -323,5 +333,5 @@ const OrbeRebuild = (() => {
     return result;
   }
 
-  return { INLINE, workshop, blocks, imageURL, alternative };
+  return { INLINE, workshop, blocks, alternative };
 })();

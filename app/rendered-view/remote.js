@@ -14,9 +14,6 @@ const OrbeRemote = (() => {
   // 画像 `image`（`img` か、それを含む `picture`）の、行き先を持つ要素。`img` が最後に並ぶ。
   const parts = (image) => (image.localName === "img" ? [image] : [...image.children]);
 
-  // 画像 `image` の、外部の行き先を持つ要素。
-  const remotes = (image) => parts(image).filter(({ dataset }) => dataset.remote);
-
   // ブロック `block` に書かれた外部の画像。`picture` の中の画像は、`picture` ごと 1 枚と数える。
   function images(block) {
     const found = block.nodes
@@ -24,16 +21,13 @@ const OrbeRemote = (() => {
       .flatMap((node) => [node, ...node.querySelectorAll("[data-remote]")])
       .filter(({ dataset }) => dataset.remote)
       .map((part) => part.closest("picture") ?? part);
-    return [...new Set(found)].filter((image) => parts(image).at(-1).localName === "img");
+    return [...new Set(found)];
   }
 
-  // 書かれた画像 `image` の行き先の組。外部のどれを要求するかは、手元の画像の行き先も含めた並びで決まるので、すべて含める。
+  // 書かれた画像 `image` の行き先の組。
   function signature(image) {
-    const destination = ({ dataset, src, srcset }) =>
-      dataset.remote ?? decodeURIComponent((src || srcset).split("?")[1]);
-    return JSON.stringify([
-      image.localName, ...parts(image).map((part) => [part.media ?? "", destination(part)]),
-    ]);
+    const destinations = parts(image).map(({ media, dataset }) => [media ?? "", dataset.remote]);
+    return JSON.stringify([image.localName, ...destinations]);
   }
 
   // ブロックの列 `blocks` に書かれた外部の画像の、組ごとの枚数。
@@ -48,12 +42,12 @@ const OrbeRemote = (() => {
   // 組 `name` の画像を作り、要求する。外部の行き先を `src` と `srcset` に入れるのは、ここだけ。別の文書で組み立ててから移すと、
   // 今の外観に合う行き先だけが要求される。
   function make(name) {
-    const { workshop, imageURL } = OrbeRebuild;
+    const { workshop } = OrbeRebuild;
     const [kind, ...destinations] = JSON.parse(name);
     const made = destinations.map(([media, destination]) => {
       const part = workshop.createElement(media ? "source" : "img");
       if (media) part.media = media;
-      part[media ? "srcset" : "src"] = imageURL(destination, OrbeView.shown.number);
+      part[media ? "srcset" : "src"] = destination;
       return part;
     });
     if (kind === "img") return document.adoptNode(made[0]);
@@ -74,7 +68,7 @@ const OrbeRemote = (() => {
   // 書かれた画像 `image` の代わりに置く枠。`action` の `%@` はサーバーの名前。文言は CSS で出し、検索とコピーに入れない。
   function frame(image, action) {
     const { alt, dataset } = parts(image).at(-1);
-    const hosts = new Set(remotes(image).map(({ dataset }) => new URL(dataset.remote).host));
+    const hosts = new Set(parts(image).map(({ dataset }) => new URL(dataset.remote).host));
     const made = OrbeRebuild.alternative(alt, dataset.label);
     made.classList.add("held");
     made.dataset.action = action.replace("%@", () => [...hosts].join(", "));
@@ -122,19 +116,15 @@ const OrbeRemote = (() => {
       const image = spares.get(signature(written))?.pop();
       if (!image) continue;
       rewrite(image, written);
-      OrbeView.renew(image);
       const { complete, naturalWidth } = parts(image).at(-1);
       const isBroken = complete && naturalWidth === 0;
       OrbeView.exchange(frame, isBroken ? OrbeView.alternative(image) : image);
     }
   }
 
-  // 枠 `frame` を押すと、今の外観で要求する行き先（今の外観に合うものが外部の行き先に無ければ、その先頭の 1 つ）。
-  function destination(frame) {
-    const found = remotes(held.get(frame));
-    const chosen = found.find(({ media }) => !media || matchMedia(media).matches);
-    return (chosen ?? found[0]).dataset.remote;
-  }
+  // 枠 `frame` を押すと、今の外観で要求する行き先。
+  const destination = (frame) =>
+    parts(held.get(frame)).find(({ media }) => !media || matchMedia(media).matches).dataset.remote;
 
   // 枠 `frame` を押したときに許す、組ごとの枚数——本文に在る同じ組の枠を、すべて画像に替えられるだけの数。
   function pressed(frame) {

@@ -19,13 +19,10 @@ const OrbeView = (() => {
   const LOCAL_IMAGE = /^(orbe-rendered:\/\/rendered\/image\/\d+)(?:\/\d+)?\?(.*)$/;
 
   // `root` の中の手元の画像の URL に、読み直した回数を入れる（同じ URL のままだと、WebKit は前の画像を使う）。替えたものがあれば true。
-  // 明暗の一方が外部の画像で、今そちらを出しているものは替えない——替えると、WebKit が外部の画像を要求し直すことがある。
   function renew(root) {
     if (root.nodeType !== Node.ELEMENT_NODE) return false;
     let isRenewed = false;
     for (const element of [root, ...root.querySelectorAll("img, source")]) {
-      const image = element.closest("picture")?.querySelector("img") ?? element;
-      if (image.currentSrc?.startsWith("https:")) continue;
       const name = element.localName === "source" ? "srcset" : "src";
       const old = element.getAttribute(name) ?? "";
       const [, base, reference] = LOCAL_IMAGE.exec(old) ?? [];
@@ -342,6 +339,6 @@ const OrbeView = (() => {
 
   return {
     main, scroller, shown, failed, send, begin, painted, prepare, show, clear, allow, color, reload,
-    renew, exchange, alternative, goTo,
+    exchange, alternative, goTo,
   };
 })();
