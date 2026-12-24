@@ -30,6 +30,7 @@ extension JobRunnerTests {
       let id = try start("parent")
       let hub = try conversation()
       awaitStatus(.waitingInput, id)
+      XCTAssertEqual(runner.longestWaitNotice?.name, failed.isEmpty ? nil : "parent", notify)
       try allow(hub)
       XCTAssertEqual(try ended(id).status, .failed)
       XCTAssertEqual(noticed.take(), failed, notify)
@@ -47,7 +48,7 @@ extension JobRunnerTests {
   }
 
   /// 確認待ちになるたびに、1 回ずつ知らせる。
-  /// 結果は、保存できるまで知らせず、保存し直しても 1 回だけ知らせる。
+  /// 確認待ちも結果も、保存できるまで知らせず、保存し直しても 1 回だけ知らせる。
   func testEveryWaitAndTheSavedResultAreNoticedOnce() throws {
     try Support.stageBundledOrbeMcp()
     openRunner(isTimed: true)
@@ -59,7 +60,13 @@ extension JobRunnerTests {
       steps: [Self.agent("a", "!permission first\n!permission second")])
     let id = try start("job")
     let hub = try conversation()
-    pumpMain(until: { noticed.notices.count == 1 }, timeout: 20, "1 回目を知らせない")
+    try blockSaving()
+    pumpMain(
+      until: { runner.conversations.first?.wait != nil }, timeout: 20, "前提: 確認待ちになる")
+    XCTAssertEqual(noticed.notices, [], "保存できていない確認待ちを知らせた")
+    try unblockSaving()
+    try pass(10, "保存のやり直し")
+    pumpMain(until: { noticed.notices.count == 1 }, "1 回目を知らせない")
     let first = try XCTUnwrap(runner.longestWaitNotice?.wait)
 
     try allow(hub)
@@ -79,6 +86,30 @@ extension JobRunnerTests {
     try pass(10, "保存のやり直し")
     XCTAssertEqual(try ended(id).status, .succeeded)
     XCTAssertEqual(noticed.take(), ["完了 job"])
+  }
+
+  /// Orbe を開き直しても、前に知らせたことは繰り返さず、閉じたために中断になった実行も知らせない。
+  /// 開き直した後に動き出した実行のことは知らせる。
+  func testReopeningNoticesOnlyWhatHappensAfterward() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    let before = recordNotices()
+    try register("failing", steps: [Self.shell("a", "false")])
+    try register(
+      "asking", ["concurrency": ["kind": "queue"]], steps: [Self.agent("a", "!permission deploy")])
+    _ = try ended(start("failing"))
+    let (interrupted, queued) = (try start("asking"), try start("asking"))
+    awaitStatus(.waitingInput, interrupted)
+    XCTAssertEqual(before.take(), ["失敗 failing", "確認待ち asking"])
+    runner.close()
+    pumpMain(until: { runner.isIdle }, timeout: 20, "前提: 会話が止まる")
+
+    launchRunner { Date() }
+    let after = recordNotices()
+    awaitStatus(.waitingInput, queued)
+
+    XCTAssertEqual(try stored(interrupted).status, .cancelled)
+    XCTAssertEqual(before.notices + after.notices, ["確認待ち asking"])
   }
 
   /// 呼んだ先も含めて、確認待ち・失敗したステップ・最後に終わったものの順に選ぶ。
