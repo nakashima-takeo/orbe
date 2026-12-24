@@ -45,7 +45,11 @@ extension EventTriggerState {
   public func nextCheck(by rules: EventRules, now: Date, isAfterRun: Bool) -> Date? {
     guard stop == nil, case .watchCommand(_, let interval, _, _) = rules.source else { return nil }
     let gap = isAfterRun ? Self.gapAfterRun : TimeInterval(interval)
-    return rules.hours.nextOpening(from: max(lastCheck.map { $0.at + gap } ?? now, now))
+    let ready = max(lastCheck.map { $0.at + gap } ?? now, now)
+    // 実行の間の変化では起動しないので、比べる元を取り直すだけになる。開くまで待つと、その間のほかの変化も、実行によるものと見分けられない。
+    // ほかのジョブは、実行の間の変化でも起動する。閉じている間に動かすと、その変化を捨てるので、開くまで待つ。
+    if isAfterRun, rules.skipsDuringRun { return ready }
+    return rules.hours.nextOpening(from: ready)
   }
 
   /// 確認の結果を覚える。戻り値は、起動の条件に合うか。

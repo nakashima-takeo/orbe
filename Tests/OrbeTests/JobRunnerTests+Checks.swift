@@ -21,16 +21,17 @@ extension JobRunnerTests {
     return trigger.merging(fields) { $1 }
   }
 
-  private func write(_ value: String) throws {
-    try value.write(toFile: path("value"), atomically: true, encoding: .utf8)
+  private func write(_ value: String, to name: String = "value") throws {
+    try value.write(toFile: path(name), atomically: true, encoding: .utf8)
   }
 
   /// `now` を決めた後に、その時刻の確認が終わるまで待つ。
-  private func check(file: StaticString = #filePath, line: UInt = #line) {
+  private func check(_ job: String = "job", file: StaticString = #filePath, line: UInt = #line) {
     let time = runner.now()
+    let trigger = TriggerAddress(job: JobStoreTests.key(job), trigger: "w")
     runner.tick()
     pumpMain(
-      until: { runner.eventTriggers[Self.watched]?.state.lastCheck?.at == time },
+      until: { runner.eventTriggers[trigger]?.state.lastCheck?.at == time },
       "監視コマンドの結果が出ない", file: file, line: line)
   }
 
@@ -212,6 +213,45 @@ extension JobRunnerTests {
     now += 60
     check()
     XCTAssertEqual(try runs(of: "job").count, 2)
+  }
+
+  /// `skip` のジョブで、終わった直後の確認が翌朝になると、夜の間のほかの変化も、ジョブ自身によるものとして見送る。ほかの指定で夜に
+  /// 確認すると、実行の間の変化が、時間帯の外のものとして捨てられ、翌朝に起動しない。
+  func testAChangeAroundARunThatEndsAfterTheHoursStartsTheJobTheNextMorning() throws {
+    var now = Self.at("17:00")
+    openRunner { now }
+    let gate = try CommandGate()
+    let jobs = ["skip", "queue"]
+    for job in jobs {
+      try write("1", to: job)
+      let trigger = watch([
+        "shell": "cat '\(path(job))'", "activeHours": ["from": "09:00", "to": "18:00"],
+      ])
+      try register(
+        job, ["triggers": [trigger], "concurrency": ["kind": job]],
+        steps: [Self.shell("a", gate.wait)])
+      check(job)
+    }
+    for job in jobs { try write("2", to: job) }
+    now = Self.at("17:59")
+    for job in jobs {
+      check(job)
+      XCTAssertEqual(try runs(of: job).map(\.status), [.running], job)
+    }
+
+    try write("3", to: "queue")
+    now = Self.at("18:01")
+    try gate.open()
+    for job in jobs { _ = try settledRuns(of: job) }
+    check("skip")
+    now = Self.at("23:00")
+    try write("3", to: "skip")
+
+    now = Self.at("33:00")
+    for job in jobs {
+      check(job)
+      XCTAssertEqual(try settledRuns(of: job).map(\.status), [.succeeded, .succeeded], job)
+    }
   }
 
   func testAQueuedJobThatKeepsChangingWhatItWatchesIsStopped() throws {
