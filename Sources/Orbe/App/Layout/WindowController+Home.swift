@@ -19,15 +19,22 @@ extension WindowController {
   }
 
   /// 固定のタブの会話が始まった。そのタブをタブ行の並びへ移し、新しい固定のタブを置く。連は替わらないので、見せている
-  /// ビューは付け替わらない。Home の画面から送ったなら、動きを付けて会話の画面へ移す。
+  /// ビューは付け替わらない。Stash は、送った項目を除いて新しい固定のタブが引き継ぐ。Home の画面から送ったなら、動きを
+  /// 付けて会話の画面へ移す。
   @MainActor
   func advanceHomeTab() {
-    guard let home = store.home, let index = store.homeIndex,
-      let stream = home.tab.harnessBody?.hostView.streamModel
+    guard let home = store.home, let index = store.homeIndex, let body = home.tab.harnessBody,
+      let stream = body.hostView.streamModel
     else { return }
     let animated =
       stream === shownHomeStream && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    store.replaceHomeTab(with: makeHomeTab(in: workspaces[index], group: home.tab.group))
+    let next = makeHomeTab(in: workspaces[index], group: home.tab.group)
+    // 開いている一覧は送った会話に付いているので、書いている文を保存して閉じてから移す。
+    if model.harnessStashPopover?.tabId == home.tab.id { dismissPalette() }
+    if let stash = next.harnessBody?.stash {
+      body.stash.move(to: stash, except: body.pendingFirstInput?.stashSeq)
+    }
+    store.replaceHomeTab(with: next)
     let tabId = home.tab.id
     if animated { statusModel.arrival = StatusRowModel.Arrival(tabId: tabId) }
     stream.leaveHome(animated: animated) { [weak self] in
