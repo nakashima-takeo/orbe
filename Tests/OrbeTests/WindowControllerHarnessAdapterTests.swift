@@ -5,13 +5,13 @@ import XCTest
 @testable import Orbe
 
 /// `WindowController` の「ACP アダプタを設定」からの直接遷移（`openHarnessAdapterSettings` のモーダル保護・
-/// `nil`/`.some(kind)` 遷移・弱参照保持）と、アダプタ導入完了・設定変更後の自動再接続
+/// `nil`/`.some(kind)` 遷移・弱参照保持）と、アダプタの導入の開始時・設定変更後の自動再接続
 /// （選択中 CLI との照合・`pendingFirstInput` 自動送信・重複排除・他 WS 非波及・
 /// `.saved` 固定種別・終了ガード・パレット非閉鎖）を守る。
 ///
 /// 壊れると何が起きるか: モーダル表示中に「ACP アダプタを設定」の遷移がオーバーレイを上書きする、
 /// 遷移元タブ参照がリークする、選択中と別の CLI の設定変更で自動再接続が誤発火する、
-/// 関係ない背景タブや別 workspace タブで勝手に ACP が走り出す、または導入完了でパレットが勝手に閉じる。
+/// 関係ない背景タブや別 workspace タブで勝手に ACP が走り出す、または自動再接続でパレットが勝手に閉じる。
 @MainActor
 final class WindowControllerHarnessAdapterTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
