@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -51,6 +52,17 @@ final class WindowControllerControlTests: OrbeTestCase {
   /// controlListWorkspaces から (name==) の行を引く。
   func row(_ wc: WindowController, name: String) -> [String: Any]? {
     wc.controlListWorkspaces().first { $0["name"] as? String == name }
+  }
+
+  /// 拒否された操作のエラー。通った操作は nil。
+  func failure<T>(_ result: Result<T, ControlError>) -> ControlError? {
+    if case .failure(let error) = result { return error }
+    return nil
+  }
+
+  /// 操作が変えうるもの。workspace の名前・root・数と、タブの枚数。
+  func state(_ wc: WindowController) -> [String] {
+    wc.workspaces.map { "\($0.name) \($0.rootPath) \($0.tabs.count)" }
   }
 
   // MARK: - controlActivateWorkspace
@@ -171,30 +183,82 @@ final class WindowControllerControlTests: OrbeTestCase {
   func testUnknownTargetsAreRejectedWithoutChanges() throws {
     let wc = try restore(activeWorkspace: 0, [tabbed("main"), tabbed("other")])
     let unknown = UUID()
-    func errorCode<T>(_ result: Result<T, ControlError>) -> Int? {
-      if case .failure(let error) = result { return error.code }
-      return nil
-    }
-    func state() -> [String] {
-      wc.workspaces.map { "\($0.name) \($0.rootPath) \($0.tabs.count)" }
-    }
-    let before = state()
+    let before = state(wc)
 
-    let unknownTargets: KeyValuePairs<String, Int?> = [
-      "remove_workspace": errorCode(wc.controlRemoveWorkspace(workspaceId: unknown)),
-      "rename_workspace": errorCode(wc.controlRenameWorkspace(workspaceId: unknown, name: "x")),
-      "set_workspace_root": errorCode(
-        wc.controlSetWorkspaceRoot(workspaceId: unknown, rootPath: "/tmp/x")),
-      "spawn": errorCode(wc.controlSpawn(workspaceId: unknown, cwd: nil, command: nil)),
-      "close_tab": errorCode(wc.controlCloseTab(tabId: 999_999)),
-      "focus_tab": errorCode(wc.controlFocusTab(tabId: 999_999)),
-      "config_list": errorCode(wc.controlConfigList(workspaceId: unknown)),
-      "config_set": errorCode(
+    let unknownTargets: KeyValuePairs<String, ControlError?> = [
+      "remove_workspace": failure(wc.controlRemoveWorkspace(workspaceId: unknown)),
+      "rename_workspace": failure(wc.controlRenameWorkspace(workspaceId: unknown, name: "x")),
+      "set_workspace_root": failure(
+        wc.controlSetWorkspaceRoot(workspaceId: unknown, rootPath: "/")),
+      "spawn": failure(wc.controlSpawn(workspaceId: unknown, cwd: nil, command: nil)),
+      "close_tab": failure(wc.controlCloseTab(tabId: 999_999)),
+      "focus_tab": failure(wc.controlFocusTab(tabId: 999_999)),
+      "config_list": failure(wc.controlConfigList(workspaceId: unknown)),
+      "config_set": failure(
         wc.controlConfigSet(key: "font-size", value: 20, scope: "workspace", workspaceId: unknown)),
     ]
-    for (operation, code) in unknownTargets { XCTAssertEqual(code, -32004, operation) }
+    for (operation, error) in unknownTargets { XCTAssertEqual(error?.code, -32004, operation) }
 
-    XCTAssertEqual(state(), before, "workspace の名前・root・数とタブの枚数は変わらない")
+    XCTAssertEqual(state(wc), before, "workspace の名前・root・数とタブの枚数は変わらない")
+  }
+
+  /// `cwd` と `rootPath` に、ファイルか実在しないパスを渡した操作は、どれも -32602 で拒否し、何も変えない。
+  ///
+  /// 壊れると何が起きるか: 打ち間違えたパスでも成功が返り、タブやエージェントが、指定と違うフォルダで動く。
+  func testPathsThatAreNotExistingFoldersAreRejectedWithoutChanges() throws {
+    var agentInstalled = SettingsLayer()
+    agentInstalled[SettingKeys.agentCommandCodex] = "my-codex"
+    let wc = try restore(
+      activeWorkspace: 0,
+      [
+        WorkspaceState(
+          name: "main", rootPath: "/tmp", activeTab: 0, tabs: [Self.plainTab],
+          settingsOverride: agentInstalled)
+      ])
+    let main = wc.current.id
+    let folder = TestScratch.caseDir.path
+    let missing = folder + "/missing"
+    let file = folder + "/file"
+    try "".write(toFile: file, atomically: true, encoding: .utf8)
+
+    let operations: KeyValuePairs<String, (key: String, run: (String) -> ControlError?)> = [
+      "spawn": (
+        "cwd", { self.failure(wc.controlSpawn(workspaceId: nil, cwd: $0, command: nil)) }
+      ),
+      "spawn_agent": (
+        "cwd",
+        {
+          self.failure(
+            wc.controlSpawnAgent(command: "codex", workspaceId: nil, cwd: $0, prompt: nil))
+        }
+      ),
+      "resume_agent": (
+        "cwd",
+        {
+          self.failure(
+            wc.controlResumeAgent(command: "codex", sessionId: "s-1", workspaceId: nil, cwd: $0))
+        }
+      ),
+      "set_workspace_root": (
+        "rootPath", { self.failure(wc.controlSetWorkspaceRoot(workspaceId: main, rootPath: $0)) }
+      ),
+      "create_workspace": (
+        "rootPath", { self.failure(wc.controlCreateWorkspace(name: "new", rootPath: $0)) }
+      ),
+    ]
+    for (operation, (key, run)) in operations {
+      let before = state(wc)
+      for path in [missing, file] {
+        let error = run(path)
+        XCTAssertEqual(error?.code, -32602, operation)
+        XCTAssertEqual(
+          error?.message, "invalid \(key): not an existing directory: \(path)", operation)
+      }
+      XCTAssertEqual(state(wc), before, "\(operation): 拒否したら何も変えない")
+
+      XCTAssertNil(run(folder), "\(operation): 実在するフォルダなら通る")
+      XCTAssertNotEqual(state(wc), before, "\(operation): 通った操作の結果は、呼び出しが戻った時点で見える")
+    }
   }
 
   // MARK: - controlCreateWorkspace の root の既定（create_workspace）
