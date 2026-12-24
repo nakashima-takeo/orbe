@@ -140,9 +140,9 @@ final class HarnessInquiryDockTests: OrbeTestCase {
     XCTAssertEqual(lines, ["opt_allow_always", "opt_reject_custom"])
   }
 
-  /// 複数問い合わせで `inquiryId` 錨と下書き辞書が保持され、解消済み ID は自動掃除され、
+  /// 複数問い合わせで `inquiryId` 錨と下書きが保持され、
   /// 発信元セッション不一致の問い合わせから `inspectSession` で該当セッションへ切り替えられる。
-  func testMultipleInquiriesAnchorDraftPreservationCleanupAndSourceSessionOpen() {
+  func testMultipleInquiriesAnchorDraftPreservationAndSourceSessionOpen() {
     let q1 = HarnessInquiry(
       id: "q1", sessionId: "s2",
       kind: .question(questions: [
@@ -178,8 +178,8 @@ final class HarnessInquiryDockTests: OrbeTestCase {
     // 先頭に q0 が追加されても activeInquiryId == "p1" の錨と q1/p1 下書きを維持。
     dock.sync(inquiries: [q0, q1, p1])
     XCTAssertEqual(dock.activeInquiryId, "p1", "先頭追加でも ID 錨を維持する")
-    XCTAssertEqual(dock.questionDraftsById["q1"]?.items.first?.otherText, "draft-q1")
-    XCTAssertTrue(dock.permissionDraftsById["p1"]?.isRawInputExpanded == true)
+    XCTAssertEqual(q1.draft.question.items[0].otherText, "draft-q1")
+    XCTAssertTrue(p1.draft.permission.isRawInputExpanded)
 
     // 発信元不一致（現在 s1、問い合わせ p1 は s5）で「開く」操作 → s5 へ切替。
     XCTAssertEqual(stream.activeDisplayedSessionId, "s1")
@@ -187,16 +187,12 @@ final class HarnessInquiryDockTests: OrbeTestCase {
     stream.inspectSession(p1.sessionId)
     XCTAssertEqual(stream.activeDisplayedSessionId, "s5")
 
-    // p1 解消: permissionDraftsById["p1"] が自動掃除され、先頭 q0 へ移る（q1 下書きは残る）。
+    // p1 解消: 先頭 q0 へ移る（q1 下書きは残る）。
     dock.sync(inquiries: [q0, q1])
-    XCTAssertNil(dock.permissionDraftsById["p1"], "解消済み ID の下書きは自動掃除される")
     XCTAssertEqual(dock.activeInquiryId, "q0")
-    XCTAssertEqual(dock.questionDraftsById["q1"]?.items.first?.otherText, "draft-q1")
+    XCTAssertEqual(q1.draft.question.items[0].otherText, "draft-q1")
 
-    // 全解消で全下書き掃除。
     dock.sync(inquiries: [])
-    XCTAssertTrue(dock.questionDraftsById.isEmpty)
-    XCTAssertTrue(dock.permissionDraftsById.isEmpty)
     XCTAssertNil(dock.activeInquiryId)
   }
 }

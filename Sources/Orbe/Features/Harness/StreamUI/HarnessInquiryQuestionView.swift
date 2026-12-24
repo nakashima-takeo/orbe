@@ -48,7 +48,7 @@ struct HarnessInquiryQuestionView: View {
 
   private func optionsList(
     question: HarnessUserQuestion,
-    itemDraft: HarnessInquiryDockModel.QuestionItemDraft,
+    itemDraft: HarnessInquiryDraft.QuestionItem,
     questionIndex: Int
   ) -> some View {
     let otherIdx = question.options.count
@@ -163,7 +163,7 @@ struct HarnessInquiryQuestionView: View {
   private func otherOptionRow(
     otherIndex: Int,
     question: HarnessUserQuestion,
-    itemDraft: HarnessInquiryDockModel.QuestionItemDraft,
+    itemDraft: HarnessInquiryDraft.QuestionItem,
     questionIndex: Int
   ) -> some View {
     let isHighlighted = isRowHighlighted(otherIndex, multi: question.multiSelect, draft: itemDraft)
@@ -225,7 +225,7 @@ struct HarnessInquiryQuestionView: View {
   }
 
   private func otherInputField(
-    itemDraft: HarnessInquiryDockModel.QuestionItemDraft,
+    itemDraft: HarnessInquiryDraft.QuestionItem,
     questionIndex: Int
   ) -> some View {
     HarnessComposerTextField(
@@ -335,7 +335,7 @@ extension HarnessInquiryQuestionView {
   private func isRowHighlighted(
     _ index: Int,
     multi: Bool,
-    draft: HarnessInquiryDockModel.QuestionItemDraft
+    draft: HarnessInquiryDraft.QuestionItem
   ) -> Bool {
     multi ? draft.cursorIndex == index : draft.selectedOptionIndex == index
   }

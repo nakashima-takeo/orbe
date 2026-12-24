@@ -1,7 +1,9 @@
 import Foundation
 
 extension HarnessInquiryDockModel {
-  func formattedAnswer(for question: HarnessUserQuestion, draft: QuestionItemDraft) -> String? {
+  func formattedAnswer(for question: HarnessUserQuestion, draft: HarnessInquiryDraft.QuestionItem)
+    -> String?
+  {
     let otherIndex = question.options.count
     let trimmedOther = draft.otherText.trimmingCharacters(in: .whitespacesAndNewlines)
     if !question.multiSelect {
@@ -55,7 +57,7 @@ extension HarnessInquiryDockModel {
     guard isQuestionAnswered(at: idx, in: inquiryId, questions: questions) else { return }
 
     if questions.count > 1, idx < questions.count - 1 {
-      mutateQuestionDraft(inquiryId, count: questions.count) { $0.currentQuestionIndex = idx + 1 }
+      mutateQuestionDraft(inquiryId) { $0.currentQuestionIndex = idx + 1 }
       ensureInitialSelectionForCurrentTab(inquiryId: inquiryId)
       armConfirmGuard()
       bumpOtherTextProgrammaticSerial()
@@ -65,7 +67,7 @@ extension HarnessInquiryDockModel {
     if let firstMissing = questions.indices.first(where: {
       !isQuestionAnswered(at: $0, in: inquiryId, questions: questions)
     }) {
-      mutateQuestionDraft(inquiryId, count: questions.count) {
+      mutateQuestionDraft(inquiryId) {
         $0.currentQuestionIndex = firstMissing
       }
       ensureInitialSelectionForCurrentTab(inquiryId: inquiryId)
@@ -140,7 +142,7 @@ extension HarnessInquiryDockModel {
   ) {
     let question = questions[qIdx]
     let total = question.options.count + 1
-    mutateQuestionDraft(inquiryId, count: questions.count) { draft in
+    mutateQuestionDraft(inquiryId) { draft in
       if question.multiSelect {
         let current = draft.items[qIdx].cursorIndex
         let next = current.map { ($0 + delta + total) % total } ?? (delta > 0 ? 0 : total - 1)
