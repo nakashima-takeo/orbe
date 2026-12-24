@@ -147,7 +147,7 @@ final class HarnessWorkspaceInspectionTests: OrbeTestCase {
       "利用枠が回復したら解除する")
   }
 
-  /// 再裁定は未解決の CLI を導入済みの先頭で補い、未明示の承認ポリシーを設定値へ追従させる。
+  /// 再裁定は未解決の CLI を新規タブの初期選択と同じ規則で補い、未明示の承認ポリシーを設定値へ追従させる。
   /// 解決済みの CLI と明示した承認ポリシーは上書きしない。
   func testRefreshFreshDraftFillsUnresolvedKindAndImplicitApprovalPolicy() {
     var layer = SettingsLayer()

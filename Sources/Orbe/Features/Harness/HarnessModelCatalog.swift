@@ -66,7 +66,7 @@ struct HarnessModelCatalogEntry: Equatable, Sendable, Identifiable {
   var isAdapterAvailable: Bool { adapterStatus.isAvailable }
   var adapterError: HarnessAdapterError? { adapterStatus.resolutionError }
   var requiresAdapterSetup: Bool { !adapterStatus.isAvailable }
-  /// 導入済みかつ候補未キャッシュの非現在親 CLI（統合モデルポップオーバーでの「既定モデル」表示および見出し「取得」の対象）。
+  /// 使える（導入中を含む）かつ候補未キャッシュの非現在親 CLI（統合モデルポップオーバーでの「既定モデル」表示および見出し「取得」の対象）。
   var isUncachedAvailable: Bool {
     adapterStatus.isAvailable && optionSource == .none && !isCurrentRoot
   }
