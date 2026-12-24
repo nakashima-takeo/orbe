@@ -225,7 +225,8 @@ extension JobRunnerTests {
 
   /// 前の起動のプロセスが、まだ動いているかもしれない作業場は残す。
   func testAWorktreeWithAProcessPossiblyLeftRunningIsKept() throws {
-    _ = try openRepository()
+    folders[Self.workspace] = try TempGitRepo().root
+    openRunner(isTimed: true)
     let gate = try CommandGate()
     try register("job", Self.location("removeAlways"), steps: [anonymousStep(gate, pidIn: "pid")])
     let id = try start("job")
@@ -233,7 +234,7 @@ extension JobRunnerTests {
     let group = try runningGroup()
     defer { kill(group, SIGKILL) }
     runner.close()
-    try FileManager.default.removeItem(at: groupRecord(group, of: id).file)
+    try groupRecord(group, of: id).update(to: 0)
 
     openRunner()
 
@@ -326,5 +327,23 @@ extension JobRunnerTests {
     }
     XCTAssertEqual(run.result("a")?.conversation, run.result("b")?.conversation)
     assertRemoved(worktree, from: repo)
+  }
+
+  /// 強制終了で残った AI を止めてから、作業場を片付ける。
+  func testAnAgentLeftInAWorktreeIsStoppedBeforeTheWorktreeIsRemoved() throws {
+    try HarnessEngineTestSupport.stageBundledOrbeMcp()
+    let repo = try openRepository()
+    try register("job", Self.location("removeAlways"), steps: [Self.agent("a", "!hang")])
+    let id = try start("job")
+    let agent = try XCTUnwrap(conversation().rootSession.connection).process.pid
+    let record = try groupRecord(agent, of: id)
+    pumpMain(until: { record.exists }, "記録を、実行のフォルダに作らない")
+    try crash()
+
+    openRunner()
+
+    assertGone(agent)
+    assertRemoved(try settledWorktree(of: id), from: repo)
+    XCTAssertEqual(try stored(id).status, .cancelled)
   }
 }

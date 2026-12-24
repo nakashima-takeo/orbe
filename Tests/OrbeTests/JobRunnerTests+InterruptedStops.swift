@@ -27,6 +27,89 @@ extension JobRunnerTests {
     try leaveAProcess("crash", endsAfterCrash: true) { _ in clock.advance(by: 1) }
   }
 
+  /// エージェントの CLI は、Orbe との接続が切れると、起動したものを残して終わる。子エージェントの CLI が残したものも止める。
+  func testProcessesLeftByAgentsAfterACrashAreStoppedBeforeTheNextRunStarts() throws {
+    try HarnessEngineTestSupport.stageBundledOrbeMcp()
+    let cli = path("cli.sh")
+    try """
+    #!/bin/sh
+    (trap '' TERM; exec /bin/sleep 120) &
+    echo $! > "\(path("left"))-$$.tmp"; mv "\(path("left"))-$$.tmp" "\(path("left"))-$$"
+    exec '\(HarnessTestSupport.fakeACPPath)' "$@"
+    """.write(toFile: cli, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cli)
+    harness.effectiveSettingsForWorkspace = { _ in
+      var layer = SettingsLayer()
+      layer[SettingKeys.harnessAdapterCommand(for: .claude)] = "'\(cli)' --cli-style claude"
+      return EffectiveSettings(layer)
+    }
+    openRunner()
+    try register(
+      "holder", Self.port,
+      steps: [Self.agent("a", #"!tool Agent {"prompt":"!hang"}"#, ["cli": "claude"])])
+    try register("next", Self.port, steps: [Self.shell("a", "true")])
+    let holder = try start("holder")
+    var leaders: [pid_t] = []
+    pumpMain(
+      until: {
+        leaders = (try? runner.store.openAttempts().first?.processGroups) ?? []
+        return leaders.count == 2 && leaders.allSatisfy { exists("left-\($0)") }
+      }, timeout: 20, "前提: 親と子の CLI が動いている")
+    let left = try leaders.map { try pid(in: "left-\($0)") }
+    defer { for pid in left { kill(pid, SIGKILL) } }
+    let next = try start("next")
+    let records = try leaders.map { try groupRecord($0, of: holder) }
+    let started = mach_absolute_time()
+    pumpMain(
+      until: { records.allSatisfy { $0.time.map { $0 > started } == true } },
+      "動いている間に更新していない")
+
+    // 強制終了した Orbe は、CLI の終わりに気づいて片付けることも、記録を更新することも無い。
+    let connections = try conversation().sessionList.compactMap(\.connection)
+    XCTAssertEqual(Set(connections.map(\.process.pid)), Set(leaders), "前提")
+    for connection in connections { connection.ioQueue.suspend() }
+    defer { for connection in connections { connection.ioQueue.resume() } }
+    try crash()
+    for leader in leaders {
+      kill(leader, SIGKILL)
+      pumpMain(until: { reapIfExited(leader) }, "前提: CLI が終わる")
+    }
+    XCTAssertEqual(left.map { kill($0, 0) }, [0, 0], "前提: CLI の起動したものが残っている")
+
+    reopenStoppingLeftovers()
+
+    for pid in left { assertGone(pid) }
+    XCTAssertEqual(try ended(next).status, .succeeded)
+    let reason = try XCTUnwrap(stored(holder).steps["a"]?.reason)
+    for leader in leaders { XCTAssertFalse(reason.contains("\(leader)"), reason) }
+  }
+
+  /// 止めた後の記録を保存できない。中断にするのは、空き容量ができて、保存できてから。
+  func testLeftoverProcessesAreStoppedOnAFullDisk() throws {
+    openRunner(isTimed: true)
+    try register(
+      "holder", Self.port, steps: [Self.shell("a", "\(stubbornSleep(pidIn: "pid")); wait")])
+    try register("next", Self.port, steps: [checkingStep(pidIn: "pid")])
+    let holder = try start("holder")
+    for name in ["pid", "pid.ready"] { awaitFile(name) }
+    let next = try start("next")
+    let left = try pid(in: "pid")
+    defer { kill(left, SIGKILL) }
+    try crash()
+
+    var restarted = ManualClock()
+    try withFullDisk(in: jobsFolder()) {
+      restarted = reopenStoppingLeftovers()
+
+      assertGone(left)
+      XCTAssertEqual(try stored(holder).status, .running, "前提: 保存できていない")
+    }
+    restarted.advance(by: JobRunner.saveRetryInterval)
+
+    XCTAssertEqual(try ended(next).result("a")?.output, "alone")
+    XCTAssertEqual(try stored(holder).status, .cancelled)
+  }
+
   /// `leaveAProcess` のシェルが自分で終わるようにする。
   private func endShell(_ name: String) {
     FileManager.default.createFile(atPath: path(name + ".go"), contents: nil)
