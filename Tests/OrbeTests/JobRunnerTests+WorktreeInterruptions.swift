@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 作業場の作成と片付けの途中で、中断・終了・強制終了・保存の失敗が起きたとき。
+/// 作業場の作成と片付けの途中で、中断・終了・強制終了・保存の失敗が起きたときと、同じリポジトリか作業場を、ほかのものも使うとき。
 extension JobRunnerTests {
   /// 作業場の作成が `post-checkout` で止まるリポジトリを、ワークスペースのフォルダにする。
   private func openHangingRepository(isTimed: Bool = false) throws -> GitHangFixture {
@@ -195,6 +195,33 @@ extension JobRunnerTests {
   }
 
   // MARK: - ほかの使い手と、消したジョブ
+
+  /// 同じリポジトリの worktree を、同時にいくつ作り、消しても、失敗しない。
+  func testManyJobsOfOneRepositoryMakeAndRemoveWorktreesTogether() throws {
+    let repo = try openRepository()
+    let jobs = (0..<8).map { "job\($0)" }
+    for job in jobs {
+      try register(job, Self.location(), steps: [Self.shell("a", "echo x > x; rm x")])
+    }
+    let runs = try jobs.map { try start($0) }
+    // worktree パレットと同じ関数で、ジョブと同時に作り、消す。
+    let git = try XCTUnwrap(try gitResult { GitRepo.open(cwd: repo.root, completion: $0) })
+    var removed = 0
+    for path in (0..<4).map({ path("other-\($0)") }) {
+      git.addWorktree(path: path, base: "HEAD", newBranch: nil, mainWorktree: repo.root) {
+        XCTAssertNil($0)
+        git.removeWorktree(
+          path: path, unless: { (verdict: @escaping (Never?) -> Void) in verdict(nil) },
+          completion: { if case .removed = $0 { removed += 1 } })
+      }
+    }
+    for run in runs {
+      assertRemoved(try settledWorktree(of: run), from: repo)
+      XCTAssertEqual(try stored(run).status, .succeeded)
+    }
+    pumpMain(until: { removed == 4 }, timeout: 20)
+    XCTAssertEqual(repo.git(["branch", "--format=%(refname:short)"]).stdoutText, "main\n")
+  }
 
   /// 前の起動のプロセスが、まだ動いているかもしれない作業場は残す。
   func testAWorktreeWithAProcessPossiblyLeftRunningIsKept() throws {

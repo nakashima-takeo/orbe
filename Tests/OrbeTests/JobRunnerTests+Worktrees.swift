@@ -169,21 +169,6 @@ extension JobRunnerTests {
     assertRemoved(worktree, from: repo)
   }
 
-  /// 同じリポジトリの worktree を、同時にいくつ作り、消しても、失敗しない。
-  func testManyJobsOfOneRepositoryMakeAndRemoveWorktreesTogether() throws {
-    let repo = try openRepository()
-    let jobs = (0..<8).map { "job\($0)" }
-    for job in jobs {
-      try register(job, Self.location(), steps: [Self.shell("a", "echo x > x; rm x")])
-    }
-    let runs = try jobs.map { try start($0) }
-    for run in runs {
-      assertRemoved(try settledWorktree(of: run), from: repo)
-      XCTAssertEqual(try stored(run).status, .succeeded)
-    }
-    XCTAssertEqual(repo.git(["branch", "--format=%(refname:short)"]).stdoutText, "main\n")
-  }
-
   // MARK: - 残す
 
   /// 終わり方と方針で、残すかが決まる。
