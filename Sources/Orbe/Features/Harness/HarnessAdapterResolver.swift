@@ -209,6 +209,8 @@ struct HarnessAdapterResolver: Sendable {
     return HarnessAdapterPersistence.loadManagedAdapter(for: kind, in: root)
   }
 
+  /// アダプタ（会話用と、モデル候補・プラン使用量の取得用）が受け取る環境。継承したマーカーを外した後に、この Orbe への接続情報を
+  /// 入れる（逆順では接続情報も外れる）。
   private func composeEnvironment(
     for kind: HarnessAgentKind,
     manifestEnv: [String: String],
@@ -222,6 +224,7 @@ struct HarnessAdapterResolver: Sendable {
     for (key, value) in kind.requiredAdapterEnvironment {
       env[key] = value
     }
+    OrbeRuntimeEnv.injectConnection(into: &env)
     return env
   }
 

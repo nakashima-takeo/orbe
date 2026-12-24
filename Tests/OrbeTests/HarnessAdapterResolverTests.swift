@@ -139,7 +139,8 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
   }
 
   /// 環境変数は Orbe/継承マーカーを除去したベースへ `manifest.env` を重ね、`PATH` と `.codex` の
-  /// `DISABLE_MCP_CONFIG_FILTERING=true` を最後勝ちで確定する。`makeLauncher` は毎回最新設定を評価する。
+  /// `DISABLE_MCP_CONFIG_FILTERING=true` を最後勝ちで確定し、この Orbe の `ORBE_SOCK` を入れる。`makeLauncher` は
+  /// 毎回最新設定を評価する。
   func testEnvironmentCompositionAndDynamicLauncher() throws {
     let binDir = TestScratch.caseDir.appendingPathComponent("path-bin", isDirectory: true)
     try Support.makeExecutable(in: binDir, name: "claude-agent-acp")
@@ -150,12 +151,10 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
         kind: .codex,
         env: ["CUSTOM_FLAG": "from-manifest", "DISABLE_MCP_CONFIG_FILTERING": "false"]))
 
-    let baseEnv: [String: String] = [
-      "KEEP_VAR": "kept",
-      "ORBE_TAB": "leak",
-      "CLAUDECODE": "1",
-      "PATH": "/stale",
-    ]
+    let markers = OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers
+    var baseEnv = Dictionary(uniqueKeysWithValues: markers.map { ($0, "leaked") })
+    baseEnv["KEEP_VAR"] = "kept"
+    baseEnv["PATH"] = "/stale"
     let resolver = HarnessAdapterResolver(pathProvider: { binDir.path }, baseEnvironment: baseEnv)
     let codexCmd = try resolver.resolveCommand(for: .codex, settings: EffectiveSettings(.init()))
     let env = try XCTUnwrap(codexCmd.environment)
@@ -163,8 +162,10 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
     XCTAssertEqual(env["CUSTOM_FLAG"], "from-manifest")
     XCTAssertEqual(env["PATH"], binDir.path)
     XCTAssertEqual(env["DISABLE_MCP_CONFIG_FILTERING"], "true", "codex 強制変数は最後勝ち")
-    XCTAssertNil(env["ORBE_TAB"])
-    XCTAssertNil(env["CLAUDECODE"])
+    XCTAssertEqual(env["ORBE_SOCK"], ControlServer.shared.socketPath, "受け継いだ接続先を使わない")
+    for key in markers where key != "ORBE_SOCK" {
+      XCTAssertNil(env[key], "\(key) は CLI へ渡されない")
+    }
 
     let claudeCmd = try resolver.resolveCommand(for: .claude, settings: EffectiveSettings(.init()))
     XCTAssertNil(claudeCmd.environment?["DISABLE_MCP_CONFIG_FILTERING"])

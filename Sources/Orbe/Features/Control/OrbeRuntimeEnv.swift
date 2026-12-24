@@ -3,6 +3,10 @@ import Foundation
 /// Orbe runtime 契約の環境変数。タブが materialize 開始時に surface の起動 env へ注入し、
 /// 同梱 CLI（bare `orb`）・エージェント hook（シム → orbe-report）・MCP シム（→ orbe-mcp）・zsh 補完が読む。
 /// hook はこれらが無ければ no-op。
+///
+/// このうち ORBE_SOCK と PATH は「どの Orbe に繋ぐか」を表す接続情報で、タブに属さない。ハーネスの CLI へは
+/// 接続情報だけを渡す（`injectConnection`）——残りも渡すと、会話が端末タブとして状態を報告する。
+///
 /// - ORBE_TAB: 報告元のタブ。
 /// - ORBE_BUNDLE_ID: このビルドのチャネル identity。シムが他チャネルの plugin から来た
 ///   呼び出しを落とすのに使う（`.app` でなくても常に名乗る。同梱 binary が無ければシムが先に no-op）。
@@ -98,17 +102,27 @@ enum OrbeRuntimeEnv {
   }
 
   static func inject(into env: inout [String: String], tabId: Int) {
-    prependBundledBin(to: &env)
-    for (marker, value) in markers(tabId: tabId) { env[marker.rawValue] = value }
+    injectConnection(into: &env)
+    for (marker, value) in tabMarkers(tabId: tabId) { env[marker.rawValue] = value }
   }
 
-  /// タブ `tabId` へ注入する印。値の無いもの（`swift run` の同梱 binary 等）は含めない。
-  private static func markers(tabId: Int) -> [Marker: String] {
+  /// この Orbe への接続情報（同梱 `bin/` の PATH 前置と制御 socket）だけを注入する。
+  static func injectConnection(into env: inout [String: String]) {
+    prependBundledBin(to: &env)
+    if let sock = controlSocketPath { env[Marker.sock.rawValue] = sock }
+  }
+
+  /// この Orbe の制御 socket の絶対パス。制御 API が無効なら nil。
+  static var controlSocketPath: String? {
+    let sock = ControlServer.shared.socketPath
+    return sock.isEmpty ? nil : sock
+  }
+
+  /// 接続情報のほかにタブ `tabId` へ注入する印。値の無いもの（`swift run` の同梱 binary 等）は含めない。
+  private static func tabMarkers(tabId: Int) -> [Marker: String] {
     var markers: [Marker: String] = [.tab: String(tabId), .bundleId: StateDir.channelBundleId]
     if let bin = reportBinaryPath { markers[.reportBin] = bin }
     if let bin = mcpBinaryPath { markers[.mcpBin] = bin }
-    let sock = ControlServer.shared.socketPath
-    if !sock.isEmpty { markers[.sock] = sock }
     return markers
   }
 }

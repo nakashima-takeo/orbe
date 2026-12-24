@@ -126,9 +126,9 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(exitBox.get()?.cause, .stdinBroken(EPIPE), "最初の原因が .requested で上書きされない")
   }
 
-  /// ACP 子プロセスから Orbe マーカー・親セッション継承マーカーが除去され、
-  /// 通常変数が維持され、`/` 無しコマンド名が渡された `environment["PATH"]` から解決される。
-  func testChildEnvironmentStripsMarkersAndResolvesFromCustomPath() throws {
+  /// ACP 子プロセスは渡された環境をそのまま受け取り、`/` 無しコマンド名はその `PATH` から解決される。環境の指定が
+  /// 無ければ、Orbe マーカー・親セッション継承マーカーを除去した自プロセスの環境を受け取る。
+  func testChildEnvironmentIsPassedThroughOrStrippedOfMarkersWhenUnspecified() throws {
     let binDir = TestScratch.caseDir.appendingPathComponent("custom-bin")
     try FileManager.default.createDirectory(at: binDir, withIntermediateDirectories: true)
     let link = binDir.appendingPathComponent("fake-acp-alias")
@@ -138,13 +138,11 @@ extension HarnessACPConnectionTests {
     )
     let envDump = TestScratch.caseDir.appendingPathComponent("env.json").path
 
-    var inputEnv: [String: String] = [
+    let inputEnv = [
       "PATH": binDir.path,
       "KEEP_CUSTOM_AUTH": "token-ok",
+      "ORBE_SOCK": "/this/orbe/control.sock",
     ]
-    for key in OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers {
-      inputEnv[key] = "leaked"
-    }
 
     let conn = try HarnessTestSupport.awaitResult {
       try await HarnessACPConnection.start(
@@ -159,11 +157,26 @@ extension HarnessACPConnectionTests {
     HarnessTestSupport.closeConnection(conn)
 
     let dumped = try XCTUnwrap(HarnessTestSupport.readJSON(atPath: envDump).objectValue)
-    for key in OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers {
-      XCTAssertNil(dumped[key], "\(key) は子プロセスへ渡されない")
+    for (key, value) in inputEnv {
+      XCTAssertEqual(dumped[key]?.stringValue, value, key)
     }
-    XCTAssertEqual(dumped["KEEP_CUSTOM_AUTH"]?.stringValue, "token-ok")
-    XCTAssertEqual(dumped["PATH"]?.stringValue, binDir.path)
+
+    let markers = OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers
+    TestEnvironment.set(Dictionary(uniqueKeysWithValues: markers.map { ($0, "leaked") }))
+    let ownEnvDump = TestScratch.caseDir.appendingPathComponent("own-env.json").path
+    let ownEnvConn = try HarnessTestSupport.awaitResult {
+      try await HarnessACPConnection.start(
+        HarnessTestSupport.makeOptions(
+          arguments: ["--dump-env", ownEnvDump], environment: nil),
+        events: HarnessTestSupport.makeEvents()
+      )
+    }
+    HarnessTestSupport.closeConnection(ownEnvConn)
+    let ownEnv = try XCTUnwrap(HarnessTestSupport.readJSON(atPath: ownEnvDump).objectValue)
+    for key in markers {
+      XCTAssertNil(ownEnv[key], "\(key) は子プロセスへ渡されない")
+    }
+    XCTAssertNotNil(ownEnv["PATH"])
 
     do {
       _ = try HarnessTestSupport.awaitResult {
