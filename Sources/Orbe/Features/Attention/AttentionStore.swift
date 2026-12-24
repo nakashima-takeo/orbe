@@ -18,12 +18,12 @@ import Observation
   /// メニューバー②の中身と宛先。
   enum TransientContent {
     case tab(AttentionRow)
-    /// `status` は、知らせる状態を表す短い語。
-    case job(JobNotice, status: String)
+    /// `status` は、知らせる状態を表す短い語。`others` は、ほかに同じ知らせが何件あるか。無ければ nil。
+    case job(JobNotice, status: String, others: String? = nil)
   }
 
   /// メニューバー②（見ていないタブの状態変化と、ジョブの知らせの滲み出し）の一過性イベント。
-  /// 立てるのは窓の通知の流し口（`WindowController.deliver`）だけ。
+  /// 立てるのは `WindowController.showTransient` だけ。
   /// 期限管理（ホバー延長・収縮）は MenuBarController が担う。
   struct Transient {
     let content: TransientContent
@@ -45,10 +45,16 @@ import Observation
     }
 
     var jobNotice: JobNotice? {
-      if case .job(let notice, _) = content { notice } else { nil }
+      if case .job(let notice, _, _) = content { notice } else { nil }
     }
+
+    /// 閉じ始めていない。
+    var isShowing: Bool { !retracted && expiresAt > Date() }
   }
   var transient: Transient?
+
+  /// Orbe が前面に無い間に知らせて、まだ気づかれていないジョブの失敗。古い順に並ぶ。
+  var missedJobFailures: [JobNotice] = []
 
   /// 一過性イベントを立てる。`dwell`（滞留秒）は到来の属性——立てる側が発信元 workspace の
   /// 実効設定（`menubar-notification-duration`）から解決して渡し、その到来が終わるまで動かない。
@@ -75,6 +81,12 @@ import Observation
     guard let transient, !transient.retracted, let row = transient.row else { return }
     let projected = listRows.contains { $0.tabId == row.tabId && $0.state == row.state }
     if !projected { self.transient?.retracted = true }
+  }
+
+  /// ②がクリックされて閉じ始めた。閉じ切る前の 2 回目のクリックも②へのクリックとして扱えるように、取り下げにはしない。
+  func transientClicked() {
+    transient?.expiresAt = Date()
+    missedJobFailures.removeAll { $0 == transient?.jobNotice }
   }
 
   /// ジョブの確認待ちが解けたので、それを知らせている②を取り下げる。

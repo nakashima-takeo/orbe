@@ -87,7 +87,7 @@ extension WindowController {
     var soundEvent: AgentSoundEvent? {
       switch content {
       case .tab(let row): AgentSoundEvent(rawValue: row.state)
-      case .job(let notice, _): notice.wait == nil ? .done : .waiting
+      case .job(let notice, _, _): notice.wait == nil ? .done : .waiting
       }
     }
   }

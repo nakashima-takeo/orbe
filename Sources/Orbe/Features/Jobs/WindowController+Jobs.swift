@@ -19,10 +19,13 @@ extension WindowController {
     jobConversations = { run in
       try MainActor.assumeIsolated { try runner.conversationsToOpen(of: run) }
     }
-    longestJobWait = { MainActor.assumeIsolated { runner.longestWaitNotice } }
+    jobWaitNotices = { MainActor.assumeIsolated { runner.waitNotices } }
     runner.onNotice = { [weak self] notice in
       guard let self, let notification = self.notification(for: notice) else { return }
       self.deliver(notification)
+      if case .failed = notice.event, !self.window.isKeyWindow {
+        self.attentionStore.missedJobFailures.append(notice)
+      }
     }
     runner.onWaitEnded = { [weak attentionStore] in attentionStore?.waitEnded($0) }
     isUsedByJobRun = { conversation in MainActor.assumeIsolated { runner.isUsing(conversation) } }
@@ -31,6 +34,9 @@ extension WindowController {
       self?.refreshChrome()
     }
     runner.onRunsEnded = { [weak self] in self?.resumeConversationsAwaitingJobs() }
+    runner.onRunResumed = { [weak self] run in
+      self?.attentionStore.missedJobFailures.removeAll { $0.run == run }
+    }
     runner.whenReady { [weak self] in
       MainActor.assumeIsolated { self?.resumeConversationsAwaitingJobs() }
     }
@@ -41,7 +47,8 @@ extension WindowController {
 
 extension WindowController {
   /// 確認待ちの会話のタブを見ているか、ジョブのワークスペースが無ければ nil。
-  private func notification(for notice: JobNotice) -> ChromeNotification? {
+  /// `others` は、ほかに同じ知らせが何件あるか。
+  private func notification(for notice: JobNotice, others: Int = 0) -> ChromeNotification? {
     if let wait = notice.wait, visibleTab?.harnessBody?.conversationId == wait.conversation {
       return nil
     }
@@ -55,22 +62,28 @@ extension WindowController {
       case .succeeded: .menubarJobDone
       }
     return ChromeNotification(
-      content: .job(notice, status: localization.string(status)),
+      content: .job(
+        notice, status: localization.string(status),
+        others: others == 0 ? nil : localization.format(.menubarJobOthers, others)),
       settings: settingsStore.effective(override: workspace.settingsOverride))
   }
 
-  /// 確認待ちを見落としたままにしないように、いちばん長く待っている 1 件を、
-  /// 音を鳴らさずにもう一度知らせる。
-  func remindOfJobWait() {
-    guard let notice = longestJobWait?(), let notification = notification(for: notice) else {
-      return
-    }
-    if let transient = attentionStore.transient, !transient.retracted,
-      transient.jobNotice == notice
+  /// 見落としたままにしないように、気づかれていない失敗か、いちばん長く待っている確認待ちを、音を鳴らさずにもう一度知らせる。
+  /// ほかの知らせのピルが出ている間は替えない。
+  ///
+  /// 失敗は 1 回だけ出し直すので、ロック画面の裏で消えないように、Orbe が前面のときだけ出す。確認待ちは何度でも出し直すので、失敗を先にする。
+  func remindOfJobs(isFrontmost: Bool) {
+    let showing = attentionStore.transient.flatMap { $0.isShowing ? $0 : nil }
+    let failures = attentionStore.missedJobFailures.filter { notification(for: $0) != nil }
+    if isFrontmost, let latest = failures.last, showing == nil || showing?.jobNotice == latest,
+      let notification = notification(for: latest, others: failures.count - 1)
     {
-      return
+      attentionStore.missedJobFailures = []
+      return showTransient(notification)
     }
-    showTransient(notification)
+    guard showing == nil else { return }
+    let waits = (jobWaitNotices?() ?? []).lazy.compactMap { self.notification(for: $0) }
+    waits.first.map(showTransient)
   }
 }
 

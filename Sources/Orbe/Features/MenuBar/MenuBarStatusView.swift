@@ -7,7 +7,7 @@ import SwiftUI
 ///
 /// ① 要対応 0・閉じ切り: 減光した ◐ だけ（地なし・数字なし・水平余白も持たない）。
 /// ② `store.transient` が生きている間: タブなら状態グリフ 11＋WS 名（上限で省略）＋文言（残り予算まで）、
-///    ジョブの知らせならジョブの印 12＋ジョブ名（残り予算まで）＋状態の語を、
+///    ジョブの知らせならジョブの印 12＋ジョブ名（残り予算まで）＋状態の語（ほかにもあれば、その件数）を、
 ///    **1 つの箱**として滲み出し、件数は仕舞われる。祝いは艶の走査 1 本が担う。
 /// ③ 閉じ切りで要対応あり: ◐＋件数（waiting+done のみ）。地 surfaceInk 16%。
 /// ④ ドロップダウン表示中はピル地を accent 35% に。
@@ -31,6 +31,9 @@ struct MenuBarStatusView: View {
 
   /// ②ピルの、ジョブの状態の語のスロット上限。どの言語のどの語も収まり、残りをジョブ名が吸う。
   private static let transientJobStatusCap: CGFloat = 56
+
+  /// ②ピルの、ほかに同じ知らせが何件あるかのスロット上限。3 桁まで収まる。
+  private static let transientOthersCap: CGFloat = 68
 
   /// 件数スロット上限（原典の数字スロット `max-width: 22px`）。上限を宣言することで、
   /// 前にある文言スロットに対して自分の取り分を予算の中に残す。
@@ -135,7 +138,7 @@ struct MenuBarStatusView: View {
     PillRow(spacing: Theme.Space.note, budget: Self.textBudget) {
       switch content {
       case .tab(let row): tabSlots(row)
-      case .job(let notice, let status): jobSlots(notice, status)
+      case .job(let notice, let status, let others): jobSlots(notice, status, others)
       }
     }
   }
@@ -154,12 +157,17 @@ struct MenuBarStatusView: View {
   }
 
   /// エージェントの知らせと見分けられるように、状態グリフではなくジョブの印を置く。
-  @ViewBuilder private func jobSlots(_ notice: JobNotice, _ status: String) -> some View {
+  @ViewBuilder private func jobSlots(
+    _ notice: JobNotice, _ status: String, _ others: String?
+  ) -> some View {
     MarkGlyph(kind: .job, width: 12, color: notice.event.color)
       .environment(\.colorScheme, .dark)
     textSlot(notice.name, color: Color.theme.textPrimary)
     textSlot(status, color: Color.theme.textSecondary)
       .pillSlotCap(Self.transientJobStatusCap)
+    if let others {
+      textSlot(others, color: Color.theme.textSecondary).pillSlotCap(Self.transientOthersCap)
+    }
   }
 
   /// ◐。①③④は前景モノクロ（.primary＝メニューバー外観追従）で、他の常駐アイコンと同じ
