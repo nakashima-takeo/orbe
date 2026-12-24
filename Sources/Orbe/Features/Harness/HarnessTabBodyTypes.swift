@@ -11,6 +11,11 @@ extension HarnessTabBody {
     let previousState: String?
     let current: TabAgentStatus?
   }
+
+  /// ジョブが動かしている会話を開いている。
+  var isHeldByJob: Bool {
+    if case .live(let hub) = binding { hub.owner == .job } else { false }
+  }
 }
 
 enum HarnessTabUnavailableReason: Equatable {

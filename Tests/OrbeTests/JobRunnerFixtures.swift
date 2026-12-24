@@ -38,14 +38,18 @@ extension JobRunnerTests {
 
   /// どの CLI も、偽の CLI にする。受け取った環境変数を `agent-env.json` に残す。
   static func useFakeCLIs(in runtime: HarnessRuntime) {
+    let settings = fakeHarnessSettings()
+    runtime.effectiveSettingsForWorkspace = { _ in settings }
+  }
+
+  static func fakeHarnessSettings() -> EffectiveSettings {
     var layer = SettingsLayer()
     for kind in HarnessAgentKind.allCases {
       layer[SettingKeys.harnessAdapterCommand(for: kind)] =
         "'\(HarnessTestSupport.fakeACPPath)' --cli-style \(kind.rawValue)"
         + " --dump-env '\(TestScratch.caseDir.appendingPathComponent("agent-env.json").path)'"
     }
-    let settings = EffectiveSettings(layer)
-    runtime.effectiveSettingsForWorkspace = { _ in settings }
+    return EffectiveSettings(layer)
   }
 
   /// 登録する。登録済みなら、書き換える。

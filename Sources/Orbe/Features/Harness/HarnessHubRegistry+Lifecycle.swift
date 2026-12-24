@@ -37,6 +37,11 @@ extension HarnessHubRegistry {
       .flatMap { entries[$0] }.map { Self.entryHub($0).owner == .job } ?? false
   }
 
+  /// ジョブのステップが動かしている会話のハブ。
+  func jobHub(for conversationId: String) -> HarnessHub? {
+    activeHub(for: conversationId).flatMap { $0.owner == .job ? $0 : nil }
+  }
+
   func hasActiveOrWaitingWork(conversationId: String) -> Bool {
     guard let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId),
       let entry = entries[canonical]
@@ -99,6 +104,7 @@ extension HarnessHubRegistry {
       hub.prepareShutdown()
       task = hub.startShutdownTask()
       entries[canonicalId] = .stopping(hub: hub, task: task)
+      if hub.owner == .job { hub.notify(.closedByJob) }
     case .stopping(let current, let existingTask):
       hub = current
       task = existingTask

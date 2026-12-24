@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 利用者への知らせ。
+/// 利用者への知らせと、開く会話の選び方。
 extension JobRunnerTests {
   private typealias Support = HarnessEngineTestSupport
 
@@ -79,6 +79,36 @@ extension JobRunnerTests {
     try pass(10, "保存のやり直し")
     XCTAssertEqual(try ended(id).status, .succeeded)
     XCTAssertEqual(noticed.take(), ["完了 job"])
+  }
+
+  /// 呼んだ先も含めて、確認待ち・失敗したステップ・最後に終わったものの順に選ぶ。
+  func testTheConversationThatNeedsTheUserMostComesFirst() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    try register("child", steps: [Self.agent("waiting", "!permission deploy")])
+    let afterDone: JobFields = ["dependsOn": ["done"]]
+    try register(
+      "job",
+      steps: [
+        Self.agent("done", "!say x"), Self.agent("failed", "!stop refusal", afterDone),
+        Self.subjob("s", "child", afterDone),
+      ])
+    func steps(_ step: String? = nil) throws -> [String] {
+      try runner.conversationsToOpen(of: id, step: step).map(\.step.step)
+    }
+    let id = try start("job")
+    pumpMain(
+      until: { runner.longestWaitNotice != nil && runner.runs[id]?.statuses["failed"] == .failed },
+      timeout: 20, "前提: 確認待ちと失敗がそろう")
+
+    XCTAssertEqual(try steps(), ["waiting", "failed", "done"])
+    XCTAssertEqual(try steps("done"), ["done"])
+
+    try allow(XCTUnwrap(harness.hubRegistry.activeHubs.first))
+    _ = try ended(id)
+    XCTAssertEqual(try steps(), ["failed", "waiting", "done"])
+    XCTAssertEqual(try steps("s"), ["waiting"])
+    XCTAssertThrowsError(try steps("none"))
   }
 
   private func allow(_ hub: HarnessHub) throws {

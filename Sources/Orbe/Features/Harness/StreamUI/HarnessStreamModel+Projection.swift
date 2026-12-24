@@ -98,7 +98,7 @@ extension HarnessStreamModel {
       syncRuntimeSnapshot()
     case .recoveredInput(let recovered):
       restoreUndelivered(recovered)
-    case .unreadCompletionChanged, .titleChanged, .fatal:
+    case .unreadCompletionChanged, .titleChanged, .fatal, .closedByJob:
       break
     }
   }

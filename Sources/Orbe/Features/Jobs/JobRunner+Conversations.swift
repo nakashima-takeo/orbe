@@ -175,7 +175,7 @@ extension JobRunner {
     case .fatal(let message): running.fatalError = message
     case .sessionsChanged, .inquiriesChanged, .entriesAppended: break
     case .pendingChanged, .liveProgressChanged, .contextUsageChanged, .unreadCompletionChanged,
-      .titleChanged, .recoveredInput:
+      .titleChanged, .recoveredInput, .closedByJob:
       return
     }
     // 終わりの判断は取り消せない。更新の途中の、実際には無い状態を見ないように、一段落した後に 1 回だけ見る。

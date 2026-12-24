@@ -9,6 +9,10 @@ extension WindowController {
       return self.model.overlay != .none
     }
     body.onCwdSync = { [weak self, weak tab] in self?.syncHarnessCwd(tab) }
+    body.onClosedByJob = { [weak self, weak body] in
+      guard let self, let body else { return }
+      MainActor.assumeIsolated { self.showConversationClosedByJob(body) }
+    }
     body.onProjectionChange = { [weak self, weak tab] change in
       guard let self, let tab else { return }
       self.handleHarnessProjectionChange(change, for: tab)

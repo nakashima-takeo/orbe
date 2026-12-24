@@ -48,6 +48,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   var whenJobsReady: (@escaping () -> Void) -> Void = { $0() }
   // workspace を画面から削除する前に、失ってよいかを確認するジョブの数。`whenJobsReady` を待ってから呼ぶ。
   var jobsToConfirm: ((UUID) -> HarnessCloseGate.WorkspaceJobs)?
+  // ジョブの実行の会話。開く順に並ぶ。
+  var jobConversations: ((_ run: UUID) throws -> [StepConversation])?
   // ジョブの確認待ちの知らせのうち、いちばん長く待っているもの。
   var longestJobWait: (() -> JobNotice?)?
   // 保存系（WindowController+Persistence）が別ファイルから触るため internal。

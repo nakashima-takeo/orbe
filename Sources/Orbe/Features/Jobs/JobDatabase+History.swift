@@ -45,6 +45,12 @@ extension JobDatabase {
 
   func detail(of id: UUID) throws -> RunDetail? {
     guard let stored = try run(id) else { return nil }
+    let openConversations = try db.select(
+      """
+      SELECT step_id, conversation_id FROM step_attempts
+      WHERE run_id = ?1 AND ended_at IS NULL AND conversation_id IS NOT NULL
+      """, [.uuid(id)]
+    ) { (try $0.requiredText(at: 0), try $0.requiredUUID(at: 1)) }
     return try db.select(
       """
       SELECT \(Self.summaryColumns), caller_run, caller_step, directory, cancel_requested,
@@ -60,7 +66,8 @@ extension JobDatabase {
         directory: row.text(at: 13), cancelRequested: row.int(at: 14) == 1,
         artifacts: folders.artifacts(of: id).path,
         params: try Self.decode(params: row.requiredText(at: 15)),
-        payload: try row.text(at: 16).map(JSONValue.init(text:)), content: stored.run)
+        payload: try row.text(at: 16).map(JSONValue.init(text:)), content: stored.run,
+        openConversations: Dictionary(openConversations) { $1 })
     }.first
   }
 
@@ -105,7 +112,7 @@ extension JobDatabase {
         substr(CAST(output AS BLOB), -?4), octet_length(output), output_truncated,
         substr(CAST(error_output AS BLOB), -?4), octet_length(error_output),
         error_output_truncated,
-        CASE WHEN octet_length(json) <= ?4 THEN json END, octet_length(json)
+        CASE WHEN octet_length(json) <= ?4 THEN json END, octet_length(json), conversation_id
       FROM step_attempts WHERE run_id = ?1 AND step_id = ?2 AND number = ?3
       """,
       [
@@ -125,10 +132,44 @@ extension JobDatabase {
         endedAt: row.optionalDate(at: 1),
         succeeded: row.text(at: 2).map { $0 == StepOutcome.succeeded.rawValue },
         reason: row.text(at: 3), exitCode: row.optionalInt64(at: 4).map(Int.init),
-        output: output(at: 5), errorOutput: output(at: 8),
+        conversation: row.uuid(at: 13), output: output(at: 5), errorOutput: output(at: 8),
         json: try row.text(at: 11).map(JSONValue.init(text:)),
         jsonBytes: row.optionalInt64(at: 12).map(Int.init))
     }[0]
+  }
+
+  func conversations(of run: UUID, step: String?) throws -> [StepConversation] {
+    try db.select(
+      """
+      WITH RECURSIVE nest (run_id, step_id, outcome, called_run) AS (
+        SELECT run_id, step_id, outcome, called_run FROM step_runs
+        WHERE run_id = ?1 AND (?2 IS NULL OR step_id = ?2)
+        UNION ALL
+        SELECT called.run_id, called.step_id, called.outcome, called.called_run
+        FROM nest JOIN step_runs called ON called.run_id = nest.called_run
+      )
+      SELECT nest.run_id, nest.step_id, a.conversation_id, runs.workspace_id,
+        nest.outcome IS 'failed'
+      FROM nest JOIN runs ON runs.id = nest.run_id
+        JOIN step_attempts a ON a.run_id = nest.run_id AND a.step_id = nest.step_id
+          AND a.number = (
+            SELECT max(number) FROM step_attempts
+            WHERE run_id = nest.run_id AND step_id = nest.step_id AND conversation_id IS NOT NULL)
+      ORDER BY a.ended_at DESC NULLS LAST, a.started_at DESC
+      """, [.uuid(run), .optional(step)]
+    ) { row in
+      StepConversation(
+        step: StepAddress(run: try row.requiredUUID(at: 0), step: try row.requiredText(at: 1)),
+        id: try row.requiredUUID(at: 2), workspace: try row.requiredUUID(at: 3),
+        hasFailed: row.int(at: 4) == 1)
+    }
+  }
+
+  /// 実行が無いか、`step` が実行に無ければ、エラーを投げる。
+  func requireStep(_ step: String?, of run: UUID) throws {
+    guard try hasRun(run) else { throw JobStoreError.notFound }
+    guard let step, try !hasStep(StepAddress(run: run, step: step)) else { return }
+    throw JobStoreError.failed("unknown step \"\(step)\"")
   }
 
   func hasRun(_ id: UUID) throws -> Bool {

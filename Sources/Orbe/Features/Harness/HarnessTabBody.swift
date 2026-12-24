@@ -57,6 +57,7 @@ final class HarnessTabBody {
   var onProjectionChange: ((ProjectionChange) -> Void)?
   var onFocusInquiry: ((String) -> Void)?
   var onChange: ((Change) -> Void)?
+  var onClosedByJob: (() -> Void)?
 
   var isDormant: Bool {
     if case .dormant = binding { return true }
@@ -118,14 +119,18 @@ final class HarnessTabBody {
     failure: HarnessConnectFailure? = nil
   ) {
     guard !isClosed else { return }
-    batchBodyChange {
-      rebind = nil
-      binding = .saved(saved, failure: failure)
-      syncConversationTitle(saved.title)
-      if saved.cwd != cwd {
-        cwd = saved.cwd
-        onCwdSync?()
+    batchProjection {
+      batchBodyChange {
+        rebind = nil
+        removeCurrentObserver()
+        binding = .saved(saved, failure: failure)
+        syncConversationTitle(saved.title)
+        if saved.cwd != cwd {
+          cwd = saved.cwd
+          onCwdSync?()
+        }
       }
+      recomputeProjection()
     }
   }
 
@@ -162,11 +167,6 @@ final class HarnessTabBody {
     }
   }
 
-  /// ジョブが動かしている会話を開いている。
-  var isHeldByJob: Bool {
-    if case .live(let hub) = binding { hub.owner == .job } else { false }
-  }
-
   @MainActor
   func consumeDoneState() {
     guard case .live(let hub) = binding, projectedStatus?.state == "done" else { return }
@@ -188,6 +188,7 @@ final class HarnessTabBody {
     onChange = nil
     onFocusInquiry = nil
     onProjectionChange = nil
+    onClosedByJob = nil
     stash.onChange = nil
     isClosed = true
     rebind = nil
@@ -225,6 +226,7 @@ final class HarnessTabBody {
         }
         recomputeProjection()
       }
+    case .closedByJob: onClosedByJob?()
     case .entriesAppended, .pendingChanged, .liveProgressChanged, .contextUsageChanged,
       .recoveredInput:
       onChange?(.hubEvent(event))

@@ -1,7 +1,7 @@
 import Foundation
 
 /// 全 workspace の activated タブを横断したエージェント状態の件数集計。
-/// 件数の単位はタブ＝`agentState` を持つ `WorkspaceTab` 1 つを 1 件。
+/// 件数の単位はタブ＝状態を持つ `WorkspaceTab` 1 つを 1 件。ジョブが動かしている会話のタブは数えない。
 enum AgentRollup {
   /// 横断ロールアップが扱う状態種別の固定順（working → waiting → done → idle）。
   /// idle はタブには出さない（`agentStateKind` の priority が除外）が、横断集計には数えて出す。
@@ -42,7 +42,8 @@ extension Workspace {
   func agentCounts() -> [String: Int] {
     var counts: [String: Int] = [:]
     for tab in tabs where tab.activated {
-      guard let state = tab.agentState, AgentRollup.countedStates.contains(state) else { continue }
+      guard let state = tab.attentionStatus?.state, AgentRollup.countedStates.contains(state)
+      else { continue }
       counts[state, default: 0] += 1
     }
     return counts
