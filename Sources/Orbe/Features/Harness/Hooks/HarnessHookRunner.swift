@@ -86,6 +86,7 @@ final class HarnessHookRunner {
 
   /// 起動の準備が済んだ子プロセス 1 件。
   struct Launch: Sendable {
+    let conversationId: String
     let event: HarnessHookEvent
     let executable: String
     let arguments: [String]
@@ -100,8 +101,20 @@ final class HarnessHookRunner {
   }
 
   private struct ActiveRun {
+    let conversationId: String
     let stopSync: @Sendable () -> Void
     let completionTask: Task<BackgroundProcess.Outcome, Never>
+  }
+
+  /// 起動の準備をしている途中の処理。
+  private struct Resolution {
+    let conversationId: String
+    let task: Task<Void, Never>
+  }
+
+  private struct ConversationWaiter {
+    let conversationId: String
+    let continuation: CheckedContinuation<Void, Never>
   }
 
   private struct LaneState {
@@ -110,12 +123,13 @@ final class HarnessHookRunner {
   }
 
   private let limits: Limits
-  private let pathProvider: @Sendable () -> String
+  let pathProvider: @Sendable () -> String
   let logSink: @Sendable (String) -> Void
   private(set) var isTerminating = false
   private var activeRuns: [UUID: ActiveRun] = [:]
-  private var activeResolutionTasks: [UUID: Task<Void, Never>] = [:]
+  private var activeResolutions: [UUID: Resolution] = [:]
   private var lanes: [Lane: LaneState] = [:]
+  private var conversationWaiters: [ConversationWaiter] = []
 
   init(
     limits: Limits = .standard,
@@ -128,7 +142,7 @@ final class HarnessHookRunner {
   }
 
   var hasActiveRuns: Bool {
-    !activeRuns.isEmpty || !activeResolutionTasks.isEmpty
+    !activeRuns.isEmpty || !activeResolutions.isEmpty
       || lanes.values.contains { !$0.queue.isEmpty }
   }
 
@@ -139,20 +153,24 @@ final class HarnessHookRunner {
   ) {
     guard !isTerminating, !source.isEmpty else { return }
     let maxStdinBytes = limits.maxStdinBytes
-    let resolution = Self.prepare(
-      source, event: notification.event, pathProvider: pathProvider, logSink: logSink
+    let conversationId = context.conversationId
+    let resolution = prepare(
+      source, conversationId: conversationId, event: notification.event
     ) {
       HarnessHookPayload.stdin(for: notification, context: context, maxBytes: maxStdinBytes)
     }
     let lane = Lane(notification)
     let id = UUID()
-    activeResolutionTasks[id] = Task { [weak self] in
+    let task = Task { [weak self] in
       let launches = await resolution.value
       guard let self else { return }
-      self.activeResolutionTasks.removeValue(forKey: id)
-      guard !self.isTerminating, !Task.isCancelled else { return }
-      for launch in launches { self.enqueue(launch, lane: lane) }
+      self.activeResolutions.removeValue(forKey: id)
+      if !self.isTerminating, !Task.isCancelled {
+        for launch in launches { self.enqueue(launch, lane: lane) }
+      }
+      self.resumeConversationWaiters()
     }
+    activeResolutions[id] = Resolution(conversationId: conversationId, task: task)
   }
 
   /// 有効なハンドラを決まった順に直列で実行する。`deny` があれば以降を起動せず拒否で確定し、`allow` は残りの
@@ -164,15 +182,17 @@ final class HarnessHookRunner {
     if let interruption = interruption(token) { return interruption }
     guard !source.isEmpty else { return .decided(.delegate) }
     let maxStdinBytes = limits.maxStdinBytes
-    let resolution = Self.prepare(
-      source, event: .permissionRequest, pathProvider: pathProvider, logSink: logSink
+    let resolution = prepare(
+      source, conversationId: context.conversationId, event: .permissionRequest
     ) {
       HarnessHookPayload.stdin(forPermission: payload, context: context, maxBytes: maxStdinBytes)
     }
     let resolutionId = UUID()
-    activeResolutionTasks[resolutionId] = Task { _ = await resolution.value }
+    activeResolutions[resolutionId] = Resolution(
+      conversationId: context.conversationId, task: Task { _ = await resolution.value })
     let launches = await resolution.value
-    activeResolutionTasks.removeValue(forKey: resolutionId)
+    activeResolutions.removeValue(forKey: resolutionId)
+    defer { resumeConversationWaiters() }
     var sawAllow = false
     for launch in launches {
       if let interruption = interruption(token) { return interruption }
@@ -203,17 +223,38 @@ final class HarnessHookRunner {
   func markTerminating() {
     isTerminating = true
     for lane in lanes.keys { lanes[lane]?.queue.removeAll() }
-    for task in activeResolutionTasks.values { task.cancel() }
+    for resolution in activeResolutions.values { resolution.task.cancel() }
     for run in activeRuns.values { run.stopSync() }
+    resumeConversationWaiters()
+  }
+
+  /// 1 つの会話の、実行中と順番待ちのフックがすべて終わるまで待つ。
+  func waitForHooks(ofConversation id: String) async {
+    guard hasHooks(ofConversation: id) else { return }
+    await withCheckedContinuation {
+      conversationWaiters.append(ConversationWaiter(conversationId: id, continuation: $0))
+    }
+  }
+
+  private func hasHooks(ofConversation id: String) -> Bool {
+    activeRuns.values.contains { $0.conversationId == id }
+      || activeResolutions.values.contains { $0.conversationId == id }
+      || lanes.values.contains { $0.queue.contains { $0.conversationId == id } }
+  }
+
+  private func resumeConversationWaiters() {
+    let finished = conversationWaiters.filter { !hasHooks(ofConversation: $0.conversationId) }
+    conversationWaiters.removeAll { !hasHooks(ofConversation: $0.conversationId) }
+    for waiter in finished { waiter.continuation.resume() }
   }
 
   /// `markTerminating()` の後、解決中の処理と全プロセスの回収が終わるまで待つ。
   func cancelAllAndWait() async {
     markTerminating()
-    while !activeResolutionTasks.isEmpty || !activeRuns.isEmpty {
-      for (id, task) in activeResolutionTasks {
-        await task.value
-        activeResolutionTasks.removeValue(forKey: id)
+    while !activeResolutions.isEmpty || !activeRuns.isEmpty {
+      for (id, resolution) in activeResolutions {
+        await resolution.task.value
+        activeResolutions.removeValue(forKey: id)
       }
       for run in activeRuns.values {
         _ = await run.completionTask.value
@@ -281,9 +322,12 @@ final class HarnessHookRunner {
         }
       }
       onFinish?()
+      self?.resumeConversationWaiters()
       return outcome
     }
-    let run = ActiveRun(stopSync: { box.process.stopSignalSync() }, completionTask: completionTask)
+    let run = ActiveRun(
+      conversationId: launch.conversationId, stopSync: { box.process.stopSignalSync() },
+      completionTask: completionTask)
     activeRuns[id] = run
     return run
   }

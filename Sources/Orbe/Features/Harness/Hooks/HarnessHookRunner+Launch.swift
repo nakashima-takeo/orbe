@@ -6,12 +6,13 @@ extension HarnessHookRunner {
 
   /// カタログの解決・裸コマンドの `PATH` 解決・環境変数と標準入力の構築をバックグラウンドスレッドで行う。起動できない
   /// ハンドラ（裸コマンドが見つからない）は記録して除く。
-  nonisolated static func prepare(
-    _ source: HarnessHookResolutionSource, event: HarnessHookEvent,
-    pathProvider: @escaping @Sendable () -> String, logSink: @escaping @Sendable (String) -> Void,
+  func prepare(
+    _ source: HarnessHookResolutionSource, conversationId: String, event: HarnessHookEvent,
     stdin: @escaping @Sendable () -> Data
   ) -> Task<[Launch], Never> {
-    Task.detached(priority: .utility) {
+    let pathProvider = pathProvider
+    let logSink = logSink
+    return Task.detached(priority: .utility) {
       let hooks = source.resolve(event)
       guard !hooks.isEmpty else { return [] }
       let path = pathProvider()
@@ -27,7 +28,7 @@ extension HarnessHookRunner {
           executable = absolute
         case .bareCommand(let name):
           guard let resolved = HarnessProcess.resolveExecutable(name, path: path) else {
-            logSink(logLine(event, "\(commandLabel(name)) not found in PATH"))
+            logSink(Self.logLine(event, "\(Self.commandLabel(name)) not found in PATH"))
             return nil
           }
           executable = resolved
@@ -35,8 +36,9 @@ extension HarnessHookRunner {
         var environment = base
         environment["PLUGIN_ROOT"] = hook.pluginRootPath
         return Launch(
-          event: event, executable: executable, arguments: hook.args, environment: environment,
-          directory: hook.pluginRootPath, stdin: input)
+          conversationId: conversationId, event: event, executable: executable,
+          arguments: hook.args, environment: environment, directory: hook.pluginRootPath,
+          stdin: input)
       }
     }
   }
