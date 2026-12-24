@@ -69,6 +69,9 @@ final class JobStore {
       let folders = JobRunFolders(base: folder.appendingPathComponent("runs", isDirectory: true))
       let database = JobDatabase(db: opened.database, folders: folders)
       do {
+        // ほかの DB が使う `NORMAL` では、確定した保存が macOS の異常終了で巻き戻りうる。ジョブでは、起動した記録だけが失われ、やり直しの
+        // 効かないコマンドがもう一度動くので、確定のたびに書き出しを待つ。
+        try opened.database.exec("PRAGMA synchronous = FULL")
         let runs = try database.transaction {
           _ = try database.pruneRuns(now: now)
           return try database.runIDs()
