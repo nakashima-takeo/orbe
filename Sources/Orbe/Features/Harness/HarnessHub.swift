@@ -346,7 +346,7 @@ extension HarnessHub {
   fileprivate func materializeIfFirstRootDelivery(
     session: HarnessSession, entries: [HarnessEntry]
   ) -> Bool {
-    guard !isMaterialized, session.isRoot else { return false }
+    guard session.isRoot, !isMaterialized || title.isEmpty else { return false }
     for entry in entries {
       guard case .delivered(let items) = entry else { continue }
       if let first = items.first(where: { $0.kind == .human || $0.kind == .skill }) {

@@ -40,7 +40,8 @@ extension HarnessHub {
       title: "",
       createdAt: now,
       updatedAt: now,
-      isMaterialized: false,
+      // ジョブの会話は、指示文を配信する前にもタブに開けるので、接続した時点で保存する。
+      isMaterialized: options.origin == .job,
       recorderAttached: options.store != nil,
       sessionSeq: 1,
       approvalPolicy: options.approvalPolicy,

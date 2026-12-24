@@ -106,6 +106,7 @@ final class JobConversationTabTests: OrbeTestCase {
     let tab = try XCTUnwrap(wc.visibleTab)
     let body = try XCTUnwrap(tab.harnessBody)
     let stream = try XCTUnwrap(body.hostView.streamModel)
+    XCTAssertEqual(body.conversationTitle, "!permission first", "指示文が会話の名前になる")
     try allow(in: body)
 
     pumpMain(
@@ -206,6 +207,33 @@ final class JobConversationTabTests: OrbeTestCase {
     try gate.open()
     try awaitRun(id)
     XCTAssertEqual(try runner.store.run(id)?.run.get().status, .succeeded)
+    XCTAssertEqual(try tabHub(of: body).owner, .tab)
+  }
+
+  /// 利用枠の回復を待ち、指示文をまだ送っていない間に CLI が異常終了しても、開いていたタブで会話を続けられる。
+  func testATabKeepsAConversationThatEndedBeforeItsPromptWasSent() throws {
+    try wc.harnessRuntime.configStore.setGlobalFallbackPriority(
+      [Support.fake(.claude)], scope: .global)
+    let usage = wc.harnessRuntime.usageStore
+    usage.store(
+      usage.quota(for: .claude), state: .loaded,
+      pools: [HarnessFallbackFixtures.pool("plan", fiveHour: 100)], updatedAt: Date(),
+      overage: nil)
+    let id = try start("!say 1")
+    pumpMain(
+      until: {
+        wc.harnessHubRegistry.activeHubs.contains { $0.rootSession.recoveryWait != nil }
+      }, timeout: 20, "枠の回復を待たない")
+    let body = try XCTUnwrap(
+      wc.openFirst(of: runner.conversationsToOpen(of: id))?.tab.harnessBody)
+    XCTAssertTrue(body.isHeldByJob, "\(body.binding)")
+
+    let cli = try XCTUnwrap(runner.store.openAttempts().first?.processGroups.first)
+    XCTAssertEqual(kill(cli.number, SIGKILL), 0)
+    try awaitRun(id)
+
+    XCTAssertEqual(try runner.store.run(id)?.run.get().status, .failed)
+    XCTAssertNil(body.draftConfig, "空の下書きになった")
     XCTAssertEqual(try tabHub(of: body).owner, .tab)
   }
 
