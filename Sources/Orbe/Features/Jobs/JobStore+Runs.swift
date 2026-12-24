@@ -10,6 +10,7 @@ extension JobStore {
       for run in changes.runs { try database.saveSteps(of: run) }
       for (key, planned) in changes.plannedRuns { try database.setPlannedRun(key, planned) }
       for (trigger, date) in changes.evaluations { try database.advance(trigger, to: date) }
+      for (trigger, state) in changes.triggers { try database.setEventState(trigger, state) }
       for case .began(let step) in changes.attempts { try database.trimAttempts(of: step) }
       let removed =
         changes.runs.contains(where: \.isEnded) ? try database.pruneRuns(now: now) : []

@@ -125,4 +125,6 @@ struct JobStateChanges: Equatable, Sendable {
   var plannedRuns: [PlannedRunKey: PlannedRun] = [:]
   /// 予定を評価し終えた時刻。
   var evaluations: [TriggerAddress: Date] = [:]
+  /// できごとで起動するきっかけの、変わった後の状態。
+  var triggers: [TriggerAddress: EventTriggerState] = [:]
 }

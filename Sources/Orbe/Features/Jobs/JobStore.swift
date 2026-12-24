@@ -271,6 +271,11 @@ extension JobStore {
     try perform { try $0.evaluations(of: job) }
   }
 
+  /// きっかけの ID ごとの、できごとの状態。
+  func eventStates(of job: JobKey) throws -> [String: EventTriggerState] {
+    try perform { try $0.eventStates(of: job) }
+  }
+
   /// 計算で求めた予定から変わっている回だけを返す。
   func plannedRuns(of job: JobKey) throws -> [PlannedRunKey: PlannedRun] {
     try perform { try $0.plannedRuns(of: job) }

@@ -34,8 +34,21 @@ extension JobDatabase {
       job_number INTEGER NOT NULL REFERENCES jobs(number) ON DELETE CASCADE,
       id TEXT NOT NULL CHECK (length(id) > 0),
       kind TEXT NOT NULL,
+      -- 予定のきっかけだけが使う。
       evaluated_at INTEGER NOT NULL,
-      PRIMARY KEY (job_number, id)
+      -- ここから下は、できごとで起動するきっかけだけが使う。
+      stopped_at INTEGER,
+      stop_reason TEXT,
+      launched_at INTEGER,
+      pending_json TEXT,
+      repeat_count INTEGER,
+      repeat_since INTEGER,
+      checked_at INTEGER,
+      check_json TEXT,
+      PRIMARY KEY (job_number, id),
+      CHECK ((stopped_at IS NULL) = (stop_reason IS NULL)),
+      CHECK ((repeat_count IS NULL) = (repeat_since IS NULL)),
+      CHECK ((checked_at IS NULL) = (check_json IS NULL))
     ) STRICT;
 
     CREATE TABLE planned_run_changes (

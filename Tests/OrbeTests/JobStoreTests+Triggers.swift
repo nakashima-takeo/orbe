@@ -4,13 +4,89 @@ import XCTest
 
 @testable import Orbe
 
-/// 予定を評価し終えた時刻と、予定の回への変更。
+/// 予定を評価し終えた時刻と、予定の回への変更と、できごとの状態。
 extension JobStoreTests {
   private func rewrite(
     _ store: JobStore, _ job: JobDefinition, at now: Date, _ line: UInt = #line
   ) throws {
     let version = try XCTUnwrap(store.jobs().first { $0.key.id == job.id }?.version, line: line)
     _ = try store.setJob(job, in: Self.workspace, basedOn: version, now: now)
+  }
+
+  // MARK: - できごとの状態
+
+  private static let watched: JobFields = [
+    "id": "watched", "kind": "watchCommand", "shell": "date", "intervalSeconds": 60,
+    "on": "outputChanged",
+  ]
+
+  private static let busy = EventTriggerState(
+    stop: .init(at: hours(1), reason: "started 100 times in 10 minutes"), launchedAt: hours(1),
+    pending: PendingEvent(
+      firstAt: base, lastAt: hours(1), payload: .object(["n": .number(1.5), "a": .array([.null])]),
+      isDuringRun: true),
+    repeats: .init(count: 3, since: base),
+    lastCheck: WatchCheck(
+      at: hours(1), succeeded: false, exitCode: 2, reason: "exited with 2", outputDigest: "ab",
+      failures: 4))
+
+  private func registerEvents(in store: JobStore) throws -> JobKey {
+    let key = try register(
+      Self.define("job", ["triggers": [Self.event("e"), Self.watched]]), in: store)
+    try store.save(
+      JobStateChanges(triggers: [
+        TriggerAddress(job: key, trigger: "e"): Self.busy,
+        TriggerAddress(job: key, trigger: "watched"): Self.busy,
+      ]), now: Self.hours(1))
+    return key
+  }
+
+  func testEventStatesSurviveReopening() throws {
+    var store = openStore()
+    let key = try registerEvents(in: store)
+    store.close()
+    store = openStore()
+    XCTAssertEqual(try store.eventStates(of: key), ["e": Self.busy, "watched": Self.busy])
+  }
+
+  /// 内容を変えたきっかけだけを始め直す。起動の間隔は守り、同じコマンドなら前回の結果と比べ続ける。
+  func testChangingATriggerRestartsIt() throws {
+    let store = openStore()
+    let key = try registerEvents(in: store)
+    let slower = Self.watched.merging(["intervalSeconds": 120]) { $1 }
+    try rewrite(
+      store, Self.define("job", ["triggers": [Self.event("e"), slower]]), at: Self.hours(2))
+    XCTAssertEqual(
+      try store.eventStates(of: key),
+      [
+        "e": Self.busy,
+        "watched": EventTriggerState(launchedAt: Self.hours(1), lastCheck: Self.busy.lastCheck),
+      ])
+
+    let other = slower.merging(["shell": "uptime"]) { $1 }
+    try rewrite(
+      store, Self.define("job", ["triggers": [Self.event("e"), other]]), at: Self.hours(2))
+    XCTAssertEqual(
+      try store.eventStates(of: key)["watched"], EventTriggerState(launchedAt: Self.hours(1)))
+  }
+
+  /// 有効なジョブを有効にする操作は、止まったきっかけだけを始め直す。無効だった間のできごとでは起動しない。
+  func testEnablingRestartsStoppedTriggers() throws {
+    let store = openStore()
+    let key = try registerEvents(in: store)
+    let waiting = EventTriggerState(pending: Self.busy.pending)
+    let restarted = EventTriggerState(launchedAt: Self.hours(1))
+    try store.save(
+      JobStateChanges(triggers: [TriggerAddress(job: key, trigger: "e"): waiting]),
+      now: Self.hours(1))
+
+    try store.setEnabled(true, key, now: Self.hours(2))
+    XCTAssertEqual(try store.eventStates(of: key), ["e": waiting, "watched": restarted])
+
+    try store.setEnabled(false, key, now: Self.hours(2))
+    try store.setEnabled(true, key, now: Self.hours(3))
+    XCTAssertEqual(
+      try store.eventStates(of: key), ["e": EventTriggerState(), "watched": restarted])
   }
 
   // MARK: - 評価し終えた時刻
