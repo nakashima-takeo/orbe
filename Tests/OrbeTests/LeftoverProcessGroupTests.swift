@@ -4,10 +4,12 @@ import XCTest
 
 @testable import Orbe
 
-/// テストが起動した子が終わったか。終わっていて、まだ回収していない子も、終わったものとして扱う。
-func hasExited(_ child: pid_t) -> Bool {
-  var info = siginfo_t()
-  return waitid(P_PID, id_t(child), &info, WEXITED | WNOWAIT | WNOHANG) != 0 || info.si_pid == child
+/// テストが起動した子が終わっていれば、回収して true を返す。`BackgroundProcess` が先に回収していても true。
+///
+/// 起動した側が本当に消えたときは、終わった先頭のプロセスはグループに残らない。回収しないと、先頭のプロセスがグループに残って証明に使われ、残った子だけから
+/// 証明できることを確かめられない。
+func reapIfExited(_ child: pid_t) -> Bool {
+  waitpid(child, nil, WNOHANG) != 0
 }
 
 /// 起動した側が消えて残ったプロセスグループのうち、自分が起動したと証明できるものだけを止めること。
@@ -145,7 +147,7 @@ final class LeftoverProcessGroupTests: OrbeTestCase {
     let interrupted = ProcessGroupRecord(file: URL(fileURLWithPath: path("interrupted")))
     try FileManager.default.copyItem(at: first.record.file, to: interrupted.file)
     FileManager.default.createFile(atPath: path("go"), contents: nil)
-    pumpMain(until: { hasExited(first.number) }, "前提: シェルが終わっている")
+    pumpMain(until: { reapIfExited(first.number) }, "前提: シェルが終わっている")
 
     stop(
       [LeftoverProcessGroup(number: first.number, record: interrupted, marker: "RUN=other")],

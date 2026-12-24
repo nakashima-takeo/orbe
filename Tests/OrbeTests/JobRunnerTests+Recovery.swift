@@ -5,7 +5,8 @@ import XCTest
 
 @testable import Orbe
 
-/// アプリの終了と強制終了をまたいだ実行。強制終了の代わりに、コマンドを動かしたまま閉じ、同じ DB を開き直す。
+/// アプリの終了と強制終了をまたいだ実行。強制終了の代わりに、コマンドを動かしたまま閉じ、同じ保存データか、そのコピー（`crash`）を
+/// 開き直す。
 extension JobRunnerTests {
   static let port: JobFields = ["resources": ["port"]]
 
@@ -15,9 +16,8 @@ extension JobRunnerTests {
   }
 
   /// 番号が `group` のグループが、最後にいつ `run` のものだったかの記録。
-  private func groupRecord(_ group: pid_t, of run: UUID) throws -> URL {
+  func groupRecord(_ group: pid_t, of run: UUID) throws -> ProcessGroupRecord {
     JobRunFolders(base: try jobsFolder().appendingPathComponent("runs")).groupRecord(group, of: run)
-      .file
   }
 
   /// SIGTERM を無視する子（環境変数は読み取れる）を、テストが終わるまで背景で動かし、番号を
@@ -126,9 +126,9 @@ extension JobRunnerTests {
     defer { kill(left, SIGKILL) }
     runner.close()
     // Orbe が消えた後に、起動したシェルが先に終わる。残った子は、環境変数から証明する。
-    try FileManager.default.removeItem(at: groupRecord(leader, of: holder))
+    try FileManager.default.removeItem(at: groupRecord(leader, of: holder).file)
     kill(leader, SIGTERM)
-    pumpMain(until: { hasExited(leader) }, "前提: 起動したシェルが終わっている")
+    pumpMain(until: { reapIfExited(leader) }, "前提: 起動したシェルが終わっている")
 
     let restarted = ManualClock()
     launchRunner(clock: restarted.makeTimers().clock)
@@ -158,11 +158,10 @@ extension JobRunnerTests {
     let next = try start("next")
     let (leader, left) = (try runningGroup(), try pid(in: "pid"))
     defer { kill(left, SIGKILL) }
-    clock.advance(by: 1)
     try crash()
 
     launchRunner(clock: ManualClock().makeTimers().clock)
-    pumpMain(until: { hasExited(leader) }, "起動したシェルが止まらない")
+    pumpMain(until: { reapIfExited(leader) }, "起動したシェルが止まらない")
     XCTAssertEqual(runner.phase, .preparing, "前提: 回収の途中")
     try crash()
     XCTAssertEqual(kill(left, 0), 0, "前提: 子が残っている")
@@ -218,7 +217,7 @@ extension JobRunnerTests {
       defer { kill(group, SIGKILL) }
       if isCancelled { try runner.cancel(holder) }
       runner.close()
-      try FileManager.default.removeItem(at: groupRecord(group, of: holder))
+      try FileManager.default.removeItem(at: groupRecord(group, of: holder).file)
 
       openRunner()
 

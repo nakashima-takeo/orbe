@@ -12,7 +12,13 @@ extension JobRunnerTests {
     try leaveAProcess("cancel") { try runner.cancel($0) }
     try leaveAProcess("timeout", ["timeoutSeconds": 60]) { _ in try pass(60, "時間の上限") }
     try leaveAProcess("idle", ["idleTimeoutSeconds": 10]) { _ in try pass(10, "無出力の上限") }
-    try leaveAProcess("exit") { _ in endShell("exit") }
+    try leaveAProcess("exit") { holder in
+      let record = try groupRecord(try runningGroup(), of: holder)
+      let exiting = mach_absolute_time()
+      endShell("exit")
+      // シェルの終了は、テストと `BackgroundProcess` に別々に届く。記録が更新されてから、強制終了する。
+      pumpMain(until: { record.time.map { $0 > exiting } == true }, "シェルが終わった後に更新していない")
+    }
     try leaveAProcess("quit") { _ in _ = runner.beginShutdown() }
   }
 
@@ -49,7 +55,7 @@ extension JobRunnerTests {
       try crash()
       endShell(name)
     }
-    pumpMain(until: { hasExited(leader) }, "\(name): シェルが終わらない")
+    pumpMain(until: { reapIfExited(leader) }, "\(name): シェルが終わらない")
     if !endsAfterCrash { try crash() }
     XCTAssertEqual(kill(left, 0), 0, "\(name): 前提: 子が残っている")
 

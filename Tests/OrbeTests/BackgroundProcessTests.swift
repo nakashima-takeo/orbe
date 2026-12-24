@@ -95,7 +95,7 @@ final class BackgroundProcessTests: OrbeTestCase {
       until: { FileManager.default.fileExists(atPath: path) }, message, file: file, line: line)
   }
 
-  func pid(in path: String) throws -> pid_t {
+  private func pid(in path: String) throws -> pid_t {
     let text = try String(contentsOfFile: path, encoding: .utf8)
     return try XCTUnwrap(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
   }

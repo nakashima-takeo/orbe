@@ -51,8 +51,7 @@ extension JobRunnerTests {
           "b", "touch '\(path("b"))'; echo \"$A\"",
           ["dependsOn": ["a"], "env": ["A": "{{steps.a.output}}"]]),
       ])
-    try register(
-      "hog", steps: [Self.shell("a", "(\(hang.wait)) & \(record("$$", in: "pid")); wait")])
+    try register("hog", steps: [Self.shell("a", "\(record("$$", in: "pid")); \(hang.wait)")])
     let (job, hog) = (try start("job"), try start("hog"))
     awaitFile("pid")
     try blockSaving()
