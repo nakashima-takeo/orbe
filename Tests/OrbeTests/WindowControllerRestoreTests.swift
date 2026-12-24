@@ -101,7 +101,8 @@ final class WindowControllerRestoreTests: OrbeTestCase {
           lastWorktreeBase: "origin/release/0.8"),
         home,
       ],
-      windowSize: WindowSize(width: 700, height: 400), homeWorkspaceId: home.id)
+      windowSize: WindowSize(width: 700, height: 400), homeWorkspaceId: home.id,
+      homeSelected: true)
     WorkspacePersistence.save(original)
 
     let before = Date()
@@ -139,7 +140,8 @@ final class WindowControllerRestoreTests: OrbeTestCase {
           lastUsedAt: stampFront, settingsOverride: overrideLayer()),
         home,
       ],
-      windowSize: WindowSize(width: 700, height: 400), homeWorkspaceId: home.id)
+      windowSize: WindowSize(width: 700, height: 400), homeWorkspaceId: home.id,
+      homeSelected: true)
     WorkspacePersistence.save(original)
     let before = Date()
 

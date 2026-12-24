@@ -16,10 +16,10 @@ extension WindowController {
     let perform: () -> Void
   }
 
-  /// タブを閉じる唯一の合流点。終了確定後は遮断する。
+  /// タブを閉じる唯一の合流点。閉じないタブ（`SessionStore.canClose`）は遮断し、終了確定後も遮断する。
   /// `.gesture` 時は `isConfirmingClose` で多重シートを防ぎ、各シート応答後に状態を再評価する。
   func closeTab(_ tab: WorkspaceTab?, origin: TabCloseOrigin) {
-    guard let tab, !isTerminatingHarness else { return }
+    guard let tab, store.canClose(tab), !isTerminatingHarness else { return }
     guard origin == .gesture else {
       performClose(tab, origin: origin)
       return
@@ -113,10 +113,8 @@ extension WindowController {
 
   /// タブが所属 workspace の中で連の最後の 1 枚か。
   private func isLastOfGroup(_ tab: WorkspaceTab) -> Bool {
-    guard let ws = workspaces.first(where: { $0.tabs.contains { $0 === tab } }) else {
-      return false
-    }
-    return !ws.tabs.contains { $0 !== tab && $0.group === tab.group }
+    guard let index = store.workspaceIndex(of: tab) else { return false }
+    return !store.allTabs(in: workspaces[index]).contains { $0 !== tab && $0.group === tab.group }
   }
 
   /// `origin` を store へ素通しし、ハーネスタブは同一ターン内で同期停止開始・閉鎖記録まで完了する。

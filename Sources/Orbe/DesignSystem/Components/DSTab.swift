@@ -16,6 +16,10 @@ struct DSTab: View {
   var stateGlyph: AgentStateIcon.Kind?
   /// 状態グリフを上書きする SF Symbol 名（nil＝Glass 既定）。DS 層は env を読まず、解決は app 層が担う。
   var stateSymbol: String?
+  /// 左端に置く印（文字と同じ色の線画。Home の固定セル）。
+  var mark: MarkGlyphKind?
+  /// 中身の左右の余白。
+  var padX: CGFloat = Theme.Space.step
   var action: () -> Void = {}
   /// 中ボタンクリック（押し下げで即発火）。app 層がタブごと閉じる操作に配線する。
   var onMiddleClick: () -> Void = {}
@@ -57,9 +61,15 @@ struct DSTab: View {
     receded ? Color.theme.tabActiveBgInactive : Color.theme.textPrimary
   }
   private var selectedText: Color { receded ? Color.theme.textPrimary : Color.theme.tabActiveText }
+  private var titleColor: Color {
+    selected ? selectedText : receded ? Color.theme.textMuted : Color.theme.textSecondary
+  }
 
   var body: some View {
     HStack(spacing: Theme.Space.note) {
+      if let mark {
+        MarkGlyph(kind: mark, width: Theme.Layout.homeCellGlyph, color: titleColor)
+      }
       if let stateGlyph {
         StatusGlyphView(
           kind: stateGlyph, size: glyphSize, workingStroke: 1.6,
@@ -72,14 +82,12 @@ struct DSTab: View {
       } else {
         Text(fontResolver.attributed(title, base: fontResolver.tabTitleFont))
           .font(Font(fontResolver.tabTitleFont as CTFont))
-          .foregroundStyle(
-            selected ? selectedText : receded ? Color.theme.textMuted : Color.theme.textSecondary
-          )
+          .foregroundStyle(titleColor)
           .lineLimit(1)
           .truncationMode(.tail)
       }
     }
-    .padding(.horizontal, Theme.Space.step)
+    .padding(.horizontal, padX)
     // 床 40 に持ち上げられたセルは中身より広い。余りは右へ送り、どのセルもグリフ／文字が左端から
     // 同じ 8pt で始まるようにする（中央寄せだと短い名前だけ書き出しがずれる）。
     .frame(maxWidth: Chrome.tabMaxWidth, maxHeight: .infinity, alignment: .leading)

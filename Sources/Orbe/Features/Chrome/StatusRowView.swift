@@ -163,7 +163,25 @@ struct StatusRowView: View {
   // MARK: - 下段（セグメント形タブ行・全幅）
 
   private var bottomRow: some View {
-    tabStrip.tabRowShell()
+    HStack(spacing: Chrome.tabGap) {
+      if let home = model.home {
+        homeCell(home)
+        Rectangle().fill(Color.theme.tabDivider).frame(width: Theme.Stroke.hairline)
+      }
+      tabStrip
+    }
+    .tabRowShell()
+  }
+
+  /// Home の固定セル。並びの外に置くので、横スクロールでも動かない。選ぶ以外の操作は付けない。
+  private func homeCell(_ name: String) -> some View {
+    DSTabSegment {
+      DSTab(
+        title: name, active: model.selection == .home, mark: .home,
+        padX: Theme.Layout.homeCellPadX, action: model.onSelectHome, receded: !windowIsMain
+      )
+      .frame(width: homeCellWidth(name))
+    }
   }
 
   /// セル・セグメント構造・幅はすべて 1 回の body 評価で読んだ `strip` から出す。入れ子 ForEach の
@@ -254,9 +272,25 @@ struct StatusRowView: View {
         }
         // 連内「＋」が別の連へ移ると、凍結した幾何と実物が「＋」の幅だけずれる。
         .onChange(of: plusSegment) { _, _ in dragState.discard() }
+        // 増えたセルを幅 0 で置いた描画の後に伸ばし始める。
+        .onChange(of: strip.tabIds) { _, ids in growArrival(in: ids) }
       }
     }
     .frame(maxWidth: .infinity, maxHeight: Chrome.tabHeight)
+  }
+
+  private func growArrival(in ids: [Int?]) {
+    guard let arrival = model.arrival, arrival.progress == 0, ids.contains(arrival.tabId) else {
+      return
+    }
+    let (p1, p2) = Theme.Motion.easing
+    withAnimation(
+      .timingCurve(p1.x, p1.y, p2.x, p2.y, duration: Theme.Motion.homeTabArrival)
+    ) {
+      model.arrival?.progress = 1
+    } completion: {
+      if model.arrival?.tabId == arrival.tabId { model.arrival = nil }
+    }
   }
 
   /// セル 1 枚（DSTab）に app 層の配線（選択・中クリック・改名・コンテキストメニュー・掴み中の追従）を付ける。
@@ -266,6 +300,7 @@ struct StatusRowView: View {
     let tabId = cell.tabId
     let isEditing = model.editingIndex == i
     let grabbed = drag.flatMap { $0.source == .tab(i) ? $0 : nil }
+    let growth = model.arrival.flatMap { $0.tabId == tabId ? $0.progress : nil } ?? 1
     return DSTab(
       title: displayTitle(cell), active: model.selection == .tab(i), stateGlyph: cell.glyph,
       stateSymbol: cell.glyph.flatMap { iconResolver.symbol(for: $0) },
@@ -287,10 +322,12 @@ struct StatusRowView: View {
       .disabled(!cell.canResetAgentState || tabId == nil)
     }
     .frame(width: width)
+    .frame(width: width * growth, alignment: .leading)
+    .clipped()
     // 掴んだセルは指に追従（セグメントの中に収める）・前面へ・わずかに透かして浮きを示す。
     .offset(x: grabbed.map(Self.cellOffset) ?? 0)
     .zIndex(grabbed == nil ? 0 : 1)
-    .opacity(grabbed == nil ? 1 : 0.85)
+    .opacity(grabbed == nil ? growth : 0.85)
     .id(i)  // scrollTo(選んでいるタブ) は平坦 index
   }
 }

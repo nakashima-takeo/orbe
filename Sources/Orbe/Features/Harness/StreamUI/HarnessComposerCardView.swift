@@ -100,7 +100,7 @@ struct HarnessComposerCardView: View {
       text: composer.draft,
       programmaticSerial: composer.programmaticTextSerial,
       discardUndo: composer.programmaticDiscardUndo,
-      placeholder: localization.string(placeholderKey),
+      placeholder: placeholder,
       isEditable: stream.canCompose,
       maxLines: 6,
       metrics: Self.composerMetrics,
@@ -124,6 +124,11 @@ struct HarnessComposerCardView: View {
     .anchorPreference(key: HarnessComposerInputAnchorKey.self, value: .bounds) { bounds in
       !stream.isDraft && showsSlashPopup ? bounds : nil
     }
+  }
+
+  /// Home から会話の画面へ移る間は、まだ同じ所にある発言の文と重なるので出さない。
+  private var placeholder: String {
+    stream.home?.exitOrigin == nil ? localization.string(placeholderKey) : ""
   }
 
   private var placeholderKey: L10nKey {

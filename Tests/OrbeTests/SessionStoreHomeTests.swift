@@ -12,21 +12,25 @@ import XCTest
 final class SessionStoreHomeTests: OrbeTestCase {
   private let root = "/state/home"
 
-  func testEnsureAppendsHomeWithoutMovingActiveOrAddingTabs() {
+  private func ensureHome(_ store: SessionStore) {
+    store.ensureHome(rootPath: root) { _ in .alone(cwd: root) }
+  }
+
+  func testEnsureAppendsHomeWithoutMovingActiveOrAddingTabs() throws {
     let a = Workspace(name: "a", rootPath: "/a")
     let b = Workspace(name: "b", rootPath: "/b")
     let store = SessionStore()
     store.load(workspaces: [a, b], activeWorkspace: 1)
 
-    store.ensureHome(rootPath: root)
+    ensureHome(store)
 
     XCTAssertEqual(store.workspaces.count, 3)
     let home = store.workspaces[2]
     XCTAssertEqual(home.name, "Home")
     XCTAssertEqual(home.rootPath, root)
     XCTAssertTrue(home.tabs.isEmpty)
-    XCTAssertEqual(home.selection, .empty)
-    XCTAssertEqual(store.homeWorkspaceId, home.id)
+    XCTAssertEqual(store.home?.workspaceId, home.id)
+    XCTAssertEqual(home.selection, try .tab(XCTUnwrap(store.home).tab), "固定のタブを選んでいる")
     XCTAssertTrue(store.current === b, "active は動かない")
   }
 
@@ -36,10 +40,10 @@ final class SessionStoreHomeTests: OrbeTestCase {
     let store = SessionStore()
     store.load(
       workspaces: [home, Workspace(name: "a", rootPath: "/a")], activeWorkspace: 1,
-      homeWorkspaceId: home.id)
+      home: SessionStore.Home(workspaceId: home.id, tab: .alone(cwd: root)))
 
-    store.ensureHome(rootPath: root)
-    store.ensureHome(rootPath: root)
+    ensureHome(store)
+    ensureHome(store)
 
     XCTAssertEqual(store.workspaces.map(\.name), ["notes", "a"], "何度呼んでも増えない")
     XCTAssertEqual(home.rootPath, root)
@@ -51,9 +55,11 @@ final class SessionStoreHomeTests: OrbeTestCase {
   func testEnsureAppendsWhenThePointedWorkspaceIsMissing() {
     let sameRoot = Workspace(name: "same-root", rootPath: root)
     let store = SessionStore()
-    store.load(workspaces: [sameRoot], activeWorkspace: 0, homeWorkspaceId: UUID())
+    store.load(
+      workspaces: [sameRoot], activeWorkspace: 0,
+      home: SessionStore.Home(workspaceId: UUID(), tab: .alone(cwd: root)))
 
-    store.ensureHome(rootPath: root)
+    ensureHome(store)
 
     XCTAssertEqual(store.workspaces.map(\.name), ["same-root", "Home"])
     XCTAssertFalse(store.isHome(0))
@@ -65,7 +71,7 @@ final class SessionStoreHomeTests: OrbeTestCase {
     store.load(
       workspaces: [Workspace(name: "a", rootPath: "/a"), Workspace(name: "b", rootPath: "/b")],
       activeWorkspace: 0)
-    store.ensureHome(rootPath: root)
+    ensureHome(store)
 
     XCTAssertEqual(store.removalBlocker(2), .home)
     XCTAssertEqual(store.closeWorkspace(2, origin: .gesture), .invalid)
@@ -82,7 +88,7 @@ final class SessionStoreHomeTests: OrbeTestCase {
     store.load(
       workspaces: [Workspace(name: "a", rootPath: "/a"), Workspace(name: "b", rootPath: "/b")],
       activeWorkspace: 0)
-    store.ensureHome(rootPath: root)
+    ensureHome(store)
 
     XCTAssertNil(store.removalBlocker(0))
     XCTAssertEqual(store.closeWorkspace(0, origin: .gesture), .activeChanged)

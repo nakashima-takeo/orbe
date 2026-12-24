@@ -12,7 +12,18 @@ struct HarnessUserTurnCardView: View {
 
   @Environment(\.chromeFontResolver) private var fontResolver
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.homeExitMotion) private var homeExitMotion
   @State private var highlightOpacity: Double = 0
+
+  /// カードの左端から文の左端まで。
+  static let textInset: CGFloat = {
+    let prompt = NSAttributedString(
+      string: promptMark, attributes: [.font: Theme.Typography.harnessUserPrompt])
+    return Theme.Layout.harnessUserCardPadX + prompt.size().width
+      + Theme.Layout.harnessUserCardGap
+  }()
+
+  private static let promptMark = "❯"
 
   private var activeHighlight: HarnessTurnLandingHighlight? {
     spine.landingHighlight?.anchorId == itemId ? spine.landingHighlight : nil
@@ -21,11 +32,13 @@ struct HarnessUserTurnCardView: View {
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: Theme.Layout.harnessUserCardRadius)
     let active = activeHighlight
+    let surfaceOpacity = homeExitMotion.userTurnSurfaceOpacity
     return HStack(alignment: .firstTextBaseline, spacing: Theme.Layout.harnessUserCardGap) {
-      Text(verbatim: "❯")
+      Text(verbatim: Self.promptMark)
         .font(Font.theme.harnessUserPrompt)
         .foregroundStyle(Color.theme.accentBright)
         .fixedSize()
+        .opacity(surfaceOpacity)
       userTurnText(skill: skill, text: text)
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -41,9 +54,11 @@ struct HarnessUserTurnCardView: View {
             .frame(height: Theme.Stroke.hairline)
             .padding(.horizontal, Theme.Layout.harnessUserCardRadius)
         }
+        .opacity(surfaceOpacity)
     }
     .overlay {
       shape.strokeBorder(Color.theme.harnessUserSurfaceBorder, lineWidth: Theme.Stroke.hairline)
+        .opacity(surfaceOpacity)
     }
     .overlay { landingHighlightView(shape, active: active) }
     .onAppear { syncHighlight(active) }

@@ -9,25 +9,22 @@ final class Workspace {
   let id: UUID
   var name: String
   var rootPath: String
+  /// タブ行の並び。Home の固定のタブは入らない——居るタブすべてに効かせる処理は `SessionStore.allTabs(in:)` を読む。
   /// 並びは「同じ `groupKey` のタブは配列上で必ず隣接する」不変条件を持ち、保証者は `SessionStore` だけ
   /// ——変異は SessionStore 経由（復元の組み立てだけは直接 append し、直後の `SessionStore.load` の
   /// 正規化を必ず通す）。
   var tabs: [WorkspaceTab] = []
-  /// 選んでいるもの。不変条件（`.tab` のタブは `tabs` にある・`.empty` はタブが 0 のときだけ）の保証者は `SessionStore`。
+  /// 選んでいるもの。不変条件（`.tab` のタブは `SessionStore.allTabs(in:)` にある・`.empty` はそれが空のときだけ）の
+  /// 保証者は `SessionStore`。
   var selection: Selection = .empty
   /// 選んでいるタブ。空なら nil。
   var selectedTab: WorkspaceTab? {
     if case .tab(let tab) = selection { return tab }
     return nil
   }
-  /// 選んでいるタブの位置。chrome・保存へ位置で出すときだけ使う。
+  /// 選んでいるタブの、並びの中の位置。空か、Home の固定のタブなら nil。chrome・保存へ位置で出すときだけ使う。
   var selectedTabIndex: Int? {
     selectedTab.flatMap { tab in tabs.firstIndex { $0 === tab } }
-  }
-  /// 配下のタブが属する連（重複なし・タブ順）。
-  var groups: [TabGroup] {
-    var seen = Set<ObjectIdentifier>()
-    return tabs.compactMap { seen.insert(ObjectIdentifier($0.group)).inserted ? $0.group : nil }
   }
   /// 配下に materialize 開始済みのタブが 1 枚以上あるか。
   /// タブ状態から導出する現在値で、0タブまたは全タブ未activatedなら false。永続化しない。
@@ -43,7 +40,7 @@ final class Workspace {
 
   /// workspace の選択。タブは位置ではなくタブそのもので指す（並びが変わっても同じタブを指し続ける）。
   enum Selection: Equatable {
-    /// タブが 0。
+    /// 選べるタブが無い。
     case empty
     case tab(WorkspaceTab)
 

@@ -19,6 +19,9 @@ final class WindowController: NSObject, NSWindowDelegate {
   let harnessResumeConnector: HarnessResumeConnector?
   weak var pendingAdapterRetryTab: WorkspaceTab?
   weak var lastExposedHarnessTab: WorkspaceTab?
+  /// Home の画面（会話の画面へ移る途中を含む）を見せているハーネス画面。`syncHomeScreen` だけが書く。
+  weak var shownHomeStream: HarnessStreamModel?
+  let homeTips = HomeTipRotation()
   /// タブ閉鎖・workspace 削除の `.gesture` 確認シート多重起動を抑止する単一フラグ。
   var isConfirmingClose = false
   // chrome 各面（StatusRow・パレットのカード・端末上に浮く検索バー／補完 popup）へ背景透過/ブラーを
@@ -165,6 +168,10 @@ final class WindowController: NSObject, NSWindowDelegate {
   /// chrome（StatusRow・SwiftUI ルート）からの操作コールバック配線。
   private func wireChromeCallbacks() {
     statusModel.onSelect = { [weak self] i in self?.select(i) }
+    statusModel.onSelectHome = { [weak self] in
+      guard let self, let home = store.home else { return }
+      select(.tab(home.tab))
+    }
     // 中クリック＝タブごと閉じる。切替を挟まず唯一の閉鎖集約点へ渡す（範囲外 index は onSelect 同様に無視）。
     statusModel.onCloseTab = { [weak self] i in
       guard let self, self.current.tabs.indices.contains(i) else { return }
@@ -270,6 +277,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     statusModel.update(
       StatusRowModel.Snapshot(
         workspace: current.name,
+        home: store.isHome(activeWorkspace) ? current.name : nil,
         strip: tabStrip(of: current),
         selection: chromeSelection(of: current),
         location: chromeLocation,

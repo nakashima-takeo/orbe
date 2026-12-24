@@ -33,8 +33,6 @@ extension WindowController {
     GuiConfig.regenerate(from: settings)
     scheduleConfigReload()
     // エディターの面は使う時点で自分の workspace の実効値を読む。各面に決め直させる。
-    for workspace in workspaces {
-      for tab in workspace.tabs { tab.group.view.editor.settingsDidChange() }
-    }
+    for group in workspaces.flatMap(store.groups(in:)) { group.view.editor.settingsDidChange() }
   }
 }

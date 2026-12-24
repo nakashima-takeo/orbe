@@ -21,7 +21,7 @@ final class StatusRowViewRenderTests: OrbeTestCase {
       start = i + 1
     }
     return StatusRowModel.Snapshot(
-      workspace: "ws",
+      workspace: "ws", home: nil,
       strip: TabStrip(
         titles: keys, tabIds: Array(keys.indices), segments: segments,
         colorIndices: segments.map { WorktreeColor.index(forKey: keys[$0.lowerBound]) }),

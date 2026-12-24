@@ -3,11 +3,11 @@ import AppKit
 /// 連（`TabGroup`）の寿命と、content の照合。連を作る・付け替える・畳むのはここだけで、キー K の連は「同じ workspace の
 /// キー K のタブの所属」で引く（表を持たない——連の隣接は `SessionStore` が保証する）。
 extension WindowController {
-  /// `ws` の中で連のキーが `key` のタブ（`excluding` を除く）のうち、左端のもの。無ければ nil。
+  /// `ws` の中で連のキーが `key` のタブ（`excluding` を除く）のうち、先頭のもの。無ければ nil。
   func leadingTab(ofKey key: String, in ws: Workspace, excluding: WorkspaceTab? = nil)
     -> WorkspaceTab?
   {
-    ws.tabs.first { $0 !== excluding && $0.groupKey == key }
+    store.allTabs(in: ws).first { $0 !== excluding && $0.groupKey == key }
   }
 
   /// `ws` の中で、`excluding` 以外のキー `key` のタブが属する連。無ければ nil。
@@ -42,7 +42,9 @@ extension WindowController {
       sidebar: editorSidebar)
     group.view.editor.settings = { [weak self, weak group] in
       guard let self else { return EffectiveSettings(SettingsLayer()) }
-      let workspace = workspaces.first { $0.tabs.contains { $0.group === group } }
+      let workspace = workspaces.first { [store] ws in
+        store.allTabs(in: ws).contains { $0.group === group }
+      }
       return settingsStore.effective(override: workspace?.settingsOverride)
     }
     return group
@@ -53,10 +55,10 @@ extension WindowController {
   /// 文書を行き先へ移して連を畳む（diff は移らない → `TabGroup.absorb`）。エディターで見せているかは窓の状態なので変わらず、
   /// 付け替えの後の照合が行き先の器へ写す。
   func moveToGroup(_ tab: WorkspaceTab, key: String) {
-    guard let ws = workspaces.first(where: { $0.tabs.contains { $0 === tab } }) else { return }
+    guard let ws = store.workspaceIndex(of: tab).map({ workspaces[$0] }) else { return }
     let old = tab.group
     let dest = group(forKey: key, in: ws, excluding: tab)
-    if ws.tabs.contains(where: { $0 !== tab && $0.group === old }) {
+    if store.allTabs(in: ws).contains(where: { $0 !== tab && $0.group === old }) {
       tab.group = dest ?? makeGroup(key: key)
     } else if let dest {
       dest.absorb(old)
@@ -81,7 +83,7 @@ extension WindowController {
     reconcileTabFaces()
     let selected = current.selectedTab
     var wanted: [NSView] = []
-    for group in current.groups where !group.view.tabFaces.isEmpty {
+    for group in store.groups(in: current) where !group.view.tabFaces.isEmpty {
       let view = group.view
       view.isHidden = group !== selected?.group
       if let selected, group === selected.group { view.show(face: selected.tabFace) }
@@ -105,9 +107,10 @@ extension WindowController {
   private func reconcileTabFaces() {
     var placements: [(group: TabGroup, faces: [GroupFacesView.TabFace])] = []
     for ws in workspaces {
-      for group in ws.groups {
+      let tabs = store.allTabs(in: ws)
+      for group in store.groups(in: ws) {
         placements.append(
-          (group, ws.tabs.filter { $0.group === group && $0.activated }.map(\.tabFace)))
+          (group, tabs.filter { $0.group === group && $0.activated }.map(\.tabFace)))
       }
     }
     for (group, faces) in placements {

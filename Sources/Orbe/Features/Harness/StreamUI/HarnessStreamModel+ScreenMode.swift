@@ -10,6 +10,8 @@ extension HarnessStreamModel {
       if body.isConnecting { return .stream(banner: nil) }
       guard let failure else { return .draft(banner: nil) }
       let banner = freshFailureBanner(failure)
+      // 会話はまだ無いので、Home では会話の画面へ移らずに知らせる。
+      if home?.isPresented == true { return .draft(banner: banner) }
       if case .allFallbackCandidatesUnavailable = failure { return .draft(banner: banner) }
       return .stream(banner: banner)
     case .saved(_, let failure):

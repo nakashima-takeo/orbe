@@ -9,7 +9,7 @@ import Foundation
 /// `L10nTable+Harness.swift`＋`L10nTable+HarnessInteraction.swift`＋`L10nTable+HarnessSettings.swift`＋
 /// `L10nTable+HarnessAdapters.swift`＋
 /// `L10nTable+HarnessAdapterErrors.swift`＋`L10nTable+HarnessFallbackRecovery.swift`＋
-/// `L10nTable+HarnessExtensions.swift`）を `table` が結合する。
+/// `L10nTable+HarnessExtensions.swift`＋`L10nTable+Home.swift`）を `table` が結合する。
 enum L10n {
   static let table: [L10nKey: (ja: String, en: String)] =
     baseTable
@@ -32,6 +32,7 @@ enum L10n {
     .merging(harnessAdapterErrorsTable) { a, _ in a }
     .merging(harnessFallbackRecoveryTable) { a, _ in a }
     .merging(harnessExtensionsTable) { a, _ in a }
+    .merging(homeTable) { a, _ in a }
 
   private static let baseTable: [L10nKey: (ja: String, en: String)] = [
     // MARK: Menu

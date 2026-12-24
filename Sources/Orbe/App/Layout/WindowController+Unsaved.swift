@@ -7,7 +7,7 @@ import OrbeEditorCore
 extension WindowController {
   /// 全 workspace の全連で、閉じれば失われる文書（未保存の列）。終了の関門と、worktree の掃除の使用中の判定が読む。
   func unsavedDocuments() -> [EditorDocument] {
-    workspaces.flatMap { $0.groups.flatMap { $0.unsavedDocuments() } }
+    workspaces.flatMap(store.groups(in:)).flatMap { $0.unsavedDocuments() }
   }
 
   /// 未保存の確認を sheet で出し、保存／保存しないで進んでよければ `proceed` を呼ぶ（保存が外部変更で

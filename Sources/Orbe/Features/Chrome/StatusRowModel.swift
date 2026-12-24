@@ -32,6 +32,8 @@ enum TrafficLights: Equatable {
 /// SwiftUI `StatusRowView` が描く。信号機の置かれ方（system furniture）もここへ集める。
 @Observable final class StatusRowModel {
   var workspace = ""
+  /// タブ行の左端に固定する Home のセルの名前。nil なら出さない。
+  var home: String?
   /// タブ行（セル＋セグメント構造）。1 つの値として代入され、View はこれだけを辿る。
   var strip = TabStrip()
   /// 選んでいるもの。
@@ -44,6 +46,7 @@ enum TrafficLights: Equatable {
   let buildId: String?
 
   var onSelect: (Int) -> Void = { _ in }
+  var onSelectHome: () -> Void = {}
   /// タブ `i` をタブごと閉じる（中クリック）。選択切替を挟まない。
   var onCloseTab: (Int) -> Void = { _ in }
   /// 選んでいるタブの連の右端の「＋」（タブ追加メニューを開く）。
@@ -86,15 +89,25 @@ enum TrafficLights: Equatable {
 
   init() { buildId = Self.verificationBuildID() }
 
-  /// 選択の投影。タブは位置で指す。
+  /// Home の画面から送って増えたタブと、そのセルの伸び（0…1）。伸び切ったら無くなる。
+  struct Arrival: Equatable {
+    let tabId: Int
+    var progress: CGFloat = 0
+  }
+  var arrival: Arrival?
+
+  /// 選択の投影。並びのタブは位置で指す。
   enum Selection: Equatable {
     case empty
+    /// 固定セル。
+    case home
     case tab(Int)
   }
 
   /// chrome へ反映する 1 回ぶんのスナップショット。
   struct Snapshot {
     let workspace: String
+    let home: String?
     let strip: TabStrip
     let selection: Selection
     let location: WorkspaceTab.Location?
@@ -103,6 +116,7 @@ enum TrafficLights: Equatable {
 
   func update(_ s: Snapshot) {
     workspace = s.workspace
+    home = s.home
     strip = s.strip
     selection = s.selection
     location = s.location.map(Self.parts(of:)) ?? []

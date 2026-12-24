@@ -180,9 +180,9 @@ extension WindowController {
     }
   }
 
-  /// DB 未保存の空会話の復元。0 ターン目ドラフトで待つ。
+  /// DB に無い空の会話の結合（休眠タブの復元と、Home の固定のタブ）。0 ターン目ドラフトで待つ。
   @MainActor
-  private func bindEmptyConversation(
+  func bindEmptyConversation(
     body: HarnessTabBody,
     tab: WorkspaceTab?,
     workspace: Workspace?
@@ -323,7 +323,7 @@ extension WindowController {
   ) throws {
     let resolved = url.resolvingSymlinksInPath()
     let dest = group(forKey: effectiveKey, in: workspace, excluding: tab)
-    let hasSibling = workspace.tabs.contains { $0 !== tab && $0.group === tab.group }
+    let hasSibling = store.allTabs(in: workspace).contains { $0 !== tab && $0.group === tab.group }
     try MainActor.assumeIsolated {
       if dest?.editor.heldDocuments.contains(where: { $0.url == resolved }) == true
         || (!hasSibling && tab.group.editor.document(at: resolved) != nil)

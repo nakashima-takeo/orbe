@@ -45,9 +45,9 @@ struct TabRef {
 final class SessionStore {
   private(set) var workspaces: [Workspace]
   private(set) var activeWorkspace: Int
-  /// Home（リポジトリに依らない、消せない workspace）の `Workspace.id`。一覧の側が 1 つだけを指す。
-  /// 指す先が一覧に無ければ Home は無い。それ以外の workspace を「通常の workspace」と呼ぶ。
-  private(set) var homeWorkspaceId: UUID?
+  /// どの workspace が Home かと、その固定のタブ。workspace は自分が Home かを知らず、一覧の側が 1 つだけを指す。
+  /// それ以外の workspace を「通常の workspace」と呼ぶ。
+  private(set) var home: Home?
   var current: Workspace { workspaces[activeWorkspace] }
 
   init(workspaces: [Workspace] = [], activeWorkspace: Int = 0) {
@@ -57,11 +57,13 @@ final class SessionStore {
 
   /// 復元/初期化で組み立て済みの配列一式を差し替える（WindowController.init が wire 後に渡す）。
   /// 隣接不変条件と選択の不変条件の入口——各 workspace のタブを `grouped` で正規化し、選択を `settle` でそろえる。
-  /// 渡した配列をそのまま入れる（Home を足すのは `ensureHome`）。
-  func load(workspaces: [Workspace], activeWorkspace: Int, homeWorkspaceId: UUID? = nil) {
+  /// 渡した配列をそのまま入れる（Home を足すのは `ensureHome`）。`home` の指す先が配列に無ければ Home は無いものとする。
+  func load(workspaces: [Workspace], activeWorkspace: Int, home: Home? = nil) {
     self.workspaces = workspaces
     self.activeWorkspace = activeWorkspace
-    self.homeWorkspaceId = homeWorkspaceId
+    self.home = home.flatMap { home in
+      workspaces.contains { $0.id == home.workspaceId } ? home : nil
+    }
     for ws in workspaces {
       ws.tabs = Self.grouped(ws.tabs)
       settle(ws)
@@ -70,7 +72,7 @@ final class SessionStore {
 
   // MARK: - 選択の不変条件
 
-  /// 選択が不変条件を満たしていなければ、既定の選択（先頭のタブ → 空）へ寄せる。
+  /// 選択が不変条件を満たしていなければ、既定の選択（固定のタブ → 先頭のタブ → 空）へ寄せる。
   private func settle(_ ws: Workspace) {
     if isValid(ws.selection, in: ws) { return }
     ws.selection = restingSelection(of: ws)
@@ -78,58 +80,38 @@ final class SessionStore {
 
   private func isValid(_ selection: Workspace.Selection, in ws: Workspace) -> Bool {
     switch selection {
-    case .tab(let tab): return ws.tabs.contains { $0 === tab }
-    case .empty: return ws.tabs.isEmpty
+    case .tab(let tab): return allTabs(in: ws).contains { $0 === tab }
+    case .empty: return allTabs(in: ws).isEmpty
     }
   }
 
   private func restingSelection(of ws: Workspace) -> Workspace.Selection {
-    ws.tabs.first.map { .tab($0) } ?? .empty
+    allTabs(in: ws).first.map { .tab($0) } ?? .empty
   }
 
   // MARK: - Home
 
   /// 「Home がちょうど 1 つあり、root が `rootPath`」へそろえる（起動時に復元の後で 1 回）。
-  /// 指している workspace があれば root を上書きし、無ければ「Home」を末尾に足して指す。前面の
-  /// workspace は動かさず、タブも作らない。root は毎起動導く値なので、保存されていた root は使わない。
-  func ensureHome(rootPath: String) {
+  /// 指している workspace があれば root を上書きし、無ければ「Home」を末尾に足し、`makeTab` が作る固定のタブを選んだ
+  /// 状態で指す。前面の workspace は動かさない。root は毎起動導く値なので、保存されていた root は使わない。
+  func ensureHome(rootPath: String, makeTab: (Workspace) -> WorkspaceTab) {
     if let i = homeIndex {
       workspaces[i].rootPath = rootPath
       return
     }
     let ws = Workspace(name: "Home", rootPath: rootPath)
     workspaces.append(ws)
-    homeWorkspaceId = ws.id
+    home = Home(workspaceId: ws.id, tab: makeTab(ws))
+    settle(ws)
   }
 
-  /// Home の位置。無ければ nil。
-  var homeIndex: Int? {
-    guard let homeWorkspaceId else { return nil }
-    return workspaces.firstIndex { $0.id == homeWorkspaceId }
+  /// 固定のタブを Home のタブ行の並び（同キー連の右端）へ移し、`tab` を新しい固定のタブにする。選択は参照なので触らない
+  /// ——固定のタブを選んでいれば、移った後のタブを選び続ける。
+  func replaceHomeTab(with tab: WorkspaceTab) {
+    guard let home, let index = homeIndex else { return }
+    _ = insert(home.tab, intoWorkspaceAt: index)
+    self.home = Home(workspaceId: home.workspaceId, tab: tab)
   }
-
-  func isHome(_ index: Int) -> Bool { index == homeIndex }
-
-  /// 起源（パレットで Home の次に固定する workspace）＝配列で最初の通常 workspace。
-  var originWorkspaceIndex: Int? { workspaces.indices.first { !isHome($0) } }
-
-  /// workspace の削除を妨げる理由。
-  enum RemovalBlocker {
-    case home
-    case lastRegularWorkspace
-  }
-
-  /// 指定 workspace を消せない理由。消せるなら nil。workspace index の妥当性は呼び出し側が保証する。
-  /// 通常の workspace を 1 つは残す——Home だけになると、新しく起こすタブが Home の
-  /// root（リポジトリに属さない場所）で起きる。
-  func removalBlocker(_ index: Int) -> RemovalBlocker? {
-    if isHome(index) { return .home }
-    let regularCount = workspaces.count - (homeIndex == nil ? 0 : 1)
-    return regularCount <= 1 ? .lastRegularWorkspace : nil
-  }
-
-  /// ディレクトリ（rootPath）を変えられるか。Home の root は毎起動導く値なので変えない。
-  func canChangeDir(_ index: Int) -> Bool { !isHome(index) }
 
   // MARK: - 純ドメイン読み
 
@@ -145,17 +127,9 @@ final class SessionStore {
     FileManager.default.homeDirectoryForCurrentUser.path
   }
 
-  /// 全 workspace × 全タブ（**休眠 workspace も含む**）。
-  /// 休眠タブは `currentPwd` を持たないが `initialCwd`（復元値）は持つので、cwd の話には必ず含める。
-  func allTabs() -> [TabRef] {
-    workspaces.enumerated().flatMap { wi, ws in
-      ws.tabs.map { TabRef(workspaceIndex: wi, tab: $0) }
-    }
-  }
-
-  /// `tab` を持つ workspace の index。どの workspace にも無ければ nil。
+  /// `tab` を持つ workspace の index（固定のタブは Home）。どの workspace にも無ければ nil。
   func workspaceIndex(of tab: WorkspaceTab) -> Int? {
-    workspaces.firstIndex { ws in ws.tabs.contains { $0 === tab } }
+    workspaces.firstIndex { ws in allTabs(in: ws).contains { $0 === tab } }
   }
 
   /// 今 Orbe に居る端末タブの同一性（全 workspace・live / 休眠を問わない）。
@@ -180,7 +154,7 @@ final class SessionStore {
     -> Bool
   {
     guard workspaces.contains(where: { $0 === workspace }),
-      workspace.tabs.contains(where: { $0 === tab })
+      allTabs(in: workspace).contains(where: { $0 === tab })
     else { return false }
     tab.recordMaterializationStarted()
     return true
@@ -209,7 +183,7 @@ final class SessionStore {
     return true
   }
 
-  /// 次の選択。タブ列を環として 1 つ進める。空なら nil。
+  /// 次の選択。固定のタブを含めたタブ列を環として 1 つ進める。空なら nil。
   func nextSelection() -> Workspace.Selection? { cycledSelection(by: 1) }
 
   /// 前の選択（`nextSelection` の逆回り）。
@@ -217,7 +191,7 @@ final class SessionStore {
 
   private func cycledSelection(by step: Int) -> Workspace.Selection? {
     let ws = current
-    let ring = ws.tabs.map { Workspace.Selection.tab($0) }
+    let ring = allTabs(in: ws).map { Workspace.Selection.tab($0) }
     guard let i = ring.firstIndex(of: ws.selection) else { return nil }
     return ring[(i + step + ring.count) % ring.count]
   }
@@ -285,8 +259,8 @@ final class SessionStore {
   }
 
   /// タブを配列から外して分岐を返す。選択は閉じたタブを選んでいたときだけ動く——右隣（末尾なら左隣）へ、
-  /// ただし 2 枚以上の連の右端だったときは同じ連の左隣へ（フォーカスは連の中に留める）。タブが 0 になれば
-  /// 空（workspace は退避せずその場に残す）。
+  /// ただし 2 枚以上の連の右端だったときは同じ連の左隣へ（フォーカスは連の中に留める）。並びが 0 になれば
+  /// 既定の選択（Home は固定のタブ、ほかは空。workspace は退避せずその場に残す）。
   /// 配列から外す前に同一性の終わりをタブへ告げる（`detach`）。
   func removeTab(_ tab: WorkspaceTab, origin: TabCloseOrigin) -> CloseTabOutcome {
     guard

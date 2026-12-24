@@ -73,7 +73,7 @@ extension WindowController {
 
   /// 初回接続の単一経路。接続前に起動先を同期で解決する。選択中のモデルが使えなければ全体の優先順の先頭から
   /// 利用可能な候補へフォールバックし（ドラフトと直近選択は書き換えない）、アダプタの未導入・設定エラーや全候補不可は
-  /// 接続中を経由せず失敗として確定する。
+  /// 接続中を経由せず失敗として確定する。Home の固定のタブは、接続が始まったら交代する。
   @MainActor
   func startFreshHarnessConnect(
     body: HarnessTabBody,
@@ -109,6 +109,7 @@ extension WindowController {
     startHarnessConnect(
       mode: .fresh(draft: draft, target: target, environment: environment),
       body: body, tab: tab, workspace: workspace, pendingFirstInput: pendingFirstInput)
+    if let tab, body.isConnecting, store.isHomeTab(tab) { advanceHomeTab() }
   }
 
   /// 初回接続中の中断。同じターンで接続中のハブを停止へ移し（直後の再送信と衝突させない）、

@@ -175,6 +175,7 @@ struct HarnessStreamLiveInlineView: View {
   let onShowsInlineChange: (Bool) -> Void
 
   @Environment(\.localization) private var localization
+  @Environment(\.homeExitMotion) private var homeExitMotion
 
   var body: some View {
     let activity = stream.liveActivity
@@ -185,6 +186,7 @@ struct HarnessStreamLiveInlineView: View {
           from: activity, localization: localization)
       {
         row(presentation)
+          .opacity(homeExitMotion.liveRowOpacity)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)

@@ -62,6 +62,16 @@ extension HarnessStreamModel {
     finishRuntimeSync(from: before)
   }
 
+  func handleBodyChange(_ change: HarnessTabBody.Change) {
+    switch change {
+    case .bodyChanged(let recoveredUnsentFirstInput):
+      reloadAll(recoveredUnsentFirstInput: recoveredUnsentFirstInput)
+      if isDraft { finishLeavingHome() }
+    case .hubEvent(let event):
+      handleHubEvent(event)
+    }
+  }
+
   func handleHubEvent(_ event: HarnessHubEvent) {
     switch event {
     case .entriesAppended(let sessionId, _):

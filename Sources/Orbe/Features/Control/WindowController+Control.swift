@@ -15,12 +15,13 @@ extension WindowController: ControlTarget {
   }
 
   /// タブを列挙する（list_tabs）。workspaceId 指定でその workspace のタブだけ（未知 id は -32004）。`active` は「その
-  /// workspace で選択中のタブ」——背景 workspace でも 1 枚 true で、前面かは `list_workspaces` の `active` で分かる。
+  /// workspace で選択中のタブ」——背景 workspace でも 1 枚 true で、前面かは `list_workspaces` の `active` で分かる。Home の
+  /// 固定のタブは並べないので、それを選んでいる間の Home には true のタブが無い。
   func controlListTabs(workspaceId: UUID?) -> Result<[[String: Any]], ControlError> {
     if let workspaceId, !workspaces.contains(where: { $0.id == workspaceId }) {
       return .failure(ControlError(code: -32004, message: "workspace not found"))
     }
-    let refs = store.allTabs().filter { ref in
+    let refs = store.listedTabs().filter { ref in
       workspaceId.map { workspaces[ref.workspaceIndex].id == $0 } ?? true
     }
     return .success(
@@ -60,7 +61,7 @@ extension WindowController: ControlTarget {
     agents.map(\.controlDict)
   }
 
-  /// タブを id で解決する（全 workspace の tabs を走査）。
+  /// タブを id で解決する（全 workspace のタブ行に並ぶタブを走査）。
   func controlResolveTab(_ id: Int) -> WorkspaceTab? {
     for ws in workspaces {
       for tab in ws.tabs where tab.id == id { return tab }

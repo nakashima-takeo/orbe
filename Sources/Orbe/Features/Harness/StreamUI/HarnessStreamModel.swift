@@ -20,6 +20,9 @@ final class HarnessStreamModel {
   @ObservationIgnored var fallbackPolicy = HarnessFallbackPolicyReader()
   let turnSpine = HarnessTurnSpineModel()
 
+  /// Home の画面の状態。Home の固定のタブと、そこから会話の画面へ移る間だけ持つ。
+  var home: HomeScreenModel?
+
   @ObservationIgnored private weak var body: HarnessTabBody?
   @ObservationIgnored var previewSource: PreviewSource?
   /// カード直結ポップオーバーのアンカー記録（観測対象外）。
@@ -177,15 +180,6 @@ final class HarnessStreamModel {
     bindFocusCoordinator()
     stash.load(preview.stashItems)
     reloadAll()
-  }
-
-  func handleBodyChange(_ change: HarnessTabBody.Change) {
-    switch change {
-    case .bodyChanged(let recoveredUnsentFirstInput):
-      reloadAll(recoveredUnsentFirstInput: recoveredUnsentFirstInput)
-    case .hubEvent(let event):
-      handleHubEvent(event)
-    }
   }
 
   /// `⌘⌘` Attention ジャンプ受信。対象セッションへ切替し、確認ドックの選択・優先焦点・トークンを同期更新する。

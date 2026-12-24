@@ -242,7 +242,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
       wc.controlCloseTab(tabId: remainTabId), code: -32000, message: "application is terminating")
     assertControlError(wc.controlCloseTab(tabId: 999_999), code: -32004)
     assertControlError(wc.controlRemoveWorkspace(workspaceId: UUID()), code: -32004)
-    let homeWs = try XCTUnwrap(wc.workspaces.first { $0.id == wc.store.homeWorkspaceId })
+    let homeWs = try XCTUnwrap(wc.workspaces.first { $0.id == wc.store.home?.workspaceId })
     assertControlError(
       wc.controlRemoveWorkspace(workspaceId: homeWs.id), code: -32000,
       message: "application is terminating")

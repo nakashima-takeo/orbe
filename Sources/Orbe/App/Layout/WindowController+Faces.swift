@@ -36,10 +36,11 @@ extension WindowController {
     }
   }
 
-  /// chrome の現在地。タブ面で見せているタブは cwd、エディターで見せているタブ（透かしを含む）はその連が導く値。
+  /// chrome の現在地。タブ面で見せているタブは cwd（場所に依らない Home の画面では無し）、エディターで見せているタブ
+  /// （透かしを含む）はその連が導く値。
   var chromeLocation: WorkspaceTab.Location? {
     switch presentation {
-    case .tab(let tab): .cwd(tab.cwd)
+    case .tab(let tab): store.isHomeTab(tab) ? nil : .cwd(tab.cwd)
     case .editor(let tab), .peek(let tab): tab.group.editorLocation
     case .empty: nil
     }

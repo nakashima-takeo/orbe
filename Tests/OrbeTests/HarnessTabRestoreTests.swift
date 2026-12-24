@@ -175,7 +175,8 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     let ws1 = try XCTUnwrap(wc.workspaces.first { $0.name == "ws1" })
     XCTAssertEqual(ws1.tabs.compactMap { $0.harnessBody?.conversationId }, [dup1, unique])
     XCTAssertEqual(ws1.selectedTab?.harnessBody?.conversationId, unique, "前方が消えたぶん左詰めされる")
-    XCTAssertFalse(ws1.groups.contains { $0.key == dirDropped }, "除去タブ専用の group 状態は作らない")
+    XCTAssertFalse(
+      wc.store.groups(in: ws1).contains { $0.key == dirDropped }, "除去タブ専用の group 状態は作らない")
 
     let ws2 = try XCTUnwrap(wc.workspaces.first { $0.name == "ws2" })
     XCTAssertEqual(ws2.tabs.compactMap { $0.harnessBody?.conversationId }, [dup2])

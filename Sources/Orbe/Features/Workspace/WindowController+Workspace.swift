@@ -5,7 +5,9 @@ import AppKit
 extension WindowController {
   /// Home がちょうど 1 つあり、root が専用フォルダを指す状態へそろえ、保存を予約する。
   func ensureHome() {
-    store.ensureHome(rootPath: HomeFolder.url.path)
+    store.ensureHome(rootPath: HomeFolder.url.path) { ws in
+      makeHomeTab(in: ws, group: group(for: HomeFolder.url.path, in: ws))
+    }
     scheduleSave()
   }
 
@@ -72,7 +74,7 @@ extension WindowController {
             let currentIndex = self.workspaces.firstIndex(where: { $0 === workspace }),
             self.store.removalBlocker(currentIndex) == nil
           else { return nil }
-          let unsaved = workspace.groups.flatMap { $0.unsavedDocuments() }
+          let unsaved = self.store.groups(in: workspace).flatMap { $0.unsavedDocuments() }
           return GestureCloseState(
             unsaved: unsaved, unsavedStashCount: self.unsavedStashCount(in: workspace.tabs),
             busyHarnessCount: self.activeOrWaitingHarnessCount(in: workspace))

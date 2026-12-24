@@ -11,23 +11,26 @@ struct WorkspacesFile: Codable, Equatable {
   /// 終了時のウィンドウサイズ（幅・高さ）。位置は記憶しない。
   /// optional——一度もリサイズしていない起動では書かれない。無ければ既定 800×500。
   var windowSize: WindowSize?
-  /// Home の `Workspace.id`（`SessionStore.homeWorkspaceId`）。無いか読めなければ nil——
-  /// 後から足したフィールドの異常でファイル全体を落とさない。
+  /// Home の `Workspace.id`（`SessionStore.Home`）。無いか読めなければ nil——
+  /// 後から足したフィールドの異常でファイル全体の読み込みを失敗させない。
   var homeWorkspaceId: UUID?
+  /// Home の選択が固定のタブだったか。選んでいたときだけ書き、無いか読めなければ選んでいなかったものとする。
+  var homeSelected: Bool?
 
   enum CodingKeys: String, CodingKey {
-    case version, activeWorkspace, workspaces, windowSize, homeWorkspaceId
+    case version, activeWorkspace, workspaces, windowSize, homeWorkspaceId, homeSelected
   }
 
   init(
     version: Int, activeWorkspace: Int, workspaces: [WorkspaceState],
-    windowSize: WindowSize? = nil, homeWorkspaceId: UUID? = nil
+    windowSize: WindowSize? = nil, homeWorkspaceId: UUID? = nil, homeSelected: Bool? = nil
   ) {
     self.version = version
     self.activeWorkspace = activeWorkspace
     self.workspaces = workspaces
     self.windowSize = windowSize
     self.homeWorkspaceId = homeWorkspaceId
+    self.homeSelected = homeSelected
   }
 
   init(from decoder: Decoder) throws {
@@ -37,6 +40,7 @@ struct WorkspacesFile: Codable, Equatable {
     workspaces = try c.decode([WorkspaceState].self, forKey: .workspaces)
     windowSize = try c.decodeIfPresent(WindowSize.self, forKey: .windowSize)
     homeWorkspaceId = try? c.decodeIfPresent(UUID.self, forKey: .homeWorkspaceId)
+    homeSelected = try? c.decodeIfPresent(Bool.self, forKey: .homeSelected)
   }
 }
 
@@ -49,7 +53,7 @@ struct WindowSize: Codable, Equatable {
 struct WorkspaceState: Codable, Equatable {
   var name: String
   var rootPath: String
-  /// 選んでいるタブの位置。空なら 0。
+  /// 選んでいるタブの位置。空か、Home の固定のタブなら 0。
   var activeTab: Int
   var tabs: [TabState]
   /// 連ごとのエディターの状態（根の正規形パスで連を指す）。書くのは状態を持つ連だけ。
