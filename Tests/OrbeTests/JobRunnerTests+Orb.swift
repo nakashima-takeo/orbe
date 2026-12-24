@@ -117,7 +117,7 @@ extension JobRunnerTests {
       waits(rest), [[runs[2], "previousRun"], [runs[1], "a:port"], [runs[0], "-"]])
 
     let shown = orb(["show", runs[1]]).stdout
-    XCTAssertTrue(shown.contains("\nwaits: a:port\n"), shown)
+    XCTAssertTrue(shown.contains("\nwaits: a:port\nwaitingRuns: 2\n"), shown)
   }
 
   /// 制御文字は、応答の中で 6 倍の長さになる。1 度に返せない分は、古い記録から省く。

@@ -47,7 +47,7 @@ func jobShow(_ args: [String]) -> Never {
   let params = ["runId": runArgument(args, "show")]
   respond(callJobOrExit("job_run_get", params)) { result in
     guard let run = result["run"] else { return }
-    printRunFields(run)
+    printRunFields(run, waitingRuns: result["waitingRuns"]?.integer)
     if let error = run["error"]?.text { print("error: \(tsvCell(error))") }
     guard let steps = run["steps"]?.elements else { return }
     print("steps:")
@@ -63,7 +63,8 @@ func jobShow(_ args: [String]) -> Never {
   }
 }
 
-private func printRunFields(_ run: JSONValue) {
+/// `waitingRuns` は、同じジョブの、まだ始まっていない実行の数。
+private func printRunFields(_ run: JSONValue, waitingRuns: Int?) {
   let caller = run["caller"].map { "\($0["runId"]?.text ?? "") \($0["stepId"]?.text ?? "")" }
   let waits = (run["waits"]?.elements ?? []).map(waitText)
   let fields: [(String, String?)] = [
@@ -72,6 +73,7 @@ private func printRunFields(_ run: JSONValue) {
     ("reason", run["reason"]?.text),
     ("cancelRequested", run["cancelRequested"]?.flag == true ? "true" : nil),
     ("waits", waits.isEmpty ? nil : waits.joined(separator: ",")),
+    ("waitingRuns", waitingRuns.map(String.init)),
     ("triggerKind", run["triggerKind"]?.text), ("trigger", run["triggerId"]?.text),
     ("caller", caller), ("acceptedAt", run["acceptedAt"]?.text),
     ("startedAt", run["startedAt"]?.text), ("endedAt", run["endedAt"]?.text),
