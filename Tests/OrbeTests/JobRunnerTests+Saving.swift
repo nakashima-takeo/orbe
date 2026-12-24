@@ -73,6 +73,22 @@ extension JobRunnerTests {
     XCTAssertFalse(exists("ran"))
   }
 
+  /// 消してから中断すると、間で強制終了したときに、消したジョブの待っていた実行が、次の起動で動く。
+  func testARunIsCancelledBeforeItsJobIsDeleted() throws {
+    openRunner()
+    try register(
+      "job", steps: [Self.shell("a", "true"), Self.shell("b", "true", ["dependsOn": ["a"]])])
+    let id = try start("job")
+    try runner.hold(StepAddress(run: id, step: "b"))
+    pumpMain(until: { (try? stored(id).status) == .held }, "前提: 保留で待っている")
+    try execute(
+      "CREATE TRIGGER full BEFORE DELETE ON jobs BEGIN SELECT RAISE(ABORT, 'full'); END")
+
+    XCTAssertThrowsError(try runner.delete(JobKey(workspace: Self.workspace, id: "job")))
+
+    XCTAssertEqual(try stored(id).status, .cancelled)
+  }
+
   /// 記録できないまま動かすと、次の起動で DB が退避され、残ったプロセスを見つけられない。
   func testEveryRunIsStoppedWhenTheDatabaseBreaks() throws {
     openRunner()
