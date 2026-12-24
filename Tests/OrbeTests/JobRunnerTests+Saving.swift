@@ -90,8 +90,9 @@ extension JobRunnerTests {
     XCTAssertEqual(runner.runs[waiting]?.status, .queued)
   }
 
-  /// 番号の記録が無いコマンドが動くと、Orbe が強制終了した後に、残ったプロセスを見つけられない。
-  func testACommandWhoseProcessCannotBeRecordedNeverRuns() throws {
+  /// 番号の記録が無いコマンドか AI が動くと、Orbe が強制終了した後に、残ったプロセスを見つけられない。
+  func testAStepWhoseProcessCannotBeRecordedNeverRuns() throws {
+    try HarnessEngineTestSupport.stageBundledOrbeMcp()
     openRunner()
     try execute(
       """
@@ -99,12 +100,13 @@ extension JobRunnerTests {
       BEGIN SELECT RAISE(ABORT, 'full'); END
       """)
     try register(
-      "job", steps: [Self.shell("a", "touch '\(path("ran"))'", ["retry": ["count": 3]])])
+      "command", steps: [Self.shell("a", "touch '\(path("ran"))'", ["retry": ["count": 3]])])
+    try register("agent", steps: [Self.agent("a", "!say x")])
 
-    let run = try ended(start("job"))
-
-    XCTAssertEqual(run.status, .failed)
-    XCTAssertFalse(exists("ran"))
+    for (job, trace) in [("command", "ran"), ("agent", "agent-env.json")] {
+      XCTAssertEqual(try ended(start(job)).status, .failed, job)
+      XCTAssertFalse(exists(trace), job)
+    }
   }
 
   /// 消してから中断すると、間で強制終了したときに、消したジョブの待っていた実行が、次の起動で動く。

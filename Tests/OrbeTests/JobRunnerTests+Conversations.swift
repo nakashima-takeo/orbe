@@ -49,6 +49,9 @@ extension JobRunnerTests {
     let id = try start("job", ["name": .string("main")])
     let hub = try conversation()
     let process = try XCTUnwrap(hub.rootSession.connection).process.pid
+    XCTAssertEqual(
+      try runner.store.openAttempts().flatMap(\.processGroups).map(\.number), [process],
+      "強制終了した後の起動で、残ったプロセスを止められない")
     let run = try ended(id)
 
     XCTAssertEqual(run.status, .succeeded)
@@ -82,6 +85,29 @@ extension JobRunnerTests {
     XCTAssertEqual(environment["PATH"], .string("\(bundled):\(path)"))
   }
 
+  /// ロールの優先順とスキルの本文を使う。指示文の先頭の `/` は、スキルの呼び出しにならない。
+  func testAnAgentUsesTheRoleAndSkillNamedByItsStep() throws {
+    try Support.stageBundledOrbeMcp()
+    try ExtensionCatalogFixture.roles(
+      in: HomeFolder.url, #"{"reviewer": {"description": "x", "instructions": "x"}}"#)
+    try ExtensionCatalogFixture.skill(in: HomeFolder.url, "check", body: "スキルの本文")
+    openRunner()
+    try harness.configStore.setRoleFallbackPriority(
+      [Support.fake(.codex)], for: "reviewer", scope: .global)
+    try registerUnchecked(
+      "named", steps: [Self.agent("a", "!echo", ["role": "reviewer", "skill": "check"])])
+    try register("plain", steps: [Self.agent("a", "/check\n!echo")])
+
+    let named = try XCTUnwrap(ended(start("named")).result("a"))
+    let session = try harness.conversationStore.loadConversation(
+      id: XCTUnwrap(named.conversation).uuidString
+    ).sessions[0]
+    XCTAssertEqual(session.role, "reviewer")
+    XCTAssertEqual(session.kind, .codex)
+    XCTAssertTrue(named.output?.contains("スキルの本文") == true, named.output ?? "")
+    XCTAssertEqual(try ended(start("plain")).result("a")?.output, "/check\n!echo")
+  }
+
   /// 始められない・途中で異常終了した・ターンが失敗した AI のステップは、理由を残して失敗する。
   func testAnAgentStepThatCannotFinishFailsWithTheReason() throws {
     try Support.stageBundledOrbeMcp()
@@ -97,6 +123,7 @@ extension JobRunnerTests {
     openRunner()
     let cases: [(JobFields, String)] = [
       (Self.agent("a", "!say x", ["role": "none"]), "role: "),
+      (Self.agent("a", "!say x", ["skill": "none"]), "skill: "),
       (Self.agent("a", "!say x", ["cli": "claude", "model": "none"]), "\"none\" is not a model"),
       (Self.agent("a", "{{params.blank}}"), "prompt: "),
       (Self.agent("a", "!say 途中\n!stop refusal"), "refusal"),
@@ -197,6 +224,29 @@ extension JobRunnerTests {
   }
 
   // MARK: - 停止
+
+  /// 会話が起動したフックの処理は、次のステップと重ならない。
+  func testTheNextStepWaitsForTheHooksOfTheConversation() throws {
+    try Support.stageBundledOrbeMcp()
+    let gate = try CommandGate()
+    try ExtensionCatalogFixture.executable(
+      at: HomeFolder.url.appendingPathComponent("bin/hook"),
+      "\(record("$$", in: "hook")); \(gate.wait)")
+    try ExtensionCatalogFixture.hooks(
+      in: HomeFolder.url, #"{"hooks": {"SessionEnd": [{"command": "bin/hook"}]}}"#)
+    openRunner()
+    try register(
+      "job", steps: [Self.agent("a", "!say x"), Self.shell("b", "true", ["dependsOn": ["a"]])])
+    let id = try start("job")
+    awaitFile("hook")
+    pumpMain(until: { !harness.hubRegistry.hasAnyLiveEntries }, "前提: 会話が止まっている")
+
+    XCTAssertTrue(
+      holds(for: 0.3) { runner.runs[id]?.steps["a"]?.status == .running }, "フックの途中で終わっている")
+
+    try gate.open()
+    XCTAssertEqual(try ended(id).status, .succeeded)
+  }
 
   /// 会話を開く前・開いている途中・動いている間のどこで中断しても、会話が止まってから中断になる。
   func testCancellingAndQuittingStopTheConversation() throws {

@@ -30,9 +30,14 @@ extension JobRunnerTests {
         workspaceFolder: { [unowned self] in folders[$0] }, harness: JobConversations(harness)))
   }
 
-  /// どの CLI も、偽の CLI になる。受け取った環境変数を `agent-env.json` に残す。
   static func fakeHarness() -> HarnessRuntime {
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    useFakeCLIs(in: runtime)
+    return runtime
+  }
+
+  /// どの CLI も、偽の CLI にする。受け取った環境変数を `agent-env.json` に残す。
+  static func useFakeCLIs(in runtime: HarnessRuntime) {
     var layer = SettingsLayer()
     for kind in HarnessAgentKind.allCases {
       layer[SettingKeys.harnessAdapterCommand(for: kind)] =
@@ -41,7 +46,6 @@ extension JobRunnerTests {
     }
     let settings = EffectiveSettings(layer)
     runtime.effectiveSettingsForWorkspace = { _ in settings }
-    return runtime
   }
 
   /// 登録する。登録済みなら、書き換える。
