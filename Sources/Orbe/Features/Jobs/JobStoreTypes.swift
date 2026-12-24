@@ -54,7 +54,9 @@ struct StoredRun: Equatable {
   let job: JobKey
   let status: JobRunStatus
   let reason: String?
+  /// 最初に受け付けた日時。やり直しても変わらない。
   let acceptedAt: Date
+  /// 最初に始まった日時。やり直しても変わらない。
   let startedAt: Date?
   let endedAt: Date?
   let run: Result<JobRun, UnreadableContent>

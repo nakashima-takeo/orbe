@@ -36,7 +36,7 @@ public struct ActiveJobRuns: Equatable, Sendable {
   }
 
   /// 自動で起動した実行を受け付ける。渡せる実行は、`submit` と同じ。`submit` が受け付けないときは、見送った実行として終わらせる。
-  /// `waitsForPreviousRun` なら、多重起動の指定によらず、見送りも中断もせずに、前の実行が終わるのを待つ。
+  /// `waitsForPreviousRun` なら、多重起動の指定によらず、見送りも中断もせずに順番を待つ。`parallel` なら、`limit` までは同時に動く。
   public mutating func submitAutomatically(_ run: JobRun, waitsForPreviousRun: Bool) {
     if waitsForPreviousRun {
       requireNew(run)
