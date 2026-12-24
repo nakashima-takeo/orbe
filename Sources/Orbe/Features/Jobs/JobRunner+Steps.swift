@@ -86,7 +86,6 @@ extension JobRunner {
     case let error as ExpressionValueError: error.reason
     case let error as JobDefinitionError: error.message
     case let error as JobOperationError: error.reason
-    case let error as JobConversations.Unavailable: error.reason
     case let error as JobWorktrees.Failure: error.text
     case let error as HarnessAdapterError: error.localizedMessage(.en)
     default: HarnessSession.describeError(error)
