@@ -67,6 +67,7 @@ func jobShow(_ args: [String]) -> Never {
 private func printRunFields(_ run: JSONValue, waitingRuns: Int?) {
   let caller = run["caller"].map { "\($0["runId"]?.text ?? "") \($0["stepId"]?.text ?? "")" }
   let waits = (run["waits"]?.elements ?? []).map(waitText)
+  let worktree = run["worktree"]
   let fields: [(String, String?)] = [
     ("run", run["runId"]?.text), ("workspace", run["workspaceId"]?.text),
     ("job", run["jobId"]?.text), ("status", run["status"]?.text),
@@ -78,7 +79,9 @@ private func printRunFields(_ run: JSONValue, waitingRuns: Int?) {
     ("caller", caller), ("acceptedAt", run["acceptedAt"]?.text),
     ("startedAt", run["startedAt"]?.text), ("endedAt", run["endedAt"]?.text),
     ("carriedOver", run["carriedOver"]?.flag == true ? "true" : nil),
-    ("directory", run["directory"]?.text), ("artifacts", run["artifacts"]?.text),
+    ("directory", run["directory"]?.text), ("worktree", worktree?["path"]?.text),
+    ("worktreeBranch", worktree?["branch"]?.text), ("worktreeState", worktree?["state"]?.text),
+    ("worktreeNote", worktree?["note"]?.text), ("artifacts", run["artifacts"]?.text),
     ("params", run["params"]?.compactText), ("payload", run["payload"]?.compactText),
   ]
   for case (let name, let value?) in fields { print("\(name): \(tsvCell(value))") }

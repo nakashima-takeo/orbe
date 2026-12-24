@@ -123,6 +123,22 @@ extension JobRunnerTests {
     XCTAssertTrue(shown.contains("\nwaits: a:port\nwaitingRuns: 2\n"), shown)
   }
 
+  /// 残した作業場の場所と、残した理由が分かる。後から消されていれば、それも分かる。
+  func testShowTellsWhereAndWhyTheWorktreeIsKept() throws {
+    _ = try openRepository()
+    serveOrb()
+    try register("job", Self.location(), steps: [Self.shell("a", "false")])
+    let run = try start("job")
+    let worktree = try settledWorktree(of: run)
+    let place = "\nworktree: \(worktree.path)\nworktreeBranch: \(worktree.branch)\n"
+    for state in ["kept", "missing"] {
+      let shown = orb(["show", run.uuidString]).stdout
+      XCTAssertTrue(
+        shown.contains("\(place)worktreeState: \(state)\nworktreeNote: the run failed\n"), shown)
+      if state == "kept" { try FileManager.default.removeItem(atPath: worktree.path) }
+    }
+  }
+
   /// 長く待つ間に、Orbe が終了することがある。
   func testAWaitCutOffByTheEndOfOrbeSaysSo() throws {
     openRunner()
