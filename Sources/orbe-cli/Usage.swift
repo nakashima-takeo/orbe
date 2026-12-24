@@ -11,7 +11,7 @@ func usageBlock(_ lines: [String]) -> String {
 /// ここの 1 語と、`main.swift` のルーティング 1 行の 3 箇所。
 private let allUsageLines = [
   configUsageLines, wsUsageLines, tabUsageLines, agentUsageLines, sessionUsageLines,
-  waitUsageLines, harnessUsageLines,
+  waitUsageLines, harnessUsageLines, jobUsageLines,
 ].flatMap(\.self)
 
 let topUsage = """
