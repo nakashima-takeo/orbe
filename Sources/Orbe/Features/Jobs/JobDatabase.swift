@@ -150,9 +150,7 @@ extension JobDatabase {
       return StoredJob(
         key: JobKey(workspace: try row.requiredUUID(at: 0), id: try row.requiredText(at: 1)),
         version: row.int(at: 2), isEnabled: row.int(at: 3) == 1, json: json,
-        definition: Result { () throws(JobDefinitionError) in
-          try JobDefinition(json: Data(json.utf8))
-        }.mapError(UnreadableContent.init))
+        definition: JobDefinition.read(json))
     }
   }
 
@@ -294,6 +292,14 @@ extension JobTrigger {
     case .event(.customEvent, _): .customEvent
     case .event(.jobCompleted, _): .jobCompleted
     }
+  }
+}
+
+extension JobDefinition {
+  /// 保存した定義を読む。
+  static func read(_ json: String) -> Result<JobDefinition, UnreadableContent> {
+    Result { () throws(JobDefinitionError) in try JobDefinition(json: Data(json.utf8)) }
+      .mapError(UnreadableContent.init)
   }
 }
 

@@ -22,11 +22,9 @@ struct RunRow {
   let directory: String?
   let isCarriedOver: Bool
 
-  func run(steps: [StepRow], artifacts: String) throws(UnreadableContent) -> JobRun {
-    let definition: JobDefinition
-    do { definition = try JobDefinition(json: Data(self.definition.utf8)) } catch {
-      throw UnreadableContent(error)
-    }
+  func run(
+    definition: JobDefinition, steps: [StepRow], artifacts: String
+  ) throws(UnreadableContent) -> JobRun {
     guard let kind = TriggerKind(rawValue: triggerKind),
       let stage = JobRun.Stage(name: stage, waitingSince: waitingSince)
     else { throw UnreadableContent(reason: "unknown trigger kind or stage") }
