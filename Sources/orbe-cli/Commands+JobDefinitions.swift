@@ -93,11 +93,11 @@ private func jobGet(_ args: [String]) -> Never {
 
 private func triggerText(_ trigger: JSONValue) -> String {
   var parts = [trigger["state"]?.text ?? ""]
-  if let reason = trigger["reason"]?.text { parts.append(reason) }
+  if let reason = trigger["reason"]?.text { parts.append(tsvCell(reason)) }
   if let startsAt = trigger["startsAt"]?.text { parts.append("starts the job at \(startsAt)") }
   if let check = trigger["lastCheck"], let at = check["at"]?.text {
     let result = check["succeeded"]?.flag == true ? "succeeded" : "failed"
-    let reason = check["reason"]?.text.map { " (\($0))" } ?? ""
+    let reason = check["reason"]?.text.map { " (\(tsvCell($0)))" } ?? ""
     parts.append("last check \(result) at \(at)\(reason)")
   }
   return "trigger \(trigger["triggerId"]?.text ?? ""): \(parts.joined(separator: "; "))"
