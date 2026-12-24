@@ -117,7 +117,7 @@ const OrbeRebuild = (() => {
       if (DROPPED.has(open.localName)) open.replaceWith(...open.childNodes);
     }
     end?.remove();
-    // `picture` は、画像を出さないとき、中身ごと枠に替わる。中に残すのは画像 1 枚——最初の `img` と、その前の `source`——だけにし、
+    // `picture` は、画像を出さないとき、中身ごと枠に替わる。中には画像 1 枚——最初の `img` と、その前の `source`——だけを残し、
     // ほかは書かれた順のまま前後へ出す。
     for (const picture of content.querySelectorAll("picture")) {
       const children = [...picture.childNodes];
@@ -323,5 +323,5 @@ const OrbeRebuild = (() => {
     return result;
   }
 
-  return { INLINE, blocks, alternative };
+  return { INLINE, workshop, blocks, imageURL, alternative };
 })();

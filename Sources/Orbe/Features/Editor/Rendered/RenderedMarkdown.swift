@@ -108,7 +108,7 @@ final class RenderedMarkdown: RenderedDocument {
   }
 
   /// 文書を開いたときの本文について面に渡す値——今の本文 `text` と同じなら true、違えば開いたときの本文の HTML。開いたものとして
-  /// 数える前と、行き先を読み取った後は null。
+  /// 数える前と、画像を読み取った後は null。
   private func openedContent(beside text: TextRope) async -> Any {
     guard let opened = remoteImages.openedText else { return NSNull() }
     let html = await Task.detached(priority: .userInitiated) { () -> String? in
@@ -119,24 +119,18 @@ final class RenderedMarkdown: RenderedDocument {
     return html ?? true
   }
 
-  /// 外部の画像について面に渡す値——取得してよい行き先と、枠の文言。
-  private var permission: [String: Any] {
-    [
-      "allowed": Array(remoteImages.allowed),
-      "action": L10n.string(.editorRenderedLoadRemoteImage, language()),
-    ]
-  }
-
   private func arguments(_ content: Content, opened: Any) -> [String: Any] {
     let place = stack.place
     let point = content.html.lines.point(at: place.position.offset)
     let heading = heading.take().map { $0 as Any } ?? NSNull()
-    return permission.merging([
+    return [
       "version": content.version, "html": content.html.html, "opened": opened,
+      "allowed": remoteImages.allowed,
+      "action": L10n.string(.editorRenderedLoadRemoteImage, language()),
       "lines": content.html.lines.starts, "colors": content.colors,
       "place": ["line": point.line, "column": point.column, "shift": place.shift],
       "heading": heading, "text": needle, "maximum": TextSearch.limit,
-    ]) { $1 }
+    ]
   }
 
   // MARK: - 描く側からの知らせ
@@ -150,8 +144,8 @@ final class RenderedMarkdown: RenderedDocument {
         (message["destination"] as? String).map(Self.preview), at: point)
     case "selection": selection = message["text"] as? String ?? ""
     case "found": didFind(message)
-    case "opened": (message["destinations"] as? [String]).map(remoteImages.didReadOpenedText)
-    case "image": (message["destinations"] as? [String]).map(load)
+    case "opened": (message["images"] as? [String: Int]).map(remoteImages.didReadOpenedText)
+    case "image": (message["images"] as? [String: Int]).map(load)
     default: break
     }
   }
@@ -182,9 +176,9 @@ final class RenderedMarkdown: RenderedDocument {
   }
 
   /// 押された外部の画像。
-  private func load(_ destinations: [String]) {
-    remoteImages.allow(destinations)
-    view.call("OrbeView.allow", permission, for: self)
+  private func load(_ images: [String: Int]) {
+    remoteImages.allow(images)
+    view.call("OrbeView.allow", ["allowed": remoteImages.allowed], for: self)
   }
 
   /// 押されたリンク。相対の行き先はファイルの URL に直す。Markdown の文書への、行の指定でない `#` より後ろは見出しとして分ける

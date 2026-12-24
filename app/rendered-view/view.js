@@ -19,10 +19,13 @@ const OrbeView = (() => {
   const LOCAL_IMAGE = /^(orbe-rendered:\/\/rendered\/image\/\d+)(?:\/\d+)?\?(.*)$/;
 
   // `root` の中の手元の画像の URL に、読み直した回数を入れる（同じ URL のままだと、WebKit は前の画像を使う）。替えたものがあれば true。
+  // 明暗の一方が外部の画像で、今そちらを出しているものは替えない——替えると、WebKit が外部の画像を要求し直すことがある。
   function renew(root) {
     if (root.nodeType !== Node.ELEMENT_NODE) return false;
     let isRenewed = false;
     for (const element of [root, ...root.querySelectorAll("img, source")]) {
+      const image = element.closest("picture")?.querySelector("img") ?? element;
+      if (image.currentSrc?.startsWith("https:")) continue;
       const name = element.localName === "source" ? "srcset" : "src";
       const old = element.getAttribute(name) ?? "";
       const [, base, reference] = LOCAL_IMAGE.exec(old) ?? [];
@@ -36,12 +39,21 @@ const OrbeView = (() => {
   }
 
   // 見えている要素 `old` を `next` に替える。
-  function swap(old, next) {
-    for (const block of shown.blocks) {
-      block.nodes = block.nodes.map((node) => (node === old ? next : node));
+  function exchange(old, next) {
+    if (old.parentNode === main) {
+      for (const block of shown.blocks) {
+        block.nodes = block.nodes.map((node) => (node === old ? next : node));
+      }
     }
     old.replaceWith(next);
-    textDidChange();
+  }
+
+  // 読めなかった画像 `image` の代わりに置く、代替テキスト。
+  function alternative(image) {
+    const { alt, dataset } = image.localName === "img" ? image : image.querySelector("img");
+    const made = OrbeRebuild.alternative(alt, dataset.label);
+    failed.set(made, image);
+    return made;
   }
 
   // 先頭と末尾で中身が同じブロックを残し、間だけを差し替える。残したブロックには、新しい行番号だけをコピーする。
@@ -145,23 +157,24 @@ const OrbeView = (() => {
     await painted();
   }
 
-  // 中身を入れ、位置と検索の強調を合わせる。`opened` は、文書を開いたときの本文の HTML（今の本文と同じなら true、開いたものとして
-  // 数える前と、行き先を読み取った後は null）。その本文に書かれた外部の画像の行き先を、取得してよい行き先に足し、Swift に知らせる。
+  // 中身を入れ、位置と検索の強調を合わせる。`allowed` は、取得してよい外部の画像（→ remote.js）。`opened` は、文書を開いたときの
+  // 本文の HTML（今の本文と同じなら true、開いたものとして数える前と、画像を読み取った後は null）。その本文に書かれた外部の画像も
+  // 取得してよいものとし、Swift に知らせる。
   async function show({
     number, version, html, opened, allowed, action, lines, colors, place, heading, text, maximum,
   }) {
     const isFresh = begin(number, version);
     shown.lines = lines;
     const next = OrbeRebuild.blocks(html, number);
-    const permitted = new Set(allowed);
+    OrbeRemote.request(allowed);
     if (opened !== null) {
-      const blocks = opened === true ? next : OrbeRebuild.blocks(opened, number);
-      const destinations = blocks.flatMap(({ nodes }) => nodes.flatMap(OrbeRemote.destinations));
-      destinations.forEach((destination) => permitted.add(destination));
-      send("opened", { destinations });
+      const images = OrbeRemote.count(opened === true ? next : OrbeRebuild.blocks(opened, number));
+      OrbeRemote.request(images);
+      send("opened", { images });
     }
-    OrbeRemote.apply([...shown.blocks, ...next], permitted, action);
+    OrbeRemote.hold(next, action);
     replace(next);
+    OrbeRemote.fill();
     paint(colors);
     if (heading === null || !goTo(heading)) OrbePosition.place(place, isFresh);
     OrbeFind.refresh(text, maximum);
@@ -173,6 +186,7 @@ const OrbeView = (() => {
     window.stop();
     getSelection().removeAllRanges();
     OrbeFind.clear();
+    OrbeRemote.clear();
     main.replaceChildren();
     main.className = "";
     shown.number = 0;
@@ -189,15 +203,18 @@ const OrbeView = (() => {
     }
     for (const alternative of main.querySelectorAll(".alternative")) {
       const image = failed.get(alternative);
-      if (image && renew(image)) swap(alternative, image);
+      if (!image || !renew(image)) continue;
+      exchange(alternative, image);
+      textDidChange();
     }
     renew(main);
   }
 
-  // 取得してよい行き先が増えた。枠を画像に戻し、枠の行き先のプレビューを消す。
-  function allow({ number, allowed, action }) {
+  // 取得してよい外部の画像が増えた。枠を画像に替え、枠の行き先のプレビューを消す。
+  function allow({ number, allowed }) {
     if (number !== shown.number) return;
-    OrbeRemote.apply(shown.blocks, new Set(allowed), action);
+    OrbeRemote.request(allowed);
+    OrbeRemote.fill();
     textDidChange();
     isHovering = false;
     send("hover", { destination: null });
@@ -266,7 +283,7 @@ const OrbeView = (() => {
     event.preventDefault();
     if (!getSelection().isCollapsed) return;
     if (found.matches(".held")) {
-      send("image", { destinations: OrbeRemote.destinations(found) });
+      send("image", { images: OrbeRemote.pressed(found) });
       return;
     }
     const destination = found.dataset.link.trim();
@@ -318,14 +335,13 @@ const OrbeView = (() => {
     ({ target }) => {
       if (target.localName !== "img") return;
       const image = target.closest("picture") ?? target;
-      const alternative = OrbeRebuild.alternative(target.alt, target.dataset.label);
-      failed.set(alternative, image);
-      swap(image, alternative);
+      exchange(image, alternative(image));
+      textDidChange();
     },
     true);
 
   return {
-    main, scroller, shown, send, begin, painted, prepare, show, clear, allow, color, reload, renew,
-    goTo,
+    main, scroller, shown, failed, send, begin, painted, prepare, show, clear, allow, color, reload,
+    renew, exchange, alternative, goTo,
   };
 })();
