@@ -3,9 +3,35 @@ import AppKit
 /// ハーネス画面のキー等価・ストリーム操作キーと単一関門キー裁定（`Esc`・`Ctrl+C`・`Tab`・確認カードの数字キー）。
 extension HarnessStreamModel {
   func handleKeyEquivalent(_ event: NSEvent) -> Bool {
-    guard let action = HarnessStreamKeyAction.keyEquivalent(for: event) else { return false }
-    if action == .toggleModelPalette, event.isARepeat { return true }
-    performKeyAction(action)
+    if let action = HarnessStreamKeyAction.keyEquivalent(for: event) {
+      if action == .toggleModelPalette, event.isARepeat { return true }
+      performKeyAction(action)
+      return true
+    }
+    if HarnessStreamKeyAction.isPasteKeyEquivalent(event), let target = returnFocusToComposer() {
+      composer.disarmInterrupt()
+      target.paste(nil)
+      return true
+    }
+    return false
+  }
+
+  func handleFaceAction(_ action: HarnessFaceChromeAction) -> Bool {
+    switch action {
+    case .scrollToTop:
+      guard screenMode.isStream else { return false }
+      jumpToTop()
+    case .scrollToBottom:
+      guard screenMode.isStream else { return false }
+      jumpToBottom(animated: false)
+    case .find:
+      guard screenMode.isStream else { return false }
+      presentSearch()
+    case .adjustTextZoom(let adjustment):
+      guard !screenMode.isStatePanel else { return false }
+      composer.disarmInterrupt()
+      actions.onAdjustTextZoom(adjustment)
+    }
     return true
   }
 
@@ -45,6 +71,13 @@ extension HarnessStreamModel {
 
     let responder = focusCoordinator.responderKind(for: event, in: boundBody?.hostView)
 
+    if let scrollKey = HarnessStreamKeyAction.scrollKey(for: event), screenMode.isStream,
+      !isScrollableTextInput(responder)
+    {
+      performScrollKey(scrollKey)
+      return true
+    }
+
     if let controlKey = HarnessStreamKeyAction.localControlKey(for: event) {
       switch controlKey {
       case .escape:
@@ -58,6 +91,11 @@ extension HarnessStreamModel {
       }
     }
 
+    if responder == .search, let direction = HarnessStreamKeyAction.searchStep(for: event) {
+      advanceSearch(direction)
+      return true
+    }
+
     if responder == .dock {
       if let dockKey = HarnessStreamKeyAction.dockKey(for: event) {
         inquiryDock.handleDockKey(dockKey, isRepeat: event.isARepeat)
@@ -68,7 +106,35 @@ extension HarnessStreamModel {
     if composer.isInterruptArmed {
       composer.disarmInterrupt()
     }
+    // 消費せず、焦点を移した入力欄へ同じ打鍵を配送させる（変換入力の 1 文字目を失わない）。
+    if HarnessStreamKeyAction.isTypingTrigger(event) {
+      returnFocusToComposer()
+    }
     return false
+  }
+
+  @discardableResult
+  private func returnFocusToComposer() -> MessageTextView? {
+    focusCoordinator.returnFocusToComposerForInput(
+      in: boundBody?.hostView, canCompose: canCompose, hasActiveInquiry: hasActiveInquiry)
+  }
+
+  private func performScrollKey(_ key: HarnessStreamScrollKey) {
+    switch key {
+    case .pageUp: scrollPage(.previous)
+    case .pageDown: scrollPage(.next)
+    case .home: jumpToTop()
+    case .end: jumpToBottom(animated: false)
+    }
+  }
+
+  /// 中身が溢れて自身が縦にスクロールできる入力欄に焦点があるか。
+  private func isScrollableTextInput(_ responder: HarnessFocusCoordinator.ResponderKind) -> Bool {
+    switch responder {
+    case .composer: focusCoordinator.composerTextView?.canScrollVertically == true
+    case .dockOther: focusCoordinator.dockOtherTextView?.canScrollVertically == true
+    case .dock, .search, .host, .other: false
+    }
   }
 
   private func isSlashPopupActive(for responder: HarnessFocusCoordinator.ResponderKind) -> Bool {
@@ -82,6 +148,10 @@ extension HarnessStreamModel {
     if event.isARepeat { return true }
     if isSlashPopupActive(for: responder) {
       composer.dismissSlashPopup()
+      return true
+    }
+    if search.isPresented, [.search, .host, .other].contains(responder) {
+      closeSearch()
       return true
     }
     if responder == .dockOther {
@@ -116,7 +186,7 @@ extension HarnessStreamModel {
     case .dock, .host:
       interruptConversation()
       return true
-    case .composer, .dockOther, .other:
+    case .composer, .dockOther, .search, .other:
       guard
         !focusCoordinator.hasActiveTextSelection(
           for: event, responderKind: responder, in: boundBody?.hostView)
@@ -154,7 +224,7 @@ extension HarnessStreamModel {
       }
       focusInquiryDock()
       return true
-    case .host, .other:
+    case .search, .host, .other:
       if hasActiveInquiry {
         focusInquiryDock()
       } else if canCompose {

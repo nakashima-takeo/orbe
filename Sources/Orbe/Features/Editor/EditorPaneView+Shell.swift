@@ -146,7 +146,7 @@ extension EditorPaneView {
   }
 
   /// 骨・リンクから `mode` で開いて Files の画面を選ぶ。読めないときは beep（`open_file` と同じ理由でエラー面は持たない）し、
-  /// 画面を選ばない。開けたらその行を選択し、行指定があれば配置を確定させて該当行（範囲なら選択）を中央へ送り、焦点を面へ移す。
+  /// 画面を選ばない。開けたら文書を見せる（→ `revealOpened`）。
   /// 見せ方は、行指定があればコード表示、見出し `heading` の指定があれば整形表示（その見出しへ送る）、ほかは `form`（→
   /// `EditorSession.open`）。
   func open(
@@ -164,8 +164,17 @@ extension EditorPaneView {
       return
     }
     group.editor.selectScreen(.files)
+    revealOpened(document, lines: lines, heading: heading)
+  }
+
+  /// 開いた文書のツリーの行を選択し、行指定があればコード表示に替え、配置を確定させて該当行（範囲なら選択）を中央へ送り、
+  /// 見出し `heading` の指定があれば整形表示のその見出しへ送り、焦点を面へ移す。
+  func revealOpened(
+    _ document: EditorDocument, lines: UntrustedLink.LineTarget?, heading: String? = nil
+  ) {
     tree.reveal(document.url)
     if let lines {
+      group?.editor.setForm(.code, of: document.url)
       layoutSubtreeIfNeeded()
       let range = Self.selectionRange(for: lines, in: document.text)
       document.surface.selectedRange = range

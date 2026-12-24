@@ -34,6 +34,7 @@ final class HarnessTextMeasurer {
     width: CGFloat,
     lineHeight: CGFloat,
     baseFont: NSFont,
+    textMetrics: HarnessTextMetrics,
     showsCaret: Bool,
     endsWithCodeChip: Bool
   ) -> CGSize {
@@ -43,6 +44,7 @@ final class HarnessTextMeasurer {
     return HarnessTextLayoutManager.measureLayout(
       layoutManager: layoutManager,
       in: container,
+      textMetrics: textMetrics,
       showsCaret: showsCaret,
       endsWithCodeChip: endsWithCodeChip
     )

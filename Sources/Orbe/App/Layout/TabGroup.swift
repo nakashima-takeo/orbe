@@ -99,13 +99,16 @@ final class TabGroup {
     MainActor.assumeIsolated { editor.documentsToDiscard() }
   }
 
-  /// エディターでファイルを普通の文書として開いて今の文書にし、Files の画面を選ぶ（制御 API の入口。エージェントが見せた
-  /// ファイルを人の次のクリックが入れ替えない。開いたものとして数えない → `RemoteImages`）。読めない・UTF-8 でない・
-  /// テキスト面を作れない（Metal の装置が無い）は throw し、画面を選ばない。
-  func openFile(_ url: URL) throws {
+  /// エディターでファイルを普通の文書として開いて今の文書にし、Files の画面を選ぶ（制御 API と、ハーネスのログと回答の本文の入口。
+  /// 開いたファイルを人の次のクリックが入れ替えない）。人が開いたときは `countsAsOpened` を渡し、開いたものとして数える
+  /// （→ `EditorSession.open`）。読めない・UTF-8 でない・テキスト面を作れない（Metal の装置が無い）は throw し、画面を
+  /// 選ばない。
+  @discardableResult
+  func openFile(_ url: URL, countsAsOpened: Bool = false) throws -> EditorDocument {
     try MainActor.assumeIsolated {
-      try editor.open(url, as: .pinned)
+      let document = try editor.open(url, as: .pinned, countsAsOpened: countsAsOpened)
       editor.selectScreen(.files)
+      return document
     }
   }
 
