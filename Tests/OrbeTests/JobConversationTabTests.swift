@@ -232,7 +232,13 @@ final class JobConversationTabTests: OrbeTestCase {
 
     XCTAssertEqual(try runner.store.run(id)?.run.get().status, .failed)
     XCTAssertNil(body.draftConfig, "空の下書きになった")
-    XCTAssertEqual(try tabHub(of: body).owner, .tab)
+    let hub = try tabHub(of: body)
+    XCTAssertEqual(hub.owner, .tab)
+    let connections = hub.entries(forSession: "s1").compactMap { entry in
+      if case .connected(let info) = entry { info } else { nil }
+    }
+    XCTAssertEqual(connections.map(\.resumed), [false, false], "CLI に記録の無いセッションは再開できない")
+    XCTAssertEqual(connections.map(\.model), ["fake-small", "fake-small"])
   }
 
   /// 独立したステップが動いている間にやり直すと、前の会話のタブは、実行が終わるのを待たずに持ち主になる。
