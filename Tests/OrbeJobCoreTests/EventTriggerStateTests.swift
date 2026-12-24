@@ -153,6 +153,17 @@ final class EventTriggerStateTests: XCTestCase {
       [true, false, false, false, true])
   }
 
+  /// 入れ子が 64 段を超える付帯情報で起動すると、その実行を履歴から読み戻せない。
+  func testAWatchPayloadNestedToTheLimitCanBeReadBack() throws {
+    func payload(_ levels: Int) throws -> JSONValue? {
+      let json = String(repeating: "[", count: levels) + String(repeating: "]", count: levels)
+      return WatchCheck.payload(output: "", json: try JSONValue(json: Data(json.utf8)), exitCode: 0)
+    }
+    let deepest = try XCTUnwrap(payload(63))
+    XCTAssertEqual(try JSONValue(json: Data(deepest.compactText.utf8)), deepest)
+    XCTAssertNil(try payload(64))
+  }
+
   func testNextCheckKeepsTheInterval() throws {
     let rules = try rules("watchCommand")
     var state = EventTriggerState()

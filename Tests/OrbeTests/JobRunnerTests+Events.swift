@@ -315,8 +315,7 @@ extension JobRunnerTests {
     let command = try pid(in: "pid")
     try gate.open()
     // メインスレッドを進めずに待つので、コマンドの終わりは、Orbe の終了を始めた後に届く。
-    let deadline = Date() + 10
-    while kill(command, 0) == 0, Date() < deadline { usleep(1_000) }
+    XCTAssertTrue(sleepUntil(10) { kill(command, 0) != 0 }, "前提: コマンドが終わっている")
 
     _ = runner.beginShutdown()
     XCTAssertEqual(try ended(build).status, .succeeded)

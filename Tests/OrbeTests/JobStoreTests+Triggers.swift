@@ -20,10 +20,15 @@ extension JobStoreTests {
     "on": "outputChanged",
   ]
 
+  /// 63 段の入れ子。オブジェクトに入れると、付帯情報として受け付ける上限の 64 段になる。
+  private static let nested = (1..<63).reduce(JSONValue.array([.null])) { value, _ in
+    .array([value])
+  }
+
   private static let busy = EventTriggerState(
     stop: .init(at: hours(1), reason: "started 100 times in 10 minutes"), launchedAt: hours(1),
     pending: PendingEvent(
-      firstAt: base, lastAt: hours(1), payload: .object(["n": .number(1.5), "a": .array([.null])]),
+      firstAt: base, lastAt: hours(1), payload: .object(["n": .number(1.5), "a": nested]),
       mayBeOwnChange: true),
     repeats: .init(count: 3, since: base),
     lastCheck: WatchCheck(
