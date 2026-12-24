@@ -136,7 +136,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 - `job_get {workspaceId, jobId}` → `job_list` の 1 件に `definition` を足したもの。保存した定義を読めないときも、保存した JSON を載せる。
 - `job_set {workspaceId, definition, version?}` → `{workspaceId, jobId, version, warnings}` … ジョブの登録と書き換え。
 - `job_dry_run {workspaceId, definition, days?}` → `{jobId?, currentVersion?, issues, warnings, steps:[{stepId, timeoutSeconds?}], plans:[{triggerId, scheduledAt}], truncated}` … [ドライラン](../platform/jobs.md#ドライラン)。`days` は 1〜366 で、既定は 31。定義に誤りがあっても成功の応答で、`issues` に載せ、`steps` と `plans` は空にする。`jobId` と `currentVersion` は、定義を読めないときには無い。`timeoutSeconds` は、上限の無いステップには無い。`truncated` は、`plans` を件数の上限で切ったかどうか。
-- `job_operate {workspaceId, jobId, action}` → `{ok}` … `action` は `enable`・`disable`・`delete`。`delete` は、使っているジョブがあれば、ジョブと場所を示して `-32000`。
+- `job_operate {workspaceId, jobId, action}` → `{ok, cancelledRunIds?}` … `action` は `enable`・`disable`・`delete`・`cancelWaiting`。`cancelWaiting` は、[まだ始まっていない実行をまとめて中断し](../platform/jobs.md#待っている実行のまとめ取り消し)、その実行の ID を `cancelledRunIds` で返す。`delete` は、使っているジョブがあれば、ジョブと場所を示して `-32000`。
 - `job_export {workspaceId}` → `{bundle}` … [書き出し](../platform/jobs.md#書き出しと読み込み)。
 - `job_import {workspaceId, bundle}` → `{calendars:[{calendarId, version, added}], resources:[{name, version, added}], jobs:[{jobId, version, added}], warnings}` … 読み込み。`added` は、加えたか（真）、同じ内容で登録済みだったか（偽）。内容の違うものがあれば、種類・ID・今の版を 1 行 1 件で示して `-32009`。
 
