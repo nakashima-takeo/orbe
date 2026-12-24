@@ -62,6 +62,7 @@ final class HarnessAdapterAutoInstallTests: OrbeTestCase {
       coordinator.hasPendingWork,
       "対象があれば、呼び出しの中で確認を始める。これが待たずには成り立たなくなれば、上の 2 つを確かめる時点も正しくなくなる")
     pumpMain(until: { managesInstallation(runtime, .claude) }, "未導入の claude を導入する")
+    pumpMain(until: { !coordinator.hasActiveOperations }, "同時に始まった導入がすべて終わる")
     XCTAssertFalse(managesInstallation(runtime, .codex))
     XCTAssertFalse(managesInstallation(runtime, .agy))
   }
@@ -155,6 +156,7 @@ final class HarnessAdapterAutoInstallTests: OrbeTestCase {
     XCTAssertEqual(
       runtime.inspectAdapters(settings: defaults)[.codex]?.isAvailable, false,
       "同じ呼び出しで始まるはずの codex は、導入を始めていない")
+    XCTAssertNil(runtime.adapterCoordinator.errorByKind[.codex], "開始して失敗した跡も無い")
 
     let toolchain = try Support.makeToolchainDir()
     Support.useShellPath("\(toolchain.path):/usr/bin:/bin")

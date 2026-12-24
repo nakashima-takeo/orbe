@@ -27,7 +27,7 @@ extension HarnessEngineTests {
       transport: StubHarnessAdapterHTTPTransport(),
       isKindInUse: { [weak registry] kind in registry?.isKindInUse(kind) ?? true })
 
-    try verifySameTurnStartProtectsAdapter(
+    try verifyInUseBeforeCommandResolutionProtectsAdapter(
       kind: .claude, adaptersDir: adaptersDir, registry: registry, manager: manager)
     try verifyUnconnectedChildStoppingSessionsProtectsAdapter(
       adaptersDir: adaptersDir, registry: registry, manager: manager)
@@ -159,7 +159,7 @@ extension HarnessEngineTests {
     return stale
   }
 
-  private func verifySameTurnStartProtectsAdapter(
+  private func verifyInUseBeforeCommandResolutionProtectsAdapter(
     kind: HarnessAgentKind,
     adaptersDir: URL,
     registry: HarnessHubRegistry,
