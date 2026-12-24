@@ -158,6 +158,22 @@ extension JobRunnerTests {
     XCTAssertEqual(run.inputs.payload, .object(["n": .string("x")]))
   }
 
+  /// カレンダーを書き換えると、ジョブを登録し直さなくても、次のイベントから従う。
+  func testAnEventOnAClosedDayStartsNothing() throws {
+    openRunner()
+    let days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    let calendar = try runner.setCalendar(
+      JobStoreTests.calendar("jp", ["closedWeekdays": days]), basedOn: nil)
+    try register(
+      "job", ["triggers": [Self.event(["calendar": "jp"])]], steps: [Self.shell("a", "true")])
+    XCTAssertEqual(try emit()["job"], .closed)
+    XCTAssertEqual(try runs(of: "job"), [])
+
+    _ = try runner.setCalendar(
+      JobStoreTests.calendar("jp", ["closedWeekdays": [String]()]), basedOn: calendar)
+    guard case .accepted = try emit()["job"] else { return XCTFail("営業日に起動しない") }
+  }
+
   /// ほかのジョブを登録しても、起動の回数は 0 に戻らない。止めたことは Orbe を起動し直しても残り、有効にする操作で再開する。
   func testATriggerThatStartsTooOftenStopsUntilEnabled() throws {
     let now = Self.at("08:00")

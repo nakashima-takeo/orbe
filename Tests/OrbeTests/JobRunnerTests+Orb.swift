@@ -118,6 +118,20 @@ extension JobRunnerTests {
     XCTAssertTrue(whole.stdout.contains(large))
   }
 
+  /// 読み戻せない深さの付帯情報を受け付けると、起動した実行を開けない。
+  func testAPayloadNestedToTheLimitCanBeReadBack() throws {
+    openRunner()
+    serveOrb()
+    try register("job", ["triggers": [Self.event()]], steps: [Self.shell("a", "true")])
+    let payload = String(repeating: "[", count: 64) + String(repeating: "]", count: 64)
+    let run = rows(orb(["emit", "pushed", "--payload", payload]).stdout)[0][3]
+    XCTAssertEqual(try ended(XCTUnwrap(UUID(uuidString: run))).status, .succeeded)
+    XCTAssertTrue(orb(["show", run]).stdout.contains("\npayload: \(payload)\n"))
+
+    let refused = orb(["emit", "pushed", "--payload", "[\(payload)]"], status: 2)
+    XCTAssertTrue(refused.stderr.contains("nested more than 64 levels"), refused.stderr)
+  }
+
   /// 起動を繰り返して止まったきっかけ `e` を持つ、`job` を登録する。
   private func registerWithAStoppedTrigger() throws {
     try register(
