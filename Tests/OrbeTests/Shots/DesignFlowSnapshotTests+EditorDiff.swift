@@ -105,8 +105,8 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 並列の変わった字の範囲（fixture は `EditorDiffFixtures.charactersScene`）。作業ツリーの書き換え・「すべての変更」の
-  /// 重なりの上段と下段・折り返しをまたぐ長い行を、dark / light で撮る。
+  /// 並列の変わった字の範囲と、行を足しながら書き換えた区間の左右の揃い（fixture は `EditorDiffFixtures.charactersScene`）。
+  /// 作業ツリーの書き換え・「すべての変更」の重なりの上段と下段・折り返しをまたぐ長い行を、dark / light で撮る。
   func testEditorDiffCharacters() throws {
     let stage = try DiffStage(
       queries: queriesRoot, scene: EditorDiffFixtures.charactersScene(queriesRoot:in:))
