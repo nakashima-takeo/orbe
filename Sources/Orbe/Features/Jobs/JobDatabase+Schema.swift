@@ -1,6 +1,7 @@
 extension JobDatabase {
   static let version: Int32 = 1
 
+  /// 3 つ以上の値を並べた `IN` を CHECK に書くと、SQLite が文を実行するたびに一時的な表を作り、保存が 2 倍以上遅くなる。`=` と `OR` で書く。
   static let schema = """
     CREATE TABLE last_version (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -41,7 +42,9 @@ extension JobDatabase {
       job_number INTEGER NOT NULL,
       trigger_id TEXT NOT NULL,
       scheduled_at INTEGER NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('planned', 'held', 'skipped', 'started')),
+      status TEXT NOT NULL CHECK (
+        status = 'planned' OR status = 'held' OR status = 'skipped' OR status = 'started'
+      ),
       moved_to INTEGER,
       PRIMARY KEY (job_number, trigger_id, scheduled_at),
       FOREIGN KEY (job_number, trigger_id) REFERENCES triggers(job_number, id) ON DELETE CASCADE,
@@ -58,12 +61,15 @@ extension JobDatabase {
       caller_run TEXT REFERENCES runs(id) ON DELETE CASCADE,
       caller_step TEXT,
       status TEXT NOT NULL CHECK (
-        status IN ('held', 'queued', 'running', 'waitingInput', 'succeeded', 'failed', 'skipped', 'cancelled')
+        status = 'held' OR status = 'queued' OR status = 'running' OR status = 'waitingInput'
+        OR status = 'succeeded' OR status = 'failed' OR status = 'skipped' OR status = 'cancelled'
       ),
       accepted_at INTEGER NOT NULL,
       started_at INTEGER,
       ended_at INTEGER,
-      stage TEXT NOT NULL CHECK (stage IN ('waiting', 'begun', 'dismissed', 'expired')),
+      stage TEXT NOT NULL CHECK (
+        stage = 'waiting' OR stage = 'begun' OR stage = 'dismissed' OR stage = 'expired'
+      ),
       waiting_since INTEGER,
       cancel_requested INTEGER NOT NULL CHECK (cancel_requested IN (0, 1)),
       reason TEXT,
@@ -77,7 +83,10 @@ extension JobDatabase {
       CHECK ((caller_run IS NULL) = (caller_step IS NULL)),
       CHECK (caller_run IS NULL OR job_number IS NULL),
       CHECK (stage = 'waiting' OR waiting_since IS NULL),
-      CHECK ((ended_at IS NULL) = (status IN ('held', 'queued', 'running', 'waitingInput')))
+      CHECK (
+        (ended_at IS NULL)
+        = (status = 'held' OR status = 'queued' OR status = 'running' OR status = 'waitingInput')
+      )
     ) STRICT;
 
     CREATE INDEX idx_runs_job_position ON runs (job_number, position);
@@ -111,11 +120,14 @@ extension JobDatabase {
     CREATE TABLE step_runs (
       run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
       step_id TEXT NOT NULL,
-      state TEXT NOT NULL CHECK (state IN ('planned', 'queued', 'running', 'waitingInput', 'ended', 'cancelled')),
+      state TEXT NOT NULL CHECK (
+        state = 'planned' OR state = 'queued' OR state = 'running' OR state = 'waitingInput'
+        OR state = 'ended' OR state = 'cancelled'
+      ),
       queued_since INTEGER,
-      outcome TEXT CHECK (outcome IN ('succeeded', 'failed', 'skipped')),
+      outcome TEXT CHECK (outcome = 'succeeded' OR outcome = 'failed' OR outcome = 'skipped'),
       result_attempt INTEGER,
-      mark TEXT CHECK (mark IN ('hold', 'skip', 'succeed')),
+      mark TEXT CHECK (mark = 'hold' OR mark = 'skip' OR mark = 'succeed'),
       is_forced INTEGER NOT NULL CHECK (is_forced IN (0, 1)),
       reason TEXT,
       called_run TEXT,
