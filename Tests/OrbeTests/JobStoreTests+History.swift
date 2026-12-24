@@ -31,16 +31,22 @@ extension JobStoreTests {
 
   // MARK: - 残す範囲
 
-  /// 直近 100 回か 7 日以内のどちらかに入れば残る。どちらにも入らないものは、Orbe を起動したときに消す。
+  /// 直近 100 回か 7 日以内のどちらかに入れば残る。どちらにも入らないものは、Orbe を起動したときに消す。直近かどうかは、受け付けた
+  /// 順ではなく、終わった日時で決まる。
   func testOnlyRunsOutsideBothTheCountAndTheDaysAreDeleted() throws {
     let store = openStore()
     let (quiet, busy) = (try Self.define("quiet"), try Self.define("busy"))
     for job in [quiet, busy] { try register(job, in: store) }
     let now = Self.hours(60 * 24)
     let weekAgo = now.addingTimeInterval(-7 * 24 * 3600)
+    // 最初に受け付け、最後に終わる。
+    var runner = StoredJobRunner(store, now: Self.base.addingTimeInterval(-1))
+    let last = try runner.start(quiet)
     let old = try (0..<101).map {
       try saveEndedRun(of: quiet, in: store, at: Self.base.addingTimeInterval(Double($0)))
     }
+    runner.now = Self.base.addingTimeInterval(101)
+    try runner.finish(last, "a", StepAttemptEnd(succeeded: true))
     let recent = try (-1..<101).map {
       try saveEndedRun(of: busy, in: store, at: weekAgo.addingTimeInterval(Double($0)))
     }
@@ -48,7 +54,9 @@ extension JobStoreTests {
 
     let reopened = openStore(now: now)
 
-    XCTAssertEqual(try stored(old, in: reopened), Array(old.dropFirst()), "古くても、直近 100 回は残る")
+    XCTAssertEqual(
+      try stored(old + [last], in: reopened), Array(old.dropFirst(2)) + [last],
+      "古くても、直近 100 回は残る")
     XCTAssertEqual(
       try stored(recent, in: reopened), Array(recent.dropFirst()), "100 回を超えても、7 日以内は残る")
   }
