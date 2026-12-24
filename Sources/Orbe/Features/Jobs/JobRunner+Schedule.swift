@@ -12,8 +12,6 @@ struct ScheduledTrigger {
 struct ListedPlannedRun {
   let schedule: ScheduledTrigger
   let run: PlannedRun
-
-  var key: PlannedRunKey { PlannedRunKey(trigger: schedule.address, scheduledAt: run.scheduledAt) }
 }
 
 /// 予定の一覧。起動日時の順に並ぶ。

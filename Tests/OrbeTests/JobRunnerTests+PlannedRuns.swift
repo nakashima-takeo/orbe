@@ -37,7 +37,7 @@ extension JobRunnerTests {
     try register("job", ["triggers": triggers], steps: [Self.shell("a", "true")])
 
     XCTAssertEqual(
-      try listed(within: 2 * 3600).map(\.key.trigger.trigger),
+      try listed(within: 2 * 3600).map(\.schedule.address.trigger),
       ["half", "hour", "half", "hour"])
     now = Self.at("10:10")
     runner.tick()

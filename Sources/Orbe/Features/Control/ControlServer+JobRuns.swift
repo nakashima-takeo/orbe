@@ -15,7 +15,7 @@ extension ControlServer {
     return .job(JobKey(workspace: workspace, id: job))
   }
 
-  private static func jobKey(_ p: ControlParams) throws(ControlError) -> JobKey {
+  static func jobKey(_ p: ControlParams) throws(ControlError) -> JobKey {
     JobKey(workspace: try p.workspaceId(), id: try p.string("jobId"))
   }
 

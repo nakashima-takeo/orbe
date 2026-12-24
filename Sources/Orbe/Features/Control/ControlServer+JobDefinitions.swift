@@ -75,7 +75,7 @@ extension ControlServer {
 
   @MainActor
   static func getJob(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
-    let key = JobKey(workspace: try p.workspaceId(), id: try p.string("jobId"))
+    let key = try jobKey(p)
     let job = try jobs.jobs(in: .job(key))[0]
     return summary(of: job, in: jobs).merging(["definition": job.document.controlValue]) { $1 }
   }
@@ -143,7 +143,7 @@ extension ControlServer {
 
   @MainActor
   static func operateJob(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
-    let key = JobKey(workspace: try p.workspaceId(), id: try p.string("jobId"))
+    let key = try jobKey(p)
     guard let action = JobAction(rawValue: try p.string("action")) else {
       throw p.invalid("action", "pass enable, disable, delete, or cancelWaiting")
     }

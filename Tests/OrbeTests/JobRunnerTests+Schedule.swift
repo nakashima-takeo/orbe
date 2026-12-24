@@ -203,7 +203,7 @@ extension JobRunnerTests {
       scheduledAt: Self.at("09:00"))
 
     XCTAssertEqual(
-      Set(try listed().map(\.key.trigger)), [planned("partial", "09:00").trigger])
+      Set(try listed().map(\.schedule.address)), [planned("partial", "09:00").trigger])
     for key in [
       planned("disabled", "09:00"), planned("unreadable", "09:00"), orphan,
       planned("partial", "09:00", trigger: "no-calendar"), planned("partial", "09:30"),
