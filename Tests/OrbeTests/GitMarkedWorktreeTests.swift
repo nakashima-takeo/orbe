@@ -100,6 +100,34 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
       exclude.split(separator: "\n").filter { $0.hasPrefix("/") }, ["/.worktrees/"])
   }
 
+  /// worktree が出来上がった後の失敗だけを、hook の失敗とする。
+  @MainActor
+  func testOnlyAFailureAfterTheWorktreeIsMadeIsBlamedOnTheHook() throws {
+    let fixture = try GitHangFixture()
+    let repo = try XCTUnwrap(
+      try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
+    func create(_ branch: String, base: String = "main") throws -> GitFailure? {
+      try gitResult {
+        repo.addWorktree(
+          path: fixture.worktreePath, base: base,
+          newBranch: GitNewBranch(name: branch, tracksBase: false), mainWorktree: fixture.root,
+          completion: $0)
+      }
+    }
+    try fixture.installHook("post-checkout", body: "echo out\necho why >&2\nexit 4")
+    let failure = try XCTUnwrap(try create("a"))
+    XCTAssertEqual(failure, .hook("post-checkout", status: 4, output: "why"))
+    XCTAssertEqual(
+      failure.text(LocalizationStore(language: .ja)),
+      "post-checkout フックが終了コード 4 で失敗しました\nwhy")
+    for (branch, base) in [("b", "main"), ("c", "missing")] {
+      guard case .reason(let reason) = try create(branch, base: base) else {
+        return XCTFail("git の失敗を hook の失敗とした")
+      }
+      XCTAssertTrue(reason.hasPrefix("fatal: "), reason)
+    }
+  }
+
   // MARK: - 消す
 
   func testDiscardingRemovesWhatGitWrote() throws {

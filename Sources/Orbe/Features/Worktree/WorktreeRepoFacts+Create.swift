@@ -189,10 +189,7 @@ extension WorktreeRepoFacts {
       return
     }
     let failed = { (failure: GitFailure, baseName: String) in
-      switch failure {
-      case .timedOut: completion(.failed(self.localization.string(.gitTimedOut)), baseName)
-      case .reason(let reason): completion(.failed(reason), baseName)
-      }
+      completion(.failed(failure.text(self.localization)), baseName)
     }
     // `fetchFailure` は直前の名指しの fetch の失敗。作成が落ち、ベースの ref が手元に無いなら、原因は fetch の側。
     let add = { (base: ResolvedBase, fetchFailure: GitFailure?) in

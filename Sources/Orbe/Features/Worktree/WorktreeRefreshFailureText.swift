@@ -15,8 +15,7 @@ enum WorktreeRefreshFailureText {
     -> String
   {
     switch failure {
-    case .fetch(.reason(let reason)), .fastForward(.some(.reason(let reason))): return reason
-    case .fetch(.timedOut), .fastForward(.some(.timedOut)): return l10n.string(.gitTimedOut)
+    case .fetch(let failure), .fastForward(.some(let failure)): return failure.text(l10n)
     case .fastForward(nil): return l10n.format(.worktreePaletteRefreshDiverged, upstream.short)
     }
   }

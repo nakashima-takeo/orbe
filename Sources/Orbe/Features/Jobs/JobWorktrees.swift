@@ -92,6 +92,8 @@ final class JobWorktrees {
   nonisolated static func text(_ failure: GitFailure) -> String {
     switch failure {
     case .timedOut: "git did not respond"
+    case .hook(let name, let status, let output):
+      "the \(name) hook failed with exit code \(status)" + (output.isEmpty ? "" : ": \(output)")
     case .reason(let reason): reason
     }
   }

@@ -267,11 +267,12 @@ extension GitRepo {
     path: String, base: String, newBranch: GitNewBranch?, handle: GitRunner.Handle,
     completion: @escaping (GitFailure?) -> Void
   ) {
-    var args = ["worktree", "add"]
+    var args = ["worktree", "add", "--quiet"]
     if let newBranch {
       args += ["-b", newBranch.name, newBranch.tracksBase ? "--track" : "--no-track"]
     }
     args += [path, base]
+    let wasIntact = GitWorktreeCondition(ofWorktreeAt: path) == .intact
     runner.run(args, cwd: root, handle: handle) { output in
       guard !output.isSuccess else {
         completion(nil)
@@ -287,6 +288,14 @@ extension GitRepo {
       if output.timedOut, output.exited, GitRepo.worktreeIsPresent(at: path) {
         completion(nil)
         return
+      }
+      // 作れなかった worktree は git が自分で消すので、出来上がっているなら、失敗したのは最後に走る hook。
+      if output.ending == .completed, !wasIntact,
+        GitWorktreeCondition(ofWorktreeAt: path) == .intact
+      {
+        return completion(
+          .hook(
+            "post-checkout", status: output.status, output: GitRepo.failureReason(of: output)))
       }
       completion(GitRepo.failure(from: output))
     }
@@ -310,7 +319,7 @@ extension GitRepo {
   }
 
   /// git の出力（stderr、それが空なら stdout）から実質的な失敗理由を取り出す。成功・失敗どちらでも出る進捗風の行
-  /// （`Preparing worktree (new branch 'issue/44')`・`--progress` の `Receiving objects: 42%`）を落とし、
+  /// （`Cloning into 'repo'...`・`--progress` の `Receiving objects: 42%`）を落とし、
   /// `fatal:`／`error:` 行（複数あれば全て・改行結合）を返す。無ければ最終非空行、それも無ければ全文。
   /// **`\r` でも行を割る**——`--progress` の進捗は `\r` 区切りで流れるので、`\n` だけで割ると進捗と
   /// `fatal:` が 1 行に融合して巨大な失敗理由になる。git stderr の癖はこの git ラッパー層に閉じる

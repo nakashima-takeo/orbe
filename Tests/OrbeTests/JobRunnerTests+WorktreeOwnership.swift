@@ -150,4 +150,22 @@ extension JobRunnerTests {
     }
     assertOnly(.worktree, isLeftOf: kept, in: repo)
   }
+
+  /// `post-checkout` フックが失敗すると、フックの名前と終了コードを理由にし、作った作業場を消す。
+  func testAFailedHookIsNamedInTheReason() throws {
+    let fixture = try GitHangFixture()
+    folders[Self.workspace] = fixture.root
+    openRunner()
+    try register("job", Self.location(), steps: [Self.shell("a", "true")])
+    let failure = "could not create the worktree: the post-checkout hook failed with exit code"
+    for (body, reason) in [
+      ("echo x > untracked\nexit 3", "\(failure) 3"), ("echo why\nexit 4", "\(failure) 4: why"),
+    ] {
+      try fixture.installHook("post-checkout", body: body)
+      let id = try start("job")
+      XCTAssertEqual(try ended(id).steps["a"]?.reason, reason)
+      XCTAssertNil(try runner.store.worktree(of: id))
+      assertOnlyMain(in: fixture.root)
+    }
+  }
 }
