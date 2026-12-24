@@ -45,8 +45,7 @@ extension WindowController {
   }
 
   /// Home の画面（会話の画面へ移る途中を含む）が見えたか隠れたかを、見せているものから導いて伝える。隠れたら、移る途中の
-  /// 動きは打ち切る。固定のタブは開いたままなので、再び見えるたびにドラフトを取り直す——取り直さないと、間に CLI を
-  /// 入れたりほかのタブでモデルを選び直したりしていた場合に、古いままになる。
+  /// 動きは打ち切る。固定のタブは開いたままなので、再び見えるたびにドラフトを取り直す。
   func syncHomeScreen() {
     MainActor.assumeIsolated {
       var shown: HarnessStreamModel?
@@ -63,10 +62,22 @@ extension WindowController {
       let wasShown = home.hasBeenShown
       home.show(changesTip: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
       // 初めて見えたときは、空の会話の結合が同じ診断を済ませている。
-      if wasShown {
-        DispatchQueue.main.async { [weak self] in self?.refreshHomeDraft() }
-      }
+      if wasShown { scheduleHomeDraftRefresh() }
     }
+  }
+
+  /// 窓が前面へ戻った。固定のタブが見えたままなら、ドラフトを取り直す。
+  func refreshShownHomeDraft() {
+    MainActor.assumeIsolated {
+      if shownHomeStream?.home?.isPresented == true { scheduleHomeDraftRefresh() }
+    }
+  }
+
+  /// 描画を待たせないよう、次の tick で取り直す。取り直さないと、離れている間に Orbe の外で CLI を入れたり、ほかのタブで
+  /// モデルを選び直したりしていた場合に、古いままになる。
+  @MainActor
+  private func scheduleHomeDraftRefresh() {
+    DispatchQueue.main.async { [weak self] in self?.refreshHomeDraft() }
   }
 
   /// 固定のタブのドラフトを、導入の診断の今の結果にそろえる。書きかけの文も失敗の知らせも無ければ、CLI とモデルも新しい

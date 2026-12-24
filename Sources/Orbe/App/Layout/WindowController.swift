@@ -313,10 +313,12 @@ final class WindowController: NSObject, NSWindowDelegate {
     }
   }
 
-  // アプリ前面復帰：背面で届いていた、見ているタブ（`visibleTab`）の done を消費し、ハーネスタブの作業場所を読み直す。
+  // アプリ前面復帰：背面で届いていた、見ているタブ（`visibleTab`）の done を消費し、ハーネスタブの作業場所を読み直して、
+  // 見えている Home のドラフトを取り直す。
   func windowDidBecomeKey(_ notification: Notification) {
     consumeVisibleTabDone()
     visibleTab?.refreshHarnessWorkingLocation()
+    refreshShownHomeDraft()
     syncActiveHarnessFocus(firstResponder: window.firstResponder)
     syncExposedHarnessConfirmGuard()
     refreshChrome()
