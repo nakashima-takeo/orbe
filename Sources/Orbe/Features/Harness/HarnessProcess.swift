@@ -195,8 +195,7 @@ final class HarnessProcess: @unchecked Sendable {
     guard state == .running || state == .waitingExit else { return }
     cancelTimer(&exitWaitTimer)
     state = .terminating
-    // 一時停止している子は、SIGTERM では終わらない。
-    signalGroup(isSuspended ? SIGKILL : SIGTERM)
+    signalGroup(SIGTERM)
     killGraceTimer = scheduleTimer(after: timing.killGrace) { [weak self] in
       guard let self, self.state == .terminating else { return }
       self.signalGroup(SIGKILL)
