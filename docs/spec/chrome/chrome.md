@@ -94,4 +94,4 @@ updated: 2026-12-24
 
 行の余白ドラッグでウィンドウ移動、余白ダブルクリックでシステム設定準拠の zoom/minimize（機構は [layout](layout.md)）。
 
-更新はイベント駆動: タブのタイトル変更・タブ/workspace 切替・cwd 到着・いずれかのタブのエージェント状態変化・タブ集合の変化（開く・閉じる）・背景 workspace でのタブの materialize（休眠の解除）・エディターの開閉。重い StatusRow snapshot（全 workspace×全タブ走査）は runloop tick 単位に coalesce され、同一 tick 内の複数要求は tick 末尾の 1 回へ畳まれる（trailing-edge。中間状態は落ちるが最終状態は必ず反映＝取りこぼしゼロ）。`window.title`（アクティブ workspace 名。Mission Control 等の外部観測用で画面には出ない）は O(1) なので coalesce せず即時反映する。
+更新はイベント駆動: タブのタイトル変更・タブ/workspace 切替・cwd 到着・いずれかのタブのエージェント状態変化・タブ集合の変化（開く・閉じる）・背景 workspace でのタブの materialize（休眠の解除）・エディターの開閉・ジョブの会話の開始と終了・ジョブの実行の終わり。重い StatusRow snapshot（全 workspace×全タブ走査）は runloop tick 単位に coalesce され、同一 tick 内の複数要求は tick 末尾の 1 回へ畳まれる（trailing-edge。中間状態は落ちるが最終状態は必ず反映＝取りこぼしゼロ）。`window.title`（アクティブ workspace 名。Mission Control 等の外部観測用で画面には出ない）は O(1) なので coalesce せず即時反映する。
