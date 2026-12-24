@@ -54,8 +54,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   lazy var isUsedByJobRun: (_ conversation: UUID) -> Bool = { [harnessRuntime] conversation in
     MainActor.assumeIsolated { harnessRuntime.conversationStore.isJobConversation(conversation) }
   }
-  // ジョブの確認待ちの知らせのうち、いちばん長く待っているもの。
-  var longestJobWait: (() -> JobNotice?)?
+  // ジョブの確認待ちの知らせ。長く待っている順に並ぶ。
+  var jobWaitNotices: (() -> [JobNotice])?
   // 保存系（WindowController+Persistence）が別ファイルから触るため internal。
   let saveDelay = MainActor.assumeIsolated { EditorDelay() }
   // 設定パレットのドメインA連続変更（font-size ←→ 長押し等）の reloadConfig 畳み込み（WindowController+Palette）。
@@ -83,7 +83,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   let updaterService = UpdaterService()
   // Attention 一覧の単一情報源。flushChrome が snapshot を流し込み、パレットとメニューバーが読む。
   let attentionStore = AttentionStore()
-  // 通知音の再生層。見ていないタブの状態変化（WindowController+Sound）と設定パレットの試聴が使う。
+  // 通知音の再生層。見ていないタブの状態変化とジョブの知らせ（WindowController+Sound）、設定パレットの試聴が使う。
   let soundPlayer: AgentSoundPlaying = AgentSoundOutput.make()
   // エージェントセッションの寿命ログ（agent-sessions.jsonl）の書き手。起動時に読んで剪定した結果を
   // メモリに持ち、タブの同一性の遷移（wire の onIdentityTransition）を積む。復元（restore）より先に

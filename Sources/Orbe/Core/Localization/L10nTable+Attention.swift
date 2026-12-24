@@ -20,6 +20,8 @@ extension L10n {
     .menubarJobWaiting: ("確認待ち", "Waiting"),
     .menubarJobFailed: ("失敗", "Failed"),
     .menubarJobDone: ("完了", "Done"),
+    // 知らせた失敗のほかに、気づかれていない失敗が何件あるか。
+    .menubarJobOthers: ("ほか %lld 件", "+%lld more"),
     .settingsGlobalCmdTapLabel: ("グローバル ⌘⌘（メニューバー）", "Global ⌘⌘ (menu bar)"),
     .settingsGlobalCmdTapGranted: ("有効", "Enabled"),
     .settingsGlobalCmdTapDenied: (
