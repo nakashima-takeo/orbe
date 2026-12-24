@@ -19,6 +19,8 @@ final class JobConversations {
     let workspaceFolder: String
     /// 会話を動かすフォルダ。
     let folder: String
+    /// 実行の成果物フォルダ。
+    let artifacts: String
   }
 
   /// 始め方の決まった会話。

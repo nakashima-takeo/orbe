@@ -24,6 +24,8 @@ struct ConversationPolicies: Equatable {
 }
 
 /// 動かしている AI のステップ。終わりが決まった後も、会話が止まり切るまで残る。
+///
+/// 会話（`hub`）とタイマーを持つので、そのどちらに渡す閉包も、これを弱く持つ。
 @MainActor
 final class RunningConversation {
   let address: StepAddress
@@ -31,8 +33,8 @@ final class RunningConversation {
   let policies: ConversationPolicies
   let timeLimitSeconds: Int?
 
-  /// 会話を使い始める処理。使い始めたら nil。
-  fileprivate var start: (() -> Void)?
+  /// 会話に求めるもの。使い始めたら nil。
+  fileprivate var request: JobConversations.Request?
   /// 会話の ID を試行に保存した。
   fileprivate var isAssigned = false
   /// 指示文を送った会話。
@@ -53,10 +55,12 @@ final class RunningConversation {
   fileprivate(set) var end: StepAttemptEnd?
 
   init(
-    _ address: StepAddress, id: UUID, policies: ConversationPolicies, timeLimitSeconds: Int?
+    _ address: StepAddress, id: UUID, _ request: JobConversations.Request,
+    policies: ConversationPolicies, timeLimitSeconds: Int?
   ) {
     self.address = address
     self.id = id
+    self.request = request
     self.policies = policies
     self.timeLimitSeconds = timeLimitSeconds
     timeLeft = timeLimitSeconds.map(TimeInterval.init)
@@ -82,18 +86,16 @@ extension JobRunner {
     try JobCommand.requireFolder(folder)
     let artifacts = try store.artifacts(of: run.id)
     try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
-    let running = RunningConversation(
-      address, id: try Self.conversation(of: step, in: run),
-      policies: ConversationPolicies(
-        step: step.policies, job: run.definition.harness,
-        settings: harness.settings(of: run.workspace)),
-      timeLimitSeconds: run.definition.step(address.step).timeLimitSeconds)
+    let policies = ConversationPolicies(
+      step: step.policies, job: run.definition.harness,
+      settings: harness.settings(of: run.workspace))
     let request = JobConversations.Request(
-      step: step, prompt: prompt, approval: running.policies.approval,
-      workspace: run.workspace, workspaceFolder: workspaceFolder, folder: folder)
-    running.start = { [weak self] in
-      Task { await self?.open(running, request, artifacts: artifacts.path) }
-    }
+      step: step, prompt: prompt, approval: policies.approval,
+      workspace: run.workspace, workspaceFolder: workspaceFolder, folder: folder,
+      artifacts: artifacts.path)
+    let running = RunningConversation(
+      address, id: try Self.conversation(of: step, in: run), request, policies: policies,
+      timeLimitSeconds: run.definition.step(address.step).timeLimitSeconds)
     conversations.append(running)
     startNext(using: running.id)
   }
@@ -110,15 +112,14 @@ extension JobRunner {
 
   /// 1 つの会話を使うステップは、同時には 1 つ。ほかは、受け付けた順に待つ。
   private func startNext(using conversation: UUID) {
-    guard let first = conversations.first(where: { $0.id == conversation }) else { return }
-    let start = first.start
-    first.start = nil
-    start?()
+    guard let first = conversations.first(where: { $0.id == conversation }),
+      let request = first.request
+    else { return }
+    first.request = nil
+    Task { await open(first, request) }
   }
 
-  private func open(
-    _ running: RunningConversation, _ request: JobConversations.Request, artifacts: String
-  ) async {
+  private func open(_ running: RunningConversation, _ request: JobConversations.Request) async {
     do {
       let opening = try await harness.prepare(request)
       guard running.end == nil else { return }
@@ -132,11 +133,12 @@ extension JobRunner {
         recorder: recorder(
           running,
           environment: JobCommand.conversationEnvironment(
-            artifacts: artifacts, workspace: request.workspace)))
+            artifacts: request.artifacts, workspace: request.workspace)))
       guard running.end == nil else { return }
       running.entriesBeforePrompt = hub.rootSession.transcript.committed.count
       running.hub = hub
-      running.observer = hub.addObserver { [weak self] event in
+      running.observer = hub.addObserver { [weak self, weak running] event in
+        guard let running else { return }
         self?.conversationChanged(running, event)
       }
       hub.send(opening.message)
@@ -151,8 +153,8 @@ extension JobRunner {
   private func recorder(
     _ running: RunningConversation, environment: [String: String]
   ) -> HarnessProcessRecorder {
-    HarnessProcessRecorder(environment: environment) { [weak self] group in
-      guard let self, phase == .ready, running.end == nil else {
+    HarnessProcessRecorder(environment: environment) { [weak self, weak running] group in
+      guard let self, phase == .ready, let running, running.end == nil else {
         throw JobConversations.Unavailable(reason: "stopped")
       }
       do { try record(.processes(running.address, group)) {} } catch {
@@ -228,8 +230,9 @@ extension JobRunner {
       reason = "timed out after \(running.timeLimitSeconds ?? 0) s"
     }
     running.cancelDeadline = limit.map { limit in
-      clock.schedule(now + limit, .main) { [weak self] in
+      clock.schedule(now + limit, .main) { [weak self, weak running] in
         MainActor.assumeIsolated {
+          guard let running else { return }
           self?.settle(running, succeeded: false, reason)
         }
       }
@@ -250,8 +253,8 @@ extension JobRunner {
     _ running: RunningConversation, succeeded: Bool, _ reason: String? = nil
   ) {
     guard running.end == nil else { return }
-    let isUsingConversation = running.start == nil
-    running.start = nil
+    let isUsingConversation = running.request == nil
+    running.request = nil
     var end = StepAttemptEnd(succeeded: succeeded, reason: reason)
     if let hub = running.hub {
       let output = StepOutput(hub.rootSession.transcript.finalMessage())

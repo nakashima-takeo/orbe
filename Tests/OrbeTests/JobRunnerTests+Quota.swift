@@ -17,7 +17,7 @@ extension JobRunnerTests {
       usage.quota(for: kind), state: .loaded, pools: [pool], updatedAt: Date(), overage: nil)
   }
 
-  private func prioritize(_ kinds: HarnessAgentKind...) throws {
+  func prioritize(_ kinds: HarnessAgentKind...) throws {
     try harness.configStore.setGlobalFallbackPriority(
       kinds.map { Support.fake($0) }, scope: .global)
   }
