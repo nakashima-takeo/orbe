@@ -18,8 +18,9 @@ extension JobRunner {
               artifacts: try store.artifacts(of: attempt.step.run).path))
         }
       }
-      DispatchQueue.global(qos: .userInitiated).async {
-        let remaining = LeftoverProcessGroup.stop(groups)
+      DispatchQueue.global(qos: .userInitiated).async { [clock] in
+        let remaining = LeftoverProcessGroup.stop(
+          groups, killGrace: JobCommand.grace.kill, clock: clock)
         DispatchQueue.main.async {
           MainActor.assumeIsolated { self.restoreRuns(attempts, remaining) }
         }

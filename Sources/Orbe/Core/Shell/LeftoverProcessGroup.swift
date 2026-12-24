@@ -28,20 +28,23 @@ struct LeftoverProcessGroup: Sendable {
   /// macOS に付属するプログラムの環境変数は読めない。
   let marker: String
 
-  /// SIGTERM から SIGKILL までと、SIGKILL からグループが空になるまでの、それぞれの猶予。
-  private static let grace: TimeInterval = 1
+  /// SIGKILL からグループが空になるまでの猶予。
+  private static let reapGrace: TimeInterval = 1
   private static let pollInterval: TimeInterval = 0.02
 
-  /// 証明できたグループを止め、残っているかもしれないグループを返す。最長で `grace` の 2 倍の間塞ぐので、裏のスレッドから呼ぶ。
-  static func stop(_ groups: [LeftoverProcessGroup]) -> Set<ProcessGroupRecord> {
+  /// 証明できたグループを止め、残っているかもしれないグループを返す。`killGrace` は、SIGTERM から SIGKILL までの時間。最長で
+  /// `killGrace` と `reapGrace` を足した間、呼び出し元のスレッドを塞ぐので、裏のスレッドから呼ぶ。
+  static func stop(
+    _ groups: [LeftoverProcessGroup], killGrace: TimeInterval, clock: TimerClock = .uptime
+  ) -> Set<ProcessGroupRecord> {
     var remaining = groups.map { Tracked(group: $0) }
-    for signal in [SIGTERM, SIGKILL] {
+    for (signal, grace) in [(SIGTERM, killGrace), (SIGKILL, reapGrace)] {
       for index in remaining.indices { remaining[index].send(signal) }
-      let deadline = DispatchTime.now() + grace
+      let deadline = clock.now() + grace
       while true {
         for index in remaining.indices { remaining[index].refresh() }
         remaining.removeAll(where: \.isEmpty)
-        guard remaining.contains(where: \.isProven), DispatchTime.now() < deadline else { break }
+        guard remaining.contains(where: \.isProven), clock.now() < deadline else { break }
         Thread.sleep(forTimeInterval: pollInterval)
       }
     }

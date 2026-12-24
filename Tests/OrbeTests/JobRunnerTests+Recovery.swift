@@ -75,7 +75,8 @@ extension JobRunnerTests {
 
   // MARK: - 強制終了の後の回収
 
-  /// 先に中断にすると、残ったプロセスと、リソースの空きを待っていた実行が、同時に動く。
+  /// 残ったプロセスを止める前に、その実行を中断にすると、リソースの空きを待っていた実行が、残ったプロセスと同時に動く。止めるときは、
+  /// 後始末の時間を与える。
   func testALeftoverProcessIsStoppedBeforeTheNextRunStarts() throws {
     openRunner(isTimed: true)
     let gate = try CommandGate()
@@ -104,7 +105,16 @@ extension JobRunnerTests {
     pumpMain(until: { ProcessGroupRecord(leader: leader) == nil }, "前提: 起動したシェルが終わっている")
     XCTAssertEqual(kill(left, 0), 0, "前提: 子が残っている")
 
-    openRunner()
+    // `clock` を進めると、閉じた `runner` が張った SIGKILL の予約が走る。
+    let restarted = ManualClock()
+    launchRunner(clock: restarted.makeTimers().clock)
+    pumpMain(until: { restarted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
+    restarted.advance(by: JobCommand.grace.kill * 0.9)
+    let readings = restarted.readings
+    pumpMain(until: { restarted.readings > readings + 1 }, "前提: 時刻を進めた後も待っている")
+    XCTAssertEqual(kill(left, 0), 0, "猶予より前に強制終了している")
+    restarted.advance(by: JobCommand.grace.kill * 0.2)
+    awaitReady()
 
     XCTAssertEqual(try ended(next).result("a")?.output, "alone")
     let interrupted = try stored(holder)

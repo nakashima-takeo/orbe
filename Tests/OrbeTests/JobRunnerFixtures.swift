@@ -10,7 +10,11 @@ import XCTest
 extension JobRunnerTests {
   /// 開いて、操作できるようになるまで待つ。`isTimed` なら、ステップの時間と停止の猶予は、`clock` を進めたときにだけ経つ。
   func openRunner(isTimed: Bool = false, now: @escaping () -> Date = { Date() }) {
-    launchRunner(isTimed: isTimed, now: now)
+    launchRunner(clock: isTimed ? timers.clock : .uptime, now: now)
+    awaitReady()
+  }
+
+  func awaitReady() {
     var isReady = false
     runner.whenReady { isReady = true }
     pumpMain(until: { isReady }, "ジョブを操作できるようにならない")
@@ -18,10 +22,10 @@ extension JobRunnerTests {
   }
 
   /// 操作できるようになるのを待たずに返る。
-  func launchRunner(isTimed: Bool = false, now: @escaping () -> Date) {
+  func launchRunner(clock: TimerClock = .uptime, now: @escaping () -> Date = { Date() }) {
     runners.append(
       JobRunner(
-        now: now, clock: isTimed ? timers.clock : .uptime,
+        now: now, clock: clock,
         localTimeZone: { [unowned self] in localTimeZone },
         workspaceFolder: { [unowned self] in folders[$0] }))
   }

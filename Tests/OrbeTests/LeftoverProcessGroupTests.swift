@@ -61,7 +61,7 @@ final class LeftoverProcessGroupTests: OrbeTestCase {
 
     var remaining: Set<ProcessGroupRecord>?
     DispatchQueue.global().async {
-      let result = LeftoverProcessGroup.stop(groups)
+      let result = LeftoverProcessGroup.stop(groups, killGrace: 1)
       DispatchQueue.main.async { remaining = result }
     }
     pumpMain(until: { remaining != nil }, "止める処理が返らない")
