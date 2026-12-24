@@ -5,11 +5,12 @@ import Foundation
 /// 実行の寿命＝グループの寿命。リーダーの終了は回収せずに観測し（`DispatchSource`）、背景に残った孫を片付けてから、最後に
 /// リーダーを回収する。回収してから `killpg` すると、空いた pgid が再利用されたときに無関係なグループへシグナルが届くため、
 /// この順序は崩さない。片付けも、打ち切り・停止も、SIGTERM → 猶予 → SIGKILL の順で行い、グループが空になってから返る。
+/// SIGKILL でも消えない孫は、猶予の後に諦める。
 ///
 /// リーダーが自分で終わったときは、出力の EOF を待ってから孫を片付ける。リーダーの出力を受け取って書き出す孫（`tee` への
 /// プロセス置換など）を、書き終える前に止めないため。pipe の書き込み端を握り続ける孫がいても、待つのは `drainGrace` まで。
 final class BackgroundProcess {
-  /// SIGTERM から SIGKILL までの猶予。
+  /// SIGTERM から SIGKILL までと、SIGKILL からグループが空になるまでの、それぞれの猶予。
   static let killGrace: TimeInterval = 1
   /// リーダーの終了後、pipe に残った出力を汲み出す猶予。
   static let drainGrace: TimeInterval = 1
