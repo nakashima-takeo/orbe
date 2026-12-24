@@ -118,7 +118,8 @@ extension ControlServer {
     let registration = try jobs.setJob(definition, in: workspace, basedOn: version)
     return [
       "workspaceId": workspace.uuidString, "jobId": definition.id, "version": registration.version,
-      "enabled": registration.isEnabled, "warnings": rows(registration.warnings),
+      "enabled": registration.isEnabled, "stoppedTriggers": registration.stoppedTriggers,
+      "warnings": rows(registration.warnings),
     ]
   }
 
@@ -137,7 +138,7 @@ extension ControlServer {
           "scheduledAt": $0.schedule.plan.text(of: $0.run.scheduledAt),
         ]
       },
-      "truncated": result.plannedRuns.isTruncated,
+      "truncated": result.plannedRuns.isTruncated, "stoppedTriggers": result.stoppedTriggers,
     ]
     response["jobId"] = result.definition?.id
     response["currentVersion"] = result.currentVersion

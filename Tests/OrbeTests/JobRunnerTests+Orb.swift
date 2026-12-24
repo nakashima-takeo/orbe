@@ -118,13 +118,37 @@ extension JobRunnerTests {
     XCTAssertTrue(whole.stdout.contains(large))
   }
 
-  func testAStoppedTriggerIsShownUntilTheJobIsEnabled() throws {
-    openRunner()
-    serveOrb()
+  /// 起動を繰り返して止まったきっかけ `e` を持つ、`job` を登録する。
+  private func registerWithAStoppedTrigger() throws {
     try register(
       "job", ["triggers": [Self.event()], "concurrency": ["kind": "queue"]],
       steps: [Self.shell("a", "true", ["when": "trigger.payload == 1"])])
     for _ in 0...100 { _ = try emit() }
+  }
+
+  /// 定義を直しても、内容の同じきっかけは再開しない。知らせないと、直した AI が、動くようになったと判断する。
+  func testRegisteringTellsWhichTriggersStayStopped() throws {
+    openRunner()
+    serveOrb()
+    try registerWithAStoppedTrigger()
+    let definition = orb(["get", "job"]).stdout
+
+    for (event, isStopped) in [("pushed", true), ("tagged", false)] {
+      try definition.replacingOccurrences(of: "pushed", with: event)
+        .write(toFile: path("job.json"), atomically: true, encoding: .utf8)
+      let version = try XCTUnwrap(runner.store.job(JobStoreTests.key("job"))?.version)
+      let source = ["--file", path("job.json"), "--workspace", Self.workspace.uuidString]
+      for args in [["dry-run"], ["set", "--version", "\(version)"]] {
+        let told = orb(args + source).stderr
+        XCTAssertEqual(told.contains("stopped-trigger: e "), isStopped, "\(args) \(event): \(told)")
+      }
+    }
+  }
+
+  func testAStoppedTriggerIsShownUntilTheJobIsEnabled() throws {
+    openRunner()
+    serveOrb()
+    try registerWithAStoppedTrigger()
 
     let reason = "started 100 times in 10 minutes"
     XCTAssertEqual(rows(orb(["list"]).stdout)[0][4], "stopped-trigger")

@@ -243,9 +243,10 @@ extension JobRunner {
       let check = try check([definition], in: workspace)[0]
       guard check.issues.isEmpty else { throw JobDefinitionError(issues: check.issues) }
       let current = try store.job(JobKey(workspace: workspace, id: definition.id))
+      let stopped = try stoppedTriggers(of: definition, replacing: current)
       return JobRegistration(
         version: try store.setJob(definition, in: workspace, basedOn: version, now: time),
-        isEnabled: current?.isEnabled ?? true, warnings: check.warnings)
+        isEnabled: current?.isEnabled ?? true, stoppedTriggers: stopped, warnings: check.warnings)
     }
   }
 

@@ -129,7 +129,7 @@ private func jobSet(_ args: [String]) -> Never {
   var params = ["workspaceId": workspace, "definition": definition]
   params["version"] = version.map(JSONValue.init(integer:))
   let result = callJobOrExit("job_set", params)
-  noteIfDisabled(result)
+  noteWhatStaysStopped(result)
   respond(result) { result in
     printIssues("warning", result["warnings"])
     printRow([result["jobId"]?.text, result["version"]?.integer.map(String.init)])
@@ -146,7 +146,7 @@ private func jobDryRun(_ args: [String]) -> Never {
   if result["truncated"]?.flag == true {
     stderrLine("truncated: later planned runs omitted (lower --days)")
   }
-  noteIfDisabled(result)
+  noteWhatStaysStopped(result)
   if wantJSON { printJSON(.object(result)) } else { printDryRun(result) }
   exit(result["issues"]?.elements.isEmpty == true ? 0 : 1)
 }
@@ -162,10 +162,16 @@ private func printDryRun(_ result: [String: JSONValue]) {
   }
 }
 
-/// 無効のジョブは、定義を直しても、無効のまま変わらない。
-private func noteIfDisabled(_ result: [String: JSONValue]) {
-  guard result["enabled"]?.flag == false else { return }
-  stderrLine("disabled: the job does not start automatically (see: orb job enable)")
+/// 無効のジョブと、止めたきっかけは、定義を直しても、そのまま変わらない。
+private func noteWhatStaysStopped(_ result: [String: JSONValue]) {
+  if result["enabled"]?.flag == false {
+    stderrLine("disabled: the job does not start automatically (see: orb job enable)")
+  }
+  for trigger in result["stoppedTriggers"]?.elements ?? [] {
+    stderrLine(
+      "stopped-trigger: \(tsvCell(trigger.text ?? "")) does not start the job "
+        + "(see: orb job enable)")
+  }
 }
 
 private func jobExport(_ args: [String]) -> Never {
