@@ -116,25 +116,21 @@ final class BackgroundProcess {
 
   /// 止める（SIGTERM → 猶予 → SIGKILL）。どのスレッドからでも、何度呼んでもよい。起こす前なら起こさない。
   func stop() {
-    queue.async { [self] in
-      guard launched else {
-        stopRequested = true
-        return
-      }
-      terminate(.stopped)
-    }
+    queue.async { [self] in requestStop() }
   }
 
   /// 止める（`stop()` と同じ）が、SIGTERM を送り終えてから返る。終了処理の同期の安全網から呼ぶ。猶予後の SIGKILL と
   /// 回収は待たない。どのスレッドからでも呼べる。起こす前なら起こさない。
   func stopSignalSync() {
-    queue.sync {
-      guard launched else {
-        stopRequested = true
-        return
-      }
-      terminate(.stopped)
+    queue.sync { requestStop() }
+  }
+
+  private func requestStop() {
+    guard launched else {
+      stopRequested = true
+      return
     }
+    terminate(.stopped)
   }
 
   // MARK: - 起こす
@@ -154,31 +150,8 @@ final class BackgroundProcess {
       return failure
     }
 
-    var actions: posix_spawn_file_actions_t?
-    posix_spawn_file_actions_init(&actions)
-    defer { posix_spawn_file_actions_destroy(&actions) }
-    if let input {
-      posix_spawn_file_actions_adddup2(&actions, input.read, 0)
-    } else {
-      posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
-    }
-    posix_spawn_file_actions_adddup2(&actions, out.write, 1)
-    posix_spawn_file_actions_adddup2(&actions, err.write, 2)
-    posix_spawn_file_actions_addchdir_np(&actions, spec.directory)
-
-    var attr: posix_spawnattr_t?
-    posix_spawnattr_init(&attr)
-    defer { posix_spawnattr_destroy(&attr) }
-    Self.configure(&attr, isSuspended: isSuspended)
-
-    let argv = ([spec.executable] + spec.arguments).map { strdup($0) } + [nil]
-    let envp = spec.environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
-    defer {
-      argv.forEach { free($0) }
-      envp.forEach { free($0) }
-    }
-    var child: pid_t = 0
-    let rc = posix_spawn(&child, spec.executable, &actions, &attr, argv, envp)
+    let (child, rc) = Self.spawn(
+      spec, isSuspended: isSuspended, stdin: input?.read, stdout: out.write, stderr: err.write)
     Darwin.close(out.write)
     Darwin.close(err.write)
     if let input { Darwin.close(input.read) }
@@ -364,11 +337,6 @@ final class BackgroundProcess {
     for source in sources where !source.isCancelled { source.cancel() }
     var status: Int32 = 0
     let reaped = waitpid(pid, &status, 0) == pid
-    complete(stopReason ?? (reaped ? Self.ending(fromWaitStatus: status) : .exited(-1)))
-  }
-
-  static func ending(fromWaitStatus status: Int32) -> Ending {
-    let signal = status & 0x7f
-    return signal == 0 ? .exited((status >> 8) & 0xff) : .signaled(signal)
+    complete(stopReason ?? (reaped ? Ending(waitStatus: status) : .exited(-1)))
   }
 }

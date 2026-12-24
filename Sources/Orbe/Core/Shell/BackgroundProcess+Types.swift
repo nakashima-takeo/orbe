@@ -63,3 +63,11 @@ extension BackgroundProcess.Capture {
     case tail
   }
 }
+
+extension BackgroundProcess.Ending {
+  /// `waitpid` が返す状態から作る。
+  init(waitStatus status: Int32) {
+    let signal = status & 0x7f
+    self = signal == 0 ? .exited((status >> 8) & 0xff) : .signaled(signal)
+  }
+}

@@ -1,8 +1,40 @@
 import Darwin
 
 extension BackgroundProcess {
+  /// 子を起こす。返す `rc` は、成功なら 0、失敗なら errno。`stdin` が nil なら、標準入力は空にする。
+  static func spawn(
+    _ spec: Spec, isSuspended: Bool, stdin: Int32?, stdout: Int32, stderr: Int32
+  ) -> (pid: pid_t, rc: Int32) {
+    var actions: posix_spawn_file_actions_t?
+    posix_spawn_file_actions_init(&actions)
+    defer { posix_spawn_file_actions_destroy(&actions) }
+    if let stdin {
+      posix_spawn_file_actions_adddup2(&actions, stdin, 0)
+    } else {
+      posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+    }
+    posix_spawn_file_actions_adddup2(&actions, stdout, 1)
+    posix_spawn_file_actions_adddup2(&actions, stderr, 2)
+    posix_spawn_file_actions_addchdir_np(&actions, spec.directory)
+
+    var attr: posix_spawnattr_t?
+    posix_spawnattr_init(&attr)
+    defer { posix_spawnattr_destroy(&attr) }
+    configure(&attr, isSuspended: isSuspended)
+
+    let argv = ([spec.executable] + spec.arguments).map { strdup($0) } + [nil]
+    let envp = spec.environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+    defer {
+      argv.forEach { free($0) }
+      envp.forEach { free($0) }
+    }
+    var pid: pid_t = 0
+    let rc = posix_spawn(&pid, spec.executable, &actions, &attr, argv, envp)
+    return (pid, rc)
+  }
+
   /// 子は専用のグループで起こし、fd を漏らさず、Orbe から継ぐシグナルの扱いを素に戻す。
-  static func configure(_ attr: inout posix_spawnattr_t?, isSuspended: Bool) {
+  private static func configure(_ attr: inout posix_spawnattr_t?, isSuspended: Bool) {
     // CLOEXEC_DEFAULT: Orbe が持つソケット・pty・他の実行の pipe を子に漏らさない（file actions で dup2 した 0〜2 だけが渡る）。
     posix_spawnattr_setflags(
       &attr,
