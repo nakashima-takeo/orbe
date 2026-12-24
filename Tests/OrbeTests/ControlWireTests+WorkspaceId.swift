@@ -21,6 +21,7 @@ extension ControlWireTests {
         "rename_workspace", "set_workspace_root", "remove_workspace",
         "harness_status", "harness_plugin_list", "harness_plugin_set", "harness_role_list",
         "harness_priority_list", "harness_priority_set",
+        "job_list",
       ], "workspaceId を読む動詞の全部")
 
     for (method, params) in verbs {

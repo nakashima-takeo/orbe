@@ -78,7 +78,11 @@ extension ControlWireTests {
       ("completion_accept", ["tabId": tab]),
       ("session_log", ["since": "2026-01-01T00:00:00.000Z", "limit": 10]),
       ("restore_sessions", ["sessionIds": ["sess-1"]]),
-    ] + harnessRequests
+    ] + harnessRequests + jobRequests
+  }
+
+  private var jobRequests: [(method: String, params: [String: Any])] {
+    [("job_list", ["workspaceId": Self.workspace])]
   }
 
   /// `validRequests` を method 引きにしたもの。

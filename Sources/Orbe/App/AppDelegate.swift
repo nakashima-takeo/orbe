@@ -86,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       windowController?.workspaces.first { $0.id == id }?.rootPath
     }
     jobRunner = runner
+    ControlServer.shared.jobs = runner
     windowController.onWorkspaceRemoved = { workspace in
       MainActor.assumeIsolated { runner.removeWorkspace(workspace) }
     }

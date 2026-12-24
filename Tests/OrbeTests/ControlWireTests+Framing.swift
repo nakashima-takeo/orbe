@@ -44,11 +44,11 @@ extension ControlWireTests {
     wire.barrier()
   }
 
-  /// 改行の来ないまま 1 行が上限（1 MiB）を超えたら接続を畳む（メモリ枯渇防止）。
+  /// 改行の来ないまま 1 行が上限（8 MiB）を超えたら接続を畳む（メモリ枯渇防止）。
   func testOverlongLineWithoutNewlineDisconnects() {
     let wire = startWire(target: FakeControlTarget())
 
-    wire.sendRaw(Data(repeating: 0x78, count: (1 << 20) + 4096))  // 'x' を上限超まで、改行なし
+    wire.sendRaw(Data(repeating: 0x78, count: (8 << 20) + 4096))  // 'x' を上限超まで、改行なし
 
     wire.waitForDisconnect()
   }
