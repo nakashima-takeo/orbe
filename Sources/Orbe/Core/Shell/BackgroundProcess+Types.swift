@@ -53,7 +53,7 @@ extension BackgroundProcess {
     case signaled(Int32)
     case limited(Limit)
     case stopped
-    /// `posix_spawn` の失敗（errno）。
+    /// 起動できなかったか、グループの記録を作れなかった（errno）。どちらも、コマンドは動いていない。
     case launchFailed(Int32)
   }
 

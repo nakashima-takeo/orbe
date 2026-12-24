@@ -13,7 +13,8 @@ struct JobRunFolders: Sendable {
     folder(of: run).appendingPathComponent("output-\(UUID().uuidString).json")
   }
 
-  /// 番号が `group` のプロセスグループの記録。Orbe が強制終了して残った記録は、フォルダごと消す。
+  /// 番号が `group` のプロセスグループの記録。Orbe が先に終わって残った記録は、次の起動で、グループが空だと確かめたら消す。
+  /// 確かめられなかった記録は、実行のフォルダごと消す。
   func groupRecord(_ group: pid_t, of run: UUID) -> ProcessGroupRecord {
     ProcessGroupRecord(file: folder(of: run).appendingPathComponent("group-\(group)"))
   }
