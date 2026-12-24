@@ -114,6 +114,11 @@ const OrbeRebuild = (() => {
     for (let open = end?.parentElement, outer; open; open = outer) {
       outer = open.parentElement;
       if (open.localName === "details") open.setAttribute("open", "");
+      // 画像を出せない `picture` は、中身ごと代わりの枠になる。
+      if (open.localName === "picture") {
+        const nodes = [...open.childNodes];
+        open.after(...nodes.slice(nodes.findIndex(({ localName }) => localName === "img") + 1));
+      }
       if (DROPPED.has(open.localName)) open.replaceWith(...open.childNodes);
     }
     end?.remove();
