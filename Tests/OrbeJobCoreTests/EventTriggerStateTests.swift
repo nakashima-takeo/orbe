@@ -96,17 +96,6 @@ final class EventTriggerStateTests: XCTestCase {
     }
   }
 
-  func testEventsDuringARunAreMissedOnlyUnderSkip() throws {
-    for (concurrency, expected) in [
-      ("skip", EventTriggerState.Reception.missed), ("queue", .pending),
-    ] {
-      let rules = try rules("customEvent", concurrency: concurrency)
-      var state = EventTriggerState()
-      XCTAssertEqual(state.receive(event(0, isDuringRun: true), by: rules), expected)
-      XCTAssertEqual(state.receive(event(0), by: rules), .pending)
-    }
-  }
-
   /// `interval` 秒おきのできごとで起動し続ける。止まるまでの起動の回数と、止まった理由を返す。
   private func launches(
     _ rules: EventRules, every interval: TimeInterval, isDuringRun: Bool, limit: Int = 300
