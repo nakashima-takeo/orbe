@@ -78,46 +78,7 @@ extension ControlWireTests {
       ("completion_accept", ["tabId": tab]),
       ("session_log", ["since": "2026-01-01T00:00:00.000Z", "limit": 10]),
       ("restore_sessions", ["sessionIds": ["sess-1"]]),
-    ] + harnessRequests + jobRequests
-  }
-
-  /// 登録する動詞には、呼ぶたびに新しい ID を渡す。ほかの動詞の宛先は、`registerJobTargets` が登録する。
-  private var jobRequests: [(method: String, params: [String: Any])] {
-    let ws = Self.workspace
-    let target = Self.jobTarget
-    return [
-      ("calendar_list", ["calendarId": target]),
-      ("calendar_set", ["definition": ["id": UUID().uuidString]]),
-      ("calendar_delete", ["calendarId": target]),
-      ("job_resource_list", [:]),
-      ("job_resource_set", ["name": UUID().uuidString, "capacity": 2]),
-      ("job_resource_delete", ["name": target]),
-      ("job_list", ["workspaceId": ws]),
-      ("job_get", ["workspaceId": ws, "jobId": target]),
-      ("job_set", ["workspaceId": ws, "definition": Self.job(UUID().uuidString)]),
-      ("job_dry_run", ["workspaceId": ws, "definition": Self.job(target), "days": 7]),
-      ("job_operate", ["workspaceId": ws, "jobId": target, "action": "enable"]),
-      ("job_export", ["workspaceId": ws]),
-      ("job_import", ["workspaceId": ws, "bundle": ["jobs": []]]),
-    ]
-  }
-
-  private static let jobTarget = "target"
-
-  private static func job(_ id: String) -> [String: Any] {
-    ["id": id, "steps": [["id": "a", "kind": "command", "shell": "true"]]]
-  }
-
-  /// `validRequests` のジョブの動詞の宛先を登録する。
-  private func registerJobTargets(on wire: ControlWire) {
-    let target = Self.jobTarget
-    for (method, params) in [
-      ("calendar_set", ["definition": ["id": target]]),
-      ("job_resource_set", ["name": target, "capacity": 1]),
-      ("job_set", ["workspaceId": Self.workspace, "definition": Self.job(target)]),
-    ] as [(String, [String: Any])] {
-      XCTAssertNil(wire.request(id: 0, method: method, params: params)?["error"], method)
-    }
+    ] + harnessRequests + jobRequests + jobRunRequests
   }
 
   /// `validRequests` を method 引きにしたもの。
@@ -190,37 +151,43 @@ extension ControlWireTests {
       RequiredParam(method: "job_export", key: "workspaceId", code: -32602),
       RequiredParam(method: "job_import", key: "workspaceId", code: -32602),
       RequiredParam(method: "job_import", key: "bundle", code: -32602),
-    ]
+    ] + requiredJobRunParams
   }
 
   // MARK: - 方式 1: ガードのある必須 param
 
   /// 正しい名前の一式は成功し、必須キーを 1 つ落とすと定められたコードになる。
   /// サーバ側でキーを改名すると「落とした」のと同じになり、成功側の assert が落ちる。
-  func testRequiredParamNamesAreFixed() {
+  func testRequiredParamNamesAreFixed() throws {
+    try storeJobs()
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
     registerJobTargets(on: wire)
+    let fixtures = fixtures(fake)
     var id = 0
 
-    for spec in requiredParams {
-      guard let full = fixtures(fake)[spec.method] else {
-        XCTFail("\(spec.method) の正しい params 一式が表に無い")
+    // ジョブの操作は、同じものを 2 度は受け付けないので、正しい一式は method ごとに 1 度だけ送る。
+    let methods = Dictionary(grouping: requiredParams, by: \.method).sorted { $0.key < $1.key }
+    for (method, specs) in methods {
+      guard let full = fixtures[method] else {
+        XCTFail("\(method) の正しい params 一式が表に無い")
         continue
       }
       id += 1
-      let accepted = wire.request(id: id, method: spec.method, params: full)
+      let accepted = wire.request(id: id, method: method, params: full)
       XCTAssertNil(
         accepted?["error"],
-        "\(spec.method) は正しいキー名（\(full.keys.sorted().joined(separator: ", "))）で成功する"
+        "\(method) は正しいキー名（\(full.keys.sorted().joined(separator: ", "))）で成功する"
           + "——サーバ側だけキーを改名するとここが落ちる")
 
-      id += 1
-      var dropped = full
-      dropped[spec.key] = nil
-      XCTAssertEqual(
-        errorCode(wire.request(id: id, method: spec.method, params: dropped)), spec.code,
-        "\(spec.method) から \(spec.key) を落とすと \(spec.code)")
+      for spec in specs {
+        id += 1
+        var dropped = full
+        dropped[spec.key] = nil
+        XCTAssertEqual(
+          errorCode(wire.request(id: id, method: method, params: dropped)), spec.code,
+          "\(method) から \(spec.key) を落とすと \(spec.code)")
+      }
     }
   }
 

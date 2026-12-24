@@ -36,8 +36,8 @@ struct ControlVerb {
 extension ControlServer {
   /// 動詞の表。受け口はここだけを引き、無い method は -32601（method 名だけで決まる）。行の鍵はハンドラが読む鍵と
   /// ちょうど同じで、MCP に出す道具の `inputSchema` の欄とも一致する（テストで縛る）。
-  static let verbs = coreVerbs.merging(jobDefinitionVerbs) { _, _ in
-    preconditionFailure("動詞が 2 つの表にある")
+  static let verbs = [jobDefinitionVerbs, jobRunVerbs].reduce(coreVerbs) { verbs, more in
+    verbs.merging(more) { _, _ in preconditionFailure("動詞が 2 つの表にある") }
   }
 
   private static let coreVerbs: [String: ControlVerb] = [

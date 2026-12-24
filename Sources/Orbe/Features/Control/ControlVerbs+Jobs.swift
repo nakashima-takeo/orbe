@@ -32,3 +32,40 @@ extension ControlServer {
       ["workspaceId": .workspaceId, "bundle": .json], .jobs(missing: "job", importJobs)),
   ]
 }
+
+extension ControlServer {
+  /// 予定の回と実行の動詞。
+  static let jobRunVerbs: [String: ControlVerb] = [
+    "job_plan_list": ControlVerb(
+      ["workspaceId": .workspaceId, "jobId": .string, "days": .int],
+      .jobs(missing: "job", listPlannedRuns)),
+    "job_plan_operate": ControlVerb(
+      [
+        "workspaceId": .workspaceId, "jobId": .string, "triggerId": .string,
+        "scheduledAt": .dateTime, "action": .string,
+      ], .jobs(missing: "planned run", operatePlannedRun)),
+    "job_plan_reschedule": ControlVerb(
+      [
+        "workspaceId": .workspaceId, "jobId": .string, "triggerId": .string,
+        "scheduledAt": .dateTime, "startsAt": .dateTime,
+      ], .jobs(missing: "planned run", reschedulePlannedRun)),
+    "job_start": ControlVerb(
+      ["workspaceId": .workspaceId, "jobId": .string, "params": .json],
+      .jobs(missing: "job", startJob)),
+    "job_run_list": ControlVerb(
+      ["workspaceId": .workspaceId, "jobId": .string, "before": .int, "limit": .int],
+      .jobs(missing: "job", listJobRuns)),
+    "job_run_get": ControlVerb(["runId": .runId], .jobs(missing: "run", getJobRun)),
+    "job_run_wait": ControlVerb(
+      ["runId": .runId, "timeoutMs": .int], .connection(waitForJobRun)),
+    "job_run_log": ControlVerb(
+      ["runId": .runId, "stepId": .string, "attempt": .int, "tailBytes": .int],
+      .connection(readJobRunLog)),
+    "job_step_operate": ControlVerb(
+      ["runId": .runId, "stepId": .string, "action": .string],
+      .jobs(missing: "run", operateJobStep)),
+    "job_rerun": ControlVerb(
+      ["runId": .runId, "stepIds": .strings], .jobs(missing: "run", rerunJob)),
+    "job_cancel": ControlVerb(["runId": .runId], .jobs(missing: "run", cancelJobRun)),
+  ]
+}
