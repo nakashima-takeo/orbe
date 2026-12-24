@@ -11,16 +11,20 @@ enum HarnessPromptTemplate {
   }
 
   static func render(mode: RoleMode, hasAgentTool: Bool) -> String {
-    var sections = [introSection]
+    let describesSkill = mode != .unavailableRole
+    let describesAgent = describesSkill && (mode == .root || hasAgentTool)
+    var sections = [
+      introSection(describesSkill: describesSkill, describesAgent: describesAgent)
+    ]
     if mode == .rolelessChild {
       sections.append(rolelessChildSection)
     }
-    if mode != .unavailableRole {
+    if describesSkill {
       sections.append(skillSection)
-      if mode == .root || hasAgentTool {
-        sections.append(agentSection)
-        sections.append(listModelsSection)
-      }
+    }
+    if describesAgent {
+      sections.append(agentSection)
+      sections.append(listModelsSection)
     }
     sections.append(askParentSection(isRoot: mode == .root))
     sections.append(askUserQuestionSection)
@@ -30,12 +34,41 @@ enum HarnessPromptTemplate {
     return sections.joined(separator: "\n\n")
   }
 
-  private static let introSection = """
-    # Orbe ハーネス
+  /// CLI 自身のツールとの使い分けは、このセッションで使えるツールの分だけを書く。
+  private static func introSection(describesSkill: Bool, describesAgent: Bool) -> String {
+    let harness = HarnessMCPServer.serverName
+    var rules: [String] = []
+    if describesSkill {
+      rules.append(
+        """
+        - スキル: 「使えるスキル」に記載されたスキルは `\(harness)` の `Skill`、それ以外は CLI 自身の機能で読み込みます。\
+        同じ名前のスキルが両方にある場合は、利用者が CLI のスキルを指定したときを除き、「使えるスキル」のものを使用します。
+        """)
+    }
+    if describesAgent {
+      rules.append(
+        """
+        - 委譲: `\(harness)` の `Agent` を使用します。\
+        読み込んだスキルなどの手順が CLI 自身のサブエージェントを指定している場合は、その手順に従います。
+        """)
+    }
+    rules.append("- 利用者への質問: `\(harness)` の `AskUserQuestion` を使用します。")
+    rules.append(
+      """
+      - Orbe のタブ・workspace・端末のエージェントの操作: MCP サーバー `\(HarnessControlMCPServer.serverName)` のツールを使用します。\
+      この会話を動かしている Orbe に接続しています。
+      """)
+    return """
+      # Orbe ハーネス
 
-    Orbe は MCP サーバー `\(HarnessMCPServer.serverName)` を通じてハーネス専用ツールを提供します。
-    スキルの読み込み、子セッションの起動や継続、親セッションまたは利用者への質問には、組み込みの同等ツールではなく `\(HarnessMCPServer.serverName)` のツールを使用してください。
-    """
+      Orbe は MCP サーバー `\(harness)` を通じてハーネス専用ツールを提供します。\
+      以下の節と Orbe からの配信メッセージに書かれた `Skill`・`Agent`・`ListModels`・`AskParent`・`AskUserQuestion` は、`\(harness)` のツールを指します。
+
+      CLI 自身のスキル・サブエージェント・MCP サーバーも使用できます。用途が重なるツールは、次のように使い分けてください。
+
+      \(rules.joined(separator: "\n"))
+      """
+  }
 
   private static let rolelessChildSection = """
     このセッションは、親セッションから役割を指定せずに起動された子セッションです。\
@@ -46,7 +79,7 @@ enum HarnessPromptTemplate {
     ## Skill
 
     スキルの本文（手順と制約）を読み込みます。`skill` にスキル名を指定し、必要に応じて `args` に引数を渡してください。
-    使用できるのは「使えるスキル」に記載されたスキルのみです。
+    指定できるのは「使えるスキル」に記載されたスキルのみです。
     """
 
   private static let agentSection = """
