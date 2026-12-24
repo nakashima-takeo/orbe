@@ -48,7 +48,11 @@ final class ControlWire {
   init(target: FakeControlTarget?) {
     self.target = target
     jobs = MainActor.assumeIsolated {
-      JobRunner { $0 == FakeControlTarget.workspaceId ? TestScratch.caseDir.path : nil }
+      JobRunner(
+        extensionCatalog: { _ in nil },
+        workspaceFolder: {
+          $0 == FakeControlTarget.workspaceId ? TestScratch.caseDir.path : nil
+        })
     }
     ControlServer.shared.target = target
     ControlServer.shared.jobs = jobs

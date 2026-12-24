@@ -22,7 +22,7 @@ extension JobRunnerTests {
     runners.append(
       JobRunner(
         now: now, clock: isTimed ? timers.clock : .uptime,
-        localTimeZone: { [unowned self] in localTimeZone },
+        localTimeZone: { [unowned self] in localTimeZone }, extensionCatalog: { _ in nil },
         workspaceFolder: { [unowned self] in folders[$0] }))
   }
 
@@ -33,6 +33,13 @@ extension JobRunnerTests {
     let definition = try JobStoreTests.define(id, fields, steps: steps)
     let current = try runner.store.job(JobKey(workspace: workspace, id: id))?.version
     _ = try runner.setJob(definition, in: workspace, basedOn: current)
+  }
+
+  /// 検査を通さずに登録する。登録した後に指していたものが無くなった定義の代わりにする。
+  func registerUnchecked(_ id: String, _ fields: JobFields = [:], steps: [JobFields]) throws {
+    _ = try runner.store.setJob(
+      JobStoreTests.define(id, fields, steps: steps), in: Self.workspace, basedOn: nil,
+      now: runner.currentTime())
   }
 
   nonisolated static func shell(

@@ -11,35 +11,58 @@ public struct JobKey: Hashable, Sendable {
   }
 }
 
-/// 登録済みのジョブ全体の、`subjob` の呼び出しと、完了での起動のつながり。
+/// 登録済みのもの全体。ジョブどうしのつながり（`subjob` の呼び出しと、完了での起動）と、ジョブが使うものの有無を調べる。
 public struct JobGraph: Sendable {
+  /// 登録したものを使っているジョブ。
+  public struct User: Equatable, Sendable {
+    public let job: JobKey
+    /// 定義の中の場所。
+    public let place: String
+  }
+
   /// `subjob` の入れ子の上限。
   public static let longestNest = 10
 
   private let jobs: [JobKey: JobDefinition]
+  private let calendars: Set<String>
+  private let resources: Set<String>
+  private let workspaces: Set<UUID>
   /// そのジョブを `subjob` で呼ぶジョブ。
   private let callers: [JobKey: [JobKey]]
   /// そのジョブの完了をきっかけにするジョブ。
   private let followers: [JobKey: [JobKey]]
 
-  public init(_ jobs: [JobKey: JobDefinition]) {
+  /// `calendars` と `resources` は、登録済みのカレンダーの ID とリソースの名前。`workspaces` は、`JobDefinition.watchedWorkspaces`
+  /// のうち、今あるもの。
+  public init(
+    _ jobs: [JobKey: JobDefinition], calendars: Set<String>, resources: Set<String>,
+    workspaces: Set<UUID>
+  ) {
     var callers: [JobKey: [JobKey]] = [:]
     var followers: [JobKey: [JobKey]] = [:]
-    let sorted = jobs.sorted {
-      ($0.key.id, $0.key.workspace.uuidString) < ($1.key.id, $1.key.workspace.uuidString)
-    }
-    for (key, job) in sorted {
+    for (key, job) in Self.sorted(jobs) {
       for call in job.calls(from: key.workspace) { callers[call.target, default: []].append(key) }
       for watch in job.watches(from: key.workspace) {
         followers[watch.target, default: []].append(key)
       }
     }
     self.jobs = jobs
+    self.calendars = calendars
+    self.resources = resources
+    self.workspaces = workspaces
     self.callers = callers
     self.followers = followers
   }
 
-  /// `key` の定義が、ほかのジョブとの間に持つ誤り。`key` を登録した後の全体から作ったグラフに対して呼ぶ。
+  private static func sorted(
+    _ jobs: [JobKey: JobDefinition]
+  ) -> [(key: JobKey, value: JobDefinition)] {
+    jobs.sorted {
+      ($0.key.id, $0.key.workspace.uuidString) < ($1.key.id, $1.key.workspace.uuidString)
+    }
+  }
+
+  /// `key` の定義が、登録済みのものとの間に持つ誤り。`key` を登録した後の全体から作ったグラフに対して呼ぶ。
   public func issues(of key: JobKey) -> [JobDefinitionIssue] {
     guard let job = jobs[key] else {
       preconditionFailure("調べるジョブは、全体に含めて渡す")
@@ -52,8 +75,17 @@ public struct JobGraph: Sendable {
         log.report(call.place, "unknown job \(name(of: call.target, from: key))")
       }
     }
-    for watch in job.watches(from: key.workspace) where jobs[watch.target] == nil {
-      log.report(watch.place, "unknown job \(name(of: watch.target, from: key))")
+    for watch in job.watches(from: key.workspace) {
+      let workspace = watch.target.workspace
+      if workspace != key.workspace, !workspaces.contains(workspace) {
+        log.report(
+          "triggers[\(watch.index)].workspaceId", "unknown workspace \(workspace.uuidString)")
+      } else if jobs[watch.target] == nil {
+        log.report(watch.place, "unknown job \(name(of: watch.target, from: key))")
+      }
+    }
+    for use in job.calendarUses where !calendars.contains(use.calendar) {
+      log.report(use.place, "unknown calendar \"\(use.calendar)\"")
     }
     let started = Reachability(from: key) { calls(from: $0) + (followers[$0] ?? []) }
     if let cycle = started.cycle {
@@ -64,6 +96,30 @@ public struct JobGraph: Sendable {
       checkHeldResources(around: key, log)
     }
     return log.issues
+  }
+
+  /// `key` の定義で、登録は妨げないが、書き誤りかもしれないもの。
+  public func warnings(of key: JobKey) -> [JobDefinitionIssue] {
+    (jobs[key]?.resourceUses ?? []).flatMap { use in
+      use.resources.subtracting(resources).sorted().map {
+        JobDefinitionIssue(
+          place: use.place, reason: "resource \"\($0)\" is not registered; its capacity is 1")
+      }
+    }
+  }
+
+  /// `key` のジョブを呼び出しているか、その完了をきっかけにしているジョブ。
+  public func users(of key: JobKey) -> [User] {
+    Self.sorted(jobs).flatMap { user, job in
+      (job.calls(from: user.workspace) + job.watches(from: user.workspace))
+        .filter { $0.target == key }.map { User(job: user, place: $0.place) }
+    }
+  }
+
+  public func users(ofCalendar calendar: String) -> [User] {
+    Self.sorted(jobs).flatMap { user, job in
+      job.calendarUses.filter { $0.calendar == calendar }.map { User(job: user, place: $0.place) }
+    }
   }
 
   private func calls(from key: JobKey) -> [JobKey] {
@@ -218,5 +274,36 @@ extension JobDefinition {
         target: JobKey(workspace: other ?? workspace, id: id), index: index,
         place: "triggers[\(index)].job")
     }
+  }
+
+  /// きっかけに指定したカレンダー。
+  fileprivate var calendarUses: [(calendar: String, place: String)] {
+    triggers.enumerated().compactMap { index, trigger in
+      let calendar =
+        switch trigger.source {
+        case .schedule(let schedule): schedule.calendar
+        case .event(_, let gate): gate.calendar
+        }
+      return calendar.map { ($0, "triggers[\(index)].calendar") }
+    }
+  }
+
+  fileprivate var resourceUses: [(resources: Set<String>, place: String)] {
+    [(resources, "resources")]
+      + steps.enumerated().map { ($1.resources, "steps[\($0)].resources") }
+  }
+
+  /// きっかけに指定したカレンダーの ID。
+  public var calendars: Set<String> { Set(calendarUses.map(\.calendar)) }
+
+  /// ジョブの完了をきっかけにするときに、明示したワークスペース。
+  public var watchedWorkspaces: Set<UUID> {
+    Set(
+      triggers.compactMap { trigger in
+        guard case .event(.jobCompleted(_, let workspace, _), _) = trigger.source else {
+          return nil
+        }
+        return workspace
+      })
   }
 }

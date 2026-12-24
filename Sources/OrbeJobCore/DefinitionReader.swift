@@ -6,12 +6,25 @@ public struct JobDefinitionIssue: Equatable, Sendable {
   public let place: String
   public let reason: String
 
+  public init(place: String, reason: String) {
+    self.place = place
+    self.reason = reason
+  }
+
   public var message: String { place.isEmpty ? reason : "\(place): \(reason)" }
+
+  /// 定義を `outer` に置いた JSON の中での誤り。
+  public func inside(_ outer: String) -> JobDefinitionIssue {
+    let separator = place.isEmpty || place.hasPrefix("[") ? "" : "."
+    return JobDefinitionIssue(place: outer + separator + place, reason: reason)
+  }
 }
 
 public struct JobDefinitionError: Error, Equatable, Sendable {
   /// 1 件以上。
   public let issues: [JobDefinitionIssue]
+
+  public init(issues: [JobDefinitionIssue]) { self.issues = issues }
 
   public var message: String { issues.map(\.message).joined(separator: "\n") }
 }
@@ -31,15 +44,27 @@ final class IssueLog {
   }
 }
 
-/// 定義の JSON を読む。`read` には、最上位の項目と、JSON 全体の値を渡す。
-func readDocument<T>(
-  _ json: Data, _ read: (FieldReader, JSONValue) -> T?
-) throws(JobDefinitionError) -> T {
-  let log = IssueLog()
-  let document: JSONValue
-  do { document = try JSONValue(json: json) } catch {
-    throw JobDefinitionError(issues: [JobDefinitionIssue(place: "", reason: error.reason)])
+extension JSONValue {
+  /// 定義の JSON を読む。
+  init(definition json: Data) throws(JobDefinitionError) {
+    do { try self.init(json: json) } catch { throw JobDefinitionError(error) }
   }
+}
+
+extension JobDefinitionError {
+  fileprivate init(_ error: JSONReadError) {
+    self.init(issues: [JobDefinitionIssue(place: "", reason: error.reason)])
+  }
+}
+
+/// 定義の値を読む。`read` には、最上位の項目と、値の全体を渡す。`outerNest` は、`document` が定義を包む入れ子の段数。
+func readDocument<T>(
+  _ document: JSONValue, outerNest: Int = 0, _ read: (FieldReader, JSONValue) -> T?
+) throws(JobDefinitionError) -> T {
+  guard document.fits(JSONValue.longestNest + outerNest) else {
+    throw JobDefinitionError(.nestedTooDeep)
+  }
+  let log = IssueLog()
   let result = JSONCursor(value: document, place: "", log: log).object { read($0, document) }
   try log.throwIfAny()
   guard let result else { preconditionFailure("読めない値は、必ず誤りとして記録される") }
@@ -155,6 +180,17 @@ struct JSONCursor {
     let result = read(reader)
     reader.reportUnknown()
     return result
+  }
+
+  /// ほかの JSON の中に置いた定義。誤りの場所は、外側の JSON の中の場所にする。
+  func definition<T>(_ read: (JSONValue) throws(JobDefinitionError) -> T) -> T? {
+    do { return try read(value) } catch {
+      for issue in error.issues {
+        let moved = issue.inside(place)
+        log.report(moved.place, moved.reason)
+      }
+      return nil
+    }
   }
 
   static func join(_ place: String, _ key: String) -> String {

@@ -133,29 +133,49 @@ extension JobRunner {
   /// 有効で、ワークスペースがあり、定義と、指定したカレンダーを読めるジョブの、予定のきっかけ。起動・一覧・操作は、すべてここから
   /// 始める。別に求めると、一覧に出ているのに起動しない回ができる。
   func schedules(of jobs: [StoredJob]) throws -> [ScheduledTrigger] {
-    let calendars = Dictionary(
-      uniqueKeysWithValues: try store.calendars().compactMap { stored in
-        (try? stored.definition.get()).map { (stored.id, $0.calendar) }
-      })
+    let calendars = try readableCalendars()
     return try jobs.flatMap { job -> [ScheduledTrigger] in
-      guard job.isEnabled, workspaceFolder(job.key.workspace) != nil,
+      guard job.isEnabled, hasWorkspace(job.key.workspace),
         let definition = try? job.definition.get()
       else { return [] }
       let evaluations = try store.evaluations(of: job.key)
-      let changes = try store.plannedRuns(of: job.key)
-      return definition.triggers.compactMap { trigger in
-        guard case .schedule(let schedule) = trigger.source,
-          let calendar = schedule.calendar.map({ calendars[$0] }) ?? JobCalendar(),
-          let evaluatedAt = evaluations[trigger.id]
-        else { return nil }
-        let address = TriggerAddress(job: job.key, trigger: trigger.id)
-        return ScheduledTrigger(
-          address: address, definition: definition,
-          plan: TriggerPlan(
-            schedule, calendar: calendar, localTimeZone: localTimeZone,
-            changes: changes.filter { $0.key.trigger == address }.map(\.value),
-            evaluatedAt: evaluatedAt))
-      }
+      return schedules(
+        of: definition, job.key, calendars, changes: try store.plannedRuns(of: job.key)
+      ) { evaluations[$0] }
+    }
+  }
+
+  /// `definition` を今登録したときの、予定のきっかけ。
+  func schedules(
+    of definition: JobDefinition, _ job: JobKey, asOf time: Date
+  ) throws -> [ScheduledTrigger] {
+    schedules(of: definition, job, try readableCalendars(), changes: [:]) { _ in time }
+  }
+
+  private func readableCalendars() throws -> [String: JobCalendar] {
+    Dictionary(
+      uniqueKeysWithValues: try store.calendars().compactMap { stored in
+        (try? stored.definition.get()).map { (stored.id, $0.calendar) }
+      })
+  }
+
+  /// `evaluatedAt` は、きっかけの ID から、評価を終えた時刻を返す。
+  private func schedules(
+    of definition: JobDefinition, _ job: JobKey, _ calendars: [String: JobCalendar],
+    changes: [PlannedRunKey: PlannedRun], evaluatedAt: (String) -> Date?
+  ) -> [ScheduledTrigger] {
+    definition.triggers.compactMap { trigger in
+      guard case .schedule(let schedule) = trigger.source,
+        let calendar = schedule.calendar.map({ calendars[$0] }) ?? JobCalendar(),
+        let evaluatedAt = evaluatedAt(trigger.id)
+      else { return nil }
+      let address = TriggerAddress(job: job, trigger: trigger.id)
+      return ScheduledTrigger(
+        address: address, definition: definition,
+        plan: TriggerPlan(
+          schedule, calendar: calendar, localTimeZone: localTimeZone,
+          changes: changes.filter { $0.key.trigger == address }.map(\.value),
+          evaluatedAt: evaluatedAt))
     }
   }
 
@@ -182,10 +202,18 @@ extension JobRunner {
 
 /// 予定に関わる登録。`JobStore` を直接呼ぶと、ちょうど時刻の来ていた回が起動しないまま評価済みになり、次に評価する時刻も古いまま残る。
 extension JobRunner {
+  /// 検査を通らなければ、誤りをすべて並べた `JobDefinitionError` を投げる。
   func setJob(
     _ definition: JobDefinition, in workspace: UUID, basedOn version: Int?
-  ) throws -> Int {
-    try register { try store.setJob(definition, in: workspace, basedOn: version, now: $0) }
+  ) throws -> JobRegistration {
+    try register { time in
+      try requireWorkspace(workspace)
+      let check = try check([definition], in: workspace)[0]
+      guard check.issues.isEmpty else { throw JobDefinitionError(issues: check.issues) }
+      return JobRegistration(
+        version: try store.setJob(definition, in: workspace, basedOn: version, now: time),
+        warnings: check.warnings)
+    }
   }
 
   func setEnabled(_ isEnabled: Bool, _ job: JobKey) throws {
@@ -196,8 +224,16 @@ extension JobRunner {
     try register { try store.setCalendar(definition, basedOn: version, now: $0) }
   }
 
+  /// 使っているジョブがあれば消さない。カレンダーが無くなると、使っていたジョブは、起動しないまま気づかれない。
+  func deleteCalendar(_ id: String) throws -> Bool {
+    try register { _ in
+      try requireUnused("calendar", by: graph().users(ofCalendar: id))
+      return try store.deleteCalendar(id)
+    }
+  }
+
   /// 評価と書き換えに、同じ時刻を使う。別に読むと、間に時刻の来た回が失われる。
-  private func register<T>(_ write: (Date) throws -> T) throws -> T {
+  func register<T>(_ write: (Date) throws -> T) throws -> T {
     let time = currentTime()
     try prepareForOperation(at: time)
     let result = try write(time)

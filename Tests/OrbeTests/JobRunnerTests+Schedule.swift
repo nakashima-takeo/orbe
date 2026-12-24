@@ -192,7 +192,7 @@ extension JobRunnerTests {
       try register(id, ["triggers": [Self.hourly()]], steps: steps)
     }
     try register("orphan", ["triggers": [Self.hourly()]], steps: steps, in: removed)
-    try register(
+    try registerUnchecked(
       "partial", ["triggers": [Self.hourly("no-calendar", calendar: "none"), Self.hourly()]],
       steps: steps)
     try runner.setEnabled(false, JobStoreTests.key("disabled"))

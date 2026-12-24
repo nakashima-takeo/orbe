@@ -82,9 +82,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   @MainActor
   private func startJobRunner() {
-    let runner = JobRunner { [weak windowController] id in
-      windowController?.workspaces.first { $0.id == id }?.rootPath
-    }
+    let runner = JobRunner(
+      extensionCatalog: { [weak windowController] in
+        windowController?.harnessRuntimeCatalog(workspaceId: $0)
+      },
+      workspaceFolder: { [weak windowController] id in
+        windowController?.workspaces.first { $0.id == id }?.rootPath
+      })
     jobRunner = runner
     ControlServer.shared.jobs = runner
     windowController.onWorkspaceRemoved = { workspace in

@@ -74,9 +74,9 @@ extension JSONValue {
   /// スタックがあふれる。
   static let longestNest = 64
 
-  /// 制御 API の要求と応答が、値の外側に加える入れ子の段数の上限。書き出しのバンドルに入れた定義が、いちばん深い
-  /// （`{"params":{"bundle":{"jobs":[{"definition":…}]}}}`）。
-  public static let messageNest = 5
+  /// 制御 API の要求と応答が、値の外側に加える入れ子の段数の上限。書き出し（`JobBundle`）に入れた定義が、いちばん深い
+  /// （`{"params":{"bundle":…}}`）。
+  public static let messageNest = 2 + JobBundle.nest
 
   /// 外から届いた JSON を読む。`JSONDecoder` には、512 段を超える入れ子で異常終了する入力があるので、先に深さを調べる。
   /// `outerNest` は、値を包む封筒の段数。その分だけ、入れ子の上限を増やす。

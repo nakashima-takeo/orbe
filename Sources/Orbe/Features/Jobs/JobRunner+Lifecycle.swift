@@ -92,6 +92,9 @@ extension JobRunner {
     }
   }
 
+  /// 登録したジョブの数。ジョブ DB を使えなければ 0。
+  func jobCount(in workspace: UUID) -> Int { (try? store.jobCount(in: workspace)) ?? 0 }
+
   /// ワークスペースの実行をすべて中断し、ジョブを履歴ごと消す。
   func removeWorkspace(_ workspace: UUID) {
     advance { runs in
