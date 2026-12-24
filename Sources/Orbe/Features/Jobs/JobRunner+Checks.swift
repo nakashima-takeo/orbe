@@ -16,8 +16,8 @@ final class RunningCheck {
   let trigger: EventTrigger
   let startedAt: Date
   var state = State.preparing
-  /// 止めた。結果は使わない。
-  var isStopped = false
+  /// 停止を求めた。結果は使わない。
+  var isStopRequested = false
 
   init(_ trigger: EventTrigger, at startedAt: Date) {
     self.trigger = trigger
@@ -122,7 +122,7 @@ extension JobRunner {
     _ check: RunningCheck, _ prepared: Result<(JobCommand, BackgroundProcess.Spec), Error>,
     outputFile: URL
   ) {
-    guard !check.isStopped else { return end(check, CheckEnd()) }
+    guard !check.isStopRequested else { return end(check, CheckEnd()) }
     let command: JobCommand
     let process: BackgroundProcess
     let record: (pid_t) -> ProcessGroupRecord
@@ -146,7 +146,7 @@ extension JobRunner {
 
   /// 起動したプロセスグループの番号を保存してから動かす。
   private func resume(_ check: RunningCheck, _ process: BackgroundProcess, _ group: pid_t) {
-    guard phase == .ready, !check.isStopped else { return process.stop() }
+    guard phase == .ready, !check.isStopRequested else { return process.stop() }
     let launched = JobStateChanges(checks: [.launched(check.id, group: group)])
     do { try record(launched, then: process.resume) } catch {
       retry(check, after: error)
@@ -163,7 +163,7 @@ extension JobRunner {
     var changes = JobStateChanges(checks: [.ended(check.id)])
     do {
       var isBasis = false
-      if check.isStopped {
+      if check.isStopRequested {
         eventTriggers[address]?.repeatCheck(startedAs: check.trigger)
       } else if let trigger = eventTriggers[address] {
         isBasis = try receive(end, of: check, trigger, in: &next, &changes)
@@ -237,8 +237,8 @@ extension JobRunner {
   }
 
   func stop(_ check: RunningCheck) {
-    guard !check.isStopped else { return }
-    check.isStopped = true
+    guard !check.isStopRequested else { return }
+    check.isStopRequested = true
     if case .running(let process) = check.state { process.stop() }
   }
 }

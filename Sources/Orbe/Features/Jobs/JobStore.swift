@@ -174,13 +174,13 @@ final class JobStore {
   /// 実行か、監視コマンドの 1 回の確認の、成果物のフォルダ。作るのは、使う側。
   func artifacts(of run: UUID) throws -> URL { try requireDatabase().folders.artifacts(of: run) }
 
-  /// 実行 `run` のコマンドのプロセスグループの、番号ごとの記録。
+  /// `run` のコマンドのプロセスグループの、番号ごとの記録。
   func groupRecords(of run: UUID) throws -> @Sendable (pid_t) -> ProcessGroupRecord {
     let folders = try requireDatabase().folders
     return { folders.groupRecord($0, of: run) }
   }
 
-  /// ステップが JSON の結果を書くファイル。呼ぶたびに、違う名前になる。
+  /// コマンドが JSON の結果を書くファイル。呼ぶたびに、違う名前になる。
   func newOutputFile(of run: UUID) throws -> URL {
     try requireDatabase().folders.newOutputFile(of: run)
   }

@@ -9,7 +9,7 @@ struct JobRunFolders: Sendable {
     folder(of: run).appendingPathComponent("artifacts", isDirectory: true)
   }
 
-  /// ステップが JSON の結果を書くファイル。ステップの ID を名前に使うと、大文字と小文字だけが違う ID のファイルが重なるので、毎回変える。
+  /// コマンドが JSON の結果を書くファイル。ステップの ID を名前に使うと、大文字と小文字だけが違う ID のファイルが重なるので、毎回変える。
   func newOutputFile(of run: UUID) -> URL {
     folder(of: run).appendingPathComponent("output-\(UUID().uuidString).json")
   }
@@ -24,7 +24,7 @@ struct JobRunFolders: Sendable {
     base.appendingPathComponent(run.uuidString, isDirectory: true)
   }
 
-  /// `runs` に無い実行のフォルダ。
+  /// `runs` に無い ID のフォルダ。
   func leftovers(keeping runs: Set<UUID>) -> [UUID] {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []
     return names.compactMap { UUID(canonical: $0) }.filter { !runs.contains($0) }

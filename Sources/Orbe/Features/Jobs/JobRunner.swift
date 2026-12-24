@@ -14,7 +14,7 @@ final class JobRunner {
     case unavailable(String)
   }
 
-  /// 保存か予定の評価に失敗した後、やり直すまでの時間。
+  /// 保存か、時刻の来た起動に失敗した後、やり直すまでの時間。
   static let saveRetryInterval: TimeInterval = 10
 
   /// このファイルと拡張（`JobRunner+*.swift`）だけで使う。
