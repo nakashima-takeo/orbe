@@ -143,13 +143,13 @@ extension OrbeCliProcessTests {
   private static let excessJobPositionals = [
     ["job", "list", "extra"],
     ["job", "get", "nightly", "extra"],
-    ["job", "set", "job.json", "--workspace", "current"],  // --file の書き忘れ
-    ["job", "dry-run", "job.json", "--workspace", "current"],
+    ["job", "set", "job.json", "--workspace", UUID().uuidString],  // --file の書き忘れ
+    ["job", "dry-run", "job.json", "--workspace", UUID().uuidString],
     ["job", "enable", "nightly", "extra"],
     ["job", "disable", "nightly", "extra"],
     ["job", "delete", "nightly", "extra"],
     ["job", "export", "bundle.json"],
-    ["job", "import", "bundle.json", "--workspace", "current"],
+    ["job", "import", "bundle.json", "--workspace", UUID().uuidString],
     ["job", "resource", "list", "extra"],
     ["job", "resource", "set", "db", "2"],  // --capacity の書き忘れ
     ["job", "resource", "delete", "db", "extra"],

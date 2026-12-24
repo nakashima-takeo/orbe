@@ -6,21 +6,22 @@ import OrbeJobCore
 let jobDefinitionUsageLines = [
   "orb job list [--workspace <id|current>] [--json]",
   "orb job get <job> [--workspace <id|current>] [--json]",
-  "orb job set (--file <path> | --stdin) --workspace <id|current> [--version <n>] [--json]",
-  "orb job dry-run (--file <path> | --stdin) --workspace <id|current> [--days <n>] [--json]",
+  "orb job set (--file <path> | --stdin) --workspace <id> [--version <n>] [--json]",
+  "orb job dry-run (--file <path> | --stdin) --workspace <id> [--days <n>] [--json]",
   "orb job enable|disable|delete <job> [--workspace <id|current>] [--json]",
   "orb job export [--workspace <id|current>] [--json]",
-  "orb job import (--file <path> | --stdin) --workspace <id|current> [--json]",
+  "orb job import (--file <path> | --stdin) --workspace <id> [--json]",
   "orb job resource list [--json]",
   "orb job resource set <name> --capacity <n> [--version <n>] [--json]",
   "orb job resource delete <name> [--json]",
 ]
 
 let jobDefinitionUsageNotes = """
-  Without --workspace, get, enable, disable, delete and export use the workspace
+  Without --workspace, export and the commands that take <job> use the workspace
   of the current tab (ORBE_TAB), then the workspace of the job that runs the
-  command (ORBE_JOB_WORKSPACE). list prints every workspace instead, and set,
-  dry-run and import always require --workspace.
+  command (ORBE_JOB_WORKSPACE). list, and plans and runs without <job>, cover
+  every workspace instead. set, dry-run and import always require --workspace
+  <id>, and refuse current: it is the active workspace, not the calling one.
   list marks a job whose workspace no longer exists as missing-workspace, and a
   job whose stored definition cannot be read as unreadable.
   get prints only the definition to stdout, and its version and state to
@@ -180,8 +181,8 @@ private func jobImport(_ args: [String]) -> Never {
   }
 }
 
-/// `(--file <path> | --stdin) --workspace <id|current>` を読み、JSON と、ワークスペースの ID を返す。登録する先は、省けない。取り違えると、
-/// 別のワークスペースでジョブが動き出す。
+/// `(--file <path> | --stdin) --workspace <id>` を読み、JSON と、ワークスペースの ID を返す。登録する先は、省くことも、`current` で指すことも
+/// できない。取り違えると、別のワークスペースでジョブが動き出す。
 private func takeWorkspaceDocument(
   _ rest: inout [String], verb: String
 ) -> (document: JSONValue, workspace: JSONValue) {
@@ -189,9 +190,13 @@ private func takeWorkspaceDocument(
   let source = takeDocumentSource(&rest)
   if hasHelp(rest) { usageExit(jobUsage, 0) }
   rejectLeftovers(rest, positionals: 0)
-  guard let workspace else { usageDie("\(verb) requires --workspace <id|current>") }
+  guard let workspace else { usageDie("\(verb) requires --workspace <id>") }
+  guard let id = UUID(uuidString: workspace)?.uuidString else {
+    let hint = callerWorkspaceId().map { "the calling workspace is \($0)" } ?? "see: orb ws list"
+    usageDie("\(verb) requires --workspace <id>, not current (the active workspace); \(hint)")
+  }
   let document = readDocument(source, verb: verb)
-  return (document, .string(resolveWorkspaceId(workspace)))
+  return (document, .string(id))
 }
 
 // MARK: - リソース

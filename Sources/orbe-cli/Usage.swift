@@ -24,8 +24,8 @@ let topUsage = """
     --json              machine-readable JSON output (read commands / errors)
     --workspace [<id>]  target a workspace. bare --workspace means the active
                         one and is config-only; every other command that takes
-                        the flag requires an explicit <id|current>, and the
-                        USAGE lines above show which ones do
+                        the flag requires a value, and the USAGE lines above
+                        show which ones do and whether they take current
     --dir <path>        root/working directory (see the USAGE lines above). a
                         relative path is resolved from the current directory
     --cmd "…"           command to run in the new tab (tab new)

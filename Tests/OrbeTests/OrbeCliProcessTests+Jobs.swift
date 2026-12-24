@@ -89,7 +89,7 @@ extension OrbeCliProcessTests {
     let calendarVersion = try set(control, ["calendar", "set", "--file", calendar])
     let resourceVersion = try set(control, ["job", "resource", "set", "db", "--capacity", "2"])
     let register = ["job", "set", "--file", definition, "--workspace"]
-    let first = try set(control, register + ["current"])
+    let first = try set(control, register + [here])
     failure(control.orb(register + [here]), code: 1, message: "error -32009", "版の無い書き換え")
 
     let read = control.orb(["job", "get", "nightly", "--workspace", here])
@@ -128,6 +128,7 @@ extension OrbeCliProcessTests {
     // 2027-01-15（金）。
     let now = MainActor.assumeIsolated { JobStoreTests.hours(0) }
     _ = startJobs(on: control) { now }
+    let here = try workspaceId(control, active: true)
     let calendar = try file(
       "jp.json", #"{"id": "jp", "timeZone": "Asia/Tokyo", "closedDays": ["2027-01-18"]}"#)
     output(control, ["calendar", "set", "--file", calendar])
@@ -141,7 +142,7 @@ extension OrbeCliProcessTests {
           "steps": [{"id": "a", "kind": "command", "shell": "true"}, \#(step)]}
         """#)
       return control.orb([
-        "job", "dry-run", "--file", definition, "--workspace", "current", "--days", "7",
+        "job", "dry-run", "--file", definition, "--workspace", here, "--days", "7",
       ])
     }
 
@@ -181,6 +182,12 @@ extension OrbeCliProcessTests {
 
   // MARK: - 宛先
 
+  private func tabId(_ control: ControlProcess, in workspace: String) throws -> String {
+    let tabs = try XCTUnwrap(control.orbJSON(["tab", "list"])["tabs"] as? [[String: Any]])
+    let tab = tabs.first { $0["workspaceId"] as? String == workspace }
+    return "\(try XCTUnwrap(tab?["tabId"] as? Int))"
+  }
+
   /// `--workspace` → 今のタブ → 動いているジョブ、の順に決める。どれも無ければ、勝手に選ばない。
   func testAJobIsLookedUpInTheWorkspaceItIsCalledFrom() throws {
     let control = try startControlProcess()
@@ -190,9 +197,7 @@ extension OrbeCliProcessTests {
     for workspace in [here, there] {
       output(control, ["job", "set", "--stdin", "--workspace", workspace], stdin: Self.job("job"))
     }
-    let tabs = try XCTUnwrap(control.orbJSON(["tab", "list"])["tabs"] as? [[String: Any]])
-    let tab = try XCTUnwrap(tabs.first { $0["workspaceId"] as? String == there }?["tabId"] as? Int)
-    let isInTab = ["ORBE_TAB": "\(tab)", "ORBE_JOB_WORKSPACE": here]
+    let isInTab = ["ORBE_TAB": try tabId(control, in: there), "ORBE_JOB_WORKSPACE": here]
 
     for (args, env, expected) in [
       (["--workspace", here], isInTab, here), ([], isInTab, there),
@@ -204,6 +209,27 @@ extension OrbeCliProcessTests {
     }
     failure(
       control.orb(["job", "delete", "job"]), code: 2, message: "no workspace in context", "宛先が無い")
+  }
+
+  /// `current` は、呼び出し元ではなく、アクティブな workspace を指す。登録する先には使えず、呼び出し元の workspace の ID を示す。
+  func testRegistrationRefusesCurrentAndShowsTheCallingWorkspace() throws {
+    let control = try startControlProcess()
+    _ = startJobs(on: control)
+    let here = try workspaceId(control, active: true)
+    let there = try workspaceId(control, active: false)
+    let definition = try file("job.json", Self.job("job"))
+
+    for env in [
+      ["ORBE_TAB": try tabId(control, in: there), "ORBE_JOB_WORKSPACE": here],
+      ["ORBE_JOB_WORKSPACE": there],
+    ] {
+      for action in ["set", "dry-run", "import"] {
+        failure(
+          control.orb(["job", action, "--file", definition, "--workspace", "current"], env: env),
+          code: 2, message: there, "job \(action) \(env)")
+      }
+    }
+    XCTAssertEqual(output(control, ["job", "list"]), "")
   }
 
   /// ジョブのコマンドの中の `orb` は、`--workspace` を省くと、そのジョブの workspace を指す。定義の `env` では変えられない。

@@ -145,13 +145,16 @@ func printRow(_ cells: [String?]) {
 
 // MARK: - 宛先
 
-/// 既にあるジョブのワークスペース。`--workspace` → `ORBE_TAB` のタブがあるワークスペース → `ORBE_JOB_WORKSPACE` の順に決める。
-/// `ORBE_JOB_WORKSPACE` は、Orbe がジョブのコマンドに渡す。
+/// 既にあるジョブのワークスペース。`--workspace` を省くと、呼び出し元のワークスペース。
 func resolveJobWorkspace(_ token: String?) -> JSONValue {
   if let token { return .string(resolveWorkspaceId(token)) }
-  if let id = currentTabWorkspaceId() ?? jobWorkspaceId() { return .string(id) }
+  if let id = callerWorkspaceId() { return .string(id) }
   usageDie("no workspace in context — pass --workspace <id|current> (see: orb ws list)")
 }
+
+/// 呼び出し元のワークスペース。`ORBE_TAB` のタブがあるワークスペース → `ORBE_JOB_WORKSPACE` の順に決める。
+/// `ORBE_JOB_WORKSPACE` は、Orbe がジョブのコマンドに渡す。
+func callerWorkspaceId() -> String? { currentTabWorkspaceId() ?? jobWorkspaceId() }
 
 private func currentTabWorkspaceId() -> String? {
   guard let tab = resolveCurrentTab() else { return nil }

@@ -100,9 +100,10 @@ extension OrbeCliProcessTests {
     }
   }
 
-  /// `--workspace` に**値を必須で**取るコマンドの USAGE 行は、その値が `<id|current>` だと示す。
+  /// `--workspace` に**値を必須で**取るコマンドの USAGE 行は、その値が `<id|current>` だと示す。`current` を受けない
+  /// コマンド（`job` の登録）の行は、`<id>` だけを示す。
   ///
-  /// `current` は数値 id と対等な指定で、受け付ける側は全ドメイン共通の 1 実装
+  /// 受けるコマンドでは、`current` は workspace の ID と対等な指定で、解決は全ドメイン共通の 1 実装
   /// （`testWorkspaceFlagIsStrictWhereSpecRequiresAnId` が振る舞いを固定している）。
   ///
   /// どの行を測るかは binary 自身に決めさせる: bare `--workspace` が `requires an <id>` で落ちる
@@ -127,9 +128,11 @@ extension OrbeCliProcessTests {
       let bare = ControlProcess.orbWithoutServer(command + ["--workspace"])
       guard bare.stderr.contains("--workspace requires an <id>") else { continue }
       measured.append(line)
+      let current = ControlProcess.orbWithoutServer(command + ["--workspace", "current"])
+      let value = current.stderr.contains("not current") ? "<id>" : "<id|current>"
       XCTAssertTrue(
-        line.contains("--workspace <id|current>"),
-        "値必須の --workspace が current も取ることを usage が示していない: \(line)")
+        line.contains("--workspace \(value)"),
+        "値必須の --workspace が current を取るかどうかを、usage が正しく示していない: \(line)")
     }
     XCTAssertFalse(
       measured.isEmpty, "値必須の --workspace を持つコマンドが 1 つも見つからない（判定の空振り）")
