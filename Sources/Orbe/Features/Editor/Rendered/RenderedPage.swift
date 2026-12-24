@@ -22,7 +22,9 @@ struct RenderedPage {
     func read(_ name: String) -> String? {
       try? String(contentsOf: directory.appendingPathComponent(name), encoding: .utf8)
     }
-    let scripts = ["rebuild.js", "view.js", "position.js", "find.js", "picture.js"].map(read)
+    let scripts = [
+      "rebuild.js", "remote.js", "view.js", "position.js", "find.js", "picture.js",
+    ].map(read)
     guard let html = read("index.html"), let css = read("rendered.css"),
       !scripts.contains(nil)
     else { return nil }

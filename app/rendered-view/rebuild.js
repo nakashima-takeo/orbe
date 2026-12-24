@@ -117,6 +117,15 @@ const OrbeRebuild = (() => {
       if (DROPPED.has(open.localName)) open.replaceWith(...open.childNodes);
     }
     end?.remove();
+    // `picture` は、画像を出さないとき、中身ごと枠に替わる。中には画像 1 枚——最初の `img` と、その前の `source`——だけを残し、
+    // ほかは書かれた順のまま前後へ出す。
+    for (const picture of content.querySelectorAll("picture")) {
+      const children = [...picture.childNodes];
+      const image = children.findIndex(({ localName }) => localName === "img");
+      const isPart = ({ localName }) => localName === "source" || localName === "img";
+      picture.before(...children.slice(0, image + 1).filter((child) => !isPart(child)));
+      picture.after(...children.slice(image + 1));
+    }
     // `data-sourcepos` は cmark の付ける範囲の印なので、文書が書いたものは外す。
     for (const written of content.querySelectorAll("[data-sourcepos]")) {
       written.removeAttribute("data-sourcepos");
@@ -139,14 +148,21 @@ const OrbeRebuild = (() => {
     return `orbe-rendered://rendered/image/${number}?${encodeURIComponent(reference)}`;
   }
 
-  // 候補のうち、出せる最初の 1 つ。候補を並べて残すと、窓の幅や画素の密度で要求が変わり、外へ伝わる。
+  // 候補のうち、出せる最初の 1 つの、書かれた行き先と URL。候補を並べて残すと、窓の幅や画素の密度で要求が変わり、その違いが外へ伝わる。
   function firstCandidate(srcset, number) {
     for (const [candidate] of srcset.matchAll(/[^\s,]\S*(?:\s+[^,]*)?/g)) {
       // 後読みが無いと、末尾でないコンマの列を途中からも読み直し、長さの 2 乗の時間がかかる。
-      const url = imageURL(candidate.split(/\s/)[0].replace(/(?<!,),+$/, ""), number);
-      if (url) return url;
+      const source = candidate.split(/\s/)[0].replace(/(?<!,),+$/, "");
+      const url = imageURL(source, number);
+      if (url) return { source, url };
     }
     return null;
+  }
+
+  // 画像の行き先 `url` を、要素 `element` の属性 `name` に入れる。`https` は、読み込みの起きない属性に入れる（→ remote.js）。
+  function assign(element, name, url) {
+    if (url.startsWith("https:")) element.dataset.remote = url;
+    else element.setAttribute(name, url);
   }
 
   // 書かれた行き先を示す字——ファイル名、無ければ行き先そのもの。`data:` は、中身を出さず種類まで。
@@ -177,6 +193,15 @@ const OrbeRebuild = (() => {
       const span = workshop.createElement("span");
       node.replaceWith(span);
       span.append(node);
+    }
+  }
+
+  // `picture` の `source` を、`img` と同じ側（外部か手元）のものだけにする。両方を残すと、手元の画像を読み直すだけで、外部の画像の
+  // 要求が出ることがある。
+  function removeMixedSources(picture) {
+    const isRemote = ({ dataset }) => Boolean(dataset.remote);
+    for (const part of [...picture.children]) {
+      if (isRemote(part) !== isRemote(picture.lastElementChild)) part.remove();
     }
   }
 
@@ -227,6 +252,7 @@ const OrbeRebuild = (() => {
       const anchor = node.getAttribute("id") ?? node.getAttribute("name");
       if (anchor) made.setAttribute("data-anchor", anchor);
       this.children(node, made);
+      if (name === "picture") removeMixedSources(made);
       if ([...made.children].some((child) => !INLINE.has(child.localName))) wrapTexts(made);
       if (name === "pre" && range && made.firstChild?.localName === "code") {
         const language = node.querySelector("code").getAttribute("class");
@@ -254,27 +280,28 @@ const OrbeRebuild = (() => {
     image(node) {
       const text = node.getAttribute("alt") ?? "";
       const source = node.getAttribute("src") ?? "";
-      const url =
-        imageURL(source, this.number) ??
-        firstCandidate(node.getAttribute("srcset") ?? "", this.number);
+      const direct = imageURL(source, this.number);
+      const candidate =
+        direct ? null : firstCandidate(node.getAttribute("srcset") ?? "", this.number);
+      const url = direct ?? candidate?.url;
       if (!url) return alternative(text, label(source));
       const made = workshop.createElement("img");
       this.attributes("img", node, made);
       made.alt = text;
-      made.dataset.label = label(source);
-      made.src = url;
+      made.dataset.label = label(source) || label(candidate.source);
+      assign(made, "src", url);
       return made;
     }
 
-    // 明暗で画像を替えるものだけを残す。ほかの条件は、窓の大きさなどが外へ伝わる。
+    // 明暗で画像を替えるものだけを残す。ほかの条件を残すと、窓の大きさなどが外へ伝わる。
     source(node, into) {
       const media = /^\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)$/i.exec(
         (node.getAttribute("media") ?? "").trim());
-      const url = firstCandidate(node.getAttribute("srcset") ?? "", this.number);
-      if (into.localName !== "picture" || !media || !url) return;
+      const candidate = firstCandidate(node.getAttribute("srcset") ?? "", this.number);
+      if (into.localName !== "picture" || !media || !candidate) return;
       const made = workshop.createElement("source");
       made.media = `(prefers-color-scheme: ${media[1].toLowerCase()})`;
-      made.srcset = url;
+      assign(made, "srcset", candidate.url);
       into.append(made);
     }
   }

@@ -82,7 +82,8 @@ extension EditorPaneView {
     let url = searchResultURL(id.path)
     let document: EditorDocument
     do {
-      document = try group.editor.open(url, as: opening.mode, form: .code)
+      document = try group.editor.open(
+        url, as: opening.mode, form: .code, countsAsOpened: true)
     } catch {
       NSSound.beep()
       return
