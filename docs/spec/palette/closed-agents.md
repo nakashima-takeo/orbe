@@ -1,12 +1,12 @@
 ---
 title: 閉じたエージェント パレット
 description: ⇧⌘T またはタブ追加メニューから開く、この workspace で閉じたまま戻っていない端末エージェントセッションとハーネス会話の一覧。Enter で 1 件を復元する
-updated: 2026-12-18
+updated: 2026-12-24
 ---
 
 # 閉じたエージェント パレット
 
-アクティブ workspace で閉じたまま戻っていない端末エージェントセッションとハーネス会話を 1 枚で見て、選んで戻すための面。端末セッションは[寿命ログ](../platform/session-log.md)から「`rootPath` 一致かつ `session_id` の最後のイベントが `closed` で今どのタブにも無いもの」を、ハーネス会話は[ハーネス会話 DB](../platform/persistence.md#ハーネス会話の-db)から「閉鎖済みかつ `workspace_id` または `workspace_root_path` が一致し今どのタブにも開いていないもの」を集め、閉鎖時刻の新しい順（同時刻は項目識別子降順）に統合して並べる（会話 DB の読込失敗時はログ記録のみで端末一覧を止めない）。全 workspace を横断しない——見せるのは今いる場所の履歴で、他 workspace の分はその workspace で開く。文言は現在言語に追従する（[localization](../platform/localization.md)）。
+アクティブ workspace で閉じたまま戻っていない端末エージェントセッションとハーネス会話を 1 枚で見て、選んで戻すための面。端末セッションは[寿命ログ](../platform/session-log.md)から「`rootPath` 一致かつ `session_id` の最後のイベントが `closed` で今どのタブにも無いもの」を、ハーネス会話は[ハーネス会話 DB](../platform/persistence.md#ハーネス会話の-db)から「利用者が開いた会話で、閉鎖済みかつ `workspace_id` または `workspace_root_path` が一致し今どのタブにも開いていないもの」を集め、閉鎖時刻の新しい順（同時刻は項目識別子降順）に統合して並べる（会話 DB の読込失敗時はログ記録のみで端末一覧を止めない）。ジョブの会話は並べない——⇧⌘T は、利用者が開いた会話へ戻るための面だから。全 workspace を横断しない——見せるのは今いる場所の履歴で、他 workspace の分はその workspace で開く。文言は現在言語に追従する（[localization](../platform/localization.md)）。
 
 ## 入口
 
