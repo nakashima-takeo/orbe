@@ -129,7 +129,7 @@ extension JobRunnerTests {
     let next = try start("next")
     let group = try runningGroup()
     defer { kill(group, SIGKILL) }
-    try execute("UPDATE step_attempts SET process_started_at = process_started_at - 1")
+    try execute("UPDATE step_attempts SET process_started_micros = process_started_micros - 1")
     runner.close()
 
     openRunner()

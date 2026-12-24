@@ -14,9 +14,10 @@ extension JobDatabase {
     try db.run(
       """
       INSERT INTO runs (
-        id, position, job, workspace_id, job_id, caller_run, caller_step, status, accepted_at,
-        started_at, ended_at, stage, waiting_since, cancel_requested, reason, trigger_id,
-        trigger_kind, payload_json, params_json, definition_json, directory, carried_over)
+        id, position, job_number, workspace_id, job_id, caller_run, caller_step, status,
+        accepted_at, started_at, ended_at, stage, waiting_since, cancel_requested, reason,
+        trigger_id, trigger_kind, payload_json, params_json, definition_json, directory,
+        carried_over)
       VALUES (
         ?1, (SELECT coalesce(max(position), 0) + 1 FROM runs),
         CASE WHEN ?4 IS NULL THEN (SELECT number FROM jobs WHERE workspace_id = ?2 AND id = ?3) END,
@@ -64,7 +65,7 @@ extension JobDatabase {
       step = launched
       recorded = try db.select(
         """
-        UPDATE step_attempts SET process_group = ?3, process_started_at = ?4
+        UPDATE step_attempts SET process_group = ?3, process_started_micros = ?4
         WHERE \(Self.isOpenAttempt) RETURNING number
         """,
         Self.values(step) + [.integer(Int64(group.number)), .integer(group.startedAt)]
@@ -95,7 +96,7 @@ extension JobDatabase {
   func openAttempts() throws -> [OpenStepAttempt] {
     try db.select(
       """
-      SELECT a.run_id, a.step_id, a.process_group, a.process_started_at
+      SELECT a.run_id, a.step_id, a.process_group, a.process_started_micros
       FROM runs CROSS JOIN step_attempts a ON a.run_id = runs.id
       WHERE runs.ended_at IS NULL AND a.ended_at IS NULL
       ORDER BY runs.position
@@ -179,14 +180,15 @@ extension JobDatabase {
       WITH RECURSIVE expired(id) AS (
         SELECT runs.id
         FROM jobs CROSS JOIN (SELECT 0 AS dismissed UNION ALL SELECT 1) AS kind CROSS JOIN runs
-          ON runs.job = jobs.number AND (runs.stage = 'dismissed') = kind.dismissed
+          ON runs.job_number = jobs.number AND (runs.stage = 'dismissed') = kind.dismissed
           AND runs.ended_at < min(?1, (
             SELECT newer.ended_at FROM runs AS newer
-            WHERE newer.job = jobs.number AND (newer.stage = 'dismissed') = kind.dismissed
+            WHERE newer.job_number = jobs.number AND (newer.stage = 'dismissed') = kind.dismissed
               AND newer.ended_at IS NOT NULL
             ORDER BY newer.ended_at DESC LIMIT 1 OFFSET \(Self.keptRuns - 1)))
         UNION ALL
-        SELECT id FROM runs WHERE job IS NULL AND caller_run IS NULL AND ended_at IS NOT NULL
+        SELECT id FROM runs
+        WHERE job_number IS NULL AND caller_run IS NULL AND ended_at IS NOT NULL
       ), tree(id) AS (
         SELECT id FROM expired
         UNION ALL

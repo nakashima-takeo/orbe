@@ -30,28 +30,29 @@ extension JobDatabase {
     ) STRICT;
 
     CREATE TABLE triggers (
-      job INTEGER NOT NULL REFERENCES jobs(number) ON DELETE CASCADE,
+      job_number INTEGER NOT NULL REFERENCES jobs(number) ON DELETE CASCADE,
       id TEXT NOT NULL CHECK (length(id) > 0),
       kind TEXT NOT NULL,
       evaluated_at INTEGER NOT NULL,
-      PRIMARY KEY (job, id)
+      PRIMARY KEY (job_number, id)
     ) STRICT;
 
     CREATE TABLE planned_run_changes (
-      job INTEGER NOT NULL,
+      job_number INTEGER NOT NULL,
       trigger_id TEXT NOT NULL,
       scheduled_at INTEGER NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('planned', 'held', 'skipped', 'started')),
       moved_to INTEGER,
-      PRIMARY KEY (job, trigger_id, scheduled_at),
-      FOREIGN KEY (job, trigger_id) REFERENCES triggers(job, id) ON DELETE CASCADE,
+      PRIMARY KEY (job_number, trigger_id, scheduled_at),
+      FOREIGN KEY (job_number, trigger_id) REFERENCES triggers(job_number, id) ON DELETE CASCADE,
       CHECK (status <> 'planned' OR moved_to IS NOT NULL)
     ) STRICT;
 
     CREATE TABLE runs (
       id TEXT PRIMARY KEY,
       position INTEGER NOT NULL UNIQUE,
-      job INTEGER REFERENCES jobs(number) ON DELETE SET NULL,
+      -- 登録したジョブの番号。ジョブの履歴は、これで引く。ジョブを削除した後と、ほかのジョブから呼ばれた実行では NULL。
+      job_number INTEGER REFERENCES jobs(number) ON DELETE SET NULL,
       workspace_id TEXT NOT NULL,
       job_id TEXT NOT NULL CHECK (length(job_id) > 0),
       caller_run TEXT REFERENCES runs(id) ON DELETE CASCADE,
@@ -74,15 +75,15 @@ extension JobDatabase {
       directory TEXT,
       carried_over INTEGER NOT NULL CHECK (carried_over IN (0, 1)),
       CHECK ((caller_run IS NULL) = (caller_step IS NULL)),
-      CHECK (caller_run IS NULL OR job IS NULL),
+      CHECK (caller_run IS NULL OR job_number IS NULL),
       CHECK (stage = 'waiting' OR waiting_since IS NULL),
       CHECK ((ended_at IS NULL) = (status IN ('held', 'queued', 'running', 'waitingInput')))
     ) STRICT;
 
-    CREATE INDEX idx_runs_job_position ON runs (job, position);
+    CREATE INDEX idx_runs_job_position ON runs (job_number, position);
     CREATE INDEX idx_runs_caller ON runs (caller_run) WHERE caller_run IS NOT NULL;
     CREATE INDEX idx_runs_active ON runs (position) WHERE ended_at IS NULL;
-    CREATE INDEX idx_runs_job_ended ON runs (job, (stage = 'dismissed'), ended_at);
+    CREATE INDEX idx_runs_job_ended ON runs (job_number, (stage = 'dismissed'), ended_at);
 
     CREATE TABLE step_attempts (
       run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
@@ -99,10 +100,10 @@ extension JobDatabase {
       error_output_truncated INTEGER NOT NULL DEFAULT 0 CHECK (error_output_truncated IN (0, 1)),
       json TEXT,
       process_group INTEGER,
-      process_started_at INTEGER,
+      process_started_micros INTEGER,
       PRIMARY KEY (run_id, step_id, number),
       CHECK ((ended_at IS NULL) = (outcome IS NULL)),
-      CHECK ((process_group IS NULL) = (process_started_at IS NULL))
+      CHECK ((process_group IS NULL) = (process_started_micros IS NULL))
     ) STRICT;
 
     CREATE TABLE step_runs (

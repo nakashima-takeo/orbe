@@ -128,7 +128,7 @@ extension JobDatabase {
 
 extension JobDatabase {
   /// `?1` を workspace の ID、`?2` をジョブの ID とする文に埋め込む、ジョブの行の番号。
-  private static let job = "(SELECT number FROM jobs WHERE workspace_id = ?1 AND id = ?2)"
+  private static let jobNumber = "(SELECT number FROM jobs WHERE workspace_id = ?1 AND id = ?2)"
 
   private static func values(_ job: JobKey) -> [SQLiteValue] {
     [.uuid(job.workspace), .text(job.id)]
@@ -180,13 +180,14 @@ extension JobDatabase {
     let kinds = Dictionary(uniqueKeysWithValues: triggers.map { ($0.id, $0.kind.rawValue) })
     for (id, kind) in try triggerKinds(of: job) where kinds[id] != kind {
       try db.run(
-        "DELETE FROM triggers WHERE job = \(Self.job) AND id = ?3", Self.values(job) + [.text(id)])
+        "DELETE FROM triggers WHERE job_number = \(Self.jobNumber) AND id = ?3",
+        Self.values(job) + [.text(id)])
     }
     for trigger in triggers where !previous.contains(trigger) {
       try db.run(
         """
-        INSERT INTO triggers (job, id, kind, evaluated_at)
-        VALUES (\(Self.job), ?3, ?4, ?5) ON CONFLICT (job, id) DO NOTHING
+        INSERT INTO triggers (job_number, id, kind, evaluated_at)
+        VALUES (\(Self.jobNumber), ?3, ?4, ?5) ON CONFLICT (job_number, id) DO NOTHING
         """, Self.values(job) + [.text(trigger.id), .text(trigger.kind.rawValue), .date(now)])
       try advance(TriggerAddress(job: job, trigger: trigger.id), to: now)
     }
@@ -195,7 +196,7 @@ extension JobDatabase {
   private func triggerKinds(of job: JobKey) throws -> [String: String] {
     Dictionary(
       uniqueKeysWithValues: try db.select(
-        "SELECT id, kind FROM triggers WHERE job = \(Self.job)", Self.values(job)
+        "SELECT id, kind FROM triggers WHERE job_number = \(Self.jobNumber)", Self.values(job)
       ) { (try $0.requiredText(at: 0), try $0.requiredText(at: 1)) })
   }
 
@@ -224,7 +225,8 @@ extension JobDatabase {
   func evaluations(of job: JobKey) throws -> [String: Date] {
     Dictionary(
       uniqueKeysWithValues: try db.select(
-        "SELECT id, evaluated_at FROM triggers WHERE job = \(Self.job)", Self.values(job)
+        "SELECT id, evaluated_at FROM triggers WHERE job_number = \(Self.jobNumber)",
+        Self.values(job)
       ) { (try $0.requiredText(at: 0), $0.date(at: 1)) })
   }
 
@@ -234,12 +236,13 @@ extension JobDatabase {
     let values = Self.values(trigger.job) + [.text(trigger.trigger), .date(date)]
     try db.run(
       """
-      UPDATE triggers SET evaluated_at = max(evaluated_at, ?4) WHERE job = \(Self.job) AND id = ?3
+      UPDATE triggers SET evaluated_at = max(evaluated_at, ?4)
+      WHERE job_number = \(Self.jobNumber) AND id = ?3
       """, values)
     try db.run(
       """
       DELETE FROM planned_run_changes
-      WHERE job = \(Self.job) AND trigger_id = ?3 AND status <> 'held'
+      WHERE job_number = \(Self.jobNumber) AND trigger_id = ?3 AND status <> 'held'
         AND max(scheduled_at, coalesce(moved_to, scheduled_at)) <= ?4
       """, values)
   }
@@ -249,7 +252,7 @@ extension JobDatabase {
       uniqueKeysWithValues: try db.select(
         """
         SELECT trigger_id, scheduled_at, status, moved_to FROM planned_run_changes
-        WHERE job = \(Self.job)
+        WHERE job_number = \(Self.jobNumber)
         """, Self.values(job)
       ) { row in
         let status = PlannedRun.Status(rawValue: try row.requiredText(at: 2))
@@ -269,15 +272,16 @@ extension JobDatabase {
       try db.run(
         """
         DELETE FROM planned_run_changes
-        WHERE job = \(Self.job) AND trigger_id = ?3 AND scheduled_at = ?4
+        WHERE job_number = \(Self.jobNumber) AND trigger_id = ?3 AND scheduled_at = ?4
         """, place)
       return
     }
     try db.run(
       """
-      INSERT INTO planned_run_changes (job, trigger_id, scheduled_at, status, moved_to)
-      SELECT job, id, ?4, ?5, ?6 FROM triggers WHERE job = \(Self.job) AND id = ?3
-      ON CONFLICT (job, trigger_id, scheduled_at) DO UPDATE SET
+      INSERT INTO planned_run_changes (job_number, trigger_id, scheduled_at, status, moved_to)
+      SELECT job_number, id, ?4, ?5, ?6 FROM triggers
+      WHERE job_number = \(Self.jobNumber) AND id = ?3
+      ON CONFLICT (job_number, trigger_id, scheduled_at) DO UPDATE SET
         status = excluded.status, moved_to = excluded.moved_to
       """, place + [.text(planned.status.rawValue), .optional(planned.movedTo)])
   }

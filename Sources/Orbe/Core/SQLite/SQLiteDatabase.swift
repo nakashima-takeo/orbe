@@ -206,7 +206,7 @@ extension SQLiteValue {
   static func uuid(_ uuid: UUID) -> SQLiteValue { .text(uuid.uuidString) }
 }
 
-/// DB に書く日時は、1970 年からのミリ秒の整数。
+/// DB に書く `Date` は、1970 年からのミリ秒の整数。
 extension Date {
   init(millisSince1970 millis: Int64) {
     self.init(timeIntervalSince1970: Double(millis) / 1000)
