@@ -94,6 +94,8 @@ extension JobRunnerTests {
     _ = try runner.rerun(id, from: ["b"])
     let continued = try ended(id)
     XCTAssertEqual(continued.steps["b"]?.status, .failed)
+    XCTAssertEqual(
+      continued.steps["b"]?.reason, "claude/fake-small cannot be used: the 5h quota is used up")
     XCTAssertEqual(try cli(of: continued, "b"), .claude)
   }
 }
