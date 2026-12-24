@@ -13,13 +13,15 @@ final class RenderedMarkdown: RenderedDocument {
   private let language: @MainActor () -> Language
   /// 面に渡した中身。
   private var content: Content?
+  /// 面に本文と位置を渡した回数。
+  private var serial = 0
   /// 次に見せるときに移る所。
   private var destination: Destination?
   private var selection = ""
 
   private enum Destination: Equatable {
     case heading(String)
-    /// 文書の並びに書いた、読んでいる所。
+    /// 文書の並びに書いた所。`nil` のときと違い、見せている途中でも閉じた折りたたみを開き、移るまでに届いた知らせを捨てる。
     case place
   }
 
@@ -136,9 +138,10 @@ final class RenderedMarkdown: RenderedDocument {
     let place = stack.place
     let point = content.html.lines.point(at: place.position.offset)
     let destination = destination.take()
+    serial += 1
     let heading: Any = if case .heading(let name) = destination { name } else { NSNull() }
     return [
-      "version": content.version, "html": content.html.html, "opened": opened,
+      "serial": serial, "html": content.html.html, "opened": opened,
       "allowed": remoteImages.allowed,
       "action": L10n.string(.editorRenderedLoadRemoteImage, language()),
       "lines": content.html.lines.starts, "colors": content.colors,
@@ -176,10 +179,10 @@ final class RenderedMarkdown: RenderedDocument {
     return decoded
   }
 
-  /// 読んでいる所が動いた。面に渡した中身と違う版の知らせは、中身が替わる前に送られたものなので捨てる。文書の並びに書いた
-  /// 所（`Destination.place`）へ移るのを待つ間の知らせも、移る前の所を指すので捨てる。
+  /// 読んでいる所が動いた。本文と位置を最後に渡すより前の回の知らせは、替わる前の本文か、移る前の所を指すので捨てる。文書の
+  /// 並びに書いた所（`Destination.place`）を、まだ渡していない間の知らせも捨てる。
   private func didRead(_ message: [String: Any]) {
-    guard destination != .place, let content, message["version"] as? Int == content.version,
+    guard destination != .place, let content, message["serial"] as? Int == serial,
       let line = message["line"] as? Int, let column = message["column"] as? Int,
       let shift = message["shift"] as? Double
     else { return }

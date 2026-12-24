@@ -229,11 +229,13 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     try openSuggested("語0150")
     try assertRenderedTop(is: "語0150", "新しく開いた文書", fx)
 
-    let document = try XCTUnwrap(fx.tab.group.editor.activeDocument)
+    let view = try XCTUnwrap(fx.controller.editorSurfaces.rendered)
+    let serial = try XCTUnwrap(
+      view.run("return OrbeView.shown.serial", in: RenderedPage.world) as? Int)
     fx.open("a.md", .suggested(.file(.line(try proseLine(of: "畳んだ字")))))
     try XCTUnwrap(fx.pane.rendered).didReceive(
-      "place", ["version": document.version, "line": 1, "column": 1, "shift": 0.0], at: nil)
-    try XCTUnwrap(fx.controller.editorSurfaces.rendered).waitVisible("畳んだ字")
+      "place", ["serial": serial, "line": 1, "column": 1, "shift": 0.0], at: nil)
+    try view.waitVisible("畳んだ字")
     try assertRenderedTop(is: "畳んだ字", "見えている文書の折りたたみの中（移る前の位置が遅れて届いた）", fx)
 
     fx.controller.toggleEditorFace()
