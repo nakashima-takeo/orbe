@@ -14,7 +14,7 @@ import XCTest
 /// **help を読んで組み立てる利用者と AI にとっての語彙**だけで、打てば通る機能が「無いもの」になる。
 /// どれもサーバ不要で出る経路なので、ここは `WindowController` を立てずに測る。
 extension OrbeCliProcessTests {
-  /// `orb agent --help` / `orb wait --help` が写す既定タイムアウトは control の `WaitTimeout` と同じ値。
+  /// `orb agent --help` / `orb wait --help` / `orb job --help` が写す既定タイムアウトは control の `WaitTimeout` と同じ値。
   ///
   /// 既定を決めるのは control で、help は socket 不達でも出す必要があるため値を写している。写しが
   /// 古い値を言い続けると、`--timeout-ms` を省く利用者と AI が待ち時間を誤って見積もる。
@@ -33,6 +33,12 @@ extension OrbeCliProcessTests {
     XCTAssertTrue(
       wait.stdout.contains("--timeout-ms defaults to \(WaitTimeout.eventDefaultMs)"),
       "wait --help の既定が WaitTimeout.eventDefaultMs と食い違っている: \(wait.stdout)")
+
+    let job = ControlProcess.orbWithoutServer(["job", "--help"])
+    XCTAssertEqual(job.status, 0, "job --help は socket 不達でも exit 0: \(job.stderr)")
+    XCTAssertTrue(
+      job.stdout.contains("(default \(WaitTimeout.promptDefaultMs) ms)"),
+      "job --help の wait の既定が WaitTimeout.promptDefaultMs と食い違っている: \(job.stdout)")
   }
 
   /// `orb tab --help` の `KEYS:` は control の `ControlKey.namedKeys` と同じ集合。
