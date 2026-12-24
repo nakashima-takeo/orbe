@@ -1,3 +1,4 @@
+import Darwin
 import OrbeJobCore
 import OrbeTestSupport
 import XCTest
@@ -38,6 +39,17 @@ extension JobRunnerTests {
     let artifacts = try runner.store.artifacts(of: run.id).path
     XCTAssertEqual(run.result("env")?.output, "/bin|\(artifacts)")
     XCTAssertEqual(run.result("env")?.json, try JSONValue(json: Data(#"{"n":1}"#.utf8)))
+  }
+
+  /// 動かす前に記録する、プロセスの開始時刻は、setuid のプログラムでも読める。
+  func testASetuidProgramRuns() throws {
+    let attributes = try FileManager.default.attributesOfItem(atPath: "/bin/ps")
+    let permissions = try XCTUnwrap(attributes[.posixPermissions] as? Int)
+    XCTAssertNotEqual(permissions & Int(S_ISUID), 0, "前提: `ps` は setuid のプログラム")
+
+    let run = try runSteps([["id": "a", "kind": "command", "command": "/bin/ps"]])
+
+    XCTAssertEqual(run.statuses, ["a": .succeeded])
   }
 
   /// `shell` は、パイプの途中の失敗も失敗とみなす。`;` で並べたコマンドは、前が失敗しても進む。

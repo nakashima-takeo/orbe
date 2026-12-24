@@ -70,7 +70,7 @@ struct LeftoverProcessGroup: Sendable {
       let members = LeftoverProcessGroup.members(of: group.record.number)
       isEmpty = members.isEmpty
       let identities = Set(members.compactMap(ProcessIdentity.init))
-      // 終わりかけのプロセスは、開始時刻を読めない。
+      // 終わって回収を待つだけのプロセスからは、証明し直せない。
       guard !identities.isEmpty else { return }
       if known.isDisjoint(with: identities), !group.isProven(by: members) {
         known = []
@@ -118,10 +118,15 @@ private struct ProcessIdentity: Hashable {
 
   /// 終わったプロセスなら nil。
   init?(_ pid: pid_t) {
-    var info = proc_bsdinfo()
-    let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-    guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+    // `proc_pidinfo` は、setuid のプログラム（`ps`・`top` など）を読めない。
+    var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+    var info = kinfo_proc()
+    var size = MemoryLayout<kinfo_proc>.stride
+    guard sysctl(&name, 4, &info, &size, nil, 0) == 0, size > 0,
+      Int32(info.kp_proc.p_stat) != SZOMB
+    else { return nil }
     self.pid = pid
-    startedAt = Int64(info.pbi_start_tvsec) * 1_000_000 + Int64(info.pbi_start_tvusec)
+    let started = info.kp_proc.p_starttime
+    startedAt = Int64(started.tv_sec) * 1_000_000 + Int64(started.tv_usec)
   }
 }
