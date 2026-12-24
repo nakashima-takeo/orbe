@@ -92,6 +92,7 @@ extension JobRunner {
       }
     }
     notifyReady()
+    deleteUnusedConversations()
   }
 
   private static let interruption = "Orbe ended before the step finished"

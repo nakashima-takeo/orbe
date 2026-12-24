@@ -19,6 +19,10 @@ final class HarnessRuntime {
   var effectiveSettingsForWorkspace: @MainActor (UUID) -> EffectiveSettings = { _ in
     EffectiveSettings(SettingsLayer())
   }
+  /// 前回のタブの一覧を読めた起動か。読めなければ、どの会話がタブにあったか分からない。
+  let areSavedTabsKnown: Bool
+  /// タブで開いている会話。休眠中のタブも含む。分からなければ nil。
+  var conversationsInTabs: @MainActor () -> Set<UUID>? = { nil }
   /// フォールバックの判定材料（優先順・温存・使用量・切替条件・アダプタ構成）の変更リビジョン。
   let policySignals = HarnessFallbackPolicySignals()
   /// 判定材料の変更を `WindowController` へ伝える（全候補不可バナーの再評価・開いているパレットの同期）。
@@ -37,8 +41,10 @@ final class HarnessRuntime {
     adapterCoordinator: HarnessAdapterCoordinator? = nil,
     usageStore: HarnessUsageStore? = nil,
     modelProbeStore: HarnessModelProbeStore? = nil,
-    hookRunner: HarnessHookRunner? = nil
+    hookRunner: HarnessHookRunner? = nil,
+    areSavedTabsKnown: Bool = true
   ) {
+    self.areSavedTabsKnown = areSavedTabsKnown
     self.conversationStore = conversationStore
     self.configStore = configStore
     self.hubRegistry = hubRegistry
@@ -168,24 +174,24 @@ final class HarnessRuntime {
   }
 
   static func open(for outcome: WorkspacePersistence.LoadOutcome) -> HarnessRuntime {
-    let pruneOnOpen: Bool
+    let areSavedTabsKnown: Bool
     let heldIds: Set<String>
     switch outcome {
     case .loaded(let file):
-      pruneOnOpen = true
+      areSavedTabsKnown = true
       heldIds = Set(
         file.workspaces.flatMap { ws in
           ws.tabs.compactMap { $0.conversationId?.uuidString }
         })
     case .absentOrEmpty:
-      pruneOnOpen = true
+      areSavedTabsKnown = true
       heldIds = []
     case .unusable:
-      pruneOnOpen = false
+      areSavedTabsKnown = false
       heldIds = []
     }
     let conversationStore = HarnessConversationStore.open(
-      pruneOnOpen: pruneOnOpen,
+      pruneOnOpen: areSavedTabsKnown,
       holding: heldIds,
       onFault: { NSLog("%@", "[harness] conversation store fault: \($0)") }
     )
@@ -214,7 +220,8 @@ final class HarnessRuntime {
       adapterResolver: adapterResolver,
       adapterManager: adapterManager,
       usageStore: usageStore,
-      modelProbeStore: modelProbeStore
+      modelProbeStore: modelProbeStore,
+      areSavedTabsKnown: areSavedTabsKnown
     )
   }
 

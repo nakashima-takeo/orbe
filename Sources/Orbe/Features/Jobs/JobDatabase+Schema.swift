@@ -121,6 +121,10 @@ extension JobDatabase {
       CHECK ((ended_at IS NULL) = (outcome IS NULL))
     ) STRICT;
 
+    -- 使っている会話をすべて取り出す。索引が無いと、長い出力の先にある `conversation_id` を、全件から読む。
+    CREATE INDEX idx_attempts_conversation ON step_attempts (conversation_id)
+      WHERE conversation_id IS NOT NULL;
+
     -- 動かしたプロセスグループ。1 つの会話は、子の会話や引き継ぎのたびに、別のグループを作る。
     CREATE TABLE step_processes (
       run_id TEXT NOT NULL,

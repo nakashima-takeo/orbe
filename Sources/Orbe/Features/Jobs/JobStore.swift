@@ -26,6 +26,8 @@ final class JobStore {
   private var state: State
   /// 運転中に DB の破損を見つけたときに、1 回だけ呼ぶ。
   private let onFault: ((String) -> Void)?
+  /// 履歴から実行が消えるたびに呼ぶ。
+  var onRunsRemoved: (() -> Void)?
   private var waiters: [@MainActor () -> Void] = []
   /// 開き終わるまでに削除された workspace と、その時刻。
   private var removedWorkspaces: [(id: UUID, at: Date)] = []
@@ -169,6 +171,7 @@ final class JobStore {
     let folders = try requireDatabase().folders
     let (result, removed) = try perform(body)
     folders.remove(removed)
+    if !removed.isEmpty { onRunsRemoved?() }
     return result
   }
 

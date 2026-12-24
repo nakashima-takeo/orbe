@@ -47,6 +47,7 @@ final class JobRunner {
   var commands: [StepAddress: RunningCommand] = [:]
   /// 動かしている AI のステップ。受け付けた順に並ぶ。
   var conversations: [RunningConversation] = []
+  var isConversationCleanupScheduled = false
   /// `subjob` のステップの時間の上限の予約を、取り消す閉包。
   var subjobTimeouts: [StepAddress: () -> Void] = [:]
   /// 実行が落ち着くのを待つもの。
@@ -88,6 +89,7 @@ final class JobRunner {
     var onFault: ((String) -> Void)?
     store = JobStore.open(folder: folder, now: now()) { onFault?($0) }
     onFault = { [weak self] in self?.abandon($0) }
+    store.onRunsRemoved = { [weak self] in self?.scheduleConversationCleanup() }
     timeZoneObserver = NotificationCenter.default.addObserver(
       forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main
     ) { [weak self] _ in MainActor.assumeIsolated { self?.timeZoneChanged() } }

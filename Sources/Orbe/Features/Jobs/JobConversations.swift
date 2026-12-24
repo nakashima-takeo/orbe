@@ -100,6 +100,21 @@ final class JobConversations {
     await runtime.hookRunner.waitForHooks(ofConversation: id.uuidString)
   }
 
+  /// 会話 DB に残っている、ジョブの会話。
+  func savedConversations() throws -> [HarnessConversationStore.JobConversation] {
+    try runtime.conversationStore.jobConversations()
+  }
+
+  /// 動いている会話と、タブで開いている会話は残す。どの会話がタブにあるか分からなければ、1 件も消さない。
+  func delete(_ conversations: [UUID]) throws {
+    guard let inTabs = runtime.conversationsInTabs() else {
+      throw Unavailable(reason: "the conversations in tabs are unknown")
+    }
+    let open = Set(runtime.hubRegistry.openConversationIds.compactMap(UUID.init(uuidString:)))
+    let unused = conversations.filter { !inTabs.contains($0) && !open.contains($0) }
+    if !unused.isEmpty { try runtime.conversationStore.deleteJobConversations(unused) }
+  }
+
   private func launcher(for workspace: UUID) -> HarnessAdapterLauncher {
     runtime.adapterResolver.makeLauncher { [self] in
       MainActor.assumeIsolated { settings(of: workspace) }

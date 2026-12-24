@@ -63,6 +63,10 @@ extension WindowController {
         let workspace = self.workspaces.first { $0.id == workspaceId }
         return self.settingsStore.effective(override: workspace?.settingsOverride)
       }
+      harnessRuntime.conversationsInTabs = { [weak self] in
+        guard let self, self.harnessRuntime.areSavedTabsKnown else { return nil }
+        return self.store.openHarnessConversationIds
+      }
     }
   }
 

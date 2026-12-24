@@ -284,6 +284,17 @@ extension JobDatabase {
     try runs("WHERE id = ?1", [.uuid(id)]).first
   }
 
+  func referencedConversations() throws -> (conversations: Set<UUID>, since: Date) {
+    let conversations = try db.select(
+      "SELECT conversation_id FROM step_attempts WHERE conversation_id IS NOT NULL", []
+    ) { try $0.requiredUUID(at: 0) }
+    guard
+      let since = try db.select("SELECT started_at FROM history_start", [], { $0.date(at: 0) })
+        .first
+    else { throw JobStoreError.failed("the start of the history is not recorded") }
+    return (Set(conversations), since)
+  }
+
   func attempts(of step: StepAddress) throws -> [StepAttempt] {
     try db.select(
       """
