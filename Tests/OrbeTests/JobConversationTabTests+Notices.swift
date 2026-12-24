@@ -33,15 +33,16 @@ extension JobConversationTabTests {
     XCTAssertEqual(shown?.event, .failed(run: failed), "確認待ちが、失敗の知らせを消した")
   }
 
-  /// Orbe が前面に無い間の失敗は、前面に戻ったときに 1 回だけ、確認待ちより先に知らせ直す。
+  /// Orbe が前面に無い間の失敗は、ほかのアプリの後ろで Orbe をスクロールしても見ていたとみなさず、前面に戻ったときに 1 回だけ、
+  /// 確認待ちより先に知らせ直す。
   func testMissedFailuresAreShownOnceWhenOrbeReturnsToTheFront() throws {
     let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
-    _ = try fail("seen")
     window.isKey = false
     _ = try fail("older")
     let latest = try fail("latest")
+    operate()
     _ = try fail("clicked")
-    wc.attentionStore.transientClicked()
+    wc.openConversation(of: try XCTUnwrap(shown))
     _ = try start("!permission deploy", job: "asking")
     pumpMain(until: { shown?.wait != nil }, timeout: 20, "確認待ちを知らせない")
     let sounds = try playedSounds()
@@ -62,20 +63,34 @@ extension JobConversationTabTests {
     XCTAssertEqual(try playedSounds(), sounds)
   }
 
-  /// 失敗のピルが出ている間に戻ると、そのピルを出し直す。残りがわずかでも気づけて、次に戻ったときには繰り返さない。
-  func testReturningWhileTheFailureIsShownExtendsItsPill() throws {
-    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
-    window.isKey = false
+  /// Orbe を前面にしたまま席を外した間の失敗は、ピルが消えた後の最初の操作で、1 回だけ、音を鳴らさずに知らせ直す。
+  func testAFailureMissedAtTheFrontIsShownAtTheNextOperation() throws {
     let id = try fail("job")
-    wc.attentionStore.transient?.expiresAt = Date().addingTimeInterval(1)
+    wc.attentionStore.transient = nil
 
-    window.isKey = true
-    wc.remindOfJobs(isFrontmost: true)
+    NSApp.sendEvent(.key("a", []))
+    XCTAssertNil(shown, "ウィンドウの外の操作で知らせた")
+    operate()
 
     XCTAssertEqual(shown?.event, .failed(run: id))
     XCTAssertNil(others)
-    XCTAssertGreaterThan(
-      try XCTUnwrap(wc.attentionStore.transient).expiresAt.timeIntervalSinceNow, 2)
+    XCTAssertEqual(try playedSounds(), [.done])
+    wc.attentionStore.transient = nil
+    operate()
+    XCTAssertNil(shown, "2 回出し直した")
+  }
+
+  /// 失敗のピルが出ている間に Orbe を操作していれば、見ていたとみなす。操作する前に次の知らせに替わった失敗は、見ていたとみなさない。
+  func testAFailureShownWhileOperatingIsNotShownAgain() throws {
+    let replaced = try fail("replaced")
+    _ = try fail("seen")
+    operate()
+    wc.attentionStore.transient = nil
+
+    operate()
+
+    XCTAssertEqual(shown?.event, .failed(run: replaced))
+    XCTAssertNil(others)
     wc.attentionStore.transient = nil
     wc.remindOfJobs(isFrontmost: true)
     XCTAssertNil(shown)
@@ -126,6 +141,9 @@ extension JobConversationTabTests {
     guard case .job(_, _, let others) = wc.attentionStore.transient?.content else { return nil }
     return others
   }
+
+  /// Orbe のウィンドウでマウスの中ボタンを押す。ウィンドウを画面に出していないので、中のビューには届かない。
+  private func operate() { NSApp.sendEvent(.mouse(.otherMouseDown, at: .zero, in: wc.window)) }
 
   private func expirePill() { wc.attentionStore.transient?.expiresAt = Date() }
 
