@@ -29,7 +29,7 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(try HarnessTestSupport.readJSON(atPath: environment)["MARK"]?.stringValue, "run")
   }
 
-  /// 一時停止しているプロセスは SIGTERM では終わらないので、残ると誰も止められない。
+  /// 一時停止したまま残ると、自分では終わらず、記録も無いので、誰も止められない。
   func testAProcessThatCannotBeRecordedIsStoppedWithoutRunning() throws {
     struct Full: Error {}
     let environment = TestScratch.caseDir.appendingPathComponent("env.json").path
