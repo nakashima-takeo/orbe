@@ -29,6 +29,9 @@ struct ProcessGroupRecord: Hashable, Sendable {
     return UInt64(text.dropFirst(bootSession.count + 1), radix: 16)
   }
 
+  /// 記録がある。起動した側が片付け終えると消すので、無ければ、グループは残っていない。
+  var exists: Bool { FileManager.default.fileExists(atPath: file.path) }
+
   /// 作って、今の時刻を書く。
   func create() throws(POSIXError) {
     try write(mach_absolute_time(), O_CREAT | O_TRUNC)
