@@ -41,6 +41,8 @@ final class JobRunner {
   private var unsavedAttempts: [StepAttemptEvent] = []
   /// できごとで起動するきっかけのうち、有効で、ワークスペースがあり、定義とカレンダーを読めるジョブのもの。
   var eventTriggers: [TriggerAddress: EventTrigger] = [:]
+  /// `eventTriggers` を作り直せていない。
+  var areEventTriggersOutdated = false
   /// 保存に失敗し、`runs` が DB より先に進んでいる。
   private(set) var isUnsaved = false
 
@@ -65,10 +67,11 @@ final class JobRunner {
   /// Mac のタイムゾーンが変わった。変わる前のタイムゾーンで今までの予定を評価してから、`localTimeZone` を入れ替える。
   var isTimeZoneOutdated = false
   var timeZoneObserver: NSObjectProtocol?
+  var clockObserver: NSObjectProtocol?
   /// 次に予定を評価する時刻。早すぎる分には、何も起動しないだけで済む。
   var nextEvaluation = Date.distantPast
-  /// 評価に失敗し、やり直しを予約している。
-  var cancelEvaluationRetry: (() -> Void)?
+  /// 時刻の来た起動に失敗し、やり直しを予約している。
+  var cancelLaunchRetry: (() -> Void)?
 
   /// すぐに返る。操作できるようになるのは、`whenReady` で知らせる。
   init(
@@ -89,6 +92,9 @@ final class JobRunner {
     timeZoneObserver = NotificationCenter.default.addObserver(
       forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main
     ) { [weak self] _ in MainActor.assumeIsolated { self?.timeZoneChanged() } }
+    clockObserver = NotificationCenter.default.addObserver(
+      forName: .NSSystemClockDidChange, object: nil, queue: .main
+    ) { [weak self] _ in MainActor.assumeIsolated { self?.clockChanged() } }
     store.whenSettled { [weak self] in self?.recover() }
   }
 }
@@ -115,12 +121,12 @@ extension JobRunner {
   }
 
   /// 操作できる状態にする。保存できていない変化があると、DB の内容が古い。待つ時間の上限を過ぎた実行が残っていると、もう始まらない実行の
-  /// ために、次の起動を見送る。`time` までに来た予定は、操作より先に起動する。後にすると、`cancelPrevious` のジョブで、操作で起動した
+  /// ために、次の起動を見送る。`time` までに時刻の来た起動は、操作より先に行う。後にすると、`cancelPrevious` のジョブで、操作で起動した
   /// 実行を、それより古い予定が中断する。
   func prepareForOperation(at time: Date) throws {
     try requireReady()
     if isUnsaved || runs.nextWaitDeadline.map({ $0 <= time }) == true { try advanceOrThrow() }
-    if nextEvaluation <= time { try evaluate(through: time) }
+    try launchDue(at: time)
   }
 
   /// 状態を変えずに 1 周進める。保存できなければ、何も変えずに誤りを投げる。
@@ -228,15 +234,13 @@ extension JobRunner {
     wakeRunWaiters()
   }
 
-  /// 待つ時間の上限と、次に予定を評価する時刻の、早い方に合わせる。どちらも Mac がスリープしていた間も進むので、壁時計に合わせる。
+  /// 待つ時間の上限と、次に起動する時刻の、早い方に合わせる。どちらも Mac がスリープしていた間も進むので、壁時計に合わせる。
   func armTimer() {
     timer?.cancel()
     timer = nil
     guard phase == .ready, !isUnsaved, !isQuitting else { return }
-    let evaluation = cancelEvaluationRetry == nil ? nextEvaluation : nil
-    guard let deadline = [runs.nextWaitDeadline, evaluation].compactMap(\.self).min() else {
-      return
-    }
+    let launch = cancelLaunchRetry == nil ? nextLaunch(after: currentTime()) : nil
+    guard let deadline = [runs.nextWaitDeadline, launch].compactMap(\.self).min() else { return }
     let timer = DispatchSource.makeTimerSource(queue: .main)
     timer.setEventHandler { [weak self] in
       MainActor.assumeIsolated { self?.tick() }
@@ -269,8 +273,8 @@ extension JobRunner {
     timer = nil
     cancelSaveRetry?()
     cancelSaveRetry = nil
-    cancelEvaluationRetry?()
-    cancelEvaluationRetry = nil
+    cancelLaunchRetry?()
+    cancelLaunchRetry = nil
     eventTriggers = [:]
     for cancel in subjobTimeouts.values { cancel() }
     subjobTimeouts = [:]

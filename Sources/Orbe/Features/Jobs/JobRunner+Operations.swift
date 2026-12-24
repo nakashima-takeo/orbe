@@ -101,7 +101,9 @@ extension JobRunner {
       runs.cancel(reason: "the job was deleted") { $0.caller == nil && $0.job == job }
     }
     if isUnsaved { try advanceOrThrow() }
-    return try store.deleteJob(job, now: now())
+    let isDeleted = try store.deleteJob(job, now: now())
+    reloadEventTriggers()
+    return isDeleted
   }
 }
 

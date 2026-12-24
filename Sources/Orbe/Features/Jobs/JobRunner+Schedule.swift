@@ -53,24 +53,48 @@ extension JobRunner {
   /// 予定が起動しないことがある。
   func currentTime() -> Date { now().truncatedToMillis }
 
-  /// 待つ時間の上限を過ぎたものを失敗にしてから、時刻の来た予定を起動する。
+  /// 待つ時間の上限を過ぎたものを失敗にしてから、時刻の来た起動を行う。
   func tick() {
     advance()
-    let time = currentTime()
-    guard phase == .ready, !isUnsaved, !isQuitting, nextEvaluation <= time else { return }
-    do { try evaluate(through: time) } catch {
+    guard phase == .ready, !isUnsaved, !isQuitting else { return }
+    do { try launchDue(at: currentTime()) } catch {
       // DB が使えなくなったときは、`abandon` がすべてを止めている。
       guard phase == .ready else { return }
-      NSLog("%@", "[jobs] failed to evaluate schedules, retrying: \(error)")
-      if cancelEvaluationRetry == nil {
-        let retryAt = clock.now() + Self.saveRetryInterval
-        cancelEvaluationRetry = clock.schedule(retryAt, .main) { [weak self] in
-          self?.cancelEvaluationRetry = nil
-          self?.tick()
-        }
-      }
-      armTimer()
+      NSLog("%@", "[jobs] failed to start due jobs, retrying: \(error)")
+      retryLaunch()
     }
+    armTimer()
+  }
+
+  private func retryLaunch() {
+    guard cancelLaunchRetry == nil else { return }
+    let retryAt = clock.now() + Self.saveRetryInterval
+    cancelLaunchRetry = clock.schedule(retryAt, .main) { [weak self] in
+      self?.cancelLaunchRetry = nil
+      self?.tick()
+    }
+  }
+
+  /// 時刻の来た予定と、待っているできごとで起動する。保存できなければ、誤りを投げる。
+  func launchDue(at time: Date) throws {
+    if nextEvaluation <= time { try evaluate(through: time) }
+    if areEventTriggersOutdated { try loadEventTriggers() }
+    try launchDueEvents(at: time)
+    cancelLaunchRetry?()
+    cancelLaunchRetry = nil
+  }
+
+  /// 次に起動する時刻。
+  func nextLaunch(after time: Date) -> Date {
+    if areEventTriggersOutdated { return time }
+    return min(nextEvaluation, nextEventLaunch(after: time) ?? .distantFuture)
+  }
+
+  /// 時計が戻ると、待っているできごとの時刻が、先の時刻になる。
+  func clockChanged() {
+    let time = currentTime()
+    for address in eventTriggers.keys { eventTriggers[address]?.state.clamp(to: time) }
+    armTimer()
   }
 
   /// `time` までに時刻の来た予定を起動し、評価し終えた時刻とともに保存する。保存できなければ、何も変えない。
@@ -95,10 +119,9 @@ extension JobRunner {
       changes.evaluations[schedule.address] = time
     }
     let started = try startAndSave(next, adding: changes)
-    cancelEvaluationRetry?()
-    cancelEvaluationRetry = nil
     if isTimeZoneOutdated {
       isTimeZoneOutdated = false
+      areEventTriggersOutdated = true
       NSTimeZone.resetSystemTimeZone()
       localTimeZone = readTimeZone()
       planNextEvaluation(after: time)
@@ -150,7 +173,7 @@ extension JobRunner {
     schedules(of: definition, job, try readableCalendars(), changes: [:]) { _ in time }
   }
 
-  private func readableCalendars() throws -> [String: JobCalendar] {
+  func readableCalendars() throws -> [String: JobCalendar] {
     Dictionary(
       uniqueKeysWithValues: try store.calendars().compactMap { stored in
         (try? stored.definition.get()).map { (stored.id, $0.calendar) }
@@ -237,8 +260,15 @@ extension JobRunner {
     try prepareForOperation(at: time)
     let result = try write(time)
     planNextEvaluation(after: time)
-    armTimer()
+    reloadEventTriggers()
     return result
+  }
+
+  /// 登録したものか、ワークスペースが変わった後に、きっかけの表を作り直す。できなければ、時間をおいてやり直す。
+  func reloadEventTriggers() {
+    guard phase == .ready else { return }
+    areEventTriggersOutdated = true
+    tick()
   }
 }
 

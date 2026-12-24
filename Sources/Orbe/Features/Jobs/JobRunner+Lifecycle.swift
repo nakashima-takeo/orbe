@@ -60,6 +60,11 @@ extension JobRunner {
       restored = try store.activeRuns().map { try $0.run.get() }
     } catch { return giveUp("the job database is unavailable: \(error)") }
     settle(.ready, restored: restored)
+    // 待つ時間の上限を過ぎていた実行が、すぐに失敗で終わるので、その完了で起動するきっかけを先に用意する。
+    areEventTriggersOutdated = true
+    do { try loadEventTriggers() } catch {
+      NSLog("%@", "[jobs] failed to read triggers, retrying: \(error)")
+    }
     let ids = Set(restored.map(\.id))
     let ends = attempts.map(\.step).filter { ids.contains($0.run) }.map {
       StepAttemptEvent.ended($0, StepAttemptEnd(succeeded: false, reason: reason($0)))
@@ -107,6 +112,7 @@ extension JobRunner {
     do { try store.deleteJobs(in: workspace, now: now()) } catch {
       NSLog("%@", "[jobs] failed to delete jobs of workspace \(workspace): \(error)")
     }
+    reloadEventTriggers()
   }
 
   /// 動いているステップのある実行を中断し、プロセスがすべて止まるのを待つ `Task` を返す。待つものが無ければ nil。待っている実行は、
@@ -125,8 +131,11 @@ extension JobRunner {
   /// プロセスだけが残って、次の起動で証明できないことがある。
   func close() {
     isQuitting = true
-    timeZoneObserver.map(NotificationCenter.default.removeObserver)
+    for observer in [timeZoneObserver, clockObserver].compactMap(\.self) {
+      NotificationCenter.default.removeObserver(observer)
+    }
     timeZoneObserver = nil
+    clockObserver = nil
     discardRuns("the job database is closed")
     store.close()
   }
