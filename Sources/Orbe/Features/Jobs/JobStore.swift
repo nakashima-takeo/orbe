@@ -72,11 +72,11 @@ final class JobStore {
         // ほかの DB が使う `NORMAL` では、確定した保存が macOS の異常終了で巻き戻りうる。ジョブでは、起動した記録だけが失われ、やり直しの
         // 効かないコマンドがもう一度動くので、確定のたびに書き出しを待つ。
         try opened.database.exec("PRAGMA synchronous = FULL")
-        let runs = try database.transaction {
+        let used = try database.transaction {
           _ = try database.pruneRuns(now: now)
-          return try database.runIDs()
+          return try database.folderIDs()
         }
-        folders.remove(folders.leftovers(keeping: runs))
+        folders.remove(folders.leftovers(keeping: used))
       } catch let error as SQLiteError where error.isBroken {
         return .unavailable(broken(error))
       } catch {
@@ -171,7 +171,7 @@ final class JobStore {
     return result
   }
 
-  /// 実行の成果物のフォルダ。作るのは、使う側。
+  /// 実行か、監視コマンドの 1 回の確認の、成果物のフォルダ。作るのは、使う側。
   func artifacts(of run: UUID) throws -> URL { try requireDatabase().folders.artifacts(of: run) }
 
   /// 実行 `run` のコマンドのプロセスグループの、番号ごとの記録。

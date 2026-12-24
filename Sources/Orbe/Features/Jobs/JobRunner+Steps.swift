@@ -72,7 +72,7 @@ extension JobRunner {
     }
   }
 
-  private static func reason(_ error: Error) -> String {
+  static func reason(_ error: Error) -> String {
     switch error {
     case let error as JobCommand.Unlaunchable: error.reason
     case let error as UnreadableContent: error.reason
@@ -118,7 +118,7 @@ extension JobRunner {
     }
   }
 
-  private nonisolated static func onMain(_ body: @escaping @MainActor () -> Void) {
+  nonisolated static func onMain(_ body: @escaping @MainActor () -> Void) {
     DispatchQueue.main.async { MainActor.assumeIsolated(body) }
   }
 
@@ -161,7 +161,10 @@ extension JobRunner {
     _ address: StepAddress, _ running: RunningCommand, _ process: BackgroundProcess, _ group: pid_t
   ) {
     guard phase == .ready else { return process.stop() }
-    do { try record(.launched(address, group: group), then: process.resume) } catch {
+    do {
+      let launched = StepAttemptEvent.launched(address, group: group)
+      try record(JobStateChanges(attempts: [launched]), then: process.resume)
+    } catch {
       running.refusal = "could not record the process: \(error)"
       process.stop()
     }
@@ -200,7 +203,7 @@ extension JobRunner {
     _ address: StepAddress, _ running: RunningCommand, after end: StepAttemptEnd
   ) {
     do {
-      try record(.began(address)) {
+      try record(JobStateChanges(attempts: [.began(address)])) {
         running.state = .preparing
         launch(address, running)
       }

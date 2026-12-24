@@ -1,0 +1,232 @@
+import CryptoKit
+import Foundation
+import OrbeJobCore
+
+/// 動かしている監視コマンド。
+@MainActor
+final class RunningCheck {
+  enum State {
+    /// 裏で、起動の内容を決めている。
+    case preparing
+    case running(BackgroundProcess)
+  }
+
+  let id = UUID()
+  /// 動かし始めたときの内容。
+  let trigger: EventTrigger
+  let startedAt: Date
+  var state = State.preparing
+  /// 止めた。結果は使わない。
+  var isStopped = false
+
+  init(_ trigger: EventTrigger, at startedAt: Date) {
+    self.trigger = trigger
+    self.startedAt = startedAt
+  }
+}
+
+/// 監視コマンドを 1 回動かした結果。
+private struct CheckEnd: Sendable {
+  var exitCode: Int?
+  /// 失敗した理由。
+  var failure: String?
+  /// 何度動かしても同じ失敗になる。
+  var isPersistent = false
+  /// 標準出力のハッシュ値。
+  var outputDigest: String?
+  /// 起動する実行へ渡す付帯情報。
+  var payload: JSONValue?
+}
+
+/// 監視コマンド。起動・記録・後始末の手順は、`command` のステップと同じ。
+extension JobRunner {
+  /// 失敗が何回続いたら知らせるか。失敗が続いているのを、変化が無いのと取り違えないようにするため。
+  private static let failuresToReport = 3
+
+  /// 監視を、きっかけの表と、終わっていない実行に合わせる。
+  func syncWatching() {
+    for address in eventTriggers.keys where runs.hasRun(of: address.job) {
+      eventTriggers[address]?.hadRun = true
+    }
+    stopOutdatedChecks()
+    guard phase == .ready, !isUnsaved, !isQuitting else { return }
+    let time = currentTime()
+    for trigger in eventTriggers.values {
+      if let next = nextCheck(of: trigger, after: time), next <= time { start(trigger, at: time) }
+    }
+  }
+
+  /// 監視コマンドを次に動かす時刻。動いている間と、ジョブの実行が始まるか終わるのを待つ間は nil。
+  func nextCheck(of trigger: EventTrigger, after time: Date) -> Date? {
+    let job = trigger.address.job
+    let hasRun = runs.hasRun(of: job)
+    guard checks[trigger.address] == nil,
+      // 前に起動した実行がまだ始まっていなければ、それまでの変化は、その実行が扱う。
+      !runs.hasWaitingRun(of: job, trigger: trigger.address.trigger),
+      // 実行の間の変化では起動しないので、確かめても使わない。
+      !(trigger.rules.skipsDuringRun && hasRun),
+      let next = trigger.state.nextCheck(
+        by: trigger.rules, now: time, isAfterRun: trigger.hadRun && !hasRun)
+    else { return nil }
+    return max(next, trigger.checkRetryAt ?? next)
+  }
+
+  private func start(_ trigger: EventTrigger, at time: Date) {
+    let address = trigger.address
+    let check = RunningCheck(trigger, at: time)
+    guard case .watchCommand(let line, _, let timeout, _) = trigger.rules.source,
+      let folder = workspaceFolder(address.job.workspace),
+      let artifacts = try? store.artifacts(of: check.id),
+      let outputFile = try? store.newOutputFile(of: check.id)
+    else { return }
+    checks[address] = check
+    eventTriggers[address]?.hadRun = runs.hasRun(of: address.job)
+    eventTriggers[address]?.checkRetryAt = nil
+    launchQueue.async {
+      let prepared = Result { () throws -> (JobCommand, BackgroundProcess.Spec) in
+        try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
+        let command = try JobCommand(
+          line, timeLimitSeconds: timeout, idleTimeoutSeconds: nil,
+          values: JobValues(triggerKind: .watchCommand),
+          folder: folder, artifacts: artifacts.path, workspace: address.job.workspace)
+        return (command, try command.spec(outputFile: outputFile))
+      }
+      Self.onMain { self.launch(check, prepared, outputFile: outputFile) }
+    }
+  }
+
+  /// 一時停止した状態で起動する。
+  private func launch(
+    _ check: RunningCheck, _ prepared: Result<(JobCommand, BackgroundProcess.Spec), Error>,
+    outputFile: URL
+  ) {
+    guard !check.isStopped else { return end(check, CheckEnd()) }
+    let command: JobCommand
+    let process: BackgroundProcess
+    let record: (pid_t) -> ProcessGroupRecord
+    do {
+      let (prepared, spec) = try prepared.get()
+      record = try store.groupRecords(of: check.id)
+      command = prepared
+      process = BackgroundProcess(spec, clock: clock)
+    } catch {
+      return end(check, CheckEnd(failure: Self.reason(error), isPersistent: true))
+    }
+    check.state = .running(process)
+    process.startSuspended(
+      record: record,
+      onLaunch: { group in Self.onMain { self.resume(check, process, group) } },
+      { outcome in
+        let result = command.checkEnd(outcome, outputFile: outputFile)
+        Self.onMain { self.end(check, result) }
+      })
+  }
+
+  /// 起動したプロセスグループの番号を保存してから動かす。
+  private func resume(_ check: RunningCheck, _ process: BackgroundProcess, _ group: pid_t) {
+    guard phase == .ready, !check.isStopped else { return process.stop() }
+    let launched = WatchCheckEvent.launched(check.trigger.address, check: check.id, group: group)
+    do { try record(JobStateChanges(checks: [launched]), then: process.resume) } catch {
+      retry(check, after: error)
+      stop(check)
+    }
+  }
+
+  private func end(_ check: RunningCheck, _ end: CheckEnd) {
+    let address = check.trigger.address
+    checks[address] = nil
+    defer { notifyIfIdle() }
+    guard phase == .ready else { return }
+    var next = runs
+    var changes = JobStateChanges(checks: [.ended(address, check: check.id)])
+    do {
+      if !check.isStopped, let trigger = eventTriggers[address] {
+        try receive(end, of: check, trigger, in: &next, &changes)
+      }
+      follow(try startAndSave(next, adding: changes))
+    } catch {
+      retry(check, after: error)
+      armTimer()
+    }
+  }
+
+  /// 保存できなければ、結果を捨てて、確かめ直す。前回の結果が変わらないので、同じ変化をもう一度見つける。
+  private func retry(_ check: RunningCheck, after error: Error) {
+    guard phase == .ready else { return }
+    let address = check.trigger.address
+    NSLog("%@", "[jobs] failed to save a watch command, retrying: \(error)")
+    eventTriggers[address]?.checkRetryAt = currentTime() + Self.saveRetryInterval
+    if check.trigger.hadRun { eventTriggers[address]?.hadRun = true }
+  }
+
+  private func receive(
+    _ end: CheckEnd, of check: RunningCheck, _ trigger: EventTrigger,
+    in runs: inout ActiveJobRuns, _ changes: inout JobStateChanges
+  ) throws {
+    guard case .watchCommand(_, _, _, let condition) = trigger.rules.source else { return }
+    let time = currentTime()
+    var state = trigger.state
+    let isMet = state.record(
+      WatchCheck(
+        at: time, succeeded: end.failure == nil, exitCode: end.exitCode, reason: end.failure,
+        outputDigest: end.outputDigest), on: condition)
+    changes.triggers[trigger.address] = state
+    if let failure = end.failure {
+      let isLasting =
+        condition == .outputChanged
+        && state.lastCheck.map { $0.failures >= Self.failuresToReport } == true
+      if end.isPersistent || isLasting { report(.check, failure, of: trigger.address) }
+    } else {
+      clearReport(.check, of: trigger.address)
+    }
+    guard isMet, let payload = end.payload else { return }
+    // 監視コマンドが動いている間に実行が始まるか終わったときは、見つけた変化がその実行によるものかを見分けられない。
+    let isDuringRun =
+      check.trigger.hadRun || trigger.hadRun || runs.hasRun(of: trigger.address.job)
+    let event = TriggerEvent(at: check.startedAt, payload: payload, isDuringRun: isDuringRun)
+    _ = try accept(event, at: trigger.address, asOf: time, in: &runs, &changes)
+  }
+
+  /// 止まったか、内容が変わったか、無くなったきっかけの監視コマンドを止める。
+  private func stopOutdatedChecks() {
+    for (address, check) in checks {
+      let trigger = eventTriggers[address]
+      let isCurrent =
+        !isQuitting && trigger?.rules.trigger == check.trigger.rules.trigger
+        && trigger?.state.stop == nil
+      if !isCurrent { stop(check) }
+    }
+  }
+
+  func stop(_ check: RunningCheck) {
+    guard !check.isStopped else { return }
+    check.isStopped = true
+    if case .running(let process) = check.state { process.stop() }
+  }
+}
+
+extension JobCommand {
+  fileprivate func checkEnd(
+    _ outcome: BackgroundProcess.Outcome, outputFile: URL
+  ) -> CheckEnd {
+    let end = self.end(outcome, outputFile: outputFile)
+    guard end.succeeded, let output = end.output, let exitCode = end.exitCode else {
+      return CheckEnd(
+        exitCode: end.exitCode, failure: end.reason ?? "failed",
+        isPersistent: outcome.ending == .limited(.elapsed))
+    }
+    guard !output.isTruncated else {
+      return CheckEnd(
+        exitCode: exitCode, failure: "the output is larger than \(StepOutput.limit) bytes",
+        isPersistent: true)
+    }
+    guard
+      let payload = WatchCheck.payload(output: output.text, json: end.json, exitCode: exitCode)
+    else {
+      return CheckEnd(
+        exitCode: exitCode, failure: "the JSON result is nested too deep", isPersistent: true)
+    }
+    let digest = SHA256.hash(data: outcome.stdout.data).map { String(format: "%02x", $0) }
+    return CheckEnd(exitCode: exitCode, outputDigest: digest.joined(), payload: payload)
+  }
+}

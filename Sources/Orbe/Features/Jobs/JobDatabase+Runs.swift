@@ -199,8 +199,13 @@ extension JobDatabase {
     return expired
   }
 
-  func runIDs() throws -> Set<UUID> {
-    Set(try db.select("SELECT id FROM runs", []) { try $0.requiredUUID(at: 0) })
+  /// フォルダを使っている実行と、監視コマンドの確認。終わりの記録が無い確認のフォルダには、残ったプロセスを止めるときに使う記録がある。
+  func folderIDs() throws -> Set<UUID> {
+    Set(
+      try db.select(
+        "SELECT id FROM runs UNION ALL SELECT check_id FROM triggers WHERE check_id IS NOT NULL",
+        []
+      ) { try $0.requiredUUID(at: 0) })
   }
 
   /// 終わっていない実行のうち読めないものと、そこから呼ばれた実行を、中断で終わらせる。

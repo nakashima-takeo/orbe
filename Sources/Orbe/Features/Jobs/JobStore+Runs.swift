@@ -11,10 +11,11 @@ extension JobStore {
       for (key, planned) in changes.plannedRuns { try database.setPlannedRun(key, planned) }
       for (trigger, date) in changes.evaluations { try database.advance(trigger, to: date) }
       for (trigger, state) in changes.triggers { try database.setEventState(trigger, state) }
+      for event in changes.checks { try database.recordCheck(event) }
       for case .began(let step) in changes.attempts { try database.trimAttempts(of: step) }
       let removed =
         changes.runs.contains(where: \.isEnded) ? try database.pruneRuns(now: now) : []
-      return ((), removed)
+      return ((), removed + changes.checks.compactMap(\.endedCheck))
     }
   }
 
@@ -32,6 +33,9 @@ extension JobStore {
 
   /// 終わっていない実行の、終わりの記録が無いステップの記録。前の Orbe が動かしていたものを、起動したときに調べる。
   func openAttempts() throws -> [OpenStepAttempt] { try perform { try $0.openAttempts() } }
+
+  /// 終わりの記録が無い監視コマンドのプロセス。前の Orbe が動かしていたものを、起動したときに調べる。
+  func openChecks() throws -> [OpenWatchCheck] { try perform { try $0.openChecks() } }
 
   func run(_ id: UUID) throws -> StoredRun? { try perform { try $0.run(id) } }
 

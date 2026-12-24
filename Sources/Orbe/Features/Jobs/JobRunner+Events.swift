@@ -7,6 +7,10 @@ struct EventTrigger {
   let definition: JobDefinition
   let rules: EventRules
   var state: EventTriggerState
+  /// 監視コマンドを前に動かし始めてから、ジョブの実行があった。次に見つかる変化は、その実行によるものかもしれない。
+  var hadRun = false
+  /// 監視コマンドの結果を保存できなかったので、やり直す時刻。
+  var checkRetryAt: Date?
   /// 最後に知らせた理由。同じ理由が続く間は、もう一度知らせない。
   var reported: [TriggerProblem.Kind: String] = [:]
 }
@@ -18,6 +22,8 @@ struct TriggerProblem: Equatable {
     case stopped
     /// `when` の誤り。
     case condition
+    /// 監視コマンドの失敗が続き、変化を確かめられない。
+    case check
   }
 
   let trigger: TriggerAddress
@@ -202,6 +208,12 @@ extension JobRunner {
     eventTriggers.values.compactMap { $0.state.nextLaunch(by: $0.rules, now: time) }.min()
   }
 
+  /// ジョブの、できごとで起動するきっかけの ID ごとの状態。
+  func eventStates(of job: JobKey) throws -> [String: EventTriggerState] {
+    try requireReady()
+    return try store.eventStates(of: job)
+  }
+
   /// きっかけの表を、DB から作り直す。状態を捨てる決まりを DB の書き換えだけに持たせるため、変わった所だけを直すことはしない。
   func loadEventTriggers() throws {
     let calendars = try readableCalendars()
@@ -222,6 +234,8 @@ extension JobRunner {
         trigger.state.clamp(to: time)
         if let previous = eventTriggers[address], previous.rules.trigger == rules.trigger {
           trigger.state.inheritLaunches(from: previous.state)
+          trigger.hadRun = previous.hadRun
+          trigger.checkRetryAt = previous.checkRetryAt
           trigger.reported = previous.reported
         }
         loaded[address] = trigger
@@ -244,9 +258,7 @@ extension JobRunner {
     }
   }
 
-  private func report(
-    _ kind: TriggerProblem.Kind, _ reason: String, of address: TriggerAddress
-  ) {
+  func report(_ kind: TriggerProblem.Kind, _ reason: String, of address: TriggerAddress) {
     guard let trigger = eventTriggers[address], trigger.reported[kind] != reason else { return }
     eventTriggers[address]?.reported[kind] = reason
     let problem = TriggerProblem(
@@ -256,7 +268,7 @@ extension JobRunner {
   }
 
   /// 問題が無くなった。次に起きたら、同じ理由でも知らせる。
-  private func clearReport(_ kind: TriggerProblem.Kind, of address: TriggerAddress) {
+  func clearReport(_ kind: TriggerProblem.Kind, of address: TriggerAddress) {
     eventTriggers[address]?.reported[kind] = nil
   }
 }

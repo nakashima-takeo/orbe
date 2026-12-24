@@ -25,6 +25,11 @@ public struct ActiveJobRuns: Equatable, Sendable {
     runs.contains { $0.caller == nil && $0.job == job }
   }
 
+  /// このきっかけで起動し、まだ始まっていない実行があるか。
+  public func hasWaitingRun(of job: JobKey, trigger: String) -> Bool {
+    runs.contains { $0.job == job && $0.inputs.triggerID == trigger && $0.isWaiting }
+  }
+
   /// 人の操作で起動した実行を受け付ける。同じジョブの実行が終わっていないために起動しないときは、受け付けずに false を返す。
   /// 渡せるのは、終わっていない実行だけ。終わった実行は、操作した後も終わったままのことがあるので、`isEnded` を確かめてから渡す。
   /// 受け付け済みの実行への操作は、`update` で行う。

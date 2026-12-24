@@ -63,6 +63,7 @@ extension JobRunner {
       NSLog("%@", "[jobs] failed to start due jobs, retrying: \(error)")
       retryLaunch()
     }
+    syncWatching()
     armTimer()
   }
 
@@ -84,16 +85,23 @@ extension JobRunner {
     cancelLaunchRetry = nil
   }
 
-  /// 次に起動する時刻。
+  /// 次に起動するか、監視コマンドを動かす時刻。
   func nextLaunch(after time: Date) -> Date {
     if areEventTriggersOutdated { return time }
-    return min(nextEvaluation, nextEventLaunch(after: time) ?? .distantFuture)
+    var next = min(nextEvaluation, nextEventLaunch(after: time) ?? .distantFuture)
+    for trigger in eventTriggers.values {
+      if let check = nextCheck(of: trigger, after: time) { next = min(next, check) }
+    }
+    return next
   }
 
-  /// 時計が戻ると、待っているできごとの時刻が、先の時刻になる。
+  /// 時計が戻ると、待っているできごとと、やり直しの時刻が、先の時刻になる。
   func clockChanged() {
     let time = currentTime()
-    for address in eventTriggers.keys { eventTriggers[address]?.state.clamp(to: time) }
+    for address in eventTriggers.keys {
+      eventTriggers[address]?.state.clamp(to: time)
+      eventTriggers[address]?.checkRetryAt = nil
+    }
     armTimer()
   }
 

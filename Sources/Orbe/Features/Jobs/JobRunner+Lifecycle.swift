@@ -10,24 +10,30 @@ extension JobRunner {
     guard store.isAvailable else { return giveUp(store.unavailableReason ?? "") }
     do {
       let attempts = try store.openAttempts()
+      let checks = try store.openChecks()
       var groups: [StepAddress: LeftoverProcessGroup] = [:]
       for attempt in attempts {
         guard let number = attempt.processGroup else { continue }
-        let run = attempt.step.run
-        groups[attempt.step] = LeftoverProcessGroup(
-          number: number, record: try store.groupRecords(of: run)(number),
-          marker: JobCommand.marker(artifacts: try store.artifacts(of: run).path))
+        groups[attempt.step] = try leftoverGroup(number, of: attempt.step.run)
       }
+      let checkGroups = try checks.map { try leftoverGroup($0.processGroup, of: $0.id) }
       DispatchQueue.global(qos: .userInitiated).async { [clock, groups] in
         let remaining = LeftoverProcessGroup.stop(
-          Array(groups.values), killGrace: JobCommand.grace.kill, clock: clock)
+          groups.values + checkGroups, killGrace: JobCommand.grace.kill, clock: clock)
         DispatchQueue.main.async {
           MainActor.assumeIsolated {
-            self.restoreRuns(attempts, groups.filter { remaining.contains($0.value) })
+            self.restoreRuns(attempts, groups.filter { remaining.contains($0.value) }, checks)
           }
         }
       }
     } catch { giveUp("the job database is unavailable: \(error)") }
+  }
+
+  /// 前の Orbe が、実行か、監視コマンドの 1 回の確認で起動したプロセスグループ。
+  private func leftoverGroup(_ number: pid_t, of run: UUID) throws -> LeftoverProcessGroup {
+    LeftoverProcessGroup(
+      number: number, record: try store.groupRecords(of: run)(number),
+      marker: JobCommand.marker(artifacts: try store.artifacts(of: run).path))
   }
 
   private func giveUp(_ reason: String) {
@@ -37,7 +43,8 @@ extension JobRunner {
 
   /// `remaining` は、止められなかったかもしれないプロセスグループ。
   private func restoreRuns(
-    _ attempts: [OpenStepAttempt], _ remaining: [StepAddress: LeftoverProcessGroup]
+    _ attempts: [OpenStepAttempt], _ remaining: [StepAddress: LeftoverProcessGroup],
+    _ checks: [OpenWatchCheck]
   ) {
     guard !isQuitting else { return }
     guard store.isAvailable else { return giveUp(store.unavailableReason ?? "") }
@@ -57,6 +64,8 @@ extension JobRunner {
     let restored: [JobRun]
     do {
       try store.endUnreadableRuns(now: now(), notes: notes)
+      let ended = checks.map { WatchCheckEvent.ended($0.trigger, check: $0.id) }
+      try store.save(JobStateChanges(checks: ended), now: now())
       restored = try store.activeRuns().map { try $0.run.get() }
     } catch { return giveUp("the job database is unavailable: \(error)") }
     settle(.ready, restored: restored)
@@ -120,9 +129,9 @@ extension JobRunner {
   func beginShutdown() -> Task<Void, Never>? {
     isQuitting = true
     advance { $0.cancel(reason: "Orbe quit", where: \.hasActiveSteps) }
-    guard !commands.isEmpty else { return nil }
+    guard !commands.isEmpty || !checks.isEmpty else { return nil }
     return Task {
-      guard !commands.isEmpty else { return }
+      guard !commands.isEmpty || !checks.isEmpty else { return }
       await withCheckedContinuation { idleWaiters.append($0.resume) }
     }
   }

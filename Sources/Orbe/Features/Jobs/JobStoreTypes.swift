@@ -114,6 +114,24 @@ enum StepAttemptEvent: Equatable, Sendable {
   case ended(StepAddress, StepAttemptEnd)
 }
 
+/// 監視コマンドを動かしたプロセスの記録。
+enum WatchCheckEvent: Equatable, Sendable {
+  /// プロセスグループを起動した。監視コマンドを動かす前に保存する。`check` は、その回の確認の ID。
+  case launched(TriggerAddress, check: UUID, group: pid_t)
+  case ended(TriggerAddress, check: UUID)
+
+  var endedCheck: UUID? {
+    if case .ended(_, let check) = self { check } else { nil }
+  }
+}
+
+/// 終わりの記録が無い、監視コマンドのプロセス。
+struct OpenWatchCheck: Equatable {
+  let trigger: TriggerAddress
+  let id: UUID
+  let processGroup: pid_t
+}
+
 /// 実行を 1 周進める間（操作や終わりを状態に反映してから、次に始めるものを決めるまで）に変わったもの。別々に書くと、間で強制終了
 /// したときに、同じ予定が 2 度起動するか、起動しないまま失われるので、まとめて 1 つのトランザクションで書く。
 /// 動かした記録は、後から求め直せない。書けなかったものは、次の周の変化に足して渡す。
@@ -127,4 +145,6 @@ struct JobStateChanges: Equatable, Sendable {
   var evaluations: [TriggerAddress: Date] = [:]
   /// できごとで起動するきっかけの、変わった後の状態。
   var triggers: [TriggerAddress: EventTriggerState] = [:]
+  /// 起きた順に渡す。
+  var checks: [WatchCheckEvent] = []
 }

@@ -45,10 +45,14 @@ extension JobDatabase {
       repeat_since INTEGER,
       checked_at INTEGER,
       check_json TEXT,
+      -- 動いている監視コマンドの、確認の ID とプロセスグループ。
+      check_id TEXT,
+      check_group INTEGER,
       PRIMARY KEY (job_number, id),
       CHECK ((stopped_at IS NULL) = (stop_reason IS NULL)),
       CHECK ((repeat_count IS NULL) = (repeat_since IS NULL)),
-      CHECK ((checked_at IS NULL) = (check_json IS NULL))
+      CHECK ((checked_at IS NULL) = (check_json IS NULL)),
+      CHECK ((check_id IS NULL) = (check_group IS NULL))
     ) STRICT;
 
     CREATE TABLE planned_run_changes (

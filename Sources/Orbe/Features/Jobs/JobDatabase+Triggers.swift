@@ -94,6 +94,46 @@ extension JobDatabase {
   }
 }
 
+extension JobDatabase {
+  func recordCheck(_ event: WatchCheckEvent) throws {
+    switch event {
+    case .launched(let trigger, let check, let group):
+      try db.run(
+        """
+        UPDATE triggers SET check_id = ?4, check_group = ?5
+        WHERE job_number = \(Self.jobNumber) AND id = ?3
+        """,
+        Self.values(trigger.job) + [
+          .text(trigger.trigger), .uuid(check), .integer(Int64(group)),
+        ])
+    case .ended(let trigger, let check):
+      try db.run(
+        """
+        UPDATE triggers SET check_id = NULL, check_group = NULL
+        WHERE job_number = \(Self.jobNumber) AND id = ?3 AND check_id = ?4
+        """, Self.values(trigger.job) + [.text(trigger.trigger), .uuid(check)])
+    }
+  }
+
+  /// 終わりの記録が無い監視コマンドのプロセス。
+  func openChecks() throws -> [OpenWatchCheck] {
+    try db.select(
+      """
+      SELECT jobs.workspace_id, jobs.id, triggers.id, check_id, check_group
+      FROM triggers JOIN jobs ON jobs.number = triggers.job_number
+      WHERE check_id IS NOT NULL
+      """, []
+    ) { row in
+      OpenWatchCheck(
+        trigger: TriggerAddress(
+          job: JobKey(workspace: try row.requiredUUID(at: 0), id: try row.requiredText(at: 1)),
+          trigger: try row.requiredText(at: 2)),
+        id: try row.requiredUUID(at: 3),
+        processGroup: pid_t(row.int(at: 4)))
+    }
+  }
+}
+
 extension JobTrigger {
   fileprivate var watchedCommandLine: CommandLineSpec? {
     if case .event(.watchCommand(let line, _, _, _), _) = source { line } else { nil }

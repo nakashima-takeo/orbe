@@ -1,7 +1,7 @@
 import Foundation
 import OrbeJobCore
 
-/// `command` のステップで動かすコマンド。`{{...}}` を展開した内容を持ち、起動の内容の組み立てと、結果の読み取りを受け持つ。
+/// `command` のステップか、監視コマンドのきっかけで動かすコマンド。`{{...}}` を展開した内容を持ち、起動の内容の組み立てと、結果の読み取りを受け持つ。
 struct JobCommand: Sendable {
   /// 起動できない。何度試しても同じ結果になるので、再試行しない。
   struct Unlaunchable: Error, Equatable {

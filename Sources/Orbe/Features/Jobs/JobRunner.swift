@@ -48,6 +48,8 @@ final class JobRunner {
 
   /// 動かしているコマンドのステップ。
   var commands: [StepAddress: RunningCommand] = [:]
+  /// 動かしている監視コマンド。
+  var checks: [TriggerAddress: RunningCheck] = [:]
   /// `subjob` のステップの時間の上限の予約を、取り消す閉包。
   var subjobTimeouts: [StepAddress: () -> Void] = [:]
   /// 実行が落ち着くのを待つもの。
@@ -179,10 +181,11 @@ extension JobRunner {
     return started
   }
 
-  /// 状態を変えずに、ステップを動かした記録を書いてから、`body` を行う。保存できていなかった変化もここで書けたら、止めていた続きを進める。
-  func record(_ event: StepAttemptEvent, then body: () -> Void) throws {
+  /// 実行の状態を変えずに、プロセスを動かした記録を書いてから、`body` を行う。保存できていなかった変化もここで書けたら、止めていた続きを
+  /// 進める。
+  func record(_ changes: JobStateChanges, then body: () -> Void) throws {
     let hadUnsaved = isUnsaved
-    try save(runs, adding: JobStateChanges(attempts: [event]))
+    try save(runs, adding: changes)
     body()
     if hadUnsaved { advance() }
   }
@@ -240,6 +243,7 @@ extension JobRunner {
     isFollowingUp = true
     while !followUps.isEmpty { followUps.removeFirst()() }
     isFollowingUp = false
+    syncWatching()
     armTimer()
     notifyIfIdle()
     wakeRunWaiters()
@@ -262,7 +266,7 @@ extension JobRunner {
   }
 
   func notifyIfIdle() {
-    guard commands.isEmpty else { return }
+    guard commands.isEmpty, checks.isEmpty else { return }
     let waiters = idleWaiters
     idleWaiters = []
     for body in waiters { body() }
@@ -272,6 +276,7 @@ extension JobRunner {
   func abandon(_ reason: String) {
     discardRuns(reason)
     for step in commands.keys { stop(step) }
+    for check in checks.values { stop(check) }
   }
 
   /// 操作を受け付けず、実行を進めないようにする。動いているコマンドは止めない。
