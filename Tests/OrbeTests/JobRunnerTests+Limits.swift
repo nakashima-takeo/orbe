@@ -64,14 +64,20 @@ extension JobRunnerTests {
   /// 再試行を待つ間は、止めるプロセスが無い。中断は、待たずに効く。
   func testCancellingBetweenAttemptsEndsTheRunWithoutAnotherAttempt() throws {
     openRunner(isTimed: true)
-    try register(
-      "job", steps: [Self.shell("a", "exit 1", ["retry": ["count": 1, "delaySeconds": 3600]])])
-    let id = try start("job")
-    pumpMain(until: { (try? attempts(id).first?.end) != nil }, "前提: 1 回目が終わっている")
+    let retry: JobFields = ["retry": ["count": 1, "delaySeconds": 3600]]
+    for job in ["cancelled", "kept"] {
+      try register(job, steps: [Self.shell("a", "exit 1", retry)])
+    }
+    let (id, kept) = (try start("cancelled"), try start("kept"))
+    pumpMain(
+      until: { [id, kept].allSatisfy { (try? attempts($0).first?.end) != nil } },
+      "前提: 1 回目が終わっている")
 
     try runner.cancel(id)
 
     XCTAssertEqual(try stored(id).status, .cancelled)
+    clock.advance(by: 3600)
+    XCTAssertEqual(try attempts(kept).count, 2, "前提: 中断しなければ、時刻を進めた呼び出しの中で再試行する")
     XCTAssertEqual(try attempts(id).count, 1)
   }
 
@@ -90,5 +96,27 @@ extension JobRunnerTests {
     XCTAssertNotNil(run.steps["s"]?.reason)
     XCTAssertEqual(try stored(XCTUnwrap(run.steps["s"]?.calledRun)).status, .cancelled)
     assertGone(try pid(in: "pid"))
+  }
+
+  /// 前の試行の上限が残っていると、やり直した実行を、途中で打ち切る。
+  func testTheLimitOfARerunSubjobIsCountedFromItsNewStart() throws {
+    openRunner(isTimed: true)
+    let gate = try CommandGate()
+    let once = path("once")
+    try register(
+      "child",
+      steps: [Self.shell("a", "[ -e '\(once)' ] || { touch '\(once)'; exit 1; }; \(gate.wait)")])
+    try register("parent", steps: [Self.subjob("s", "child", ["timeoutSeconds": 60])])
+    let id = try start("parent")
+    let called = try XCTUnwrap(ended(id).steps["s"]?.calledRun)
+    clock.advance(by: 30)
+    _ = try runner.rerun(id)
+
+    clock.advance(by: 30)
+    XCTAssertFalse(try stored(called).cancelRequested, "やり直す前の上限で打ち切っている")
+
+    clock.advance(by: 30)
+    XCTAssertTrue(try stored(called).cancelRequested)
+    XCTAssertEqual(try ended(id).status, .failed)
   }
 }
