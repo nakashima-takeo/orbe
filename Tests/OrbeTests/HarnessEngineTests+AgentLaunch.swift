@@ -279,9 +279,9 @@ extension HarnessEngineTests {
     let deepestTools = try XCTUnwrap(connectedEntry(hub, "s11")).tools
     XCTAssertFalse(deepestTools.contains("Agent"))
     XCTAssertFalse(deepestTools.contains(HarnessMCPToolRegistry.listModelsToolName))
-    XCTAssertEqual(provider.composedSessions.last, .rolelessChild(canSpawnAgent: false))
+    XCTAssertEqual(provider.composedSessions.last, .child(role: nil, canSpawnAgent: false))
     XCTAssertEqual(
-      provider.composedSessions.filter { $0 == .rolelessChild(canSpawnAgent: true) }.count, 9)
+      provider.composedSessions.filter { $0 == .child(role: nil, canSpawnAgent: true) }.count, 9)
   }
 
   /// 役割なしの子は会話を開き直した後も `Agent(resume:)` で継続できる。

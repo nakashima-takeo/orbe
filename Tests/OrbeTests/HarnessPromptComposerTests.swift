@@ -26,7 +26,8 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       tabCwd: fx.repo.path, workspaceRootPath: fx.repo.path,
       workspaceId: Self.wsId, userRoot: fx.userRoot, config: snap)
     let rootRuntime = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .root, workspaceId: Self.wsId, preloaded: loaded, config: snap)
+      kind: .claude, session: .root(role: nil), workspaceId: Self.wsId, preloaded: loaded,
+      config: snap)
     let rootPreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .root, workspaceId: Self.wsId, catalog: loaded, config: snap)
     XCTAssertEqual(rootRuntime, rootPreview, "親の実行時合成とプレビューが完全一致")
@@ -48,7 +49,7 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       identity: .init(name: "worker", source: .user),
       instructions: "  r1\r\nr2  ")
     let childRuntime = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .roleChild(childRole, canSpawnAgent: true), workspaceId: Self.wsId,
+      kind: .claude, session: .child(role: childRole, canSpawnAgent: true), workspaceId: Self.wsId,
       preloaded: loaded, config: snap)
     let childPreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .role(childRole.identity), workspaceId: Self.wsId,
@@ -157,7 +158,7 @@ final class HarnessPromptComposerTests: OrbeTestCase {
     let blank = HarnessRoleDefinition(
       identity: .init(name: "worker", source: .user), instructions: "   ")
     let outBlank = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .roleChild(blank, canSpawnAgent: true), workspaceId: nil,
+      kind: .claude, session: .child(role: blank, canSpawnAgent: true), workspaceId: nil,
       preloaded: catalog, config: .emptyAvailable)
     XCTAssertTrue(outBlank.sections[0].text.contains("## Skill"), "役割ありの子にも Skill を公開する")
     XCTAssertTrue(outBlank.sections[0].text.contains("## Agent"))
@@ -173,7 +174,7 @@ final class HarnessPromptComposerTests: OrbeTestCase {
 
     // 2. 深さ上限の役割ありの子は Agent の節と役割の一覧を持たず、スキルの一覧は保つ。
     let deepest = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .roleChild(blank, canSpawnAgent: false), workspaceId: nil,
+      kind: .claude, session: .child(role: blank, canSpawnAgent: false), workspaceId: nil,
       preloaded: catalog, config: .emptyAvailable)
     XCTAssertTrue(deepest.sections[0].text.contains("## Skill"))
     XCTAssertFalse(deepest.sections[0].text.contains("## Agent"))
@@ -184,7 +185,7 @@ final class HarnessPromptComposerTests: OrbeTestCase {
     let staleRepoRole = HarnessRoleDefinition(
       identity: .init(name: "worker", source: .repository), instructions: "pinned-repo")
     let outStale = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .roleChild(staleRepoRole, canSpawnAgent: true), workspaceId: nil,
+      kind: .claude, session: .child(role: staleRepoRole, canSpawnAgent: true), workspaceId: nil,
       preloaded: catalog, config: .emptyAvailable)
     XCTAssertTrue(outStale.sections[0].text.contains("## Skill"))
     XCTAssertTrue(outStale.sections[0].text.contains("## Agent"))

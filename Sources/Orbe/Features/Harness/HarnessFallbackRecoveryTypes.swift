@@ -148,7 +148,7 @@ enum HarnessTurnQuotaHandling {
   case suspended
   /// この結果でターンを終える（全候補枯渇の即停止・中断）。
   case finish(HarnessTurnResult)
-  /// 自動引き継ぎの対象外（明示指定の子・優先順が空・判定材料なし）。
+  /// 自動引き継ぎの対象外（自動引き継ぎの抑止・優先順が空・判定材料なし）。
   case notApplicable
 }
 

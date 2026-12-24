@@ -154,7 +154,13 @@ struct HarnessHubOptions {
   let workspaceRootPath: String?
   let kind: HarnessAgentKind
   let model: String?
+  /// `model` を接続時に必ず適用するか、適用できなければ CLI の既定のモデルで始めるか。
+  let initialModelMode: HarnessACPInitialModelMode
   let origin: HarnessConversationOrigin
+  /// 親の役割（解決済みの定義）。
+  let role: HarnessRoleDefinition?
+  /// 親は、枠切れでも自動で引き継がない。
+  let autoFallbackDisabled: Bool
   let approvalPolicy: HarnessApprovalPolicy
   let adapterLauncher: HarnessAdapterLauncher
   private(set) var contextProvider: HarnessContextProvider?
@@ -173,7 +179,10 @@ struct HarnessHubOptions {
     workspaceRootPath: String? = nil,
     kind: HarnessAgentKind,
     model: String? = nil,
+    initialModelMode: HarnessACPInitialModelMode = .required,
     origin: HarnessConversationOrigin = .manual,
+    role: HarnessRoleDefinition? = nil,
+    autoFallbackDisabled: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
     adapterLauncher: @escaping HarnessAdapterLauncher,
     contextProvider: HarnessContextProvider? = nil,
@@ -191,7 +200,10 @@ struct HarnessHubOptions {
     self.workspaceRootPath = workspaceRootPath
     self.kind = kind
     self.model = model
+    self.initialModelMode = initialModelMode
     self.origin = origin
+    self.role = role
+    self.autoFallbackDisabled = autoFallbackDisabled
     self.approvalPolicy = approvalPolicy
     self.adapterLauncher = adapterLauncher
     self.contextProvider = contextProvider

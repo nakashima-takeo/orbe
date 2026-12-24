@@ -39,7 +39,7 @@ struct HarnessSkillDefinition: Equatable, Sendable {
 
 struct HarnessRoleDefinition: Equatable, Sendable {
   let identity: HarnessRoleIdentity
-  /// `nil` は指示なし（子システムプロンプトへ役割の指示を追記しない）。
+  /// `nil` は指示なし（システムプロンプトへ役割の指示を追記しない）。
   let instructions: String?
 
   var name: String { identity.name }
@@ -51,24 +51,22 @@ struct HarnessRoleDefinition: Equatable, Sendable {
   }
 }
 
-/// システムプロンプトを合成するセッションの立場（親・役割なしの子・役割ありの子）。`canSpawnAgent` は
-/// ネスト深さの上限に達していないか。
+/// システムプロンプトを合成するセッションの立場（親か子か）と役割。`canSpawnAgent` はネスト深さの上限に
+/// 達していないか。
 enum HarnessPromptSessionContext: Equatable, Sendable {
-  case root
-  case rolelessChild(canSpawnAgent: Bool)
-  case roleChild(HarnessRoleDefinition, canSpawnAgent: Bool)
+  case root(role: HarnessRoleDefinition?)
+  case child(role: HarnessRoleDefinition?, canSpawnAgent: Bool)
 
   var roleDefinition: HarnessRoleDefinition? {
-    if case .roleChild(let definition, _) = self { return definition }
-    return nil
+    switch self {
+    case .root(let role), .child(let role, _): role
+    }
   }
 
   static func forSession(
     isRoot: Bool, role: HarnessRoleDefinition?, canSpawnAgent: Bool
   ) -> Self {
-    if isRoot { return .root }
-    if let role { return .roleChild(role, canSpawnAgent: canSpawnAgent) }
-    return .rolelessChild(canSpawnAgent: canSpawnAgent)
+    isRoot ? .root(role: role) : .child(role: role, canSpawnAgent: canSpawnAgent)
   }
 }
 
