@@ -91,15 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       })
     jobRunner = runner
     ControlServer.shared.jobs = runner
-    windowController.onWorkspaceRemoved = { workspace in
-      MainActor.assumeIsolated { runner.removeWorkspace(workspace) }
-    }
-    windowController.jobsToConfirm = { workspace in
-      MainActor.assumeIsolated {
-        HarnessCloseGate.WorkspaceJobs(
-          running: runner.runsToConfirm(in: workspace), registered: runner.jobCount(in: workspace))
-      }
-    }
+    windowController.connectJobs(runner)
   }
 
   /// 権限（Accessibility / Input Monitoring）の付与・剥奪を activation 契機で再評価し、

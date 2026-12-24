@@ -44,7 +44,9 @@ final class WindowController: NSObject, NSWindowDelegate {
   var onLanguageChanged: (() -> Void)?
   // workspace を削除した通知。画面からの削除と制御 API からの削除のどちらでも出る。
   var onWorkspaceRemoved: ((UUID) -> Void)?
-  // workspace を画面から削除する前に、失ってよいかを確認するジョブの数。
+  // 渡された処理を、ジョブの数が分かるようになったら呼ぶ。分かっていれば、その場で呼ぶ。
+  var whenJobsReady: (@escaping () -> Void) -> Void = { $0() }
+  // workspace を画面から削除する前に、失ってよいかを確認するジョブの数。`whenJobsReady` を待ってから呼ぶ。
   var jobsToConfirm: ((UUID) -> HarnessCloseGate.WorkspaceJobs)?
   // 保存系（WindowController+Persistence）が別ファイルから触るため internal。
   let saveDelay = MainActor.assumeIsolated { EditorDelay() }

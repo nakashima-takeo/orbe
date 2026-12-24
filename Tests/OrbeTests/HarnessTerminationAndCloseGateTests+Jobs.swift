@@ -1,4 +1,5 @@
 import AppKit
+import OrbeJobCore
 import OrbeTestSupport
 import XCTest
 
@@ -32,6 +33,42 @@ extension HarnessTerminationAndCloseGateTests {
         try XCTUnwrap(wc.window.attachedSheet, "\(jobs)"), returnCode: .alertFirstButtonReturn)
       XCTAssertEqual(removed, [target], "\(jobs)")
     }
+  }
+
+  /// 起動の直後は、登録したジョブの数がまだ分からない。0 件とみなすと、確認しないまま、ジョブが履歴ごと消える。
+  func testRemovingAWorkspaceRightAfterLaunchWaitsUntilItsJobsAreKnown() throws {
+    let wc = try restoreWorkspaces(
+      ["kept", "target"].map {
+        WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
+      })
+    defer { wc.finalizeHarnessForTermination() }
+    let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
+    let target = wc.workspaces[index].id
+    let before = launchJobRunner()
+    var isRegistered = false
+    before.whenReady {
+      isRegistered =
+        (try? before.setJob(JobStoreTests.define("job"), in: target, basedOn: nil)) != nil
+    }
+    pumpMain(until: { isRegistered }, "前提: ジョブを登録できている")
+    before.close()
+    let runner = launchJobRunner()
+    defer { runner.close() }
+    wc.connectJobs(runner)
+
+    XCTAssertEqual(runner.phase, .preparing, "前提: ジョブの数がまだ分からない")
+    wc.closeWorkspace(index, origin: .gesture)
+
+    pumpMain(until: { wc.window.attachedSheet != nil }, "確認が出ない")
+    XCTAssertEqual(runner.jobCount(in: target), 1, "確認するまで、ジョブを消さない")
+    wc.window.endSheet(
+      try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
+    XCTAssertFalse(wc.workspaces.contains { $0.id == target })
+    XCTAssertEqual(runner.jobCount(in: target), 0)
+  }
+
+  private func launchJobRunner() -> JobRunner {
+    JobRunner(extensionCatalog: { _ in nil }, workspaceFolder: { [repo] _ in repo?.root })
   }
 
   /// 確認は 1 回にまとめ、失われるものの説明を、どれも省かない。登録したジョブは、消える件数も示す。

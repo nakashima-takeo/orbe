@@ -64,6 +64,14 @@ extension WindowController {
       return
     }
     let workspace = workspaces[index]
+    // ジョブの数が分かる前に削除を進めると、登録したジョブがあっても、確認せずにジョブを消す。
+    whenJobsReady { [weak self, weak workspace] in
+      guard let self, let workspace else { return }
+      self.beginClosing(workspace)
+    }
+  }
+
+  private func beginClosing(_ workspace: Workspace) {
     beginGestureClose(
       GestureCloseTarget(
         scope: .workspace,
