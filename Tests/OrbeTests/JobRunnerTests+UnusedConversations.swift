@@ -57,6 +57,34 @@ extension JobRunnerTests {
     pumpMain(until: { !isSaved(used) }, "履歴から消えた実行の会話が残っている")
   }
 
+  /// 始まらなかった実行が続いても、動いた実行の会話は残る。動いた実行が履歴から押し出されると消える。
+  func testAConversationLastsAsLongAsItsRunStaysInTheHistory() throws {
+    try Support.stageBundledOrbeMcp()
+    harness.conversationsInTabs = { [] }
+    openRunner()
+    try register("job", steps: [Self.agent("a", "!say 1")])
+    let ran = try ended(start("job"))
+    let used = try XCTUnwrap(ran.result("a")?.conversation)
+    func saveEndedRuns(_ stage: JobRun.Stage) throws {
+      let runs = try (0..<100).map { _ in
+        var run = JobRun(
+          id: UUID(), workspace: Self.workspace, definition: ran.definition,
+          inputs: JobValues(triggerKind: .manual), stage: stage)
+        try run.cancel()
+        return run
+      }
+      try runner.store.save(
+        JobStateChanges(runs: runs), now: Date(timeIntervalSinceNow: 30 * 24 * 60 * 60))
+    }
+
+    try saveEndedRuns(.waiting(since: nil))
+    runner.deleteUnusedConversations()
+    XCTAssertTrue(isSaved(used), "始まらなかった実行が、動いた実行の会話を押し出している")
+
+    try saveEndedRuns(.begun)
+    pumpMain(until: { !isSaved(used) }, "履歴から消えた実行の会話が残っている")
+  }
+
   /// 使っている会話の一覧か、タブの会話が分からないうちは、1 件も消さない。
   func testNothingIsDeletedWhileTheReferencesAreUnknown() throws {
     try Support.stageBundledOrbeMcp()

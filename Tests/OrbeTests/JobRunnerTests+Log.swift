@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 動いているステップのログ。
+/// ステップのログ。
 extension JobRunnerTests {
   private func readLog(_ run: UUID) throws -> RunLog {
     var log: RunLog?
@@ -41,5 +41,30 @@ extension JobRunnerTests {
     let log = try readLog(run)
     XCTAssertEqual(log.attempts.map(\.output?.text), ["askingあ"])
     XCTAssertEqual(log.attempts.map(\.errorOutput?.text), ["warnedあ"])
+  }
+
+  /// AI の最終発言も、コマンドの出力と同じ所から読める。途中の発言は、最終発言が無くても、代わりに出さない。
+  func testTheFinalMessageOfAnAgentIsReadableAsItsOutput() throws {
+    try HarnessEngineTestSupport.stageBundledOrbeMcp()
+    openRunner()
+    try register(
+      "job",
+      steps: [
+        Self.agent("a", "!say 途中\n!ran build\n!say {\"x\":1}"),
+        Self.agent(
+          "b", "!say 途中\n!ran build\n!stop refusal", ["dependsOn": ["a"], "continueFrom": "a"]),
+      ])
+
+    let run = try ended(start("job")).id
+
+    let attempts = try readLog(run).attempts
+    XCTAssertEqual(attempts.map(\.succeeded), [true, false])
+    XCTAssertEqual(attempts.map(\.output?.text), [#"{"x":1}"#, nil])
+    XCTAssertEqual(attempts.map(\.json), [.object(["x": .number(1)]), nil])
+    let steps = try runner.detail(of: run).content.get().steps
+    XCTAssertEqual(steps["b"]?.reason, attempts[1].reason)
+    XCTAssertNotNil(steps["a"]?.state.result?.conversation)
+    XCTAssertEqual(
+      steps["b"]?.state.result?.conversation, steps["a"]?.state.result?.conversation)
   }
 }
