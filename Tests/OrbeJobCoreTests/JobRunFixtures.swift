@@ -16,7 +16,7 @@ extension Fixture {
 }
 
 /// ジョブを動かす側の代わり。できごとを伝えるたびに、始められるものをすべて始め、終わった実行を取り出しておく。
-struct JobRunner {
+struct FakeJobRunner {
   private(set) var active = ActiveJobRuns()
   private var ended: [UUID: JobRun] = [:]
   private var now = Fixture.date("2026-06-19 09:00")
@@ -44,6 +44,12 @@ struct JobRunner {
     if isAccepted { ended[run.id] = nil }
     proceed()
     return isAccepted
+  }
+
+  /// 自動で起動する。
+  mutating func submitAutomatically(_ run: JobRun, waitsForPreviousRun: Bool) {
+    active.submitAutomatically(run, waitsForPreviousRun: waitsForPreviousRun)
+    proceed()
   }
 
   /// 受け付けられるジョブを起動する。

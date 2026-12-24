@@ -54,7 +54,7 @@ extension WindowController {
   }
 
   /// workspace を閉じる。終了確定後や `SessionStore.removalBlocker` がある場合は閉じない。
-  /// `.gesture` 時は未保存文書と稼働中ハーネス会話を再評価ループで順に確認する。
+  /// `.gesture` 時は、未保存文書と、稼働中のハーネス会話・ジョブを再評価ループで順に確認する。
   func closeWorkspace(_ index: Int, origin: TabCloseOrigin) {
     guard !isTerminatingHarness, workspaces.indices.contains(index),
       store.removalBlocker(index) == nil
@@ -75,7 +75,8 @@ extension WindowController {
           let unsaved = workspace.groups.flatMap { $0.unsavedDocuments() }
           return GestureCloseState(
             unsaved: unsaved, unsavedStashCount: self.unsavedStashCount(in: workspace.tabs),
-            busyHarnessCount: self.activeOrWaitingHarnessCount(in: workspace))
+            busyHarnessCount: self.activeOrWaitingHarnessCount(in: workspace),
+            busyJobCount: self.jobRunsToConfirm?(workspace.id) ?? 0)
         },
         perform: { [weak self, weak workspace] in
           guard let self, let workspace,
@@ -100,6 +101,7 @@ extension WindowController {
         NSLog("%@", "[harness] failed to delete workspace config data: \(error)")
       }
     }
+    onWorkspaceRemoved?(ws.id)
     switch outcome {
     case .invalid:
       return

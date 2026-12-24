@@ -19,10 +19,13 @@ extension JobDefinition {
         log.report("\(place).\(field)", "\(reference.text) has no value before the job starts")
       }
     }
-    if waitTimeoutSeconds != nil, concurrency == .skip, allResources.isEmpty {
+    if waitTimeoutSeconds != nil, concurrency == .skip, allResources.isEmpty,
+      !triggers.contains(where: \.waitsForPreviousRun)
+    {
       log.report(
         "waitTimeoutSeconds",
-        "has no effect when concurrency is skip and there are no resources (nothing waits)")
+        "has no effect when concurrency is skip, there are no resources, "
+          + "and no schedule trigger has the misfire catchUpAll (nothing waits)")
     }
     if harness != .inherited, !steps.contains(where: \.isHarness) {
       log.report("harness", "has no effect without a harness step")
@@ -35,6 +38,12 @@ extension JobDefinition {
     for (index, id) in ids.enumerated() where !seen.insert(id).inserted {
       log.report("\(place)[\(index)].id", "duplicate \"\(id)\"")
     }
+  }
+}
+
+extension JobTrigger {
+  fileprivate var waitsForPreviousRun: Bool {
+    if case .schedule(let schedule) = source { schedule.misfire.waitsForPreviousRun } else { false }
   }
 }
 
@@ -95,11 +104,12 @@ private struct StepCheck {
   }
 
   private func check(_ command: CommandStep, of step: JobStep, _ place: String) {
-    guard let idle = command.idleTimeoutSeconds, let limit = step.timeoutSeconds, idle >= limit
+    guard let idle = command.idleTimeoutSeconds, let limit = step.timeLimitSeconds, idle >= limit
     else { return }
     log.report(
       "\(place).idleTimeoutSeconds",
-      "has no effect unless it is shorter than timeoutSeconds (\(limit))")
+      "has no effect unless it is shorter than timeoutSeconds "
+        + (step.timeoutSeconds == nil ? "(\(limit) when omitted)" : "(\(limit))"))
   }
 
   private func check(_ harness: HarnessStep, of step: JobStep, _ place: String) {

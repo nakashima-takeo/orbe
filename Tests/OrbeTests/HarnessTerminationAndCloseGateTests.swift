@@ -63,7 +63,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     return (hub, inquiry)
   }
 
-  /// 未保存→統合 busy（`.terminalOnly`/`.harnessOnly`/`.both` 各 1 回）の順で確認し、キャンセルで `.idle` 維持。
+  /// 未保存→統合 busy（端末のみ・端末とハーネス・ハーネスのみで各 1 回）の順で確認し、キャンセルで `.idle` 維持。
   /// 生存ハブ 0 件なら `.terminateNow`、生存ハブあり（`.idle` 常駐親含む）なら `.terminateLater` で再入抑止し `reply(true)` は 1 回。
   func testAppDelegateQuitConfirmsOnceAndDefersOnlyWhenLiveHubExists() throws {
     let convId = UUID()
@@ -79,7 +79,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
 
     let delegate = AppDelegate()
     var unsavedCalls = 0
-    var busyKinds: [HarnessCloseGate.QuitBusyKind] = []
+    var busyKinds: [[HarnessCloseGate.BusyKind]] = []
     var replies: [Bool] = []
     delegate.replyToShouldTerminate = { replies.append($0) }
     ControlServer.shared.start(target: wc)
@@ -103,7 +103,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertEqual(delegate.terminationState, .idle)
     assertControlServerAlive(for: wc)
 
-    // 2. 統合確認の 3 種（terminalOnly / both / harnessOnly）が 1 回だけ呼ばれ、キャンセルで停止しない。
+    // 2. 統合確認の 3 種（端末のみ・端末とハーネス・ハーネスのみ）が 1 回だけ呼ばれ、キャンセルで停止しない。
     delegate.confirmUnsaved = { _, _ in true }
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
     let (hub, inquiry) = try attachBusyHub(
@@ -111,7 +111,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
     delegate.hasTerminalProcessForQuit = { false }
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
-    XCTAssertEqual(busyKinds, [.terminalOnly, .both, .harnessOnly])
+    XCTAssertEqual(busyKinds, [[.terminal], [.terminal, .harness], [.harness]])
     assertControlServerAlive(for: wc)
 
     // 3. .idle 常駐親のみなら confirmBusy 未呼出のまま .terminateLater → 回収完了で reply(true) 1 回。
@@ -275,9 +275,9 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
   /// 破壊的アクションのボタン・Esc）と `shouldProceed` の両値を守る。
   func testHarnessCloseGateAlertsAndShouldProceed() {
     for language in [Language.ja, .en] {
-      let term = HarnessCloseGate.quitAlert(kind: .terminalOnly, language: language)
-      let harness = HarnessCloseGate.quitAlert(kind: .harnessOnly, language: language)
-      let both = HarnessCloseGate.quitAlert(kind: .both, language: language)
+      let term = HarnessCloseGate.quitAlert([.terminal], language: language)
+      let harness = HarnessCloseGate.quitAlert([.harness], language: language)
+      let both = HarnessCloseGate.quitAlert([.terminal, .harness], language: language)
       XCTAssertEqual(Set([term.messageText, harness.messageText, both.messageText]).count, 3)
       for alert in [term, harness, both] {
         XCTAssertEqual(alert.buttons.count, 2)
@@ -301,5 +301,14 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
 
     XCTAssertTrue(HarnessCloseGate.shouldProceed(.alertFirstButtonReturn))
     XCTAssertFalse(HarnessCloseGate.shouldProceed(.alertSecondButtonReturn))
+  }
+}
+
+extension AppDelegate {
+  /// ジョブの実行基盤が無いときの終了。
+  func handleShouldTerminate(
+    windowController: WindowController?
+  ) -> NSApplication.TerminateReply {
+    handleShouldTerminate(windowController: windowController, jobRunner: nil)
   }
 }

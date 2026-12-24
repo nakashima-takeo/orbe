@@ -129,29 +129,16 @@ enum HarnessConversationPersistence {
     }
   }
 
-  static func millis(_ date: Date) -> Int64 {
-    Int64((date.timeIntervalSince1970 * 1000).rounded())
-  }
-
-  static func date(_ millis: Int64) -> Date {
-    Date(timeIntervalSince1970: Double(millis) / 1000)
-  }
-
   static func storedInstant(_ date: Date) -> Date {
-    Self.date(Self.millis(date))
+    Date(millisSince1970: date.millisSince1970)
   }
 
   static func canonicalUUIDString(_ raw: String) -> String? {
     UUID(uuidString: raw)?.uuidString
   }
 
-  static func decodeCanonicalUUID(_ raw: String?) -> UUID? {
-    guard let raw, let uuid = UUID(uuidString: raw), raw == uuid.uuidString else { return nil }
-    return uuid
-  }
-
   static func isCanonicalUUID(_ raw: String) -> Bool {
-    decodeCanonicalUUID(raw) != nil
+    UUID(canonical: raw) != nil
   }
 }
 

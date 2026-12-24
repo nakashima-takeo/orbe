@@ -1,7 +1,7 @@
 ---
 title: 全体構成
 description: 実行体と制御チャネル・state dir・Sources/ モジュール構成の一望図
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # 全体構成
@@ -46,6 +46,7 @@ flowchart LR
 | `settings.json` | ユーザー設定（global 層） | 同上 |
 | `app-state.json` | アプリの内部簿記（PATH キャッシュ・UI 言語など） | 同上 |
 | `gui.conf` | 設定パレットが再生成する ghostty conf の最終層 | [platform/config](spec/platform/config.md) |
+| `jobs/` | ジョブの DB（定義・カレンダー・リソース・実行の履歴とログ）と、実行ごとの成果物 | [platform/persistence](spec/platform/persistence.md#ジョブの-db) |
 | `control.sock` | 制御チャネルの Unix socket | [control/api](spec/control/api.md) |
 | `instance.lock` | state dir の専有（同時に使う GUI プロセスを 1 つに保つ） | [platform/persistence](spec/platform/persistence.md#state-ディレクトリの専有) |
 
@@ -60,9 +61,10 @@ Sources/
       Git/               git 実行層（AppKit 非依存）
       Localization/      日英 2 言語 i18n コア
       Markdown/          Markdown の HTML 化と脚注の前処理（AppKit 非依存）
-      Shell/             ログインシェル由来の PATH 解決・GUI エディタ起動
+      Shell/             ログインシェル由来の PATH 解決・GUI エディタ起動・
+                         画面を持たないコマンドの実行と、残ったプロセスの停止
     Features/            機能単位（Agent / Attention / Chrome / Completion /
-                         Control / Editor / Harness / Help / MenuBar /
+                         Control / Editor / Harness / Help / Jobs / MenuBar /
                          Search / Settings / Sound / Update / Workspace /
                          Worktree / WorktreePalette）
     DesignSystem/        トークン・パレット・共有コンポーネント（正は design/）

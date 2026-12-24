@@ -66,19 +66,7 @@ extension HarnessProcess {
     if executable.contains("/") {
       return executable.hasPrefix("/") ? executable : nil
     }
-    guard let path else { return nil }
-    let fm = FileManager.default
-    for segment in path.split(separator: ":") where segment.hasPrefix("/") {
-      let dir = String(segment)
-      let candidate = dir.hasSuffix("/") ? "\(dir)\(executable)" : "\(dir)/\(executable)"
-      var isDir: ObjCBool = false
-      if fm.fileExists(atPath: candidate, isDirectory: &isDir), !isDir.boolValue,
-        access(candidate, X_OK) == 0
-      {
-        return candidate
-      }
-    }
-    return nil
+    return path.flatMap { ShellPATH.executable(named: executable, in: $0) }
   }
 
   static func decodeUTF8Tail(_ data: Data) -> String {

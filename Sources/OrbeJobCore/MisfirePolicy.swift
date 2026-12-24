@@ -11,6 +11,9 @@ public enum MisfirePolicy: Equatable, Sendable {
   /// すべて起動する。
   case catchUpAll
 
+  /// 前の実行が終わっていないとき、多重起動の指定によらず、見送りも中断もせずに順番を待つ。`parallel` なら、`limit` までは同時に動く。
+  public var waitsForPreviousRun: Bool { self == .catchUpAll }
+
   /// 定刻の起動とみなす遅れの幅。タイマーは予定の時刻より必ずわずかに遅れて発火する。
   private static let onTime: TimeInterval = 60
 

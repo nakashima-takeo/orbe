@@ -124,7 +124,7 @@ extension HarnessConversationStoreTests {
     let db = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
     try db.exec(Self.v1Schema)
     try db.exec("PRAGMA user_version = 1;")
-    let ts = HarnessConversationPersistence.millis(Self.baseTime)
+    let ts = Self.baseTime.millisSince1970
     try db.run(
       """
       INSERT INTO conversations (id, cwd, workspace_id, workspace_root_path, title, created_at, updated_at)

@@ -124,8 +124,8 @@ enum StateDatabase {
   /// 表と索引の形——SQLite が自分で作るものを除く表・索引・ビュー・トリガーの名前と、表の WITHOUT ROWID・STRICT・列（順・宣言の
   /// 型の字面・NOT NULL・既定値・主キー・隠れた列か）・外部キー・一意の制約、索引の一意と部分か・列。表作りの文の書き方（空白・
   /// 引用符・移行の `RENAME` が残す文面）は見ない。列は順も照らすので、`ADD COLUMN` で末尾に足した列は表作りの文でも末尾に置く
-  /// （でなければ表を作り直す）。CHECK 制約・部分索引の条件・ビューとトリガーの中身・AUTOINCREMENT・生成列の式・列の照合順序・
-  /// 外部キーの遅延は SQLite が構造として出さないので照らさない。
+  /// （でなければ表を作り直す）。CHECK 制約・部分索引の条件・索引の式・ビューとトリガーの中身・AUTOINCREMENT・生成列の式・
+  /// 列の照合順序・外部キーの遅延は SQLite が構造として出さないので照らさない。
   private static func shape(_ db: SQLiteDatabase) throws -> [String] {
     let objects = try db.select(
       """

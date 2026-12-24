@@ -15,8 +15,7 @@ extension HarnessStreamStateAndMappingTests {
   private static let ja = LocalizationStore(language: .ja)
 
   private static func millis(after minutes: Int) -> Int64 {
-    HarnessConversationPersistence.millis(
-      fallbackNow.addingTimeInterval(TimeInterval(minutes * 60)))
+    fallbackNow.addingTimeInterval(TimeInterval(minutes * 60)).millisSince1970
   }
 
   private static let exhaustedDetail = HarnessFallbackExhaustedDetail(

@@ -69,8 +69,8 @@ final class HarnessConversationDatabase {
         .text(input.workspaceId.uuidString),
         .text(input.workspaceRootPath),
         .text(sanitizedTitle),
-        Self.instant(input.createdAt),
-        Self.instant(input.updatedAt),
+        .date(input.createdAt),
+        .date(input.updatedAt),
         .text(input.approvalPolicy.rawValue),
       ]
     )
@@ -147,7 +147,7 @@ final class HarnessConversationDatabase {
         .integer(Int64(seq)),
         .text(entry.entryType),
         .text(json),
-        Self.instant(createdAt),
+        .date(createdAt),
       ]
     )
   }
@@ -177,7 +177,7 @@ final class HarnessConversationDatabase {
       rootClause = ""
     }
     values.append(contentsOf: [
-      Self.instant(closure.closedAt),
+      .date(closure.closedAt),
       .text(closure.origin.rawValue),
       Self.text(closure.title),
       .text(id),
@@ -247,7 +247,7 @@ final class HarnessConversationDatabase {
 
     try db.run(
       "INSERT INTO input_history (cwd, text, created_at) VALUES (?, ?, ?)",
-      [.text(cwd), .text(text), Self.instant(createdAt)]
+      [.text(cwd), .text(text), .date(createdAt)]
     )
     try db.run(
       """
@@ -282,7 +282,7 @@ final class HarnessConversationDatabase {
         .text(choice.configId),
         .text(choice.currentValue),
         .text(optionsJSON),
-        Self.instant(updatedAt),
+        .date(updatedAt),
       ]
     )
   }
@@ -293,10 +293,6 @@ final class HarnessConversationDatabase {
       throw HarnessStoreError.operationFailed("JSON の UTF-8 変換に失敗しました。")
     }
     return json
-  }
-
-  static func instant(_ date: Date) -> SQLiteValue {
-    .integer(HarnessConversationPersistence.millis(date))
   }
 
   static func text(_ value: String?) -> SQLiteValue {
