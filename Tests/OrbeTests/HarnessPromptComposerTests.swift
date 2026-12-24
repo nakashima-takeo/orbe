@@ -15,7 +15,7 @@ import XCTest
 final class HarnessPromptComposerTests: OrbeTestCase {
   private static let wsId = UUID(uuidString: "33333333-3333-4333-8333-333333333333")!
 
-  /// 実行時合成とプレビューの完全一致、固定追記順、改行正規化/トリム、
+  /// 実行時合成とプレビューの完全一致、固定追記順、改行正規化/トリム、会話の workspace の ID の案内、
   /// および空層・非 git・`workspaceId == nil`・DB 利用不可時の省略を守る。
   func testRuntimeAndPreviewMatchOrderHeadingsAndOmitEmptyLayers() throws {
     let fx = try makeFullFixture()
@@ -30,6 +30,8 @@ final class HarnessPromptComposerTests: OrbeTestCase {
     let rootPreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .root, workspaceId: Self.wsId, catalog: loaded, config: snap)
     XCTAssertEqual(rootRuntime, rootPreview, "親の実行時合成とプレビューが完全一致")
+    XCTAssertTrue(
+      rootRuntime.text.contains("`\(Self.wsId.uuidString)`"), "会話の workspace の ID を案内する")
     XCTAssertEqual(
       rootRuntime.sections.map(\.kind),
       [
@@ -192,17 +194,13 @@ final class HarnessPromptComposerTests: OrbeTestCase {
     XCTAssertEqual(outStale.sections.last?.text, "# あなたの役割: worker\n\npinned-repo")
   }
 
-  /// `orbecontrol` の案内は、会話へ送るときだけ、会話の workspace ID を添えて出ることを守る。
-  func testControlServerGuidanceNamesWorkspaceOnlyWhenServerIsSent() {
-    let workspaceId = UUID()
-    let sent = HarnessPromptTemplate.render(
-      mode: .root, hasAgentTool: false, hasControlServer: true, workspaceId: workspaceId)
-    XCTAssertTrue(sent.contains("`\(HarnessControlMCPServer.serverName)`"))
-    XCTAssertTrue(sent.contains("`\(workspaceId.uuidString)`"))
-    let notSent = HarnessPromptTemplate.render(
-      mode: .root, hasAgentTool: false, hasControlServer: false, workspaceId: workspaceId)
-    XCTAssertFalse(notSent.contains(HarnessControlMCPServer.serverName))
-    XCTAssertFalse(notSent.contains(workspaceId.uuidString))
+  /// `orbecontrol` の案内は、そのサーバーを会話へ送るときだけ出ることを守る。
+  func testControlServerGuidanceAppearsOnlyWhenServerIsSent() {
+    for isSent in [true, false] {
+      let text = HarnessPromptTemplate.render(
+        mode: .root, hasAgentTool: false, hasControlServer: isSent, workspaceId: Self.wsId)
+      XCTAssertEqual(text.contains(HarnessControlMCPServer.serverName), isSent, "送る: \(isSent)")
+    }
   }
 
   /// 一覧の未信頼リポジトリ除外・`description` 単一行無害化・利用不可役割プレビュー理由・
