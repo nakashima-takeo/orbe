@@ -189,7 +189,7 @@ final class WindowControllerControlTests: OrbeTestCase {
       "remove_workspace": failure(wc.controlRemoveWorkspace(workspaceId: unknown)),
       "rename_workspace": failure(wc.controlRenameWorkspace(workspaceId: unknown, name: "x")),
       "set_workspace_root": failure(
-        wc.controlSetWorkspaceRoot(workspaceId: unknown, rootPath: "/tmp")),
+        wc.controlSetWorkspaceRoot(workspaceId: unknown, rootPath: "/")),
       "spawn": failure(wc.controlSpawn(workspaceId: unknown, cwd: nil, command: nil)),
       "close_tab": failure(wc.controlCloseTab(tabId: 999_999)),
       "focus_tab": failure(wc.controlFocusTab(tabId: 999_999)),
