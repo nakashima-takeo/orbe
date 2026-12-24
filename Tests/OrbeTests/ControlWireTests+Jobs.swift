@@ -48,6 +48,7 @@ extension ControlWireTests {
       // 宛先を直す。
       Rejection("job_get", missing, -32004, ["job"]),
       Rejection("job_operate", missing.merging(["action": "delete"]) { $1 }, -32004, ["job"]),
+      Rejection("job_run_list", missing, -32004, ["job"]),
       Rejection("calendar_list", ["calendarId": "none"], -32004, ["calendar"]),
       Rejection("calendar_delete", ["calendarId": "none"], -32004, ["calendar"]),
       Rejection("job_resource_delete", ["name": "none"], -32004, ["resource"]),

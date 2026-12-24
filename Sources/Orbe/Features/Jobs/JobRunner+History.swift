@@ -4,8 +4,12 @@ import OrbeJobCore
 /// 実行の参照。保存できていない変化があるときは、最後に保存した内容を返す。
 extension JobRunner {
   func history(in scope: JobScope, before: Int?, limit: Int) throws -> RunPage {
-    // 存在しない範囲を指定すると、ここで誤りになる。
-    _ = try jobs(in: scope)
+    try requireReady()
+    switch scope {
+    case .all: break
+    case .workspace(let id): if try store.jobCount(in: id) == 0 { try requireWorkspace(id) }
+    case .job(let key): if try store.job(key) == nil { throw JobStoreError.notFound }
+    }
     return try store.history(in: scope, before: before, limit: limit)
   }
 
