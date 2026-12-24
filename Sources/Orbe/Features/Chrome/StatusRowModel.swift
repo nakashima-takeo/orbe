@@ -89,7 +89,7 @@ enum TrafficLights: Equatable {
 
   init() { buildId = Self.verificationBuildID() }
 
-  /// Home の画面から送って増えたタブと、そのセルの伸び（0…1）。伸び切ったら無くなる。
+  /// Home の画面から送って増えたタブと、そのセルの伸び（0…1）。Home から会話の画面へ移る間だけある。
   struct Arrival: Equatable {
     let tabId: Int
     var progress: CGFloat = 0

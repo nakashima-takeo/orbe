@@ -288,8 +288,6 @@ struct StatusRowView: View {
       .timingCurve(p1.x, p1.y, p2.x, p2.y, duration: Theme.Motion.homeTabArrival)
     ) {
       model.arrival?.progress = 1
-    } completion: {
-      if model.arrival?.tabId == arrival.tabId { model.arrival = nil }
     }
   }
 
@@ -300,7 +298,7 @@ struct StatusRowView: View {
     let tabId = cell.tabId
     let isEditing = model.editingIndex == i
     let grabbed = drag.flatMap { $0.source == .tab(i) ? $0 : nil }
-    let growth = model.arrival.flatMap { $0.tabId == tabId ? $0.progress : nil } ?? 1
+    let arrival = model.arrival.flatMap { $0.tabId == tabId ? $0 : nil }
     return DSTab(
       title: displayTitle(cell), active: model.selection == .tab(i), stateGlyph: cell.glyph,
       stateSymbol: cell.glyph.flatMap { iconResolver.symbol(for: $0) },
@@ -322,12 +320,13 @@ struct StatusRowView: View {
       .disabled(!cell.canResetAgentState || tabId == nil)
     }
     .frame(width: width)
-    .frame(width: width * growth, alignment: .leading)
-    .clipped()
+    .modifier(
+      TabArrivalGrowth(progress: arrival?.progress ?? 1, isArriving: arrival != nil, width: width)
+    )
     // 掴んだセルは指に追従（セグメントの中に収める）・前面へ・わずかに透かして浮きを示す。
     .offset(x: grabbed.map(Self.cellOffset) ?? 0)
     .zIndex(grabbed == nil ? 0 : 1)
-    .opacity(grabbed == nil ? growth : 0.85)
+    .opacity(grabbed == nil ? 1 : 0.85)
     .id(i)  // scrollTo(選んでいるタブ) は平坦 index
   }
 }

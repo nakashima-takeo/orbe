@@ -85,20 +85,25 @@ enum HomeExitPart {
 private struct HomeExitEffect: ViewModifier {
   let home: HomeScreenModel?
   let part: HomeExitPart
+  /// ストリームの領域は送信で初めて現れ、動かす元の姿を持たない。1 度描くまでは起点に置く。
+  @State private var hasAppeared = false
 
   func body(content: Content) -> some View {
     let held = home?.heldExitElapsed
     let origin = home?.exitOrigin
-    let elapsed = home?.isPresented == true ? 0 : held ?? Theme.Motion.homeExit
     let isMoving = origin != nil && held == nil
+    let isAtStart = home?.isPresented == true || (isMoving && !hasAppeared)
+    let elapsed = isAtStart ? 0 : held ?? Theme.Motion.homeExit
     content.animation(isMoving ? .linear(duration: Theme.Motion.homeExit) : nil) {
       $0.modifier(HomeExitFrame(elapsed: elapsed, origin: origin, part: part))
     }
+    .onAppear { hasAppeared = true }
   }
 }
 
 private struct HomeExitFrame: ViewModifier, Animatable {
   var elapsed: Double
+  /// 移る間だけある。打ち切った後も `elapsed` の補間は続くので、無ければ `elapsed` によらず動き終えた姿にする。
   let origin: CGRect?
   let part: HomeExitPart
 
@@ -108,7 +113,7 @@ private struct HomeExitFrame: ViewModifier, Animatable {
   }
 
   func body(content: Content) -> some View {
-    let motion = HomeExitMotion(elapsed: elapsed)
+    let motion = origin == nil ? .settled : HomeExitMotion(elapsed: elapsed)
     let (origin, part) = (origin, part)
     let remaining = part == .composer ? motion.cardRemaining : motion.textRemaining
     content

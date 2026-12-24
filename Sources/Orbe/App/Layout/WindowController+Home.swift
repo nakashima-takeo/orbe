@@ -28,8 +28,11 @@ extension WindowController {
     let animated =
       stream === shownHomeStream && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     store.replaceHomeTab(with: makeHomeTab(in: workspaces[index], group: home.tab.group))
-    stream.leaveHome(animated: animated)
-    if animated { statusModel.arrival = StatusRowModel.Arrival(tabId: home.tab.id) }
+    let tabId = home.tab.id
+    if animated { statusModel.arrival = StatusRowModel.Arrival(tabId: tabId) }
+    stream.leaveHome(animated: animated) { [weak self] in
+      if self?.statusModel.arrival?.tabId == tabId { self?.statusModel.arrival = nil }
+    }
     refreshChrome()
     scheduleSave()
   }

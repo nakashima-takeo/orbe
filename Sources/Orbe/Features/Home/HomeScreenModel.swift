@@ -20,6 +20,7 @@ final class HomeScreenModel {
   /// 撮影のために動きを止める時点（送ってからの秒数）。本番では常に `nil`。
   var heldExitElapsed: Double?
 
+  @ObservationIgnored fileprivate var onFinishLeaving: (() -> Void)?
   @ObservationIgnored private let tips: HomeTipRotation
 
   init(tips: HomeTipRotation) {
@@ -47,23 +48,28 @@ final class HomeScreenModel {
 }
 
 extension HarnessStreamModel {
-  /// 固定のタブではなくなった会話を、会話の画面へ移す。`animated` なら Home の画面から動かし、終わったら Home の状態を外す。
-  func leaveHome(animated: Bool) {
+  /// 固定のタブではなくなった会話を、会話の画面へ移す。`animated` なら Home の画面から動かす。移り終えたら Home の状態を
+  /// 外して `onFinish` を呼ぶ。動かさなかったときも、途中で打ち切ったときも呼ぶ。
+  func leaveHome(animated: Bool, onFinish: @escaping () -> Void = {}) {
     guard let home else { return }
     guard animated, let card = popoverAnchorHost.rects[.card] else {
       self.home = nil
+      onFinish()
       return
     }
     home.phase = .leaving(card: card)
+    home.onFinishLeaving = onFinish
     guard home.heldExitElapsed == nil else { return }
     Task { [weak self] in
       try? await Task.sleep(for: .seconds(Theme.Motion.homeExit))
-      if let self, self.home === home { self.home = nil }
+      if let self, self.home === home { self.finishLeavingHome() }
     }
   }
 
   /// 移る動きの途中なら、その場で移り終える。
   func finishLeavingHome() {
-    if home?.exitOrigin != nil { home = nil }
+    guard let home, home.exitOrigin != nil else { return }
+    self.home = nil
+    home.onFinishLeaving?()
   }
 }
