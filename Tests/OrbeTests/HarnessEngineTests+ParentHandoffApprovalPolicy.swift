@@ -15,7 +15,7 @@ extension HarnessEngineTests {
       config: .init(modes: ["auto", "acceptEdits", "bypassPermissions"], initialMode: "auto"))
     let fake = Support.fakeLauncher()
     let launcher: HarnessAdapterLauncher = { kind in
-      kind == .claude ? looseOnly : try fake(kind)
+      kind == .claude ? looseOnly : try await fake(kind)
     }
     let hub = try Support.awaitMain {
       try await HarnessHub.start(

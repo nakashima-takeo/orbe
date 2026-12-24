@@ -144,6 +144,12 @@ final class WindowController: NSObject, NSWindowDelegate {
     configureAgentDefaults()
     // 起動パレット・Cmd+Shift+C の起動。アクティブ workspace の新タブで解決済みエージェント（絶対パスまたはカスタム起動コマンド）を起こす。
     agentLauncher.onLaunch = { [weak self] option, env in self?.launchGUIAgent(option, env: env) }
+    agentLauncher.onDetect = { [weak self] commands in
+      MainActor.assumeIsolated {
+        self?.harnessRuntime.installMissingAdapters(
+          forDetected: Set(commands.compactMap(HarnessAgentKind.init(rawValue:))))
+      }
+    }
     // 起動/オンボーディング overlay の畳み込みも、他 overlay と同じく teardown 後の次 tick で focus を再確定する。
     agentLauncher.onDismissPalette = { [weak self] in
       self?.focusSelection()

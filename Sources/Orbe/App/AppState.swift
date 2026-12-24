@@ -19,6 +19,9 @@ struct AppStateFile: Codable, Equatable {
   var preferredLanguage: String?
   /// エディター面のサイドバーの幅・開閉（アプリ全体で 1 つ）。
   var editorSidebar: EditorSidebarRecord?
+  /// 利用者がハーネスのアダプタを導入しないと決めた CLI の名前。自動導入の対象から外す。列挙型で持つと、知らない
+  /// 名前が 1 つあるだけでファイル全体が読めなくなるため、文字列で持つ。
+  var declinedHarnessAdapters: [String]?
 }
 
 /// エディター面のサイドバーの永続表現。「あるが読めない」（形が違う・値の型が違う）は全 field nil に読む——

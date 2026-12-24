@@ -5,15 +5,13 @@ import XCTest
 @testable import Orbe
 
 /// 非未導入アダプタ解決エラー（`.adapterSetupRequired`）に対する設定パレット経由の回復トリガ
-/// （管理導入修復 `.adapterAvailable`・`.saved` の `failedKind == nil` → `s1.kind` フォールバック・
+/// （管理導入修復 `.adapterAvailabilityChanged`・`.saved` の `failedKind == nil` → `s1.kind` フォールバック・
 /// `uninstall` 後の `ShellPATH` 回復）を実 `WindowController` で結合検証する。
 extension WindowControllerHarnessAdapterTests {
   /// 管理導入物破損で `.adapterSetupRequired` 停止した `.fresh`（遷移元）と、`failedKind == nil` を経由する
-  /// `.saved`（前面、`s1.kind` フォールバック）が、管理導入修復完了（`.adapterAvailable`）で自動再接続することを守る。
+  /// `.saved`（前面、`s1.kind` フォールバック）が、管理導入修復完了（`.adapterAvailabilityChanged`）で自動再接続することを守る。
   func testAdapterSetupRequiredManagedInstallRepairAndSavedNilKindFallbackAutoRetry() throws {
-    let codexDir = try harnessAdaptersFolder().appendingPathComponent("codex", isDirectory: true)
-    try FileManager.default.createDirectory(at: codexDir, withIntermediateDirectories: true)
-    try Data("{broken".utf8).write(to: codexDir.appendingPathComponent("current.json"))
+    try breakManagedCodexAdapter()
 
     let transport = makeCodexFakeACPTransport()
     let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
@@ -60,7 +58,7 @@ extension WindowControllerHarnessAdapterTests {
     wc.harnessAdapterCoordinator.install(kind: .codex)
     pumpMain(until: { !wc.harnessAdapterCoordinator.hasActiveOperations }, "codex 管理導入修復完了")
 
-    waitForDeliveredLive(body: freshBody, contains: "修復完了後送信", ".fresh が .adapterAvailable で再接続")
+    waitForDeliveredLive(body: freshBody, contains: "修復完了後送信", ".fresh が再接続")
     pumpMain(
       until: {
         if case .live = savedBody.binding { true } else { false }
@@ -134,7 +132,15 @@ extension WindowControllerHarnessAdapterTests {
       codexBodyState.hostView.streamModel?.composer.draft, "!say still-broken", "入力欄の初回入力は送らずに残す")
   }
 
-  private func waitForAdapterSetupRequired(
+  /// codex の管理導入物を破損させる。修復の導入が終わるまで codex は使えないままなので、未導入と違い、導入の開始では
+  /// 自動再接続しない。
+  func breakManagedCodexAdapter() throws {
+    let codexDir = try harnessAdaptersFolder().appendingPathComponent("codex", isDirectory: true)
+    try FileManager.default.createDirectory(at: codexDir, withIntermediateDirectories: true)
+    try Data("{broken".utf8).write(to: codexDir.appendingPathComponent("current.json"))
+  }
+
+  func waitForAdapterSetupRequired(
     body: HarnessTabBody, kind: HarnessAgentKind, _ message: String
   ) {
     pumpMain(

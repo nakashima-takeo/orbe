@@ -122,7 +122,8 @@ extension WindowController {
         return
       }
       let inspection = inspectHarnessWorkspace(workspace)
-      let nextFailure = inspection.refreshFreshDraft(&draft, failure: failure)
+      let nextFailure = inspection.refreshFreshDraft(
+        &draft, failure: failure, availabilityChanged: false)
       body.failConnectTask(
         token: token,
         binding: .fresh(draft: draft, environment: inspection.environment, failure: nextFailure),

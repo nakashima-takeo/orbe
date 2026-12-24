@@ -29,13 +29,15 @@ final class HarnessAdapterCommandEditorTests: OrbeTestCase {
     let resolver = makeResolver(adaptersDir: adaptersDir, pathDir: pathDir)
 
     let wsFirst = HarnessAdapterCommandEditorModel(
-      kind: .codex, globalSaved: "g-cmd", workspaceSaved: "ws-cmd", adapterResolver: resolver)
+      kind: .codex, globalSaved: "g-cmd", workspaceSaved: "ws-cmd", adapterResolver: resolver,
+      installingKinds: { [] })
     XCTAssertEqual(wsFirst.activeScope, .workspace, "workspace 上書きありなら .workspace 初期選択")
     XCTAssertEqual(wsFirst.indicator(for: .global), .saved)
     XCTAssertEqual(wsFirst.indicator(for: .workspace), .saved)
 
     let editor = HarnessAdapterCommandEditorModel(
-      kind: .codex, globalSaved: nil, workspaceSaved: nil, adapterResolver: resolver)
+      kind: .codex, globalSaved: nil, workspaceSaved: nil, adapterResolver: resolver,
+      installingKinds: { [] })
     XCTAssertEqual(editor.activeScope, .global, "workspace 上書きなしなら .global 初期選択")
 
     var applied: [(SettingChange, SettingsScope)] = []
@@ -108,7 +110,8 @@ final class HarnessAdapterCommandEditorTests: OrbeTestCase {
 
     // 1. workspace 未上書き・未編集: global 変更・解除で baseline / draft 双方追従。
     let clean = HarnessAdapterCommandEditorModel(
-      kind: .claude, globalSaved: "old-global", workspaceSaved: nil, adapterResolver: resolver)
+      kind: .claude, globalSaved: "old-global", workspaceSaved: nil, adapterResolver: resolver,
+      installingKinds: { [] })
     clean.currentDraft = "new-global"
     clean.confirm()
     XCTAssertEqual(clean.baselines[.workspace], "new-global")
@@ -123,7 +126,8 @@ final class HarnessAdapterCommandEditorTests: OrbeTestCase {
 
     // 2. workspace 未上書き・編集中: global 変更・解除で baseline のみ追従し編集中下書きを保護。
     let dirty = HarnessAdapterCommandEditorModel(
-      kind: .claude, globalSaved: "old-global", workspaceSaved: nil, adapterResolver: resolver)
+      kind: .claude, globalSaved: "old-global", workspaceSaved: nil, adapterResolver: resolver,
+      installingKinds: { [] })
     dirty.selectScope(.workspace)
     dirty.currentDraft = "wip-ws-draft"
     XCTAssertTrue(dirty.isDirty(for: .workspace))
@@ -142,7 +146,8 @@ final class HarnessAdapterCommandEditorTests: OrbeTestCase {
 
     // 3. workspace 保存済み時は global 変更で workspace に干渉しない。
     let overridden = HarnessAdapterCommandEditorModel(
-      kind: .claude, globalSaved: "g1", workspaceSaved: "ws1", adapterResolver: resolver)
+      kind: .claude, globalSaved: "g1", workspaceSaved: "ws1", adapterResolver: resolver,
+      installingKinds: { [] })
     overridden.selectScope(.global)
     overridden.currentDraft = "g2"
     overridden.confirm()
@@ -161,7 +166,8 @@ final class HarnessAdapterCommandEditorTests: OrbeTestCase {
 
     // 1. workspace 保存済みの空確定・未保存空確定 no-op・制御文字境界。
     let editor = HarnessAdapterCommandEditorModel(
-      kind: .agy, globalSaved: "g-agy", workspaceSaved: "ws-agy", adapterResolver: resolver)
+      kind: .agy, globalSaved: "g-agy", workspaceSaved: "ws-agy", adapterResolver: resolver,
+      installingKinds: { [] })
     var applied: [(SettingChange, SettingsScope)] = []
     editor.onApply = { applied.append(($0, $1)) }
 
@@ -191,7 +197,8 @@ final class HarnessAdapterCommandEditorTests: OrbeTestCase {
 
     // 3. 下位解決プレビュー: 未導入 → PATH (agy acp) → 管理導入済み へ refreshFallbackStatus で追従。
     let plainEditor = HarnessAdapterCommandEditorModel(
-      kind: .agy, globalSaved: nil, workspaceSaved: nil, adapterResolver: resolver)
+      kind: .agy, globalSaved: nil, workspaceSaved: nil, adapterResolver: resolver,
+      installingKinds: { [] })
     XCTAssertNil(plainEditor.previewCustomCommand)
     XCTAssertEqual(plainEditor.fallbackSummary(ja), "未導入")
 
@@ -206,7 +213,8 @@ final class HarnessAdapterCommandEditorTests: OrbeTestCase {
 
   private func verifyCanResetAndResetBehavior(resolver: HarnessAdapterResolver) throws {
     let editor = HarnessAdapterCommandEditorModel(
-      kind: .agy, globalSaved: "g-agy", workspaceSaved: "ws-agy", adapterResolver: resolver)
+      kind: .agy, globalSaved: "g-agy", workspaceSaved: "ws-agy", adapterResolver: resolver,
+      installingKinds: { [] })
     var applied: [(SettingChange, SettingsScope)] = []
     var focusCount = 0
     editor.onApply = { applied.append(($0, $1)) }

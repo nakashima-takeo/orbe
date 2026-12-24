@@ -32,7 +32,7 @@ enum HarnessAdapterPresentation {
     workspaceHasOverride: Bool,
     l10n: LocalizationStore
   ) -> String {
-    if let source = status.activeSource, status.resolutionError == nil {
+    if let source = status.activeSource {
       switch source {
       case .custom:
         return l10n.string(

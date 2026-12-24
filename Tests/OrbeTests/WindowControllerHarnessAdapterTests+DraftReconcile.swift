@@ -24,10 +24,10 @@ extension WindowControllerHarnessAdapterTests {
 
     wc.settingsStore.applyGlobal(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()))
-    XCTAssertTrue(
+    XCTAssertEqual(
       wc.reconcileHarnessTabsAfterChange(
         .adapterCommandChanged(kind: .claude, scope: .global, workspaceId: wc.current.id)),
-      "自動再接続を開始したら true を返す")
+      [.claude], "自動再接続を始めた CLI を返す")
     XCTAssertTrue(body.isConnecting)
     XCTAssertEqual(stream.composer.draft, "", "送り直した原文は入力欄から消す")
     pumpMain(
@@ -76,7 +76,7 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("fallback-retried"))
   }
 
-  /// 書き換えた失敗タブは送らずにドラフトへ戻し（`false` を返す）、自動再接続の候補外の背景タブも失敗の原因が
+  /// 書き換えた失敗タブは送らずにドラフトへ戻し（再接続を始めた CLI は無い）、自動再接続の候補外の背景タブも失敗の原因が
   /// 解消したらドラフトへ戻す。どちらも入力欄の内容を保ち、接続しない。
   func testReconcileReturnsEditedAndBackgroundFailuresToDraftWithoutSending() throws {
     let wc = try restoreWorkspaces(
@@ -92,10 +92,10 @@ extension WindowControllerHarnessAdapterTests {
 
     wc.settingsStore.applyGlobal(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()))
-    XCTAssertFalse(
+    XCTAssertEqual(
       wc.reconcileHarnessTabsAfterChange(
         .adapterCommandChanged(kind: .claude, scope: .global, workspaceId: wc.current.id)),
-      "書き換え済みの入力は送らない")
+      [], "書き換え済みの入力は送らない")
 
     for (body, stream, text) in [
       (activeBody, activeStream, "!say edited"),
@@ -136,10 +136,10 @@ extension WindowControllerHarnessAdapterTests {
 
     wc.settingsStore.applyGlobal(
       SettingChange(SettingKeys.harnessFallbackThreshold, .percent90))
-    XCTAssertFalse(
+    XCTAssertEqual(
       wc.reconcileHarnessTabsAfterChange(
         .fallbackSettingsChanged(
-          .harnessFallbackThreshold, scope: .global, workspaceId: wc.current.id)))
+          .harnessFallbackThreshold, scope: .global, workspaceId: wc.current.id)), [])
     XCTAssertEqual(body.draftEnvironment?.adapterStatuses, before, "アダプタ診断は取り直さない")
     XCTAssertFalse(body.isConnecting)
   }

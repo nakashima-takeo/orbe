@@ -159,7 +159,10 @@ final class HarnessListModelsRuntimeTests: OrbeTestCase {
         }
       ),
       (.settings, { runtime.notifyFallbackSettingsChanged() }),
-      (.adapterConfiguration(.agy), { runtime.invalidateAdapterConfiguration(for: .agy) }),
+      (
+        .adapterConfiguration([.agy]),
+        { runtime.notifyFallbackPolicyChanged(.adapterConfiguration([.agy])) }
+      ),
     ]
     for (expected, change) in changes {
       let before = reasons.count

@@ -339,8 +339,8 @@ extension WindowControllerHarnessAdapterTests {
     wc.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandCodex, fakeACPCommand(cliStyle: "codex")),
       scope: .global)
-    XCTAssertFalse(
-      wc.reconcileHarnessTabsAfterChange(.adapterAvailable(.codex)),
+    XCTAssertEqual(
+      wc.reconcileHarnessTabsAfterChange(.adapterAvailabilityChanged([.codex])), [],
       "終了ガード後は自動再接続を遮断")
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex))
   }

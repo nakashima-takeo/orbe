@@ -19,6 +19,8 @@ final class AgentLauncher {
   var onSetDefault: ((String) -> Void)?
   /// オンボーディングで選んだ default agent を global スコープへ書く窓口。WindowController が注入。
   var onSetGlobalDefault: ((String) -> Void)?
+  /// 検出が終わるたびに、検出できた agent のコマンド名を知らせる窓口。WindowController が注入。
+  var onDetect: (([String]) -> Void)?
   /// 各 CLI へプラグインを登録するか。登録は利用者の CLI の設定（登録先・コピー）を書き換えるので、隔離起動は登録せず、
   /// 登録のためのオンボーディングも出さない。隔離起動のタブの agent は、常用の Orbe が登録したプラグインで動く。
   var registersPlugin = !StateDir.isIsolated
@@ -296,6 +298,7 @@ final class AgentLauncher {
       m.detecting = false
     }
     reloadPalettes()
+    onDetect?(detectedCommands)
   }
 
   private func reloadPalettes() {

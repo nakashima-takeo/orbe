@@ -118,7 +118,7 @@ extension HarnessParentHandoffEngineTests {
     let base = Support.fakeLauncher(argsByKind: [.codex: ["--exit-code", "3"]])
     let launcher: HarnessAdapterLauncher = { kind in
       if kind == .agy { throw HarnessHubError.invalidConversationId("launcher") }
-      return try base(kind)
+      return try await base(kind)
     }
     let hub = try Support.awaitMain {
       try await HarnessHub.start(
@@ -184,7 +184,7 @@ extension HarnessParentHandoffEngineTests {
     let wrapper = try HarnessEngineTests.makePidWrapperScript(pidFile: pidFile)
     let fake = Support.fakeLauncher(argsByKind: [.codex: ["--no-connect"]])
     let launcher: HarnessAdapterLauncher = { kind in
-      guard kind == .claude else { return try fake(kind) }
+      guard kind == .claude else { return try await fake(kind) }
       return HarnessAdapterCommand(
         executable: wrapper, arguments: ["--cli-style", "claude"],
         environment: ["PATH": "/usr/bin:/bin"])

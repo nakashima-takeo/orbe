@@ -139,8 +139,8 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
   }
 
   /// 環境変数は Orbe/継承マーカーを除去したベースへ `manifest.env` を重ね、`PATH` と `.codex` の
-  /// `DISABLE_MCP_CONFIG_FILTERING=true` を最後勝ちで確定する。`makeLauncher` は毎回最新設定を評価する。
-  func testEnvironmentCompositionAndDynamicLauncher() throws {
+  /// `DISABLE_MCP_CONFIG_FILTERING=true` を最後勝ちで確定する。
+  func testEnvironmentComposition() throws {
     let binDir = TestScratch.caseDir.appendingPathComponent("path-bin", isDirectory: true)
     try Support.makeExecutable(in: binDir, name: "claude-agent-acp")
     let adaptersDir = try harnessAdaptersFolder()
@@ -168,14 +168,6 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
 
     let claudeCmd = try resolver.resolveCommand(for: .claude, settings: EffectiveSettings(.init()))
     XCTAssertNil(claudeCmd.environment?["DISABLE_MCP_CONFIG_FILTERING"])
-
-    var current = SettingsLayer()
-    let launcher = resolver.makeLauncher { EffectiveSettings(current) }
-    XCTAssertTrue(try launcher(.claude).executable.hasSuffix("/claude-agent-acp"))
-    current[SettingKeys.harnessAdapterCommandClaude] = "dynamic-claude --acp"
-    let updated = try launcher(.claude)
-    XCTAssertEqual(updated.executable, "/bin/sh")
-    XCTAssertEqual(updated.arguments, ["-c", "--", "dynamic-claude --acp \"$@\"", "_"])
   }
 
   /// `inspect` はカスタム設定有効時でも管理導入・PATH・Node・更新判定（更新あり/最新/先行）を一貫して返す。
@@ -192,7 +184,8 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
     layer[SettingKeys.harnessAdapterCommandClaude] = "  my-claude  "
     let snapshotNewer = makeSnapshot(version: "1.10.0")
     let status = resolver.inspect(
-      for: .claude, settings: EffectiveSettings(layer), registry: snapshotNewer)
+      for: .claude, settings: EffectiveSettings(layer), installingKinds: [],
+      registry: snapshotNewer)
     XCTAssertTrue(status.isAvailable)
     XCTAssertEqual(status.activeSource, .custom(command: "my-claude"))
     XCTAssertEqual(status.managedState, .installed(manifest))
@@ -205,11 +198,13 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
         latest: HarnessSemVer(major: 1, minor: 10, patch: 0)))
 
     let same = resolver.inspect(
-      for: .claude, settings: EffectiveSettings(.init()), registry: makeSnapshot(version: "1.2.0"))
+      for: .claude, settings: EffectiveSettings(.init()), installingKinds: [],
+      registry: makeSnapshot(version: "1.2.0"))
     XCTAssertEqual(
       same.updateState, .upToDate(version: HarnessSemVer(major: 1, minor: 2, patch: 0)))
     let older = resolver.inspect(
-      for: .claude, settings: EffectiveSettings(.init()), registry: makeSnapshot(version: "1.1.9"))
+      for: .claude, settings: EffectiveSettings(.init()), installingKinds: [],
+      registry: makeSnapshot(version: "1.1.9"))
     XCTAssertEqual(
       older.updateState,
       .aheadOfRegistry(

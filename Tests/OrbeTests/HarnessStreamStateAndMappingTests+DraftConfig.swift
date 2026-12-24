@@ -22,13 +22,14 @@ extension HarnessStreamStateAndMappingTests {
     draft.select(kind: .agy, model: "   ")
     XCTAssertEqual(draft.kind, .agy)
     XCTAssertNil(draft.model, "空文字は CLI 既定として扱う")
-    XCTAssertFalse(draft.fillUnresolvedKind(.claude), "解決済みの CLI は補わない")
+    XCTAssertFalse(
+      draft.fillUnresolvedKind(from: HarnessDraftConfig(kind: .claude)), "解決済みの CLI は補わない")
     XCTAssertEqual(draft.kind, .agy)
 
     var unresolved = HarnessDraftConfig(kind: nil, model: "gpt-5.4")
     XCTAssertNil(unresolved.model, "CLI 未解決ではモデルを持たない")
-    XCTAssertFalse(unresolved.fillUnresolvedKind(nil))
-    XCTAssertTrue(unresolved.fillUnresolvedKind(.codex))
+    XCTAssertFalse(unresolved.fillUnresolvedKind(from: HarnessDraftConfig()))
+    XCTAssertTrue(unresolved.fillUnresolvedKind(from: HarnessDraftConfig(kind: .codex)))
     XCTAssertEqual(unresolved.kind, .codex)
     XCTAssertNil(HarnessDraftConfig(kind: .codex, model: " \n").model)
 

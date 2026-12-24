@@ -184,19 +184,15 @@ enum HarnessModelCatalog {
   static func snapshot(
     settings: EffectiveSettings,
     adapterResolver: HarnessAdapterResolver,
+    installingKinds: Set<HarnessAgentKind>,
     resolveOptions: (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions,
     currentRootKind: HarnessAgentKind? = nil
   ) -> HarnessModelCatalogSnapshot {
-    let shellPATH = adapterResolver.pathProvider()
-    var statuses: [HarnessAgentKind: HarnessAdapterStatus] = [:]
-    var resolved: [HarnessAgentKind: HarnessModelCatalogResolvedOptions] = [:]
-    for kind in HarnessAgentKind.allCases {
-      statuses[kind] = adapterResolver.inspect(for: kind, settings: settings, path: shellPATH)
-      resolved[kind] = resolveOptions(kind)
-    }
-    return build(
-      adapterStatuses: statuses,
-      resolvedOptions: resolved,
+    build(
+      adapterStatuses: adapterResolver.inspectAll(
+        settings: settings, installingKinds: installingKinds),
+      resolvedOptions: Dictionary(
+        uniqueKeysWithValues: HarnessAgentKind.allCases.map { ($0, resolveOptions($0)) }),
       currentRootKind: currentRootKind
     )
   }
@@ -206,6 +202,7 @@ enum HarnessModelCatalog {
   static func snapshot(
     settings: EffectiveSettings,
     adapterResolver: HarnessAdapterResolver,
+    installingKinds: Set<HarnessAgentKind>,
     hubRegistry: HarnessHubRegistry,
     currentHub: HarnessHub? = nil
   ) -> HarnessModelCatalogSnapshot {
@@ -213,6 +210,7 @@ enum HarnessModelCatalog {
     return snapshot(
       settings: settings,
       adapterResolver: adapterResolver,
+      installingKinds: installingKinds,
       resolveOptions: { kind in
         resolveOptions(for: kind, hubRegistry: hubRegistry, currentHub: activeCurrentHub)
       },
@@ -272,9 +270,8 @@ enum HarnessModelCatalog {
       managedState: .notInstalled,
       detectedPath: nil,
       nodeToolchain: HarnessNodeToolchain(node: nil, npm: nil),
-      activeSource: nil,
-      updateState: nil,
-      resolutionError: .adapterNotInstalled(kind)
+      resolution: .failed(.adapterNotInstalled(kind)),
+      updateState: nil
     )
   }
 }

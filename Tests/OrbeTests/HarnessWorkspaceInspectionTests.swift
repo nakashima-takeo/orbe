@@ -48,11 +48,11 @@ final class HarnessWorkspaceInspectionTests: OrbeTestCase {
   ) -> HarnessAdapterStatus {
     HarnessAdapterStatus(
       kind: kind, customCommand: nil, managedState: .notInstalled, detectedPath: nil,
-      nodeToolchain: HarnessNodeToolchain(node: nil, npm: nil), activeSource: nil,
-      updateState: nil, resolutionError: error)
+      nodeToolchain: HarnessNodeToolchain(node: nil, npm: nil), resolution: .failed(error),
+      updateState: nil)
   }
 
-  /// 新規タブの初期選択は、直近の手動選択 → 全体の優先順の最初の利用可能候補 → 導入済みの先頭の CLI の順。
+  /// 新規タブの初期選択は、直近の手動選択 → 全体の優先順の最初の利用可能候補 → 使える先頭の CLI の順。
   func testInitialDraftPrefersManualSelectionThenChainThenFirstAvailable() {
     let statuses = Fixture.statuses(available: [.codex, .agy])
     let chain = [
@@ -113,7 +113,8 @@ final class HarnessWorkspaceInspectionTests: OrbeTestCase {
       .from(HarnessAdapterError.missingNodeRuntime(.codex)), "対象 CLI が依然利用不可")
     XCTAssertEqual(
       Self.inspection(statuses: [:]).resolveFreshFailure(
-        updatedDraft: HarnessDraftConfig(kind: nil), currentFailure: failure, kindChanged: false),
+        updatedDraft: HarnessDraftConfig(kind: nil), currentFailure: .adapterNotInstalled(nil),
+        kindChanged: false),
       .from(HarnessAdapterError.noAdapterInstalled), "CLI が未解決")
     XCTAssertNil(
       Self.inspection(statuses: [:]).resolveFreshFailure(
@@ -150,13 +151,16 @@ final class HarnessWorkspaceInspectionTests: OrbeTestCase {
     let failure = HarnessConnectFailure.other("起動失敗")
 
     var unresolved = HarnessDraftConfig(kind: nil)
-    XCTAssertNil(inspection.refreshFreshDraft(&unresolved, failure: failure))
+    XCTAssertNil(
+      inspection.refreshFreshDraft(&unresolved, failure: failure, availabilityChanged: false))
     XCTAssertEqual(unresolved.kind, .codex)
     XCTAssertEqual(unresolved.approvalPolicy, .ask)
 
     var resolved = HarnessDraftConfig(kind: .claude)
     resolved.selectApprovalPolicy(.never)
-    XCTAssertEqual(inspection.refreshFreshDraft(&resolved, failure: failure), failure)
+    XCTAssertEqual(
+      inspection.refreshFreshDraft(&resolved, failure: failure, availabilityChanged: false),
+      failure)
     XCTAssertEqual(resolved.kind, .claude, "解決済みの CLI は上書きしない")
     XCTAssertEqual(resolved.approvalPolicy, .never, "明示した承認ポリシーは上書きしない")
   }

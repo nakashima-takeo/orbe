@@ -23,7 +23,7 @@ extension HarnessAdapterResolverTests {
     let resolver = HarnessAdapterResolver(pathProvider: { binDir.path })
     let empty = EffectiveSettings(SettingsLayer())
 
-    let missingStatuses = resolver.inspectAll(settings: empty)
+    let missingStatuses = resolver.inspectAll(settings: empty, installingKinds: [])
     XCTAssertNil(HarnessAdapterResolver.resolveFirstAvailableKind(from: missingStatuses))
     XCTAssertEqual(
       HarnessAdapterResolver.representativeError(from: missingStatuses), .noAdapterInstalled)
@@ -31,7 +31,7 @@ extension HarnessAdapterResolverTests {
     try AdapterSupport.seedManagedBinary(in: adaptersDir, seed: .init(kind: .codex))
     let codexGen = try AdapterSupport.currentGenerationDir(for: .codex, in: adaptersDir)
     try Data("{corrupt".utf8).write(to: codexGen.appendingPathComponent("manifest.json"))
-    let corruptStatuses = resolver.inspectAll(settings: empty)
+    let corruptStatuses = resolver.inspectAll(settings: empty, installingKinds: [])
     XCTAssertNil(HarnessAdapterResolver.resolveFirstAvailableKind(from: corruptStatuses))
     let error = HarnessAdapterResolver.representativeError(from: corruptStatuses)
     guard case .corruptManagedAdapter(.codex, _) = error else {
@@ -44,23 +44,22 @@ extension HarnessAdapterResolverTests {
     _ = try AdapterSupport.makeExecutable(in: binDir, name: "agy")
     XCTAssertEqual(
       HarnessAdapterResolver.resolveFirstAvailableKind(
-        from: resolver.inspectAll(settings: empty)), .agy)
+        from: resolver.inspectAll(settings: empty, installingKinds: [])), .agy)
 
     _ = try AdapterSupport.makeExecutable(in: binDir, name: "claude-agent-acp")
     XCTAssertEqual(
       HarnessAdapterResolver.resolveFirstAvailableKind(
-        from: resolver.inspectAll(settings: empty)), .claude)
+        from: resolver.inspectAll(settings: empty, installingKinds: [])), .claude)
   }
 
   /// 代表エラーは未導入より設定エラーを優先し、設定エラーどうしは `claude > codex > agy` 順の最初を返す。
   /// 設定エラーが無ければ `.noAdapterInstalled`。
   func testRepresentativeErrorPrefersFirstSetupErrorInKindOrder() {
-    func status(_ kind: HarnessAgentKind, _ error: HarnessAdapterError?) -> HarnessAdapterStatus {
+    func status(_ kind: HarnessAgentKind, _ error: HarnessAdapterError) -> HarnessAdapterStatus {
       HarnessAdapterStatus(
         kind: kind, customCommand: nil, managedState: .notInstalled, detectedPath: nil,
-        nodeToolchain: HarnessNodeToolchain(node: nil, npm: nil), activeSource: nil,
-        updateState: nil,
-        resolutionError: error)
+        nodeToolchain: HarnessNodeToolchain(node: nil, npm: nil), resolution: .failed(error),
+        updateState: nil)
     }
     let missing: [HarnessAgentKind: HarnessAdapterStatus] = [
       .claude: status(.claude, .adapterNotInstalled(.claude)),

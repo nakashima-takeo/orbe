@@ -69,6 +69,7 @@ extension WindowControllerHarnessAdapterTests {
   /// 設定パレットから `.updateChanges` シートを往復しても、背面設定パレット・サブパレット・
   /// ライブ更新購読・`pendingAdapterRetryTab`（操作終了時含む）が保持されることを守る。
   func testUpdateChangesRoundTripPreservesSettingsSubpaletteAndPendingRetry() throws {
+    try breakManagedCodexAdapter()
     let dlGate = AsyncGate()
     let transport = makeCodexFakeACPTransport(downloadGate: dlGate, shouldFailDownload: true)
     let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
@@ -91,10 +92,7 @@ extension WindowControllerHarnessAdapterTests {
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say update", selects: true))
     let sourceTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let sourceBody = try XCTUnwrap(sourceTab.harnessBody)
-    pumpMain(
-      until: {
-        !sourceBody.isConnecting && sourceBody.connectFailure == .adapterNotInstalled(.codex)
-      }, "codex 未導入停止")
+    waitForAdapterSetupRequired(body: sourceBody, kind: .codex, "導入物の破損で停止")
 
     wc.harnessAdapterCoordinator.fetchRegistry()
     pumpMain(until: { wc.harnessAdapterCoordinator.registrySnapshot != nil }, "registry 取得")

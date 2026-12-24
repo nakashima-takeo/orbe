@@ -213,10 +213,12 @@ extension WindowController {
         }
         // 自動再接続の裁定を、判定材料の変更通知が全候補不可を解除するより先に済ませる。
         reconcileHarnessTabsAfterChange(trigger)
+        harnessRuntime.notifyFallbackPolicyChanged(.adapterConfiguration([kind]))
         if scope == .global || target === current {
           harnessRuntime.invalidateAdapterConfiguration(for: kind)
         } else {
-          harnessRuntime.invalidateBackgroundWorkspaceAdapterConfiguration(for: kind)
+          // 使用量は前面 workspace のコマンドで取得するため、取り直さない。
+          harnessRuntime.modelProbeStore.invalidateAdapterConfiguration(for: kind)
         }
       }
     }

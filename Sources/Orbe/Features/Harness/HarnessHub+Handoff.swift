@@ -35,8 +35,6 @@ extension HarnessHub {
     let oldToken: UInt64
     let fromKind: HarnessAgentKind
     let fromModel: String?
-    let context: HarnessHandoffContext?
-    let prepared: HarnessSession.PreparedHandoff
   }
 
   private static func cliLabel(_ session: HarnessSession) -> String {
@@ -109,20 +107,19 @@ extension HarnessHub {
     guard !closing, !session.stopped else {
       return .rejected(HarnessParentHandoffBlocker.closing.message)
     }
-    let attempt: HandoffAttempt
-    do {
-      attempt = try contextProvider.withConnectionContext { try beginHandoff(spec) }
-    } catch {
-      return .rejected(
-        HarnessTextSanitizer.sanitizeErrorMessage(
-          HarnessSession.describeError(error),
-          fallback: "\(Self.cliLabel(session)) の起動準備に失敗しました。"))
-    }
+    let attempt = HandoffAttempt(
+      spec: spec, oldConn: session.connection, oldToken: session.connectionToken,
+      fromKind: session.kind, fromModel: session.currentModel)
+    let task = session.beginHandoffConnection(
+      host: self,
+      request: .init(
+        targetKind: spec.targetKind, initialModel: spec.initialModel,
+        initialModelMode: spec.initialModelMode,
+        extractContext: { self.extractHandoffContext(for: spec) }))
     setUnreadCompletion(false)
     notify(.sessionsChanged)
 
-    let task = attempt.prepared.task
-    let outcome: Result<HarnessACPConnection, Error>
+    let outcome: Result<HarnessSession.EstablishedHandoff, Error>
     do {
       outcome = .success(
         try await withTaskCancellationHandler {
@@ -136,55 +133,45 @@ extension HarnessHub {
     return await finishHandoff(attempt, outcome: outcome)
   }
 
-  /// 引き継ぎ文脈の抽出から新接続の起動・登録までを `await` を挟まず行う（`withConnectionContext` 内）。
-  private func beginHandoff(_ spec: SessionHandoffSpec) throws -> HandoffAttempt {
+  /// 引き継ぎ文脈。未実体化の親は引き継ぐ履歴を持たないので `nil`（`withConnectionContext` 内で呼ぶ）。
+  private func extractHandoffContext(for spec: SessionHandoffSpec) -> HarnessHandoffContext? {
     let session = spec.session
-    let shouldInjectAndLog =
-      !session.isRoot || isMaterialized || writtenCounts[session.id] != nil
+    guard !session.isRoot || isMaterialized || writtenCounts[session.id] != nil else { return nil }
     var source = HarnessHandoffContext.Source(
       target: session, subtreeSessions: [session] + collectDescendants(of: session.id),
       cwd: cwd, contextProvider: contextProvider, fromKind: session.kind,
       fromModel: session.currentModel)
     source.targetEntryLimit = spec.contextEntryLimit
     source.inProgressTurnHint = spec.inProgressTurnHint
-    let context = shouldInjectAndLog ? HarnessHandoffContext.extract(source) : nil
-    let prepared = try session.beginHandoffConnection(
-      host: self,
-      request: .init(
-        targetKind: spec.targetKind, initialModel: spec.initialModel,
-        initialModelMode: spec.initialModelMode, handoffBlock: context?.promptBlock))
-    return HandoffAttempt(
-      spec: spec, oldConn: session.connection, oldToken: session.connectionToken,
-      fromKind: session.kind, fromModel: session.currentModel, context: context,
-      prepared: prepared)
+    return HarnessHandoffContext.extract(source)
   }
 
   private func finishHandoff(
     _ attempt: HandoffAttempt,
-    outcome: Result<HarnessACPConnection, Error>
+    outcome: Result<HarnessSession.EstablishedHandoff, Error>
   ) async -> SessionHandoffOutcome {
     let session = attempt.spec.session
     switch outcome {
-    case .success(let newConn):
-      guard canCommitHandoff(attempt, newConn: newConn) else {
-        await session.abandonHandoff(newConn, prepared: attempt.prepared)
+    case .success(let established):
+      guard canCommitHandoff(attempt, established: established) else {
+        await session.abandonHandoff(established)
         return settleRejectedHandoff(attempt, reason: Self.handoffCancelledMessage(session))
       }
       if let verifyQuota = attempt.spec.verifyQuota {
-        let verified = await verifyQuota(newConn)
-        guard canCommitHandoff(attempt, newConn: newConn) else {
-          await session.abandonHandoff(newConn, prepared: attempt.prepared)
+        let verified = await verifyQuota(established.connection)
+        guard canCommitHandoff(attempt, established: established) else {
+          await session.abandonHandoff(established)
           return settleRejectedHandoff(attempt, reason: Self.handoffCancelledMessage(session))
         }
         guard verified else {
-          await session.abandonHandoff(newConn, prepared: attempt.prepared)
+          await session.abandonHandoff(established)
           notify(.sessionsChanged)
           return .quotaStillExhausted
         }
       }
-      return commitHandoff(attempt, newConn: newConn)
+      return commitHandoff(attempt, established: established)
     case .failure(let error):
-      await session.abandonHandoff(nil, prepared: attempt.prepared)
+      session.clearInFlightHandoff()
       let reason =
         error is CancellationError
         ? Self.handoffCancelledMessage(session)
@@ -194,17 +181,20 @@ extension HarnessHub {
     }
   }
 
-  private func canCommitHandoff(_ attempt: HandoffAttempt, newConn: HarnessACPConnection) -> Bool {
+  private func canCommitHandoff(
+    _ attempt: HandoffAttempt,
+    established: HarnessSession.EstablishedHandoff
+  ) -> Bool {
     let session = attempt.spec.session
     guard let inFlight = session.inFlightHandoff,
-      inFlight.prepared.token == attempt.prepared.token
+      inFlight.token == established.prepared.token
     else {
       return false
     }
     return !Task.isCancelled && !closing && !session.stopped && !inFlight.cancelledByInterrupt
       && session.connection === attempt.oldConn && session.connectionToken == attempt.oldToken
-      && attempt.oldConn?.hasExited != true && !newConn.hasExited
-      && approvalPolicyRevision == attempt.prepared.approvalPolicyRevision
+      && attempt.oldConn?.hasExited != true && !established.connection.hasExited
+      && approvalPolicyRevision == established.prepared.approvalPolicyRevision
       && attempt.spec.recoveryGeneration.map { session.recoveryWait?.generation == $0 } ?? true
   }
 
@@ -212,13 +202,14 @@ extension HarnessHub {
   /// 積んで 1 回で DB へ同期する。手動の親ハンドオフなら同じ同期で親の回復待ちを解く。
   private func commitHandoff(
     _ attempt: HandoffAttempt,
-    newConn: HarnessACPConnection
+    established: HarnessSession.EstablishedHandoff
   ) -> SessionHandoffOutcome {
     let session = attempt.spec.session
+    let newConn = established.connection
     let committed = withDatabaseBatch {
       let committed = session.commitHandoff(
-        newConn, replacing: attempt.oldConn, prepared: attempt.prepared)
-      guard let context = attempt.context else {
+        newConn, replacing: attempt.oldConn, prepared: established.prepared)
+      guard let context = established.prepared.context else {
         session.replaceUnmaterializedHistory(with: committed)
         settleRecoveryWaitAfterManualSwitch(session)
         return committed

@@ -65,7 +65,8 @@ extension HarnessModelCatalogTests {
       adaptersFolder: { emptyDir }, pathProvider: { emptyDir.path })
     let snap = HarnessModelCatalog.snapshot(
       settings: EffectiveSettings(SettingsLayer()),
-      adapterResolver: resolver, hubRegistry: registry, currentHub: emptyRootHub)
+      adapterResolver: resolver, installingKinds: [], hubRegistry: registry,
+      currentHub: emptyRootHub)
     XCTAssertFalse(snap.entry(for: .claude).isCurrentRoot, "closing な currentHub は親扱いしない")
 
     // 3. 他ハブも closing になるとキャッシュへフォールバックする。
@@ -153,7 +154,7 @@ extension HarnessModelCatalogTests {
           launcher: { kind in
             kind == .codex
               ? HarnessAdapterCommand(executable: codexScript, arguments: [codexModelId])
-              : try Support.fakeLauncher()(kind)
+              : try await Support.fakeLauncher()(kind)
           },
           contextProvider: provider))
     }

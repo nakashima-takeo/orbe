@@ -18,7 +18,9 @@ final class HarnessPromptPreviewSubpaletteController: SettingsSubpaletteControll
       config.resolveGlobalFallbackPriority(workspaceId: context.workspaceId).effective.first?.kind
       ?? config.lastManualSelection()?.kind
       ?? HarnessAdapterResolver.resolveFirstAvailableKind(
-        from: context.adapterResolver.inspectAll(settings: host.effectiveWorkspaceSettings))
+        from: context.adapterResolver.inspectAll(
+          settings: host.effectiveWorkspaceSettings,
+          installingKinds: context.adapterCoordinator.installingKinds))
     self.previewModel = HarnessPromptPreviewModel(context: context, initialAgent: initialAgent)
   }
 
