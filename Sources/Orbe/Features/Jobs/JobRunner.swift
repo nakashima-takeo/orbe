@@ -106,12 +106,15 @@ extension JobRunner {
     return result
   }
 
-  /// 操作できる状態にする。保存できていない変化があると、DB の内容が古い。`time` までに来た予定は、操作より先に起動する。後にすると、
-  /// `cancelPrevious` のジョブで、操作で起動した実行を、それより古い予定が中断する。
+  /// 操作できる状態にする。保存できていない変化があると、DB の内容が古い。待つ時間の上限を過ぎた実行が残っていると、もう始まらない実行の
+  /// ために、次の起動を見送る。`time` までに来た予定は、操作より先に起動する。後にすると、`cancelPrevious` のジョブで、操作で起動した
+  /// 実行を、それより古い予定が中断する。
   func prepareForOperation(at time: Date) throws {
     try requireReady()
     if isUnsaved {
       try save(runs)
+      advance()
+    } else if let deadline = runs.nextWaitDeadline, deadline <= time {
       advance()
     }
     if nextEvaluation <= time { try evaluate(through: time) }

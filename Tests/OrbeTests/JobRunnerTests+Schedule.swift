@@ -165,6 +165,33 @@ extension JobRunnerTests {
     XCTAssertEqual(try history("job"), ["hourly 09:00Z cancelled"])
   }
 
+  /// 待つ時間の上限を過ぎた実行を片付けずに評価すると、もう始まらない実行のために、次の回を見送る。
+  func testAWaitPastItsLimitDoesNotBlockTheNextTime() throws {
+    for isOperated in [false, true] {
+      var now = Self.at("08:00")
+      openRunner { now }
+      let gate = try CommandGate("gate-\(isOperated)")
+      let job = "job-\(isOperated)"
+      let steps = [Self.shell("a", "true")]
+      try register("blocker", ["resources": ["db"]], steps: [Self.shell("a", gate.wait)])
+      try register(
+        job, ["triggers": [Self.hourly()], "resources": ["db"], "waitTimeoutSeconds": 1800],
+        steps: steps)
+      try register("other", steps: steps)
+      _ = try start("blocker")
+      now = Self.at("09:00")
+      runner.tick()
+
+      now = Self.at("10:00")
+      if isOperated { _ = try start("other") } else { runner.tick() }
+
+      try gate.open()
+      XCTAssertEqual(
+        try settledHistory(job), ["hourly 09:00Z failed", "hourly 10:00Z succeeded"], job)
+      runner.close()
+    }
+  }
+
   /// 書き換えより前の時刻の回は、起動しなくなる。先に起動しないと、ちょうど時刻の来ていた回が失われる。
   func testADueTimeStartsBeforeTheJobOrItsCalendarChanges() throws {
     var now = Self.at("08:00")
