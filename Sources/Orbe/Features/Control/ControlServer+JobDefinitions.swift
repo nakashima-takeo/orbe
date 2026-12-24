@@ -152,7 +152,7 @@ extension ControlServer {
     case .disable: try jobs.setEnabled(false, key)
     case .delete: return try requireFound(jobs.delete(key))
     case .cancelWaiting:
-      return ["ok": true, "cancelledRunIds": try jobs.cancelWaitingRuns(of: key).map(\.uuidString)]
+      return ["ok": true, "cancelledRuns": try jobs.cancelWaitingRuns(of: key)]
     }
     return ["ok": true]
   }

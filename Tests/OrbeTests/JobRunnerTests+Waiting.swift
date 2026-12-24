@@ -169,7 +169,7 @@ extension JobRunnerTests {
     let called = try XCTUnwrap(stored(caller).steps["s"]?.calledRun)
     XCTAssertEqual(try stored(called).status, .queued, "前提: 呼ばれた実行も、空きを待っている")
 
-    XCTAssertEqual(try runner.cancelWaitingRuns(of: JobStoreTests.key("job")), waiting)
+    XCTAssertEqual(try runner.cancelWaitingRuns(of: JobStoreTests.key("job")), 2)
 
     for run in try waiting.map({ try stored($0) }) {
       XCTAssertEqual(run.status, .cancelled)

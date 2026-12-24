@@ -53,14 +53,13 @@ extension JobRunner {
     advance { $0.update(run) { try? $0.cancel(reason: reason) } }
   }
 
-  /// まだ始まっていない回をすべて中断し、その実行の ID を返す。
-  func cancelWaitingRuns(of job: JobKey) throws -> [UUID] {
+  /// まだ始まっていない回をすべて中断し、その件数を返す。
+  func cancelWaitingRuns(of job: JobKey) throws -> Int {
     try perform { runs, _ in
       guard try store.job(job) != nil else { throw JobStoreError.notFound }
-      let waiting = runs.waitingRuns(in: .job(job)).map(\.id)
-      let targets = Set(waiting)
-      runs.cancel(reason: "cancelled while waiting") { targets.contains($0.id) }
-      return waiting
+      let waiting = Set(runs.waitingRuns(in: .job(job)).map(\.id))
+      runs.cancel(reason: "cancelled while waiting") { waiting.contains($0.id) }
+      return waiting.count
     }
   }
 
