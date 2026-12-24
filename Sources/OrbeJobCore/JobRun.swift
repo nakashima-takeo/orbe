@@ -21,7 +21,7 @@ public struct StepRun: Equatable, Sendable {
 
   public internal(set) var state: State
   public internal(set) var mark: Mark?
-  /// 失敗した理由。
+  /// 失敗か中断の理由。成功したステップでは、出力が欠けている可能性があること。
   public internal(set) var reason: String?
   /// 操作で成功とみなした（強制正常）。履歴で、「成功した」と「成功とみなした」を見分けるために持つ。
   public internal(set) var isForced: Bool
