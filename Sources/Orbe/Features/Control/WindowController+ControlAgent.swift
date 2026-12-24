@@ -12,6 +12,7 @@ extension WindowController {
   func controlSpawnAgent(command: String?, workspaceId: UUID?, cwd: String?, prompt: String?)
     -> Result<AgentLaunch, ControlError>
   {
+    if let rejection = ControlDirectory.rejection("cwd", cwd) { return .failure(rejection) }
     let firstInput = prompt.flatMap { $0.isEmpty ? nil : $0 }
     return resolveAgentLaunch(command: command, workspaceId: workspaceId).flatMap { target in
       launchAgentTab(
@@ -28,6 +29,7 @@ extension WindowController {
   func controlResumeAgent(command: String, sessionId: String, workspaceId: UUID?, cwd: String?)
     -> Result<AgentLaunch, ControlError>
   {
+    if let rejection = ControlDirectory.rejection("cwd", cwd) { return .failure(rejection) }
     guard AgentCatalog.isSafeSessionId(sessionId) else {
       return .failure(ControlError(code: -32602, message: "invalid sessionId"))
     }

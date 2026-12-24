@@ -12,7 +12,7 @@ extension EnvironmentValues {
   }
 }
 
-/// 表示文言を描画時刻で解決する `Text`。残り時間を含む文言は、固定時刻の注入が無ければ 30 秒ごとに描き直す。
+/// 表示文言を描画時刻で解決する `Text`（検索の一致も塗る）。残り時間を含む文言は、固定時刻の注入が無ければ 30 秒ごとに描き直す。
 struct HarnessDisplayTextView: View {
   let text: HarnessDisplayText
 
@@ -21,13 +21,13 @@ struct HarnessDisplayTextView: View {
 
   var body: some View {
     if let displayNow {
-      Text(text.resolve(with: localization, now: displayNow))
+      HarnessSearchableText(string: text.resolve(with: localization, now: displayNow))
     } else if text.dependsOnTime {
       TimelineView(.periodic(from: .now, by: 30)) { context in
-        Text(text.resolve(with: localization, now: context.date))
+        HarnessSearchableText(string: text.resolve(with: localization, now: context.date))
       }
     } else {
-      Text(text.resolve(with: localization))
+      HarnessSearchableText(string: text.resolve(with: localization))
     }
   }
 }

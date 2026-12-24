@@ -46,7 +46,7 @@ extension HarnessLinkHoverTests {
     updateMountedInlineRuns(
       reapplyRuns, in: window, width: 420, showsCaret: true, controller: controller)
     XCTAssertEqual(textView.selectedRange(), selection, "日本語・絵文字本文の同一内容再適用で選択を失わない")
-    XCTAssertEqual(controller.activeLink?.url.absoluteString, "https://example.com/jp")
+    XCTAssertEqual(controller.activeLink?.target.previewURL, "https://example.com/jp")
     XCTAssertEqual(textView.harnessLayoutManager.hoveredLinkId, hoveredId)
 
     // 2. リンク押下保留中に同一内容を再適用しても保留が破棄されず、mouseUp で URL が開く。

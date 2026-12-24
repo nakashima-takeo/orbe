@@ -193,6 +193,7 @@ extension HarnessStreamModel {
     streamingMessageItemId = composed.streamingMessageItemId
     if displayedItems != items {
       displayedItems = items
+      search.setNeedsSearch()
     }
     scrollTracker(for: sid).visibleItemIDs.formIntersection(items.map(\.id))
     syncTurnSpine()
@@ -226,6 +227,7 @@ extension HarnessStreamModel {
   }
 
   private func clearStreamContent() {
+    closeSearch()
     boundBody?.hostView.clearHoveredLink()
     inFlightFreshFirstInput = nil
     displayedItems = []

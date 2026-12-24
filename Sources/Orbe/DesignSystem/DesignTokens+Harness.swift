@@ -174,6 +174,8 @@ extension Theme.Layout {
   static let harnessWorkBadgeRadius: CGFloat = 4
   static let harnessWorkBadgePadX: CGFloat = 6
   static let harnessWorkBadgePadY: CGFloat = 1.5
+  /// コードブロックと diff 本文のタブの間隔。
+  static let harnessCodeTabInterval: CGFloat = 28
   /// diff ブロックの幾何。
   static let harnessDiffLineNumberWidth: CGFloat = 32
   static let harnessDiffSignWidth: CGFloat = 14
@@ -318,18 +320,8 @@ extension ThemeFonts {
   var harnessBreadcrumbCurrent: Font {
     Font(Theme.Typography.harnessBreadcrumbCurrent as CTFont)
   }
-  var harnessUserBody: Font { Font(Theme.Typography.harnessUserBody as CTFont) }
-  var harnessUserPrompt: Font { Font(Theme.Typography.harnessUserPrompt as CTFont) }
-  var harnessUserSkill: Font { Font(Theme.Typography.harnessUserSkill as CTFont) }
-  var harnessWorkSummary: Font { Font(Theme.Typography.harnessWorkSummary as CTFont) }
-  var harnessWorkDetail: Font { Font(Theme.Typography.harnessWorkDetail as CTFont) }
-  var harnessWorkDetailMono: Font { Font(Theme.Typography.harnessWorkDetailMono as CTFont) }
-  var harnessWorkBadge: Font { Font(Theme.Typography.harnessWorkBadge as CTFont) }
-  var harnessLogRow: Font { Font(Theme.Typography.harnessLogRow as CTFont) }
   var harnessLogAction: Font { Font(Theme.Typography.harnessLogAction as CTFont) }
-  var harnessLogBodyCode: Font { Font(Theme.Typography.harnessLogBodyCode as CTFont) }
   var harnessLogBodyProse: Font { Font(Theme.Typography.harnessLogBodyProse as CTFont) }
-  var harnessDiffSign: Font { Font(Theme.Typography.harnessDiffSign as CTFont) }
   var harnessStateTitle: Font { Font(Theme.Typography.harnessStateTitle as CTFont) }
   var harnessStateBody: Font { Font(Theme.Typography.harnessStateBody as CTFont) }
   var harnessButton: Font { Font(Theme.Typography.harnessButton as CTFont) }
@@ -348,9 +340,7 @@ extension ThemeFonts {
   var harnessToolbarMono: Font { Font(Theme.Typography.harnessToolbarMono as CTFont) }
   var harnessToolbarBadge: Font { Font(Theme.Typography.harnessToolbarBadge as CTFont) }
   var harnessToolbarPill: Font { Font(Theme.Typography.harnessToolbarPill as CTFont) }
-  var harnessLivePhase: Font { Font(Theme.Typography.harnessLivePhase as CTFont) }
   var harnessLiveDetailProse: Font { Font(Theme.Typography.harnessLiveDetailProse as CTFont) }
   var harnessLiveDetailCode: Font { Font(Theme.Typography.harnessLiveDetailCode as CTFont) }
-  var harnessLiveElapsed: Font { Font(Theme.Typography.harnessLiveElapsed as CTFont) }
   var harnessLiveJumpButton: Font { Font(Theme.Typography.harnessLiveJumpButton as CTFont) }
 }

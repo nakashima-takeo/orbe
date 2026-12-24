@@ -176,9 +176,21 @@ extension OrbeTestCase {
   func makeRenderedView(
     _ make: @MainActor (URL) -> RenderedView? = { RenderedView(root: $0) }
   ) throws -> RenderedView {
-    let root = URL(fileURLWithPath: #filePath)
+    try XCTUnwrap(make(Self.appResources))
+  }
+
+  /// 同梱する本物の殻のページを、これから作る `WindowController` の同梱物に加える。
+  func bundleRenderedPage() throws {
+    try FileManager.default.createSymbolicLink(
+      at: try XCTUnwrap(BundledResources.root).appendingPathComponent("rendered-view"),
+      withDestinationURL: Self.appResources.appendingPathComponent(
+        "rendered-view", isDirectory: true))
+  }
+
+  private static var appResources: URL {
+    URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    return try XCTUnwrap(make(root.appendingPathComponent("app", isDirectory: true)))
+      .appendingPathComponent("app", isDirectory: true)
   }
 
   /// 根 `root`（省けばこのテストの隔離ディレクトリ）の連を、整形表示の面を持たせて窓に載せる。`makeView` は、同梱物の根から

@@ -1,11 +1,20 @@
 import AppKit
 import SwiftUI
 
+/// ハーネス面が実行する面ローカルの chrome 操作。
+enum HarnessFaceChromeAction: Equatable {
+  case scrollToTop
+  case scrollToBottom
+  case find
+  case adjustTextZoom(HarnessTextZoom.Adjustment)
+}
+
 /// Z=0 層（`GroupFacesView.tabFace`）に載るハーネスタブ専用 `NSView` ホスト。
 /// 透過ウィンドウで背景を塞がないよう自身と子ビューの両方を非不透明レイヤとする。
 final class HarnessTabHostView: NSView {
   let translucency: ChromeTranslucency
   let linkHoverController = HarnessLinkHoverController()
+  let fileDropView = HarnessFileDropView()
   var linkHover: LinkHoverOverlay?
   var windowObservers: [NSObjectProtocol] = []
 
@@ -16,6 +25,8 @@ final class HarnessTabHostView: NSView {
   var isHostOverlayPresented: () -> Bool = { false }
   var onWindowCommand: (WindowCommand) -> Void = { _ in }
   var onHarnessKeyEquivalent: ((NSEvent) -> Bool)?
+  /// 処理したら `true`。会話ストリームを表示していないときは `false` で入力欄へ素通しする。
+  var onHarnessFaceAction: ((HarnessFaceChromeAction) -> Bool)?
   var onHarnessKeyDown: ((NSEvent) -> Bool)?
   weak var streamModel: HarnessStreamModel?
 
@@ -29,6 +40,7 @@ final class HarnessTabHostView: NSView {
     wantsLayer = true
     layer?.isOpaque = false
     install(placeholder)
+    installFileDropView()
     wireLinkHoverController()
   }
 
@@ -111,15 +123,36 @@ final class HarnessTabHostView: NSView {
     guard let action = Keybindings.chromeAction(for: event) else {
       return super.performKeyEquivalent(with: event)
     }
-    switch action.harnessRouting {
+    switch action.scope {
     case .window(let command):
       onWindowCommand(command)
       return true
-    case .block:
-      return true
-    case .passthrough:
-      return super.performKeyEquivalent(with: event)
+    case .faceLocal(let local):
+      switch local {
+      case .scrollToTop:
+        return onHarnessFaceAction?(.scrollToTop) == true || super.performKeyEquivalent(with: event)
+      case .scrollToBottom:
+        return onHarnessFaceAction?(.scrollToBottom) == true
+          || super.performKeyEquivalent(with: event)
+      case .find:
+        _ = onHarnessFaceAction?(.find)
+        return true
+      case .increaseFontSize:
+        return adjustTextZoom(.increase)
+      case .decreaseFontSize:
+        return adjustTextZoom(.decrease)
+      case .resetFontSize:
+        return adjustTextZoom(.reset)
+      case .saveDocument, .toggleEditorSidebar, .toggleEditorItemList:
+        return true
+      }
     }
+  }
+
+  /// 倍率が変わらないとき（範囲の端・状態パネルの表示中）も、キーは消費する。
+  private func adjustTextZoom(_ adjustment: HarnessTextZoom.Adjustment) -> Bool {
+    _ = onHarnessFaceAction?(.adjustTextZoom(adjustment))
+    return true
   }
 
   /// `OrbeWindow.sendEvent` の非変換時 `.keyDown` から呼ばれるハーネス単一関門キー裁定入口。
@@ -135,16 +168,13 @@ final class HarnessTabHostView: NSView {
 
   override func keyDown(with event: NSEvent) {}
 
+  /// 中身は常に最背面へ入れ、ファイルドロップの受け口とリンクホバーのチップを手前に保つ。
   private func install(_ view: NSView) {
     view.wantsLayer = true
     view.layer?.isOpaque = false
     view.frame = bounds
     view.autoresizingMask = [.width, .height]
-    if let linkHover, linkHover.superview === self {
-      addSubview(view, positioned: .below, relativeTo: linkHover)
-    } else {
-      addSubview(view)
-    }
+    addSubview(view, positioned: .below, relativeTo: nil)
   }
 }
 

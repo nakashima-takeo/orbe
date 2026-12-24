@@ -1169,9 +1169,12 @@ enum L10nKey: String, CaseIterable, Sendable {
   // MARK: - Link（リンクの確認・ブロック）
   case linkConfirmTitle
   case linkConfirmTitleEditor
+  case linkConfirmTitleHarness
   case linkConfirmMessage
   case linkConfirmMessageDefaultApp
   case linkConfirmMessageExternalGitRepo
+  case linkConfirmMessageOutside
+  case linkConfirmMessageOutsideDefaultApp
   case linkConfirmOpen
   case linkOpen
   case linkCopy
@@ -1389,7 +1392,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpCatGeneral
   case helpCatWorkspaceTabs
   case helpCatAgents
-  case helpCatTerminal
+  case helpCatViewEdit
   case helpTopSubtitle
   case helpLegendTitle
   case helpLegendWorking
@@ -1405,7 +1408,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutToggleWindowPin
   case helpShortcutOpenEditor
   case helpShortcutToggleEditorFace
-  case helpShortcutPeekTerminal
+  case helpShortcutPeekTabFace
   case helpShortcutSaveDocument
   case helpShortcutToggleEditorSidebar
   case helpShortcutToggleEditorItemList
@@ -1425,6 +1428,12 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutCloseTab
   case helpShortcutLaunchDefaultAgent
   case helpShortcutAgentPalette
+  case helpShortcutHarnessPrevTurn
+  case helpShortcutHarnessNextTurn
+  case helpShortcutHarnessPrevSession
+  case helpShortcutHarnessNextSession
+  case helpShortcutHarnessToggleLogs
+  case helpShortcutHarnessInterrupt
   case helpShortcutAttentionPalette
   case helpShortcutFind
   case helpShortcutScrollTop
@@ -1466,7 +1475,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessActionSelectModel
   case harnessActionOpenUsage
   case harnessActionReturnToDraftHelp
-  case harnessActionOpenSession
+  case harnessActionOpen
+  case harnessOpenFileHelp
+  case harnessLinkOpenInEditor
+  case harnessLinkCopyPath
   case harnessBannerResuming
   case harnessBannerSavedDisconnected
   case harnessBannerAdapterMissingAll
@@ -1486,6 +1498,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessStreamEmpty
   case harnessMarkdownCopy
   case harnessMarkdownCopied
+  case harnessCopyResponse
   case harnessMarkdownTaskChecked
   case harnessMarkdownTaskUnchecked
   case harnessLogVerbDelegate

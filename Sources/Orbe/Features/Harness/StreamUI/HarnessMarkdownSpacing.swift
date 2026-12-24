@@ -9,9 +9,9 @@ enum HarnessMarkdownSpacing {
     let ruleBottomPad: CGFloat
   }
 
-  static func headingSpec(for level: Int) -> HeadingSpec {
+  static func headingSpec(for level: Int, textMetrics: HarnessTextMetrics) -> HeadingSpec {
     let clamped = min(6, max(1, level))
-    let font: NSFont =
+    let token: NSFont =
       switch clamped {
       case 1: Theme.Typography.harnessMdH1
       case 2: Theme.Typography.harnessMdH2
@@ -20,6 +20,7 @@ enum HarnessMarkdownSpacing {
       case 5: Theme.Typography.harnessMdH5
       default: Theme.Typography.harnessMdH6
       }
+    let font = textMetrics.nsFont(token)
     let tracking = clamped <= 4 ? font.pointSize * Theme.Typography.harnessMdHeadingTrackingEm : 0
     let ruleBottomPad: CGFloat =
       switch clamped {
@@ -28,7 +29,8 @@ enum HarnessMarkdownSpacing {
       default: 0
       }
     return HeadingSpec(
-      font: font, tracking: tracking, hasRule: clamped <= 2, ruleBottomPad: ruleBottomPad)
+      font: font, tracking: tracking, hasRule: clamped <= 2,
+      ruleBottomPad: textMetrics.length(ruleBottomPad))
   }
 
   /// 隣接する 2 ブロック間の縦余白（CSS の `max(previous.bottom, next.top)` に準拠）。
@@ -36,11 +38,12 @@ enum HarnessMarkdownSpacing {
     after previous: HarnessMarkdownBlock,
     before next: HarnessMarkdownBlock,
     inTightList: Bool,
-    inListItem: Bool
+    inListItem: Bool,
+    textMetrics: HarnessTextMetrics
   ) -> CGFloat {
     let prevBottom = bottomMargin(of: previous, inTightList: inTightList, inListItem: inListItem)
     let nextTop = topMargin(of: next, after: previous, inListItem: inListItem)
-    return max(prevBottom, nextTop)
+    return textMetrics.length(max(prevBottom, nextTop))
   }
 
   private static func topMargin(

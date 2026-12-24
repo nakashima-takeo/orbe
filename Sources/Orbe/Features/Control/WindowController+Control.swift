@@ -102,6 +102,7 @@ extension WindowController: ControlTarget {
   func controlSpawn(workspaceId: UUID?, cwd: String?, command: String?, selects: Bool = true)
     -> Result<Int, ControlError>
   {
+    if let rejection = ControlDirectory.rejection("cwd", cwd) { return .failure(rejection) }
     var index = activeWorkspace
     if let workspaceId {
       guard let found = workspaces.firstIndex(where: { $0.id == workspaceId }) else {
@@ -332,6 +333,9 @@ extension WindowController: ControlTarget {
 
   /// workspace を新規作成しアクティブ化する（config CLI `ws new`）。name 空は -32602。
   func controlCreateWorkspace(name: String, rootPath: String?) -> Result<Any, ControlError> {
+    if let rejection = ControlDirectory.rejection("rootPath", rootPath) {
+      return .failure(rejection)
+    }
     let root = rootPath ?? SessionStore.defaultNewWorkspaceRoot
     guard let id = createWorkspace(name: name, rootPath: root) else {
       return .failure(ControlError(code: -32602, message: "workspace name is empty"))
@@ -352,9 +356,11 @@ extension WindowController: ControlTarget {
     return .success(["ok": true])
   }
 
-  /// workspace の rootPath を変更する（`ws dir`）。id 未発見 -32004・Home -32000。GUI（パレットのディレクトリ変更）と
-  /// 同じ経路で、実在は確かめない。
+  /// workspace の rootPath を変更する（`ws dir`）。実在しない rootPath -32602・id 未発見 -32004・Home -32000。
   func controlSetWorkspaceRoot(workspaceId: UUID, rootPath: String) -> Result<Any, ControlError> {
+    if let rejection = ControlDirectory.rejection("rootPath", rootPath) {
+      return .failure(rejection)
+    }
     guard let index = workspaces.firstIndex(where: { $0.id == workspaceId }) else {
       return .failure(ControlError(code: -32004, message: "workspace not found"))
     }
