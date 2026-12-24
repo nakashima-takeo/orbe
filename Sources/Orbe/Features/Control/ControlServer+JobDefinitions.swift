@@ -111,8 +111,7 @@ extension ControlServer {
   static func dryRunJob(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let workspace = try p.workspaceId()
     let document = try p.json("definition")
-    let days = try p.optionalInt("days") ?? 31
-    guard (1...366).contains(days) else { throw p.invalid("days", "pass 1 to 366") }
+    let days = try p.optionalInt("days", in: 1...366) ?? 31
     let result = try jobs.dryRun(
       document, in: workspace, within: TimeInterval(days) * 24 * 60 * 60, limit: longestPlan)
     var response: [String: Any] = [

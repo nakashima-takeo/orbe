@@ -74,7 +74,7 @@ extension StepRun.State {
   var isEnded: Bool { !isPending && !isActive }
 
   /// 終わったか、中断で止まったときの結果。
-  var result: JobValues.StepResult? {
+  public var result: JobValues.StepResult? {
     switch self {
     case .planned, .queued, .running, .waitingInput: nil
     case .ended(let result): result

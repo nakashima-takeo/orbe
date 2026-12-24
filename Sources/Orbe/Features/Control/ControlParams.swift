@@ -13,6 +13,10 @@ indirect enum ControlParamType: Equatable {
   /// workspace の ID（`Workspace.id` の UUID の文字列。大文字小文字を問わない）。省略は動詞の既定の workspace を指すので、
   /// 型違いを省略と読むと別の workspace を触る。今の workspace に解くのは target の側（無ければ -32004）。
   case workspaceId
+  /// ジョブの実行の ID（UUID の文字列。大文字小文字を問わない）。
+  case runId
+  /// UTC オフセットの付いた日時の文字列。
+  case dateTime
   /// 絶対パスの文字列。相対パスの基準（呼び出し元の cwd）は要求に載らないので、相対パスと `~` 始まりは拒否する。
   case absolutePath
   /// JSON の値なら何でも（値の検証は受け手が持つ）。
@@ -99,6 +103,15 @@ struct ControlParams {
 
   func int(_ key: String) throws(ControlError) -> Int { try required(key, optionalInt(key)) }
   func optionalInt(_ key: String) throws(ControlError) -> Int? { try read(key, .int, Self.asInt) }
+  func optionalInt(
+    _ key: String, in range: ClosedRange<Int>
+  ) throws(ControlError) -> Int? {
+    guard let value = try optionalInt(key) else { return nil }
+    guard range.contains(value) else {
+      throw invalid(key, "pass \(range.lowerBound) to \(range.upperBound)")
+    }
+    return value
+  }
 
   func optionalBool(_ key: String) throws(ControlError) -> Bool? {
     try read(key, .bool, Self.asBool)
@@ -131,8 +144,11 @@ struct ControlParams {
   }
 
   func json(_ key: String) throws(ControlError) -> JSONValue {
+    try required(key, optionalJson(key))
+  }
+  func optionalJson(_ key: String) -> JSONValue? {
     assert(types[key] == .json, "\(prefix)\(key) is not a json argument here")
-    return try required(key, jsonValues[key])
+    return jsonValues[key]
   }
 
   private static let workspaceKey = "workspaceId"
@@ -141,7 +157,19 @@ struct ControlParams {
     try required(Self.workspaceKey, optionalWorkspaceId())
   }
   func optionalWorkspaceId() throws(ControlError) -> UUID? {
-    try read(Self.workspaceKey, .workspaceId, Self.asWorkspaceId)
+    try read(Self.workspaceKey, .workspaceId, Self.asUUID)
+  }
+
+  func runId() throws(ControlError) -> UUID {
+    try required("runId", read("runId", .runId, Self.asUUID))
+  }
+
+  func dateTime(_ key: String) throws(ControlError) -> Date {
+    let text = try required(key, read(key, .dateTime) { $0 as? String })
+    guard let date = Date(offsetDateTime: text) else {
+      throw invalid(key, Date.offsetDateTimeRule)
+    }
+    return date
   }
 
   func absolutePath(_ key: String) throws(ControlError) -> String {
@@ -191,7 +219,7 @@ struct ControlParams {
 
   private static func asBool(_ raw: Any) -> Bool? { isBool(raw) ? raw as? Bool : nil }
 
-  private static func asWorkspaceId(_ raw: Any) -> UUID? {
+  private static func asUUID(_ raw: Any) -> UUID? {
     (raw as? String).flatMap(UUID.init(uuidString:))
   }
 }
