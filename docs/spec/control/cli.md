@@ -124,7 +124,7 @@ updated: 2026-12-24
 - `orb job cancel-waiting <job> [--workspace <id|current>] [--json]` … ジョブの、[まだ始まっていない実行をまとめて中断する](../platform/jobs.md#待っている実行のまとめ取り消し)。
 - `orb job runs [<job>] [--workspace <id|current>] [--before <cursor>] [--limit <n>] [--json]` … 実行の一覧。1 行 1 実行（`runId workspaceId jobId 状態 きっかけ 受け付け 開始 終了 待ちの理由 理由` のタブ区切り）。`<job>` と `--workspace` を省くと、すべての workspace。待ちの理由は、前の実行の終わりなら `previousRun`、リソースの空きならリソースの名前で、ステップが待っていれば先頭に `<ステップ>:` が付く。続きを読む `--before` の値と、まだ始まっていない実行の数は、stderr で知らせる。
 - `orb job show <run> [--json]` … 実行の詳細。`名前: 値` の行の後に、ステップの表（`stepId 状態 付けた操作 終了コード 呼んだ実行 理由` のタブ区切り）が続く。`waitingRuns` は、同じジョブの、まだ始まっていない実行の数。
-- `orb job wait <run> [--timeout-ms <ms>] [--json]` … 実行が、終わるか、確認待ちになるまで待ち、`状態 理由` を出力する。既定 timeout は 1 時間。実行が成功したときだけ、終了コードが 0 になる（[終了コード](#終了コードエラー)）。
+- `orb job wait <run> [--timeout-ms <ms>] [--json]` … 実行が、終わるか、確認待ちになるまで待ち、`状態 理由` を出力する。失敗か中断で終わった実行に理由が無ければ、同じく失敗か中断で終わったステップの理由を、`<ステップ>: <理由>` の形で出す。既定 timeout は 1 時間。実行が成功したときだけ、終了コードが 0 になる（[終了コード](#終了コードエラー)）。
 - `orb job log <run> [--step <id> [--attempt <n>]] [--tail-bytes <n>] [--json]` … ステップを動かした記録を、古い順に出力する。記録ごとに、`==` で始まる見出し（ステップ・番号・結果・終了コード・開始・終了・理由）の後に、`-- stdout` と `-- stderr` に分けて、出力をそのまま書く。先頭を省いた出力には `(tail)` を付ける。
 
 ### 待機
