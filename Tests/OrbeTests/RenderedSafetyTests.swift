@@ -130,10 +130,13 @@ final class RenderedSafetyTests: OrbeTestCase {
     let hosted = try hostRendered()
     let openings = [
       "戻り値は List<object> です。", "題は <title> に書く。", "<select>", "<template>", "<details>",
-      "<div title='閉じない引用符",
+      "<div title='閉じない引用符", "<picture>\n<img src=\"https://127.0.0.1:9/a.png\" alt=\"図\">",
     ]
     for (index, opening) in openings.enumerated() {
-      try hosted.show(try caseFile("\(index).md", "\(opening)\n\n# 後ろの見出し\n\n後ろの段落\n"))
+      // この文書は開いたものとして数えないので、外部の画像は枠になる。
+      try hosted.session.open(
+        try caseFile("\(index).md", "\(opening)\n\n# 後ろの見出し\n\n後ろの段落\n"), as: .pinned)
+      hosted.waitShown()
       let isVisible = try hosted.view.run(
         """
         return ["後ろの見出し", "後ろの段落"].every((text) =>
