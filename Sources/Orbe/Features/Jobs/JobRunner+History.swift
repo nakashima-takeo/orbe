@@ -40,8 +40,10 @@ extension JobRunner {
         let (stdout, stderr) = await withCheckedContinuation { continuation in
           process.readCaptured { continuation.resume(returning: ($0, $1)) }
         }
-        log.attempts[index].output = OutputTail(StepOutput(stdout), bytes: range.tailBytes)
-        log.attempts[index].errorOutput = OutputTail(StepOutput(stderr), bytes: range.tailBytes)
+        log.attempts[index].output = OutputTail(
+          StepOutput(stdout, isRunning: true), bytes: range.tailBytes)
+        log.attempts[index].errorOutput = OutputTail(
+          StepOutput(stderr, isRunning: true), bytes: range.tailBytes)
       }
       body(log)
     }
