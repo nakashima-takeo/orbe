@@ -74,6 +74,22 @@ extension JobRunnerTests {
     XCTAssertEqual(try stored(hog).status, .cancelled)
   }
 
+  /// 1 つの実行の中断と違い、まだ何も動かしていないので、保存できなければ拒否する。
+  func testCancellingTheWaitingRunsIsRefusedWhenItCannotBeSaved() throws {
+    openRunner()
+    let gate = try CommandGate()
+    try register(
+      "job", ["concurrency": ["kind": "queue"]], steps: [Self.shell("a", gate.wait)])
+    _ = try start("job")
+    let waiting = try start("job")
+    try blockSaving()
+
+    XCTAssertThrowsError(try runner.cancelWaitingRuns(of: JobStoreTests.key("job")))
+
+    XCTAssertEqual(try stored(waiting).status, .queued)
+    XCTAssertEqual(runner.runs[waiting]?.status, .queued)
+  }
+
   /// 番号の記録が無いコマンドが動くと、Orbe が強制終了した後に、残ったプロセスを見つけられない。
   func testACommandWhoseProcessCannotBeRecordedNeverRuns() throws {
     openRunner()
