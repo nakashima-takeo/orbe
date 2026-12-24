@@ -1,7 +1,7 @@
 ---
 title: Orbe CLI（orb）
-description: タブ内・外から Orbe 自身の設定/ワークスペース/タブ/エージェント/セッション/ハーネスの拡張と設定を操作する `orb` CLI。config/ws/tab/agent（spawn・resume・prompt）/session/harness/wait サブコマンド・socket 文脈解決・終了コード契約
-updated: 2026-12-23
+description: タブ内・外から Orbe 自身の設定/ワークスペース/タブ/エージェント/セッション/ハーネスの拡張と設定/ジョブを操作する `orb` CLI。config/ws/tab/agent（spawn・resume・prompt）/session/harness/job/wait サブコマンド・socket 文脈解決・終了コード契約
+updated: 2026-12-24
 ---
 
 # Orbe CLI（`orb`）
@@ -78,6 +78,14 @@ updated: 2026-12-23
 
 人間向け出力の各セルは制御文字と文字の向きを変える制御文字を空白に置き換える——未信頼のリポジトリのファイルから読んだ文字列も出るため。一覧（`plugin list` / `role list` / `priority list`）は、読込に欠けがあるかリポジトリが未解決のとき、stderr に `warning: catalog is incomplete (…); results may be partial` を 1 行出す（stdout の列は変えない。`--json` では `incomplete` と `repository.resolved` で分かるので出さない）。
 
+### job（登録と確認）
+
+[ジョブ](../platform/jobs.md)を端末から扱う。各サブコマンドは制御 API の[ジョブの動詞](api.md#ジョブの登録と確認の動詞)へ乗る。
+
+- `orb job list [--workspace <id|current>] [--json]` … 1 行 1 ジョブ（`workspaceId jobId 版 有効・無効 印 名前` のタブ区切り。無い値は `-`）。`--workspace` を省くと、すべての workspace。印は、workspace が無くなって残ったジョブの `missing-workspace` と、保存した定義を読めないジョブの `unreadable`。
+
+### job（起動と実行の操作）
+
 ### 待機
 
 - `orb wait [<tab>] [--kind <kind>]... [--value <value>] [--after <seq>] [--timeout-ms <ms>] [--json]` … 状態変化イベントを待つ低水準の口。`--kind` は繰り返せ、省略は全 kind。`--value` は kind 固有値の一致（`--kind agent_state --value done` 等）。`--after` は「この seq より後」（0 以上）で、既に済んだ一致があれば待たずに返る。既定 timeout は 30 秒。
@@ -99,7 +107,7 @@ kind の語彙と値域の検証は control が持つ（未知 kind は CLI を�
 
 ## 文脈解決
 
-control.sock の解決順は `ORBE_STATE_DIR`（非空の明示指定・最優先。`$ORBE_STATE_DIR/control.sock` を使い `ORBE_SOCK` は見ない）→ `ORBE_SOCK`（タブ注入の絶対パス）→ 既定の Application Support 直下（自ビルドのチャネルが焼いた bundle id・[channel](../platform/channel.md)）。tab は現タブ既定に `ORBE_TAB`（タブ注入の自 tab id）を読む。config/ws/harness はインスタンス/WS 単位なので `ORBE_TAB` を読まない。外部（`ORBE_TAB` 無し）で tab の対象を省略すると usage エラー（exit 2）。
+control.sock の解決順は `ORBE_STATE_DIR`（非空の明示指定・最優先。`$ORBE_STATE_DIR/control.sock` を使い `ORBE_SOCK` は見ない）→ `ORBE_SOCK`（タブ注入の絶対パス）→ 既定の Application Support 直下（自ビルドのチャネルが焼いた bundle id・[channel](../platform/channel.md)）。tab は現タブ既定に `ORBE_TAB`（タブ注入の自 tab id）を読む。job で、既にあるジョブを指すときの workspace は、`--workspace` → `ORBE_TAB` のタブがある workspace → `ORBE_JOB_WORKSPACE`（[ジョブのコマンド](../platform/jobs.md#起動の内容)に渡される workspace の ID）の順に決め、どれも無ければ usage エラー（exit 2）。config/ws/harness はインスタンス/WS 単位なので `ORBE_TAB` を読まない。外部（`ORBE_TAB` 無し）で tab の対象を省略すると usage エラー（exit 2）。
 
 ## 終了コード・エラー
 
