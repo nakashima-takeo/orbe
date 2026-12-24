@@ -135,8 +135,8 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(try store.loadStash(conversationId: id), [])
   }
 
-  /// v4 の会話 DB を開くと退避せず v5 へ移行し、既存の会話をそのまま読め、Stash を保存できる。
-  func testV4ToV5MigrationAddsStashesWithoutLoss() throws {
+  /// v4 の会話 DB を開くと退避せず現行の版へ移行し、既存の会話をそのまま読め、Stash を保存できる。
+  func testV4MigrationAddsStashesWithoutLoss() throws {
     let id = UUID().uuidString
     let before: HarnessSavedConversation
     do {
@@ -145,6 +145,7 @@ extension HarnessConversationStoreTests {
       before = try store.loadConversation(id: id)
       store.close()
     }
+    try replaceWithV5Database()
     do {
       let raw = try rawDatabase()
       try raw.exec("DROP TABLE stashes; PRAGMA user_version = 4;")
@@ -152,7 +153,7 @@ extension HarnessConversationStoreTests {
     do {
       let store = openStore()
       defer { store.close() }
-      XCTAssertEqual(try quarantinedNames(), [], "v4→v5 移行で退避が発生しない")
+      XCTAssertEqual(try quarantinedNames(), [], "v4 からの移行で退避が発生しない")
       XCTAssertEqual(try store.loadConversation(id: id), before)
       store.saveStash(Self.items, conversationId: id)
       XCTAssertEqual(try store.loadStash(conversationId: id), Self.items)

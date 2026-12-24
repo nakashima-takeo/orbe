@@ -43,7 +43,8 @@ extension HarnessHub {
       isMaterialized: false,
       recorderAttached: options.store != nil,
       sessionSeq: 1,
-      approvalPolicy: options.approvalPolicy
+      approvalPolicy: options.approvalPolicy,
+      origin: options.origin
     )
     let runtime = RuntimeDependencies(
       adapterLauncher: options.adapterLauncher,
@@ -99,7 +100,8 @@ extension HarnessHub {
       isMaterialized: true,
       recorderAttached: false,
       sessionSeq: maxSessionSeq,
-      approvalPolicy: saved.approvalPolicy
+      approvalPolicy: saved.approvalPolicy,
+      origin: saved.origin
     )
     let runtime = RuntimeDependencies(
       adapterLauncher: options.adapterLauncher,

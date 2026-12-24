@@ -12,6 +12,7 @@ extension HarnessConversationDatabase {
     let updatedAt: Date
     let closure: HarnessConversationClosure?
     let approvalPolicy: HarnessApprovalPolicy
+    let origin: HarnessConversationOrigin
   }
 
   private struct SessionMetadata {
@@ -26,11 +27,12 @@ extension HarnessConversationDatabase {
     let autoFallbackDisabled: Bool
   }
 
+  /// `restorableOnly` は、復元できる会話（利用者が開いて、閉じた会話）だけを閉じた日時の新しい順に返す。
   func listConversations(
     workspaceId: UUID? = nil,
     workspaceRootPath: String? = nil,
     cwd: String? = nil,
-    closedOnly: Bool = false
+    restorableOnly: Bool = false
   ) throws -> [HarnessConversationSummary] {
     var clauses: [String] = []
     var values: [SQLiteValue] = []
@@ -46,10 +48,13 @@ extension HarnessConversationDatabase {
       clauses.append("c.cwd = ?")
       values.append(.text(cwd))
     }
-    if closedOnly { clauses.append("c.closed_at IS NOT NULL") }
+    if restorableOnly {
+      clauses.append("c.closed_at IS NOT NULL AND c.origin = ?")
+      values.append(.text(HarnessConversationOrigin.manual.rawValue))
+    }
     let whereSQL = clauses.isEmpty ? "" : "WHERE " + clauses.joined(separator: " AND ")
     let orderSQL =
-      closedOnly
+      restorableOnly
       ? "ORDER BY c.closed_at DESC, c.updated_at DESC, c.id DESC"
       : "ORDER BY c.updated_at DESC, c.id DESC"
 
@@ -57,7 +62,7 @@ extension HarnessConversationDatabase {
       """
       SELECT c.id, c.cwd, c.workspace_id, c.workspace_root_path, c.title,
              c.created_at, c.updated_at, c.closed_at, c.close_origin, c.closed_title,
-             c.approval_policy, s.kind, s.model
+             c.approval_policy, c.origin, s.kind, s.model
       FROM conversations c
       LEFT JOIN sessions s ON s.conversation_id = c.id AND s.id = 's1'
       \(whereSQL)
@@ -81,7 +86,9 @@ extension HarnessConversationDatabase {
       let updatedAt = statement.optionalInt64(at: 6),
       let rawPolicy = statement.text(at: 10),
       HarnessApprovalPolicy(rawValue: rawPolicy) != nil,
-      let rawKind = statement.text(at: 11),
+      let rawOrigin = statement.text(at: 11),
+      HarnessConversationOrigin(rawValue: rawOrigin) != nil,
+      let rawKind = statement.text(at: 12),
       let rootKind = HarnessAgentKind(rawValue: rawKind)
     else {
       throw Self.corrupt("invalid conversation summary row")
@@ -98,7 +105,7 @@ extension HarnessConversationDatabase {
       workspaceRootPath: rootPath,
       title: title,
       rootKind: rootKind,
-      rootModel: statement.text(at: 12),
+      rootModel: statement.text(at: 13),
       createdAt: Date(millisSince1970: createdAt),
       updatedAt: Date(millisSince1970: updatedAt),
       closure: closure
@@ -150,6 +157,7 @@ extension HarnessConversationDatabase {
       updatedAt: header.updatedAt,
       closure: header.closure,
       approvalPolicy: header.approvalPolicy,
+      origin: header.origin,
       sessions: savedSessions
     )
   }
@@ -179,7 +187,7 @@ extension HarnessConversationDatabase {
     let rows = try db.select(
       """
       SELECT id, cwd, workspace_id, workspace_root_path, title, created_at, updated_at,
-             closed_at, close_origin, closed_title, approval_policy
+             closed_at, close_origin, closed_title, approval_policy, origin
       FROM conversations WHERE id = ?
       """,
       [.text(id)]
@@ -193,7 +201,9 @@ extension HarnessConversationDatabase {
         let createdAt = statement.optionalInt64(at: 5),
         let updatedAt = statement.optionalInt64(at: 6),
         let rawPolicy = statement.text(at: 10),
-        let approvalPolicy = HarnessApprovalPolicy(rawValue: rawPolicy)
+        let approvalPolicy = HarnessApprovalPolicy(rawValue: rawPolicy),
+        let rawOrigin = statement.text(at: 11),
+        let origin = HarnessConversationOrigin(rawValue: rawOrigin)
       else {
         throw Self.corrupt("invalid conversation header row")
       }
@@ -211,7 +221,8 @@ extension HarnessConversationDatabase {
         createdAt: Date(millisSince1970: createdAt),
         updatedAt: Date(millisSince1970: updatedAt),
         closure: closure,
-        approvalPolicy: approvalPolicy
+        approvalPolicy: approvalPolicy,
+        origin: origin
       )
     }
     return rows.first

@@ -252,7 +252,7 @@ final class HarnessConversationStoreTests: OrbeTestCase {
       )
     )
 
-    let closedAll = try store.listConversations(closedOnly: true)
+    let closedAll = try store.listConversations(restorableOnly: true)
     XCTAssertEqual(closedAll.map(\.id), [idB, idA])
     XCTAssertNil(closedAll[1].closure?.title, "空白と制御文字のみのタイトルは nil に正規化する")
     XCTAssertEqual(closedAll[1].workspaceRootPath, "/ws1")
@@ -261,7 +261,8 @@ final class HarnessConversationStoreTests: OrbeTestCase {
     XCTAssertEqual(closedAll[0].workspaceRootPath, "/ws1-moved")
 
     XCTAssertEqual(
-      try store.listConversations(workspaceRootPath: "/ws1", closedOnly: false).map(\.id), [idA])
+      try store.listConversations(workspaceRootPath: "/ws1", restorableOnly: false).map(\.id), [idA]
+    )
     XCTAssertEqual(try store.listConversations(cwd: "/ws2/main").map(\.id), [idC])
 
     XCTAssertTrue(store.markOpened(id: idA))
@@ -276,7 +277,7 @@ final class HarnessConversationStoreTests: OrbeTestCase {
         )
       )
     )
-    XCTAssertEqual(try store.listConversations(closedOnly: true), [])
+    XCTAssertEqual(try store.listConversations(restorableOnly: true), [])
   }
 
   /// 入力履歴は `cwd` ごとに分離され、直前完全一致のみ除外しつつ上限超過分を古い順に剪定する。
