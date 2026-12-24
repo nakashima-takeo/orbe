@@ -104,4 +104,34 @@ extension JobStoreTests {
     XCTAssertEqual(whole.errorOutput?.isTruncated, true)
     XCTAssertEqual(whole.json, json)
   }
+
+  /// 番号の打ち間違いと、残す範囲を過ぎて消えた記録を、出力の無い記録と区別できる。
+  func testAskingForAnAttemptThatIsNotKeptIsRefusedWithTheReason() throws {
+    let store = openStore()
+    let job = try Self.define(
+      "job", steps: [Self.command("a"), Self.command("b", ["dependsOn": ["a"]])])
+    try register(job, in: store)
+    var runner = StoredJobRunner(store, now: Self.base)
+    let run = try runner.start(job)
+    for attempt in 1...12 {
+      if attempt > 1 { try runner.operate(run) { try $0.rerun() } }
+      try runner.finish(run, "a", StepAttemptEnd(succeeded: false))
+    }
+    func log(_ step: String, _ attempt: Int?) throws -> [Int] {
+      try store.log(of: run, RunLogRange(step: step, attempt: attempt, tailBytes: 1)).attempts
+        .map(\.number)
+    }
+
+    for kept in [3, 12] { XCTAssertEqual(try log("a", kept), [kept]) }
+    for (step, attempt, reason) in [
+      ("a", 2, "attempt 2 of step \"a\" is no longer kept"),
+      ("a", 13, "unknown attempt 13 of step \"a\""), ("a", 0, "unknown attempt 0 of step \"a\""),
+      ("b", 1, "unknown attempt 1 of step \"b\""), ("c", 1, "unknown step \"c\""),
+    ] {
+      XCTAssertThrowsError(try log(step, attempt), reason) {
+        XCTAssertEqual($0 as? JobStoreError, .failed(reason))
+      }
+    }
+    XCTAssertEqual(try log("b", nil), [], "まだ動いていないステップには、記録が無い")
+  }
 }

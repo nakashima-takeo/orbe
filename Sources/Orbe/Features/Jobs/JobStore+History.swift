@@ -108,11 +108,26 @@ extension JobStore {
     try perform { database in
       guard try database.hasRun(run) else { throw JobStoreError.notFound }
       if let step = range.step {
-        guard try database.hasStep(StepAddress(run: run, step: step)) else {
+        let address = StepAddress(run: run, step: step)
+        guard try database.hasStep(address) else {
           throw JobStoreError.failed("unknown step \"\(step)\"")
+        }
+        if let attempt = range.attempt {
+          try Self.require(attempt, of: step, in: database.attemptNumbers(of: address))
         }
       }
       return try database.log(of: run, range)
     }
+  }
+
+  /// `kept` は、残っている記録の番号。
+  private static func require(
+    _ attempt: Int, of step: String, in kept: ClosedRange<Int>?
+  ) throws {
+    if let kept, kept.contains(attempt) { return }
+    if let kept, (1..<kept.lowerBound).contains(attempt) {
+      throw JobStoreError.failed("attempt \(attempt) of step \"\(step)\" is no longer kept")
+    }
+    throw JobStoreError.failed("unknown attempt \(attempt) of step \"\(step)\"")
   }
 }

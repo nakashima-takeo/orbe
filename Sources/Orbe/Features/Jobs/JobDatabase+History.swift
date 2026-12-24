@@ -139,4 +139,14 @@ extension JobDatabase {
       [.uuid(step.run), .text(step.step)]
     ) { _ in }.isEmpty
   }
+
+  /// 残っている記録の番号。新しいものから順に残すので、間は抜けない。記録が無ければ nil。
+  func attemptNumbers(of step: StepAddress) throws -> ClosedRange<Int>? {
+    try db.select(
+      "SELECT min(number), max(number) FROM step_attempts WHERE run_id = ?1 AND step_id = ?2",
+      [.uuid(step.run), .text(step.step)]
+    ) { row in
+      row.optionalInt64(at: 0).map { Int($0)...row.int(at: 1) }
+    }[0]
+  }
 }
