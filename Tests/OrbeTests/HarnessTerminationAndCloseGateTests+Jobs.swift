@@ -4,30 +4,37 @@ import XCTest
 
 @testable import Orbe
 
-/// 動いているジョブがあるときの、終了と workspace の削除の前の確認。
+/// 動いているジョブか、登録したジョブがあるときの、終了と workspace の削除の前の確認。
 extension HarnessTerminationAndCloseGateTests {
-  func testRemovingAWorkspaceWithRunningJobsAsksFirst() throws {
-    let wc = try restoreWorkspaces(
-      ["kept", "target"].map {
-        WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
-      })
-    defer { wc.finalizeHarnessForTermination() }
-    let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
-    let target = wc.workspaces[index].id
-    var removed: [UUID] = []
-    wc.onWorkspaceRemoved = { removed.append($0) }
-    wc.jobsToConfirm = { HarnessCloseGate.WorkspaceJobs(running: $0 == target ? 1 : 0) }
+  /// 登録しただけで動いていないジョブも、履歴ごと消えるので確認する。
+  func testRemovingAWorkspaceWithJobsAsksFirst() throws {
+    for jobs in [
+      HarnessCloseGate.WorkspaceJobs(running: 1), HarnessCloseGate.WorkspaceJobs(registered: 1),
+    ] {
+      let wc = try restoreWorkspaces(
+        ["kept", "target"].map {
+          WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
+        })
+      defer { wc.finalizeHarnessForTermination() }
+      let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
+      let target = wc.workspaces[index].id
+      var removed: [UUID] = []
+      wc.onWorkspaceRemoved = { removed.append($0) }
+      wc.jobsToConfirm = { $0 == target ? jobs : HarnessCloseGate.WorkspaceJobs() }
 
-    wc.closeWorkspace(index, origin: .gesture)
-    wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
-    XCTAssertEqual(removed, [], "取り消すと、ジョブを止めない")
+      wc.closeWorkspace(index, origin: .gesture)
+      wc.window.endSheet(
+        try XCTUnwrap(wc.window.attachedSheet, "\(jobs)"), returnCode: .alertSecondButtonReturn)
+      XCTAssertEqual(removed, [], "取り消すと、ジョブを消さない: \(jobs)")
 
-    wc.closeWorkspace(index, origin: .gesture)
-    wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
-    XCTAssertEqual(removed, [target])
+      wc.closeWorkspace(index, origin: .gesture)
+      wc.window.endSheet(
+        try XCTUnwrap(wc.window.attachedSheet, "\(jobs)"), returnCode: .alertFirstButtonReturn)
+      XCTAssertEqual(removed, [target], "\(jobs)")
+    }
   }
 
-  /// 確認は 1 回にまとめ、中断されるものの説明を、どれも省かない。
+  /// 確認は 1 回にまとめ、失われるものの説明を、どれも省かない。登録したジョブは、消える件数も示す。
   func testOneConfirmationExplainsEverythingThatWillBeInterrupted() {
     let kinds: [HarnessCloseGate.BusyKind] = [.terminal, .harness, .job]
     for language in [Language.ja, .en] {
@@ -36,15 +43,18 @@ extension HarnessTerminationAndCloseGateTests {
         let alone = HarnessCloseGate.quitAlert([kind], language: language).informativeText
         XCTAssertTrue(quit.contains(alone), "\(kind): \(quit)")
       }
-      func close(_ harnesses: Int, _ jobs: Int) -> String {
+      func close(harnesses: Int = 0, running: Int = 0, registered: Int = 0) -> String {
         HarnessCloseGate.closeAlert(
-          count: harnesses, jobs: HarnessCloseGate.WorkspaceJobs(running: jobs), scope: .workspace,
-          language: language
+          count: harnesses,
+          jobs: HarnessCloseGate.WorkspaceJobs(running: running, registered: registered),
+          scope: .workspace, language: language
         ).informativeText
       }
-      for alone in [close(1, 0), close(0, 1)] {
-        XCTAssertTrue(close(2, 1).contains(alone), close(2, 1))
+      let all = close(harnesses: 2, running: 1, registered: 37)
+      for alone in [close(harnesses: 1), close(running: 1), close(registered: 37)] {
+        XCTAssertTrue(all.contains(alone), all)
       }
+      XCTAssertTrue(all.contains("37"), all)
     }
   }
 }
