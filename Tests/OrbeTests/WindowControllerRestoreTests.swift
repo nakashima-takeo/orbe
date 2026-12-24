@@ -51,12 +51,17 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     return layer
   }
 
-  /// 保存済みの Home（root は起動時にそろえる先と同じ・タブ 1 枚）。ラウンドトリップを等値で見る
-  /// fixture に入れておくと、起動時の保証が何も足さない。
+  /// 保存済みの Home（root は起動時にそろえる先と同じ・別の場所のタブ 1 枚・固定のタブだけが属する連の文書）。
+  /// ラウンドトリップを等値で見る fixture に入れておくと、起動時の保証が何も足さない。
   private func homeWorkspace() -> WorkspaceState {
     WorkspaceState(
       name: "Home", rootPath: HomeFolder.url.path, activeTab: 0,
-      tabs: [TabState(cwd: "/work/home", agent: nil, explicitTitle: "home")])
+      tabs: [TabState(cwd: "/work/home", agent: nil, explicitTitle: "home")],
+      groups: [
+        GroupState(
+          root: GitWorktreeRoot.root(of: HomeFolder.url.path),
+          editor: EditorState(documents: .init(open: ["/work/notes.md"], active: "/work/notes.md")))
+      ])
   }
 
   /// ディスクへ書いてから復元済み `WindowController` を返す。
@@ -74,7 +79,7 @@ final class WindowControllerRestoreTests: OrbeTestCase {
 
   /// アクティブが 0 タブ（休眠）なら surface が 1 つも起きず、`WorkspacesFile` が**完全に等値**で戻る。
   /// 分割比・cwd・エージェントセッション・明示タイトル・上書き設定・最終使用時刻・前回のベース・
-  /// ウィンドウサイズ・Home を 1 本で通す——どれか 1 つを復元が落とせばここで落ちる。
+  /// ウィンドウサイズ・Home とその画面の選択を 1 本で通す——どれか 1 つを復元が落とせばここで落ちる。
   ///
   /// 0 タブでも前面 workspace として利用した時刻は進む。一方、タブの起床状態は
   /// 永続化しないため、再保存で変わるのはアクティブ側の `lastUsedAt` だけ。
@@ -121,7 +126,7 @@ final class WindowControllerRestoreTests: OrbeTestCase {
 
   /// タブを mount する通常形でも、動くのはアクティブ workspace の `lastUsedAt` だけ。
   /// 刻印は MRU の仕様（アクティブ化＝「使った」時刻）なので名指しで assert し、それ以外は
-  /// 背景 workspace も含めて保存値のまま等値で見る。
+  /// 背景 workspace も含めて保存値のまま等値で見る。Home の画面を選んでいない状態で保存されていれば、Home は保存されていたタブを選ぶ。
   func testRoundTripWithMountedTabOnlyAdvancesActiveLastUsedAt() throws {
     let userHome = FileManager.default.homeDirectoryForCurrentUser.path
     let home = homeWorkspace()
@@ -140,8 +145,7 @@ final class WindowControllerRestoreTests: OrbeTestCase {
           lastUsedAt: stampFront, settingsOverride: overrideLayer()),
         home,
       ],
-      windowSize: WindowSize(width: 700, height: 400), homeWorkspaceId: home.id,
-      homeSelected: true)
+      windowSize: WindowSize(width: 700, height: 400), homeWorkspaceId: home.id)
     WorkspacePersistence.save(original)
     let before = Date()
 

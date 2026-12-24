@@ -46,15 +46,16 @@ final class WorkspacePersistentIdTests: OrbeTestCase {
     XCTAssertNotEqual(loaded.workspaces[0].id, kept)
   }
 
-  /// Home を指す値も同じく寛容に読む。読めなければ「無し」へ落ち、ファイル全体は失わない。
-  func testHomeIdIsReadAndAnUnreadableOneFallsBackToNone() throws {
+  /// Home を指す値と、その画面の選択も同じく寛容に読む。読めなければ「無し」へ落ち、ファイル全体は失わない。
+  func testHomeFieldsAreReadAndUnreadableOnesFallBackToNone() throws {
     let home = UUID()
     try write([workspace("alpha")], top: #","homeWorkspaceId":"\#(home.uuidString)""#)
     XCTAssertEqual(try XCTUnwrap(WorkspacePersistence.load()).homeWorkspaceId, home)
 
-    try write([workspace("alpha")], top: #","homeWorkspaceId":42"#)
+    try write([workspace("alpha")], top: #","homeWorkspaceId":42,"homeSelected":"oops""#)
     let loaded = try XCTUnwrap(WorkspacePersistence.load(), "読めない値でもファイルは読める")
     XCTAssertNil(loaded.homeWorkspaceId)
+    XCTAssertNil(loaded.homeSelected)
     XCTAssertEqual(loaded.workspaces.map(\.name), ["alpha"])
   }
 }

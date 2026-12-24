@@ -153,7 +153,7 @@ final class UnsavedGateTests: OrbeTestCase {
     XCTAssertEqual(wc.regularWorkspaces.count, 1, "制御 API は黙って捨てる")
   }
 
-  /// 終了の関門が集める未保存は全 workspace の全連で、連のタブが何枚でも 1 回ずつ。
+  /// 終了の関門は、全 workspace の全連（Home の固定のタブだけが属する連を含む）の未保存を、連のタブが何枚でも 1 回ずつ集める。
   func testUnsavedDocumentsSpanAllWorkspaces() throws {
     let wc = try restore([
       TabState(cwd: repo.root, agent: nil, explicitTitle: nil),
@@ -163,7 +163,10 @@ final class UnsavedGateTests: OrbeTestCase {
     wc.createWorkspace(name: "other", rootPath: repo.root)
     try repo.write("b.txt", "b\n")
     edit(try XCTUnwrap(wc.activeTab).group.editor.open(repo.url("b.txt"), as: .pinned))
-    XCTAssertEqual(wc.unsavedDocuments().map(\.url.lastPathComponent).sorted(), ["a.txt", "b.txt"])
+    try repo.write("c.txt", "c\n")
+    edit(try XCTUnwrap(wc.store.home).tab.group.editor.open(repo.url("c.txt"), as: .pinned))
+    XCTAssertEqual(
+      wc.unsavedDocuments().map(\.url.lastPathComponent).sorted(), ["a.txt", "b.txt", "c.txt"])
   }
 
   // MARK: - 入口: 文書を閉じる
