@@ -103,7 +103,7 @@ extension ControlServer {
     let registration = try jobs.setJob(definition, in: workspace, basedOn: version)
     return [
       "workspaceId": workspace.uuidString, "jobId": definition.id, "version": registration.version,
-      "warnings": rows(registration.warnings),
+      "enabled": registration.isEnabled, "warnings": rows(registration.warnings),
     ]
   }
 
@@ -126,6 +126,7 @@ extension ControlServer {
     ]
     response["jobId"] = result.definition?.id
     response["currentVersion"] = result.currentVersion
+    response["enabled"] = result.isEnabled
     let steps = result.check.issues.isEmpty ? result.definition?.steps ?? [] : []
     response["steps"] = steps.map { step in
       var row: [String: Any] = ["stepId": step.id]

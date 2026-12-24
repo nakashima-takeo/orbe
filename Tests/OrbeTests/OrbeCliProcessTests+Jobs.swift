@@ -161,6 +161,24 @@ extension OrbeCliProcessTests {
     XCTAssertEqual(output(control, ["job", "list"]), "", "登録しない")
   }
 
+  /// 無効のジョブは、直しても有効に戻らない。知らせないと、直した AI が、動くようになったと判断する。
+  func testChangingADisabledJobTellsThatItStaysDisabled() throws {
+    let control = try startControlProcess()
+    _ = startJobs(on: control)
+    let to = ["--stdin", "--workspace", try workspaceId(control, active: true)]
+    let version = try set(control, ["job", "set"] + to, stdin: Self.job("disabled"))
+    output(control, ["job", "disable", "disabled"] + to.dropFirst())
+
+    for (args, job, isTold) in [
+      (["dry-run"], "disabled", true), (["set", "--version", version], "disabled", true),
+      (["dry-run"], "new", false), (["set"], "new", false),
+    ] {
+      let outcome = control.orb(["job"] + args + to, stdin: Self.job(job))
+      XCTAssertEqual(outcome.status, 0, "\(args) \(job): \(outcome.stderr)")
+      XCTAssertEqual(outcome.stderr.contains("disabled: "), isTold, "\(args) \(job)")
+    }
+  }
+
   // MARK: - 宛先
 
   /// `--workspace` → 今のタブ → 動いているジョブ、の順に決める。どれも無ければ、勝手に選ばない。

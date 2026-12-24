@@ -14,6 +14,8 @@ struct JobWorkspaceMissing: Error, Equatable {}
 /// ジョブを登録した結果。
 struct JobRegistration: Equatable {
   let version: Int
+  /// 無効のジョブは、書き換えても無効のまま。
+  let isEnabled: Bool
   let warnings: [JobDefinitionIssue]
 }
 
@@ -23,6 +25,8 @@ struct JobDryRun {
   let definition: JobDefinition?
   /// 同じ ID のジョブの、今の版。
   let currentVersion: Int?
+  /// 登録した後に有効か。定義を読めなければ nil。
+  let isEnabled: Bool?
   let check: JobDefinitionCheck
   /// 誤りがあれば空。
   let plannedRuns: PlannedRunList
@@ -144,13 +148,15 @@ extension JobRunner {
     let definition: JobDefinition
     do { definition = try JobDefinition(document) } catch {
       return JobDryRun(
-        definition: nil, currentVersion: nil,
+        definition: nil, currentVersion: nil, isEnabled: nil,
         check: JobDefinitionCheck(issues: error.issues, warnings: []), plannedRuns: list([]))
     }
     let key = JobKey(workspace: workspace, id: definition.id)
     let check = try check([definition], in: workspace)[0]
+    let current = try store.job(key)
     return JobDryRun(
-      definition: definition, currentVersion: try store.job(key)?.version, check: check,
+      definition: definition, currentVersion: current?.version,
+      isEnabled: current?.isEnabled ?? true, check: check,
       plannedRuns: list(
         check.issues.isEmpty ? try schedules(of: definition, key, asOf: time) : []))
   }
