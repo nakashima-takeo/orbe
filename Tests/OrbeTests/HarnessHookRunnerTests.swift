@@ -168,14 +168,19 @@ final class HarnessHookRunnerTests: OrbeTestCase {
     let other = HarnessHookSessionContext(
       conversationId: "C2", sessionId: "s1", cwd: "/tmp/work", kind: .claude, isRoot: true,
       role: nil)
+    let started = scratch("started")
     let blocking = try hook(
-      "blocking", "while [ ! -e '\(release)' ]; do sleep 0.05; done", event: .stop)
+      "blocking", ": > '\(started)'; while [ ! -e '\(release)' ]; do sleep 0.05; done",
+      event: .stop)
     let last = try hook("last", ": > '\(done)'", event: .sessionEnd)
     runner.emit(.stop, context: other, source: .fixed([blocking]))
-    pumpMain(until: { runner.hasActiveRuns }, timeout: Support.timeout, "前提: 先行のフックが動く")
+    pumpMain(
+      until: { FileManager.default.fileExists(atPath: started) }, timeout: Support.timeout,
+      "前提: 先行のフックが動く")
+    let context = context
+    Support.awaitMainVoid { await runner.waitForHooks(ofConversation: context.conversationId) }
     runner.emit(.sessionEnd(reason: .closed), context: context, source: .fixed([last]))
     var hasWaited = false
-    let context = context
     Task { @MainActor in
       await runner.waitForHooks(ofConversation: context.conversationId)
       hasWaited = true
