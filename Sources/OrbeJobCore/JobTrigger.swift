@@ -178,8 +178,14 @@ public enum EventSource: Equatable, Sendable {
   }
 
   fileprivate static func readCustomEvent(_ fields: FieldReader) -> EventSource? {
-    fields.required("event")?.identifier().map { .customEvent($0) }
+    guard let field = fields.required("event"), let event = field.string() else { return nil }
+    if let issue = eventNameIssue(event) { return field.fail(issue) }
+    return .customEvent(event)
   }
+
+  /// イベントの名前に使えなければ、使える文字の説明。
+  /// 使えない名前で送ると、受け取るきっかけが無いだけに見えて、誤りに気づけない。
+  public static func eventNameIssue(_ event: String) -> String? { identifierIssue(event) }
 
   fileprivate static func readJobCompleted(_ fields: FieldReader) -> EventSource? {
     let job = fields.required("job")?.identifier()

@@ -141,6 +141,7 @@ private func jobEmit(_ args: [String]) -> Never {
   if hasHelp(rest) { usageExit(jobUsage, 0) }
   rejectLeftovers(rest, positionals: 1)
   guard let event = rest.first else { usageDie("job emit requires <event>") }
+  if let issue = EventSource.eventNameIssue(event) { usageDie("<event> \(issue)") }
   let payload = emittedPayload(text, source)
   var params = ["event": .string(event), "workspaceId": resolveJobWorkspace(workspace)]
   params["payload"] = payload

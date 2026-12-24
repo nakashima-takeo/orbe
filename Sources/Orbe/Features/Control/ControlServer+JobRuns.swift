@@ -74,6 +74,7 @@ extension ControlServer {
   static func emitEvent(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let workspace = try p.workspaceId()
     let event = try p.string("event")
+    if let issue = EventSource.eventNameIssue(event) { throw p.invalid("event", issue) }
     let payload = p.optionalJson("payload") ?? .null
     if payload.isNestedTooDeep {
       throw p.invalid("payload", JSONReadError.nestedTooDeep.reason)
