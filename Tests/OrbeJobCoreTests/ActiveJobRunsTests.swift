@@ -99,6 +99,18 @@ final class ActiveJobRunsTests: XCTestCase {
     XCTAssertEqual(runs.map { runner[$0].status }, [.cancelled, .cancelled, .running])
   }
 
+  /// 「すべて補完」の回は、続く「すべて補完」の回に中断されず、見送られもせずに、受け付けた順に 1 つずつ動く。
+  func testAnAutomaticStartThatWaitsRunsAfterThePreviousRunWhateverTheConcurrency() throws {
+    for kind in ["skip", "cancelPrevious"] {
+      var runner = JobRunner()
+      let runs = try (0..<3).map { _ in try Fixture.run(job(["kind": kind])) }
+      for run in runs { runner.submitAutomatically(run, waitsForPreviousRun: true) }
+      XCTAssertEqual(runs.map { runner[$0.id].status }, [.running, .queued, .queued], kind)
+      runner.finish(runs[0].id, "a")
+      XCTAssertEqual(runs.map { runner[$0.id].status }, [.succeeded, .running, .queued], kind)
+    }
+  }
+
   /// 終わったときに、順番を手放している。
   func testRerunningAnEndedRunIsSubjectToConcurrencyAgain() throws {
     var runner = JobRunner()

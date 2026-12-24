@@ -5,26 +5,25 @@ import OrbeJobCore
 extension JobRunner {
   /// ジョブを起動し、実行の ID を返す。無効にしたジョブも起動できる。
   func start(_ job: JobKey, params: [String: JSONValue] = [:]) throws -> UUID {
-    try prepareForOperation()
-    guard let stored = try store.job(job) else { throw JobStoreError.notFound }
-    let definition = try stored.definition.get()
-    let id = UUID()
-    let inputs = JobValues(
-      params: try definition.resolveParams(params), triggerKind: .manual,
-      artifacts: try store.artifacts(of: id).path)
-    try submit(
-      JobRun(id: id, workspace: job.workspace, definition: definition, inputs: inputs))
-    return id
+    try perform { runs, _ in
+      guard let stored = try store.job(job) else { throw JobStoreError.notFound }
+      let definition = try stored.definition.get()
+      let id = UUID()
+      let inputs = JobValues(
+        params: try definition.resolveParams(params), triggerKind: .manual,
+        artifacts: try store.artifacts(of: id).path)
+      try submit(
+        JobRun(id: id, workspace: job.workspace, definition: definition, inputs: inputs), to: &runs)
+      return id
+    }
   }
 
-  private func submit(_ run: JobRun) throws {
+  private func submit(_ run: JobRun, to runs: inout ActiveJobRuns) throws {
     guard workspaceFolder(run.workspace) != nil else {
       throw JobOperationError(reason: "the workspace no longer exists")
     }
-    try perform { runs in
-      guard runs.submit(run) else {
-        throw JobOperationError(reason: "the previous run has not ended")
-      }
+    guard runs.submit(run) else {
+      throw JobOperationError(reason: "the previous run has not ended")
     }
   }
 
@@ -35,9 +34,10 @@ extension JobRunner {
   func release(_ step: StepAddress) throws { try update(step.run) { try $0.release(step.step) } }
 
   private func update(_ run: UUID, _ change: (inout JobRun) throws -> Void) throws {
-    try prepareForOperation()
-    try requireActive(run)
-    try perform { try $0.update(run, change) }
+    try perform { runs, _ in
+      try requireActive(run)
+      try runs.update(run, change)
+    }
   }
 
   private func requireActive(_ run: UUID) throws {
@@ -67,17 +67,18 @@ extension JobRunner {
   private func resume(
     _ id: UUID, _ operation: (inout JobRun) throws -> [String]
   ) throws -> [String] {
-    try prepareForOperation()
-    var reset: [String] = []
-    guard runs[id] == nil else {
-      try perform { try $0.update(id) { reset = try operation(&$0) } }
+    try perform { runs, changes in
+      var reset: [String] = []
+      guard runs[id] == nil else {
+        try runs.update(id) { reset = try operation(&$0) }
+        return reset
+      }
+      guard let stored = try store.run(id) else { throw JobStoreError.notFound }
+      var run = try stored.run.get()
+      reset = try operation(&run)
+      if run.isEnded { changes.runs.append(run) } else { try submit(run, to: &runs) }
       return reset
     }
-    guard let stored = try store.run(id) else { throw JobStoreError.notFound }
-    var run = try stored.run.get()
-    reset = try operation(&run)
-    if run.isEnded { try save(runs, ended: [run]) } else { try submit(run) }
-    return reset
   }
 
   /// ジョブを履歴ごと消し、単独で起動した実行を中断する。ほかのジョブから呼ばれた実行は、呼んだ実行の一部なので続ける。
@@ -88,5 +89,57 @@ extension JobRunner {
       runs.cancel(reason: "the job was deleted") { $0.caller == nil && $0.job == job }
     }
     return isDeleted
+  }
+}
+
+/// 予定の 1 回への操作。その回だけに効き、定義は変わらない。指せるのは、`schedules(of:)` が返すきっかけの回で、`plannedRuns` の期間より
+/// 先でもよい。
+extension JobRunner {
+  func hold(_ key: PlannedRunKey) throws { try operate(on: key) { try $0.hold(now: $1) } }
+
+  func skip(_ key: PlannedRunKey) throws { try operate(on: key) { try $0.skip(now: $1) } }
+
+  func reschedule(_ key: PlannedRunKey, to date: Date) throws {
+    try operate(on: key) { try $0.reschedule(to: date.truncatedToMillis, now: $1) }
+  }
+
+  /// 保留かスキップを取り消す。起動日時を過ぎていて、すぐに起動したときは、実行の ID を返す。
+  @discardableResult
+  func release(_ key: PlannedRunKey) throws -> UUID? {
+    try operate(on: key) { _ = try $0.release(now: $1) }
+  }
+
+  /// 先行起動。実行の ID を返す。
+  func start(_ key: PlannedRunKey) throws -> UUID {
+    guard let run = try operate(on: key, { try $0.start(now: $1) }) else {
+      preconditionFailure("先行起動した回は、必ず起動済みになる")
+    }
+    return run
+  }
+
+  /// 起動済みになった回は、人の操作で起動した実行として受け付け、実行の ID を返す。受け付けられなければ、予定の回も変えない。
+  @discardableResult
+  private func operate(
+    on key: PlannedRunKey, _ operation: (inout PlannedRun, _ now: Date) throws -> Void
+  ) throws -> UUID? {
+    try perform { runs, changes in
+      let schedules = try store.job(key.trigger.job).map { try self.schedules(of: [$0]) } ?? []
+      guard let schedule = schedules.first(where: { $0.address == key.trigger }),
+        var planned = schedule.plan.run(scheduledAt: key.scheduledAt)
+      else { throw JobStoreError.notFound }
+      try operation(&planned, schedule.plan.baseline(at: currentTime()))
+      changes.plannedRuns[key] = planned
+      switch planned.status {
+      case .started:
+        let run = try run(for: planned, of: schedule)
+        try submit(run, to: &runs)
+        return run.id
+      // 起動日時が、評価し終えた時刻以前の回は、次の評価の対象に入らない。
+      case .skipped where planned.startsAt <= schedule.plan.evaluatedAt:
+        runs.dismiss(try run(for: planned, of: schedule), reason: Self.skipReason)
+        return nil
+      case .planned, .held, .skipped: return nil
+      }
+    }
   }
 }

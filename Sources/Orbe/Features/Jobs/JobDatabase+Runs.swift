@@ -301,13 +301,24 @@ extension JobDatabase {
         definition: try row.requiredText(at: 17), directory: row.text(at: 18),
         isCarriedOver: row.int(at: 19) == 1)
     }
+    // 順番を待つ実行が数千件あっても、同じジョブの実行の定義は、ほとんどが同じ内容になる。
+    var definitions: [String: Result<JobDefinition, UnreadableContent>] = [:]
+    func definition(_ json: String) -> Result<JobDefinition, UnreadableContent> {
+      if let parsed = definitions[json] { return parsed }
+      let parsed = JobDefinition.read(json)
+      definitions[json] = parsed
+      return parsed
+    }
     return try rows.map { row in
       let steps = try steps(of: row.id)
+      let definition = definition(row.definition)
       return StoredRun(
         id: row.id, job: row.job, status: row.status, reason: row.reason,
         acceptedAt: row.acceptedAt, startedAt: row.startedAt, endedAt: row.endedAt,
         run: Result { () throws(UnreadableContent) in
-          try row.run(steps: steps, artifacts: folders.artifacts(of: row.id).path)
+          try row.run(
+            definition: definition.get(), steps: steps,
+            artifacts: folders.artifacts(of: row.id).path)
         })
     }
   }

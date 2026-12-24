@@ -60,7 +60,12 @@ private struct RandomJobs {
     case 0, 1:
       let id = Self.limits.keys.sorted().randomElement(using: &random)!
       let run = try Fixture.run(Self.jobs[id]!)
-      if runner.submit(run) { known.append(run.id) }
+      if Bool.random(using: &random) {
+        runner.submitAutomatically(run, waitsForPreviousRun: true)
+        known.append(run.id)
+      } else if runner.submit(run) {
+        known.append(run.id)
+      }
     case 2...5: finishOne()
     case 6: runner.wait(Double.random(in: 0...30, using: &random))
     case 7:

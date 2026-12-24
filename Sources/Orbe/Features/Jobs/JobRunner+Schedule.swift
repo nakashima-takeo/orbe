@@ -1,0 +1,184 @@
+import Foundation
+import OrbeJobCore
+
+/// 起動できるジョブの、予定のきっかけ。
+struct ScheduledTrigger {
+  let address: TriggerAddress
+  let definition: JobDefinition
+  let plan: TriggerPlan
+}
+
+/// 予定による起動。予定の計算と、起動する回の選び方は、`TriggerPlan` が持つ。
+extension JobRunner {
+  private static let day: TimeInterval = 24 * 60 * 60
+  static let skipReason = "the planned run was skipped by an operation"
+
+  /// 今の時刻を、DB に書ける精度に切り捨てたもの。DB は四捨五入で書くので、そのまま使うと、評価し終えた時刻が実際より先になり、直後の
+  /// 予定が起動しないことがある。
+  func currentTime() -> Date { now().truncatedToMillis }
+
+  /// 待つ時間の上限を過ぎたものを失敗にしてから、時刻の来た予定を起動する。
+  func tick() {
+    advance()
+    let time = currentTime()
+    guard phase == .ready, !isUnsaved, !isQuitting, nextEvaluation <= time else { return }
+    do { try evaluate(through: time) } catch {
+      // DB が使えなくなったときは、`abandon` がすべてを止めている。
+      guard phase == .ready else { return }
+      NSLog("%@", "[jobs] failed to evaluate schedules, retrying: \(error)")
+      if cancelEvaluationRetry == nil {
+        let retryAt = clock.now() + Self.saveRetryInterval
+        cancelEvaluationRetry = clock.schedule(retryAt, .main) { [weak self] in
+          self?.cancelEvaluationRetry = nil
+          self?.tick()
+        }
+      }
+      armTimer()
+    }
+  }
+
+  /// `time` までに時刻の来た予定を起動し、評価し終えた時刻とともに保存する。保存できなければ、何も変えない。
+  func evaluate(through time: Date) throws {
+    let schedules = try schedules(of: store.jobs())
+    let due = schedules.flatMap { schedule in
+      schedule.plan.due(at: time).map { (schedule: schedule, planned: $0) }
+    }.sorted { $0.planned.startsAt < $1.planned.startsAt }
+    var next = runs
+    var changes = JobStateChanges()
+    for (schedule, planned) in due {
+      let run = try run(for: planned, of: schedule)
+      if planned.status == .skipped {
+        next.dismiss(run, reason: Self.skipReason)
+      } else {
+        next.submitAutomatically(
+          run, waitsForPreviousRun: schedule.plan.trigger.misfire.waitsForPreviousRun)
+      }
+      changes.runs.append(run)
+    }
+    for schedule in schedules where schedule.plan.evaluatedAt < time {
+      changes.evaluations[schedule.address] = time
+    }
+    let started = try startAndSave(next, adding: changes)
+    cancelEvaluationRetry?()
+    cancelEvaluationRetry = nil
+    if isTimeZoneOutdated {
+      isTimeZoneOutdated = false
+      NSTimeZone.resetSystemTimeZone()
+      localTimeZone = readTimeZone()
+      planNextEvaluation(after: time)
+    } else {
+      nextEvaluation = Self.nextStart(of: schedules, after: time)
+    }
+    follow(started)
+  }
+
+  /// 評価より先に切り替えると、評価し終えた時刻から今までの間に、前のタイムゾーンには無かった予定が現れ、すぐに起動する。
+  func timeZoneChanged() {
+    isTimeZoneOutdated = true
+    nextEvaluation = .distantPast
+    tick()
+  }
+
+  /// 予定が変わった後に、次に評価する時刻を求め直す。求められなければ、すぐに評価し、失敗すれば時間をおいてやり直す。
+  private func planNextEvaluation(after time: Date) {
+    let next = try? Self.nextStart(of: schedules(of: store.jobs()), after: time)
+    nextEvaluation = next ?? .distantPast
+  }
+
+  /// 次の起動日時。1 日の間に無ければ、1 日後。遠い予定のために、長い期間を計算しない。
+  private static func nextStart(of schedules: [ScheduledTrigger], after time: Date) -> Date {
+    let limit = time + day
+    return schedules.compactMap { $0.plan.upcoming(at: time, through: limit).first?.startsAt }.min()
+      ?? limit
+  }
+
+  /// 有効で、ワークスペースがあり、定義と、指定したカレンダーを読めるジョブの、予定のきっかけ。起動・一覧・操作は、すべてここから
+  /// 始める。別に求めると、一覧に出ているのに起動しない回ができる。
+  func schedules(of jobs: [StoredJob]) throws -> [ScheduledTrigger] {
+    let calendars = Dictionary(
+      uniqueKeysWithValues: try store.calendars().compactMap { stored in
+        (try? stored.definition.get()).map { (stored.id, $0.calendar) }
+      })
+    return try jobs.flatMap { job -> [ScheduledTrigger] in
+      guard job.isEnabled, workspaceFolder(job.key.workspace) != nil,
+        let definition = try? job.definition.get()
+      else { return [] }
+      let evaluations = try store.evaluations(of: job.key)
+      let changes = try store.plannedRuns(of: job.key)
+      return definition.triggers.compactMap { trigger in
+        guard case .schedule(let schedule) = trigger.source,
+          let calendar = schedule.calendar.map({ calendars[$0] }) ?? JobCalendar(),
+          let evaluatedAt = evaluations[trigger.id]
+        else { return nil }
+        let address = TriggerAddress(job: job.key, trigger: trigger.id)
+        return ScheduledTrigger(
+          address: address, definition: definition,
+          plan: TriggerPlan(
+            schedule, calendar: calendar, localTimeZone: localTimeZone,
+            changes: changes.filter { $0.key.trigger == address }.map(\.value),
+            evaluatedAt: evaluatedAt))
+      }
+    }
+  }
+
+  /// 予定の回で起動する実行。
+  func run(for planned: PlannedRun, of schedule: ScheduledTrigger) throws -> JobRun {
+    let id = UUID()
+    let inputs = JobValues(
+      params: try schedule.definition.resolveParams([:]), triggerID: schedule.address.trigger,
+      triggerKind: .schedule, payload: schedule.plan.payload(of: planned),
+      artifacts: try store.artifacts(of: id).path)
+    return JobRun(
+      id: id, workspace: schedule.address.job.workspace, definition: schedule.definition,
+      inputs: inputs)
+  }
+
+  /// 今から `period` の間の予定。起動日時の順に並ぶ。起動日時を過ぎた保留中の回も、解除できるように含む。
+  func plannedRuns(
+    within period: TimeInterval = 7 * day
+  ) throws -> [(key: PlannedRunKey, run: PlannedRun)] {
+    try requireReady()
+    let time = currentTime()
+    return try schedules(of: store.jobs()).flatMap { schedule in
+      let plan = schedule.plan
+      return (plan.overdue(at: time) + plan.upcoming(at: time, through: time + period)).map {
+        (PlannedRunKey(trigger: schedule.address, scheduledAt: $0.scheduledAt), $0)
+      }
+    }.sorted { $0.1.startsAt < $1.1.startsAt }
+  }
+}
+
+/// 予定に関わる登録。`JobStore` を直接呼ぶと、ちょうど時刻の来ていた回が起動しないまま評価済みになり、次に評価する時刻も古いまま残る。
+extension JobRunner {
+  func setJob(
+    _ definition: JobDefinition, in workspace: UUID, basedOn version: Int?
+  ) throws -> Int {
+    try register { try store.setJob(definition, in: workspace, basedOn: version, now: $0) }
+  }
+
+  func setEnabled(_ isEnabled: Bool, _ job: JobKey) throws {
+    try register { try store.setEnabled(isEnabled, job, now: $0) }
+  }
+
+  func setCalendar(_ definition: JobCalendarDefinition, basedOn version: Int?) throws -> Int {
+    try register { try store.setCalendar(definition, basedOn: version, now: $0) }
+  }
+
+  /// 評価と書き換えに、同じ時刻を使う。別に読むと、間に時刻の来た回が失われる。
+  private func register<T>(_ write: (Date) throws -> T) throws -> T {
+    let time = currentTime()
+    try prepareForOperation(at: time)
+    let result = try write(time)
+    planNextEvaluation(after: time)
+    armTimer()
+    return result
+  }
+}
+
+extension Date {
+  /// DB に書ける精度に切り捨てた日時。
+  var truncatedToMillis: Date {
+    let rounded = Date(millisSince1970: millisSince1970)
+    return rounded <= self ? rounded : Date(millisSince1970: millisSince1970 - 1)
+  }
+}

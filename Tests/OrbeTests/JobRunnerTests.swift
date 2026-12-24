@@ -18,6 +18,8 @@ final class JobRunnerTests: OrbeTestCase {
   lazy var timers = clock.makeTimers()
   /// ワークスペースのフォルダ。
   lazy var folders = [Self.workspace: TestScratch.caseDir.path]
+  /// Mac のタイムゾーン。
+  var localTimeZone = TimeZone.gmt
   /// 開いた順。閉じたものも含む。
   var runners: [JobRunner] = []
   var runner: JobRunner { runners[runners.count - 1] }

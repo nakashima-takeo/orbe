@@ -2,7 +2,7 @@ import Foundation
 
 /// 終わっていない実行の全体。どの実行とステップを今始めるかを、多重起動の指定とリソースの空きから決める。
 ///
-/// `submit`・`call`・`update`・`cancel` の後は、毎回、次の順に進める。
+/// 実行を受け付けるか、状態を変えた後は、毎回、次の順に進める。
 /// 1. `startReady` を呼び、初めてステップの始まった実行に、動くフォルダを決める（`setDirectory`）。
 /// 2. 変わった実行を、`takeEnded` で取り出したものも含め、まとめて 1 つのトランザクションで保存する。呼んだ実行と呼ばれた実行を
 ///    別々に保存すると、間で強制終了したときに食い違い、作り直した後に異常終了する。操作した実行のほかも変わるので、変わった実行は、
@@ -20,13 +20,11 @@ public struct ActiveJobRuns: Equatable, Sendable {
 
   public subscript(id: UUID) -> JobRun? { runs.first { $0.id == id } }
 
-  /// `subjob` で呼ばれたのではない実行を受け付ける。同じジョブの実行が終わっていないために起動しないときは、受け付けずに false を返す。
+  /// 人の操作で起動した実行を受け付ける。同じジョブの実行が終わっていないために起動しないときは、受け付けずに false を返す。
   /// 渡せるのは、終わっていない実行だけ。終わった実行は、操作した後も終わったままのことがあるので、`isEnded` を確かめてから渡す。
   /// 受け付け済みの実行への操作は、`update` で行う。
   public mutating func submit(_ run: JobRun) -> Bool {
-    precondition(
-      run.caller == nil && !run.isEnded && self[run.id] == nil,
-      "呼ばれた実行か、終わった実行か、受け付け済みの実行")
+    requireNew(run)
     let isPrevious = { (other: JobRun) in other.caller == nil && other.job == run.job }
     switch run.definition.concurrency {
     case .skip: if runs.contains(where: isPrevious) { return false }
@@ -35,6 +33,31 @@ public struct ActiveJobRuns: Equatable, Sendable {
     }
     runs.append(run)
     return true
+  }
+
+  /// 自動で起動した実行を受け付ける。渡せる実行は、`submit` と同じ。`submit` が受け付けないときは、見送った実行として終わらせる。
+  /// `waitsForPreviousRun` なら、多重起動の指定によらず、見送りも中断もせずに、前の実行が終わるのを待つ。
+  public mutating func submitAutomatically(_ run: JobRun, waitsForPreviousRun: Bool) {
+    if waitsForPreviousRun {
+      requireNew(run)
+      runs.append(run)
+    } else if !submit(run) {
+      dismiss(run, reason: "the previous run has not ended")
+    }
+  }
+
+  /// 起動しなかったことを残すために、見送った実行として終わらせる。渡せる実行は、`submit` と同じ。
+  public mutating func dismiss(_ run: JobRun, reason: String) {
+    requireNew(run)
+    var run = run
+    run.dismiss(reason: reason)
+    ended.append(run)
+  }
+
+  private func requireNew(_ run: JobRun) {
+    precondition(
+      run.caller == nil && !run.isEnded && self[run.id] == nil,
+      "呼ばれた実行か、終わった実行か、受け付け済みの実行")
   }
 
   /// 始めた `subjob` のステップから、ジョブを呼ぶ。終わった実行（ステップの `calledRun`）を渡すと、指定なしの `rerun` が選ぶのと同じステップから続ける。
@@ -90,7 +113,7 @@ public struct ActiveJobRuns: Equatable, Sendable {
     for index in runs.indices { runs[index].isCarriedOver = true }
   }
 
-  /// 終わった実行を取り出す。
+  /// 終わった実行を、終わった順に取り出す。同時に終わった実行は、受け付けた順に並ぶ。
   public mutating func takeEnded() -> [JobRun] {
     defer { ended = [] }
     return ended
@@ -115,13 +138,14 @@ public struct ActiveJobRuns: Equatable, Sendable {
       runs[index].stop(reason: parent.reason)
     }
     var recorded = recorded
+    var newlyEnded: [JobRun] = []
     for index in runs.indices.reversed() {
       // 呼ばれた実行はすべて後ろにあるので、同時に終わったステップは、ここまでにすべて記録されている。
       if recorded.contains(index) { runs[index].settle() }
       let run = runs[index]
       if run.isEnded {
         runs.remove(at: index)
-        ended.append(run)
+        newlyEnded.append(run)
       }
       guard let caller = run.caller, let parent = runs.firstIndex(where: { $0.id == caller.run })
       else { continue }
@@ -138,6 +162,7 @@ public struct ActiveJobRuns: Equatable, Sendable {
           reason: run.reason ?? "job \"\(run.definition.id)\" \(run.status.rawValue)")
       }
     }
+    ended += newlyEnded.reversed()
   }
 }
 

@@ -10,14 +10,20 @@ import XCTest
 extension JobRunnerTests {
   /// 開いて、操作できるようになるまで待つ。`isTimed` なら、ステップの時間と停止の猶予は、`clock` を進めたときにだけ経つ。
   func openRunner(isTimed: Bool = false, now: @escaping () -> Date = { Date() }) {
-    let opened = JobRunner(now: now, clock: isTimed ? timers.clock : .uptime) { [unowned self] in
-      folders[$0]
-    }
-    runners.append(opened)
+    launchRunner(isTimed: isTimed, now: now)
     var isReady = false
-    opened.whenReady { isReady = true }
+    runner.whenReady { isReady = true }
     pumpMain(until: { isReady }, "ジョブを操作できるようにならない")
-    XCTAssertEqual(opened.phase, .ready)
+    XCTAssertEqual(runner.phase, .ready)
+  }
+
+  /// 操作できるようになるのを待たずに返る。
+  func launchRunner(isTimed: Bool = false, now: @escaping () -> Date) {
+    runners.append(
+      JobRunner(
+        now: now, clock: isTimed ? timers.clock : .uptime,
+        localTimeZone: { [unowned self] in localTimeZone },
+        workspaceFolder: { [unowned self] in folders[$0] }))
   }
 
   /// 登録する。登録済みなら、書き換える。
@@ -26,7 +32,7 @@ extension JobRunnerTests {
   ) throws {
     let definition = try JobStoreTests.define(id, fields, steps: steps)
     let current = try runner.store.job(JobKey(workspace: workspace, id: id))?.version
-    _ = try runner.store.setJob(definition, in: workspace, basedOn: current, now: Date())
+    _ = try runner.setJob(definition, in: workspace, basedOn: current)
   }
 
   nonisolated static func shell(

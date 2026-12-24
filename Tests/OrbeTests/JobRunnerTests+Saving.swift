@@ -80,8 +80,11 @@ extension JobRunnerTests {
     try register("job", steps: [Self.shell("a", "\(record("$$", in: "pid")); \(gate.wait)")])
     // SQLite の既定のキャッシュの大きさ（2 MB）を超えて書き、壊した所をファイルから読ませる。
     let large = (0..<20).map { "large\($0)" }
+    // `register` は、そのたびにすべての定義を読み直すので、大きい定義を並べると時間がかかる。
     for id in large {
-      try register(id, steps: [Self.shell("a", "true # " + String(repeating: "x", count: 200_000))])
+      let script = "true # " + String(repeating: "x", count: 200_000)
+      let definition = try JobStoreTests.define(id, steps: [Self.shell("a", script)])
+      _ = try runner.store.setJob(definition, in: Self.workspace, basedOn: nil, now: Date())
     }
     runner.close()
     openRunner()
