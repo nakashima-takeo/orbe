@@ -43,13 +43,15 @@ extension JobRunnerTests {
 
   // MARK: - 起動・完了待ち・参照
 
-  /// 時間切れでは、途中の状態を、終わり方として標準出力に出さない。
+  /// 時間切れでは、途中の状態を、終わり方として標準出力に出さない。失敗の理由には、原因になったステップだけを出す。
   func testTheExitCodeOfWaitTellsHowTheRunEnded() throws {
     openRunner()
     serveOrb()
     let gate = try CommandGate()
     try register("passing", steps: [Self.shell("a", gate.wait)])
-    try register("failing", steps: [Self.shell("a", "exit 5")])
+    try register(
+      "failing",
+      steps: [Self.shell("tolerated", "exit 4", ["allowFailure": true]), Self.shell("a", "exit 5")])
 
     let passing = try start("passing")
     let wait = ["wait", passing.uuidString]
@@ -62,7 +64,9 @@ extension JobRunnerTests {
 
     let failing = try start("failing")
     let shown = orb(["wait", failing.uuidString], status: 4).stdout
-    let reason = try XCTUnwrap(ended(failing).steps["a"]?.reason)
+    let steps = try ended(failing).steps
+    XCTAssertNotNil(steps["tolerated"]?.reason, "前提: 原因でないステップにも理由がある")
+    let reason = try XCTUnwrap(steps["a"]?.reason)
     XCTAssertEqual(shown, "failed\ta: \(reason)\n")
   }
 
