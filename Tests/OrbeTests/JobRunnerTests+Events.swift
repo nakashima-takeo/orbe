@@ -147,11 +147,12 @@ extension JobRunnerTests {
       "job", ["triggers": [Self.event(["when": "trigger.payload.n > 1"])]],
       steps: [Self.shell("a", "true")])
 
-    guard case .failed(let reason) = try emit(.object(["n": .string("x")]))["job"] else {
+    guard case .failed(let id, let reason) = try emit(.object(["n": .string("x")]))["job"] else {
       return XCTFail("比べられない値で起動した")
     }
 
     let run = try XCTUnwrap(settledRuns(of: "job").first)
+    XCTAssertEqual(run.id, id)
     XCTAssertEqual(run.status, .skipped)
     XCTAssertEqual(run.reason, reason)
     XCTAssertEqual(run.inputs.payload, .object(["n": .string("x")]))

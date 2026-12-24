@@ -54,8 +54,9 @@ enum JobRunControlJSON {
     case .stopped(let reason):
       fields["result"] = "stopped"
       fields["reason"] = reason
-    case .failed(let reason):
+    case .failed(let run, let reason):
       fields["result"] = "failed"
+      fields["runId"] = run.uuidString
       fields["reason"] = reason
     }
     return fields

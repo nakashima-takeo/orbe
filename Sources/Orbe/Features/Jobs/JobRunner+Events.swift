@@ -68,8 +68,8 @@ enum EventOutcome: Equatable {
   case notMatched
   /// 起動を繰り返しすぎたので、止めてある。
   case stopped(reason: String)
-  /// `when` の誤り。
-  case failed(reason: String)
+  /// `when` の誤り。`run` は、見送りを残した実行の ID。
+  case failed(run: UUID, reason: String)
 }
 
 /// イベントを受け取ったきっかけと、その結果。
@@ -198,7 +198,7 @@ extension JobRunner {
     runs.dismiss(run, reason: reason)
     changes.runs.append(run)
     report(.condition, reason, of: trigger.address)
-    return .failed(reason: reason)
+    return .failed(run: run.id, reason: reason)
   }
 
   private func run(of trigger: EventTrigger, _ payload: JSONValue) throws -> JobRun {

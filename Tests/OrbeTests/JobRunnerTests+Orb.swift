@@ -164,6 +164,7 @@ extension JobRunnerTests {
     let failed = rows(orb(["emit", "pushed", "--payload", #"{"n":"x"}"#], status: 1).stdout)
     XCTAssertEqual(failed[0].prefix(3), ["deploy", "e", "failed"])
     XCTAssertTrue(failed[0][4].hasPrefix("when: "), "\(failed)")
+    XCTAssertTrue(orb(["show", failed[0][3]]).stdout.contains("skipped"), "\(failed)")
   }
 
   /// 始まっていない実行の数は、1 ページの件数によらない。
