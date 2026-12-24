@@ -65,11 +65,13 @@ extension HarnessStreamSearchTests {
 
   /// 表示範囲の 100 倍より高い項目の途中を見ながら語を打っても、会話の先頭ではなく、見えている位置以降の一致を選ぶ。
   func testTypingSelectsFirstMatchInViewWithinItemFarTallerThanView() throws {
-    let request = (1...900).map { line in
-      [2, 450, 898].contains(line) ? "\(line). sessionToken を渡す。" : "\(line). 順に確かめる。"
+    let code = (1...2_000).map { line in
+      [2, 1_000, 1_998].contains(line) ? "let token\(line) = store.sessionToken" : "step(\(line))"
     }
     let stage = try makeStage(
-      DesignSceneFixtures.harnessSearchRequestSource(request: request.joined(separator: "\n")),
+      DesignSceneFixtures.harnessSearchRequestSource(
+        request: "手順のコードを見せてください。",
+        reply: "```swift\n\(code.joined(separator: "\n"))\n```"),
       size: NSSize(width: 920, height: 300))
     XCTAssertTrue(stage.window.performKeyEquivalent(with: .specialKey(.upArrow, .command)))
     stage.settle()

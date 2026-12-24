@@ -68,11 +68,12 @@ extension DesignSceneFixtures {
       ], pending: [], inquiries: [])
   }
 
-  /// `request` を送り、短い回答が返った会話。
-  static func harnessSearchRequestSource(request: String) -> HarnessStreamModel.PreviewSource {
+  /// `request` を送り、`reply` が返った会話。
+  static func harnessSearchRequestSource(
+    request: String, reply: String = "分かれている箇所を直しました。"
+  ) -> HarnessStreamModel.PreviewSource {
     searchSource(
-      entries: [searchHuman(request), .message(text: "分かれている箇所を直しました。")],
-      pending: [], inquiries: [])
+      entries: [searchHuman(request), .message(text: reply)], pending: [], inquiries: [])
   }
 
   /// `outputs` を順に出力したコマンドが、1 つの作業まとめ行に並ぶ会話。
