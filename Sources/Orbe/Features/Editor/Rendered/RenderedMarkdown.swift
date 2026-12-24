@@ -114,7 +114,7 @@ final class RenderedMarkdown: RenderedDocument {
     let html = await Task.detached(priority: .userInitiated) { () -> String? in
       let written = opened.substring(NSRange(location: 0, length: opened.length))
       let current = text.substring(NSRange(location: 0, length: text.length))
-      return written.utf8.elementsEqual(current.utf8) ? nil : MarkdownHTML(written).html
+      return written.utf8Equals(current) ? nil : MarkdownHTML(written).html
     }.value
     return html ?? true
   }
