@@ -110,4 +110,41 @@ extension JobRunnerTests {
     XCTAssertEqual(try ended(unopened).status, .failed)
     assertReleased(unopenedTraces, "開けない")
   }
+
+  /// タブで開いた会話も、実行が終わる前にタブを閉じたときと、終わった後まで開いていたときの、どちらでも解放される。後者では、タブが
+  /// つなぎ直した会話も、タブを閉じると解放される。
+  func testAConversationOpenedInATabIsReleased() throws {
+    try Support.stageBundledOrbeMcp()
+    AppStatePersistence.save(AppStateFile(cachedShellPath: "/usr/bin:/bin"))
+    let window = WindowController(window: OrbeWindowFake())
+    Self.useFakeCLIs(in: window)
+    harness = window.harnessRuntime
+    let job = JobKey(workspace: window.current.id, id: "job")
+    folders[job.workspace] = TestScratch.caseDir.path
+    openRunner()
+    window.connectJobs(runner)
+    try register("job", steps: [Self.agent("a", "!permission deploy")], in: job.workspace)
+    let closeTab = { window.closeTab(try XCTUnwrap(window.current.selectedTab), origin: .gesture) }
+
+    for (name, closesFirst) in [("終わる前に閉じる", true), ("終わった後に閉じる", false)] {
+      let id = try runner.start(job, params: [:])
+      let traces = traces(name)
+      awaitStatus(.waitingInput, id)
+      XCTAssertNotNil(window.openFirst(of: try runner.conversationsToOpen(of: id)), name)
+      if closesFirst { try closeTab() }
+      let inquiry = try XCTUnwrap(traces.hub?.currentInquiry).id
+      try traces.hub?.answer(inquiryId: inquiry, with: .permission(optionId: "allow"))
+      XCTAssertEqual(try ended(id).status, .succeeded, name)
+      assertReleased(traces, name)
+    }
+
+    let tabTraces = Traces()
+    pumpMain(
+      until: {
+        tabTraces.hub = harness.hubRegistry.activeHubs.first
+        return tabTraces.hub?.owner == .tab
+      }, timeout: 20, "前提: タブが会話をつなぎ直す")
+    try closeTab()
+    assertReleased(tabTraces, "タブの会話")
+  }
 }

@@ -27,10 +27,7 @@ final class JobConversationTabTests: OrbeTestCase {
     let window = OrbeWindowFake()
     window.isKey = true
     wc = WindowController(window: window)
-    let settings = JobRunnerTests.fakeHarnessSettings()
-    for key in HarnessAgentKind.allCases.map(SettingKeys.harnessAdapterCommand) {
-      wc.settingsStore.applyGlobal(SettingChange(key, settings[key]))
-    }
+    JobRunnerTests.useFakeCLIs(in: wc)
     runner = makeRunner()
     wc.connectJobs(runner)
     var isReady = false
