@@ -1,3 +1,4 @@
+import OrbeJobCore
 import SwiftUI
 import XCTest
 
@@ -58,7 +59,7 @@ extension DesignGallerySnapshotTests {
           tabId: 9101 + index, workspaceName: pair.0, tabTitle: "emit API 移行",
           state: "waiting", message: pair.1, stateChangedAt: Date())
         store.apply(rows: [row])
-        store.noteTransient(row, dwell: 7)  // 撮るのは②の姿——滞留は画に出ない
+        store.noteTransient(.tab(row), dwell: 7)  // 撮るのは②の姿——滞留は画に出ない
         return store
       }
     let countStore = AttentionStore()
@@ -72,6 +73,44 @@ extension DesignGallerySnapshotTests {
       }
       MenuBarStatusView(store: countStore, ui: MenuBarUIState(), phase: .closed).fixedSize()
       MenuBarStatusView(store: countStore, ui: openUI, phase: .closed).fixedSize()
+    }
+    .padding(Theme.Space.bar)
+    .background(Color.theme.bgBase)
+  }
+
+  /// ジョブの知らせ（確認待ち・失敗・完了）と、長いジョブ名。最後の 1 本は、見比べるためのエージェントの知らせ。
+  private func menuBarJobStrip(_ language: Language) -> some View {
+    let localization = LocalizationStore(language: language)
+    let run = UUID()
+    let wait = ConversationWait(conversation: UUID(), since: TimerClock.uptime.now())
+    func job(
+      _ name: String, _ event: JobNotice.Event, _ status: L10nKey
+    ) -> AttentionStore.TransientContent {
+      .job(
+        JobNotice(job: JobKey(workspace: UUID(), id: "job"), name: name, event: event),
+        status: localization.string(status))
+    }
+    let agent = AttentionRow(
+      tabId: 9301, workspaceName: "orbe-core", tabTitle: "emit API 移行", state: "waiting",
+      message: "Bash の許可が必要です", stateChangedAt: Date())
+    let contents = [
+      job("nightly-review", .waitingInput(run: run, wait), .menubarJobWaiting),
+      job("nightly-review", .failed(run: run), .menubarJobFailed),
+      job("nightly-review", .succeeded(run: run), .menubarJobDone),
+      job(
+        "リリースノートの下書きと依存パッケージの更新確認と公開前の点検をまとめて行うジョブ",
+        .waitingInput(run: run, wait), .menubarJobWaiting),
+      .tab(agent),
+    ]
+    let stores = contents.map { content -> AttentionStore in
+      let store = AttentionStore()
+      store.noteTransient(content, dwell: 7)
+      return store
+    }
+    return VStack(alignment: .trailing, spacing: Theme.Space.beat) {
+      ForEach(Array(stores.enumerated()), id: \.offset) { _, store in
+        MenuBarStatusView(store: store, ui: MenuBarUIState(), phase: .open).fixedSize()
+      }
     }
     .padding(Theme.Space.bar)
     .background(Color.theme.bgBase)
@@ -98,6 +137,11 @@ extension DesignGallerySnapshotTests {
     try writePNG(
       menuBarStrip(rows: rows), size: NSSize(width: 420, height: 320),
       name: "menubar_states.png", dir: dir)
+    for language in [Language.ja, .en] {
+      try writePNG(
+        menuBarJobStrip(language), size: NSSize(width: 420, height: 240),
+        name: "menubar_jobs_\(language.rawValue).png", dir: dir)
+    }
 
     // ドロップダウン（④・幅 420・working 集約・フッター・権限ヒントなし/あり）。
     let store = AttentionStore()

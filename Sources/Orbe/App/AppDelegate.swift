@@ -77,6 +77,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       self.windowController.toggleAttentionPalette()
     }
     syncGlobalCmdTapMonitor()
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(remindOfJobWait), name: NSWorkspace.didWakeNotification, object: nil
+    )
     windowController.pruneUnusedHarnessAdaptersOnLaunch()
   }
 
@@ -99,6 +102,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// プロセス再起動まで効かないことがある——誘導文言に再起動の注記がある）。
   func applicationDidBecomeActive(_ notification: Notification) {
     syncGlobalCmdTapMonitor()
+    remindOfJobWait()
+  }
+
+  /// ピルのクリックで前面になったときに、クリックで開いた会話を知らせ直さないように、
+  /// クリックの処理が済んでから調べる。
+  @objc private func remindOfJobWait() {
+    DispatchQueue.main.async { [weak self] in self?.windowController?.remindOfJobWait() }
   }
 
   private func syncGlobalCmdTapMonitor() {

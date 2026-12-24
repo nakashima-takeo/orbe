@@ -1316,6 +1316,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case menubarClickToTab
   case menubarOpenOrbe
   case menubarPermissionHint
+  case menubarJobWaiting
+  case menubarJobFailed
+  case menubarJobDone
   case settingsGlobalCmdTapLabel
   case settingsGlobalCmdTapGranted
   case settingsGlobalCmdTapDenied

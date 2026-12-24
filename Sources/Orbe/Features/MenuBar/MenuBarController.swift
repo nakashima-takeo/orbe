@@ -124,7 +124,7 @@ final class MenuBarController: NSObject {
       driver.dismissed(at: Date())
       advance()
       windowController.window.bringToFront()
-      windowController.focusAttentionRow(transient.row)
+      if let row = transient.row { windowController.focusAttentionRow(row) }
       closeDropdown()
       return
     }

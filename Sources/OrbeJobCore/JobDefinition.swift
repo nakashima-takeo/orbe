@@ -231,6 +231,19 @@ public enum JobNotify: String, CaseIterable, Sendable {
   /// 失敗・確認待ち・完了。
   case always
   case none
+
+  public enum Event: Sendable {
+    case waitingInput, failed, succeeded
+  }
+
+  public func includes(_ event: Event) -> Bool {
+    switch (self, event) {
+    case (.always, _), (.onFailure, .waitingInput), (.onFailure, .failed),
+      (.waitingOnly, .waitingInput):
+      true
+    case (.onFailure, .succeeded), (.waitingOnly, _), (.none, _): false
+    }
+  }
 }
 
 /// ハーネスの許可要求と質問の扱い。nil は、外側の指定を引き継ぐ。

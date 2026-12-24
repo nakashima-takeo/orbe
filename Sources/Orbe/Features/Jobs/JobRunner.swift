@@ -52,6 +52,8 @@ final class JobRunner {
   var subjobTimeouts: [StepAddress: () -> Void] = [:]
   /// 実行が落ち着くのを待つもの。
   var runWaiters: [UUID: RunWaiter] = [:]
+  var onNotice: ((JobNotice) -> Void)?
+  var onWaitEnded: ((ConversationWait) -> Void)?
   /// 起動の内容を決めるスレッド。ログインシェルの PATH を待つことがあるので、同時に始まったコマンドの数だけスレッドを塞がないように、
   /// 1 本にする。
   let launchQueue = DispatchQueue(label: "dev.orbe.jobs.launch", qos: .userInitiated)
@@ -189,7 +191,8 @@ extension JobRunner {
   private func save(_ next: ActiveJobRuns, adding changes: JobStateChanges) throws {
     var next = next
     var changes = changes
-    let changed = next.takeEnded() + next.runs.filter { savedRuns[$0.id] != $0 }
+    let ended = next.takeEnded()
+    let changed = ended + next.runs.filter { savedRuns[$0.id] != $0 }
     changes.runs = Self.callersFirst(changes.runs + changed)
     changes.attempts = unsavedAttempts + changes.attempts
     if changes != JobStateChanges() { try store.save(changes, now: now()) }
@@ -199,6 +202,8 @@ extension JobRunner {
     isUnsaved = false
     cancelSaveRetry?()
     cancelSaveRetry = nil
+    let notices = takeWaitNotices() + ended.compactMap(JobNotice.init(ended:))
+    followUps += notices.map { notice in { [weak self] in self?.onNotice?(notice) } }
   }
 
   /// 呼んだ実行が、呼ばれた実行より先に来るように並べる。同じ実行が 2 つあれば、前の位置に、後の内容で置く。
