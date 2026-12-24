@@ -73,8 +73,8 @@ extension L10n {
       "A worktree's color comes from its folder name, so it is the same on every Mac."
     ),
     .homeTipRareAskAgent: (
-      "別のタブのエージェントへの指示も、エージェントに頼めます。",
-      "You can also ask an agent to instruct an agent in another tab."
+      "ターミナルで動くエージェントへの指示も、別のエージェントに頼めます。",
+      "You can also ask an agent to instruct an agent running in a terminal tab."
     ),
     .homeTipRareOdds: (
       "レア tip は 20 回に 1 回だけ出ます。今がその 1 回です。",
