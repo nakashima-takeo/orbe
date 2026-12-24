@@ -1,7 +1,7 @@
 ---
 title: chrome
 description: 常駐 StatusRow 2 段 — 上段に現在地・横断エージェント件数・設定入口、下段に全幅セグメント形タブ行。イベント駆動で更新する
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # chrome
@@ -82,7 +82,7 @@ updated: 2026-12-23
 
 ## 全 workspace 横断エージェント件数（ストリップ）
 
-全 workspace の**activatedタブ**を走査し、`agentState` を `working / waiting / done / idle` ごとに件数集計する（タブ単位。ハーネスタブの初回接続・再開接続中も `working` へ計上する。idle は数えるが `error`・nil は数えない）。未materializeタブの復元agentはlive件数へ混ぜない。この状態順で状態色グリフ＋件数を出す（グリフは CLI 非依存。タブと同じく設定で SF Symbol へ差し替え可 → [settings](../palette/settings.md)）。項目は区切り線を持たず間隔で分け、休止（idle）項目は減光する。ラベル文字は持たない。件数 0 の種別・全体 0 は出さない。
+全 workspace の**activatedタブ**を走査し、`agentState` を `working / waiting / done / idle` ごとに件数集計する（タブ単位。ハーネスタブの初回接続・再開接続中も `working` へ計上する。idle は数えるが `error`・nil は数えない）。未materializeタブの復元agentはlive件数へ混ぜない。[ジョブが動かしている会話](../agent/harness.md#ジョブの会話のタブ)のタブも数えない。この状態順で状態色グリフ＋件数を出す（グリフは CLI 非依存。タブと同じく設定で SF Symbol へ差し替え可 → [settings](../palette/settings.md)）。項目は区切り線を持たず間隔で分け、休止（idle）項目は減光する。ラベル文字は持たない。件数 0 の種別・全体 0 は出さない。
 
 上段右端に裸のグリフ列（囲みなし）で固定表示し、**クリックで Attention パレットを開く**（→ [attention](../palette/attention.md)）。⌘⌘ は画面に書けないジェスチャなので、可視の入口をここに対で持つ。同じlive集計を同じ更新契機でWorkspaceパレットにも出し、そこだけは未消費の復元チケット（休眠agent）を持つタブ数を独立したdormant（zzz）チップとして後置する（→ [workspace パレット](../palette/workspace.md)）。
 
