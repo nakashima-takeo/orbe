@@ -94,6 +94,27 @@ extension JobRunnerTests {
     XCTAssertTrue(second.hasPrefix("== a\t2\tsucceeded\t0\t"), second)
   }
 
+  func testAStoppedTriggerIsShownUntilTheJobIsEnabled() throws {
+    openRunner()
+    serveOrb()
+    try register(
+      "job", ["triggers": [Self.event()], "concurrency": ["kind": "queue"]],
+      steps: [Self.shell("a", "true", ["when": "trigger.payload == 1"])])
+    for _ in 0...100 { _ = try emit() }
+
+    let reason = "started 100 times in 10 minutes"
+    XCTAssertEqual(rows(orb(["list"]).stdout)[0][4], "stopped-trigger")
+    let shown = orb(["get", "job"]).stderr
+    XCTAssertTrue(shown.contains("trigger e: stopped; \(reason)\n"), shown)
+    let refused = rows(orb(["emit", "pushed"], status: 1).stdout)
+    XCTAssertEqual(refused, [["job", "e", "stopped", "-", reason]])
+
+    orb(["enable", "job"])
+    XCTAssertEqual(rows(orb(["list"]).stdout)[0][4], "-")
+    let resumed = orb(["get", "job"]).stderr
+    XCTAssertTrue(resumed.contains("trigger e: active\n"), resumed)
+  }
+
   /// 起動するはずのきっかけが起動しなかったときだけ、失敗で終わる。受け取るきっかけが無いことは、失敗にしない。
   func testEmitTellsWhatEachTriggerDid() throws {
     openRunner()

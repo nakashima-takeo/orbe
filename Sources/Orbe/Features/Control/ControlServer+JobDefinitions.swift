@@ -70,14 +70,29 @@ extension ControlServer {
   @MainActor
   static func listJobs(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let scope = try p.optionalWorkspaceId().map(JobScope.workspace) ?? .all
-    return ["jobs": try jobs.jobs(in: scope).map { summary(of: $0, in: jobs) }]
+    return [
+      "jobs": try jobs.jobs(in: scope).map { job in
+        let stopped = try jobs.eventStates(of: job.key).filter { $1.stop != nil }.keys.sorted()
+        return summary(of: job, in: jobs).merging(["stoppedTriggers": stopped]) { $1 }
+      }
+    ]
   }
 
   @MainActor
   static func getJob(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let key = try jobKey(p)
     let job = try jobs.jobs(in: .job(key))[0]
-    return summary(of: job, in: jobs).merging(["definition": job.document.controlValue]) { $1 }
+    let states = try jobs.eventStates(of: key)
+    let triggers = (try? job.definition.get().triggers) ?? []
+    let rows = triggers.filter { $0.kind != .schedule }.compactMap { trigger in
+      states[trigger.id].map {
+        JobRunControlJSON.eventTrigger(
+          trigger, $0,
+          startsAt: jobs.nextLaunch(of: TriggerAddress(job: key, trigger: trigger.id)))
+      }
+    }
+    return summary(of: job, in: jobs)
+      .merging(["definition": job.document.controlValue, "triggers": rows]) { $1 }
   }
 
   @MainActor

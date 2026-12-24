@@ -23,11 +23,14 @@ let jobDefinitionUsageNotes = """
   cover every workspace instead. set, dry-run and import always require
   --workspace <id>, and refuse current: it is the active workspace, not the
   calling one.
-  list marks a job whose workspace no longer exists as missing-workspace, and a
-  job whose stored definition cannot be read as unreadable.
-  get prints only the definition to stdout, and its version and state to
-  stderr. To change a job, edit that JSON and pass it to set with --version;
-  without --version, set registers a new job.
+  list marks a job whose workspace no longer exists as missing-workspace, a job
+  whose stored definition cannot be read as unreadable, and a job with a trigger
+  that was stopped after starting it too often as stopped-trigger. enable starts
+  the stopped triggers again.
+  get prints only the definition to stdout, and its version, its state and the
+  state of the triggers other than schedule to stderr. To change a job, edit
+  that JSON and pass it to set with --version; without --version, set registers
+  a new job.
   dry-run registers nothing. It prints the errors and warnings of the
   definition, the time limit of each step in seconds, and the planned start
   times in the next --days days (1 to 366, default 31), at most 1000. It exits
@@ -64,6 +67,7 @@ private func jobList(_ args: [String]) -> Never {
       let marks = [
         job["workspaceExists"]?.flag == false ? "missing-workspace" : nil,
         job["error"] == nil ? nil : "unreadable",
+        job["stoppedTriggers"]?.elements.isEmpty == false ? "stopped-trigger" : nil,
       ].compactMap(\.self)
       printRow([
         job["workspaceId"]?.text, job["jobId"]?.text, job["version"]?.integer.map(String.init),
@@ -83,7 +87,20 @@ private func jobGet(_ args: [String]) -> Never {
   respond(callJobOrExit("job_get", params)) { result in
     let job = JSONValue.object(result)
     printDefinition(job, state: stateText(job))
+    for trigger in job["triggers"]?.elements ?? [] { stderrLine(triggerText(trigger)) }
   }
+}
+
+private func triggerText(_ trigger: JSONValue) -> String {
+  var parts = [trigger["state"]?.text ?? ""]
+  if let reason = trigger["reason"]?.text { parts.append(reason) }
+  if let startsAt = trigger["startsAt"]?.text { parts.append("starts the job at \(startsAt)") }
+  if let check = trigger["lastCheck"], let at = check["at"]?.text {
+    let result = check["succeeded"]?.flag == true ? "succeeded" : "failed"
+    let reason = check["reason"]?.text.map { " (\($0))" } ?? ""
+    parts.append("last check \(result) at \(at)\(reason)")
+  }
+  return "trigger \(trigger["triggerId"]?.text ?? ""): \(parts.joined(separator: "; "))"
 }
 
 private func jobOperate(_ action: String, _ args: [String]) -> Never {

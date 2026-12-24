@@ -214,6 +214,11 @@ extension JobRunner {
     return try store.eventStates(of: job)
   }
 
+  /// 待っているできごとで起動する時刻。
+  func nextLaunch(of address: TriggerAddress) -> Date? {
+    eventTriggers[address].flatMap { $0.state.nextLaunch(by: $0.rules, now: currentTime()) }
+  }
+
   /// きっかけの表を、DB から作り直す。状態を捨てる決まりを DB の書き換えだけに持たせるため、変わった所だけを直すことはしない。
   func loadEventTriggers() throws {
     let calendars = try readableCalendars()

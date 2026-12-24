@@ -100,12 +100,14 @@ public struct JobGraph: Sendable {
 
   /// `key` の定義で、登録は妨げないが、書き誤りかもしれないもの。
   public func warnings(of key: JobKey) -> [JobDefinitionIssue] {
-    (jobs[key]?.resourceUses ?? []).flatMap { use in
+    guard let job = jobs[key] else { return [] }
+    let resources = job.resourceUses.flatMap { use in
       use.resources.subtracting(resources).sorted().map {
         JobDefinitionIssue(
           place: use.place, reason: "resource \"\($0)\" is not registered; its capacity is 1")
       }
     }
+    return resources + job.missedChanges
   }
 
   /// `key` のジョブを呼び出しているか、その完了をきっかけにしているジョブ。
@@ -292,6 +294,17 @@ extension JobDefinition {
   fileprivate var resourceUses: [(resources: Set<String>, place: String)] {
     [(resources, "resources")]
       + steps.enumerated().map { ($1.resources, "steps[\($0)].resources") }
+  }
+
+  /// 実行の間の変化で起動しない監視コマンド。
+  fileprivate var missedChanges: [JobDefinitionIssue] {
+    guard concurrency == .skip else { return [] }
+    return triggers.enumerated().filter { $1.kind == .watchCommand }.map { index, _ in
+      JobDefinitionIssue(
+        place: "triggers[\(index)]",
+        reason: "a change that happens while the job is running does not start it; to start it "
+          + "after the run, set concurrency to {\"kind\":\"queue\"}")
+    }
   }
 
   /// きっかけに指定したカレンダーの ID。
