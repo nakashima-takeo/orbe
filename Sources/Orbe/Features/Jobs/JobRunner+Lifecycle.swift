@@ -36,7 +36,8 @@ extension JobRunner {
   private func restoreRuns(
     _ attempts: [OpenStepAttempt], _ remaining: Set<ProcessGroupRecord>
   ) {
-    guard !isQuitting, phase == .preparing else { return }
+    guard !isQuitting else { return }
+    guard store.isAvailable else { return giveUp(store.unavailableReason ?? "") }
     var reasons: [StepAddress: String] = [:]
     var notes: [UUID: String] = [:]
     for attempt in attempts {
