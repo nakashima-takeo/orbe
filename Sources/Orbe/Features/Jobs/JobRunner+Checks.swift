@@ -187,8 +187,9 @@ extension JobRunner {
       clearReport(.check, of: trigger.address)
     }
     if isMet, let payload = end.payload {
+      // 動いている間に時計が戻ると、始めた時刻が今より先になり、起動がその分だけ遅れる。
       let event = TriggerEvent(
-        at: check.startedAt, payload: payload,
+        at: min(check.startedAt, time), payload: payload,
         isDuringRun: trigger.hadRun || runs.hasRun(of: trigger.address.job))
       _ = try accept(event, at: trigger.address, asOf: time, in: &runs, &changes)
     }

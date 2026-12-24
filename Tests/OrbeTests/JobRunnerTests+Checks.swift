@@ -102,6 +102,21 @@ extension JobRunnerTests {
     pumpMain(until: { lastCheck() != previous }, "間隔が過ぎても動かない")
   }
 
+  func testAChangeFoundWhileTheClockGoesBackStartsTheJobAtOnce() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    try write("1")
+    try register("job", ["triggers": [watch()]], steps: [Self.shell("a", "true")])
+    check()
+    now += 60
+    try write("2")
+    runner.tick()
+    now -= 3600
+    pumpMain(until: { runner.checks.isEmpty }, "監視コマンドが終わらない")
+
+    XCTAssertEqual(try settledRuns(of: "job").count, 1)
+  }
+
   /// 時間帯の間に動かし始めれば、終わったのが時間帯の外でも、見つけた変化を捨てない。
   func testTheCommandRunsOnlyInTheHoursAndItsLastChangeIsKept() throws {
     var now = Self.at("17:00")
