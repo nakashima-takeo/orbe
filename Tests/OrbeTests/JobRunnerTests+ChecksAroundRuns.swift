@@ -53,6 +53,8 @@ extension JobRunnerTests {
     now += 10
     check()
     XCTAssertEqual(try runs(of: "job").map(\.status), [.succeeded, .skipped])
+    XCTAssertEqual(
+      try runs(of: "job").last?.reason, "the change may have been made by the job's own run")
     now += 60
     check()
     XCTAssertEqual(try runs(of: "job").count, 2)

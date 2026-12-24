@@ -160,7 +160,12 @@ extension JobRunner {
       return try refuse(trigger, event.payload, reason, in: &runs, &changes)
     case .missed:
       let run = try run(of: trigger, event.payload)
-      runs.dismiss(run, reason: "occurred before the previous run ended")
+      // 監視コマンドの変化は、実行が終わった後に起きたものも、ジョブ自身によるものと見分けられない。
+      let reason =
+        trigger.rules.trigger.kind == .watchCommand
+        ? "the change may have been made by the job's own run"
+        : "occurred before the previous run ended"
+      runs.dismiss(run, reason: reason)
       changes.runs.append(run)
       return .skipped(run.id)
     }

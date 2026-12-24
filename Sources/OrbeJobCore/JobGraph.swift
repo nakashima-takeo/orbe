@@ -302,8 +302,9 @@ extension JobDefinition {
     return triggers.enumerated().filter { $1.kind == .watchCommand }.map { index, _ in
       JobDefinitionIssue(
         place: "triggers[\(index)]",
-        reason: "a change that happens while the job is running does not start it; to start it "
-          + "after the run, set concurrency to {\"kind\":\"queue\"}")
+        reason: "a change made during a run, or between the last check and the start of that run, "
+          + "does not start the job; to start it after the run, set concurrency to "
+          + "{\"kind\":\"queue\"}")
     }
   }
 
