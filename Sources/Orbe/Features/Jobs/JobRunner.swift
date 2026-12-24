@@ -163,9 +163,20 @@ extension JobRunner {
     return started
   }
 
+  /// 状態を変えずに、ステップを動かした記録を書いてから、`body` を行う。保存できていなかった変化もここで書けたら、止めていた続きを進める。
+  func record(_ event: StepAttemptEvent, then body: () -> Void) throws {
+    let hadUnsaved = isUnsaved
+    try save(runs, adding: JobStateChanges(attempts: [event]))
+    body()
+    if hadUnsaved { advance() }
+  }
+
   /// `next` を保存し、今の状態にする。`changes` は、`next` からは求められないもの。その `runs` には、まとめて受け付けた実行と、`next` に
   /// 入っていない、操作した後も終わったままの実行を渡す。受け付けた実行は、渡した順に番号が付き、`next` の内容で保存する。
-  func save(_ next: ActiveJobRuns, adding changes: JobStateChanges = JobStateChanges()) throws {
+  /// 保存できていなかった変化も書くが、止めていた続きは進めない。
+  private func save(
+    _ next: ActiveJobRuns, adding changes: JobStateChanges = JobStateChanges()
+  ) throws {
     var next = next
     var changes = changes
     let changed = next.takeEnded() + next.runs.filter { savedRuns[$0.id] != $0 }

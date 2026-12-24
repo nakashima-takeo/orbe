@@ -157,12 +157,7 @@ extension JobRunner {
     _ group: ProcessGroupRecord
   ) {
     guard phase == .ready else { return process.stop() }
-    let hadUnsaved = isUnsaved
-    do {
-      try save(runs, adding: JobStateChanges(attempts: [.launched(address, group)]))
-      process.resume()
-      if hadUnsaved { advance() }
-    } catch {
+    do { try record(.launched(address, group), then: process.resume) } catch {
       running.refusal = "could not record the process: \(error)"
       process.stop()
     }
@@ -200,14 +195,15 @@ extension JobRunner {
   private func retry(
     _ address: StepAddress, _ running: RunningCommand, after end: StepAttemptEnd
   ) {
-    let hadUnsaved = isUnsaved
-    do { try save(runs, adding: JobStateChanges(attempts: [.began(address)])) } catch {
+    do {
+      try record(.began(address)) {
+        running.state = .preparing
+        launch(address, running)
+      }
+    } catch {
       guard phase == .ready else { return }
-      return wait(Self.saveRetryInterval, toRetry: address, running, after: end)
+      wait(Self.saveRetryInterval, toRetry: address, running, after: end)
     }
-    running.state = .preparing
-    launch(address, running)
-    if hadUnsaved { advance() }
   }
 
   func stop(_ address: StepAddress) {
