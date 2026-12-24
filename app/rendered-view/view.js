@@ -148,7 +148,7 @@ const OrbeView = (() => {
   // 中身を入れ、位置と検索の強調を合わせる。`opened` は、文書を開いたときの本文の HTML（今の本文と同じなら true、開いたものとして
   // 数える前と、行き先を読み取った後は null）。その本文に書かれた外部の画像の行き先を、取得してよい行き先に足し、Swift に知らせる。
   async function show({
-    number, version, html, opened, allowed, label, lines, colors, place, heading, text, maximum,
+    number, version, html, opened, allowed, action, lines, colors, place, heading, text, maximum,
   }) {
     const isFresh = begin(number, version);
     shown.lines = lines;
@@ -160,7 +160,7 @@ const OrbeView = (() => {
       destinations.forEach((destination) => permitted.add(destination));
       send("opened", { destinations });
     }
-    OrbeRemote.apply([...shown.blocks, ...next], permitted, label);
+    OrbeRemote.apply([...shown.blocks, ...next], permitted, action);
     replace(next);
     paint(colors);
     if (heading === null || !goTo(heading)) OrbePosition.place(place, isFresh);
@@ -195,9 +195,9 @@ const OrbeView = (() => {
   }
 
   // 取得してよい行き先が増えた。枠を画像に戻し、枠の行き先のプレビューを消す。
-  function allow({ number, allowed, label }) {
+  function allow({ number, allowed, action }) {
     if (number !== shown.number) return;
-    OrbeRemote.apply(shown.blocks, new Set(allowed), label);
+    OrbeRemote.apply(shown.blocks, new Set(allowed), action);
     textDidChange();
     isHovering = false;
     send("hover", { destination: null });

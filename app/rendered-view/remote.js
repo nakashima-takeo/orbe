@@ -34,31 +34,30 @@ const OrbeRemote = (() => {
     return true;
   }
 
-  // 画像 `image` の代わりに置く枠。`label` の `%@` はサーバーの名前。文言は CSS で出し、検索とコピーに入れない。
-  function frame(image, label) {
+  // 画像 `image` の代わりに置く枠。`action` の `%@` はサーバーの名前。文言は CSS で出し、検索とコピーに入れない。
+  function frame(image, action) {
     const { alt, dataset } = image.localName === "img" ? image : image.querySelector("img");
     const hosts = new Set(destinations(image).map((url) => new URL(url).host));
-    const action = label.replace("%@", () => [...hosts].join(", "));
     const made = OrbeRebuild.alternative(alt, dataset.label);
     made.classList.add("held");
-    made.dataset.action = action;
+    made.dataset.action = action.replace("%@", () => [...hosts].join(", "));
     made.setAttribute("role", "button");
-    made.setAttribute("aria-label", `${made.textContent} ${action}`);
+    made.setAttribute("aria-label", `${made.textContent} ${made.dataset.action}`);
     held.set(made, image);
     return made;
   }
 
   // 画像か枠 `element` を、取得してよい行き先 `allowed` に合わせて替えたもの（替えなければ同じもの）。
-  function settled(element, allowed, label) {
+  function settled(element, allowed, action) {
     const image = held.get(element) ?? element;
-    if (!load(image, allowed)) return image === element ? frame(image, label) : element;
+    if (!load(image, allowed)) return image === element ? frame(image, action) : element;
     if (image !== element) OrbeView.renew(image);
     return image;
   }
 
   // ブロックの列 `blocks` の画像と枠を、取得してよい行き先 `allowed` に合わせる。`picture` の中の画像は、`picture` ごと 1 枚と
   // 数える。
-  function apply(blocks, allowed, label) {
+  function apply(blocks, allowed, action) {
     const settle = (node) => {
       if (node.nodeType !== Node.ELEMENT_NODE) return node;
       const found = [node, ...node.querySelectorAll("img, .held")]
@@ -66,7 +65,7 @@ const OrbeRemote = (() => {
         .map((element) => element.closest("picture") ?? element);
       let root = node;
       for (const element of new Set(found)) {
-        const next = settled(element, allowed, label);
+        const next = settled(element, allowed, action);
         if (next === element) continue;
         element.replaceWith(next);
         if (element === node) root = next;

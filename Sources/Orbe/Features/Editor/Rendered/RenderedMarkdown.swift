@@ -123,7 +123,7 @@ final class RenderedMarkdown: RenderedDocument {
   private var permission: [String: Any] {
     [
       "allowed": Array(remoteImages.allowed),
-      "label": L10n.string(.editorRenderedLoadRemoteImage, language()),
+      "action": L10n.string(.editorRenderedLoadRemoteImage, language()),
     ]
   }
 
