@@ -47,7 +47,10 @@ extension JobRunnerTests {
     let permissions = try XCTUnwrap(attributes[.posixPermissions] as? Int)
     XCTAssertNotEqual(permissions & Int(S_ISUID), 0, "前提: `ps` は setuid のプログラム")
 
-    let run = try runSteps([["id": "a", "kind": "command", "command": "/bin/ps"]])
+    // 引数が無いと、端末を持つプロセスの無い環境で、終了コード 1 になる。
+    let run = try runSteps([
+      ["id": "a", "kind": "command", "command": "/bin/ps", "args": ["-p", "1"]]
+    ])
 
     XCTAssertEqual(run.statuses, ["a": .succeeded])
   }
