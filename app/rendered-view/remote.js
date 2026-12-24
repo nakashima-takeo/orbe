@@ -10,6 +10,8 @@ const OrbeRemote = (() => {
   const requested = new Map();
   // 枠に替えた、書かれた画像。
   const held = new WeakMap();
+  // 要求した画像の `img` のうち、読めなかったもの。
+  const broken = new WeakSet();
 
   // 画像 `image`（`img` か、それを含む `picture`）の、行き先を持つ要素。`img` が最後に並ぶ。
   const parts = (image) => (image.localName === "img" ? [image] : [...image.children]);
@@ -47,7 +49,10 @@ const OrbeRemote = (() => {
       part[media ? "srcset" : "src"] = destination;
       return part;
     });
-    if (made.length === 1) return document.adoptNode(made[0]);
+    const image = made.at(-1);
+    image.addEventListener("error", () => broken.add(image));
+    image.addEventListener("load", () => broken.delete(image));
+    if (made.length === 1) return document.adoptNode(image);
     const picture = workshop.createElement("picture");
     picture.append(...made);
     return document.adoptNode(picture);
@@ -113,8 +118,9 @@ const OrbeRemote = (() => {
       const image = spares.get(signature(written))?.pop();
       if (!image) continue;
       rewrite(image, written);
-      const { complete, naturalWidth } = parts(image).at(-1);
-      const isBroken = complete && naturalWidth === 0;
+      // 外観が替わって読み直している間は、前の外観の結果が残っているので、`complete` も見る。
+      const last = parts(image).at(-1);
+      const isBroken = last.complete && broken.has(last);
       OrbeView.exchange(frame, isBroken ? OrbeView.alternative(image) : image);
     }
   }
