@@ -82,6 +82,29 @@ final class HarnessPromptComposerTests: OrbeTestCase {
     XCTAssertFalse(unavail.sharedInstructions.isConfigAvailable)
   }
 
+  /// 役割を持つ親には、役割なしの親の内容を変えずに、役割の指示だけを末尾に足す。
+  func testRootWithRoleAppendsOnlyTheRoleInstructions() throws {
+    let fx = try makeFullFixture()
+    defer { fx.store.close() }
+    let snap = fx.store.snapshot()
+    let loaded = loadRuntime(
+      tabCwd: fx.repo.path, workspaceRootPath: fx.repo.path,
+      workspaceId: Self.wsId, userRoot: fx.userRoot, config: snap)
+    func compose(role: HarnessRoleDefinition?) -> HarnessSystemPromptPreview {
+      HarnessPromptComposer.composeForRuntime(
+        kind: .claude, session: .root(role: role), workspaceId: Self.wsId, preloaded: loaded,
+        config: snap)
+    }
+    let role = HarnessRoleDefinition(
+      identity: .init(name: "worker", source: .user), instructions: "r1")
+
+    let sections = compose(role: role).sections
+
+    XCTAssertEqual(Array(sections.dropLast()), compose(role: nil).sections)
+    XCTAssertEqual(sections.last?.kind, .roleBody(role.identity))
+    XCTAssertEqual(sections.last?.body, "r1")
+  }
+
   /// `CLAUDE.md -> AGENTS.md` の両方信頼時は重複排除せず両見出しを出力し、片方信頼なら信頼側のみ出力する。
   func testSymlinkedSharedFilesAreNotDeduplicatedAndRequireIndividualTrust() throws {
     let base = TestScratch.caseDir.appendingPathComponent("sym-dup", isDirectory: true)
