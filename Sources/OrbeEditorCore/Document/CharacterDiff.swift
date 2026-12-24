@@ -82,6 +82,12 @@ struct CharacterDiff {
     }
   }
 
+  /// 字を足しただけ・消しただけか——片方の行の字（空白を除く）が、もう片方の行にすべて残る（残る字が無ければ偽）。
+  var isAdditionOrRemoval: Bool {
+    let shorter = min(old.visibleLength, new.visibleLength)
+    return shorter > 0 && commonLength == shorter
+  }
+
   /// 変わった字の範囲。
   func characterChanges() -> [CharacterChange] {
     var changes = joined()

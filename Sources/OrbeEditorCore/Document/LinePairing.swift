@@ -21,18 +21,9 @@ enum LinePairing {
       let oldTokens = oldLines.map { LineTokens($0, &table) }
       let newTokens = newLines.map { LineTokens($0, &table) }
       for match in matches(oldTokens, newTokens, &difference, &similarity) {
-        let (before, after) = (oldTokens[match.old], newTokens[match.new])
         let pair = LinePair(
           old: hunk.oldLines.lowerBound + match.old, new: hunk.newLines.lowerBound + match.new)
-        if match.isSameExceptSpaces {
-          result.append(pair, spaceChanges(before, after))
-          continue
-        }
-        guard let changes = CharacterDiff(before, after, &difference),
-          LineSimilarity.isSimilar(
-            common: changes.commonLength, total: before.visibleLength + after.visibleLength)
-        else { continue }
-        result.append(pair, changes.characterChanges())
+        result.append(pair, match.changes)
       }
     }
     return result
@@ -50,28 +41,56 @@ enum LinePairing {
     return units <= maximumUnits
   }
 
-  /// 対の候補（区間の中の行の添字）。
+  /// 行の対（区間の中の行の添字）と、その変わった字の範囲。
   private struct Match {
     let old: Int
     let new: Int
-    let isSameExceptSpaces: Bool
+    let changes: [CharacterChange]
   }
 
-  /// 空白を除けば同じ行を先に対にし、その間ごとに、似ている行を対にする。
+  /// 空白を除けば同じ行、似ている行、字を足しただけ・消しただけの行の順に対にする。後の段階は、前の段階で決まった対の間に
+  /// 残った行を対にする。
   private static func matches(
     _ old: [LineTokens], _ new: [LineTokens], _ difference: inout SequenceDiff,
     _ similarity: inout LineSimilarity
   ) -> [Match] {
+    let same = sameExceptSpaces(old, new, &difference)
+    let similar = filling(same, old, new) { oldRest, newRest in
+      similarity.similarLines(oldRest, newRest).compactMap { row in
+        let (before, after) = (old[row.old], new[row.new])
+        guard let changes = CharacterDiff(before, after, &difference),
+          LineSimilarity.isSimilar(
+            common: changes.commonLength, total: before.visibleLength + after.visibleLength)
+        else { return nil }
+        return Match(old: row.old, new: row.new, changes: changes.characterChanges())
+      }
+    }
+    // 残った行が両側とも 1 行だけなら、上下の行の対応から、似ていなくても同じ行の書き換えとみなせる。
+    return filling(similar, old, new) { oldRest, newRest in
+      guard oldRest.count == 1, newRest.count == 1 else { return [] }
+      let (row, newRow) = (oldRest.startIndex, newRest.startIndex)
+      let (before, after) = (old[row], new[newRow])
+      // 語の差分は手間が掛かるので、足しただけ・消しただけになりえない行では取らない。
+      guard before.isContained(in: after) || after.isContained(in: before),
+        let changes = CharacterDiff(before, after, &difference), changes.isAdditionOrRemoval
+      else { return [] }
+      return [Match(old: row, new: newRow, changes: changes.characterChanges())]
+    }
+  }
+
+  /// 対 `matches` に、その間と区間の両端のそれぞれで残った行から `rest` が返す対を加えた、昇順の列。
+  private static func filling(
+    _ matches: [Match], _ old: [LineTokens], _ new: [LineTokens],
+    with rest: (ArraySlice<LineTokens>, ArraySlice<LineTokens>) -> [Match]
+  ) -> [Match] {
     var result: [Match] = []
     var next = (old: 0, new: 0)
-    let end = Match(old: old.count, new: new.count, isSameExceptSpaces: false)
-    for anchor in sameExceptSpaces(old, new, &difference) + [end] {
-      result += similarity.similarLines(old[next.old..<anchor.old], new[next.new..<anchor.new])
-        .map { Match(old: $0.old, new: $0.new, isSameExceptSpaces: false) }
-      if anchor.old < end.old { result.append(anchor) }
-      next = (anchor.old + 1, anchor.new + 1)
+    for match in matches {
+      result += rest(old[next.old..<match.old], new[next.new..<match.new])
+      result.append(match)
+      next = (match.old + 1, match.new + 1)
     }
-    return result
+    return result + rest(old[next.old...], new[next.new...])
   }
 
   /// 空白を除けば同じ行の組（空白だけの行は除く）。差分の編集の数が上限を越える区間では、組を作らない。
@@ -95,8 +114,8 @@ enum LinePairing {
       oldLines.compactMap { oldNumbers[$0] }[...], newLines.compactMap { newNumbers[$0] }[...])
     return (runs ?? []).flatMap { run in
       (0..<run.count).map {
-        Match(
-          old: oldLines[run.old + $0], new: newLines[run.new + $0], isSameExceptSpaces: true)
+        let (row, newRow) = (oldLines[run.old + $0], newLines[run.new + $0])
+        return Match(old: row, new: newRow, changes: spaceChanges(old[row], new[newRow]))
       }
     }
   }

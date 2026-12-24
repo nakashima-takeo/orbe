@@ -75,6 +75,18 @@ struct LineTokens {
     tokens.reduce(0) { kinds[$1] == .space ? $0 : $0 + length($1..<($1 + 1)) }
   }
 
+  /// 空白を除いた字が、並びを保って、行 `other` にすべてあるか。
+  func isContained(in other: LineTokens) -> Bool {
+    let units = { (tokens: LineTokens) in
+      tokens.ids.indices.lazy.filter { tokens.kinds[$0] != .space }
+        .flatMap { tokens.units(of: $0) }
+    }
+    var rest = units(self).makeIterator()
+    var next = rest.next()
+    for unit in units(other) where unit == next { next = rest.next() }
+    return next == nil
+  }
+
   /// 字を足しただけの 2 語の、両側に残る字——語の頭から `prefix` 字と、終わりから `suffix` 字。
   struct Kept {
     let prefix: Int
