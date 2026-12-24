@@ -111,13 +111,13 @@ extension JobRunner {
   /// 実行を、それより古い予定が中断する。
   func prepareForOperation(at time: Date) throws {
     try requireReady()
-    if isUnsaved {
-      try save(runs)
-      advance()
-    } else if let deadline = runs.nextWaitDeadline, deadline <= time {
-      advance()
-    }
+    if isUnsaved || runs.nextWaitDeadline.map({ $0 <= time }) == true { try advanceOrThrow() }
     if nextEvaluation <= time { try evaluate(through: time) }
+  }
+
+  /// 状態を変えずに 1 周進める。保存できなければ、何も変えずに誤りを投げる。
+  func advanceOrThrow() throws {
+    follow(try startAndSave(runs, adding: JobStateChanges()))
   }
 
   /// 起きたことを 1 周進める。保存できなくても状態には反映し、新しいステップを始めずに、時間をおいて保存し直す。
@@ -174,9 +174,7 @@ extension JobRunner {
   /// `next` を保存し、今の状態にする。`changes` は、`next` からは求められないもの。その `runs` には、まとめて受け付けた実行と、`next` に
   /// 入っていない、操作した後も終わったままの実行を渡す。受け付けた実行は、渡した順に番号が付き、`next` の内容で保存する。
   /// 保存できていなかった変化も書くが、止めていた続きは進めない。
-  private func save(
-    _ next: ActiveJobRuns, adding changes: JobStateChanges = JobStateChanges()
-  ) throws {
+  private func save(_ next: ActiveJobRuns, adding changes: JobStateChanges) throws {
     var next = next
     var changes = changes
     let changed = next.takeEnded() + next.runs.filter { savedRuns[$0.id] != $0 }

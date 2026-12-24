@@ -20,6 +20,22 @@ extension JobRunnerTests {
     XCTAssertEqual(try String(contentsOfFile: path("log"), encoding: .utf8), "ran\n")
   }
 
+  /// 保存できないために拒否したことが、理由から分かる。待つ時間の上限を過ぎた実行が残っていることを理由にすると、直し方が分からない。
+  func testAnOperationThatCannotEndAnOverdueRunIsRefusedForTheSavingError() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    let gate = try CommandGate()
+    try register("blocker", ["resources": ["db"]], steps: [Self.shell("a", gate.wait)])
+    try register(
+      "job", ["resources": ["db"], "waitTimeoutSeconds": 1800], steps: [Self.shell("a", "true")])
+    _ = try start("blocker")
+    _ = try start("job")
+    try blockSaving()
+    now = Self.at("09:00")
+
+    XCTAssertThrowsError(try start("job")) { XCTAssertTrue("\($0)".contains("full"), "\($0)") }
+  }
+
   /// 中断は、空き容量を使い切っているジョブを止められるように、保存できなくても効く。終わったコマンドの結果は、保存できるまで保ち、
   /// それまで次へ進まない。
   func testWhileSavingFailsCancellingWorksAndResultsAreKept() throws {
@@ -88,6 +104,27 @@ extension JobRunnerTests {
     XCTAssertThrowsError(try runner.delete(JobKey(workspace: Self.workspace, id: "job")))
 
     XCTAssertEqual(try stored(id).status, .cancelled)
+  }
+
+  /// 中断を保存できないまま消すと、消したジョブの待っていた実行が、次の起動で動く。
+  func testAJobIsNotDeletedWhenCancellingItsRunsCannotBeSaved() throws {
+    openRunner()
+    try register(
+      "job", steps: [Self.shell("a", "true"), Self.shell("b", "true", ["dependsOn": ["a"]])])
+    let id = try start("job")
+    try runner.hold(StepAddress(run: id, step: "b"))
+    pumpMain(until: { (try? stored(id).status) == .held }, "前提: 保留で待っている")
+    let key = JobKey(workspace: Self.workspace, id: "job")
+    // ジョブの削除も `runs` を書き換えるので、中断の保存だけを拒否する。
+    try execute(
+      "CREATE TRIGGER full BEFORE UPDATE OF status ON runs BEGIN SELECT RAISE(ABORT, 'full'); END")
+
+    XCTAssertThrowsError(try runner.delete(key))
+
+    XCTAssertNotNil(try runner.store.job(key))
+    try execute("DROP TRIGGER full")
+    XCTAssertTrue(try runner.delete(key))
+    XCTAssertNil(try runner.store.run(id))
   }
 
   /// 記録できないまま動かすと、次の起動で DB が退避され、残ったプロセスを見つけられない。

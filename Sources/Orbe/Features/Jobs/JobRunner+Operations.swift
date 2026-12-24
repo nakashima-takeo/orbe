@@ -82,12 +82,13 @@ extension JobRunner {
   }
 
   /// 単独で起動した実行を中断し、ジョブを履歴ごと消す。ほかのジョブから呼ばれた実行は、呼んだ実行の一部なので続ける。先に消すと、
-  /// 中断を保存する前に強制終了したときに、消したジョブの待っていた実行が、次の起動で動く。
+  /// 中断を保存する前に強制終了したときに、消したジョブの待っていた実行が、次の起動で動く。中断を保存できなければ、消さない。
   func delete(_ job: JobKey) throws -> Bool {
     try requireReady()
     advance { runs in
       runs.cancel(reason: "the job was deleted") { $0.caller == nil && $0.job == job }
     }
+    if isUnsaved { try advanceOrThrow() }
     return try store.deleteJob(job, now: now())
   }
 }
