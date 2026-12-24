@@ -121,9 +121,10 @@ updated: 2026-12-24
 - `orb job force-succeed <run> --step <id> [--json]` … ステップを強制正常にする。
 - `orb job rerun <run> [--step <id>]... [--json]` … 途中からやり直す。`--step` を省くと、失敗（`allowFailure` のステップの失敗を除く）か中断で終わったすべてのステップから。
 - `orb job cancel <run> [--json]` … 実行の中断を求める。止まるまでは待たない。
+- `orb job cancel-waiting <job> [--workspace <id|current>] [--json]` … ジョブの、[まだ始まっていない実行をまとめて中断する](../platform/jobs.md#待っている実行のまとめ取り消し)。
 - `orb job runs [<job>] [--workspace <id|current>] [--before <cursor>] [--limit <n>] [--json]` … 実行の一覧。1 行 1 実行（`runId workspaceId jobId 状態 きっかけ 受け付け 開始 終了 待ちの理由 理由` のタブ区切り）。待ちの理由は、前の実行の終わりなら `previousRun`、リソースの空きならリソースの名前で、ステップが待っていれば先頭に `<ステップ>:` が付く。続きを読む `--before` の値と、まだ始まっていない実行の数は、stderr で知らせる。
 - `orb job show <run> [--json]` … 実行の詳細。`名前: 値` の行の後に、ステップの表（`stepId 状態 付けた操作 終了コード 呼んだ実行 理由` のタブ区切り）が続く。
-- `orb job wait <run> [--timeout-ms <ms>] [--json]` … 実行が、終わるか、確認待ちになるまで待ち、`状態 理由` を出力する。既定 timeout は 1 時間。終了コードは、成功=0、確認待ち=3、失敗・中断・見送り=4、時間切れ=124。`orb job wait … && 次の処理` が、成功したときだけ進むようにするため。3 を分けるのは、答えれば続きが進むため。
+- `orb job wait <run> [--timeout-ms <ms>] [--json]` … 実行が、終わるか、確認待ちになるまで待ち、`状態 理由` を出力する。既定 timeout は 1 時間。実行が成功したときだけ、終了コードが 0 になる（[終了コード](#終了コードエラー)）。
 - `orb job log <run> [--step <id> [--attempt <n>]] [--tail-bytes <n>] [--json]` … ステップを動かした記録を、古い順に出力する。記録ごとに、`==` で始まる見出し（ステップ・番号・結果・終了コード・開始・終了・理由）の後に、`-- stdout` と `-- stderr` に分けて、出力をそのまま書く。先頭を省いた出力には `(tail)` を付ける。
 
 ### 待機
@@ -151,8 +152,8 @@ control.sock の解決順は `ORBE_STATE_DIR`（非空の明示指定・最優�
 
 ## 終了コード・エラー
 
-- 成功=0、usage エラー（未知 key・引数不足・非数値 id・対象欠如等でクライアントが弾く）=2、RPC/接続エラー=1、`session restore` で 1 つでも `unknown` があった=1（打ち間違いを黙らせない）、`agent prompt` がエージェントの入力待ち（`waiting`）で止まった=3、同じくセッション終了（`clear`）で止まった=4、`job dry-run` で定義に誤りがあった=1（`dry-run … && set …` が進むのを止める）、`wait` / `agent prompt` / `agent spawn` / `agent resume` の時間切れ=124。
-- 時間切れに専用コードを与えるのは、待っていたイベントが来ていないのに `orb wait … && 次の処理` が進むのを止めるため——この CLI は成功していないのに 0 を返さない。124 は `timeout(1)` の慣習で、Orbe の文書を読まなくても意味が通る。時間切れは `--json` なら結果を stdout に出すが、それ以外では stdout に何も書かない（`text=$(orb wait …)` が偽のイベントを掴まないため）。`agent prompt` の 3 / 4 も同じ理由で非 0——答えは返っていないので `&& 次の処理` を進めない。3 と 4 を分けるのは対処が違うため（3 は答えを送る、4 は起こし直す）。
+- 成功=0、usage エラー（未知 key・引数不足・非数値 id・対象欠如等でクライアントが弾く）=2、RPC/接続エラー=1、`session restore` で 1 つでも `unknown` があった=1（打ち間違いを黙らせない）、`agent prompt` がエージェントの入力待ち（`waiting`）で止まった=3、同じくセッション終了（`clear`）で止まった=4、`job wait` で実行が確認待ちになった=3、失敗・中断・見送りで終わった=4、`job dry-run` で定義に誤りがあった=1（`dry-run … && set …` が進むのを止める）、`wait` / `agent prompt` / `agent spawn` / `agent resume` / `job wait` の時間切れ=124。
+- 時間切れに専用コードを与えるのは、待っていたイベントが来ていないのに `orb wait … && 次の処理` が進むのを止めるため——この CLI は成功していないのに 0 を返さない。124 は `timeout(1)` の慣習で、Orbe の文書を読まなくても意味が通る。時間切れは `--json` なら結果を stdout に出すが、それ以外では stdout に何も書かない（`text=$(orb wait …)` が偽のイベントを掴まないため）。`agent prompt` の 3 / 4 も同じ理由で非 0——答えは返っていないので `&& 次の処理` を進めない。3 と 4 を分けるのは対処が違うため（3 は答えを送る、4 は起こし直す）。`job wait` の 3 / 4 も、3 は答えれば続きが進み、4 はやり直しが要る。
 - Orbe 未起動や Orbe 外（socket 不達）は、クラッシュせず構造化メッセージ＋非 0 終了（`--json` 時は `{"error":{code,message}}`）。
 - control の error は code/message をそのまま出す（値域外・不正 enum・未知/消せない workspace・未知 tab 等は control 側が弾く）。未知 key・型不一致はクライアントが `config_list` を SSOT に事前に弾く。
 
