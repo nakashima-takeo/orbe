@@ -81,8 +81,11 @@ extension JobRunner {
     if nextEvaluation <= time { try evaluate(through: time) }
     if areEventTriggersOutdated { try loadEventTriggers() }
     try launchDueEvents(at: time)
-    cancelLaunchRetry?()
+    guard let cancel = cancelLaunchRetry else { return }
+    cancel()
     cancelLaunchRetry = nil
+    // やり直しを待つ間は、タイマーに起動の時刻を入れていない。この後の操作が拒否されると、タイマーを張り直す機会が無い。
+    armTimer()
   }
 
   /// 次に起動するか、監視コマンドを動かす時刻。
