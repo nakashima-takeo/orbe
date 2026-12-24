@@ -7,7 +7,7 @@ import XCTest
 /// 段の数が変わった後の行の位置がずれる。
 final class LineWrapsTests: XCTestCase {
   static func wrapped(_ segments: Int) -> WrappedLine {
-    let starts = (1..<segments).map { Int32($0 * 10) }
+    let starts = (1..<segments).map { ShownOffset($0 * 10) }
     return WrappedLine(starts: starts, indent: 0, ends: starts.map { $0 + 1 })
   }
 

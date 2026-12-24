@@ -61,22 +61,25 @@ public struct TextSurfaceStyle {
     }
   }
 
-  /// 本文に重なる装備（空白の丸点・URL の下線）の見え方。
+  /// 本文に重なる装備（空白の丸点・URL の下線・取り消し線）の見え方。
   public struct Decorations {
     public var whitespaceColor: NSColor
     public var whitespaceDiameter: CGFloat
     public var linkUnderlineThickness: CGFloat
     /// ベースラインから下線の上端まで。
     public var linkUnderlineOffset: CGFloat
+    /// 字の範囲の取り消し線の太さ（色は `CharacterStyle`）。
+    public var strikethroughThickness: CGFloat
 
     public init(
       whitespaceColor: NSColor, whitespaceDiameter: CGFloat, linkUnderlineThickness: CGFloat,
-      linkUnderlineOffset: CGFloat
+      linkUnderlineOffset: CGFloat, strikethroughThickness: CGFloat
     ) {
       self.whitespaceColor = whitespaceColor
       self.whitespaceDiameter = whitespaceDiameter
       self.linkUnderlineThickness = linkUnderlineThickness
       self.linkUnderlineOffset = linkUnderlineOffset
+      self.strikethroughThickness = strikethroughThickness
     }
   }
 

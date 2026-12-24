@@ -151,7 +151,7 @@ final class GitRepoPartialTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["diff", "--", "f.txt"]).stdoutText.contains("+FIVE"))
 
     // 2 つ目のハンクだけを破棄: 実行権限 0755・一時ファイル非残留・1 つ目の未ステージ残りを保つ。
-    let hunksAfter = LineDiff.hunks(old: indexText("f.txt"), new: edited, limit: .edits(10_000))
+    let hunksAfter = LineDiff.hunks(old: indexText("f.txt"), new: edited, limit: LineDiff.diff)
     XCTAssertEqual(hunksAfter.count, 3)
     XCTAssertNil(
       runDiscard(
@@ -169,7 +169,7 @@ final class GitRepoPartialTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["checkout", "--", "f.txt"]).isSuccess)
     XCTAssertEqual(
       try String(contentsOf: repo.url("f.txt"), encoding: .utf8), "1\n3\nTWO\n4\n5\n6\n")
-    let stagedHunks = LineDiff.hunks(old: base, new: indexText("f.txt"), limit: .edits(10_000))
+    let stagedHunks = LineDiff.hunks(old: base, new: indexText("f.txt"), limit: LineDiff.diff)
     let allStaged = LinePatch.Selection(
       oldLines: Set(stagedHunks.flatMap(\.oldLines)),
       newLines: Set(stagedHunks.flatMap(\.newLines)))
@@ -281,7 +281,7 @@ final class GitRepoPartialTests: OrbeTestCase {
     XCTAssertEqual(indexText("moved.txt"), worktreeEdited)
 
     // 1 つ目のハンクだけを部分解除すると 2 つ目のハンクが index に残る。
-    let hunks = LineDiff.hunks(old: body, new: worktreeEdited, limit: .edits(10_000))
+    let hunks = LineDiff.hunks(old: body, new: worktreeEdited, limit: LineDiff.diff)
     XCTAssertEqual(hunks.count, 2)
     XCTAssertNil(
       runUnstage(

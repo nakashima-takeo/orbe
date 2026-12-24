@@ -1,6 +1,27 @@
 import Foundation
 import OrbeEditorCore
 
+extension RowLayout {
+  /// 塊 1 つ——境（文書の行 `line` の前）・中身・高さ（pt。絵の差し込みと空きの高さ。差し込んだ行の列の高さは、並びが
+  /// 行の高さの合計から出すので渡さない）。
+  struct Block {
+    var line: Int
+    var content: Content
+    var height: Double = 0
+  }
+
+  /// 折り返しの状態——何に対して計算したか（折り返しの幅とタブの刻み（pt）と本文の写しの版）と、文書の行ごとの折り返しと、
+  /// 差し込んだ行ごとの折り返し（塊をまたいで上から数えた番号で引く。何も指さない差し込んだ行は 1 段）。何に対して計算
+  /// したかは、この値だけが持つ。本文と差し込んだ行の片方だけが折り返す並びは無い。
+  struct Wrapping: Sendable {
+    let width: Double
+    let tabWidth: Double
+    var version: Int
+    var lines: LineWraps
+    var inserted: LineWraps
+  }
+}
+
 /// 行 ↔ y——文書の行と塊の上端と高さ（→ `RowLayout`）。どの式も畳んだ行を高さ 0 とし、帯を数えて答える。
 extension RowLayout {
   /// 境が `line` 以下の塊の数（文書の行 `line` より上にある塊の数）。

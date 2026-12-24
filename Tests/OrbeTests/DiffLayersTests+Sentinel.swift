@@ -29,7 +29,7 @@ extension DiffLayersTests {
     for sample in cases { verifySentinelCase(sample) }
 
     // 100 行新規ファイルで末尾改行削除しても先頭 99 行は .staged のまま、最終行 99 + センチネル 100 だけが .overlap。
-    let limit = LineDiff.Limit.edits(10_000)
+    let limit = LineDiff.diff
     let bigIndex = (0..<100).map { "line\($0)\n" }.joined()
     let bigIndexRope = TextRope(bigIndex)
     let bigValid = DiffStage.ValidLines(old: nil, new: bigIndexRope)
@@ -77,7 +77,7 @@ extension DiffLayersTests {
   }
 
   private func verifyMultiLineAMCase(_ sample: MultiLineAMCase) throws {
-    let limit = LineDiff.Limit.edits(10_000)
+    let limit = LineDiff.diff
     let indexRope = TextRope(sample.index)
     let workRope = TextRope(sample.work)
     let stagedValid = DiffStage.ValidLines(old: nil, new: indexRope)
@@ -119,7 +119,7 @@ extension DiffLayersTests {
   }
 
   private func verifySentinelCase(_ sample: SentinelCase) {
-    let limit = LineDiff.Limit.edits(10_000)
+    let limit = LineDiff.diff
     let indexRope = TextRope(sample.index)
     let workRope = sample.work.map(TextRope.init)
     let stagedValid = DiffStage.ValidLines(old: nil, new: indexRope)

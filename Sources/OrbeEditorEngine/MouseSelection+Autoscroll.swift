@@ -130,7 +130,7 @@ extension MouseSelection {
     guard let hit, let text else { return true }
     guard hit.row >= text.lineCount - 1 else { return false }
     let column = hit.offset - text.lineStart(hit.row)
-    return rows.segment(containing: column, line: hit.row, upstream: hit.upstream)
+    return rows.segment(ofColumn: column, line: hit.row, upstream: hit.upstream)
       == rows.segments(ofLine: hit.row) - 1
   }
 
@@ -144,8 +144,8 @@ extension MouseSelection {
       result.offset = NSMaxRange(content)
     } else {
       let segment = rows.segment(
-        containing: hit.offset - content.location, line: hit.row, upstream: hit.upstream)
-      result.offset = content.location + (rows.wrap(ofLine: hit.row)?.start(of: segment) ?? 0)
+        ofColumn: hit.offset - content.location, line: hit.row, upstream: hit.upstream)
+      result.offset = content.location + rows.columns(ofSegment: segment, line: hit.row).head
     }
     result.upstream = false
     return result

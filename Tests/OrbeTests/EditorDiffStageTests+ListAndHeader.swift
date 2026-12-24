@@ -42,11 +42,11 @@ extension EditorDiffStageTests {
     let countAfterFirst = deriveCount
 
     // ハンク数が 1/2 のまま行長が変わって RowPlan が変化しても、進捗比不変のため見出し再導出しない
-    let firstPlan = list.prepared[key]?.appliedPlan
+    let firstPlan = list.prepared[key]?.applied?.plan
     source.update(
       head: "0\n1\n2\n3\n4\n5\n6\n7\n", index: "0\nS\n2\n3\n4\n5\n6\n7\n",
       work: "0\nS\n2\n3\n4\n5\nU2\nU3\n7\n")
-    pumpMain(until: { list.prepared[key]?.appliedPlan != firstPlan })
+    pumpMain(until: { list.prepared[key]?.applied?.plan != firstPlan })
     XCTAssertEqual(list.prepared[key]?.stageProgress, DiffStageProgress(staged: 1, total: 2))
     XCTAssertEqual(deriveCount, countAfterFirst, "進捗比が不変なら見出しを更新しない")
 
@@ -210,7 +210,7 @@ extension EditorDiffStageTests {
     let firstFile = try XCTUnwrap(prList.files.first)
     XCTAssertNil(scene.pane.stageState(for: firstFile, diff: nil), "PR 見出しの stageState は常に nil")
     try scene.pane.openDiff(firstFile)
-    pumpMain(until: { scene.pane.diff?.appliedPlan != nil }, "PR 個別 diff 準備")
+    pumpMain(until: { scene.pane.diff?.applied?.plan != nil }, "PR 個別 diff 準備")
     let prDiff = try XCTUnwrap(scene.pane.diff)
     let prSingleList = try XCTUnwrap(scene.pane.diffList)
     XCTAssertFalse(prSingleList.usesActionGutter)
@@ -228,7 +228,7 @@ extension EditorDiffStageTests {
     let pane = tab.group.view.editor
     let diff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
     tab.group.editor.selectScreen(.changes)
-    pumpMain(until: { diff.content == .ready && diff.appliedPlan != nil })
+    pumpMain(until: { diff.content == .ready && diff.applied?.plan != nil })
     diff.surface(
       try XCTUnwrap(diff.newSurface),
       didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))

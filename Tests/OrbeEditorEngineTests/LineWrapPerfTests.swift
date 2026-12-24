@@ -345,7 +345,7 @@ final class LineWrapPerfTests: EngineTestCase {
   }
 
   /// `body` を `count` 回走らせた CPU 時間（ms）の中央値。
-  private static func median(_ count: Int, _ body: () -> Void) -> Double {
+  static func median(_ count: Int, _ body: () -> Void) -> Double {
     var samples: [Double] = []
     for _ in 0..<count {
       let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)

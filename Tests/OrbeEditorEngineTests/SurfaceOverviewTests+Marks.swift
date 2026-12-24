@@ -275,7 +275,7 @@ final class SurfaceOverviewMarksTests: EngineTestCase {
     let rows = opened.surface.rows
     let segments = rows.segments(ofLine: 0)
     let match = (line as NSString).range(of: "w500")
-    let segment = rows.segment(containing: match.location, line: 0)
+    let segment = rows.segment(ofColumn: match.location, line: 0)
     XCTAssertGreaterThan(segment, segments / 2, "前提: 後ろの段")
     opened.surface.setHighlights([match], for: .findMatch)
     let shot = try pixelShot(opened)

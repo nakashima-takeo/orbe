@@ -69,9 +69,9 @@ final class PrCommentPlacement {
   ) {
     computing = ends
     isMoving = true
-    let (origin, limit) = (origin, EditorDiff.hunkLimit)
+    let origin = origin
     Task.detached(priority: .userInitiated) { [weak self] in
-      let target = Self.target(of: origin.range, from: origin.basis, to: shown, limit: limit)
+      let target = Self.target(of: origin.range, from: origin.basis, to: shown)
       await MainActor.run { [weak self] in
         guard let self else { return }
         computing = nil
@@ -102,8 +102,7 @@ final class PrCommentPlacement {
   /// 返す。掛からなければ、両端を、その側のずれの分だけずらした範囲。使う側の本文が無ければ、終わりの行の側の先頭の行で、行は
   /// 無くなったとする。
   nonisolated static func target(
-    of range: DiffLineRange, from: EditorDiff.SideTexts, to: EditorDiff.SideTexts,
-    limit: LineDiff.Limit
+    of range: DiffLineRange, from: EditorDiff.SideTexts, to: EditorDiff.SideTexts
   ) -> (range: DiffLineRange, isGone: Bool) {
     let end = range.end
     let one = { (line: Int) in
@@ -112,11 +111,12 @@ final class PrCommentPlacement {
     let text = { (texts: EditorDiff.SideTexts, version: DiffRows.Version) in
       version == .old ? texts.old : texts.new
     }
-    var covered = DiffRows.coveredLines(of: range, [])
+    var covered = DiffRows.coveredLines(of: range, LineCorrespondence())
     if range.first.version != end.version {
       guard let old = from.old, let new = from.new else { return (one(0), true) }
       covered = DiffRows.coveredLines(
-        of: range, DiffRows.hunks(old: TextRope(old), new: TextRope(new), limit: limit))
+        of: range,
+        LineCorrespondence(DiffRows.comparison(old: TextRope(old), new: TextRope(new))))
     }
     var shifts: [DiffRows.Version: Int] = [:]
     var endHunks: [LineHunk] = []
@@ -127,7 +127,7 @@ final class PrCommentPlacement {
       guard let before = text(from, version), let after = text(to, version) else {
         return (one(0), true)
       }
-      let hunks = DiffRows.hunks(old: TextRope(before), new: TextRope(after), limit: limit)
+      let hunks = DiffRows.hunks(old: TextRope(before), new: TextRope(after), limit: LineDiff.diff)
       if version == end.version { endHunks = hunks }
       if let shift = shift(of: lines, hunks) { shifts[version] = shift } else { isGone = true }
     }

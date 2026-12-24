@@ -165,7 +165,7 @@ extension MetalTextSurface {
   private func position(ofCharacter offset: Int, in text: TextRope) -> RowPosition {
     let point = text.point(at: offset)
     return RowPosition(
-      line: point.row, offset: rows.segment(containing: point.column, line: point.row))
+      line: point.row, offset: rows.segment(ofColumn: point.column, line: point.row))
   }
 }
 

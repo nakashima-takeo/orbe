@@ -105,6 +105,87 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
+  /// 並列の変わった字の範囲（fixture は `EditorDiffFixtures.charactersScene`）。作業ツリーの書き換え・「すべての変更」の
+  /// 重なりの上段と下段・折り返しをまたぐ長い行を、dark / light で撮る。
+  func testEditorDiffCharacters() throws {
+    let stage = try DiffStage(
+      queries: queriesRoot, scene: EditorDiffFixtures.charactersScene(queriesRoot:in:))
+    defer { stage.close() }
+    let dark = { stage.window.appearance = NSAppearance(named: .darkAqua) }
+    let light = { stage.window.appearance = NSAppearance(named: .aqua) }
+    try stage.shoot(
+      "editor_diff_characters", to: previewDir("flows"),
+      steps: [
+        (
+          "working",
+          {
+            try stage.open("Sources/HookBuffer.swift", .workingTree)
+            stage.select(.side)
+          }
+        ),
+        ("working_light", light),
+        (
+          "overlap",
+          {
+            dark()
+            try stage.open("Sources/HookPolicy.swift", .allChanges)
+          }
+        ),
+        ("overlap_light", light),
+        (
+          "long_lines",
+          {
+            dark()
+            try stage.open("docs/design.md", .workingTree)
+          }
+        ),
+        ("long_lines_light", light),
+      ])
+  }
+
+  /// インラインで 1 行にまとめた書き換え（fixture は `EditorDiffFixtures.charactersScene`）。作業ツリーの書き換え・「すべての
+  /// 変更」の重なりの上段と下段・折り返しをまたぐ長い行を dark / light で撮り、まとまった行の番号を押した姿、変えていない行の
+  /// 末尾に打って 1 行のまま変更の行になった姿、元の行と似なくなるまで書き換えて 2 行に分かれた姿を撮る。
+  func testEditorDiffSingleLine() throws {
+    let stage = try DiffStage(
+      queries: queriesRoot, scene: EditorDiffFixtures.charactersScene(queriesRoot:in:))
+    defer { stage.close() }
+    let dark = { stage.window.appearance = NSAppearance(named: .darkAqua) }
+    let light = { stage.window.appearance = NSAppearance(named: .aqua) }
+    try stage.shoot(
+      "editor_diff_single_line", to: previewDir("flows"),
+      steps: [
+        ("working", { try stage.open("Sources/HookBuffer.swift", .workingTree) }),
+        ("working_light", light),
+        (
+          "overlap",
+          {
+            dark()
+            try stage.open("Sources/HookPolicy.swift", .allChanges)
+          }
+        ),
+        ("overlap_light", light),
+        (
+          "long_lines",
+          {
+            dark()
+            try stage.open("docs/design.md", .workingTree)
+          }
+        ),
+        ("long_lines_light", light),
+        (
+          "selected",
+          {
+            dark()
+            try stage.open("Sources/HookBuffer.swift", .workingTree)
+            try stage.selectLine(1)
+          }
+        ),
+        ("typed", { try stage.type(" // 1", atEndOf: "final class HookBuffer {") }),
+        ("split", { try stage.replace("final class HookBuffer { // 1", with: "enum Ring {") }),
+      ])
+  }
+
   private var queriesRoot: URL { Bundle(for: Self.self).bundleURL.deletingLastPathComponent() }
 }
 
@@ -115,9 +196,13 @@ private final class DiffStage {
   let window: NSWindow
   private var pane: EditorPaneView { scene.pane }
 
-  init(queries: URL) throws {
+  init(
+    queries: URL,
+    scene make: @MainActor (URL, URL) throws -> EditorDiffFixtures.Scene =
+      EditorDiffFixtures.scene(queriesRoot:in:)
+  ) throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
-    scene = try EditorDiffFixtures.scene(queriesRoot: queries, in: TestScratch.caseDir)
+    scene = try make(queries, TestScratch.caseDir)
     window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1100, height: 520), styleMask: [.borderless],
       backing: .buffered, defer: false)
@@ -169,6 +254,7 @@ private final class DiffStage {
     pumpMain(until: { pane.diff?.content != .loading }, "diff の中身が届く")
     guard let diff = pane.diff else { return }
     diff.old?.waitUntilCaughtUp()
+    diff.middle?.waitUntilCaughtUp()
     diff.newRevision?.waitUntilCaughtUp()
     diff.document?.waitUntilCaughtUp()
     RunLoop.main.run(until: Date().addingTimeInterval(0.3))
@@ -178,6 +264,30 @@ private final class DiffStage {
   func pressFirstFold() throws {
     let diff = try XCTUnwrap(pane.diff)
     diff.surface(try XCTUnwrap(diff.shownSurfaces.first), didPressFold: 0)
+    settle()
+  }
+
+  /// 見せている diff の、新しい側の行 `line` の番号を押す。
+  func selectLine(_ line: Int) throws {
+    let diff = try XCTUnwrap(pane.diff)
+    diff.surface(
+      try XCTUnwrap(diff.newSurface),
+      didSelectNumbers: .toggle(.document(line), group: DiffStageBucket.unstaged.rawValue))
+    settle()
+  }
+
+  /// 見せている diff の本文で、字の並び `text` の後ろに `typed` を打つ。
+  func type(_ typed: String, atEndOf text: String) throws {
+    try replace(text, with: text + typed)
+  }
+
+  /// 見せている diff の本文の字の並び `text` を選び、`typed` を打つ。
+  func replace(_ text: String, with typed: String) throws {
+    let document = try XCTUnwrap(pane.diff?.document)
+    let range = (String(decoding: document.text.contiguousUnits(), as: UTF16.self) as NSString)
+      .range(of: text)
+    document.surface.selectedRange = range
+    document.surface.placeView.perform(Selector(("insertText:")), with: typed)
     settle()
   }
 
