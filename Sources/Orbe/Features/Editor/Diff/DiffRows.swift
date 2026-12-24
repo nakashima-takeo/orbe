@@ -8,8 +8,8 @@ import OrbeEditorCore
 /// 本文は空の行 1 つで、版が無いのとは違う）。区間の列は `LineDiff` の出力の形（昇順・重ならない・両側とも本文の中・
 /// 区間の外の行は両側で 1 対 1）を前提にする。
 ///
-/// 並列の並びと位置は変更区間から、インラインの位置は余りの区間から出す——インラインでは対の行が 1 行になり、位置の数え方が
-/// 区間の外の行と同じになる（→ `LineCorrespondence.hunks(side:)`）。
+/// 並びは変更区間の中のまとまり（→ `LineCorrespondence.Block`）から、位置は余りの区間から出す——対の行は、インラインでは 1 行になり、
+/// 並列では左右の同じ段に並ぶので、どちらでも位置の数え方が区間の外の行と同じになる。
 enum DiffRows {
   /// 片側の大きさ（面の行の数。版が無ければ 0）。
   struct Side: Equatable {
@@ -44,17 +44,17 @@ enum DiffRows {
   /// インライン——新しい側の面に、対の行は新しい側の行 1 行（型「変更」と旧番号）として置く。余りの区間は、削除行を
   /// 「古い側の行を指す差し込み」として余りの区間の新しい側の始まりの境に置き、追加の行を型「追加」で置く。文脈の区間には旧番号の
   /// 始まりを渡す（差し込みの出どころは呼び手が添える）。区間の中の行の順は `LineCorrespondence.Blocks`。畳み（`folds`）は新しい側の
-  /// 行を畳む。注記（`notes`）があれば、絵の差し込みを行の下に置き、コメントできる行には印の組（まとまりの番号。同じまとまりの
-  /// 削除行と新しい側の行は同じ組）を、地を替える範囲の行（並びの順で範囲の始まりから終わりまでの間の行の全部）には上書きを
-  /// 付ける——新しい側の行の絵はその行の後（次の区間の削除行より上）、古い側の行の絵は、削除行ならその削除行の直後（削除行の
-  /// 塊を割る）、文脈の行なら対応する新しい側の行の後。
+  /// 行を畳む。注記（`notes`）があれば、絵の差し込みを行の下に置き、コメントできる行には印の組（コメントできる行のまとまりの番号。
+  /// 同じまとまりの削除行と新しい側の行は同じ組）を、地を替える範囲の行（並びの順で範囲の始まりから終わりまでの間の行の全部）には
+  /// 上書きを付ける。絵を置く所は、新しい側の行の絵ならその行の後（次の区間の削除行より上）。古い側の行の絵は、削除行なら
+  /// その削除行の直後（削除行の塊を割る）、文脈の行なら対応する新しい側の行の後。
   static func inline(
     _ lines: LineCorrespondence, new: Side, notes: Notes = Notes(), folds: [DiffFolds.Fold] = []
   ) -> SurfaceRows {
     let covered = notes.overrides.map { inlineLines(of: $0.range, lines) }
     let removedOverrides = resolve(notes.overrides, covered, side: .old)
     var spans = Spans(limit: new.lines)
-    var runs: [Int: [InsertedLine]] = [:]
+    var removed = InsertionWriter()
     var oldNext = 0
     var newNext = 0
     for blocks in lines.changes {
@@ -65,14 +65,14 @@ enum DiffRows {
         case .pairs(let old, let new):
           spans.add(new.lowerBound, style: DiffStyle.modified, otherNumber: old.lowerBound + 1)
         case .remainder(let rest):
-          if !rest.oldLines.isEmpty {
-            runs[rest.newLines.lowerBound] = rest.oldLines.map { line in
+          removed.appendLines(
+            at: rest.newLines.lowerBound,
+            rest.oldLines.map { line in
               InsertedLine(
                 line: line, style: DiffStyle.removed,
                 markGroup: notes.commentable.index(of: line, .old),
                 override: override(of: line, in: removedOverrides))
-            }
-          }
+            })
           if !rest.newLines.isEmpty { spans.add(rest.newLines.lowerBound, style: DiffStyle.added) }
         }
       }
@@ -86,7 +86,7 @@ enum DiffRows {
       switch zone.version {
       case .new: slot = zone.line < new.lines ? Slot(boundary: zone.line + 1, depth: 0) : nil
       case .old:
-        switch row(ofOld: zone.line, lines.hunks(side: false)) {
+        switch row(ofOld: zone.line, lines.remainders) {
         case .changed(let hunk, let k):
           slot = Slot(boundary: hunk.newLines.lowerBound, depth: k + 1)
         case .context(let line):
@@ -96,45 +96,28 @@ enum DiffRows {
       if let slot { slots.add(.zone(zone.zone), at: slot) }
     }
     return SurfaceRows(
-      insertions: slots.insertions(runs: runs),
+      insertions: slots.insertions(into: removed.finish()),
       spans: refine(
         spans.items, lines: new.lines, commentable: notes.commentable.ranges(.new),
         overrides: resolve(notes.overrides, covered, side: .new)),
       folds: folds.map(\.new))
   }
 
-  /// 並列の左（古い側）と右（新しい側）——文脈は両側とも型なし。区間は両側の同じ行から始め、左は型「削除」、右は型「追加」で、
-  /// 削除と追加の数の差だけ短い側の区間の後ろに詰め物（何も指さない差し込み・型「詰め物」）を置く。注記（`notes`）があれば、
-  /// 古い側の行の絵は左、新しい側の行の絵は右の、その行の後に置き、反対側の同じ段の後（詰め物の塊の途中を含む）に相手と同じ
-  /// 高さの空きを置く。地を替える範囲は、範囲が覆う行（→ `coveredLines`）の古い側を左、新しい側を右の行に付ける。畳み
-  /// （`folds`）は左の古い側の行と右の新しい側の行を同じ数ずつ、同じ順に畳む——左右で同じ順番の項目を隠し、同じ添字の
-  /// 畳みに同じ高さの帯が出るので、左右の行は揃ったまま。
+  /// 並列の左（古い側）と右（新しい側）——操作できる行の無い 2 層の並列（→ `stagedSide`）に、注記（`notes`）を混ぜたもの。古い側の
+  /// 行の絵は左の、新しい側の行の絵は右の、その行の後に置き、反対側の同じ段の後（詰め物の塊の途中を含む）に相手と同じ高さの空きを
+  /// 置く。地を替える範囲は、範囲が覆う行（→ `coveredLines`）の古い側を左、新しい側を右の行に付ける。
   static func side(
     _ lines: LineCorrespondence, old: Side, new: Side, notes: Notes = Notes(),
     folds: [DiffFolds.Fold] = []
   ) -> (left: SurfaceRows, right: SurfaceRows) {
-    var left = (spans: Spans(limit: old.lines), runs: [Int: [InsertedLine]]())
-    var right = (spans: Spans(limit: new.lines), runs: [Int: [InsertedLine]]())
-    let pads = { (count: Int) in
-      Array(repeating: InsertedLine(style: DiffStyle.pad), count: count)
-    }
-    for hunk in lines.hunks {
-      let block = (old: hunk.oldLines, new: hunk.newLines)
-      if !block.old.isEmpty { left.spans.add(block.old.lowerBound, style: DiffStyle.removed) }
-      if !block.new.isEmpty { right.spans.add(block.new.lowerBound, style: DiffStyle.added) }
-      let difference = block.new.count - block.old.count
-      if difference > 0 {
-        left.runs[block.old.upperBound] = pads(difference)
-      } else if difference < 0 {
-        right.runs[block.new.upperBound] = pads(-difference)
-      }
-      left.spans.add(block.old.upperBound)
-      right.spans.add(block.new.upperBound)
-    }
+    let built = stagedSide(lines, old: old, new: new, folds: folds, stage: .unavailable)
+    var (left, right) = (built.left, built.right)
     let covered = notes.overrides.map { coveredLines(of: $0.range, lines) }
     var slots = (left: Slots(), right: Slots())
     for zone in notes.zones {
-      guard let (own, other) = sideSlots(zone, lines.hunks, old: old, new: new) else { continue }
+      guard let (own, other) = sideSlots(zone, lines.remainders, old: old, new: new) else {
+        continue
+      }
       switch zone.version {
       case .old:
         slots.left.add(.zone(zone.zone), at: own)
@@ -144,20 +127,15 @@ enum DiffRows {
         slots.left.add(.gap(zone.zone), at: other)
       }
     }
-    return (
-      SurfaceRows(
-        insertions: slots.left.insertions(runs: left.runs),
-        spans: refine(
-          left.spans.items, lines: old.lines, commentable: notes.commentable.ranges(.old),
-          overrides: resolve(notes.overrides, covered, side: .old)),
-        folds: folds.map(\.old)),
-      SurfaceRows(
-        insertions: slots.right.insertions(runs: right.runs),
-        spans: refine(
-          right.spans.items, lines: new.lines, commentable: notes.commentable.ranges(.new),
-          overrides: resolve(notes.overrides, covered, side: .new)),
-        folds: folds.map(\.new))
-    )
+    left.insertions = slots.left.insertions(into: left.insertions)
+    left.spans = refine(
+      left.spans, lines: old.lines, commentable: notes.commentable.ranges(.old),
+      overrides: resolve(notes.overrides, covered, side: .old))
+    right.insertions = slots.right.insertions(into: right.insertions)
+    right.spans = refine(
+      right.spans, lines: new.lines, commentable: notes.commentable.ranges(.new),
+      overrides: resolve(notes.overrides, covered, side: .new))
+    return (left, right)
   }
 
   /// インラインで、新しい側の面に見えている古い側の行の範囲の列。`top` は見えている先頭（差し込んだ行だけを数えた座標
@@ -195,10 +173,11 @@ enum DiffRows {
   /// なら並列の右、そうでなければインライン）で古い側の錨に直す。項目の中の段は錨に運ぶ（差し込みの頭で止めたときは段 0）。
   static func anchor(at top: LineRow, _ lines: LineCorrespondence, side: Bool) -> Anchor {
     var shift = 0
-    for hunk in lines.hunks(side: side) {
+    for hunk in lines.remainders {
       let (old, new) = (hunk.oldLines, hunk.newLines)
       if side {
-        // 区間の段 r は、左の古い行 old.lowerBound + r と右の新しい行 new.lowerBound + r に揃う。右の詰め物は区間の後ろ。
+        // 余りの区間の段 r は、左の古い行 old.lowerBound + r と右の新しい行 new.lowerBound + r に揃う。右の詰め物は余りの区間の
+        // 後ろ。
         if top.line == new.upperBound, top.offset < 0, old.count > new.count {
           let pad = old.count - new.count + top.offset
           return Anchor(
@@ -235,7 +214,7 @@ enum DiffRows {
   static func lineRow(of anchor: Anchor, _ lines: LineCorrespondence, side: Bool) -> LineRow {
     let segment = anchor.segment
     var shift = 0
-    for hunk in lines.hunks(side: side) {
+    for hunk in lines.remainders {
       let (old, new) = (hunk.oldLines, hunk.newLines)
       if anchor.line < old.lowerBound { break }
       if anchor.line < old.upperBound {
@@ -277,9 +256,4 @@ enum DiffRows {
       }
     }
   }
-}
-
-extension LineCorrespondence {
-  /// 並びの中の位置を数える区間——並列は変更区間、インラインは余りの区間。
-  func hunks(side: Bool) -> [LineHunk] { side ? hunks : remainders }
 }

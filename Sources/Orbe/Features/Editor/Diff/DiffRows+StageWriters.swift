@@ -20,6 +20,10 @@ extension DiffRows {
           pad: DiffStyle.pad)
     }
 
+    static let overlapStaged = RowStyles(
+      added: DiffStyle.stepStagedAdded, removed: DiffStyle.stepStagedRemoved,
+      modified: DiffStyle.stepStagedModified, pad: DiffStyle.stepStagedPad)
+
     static let overlapUnstaged = RowStyles(
       added: DiffStyle.stepUnstagedAdded, removed: DiffStyle.stepUnstagedRemoved,
       modified: DiffStyle.stepUnstagedModified, pad: DiffStyle.stepUnstagedPad)
@@ -76,20 +80,10 @@ extension DiffRows {
     var hasValidLines: Bool { !validOld.isEmpty || !validNew.isEmpty }
   }
 
-  /// インライン 1 行の選択上書き・ガター属性。
-  struct StageInlineRow {
+  /// 1 行の選択上書き・ガター属性。
+  struct StageRow {
     let override: Int?
     let gutter: GutterAttrs
-  }
-
-  /// 並列 1 段の左右上書き・選択グループ・中央ガター属性。
-  struct StageSideRow {
-    let leftOverride: Int?
-    let leftSelectGroup: Int?
-    let rightOverride: Int?
-    let rightSelectGroup: Int?
-    let gutterFill: Int?
-    let gutterButtons: GutterButtons?
   }
 
   /// 文書行の区間ビルダー。直前区間と属性が一致しボタン無しの行は区間を増やさずに引き継ぐ。
@@ -145,15 +139,6 @@ extension DiffRows {
       if pendingBoundary != boundary { flush() }
       pendingBoundary = boundary
       pendingLines.append(line)
-    }
-
-    mutating func appendPads(at boundary: Int, count: Int, style: Int, gutterFill: Int? = nil) {
-      guard count > 0 else { return }
-      if pendingBoundary != boundary { flush() }
-      pendingBoundary = boundary
-      pendingLines.append(
-        contentsOf: repeatElement(
-          InsertedLine(style: style, gutterFill: gutterFill), count: count))
     }
 
     mutating func appendBand(at boundary: Int, _ band: Int) {

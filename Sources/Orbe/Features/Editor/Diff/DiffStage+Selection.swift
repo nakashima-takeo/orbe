@@ -78,20 +78,19 @@ extension DiffStage {
     }
   }
 
-  /// 同一区分の選択可能な全変更行を表示順に並べた列を返す。インラインの順は `LineCorrespondence.Blocks`。
-  /// 並列の範囲選択・ドラッグ選択では押した面だけを対象にするため `sideFilter` で片側へ絞る。
+  /// 同一区分の選択可能な全変更行の列を返す。インラインは表示順（→ `LineCorrespondence.Blocks`）で、並列は、範囲選択とドラッグ選択が
+  /// 押した面だけを対象にするので、その面の側の行だけを昇順に並べる。
   static func selectableRows(
-    for bucket: DiffStageBucket, in layout: Layout, sideFilter: DiffLineSide? = nil
+    for bucket: DiffStageBucket, in layout: Layout
   ) -> [DiffLineSelection.SelectableRow] {
     let lines = layout.lines(for: bucket)
     let valid = layout.valid(for: bucket)
-    var rows: [DiffLineSelection.SelectableRow?] = []
-    for blocks in lines.changes {
-      if layout.isSide {
-        appendSideRows(of: blocks.hunk, sideFilter: sideFilter, to: &rows)
-        continue
-      }
-      for block in blocks {
+    var rows: [DiffLineSelection.SelectableRow] = []
+    switch layout.sideFilter {
+    case .old: rows = lines.hunks.flatMap(\.oldLines).map { .old($0) }
+    case .new: rows = lines.hunks.flatMap(\.newLines).map { .new($0) }
+    case nil:
+      for block in lines.changes.joined() {
         switch block {
         case .pairs(let old, let new):
           rows += zip(old, new).map { .pair(old: $0, new: $1) }
@@ -101,18 +100,7 @@ extension DiffStage {
         }
       }
     }
-    return rows.compactMap { $0?.valid(in: valid) }
-  }
-
-  private static func appendSideRows(
-    of hunk: LineHunk, sideFilter: DiffLineSide?,
-    to rows: inout [DiffLineSelection.SelectableRow?]
-  ) {
-    let (old, new) = (hunk.oldLines, hunk.newLines)
-    for k in 0..<max(old.count, new.count) {
-      if sideFilter != .new, k < old.count { rows.append(.old(old.lowerBound + k)) }
-      if sideFilter != .old, k < new.count { rows.append(.new(new.lowerBound + k)) }
-    }
+    return rows.compactMap { $0.valid(in: valid) }
   }
 
   /// 行番号選択イベントを現在の選択状態へ適用した次の選択状態を返す。
@@ -144,7 +132,7 @@ extension DiffStage {
         let end = mapRow(to, group: group, in: layout),
         start.bucket == end.bucket
       else { return current }
-      let ordered = selectableRows(for: start.bucket, in: layout, sideFilter: layout.sideFilter)
+      let ordered = selectableRows(for: start.bucket, in: layout)
       guard let i = ordered.firstIndex(of: start.target),
         let j = ordered.firstIndex(of: end.target)
       else { return current }
@@ -162,7 +150,7 @@ extension DiffStage {
   ) -> DiffLineSelection? {
     let lines = layout.lines(for: bucket)
     var next = baseSelection(current, key: key, bucket: bucket)
-    let ordered = selectableRows(for: bucket, in: layout, sideFilter: layout.sideFilter)
+    let ordered = selectableRows(for: bucket, in: layout)
     // 並列の列は片側の行だけなので、インラインで選んだ対の起点は、押した面の側の行で探す。
     if let anchor = next.anchor?.part(layout.sideFilter), let i = ordered.firstIndex(of: anchor),
       let j = ordered.firstIndex(of: target)

@@ -131,6 +131,8 @@ enum DiffStage {
     let newLimit: Int?
 
     static let unrestricted = ValidLines(oldLimit: nil, newLimit: nil)
+    /// 操作できる行が無い。
+    static let unavailable = ValidLines(oldLimit: 0, newLimit: 0)
 
     init(oldLimit: Int? = nil, newLimit: Int? = nil) {
       self.oldLimit = oldLimit
@@ -202,6 +204,10 @@ enum DiffStage {
   struct Context: Equatable {
     let mode: Mode
     let selection: DiffLineSelection?
+
+    /// 操作できる行が無い 2 層。
+    static let unavailable = Context(
+      mode: .twoWay(bucket: .unstaged, valid: .unavailable), selection: nil)
   }
 
   /// 座標写像と行選択計算の入力（並び計画・ステージ構成・表示形態）。

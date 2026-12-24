@@ -15,8 +15,8 @@ extension DiffRowsTests {
       pairs: [LinePair(old: 2, new: 1), LinePair(old: 3, new: 2), LinePair(old: 4, new: 4)])
   }
 
-  /// 対の行は新しい側の行 1 行で、旧番号を持つ。連続する対は 1 つの区間になり、余りの削除行は、余りの区間の新しい側の始まりの
-  /// 境に置く。並列の並びは対に依らない。
+  /// 対の行は新しい側の行 1 行で、旧番号を持つ。連続する対は 1 つの型の区間になり、余りの削除行は、余りの区間の新しい側の始まりの
+  /// 境に置く。並列では、対の行が左右の同じ段に並び、余りの区間の、行の少ない側の後ろに詰め物が入る。
   func testPairedLinesTakeOneRowBetweenTheRemainders() {
     let new = DiffRows.Side(TextRope("0\n1\n2\n3\n4\n5\n6"))
     let rows = DiffRows.inline(sample, new: new)
@@ -34,10 +34,15 @@ extension DiffRowsTests {
       ])
     let old = DiffRows.Side(TextRope("0\n1\n2\n3\n4\n5"))
     let side = DiffRows.side(sample, old: old, new: new)
-    let unpaired = DiffRows.side(sample.hunks, old: old, new: new)
-    XCTAssertEqual(side.left.insertions, unpaired.left.insertions)
-    XCTAssertEqual(side.left.spans, unpaired.left.spans)
-    XCTAssertEqual(side.right.spans, unpaired.right.spans)
+    let pad = RowInsertion.Content.lines([InsertedLine(style: DiffStyle.pad)])
+    XCTAssertEqual(
+      side.left.insertions,
+      [RowInsertion(line: 4, content: pad), RowInsertion(line: 5, content: pad)])
+    XCTAssertEqual(
+      side.left.spans, [LineSpan(line: 1, style: DiffStyle.removed), LineSpan(line: 5)])
+    XCTAssertEqual(side.right.insertions, [RowInsertion(line: 1, content: pad)])
+    XCTAssertEqual(
+      side.right.spans, [LineSpan(line: 1, style: DiffStyle.added), LineSpan(line: 6)])
   }
 
   /// 古い側の対の行のスレッドは、まとまった行の下に出る。側をまたぐ範囲は、まとまった行を両側の行として覆い、並列でも同じ

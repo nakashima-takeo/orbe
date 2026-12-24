@@ -6,9 +6,9 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// diff の並びの純関数——インライン（削除行は古い側の行を指す差し込み・追加は型・文脈は旧番号）と並列（区間の削除と追加を
-/// 同じ行から並べ、短い側に詰め物）。壊れると、削除行が別の行に出る・旧番号がずれる・並列の両側が揃わず見比べられない・新しいファイル
-/// や消したファイルに存在しない空の行が出る。
+/// diff の並びの純関数——インライン（削除行は古い側の行を指す差し込み・追加は型・文脈は旧番号）と並列（対の行と、対の間に残った
+/// 行を左右の同じ段に並べ、行の少ない側に詰め物）。壊れると、削除行が別の行に出る・旧番号がずれる・並列の両側が揃わず
+/// 見比べられない・新しいファイルや消したファイルに存在しない空の行が出る。
 @MainActor
 final class DiffRowsTests: OrbeTestCase {
   private func hunks(_ old: String, _ new: String) -> [LineHunk] {
@@ -93,8 +93,8 @@ final class DiffRowsTests: OrbeTestCase {
       rows.spans, [LineSpan(line: 0, otherNumber: 1), LineSpan(line: 2, style: DiffStyle.added)])
   }
 
-  /// 並列は変わった区間の削除と追加を上から同じ行（同じ y）に並べ、行の数の差の分だけ短い側の区間の後に詰め物が入り、
-  /// 続く同じ行も左右で同じ y に来る（VS Code の並列と同じ整列）。
+  /// 並列は、対の無い区間の削除と追加を上から順に同じ行（同じ y）に並べ、行の数の差の分だけ短い側の区間の後に詰め物が入り、
+  /// 続く文脈の行も左右で同じ y に来る。
   func testSideBySideBlocksLineUpRowByRow() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let (old, new) = sample

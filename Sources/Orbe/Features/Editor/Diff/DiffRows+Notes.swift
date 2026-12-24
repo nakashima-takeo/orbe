@@ -125,8 +125,9 @@ extension DiffRows {
     return .context(line + hunk[keyPath: other].upperBound - lines.upperBound)
   }
 
-  /// 並列で、行 `zone.line` の絵を置く所（その側）と、相手と同じ高さの空きを置く所（反対側）。区間の `k` 段目は左の古い側の
-  /// `k` 番目の行と右の新しい側の `k` 番目の行に揃い、短い側の段は区間の後ろの詰め物になる。行が面の外なら nil。
+  /// 並列で、行 `zone.line` の絵を置く所（その側）と、相手と同じ高さの空きを置く所（反対側）。余りの区間 `hunks` の `k` 段目は
+  /// 左の古い側の `k` 番目の行と右の新しい側の `k` 番目の行に揃い、短い側で行の無い段は余りの区間の後ろの詰め物になる。対の行は区間の
+  /// 外の行と同じで、相手の行に揃う。行が面の外なら nil。
   static func sideSlots(_ zone: Zone, _ hunks: [LineHunk], old: Side, new: Side) -> (
     own: Slot, other: Slot
   )? {
@@ -151,7 +152,7 @@ extension DiffRows {
     }
   }
 
-  /// 区間の `k` 段目の後の、片側 `lines` の所——その側に `k` 番目の行があればその行の後、無ければ区間の後ろの詰め物の
+  /// 余りの区間の `k` 段目の後の、片側 `lines` の所——その側に `k` 番目の行があればその行の後、無ければ余りの区間の後ろの詰め物の
   /// `k − 行数 + 1` 行目の後。
   private static func slot(afterRow k: Int, of lines: Range<Int>) -> Slot {
     k < lines.count
@@ -167,16 +168,24 @@ extension DiffRows {
       items[slot.boundary, default: []].append((slot.depth, content))
     }
 
-    /// 境ごとの差し込んだ行の塊 `runs` に、積んだ差し込みを割り込ませた列。同じ所の差し込みは積んだ順。
-    func insertions(runs: [Int: [InsertedLine]]) -> [RowInsertion] {
+    /// 差し込んだ行の塊の列 `rows`（境の昇順で、境ごとに 1 つ）に、積んだ差し込みを割り込ませた列。同じ所の差し込みは積んだ順。
+    func insertions(into rows: [RowInsertion]) -> [RowInsertion] {
       var result: [RowInsertion] = []
-      for boundary in Set(runs.keys).union(items.keys).sorted() {
-        let run = runs[boundary] ?? []
+      var rest = rows[...]
+      for (boundary, placed) in items.sorted(by: { $0.key < $1.key }) {
+        let above = rest.prefix { $0.line < boundary }
+        result += above
+        rest = rest.dropFirst(above.count)
+        var run: [InsertedLine] = []
+        if let next = rest.first, next.line == boundary, case .lines(let lines) = next.content {
+          run = lines
+          rest = rest.dropFirst()
+        }
         var cursor = 0
-        let placed = (items[boundary] ?? []).enumerated().sorted {
+        let ordered = placed.enumerated().sorted {
           ($0.element.depth, $0.offset) < ($1.element.depth, $1.offset)
         }
-        for (_, item) in placed {
+        for (_, item) in ordered {
           let depth = min(item.depth, run.count)
           if depth > cursor {
             result.append(RowInsertion(line: boundary, content: .lines(Array(run[cursor..<depth]))))
@@ -188,7 +197,7 @@ extension DiffRows {
           result.append(RowInsertion(line: boundary, content: .lines(Array(run[cursor...]))))
         }
       }
-      return result
+      return result + rest
     }
   }
 
@@ -223,7 +232,7 @@ extension DiffRows {
   static func inlineLines(of range: DiffLineRange, _ lines: LineCorrespondence) -> (
     old: Range<Int>, new: Range<Int>
   ) {
-    let hunks = lines.hunks(side: false)
+    let hunks = lines.remainders
     let ends = [order(of: range.first, hunks), order(of: range.end, hunks)].sorted()
     let (from, to) = (ends[0], ends[1])
     let new = from.line..<max(from.line, to.kind == 1 ? to.line + 1 : to.line)

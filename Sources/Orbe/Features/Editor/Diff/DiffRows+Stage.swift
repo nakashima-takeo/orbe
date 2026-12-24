@@ -47,21 +47,23 @@ extension DiffRows {
       actions: builder.actions)
   }
 
-  /// 2 層並列（Changes 用——操作ガター情報を左面へ転写し、左右へ選択属性を付与する）。
+  /// 2 層並列の左（古い側）と右（新しい側）——操作ガター情報は左面へ転写し、左右へ選択属性を付与する。文脈は両側とも型なし。変更区間の
+  /// 中は、まとまり（→ `LineCorrespondence.Block`）ごとに両側の行を同じ段から並べ、左は型「削除」、右は型「追加」で、行の少ない側の
+  /// まとまりの後ろに詰め物（何も指さない差し込み・型「詰め物」）を置く。畳み（`folds`）は左の古い側の行と右の新しい側の行を同じ
+  /// 数ずつ、同じ順に畳む——左右で同じ順番の項目を隠し、同じ添字の畳みに同じ高さの帯が出るので、左右の行は揃ったまま。
   static func stagedSide(
     _ lines: LineCorrespondence, old: Side, new: Side, folds: [DiffFolds.Fold] = [],
     stage: DiffStage.Context
   ) -> StagedSide {
     guard case .twoWay(let bucket, let valid) = stage.mode else {
-      let plain = side(lines, old: old, new: new, folds: folds)
-      return StagedSide(left: plain.left, right: plain.right, actions: [])
+      return stagedSide(lines, old: old, new: new, folds: folds, stage: .unavailable)
     }
     var builder = StageGutterBuilder(selection: stage.selection, hunks: lines.hunks.count)
     var left = SideWriter(limit: old.lines, hunks: lines.hunks.count)
     var right = SideWriter(limit: new.lines, hunks: lines.hunks.count)
     let styles = RowStyles.forTwoWay(bucket)
     for blocks in lines.changes {
-      builder.appendSideDocumentHunk(
+      builder.appendSideHunk(
         StageHunkMap(bucket: bucket, valid: valid, blocks: blocks), styles: styles, left: &left,
         right: &right)
       left.spans.emit(blocks.hunk.oldLines.upperBound)
@@ -87,50 +89,6 @@ extension DiffRows {
       actions.reserveCapacity(hunks * 2)
     }
 
-    /// 並列 1 ハンク（左は文書行＋詰め物、右は文書行＋詰め物）を積む。
-    mutating func appendSideDocumentHunk(
-      _ map: StageHunkMap, styles: RowStyles,
-      left: inout SideWriter, right: inout SideWriter
-    ) {
-      var state = beginHunk(map)
-      if !state.intersects {
-        emitNonIntersectingSideLeftDocument(
-          map, style: styles.removed, state: &state, spans: &left.spans)
-        emitNonIntersectingSideLeftPads(
-          map, style: styles.pad, boundary: map.oldDisplay.upperBound, state: &state,
-          insertions: &left.insertions)
-        emitNonIntersectingSideRightDocument(
-          map, style: styles.added, state: state, spans: &right.spans)
-        right.insertions.appendPads(
-          at: map.newDisplay.upperBound, count: map.oldDisplay.count - map.newDisplay.count,
-          style: styles.pad)
-        return
-      }
-      let count = max(map.oldDisplay.count, map.newDisplay.count)
-      for k in 0..<count {
-        let row = sideRowState(k: k, map: map, state: &state)
-        if k < map.oldDisplay.count {
-          left.spans.emit(
-            map.oldDisplay.lowerBound + k, style: styles.removed, override: row.leftOverride,
-            gutter: GutterAttrs(
-              fill: row.gutterFill, buttons: row.gutterButtons, selectGroup: row.leftSelectGroup))
-        } else {
-          left.insertions.appendLine(
-            at: map.oldDisplay.upperBound,
-            InsertedLine(
-              style: styles.pad, gutterFill: row.gutterFill, gutterButtons: row.gutterButtons))
-        }
-        if k < map.newDisplay.count {
-          right.spans.emit(
-            map.newDisplay.lowerBound + k, style: styles.added, override: row.rightOverride,
-            gutter: GutterAttrs(selectGroup: row.rightSelectGroup))
-        } else {
-          right.insertions.appendLine(
-            at: map.newDisplay.upperBound, InsertedLine(style: styles.pad))
-        }
-      }
-    }
-
     // MARK: - 共通の行状態計算（3 層 `.overlap` からも利用）
 
     func beginHunk(_ map: StageHunkMap) -> StageHunkState {
@@ -142,103 +100,43 @@ extension DiffRows {
           valid: map.valid))
     }
 
-    /// 非交差並列左面文書行の区間を境界点（高々 3 回）だけで O(1) 出力する。
-    mutating func emitNonIntersectingSideLeftDocument(
-      _ map: StageHunkMap, style: Int, state: inout StageHunkState, spans: inout SpanWriter
-    ) {
-      let oldCount = map.oldDisplay.count
-      let oldValid = state.validOld.count
-      let anyValid = max(oldValid, state.validNew.count)
-      var k = 0
-      while k < oldCount {
-        let isOldValid = k < oldValid
-        let isAnyValid = k < anyValid
-        let fill = gutterFill(isValid: isAnyValid, isSelected: false, bucket: map.bucket)
-        let buttons = gutterButtons(
-          isValid: isAnyValid, isSelected: false, bucket: map.bucket, state: &state)
-        spans.emit(
-          map.oldDisplay.lowerBound + k, style: style,
-          gutter: GutterAttrs(
-            fill: fill, buttons: buttons, selectGroup: isOldValid ? map.bucket.rawValue : nil))
-        k = isOldValid ? oldValid : isAnyValid ? anyValid : oldCount
-      }
-    }
-
-    /// 非交差並列左面詰め物（`newDisplay.count > oldDisplay.count`）をまとめて積む。
-    mutating func emitNonIntersectingSideLeftPads(
-      _ map: StageHunkMap, style: Int, boundary: Int, state: inout StageHunkState,
-      insertions: inout InsertionWriter
-    ) {
-      let padCount = map.newDisplay.count - map.oldDisplay.count
-      guard padCount > 0 else { return }
-      let validPads = max(0, state.validNew.count - map.oldDisplay.count)
-      let invalidPads = padCount - validPads
-      if validPads > 0 {
-        let fill = gutterFill(isValid: true, isSelected: false, bucket: map.bucket)
-        if let buttons = gutterButtons(
-          isValid: true, isSelected: false, bucket: map.bucket, state: &state)
-        {
-          insertions.appendLine(
-            at: boundary, InsertedLine(style: style, gutterFill: fill, gutterButtons: buttons))
-          insertions.appendPads(
-            at: boundary, count: validPads - 1, style: style, gutterFill: fill)
-        } else {
-          insertions.appendPads(at: boundary, count: validPads, style: style, gutterFill: fill)
-        }
-      }
-      insertions.appendPads(at: boundary, count: invalidPads, style: style)
-    }
-
-    /// 非交差並列右面文書行の区間を境界点（高々 2 回）だけで O(1) 出力する。
-    func emitNonIntersectingSideRightDocument(
-      _ map: StageHunkMap, style: Int, state: StageHunkState, spans: inout SpanWriter
-    ) {
-      let newCount = map.newDisplay.count
-      guard newCount > 0 else { return }
-      let newValid = state.validNew.count
-      if newValid > 0 {
-        spans.emit(
-          map.newDisplay.lowerBound, style: style,
-          gutter: GutterAttrs(selectGroup: map.bucket.rawValue))
-      }
-      if newValid < newCount {
-        spans.emit(map.newDisplay.lowerBound + newValid, style: style)
-      }
-    }
-
-    /// 1 行の状態。`row` は、その行で選べるもの（操作できない行なら nil）。
+    /// インラインの 1 行の状態。`row` は、その行で選べるもの（操作できない行なら nil）。
     mutating func inlineRowState(
       _ row: DiffLineSelection.SelectableRow?, bucket: DiffStageBucket,
       state: inout StageHunkState
-    ) -> StageInlineRow {
+    ) -> StageRow {
       let isValid = row != nil
       let selected = state.intersects && isSelected(row, bucket: bucket)
       let fill = gutterFill(isValid: isValid, isSelected: selected, bucket: bucket)
       let buttons = gutterButtons(
         isValid: isValid, isSelected: selected, bucket: bucket, state: &state)
-      return StageInlineRow(
+      return StageRow(
         override: selected ? DiffStyle.selectedOverride : nil,
         gutter: GutterAttrs(
           fill: fill, buttons: buttons, selectGroup: isValid ? bucket.rawValue : nil))
     }
 
+    /// 並列の 1 段の左右の状態。`old`・`new` は、その段の版行番号（詰め物なら nil）。塗りとボタンは左に置く。
     mutating func sideRowState(
-      k: Int, map: StageHunkMap, state: inout StageHunkState
-    ) -> StageSideRow {
-      let old = k < map.oldDisplay.count ? map.row(old: map.oldModel.lowerBound + k) : nil
-      let new = k < map.newDisplay.count ? map.row(new: map.newModel.lowerBound + k) : nil
+      old: Int?, new: Int?, of map: StageHunkMap, state: inout StageHunkState
+    ) -> (left: StageRow, right: StageRow) {
+      let (old, new) = (map.row(old: old), map.row(new: new))
       let oldSelected = state.intersects && isSelected(old, bucket: map.bucket)
       let newSelected = state.intersects && isSelected(new, bucket: map.bucket)
-      let anyValid = old != nil || new != nil
-      let anySelected = oldSelected || newSelected
-      return StageSideRow(
-        leftOverride: oldSelected ? DiffStyle.selectedOverride : nil,
-        leftSelectGroup: old != nil ? map.bucket.rawValue : nil,
-        rightOverride: newSelected ? DiffStyle.selectedOverride : nil,
-        rightSelectGroup: new != nil ? map.bucket.rawValue : nil,
-        gutterFill: gutterFill(isValid: anyValid, isSelected: anySelected, bucket: map.bucket),
-        gutterButtons: gutterButtons(
-          isValid: anyValid, isSelected: anySelected, bucket: map.bucket, state: &state))
+      let isValid = old != nil || new != nil
+      let selected = oldSelected || newSelected
+      let fill = gutterFill(isValid: isValid, isSelected: selected, bucket: map.bucket)
+      let buttons = gutterButtons(
+        isValid: isValid, isSelected: selected, bucket: map.bucket, state: &state)
+      return (
+        StageRow(
+          override: oldSelected ? DiffStyle.selectedOverride : nil,
+          gutter: GutterAttrs(
+            fill: fill, buttons: buttons, selectGroup: old == nil ? nil : map.bucket.rawValue)),
+        StageRow(
+          override: newSelected ? DiffStyle.selectedOverride : nil,
+          gutter: GutterAttrs(selectGroup: new == nil ? nil : map.bucket.rawValue))
+      )
     }
 
     private func isSelected(

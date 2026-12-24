@@ -105,8 +105,7 @@ extension DiffStageTests {
         valid: valid))
   }
 
-  /// 大規模非交差ハンクの並列左右（`emitNonIntersectingSideLeftDocument` / `RightDocument`）も
-  /// 境界点のみに O(1) 畳みされ、削除側・追加側ともにセンチネル境界で属性が正しく切り替わる。
+  /// 大規模非交差ハンクの並列左右も境界点のみに O(1) 畳みされ、削除側・追加側ともにセンチネル境界で属性が正しく切り替わる。
   func testLargeNonIntersectingSideHunkFoldsSpansAtBoundaries() {
     let lineCount = 10_000
     let rope = TextRope(String(repeating: "x\n", count: lineCount))

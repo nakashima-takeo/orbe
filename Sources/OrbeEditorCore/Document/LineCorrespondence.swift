@@ -32,8 +32,16 @@ public struct LineCorrespondence: Equatable, Sendable {
   public enum Block: Equatable, Sendable {
     /// 続く対の行（両側とも同じ数の続く行で、k 行目どうしが対）。
     case pairs(old: Range<Int>, new: Range<Int>)
-    /// 余りの区間 1 つ（行は、書き換え前の行、後の行の順に並べる）。
+    /// 余りの区間 1 つ（インラインでは、書き換え前の行、後の行の順に並べる）。
     case remainder(LineHunk)
+
+    /// まとまりの両側の行。並列では、両側の k 行目どうしが同じ段に並び、行の少ない側はまとまりの後ろが空く。
+    public var lines: LineHunk {
+      switch self {
+      case .pairs(let old, let new): LineHunk(old: old, new: new)
+      case .remainder(let rest): rest
+      }
+    }
   }
 
   /// 変更区間ごとの、中の行のまとまり（`hunks` の順）。
