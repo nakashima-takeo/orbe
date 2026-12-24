@@ -311,7 +311,8 @@ final class BackgroundProcess {
 
   func terminate(_ reason: Ending) {
     guard !finished, stopReason == nil else { return }
-    stopReason = reason
+    // リーダーが自分で終わった後に止めても、終わり方は変わらない。残りの片付けだけを急ぐ。
+    if reason != .stopped || !leaderExited { stopReason = reason }
     disarmLimits()
     endGroup()
   }

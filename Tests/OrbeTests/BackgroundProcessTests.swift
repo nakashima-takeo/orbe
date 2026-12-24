@@ -319,6 +319,19 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: cleaned))
   }
 
+  /// 子が自分で終わった後に止めても、子の終わり方を返す。止めたことにすると、成功したコマンドが、やり直しでもう一度動く。
+  func testStopAfterTheLeaderExitsKeepsItsEnding() throws {
+    let ready = scratch("ready")
+    let process = timed(spec("(: > '\(ready)'; exec sleep 30) & \(recordPID); \(exitOnSignal)"))
+    let pending = start(process)
+    _ = try awaitDrainGrace(ready: ready)
+
+    process.stop()
+
+    XCTAssertEqual(try outcome(of: pending).ending, .exited(0))
+    XCTAssertTrue(try isGone(pidIn: pidFile))
+  }
+
   /// グループから逃げた孫（setsid）が pipe を握っていても、EOF を無期限に待たずに返る。
   func testEscapedGrandchildHoldingPipeDoesNotBlockReturn() throws {
     let ready = scratch("ready")
