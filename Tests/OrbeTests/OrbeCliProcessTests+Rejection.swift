@@ -103,7 +103,7 @@ extension OrbeCliProcessTests {
   /// `orb tab list 2` は絞り込みが効かず全 WS のタブが出て、`orb tab close 5 6` は 6 に触れない。
   /// いずれも exit 0 で、終了コードにも stdout にも stderr にも現れない。
   ///
-  /// 54 サブコマンド（`session restore` は位置引数が可変長で溢れが無い）を全て並べるのは、席の数が
+  /// 55 サブコマンド（`session restore` は位置引数が可変長で溢れが無い）を全て並べるのは、席の数が
   /// 各コマンドの申告制だから——1 つ書き忘れても他が緑なら気づけない。`ORBE_TAB` を置くのは、tab 系が既定へ逸れる前に落ちることを見るため。
   func testExcessPositionalsAreRejectedInsteadOfSilentlyDropped() {
     for args in [
@@ -167,6 +167,7 @@ extension OrbeCliProcessTests {
     ["job", "force-succeed", "run-1", "extra"],
     ["job", "rerun", "run-1", "a"],  // --step の書き忘れ
     ["job", "cancel", "run-1", "extra"],
+    ["job", "cancel-waiting", "deploy", "extra"],
     ["job", "runs", "deploy", "extra"],
     ["job", "show", "run-1", "extra"],
     ["job", "wait", "run-1", "extra"],

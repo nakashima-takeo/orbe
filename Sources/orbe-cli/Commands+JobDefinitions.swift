@@ -95,7 +95,7 @@ private func jobOperate(_ action: String, _ args: [String]) -> Never {
 }
 
 /// `<job> [--workspace <id|current>]` を読む。
-private func takeJob(_ args: [String], verb: String) -> (job: String, workspace: String?) {
+func takeJob(_ args: [String], verb: String) -> (job: String, workspace: String?) {
   var rest = args
   let workspace = takeWorkspaceToken(&rest)
   if hasHelp(rest) { usageExit(jobUsage, 0) }
