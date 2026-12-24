@@ -242,9 +242,10 @@ extension JobRun {
 }
 
 extension JobRunner {
-  /// 閉じてから、動いているコマンドと会話を止める。`close()` は、止めずに次の起動へ残す。
+  /// 閉じてから、動いているコマンドと会話と監視コマンドを止める。`close()` は、止めずに次の起動へ残す。
   func closeAndStop() {
     close()
     for step in [StepAddress](commands.keys) + conversations.map(\.address) { stop(step) }
+    for check in checks.values { stop(check) }
   }
 }

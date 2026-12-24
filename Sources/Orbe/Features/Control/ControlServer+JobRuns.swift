@@ -66,6 +66,25 @@ extension ControlServer {
     let params = try p.optionalJsonObject("params") ?? [:]
     return ["runId": try jobs.start(key, params: params).uuidString]
   }
+
+  /// イベントの付帯情報の、JSON にしたときの長さの上限（バイト）。
+  private static let largestPayload = 256 * 1024
+
+  @MainActor
+  static func emitEvent(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
+    let workspace = try p.workspaceId()
+    let event = try p.string("event")
+    if let issue = EventSource.eventNameIssue(event) { throw p.invalid("event", issue) }
+    let payload = p.optionalJson("payload") ?? .null
+    if payload.isNestedTooDeep {
+      throw p.invalid("payload", JSONReadError.nestedTooDeep.reason)
+    }
+    guard payload.compactText.utf8.count <= largestPayload else {
+      throw p.invalid("payload", "larger than \(largestPayload) bytes")
+    }
+    let emitted = try jobs.emit(event, payload: payload, in: workspace)
+    return ["triggers": emitted.map(JobRunControlJSON.emitted)]
+  }
 }
 
 /// 実行の動詞。
@@ -87,15 +106,19 @@ extension ControlServer {
 
   @MainActor
   static func getJobRun(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
-    try detail(of: try p.runId(), in: jobs)
+    try detail(
+      of: try p.runId(), in: jobs, includesWholePayload: try p.optionalBool("fullPayload") ?? false)
   }
 
   @MainActor
-  private static func detail(of run: UUID, in jobs: JobRunner) throws -> [String: Any] {
+  private static func detail(
+    of run: UUID, in jobs: JobRunner, includesWholePayload: Bool = false
+  ) throws -> [String: Any] {
     let detail = try jobs.detail(of: run)
     return [
       "run": JobRunControlJSON.detail(
-        detail, waits: try jobs.waits()[run] ?? [], quotaWaits: jobs.quotaWaits(of: run)),
+        detail, waits: try jobs.waits()[run] ?? [], quotaWaits: jobs.quotaWaits(of: run),
+        includesWholePayload: includesWholePayload),
       "waitingRuns": jobs.runs.waitingRuns(in: .job(detail.summary.job)).count,
     ]
   }

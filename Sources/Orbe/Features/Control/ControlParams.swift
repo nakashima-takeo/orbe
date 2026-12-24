@@ -21,7 +21,9 @@ indirect enum ControlParamType: Equatable {
   case absolutePath
   /// JSON の値なら何でも（値の検証は受け手が持つ）。
   case any
-  /// 数を書き換えずに読む JSON のオブジェクト（中身の検証は受け手が持つ）。`any` が使う `JSONSerialization` は、小数を近い別の値にする。
+  /// 数値を書き換えずに読む JSON の値（値の検証は受け手が持つ）。`any` が使う `JSONSerialization` は、小数を近い別の値にする。
+  case json
+  /// オブジェクトだけを受ける `json`。
   case jsonObject
   /// `null` で外せる値。鍵が無いのは省略で、`null` とは別。
   case clearable(ControlParamType)
@@ -39,7 +41,7 @@ enum ClearableValue<Value> {
 struct ControlParams {
   private let values: [String: Any]
   private let types: [String: ControlParamType]
-  /// `jsonObject` の引数の値。
+  /// `json` と `jsonObject` の引数の値。
   private let jsonValues: [String: JSONValue]
   /// 入れ子のオブジェクトの欄の場所の前置き（`chain[0].`）。
   private let prefix: String
@@ -61,7 +63,7 @@ struct ControlParams {
   private static let envelopeKeys: Set = ["jsonrpc", "id", "method", "params"]
 
   /// 要求の `params`（省いた要求は引数なし）から作る。封筒の知らない鍵も断る（書き損じた `params` を省略と読まない）。
-  /// `line` は要求の行で、`jsonObject` の引数があるときだけ読む。
+  /// `line` は要求の行で、`json` か `jsonObject` の引数を受けるときだけ読む。
   init(
     request: [String: Any], line: Data, accepting types: [String: ControlParamType]
   ) throws(ControlError) {
@@ -74,7 +76,8 @@ struct ControlParams {
     case let object as [String: Any]: values = object
     default: throw ControlError(code: -32602, message: "invalid params")
     }
-    let jsonValues = types.values.contains(.jsonObject) ? try Self.jsonValues(line) : [:]
+    let readsJSON = types.values.contains { $0 == .json || $0 == .jsonObject }
+    let jsonValues = readsJSON ? try Self.jsonValues(line) : [:]
     try self.init(values, accepting: types, jsonValues: jsonValues)
   }
 
@@ -141,6 +144,11 @@ struct ControlParams {
   /// 型を問わない値（`null` も値）。
   func value(_ key: String) throws(ControlError) -> Any {
     try required(key, read(key, .any) { $0 })
+  }
+
+  func optionalJson(_ key: String) -> JSONValue? {
+    assert(types[key] == .json, "\(prefix)\(key) is not a json argument here")
+    return jsonValues[key]
   }
 
   func jsonObject(_ key: String) throws(ControlError) -> [String: JSONValue] {

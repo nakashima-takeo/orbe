@@ -36,7 +36,8 @@ final class LeftoverProcessGroupTests: OrbeTestCase {
       BackgroundProcess(
         .init(
           executable: "/bin/sh", arguments: ["-c", script], environment: ["RUN": run],
-          directory: TestScratch.caseDir.path, stdin: nil, stdout: output, stderr: output),
+          directory: TestScratch.caseDir.path, stdin: nil, elapsedLimit: 60, stdout: output,
+          stderr: output),
         clock: ManualClock().makeTimers().clock))
     child.process.startSuspended(
       record: { [file = path("launched-\(run)")] _ in

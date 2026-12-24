@@ -176,6 +176,21 @@ extension JobRunnerTests {
     XCTAssertThrowsError(try start("job"))
   }
 
+  /// 監視コマンドも、記録できないまま動かすと、次の起動で、残ったプロセスを見つけられない。
+  func testTheWatchCommandIsStoppedWhenTheDatabaseBreaks() throws {
+    openRunner()
+    let gate = try CommandGate()
+    try register(
+      "job", ["triggers": [watch(["shell": "\(record("$$", in: "pid")); \(gate.wait)"])]],
+      steps: [Self.shell("a", "true")])
+    awaitFile("pid")
+
+    XCTAssertThrowsError(
+      try runner.store.perform { _ in throw SQLiteError(code: SQLITE_CORRUPT, message: "broken") })
+
+    assertGone(try pid(in: "pid"))
+  }
+
   /// 操作できるようになる前に DB が壊れたときも、待っている操作に知らせる。知らせないと、制御 API の返事も、画面からのワークスペースの削除も、止まったままになる。
   func testWaitingOperationsAreAnsweredWhenTheDatabaseBreaksDuringRecovery() {
     launchRunner { Date() }

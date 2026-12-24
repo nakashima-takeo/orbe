@@ -5,6 +5,8 @@ import OrbeJobCore
 
 let jobRunUsageLines = [
   "orb job run <job> [--param <name>=<value>]... [--workspace <id|current>] [--json]",
+  "orb job emit <event> [--payload <json> | --file <path> | --stdin] "
+    + "[--workspace <id|current>] [--json]",
   "orb job plans [<job>] [--workspace <id|current>] [--days <n>] [--json]",
   "orb job hold|release|skip <job> --trigger <id> --at <time> [--workspace <id|current>] [--json]",
   "orb job hold|release|skip <run> --step <id> [--json]",
@@ -16,7 +18,7 @@ let jobRunUsageLines = [
   "orb job cancel <run> [--json]",
   "orb job cancel-waiting <job> [--workspace <id|current>] [--json]",
   "orb job runs [<job>] [--workspace <id|current>] [--before <cursor>] [--limit <n>] [--json]",
-  "orb job show <run> [--json]",
+  "orb job show <run> [--full-payload] [--json]",
   "orb job wait <run> [--timeout-ms <ms>] [--json]",
   "orb job log <run> [--step <id> [--attempt <n>]] [--tail-bytes <n>] [--json]",
   "orb job open-conversation <run> [--step <id>] [--json]",
@@ -25,6 +27,15 @@ let jobRunUsageLines = [
 let jobRunUsageNotes = """
   run starts a job and prints the run id. A --param value is converted to the
   type that the job declares.
+  emit starts the jobs of the workspace whose customEvent trigger takes <event>.
+  Conditions and arguments read the payload, any JSON up to 262144 bytes, as
+  trigger.payload. It prints a line per trigger: the job, the trigger, the
+  result, the run id and the reason. The result is accepted (started, or waiting
+  for its turn), pending (starts later, merged with other events), skipped (the
+  previous run has not ended), closed (outside activeHours or on a closed day),
+  notMatched (when is false), stopped (stopped after starting too often; use
+  enable to resume) or failed (when has an error). It exits with 1 when a trigger
+  is stopped or failed, and with 0 when no trigger takes the event.
   plans lists the planned runs of the next --days days (default 7, max 366).
   <time> is a time with an offset, such as 2026-12-23T09:00:00+09:00; --at takes
   the original time of a planned run, which plans prints in its 4th column.
@@ -38,6 +49,8 @@ let jobRunUsageNotes = """
   runs prints newest first, up to --limit runs (default 50, max 500). --before
   takes the cursor that the previous page printed on stderr. Runs called by
   another run are not listed.
+  show prints the payload of the trigger only when it is 16384 bytes or smaller,
+  and always its size as payloadBytes. --full-payload prints it whatever its size.
   wait blocks until the run ends or waits for input (default 3600000 ms). Exit 0:
   succeeded, 3: waiting for input, 4: failed, cancelled or skipped, 124: timed
   out.
@@ -50,7 +63,7 @@ let jobRunUsageNotes = """
   """
 
 let jobRunActions: [String: ([String]) -> Never] = [
-  "run": jobRun, "plans": jobPlans, "hold": { jobMark("hold", $0) },
+  "run": jobRun, "emit": jobEmit, "plans": jobPlans, "hold": { jobMark("hold", $0) },
   "release": { jobMark("release", $0) }, "skip": { jobMark("skip", $0) },
   "reschedule": jobReschedule, "run-now": jobRunNow, "force-succeed": jobForceSucceed,
   "rerun": jobRerun, "cancel": jobCancel, "cancel-waiting": jobCancelWaiting, "runs": jobRuns,
@@ -123,6 +136,47 @@ private func jobRun(_ args: [String]) -> Never {
     "workspaceId": resolveJobWorkspace(workspace),
   ]
   respond(callJobOrExit("job_start", params)) { print($0["runId"]?.text ?? "") }
+}
+
+private func jobEmit(_ args: [String]) -> Never {
+  var rest = args
+  let workspace = takeWorkspaceToken(&rest)
+  let text = takeOption(&rest, "--payload", requires: "a <json> value")
+  let source = takeDocumentSource(&rest)
+  if hasHelp(rest) { usageExit(jobUsage, 0) }
+  rejectLeftovers(rest, positionals: 1)
+  guard let event = rest.first else { usageDie("job emit requires <event>") }
+  if let issue = EventSource.eventNameIssue(event) { usageDie("<event> \(issue)") }
+  let payload = emittedPayload(text, source)
+  var params = ["event": .string(event), "workspaceId": resolveJobWorkspace(workspace)]
+  params["payload"] = payload
+  let result = callJobOrExit("job_emit", params)
+  let triggers = result["triggers"]?.elements ?? []
+  if triggers.isEmpty {
+    stderrLine("no trigger in the workspace takes the event \(tsvCell(event))")
+  }
+  if wantJSON {
+    printJSON(.object(result))
+  } else {
+    for trigger in triggers {
+      printRow(["jobId", "triggerId", "result", "runId", "reason"].map { trigger[$0]?.text })
+    }
+  }
+  // 起動するはずのきっかけが、起動していない。
+  let isRefused = triggers.contains { ["stopped", "failed"].contains($0["result"]?.text) }
+  exit(isRefused ? 1 : 0)
+}
+
+/// 付帯情報を省いたら nil。
+private func emittedPayload(_ text: String?, _ source: DocumentSource) -> JSONValue? {
+  if source.file != nil || source.useStdin {
+    guard text == nil else { usageDie("pass only one of --payload / --file / --stdin") }
+    return readDocument(source, verb: "job emit")
+  }
+  guard let text else { return nil }
+  do { return try JSONValue(json: Data(text.utf8)) } catch {
+    usageDie("--payload: \(error.reason)")
+  }
 }
 
 /// `<job>` を省いた一覧は、`--workspace` が無ければ、すべてのワークスペースを対象にする。

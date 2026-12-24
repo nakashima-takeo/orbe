@@ -75,11 +75,11 @@ final class JobStore {
         // ほかの DB が使う `NORMAL` では、確定した保存が macOS の異常終了で巻き戻りうる。ジョブでは、起動した記録だけが失われ、やり直しの
         // 効かないコマンドがもう一度動くので、確定のたびに書き出しを待つ。
         try opened.database.exec("PRAGMA synchronous = FULL")
-        let runs = try database.transaction {
+        let used = try database.transaction {
           _ = try database.pruneRuns(now: now)
-          return try database.runIDs()
+          return try database.folderIDs()
         }
-        folders.remove(folders.leftovers(keeping: runs))
+        folders.remove(folders.leftovers(keeping: used))
       } catch let error as SQLiteError where error.isBroken {
         return .unavailable(broken(error))
       } catch {
@@ -164,27 +164,28 @@ final class JobStore {
     }
   }
 
-  /// `body` が返した実行の成果物を、確定した後に消す。先に消すと、確定に失敗したときに、履歴だけが残る。
+  /// `body` が返した実行と、`endedChecks` の監視コマンドの確認について、成果物を、確定した後に消す。先に消すと、確定に失敗したときに、
+  /// 履歴だけが残る。
   func performRemovingRuns<T>(
-    _ body: (JobDatabase) throws -> (result: T, removed: [UUID])
+    endedChecks: [UUID] = [], _ body: (JobDatabase) throws -> (result: T, removed: [UUID])
   ) throws -> T {
     let folders = try requireDatabase().folders
     let (result, removed) = try perform(body)
-    folders.remove(removed)
+    folders.remove(removed + endedChecks)
     if !removed.isEmpty { onRunsRemoved?() }
     return result
   }
 
-  /// 実行の成果物のフォルダ。作るのは、使う側。
+  /// 実行か、監視コマンドの 1 回の確認の、成果物のフォルダ。作るのは、使う側。
   func artifacts(of run: UUID) throws -> URL { try requireDatabase().folders.artifacts(of: run) }
 
-  /// 実行 `run` のコマンドのプロセスグループの、番号ごとの記録。
+  /// `run` のコマンドのプロセスグループの、番号ごとの記録。
   func groupRecords(of run: UUID) throws -> @Sendable (pid_t) -> ProcessGroupRecord {
     let folders = try requireDatabase().folders
     return { folders.groupRecord($0, of: run) }
   }
 
-  /// ステップが JSON の結果を書くファイル。呼ぶたびに、違う名前になる。
+  /// コマンドが JSON の結果を書くファイル。呼ぶたびに、違う名前になる。
   func newOutputFile(of run: UUID) throws -> URL {
     try requireDatabase().folders.newOutputFile(of: run)
   }
@@ -273,6 +274,11 @@ extension JobStore {
   /// きっかけの ID ごとの、評価を終えた時刻。
   func evaluations(of job: JobKey) throws -> [String: Date] {
     try perform { try $0.evaluations(of: job) }
+  }
+
+  /// きっかけの ID ごとの、できごとの状態。
+  func eventStates(of job: JobKey) throws -> [String: EventTriggerState] {
+    try perform { try $0.eventStates(of: job) }
   }
 
   /// 計算で求めた予定から変わっている回だけを返す。

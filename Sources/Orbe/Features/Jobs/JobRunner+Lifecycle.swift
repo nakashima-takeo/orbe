@@ -10,26 +10,33 @@ extension JobRunner {
     guard store.isAvailable else { return giveUp(store.unavailableReason ?? "") }
     do {
       let attempts = try store.openAttempts()
+      let checks = try store.openChecks()
       var groups: [StepAddress: [LeftoverProcessGroup]] = [:]
       for attempt in attempts {
-        let run = attempt.step.run
-        let record = try store.groupRecords(of: run)
-        let marker = JobCommand.marker(artifacts: try store.artifacts(of: run).path)
-        groups[attempt.step] = attempt.processGroups.map {
-          LeftoverProcessGroup(number: $0, record: record($0), marker: marker)
-        }
+        groups[attempt.step] = try leftoverGroups(attempt.processGroups, of: attempt.step.run)
       }
+      let checkGroups = try checks.flatMap { try leftoverGroups([$0.processGroup], of: $0.id) }
       DispatchQueue.global(qos: .userInitiated).async { [clock, groups] in
         let remaining = LeftoverProcessGroup.stop(
-          groups.values.flatMap(\.self), killGrace: JobCommand.grace.kill, clock: clock)
+          groups.values.flatMap(\.self) + checkGroups, killGrace: JobCommand.grace.kill,
+          clock: clock)
         DispatchQueue.main.async {
           MainActor.assumeIsolated {
             self.restoreRuns(
-              attempts, groups.mapValues { $0.filter(remaining.contains) })
+              attempts, groups.mapValues { $0.filter(remaining.contains) }, checks)
           }
         }
       }
     } catch { giveUp("the job database is unavailable: \(error)") }
+  }
+
+  /// 前の Orbe が、実行か、監視コマンドの 1 回の確認で起動したプロセスグループ。
+  private func leftoverGroups(
+    _ numbers: [pid_t], of run: UUID
+  ) throws -> [LeftoverProcessGroup] {
+    let record = try store.groupRecords(of: run)
+    let marker = JobCommand.marker(artifacts: try store.artifacts(of: run).path)
+    return numbers.map { LeftoverProcessGroup(number: $0, record: record($0), marker: marker) }
   }
 
   private func giveUp(_ reason: String) {
@@ -39,7 +46,8 @@ extension JobRunner {
 
   /// `remaining` は、止められなかったかもしれないプロセスグループ。
   private func restoreRuns(
-    _ attempts: [OpenStepAttempt], _ remaining: [StepAddress: [LeftoverProcessGroup]]
+    _ attempts: [OpenStepAttempt], _ remaining: [StepAddress: [LeftoverProcessGroup]],
+    _ checks: [OpenWatchCheck]
   ) {
     guard !isQuitting else { return }
     guard store.isAvailable else { return giveUp(store.unavailableReason ?? "") }
@@ -63,13 +71,18 @@ extension JobRunner {
       restored = try store.activeRuns().map { try $0.run.get() }
     } catch { return giveUp("the job database is unavailable: \(error)") }
     settle(.ready, restored: restored)
+    // 待つ時間の上限を過ぎていた実行が、すぐに失敗で終わるので、その完了で起動するきっかけを先に用意する。
+    areEventTriggersOutdated = true
+    do { try loadEventTriggers() } catch {
+      NSLog("%@", "[jobs] failed to read triggers, retrying: \(error)")
+    }
     let ids = Set(restored.map(\.id))
     let ends = attempts.map(\.step).filter { ids.contains($0.run) }.map {
       StepAttemptEvent.ended($0, StepAttemptEnd(succeeded: false, reason: reason($0)))
     }
     let conversations = Dictionary(
       attempts.map { ($0.step, $0.conversation) }, uniquingKeysWith: { $1 })
-    advance(recording: ends) { runs in
+    advance(recording: ends, checks: checks.map { .ended($0.id) }) { runs in
       endInterruptedRuns(&runs) { step in
         (.init(status: .failed, conversation: conversations[step] ?? nil), reason(step))
       }
@@ -116,6 +129,7 @@ extension JobRunner {
     do { try store.deleteJobs(in: workspace, now: now()) } catch {
       NSLog("%@", "[jobs] failed to delete jobs of workspace \(workspace): \(error)")
     }
+    reloadEventTriggers()
   }
 
   /// 動いているステップのある実行を中断し、プロセスがすべて止まるのを待つ `Task` を返す。待つものが無ければ nil。待っている実行は、
@@ -134,8 +148,11 @@ extension JobRunner {
   /// プロセスだけが残って、次の起動で証明できないことがある。
   func close() {
     isQuitting = true
-    timeZoneObserver.map(NotificationCenter.default.removeObserver)
+    for observer in [timeZoneObserver, clockObserver].compactMap(\.self) {
+      NotificationCenter.default.removeObserver(observer)
+    }
     timeZoneObserver = nil
+    clockObserver = nil
     discardRuns("the job database is closed")
     store.close()
   }

@@ -103,7 +103,7 @@ extension OrbeCliProcessTests {
   /// `orb tab list 2` は絞り込みが効かず全 WS のタブが出て、`orb tab close 5 6` は 6 に触れない。
   /// いずれも exit 0 で、終了コードにも stdout にも stderr にも現れない。
   ///
-  /// 55 サブコマンド（`session restore` は位置引数が可変長で溢れが無い）を全て並べるのは、席の数が
+  /// 56 サブコマンド（`session restore` は位置引数が可変長で溢れが無い）を全て並べるのは、席の数が
   /// 各コマンドの申告制だから——1 つ書き忘れても他が緑なら気づけない。`ORBE_TAB` を置くのは、tab 系が既定へ逸れる前に落ちることを見るため。
   func testExcessPositionalsAreRejectedInsteadOfSilentlyDropped() {
     for args in [
@@ -158,6 +158,7 @@ extension OrbeCliProcessTests {
     ["calendar", "set", "jp.json"],
     ["calendar", "delete", "jp", "extra"],
     ["job", "run", "deploy", "extra"],
+    ["job", "emit", "pushed", "{}"],  // --payload の書き忘れ
     ["job", "plans", "deploy", "extra"],
     ["job", "hold", "deploy", "extra", "--step", "a"],
     ["job", "release", "deploy", "extra", "--step", "a"],
@@ -199,6 +200,19 @@ extension OrbeCliProcessTests {
       failure(
         ControlProcess.orbWithoutServer(args), code: 2, message: message,
         "値の席が空いた `\(args.joined(separator: " "))`")
+    }
+  }
+
+  /// 使えない名前で送ると、受け取るジョブが無いだけに見える。
+  /// 付帯情報を 2 通りで渡すと、どちらかが使われないことに気づけない。
+  func testEmitRejectsAnUnusableNameAndTwoPayloads() {
+    for (args, message) in [
+      (["my event"], "<event> must be 1-64 letters"),
+      (["pushed", "--payload", "1", "--stdin"], "pass only one of --payload / --file / --stdin"),
+    ] {
+      failure(
+        ControlProcess.orbWithoutServer(["job", "emit"] + args), code: 2, message: message,
+        "`job emit \(args.joined(separator: " "))`")
     }
   }
 }

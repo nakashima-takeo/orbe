@@ -93,6 +93,28 @@ extension JobRunnerTests {
     }
   }
 
+  /// 保存に失敗した後、やり直す前に届いた操作が拒否されても、次の予定は、ほかに何も起きなくても起動する。
+  func testARefusedOperationWhileRetryingDoesNotStopTheTimer() throws {
+    var (stopped, resumedAt): (Date, Date?) = (Self.at("08:00"), nil)
+    openRunner(isTimed: true) {
+      resumedAt.map { stopped + Date().timeIntervalSince($0) } ?? stopped
+    }
+    // 実行が終わると、タイマーを張り直す。
+    let gate = try CommandGate()
+    try register("job", ["triggers": [Self.hourly()]], steps: [Self.shell("a", gate.wait)])
+    try blockSaving()
+    stopped = Self.at("09:00")
+    runner.tick()
+    XCTAssertNotNil(runner.cancelLaunchRetry, "前提: やり直しを待っている")
+    try unblockSaving()
+
+    stopped = Self.at("10:00") - 1
+    XCTAssertThrowsError(try start("missing"))
+    resumedAt = Date()
+
+    pumpMain(until: { (try? history("job").count) == 2 }, "次の予定の時刻に動かない")
+  }
+
   // MARK: - 評価の順序
 
   /// 時刻の来ていた回を操作より後に起動すると、`cancelPrevious` のジョブで、人が起動したばかりの実行を中断する。

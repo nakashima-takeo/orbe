@@ -142,7 +142,7 @@ extension JobRunnerTests {
     XCTAssertThrowsError(try steps("none"))
   }
 
-  private func allow(_ hub: HarnessHub) throws {
+  func allow(_ hub: HarnessHub) throws {
     let inquiry = try XCTUnwrap(hub.currentInquiry)
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
   }

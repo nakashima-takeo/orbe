@@ -32,6 +32,7 @@ extension ControlWireTests {
     let used = here.merging(["jobId": "used"]) { $1 }
     let missing = here.merging(["jobId": "none"]) { $1 }
     func with(_ params: [String: Any]) -> [String: Any] { params.merging(here) { $1 } }
+    let nested = (0..<65).reduce(0 as Any) { inner, _ in [inner] }
     return [
       // 引数を直す。誤りは、場所を付けてすべて返す。
       Rejection(
@@ -46,10 +47,17 @@ extension ControlWireTests {
         "job_dry_run", with(["definition": job("x", command), "days": 367]), -32602, ["days"]),
       Rejection("job_operate", used.merging(["action": "stop"]) { $1 }, -32602, ["action"]),
       Rejection("job_rerun", ["runId": UUID().uuidString, "stepIds": []], -32602, ["stepIds"]),
+      Rejection("job_emit", with(["event": "my event"]), -32602, ["event", "letters, digits"]),
+      Rejection(
+        "job_emit", with(["event": "x", "payload": String(repeating: "x", count: 262_143)]),
+        -32602, ["payload"]),
+      Rejection("job_emit", with(["event": "x", "payload": nested]), -32602, ["payload"]),
       // 宛先を直す。
       Rejection("job_get", missing, -32004, ["job"]),
       Rejection("job_operate", missing.merging(["action": "delete"]) { $1 }, -32004, ["job"]),
       Rejection("job_run_list", missing, -32004, ["job"]),
+      Rejection(
+        "job_emit", ["workspaceId": UUID().uuidString, "event": "x"], -32004, ["workspace"]),
       Rejection("calendar_list", ["calendarId": "none"], -32004, ["calendar"]),
       Rejection("calendar_delete", ["calendarId": "none"], -32004, ["calendar"]),
       Rejection("job_resource_delete", ["name": "none"], -32004, ["resource"]),

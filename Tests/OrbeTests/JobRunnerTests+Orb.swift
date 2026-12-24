@@ -97,6 +97,117 @@ extension JobRunnerTests {
     XCTAssertTrue(second.hasPrefix("== a\t2\tsucceeded\t0\t"), second)
   }
 
+  /// 状態を見るだけの呼び出しに、大きな付帯情報を返さない。
+  func testALargePayloadIsShownOnlyOnRequest() throws {
+    openRunner()
+    serveOrb()
+    try register("job", ["triggers": [Self.event()]], steps: [Self.shell("a", "true")])
+    func shown(_ count: Int, _ options: [String] = []) throws -> (ControlProcess.Outcome, String) {
+      let payload = "\"\(String(repeating: "x", count: count))\""
+      let run = rows(orb(["emit", "pushed", "--payload", payload]).stdout)[0][3]
+      XCTAssertEqual(try ended(XCTUnwrap(UUID(uuidString: run))).status, .succeeded)
+      return (orb(["show", run] + options), "\npayload: \(payload)\n")
+    }
+
+    let (fitting, small) = try shown(16_382)
+    XCTAssertTrue(fitting.stdout.contains("\(small)payloadBytes: 16384\n"))
+
+    let (omitted, _) = try shown(16_383)
+    XCTAssertFalse(omitted.stdout.contains("\npayload: "))
+    XCTAssertTrue(omitted.stdout.contains("\npayloadBytes: 16385\n"), omitted.stdout)
+    XCTAssertTrue(omitted.stderr.contains("--full-payload"), omitted.stderr)
+
+    let (whole, large) = try shown(200_000, ["--full-payload"])
+    XCTAssertTrue(whole.stdout.contains(large))
+  }
+
+  /// 読み戻せない深さの付帯情報を受け付けると、起動した実行を開けない。
+  func testAPayloadNestedToTheLimitCanBeReadBack() throws {
+    openRunner()
+    serveOrb()
+    try register("job", ["triggers": [Self.event()]], steps: [Self.shell("a", "true")])
+    let payload = String(repeating: "[", count: 64) + String(repeating: "]", count: 64)
+    let run = rows(orb(["emit", "pushed", "--payload", payload]).stdout)[0][3]
+    XCTAssertEqual(try ended(XCTUnwrap(UUID(uuidString: run))).status, .succeeded)
+    XCTAssertTrue(orb(["show", run]).stdout.contains("\npayload: \(payload)\n"))
+
+    let refused = orb(["emit", "pushed", "--payload", "[\(payload)]"], status: 2)
+    XCTAssertTrue(refused.stderr.contains("nested more than 64 levels"), refused.stderr)
+  }
+
+  /// 起動を繰り返して止まったきっかけ `e` を持つ、`job` を登録する。
+  private func registerWithAStoppedTrigger() throws {
+    try register(
+      "job", ["triggers": [Self.event()], "concurrency": ["kind": "queue"]],
+      steps: [Self.shell("a", "true", ["when": "trigger.payload == 1"])])
+    for _ in 0...100 { _ = try emit() }
+  }
+
+  /// 定義を直しても、内容の同じきっかけは再開しない。知らせないと、直した AI が、動くようになったと判断する。
+  func testRegisteringTellsWhichTriggersStayStopped() throws {
+    openRunner()
+    serveOrb()
+    try registerWithAStoppedTrigger()
+    let definition = orb(["get", "job"]).stdout
+
+    for (event, isStopped) in [("pushed", true), ("tagged", false)] {
+      try definition.replacingOccurrences(of: "pushed", with: event)
+        .write(toFile: path("job.json"), atomically: true, encoding: .utf8)
+      let version = try XCTUnwrap(runner.store.job(JobStoreTests.key("job"))?.version)
+      let source = ["--file", path("job.json"), "--workspace", Self.workspace.uuidString]
+      for args in [["dry-run"], ["set", "--version", "\(version)"]] {
+        let told = orb(args + source).stderr
+        XCTAssertEqual(told.contains("stopped-trigger: e "), isStopped, "\(args) \(event): \(told)")
+      }
+    }
+  }
+
+  func testAStoppedTriggerIsShownUntilTheJobIsEnabled() throws {
+    openRunner()
+    serveOrb()
+    try registerWithAStoppedTrigger()
+
+    let reason = "started 100 times in 10 minutes"
+    XCTAssertEqual(rows(orb(["list"]).stdout)[0][4], "stopped-trigger")
+    let shown = orb(["get", "job"]).stderr
+    XCTAssertTrue(shown.contains("trigger e: stopped; \(reason)\n"), shown)
+    let refused = rows(orb(["emit", "pushed"], status: 1).stdout)
+    XCTAssertEqual(refused, [["job", "e", "stopped", "-", reason]])
+
+    orb(["enable", "job"])
+    XCTAssertEqual(rows(orb(["list"]).stdout)[0][4], "-")
+    let resumed = orb(["get", "job"]).stderr
+    XCTAssertTrue(resumed.contains("trigger e: active\n"), resumed)
+    XCTAssertEqual(rows(orb(["emit", "pushed"]).stdout)[0][2], "accepted")
+  }
+
+  /// 起動するはずのきっかけが起動しなかったときだけ、失敗で終わる。受け取るきっかけが無いことは、失敗にしない。
+  func testEmitTellsWhatEachTriggerDid() throws {
+    openRunner()
+    serveOrb()
+    for (job, when) in [("deploy", "trigger.payload.n > 1"), ("log", "trigger.payload.n == 1")] {
+      try register(
+        job, ["triggers": [Self.event(["when": when])]],
+        steps: [Self.shell("a", "echo \"$N\"", ["env": ["N": "{{trigger.payload.n}}"]])])
+    }
+
+    let emitted = rows(orb(["emit", "pushed", "--payload", #"{"n":2}"#]).stdout)
+    XCTAssertEqual(
+      emitted.map { Array($0.prefix(3)) },
+      [["deploy", "e", "accepted"], ["log", "e", "notMatched"]])
+    orb(["wait", emitted[0][3]])
+    XCTAssertTrue(orb(["log", emitted[0][3]]).stdout.contains("\n2\n"))
+
+    let unheard = orb(["emit", "tagged"])
+    XCTAssertEqual(unheard.stdout, "")
+    XCTAssertTrue(unheard.stderr.contains("tagged"), unheard.stderr)
+
+    let failed = rows(orb(["emit", "pushed", "--payload", #"{"n":"x"}"#], status: 1).stdout)
+    XCTAssertEqual(failed[0].prefix(3), ["deploy", "e", "failed"])
+    XCTAssertTrue(failed[0][4].hasPrefix("when: "), "\(failed)")
+    XCTAssertTrue(orb(["show", failed[0][3]]).stdout.contains("skipped"), "\(failed)")
+  }
+
   /// 始まっていない実行の数は、1 ページの件数によらない。
   func testRunsShowsPageByPageWhatEachRunWaitsFor() throws {
     openRunner()
