@@ -65,6 +65,23 @@ extension JobRunnerTests {
     XCTAssertFalse(harness.hubRegistry.isHeldByJob(conversationId: conversation.uuidString))
   }
 
+  /// AI が実行する `orb` は、別のチャネルの `orb` が PATH にあっても、同梱のものになる。利用者が開いた会話の PATH は変えない。
+  func testAnAgentFindsTheBundledOrbFirst() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    try register("job", steps: [Self.agent("a", "!say x")])
+
+    XCTAssertEqual(try ended(start("job")).status, .succeeded)
+
+    let bundled = try XCTUnwrap(OrbeRuntimeEnv.bundledBinDir)
+    let settings = harness.effectiveSettingsForWorkspace(Self.workspace)
+    let manual = try harness.adapterResolver.makeLauncher { settings }(.claude)
+    let path = try XCTUnwrap(manual.environment?["PATH"])
+    XCTAssertFalse(path.contains(bundled))
+    let environment = try HarnessTestSupport.readJSON(atPath: self.path("agent-env.json"))
+    XCTAssertEqual(environment["PATH"], .string("\(bundled):\(path)"))
+  }
+
   /// 始められない・途中で異常終了した・ターンが失敗した AI のステップは、理由を残して失敗する。
   func testAnAgentStepThatCannotFinishFailsWithTheReason() throws {
     try Support.stageBundledOrbeMcp()
