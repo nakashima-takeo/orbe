@@ -122,7 +122,7 @@ final class HarnessListModelsRuntimeTests: OrbeTestCase {
     XCTAssertEqual(pools.map { $0["thresholdReached"] }, [.bool(true), .bool(false)])
   }
 
-  /// 優先順・温存・使用量・切替条件・アダプタ構成の変更は 1 つの口で購読リビジョンを進めて理由を伝え、
+  /// 優先順・温存・使用量・切替条件の変更は 1 つの口で購読リビジョンを進めて理由を伝え、
   /// 判定に効かない直近の手動選択の記録では進めない。
   func testFallbackPolicyChangesAreDeliveredThroughSingleSignal() throws {
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
@@ -159,7 +159,6 @@ final class HarnessListModelsRuntimeTests: OrbeTestCase {
         }
       ),
       (.settings, { runtime.notifyFallbackSettingsChanged() }),
-      (.adapterConfiguration(.agy), { runtime.invalidateAdapterConfiguration(for: .agy) }),
     ]
     for (expected, change) in changes {
       let before = reasons.count

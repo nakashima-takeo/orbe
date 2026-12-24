@@ -32,6 +32,7 @@ final class HarnessAdapterCommandEditorModel {
   private(set) var fallbackStatus: HarnessAdapterStatus
 
   @ObservationIgnored private let adapterResolver: HarnessAdapterResolver
+  @ObservationIgnored private let installingKinds: () -> Set<HarnessAgentKind>
   @ObservationIgnored var onApply: (SettingChange, SettingsScope) -> Void = { _, _ in }
   @ObservationIgnored var onStateChanged: () -> Void = {}
   @ObservationIgnored var onRequestFocus: () -> Void = {}
@@ -41,13 +42,15 @@ final class HarnessAdapterCommandEditorModel {
     kind: HarnessAgentKind,
     globalSaved: String?,
     workspaceSaved: String?,
-    adapterResolver: HarnessAdapterResolver
+    adapterResolver: HarnessAdapterResolver,
+    installingKinds: @escaping () -> Set<HarnessAgentKind>
   ) {
     self.kind = kind
     self.activeScope = workspaceSaved != nil ? .workspace : .global
     self.globalSaved = globalSaved
     self.workspaceSaved = workspaceSaved
     self.adapterResolver = adapterResolver
+    self.installingKinds = installingKinds
     let initialBaselines: [SettingsScope: String] = [
       .global: globalSaved ?? "",
       .workspace: workspaceSaved ?? globalSaved ?? "",
@@ -55,7 +58,7 @@ final class HarnessAdapterCommandEditorModel {
     self.baselines = initialBaselines
     self.drafts = initialBaselines
     self.fallbackStatus = adapterResolver.inspect(
-      for: kind, settings: EffectiveSettings(SettingsLayer()))
+      for: kind, settings: EffectiveSettings(SettingsLayer()), installingKinds: installingKinds())
   }
 
   var currentDraft: String {
@@ -71,7 +74,7 @@ final class HarnessAdapterCommandEditorModel {
 
   func refreshFallbackStatus() {
     fallbackStatus = adapterResolver.inspect(
-      for: kind, settings: EffectiveSettings(SettingsLayer()))
+      for: kind, settings: EffectiveSettings(SettingsLayer()), installingKinds: installingKinds())
   }
 
   func savedCommand(for scope: SettingsScope) -> String? {
@@ -241,7 +244,8 @@ final class HarnessAdapterCommandEditorModel {
 
 extension HarnessAdapterCommandEditorModel {
   func fallbackSummary(_ l10n: LocalizationStore) -> String {
-    if let source = fallbackStatus.activeSource, fallbackStatus.resolutionError == nil {
+    switch fallbackStatus.resolution {
+    case .launchable(let source):
       switch source {
       case .managed(let manifest):
         return l10n.format(
@@ -252,15 +256,15 @@ extension HarnessAdapterCommandEditorModel {
           .harnessAdapterSourcePath,
           HarnessAdapterPresentation.formattedPath(executable, kind: kind))
       case .custom:
-        break
+        return l10n.string(.harnessAdapterSourceMissing)
       }
-    }
-    if let error = fallbackStatus.resolutionError {
+    case .installing:
+      return l10n.string(.harnessAdapterSourceMissing)
+    case .failed(let error):
       return error.isMissingAdapter
         ? l10n.string(.harnessAdapterSourceMissing)
         : HarnessAdapterPresentation.errorMessage(error, l10n: l10n)
     }
-    return l10n.string(.harnessAdapterSourceMissing)
   }
 
   func errorMessage(_ error: AgentLaunchCommand.SyntaxError, l10n: LocalizationStore) -> String {

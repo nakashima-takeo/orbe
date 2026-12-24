@@ -208,7 +208,7 @@ extension HarnessEngineTests {
             kind == .codex
               ? HarnessAdapterCommand(
                 executable: waiterScript, arguments: ["--cli-style", "codex"])
-              : try Support.fakeLauncher()(kind)
+              : try await Support.fakeLauncher()(kind)
           },
           contextProvider: provider
         ))

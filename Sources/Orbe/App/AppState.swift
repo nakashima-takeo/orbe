@@ -19,6 +19,9 @@ struct AppStateFile: Codable, Equatable {
   var preferredLanguage: String?
   /// エディター面のサイドバーの幅・開閉（アプリ全体で 1 つ）。
   var editorSidebar: EditorSidebarRecord?
+  /// 利用者がハーネスのアダプタを導入しないと決めた CLI の名前。自動導入の対象から外す。列挙型で持つと、知らない
+  /// 名前が 1 つあるだけでファイル全体が読めなくなるため、文字列で持つ。
+  var declinedHarnessAdapters: [String]?
   /// ハーネスの会話と入力欄の文字の倍率（アプリ全体で 1 つ）。
   var harnessTextZoom: HarnessTextZoomRecord?
 }

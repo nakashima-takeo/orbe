@@ -108,7 +108,7 @@ final class HarnessModelPaletteModel {
   /// モデル候補を取得する（結果は取得状態とキャッシュの変化を受けた `sync()` で一覧へ反映する）。
   func fetchModels(for kind: HarnessAgentKind, force: Bool) {
     guard let store = target.modelProbeStore else { return }
-    Task { @MainActor in _ = await store.fetchModels(for: kind, force: force) }
+    Task { @MainActor in _ = await store.fetchModelsAfterInstall(for: kind, force: force) }
   }
 
   /// モデルポップオーバー表示中の `⌘R` による候補取得・再取得。

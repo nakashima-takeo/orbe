@@ -46,7 +46,7 @@ final class URLSessionHarnessAdapterHTTPTransport: HarnessAdapterHTTPTransport {
   static let fetchRequestTimeout: TimeInterval = 15
   static let fetchResourceTimeout: TimeInterval = 30
   static let downloadRequestTimeout: TimeInterval = 30
-  static let downloadResourceTimeout: TimeInterval = 600
+  static let downloadResourceTimeout: TimeInterval = 3_600
 
   typealias ConfigurationFactory =
     @Sendable (_ requestTimeout: TimeInterval, _ resourceTimeout: TimeInterval) ->

@@ -28,6 +28,7 @@ extension WindowController {
   }
 
   /// 新規・再開の非同期接続を単一骨格で実行する。開始・確立・失敗はそれぞれ 1 回の `.bodyChanged` で確定する。
+  /// アダプタ起因の失敗が確定までの間に解消したときは、失敗を確定せず、接続中のままやり直す。
   /// `WindowController.deinit` 解放を妨げないよう、`await` を跨いで `self` を強参照保持せず
   /// `[weak self]` と `static` 待機関数に分離する。
   @MainActor
@@ -48,52 +49,69 @@ extension WindowController {
     ) { token in
       Task { @MainActor [weak self, weak tab, weak workspace] in
         defer { tab?.harnessBody?.finishConnectTask(token: token) }
-        guard self?.canContinueHarnessConnect(tab: tab, workspace: workspace, token: token) == true
-        else { return }
-        do {
-          let hub: HarnessHub
-          if case .resume(let saved, let customConnector?) = mode {
-            guard let startTab = tab, let startWorkspace = workspace else { return }
-            hub = try await customConnector(saved, startTab, startWorkspace, registry)
-          } else {
-            try await Self.waitForStoppingBeforeConnect(
-              conversationId: conversationId, registry: registry)
-            let plan =
-              self?.prepareHarnessConnectPlan(
-                mode: mode, tab: tab, workspace: workspace, token: token) ?? .skip
-            switch plan {
-            case .skip:
-              return
-            case .fresh(let options):
-              hub = try await registry.openNew(options)
-            case .resume(let saved, let options):
-              hub = try await registry.openResumed(saved: saved, options: options)
+        while self?.canContinueHarnessConnect(tab: tab, workspace: workspace, token: token) == true
+        {
+          do {
+            let hub: HarnessHub
+            if case .resume(let saved, let customConnector?) = mode {
+              guard let startTab = tab, let startWorkspace = workspace else { return }
+              hub = try await customConnector(saved, startTab, startWorkspace, registry)
+            } else {
+              try await Self.waitForStoppingBeforeConnect(
+                conversationId: conversationId, registry: registry)
+              let plan =
+                self?.prepareHarnessConnectPlan(
+                  mode: mode, tab: tab, workspace: workspace, token: token) ?? .skip
+              switch plan {
+              case .skip:
+                return
+              case .fresh(let options):
+                hub = try await registry.openNew(options)
+              case .resume(let saved, let options):
+                hub = try await registry.openResumed(saved: saved, options: options)
+              }
             }
-          }
-          let attached =
-            self?.canAttachHarnessHub(
-              hub, conversationId: conversationId, tab: tab, token: token) == true
-            && tab?.harnessBody?.completeConnectTask(token: token, attaching: hub) == true
-          guard attached else {
+            let attached =
+              self?.canAttachHarnessHub(
+                hub, conversationId: conversationId, tab: tab, token: token) == true
+              && tab?.harnessBody?.completeConnectTask(token: token, attaching: hub) == true
+            guard !attached else { return }
             registry.beginShutdown(hub: hub)
-            if Self.shouldRecordConnectFailure(
-              for: tab?.harnessBody, token: token, registry: registry)
-            {
-              throw HarnessHubError.hubClosed
+            throw HarnessHubError.hubClosed
+          } catch {
+            guard
+              Self.shouldRecordConnectFailure(
+                for: tab?.harnessBody, token: token, registry: registry),
+              let failedBody = tab?.harnessBody
+            else { return }
+            if self?.isAdapterFailureResolved(error, mode: mode, workspace: workspace) == true {
+              continue
             }
+            self?.recordHarnessConnectFailure(
+              error, mode: mode, body: failedBody, workspace: workspace, token: token)
             return
           }
-        } catch {
-          guard
-            Self.shouldRecordConnectFailure(
-              for: tab?.harnessBody, token: token, registry: registry),
-            let failedBody = tab?.harnessBody
-          else { return }
-          self?.recordHarnessConnectFailure(
-            error, mode: mode, body: failedBody, workspace: workspace, token: token)
         }
       }
     }
+  }
+
+  /// アダプタ起因の失敗が、起動コマンドの解決から失敗の確定までの間に解消した（導入が始まった場合を含む）か。
+  /// 使えるかどうかの変化による自動再接続は接続中のタブを対象にしないので、間に起きた変化はここで拾う。
+  @MainActor
+  private func isAdapterFailureResolved(
+    _ error: Error, mode: HarnessConnectMode, workspace: Workspace?
+  ) -> Bool {
+    let failure = HarnessConnectFailure.from(error)
+    guard failure.adapterError != nil, let workspace else { return false }
+    let requiredKind: HarnessAgentKind?
+    switch mode {
+    case .fresh(_, let target, _): requiredKind = target.kind
+    case .resume(let saved, _): requiredKind = Self.requiredAdapterKind(of: saved, failure: failure)
+    }
+    guard let requiredKind else { return false }
+    return inspectHarnessWorkspace(workspace).environment.adapterStatuses[requiredKind]?
+      .isAvailable == true
   }
 
   /// 非同期接続の失敗を確定する。初回接続は最新の設定・環境を引き取ったうえで失敗を裁定し、
@@ -122,7 +140,8 @@ extension WindowController {
         return
       }
       let inspection = inspectHarnessWorkspace(workspace)
-      let nextFailure = inspection.refreshFreshDraft(&draft, failure: failure)
+      let nextFailure = inspection.refreshFreshDraft(
+        &draft, failure: failure, availabilityChanged: false)
       body.failConnectTask(
         token: token,
         binding: .fresh(draft: draft, environment: inspection.environment, failure: nextFailure),

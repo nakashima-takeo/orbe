@@ -13,10 +13,12 @@ extension DesignSceneFixtures {
       kind: kind, customCommand: nil, managedState: .notInstalled,
       detectedPath: available ? "/usr/bin/\(kind.pathExecutable)" : nil,
       nodeToolchain: HarnessNodeToolchain(node: "/usr/bin/node", npm: "/usr/bin/npm"),
-      activeSource: available
-        ? .shellPATH(executable: "/usr/bin/\(kind.pathExecutable)", arguments: kind.pathArguments)
-        : nil,
-      updateState: nil, resolutionError: available ? nil : .adapterNotInstalled(kind))
+      resolution: available
+        ? .launchable(
+          .shellPATH(
+            executable: "/usr/bin/\(kind.pathExecutable)", arguments: kind.pathArguments))
+        : .failed(.adapterNotInstalled(kind)),
+      updateState: nil)
   }
 
   nonisolated static func harnessCatalogOptions(_ values: [String])

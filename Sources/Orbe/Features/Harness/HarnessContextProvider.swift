@@ -17,7 +17,9 @@ struct HarnessAdapterCommand: Equatable, Sendable {
   }
 }
 
-typealias HarnessAdapterLauncher = (HarnessAgentKind) throws -> HarnessAdapterCommand
+/// 起動コマンドの解決口。導入中の CLI は、導入の完了を待ってから解決する。
+typealias HarnessAdapterLauncher =
+  @MainActor (HarnessAgentKind) async throws -> HarnessAdapterCommand
 
 /// 役割定義の所属層。再開時の同名すり替えを防ぐためセッションと DB に固定する。
 enum HarnessRoleSource: String, Codable, Equatable, Hashable, Sendable {

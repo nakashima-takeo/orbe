@@ -18,7 +18,7 @@ final class HarnessAdapterManager {
     let archiveLimits: HarnessArchiveLimits
     /// 世代切替・`uninstall`・`pruneUnusedGenerations` で旧世代回収可否を判定するコールバック。
     /// 必須契約:
-    /// 1. `resolveCommand` と同一 `@MainActor` ターン内で `await` を挟まず `true` へ遷移する。
+    /// 1. 起動コマンドの解決を始める前に `true` へ遷移する。
     /// 2. `.ready` に加え、起動中（`.connecting`）および終了処理中（`.closing`、プロセスグループ `killpg` と
     ///    リーダー `waitpid` 回収完了まで。`.starting` / `.stopping` / `stoppingSessions` /
     ///    `cancelReconnecting` 待ちを含む）も `true` を返す。
@@ -62,7 +62,7 @@ final class HarnessAdapterManager {
   var onStateChange: (@MainActor (HarnessAgentKind) -> Void)?
 
   /// - Parameter isKindInUse: 種別ごとの稼働判定。`Dependencies.isKindInUse` の 3 条件
-  ///   （`resolveCommand` と同一 `@MainActor` ターン内遷移、起動中・終了処理中を含む、子・孫セッションを含む）を満たすこと。
+  ///   （起動コマンドの解決を始める前の遷移、起動中・終了処理中を含む、子・孫セッションを含む）を満たすこと。
   init(
     adaptersFolder: (@Sendable () -> URL?)? = nil,
     transport: (any HarnessAdapterHTTPTransport)? = nil,
