@@ -14,6 +14,18 @@ extension JobRunnerTests {
     try XCTUnwrap(runner.store.openAttempts().first?.processGroup).number
   }
 
+  /// SIGTERM を無視する子（環境変数は読み取れる）を、テストが終わるまで背景で動かし、番号を
+  /// `name` に書く、シェルの文。動き始めると `ready` ができる。
+  private func stubbornAgent(_ gate: CommandGate, pidIn name: String) -> String {
+    "(trap '' TERM; exec '\(HarnessTestSupport.fakeACPPath)' --dump-env '\(path("ready"))'"
+      + " < '\(gate.path)') & \(record("$!", in: name))"
+  }
+
+  /// `pid` の子が動いていれば `together`、いなければ `alone` を出力するステップ。
+  private var checkingStep: JobFields {
+    Self.shell("a", "kill -0 $(cat '\(path("pid"))') 2>/dev/null && echo together || echo alone")
+  }
+
   // MARK: - 終了
 
   /// 中断するのは、動いているステップのある実行だけ。待っている実行は残し、前回の終了で残したことを示す印を付けて続ける。待つ時間の
@@ -80,22 +92,11 @@ extension JobRunnerTests {
   func testALeftoverProcessIsStoppedBeforeTheNextRunStarts() throws {
     openRunner(isTimed: true)
     let gate = try CommandGate()
-    let agent = HarnessTestSupport.fakeACPPath
     // 起動したシェルは SIGTERM で先に終わり、SIGTERM を無視する子だけが残る。
     try register(
       "holder", Self.port,
-      steps: [
-        Self.shell(
-          "a",
-          "(trap '' TERM; exec '\(agent)' --dump-env '\(path("ready"))' < '\(gate.path)') & "
-            + "\(record("$!", in: "pid")); wait")
-      ])
-    try register(
-      "next", Self.port,
-      steps: [
-        Self.shell(
-          "a", "kill -0 $(cat '\(path("pid"))') 2>/dev/null && echo together || echo alone")
-      ])
+      steps: [Self.shell("a", "\(stubbornAgent(gate, pidIn: "pid")); wait")])
+    try register("next", Self.port, steps: [checkingStep])
     let holder = try start("holder")
     for name in ["pid", "ready"] { awaitFile(name) }
     let next = try start("next")
@@ -121,6 +122,80 @@ extension JobRunnerTests {
     XCTAssertEqual(interrupted.status, .cancelled)
     let reason = try XCTUnwrap(interrupted.steps["a"]?.reason)
     XCTAssertFalse(reason.contains("\(leader)"), "止まったので、残っているとは書かない: \(reason)")
+  }
+
+  /// 回収の途中で終わると、証明に使ったプロセスが先に消えて、環境変数を読めない macOS 付属のプログラムだけが残ることがある。
+  func testProcessesLeftByAnInterruptedRecoveryAreStoppedBeforeTheNextRunStarts() throws {
+    openRunner(isTimed: true)
+    let gate = try CommandGate()
+    try register(
+      "holder", Self.port,
+      steps: [
+        Self.shell(
+          "a",
+          "\(stubbornAgent(gate, pidIn: "agent")); "
+            + "(trap '' TERM; touch '\(path("sleeping"))'; exec /bin/sleep 120) & "
+            + "\(record("$!", in: "pid")); wait")
+      ])
+    try register("next", Self.port, steps: [checkingStep])
+    _ = try start("holder")
+    for name in ["agent", "pid", "ready", "sleeping"] { awaitFile(name) }
+    let next = try start("next")
+    let (leader, left) = (try runningGroup(), try pid(in: "pid"))
+    defer { kill(left, SIGKILL) }
+    runner.close()
+    pumpMain(until: { ProcessGroupRecord(leader: leader) == nil }, "前提: 起動したシェルが終わっている")
+
+    let interrupted = ManualClock()
+    launchRunner(clock: interrupted.makeTimers().clock)
+    pumpMain(until: { interrupted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
+    let agent = try pid(in: "agent")
+    kill(agent, SIGKILL)
+    assertGone(agent)
+    XCTAssertEqual(runner.phase, .preparing, "前提: 回収の途中")
+    runner.close()
+    XCTAssertEqual(kill(left, 0), 0, "前提: 子が残っている")
+
+    let restarted = ManualClock()
+    launchRunner(clock: restarted.makeTimers().clock)
+    pumpMain(until: { restarted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
+    restarted.advance(by: JobCommand.grace.kill * 1.1)
+    awaitReady()
+
+    XCTAssertEqual(try ended(next).result("a")?.output, "alone")
+  }
+
+  /// 空き容量を使い切っているプロセスが残ると、保存できないままになる。
+  func testALeftoverProcessIsStoppedEvenIfItCannotBeSaved() throws {
+    openRunner(isTimed: true)
+    let gate = try CommandGate()
+    try register(
+      "job", steps: [Self.shell("a", "\(stubbornAgent(gate, pidIn: "pid")); wait")])
+    let job = try start("job")
+    for name in ["pid", "ready"] { awaitFile(name) }
+    let left = try pid(in: "pid")
+    defer { kill(left, SIGKILL) }
+    runner.close()
+
+    let restarted = ManualClock()
+    launchRunner(clock: restarted.makeTimers().clock)
+    // 閉じる前にトリガーを足すと、開くときの検査で、DB が退避される。
+    var isBlocked = false
+    runner.store.whenSettled {
+      isBlocked =
+        (try? self.execute(
+          """
+          CREATE TRIGGER full BEFORE UPDATE OF process_members ON step_attempts
+          BEGIN SELECT RAISE(ABORT, 'full'); END
+          """)) != nil
+    }
+    pumpMain(until: { restarted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
+    restarted.advance(by: JobCommand.grace.kill * 1.1)
+    awaitReady()
+
+    XCTAssertTrue(isBlocked, "前提: 保存できない")
+    assertGone(left)
+    XCTAssertEqual(try stored(job).status, .cancelled)
   }
 
   /// 動き出す前に終わったコマンドは、何もしていないので、やり直してよい。動き出した後に終わったものと、理由で見分けられる。
@@ -155,7 +230,7 @@ extension JobRunnerTests {
       openRunner(isTimed: true)
       let name = "holder-\(isCancelled)"
       let gate = try CommandGate(name)
-      // 環境変数を空にし、先頭のプロセスの開始時刻だけで見分けさせる。
+      // 環境変数を空にし、記録したプロセスの開始時刻だけで見分けさせる。
       let script = path("script-\(isCancelled)")
       try "trap '' TERM; \(record("$$", in: "pid-\(isCancelled)")); \(gate.wait)\n"
         .write(toFile: script, atomically: true, encoding: .utf8)
@@ -168,7 +243,11 @@ extension JobRunnerTests {
       let group = try runningGroup()
       defer { kill(group, SIGKILL) }
       if isCancelled { try runner.cancel(holder) }
-      try execute("UPDATE step_attempts SET process_started_micros = process_started_micros - 1")
+      try execute(
+        """
+        UPDATE step_attempts SET process_members = json_set(
+          process_members, '$[0].startedAt', process_members ->> '$[0].startedAt' - 1)
+        """)
       runner.close()
 
       openRunner()

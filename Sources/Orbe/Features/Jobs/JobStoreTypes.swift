@@ -102,8 +102,8 @@ struct OpenStepAttempt: Equatable {
 
 enum StepAttemptEvent: Equatable, Sendable {
   case began(StepAddress)
-  /// 起動したプロセスを記録する。コマンドは、この記録を保存した後に動き出す。
-  case launched(StepAddress, ProcessGroupRecord)
+  /// 今のプロセスを記録する。コマンドを動かす前と、残ったプロセスを止める前に保存する。
+  case processes(StepAddress, ProcessGroupRecord)
   case ended(StepAddress, StepAttemptEnd)
 }
 

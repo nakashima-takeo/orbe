@@ -61,14 +61,16 @@ extension JobDatabase {
         SELECT ?1, ?2, coalesce(max(number), 0) + 1, ?3
         FROM step_attempts WHERE run_id = ?1 AND step_id = ?2
         """, Self.values(step) + [.date(now)])
-    case .launched(let launched, let group):
-      step = launched
+    case .processes(let running, let group):
+      step = running
       recorded = try db.select(
         """
-        UPDATE step_attempts SET process_group = ?3, process_started_micros = ?4
+        UPDATE step_attempts SET process_group = ?3, process_members = ?4
         WHERE \(Self.isOpenAttempt) RETURNING number
         """,
-        Self.values(step) + [.integer(Int64(group.number)), .integer(group.startedAt)]
+        Self.values(step) + [
+          .integer(Int64(group.number)), .text(try Self.json(group.members)),
+        ]
       ) { _ in }
     case .ended(let ended, let end):
       step = ended
@@ -96,18 +98,19 @@ extension JobDatabase {
   func openAttempts() throws -> [OpenStepAttempt] {
     try db.select(
       """
-      SELECT a.run_id, a.step_id, a.process_group, a.process_started_micros
+      SELECT a.run_id, a.step_id, a.process_group, a.process_members
       FROM runs CROSS JOIN step_attempts a ON a.run_id = runs.id
       WHERE runs.ended_at IS NULL AND a.ended_at IS NULL
       ORDER BY runs.position
       """, []
     ) { row in
-      let number = row.optionalInt64(at: 2).map(pid_t.init)
-      let startedAt = row.optionalInt64(at: 3)
-      return OpenStepAttempt(
+      OpenStepAttempt(
         step: StepAddress(run: try row.requiredUUID(at: 0), step: try row.requiredText(at: 1)),
-        processGroup: number.flatMap { number in
-          startedAt.map { ProcessGroupRecord(number: number, startedAt: $0) }
+        processGroup: try row.optionalInt64(at: 2).map { number in
+          ProcessGroupRecord(
+            number: pid_t(number),
+            members: try JSONDecoder().decode(
+              Set<ProcessIdentity>.self, from: Data(try row.requiredText(at: 3).utf8)))
         })
     }
   }

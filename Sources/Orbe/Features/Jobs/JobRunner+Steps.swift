@@ -158,7 +158,7 @@ extension JobRunner {
     _ group: ProcessGroupRecord
   ) {
     guard phase == .ready else { return process.stop() }
-    do { try record(.launched(address, group), then: process.resume) } catch {
+    do { try record(.processes(address, group), then: process.resume) } catch {
       running.refusal = "could not record the process: \(error)"
       process.stop()
     }

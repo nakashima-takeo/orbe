@@ -19,13 +19,37 @@ extension JobRunner {
         }
       }
       DispatchQueue.global(qos: .userInitiated).async { [clock] in
-        let remaining = LeftoverProcessGroup.stop(
-          groups, killGrace: JobCommand.grace.kill, clock: clock)
+        let remaining = try? LeftoverProcessGroup.stop(
+          groups, killGrace: JobCommand.grace.kill, clock: clock
+        ) { records in
+          try DispatchQueue.main.sync {
+            try MainActor.assumeIsolated { try self.saveProcesses(records, of: attempts) }
+          }
+        }
+        guard let remaining else { return }
         DispatchQueue.main.async {
           MainActor.assumeIsolated { self.restoreRuns(attempts, remaining) }
         }
       }
     } catch { giveUp("the job database is unavailable: \(error)") }
+  }
+
+  /// 残ったプロセスを止めている途中で Orbe が終わっても、次の起動で証明できるように、今の記録を保存する。`records` のキーは、`attempts` が
+  /// 持つ記録。エラーを投げるのは、止めるのをやめるとき。
+  private func saveProcesses(
+    _ records: [ProcessGroupRecord: ProcessGroupRecord], of attempts: [OpenStepAttempt]
+  ) throws {
+    let events = attempts.compactMap { attempt in
+      attempt.processGroup.flatMap { records[$0] }.map {
+        StepAttemptEvent.processes(attempt.step, $0)
+      }
+    }
+    do { try store.save(JobStateChanges(attempts: events), now: now()) } catch {
+      // もう終了するので、続きは次の起動に任せる。
+      if isQuitting { throw error }
+      // 保存できなくても止める。空き容量を使い切っているプロセスが残ると、保存できないままになる。
+      NSLog("%@", "[jobs] failed to save the processes to stop: \(error)")
+    }
   }
 
   private func giveUp(_ reason: String) {
