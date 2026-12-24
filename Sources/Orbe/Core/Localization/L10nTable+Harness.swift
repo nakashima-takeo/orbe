@@ -55,8 +55,16 @@ extension L10n {
       "A job is still running in this workspace"
     ),
     .jobCloseConfirmWorkspaceMessage: (
-      "削除すると実行中のジョブは中断され、登録したジョブと履歴も削除されます。",
-      "Removing this workspace will interrupt running jobs and delete its jobs and their history."
+      "削除すると実行中のジョブは中断されます。",
+      "Removing this workspace will interrupt running jobs."
+    ),
+    .registeredJobRemoveConfirmTitle: (
+      "この workspace に登録したジョブがあります",
+      "Jobs are registered in this workspace"
+    ),
+    .registeredJobRemoveConfirmMessage: (
+      "登録したジョブ（%lld 件）も、実行の履歴ごと削除されます。",
+      "Registered jobs (%lld) and their run history will also be deleted."
     ),
     .closeConfirmWorkspaceMultipleTitle: (
       "この workspace に実行中の処理があります",

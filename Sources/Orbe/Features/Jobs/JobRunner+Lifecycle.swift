@@ -36,7 +36,8 @@ extension JobRunner {
   private func restoreRuns(
     _ attempts: [OpenStepAttempt], _ remaining: Set<ProcessGroupRecord>
   ) {
-    guard !isQuitting, phase == .preparing else { return }
+    guard !isQuitting else { return }
+    guard store.isAvailable else { return giveUp(store.unavailableReason ?? "") }
     var reasons: [StepAddress: String] = [:]
     var notes: [UUID: String] = [:]
     for attempt in attempts {
@@ -91,6 +92,9 @@ extension JobRunner {
       run.caller == nil && run.hasActiveSteps && (workspace == nil || run.workspace == workspace)
     }
   }
+
+  /// 登録したジョブの数。ジョブ DB を使えなければ 0。数がまだ分からないときも 0 になるので、`whenReady` を待ってから呼ぶ。
+  func jobCount(in workspace: UUID) -> Int { (try? store.jobCount(in: workspace)) ?? 0 }
 
   /// ワークスペースの実行をすべて中断し、ジョブを履歴ごと消す。
   func removeWorkspace(_ workspace: UUID) {

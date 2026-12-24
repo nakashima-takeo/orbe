@@ -1,4 +1,5 @@
 import Foundation
+import OrbeJobCore
 
 /// 引数の型。動詞の表の行が受ける鍵ごとに持ち、読み手はこの型で値を確かめる。
 indirect enum ControlParamType: Equatable {
@@ -16,6 +17,8 @@ indirect enum ControlParamType: Equatable {
   case absolutePath
   /// JSON の値なら何でも（値の検証は受け手が持つ）。
   case any
+  /// 数を書き換えずに読む JSON の値（値の検証は受け手が持つ）。`any` が使う `JSONSerialization` は、小数を近い別の値にする。
+  case json
   /// `null` で外せる値。鍵が無いのは省略で、`null` とは別。
   case clearable(ControlParamType)
 }
@@ -32,17 +35,21 @@ enum ClearableValue<Value> {
 struct ControlParams {
   private let values: [String: Any]
   private let types: [String: ControlParamType]
+  /// `json` の引数の値。
+  private let jsonValues: [String: JSONValue]
   /// 入れ子のオブジェクトの欄の場所の前置き（`chain[0].`）。
   private let prefix: String
 
   init(
-    _ values: [String: Any], accepting types: [String: ControlParamType], prefix: String = ""
+    _ values: [String: Any], accepting types: [String: ControlParamType],
+    jsonValues: [String: JSONValue] = [:], prefix: String = ""
   ) throws(ControlError) {
     if let unknown = values.keys.sorted().first(where: { types[$0] == nil }) {
       throw ControlError(code: -32602, message: "unknown \(prefix)\(unknown)")
     }
     self.values = values
     self.types = types
+    self.jsonValues = jsonValues
     self.prefix = prefix
   }
 
@@ -50,7 +57,10 @@ struct ControlParams {
   private static let envelopeKeys: Set = ["jsonrpc", "id", "method", "params"]
 
   /// 要求の `params`（省いた要求は引数なし）から作る。封筒の知らない鍵も断る（書き損じた `params` を省略と読まない）。
-  init(request: [String: Any], accepting types: [String: ControlParamType]) throws(ControlError) {
+  /// `line` は要求の行で、`json` の引数があるときだけ読む。
+  init(
+    request: [String: Any], line: Data, accepting types: [String: ControlParamType]
+  ) throws(ControlError) {
     if let unknown = request.keys.sorted().first(where: { !Self.envelopeKeys.contains($0) }) {
       throw ControlError(code: -32602, message: "unknown \(unknown)")
     }
@@ -60,7 +70,18 @@ struct ControlParams {
     case let object as [String: Any]: values = object
     default: throw ControlError(code: -32602, message: "invalid params")
     }
-    try self.init(values, accepting: types)
+    let jsonValues = types.values.contains(.json) ? try Self.jsonValues(line) : [:]
+    try self.init(values, accepting: types, jsonValues: jsonValues)
+  }
+
+  private static func jsonValues(_ line: Data) throws(ControlError) -> [String: JSONValue] {
+    let request: JSONValue
+    do { request = try JSONValue(json: line, outerNest: JSONValue.messageNest) } catch {
+      throw ControlError(code: -32602, message: "invalid params: \(error.reason)")
+    }
+    guard case .object(let envelope) = request, case .object(let params)? = envelope["params"]
+    else { return [:] }
+    return params
   }
 
   func missing(_ key: String) -> ControlError {
@@ -107,6 +128,11 @@ struct ControlParams {
   /// 型を問わない値（`null` も値）。
   func value(_ key: String) throws(ControlError) -> Any {
     try required(key, read(key, .any) { $0 })
+  }
+
+  func json(_ key: String) throws(ControlError) -> JSONValue {
+    assert(types[key] == .json, "\(prefix)\(key) is not a json argument here")
+    return try required(key, jsonValues[key])
   }
 
   private static let workspaceKey = "workspaceId"

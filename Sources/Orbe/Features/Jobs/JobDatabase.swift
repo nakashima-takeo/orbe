@@ -142,6 +142,12 @@ extension JobDatabase {
     try jobs("WHERE workspace_id = ?1 AND id = ?2", Self.values(key)).first
   }
 
+  func jobCount(in workspace: UUID) throws -> Int {
+    try db.select("SELECT count(*) FROM jobs WHERE workspace_id = ?1", [.uuid(workspace)]) {
+      $0.int(at: 0)
+    }[0]
+  }
+
   private func jobs(_ clause: String, _ values: [SQLiteValue]) throws -> [StoredJob] {
     try db.select(
       "SELECT workspace_id, id, version, enabled, definition_json FROM jobs \(clause)", values

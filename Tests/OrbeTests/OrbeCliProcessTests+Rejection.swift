@@ -103,7 +103,7 @@ extension OrbeCliProcessTests {
   /// `orb tab list 2` は絞り込みが効かず全 WS のタブが出て、`orb tab close 5 6` は 6 に触れない。
   /// いずれも exit 0 で、終了コードにも stdout にも stderr にも現れない。
   ///
-  /// 24 サブコマンド（`session restore` は位置引数が可変長で溢れが無い）を全て並べるのは、席の数が
+  /// 40 サブコマンド（`session restore` は位置引数が可変長で溢れが無い）を全て並べるのは、席の数が
   /// 各コマンドの申告制だから——1 つ書き忘れても他が緑なら気づけない。`ORBE_TAB` を置くのは、tab 系が既定へ逸れる前に落ちることを見るため。
   func testExcessPositionalsAreRejectedInsteadOfSilentlyDropped() {
     for args in [
@@ -131,6 +131,22 @@ extension OrbeCliProcessTests {
       ["session", "log", "extra"],
       ["session", "closed", "extra"],
       ["wait", "5", "6"],
+      ["job", "list", "extra"],
+      ["job", "get", "nightly", "extra"],
+      ["job", "set", "job.json", "--workspace", "current"],  // --file の書き忘れ
+      ["job", "dry-run", "job.json", "--workspace", "current"],
+      ["job", "enable", "nightly", "extra"],
+      ["job", "disable", "nightly", "extra"],
+      ["job", "delete", "nightly", "extra"],
+      ["job", "export", "bundle.json"],
+      ["job", "import", "bundle.json", "--workspace", "current"],
+      ["job", "resource", "list", "extra"],
+      ["job", "resource", "set", "db", "2"],  // --capacity の書き忘れ
+      ["job", "resource", "delete", "db", "extra"],
+      ["calendar", "list", "extra"],
+      ["calendar", "get", "jp", "extra"],
+      ["calendar", "set", "jp.json"],
+      ["calendar", "delete", "jp", "extra"],
     ] {
       failure(
         ControlProcess.orbWithoutServer(args, env: ["ORBE_TAB": "1"]), code: 2,

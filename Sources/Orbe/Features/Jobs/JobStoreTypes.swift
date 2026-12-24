@@ -49,6 +49,13 @@ struct StoredJob: Equatable {
   let definition: Result<JobDefinition, UnreadableContent>
 }
 
+/// まとめて作ったものの版。キーは、ID かリソースの名前。
+struct BundleVersions: Equatable {
+  var calendars: [String: Int] = [:]
+  var resources: [String: Int] = [:]
+  var jobs: [String: Int] = [:]
+}
+
 struct StoredRun: Equatable {
   let id: UUID
   let job: JobKey

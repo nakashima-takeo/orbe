@@ -8,6 +8,8 @@ final class ControlServer {
   nonisolated(unsafe) static let shared = ControlServer()
 
   weak var target: ControlTarget?
+  /// ジョブ基盤（main でだけ触れる）。
+  var jobs: JobRunner?
 
   private struct SocketID: Equatable {
     let dev: dev_t
@@ -46,6 +48,7 @@ final class ControlServer {
 
   func stop() {
     target = nil
+    jobs = nil
     queue.sync {
       acceptSource?.cancel()
       acceptSource = nil
@@ -214,7 +217,7 @@ final class ControlServer {
     }
     let params: ControlParams
     do throws(ControlError) {
-      params = try ControlParams(request: obj, accepting: verb.params)
+      params = try ControlParams(request: obj, line: line, accepting: verb.params)
     } catch {
       if case .silent = verb.reply { return }
       conn.respond(id: id, result: .failure(error))
@@ -230,6 +233,8 @@ final class ControlServer {
       }
     case .connection(let handler):
       handler(self)(id, params, conn)
+    case .jobs(let missing, let handler):
+      withJobs(id: id, conn: conn, missing: missing) { try handler($0, params) }
     case .silent(let handler):
       handler(self)(params)
     }

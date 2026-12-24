@@ -6,9 +6,11 @@ import AppKit
 signal(SIGPIPE, SIG_IGN)
 
 // 親エージェントのセッション判定マーカーと、親の Orbe のタブから継いだ値（注入した印・シェル統合の機能一覧・
-// PATH の GUI 本体のディレクトリ）を一掃する。
+// PATH の GUI 本体のディレクトリ）と、親の Orbe のジョブから継いだ値を一掃する。
 // CLAUDE_CODE_USE_BEDROCK / _USE_VERTEX 等のユーザー設定・認証系は子が必要とするため残す。
-for key in OrbeRuntimeEnv.inheritedSessionMarkers + OrbeRuntimeEnv.markerNames {
+for key in OrbeRuntimeEnv.inheritedSessionMarkers + OrbeRuntimeEnv.markerNames
+  + JobCommand.variableNames
+{
   unsetenv(key)
 }
 setenv(OrbeRuntimeEnv.shellFeaturesName, "", 1)

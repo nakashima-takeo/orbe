@@ -196,13 +196,13 @@ extension JobRunnerTests {
   func testASubjobThatCannotBeCalledFailsItsStep() throws {
     openRunner()
     try register("strict", ["params": ["n": ["type": "number"]]], steps: [Self.shell("a", "true")])
-    try register(
+    try registerUnchecked(
       "caller",
       steps: [
         Self.subjob("unknown", "no-such-job"),
         Self.subjob("value", "strict", ["params": ["n": "text"]]),
       ])
-    try register("endless", steps: [Self.subjob("again", "endless")])
+    try registerUnchecked("endless", steps: [Self.subjob("again", "endless")])
 
     let caller = try ended(start("caller"))
     XCTAssertEqual(caller.statuses, ["unknown": .failed, "value": .failed])

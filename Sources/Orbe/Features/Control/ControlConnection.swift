@@ -5,8 +5,8 @@ import Foundation
 /// fd は非ブロッキング。送信は per-connection 出力バッファ + writeSource で backpressure を持つ。
 /// fd・source・buffer 操作はすべて serial queue 上に閉じ、順序保証の前提を崩さない。
 final class Connection: Hashable {
-  /// 改行無しの 1 行上限（1 MiB）。制御 JSON-RPC は通常数 KB なので十分広く、枯渇を防ぐ。
-  private static let maxLineBytes = 1 << 20
+  /// 改行無しの 1 行上限（8 MiB）。枯渇を防ぐ。送信と同じ広さで、`job_export` が返せたものは `job_import` で受け取れる。
+  private static let maxLineBytes = 8 << 20
   /// 出力滞留上限（8 MiB）。get_tab_text の scrollback 全体でも収まる広さを取りつつ、
   /// 読まないクライアントを有限で切る。
   private static let maxOutBytes = 8 << 20

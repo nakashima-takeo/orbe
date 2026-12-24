@@ -33,6 +33,8 @@ final class ControlWire {
 
   /// `ControlServer.shared.target` は weak なので、Fake の寿命はここが持つ。
   let target: FakeControlTarget?
+  /// ワークスペースは `FakeControlTarget.workspaceId` の 1 つで、何も登録していない。
+  let jobs: JobRunner
 
   private var clientFD: Int32 = -1
   /// 読んだが行に切れていない残り。
@@ -45,7 +47,15 @@ final class ControlWire {
 
   init(target: FakeControlTarget?) {
     self.target = target
+    jobs = MainActor.assumeIsolated {
+      JobRunner(
+        extensionCatalog: { _ in nil },
+        workspaceFolder: {
+          $0 == FakeControlTarget.workspaceId ? TestScratch.caseDir.path : nil
+        })
+    }
     ControlServer.shared.target = target
+    ControlServer.shared.jobs = jobs
 
     var fds: [Int32] = [-1, -1]
     let made = socketpair(AF_UNIX, SOCK_STREAM, 0, &fds)
@@ -84,6 +94,18 @@ final class ControlWire {
       clientFD = -1
     }
     ControlServer.shared.target = nil
+    ControlServer.shared.jobs = nil
+    closeJobs()
+  }
+
+  /// 裏で DB を開き終わるのを待つ。待たずにテストが終わると、一時フォルダが消えた後に開こうとする。
+  private func closeJobs() {
+    MainActor.assumeIsolated {
+      var isReady = false
+      jobs.whenReady { isReady = true }
+      pumpMain(until: { isReady }, "ジョブ基盤が使えるようにならない")
+      jobs.close()
+    }
   }
 
   // MARK: - 送信

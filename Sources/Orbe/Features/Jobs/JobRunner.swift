@@ -23,6 +23,8 @@ final class JobRunner {
   let clock: TimerClock
   /// 今の Mac のタイムゾーンを読む。
   let readTimeZone: () -> TimeZone
+  /// ワークスペースで使えるロールとスキル。ワークスペースが無ければ nil。
+  let extensionCatalog: (UUID) -> HarnessExtensionRuntimeView?
   /// ワークスペースのフォルダ。ワークスペースが無ければ nil。
   let workspaceFolder: (UUID) -> String?
 
@@ -68,12 +70,14 @@ final class JobRunner {
   init(
     folder: URL? = nil, now: @escaping () -> Date = { Date() }, clock: TimerClock = .uptime,
     localTimeZone: @escaping () -> TimeZone = { .current },
+    extensionCatalog: @escaping (UUID) -> HarnessExtensionRuntimeView?,
     workspaceFolder: @escaping (UUID) -> String?
   ) {
     self.now = now
     self.clock = clock
     readTimeZone = localTimeZone
     self.localTimeZone = localTimeZone()
+    self.extensionCatalog = extensionCatalog
     self.workspaceFolder = workspaceFolder
     var onFault: ((String) -> Void)?
     store = JobStore.open(folder: folder, now: now()) { onFault?($0) }
