@@ -120,6 +120,30 @@ extension JobRunnerTests {
     XCTAssertTrue(shown.contains("\nwaits: a:port\nwaitingRuns: 2\n"), shown)
   }
 
+  /// 長く待つ間に、Orbe が終了することがある。
+  func testAWaitCutOffByTheEndOfOrbeSaysSo() throws {
+    openRunner()
+    serveOrb()
+    let gate = try CommandGate()
+    try register("job", steps: [Self.shell("a", gate.wait)])
+    let run = try start("job")
+    let runner = runner
+    let stopWhenWaiting = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { timer in
+      MainActor.assumeIsolated {
+        guard !runner.runWaiters.isEmpty else { return }
+        timer.invalidate()
+        ControlServer.shared.stop()
+      }
+    }
+    defer { stopWhenWaiting.invalidate() }
+
+    let outcome = orb(["wait", run.uuidString], status: 1)
+
+    XCTAssertEqual(outcome.stdout, "")
+    XCTAssertTrue(outcome.stderr.contains("connection closed before the response"), outcome.stderr)
+    XCTAssertTrue(outcome.stderr.contains("Orbe may have quit"), outcome.stderr)
+  }
+
   /// 制御文字は、応答の中で 6 倍の長さになる。1 度に返せない分は、古い記録から省く。
   func testTheLongestOutputsAreReadableFromTheNewestAttempt() throws {
     openRunner()
