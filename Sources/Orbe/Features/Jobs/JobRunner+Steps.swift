@@ -121,7 +121,7 @@ extension JobRunner {
     let command = running.command
     launchQueue.async {
       let spec = Result { () throws -> BackgroundProcess.Spec in
-        try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
+        try JobCommand.createArtifacts(artifacts)
         return try command.spec(outputFile: outputFile)
       }
       Self.onMain { self.start(address, running, spec, outputFile: outputFile) }

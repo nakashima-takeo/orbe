@@ -223,9 +223,7 @@ extension JobRunnerTests {
   func testAFolderThatCannotBeCreatedIsReportedOnce() throws {
     var now = Self.at("08:00")
     openRunner { now }
-    let folder = try jobsFolder().appendingPathComponent("runs")
-    try? FileManager.default.removeItem(at: folder)
-    try "".write(to: folder, atomically: true, encoding: .utf8)
+    try blockRunFolders()
     try register("job", ["triggers": [watch()]], steps: [Self.shell("a", "true")])
     var reasons: Set<String?> = []
     for _ in 0..<2 {
@@ -233,7 +231,7 @@ extension JobRunnerTests {
       reasons.insert(runner.eventTriggers[Self.watched]?.reported[.check])
       now += 60
     }
-    XCTAssertEqual(reasons, ["could not create a folder for the command"])
+    XCTAssertEqual(reasons, ["could not create the artifacts folder: Not a directory"])
   }
 
   // MARK: - 保存とプロセス

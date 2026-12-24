@@ -109,6 +109,20 @@ extension JobRunnerTests {
     }
   }
 
+  /// 空き容量の不足のように、利用者が直せる原因を、理由から読み取れるようにする。
+  func testAStepWhoseFolderCannotBeCreatedSaysWhy() throws {
+    openRunner()
+    try blockRunFolders()
+    try register("command", steps: [Self.shell("a", "true")])
+    try register("agent", steps: [Self.agent("a", "!say x")])
+
+    for job in ["command", "agent"] {
+      XCTAssertEqual(
+        try ended(start(job)).steps["a"]?.reason,
+        "could not create the artifacts folder: Not a directory", job)
+    }
+  }
+
   /// 消してから中断すると、間で強制終了したときに、消したジョブの待っていた実行が、次の起動で動く。
   func testARunIsCancelledBeforeItsJobIsDeleted() throws {
     openRunner()

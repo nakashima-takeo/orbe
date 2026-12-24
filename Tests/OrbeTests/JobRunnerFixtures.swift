@@ -161,6 +161,13 @@ extension JobRunnerTests {
   /// 運転中の DB を直に書き換える。
   func execute(_ sql: String) throws { try runner.store.perform { try $0.db.exec(sql) } }
 
+  /// 実行のフォルダも、監視コマンドの確認のフォルダも、作れないようにする。
+  func blockRunFolders() throws {
+    let folder = try jobsFolder().appendingPathComponent("runs")
+    try? FileManager.default.removeItem(at: folder)
+    try "".write(to: folder, atomically: true, encoding: .utf8)
+  }
+
   /// 実行の保存が失敗し続けるようにする。
   func blockSaving() throws {
     for (event, table) in Self.savingEvents {

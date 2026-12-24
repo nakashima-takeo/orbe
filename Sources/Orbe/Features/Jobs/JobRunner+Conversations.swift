@@ -88,7 +88,7 @@ extension JobRunner {
     }
     try JobCommand.requireFolder(folder)
     let artifacts = try store.artifacts(of: run.id)
-    try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
+    try JobCommand.createArtifacts(artifacts)
     let policies = ConversationPolicies(
       step: step.policies, job: run.definition.harness,
       settings: harness.settings(of: run.workspace))
