@@ -37,6 +37,10 @@ extension ControlServer {
     case is JobWorkspaceMissing: ControlError(code: -32004, message: "workspace not found")
     case JobStoreError.versionMismatch:
       ControlError(code: -32009, message: "version mismatch: \(error)")
+    case let error as JobBundleConflict:
+      ControlError(
+        code: -32009,
+        message: (["registered with different content"] + error.items).joined(separator: "\n"))
     case let error as JobOperationError: ControlError(code: -32000, message: error.reason)
     case let error as UnreadableContent: ControlError(code: -32000, message: error.reason)
     default: ControlError(code: -32000, message: "\(error)")
