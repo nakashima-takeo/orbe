@@ -32,11 +32,15 @@ extension JobRunner {
     return waiting + others.filter(\.hasFailed) + others.filter { !$0.hasFailed }
   }
 
-  /// 終わっていない実行のステップが使った会話か。操作できるようになるまでは分からないので、使っているとみなす。
+  /// 終わっていない実行のステップが、動かしている会話か使い終えた会話か。操作できるようになるまでは分からないので、使っているとみなす。
   func isUsing(_ conversation: UUID) -> Bool {
     switch phase {
     case .preparing: true
-    case .ready: (try? store.runs(using: conversation))?.contains { runs[$0] != nil } ?? false
+    case .ready:
+      conversations.contains { $0.id == conversation }
+        || runs.runs.contains { run in
+          run.steps.values.contains { $0.state.result?.conversation == conversation }
+        }
     case .unavailable: false
     }
   }

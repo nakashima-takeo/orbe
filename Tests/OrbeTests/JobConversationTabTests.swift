@@ -186,6 +186,29 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertEqual(try tabHub(of: body).owner, .tab)
   }
 
+  /// ジョブの DB を読めない間に開いたタブも、実行が続いている間は、会話をつながない。
+  func testATabWaitsEvenIfTheJobDatabaseCannotBeRead() throws {
+    let gate = try CommandGate()
+    let id = try start(steps: [
+      JobRunnerTests.agent("a", "!say 1"),
+      JobRunnerTests.shell("wait", gate.wait, ["dependsOn": ["a"]]),
+      JobRunnerTests.agent("b", "!say 2", ["continueFrom": "a", "dependsOn": ["wait"]]),
+    ])
+    pumpMain(
+      until: { runner.runs[id]?.steps["wait"]?.status == .running }, timeout: 20, "前のステップが終わらない")
+    let conversations = try runner.conversationsToOpen(of: id)
+
+    try execute("ALTER TABLE step_attempts RENAME TO unreadable")
+    let body = try XCTUnwrap(wc.openFirst(of: conversations)?.tab.harnessBody)
+    XCTAssertTrue(body.isAwaitingJob, "\(body.binding)")
+    try execute("ALTER TABLE unreadable RENAME TO step_attempts")
+
+    try gate.open()
+    try awaitRun(id)
+    XCTAssertEqual(try runner.store.run(id)?.run.get().status, .succeeded)
+    XCTAssertEqual(try tabHub(of: body).owner, .tab)
+  }
+
   /// Orbe の起動の直後は、会話を使う実行が残っているかが分かるまで、タブからつながない。
   /// Orbe を閉じたときに答えを待っていた会話も、実行が中断になった後に、タブで続けられる。
   func testATabConnectsOnceTheLeftoverRunsAreKnown() throws {
@@ -252,6 +275,9 @@ final class JobConversationTabTests: OrbeTestCase {
       extensionCatalog: { _ in nil }, workspaceFolder: { _ in TestScratch.caseDir.path },
       harness: JobConversations(wc.harnessRuntime))
   }
+
+  /// 運転中のジョブ DB を直に書き換える。
+  private func execute(_ sql: String) throws { try runner.store.perform { try $0.db.exec(sql) } }
 
   private func start(_ prompt: String) throws -> UUID {
     try start(steps: [JobRunnerTests.agent("a", prompt)])

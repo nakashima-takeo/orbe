@@ -165,13 +165,6 @@ extension JobDatabase {
     }
   }
 
-  func runs(using conversation: UUID) throws -> [UUID] {
-    try db.select(
-      "SELECT DISTINCT run_id FROM step_attempts WHERE conversation_id = ?1",
-      [.uuid(conversation)]
-    ) { try $0.requiredUUID(at: 0) }
-  }
-
   /// 実行が無いか、`step` が実行に無ければ、エラーを投げる。
   func requireStep(_ step: String?, of run: UUID) throws {
     guard try hasRun(run) else { throw JobStoreError.notFound }

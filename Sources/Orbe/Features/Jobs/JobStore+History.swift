@@ -137,11 +137,6 @@ extension JobStore {
     }
   }
 
-  /// `conversation` を使った試行のある実行。
-  func runs(using conversation: UUID) throws -> [UUID] {
-    try perform { try $0.runs(using: conversation) }
-  }
-
   /// `kept` は、残っている記録の番号。
   private static func require(
     _ attempt: Int, of step: String, in kept: ClosedRange<Int>?
