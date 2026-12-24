@@ -16,10 +16,11 @@ const OrbeRemote = (() => {
   const destinations = (root) =>
     remotes(held.get(root) ?? root).map(({ dataset }) => dataset.remote);
 
-  // 枠 `frame` の行き先を代表する 1 つ。
+  // 枠 `frame` を押すと、今の外観で要求する行き先（外部に無ければ、先頭の 1 つ）。
   function destination(frame) {
     const found = remotes(held.get(frame));
-    return (found.find(({ localName }) => localName === "img") ?? found[0]).dataset.remote;
+    const chosen = found.find(({ media }) => !media || matchMedia(media).matches);
+    return (chosen ?? found[0]).dataset.remote;
   }
 
   // 画像 `image` の外部の行き先がすべて `allowed` に在れば、読み込ませて true を返す。`source` が先に並ぶので、合わない外観の
