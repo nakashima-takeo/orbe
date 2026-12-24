@@ -167,7 +167,7 @@ final class JobConversations {
   private static func message(
     _ prompt: String, _ skill: HarnessSkillDefinition?
   ) -> HarnessDelivery {
-    guard let skill else { return HarnessMessages.humanMessage(prompt) }
+    guard let skill else { return HarnessMessages.jobPrompt(prompt) }
     return HarnessMessages.humanSkill(
       shown: "/\(skill.name) \(prompt)", skill: skill, args: prompt)
   }

@@ -10,6 +10,13 @@ enum HarnessMessages {
     HarnessDelivery(kind: .human, summary: summarize(text), shown: text, text: text)
   }
 
+  /// ジョブが送る指示文。値を埋め込むので、`/` で始まっても、CLI のコマンドにはしない。
+  static func jobPrompt(_ text: String) -> HarnessDelivery {
+    var delivery = humanMessage(text)
+    delivery.escapesCommands = true
+    return delivery
+  }
+
   static func humanSkill(
     shown: String,
     skill: HarnessSkillDefinition,
@@ -150,10 +157,12 @@ enum HarnessMessages {
   }
 
   private static func isUnframedSingleDelivery(_ delivery: HarnessDelivery) -> Bool {
-    switch delivery.kind {
+    let startsWithCommand = delivery.text.drop(while: \.isWhitespace).hasPrefix("/")
+    return switch delivery.kind {
     case .human, .skill, .fromParent:
       delivery.text.range(of: deliveryOpenPrefix, options: .literal) == nil
         && delivery.text.range(of: deliveryClosePrefix, options: .literal) == nil
+        && !(delivery.escapesCommands && startsWithCommand)
     case .childDone, .childFailed, .childQuestion, .userAnswer, .notice:
       false
     }
