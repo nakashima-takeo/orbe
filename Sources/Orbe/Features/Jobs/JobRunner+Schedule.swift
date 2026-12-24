@@ -8,6 +8,44 @@ struct ScheduledTrigger {
   let plan: TriggerPlan
 }
 
+/// 予定の一覧の 1 件。
+struct ListedPlannedRun {
+  let schedule: ScheduledTrigger
+  let run: PlannedRun
+
+  var key: PlannedRunKey { PlannedRunKey(trigger: schedule.address, scheduledAt: run.scheduledAt) }
+}
+
+/// 予定の一覧。起動日時の順に並ぶ。
+struct PlannedRunList {
+  let runs: [ListedPlannedRun]
+  /// 件数の上限を超えたので、残りを省いた。
+  let isTruncated: Bool
+
+  /// 毎分の予定を長い期間について求めると、メインスレッドが止まるので、期間を広げながら、件数の上限を超えるまで求める。
+  init(
+    of schedules: [ScheduledTrigger], at time: Date, within period: TimeInterval, limit: Int
+  ) {
+    var found = Self.sorted(schedules) { $0.overdue(at: time) }
+    var (start, span) = (time, TimeInterval(24 * 60 * 60))
+    while found.count <= limit, start < time + period {
+      let end = min(start + span, time + period)
+      found += Self.sorted(schedules) { $0.upcoming(at: start, through: end) }
+      (start, span) = (end, span * 2)
+    }
+    runs = Array(found.prefix(limit))
+    isTruncated = found.count > limit
+  }
+
+  private static func sorted(
+    _ schedules: [ScheduledTrigger], _ runs: (TriggerPlan) -> [PlannedRun]
+  ) -> [ListedPlannedRun] {
+    schedules.flatMap { schedule in
+      runs(schedule.plan).map { ListedPlannedRun(schedule: schedule, run: $0) }
+    }.sorted { $0.run.startsAt < $1.run.startsAt }
+  }
+}
+
 /// 予定による起動。予定の計算と、起動する回の選び方は、`TriggerPlan` が持つ。
 extension JobRunner {
   private static let day: TimeInterval = 24 * 60 * 60
@@ -133,18 +171,12 @@ extension JobRunner {
       inputs: inputs)
   }
 
-  /// 今から `period` の間の予定。起動日時の順に並ぶ。起動日時を過ぎた保留中の回も、解除できるように含む。
+  /// 今から `period` の間の予定。起動日時を過ぎた保留中の回も、解除できるように含む。
   func plannedRuns(
-    within period: TimeInterval = 7 * day
-  ) throws -> [(key: PlannedRunKey, run: PlannedRun)] {
-    try requireReady()
-    let time = currentTime()
-    return try schedules(of: store.jobs()).flatMap { schedule in
-      let plan = schedule.plan
-      return (plan.overdue(at: time) + plan.upcoming(at: time, through: time + period)).map {
-        (PlannedRunKey(trigger: schedule.address, scheduledAt: $0.scheduledAt), $0)
-      }
-    }.sorted { $0.1.startsAt < $1.1.startsAt }
+    in scope: JobScope, within period: TimeInterval, limit: Int
+  ) throws -> PlannedRunList {
+    PlannedRunList(
+      of: try schedules(of: jobs(in: scope)), at: currentTime(), within: period, limit: limit)
   }
 }
 

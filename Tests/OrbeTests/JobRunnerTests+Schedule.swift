@@ -203,7 +203,7 @@ extension JobRunnerTests {
       scheduledAt: Self.at("09:00"))
 
     XCTAssertEqual(
-      Set(try runner.plannedRuns().map(\.key.trigger)), [planned("partial", "09:00").trigger])
+      Set(try listed().map(\.key.trigger)), [planned("partial", "09:00").trigger])
     for key in [
       planned("disabled", "09:00"), planned("unreadable", "09:00"), orphan,
       planned("partial", "09:00", trigger: "no-calendar"), planned("partial", "09:30"),
@@ -238,7 +238,7 @@ extension JobRunnerTests {
 
     XCTAssertEqual(try runner.store.jobs(), job)
     XCTAssertEqual(
-      try runner.plannedRuns(within: 6 * 3600).map(\.run),
+      try listed(within: 6 * 3600).map(\.run),
       [
         PlannedRun(scheduledAt: Self.at("09:00"), status: .held),
         PlannedRun(scheduledAt: Self.at("11:00")),
@@ -273,14 +273,14 @@ extension JobRunnerTests {
     try runner.hold(planned("job", "09:00"))
     now = Self.at("09:30")
     let manual = try start("job")
-    let before = try runner.plannedRuns().map(\.run)
+    let before = try listed().map(\.run)
     XCTAssertEqual(
       before.first, PlannedRun(scheduledAt: Self.at("09:00"), status: .held), "時刻を過ぎた保留")
 
     XCTAssertThrowsError(try runner.release(planned("job", "09:00")))
     XCTAssertThrowsError(try runner.start(planned("job", "10:00")))
 
-    XCTAssertEqual(try runner.plannedRuns().map(\.run), before)
+    XCTAssertEqual(try listed().map(\.run), before)
     try gate.open()
     XCTAssertEqual(try ended(manual).status, .succeeded)
     XCTAssertNotNil(try runner.release(planned("job", "09:00")))
@@ -328,7 +328,7 @@ extension JobRunnerTests {
     runner.tick()
     XCTAssertEqual(try settledHistory("job"), ["daily 12:15+09:00 succeeded"])
     XCTAssertEqual(
-      try runner.plannedRuns(within: 24 * 3600).map(\.run.scheduledAt),
+      try listed(within: 24 * 3600).map(\.run.scheduledAt),
       [Self.at("06:15"), Self.at("27:00")])
     now = Self.at("06:15")
     runner.tick()

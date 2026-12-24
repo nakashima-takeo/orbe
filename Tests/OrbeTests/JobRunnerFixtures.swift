@@ -47,6 +47,11 @@ extension JobRunnerTests {
     ["id": id, "kind": "subjob", "job": job].merging(fields) { $1 }
   }
 
+  /// すべてのジョブの、今から `period` の間の予定。
+  func listed(within period: TimeInterval = 7 * 24 * 3600) throws -> [ListedPlannedRun] {
+    try runner.plannedRuns(in: .all, within: period, limit: 1000).runs
+  }
+
   func start(_ job: String, _ params: [String: JSONValue] = [:]) throws -> UUID {
     try runner.start(JobKey(workspace: Self.workspace, id: job), params: params)
   }
