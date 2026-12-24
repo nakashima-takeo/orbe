@@ -10,6 +10,17 @@ enum JobStoreError: Error, Equatable {
   case failed(String)
 }
 
+extension JobStoreError: CustomStringConvertible {
+  var description: String {
+    switch self {
+    case .unavailable(let reason), .failed(let reason): reason
+    case .versionMismatch(let current?): "the current version is \(current)"
+    case .versionMismatch(nil): "it does not exist"
+    case .notFound: "not found"
+    }
+  }
+}
+
 /// 保存した内容が、今の検証を通らない。
 struct UnreadableContent: Error, Equatable {
   let reason: String
