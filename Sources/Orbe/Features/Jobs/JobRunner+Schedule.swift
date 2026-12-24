@@ -84,7 +84,8 @@ extension JobRunner {
     guard let cancel = cancelLaunchRetry else { return }
     cancel()
     cancelLaunchRetry = nil
-    // やり直しを待つ間は、タイマーに起動の時刻を入れていない。この後の操作が拒否されると、タイマーを張り直す機会が無い。
+    // やり直しを待つ間は、タイマーに起動の時刻を入れていない。
+    // この後の操作が拒否されると、タイマーを張り直す機会が無い。
     armTimer()
   }
 
@@ -232,7 +233,8 @@ extension JobRunner {
   }
 }
 
-/// 予定に関わる登録。`JobStore` を直接呼ぶと、ちょうど時刻の来ていた回が起動しないまま評価済みになり、次に評価する時刻も古いまま残る。
+/// きっかけに関わる登録。`JobStore` を直接呼ぶと、ちょうど時刻の来ていた回が起動しないまま評価済みになり、
+/// 次に評価する時刻と、できごとで起動するきっかけの表も、古いまま残る。
 extension JobRunner {
   /// 検査を通らなければ、誤りをすべて並べた `JobDefinitionError` を投げる。
   func setJob(

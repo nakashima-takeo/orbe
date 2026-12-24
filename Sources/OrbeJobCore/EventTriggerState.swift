@@ -49,7 +49,7 @@ public struct EventTriggerState: Equatable, Sendable {
   public private(set) var repeats: Repeats?
   public internal(set) var lastCheck: WatchCheck?
 
-  /// 起動した時刻の、直近の `Limit.launches` 件。保存しない。
+  /// 直近の `Limit.period` の間に起動した時刻。保存しない。
   private var recentLaunches: [Date] = []
 
   public init(
