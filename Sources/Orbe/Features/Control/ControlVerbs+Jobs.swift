@@ -4,7 +4,7 @@ extension ControlServer {
     "calendar_list": ControlVerb(
       ["calendarId": .string], .jobs(missing: "calendar", listCalendars)),
     "calendar_set": ControlVerb(
-      ["definition": .json, "version": .int], .jobs(missing: "calendar", setCalendar)),
+      ["definition": .jsonObject, "version": .int], .jobs(missing: "calendar", setCalendar)),
     "calendar_delete": ControlVerb(
       ["calendarId": .string], .jobs(missing: "calendar", deleteCalendar)),
     "job_resource_list": ControlVerb(.jobs(missing: "resource", listResources)),
@@ -18,10 +18,10 @@ extension ControlServer {
     "job_get": ControlVerb(
       ["workspaceId": .workspaceId, "jobId": .string], .jobs(missing: "job", getJob)),
     "job_set": ControlVerb(
-      ["workspaceId": .workspaceId, "definition": .json, "version": .int],
+      ["workspaceId": .workspaceId, "definition": .jsonObject, "version": .int],
       .jobs(missing: "job", setJob)),
     "job_dry_run": ControlVerb(
-      ["workspaceId": .workspaceId, "definition": .json, "days": .int],
+      ["workspaceId": .workspaceId, "definition": .jsonObject, "days": .int],
       .jobs(missing: "job", dryRunJob)),
     "job_operate": ControlVerb(
       ["workspaceId": .workspaceId, "jobId": .string, "action": .string],
@@ -29,7 +29,7 @@ extension ControlServer {
     "job_export": ControlVerb(
       ["workspaceId": .workspaceId], .jobs(missing: "job", exportJobs)),
     "job_import": ControlVerb(
-      ["workspaceId": .workspaceId, "bundle": .json], .jobs(missing: "job", importJobs)),
+      ["workspaceId": .workspaceId, "bundle": .jsonObject], .jobs(missing: "job", importJobs)),
   ]
 }
 
@@ -50,7 +50,7 @@ extension ControlServer {
         "scheduledAt": .dateTime, "startsAt": .dateTime,
       ], .jobs(missing: "planned run", reschedulePlannedRun)),
     "job_start": ControlVerb(
-      ["workspaceId": .workspaceId, "jobId": .string, "params": .json],
+      ["workspaceId": .workspaceId, "jobId": .string, "params": .jsonObject],
       .jobs(missing: "job", startJob)),
     "job_run_list": ControlVerb(
       ["workspaceId": .workspaceId, "jobId": .string, "before": .int, "limit": .int],

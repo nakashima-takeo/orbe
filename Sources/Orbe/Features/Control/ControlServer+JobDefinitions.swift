@@ -30,7 +30,7 @@ extension ControlServer {
 
   @MainActor
   static func setCalendar(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
-    let document = try p.json("definition")
+    let document = JSONValue.object(try p.jsonObject("definition"))
     let version = try p.optionalInt("version")
     let definition = try JobCalendarDefinition(document)
     return [
@@ -97,7 +97,7 @@ extension ControlServer {
   @MainActor
   static func setJob(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let workspace = try p.workspaceId()
-    let document = try p.json("definition")
+    let document = JSONValue.object(try p.jsonObject("definition"))
     let version = try p.optionalInt("version")
     let definition = try JobDefinition(document)
     let registration = try jobs.setJob(definition, in: workspace, basedOn: version)
@@ -110,7 +110,7 @@ extension ControlServer {
   @MainActor
   static func dryRunJob(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let workspace = try p.workspaceId()
-    let document = try p.json("definition")
+    let document = JSONValue.object(try p.jsonObject("definition"))
     let days = try p.optionalInt("days", in: 1...366) ?? 31
     let result = try jobs.dryRun(
       document, in: workspace, within: TimeInterval(days) * 24 * 60 * 60, limit: longestPlan)
@@ -165,7 +165,7 @@ extension ControlServer {
   @MainActor
   static func importJobs(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let workspace = try p.workspaceId()
-    let bundle = try JobBundle(p.json("bundle"))
+    let bundle = try JobBundle(.object(p.jsonObject("bundle")))
     let imported = try jobs.importBundle(bundle, into: workspace)
     func items(_ items: [ImportedBundle.Item], _ name: String) -> [[String: Any]] {
       items.map { [name: $0.id, "version": $0.version, "added": $0.isAdded] }

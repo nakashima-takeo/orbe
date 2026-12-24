@@ -63,13 +63,7 @@ extension ControlServer {
   @MainActor
   static func startJob(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let key = try jobKey(p)
-    var params: [String: JSONValue] = [:]
-    if let given = p.optionalJson("params") {
-      guard case .object(let fields) = given else {
-        throw p.invalid("params", "must be an object")
-      }
-      params = fields
-    }
+    let params = try p.optionalJsonObject("params") ?? [:]
     return ["runId": try jobs.start(key, params: params).uuidString]
   }
 }

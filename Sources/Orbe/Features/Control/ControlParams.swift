@@ -21,8 +21,8 @@ indirect enum ControlParamType: Equatable {
   case absolutePath
   /// JSON の値なら何でも（値の検証は受け手が持つ）。
   case any
-  /// 数を書き換えずに読む JSON の値（値の検証は受け手が持つ）。`any` が使う `JSONSerialization` は、小数を近い別の値にする。
-  case json
+  /// 数を書き換えずに読む JSON のオブジェクト（中身の検証は受け手が持つ）。`any` が使う `JSONSerialization` は、小数を近い別の値にする。
+  case jsonObject
   /// `null` で外せる値。鍵が無いのは省略で、`null` とは別。
   case clearable(ControlParamType)
 }
@@ -39,7 +39,7 @@ enum ClearableValue<Value> {
 struct ControlParams {
   private let values: [String: Any]
   private let types: [String: ControlParamType]
-  /// `json` の引数の値。
+  /// `jsonObject` の引数の値。
   private let jsonValues: [String: JSONValue]
   /// 入れ子のオブジェクトの欄の場所の前置き（`chain[0].`）。
   private let prefix: String
@@ -61,7 +61,7 @@ struct ControlParams {
   private static let envelopeKeys: Set = ["jsonrpc", "id", "method", "params"]
 
   /// 要求の `params`（省いた要求は引数なし）から作る。封筒の知らない鍵も断る（書き損じた `params` を省略と読まない）。
-  /// `line` は要求の行で、`json` の引数があるときだけ読む。
+  /// `line` は要求の行で、`jsonObject` の引数があるときだけ読む。
   init(
     request: [String: Any], line: Data, accepting types: [String: ControlParamType]
   ) throws(ControlError) {
@@ -74,7 +74,7 @@ struct ControlParams {
     case let object as [String: Any]: values = object
     default: throw ControlError(code: -32602, message: "invalid params")
     }
-    let jsonValues = types.values.contains(.json) ? try Self.jsonValues(line) : [:]
+    let jsonValues = types.values.contains(.jsonObject) ? try Self.jsonValues(line) : [:]
     try self.init(values, accepting: types, jsonValues: jsonValues)
   }
 
@@ -143,12 +143,14 @@ struct ControlParams {
     try required(key, read(key, .any) { $0 })
   }
 
-  func json(_ key: String) throws(ControlError) -> JSONValue {
-    try required(key, optionalJson(key))
+  func jsonObject(_ key: String) throws(ControlError) -> [String: JSONValue] {
+    try required(key, optionalJsonObject(key))
   }
-  func optionalJson(_ key: String) -> JSONValue? {
-    assert(types[key] == .json, "\(prefix)\(key) is not a json argument here")
-    return jsonValues[key]
+  func optionalJsonObject(_ key: String) throws(ControlError) -> [String: JSONValue]? {
+    assert(types[key] == .jsonObject, "\(prefix)\(key) is not a json object argument here")
+    guard let value = jsonValues[key] else { return nil }
+    guard case .object(let fields) = value else { throw invalid(key, "must be an object") }
+    return fields
   }
 
   private static let workspaceKey = "workspaceId"
