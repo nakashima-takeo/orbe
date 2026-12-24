@@ -974,6 +974,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorBarSaveAndOpenInBrowser
   case editorSvgUnavailableTitle
   case editorSvgUnavailableLead
+  case editorRenderedLoadRemoteImage
   case editorItemUnsaved
   case editorItemDiskChanged
 

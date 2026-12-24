@@ -3,6 +3,11 @@ import Foundation
 /// Orbe runtime 契約の環境変数。タブが materialize 開始時に surface の起動 env へ注入し、
 /// 同梱 CLI（bare `orb`）・エージェント hook（シム → orbe-report）・MCP シム（→ orbe-mcp）・zsh 補完が読む。
 /// hook はこれらが無ければ no-op。
+///
+/// このうち ORBE_SOCK と PATH は「どの Orbe に繋ぐか」を表す接続情報で、タブに属さない。ハーネスの CLI へは
+/// 接続情報だけを渡す（`injectConnection`）。会話の状態は Orbe が CLI との接続から直接受け取り、ハーネスタブ宛ての
+/// hook の報告（`report_agent`）は拒否するので、残りは要らない。
+///
 /// - ORBE_TAB: 報告元のタブ。
 /// - ORBE_BUNDLE_ID: このビルドのチャネル identity。シムが他チャネルの plugin から来た
 ///   呼び出しを落とすのに使う（`.app` でなくても常に名乗る。同梱 binary が無ければシムが先に no-op）。
@@ -12,7 +17,7 @@ import Foundation
 /// - ORBE_SOCK: このインスタンスの制御 socket。
 /// - PATH: 同梱 CLI（bare `orb`）の bin/ を前置。衝突は改名で解消済みゆえ順序非依存で解決する。
 ///
-/// PATH 以外の注入（`Marker`）はタブの印で、注入する集合と起動時に外す集合（`markerNames`）は同じ定義から出る。
+/// PATH 以外の注入（`Marker`）は、注入する集合と起動時に外す集合（`markerNames`）が同じ定義から出る。
 /// Orbe 自身はこれらを読まないので、別の Orbe のタブから起動されたときは自分の環境から外す（`main.swift`）——
 /// 残すと git の hook・エディタなど全ての子が親のタブを名乗る。
 enum OrbeRuntimeEnv {
@@ -98,17 +103,27 @@ enum OrbeRuntimeEnv {
   }
 
   static func inject(into env: inout [String: String], tabId: Int) {
-    prependBundledBin(to: &env)
-    for (marker, value) in markers(tabId: tabId) { env[marker.rawValue] = value }
+    injectConnection(into: &env)
+    for (marker, value) in tabMarkers(tabId: tabId) { env[marker.rawValue] = value }
   }
 
-  /// タブ `tabId` へ注入する印。値の無いもの（`swift run` の同梱 binary 等）は含めない。
-  private static func markers(tabId: Int) -> [Marker: String] {
+  /// この Orbe への接続情報（同梱 `bin/` の PATH 前置と制御 socket）だけを注入する。
+  static func injectConnection(into env: inout [String: String]) {
+    prependBundledBin(to: &env)
+    if let sock = controlSocketPath { env[Marker.sock.rawValue] = sock }
+  }
+
+  /// この Orbe の制御 socket の絶対パス。制御 API が無効なら nil。
+  static var controlSocketPath: String? {
+    let sock = ControlServer.shared.socketPath
+    return sock.isEmpty ? nil : sock
+  }
+
+  /// 接続情報のほかにタブ `tabId` へ注入する印。値の無いもの（`swift run` の同梱 binary 等）は含めない。
+  private static func tabMarkers(tabId: Int) -> [Marker: String] {
     var markers: [Marker: String] = [.tab: String(tabId), .bundleId: StateDir.channelBundleId]
     if let bin = reportBinaryPath { markers[.reportBin] = bin }
     if let bin = mcpBinaryPath { markers[.mcpBin] = bin }
-    let sock = ControlServer.shared.socketPath
-    if !sock.isEmpty { markers[.sock] = sock }
     return markers
   }
 }

@@ -74,7 +74,7 @@ cp "$ROOT/app/completion-engine.js" "$APP/Contents/Resources/completion-engine.j
 cp -R "$ROOT/app/file-icons" "$APP/Contents/Resources/file-icons"  # エディター面のファイルのアイコン（Catppuccin Icons の Mocha と Latte の SVG と対応表・scripts/gen-file-icons.py で生成）
 # 整形表示の殻のページ（`RenderedPage` が読む）。1 つでも欠けると、整形表示を持たないアプリが黙って出荷されるので、ここでビルドを失敗させる。
 cp -R "$ROOT/app/rendered-view" "$APP/Contents/Resources/rendered-view"
-for name in index.html rendered.css rebuild.js view.js position.js find.js picture.js; do
+for name in index.html rendered.css rebuild.js remote.js view.js position.js find.js picture.js; do
   [ -f "$APP/Contents/Resources/rendered-view/$name" ] || {
     echo "エラー: rendered-view/$name が見つからない" >&2
     exit 1

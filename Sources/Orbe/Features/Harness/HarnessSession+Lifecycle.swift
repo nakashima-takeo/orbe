@@ -163,7 +163,7 @@ extension HarnessSession {
     let systemPrompt = host.contextProvider.composeSystemPrompt(
       kind: kind,
       session: .forSession(isRoot: isRoot, role: roleDef, canSpawnAgent: canSpawnChildByDepth))
-    let externalMCP = Self.resolveExternalMCPServers(host: host, command: command)
+    let mcp = Self.resolveMCPServers(host: host, harnessServer: server, command: command)
     let initialModel = modelOverride ?? (resumed ? currentModel : requestedInitialModel)
     let initialModelMode: HarnessACPInitialModelMode =
       modelOverride != nil ? .required : (resumed ? .fallbackToCurrent : requestedInitialModelMode)
@@ -182,7 +182,7 @@ extension HarnessSession {
       cwd: host.cwd,
       environment: command.environment,
       systemPrompt: systemPrompt,
-      mcpServers: [server.mcpServerSpec] + externalMCP.servers,
+      mcpServers: mcp.servers,
       initialModel: initialModel,
       initialModelMode: initialModelMode,
       preferredApprovalModes: kind.preferredACPModes(for: approvalPolicy),
@@ -194,18 +194,24 @@ extension HarnessSession {
     return PreparedConnection(
       server: server, options: options,
       approvalPolicy: approvalPolicy, approvalPolicyRevision: approvalPolicyRevision,
-      excludedMCPServers: externalMCP.excluded
+      excludedMCPServers: mcp.excluded
     )
   }
 
-  /// 外部 MCP サーバーを接続用スナップショットから解決する。裸コマンドの探索には、アダプタの子プロセスが実際に
-  /// 受け取る環境の `PATH` を使う（呼び出し元は `withConnectionContext` 内）。
-  static func resolveExternalMCPServers(
+  /// 1 つの接続へ送る MCP サーバーの一覧（`orbeharness` → `orbecontrol` → 外部）。外部 MCP サーバーは接続用
+  /// スナップショットから解決し、裸コマンドの探索にはアダプタの子プロセスが受け取る環境の `PATH` を使う（呼び出し元は
+  /// `withConnectionContext` 内）。
+  static func resolveMCPServers(
     host: HarnessSessionHost,
+    harnessServer: HarnessMCPServer,
     command: HarnessAdapterCommand
   ) -> HarnessResolvedMCPServers {
-    host.contextProvider.resolveMCPServers(
-      searchPATH: HarnessProcess.sanitizedEnvironment(from: command.environment)["PATH"])
+    let control = HarnessControlMCPServer.spec(bridgeBinaryPath: harnessServer.bridgeBinaryPath)
+    let external = host.contextProvider.resolveMCPServers(
+      searchPATH: command.environment?["PATH"])
+    return HarnessResolvedMCPServers(
+      servers: [harnessServer.mcpServerSpec] + [control].compactMap { $0 } + external.servers,
+      excluded: external.excluded)
   }
 
   /// 接続に使う役割定義（親と役割なしの子は `nil`）。

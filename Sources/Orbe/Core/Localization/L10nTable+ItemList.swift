@@ -14,6 +14,7 @@ extension L10n {
     .editorSvgUnavailableLead: (
       "コード表示で内容を確認できます", "Use Show Code to check the contents"
     ),
+    .editorRenderedLoadRemoteImage: ("外部の画像を読み込む（%@）", "Load Remote Image (%@)"),
     .editorItemUnsaved: ("未保存", "Unsaved"),
     .editorItemDiskChanged: ("ディスク上で変更されています", "Changed on Disk"),
     .editorItemListSwitch: ("切替", "Switch"),

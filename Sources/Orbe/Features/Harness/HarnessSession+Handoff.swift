@@ -122,7 +122,7 @@ extension HarnessSession {
     let systemPrompt =
       context?.promptBlock.map { basePrompt.isEmpty ? $0 : basePrompt + "\n\n" + $0 }
       ?? basePrompt
-    let externalMCP = Self.resolveExternalMCPServers(host: host, command: command)
+    let mcp = Self.resolveMCPServers(host: host, harnessServer: server, command: command)
     let approvalPolicy = host.approvalPolicy
     let options = HarnessACPStartOptions(
       kind: targetKind,
@@ -131,7 +131,7 @@ extension HarnessSession {
       cwd: host.cwd,
       environment: command.environment,
       systemPrompt: systemPrompt,
-      mcpServers: [server.mcpServerSpec] + externalMCP.servers,
+      mcpServers: mcp.servers,
       initialModel: request.initialModel,
       initialModelMode: request.initialModelMode,
       preferredApprovalModes: targetKind.preferredACPModes(for: approvalPolicy),
@@ -143,7 +143,7 @@ extension HarnessSession {
     return PreparedHandoff(
       kind: targetKind, token: token, server: server, options: options, context: context,
       approvalPolicy: approvalPolicy, approvalPolicyRevision: host.approvalPolicyRevision,
-      excludedMCPServers: externalMCP.excluded)
+      excludedMCPServers: mcp.excluded)
   }
 
   /// 主接続を新接続へ同一ターン内で差し替え、旧世代のモデル・選択肢・進行中表示を掃き出して旧接続を裏で切断する。

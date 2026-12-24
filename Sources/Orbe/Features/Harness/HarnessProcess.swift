@@ -59,12 +59,14 @@ final class HarnessProcess: @unchecked Sendable {
     self.clock = clock
   }
 
+  /// `spec.environment` は子プロセスへそのまま渡す。`nil` なら、Orbe とエージェントセッションのマーカーを外した自プロセスの
+  /// 環境を使う。
   static func launch(
     _ spec: LaunchSpec,
     queue: DispatchQueue,
     clock: TimerClock = .uptime
   ) throws -> HarnessProcess {
-    let env = sanitizedEnvironment(from: spec.environment)
+    let env = spec.environment ?? sanitizedEnvironment(from: nil)
     guard let resolved = resolveExecutable(spec.executable, path: env["PATH"]) else {
       throw HarnessACPError.executableNotFound(spec.executable)
     }

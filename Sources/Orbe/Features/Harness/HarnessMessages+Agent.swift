@@ -20,7 +20,7 @@ extension HarnessMessages {
   }
 
   static let agentResumeExclusiveError =
-    "Agent ツールの resume は role・cli・model・skill と同時に指定できません。"
+    "\(toolReference("Agent")) の resume は role・cli・model・skill と同時に指定できません。"
 
   static func agentNestingDepthLimitError(maxDepth: Int) -> String {
     "ネスト深さの上限（\(maxDepth)）に達しているため、子エージェントを起動できません。"
@@ -30,7 +30,7 @@ extension HarnessMessages {
     kind: HarnessAgentKind, requested: String, availableModels: [String]
   ) -> String {
     let safeRequested = HarnessTextSanitizer.sanitizeTitle(requested)
-    let listHint = "ListModels(cli: \"\(kind.rawValue)\", refresh: true)"
+    let listHint = toolReference("ListModels(cli: \"\(kind.rawValue)\", refresh: true)")
     var lines = [
       "モデル「\(safeRequested)」は \(kind.rawValue) の選択肢にないため、子エージェントを起動できません。"
         + "明示指定のため別の候補へ切り替えません。"

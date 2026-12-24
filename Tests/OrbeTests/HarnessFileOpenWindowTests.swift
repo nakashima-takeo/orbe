@@ -172,6 +172,18 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     try assertCodeForm(of: "a.md", at: 150, fx)
   }
 
+  /// 会話から開くのは人の操作なので、書かれている外部の画像が、押さなくても出る。
+  func testMarkdownOpenedFromConversationLoadsItsImages() throws {
+    try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
+    try bundleRenderedPage()
+    let fx = try makeFixture()
+    let server = try ConnectionCounter()
+    try write("![図](https://127.0.0.1:\(server.port)/a.png)\n", "a.md", in: fx.cwd)
+
+    fx.open("a.md")
+    pumpMain(until: { server.connections > 0 }, timeout: 30, "画像を要求する")
+  }
+
   func testUnopenableFilesKeepConversation() throws {
     let fx = try makeFixture()
     try Data([0xFF, 0xFE, 0x00, 0xD8]).write(to: fx.cwd.appendingPathComponent("binary.txt"))

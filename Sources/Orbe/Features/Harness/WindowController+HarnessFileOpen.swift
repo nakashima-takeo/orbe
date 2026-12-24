@@ -44,7 +44,7 @@ extension WindowController {
     target.open { url, _ in
       let document: EditorDocument
       do {
-        document = try tab.group.openFile(url)
+        document = try tab.group.openFile(url, countsAsOpened: true)
       } catch {
         NSSound.beep()
         return
