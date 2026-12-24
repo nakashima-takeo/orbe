@@ -97,6 +97,9 @@ struct HarnessTabScreenView: View {
     }
     HarnessSessionStreamView(data: model.makeSessionStreamData(), liveStream: model)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .overlay(alignment: .topTrailing) {
+        HarnessStreamSearchBarView(stream: model)
+      }
       .overlay(alignment: .trailing) {
         HarnessTurnSpineOverlayView(
           spine: model.turnSpine,

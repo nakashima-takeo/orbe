@@ -177,16 +177,20 @@ enum HarnessStreamEntryMapper {
             entryIndex: index, subIndex: subIndex, item: item, context: context)
         })
     case .message(let text):
-      let blocks = context.markdownBlocks(text)
-      return .pieces([
-        MappedPiece(id: baseId, isTurnAnchor: false, kind: .assistantMessage(blocks: blocks))
-      ])
+      return .pieces([messagePiece(id: baseId, text: text, context: context)])
     case .outcome(let outcome):
       return mapOutcomeEntry(id: baseId, outcome: outcome)
     case .toolRejected, .model, .approvalPolicy, .parentHandoff, .fallbackExhausted, .deadlock,
       .cancelled, .connected, .undelivered:
       return .pieces(mapSystemLogEntry(entry, id: baseId, at: index, scan: scan, context: context))
     }
+  }
+
+  @MainActor
+  private static func messagePiece(id: String, text: String, context: Context) -> MappedPiece {
+    MappedPiece(
+      id: id, isTurnAnchor: false,
+      kind: .assistantMessage(blocks: context.markdownBlocks(text), copySource: text))
   }
 
   private static func mapSystemLogEntry(

@@ -21,6 +21,10 @@ extension NSEvent {
       characters: chars, charactersIgnoringModifiers: chars, isARepeat: isRepeat, keyCode: 0)!
   }
 
+  static func specialKey(_ key: SpecialKey, _ flags: ModifierFlags = []) -> NSEvent {
+    .key(String(UnicodeScalar(key.rawValue)!), flags)
+  }
+
   /// キーを離した出来事。
   static func keyRelease(_ chars: String) -> NSEvent {
     NSEvent.keyEvent(

@@ -118,9 +118,8 @@ extension HarnessStreamEntryMapper {
     tool: HarnessToolEntry,
     context: Context
   ) -> HarnessStreamLogItem {
-    let allowsEditorInspect = tool.status == .completed
     let projection = buildToolContent(
-      tool.content, output: tool.output, allowsEditorInspect: allowsEditorInspect, context: context)
+      tool.content, output: tool.output, isApplied: tool.status == .completed, context: context)
     let dot: HarnessStreamLogItem.DotKind
     let note: HarnessDisplayText?
     switch tool.status {
@@ -141,7 +140,10 @@ extension HarnessStreamEntryMapper {
       title: safeTitle, diffPaths: projection.diffPaths)
     return makeLog(
       id: id, dot: dot, verb: .raw(verb), main: .raw(main),
-      diffStats: projection.stats, note: note, bodyBlocks: projection.blocks)
+      diffStats: projection.stats, note: note,
+      fileReference: projection.hasDiff
+        ? nil : HarnessToolTitlePath.reference(kind: tool.kind, title: tool.title),
+      bodyBlocks: projection.blocks)
   }
 
   static func mapOrphanToolContent(
@@ -152,7 +154,7 @@ extension HarnessStreamEntryMapper {
     context: Context
   ) -> HarnessStreamLogItem {
     let projection = buildToolContent(
-      content, output: "", allowsEditorInspect: false, context: context)
+      content, output: "", isApplied: false, context: context)
     let verb = projection.hasDiff ? "Edit" : "Tool"
     let rawMain = title.isEmpty ? toolId : title
     let main = HarnessTextSanitizer.sanitizeTitle(
@@ -268,7 +270,7 @@ extension HarnessStreamEntryMapper {
   private static func buildToolContent(
     _ content: [HarnessACPToolContent],
     output: String,
-    allowsEditorInspect: Bool,
+    isApplied: Bool,
     context: Context
   ) -> ToolContentProjection {
     var body = BodyBuilder()
@@ -291,7 +293,8 @@ extension HarnessStreamEntryMapper {
         if diffPaths.count < 2 { diffPaths.append(safePath) }
         if let result = body.appendDiff(
           path: safePath, oldText: oldText, newText: newText,
-          allowsEditorInspect: allowsEditorInspect, diffResult: context.diffResult)
+          source: isApplied ? HarnessDiffSource(path: path, newText: newText) : nil,
+          diffResult: context.diffResult)
         {
           totalAdded += result.addedCount
           totalRemoved += result.removedCount

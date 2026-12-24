@@ -224,6 +224,4 @@ extension ThemeFonts {
   var harnessUsageReset: Font { Font(Theme.Typography.harnessUsageReset as CTFont) }
   var harnessUsageFooter: Font { Font(Theme.Typography.harnessUsageFooter as CTFont) }
   var harnessUsageFooterMono: Font { Font(Theme.Typography.harnessUsageFooterMono as CTFont) }
-  var harnessHandoffLabel: Font { Font(Theme.Typography.harnessHandoffLabel as CTFont) }
-  var harnessHandoffDetail: Font { Font(Theme.Typography.harnessHandoffDetail as CTFont) }
 }

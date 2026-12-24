@@ -13,12 +13,13 @@ extension HarnessMarkdownRenderingTests {
   func testTableColumnWidthsFollowProportionalWaterFillingAndScrollModes() {
     XCTAssertEqual(
       HarnessMarkdownTableLayout.computeColumnWidths(
-        headerNaturals: [], columnNaturals: [], availableWidth: 600),
+        headerNaturals: [], columnNaturals: [], availableWidth: 600, textMetrics: .standard),
       [])
 
     // ① 自然幅和 <= 利用可能幅: 余剰幅を自然幅比で比例配分し全幅へ広げる。
     let proportional = HarnessMarkdownTableLayout.computeColumnWidths(
-      headerNaturals: [80, 160], columnNaturals: [100, 200], availableWidth: 600)
+      headerNaturals: [80, 160], columnNaturals: [100, 200], availableWidth: 600,
+      textMetrics: .standard)
     XCTAssertEqual(proportional.reduce(0, +), 600, accuracy: 0.01)
     XCTAssertEqual(proportional[0], 200, accuracy: 0.01)
     XCTAssertEqual(proportional[1], 400, accuracy: 0.01)
@@ -28,7 +29,7 @@ extension HarnessMarkdownRenderingTests {
     let waterFilled = HarnessMarkdownTableLayout.computeColumnWidths(
       headerNaturals: [60, 120, 80],
       columnNaturals: [60, 600, 90],
-      availableWidth: 400)
+      availableWidth: 400, textMetrics: .standard)
     XCTAssertEqual(waterFilled.reduce(0, +), 400, accuracy: 0.01)
     XCTAssertEqual(waterFilled[0], 60, accuracy: 0.01, "短い数値列が不当に縮まない")
     XCTAssertEqual(waterFilled[2], 90, accuracy: 0.01, "自然幅が収まる列は自然幅を満たす")
@@ -38,7 +39,8 @@ extension HarnessMarkdownRenderingTests {
     let manyHeaders = Array(repeating: CGFloat(120), count: 6)
     let manyNaturals: [CGFloat] = [120, 420, 150, 500, 110, 320]
     let scrolled = HarnessMarkdownTableLayout.computeColumnWidths(
-      headerNaturals: manyHeaders, columnNaturals: manyNaturals, availableWidth: 400)
+      headerNaturals: manyHeaders, columnNaturals: manyNaturals, availableWidth: 400,
+      textMetrics: .standard)
     XCTAssertGreaterThan(scrolled.reduce(0, +), 400, "多列時は利用可能幅を超え横スクロールになる")
     for width in scrolled {
       XCTAssertLessThanOrEqual(width, Theme.Layout.harnessMdTableScrollColMax + 0.001)
@@ -48,7 +50,7 @@ extension HarnessMarkdownRenderingTests {
 
     // 非正の利用可能幅でもクラッシュせず正の列幅を返す。
     let nonPositive = HarnessMarkdownTableLayout.computeColumnWidths(
-      headerNaturals: [80], columnNaturals: [120], availableWidth: 0)
+      headerNaturals: [80], columnNaturals: [120], availableWidth: 0, textMetrics: .standard)
     XCTAssertEqual(nonPositive.count, 1)
     XCTAssertGreaterThan(nonPositive[0], 0)
   }
