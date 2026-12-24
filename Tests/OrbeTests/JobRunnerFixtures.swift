@@ -125,7 +125,7 @@ extension JobRunnerTests {
   /// 履歴ごと消えるまで待つ。
   func assertRemoved(_ run: UUID, file: StaticString = #filePath, line: UInt = #line) {
     pumpMain(
-      until: { (try? runner.store.activeRuns().contains { $0.id == run }) == false },
+      until: { (try? runner.store.unfinishedRuns().readable.contains { $0.id == run }) == false },
       "実行が終わらない", file: file, line: line)
     XCTAssertNil(try runner.store.run(run), "履歴が残っている", file: file, line: line)
   }
@@ -234,7 +234,7 @@ extension JobRunnerTests {
 
   /// 起動した実行がすべて終わるまで待って返す。
   func settledHistory(_ job: String) throws -> [String] {
-    pumpMain(until: { (try? runner.store.activeRuns().isEmpty) == true }, "実行が終わらない")
+    pumpMain(until: { (try? runner.store.unfinishedRuns().readable.isEmpty) == true }, "実行が終わらない")
     return try history(job)
   }
 }

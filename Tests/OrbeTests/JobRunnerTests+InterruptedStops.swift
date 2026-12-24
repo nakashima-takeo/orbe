@@ -184,6 +184,56 @@ extension JobRunnerTests {
     for leader in leaders { XCTAssertFalse(reason.contains("\(leader)"), reason) }
   }
 
+  /// 空き容量が無いと、読めない実行を中断にしたことも保存できない。保存する前に Orbe が終わっても、次の起動で中断にし直す。
+  func testRunsThatCannotContinueAreCancelledOnceTheDiskHasSpace() throws {
+    for quits in [false, true] {
+      openRunner(isTimed: true)
+      let name = "\(quits)"
+      try register(
+        "holder", Self.port, steps: [Self.shell("a", "\(stubbornSleep(pidIn: name)); wait")])
+      try register("next", Self.port, steps: [checkingStep(pidIn: name)])
+      try register("callee", Self.port, steps: [Self.shell("a", "touch '\(path("called"))'")])
+      try register("caller", steps: [Self.subjob("call", "callee")])
+      let holder = try start("holder")
+      for file in [name, name + ".ready"] { awaitFile(file) }
+      let caller = try start("caller")
+      let callee = try XCTUnwrap(runner.runs.runs.first { $0.caller?.run == caller }).id
+      let next = try start("next")
+      let left = try pid(in: name)
+      defer { kill(left, SIGKILL) }
+      try execute(
+        "UPDATE runs SET definition_json = '{}' WHERE job_id IN ('holder', 'caller')")
+      try crash()
+
+      var restarted = ManualClock()
+      var returned: JobRunStatus?
+      try withFullDisk(in: jobsFolder()) {
+        restarted = try reopenStoppingLeftovers()
+
+        assertGone(left)
+        XCTAssertEqual(runner.phase, .ready, name)
+        XCTAssertNil(try XCTUnwrap(runner.store.run(holder)).endedAt, "前提: 保存できていない")
+        XCTAssertThrowsError(try start("next"), name)
+        try runner.wait(for: holder, seconds: 3600) { _ in
+          returned = try? self.runner.store.run(holder)?.status
+        }
+        XCTAssertNil(returned, "\(name): 保存する前の内容を、終わったものとして返している")
+        if quits { try crash() }
+      }
+      if quits { openRunner() } else { restarted.advance(by: JobRunner.saveRetryInterval) }
+
+      XCTAssertEqual(try ended(next).result("a")?.output, "alone", name)
+      for run in [holder, caller, callee] {
+        let run = try XCTUnwrap(runner.store.run(run), name)
+        XCTAssertEqual(run.status, .cancelled, name)
+        XCTAssertNotNil(run.reason, name)
+      }
+      XCTAssertFalse(exists("called"), "\(name): 読めない実行から呼ばれた実行を続けている")
+      if !quits { XCTAssertEqual(returned, .cancelled) }
+      runner.close()
+    }
+  }
+
   /// 止めた後の記録を保存できない。中断にするのは、空き容量ができて、保存できてから。
   func testLeftoverProcessesAreStoppedOnAFullDisk() throws {
     openRunner(isTimed: true)

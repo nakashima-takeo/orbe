@@ -69,6 +69,14 @@ struct StoredRun: Equatable {
   let run: Result<JobRun, UnreadableContent>
 }
 
+/// 終わっていない実行を、続けられるかどうかで分けたもの。
+struct UnfinishedRuns: Equatable {
+  /// 続けられる実行。受け付けた順に並ぶ。
+  let readable: [JobRun]
+  /// 読めないので続けられない実行と、そこから呼ばれた実行。値は、続けられない理由。
+  let unreadable: [UUID: String]
+}
+
 /// あるジョブの、1 つのきっかけ。
 struct TriggerAddress: Hashable, Sendable {
   let job: JobKey
@@ -149,4 +157,6 @@ struct JobStateChanges: Equatable, Sendable {
   var triggers: [TriggerAddress: EventTriggerState] = [:]
   /// 起きた順に渡す。
   var checks: [WatchCheckEvent] = []
+  /// 読めないので、中断で終わらせる実行。値は、中断の理由。
+  var unreadableRuns: [UUID: String] = [:]
 }

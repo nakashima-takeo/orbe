@@ -125,7 +125,7 @@ extension JobRunner {
   private func isSettled(_ run: UUID) -> Bool {
     guard phase == .ready else { return true }
     let current = runs[run]
-    guard savedRuns[run] == current else { return false }
+    guard savedRuns[run] == current, unsavedUnreadableRuns[run] == nil else { return false }
     return current.map { $0.status == .waitingInput } ?? true
   }
 

@@ -42,6 +42,8 @@ final class JobRunner {
   private var unsavedAttempts: [StepAttemptEvent] = []
   /// 保存できていない、監視コマンドを動かした記録。
   var unsavedChecks: [WatchCheckEvent] = []
+  /// 読めないので中断にしたことを、保存できていない実行。値は、中断の理由。`runs` には入れられない。
+  var unsavedUnreadableRuns: [UUID: String] = [:]
   /// できごとで起動するきっかけのうち、有効で、ワークスペースがあり、定義とカレンダーを読めるジョブのもの。
   var eventTriggers: [TriggerAddress: EventTrigger] = [:]
   /// `eventTriggers` を作り直せていない。
@@ -221,6 +223,7 @@ extension JobRunner {
     changes.runs = Self.callersFirst(changes.runs + changed)
     changes.attempts = unsavedAttempts + changes.attempts
     changes.checks = unsavedChecks + changes.checks
+    changes.unreadableRuns = unsavedUnreadableRuns
     if changes != JobStateChanges() { try store.save(changes, now: now()) }
     for run in changes.runs { savedRuns[run.id] = run.isEnded ? nil : run }
     for (address, state) in changes.triggers {
@@ -230,6 +233,7 @@ extension JobRunner {
     runs = next
     unsavedAttempts = []
     unsavedChecks = []
+    unsavedUnreadableRuns = [:]
     isUnsaved = false
     hasRunsToStart = hasRunsToStart || hasAccepted
     cancelSaveRetry?()
@@ -313,6 +317,7 @@ extension JobRunner {
     savedRuns = [:]
     unsavedAttempts = []
     unsavedChecks = []
+    unsavedUnreadableRuns = [:]
     timer?.cancel()
     timer = nil
     cancelSaveRetry?()

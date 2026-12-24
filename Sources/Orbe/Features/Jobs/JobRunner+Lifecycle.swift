@@ -65,18 +65,20 @@ extension JobRunner {
       notes[attempt.step.run] = notes[attempt.step.run].map { "\($0); \(note)" } ?? note
     }
     let reason = { (step: StepAddress) in reasons[step] ?? Self.interruption }
-    let restored: [JobRun]
-    do {
-      try store.endUnreadableRuns(now: now(), notes: notes)
-      restored = try store.activeRuns().map { try $0.run.get() }
-    } catch { return giveUp("the job database is unavailable: \(error)") }
-    settle(.ready, restored: restored)
+    let unfinished: UnfinishedRuns
+    do { unfinished = try store.unfinishedRuns() } catch {
+      return giveUp("the job database is unavailable: \(error)")
+    }
+    settle(.ready, restored: unfinished.readable)
+    for (run, reason) in unfinished.unreadable {
+      unsavedUnreadableRuns[run] = notes[run].map { "\(reason); \($0)" } ?? reason
+    }
     // 待つ時間の上限を過ぎていた実行が、すぐに失敗で終わるので、その完了で起動するきっかけを先に用意する。
     areEventTriggersOutdated = true
     do { try loadEventTriggers() } catch {
       NSLog("%@", "[jobs] failed to read triggers, retrying: \(error)")
     }
-    let ids = Set(restored.map(\.id))
+    let ids = Set(unfinished.readable.map(\.id))
     let ends = attempts.map(\.step).filter { ids.contains($0.run) }.map {
       StepAttemptEvent.ended($0, StepAttemptEnd(succeeded: false, reason: reason($0)))
     }

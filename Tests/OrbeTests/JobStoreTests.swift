@@ -125,9 +125,10 @@ final class JobStoreTests: OrbeTestCase {
 
     let reopened = openStore()
 
-    let restored = try reopened.activeRuns()
-    XCTAssertEqual(restored.map(\.id), [first, queued, parent, child], "受け付けた順")
-    XCTAssertEqual(restored.map(\.run), runner.active.runs.map(Result.success))
+    let ids = [first, queued, parent, child]
+    XCTAssertEqual(try reopened.unfinishedRuns().readable, runner.active.runs)
+    XCTAssertEqual(runner.active.runs.map(\.id), ids, "受け付けた順")
+    let restored = try ids.map { try XCTUnwrap(reopened.run($0)) }
     XCTAssertEqual(restored.map(\.status), [.running, .queued, .waitingInput, .waitingInput])
     XCTAssertEqual(
       restored.map(\.acceptedAt), [Self.base, Self.base, Self.hours(1), Self.hours(1)])

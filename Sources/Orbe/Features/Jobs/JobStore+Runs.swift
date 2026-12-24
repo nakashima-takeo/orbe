@@ -8,23 +8,20 @@ extension JobStore {
       for run in changes.runs { try database.saveRun(run, now: now) }
       for event in changes.attempts { try database.recordAttempt(event, now: now) }
       for run in changes.runs { try database.saveSteps(of: run) }
+      for (run, reason) in changes.unreadableRuns {
+        try database.cancelUnreadableRun(run, reason: reason, now: now)
+      }
       for (key, planned) in changes.plannedRuns { try database.setPlannedRun(key, planned) }
       for (trigger, date) in changes.evaluations { try database.advance(trigger, to: date) }
       for (trigger, state) in changes.triggers { try database.setEventState(trigger, state) }
       for event in changes.checks { try database.recordCheck(event) }
       for case .began(let step) in changes.attempts { try database.trimAttempts(of: step) }
-      return ((), changes.runs.contains(where: \.isEnded) ? try database.pruneRuns(now: now) : [])
+      let hasEnded = !changes.unreadableRuns.isEmpty || changes.runs.contains(where: \.isEnded)
+      return ((), hasEnded ? try database.pruneRuns(now: now) : [])
     }
   }
 
-  /// 終わっていない実行。受け付けた順に並ぶ。
-  func activeRuns() throws -> [StoredRun] { try perform { try $0.activeRuns() } }
-
-  /// 終わっていない実行のうち、読めないので続けられないものと、そこから呼ばれた実行を、中断で終わらせる。`notes` は、実行ごとに、理由に
-  /// 続けて残す文。
-  func endUnreadableRuns(now: Date, notes: [UUID: String] = [:]) throws {
-    try perform { try $0.endUnreadableRuns(now: now, notes: notes) }
-  }
+  func unfinishedRuns() throws -> UnfinishedRuns { try perform { try $0.unfinishedRuns() } }
 
   /// 終わっていない実行の、終わりの記録が無いステップの記録。前の Orbe が動かしていたものを、起動したときに調べる。
   func openAttempts() throws -> [OpenStepAttempt] { try perform { try $0.openAttempts() } }
