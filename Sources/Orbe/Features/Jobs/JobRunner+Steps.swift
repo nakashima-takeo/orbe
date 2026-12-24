@@ -139,6 +139,12 @@ extension JobRunner {
       onLaunch: { group in
         Self.onMain { self.resume(address, running, process, group) }
       },
+      save: { group, proceed in
+        Self.onMain {
+          let save = { try self.record(.processes(address, group)) {} }
+          if (try? self.saveBeforeStopping(save)) != nil { proceed() }
+        }
+      },
       { outcome in
         let end = command.end(outcome, outputFile: outputFile)
         try? FileManager.default.removeItem(at: outputFile)

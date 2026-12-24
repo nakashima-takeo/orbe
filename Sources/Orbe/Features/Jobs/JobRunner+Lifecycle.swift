@@ -23,7 +23,9 @@ extension JobRunner {
           groups, killGrace: JobCommand.grace.kill, clock: clock
         ) { records in
           try DispatchQueue.main.sync {
-            try MainActor.assumeIsolated { try self.saveProcesses(records, of: attempts) }
+            try MainActor.assumeIsolated {
+              try self.saveBeforeStopping { try self.saveProcesses(records, of: attempts) }
+            }
           }
         }
         guard let remaining else { return }
@@ -34,8 +36,7 @@ extension JobRunner {
     } catch { giveUp("the job database is unavailable: \(error)") }
   }
 
-  /// 残ったプロセスを止めている途中で Orbe が終わっても、次の起動で証明できるように、今の記録を保存する。`records` のキーは、`attempts` が
-  /// 持つ記録。エラーを投げるのは、止めるのをやめるとき。
+  /// `records` のキーは、`attempts` が持つ記録。
   private func saveProcesses(
     _ records: [ProcessGroupRecord: ProcessGroupRecord], of attempts: [OpenStepAttempt]
   ) throws {
@@ -44,7 +45,13 @@ extension JobRunner {
         StepAttemptEvent.processes(attempt.step, $0)
       }
     }
-    do { try store.save(JobStateChanges(attempts: events), now: now()) } catch {
+    try store.save(JobStateChanges(attempts: events), now: now())
+  }
+
+  /// 止めている途中で Orbe が終わっても、次の起動で証明できるように、今のプロセスを `save` で保存する。エラーを投げるのは、止めるのを
+  /// やめるとき。
+  func saveBeforeStopping(_ save: () throws -> Void) throws {
+    do { try save() } catch {
       // もう終了するので、続きは次の起動に任せる。
       if isQuitting { throw error }
       // 保存できなくても止める。空き容量を使い切っているプロセスが残ると、保存できないままになる。
@@ -143,12 +150,9 @@ extension JobRunner {
     }
   }
 
-  /// 止まりきっていないプロセスへ停止を送り、DB を閉じる。記録は、次の起動の回収が終わらせる。
+  /// DB を閉じる。止まりきっていないプロセスは、次の起動の回収が止める。
   func close() {
     isQuitting = true
-    for command in commands.values {
-      if case .running(let process) = command.state { process.stopSignalSync() }
-    }
     timeZoneObserver.map(NotificationCenter.default.removeObserver)
     timeZoneObserver = nil
     abandon("the job database is closed")

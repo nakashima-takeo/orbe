@@ -5,12 +5,12 @@ import XCTest
 
 @testable import Orbe
 
-/// アプリの終了と強制終了をまたいだ実行。強制終了の代わりに、SIGTERM を受けても終わらないプロセスを残したまま閉じ、同じ DB を開き直す。
+/// アプリの終了と強制終了をまたいだ実行。強制終了の代わりに、コマンドを動かしたまま閉じ、同じ DB を開き直す。
 extension JobRunnerTests {
-  private static let port: JobFields = ["resources": ["port"]]
+  static let port: JobFields = ["resources": ["port"]]
 
   /// 今動いているコマンドの、プロセスグループの番号。
-  private func runningGroup() throws -> pid_t {
+  func runningGroup() throws -> pid_t {
     try XCTUnwrap(runner.store.openAttempts().first?.processGroup).number
   }
 
@@ -21,9 +21,26 @@ extension JobRunnerTests {
       + " < '\(gate.path)') & \(record("$!", in: name))"
   }
 
-  /// `pid` の子が動いていれば `together`、いなければ `alone` を出力するステップ。
-  private var checkingStep: JobFields {
-    Self.shell("a", "kill -0 $(cat '\(path("pid"))') 2>/dev/null && echo together || echo alone")
+  /// SIGTERM を無視する macOS 付属のプログラムを、背景で動かし、番号を `name` に書く、シェルの文。SIGTERM を無視し始めると `name.ready`
+  /// ができる。
+  func stubbornSleep(pidIn name: String) -> String {
+    "(trap '' TERM; touch '\(path(name + ".ready"))'; exec /bin/sleep 120) & "
+      + record("$!", in: name)
+  }
+
+  /// `name` の子が動いていれば `together`、いなければ `alone` を出力するステップ。
+  func checkingStep(pidIn name: String) -> JobFields {
+    Self.shell("a", "kill -0 $(cat '\(path(name))') 2>/dev/null && echo together || echo alone")
+  }
+
+  /// 閉じた `runner` が残したコマンドを、開き直した側が、猶予の後に止めて、操作できるようになるまで待つ。`clock` を進めると、閉じた
+  /// `runner` が張った SIGKILL の予約が走るので、別の時計を使う。
+  func reopenStoppingLeftovers() {
+    let restarted = ManualClock()
+    launchRunner(clock: restarted.makeTimers().clock)
+    pumpMain(until: { restarted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
+    restarted.advance(by: JobCommand.grace.kill * 1.1)
+    awaitReady()
   }
 
   // MARK: - 終了
@@ -92,21 +109,20 @@ extension JobRunnerTests {
   func testALeftoverProcessIsStoppedBeforeTheNextRunStarts() throws {
     openRunner(isTimed: true)
     let gate = try CommandGate()
-    // 起動したシェルは SIGTERM で先に終わり、SIGTERM を無視する子だけが残る。
     try register(
       "holder", Self.port,
       steps: [Self.shell("a", "\(stubbornAgent(gate, pidIn: "pid")); wait")])
-    try register("next", Self.port, steps: [checkingStep])
+    try register("next", Self.port, steps: [checkingStep(pidIn: "pid")])
     let holder = try start("holder")
     for name in ["pid", "ready"] { awaitFile(name) }
     let next = try start("next")
     let (leader, left) = (try runningGroup(), try pid(in: "pid"))
     defer { kill(left, SIGKILL) }
     runner.close()
+    // Orbe が消えた後に、起動したシェルが先に終わる。残った子は、環境変数から証明する。
+    kill(leader, SIGTERM)
     pumpMain(until: { ProcessGroupRecord(leader: leader) == nil }, "前提: 起動したシェルが終わっている")
-    XCTAssertEqual(kill(left, 0), 0, "前提: 子が残っている")
 
-    // `clock` を進めると、閉じた `runner` が張った SIGKILL の予約が走る。
     let restarted = ManualClock()
     launchRunner(clock: restarted.makeTimers().clock)
     pumpMain(until: { restarted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
@@ -124,43 +140,26 @@ extension JobRunnerTests {
     XCTAssertFalse(reason.contains("\(leader)"), "止まったので、残っているとは書かない: \(reason)")
   }
 
-  /// 回収の途中で終わると、証明に使ったプロセスが先に消えて、環境変数を読めない macOS 付属のプログラムだけが残ることがある。
+  /// 回収の途中で終わると、SIGTERM で先に終わるシェルが消えて、環境変数を読めない macOS 付属のプログラムだけが残ることがある。
   func testProcessesLeftByAnInterruptedRecoveryAreStoppedBeforeTheNextRunStarts() throws {
     openRunner(isTimed: true)
-    let gate = try CommandGate()
     try register(
-      "holder", Self.port,
-      steps: [
-        Self.shell(
-          "a",
-          "\(stubbornAgent(gate, pidIn: "agent")); "
-            + "(trap '' TERM; touch '\(path("sleeping"))'; exec /bin/sleep 120) & "
-            + "\(record("$!", in: "pid")); wait")
-      ])
-    try register("next", Self.port, steps: [checkingStep])
+      "holder", Self.port, steps: [Self.shell("a", "\(stubbornSleep(pidIn: "pid")); wait")])
+    try register("next", Self.port, steps: [checkingStep(pidIn: "pid")])
     _ = try start("holder")
-    for name in ["agent", "pid", "ready", "sleeping"] { awaitFile(name) }
+    for name in ["pid", "pid.ready"] { awaitFile(name) }
     let next = try start("next")
     let (leader, left) = (try runningGroup(), try pid(in: "pid"))
     defer { kill(left, SIGKILL) }
     runner.close()
-    pumpMain(until: { ProcessGroupRecord(leader: leader) == nil }, "前提: 起動したシェルが終わっている")
 
-    let interrupted = ManualClock()
-    launchRunner(clock: interrupted.makeTimers().clock)
-    pumpMain(until: { interrupted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
-    let agent = try pid(in: "agent")
-    kill(agent, SIGKILL)
-    assertGone(agent)
+    launchRunner(clock: ManualClock().makeTimers().clock)
+    pumpMain(until: { ProcessGroupRecord(leader: leader) == nil }, "起動したシェルが止まらない")
     XCTAssertEqual(runner.phase, .preparing, "前提: 回収の途中")
     runner.close()
     XCTAssertEqual(kill(left, 0), 0, "前提: 子が残っている")
 
-    let restarted = ManualClock()
-    launchRunner(clock: restarted.makeTimers().clock)
-    pumpMain(until: { restarted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
-    restarted.advance(by: JobCommand.grace.kill * 1.1)
-    awaitReady()
+    reopenStoppingLeftovers()
 
     XCTAssertEqual(try ended(next).result("a")?.output, "alone")
   }

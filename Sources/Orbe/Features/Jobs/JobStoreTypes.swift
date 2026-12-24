@@ -109,7 +109,7 @@ struct OpenStepAttempt: Equatable {
 
 enum StepAttemptEvent: Equatable, Sendable {
   case began(StepAddress)
-  /// 今のプロセスを記録する。コマンドを動かす前と、残ったプロセスを止める前に保存する。
+  /// 今のプロセスを記録する。コマンドを動かす前・止める前と、先頭のプロセスが終わった後に保存する。
   case processes(StepAddress, ProcessGroupRecord)
   case ended(StepAddress, StepAttemptEnd)
 }

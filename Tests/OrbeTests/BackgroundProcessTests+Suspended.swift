@@ -20,7 +20,7 @@ extension BackgroundProcessTests {
     let pending = Pending()
     var group: ProcessGroupRecord?
     process.startSuspended(
-      onLaunch: { record in DispatchQueue.main.async { group = record } },
+      onLaunch: { record in DispatchQueue.main.async { group = record } }, save: { $1() },
       { outcome in DispatchQueue.main.async { pending.outcome = outcome } })
     pumpMain(until: { group != nil }, "起動したことが届く")
     defer { process.stopSignalSync() }

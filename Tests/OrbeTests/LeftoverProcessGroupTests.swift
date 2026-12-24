@@ -33,7 +33,7 @@ final class LeftoverProcessGroupTests: OrbeTestCase {
       onLaunch: { record in
         DispatchQueue.main.async { child.record = record }
         child.process.resume()
-      }, { outcome in DispatchQueue.main.async { child.outcome = outcome } })
+      }, save: { $1() }, { outcome in DispatchQueue.main.async { child.outcome = outcome } })
     pumpMain(
       until: { child.record != nil && FileManager.default.fileExists(atPath: path(ready)) },
       "前提: 子が動いている")

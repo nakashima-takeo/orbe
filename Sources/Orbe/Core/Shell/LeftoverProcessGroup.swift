@@ -15,6 +15,12 @@ extension ProcessGroupRecord {
     guard let process = ProcessIdentity(leader) else { return nil }
     self.init(number: leader, members: [process])
   }
+
+  /// 今グループにいるプロセスの記録。終わって回収を待つだけのプロセスは入らない。
+  init(membersOf number: pid_t) {
+    let pids = LeftoverProcessGroup.members(of: number)
+    self.init(number: number, members: Set(pids.compactMap { ProcessIdentity($0) }))
+  }
 }
 
 /// 起動した側が先に消えて、残ったプロセスグループ。

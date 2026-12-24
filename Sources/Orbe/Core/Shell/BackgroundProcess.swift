@@ -31,6 +31,7 @@ final class BackgroundProcess {
   private var finished = false
   private var stopReason: Ending?
   private var completion: ((Outcome) -> Void)?
+  private var recorder: ProcessGroupRecorder?
 
   private var stdoutCaptured = Captured()
   private var stderrCaptured = Captured()
@@ -57,14 +58,17 @@ final class BackgroundProcess {
   }
 
   /// 一時停止した状態で起動し、子が動き出す前に、裏で `onLaunch` を呼ぶ。`resume()` を呼ぶと動き出し、`stop()` を呼ぶと動かずに終わる。
-  /// 経過時間と無出力の上限は、動き出してから数える。起動できなければ、`onLaunch` は呼ばない。ほかは `start` と同じ。
+  /// 経過時間と無出力の上限は、動き出してから数える。起動できなければ、`onLaunch` は呼ばない。グループへシグナルを送るときは、そのとき
+  /// グループにいるプロセスを `save` で保存してから送る。ほかは `start` と同じ。
   func startSuspended(
-    onLaunch: @escaping (ProcessGroupRecord) -> Void, _ completion: @escaping (Outcome) -> Void
+    onLaunch: @escaping (ProcessGroupRecord) -> Void, save: @escaping ProcessGroupRecorder.Save,
+    _ completion: @escaping (Outcome) -> Void
   ) {
     start(isSuspended: true, completion) { [self] in
       guard let record = ProcessGroupRecord(leader: pid) else {
         return terminate(.launchFailed(ESRCH))
       }
+      recorder = ProcessGroupRecorder(launched: record, queue: queue, save: save)
       onLaunch(record)
     }
   }
@@ -124,7 +128,8 @@ final class BackgroundProcess {
   }
 
   /// 止める（`stop()` と同じ）が、SIGTERM を送り終えてから返る。終了処理の同期の安全網から呼ぶ。猶予後の SIGKILL と
-  /// 回収は待たない。どのスレッドからでも呼べる。起こす前なら起こさない。
+  /// 回収は待たない。どのスレッドからでも呼べる。起こす前なら起こさない。`startSuspended` で起動した子では、保存を待たずに返るので、
+  /// SIGTERM を送り終えていないことがある。
   func stopSignalSync() {
     queue.sync { requestStop() }
   }
@@ -295,25 +300,39 @@ final class BackgroundProcess {
     queue.async { [self] in finishIfEnded() }
   }
 
-  /// グループへ SIGTERM を送り、猶予の後も残っていれば SIGKILL を送る。リーダーは未回収なので、pgid は他へ渡っていない。
+  /// グループへ SIGTERM を送り、猶予の後も残っていれば SIGKILL を送る。
   private func endGroup() {
     guard !isEndingGroup else { return }
     isEndingGroup = true
-    killpg(pid, SIGTERM)
-    _ = clock.schedule(clock.now() + spec.grace.kill, queue) { [self] in
-      guard !finished else { return }
-      killpg(pid, SIGKILL)
-      // SIGKILL でも消えないもの（カーネルの中で止まっているものなど）を、無期限には待たない。
-      _ = clock.schedule(clock.now() + Self.reapGrace, queue) { [self] in
-        gaveUpGroup = true
-        finishIfEnded()
+    signalGroup(SIGTERM) { [self] in
+      recorder?.follow()
+      _ = clock.schedule(clock.now() + spec.grace.kill, queue) { [self] in
+        signalGroup(SIGKILL) { [self] in
+          // SIGKILL でも消えないもの（カーネルの中で止まっているものなど）を、無期限には待たない。
+          _ = clock.schedule(clock.now() + Self.reapGrace, queue) { [self] in
+            gaveUpGroup = true
+            finishIfEnded()
+          }
+        }
       }
     }
+  }
+
+  /// グループへシグナルを送ってから、`body` を行う。リーダーは未回収なので、pgid は他へ渡っていない。
+  private func signalGroup(_ signal: Int32, then body: @escaping () -> Void) {
+    let send = { [self] in
+      // 保存や猶予を待つ間に、グループが空になり、リーダーを回収していることがある。
+      guard !finished else { return }
+      killpg(pid, signal)
+      body()
+    }
+    if let recorder { recorder.saveMembers(then: send) } else { send() }
   }
 
   private func noteLeaderExit() {
     leaderExited = true
     disarmLimits()
+    recorder?.follow()
     if !drainEnded, !(stdoutEOF && stderrEOF) {
       _ = clock.schedule(drainDeadline, queue) { [self] in
         endDrain()
@@ -353,6 +372,7 @@ final class BackgroundProcess {
     // 残りが終わる直前に書いた出力は、読む番がまだ来ていないことがある。
     _ = receiveRest()
     finished = true
+    recorder?.end()
     for source in sources where !source.isCancelled { source.cancel() }
     var status: Int32 = 0
     let reaped = waitpid(pid, &status, 0) == pid
