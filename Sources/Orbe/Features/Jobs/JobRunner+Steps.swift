@@ -35,12 +35,12 @@ extension JobRunner {
     guard let folder = run.directory else {
       let isWorktree = if case .worktree = run.definition.location { true } else { false }
       return fail(
-        address, step,
+        address,
         isWorktree ? "worktree locations are not supported yet" : "the workspace no longer exists")
     }
     switch step.action {
     case .command(let command):
-      guard !run.cancelRequested else { return fail(address, step, "stopped") }
+      guard !run.cancelRequested else { return fail(address, "stopped") }
       do {
         let running = RunningCommand(
           try JobCommand(
@@ -49,18 +49,19 @@ extension JobRunner {
           retry: command.retry)
         commands[address] = running
         launch(address, running)
-      } catch { fail(address, step, Self.reason(error)) }
+      } catch { fail(address, Self.reason(error)) }
     case .subjob(let job, let params):
       do {
         call(try calledRun(address, of: run, job: job, params: params), from: address, step)
-      } catch { fail(address, step, Self.reason(error)) }
-    case .harness: fail(address, step, "harness steps are not supported yet")
+      } catch { fail(address, Self.reason(error)) }
+    case .harness: fail(address, "harness steps are not supported yet")
     }
   }
 
-  private func fail(_ address: StepAddress, _ step: JobStep, _ reason: String) {
-    let isRecorded = if case .command = step.action { true } else { false }
-    finish(address, StepAttemptEnd(succeeded: false, reason: reason), recordsEnd: isRecorded)
+  private func fail(_ address: StepAddress, _ reason: String) {
+    finish(
+      address, StepAttemptEnd(succeeded: false, reason: reason),
+      recordsEnd: runs.recordsAttempts(of: address))
   }
 
   /// `recordsEnd` は、終わりをまだ記録していない、動かした記録があるか。

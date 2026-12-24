@@ -158,7 +158,7 @@ extension JobRunner {
       started = next.startReady(capacities: capacities, now: now())
     }
     for step in started { decideFolder(of: step.run, in: &next) }
-    changes.attempts += started.filter { next.isCommand($0) }.map(StepAttemptEvent.began)
+    changes.attempts += started.filter { next.recordsAttempts(of: $0) }.map(StepAttemptEvent.began)
     try save(next, adding: changes)
     return started
   }
@@ -305,7 +305,8 @@ extension JobRunner {
 }
 
 extension ActiveJobRuns {
-  fileprivate func isCommand(_ step: StepAddress) -> Bool {
+  /// 動かした記録（`StepAttemptEvent`）を残すステップか。
+  func recordsAttempts(of step: StepAddress) -> Bool {
     if case .command = self[step.run]?.definition.step(step.step).action { true } else { false }
   }
 }
