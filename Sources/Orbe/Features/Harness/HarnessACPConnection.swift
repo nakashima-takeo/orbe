@@ -64,8 +64,11 @@ final class HarnessACPConnection: @unchecked Sendable {
       executable: options.executable,
       arguments: options.arguments,
       cwd: options.cwd,
-      environment: options.environment,
-      timing: options.timing
+      environment: options.processRecorder.map {
+        (options.environment ?? ProcessInfo.processInfo.environment).merging($0.environment) { $1 }
+      } ?? options.environment,
+      timing: options.timing,
+      isSuspended: options.processRecorder != nil
     )
     let process = try HarnessProcess.launch(spec, queue: ioQueue)
     let conn = HarnessACPConnection(
@@ -81,6 +84,7 @@ final class HarnessACPConnection: @unchecked Sendable {
 
     do {
       try await withTaskCancellationHandler {
+        if let recorder = options.processRecorder { try await conn.resume(recordedBy: recorder) }
         try await conn.performHandshake(options)
       } onCancel: {
         process.terminateSignalSync(cause: .requested)
@@ -166,6 +170,16 @@ final class HarnessACPConnection: @unchecked Sendable {
       }
     }
     await process.terminate(cause: .requested)
+  }
+
+  /// どの時点で Orbe が強制終了しても、記録の無い AI が動いていないようにする。
+  @MainActor
+  private func resume(recordedBy recorder: HarnessProcessRecorder) throws {
+    guard let group = ProcessGroupRecord(leader: process.pid) else {
+      throw HarnessACPError.connectionClosed
+    }
+    try recorder.record(group)
+    process.resume()
   }
 
   private func performHandshake(_ options: HarnessACPStartOptions) async throws {

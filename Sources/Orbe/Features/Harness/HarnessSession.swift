@@ -23,6 +23,7 @@ protocol HarnessSessionHost: AnyObject {
   var contextProvider: HarnessContextProvider { get }
   var relayBinaryPath: String? { get }
   var processTiming: HarnessProcess.Timing { get }
+  var processRecorder: HarnessProcessRecorder? { get }
   var now: () -> Date { get }
   var monotonicNow: () -> TimeInterval { get }
 

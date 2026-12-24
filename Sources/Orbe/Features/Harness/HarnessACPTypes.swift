@@ -78,6 +78,14 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
   }
 }
 
+/// 起動した AI のプロセスを、動き出す前に記録する方法。
+struct HarnessProcessRecorder {
+  /// AI のプロセスに渡す環境変数。先頭のプロセスが終わった後も、記録したグループだと見分けるのに使う。
+  let environment: [String: String]
+  /// 一時停止しているプロセスのグループを保存する。誤りを投げると、動かさずに止める。
+  let record: @MainActor (ProcessGroupRecord) throws -> Void
+}
+
 struct HarnessACPStartOptions {
   let kind: HarnessAgentKind
   let executable: String
@@ -93,6 +101,7 @@ struct HarnessACPStartOptions {
   let resumeSessionId: String?
   let deliveryQueue: DispatchQueue?
   let timing: HarnessProcess.Timing
+  let processRecorder: HarnessProcessRecorder?
 
   init(
     kind: HarnessAgentKind,
@@ -108,7 +117,8 @@ struct HarnessACPStartOptions {
     fallbackApprovalModes: [HarnessACPApprovalModeFallback] = [],
     resumeSessionId: String? = nil,
     deliveryQueue: DispatchQueue? = nil,
-    timing: HarnessProcess.Timing = .default
+    timing: HarnessProcess.Timing = .default,
+    processRecorder: HarnessProcessRecorder? = nil
   ) {
     self.kind = kind
     self.executable = executable
@@ -124,6 +134,7 @@ struct HarnessACPStartOptions {
     self.resumeSessionId = resumeSessionId
     self.deliveryQueue = deliveryQueue
     self.timing = timing
+    self.processRecorder = processRecorder
   }
 }
 

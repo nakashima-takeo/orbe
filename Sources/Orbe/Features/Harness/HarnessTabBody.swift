@@ -162,6 +162,11 @@ final class HarnessTabBody {
     }
   }
 
+  /// ジョブが動かしている会話を開いている。
+  var isHeldByJob: Bool {
+    if case .live(let hub) = binding { hub.owner == .job } else { false }
+  }
+
   @MainActor
   func consumeDoneState() {
     guard case .live(let hub) = binding, projectedStatus?.state == "done" else { return }

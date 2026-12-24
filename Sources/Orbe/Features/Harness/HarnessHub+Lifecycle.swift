@@ -55,7 +55,9 @@ extension HarnessHub {
       cancelGrace: options.cancelGrace,
       onModelChoiceUpdated: options.onModelChoiceUpdated,
       onFatal: options.onFatal,
-      onUsageSignal: options.onUsageSignal
+      onUsageSignal: options.onUsageSignal,
+      owner: options.owner,
+      processRecorder: options.processRecorder
     )
     let hub = HarnessHub(metadata: metadata, runtime: runtime)
     let root = HarnessSession(
@@ -110,7 +112,9 @@ extension HarnessHub {
       cancelGrace: options.cancelGrace,
       onModelChoiceUpdated: options.onModelChoiceUpdated,
       onFatal: options.onFatal,
-      onUsageSignal: options.onUsageSignal
+      onUsageSignal: options.onUsageSignal,
+      owner: options.owner,
+      processRecorder: options.processRecorder
     )
     let hub = HarnessHub(metadata: metadata, runtime: runtime)
     hub.inquiryQueue.restoreQuestionSequence(maxQuestionSeq)

@@ -166,7 +166,8 @@ extension HarnessSession {
       fallbackApprovalModes: fallbackApprovalModes,
       resumeSessionId: agentSessionId,
       deliveryQueue: .main,
-      timing: host.processTiming
+      timing: host.processTiming,
+      processRecorder: host.processRecorder
     )
     return PreparedConnection(
       server: server, options: options,
