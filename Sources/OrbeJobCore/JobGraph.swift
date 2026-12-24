@@ -197,8 +197,9 @@ public struct JobGraph: Sendable {
     guard let job = jobs[holder] else { return nil }
     let step = job.steps[call.index]
     let held = step.resources.isEmpty ? job.resources : step.resources
+    guard !held.isEmpty else { return nil }
     let missing = requested(by: requester).subtracting(held)
-    guard !held.isEmpty, !missing.isEmpty else { return nil }
+    guard !missing.isEmpty else { return nil }
     let owner =
       step.resources.isEmpty ? "job \"\(job.id)\"" : "step \"\(step.id)\" of \"\(job.id)\""
     return (

@@ -1,7 +1,7 @@
 import Foundation
 
 /// 定義の誤り 1 件。
-public struct JobDefinitionIssue: Equatable, Sendable {
+public struct JobDefinitionIssue: Hashable, Sendable {
   /// JSON の中の場所（`steps[2].when`）。定義全体なら空。
   public let place: String
   public let reason: String
@@ -32,11 +32,12 @@ public struct JobDefinitionError: Error, Equatable, Sendable {
 /// 見つけた誤りの記録。最初の誤りで止めずに読み進め、直す箇所を一度にすべて返すために使う。
 final class IssueLog {
   private(set) var issues: [JobDefinitionIssue] = []
+  private var reported: Set<JobDefinitionIssue> = []
 
   /// 同じ場所の同じ誤りは、1 件にまとめる。
   func report(_ place: String, _ reason: String) {
     let issue = JobDefinitionIssue(place: place, reason: reason)
-    if !issues.contains(issue) { issues.append(issue) }
+    if reported.insert(issue).inserted { issues.append(issue) }
   }
 
   func throwIfAny() throws(JobDefinitionError) {
