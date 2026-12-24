@@ -53,6 +53,17 @@ extension JobRunner {
     advance { $0.update(run) { try? $0.cancel(reason: reason) } }
   }
 
+  /// まだ始まっていない回をすべて中断し、その実行の ID を返す。
+  func cancelWaitingRuns(of job: JobKey) throws -> [UUID] {
+    try perform { runs, _ in
+      guard try store.job(job) != nil else { throw JobStoreError.notFound }
+      let waiting = runs.waitingRuns(in: .job(job)).map(\.id)
+      let targets = Set(waiting)
+      runs.cancel(reason: "cancelled while waiting") { targets.contains($0.id) }
+      return waiting
+    }
+  }
+
   /// 強制正常。戻り値は、未着手に戻したステップ。
   func forceSucceed(_ step: StepAddress) throws -> [String] {
     try resume(step.run) { try $0.forceSucceed(step.step) }
