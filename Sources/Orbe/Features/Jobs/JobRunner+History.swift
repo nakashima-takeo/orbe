@@ -1,5 +1,6 @@
 import Foundation
 import OrbeJobCore
+import OrbeSessionLog
 
 /// 実行の参照。保存できていない変化があるときは、最後に保存した内容を返す。
 extension JobRunner {
@@ -23,6 +24,22 @@ extension JobRunner {
     let capacities = Dictionary(
       uniqueKeysWithValues: try store.resources().map { ($0.name, $0.capacity) })
     return Dictionary(grouping: runs.waits(capacities: capacities), by: \.run)
+  }
+
+  /// 動いているステップのエージェントが、利用枠の回復を待っていることの説明。ステップの ID で引く。
+  func quotaWaits(of run: UUID) -> [String: String] {
+    let waiting = conversations.filter { $0.address.run == run }.compactMap { running in
+      let waits = running.hub?.sessionList.compactMap(\.recoveryWait) ?? []
+      let recovery = waits.compactMap(\.earliestRecoveryAt).min()
+      return waits.isEmpty
+        ? nil
+        : (
+          running.address.step,
+          "waiting for quota to recover"
+            + (recovery.map { " at \(SessionEvent.iso8601($0))" } ?? "")
+        )
+    }
+    return Dictionary(uniqueKeysWithValues: waiting)
   }
 
   /// 動いているステップの記録には、今までに受け取った出力を入れる。受け取りは裏で行い、終わったら `body` を呼ぶ。

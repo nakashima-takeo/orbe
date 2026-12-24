@@ -55,7 +55,9 @@ extension HarnessHub {
       cancelGrace: options.cancelGrace,
       onModelChoiceUpdated: options.onModelChoiceUpdated,
       onFatal: options.onFatal,
-      onUsageSignal: options.onUsageSignal
+      onUsageSignal: options.onUsageSignal,
+      owner: options.owner,
+      processRecorder: options.processRecorder
     )
     let hub = HarnessHub(metadata: metadata, runtime: runtime)
     let root = HarnessSession(
@@ -98,7 +100,7 @@ extension HarnessHub {
       isMaterialized: true,
       recorderAttached: false,
       sessionSeq: maxSessionSeq,
-      approvalPolicy: saved.approvalPolicy,
+      approvalPolicy: options.approvalPolicy ?? saved.approvalPolicy,
       origin: saved.origin
     )
     let runtime = RuntimeDependencies(
@@ -110,7 +112,9 @@ extension HarnessHub {
       cancelGrace: options.cancelGrace,
       onModelChoiceUpdated: options.onModelChoiceUpdated,
       onFatal: options.onFatal,
-      onUsageSignal: options.onUsageSignal
+      onUsageSignal: options.onUsageSignal,
+      owner: options.owner,
+      processRecorder: options.processRecorder
     )
     let hub = HarnessHub(metadata: metadata, runtime: runtime)
     hub.inquiryQueue.restoreQuestionSequence(maxQuestionSeq)
@@ -130,6 +134,7 @@ extension HarnessHub {
           requestedInitialModel: nil,
           requestedInitialModelMode: .fallbackToCurrent,
           restoredModel: restoredModel,
+          resumedModelMode: options.modelMode(of: savedSession),
           restoredAgentSessionId: savedSession.agentSessionId,
           restoredEntries: savedSession.entries,
           initialRoleDefinition: nil,

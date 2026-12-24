@@ -44,6 +44,8 @@ extension HarnessProcess {
     let cwd: String
     let environment: [String: String]?
     let timing: Timing
+    /// 一時停止した状態で起動する。`resume` を呼ぶまで動かない。
+    var isSuspended = false
   }
 
   struct SpawnedChild {
@@ -122,7 +124,7 @@ extension HarnessProcess {
     var attr: posix_spawnattr_t?
     posix_spawnattr_init(&attr)
     defer { posix_spawnattr_destroy(&attr) }
-    configureSpawnAttr(&attr)
+    configureSpawnAttr(&attr, isSuspended: spec.isSuspended)
 
     let argv = ([resolvedExecutable] + spec.arguments).map { strdup($0) } + [nil]
     let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
@@ -153,12 +155,14 @@ extension HarnessProcess {
     )
   }
 
-  private static func configureSpawnAttr(_ attr: inout posix_spawnattr_t?) {
+  private static func configureSpawnAttr(
+    _ attr: inout posix_spawnattr_t?, isSuspended: Bool
+  ) {
     posix_spawnattr_setflags(
       &attr,
       Int16(
         POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF
-          | POSIX_SPAWN_SETSIGMASK
+          | POSIX_SPAWN_SETSIGMASK | (isSuspended ? POSIX_SPAWN_START_SUSPENDED : 0)
       )
     )
     posix_spawnattr_setpgroup(&attr, 0)

@@ -26,7 +26,7 @@ public struct JobStep: Equatable, Sendable {
 
   /// 1 回の試行を打ち切るまでの時間。nil なら打ち切らない。
   public var timeLimitSeconds: Int? {
-    if case .command = action { timeoutSeconds ?? 24 * 60 * 60 } else { timeoutSeconds }
+    if case .subjob = action { timeoutSeconds } else { timeoutSeconds ?? 24 * 60 * 60 }
   }
 
   static func read(_ fields: FieldReader) -> JobStep? {

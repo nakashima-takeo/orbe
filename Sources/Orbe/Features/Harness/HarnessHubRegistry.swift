@@ -195,18 +195,10 @@ final class HarnessHubRegistry {
         workspaceRootPath: effectiveWorkspaceRootPath,
         workspaceId: options.contextWorkspaceId ?? saved.workspaceId
       )
-    let wiredOptions = HarnessHubResumeOptions(
-      model: options.model,
-      adapterLauncher: options.adapterLauncher,
+    let wiredOptions = options.withResolvedRegistryWiring(
       contextProvider: resolvedProvider,
-      contextWorkspaceId: options.contextWorkspaceId,
-      contextWorkspaceRootPath: options.contextWorkspaceRootPath,
       store: options.store ?? store,
-      relayBinaryPath: options.relayBinaryPath,
-      processTiming: options.processTiming,
-      cancelGrace: options.cancelGrace,
       onModelChoiceUpdated: makeModelCacheCallback(forward: options.onModelChoiceUpdated),
-      onFatal: options.onFatal,
       onUsageSignal: makeUsageSignalCallback(forward: options.onUsageSignal)
     )
     let hub = try HarnessHub.makeResumed(saved: saved, options: wiredOptions)
@@ -342,7 +334,7 @@ extension HarnessHubRegistry {
     }
   }
 
-  private func makeContextProvider(
+  func makeContextProvider(
     tabCwd: String?,
     workspaceRootPath: String,
     workspaceId: UUID

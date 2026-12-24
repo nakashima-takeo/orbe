@@ -158,6 +158,37 @@ final class HarnessHookRunnerTests: OrbeTestCase {
     XCTAssertEqual(count(), 2, "保留上限を超えた分は捨てる")
   }
 
+  /// 順番待ちのフックも待ち、ほかの会話のフックは待たない。
+  func testWaitingForAConversationCoversItsQueuedHooksOnly() throws {
+    let release = scratch("release")
+    let done = scratch("done")
+    var limits = HarnessHookRunner.Limits.standard
+    limits.milestone = .init(maxConcurrent: 1, maxQueued: 4)
+    let runner = HarnessHookRunner(limits: limits, pathProvider: { "/usr/bin:/bin" })
+    let other = HarnessHookSessionContext(
+      conversationId: "C2", sessionId: "s1", cwd: "/tmp/work", kind: .claude, isRoot: true,
+      role: nil)
+    let blocking = try hook(
+      "blocking", "while [ ! -e '\(release)' ]; do sleep 0.05; done", event: .stop)
+    let last = try hook("last", ": > '\(done)'", event: .sessionEnd)
+    runner.emit(.stop, context: other, source: .fixed([blocking]))
+    pumpMain(until: { runner.hasActiveRuns }, timeout: Support.timeout, "前提: 先行のフックが動く")
+    runner.emit(.sessionEnd(reason: .closed), context: context, source: .fixed([last]))
+    var hasWaited = false
+    let context = context
+    Task { @MainActor in
+      await runner.waitForHooks(ofConversation: context.conversationId)
+      hasWaited = true
+    }
+    XCTAssertTrue(holds(for: 0.3) { !hasWaited }, "順番待ちのフックを待つ")
+
+    FileManager.default.createFile(atPath: release, contents: nil)
+
+    pumpMain(until: { hasWaited }, timeout: Support.timeout, "フックが終わると戻る")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: done))
+    Support.awaitMainVoid { await runner.cancelAllAndWait() }
+  }
+
   func testCancelDiscardsEarlierAllowAndStopsRunningHandler() throws {
     let ready = scratch("ready")
     let runner = makeRunner(timeout: 60)

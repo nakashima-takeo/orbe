@@ -84,14 +84,15 @@ extension WindowController {
 
   /// 状態変化 1 件を通知として成立させる（成立しなければ nil＝どの面も何もしない）。
   ///
-  /// 成立しないのは 2 つ。**見ているタブ**——端末にその結果もプロンプトも出ている面で、
-  /// 注意を二重に奪わないため。もう 1 つは**未activatedタブ**——対象は一覧と同じ activatedタブの
+  /// 成立しないのは 3 つ。**見ているタブ**——端末にその結果もプロンプトも出ている面で、
+  /// 注意を二重に奪わないため。**未activatedタブ**——対象は一覧と同じ activatedタブの
   /// ライブスロットのみで、一覧にもピルにも出ない通知だけが届くとユーザは出所を辿れない。
+  /// **ジョブが動かしている会話のタブ**——ジョブが知らせる。
   func agentNotification(for tab: WorkspaceTab) -> ChromeNotification? {
     // 抑制するのは「見ているタブが実在し、かつそのタブ」のときだけ。visibleTab が
     // nil＝背面なら誰も見ていないので必ず成立する。
     if let visibleTab, tab === visibleTab { return nil }
-    guard tab.activated, let status = tab.agentStatus,
+    guard tab.activated, let status = tab.attentionStatus,
       let ws = workspaces.first(where: { ws in ws.tabs.contains { $0 === tab } })
     else { return nil }
     let row = AttentionRow(

@@ -197,6 +197,15 @@ final class SettingsResolutionTests: OrbeTestCase {
     }
   }
 
+  /// JSON の真偽値は `Int` としても読める。1 秒として保存すると、確認待ちのジョブがすぐに失敗する。
+  func testANumericSettingRefusesABoolean() {
+    let key = "job-default-interaction-timeout"
+    XCTAssertEqual(
+      SettingChange(key: key, jsonValue: 1),
+      SettingChange(id: .jobDefaultInteractionTimeout, value: .int(1)))
+    XCTAssertNil(SettingChange(key: key, jsonValue: true))
+  }
+
   /// `harness-fallback-threshold` は 100/95/90/85 だけを受理し、`harness-fallback-overage` は `never`/`after-plan`
   /// だけを受理する。どちらも `null` 解除を受理し、未設定の実効値は 100（上限のみ）と `never`。
   func testHarnessFallbackConditionsAcceptOnlyDefinedChoices() {

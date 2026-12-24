@@ -41,7 +41,10 @@ enum JobRunControlJSON {
     return fields
   }
 
-  static func detail(_ run: RunDetail, waits: [JobWait]) -> [String: Any] {
+  /// `quotaWaits` は、ステップが利用枠の回復を待っていることの説明。ステップの ID で引く。
+  static func detail(
+    _ run: RunDetail, waits: [JobWait], quotaWaits: [String: String]
+  ) -> [String: Any] {
     var fields = summary(run.summary, waits: waits)
     fields["caller"] = run.caller.map { ["runId": $0.run.uuidString, "stepId": $0.step] }
     fields["directory"] = run.directory
@@ -52,19 +55,21 @@ enum JobRunControlJSON {
     switch run.content {
     case .success(let run):
       fields["steps"] = run.definition.steps.compactMap { step in
-        run.steps[step.id].map { self.step(step.id, $0) }
+        run.steps[step.id].map { self.step(step.id, $0, quotaWait: quotaWaits[step.id]) }
       }
     case .failure(let error): fields["error"] = error.reason
     }
     return fields
   }
 
-  private static func step(_ id: String, _ step: StepRun) -> [String: Any] {
+  private static func step(
+    _ id: String, _ step: StepRun, quotaWait: String?
+  ) -> [String: Any] {
     var fields: [String: Any] = [
       "stepId": id, "status": step.status.rawValue, "forced": step.isForced,
     ]
     fields["mark"] = step.mark?.rawValue
-    fields["reason"] = step.reason
+    fields["reason"] = step.reason ?? quotaWait
     fields["exitCode"] = step.state.result?.exitCode
     fields["calledRunId"] = step.calledRun?.uuidString
     return fields

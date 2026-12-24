@@ -14,7 +14,7 @@ updated: 2026-12-24
 
 - `orb config list [--workspace [<id|current>]] [--json]` … 設定の現在値・scope・domain。
 - `orb config get <key> [--workspace [<id|current>]] [--json]` … 単一設定（クライアントが list から抽出）。
-- `orb config set <key> <value> [--workspace [<id|current>]]` … 設定適用。`key` は設定パレットと同じ安定 kebab key。値型は key ごと（数値〔`harness-fallback-threshold`（`100` / `95` / `90` / `85`）を含む〕／真偽〔`true/false/on/off/1/0`〕／文字列〔`default-agent`・`harness-approval-policy`（`ask` / `auto` / `never`）・`harness-fallback-overage`（`never` / `after-plan`）・`agent-command-{claude,codex,agy}`・`harness-adapter-command-{claude,codex,agy}` を含む〕／map〔`agent-state-icons`・カスタム音源の 2 件。CLI からは設定できず、設定パレットから入れる。`unset` は効く〕）。全設定が `--workspace` で上書き可。正規化される設定（起動コマンドの前後 ASCII スペース除去）は control が返した正規化後の値を出力する。
+- `orb config set <key> <value> [--workspace [<id|current>]]` … 設定適用。`key` は設定パレットと同じ安定 kebab key。値型は key ごと（数値〔`harness-fallback-threshold`（`100` / `95` / `90` / `85`）・`job-default-interaction-timeout`（秒）を含む〕／真偽〔`true/false/on/off/1/0`〕／文字列〔`default-agent`・`harness-approval-policy`（`ask` / `auto` / `never`）・`harness-fallback-overage`（`never` / `after-plan`）・`job-default-approval-policy`（`ask` / `auto` / `never`）・`job-default-interaction-policy`（`wait` / `fail`）・`agent-command-{claude,codex,agy}`・`harness-adapter-command-{claude,codex,agy}` を含む〕／map〔`agent-state-icons`・カスタム音源の 2 件。CLI からは設定できず、設定パレットから入れる。`unset` は効く〕）。全設定が `--workspace` で上書き可。正規化される設定（起動コマンドの前後 ASCII スペース除去）は control が返した正規化後の値を出力する。
 - `orb config unset <key> [--workspace [<id|current>]]` … 上書きを解除して継承へ戻す。`--workspace` 省略は global 明示値の除去、指定はその WS 上書きの解除。
   - `--workspace` の値: フラグのみ＝アクティブ WS、`<id|current>` 指定＝**その WS**（非アクティブ可）。無指定は `set`/`unset` が global を書き、`list`/`get` はアクティブ WS の上書きを重ねた実効値を読む。
   - フラグを取り切った残余が位置引数の席に収まらなければ usage エラー（exit 2）。`--workspace=<id>`（= 区切り）・綴り誤り・2 個目の `--workspace`・席から溢れたトークン（`config set <key> <value> <余り>`）はここで落ちる——黙って捨てると exit 0 のまま指定と違う WS を触ることになる。`-` 始まりを値として通す席は `config set <key> <value>` の `<value>` だけで（`config set font-size -1`）、`<key>` の席は通さない。
@@ -124,7 +124,7 @@ updated: 2026-12-24
 - `orb job cancel-waiting <job> [--workspace <id|current>] [--json]` … ジョブの、[まだ始まっていない実行をまとめて中断する](../platform/jobs.md#待っている実行のまとめ取り消し)。
 - `orb job runs [<job>] [--workspace <id|current>] [--before <cursor>] [--limit <n>] [--json]` … 実行の一覧。1 行 1 実行（`runId workspaceId jobId 状態 きっかけ 受け付け 開始 終了 待ちの理由 理由` のタブ区切り）。`<job>` と `--workspace` を省くと、すべての workspace。待ちの理由は、前の実行の終わりなら `previousRun`、リソースの空きならリソースの名前で、ステップが待っていれば先頭に `<ステップ>:` が付く。続きを読む `--before` の値と、まだ始まっていない実行の数は、stderr で知らせる。
 - `orb job show <run> [--json]` … 実行の詳細。`名前: 値` の行の後に、ステップの表（`stepId 状態 付けた操作 終了コード 呼んだ実行 理由` のタブ区切り）が続く。`waitingRuns` は、同じジョブの、まだ始まっていない実行の数。
-- `orb job wait <run> [--timeout-ms <ms>] [--json]` … 実行が、終わるか、確認待ちになるまで待ち、`状態 理由` を出力する。既定 timeout は 1 時間。実行が成功したときだけ、終了コードが 0 になる（[終了コード](#終了コードエラー)）。
+- `orb job wait <run> [--timeout-ms <ms>] [--json]` … 実行が、終わるか、確認待ちになるまで待ち、`状態 理由` を出力する。失敗か中断で終わった実行に理由が無ければ、同じく失敗か中断で終わったステップの理由を、`<ステップ>: <理由>` の形で出す。既定 timeout は 1 時間。実行が成功したときだけ、終了コードが 0 になる（[終了コード](#終了コードエラー)）。
 - `orb job log <run> [--step <id> [--attempt <n>]] [--tail-bytes <n>] [--json]` … ステップを動かした記録を、古い順に出力する。記録ごとに、`==` で始まる見出し（ステップ・番号・結果・終了コード・開始・終了・理由）の後に、`-- stdout` と `-- stderr` に分けて、出力をそのまま書く。先頭を省いた出力には `(tail)` を付ける。
 
 ### 待機

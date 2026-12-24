@@ -53,7 +53,7 @@ enum AttentionSnapshot {
     var out: [AttentionRow] = []
     for ws in workspaces {
       for tab in ws.tabs where tab.activated {
-        guard let status = tab.agentStatus, attentionStates.contains(status.state) else {
+        guard let status = tab.attentionStatus, attentionStates.contains(status.state) else {
           continue
         }
         out.append(

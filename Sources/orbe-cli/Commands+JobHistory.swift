@@ -100,7 +100,7 @@ func jobWait(_ args: [String]) -> Never {
   } else if isTimedOut {
     stderrLine("timed out")
   } else {
-    printRow([status, result["run"]?["reason"]?.text])
+    printRow([status, result["run"].flatMap(endReason)])
   }
   switch status {
   case _ where isTimedOut: exit(124)
@@ -108,6 +108,20 @@ func jobWait(_ args: [String]) -> Never {
   case JobRunStatus.waitingInput.rawValue: exit(3)
   default: exit(4)
   }
+}
+
+/// 実行の理由。失敗か中断で終わった実行に無ければ、同じく失敗か中断で終わったステップの理由（`<ステップ>: <理由>`）。
+private func endReason(_ run: JSONValue) -> String? {
+  if let reason = run["reason"]?.text { return reason }
+  let ends = [JobRunStatus.failed, .cancelled].map(\.rawValue)
+  guard let status = run["status"]?.text, ends.contains(status) else { return nil }
+  let steps = (run["steps"]?.elements ?? []).compactMap { step -> String? in
+    guard let status = step["status"]?.text, ends.contains(status),
+      let id = step["stepId"]?.text, let reason = step["reason"]?.text
+    else { return nil }
+    return "\(id): \(reason)"
+  }
+  return steps.isEmpty ? nil : steps.joined(separator: "; ")
 }
 
 func jobLog(_ args: [String]) -> Never {

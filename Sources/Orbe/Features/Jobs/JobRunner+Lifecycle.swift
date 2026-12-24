@@ -10,13 +10,9 @@ extension JobRunner {
     guard store.isAvailable else { return giveUp(store.unavailableReason ?? "") }
     do {
       let attempts = try store.openAttempts()
-      let groups = try attempts.compactMap { attempt in
-        try attempt.processGroup.map { record in
-          LeftoverProcessGroup(
-            record: record,
-            marker: JobCommand.marker(
-              artifacts: try store.artifacts(of: attempt.step.run).path))
-        }
+      let groups = try attempts.flatMap { attempt in
+        let marker = JobCommand.marker(artifacts: try store.artifacts(of: attempt.step.run).path)
+        return attempt.processGroups.map { LeftoverProcessGroup(record: $0, marker: marker) }
       }
       DispatchQueue.global(qos: .userInitiated).async { [clock] in
         let remaining = try? LeftoverProcessGroup.stop(
@@ -39,8 +35,8 @@ extension JobRunner {
   private func saveProcesses(
     _ records: [ProcessGroupRecord: ProcessGroupRecord], of attempts: [OpenStepAttempt]
   ) throws {
-    let events = attempts.compactMap { attempt in
-      attempt.processGroup.flatMap { records[$0] }.map {
+    let events = attempts.flatMap { attempt in
+      attempt.processGroups.compactMap { records[$0] }.map {
         StepAttemptEvent.processes(attempt.step, $0)
       }
     }
@@ -66,12 +62,14 @@ extension JobRunner {
     var reasons: [StepAddress: String] = [:]
     var notes: [UUID: String] = [:]
     for attempt in attempts {
-      guard let group = attempt.processGroup else {
+      guard !attempt.processGroups.isEmpty else {
         reasons[attempt.step] = "Orbe ended before this attempt started"
         continue
       }
-      guard remaining.contains(group) else { continue }
-      let note = "process group \(group.number) may still be running"
+      let left = attempt.processGroups.filter(remaining.contains)
+      guard !left.isEmpty else { continue }
+      let note = left.map { "process group \($0.number) may still be running" }
+        .joined(separator: "; ")
       reasons[attempt.step] = "\(Self.interruption); \(note)"
       notes[attempt.step.run] = notes[attempt.step.run].map { "\($0); \(note)" } ?? note
     }
@@ -86,24 +84,30 @@ extension JobRunner {
     let ends = attempts.map(\.step).filter { ids.contains($0.run) }.map {
       StepAttemptEvent.ended($0, StepAttemptEnd(succeeded: false, reason: reason($0)))
     }
-    advance(recording: ends) { endInterruptedRuns(&$0, reason) }
+    let conversations = Dictionary(
+      attempts.map { ($0.step, $0.conversation) }, uniquingKeysWith: { $1 })
+    advance(recording: ends) { runs in
+      endInterruptedRuns(&runs) { step in
+        (.init(status: .failed, conversation: conversations[step] ?? nil), reason(step))
+      }
+    }
     notifyReady()
+    deleteUnusedConversations()
   }
 
   private static let interruption = "Orbe ended before the step finished"
 
-  /// `reason` は、動いていたステップを終わらせる理由。実行の理由に付けると、終了の前に中断を求めていた実行では残らない。
+  /// `ending` は、動いていたステップの結果と、終わらせる理由。理由を実行に付けると、終了の前に中断を求めていた実行では残らない。
   private func endInterruptedRuns(
-    _ runs: inout ActiveJobRuns, _ reason: (StepAddress) -> String
+    _ runs: inout ActiveJobRuns, _ ending: (StepAddress) -> (JobValues.StepResult, String)
   ) {
     runs.cancel(reason: "the workspace no longer exists") { [workspaceFolder] in
       workspaceFolder($0.workspace) == nil
     }
     runs.cancel(reason: Self.interruption, where: \.hasActiveSteps)
     for step in runs.stepsToStop {
-      runs.update(step.run) {
-        $0.finish(step.step, .init(status: .failed), reason: reason(step))
-      }
+      let (result, reason) = ending(step)
+      runs.update(step.run) { $0.finish(step.step, result, reason: reason) }
     }
     runs.markCarriedOver()
   }
@@ -136,9 +140,9 @@ extension JobRunner {
   func beginShutdown() -> Task<Void, Never>? {
     isQuitting = true
     advance { $0.cancel(reason: "Orbe quit", where: \.hasActiveSteps) }
-    guard !commands.isEmpty else { return nil }
+    guard !isIdle else { return nil }
     return Task {
-      guard !commands.isEmpty else { return }
+      guard !isIdle else { return }
       await withCheckedContinuation { idleWaiters.append($0.resume) }
     }
   }

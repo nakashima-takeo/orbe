@@ -151,7 +151,9 @@ enum HarnessEngineTestSupport {
     processTiming: HarnessProcess.Timing = HarnessTestSupport.shortTiming,
     cancelGrace: TimeInterval = 0.2,
     onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
-    onFatal: ((String) -> Void)? = nil
+    onFatal: ((String) -> Void)? = nil,
+    owner: HarnessConversationOwner = .tab,
+    processRecorder: HarnessProcessRecorder? = nil
   ) -> HarnessHubOptions {
     HarnessHubOptions(
       conversationId: conversationId,
@@ -172,7 +174,9 @@ enum HarnessEngineTestSupport {
       processTiming: processTiming,
       cancelGrace: cancelGrace,
       onModelChoiceUpdated: onModelChoiceUpdated,
-      onFatal: onFatal
+      onFatal: onFatal,
+      owner: owner,
+      processRecorder: processRecorder
     )
   }
 
@@ -184,7 +188,9 @@ enum HarnessEngineTestSupport {
     processTiming: HarnessProcess.Timing = HarnessTestSupport.shortTiming,
     cancelGrace: TimeInterval = 0.2,
     onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
-    onFatal: ((String) -> Void)? = nil
+    onFatal: ((String) -> Void)? = nil,
+    owner: HarnessConversationOwner = .tab,
+    processRecorder: HarnessProcessRecorder? = nil
   ) -> HarnessHubResumeOptions {
     HarnessHubResumeOptions(
       model: model,
@@ -195,7 +201,9 @@ enum HarnessEngineTestSupport {
       processTiming: processTiming,
       cancelGrace: cancelGrace,
       onModelChoiceUpdated: onModelChoiceUpdated,
-      onFatal: onFatal
+      onFatal: onFatal,
+      owner: owner,
+      processRecorder: processRecorder
     )
   }
 

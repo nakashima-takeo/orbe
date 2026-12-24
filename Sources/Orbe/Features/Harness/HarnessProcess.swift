@@ -26,6 +26,7 @@ final class HarnessProcess: @unchecked Sendable {
   private var onExit: ((HarnessACPExitReason) -> Void)?
 
   private var state: State = .running
+  private var isSuspended: Bool
   private var terminationCause: TerminationCause?
   private var stdoutEOF = false
   private var stderrEOF = false
@@ -49,7 +50,11 @@ final class HarnessProcess: @unchecked Sendable {
   private var framer = LineFramer(maxLineBytes: maxLineBytes)
   private var stderrTail = Data()
 
-  private init(spawned: SpawnedChild, queue: DispatchQueue, timing: Timing, clock: TimerClock) {
+  private init(
+    spawned: SpawnedChild, isSuspended: Bool, queue: DispatchQueue, timing: Timing,
+    clock: TimerClock
+  ) {
+    self.isSuspended = isSuspended
     self.pid = spawned.pid
     self.stdinFD = spawned.stdinFD
     self.stdoutFD = spawned.stdoutFD
@@ -69,7 +74,9 @@ final class HarnessProcess: @unchecked Sendable {
       throw HarnessACPError.executableNotFound(spec.executable)
     }
     let spawned = try spawnChild(resolvedExecutable: resolved, spec: spec, environment: env)
-    return HarnessProcess(spawned: spawned, queue: queue, timing: spec.timing, clock: clock)
+    return HarnessProcess(
+      spawned: spawned, isSuspended: spec.isSuspended, queue: queue, timing: spec.timing,
+      clock: clock)
   }
 
   func start(
@@ -93,7 +100,17 @@ final class HarnessProcess: @unchecked Sendable {
 
       var info = siginfo_t()
       let rc = waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT | WNOHANG)
-      if rc == 0, info.si_pid == pid { handleLeaderExit() }
+      // macOS は、`WEXITED` だけを求めても、一時停止している子を返す。
+      if rc == 0, info.si_pid == pid, info.si_code != CLD_STOPPED { handleLeaderExit() }
+    }
+  }
+
+  /// 一時停止した状態で起動した子を動かす。止め始めた後は動かさない。
+  func resume() {
+    queue.async { [self] in
+      guard isSuspended, state == .running else { return }
+      isSuspended = false
+      kill(pid, SIGCONT)
     }
   }
 
@@ -169,7 +186,8 @@ final class HarnessProcess: @unchecked Sendable {
     guard state == .running || state == .waitingExit else { return }
     cancelTimer(&exitWaitTimer)
     state = .terminating
-    _ = killpg(pid, SIGTERM)
+    // 一時停止している子は、SIGTERM では終わらない。
+    _ = killpg(pid, isSuspended ? SIGKILL : SIGTERM)
     killGraceTimer = scheduleTimer(after: timing.killGrace) { [weak self] in
       guard let self, self.state == .terminating else { return }
       _ = killpg(self.pid, SIGKILL)

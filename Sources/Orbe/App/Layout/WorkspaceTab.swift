@@ -106,6 +106,11 @@ final class WorkspaceTab {
     }
   }
 
+  /// 一覧・件数・通知に出す状態。ジョブが動かしている会話の状態は、ジョブが知らせる。
+  var attentionStatus: TabAgentStatus? {
+    harnessBody?.isHeldByJob == true ? nil : agentStatus
+  }
+
   /// 報告中の状態文字列（タブのインジケータ・ロールアップ・制御 API が読む共通読み口）。
   var agentState: String? { agentStatus?.state }
 

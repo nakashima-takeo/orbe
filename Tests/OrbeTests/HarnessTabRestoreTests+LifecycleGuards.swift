@@ -53,6 +53,23 @@ extension HarnessTabRestoreTests {
     }
   }
 
+  /// ジョブの会話を整理するときに残す会話。休眠中のタブも数え、前回のタブを読めなかった起動では、空ではなく不明にする。
+  func testConversationsInTabsIncludeDormantTabsAndAreUnknownAfterAnUnusableFile() throws {
+    let dir = try makeDir("conversations-in-tabs")
+    let id = UUID()
+    try writeSingleWorkspace(dir: dir, tabs: [.harness(cwd: dir, conversationId: id)])
+    do {
+      let wc = WindowController(window: OrbeWindowFake())
+      defer { wc.finalizeHarnessForTermination() }
+      XCTAssertEqual(wc.harnessRuntime.conversationsInTabs(), [id])
+    }
+
+    try Data("{broken".utf8).write(to: workspacesFile())
+    let wc = WindowController(window: OrbeWindowFake())
+    defer { wc.finalizeHarnessForTermination() }
+    XCTAssertNil(wc.harnessRuntime.conversationsInTabs())
+  }
+
   /// 旧タブ T1 の遅着 `hub1` が復帰しても、同一会話で再オープン済みの T2 の稼働中 `hub2` を巻き添え停止しない。
   func testLateResumeHubDoesNotShutDownReopenedHubForSameConversation() throws {
     let dir = try makeDir("reopen-race")

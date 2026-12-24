@@ -1,10 +1,25 @@
+import Foundation
+
 extension JobDatabase {
   static let version: Int32 = 1
+
+  /// DB を作った直後に書き、以後は変えない。
+  static func recordHistoryStart(in db: SQLiteDatabase, now: Date) throws {
+    try db.run(
+      "INSERT INTO history_start (id, started_at) VALUES (1, ?1) ON CONFLICT (id) DO NOTHING",
+      [.date(now)])
+  }
 
   static let schema = """
     CREATE TABLE last_version (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       version INTEGER NOT NULL CHECK (version >= 1)
+    ) STRICT;
+
+    -- この DB が履歴を持ち始めた時刻。これより前に作られた会話は、参照が無くても、使われていなかったとは言えない。
+    CREATE TABLE history_start (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      started_at INTEGER NOT NULL
     ) STRICT;
 
     CREATE TABLE calendars (
@@ -101,11 +116,25 @@ extension JobDatabase {
       error_output TEXT,
       error_output_truncated INTEGER NOT NULL DEFAULT 0 CHECK (error_output_truncated IN (0, 1)),
       json TEXT,
-      process_group INTEGER,
-      process_members TEXT,
+      conversation_id TEXT,
       PRIMARY KEY (run_id, step_id, number),
-      CHECK ((ended_at IS NULL) = (outcome IS NULL)),
-      CHECK ((process_group IS NULL) = (process_members IS NULL))
+      CHECK ((ended_at IS NULL) = (outcome IS NULL))
+    ) STRICT;
+
+    -- 使っている会話をすべて取り出すための索引。無いと、長い出力より後ろの列の `conversation_id` を、全行走査で読む。
+    CREATE INDEX idx_attempts_conversation ON step_attempts (conversation_id)
+      WHERE conversation_id IS NOT NULL;
+
+    -- 動かしたプロセスグループ。1 つの会話は、子の会話や引き継ぎのたびに、別のグループを作る。
+    CREATE TABLE step_processes (
+      run_id TEXT NOT NULL,
+      step_id TEXT NOT NULL,
+      attempt INTEGER NOT NULL,
+      process_group INTEGER NOT NULL,
+      process_members TEXT NOT NULL,
+      PRIMARY KEY (run_id, step_id, attempt, process_group),
+      FOREIGN KEY (run_id, step_id, attempt)
+        REFERENCES step_attempts(run_id, step_id, number) ON DELETE CASCADE
     ) STRICT;
 
     CREATE TABLE step_runs (

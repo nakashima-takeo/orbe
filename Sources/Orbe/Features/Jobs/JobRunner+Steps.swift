@@ -54,7 +54,11 @@ extension JobRunner {
       do {
         call(try calledRun(address, of: run, job: job, params: params), from: address, step)
       } catch { fail(address, Self.reason(error)) }
-    case .harness: fail(address, "harness steps are not supported yet")
+    case .harness(let harness):
+      guard !run.cancelRequested else { return fail(address, "stopped") }
+      do { try converse(address, harness, of: run, folder: folder) } catch {
+        fail(address, Self.reason(error))
+      }
     }
   }
 
@@ -65,20 +69,26 @@ extension JobRunner {
   }
 
   /// `recordsEnd` は、終わりをまだ記録していない、動かした記録があるか。
-  private func finish(_ address: StepAddress, _ end: StepAttemptEnd, recordsEnd: Bool) {
+  func finish(
+    _ address: StepAddress, _ end: StepAttemptEnd, conversation: UUID? = nil, recordsEnd: Bool
+  ) {
+    var result = end.result
+    result.conversation = conversation
     advance(recording: recordsEnd ? [.ended(address, end)] : []) { runs in
-      runs.update(address.run) { $0.finish(address.step, end.result, reason: end.reason) }
+      runs.update(address.run) { $0.finish(address.step, result, reason: end.reason) }
     }
   }
 
-  private static func reason(_ error: Error) -> String {
+  static func reason(_ error: Error) -> String {
     switch error {
     case let error as JobCommand.Unlaunchable: error.reason
     case let error as UnreadableContent: error.reason
     case let error as ExpressionValueError: error.reason
     case let error as JobDefinitionError: error.message
     case let error as JobOperationError: error.reason
-    default: "\(error)"
+    case let error as JobConversations.Unavailable: error.reason
+    case let error as HarnessAdapterError: error.localizedMessage(.en)
+    default: HarnessSession.describeError(error)
     }
   }
 
@@ -117,7 +127,7 @@ extension JobRunner {
     }
   }
 
-  private nonisolated static func onMain(_ body: @escaping @MainActor () -> Void) {
+  nonisolated static func onMain(_ body: @escaping @MainActor () -> Void) {
     DispatchQueue.main.async { MainActor.assumeIsolated(body) }
   }
 
@@ -208,6 +218,7 @@ extension JobRunner {
   }
 
   func stop(_ address: StepAddress) {
+    stopConversation(address)
     guard let running = commands[address] else { return }
     switch running.state {
     case .preparing: running.isStopRequested = true
@@ -280,5 +291,10 @@ extension StepAttemptEnd {
     .init(
       status: succeeded ? .succeeded : .failed, exitCode: exitCode, output: output?.text,
       json: json)
+  }
+
+  /// 全体が JSON の出力なら、その値。
+  static func json(in output: StepOutput) -> JSONValue? {
+    output.isTruncated ? nil : try? JSONValue(json: Data(output.text.utf8))
   }
 }

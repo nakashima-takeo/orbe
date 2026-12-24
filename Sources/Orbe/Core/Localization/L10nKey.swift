@@ -1219,6 +1219,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessAdapterCommandClaude
   case settingsHarnessAdapterCommandCodex
   case settingsHarnessAdapterCommandAgy
+  case settingsJobDefaultApprovalPolicy
+  case settingsJobDefaultInteractionPolicy
+  case settingsJobDefaultInteractionTimeout
   case settingsBackgroundOpacity
   case settingsBackgroundBlur
   case settingsCursorBlink

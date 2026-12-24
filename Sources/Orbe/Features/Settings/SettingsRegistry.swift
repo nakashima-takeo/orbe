@@ -43,7 +43,7 @@ enum SettingsRegistry {
   }
 
   /// 秒数の値表示。単位の付け方が言語で割れる（ja は密着・en は空白区切り）ので書式ごと L10n が持つ。
-  private static func secondsLabel(_ v: SettingValue, _ store: LocalizationStore) -> String {
+  static func secondsLabel(_ v: SettingValue, _ store: LocalizationStore) -> String {
     if case .int(let n) = v { return store.format(.settingsSecondsValue, n) }
     return ""
   }
@@ -63,7 +63,8 @@ enum SettingsRegistry {
   /// notification-sound-custom-done / -waiting / -waiting-same-as-done〔いずれも同〕→
   /// menubar-notification-duration〔同〕→ scm-auto-fetch〔同〕→
   /// agent-command-claude / -codex / -agy〔同〕→
-  /// harness-adapter-command-claude / -codex / -agy〔同〕）。
+  /// harness-adapter-command-claude / -codex / -agy〔同〕→
+  /// job-default-approval-policy / -interaction-policy / -interaction-timeout〔同〕）。
   /// `rootOrder`（表示順）とは別物——混同すると gui.conf のバイト順が崩れる。
   static let all: [SettingDescriptor] =
     [
@@ -305,7 +306,7 @@ enum SettingsRegistry {
         defaultValue: { .bool(true) }, domain: .toggle,
         guiConf: nil,  // gui.conf 非経由（面が裏の fetch を欲しがるか決めるときに面の workspace の実効値を読む）
         display: boolLabel, unsetPlaceholderKey: nil),
-    ] + agentLaunchCommands + harnessAdapterCommands
+    ] + agentLaunchCommands + harnessAdapterCommands + jobDefaults
 
   /// 取り込み済み音源の実体（`sounds/` 配下のファイル）を指す項目。参照集合 GC の契機判定が読む。
   /// 参照集合の収集（`WindowController.collectCustomSoundGarbage`）と同じ `SettingKeys` の 1 列から
@@ -316,7 +317,8 @@ enum SettingsRegistry {
   /// 奥（カスタム設定サブ）で、エージェント起動コマンドの 3 件は root の「エージェントの起動コマンド」
   /// 1 行から、`harness-adapter-command-*` の 3 件は設定パレット「ACP アダプタ」配下のカスタムコマンド
   /// 編集画面、`harness-fallback-threshold` / `-overage` の 2 件は root の「ハーネスのフォールバック」1 行から
-  /// （および `orb config` / `control.sock` で）編集する——`all ⊇ rootOrder` であって等しくはない、
+  /// （および `orb config` / `control.sock` で）編集する。`job-default-*` の 3 件は設定パレットのどこにも行を持たず、
+  /// `orb config` / `control.sock` だけで編集する——`all ⊇ rootOrder` であって等しくはない、
   /// という不変条件をこの集合が明示する。
   static let nonRootIDs: Set<SettingID> = [
     .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
@@ -324,6 +326,7 @@ enum SettingsRegistry {
     .harnessFallbackThreshold, .harnessFallbackOverage,
     .notificationSoundCustomDone, .notificationSoundCustomWaiting,
     .notificationSoundCustomWaitingSameAsDone,
+    .jobDefaultApprovalPolicy, .jobDefaultInteractionPolicy, .jobDefaultInteractionTimeout,
   ]
 
   /// パレット root の表示順（セクション別: 外観 → エージェント → 通知 → ワークフロー）。

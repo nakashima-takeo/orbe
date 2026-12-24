@@ -26,6 +26,8 @@ final class JobStore {
   private var state: State
   /// 運転中に DB の破損を見つけたときに、1 回だけ呼ぶ。
   private let onFault: ((String) -> Void)?
+  /// 履歴から実行が消えるたびに呼ぶ。
+  var onRunsRemoved: (() -> Void)?
   private var waiters: [@MainActor () -> Void] = []
   /// 開き終わるまでに削除された workspace と、その時刻。
   private var removedWorkspaces: [(id: UUID, at: Date)] = []
@@ -61,7 +63,8 @@ final class JobStore {
   /// 履歴の回収と、消し残したフォルダを探すことまで行う。フォルダを探すのは、新しい実行のフォルダができる前に済ませる。
   private nonisolated static func openDatabase(folder: URL, now: Date) -> State {
     switch StateDatabase.open(
-      folder: folder, version: JobDatabase.version, schema: JobDatabase.schema, read: { _ in })
+      folder: folder, version: JobDatabase.version, schema: JobDatabase.schema,
+      read: { try JobDatabase.recordHistoryStart(in: $0, now: now) })
     {
     case .refused(let reason):
       return .unavailable("the job database is unavailable: the database \(reason)")
@@ -168,6 +171,7 @@ final class JobStore {
     let folders = try requireDatabase().folders
     let (result, removed) = try perform(body)
     folders.remove(removed)
+    if !removed.isEmpty { onRunsRemoved?() }
     return result
   }
 

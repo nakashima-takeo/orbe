@@ -100,7 +100,8 @@ extension HarnessSession {
       fallbackApprovalModes: [],
       resumeSessionId: nil,
       deliveryQueue: .main,
-      timing: host.processTiming
+      timing: host.processTiming,
+      processRecorder: host.processRecorder
     )
     let events = makeACPEvents(token: token)
     let task = Task { try await HarnessACPConnection.start(options, events: events) }

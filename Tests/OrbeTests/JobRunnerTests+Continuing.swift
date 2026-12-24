@@ -1,0 +1,126 @@
+import OrbeJobCore
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// 前のステップの会話を続ける（`continueFrom`）ステップ。
+extension JobRunnerTests {
+  private typealias Support = HarnessEngineTestSupport
+
+  private nonisolated static func continuing(
+    _ id: String, _ prompt: String, _ fields: JobFields = [:]
+  ) -> JobFields {
+    agent(id, prompt, ["continueFrom": "a", "dependsOn": ["a"]].merging(fields) { $1 })
+  }
+
+  /// 会話に残っている、AI の発言。
+  private func messages(in conversation: UUID) throws -> [String] {
+    try harness.conversationStore.loadConversation(id: conversation.uuidString)
+      .sessions[0].entries.compactMap { if case .message(let text) = $0 { text } else { nil } }
+  }
+
+  /// 前のやり取りが残った会話に、このステップの承認ポリシーで指示文を送る。やり直しでも、同じ会話に送る。
+  func testAContinuingStepAddsToTheConversationOfItsSource() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    try register(
+      "job",
+      steps: [
+        Self.agent("a", "!say 1"), Self.continuing("b", "!say 2", ["approvalPolicy": "never"]),
+      ])
+    let id = try start("job")
+
+    let run = try ended(id)
+
+    XCTAssertEqual(run.status, .succeeded)
+    let conversation = try XCTUnwrap(run.result("a")?.conversation)
+    XCTAssertEqual(run.result("b")?.conversation, conversation)
+    XCTAssertEqual(run.result("b")?.output, "2")
+    XCTAssertEqual(
+      try harness.conversationStore.loadConversation(id: conversation.uuidString).approvalPolicy,
+      .never)
+
+    _ = try runner.rerun(id, from: ["b"])
+    XCTAssertEqual(try ended(id).status, .succeeded)
+    XCTAssertEqual(try messages(in: conversation), ["1", "2", "2"])
+  }
+
+  /// 同じ会話を続けるステップは、受け付けた順に 1 つずつ動く。待っている間は、時間の上限に数えない。
+  func testStepsContinuingOneConversationTakeTurns() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner(isTimed: true)
+    try register(
+      "job",
+      steps: [
+        Self.agent("a", "!say 1"), Self.continuing("b", "!permission deploy"),
+        Self.continuing("c", "!say 3", ["timeoutSeconds": 60]),
+      ])
+    let id = try start("job")
+    awaitStatus(.waitingInput, id)
+    clock.advance(by: 1000)
+    XCTAssertTrue(holds(for: 0.3) { runner.runs[id]?.steps["c"]?.status == .running })
+
+    let hub = try conversation()
+    try hub.answer(
+      inquiryId: XCTUnwrap(hub.currentInquiry).id, with: .permission(optionId: "allow"))
+
+    let run = try ended(id)
+    XCTAssertEqual(run.status, .succeeded)
+    XCTAssertEqual(
+      try messages(in: XCTUnwrap(run.result("a")?.conversation)), ["1", "permission: allow", "3"])
+
+    let cancelled = try start("job")
+    awaitStatus(.waitingInput, cancelled)
+    try runner.cancel(cancelled)
+    XCTAssertEqual(try ended(cancelled).status, .cancelled, "順番を待っているステップも終わる")
+    XCTAssertTrue(runner.isIdle)
+  }
+
+  /// 続ける会話が無いときと、指定したモデルが使えなくなったときは、別の会話や別のモデルで始めずに失敗する。
+  func testAContinuingStepFailsRatherThanStartingOver() throws {
+    try Support.stageBundledOrbeMcp()
+    let models = StubHarnessModelProbeProvider()
+    models.outcomes.set([
+      .claude: .fetched(
+        choice: HarnessModelChoice(
+          configId: "model", currentValue: "fake-small",
+          options: [HarnessACPSelectOption(value: "fake-large", name: "Large")]),
+        origin: .acp)
+    ])
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    openRunner()
+    let gate = try CommandGate()
+    try registerUnchecked(
+      "none",
+      steps: [
+        Self.agent("a", "!say 1", ["role": "none", "allowFailure": true]),
+        Self.continuing("b", "!say 2", ["on": "failed"]),
+      ])
+    try register(
+      "model",
+      steps: [
+        Self.agent("a", "!say 1", ["cli": "claude", "model": "fake-large"]),
+        Self.shell("wait", gate.wait, ["dependsOn": ["a"]]),
+        Self.continuing("b", "!say 2", ["dependsOn": ["wait"]]),
+      ])
+
+    XCTAssertEqual(
+      try ended(start("none")).steps["b"]?.reason,
+      "continueFrom: step \"a\" has no conversation to continue")
+
+    let id = try start("model")
+    pumpMain(until: { runner.runs[id]?.steps["wait"]?.status == .running }, timeout: 20, "前提")
+    var layer = SettingsLayer()
+    layer[SettingKeys.harnessAdapterCommandClaude] =
+      "'\(HarnessTestSupport.fakeACPPath)' --reject-model fake-large"
+    let settings = EffectiveSettings(layer)
+    harness.effectiveSettingsForWorkspace = { _ in settings }
+    try gate.open()
+
+    let run = try ended(id)
+    XCTAssertEqual(run.steps["b"]?.status, .failed)
+    XCTAssertTrue(
+      run.steps["b"]?.reason?.contains("fake-large") == true, run.steps["b"]?.reason ?? "")
+  }
+}

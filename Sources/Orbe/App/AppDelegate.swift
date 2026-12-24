@@ -88,7 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       },
       workspaceFolder: { [weak windowController] id in
         windowController?.workspaces.first { $0.id == id }?.rootPath
-      })
+      }, harness: JobConversations(windowController.harnessRuntime))
     jobRunner = runner
     ControlServer.shared.jobs = runner
     windowController.connectJobs(runner)

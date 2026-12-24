@@ -30,6 +30,8 @@ final class HarnessHub: HarnessSessionHost {
     let onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
     let onFatal: ((String) -> Void)?
     let onUsageSignal: ((HarnessUsageSignal) -> Void)?
+    let owner: HarnessConversationOwner
+    let processRecorder: HarnessProcessRecorder?
   }
 
   let conversationId: String
@@ -37,6 +39,8 @@ final class HarnessHub: HarnessSessionHost {
   let workspaceId: UUID
   let workspaceRootPath: String
   let origin: HarnessConversationOrigin
+  let owner: HarnessConversationOwner
+  let processRecorder: HarnessProcessRecorder?
   let adapterLauncher: HarnessAdapterLauncher
   let contextProvider: HarnessContextProvider
   let store: HarnessConversationStore?
@@ -125,6 +129,8 @@ final class HarnessHub: HarnessSessionHost {
     self.recorderAttached = metadata.recorderAttached
     self.sessionSeq = metadata.sessionSeq
     self.approvalPolicy = metadata.approvalPolicy
+    self.owner = runtime.owner
+    self.processRecorder = runtime.processRecorder
     self.adapterLauncher = runtime.adapterLauncher
     self.contextProvider = runtime.contextProvider
     self.store = runtime.store

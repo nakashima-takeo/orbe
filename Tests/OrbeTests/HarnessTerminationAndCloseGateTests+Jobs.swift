@@ -44,7 +44,7 @@ extension HarnessTerminationAndCloseGateTests {
     defer { wc.finalizeHarnessForTermination() }
     let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
     let target = wc.workspaces[index].id
-    let before = launchJobRunner()
+    let before = launchJobRunner(wc)
     var isRegistered = false
     before.whenReady {
       isRegistered =
@@ -52,7 +52,7 @@ extension HarnessTerminationAndCloseGateTests {
     }
     pumpMain(until: { isRegistered }, "前提: ジョブを登録できている")
     before.close()
-    let runner = launchJobRunner()
+    let runner = launchJobRunner(wc)
     defer { runner.close() }
     wc.connectJobs(runner)
 
@@ -67,8 +67,59 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(runner.jobCount(in: target), 0)
   }
 
-  private func launchJobRunner() -> JobRunner {
-    JobRunner(extensionCatalog: { _ in nil }, workspaceFolder: { [repo] _ in repo?.root })
+  /// ジョブが動かしている会話は、ジョブとして 1 回だけ数える。workspace を削除すると、CLI のプロセスも会話の記録も残らない。
+  func testAnAgentOfAJobIsConfirmedOnceAndStopsWithItsWorkspace() throws {
+    try Support.stageBundledOrbeMcp()
+    let wc = try restoreWorkspaces(
+      ["kept", "target"].map {
+        WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
+      })
+    defer { wc.finalizeHarnessForTermination() }
+    JobRunnerTests.useFakeCLIs(in: wc.harnessRuntime)
+    let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
+    let target = wc.workspaces[index].id
+    let runner = launchJobRunner(wc)
+    defer { runner.close() }
+    wc.connectJobs(runner)
+    pumpMain(until: { runner.phase == .ready }, "前提: ジョブを操作できる")
+    _ = try runner.setJob(
+      JobStoreTests.define("job", steps: [JobRunnerTests.agent("a", "!permission deploy")]),
+      in: target, basedOn: nil)
+    let run = try runner.start(JobKey(workspace: target, id: "job"), params: [:])
+    pumpMain(
+      until: { runner.runs[run]?.status == .waitingInput }, timeout: Support.timeout,
+      "前提: AI が答えを待っている")
+    let hub = try XCTUnwrap(wc.harnessHubRegistry.activeHubs.first)
+    let process = try XCTUnwrap(hub.rootSession.connection).process.pid
+    let isSaved = {
+      (try? wc.harnessConversationStore.loadConversation(id: hub.conversationId)) != nil
+    }
+    pumpMain(until: isSaved, "前提: 会話が保存されている")
+
+    let delegate = AppDelegate()
+    var asked: [[HarnessCloseGate.BusyKind]] = []
+    delegate.hasTerminalProcessForQuit = { false }
+    delegate.confirmBusy = { kinds, _ in
+      asked.append(kinds)
+      return false
+    }
+    XCTAssertEqual(
+      delegate.handleShouldTerminate(windowController: wc, jobRunner: runner), .terminateCancel)
+    XCTAssertEqual(asked, [[.job]])
+
+    wc.closeWorkspace(index, origin: .gesture)
+    wc.window.endSheet(
+      try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
+
+    XCTAssertTrue(HarnessTestSupport.waitForProcessExit(process), "CLI のプロセスが残っている")
+    pumpMain(until: { !isSaved() }, timeout: Support.timeout, "会話の記録が残っている")
+    XCTAssertFalse(wc.harnessHubRegistry.hasAnyLiveEntries)
+  }
+
+  private func launchJobRunner(_ window: WindowController) -> JobRunner {
+    JobRunner(
+      extensionCatalog: { _ in nil }, workspaceFolder: { [repo] _ in repo?.root },
+      harness: JobConversations(window.harnessRuntime))
   }
 
   /// 確認は 1 回にまとめ、失われるものの説明を、どれも省かない。登録したジョブは、消える件数も示す。

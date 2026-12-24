@@ -27,6 +27,7 @@ final class JobRunner {
   let extensionCatalog: (UUID) -> HarnessExtensionRuntimeView?
   /// ワークスペースのフォルダ。ワークスペースが無ければ nil。
   let workspaceFolder: (UUID) -> String?
+  let harness: JobConversations
 
   var phase = Phase.preparing
   /// アプリの終了を始めた。新しいステップを始めない。
@@ -44,6 +45,9 @@ final class JobRunner {
 
   /// 動かしているコマンドのステップ。
   var commands: [StepAddress: RunningCommand] = [:]
+  /// 動かしている AI のステップ。受け付けた順に並ぶ。
+  var conversations: [RunningConversation] = []
+  var isConversationCleanupScheduled = false
   /// `subjob` のステップの時間の上限の予約を、取り消す閉包。
   var subjobTimeouts: [StepAddress: () -> Void] = [:]
   /// 実行が落ち着くのを待つもの。
@@ -73,7 +77,7 @@ final class JobRunner {
     folder: URL? = nil, now: @escaping () -> Date = { Date() }, clock: TimerClock = .uptime,
     localTimeZone: @escaping () -> TimeZone = { .current },
     extensionCatalog: @escaping (UUID) -> HarnessExtensionRuntimeView?,
-    workspaceFolder: @escaping (UUID) -> String?
+    workspaceFolder: @escaping (UUID) -> String?, harness: JobConversations
   ) {
     self.now = now
     self.clock = clock
@@ -81,9 +85,11 @@ final class JobRunner {
     self.localTimeZone = localTimeZone()
     self.extensionCatalog = extensionCatalog
     self.workspaceFolder = workspaceFolder
+    self.harness = harness
     var onFault: ((String) -> Void)?
     store = JobStore.open(folder: folder, now: now()) { onFault?($0) }
     onFault = { [weak self] in self?.abandon($0) }
+    store.onRunsRemoved = { [weak self] in self?.scheduleConversationCleanup() }
     timeZoneObserver = NotificationCenter.default.addObserver(
       forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main
     ) { [weak self] _ in MainActor.assumeIsolated { self?.timeZoneChanged() } }
@@ -240,8 +246,11 @@ extension JobRunner {
     self.timer = timer
   }
 
+  /// 動かしているプロセスが無い。
+  var isIdle: Bool { commands.isEmpty && conversations.isEmpty }
+
   func notifyIfIdle() {
-    guard commands.isEmpty else { return }
+    guard isIdle else { return }
     let waiters = idleWaiters
     idleWaiters = []
     for body in waiters { body() }
@@ -261,7 +270,7 @@ extension JobRunner {
     cancelEvaluationRetry = nil
     for cancel in subjobTimeouts.values { cancel() }
     subjobTimeouts = [:]
-    for step in commands.keys { stop(step) }
+    for step in [StepAddress](commands.keys) + conversations.map(\.address) { stop(step) }
     wakeRunWaiters()
   }
 }
@@ -313,6 +322,9 @@ extension JobRunner {
 extension ActiveJobRuns {
   /// 動かした記録（`StepAttemptEvent`）を残すステップか。
   func recordsAttempts(of step: StepAddress) -> Bool {
-    if case .command = self[step.run]?.definition.step(step.step).action { true } else { false }
+    switch self[step.run]?.definition.step(step.step).action {
+    case .command, .harness: true
+    case .subjob, nil: false
+    }
   }
 }

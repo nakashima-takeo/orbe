@@ -91,12 +91,17 @@ extension JobCommand {
     "\(Variable.artifacts.rawValue)=\(artifacts)"
   }
 
+  /// AI のプロセスに渡す環境変数。残ったプロセスの見分けと、`orb` の宛先に使う。
+  static func conversationEnvironment(artifacts: String, workspace: UUID) -> [String: String] {
+    [
+      Variable.artifacts.rawValue: artifacts,
+      Variable.workspace.rawValue: workspace.uuidString,
+    ]
+  }
+
   /// 起動の内容。ログインシェルの PATH が決まるのを待つことがあるので、裏のスレッドから呼ぶ。
   func spec(outputFile: URL) throws(Unlaunchable) -> BackgroundProcess.Spec {
-    var isDirectory: ObjCBool = false
-    guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory),
-      isDirectory.boolValue
-    else { throw Unlaunchable(reason: "the folder to run in does not exist: \(folder)") }
+    try Self.requireFolder(folder)
     var environment = ProcessInfo.processInfo.environment
     environment["PATH"] = ShellPATH.shared.value(wait: .settled)
     OrbeRuntimeEnv.prependBundledBin(to: &environment)
@@ -113,6 +118,13 @@ extension JobCommand {
       stdin: nil, elapsedLimit: timeLimitSeconds.map(TimeInterval.init),
       idleLimit: idleTimeoutSeconds.map(TimeInterval.init), stdout: capture, stderr: capture,
       grace: Self.grace)
+  }
+
+  static func requireFolder(_ folder: String) throws(Unlaunchable) {
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory),
+      isDirectory.boolValue
+    else { throw Unlaunchable(reason: "the folder to run in does not exist: \(folder)") }
   }
 
   private func resolve(path: String) throws(Unlaunchable) -> (String, [String]) {
@@ -144,8 +156,8 @@ extension JobCommand {
     do {
       if let json = try Self.json(at: outputFile) {
         end.json = json
-      } else if !output.isTruncated {
-        end.json = try? JSONValue(json: Data(output.text.utf8))
+      } else {
+        end.json = StepAttemptEnd.json(in: output)
       }
     } catch {
       if end.succeeded {

@@ -20,6 +20,7 @@ final class JobRunnerTests: OrbeTestCase {
   lazy var folders = [Self.workspace: TestScratch.caseDir.path]
   /// Mac のタイムゾーン。
   var localTimeZone = TimeZone.gmt
+  lazy var harness = Self.fakeHarness()
   /// 開いた順。閉じたものも含む。
   var runners: [JobRunner] = []
   var runner: JobRunner { runners[runners.count - 1] }
@@ -30,8 +31,9 @@ final class JobRunnerTests: OrbeTestCase {
     pumpMain(
       until: {
         clock.advance(by: JobCommand.grace.kill)
-        return runners.allSatisfy { $0.commands.isEmpty }
-      }, "コマンドが残っている")
+        return runners.allSatisfy(\.isIdle)
+      }, timeout: 20, "コマンドか会話が残っている")
+    harness.finalizeForTermination()
     super.tearDown()
   }
 
@@ -270,7 +272,7 @@ final class JobRunnerTests: OrbeTestCase {
     let run = try start("many")
     pumpMain(
       until: {
-        (try? runner.store.openAttempts().count { $0.processGroup != nil }) == count
+        (try? runner.store.openAttempts().count { !$0.processGroups.isEmpty }) == count
       }, timeout: 30, "前提: すべてのコマンドが動いている")
 
     let done = DispatchSemaphore(value: 0)

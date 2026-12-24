@@ -143,7 +143,7 @@ extension HarnessSession {
     let externalMCP = Self.resolveExternalMCPServers(host: host, command: command)
     let initialModel = modelOverride ?? (resumed ? currentModel : requestedInitialModel)
     let initialModelMode: HarnessACPInitialModelMode =
-      modelOverride != nil ? .required : (resumed ? .fallbackToCurrent : requestedInitialModelMode)
+      modelOverride != nil ? .required : (resumed ? resumedModelMode : requestedInitialModelMode)
     let approvalPolicy = host.approvalPolicy
     let approvalPolicyRevision = host.approvalPolicyRevision
     let fallbackApprovalModes: [HarnessACPApprovalModeFallback] =
@@ -166,7 +166,8 @@ extension HarnessSession {
       fallbackApprovalModes: fallbackApprovalModes,
       resumeSessionId: agentSessionId,
       deliveryQueue: .main,
-      timing: host.processTiming
+      timing: host.processTiming,
+      processRecorder: host.processRecorder
     )
     return PreparedConnection(
       server: server, options: options,

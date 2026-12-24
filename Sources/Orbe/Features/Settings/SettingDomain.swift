@@ -35,10 +35,10 @@ enum SettingDomain {
   func validate(_ jsonValue: Any) -> SettingValue? {
     switch self {
     case .intRange(let range, _, _):
-      guard let v = jsonValue as? Int, range.contains(v) else { return nil }
+      guard let v = Self.integer(jsonValue), range.contains(v) else { return nil }
       return .int(v)
     case .intChoices(let values, _):
-      guard let v = jsonValue as? Int, values.contains(v) else { return nil }
+      guard let v = Self.integer(jsonValue), values.contains(v) else { return nil }
       return .int(v)
     case .toggle:
       guard let v = jsonValue as? Bool else { return nil }
@@ -68,6 +68,12 @@ enum SettingDomain {
       else { return nil }
       return .string(normalized)
     }
+  }
+
+  /// JSON の真偽値は `Int` としても読めるので、除く。
+  private static func integer(_ jsonValue: Any) -> Int? {
+    let isBool = (jsonValue as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() } ?? false
+    return isBool ? nil : jsonValue as? Int
   }
 
   /// 永続 decode: canonical key の JSON 値を domain の型で読む（`SettingsLayer` の codec が使う）。

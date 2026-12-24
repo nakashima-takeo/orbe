@@ -143,8 +143,8 @@ extension WindowController {
     scheduleSave()
   }
 
-  /// store から外したタブのハーネス会話を閉じる唯一の合流点。切り離すと Stash の変更が保存先へ届かなくなるため、
-  /// 書いている途中の文を先に保存する。
+  /// store から外したタブのハーネス会話を閉じる唯一の合流点。ジョブの会話は閉じず、タブを切り離すだけにする。切り離すと Stash の
+  /// 変更が保存先へ届かなくなるため、書いている途中の文を先に保存する。
   func closeHarnessConversations(
     of tabs: [WorkspaceTab], in workspace: Workspace, origin: TabCloseOrigin
   ) {
@@ -155,14 +155,16 @@ extension WindowController {
         guard let body = tab.harnessBody else { continue }
         let conversationId = body.conversationId.uuidString
         body.detachForClose()
-        harnessHubRegistry.beginShutdown(
-          conversationId: conversationId,
-          closure: HarnessConversationClosure(
-            origin: origin.sessionLogOrigin,
-            title: body.closureTitle(explicitTitle: tab.explicitTitle)),
-          workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
-          matchingWorkspaceId: workspace.id
-        )
+        if !harnessHubRegistry.isHeldByJob(conversationId: conversationId) {
+          harnessHubRegistry.beginShutdown(
+            conversationId: conversationId,
+            closure: HarnessConversationClosure(
+              origin: origin.sessionLogOrigin,
+              title: body.closureTitle(explicitTitle: tab.explicitTitle)),
+            workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
+            matchingWorkspaceId: workspace.id
+          )
+        }
         harnessConversationStore.discardUnsavedStash(conversationId: conversationId)
       }
       rescheduleFallbackRecoveryCheck()

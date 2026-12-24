@@ -147,6 +147,14 @@ enum HarnessApprovalPolicySwitchBlocker: Equatable, Sendable {
   case notReady
 }
 
+/// 会話を止めてよいもの。会話を開くときに決まり、止まるまで変わらない。
+enum HarnessConversationOwner {
+  /// 会話を開いているタブ。閉じると止まる。
+  case tab
+  /// ジョブのステップ。状態は、ジョブの側が知らせ、数える。
+  case job
+}
+
 struct HarnessHubOptions {
   private(set) var conversationId: String?
   let cwd: String
@@ -171,6 +179,9 @@ struct HarnessHubOptions {
   private(set) var onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
   let onFatal: ((String) -> Void)?
   private(set) var onUsageSignal: ((HarnessUsageSignal) -> Void)?
+  let owner: HarnessConversationOwner
+  /// 親・子・引き継ぎ先のすべてのプロセスに使う。
+  let processRecorder: HarnessProcessRecorder?
 
   init(
     conversationId: String? = nil,
@@ -192,7 +203,9 @@ struct HarnessHubOptions {
     cancelGrace: TimeInterval = HarnessHub.defaultCancelGrace,
     onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
     onFatal: ((String) -> Void)? = nil,
-    onUsageSignal: ((HarnessUsageSignal) -> Void)? = nil
+    onUsageSignal: ((HarnessUsageSignal) -> Void)? = nil,
+    owner: HarnessConversationOwner = .tab,
+    processRecorder: HarnessProcessRecorder? = nil
   ) {
     self.conversationId = conversationId
     self.cwd = cwd
@@ -214,6 +227,8 @@ struct HarnessHubOptions {
     self.onModelChoiceUpdated = onModelChoiceUpdated
     self.onFatal = onFatal
     self.onUsageSignal = onUsageSignal
+    self.owner = owner
+    self.processRecorder = processRecorder
   }
 
   func withResolvedRegistryWiring(
@@ -235,20 +250,29 @@ struct HarnessHubOptions {
 
 struct HarnessHubResumeOptions {
   let model: String?
+  /// 保存した承認ポリシーの代わりに使う値。
+  let approvalPolicy: HarnessApprovalPolicy?
+  /// ほかの候補へ移らないと決めた親を、保存したモデルで開けないときの扱い。
+  let pinnedModelMode: HarnessACPInitialModelMode
   let adapterLauncher: HarnessAdapterLauncher
-  let contextProvider: HarnessContextProvider?
+  private(set) var contextProvider: HarnessContextProvider?
   let contextWorkspaceId: UUID?
   let contextWorkspaceRootPath: String?
-  let store: HarnessConversationStore?
+  private(set) var store: HarnessConversationStore?
   let relayBinaryPath: String?
   let processTiming: HarnessProcess.Timing
   let cancelGrace: TimeInterval
-  let onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  private(set) var onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
   let onFatal: ((String) -> Void)?
-  let onUsageSignal: ((HarnessUsageSignal) -> Void)?
+  private(set) var onUsageSignal: ((HarnessUsageSignal) -> Void)?
+  let owner: HarnessConversationOwner
+  /// 親・子・引き継ぎ先のすべてのプロセスに使う。
+  let processRecorder: HarnessProcessRecorder?
 
   init(
     model: String? = nil,
+    approvalPolicy: HarnessApprovalPolicy? = nil,
+    pinnedModelMode: HarnessACPInitialModelMode = .fallbackToCurrent,
     adapterLauncher: @escaping HarnessAdapterLauncher,
     contextProvider: HarnessContextProvider? = nil,
     contextWorkspaceId: UUID? = nil,
@@ -259,9 +283,13 @@ struct HarnessHubResumeOptions {
     cancelGrace: TimeInterval = HarnessHub.defaultCancelGrace,
     onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
     onFatal: ((String) -> Void)? = nil,
-    onUsageSignal: ((HarnessUsageSignal) -> Void)? = nil
+    onUsageSignal: ((HarnessUsageSignal) -> Void)? = nil,
+    owner: HarnessConversationOwner = .tab,
+    processRecorder: HarnessProcessRecorder? = nil
   ) {
     self.model = model
+    self.approvalPolicy = approvalPolicy
+    self.pinnedModelMode = pinnedModelMode
     self.adapterLauncher = adapterLauncher
     self.contextProvider = contextProvider
     self.contextWorkspaceId = contextWorkspaceId
@@ -273,5 +301,25 @@ struct HarnessHubResumeOptions {
     self.onModelChoiceUpdated = onModelChoiceUpdated
     self.onFatal = onFatal
     self.onUsageSignal = onUsageSignal
+    self.owner = owner
+    self.processRecorder = processRecorder
+  }
+
+  func modelMode(of session: HarnessSavedSession) -> HarnessACPInitialModelMode {
+    session.parentId == nil && session.autoFallbackDisabled ? pinnedModelMode : .fallbackToCurrent
+  }
+
+  func withResolvedRegistryWiring(
+    contextProvider: HarnessContextProvider,
+    store: HarnessConversationStore?,
+    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?,
+    onUsageSignal: ((HarnessUsageSignal) -> Void)?
+  ) -> HarnessHubResumeOptions {
+    var options = self
+    options.contextProvider = contextProvider
+    options.store = store
+    options.onModelChoiceUpdated = onModelChoiceUpdated
+    options.onUsageSignal = onUsageSignal
+    return options
   }
 }
