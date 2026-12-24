@@ -255,20 +255,23 @@ extension JobRunnerTests {
     }
   }
 
-  /// 利用者が AI を止めても、結果が無いので失敗にせず、次の入力を待つ。
+  /// 利用者が AI を止めても、結果が無いので、ポリシーによらず失敗にせず、次の入力を待つ。
   func testAnInterruptedAgentWaitsForTheNextInput() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()
-    try register("job", steps: [Self.agent("a", "!say 最初\n!hang")])
-    let id = try start("job")
-    let hub = try conversation()
-    pumpMain(until: { hub.rootSession.turn != nil }, "前提: AI が動いている")
+    for policy in ["wait", "fail"] {
+      try register(
+        "job", steps: [Self.agent("a", "!say 最初\n!hang", ["interactionPolicy": policy])])
+      let id = try start("job")
+      let hub = try conversation()
+      pumpMain(until: { hub.rootSession.turn != nil }, "前提: AI が動いている")
 
-    _ = hub.interrupt()
+      _ = hub.interrupt()
 
-    awaitStatus(.waitingInput, id)
-    hub.submitHuman("!say 直した")
-    XCTAssertEqual(try ended(id).steps["a"]?.state.result?.output, "直した")
+      awaitStatus(.waitingInput, id)
+      hub.submitHuman("!say 直した")
+      XCTAssertEqual(try ended(id).steps["a"]?.state.result?.output, "直した", policy)
+    }
   }
 
   // MARK: - 停止

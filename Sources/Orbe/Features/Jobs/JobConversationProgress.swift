@@ -3,8 +3,10 @@ import Foundation
 /// 指示文を送った会話の状態から求めた、ステップの進み具合。
 enum JobConversationProgress: Equatable {
   case working
-  /// 利用者の手が要る。許可と質問のほか、利用者が AI を止めて、結果がまだ無いときも含む。
-  case waitingInput
+  /// 許可か質問の答えを待っている。
+  case waitingAnswer
+  /// 利用者が AI を止めて、結果がまだ無い。
+  case interrupted
   case succeeded
   case failed(String)
 
@@ -15,8 +17,10 @@ enum JobConversationProgress: Equatable {
     let state = root.state(hasPermission: false)
     if hub.isClosing {
       self = .failed("the conversation was closed")
-    } else if !hub.inquiries.isEmpty || state == .waitingUser || root.turn?.cancelled != nil {
-      self = .waitingInput
+    } else if !hub.inquiries.isEmpty || state == .waitingUser {
+      self = .waitingAnswer
+    } else if root.turn?.cancelled != nil {
+      self = .interrupted
     } else if !hub.deadlockedChildIds.isEmpty {
       self = .failed("the child agents wait for an answer that cannot come")
     } else if state.isWorkingState {
@@ -34,10 +38,10 @@ enum JobConversationProgress: Equatable {
         return .failed(exhausted == nil ? reason : JobConversations.noUsableCandidate)
       case .fallbackExhausted(let entry) where entry.mode == .stopped:
         return .failed(JobConversations.noUsableCandidate)
-      case .outcome(.cancelled), .cancelled, .fallbackExhausted: return .waitingInput
+      case .outcome(.cancelled), .cancelled, .fallbackExhausted: return .interrupted
       default: continue
       }
     }
-    return .waitingInput
+    return .interrupted
   }
 }
