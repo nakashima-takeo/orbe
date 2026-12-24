@@ -16,7 +16,8 @@ import OrbeEditorCore
 /// 持つ。仮で新しく開くと前の仮の文書を列から外すので、見て回るだけなら列が伸びない。仮の文書は常に未保存でない——未保存に
 /// なった瞬間に普通の文書へ戻すので、入れ替えで中身を失わない。普通の文書は仮に戻らない。
 ///
-/// 見せ方（コード表示か整形表示か）は列の項目が持つ——列の中で動けば付いて動き、列から外せば消える（→ `OpenDocument`）。
+/// 見せ方（コード表示か整形表示か）と、取得してよい外部の画像は、列の項目が持つ——列の中で動けば付いて動き、列から外せば消える
+/// （→ `OpenDocument`）。
 @MainActor
 final class EditorSession {
   let surfaces: EditorSurfaces
@@ -102,7 +103,7 @@ final class EditorSession {
   func documentsToDiscard() -> [EditorDocument] { documents.filter(\.isDirty) }
 
   /// 永続から戻す。保存の順で列の末尾へ開き（読めないパスは黙って落とす）、`preview` のパスの文書を仮にする（既に未保存なら
-  /// 普通の文書にする）。見せ方は既定にする。既に居るものは壊さない——materialize より先に制御 API の `open_file` が文書を開いていれば、その文書の
+  /// 普通の文書にする）。見せ方は既定にし、人が選んだとは数えない。既に居るものは壊さない——materialize より先に制御 API の `open_file` が文書を開いていれば、その文書の
   /// 開き方と今の文書を保つ。先に文書が無かったときだけ、`active` の文書を先頭（今の文書）へ移す——保存の順が最近使った順で
   /// なかった状態からも、今の文書が先頭で戻る。通知は 1 本にまとめる。
   func restore(paths: [String], active: String, preview: String?) {
@@ -126,17 +127,21 @@ final class EditorSession {
   /// 既に開いていればそれを使う。読めない・UTF-8 でなければ文書のエラー、テキスト面を作れなければ
   /// `EditorSurfaceError.noMetalDevice` で失敗し、列・仮の文書は変わらない。文書の識別は symlink を解いた実体のパス——
   /// 保存は一時ファイルの rename なので、リンクのパスへ書くとリンク自体が通常ファイルに置き換わり実体へ届かない。同じ実体を
-  /// 別の綴りで開いても文書が割れない。
+  /// 別の綴りで開いても文書が 2 つに分かれない。`chosenByPerson` は、人がこの文書を選んだか（→ `RemoteImages`）。
   @discardableResult
-  func open(_ url: URL, as mode: OpenMode, form: DocumentForm? = nil) throws -> EditorDocument {
+  func open(
+    _ url: URL, as mode: OpenMode, form: DocumentForm? = nil, chosenByPerson: Bool = false
+  ) throws -> EditorDocument {
     let url = locate(url)
-    if let existing = document(at: url) {
+    if let existing = items.first(where: { $0.document.url == url }) {
+      if chosenByPerson { existing.choose() }
       focus(url, as: mode, form: form)
-      return existing
+      return existing.document
     }
-    let document = try document(for: url)
-    place(document, as: mode, form: form)
-    return document
+    let item = item(try document(for: url), form: form)
+    if chosenByPerson { item.choose() }
+    place(item, as: mode)
+    return item.document
   }
 
   /// 開いている文書 `url` を今の文書にする（`.pinned` なら仮の文書を普通に、`form` を渡せばその見せ方に変える）。
@@ -151,23 +156,24 @@ final class EditorSession {
 
   /// 新しい文書を列の先頭へ置いて今の文書にする（仮なら前の仮の文書を列から外す）。未保存の文書は、仮で頼まれても
   /// はじめから普通の文書にする——仮の文書は常に未保存でない。
-  private func place(_ document: EditorDocument, as mode: OpenMode, form: DocumentForm?) {
-    let mode = document.isDirty ? .pinned : mode
+  private func place(_ item: OpenDocument, as mode: OpenMode) {
+    let mode = item.document.isDirty ? .pinned : mode
     var replaced: EditorDocument?
     if mode == .preview, let old = previewDocument,
       let index = items.firstIndex(where: { $0.document === old })
     {
       replaced = items.remove(at: index).document
     }
-    items.insert(item(document, form: form), at: 0)
-    if mode == .preview { previewDocument = document }
+    items.insert(item, at: 0)
+    if mode == .preview { previewDocument = item.document }
     release(replaced)
     onChange?()
   }
 
-  /// 開いている文書 `url` を今の文書にする（列に無ければ何もしない）。
+  /// 人が、開いている文書 `url` を選んだ。今の文書にする（列に無ければ何もしない）。
   func activate(_ url: URL) {
-    guard document(at: url) != nil else { return }
+    guard let index = index(of: url) else { return }
+    items[index].choose()
     focus(url, as: .preview)
   }
 
@@ -292,13 +298,14 @@ final class EditorSession {
 
   private func changeForm(of url: URL, to form: DocumentForm) -> Bool {
     guard let index = index(of: url), items[index].form != form else { return false }
-    items[index] = item(items[index].document, form: form)
+    items[index] = items[index].replacing(form: form, surfaces: surfaces)
     return items[index].form == form
   }
 
-  /// 持っている文書 `document` の、列の項目。
+  /// 持っている文書 `document` の、列の新しい項目。
   private func item(_ document: EditorDocument, form: DocumentForm? = nil) -> OpenDocument {
-    OpenDocument(documentStack(of: document), form: form, surfaces: surfaces)
+    OpenDocument(
+      documentStack(of: document), form: form, remoteImages: RemoteImages(), surfaces: surfaces)
   }
 
   // MARK: - 根と連
@@ -366,7 +373,7 @@ final class EditorSession {
   private func replaceLosers(with winners: [URL: EditorDocument]) {
     for (index, old) in items.enumerated() {
       guard let winner = winners[old.document.url], winner !== old.document else { continue }
-      items[index] = item(winner, form: old.form)
+      items[index] = old.replacing(stack: documentStack(of: winner), surfaces: surfaces)
       if old.document === previewDocument { previewDocument = winner }
     }
     for list in changesDiffLists { list.replaceDocuments(with: winners) }

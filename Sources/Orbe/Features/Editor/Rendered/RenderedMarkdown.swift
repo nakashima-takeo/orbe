@@ -9,6 +9,8 @@ final class RenderedMarkdown: RenderedDocument {
   /// ファイル内検索の検索語（欄を出していなければ空）。
   var needle = ""
   private let registry: LanguageRegistry
+  private let remoteImages: RemoteImages
+  private let language: @MainActor () -> Language
   /// 面に渡した中身。
   private var content: Content?
   /// 次に見せるとき、上端に置く見出し。
@@ -33,8 +35,13 @@ final class RenderedMarkdown: RenderedDocument {
     deinit { coloring?.cancel() }
   }
 
-  init(stack: DocumentStack, view: RenderedView, registry: LanguageRegistry) {
+  init(
+    stack: DocumentStack, view: RenderedView, registry: LanguageRegistry,
+    remoteImages: RemoteImages, language: @escaping @MainActor () -> Language
+  ) {
     self.registry = registry
+    self.remoteImages = remoteImages
+    self.language = language
     super.init(stack: stack, view: view)
   }
 
@@ -55,8 +62,13 @@ final class RenderedMarkdown: RenderedDocument {
     if isShown { show() }
   }
 
+  override func remoteImagesDidChange() {
+    if isShown { show() }
+  }
+
   override func showContent() async {
     guard let content = await currentContent() else { return }
+    let opened = await openedContent(beside: content.text)
     _ = await content.coloring?.ends(within: EditorDocument.firstColorsWait)
     let colored = content.colors.count
     do {
@@ -64,7 +76,7 @@ final class RenderedMarkdown: RenderedDocument {
         "OrbeView.show",
         {
           self.content = content
-          return arguments(content)
+          return arguments(content, opened: opened)
         }, for: self)
     } catch { return }
     await content.coloring?.value
@@ -95,16 +107,35 @@ final class RenderedMarkdown: RenderedDocument {
     return next
   }
 
-  private func arguments(_ content: Content) -> [String: Any] {
+  /// 人が選んだときの本文について面に渡す値——今の本文 `text` と同じなら true、違えばその HTML、行き先を読み取り済みなら null。
+  private func openedContent(beside text: TextRope) async -> Any {
+    guard let opened = remoteImages.opened else { return NSNull() }
+    let html = await Task.detached(priority: .userInitiated) { () -> String? in
+      let written = opened.substring(NSRange(location: 0, length: opened.length))
+      let current = text.substring(NSRange(location: 0, length: text.length))
+      return written.utf8.elementsEqual(current.utf8) ? nil : MarkdownHTML(written).html
+    }.value
+    return html ?? true
+  }
+
+  /// 外部の画像について面に渡す値——取得してよい行き先と、枠の文言。
+  private var permission: [String: Any] {
+    [
+      "allowed": Array(remoteImages.allowed),
+      "label": L10n.string(.editorRenderedLoadRemoteImage, language()),
+    ]
+  }
+
+  private func arguments(_ content: Content, opened: Any) -> [String: Any] {
     let place = stack.place
     let point = content.html.lines.point(at: place.position.offset)
     let heading = heading.take().map { $0 as Any } ?? NSNull()
-    return [
-      "version": content.version, "html": content.html.html, "lines": content.html.lines.starts,
-      "colors": content.colors,
+    return permission.merging([
+      "version": content.version, "html": content.html.html, "opened": opened,
+      "lines": content.html.lines.starts, "colors": content.colors,
       "place": ["line": point.line, "column": point.column, "shift": place.shift],
       "heading": heading, "text": needle, "maximum": TextSearch.limit,
-    ]
+    ]) { $1 }
   }
 
   // MARK: - 描く側からの知らせ
@@ -118,11 +149,13 @@ final class RenderedMarkdown: RenderedDocument {
         (message["destination"] as? String).map(Self.preview), at: point)
     case "selection": selection = message["text"] as? String ?? ""
     case "found": didFind(message)
+    case "opened": (message["destinations"] as? [String]).map(remoteImages.didReadOpened)
+    case "image": (message["destinations"] as? [String]).map(load)
     default: break
     }
   }
 
-  /// リンクのプレビューに出す行き先。web とメールは正規化した URL（偽の綴りの host を見分けられる）、相対の行き先と見出しは
+  /// リンクのプレビューに出す、リンクか外部の画像の行き先。web とメールは正規化した URL（本物に似せた綴りの host を見分けられる）、相対の行き先と見出しは
   /// `%XX` を字に戻したもの（戻すと URL に見えるものは、書かれたまま）。
   private static func preview(of destination: String) -> String {
     if let url = UntrustedLink(destination, localHosts: []).webURL { return url.absoluteString }
@@ -145,6 +178,12 @@ final class RenderedMarkdown: RenderedDocument {
       shift: shift)
     let isCurrent = content.version == document.version
     stack.didRead(isCurrent ? place : place.moved(from: content.text, to: document.text))
+  }
+
+  /// 押された外部の画像。
+  private func load(_ destinations: [String]) {
+    remoteImages.allow(destinations)
+    view.call("OrbeView.allow", permission, for: self)
   }
 
   /// 押されたリンク。相対の行き先はファイルの URL に直す。Markdown の文書への、行の指定でない `#` より後ろは見出しとして分ける

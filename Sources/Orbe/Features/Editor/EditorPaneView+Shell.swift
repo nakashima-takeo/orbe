@@ -157,7 +157,8 @@ extension EditorPaneView {
     let document: EditorDocument
     do {
       document = try group.editor.open(
-        url, as: mode, form: lines != nil ? .code : heading != nil ? .rendered : form)
+        url, as: mode, form: lines != nil ? .code : heading != nil ? .rendered : form,
+        chosenByPerson: true)
     } catch {
       NSSound.beep()
       return

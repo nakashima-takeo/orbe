@@ -349,6 +349,24 @@ main.picture img {
   display: none;
 }
 
+/* 読み込んでいない外部の画像の枠。文言は、代替テキストに書かれた字の向きの指定で並びが変わらないよう、向きを固定する。 */
+.held {
+  cursor: pointer;
+}
+
+.held::after {
+  margin-left: 8px;
+  color: var(--link);
+  content: attr(data-action);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.held:hover::after {
+  text-decoration: underline;
+  text-underline-offset: 2.5px;
+}
+
 summary {
   cursor: default;
 }

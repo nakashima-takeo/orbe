@@ -1,5 +1,6 @@
-// 整形した文書を描く側。中身の差し替え・コードの色・見出しへの移動・リンクのクリックとホバー・選択の知らせ・読めない画像の代替・
-// 変わった画像の読み直しを行う（位置は position.js、検索は find.js）。リンクを開くかなどの判断は Swift 側に置く。
+// 整形した文書を描く側。中身の差し替え・コードの色・見出しへの移動・リンクと枠のクリックとホバー・選択の知らせ・読めない画像の
+// 代替・変わった画像の読み直しを行う（外部の画像は remote.js、位置は position.js、検索は find.js）。リンクを開くか、外部の画像を
+// 取得してよいかなどの判断は、Swift 側に置く。
 const OrbeView = (() => {
   "use strict";
 
@@ -144,11 +145,23 @@ const OrbeView = (() => {
     await painted();
   }
 
-  // 中身を入れ、位置と検索の強調を合わせる。
-  async function show({ number, version, html, lines, colors, place, heading, text, maximum }) {
+  // 中身を入れ、位置と検索の強調を合わせる。`opened` は、人が文書を選んだときの本文の HTML（今の本文と同じなら true、行き先を
+  // 読み取り済みなら null）。その本文に書かれた外部の画像の行き先を、取得してよい行き先に足し、Swift に知らせる。
+  async function show({
+    number, version, html, opened, allowed, label, lines, colors, place, heading, text, maximum,
+  }) {
     const isFresh = begin(number, version);
     shown.lines = lines;
-    replace(OrbeRebuild.blocks(html, number));
+    const next = OrbeRebuild.blocks(html, number);
+    const permitted = new Set(allowed);
+    if (opened !== null) {
+      const blocks = opened === true ? next : OrbeRebuild.blocks(opened, number);
+      const destinations = blocks.flatMap(({ nodes }) => nodes.flatMap(OrbeRemote.destinations));
+      destinations.forEach((destination) => permitted.add(destination));
+      send("opened", { destinations });
+    }
+    OrbeRemote.apply([...shown.blocks, ...next], permitted, label);
+    replace(next);
     paint(colors);
     if (heading === null || !goTo(heading)) OrbePosition.place(place, isFresh);
     OrbeFind.refresh(text, maximum);
@@ -179,6 +192,15 @@ const OrbeView = (() => {
       if (image && renew(image)) swap(alternative, image);
     }
     renew(main);
+  }
+
+  // 取得してよい行き先が増えた。枠を画像に戻し、枠の行き先のプレビューを消す。
+  function allow({ number, allowed, label }) {
+    if (number !== shown.number) return;
+    OrbeRemote.apply(shown.blocks, new Set(allowed), label);
+    textDidChange();
+    isHovering = false;
+    send("hover", { destination: null });
   }
 
   function color({ number, colors }) {
@@ -234,14 +256,19 @@ const OrbeView = (() => {
     return true;
   }
 
-  const link = (event) =>
-    event.target instanceof Element ? event.target.closest("a[data-link]") : null;
+  // 押せる所——リンクか、読み込んでいない外部の画像の枠。
+  const pressable = (event) =>
+    event.target instanceof Element ? event.target.closest("a[data-link], .held") : null;
 
   document.addEventListener("click", (event) => {
-    const found = link(event);
+    const found = pressable(event);
     if (!found) return;
     event.preventDefault();
     if (!getSelection().isCollapsed) return;
+    if (found.matches(".held")) {
+      send("image", { destinations: OrbeRemote.destinations(found) });
+      return;
+    }
     const destination = found.dataset.link.trim();
     if (destination.startsWith("#")) {
       goTo(destination.slice(1));
@@ -252,11 +279,11 @@ const OrbeView = (() => {
 
   let isHovering = false;
   function hover(event) {
-    const found = link(event);
+    const found = pressable(event);
     if (!found && !isHovering) return;
     isHovering = Boolean(found);
     send("hover", {
-      destination: found ? found.dataset.link.trim() : null,
+      destination: found && (found.dataset.link?.trim() ?? OrbeRemote.destination(found)),
       x: event.clientX,
       y: event.clientY,
     });
@@ -298,6 +325,7 @@ const OrbeView = (() => {
     true);
 
   return {
-    main, scroller, shown, send, begin, painted, prepare, show, clear, color, reload, goTo,
+    main, scroller, shown, send, begin, painted, prepare, show, clear, allow, color, reload, renew,
+    goTo,
   };
 })();
