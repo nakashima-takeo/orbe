@@ -87,13 +87,26 @@ enum JobRunControlJSON {
     return fields
   }
 
-  static func detail(_ run: RunDetail, waits: [JobWait]) -> [String: Any] {
+  /// 詳細にそのまま載せる付帯情報の、JSON にしたときの長さの上限（バイト）。監視コマンドの出力などが入って大きくなると、状態を見るだけの
+  /// AI のコンテキストを使い切る。
+  private static let longestPayload = 16_384
+
+  /// `includesWholePayload` なら、付帯情報を大きさによらず載せる。
+  static func detail(
+    _ run: RunDetail, waits: [JobWait], includesWholePayload: Bool
+  ) -> [String: Any] {
     var fields = summary(run.summary, waits: waits)
     fields["caller"] = run.caller.map { ["runId": $0.run.uuidString, "stepId": $0.step] }
     fields["directory"] = run.directory
     fields["artifacts"] = run.artifacts
     fields["params"] = run.params.mapValues(\.controlValue)
-    fields["payload"] = run.payload?.controlValue
+    if let payload = run.payload {
+      let bytes = payload.compactText.utf8.count
+      fields["payloadBytes"] = bytes
+      if includesWholePayload || bytes <= longestPayload {
+        fields["payload"] = payload.controlValue
+      }
+    }
     fields["cancelRequested"] = run.cancelRequested
     switch run.content {
     case .success(let run):

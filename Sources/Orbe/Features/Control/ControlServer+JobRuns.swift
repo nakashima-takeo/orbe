@@ -105,14 +105,18 @@ extension ControlServer {
 
   @MainActor
   static func getJobRun(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
-    try detail(of: try p.runId(), in: jobs)
+    try detail(
+      of: try p.runId(), in: jobs, includesWholePayload: try p.optionalBool("fullPayload") ?? false)
   }
 
   @MainActor
-  private static func detail(of run: UUID, in jobs: JobRunner) throws -> [String: Any] {
+  private static func detail(
+    of run: UUID, in jobs: JobRunner, includesWholePayload: Bool = false
+  ) throws -> [String: Any] {
     let detail = try jobs.detail(of: run)
     return [
-      "run": JobRunControlJSON.detail(detail, waits: try jobs.waits()[run] ?? []),
+      "run": JobRunControlJSON.detail(
+        detail, waits: try jobs.waits()[run] ?? [], includesWholePayload: includesWholePayload),
       "waitingRuns": jobs.runs.waitingRuns(in: .job(detail.summary.job)).count,
     ]
   }

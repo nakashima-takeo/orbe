@@ -94,6 +94,30 @@ extension JobRunnerTests {
     XCTAssertTrue(second.hasPrefix("== a\t2\tsucceeded\t0\t"), second)
   }
 
+  /// 状態を見るだけの呼び出しに、大きな付帯情報を返さない。
+  func testALargePayloadIsShownOnlyOnRequest() throws {
+    openRunner()
+    serveOrb()
+    try register("job", ["triggers": [Self.event()]], steps: [Self.shell("a", "true")])
+    func shown(_ count: Int, _ options: [String] = []) throws -> (ControlProcess.Outcome, String) {
+      let payload = "\"\(String(repeating: "x", count: count))\""
+      let run = rows(orb(["emit", "pushed", "--payload", payload]).stdout)[0][3]
+      XCTAssertEqual(try ended(XCTUnwrap(UUID(uuidString: run))).status, .succeeded)
+      return (orb(["show", run] + options), "\npayload: \(payload)\n")
+    }
+
+    let (fitting, small) = try shown(16_382)
+    XCTAssertTrue(fitting.stdout.contains("\(small)payloadBytes: 16384\n"))
+
+    let (omitted, _) = try shown(16_383)
+    XCTAssertFalse(omitted.stdout.contains("\npayload: "))
+    XCTAssertTrue(omitted.stdout.contains("\npayloadBytes: 16385\n"), omitted.stdout)
+    XCTAssertTrue(omitted.stderr.contains("--full-payload"), omitted.stderr)
+
+    let (whole, large) = try shown(200_000, ["--full-payload"])
+    XCTAssertTrue(whole.stdout.contains(large))
+  }
+
   func testAStoppedTriggerIsShownUntilTheJobIsEnabled() throws {
     openRunner()
     serveOrb()

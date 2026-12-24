@@ -72,7 +72,7 @@ extension ControlWireTests {
       ("job_start", with(["params": ["name": "x"]])),
       ("job_emit", ["workspaceId": Self.workspace, "event": "pushed", "payload": ["n": 1]]),
       ("job_run_list", job),
-      ("job_run_get", ["runId": Self.heldRun]),
+      ("job_run_get", ["runId": Self.heldRun, "fullPayload": true]),
       ("job_run_wait", ["runId": Self.failedRun, "timeoutMs": 10]),
       ("job_run_log", ["runId": Self.failedRun, "stepId": "a"]),
       ("job_step_operate", ["runId": Self.heldRun, "stepId": "b", "action": "hold"]),
