@@ -14,6 +14,14 @@ extension BackgroundProcess {
     var idleLimit: TimeInterval?
     var stdout: Capture
     var stderr: Capture
+    var grace = Grace()
+  }
+
+  struct Grace {
+    /// リーダーが自分で終わった後、出力が閉じるのを待つ時間。
+    var drain: TimeInterval = 1
+    /// SIGTERM から SIGKILL までの時間。
+    var kill: TimeInterval = 1
   }
 
   /// 貯める出力の上限。`overflowStops` が偽なら、超えた分を捨てて走らせ続ける。
@@ -53,6 +61,8 @@ extension BackgroundProcess {
     let ending: Ending
     let stdout: Captured
     let stderr: Captured
+    /// リーダーが自分で終わった後、出力が閉じるのを待つのを途中でやめた。残った孫の出力が欠けていることがある。
+    var isOutputCutOff = false
   }
 }
 

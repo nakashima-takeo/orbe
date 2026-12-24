@@ -78,10 +78,10 @@ final class BackgroundProcessTests: OrbeTestCase {
     TestScratch.caseDir.appendingPathComponent(name).path
   }
 
-  private var pidFile: String { scratch("pid") }
+  var pidFile: String { scratch("pid") }
 
   /// 直前に背景へ回した子の pid を、`pidFile` に置く。書き終えてからリネームするので、現れた時点で中身を読める。
-  private var recordPID: String { "echo $! > '\(pidFile).tmp'; mv '\(pidFile).tmp' '\(pidFile)'" }
+  var recordPID: String { "echo $! > '\(pidFile).tmp'; mv '\(pidFile).tmp' '\(pidFile)'" }
 
   /// テストが子へ出す合図のファイルを作る。
   func touch(_ path: String) {
@@ -100,7 +100,7 @@ final class BackgroundProcessTests: OrbeTestCase {
     return try XCTUnwrap(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
   }
 
-  private func isAlive(pidIn path: String) throws -> Bool {
+  func isAlive(pidIn path: String) throws -> Bool {
     kill(try pid(in: path), 0) == 0
   }
 
@@ -112,7 +112,7 @@ final class BackgroundProcessTests: OrbeTestCase {
     return false
   }
 
-  private func killProcess(pidIn path: String) {
+  func killProcess(pidIn path: String) {
     guard let pid = try? pid(in: path) else { return }
     kill(pid, SIGKILL)
   }
@@ -270,7 +270,7 @@ final class BackgroundProcessTests: OrbeTestCase {
       before: limit, "子が終わった後、上限より手前の期限で、汲み出しの猶予の予約が張られる", file: file, line: line)
   }
 
-  private var exitOnSignal: String {
+  var exitOnSignal: String {
     "while [ ! -e '\(scratch("exit"))' ] && [ -d '\(TestScratch.caseDir.path)' ]; do sleep 0.05; done;"
       + " exit 0"
   }
@@ -335,10 +335,7 @@ final class BackgroundProcessTests: OrbeTestCase {
   /// グループから逃げた孫（setsid）が pipe を握っていても、EOF を無期限に待たずに返る。
   func testEscapedGrandchildHoldingPipeDoesNotBlockReturn() throws {
     let ready = scratch("ready")
-    let script =
-      #"/usr/bin/perl -e 'use POSIX; POSIX::setsid(); open(my $f, ">", $ARGV[0]); close($f); "#
-      + #"exec "sleep", "30";' "# + "'\(ready)' & \(recordPID); \(exitOnSignal)"
-    let pending = start(timed(spec(script)))
+    let pending = start(timed(spec("\(escapedChild(ready)); \(exitOnSignal)")))
     defer { killProcess(pidIn: pidFile) }
     let drain = try awaitDrainGrace(ready: ready)
 
@@ -353,13 +350,9 @@ final class BackgroundProcessTests: OrbeTestCase {
   func testMemberThatCannotBeKilledDoesNotBlockReturn() throws {
     let ready = scratch("ready")
     // 出力は先に閉じておく。汲み出しの猶予が挟まらず、張られる予約が、SIGKILL までと、諦めるまでの 2 つに決まる。
-    let script =
-      "exec > /dev/null 2>&1; "
-      + #"/usr/bin/perl -e 'use POSIX; my $child = fork; if (!$child) { exit 0 } POSIX::setsid(); "#
-      + #"open(my $f, ">", "$ARGV[0].tmp"); print $f $child; close($f); "#
-      + #"rename("$ARGV[0].tmp", $ARGV[0]); exec "sleep", "30";' "#
-      + "'\(ready)' & \(recordPID); \(exitOnSignal)"
-    let pending = start(timed(spec(script)))
+    let pending = start(
+      timed(
+        spec("exec > /dev/null 2>&1; \(escapedParentOfUnkillable(ready)); \(exitOnSignal)")))
     defer { killProcess(pidIn: pidFile) }
     awaitFile(ready, "前提: 孫がグループから逃げている")
     let limit = try awaitLimit(expected: Self.elapsedLimit)

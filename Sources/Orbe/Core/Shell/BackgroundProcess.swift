@@ -8,12 +8,11 @@ import Foundation
 /// SIGKILL でも消えない孫は、猶予の後に諦める。
 ///
 /// リーダーが自分で終わったときは、出力の EOF を待ってから孫を片付ける。リーダーの出力を受け取って書き出す孫（`tee` への
-/// プロセス置換など）を、書き終える前に止めないため。pipe の書き込み端を握り続ける孫がいても、待つのは `drainGrace` まで。
+/// プロセス置換など）を、書き終える前に止めないため。pipe の書き込み端を握り続ける孫がいても、待つのは `Grace.drain` まで。
+/// 打ち切り・停止の後は、EOF を待たない。グループにいた孫の出力は、グループが空になった時点で、すべて pipe に入っている。
 final class BackgroundProcess {
-  /// SIGTERM から SIGKILL までと、SIGKILL からグループが空になるまでの、それぞれの猶予。
-  static let killGrace: TimeInterval = 1
-  /// リーダーの終了後、pipe に残った出力を汲み出す猶予。
-  static let drainGrace: TimeInterval = 1
+  /// SIGKILL からグループが空になるまでの猶予。
+  private static let reapGrace: TimeInterval = 1
   private static let pollInterval: TimeInterval = 0.02
 
   private let spec: Spec
@@ -26,6 +25,7 @@ final class BackgroundProcess {
   private var stopRequested = false
   private var leaderExited = false
   private var drainEnded = false
+  private var isOutputCutOff = false
   private var isEndingGroup = false
   private var gaveUpGroup = false
   private var finished = false
@@ -40,6 +40,7 @@ final class BackgroundProcess {
   private var stderrEOF = false
 
   private var cancelLimits: [Limit: @Sendable () -> Void] = [:]
+  private var elapsedDeadline: TimerClock.Instant?
   private var lastOutput: TimerClock.Instant
   private var sources: [DispatchSourceProtocol] = []
 
@@ -111,7 +112,10 @@ final class BackgroundProcess {
   private func complete(_ ending: Ending) {
     let completion = self.completion
     self.completion = nil
-    completion?(Outcome(ending: ending, stdout: stdoutCaptured, stderr: stderrCaptured))
+    completion?(
+      Outcome(
+        ending: ending, stdout: stdoutCaptured, stderr: stderrCaptured,
+        isOutputCutOff: isOutputCutOff))
   }
 
   /// 止める（SIGTERM → 猶予 → SIGKILL）。どのスレッドからでも、何度呼んでもよい。起こす前なら起こさない。
@@ -212,6 +216,13 @@ final class BackgroundProcess {
     }
   }
 
+  /// 閉じていない pipe にある分をすべて受け取る。どちらも閉じていれば true。
+  private func receiveRest() -> Bool {
+    if !stdoutEOF { stdoutEOF = receiveAvailable(stdoutPipe, isStdout: true) }
+    if !stderrEOF { stderrEOF = receiveAvailable(stderrPipe, isStdout: false) }
+    return stdoutEOF && stderrEOF
+  }
+
   private func write(_ data: Data, to fd: Int32) {
     _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
     _ = fcntl(fd, F_SETNOSIGPIPE, 1)
@@ -260,7 +271,9 @@ final class BackgroundProcess {
   private func armLimits() {
     lastOutput = clock.now()
     if let limit = spec.elapsedLimit {
-      cancelLimits[.elapsed] = clock.schedule(clock.now() + limit, queue) { [unowned self] in
+      let deadline = clock.now() + limit
+      elapsedDeadline = deadline
+      cancelLimits[.elapsed] = clock.schedule(deadline, queue) { [unowned self] in
         terminate(.limited(.elapsed))
       }
     }
@@ -285,10 +298,17 @@ final class BackgroundProcess {
 
   func terminate(_ reason: Ending) {
     guard !finished, stopReason == nil else { return }
-    // リーダーが自分で終わった後に止めても、終わり方は変わらない。残りの片付けだけを急ぐ。
-    if reason != .stopped || !leaderExited { stopReason = reason }
     disarmLimits()
+    if reason == .stopped, leaderExited {
+      // リーダーが自分で終わった後に止めても、終わり方は変わらない。残りの片付けだけを急ぐ。
+      endDrain()
+    } else {
+      stopReason = reason
+      drainEnded = true
+    }
     endGroup()
+    // 出力を受け取っている途中からも呼ばれるので、残りの出力を読む `finish` へ、ここから直接は進まない。
+    queue.async { [self] in finishIfEnded() }
   }
 
   /// グループへ SIGTERM を送り、猶予の後も残っていれば SIGKILL を送る。リーダーは未回収なので、pgid は他へ渡っていない。
@@ -296,11 +316,11 @@ final class BackgroundProcess {
     guard !isEndingGroup else { return }
     isEndingGroup = true
     killpg(pid, SIGTERM)
-    _ = clock.schedule(clock.now() + Self.killGrace, queue) { [self] in
+    _ = clock.schedule(clock.now() + spec.grace.kill, queue) { [self] in
       guard !finished else { return }
       killpg(pid, SIGKILL)
       // SIGKILL でも消えないもの（カーネルの中で止まっているものなど）を、無期限には待たない。
-      _ = clock.schedule(clock.now() + Self.killGrace, queue) { [self] in
+      _ = clock.schedule(clock.now() + Self.reapGrace, queue) { [self] in
         gaveUpGroup = true
         finishIfEnded()
       }
@@ -310,13 +330,29 @@ final class BackgroundProcess {
   private func noteLeaderExit() {
     leaderExited = true
     disarmLimits()
-    if !(stdoutEOF && stderrEOF) {
-      _ = clock.schedule(clock.now() + Self.drainGrace, queue) { [self] in
-        drainEnded = true
+    if !drainEnded, !(stdoutEOF && stderrEOF) {
+      _ = clock.schedule(drainDeadline, queue) { [self] in
+        endDrain()
         finishIfEnded()
       }
     }
     finishIfEnded()
+  }
+
+  /// 出力が閉じるのを待つ期限。経過時間の上限は、待つ時間にも効く。ただし、上限の直前に終わったリーダーの出力も汲み出せるように、
+  /// 既定の猶予までは待つ。
+  private var drainDeadline: TimerClock.Instant {
+    let now = clock.now()
+    let longest = now + spec.grace.drain
+    guard let elapsedDeadline else { return longest }
+    return min(longest, max(elapsedDeadline, now + Grace().drain))
+  }
+
+  /// リーダーが自分で終わった後、出力が閉じるのを待つのをやめる。
+  private func endDrain() {
+    guard !drainEnded else { return }
+    drainEnded = true
+    isOutputCutOff = !receiveRest()
   }
 
   /// リーダーが終わり、出力を待ち終えたら、残りを片付け、グループが空になったところで終える。
@@ -331,8 +367,7 @@ final class BackgroundProcess {
 
   private func finish() {
     // 残りが終わる直前に書いた出力は、読む番がまだ来ていないことがある。
-    if !stdoutEOF { _ = receiveAvailable(stdoutPipe, isStdout: true) }
-    if !stderrEOF { _ = receiveAvailable(stderrPipe, isStdout: false) }
+    _ = receiveRest()
     finished = true
     for source in sources where !source.isCancelled { source.cancel() }
     var status: Int32 = 0
