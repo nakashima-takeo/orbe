@@ -286,9 +286,37 @@ final class BackgroundProcessTests: OrbeTestCase {
       try isAlive(pidIn: pidFile), "前提: 孫は SIGTERM を無視して、pipe を握ったまま生きている（EOF は来ていない）")
 
     clock.advance(to: drain.deadline)
+    let grace = try XCTUnwrap(
+      clock.awaitReservation(where: { $0.owner == runTimers.id && $0.id > drain.id }),
+      "汲み出しの猶予の後、SIGKILL までの猶予の予約が張られる")
+    clock.advance(to: grace.deadline)
 
     XCTAssertEqual(try outcome(of: pending).ending, .exited(0))
     XCTAssertTrue(try isGone(pidIn: pidFile))
+  }
+
+  /// 子の出力を受け取って書き出す孫（`tee` へのプロセス置換など）は、子より後に書き終える。
+  func testOutputWrittenAfterTheLeaderExitsIsReturned() throws {
+    let result = try outcome(of: start(timed(spec("(sleep 0.2; echo late) & exit 0"))))
+
+    XCTAssertEqual(result.ending, .exited(0))
+    XCTAssertEqual(text(result.stdout), "late\n")
+  }
+
+  /// 子が先に終わり、孫の出力が pipe に向いていなくても、孫は SIGTERM の後始末を終えられる。
+  func testStoppedGrandchildWithRedirectedOutputFinishesItsCleanup() throws {
+    let (ready, cleaned) = (scratch("ready"), scratch("cleaned"))
+    let process = timed(
+      spec(
+        "(trap 'sleep 0.2; : > \"\(cleaned)\"; exit 0' TERM; : > '\(ready)'; \(exitOnSignal))"
+          + " > /dev/null 2>&1; true"))
+    let pending = start(process)
+    awaitFile(ready, "前提: 孫が SIGTERM の trap を設定している")
+
+    process.stop()
+
+    XCTAssertEqual(try outcome(of: pending).ending, .stopped)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: cleaned))
   }
 
   /// グループから逃げた孫（setsid）が pipe を握っていても、EOF を無期限に待たずに返る。

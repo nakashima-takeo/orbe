@@ -1,18 +1,19 @@
 import Foundation
 
-/// 裏の 1 回。子を専用のプロセスグループで起こし、経過時間・無出力の時間・出力量の上限で打ち切り、グループごと片付けてから返る。
+/// 裏で行う 1 回の実行。子を専用のプロセスグループで起こし、経過時間・無出力の時間・出力量の上限で打ち切り、グループごと片付けてから返る。
 ///
-/// 実行の寿命＝グループの寿命。リーダーの終了は回収せずに観測し（`DispatchSource`）、グループへ SIGTERM を送って
-/// 背景に残った孫を片付けてから、最後にリーダーを回収する。回収してから `killpg` すると、空いた pgid が再利用されたときに
-/// 無関係なグループへシグナルが届くため、この順序は崩さない。打ち切り・停止は SIGTERM → 猶予 → SIGKILL。
+/// 実行の寿命＝グループの寿命。リーダーの終了は回収せずに観測し（`DispatchSource`）、背景に残った孫を片付けてから、最後に
+/// リーダーを回収する。回収してから `killpg` すると、空いた pgid が再利用されたときに無関係なグループへシグナルが届くため、
+/// この順序は崩さない。片付けも、打ち切り・停止も、SIGTERM → 猶予 → SIGKILL の順で行い、グループが空になってから返る。
 ///
-/// 出力の EOF は無期限には待たない。グループから逃げた孫が pipe の書き込み端を握っていても、リーダーの終了から
-/// `drainGrace` で返る。
+/// リーダーが自分で終わったときは、出力の EOF を待ってから孫を片付ける。リーダーの出力を受け取って書き出す孫（`tee` への
+/// プロセス置換など）を、書き終える前に止めないため。pipe の書き込み端を握り続ける孫がいても、待つのは `drainGrace` まで。
 final class BackgroundProcess {
   /// SIGTERM から SIGKILL までの猶予。
   static let killGrace: TimeInterval = 1
   /// リーダーの終了後、pipe に残った出力を汲み出す猶予。
   static let drainGrace: TimeInterval = 1
+  private static let pollInterval: TimeInterval = 0.02
 
   private let spec: Spec
   private let clock: TimerClock
@@ -23,6 +24,9 @@ final class BackgroundProcess {
   private var isSuspended = false
   private var stopRequested = false
   private var leaderExited = false
+  private var drainEnded = false
+  private var isEndingGroup = false
+  private var gaveUpGroup = false
   private var finished = false
   private var stopReason: Ending?
   private var completion: ((Outcome) -> Void)?
@@ -266,7 +270,7 @@ final class BackgroundProcess {
     } else {
       stderrEOF = true
     }
-    if leaderExited, stdoutEOF, stderrEOF { finish() }
+    finishIfEnded()
   }
 
   // MARK: - 上限と停止
@@ -297,32 +301,53 @@ final class BackgroundProcess {
     cancelLimits = [:]
   }
 
-  private func terminate(_ reason: Ending) {
+  func terminate(_ reason: Ending) {
     guard !finished, stopReason == nil else { return }
     stopReason = reason
     disarmLimits()
+    endGroup()
+  }
+
+  /// グループへ SIGTERM を送り、猶予の後も残っていれば SIGKILL を送る。リーダーは未回収なので、pgid は他へ渡っていない。
+  private func endGroup() {
+    guard !isEndingGroup else { return }
+    isEndingGroup = true
     killpg(pid, SIGTERM)
     _ = clock.schedule(clock.now() + Self.killGrace, queue) { [self] in
-      if !finished, !leaderExited { killpg(pid, SIGKILL) }
+      guard !finished else { return }
+      killpg(pid, SIGKILL)
+      // SIGKILL でも消えないもの（カーネルの中で止まっているものなど）を、無期限には待たない。
+      _ = clock.schedule(clock.now() + Self.killGrace, queue) { [self] in
+        gaveUpGroup = true
+        finishIfEnded()
+      }
     }
   }
 
   private func noteLeaderExit() {
     leaderExited = true
     disarmLimits()
-    // 背景に残った孫を片付ける。リーダーは未回収なので、pgid は他へ渡っていない。
-    if stopReason == nil { killpg(pid, SIGTERM) }
-    if stdoutEOF, stderrEOF {
-      finish()
-      return
+    if !(stdoutEOF && stderrEOF) {
+      _ = clock.schedule(clock.now() + Self.drainGrace, queue) { [self] in
+        drainEnded = true
+        finishIfEnded()
+      }
     }
-    _ = clock.schedule(clock.now() + Self.drainGrace, queue) { [self] in finish() }
+    finishIfEnded()
+  }
+
+  /// リーダーが終わり、出力を待ち終えたら、残りを片付け、グループが空になったところで終える。
+  private func finishIfEnded() {
+    guard !finished, leaderExited, drainEnded || (stdoutEOF && stderrEOF) else { return }
+    let isEmpty = LeftoverProcessGroup.members(of: pid).allSatisfy { $0 == pid }
+    guard !isEmpty, !gaveUpGroup else { return finish() }
+    endGroup()
+    // グループが空になったことを知らせる仕組みは無いので、繰り返し調べる。
+    queue.asyncAfter(deadline: .now() + Self.pollInterval) { [self] in finishIfEnded() }
   }
 
   private func finish() {
-    guard !finished else { return }
     finished = true
-    killpg(pid, SIGKILL)
     for source in sources where !source.isCancelled { source.cancel() }
     var status: Int32 = 0
     let reaped = waitpid(pid, &status, 0) == pid
@@ -332,59 +357,5 @@ final class BackgroundProcess {
   static func ending(fromWaitStatus status: Int32) -> Ending {
     let signal = status & 0x7f
     return signal == 0 ? .exited((status >> 8) & 0xff) : .signaled(signal)
-  }
-}
-
-private extension BackgroundProcess {
-  func capture(_ data: Data, into captured: inout Captured, _ rule: Capture) {
-    let limit = max(0, rule.limit)
-    switch rule.retention {
-    case .head:
-      captureHead(data, into: &captured, limit: limit, overflowStops: rule.overflowStops)
-    case .tail:
-      captureTail(data, into: &captured, limit: limit, overflowStops: rule.overflowStops)
-    }
-  }
-
-  func captureHead(
-    _ data: Data,
-    into captured: inout Captured,
-    limit: Int,
-    overflowStops: Bool
-  ) {
-    guard !captured.truncated else { return }
-    let room = limit - captured.data.count
-    guard data.count > room else {
-      captured.data.append(data)
-      return
-    }
-    captured.data.append(data.prefix(max(0, room)))
-    captured.truncated = true
-    if overflowStops { terminate(.limited(.output)) }
-  }
-
-  func captureTail(
-    _ data: Data,
-    into captured: inout Captured,
-    limit: Int,
-    overflowStops: Bool
-  ) {
-    guard !data.isEmpty else { return }
-    let overflowed = data.count > limit - captured.data.count
-    if limit == 0 {
-      captured.data.removeAll(keepingCapacity: false)
-    } else if data.count >= limit {
-      captured.data = Data(data.suffix(limit))
-    } else {
-      captured.data.append(data)
-      let excess = captured.data.count - limit
-      if excess > 0 {
-        captured.data.removeSubrange(captured.data.startIndex..<(captured.data.startIndex + excess))
-      }
-    }
-    if overflowed {
-      captured.truncated = true
-      if overflowStops { terminate(.limited(.output)) }
-    }
   }
 }

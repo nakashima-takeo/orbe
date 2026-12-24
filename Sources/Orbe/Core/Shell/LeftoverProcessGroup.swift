@@ -85,7 +85,7 @@ struct LeftoverProcessGroup: Sendable {
     }
   }
 
-  private static func members(of group: pid_t) -> [pid_t] {
+  static func members(of group: pid_t) -> [pid_t] {
     var pids = [pid_t](repeating: 0, count: 256)
     while true {
       let size = Int32(pids.count * MemoryLayout<pid_t>.size)
