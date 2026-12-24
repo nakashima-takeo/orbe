@@ -1711,6 +1711,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessBannerRecoverySoon
   case harnessBannerRecoveryOthers
   case harnessBannerExhaustedStop
+  case harnessBannerPinnedStop
   case harnessBannerExhaustedStopDismissHelp
   case harnessActionStopConversation
   case harnessActionOpenNamedSession
