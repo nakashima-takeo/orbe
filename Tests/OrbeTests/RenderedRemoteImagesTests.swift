@@ -16,60 +16,6 @@ import XCTest
 /// 待たずに確かめる。
 @MainActor
 final class RenderedRemoteImagesTests: OrbeTestCase {
-  /// 接続を数えるサーバーに向けた画像。
-  private struct RemoteImage {
-    let name: String
-    private let server: ConnectionCounter
-
-    init(_ name: String) throws {
-      self.name = name
-      server = try ConnectionCounter()
-    }
-
-    var url: String { "https://127.0.0.1:\(server.port)/a.png" }
-    var markdown: String { "\n\n![\(name)](\(url))\n" }
-    var isRequested: Bool { server.connections > 0 }
-  }
-
-  /// `images` のうち、接続の届いた画像の名前。
-  private func requested(_ images: [RemoteImage]) -> [String] {
-    images.filter(\.isRequested).map(\.name)
-  }
-
-  private func append(_ text: String, to document: EditorDocument) {
-    document.surface.selectedRange = NSRange(location: document.text.length, length: 0)
-    document.surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: text)
-  }
-
-  /// 押すのを待っている画像の枠が、上から `names` になるまで待つ。
-  private func waitHeld(
-    _ names: [String], in hosted: HostedRendered, file: StaticString = #filePath, line: UInt = #line
-  ) throws {
-    var held: [String]?
-    let isHeld = try waitUntil(10) {
-      let found = try hosted.view.run(
-        "return [...document.querySelectorAll('[role=button]')].map((frame) => frame.textContent)")
-      held = found as? [String]
-      return held == names
-    }
-    XCTAssertTrue(isHeld, "押すのを待つ枠は \(names): \(held ?? [])", file: file, line: line)
-  }
-
-  /// 画像 `name` の枠を押し、後から置いた画像の接続が届くまで待つ。
-  private func press(
-    _ name: String, in hosted: HostedRendered, file: StaticString = #filePath, line: UInt = #line
-  ) throws {
-    let pressed = try hosted.view.run(
-      """
-      const frame = [...document.querySelectorAll("[role=button]")]
-        .find((frame) => frame.textContent === name);
-      frame?.click();
-      return Boolean(frame);
-      """, ["name": name])
-    XCTAssertEqual(pressed as? Bool, true, "「\(name)」の枠が在る", file: file, line: line)
-    try hosted.awaitLaterImages()
-  }
-
   // MARK: - 開いた後に増えた画像
 
   /// どの経路で書き換わっても、増えた画像は押すまで要求せず、開いたときに書かれていた画像は枠にならない。
@@ -161,6 +107,79 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
     XCTAssertTrue(added.isRequested)
   }
 
+  /// 押さずに出る要求は、文書を開いたときの本文だけで決まる。その後に得た内容を、どの画像を本文に残すかという選び方に載せて外へ送る
+  /// ことはできない。同じ画像は、開いたときに書かれていた枚数だけ出て、後から足した分は枠になる。押した後に足したものも同じ。
+  func testRewritingTheTextDoesNotChangeWhichImagesAreRequested() throws {
+    let hosted = try hostRendered()
+    hosted.window.appearance = NSAppearance(named: .darkAqua)
+    let (kept, lost) = (try RemoteImage("残す図"), try RemoteImage("消す図"))
+    let (dark, light) = (try RemoteImage("暗い外観の図"), try RemoteImage("明るい外観の図"))
+    let images = [kept, lost, dark, light]
+    let opened = [kept, lost, dark].map(\.name)
+    let written = """
+      段落\(kept.markdown)\(kept.markdown)\(lost.markdown)
+      <picture>\(dark.source(for: "dark"))<img src="\(light.url)" alt="明暗の図"></picture>
+      """
+    let other = try caseFile("other.md", "ほかの文書\n")
+    let document = try hosted.session.open(
+      try caseFile("a.md", written), as: .pinned, form: .code, countsAsOpened: true)
+
+    let first = try requested(images, in: hosted) {
+      write("段落" + kept.markdown, to: document)
+      hosted.setForm(.rendered)
+    }
+    XCTAssertEqual(first, opened, "見せる前に消した画像も要求する")
+
+    let shown = try requested(images, in: hosted) {
+      write("字だけ\n", to: document)
+      try hosted.view.waitVisible("字だけ")
+      write("段落\(lost.markdown)\(light.markdown)" + kept.markdown + kept.markdown, to: document)
+      try waitHeld([light.name], in: hosted)
+      append(kept.markdown, to: document)
+      try waitHeld([light.name, kept.name], in: hosted)
+    }
+    XCTAssertEqual(shown, [], "消した画像を書き戻しても、もう一方の外観の画像を書いても、要求しない")
+
+    let returned = try requested(images, in: hosted) {
+      try hosted.show(other)
+      hosted.pane.activate(document.url)
+      hosted.waitShown()
+    }
+    XCTAssertEqual(returned, opened, "戻ったときに要求する画像も、本文に残した画像に依らない")
+    try press(kept.name, in: hosted)
+    append(kept.markdown, to: document)
+    try waitHeld([light.name, kept.name], in: hosted)
+  }
+
+  /// 明暗の一方が手元の画像でも、そのファイルが書き換わったときに、今出している外部の画像を要求し直さない。
+  func testRewritingALocalImageDoesNotRequestTheRemoteImageAgain() throws {
+    let hosted = try hostRendered()
+    hosted.window.appearance = NSAppearance(named: .darkAqua)
+    let dark = try RemoteImage("暗い外観の図")
+    let local = try caseFile("near.png", "")
+    try pngImage(side: 2).write(to: local)
+    func waitLocal(width: Int) throws {
+      try hosted.view.wait(
+        until: "return document.querySelector('p > img')?.naturalWidth === \(width)", "手元の画像が出る")
+    }
+    let written = """
+      <picture>\(dark.source(for: "dark"))<img src="near.png" alt="明暗の図"></picture>
+
+      ![手元の図](near.png)
+
+      """
+    try hosted.show(try caseFile("a.md", written))
+    try waitLocal(width: 2)
+    try hosted.awaitLaterImages()
+    XCTAssertTrue(dark.isRequested, "前提: 外部の画像を出している")
+
+    let reloaded = try requested([dark], in: hosted) {
+      try pngImage(side: 3).write(to: local)
+      try waitLocal(width: 3)
+    }
+    XCTAssertEqual(reloaded, [])
+  }
+
   // MARK: - 人が選んでいない文書
 
   /// 制御 API が開いた文書では、画像のどの書き方でも、押すまで要求しない。人が一覧で選ぶと、残りの画像が出る。
@@ -168,11 +187,10 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
     let hosted = try hostRendered()
     let (plain, candidate) = (try RemoteImage("図"), try RemoteImage("a.png"))
     let (themed, hidden) = (try RemoteImage("明暗の図"), try RemoteImage("出せない図"))
+    let nested = try RemoteImage("入れ子の図")
     // `img` は手元の画像か、出せない画像にして、外部の行き先を `source` だけに書く。
     let sources = { (image: RemoteImage) in
-      ["light", "dark"].map {
-        "<source media=\"(prefers-color-scheme: \($0))\" srcset=\"\(image.url)\">"
-      }.joined()
+      image.source(for: "light") + image.source(for: "dark")
     }
     let url = try caseFile(
       "a.md",
@@ -182,18 +200,20 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
 
       <picture>\(sources(themed))<img src="near.png" alt="\(themed.name)"></picture>
 
+      <picture><picture><img src="\(nested.url)" alt="\(nested.name)"></picture></picture>
+
       <picture>\(sources(hidden))<img src="http://127.0.0.1:9/a.png" alt="\(hidden.name)"></picture>
       """)
     try hosted.tab.group.openFile(url)
     hosted.waitShown()
-    let images = [plain, candidate, themed]
+    let images = [plain, candidate, themed, nested]
     try waitHeld(images.map(\.name), in: hosted)
     XCTAssertTrue(try hosted.view.text().contains(hidden.name), "出せない画像は代替テキストになる")
     try hosted.awaitLaterImages()
     XCTAssertEqual(requested(images + [hidden]), [])
 
-    try press(plain.name, in: hosted)
-    XCTAssertEqual(requested(images + [hidden]), [plain.name])
+    try press(nested.name, in: hosted)
+    XCTAssertEqual(requested(images + [hidden]), [nested.name])
     hosted.pane.activate(try XCTUnwrap(hosted.session.activeURL))
     try waitHeld([], in: hosted)
     try hosted.awaitLaterImages()
@@ -260,19 +280,21 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
 
   // MARK: - 枠
 
-  /// リンクの中の枠は、リンクではなく画像として働く。ホバーでは画像の行き先を見せ、押すと画像が出る。リンクは開かず、開いた
-  /// 折りたたみは、その後に本文が変わっても閉じない。
+  /// リンクの中の枠は、リンクではなく画像として働く。ホバーでは、画像の行き先のうち今の外観で要求するものを見せ、押すとそれを要求
+  /// する。リンクは開かず、開いた折りたたみは、その後に本文が変わっても閉じない。
   func testPressingAnImageInALinkLoadsItAndLeavesTheRestAsItWas() throws {
-    let image = try RemoteImage("リンクの中の図")
+    let (dark, light) = (try RemoteImage("暗い外観の図"), try RemoteImage("リンクの中の図"))
     _ = try caseFile("b.md", "リンク先\n")
     let hosted = try hostRendered()
+    hosted.window.appearance = NSAppearance(named: .darkAqua)
     let (session, view) = (hosted.session, hosted.view)
+    let sources = light.source(for: "light") + dark.source(for: "dark")
     let url = try caseFile(
       "a.md",
       """
       <details><summary>折りたたみ</summary>
 
-      [![\(image.name)](\(image.url))](b.md)
+      <a href="b.md"><picture>\(sources)<img src="\(light.url)" alt="\(light.name)"></picture></a>
 
       中の字
 
@@ -292,11 +314,11 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
       """)
     pumpMain(
       until: {
-        hosted.pane.linkHover?.model.display?.runs.map(\.text).joined() == image.url
-      }, "画像の行き先がプレビューに出る")
+        hosted.pane.linkHover?.model.display?.runs.map(\.text).joined() == dark.url
+      }, "今の外観で要求する行き先がプレビューに出る")
 
-    try press(image.name, in: hosted)
-    XCTAssertTrue(image.isRequested)
+    try press(light.name, in: hosted)
+    XCTAssertEqual(requested([dark, light]), [dark.name])
     try waitHeld([], in: hosted)
     append("\n足した段落\n", to: document)
     try view.waitVisible("足した段落")

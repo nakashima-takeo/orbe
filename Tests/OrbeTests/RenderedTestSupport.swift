@@ -58,14 +58,19 @@ struct HostedRendered {
     XCTAssertEqual(pressed as? Bool, true, "リンク「\(text)」が面に在る", file: file, line: line)
   }
 
-  /// 新しい `https` の画像を置いてその接続が届くまで待つ操作を、2 回繰り返す。戻った時点で、呼ぶ前に面に置かれた画像の接続は届いている。
-  /// 前の接続の再試行を数えないよう、待ち受けるポートを毎回替える。
+  /// 新しい `https` の画像を置いて、その接続が届き、読めずに終わるまで待つ操作を、2 回繰り返す。戻った時点で、呼ぶ前に面に置かれた
+  /// 画像の接続は、つなぎ直しも含めて届いている。前の接続の再試行を数えないよう、待ち受けるポートを毎回替える。
   func awaitLaterImages() throws {
     for _ in 1...2 {
       let server = try ConnectionCounter()
       try view.run(
-        "const image = new Image(); image.src = url; document.body.append(image);",
-        ["url": "https://127.0.0.1:\(server.port)/a.png"])
+        """
+        const image = new Image();
+        const ended = new Promise((resolve) => image.addEventListener("error", resolve));
+        image.src = url;
+        document.body.append(image);
+        await ended;
+        """, ["url": "https://127.0.0.1:\(server.port)/a.png"])
       pumpMain(until: { server.connections > 0 }, "後から置いた画像の接続が届く")
     }
   }
