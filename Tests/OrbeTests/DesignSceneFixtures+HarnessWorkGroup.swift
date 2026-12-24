@@ -4,6 +4,20 @@ import Foundation
 
 /// 作業まとめ行（完了済みの複数ステップ・失敗バッジ・思考のみ・委譲ロール併記と展開ステップ行）の撮影用フィクスチャ。
 extension DesignSceneFixtures {
+  /// 追加・削除・文脈・省略行・表示幅を超える長い行を含み、省略行の前後で行番号の桁数が変わる差分。
+  static let harnessDiffSample: (old: String, new: String) = {
+    var old = (1...106).map { "  static let row\($0) = HarnessStreamRow(index: \($0))" }
+    var new = old
+    old[95] = "  let kind: Kind"
+    new[95] =
+      "  let kind: Kind = .assistantMessage(blocks: HarnessMarkdown.blocks(text), copySource: text)"
+      + "  // 確定した回答だけが原文を持つ"
+    old[102] = "  let isTurnAnchor: Bool"
+    new[102] = "  let isTurnAnchor = false"
+    new.insert("  let turnIndex: Int?", at: 103)
+    return (old.joined(separator: "\n") + "\n", new.joined(separator: "\n") + "\n")
+  }()
+
   /// 4 ターンの会話。最終ターンは確定済みステップが作業まとめ行へ畳まれ、進行中ツールは末尾進行中 1 行へ表示される。
   static func harnessWorkGroupModel() -> HarnessStreamModel {
     harnessLiveStageModel(
@@ -147,10 +161,8 @@ extension DesignSceneFixtures {
       content: [
         .diff(
           path: path,
-          oldText: "struct HarnessStreamItem {\n  let kind: Kind\n}\n",
-          newText:
-            "struct HarnessStreamItem {\n  let turnIndex: Int?\n  let isTurnAnchor: Bool\n  let kind: Kind\n}\n"
-        )
+          oldText: harnessDiffSample.old,
+          newText: harnessDiffSample.new)
       ],
       output: "")
   }

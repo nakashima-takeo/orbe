@@ -138,7 +138,7 @@ extension HarnessStreamLifecycleTests {
     XCTAssertEqual(
       model.committedProjection.items, committedBefore, "pendingChanged では確定投影を作り直さない")
     guard
-      case .assistantMessage(let pendingBlocks)? = model.displayedItems.first(where: {
+      case .assistantMessage(let pendingBlocks, _)? = model.displayedItems.first(where: {
         $0.id == "p-message-0"
       })?.kind
     else {
@@ -304,7 +304,11 @@ extension HarnessStreamLifecycleTests {
     }
     XCTAssertEqual(
       hugeLog.bodyBlocks,
-      [.diff(path: "huge.txt", result: .inputTooLarge, allowsEditorInspect: true)])
+      [
+        .diff(
+          path: "huge.txt", result: .inputTooLarge,
+          source: HarnessDiffSource(path: "huge.txt", newText: hugeText))
+      ])
     XCTAssertEqual(
       Array(model.currentSessionDiffReuse.keys), [smallKey],
       "1 MiB 超 diff を currentSessionDiffReuse へ格納しない")

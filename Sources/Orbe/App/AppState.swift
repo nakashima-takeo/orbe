@@ -22,6 +22,8 @@ struct AppStateFile: Codable, Equatable {
   /// 利用者がハーネスのアダプタを導入しないと決めた CLI の名前。自動導入の対象から外す。列挙型で持つと、知らない
   /// 名前が 1 つあるだけでファイル全体が読めなくなるため、文字列で持つ。
   var declinedHarnessAdapters: [String]?
+  /// ハーネスの会話と入力欄の文字の倍率（アプリ全体で 1 つ）。
+  var harnessTextZoom: HarnessTextZoomRecord?
 }
 
 /// エディター面のサイドバーの永続表現。「あるが読めない」（形が違う・値の型が違う）は全 field nil に読む——
@@ -45,6 +47,20 @@ struct EditorSidebarRecord: Codable, Equatable {
     width = try? c.decodeIfPresent(Double.self, forKey: .width)
     isOpen = try? c.decodeIfPresent(Bool.self, forKey: .isOpen)
     pullRequestFilesAsTree = try? c.decodeIfPresent(Bool.self, forKey: .pullRequestFilesAsTree)
+  }
+}
+
+/// ハーネスの文字の倍率の永続表現。「あるが読めない」は `EditorSidebarRecord` と同じく nil に読む。
+struct HarnessTextZoomRecord: Codable, Equatable {
+  var percent: Int?
+
+  init(percent: Int? = nil) {
+    self.percent = percent
+  }
+
+  init(from decoder: Decoder) throws {
+    guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+    percent = try? c.decodeIfPresent(Int.self, forKey: .percent)
   }
 }
 

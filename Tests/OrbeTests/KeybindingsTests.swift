@@ -18,10 +18,10 @@ final class KeybindingsTests: OrbeTestCase {
   /// ヘルプの各行が名乗る命令と、そのキーを押したときに chrome が先取りする命令は一致する（命令を持たない行のキーは
   /// 先取りしない）。ヘルプ（人が読む掲載）と Keybindings（キーの振り分け）は別々に書かれた 2 つの正本で、どちらか片方だけを
   /// 変えると落ちる。
-  func testEachHelpRowNamesTheCommandItsKeyTakes() {
+  func testEachHelpRowNamesTheCommandItsKeyTakes() throws {
     for row in HelpCatalog.all.flatMap(\.rows) {
       XCTAssertEqual(
-        Keybindings.chromeAction(for: event(for: row)), row.action,
+        Keybindings.chromeAction(for: try event(for: row)), row.action,
         "ヘルプの \(row.key) の行の命令と、押したときに chrome が先取りする命令が違う")
     }
   }
@@ -35,19 +35,16 @@ final class KeybindingsTests: OrbeTestCase {
     let listed = Set(
       rows.filter { $0.action != nil }.map { row in
         let main = row.combo.first { !HelpCatalog.modifierKeys.contains($0) } ?? ""
-        return label(
-          key: main, shift: row.combo.contains("shift"), option: row.combo.contains("opt"))
+        return label(key: main, modifiers(of: row))
       })
     var unlistedTaken: Set<String> = []
     var takenActions: Set<ChromeAction> = []
     for id in HelpCatalog.keyboard.flatMap({ $0 }).map(\.id) {
-      for (shift, option) in [(false, false), (true, false), (false, true)] {
-        let actions = event(key: id, shift: shift, option: option).compactMap {
-          Keybindings.chromeAction(for: $0)
-        }
+      for flags: NSEvent.ModifierFlags in [.command, [.command, .shift], [.command, .option]] {
+        let actions = events(key: id, flags).compactMap { Keybindings.chromeAction(for: $0) }
         guard !actions.isEmpty else { continue }
         takenActions.formUnion(actions)
-        let key = label(key: id, shift: shift, option: option)
+        let key = label(key: id, flags)
         if unlistedSecondaryKeys.contains(key) {
           unlistedTaken.insert(key)
         } else {
@@ -134,16 +131,29 @@ final class KeybindingsTests: OrbeTestCase {
     ",": "<", ".": ">", "/": "?",
   ]
 
-  /// 物理キー 1 つ（`HelpCatalog.keyboard` の id）を ⌘（＋⇧/⌥）で押した出来事。文字を持たないキーは nil。
-  private func event(key id: String, shift: Bool, option: Bool = false) -> [NSEvent] {
-    var flags: NSEvent.ModifierFlags = .command
-    if shift { flags.insert(.shift) }
-    if option { flags.insert(.option) }
+  /// 修飾キーの id（`HelpCatalog` の combo の語彙）と、打鍵のフラグ・表示の記号。
+  private struct Modifier {
+    let id: String
+    let flag: NSEvent.ModifierFlags
+    let symbol: String
+  }
+
+  private static let modifiers = [
+    Modifier(id: "cmd", flag: .command, symbol: "⌘"),
+    Modifier(id: "shift", flag: .shift, symbol: "⇧"),
+    Modifier(id: "opt", flag: .option, symbol: "⌥"),
+    Modifier(id: "ctrl", flag: .control, symbol: "⌃"),
+  ]
+
+  /// 物理キー 1 つ（`HelpCatalog.keyboard` の id）を修飾つきで押したイベント。文字を持たないキーは空。
+  private func events(key id: String, _ flags: NSEvent.ModifierFlags) -> [NSEvent] {
+    let shift = flags.contains(.shift)
     switch id {
     case "left": return [arrow(.leftArrow, flags)]
     case "right": return [arrow(.rightArrow, flags)]
     case "ud": return [arrow(.upArrow, flags), arrow(.downArrow, flags)]
     case "return": return [.key("\r", flags)]
+    case "tab": return [.key(shift ? "\u{19}" : "\t", flags)]
     default:
       guard id.count == 1 else { return [] }
       guard shift else { return [.key(id, flags)] }
@@ -151,28 +161,23 @@ final class KeybindingsTests: OrbeTestCase {
     }
   }
 
-  /// ヘルプの 1 行を押した出来事（⌘↑ / ⌘↓ は同じ物理キー `ud` を共有するので表示キーで分ける。↵・⌃⇥・⌃⇧⇥・⌃S は ⌘ を
-  /// 併せないので表示キーで引く）。
-  private func event(for row: HelpCatalog.Row) -> NSEvent {
-    switch row.key {
-    case "⌘↑": return arrow(.upArrow)
-    case "⌘↓": return arrow(.downArrow)
-    case "⌘⌘": return .key("", .command)
-    case "⌥": return .key("", .option)
-    case "↵": return .key("\r", [])
-    case "⌃⇥": return .key("\t", .control)
-    case "⌃⇧⇥": return .key("\u{19}", [.control, .shift])
-    case "⌃S": return .key("s", .control)
-    default:
-      let main = row.combo.first { !HelpCatalog.modifierKeys.contains($0) } ?? ""
-      return event(
-        key: main, shift: row.combo.contains("shift"), option: row.combo.contains("opt")
-      ).first ?? .key("", .command)
+  /// ヘルプの 1 行を押したイベント。↑ と ↓ は同じ物理キー `ud` を共有するので、表示キーで分ける。修飾だけの行は文字の無い打鍵。
+  private func event(for row: HelpCatalog.Row) throws -> NSEvent {
+    let flags = modifiers(of: row)
+    guard let main = row.combo.first(where: { !HelpCatalog.modifierKeys.contains($0) }) else {
+      return .key("", flags)
     }
+    let candidates = events(key: main, flags)
+    return try XCTUnwrap(
+      row.key.hasSuffix("↓") ? candidates.last : candidates.first, "\(row.key) の打鍵を作れない")
   }
 
-  /// 物理キー 1 つを修飾つきで書いた表示（`⌘⇧=` など。許可一覧と失敗の文に使う）。
-  private func label(key id: String, shift: Bool, option: Bool) -> String {
-    "⌘" + (shift ? "⇧" : "") + (option ? "⌥" : "") + id
+  private func modifiers(of row: HelpCatalog.Row) -> NSEvent.ModifierFlags {
+    NSEvent.ModifierFlags(Self.modifiers.filter { row.combo.contains($0.id) }.map(\.flag))
+  }
+
+  /// 物理キー 1 つを修飾つきで書いた表示（`⌘⇧=` など。許可一覧と失敗メッセージに使う）。
+  private func label(key id: String, _ flags: NSEvent.ModifierFlags) -> String {
+    Self.modifiers.filter { flags.contains($0.flag) }.map(\.symbol).joined() + id
   }
 }

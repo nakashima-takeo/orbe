@@ -204,7 +204,7 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(groups[0].steps.first?.log.bodyBlocks, [.prose("方針を検討")])
     XCTAssertEqual(groups[1].delegatedRoles, ["worker"])
     let assistantText = items.compactMap { item -> String? in
-      if case .assistantMessage(let blocks) = item.kind { return blocks.first?.plainText }
+      if case .assistantMessage(let blocks, _) = item.kind { return blocks.first?.plainText }
       return nil
     }
     XCTAssertEqual(assistantText, ["回答本文"])
@@ -365,7 +365,7 @@ extension HarnessStreamStateAndMappingTests {
     let items = pending.composedItems
     XCTAssertEqual(items.map(\.id), ["p-message-0"], "進行中は回答本文のみを表示列へ投影する")
     XCTAssertTrue(items.allSatisfy { $0.turnIndex == nil }, "確定ターンが無ければ所属ターンなし")
-    if case .assistantMessage(let blocks) = items[0].kind {
+    if case .assistantMessage(let blocks, _) = items[0].kind {
       XCTAssertEqual(blocks.first?.plainText, "出力中")
     } else {
       XCTFail("進行中メッセージが assistantMessage にならない")

@@ -6,11 +6,13 @@ enum UntrustedLinkAlert {
   enum Origin {
     case terminal
     case editor
+    case harness
 
     fileprivate var confirmTitleKey: L10nKey {
       switch self {
       case .terminal: return .linkConfirmTitle
       case .editor: return .linkConfirmTitleEditor
+      case .harness: return .linkConfirmTitleHarness
       }
     }
   }
