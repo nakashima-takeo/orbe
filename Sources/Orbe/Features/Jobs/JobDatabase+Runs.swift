@@ -188,7 +188,8 @@ extension JobDatabase {
   }
 
   /// 残す範囲を過ぎた実行を、呼ばれた実行ごと消し、消した実行の ID を返す。範囲は、一度も始まらなかった実行と、始まった実行で、
-  /// 別々に数える。ジョブの無い実行は、範囲に関係なく消す。
+  /// 別々に数える。ジョブの無い実行は、範囲に関係なく消す。片付けの済んでいない作業場のある実行と、それを呼んだ実行は残す。記録が
+  /// 先に消えると、作業場を片付ける手がかりが無くなる。
   /// `CROSS JOIN` で結合の順を固定しないと、`runs` を全件読む。`(started_at IS NULL)` は、索引と同じ式で書く。回数の範囲と
   /// 日数の範囲は、1 つの上限にまとめる。分けて書くと、SQLite が、回数の範囲の端を、実行を 1 件調べるたびに求め直す。
   func pruneRuns(now: Date) throws -> [UUID] {
@@ -209,8 +210,12 @@ extension JobDatabase {
         UNION ALL
         SELECT id FROM runs
         WHERE job_number IS NULL AND caller_run IS NULL AND ended_at IS NOT NULL
+      ), unsettled(id, caller) AS (
+        SELECT id, caller_run FROM runs WHERE \(Self.isUnsettled)
+        UNION
+        SELECT runs.id, runs.caller_run FROM unsettled JOIN runs ON runs.id = unsettled.caller
       ), tree(id) AS (
-        SELECT id FROM expired
+        SELECT id FROM expired WHERE id NOT IN (SELECT id FROM unsettled)
         UNION ALL
         SELECT runs.id FROM runs JOIN tree ON runs.caller_run = tree.id
       )

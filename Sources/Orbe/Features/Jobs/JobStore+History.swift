@@ -27,6 +27,7 @@ struct RunDetail: Equatable {
   let summary: RunSummary
   let caller: StepAddress?
   let directory: String?
+  let worktree: JobWorktree?
   let cancelRequested: Bool
   let artifacts: String
   let params: [String: JSONValue]

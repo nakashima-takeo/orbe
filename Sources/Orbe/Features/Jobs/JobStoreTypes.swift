@@ -119,7 +119,7 @@ enum StepAttemptEvent: Equatable, Sendable {
 
 /// 実行を 1 周進める間（操作や終わりを状態に反映してから、次に始めるものを決めるまで）に変わったもの。別々に書くと、間で強制終了
 /// したときに、同じ予定が 2 度起動するか、起動しないまま失われるので、まとめて 1 つのトランザクションで書く。
-/// 動かした記録は、後から求め直せない。書けなかったものは、次の周の変化に足して渡す。
+/// 動かした記録と作業場の記録は、後から求め直せない。書けなかったものは、次の周の変化に足して渡す。
 struct JobStateChanges: Equatable, Sendable {
   /// 受け付けた順に渡す。呼ばれた実行は、呼んだ実行より後になる。
   var runs: [JobRun] = []
@@ -128,4 +128,6 @@ struct JobStateChanges: Equatable, Sendable {
   var plannedRuns: [PlannedRunKey: PlannedRun] = [:]
   /// 予定を評価し終えた時刻。
   var evaluations: [TriggerAddress: Date] = [:]
+  /// 作業場の記録。キーは、作った実行。値が nil なら、記録を消す。
+  var worktrees: [UUID: JobWorktree?] = [:]
 }

@@ -10,10 +10,12 @@ extension JobStore {
       for run in changes.runs { try database.saveSteps(of: run) }
       for (key, planned) in changes.plannedRuns { try database.setPlannedRun(key, planned) }
       for (trigger, date) in changes.evaluations { try database.advance(trigger, to: date) }
+      for (run, worktree) in changes.worktrees { try database.setWorktree(worktree, of: run) }
       for case .began(let step) in changes.attempts { try database.trimAttempts(of: step) }
-      let removed =
-        changes.runs.contains(where: \.isEnded) ? try database.pruneRuns(now: now) : []
-      return ((), removed)
+      let mayExpire =
+        changes.runs.contains(where: \.isEnded)
+        || changes.worktrees.values.contains { $0?.state.isSettled != false }
+      return ((), mayExpire ? try database.pruneRuns(now: now) : [])
     }
   }
 
@@ -33,6 +35,17 @@ extension JobStore {
   func openAttempts() throws -> [OpenStepAttempt] { try perform { try $0.openAttempts() } }
 
   func run(_ id: UUID) throws -> StoredRun? { try perform { try $0.run(id) } }
+
+  func worktree(of run: UUID) throws -> JobWorktree? {
+    try perform { try $0.worktree(of: run) }
+  }
+
+  func unsettledWorktrees() throws -> [UUID: JobWorktree] {
+    try perform { try $0.unsettledWorktrees() }
+  }
+
+  /// 実行の動くフォルダ。読めない実行のものも返す。
+  func directory(of run: UUID) throws -> String? { try perform { try $0.directory(of: run) } }
 
   /// 残っている試行が使った会話と、履歴を持ち始めた時刻。読めない ID が 1 つでもあれば、エラーを投げる。
   func referencedConversations() throws -> (conversations: Set<UUID>, since: Date) {
