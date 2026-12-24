@@ -1,6 +1,6 @@
 ---
 title: Orbe CLI（orb）
-description: タブ内・外から Orbe 自身の設定/ワークスペース/タブ/エージェント/セッション/ハーネスの拡張と設定/ジョブを操作する `orb` CLI。config/ws/tab/agent（spawn・resume・prompt）/session/harness/job/wait サブコマンド・socket 文脈解決・終了コード契約
+description: タブ内・外から Orbe 自身の設定/ワークスペース/タブ/エージェント/セッション/ハーネスの拡張と設定/カレンダー/ジョブを操作する `orb` CLI。config/ws/tab/agent（spawn・resume・prompt）/session/harness/calendar/job/wait サブコマンド・socket 文脈解決・終了コード契約
 updated: 2026-12-24
 ---
 
@@ -78,11 +78,35 @@ updated: 2026-12-24
 
 人間向け出力の各セルは制御文字と文字の向きを変える制御文字を空白に置き換える——未信頼のリポジトリのファイルから読んだ文字列も出るため。一覧（`plugin list` / `role list` / `priority list`）は、読込に欠けがあるかリポジトリが未解決のとき、stderr に `warning: catalog is incomplete (…); results may be partial` を 1 行出す（stdout の列は変えない。`--json` では `incomplete` と `repository.resolved` で分かるので出さない）。
 
+### calendar
+
+ジョブの予定が使う[カレンダー](../platform/jobs.md#カレンダー)を扱う。カレンダーはすべての workspace で共有するので、`--workspace` は無い。
+
+- `orb calendar list [--json]` … 1 行 1 カレンダー（`calendarId 版 印 名前` のタブ区切り。無い値は `-`）。印は、保存した定義を読めないカレンダーの `unreadable`。
+- `orb calendar get <calendar> [--json]` … 定義だけを標準出力へ、版と読めない理由を標準エラーへ出す。
+- `orb calendar set (--file <path> | --stdin) [--version <n>] [--json]` … 登録と書き換え。`calendarId 版` を出す。
+- `orb calendar delete <calendar> [--json]`
+
 ### job（登録と確認）
 
-[ジョブ](../platform/jobs.md)を端末から扱う。各サブコマンドは制御 API の[ジョブの動詞](api.md#ジョブの登録と確認の動詞)へ乗る。
+[ジョブ](../platform/jobs.md#登録と書き出し)を端末から扱う。`calendar` と `job` の各サブコマンドは、制御 API の[ジョブの動詞](api.md#ジョブの登録と確認の動詞)へ乗る。
 
 - `orb job list [--workspace <id|current>] [--json]` … 1 行 1 ジョブ（`workspaceId jobId 版 有効・無効 印 名前` のタブ区切り。無い値は `-`）。`--workspace` を省くと、すべての workspace。印は、workspace が無くなって残ったジョブの `missing-workspace` と、保存した定義を読めないジョブの `unreadable`。
+- `orb job get <job> [--workspace <id|current>] [--json]` … 定義だけを標準出力へ、版・有効と無効・読めない理由を標準エラーへ出す。
+- `orb job set (--file <path> | --stdin) --workspace <id|current> [--version <n>] [--json]` … 登録と書き換え。`jobId 版` を出す。
+- `orb job dry-run (--file <path> | --stdin) --workspace <id|current> [--days <n>] [--json]` … [ドライラン](../platform/jobs.md#ドライラン)。標準出力に `step stepId 秒`（上限が無ければ `-`）と `plan triggerId 日時` の行を、標準エラーに誤りと注意を出す。誤りがあれば exit 1。
+- `orb job enable|disable|delete <job> [--workspace <id|current>] [--json]`
+- `orb job export [--workspace <id|current>] [--json]` … [書き出し](../platform/jobs.md#書き出しと読み込み)。JSON を標準出力へ出す。
+- `orb job import (--file <path> | --stdin) --workspace <id|current> [--json]` … 読み込み。`種類 ID 版 結果` のタブ区切りで、種類は `calendar` / `resource` / `job`、結果は `added` / `unchanged`。
+- `orb job resource list [--json]` … 1 行 1 リソース（`名前 容量 版` のタブ区切り）。
+- `orb job resource set <name> --capacity <n> [--version <n>] [--json]` … 登録と書き換え。`名前 版` を出す。
+- `orb job resource delete <name> [--json]`
+
+**登録済みのものを直すときは、`get` で書き出した JSON を直し、標準エラーに出た版を `--version` に渡して `set` する。** `--version` を省いた `set` は新しい登録になり、同じ ID のものが既にあれば拒否される。`--json` の `get` は制御 API の結果をそのまま出すので、`set` には渡せない。
+
+`set`・`dry-run`・`import` は、`--workspace` を省けない。登録する先を取り違えると、別の workspace でジョブが動き出すため。
+
+ファイルを JSON として読めなければ、送らずに usage エラー（exit 2）にする。定義の誤り・版の競合・使われているものの削除は、制御 API の拒否（exit 1）になる。注意は標準エラーに `warning: 場所: 理由` で出し、終了コードを変えない。
 
 ### job（起動と実行の操作）
 
@@ -100,18 +124,18 @@ kind の語彙と値域の検証は control が持つ（未知 kind は CLI を�
 
 各サブコマンドは対応する [制御 API](api.md) メソッドへそのまま乗る。`--json` は全サブコマンドで効き、control の result をそのまま出す——成功応答に載る `seq`（[api](api.md)）もそのまま出る（例外は 3 つ——`config get` は `config_list` から抽出した 1 行で `seq` を持たない、`session closed` は `session_log` と `list_tabs` から CLI が組む派生ビューで `seq` を持たない、`tab list` は `--workspace` で絞った後の `{"tabs":[…], "seq": N}`〔絞るのは control〕）。write が採番した id（`ws new` の workspaceId・`tab new` の tabId）は人間向け出力にも載るが、書式が割れずに読めるのは `--json` だけ。`--help`（`-h` も同じ）は全階層で効き、固有 usage を持つのは `config set` だけで、他はドメインの usage を出す。workspace の `<id>` は `orb ws list` の id（[workspace の ID](../platform/workspace.md#workspace-の-id)。UUID の文字列で、大文字小文字を問わない。前方一致の省略は受けない）で、CLI は `ws list` と同じ大文字の形にそろえて送る（人向けの出力に出す ID が一覧の id と同じ形になる）。`<id|current>` の `current` はアクティブ WS。UUID でも `current` でもない値（整数を含む）は usage エラー（exit 2）。
 
-値必須フラグ（`--workspace <id>` / `--dir <path>` / `--cmd "…"` / `--text <text>` / `--key <key>` / `--kind <kind>` / `--value <value>` / `--after <seq>` / `--timeout-ms <ms>`）の値は `-` 始まりも空（空白だけの形も含む）も取らない（usage エラー、exit 2）。`orb tab new --dir "$DIR" --cmd "$CMD"` の `$DIR` が空になる形が両方ここで落ちる——引用符が無ければトークンごと消えて `--cmd` が cwd に化け、引用符があれば空文字が今いる場所に解決されてしまうため。
-`<path>` を取る 5 つの入口（`ws new` / `tab new` / `agent spawn` / `agent resume` の `--dir` と、`ws dir` の位置引数）は相対パスも受け、`orb` が呼び出し元の cwd を基準に絶対パスへ直して送る（`.` は今いる場所。`-` 始まりのディレクトリは `./-foo` の形で渡す）。`orb` が直すのは、制御 API が呼び出し元の cwd を知らず、絶対パスしか受けないため（[api](api.md#引数の照らし)）。`~` 始まりも `orb` がホームへ展開する（引用符の中の `~` はシェルが展開しない）。`<absPath>` と書く harness のパスは、相対パスも `~` 始まりも受けない。
+値必須フラグ（`--workspace <id>` / `--dir <path>` / `--cmd "…"` / `--text <text>` / `--key <key>` / `--kind <kind>` / `--value <value>` / `--after <seq>` / `--timeout-ms <ms>` / `--file <path>` / `--version <n>` / `--days <n>` / `--capacity <n>`）の値は `-` 始まりも空（空白だけの形も含む）も取らない（usage エラー、exit 2）。`orb tab new --dir "$DIR" --cmd "$CMD"` の `$DIR` が空になる形が両方ここで落ちる——引用符が無ければトークンごと消えて `--cmd` が cwd に化け、引用符があれば空文字が今いる場所に解決されてしまうため。
+`<path>` を取る 5 つの入口（`ws new` / `tab new` / `agent spawn` / `agent resume` の `--dir` と、`ws dir` の位置引数）は相対パスも受け、`orb` が呼び出し元の cwd を基準に絶対パスへ直して送る（`.` は今いる場所。`-` 始まりのディレクトリは `./-foo` の形で渡す）。`orb` が直すのは、制御 API が呼び出し元の cwd を知らず、絶対パスしか受けないため（[api](api.md#引数の照らし)）。`~` 始まりも `orb` がホームへ展開する（引用符の中の `~` はシェルが展開しない）。`--file` のパスも、`orb` が同じ規則で解決する。`<absPath>` と書く harness のパスは、相対パスも `~` 始まりも受けない。
 
 この規約が禁じる形のテキスト——`-` 始まり・空・空白だけ——をタブへ送りたいときは `tab send --stdin` を使う（`agent prompt`・`agent spawn` の文面も同じく `--stdin` で渡す）。標準入力は席ではないので規約の対象外で、0 バイトだけを usage エラーにする。`printf '%s' "$PROMPT" | orb tab send --stdin` の `$PROMPT` 未設定が 0 バイトとして現れる形は規約が守ろうとしているものと同じだが、ファイルや heredoc の中身が空白・改行だけであることは正当にあり得るためこの線を引く。
 
 ## 文脈解決
 
-control.sock の解決順は `ORBE_STATE_DIR`（非空の明示指定・最優先。`$ORBE_STATE_DIR/control.sock` を使い `ORBE_SOCK` は見ない）→ `ORBE_SOCK`（タブ注入の絶対パス）→ 既定の Application Support 直下（自ビルドのチャネルが焼いた bundle id・[channel](../platform/channel.md)）。tab は現タブ既定に `ORBE_TAB`（タブ注入の自 tab id）を読む。job で、既にあるジョブを指すときの workspace は、`--workspace` → `ORBE_TAB` のタブがある workspace → `ORBE_JOB_WORKSPACE`（[ジョブのコマンド](../platform/jobs.md#起動の内容)に渡される workspace の ID）の順に決め、どれも無ければ usage エラー（exit 2）。config/ws/harness はインスタンス/WS 単位なので `ORBE_TAB` を読まない。外部（`ORBE_TAB` 無し）で tab の対象を省略すると usage エラー（exit 2）。
+control.sock の解決順は `ORBE_STATE_DIR`（非空の明示指定・最優先。`$ORBE_STATE_DIR/control.sock` を使い `ORBE_SOCK` は見ない）→ `ORBE_SOCK`（タブ注入の絶対パス）→ 既定の Application Support 直下（自ビルドのチャネルが焼いた bundle id・[channel](../platform/channel.md)）。tab は現タブ既定に `ORBE_TAB`（タブ注入の自 tab id）を読む。job で、既にあるジョブを指すときと、書き出すときの workspace は、`--workspace` → `ORBE_TAB` のタブがある workspace → `ORBE_JOB_WORKSPACE`（[ジョブのコマンド](../platform/jobs.md#起動の内容)に渡される workspace の ID）の順に決め、どれも無ければ usage エラー（exit 2）。config/ws/harness/calendar はインスタンス/WS 単位なので `ORBE_TAB` を読まない。外部（`ORBE_TAB` 無し）で tab の対象を省略すると usage エラー（exit 2）。
 
 ## 終了コード・エラー
 
-- 成功=0、usage エラー（未知 key・引数不足・非数値 id・対象欠如等でクライアントが弾く）=2、RPC/接続エラー=1、`session restore` で 1 つでも `unknown` があった=1（打ち間違いを黙らせない）、`agent prompt` がエージェントの入力待ち（`waiting`）で止まった=3、同じくセッション終了（`clear`）で止まった=4、`wait` / `agent prompt` / `agent spawn` / `agent resume` の時間切れ=124。
+- 成功=0、usage エラー（未知 key・引数不足・非数値 id・対象欠如等でクライアントが弾く）=2、RPC/接続エラー=1、`session restore` で 1 つでも `unknown` があった=1（打ち間違いを黙らせない）、`agent prompt` がエージェントの入力待ち（`waiting`）で止まった=3、同じくセッション終了（`clear`）で止まった=4、`job dry-run` で定義に誤りがあった=1（`dry-run … && set …` が進むのを止める）、`wait` / `agent prompt` / `agent spawn` / `agent resume` の時間切れ=124。
 - 時間切れに専用コードを与えるのは、待っていたイベントが来ていないのに `orb wait … && 次の処理` が進むのを止めるため——この CLI は成功していないのに 0 を返さない。124 は `timeout(1)` の慣習で、Orbe の文書を読まなくても意味が通る。時間切れは `--json` なら結果を stdout に出すが、それ以外では stdout に何も書かない（`text=$(orb wait …)` が偽のイベントを掴まないため）。`agent prompt` の 3 / 4 も同じ理由で非 0——答えは返っていないので `&& 次の処理` を進めない。3 と 4 を分けるのは対処が違うため（3 は答えを送る、4 は起こし直す）。
 - Orbe 未起動や Orbe 外（socket 不達）は、クラッシュせず構造化メッセージ＋非 0 終了（`--json` 時は `{"error":{code,message}}`）。
 - control の error は code/message をそのまま出す（値域外・不正 enum・未知/消せない workspace・未知 tab 等は control 側が弾く）。未知 key・型不一致はクライアントが `config_list` を SSOT に事前に弾く。

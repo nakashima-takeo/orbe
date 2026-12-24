@@ -62,7 +62,7 @@ workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を
 
 ## ツール
 
-JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツールの `inputSchema` の欄はその動詞が受ける引数の鍵とちょうど同じ。ただし `report_agent`・`config_*`・workspace CRUD・`focus_tab`/`close_tab`/`open_file`/`open_diff`・`completion_*`・`harness_*`・`job_*` は socket 専用で、MCP のツールには出さない。`report_agent` を呼ぶのは状態報告の `orbe-report`（→ [agent/notify](../agent/notify.md)）、`config_*`・workspace CRUD・`focus_tab`/`close_tab`・`harness_*`・`job_*` を呼ぶのは `orb`（→ [cli](cli.md)）、`completion_*` を呼ぶのは zsh の補完の widget（→ [completion](../palette/completion.md)）。`open_file`/`open_diff` を呼ぶ同梱のクライアントは無く、呼び手が control.sock へ直に要求を書いて呼ぶ。
+JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツールの `inputSchema` の欄はその動詞が受ける引数の鍵とちょうど同じ。ただし `report_agent`・`config_*`・workspace CRUD・`focus_tab`/`close_tab`/`open_file`/`open_diff`・`completion_*`・`harness_*`・`calendar_*`・`job_*` は socket 専用で、MCP のツールには出さない。`report_agent` を呼ぶのは状態報告の `orbe-report`（→ [agent/notify](../agent/notify.md)）、`config_*`・workspace CRUD・`focus_tab`/`close_tab`・`harness_*`・`calendar_*`・`job_*` を呼ぶのは `orb`（→ [cli](cli.md)）、`completion_*` を呼ぶのは zsh の補完の widget（→ [completion](../palette/completion.md)）。`open_file`/`open_diff` を呼ぶ同梱のクライアントは無く、呼び手が control.sock へ直に要求を書いて呼ぶ。
 
 - `list_workspaces` → `{workspaces:[…]}` … id・name・rootPath・active・tabCount・activated・dormantAgentCount。`activated` は配下にmaterialize開始済みタブが1枚以上あるかを表す現在値で、0タブまたは全タブ未activatedならfalse。`dormantAgentCount` は現在残る未消費の復元チケット（休眠端末エージェントと永続復元・閉じたエージェント復元の休眠ハーネスタブの合算。新規起動ハーネスタブは背景でも即時起床するため含まない）を持つタブの数で、混在workspaceでは `activated: true` と正の値が同時に成立する。0タブworkspaceを前面化した場合は `active: true, activated: false, dormantAgentCount: 0` となる。
 - `list_tabs {workspaceId?}` → `{tabs:[…], seq}` … tabId・workspaceId・workspaceName・kind（`"terminal"` | `"harness"`）・title（両形態共通の報告タイトル。端末は `surface.title`、ハーネスは `conversationTitle` で未取得は `""`）・cwd（休眠ハーネスタブは選択再結合前の保存キャッシュ値。DB 正本 `cwd` を事前参照するのは `open_file` / `open_diff` のみで、再結合による収束時もハーネスタブは `pwd` イベントを発火しないため最新値は `list_tabs` で再取得する）・agentState（端末の状態語または接続中・接続済みハーネスタブの投影状態語 `"waiting"` / `"working"` / `"done"` / `"idle"`。接続試行中のハーネスタブは `"working"` を返し、失敗・取消で消去、初回入力なし接続完了で `"idle"` へ遷移する。未報告・未接続・休眠は `null`）・agentSessionId（端末 resume 用・未設定またはハーネスタブは `null`）・active（その workspace で選択中のタブ。背景 workspace でも 1 枚 true で、前面かは `list_workspaces` の `active` と合わせて分かる）。`workspaceId` 省略は全 workspace 横断、指定でその workspace のタブだけ（未知 id は `-32004`）。タブ順。`seq` は snapshot 時点の履歴位置で、tab の状態と同じ瞬間の値。
@@ -126,7 +126,21 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 ジョブ（[jobs](../platform/jobs.md)）の動詞は、ウィンドウではなくジョブ基盤が応える。Orbe の起動直後で、前の Orbe が残したプロセスを止めている間などに呼ぶと、操作できるようになるのを待ってから応える。
 
+- `calendar_list {calendarId?}` → `{calendars:[{calendarId, version, definition, error?}]}` … 登録したカレンダー。`calendarId` を渡すとその 1 件で、無ければ `-32004`。保存した定義を読めないものも省かず、`error` に理由を、`definition` に保存した JSON を載せる。
+- `calendar_set {definition, version?}` → `{calendarId, version}` … カレンダーの登録と書き換え。
+- `calendar_delete {calendarId}` → `{ok}` … 使っているジョブがあれば、ジョブと場所を示して `-32000`。
+- `job_resource_list` → `{resources:[{name, capacity, version}]}` … 登録したリソース。
+- `job_resource_set {name, capacity, version?}` → `{name, version}` … リソースの容量（1 以上）の登録と書き換え。
+- `job_resource_delete {name}` → `{ok}`
 - `job_list {workspaceId?}` → `{jobs:[{workspaceId, workspaceExists, jobId, name?, version, enabled, error?}]}` … 登録したジョブ。`workspaceId` の省略は、すべての workspace。workspace が無くなって残ったジョブは、`workspaceExists` が偽になる。保存した定義を読めないジョブも省かず、`error` に理由を載せる。
+- `job_get {workspaceId, jobId}` → `job_list` の 1 件に `definition` を足したもの。保存した定義を読めないときも、保存した JSON を載せる。
+- `job_set {workspaceId, definition, version?}` → `{workspaceId, jobId, version, warnings}` … ジョブの登録と書き換え。
+- `job_dry_run {workspaceId, definition, days?}` → `{jobId?, currentVersion?, issues, warnings, steps:[{stepId, timeoutSeconds?}], plans:[{triggerId, scheduledAt}], truncated}` … [ドライラン](../platform/jobs.md#ドライラン)。`days` は 1〜366 で、既定は 31。定義に誤りがあっても成功の応答で、`issues` に載せ、`steps` と `plans` は空にする。`jobId` と `currentVersion` は、定義を読めないときには無い。`timeoutSeconds` は、上限の無いステップには無い。`truncated` は、`plans` を件数の上限で切ったかどうか。
+- `job_operate {workspaceId, jobId, action}` → `{ok}` … `action` は `enable`・`disable`・`delete`。`delete` は、使っているジョブがあれば、ジョブと場所を示して `-32000`。
+- `job_export {workspaceId}` → `{bundle}` … [書き出し](../platform/jobs.md#書き出しと読み込み)。
+- `job_import {workspaceId, bundle}` → `{calendars:[{calendarId, version, added}], resources:[{name, version, added}], jobs:[{jobId, version, added}], warnings}` … 読み込み。`added` は、加えたか（真）、同じ内容で登録済みだったか（偽）。内容の違うものがあれば、種類・ID・今の版を 1 行 1 件で示して `-32009`。
+
+`definition` と `bundle` には JSON の値をそのまま渡す（文字列にしない）。`version` は書き換えの元にした[版](../platform/jobs.md#登録と版)で、省けば新しい登録になる。`issues` と `warnings` の要素は `{place, reason}`。定義と書き出しの誤りは `-32602` で、`場所: 理由` を 1 行 1 件で、すべて示す。`scheduledAt` は、きっかけのカレンダーのタイムゾーンのオフセットが付いた ISO 8601。
 
 ### ジョブの起動と実行の動詞
 
