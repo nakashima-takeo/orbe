@@ -1,13 +1,14 @@
 import Foundation
 import OrbeJobCore
 
-/// ジョブの知らせと会話のタブ、ワークスペースの削除とその前の確認を、ジョブへつなぐ。
+/// ジョブの知らせと会話のタブ、ワークスペースの削除とその前の確認、worktree の掃除を、ジョブへつなぐ。
 extension WindowController {
   @MainActor
   func connectJobs(_ runner: JobRunner) {
     onWorkspaceRemoved = { workspace in
       MainActor.assumeIsolated { runner.removeWorkspace(workspace) }
     }
+    foldersUsedByJobs = { MainActor.assumeIsolated { runner.foldersInUse() } }
     whenJobsReady = { body in MainActor.assumeIsolated { runner.whenReady(body) } }
     jobsToConfirm = { workspace in
       MainActor.assumeIsolated {

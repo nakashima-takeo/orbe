@@ -20,6 +20,7 @@ extension OrbeCliProcessTests {
         now: now, localTimeZone: { .gmt },
         extensionCatalog: { target.harnessRuntimeCatalog(workspaceId: $0) },
         workspaceFolder: { id in target.workspaces.first { $0.id == id }?.rootPath },
+        windowUsage: { target.windowUsage() },
         harness: JobConversations(target.harnessRuntime))
       ControlServer.shared.jobs = runner
       var isReady = false

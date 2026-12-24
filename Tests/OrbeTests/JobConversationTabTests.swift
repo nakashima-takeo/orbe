@@ -16,8 +16,10 @@ import XCTest
 final class JobConversationTabTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
 
-  private var wc: WindowController!
-  private var runner: JobRunner!
+  var wc: WindowController!
+  var runner: JobRunner!
+  /// ワークスペースのフォルダ。
+  lazy var folder = TestScratch.caseDir.path
 
   override func setUpWithError() throws {
     try super.setUpWithError()
@@ -337,8 +339,10 @@ final class JobConversationTabTests: OrbeTestCase {
 extension JobConversationTabTests {
   private func makeRunner() -> JobRunner {
     JobRunner(
-      extensionCatalog: { _ in nil }, workspaceFolder: { _ in TestScratch.caseDir.path },
-      harness: JobConversations(wc.harnessRuntime))
+      extensionCatalog: { _ in nil }, workspaceFolder: { [unowned self] _ in folder },
+      windowUsage: { [unowned self] in wc.windowUsage() },
+      harness: JobConversations(wc.harnessRuntime)
+    )
   }
 
   /// 運転中のジョブ DB を直に書き換える。
@@ -348,19 +352,19 @@ extension JobConversationTabTests {
     try start(steps: [JobRunnerTests.agent("a", prompt)])
   }
 
-  private func start(steps: [JobFields]) throws -> UUID {
+  func start(_ fields: JobFields = [:], steps: [JobFields]) throws -> UUID {
     let workspace = wc.current.id
-    let definition = try JobStoreTests.define("job", steps: steps)
+    let definition = try JobStoreTests.define("job", fields, steps: steps)
     _ = try runner.setJob(definition, in: workspace, basedOn: nil)
     return try runner.start(JobKey(workspace: workspace, id: "job"), params: [:])
   }
 
-  private func awaitRun(_ id: UUID) throws {
+  func awaitRun(_ id: UUID) throws {
     pumpMain(until: { runner.runs[id] == nil }, timeout: 20, "実行が終わらない")
   }
 
   /// ジョブの手を離れ、タブがつないだ会話。
-  private func tabHub(of body: HarnessTabBody) throws -> HarnessHub {
+  func tabHub(of body: HarnessTabBody) throws -> HarnessHub {
     pumpMain(until: { Self.hub(of: body)?.owner == .tab }, timeout: 20, "タブがつながらない")
     return try XCTUnwrap(Self.hub(of: body))
   }
@@ -369,7 +373,7 @@ extension JobConversationTabTests {
     if case .live(let hub) = body.binding { hub } else { nil }
   }
 
-  private func allow(in body: HarnessTabBody) throws {
+  func allow(in body: HarnessTabBody) throws {
     pumpMain(until: { Self.hub(of: body)?.currentInquiry != nil }, timeout: 20, "確認待ちにならない")
     let hub = try XCTUnwrap(Self.hub(of: body))
     try hub.answer(
@@ -388,7 +392,7 @@ extension JobConversationTabTests {
     try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake).played.map(\.event)
   }
 
-  private func awaitJobPill() throws -> AttentionStore.Transient {
+  func awaitJobPill() throws -> AttentionStore.Transient {
     pumpMain(
       until: { wc.attentionStore.transient?.jobNotice != nil }, timeout: 20, "確認待ちを知らせない")
     return try XCTUnwrap(wc.attentionStore.transient)
