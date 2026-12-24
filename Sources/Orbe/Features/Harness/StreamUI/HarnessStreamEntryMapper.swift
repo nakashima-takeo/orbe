@@ -14,7 +14,7 @@ enum HarnessStreamEntryMapper {
     let markdownBlocks: (String) -> [HarnessMarkdownBlock]
     let diffResult: (String?, String) -> HarnessDiffResult
     var sessionKind: HarnessAgentKind?
-    /// 表示中セッションの役割（役割なしの子・親は `nil`）。
+    /// 表示中セッションの役割（役割なしは `nil`）。
     var sessionRole: String?
     /// 表示中セッションが利用枠の回復を待っている。
     var isWaitingRecovery = false

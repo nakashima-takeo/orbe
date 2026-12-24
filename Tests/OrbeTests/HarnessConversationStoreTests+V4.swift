@@ -45,14 +45,14 @@ extension HarnessConversationStoreTests {
         "移行後も孫セッションを保存できる")
     }
     let raw = try rawDatabase()
-    XCTAssertEqual(try raw.select("PRAGMA user_version;", []) { $0.int64(at: 0) }, [5])
+    XCTAssertEqual(try raw.select("PRAGMA user_version;", []) { $0.int64(at: 0) }, [6])
     XCTAssertEqual(
       Set(try raw.select("PRAGMA foreign_key_list(sessions);", []) { $0.text(at: 2) ?? "" }),
       ["conversations", "sessions"])
   }
 
-  /// 役割なしの子と、自動引き継ぎを無効にした子を保存・復元できる。役割と出所の片方だけの子、自動引き継ぎを
-  /// 無効にした親は DB が拒否する。
+  /// 役割なしの子と、自動引き継ぎを抑止した子を保存・復元できる。役割と所属層の片方だけのセッションは、親・子とも
+  /// DB が拒否する。
   func testV4StoresRolelessChildAndAutoFallbackDisabled() throws {
     let store = openStore()
     defer { store.close() }
@@ -67,16 +67,13 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(loaded.sessions.map(\.autoFallbackDisabled), [false, true])
 
     let raw = try rawDatabase()
-    XCTAssertThrowsError(
-      try raw.run(
-        "UPDATE sessions SET role = 'worker' WHERE conversation_id = ? AND id = 's2';",
-        [.text(id)]),
-      "役割だけで出所の無い子は保存できない")
-    XCTAssertThrowsError(
-      try raw.run(
-        "UPDATE sessions SET auto_fallback_disabled = 1 WHERE conversation_id = ? AND id = 's1';",
-        [.text(id)]),
-      "親は自動引き継ぎを無効にできない")
+    for sessionId in ["s1", "s2"] {
+      XCTAssertThrowsError(
+        try raw.run(
+          "UPDATE sessions SET role = 'worker' WHERE conversation_id = ? AND id = ?;",
+          [.text(id), .text(sessionId)]),
+        "役割だけで所属層の無いセッションは保存できない: \(sessionId)")
+    }
   }
 
   /// 全候補枯渇の詳細は、モデルを報告しない CLI の候補（CLI 標準のモデル）を含めて書き出し、そのまま読み戻せる。
@@ -99,6 +96,7 @@ extension HarnessConversationStoreTests {
 
   /// v3 の構成（`stashes` なし、`sessions` は役割必須の子・`auto_fallback_disabled` 列なし）へ戻し、版を 3 にする。
   private func downgradeToV3() throws {
+    try replaceWithV5Database()
     let raw = try rawDatabase()
     try raw.exec(
       """

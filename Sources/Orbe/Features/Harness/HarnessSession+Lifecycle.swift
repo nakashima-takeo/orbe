@@ -185,12 +185,12 @@ extension HarnessSession {
       searchPATH: HarnessProcess.sanitizedEnvironment(from: command.environment)["PATH"])
   }
 
-  /// 接続に使う役割定義（親と役割なしの子は `nil`）。
+  /// 接続に使う役割定義（役割なしは `nil`）。
   func resolveRoleForConnect(
     host: HarnessSessionHost,
     resumed: Bool
   ) throws -> HarnessRoleDefinition? {
-    guard !isRoot, let identity = roleIdentity else { return nil }
+    guard let identity = roleIdentity else { return nil }
     if !resumed, let snapshot = initialRoleDefinition {
       return snapshot
     }

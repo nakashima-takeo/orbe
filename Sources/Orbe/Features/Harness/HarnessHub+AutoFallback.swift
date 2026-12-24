@@ -49,13 +49,13 @@ struct HarnessAutoFallbackCycle {
 /// 途中・次ターン前・休止中の子の再開前の自動引き継ぎ。候補は u2 の 2 パス解決（`HarnessFallbackEvaluator.resolve`）を
 /// 未試行の候補へ絞った優先順へそのまま適用して選び、1 待機サイクルで優先順を最大 1 周までに抑える。
 extension HarnessHub {
-  /// 親と役割なしの子は全体の優先順、役割ありの子は役割の実効優先順。明示指定の子・優先順が空なら `nil`。
+  /// 役割があれば役割の実効優先順、無ければ全体の優先順。自動引き継ぎを抑止したセッションか、優先順が空なら `nil`。
   func fallbackPlan(for session: HarnessSession) -> HarnessSessionFallbackPlan? {
     guard !session.autoFallbackDisabled, let launch = fallbackLaunchContextProvider?() else {
       return nil
     }
     let chain: [HarnessFallbackCandidate]
-    if !session.isRoot, let role = session.role {
+    if let role = session.role {
       chain =
         launch.config.resolveRoleFallbackPriority(for: role, workspaceId: launch.workspaceId)
         .effectiveChain
@@ -116,9 +116,9 @@ extension HarnessHub {
         HarnessFallbackExhaustedCandidate(
           kind: session.kind, model: session.currentModel, reason: reason)
       ])
-      failChildWithoutTurn(
-        session, reason: HarnessMessages.fallbackDisabledUnavailableReason,
-        fallbackExhausted: detail)
+      stopUndeliveredExhausted(
+        session, detail: detail,
+        childFailureReason: HarnessMessages.fallbackDisabledUnavailableReason)
       return .handled
     }
     guard let plan = fallbackPlan(for: session) else { return .proceed }

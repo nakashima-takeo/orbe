@@ -20,7 +20,7 @@ extension HarnessPromptComposerTests {
       config: .emptyAvailable)
 
     let spawning = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .rolelessChild(canSpawnAgent: true), workspaceId: nil,
+      kind: .claude, session: .child(role: nil, canSpawnAgent: true), workspaceId: nil,
       preloaded: catalog, config: .emptyAvailable)
     let spawningBase = spawning.sections[0].text
     XCTAssertTrue(spawningBase.contains("役割を指定せずに起動された子セッション"))
@@ -34,7 +34,7 @@ extension HarnessPromptComposerTests {
     XCTAssertFalse(spawningBase.contains("# あなたの役割"))
 
     let deepest = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .rolelessChild(canSpawnAgent: false), workspaceId: nil,
+      kind: .claude, session: .child(role: nil, canSpawnAgent: false), workspaceId: nil,
       preloaded: catalog, config: .emptyAvailable)
     let deepestBase = deepest.sections[0].text
     XCTAssertTrue(deepestBase.contains("## Skill"))
@@ -45,14 +45,14 @@ extension HarnessPromptComposerTests {
     let lead = HarnessRoleDefinition(
       identity: .init(name: "lead", source: .user), instructions: "lead")
     let roleChild = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .roleChild(lead, canSpawnAgent: true), workspaceId: nil,
+      kind: .claude, session: .child(role: lead, canSpawnAgent: true), workspaceId: nil,
       preloaded: catalog, config: .emptyAvailable)
     let roleChildBase = roleChild.sections[0].text
     XCTAssertTrue(roleChildBase.contains("`role` は「起動できる役割」から選び、省略すると役割なしの子セッションを起動します。"))
     XCTAssertTrue(roleChildBase.contains("## ListModels"))
     XCTAssertFalse(roleChildBase.contains("役割を指定せずに起動された子セッション"))
     let roleChildAtLimit = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .roleChild(lead, canSpawnAgent: false), workspaceId: nil,
+      kind: .claude, session: .child(role: lead, canSpawnAgent: false), workspaceId: nil,
       preloaded: catalog, config: .emptyAvailable)
     XCTAssertFalse(roleChildAtLimit.sections[0].text.contains("## Agent"))
     XCTAssertFalse(roleChildAtLimit.sections.contains { $0.kind == .roles })

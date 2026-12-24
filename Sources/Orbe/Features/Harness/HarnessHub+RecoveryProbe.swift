@@ -143,7 +143,7 @@ extension HarnessHub {
     }
   }
 
-  /// 親の現在の候補か全体の優先順のどれかが使えるようになっていれば、停止バナーを下ろす。
+  /// 親の現在の候補か、親の優先順のどれかが使えるようになっていれば、停止バナーを下ろす。
   private func reevaluateRootExhaustedStopBanner() {
     guard rootExhaustedStopBanner != nil, let launch = fallbackLaunchContextProvider?() else {
       return

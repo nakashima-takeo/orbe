@@ -17,6 +17,7 @@ final class HarnessHub: HarnessSessionHost {
     let recorderAttached: Bool
     let sessionSeq: Int
     let approvalPolicy: HarnessApprovalPolicy
+    let origin: HarnessConversationOrigin
   }
 
   struct RuntimeDependencies {
@@ -35,6 +36,7 @@ final class HarnessHub: HarnessSessionHost {
   let cwd: String
   let workspaceId: UUID
   let workspaceRootPath: String
+  let origin: HarnessConversationOrigin
   let adapterLauncher: HarnessAdapterLauncher
   let contextProvider: HarnessContextProvider
   let store: HarnessConversationStore?
@@ -115,6 +117,7 @@ final class HarnessHub: HarnessSessionHost {
     self.cwd = metadata.cwd
     self.workspaceId = metadata.workspaceId
     self.workspaceRootPath = metadata.workspaceRootPath
+    self.origin = metadata.origin
     self.title = metadata.title
     self.createdAt = HarnessConversationPersistence.storedInstant(metadata.createdAt)
     self.updatedAt = HarnessConversationPersistence.storedInstant(metadata.updatedAt)
@@ -321,6 +324,7 @@ final class HarnessHub: HarnessSessionHost {
       updatedAt: now,
       clearClosure: pendingClearClosure,
       approvalPolicy: approvalPolicy,
+      origin: origin,
       sessions: syncItems
     )
     if store.syncConversation(batch) {

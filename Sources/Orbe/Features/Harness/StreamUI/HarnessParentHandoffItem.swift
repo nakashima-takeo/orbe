@@ -37,7 +37,7 @@ struct HarnessHandoffReasonItem: Equatable, Sendable {
   let candidateRank: Int?
   /// 子セッションの境界か（親は `false`）。
   let isChild: Bool
-  /// 子セッションの役割（役割なしの子・親は `nil`）。
+  /// セッションの役割（役割なしは `nil`）。
   let role: String?
 
   /// 展開時の理由行（例: `claude の 5h 枠上限（回復 42m）により自動引き継ぎ`）。

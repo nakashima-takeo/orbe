@@ -107,7 +107,7 @@ final class HarnessSession {
   weak var parent: HarnessSession?
   let roleIdentity: HarnessRoleIdentity?
   let transcript: HarnessTranscript
-  /// 明示指定の CLI・モデルで起動した子（枠切れでも自動で引き継がず、失敗として親へ返す）。
+  /// 明示指定の CLI・モデルで起動した（枠切れでも自動で引き継がず、親は止まり、子は失敗を親へ返す）。
   let autoFallbackDisabled: Bool
   /// 優先順の全候補が使えず、回復を待っている（メモリ上のみ）。
   var recoveryWait: HarnessSessionRecoveryWait?

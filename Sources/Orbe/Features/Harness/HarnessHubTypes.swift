@@ -148,22 +148,29 @@ enum HarnessApprovalPolicySwitchBlocker: Equatable, Sendable {
 }
 
 struct HarnessHubOptions {
-  let conversationId: String?
+  private(set) var conversationId: String?
   let cwd: String
   let workspaceId: UUID
   let workspaceRootPath: String?
   let kind: HarnessAgentKind
   let model: String?
+  /// `model` を接続時に必ず適用するか、適用できなければ CLI の既定のモデルで始めるか。
+  let initialModelMode: HarnessACPInitialModelMode
+  let origin: HarnessConversationOrigin
+  /// 親の役割（解決済みの定義）。
+  let role: HarnessRoleDefinition?
+  /// 親は、枠切れでも自動で引き継がない。
+  let autoFallbackDisabled: Bool
   let approvalPolicy: HarnessApprovalPolicy
   let adapterLauncher: HarnessAdapterLauncher
-  let contextProvider: HarnessContextProvider?
-  let store: HarnessConversationStore?
+  private(set) var contextProvider: HarnessContextProvider?
+  private(set) var store: HarnessConversationStore?
   let relayBinaryPath: String?
   let processTiming: HarnessProcess.Timing
   let cancelGrace: TimeInterval
-  let onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  private(set) var onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
   let onFatal: ((String) -> Void)?
-  let onUsageSignal: ((HarnessUsageSignal) -> Void)?
+  private(set) var onUsageSignal: ((HarnessUsageSignal) -> Void)?
 
   init(
     conversationId: String? = nil,
@@ -172,6 +179,10 @@ struct HarnessHubOptions {
     workspaceRootPath: String? = nil,
     kind: HarnessAgentKind,
     model: String? = nil,
+    initialModelMode: HarnessACPInitialModelMode = .required,
+    origin: HarnessConversationOrigin = .manual,
+    role: HarnessRoleDefinition? = nil,
+    autoFallbackDisabled: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
     adapterLauncher: @escaping HarnessAdapterLauncher,
     contextProvider: HarnessContextProvider? = nil,
@@ -189,6 +200,10 @@ struct HarnessHubOptions {
     self.workspaceRootPath = workspaceRootPath
     self.kind = kind
     self.model = model
+    self.initialModelMode = initialModelMode
+    self.origin = origin
+    self.role = role
+    self.autoFallbackDisabled = autoFallbackDisabled
     self.approvalPolicy = approvalPolicy
     self.adapterLauncher = adapterLauncher
     self.contextProvider = contextProvider
@@ -208,24 +223,13 @@ struct HarnessHubOptions {
     onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?,
     onUsageSignal: ((HarnessUsageSignal) -> Void)?
   ) -> HarnessHubOptions {
-    HarnessHubOptions(
-      conversationId: conversationId,
-      cwd: cwd,
-      workspaceId: workspaceId,
-      workspaceRootPath: workspaceRootPath,
-      kind: kind,
-      model: model,
-      approvalPolicy: approvalPolicy,
-      adapterLauncher: adapterLauncher,
-      contextProvider: contextProvider,
-      store: store,
-      relayBinaryPath: relayBinaryPath,
-      processTiming: processTiming,
-      cancelGrace: cancelGrace,
-      onModelChoiceUpdated: onModelChoiceUpdated,
-      onFatal: onFatal,
-      onUsageSignal: onUsageSignal
-    )
+    var options = self
+    options.conversationId = conversationId
+    options.contextProvider = contextProvider
+    options.store = store
+    options.onModelChoiceUpdated = onModelChoiceUpdated
+    options.onUsageSignal = onUsageSignal
+    return options
   }
 }
 

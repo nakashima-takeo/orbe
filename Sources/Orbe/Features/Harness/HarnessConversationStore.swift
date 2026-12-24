@@ -164,7 +164,7 @@ final class HarnessConversationStore {
     workspaceId: UUID? = nil,
     workspaceRootPath: String? = nil,
     cwd: String? = nil,
-    closedOnly: Bool = false
+    restorableOnly: Bool = false
   ) throws -> [HarnessConversationSummary] {
     let database = try requireDatabase()
     do {
@@ -172,7 +172,7 @@ final class HarnessConversationStore {
         workspaceId: workspaceId,
         workspaceRootPath: workspaceRootPath,
         cwd: cwd,
-        closedOnly: closedOnly
+        restorableOnly: restorableOnly
       )
     } catch {
       faultIfBroken(error)
@@ -308,7 +308,7 @@ extension HarnessConversationStore {
         id: canonicalId, cwd: batch.cwd, workspaceId: batch.workspaceId,
         workspaceRootPath: batch.workspaceRootPath, title: batch.title,
         createdAt: batch.createdAt, updatedAt: batch.updatedAt,
-        approvalPolicy: batch.approvalPolicy
+        approvalPolicy: batch.approvalPolicy, origin: batch.origin
       ))
     if batch.clearClosure { try database.markOpened(id: canonicalId) }
     for session in orderedSessions {
@@ -362,7 +362,6 @@ extension HarnessConversationStore {
         session.seq >= 1, !session.agentSessionId.isEmpty,
         (session.id == "s1") == (session.parentId == nil),
         session.parentId != session.id, session.startSeq >= 0,
-        session.parentId != nil || !session.autoFallbackDisabled,
         (session.role == nil) == (session.roleSource == nil), session.role?.isEmpty != true
       else {
         throw HarnessStoreError.invalidSyncBatch("セッション定義が不正です: \(session.id)")

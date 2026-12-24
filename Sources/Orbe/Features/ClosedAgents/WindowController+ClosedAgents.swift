@@ -28,7 +28,7 @@ extension WindowController {
   func currentClosedAgentItems() -> [ClosedAgentItem] {
     let closedConversations: [HarnessConversationSummary] = MainActor.assumeIsolated {
       do {
-        return try harnessConversationStore.listConversations(closedOnly: true)
+        return try harnessConversationStore.listConversations(restorableOnly: true)
       } catch {
         NSLog("%@", "[harness] failed to list closed conversations: \(error)")
         return []

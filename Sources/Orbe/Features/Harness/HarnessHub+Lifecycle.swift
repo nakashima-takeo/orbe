@@ -43,7 +43,8 @@ extension HarnessHub {
       isMaterialized: false,
       recorderAttached: options.store != nil,
       sessionSeq: 1,
-      approvalPolicy: options.approvalPolicy
+      approvalPolicy: options.approvalPolicy,
+      origin: options.origin
     )
     let runtime = RuntimeDependencies(
       adapterLauncher: options.adapterLauncher,
@@ -57,22 +58,20 @@ extension HarnessHub {
       onUsageSignal: options.onUsageSignal
     )
     let hub = HarnessHub(metadata: metadata, runtime: runtime)
-    let initialModel = options.model
-    let initialModelMode: HarnessACPInitialModelMode =
-      options.model != nil ? .required : .fallbackToCurrent
     let root = HarnessSession(
       config: .init(
         id: "s1",
         seq: 1,
         kind: options.kind,
         parent: nil,
-        roleIdentity: nil,
-        requestedInitialModel: initialModel,
-        requestedInitialModelMode: initialModelMode,
+        roleIdentity: options.role?.identity,
+        requestedInitialModel: options.model,
+        requestedInitialModelMode: options.initialModelMode,
         restoredModel: nil,
         restoredAgentSessionId: nil,
         restoredEntries: [],
-        initialRoleDefinition: nil
+        initialRoleDefinition: options.role,
+        autoFallbackDisabled: options.autoFallbackDisabled
       ),
       host: hub
     )
@@ -81,7 +80,7 @@ extension HarnessHub {
     return hub
   }
 
-  /// 構造のみを検証し、過去子の役割存在・有効性は検証しない。
+  /// 構造のみを検証し、役割の存在・有効性は検証しない（親の役割は接続時に解決する）。
   static func makeResumed(
     saved: HarnessSavedConversation,
     options: HarnessHubResumeOptions
@@ -99,7 +98,8 @@ extension HarnessHub {
       isMaterialized: true,
       recorderAttached: false,
       sessionSeq: maxSessionSeq,
-      approvalPolicy: saved.approvalPolicy
+      approvalPolicy: saved.approvalPolicy,
+      origin: saved.origin
     )
     let runtime = RuntimeDependencies(
       adapterLauncher: options.adapterLauncher,
@@ -181,11 +181,11 @@ extension HarnessHub {
     guard let first = saved.sessions.first else {
       throw HarnessHubError.invalidSavedConversation("セッションが空です。")
     }
-    guard first.id == "s1", first.parentId == nil, first.role == nil, first.roleSource == nil,
-      !first.autoFallbackDisabled, !first.agentSessionId.isEmpty, first.seq >= 1
+    guard first.id == "s1", first.parentId == nil, !first.agentSessionId.isEmpty, first.seq >= 1
     else {
       throw HarnessHubError.invalidSavedConversation("先頭セッションが不正です。")
     }
+    try saved.sessions.forEach(validateSavedRole)
 
     var seenIds: Set<String> = [first.id]
     var previousSeq = first.seq
@@ -206,17 +206,20 @@ extension HarnessHub {
           "セッション ID が重複または空です: \(session.id)"
         )
       }
-      guard (session.role == nil) == (session.roleSource == nil), session.role?.isEmpty != true
-      else {
-        throw HarnessHubError.invalidSavedConversation(
-          "子セッションの役割情報が不整合です: \(session.id)"
-        )
-      }
       guard !session.agentSessionId.isEmpty else {
         throw HarnessHubError.invalidSavedConversation(
           "agentSessionId が空です: \(session.id)"
         )
       }
+    }
+  }
+
+  private static func validateSavedRole(_ session: HarnessSavedSession) throws {
+    guard (session.role == nil) == (session.roleSource == nil), session.role?.isEmpty != true
+    else {
+      throw HarnessHubError.invalidSavedConversation(
+        "セッションの役割情報が不整合です: \(session.id)"
+      )
     }
   }
 

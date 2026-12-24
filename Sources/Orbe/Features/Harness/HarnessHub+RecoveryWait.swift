@@ -19,7 +19,11 @@ extension HarnessHub {
 
   /// 未配信のまま止める。親は全候補枯渇ログを残して利用者入力をコンポーザーへ戻し（他の配信は開始しない配信として
   /// 残す）、停止バナーを立てる。子はサブツリーを止めて失敗を親へ返す。
-  func stopUndeliveredExhausted(_ session: HarnessSession, detail: HarnessFallbackExhaustedDetail) {
+  func stopUndeliveredExhausted(
+    _ session: HarnessSession,
+    detail: HarnessFallbackExhaustedDetail,
+    childFailureReason: String = HarnessMessages.fallbackExhaustedStopReason
+  ) {
     guard !session.isRoot else {
       var recovered: [HarnessDelivery] = []
       withDatabaseBatch {
@@ -32,8 +36,7 @@ extension HarnessHub {
       notify(.sessionsChanged)
       return
     }
-    failChildWithoutTurn(
-      session, reason: HarnessMessages.fallbackExhaustedStopReason, fallbackExhausted: detail)
+    failChildWithoutTurn(session, reason: childFailureReason, fallbackExhausted: detail)
   }
 
   /// 回復待ちへ移る（全候補枯渇ログ・最短の解除時刻＋5 秒の再確認の予約。通知は出さない）。
