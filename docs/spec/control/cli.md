@@ -106,14 +106,14 @@ updated: 2026-12-24
 
 `set`・`dry-run`・`import` は、`--workspace` を省けず、`current` も受けない。登録する先を取り違えると、別の workspace でジョブが動き出すため。`current` はアクティブ WS を指すので、背景のタブや、予定で動くジョブから呼ぶと、呼び出し元と違う workspace になる。渡すと usage エラー（exit 2）にし、呼び出し元の workspace の ID を文面で示す。
 
-ファイルを JSON として読めなければ、送らずに usage エラー（exit 2）にする。定義の誤り・版の競合・使われているものの削除は、制御 API の拒否（exit 1）になる。注意は stderr に `warning: 場所: 理由` で出し、終了コードを変えない。無効のジョブの定義を `set` か `dry-run` に渡したときは、[無効のまま](../platform/jobs.md#登録と版)になることを stderr で知らせる。
+ファイルを JSON として読めなければ、送らずに usage エラー（exit 2）にする。定義の誤り・版の競合・使われているものの削除は、制御 API の拒否（exit 1）になる。注意は stderr に `warning: 場所: 理由` で出し、終了コードを変えない。無効のジョブの定義を `set` か `dry-run` に渡したときは、[無効のまま](../platform/jobs.md#登録と版)になることを stderr で知らせる。[止めたままのきっかけ](../platform/jobs.md#起動を繰り返したときの停止)があるときも、同じように知らせる。
 
 ### job（起動と実行の操作）
 
 操作の意味は [jobs](../platform/jobs.md#運用操作) にある。`<time>` は、UTC オフセットの付いた ISO 8601（`2026-12-23T09:00:00+09:00`）。予定の回を指す `--at` には、元の予定日時（`job plans` の 4 列目）を渡す。人間向けの一覧では、無い値は `-`。
 
 - `orb job run <job> [--param <name>=<value>]... [--workspace <id|current>] [--json]` … ジョブを起動し、実行の ID を出力する。`--param` の値は、[ジョブが宣言した型](../platform/jobs.md#ジョブの項目)に直して渡る。
-- `orb job emit <event> [--payload <json> | --file <path> | --stdin] [--workspace <id|current>] [--json]` … [イベント](../platform/jobs.md#できごとによる起動)を workspace へ送る。JSON の付帯情報は、引数・ファイル・標準入力のどれか 1 つで渡す。1 行 1 きっかけ（`jobId triggerId 結果 runId 理由` のタブ区切り）で、結果の語は [`job_emit`](api.md#ジョブの起動と実行の動詞) と同じ。イベントを待つきっかけが無ければ stderr で知らせ、exit 0。
+- `orb job emit <event> [--payload <json> | --file <path> | --stdin] [--workspace <id|current>] [--json]` … [イベント](../platform/jobs.md#できごとによる起動)を workspace へ送る。JSON の付帯情報は、引数・ファイル・標準入力のどれか 1 つで渡す。定義で使えない名前は、送らずに usage エラー（exit 2）にし、使える文字を示す。1 行 1 きっかけ（`jobId triggerId 結果 runId 理由` のタブ区切り）で、結果の語は [`job_emit`](api.md#ジョブの起動と実行の動詞) と同じ。イベントを待つきっかけが無ければ stderr で知らせ、exit 0。
 - `orb job plans [<job>] [--workspace <id|current>] [--days <n>] [--json]` … 先の予定。1 行 1 回（`workspaceId jobId triggerId 元の予定日時 起動日時 状態` のタブ区切り）。`<job>` と `--workspace` を省くと、すべての workspace。件数の上限を超えて省いた回があるときは、stderr で知らせる。
 - `orb job hold|release|skip <job> --trigger <id> --at <time> [--workspace <id|current>] [--json]` … 予定の回を、保留・解除・スキップする。スキップの取り消しも `release` で行う。
 - `orb job hold|release|skip <run> --step <id> [--json]` … 実行のステップを、保留・解除・スキップする。予定の回の指定と一緒には使えない。
