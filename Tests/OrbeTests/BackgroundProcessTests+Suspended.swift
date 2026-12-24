@@ -18,21 +18,28 @@ extension BackgroundProcessTests {
     let ran = scratch("ran")
     let process = timed(spec(": > '\(ran)'; exec sleep 30"))
     let pending = Pending()
-    var group: ProcessGroupRecord?
+    var group: pid_t?
     process.startSuspended(
-      onLaunch: { record in DispatchQueue.main.async { group = record } },
+      record: { number in
+        ProcessGroupRecord(file: URL(fileURLWithPath: self.scratch("group-\(number)")))
+      },
+      onLaunch: { number in DispatchQueue.main.async { group = number } },
       { outcome in DispatchQueue.main.async { pending.outcome = outcome } })
     pumpMain(until: { group != nil }, "起動したことが届く")
     defer { process.stopSignalSync() }
 
-    XCTAssertEqual(status(of: try XCTUnwrap(group).number), SSTOP)
+    let number = try XCTUnwrap(group)
+    XCTAssertEqual(status(of: number), SSTOP)
+    awaitFile(scratch("group-\(number)"), "動き出す前に記録する")
     clock.advance(by: Self.elapsedLimit * 2)
     XCTAssertNil(pending.outcome)
     XCTAssertFalse(FileManager.default.fileExists(atPath: ran))
 
     process.resume()
 
-    let limit = try awaitLimit(expected: Self.elapsedLimit)
+    let deadline = clock.timerNow + Self.elapsedLimit
+    let limit = try XCTUnwrap(
+      clock.awaitReservation(where: { abs($0.deadline - deadline) < 0.001 }), "動き出してからの上限")
     awaitFile(ran, "子が動き出す")
     clock.advance(to: limit.deadline)
     XCTAssertEqual(try outcome(of: pending).ending, .limited(.elapsed))

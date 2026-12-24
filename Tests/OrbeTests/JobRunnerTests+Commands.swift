@@ -41,7 +41,7 @@ extension JobRunnerTests {
     XCTAssertEqual(run.result("env")?.json, try JSONValue(json: Data(#"{"n":1}"#.utf8)))
   }
 
-  /// 動かす前に記録する、プロセスの開始時刻は、setuid のプログラムでも読める。
+  /// root の権限で動くプログラムは、残ったときに自分のものだと証明できないが、動かすのは拒否しない。
   func testASetuidProgramRuns() throws {
     let attributes = try FileManager.default.attributesOfItem(atPath: "/bin/ps")
     let permissions = try XCTUnwrap(attributes[.posixPermissions] as? Int)

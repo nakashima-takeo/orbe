@@ -7,23 +7,29 @@ import XCTest
 /// 終わらないコマンドの打ち切りと再試行。手で進める時計の上で確かめる。
 extension JobRunnerTests {
   /// 今から `seconds` 後の予約が張られるのを待ち、そこまで時刻を進める。
-  private func pass(
+  func pass(
     _ seconds: TimeInterval, _ message: String, file: StaticString = #filePath, line: UInt = #line
   ) throws {
+    clock.advance(to: try reservation(after: seconds, message, file: file, line: line).deadline)
+  }
+
+  /// 今から `seconds` 後の予約が張られるのを待って返す。
+  private func reservation(
+    after seconds: TimeInterval, _ message: String, file: StaticString = #filePath,
+    line: UInt = #line
+  ) throws -> ManualClock.Reservation {
     let deadline = clock.timerNow + seconds
-    let reservation = try XCTUnwrap(
+    return try XCTUnwrap(
       clock.awaitReservation(where: {
         $0.owner == timers.id && abs($0.deadline - deadline) < 0.001
       }), message, file: file, line: line)
-    clock.advance(to: reservation.deadline)
   }
 
-  /// 上限を書かないコマンドも、24 時間で打ち切る。
   func testEveryLimitEndsACommandThatDoesNot() throws {
     openRunner(isTimed: true)
     let gate = try CommandGate()
     let limits: [(JobFields, TimeInterval)] = [
-      (["timeoutSeconds": 60], 60), (["idleTimeoutSeconds": 10], 10), ([:], 24 * 60 * 60),
+      (["timeoutSeconds": 60], 60), (["idleTimeoutSeconds": 10], 10),
     ]
     for (fields, seconds) in limits {
       try register("job", steps: [Self.shell("a", gate.wait, fields)])
@@ -35,6 +41,16 @@ extension JobRunnerTests {
       XCTAssertEqual(run.status, .failed)
       XCTAssertNotNil(run.steps["a"]?.reason)
     }
+  }
+
+  /// 24 時間を進めると、1 秒ごとのグループの記録の更新がすべて走り、長くかかる。打ち切りの予約だけを確かめる。
+  func testACommandWithoutALimitIsLimitedToOneDay() throws {
+    openRunner(isTimed: true)
+    let gate = try CommandGate()
+    try register("job", steps: [Self.shell("a", gate.wait)])
+    _ = try start("job")
+
+    _ = try reservation(after: 24 * 60 * 60, "24 時間後の打ち切り")
   }
 
   func testATimedOutCommandIsStoppedWithItsChildrenAndRetriedTheGivenTimes() throws {

@@ -30,6 +30,15 @@ extension JobRunnerTests {
         workspaceFolder: { [unowned self] in folders[$0] }))
   }
 
+  /// 動いているコマンドを残して、Orbe が強制終了したことにする。閉じた `runner` は、このプロセスの中で、残ったグループの記録を更新し続ける。
+  /// 次に開く側へは、この時点の保存データのコピーを渡す。
+  func crash() throws {
+    runner.close()
+    let copy = TestScratch.caseDir.appendingPathComponent("jobs-\(runners.count)")
+    try FileManager.default.copyItem(at: jobsFolder(), to: copy)
+    JobStore.folderOverride = copy
+  }
+
   /// 登録する。登録済みなら、書き換える。
   func register(
     _ id: String, _ fields: JobFields = [:], steps: [JobFields], in workspace: UUID = workspace

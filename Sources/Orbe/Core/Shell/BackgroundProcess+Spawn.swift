@@ -1,4 +1,4 @@
-import Darwin
+import Foundation
 
 extension BackgroundProcess {
   /// 子を起こす。返す `rc` は、成功なら 0、失敗なら errno。`stdin` が nil なら、標準入力は空にする。
@@ -59,6 +59,32 @@ extension BackgroundProcess {
     // 他の起こし口（CLOEXEC_DEFAULT を付けないもの）が同時に起こした子へ継がれると、EOF が来なくなる。
     for fd in fds { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
     return (fds[0], fds[1])
+  }
+
+  /// `data` を書き終えるか、読む側が閉じるまで書き、`fd` を閉じる。返す観測を取り消すと、書くのをやめて閉じる。
+  static func write(
+    _ data: Data, to fd: Int32, on queue: DispatchQueue
+  ) -> DispatchSourceProtocol {
+    _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+    _ = fcntl(fd, F_SETNOSIGPIPE, 1)
+    var remaining = data
+    let source = DispatchSource.makeWriteSource(fileDescriptor: fd, queue: queue)
+    source.setEventHandler { [unowned source] in
+      while !remaining.isEmpty {
+        let count = remaining.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+        if count > 0 {
+          remaining.removeFirst(count)
+          continue
+        }
+        if count < 0, errno == EINTR { continue }
+        if count < 0, errno == EAGAIN { return }
+        break
+      }
+      source.cancel()
+    }
+    source.setCancelHandler { Darwin.close(fd) }
+    source.resume()
+    return source
   }
 
   static func close(_ pipes: (read: Int32, write: Int32)...) {
