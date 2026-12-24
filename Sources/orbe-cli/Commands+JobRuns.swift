@@ -28,13 +28,15 @@ let jobRunUsageNotes = """
   <time> is a time with an offset, such as 2026-12-23T09:00:00+09:00; --at takes
   the original time of a planned run, which plans prints in its 4th column.
   hold, release and skip take either --trigger and --at (a planned run) or
-  --step (a step of a run). run-now starts a planned run ahead of its time.
+  --step (a step of a run). release also undoes a skip. run-now starts a planned
+  run ahead of its time.
   rerun starts again from the given steps, or from every step that failed or was
   cancelled. Failed steps with allowFailure are restarted only when given.
   cancel-waiting cancels the runs of the job that have not started yet, and
   leaves the started ones running.
-  runs prints newest first. --before takes the cursor that the previous page
-  printed on stderr. Runs called by another run are not listed.
+  runs prints newest first, up to --limit runs (default 50, max 500). --before
+  takes the cursor that the previous page printed on stderr. Runs called by
+  another run are not listed.
   wait blocks until the run ends or waits for input (default 3600000 ms). Exit 0:
   succeeded, 3: waiting for input, 4: failed, cancelled or skipped, 124: timed
   out.
