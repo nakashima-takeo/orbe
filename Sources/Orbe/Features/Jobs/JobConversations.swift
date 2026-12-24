@@ -1,5 +1,6 @@
 import Foundation
 import OrbeJobCore
+import OrbeSessionLog
 
 /// ジョブのステップが会話を使うときの、ハーネスへの唯一の入口。
 @MainActor
@@ -181,7 +182,7 @@ extension JobConversations {
           await runtime.hubRegistry.agentModelOptionsProbe?(kind, workspace)
           ?? .failed("the models cannot be read")
       case .allFallbackCandidatesUnavailable(let resolution):
-        return try Self.candidateToRecover(in: resolution, now: inspection.policy.now)
+        return try Self.candidateToRecover(in: resolution)
       case .explicitModelInvalid(let kind, let requested, let models):
         let known = models.isEmpty ? "" : "; its models are \(models.joined(separator: ", "))"
         throw Unavailable(reason: "\"\(requested)\" is not a model of \(kind.rawValue)\(known)")
@@ -191,7 +192,7 @@ extension JobConversations {
           reason: "could not read the models of \(kind.rawValue) to check \"\(requested)\"\(detail)"
         )
       case .explicitTargetUnavailable(let evaluation):
-        throw Unavailable(reason: Self.reason(evaluation, now: inspection.policy.now))
+        throw Unavailable(reason: Self.reason(evaluation))
       }
     }
   }
@@ -205,7 +206,7 @@ extension JobConversations {
       let error = HarnessAdapterResolver.representativeError(
         from: inspection.environment.adapterStatuses)
       throw Unavailable(
-        reason: "no agent CLI can be used: \(HarnessSession.describeError(error))")
+        reason: "no agent CLI can be used: \(error.localizedMessage(.en))")
     }
     let priority = role.map {
       inspection.config.resolveRoleFallbackPriority(
@@ -222,28 +223,39 @@ extension JobConversations {
 
   /// 上限に達しただけの候補なら、開いておけば、ハーネスが枠の回復を待って指示文を送る。
   private static func candidateToRecover(
-    in resolution: HarnessChainResolution, now: Date
+    in resolution: HarnessChainResolution
   ) throws(Unavailable) -> HarnessAgentLaunchTarget {
     let candidates = zip(resolution.chain, resolution.evaluations)
     let recovering = candidates.first { _, evaluation in
       if case .quotaReached = evaluation.unavailability { true } else { false }
     }
     guard let (candidate, _) = recovering else {
-      let reasons = resolution.evaluations.map { reason($0, now: now) }
-      throw Unavailable(
-        reason: (["no candidate of the fallback priority can be used"] + reasons)
-          .joined(separator: "\n"))
+      let reasons = resolution.evaluations.map(reason)
+      throw Unavailable(reason: ([noUsableCandidate] + reasons).joined(separator: "\n"))
     }
     return HarnessAgentLaunchTarget(
       kind: candidate.kind, model: candidate.model, initialModelMode: .required, assigned: true,
       autoFallbackDisabled: false)
   }
 
-  private static func reason(_ evaluation: HarnessCandidateEvaluation, now: Date) -> String {
+  static let noUsableCandidate = "no candidate of the fallback priority can be used"
+
+  private static func reason(_ evaluation: HarnessCandidateEvaluation) -> String {
     let target = [evaluation.kind.rawValue, evaluation.model].compactMap(\.self)
       .joined(separator: "/")
-    return "\(target) cannot be used: "
-      + HarnessMessages.fallbackUnavailableReason(evaluation, now: now)
+    let detail: String? =
+      switch evaluation.unavailability {
+      case .adapterUnavailable(let error): error.localizedMessage(.en)
+      case .reserved: "its quota is reserved"
+      case .quotaReached(_, let isHardLimit, let slot, let recoveryAt, _):
+        [
+          "the", slot.map(HarnessUsagePresentation.windowLabel),
+          isHardLimit ? "quota is used up" : "quota has reached the switch threshold",
+          recoveryAt.map { "until \(SessionEvent.iso8601($0))" },
+        ].compactMap(\.self).joined(separator: " ")
+      case nil: nil
+      }
+    return "\(target) cannot be used" + (detail.map { ": \($0)" } ?? "")
   }
 }
 

@@ -49,7 +49,8 @@ extension JobRunnerTests {
       let run = try ended(start("named\(index)"))
       XCTAssertEqual(run.status, .failed, "\(fields)")
       let reason = run.steps["a"]?.reason ?? ""
-      XCTAssertTrue(reason.contains("codex/fake-small cannot be used"), "\(fields): \(reason)")
+      XCTAssertEqual(
+        reason, "codex/fake-small cannot be used: the 5h quota is used up", "\(fields)")
     }
 
     let id = try start("any")

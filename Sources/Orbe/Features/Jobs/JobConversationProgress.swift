@@ -30,9 +30,10 @@ enum JobConversationProgress: Equatable {
     for entry in entries.reversed() {
       switch entry {
       case .outcome(.completed): return .succeeded
-      case .outcome(.failed(let reason, _, _)): return .failed(reason)
+      case .outcome(.failed(let reason, _, let exhausted)):
+        return .failed(exhausted == nil ? reason : JobConversations.noUsableCandidate)
       case .fallbackExhausted(let entry) where entry.mode == .stopped:
-        return .failed(HarnessMessages.fallbackExhaustedStopReason)
+        return .failed(JobConversations.noUsableCandidate)
       case .outcome(.cancelled), .cancelled, .fallbackExhausted: return .waitingInput
       default: continue
       }
