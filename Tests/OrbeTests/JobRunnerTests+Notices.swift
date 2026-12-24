@@ -142,6 +142,34 @@ extension JobRunnerTests {
     XCTAssertThrowsError(try steps("none"))
   }
 
+  /// 成功で完了した実行では、許した失敗の会話を先に開かない。失敗した実行と、ステップを指定したときは先に開く。
+  func testAnAllowedFailureDoesNotComeFirstInACompletedRun() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    let last = Self.agent("last", "!say x", ["dependsOn": ["allowed"], "on": "failed"])
+    let steps = [Self.agent("allowed", "!stop refusal", ["allowFailure": true]), last]
+    try register("child", steps: steps)
+    try register("completed", steps: steps)
+    try register(
+      "failed", steps: steps + [Self.shell("c", "false", ["dependsOn": ["last"]])])
+    try register(
+      "parent",
+      steps: [
+        Self.subjob("s", "failed", ["allowFailure": true]),
+        Self.subjob("t", "child", ["dependsOn": ["s"], "on": "failed"]),
+      ])
+    func opened(_ job: String, step: String? = nil) throws -> [String] {
+      let run = try ended(start(job))
+      XCTAssertEqual(run.status, job == "failed" ? .failed : .succeeded, job)
+      return try runner.conversationsToOpen(of: run.id, step: step).map(\.step.step)
+    }
+
+    XCTAssertEqual(try opened("completed"), ["last", "allowed"])
+    XCTAssertEqual(try opened("failed"), ["allowed", "last"])
+    XCTAssertEqual(try opened("parent"), ["last", "allowed", "last", "allowed"])
+    XCTAssertEqual(try opened("parent", step: "s"), ["allowed", "last"])
+  }
+
   private func allow(_ hub: HarnessHub) throws {
     let inquiry = try XCTUnwrap(hub.currentInquiry)
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))

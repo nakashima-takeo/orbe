@@ -76,7 +76,7 @@ struct StepConversation: Equatable {
   let step: StepAddress
   let id: UUID
   let workspace: UUID
-  /// ステップが失敗で終わっている。
+  /// ステップが失敗で終わっている。成功した実行の中の、許された失敗（`allowFailure`）は含まない。
   let hasFailed: Bool
 }
 
