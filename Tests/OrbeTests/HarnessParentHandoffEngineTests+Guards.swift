@@ -11,8 +11,23 @@ import XCTest
 extension HarnessParentHandoffEngineTests {
   /// 新 CLI の接続待ち中は `.connecting` として扱い、モデル・承認ポリシー・別の切替・ターン開始を止めて入力を待機させる。
   /// `interrupt()` は新 CLI の起動だけを止め、旧親はそのまま次のターンを受け付ける。
+  /// 起動コマンドの解決（導入の完了待ちを含む）が終わる前でも同じ。
   func testInFlightHandoffExcludesOtherSwitchesAndInterruptKeepsOldParent() throws {
-    let launcher = Support.fakeLauncher(argsByKind: [.codex: ["--no-connect"]])
+    try verifyInFlightHandoffIsExclusiveAndInterruptible(
+      launcher: Support.fakeLauncher(argsByKind: [.codex: ["--no-connect"]]))
+
+    let resolution = AsyncGate()
+    let base = Support.fakeLauncher()
+    try verifyInFlightHandoffIsExclusiveAndInterruptible(launcher: { kind in
+      if kind == .codex, await !resolution.wait() { throw CancellationError() }
+      return try await base(kind)
+    })
+    XCTAssertTrue(resolution.wasCancelled, "中断で解決の待機をやめる")
+  }
+
+  private func verifyInFlightHandoffIsExclusiveAndInterruptible(
+    launcher: @escaping HarnessAdapterLauncher
+  ) throws {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(kind: .claude, launcher: launcher))
     }
