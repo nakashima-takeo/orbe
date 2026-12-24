@@ -83,6 +83,8 @@ struct FramePalette: Equatable, Sendable {
   /// 行の型と行の上書き（表示の構成の `lineStyles`・`lineOverrides` の番号で引く）。
   var lineStyles: [LineInk]
   var lineOverrides: [OverrideInk]
+  /// 字の範囲の見え方（表示の構成の `characterStyles` の番号で引く）。
+  var characterStyles: [CharacterInk]
   /// 行の頭の印の線の色（構成が印を持たなければ nil）。
   var leadingMark: FrameColor?
   /// 面が行を揃えるために作る空きの地（構成が当てる行の型の地。無ければ nil）。
@@ -96,8 +98,11 @@ struct FramePalette: Equatable, Sendable {
   /// 変更行の番号列ホバー背景色（無ければ nil）。
   var numberSelectHover: FrameColor?
 
-  /// 役割 `role` の字の色（役割が無ければ本文の色）。
-  func ink(_ role: SyntaxRole?) -> InkColor { role.map { roles[$0.rawValue] } ?? text }
+  /// 役割 `role` の字の色（役割が無ければ本文の色）。`style` は字の範囲の中なら、その見え方の番号。
+  func ink(_ role: SyntaxRole?, characters style: Int? = nil) -> InkColor {
+    guard let role else { return text }
+    return (style.map { characterStyles[$0].roles } ?? roles)[role.rawValue]
+  }
 
   /// 行の型 `style` の色（型が無いか、構成の型の外を指していれば nil）。
   func lineStyle(_ style: Int?) -> LineInk? {
@@ -149,6 +154,15 @@ struct FramePalette: Equatable, Sendable {
         background: line.background.map(resolve), overlay: line.overlay.map(resolve),
         numberBackground: line.numberBackground.map(resolve),
         numberColor: line.numberColor.map(ink), mark: line.markColor.map(resolve))
+    }
+    let roles = roles
+    characterStyles = presentation.characterStyles.map { characters in
+      CharacterInk(
+        background: resolve(characters.background),
+        roles: SyntaxRole.allCases.map {
+          characters.roleColors[$0].map(ink) ?? roles[$0.rawValue]
+        },
+        strikethrough: characters.strikethrough.map(resolve))
     }
     leadingMark = presentation.leadingMark.map { resolve($0.lineColor) }
     foldBand = presentation.foldBand.map { band in
@@ -214,6 +228,13 @@ struct FramePalette: Equatable, Sendable {
           hoverBorder: $0.hoverBorder.map(resolve))
       })
   }
+}
+
+/// 字の範囲の見え方を外観で解いた色——範囲の地と、範囲の中の役割の字の色（`SyntaxRole` の番号で引く）と、取り消し線。
+struct CharacterInk: Equatable, Sendable {
+  var background: FrameColor
+  var roles: [InkColor]
+  var strikethrough: FrameColor?
 }
 
 /// 行の境の飾り帯を外観で解いた色。

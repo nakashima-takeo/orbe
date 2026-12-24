@@ -118,12 +118,8 @@ extension EditorDiffTests {
   /// ステージ済みの rename を、根のサービスの status が rename を知る前に開いても、status で決まる元パスの HEAD が届いてから
   /// 初めての位置を決め、実際の変更へ送る（元パスの HEAD 抜きの「全部追加」の仮の並びで決めない）。
   func testAStagedRenameOpenedBeforeTheStatusKnowsItRevealsTheRealChange() throws {
-    // status だけを止める——stat の変わった filter 付きのファイルを、status は clean を通して比べ直す（版の取り直しは
-    // 作業ツリーを読まない）。
     let fixture = try GitHangFixture()
-    let clean = try fixture.installScript("clean.sh", body: fixture.waitingBody + "\ncat")
-    try repo.write(".gitattributes", "slow.txt filter=slow\n")
-    try repo.write("slow.txt", "s\n")
+    try writeSlowFile()
     var lines = (0..<300).map { "line \($0)" }
     try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
@@ -134,11 +130,7 @@ extension EditorDiffTests {
 
     // rename の前の index を読んだ status の読みを、clean filter で止めておく。止まっている間、次の読みは始まらない（終わった
     // 後に 1 本へ畳まれる）ので、diff を開いた時点の status は、必ず rename を知らない。
-    XCTAssertTrue(repo.git(["config", "filter.slow.clean", clean]).isSuccess)
-    try FileManager.default.setAttributes(
-      [.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: repo.url("slow.txt").path)
-    files.requestStatusRefresh()
-    XCTAssertTrue(fixture.pumpUntilHung(), "前提: rename の前の index を読んだ status の読みが止まっている")
+    try holdStatus(of: files, by: fixture)
     XCTAssertTrue(repo.git(["mv", "a.txt", "b.txt"]).isSuccess)
     lines[250] = "changed 250"
     try repo.write("b.txt", lines.joined(separator: "\n") + "\n")
@@ -163,24 +155,44 @@ extension EditorDiffTests {
   /// 初めて見せる前の色の待ちは、追いつく前に出る画面の配置では始めず、初めて位置を決めた画面の配置で始める（開いている
   /// 文書の作業ツリー diff は、追いつく前から並びが出る）。
   func testTheFirstColorsWaitStartsOnlyAtTheFirstPlacedView() throws {
+    let fixture = try GitHangFixture()
+    try writeSlowFile()
     var lines = (0..<300).map { "line \($0)" }
     try repo.write("w.txt", lines.joined(separator: "\n") + "\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "w"]).isSuccess)
-    let (tab, _) = tab()
-    let document = try tab.group.editor.open(repo.url("w.txt"), as: .pinned)
-    pumpMain(until: { document.baseline != nil }, "前提: 文書が index の底を持つ")
     lines[250] = "changed"
     try repo.write("w.txt", lines.joined(separator: "\n") + "\n")
+    let (tab, _) = tab()
+    let document = try tab.group.editor.open(repo.url("w.txt"), as: .pinned)
     pumpMain(until: { document.hunks.count == 1 && document.hunksAreCurrent }, "前提: ハンクが届く")
 
+    try holdStatus(of: RootFiles.shared(for: repo.root), by: fixture)
     let diff = try tab.group.editor.openDiff(id("w.txt", .workingTree))
+    pumpMain(until: { diff.content == .ready }, "前提: 追いつく前から見せられる")
     tab.group.view.layoutSubtreeIfNeeded()
-    XCTAssertEqual(diff.content, .ready, "前提: 追いつく前から見せられる")
     XCTAssertNotEqual(diff.placement, .placed, "前提: まだ位置を決めていない")
     XCTAssertFalse(diff.hasBeenShown, "追いつく前の画面では待たない")
+    fixture.release()
     pumpMain(until: { diff.placement == .placed }, "位置を決める")
     tab.group.view.layoutSubtreeIfNeeded()
     XCTAssertTrue(diff.hasBeenShown, "位置を決めた画面で待つ")
+  }
+
+  /// `holdStatus` のための、filter 付きのファイル（コミットしておく）。
+  private func writeSlowFile() throws {
+    try repo.write(".gitattributes", "slow.txt filter=slow\n")
+    try repo.write("slow.txt", "s\n")
+  }
+
+  /// status の読み取りだけを、`fixture` を解放するまで止める——stat の変わった filter 付きのファイルを、status は clean を通して
+  /// 比べ直す（版の取り直しは作業ツリーを読まない）。
+  private func holdStatus(of files: RootFiles, by fixture: GitHangFixture) throws {
+    let clean = try fixture.installScript("clean.sh", body: fixture.waitingBody + "\ncat")
+    XCTAssertTrue(repo.git(["config", "filter.slow.clean", clean]).isSuccess)
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: repo.url("slow.txt").path)
+    files.requestStatusRefresh()
+    XCTAssertTrue(fixture.pumpUntilHung(), "前提: status の読み取りが止まっている")
   }
 }

@@ -3,45 +3,58 @@ import OrbeEditorCore
 
 /// `DiffRows` のステージ付き並び・3 層並びが共有する内部補助型群。
 extension DiffRows {
-  /// ハンク 1 つの行スタイル 3 種（追加・削除・詰め物）。
+  /// ハンク 1 つの行スタイル 4 種（追加・削除・1 行にまとめた書き換え・詰め物）。
   struct RowStyles {
     let added: Int
     let removed: Int
+    let modified: Int
     let pad: Int
 
     static func forTwoWay(_ bucket: DiffStageBucket) -> RowStyles {
       bucket == .staged
         ? RowStyles(
-          added: DiffStyle.stagedAdded, removed: DiffStyle.stagedRemoved, pad: DiffStyle.stagedPad)
-        : RowStyles(added: DiffStyle.added, removed: DiffStyle.removed, pad: DiffStyle.pad)
+          added: DiffStyle.stagedAdded, removed: DiffStyle.stagedRemoved,
+          modified: DiffStyle.stagedModified, pad: DiffStyle.stagedPad)
+        : RowStyles(
+          added: DiffStyle.added, removed: DiffStyle.removed, modified: DiffStyle.modified,
+          pad: DiffStyle.pad)
     }
 
     static let overlapUnstaged = RowStyles(
       added: DiffStyle.stepUnstagedAdded, removed: DiffStyle.stepUnstagedRemoved,
-      pad: DiffStyle.stepUnstagedPad)
+      modified: DiffStyle.stepUnstagedModified, pad: DiffStyle.stepUnstagedPad)
   }
 
   /// ハンク 1 つの表示行範囲と版行範囲の対応。
   struct StageHunkMap {
     let bucket: DiffStageBucket
     let valid: DiffStage.ValidLines
+    /// ハンクの中の行のまとまり（版行番号）。
+    let blocks: LineCorrespondence.Blocks
     let oldDisplay: Range<Int>
     let newDisplay: Range<Int>
     let oldModel: Range<Int>
     let newModel: Range<Int>
 
+    /// `display` を省けば、表示行は版行と同じ。
     init(
-      bucket: DiffStageBucket, valid: DiffStage.ValidLines,
-      oldDisplay: Range<Int>, newDisplay: Range<Int>,
-      model: (old: Range<Int>, new: Range<Int>)? = nil
+      bucket: DiffStageBucket, valid: DiffStage.ValidLines, blocks: LineCorrespondence.Blocks,
+      display: (old: Range<Int>, new: Range<Int>)? = nil
     ) {
       self.bucket = bucket
       self.valid = valid
-      self.oldDisplay = oldDisplay
-      self.newDisplay = newDisplay
-      self.oldModel = model?.old ?? oldDisplay
-      self.newModel = model?.new ?? newDisplay
+      self.blocks = blocks
+      oldModel = blocks.hunk.oldLines
+      newModel = blocks.hunk.newLines
+      oldDisplay = display?.old ?? oldModel
+      newDisplay = display?.new ?? newModel
     }
+
+    /// 古い側の版行 `line` の表示行。
+    func oldDisplay(of line: Int) -> Int { oldDisplay.lowerBound + line - oldModel.lowerBound }
+
+    /// 新しい側の版行 `line` の表示行。
+    func newDisplay(of line: Int) -> Int { newDisplay.lowerBound + line - newModel.lowerBound }
   }
 
   /// 1 行分のガター・番号選択属性の束。
@@ -55,6 +68,8 @@ extension DiffRows {
   struct StageHunkState {
     let validOld: Range<Int>
     let validNew: Range<Int>
+    /// 有効範囲の行の数（両側とも入る対は 1 行）。
+    let lineCount: Int
     let intersects: Bool
     var placedNormalButton = false
 
@@ -82,8 +97,10 @@ extension DiffRows {
     let limit: Int
     private(set) var items: [LineSpan] = []
 
-    init(limit: Int) {
+    /// `hunks` は、積むハンクの数の見込み（ハンクごとに、ハンクの行と、その後の文脈の行の区間を置く）。
+    init(limit: Int, hunks: Int) {
       self.limit = limit
+      items.reserveCapacity(hunks * 2 + 1)
     }
 
     mutating func emit(
@@ -100,7 +117,7 @@ extension DiffRows {
           items[items.count - 1] = span
           return
         }
-        if otherNumber == nil, last.otherNumber == nil, gutter.buttons == nil,
+        if last.otherNumber.map({ $0 + line - last.line }) == otherNumber, gutter.buttons == nil,
           last.style == style, last.override == override, last.gutterFill == gutter.fill,
           last.numberSelectGroup == gutter.selectGroup
         {
@@ -121,7 +138,7 @@ extension DiffRows {
       guard !lines.isEmpty else { return }
       if pendingBoundary != boundary { flush() }
       pendingBoundary = boundary
-      pendingLines.append(contentsOf: lines)
+      if pendingLines.isEmpty { pendingLines = lines } else { pendingLines += lines }
     }
 
     mutating func appendLine(at boundary: Int, _ line: InsertedLine) {
@@ -162,8 +179,8 @@ extension DiffRows {
     var insertions = InsertionWriter()
     var spans: SpanWriter
 
-    init(limit: Int) {
-      spans = SpanWriter(limit: limit)
+    init(limit: Int, hunks: Int) {
+      spans = SpanWriter(limit: limit, hunks: hunks)
     }
   }
 }

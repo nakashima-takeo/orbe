@@ -52,7 +52,7 @@ final class DiffRowsTests: OrbeTestCase {
   /// 行も）が追加か削除になる。並列の無い側は詰め物だけ。空の本文の新しいファイルは空の行 1 つの追加で、両側に版があれば
   /// 空の本文どうしは変化が無い。
   func testOneSidedDiffsAddOrRemoveEveryLineOfTheSideThatExists() {
-    let limit = EditorDiff.hunkLimit
+    let limit = LineDiff.diff
     let text = TextRope(lines(["one", "two"]))
     let added = DiffRows.inline(
       DiffRows.hunks(old: nil, new: text, limit: limit), new: DiffRows.Side(text))
@@ -145,7 +145,7 @@ final class DiffRowsTests: OrbeTestCase {
       DiffRows.oldLines(from: LineRow(line: 1), runs: [5...10], count: 3, sample), [4...5],
       "見えている先頭が最初の区間より上の帯の上なら、区間の頭の古い側の行から")
     let removed = DiffRows.hunks(
-      old: TextRope(lines((0..<199).map(String.init))), new: nil, limit: EditorDiff.hunkLimit)
+      old: TextRope(lines((0..<199).map(String.init))), new: nil, limit: LineDiff.diff)
     XCTAssertEqual(
       DiffRows.oldLines(
         from: LineRow(line: 0, offset: -100), runs: [], count: 40, removed), [100...140],

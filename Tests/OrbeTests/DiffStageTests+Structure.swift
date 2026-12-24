@@ -17,8 +17,8 @@ extension DiffStageTests {
       let stagedValid = DiffStage.ValidLines(old: nil, new: indexRope)
       let unstagedValid = DiffStage.ValidLines(old: indexRope, new: workRope)
       let segments = DiffLayers.merge(
-        staged: DiffRows.hunks(old: nil, new: indexRope, limit: EditorDiff.hunkLimit),
-        unstaged: DiffRows.hunks(old: indexRope, new: workRope, limit: EditorDiff.hunkLimit),
+        staged: DiffRows.hunks(old: nil, new: indexRope, limit: LineDiff.diff),
+        unstaged: DiffRows.hunks(old: indexRope, new: workRope, limit: LineDiff.diff),
         stagedIndexValidLimit: stagedValid.newLimit)
       let mode = DiffStage.Mode.layered(stagedValid: stagedValid, unstagedValid: unstagedValid)
       let inlineBuilt = DiffRows.stagedLayeredInline(
@@ -113,7 +113,7 @@ extension DiffStageTests {
     twoNewLines[2] = "N2a"
     twoNewLines.insert("N2b", at: 3)
     let twoNew = TextRope(twoNewLines.joined(separator: "\n") + "\n")
-    let twoHunks = DiffRows.hunks(old: twoOld, new: twoNew, limit: EditorDiff.hunkLimit)
+    let twoHunks = DiffRows.hunks(old: twoOld, new: twoNew, limit: LineDiff.diff)
     let twoFolds = DiffFolds.folds(
       twoHunks, old: DiffRows.Side(twoOld), new: DiffRows.Side(twoNew),
       opened: IndexSet(), kept: (IndexSet(), IndexSet()))
@@ -141,8 +141,8 @@ extension DiffStageTests {
     let upIndex = TextRope("h0\nS1\nk2\nS3\nk4\nh5\n")
     let upWork = TextRope("h0\nW1\nW2\nW3\nW4\nh5\n")
     let upSegs = DiffLayers.merge(
-      staged: DiffRows.hunks(old: upHead, new: upIndex, limit: EditorDiff.hunkLimit),
-      unstaged: DiffRows.hunks(old: upIndex, new: upWork, limit: EditorDiff.hunkLimit))
+      staged: DiffRows.hunks(old: upHead, new: upIndex, limit: LineDiff.diff),
+      unstaged: DiffRows.hunks(old: upIndex, new: upWork, limit: LineDiff.diff))
     let upInline = DiffRows.stagedLayeredInline(
       upSegs, new: DiffRows.Side(upWork), stage: layeredStage)
     let upBands = upInline.rows.insertions.compactMap { ins -> Int? in
@@ -171,8 +171,8 @@ extension DiffStageTests {
     let loIndex = TextRope(loIndexLines.joined(separator: "\n") + "\n")
     let loWork = TextRope(loWorkLines.joined(separator: "\n") + "\n")
     let loSegs = DiffLayers.merge(
-      staged: DiffRows.hunks(old: loHead, new: loIndex, limit: EditorDiff.hunkLimit),
-      unstaged: DiffRows.hunks(old: loIndex, new: loWork, limit: EditorDiff.hunkLimit))
+      staged: DiffRows.hunks(old: loHead, new: loIndex, limit: LineDiff.diff),
+      unstaged: DiffRows.hunks(old: loIndex, new: loWork, limit: LineDiff.diff))
     let loFolds = DiffFolds.folds(
       loSegs.map { LineHunk(old: $0.head, new: $0.worktree) },
       old: DiffRows.Side(loHead), new: DiffRows.Side(loWork),
@@ -222,8 +222,8 @@ extension DiffStageTests {
       let stagedValid = DiffStage.ValidLines(old: headRope, new: indexRope)
       let unstagedValid = DiffStage.ValidLines(old: indexRope, new: workRope)
       let segments = DiffLayers.merge(
-        staged: DiffRows.hunks(old: headRope, new: indexRope, limit: EditorDiff.hunkLimit),
-        unstaged: DiffRows.hunks(old: indexRope, new: workRope, limit: EditorDiff.hunkLimit),
+        staged: DiffRows.hunks(old: headRope, new: indexRope, limit: LineDiff.diff),
+        unstaged: DiffRows.hunks(old: indexRope, new: workRope, limit: LineDiff.diff),
         stagedIndexValidLimit: headRope == nil ? stagedValid.newLimit : nil)
       let oldSide = DiffRows.Side(headRope)
       let newSide = DiffRows.Side(workRope)

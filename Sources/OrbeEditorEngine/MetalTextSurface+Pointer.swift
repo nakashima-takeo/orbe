@@ -11,7 +11,7 @@ enum PointerArea {
 struct PointerHit {
   var area: PointerArea
   var row: Int
-  /// いちばん近い書記素の境（最終行より下なら本文の終わり）と、その付き（折り返した行の段の終わりより右）。
+  /// いちばん近い書記素の境（最終行より下なら本文の終わり）と、その付き（→ `Cursor.upstream`）。
   var offset: Int
   var upstream = false
   /// 文書の行の上か（差し込みの上は、次の文書の行に当たるが文書の行の上ではない）。
@@ -80,11 +80,26 @@ extension MetalTextSurface {
       area: area, row: row, offset: text.lineStart(row) + found.column, upstream: found.upstream)
   }
 
-  /// 点を含む書記素。点が文書の行の字の上でなければ（行番号の列・行末より右・字の無い行・差し込み・最終行より下の空き
-  /// 地）nil。当たりと同じ組版の行から引くので、右から左の字の並びでも見た目の字に当たる。`position` はスクロールの位置
-  /// （省けば今の位置）。
+  /// 点を含む書記素。点が文書の行の字の上でなければ（行番号の列・行末より右・字の無い行・差し込み・差し込んだ字・最終行より
+  /// 下の空き地）nil。`position` はスクロールの位置（省けば今の位置）。
   func character(at point: CGPoint, position: SIMD2<Double>? = nil) -> NSRange? {
-    guard let text = currentContent?.text else { return nil }
+    guard let text = currentContent?.text,
+      let (piece, target) = target(at: point, position: position, in: text), target.inserted == nil
+    else { return nil }
+    return text.grapheme(containing: piece.lineStart + target.column)
+  }
+
+  /// 点が、文書の行の中へ差し込んだ字の上か。
+  func isOnInsertedCharacter(_ point: CGPoint) -> Bool {
+    guard let text = currentContent?.text else { return false }
+    return target(at: point, position: nil, in: text)?.target.inserted != nil
+  }
+
+  /// 点の下の、文書の行に描いた字（差し込んだ字を含む）と、その段。当たりと同じ組版の行から引くので、右から左の字の並びでも
+  /// 見た目の字に当たる。字の上でなければ nil。
+  private func target(
+    at point: CGPoint, position: SIMD2<Double>?, in text: TextRope
+  ) -> (piece: SegmentStops, target: ShownMap.Target)? {
     let geometry = ShapedLineGeometry(
       text: text, cache: lineStops, tabWidth: bodySite.tabWidth, rows: rows)
     let p = position ?? scrollPosition
@@ -99,7 +114,8 @@ extension MetalTextSurface {
     guard x >= 0, x < piece.stops.width, let glyph = piece.stops.glyph(atX: x) else {
       return nil
     }
-    return text.grapheme(containing: piece.lineStart + piece.base + piece.stops.offsets[glyph])
+    let shown = piece.stops.offsets[glyph].absolute(from: piece.range.start)
+    return (piece, piece.map.target(at: shown))
   }
 
   struct LinkHit: Equatable {

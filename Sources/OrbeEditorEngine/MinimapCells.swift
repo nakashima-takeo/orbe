@@ -228,23 +228,21 @@ struct MinimapHeads {
     var line = -1
     var lineStart = 0
     var lineEnd = 0
+    var map = ShownMap.identity
     for index in range {
       let found = wraps.line(atHeight: index)
       if found.line != line {
         line = found.line
         lineStart = text.lineStart(line)
         lineEnd = line + 1 < text.lineCount ? text.lineStart(line + 1) : text.length
+        map = rows.map(ofLine: line)
       }
       let wrap = rows.wrap(ofLine: line)
       let segment = found.offset
       // 字の無い段は、行の終わりの、空の段。
-      let start =
-        RowLayout.textSegment(segment, in: wrap).map { lineStart + (wrap?.start(of: $0) ?? 0) }
-        ?? lineEnd
-      var end = lineEnd
-      if let wrap, segment + 1 < wrap.segments {
-        end = lineStart + wrap.start(of: segment + 1)
-      }
+      let range = RowLayout.textSegment(segment, in: wrap).map { SegmentRange($0, of: wrap) }
+      let start = range.map { lineStart + map.column(at: $0.start) } ?? lineEnd
+      let end = range?.end.map { lineStart + map.column(at: $0) } ?? lineEnd
       starts.append(start)
       ends.append(end)
       units.append(

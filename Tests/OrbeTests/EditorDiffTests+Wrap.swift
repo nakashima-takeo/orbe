@@ -28,6 +28,7 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["commit", "-qm", "long"]).isSuccess)
     var changed = lines
     changed[2] = "rewritten " + lines[2] + " " + lines[2]
+    changed[5] = "short"
     try repo.write("long.txt", changed.joined(separator: "\n") + "\n")
     let (tab, window) = tab()
     let diff = try tab.group.editor.openDiff(id("long.txt", .workingTree))
@@ -75,7 +76,6 @@ extension EditorDiffTests {
     let document = try editor.open(repo.url("long.txt"), as: .pinned)
     editor.show(document)
     pane.layoutSubtreeIfNeeded()
-    pumpMain(until: { document.hunksBase != nil }, "前提: 行差分が揃い、diff が開いてすぐに面を借りる")
     let surface = try engine(document.surface)
     func read(line: Int) {
       surface.scroll(to: RowPosition(line: line, offset: 2))
@@ -86,8 +86,9 @@ extension EditorDiffTests {
 
     read(line: 20)
     let list = try openList(tab, ["long.txt"])
-    XCTAssertTrue(
-      list.diff(of: id("long.txt", .workingTree))?.newSurface === surface, "前提: diff が面を借りる")
+    pumpMain(
+      until: { list.diff(of: id("long.txt", .workingTree))?.newSurface === surface },
+      "前提: diff が面を借りる")
     editor.show(document)
     pane.layoutSubtreeIfNeeded()
     surface.flush()
@@ -102,12 +103,12 @@ extension EditorDiffTests {
     editor.show(document)
     pane.layoutSubtreeIfNeeded()
     read(line: 30)
-    let column = try XCTUnwrap(surface.rows.wrap(ofLine: 30)).starts[1]
+    let column = surface.rows.columns(ofSegment: 2, line: 30).head
     editor.selectScreen(.changes)
     pane.layoutSubtreeIfNeeded()
     waitRows(diff, "前提: diff へ戻る") { !$0.isEmpty }
     surface.flush()
-    let segment = surface.rows.segment(containing: Int(column), line: 30)
+    let segment = surface.rows.segment(ofColumn: column, line: 30)
     XCTAssertGreaterThan(segment, 0, "前提: 読んでいた字は、diff でも行の途中の段に在る")
     XCTAssertEqual(surface.viewport.top, RowPosition(line: 30, offset: segment), "diff へ戻る")
   }
@@ -140,7 +141,7 @@ extension EditorDiffTests {
     XCTAssertNil(first.presented)
     XCTAssertEqual(surface.presentation, look, "見せなくなった面の見え方を戻さない")
     XCTAssertNil(surface.rows.wrapping, "見えない面の行を折り返し直さない")
-    XCTAssertEqual(document.hunkLimit, LineDiff.gutter, "行差分の上限はガターの上限に戻る")
+    XCTAssertEqual(document.comparisonPurpose, .marks, "比べの目的は行の印に戻る")
     tab.group.editor.show(document)
     XCTAssertEqual(surface.presentation, tab.group.view.editor.documentLook.presentation)
     XCTAssertTrue(surface.rows.isEmpty)

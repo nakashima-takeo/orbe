@@ -16,7 +16,7 @@ extension SurfaceMinimapTests {
     let id = surface.id
     func layout(firstLineSegments: Int) -> RowLayout {
       var rows = RowLayout(lineHeight: 18)
-      let starts = (1..<firstLineSegments).map { Int32($0 * 10) }
+      let starts = (1..<firstLineSegments).map { ShownOffset($0 * 10) }
       let wrapped = WrappedLine(starts: starts, indent: 0, ends: starts)
       rows.setWrapping(
         RowLayout.Wrapping(
@@ -74,7 +74,7 @@ extension SurfaceMinimapTests {
     let rope = opened.document.text
     let match = NSRange(
       location: rope.lineStart(1) + (long as NSString).range(of: "w150").location, length: 4)
-    let segment = rows.segment(containing: match.location - rope.lineStart(1), line: 1)
+    let segment = rows.segment(ofColumn: match.location - rope.lineStart(1), line: 1)
     XCTAssertGreaterThan(segment, 0, "前提: 一致は続きの段")
     opened.surface.setHighlights([match], for: .findMatch)
     let map = try minimap(opened)

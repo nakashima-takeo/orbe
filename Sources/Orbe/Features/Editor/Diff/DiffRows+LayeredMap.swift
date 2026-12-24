@@ -1,11 +1,17 @@
 import Foundation
 import OrbeEditorCore
 
-/// 3 層並び（`segments` と並列/インラインの別 `side`）に対する座標変換と可視範囲計算の共通基盤。
+/// 3 層並び（行の対応と並列/インラインの別 `side`）に対する座標変換と可視範囲計算の共通基盤。位置は、並列なら小区間、インラインなら
+/// 小区間を対で割った列で数える（対の行は 1 行になる）。
 extension DiffRows {
   struct LayeredMap {
     let segments: [DiffLayers.Segment]
     let side: Bool
+
+    init(_ layers: LayeredCorrespondence, side: Bool) {
+      segments = side ? layers.segments : layers.remainders
+      self.side = side
+    }
 
     func firstSegment(
       endingAtOrAfter line: Int, upperBound: (DiffLayers.Segment) -> Int

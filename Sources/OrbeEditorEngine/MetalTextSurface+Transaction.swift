@@ -200,7 +200,11 @@ extension MetalTextSurface {
     let caretRange = NSRange(location: cursors.primary.position, length: 0)
     let reveal =
       revealsBody
-      ? HorizontalReveal(range: finished.revealing ?? caretRange, serial: revealSerial) : nil
+      ? HorizontalReveal(
+        range: finished.revealing ?? caretRange,
+        upstream: finished.revealing == nil
+          ? cursors.primary.upstream : finished.revealingUpstream,
+        serial: revealSerial) : nil
     let edited = change.edited
     return { material in
       for write in writes { write(&material) }
