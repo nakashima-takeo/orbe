@@ -172,7 +172,9 @@ final class BackgroundProcess {
     (stdoutPipe, stderrPipe) = (out.read, err.read)
     read(out.read, isStdout: true)
     read(err.read, isStdout: false)
-    if let input, let data = spec.stdin { write(data, to: input.write) }
+    if let input, let data = spec.stdin {
+      sources.append(Self.write(data, to: input.write, on: queue))
+    }
     return nil
   }
 
@@ -221,29 +223,6 @@ final class BackgroundProcess {
     if !stdoutEOF { stdoutEOF = receiveAvailable(stdoutPipe, isStdout: true) }
     if !stderrEOF { stderrEOF = receiveAvailable(stderrPipe, isStdout: false) }
     return stdoutEOF && stderrEOF
-  }
-
-  private func write(_ data: Data, to fd: Int32) {
-    _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
-    _ = fcntl(fd, F_SETNOSIGPIPE, 1)
-    var remaining = data
-    let source = DispatchSource.makeWriteSource(fileDescriptor: fd, queue: queue)
-    source.setEventHandler { [unowned source] in
-      while !remaining.isEmpty {
-        let count = remaining.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
-        if count > 0 {
-          remaining.removeFirst(count)
-          continue
-        }
-        if count < 0, errno == EINTR { continue }
-        if count < 0, errno == EAGAIN { return }
-        break
-      }
-      source.cancel()
-    }
-    source.setCancelHandler { Darwin.close(fd) }
-    sources.append(source)
-    source.resume()
   }
 
   // MARK: - 出力
