@@ -61,6 +61,34 @@ extension JobRunnerTests {
     XCTAssertEqual(try attempts(id).map(\.end?.succeeded), [false, false])
   }
 
+  /// 子が出力を閉じないコマンドは、待ってから子を止める。結果は成功のまま、出力が欠けているかもしれないことを理由に残す。
+  func testACommandWhoseChildKeepsTheOutputOpenSucceedsWithAReason() throws {
+    openRunner(isTimed: true)
+    try register(
+      "job",
+      steps: [
+        Self.shell(
+          "open",
+          "(trap '' TERM; touch '\(path("ready"))'; exec sleep 30) & \(record("$!", in: "child")); "
+            + "until [ -e '\(path("ready"))' ]; do sleep 0.05; done; echo out"),
+        Self.shell(
+          "closed", "sleep 30 > /dev/null 2>&1 & echo out", ["dependsOn": ["open"]]),
+      ])
+    let id = try start("job")
+    awaitFile("ready")
+
+    try pass(JobCommand.grace.drain, "出力が閉じるのを待つ時間")
+    try pass(JobCommand.grace.kill, "SIGKILL までの時間")
+
+    let run = try ended(id)
+    XCTAssertEqual(run.statuses, ["open": .succeeded, "closed": .succeeded])
+    XCTAssertEqual(run.result("open")?.output, "out")
+    let reason = try XCTUnwrap(run.steps["open"]?.reason)
+    XCTAssertEqual(try attempts(id, "open").map(\.end?.reason), [reason])
+    XCTAssertNil(run.steps["closed"]?.reason, "出力を閉じた子を止めても、出力は欠けない")
+    assertGone(try pid(in: "child"))
+  }
+
   /// 再試行を待つ間は、止めるプロセスが無い。中断は、待たずに効く。
   func testCancellingBetweenAttemptsEndsTheRunWithoutAnotherAttempt() throws {
     openRunner(isTimed: true)

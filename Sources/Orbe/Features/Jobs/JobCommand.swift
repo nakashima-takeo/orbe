@@ -15,6 +15,9 @@ struct JobCommand: Sendable {
 
   private static let outputName = "ORBE_JOB_OUTPUT"
   private static let artifactsName = "ORBE_JOB_ARTIFACTS"
+  /// 終わるのが遅れるより、出力が失われたり後始末が途中で止められたりする方が困るので、長く待つ。アプリの終了は、プロセスが止まるのを最長 10 秒待つ。
+  /// `kill` は、SIGKILL の後の猶予と合わせても、それに収まる長さにする。
+  static let grace = BackgroundProcess.Grace(drain: 10, kill: 5)
 
   private let program: Program
   /// 定義に書いた環境変数。
@@ -95,7 +98,8 @@ extension JobCommand {
     return BackgroundProcess.Spec(
       executable: executable, arguments: arguments, environment: environment, directory: folder,
       stdin: nil, elapsedLimit: timeLimitSeconds.map(TimeInterval.init),
-      idleLimit: idleTimeoutSeconds.map(TimeInterval.init), stdout: capture, stderr: capture)
+      idleLimit: idleTimeoutSeconds.map(TimeInterval.init), stdout: capture, stderr: capture,
+      grace: Self.grace)
   }
 
   private func resolve(path: String) throws(Unlaunchable) -> (String, [String]) {
@@ -117,8 +121,8 @@ extension JobCommand {
 extension JobCommand {
   /// 1 回の試行の結果。`outputFile` を読むので、裏のスレッドから呼ぶ。
   func end(_ outcome: BackgroundProcess.Outcome, outputFile: URL) -> StepAttemptEnd {
-    var end = StepAttemptEnd(succeeded: outcome.ending == .exited(0))
-    end.reason = reason(for: outcome.ending)
+    var end = StepAttemptEnd(
+      succeeded: outcome.ending == .exited(0), reason: reason(for: outcome.ending))
     if case .launchFailed = outcome.ending { return end }
     if case .exited(let code) = outcome.ending { end.exitCode = Int(code) }
     let output = StepOutput(outcome.stdout)
@@ -137,6 +141,12 @@ extension JobCommand {
           output: end.output, errorOutput: end.errorOutput)
       }
     }
+    if outcome.isOutputCutOff {
+      let note =
+        "the output stayed open after the command ended, so the child processes left in its "
+        + "process group were stopped; the output may be incomplete"
+      end.reason = end.reason.map { "\($0); \(note)" } ?? note
+    }
     return end
   }
 
@@ -147,7 +157,7 @@ extension JobCommand {
       // 128 + SIGPIPE。
       guard case .shell = program else { return "exited with 141" }
       return "exited with 141. A later command in the pipe may have stopped reading first; "
-        + "start the command with \"set +o pipefail;\" to allow that."
+        + "start the command with \"set +o pipefail;\" to allow that"
     case .exited(let code): return "exited with \(code)"
     case .signaled(let signal): return "ended by signal \(signal)"
     case .limited(.elapsed): return "timed out after \(timeLimitSeconds ?? 0) s"

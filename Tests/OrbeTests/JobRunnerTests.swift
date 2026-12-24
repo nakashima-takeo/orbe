@@ -29,7 +29,7 @@ final class JobRunnerTests: OrbeTestCase {
     for runner in runners { runner.close() }
     pumpMain(
       until: {
-        clock.advance(by: BackgroundProcess.Grace().kill)
+        clock.advance(by: JobCommand.grace.kill)
         return runners.allSatisfy { $0.commands.isEmpty }
       }, "コマンドが残っている")
     super.tearDown()
