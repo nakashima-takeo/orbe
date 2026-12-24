@@ -56,6 +56,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   }
   // ジョブの確認待ちの知らせのうち、いちばん長く待っているもの。
   var longestJobWait: (() -> JobNotice?)?
+  /// ジョブの使っているフォルダ。
+  var foldersUsedByJobs: (() -> [String])?
   // 保存系（WindowController+Persistence）が別ファイルから触るため internal。
   let saveDelay = MainActor.assumeIsolated { EditorDelay() }
   // 設定パレットのドメインA連続変更（font-size ←→ 長押し等）の reloadConfig 畳み込み（WindowController+Palette）。

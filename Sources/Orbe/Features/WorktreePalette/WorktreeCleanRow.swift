@@ -250,6 +250,7 @@ struct WorktreeCleanRunRow: View {
       case .operationInProgress: return l10n.string(.worktreeCleanFailedOperation)
       case .inUse(.tab): return l10n.string(.worktreeCleanFailedTabOpen)
       case .inUse(.unsavedDocument): return l10n.string(.worktreeCleanFailedUnsavedDocument)
+      case .inUse(.job): return l10n.string(.worktreeCleanFailedUsedByJob)
       case .worktree: return l10n.string(.worktreeCleanFailedWorktree)
       case .branch: return l10n.string(.worktreeCleanFailedBranch)
       }

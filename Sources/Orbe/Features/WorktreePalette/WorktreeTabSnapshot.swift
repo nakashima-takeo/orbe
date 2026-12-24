@@ -23,11 +23,14 @@ struct WorktreeUsage: Equatable {
   var tabs: [WorktreeTabSnapshot] = []
   /// 全 workspace のエディターの未保存の文書の実体パス。
   var unsavedDocuments: [String] = []
+  /// ジョブの使っているフォルダ。
+  var jobs: [String] = []
 
   /// 掃除の画面（clean）が読む占有。同順位では先のものが代表になる（`WorktreeTabAssignment.foremost`）ので、
-  /// タブを先に並べる。
+  /// タブ、未保存の文書、ジョブの順に並べる。
   var occupancies: [WorktreeOccupancy] {
     tabs.map(\.occupancy) + unsavedDocuments.map { .unsavedDocument(path: $0) }
+      + jobs.map { .job(path: $0) }
   }
 }
 
