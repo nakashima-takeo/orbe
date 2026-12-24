@@ -13,7 +13,7 @@ final class GitRepo {
   /// この repo の全操作を通す git 実行基盤（本番は `.shared`。テストは打ち切りの短い runner を渡す）。
   let runner: GitRunner
 
-  private init(root: String, gitDir: String, commonDir: String, runner: GitRunner) {
+  init(root: String, gitDir: String, commonDir: String, runner: GitRunner) {
     self.root = root
     self.gitDir = gitDir
     self.commonDir = commonDir
