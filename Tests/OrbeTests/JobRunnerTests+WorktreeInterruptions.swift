@@ -262,9 +262,9 @@ extension JobRunnerTests {
     windowUsage = WorktreeUsage(
       tabs: [WorktreeTabSnapshot(cwd: path, title: "", agentState: nil, isActive: false)])
     leave?()
-    let worktree = try settledWorktree(of: id)
-    XCTAssertEqual(worktree.state, .kept)
-    XCTAssertEqual(worktree.reason, "a tab is open in it: \(path)")
+    let settled = try settledWorktree(of: id)
+    XCTAssertEqual(settled.state, .kept)
+    XCTAssertEqual(settled.reason, "a tab is open in it: \(path)")
   }
 
   /// 続いている実行のフォルダと、片付けの済んでいない作業場は、使用中として渡る。
