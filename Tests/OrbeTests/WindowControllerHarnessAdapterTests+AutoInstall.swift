@@ -130,7 +130,8 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(stream.composer.draft, "!say stopped")
   }
 
-  /// モデルポップオーバーで導入中の CLI のモデル候補を取得すると、取得中のまま待ち、導入の完了後に取得する。
+  /// モデルポップオーバーで導入中の CLI のモデル候補の取得を始めると、取得中のまま待ち、導入の完了後に取得する。待つあいだに
+  /// エージェントの `ListModels` が同じ CLI の取得を拒否されても、取得中の表示を保つ。
   func testModelFetchFromPopoverWaitsForInstall() throws {
     let provider = StubHarnessModelProbeProvider()
     HarnessModelProbeProviderFactory.makeOverride = { provider }
@@ -153,6 +154,14 @@ extension WindowControllerHarnessAdapterTests {
     try XCTUnwrap(wc.model.harnessModelPalette).fetchModels(for: .codex, force: false)
     let store = wc.harnessRuntime.modelProbeStore
     pumpMain(until: { store.status(for: .codex) == .fetching }, "取得中のまま待つ")
+    let report = try Support.awaitMain {
+      try await wc.harnessRuntime.listModels(
+        HarnessListModelsInput(cli: .codex, refresh: false), workspaceId: wc.current.id,
+        currentHub: nil)
+    }
+    XCTAssertTrue(
+      report.contains(HarnessMessages.modelProbeAdapterMutating), "前提: ListModels は待たずに拒否される")
+    XCTAssertEqual(store.status(for: .codex), .fetching)
     XCTAssertTrue(provider.calls.get().isEmpty, "導入中のアダプタは起動しない")
 
     gate.release()
