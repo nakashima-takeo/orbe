@@ -80,7 +80,8 @@ extension WindowController {
   ///
   /// 問題と失敗は 1 回だけ出し直すので、ロック画面の裏で消えないように、Orbe が前面のときだけ出す。確認待ちは何度でも出し直すので、後にする。
   func remindOfJobs(isFrontmost: Bool) {
-    guard shownPill == nil, !(isFrontmost && remindOfMissedNotice()) else { return }
+    guard shownPill == nil, !(isFrontmost && !isFullScreen && remindOfMissedNotice())
+    else { return }
     let waits = (jobWaitNotices?() ?? []).lazy.compactMap { self.notification(for: $0) }
     waits.first.map(showTransient)
   }
@@ -90,7 +91,7 @@ extension WindowController {
   ///
   /// メニューバーのアイコンのクリックでは知らせない。押した瞬間にピルが出ると、一覧の代わりにジョブの会話が開くため。
   private func userOperated(with event: NSEvent) {
-    guard window.isKeyWindow, event.window === window else { return }
+    guard window.isKeyWindow, event.window === window, !isFullScreen else { return }
     if let shownPill {
       missedJobNotices.notices.removeAll { $0 == shownPill.jobNotice }
     } else {
@@ -120,6 +121,8 @@ extension WindowController {
     showTransient(reminder)
     return true
   }
+
+  private var isFullScreen: Bool { window.styleMask.contains(.fullScreen) }
 
   private var shownPill: AttentionStore.Transient? {
     attentionStore.transient.flatMap { $0.isShowing ? $0 : nil }

@@ -96,6 +96,22 @@ extension JobConversationTabTests {
     XCTAssertNil(shown)
   }
 
+  func testAFailureInFullScreenIsShownAfterLeavingIt() throws {
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    window.isFullScreen = true
+    let id = try fail("job")
+
+    operate()
+    wc.attentionStore.transient = nil
+    operate()
+    wc.remindOfJobs(isFrontmost: true)
+    XCTAssertNil(shown, "メニューバーが隠れている間に出し直した")
+
+    window.isFullScreen = false
+    operate()
+    XCTAssertEqual(shown?.event, .failed(run: id))
+  }
+
   /// 戻る前にやり直した実行の失敗は、もう知らせない。
   func testARerunFailureIsNotShownAgain() throws {
     let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
