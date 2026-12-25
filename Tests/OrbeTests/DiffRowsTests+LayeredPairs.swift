@@ -67,6 +67,60 @@ extension DiffRowsTests {
     }
   }
 
+  func testRandomLayeredPairsFaceEachOtherSideBySideInEachStep() {
+    var versions = PairedVersions(seed: 0x47)
+    var paired: [Int?: Int] = [:]
+    for round in 0..<100 {
+      let sample = LayeredVersions(&versions)
+      let (left, right) = sample.side
+      XCTAssertEqual(left.count, right.count, "回 \(round)")
+      for case (.band(let band), let other) in zip(left, right) {
+        XCTAssertEqual(other, .band(band), "回 \(round)")
+      }
+      let rows = zip(left, right).filter { $0.0.row != nil }.map { [$0.text, $1.text] }
+      let (head, index, work) = (sample.head, sample.index, sample.work)
+      let pairs: [[String?]] =
+        sample.lines.staged.pairs.map { [head[$0.old], index[$0.new]] }
+        + sample.lines.unstaged.pairs.map { [index[$0.old], work[$0.new]] }
+      let unchanged: [[String?]] = head.filter { index.contains($0) && work.contains($0) }.map {
+        [$0, $0]
+      }
+      for facing in pairs + unchanged {
+        XCTAssertTrue(rows.contains(facing), "回 \(round) \(facing)")
+      }
+      XCTAssertFalse(rows.contains([nil, nil]), "回 \(round)")
+      let overlapped = sample.lines.segments.flatMap { segment -> [String] in
+        if case .overlap = segment.kind { Array(index[segment.index]) } else { [] }
+      }
+      for items in [left, right] {
+        XCTAssertEqual(
+          items.filter { $0.row?.source != nil && !$0.isPad }.map(\.text), overlapped,
+          "重なりの index の行は、上段の右と下段の左に、1 度ずつ並ぶ: 回 \(round)")
+      }
+      for (item, row) in zip(left.filter { $0.row != nil }, rows) where pairs.contains(row) {
+        paired[item.row?.style, default: 0] += 1
+      }
+    }
+    for style in [
+      DiffStyle.stagedRemoved, DiffStyle.removed, DiffStyle.stepStagedRemoved,
+      DiffStyle.stepUnstagedRemoved,
+    ] {
+      XCTAssertGreaterThan(paired[style] ?? 0, 30, "前提: 対の行がある（型 \(style)）")
+    }
+  }
+
+  func testRandomLayeredPairsKeepPositionsSideBySide() {
+    var versions = PairedVersions(seed: 0x48)
+    for round in 0..<100 {
+      let sample = LayeredVersions(&versions)
+      let (left, right) = sample.side
+      assertPositionsFollowTheLeftLines(
+        left: left, right: right, "回 \(round)",
+        anchor: { DiffRows.layeredAnchor(at: $0, sample.lines, side: true) },
+        lineRow: { DiffRows.layeredLineRow(of: $0, sample.lines, side: true) })
+    }
+  }
+
   func testTheLinesInsertedIntoVisibleRowsAreColoredFirst() {
     let version = { (value: Int) in (0..<100).map { "let line\($0) = \(value)" } }
     let sample = LayeredVersions(head: version(1), index: version(2), work: version(3))
@@ -170,6 +224,21 @@ private struct LayeredVersions {
 
   let mode = DiffStage.Mode.layered(stagedValid: .unrestricted, unstagedValid: .unrestricted)
   var newSide: DiffRows.Side { DiffRows.Side(TextRope(work.joined(separator: "\n"))) }
+
+  var side: (left: [SideItem], right: [SideItem]) {
+    let built = DiffRows.stagedLayeredSide(
+      lines, old: DiffRows.Side(head), new: newSide, stage: .init(mode: mode, selection: nil))
+    return (
+      SideItem.all(built.left, document: head, middle: index),
+      SideItem.all(built.right, document: work, middle: index)
+    )
+  }
+
+  init(_ versions: inout PairedVersions) {
+    let head = versions.lines(12)
+    let index = versions.edited(head)
+    self.init(head: head, index: index, work: versions.edited(index))
+  }
 
   init(head: [String], index: [String], work: [String]) {
     self.head = head

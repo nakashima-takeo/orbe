@@ -118,6 +118,7 @@ enum DiffStage {
     let newLimit: Int?
 
     static let unrestricted = ValidLines(oldLimit: nil, newLimit: nil)
+    static let unavailable = ValidLines(oldLimit: 0, newLimit: 0)
 
     init(oldLimit: Int? = nil, newLimit: Int? = nil) {
       self.oldLimit = oldLimit
@@ -187,6 +188,9 @@ enum DiffStage {
   struct Context: Equatable {
     let mode: Mode
     let selection: DiffLineSelection?
+
+    static let unavailable = Context(
+      mode: .twoWay(bucket: .unstaged, valid: .unavailable), selection: nil)
   }
 
   struct Layout: Equatable {

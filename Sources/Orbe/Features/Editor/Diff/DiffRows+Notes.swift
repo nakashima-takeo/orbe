@@ -137,15 +137,23 @@ extension DiffRows {
       items[slot.boundary, default: []].append((slot.depth, content))
     }
 
-    func insertions(runs: [Int: [InsertedLine]]) -> [RowInsertion] {
+    func insertions(into rows: [RowInsertion]) -> [RowInsertion] {
       var result: [RowInsertion] = []
-      for boundary in Set(runs.keys).union(items.keys).sorted() {
-        let run = runs[boundary] ?? []
+      var rest = rows[...]
+      for (boundary, placed) in items.sorted(by: { $0.key < $1.key }) {
+        let above = rest.prefix { $0.line < boundary }
+        result += above
+        rest = rest.dropFirst(above.count)
+        var run: [InsertedLine] = []
+        if let next = rest.first, next.line == boundary, case .lines(let lines) = next.content {
+          run = lines
+          rest = rest.dropFirst()
+        }
         var cursor = 0
-        let placed = (items[boundary] ?? []).enumerated().sorted {
+        let ordered = placed.enumerated().sorted {
           ($0.element.depth, $0.offset) < ($1.element.depth, $1.offset)
         }
-        for (_, item) in placed {
+        for (_, item) in ordered {
           let depth = min(item.depth, run.count)
           if depth > cursor {
             result.append(RowInsertion(line: boundary, content: .lines(Array(run[cursor..<depth]))))
@@ -157,7 +165,7 @@ extension DiffRows {
           result.append(RowInsertion(line: boundary, content: .lines(Array(run[cursor...]))))
         }
       }
-      return result
+      return result + rest
     }
   }
 
@@ -182,7 +190,7 @@ extension DiffRows {
   static func inlineLines(of range: DiffLineRange, _ lines: LineCorrespondence) -> (
     old: Range<Int>, new: Range<Int>
   ) {
-    let hunks = lines.hunks(side: false)
+    let hunks = lines.remainders
     let ends = [order(of: range.first, hunks), order(of: range.end, hunks)].sorted()
     let (from, to) = (ends[0], ends[1])
     let new = from.line..<max(from.line, to.kind == 1 ? to.line + 1 : to.line)

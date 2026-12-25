@@ -28,7 +28,9 @@ extension DiffRows {
   static func layeredSide(
     _ layers: LayeredCorrespondence, old: Side, new: Side, folds: [DiffFolds.Fold] = []
   ) -> (left: SurfaceRows, right: SurfaceRows) {
-    let built = buildLayeredSide(layers, old: old, new: new, folds: folds, stage: nil)
+    var builder = LayeredSideBuilder(
+      layers, old: old, new: new, stage: .unavailable, stagedStyles: .forTwoWay(.unstaged))
+    let built = builder.build(folds: folds)
     return (built.left, built.right)
   }
 
@@ -40,10 +42,12 @@ extension DiffRows {
       let plain = layeredSide(layers, old: old, new: new, folds: folds)
       return StagedSide(left: plain.left, right: plain.right, actions: [])
     }
-    return buildLayeredSide(
-      layers, old: old, new: new, folds: folds,
+    var builder = LayeredSideBuilder(
+      layers, old: old, new: new,
       stage: LayeredStage(
-        stagedValid: stagedValid, unstagedValid: unstagedValid, selection: stage.selection))
+        stagedValid: stagedValid, unstagedValid: unstagedValid, selection: stage.selection),
+      stagedStyles: .forTwoWay(.staged))
+    return builder.build(folds: folds)
   }
 
   struct LayeredStage {
@@ -52,8 +56,7 @@ extension DiffRows {
     let selection: DiffLineSelection?
 
     static let unavailable = LayeredStage(
-      stagedValid: DiffStage.ValidLines(oldLimit: 0, newLimit: 0),
-      unstagedValid: DiffStage.ValidLines(oldLimit: 0, newLimit: 0), selection: nil)
+      stagedValid: .unavailable, unstagedValid: .unavailable, selection: nil)
   }
 
   private struct LayeredInlineBuilder {
