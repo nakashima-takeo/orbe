@@ -161,7 +161,11 @@ final class AgentMcpPathTests: OrbeTestCase {
 
     let others = runDetached([])
     XCTAssertFalse((tools(others, id: 1) ?? []).isEmpty, "CLI 名を渡さない定義ではツールが並ぶ")
-    XCTAssertEqual(try instructions(others)?.contains("job_guide"), true, "ジョブの作り方を案内する")
+    let guidance = try XCTUnwrap(instructions(others))
+    XCTAssertTrue(guidance.contains("job_guide"), "ジョブの作り方を案内する")
+    let codexReads = 250
+    XCTAssertLessThanOrEqual(guidance.unicodeScalars.count, codexReads, "codex には途中までしか見えない")
+    XCTAssertFalse(guidance.contains(where: \.isNewline), "codex には最初の行しか見えない")
   }
 
   /// ハーネスの会話の CLI が受け取った `orbecontrol` の定義どおりに、端末を持たない CLI の子として、CLI の環境を渡さずに

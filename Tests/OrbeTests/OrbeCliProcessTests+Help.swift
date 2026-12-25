@@ -41,6 +41,28 @@ extension OrbeCliProcessTests {
       "job --help の wait の既定が WaitTimeout.promptDefaultMs と食い違っている: \(job.stdout)")
   }
 
+  func testJobHelpLimitsMatchControl() {
+    let job = ControlProcess.orbWithoutServer(["job", "--help"])
+    XCTAssertEqual(job.status, 0, job.stderr)
+    let help = job.stdout.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    let dryRun = JobLimits.dryRunDays
+    func span(_ limit: IntLimit) -> String {
+      "(default \(limit.defaultValue), max \(limit.range.upperBound))"
+    }
+
+    for text in [
+      "next --days days (\(dryRun.range.lowerBound) to \(dryRun.range.upperBound), "
+        + "default \(dryRun.defaultValue))",
+      "next --days days \(span(JobLimits.planDays))",
+      "--limit runs \(span(JobLimits.runsPerPage))",
+      "--tail-bytes is per output \(span(JobLimits.logTailBytes))",
+      "any JSON up to \(JobLimits.emittedPayloadBytes) bytes",
+      "when they are \(JobLimits.shownValueBytes) bytes or smaller",
+    ] {
+      XCTAssertTrue(help.contains(text), "job --help に「\(text)」が無い: \(job.stdout)")
+    }
+  }
+
   /// `orb tab --help` の `KEYS:` は control の `ControlKey.namedKeys` と同じ集合。
   ///
   /// 弾くのは control（`ControlKey.parse` が -32602）だが、help は socket 不達でも出す必要が

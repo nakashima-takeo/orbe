@@ -29,9 +29,13 @@ final class JobGuideTests: OrbeTestCase {
     }
   }
 
-  private static let harnessPolicies = explanation(of: "harness", in: "ステップ")
-  private static let stepConditions = line("ステップ", "on は") + line("ステップ", "join は")
-  private static let weekdays = line("書式", "曜日は")
+  private static var harnessPolicies: String {
+    get throws { try explanation(of: "harness", in: "ステップ") }
+  }
+  private static var stepConditions: String {
+    get throws { try line("ステップ", "on は") + line("ステップ", "join は") }
+  }
+  private static var weekdays: String { get throws { try line("書式", "曜日は") } }
 
   func testTheGuideNamesEveryFieldAndChoiceOfAJob() throws {
     try check(
@@ -40,30 +44,32 @@ final class JobGuideTests: OrbeTestCase {
   }
 
   func testTheGuideNamesEveryFieldAndChoiceOfEachStep() throws {
-    let common = [Self.line("ステップ", "どれも"), Self.stepConditions]
+    let common = try [Self.line("ステップ", "どれも"), Self.stepConditions]
     for kind in try kinds("steps[0]", { ["steps": [$0]] }) {
-      let explained = common + [Self.explanation(of: kind, in: "ステップ")]
+      let explained = try common + [Self.explanation(of: kind, in: "ステップ")]
       try check(Place("steps[0]", explained) { ["steps": [$0.with("kind", kind)]] })
     }
   }
 
   func testTheGuideNamesEveryFieldAndChoiceOfEachTrigger() throws {
     let section = "きっかけ triggers"
-    let common = Self.line(section, "どれも")
+    let common = try Self.line(section, "どれも")
     for kind in try kinds("triggers[0]", { ["triggers": [$0]] }) {
       let more =
         kind == "schedule" ? ["rule は", "onClosedDay は", "misfire は"] : ["schedule 以外には"]
-      let place = Place(
+      let place = try Place(
         "triggers[0]",
-        [common, Self.explanation(of: kind, in: section)] + more.map { Self.line(section, $0) },
-        elsewhere: ["on": [Self.stepConditions], "weekdays": [Self.weekdays]]
+        [common, Self.explanation(of: kind, in: section)] + more.map { try Self.line(section, $0) },
+        elsewhere: [
+          "on": kind == "jobCompleted" ? [Self.stepConditions] : [], "weekdays": [Self.weekdays],
+        ]
       ) { ["triggers": [$0.with("kind", kind)]] }
       try check(place)
     }
   }
 
   func testTheGuideNamesEveryFieldAndChoiceOfACalendar() throws {
-    let place = Place(
+    let place = try Place(
       "", Self.lines("カレンダー"), elsewhere: ["closedWeekdays": [Self.weekdays]]
     ) { $0 }
     try check(place, read: Self.calendarIssues)
@@ -84,7 +90,7 @@ final class JobGuideTests: OrbeTestCase {
       ]
       return ["triggers": [trigger.merging(more) { $1 }]]
     }
-    let cases = [
+    let cases = try [
       OmittedChoices(
         told: omitted(Self.line("ジョブ", "params は")), omitting: ["params": ["x": JobFields()]],
         writing: [{ ["params": ["x": ["type": $0]]] }]),
@@ -128,13 +134,15 @@ final class JobGuideTests: OrbeTestCase {
     JobGuide.sections.first { $0.title == section }?.lines ?? []
   }
 
-  private static func line(_ section: String, _ start: String) -> String {
-    lines(section).first { $0.hasPrefix(start) } ?? ""
+  private static func line(_ section: String, _ start: String) throws -> String {
+    try XCTUnwrap(
+      lines(section).first { $0.hasPrefix(start) }, "\(section): 「\(start)」で始まる行が無い")
   }
 
-  private static func explanation(of kind: String, in section: String) -> String {
+  private static func explanation(of kind: String, in section: String) throws -> String {
     let parts = lines(section).flatMap { $0.components(separatedBy: "kind: ").dropFirst() }
-    return parts.first { $0.hasPrefix(kind + " ") }.map { String($0.dropFirst(kind.count)) } ?? ""
+    let part = parts.first { $0.hasPrefix(kind + " ") }
+    return String(try XCTUnwrap(part, "\(section): kind: \(kind) の説明が無い").dropFirst(kind.count))
   }
 
   private static func jobIssues(_ fields: JobFields) throws -> [JobDefinitionIssue] {
