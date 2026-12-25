@@ -5,7 +5,7 @@ import SwiftUI
 final class HomeScreenModel {
   enum Phase: Equatable {
     case presented
-    case leaving(card: CGRect)
+    case leaving(HomeExitOrigin)
   }
 
   fileprivate(set) var phase = Phase.presented
@@ -24,8 +24,8 @@ final class HomeScreenModel {
 
   var isPresented: Bool { phase == .presented }
 
-  var exitOrigin: CGRect? {
-    if case .leaving(let card) = phase { return card }
+  var exitOrigin: HomeExitOrigin? {
+    if case .leaving(let origin) = phase { return origin }
     return nil
   }
 
@@ -41,14 +41,20 @@ final class HomeScreenModel {
 }
 
 extension HarnessStreamModel {
-  func leaveHome(animated: Bool, onFinish: @escaping () -> Void = {}) {
+  func leaveHome(
+    sending input: HarnessHumanInput?, animated: Bool, onFinish: @escaping () -> Void = {}
+  ) {
     guard let home else { return }
     guard animated, let card = popoverAnchorHost.rects[.card] else {
       self.home = nil
       onFinish()
       return
     }
-    home.phase = .leaving(card: card)
+    home.phase = .leaving(
+      HomeExitOrigin(
+        card: card,
+        inputScroll: input?.origin == .composer
+          ? HomeInputScroll(focusCoordinator.composerTextView) : nil))
     home.onFinishLeaving = onFinish
     guard home.heldExitElapsed == nil else { return }
     Task { [weak self] in

@@ -68,7 +68,7 @@ struct HarnessTabScreenView: View {
       }
     }
     .background {
-      if let home = model.home, let card = home.exitOrigin {
+      if let home = model.home, let card = home.exitOrigin?.card {
         HomeLeavingBackdrop(home: home, card: card)
       }
     }

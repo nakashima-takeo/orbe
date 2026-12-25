@@ -4,6 +4,7 @@ struct HomeExitMotion: Equatable {
   static let settled = HomeExitMotion(elapsed: Theme.Motion.homeExit)
 
   let elapsed: Double
+  var inputScroll: HomeInputScroll?
 
   var cardRemaining: Double {
     1 - Self.curve.value(at: progress(over: Theme.Motion.homeCardSlide))
@@ -46,6 +47,8 @@ enum HomeExitPart {
   case composer
   case stream
 
+  static let userTextTop = Theme.Layout.harnessStreamPadTop + Theme.Layout.harnessUserCardPadY
+
   fileprivate func distance(
     from card: CGRect, to place: CGRect, textMetrics: HarnessTextMetrics
   ) -> CGSize {
@@ -67,7 +70,7 @@ enum HomeExitPart {
       )
       let turn = CGPoint(
         x: column.minX + HarnessUserTurnCardView.textInset(textMetrics),
-        y: column.minY + Layout.harnessStreamPadTop + Layout.harnessUserCardPadY)
+        y: column.minY + Self.userTextTop)
       return CGSize(width: input.x - turn.x, height: input.y - turn.y)
     }
   }
@@ -98,7 +101,7 @@ private struct HomeExitEffect: ViewModifier {
 
 private struct HomeExitFrame: ViewModifier, Animatable {
   var elapsed: Double
-  let origin: CGRect?
+  let origin: HomeExitOrigin?
   let part: HomeExitPart
   let textMetrics: HarnessTextMetrics
 
@@ -108,13 +111,14 @@ private struct HomeExitFrame: ViewModifier, Animatable {
   }
 
   func body(content: Content) -> some View {
-    let motion = origin == nil ? .settled : HomeExitMotion(elapsed: elapsed)
-    let (origin, part, textMetrics) = (origin, part, textMetrics)
+    let motion =
+      origin.map { HomeExitMotion(elapsed: elapsed, inputScroll: $0.inputScroll) } ?? .settled
+    let (card, part, textMetrics) = (origin?.card, part, textMetrics)
     let remaining = part == .composer ? motion.cardRemaining : motion.textRemaining
     content
       .environment(\.homeExitMotion, motion)
       .visualEffect { content, proxy in
-        let distance = origin.map {
+        let distance = card.map {
           part.distance(
             from: $0, to: proxy.frame(in: .harnessScreen), textMetrics: textMetrics)
         }

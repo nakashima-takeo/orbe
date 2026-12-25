@@ -38,6 +38,7 @@ struct HarnessUserTurnCardView: View {
         .fixedSize()
         .opacity(surfaceOpacity)
       userTurnText
+        .homeExitText(homeExitMotion, textMetrics: textMetrics)
         .harnessSearchPart(.text)
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)

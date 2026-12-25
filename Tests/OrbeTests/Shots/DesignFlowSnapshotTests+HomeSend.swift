@@ -6,15 +6,30 @@ import XCTest
 
 extension DesignFlowSnapshotTests {
   func testHomeSend() throws {
+    try runHomeSend("home_send", text: "毎朝 9 時に main の CI を見て、落ちていたら原因を調べて")
+  }
+
+  func testHomeSendLong() throws {
+    let checks = [
+      "毎朝 9 時に main の CI を見て、次を順に確かめて", "1. 落ちたジョブと、最初に落ちたコミット",
+      "2. 同じテストが直近 7 日に落ちた回数", "3. 実行時間が前の週より延びたジョブ", "4. 警告の増えたファイル",
+      "5. 依存の更新で変わった版", "6. 手元で再現するか", "7. 直し方の案と、影響する範囲",
+      "結果は表にまとめて、急ぐものを先頭に置いて",
+    ]
+    try runHomeSend("home_send_long", text: checks.joined(separator: "\n"))
+  }
+
+  private func runHomeSend(_ name: String, text: String) throws {
     for dark in [true, false] {
       let stream = Self.homeSendModel(now: DesignSceneFixtures.designOpenedAt)
       let home = try XCTUnwrap(stream.home)
       home.heldExitElapsed = 0
       try runInteractiveHarnessFlow(
         InteractiveFlowTarget(
-          name: "home_send", model: stream, focus: .composer,
+          name: name, model: stream, focus: .composer,
           size: NSSize(width: 1120, height: 664), dark: dark),
-        root: harnessFlowStage(stream), steps: homeSendSteps(stream: stream, home: home))
+        root: harnessFlowStage(stream), steps: homeSendSteps(stream: stream, home: home, text: text)
+      )
     }
   }
 
@@ -36,7 +51,7 @@ extension DesignFlowSnapshotTests {
           source.connectingStartedAt = DesignSceneFixtures.designOpenedAt
           model.previewSource = source
           model.reloadAll()
-          model.leaveHome(animated: true)
+          model.leaveHome(sending: input, animated: true)
           return true
         }))
     model = stream
@@ -44,9 +59,8 @@ extension DesignFlowSnapshotTests {
   }
 
   private func homeSendSteps(
-    stream: HarnessStreamModel, home: HomeScreenModel
+    stream: HarnessStreamModel, home: HomeScreenModel, text: String
   ) -> [InteractiveFlowStep] {
-    let text = "毎朝 9 時に main の CI を見て、落ちていたら原因を調べて"
     var steps = [
       InteractiveFlowStep(label: "home", action: {}),
       InteractiveFlowStep(
