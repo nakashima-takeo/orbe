@@ -4,8 +4,8 @@
   /// 変わった字の範囲を確かめる flow fixture。作業ツリーだけで書き換えたファイル・ステージした後にもう一度書き換えたファイル・
   /// 長い行の Markdown を持つリポジトリ。
   extension EditorDiffFixtures {
-    /// 対になる行の書き換え（数・語の追加・語の書き換え・コメント・字下げだけ・行の分割）と、対にならない書き換えと、対の行の上と間で
-    /// 行を足したり消したりした区間を持つ断片。
+    /// 対になる行の書き換え（数の書き換え・語の追加・語の書き換え・コメント・字下げだけ・行の分割・残る字の少ない語の削除・
+    /// 記号だけの行への引数の追加）と、対にならない書き換えと、対の行の上と間で行を足したり消したりした区間を持つ断片。
     static let characters = """
       final class HookBuffer {
         private var buffer = EventRing(capacity: 64)
@@ -23,6 +23,17 @@
           buffer.removeAll()
         }
         func sync() { renderer.notify(.hooksDidEmit) }
+        func reload(_ screen: HookScreen) {
+          switch screen {
+          case .list, .assignmentModelPicker: break
+          case .detail:
+            renderer.draw(
+              [
+                buffer.tail, queue.first,
+              ],
+              reason: .reload)
+          }
+        }
       }
 
       """
@@ -46,6 +57,17 @@
           renderer.notify(.hooksDidFlush)
         }
         func sync() { renderer.notify(.hooksDidFlush) }
+        func reload(_ screen: HookScreen) {
+          switch screen {
+          case .list: break
+          case .detail:
+            renderer.draw(
+              [
+                buffer.tail, queue.first,
+              ], limit: 64,
+              reason: .reload)
+          }
+        }
       }
 
       """

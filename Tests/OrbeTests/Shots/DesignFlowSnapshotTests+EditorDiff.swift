@@ -109,7 +109,8 @@ extension DesignFlowSnapshotTests {
   /// 作業ツリーの書き換え・「すべての変更」の重なりの上段と下段・折り返しをまたぐ長い行を、dark / light で撮る。
   func testEditorDiffCharacters() throws {
     let stage = try DiffStage(
-      queries: queriesRoot, scene: EditorDiffFixtures.charactersScene(queriesRoot:in:))
+      queries: queriesRoot, scene: EditorDiffFixtures.charactersScene(queriesRoot:in:),
+      height: 720)
     defer { stage.close() }
     let dark = { stage.window.appearance = NSAppearance(named: .darkAqua) }
     let light = { stage.window.appearance = NSAppearance(named: .aqua) }
@@ -148,7 +149,8 @@ extension DesignFlowSnapshotTests {
   /// 末尾に打って 1 行のまま変更の行になった姿、元の行と似なくなるまで書き換えて 2 行に分かれた姿を撮る。
   func testEditorDiffSingleLine() throws {
     let stage = try DiffStage(
-      queries: queriesRoot, scene: EditorDiffFixtures.charactersScene(queriesRoot:in:))
+      queries: queriesRoot, scene: EditorDiffFixtures.charactersScene(queriesRoot:in:),
+      height: 720)
     defer { stage.close() }
     let dark = { stage.window.appearance = NSAppearance(named: .darkAqua) }
     let light = { stage.window.appearance = NSAppearance(named: .aqua) }
@@ -199,12 +201,13 @@ private final class DiffStage {
   init(
     queries: URL,
     scene make: @MainActor (URL, URL) throws -> EditorDiffFixtures.Scene =
-      EditorDiffFixtures.scene(queriesRoot:in:)
+      EditorDiffFixtures.scene(queriesRoot:in:),
+    height: CGFloat = 520
   ) throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     scene = try make(queries, TestScratch.caseDir)
     window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 1100, height: 520), styleMask: [.borderless],
+      contentRect: NSRect(x: 0, y: 0, width: 1100, height: height), styleMask: [.borderless],
       backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: .darkAqua)
     window.contentView = scene.pane
