@@ -210,16 +210,22 @@ extension JobWorktrees {
 
   /// 作成か削除の途中で止まった `run` の作業場と、使わなかったブランチを消す。`run` が作ったと確かめられないものは消さない。返すのは、
   /// 残ったものの説明。
-  func discard(_ worktree: JobWorktree, of run: UUID, in repo: GitRepo) async -> [String] {
+  func discard(
+    _ worktree: JobWorktree, of run: UUID, in repo: GitRepo,
+    after failure: GitWorktreeCleanFailure? = nil
+  ) async -> [String] {
     let path = worktree.path
     let result = await Self.value {
-      repo.discardWorktree(path: path, mark: .job(run: run), completion: $0)
+      repo.discardWorktree(
+        path: path, mark: .job(run: run),
+        gitHasWritten: failure != nil || worktree.state == .removing, completion: $0)
     }
     let folder: String? =
       switch result {
       case .discarded: nil
       case .foreign: "\(path) is left: \(Self.unproven)"
-      case .failed: "could not remove \(path)"
+      case .failed:
+        ["could not remove \(path)", failure?.text].compactMap(\.self).joined(separator: ": ")
       }
     return [folder, await deleteUnusedBranch(of: worktree, run, in: repo)].compactMap(\.self)
   }

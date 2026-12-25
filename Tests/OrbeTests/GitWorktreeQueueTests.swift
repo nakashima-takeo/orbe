@@ -124,7 +124,8 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
     pumpMain(until: { failure != nil })
     XCTAssertEqual(
       try gitResult {
-        repo.discardWorktree(path: fixture.worktreePath, mark: mark, completion: $0)
+        repo.discardWorktree(
+          path: fixture.worktreePath, mark: mark, gitHasWritten: false, completion: $0)
       }, .discarded)
     XCTAssertEqual(GitWorktreeCondition(ofWorktreeAt: fixture.worktreePath), .missing)
   }
@@ -145,7 +146,7 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
     var leave: (() -> Void)?
     GitWorktreeQueue.enter(repo.commonDir, handle: .init()) { leave = $0 }
     var result: GitWorktreeDiscard?
-    repo.discardWorktree(path: path, mark: mark) { result = $0 }
+    repo.discardWorktree(path: path, mark: mark, gitHasWritten: false) { result = $0 }
     XCTAssertTrue(
       holds(for: 0.5) { result == nil && GitWorktreeCondition(ofWorktreeAt: path) == .intact })
     try XCTUnwrap(leave)()

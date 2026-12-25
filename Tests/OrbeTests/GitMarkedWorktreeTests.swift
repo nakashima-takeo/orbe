@@ -27,9 +27,14 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     return try gitResult { repo.hasMark(mark, onBranch: branch, completion: $0) }
   }
 
-  private func discard(_ path: String, in fixture: TempGitRepo) throws -> GitWorktreeDiscard {
+  private func discard(
+    _ path: String, gitHasWritten: Bool = false, in fixture: TempGitRepo
+  ) throws -> GitWorktreeDiscard {
     let repo = try fixture.open()
-    return try gitResult { repo.discardWorktree(path: path, mark: mark, completion: $0) }
+    return try gitResult {
+      repo.discardWorktree(
+        path: path, mark: mark, gitHasWritten: gitHasWritten, completion: $0)
+    }
   }
 
   // MARK: - 印
@@ -178,8 +183,9 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     try fixture.write("mine.txt", "mine\n", in: path)
     XCTAssertEqual(try discard(path, in: fixture), .failed)
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: path), ["mine.txt"])
+    XCTAssertEqual(try discard(path, gitHasWritten: true, in: fixture), .discarded)
 
-    try FileManager.default.removeItem(atPath: path + "/mine.txt")
+    XCTAssertNil(mark.createFolder(at: path))
     XCTAssertEqual(try discard(path, in: fixture), .discarded)
   }
 }

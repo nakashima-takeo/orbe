@@ -72,7 +72,8 @@ extension GitRepo {
 
   /// 順番が来たら、作成か削除の途中で止まった worktree を、ロックごと消す。ブランチには触れない。
   func discardWorktree(
-    path: String, mark: GitCreationMark, completion: @escaping (GitWorktreeDiscard) -> Void
+    path: String, mark: GitCreationMark, gitHasWritten: Bool,
+    completion: @escaping (GitWorktreeDiscard) -> Void
   ) {
     let isOccupied = { (try? FileManager.default.attributesOfItem(atPath: path)) != nil }
     GitWorktreeQueue.enter(commonDir, handle: .init()) { leave in
@@ -84,7 +85,7 @@ extension GitRepo {
       guard mark.isOn(folder: path) || !isOccupied() else { return finish() }
       self.removeUnlocking(path) {
         guard mark.isOn(folder: path) else { return finish() }
-        self.removeDetachedFolder(at: path, completion: finish)
+        self.removeDetachedFolder(at: path, gitHasWritten: gitHasWritten, completion: finish)
       }
     }
   }
@@ -96,11 +97,16 @@ extension GitRepo {
   }
 
   /// `.git` を失い、`git worktree remove` で消えないフォルダを消す。
-  private func removeDetachedFolder(at path: String, completion: @escaping () -> Void) {
+  private func removeDetachedFolder(
+    at path: String, gitHasWritten: Bool, completion: @escaping () -> Void
+  ) {
     worktrees { worktrees in
       let folder = GitWorktreeRoot.normalizedPath(path)
-      // git に登録が無ければ、git はまだ何も書いていない。中にあるのは、ほかの誰かが置いたもの。
-      guard worktrees.contains(where: { GitWorktreeRoot.normalizedPath($0.path) == folder }) else {
+      // 作成の途中なら、git に登録が無い間は、git はまだ何も書いていない。中にあるのは、ほかの誰かが置いたもの。
+      guard
+        gitHasWritten
+          || worktrees.contains(where: { GitWorktreeRoot.normalizedPath($0.path) == folder })
+      else {
         rmdir(path)
         return completion()
       }

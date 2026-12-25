@@ -124,7 +124,9 @@ extension JobRunner {
       guard worktree.condition(of: run) != .intact else {
         return keep(run, "could not remove it: \(failure.text)")
       }
-      finishRemoval(of: worktree, run, left: await git.discard(worktree, of: run, in: repo))
+      finishRemoval(
+        of: worktree, run,
+        left: await git.discard(worktree, of: run, in: repo, after: failure))
     }
   }
 

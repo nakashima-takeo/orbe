@@ -95,7 +95,9 @@ final class GitWorktreeTimeoutTests: OrbeTestCase {
           completion: { if case .removed = $0 { done(true) } else { done(false) } })
       },
       { [repo] done in
-        repo?.discardWorktree(path: path, mark: mark) { done($0 == .discarded) }
+        repo?.discardWorktree(path: path, mark: mark, gitHasWritten: false) {
+          done($0 == .discarded)
+        }
       },
     ]
     for (index, remove) in removals.enumerated() {
