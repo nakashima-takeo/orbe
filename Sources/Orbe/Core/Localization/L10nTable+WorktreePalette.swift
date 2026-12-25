@@ -91,6 +91,7 @@ extension L10n {
     .worktreeCleanFailedUnsavedDocument: (
       "エディターに未保存の変更があるため中止しました", "Stopped: there are unsaved changes in the editor"
     ),
+    .worktreeCleanFailedUsedByJob: ("ジョブが使用中のため中止しました", "Stopped: in use by a job"),
     .worktreeCleanFailedWorktree: ("削除できませんでした", "Couldn't delete"),
     .worktreeCleanFailedBranch: (
       "worktree は削除 · ブランチは残しました", "Worktree removed · branch kept"
@@ -109,6 +110,7 @@ extension L10n {
     .worktreeCleanAgentWaiting: ("agent 入力待ち", "agent waiting for input"),
     .worktreeCleanTabOpen: ("タブで表示中", "Open in a tab"),
     .worktreeCleanUnsavedDocument: ("未保存の変更", "Unsaved changes"),
+    .worktreeCleanUsedByJob: ("ジョブが使用中", "Used by a job"),
     .worktreeCleanUnverified: ("情報取得に失敗", "Couldn't fetch info"),
     .worktreePaletteRefreshSection: ("開き方", "How to open"),
     .worktreePaletteRefreshTitle: ("最新化して作成", "Update, then create"),

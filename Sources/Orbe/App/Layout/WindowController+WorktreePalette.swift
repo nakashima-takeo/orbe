@@ -179,11 +179,18 @@ extension WindowController {
     }
   }
 
-  /// 今の worktree の使われ方。全 workspace（休眠を含む）のタブ（cwd・表示名・agent の状態・アクティブか）と未保存の文書。
+  /// 今の worktree の使われ方。
+  private func worktreeUsage() -> WorktreeUsage {
+    var usage = windowUsage()
+    usage.jobs = foldersUsedByJobs?() ?? []
+    return usage
+  }
+
+  /// 使われ方のうち、この画面が開いているもの。全 workspace（休眠を含む）のタブ（cwd・表示名・agent の状態・アクティブか）と未保存の文書。
   /// 掃除の「使用中」の判定材料で、タブは Branches の一覧の割り当ての材料でもある。
   /// 休眠ハーネスタブはエントリ復号・`faultIfBroken` 副作用なしの軽量照会で DB 正本 `cwd` を優先し、
   /// 取得できない場合のみキャッシュ `cwd` へフォールバックする。
-  private func worktreeUsage() -> WorktreeUsage {
+  func windowUsage() -> WorktreeUsage {
     let active = activeTab
     return WorktreeUsage(
       tabs: store.allTabs().map { ref in

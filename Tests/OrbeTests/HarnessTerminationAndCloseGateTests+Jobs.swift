@@ -119,7 +119,7 @@ extension HarnessTerminationAndCloseGateTests {
   private func launchJobRunner(_ window: WindowController) -> JobRunner {
     JobRunner(
       extensionCatalog: { _ in nil }, workspaceFolder: { [repo] _ in repo?.root },
-      harness: JobConversations(window.harnessRuntime))
+      windowUsage: { window.windowUsage() }, harness: JobConversations(window.harnessRuntime))
   }
 
   /// 確認は 1 回にまとめ、失われるものの説明を、どれも省かない。登録したジョブは、消える件数も示す。

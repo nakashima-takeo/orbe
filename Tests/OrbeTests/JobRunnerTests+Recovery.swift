@@ -20,6 +20,14 @@ extension JobRunnerTests {
     JobRunFolders(base: try jobsFolder().appendingPathComponent("runs")).groupRecord(group, of: run)
   }
 
+  /// SIGTERM を無視し、番号を `name` に書くステップ。環境変数を空にし、グループの記録だけで見分けさせる。
+  func anonymousStep(_ gate: CommandGate, pidIn name: String) throws -> JobFields {
+    let script = path("script-\(name)")
+    try "trap '' TERM; \(record("$$", in: name)); \(gate.wait)\n"
+      .write(toFile: script, atomically: true, encoding: .utf8)
+    return Self.shell("a", "exec /usr/bin/env -i /bin/bash '\(script)'")
+  }
+
   /// SIGTERM を無視する子（環境変数は読み取れる）を、テストが終わるまで背景で動かし、番号を
   /// `name` に書く、シェルの文。動き始めると `ready` ができる。
   private func stubbornAgent(_ gate: CommandGate, pidIn name: String) -> String {
@@ -205,12 +213,7 @@ extension JobRunnerTests {
       openRunner(isTimed: true)
       let name = "holder-\(isCancelled)"
       let gate = try CommandGate(name)
-      // 環境変数を空にし、グループの記録だけで見分けさせる。
-      let script = path("script-\(isCancelled)")
-      try "trap '' TERM; \(record("$$", in: "pid-\(isCancelled)")); \(gate.wait)\n"
-        .write(toFile: script, atomically: true, encoding: .utf8)
-      try register(
-        name, Self.port, steps: [Self.shell("a", "exec /usr/bin/env -i /bin/bash '\(script)'")])
+      try register(name, Self.port, steps: [anonymousStep(gate, pidIn: "pid-\(isCancelled)")])
       try register("next", Self.port, steps: [Self.shell("a", "true")])
       let holder = try start(name)
       awaitFile("pid-\(isCancelled)")

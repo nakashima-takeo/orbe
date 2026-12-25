@@ -126,7 +126,9 @@ extension JobRunner {
     do {
       let opening = try await harness.prepare(request)
       guard running.end == nil else { return }
-      do { try record(.assigned(running.address, conversation: running.id)) {} } catch {
+      do {
+        try record(.init(attempts: [.assigned(running.address, conversation: running.id)]))
+      } catch {
         throw JobConversations.Unavailable(reason: "could not record the conversation: \(error)")
       }
       running.isAssigned = true
@@ -164,7 +166,9 @@ extension JobRunner {
       guard let self, phase == .ready, let running, running.end == nil else {
         throw JobConversations.Unavailable(reason: "stopped")
       }
-      do { try record(.launched(running.address, group: group)) {} } catch {
+      do {
+        try record(.init(attempts: [.launched(running.address, group: group)]))
+      } catch {
         throw JobConversations.Unavailable(reason: "could not record the process: \(error)")
       }
     }

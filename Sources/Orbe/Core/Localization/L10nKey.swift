@@ -50,6 +50,7 @@ enum L10nKey: String, CaseIterable, Sendable {
 
   // MARK: - Git（実行層の共通失敗）
   case gitTimedOut
+  case gitHookFailed
 
   // MARK: - Relative date
   case relativeJustNow
@@ -125,6 +126,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanFailedOperation
   case worktreeCleanFailedTabOpen
   case worktreeCleanFailedUnsavedDocument
+  case worktreeCleanFailedUsedByJob
   case worktreeCleanFailedWorktree
   case worktreeCleanFailedBranch
   case worktreeCleanPrunable
@@ -141,6 +143,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanAgentWaiting
   case worktreeCleanTabOpen
   case worktreeCleanUnsavedDocument
+  case worktreeCleanUsedByJob
   case worktreeCleanUnverified
   case worktreePaletteRefreshSection
   case worktreePaletteRefreshTitle

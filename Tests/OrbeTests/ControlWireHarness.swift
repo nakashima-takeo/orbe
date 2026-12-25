@@ -56,7 +56,7 @@ final class ControlWire {
           extensionCatalog: { _ in nil },
           workspaceFolder: {
             $0 == FakeControlTarget.workspaceId ? TestScratch.caseDir.path : nil
-          }, harness: JobConversations(harness))
+          }, windowUsage: { WorktreeUsage() }, harness: JobConversations(harness))
       )
     }
     ControlServer.shared.target = target

@@ -43,13 +43,15 @@ extension JobRunnerTests {
 
   // MARK: - 起動・完了待ち・参照
 
-  /// 時間切れでは、途中の状態を、終わり方として標準出力に出さない。
+  /// 時間切れでは、途中の状態を、終わり方として標準出力に出さない。失敗の理由には、原因になったステップだけを出す。
   func testTheExitCodeOfWaitTellsHowTheRunEnded() throws {
     openRunner()
     serveOrb()
     let gate = try CommandGate()
     try register("passing", steps: [Self.shell("a", gate.wait)])
-    try register("failing", steps: [Self.shell("a", "exit 5")])
+    try register(
+      "failing",
+      steps: [Self.shell("tolerated", "exit 4", ["allowFailure": true]), Self.shell("a", "exit 5")])
 
     let passing = try start("passing")
     let wait = ["wait", passing.uuidString]
@@ -62,7 +64,9 @@ extension JobRunnerTests {
 
     let failing = try start("failing")
     let shown = orb(["wait", failing.uuidString], status: 4).stdout
-    let reason = try XCTUnwrap(ended(failing).steps["a"]?.reason)
+    let steps = try ended(failing).steps
+    XCTAssertNotNil(steps["tolerated"]?.reason, "前提: 原因でないステップにも理由がある")
+    let reason = try XCTUnwrap(steps["a"]?.reason)
     XCTAssertEqual(shown, "failed\ta: \(reason)\n")
   }
 
@@ -121,6 +125,22 @@ extension JobRunnerTests {
 
     let shown = orb(["show", runs[1]]).stdout
     XCTAssertTrue(shown.contains("\nwaits: a:port\nwaitingRuns: 2\n"), shown)
+  }
+
+  /// 残した作業場の場所と、残した理由が分かる。後から消されていれば、それも分かる。
+  func testShowTellsWhereAndWhyTheWorktreeIsKept() throws {
+    _ = try openRepository()
+    serveOrb()
+    try register("job", Self.location(), steps: [Self.shell("a", "false")])
+    let run = try start("job")
+    let worktree = try settledWorktree(of: run)
+    let place = "\nworktree: \(worktree.path)\nworktreeBranch: \(worktree.branch)\n"
+    for state in ["kept", "missing"] {
+      let shown = orb(["show", run.uuidString]).stdout
+      XCTAssertTrue(
+        shown.contains("\(place)worktreeState: \(state)\nworktreeNote: the run failed\n"), shown)
+      if state == "kept" { try FileManager.default.removeItem(atPath: worktree.path) }
+    }
   }
 
   /// 長く待つ間に、Orbe が終了することがある。

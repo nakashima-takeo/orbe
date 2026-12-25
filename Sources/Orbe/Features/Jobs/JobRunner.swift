@@ -28,6 +28,9 @@ final class JobRunner {
   /// ワークスペースのフォルダ。ワークスペースが無ければ nil。
   let workspaceFolder: (UUID) -> String?
   let harness: JobConversations
+  /// 開いているタブと、未保存の文書。
+  let windowUsage: () -> WorktreeUsage
+  let git = JobWorktrees()
 
   var phase = Phase.preparing
   /// アプリの終了を始めた。新しいステップを始めない。
@@ -40,7 +43,8 @@ final class JobRunner {
   private(set) var savedRuns: [UUID: JobRun] = [:]
   /// 保存できていない、ステップを動かした記録。状態からは求め直せない。
   private var unsavedAttempts: [StepAttemptEvent] = []
-  /// 保存に失敗し、`runs` が DB より先に進んでいる。
+  private var unsavedWorktrees: [UUID: JobWorktree?] = [:]
+  /// 保存に失敗し、`runs` か `worktrees` が DB より先に進んでいる。
   private(set) var isUnsaved = false
 
   /// 動かしているコマンドのステップ。
@@ -50,6 +54,14 @@ final class JobRunner {
   var isConversationCleanupScheduled = false
   /// `subjob` のステップの時間の上限の予約を、取り消す閉包。
   var subjobTimeouts: [StepAddress: () -> Void] = [:]
+  /// 片付けの済んでいない作業場。キーは、作った実行。
+  private(set) var worktrees: [UUID: JobWorktree] = [:]
+  /// 作っている途中の作業場。キーは、作る実行。
+  var creations: [UUID: WorktreeCreation] = [:]
+  var isReclaiming = false
+  var cancelReclaimRetry: (() -> Void)?
+  /// 前の Orbe が残し、止められなかったかもしれないプロセス。
+  var leftoverProcesses: [LeftoverProcesses] = []
   /// 実行が落ち着くのを待つもの。
   var runWaiters: [UUID: RunWaiter] = [:]
   var onNotice: ((JobNotice) -> Void)?
@@ -81,7 +93,8 @@ final class JobRunner {
     folder: URL? = nil, now: @escaping () -> Date = { Date() }, clock: TimerClock = .uptime,
     localTimeZone: @escaping () -> TimeZone = { .current },
     extensionCatalog: @escaping (UUID) -> HarnessExtensionRuntimeView?,
-    workspaceFolder: @escaping (UUID) -> String?, harness: JobConversations
+    workspaceFolder: @escaping (UUID) -> String?,
+    windowUsage: @escaping () -> WorktreeUsage, harness: JobConversations
   ) {
     self.now = now
     self.clock = clock
@@ -89,6 +102,7 @@ final class JobRunner {
     self.localTimeZone = localTimeZone()
     self.extensionCatalog = extensionCatalog
     self.workspaceFolder = workspaceFolder
+    self.windowUsage = windowUsage
     self.harness = harness
     var onFault: ((String) -> Void)?
     store = JobStore.open(folder: folder, now: now()) { onFault?($0) }
@@ -138,17 +152,21 @@ extension JobRunner {
 
   /// 起きたことを 1 周進める。保存できなくても状態には反映し、新しいステップを始めずに、時間をおいて保存し直す。
   func advance(
-    recording events: [StepAttemptEvent] = [], _ change: (inout ActiveJobRuns) -> Void = { _ in }
+    recording events: [StepAttemptEvent] = [], worktrees changed: [UUID: JobWorktree?] = [:],
+    _ change: (inout ActiveJobRuns) -> Void = { _ in }
   ) {
     guard phase == .ready else { return }
     var next = runs
     change(&next)
-    do { follow(try startAndSave(next, adding: JobStateChanges(attempts: events))) } catch {
+    let changes = JobStateChanges(attempts: events, worktrees: changed)
+    do { follow(try startAndSave(next, adding: changes)) } catch {
       // DB が使えなくなったときは、`abandon` がすべてを止めている。
       guard phase == .ready else { return }
       NSLog("%@", "[jobs] failed to save runs, retrying: \(error)")
       runs = next
       unsavedAttempts += events
+      unsavedWorktrees.merge(changed) { $1 }
+      apply(changed)
       isUnsaved = true
       if cancelSaveRetry == nil {
         let retryAt = clock.now() + Self.saveRetryInterval
@@ -179,10 +197,10 @@ extension JobRunner {
     return started
   }
 
-  /// 状態を変えずに、ステップを動かした記録を書いてから、`body` を行う。保存できていなかった変化もここで書けたら、止めていた続きを進める。
-  func record(_ event: StepAttemptEvent, then body: () -> Void) throws {
+  /// 実行の状態を変えずに `changes` を書いてから、`body` を行う。保存できていなかった変化もここで書けたら、止めていた続きを進める。
+  func record(_ changes: JobStateChanges, then body: () -> Void = {}) throws {
     let hadUnsaved = isUnsaved
-    try save(runs, adding: JobStateChanges(attempts: [event]))
+    try save(runs, adding: changes)
     body()
     if hadUnsaved { advance() }
   }
@@ -197,16 +215,25 @@ extension JobRunner {
     let changed = ended + next.runs.filter { savedRuns[$0.id] != $0 }
     changes.runs = Self.callersFirst(changes.runs + changed)
     changes.attempts = unsavedAttempts + changes.attempts
+    changes.worktrees = unsavedWorktrees.merging(changes.worktrees) { $1 }
     if changes != JobStateChanges() { try store.save(changes, now: now()) }
     for run in changes.runs { savedRuns[run.id] = run.isEnded ? nil : run }
+    apply(changes.worktrees)
     runs = next
     unsavedAttempts = []
+    unsavedWorktrees = [:]
     isUnsaved = false
     cancelSaveRetry?()
     cancelSaveRetry = nil
     let notices = takeWaitNotices() + ended.compactMap(JobNotice.init(ended:))
     followUps += notices.map { notice in { [weak self] in self?.onNotice?(notice) } }
     if !ended.isEmpty { followUps.append { [weak self] in self?.onRunsEnded?() } }
+  }
+
+  private func apply(_ changed: [UUID: JobWorktree?]) {
+    for (run, worktree) in changed {
+      worktrees[run] = worktree.flatMap { $0.state.isSettled ? nil : $0 }
+    }
   }
 
   /// 呼んだ実行が、呼ばれた実行より先に来るように並べる。同じ実行が 2 つあれば、前の位置に、後の内容で置く。
@@ -223,15 +250,17 @@ extension JobRunner {
     return result
   }
 
-  /// 始まったステップを動かし、中断した実行のステップを止め、タイマーを張り直す。
+  /// 始まったステップを動かし、中断した実行のステップを止め、終わった実行の作業場を片付け、タイマーを張り直す。
   func follow(_ started: [StepAddress]) {
     followUps += started.map { step in { [weak self] in self?.begin(step) } }
     followUps.append { [weak self] in self?.stopCancelledSteps() }
+    followUps.append { [weak self] in self?.beginStepsWithWorktree() }
     guard !isFollowingUp else { return }
     isFollowingUp = true
     while !followUps.isEmpty { followUps.removeFirst()() }
     isFollowingUp = false
     armTimer()
+    reclaimWorktrees()
     notifyIfIdle()
     wakeRunWaiters()
   }
@@ -254,8 +283,8 @@ extension JobRunner {
     self.timer = timer
   }
 
-  /// 動かしているプロセスが無い。
-  var isIdle: Bool { commands.isEmpty && conversations.isEmpty }
+  /// 動かしているプロセスも、作っている途中の作業場も無い。
+  var isIdle: Bool { commands.isEmpty && conversations.isEmpty && creations.isEmpty }
 
   func notifyIfIdle() {
     guard isIdle else { return }
@@ -268,21 +297,26 @@ extension JobRunner {
   func abandon(_ reason: String) {
     discardRuns(reason)
     for step in [StepAddress](commands.keys) + conversations.map(\.address) { stop(step) }
+    for run in creations.keys { stopCreatingWorktree(of: run) }
     onRunsEnded?()
   }
 
-  /// 操作を受け付けず、実行を進めないようにする。動いているコマンドと会話は止めない。
+  /// 操作を受け付けず、実行を進めないようにする。動いているコマンドと会話と、作業場の作成は止めない。
   func discardRuns(_ reason: String) {
     phase = .unavailable(reason)
     runs = ActiveJobRuns()
     savedRuns = [:]
     unsavedAttempts = []
+    worktrees = [:]
+    unsavedWorktrees = [:]
     timer?.cancel()
     timer = nil
     cancelSaveRetry?()
     cancelSaveRetry = nil
     cancelEvaluationRetry?()
     cancelEvaluationRetry = nil
+    cancelReclaimRetry?()
+    cancelReclaimRetry = nil
     for cancel in subjobTimeouts.values { cancel() }
     subjobTimeouts = [:]
     wakeRunWaiters()
@@ -319,9 +353,12 @@ extension JobRunner {
     if phase == .preparing { readyWaiters.append(body) } else { body() }
   }
 
-  /// 回収を終えて操作を受け付けるときは、前に終わっていなかった実行を `restored` に渡す。
-  func settle(_ settled: Phase, restored: [JobRun] = []) {
+  /// 回収を終えて操作を受け付けるときは、前に終わっていなかった実行を `restored` に、片付けの済んでいない作業場を `worktrees` に渡す。
+  func settle(
+    _ settled: Phase, restored: [JobRun] = [], worktrees unsettled: [UUID: JobWorktree] = [:]
+  ) {
     phase = settled
+    worktrees = unsettled
     savedRuns = Dictionary(uniqueKeysWithValues: restored.map { ($0.id, $0) })
     runs = ActiveJobRuns(restored)
   }

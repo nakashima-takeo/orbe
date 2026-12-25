@@ -209,6 +209,12 @@ extension JobRun {
     settle()
   }
 
+  /// `ids` が、同じ結果で同時に終わったことを伝える。
+  public mutating func finish(_ ids: [String], _ result: JobValues.StepResult, reason: String) {
+    for id in ids { record(id, result, reason: reason) }
+    settle()
+  }
+
   /// 結果を記録するだけの `finish`。複数のステップが同時に終わったときは、すべて記録してから `settle` を呼ぶ。1 つずつ進めると、
   /// 後続の `when` の結果が、記録した順で変わる。
   mutating func record(_ id: String, _ result: JobValues.StepResult, reason: String?) {

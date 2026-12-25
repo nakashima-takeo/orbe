@@ -27,7 +27,8 @@ extension JobRunnerTests {
       JobRunner(
         now: now, clock: clock,
         localTimeZone: { [unowned self] in localTimeZone }, extensionCatalog: { _ in nil },
-        workspaceFolder: { [unowned self] in folders[$0] }, harness: JobConversations(harness)))
+        workspaceFolder: { [unowned self] in folders[$0] },
+        windowUsage: { [unowned self] in windowUsage }, harness: JobConversations(harness)))
   }
 
   static func fakeHarness() -> HarnessRuntime {
@@ -242,9 +243,10 @@ extension JobRun {
 }
 
 extension JobRunner {
-  /// 閉じてから、動いているコマンドと会話を止める。`close()` は、止めずに次の起動へ残す。
+  /// 閉じてから、動いているコマンドと会話と、作業場の作成を止める。`close()` は、止めずに次の起動へ残す。
   func closeAndStop() {
     close()
     for step in [StepAddress](commands.keys) + conversations.map(\.address) { stop(step) }
+    for run in creations.keys { stopCreatingWorktree(of: run) }
   }
 }
