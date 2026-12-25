@@ -67,6 +67,12 @@ extension HarnessStreamModel {
       return HarnessStreamBanner(
         tone: .warning, isConnecting: false, message: .adapterError(error),
         primaryAction: .configureAdapter(error.focusKind), secondaryActions: [.retryConnect])
+    case .folderMissing(let folder):
+      return HarnessStreamBanner(
+        tone: .neutral, isConnecting: false,
+        message: .formatString(
+          .harnessBannerSavedFolderMissing, HarnessSettingsContext.abbreviateHomePath(folder)),
+        primaryAction: .reconnect, secondaryActions: [])
     case .other(let detail):
       return HarnessStreamBanner(
         tone: .danger, isConnecting: false,
@@ -117,6 +123,12 @@ extension HarnessStreamModel {
         tone: .warning, isConnecting: false, message: .adapterError(error),
         primaryAction: .configureAdapter(error.focusKind), secondaryActions: [.retryFreshSubmit],
         dismissAction: .returnToDraft)
+    case .folderMissing(let folder):
+      return HarnessStreamBanner(
+        tone: .danger, isConnecting: false,
+        message: .formatString(
+          .harnessBannerFreshFolderMissing, HarnessSettingsContext.abbreviateHomePath(folder)),
+        primaryAction: .retryFreshSubmit, secondaryActions: [], dismissAction: .returnToDraft)
     case .other(let detail):
       return HarnessStreamBanner(
         tone: .danger, isConnecting: false,

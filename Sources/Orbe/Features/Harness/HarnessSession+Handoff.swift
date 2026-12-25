@@ -73,6 +73,7 @@ extension HarnessSession {
     host: HarnessSessionHost,
     request: HandoffRequest
   ) throws -> PreparedHandoff {
+    try Self.requireFolder(host.cwd)
     let targetKind = request.targetKind
     let roleDef = try resolveRoleForConnect(host: host, resumed: true)
     let command = try host.adapterLauncher(targetKind)
