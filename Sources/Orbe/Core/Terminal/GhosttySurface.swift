@@ -3,13 +3,14 @@ import GhosttyKit
 
 final class GhosttySurface {
   private(set) var ptr: ghostty_surface_t?
-  private(set) weak var view: SurfaceView?
+  let view: SurfaceView
+  var onEvent: ((TerminalEvent) -> Void)?
 
   static func from(_ userdata: UnsafeMutableRawPointer) -> GhosttySurface {
     Unmanaged<GhosttySurface>.fromOpaque(userdata).takeUnretainedValue()
   }
 
-  init?(cwd: String, command: String?, env: [String: String], in view: SurfaceView) {
+  init?(_ launch: TerminalLaunch, in view: SurfaceView) {
     self.view = view
     var sc = ghostty_surface_config_new()
     sc.platform_tag = GHOSTTY_PLATFORM_MACOS
@@ -24,9 +25,9 @@ final class GhosttySurface {
       owned.append(p)
       return UnsafePointer(p)
     }
-    sc.working_directory = retain(cwd)
-    if let command { sc.command = retain(command) }
-    var envs = env.map { ghostty_env_var_s(key: retain($0.key), value: retain($0.value)) }
+    sc.working_directory = retain(launch.cwd)
+    if let command = launch.command { sc.command = retain(command) }
+    var envs = launch.env.map { ghostty_env_var_s(key: retain($0.key), value: retain($0.value)) }
     let created: ghostty_surface_t? = envs.withUnsafeMutableBufferPointer { buf in
       if let base = buf.baseAddress, buf.count > 0 {
         sc.env_vars = base

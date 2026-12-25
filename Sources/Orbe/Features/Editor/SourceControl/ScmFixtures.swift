@@ -112,9 +112,7 @@
       var settings = SettingsLayer()
       settings[SettingKeys.scmAutoFetch] = false
       group.view.editor.settings = { EffectiveSettings(settings) }
-      let tab = WorkspaceTab(id: 1, cwd: dir.path, group: group)
-      group.view.add(face: tab.tabFace)
-      group.view.show(face: tab.tabFace)
+      let tab = group.showFixtureTab(cwd: dir.path)
       group.editor.selectScreen(.changes)
       return Scene(tab: tab, directory: dir, origin: origin)
     }
@@ -172,9 +170,7 @@
       try Data("# notes\n".utf8).write(to: dir.appendingPathComponent("README.md"))
       let group = TabGroup(
         key: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-      let tab = WorkspaceTab(id: 1, cwd: dir.path, group: group)
-      group.view.add(face: tab.tabFace)
-      group.view.show(face: tab.tabFace)
+      let tab = group.showFixtureTab(cwd: dir.path)
       group.editor.selectScreen(.changes)
       return Scene(tab: tab, directory: dir, origin: nil)
     }

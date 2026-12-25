@@ -89,7 +89,7 @@ extension WindowControllerTabGroupTests {
     let old = a.group
     XCTAssertTrue(wc.window.firstResponder === a.surface, "前提: 端末に焦点")
 
-    a.surface!.currentPwd = "/tmp/g2"
+    a.report(.pwd("/tmp/g2"))
 
     XCTAssertTrue(a.group === c.group, "行き先の連へ")
     XCTAssertFalse(c.group.view.isEditorOpen, "行き先のエディターは開かない")
@@ -98,7 +98,7 @@ extension WindowControllerTabGroupTests {
     XCTAssertFalse(old.view.tabFaces.contains { $0.view === a.terminal }, "端末は元の器から外れる")
     XCTAssertTrue(c.group.view.shownFace?.view === a.terminal, "行き先の器で見える")
 
-    a.surface!.currentPwd = "/tmp/g3"
+    a.report(.pwd("/tmp/g3"))
 
     XCTAssertFalse(a.group === c.group, "行き先が無ければ新しい連")
     XCTAssertEqual(a.groupKey, GitWorktreeRoot.root(of: "/tmp/g3"))
@@ -110,7 +110,7 @@ extension WindowControllerTabGroupTests {
     let a = wc.current.tabs[0]
     let group = a.group
 
-    a.surface!.currentPwd = "/tmp/g3"
+    a.report(.pwd("/tmp/g3"))
 
     XCTAssertTrue(a.group === group, "連はそのまま")
     XCTAssertEqual(group.key, GitWorktreeRoot.root(of: "/tmp/g3"))
@@ -131,7 +131,7 @@ extension WindowControllerTabGroupTests {
     try second.group.openFile(b)
     let old = first.group
 
-    first.surface!.currentPwd = two.path
+    first.report(.pwd(two.path))
 
     XCTAssertTrue(first.group === second.group)
     let (documents, active) = MainActor.assumeIsolated {
@@ -160,14 +160,14 @@ extension WindowControllerTabGroupTests {
     XCTAssertEqual(needle(), "abc", "前提: 検索欄に入る")
 
     wc.window.makeFirstResponder(terminal)
-    terminal.currentPwd = "/tmp/g2"
+    a.report(.pwd("/tmp/g2"))
     XCTAssertTrue(a.group === c.group)
     XCTAssertTrue(holds(for: 0.3) { wc.window.firstResponder === terminal }, "端末に残る")
 
     terminal.showSearch()
     pumpMain(until: { fieldEditor() != nil }, "検索を開き直すと検索欄にフォーカス")
     fieldEditor()?.setSelectedRange(NSRange(location: 1, length: 0))
-    terminal.currentPwd = "/tmp/g1"
+    a.report(.pwd("/tmp/g1"))
     XCTAssertTrue(a.group === b.group)
     XCTAssertTrue(holds(for: 0.3) { fieldEditor() != nil }, "検索欄に残る")
     insertText("Z", into: wc.window)
@@ -180,7 +180,7 @@ extension WindowControllerTabGroupTests {
     let old = a.group
     wc.toggleEditorFace()
 
-    a.surface!.currentPwd = "/tmp/g2"
+    a.report(.pwd("/tmp/g2"))
 
     XCTAssertTrue(a.group === c.group)
     XCTAssertTrue(c.group.view.isEditorOpen, "見せ方は cd で変わらず、行き先の器でエディターが開く")
@@ -198,11 +198,11 @@ extension WindowControllerTabGroupTests {
     let group = a.group
     let tree = MainActor.assumeIsolated { group.view.editor.tree }
 
-    a.surface!.currentPwd = src.path
+    a.report(.pwd(src.path))
     XCTAssertTrue(a.group === group)
     XCTAssertTrue(MainActor.assumeIsolated { group.view.editor.tree } === tree, "ツリーも作り直さない")
 
-    b.surface!.currentPwd = src.path
+    b.report(.pwd(src.path))
     XCTAssertTrue(b.group === group, "外から入ればルートの連へ")
 
     wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: src.path)

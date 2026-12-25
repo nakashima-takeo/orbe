@@ -32,8 +32,8 @@ final class TerminalTabTests: OrbeTestCase {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     var fired = 0
     tab.terminalBody!.onPwdChange = { fired += 1 }
-    tab.surface!.currentPwd = "/work"
-    tab.surface!.currentPwd = "/work"
+    tab.report(.pwd("/work"))
+    tab.report(.pwd("/work"))
     XCTAssertEqual(fired, 1)
     XCTAssertEqual(tab.cwd, "/work", "実効 cwd は報告値が勝つ")
   }
@@ -42,8 +42,8 @@ final class TerminalTabTests: OrbeTestCase {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     var fired = 0
     tab.onTitleChange = { fired += 1 }
-    tab.surface!.title = "vim"
-    tab.surface!.title = "vim"
+    tab.report(.title("vim"))
+    tab.report(.title("vim"))
     XCTAssertEqual(fired, 1)
   }
 
@@ -61,7 +61,7 @@ final class TerminalTabTests: OrbeTestCase {
 
   func testDisplayTitleExplicitWins() {
     let tab = WorkspaceTab.alone(cwd: "/Users/me/proj/src")
-    tab.surface!.title = "vim"
+    tab.report(.title("vim"))
     tab.explicitTitle = "build"
     XCTAssertEqual(
       tab.displayTitle(workspaceRoot: "/Users/me/proj"), "build", "① explicitTitle が最優先")
@@ -69,32 +69,32 @@ final class TerminalTabTests: OrbeTestCase {
 
   func testDisplayTitleEmptyExplicitFallsThrough() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
-    tab.surface!.title = "vim"
+    tab.report(.title("vim"))
     tab.explicitTitle = ""
     XCTAssertEqual(tab.displayTitle(workspaceRoot: nil), "vim", "空の explicitTitle は無視し ② へ")
   }
 
   func testDisplayTitleIgnoresPwdFallbackTitle() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
-    tab.surface!.currentPwd = "/Users/me/proj/src/app"
-    tab.surface!.title = "/Users/me/proj/src/app"
+    tab.report(.pwd("/Users/me/proj/src/app"))
+    tab.report(.title("/Users/me/proj/src/app"))
     XCTAssertEqual(
       tab.displayTitle(workspaceRoot: "/Users/me/proj"), "p/s/app",
-      "title == currentPwd（pwd フォールバック）は ② にせず ③ で圧縮")
+      "title == 報告された pwd（pwd フォールバック）は ② にせず ③ で圧縮")
   }
 
   func testDisplayTitleKeepsAppTitleDifferingFromPwd() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
-    tab.surface!.currentPwd = "/Users/me/proj/src/app"
-    tab.surface!.title = "vim"
+    tab.report(.pwd("/Users/me/proj/src/app"))
+    tab.report(.title("vim"))
     XCTAssertEqual(
       tab.displayTitle(workspaceRoot: "/Users/me/proj"), "vim",
-      "title != currentPwd は本物のアプリタイトル → ②")
+      "title != 報告された pwd は本物のアプリタイトル → ②")
   }
 
   func testTabStateCarriesCwdSessionAndExplicitTitle() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
-    tab.surface!.currentPwd = "/work"
+    tab.report(.pwd("/work"))
     tab.explicitTitle = "api"
     let session = AgentSession(command: "claude", sessionId: "s-1")
     setReportedState(tab, "idle", sessionId: "s-1")
@@ -107,7 +107,7 @@ final class TerminalTabTests: OrbeTestCase {
     let state = TabState(
       cwd: "/work", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: "api")
     let tab = WorkspaceTab.alone(restoring: state, resumeSpawn: { _ in nil })
-    XCTAssertEqual(tab.surface!.initialCwd, "/work")
+    XCTAssertEqual(tab.terminalBody!.launch.cwd, "/work")
     XCTAssertEqual(tab.explicitTitle, "api")
     XCTAssertTrue(tab.terminalBody!.isDormant)
     XCTAssertFalse(tab.activated)

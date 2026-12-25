@@ -49,9 +49,10 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     XCTAssertEqual(
       captured, AgentSession(command: "claude", sessionId: "abc-123"),
       "消費時に resumeSpawn へ解決を依頼する")
-    XCTAssertEqual(tab.surface!.initialCommand, "claude --resume abc-123", "解決した起動指示が spawn に効く")
-    XCTAssertEqual(tab.surface!.initialEnv["PATH"], "/usr/bin")
-    XCTAssertEqual(tab.surface!.initialEnv["ORBE_TAB"], String(tab.id), "runtime 契約の env も乗る")
+    XCTAssertEqual(
+      tab.terminalBody!.launch.command, "claude --resume abc-123", "解決した起動指示が spawn に効く")
+    XCTAssertEqual(tab.terminalBody!.launch.env["PATH"], "/usr/bin")
+    XCTAssertEqual(tab.terminalBody!.launch.env["ORBE_TAB"], String(tab.id), "runtime 契約の env も乗る")
     XCTAssertEqual(tab.tabState(), state, "消費後の tabState も agent セッションを保つ（冪等）")
   }
 
@@ -63,7 +64,7 @@ final class WorkspacePersistenceTests: OrbeTestCase {
 
     tab.recordMaterializationStarted()
     XCTAssertEqual(tab.terminalBody!.agentSlot, .none, "解決不可なら消費で素のシェルへ落ちる")
-    XCTAssertNil(tab.surface!.initialCommand)
+    XCTAssertNil(tab.terminalBody!.launch.command)
     XCTAssertEqual(
       tab.tabState(), .terminal(cwd: "/w", id: tab.id),
       "素シェル化後の tabState に agent は付かない")
@@ -126,7 +127,7 @@ final class WorkspacePersistenceTests: OrbeTestCase {
 
     plain.recordMaterializationStarted()
     XCTAssertFalse(spawnCalled, "resumeSpawn を呼ばない")
-    XCTAssertNil(plain.surface!.initialCommand, "素のシェルとして起動する")
+    XCTAssertNil(plain.terminalBody!.launch.command, "素のシェルとして起動する")
     XCTAssertTrue(transitions.isEmpty, "unresolved を寿命ログへ記録しない")
   }
 

@@ -11,6 +11,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   let tabIds: TabIdSequence
   let harnessRuntime: HarnessRuntime
   let harnessResumeConnector: HarnessResumeConnector?
+  let makeTerminal: () -> any TabTerminal
   weak var pendingAdapterRetryTab: WorkspaceTab?
   weak var lastExposedHarnessTab: WorkspaceTab?
   weak var shownHomeStream: HarnessStreamModel?
@@ -67,9 +68,13 @@ final class WindowController: NSObject, NSWindowDelegate {
   var current: Workspace { store.current }
   var presentedOverlay: AppShellModel.Overlay { model.overlay }
 
-  init(window: OrbeWindow = OrbeWindow(), harnessResumeConnector: HarnessResumeConnector? = nil) {
+  init(
+    window: OrbeWindow = OrbeWindow(), harnessResumeConnector: HarnessResumeConnector? = nil,
+    makeTerminal: @escaping () -> any TabTerminal = { SurfaceTerminal() }
+  ) {
     self.window = window
     self.harnessResumeConnector = harnessResumeConnector
+    self.makeTerminal = makeTerminal
     let persistedOutcome = WorkspacePersistence.loadOutcome()
     tabIds = TabIdSequence(
       file: WorkspacePersistence.fileURL?.deletingLastPathComponent()
@@ -171,7 +176,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     }
     window.onFlagsChanged = { [weak self] event in
       if !event.modifierFlags.contains(.command) {
-        self?.activeTab?.terminalBody?.surface.clearHoveredLink()
+        self?.activeTab?.terminalBody?.surfaceView.clearHoveredLink()
       }
     }
   }
@@ -249,7 +254,7 @@ final class WindowController: NSObject, NSWindowDelegate {
       return
     }
     let old = tab.group
-    let restoreSearchFocus = tab.terminalBody?.surface.searchBar?.fieldFocusRestorer()
+    let restoreSearchFocus = tab.terminalBody?.surfaceView.searchBar?.fieldFocusRestorer()
     moveToGroup(tab, key: key)
     let reordered = store.regroup(tab) == activeWorkspace
     reconcileContent()

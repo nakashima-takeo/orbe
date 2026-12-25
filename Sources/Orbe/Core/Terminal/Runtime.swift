@@ -67,7 +67,8 @@ final class Ghostty {
     }
     rt.close_surface_cb = { userdata, _ in
       guard let userdata else { return }
-      GhosttySurface.from(userdata).view?.tab?.close(origin: .process)
+      let surface = GhosttySurface.from(userdata)
+      DispatchQueue.main.async { [weak surface] in surface?.onEvent?(.closeRequested) }
     }
 
     guard let a = ghostty_app_new(&rt, config) else { fatalError("ghostty_app_new failed") }
@@ -135,7 +136,11 @@ final class Ghostty {
     registry.removeValue(forKey: ptr)
   }
 
+  func surface(for ptr: ghostty_surface_t) -> GhosttySurface? {
+    registry[ptr]?.surface
+  }
+
   func view(for ptr: ghostty_surface_t) -> SurfaceView? {
-    registry[ptr]?.surface?.view
+    surface(for: ptr)?.view
   }
 }

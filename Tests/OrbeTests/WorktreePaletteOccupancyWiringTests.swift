@@ -31,7 +31,7 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
   func testWorktreePaletteReceivesOccupancyOfEveryTabIncludingDormantWorkspaces() throws {
     let wc = try restore()
     let viewed = try XCTUnwrap(wc.current.tabs.first)
-    viewed.surface!.currentPwd = "/tmp/wt/a/reported"
+    viewed.report(.pwd("/tmp/wt/a/reported"))
     setReportedState(viewed, "working")
     XCTAssertFalse(try XCTUnwrap(wc.regularWorkspaces.last).activated, "前提: 背景 workspace は休眠")
     let edited = try openDocument("edited.txt", in: viewed)

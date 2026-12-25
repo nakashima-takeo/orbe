@@ -36,7 +36,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
   func testReportAndGestureCloseWriteOpenedThenClosedWithWorkspaceAndCwd() throws {
     let wc = try restore([plain("main", rootPath: "/tmp/root", tabs: 2)])
     let tab = try XCTUnwrap(wc.current.tabs.first)
-    tab.surface!.currentPwd = "/tmp/root/src"
+    tab.report(.pwd("/tmp/root/src"))
 
     wc.controlReportAgent(
       tab: tab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))

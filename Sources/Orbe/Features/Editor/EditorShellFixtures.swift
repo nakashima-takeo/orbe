@@ -108,9 +108,7 @@
       let group = TabGroup(
         key: GitWorktreeRoot.root(of: dir.path),
         editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-      let tab = WorkspaceTab(id: 1, cwd: dir.path, group: group)
-      group.view.add(face: tab.tabFace)
-      group.view.show(face: tab.tabFace)
+      let tab = group.showFixtureTab(cwd: dir.path)
       group.editor.selectScreen(.files)
       let readmeDocument = try group.editor.open(readme, as: .pinned)
       group.editor.documentStack(of: readmeDocument).responder.perform(
@@ -346,6 +344,16 @@
             Text("1").font(Font.theme.editorBarCount).foregroundStyle(Color.theme.editorWaiting)
           }
         })
+    }
+  }
+
+  extension TabGroup {
+    @MainActor func showFixtureTab(cwd: String) -> WorkspaceTab {
+      let tab = WorkspaceTab(id: 1, cwd: cwd, group: self, terminal: SurfaceTerminal())
+      tab.recordMaterializationStarted()
+      view.add(face: tab.tabFace)
+      view.show(face: tab.tabFace)
+      return tab
     }
   }
 #endif

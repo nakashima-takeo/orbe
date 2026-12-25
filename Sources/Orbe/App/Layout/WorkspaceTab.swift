@@ -108,7 +108,7 @@ final class WorkspaceTab {
 
   var tabFace: GroupFacesView.TabFace {
     switch body {
-    case .terminal(let b): .terminal(b.terminal)
+    case .terminal(let b): .terminal(b.face)
     case .harness(let b): .harness(b.hostView)
     }
   }
@@ -122,7 +122,7 @@ final class WorkspaceTab {
 
   var reportedTitle: String {
     switch body {
-    case .terminal(let b): b.surface.title
+    case .terminal(let b): b.title
     case .harness(let b): b.conversationTitle ?? ""
     }
   }
@@ -137,8 +137,7 @@ final class WorkspaceTab {
   func derivedTitle(workspaceRoot: String?) -> String {
     switch body {
     case .terminal(let b):
-      let title = b.surface.title
-      if !title.isEmpty, title != b.surface.currentPwd { return title }
+      if !b.title.isEmpty, b.title != b.reportedCwd { return b.title }
       return TabTitle.derive(pwd: b.cwd, root: workspaceRoot)
     case .harness(let b):
       if let title = b.conversationTitle, !title.isEmpty { return title }
@@ -147,13 +146,16 @@ final class WorkspaceTab {
   }
 
   init(
-    id: Int, cwd: String, group: TabGroup, command: String? = nil, env: [String: String] = [:]
+    id: Int, cwd: String, group: TabGroup, terminal: any TabTerminal, command: String? = nil,
+    env: [String: String] = [:]
   ) {
     self.id = id
-    let terminalBody = TerminalTabBody(tabId: id, cwd: cwd, command: command, env: env)
+    let terminalBody = TerminalTabBody(
+      tabId: id, terminal: terminal,
+      launch: TerminalLaunch(cwd: cwd, command: command, env: env))
     self.body = .terminal(terminalBody)
     self.group = group
-    terminalBody.surface.tab = self
+    wire(terminalBody)
   }
 
   init(
@@ -162,15 +164,23 @@ final class WorkspaceTab {
     agent: AgentSession?,
     explicitTitle: String?,
     group: TabGroup,
+    terminal: any TabTerminal,
     resumeSpawn: @escaping ResumeSpawn
   ) {
     self.id = id
     let terminalBody = TerminalTabBody(
-      tabId: id, cwd: cwd, agent: agent, resumeSpawn: resumeSpawn)
+      tabId: id, terminal: terminal, launch: TerminalLaunch(cwd: cwd), agent: agent,
+      resumeSpawn: resumeSpawn)
     self.body = .terminal(terminalBody)
     self.group = group
     self.explicitTitle = explicitTitle
-    terminalBody.surface.tab = self
+    wire(terminalBody)
+  }
+
+  private func wire(_ terminalBody: TerminalTabBody) {
+    terminalBody.onTitleChange = { [weak self] in self?.titleChanged() }
+    terminalBody.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
+    terminalBody.onCloseRequest = { [weak self] in self?.onClose?(.process) }
   }
 
   init(
@@ -204,7 +214,7 @@ final class WorkspaceTab {
   func focus(in window: NSWindow) {
     switch body {
     case .terminal(let b):
-      window.makeFirstResponder(b.surface)
+      window.makeFirstResponder(b.surfaceView)
     case .harness(let b):
       b.hostView.focus(in: window)
     }
@@ -235,11 +245,7 @@ final class WorkspaceTab {
     }
   }
 
-  func requestWindowCommand(_ command: WindowCommand) {
-    onWindowCommand?(command)
-  }
-
-  func titleChanged() {
+  private func titleChanged() {
     ControlServer.shared.emit(.title(tabId: id, title: reportedTitle))
     onTitleChange?()
   }

@@ -3,12 +3,21 @@ import OrbeSessionLog
 
 final class TerminalTabBody {
   let tabId: Int
-  let terminal: SurfaceScrollView
-  var surface: SurfaceView { terminal.surfaceView }
+  let terminal: any TabTerminal
+  let face: SurfaceScrollView
+  var surfaceView: SurfaceView { face.surfaceView }
 
+  var onTitleChange: (() -> Void)?
   var onPwdChange: (() -> Void)?
+  var onWindowCommand: ((WindowCommand) -> Void)?
+  var onCloseRequest: (() -> Void)?
   var onAgentStateChange: (() -> Void)?
   var onIdentityTransition: ((WorkspaceTab.IdentityTransition) -> Void)?
+
+  private(set) var launch: TerminalLaunch
+  private(set) var title = ""
+  private(set) var reportedCwd: String?
+  var cwd: String { reportedCwd ?? launch.cwd }
 
   private(set) var agentSlot: AgentSlot = .none {
     didSet {
@@ -25,33 +34,45 @@ final class TerminalTabBody {
   var agentReport: AgentReport? { agentSlot.report }
   var agentState: String? { agentReport?.state }
   var isDormant: Bool { agentSlot.isDormant }
-  var cwd: String { surface.currentPwd ?? surface.initialCwd }
 
   private let resumeSpawn: WorkspaceTab.ResumeSpawn?
 
-  init(tabId: Int, cwd: String, command: String? = nil, env: [String: String] = [:]) {
-    self.tabId = tabId
-    resumeSpawn = nil
-    terminal = SurfaceScrollView(surfaceView: SurfaceView(frame: .zero, cwd: cwd))
-    surface.initialCommand = command
-    surface.initialEnv = env
-  }
-
   init(
-    tabId: Int, cwd: String, agent: AgentSession?, resumeSpawn: @escaping WorkspaceTab.ResumeSpawn
+    tabId: Int, terminal: any TabTerminal, launch: TerminalLaunch, agent: AgentSession? = nil,
+    resumeSpawn: WorkspaceTab.ResumeSpawn? = nil
   ) {
     self.tabId = tabId
+    self.terminal = terminal
+    self.launch = launch
     self.resumeSpawn = resumeSpawn
-    terminal = SurfaceScrollView(surfaceView: SurfaceView(frame: .zero, cwd: cwd))
+    face = SurfaceScrollView(surfaceView: SurfaceView(frame: .zero, terminal: terminal))
     if let agent, agent.sessionId != nil { agentSlot = .dormant(agent) }
+    terminal.onEvent = { [weak self] event in self?.receive(event) }
+    surfaceView.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
+  }
+
+  private func receive(_ event: TerminalEvent) {
+    switch event {
+    case .title(let reported):
+      guard reported != title else { return }
+      title = reported
+      onTitleChange?()
+    case .pwd(let reported):
+      guard reported != reportedCwd else { return }
+      reportedCwd = reported
+      ControlServer.shared.emit(.pwd(tabId: tabId, path: reported))
+      onPwdChange?()
+    case .closeRequested:
+      onCloseRequest?()
+    }
   }
 
   func materialize() {
     if case .dormant(let session) = agentSlot {
       let identity = identity(of: agentSlot)
       if let spawn = resumeSpawn?(session) {
-        surface.initialCommand = spawn.command
-        surface.initialEnv = spawn.env
+        launch.command = spawn.command
+        launch.env = spawn.env
         agentSlot = .live(session: session, report: nil)
         if let identity { onIdentityTransition?(.opened(identity)) }
       } else {
@@ -61,7 +82,8 @@ final class TerminalTabBody {
         }
       }
     }
-    OrbeRuntimeEnv.inject(into: &surface.initialEnv, tabId: tabId)
+    OrbeRuntimeEnv.inject(into: &launch.env, tabId: tabId)
+    terminal.start(launch)
   }
 
   @discardableResult
@@ -112,11 +134,6 @@ final class TerminalTabBody {
     else { return }
     report.state = "idle"
     agentSlot = .live(session: session, report: report)
-  }
-
-  func pwdChanged() {
-    ControlServer.shared.emit(.pwd(tabId: tabId, path: surface.currentPwd))
-    onPwdChange?()
   }
 
   func tabState(explicitTitle: String?) -> TabState {

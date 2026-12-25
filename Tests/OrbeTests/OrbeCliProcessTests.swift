@@ -260,7 +260,6 @@ final class OrbeCliProcessTests: OrbeTestCase {
   func testBareOrbResolvesToBundledCliInsideTab() throws {
     let control = try startControlProcess(workspaces: ["main"])
     let tab = try XCTUnwrap(control.target.current.tabs.first, "タブが無い")
-    let surface = tab.surface!
     XCTAssertEqual(control.target.current.tabs.count, 1, "前提: 1 タブ")
 
     var env = ["PATH": "/usr/bin:/bin"]
@@ -275,21 +274,21 @@ final class OrbeCliProcessTests: OrbeTestCase {
 
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
-        !(surface.controlReadText(scrollback: false) ?? "")
+        !tab.screenText(scrollback: false)
           .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       }, "シェルのプロンプトが描かれない（この後の入力は捨てられうる）")
 
-    surface.pasteText("echo \"$0\"; orb tab new")
-    surface.controlSendKey(try XCTUnwrap(ControlKey.parse("enter")))
+    tab.terminalBody!.terminal.paste("echo \"$0\"; orb tab new")
+    tab.terminalBody!.terminal.press(try XCTUnwrap(ControlKey.parse("enter")))
 
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) { control.target.current.tabs.count == 2 },
-      "bare `orb` がタブ内で解決していない: \(surface.controlReadText(scrollback: true) ?? "")")
+      "bare `orb` がタブ内で解決していない: \(tab.screenText(scrollback: true))")
 
     if getppid() != 1 {
       XCTAssertTrue(
         waitUntil(ControlProcess.tabSettleTimeout) {
-          (surface.controlReadText(scrollback: true) ?? "").contains("/bin/dash")
+          tab.screenText(scrollback: true).contains("/bin/dash")
         }, "シェルを指定しないタブが、隔離ハーネスの決めたシェルで起動していない（開発者のシェルの設定が読まれる）")
     }
   }

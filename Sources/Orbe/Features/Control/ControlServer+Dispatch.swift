@@ -4,14 +4,31 @@ import OrbeSessionLog
 extension ControlServer {
   private static let tabNotFound = ControlError(code: -32004, message: "tab not found")
 
-  static func getTabText(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
-    -> Result<Any, ControlError>
+  func getTabText(id: Any?, params p: ControlParams, conn: Connection) {
+    DispatchQueue.main.async {
+      let respond = { (result: Result<Any, ControlError>) in
+        self.queue.async { conn.respond(id: id, result: result) }
+      }
+      let request = self.onWindow { target in
+        Result { () throws(ControlError) in try Self.tabTextRequest(target, p) }.flatMap { $0 }
+      }
+      switch request {
+      case .failure(let error):
+        respond(.failure(error))
+      case .success(let (terminal, scrollback)):
+        terminal.readText(scrollback: scrollback) { respond(.success(["text": $0])) }
+      }
+    }
+  }
+
+  private static func tabTextRequest(_ target: ControlTarget, _ p: ControlParams)
+    throws(ControlError) -> Result<(terminal: any TabTerminal, scrollback: Bool), ControlError>
   {
     let tabId = try p.optionalInt("tabId")
     let scrollback = try p.optionalBool("scrollback") ?? false
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
-    guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
-    return .success(["text": terminal.surface.controlReadText(scrollback: scrollback) ?? ""])
+    guard let body = tab.terminalBody else { return .failure(notATerminalTab) }
+    return .success((body.terminal, scrollback))
   }
 
   static func sendText(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
@@ -21,8 +38,8 @@ extension ControlServer {
     let text = try p.optionalString("text")
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let text else { throw p.missing("text") }
-    guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
-    terminal.surface.pasteText(text)
+    guard let terminal = tab.terminalBody?.terminal else { return .failure(notATerminalTab) }
+    terminal.paste(text)
     return .success(["ok": true])
   }
 
@@ -33,8 +50,8 @@ extension ControlServer {
     let spec = try p.optionalString("key")
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let key = spec.flatMap(ControlKey.parse) else { throw p.invalid("key") }
-    guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
-    terminal.surface.controlSendKey(key)
+    guard let terminal = tab.terminalBody?.terminal else { return .failure(notATerminalTab) }
+    terminal.press(key)
     return .success(["ok": true])
   }
 

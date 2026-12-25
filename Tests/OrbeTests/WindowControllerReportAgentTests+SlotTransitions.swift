@@ -88,9 +88,9 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(
       f.tab.terminalBody!.agentSlot, .live(session: f.ticket, report: nil), "前提: 消費済み・初回報告前")
     XCTAssertEqual(
-      f.tab.surface!.initialCommand, "\(ShellWord.quoted(f.cli.path)) --resume resume-1",
+      f.tab.terminalBody!.launch.command, "\(ShellWord.quoted(f.cli.path)) --resume resume-1",
       "CLI をタブの PATH で絶対パスへ解決して再開する")
-    XCTAssertNotNil(f.tab.surface!.initialEnv["PATH"], "起動環境には PATH が入る")
+    XCTAssertNotNil(f.tab.terminalBody!.launch.env["PATH"], "起動環境には PATH が入る")
 
     f.wc.controlReportAgent(tab: f.tab, report: AgentHookReport(agent: "claude", state: "working"))
 

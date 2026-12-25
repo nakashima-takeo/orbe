@@ -139,7 +139,7 @@ extension SurfaceLinkHoverTests {
     XCTAssertTrue(window.makeFirstResponder(surface))
     pumpMain(
       until: {
-        (surface.controlReadText(scrollback: false)?.contains("READY") ?? false)
+        tab.screenText(scrollback: false).contains("READY")
           && surface.cellSize.width > 0 && surface.cellSize.height > 0
       }, timeout: 5, "OSC 8 と正規表現リンクおよび cellSize が確定する")
     return TerminalFixture(

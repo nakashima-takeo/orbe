@@ -80,12 +80,12 @@ extension WindowController {
   }
 
   func enterReference(_ reference: FileReference) {
-    guard let tab = editorShownTab, let terminal = tab.terminalBody else {
+    guard let tab = editorShownTab, let body = tab.terminalBody else {
       NSSound.beep()
       return
     }
     select(.tab(tab))
-    terminal.surface.pasteText(reference.terminalInput(from: terminal.cwd))
+    body.terminal.paste(reference.terminalInput(from: body.cwd))
   }
 
   func findInProject() {

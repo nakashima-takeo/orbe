@@ -79,7 +79,8 @@ extension WindowController {
       return wire(
         WorkspaceTab(
           id: id, restoringTerminalCwd: state.cwd, agent: agent,
-          explicitTitle: state.explicitTitle, group: group, resumeSpawn: resume))
+          explicitTitle: state.explicitTitle, group: group, terminal: makeTerminal(),
+          resumeSpawn: resume))
     case .harness(let conversationId):
       return makeDormantHarnessTab(
         id: id, conversationId: conversationId, cwd: state.cwd,

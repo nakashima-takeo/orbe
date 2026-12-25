@@ -89,7 +89,8 @@ final class GroupFacesViewTests: OrbeTestCase {
 
   func testOnlyTheShownTerminalRendersEvenWhileCovered() {
     let tab = laidOut(open: true)
-    let sibling = WorkspaceTab(id: TestTabIds.next(), cwd: "/tmp", group: tab.group)
+    let sibling = WorkspaceTab(
+      id: TestTabIds.next(), cwd: "/tmp", group: tab.group, terminal: SurfaceTerminal())
     let view = tab.group.view
 
     view.add(face: sibling.tabFace)
@@ -125,7 +126,8 @@ final class GroupFacesViewTests: OrbeTestCase {
     view.remove(face: tab.tabFace)
     XCTAssertFalse(tab.surface!.wantsRendering, "外した端末は描かない")
 
-    let moving = WorkspaceTab(id: TestTabIds.next(), cwd: "/tmp", group: tab.group)
+    let moving = WorkspaceTab(
+      id: TestTabIds.next(), cwd: "/tmp", group: tab.group, terminal: SurfaceTerminal())
     let destination = WorkspaceTab.alone(cwd: "/tmp").group.view
     view.add(face: moving.tabFace)
     view.show(face: moving.tabFace)
@@ -137,7 +139,8 @@ final class GroupFacesViewTests: OrbeTestCase {
 
   func testSiblingTerminalsShareTheContainerSizeAndShowingDoesNotResize() {
     let tab = laidOut()
-    let sibling = WorkspaceTab(id: TestTabIds.next(), cwd: "/tmp", group: tab.group)
+    let sibling = WorkspaceTab(
+      id: TestTabIds.next(), cwd: "/tmp", group: tab.group, terminal: SurfaceTerminal())
     let view = tab.group.view
 
     view.add(face: sibling.tabFace)

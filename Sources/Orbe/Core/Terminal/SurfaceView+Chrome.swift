@@ -3,7 +3,7 @@ import AppKit
 extension SurfaceView {
   func perform(_ action: ChromeAction) {
     if let command = action.windowCommand {
-      tab?.requestWindowCommand(command)
+      onWindowCommand?(command)
       return
     }
     switch action {

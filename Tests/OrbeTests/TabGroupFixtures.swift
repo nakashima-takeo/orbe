@@ -24,12 +24,21 @@ extension OrbeTestCase {
 }
 
 extension WorkspaceTab {
-  var terminal: SurfaceScrollView? { terminalBody?.terminal }
-  var surface: SurfaceView? { terminalBody?.surface }
+  var terminal: SurfaceScrollView? { terminalBody?.face }
+  var surface: SurfaceView? { terminalBody?.surfaceView }
+
+  func report(_ event: TerminalEvent) { terminalBody!.terminal.onEvent?(event) }
+
+  func screenText(scrollback: Bool) -> String {
+    var screen = ""
+    terminalBody!.terminal.readText(scrollback: scrollback) { screen = $0 }
+    return screen
+  }
 
   static func alone(cwd: String, editorSurfaces: EditorSurfaces = .shared) -> WorkspaceTab {
     let group = TabGroup(key: GitWorktreeRoot.root(of: cwd), editorSurfaces: editorSurfaces)
-    let tab = WorkspaceTab(id: TestTabIds.next(), cwd: cwd, group: group)
+    let tab = WorkspaceTab(
+      id: TestTabIds.next(), cwd: cwd, group: group, terminal: SurfaceTerminal())
     group.view.add(face: tab.tabFace)
     group.view.show(face: tab.tabFace)
     return tab
@@ -65,6 +74,7 @@ extension WorkspaceTab {
       agent: state.agent,
       explicitTitle: state.explicitTitle,
       group: TabGroup(key: GitWorktreeRoot.root(of: state.cwd)),
+      terminal: SurfaceTerminal(),
       resumeSpawn: resumeSpawn)
   }
 }

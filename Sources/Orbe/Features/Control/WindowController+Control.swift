@@ -76,11 +76,11 @@ extension WindowController: ControlTarget {
         code: -32000,
         message: "agent busy (state: \(state); answer a waiting agent with send_key)")
     }
-    guard terminal.surface.surfacePtr != nil else {
+    guard terminal.terminal.acceptsInput else {
       return ControlError(code: -32000, message: "tab not mounted")
     }
-    terminal.surface.pasteText(text)
-    terminal.surface.controlSendKey(ControlKey.enter)
+    terminal.terminal.paste(text)
+    terminal.terminal.press(ControlKey.enter)
     return nil
   }
 

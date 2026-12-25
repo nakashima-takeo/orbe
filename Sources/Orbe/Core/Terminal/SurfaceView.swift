@@ -16,7 +16,8 @@ struct SurfaceOcclusionGate {
 }
 
 final class SurfaceView: NSView {
-  private(set) var surface: GhosttySurface?
+  private weak var terminal: (any TabTerminal)?
+  private(set) weak var surface: GhosttySurface?
   private var occlusionGate = SurfaceOcclusionGate()
   var wantsRendering = false {
     didSet {
@@ -27,20 +28,7 @@ final class SurfaceView: NSView {
     }
   }
   private var windowObservers: [NSObjectProtocol] = []
-  weak var tab: WorkspaceTab?
-  var title: String = "" {
-    didSet {
-      if title != oldValue { tab?.titleChanged() }
-    }
-  }
-  var currentPwd: String? {
-    didSet {
-      if currentPwd != oldValue { tab?.terminalBody?.pwdChanged() }
-    }
-  }
-  let initialCwd: String
-  var initialCommand: String?
-  var initialEnv: [String: String] = [:]
+  var onWindowCommand: ((WindowCommand) -> Void)?
 
   var surfacePtr: ghostty_surface_t? { surface?.ptr }
 
@@ -58,8 +46,8 @@ final class SurfaceView: NSView {
     surface?.performBinding("scroll_to_row:\(row)")
   }
 
-  init(frame: NSRect, cwd: String) {
-    initialCwd = cwd
+  init(frame: NSRect, terminal: any TabTerminal) {
+    self.terminal = terminal
     super.init(frame: frame)
     registerForDraggedTypes([.fileURL])
   }
@@ -87,7 +75,7 @@ final class SurfaceView: NSView {
       syncFocus()
       return
     }
-    createSurface()
+    attachSurface()
   }
 
   private func rewireWindowObservers() {
@@ -114,12 +102,9 @@ final class SurfaceView: NSView {
     ]
   }
 
-  private func createSurface() {
-    guard
-      let created = GhosttySurface(
-        cwd: initialCwd, command: initialCommand, env: initialEnv, in: self)
-    else { return }
-    surface = created
+  private func attachSurface() {
+    guard let attached = terminal?.makeSurface(in: self) else { return }
+    surface = attached
     syncColorScheme()
     syncFocus()
     updateSize()
@@ -151,10 +136,7 @@ final class SurfaceView: NSView {
     syncColorScheme()
   }
 
-  deinit {
-    windowObservers.forEach { NotificationCenter.default.removeObserver($0) }
-    surface = nil
-  }
+  deinit { windowObservers.forEach { NotificationCenter.default.removeObserver($0) } }
 
   static func surfacePixels(bounds: CGSize, scale: CGFloat) -> (width: UInt32, height: UInt32)? {
     guard scale > 0, bounds.width > 0, bounds.height > 0 else { return nil }

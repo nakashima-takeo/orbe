@@ -52,13 +52,12 @@ final class ChromeStatusRowTests: OrbeTestCase {
 
   func testWorkspaceNameTabsAndCwdCohabitTheRow() throws {
     let wc = WindowController()
-    let host = try rootHost(wc)
+    _ = try rootHost(wc)
 
     wc.flushChrome()
     XCTAssertEqual(wc.statusModel.workspace, "default", "workspace 名が chrome に出る")
 
-    let surface = try XCTUnwrap(findAll(SurfaceView.self, in: host).first, "アクティブタブの surface")
-    surface.currentPwd = "/private/var/orbe-cwd-probe"
+    try XCTUnwrap(wc.activeTab).report(.pwd("/private/var/orbe-cwd-probe"))
     wc.flushChrome()
     XCTAssertEqual(
       wc.statusModel.location, [.dim("/private/var/orbe-cwd-probe")], "cwd は chrome 行に 1 箇所だけ出る")

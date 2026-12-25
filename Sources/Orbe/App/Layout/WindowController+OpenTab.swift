@@ -22,7 +22,8 @@ extension WindowController {
     let group = group(for: initialCwd, in: workspaces[workspaceIndex])
     let tab = wire(
       WorkspaceTab(
-        id: tabIds.next(), cwd: initialCwd, group: group, command: command, env: env))
+        id: tabIds.next(), cwd: initialCwd, group: group, terminal: makeTerminal(),
+        command: command, env: env))
     return place(tab, workspaceIndex: workspaceIndex, selection: selection)
   }
 
