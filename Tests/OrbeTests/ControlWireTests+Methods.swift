@@ -3,31 +3,10 @@ import XCTest
 
 @testable import Orbe
 
-/// 制御プロトコルの各 method が返すものと、ドメインへ届けるものを固定する。
-///
-/// 壊れると何が起きるか: `ControlServer` が result を包むキーを改名しても、method を別の
-/// ドメイン動詞へ誤配線しても、宛先 ID を定数に置き換えても、`error` の有無しか見ていなければ
-/// 1 本も落ちない。`orb tab list` は `result.tabs` を `?? []` で読むので、サーバ側だけ
-/// 改名すればエラーも出さず空表示になる——#50 が名指しした対照実験の応答側。
-///
-/// method 名の過不足は `ControlWireTests+Keys.swift`、params の語（必須・型・optional）は
-/// `ControlWireTests+Params.swift` が持ち、ここは後者の表（`validRequests` / `fixtures`）を借りて応答の側を見る。
 extension ControlWireTests {
 
-  // MARK: - ドメインが返したエラーの素通し
-
-  /// `Result` を返すメソッド群では、エラーコードを決めるのは `ControlServer` ではなく target。
-  /// その `.failure` が書き換えも握り潰しもされず wire に出ることを固定する。
-  ///
-  /// これが spec の `-32004`（宛先 tab が見つからない）と `-32000`（最後の workspace 削除）を
-  /// wire 上で成立させている唯一の経路。どの条件でドメインがそのコードを選ぶかは
-  /// 実 `WindowController` を起こすテストの担保で、ここが見るのは「選ばれたコードが素通しされるか」だけ。
-  ///
-  /// 壊れると、ドメインの拒否が `{"ok":true}` に化けて `orb` が成功と誤読する。
   func testDomainFailureReachesWireUnchanged() {
     let fake = FakeControlTarget()
-    // 既存のどのコードとも重ならない番号にする——`ControlServer` が自前で生んだコードと
-    // 取り違えたまま緑になるのを防ぐ（素通ししたことだけが通過の理由になる）。
     fake.domainFailure = ControlError(code: -31999, message: "domain refused")
     let wire = startWire(target: fake)
     var id = 0
@@ -61,12 +40,6 @@ extension ControlWireTests {
     }
   }
 
-  // MARK: - 成功側（応答キーと宛先への配線）
-
-  /// `list_*` は要素配列を自分の名前のキーで包む。3 つを違う長さにしてあるので、包みキーの
-  /// 改名も別の list への誤配線もここで落ちる。押さえないと、サーバ側だけ `tabs` を改名した
-  /// とき `orb tab list` が `result.tabs` を `?? []` で読んでエラーも出さず空表示になる
-  /// ——#50 が名指しした失敗の応答側。
   func testListMethodsWrapResultsUnderTheirOwnKey() {
     let fake = FakeControlTarget()
     fake.workspaces = [["id": 1]]
@@ -85,8 +58,6 @@ extension ControlWireTests {
     XCTAssertEqual(wrapped(3, "list_agents", "agents"), 3, "list_agents は agents で包む")
   }
 
-  /// タブ宛メソッドの成功ペイロードのキー。`ok` / `text` / `buffer` はクライアントが
-  /// 成否と結果を読む唯一の場所で、キーの改名も真偽の反転もここでしか捕まらない。
   func testTabTargetedSuccessPayloadKeysAreFixed() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -109,8 +80,6 @@ extension ControlWireTests {
       "popup が無ければ completion_accept は buffer: null（zsh はこの非 null で分岐する）")
   }
 
-  /// `activate_workspace` の成功形。ここが固定するのは wire の語（応答キー）で、返った `tabIds` が
-  /// 実際に読めるタブを指すことは `OrbeMcpProcessTests` が実 `WindowController` で見る。
   func testActivateWorkspaceReturnsActiveIdAndTabIds() {
     let fake = FakeControlTarget()
     let workspace = UUID()
@@ -128,9 +97,6 @@ extension ControlWireTests {
     XCTAssertEqual(result?["tabIds"] as? [Int], [11, 12], "mount したタブ一式を tabIds で返す")
   }
 
-  /// 宛先 ID がその method 専用のドメイン動詞へ、値ごと届く。ID を互いに違う値にしてあるので、
-  /// `close_tab` と `focus_tab` を取り違える copy-paste 由来の誤配線も、受け取った ID を
-  /// 定数へ潰す実装ミスも、どちらもここで落ちる。
   func testDestinationIdsReachTheirOwnDomainVerb() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)

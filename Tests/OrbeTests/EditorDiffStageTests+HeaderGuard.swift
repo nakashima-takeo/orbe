@@ -6,19 +6,13 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 見出しの誤破棄防止（`DiffHeaderZone` × `EditorDiffList` × `MetalSurfaceStack` × `OrbeWindowFake`）の結合テスト。
-/// 折りたたみ区画の `redrawZone` 同期再評価・抑止中 `.arrow` カーソル・全解除経路
-/// （枠外離脱・枠外押下・キー・ホイール・窓非アクティブ）・`.staged` 別スロット非誤発動を実経路で検証する。
 extension EditorDiffStageTests {
-  /// 折りたたみ区画で `redrawZone` 経由の同期ホバー再評価だけで `.blocking` と `.arrow` カーソルが成立し、
-  /// 枠外離脱および枠外押下の双方で解除・復帰することを検証する。
   func testHeaderGuardSyncsOnRedrawZoneAndClearsOnExitAndOutsideClick() throws {
     let f = try makeHeaderGuardFixture()
     let pt = try f.controlCenter(.unstageFile)
     let winPt = f.windowPoint(pt)
     let outsideWinPt = f.windowPoint(CGPoint(x: 20, y: 18))
 
-    // 1. `.partial` の `−` 押下 → `.unstaged` 差し替え（手動 stack.hover なしで redrawZone が同期再評価）
     triggerPartialToUnstagedBlock(f, winPt: winPt)
     XCTAssertEqual(f.pressed, [.unstageFile])
     XCTAssertNil(f.zone.hovered, "差し替え直後はホバー強調を抑止する")
@@ -28,7 +22,6 @@ extension EditorDiffStageTests {
     XCTAssertEqual(f.pressed, [.unstageFile], "枠内の連続クリックによる誤破棄を抑止する")
     XCTAssertEqual(f.stack.cursor(at: pt), NSCursor.arrow)
 
-    // 2. ポインタ枠外離脱で解除され、再進入後は通常通りホバー・指カーソル・押下が効く
     f.movePointer(to: outsideWinPt)
     XCTAssertEqual(f.stack.cursor(at: pt), NSCursor.pointingHand, "枠外離脱で .pointingHand へ戻る")
     f.movePointer(to: winPt)
@@ -37,7 +30,6 @@ extension EditorDiffStageTests {
     deliverClick(at: winPt, in: f.window)
     XCTAssertEqual(f.pressed, [.unstageFile, .discardFile])
 
-    // 3. 枠外押下（ポインタ座標はボタン上に残ったまま枠外をクリック）でも解除される
     f.resetToPartial()
     triggerPartialToUnstagedBlock(f, winPt: winPt)
     deliverClick(at: outsideWinPt, in: f.window)
@@ -46,14 +38,11 @@ extension EditorDiffStageTests {
     XCTAssertEqual(f.pressed.last, .discardFile)
   }
 
-  /// 抑止中にポインタを動かさずキー操作・ホイール（スクロール）・窓非アクティブを行っても解除され、
-  /// キー・ホイールでは即座にホバー強調と `.pointingHand` が復帰することを検証する。
   func testHeaderGuardClearsOnKeyWheelAndWindowResignKey() throws {
     let f = try makeHeaderGuardFixture()
     let pt = try f.controlCenter(.unstageFile)
     let winPt = f.windowPoint(pt)
 
-    // 1. キー操作: ポインタを動かさず即座にホバー強調・.pointingHand へ復帰し押下可能
     triggerPartialToUnstagedBlock(f, winPt: winPt)
     try sendKeyA(in: f.window)
     XCTAssertEqual(f.zone.hovered, .discardFile, "キー操作でホバー強調が即復帰")
@@ -61,7 +50,6 @@ extension EditorDiffStageTests {
     deliverClick(at: winPt, in: f.window)
     XCTAssertEqual(f.pressed.last, .discardFile)
 
-    // 2. ホイール（スクロール）: `DiscardGuardWatcher` 経由で解除・復帰する
     XCTAssertTrue(DiscardGuardWatcher.monitoredEvents.contains(.scrollWheel))
     f.resetToPartial()
     triggerPartialToUnstagedBlock(f, winPt: winPt)
@@ -73,7 +61,6 @@ extension EditorDiffStageTests {
     deliverClick(at: winPt, in: f.window)
     XCTAssertEqual(f.pressed.last, .discardFile)
 
-    // 3. 窓非アクティブ（didResignKeyNotification）: 解除され、再アクティブ後は初回クリックから通る
     f.resetToPartial()
     triggerPartialToUnstagedBlock(f, winPt: winPt)
     f.window.isKey = false
@@ -85,15 +72,12 @@ extension EditorDiffStageTests {
     XCTAssertEqual(f.pressed.last, .discardFile)
   }
 
-  /// 抑止中の枠内 `.leftMouseDown` を `DiscardGuardWatcher` が消費して `mouseUp` 誤破棄を防ぎ、
-  /// 反転座標のボタン上端境界（`frame.minY`）の連打でもバイパスされないことを検証する。
   func testHeaderGuardSwallowsInsideDownAndProtectsTopEdgeBoundary() throws {
     let f = try makeHeaderGuardFixture()
     let pt = try f.controlCenter(.unstageFile)
     let winPt = f.windowPoint(pt)
     let outsideWinPt = f.windowPoint(CGPoint(x: 20, y: 18))
 
-    // 1. 抑止中の枠内押下は消費されるため、押下中に枠外ドラッグや打鍵で解除されても mouseUp で誤破棄しない
     triggerPartialToUnstagedBlock(f, winPt: winPt)
     NSApp.sendEvent(.mouse(.leftMouseDown, at: winPt, in: f.window))
     XCTAssertNil(f.stack.press, "抑止中の枠内押下は消費して下層へ通さない")
@@ -109,7 +93,6 @@ extension EditorDiffStageTests {
     NSApp.sendEvent(.mouse(.leftMouseUp, at: winPt, in: f.window))
     XCTAssertEqual(f.pressed, [.unstageFile, .unstageFile], "押下中キー解除後の mouseUp で誤破棄しない")
 
-    // 2. 2 番目見出し（`rulesTop == true`、整数 `frame.minY`）の上端境界連打でも枠内判定が一致し抑止される
     let f2 = try makeHeaderGuardFixture(fileCount: 2, targetIndex: 1)
     let frame = try f2.controlFrame(.unstageFile)
     let topEdge = CGPoint(x: frame.midX, y: frame.minY)
@@ -121,14 +104,11 @@ extension EditorDiffStageTests {
     XCTAssertEqual(f2.stack.cursor(at: topEdge), NSCursor.arrow)
   }
 
-  /// `EditorDiffList.setWatching(false)` と `dismiss()` の双方で誤破棄防止の監視が即終了し、
-  /// 窓離脱後の旧窓操作によるホバー焼き付きや再表示後の抑止残留が起きないことを検証する。
   func testHeaderGuardClearsOnSetWatchingFalseAndDismiss() throws {
     let f = try makeHeaderGuardFixture()
     let pt = try f.controlCenter(.unstageFile)
     let winPt = f.windowPoint(pt)
 
-    // 1. setWatching(false) で監視を終了し、窓離脱後の旧窓キー操作でホバーが焼き付かない
     f.list.setWatching(true)
     triggerPartialToUnstagedBlock(f, winPt: winPt)
     XCTAssertNotNil(f.zone.guardWatcher)
@@ -145,7 +125,6 @@ extension EditorDiffStageTests {
     deliverClick(at: winPt, in: f.window)
     XCTAssertEqual(f.pressed, [.unstageFile, .discardFile])
 
-    // 2. dismiss() で cancelDiscardGuard() が走り、再表示後の初回クリックで .discardFile が通る
     f.resetToPartial()
     triggerPartialToUnstagedBlock(f, winPt: winPt)
     XCTAssertNotNil(f.zone.guardWatcher)
@@ -159,13 +138,10 @@ extension EditorDiffStageTests {
     XCTAssertEqual(f.pressed.last, .discardFile)
   }
 
-  /// 全ステージ済み `.staged`（別スロット）からの解除遷移や、差し替え前の非アクティブ・枠外離脱・
-  /// 同期 `.entered(.discardFile)` 不着では誤破棄防止が誤発動・残留せず、初回クリックがそのまま通る。
   func testHeaderGuardIgnoresStagedSlotTransitionAndPreSwapClearPaths() throws {
     let f = try makeHeaderGuardFixture()
     let outsideWinPt = f.windowPoint(CGPoint(x: 20, y: 18))
 
-    // 1. `.staged` の `✓`（スロット 0）→ `.unstaged(canStage: true, canDiscard: true)`（`↶` はスロット 1）は非発動
     f.setStageState(.staged)
     let stagedPt = try f.controlCenter(.unstageFile)
     let stagedWinPt = f.windowPoint(stagedPt)
@@ -180,7 +156,6 @@ extension EditorDiffStageTests {
     deliverClick(at: discardWinPt, in: f.window)
     XCTAssertEqual(f.pressed.last, .discardFile)
 
-    // 2. `.partial` で押下後、差し替え前に窓が非アクティブになると didResignKeyNotification で .armed が即解除される
     f.resetToPartial()
     let partialPt = try f.controlCenter(.unstageFile)
     let partialWinPt = f.windowPoint(partialPt)
@@ -192,7 +167,6 @@ extension EditorDiffStageTests {
     XCTAssertEqual(f.stack.cursor(at: partialPt), NSCursor.pointingHand, "非アクティブ後の差し替えで残留しない")
     f.window.isKey = true
 
-    // 3. `.partial` で押下後、差し替え前にポインタが枠外離脱すると .armed が解除され残留しない
     f.resetToPartial()
     f.movePointer(to: partialWinPt)
     deliverClick(at: partialWinPt, in: f.window)
@@ -204,7 +178,6 @@ extension EditorDiffStageTests {
     deliverClick(at: partialWinPt, in: f.window)
     XCTAssertEqual(f.pressed.last, .discardFile)
 
-    // 4. `.armed` のまま差し替え時にポインタが枠外へ移っており同期 `.entered(.discardFile)` が届かなければ即解除する
     f.resetToPartial()
     f.movePointer(to: partialWinPt)
     deliverClick(at: partialWinPt, in: f.window)
@@ -218,10 +191,7 @@ extension EditorDiffStageTests {
     XCTAssertEqual(f.pressed.last, .discardFile)
   }
 
-  /// 全折りたたみ一覧および表示不可区画（`.picture`）のみの一覧（テキスト面 0 枚）で、
-  /// ホイール解除後のスクロールにより見出しがポインタから離れたとき破棄ボタンホバー・指カーソルが残留しない。
   func testHeaderGuardWheelScrollClearsHoverInCollapsedAndUnavailableLists() throws {
-    // 1. 全折りたたみ一覧（mounted == 0、pictureIndices == 0）
     let collapsed = try makeHeaderGuardFixture(fileCount: 20, targetIndex: 0)
     let pt0 = try collapsed.controlCenter(.unstageFile)
     let winPt0 = collapsed.windowPoint(pt0)
@@ -233,7 +203,6 @@ extension EditorDiffStageTests {
     XCTAssertNil(collapsed.stack.hoveredButton)
     XCTAssertEqual(collapsed.stack.cursor(at: pt0), NSCursor.arrow, "指カーソルが残留しない")
 
-    // 2. 全表示不可区画一覧（mounted == 0、pictureIndices 非空、先頭に張り付かない 2 番目見出し）
     let unavailable = try makeHeaderGuardFixture(
       fileCount: 8, targetIndex: 1, collapsed: false, unavailable: .notText)
     let pt1 = try unavailable.controlCenter(.unstageFile)

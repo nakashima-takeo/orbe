@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 仮の文書の骨——エクスプローラーのファイル行は 1 回目の押下で仮の文書として開き（ダブルクリックの判定を待たない）、
-/// 2 回目（ダブルクリック）で普通の文書にする。
-///
-/// 壊れると何が起きるか。エクスプローラーで見て回るたびに開いている文書が増える。シングルクリックで開くのがダブルクリック
-/// の猶予だけ遅れる。ダブルクリックしても仮のままで、次のクリックで開いていたファイルが消える。
 @MainActor
 final class EditorPaneViewPreviewTabTests: OrbeTestCase {
   private struct Hosted {
@@ -17,7 +12,6 @@ final class EditorPaneViewPreviewTabTests: OrbeTestCase {
     @MainActor var pane: EditorPaneView { tab.group.view.editor }
   }
 
-  /// 根に a.txt・b.txt・c.txt を置いた幅 900 の面（エクスプローラーを出す）。窓は並べない。
   private func host() throws -> Hosted {
     for name in ["a.txt", "b.txt", "c.txt"] { _ = try caseFile(name, name) }
     let tab = WorkspaceTab.alone(
@@ -33,7 +27,6 @@ final class EditorPaneViewPreviewTabTests: OrbeTestCase {
     return Hosted(tab: tab, window: window)
   }
 
-  /// ツリーの `name` の行の中ほど（面の座標。上の行の下）。
   private func treeRow(_ hosted: Hosted, _ name: String) throws -> NSPoint {
     let index = try XCTUnwrap(hosted.pane.tree.rows.firstIndex { $0.name == name })
     return NSPoint(

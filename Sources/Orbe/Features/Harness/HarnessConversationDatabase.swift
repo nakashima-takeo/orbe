@@ -2,7 +2,6 @@ import Foundation
 import OrbeSessionLog
 import SQLite3
 
-/// ハーネス会話 DB の同期 CRUD。`ON DELETE CASCADE` の連鎖消失を防ぐため更新はすべて `ON CONFLICT ... DO UPDATE` を使う。
 final class HarnessConversationDatabase {
   struct Opened {
     let database: HarnessConversationDatabase
@@ -50,7 +49,6 @@ final class HarnessConversationDatabase {
     try db.transaction(body)
   }
 
-  /// 由来は `workspace_id` と同じく、行を作るときにだけ書く。
   func upsertConversation(_ input: ConversationRowInput) throws {
     let sanitizedTitle = HarnessTextSanitizer.sanitizeTitle(input.title)
     try db.run(
@@ -210,7 +208,6 @@ final class HarnessConversationDatabase {
     try db.run("DELETE FROM conversations WHERE id = ?", [.text(id)])
   }
 
-  /// 閉じた手動の会話は、新しい順に `limit` 件を残してほかを消す。
   func pruneClosedConversations(holding: Set<String>, limit: Int) throws -> Int {
     let cap = max(0, limit)
     let closedIds = try db.select(

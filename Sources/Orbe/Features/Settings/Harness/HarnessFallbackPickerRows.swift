@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 優先順へ候補を追加・置換する検索付きピッカー（全体・役割共通）の行構築。登録できるのは具体的な
-/// `(cli, model)` だけで、CLI 既定は出さない。
 enum HarnessFallbackPickerRows {
   enum Mode: Equatable {
     case add
@@ -12,7 +10,6 @@ enum HarnessFallbackPickerRows {
     case header
     case info
     case option(HarnessFallbackCandidate)
-    /// 置換中の現在値（確定しても変えない）。
     case current
     case fetch(HarnessAgentKind)
     case create(HarnessFallbackCandidate)
@@ -25,7 +22,6 @@ enum HarnessFallbackPickerRows {
     let catalog: HarnessModelCatalogSnapshot
     let probeStatuses: [HarnessAgentKind: HarnessModelProbeStatus]
     let canFetchModels: Bool
-    /// 見出しの使用率・温存（アダプタの可否は含めない）。
     let policy: HarnessFallbackPolicyContext
     let l10n: LocalizationStore
   }
@@ -62,7 +58,6 @@ enum HarnessFallbackPickerRows {
     return result
   }
 
-  /// 開いた直後の選択（置換なら現在値、追加なら先頭の選択可能行）。
   static func initialSelection(_ result: BuildResult) -> Int? {
     result.kinds.firstIndex(of: .current) ?? result.items.firstIndex(where: \.enabled)
   }
@@ -74,7 +69,6 @@ private struct PickerBuilder {
 
   private var l10n: LocalizationStore { input.l10n }
 
-  /// CLI 名だけではない、登録できるモデル ID が入力されているか。
   var acceptsFreeModelId: Bool {
     !query.rawTerm.isEmpty && HarnessIdentifier.isValidModelName(query.rawTerm)
       && HarnessAgentKind(rawValue: query.term) == nil
@@ -91,7 +85,6 @@ private struct PickerBuilder {
     query.listsWholeSection(kind) || text.lowercased().contains(query.term)
   }
 
-  /// 1 CLI 分の見出しと行を足し、検索に一致したモデル行の数を返す。
   func appendSection(
     _ entry: HarnessModelCatalogEntry,
     into result: inout HarnessFallbackPickerRows.BuildResult
@@ -142,7 +135,6 @@ private struct PickerBuilder {
     return options.count
   }
 
-  /// どの CLI にも一致しないモデル ID を、CLI を明示して追加させる。
   func appendCreateOnlySection(
     _ kind: HarnessAgentKind,
     into result: inout HarnessFallbackPickerRows.BuildResult
@@ -258,7 +250,6 @@ private struct PickerBuilder {
   }
 }
 
-/// ピッカーの CLI 見出し（mono・大文字なし）と agy のプール小見出し。右端に使用率・温存を出す。
 struct HarnessPickerHeaderView: View {
   let title: String
   let isPool: Bool
@@ -282,7 +273,6 @@ struct HarnessPickerHeaderView: View {
   }
 }
 
-/// ピッカーの 1 行（現在値の印・モデル名・右端の補足）。行頭の印の枠は印が無いときも幅を保つ。
 struct HarnessPickerRowView: View {
   let title: String
   let isMono: Bool

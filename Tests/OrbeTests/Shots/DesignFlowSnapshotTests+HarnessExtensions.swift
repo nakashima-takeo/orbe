@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス拡張の 3 サブパレット（リポジトリの信頼・プラグイン・ローカル単発）の flow。
-/// 統一カタログの本物の配置（`HarnessExtensionShotFixture`）を未信頼の状態から操作する。
 extension DesignFlowSnapshotTests {
   func testSettingsPaletteHarnessRepositoryTrust() throws {
     let fixture = try HarnessExtensionShotFixture.make(name: "flow-harness-trust")
@@ -135,7 +133,6 @@ extension DesignFlowSnapshotTests {
     settings.settleSubpalette()
   }
 
-  /// root の拡張要約の集計完了を待ち、指定した入口の行番号を返す。
   private func scannedRootIndex(
     _ id: SettingsSubpaletteID, in settings: SettingsPaletteModel
   ) throws -> Int {
@@ -145,7 +142,6 @@ extension DesignFlowSnapshotTests {
     return index
   }
 
-  /// インライン信頼確認面で `Enter` により信頼し、`esc` で元の面へ戻る。
   private func trustAndReturn(in settings: SettingsPaletteModel) {
     settings.render.onActivate()
     settings.render.onEscape()

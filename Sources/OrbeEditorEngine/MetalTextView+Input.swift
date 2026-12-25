@@ -1,14 +1,9 @@
 import AppKit
 import OrbeEditorCore
 
-/// IME（NSTextInputClient）。呼び出しの意味は NSTextView と同じ——範囲は場の文の座標（UTF-16）で、未確定の文字も文にある。
-/// どの呼び出しも主の場（→ `MetalTextSurface.primarySite`）へ渡す。文を変える呼び出しは場の編集係の IME の入口へ渡し、
-/// 読む呼び出しは編集の状態と取引の中の写しから答える（打鍵の取引の途中でも、IME が直後に読み返す値は最新）。
 extension MetalTextView: @preconcurrency NSTextInputClient {
-  /// 主の場（主が編集の場でなければ nil）。
   private var site: EditingSite? { surface?.primarySite }
 
-  /// IME の呼び出しは面自身の入力（打鍵の中なら打鍵の処理の終わり、候補窓のクリックなど打鍵の外ならその場で出す）。
   func insertText(_ string: Any, replacementRange: NSRange) {
     guard let surface, let site else { return }
     let plain = (string as? NSAttributedString)?.string ?? string as? String ?? ""
@@ -69,8 +64,6 @@ extension MetalTextView: @preconcurrency NSTextInputClient {
     ]
   }
 
-  /// 範囲の 1 行目の矩形（スクリーン座標）。範囲は 1 行目の中身の終わり（折り返した行では、範囲の先頭の段の終わり）で
-  /// 切り、文の外なら末尾の幅 0。変換中の未確定の中は `MarkedLineGeometry` で答える（長い行でも打鍵ごとに行を組まない）。
   func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
     guard let site, let env = site.editingEnvironment(), let window else { return .zero }
     let text = env.text
@@ -91,8 +84,6 @@ extension MetalTextView: @preconcurrency NSTextInputClient {
           site.textRect(clipped, row: row, env, marked: marked, upstream: upstream)), to: nil))
   }
 
-  /// 点を含む字の位置（主の場の文の座標。主の場の字の上でなければ NSNotFound——行末より右・字の無い行・文の
-  /// 外・主でない場や絵の差し込みの上。macOS 26 の NSTextView と同じ）。
   func characterIndex(for point: NSPoint) -> Int {
     guard let window else { return NSNotFound }
     let viewPoint = convert(window.convertPoint(fromScreen: point), from: nil)
@@ -104,10 +95,6 @@ extension MetalTextView: @preconcurrency NSTextInputClient {
     return site.character(at: local)?.location ?? NSNotFound
   }
 
-  /// 点（view の座標）の下の編集の場が、キーの行き先の面の主の場ならそれ（ほかの面・主でない場の上や、絵の差し込みの上で
-  /// 入力欄でない所なら nil）。
-  /// IME は答えの位置を他の口と同じ主の場の座標として読むので、主でない場の位置は答えない——変換中に別の場の字を押した
-  /// とき、その位置が変換中の範囲と数の上で重なって IME に押下を取られない。
   private func primarySite(at point: CGPoint) -> EditingSite? {
     guard let surface, place?.surface(at: point) === surface, let primary = surface.primarySite
     else { return nil }
@@ -133,7 +120,6 @@ extension MetalTextView: @preconcurrency NSTextInputClient {
 
   func drawsVerticallyForCharacter(at charIndex: Int) -> Bool { false }
 
-  /// 点を含む字（`characterIndex(for:)` と同じ字）の左端から右端までのうち、点までの割合。
   func fractionOfDistanceThroughGlyph(for point: NSPoint) -> CGFloat {
     guard let window else { return 0 }
     let viewPoint = convert(window.convertPoint(fromScreen: point), from: nil)
@@ -153,7 +139,6 @@ extension MetalTextView: @preconcurrency NSTextInputClient {
     return x1 > x0 ? min(max((x - x0) / (x1 - x0), 0), 1) : 0
   }
 
-  /// 選択（変換中は IME の注目位置）の見えている部分の矩形（スクリーン座標）。キャレットは幅 0 の選択。
   var unionRectInVisibleSelectedRange: NSRect {
     guard let site, let env = site.editingEnvironment(), let window else { return .zero }
     let selection = selectedRange()
@@ -182,15 +167,11 @@ extension MetalTextView: @preconcurrency NSTextInputClient {
       convert(site.surface.viewRect(shown.isNull ? union : shown), to: nil))
   }
 
-  /// 主の場の文の見えている区画（スクリーン座標）。
   var documentVisibleRect: NSRect {
     guard let window, let site else { return .zero }
     return window.convertToScreen(convert(site.surface.viewRect(site.textArea), to: nil))
   }
 
-  // MARK: - 未確定の文字
-
-  /// 未確定の文字の改行を文書の作法へ揃え、中の選択をずらす。
   private static func normalize(
     _ string: NSAttributedString, selected: NSRange, to lineBreak: LineBreak
   ) -> (NSAttributedString, NSRange) {
@@ -215,9 +196,6 @@ extension MetalTextView: @preconcurrency NSTextInputClient {
     return (result, NSRange(location: location, length: max(0, end - location)))
   }
 
-  /// 未確定の文字の見た目。下線・文節・地の属性があれば文節の列（IME が選んでいるのは太い下線の文節）、無ければ地で塗り、
-  /// 中の選択に長さがあればそこを選んでいる文節にする。下線の色が透明なら指定が無いものとする。IME が指定した色は、他の
-  /// 色と同じく外観 `appearance` で面の描く色空間 `space` に解く。
   static func appearance(
     of string: NSAttributedString, selected: NSRange, appearance: NSAppearance, space: CGColorSpace
   ) -> MarkedAppearance {
@@ -258,9 +236,6 @@ extension MetalTextView: @preconcurrency NSTextInputClient {
 }
 
 // swiftlint:disable unused_setter_value
-/// 自動修正・スペル・引用符とダッシュの置換・テキストの置換・データとリンクの検出・補完・予測入力・数式の補完・
-/// Writing Tools は、面では働かない（コードを書く面なので）。AppKit の型は書き換えられる値として宣言するが、面は
-/// 常に切る（書かれても受けない）。
 extension MetalTextView: @preconcurrency NSTextInputTraits {
   var autocorrectionType: NSTextInputTraitType {
     get { .no }

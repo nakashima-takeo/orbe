@@ -3,19 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// タブのエージェント状態の読み（タブグリフ）、報告の反映（`TerminalTabBody.applyReport`）、`idle` への書き戻し
-/// （`WorkspaceTab+Agent`）。
-///
-/// `idle` への書き戻しの入口は 2 つ——タブ活性化による done のフォーカス消費（自動）と、
-/// タブのコンテキストメニューによるリセット（ユーザー操作）。どちらも同一性・文言・
-/// 状態変化時刻を保ったまま state だけを `idle` に落とす。ここが崩れると resume できない agent が生まれるか、
-/// Attention の並びが書き戻しのたびに先頭へ跳ねる。
-///
-/// `agent_state` 制御イベントとして何が流れるかは `AgentStateEmitTests` が、
-/// メニューからの配線（宛先の解決・chrome 再投影）は `ChromeTabContextMenuTests` が持つ。
 extension TerminalTabTests {
-
-  // MARK: - agentStateKind
 
   func testGlyphNilWhenNoActiveState() {
     let none = WorkspaceTab.alone(cwd: "/tmp")
@@ -35,13 +23,6 @@ extension TerminalTabTests {
     }
   }
 
-  // MARK: - applyReport（文言と状態変化の時刻）
-
-  /// 文言と状態変化の時刻は、状態が替わる報告で決め直す。同じ状態の報告が続くあいだ、時刻は動かず、文言は新しい報告のもの
-  /// になる。ただし、ツール由来（`"tool"`）の文言は、ツール由来でない報告では替わらない。
-  ///
-  /// 崩れると、質問の文言が数秒後の通知の定型文で上書きされる・答え終えた待ちの文言が残る・Attention の並びと経過時間が報告の
-  /// たびに動く、のいずれかになる。出所の語は orbe-report が送る文字列なので、語そのものを書く。
   func testReportsSettleMessageAndStateChangedAt() throws {
     struct Step {
       let state: String
@@ -97,8 +78,6 @@ extension TerminalTabTests {
     }
   }
 
-  // MARK: - consumeDoneState
-
   func testConsumeKeepsWaitingAndWorking() {
     for state in ["waiting", "working"] {
       let tab = WorkspaceTab.alone(cwd: "/tmp")
@@ -119,8 +98,6 @@ extension TerminalTabTests {
     XCTAssertEqual(
       tab.terminalBody!.agentSlot.session, session, "resume 用の同一性（command・sessionId）は保持")
   }
-
-  // MARK: - resetAgentState（タブのコンテキストメニューによるリセット）
 
   func testResetSettlesEveryReportedStateToIdle() {
     for state in ["waiting", "working", "done"] {

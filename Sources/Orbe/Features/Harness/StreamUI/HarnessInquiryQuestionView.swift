@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 確認カードの質問型コンテンツ（質問本文・枠なし 2 段選択肢・常設「その他」自由入力・下端 1 行操作）。
 struct HarnessInquiryQuestionView: View {
   let inquiryId: String
   let questions: [HarnessUserQuestion]

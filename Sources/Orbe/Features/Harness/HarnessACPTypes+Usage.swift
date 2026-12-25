@@ -1,21 +1,17 @@
 import Foundation
 
-/// ACP `usage_update` の累積コスト。
 struct HarnessACPCost: Equatable, Sendable {
   let amount: Double
   let currency: String
 }
 
-/// `claude-agent-acp` が `usage_update` の `_meta["_claude/rateLimit"]` に添付するプラン枠の計測値。
 struct HarnessACPClaudeRateLimit: Equatable, Sendable {
   let rateLimitType: String?
   let status: HarnessQuotaWindowStatus?
-  /// 使用割合（0.0...1.0）。未報告・不正値は `nil`。
   let utilization: Double?
   let resetsAt: Date?
 }
 
-/// ACP `session/update` の `usage_update`。各項目は独立に検証され、不正な項目だけが `nil` になる。
 struct HarnessACPUsageUpdate: Equatable, Sendable {
   let used: Int64?
   let size: Int64?
@@ -32,13 +28,10 @@ enum HarnessQuotaPoolState: Equatable, Sendable {
 struct HarnessACPQuotaMeter: Equatable, Sendable {
   let meterId: String
   let label: String?
-  /// 使用率（0〜100。上限超過時は 100 を超え得る）。
   let usedPercent: Double?
-  /// ISO 8601 期間（`"PT5H"`, `"P7D"` 等）。
   let window: String?
   let resetsAt: Date?
   let status: HarnessQuotaWindowStatus?
-  /// 従量課金枠の使用額・上限額・残高（`unit` 単位）。
   let used: Double?
   let limit: Double?
   let remaining: Double?
@@ -69,7 +62,6 @@ struct HarnessACPQuotaMeter: Equatable, Sendable {
   }
 }
 
-/// JSON-RPC `-32003`（プラン枠の上限到達）の `error.data`。どの項目も欠け得る。
 struct HarnessACPQuotaExceededData: Equatable, Sendable {
   let poolId: String?
   let meterId: String?
@@ -85,7 +77,6 @@ struct HarnessACPQuotaPool: Equatable, Sendable {
   let meters: [HarnessACPQuotaMeter]
 }
 
-/// ACP 拡張 `quota/status` 応答および `quota/status_update` 通知の本体。
 struct HarnessACPQuotaStatus: Equatable, Sendable {
   let pools: [HarnessACPQuotaPool]
 }
@@ -199,7 +190,6 @@ extension HarnessACPDecode {
     )
   }
 
-  /// `-32003` の `error.data` を復号する。`data` が無い・空でも超過そのものは確定しているため値を返す。
   static func quotaExceededData(from data: HarnessJSONValue?) -> HarnessACPQuotaExceededData {
     let obj = data?.objectValue ?? [:]
     let nonEmpty: (String) -> String? = { key in
@@ -214,7 +204,6 @@ extension HarnessACPDecode {
     )
   }
 
-  /// RFC 3339 の日時（小数秒あり・なしの双方）を復号する。
   static func rfc3339Date(_ raw: String) -> Date? {
     let fractional = ISO8601DateFormatter()
     fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

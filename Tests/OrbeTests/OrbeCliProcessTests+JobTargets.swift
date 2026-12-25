@@ -1,8 +1,5 @@
 import XCTest
 
-/// 実行と予定の回の操作で、対象が決まらない引数を、送らずに拒否すること。
-///
-/// 壊れると何が起きるか: 指定の一部を黙って無視し、意図と違う回やステップを操作する。
 extension OrbeCliProcessTests {
   func testAnAmbiguousTargetOfAJobOperationIsRejected() {
     let run = UUID().uuidString

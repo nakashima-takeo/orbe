@@ -3,7 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 片側不在の末尾改行センチネル行に対する `DiffLayers.merge` の分割不変条件テスト。
 extension DiffLayersTests {
   private struct SentinelCase {
     let name: String
@@ -12,7 +11,6 @@ extension DiffLayersTests {
     let expectedKinds: [String]
   }
 
-  /// 片側不在の末尾改行センチネル行だけが独立した `.staged` セグメントや `.overlap` 上段ハンクにならない。
   func testOneSidedTrailingNewlineSentinelNeverFormsEmptyStagedUnit() {
     let cases = [
       SentinelCase(name: "AM 末尾改行削除", index: "a\nb\n", work: "a\nb", expectedKinds: ["S", "O"]),
@@ -28,7 +26,6 @@ extension DiffLayersTests {
     ]
     for sample in cases { verifySentinelCase(sample) }
 
-    // 100 行新規ファイルで末尾改行削除しても先頭 99 行は .staged のまま、最終行 99 + センチネル 100 だけが .overlap。
     let limit = LineDiff.diff
     let bigIndex = (0..<100).map { "line\($0)\n" }.joined()
     let bigIndexRope = TextRope(bigIndex)
@@ -54,8 +51,6 @@ extension DiffLayersTests {
     let expectedUnstageLines: [Set<Int>]
   }
 
-  /// `AM` の複数行編集・先頭行境界編集・空ファイル化で、`.overlap` 上段の偽分裂や未編集最終行の巻き込みを起こさず
-  /// 正確な分割・解除対象行・進捗比を保つ。
   func testAMMultiLineAndBoundaryEditsPreserveSplitAndUpperOverlap() throws {
     let cases = [
       MultiLineAMCase(

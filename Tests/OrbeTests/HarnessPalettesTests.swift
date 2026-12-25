@@ -6,13 +6,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 統合モデルポップオーバー（`HarnessModelPaletteModel`）と `sessions` ポップオーバー（`HarnessSessionsPaletteModel`）の
-/// 全 3 CLI 横断の行構成・現在チェック・絞り込み（前方一致優先・`<cli> <語>` 指定・該当なし時の任意 ID）・
-/// 未導入 CLI の設定誘導・入力欄の `←` 保護、および `s1` 根 DFS 先行順（兄弟 `seq` 昇順・孤立末尾・深さ上限 4）・
-/// ID 錨追従・閲覧切替を守る。
-///
-/// 壊れると何が起きるか。別 CLI の候補が出ず親を切り替えられない、未キャッシュ CLI に任意 ID を渡せない、
-/// 検索欄で `←` カーソル移動が奪われる、`sessions` で親子関係と深さが食い違いライブ更新で選択が飛ぶ。
 @MainActor
 final class HarnessPalettesTests: PaletteCardWindowTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -27,8 +20,6 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     palette.content.rows.first { $0.id == id }
   }
 
-  /// 全 3 CLI の節・現在チェックと初期選択・未キャッシュ CLI の「既定モデル」行と、
-  /// 大小非区別の前方一致優先絞り込み（`.pointer` → `.keyboard`）・CLI 名一致・ライブ候補追従を守る。
   func testModelPopoverSectionsCurrentCheckDefaultsAndFiltering() throws {
     let loc = LocalizationStore(language: .ja)
     let stub = HarnessModelTargetStub()
@@ -56,7 +47,6 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     XCTAssertEqual(palette.selectedId, "claude/option/claude-sonnet-4-6")
     XCTAssertEqual(palette.modality, .keyboard, "絞り込みで先頭候補へ移り、キーボード操作へ戻す")
 
-    // ライブ候補の追従と前方一致優先（部分一致の gpt-5.4-mini より前方一致の mini-codex を先に出す）。
     stub.options[.codex] = DesignSceneFixtures.harnessCatalogOptions(["gpt-5.4-mini", "mini-codex"])
     palette.sync()
     palette.query = "mini"
@@ -68,8 +58,6 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     XCTAssertEqual(palette.content.rows.count, 2)
   }
 
-  /// `<cli> <ID>` で未キャッシュ CLI へ任意 ID を指定でき、どの CLI にも一致しない妥当な語は未キャッシュ CLI への
-  /// 任意 ID 行（初期選択なし）として出す。不正な語は案内だけを出し、未導入 CLI は設定画面へ誘導する。
   func testModelPopoverScopedCustomIdFallbackInvalidIdAndSetupRow() throws {
     let loc = LocalizationStore(language: .ja)
     let stub = HarnessModelTargetStub()
@@ -114,7 +102,6 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
       "未キャッシュ CLI が無いときは任意 ID を出さず該当なしを案内する")
   }
 
-  /// 実窓上の検索欄で `←` が入力欄のカーソル左移動として働き、`↓` は候補移動、`esc` は閉鎖になる。
   func testModelPopoverCardKeepsLeftArrowInFieldAndRoutesArrowsAndEscape() throws {
     let palette = HarnessModelTargetStub().makePalette()
     var dismissed = 0
@@ -147,7 +134,6 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     XCTAssertEqual(dismissed, 1)
   }
 
-  /// セッション一覧の行は深さ 4 までインデントを深め、それより深い行は 4 段で頭打ちにして役割名とモデルの幅を残す。
   func testSessionRowIndentStopsDeepeningBeyondFourLevels() {
     func rowWidth(depth: Int) -> CGFloat {
       let row = HarnessSessionsPaletteModel.Row(
@@ -163,9 +149,6 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     XCTAssertEqual(rowWidth(depth: HarnessSession.maxNestingDepth), rowWidth(depth: 4))
   }
 
-  /// `sessions` ポップオーバーは `s1` 根 DFS 先行順（同一親兄弟 `seq` 昇順・孤立末尾 `seq` 昇順・
-  /// 論理深さ）で並び、待ち件数・初期選択・ライブ更新時の ID 錨＆`.pointer` 維持・
-  /// 錨消失時の直前位置クランプ・閲覧切替を守る。
   func testSessionsPaletteDfsPreorderSiblingSeqOrphansDepthClampAnchorAndSelection() {
     func summary(
       _ id: String, seq: Int, parent: String?, role: String? = nil,
@@ -221,9 +204,6 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
       inquiries: inquiries)
   }
 
-  /// 一覧内の非ルート同一役割が 2 件以上のときだけ識別用 ID を添え、単独役割・役割なし・ルートには添えない。
-  /// 孤立ノードや制御文字除去後の役割衝突も対象とし、ライブ更新で重複が解消すると ID 併記を外す。
-  /// ルート判定は `id == "s1"` に一貫させ、`parentId == nil` でも `id != "s1"` の孤立ノードは非ルートとして扱う。
   func testSessionsPaletteDuplicateRoleDisambiguationAndRootSelectionContract() {
     func summary(
       _ id: String, seq: Int, parent: String?, role: String? = nil
@@ -252,7 +232,6 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
       palette.rows.map(\.disambiguationId), [nil, "s2", "s3", nil, nil, nil, "root-alt", "s8"],
       "非ルートで無害化後に 2 件以上重複する役割（孤立ノード含む）だけに ID を添え、ルートの role や役割なし子は対象外")
 
-    // ライブ更新で重複の片方が消えると残った行の識別用 ID も外れる。
     palette.update(
       snapshot: .init(
         sessions: sessions.filter { $0.id != "s3" && $0.id != "s8" }, inquiries: [],
@@ -283,7 +262,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     XCTAssertEqual(palette.selectedId, "s3", "ライブ更新で上に行が増えても ID 錨で選択セッションを維持する")
     XCTAssertEqual(palette.modality, .pointer, "ライブ更新の復元では .pointer モダリティを奪わない")
 
-    palette.jump(1)  // s8
+    palette.jump(1)
     XCTAssertEqual(palette.selectedId, "s8")
     palette.update(
       snapshot: .init(

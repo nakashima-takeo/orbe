@@ -1,6 +1,5 @@
 import AppKit
 
-/// ドラッグの偽物。落とす位置（窓の座標）・板・送り手・送り手が許す操作をテストが決めて、受け手の口を直に呼ぶ。
 @MainActor
 public final class FakeDraggingInfo: NSObject, @preconcurrency NSDraggingInfo {
   public var draggingLocation: NSPoint

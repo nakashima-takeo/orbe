@@ -43,7 +43,6 @@ extension HarnessConfigDatabase {
     ) STRICT;
     """
 
-  /// v2 で加えたフォールバック優先順・直近手動選択・プール温存の 7 表（v1 からの移行でも同じ文で作る）。
   static let fallbackTablesSchema = """
     CREATE TABLE global_fallback_priority (
       singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
@@ -91,7 +90,6 @@ extension HarnessConfigDatabase {
     ) STRICT;
     """
 
-  /// チーム共有ファイル（`CLAUDE.md`／`AGENTS.md`）の生バイト SHA-256 信頼（v2 → v3 の移行でも同じ文で作る）。
   static let sharedInstructionTrustSchema = """
     CREATE TABLE shared_instruction_trust (
       repo_scope_kind TEXT NOT NULL CHECK (repo_scope_kind IN ('git', 'directory')),
@@ -103,8 +101,6 @@ extension HarnessConfigDatabase {
     ) STRICT;
     """
 
-  /// v3 で加えたリポジトリ単位の信頼とプラグイン有効／無効の 3 表（v2 からの移行でも同じ文で作る）。
-  /// グローバルのプラグイン状態は既定が有効のため、無効化したプラグインだけを行として持つ。
   static let extensionTablesSchema = """
     CREATE TABLE trusted_repositories (
       repo_scope_kind TEXT NOT NULL CHECK (repo_scope_kind IN ('git', 'directory')),

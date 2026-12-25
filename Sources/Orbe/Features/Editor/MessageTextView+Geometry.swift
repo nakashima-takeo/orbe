@@ -1,9 +1,6 @@
 import AppKit
 
-/// 欄の見えている範囲と組みの位置関係。
 extension MessageTextView {
-  /// 中身が見えている高さを越え、縦にスクロールできるか。長い貼り付けの直後でも全文を組まないよう、見えている高さを
-  /// 少し越える分までだけ組んで判定する。
   var canScrollVertically: Bool {
     guard let scrollView = enclosingScrollView else { return false }
     let visibleHeight = scrollView.contentView.bounds.height
@@ -20,7 +17,6 @@ extension MessageTextView {
     return layout.usedRect(for: container).height + verticalInsets > visibleHeight + 1
   }
 
-  /// キャレットが先頭の視覚行にあるか（空欄・未レイアウト時は論理改行で判定）。
   var isCaretAtFirstVisualLine: Bool {
     let text = string as NSString
     let length = text.length

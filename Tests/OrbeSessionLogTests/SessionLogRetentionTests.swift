@@ -3,7 +3,6 @@ import XCTest
 
 @testable import OrbeSessionLog
 
-/// 保持規則。壊れるとログが際限なく育つか、30 日以内の行が消える。
 final class SessionLogRetentionTests: XCTestCase {
   func testDropsRowsOlderThanRetention() {
     let now = Fixture.base.addingTimeInterval(30 * 86400)

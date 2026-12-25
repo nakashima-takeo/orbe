@@ -6,7 +6,6 @@ import XCTest
 @testable import Orbe
 
 extension EditorDiffListPullRequestTests {
-  /// PR #1 とキャッシュ済み PR #2 を切り替えられるテスト用ホストを作る。
   func makeTwoPullRequestHost() throws -> TwoPullRequestHost {
     let repo = try TempGitRepo()
     let base = repo.head()

@@ -5,9 +5,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// `RowBand` の非インタラクティブ入力遮断・複数帯と単一面/並列切替・色空間変化時の再描画検証。
 extension SurfaceRowBandTests {
-  /// 並列 `.pair` で左面の `.rowBand` を押しても、右面の `keySurface`・フォーカス・キャレットを奪わない。
   func testPairedRowBandClickDoesNotStealKeySurfaceOrSelection() throws {
     let pairSize = CGSize(width: 240, height: 220)
     let left = try open("left0\nleft1\n", name: "l.txt", size: pairSize, placed: false)
@@ -44,7 +42,6 @@ extension SurfaceRowBandTests {
     XCTAssertEqual(right.surface.selectedRange, NSRange(location: 3, length: 0))
   }
 
-  /// `.rowBand` は他ビューから `firstResponder` を奪わず、ドロップと IME 座標問い合わせを拒否する。
   func testRowBandDoesNotStealFocusAndRejectsDropAndIME() throws {
     let text = "https://example.com\nalpha\nbeta\n"
     let setup = try makeHostedBandWindow(text: text)
@@ -84,7 +81,6 @@ extension SurfaceRowBandTests {
     XCTAssertEqual(view.characterIndex(for: screenBand), NSNotFound, "帯上は IME 座標を持たない")
   }
 
-  /// `.rowBand` へポインタが移ると URL 下線が消えて矢印カーソルになり、最終行の後の帯へのドラッグ選択は本文末尾まで伸びる。
   func testRowBandClearsLinkPointerAndEndsTrailingDragAtDocumentEnd() throws {
     let setup = try makeHostedBandWindow(text: "https://example.com\nalpha\nbeta\n")
     let (opened, view) = (setup.opened, setup.view)
@@ -117,8 +113,6 @@ extension SurfaceRowBandTests {
       "最終行の後の帯へのドラッグ選択は本文末尾まで届く")
   }
 
-  /// 1 区画に複数帯（上段・下段・下端線）を置くと各帯の縦区間だけ通常境線が抜けて間の行は残り、
-  /// 同一面を `.pair` ↔ `.surface` で切り替えると単一面描画が正しく切り替わる。
   func testMultipleBandsDividerSubtractionAndPairedSingleSwitching() throws {
     let pairSize = CGSize(width: 240, height: 260)
     let setup = try makeMultiBandPairStack(pairSize: pairSize)
@@ -163,8 +157,6 @@ extension SurfaceRowBandTests {
       ".surface → .pair 復帰で左面単独の帯描画が再び抑止される")
   }
 
-  /// `zones` を持たず飾り帯アイコンのみを持つ面で色空間が sRGB から Display P3 へ変わったとき、
-  /// 飾り帯のアイコン画素も新しい色空間で描き直される。
   func testRowBandIconRepaintsWhenColorSpaceChangesWithoutZones() throws {
     let opened = try open("line0\nline1\n", name: "a.txt", size: size)
     let surface = opened.surface
@@ -188,7 +180,6 @@ extension SurfaceRowBandTests {
     XCTAssertGreaterThan(iconP3[1], 30, "Display P3 変換後の緑成分が出る")
   }
 
-  /// 空白文字を含む `RowBand` と見出しテキストを `.pair` 区画に載せても `atlasDirty` が立たず描画ループが停止する。
   func testPairedBandAndHeaderWithWhitespaceStopRenderLoop() throws {
     let pairSize = CGSize(width: 240, height: 220)
     let left = try open("line0\nline1\n", name: "l.txt", size: pairSize, placed: false)
@@ -243,8 +234,6 @@ extension SurfaceRowBandTests {
     let dirty = RenderThread.shared.performAndWait { $0.place(id)?.atlasDirty ?? true }
     XCTAssertFalse(dirty, "空白グリフで atlasDirty が立たない")
   }
-
-  // MARK: - 補助
 
   private struct HostedBandWindow {
     let opened: Opened

@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 履歴のどの試行も使っていない、ジョブの会話の整理。
 extension JobRunnerTests {
   private typealias Support = HarnessEngineTestSupport
 
@@ -28,7 +27,6 @@ extension JobRunnerTests {
     (try? harness.conversationStore.loadConversation(id: conversation.uuidString)) != nil
   }
 
-  /// 消えるのは、履歴から実行が消えて、どの試行も使わなくなったジョブの会話だけ。
   func testOnlyJobConversationsWithoutHistoryAreDeleted() throws {
     try Support.stageBundledOrbeMcp()
     var tabs: Set<UUID> = []
@@ -57,7 +55,6 @@ extension JobRunnerTests {
     pumpMain(until: { !isSaved(used) }, "履歴から消えた実行の会話が残っている")
   }
 
-  /// 始まらなかった実行が続いても、動いた実行の会話は残る。動いた実行が履歴から押し出されると消える。
   func testAConversationLastsAsLongAsItsRunStaysInTheHistory() throws {
     try Support.stageBundledOrbeMcp()
     harness.conversationsInTabs = { [] }
@@ -85,7 +82,6 @@ extension JobRunnerTests {
     pumpMain(until: { !isSaved(used) }, "履歴から消えた実行の会話が残っている")
   }
 
-  /// 使っている会話の一覧か、タブの会話が分からないうちは、1 件も消さない。
   func testNothingIsDeletedWhileTheReferencesAreUnknown() throws {
     try Support.stageBundledOrbeMcp()
     let unused = saveConversation(.job)
@@ -118,7 +114,6 @@ extension JobRunnerTests {
     XCTAssertEqual([used, unused].map(isSaved), [true, false], "起動時の回収の後に整理する")
   }
 
-  /// ジョブ DB を作り直すと、それまでの会話を使った実行が分からなくなる。作り直した起動でも、その後の起動でも残す。
   func testConversationsOlderThanTheHistoryAreKept() throws {
     harness.conversationsInTabs = { [] }
     let start = Date()

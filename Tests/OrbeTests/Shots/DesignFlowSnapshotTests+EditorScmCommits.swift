@@ -6,18 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// Changes のコミット差分・グラフタブ・変更タブ下部「未 push のコミット」の flow（fixture は `ScmFixtures.commitScene`、
-/// Dark / Light 両外観、窓は見本と同じ 1440×1000）:
-/// 0. 変更タブ＋下部「未 push のコミット」（見本 `01_changes_dark` / `02_changes_light` 照合）
-/// 1. 「未 push のコミット」の先頭の行のメニュー（行に枠）
-/// 2. グラフタブで 2 コミット同時展開＋マージコミット一覧（見本 `06_graph_commit_all` 照合）
-/// 3. 選んでいないコミットの行のメニュー（行に枠）
-/// 4. 子ファイル個別＋戻りボタン `<sha> 一覧`（見本 `07_graph_commit_single` 照合）
-/// 5. 左列閉時 `<sha>（一覧）` の上のバーの今の項目と ⌘P ドロップダウン
-/// 6. 左列閉時 `<sha> <ファイル名>` の上のバーの今の項目と ⌘P ドロップダウン
-/// 7. 空コミット（「変更ファイルはありません」カード）
-/// 8. 浅いクローン境界の取得不可コミット（理由＋「再読込」ボタン）
-/// 9. `git fetch --unshallow` 後に「再読込」ボタン押下でコミット一覧へ復帰
 extension DesignFlowSnapshotTests {
   func testEditorScmCommits() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal のデバイスが無い環境では面を作らない")
@@ -100,7 +88,6 @@ extension DesignFlowSnapshotTests {
     ]
   }
 
-  /// 「未 push のコミット」の先頭の行の右クリックのメニューを開いた姿にする（→ `openMenu`）。
   private func openUnpushedMenu(_ pane: EditorPaneView) -> () -> Void {
     let rows = pane.scm.unpushedRows
     let first = NSPoint(x: rows.viewport.midX, y: rows.contentTop + rows.rowHeight / 2)

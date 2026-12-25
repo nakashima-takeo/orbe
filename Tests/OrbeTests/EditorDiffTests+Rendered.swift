@@ -6,8 +6,6 @@ import XCTest
 @testable import OrbeEditorEngine
 
 extension EditorDiffTests {
-  /// diff で読んでいた所——折り返した長い段落の途中——は、「ファイルを開く」で出た整形表示の上端に来て、整形表示で読んだ所は、
-  /// 戻った diff の上端に来る。壊れると、レビューの途中で文書を整形表示で読むたびに、両方で読んでいた所を探し直す。
   func testTheDiffAndTheRenderedFormShareTheReadingPosition() throws {
     let paragraph = (1...600).map { String(format: "語%04d", $0) }.joined(separator: " ")
     try repo.write("a.md", "# 見出し\n\n\(paragraph)\n\n終わり\n")

@@ -4,11 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 実行の作業場と同じ名前のブランチか、同じ場所のフォルダを、使用者が作ったとき。
-///
-/// 壊れると何が起きるか: 使用者のブランチとファイルが、ジョブの片付けで消える。ジョブが、使用者の worktree を書き換える。
 extension JobRunnerTests {
-  /// 使用者が作るもの。
   private enum Rival: CaseIterable {
     case branch
     case folder
@@ -23,14 +19,12 @@ extension JobRunnerTests {
       }
     }
 
-    /// 残したことの説明。
     func note(for worktree: JobWorktree) -> String {
       let left = self == .branch ? "branch \(worktree.branch)" : worktree.path
       return "\(left) is left: it is not known to have been made by this run"
     }
   }
 
-  /// 使用者の作ったものだけが残っている。
   private func assertOnly(
     _ rival: Rival, isLeftOf worktree: JobWorktree, in repo: TempGitRepo,
     file: StaticString = #filePath, line: UInt = #line
@@ -49,7 +43,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 消した作業場の代わりに `rival` を置く。
   private func replace(_ worktree: JobWorktree, with rival: Rival, in repo: TempGitRepo) throws {
     XCTAssertTrue(repo.git(["worktree", "remove", "--force", worktree.path]).isSuccess)
     XCTAssertTrue(repo.git(["branch", "-q", "-D", worktree.branch]).isSuccess)
@@ -82,7 +75,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 作成と片付けのどの時点で強制終了しても、使用者が次の起動の前に作ったものは残す。
   func testThingsMadeBeforeTheNextLaunchAreNotTaken() throws {
     let repo = try openRepository()
     let gate = try CommandGate()
@@ -130,7 +122,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 残した作業場の場所に使用者が作った worktree では、やり直さない。
   func testAWorktreeMadeInPlaceOfTheKeptOneIsNotReused() throws {
     let repo = try openRepository()
     try register("job", Self.location(), steps: [Self.shell("a", "false")])
@@ -151,7 +142,6 @@ extension JobRunnerTests {
     assertOnly(.worktree, isLeftOf: kept, in: repo)
   }
 
-  /// `post-checkout` フックが失敗すると、フックの名前と終了コードを理由にし、作った作業場を消す。
   func testAFailedHookIsNamedInTheReason() throws {
     let fixture = try GitHangFixture()
     folders[Self.workspace] = fixture.root

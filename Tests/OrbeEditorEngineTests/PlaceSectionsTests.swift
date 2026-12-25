@@ -2,14 +2,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 区画の列と上端と高さを、写さずに持ち回る仕組み——最後に出したときの上端と高さ（今の覚えに、出した後に変えた区画の前の
-/// 高さを重ねて引く）と、描画スレッドが引き取る区画の列の変化（丸ごと置き換える列と、置き直した区画）。
-///
-/// 壊れると何が起きるか: 区画の高さが変わった直後のスクロールで見えている先頭がずれる、描画スレッドの区画の列が main と
-/// 食い違って区画が別の位置や別の中身で描かれる。
 final class PlaceSectionsTests: XCTestCase {
-  /// 今の覚えに出した後の変化を重ねて引いた上端と、見えている上端に掛かる区画は、出したときの高さで作り直した覚えと同じ。
-  /// 出したときの覚えを丸ごと持った後も同じ。
   func testCommittedGeometryOverTheCurrentMatchesOneBuiltAtOnce() {
     let heights: [Double] = (0..<41).map { Double(($0 * 7) % 11) * 10.25 }
     let built = StackGeometry(heights: heights, scale: 2)
@@ -25,9 +18,6 @@ final class PlaceSectionsTests: XCTestCase {
     assertMatches(committed, now: now, built: built, "丸ごと持つ")
   }
 
-  /// 描画スレッドは、まだ引き取っていない変化をまとめて引き取る——丸ごと置き換えた列の後に置き直した区画を当て、丸ごと
-  /// 置き換えればそれより前の変化を捨てる。同じ区画を何度置き直しても、溜まるのは最後の 1 つ。面を持たない区画の高さは
-  /// その場で上端と高さに当て、面を持つ区画は番号を覚える。
   func testThePlaceSlotReceivesReplacementsAndPatchesInOrder() {
     let slot = PlaceSlot(id: 0, scroll: ScrollBox(), box: PlaceBox(), notify: {})
     var material = PlaceMaterial()

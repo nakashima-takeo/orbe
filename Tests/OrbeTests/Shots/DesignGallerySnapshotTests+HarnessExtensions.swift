@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定パレット root の拡張要約・「リポジトリの信頼」・「プラグイン」（一覧・詳細・役割の優先順）の gallery。
-/// 本物の `.orbe/`・ユーザー層の配置を読み込んで描く。
 extension DesignGallerySnapshotTests {
   func renderHarnessExtensionsSnapshots(dir: URL) throws {
     let fixtureRoot = TestScratch.caseDir.appendingPathComponent(
@@ -105,8 +103,6 @@ extension DesignGallerySnapshotTests {
       localization: LocalizationStore(language: .ja), harnessContext: context)
   }
 
-  /// リポジトリ層（同梱要素の揃ったプラグイン・ユーザー層を置き換えるプラグイン・不可視文字を含む単発定義）と
-  /// ユーザー層（無効化済み・MCP サーバー名の衝突・定義エラー）を配置する。
   private func prepareHarnessExtensionsFixture(repoDir: URL, userRoot: URL) throws {
     typealias Fixture = ExtensionCatalogFixture
     try FileManager.default.createDirectory(

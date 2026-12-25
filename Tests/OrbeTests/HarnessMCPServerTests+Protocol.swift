@@ -5,7 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessMCPServer` の half-close drain・即時切断・ソケット制約・プロトコルエラー・サイズ上限を守る。
 extension HarnessMCPServerTests {
   private struct RelayOutput {
     let code: Int32
@@ -13,7 +12,6 @@ extension HarnessMCPServerTests {
     let stderr: String
   }
 
-  /// `stdin` EOF（half-close `SHUT_WR`）後も進行中 `tools/call` 応答を書き切ってから切断し、複数接続が干渉しない。
   func testHalfCloseDrainsInFlightToolCallResponseBeforeDisconnect() throws {
     let gate = AsyncGate()
     let server = try HarnessMCPServer(
@@ -45,9 +43,6 @@ extension HarnessMCPServerTests {
     XCTAssertEqual(firstText(parsed), "ok:delayed")
   }
 
-  /// `close()` が進行中呼び出しをキャンセルして即切断し、ソケット（`0600`）を削除する。
-  /// また `HarnessSocketDirectory` の専用 `0700` ディレクトリ割当・非空ディレクトリ `cleanup`・
-  /// 長さ超過フォールバック、およびパス長超過・中継バイナリ不在の拒否を守る。
   func testServerCloseCancelsInFlightCallsAndCleansUpSocketAndOwnedDir() throws {
     let gate = AsyncGate()
     let server = try HarnessMCPServer(
@@ -98,7 +93,6 @@ extension HarnessMCPServerTests {
     }
   }
 
-  /// `initialize` の `protocolVersion` エコーバック/既定値と、不正 JSON・配列 batch・未知メソッドのエラー応答。
   func testMcpProtocolErrorsAndInitializeVersionNegotiation() throws {
     let server = try HarnessMCPServer(
       exposure: HarnessTestSupport.makeRootExposure(),
@@ -134,7 +128,6 @@ extension HarnessMCPServerTests {
     XCTAssertEqual(try client.readJSON()?["result"]?["protocolVersion"]?.stringValue, "2025-06-18")
   }
 
-  /// 改行あり 16 MiB 超の受信行および 16 MiB 超の応答出力で drain せず即切断し、進行中呼び出しをキャンセルする。
   func testMcpConnectionDisconnectsOnOversizedLineAndOutput() throws {
     let gate = AsyncGate()
     let server = try HarnessMCPServer(
@@ -165,13 +158,10 @@ extension HarnessMCPServerTests {
     XCTAssertTrue(outClient.waitForEOF(), "16 MiB 超の応答出力で即切断される")
   }
 
-  /// `HarnessMCPConnection` が送信バッファ超過時に `EAGAIN` → `writeSource` で 384 KiB 応答を
-  /// 欠損なく分割送出し、half-close を全量 drain して切断し、suspended / active 双方の
-  /// `writeSource` 状態で安全に `close()` できることを守る。
   func testMcpConnectionBackpressureSplitsLargeResponseDrainsHalfCloseAndClosesWriteSourceSafely()
     throws
   {
-    let payload = String(repeating: "0123456789abcdef", count: 24 * 1024)  // 384 KiB
+    let payload = String(repeating: "0123456789abcdef", count: 24 * 1024)
     let bigSent = LockedBox(false)
     let server = try HarnessMCPServer(
       exposure: HarnessTestSupport.makeRootExposure(skill: { input in
@@ -185,7 +175,6 @@ extension HarnessMCPServerTests {
     )
     defer { server.close() }
 
-    // 1. 遅延読取（小受信バッファ + half-close）で EAGAIN 分割送出がバイト完全一致で完走し EOF 切断する。
     let drainClient = try RawUnixSocketClient(path: server.socketPath)
     defer { drainClient.close() }
     var smallBuf: Int32 = 8192
@@ -198,7 +187,6 @@ extension HarnessMCPServerTests {
     XCTAssertEqual(firstText(drained), payload, "EAGAIN 分割送出で 384 KiB 応答に欠損・ズレがない")
     XCTAssertTrue(drainClient.waitForEOF(), "half-close 済み接続は大応答 drain 後に EOF で閉じる")
 
-    // 2. 分割送出完了後（writeSource suspended 状態）の server.close() がクラッシュせず切断する。
     bigSent.set(false)
     let suspendedClient = try RawUnixSocketClient(path: server.socketPath)
     defer { suspendedClient.close() }
@@ -212,7 +200,6 @@ extension HarnessMCPServerTests {
     server.close()
     XCTAssertTrue(suspendedClient.waitForEOF(), "suspended writeSource 状態でも安全に切断される")
 
-    // 3. 未読滞留中（writeSource active 状態）の server.close() で安全終了し進行中呼び出しもキャンセルする。
     try assertActiveWriteSourceClosesSafelyAndCancelsInFlight(payload: payload)
   }
 

@@ -5,22 +5,17 @@ import XCTest
 
 @testable import Orbe
 
-/// アプリの終了と強制終了をまたいだ実行。強制終了の代わりに、コマンドを動かしたまま閉じ、同じ保存データか、そのコピー（`crash`）を
-/// 開き直す。
 extension JobRunnerTests {
   static let port: JobFields = ["resources": ["port"]]
 
-  /// 今動いているコマンドの、プロセスグループの番号。
   func runningGroup() throws -> pid_t {
     try XCTUnwrap(runner.store.openAttempts().first?.processGroups.first)
   }
 
-  /// 番号が `group` のグループが、最後にいつ `run` のものだったかの記録。
   func groupRecord(_ group: pid_t, of run: UUID) throws -> ProcessGroupRecord {
     JobRunFolders(base: try jobsFolder().appendingPathComponent("runs")).groupRecord(group, of: run)
   }
 
-  /// SIGTERM を無視し、番号を `name` に書くステップ。環境変数を空にし、グループの記録だけで見分けさせる。
   func anonymousStep(_ gate: CommandGate, pidIn name: String) throws -> JobFields {
     let script = path("script-\(name)")
     try "trap '' TERM; \(record("$$", in: name)); \(gate.wait)\n"
@@ -28,27 +23,20 @@ extension JobRunnerTests {
     return Self.shell("a", "exec /usr/bin/env -i /bin/bash '\(script)'")
   }
 
-  /// SIGTERM を無視する子（環境変数は読み取れる）を、テストが終わるまで背景で動かし、番号を
-  /// `name` に書く、シェルの文。動き始めると `ready` ができる。
   private func stubbornAgent(_ gate: CommandGate, pidIn name: String) -> String {
     "(trap '' TERM; exec '\(HarnessTestSupport.fakeACPPath)' --dump-env '\(path("ready"))'"
       + " < '\(gate.path)') & \(record("$!", in: name))"
   }
 
-  /// SIGTERM を無視する macOS 付属のプログラムを、背景で動かし、番号を `name` に書く、シェルの文。SIGTERM を無視し始めると `name.ready`
-  /// ができる。
   func stubbornSleep(pidIn name: String) -> String {
     "(trap '' TERM; touch '\(path(name + ".ready"))'; exec /bin/sleep 120) & "
       + record("$!", in: name)
   }
 
-  /// `name` の子が動いていれば `together`、いなければ `alone` を出力するステップ。
   func checkingStep(pidIn name: String) -> JobFields {
     Self.shell("a", "kill -0 $(cat '\(path(name))') 2>/dev/null && echo together || echo alone")
   }
 
-  /// 閉じた `runner` が残したコマンドを、開き直した側が、猶予の後に止めて、操作できるようになるまで待つ。`clock` を進めると、閉じた
-  /// `runner` が登録した SIGKILL の予約が実行されるので、別の時計を使い、それを返す。`act` は、止め終わる前に行う。
   @discardableResult
   func reopenStoppingLeftovers(_ act: () throws -> Void = {}) throws -> ManualClock {
     let restarted = ManualClock()
@@ -60,10 +48,6 @@ extension JobRunnerTests {
     return restarted
   }
 
-  // MARK: - 終了
-
-  /// 中断するのは、動いているステップのある実行だけ。待っている実行は残し、前回の終了で残したことを示す印を付けて続ける。待つ時間の
-  /// 上限は、終了していた間も数える。
   func testQuittingStopsRunningRunsAndWaitingRunsContinueAtTheNextStart() throws {
     var now = JobStoreTests.base
     openRunner { now }
@@ -119,10 +103,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try ended(held).status, .succeeded)
   }
 
-  // MARK: - 強制終了の後の回収
-
-  /// 残ったプロセスを止める前に、その実行を中断にすると、リソースの空きを待っていた実行が、残ったプロセスと同時に動く。止めるときは、
-  /// 後始末の時間を与える。
   func testALeftoverProcessIsStoppedBeforeTheNextRunStarts() throws {
     openRunner(isTimed: true)
     let gate = try CommandGate()
@@ -136,7 +116,6 @@ extension JobRunnerTests {
     let (leader, left) = (try runningGroup(), try pid(in: "pid"))
     defer { kill(left, SIGKILL) }
     runner.close()
-    // Orbe が消えた後に、起動したシェルが先に終わる。残った子は、環境変数から証明する。
     try groupRecord(leader, of: holder).update(to: 0)
     kill(leader, SIGTERM)
     pumpMain(until: { reapIfExited(leader) }, "前提: 起動したシェルが終わっている")
@@ -158,7 +137,6 @@ extension JobRunnerTests {
     XCTAssertFalse(reason.contains("\(leader)"), "止まったので、残っているとは書かない: \(reason)")
   }
 
-  /// 回収の途中で終わると、SIGTERM で先に終わるシェルが消えて、環境変数を読めない macOS 付属のプログラムだけが残ることがある。
   func testProcessesLeftByAnInterruptedRecoveryAreStoppedBeforeTheNextRunStarts() throws {
     openRunner(isTimed: true)
     try register(
@@ -182,7 +160,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try ended(next).result("a")?.output, "alone")
   }
 
-  /// 動き出す前に終わったコマンドは、何もしていないので、やり直してよい。動き出した後に終わったものと、理由で見分けられる。
   func testAnInterruptedCommandThatNeverStartedIsToldApartFromOneThatDid() throws {
     openRunner()
     let gate = try CommandGate()
@@ -207,8 +184,6 @@ extension JobRunnerTests {
     XCTAssertFalse(exists("ran"))
   }
 
-  /// 保存した番号を、無関係なプロセスが使っていることがある。止めずに、残っているかもしれないことを書いて、待っていた実行へ進む。
-  /// 終了の前に中断を求めていた実行でも書く。
   func testAProcessNotProvenToBeOursIsLeftRunningAndNoted() throws {
     for isCancelled in [false, true] {
       openRunner(isTimed: true)
@@ -237,7 +212,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 続けられない実行が 1 つあっても、ほかの実行は続く。
   func testRunsThatCannotContinueAreCancelledWithoutRunning() throws {
     openRunner()
     let gate = try CommandGate()

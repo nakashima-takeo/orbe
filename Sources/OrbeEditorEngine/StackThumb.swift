@@ -2,14 +2,10 @@ import AppKit
 import OrbeEditorCore
 import simd
 
-/// 並びのつまみ——縦は右端に縦のスクロールバーの幅で、横は下端に横のスクロールバーの高さで（右端の縦のつまみの列を除いた
-/// 幅を動く）、並びの見えている大きさに対する比例で置く。横は、横に送る面（折り返さない面）の行が並びの幅を超えるときだけ
-/// 出る。
 enum StackThumb {
   enum Axis: CaseIterable {
     case vertical, horizontal
 
-    /// この向きのつまみを引いている操作の状態。
     var drag: OverviewInput.Drag {
       switch self {
       case .vertical: .vertical
@@ -17,7 +13,6 @@ enum StackThumb {
       }
     }
 
-    /// 点のこの向きの座標。
     func coordinate(of point: CGPoint) -> CGFloat {
       switch self {
       case .vertical: point.y
@@ -26,8 +21,6 @@ enum StackThumb {
     }
   }
 
-  /// 大きさ `size` の並びの、向き `axis` のつまみ（その向きにスクロールできなければ nil）。`thickness` は縦のつまみの幅と
-  /// 横のつまみの高さ、`position` は並びの位置、`maximum` は位置の上限。
   static func make(
     _ axis: Axis, size: CGSize, thickness: (vertical: CGFloat, horizontal: CGFloat),
     position: SIMD2<Double>, maximum: SIMD2<Double>

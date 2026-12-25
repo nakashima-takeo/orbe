@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 拡張カタログの 4 経路（ユーザー/リポジトリ × 単発/プラグイン）の統一読込、`plugin.json`・`roles.json` の破損隔離、
-/// 不在時の非作成を守る。
 final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
   typealias Fixture = ExtensionCatalogFixture
 

@@ -1,29 +1,20 @@
 import Foundation
 
-/// 印を付けて作る worktree。
 struct GitMarkedWorktree {
   let path: String
-  /// 新しく切るブランチ。
   let branch: String
-  /// ブランチのもとにするコミット。
   let commit: String
   let mainWorktree: String
   let mark: GitCreationMark
 }
 
-/// 途中で止まった worktree を消した結果。
 enum GitWorktreeDiscard {
   case discarded
-  /// 印の無いものが、同じ場所にある。何もしていない。
   case foreign
   case failed
 }
 
-// MARK: - 印を付けて作り、印のあるものだけを消す
-
 extension GitRepo {
-  /// 順番（`GitWorktreeQueue`）が来たら、ブランチと、それを checkout した worktree を、どちらにも印を付けて作る。成功なら nil、
-  /// 失敗なら理由。ブランチか場所が既にあれば失敗する。失敗しても、作りかけは消さない。
   func addWorktree(
     _ new: GitMarkedWorktree, handle: GitRunner.Handle,
     completion: @escaping (GitFailure?) -> Void
@@ -44,13 +35,11 @@ extension GitRepo {
     completion: @escaping (GitFailure?) -> Void
   ) {
     let ref = "refs/heads/\(new.branch)"
-    // 最後の空文字は「ref が無いこと」という条件。git が ref のロックの中で確かめる。
     let args = ["update-ref", "--create-reflog", "-m", new.mark.reflogMessage, ref, new.commit, ""]
     runner.run(args, cwd: root, handle: handle) { output in
       guard !output.isSuccess else { return completion(nil) }
       let failure = GitRepo.failure(from: output)
       guard case .reason = failure else { return completion(failure) }
-      // ブランチが既にあるときの git の理由は、ref のロックに失敗したという文になり、原因が伝わらない。
       self.runner.run(["show-ref", "--verify", "--quiet", ref], cwd: self.root, handle: handle) {
         completion(
           $0.isSuccess ? .reason("a branch named '\(new.branch)' already exists") : failure)
@@ -58,7 +47,6 @@ extension GitRepo {
     }
   }
 
-  /// `branch` が、`mark` を付けて作ったものか。確かめられなければ false。
   func hasMark(
     _ mark: GitCreationMark, onBranch branch: String, completion: @escaping (Bool) -> Void
   ) {
@@ -70,7 +58,6 @@ extension GitRepo {
     }
   }
 
-  /// 順番が来たら、作成か削除の途中で止まった worktree を、ロックごと消す。ブランチには触れない。
   func discardWorktree(
     path: String, mark: GitCreationMark, completion: @escaping (GitWorktreeDiscard) -> Void
   ) {
@@ -93,11 +80,9 @@ extension GitRepo {
     runner.run(["worktree", "remove", "-f", "-f", path], cwd: root) { _ in completion() }
   }
 
-  /// `.git` を失い、`git worktree remove` で消えないフォルダを消す。
   private func removeDetachedFolder(at path: String, completion: @escaping () -> Void) {
     worktrees { worktrees in
       let folder = GitWorktreeRoot.normalizedPath(path)
-      // git に登録が無ければ、git はまだ何も書いていない。中にあるのは、ほかの誰かが置いたもの。
       guard worktrees.contains(where: { GitWorktreeRoot.normalizedPath($0.path) == folder }) else {
         rmdir(path)
         return completion()

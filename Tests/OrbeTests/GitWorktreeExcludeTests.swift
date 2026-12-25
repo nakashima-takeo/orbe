@@ -3,14 +3,8 @@ import XCTest
 
 @testable import Orbe
 
-/// repo 内に解決される worktree の除外（`GitWorktreeExclude`）の検証。
-/// 契約は「Orbe が作ったものだけを除外する」——判定は解決済みパスのみ（プリセット由来かカスタム由来かに
-/// 依らない）で、対象は worktree の親ディレクトリ、ただし親が root 自身か**既存**なら worktree 自身。
 final class GitWorktreeExcludeTests: OrbeTestCase {
 
-  // MARK: - entry（包含判定と対象の決め方）
-
-  /// repo 外に解決されるテンプレート（既定の兄弟配置）は何も返さない＝exclude を触らない。
   func testOutsideWorkingTreeReturnsNil() {
     XCTAssertNil(
       GitWorktreeExclude.entry(
@@ -21,7 +15,6 @@ final class GitWorktreeExcludeTests: OrbeTestCase {
       "接頭辞が一致するだけの兄弟ディレクトリは中ではない")
   }
 
-  /// 親を Orbe がこれから作るなら、その親（容れ物）を対象にする——以後そこに増える worktree も 1 行で覆う。
   func testInsideUsesParentDirectoryWhenParentIsNew() {
     let entry = GitWorktreeExclude.entry(
       worktreePath: "/g/orbe/.worktrees/feat-x", worktreeRoot: "/g/orbe", parentIsNew: true)
@@ -30,14 +23,12 @@ final class GitWorktreeExcludeTests: OrbeTestCase {
     XCTAssertEqual(entry?.checkPath, ".worktrees/", "check-ignore にはディレクトリとして問う")
   }
 
-  /// 親が root 自身になる配置（`{parent}/{repo}/{slug}`）では worktree 自身を対象にする。
   func testDirectChildUsesItself() {
     let entry = GitWorktreeExclude.entry(
       worktreePath: "/g/orbe/feat-x", worktreeRoot: "/g/orbe", parentIsNew: true)
     XCTAssertEqual(entry?.pattern, "/feat-x/", "root 全体を除外しない")
   }
 
-  /// 末尾スラッシュ・`.`・`..` は字句正規化して判定する（テンプレートの書き方で答えが揺れない）。
   func testNormalizesBeforeComparing() {
     XCTAssertEqual(
       GitWorktreeExclude.entry(
@@ -48,15 +39,11 @@ final class GitWorktreeExcludeTests: OrbeTestCase {
         worktreePath: "/g/orbe/../other/wt", worktreeRoot: "/g/orbe", parentIsNew: true))
   }
 
-  /// 改行を含むパスは 1 行の gitignore パターンで表せないので除外を諦める（行が割れて別パターンが残り、
-  /// 冪等判定も二度と成立しなくなるため）。
   func testPathWithNewlineReturnsNil() {
     XCTAssertNil(
       GitWorktreeExclude.entry(
         worktreePath: "/g/orbe/a\nb/feat-x", worktreeRoot: "/g/orbe", parentIsNew: true))
   }
-
-  // MARK: - append（冪等な追記）
 
   private func makeCommonDir() throws -> URL {
     let dir = TestScratch.caseDir
@@ -65,7 +52,6 @@ final class GitWorktreeExcludeTests: OrbeTestCase {
     return dir
   }
 
-  /// 既存内容の末尾に改行が無くても行が潰れない。
   func testAppendKeepsExistingContent() throws {
     let commonDir = try makeCommonDir()
     let infoDir = commonDir.appendingPathComponent("info")
@@ -81,14 +67,11 @@ final class GitWorktreeExcludeTests: OrbeTestCase {
     XCTAssertTrue(lines.contains("/.worktrees/"))
   }
 
-  /// 既存が UTF-8 でなくても（git は解釈できる）1 バイトも失わずに追記する。復旧手段の無い
-  /// ローカル専用ファイルなので、読めない＝空と見なして置換してはいけない。
   func testAppendPreservesNonUTF8ExistingContent() throws {
     let commonDir = try makeCommonDir()
     let infoDir = commonDir.appendingPathComponent("info")
     try FileManager.default.createDirectory(at: infoDir, withIntermediateDirectories: true)
     let file = infoDir.appendingPathComponent("exclude")
-    // CP932 の "# 作業" + 除外行（UTF-8 としてはデコードできないバイト列）。
     let original = Data([0x23, 0x20, 0x8D, 0xEC, 0x8B, 0xC6, 0x0A]) + Data("/secret/\n".utf8)
     try original.write(to: file)
     XCTAssertNil(try? String(contentsOf: file, encoding: .utf8), "前提: UTF-8 では読めない")
@@ -102,9 +85,6 @@ final class GitWorktreeExcludeTests: OrbeTestCase {
   }
 }
 
-/// 実 git 層: 一時リポジトリで作成〜除外を production と同じ順序（作成成功後に除外）で走らせ、
-/// 「repo 内に作っても `git status` が汚れない」「二度目で重複しない」
-/// 「ユーザーが既に塞いでいるなら足さない」「失敗した作成の除外を残さない」を確かめる。
 @MainActor
 final class GitWorktreeExcludeIntegrationTests: OrbeTestCase {
   private var dir: URL!
@@ -116,8 +96,6 @@ final class GitWorktreeExcludeIntegrationTests: OrbeTestCase {
     try TempGitRepo.place(at: dir)
     repo = try open()
   }
-
-  // MARK: - ヘルパ
 
   @discardableResult
   private func git(_ args: [String]) -> GitRunner.Output {
@@ -135,8 +113,6 @@ final class GitWorktreeExcludeIntegrationTests: OrbeTestCase {
     return try XCTUnwrap(opened)
   }
 
-  /// production（`WorktreeRepoFacts.createWorktree`）と同じ順序: 対象は作成前に決め、
-  /// 実際に worktree を作れたときだけ除外を入れる。
   private func createWorktree(at path: String, branch: String) {
     let entry = GitWorktreeExclude.entry(
       worktreePath: path, worktreeRoot: repo.root,
@@ -158,9 +134,6 @@ final class GitWorktreeExcludeIntegrationTests: OrbeTestCase {
       .filter { $0.trimmingCharacters(in: .whitespaces) == pattern }.count
   }
 
-  // MARK: - 検証
-
-  /// repo 内に作ると除外が入り、worktree ができても status が汚れない。二度目で重複しない。
   func testInsideRepoExcludesAndKeepsStatusClean() throws {
     createWorktree(
       at: (repo.root as NSString).appendingPathComponent(".worktrees/feat-x"), branch: "feat-x")
@@ -173,8 +146,6 @@ final class GitWorktreeExcludeIntegrationTests: OrbeTestCase {
     XCTAssertEqual(git(["status", "--porcelain"]).stdoutText, "")
   }
 
-  /// 既にユーザーの `.gitignore` が無視している場所なら exclude へは書かない。ディレクトリ限定形
-  /// （末尾 `/`＝最も慣用的な書き方）でも取りこぼさない。
   func testAlreadyIgnoredIsLeftToUser() throws {
     try ".worktrees/\n".write(
       toFile: (repo.root as NSString).appendingPathComponent(".gitignore"), atomically: true,
@@ -184,8 +155,6 @@ final class GitWorktreeExcludeIntegrationTests: OrbeTestCase {
     XCTAssertEqual(occurrences(of: "/.worktrees/"), 0, "ユーザーが既に塞いでいるなら足さない")
   }
 
-  /// 作成に失敗したら除外は書かない（何も起きなかった操作がユーザーの repo を書き換えない）。
-  /// 既存の追跡済みディレクトリと衝突する配置がこれに当たる。パレットの作成経路（`prepareDirectory`）で撃つ。
   func testFailedCreationLeavesExcludeUntouched() throws {
     let docs = (repo.root as NSString).appendingPathComponent("docs")
     try FileManager.default.createDirectory(atPath: docs, withIntermediateDirectories: true)
@@ -203,7 +172,6 @@ final class GitWorktreeExcludeIntegrationTests: OrbeTestCase {
     XCTAssertTrue(waitUntil(20) { provider.facts.repo != nil }, "前提: リポジトリを解決できている")
 
     var outcome: WorktreeRepoFacts.PrepareOutcome?
-    // 作成先は既存の追跡済み `docs/` なので `git worktree add` が失敗する。
     provider.facts.prepareDirectory(for: .newBranch(name: "docs", base: .defaultBranch)) {
       outcome = $0
     }
@@ -217,8 +185,6 @@ final class GitWorktreeExcludeIntegrationTests: OrbeTestCase {
     withExtendedLifetime(model) {}
   }
 
-  /// 既存ディレクトリの下に作る配置では、その親でなく worktree 自身だけを除外する
-  /// （親を対象にすると、そこへ後から置かれたユーザーの新規ファイルまで status から消える）。
   func testExistingParentExcludesOnlyTheWorktreeItself() throws {
     let src = (repo.root as NSString).appendingPathComponent("src")
     try FileManager.default.createDirectory(atPath: src, withIntermediateDirectories: true)

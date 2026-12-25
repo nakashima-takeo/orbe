@@ -6,11 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// PR の概要の「状態」と未解決のスレッドの flow（fixture は `PrFixtures`。スレッドは概要のスレッド——未解決 2・解決済み 4）:
-/// 初期状態（見本と同じ——修正依頼と失敗 1）→「すべて表示」→ StateHooks.swift のスレッドの「表示」（概要の一覧のまま
-/// スレッドが見える位置へ送られ強調される）→ 概要の先頭へ戻って実行中のチェック → 全部成功 → チェックもレビューも無く、
-/// 未解決のスレッドも無い → 結果を一度も読めずに失敗した（「取得できません」と失敗の札）。面を付けた窓の中で撮る（窓から
-/// 外れるとスレッドの強調が消える）。
 extension DesignFlowSnapshotTests {
   func testEditorPrStatus() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -47,7 +42,6 @@ extension DesignFlowSnapshotTests {
     }
   }
 
-  /// 同じ fixture の上で、「すべて表示」・スレッドの「表示」・結果の姿の読み直しを順に動かす手順。
   private func prStatusSteps(_ scene: PrFixtures.Scene) -> [(label: String, action: () -> Void)] {
     let reread = { (shape: PrFixtureResults.Shape, landed: @escaping (PullRequestState) -> Bool) in
       scene.results.shape = shape
@@ -94,7 +88,6 @@ extension DesignFlowSnapshotTests {
     ]
   }
 
-  /// 概要の一覧でスレッド `thread` が強調され、本文の組版となめらか送り（glide）および着地後の見えている区画の用意まで完了するのを待ち、最終フレームを反映する。
   static func waitForThreadRevealSettled(
     in scene: PrFixtures.Scene, path: String, thread: String
   ) {

@@ -2,7 +2,6 @@ import Foundation
 import cmark_gfm
 import cmark_gfm_extensions
 
-/// ハーネス Assistant 本文のインライン修飾ビット集合。
 struct HarnessMarkdownInlineStyle: OptionSet, Sendable, Equatable {
   let rawValue: UInt8
 
@@ -12,8 +11,6 @@ struct HarnessMarkdownInlineStyle: OptionSet, Sendable, Equatable {
   static let code = Self(rawValue: 1 << 3)
 }
 
-/// 同一スタイル・リンク属性を共有するインラインテキストの断片。
-/// フォント・色を持たないセマンティック表現とし、見出し・引用・完了済みタスク等の文脈変調は描画層へ委ねる。
 struct HarnessMarkdownInlineRun: Sendable, Equatable {
   let text: String
   let style: HarnessMarkdownInlineStyle
@@ -39,14 +36,12 @@ extension [HarnessMarkdownInlineRun] {
   }
 }
 
-/// GFM 表の列揃え。
 enum HarnessMarkdownTableAlignment: Sendable, Equatable {
   case leading
   case center
   case trailing
 }
 
-/// GFM 表の構造化表現。
 struct HarnessMarkdownTable: Sendable, Equatable {
   let alignments: [HarnessMarkdownTableAlignment]
   let headers: [[HarnessMarkdownInlineRun]]
@@ -55,19 +50,16 @@ struct HarnessMarkdownTable: Sendable, Equatable {
   var columnCount: Int { alignments.count }
 }
 
-/// リスト種別（箇条書き・開始番号付き番号リスト）。
 enum HarnessMarkdownListKind: Sendable, Equatable {
   case bullet
   case ordered(start: Int)
 }
 
-/// タスクリスト項目の完了状態（閲覧専用）。
 enum HarnessMarkdownTaskState: Sendable, Equatable {
   case unchecked
   case checked
 }
 
-/// リスト 1 項目。タスクリスト項目のとき `task` が非 `nil`。
 struct HarnessMarkdownListItem: Sendable, Equatable {
   let task: HarnessMarkdownTaskState?
   let blocks: [HarnessMarkdownBlock]
@@ -77,14 +69,12 @@ struct HarnessMarkdownListItem: Sendable, Equatable {
   }
 }
 
-/// リストコンテナ。
 struct HarnessMarkdownList: Sendable, Equatable {
   let kind: HarnessMarkdownListKind
   let isTight: Bool
   let items: [HarnessMarkdownListItem]
 }
 
-/// ハーネス Assistant 本文の構造化ブロックツリー（実ツリー深さは最大 9 に有界）。
 indirect enum HarnessMarkdownBlock: Sendable, Equatable {
   case heading(level: Int, runs: [HarnessMarkdownInlineRun])
   case paragraph(runs: [HarnessMarkdownInlineRun])
@@ -94,7 +84,6 @@ indirect enum HarnessMarkdownBlock: Sendable, Equatable {
   case blockQuote(blocks: [HarnessMarkdownBlock])
   case thematicBreak
 
-  /// ブロックのプレーンテキスト表現（テスト・簡易抽出用）。
   var plainText: String {
     switch self {
     case .heading(_, let runs), .paragraph(let runs):
@@ -115,15 +104,9 @@ indirect enum HarnessMarkdownBlock: Sendable, Equatable {
   }
 }
 
-/// ハーネス単一ストリームの Assistant 本文（GFM Markdown）を構造化ブロックツリーへ変換する純関数変換器。
-/// Tree-sitter・フォント・色へ一切依存せず、どのスレッドからでも呼び出せる。
 enum HarnessMarkdown {
-  /// コンテナ（引用・リスト）の入れ子深さ上限。到達後のネストは透過または直近実リストへ兄弟展開し、
-  /// 実ツリー深さを最大 9 に有界化する。
   static let maxDepth = 8
-  /// ネイティブ表として構築する列数上限（超過時は原文を言語なしコードブロックへフォールバック）。
   static let maxTableColumns = 32
-  /// ネイティブ表として構築するセル総数上限（ヘッダー含む描画セル総数。超過時は原文を言語なしコードブロックへフォールバック）。
   static let maxTableCells = 1_000
 
   private static let extensionNames = ["table", "strikethrough", "tasklist"]

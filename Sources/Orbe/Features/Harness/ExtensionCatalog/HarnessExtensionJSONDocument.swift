@@ -1,6 +1,5 @@
 import Foundation
 
-/// `plugin.json`・`roles.json` 共通の厳密前処理（1 MiB 上限・BOM 禁止・NUL 禁止・厳密 UTF-8）と値検証。
 enum HarnessExtensionJSONDocument {
   static func parseObject(
     _ data: Data, fileName: String
@@ -27,7 +26,6 @@ enum HarnessExtensionJSONDocument {
     return .success(object)
   }
 
-  /// 文字列型・禁止文字なし・トリム後非空を検証し、トリム済みの値を返す。
   static func nonEmptyText(
     _ value: HarnessJSONValue, key: String
   ) -> Result<String, HarnessExtensionDiagnostic> {
@@ -44,7 +42,6 @@ enum HarnessExtensionJSONDocument {
     }
   }
 
-  /// 文字列型・禁止文字なしを検証する。
   static func plainText(
     _ value: HarnessJSONValue, key: String
   ) -> Result<String, HarnessExtensionDiagnostic> {
@@ -58,7 +55,6 @@ enum HarnessExtensionJSONDocument {
     return .success(text)
   }
 
-  /// キーを生 UTF-8 バイト列昇順に並べる（`JSONSerialization` の辞書順に依存しない決定論的な処理順）。
   static func sortedKeys(_ object: [String: HarnessJSONValue]) -> [String] {
     object.keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
   }

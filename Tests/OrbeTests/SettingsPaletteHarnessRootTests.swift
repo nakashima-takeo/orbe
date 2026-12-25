@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定パレットの 6 セクション構成・ハーネス行のルートスコープ非依存・委譲型サブパレット契約
-/// （`openSubpalette` / `RootRowIdentity` 復元 / 内部遷移・閉鎖時の `willLeave` フラッシュ）を守る。
-///
-/// 壊れると何が起きるか: セクション見出しへ選択が止まりキー操作が空振りする、workspace スコープ切替で
-/// ハーネス行に誤った継承表示や `⌫` 解除が効く、サブパレットからの復帰位置がずれる、または画面遷移時に
-/// 編集中のローカル指示下書きがフラッシュされず消失する。
 @MainActor
 final class SettingsPaletteHarnessRootTests: OrbeTestCase {
   private final class SpySubpaletteController: SettingsSubpaletteController {
@@ -77,8 +71,6 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
     )
   }
 
-  /// 6 セクション構成・見出しスキップ移動（↑↓・⌘↑↓）・絞り込み見出し出し分け・ハーネス/アプリ行の
-  /// ルートスコープ非依存（継承注記なし・⌫ 無効）を検証する。
   func testRootSectionsNavigationFilteringAndScopeIndependence() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -92,7 +84,6 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
       XCTAssertFalse(palette.render.rows[idx].enabled, "セクション見出しは選択不可")
     }
 
-    // ⌘↑ / ⌘↓・↑ / ↓ はセクション見出しを飛ばして有効行だけへ着地する。
     palette.render.onJumpTop()
     XCTAssertEqual(palette.render.selected, 0, "⌘↑ は先頭有効行（スコープ行）")
     palette.render.onDown()
@@ -103,11 +94,10 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
     XCTAssertTrue(palette.render.rows[palette.render.selected].enabled, "⌘↓ は末尾有効行")
     XCTAssertEqual(palette.render.selected, palette.rootRowIndex(for: .language))
 
-    // workspace スコープでも下段 2 セクション（ハーネス・アプリ）は継承注記・淡色・⌫ の対象外。
     var applied: [SettingChange] = []
     palette.onApply = { change, _ in applied.append(change) }
     palette.render.selected = 0
-    palette.render.onActivate()  // workspace スコープへ反転
+    palette.render.onActivate()
 
     let fontIdx = try XCTUnwrap(palette.rootRowIndex(for: .fontSize))
     let instIdx = try XCTUnwrap(palette.rootRowIndex(for: .subpalette(.harnessInstructions)))
@@ -121,7 +111,6 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
     palette.render.onDelete()
     XCTAssertTrue(applied.isEmpty, "ハーネス行で ⌫ を押しても設定解除が起きない")
 
-    // 複数セクションに跨る絞り込みは一致行のあるセクションのみ直前に見出しを出し、先頭一致行へ着地する。
     palette.render.query = "の"
     palette.render.onQueryChange()
     let filteredHeaders = palette.render.rows.filter(\.sectionHeader)
@@ -130,12 +119,10 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
     XCTAssertEqual(palette.render.selected, 1, "clampSelection で先頭有効行へ寄る")
     XCTAssertTrue(palette.render.rows[1].enabled)
 
-    // クエリ消去で全行と index 0 スコープ行へ戻る。
     palette.render.query = ""
     palette.render.onQueryChange()
     XCTAssertEqual(palette.render.selected, 0, "クエリ消去後は index 0 スコープ行へ戻る")
 
-    // 英語 UI ではルートセクション見出しが大文字で生成される。
     let enPalette = SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),
       fontNames: ["Menlo"], agents: ["claude", "codex", "agy"],
@@ -147,7 +134,6 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
       "ルートセクション見出しは生成時に大文字化される")
   }
 
-  /// ハーネスセクションの 7 入口が仕様どおりの順序で連続配置される。
   func testHarnessSectionOrdersAllSevenEntries() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -170,8 +156,6 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
       ])
   }
 
-  /// 「リポジトリの信頼」「プラグイン」「ローカル単発」の補足は開封時の非同期集計の完了で root に反映され、
-  /// 完了前は出さない。閉鎖時は進行中の集計を破棄する。
   func testExtensionSummaryArrivesAsynchronouslyAndCancelsOnDismiss() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -205,7 +189,6 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
     XCTAssertFalse(session.isScanning, "閉鎖で進行中の集計を破棄する")
   }
 
-  /// `CLAUDE.md` / `AGENTS.md` の信頼の変更は拡張カタログに関係しないため、再集計しない。
   func testSharedInstructionTrustChangeDoesNotRescanExtensions() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -221,8 +204,6 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
     XCTAssertFalse(session.isScanning)
   }
 
-  /// `openSubpalette(_:)` で直接遷移でき、絞り込み経由の潜りでも復帰時に `RootRowIdentity` で
-  /// 該当ハーネス行へ選択復元する。未登録 ID は no-op。
   func testOpenSubpaletteAndRootRowIdentityRestoration() throws {
     let noHarness = makePalette()
     noHarness.openSubpalette(.harnessInstructions)
@@ -233,7 +214,6 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
     defer { store.close() }
     let palette = makePalette(harnessContext: try makeContext(store: store))
 
-    // 直接入口から合成プレビューを開き、← で戻ると合成プレビュー行へ復元する。
     palette.openSubpalette(.harnessPromptPreview)
     XCTAssertEqual(palette.activeSubpalette?.id, .harnessPromptPreview)
     palette.render.onLeft()
@@ -241,7 +221,6 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
     XCTAssertEqual(
       palette.render.selected, palette.rootRowIndex(for: .subpalette(.harnessPromptPreview)))
 
-    // 絞り込み中にチーム共有ルールへ潜って戻るとクエリが消えて該当行へ復元する。
     palette.render.query = "チーム共有"
     palette.render.onQueryChange()
     XCTAssertEqual(palette.render.rows.count, 2, "ハーネス見出し＋チーム共有ルール")
@@ -253,8 +232,6 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
       palette.render.selected, palette.rootRowIndex(for: .subpalette(.harnessSharedRules)))
   }
 
-  /// 内部モード遷移（戻る・別サブパレット切替・`drillIntoUpdate`）と scrim 閉鎖のすべてで
-  /// `willLeave()` が発火し、ローカル指示の未フラッシュ下書きが DB へ同期保存される。
   func testInternalModeTransitionsAndScrimDismissFlushActiveSubpalette() throws {
     var createdSpies: [SpySubpaletteController] = []
     let entries: [SettingsSubpaletteEntry] = [
@@ -278,7 +255,6 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
     var dismissed = false
     palette.onDismiss = { dismissed = true }
 
-    // 1. openSubpalette で初期選択が適用され、別サブパレット切替時に旧コントローラの willLeave が走る。
     palette.openSubpalette(.harnessInstructions)
     let firstSpy = try XCTUnwrap(createdSpies.last)
     XCTAssertEqual(palette.render.selected, 1, "render が返した初期選択 index を適用")
@@ -287,19 +263,16 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
     XCTAssertEqual(firstSpy.willLeaveCount, 1, "別サブパレットへの切替で旧 willLeave が走る")
     let secondSpy = try XCTUnwrap(createdSpies.last)
 
-    // 2. drillIntoUpdate（setMode による別モード直遷移）でも willLeave が走る。
     palette.drillIntoUpdate()
     XCTAssertEqual(secondSpy.willLeaveCount, 1, "drillIntoUpdate でも willLeave が走る")
     XCTAssertNil(palette.activeSubpalette)
 
-    // 3. scrim タップ閉鎖でも willLeave が走ってから onDismiss が呼ばれる。
     palette.openSubpalette(.harnessInstructions)
     let thirdSpy = try XCTUnwrap(createdSpies.last)
     palette.render.onScrimTap()
     XCTAssertEqual(thirdSpy.willLeaveCount, 1, "scrim タップ閉鎖で willLeave が走る")
     XCTAssertTrue(dismissed)
 
-    // 4. 実ローカル指示コントローラでも drillIntoUpdate 直前にデバウンス中下書きが DB へ同期保存される。
     let store = HarnessConfigStore.open()
     defer { store.close() }
     let ctx = try makeContext(store: store)

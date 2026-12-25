@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessFallbackChainEditor` の役割対象（`.role(String)`）——役割の優先順の保存先、未上書き時の継承表示、
-/// workspace 上書きの作成と解除、ピッカーからの追加・削除——を守る。
-///
-/// 壊れると何が起きるか: 役割の優先順の編集が全体の優先順を書き換える、workspace の上書きがグローバル側の
-/// 役割の優先順をコピーせずに作られる、上書きの解除で別の役割やグローバル側まで消える。
 @MainActor
 final class HarnessFallbackChainEditorTests: OrbeTestCase {
   private let workspaceId = UUID()
@@ -42,7 +37,6 @@ final class HarnessFallbackChainEditorTests: OrbeTestCase {
     return Fixture(editor: editor, palette: palette)
   }
 
-  /// ピッカーで `query` に一致する最初の候補を確定する。
   private func add(_ query: String, with editor: HarnessFallbackChainEditor) throws {
     let picker = PaletteModel()
     editor.activate(.add)
@@ -59,8 +53,6 @@ final class HarnessFallbackChainEditorTests: OrbeTestCase {
     editor.buildList(config: store.snapshot()).items.map(\.label)
   }
 
-  /// グローバルの役割の優先順は役割ごとに保存され、全体の優先順と他の役割の優先順を変えない。
-  /// 未設定の間は全体順の継承として表示する。
   func testRoleChainSavesPerRoleWithoutTouchingGlobalChain() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -83,8 +75,6 @@ final class HarnessFallbackChainEditorTests: OrbeTestCase {
     XCTAssertEqual(store.snapshot().fallback.globalRoleChains["reviewer"], [gpt])
   }
 
-  /// workspace スコープでは上書きを作るまで保存先がなく、作成時はグローバル側の役割の優先順をコピーする。
-  /// 解除はこの workspace のこの役割だけを消す。
   func testWorkspaceOverrideCopiesGlobalRoleChainAndClearsOnlyItself() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }

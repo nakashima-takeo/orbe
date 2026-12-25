@@ -3,8 +3,6 @@ import Foundation
 import OrbeTestSupport
 import XCTest
 
-/// テストが開けるまで、コマンドを止めておく口。コマンドは `wait` で待つ。テストのプロセスが先に終わっても開くので、待っている
-/// コマンドは残らない。
 final class CommandGate {
   let path: String
   private let descriptor: Int32
@@ -18,12 +16,9 @@ final class CommandGate {
 
   deinit { close(descriptor) }
 
-  /// 開くまで待つ、シェルの文。シェル自身が待ち、子プロセスを起こさない。
   var wait: String { "read -r _ < '\(path)'" }
 
-  /// 待っているコマンドと、これから待つコマンドを、すべて進める。
   func open() throws {
-    // 先に通常のファイルへ置き換え、後から来たものは止めない。その前に開いていたものには、1 つにつき 1 行ずつ渡す。
     let opened = path + ".opened"
     try "\n".write(toFile: opened, atomically: true, encoding: .utf8)
     XCTAssertEqual(rename(opened, path), 0)

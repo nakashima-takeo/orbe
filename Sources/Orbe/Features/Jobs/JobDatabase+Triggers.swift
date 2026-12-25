@@ -2,8 +2,6 @@ import Foundation
 import OrbeJobCore
 
 extension JobDatabase {
-  /// 無くなったか、種類の変わったきっかけの行は、予定への変更ごと消す。新しいきっかけと内容の変わったきっかけは、
-  /// 今の時刻までを評価済みにし、始め直す。`previous` は、前の定義を読めなければ空。
   func replaceTriggers(
     of job: JobKey, _ previous: [JobTrigger], with triggers: [JobTrigger], now: Date
   ) throws {
@@ -22,7 +20,6 @@ extension JobDatabase {
       let address = TriggerAddress(job: job, trigger: trigger.id)
       try advance(address, to: now)
       let line = trigger.watchedCommandLine
-      // 間隔や時間帯を直しただけで、その間の変化を見落とさないように、同じコマンドなら前回の結果と比べ続ける。
       try restart(
         address,
         keepsCheck: line != nil
@@ -37,8 +34,6 @@ extension JobDatabase {
       ) { (try $0.requiredText(at: 0), try $0.requiredText(at: 1)) })
   }
 
-  /// できごとで起動するきっかけを始め直す。待っているできごと・停止・続いた回数・`when` の誤りを捨てる。`keepsCheck` でなければ、監視コマンドの
-  /// 前回の結果も捨てる。
   func restart(_ trigger: TriggerAddress, keepsCheck: Bool) throws {
     try db.run(
       """
@@ -50,7 +45,6 @@ extension JobDatabase {
       """, Self.values(trigger.job) + [.text(trigger.trigger)])
   }
 
-  /// きっかけの ID ごとの、できごとの状態。読めない待ちと結果は、無いものとして扱う。
   func eventStates(of job: JobKey) throws -> [String: EventTriggerState] {
     Dictionary(
       uniqueKeysWithValues: try db.select(
@@ -77,7 +71,6 @@ extension JobDatabase {
       })
   }
 
-  /// きっかけが無くなっていれば、何も書かない。
   func setEventState(_ trigger: TriggerAddress, _ state: EventTriggerState) throws {
     try db.run(
       """
@@ -109,7 +102,6 @@ extension JobDatabase {
     }
   }
 
-  /// 終わりの記録が無い、監視コマンドの確認。
   func openChecks() throws -> [OpenWatchCheck] {
     try db.select("SELECT id, process_group FROM open_checks", []) { row in
       OpenWatchCheck(id: try row.requiredUUID(at: 0), processGroup: pid_t(row.int(at: 1)))
@@ -140,7 +132,6 @@ extension JSONValue {
     if case .string(let text) = self { text } else { nil }
   }
 
-  /// 値を 1 つのオブジェクトに入れて保存した JSON の項目。
   fileprivate static func fields(json: String) -> [String: JSONValue]? {
     guard case .object(let fields)? = try? JSONValue(json: Data(json.utf8), outerNest: 1) else {
       return nil

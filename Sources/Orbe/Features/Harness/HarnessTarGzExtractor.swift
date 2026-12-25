@@ -1,8 +1,6 @@
 import Darwin
 import Foundation
 
-/// POSIX ustar / PAX（`x`・`g`） / GNU（`L`・`K`）対応の 1 パス＋遅延 symlink `.tar.gz` 展開器。
-/// ハードリンク（`'1'`）および特殊ファイルは拒否し、symlink は tar EOF と gzip 終端検証後にのみ作成する。
 enum HarnessTarGzExtractor {
   struct PAXOverrides {
     var path: String?

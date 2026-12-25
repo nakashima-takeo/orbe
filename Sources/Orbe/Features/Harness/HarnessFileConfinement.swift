@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 
-/// POSIX FD 相対読込・`RESOLVE_BENEATH` 相当の逐次 symlink 解決・ストリーム SHA-256 を提供する。
 enum HarnessFileConfinement {
   enum Limits {
     static let maxMarkdownBytes = 1_048_576
@@ -43,8 +42,6 @@ enum HarnessFileConfinement {
   }
 
   enum ResolvedTarget {
-    /// `entryPath` は最終成分を初めて辿った時点の親ディレクトリの実体パスと成分名を連結したもの（最終成分自身の
-    /// シンボリックリンクを剥がさない）。
     case regularFile(fd: Int32, fileId: HarnessPOSIXFileID, stat: stat, entryPath: String)
     case directory(fd: Int32, fileId: HarnessPOSIXFileID, stat: stat)
   }
@@ -56,8 +53,6 @@ enum HarnessFileConfinement {
 }
 
 extension HarnessFileConfinement {
-  /// `..` の事前畳み込みを行わず、開いた実ディレクトリ FD スタック上で左から 1 成分ずつ symlink を展開する。
-  /// `onStep` は成分を 1 つ処理する直前に呼ばれ、投げたエラーで解決を打ち切る。
   static func resolveBeneath(
     boundaryFd: Int32,
     target: String,
@@ -101,7 +96,6 @@ extension HarnessFileConfinement {
       self.totalExpanded = rawParts.count
     }
 
-    /// 最終成分の位置に初めて着いたときだけ、親ディレクトリの実体パスと成分名を記録する。
     mutating func recordEntryPathIfFinal(component: String, parentFd: Int32) throws {
       guard entryPath == nil, queue.isEmpty, !mustBeDirectory else { return }
       guard let parentPath = HarnessPOSIXConfinement.resolvedPath(forFD: parentFd) else {

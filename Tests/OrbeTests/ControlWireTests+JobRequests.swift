@@ -5,9 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ジョブの動詞の、正しい params の一式と、その宛先。
 extension ControlWireTests {
-  /// 登録する動詞には、呼ぶたびに新しい ID を渡す。ほかの動詞の宛先は、`registerJobTargets` が登録する。
   var jobRequests: [(method: String, params: [String: Any])] {
     let ws = Self.workspace
     let target = Self.jobTarget
@@ -34,7 +32,6 @@ extension ControlWireTests {
     ["id": id, "steps": [["id": "a", "kind": "command", "shell": "true"]]]
   }
 
-  /// `validRequests` のジョブの動詞の宛先を登録する。
   func registerJobTargets(on wire: ControlWire) {
     let target = Self.jobTarget
     for (method, params) in [
@@ -46,11 +43,8 @@ extension ControlWireTests {
     }
   }
 
-  /// ステップ `a` が失敗して終わった実行。
   private static let failedRun = "0B4C5E9A-3F0E-4C1D-9B52-6E1F6D1C0A01"
-  /// ステップ `a` を保留して止まっている実行。
   private static let heldRun = "0B4C5E9A-3F0E-4C1D-9B52-6E1F6D1C0A02"
-  /// `heldRun` の終わりを待っている実行。
   private static let queuedRun = "0B4C5E9A-3F0E-4C1D-9B52-6E1F6D1C0A03"
 
   var jobRunRequests: [(method: String, params: [String: Any])] {
@@ -100,7 +94,6 @@ extension ControlWireTests {
     }
   }
 
-  /// `jobRunRequests` の宛先を、ジョブ DB に書く。`startWire` より先に呼ぶ。保留した実行が順番を塞ぐので、コマンドは 1 つも動かない。
   func storeJobs() throws {
     try MainActor.assumeIsolated {
       let store = JobStore.open(now: Date())

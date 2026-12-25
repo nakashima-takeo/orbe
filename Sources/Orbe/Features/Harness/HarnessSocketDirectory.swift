@@ -6,12 +6,10 @@ struct HarnessSocketAllocation: Equatable, Sendable {
   let ownedDirectory: String?
 }
 
-/// `AF_UNIX` の `sun_path` 上限（104 バイト、NUL 終端除く 103 バイト）内に収まるソケット配置先を割り当てる。
 enum HarnessSocketDirectory {
   static let sunPathCapacity = MemoryLayout.size(ofValue: sockaddr_un().sun_path)
   static let maxSunPathBytes = sunPathCapacity - 1
 
-  /// テスト専用 seam。`TestIsolation.beginCase()` が `TestScratch.root` へ無条件設定する。
   nonisolated(unsafe) static var baseOverride: URL?
 
   private static let lock = NSLock()

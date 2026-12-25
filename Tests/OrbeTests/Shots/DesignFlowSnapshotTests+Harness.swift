@@ -5,9 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス単一ストリーム UI の振る舞いスナップショット（ログ開閉・子セッション切替・ターンジャンプ・確認ドック・入力欄・カード直結ポップオーバー・親ハンドオフ境界線）。
 extension DesignFlowSnapshotTests {
-  /// diff を含む作業まとめ行展開→diff ステップ展開 → `⌃O` 全展開 → `⌃O` 全折りたたみ。
   func testHarnessStreamLogs() throws {
     let model = DesignSceneFixtures.harnessRichStreamModel()
     let diffGroup = try XCTUnwrap(
@@ -32,7 +30,6 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 親 `s1` → `開く ›` で子 `s2` → 孫 `s6`（3 段パンくず）→ `⌘⌥↓` 巡回 → パンくず `← メイン` 復帰。
   func testHarnessSessionNavigation() throws {
     let model = DesignSceneFixtures.harnessRichStreamModel()
     try flow(
@@ -47,7 +44,6 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// `⌥↑` / `⌥↓` によるターン単位の前後ジャンプと端到達クランプ（1 枚の host を再利用してスクロールを維持）。
   func testHarnessTurnJump() throws {
     let size = NSSize(width: 920, height: 520)
     let model = DesignSceneFixtures.harnessMultiTurnModel()
@@ -84,7 +80,6 @@ extension DesignFlowSnapshotTests {
     }
   }
 
-  /// 質問初期選択 → 2 問目複数選択 → 複数選択トグル → 許可ドック選択輪郭 → JSON 展開（1 枚の host と実焦点で維持）。
   func testHarnessInquiryFlow() throws {
     let model = DesignSceneFixtures.makeLiveStreamModel(
       inquiries: DesignSceneFixtures.harnessSampleInquiries(),
@@ -126,7 +121,6 @@ extension DesignFlowSnapshotTests {
     )
   }
 
-  /// 通常入力 → `/` 補完表示・絞り込み → 補完展開 → 稼働中 `Esc` 1 打目アーム（実焦点＋実補完経路）。
   func testHarnessComposerFlow() throws {
     let model = DesignSceneFixtures.makeLiveStreamModel(
       inquiries: [],
@@ -170,7 +164,6 @@ extension DesignFlowSnapshotTests {
     var ready: (() -> Bool)?
   }
 
-  /// 実窓で撮る flow の対象（出力名・モデル・初期焦点・サイズ・外観）。
   struct InteractiveFlowTarget {
     let name: String
     let model: HarnessStreamModel
@@ -191,7 +184,6 @@ extension DesignFlowSnapshotTests {
       root: harnessFlowStage(model), steps: steps)
   }
 
-  /// 実窓に `root` を載せ、焦点を `focus` に置いてから手順ごとに撮る。Light は `_light` を付けた名前で書く。
   func runInteractiveHarnessFlow<Root: View>(
     _ target: InteractiveFlowTarget, root: Root, steps: [InteractiveFlowStep]
   ) throws {
@@ -247,7 +239,6 @@ extension DesignFlowSnapshotTests {
     }
   }
 
-  /// モデルポップオーバーの絞り込み・`<cli> <ID>` 指定・拒否エラー → `sessions` ポップオーバーの選択移動。
   func testHarnessPalettesFlow() throws {
     let size = NSSize(width: 920, height: 680)
     let store = DesignSceneFixtures.harnessPreviewUsageStore()
@@ -288,7 +279,6 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 承認ポリシーポップオーバー（選択移動・次ターン反映案内・拒否エラー・切替中ブロック）。
   func testHarnessApprovalPolicyPaletteFlow() throws {
     let size = NSSize(width: 920, height: 680)
     let stream = DesignSceneFixtures.harnessUsageStreamModel()
@@ -335,7 +325,6 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 確認ドックからの `Allow all` 昇格および `codex` 進行中ターン引き下げ時の次ターン反映注意ピル遷移。
   func testHarnessApprovalPolicyDockFlow() throws {
     let model = DesignSceneFixtures.makeLiveStreamModel(
       inquiries: [DesignSceneFixtures.harnessSamplePermissionInquiry()],

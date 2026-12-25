@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 「リポジトリの信頼」サブパレット。開封時に解決した対象リポジトリ／フォルダの `.orbe/` を確認し、
-/// 1 回の操作で信頼を付与・取消する。
 @MainActor
 final class HarnessRepoTrustSubpaletteController: SettingsSubpaletteController {
   let id: SettingsSubpaletteID = .harnessRepositoryTrust
@@ -47,7 +45,6 @@ final class HarnessRepoTrustSubpaletteController: SettingsSubpaletteController {
     return nil
   }
 
-  /// 信頼済みでの `Enter` は取消しない（誤操作防止）。
   func handleActivate() { trust() }
   func handleDelete() { revoke() }
   func handleLeft() { host.returnToRoot() }

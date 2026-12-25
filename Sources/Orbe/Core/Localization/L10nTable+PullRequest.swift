@@ -1,6 +1,5 @@
 import Foundation
 
-/// エディター面の PR のパネルと PR の diff の文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let pullRequestTable: [L10nKey: (ja: String, en: String)] = [
     .editorDiffNowherePullRequest: ("PR のどちらの側にもありません", "Not in either side of the PR"),

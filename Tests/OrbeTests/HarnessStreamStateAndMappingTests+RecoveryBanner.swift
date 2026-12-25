@@ -3,10 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 回復待ち・全候補枯渇の停止の上端バナー（優先順位・文言・操作）を守る。
-///
-/// 壊れると何が起きるか: 子の回復待ちに親画面から気づけず開けない、待機を止める操作が無い、
-/// 停止の通知が回復待ちを隠す、確認待ち中にモデル選択操作が露出する。
 extension HarnessStreamStateAndMappingTests {
   private static let bannerNow = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -37,8 +33,6 @@ extension HarnessStreamStateAndMappingTests {
     banner?.message.resolve(with: LocalizationStore(language: .ja), now: Self.bannerNow)
   }
 
-  /// 親の回復待ちは停止の操作付きで最優先に示し、子の回復待ちは最も早く回復する子を代表に、親画面からはその子を
-  /// 開く操作を添える。対象の子を見ているときは開く操作を出さない。
   func testRecoveryWaitBannerPriorityAndActions() {
     let rootIdle = makeSummary(id: "s1", seq: 1, parentId: nil)
     let early = waitingSummary("s2", seq: 2, parentId: "s1", role: "implementer", inMinutes: 42)
@@ -73,7 +67,6 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(text(elapsed.liveFallbackBanner), "子セッション s2 が利用枠の回復を待っています（まもなく再確認）")
   }
 
-  /// 回復待ちの子の役割名は、プラグイン修飾の最長（129 B）でも途中を切らずに示す。
   func testRecoveryWaitBannerKeepsLongestQualifiedRoleName() throws {
     let segment = String(repeating: "a", count: HarnessIdentifier.maxSegmentBytes)
     let longest = "\(segment):\(segment)"
@@ -84,7 +77,6 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertTrue(try XCTUnwrap(text(model.liveFallbackBanner)).contains("（\(longest)）"))
   }
 
-  /// 親の即停止の通知は回復待ちが無いときだけ示し、閉じる操作とモデルの選び直しを持つ。
   func testExhaustedStopBannerYieldsToRecoveryWaits() {
     let detail = HarnessFallbackExhaustedDetail(
       earliestRecoveryAtMs: Self.bannerNow.addingTimeInterval(42 * 60).millisSince1970,
@@ -107,7 +99,6 @@ extension HarnessStreamStateAndMappingTests {
     stopped.dismissExhaustedStopBanner()
     XCTAssertNil(stopped.liveFallbackBanner)
 
-    // 確認待ち中は回復待ち／停止バナーのモデル選択操作を抑止する。
     let perm = HarnessInquiry(
       id: "p-banner", sessionId: "s1",
       kind: .permission(

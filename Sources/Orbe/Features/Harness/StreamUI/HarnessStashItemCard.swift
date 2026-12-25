@@ -1,11 +1,9 @@
 import SwiftUI
 
-/// 項目の本文の表示形。無害化して長さを抑えた文と、先頭の `/<名前>`。
 struct HarnessStashPreviewText: Equatable {
   let skill: String?
   let body: String
 
-  /// 表示は最大 3 行なので、読む量も抑える。
   private static let maxCharacters = 2048
 
   init(_ raw: String) {
@@ -24,7 +22,6 @@ struct HarnessStashPreviewText: Equatable {
   }
 }
 
-/// Stash の 1 件のカード。本文は最大 3 行で省き、右端に削除（選択・ホバー中だけ）と送信のボタンを置く。
 struct HarnessStashItemCard: View {
   let item: HarnessStashItem
   let isSelected: Bool
@@ -141,7 +138,6 @@ struct HarnessStashItemCard: View {
 }
 
 extension View {
-  /// 項目カードの面と枠（表示中・編集中で共通の器）。枠は内側の余白の外に置く。
   func harnessStashCardSurface(fill: Color, border: Color) -> some View {
     let shape = RoundedRectangle(cornerRadius: Theme.Layout.harnessStashCardRadius)
     return padding(Theme.Stroke.hairline)

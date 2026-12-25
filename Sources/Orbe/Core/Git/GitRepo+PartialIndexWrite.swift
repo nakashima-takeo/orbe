@@ -1,8 +1,6 @@
 import Darwin
 import Foundation
 
-// MARK: - 部分操作の index 格納（正規化・has_crlf_in_index・CAS バイナリパッチ適用）
-
 extension GitRepo {
   private static let crlfBytes = Data([0x0D, 0x0A])
 
@@ -54,8 +52,6 @@ extension GitRepo {
     }
   }
 
-  /// macOS の git（`compat/precompose_utf8.c`）と同一の `libiconv`（`UTF-8-MAC` → `UTF-8`）で
-  /// UTF-8 バイト `/` 区切りの成分ごとに正規化する。4 バイト絵文字等で `iconv` が変換失敗した成分のみ元成分を保つ。
   static func precomposeUTF8Mac(_ path: String) -> String {
     guard !path.isEmpty else { return path }
     guard let cd = iconv_open("UTF-8", "UTF-8-MAC"), cd != iconv_t(bitPattern: -1) else {
@@ -178,8 +174,6 @@ extension GitRepo {
     }
   }
 
-  /// 書き換え前の現在 index（ステージ済み削除・`git add -N` の部分解除時は復活元 HEAD）に生 CRLF が格納されているとき、
-  /// `git add` の `has_crlf_in_index` と同じく無変換（`--no-filters`）にすべきかを判定する。
   private func shouldBypassFiltersForCRLFInIndex(
     _ write: IndexBlobWrite, handle: GitRunner.Handle,
     completion: @escaping (Result<Bool, GitWriteFailure>) -> Void

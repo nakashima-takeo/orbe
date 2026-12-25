@@ -1,11 +1,7 @@
 import OrbeJobCore
 import XCTest
 
-/// 営業日の判定——日本の祝日の計算と、日付ごとの指定の優先。
-///
-/// 壊れると何が起きるか。祝日にジョブが起動する、または営業日に起動しない。計算の誤りを日付ごとの指定で直せない。
 final class JobCalendarTests: XCTestCase {
-  /// 内閣府が公表した「国民の祝日・休日」。
   private static let announced = [
     2022: "01-01 01-10 02-11 02-23 03-21 04-29 05-03 05-04 05-05 07-18 08-11 09-19 09-23 10-10"
       + " 11-03 11-23",
@@ -43,7 +39,6 @@ final class JobCalendarTests: XCTestCase {
     XCTAssertEqual([saturday, holiday, weekday].map(calendar.isBusinessDay), [true, true, false])
   }
 
-  /// 書き間違えた日付の指定が、別の日の指定として通らない。
   func testDatesAndTimesThatDoNotExistCannotBeMade() {
     XCTAssertNil(CivilDate(year: 2026, month: 2, day: 29))
     XCTAssertNotNil(CivilDate(year: 2028, month: 2, day: 29))

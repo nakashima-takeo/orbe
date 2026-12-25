@@ -1,18 +1,11 @@
 import Foundation
 import OrbeEditorCore
 
-/// workspace 構成のディスク永続（自前 JSON）。
-/// 保存先は `StateDir.base()/workspaces.json`（既定は `~/Library/Application Support/<bundle-id>/`）。
-
 struct WorkspacesFile: Codable, Equatable {
   var version: Int
   var activeWorkspace: Int
   var workspaces: [WorkspaceState]
-  /// 終了時のウィンドウサイズ（幅・高さ）。位置は記憶しない。
-  /// optional——一度もリサイズしていない起動では書かれない。無ければ既定 800×500。
   var windowSize: WindowSize?
-  /// Home の `Workspace.id`（`SessionStore.homeWorkspaceId`）。無いか読めなければ nil——
-  /// 後から足したフィールドの異常でファイル全体を落とさない。
   var homeWorkspaceId: UUID?
 
   enum CodingKeys: String, CodingKey {
@@ -40,7 +33,6 @@ struct WorkspacesFile: Codable, Equatable {
   }
 }
 
-/// 記憶するウィンドウサイズ（位置は含めない）。
 struct WindowSize: Codable, Equatable {
   var width: Double
   var height: Double
@@ -49,28 +41,16 @@ struct WindowSize: Codable, Equatable {
 struct WorkspaceState: Codable, Equatable {
   var name: String
   var rootPath: String
-  /// 選んでいるタブの位置。空なら 0。
   var activeTab: Int
   var tabs: [TabState]
-  /// 連ごとのエディターの状態（根の正規形パスで連を指す）。書くのは状態を持つ連だけ。
   var groups: [GroupState]
-  /// この workspace に最後に切り替えてフォーカスした時刻（MRU 並べ替えのキー）。
-  /// optional——一度も前面で使っていない workspace では書かれない（タブ選択でも進む）。無ければ nil（最古扱い）。
   var lastUsedAt: Date?
-  /// この workspace の設定上書き層（全設定を上書き可）。
-  /// optional——上書きが 1 項目も無ければ書かれない（＝global 継承）。
   var settingsOverride: SettingsLayer?
-  /// worktree パレットで前回新しいブランチを作ったときのベース（ブランチ名）。
-  /// optional——一度も作っていない workspace では書かれない。
   var lastWorktreeBase: String?
-  /// `Workspace.id`。無いか読めない workspace にはその workspace だけ新しく振る（旧形式から
-  /// 読んだ場合も同じ）——後から足したフィールドの異常でファイル全体を落とさない。
   var id: UUID
 
-  /// `CaseIterable` は TabState と同じ seam（decode を手書きにしたので、足したキーの読み忘れを全キーの往復テストが見る）。
   enum CodingKeys: String, CodingKey, CaseIterable {
     case name, rootPath, activeTab, tabs, groups, lastUsedAt, settingsOverride, lastWorktreeBase
-    /// 鍵の名前は保存の契約（型の名前とそろえない。替えると読めない ID として全 workspace に新しい ID が振られる）。
     case id = "persistentId"
   }
 
@@ -90,10 +70,6 @@ struct WorkspaceState: Codable, Equatable {
     self.id = id
   }
 
-  /// settingsOverride は 1 キー単位で寛容に読む（`SettingsLayer` 自身の decode）——未知 key・型不一致の
-  /// 1 項目で層ごと失わない（global 層と同じ家風）。読めた項目が 1 つも無ければ nil（上書き無し＝global 継承）。
-  /// lastWorktreeBase も読めなければ nil（前回が無いだけで、workspace は失わない）。groups は欠落なら空、読めない要素は
-  /// その要素だけを落とす（その連は文書なしで起きる）。
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     name = try c.decode(String.self, forKey: .name)
@@ -111,7 +87,6 @@ struct WorkspaceState: Codable, Equatable {
   }
 }
 
-/// 読めない要素だけを落とすための包み（配列の 1 要素の異常で配列全体を失わない）。
 private struct Lenient<Value: Decodable>: Decodable {
   let value: Value?
 
@@ -120,30 +95,22 @@ private struct Lenient<Value: Decodable>: Decodable {
   }
 }
 
-/// 連のエディターの状態——開いていた文書と、選んでいた画面と、プロジェクト検索の問い（検索語と 3 つの切替。結果は持たない）。
-/// 文書が無く、画面を選んでおらず、問いが既定なら空で、書かない。JSON は 1 段（`open` / `active` / `screen` / `search`）で、
-/// 選んでいない画面と既定の問いは書かず、読めない項目はその項目だけを落とす（既定へ。知らない画面は選んでいない）。
 struct EditorState: Codable, Equatable {
   var documents: OpenDocuments?
   var screen: EditorScreen?
   var search: SearchQuery
 
-  /// 開いていた文書の列（実体パス）と、その中のアクティブと仮の文書。位置ではなくパスで指す——復元で読めないパスを落としても
-  /// 列がずれず、「列があるのにアクティブが無い」という表せない状態を持たない（落ちていれば先頭。仮は無しへ）。
   struct OpenDocuments: Equatable {
     var open: [String]
     var active: String
     var preview: String?
 
-    /// `other` を後ろに合わせた列。自分の列が先で、`other` にしか無いパスを末尾へ足す。焦点は自分のもの、仮も自分のものを
-    /// 優先する（仮は高々 1 つ）。
     func merging(_ other: OpenDocuments) -> OpenDocuments {
       OpenDocuments(
         open: open + other.open.filter { !open.contains($0) }, active: active,
         preview: preview ?? other.preview)
     }
 
-    /// 改名 `move` の後の列（パスは、改名の前にディスクの綴りに揃えて比べる）。
     func moved(by move: PathMove) -> OpenDocuments {
       func moved(_ path: String) -> String {
         move.destination(of: GitWorktreeRoot.normalizedPath(evenIfMissing: path)) ?? path
@@ -153,7 +120,6 @@ struct EditorState: Codable, Equatable {
     }
   }
 
-  /// `CaseIterable` は TabState と同じ seam（encode / decode を手書きにしたので、足したキーの書き忘れを全キーの往復テストが見る）。
   enum CodingKeys: String, CodingKey, CaseIterable {
     case open, active, preview, screen, search
   }
@@ -167,7 +133,6 @@ struct EditorState: Codable, Equatable {
     self.search = search
   }
 
-  /// 空（書くものが無い）か。
   var isEmpty: Bool { documents == nil && screen == nil && search == SearchQuery() }
 
   init(from decoder: Decoder) throws {
@@ -194,14 +159,10 @@ struct EditorState: Codable, Equatable {
   }
 }
 
-/// 連 1 本の永続表現。根（連のキー）とエディターの状態。書くのはエディターの状態がある連だけで、エディターの状態が
-/// 無い・空の要素は読めない要素として落ちる（その連は文書なしで起きる）。
 struct GroupState: Codable, Equatable {
   var root: String
-  /// エディターの状態（開いていた文書・検索の問い）。
   var editor: EditorState
 
-  /// `CaseIterable` は TabState と同じ seam。
   enum CodingKeys: String, CodingKey, CaseIterable {
     case root, editor
   }
@@ -222,9 +183,6 @@ struct GroupState: Codable, Equatable {
   }
 }
 
-/// タブで走るエージェントセッション＝agent の同一性・再開ハンドル。状態をまたいで持続する
-/// （復元で凍結 → 消費で live へ引き継ぎ → 報告で sessionId が後から確定する）。
-/// sessionId は optional——報告が sessionId を運ぶ前の稼働（live）を表現する。
 struct AgentSession: Codable, Equatable {
   var command: String
   var sessionId: String?
@@ -233,10 +191,8 @@ struct AgentSession: Codable, Equatable {
 enum WorkspacePersistence {
   static let version = 5
 
-  /// テスト用に保存先を差し替える（設定時はこちらを使う）。本番は nil。
   static var fileURLOverride: URL?
 
-  /// 使えなかった原本の退避と、退避できなかった原本への書き込み停止。`loadOutcome()` が毎回更新する。
   private static var quarantine = StateFileQuarantine()
 
   static var fileURL: URL? {
@@ -247,27 +203,18 @@ enum WorkspacePersistence {
   enum LoadOutcome: Equatable {
     case loaded(WorkspacesFile)
     case absentOrEmpty
-    /// 読込不能・構造破損・v5 厳格デコード拒否・非互換版（退避済み／退避失敗を含む）。
     case unusable
   }
 
-  /// 読み込み結果を返す。不在・空構成（`.absentOrEmpty`）と、原本が在るのに使えない状態（`.unusable`）を区別する。
-  /// version を先に読み、現行（5）は厳格 decode、v4 は `userInfo` フラグで無損失移行、旧 v2 / v3 は
-  /// 移行専用 decoder（`WorkspacePersistence+Legacy`）で読んで平坦化する。受理後、次回 save で
-  /// snapshotFile が version:5 で書き直す＝自動移行。
-  ///
-  /// 原本が「在るのに使えない」ときは `.unusable` を返す前に退避する。直後の既定起動が打つ save が
-  /// `.atomic` write で原本を完全に潰すため、ここで残さないと復元手段が消える。
-  /// 不在（初回起動）と空 workspaces は失う構成が無いので退避しない（毎起動のゴミを作らない）。
   static func loadOutcome() -> LoadOutcome {
     quarantine.reset()
-    guard let url = fileURL else { return .absentOrEmpty }  // 保存先が決まらない。save も同じ guard で書かない
-    guard FileManager.default.fileExists(atPath: url.path) else { return .absentOrEmpty }  // 初回起動
+    guard let url = fileURL else { return .absentOrEmpty }
+    guard FileManager.default.fileExists(atPath: url.path) else { return .absentOrEmpty }
     guard let data = try? Data(contentsOf: url), let file = decode(data) else {
-      quarantine.quarantine(url)  // 読めない・構造破損・非互換 version＝ユーザー構成が入っている原本
+      quarantine.quarantine(url)
       return .unusable
     }
-    guard !file.workspaces.isEmpty else { return .absentOrEmpty }  // 中身が無い＝失う構成が無い
+    guard !file.workspaces.isEmpty else { return .absentOrEmpty }
     return .loaded(file)
   }
 
@@ -308,8 +255,6 @@ enum WorkspacePersistence {
 }
 
 extension WorkspaceState {
-  /// 連ごとのエディターの状態を、連のキーで引ける形にする。`keys` はタブごとの連のキー（`tabs` と同じ順。キーの
-  /// 導出はファイルシステムに触るので復元の側が渡す）。キーの一致する `groups` を採り、キーの合わない状態は捨てる。
   func groupStates(keys: [String]) -> [String: GroupState] {
     let wanted = Set(keys)
     var states: [String: GroupState] = [:]

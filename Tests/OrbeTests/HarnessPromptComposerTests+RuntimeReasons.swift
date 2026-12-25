@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 合成プレビューの役割の利用不可理由が、実行時の継続判定（`HarnessExtensionRuntimeView.resolveRoleForResume`）と
-/// 同じ規則・同じ文言になることを守る。
 extension HarnessPromptComposerTests {
   private struct RoleReasonCase {
     let identity: HarnessRoleIdentity
@@ -13,8 +11,6 @@ extension HarnessPromptComposerTests {
     let note: String
   }
 
-  /// 信頼済みリポジトリでは、リポジトリ層の定義へ切り替わったユーザー層の役割を継続できない理由を返し、
-  /// 未信頼リポジトリでは、リポジトリ層の役割を信頼されていない理由で拒否する。
   func testPreviewRoleUnavailableReasonsMatchRuntimeResume() throws {
     let base = TestScratch.caseDir.appendingPathComponent("runtime-reasons", isDirectory: true)
     let userRoot = base.appendingPathComponent("home", isDirectory: true)

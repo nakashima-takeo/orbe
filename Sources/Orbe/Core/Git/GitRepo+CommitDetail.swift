@@ -1,8 +1,5 @@
 import Foundation
 
-// MARK: - コミット詳細
-
-/// 手元の git から 1 コミットについて読んだ詳細。
 struct GitCommitDetail: Equatable {
   struct File: Equatable {
     let path: String
@@ -17,7 +14,6 @@ struct GitCommitDetail: Equatable {
   let body: String
   let author: String
   let authoredAt: Date?
-  /// 生のコミットオブジェクト（`git cat-file commit`）の `parent` ヘッダ列（浅いクローンでも削られない）。
   let parents: [String]
   let files: [File]
   let totalAdded: Int
@@ -27,7 +23,6 @@ struct GitCommitDetail: Equatable {
   var isMerge: Bool { parents.count >= 2 }
 }
 
-/// コミット詳細を取得できなかった理由。
 enum GitCommitDetailFailure: Error, Equatable {
   case commitMissing
   case shallowParentMissing
@@ -36,10 +31,6 @@ enum GitCommitDetailFailure: Error, Equatable {
 }
 
 extension GitRepo {
-  /// コミット `oid` の詳細（メタデータ・真の親 OID 列・1 つ目の親との変更ファイル一覧と行数）を読む。
-  ///
-  /// 親の判定は `git log %P` ではなく `git cat-file commit` の生ヘッダから行い、浅いクローンの境界コミットを
-  /// 初回コミットと誤認しないようにする。
   func commitDetail(
     _ oid: String, handle: GitRunner.Handle,
     completion: @escaping (Result<GitCommitDetail, GitCommitDetailFailure>) -> Void
@@ -62,7 +53,6 @@ extension GitRepo {
       })
   }
 
-  /// コミット `oid` のメッセージの全文（題と本文。末尾の改行は除く）。読めなければ nil。
   func commitMessage(_ oid: String, completion: @escaping (String?) -> Void) {
     runner.run(
       [
@@ -174,7 +164,6 @@ extension GitRepo {
     let body: String
   }
 
-  /// 生コミットオブジェクトのヘッダ（最初の空行より前）から `parent <sha>` を順に集める。
   static func rawCommitParents(from data: Data) -> [String] {
     var parents: [String] = []
     let prefix = Array("parent ".utf8)
@@ -210,7 +199,6 @@ extension GitRepo {
     return data[...last]
   }
 
-  /// `diff-tree -r -z -M --raw --numstat` の出力を解析してファイル一覧へ結合する。
   static func parseCommitDiffTree(_ data: Data) -> [GitCommitDetail.File]? {
     guard !data.isEmpty else { return [] }
     var tokens = data.split(separator: 0, omittingEmptySubsequences: false)[...]

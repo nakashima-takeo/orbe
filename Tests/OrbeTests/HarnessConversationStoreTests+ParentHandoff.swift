@@ -4,12 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// セッション内ハンドオフに伴う会話 DB の契約（全セッションの `kind` 更新・境界ログの復号検証）を守る。
-///
-/// 壊れると何が起きるか: 引き継いだ子の CLI 種別が保存されず再開先を誤る、改ざんされた境界ログがそのまま復元される。
 extension HarnessConversationStoreTests {
-  /// 再同期の UPSERT は親・子とも `kind`・モデル・エージェント側セッション ID を更新する（親子共通のハンドオフで
-  /// 子も CLI を替える）。閉じた会話一覧も新しい親の CLI を示す。
   func testUpsertUpdatesKindForEverySession() throws {
     let store = openStore()
     defer { store.close() }
@@ -36,7 +31,6 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(try store.listConversations().first?.rootKind, .codex)
   }
 
-  /// 件数の整合しない境界ログはその会話の読込だけを破損として拒否し、他の会話とストアは影響を受けない。
   func testInconsistentParentHandoffPayloadCorruptsOnlyThatConversation() throws {
     let goodId = UUID().uuidString
     let badId = UUID().uuidString

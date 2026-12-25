@@ -1,12 +1,10 @@
 import Foundation
 
-/// セッション間配信メッセージと 5 ツールの受付・案内文面を生成する。
 enum HarnessMessages {
   private static let summaryLimit = 120
   private static let deliveryOpenPrefix = "<<<ORBE_DELIVERY"
   private static let deliveryClosePrefix = "<<<END_ORBE_DELIVERY"
 
-  /// エージェントへの文で自前のツールを指す表記。CLI 自身にも同名のツールがあるため、サーバー名を添えて区別する。
   static func toolReference(_ name: String) -> String {
     "`\(HarnessMCPServer.serverName)` の `\(name)`"
   }
@@ -15,7 +13,6 @@ enum HarnessMessages {
     HarnessDelivery(kind: .human, summary: summarize(text), shown: text, text: text)
   }
 
-  /// ジョブが送る指示文。値を埋め込むので、`/` で始まっても、CLI のコマンドにはしない。
   static func jobPrompt(_ text: String) -> HarnessDelivery {
     var delivery = humanMessage(text)
     delivery.escapesCommands = true
@@ -35,7 +32,6 @@ enum HarnessMessages {
     )
   }
 
-  /// `humanSkill` が要約に残したスキル名。
   static func skillName(ofHumanSkill delivery: HarnessDelivery) -> String? {
     guard delivery.kind == .skill, delivery.summary.hasPrefix("/") else { return nil }
     return String(delivery.summary.dropFirst())
@@ -233,8 +229,6 @@ enum HarnessMessages {
 
   static let agyQuotaExceededError = "agy の利用枠が上限に達したため、ターンを完了できませんでした。"
 
-  /// 優先順に利用可能な候補が無いときの `Agent` の拒否理由（最短回復時刻と各候補の不採用理由）。役割ありなら役割の
-  /// 優先順、役割なしなら全体の優先順。
   static func fallbackExhaustedChildError(
     role: String?, resolution: HarnessChainResolution, now: Date
   ) -> String {
@@ -287,7 +281,6 @@ enum HarnessMessages {
     return "グループ「\(name)」は確定済みです（未報告: \(list)）。全員の報告完了後に再利用してください。"
   }
 
-  /// 子の報告・質問の配信要約（`childDone` / `childFailed` / `childQuestion` が生成する `s<数字>…`）から先頭のセッション ID を取り出す。
   static func extractLeadingSessionId(from summary: String) -> String? {
     guard summary.first == "s" else { return nil }
     let digits = summary.dropFirst().prefix { $0.isASCII && $0.isNumber }

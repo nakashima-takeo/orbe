@@ -3,26 +3,13 @@ import XCTest
 
 @testable import Orbe
 
-/// 新規ブランチを切る worktree 作成の**ベースの鮮度と upstream**（`WorktreePaletteDataProvider`）。
-/// 実 git の一時リポジトリ（bare origin ＋ 2 つの clone）で、提示時に走る `fetch --prune` の着地を
-/// 待ってから作ること・新しいブランチに upstream が付かないことを固定する。
-///
-/// ここが破れると、パレットを開いてすぐ Enter した worktree が GitHub でマージ済みの変更を含まない
-/// 古いベースから切られ、その上でエージェントが仕事を始める。upstream が破れると新しいブランチで
-/// `git push` がベースへ向かって拒否される。
-///
-/// 遅い fetch は `remote.origin.uploadpack` を、門で止まるラッパーへ差し替えて作る（ネットワーク不要）。
-/// 「待っている」ことは所要時間ではなく**出来上がった HEAD**で測る——待たなければ手元の古い
-/// `refs/remotes/origin/*` が base になり、origin の新しい tip とは一致しない。
 @MainActor
 final class WorktreeCreateBaseTests: OrbeTestCase {
   var dir: URL!
   var local: String!
   var origin: String!
-  /// provider が弱参照で持つモデル（行の同期を読むテストのために生かしておく）。
   var palette: WorktreePaletteModel!
 
-  /// 組（`pair`）の複製を置き、clone の origin を複製の中の `origin.git` へ向け直す。
   override func setUpWithError() throws {
     dir = TestScratch.caseDir
       .appendingPathComponent("orbe-wtbase-\(UUID().uuidString)")
@@ -34,10 +21,6 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     }
   }
 
-  // MARK: - fetch の着地を待ってから切る
-
-  /// ベースの選択肢で名前のブランチ（前回・現在・ほかで選んだもの）を選んだときも、そのブランチから
-  /// fetch の着地後に切り、使ったベースはその名前で返る。
   func testNewBranchIsCutFromTheChosenBranchAfterTheFetch() throws {
     let provider = try startWithSlowFetch()
     let outcome = try prepareAfterTheFetch(
@@ -49,7 +32,6 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     XCTAssertEqual(base, "origin/feat")
   }
 
-  /// Remote branch 行も remote ref から新しいローカルブランチを切る経路。
   func testRemoteBranchWorktreeIsCutFromTheFetchedRemoteRef() throws {
     let provider = try startWithSlowFetch()
     let path = try createdPath(
@@ -57,14 +39,6 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     XCTAssertEqual(head(of: path), originTip("feat"), "fetch 後の origin/feat が base")
   }
 
-  /// **upstream の無い Local branch の checkout は fetch で動く ref をベースに取らないので待たない。**
-  /// ここが待つと、fetch が長引くリポジトリで「手元のブランチを開くだけ」が分単位で止まる
-  /// （origin を追跡する行は着地を待つ——分冊 `+Refresh`）。
-  ///
-  /// 待たなかった証拠は、作成が返った時点で手元の `origin/main` がまだ古いこと——fetch が着地して
-  /// いれば ref は新しい tip へ動いている。**この否定の assert を測る窓だけは壁時計で区切らない**
-  /// ——窓の中で作成（非同期 git 2 本）を走らせるので、遅い機械では窓が先に閉じて「正しい実装のまま
-  /// 赤」になる。fetch はテストが門を開けるまで待たせ、作成が返ってから開ける。
   func testLocalBranchWithoutUpstreamDoesNotWaitForTheFetch() throws {
     let provider = try startWithSlowFetch()
     let path = try resolve(provider, .localBranch(name: "mine"))
@@ -74,8 +48,6 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     releaseFetch()
   }
 
-  /// **fetch が失敗しても作成は続く。** 手元の `refs/remotes/origin/*` が最良で、ここで止めると
-  /// origin へ到達できない環境で新規ブランチの作成そのものが出来なくなる。
   func testCreationContinuesWhenTheFetchFails() throws {
     XCTAssertTrue(
       run(["remote", "set-url", "origin", dir.appendingPathComponent("gone.git").path], cwd: local)
@@ -90,14 +62,7 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
       head(of: remote), localRemoteTip("feat"), "Remote branch: 手元の origin/feat から続行")
   }
 
-  // MARK: - upstream
-
-  /// **新しいブランチは upstream を持たない。** ベース（`origin/<既定>` 等）を追跡すると `git push` が
-  /// ベースへ向かって拒否され（`push.default=simple`）、upstream が既にあるので
-  /// `push.autoSetupRemote` も発動しない。remote ref から起こす経路（Remote branch 行の作成）は逆に、
-  /// 同名の remote ブランチを追跡する。
   func testNewBranchHasNoUpstreamWhileRemoteRefBranchesTrackOrigin() throws {
-    // 追跡の指定を省くと既定が効いてしまう設定。契約が環境に左右されないことをここで測る。
     XCTAssertTrue(run(["config", "branch.autoSetupMerge", "always"], cwd: local).isSuccess)
     let provider = try start()
     _ = try resolve(provider, .newBranch(name: "issue/44", base: .defaultBranch))
@@ -110,15 +75,6 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     XCTAssertEqual(oid(["config", "--get", "branch.feat.merge"], cwd: local), "refs/heads/feat")
   }
 
-  // MARK: - 既定ブランチが remote から引けない repo
-
-  /// **fetch が `origin/HEAD` を作ったなら、その名前で切る。** 着地をベース ref の中身だけで測ると、
-  /// 名前は提示時の読み（フォールバックの固定名）のまま撃たれ、既定が `main` でない repo では
-  /// 存在しない ref を指す。ここでは手元の `main`（古い）と `origin/main`（fetch 後）が別物なので、
-  /// どちらの名前で切ったかが HEAD に出る。
-  ///
-  /// Enter は fetch が未着地の窓で撃つ——窓を作らないと、fetch が Enter より先に明けた回は名前を
-  /// 提示時に捕まえる実装でも緑になる。
   func testNewBranchUsesTheDefaultBranchDiscoveredByTheFetch() throws {
     XCTAssertTrue(
       run(["symbolic-ref", "--delete", "refs/remotes/origin/HEAD"], cwd: local).isSuccess)
@@ -136,18 +92,14 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     XCTAssertEqual(base, "origin/main", "作成に使ったベースの名前を返す")
   }
 
-  // MARK: - ヘルパ
-
   struct CreationFailed: Error {
     let detail: String
   }
 
-  /// provider を起こし、git レーンの着地（列挙 → 行の組み直し）まで進める。
   func start() throws -> WorktreePaletteDataProvider {
     palette = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: local, model: palette, localization: LocalizationStore(language: .ja),
-      // 作成先を一時ディレクトリの中へ落とす（後始末に乗せる）。
       worktreeTemplate: "{parent}/wt-{slug}", openLists: .idle())
     provider.load()
     XCTAssertTrue(
@@ -157,9 +109,6 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     return provider
   }
 
-  /// fetch を門で止めてから provider を起こす。返るのは fetch が未着地の窓に居る provider——ここで
-  /// 作成を撃たないと「待つかどうか」を測れない。fetch は `releaseFetch()` まで着地しない。止めるのは
-  /// `remote.origin.uploadpack` を差し替えたラッパー（ネットワークも特別な transport も要らない）。
   func startWithSlowFetch() throws -> WorktreePaletteDataProvider {
     let wrapper = dir.appendingPathComponent("slow-upload-pack").path
     try FileManager.default.createDirectory(atPath: fetchGate, withIntermediateDirectories: true)
@@ -173,7 +122,6 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     return provider
   }
 
-  /// fetch を止めている門。消えた時点で `uploadpack` のラッパーが先へ進む。
   private var fetchGate: String { dir.appendingPathComponent("fetch-gate").path }
 
   func releaseFetch() {
@@ -187,7 +135,6 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     try createdPath(prepare(provider, destination))
   }
 
-  /// 解決の結果の worktree のパス（作れなかったなら投げる）。
   func createdPath(_ outcome: WorktreeRepoFacts.PrepareOutcome) throws -> String {
     switch outcome {
     case .resolved(.ready(let path)), .created(let path, _): return path
@@ -202,8 +149,6 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     try returned(request(provider, destination))
   }
 
-  /// 作成を頼み、門を閉じたまま、作成が返らないことを見張ってから門を開け、返るまで待つ。着地を待たない実装は、
-  /// 見張る間に古い ref から作成を終えて返る。作成（`git worktree add`）を着地の前に実行したかは、外から読めない。
   func prepareAfterTheFetch(
     _ provider: WorktreePaletteDataProvider, _ destination: WorktreeDestination
   ) throws -> WorktreeRepoFacts.PrepareOutcome {
@@ -213,8 +158,6 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     return try returned(outcome)
   }
 
-  /// 作成を頼み、同じ周で門を開け、返るまで待つ。名前や遅れの判定を頼んだ呼び出しの中で決める実装は、着地の前の値で
-  /// 決めるので、結果が違う。
   func prepareReleasingTheFetch(
     _ provider: WorktreePaletteDataProvider, _ destination: WorktreeDestination
   ) throws -> WorktreeRepoFacts.PrepareOutcome {
@@ -223,7 +166,6 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     return try returned(outcome)
   }
 
-  /// 作成を頼み、返った結果を読む関数を返す（返る前は nil を返す）。
   private func request(
     _ provider: WorktreePaletteDataProvider, _ destination: WorktreeDestination
   ) -> () -> WorktreeRepoFacts.PrepareOutcome? {
@@ -232,7 +174,6 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     return { outcome }
   }
 
-  /// 頼んだ作成が返るまで待ち、その結果を返す。
   private func returned(_ read: () -> WorktreeRepoFacts.PrepareOutcome?) throws
     -> WorktreeRepoFacts.PrepareOutcome
   {

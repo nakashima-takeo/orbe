@@ -4,17 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// `report_agent` の報告が、メニューバー②（一過性イベント）・通知音・Attention の一覧へどう反映されるかと、②と一覧の行の
-/// クリックの行き先の契約を固定する。②を立てて音を鳴らすのは waiting / done への実変化だけで、見ているタブでは立てない。
-/// 文言と stateChangedAt がどの報告で決まるかは `TerminalTabTests` の `applyReport` の表が、再投影が配達されるか
-/// （②の取り下げ）と②の滞留の長さは分割した拡張ファイル +Reprojection が測る。
-///
-/// 重要: WindowControllerControlTests と同様、実 NSWindow に SurfaceView を接続するため
-/// libghostty ランタイムを起動する（ヘッドレスな純ロジック検証ではない）。
 final class WindowControllerReportAgentTests: OrbeTestCase {
 
-  /// 1 workspace 1 タブで `window` の上に起動し、そのタブを返す。
-  /// 分割した拡張ファイルからも使うため internal。
   func makeControllerAndTab(window: OrbeWindow = OrbeWindow()) throws -> (
     WindowController, WorkspaceTab
   ) {
@@ -31,16 +22,12 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     return (wc, tab)
   }
 
-  /// `window` の上に `makeControllerAndTab` で起動し、初回起動の言語選択（真のモーダル）を閉じた `WindowController`。
-  /// オーバーレイが出ていない窓を前提にするテストの足場。分割した拡張ファイルからも使うため internal。
   func launchWithoutFirstRun(window: OrbeWindow = OrbeWindow()) throws -> WindowController {
     let (wc, _) = try makeControllerAndTab(window: window)
     wc.dismissPalette()
     return wc
   }
 
-  /// 1 workspace 2 タブ（アクティブはタブ0＝見ているタブ）で `window` の上に起動し、
-  /// タブ順に並べた各タブ（`tabs[i]` がタブ i）を返す。
   private func makeControllerAndTwoTabs(window: OrbeWindow) throws -> (
     WindowController, [WorkspaceTab]
   ) {
@@ -53,17 +40,11 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     try JSONEncoder().encode(file).write(to: workspacesFile())
     let wc = WindowController(window: window)
     XCTAssertEqual(wc.current.tabs.count, 2)
-    // 通知の可視性境界を測る fixture なので、hidden mount の queue 進行速度に依存せず
-    // 両タブを lifecycle 上の live 側へ進める。workspace の setter は使わない。
     wc.current.tabs.forEach { $0.recordMaterializationStarted() }
     let tabs = try wc.current.tabs.map { try XCTUnwrap($0) }
     return (wc, tabs)
   }
 
-  /// **両方とも activate 済み**の workspace 2 つで起動し、アクティブを 2 つ目へ移してから、
-  /// workspace 順に並べた各先頭タブ（`tabs[i]` が workspace i）を返す。「発信元 workspace の
-  /// 設定で鳴る」のように、発信元とアクティブが別であって初めて測れる契約のための足場。
-  /// 分割した拡張ファイルからも使うため internal。
   func makeControllerAndTwoActivatedWorkspaces() throws -> (WindowController, [WorkspaceTab]) {
     let tab = TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)
     let file = WorkspacesFile(
@@ -82,9 +63,6 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     return (wc, tabs)
   }
 
-  /// アクティブ workspace ＋ 休眠（このセッションで一度も activate していない）workspace で
-  /// 起動し、休眠側の先頭タブを返す。
-  /// 分割した拡張ファイルからも使うため internal。
   func makeControllerAndDormantTab() throws -> (WindowController, WorkspaceTab) {
     let tab = TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)
     let file = WorkspacesFile(
@@ -100,7 +78,6 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     return (wc, try XCTUnwrap(dormant.tabs.first))
   }
 
-  /// waiting / done への実変化だけが一過性イベント（メニューバー②）を立て、通知音を鳴らす。
   func testTransientFiresOnlyOnWaitingOrDoneChange() throws {
     let (wc, tab) = try makeControllerAndTab()
     XCTAssertFalse(wc.window.isKeyWindow, "前提: 背面（非 key）なので見ているタブの抑制は効かない")
@@ -139,8 +116,6 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     XCTAssertEqual(sound.played.map(\.event), [.waiting, .done], "音もピルと同じ変化でだけ鳴る")
   }
 
-  /// 見ているタブ（前面ウィンドウのアクティブ表示タブ）のタブでは②を立てない。
-  /// 抑制されるのはピルだけで、一覧（rows）と done のフォーカス消費は従来どおり効く。
   func testTransientSuppressedOnVisibleTab() throws {
     let window = OrbeWindowFake()
     let (wc, tab) = try makeControllerAndTab(window: window)
@@ -170,8 +145,6 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     XCTAssertTrue(sound.played.isEmpty, "見ているタブでは音も鳴らさない")
   }
 
-  /// 抑制は「立てない」だけ。別の場所で起きた変化を示す既存のピルには触らない。見ていないタブの次の変化は、出ているピルを
-  /// 差し替える。
   func testSuppressionKeepsExistingTransient() throws {
     let window = OrbeWindowFake()
     let (wc, tabs) = try makeControllerAndTwoTabs(window: window)
@@ -198,12 +171,6 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     XCTAssertEqual(wc.attentionStore.transient?.row?.state, "done", "入力待ちのピルが完了に替わる")
   }
 
-  /// 知らせのピルのクリックと、ドロップダウンの行のクリックは、開いている画面を閉じてそのタブへ移る。外から閉じてはならない画面
-  /// ——応えるまで前面に居る画面（言語選択・オンボーディング・更新内容）と、走っている作業の結果を受け取る画面（clone 中の
-  /// 作成フォーム・worktree を作成中のパレット）——が出ている間は、画面を残し、タブへも移らない。
-  ///
-  /// 壊れると何が起きるか: 応える前に画面が閉じ、続けて打った esc・↵ が agent に届く。clone や worktree の作成の結果を
-  /// 受け取れず、フォルダだけが残る。閉じてよい画面が残ると、移った先のタブがキーを受けない。
   func testClickingANoticeMovesToTheTabUnlessTheScreenMustStayOpen() throws {
     let (wc, tabs) = try makeControllerAndTwoActivatedWorkspaces()
     let shown = wc.current.id
@@ -224,7 +191,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
 
     wc.showWorkspaceCreate(name: nil)
     let form = try XCTUnwrap(wc.model.workspaceCreate)
-    form.onClone = { _, _, _ in }  // 完了を呼ばない＝clone 中のまま
+    form.onClone = { _, _, _ in }
     form.setSource(.clone)
     form.setCloneURL("https://example.invalid/owner/repo.git")
     form.submit()

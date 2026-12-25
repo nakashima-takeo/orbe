@@ -4,15 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 会話レジストリの 3 状態管理、並行会話、遅延 DB 作成、`shutdown` 合流と `shutdownAll`、
-/// `closing` 終端遮断、および親予期せぬ終了の致命終端の検証。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  // MARK: - 遅延作成・並行会話・3 状態レジストリ
-
-  /// 空会話は初回入力配信まで DB 作成されず、複数会話を並行実行でき、
-  /// 3 状態（`.starting`/`.active`/`.stopping`）すべてで二重起動と削除を拒否する。
   func testLazyMaterializationConcurrentConversationsAndRegistryThreeStates() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -40,10 +34,6 @@ extension HarnessEngineTests {
     try assertStartingAndStoppingStatesBlockOpenAndDelete(registry: registry)
   }
 
-  // MARK: - shutdown 合流・shutdownAll・closing 終端遮断
-
-  /// 重複 `shutdown()` は単一タスクへ合流し、`shutdownAll()` は閉鎖マークなしで全件回収しつつ
-  /// 新規起動を拒否し、`prepareShutdown()` 後の `setModel` 復帰記録・キャッシュ更新を遮断する。
   func testShutdownCoalescingShutdownAllAndClosingDropsLateEvents() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -99,10 +89,6 @@ extension HarnessEngineTests {
     XCTAssertNil(try store.loadConversation(id: hub1.conversationId).closure)
   }
 
-  // MARK: - 親の予期せぬ終了
-
-  /// 親 `s1` の予期せぬ終了時は同期的に静止・DB 確定し、子プロセス（孫含む）を回収し、
-  /// レジストリから除去して `onFatal` / `.fatal` をちょうど 1 回だけ通知する。
   func testRootUnexpectedExitQuiescesReapsChildrenAndEmitsFatalOnce() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -157,7 +143,6 @@ extension HarnessEngineTests {
     }
     XCTAssertEqual(exitCancels.count, 1, "終了中断記録は最大 1 件に統一する")
 
-    // 除去済み未閉鎖会話へも同一 shutdown API で閉鎖記録でき、既閉鎖後は上書きしない。
     let firstClose = HarnessConversationClosure(
       closedAt: Date(timeIntervalSince1970: 1_800_000_010), origin: .gesture, title: "初回")
     let secondClose = HarnessConversationClosure(

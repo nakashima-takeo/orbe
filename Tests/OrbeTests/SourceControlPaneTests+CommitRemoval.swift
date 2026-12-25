@@ -5,17 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// グラフタブの本体に出ているコミットの閉じ方——ページング窓から押し出されただけの実在コミットは閉じず、履歴から消えたと
-/// 確定したコミットだけ閉じる。グラフの窓の外の未 push コミットを開ける。グラフより先に届いた未 push の読みにだけある
-/// コミットを閉じない。窓の外での取り消しを HEAD の変化で閉じる。読めない根で自動表示が再入しない。
-///
-/// 壊れると何が起きるか。自動 fetch や新しいコミットで閲覧中のコミットが勝手に閉じて先頭へ飛ぶ。amend で消えたコミットの
-/// 差分が残り続ける。窓の外の未 push コミットを押しても題の無い概要が出る。コミット直後に未 push のコミットを押すと、押した
-/// コミットが閉じて前の HEAD が出る。upstream が窓を占めていると、取り消した未 push のコミットが本体に残り続ける。`.git` が
-/// 消えた根でグラフタブへ移ると、詳細の読み込み失敗が本体の整合を呼び戻して同期再帰でクラッシュする。
 extension SourceControlPaneTests {
-  /// グラフの窓（上限 2 件・続きあり）の 2 件目を表示中に新しいコミットを積んで窓の外へ押し出しても、本体は閉じずに閲覧を
-  /// 保ち、左列の選択だけが外れる。同じ続きありの状態で表示中のコミットを amend で履歴から消すと、閉じて新しい先頭が開く。
   func testPushedOutCommitStaysOpenAndRemovedCommitCloses() throws {
     let repo = try TempGitRepo()
     try commitFile(repo, path: "c1.txt", content: "1\n", message: "c1")
@@ -37,7 +27,6 @@ extension SourceControlPaneTests {
     pumpMain(
       until: { pane.diffList?.files.map(\.path) == ["c1.txt"] }, "前提: 2 件目の c1 を表示")
 
-    // 新しいコミットで c1 が窓の外へ押し出されても閉じない。
     try commitFile(repo, path: "c3.txt", content: "3\n", message: "c3")
     let c3 = repo.head()
     scm.refresh()
@@ -48,7 +37,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(pane.diffList?.files.map(\.path), ["c1.txt"])
     XCTAssertNil(scm.commitTree.selection, "左列の選択だけが外れる")
 
-    // 表示中の先頭コミットを amend で消すと、続きありのままでも閉じて新しい先頭が開く。
     pane.openCommitList(oid: c3, origin: .changes, opening: .browse, revealsRow: true)
     pumpMain(until: { pane.diffList?.files.map(\.path) == ["c3.txt"] }, "前提: c3 を表示")
     try repo.write("c3b.txt", "3b\n")
@@ -63,9 +51,6 @@ extension SourceControlPaneTests {
       }, "履歴から消えた c3 を閉じて、新しい先頭が開く")
   }
 
-  /// グラフの窓の外にある未 push のコミットも未 push と判定し、グラフに続きがあるだけでは件数に「+」を付けない。そのコミットを
-  /// 押すと、本体にその差分一覧が開き、概要の題は未 push の一覧から引く。左列の選択は外れて焦点は本体へ移り、窓の外にあることを
-  /// 理由には閉じない。
   func testUnpushedCommitOutsideTheGraphWindowOpensWithItsSubject() throws {
     let repo = try TempGitRepo()
     repo.addOrigin()
@@ -104,8 +89,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(editor.commitOid(in: .changesCommit), u1, "窓の外にあるだけでは閉じない")
   }
 
-  /// 面を隠している間に `.git` が消え、根が git 管理外と分かった後でも、古いグラフを持ったままグラフタブへ切り替えて
-  /// 本体の整合が走っても、自動表示は詳細の読み込みを始めず、同期再帰も読み直しの繰り返しも起きない。
   func testGraphTabOnUnmanagedRootDoesNotReenterAutoOpen() throws {
     let repo = try TempGitRepo()
     let head = repo.head()
@@ -131,8 +114,6 @@ extension SourceControlPaneTests {
     XCTAssertNil(pane.commitDetails.entries[head], "詳細の読み込みを始めない")
   }
 
-  /// 履歴の全部を持つグラフ（続き無し）の読みが古いまま、未 push の読みだけが新しいコミット x を含んで届いた状態で x を
-  /// 押しても、x は閉じずに本体に出続ける。
   func testUnpushedCommitMissingFromAStaleFullGraphStaysOpen() throws {
     let repo = try TempGitRepo()
     repo.addOrigin()
@@ -161,8 +142,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(editor.commitOid(in: .changesCommit), commitX, "古いグラフに無いだけでは閉じない")
   }
 
-  /// upstream の新しいコミットが窓（上限 2 件）を占め、窓の外の未 push のコミットを開いたまま `reset --soft HEAD~1` で
-  /// 取り消すと、窓の中身が変わらなくても HEAD のコミットが替わったことで問い直し、本体を閉じる。
   func testUndoingUnpushedCommitOutsideAnUpstreamWindowCloses() throws {
     let repo = try TempGitRepo()
     repo.addOrigin()
@@ -200,9 +179,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(scm.graph?.commits.map(\.oid), window, "前提: 窓の中身は変わらない")
   }
 
-  // MARK: - 補助
-
-  /// `path` を書いてステージし、作者・コミッタの日時を `epoch` にしてコミットする（upstream より古いコミットを作る）。
   private func commitFile(_ repo: TempGitRepo, path: String, message: String, epoch: Int) throws {
     try repo.write(path, "\(message)\n")
     XCTAssertTrue(repo.git(["add", path]).isSuccess)
@@ -219,7 +195,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(process.terminationStatus, 0)
   }
 
-  /// pane が始めたグラフの範囲の確認より後に、同じ確認を 2 回続けて問い、その答えが届くまで待つ（pane の答えが先に届く）。
   private func waitForGraphScopeChecks(_ scm: ScmPanel, _ oid: String) throws {
     var answers: [Bool?] = []
     scm.checkCommitInGraphScope(oid) { first in

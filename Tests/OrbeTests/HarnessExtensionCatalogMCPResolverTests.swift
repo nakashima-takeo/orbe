@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 外部 MCP サーバーの合成（単発の 2 層上書き・プラグインの置換と無効化・異供給源の同名衝突除外）と、接続時の
-/// `PATH` 解決を守る。
-///
-/// 壊れると何が起きるか: 未信頼リポジトリや無効化したプラグインのサーバーが起動する、同名サーバーのどちらかが
-/// 黙って選ばれる、衝突が読込診断に紛れて設定画面の表示が二重になる、`PATH` に無いコマンドを送って
-/// CLI がセッションごと起動を拒否する。
 final class HarnessExtensionCatalogMCPResolverTests: OrbeTestCase {
   typealias Fixture = ExtensionCatalogFixture
 
@@ -40,8 +34,6 @@ final class HarnessExtensionCatalogMCPResolverTests: OrbeTestCase {
     XCTAssertEqual(untrusted.full.repositoryStandalone?.mcpServers.map(\.isActive), [false, false])
   }
 
-  /// 異なる供給源の同名サーバーは双方を除外し、衝突は `mcpCollisions` の 1 箇所だけに載せる。無効化プラグインと
-  /// 置換されたユーザー層プラグインは衝突の母集合へ入れない。
   func testCrossSourceCollisionExcludesBothAndIgnoresInactiveSources() throws {
     try Fixture.mcp(
       in: home, #"{"mcpServers": {"shared": {"command": "s"}, "solo": {"command": "s"}}}"#)
@@ -111,8 +103,6 @@ final class HarnessExtensionCatalogMCPResolverTests: OrbeTestCase {
       "PATH の無い環境では裸コマンドを送らない")
   }
 
-  /// stdio の `env` には定義の `PLUGIN_ROOT` に代えて供給元パッケージの正準ルートを 1 件だけ渡し、HTTP には足さない。
-  /// 実行用ビューの定義そのものは書き換えない。
   func testStdioServersReceivePackageRootAsPluginRootEnvironment() throws {
     let kit = home.appendingPathComponent("plugins/kit")
     try Fixture.executable(at: kit.appendingPathComponent("bin/server"))

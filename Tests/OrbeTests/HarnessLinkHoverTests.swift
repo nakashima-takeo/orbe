@@ -4,20 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス Assistant 本文の TextKit 1 描画基盤（リンク個体識別・チップ／下線／キャレット幾何・
-/// 境界 `.kern` の 4 ケース控除・ブリード透過・実幅フィット・プレーンテキストコピー純度・
-/// 単一選択・コードブロック描画・4pt スロップ操作）と、`HarnessTabHostView`・
-/// `HarnessLinkHoverController`・`WindowController` 結合経路の全解除・カーソル復帰契約を守る。
-///
-/// 壊れると何が起きるか。リンク内コードチップが分割強調される、同一 URL 隣接リンクが合体する、
-/// 折り返し行末や日本語境界の `.kern` でチップ右端がズレる、純ブリード帯が隣接クリックを奪う、
-/// コピー結果に RTF や不可視文字・キャレットが混入する、複数ブロックに選択が残る、
-/// リンククリックでフォーカスを奪う／ドラッグ選択できない、遷移やスクロール後にホバーと指カーソルが張り付く。
 @MainActor
 final class HarnessLinkHoverTests: OrbeTestCase {
-  /// `HarnessMarkdown.Converter` は複合リンク（テキスト＋コード）を同一リンク個体へ束ね、
-  /// 同一 URL の隣接リンク・隣接オートリンクを別個体へ分離し、IDN／非 ASCII パスを正規化し、
-  /// 非許可 URL を除外する（再変換でも決定論的）。
   func testConverterAssignsLinkIdentityForCompositeAdjacentAndNormalizedLinks() {
     let source = """
       [前 `code` 後](https://example.com/one) \
@@ -60,10 +48,7 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     XCTAssertNil(rejected?.linkId)
   }
 
-  /// TextKit 1 描画基盤の 4 ケース境界 `.kern` 控除（行中・折り返し行末・文字列末尾・日本語末尾コードチップ）と、
-  /// H1 見出し内コードチップが H1 行高へ膨らまず本文チップと同じ高さに密着することを守る。
   func testTextKitGeometryBoundaryKernFourCasesAndH1CodeChipFit() throws {
-    // 1. 行中（日本語隣接）と文字列末尾の同長コードチップ幅が一致する。
     let (win1, view1) = try mountInlineTextView(markdown: "日本語`code`日本語と`tail`", width: 420)
     defer { win1.contentView = nil }
     let chips1 = try codeChipRects(in: view1)
@@ -72,7 +57,6 @@ final class HarnessLinkHoverTests: OrbeTestCase {
       chips1[0].width, chips1[1].width, accuracy: 0.75,
       "行中の日本語隣接コードチップが境界 kern をはみ出さず文字列末尾と同幅になる")
 
-    // 2. 折り返し行末: 実際に 2 行以上へ折り返され、かつチップが 1 行目末尾にある状態で幅一致する。
     let (win2, view2) = try mountInlineTextView(
       markdown: "ああああああ`code`いいいいいいいいいい", width: 128)
     defer { win2.contentView = nil }
@@ -83,7 +67,6 @@ final class HarnessLinkHoverTests: OrbeTestCase {
       chips2[0].width, chips1[1].width, accuracy: 0.75,
       "折り返し行末でも kern 控除が文字へ食い込まず／はみ出さず正しいチップ幅を保つ")
 
-    // 3. 日本語末尾コードチップ（行中 vs 文字列末尾）も境界 kern を正しく控除する。
     let (win3, view3) = try mountInlineTextView(markdown: "`日本語`後ろと`日本語`", width: 420)
     defer { win3.contentView = nil }
     let chips3 = try codeChipRects(in: view3)
@@ -92,7 +75,6 @@ final class HarnessLinkHoverTests: OrbeTestCase {
       chips3[0].width, chips3[1].width, accuracy: 0.75,
       "日本語末尾のコードチップでも境界 kern が右端へ漏れない")
 
-    // 4. H1 見出し内のコードチップは H1 行高へ膨らまず本文コードチップと同じ高さに密着する。
     let (win4, view4) = try mountInlineTextView(
       markdown: "見出し `H1Code`",
       width: 400,
@@ -108,10 +90,7 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     XCTAssertLessThan(h1Chip.height, h1LineHeight - 4, "H1 行高へ引き伸ばされない")
   }
 
-  /// 純ブリード帯の `hitTest` 透過と行頭コード／リンクチップ左ブリードの `hitTest` 命中、
-  /// 短い段落の実幅フィット、生成中キャレット配置（通常末尾／チップ末尾／末尾空行）と点滅中の選択維持を守る。
   func testBleedPassthroughFitWidthAndStreamingCaretGeometry() throws {
-    // 1. 純ブリード透過・論理領域命中・短い段落の実幅フィット。
     let (winPlain, plainView) = try mountInlineRuns(
       runs: [HarnessMarkdownInlineRun("短い文")], width: 420, showsCaret: true)
     defer { winPlain.contentView = nil }
@@ -127,7 +106,6 @@ final class HarnessLinkHoverTests: OrbeTestCase {
         in: plainView) === plainView,
       "論理テキスト領域は hitTest 命中する")
 
-    // 2. 対の陽性確認: 行頭コードチップと行頭リンクチップの左ブリード帯は hitTest 命中する。
     for md in ["`lead`本文", "[`lead`](https://example.com)本文"] {
       let (winLead, leadView) = try mountInlineTextView(markdown: md, width: 300)
       defer { winLead.contentView = nil }
@@ -136,19 +114,14 @@ final class HarnessLinkHoverTests: OrbeTestCase {
         "行頭コード／リンクチップの左パディング帯は hitTest 命中する: \(md)")
     }
 
-    // 3. キャレット幾何（コードチップ末尾の右余白・末尾空行）と点滅トグル中のテキスト選択維持。
     try assertCaretGeometryAndSelectionSurvivalOnBlink()
   }
 
-  /// 選択コピー（`copy(_:)`・`writeSelection`）は本文・コードブロック双方で純粋なプレーンテキストのみを出し、
-  /// 別ブロックへ選択を移すと前ブロックの選択を自動解除し、コードブロックは長行横スクロール幅と末尾空行キャレットを保つ。
   func testPlainTextCopyPuritySingleSelectionAndCodeBlockBehavior() throws {
     try assertInlineCopyPurityAndSingleBlockSelection()
     try assertCodeBlockHorizontalScrollCaretAndCopyPurity()
   }
 
-  /// リンク上の 4pt スロップ判定: 4pt 未満同一リンク離しは焦点を奪わず開き、リンク外離し・修飾キー・
-  /// ダブルクリック（実選択へ回る）・内容更新で保留破棄された後続離しでは開かず、4pt 超ドラッグで選択へ移る。
   func testFourPointSlopClickDragSelectionAndGuards() throws {
     let controller = HarnessLinkHoverController()
     var openedURLs: [URL] = []
@@ -165,19 +138,15 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     let hitRect = try XCTUnwrap(try firstLinkHitRect(in: textView))
     let center = textView.convert(NSPoint(x: hitRect.midX, y: hitRect.midY), to: nil)
 
-    // 1. 4pt 未満クリック（実イベント配送・同一リンク上）: 焦点を奪わず URL を開く。
     deliverClick(at: center, in: window)
     XCTAssertEqual(openedURLs.map(\.absoluteString), ["https://example.com/slop"])
     XCTAssertTrue(window.firstResponder === window, "4pt 未満クリックは焦点を奪わない")
 
-    // 2. ガード群（リンク外離し・修飾キー・ダブルクリック実選択・内容更新での保留破棄・4pt 超ドラッグ）。
     try assertLinkClickGuardsAndDragSelection(
       window: window, textView: textView, controller: controller, hitRect: hitRect,
       openedURLs: { openedURLs }, clearOpened: { openedURLs.removeAll() })
   }
 }
-
-// MARK: - Geometry, Copy & Interaction Helpers
 
 extension HarnessLinkHoverTests {
   private func assertChipIsAtWrappedFirstLineEnd(
@@ -318,7 +287,6 @@ extension HarnessLinkHoverTests {
   ) throws {
     let center = textView.convert(NSPoint(x: hitRect.midX, y: hitRect.midY), to: nil)
 
-    // 1. 4pt 未満でもリンク外で離した mouseUp は URL を開かない。
     clearOpened()
     let nearRightEdge = textView.convert(NSPoint(x: hitRect.maxX - 1, y: hitRect.midY), to: nil)
     let justOutside = textView.convert(NSPoint(x: hitRect.maxX + 1.5, y: hitRect.midY), to: nil)
@@ -326,16 +294,13 @@ extension HarnessLinkHoverTests {
     textView.mouseUp(with: try makeMouseEvent(.leftMouseUp, at: justOutside, in: window))
     XCTAssertTrue(openedURLs().isEmpty, "リンク外で離したクリックでは URL を開かない")
 
-    // 2. 選択修飾キー（⇧）付きクリックは URL を開かない（AppKit 追跡ループ経由）。
     deliverClick(at: center, in: window, modifierFlags: [.shift])
     XCTAssertTrue(openedURLs().isEmpty, "選択修飾キー付きクリックは URL を開かない")
 
-    // 3. ダブルクリック（clickCount == 2）は URL を二重起動せず実際にテキスト選択する。
     deliverClick(at: center, in: window, clickCount: 2)
     XCTAssertTrue(openedURLs().isEmpty, "clickCount >= 2 は URL を開かない")
     XCTAssertGreaterThan(textView.selectedRange().length, 0, "ダブルクリックで語選択が成立する")
 
-    // 4. 押下保留中に内容が差し替わると保留が破棄され、後続 mouseUp で旧 URL を誤起動しない。
     XCTAssertTrue(window.makeFirstResponder(window))
     textView.mouseDown(with: try makeMouseEvent(.leftMouseDown, at: center, in: window))
     updateMountedInlineMarkdown(
@@ -347,7 +312,6 @@ extension HarnessLinkHoverTests {
       "本文 [リンク文字列テスト](https://example.com/slop) の後ろ",
       in: window, width: 400, controller: controller)
 
-    // 5. 4pt 超ドラッグ: 即ホバー解除＋firstResponder 獲得＋文字選択開始（URL は開かない）。
     window.pointer = center
     textView.mouseMoved(with: try makeMouseEvent(.mouseMoved, at: center, in: window))
     XCTAssertNotNil(controller.activeLink, "前提: ホバー成立中")

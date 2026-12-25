@@ -1,7 +1,6 @@
 import AppKit
 import OrbeEditorCore
 
-/// ハーネスタブの生成・休眠復元・選択時 DB 再結合・確認シート・終了停止口。
 extension WindowController {
   typealias HarnessResumeConnector =
     @MainActor (HarnessSavedConversation, WorkspaceTab, Workspace, HarnessHubRegistry) async throws
@@ -32,13 +31,10 @@ extension WindowController {
     MainActor.assumeIsolated { harnessRuntime.pruneUnusedAdaptersOnLaunch() }
   }
 
-  /// アダプタの使えるかどうかの変化とフォールバック判定材料の変更の通知、未接続時取得が使うカスタムアダプタコマンドの
-  /// 参照口、`ListModels`・役割あり子の起動判定・自動導入が使う workspace 別の実効設定を結線する。復元より前に呼び、復元で表示されるハーネスタブの取得にも効かせる。
   func wireHarnessRuntime() {
     MainActor.assumeIsolated {
       harnessAdapterCoordinator.onAvailabilityChange = { [weak self] change in
         guard let self else { return [] }
-        // 自動再接続の裁定を、判定材料の変更通知が全候補不可を解除するより先に済ませる。
         let retriedKinds = self.reconcileHarnessTabsAfterChange(
           .adapterAvailabilityChanged(change.kinds))
         self.harnessRuntime.notifyFallbackPolicyChanged(.adapterConfiguration(change.kinds))
@@ -170,8 +166,6 @@ extension WindowController {
     loadAndBindConversation(body: body, tab: tab, workspace: workspace)
   }
 
-  /// DB 正本の `cwd` と `workspaces.json` キャッシュの乖離を連・保存へ収束させる。
-  /// `renderSelection()` / `mountTab()` の `reconcileContent()` 直前に同期実行される。
   func syncHarnessCwd(_ tab: WorkspaceTab?) {
     guard let tab else { return }
     let key = GitWorktreeRoot.root(of: tab.cwd)
@@ -226,8 +220,6 @@ extension WindowController {
     let needsGroupConvergence: Bool
   }
 
-  /// 休眠ハーネスタブの `open_file` / `open_diff` 用に、副作用なしで DB 正本 `cwd` と実効連キーを解決する。
-  /// DB 利用不可・破損・未発見時および終了確定後はキャッシュへフォールバックする。
   func resolveControlLocation(for tab: WorkspaceTab) -> ControlTabLocation {
     guard !isTerminatingHarness, let body = tab.harnessBody, case .dormant = body.binding else {
       return ControlTabLocation(

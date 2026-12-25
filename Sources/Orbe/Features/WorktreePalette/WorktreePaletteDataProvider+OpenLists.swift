@@ -1,11 +1,6 @@
 import Foundation
 
-/// open な Issue・PR の一覧の置き場（`GitHubOpenLists`）の購読と、一覧の元
-/// （`WorktreePaletteSource`）の GitHub の部分（`WorktreePaletteGitHub`）の組み立て。置き場の一覧・自分の login が
-/// 変わるたびに、データ供給の `rebuild()` を呼ぶ。
 extension WorktreePaletteDataProvider {
-  /// git の列挙が初めて着地したら、本体の worktree のパスを基点に置き場を開く（リポジトリの解決と一覧 2 本の
-  /// 取り直し）。2 回目以降の着地では開き直さない。
   func openOpenLists() {
     guard openListsRoot == nil, facts.hasLandedGit else { return }
     let root = facts.worktreeBase
@@ -14,7 +9,6 @@ extension WorktreePaletteDataProvider {
     observeOpenLists()
   }
 
-  /// 置き場の、この基点の解決・そのリポジトリの一覧・自分の login が変わったら組み直す。変化 1 回ごとに購読し直す。
   private func observeOpenLists() {
     guard let root = openListsRoot else { return }
     withObservationTracking {
@@ -29,9 +23,6 @@ extension WorktreePaletteDataProvider {
     }
   }
 
-  /// 一覧の元の GitHub の部分。ブランチの行に重ねる PR は、本体以外の worktree のブランチは掃除の画面が取った
-  /// ブランチの PR（`worktreePullRequests`）から、それ以外（本体・未 checkout のローカルブランチ・リモートブランチ）は
-  /// 置き場の open な PR から採る——どの行もどちらか一方だけを読むので、同じ行が 2 つの取得元から違う PR を出さない。
   func gitHubSnapshot(
     planner: WorktreeBranchPlanner,
     worktreePullRequests: [WorktreeBranchKey: WorktreeBranchPRSummary]
@@ -60,9 +51,6 @@ extension WorktreePaletteDataProvider {
     return sorted
   }
 
-  /// 本体・未 checkout のローカルブランチ・リモートブランチごとに、head（リポジトリとブランチ）がそのブランチの
-  /// GitHub 上の同一性（`GitHubBranchIdentities`）と等しい open な PR（複数あれば更新の新しい順で先のもの）。
-  /// 同一性は PR の行き先と同じ材料（`planner`）の remote の台帳で決まるので、台帳が確定するまでは出さない。
   private func openBranchPullRequests(
     _ pullRequests: [GitHubOpenItem], planner: WorktreeBranchPlanner
   ) -> [WorktreeBranchKey: WorktreeBranchPRSummary] {

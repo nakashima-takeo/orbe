@@ -4,13 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 左の列を閉じた Changes・PR の画面の、上のバーの今のファイルのボタンと変更ファイルの一覧の flow。一覧の器は面が窓に付いて
-/// いる間だけ開いているので、面を付けた窓の中でそのまま描く（`renderInPlace`）。操作は製品と同じ入口（左の列の開閉・ボタンの
-/// 閉包・行の列へのキー）から入れる。
 extension DesignFlowSnapshotTests {
-  /// Changes: 左の列を閉じる（今の項目は自動で出た「すべての変更」）→ 押す（先頭の「すべての変更」親の行が選ばれ、
-  /// 続けて 2 区分の親の行とファイルの行）→ ↓↓（EmitBuffer.swift を選ぶ）→ ↵（そのファイルの diff が本体に出る）→
-  /// もう一度押す → ↑↑ → ↵（「すべての変更」一覧へ戻る）。
   func testEditorScmChangedFiles() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
     let scene = try ScmFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
@@ -64,8 +58,6 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// PR: README.md を確認済みにして、本体が概要の一覧のまま左の列を閉じる（「概要（すべての変更）」のボタン）→ 押す（先頭の
-  /// 「概要（すべての変更）」の親の行が選ばれ、確認済みの行は弱い色）→ ↓ → ↵（その個別の diff が本体に出る）→ もう一度押す → ↑ → ↵（概要の一覧へ戻る）。
   func testEditorPrChangedFiles() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
     let scene = try PrFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)

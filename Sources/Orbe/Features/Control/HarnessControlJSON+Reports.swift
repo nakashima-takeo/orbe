@@ -1,7 +1,6 @@
 import Foundation
 import OrbeSessionLog
 
-/// 読取 4 動詞が共有する材料。対象 workspace・リポジトリを探したパス・設定 DB のスナップショット・静的に読んだ統一カタログ。
 struct HarnessControlInspection {
   let workspaceId: UUID
   let workspaceName: String
@@ -11,8 +10,6 @@ struct HarnessControlInspection {
   let catalog: HarnessExtensionCatalog
 }
 
-/// 読取 4 動詞の応答。設定 DB にだけ残りカタログに見当たらない設定には、不在を証明できたか（`orphaned`）、読込の欠落で
-/// 証明できないか（`unknown`）を付ける。
 extension HarnessControlJSON {
   static func status(_ inspection: HarnessControlInspection) -> [String: Any] {
     let full = inspection.catalog.full
@@ -41,7 +38,6 @@ extension HarnessControlJSON {
     ) { _, new in new }
   }
 
-  /// 単発とプラグインの全役割を名前の生 UTF-8 昇順（同名はリポジトリ層が先）に並べ、対象 workspace の優先順を添える。
   static func roleList(_ inspection: HarnessControlInspection) -> [String: Any] {
     let full = inspection.catalog.full
     let standalone = (full.repositoryStandalone.map { [$0] } ?? []) + [full.userStandalone]
@@ -73,7 +69,6 @@ extension HarnessControlJSON {
     return common(inspection).merging(["roles": roles]) { _, new in new }
   }
 
-  /// 全体の優先順と、対象 workspace から見て設定 DB に優先順がある全役割（生 UTF-8 昇順）。
   static func priorityList(_ inspection: HarnessControlInspection) -> [String: Any] {
     let fallback = inspection.config.fallback
     let names = Set(fallback.globalRoleChains.keys).union(
@@ -92,8 +87,6 @@ extension HarnessControlJSON {
       ["default": globalPriority(global), "roles": roles]
     ) { _, new in new }
   }
-
-  // MARK: - 共通
 
   private static func common(_ inspection: HarnessControlInspection) -> [String: Any] {
     let full = inspection.catalog.full
@@ -134,7 +127,6 @@ extension HarnessControlJSON {
     }
   }
 
-  /// 対象 workspace から見て設定 DB に有効／無効の設定があり、カタログにどの層のプラグインとしても見当たらないもの。
   private static func unmatchedPluginOverrides(_ inspection: HarnessControlInspection)
     -> [[String: Any]]
   {
@@ -156,8 +148,6 @@ extension HarnessControlJSON {
     }
   }
 
-  /// 実行用ビューにあれば `active`、全件ビューにあれば `inactive`。どちらにも無いとき、該当する読込に欠落があれば
-  /// `unknown`、完全に読めたうえで無ければ `orphaned`。
   static func roleCatalogStatus(_ name: String, catalog: HarnessExtensionCatalog) -> String {
     if catalog.runtime.roles.contains(where: { $0.name.rawValue.utf8.elementsEqual(name.utf8) }) {
       return "active"

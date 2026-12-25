@@ -14,7 +14,6 @@ enum HarnessHubError: Error, LocalizedError, Equatable {
   case invalidQuestionAnswerCount(inquiryId: String, expected: Int, actual: Int)
   case toolRejected(message: String, reason: HarnessToolRejectReason?)
   case roleUnavailable(String)
-  /// 会話を動かすフォルダが無い。
   case folderMissing(String)
 
   var errorDescription: String? {
@@ -63,7 +62,6 @@ struct HarnessSessionSnapshot: Equatable, Sendable {
   let state: HarnessSessionState
   let waits: [HarnessWait]
   let isConnected: Bool
-  /// 回復待ちの表示用の写し（待っていなければ `nil`）。
   var recoveryWait: HarnessRecoveryWaitSnapshot?
 }
 
@@ -75,7 +73,6 @@ enum HarnessLivePhase: String, Equatable, Sendable {
   case runningTool
   case streaming
   case waitingChild
-  /// 利用枠の回復を待っている。
   case waitingRecovery
   case completed
 
@@ -109,18 +106,15 @@ enum HarnessHubEvent: Equatable {
   case entriesAppended(sessionId: String, entries: [HarnessEntry])
   case pendingChanged(sessionId: String)
   case liveProgressChanged(HarnessSessionLiveProgress)
-  /// セッションのコンテキスト使用量の変化（高頻度。状態投影の再計算を伴わない）。
   case contextUsageChanged(sessionId: String, usage: HarnessContextUsage?)
   case sessionsChanged
   case inquiriesChanged
   case unreadCompletionChanged(Bool)
   case titleChanged(String)
   case fatal(String)
-  /// 全候補枯渇の即停止・手動切替で回復待ちを解いたとき、未配信だった利用者入力をコンポーザーへ戻す。
   case recoveredInput([HarnessDelivery])
 }
 
-/// モデル切替の起点。手動の切替だけを直近手動選択として記憶する。
 enum HarnessModelSwitchOrigin: Equatable, Sendable {
   case manual
   case automatic
@@ -151,11 +145,8 @@ enum HarnessApprovalPolicySwitchBlocker: Equatable, Sendable {
   case notReady
 }
 
-/// 会話を止めてよいもの。会話を開くときに決まり、止まるまで変わらない。
 enum HarnessConversationOwner {
-  /// 会話を開いているタブ。閉じると止まる。
   case tab
-  /// ジョブのステップ。状態は、ジョブの側が知らせ、数える。
   case job
 }
 
@@ -166,12 +157,9 @@ struct HarnessHubOptions {
   let workspaceRootPath: String?
   let kind: HarnessAgentKind
   let model: String?
-  /// `model` を接続時に必ず適用するか、適用できなければ CLI の既定のモデルで始めるか。
   let initialModelMode: HarnessACPInitialModelMode
   let origin: HarnessConversationOrigin
-  /// 親の役割（解決済みの定義）。
   let role: HarnessRoleDefinition?
-  /// 親は、枠切れでも自動で引き継がない。
   let autoFallbackDisabled: Bool
   let approvalPolicy: HarnessApprovalPolicy
   let adapterLauncher: HarnessAdapterLauncher
@@ -184,7 +172,6 @@ struct HarnessHubOptions {
   let onFatal: ((String) -> Void)?
   private(set) var onUsageSignal: ((HarnessUsageSignal) -> Void)?
   let owner: HarnessConversationOwner
-  /// 親・子・引き継ぎ先のすべてのプロセスに使う。
   let processRecorder: HarnessProcessRecorder?
 
   init(
@@ -254,9 +241,7 @@ struct HarnessHubOptions {
 
 struct HarnessHubResumeOptions {
   let model: String?
-  /// 保存した承認ポリシーの代わりに使う値。
   let approvalPolicy: HarnessApprovalPolicy?
-  /// ほかの候補へ移らないと決めた親を、保存したモデルで開けないときの扱い。
   let pinnedModelMode: HarnessACPInitialModelMode
   let adapterLauncher: HarnessAdapterLauncher
   private(set) var contextProvider: HarnessContextProvider?
@@ -270,7 +255,6 @@ struct HarnessHubResumeOptions {
   let onFatal: ((String) -> Void)?
   private(set) var onUsageSignal: ((HarnessUsageSignal) -> Void)?
   let owner: HarnessConversationOwner
-  /// 親・子・引き継ぎ先のすべてのプロセスに使う。
   let processRecorder: HarnessProcessRecorder?
 
   init(

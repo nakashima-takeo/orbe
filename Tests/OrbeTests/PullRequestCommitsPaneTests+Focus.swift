@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// PR のタブ切替時の焦点退避・`willChangeTab()` の状態および間引き破棄・列外押下による間引き破棄。
 extension PullRequestCommitsPaneTests {
   private struct TwoCommitHosted {
     let hosted: Hosted
@@ -12,7 +11,6 @@ extension PullRequestCommitsPaneTests {
     let c2: String
   }
 
-  /// 変更ファイル列・絞り込み欄・コミット列のいずれに焦点がある状態でも、両方向のタブ切替で焦点が窓へ落ちず本文へ退避される。
   func testTabSwitchInBothDirectionsReclaimsSidebarFocus() throws {
     let setup = try hostTwoCommitPullRequest()
     let hosted = setup.hosted
@@ -42,8 +40,6 @@ extension PullRequestCommitsPaneTests {
     XCTAssertTrue(hosted.window.firstResponder === pane.focusTarget, "絞り込み欄からの切替で本文へ退避")
   }
 
-  /// 焦点が既に本文にあり `reclaimSidebarFocus()` が列の焦点を外さない前提でも、両方向のタブ切替で `willChangeTab()` が
-  /// 未適用フォーカス要求・絞り込み焦点フラグ・保留中の間引き開きを一括破棄する。
   func testTabSwitchInBothDirectionsClearsPendingFocusAndThrottleWithoutReclaim() throws {
     let setup = try hostTwoCommitPullRequest()
     let (hosted, c1, c2) = (setup.hosted, setup.c1, setup.c2)
@@ -52,7 +48,6 @@ extension PullRequestCommitsPaneTests {
     let panel = hosted.panel
     pumpMain(until: { pane.diffList?.files.count == 2 }, "前提: PR 概要一覧が出る")
 
-    // 変更ファイル側: 本文焦点（focusIsInPullRequest == false）で陽性対照を確認してからタブ切替破棄を見る。
     hosted.window.makeFirstResponder(pane.focusTarget)
     XCTAssertFalse(pane.focusIsInPullRequest, "前提: reclaimSidebarFocus 頼みでない")
     XCTAssertNil(pane.heldListFocus, "前提: フォーカス預かり無し")
@@ -80,7 +75,6 @@ extension PullRequestCommitsPaneTests {
     fireFiles?()
     XCTAssertNil(editor.diff(in: .pullRequest), "隠れた変更ファイルタブの遅延開きが暴発しない")
 
-    // コミット側: 本文焦点（focusIsInPullRequest == false）で陽性対照→タブ切替破棄を確認する。
     pumpMain(
       until: { editor.commitOid(in: .pullRequestCommit) == c1 && pane.diffList?.files.count == 1 },
       "前提: コミット c1 が開く")
@@ -106,8 +100,6 @@ extension PullRequestCommitsPaneTests {
     XCTAssertEqual(editor.commitOid(in: .pullRequestCommit), c2, "隠れたコミットタブの遅延開きが暴発しない")
   }
 
-  /// コミット列で `↓` 長押し中（および離した直後）に列外の左列境ハンドルを押すと、
-  /// 焦点が列に残る押下であっても `pressWillArrive(_:)` が待っていた間引きの開きを破棄する。
   func testOutsidePressDropsPendingNavigationInPullRequestCommitList() throws {
     let setup = try hostTwoCommitPullRequest()
     let (hosted, c1, c2) = (setup.hosted, setup.c1, setup.c2)
@@ -122,14 +114,12 @@ extension PullRequestCommitsPaneTests {
       }, "前提: c1 が開く")
     tree.collapse(c1)
 
-    // 陽性対照: 列外押下が無ければ、離上して間引き窓が閉じた時点で c2 が開く。
     let closePositive = holdPrCommitArrow(hosted, released: true, targetOid: c2, up: false)
     closePositive()
     XCTAssertEqual(
       editor.commitOid(in: .pullRequestCommit), c2,
       "対: 列外押下が無ければ離上＋窓閉じで開く（これが成り立たなくなれば下の破棄確認の時点も成り立たない）")
 
-    // 陰性検証: 焦点が列に残る左列境ハンドルを押すと、押しっぱなし・離上直後の双方で遅延開きを捨てる。
     placeOffscreen(hosted.window)
     for released in [false, true] {
       tree.select(.commit(oid: c2))

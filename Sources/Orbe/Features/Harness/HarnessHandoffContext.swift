@@ -1,9 +1,5 @@
 import Foundation
 
-/// 実体化済み会話のセッション内ハンドオフ（親 `s1`・子 `sN` の別 CLI への世代交代）で、新世代の初回 `session/new` の
-/// システムプロンプトへ 1 回だけ追記する引き継ぎ文脈。LLM を呼ばず、対象セッションのサブツリーの正本履歴から
-/// 変更ファイル・継続可能な直接子・直近ターンを決定論的に抽出する（親・兄弟の履歴は混ぜない）。
-/// 出力はタグ外の信頼済みヘッダと、128-bit ノンス付き境界タグで囲んだ無害化データ本文からなり、全体で 24 KiB 以下に収まる。
 @MainActor
 struct HarnessHandoffContext {
   static let maxOutputBytes = 24_576
@@ -16,15 +12,12 @@ struct HarnessHandoffContext {
 
   struct Source {
     let target: HarnessSession
-    /// `target` とその子孫（`target` を先頭に seq 昇順）。
     let subtreeSessions: [HarnessSession]
     let cwd: String
     let contextProvider: HarnessContextProvider
     let fromKind: HarnessAgentKind
     let fromModel: String?
-    /// 対象の正本のうち文脈に使う先頭件数（冒頭で枠切れしたターンを再投入するとき、そのターンを除く）。
     var targetEntryLimit: Int?
-    /// 末尾の未完ターンを途中から引き継ぐ（実行済みのステップを要約して添える）。
     var inProgressTurnHint = false
   }
 
@@ -35,7 +28,6 @@ struct HarnessHandoffContext {
   let resumableChildren: [HarnessHandoffResumableChild]
   let totalResumableChildCount: Int
 
-  /// 呼び出し元は `contextProvider.withConnectionContext` 内で呼ぶ（子の役割を現時点の定義で検証するため）。
   static func extract(
     _ source: Source,
     boundaryGenerator: () -> String = HarnessMessages.defaultBoundary
@@ -78,17 +70,13 @@ struct HarnessHandoffContext {
     )
   }
 
-  // MARK: - 変更ファイル
-
   private struct DiffRecord {
-    /// 新しさの比較キー（親の正本上のアンカー・セッション seq・エントリ位置・内容位置）。
     let order: [Int]
     let path: String
     let oldText: String?
     let newText: String
   }
 
-  /// 対象セッションの正本上で、直接子ごとに最後に活動した位置（起動・続行・報告・質問）。
   private static func childAnchors(in targetEntries: [HarnessEntry]) -> [String: Int] {
     var anchors: [String: Int] = [:]
     for (index, entry) in targetEntries.enumerated() {
@@ -147,7 +135,6 @@ struct HarnessHandoffContext {
     return (summarizeLineCounts(records, selected: selected), seen.count)
   }
 
-  /// 選抜したファイルの差分だけを新しい順に最大 64 ブロック集計する。集計しきれないファイルは行数不明とする。
   private static func summarizeLineCounts(
     _ records: [DiffRecord],
     selected: [String]
@@ -178,7 +165,6 @@ struct HarnessHandoffContext {
     }
   }
 
-  /// 対象セッション直下の祖先（自身が直接子ならその ID）。
   private static func directChildId(
     of session: HarnessSession, under target: HarnessSession
   ) -> String {
@@ -202,14 +188,11 @@ struct HarnessHandoffContext {
       relative, limit: HarnessTextSanitizer.maxToolTitleLimit)
   }
 
-  // MARK: - 継続可能な直接子
-
   private struct ResumableChild {
     let session: HarnessSession
     let entry: HarnessHandoffResumableChild
   }
 
-  /// 対象へ届いた最新の完了・失敗報告。無ければ子の最終ターンの最終応答。
   private static func latestReport(
     of child: HarnessSession, targetEntries: [HarnessEntry]
   ) -> String {
@@ -236,17 +219,13 @@ struct HarnessHandoffContext {
     return false
   }
 
-  // MARK: - 直近ターン
-
   struct Turn {
     var items: [HarnessDeliveredItem]
     var body: [HarnessEntry] = []
     var status: String?
-    /// 枠切れで途中から引き継ぐ未完ターン。
     var isInProgress = false
   }
 
-  /// 対象の正本を `.delivered` 起点でターンに分ける（終端は `.outcome` / `.cancelled` または次の `.delivered`）。
   private static func splitTurns(_ targetEntries: [HarnessEntry]) -> [Turn] {
     var turns: [Turn] = []
     var current: Turn?
@@ -275,7 +254,6 @@ struct HarnessHandoffContext {
     return turns
   }
 
-  /// `.thought` を除き、最後のツール世代の `.message` を連結する（空ならターン内の全 `.message`）。
   static func finalResponse(of body: [HarnessEntry]) -> String {
     var latest: [String] = []
     var all: [String] = []
@@ -315,8 +293,6 @@ struct HarnessHandoffContext {
 }
 
 extension HarnessHandoffContext {
-  /// 対象の直接子のうち続行できるもの。役割ありの子は起動時の所属層に固定した現時点の定義で検証し、役割なしの子は
-  /// 常に続行できるとみなす。深さの上限に達した対象は `Agent` を持たないため空。
   private static func collectResumableChildren(
     target: HarnessSession,
     sessions: [HarnessSession],

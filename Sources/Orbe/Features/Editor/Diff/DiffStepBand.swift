@@ -1,11 +1,8 @@
 import AppKit
 import OrbeEditorCore
 
-/// 3 層差分（すべての変更）の重なりブロックの飾り帯——上段見出し・下段見出し・ブロック下端線。
-/// 言語・見せ方・編集可否ごとに 1 度だけ作り、同じ表示の構成の再適用を面側で no-op にする。
 @MainActor
 enum DiffStepBand {
-  /// `SurfacePresentation.rowBands` の番号。
   nonisolated static let stagedCap = 0
   nonisolated static let unstagedCap = 1
   nonisolated static let blockEnd = 2
@@ -16,7 +13,6 @@ enum DiffStepBand {
     let editable: Bool
   }
 
-  /// 左面・インライン面用の帯列（見出し文字・アイコン付き）。
   static func bands(language: Language, mode: EditorDiff.Mode, editable: Bool) -> [RowBand] {
     let key = Key(language: language, mode: mode, editable: editable)
     if let cached = cache[key] { return cached }
@@ -25,7 +21,6 @@ enum DiffStepBand {
     return built
   }
 
-  /// 並列の右面用の帯列（左面と高さを揃えるだけ。描画は並列跨ぎ帯が左面から 1 本で描く）。
   static let plain: [RowBand] = [
     RowBand(height: Theme.Layout.editorDiffStepCap, background: .clear),
     RowBand(height: Theme.Layout.editorDiffStepCap, background: .clear),
@@ -99,7 +94,6 @@ enum DiffStepBand {
   }
 }
 
-/// 上段ステップ見出しのチェック小アイコン（viewBox 16×16 `M3.5 8.5 l3 3 6-7`・線 1.8・accentBright）。
 @MainActor
 private enum DiffStepGlyph {
   static let check: NSImage = {

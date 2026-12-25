@@ -1,17 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// 左の列: ソース管理パネル。上から、タブの行（「変更 N」「グラフ」と、右端に再読込と「…」）、変更のタブなら絞り込みの欄・
-/// 変更の列（AppKit）・未 push のコミット（1 件以上のとき）、グラフのタブなら共有のコミット一覧（`CommitListHost`）。
-/// git 管理外の根では「表示できません」の一言だけ（見出しと理由は本体が出す）。部分ごとに別の view にして、読む値が変わった
-/// 部分だけを組み直す。
-/// 根が変わると面は panel と列を組で作り直すので、中身は panel で同一視する（そうしないと載せた列の AppKit と言語の追従が
-/// 前の根のまま残る）。
 struct ScmPanelView: View {
   let panel: ScmPanel
   let list: RowList<ScmListSource>
   let graphList: RowList<CommitListSource>
-  /// フォーカスを本体の行き先へ移す（空の絞り込みの欄の esc）。
   let focusBody: () -> Void
   @Environment(\.localization) private var l10n
 
@@ -36,8 +29,6 @@ struct ScmPanelView: View {
   }
 }
 
-/// タブの行: 「変更 N」（N は変更のあるファイルの数）「グラフ」と、右端に再読込（status とグラフと HEAD の push 済みを
-/// 読み直す）・…（プル / プッシュ / フェッチ）。
 private struct ScmTabs: View {
   let panel: ScmPanel
   @Environment(\.localization) private var l10n
@@ -62,7 +53,6 @@ private struct ScmTabs: View {
     }
   }
 
-  /// …（項目は開いた時点の姿で照らす）。
   private func moreMenu() -> NSMenu {
     let canNetwork = panel.commitState.canNetwork
     return ActionMenu.make([
@@ -75,8 +65,6 @@ private struct ScmTabs: View {
   }
 }
 
-/// 絞り込みの欄（余白 左右 8・下 8、高さ 26。PR のパネルの絞り込みの欄と同じ枠）。枠のどこを押しても焦点が入る・esc は字が
-/// 在れば消し、空なら本体へ・変換中の字は確定まで入らない・↵ と ⇥ は何もしない。焦点の出入りはパネルへ写す。
 private struct ScmFilterRow: View {
   let panel: ScmPanel
   let focusBody: () -> Void
@@ -102,8 +90,6 @@ private struct ScmFilterRow: View {
   }
 }
 
-/// ツール 20（radius 4・hover 地 fill .08 で字が上がる。既定の字 muted）。押せない姿は字を薄くし、押しても何もしない。
-/// `menu` を渡すと押下で OS のメニューを出す。
 struct ScmToolButton: View {
   let glyph: EditorGlyphs.Glyph
   let help: String
@@ -138,8 +124,6 @@ struct ScmToolButton: View {
   }
 }
 
-/// 変更の列（pane が持つ `RowList`）を載せる。読む値（行の版・選択・送る要求の版・焦点の要求・絵文字の字体）をここで読んで
-/// 列へ渡し、言語が変われば行の文言を読み直させる。
 private struct ScmList: View {
   let panel: ScmPanel
   let list: RowList<ScmListSource>
@@ -160,7 +144,6 @@ private struct ScmList: View {
   }
 }
 
-/// 変更タブ下部の「未 push のコミット」枠。0 件では非表示、5 件以上では 4 行分の高さ（88pt）で内部スクロールする。
 private struct ScmUnpushedCommitsFooter: View {
   let panel: ScmPanel
   @Environment(\.colorScheme) private var scheme
@@ -227,7 +210,6 @@ private struct ScmUnpushedCommitsFooter: View {
 
 private struct ScmUnpushedCommitRow: View {
   let commit: GitUnpushedCommit
-  /// 右クリックのメニューの対象か（枠を付ける）。
   let isMenuTarget: Bool
   let action: () -> Void
   @State private var hovering = false

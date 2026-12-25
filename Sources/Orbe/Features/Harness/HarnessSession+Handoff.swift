@@ -1,20 +1,15 @@
 import Foundation
 
-/// 親・子共通の別 CLI への世代交代（make-before-break）を担うセッション側の操作。
-/// 新接続は予約トークンで起動し、確定までは旧接続のトークンを有効なまま据え置く（休止中の子は旧接続なし）。
 extension HarnessSession {
-  /// 回収中の接続と、その接続が使う CLI。
   struct ClosingConnection {
     let connection: HarnessACPConnection
     let kind: HarnessAgentKind
   }
 
-  /// セッション内ハンドオフで起動中の新 CLI 接続。起動コマンドの解決を始める前に登録する。
   struct InFlightHandoff {
     let kind: HarnessAgentKind
     let token: UInt64
     let task: Task<EstablishedHandoff, Error>
-    /// 起動コマンドが決まった後に作る。
     var server: HarnessMCPServer?
     var cancelledByInterrupt = false
   }
@@ -23,7 +18,6 @@ extension HarnessSession {
     let targetKind: HarnessAgentKind
     let initialModel: String?
     let initialModelMode: HarnessACPInitialModelMode
-    /// 引き継ぐ文脈の抽出。導入の完了を待つ間に進んだ作業も渡せるよう、起動コマンドが決まった後に呼ぶ。
     let extractContext: @MainActor () -> HarnessHandoffContext?
   }
 
@@ -35,7 +29,6 @@ extension HarnessSession {
     let context: HarnessHandoffContext?
     let approvalPolicy: HarnessApprovalPolicy
     let approvalPolicyRevision: UInt64
-    /// 接続準備時に送信対象から外した外部 MCP サーバー。
     let excludedMCPServers: [HarnessExcludedMCPServer]
   }
 
@@ -44,7 +37,6 @@ extension HarnessSession {
     let prepared: PreparedHandoff
   }
 
-  /// ハンドオフ確定で新しい CLI の正本へ積む記録。
   struct CommittedHandoff {
     let connected: HarnessConnectedEntry
     let approvalFallback: HarnessApprovalPolicyEntry?
@@ -52,7 +44,6 @@ extension HarnessSession {
     let choice: HarnessModelChoice?
   }
 
-  /// 主接続（`kind` の CLI）が起動中・稼働中か。
   var isPrimaryConnectionInUse: Bool {
     process != .none || opening || connection != nil || connectTask != nil
       || activeConnectCount > 0
@@ -60,26 +51,22 @@ extension HarnessSession {
 
   var isHandoffInProgress: Bool { inFlightHandoff != nil }
 
-  /// 主接続・起動中のハンドオフ接続・回収中接続のいずれかが指定 CLI のアダプタを使っているか。
   func isKindInUse(_ kind: HarnessAgentKind) -> Bool {
     (self.kind == kind && isPrimaryConnectionInUse)
       || inFlightHandoff?.kind == kind
       || closingConnections.contains { $0.kind == kind }
   }
 
-  /// 接続世代トークンを予約する。予約しただけでは `connectionToken` は変わらない。
   func allocateConnectionToken() -> UInt64 {
     lastAllocatedConnectionToken &+= 1
     return lastAllocatedConnectionToken
   }
 
-  /// 新しいトークンを予約して有効化し、それまでの接続のイベント・ツール呼び出しを無効にする。
   func advanceConnectionToken() {
     connectionToken = allocateConnectionToken()
     cancelPendingTurnWork()
   }
 
-  /// 新 CLI の起動コマンドの解決から接続の確立までを行うタスクを始め、`await` を挟まず `inFlightHandoff` へ登録する。
   func beginHandoffConnection(
     host: HarnessSessionHost,
     request: HandoffRequest
@@ -149,8 +136,6 @@ extension HarnessSession {
     return base.isEmpty ? handoffBlock : base + "\n\n" + handoffBlock
   }
 
-  /// 主接続を新接続へ同一ターン内で差し替え、旧世代のモデル・選択肢・進行中表示を掃き出して旧接続を裏で切断する。
-  /// 休止中の子（旧接続なし）は新接続で稼働状態へ移る。
   func commitHandoff(
     _ newConn: HarnessACPConnection,
     replacing oldConn: HarnessACPConnection?,
@@ -202,14 +187,12 @@ extension HarnessSession {
     )
   }
 
-  /// 確定しなかった新接続を回収してから進行中ハンドオフを解く（旧接続・履歴には触れない）。
   func abandonHandoff(_ established: EstablishedHandoff) async {
     let prepared = established.prepared
     await closeConnection(established.connection, kind: prepared.kind, server: prepared.server)
     clearInFlightHandoff()
   }
 
-  /// 未永続化の空会話で、旧親の初期接続記録を新親の非再開 `.connected`（＋新親側のフォールバック）へ置き換える。
   func replaceUnmaterializedHistory(with committed: CommittedHandoff) {
     transcript.resetForUnmaterializedHandoff()
     appendCommitted(.connected(committed.connected))
@@ -221,7 +204,6 @@ extension HarnessSession {
     }
   }
 
-  /// 中断操作で新 CLI の起動だけを止める（元の CLI の接続は無傷のまま残る）。
   func cancelInFlightHandoff() {
     guard inFlightHandoff != nil else { return }
     inFlightHandoff?.cancelledByInterrupt = true
@@ -246,7 +228,6 @@ extension HarnessSession {
     }
   }
 
-  /// 新しい CLI のモデルを新接続の応答だけから確定する（元の CLI のモデルへは戻らない）。
   private func resolveHandoffModelOutcome(
     _ outcome: HarnessACPInitialModelOutcome?,
     choice: HarnessModelChoice?

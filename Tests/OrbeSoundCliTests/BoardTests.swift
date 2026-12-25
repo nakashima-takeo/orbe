@@ -4,16 +4,12 @@ import XCTest
 @testable import OrbeSound
 @testable import orbe_sound
 
-/// `orbe-sound board` の生成物の性質検証。ここが崩れると、聴き比べボードに音が欠けたまま
-/// 人間の判定が進み、鳴らない・載らない音は作り直しの検討から静かに漏れる。
 final class BoardTests: XCTestCase {
 
-  /// 全エントリ（カタログ 24 + scratch）の WAV と、全エントリ名を含む index.html を書く。
   func testBoardWritesEveryEntryAndTheIndex() throws {
     let dir = TestScratch.caseDir
       .appendingPathComponent("orbe-sound-board-test-\(UUID().uuidString)", isDirectory: true)
 
-    // レートは検証に十分な最低域まで下げ、テストを軽く保つ（生成経路はレートに依らない）。
     let index = try generateBoard(to: dir, rate: 8000, volume: 70)
     XCTAssertEqual(index.lastPathComponent, "index.html")
 
@@ -36,9 +32,6 @@ final class BoardTests: XCTestCase {
     }
   }
 
-  /// カタログ面は 1 行 = 1 案で、行見出しの案名の直後に列見出しと同じ順でイベントが並ぶ。
-  /// ここが崩れても board は「それらしい」見た目のまま別の音を並べるので、人間は取り違えたまま
-  /// 採否を決める——名前が全部載っているかだけでは捕まらない。
   func testCatalogRowsPairEachFamilysEventsInOrder() throws {
     let dir = TestScratch.caseDir
       .appendingPathComponent("orbe-sound-board-test-\(UUID().uuidString)", isDirectory: true)
@@ -60,8 +53,6 @@ final class BoardTests: XCTestCase {
       AgentSoundEvent.allCases.map(\.rawValue), "列見出しがカードの並び順と食い違う")
   }
 
-  /// 見取り図の高さは各音自身のピークで正規化する（小さい音でも上下いっぱいに開く）。
-  /// 無音は 0 除算で NaN を属性へ流さず、中心線に潰れる。
   func testWavePointsNormalizeHeightAndCollapseSilence() {
     XCTAssertEqual(
       wavePoints([Float](repeating: 0.01, count: 100), buckets: 4),
@@ -70,7 +61,6 @@ final class BoardTests: XCTestCase {
       wavePoints([Float](repeating: 0, count: 100), buckets: 2), "0,16.0 1,16.0 1,16.0 0,16.0")
   }
 
-  /// 各マッチの最初に成立したキャプチャを、出現順に集める。
   private func captures(_ pattern: String, in text: String) throws -> [String] {
     let regex = try NSRegularExpression(pattern: pattern)
     let range = NSRange(text.startIndex..., in: text)

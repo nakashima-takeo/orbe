@@ -1,9 +1,7 @@
 import OrbeJobCore
 import XCTest
 
-/// 作業場を消してよいかの判断。
 final class JobWorktreeTests: XCTestCase {
-  /// 失うものの無い作業場。
   private static let clean = JobWorktreeFindings(
     listing: .init(lock: nil, innerWorktrees: []), unreferencedCommits: 0, submoduleCommits: 0,
     changes: .init(uncommitted: 0, untracked: 0), operation: JobWorktreeFindings.Operation.none)
@@ -29,7 +27,6 @@ final class JobWorktreeTests: XCTestCase {
     XCTAssertEqual(verdict(.keep), .keep(reason: nil))
   }
 
-  /// 二度と戻せないものは、どの方針でも残す。
   func testWhatCannotBeRecoveredIsKeptUnderEveryCleanup() {
     let losses: [(String, (inout JobWorktreeFindings) -> Void)] = [
       ("it is locked", { $0.listing = .init(lock: "", innerWorktrees: []) }),
@@ -49,7 +46,6 @@ final class JobWorktreeTests: XCTestCase {
     }
   }
 
-  /// 途中の作業は、`removeAlways` なら一緒に消す。
   func testUnfinishedWorkIsRemovedOnlyByRemoveAlways() {
     let work: [(String, (inout JobWorktreeFindings) -> Void)] = [
       ("2 uncommitted files", { $0.changes = .init(uncommitted: 2, untracked: 1) }),
@@ -62,7 +58,6 @@ final class JobWorktreeTests: XCTestCase {
     }
   }
 
-  /// 確かめられなかったものは、無いとはみなさない。
   func testWhatCouldNotBeCheckedKeepsTheWorktree() {
     let unchecked: [(String, (inout JobWorktreeFindings) -> Void)] = [
       ("the worktrees of the repository", { $0.listing = nil }),

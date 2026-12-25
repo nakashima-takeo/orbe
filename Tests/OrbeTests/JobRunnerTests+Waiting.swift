@@ -5,14 +5,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 完了待ちと、待っている実行のまとめ取り消し。
-///
-/// 壊れると何が起きるか: ジョブの終わりを待つスクリプトや AI が、ジョブが終わっても、確認待ちで止まっても、いつまでも返らない。返った直後に
-/// 参照しても、まだ動いていると見える。たまった実行を取り消すと、動いている実行や、ほかのジョブの一部まで止まる。
 extension JobRunnerTests {
-  // MARK: - 完了待ち
 
-  /// 保存する前に知らせると、続く参照が、終わる前の内容を返す。知らせるかどうかは、コマンドの終わりを受け取る処理の中で決まるので、待たずに確かめる。
   func testEveryWaitReturnsOnceTheEndOfTheRunIsSaved() throws {
     openRunner(isTimed: true)
     for isBlocked in [false, true] {
@@ -38,7 +32,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 保存できていない実行だけが待ち続ける。
   func testAWaitDoesNotDependOnOtherRunsBeingSaved() throws {
     openRunner(isTimed: true)
     let gate = try CommandGate()
@@ -62,7 +55,6 @@ extension JobRunnerTests {
     XCTAssertEqual(returned, [saved, missing])
   }
 
-  /// 人が答えるまで進まないので、終わりと同じように返る。
   func testAWaitReturnsWhileTheRunWaitsForInput() throws {
     try HarnessEngineTestSupport.stageBundledOrbeMcp()
     openRunner()
@@ -81,7 +73,6 @@ extension JobRunnerTests {
     XCTAssertEqual(seen, [.waitingInput, .waitingInput], "すでに確認待ちなら、すぐに返る")
   }
 
-  /// リソースの空き待ちと保留では返らない。時間が過ぎても、実行は止まらない。
   func testAWaitGivesUpOnlyAtItsLimitAndLeavesTheRunAsItIs() throws {
     openRunner(isTimed: true)
     let gate = try CommandGate()
@@ -111,7 +102,6 @@ extension JobRunnerTests {
     XCTAssertEqual(timeouts, [0: [true], 1: [true], 2: [true]], "時間切れの後に、終わりを重ねて知らせている")
   }
 
-  /// 削除したジョブの実行は、終わると履歴に残らない。
   func testAWaitReturnsWhenTheRunDisappearsWithItsJob() throws {
     openRunner()
     let gate = try CommandGate()
@@ -131,7 +121,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 実行は止まり、結果はもう保存されない。
   func testAWaitReturnsWhenTheDatabaseBreaks() throws {
     openRunner()
     let gate = try CommandGate()
@@ -151,9 +140,6 @@ extension JobRunnerTests {
     }
   }
 
-  // MARK: - まとめ取り消し
-
-  /// 取り消すのは、指定したジョブの、まだ始まっていない実行だけ。
   func testCancellingTheWaitingRunsLeavesStartedAndCalledOnes() throws {
     openRunner()
     let gate = try CommandGate()

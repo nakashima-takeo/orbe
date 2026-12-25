@@ -6,22 +6,12 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス Markdown 描画層の共有構文レジストリ・非同期コードハイライトキャッシュ・
-/// UTF-8/UTF-16 彩色境界・インラインコード境界 `kern` 幾何・ネイティブ表レイアウトとホバー・
-/// コードブロック／本文のヘッドレス UI 契約を守る。
-///
-/// 壊れると何が起きるか。タブ閉鎖後も Tree-sitter 解析が走り続ける、ストリーミングで確定キャッシュが
-/// 汚染される、NFC/NFD や絵文字で彩色範囲がズレる、インラインコードの選択コピーへ不可視文字が混入する、
-/// 多列表が縦棒へ潰れるか行ホバーがちらつく、コードコピーが隔離ペーストボードへ届かない。
 @MainActor
 final class HarnessMarkdownRenderingTests: OrbeTestCase {
-  /// テスト実行体の隣（`.build/<config>`）にある本物の Tree-sitter queries バンドル群の根。
   static var buildQueriesRoot: URL {
     Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
   }
 
-  /// `AppSyntaxRegistry.current()` は同一 `BundledResources.root` で単一インスタンスを共用し、
-  /// root 変更時は新 root 用のレジストリへ再構築する。
   func testAppSyntaxRegistrySharesInstancePerRootAndRebuildsOnRootChange() {
     let previous = BundledResources.root
     defer { BundledResources.root = previous }
@@ -42,12 +32,10 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
       "再構築されたレジストリが新しい root の queries で構文彩色する")
   }
 
-  /// `HarnessCodeHighlightStore` は UTF-8 生等価で NFC/NFD を区別して確定キャッシュへ格納し、
-  /// 上限超過時は FIFO 追い出しを行い、ストリーミング解析は確定キャッシュを一切汚染しない。
   func testCodeHighlightStoreCachesByRawUTF8EvictsFIFOAndIsolatesStreaming() async {
     let store = makeHighlightStore(limit: 2)
-    let nfc = "let \u{304C} = 1"  // が (NFC)
-    let nfd = "let \u{304B}\u{3099} = 1"  // か + 濁点 (NFD)
+    let nfc = "let \u{304C} = 1"
+    let nfd = "let \u{304B}\u{3099} = 1"
     XCTAssertEqual(nfc, nfd, "前提: Swift の String == は NFC と NFD を等価とみなす")
 
     let nfcSpans = await store.highlightCommitted(language: "swift", code: nfc)
@@ -58,7 +46,6 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     XCTAssertEqual(store.cachedSpans(language: "swift", code: nfc), nfcSpans)
     XCTAssertEqual(store.cachedSpans(language: "swift", code: nfd), nfdSpans)
 
-    // ストリーミング解析は結果を返しつつ、確定キャッシュへの書き込みも追い出しも起こさない。
     let streamCode = "func streaming() -> Int { return 42 }"
     let streamSpans = await store.highlightStreaming(language: "swift", code: streamCode)
     XCTAssertFalse(streamSpans.isEmpty)
@@ -66,7 +53,6 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     XCTAssertEqual(store.cachedSpans(language: "swift", code: nfc), nfcSpans)
     XCTAssertEqual(store.cachedSpans(language: "swift", code: nfd), nfdSpans)
 
-    // limit=2 の確定キャッシュへ 3 件目を入れると最古（NFC）のみ FIFO 追い出しされる。
     let thirdCode = "let third = 3"
     let thirdSpans = await store.highlightCommitted(language: "swift", code: thirdCode)
     XCTAssertFalse(thirdSpans.isEmpty)
@@ -75,14 +61,10 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     XCTAssertEqual(store.cachedSpans(language: "swift", code: thirdCode), thirdSpans)
   }
 
-  /// 事前キャンセル時のキャッシュ非汚染、複数 waiter 合流時の部分キャンセル（キャンセル側のみ即復帰・
-  /// 残存 waiter へ正常配信）、および `HarnessStreamModel.cancelBackgroundWork()` による全停止を守る。
   func testCodeHighlightStoreCancellationGuardPartialWaiterAndModelCleanup() async {
     let store = makeHighlightStore(limit: 8)
-    // 初回文法ロードを済ませ、直列キュー上の実解析順序を安定させる。
     XCTAssertFalse(store.highlightSync(language: "swift", code: "let warm = 0").isEmpty)
 
-    // 1. 事前キャンセル済みタスクは解析・キャッシュ格納を行わない。
     let guardedCode = "let preCancelled = 1"
     let preCancelled = Task { @MainActor in
       withUnsafeCurrentTask { $0?.cancel() }
@@ -91,12 +73,10 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     let preSpans = await preCancelled.value
     XCTAssertTrue(preSpans.isEmpty)
     XCTAssertNil(store.cachedSpans(language: "swift", code: guardedCode))
-    // 対照: 通常呼出しではキャッシュされる。
     let normalSpans = await store.highlightCommitted(language: "swift", code: guardedCode)
     XCTAssertFalse(normalSpans.isEmpty)
     XCTAssertNotNil(store.cachedSpans(language: "swift", code: guardedCode))
 
-    // 2. 直列キューを 56KB 解析で塞いでいる間に同一キーへ 2 waiter を合流させ、片方だけキャンセルする。
     let heavySwift = String(repeating: "let item = compute(a, b) // c\n", count: 1_900)
     let blocker = Task { @MainActor in
       await store.highlightStreaming(language: "swift", code: heavySwift)
@@ -118,7 +98,6 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     XCTAssertFalse(survivingResult.isEmpty, "生き残った waiter は共有解析の結果を受け取る")
     XCTAssertEqual(store.cachedSpans(language: "swift", code: sharedCode), survivingResult)
 
-    // 3. HarnessStreamModel.cancelBackgroundWork() が所有ストアの進行中タスクを全停止する。
     let previousRoot = BundledResources.root
     defer { BundledResources.root = previousRoot }
     BundledResources.root = Self.buildQueriesRoot
@@ -141,8 +120,6 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
       model.codeHighlightStore.streamingFallbackSpans(language: "swift", code: heavySwift))
   }
 
-  /// コードブロックの `HighlightTaskKey`・`ResolvedSpans.spansForDisplay` の UTF-8 生比較／生プレフィックス
-  /// 維持と、`attributedCode` の UTF-16 サロゲートペア適用を守る。
   func testCodeBlockUTF8EqualityPrefixRetentionAndUTF16SpanApplication() throws {
     let nfc = "let \u{304C} = 1"
     let nfd = "let \u{304B}\u{3099} = 1"
@@ -176,7 +153,6 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
       emptyResolved.spansForDisplay(language: "swift", code: "let x = 1"),
       "空コードの保持結果は任意コードへのプレフィックス一致にしない")
 
-    // UTF-16 サロゲートペア後の実スパン適用。
     let code = "let 絵 = \"🚀\"\nfunc ok() {}"
     let registry = LanguageRegistry(queriesRoot: Self.buildQueriesRoot)
     let realSpans = registry.highlightSync(code: code, language: "swift")
@@ -194,15 +170,14 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     XCTAssertEqual(funcEffective, funcRange)
   }
 
-  /// 重複・空・範囲超過の彩色範囲が混ざっても、本文を変えず、正しい範囲だけを彩色する。
   func testAttributedCodeSkipsInvalidHighlightSpans() throws {
     let code = "let 絵 = \"🚀\"\nfunc ok() {}"
     let expectedKeyword = try XCTUnwrap(Theme.Color.syntaxRoleColors[.keyword])
     let hostileSpans = [
       HighlightSpan(range: NSRange(location: 0, length: 3), role: .keyword),
-      HighlightSpan(range: NSRange(location: 1, length: 2), role: .string),  // 後退重複
-      HighlightSpan(range: NSRange(location: 5, length: 0), role: .comment),  // 空範囲
-      HighlightSpan(range: NSRange(location: 0, length: 999), role: .type),  // 範囲超過
+      HighlightSpan(range: NSRange(location: 1, length: 2), role: .string),
+      HighlightSpan(range: NSRange(location: 5, length: 0), role: .comment),
+      HighlightSpan(range: NSRange(location: 0, length: 999), role: .type),
     ]
     let safe = HarnessMarkdownCodeBlockView.attributedCode(
       code, spans: hostileSpans, textMetrics: .standard)
@@ -217,15 +192,12 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     XCTAssertEqual(letEffective, letRange)
   }
 
-  /// インラインコードの 6 隣接パターン・改行境界・全角空白・リンク内コードで、不可視文字非混入・
-  /// 末尾 1 文字分割・最小視覚隙間・リンク内コードの常時下線付与の不変条件を守る。
   func testInlineCodeSpacingPreservesCopyPurityAndSatisfiesGeometricGaps() throws {
     let font = Theme.Typography.harnessMdBody
     let spaceWidth = HarnessInlineCodeSpacing.characterWidth(" ", font: font)
     let singleGap = HarnessInlineCodeSpacing.singleGap(.standard)
     let doubleGap = HarnessInlineCodeSpacing.doubleGap(.standard)
 
-    // 1. 非空白→コード→非空白（複数文字ランは末尾 1 文字だけへ trailingKern を分割付与）。
     let nonSpaceRuns = [
       HarnessMarkdownInlineRun("前文"),
       HarnessMarkdownInlineRun("code", style: .code),
@@ -237,7 +209,6 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     XCTAssertEqual(nonSpaceSegs.map(\.text), ["前", "文", "cod", "e", "後文"])
     XCTAssertEqual(nonSpaceSegs.map(\.trailingKern), [0, singleGap, 0, singleGap, 0])
 
-    // 2. 半角空白→コード→半角空白→非コード: 実測空白幅 + kern が片側必要間隔以上。
     let spacedRuns = [
       HarnessMarkdownInlineRun("a "),
       HarnessMarkdownInlineRun("x", style: .code),
@@ -252,7 +223,6 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     XCTAssertGreaterThanOrEqual(spaceWidth + leadingSpaceKern, singleGap - 0.001)
     XCTAssertGreaterThanOrEqual(spaceWidth + codeTailKern, singleGap - 0.001)
 
-    // 3. コード→単一空白→コード: 均等配分で合計隙間が両側必要間隔（doubleGap）を満たす。
     let twoWithSpace = [
       HarnessMarkdownInlineRun("a", style: .code),
       HarnessMarkdownInlineRun(" "),
@@ -266,7 +236,6 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
       spaceWidth + twoWithSpaceSegs[0].trailingKern + twoWithSpaceSegs[1].trailingKern,
       doubleGap - 0.001)
 
-    // 4. コード→コード直接隣接、改行境界、全角空白、リンク内コードの常時下線対象。
     try assertInlineCodeDirectAdjacentNewlineAndLinkEdges(font: font, doubleGap: doubleGap)
   }
 
@@ -316,13 +285,10 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
 }
 
 extension HarnessMarkdownRenderingTests {
-  /// ストリーミング末尾の単一スロット仮表示は確定キャッシュを汚染せず、UTF-8 生一致／生プレフィックス一致
-  /// のみ返す（NFD・別言語・非プレフィックス・空コードは除外）。後続のストリーミング解析で単一スロットを
-  /// 上書きし、事前キャンセルでは上書きせず、`cancelAll()` で確実にクリアする。
   func testCodeHighlightStoreStreamingFallbackPrefixUTF8OverwriteAndCancel() async {
     let store = makeHighlightStore(limit: 4)
-    let nfc = "let \u{304C} = 1"  // が (NFC)
-    let nfd = "let \u{304B}\u{3099} = 1"  // か + 濁点 (NFD)
+    let nfc = "let \u{304C} = 1"
+    let nfd = "let \u{304B}\u{3099} = 1"
     XCTAssertNil(store.streamingFallbackSpans(language: "swift", code: nfc))
 
     let firstSpans = await store.highlightStreaming(language: "swift", code: nfc)
@@ -344,7 +310,6 @@ extension HarnessMarkdownRenderingTests {
       store.streamingFallbackSpans(language: "swift", code: "let other = 9"),
       "非プレフィックスの別コードは一致させない")
 
-    // 事前キャンセル済みのストリーミング呼び出しは既存スロットを上書きしない。
     let cancelledStream = Task { @MainActor in
       withUnsafeCurrentTask { $0?.cancel() }
       return await store.highlightStreaming(language: "swift", code: "let cancelled = 0")
@@ -353,7 +318,6 @@ extension HarnessMarkdownRenderingTests {
     XCTAssertTrue(cancelledSpans.isEmpty)
     XCTAssertEqual(store.streamingFallbackSpans(language: "swift", code: nfc), firstSpans)
 
-    // 新しいストリーミング解析が完了すると単一スロットが上書きされる。
     let secondCode = "func updated() {}"
     let secondSpans = await store.highlightStreaming(language: "swift", code: secondCode)
     XCTAssertFalse(secondSpans.isEmpty)
@@ -362,11 +326,9 @@ extension HarnessMarkdownRenderingTests {
       store.streamingFallbackSpans(language: "swift", code: secondCode + "\n// end"),
       secondSpans)
 
-    // cancelAll() で単一スロットが即座にクリアされる。
     store.cancelAll()
     XCTAssertNil(store.streamingFallbackSpans(language: "swift", code: secondCode))
 
-    // 空コードのストリーミング結果が任意コードへのプレフィックス一致にならない。
     let emptySpans = await store.highlightStreaming(language: "swift", code: "")
     XCTAssertTrue(emptySpans.isEmpty)
     XCTAssertNil(store.streamingFallbackSpans(language: "swift", code: "let any = 1"))

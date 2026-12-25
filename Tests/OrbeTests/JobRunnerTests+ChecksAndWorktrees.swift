@@ -4,21 +4,14 @@ import XCTest
 
 @testable import Orbe
 
-/// 監視コマンドで起動し、専用の git worktree（作業場）で動くジョブ。
-///
-/// 壊れると何が起きるか: 監視コマンドが、監視したいフォルダではなく、消える作業場の中を見る。ジョブが、自分の作業場の作成と片付けを変化と
-/// みなして、際限なく起動する。
 extension JobRunnerTests {
   private enum Way: String, CaseIterable {
     case skip
     case queue
-    /// 作業場を、呼ばれたジョブが作る。
     case called
-    /// 片付けの前に Orbe を開き直す。
     case reopened
   }
 
-  /// 作業場は、リポジトリのブランチと worktree の一覧を変える。片付ける前に確かめると、その後ブランチが消えたことを別の変化とみなす。
   func testTheJobIsNotStartedAgainByMakingAndRemovingItsWorktree() throws {
     var now = Self.at("08:00")
     let repo = try openRepository { now }
@@ -73,14 +66,10 @@ extension JobRunnerTests {
     }
   }
 
-  /// 作業場を消せなかったときも、片付けが決着すれば、監視を続ける。
   func testWatchingGoesOnWhenTheWorktreeCannotBeRemoved() throws {
     enum Obstacle: String, CaseIterable {
-      /// 消してはいけないものがあり、残す。
       case untracked = "echo x > new.txt"
-      /// 消す途中で失敗する。
       case readOnly = "chmod 500 sub"
-      /// 消すことを記録できない間は、決着しない。
       case unsaved = "true"
     }
     var now = Self.at("08:00")

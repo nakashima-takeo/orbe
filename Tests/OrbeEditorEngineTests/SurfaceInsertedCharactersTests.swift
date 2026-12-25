@@ -4,25 +4,20 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 行の中へ字を差し込んだ面——差し込んだ字も幅に数えて折り返し、差し込みだけを置き直しても、見えている先頭の段は動かない。
-/// 壊れると、書き換えた行の消えた字が右端で切れる・裏の結果が届くたびに読んでいた位置が動く。
 @MainActor
 final class SurfaceInsertedCharactersTests: EngineTestCase {
   let size = CGSize(width: 320, height: 200)
 
-  /// 差し込みを置ける構成（型 0 と、字の見え方 0）。
   var inline: SurfacePresentation {
     SurfacePresentation(
       showsMinimap: false, showsMarks: false, lineStyles: [LineStyle(background: .color(.gray))],
       characterStyles: [CharacterStyle(background: .red)])
   }
 
-  /// 語が並ぶ長い行。
   func long(_ tag: String, words: Int = 30) -> String {
     (0..<words).map { "\(tag)\($0)" }.joined(separator: " ")
   }
 
-  /// 本文 `body` を開き、出どころの行 `source` を指せる並びを置いた面。
   func opened(
     _ body: String, source: [String], _ inserted: InsertedCharacters = InsertedCharacters()
   ) throws -> Opened {
@@ -36,7 +31,6 @@ final class SurfaceInsertedCharactersTests: EngineTestCase {
     return opened
   }
 
-  /// 文書の行 `line` の列 `columns` に付けて、出どころの行 `source` の字 `text` を差し込む。
   func inserting(
     _ text: Range<Int>, ofLine source: Int, at columns: Range<Int>, line: Int
   ) -> InsertedCharacters {
@@ -47,8 +41,6 @@ final class SurfaceInsertedCharactersTests: EngineTestCase {
     return inserted
   }
 
-  /// 差し込みで始まる段が先頭に見えている間に、ほかの行の差し込みが変わっても、その段が動かない。その差し込みが無くなれば、
-  /// 差し込んだ列の段が先頭に見える。
   func testReplacingInsertionsKeepsTheFirstVisibleSegment() throws {
     let removed = long("old", words: 40)
     let body = "head\n" + long("new") + "\n" + (0..<40).map { "line \($0)" }.joined(separator: "\n")
@@ -74,7 +66,6 @@ final class SurfaceInsertedCharactersTests: EngineTestCase {
     XCTAssertEqual(surface.viewport.top, RowPosition(line: 1, offset: 0), "差し込んだ列の段")
   }
 
-  /// どの差し込みも字を取っていない間に替わった出どころも、後からそこから字を取れば、替わった後の本文で折り返す。
   func testASourceRenewedWhileUnusedIsReadAfresh() throws {
     let opened = try opened("let a = 1\n", source: ["var"])
     let surface = opened.surface
@@ -101,7 +92,6 @@ final class SurfaceInsertedCharactersTests: EngineTestCase {
     XCTAssertGreaterThan(surface.rows.segments(ofLine: 0), 3)
   }
 
-  /// 同じ差し込みの押し直しは、縦の並びを作り直さない。
   func testPlacingTheSameInsertionsLeavesTheRowsAlone() throws {
     let inserted = inserting(0..<3, ofLine: 0, at: 0..<1, line: 0)
     let opened = try opened("let a = 1\n", source: ["var"], inserted)
@@ -110,8 +100,6 @@ final class SurfaceInsertedCharactersTests: EngineTestCase {
     XCTAssertEqual(opened.surface.rows.version, version)
   }
 
-  /// 2 つのカーソルで同時に消し、1 つ目が行を継いで、2 つ目のカーソルの行と、差し込みのある次の行の行番号がずれても、どの行の
-  /// 折り返しも、同じ本文と差し込みを一から置いた面と同じ。
   func testDeletingAtCursorsOnSeveralLinesKeepsTheWraps() throws {
     let removed = long("old", words: 40)
     let opened = try opened(
@@ -134,7 +122,6 @@ final class SurfaceInsertedCharactersTests: EngineTestCase {
     }
   }
 
-  /// 契約に背く差し込みを見分ける。
   func testTheContractRejectsMalformedInsertions() throws {
     typealias Span = InsertedCharacters.Span
     typealias Row = InsertedCharacters.Row

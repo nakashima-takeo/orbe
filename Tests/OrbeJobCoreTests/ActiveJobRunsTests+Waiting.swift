@@ -1,12 +1,9 @@
 import OrbeJobCore
 import XCTest
 
-/// 待つ時間の上限——始まらないまま過ぎたものを、理由を付けて失敗にする。
 extension ActiveJobRunsTests {
-  /// `port` を確保したまま動くジョブ。
   static let port = Fixture.job(["id": "port", "resources": ["port"]])
 
-  /// 順番を待ち、続けてリソースを待つ間も、通して数える。
   func testARunThatWaitsPastItsLimitFails() throws {
     var runner = FakeJobRunner()
     let nightly = Fixture.job([
@@ -49,7 +46,6 @@ extension ActiveJobRunsTests {
     XCTAssertTrue(reason.contains("port"), reason)
   }
 
-  /// 1 つずつ後続へ進めると、`b` がまだ失敗していないうちに `fix` の条件を評価する。
   func testStepsThatFailAtTheSameLimitAreAllSeenByWhatFollows() throws {
     let waiting: Fields = ["resources": ["port"]]
     let fix = Fixture.command(
@@ -79,8 +75,6 @@ extension ActiveJobRunsTests {
     }
   }
 
-  /// 遅くなりすぎたら動かさずに知らせるための上限なので、始められるようになっていても始めない。スリープからの復帰と、Orbe の終了を
-  /// またいだ後に起きる。
   func testWhatPassedItsLimitFailsEvenWhenItCanStart() throws {
     var active = ActiveJobRuns()
     let now = Fixture.date("2026-06-19 09:00")
@@ -103,7 +97,6 @@ extension ActiveJobRunsTests {
     XCTAssertEqual(Set(failed.map(\.id)), [lateRun.id, lateStep.id])
   }
 
-  /// ステップを保留していても、順番を待つ時間は数える。保留が無くても待つため。
   func testARunWaitingForItsTurnFailsAtItsLimitEvenWithAHeldStep() throws {
     var runner = FakeJobRunner()
     let nightly = Fixture.job(["concurrency": ["kind": "queue"], "waitTimeoutSeconds": 60])
@@ -116,7 +109,6 @@ extension ActiveJobRunsTests {
     XCTAssertEqual(runner[second].status, .failed)
   }
 
-  /// 人が止めていた時間で、失敗にしない。
   func testTheTimeAStepIsHeldDoesNotCount() throws {
     var runner = FakeJobRunner()
     _ = try runner.start(Self.port)

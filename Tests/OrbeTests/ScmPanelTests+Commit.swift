@@ -3,15 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// コミット・amend・コミットしてプッシュの中身（実 git）——押した時点に見えている範囲（このパネルで押してまだ行に出ていない
-/// ステージ・解除を重ねる）で、ステージ済みがあればそれだけ、無ければ「変更」の全部。自分が押していない変化がまだ行に
-/// 出ていない間に押すと、何も書かずに断る。
-///
-/// 壊れると何が起きるか。ステージした分だけをコミットしたつもりで、作業中の変更や未追跡（秘密のファイルを含みうる）まで
-/// 入り、コミットしてプッシュなら remote にも届く。ステージせずに押したコミットに変更が入らない。パネルで押した ＋・− の
-/// 直後のコミットが、自分の操作のせいで「表示と食い違う」と断られる。
 extension ScmPanelTests {
-  /// コミットの中身は押した時点の姿で決まる——ステージ済みがあればそれだけ、無ければ「変更」の全部（変更・削除・未追跡）。
   func testCommitTakesTheStagedPartOrElseEveryChange() throws {
     try repo.write("b.txt", "b\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
@@ -40,7 +32,6 @@ extension ScmPanelTests {
     XCTAssertEqual(repo.git(["status", "--porcelain"]).stdoutText, "")
   }
 
-  /// amend もコミットと同じ範囲で直前のコミットを差し替える——ステージ済みがあればそれだけ、無ければ「変更」の全部。
   func testAmendTakesTheStagedPartOrElseEveryChange() throws {
     try repo.write("a.txt", "edited\n")
     try repo.write("s.txt", "staged\n")
@@ -65,8 +56,6 @@ extension ScmPanelTests {
       repo.git(["show", "--name-only", "--format=", "HEAD"]).stdoutText, "a.txt\nn.txt\ns.txt\n")
   }
 
-  /// このパネルで押した ＋・すべてステージ・− は、走っている・順番を待つ・終わって行に出る前のどの間にコミットを押しても、
-  /// 押した結果どおりに数える（押す時刻で結果が変わらない）。
   func testCommittingRightAfterOwnStagingTakesWhatWasPressed() throws {
     let scenes: [OwnWriteScene] = [
       OwnWriteScene("＋ の直後", .stage, .changes, "n.txt", staged: [], left: " M a.txt\n?? m.txt\n"),
@@ -111,8 +100,6 @@ extension ScmPanelTests {
     }
   }
 
-  /// このパネルで押したコミット・amend・取り消し・プルは、終わって行に出る前（プルは走っている間）に次のコミット・amend を
-  /// 押しても、押した結果どおりに数える——自分が動かした HEAD を「表示と食い違う」と断らない。
   func testCommittingRightAfterOwnHeadWritesTakesWhatWasPressed() throws {
     try repo.write("a.txt", "edited\n")
     try repo.write("s.txt", "staged\n")
@@ -156,8 +143,6 @@ extension ScmPanelTests {
       repo.git(["show", "--name-only", "--format=%s", "HEAD"]).stdoutText, "again\n\na.txt\n")
   }
 
-  /// 自分のコミットが終わって行に出る前に外でコミットされると、その後に押した amend は、自分が動かした先と違う HEAD として
-  /// 何も書かずに断る。
   func testAnOutsideCommitRightAfterOwnCommitIsRefused() throws {
     try repo.write("a.txt", "edited\n")
     try repo.write("z.txt", "agent\n")
@@ -179,15 +164,12 @@ extension ScmPanelTests {
     XCTAssertEqual(repo.head(), outside)
   }
 
-  /// 自分の取り消しが終わる前に、監視の知らせによる取り直しで行が先に追いついても、終わった後に押したコミットは押したとおりに
-  /// 数える。既に行に出ている取り消しを、もう 1 回重ねない（重ねると、見えていた HEAD が 1 代ずれて断る）。
   func testCommittingAfterOwnUndoThatTheRowsShowedBeforeItFinishedTakesWhatWasPressed() throws {
     try repo.write("u.txt", "undone\n")
     XCTAssertTrue(repo.git(["add", "u.txt"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "undone"]).isSuccess)
     let parent = repo.git(["rev-parse", "HEAD~1"]).stdoutText.trimmingCharacters(in: .newlines)
     show(until: { $0.changes.head == self.repo.head() }, "行が今の HEAD に揃う")
-    // 取り消しがブランチを戻した後、git が返る前で止める。hook は ref の更新のたびに呼ばれるので、足場の git の後に有効にする。
     let hook = try GitHangFixture()
     try hook.installScript(
       "reference-transaction",
@@ -213,7 +195,6 @@ extension ScmPanelTests {
       repo.git(["show", "--name-only", "--format=%s", "HEAD"]).stdoutText, "again\n\nu.txt\n")
   }
 
-  /// 走っているプルの後ろで押したコミットは、プルが動かした HEAD の上に、見えていたステージ済みをコミットする。
   func testCommittingWhileOwnPullRunsCommitsOnThePulledHead() throws {
     repo.addOrigin()
     try repo.advanceOrigin(writing: "o.txt", "other\n")
@@ -231,7 +212,6 @@ extension ScmPanelTests {
     XCTAssertEqual(repo.git(["show", "--name-only", "--format=", "HEAD"]).stdoutText, "s.txt\n")
   }
 
-  /// `first` で始めた操作が終わった後、行が新しい HEAD に追いつく前に `then` を押し、終わるまで回す（→ `pressAfterItFinishes`）。
   func pressRightAfter(_ name: String, first: (ScmPanel) -> Void, then: (ScmPanel) -> Void) {
     let head = panel.changes.head
     pressAfterItFinishes(name, first: first) {
@@ -240,9 +220,6 @@ extension ScmPanelTests {
     }
   }
 
-  /// `first` を押し、その操作が終わった後、行が組み直される前の周で `then` を呼び、終わるまで回す。押した周でパネルを隠して
-  /// 行の組み直しを止め（面は見えたままなので、status は受け続ける）、終わった後に出し直した周で `then` を呼ぶ。出し直しは
-  /// 組み直しを裏へ頼むだけなので、その周の行は、監視の知らせがいつ届いても押す前の姿のまま。
   func pressAfterItFinishes(_ name: String, first: (ScmPanel) -> Void, then: (ScmPanel) -> Void) {
     first(panel)
     panel.isShown = false
@@ -253,7 +230,6 @@ extension ScmPanelTests {
   }
 }
 
-/// 自分の書き込みを押してからコミットする場面。`left` はコミットの後に残る変更。
 private struct OwnWriteScene {
   let name: String
   let control: ScmControl

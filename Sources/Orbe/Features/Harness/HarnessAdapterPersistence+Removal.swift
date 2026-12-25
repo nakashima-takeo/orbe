@@ -63,7 +63,6 @@ extension HarnessAdapterPersistence {
     }
   }
 
-  /// 明示 post-order スタック＋1 要素 `openat` リレーにより、同時保持 FD O(1) で安全に再帰削除する。
   static func removeTreeRelative(
     parentFD: Int32,
     name: String,

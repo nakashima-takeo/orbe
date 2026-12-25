@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// コピー直後の完了表示。続けてコピーすると表示時間を数え直す。
 @MainActor
 @Observable
 final class HarnessCopyFeedback {
@@ -27,7 +26,6 @@ final class HarnessCopyFeedback {
   }
 }
 
-/// 確定した回答の原文と、コピー完了の表示先。
 @MainActor
 struct HarnessResponseCopy: Equatable {
   let markdown: String
@@ -51,12 +49,10 @@ extension EnvironmentValues {
   }
 }
 
-/// コピーボタン。完了は印の形と色の両方で示す。
 struct HarnessCopyButton: View {
   enum Style {
     case bar
     case floating
-    /// 回答用。文言はツールチップとアクセシビリティラベルだけに出す。
     case floatingIcon
   }
 

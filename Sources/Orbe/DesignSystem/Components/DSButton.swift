@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// 主 CTA（カード 1 枚に 1 つ＝作成・再起動して更新・開始）。塗り accent.primary・文字 on.accent（hover で accent を ~8% 明るく）。§5.3
-/// サイズは type.caption・階層は weight(semibold) で付ける（4 サイズ固定の原則）。
-/// padding 7/16 は design 指示書の寸法（16=Space.bar、7 は off-grid 指定値）。
 struct DSPrimaryButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     PrimaryBody(configuration: configuration)
@@ -22,7 +19,7 @@ struct DSPrimaryButtonStyle: ButtonStyle {
         .background(
           RoundedRectangle(cornerRadius: Theme.Radius.md)
             .fill(Color.theme.accentPrimary)
-            .brightness(hovering ? 0.08 : 0)  // hover=accent を ~8% 明るく（§5.3）
+            .brightness(hovering ? 0.08 : 0)
         )
         .opacity(
           isEnabled ? (configuration.isPressed ? Theme.Opacity.pressed : 1) : Theme.Opacity.disabled
@@ -33,7 +30,6 @@ struct DSPrimaryButtonStyle: ButtonStyle {
   }
 }
 
-/// secondary（キャンセル・閉じる・再試行）。塗りなし・文字 accent・枠 surface.1（hover で accent＋hoverFill）。§5.3
 struct DSSecondaryButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     SecondaryBody(configuration: configuration)
@@ -48,7 +44,7 @@ struct DSSecondaryButtonStyle: ButtonStyle {
       configuration.label
         .font(Font.theme.caption.weight(.medium))
         .foregroundStyle(Color.theme.accentPrimary)
-        .padding(.horizontal, 14)  // design 指示書の寸法（off-grid）
+        .padding(.horizontal, 14)
         .padding(.vertical, 7)
         .background(
           RoundedRectangle(cornerRadius: Theme.Radius.md)

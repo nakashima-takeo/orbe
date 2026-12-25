@@ -5,13 +5,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 停止処理中（`await conn.close()` 待機中）の `closingMCPServer` 退避と
-/// `forceImmediateShutdownForExit()` による MCP ソケット即時閉鎖を守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// `beginShutdown` で `closeConnection` 待機中の `.stopping` ハブ（`connection`/`mcpServer` は `nil`）に対し、
-  /// `forceImmediateShutdownForExit()` が退避 `closingMCPServer` を即時閉鎖・削除する。
   func testForceImmediateShutdownDuringClosingConnectionRemovesMCPSocket() throws {
     let dir = TestScratch.caseDir
     let termFlag = dir.appendingPathComponent("closing-term").path

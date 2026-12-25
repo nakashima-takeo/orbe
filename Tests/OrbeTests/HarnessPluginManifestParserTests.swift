@@ -3,7 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `plugin.json`（agent-plugins.org v1.1）の既知項目の受理・未知キーの警告受理・プラグイン全体を不正にする違反を守る。
 final class HarnessPluginManifestParserTests: OrbeTestCase {
   func testKnownKeysAreReadAndUnknownKeysOnlyWarn() {
     let json = """

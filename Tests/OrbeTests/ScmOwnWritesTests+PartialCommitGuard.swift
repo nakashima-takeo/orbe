@@ -5,11 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 部分ステージ／部分解除の失敗後（行組み直し前）および実行中連続コミット時に、
-/// 外部変更の混入や意図しない暗黙 `add -A` を `.contentMismatch` で確実に拒否する実 git 回帰テスト。
 extension ScmOwnWritesTests {
-  /// 実行中の `stagePartial` / `unstagePartial` の後ろへ連続で `commit` を積んだとき、
-  /// 先行部分操作が外部 `git add` で CAS 失敗すれば後続コミットは git を叩かず `.contentMismatch` で即中断する。
   func testQueuedCommitAfterInFlightFailingPartialStageOrUnstageAbortsImmediately() throws {
     try verifyInFlightPartialStageThenCommit()
     try verifyInFlightPartialUnstageThenCommit()
@@ -46,7 +42,6 @@ extension ScmOwnWritesTests {
         selection: .init(oldLines: [0], newLines: [0])))
     XCTAssertTrue(fixture.pumpUntilHung(), "前提: stagePartial が clean filter で停止中")
 
-    // 実行中に外部が x.slow の index を別内容へ差し替えたうえで、連続コミットをキューへ積む。
     let extOid = GitRunner.shared.runSync(
       ["hash-object", "-w", "--stdin"], cwd: root, stdin: Data("SECRET_INDEX\n".utf8)
     ).stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -125,8 +120,6 @@ extension ScmOwnWritesTests {
       extOid)
   }
 
-  /// 作業ツリーのみ書き換えて index は HEAD と同一のまま `stagePartial` を失敗させた直後（行反映前）に
-  /// `commit`・`amend`・`commitAndPush` を実行しても、`rejectsCommit` により `.contentMismatch` で拒否される。
   func testFailedPartialStageWorktreeOnlyMismatchRefusesCommitAmendAndCommitAndPush() throws {
     try verifyWorktreeOnlyFailedPartialStage(
       name: "commit", expectedKind: .commit, addingOrigin: false
@@ -171,7 +164,6 @@ extension ScmOwnWritesTests {
     let origOid = repo.git(["rev-parse", ":a.txt"]).stdoutText
       .trimmingCharacters(in: .whitespacesAndNewlines)
 
-    // index は HEAD と同一のまま作業ツリーのみ変更して stagePartial をダイジェスト不一致で失敗させる。
     try repo.write("a.txt", "1\nEXTERNAL_WORKTREE\n")
     let headBefore = repo.head()
     let statusBefore = repo.git(["status", "--porcelain"]).stdoutText
@@ -198,8 +190,6 @@ extension ScmOwnWritesTests {
     }
   }
 
-  /// `stagePartial` 成功直後に連続して `commit` を積んだとき、`onWriteFinish` 接続により `.contentMismatch`
-  /// にならず選択ハンクのみがコミットされ、未選択ハンクと他ファイルは未ステージのまま残る。
   func testRealGitPartialStageThenImmediateCommitCommitsOnlySelectedHunk() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "1\n2\n3\n4\n5\n")

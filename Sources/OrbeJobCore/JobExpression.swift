@@ -1,6 +1,5 @@
 import Foundation
 
-/// 条件式。構文の検査を通ったものだけが作れる。
 public struct JobExpression: Equatable, Sendable {
   let root: Node
 
@@ -9,16 +8,13 @@ public struct JobExpression: Equatable, Sendable {
     case reference(JobReference)
     case list([Node])
     case not(Node)
-    /// 2 つずつ入れ子にすると、長い式で再帰が深くなり、スタックがあふれる。
     case and([Node])
     case or([Node])
     case compare(Comparison, Node, Node)
-    /// 1 つ目の値が 2 つ目を含む。`in` は左右を入れ替えて持つ。
     case contains(Node, Node)
     case fallback(Node, Node)
   }
 
-  /// 並びは解析で試す順。`<=` より先に `<` を試すと、`=` が残る。
   enum Comparison: String, CaseIterable, Sendable {
     case equal = "=="
     case notEqual = "!="
@@ -33,7 +29,6 @@ public struct JobExpression: Equatable, Sendable {
     root = try parser.parseCondition()
   }
 
-  /// 条件が成り立つか。
   public func evaluate(_ values: JobValues) throws(ExpressionValueError) -> Bool {
     try root.truth(values)
   }
@@ -42,14 +37,12 @@ public struct JobExpression: Equatable, Sendable {
 }
 
 struct ExpressionSyntaxError: Error, Equatable {
-  /// 1 から数えた文字の位置。
   let position: Int
   let reason: String
 
   var message: String { "\(reason) (at character \(position))" }
 }
 
-/// 値を当てはめて初めて分かる誤り。
 public struct ExpressionValueError: Error, Equatable, Sendable {
   public let reason: String
 }
@@ -66,7 +59,6 @@ extension JobExpression.Node {
     }
   }
 
-  /// 値。無ければ誤りにする。無いまま進めると、止めるための条件が成り立ったり、後続がスキップされ続けたりする。
   func present(_ values: JobValues) throws(ExpressionValueError) -> JSONValue {
     if let value = try value(values) { return value }
     let names = references.map(\.text)
@@ -75,7 +67,6 @@ extension JobExpression.Node {
         + "(compare it with null, or give a value with ??)")
   }
 
-  /// 値。無ければ nil。
   private func value(_ values: JobValues) throws(ExpressionValueError) -> JSONValue? {
     switch self {
     case .literal(let value): return value == .null ? nil : value
@@ -112,11 +103,7 @@ extension JobExpression.Node {
   }
 }
 
-// MARK: - ありうる値の範囲での評価
-
-/// 式の値として、ありうるもの。
 struct PossibleValues {
-  /// nil は、どの値もありうる。
   let values: Set<JSONValue>?
   let canBeMissing: Bool
 
@@ -135,14 +122,12 @@ struct PossibleValues {
 }
 
 extension JobExpression {
-  /// 条件が成り立ちうるか。参照どうしの関係は見ないので、実際には成り立たない条件を「成り立ちうる」とすることはあるが、その逆は無い。
   func canBeTrue(_ possible: (JobReference) -> PossibleValues) -> Bool {
     root.possibleValues(possible).canBe(true)
   }
 }
 
 extension JobExpression.Node {
-  /// `value(_:)` と同じ規則を、ありうる値のすべてに当てはめたもの。評価が誤りになる組み合わせは、値が得られないので含まない。
   fileprivate func possibleValues(
     _ possible: (JobReference) -> PossibleValues
   ) -> PossibleValues {
@@ -191,7 +176,6 @@ extension JobExpression.Node {
     }
   }
 
-  /// `&&` と `||` を左から調べる。`stop` になったところで止まりうるかと、最後まで `stop` にならずに進みうるか。
   private static func scan(
     _ nodes: [Self], until stop: Bool, _ possible: (JobReference) -> PossibleValues
   ) -> (canStop: Bool, canFinish: Bool) {
@@ -239,7 +223,6 @@ extension ExpressionValueError {
 }
 
 extension JobExpression.Comparison {
-  /// 種類の違う値を「等しくない」とすると、`exitCode == '0'` のような書き誤りが、成り立たない条件として残り続ける。
   func holds(_ a: JSONValue, _ b: JSONValue) throws(ExpressionValueError) -> Bool {
     switch (self, a, b) {
     case (.equal, _, _) where a.kind == b.kind: return a == b
@@ -261,13 +244,11 @@ extension JSONValue {
   fileprivate func contains(_ part: JSONValue) throws(ExpressionValueError) -> Bool {
     switch (self, part) {
     case (.string(let text), .string(let piece)):
-      // `String` の `contains` は、書記素クラスタ単位で比べるので、`\r\n` の中の `\n` を見つけない。
       return text.precomposedStringWithCanonicalMapping.utf8
         .contains(piece.precomposedStringWithCanonicalMapping.utf8)
     case (.string, _): throw .neverContains("string", part.kind)
     case (.array(let items), _):
       if items.contains(part) { return true }
-      // 一致する要素が無く、種類の違う要素がある並びでは、「含まない」と「書き誤り」を区別できない。
       if let other = items.first(where: { $0 != .null && $0.kind != part.kind }) {
         throw .neverContains("an array that has \(other.kind.rawValue)", part.kind)
       }

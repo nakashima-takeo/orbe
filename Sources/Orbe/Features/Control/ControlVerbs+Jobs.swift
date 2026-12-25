@@ -1,5 +1,4 @@
 extension ControlServer {
-  /// ジョブの登録と確認の動詞。
   static let jobDefinitionVerbs: [String: ControlVerb] = [
     "calendar_list": ControlVerb(
       ["calendarId": .string], .jobs(missing: "calendar", listCalendars)),
@@ -34,7 +33,6 @@ extension ControlServer {
 }
 
 extension ControlServer {
-  /// 予定の回と実行の動詞。
   static let jobRunVerbs: [String: ControlVerb] = [
     "job_plan_list": ControlVerb(
       ["workspaceId": .workspaceId, "jobId": .string, "days": .int],

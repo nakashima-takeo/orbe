@@ -1,10 +1,6 @@
 import OrbeJobCore
 import XCTest
 
-/// 予定の 1 回への運用操作——保留・解除・スキップ・時刻変更・先行起動。
-///
-/// 壊れると何が起きるか。止めたはずの回が起動する。先に起動した回が、元の時刻にもう一度起動する。
-/// 起動した回に操作が通り、効かないまま受け付けられたように見える。
 final class PlannedRunTests: XCTestCase {
   private typealias Operation = (inout PlannedRun) throws -> Void
 
@@ -29,7 +25,6 @@ final class PlannedRunTests: XCTestCase {
     try assertOperations(on: .started, at: Self.before, accepts: [:])
   }
 
-  /// `results` は、できる操作と、その後の状態。ほかの操作は拒否される。
   private func assertOperations(
     on status: PlannedRun.Status, at now: Date, accepts results: [String: PlannedRun.Status],
     line: UInt = #line
@@ -61,7 +56,6 @@ final class PlannedRunTests: XCTestCase {
     XCTAssertTrue(try planned.release(now: Self.after))
   }
 
-  /// 起動日時を過ぎたかは、変更した後の日時で決まる。
   func testAMovedRunIsJudgedByItsNewTime() throws {
     var planned = PlannedRun(scheduledAt: Self.time)
     try planned.reschedule(to: Self.after, now: Self.before)

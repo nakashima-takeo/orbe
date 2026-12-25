@@ -3,14 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessTextSanitizer.formatForUntrustedDisplay(..., mode: .singleLineCommand)` と
-/// `HarnessAdapterPresentation.formatCommandForPreview` の 1 行コマンド向け不可視・制御・非 ASCII 空白
-/// 可視化契約、および `.multilineDocument` 既定モードの既存挙動非変更を守る。
 extension HarnessAdapterPresentationTests {
-  /// `.singleLineCommand` および `formatCommandForPreview` で `\t`・`\n`・`\r\n`（非正規化）・
-  /// `U+200D`(ZWJ)・`U+FE0E`(VS15)・`U+FE0F`(VS16)・`U+00A0`(NBSP)・`U+3000` がすべて
-  /// `\u{XXXX}` 化＋`containsHiddenCharacters == true` となり、通常 ASCII 空白 `0x20` と
-  /// `.multilineDocument` 既定モードの挙動は不変であることを守る。
   func testSingleLineCommandModeEscapesControlsIgnorablesAndNonASCIISpacesWithoutChangingMultiline()
   {
     let cases: [(raw: String, expected: String)] = [
@@ -38,12 +31,10 @@ extension HarnessAdapterPresentationTests {
       XCTAssertFalse(preview.truncated)
     }
 
-    // 通常の ASCII 空白 (0x20) は不可視文字として誤検知しない。
     let asciiSpace = HarnessAdapterPresentation.formatCommandForPreview("claude-acp --stdio")
     XCTAssertFalse(asciiSpace.containsHiddenCharacters)
     XCTAssertEqual(asciiSpace.text, "claude-acp --stdio")
 
-    // 対の検証: 既定モード (.multilineDocument) は CRLF 正規化と \t/\n/ZWJ/VS15/VS16/非 ASCII 空白の非エスケープを維持する。
     let docRaw = "a\r\n\tb\nc\u{200D}\u{FE0E}\u{FE0F}\u{00A0}\u{3000}d"
     let docPreview = HarnessTextSanitizer.formatForUntrustedDisplay(docRaw)
     XCTAssertFalse(docPreview.containsHiddenCharacters, "既定 multilineDocument モードの挙動を変えない")

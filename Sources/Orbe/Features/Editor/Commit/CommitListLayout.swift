@@ -1,12 +1,10 @@
 import AppKit
 
-/// コミット一覧の選択可能な行の同一性（行の番号がずれても同じ行を指す）。
 enum CommitRowID: Hashable {
   case commit(oid: String)
   case file(oid: String, path: String)
 }
 
-/// コミット一覧の行の組——先頭注記・コミット行・展開中の子ファイル行・子注記行・「さらに表示」と、選択索引・行高配列。
 struct CommitListLayout: Equatable {
   enum LeadingNote: Equatable {
     case olderCommits(Int)
@@ -113,7 +111,6 @@ struct CommitListLayout: Equatable {
     }
   }
 
-  /// 行 `row` の選択 ID（範囲外・先頭注記・子注記・「さらに表示」は nil）。
   func id(at row: Int) -> CommitRowID? {
     guard items.indices.contains(row) else { return nil }
     switch items[row] {

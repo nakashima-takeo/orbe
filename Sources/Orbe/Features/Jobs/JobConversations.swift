@@ -2,50 +2,39 @@ import Foundation
 import OrbeJobCore
 import OrbeSessionLog
 
-/// ジョブのステップが会話を使うときの、ハーネスへの唯一の入口。
 @MainActor
 final class JobConversations {
-  /// 会話を始められない理由。
   struct Unavailable: LocalizedError, Equatable {
     let reason: String
     var errorDescription: String? { reason }
   }
 
-  /// 会話に求めるもの。
   struct Request {
     let step: HarnessStep
-    /// `{{...}}` を展開した指示文。
     let prompt: String
     let approval: HarnessApprovalPolicy
     let workspace: UUID
     let workspaceFolder: String
-    /// 会話を動かすフォルダ。
     let folder: String
-    /// 実行の成果物フォルダ。
     let artifacts: String
   }
 
-  /// 始め方の決まった会話。
   struct Opening {
     let message: HarnessDelivery
     fileprivate let request: Request
-    /// nil なら、保存した会話を続ける。
     fileprivate let start: (target: HarnessAgentLaunchTarget, role: HarnessRoleDefinition?)?
     fileprivate let context: HarnessContextProvider
   }
 
   private let runtime: HarnessRuntime
-  /// 会話を動かすハブを、開いたか、止め始めた。止め始めたときは、会話を保存した後に呼ぶ。
   var onHubChange: ((_ conversation: UUID) -> Void)?
 
   init(_ runtime: HarnessRuntime) { self.runtime = runtime }
 
-  /// ワークスペースの実効設定。
   func settings(of workspace: UUID) -> EffectiveSettings {
     runtime.effectiveSettingsForWorkspace(workspace)
   }
 
-  /// ロールとスキルを確かめ、起動先を決める。会話は作らない。アダプタの導入の終わりと、モデルの一覧の取得を待つことがある。
   func prepare(_ request: Request) async throws -> Opening {
     let context = runtime.hubRegistry.makeContextProvider(
       tabCwd: request.folder, workspaceRootPath: request.workspaceFolder,
@@ -59,7 +48,6 @@ final class JobConversations {
     return Opening(message: message, request: request, start: (target, role), context: context)
   }
 
-  /// 続ける会話をタブがつないでいれば、切り離す。AI が動いていれば、利用者の作業を止めないように、誤りにする。
   func takeFromTab(_ id: UUID) async throws(Unavailable) {
     guard runtime.hubRegistry.activeHub(for: id.uuidString)?.hasActiveOrWaitingWork != true else {
       throw Unavailable(reason: "continueFrom: the conversation is in use in a tab")
@@ -67,7 +55,6 @@ final class JobConversations {
     await close(id)
   }
 
-  /// 会話を開き、指示文を受け取れるようになるまで待つ。
   func open(
     _ opening: Opening, as id: UUID, recorder: HarnessProcessRecorder
   ) async throws -> HarnessHub {
@@ -101,7 +88,6 @@ final class JobConversations {
         contextProvider: opening.context, owner: .job, processRecorder: recorder))
   }
 
-  /// 前のステップで指定した CLI とモデルからは、続けるときも移らない。
   private func resume(
     _ id: UUID, _ opening: Opening, recorder: HarnessProcessRecorder
   ) async throws -> HarnessHub {
@@ -119,7 +105,6 @@ final class JobConversations {
     }
   }
 
-  /// 会話のプロセスと、会話が起動したフックが、すべて終わるまで待つ。タブが持つ会話には触れない。
   func stop(_ id: UUID) async {
     let registry = runtime.hubRegistry
     guard
@@ -130,7 +115,6 @@ final class JobConversations {
     await runtime.hookRunner.waitForHooks(ofConversation: id.uuidString)
   }
 
-  /// 会話のプロセスが、すべて終わるまで待つ。
   private func close(_ id: UUID) async {
     let registry = runtime.hubRegistry
     registry.activeHub(for: id.uuidString)?.emitSessionEndIfNeeded(reason: .closed)
@@ -139,14 +123,12 @@ final class JobConversations {
     await stopping?.value
   }
 
-  /// 会話 DB に残っている、ジョブの会話。
   func savedConversations() throws -> [HarnessConversationStore.JobConversation] {
     try runtime.conversationStore.jobConversations()
   }
 
   func isJobConversation(_ id: UUID) -> Bool { runtime.conversationStore.isJobConversation(id) }
 
-  /// 動いている会話と、タブで開いている会話は残す。どの会話がタブにあるか分からなければ、1 件も消さない。
   func delete(_ conversations: [UUID]) throws {
     guard let inTabs = runtime.conversationsInTabs() else {
       throw Unavailable(reason: "the conversations in tabs are unknown")
@@ -186,11 +168,7 @@ final class JobConversations {
   }
 }
 
-// MARK: - 起動先
-
 extension JobConversations {
-  /// 子エージェントの起動と同じ決め方をする。`cli` を省き、優先順も空なら、新しいタブの初期値にする。選んだ CLI のアダプタが
-  /// 導入中なら、導入の終わりを待って決め直す。
   private func launchTarget(
     of step: HarnessStep, role: HarnessRoleDefinition?, in workspace: UUID
   ) async throws -> HarnessAgentLaunchTarget {
@@ -230,7 +208,6 @@ extension JobConversations {
     }
   }
 
-  /// 待ったかどうかを返す。
   private func waitForInstall(
     of kind: HarnessAgentKind, _ inspection: HarnessWorkspaceInspection
   ) async -> Bool {
@@ -264,7 +241,6 @@ extension JobConversations {
       policy: inspection.policy)
   }
 
-  /// 上限に達しただけの候補なら、開いておけば、ハーネスが枠の回復を待って指示文を送る。
   private func candidateToRecover(
     in resolution: HarnessChainResolution
   ) throws(Unavailable) -> HarnessAgentLaunchTarget {
@@ -283,7 +259,6 @@ extension JobConversations {
 
   private static let noUsableCandidate = "no candidate of the fallback priority can be used"
 
-  /// 枠が尽きて止まった会話の、使えない起動先と理由。`isPinned` は、起動先を移らないと決めた会話か。
   static func reason(_ exhausted: HarnessFallbackExhaustedDetail, isPinned: Bool) -> String {
     let candidates = exhausted.candidates.map { candidate in
       let detail =
@@ -301,7 +276,6 @@ extension JobConversations {
     return ((isPinned ? [] : [noUsableCandidate]) + candidates).joined(separator: "\n")
   }
 
-  /// 使えない起動先と理由。アダプタを使えないものがあれば、直す場所も示す。
   private func reason(_ evaluations: [HarnessCandidateEvaluation]) -> String {
     let isAdapterUnavailable = evaluations.contains {
       if case .adapterUnavailable = $0.unavailability { true } else { false }
@@ -323,12 +297,10 @@ extension JobConversations {
     return Self.unusable(evaluation.kind, evaluation.model, detail)
   }
 
-  /// アダプタを使えない理由と、直す場所。
   private func reason(_ error: HarnessAdapterError) -> String {
     "\(adapterProblem(error)) \(Self.adapterSettings)"
   }
 
-  /// 未導入なら、導入できなかった原因も示す。
   private func adapterProblem(_ error: HarnessAdapterError) -> String {
     let problem = error.localizedMessage(.en)
     guard error.isMissingAdapter else { return problem }

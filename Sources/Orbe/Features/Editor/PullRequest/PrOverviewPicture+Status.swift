@@ -5,10 +5,7 @@ private typealias Size = Theme.Layout
 private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
-/// 概要の「状態」と区分の見出し。
 extension PrOverviewPicture {
-  /// 区分の見出し（`.sec`。上 16・高さ 24・間 8・sans 12.5 semibold・primary）を上端 `top` に置いたときの要素と下端。
-  /// 見出しの中身は、名前、数（mono 11 medium・muted）、右端の字（sans 11.5・muted）。
   static func sectionTitle(
     _ title: String, count: Int?, note: String?, top: CGFloat, width: CGFloat
   ) -> (elements: [ZoneElement], bottom: CGFloat) {
@@ -33,8 +30,6 @@ extension PrOverviewPicture {
     return (elements, rowTop + Size.editorPrSection)
   }
 
-  /// 「状態」の区分（`.stb`。上 8・角丸 10・地 ink .045。行の間に線）: レビューの行とチェックの行、「すべて表示」を開いていれば
-  /// その下にチェックの一覧。結果をまだ GitHub から取得できていない間は項目名だけを出し、一度も取得できずに失敗したら値に「取得できません」を出す。
   static func status(
     _ status: PrOverviewValue.Status, hovered: PrOverviewControl?, width: CGFloat,
     language: Language
@@ -75,12 +70,8 @@ extension PrOverviewPicture {
   }
 }
 
-/// 状態の表の行を上から積む。行（`.str`。最小の高さ 40・間 12・左 14 右 10・sans 12.5・textSecondary）は、項目名（`.stl`。
-/// 幅 64・sans 11.5・muted）・値（幅 152）・詳細・右端のボタン。表が狭ければ詳細が先に縮み、項目名・値・ボタンも入らなければ、
-/// 行の右端で切れる。
 @MainActor
 private struct StatusRows {
-  /// 行の右端のボタン——押せる場所・字・地つきか。
   struct Button {
     let control: PrOverviewControl
     let title: String
@@ -105,7 +96,6 @@ private struct StatusRows {
     Size.editorPrStatusPadLeading + Size.editorPrStatusLabel + Size.editorPrStatusGap
   }
 
-  /// 行 1 つ。`content` は値（幅 152 の帯）と詳細（残りの幅の帯）に部品を置く。
   mutating func row(
     label: String, _ content: (inout Strip, inout Strip) -> Void,
     buttons: () -> [Button] = { [] }
@@ -138,7 +128,6 @@ private struct StatusRows {
     y += height
   }
 
-  /// 行の間の線（`.str+.str`）。
   mutating func line() {
     elements.append(
       .box(
@@ -148,7 +137,6 @@ private struct StatusRows {
     y += Theme.Stroke.hairline
   }
 
-  /// 状態の表の値（`.stv`。semibold・印 13 と間 7）。
   static func value(_ text: String, glyph: NSImage?, color: NSColor, _ strip: inout Strip) {
     if let glyph {
       strip.glyph(glyph, size: Size.editorPrStatusGlyph)
@@ -157,12 +145,10 @@ private struct StatusRows {
     strip.text(text, Fonts.editorPrStatusValue, color)
   }
 
-  /// 一度も取得できずに失敗した値。
   static func unavailable(_ l10n: LocalizationStore, _ strip: inout Strip) {
     value(l10n.string(.editorPrResultsUnavailable), glyph: nil, color: Ink.editorMuted, &strip)
   }
 
-  /// レビューの行: 全体の判定と、承認か修正依頼をした人ごとの札（入らない札は置かない）と「ほか N 人」。
   static func review(
     _ results: GitHubPullRequestResults, _ l10n: LocalizationStore, value strip: inout Strip,
     detail: inout Strip
@@ -196,8 +182,6 @@ private struct StatusRows {
     }
   }
 
-  /// レビュアーの札（`.rc`。高さ 22・左 3 右 10・丸・地 ink .07・primary・間 6）: 頭文字の丸と名前と状態（sans 11.5。承認は
-  /// success、修正依頼は editorWaiting）。
   private static func reviewer(
     _ opinion: GitHubPullRequestResults.Opinion, _ l10n: LocalizationStore, _ strip: inout Strip
   ) {
@@ -231,8 +215,6 @@ private struct StatusRows {
     strip.elements += inner.elements
   }
 
-  /// チェックの行: いちばん重い様子（失敗 ＞ 実行中 ＞ 成功 ＞ スキップ）の数を値に出す。詳細には、ほかの様子の数を出す。失敗が在れば、さらに最初の失敗したチェックの名前
-  /// （medium・primary）・「所要時間 · ワークフローの名前」・「ほか N 件」を出す。
   static func checks(
     _ results: GitHubPullRequestResults, _ l10n: LocalizationStore, value strip: inout Strip,
     detail: inout Strip
@@ -274,7 +256,6 @@ private struct StatusRows {
     }
   }
 
-  /// チェックの名前（medium・primary）と、弱い字の「所要時間 · ワークフローの名前」（どちらも無ければ出さない）。
   static func name(
     _ check: GitHubPullRequestResults.Check, _ l10n: LocalizationStore, _ strip: inout Strip
   ) {
@@ -286,8 +267,6 @@ private struct StatusRows {
     }
   }
 
-  /// チェックの行の右端のボタン: 「ログを表示」（失敗したチェックの URL が http・https・mailto のときだけ。地つき）と「すべて
-  /// 表示」「折りたたむ」（チェックが在るときだけ）。
   static func checkButtons(
     _ results: GitHubPullRequestResults, open: Bool, _ l10n: LocalizationStore
   ) -> [Button] {
@@ -310,9 +289,6 @@ private struct StatusRows {
     return buttons
   }
 
-  /// 「すべて表示」で開くチェックの一覧（行の高さ 32。値の列に揃える）: 行ごとに、様子の印・名前・「所要時間 · ワークフローの
-  /// 名前」・右端に「ログを表示」（URL が http・https・mailto のときだけ）。並びは失敗 → 実行中 → 成功 → スキップ。取得
-  /// 件数の上限を超えてチェックが残っていれば、最後に「ほか N 件」（押すと GitHub のチェックのページ）。
   mutating func checkList(_ results: GitHubPullRequestResults) {
     let height = Size.editorPrCheckRow
     let gap = Size.editorPrStatusDetailGap

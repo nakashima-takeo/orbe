@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// ハーネス画面のフォーカス操作・確認待ち中の予約入力展開・送信・会話中断＆回収復元。
 extension HarnessStreamModel {
   func bindFocusCoordinator() {
     focusCoordinator.onActiveFocusChange = { [weak self] previous, next in
@@ -111,7 +110,6 @@ extension HarnessStreamModel {
     finishRuntimeSync(from: before)
   }
 
-  /// 投影の更新で消える領域・入力可否の変化に合わせて焦点を調停する。
   private func reconcileFocusAfterRuntimeSync(from before: RuntimeSyncBefore) {
     let hostView = boundBody?.hostView
     if before.previousScreenMode != screenMode || before.hadBanner != (displayedBanner != nil) {
@@ -153,8 +151,6 @@ extension HarnessStreamModel {
     }
   }
 
-  /// 問い合わせ 0→1 到着時の第 1 ガード。下書き・変換中は最小入力欄を維持し、テキスト選択中は選択を、検索欄に焦点がある間は焦点を保護し、
-  /// それ以外のときだけ確認カード単体へ畳んで自動着地（未マウント／オーバーレイ中は遅延着地）する。
   private func handleInquiryArrival(in hostView: HarnessTabHostView?) {
     if !composer.draft.isEmpty || composer.isComposing {
       updateComposerExpandedDuringInquiry(true)
@@ -178,8 +174,6 @@ extension HarnessStreamModel {
     }
   }
 
-  /// 確認待ち中に最小入力欄が空かつ非変換なら、遷移先（未マウントなら `dockFocusView ?? hostView`）へ
-  /// 同期退避してから最小入力欄を畳む単一経路。
   func collapseEmptyComposerIfNeeded(movingToOther: Bool) {
     guard hasActiveInquiry, isComposerExpandedDuringInquiry,
       composer.draft.isEmpty, !composer.isComposing
@@ -210,13 +204,11 @@ extension HarnessStreamModel {
     focusCoordinator.resolveFocusTarget(context: focusResolutionContext())
   }
 
-  /// 入力欄へ移る（確認待ち中に畳まれている状態からは展開しない）。
   func focusComposer() {
     guard canCompose, showsComposerInput else { return }
     focusCoordinator.requestComposerFocus(in: boundBody?.hostView)
   }
 
-  /// 落とされたファイルのパスを入力欄へ入れられるか（入力欄が編集でき、`window` に表示されている）。
   func canReceiveFileDrop(in window: NSWindow) -> Bool {
     canCompose && showsComposerInput && focusCoordinator.composerTextView?.window === window
   }
@@ -293,14 +285,11 @@ extension HarnessStreamModel {
     submit(.composer(composer.draft))
   }
 
-  /// 送信できるか（入力欄と Stash の送信ボタンが共に読む）。確認待ちの間の `/model` は受け付けない。
   func canSubmit(hasText: Bool, text: @autoclosure () -> String) -> Bool {
     canCompose && hasText
       && !(hasActiveInquiry && HarnessSlashCommandParser.parseModelCommand(text()) != nil)
   }
 
-  /// 会話へ送る単一の入口。ライブなら会話へ送り、ドラフト・初回失敗なら初回入力として接続を始める。
-  /// 戻り値は受け付けたか。
   @discardableResult
   func submit(_ input: HarnessHumanInput) -> Bool {
     let hasText = !input.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -323,7 +312,6 @@ extension HarnessStreamModel {
     return true
   }
 
-  /// 受け付けた入力を出どころから取り除く。
   func consume(_ input: HarnessHumanInput) {
     switch input.origin {
     case .composer: composer.clearAfterSubmit()

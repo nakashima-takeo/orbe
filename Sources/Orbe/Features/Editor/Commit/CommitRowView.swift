@@ -1,7 +1,5 @@
 import AppKit
 
-/// コミット一覧の 1 行（先頭注記・コミット行・子ファイル行・子注記行・「さらに表示」）を描く。
-/// 縦線は点の所で切り、不透明塗りを重ねない（半透明の左列地や選択地の上でも浮かない）。
 final class CommitRowView: ListRowView {
   enum Content {
     case leadingNote(TextLine)
@@ -52,7 +50,6 @@ final class CommitRowView: ListRowView {
   private var content: Content?
   private var key: Key?
 
-  /// 最初の行を描く前に 1 度だけ要る準備（色の解決・字体の初回の字組み・アイコンの準備）。
   static func prepare(for appearance: NSAppearance) {
     FileIcons.prepare(for: appearance)
     _ = RowColors.of(appearance)
@@ -67,7 +64,6 @@ final class CommitRowView: ListRowView {
     ])
   }
 
-  /// 行 `item` を時刻 `now` で見せる。中身（相対時刻の文を含む）が変わったときだけ字を組み直す。
   func show(_ item: CommitListLayout.Item, language: Language, emoji: NSFont?, now: Date) {
     let meta = Self.metaText(for: item, language: language, now: now)
     let nextKey = Key(item: item, meta: meta, language: language, emoji: emoji?.fontName)
@@ -78,7 +74,6 @@ final class CommitRowView: ListRowView {
     needsDisplay = true
   }
 
-  /// `<shortSha> · <author> · <相対時刻> [· merge]`（作者と時刻は在るものだけ）。
   static func meta(_ summary: CommitSummary, language: Language, now: Date) -> String {
     var parts = [summary.shortSha]
     if let author = summary.author { parts.append(author) }
@@ -88,8 +83,6 @@ final class CommitRowView: ListRowView {
     if summary.isMerge { parts.append(L10n.string(.editorCommitMergeTag, language)) }
     return parts.joined(separator: " · ")
   }
-
-  // MARK: - 寸法とホバー
 
   var band: NSRect {
     let inset = Theme.Layout.editorCommitListInset
@@ -115,8 +108,6 @@ final class CommitRowView: ListRowView {
     case .commit, .file, .more: true
     }
   }
-
-  // MARK: - 描画
 
   override var ground: (rect: NSRect, radius: CGFloat) {
     (band, Theme.Layout.editorTreeRowRadius)
@@ -303,7 +294,6 @@ final class CommitRowView: ListRowView {
   }
 }
 
-/// コミット一覧の行が使う色（外観ごとに 1 度だけ解決して使い回す）。
 private struct CommitRowColors {
   let line: CGColor
   let rowHover: CGColor

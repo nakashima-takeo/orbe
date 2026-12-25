@@ -1,8 +1,6 @@
 import Foundation
 
-/// 会話 DB の会話を、タブに読み込んでつなぐ。
 extension WindowController {
-  /// 会話を読み、つなぐ。ジョブのハブが動かしていればそのハブにつなぎ、ジョブの実行が使っていれば、つながずに待つ。
   @MainActor
   func loadAndBindConversation(
     body: HarnessTabBody,
@@ -13,7 +11,6 @@ extension WindowController {
     let id = body.conversationId.uuidString
     showingLoadFailure(in: body) {
       if let hub = harnessHubRegistry.jobHub(for: id) {
-        // 会話 DB を使えなくても、答えられるようにつなぐ。DB はこの起動の間は使えないままなので、保存した Stash を空で上書きすることは無い。
         do { try loadStashIfDormant(body) } catch HarnessStoreError.databaseUnavailable {}
         body.attachHub(hub)
         return
@@ -29,7 +26,6 @@ extension WindowController {
     }
   }
 
-  /// 以後はメモリの一覧が正。再接続や読み直しで上書きしない。
   @MainActor
   private func loadStashIfDormant(_ body: HarnessTabBody) throws {
     guard body.isDormant else { return }
@@ -48,7 +44,6 @@ extension WindowController {
     }
   }
 
-  /// DB 未保存の空会話の復元。0 ターン目ドラフトで待つ。
   @MainActor
   private func bindEmptyConversation(
     body: HarnessTabBody,

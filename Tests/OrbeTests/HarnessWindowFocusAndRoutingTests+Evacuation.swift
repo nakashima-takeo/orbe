@@ -5,11 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 未登録内部ビュー（`.other`）が `firstResponder` の状態から、非ライブ遷移・非ライブ中のセッション切替・
-/// 状態パネル遷移で `hostView` へ同期退避され `ownsKeyRouting` が維持されることを守る。
 extension HarnessWindowFocusAndRoutingTests {
-  /// 非ライブ遷移・非ライブ中のセッション切替・状態パネル遷移における `.other` 焦点からの
-  /// `hostView` 同期退避と `ownsKeyRouting` 維持を検証する。
   func testOtherFocusEvacuatesToHostOnNonLiveSessionSwitchAndStatePanel() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: true)
     let (wc, window, _, body, stream, hub) = (
@@ -28,7 +24,6 @@ extension HarnessWindowFocusAndRoutingTests {
     pumpMain(
       until: { stream.sessions.contains { $0.id == "s2" } }, timeout: Support.timeout)
 
-    // 1. ライブ中 .other 焦点から非ライブ（スナップショット付き .failed）へ遷移 → hostView へ同期退避。
     let snapshot = HarnessConversationSnapshot(
       cwd: hub.cwd,
       sessions: hub.sessions.map { session in
@@ -45,7 +40,6 @@ extension HarnessWindowFocusAndRoutingTests {
       "非ライブ遷移で .other から hostView へ同期退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
 
-    // 2. 非ライブ（isLive == false）でのセッション切替でも .other → hostView へ同期退避。
     window.makeFirstResponder(otherView)
     stream.inspectSession("s2")
     XCTAssertTrue(
@@ -53,7 +47,6 @@ extension HarnessWindowFocusAndRoutingTests {
       "非ライブ中のセッション切替で .other から hostView へ同期退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
 
-    // 3. 状態パネル遷移（.unavailable）でも .other → hostView へ同期退避。
     window.makeFirstResponder(otherView)
     body.binding = .unavailable(.corruptConversation)
     XCTAssertTrue(
@@ -109,14 +102,12 @@ extension HarnessWindowFocusAndRoutingTests {
     return try XCTUnwrap(stream.focusCoordinator.dockOtherTextView)
   }
 
-  /// テスト補助: 確認待ち中に下書き入りの最小入力欄が展開された状態を作り、入力欄へ焦点を要求する。
   func expandMinimalComposerDuringInquiry(_ text: String, stream: HarnessStreamModel) {
     stream.updateComposerExpandedDuringInquiry(true)
     stream.composer.updateDraftFromUser(text)
     stream.focusCoordinator.requestComposerFocus(in: stream.boundBody?.hostView)
   }
 
-  /// 最小入力欄を展開し、入力欄・確認カード・その他欄の実 NSView がそろってマウントされるのを待つ。
   func awaitFourRegionViews(
     stream: HarnessStreamModel, window: NSWindow
   ) throws -> FourRegionViews {

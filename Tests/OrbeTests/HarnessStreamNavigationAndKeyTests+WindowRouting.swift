@@ -5,12 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `WindowController` + `OrbeWindowFake` を通した排他キー配送（`OrbeWindow.onKeyDown` vs
-/// `HarnessTabHostView.performKeyEquivalent`・IME 変換中素通し・`seq` 昇順循環・1 セッション no-op）と、
-/// `OrbeWindow.onWillLeftMouseDown` の焦点復帰／非奪取（パレット開放・既存内部焦点）契約を守る。
 extension HarnessStreamNavigationAndKeyTests {
-  /// 非変換時は `⌥↑↓`・`⌃O` が `OrbeWindow.onKeyDown`、`⌘⌥↑↓` が `performKeyEquivalent` へ排他配送され、
-  /// IME 変換中・overlay 表示中・エディター面表示中はすべて素通しされる。
   func testWindowKeyRoutingExclusiveDispatchIMEProtectionAndSessionCycling() throws {
     let env = try makeWiredHarnessWindow(multiSession: true)
     let (wc, window, body, model) = (env.wc, env.window, env.body, env.model)
@@ -63,8 +58,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertFalse(window.performKeyEquivalent(with: .key(down, [.command, .option])))
   }
 
-  /// 1 セッションのみのときは `⌘⌥↑`/`⌘⌥↓` が no-op になり、左クリック焦点復帰（`onWillLeftMouseDown`）は
-  /// クリックでパレットが開いた場合および既に `focusIsInside` の場合に焦点を奪わない。
   func testSingleSessionCycleNoOpAndLeftMouseDownDoesNotStealFromPaletteOrInnerFocus() throws {
     let env = try makeWiredHarnessWindow(multiSession: false, offscreenClickCapable: true)
     let (wc, window, body, model) = (env.wc, env.window, env.body, env.model)
@@ -87,7 +80,6 @@ extension HarnessStreamNavigationAndKeyTests {
       XCTAssertFalse(host.focusIsInside)
     }
 
-    // 1. クリック中にパレットが開いた場合、postAction は host へ焦点を奪い戻さない。
     clearFocus()
     XCTAssertTrue(
       window.contentView?.hitTest(views.paletteTrigger.centerInWindow) === views.paletteTrigger)
@@ -97,7 +89,6 @@ extension HarnessStreamNavigationAndKeyTests {
     wc.dismissPalette()
     nextTurn()
 
-    // 2. クリック先の内部ビューへ焦点が入った場合および既に focusIsInside の場合は奪い戻さない。
     clearFocus()
     deliverClick(at: views.secondaryDock.centerInWindow, in: window)
     XCTAssertTrue(
@@ -107,14 +98,11 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertTrue(
       window.firstResponder === views.secondaryDock, "既に focusIsInside のときは焦点を奪い戻さない")
 
-    // 3. 対の確認: 非焦点状態で通常領域をクリックすると 1 クリックで focusTarget へ復帰する。
     clearFocus()
     deliverClick(at: views.plainArea.centerInWindow, in: window)
     XCTAssertTrue(
       window.firstResponder === views.primaryField, "通常領域の 1 クリックで focusTarget へ焦点復帰する")
   }
-
-  // MARK: - Helpers
 
   private struct MouseFocusTargets {
     let primaryField: NSTextView
@@ -164,7 +152,6 @@ extension HarnessStreamNavigationAndKeyTests {
     deliverKeyDown(.key("o", .control), to: window)
     XCTAssertFalse(model.expandAllLogs, "変換中は ⌃O を素通しする")
 
-    // OrbeWindow.sendEvent 単体契約: 変換中の .keyDown は onKeyDown フック自体を呼ばない。
     let originalOnKeyDown = window.onKeyDown
     var hookInvokedDuringComposition = false
     window.onKeyDown = { _ in
@@ -267,7 +254,6 @@ private final class FocusOnMouseDownView: NSView {
   }
 }
 
-/// 本番の `NSHostingView` 余白と同様に `mouseDown` を消費し、親 `HarnessTabHostView.mouseDown` へバブリングさせない。
 private final class AbsorbingMouseDownView: NSView {
   override func mouseDown(with event: NSEvent) {}
 }

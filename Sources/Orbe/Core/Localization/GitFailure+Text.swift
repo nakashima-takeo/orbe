@@ -1,5 +1,4 @@
 extension GitFailure {
-  /// UI に出す文。git や hook が書いた理由は、そのまま見せる。
   func text(_ l10n: LocalizationStore) -> String {
     switch self {
     case .timedOut: return l10n.string(.gitTimedOut)

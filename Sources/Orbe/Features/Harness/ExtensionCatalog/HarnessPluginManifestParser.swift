@@ -1,7 +1,5 @@
 import Foundation
 
-/// `plugin.json`（agent-plugins.org v1.1）パーサ。既知 13 項目を型検証し、未知キーは警告で受理する。
-/// エラーが 1 件でもあれば `manifest` を `nil` とし、プラグイン全体を不正として扱う。
 enum HarnessPluginManifestParser {
   struct Outcome: Equatable, Sendable {
     let manifest: HarnessPluginManifest?

@@ -1,6 +1,5 @@
 import AppKit
 
-/// 貼り付け。どの経路でも書式を持ち込まず、クリップボードの文字列だけを入れる。
 extension MessageTextView {
   override func paste(_ sender: Any?) {
     pastePlainText()
@@ -10,14 +9,11 @@ extension MessageTextView {
     pastePlainText()
   }
 
-  /// クリップボードの文字列を入れる。文字列が無ければ何もしない。
   private func pastePlainText() {
     guard let raw = AppPasteboard.current.string(forType: .string) else { return }
     insertPlainText(raw)
   }
 
-  /// 文字列を欄の属性で選択範囲へ入れる。1 回の挿入を 1 回の取り消し単位にし、単一行モードでは改行を空白にする。
-  /// 編集できないとき・空文字のときは何もしない。
   func insertPlainText(_ raw: String) {
     guard isEditable, !raw.isEmpty else { return }
     let text =

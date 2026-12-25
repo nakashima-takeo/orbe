@@ -1,7 +1,6 @@
 import AppKit
 import OrbeJobCore
 
-/// ジョブの知らせと会話のタブ、ワークスペースの削除とその前の確認、worktree の掃除を、ジョブへつなぐ。
 extension WindowController {
   @MainActor
   func connectJobs(_ runner: JobRunner) {
@@ -47,11 +46,7 @@ extension WindowController {
   }
 }
 
-// MARK: - 知らせ
-
 extension WindowController {
-  /// 確認待ちの会話のタブを見ているか、ジョブのワークスペースが無ければ nil。
-  /// `others` は、ほかに同じ知らせが何件あるか。
   private func notification(for notice: JobNotice, others: Int = 0) -> ChromeNotification? {
     if let wait = notice.wait, visibleTab?.harnessBody?.conversationId == wait.conversation {
       return nil
@@ -75,10 +70,6 @@ extension WindowController {
       settings: settingsStore.effective(override: workspace.settingsOverride))
   }
 
-  /// 見落としたままにしないように、見落としたきっかけの問題か失敗、またはいちばん長く待っている確認待ちを、音を鳴らさずにもう一度知らせる。
-  /// ほかの知らせのピルが出ている間は替えない。
-  ///
-  /// 問題と失敗は 1 回だけ出し直すので、ロック画面の裏で消えないように、Orbe が前面のときだけ出す。確認待ちは何度でも出し直すので、後にする。
   func remindOfJobs(isFrontmost: Bool) {
     guard shownPill == nil, !(isFrontmost && !isFullScreen && remindOfMissedNotice())
     else { return }
@@ -86,10 +77,6 @@ extension WindowController {
     waits.first.map(showTransient)
   }
 
-  /// 利用者が前面のウィンドウを操作したら、出ているピルは見ていたとみなす。ピルが出ていなければ、席を外していて見落とした問題か失敗を
-  /// 知らせる。
-  ///
-  /// メニューバーのアイコンのクリックでは知らせない。押した瞬間にピルが出ると、一覧の代わりにジョブの会話が開くため。
   private func userOperated(with event: NSEvent) {
     guard window.isKeyWindow, event.window === window, !isFullScreen else { return }
     if let shownPill {
@@ -99,11 +86,6 @@ extension WindowController {
     }
   }
 
-  /// 見落としたきっかけの問題か、それが無ければ見落とした失敗のうち、いちばん新しいものを、ほかの件数を添えて出す。直った問題は出さない。
-  /// 出すものが無ければ false。
-  ///
-  /// 出し直すのは、利用者が戻ったときの 1 回だけ。見るまで繰り返すと、操作せずに読んでいる利用者に、同じピルが何度も出る。
-  /// 問題を失敗より先にするのは、直すまで、その後の起動もすべて失われるため。
   private func remindOfMissedNotice() -> Bool {
     let current = triggerProblemNotices?() ?? []
     let missed = missedJobNotices.notices.filter { notice in
@@ -129,10 +111,7 @@ extension WindowController {
   }
 }
 
-// MARK: - 会話のタブ
-
 extension WindowController {
-  /// 知らせのピルから、ジョブの会話へ移る。開ける会話が無ければ、ジョブのワークスペースへ移る。
   func openConversation(of notice: JobNotice) {
     missedJobNotices.notices.removeAll { $0 == notice }
     guard !model.overlayMustStayOpen else { return }
@@ -157,7 +136,6 @@ extension WindowController {
     ])
   }
 
-  /// 開ける最初の会話のタブを選ぶ。タブが無ければ 1 枚作る。開ける会話が無ければ nil。
   func openFirst(
     of conversations: [StepConversation]
   ) -> (conversation: StepConversation, tab: WorkspaceTab)? {
@@ -190,7 +168,6 @@ extension WindowController {
     return tab
   }
 
-  /// タブで開いている会話を、今の状態に合わせてつなぎ直す。
   @MainActor
   private func rebindConversation(_ conversation: UUID) {
     guard let tab = store.tab(forHarnessConversationId: conversation), let body = tab.harnessBody,
@@ -199,7 +176,6 @@ extension WindowController {
     loadAndBindConversation(body: body, tab: tab, workspace: workspaces[index])
   }
 
-  /// 使っていた実行が終わった会話を、普通の会話としてつなぎ、休んでいるタブなら件数に入れる。
   @MainActor
   private func resumeConversationsAwaitingJobs() {
     for body in workspaces.flatMap(\.tabs).compactMap(\.harnessBody)
@@ -209,7 +185,6 @@ extension WindowController {
     refreshChrome()
   }
 
-  /// 会話の動くフォルダ。つながっても保存されてもいない会話なら nil。
   private func folder(of conversation: UUID) -> String? {
     MainActor.assumeIsolated {
       let id = conversation.uuidString

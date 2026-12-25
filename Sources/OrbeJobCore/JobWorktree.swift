@@ -1,31 +1,21 @@
 import Foundation
 
-/// 実行が専用に作った git worktree（作業場）の記録。
 public struct JobWorktree: Equatable, Sendable {
   public enum State: String, CaseIterable, Sendable {
-    /// これから作るか、作っている途中。
     case creating
     case ready
-    /// これから消すか、消している途中。
     case removing
     case removed
-    /// 消さずに残した。
     case kept
   }
 
   public var state: State
-  /// リポジトリの main worktree のパス。
   public let repository: String
-  /// 作業場の根のパス。
   public let path: String
   public let branch: String
-  /// ステップを動かすフォルダの、作業場の根からの相対パス。根なら空。
   public let folder: String
-  /// もとにしたコミット。
   public let commit: String
-  /// もとにするリモートのブランチを fetch できず、手元の内容で作ったときの、fetch の失敗の理由。
   public let fetchFailure: String?
-  /// 残した理由か、消した後に残っているもの。
   public var reason: String?
 
   public init(
@@ -47,7 +37,6 @@ public struct JobWorktree: Equatable, Sendable {
     return "orbe-job/\(job)-\(id.prefix(12))"
   }
 
-  /// ステップを動かすフォルダ。
   public var directory: String { folder.isEmpty ? path : "\(path)/\(folder)" }
 
   public var note: String? {
@@ -64,18 +53,12 @@ public struct JobWorktree: Equatable, Sendable {
 }
 
 extension JobWorktree.State {
-  /// 片付けが済んでいる。
   public var isSettled: Bool { self == .removed || self == .kept }
 }
 
-// MARK: - 消してよいかの判断
-
-/// 作業場を消すと、失われるか壊れるもの。値が nil の項目は、確かめられなかったもの。
 public struct JobWorktreeFindings: Equatable, Sendable {
   public struct Listing: Equatable, Sendable {
-    /// ロックの理由。書かれていなければ空で、ロックしていなければ nil。
     public let lock: String?
-    /// 中にある別の worktree のパス。
     public let innerWorktrees: [String]
 
     public init(lock: String?, innerWorktrees: [String]) {
@@ -100,12 +83,9 @@ public struct JobWorktreeFindings: Equatable, Sendable {
   }
 
   public var listing: Listing?
-  /// どのブランチ・タグ・リモートにも無いコミットの数。
   public var unreferencedCommits: Int?
-  /// サブモジュールの、リモートに無いコミットの数。
   public var submoduleCommits: Int?
   public var changes: Changes?
-  /// 途中で止まっている git の操作。
   public var operation: Operation?
 
   public init(
@@ -126,7 +106,6 @@ extension JobWorktree {
     case keep(reason: String?)
   }
 
-  /// 方針と、実行の終わり方だけで決まる答え。`status` は、終わった実行の状態。
   public static func verdict(
     _ cleanup: JobLocation.Cleanup, after status: JobRunStatus
   ) -> Verdict {
@@ -138,13 +117,11 @@ extension JobWorktree {
     }
   }
 
-  /// 方針では消す作業場を、本当に消してよいか。`occupant` は、作業場を使っているもの。
   public static func verdict(
     _ cleanup: JobLocation.Cleanup, after status: JobRunStatus, occupant: String?,
     _ findings: JobWorktreeFindings
   ) -> Verdict {
     if case .keep(let reason) = verdict(cleanup, after: status) { return .keep(reason: reason) }
-    // 二度と戻せないものは、どの方針でも失わない。
     let losses = [occupant] + findings.permanentLosses
     let work = cleanup == .removeAlways ? [] : findings.unfinishedWork
     if let reason = (losses + work).compactMap(\.self).first { return .keep(reason: reason) }

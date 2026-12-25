@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 
-/// `.zip` / `.tar.gz` アーカイブ展開の共通上限値。
 struct HarnessArchiveLimits: Equatable, Sendable {
   let maxEntries: Int
   let maxTotalNodes: Int
@@ -41,15 +40,12 @@ struct HarnessArchiveLimits: Equatable, Sendable {
   }
 }
 
-/// アーカイブ内エントリの許可種別。
 enum HarnessArchiveEntryKind: Equatable, Sendable {
   case directory
   case regularFile
   case symlink
 }
 
-/// case-insensitive APFS の畳み込み重複と双方向祖先衝突（親先出し・子先出し双方）を
-/// 配列アリーナ型 Trie で検知する表（暗黙親ディレクトリを含む総ノード数上限を強制する）。
 struct HarnessArchivePathTable {
   private struct Edge: Hashable {
     let parent: Int
@@ -79,10 +75,8 @@ struct HarnessArchivePathTable {
     self.maxTotalNodes = max(0, maxTotalNodes)
   }
 
-  /// ルートを除く登録済み総ノード数（暗黙親ディレクトリを含む）。
   var totalNodes: Int { kinds.count - 1 }
 
-  /// 重複ディレクトリとしてスキップすべき場合のみ `false` を返す。衝突または上限超過時は `.invalidArchive` を投げる。
   mutating func register(
     components: [String],
     kind: HarnessArchiveEntryKind
@@ -166,7 +160,6 @@ struct HarnessArchivePathTable {
   }
 }
 
-/// `.zip` / `.tar.gz` の統一展開入口と FD 相対書込・symlink 検証の共通ヘルパ。
 enum HarnessArchiveExtractor {
   @discardableResult
   static func extract(

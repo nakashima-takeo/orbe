@@ -1,14 +1,10 @@
 import Foundation
 
-/// 監視——根と git dir の変化を観測者に知らせ、取り直しを求める。
 extension RootFiles {
   enum Change: Equatable {
     case paths(ChangedPaths)
-    /// 取りこぼしがあった。全部見直す。
     case scanAll
 
-    /// `path`（根の綴りの絶対パス）か、その祖先のフォルダが変わったか。フォルダを移すとフォルダ 1 件だけが届き、中のファイルは
-    /// 届かない。
     func includes(_ path: String) -> Bool {
       switch self {
       case .paths(let changed): return changed.includes(path)
@@ -17,9 +13,7 @@ extension RootFiles {
     }
   }
 
-  /// 変わったパスの集まり。監視はディスクの綴りを、差分は git の綴りを持つので、照合は綴りの規則で行う。
   struct ChangedPaths: Equatable {
-    /// 変わったパス（根の綴りの絶対パス）。
     let paths: Set<String>
     private let spelling: GitPathSpelling
     private let keys: Set<String>
@@ -58,7 +52,6 @@ extension RootFiles {
       notify { $0.rootFilesNestedGitStateDidChange(self) }
     }
     requestStatusRefresh()
-    // 入れ子の git dir の動きは親の index・HEAD を変えないので、版の本文は取り直さない。
     if batch.gitChanged || !batch.paths.isEmpty { requestVersionRefresh() }
   }
 }

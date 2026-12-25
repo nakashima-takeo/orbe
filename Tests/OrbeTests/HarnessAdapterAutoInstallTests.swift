@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// アダプタの自動導入を始める条件——未導入のものだけが対象になること、利用者が入れないと決めたものを入れ直さないこと、
-/// Node.js の無い Mac で `npx` 配布を始めないこと、隔離起動で何もしないこと——を守る。
-///
-/// 壊れると何が起きるか: 自分で用意したアダプタがあるのに別のものを取得する。削除・キャンセルしたアダプタが、起動や
-/// `⌘⇧A` のたびに入り直す。導入できない CLI が使えるように見えて選ばれ、送信が失敗する。検証用に起動した Orbe が、
-/// 起動のたびに外部から取得する。
 @MainActor
 final class HarnessAdapterAutoInstallTests: OrbeTestCase {
   private typealias Support = HarnessAdapterTestSupport
@@ -33,8 +27,6 @@ final class HarnessAdapterAutoInstallTests: OrbeTestCase {
     return false
   }
 
-  /// 検出できた CLI のうち、カスタムコマンドでも PATH でも解決できない workspace が 1 つでもあるものだけを導入する。
-  /// 対象が無ければ Registry も確認しない。
   func testInstallsOnlyDetectedCLIsWhoseAdapterIsMissingInSomeWorkspace() throws {
     let bin = TestScratch.caseDir.appendingPathComponent("bin", isDirectory: true)
     try Support.makeExecutable(in: bin, name: HarnessAgentKind.codex.pathExecutable)
@@ -67,7 +59,6 @@ final class HarnessAdapterAutoInstallTests: OrbeTestCase {
     XCTAssertFalse(managesInstallation(runtime, .agy))
   }
 
-  /// 導入のキャンセルと削除は、その CLI を再起動の後も自動導入の対象から外す。設定画面から導入すると対象に戻る。
   func testCancelledOrRemovedAdapterStaysOutUntilUserInstallsIt() throws {
     let gate = AsyncGate()
     let fails = LockedBox(false)
@@ -114,7 +105,6 @@ final class HarnessAdapterAutoInstallTests: OrbeTestCase {
         + "確かめる時点も正しくなくなる")
   }
 
-  /// アプリの終了で途切れた自動導入は、次の起動の検出でやり直す。
   func testInstallInterruptedByTerminationRestartsOnNextLaunch() throws {
     let gate = AsyncGate()
     let transport = try Support.makeRegistryTransport(
@@ -137,7 +127,6 @@ final class HarnessAdapterAutoInstallTests: OrbeTestCase {
     pumpMain(until: { managesInstallation(relaunched, .claude) }, "次の起動で導入する")
   }
 
-  /// `npx` 配布のアダプタは、Node.js と `npm` が PATH にそろうまで導入を始めず、使えるものとしても扱わない。
   func testNPXAdapterIsInstalledOnlyWithNodeToolchain() throws {
     let runner = StubHarnessAdapterNPXRunner { _ in throw CancellationError() }
     HarnessAdapterNPXRunnerFactory.makeOverride = { runner }
@@ -164,7 +153,6 @@ final class HarnessAdapterAutoInstallTests: OrbeTestCase {
     pumpMain(until: { !runner.invocations.get().isEmpty }, "Node.js と npm がそろえば導入を始める")
   }
 
-  /// 隔離起動は既定で、未導入の CLI があっても Registry を確認せず、導入しない。
   func testIsolatedLaunchDoesNotInstallByDefault() {
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
     defer { runtime.finalizeForTermination() }

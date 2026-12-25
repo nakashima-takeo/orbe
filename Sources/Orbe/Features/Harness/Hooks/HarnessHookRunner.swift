@@ -1,18 +1,9 @@
 import Foundation
 
-/// 全会話のフック子プロセスを 1 つの台帳で追跡する実行器。`HarnessRuntime` が 1 つだけ所有する。
-///
-/// カタログの解決・`PATH` の解決・標準入力の構築はバックグラウンドスレッドで行い、メインスレッドではファイルを読まない。子は
-/// `BackgroundProcess` で専用のプロセスグループで起動し、時間・出力量の上限で打ち切る。非ブロックのイベントは実行枠ごとに
-/// 並行数と保留数の上限を設け、超えた分は捨てる（会話の進行を止めない）。`PermissionRequest` はこの上限と独立に、要求ごとに
-/// ハンドラを直列で実行する。終了処理が始まった後は何も起動しない。失敗・破棄・`deny` はアプリログへ 1 行で記録する。
 @MainActor
 final class HarnessHookRunner {
-  /// 非ブロックのイベントの実行枠。頻度の高いツール完了のフックが、会話の節目のフックを締め出さないよう分ける。
   enum Lane: String, Sendable {
-    /// `PostToolUse`。
     case frequent
-    /// `SessionStart`・`UserPromptSubmit`・`Stop`・`SessionEnd`。
     case milestone
 
     init(_ notification: HarnessHookNotification) {
@@ -47,7 +38,6 @@ final class HarnessHookRunner {
     }
   }
 
-  /// `PermissionRequest` の評価を取り消すためのトークン。どのスレッドからでも取り消せ、取消時に実行中の子へ SIGTERM を送る。
   final class CancellationToken: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
@@ -65,7 +55,6 @@ final class HarnessHookRunner {
       for handler in pending { handler() }
     }
 
-    /// 取消時に呼ぶ処理を登録する。取消済みならその場で呼ぶ。戻り値は登録を解除する処理。
     func onCancel(_ handler: @escaping @Sendable () -> Void) -> () -> Void {
       let id = UUID()
       let registered = lock.withLock { () -> Bool in
@@ -84,7 +73,6 @@ final class HarnessHookRunner {
     }
   }
 
-  /// 起動の準備が済んだ子プロセス 1 件。
   struct Launch: Sendable {
     let conversationId: String
     let event: HarnessHookEvent
@@ -106,7 +94,6 @@ final class HarnessHookRunner {
     let completionTask: Task<BackgroundProcess.Outcome, Never>
   }
 
-  /// 起動の準備をしている途中の処理。
   private struct Resolution {
     let conversationId: String
     let task: Task<Void, Never>
@@ -146,7 +133,6 @@ final class HarnessHookRunner {
       || lanes.values.contains { !$0.queue.isEmpty }
   }
 
-  /// 非ブロックのイベントを発火する。結果は待たず、失敗は会話へ返さずアプリログへ記録する。
   func emit(
     _ notification: HarnessHookNotification, context: HarnessHookSessionContext,
     source: HarnessHookResolutionSource
@@ -173,8 +159,6 @@ final class HarnessHookRunner {
     activeResolutions[id] = Resolution(conversationId: conversationId, task: task)
   }
 
-  /// 有効なハンドラを決まった順に直列で実行する。`deny` があれば以降を起動せず拒否で確定し、`allow` は残りの
-  /// ハンドラが `deny` を返さないことを確かめてから確定する。取消・終了時は先行ハンドラの結果を捨てる。
   func evaluatePermission(
     _ payload: HarnessHookPermissionPayload, context: HarnessHookSessionContext,
     source: HarnessHookResolutionSource, token: CancellationToken
@@ -219,7 +203,6 @@ final class HarnessHookRunner {
     return .decided(sawAllow ? .allow : .delegate)
   }
 
-  /// 以後の起動を不可逆に止め、保留を捨て、実行中の子へ SIGTERM を同期で送る。
   func markTerminating() {
     isTerminating = true
     for lane in lanes.keys { lanes[lane]?.queue.removeAll() }
@@ -228,7 +211,6 @@ final class HarnessHookRunner {
     resumeConversationWaiters()
   }
 
-  /// 1 つの会話の、実行中と順番待ちのフックがすべて終わるまで待つ。
   func waitForHooks(ofConversation id: String) async {
     guard hasHooks(ofConversation: id) else { return }
     await withCheckedContinuation {
@@ -248,7 +230,6 @@ final class HarnessHookRunner {
     for waiter in finished { waiter.continuation.resume() }
   }
 
-  /// `markTerminating()` の後、解決中の処理と全プロセスの回収が終わるまで待つ。
   func cancelAllAndWait() async {
     markTerminating()
     while !activeResolutions.isEmpty || !activeRuns.isEmpty {
@@ -292,7 +273,6 @@ final class HarnessHookRunner {
     }
   }
 
-  /// 子を台帳へ登録してからバックグラウンドスレッドで起動する。台帳から外れるのは回収が終わったとき。
   private func startRun(
     _ launch: Launch, timeout: TimeInterval, onFinish: (@MainActor () -> Void)? = nil
   ) -> ActiveRun? {

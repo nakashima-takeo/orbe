@@ -3,16 +3,9 @@ import XCTest
 
 @testable import Orbe
 
-/// github.com の URL（`ssh://git@github.com/<repository>.git`）の remote を、ローカルの bare リポジトリで立てる。
-/// ssh は起こさない: リポジトリの `core.sshCommand` を、git が渡す upload-pack のコマンドを bare リポジトリに向けて走らせる
-/// スクリプトにする（`ssh.variant=simple` で ssh の選択肢を付けさせない）。台帳は insteadOf を展開した後の URL を読むので、
-/// insteadOf ではローカルへ向けられない。
 struct LocalGitHubRemote {
-  /// ssh の代役が受けた呼び出しの記録。
   private let sshLog: String
 
-  /// `repo` に remote `origin` を足す。bare リポジトリと ssh の代役は `scratch` に置く。`repo` の main を送り、
-  /// `branches` を main から切る。
   init(
     _ repository: String, branches: [String] = [], in repo: String,
     scratch: String
@@ -40,7 +33,6 @@ struct LocalGitHubRemote {
     git(["config", "ssh.variant", "simple"], repo)
   }
 
-  /// fetch がネットワークに出ず、ssh の代役を通った。
   var wasFetched: Bool {
     (try? String(contentsOfFile: sshLog, encoding: .utf8))?.contains("github.com") == true
   }

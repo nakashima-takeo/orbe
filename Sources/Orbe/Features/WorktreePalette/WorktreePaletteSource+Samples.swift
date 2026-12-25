@@ -2,14 +2,10 @@ import Foundation
 
 #if DEBUG
   extension WorktreePaletteSource {
-    /// 見本の一覧（Claude Design の worktree パレットの見本と同じ行）。
     static var designSample: Self { .repository(.designSample()) }
   }
 
   extension WorktreePaletteRepository {
-    /// 見本のリポジトリ。`edit` で git の列挙の入力（worktree・ローカルとリモートのブランチ・汚れ・タブ）に手を
-    /// 入れて、派生の見本を作れる。GitHub の部分はブランチの行に重ねる PR だけ（Issue・PR の一覧は
-    /// `withDesignGitHub()` で足す）。
     static func designSample(
       _ edit: (inout WorktreeBranchListBuilder.Input) -> Void = { _ in }
     ) -> Self {
@@ -29,7 +25,6 @@ import Foundation
             WorktreeBaseCandidate(name: $0.name, relativeDate: $0.relativeDate, isRemote: true)
           },
         defaultBranch: "origin/main",
-        // 見本の PR の head は origin にあるものとして材料に入れる（一覧の行は見本どおりに増やさない）。
         planner: WorktreeBranchPlanner(
           worktrees: input.worktrees, localBranches: input.localBranches,
           remoteBranches: input.remoteBranches
@@ -50,11 +45,8 @@ import Foundation
         ]))
     }
 
-    /// 見本のリポジトリ（GitHub の `orbe-dev/orbe`）。
     static let designRepo = GitHubRepoName(nameWithOwner: "orbe-dev/orbe")
 
-    /// 見本の Issue・PR の一覧を取り終えた GitHub の部分を足したもの（見本の #221 など）。自分は `me`。更新日時は
-    /// `now` からの相対で置く。`edit` で一覧に手を入れて、派生の見本を作れる。
     func withDesignGitHub(
       now: Date, _ edit: (inout [GitHubOpenItem], inout [GitHubOpenItem]) -> Void = { _, _ in }
     ) -> Self {
@@ -179,7 +171,6 @@ import Foundation
         ])
     }
 
-    /// origin を追跡する upstream。
     static func upstream(_ name: String, ahead: Int, behind: Int) -> GitUpstream {
       GitUpstream(
         short: "origin/\(name)", ref: "refs/remotes/origin/\(name)", remote: "origin",

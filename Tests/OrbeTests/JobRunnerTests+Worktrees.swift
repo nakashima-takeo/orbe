@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 実行の専用の git worktree（作業場）を作り、終わった後に片付けること。使い捨てのリポジトリと、本物の git で動かす。
-///
-/// 壊れると何が起きるか: 使用者の作業中のファイルが、ジョブに書き換えられる。片付けで、ほかに残っていない変更やコミットが消える。
-/// 作りかけや消しかけの worktree が残り、溜まり続ける。
 extension JobRunnerTests {
   nonisolated static func location(_ cleanup: String = "removeOnSuccess", base: String? = "main")
     -> JobFields
@@ -16,7 +12,6 @@ extension JobRunnerTests {
     return ["location": location.merging(base.map { ["base": $0] } ?? [:]) { $1 }]
   }
 
-  /// ワークスペースのフォルダをリポジトリにして、ジョブを動かせるようにする。
   func openRepository(now: @escaping () -> Date = { Date() }) throws -> TempGitRepo {
     let repo = try TempGitRepo()
     folders[Self.workspace] = repo.root
@@ -28,7 +23,6 @@ extension JobRunnerTests {
     try XCTUnwrap(runner.store.worktree(of: run), "作業場の記録が無い")
   }
 
-  /// 実行が終わり、作業場の片付けが済むまで待って返す。
   func settledWorktree(
     of run: UUID, file: StaticString = #filePath, line: UInt = #line
   ) throws -> JobWorktree {
@@ -54,9 +48,6 @@ extension JobRunnerTests {
     repo.git(["rev-parse", "--verify", "--quiet", "refs/heads/\(branch)"]).isSuccess
   }
 
-  // MARK: - 作る
-
-  /// ジョブは、もとにするコミットから作った作業場で動く。ワークスペースの作業中の変更は、見えず、変わらない。
   func testAWorktreeJobLeavesTheWorkspaceUntouched() throws {
     let repo = try openRepository()
     try repo.write("sub/b.txt", "b\n")
@@ -95,7 +86,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try state(), before)
   }
 
-  /// リモートのブランチは、fetch してから使う。fetch できなければ、手元の内容で作り、覚え書きに残す。
   func testARemoteBaseIsFetchedFirst() throws {
     let repo = try openRepository()
     let bare = repo.addOrigin()
@@ -114,7 +104,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try stored(second).status, .succeeded)
   }
 
-  /// 作れなければ、何も残さず、直し方の分かる理由で失敗する。やり直すと、もう一度作る。
   func testAJobFailsWithAReasonWhenItsWorktreeCannotBeMade() throws {
     let repo = try openRepository()
     var last = UUID()
@@ -156,7 +145,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try stored(last).status, .succeeded)
   }
 
-  /// 同時に始まったステップは、1 つの作業場を待って使う。
   func testStepsStartingTogetherShareOneWorktree() throws {
     let repo = try openRepository()
     try register(
@@ -169,15 +157,11 @@ extension JobRunnerTests {
     assertRemoved(worktree, from: repo)
   }
 
-  // MARK: - 残す
-
-  /// 終わり方と方針で、残すかが決まる。
   func testTheCleanupDecidesWhatIsKept() throws {
     let repo = try openRepository()
     struct Case {
       let cleanup: String
       let script: String
-      /// 残す理由。消すなら nil。
       let reason: String?
     }
     let detachedCommit = "git checkout -q --detach && git commit -q --allow-empty -m x"
@@ -210,7 +194,6 @@ extension JobRunnerTests {
     XCTAssertNil(worktree.note)
   }
 
-  /// 積んだコミットは、作業場を消しても、ブランチに残る。
   func testCommitsOutliveTheWorktreeOnTheirBranches() throws {
     let repo = try openRepository()
     let commit = "git commit -q --allow-empty -m x"
@@ -224,7 +207,6 @@ extension JobRunnerTests {
     XCTAssertTrue(hasBranch("mine", in: repo))
   }
 
-  /// タブか未保存の文書が中にあれば、どの方針でも残す。
   func testAWorktreeInUseIsKept() throws {
     _ = try openRepository()
     let uses: [(String, (String) -> WorktreeUsage)] = [
@@ -253,9 +235,6 @@ extension JobRunnerTests {
     }
   }
 
-  // MARK: - やり直し
-
-  /// 残した作業場で、前のファイルを使って続け、成功すれば消す。
   func testARerunContinuesInTheKeptWorktree() throws {
     let repo = try openRepository()
     try register(
@@ -288,7 +267,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 強制正常で成功に変わった実行の作業場も、消してよいか判断し直す。
   func testForcingSuccessRemovesTheKeptWorktree() throws {
     let repo = try openRepository()
     try register("job", Self.location(), steps: [Self.shell("a", "false")])
@@ -303,9 +281,6 @@ extension JobRunnerTests {
     XCTAssertThrowsError(try runner.forceSucceed(StepAddress(run: gone, step: "a")))
   }
 
-  // MARK: - 呼んだジョブ
-
-  /// 場所を指定しないジョブは、呼んだ側の作業場で動く。作業場は、それを作った実行が終わるまで残る。
   func testACalledJobWorksInTheWorktreeOfItsCaller() throws {
     let repo = try openRepository()
     let gate = try CommandGate()
@@ -331,7 +306,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try ended(outer).status, .succeeded)
   }
 
-  /// 呼んだ側をやり直すと、呼ばれた実行は、残した作業場で続く。呼んだ側が番を待つ間も、作業場を片付けない。
   func testRerunningTheCallerContinuesInTheWorktreeOfTheCalledRun() throws {
     let repo = try openRepository()
     let port: JobFields = ["resources": ["port"]]
@@ -360,7 +334,6 @@ extension JobRunnerTests {
     assertRemoved(removed, from: repo)
   }
 
-  /// 呼ばれた実行の作業場が無ければ、呼んだ側のやり直しを、直し方を示して拒否する。
   func testRerunningTheCallerIsRefusedWithoutTheWorktreeOfTheCalledRun() throws {
     let repo = try openRepository()
     try register("called", Self.location("removeAlways"), steps: [Self.shell("c", "false")])

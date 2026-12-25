@@ -5,20 +5,12 @@ import XCTest
 
 @testable import Orbe
 
-/// 結果の列（行の列の部品 `RowList` に検索結果の源をつないだもの）——キーとマウスは model の操作に届き（列は自分で選択を
-/// 動かさない）、列の選択は model の選択を写す。行の view は結果が変わっても・パネルを隠して出し直しても作り直さず、中身と
-/// VoiceOver の読み（見出しはファイル名・件数、一致は行のプレビュー）だけが揃う。送りキー・選択を見せる送り・VoiceOver の
-/// リストの形は部品そのもの（`RowListTests`）が固める。
-///
-/// 壊れると何が起きるか。列に焦点があっても ↑↓ が効かない。新しい結果が届いても前の結果の行が残る、パネルを出し直す
-/// たびに列が作り直されて重い。VoiceOver が行の中身を読めない。
 extension ProjectSearchPaneTests {
   func list(_ hosted: Hosted) throws -> RowListView<SearchResultsSource> {
     pumpMain(until: { hosted.pane.searchResults.window != nil }, "結果の列が出る")
     return hosted.pane.searchResults.list
   }
 
-  /// 行 `row` を描いている行の view（見えていなければ nil）。
   private func rowView(_ list: RowListView<SearchResultsSource>, _ row: Int) -> SearchResultRowView?
   {
     list.subviews.lazy.compactMap { $0 as? SearchResultRowView }
@@ -66,8 +58,6 @@ extension ProjectSearchPaneTests {
     XCTAssertTrue(textHasFocus(hosted), "Enter は開いて本文へ")
   }
 
-  /// 結果の列の Esc で、左の列の中身は検索パネルからエクスプローラーへ戻り、焦点は本文へ移る（キーリピートの Esc では戻ら
-  /// ない）。選んでいた行・折りたたみは残り、⌘⇧F で同じ結果の列が同じ選択のまま出る。
   func testEscapeInTheListLeavesForTheExplorerAndKeepsTheSelection() throws {
     let hosted = try host(["a.txt": "needle\nneedle\n", "b.txt": "needle\n"])
     searchAll(hosted, "needle")
@@ -113,7 +103,6 @@ extension ProjectSearchPaneTests {
     XCTAssertTrue(hosted.search.collapsed.contains("a.txt"), "見出しを押すと開閉")
   }
 
-  /// 新しい結果が届いても、パネルを隠して出し直しても、列と行の view は作り直さず中身だけが揃う。行の高さは 1 つ。
   func testTheListKeepsItsRowViewsAcrossResultsAndPanelSwitches() throws {
     let hosted = try host(["a.txt": "alpha needle\n", "b.txt": "beta needle\nbeta needle\n"])
     searchAll(hosted, "needle")
@@ -142,7 +131,6 @@ extension ProjectSearchPaneTests {
     XCTAssertTrue(rowView(list, 0) === first, "出し直しても行の view を作り直さない")
   }
 
-  /// 送ったとき描き直すのは新しく見えた行だけ（端で見え方の変わる行を含めて 2 行まで）。見えたままの行は描き直さない。
   func testScrollingRedrawsOnlyTheNewlyVisibleRows() throws {
     let text = (0..<200).map { "needle \($0)" }.joined(separator: "\n") + "\n"
     let hosted = try host(["a.txt": text])
@@ -171,7 +159,6 @@ extension ProjectSearchPaneTests {
   }
 }
 
-/// 行の view が描いた回数を数える（テストの間だけ `draw(_:)` を包む）。
 @MainActor
 final class RowDrawCounter {
   private(set) var count = 0

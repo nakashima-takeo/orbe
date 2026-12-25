@@ -5,15 +5,10 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の並びの左右の面の区画の、折り返す 2 面（並列の差分）——上から同じ順番の項目の高さが、段の多い方に揃い、片方で
-/// 打てば同じ確定でもう片方の高さも変わり、相手が閉じるか外れれば段の数に戻る。壊れると、並列の差分で左右の対応する行の上端が
-/// ずれる・打つたびに片側だけが 1 コマ遅れて動く・インラインに替えた後も、行の下に字の無い段が残る・並列の差分から
-/// 離れるときや版が変わるときに、手放す面が全部の行を折り返し直して待たされる。
 @MainActor
 final class SurfacePairTests: EngineTestCase {
   let size = CGSize(width: 400, height: 300)
 
-  /// 折り返す並列の構成（型 0 は斜線の詰め物。面が作る空きにも当てる）。
   var side: SurfacePresentation {
     SurfacePresentation(
       showsMinimap: false, showsMarks: false,
@@ -23,15 +18,12 @@ final class SurfacePairTests: EngineTestCase {
       ], gapStyle: 0)
   }
 
-  /// `lengths` の長さ（字の数）の行を並べた本文。
   func text(_ lengths: [Int]) -> String {
     lengths.map { length in
       String(repeating: "abcdefghi ", count: length / 10 + 1).prefix(max(1, length))
     }.joined(separator: "\n")
   }
 
-  /// 左右の本文を開いて、折り返す並列の構成にし、並びの左右の面の区画に載せた 2 面（キーの行き先は右の面）。`style` は
-  /// 2 面の見え方。
   func pair(
     _ left: String, _ right: String, style: TextSurfaceStyle? = nil
   ) throws -> (left: Opened, right: Opened) {
@@ -42,10 +34,8 @@ final class SurfacePairTests: EngineTestCase {
     return (a, b)
   }
 
-  /// `pair` が載せた並び。
   var stacks: [MetalSurfaceStack] = []
 
-  /// 面の項目（文書の行と差し込んだ行。上から）の段の数と高さ。
   func items(_ opened: Opened) -> [[Int]] {
     let rows = opened.surface.rows
     let lineCount = opened.document.text.lineCount
@@ -70,7 +60,6 @@ final class SurfacePairTests: EngineTestCase {
     return result
   }
 
-  /// 2 面の対の項目の高さが段の多い方で、対の無い項目の高さが段の数であること。
   func assertPaired(
     _ pair: (left: Opened, right: Opened), _ message: String = "", file: StaticString = #filePath,
     line: UInt = #line
@@ -85,7 +74,6 @@ final class SurfacePairTests: EngineTestCase {
     }
   }
 
-  /// 右の面で打って行の段の数が変わると、同じ確定で、左の面の対の行の高さも変わる（出す前に揃っている）。
   func testTypingOnOneSideResizesThePartnersLine() throws {
     let both = try pair(text([10, 10, 10]), text([10, 10, 10]))
     let (left, right) = (both.left.surface, both.right.surface)
@@ -103,7 +91,6 @@ final class SurfacePairTests: EngineTestCase {
     XCTAssertEqual(items(both.left).map { $0[1] }, [1, 1, 1], "段が減れば、相手の行の高さも戻る")
   }
 
-  /// 行を足して項目の数が食い違う間は、短い方の数までが対。並びを置き直して項目の数が揃えば、また全部が対になる。
   func testAddingLinesRepairsOnceTheRowsArePlaced() throws {
     let both = try pair(text([150, 10, 150, 10]), text([10, 150, 10, 150]))
     let (left, right) = (both.left.surface, both.right.surface)
@@ -118,9 +105,7 @@ final class SurfacePairTests: EngineTestCase {
     XCTAssertEqual(left.rows.unit(ofLine: 4), right.rows.unit(ofLine: 5))
   }
 
-  /// 複数のカーソルで、行が減る編集と増える編集を一度に打ち、全体の行の数が変わらなくても、2 か所の間の対は揃う。
   func testEditsThatRemoveAndAddLinesAtOnceKeepThePairsBetweenAligned() throws {
-    // 離れた 2 か所だけを揃え、間の対を辿らない長さの本文。
     let lengths = (0..<40).flatMap { _ in [10, 150, 10, 90, 10, 150, 40, 10, 200, 10] }
     let both = try pair(text(lengths.reversed()), text(lengths))
     let right = both.right.surface
@@ -136,9 +121,6 @@ final class SurfacePairTests: EngineTestCase {
     assertPaired(both)
   }
 
-  /// 折り返すかは 2 面の字の量の和で決まり、片方で打って和が上限をまたぐと、打っていない面も同じ確定で切り替わる。
-  /// 和だけが上限を超えている 2 面は、片方を閉じると、残った面が自分の字の量で折り返す。閉じた面は、まとめた操作の中で
-  /// 確定を待っていた取引も、閉じた後に開いた取引も確定しない（折り返し直さない）。
   func testThePairSwitchesWrappingTogetherWhenTheSumCrossesTheLimit() throws {
     let texts = (text([150, 10, 10]), text([10, 150, 10]))
     let style = Self.style(wrapLimit: texts.0.utf8.count + texts.1.utf8.count + 3)
@@ -166,7 +148,6 @@ final class SurfacePairTests: EngineTestCase {
     XCTAssertNil(right.rows.wrapping, "閉じた後に開いた取引も確定しない")
   }
 
-  /// 相手の面を閉じるか、並びが相手の関係を解くと、残った面の項目の高さは段の数に戻る。
   func testLosingThePartnerRestoresTheHeights() throws {
     let both = try pair(text([10, 150, 10]), text([120, 10, 10]))
     let right = both.right
@@ -186,8 +167,6 @@ final class SurfacePairTests: EngineTestCase {
     XCTAssertEqual(items(right).map { $0[0] }, items(right).map { $0[1] })
   }
 
-  /// 相手が閉じて確定を待つ取引を持った面は、まとめた操作の中で並びから外して手放せば、操作の終わりを待たずに手放され、
-  /// 確定しない（手放す面で、全部の行を折り返し直さない）。手放した面の取引は、確定の後の仕事を止めない。
   func testReleasingASurfaceDropsItsHeldTransaction() throws {
     let left = try open(text([10, 150, 10]), size: size, placed: false)
     left.surface.setPresentation(side, rows: SurfaceRows())

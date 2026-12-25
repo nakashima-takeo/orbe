@@ -1,17 +1,6 @@
 import Foundation
 
-/// 裏で行う 1 回の実行。子を専用のプロセスグループで起こし、経過時間・無出力の時間・出力量の上限で打ち切り、グループごと片付けてから返る。
-///
-/// 実行の寿命＝グループの寿命。リーダーの終了は回収せずに観測し（`DispatchSource`）、背景に残った孫を片付けてから、最後に
-/// リーダーを回収する。回収してから `killpg` すると、空いた pgid が再利用されたときに無関係なグループへシグナルが届くため、
-/// この順序は崩さない。片付けも、打ち切り・停止も、SIGTERM → 猶予 → SIGKILL の順で行い、グループが空になってから返る。
-/// SIGKILL でも消えない孫は、猶予の後に諦める。
-///
-/// リーダーが自分で終わったときは、出力の EOF を待ってから孫を片付ける。リーダーの出力を受け取って書き出す孫（`tee` への
-/// プロセス置換など）を、書き終える前に止めないため。pipe の書き込み端を握り続ける孫がいても、待つのは `Grace.drain` まで。
-/// 打ち切り・停止の後は、EOF を待たない。グループにいた孫の出力は、グループが空になった時点で、すべて pipe に入っている。
 final class BackgroundProcess {
-  /// SIGKILL からグループが空になるまでの猶予。
   private static let reapGrace: TimeInterval = 1
   private static let pollInterval: TimeInterval = 0.02
 
@@ -51,17 +40,10 @@ final class BackgroundProcess {
     lastOutput = clock.now()
   }
 
-  /// 実行を始めて、すぐに返る。終わったら、裏で `completion` を 1 回だけ呼ぶ。終わるまで、自分を保持する。
-  /// `run()` と合わせて、1 インスタンスにつき 1 回だけ呼ぶ。
   func start(_ completion: @escaping (Outcome) -> Void) {
     start(isSuspended: false, completion) { [self] in armLimits() }
   }
 
-  /// 一時停止した状態で起動し、子が動き出す前に、裏で `onLaunch` を呼ぶ。`resume()` を呼ぶと動き出し、`stop()` を呼ぶと動かずに終わる。
-  /// 経過時間と無出力の上限は、動き出してから数える。ほかは `start` と同じ。
-  ///
-  /// 自分が先に消えても、残ったプロセスを次に見つけられるように、`record` が返すファイルへ、グループの記録を残す。`record` と `onLaunch` には、
-  /// グループの番号を渡す。起動できないか、記録を作れなければ、`onLaunch` は呼ばずに `.launchFailed` で終わる。
   func startSuspended(
     record: @escaping (pid_t) -> ProcessGroupRecord, onLaunch: @escaping (pid_t) -> Void,
     _ completion: @escaping (Outcome) -> Void
@@ -91,7 +73,6 @@ final class BackgroundProcess {
     }
   }
 
-  /// `startSuspended` で起動した子を動かす。
   func resume() {
     queue.async { [self] in
       guard isSuspended, stopReason == nil, !leaderExited else { return }
@@ -101,7 +82,6 @@ final class BackgroundProcess {
     }
   }
 
-  /// 実行して終わりまで待つ。呼び出し元スレッドを塞ぐので、裏のスレッドから呼ぶ。1 インスタンスにつき 1 回だけ。
   func run() -> Outcome {
     let done = DispatchSemaphore(value: 0)
     var result: Outcome?
@@ -123,13 +103,10 @@ final class BackgroundProcess {
         isOutputCutOff: isOutputCutOff))
   }
 
-  /// 止める（SIGTERM → 猶予 → SIGKILL）。どのスレッドからでも、何度呼んでもよい。起こす前なら起こさない。
   func stop() {
     queue.async { [self] in requestStop() }
   }
 
-  /// 止める（`stop()` と同じ）が、SIGTERM を送り終えてから返る。終了処理の同期の安全網から呼ぶ。猶予後の SIGKILL と
-  /// 回収は待たない。どのスレッドからでも呼べる。起こす前なら起こさない。
   func stopSignalSync() {
     queue.sync { requestStop() }
   }
@@ -142,9 +119,6 @@ final class BackgroundProcess {
     terminate(.stopped)
   }
 
-  // MARK: - 起こす
-
-  /// 子を起こし、観測を仕掛ける。失敗したら errno を返す。`queue` の上で呼ぶ。
   private func launch() -> Int32? {
     guard let out = Self.makePipe() else { return errno }
     guard let err = Self.makePipe() else {
@@ -183,10 +157,8 @@ final class BackgroundProcess {
     return nil
   }
 
-  /// リーダーの終了を、回収せずに観測する。既に終わっていても届く。
   private func watchExit() {
     let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: queue)
-    // 取り消すとハンドラごと解放される。それまでの間、`start` の呼び出し元が手放した自分を保持する。
     source.setEventHandler { [self, unowned source] in
       source.cancel()
       noteLeaderExit()
@@ -208,7 +180,6 @@ final class BackgroundProcess {
     source.resume()
   }
 
-  /// pipe にある分をすべて受け取る。EOF に達したら true。
   private func receiveAvailable(_ fd: Int32, isStdout: Bool) -> Bool {
     var buffer = [UInt8](repeating: 0, count: 64 * 1024)
     while true {
@@ -223,14 +194,11 @@ final class BackgroundProcess {
     }
   }
 
-  /// 閉じていない pipe にある分をすべて受け取る。どちらも閉じていれば true。
   private func receiveRest() -> Bool {
     if !stdoutEOF { stdoutEOF = receiveAvailable(stdoutPipe, isStdout: true) }
     if !stderrEOF { stderrEOF = receiveAvailable(stderrPipe, isStdout: false) }
     return stdoutEOF && stderrEOF
   }
-
-  // MARK: - 出力
 
   private func receive(_ data: Data, isStdout: Bool) {
     lastOutput = clock.now()
@@ -241,7 +209,6 @@ final class BackgroundProcess {
     }
   }
 
-  /// 今までに受け取った標準出力と標準エラー出力を、裏のスレッドで `body` に渡す。上限で切り詰めている。
   func readCaptured(_ body: @escaping (Captured, Captured) -> Void) {
     queue.async { [self] in body(stdoutCaptured, stderrCaptured) }
   }
@@ -255,8 +222,6 @@ final class BackgroundProcess {
     finishIfEnded()
   }
 
-  // MARK: - 上限と停止
-
   private func armLimits() {
     lastOutput = clock.now()
     let deadline = clock.now() + spec.elapsedLimit
@@ -267,7 +232,6 @@ final class BackgroundProcess {
     if let limit = spec.idleLimit { armIdleLimit(limit) }
   }
 
-  /// 出力が届くたびに予約し直すと、出力の多い子で予約ばかりになる。期限が来てから、最後の出力の時刻を調べる。
   private func armIdleLimit(_ limit: TimeInterval) {
     cancelLimits[.idle] = clock.schedule(lastOutput + limit, queue) { [unowned self] in
       if clock.now() < lastOutput + limit {
@@ -287,18 +251,15 @@ final class BackgroundProcess {
     guard !finished, stopReason == nil else { return }
     disarmLimits()
     if reason == .stopped, leaderExited {
-      // リーダーが自分で終わった後に止めても、終わり方は変わらない。残りの片付けだけを急ぐ。
       endDrain()
     } else {
       stopReason = reason
       drainEnded = true
     }
     endGroup()
-    // 出力を受け取っている途中からも呼ばれるので、残りの出力を読む `finish` へ、ここから直接は進まない。
     queue.async { [self] in finishIfEnded() }
   }
 
-  /// グループへ SIGTERM を送り、猶予の後も残っていれば SIGKILL を送る。リーダーは未回収なので、pgid は他へ渡っていない。
   private func endGroup() {
     guard !isEndingGroup else { return }
     isEndingGroup = true
@@ -306,7 +267,6 @@ final class BackgroundProcess {
     _ = clock.schedule(clock.now() + spec.grace.kill, queue) { [self] in
       guard !finished else { return }
       signalGroup(SIGKILL)
-      // SIGKILL でも消えないもの（カーネルの中で止まっているものなど）を、無期限には待たない。
       _ = clock.schedule(clock.now() + Self.reapGrace, queue) { [self] in
         gaveUpGroup = true
         finishIfEnded()
@@ -332,8 +292,6 @@ final class BackgroundProcess {
     finishIfEnded()
   }
 
-  /// 出力が閉じるのを待つ期限。経過時間の上限は、待つ時間にも効く。ただし、上限の直前に終わったリーダーの出力も汲み出せるように、
-  /// 既定の猶予までは待つ。
   private var drainDeadline: TimerClock.Instant {
     let now = clock.now()
     let longest = now + spec.grace.drain
@@ -341,26 +299,22 @@ final class BackgroundProcess {
     return min(longest, max(elapsedDeadline, now + Grace().drain))
   }
 
-  /// リーダーが自分で終わった後、出力が閉じるのを待つのをやめる。
   private func endDrain() {
     guard !drainEnded else { return }
     drainEnded = true
     isOutputCutOff = !receiveRest()
   }
 
-  /// リーダーが終わり、出力を待ち終えたら、残りを片付け、グループが空になったところで終える。
   private func finishIfEnded() {
     guard !finished, leaderExited, drainEnded || (stdoutEOF && stderrEOF) else { return }
     let isEmpty = LeftoverProcessGroup.members(of: pid).allSatisfy { $0 == pid }
     guard !isEmpty, !gaveUpGroup else { return finish() }
     recorder?.update()
     endGroup()
-    // グループが空になったことを知らせる仕組みは無いので、繰り返し調べる。
     queue.asyncAfter(deadline: .now() + Self.pollInterval) { [self] in finishIfEnded() }
   }
 
   private func finish() {
-    // 残りが終わる直前に書いた出力は、読む番がまだ来ていないことがある。
     _ = receiveRest()
     finished = true
     recorder?.end()

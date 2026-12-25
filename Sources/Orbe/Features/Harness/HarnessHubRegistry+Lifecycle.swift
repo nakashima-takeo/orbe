@@ -20,7 +20,6 @@ extension HarnessHubRegistry {
     return orphanedStoppingHubs.values.contains { $0.hub.isKindInUse(kind) }
   }
 
-  /// 対象会話が `.stopping` のあいだ回収完了を待機する（停止タスク自体はキャンセルしない）。
   func waitForStoppingIfNeeded(conversationId: String) async throws {
     guard let canonicalId = HarnessConversationPersistence.canonicalUUIDString(conversationId)
     else { return }
@@ -31,13 +30,11 @@ extension HarnessHubRegistry {
     }
   }
 
-  /// ジョブのステップが、会話を動かしているか、止めている途中か。
   func isHeldByJob(conversationId: String) -> Bool {
     HarnessConversationPersistence.canonicalUUIDString(conversationId)
       .flatMap { entries[$0] }.map { Self.entryHub($0).owner == .job } ?? false
   }
 
-  /// ジョブのステップが動かしている会話のハブ。
   func jobHub(for conversationId: String) -> HarnessHub? {
     activeHub(for: conversationId).flatMap { $0.owner == .job ? $0 : nil }
   }
@@ -55,7 +52,6 @@ extension HarnessHubRegistry {
     }
   }
 
-  /// ジョブの会話は、ジョブの件数に入る。
   private static func entryRequiresCloseConfirmation(_ entry: Entry) -> Bool {
     guard entryHub(entry).owner != .job else { return false }
     return switch entry {
@@ -68,7 +64,6 @@ extension HarnessHubRegistry {
     }
   }
 
-  /// 同一 `@MainActor` ターンで `prepareShutdown()`・`.stopping` 遷移・閉鎖記録まで完了させ、回収待ちタスクを返す。
   @discardableResult
   func beginShutdown(
     conversationId: String,
@@ -125,8 +120,6 @@ extension HarnessHubRegistry {
     }
   }
 
-  /// 参照同一性（`===`）が現在エントリと一致するときのみレジストリ経由で停止し、
-  /// 不一致・未登録の孤立ハブは他ハブを巻き込まず回収完了まで追跡する。
   @discardableResult
   func beginShutdown(hub: HarnessHub) -> Task<Void, Never>? {
     if let canonicalId = HarnessConversationPersistence.canonicalUUIDString(hub.conversationId),
@@ -171,7 +164,6 @@ extension HarnessHubRegistry {
     }
   }
 
-  /// 同一 `@MainActor` ターンで全 `.starting`/`.active` を同期整理して `.stopping` へ移し、並列回収タスクを返す（閉鎖マーク無し）。
   @discardableResult
   func beginShutdownAll() -> Task<Void, Never> {
     shutdownAllCount += 1
@@ -211,12 +203,10 @@ extension HarnessHubRegistry {
     }
   }
 
-  /// 全 `.starting`/`.active` へ先に同期 `prepareShutdown()` を実行してから全件のプロセス停止を並列待機する。
   func shutdownAll() async {
     await beginShutdownAll().value
   }
 
-  /// `.terminateLater` を経ない終了経路および `deinit` 向けの同期 `SIGTERM`＋回収開始安全網。
   func forceImmediateShutdownForExit() {
     markTerminating()
     for (id, entry) in entries {

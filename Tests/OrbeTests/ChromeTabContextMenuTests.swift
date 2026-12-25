@@ -3,29 +3,15 @@ import XCTest
 
 @testable import Orbe
 
-/// タブ行のコンテキストメニュー「エージェント状態をリセット」の配線
-/// （`StatusRowModel.onResetAgentState` → `WindowController` → `WorkspaceTab.resetAgentState`）。
-///
-/// 宛先はタブの同一性（`WorkspaceTab.id`）で解決する。メニューは開いたまま任意時間止まり、
-/// その間に背景タブが消えると位置 index は別タブを指す——そこが崩れると、右クリックしたのとは
-/// 別のタブの通知が黙って消える（ユーザーからは「効かなかった」としか見えない）。
-///
-/// `.contextMenu` のポップアップそのもの（項目の有無・グレーアウト描画・ラベル）は AppKit の
-/// 別ウィンドウで in-process から開けないため、ここが測るのは項目を選んだ結果だけ。
-/// 無効条件と同じ集合であること（グリフが出る ⇔ リセットできる）は `TerminalTabTests` が持つ。
 final class ChromeTabContextMenuTests: OrbeTestCase {
 
   override func setUp() {
     super.setUp()
-    // 言語確定済み（returning user）として起動し、初回言語選択 overlay を出さない。
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
   }
 
   private func tab(_ wc: WindowController, at i: Int) -> WorkspaceTab { wc.current.tabs[i] }
 
-  // MARK: - 宛先の解決
-
-  /// 非選択タブのリセットは、選択切替を挟まずそのタブだけを idle へ落とす。
   func testResetsOnlyTheTargetTabWithoutSwitchingSelection() throws {
     let wc = WindowController()
     wc.newTab()
@@ -43,7 +29,6 @@ final class ChromeTabContextMenuTests: OrbeTestCase {
     XCTAssertTrue(wc.current.selectedTab === active, "アクティブタブは切り替わらない")
   }
 
-  /// メニューを開いている間に前のタブが消えて位置が詰まっても、指したタブに効く。
   func testResolvesTargetTabByIdentityAfterTabsShift() throws {
     let wc = WindowController()
     wc.newTab()
@@ -55,7 +40,7 @@ final class ChromeTabContextMenuTests: OrbeTestCase {
     setReportedState(neighbor, "waiting")
     let targetId = wc.current.tabs[1].id
 
-    wc.closeTab(wc.current.tabs[0], origin: .gesture)  // 宛先タブが index 1 → 0 へ詰まる
+    wc.closeTab(wc.current.tabs[0], origin: .gesture)
 
     wc.statusModel.onResetAgentState(targetId)
 
@@ -63,7 +48,6 @@ final class ChromeTabContextMenuTests: OrbeTestCase {
     XCTAssertEqual(neighbor.agentState, "waiting", "詰まった先に居るタブを巻き込まない")
   }
 
-  /// メニューを開いている間に対象タブ自体が消えたら何も起きない（落ちない）。
   func testUnknownTabIdChangesNothing() throws {
     let wc = WindowController()
     wc.newTab()
@@ -78,10 +62,6 @@ final class ChromeTabContextMenuTests: OrbeTestCase {
     XCTAssertEqual(survivor.agentState, "waiting", "残ったタブを巻き込まない")
   }
 
-  // MARK: - リセット後の再投影
-
-  /// リセットは chrome の再投影を自分で要求する。`flushChrome` は dirty が立っていなければ
-  /// 何もしないので、配線が `refreshChrome` を鳴らしていなければここが落ちる。
   func testResetReprojectsTabGlyphRollupAndAttentionRows() throws {
     let wc = WindowController()
     let tab = tab(wc, at: 0)

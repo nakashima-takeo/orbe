@@ -1,17 +1,14 @@
 import Foundation
 
-/// カタログ・現在状態・検索語から統合モデルポップオーバーの行を組み立てる純粋ビルダー。
 enum HarnessModelPopoverRows {
   struct Input {
     let catalog: HarnessModelCatalogSnapshot
     let state: HarnessModelTargetState
     let query: String
     let isDraft: Bool
-    /// 切替実行中（全モデル行を止める）。
     let isSubmitting: Bool
     let quotasByKind: [HarnessAgentKind: HarnessCLIQuota]
     let probeStatuses: [HarnessAgentKind: HarnessModelProbeStatus]
-    /// 使用量・温存による自動選択可否の判定材料（アダプタの可否は含めない）。
     let policy: HarnessFallbackPolicyContext
     var now: Date { policy.now }
   }
@@ -67,7 +64,6 @@ private struct Builder {
 
   private var state: HarnessModelTargetState { input.state }
 
-  /// 同一 CLI 内の切替も止める（Stage 1）。
   private var blocksAllModels: Bool { input.isSubmitting || state.modelSwitchBlocker != nil }
 
   private func blocksOtherCLI(_ kind: HarnessAgentKind) -> Bool {
@@ -87,7 +83,6 @@ private struct Builder {
     !blocksAllModels && !blocksOtherCLI(kind)
   }
 
-  /// 送信中かに関わらず構造的に取得・再取得できるか（失敗行の露出判定にも使い、送信中のちらつきを防ぐ）。
   private func structuralFetchAction(
     for entry: HarnessModelCatalogEntry
   ) -> HarnessModelPopoverSection.HeaderFetchAction? {
@@ -114,7 +109,6 @@ private struct Builder {
     let primaryPool = quota.primaryPool(forModel: quotaModel, at: input.now)
     var headerPool = primaryPool
     let groups: [HarnessModelPopoverGroup]
-    // 稼働中の親は起動済みのアダプタで同一 CLI 内の切替ができるため、診断結果より実候補を優先する。
     if entry.requiresAdapterSetup, !entry.isCurrentRoot {
       groups = singleGroup(kind, setupRows(entry))
       headerPool = nil
@@ -260,7 +254,6 @@ private struct Builder {
     return lines
   }
 
-  /// ドラフトで指定した候補一覧に無いモデルの行。
   private func customLines(
     _ entry: HarnessModelCatalogEntry,
     current: String?,
@@ -295,9 +288,7 @@ private struct Builder {
   }
 }
 
-/// どの CLI にも一致しなかった語の扱い。
 extension Builder {
-  /// どの CLI にも一致しなかった語を、未キャッシュ CLI への任意モデル ID 指定として提示する（初期選択には置かない）。
   func fallbackSections(query: HarnessModelPopoverRows.Query) -> [HarnessModelPopoverSection] {
     guard query.scopedKind == nil, isFallbackModelId(query.rawTerm) else { return [] }
     return input.catalog.entries.filter(\.isUncachedAvailable).map { entry in

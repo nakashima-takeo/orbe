@@ -5,11 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessRuntime.markTerminating()` の一括終了ガードと、`.shuttingDown` 窓における
-/// `openTab` / `openResumedTab` / `WorktreePalette` 着地の `isTerminatingHarness` 遮断を守る。
 extension HarnessRuntimeAndTerminationTests {
-  /// `beginShutdownAll()` 単独呼出でも `markTerminating()` 経由で `runtime.isTerminating`・
-  /// `hubRegistry.isTerminating`・`adapterCoordinator.isTerminating` が分裂せず一致することを守る。
   func testBeginShutdownAllMarksBothHubAndCoordinatorTerminating() throws {
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
     defer { runtime.finalizeForTermination() }
@@ -23,7 +19,6 @@ extension HarnessRuntimeAndTerminationTests {
     Support.awaitMainVoid { await task.value }
   }
 
-  /// 終了ガード発火後は `openTab`・`openResumedTab`・`WorktreePalette` 完了着地のいずれもタブを生成しない。
   func testTerminatingGuardBlocksOpenTabAndWorktreeLanding() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
@@ -49,9 +44,6 @@ extension HarnessRuntimeAndTerminationTests {
     XCTAssertTrue(wc.workspaces[0].tabs.isEmpty)
   }
 
-  /// 生存ハブ 0 件の `.terminateNow` 経路でも `AppDelegate.handleShouldTerminate` が
-  /// `ControlServer.shared.stop()` と `WindowController.pruneUnusedHarnessAdaptersOnLaunch()` の
-  /// 起動時回収タスク同期キャンセルを行い、旧世代ディレクトリを残存させることを守る。
   func testAppDelegateTerminateNowStopsControlServerAndCancelsWindowLaunchPrune() throws {
     let adaptersDir = try harnessAdaptersFolder()
     try AdapterSupport.seedManagedBinary(
@@ -91,9 +83,6 @@ extension HarnessRuntimeAndTerminationTests {
     wc.finalizeHarnessForTermination()
   }
 
-  /// `.shuttingDown`（終了ガード）中は `WorktreePalette` の `onExecute`・`onSettleStale`・
-  /// `onCleanExecute` 入口、および `ClosedAgents` `.terminal` 復元・`restoreDormantTab`・
-  /// `controlRestoreSessions` のすべてを遮断することを守る。
   func testTerminatingGuardBlocksWorktreeEntriesClosedAgentsAndRestoreSessions() throws {
     repo.addOrigin()
     XCTAssertTrue(repo.git(["branch", "feat/stale-guard"]).isSuccess)
@@ -144,11 +133,9 @@ extension HarnessRuntimeAndTerminationTests {
     cleanWtPath: String,
     cleanHead: String
   ) throws {
-    // 1. onExecute 入口: .newBranch でも isPreparing == false のまま prepareDirectory へ進まない。
     palette.onExecute(.newBranch(name: "feat/blocked-entry", base: .defaultBranch), nil)
     XCTAssertFalse(palette.isPreparing, "onExecute 入口ガードが prepareDirectory 起動前に遮断する")
 
-    // 2. onSettleStale 入口: .asIs（worktree 作成）・.refreshed（fast-forward）とも実行しない。
     let upstream = GitUpstream(
       short: "origin/feat/stale-guard", ref: "refs/remotes/origin/feat/stale-guard",
       remote: "origin", remoteRef: "refs/heads/feat/stale-guard",
@@ -168,7 +155,6 @@ extension HarnessRuntimeAndTerminationTests {
       .trimmingCharacters(in: .whitespacesAndNewlines)
     XCTAssertEqual(staleHeadAfter, staleHeadBefore, "終了ガード中は fast-forward で ref を進めない")
 
-    // 3. onCleanExecute 入口: 同期で WorktreeCleaner 起動前に遮断され .pending のまま worktree を保護。
     let cleanReq = CleanDeleteRequest(
       path: cleanWtPath, branch: "feat/clean-target", head: cleanHead, deleteBranch: true)
     let token = palette.clean.beginRun([cleanReq])
@@ -179,7 +165,6 @@ extension HarnessRuntimeAndTerminationTests {
   }
 
   private func assertSessionRestorationsBlocked(in wc: WindowController) throws {
-    // 1. ClosedAgents .terminal 復元はパレット閉鎖のみで新規タブを起動しない。
     wc.showClosedAgentsPalette()
     let closedPalette = try XCTUnwrap(wc.model.closedAgentsPalette)
     XCTAssertEqual(closedPalette.items.map(\.anchorKey), ["terminal:term-guard-1"])
@@ -187,14 +172,12 @@ extension HarnessRuntimeAndTerminationTests {
     XCTAssertEqual(wc.presentedOverlay, .none)
     XCTAssertTrue(wc.workspaces[0].tabs.isEmpty, "ClosedAgents の .terminal 復元を遮断")
 
-    // 2. restoreDormantTab は nil を返してタブを追加しない。
     XCTAssertNil(
       wc.restoreDormantTab(
         TabState(cwd: repo.root, agent: nil, explicitTitle: nil), intoWorkspaceAt: 0),
       "終了ガード中は restoreDormantTab が nil を返す")
     XCTAssertTrue(wc.workspaces[0].tabs.isEmpty)
 
-    // 3. controlRestoreSessions は -32000 "application is terminating" で拒否しタブ・WS を増やさない。
     let restoreResult = wc.controlRestoreSessions(sessionIds: ["term-guard-1"])
     if case .failure(let error) = restoreResult {
       XCTAssertEqual(error.code, ControlServer.applicationTerminating.code)
@@ -205,8 +188,6 @@ extension HarnessRuntimeAndTerminationTests {
     XCTAssertTrue(wc.workspaces[0].tabs.isEmpty)
   }
 
-  /// Home workspace および最後の通常 workspace の `removalBlocker` 拒否時に、
-  /// 当該 workspace 自身の役割の優先順・ローカル指示が誤回収されないことを検証する。
   func assertRemovalBlockerPreservesWorkspaceConfig(
     in wc: WindowController, assignment: [HarnessFallbackCandidate]
   ) throws {

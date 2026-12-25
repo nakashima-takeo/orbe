@@ -5,13 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスタブの一方向所有・閉鎖時 `deinit` 解放、`HarnessTabBody` の複合変更バッチ通知と
-/// `attachHub` 順序保証、`.fatal` 直前スナップショット確保と解放、確定／進行中キャッシュ分離を守る。
-///
-/// 壊れると何が起きるか。タブ閉鎖後も `WorkspaceTab` や `HarnessStreamModel` が強参照循環でリークし
-/// `tab_closed` 制御イベントが消失する。`attachHub` の初回入力が `.bodyChanged` より先に走って
-/// 履歴反映を取りこぼす。親プロセス予期せぬ終了で直前のログが画面から消える。ストリーミング出力が
-/// 確定 Markdown キャッシュを追い出して毎チャンク全履歴を再パースさせる。
 @MainActor
 final class HarnessStreamLifecycleTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -22,8 +15,6 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
   }
 
-  /// `WindowController.wireHarnessBody` で実ストリーム UI を結線したハーネスタブを閉じると、
-  /// 5 フックが解除され、所有チェーン全体が循環せず `deinit` 解放されて `tab_closed` が届く。
   func testWiredHarnessTabCloseDeinitializesOwnershipChainAndEmitsTabClosed() throws {
     let (wc, window) = try makeWindowControllerWithTerminalTab()
     defer {
@@ -74,8 +65,6 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
     XCTAssertEqual(event["tabId"] as? Int, closedTabId, "deinit 由来の tab_closed イベントが届く")
   }
 
-  /// `HarnessTabBody` は複合遷移を 1 回の `.bodyChanged` へ集約し、`attachHub` では
-  /// `.bodyChanged` 確定後に `pendingFirstInput` を送信して `.hubEvent` が後続する順序を保つ。
   func testTabBodyBatchesCompoundChangesAndEmitsBodyChangedBeforePendingFirstInput() throws {
     let convId = UUID()
     let registry = HarnessHubRegistry()
@@ -95,7 +84,6 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
 
     verifyConnectAndSavedBatching(body: body, convId: convId, recorder: recorder)
 
-    // hub にタイトルを事前確定させ、submitHuman 由来の .titleChanged を分離して attachHub の集約回数を測る。
     hub.updateTitle("既存タイトル")
     body.setPendingFirstInput(.composer("!say ordered-first-input"))
     recorder.events.removeAll()
@@ -123,8 +111,6 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
     XCTAssertTrue(recorder.events.isEmpty, "detachForClose は先頭で onChange を解除するため通知しない")
     XCTAssertNil(body.onChange)
   }
-
-  // MARK: - Helpers
 
   private enum BodyChangeRecord: Equatable {
     case bodyChanged(isLive: Bool, pendingInput: String?)

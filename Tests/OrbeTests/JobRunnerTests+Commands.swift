@@ -5,9 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// コマンドの起動の内容と、終わり方ごとの結果。
 extension JobRunnerTests {
-  /// 1 つのジョブの、互いに独立したステップとして動かし、終わった実行を返す。
   private func runSteps(
     _ steps: [JobFields], _ fields: JobFields = [:], params: [String: JSONValue] = [:]
   ) throws -> JobRun {
@@ -16,9 +14,6 @@ extension JobRunnerTests {
     return try ended(start("job", params))
   }
 
-  // MARK: - 起動の内容
-
-  /// 結果の受け取りと、残ったプロセスの見分けに使う環境変数は、定義の指定では変わらない。ほかは、定義の指定を優先する。
   func testTheCommandRunsWithTheFolderInputAndEnvironmentOfItsDefinition() throws {
     try FileManager.default.createDirectory(atPath: path("sub"), withIntermediateDirectories: true)
     try "#!/bin/sh\necho \"$(basename \"$PWD\") $1\"\n"
@@ -41,13 +36,11 @@ extension JobRunnerTests {
     XCTAssertEqual(run.result("env")?.json, try JSONValue(json: Data(#"{"n":1}"#.utf8)))
   }
 
-  /// root の権限で動くプログラムは、残ったときに自分のものだと証明できないが、動かすのは拒否しない。
   func testASetuidProgramRuns() throws {
     let attributes = try FileManager.default.attributesOfItem(atPath: "/bin/ps")
     let permissions = try XCTUnwrap(attributes[.posixPermissions] as? Int)
     XCTAssertNotEqual(permissions & Int(S_ISUID), 0, "前提: `ps` は setuid のプログラム")
 
-    // 引数が無いと、端末を持つプロセスの無い環境で、終了コード 1 になる。
     let run = try runSteps([
       ["id": "a", "kind": "command", "command": "/bin/ps", "args": ["-p", "1"]]
     ])
@@ -55,7 +48,6 @@ extension JobRunnerTests {
     XCTAssertEqual(run.statuses, ["a": .succeeded])
   }
 
-  /// 定義に `env` を書かなくても、ログインシェルの PATH にあるプログラムと、同梱の `orb` を使える。Orbe の環境変数も渡る。
   func testWithoutItsOwnEnvironmentACommandFindsTheProgramsOfTheLoginShell() throws {
     let login = path("login")
     let bundled = try XCTUnwrap(BundledResources.root).appendingPathComponent("bin").path
@@ -78,7 +70,6 @@ extension JobRunnerTests {
     XCTAssertEqual(run.result("shell")?.output, "login bundled yes")
   }
 
-  /// `shell` は、パイプの途中の失敗も失敗とみなす。`;` で並べたコマンドは、前が失敗しても進む。
   func testAFailureInsideAPipeFailsOnlyShellSteps() throws {
     let run = try runSteps([
       Self.shell("piped", "false | true"),
@@ -92,16 +83,12 @@ extension JobRunnerTests {
       ["piped": .failed, "listed": .succeeded, "allowed": .succeeded, "direct": .succeeded])
   }
 
-  // MARK: - 失敗
-
   private struct Failure {
     let step: JobFields
     let attempts: Int
     var exitCode: Int?
   }
 
-  /// どの失敗にも理由が残る。もう一度試すのは、コマンドが失敗で終わったときだけ。起動できない失敗は、繰り返しても同じ結果になり、
-  /// 終了コード 0 の後の、結果の JSON の誤りでは、コマンドの作業は済んでいる。
   func testOnlyCommandsThatEndedInFailureAreRetried() throws {
     let unset: JobFields = ["dependsOn": ["ok"], "env": ["V": "{{steps.ok.json.n}}"]]
     let failures = [
@@ -133,7 +120,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 後続へ進むのは、最後の試行が終わってから。
   func testARetryThatSucceedsLetsLaterStepsGoOn() throws {
     let once = path("once")
     let run = try runSteps([
@@ -149,7 +135,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try attempts(run.id).map(\.end?.succeeded), [false, true])
   }
 
-  /// `git log | head -5` のような書き方は、出力が多いと失敗する。理由が、許す書き方を示す。
   func testAReaderThatStopsEarlyFailsWithTheWayToAllowIt() throws {
     let run = try runSteps([
       Self.shell("plain", "yes | head -1"),
@@ -161,9 +146,6 @@ extension JobRunnerTests {
     XCTAssertTrue(reason.contains("set +o pipefail;"), reason)
   }
 
-  // MARK: - JSON の結果
-
-  /// 途中から始まる出力は、書いたものと違う値として読めることがあるので、JSON とみなさない。
   func testOnlyWholeReadableJSONBecomesTheResult() throws {
     let run = try runSteps([
       Self.shell("output", #"echo '{"n":1}'"#),
@@ -190,9 +172,6 @@ extension JobRunnerTests {
     XCTAssertEqual(run.result("broken")?.output, "kept")
   }
 
-  // MARK: - 呼べない subjob
-
-  /// 自分を呼ぶジョブは、登録の検査を通っていなくても、入れ子の上限で止まる。
   func testASubjobThatCannotBeCalledFailsItsStep() throws {
     openRunner()
     try register("strict", ["params": ["n": ["type": "number"]]], steps: [Self.shell("a", "true")])

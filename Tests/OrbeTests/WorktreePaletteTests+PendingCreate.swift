@@ -2,16 +2,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 提示時の fetch の着地を待つ作成行の預かり: 預けた ↵ とタップは、着地の後に組み直した一覧の選択ではなく、
-/// 打った名前の意図で決まる。作れない名前は待たず、待つ間はそれを示す。
-///
-/// 壊れると何が起きるか: 新しい名前を打って着地前に ↵ を押すと、着地で届いた名前の一部が一致するだけの
-/// 別のリモートブランチの worktree が作られて起動する。
-/// 作れない名前の ↵ が着地まで預かられ、その間 esc も入力も効かずに固まって見える。待つ間の画面が何も
-/// 言わず、作成行のタップが黙って捨てられる。
 @MainActor
 extension WorktreePaletteTests {
-  /// 着地前の作成行を ↵ で預けた画面（手元のどれとも一致しない名前 `name`）。
   private func pendingCreate(_ name: String) -> (
     WorktreePaletteModel, () -> [WorktreeDestination]
   ) {
@@ -24,7 +16,6 @@ extension WorktreePaletteTests {
     return (p, { executed })
   }
 
-  /// 着地した一覧（見本にリモートブランチ・ローカルブランチを足したもの）を届ける。
   private func land(
     _ p: WorktreePaletteModel, remotes: [String], locals: [String] = []
   ) {
@@ -39,9 +30,6 @@ extension WorktreePaletteTests {
       })
   }
 
-  // MARK: - 預けた意図で決まる
-
-  /// 着地で名前の一部が一致するだけのリモートブランチが届いても、作成行が残っていれば作る。
   func testHeldEnterCreatesWhenTheCreateRowSurvivesAPartialRemoteMatch() {
     let (p, executed) = pendingCreate("topic")
 
@@ -51,7 +39,6 @@ extension WorktreePaletteTests {
     XCTAssertFalse(p.hasPendingActivation)
   }
 
-  /// 作成行が消え、名前の一部が一致するだけのリモートブランチしか無ければ、何も実行しない。
   func testHeldEnterDoesNothingWhenOnlyAPartialRemoteMatchRemains() {
     let (p, executed) = pendingCreate("topic")
 
@@ -61,8 +48,6 @@ extension WorktreePaletteTests {
     XCTAssertFalse(p.hasPendingActivation, "預かりは解く")
   }
 
-  /// 同じ名前のリモートブランチと、それより新しい部分一致のリモートブランチが同時に届いたら、同じ名前の方を
-  /// 開く。
   func testHeldEnterOpensTheSameNamedRemoteOverANewerPartialMatch() {
     let (p, executed) = pendingCreate("topic")
 
@@ -71,7 +56,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(executed(), [.remoteBranch(name: "origin/topic", existingWorktree: nil)])
   }
 
-  /// 矢印で作成行を選んで預けた ↵ も同じ（同じ名前のリモートブランチを開く）。
   func testHeldEnterOnACreateRowChosenWithArrowsOpensTheSameNamedRemote() {
     let p = makeCreatableModel(remoteBranchesLanded: false)
     var executed: [WorktreeDestination] = []
@@ -88,10 +72,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(executed, [.remoteBranch(name: "origin/caret", existingWorktree: nil)])
   }
 
-  // MARK: - 作れない名前は待たない
-
-  /// 作成行が出ない名前（無効・`-` 始まり・ローカルブランチと親子・作成先が既存の worktree）は、着地を待たない
-  /// ——↵ を預からず、esc も効く。
   func testEnterOnANameThatCannotBeCreatedIsNotHeldBeforeTheFetchLands() {
     for (name, valid) in [
       ("bad..name", false), ("-zz", true), ("fix/ime-caret/sub", true), ("pr/214", true),
@@ -109,10 +89,6 @@ extension WorktreePaletteTests {
     }
   }
 
-  // MARK: - 待つ間を示す・タップも預かる
-
-  /// 着地前の作成行は、↵ でもタップでも預かり、その間はリモートのブランチを確かめていると示す。着地すると
-  /// 決着し、示すのをやめる。
   func testHeldCreateShowsItIsCheckingRemoteBranchesUntilTheFetchLands() throws {
     let (entered, _) = pendingCreate("topic")
     XCTAssertTrue(entered.isAwaitingRemoteBranches, "↵")
@@ -133,7 +109,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(executed, [.newBranch(name: "topic", base: .ref("origin/release/0.8"))])
   }
 
-  /// 預かりの理由が有効性の答えだけ（着地済み）なら、リモートのブランチを確かめているとは示さない。
   func testWaitingOnlyForTheNameAnswerIsNotShownAsCheckingRemoteBranches() {
     let p = makeCreatableModel()
     type("topic", into: p, valid: nil)

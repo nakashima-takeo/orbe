@@ -1,11 +1,5 @@
 import Foundation
 
-/// 面ごとに 1 つ持ち、根が変われば作り直すコミット詳細の共有キャッシュ（同じ面内の Changes グラフと PR コミット・
-/// 見出し・一覧の器で共有する）。
-///
-/// `RootFiles` は未解決の `load` が解決を待つ間だけ握り、解決時・`isLive = false`・`invalidate` で即手放す（非表示の面が
-/// 根のサービスを常時保持しない）。`.loaded` は不変キャッシュとして保ち、一括再読込（`reloadIncomplete`）は `.failed` と
-/// 進行中の `.loading` を旧ハンドルをキャンセルしたうえで新世代で再起動する。
 @MainActor @Observable
 final class CommitDetailStore: RootFilesObserver {
   typealias Loader = (
@@ -23,10 +17,8 @@ final class CommitDetailStore: RootFilesObserver {
   private(set) var entries: [String: Entry] = [:]
   private(set) var version = 0
 
-  /// 詳細の読み取りが確定した（`.loaded` または `.failed`）ときに呼ばれる。
   @ObservationIgnored var onEntryDidSettle: ((String, Entry) -> Void)?
 
-  /// 面が見えている間 true。下ろすと解決待ちの `RootFiles` 観測を即手放し、再び立てたときに未解決の `pendingLoad` を再開する。
   @ObservationIgnored var isLive = false {
     didSet {
       guard isLive != oldValue else { return }
@@ -62,7 +54,6 @@ final class CommitDetailStore: RootFilesObserver {
     }
   }
 
-  /// 観測と進行中の実行を解除し、以後の応答を破棄する。
   func invalidate() {
     guard !invalidated else { return }
     invalidated = true
@@ -74,8 +65,6 @@ final class CommitDetailStore: RootFilesObserver {
     stopWaitingForFiles()
   }
 
-  /// コミット `oid` の詳細を読み込む。`force == false` で既に `.loading` または `.loaded` なら何もしない。
-  /// `isLive == false` の間は `RootFiles` を取得・観測せず、`isLive = true` になった時点で開始する。
   func load(_ oid: String, force: Bool = false) {
     guard !invalidated else { return }
     if !force, let existing = entries[oid] {
@@ -92,7 +81,6 @@ final class CommitDetailStore: RootFilesObserver {
     if isLive { drainPendingLoad() }
   }
 
-  /// 対象 OID 群のうち `.failed` または進行中の `.loading` のものを新世代で再起動する（`.loaded` と未登録は対象外）。
   func reloadIncomplete(_ oids: some Sequence<String>) {
     var seen: Set<String> = []
     for oid in oids where seen.insert(oid).inserted {
@@ -118,8 +106,6 @@ final class CommitDetailStore: RootFilesObserver {
     detail(oid: oid).map { !$0.files.isEmpty } ?? false
   }
 
-  // MARK: - RootFilesObserver
-
   func rootFiles(_ files: RootFiles, filesDidChange change: RootFiles.Change) {}
   func rootFilesStatusDidChange(_ files: RootFiles) {}
   func rootFiles(_ files: RootFiles, versionDidChange version: RootFiles.Version) {}
@@ -129,8 +115,6 @@ final class CommitDetailStore: RootFilesObserver {
     guard isLive, !invalidated, !pendingLoad.isEmpty else { return }
     resolvePendingLoad(using: files)
   }
-
-  // MARK: - 内部
 
   private func currentFiles() -> RootFiles {
     injectedFiles ?? waitingFiles ?? RootFiles.shared(for: root)

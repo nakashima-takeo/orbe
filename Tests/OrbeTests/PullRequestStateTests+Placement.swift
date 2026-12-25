@@ -3,19 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// スレッドの置き方から導いた値（`PullRequestState.Placements`）——diff の両端の様子ごとの、未送信のコメントの置けるか・今の
-/// diff に置けない未解決のスレッドの数・ファイルごとのコメント数。
-///
-/// 壊れると何が起きるか: diff を表示できない PR で、未送信のコメントの行を押すと diff の無い場所へ移ろうとする・ファイルの行に
-/// 置けないスレッドのコメント数が出る・置けない未解決のスレッドに気づけない。両端を求めている最中に、古い側の行のスレッドは
-/// 置けるか分からないのに置けないと数えてしまい、置けない数とコメント数が揺れる。揃える読みをやめた間、未送信のコメントの行が
-/// 押せる姿のまま、押しても何も起きない。
 extension PullRequestStateTests {
-  /// 新しい側の行（N）・古い側の行（O）・行を持たない（F）の、未送信のコメントを持つ未解決のスレッドを、両端の様子ごとに導く。
-  /// F はいつも置けない。求め終えた両端では O も置け、求めている最中と、diff が前の両端を見せている間は O の置けるかが分からず
-  /// （一覧では置けるとみなし、数には入れない）、diff を表示できないときはどれも置けない。スレッドを読んだ版が違う間は N と O の
-  /// 置けるかが分からず（一覧では置けるとみなし、数には入れない。前に決まった答えも無い）、揃える読みをやめていればどれも
-  /// 置けない（置けない数に 3 つとも入る）。
   func testPlacementsFollowTheStateOfTheDiffEnds() {
     let threads = [
       thread("N", side: .new, line: 5, comments: 2),
@@ -61,8 +49,6 @@ extension PullRequestStateTests {
     }
   }
 
-  /// ファイルごとの未解決スレッド数は、今の diff に置ける未解決スレッドだけをパス別に数え、置けないスレッド・解決済み・
-  /// 置ける未解決が 0 件のファイルは含めない。置けない数も未解決だけを数える。
   func testUnresolvedCountsCountOnlyPlaceableUnresolvedThreadsPerFile() {
     let make = { (id: String, path: String, line: Int?, resolved: Bool) in
       GitHubPullRequestReview.Thread(
@@ -100,8 +86,6 @@ extension PullRequestStateTests {
       placements.outdatedThreadCount, 3, "行なし 2 件と変更ファイル外 1 件（解決済みの行なし 1 件は数えない）")
   }
 
-  /// 版が揃っているのに変更ファイルに含まれないパスのスレッドは置けない扱いになり、版を揃える読みの途中は未確定のまま
-  /// 置けるとみなす。
   func testThreadsOutsideChangedFilesAreUnplaceableWhenHeadsMatch() {
     let outside = GitHubPullRequestReview.Thread(
       id: "T_out", path: "outside.swift", lines: .at(.new, 4), isResolved: false, canReply: true,
@@ -139,8 +123,6 @@ extension PullRequestStateTests {
     XCTAssertTrue(aligning.unresolvedCounts.isEmpty, "版を揃える読みの途中はファイルごとの未解決数に数えない")
   }
 
-  /// 旧版 diff 表示中に新版 `content` の `changedFiles` からパスが消えた過渡期（push で `readContent` 先行時やベース付け替え時）でも、
-  /// 表示中の両端と `changedFiles` の版が一致しない間は新しい側の行のスレッドが `.placeable` のまま維持され、版が揃うと `.unplaceable` になる。
   func testShownPlacementKeepsNewSideThreadsWhileContentIsAheadOrRebased() throws {
     let repo = try TempGitRepo()
     let base1 = repo.head()
@@ -174,7 +156,6 @@ extension PullRequestStateTests {
     let ends1 = try XCTUnwrap(state.diffEnds)
     XCTAssertEqual(state.placement(of: threadOnA, shown: ends1), .placeable)
 
-    // push 後の読み直しで content（H2。a.txt が変更ファイルから消えた）だけが先に返り、review はまだ H1 の過渡期。
     gitHub.answersAtOnce = false
     gitHub.answersReviewAtOnce = false
     gitHub.content = .success(content(base: base1, head: head2, files: ["other.txt"]))
@@ -186,7 +167,6 @@ extension PullRequestStateTests {
       state.placement(of: threadOnA, shown: ends1), .placeable,
       "旧版 diff 表示中は新版 changedFiles からパスが消えても表示中スレッドを .placeable のまま維持する")
 
-    // ベース付け替えで head は同じ head1 だが mergeBase が base1 → base2 へ変わり diffEnds != ends1 になった過渡期。
     gitHub.answersAtOnce = true
     gitHub.answersReviewAtOnce = true
     gitHub.content = .success(content(base: base2, head: head1, files: ["other.txt"]))
@@ -207,7 +187,6 @@ extension PullRequestStateTests {
       "表示中の両端と changedFiles の版が一致した時点で変更ファイル外パスは .unplaceable になる")
   }
 
-  /// 両端の様子 1 つと、そのときに導く値。
   private struct Case {
     let name: String
     let ends: PullRequestState.PlacementEnds
@@ -234,7 +213,6 @@ extension PullRequestStateTests {
     }
   }
 
-  /// パス a の側 `side` の行 `line` の、`comments` 件のコメント（最後の 1 件が未送信）を持つ未解決のスレッド。
   private func thread(_ id: String, side: GitHubDiffSide, line: Int?, comments: Int)
     -> GitHubPullRequestReview.Thread
   {

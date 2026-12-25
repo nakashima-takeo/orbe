@@ -1,6 +1,5 @@
 import Foundation
 
-/// カレンダーの定義。検査を通った JSON からしか作れない。
 public struct JobCalendarDefinition: Equatable, Sendable {
   public let id: String
   public let name: String?
@@ -15,7 +14,6 @@ extension JobCalendarDefinition {
     self = try readDocument(document, Self.read)
   }
 
-  /// 受け取った JSON を 1 行にしたもの。
   public var json: Data { Data(document.compactText.utf8) }
 
   private static func read(_ fields: FieldReader, document: JSONValue) -> JobCalendarDefinition? {
@@ -46,8 +44,6 @@ extension JobCalendarDefinition {
 }
 
 extension JSONCursor {
-  /// `Asia/Tokyo` の形と、`UTC`・`GMT`。`JST` のような略称は、国によって指すものが違うので受け付けない。`TimeZone` の名前の一覧は、
-  /// `Asia/Kolkata` や `Etc/UTC` を含まないので、照合には使わない。
   fileprivate func timeZone() -> TimeZone? {
     guard let text = string() else { return nil }
     guard text.contains("/") || ["UTC", "GMT"].contains(text), let zone = TimeZone(identifier: text)

@@ -1,10 +1,5 @@
 import AppKit
 
-/// 検索結果の列の源——`ProjectSearch` の平らな行を行の列（`RowList`）へ渡し、列の操作を model の操作へ届ける。
-///
-/// キー: ↑↓ は選択を動かして一致なら仮の文書として開き（押している間は開かず、離したら開く。→ `ProjectSearch+Open`）、← → は折りたたみと
-/// 親子の移動、Enter は普通の文書として開いてテキスト面へ、Esc は見出しのボタンと同じ（→ `ProjectSearch.dismiss`）。一致のシングルクリックは選んで仮の文書として
-/// 開き（焦点は列に残る）、ダブルクリックは普通の文書として開いてテキスト面へ。
 final class SearchResultsSource: RowListSource {
   let search: ProjectSearch
 
@@ -12,7 +7,6 @@ final class SearchResultsSource: RowListSource {
     self.search = search
   }
 
-  /// 組は model そのもの（行をその場で畳み替える。列は読み直すまでも今の行の数を上限に問う）。
   var rows: ProjectSearch { search }
 
   func rowCount(in search: ProjectSearch) -> Int { search.rowCount }

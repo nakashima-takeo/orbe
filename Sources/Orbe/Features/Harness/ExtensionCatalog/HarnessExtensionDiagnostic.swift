@@ -67,7 +67,6 @@ enum HarnessExtensionDiagnosticCode: Equatable, Sendable {
 }
 
 extension HarnessExtensionDiagnosticCode {
-  /// 制御 API へ出す安定した識別子（付随値は含めない）。
   var wireCode: String {
     switch self {
     case .notFound: "notFound"
@@ -132,8 +131,6 @@ extension HarnessExtensionDiagnosticCode {
   }
 }
 
-/// 拡張カタログ（プラグイン・単発のスキル・役割・MCP サーバー・フック）とチーム共有ファイル（`CLAUDE.md`／`AGENTS.md`）の定義診断。
-/// 解析処理ではそのまま投げて中断に使う。
 struct HarnessExtensionDiagnostic: Error, Equatable, Sendable {
   let severity: HarnessDiagnosticSeverity
   let code: HarnessExtensionDiagnosticCode
@@ -152,7 +149,6 @@ struct HarnessExtensionDiagnostic: Error, Equatable, Sendable {
     Self(severity: .warning, code: code, message: message, line: line)
   }
 
-  /// 上限（64 件）まで追加する。超過時は末尾を `.diagnosticLimitExceeded` へ差し替えて `false` を返す。
   @discardableResult
   static func appendBounded(_ diagnostic: Self, into list: inout [Self]) -> Bool {
     let limit = HarnessFileConfinement.Limits.maxEntryDiagnostics
@@ -210,7 +206,6 @@ struct HarnessExtensionDiagnostic: Error, Equatable, Sendable {
   }
 }
 
-/// 診断の発生箇所。`root` は層のルート、`plugins` はプラグイン一覧、`skills`・`roles`・`mcp`・`hooks` は各パッケージのセクション。
 enum HarnessExtensionSection: String, Equatable, Sendable {
   case root
   case plugins
@@ -220,7 +215,6 @@ enum HarnessExtensionSection: String, Equatable, Sendable {
   case hooks
 }
 
-/// 個々の定義に属さない層・セクション単位の診断。`plugin` が `nil` のときは単発パッケージまたは層全体。
 struct HarnessExtensionLayerDiagnostic: Equatable, Sendable {
   let source: HarnessRoleSource
   let plugin: String?

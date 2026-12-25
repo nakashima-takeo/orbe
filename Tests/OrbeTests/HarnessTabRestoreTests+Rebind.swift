@@ -4,14 +4,11 @@ import XCTest
 
 @testable import Orbe
 
-/// 休眠ハーネスタブの選択時 DB 再結合（正本 `cwd` 収束・異 `workspace_id` 許容・異常分類・
-/// `harnessResumeConnector` の成功/失敗/遅着回収）を守る。
 extension HarnessTabRestoreTests {
   private struct DummyResumeError: LocalizedError {
     var errorDescription: String? { "resume boom" }
   }
 
-  /// 選択時に 1 回だけ DB 再結合し、別 `workspace_id` を書き換えず許容・タイトル通知・正本 `cwd` へ連と保存を収束させる。
   func testSelectingDormantHarnessRebindsSyncsCwdGroupAndAllowsForeignWorkspaceId() throws {
     let cachedDir = try makeDir("cached-wt")
     let canonicalDir = try makeDir("canonical-wt")
@@ -78,7 +75,6 @@ extension HarnessTabRestoreTests {
     let persisted = try wc.harnessConversationStore.loadConversation(id: convId.uuidString)
     XCTAssertEqual(persisted.workspaceId, foreignWsId, "DB 上の workspace_id も不変")
 
-    // 再結合は 1 回限り（rebind 消費済みで再選択しても上書きされない）。
     harnessTab.harnessBody?.syncConversationTitle("更新後")
     wc.select(0)
     wc.select(.tab(harnessTab))
@@ -92,7 +88,6 @@ extension HarnessTabRestoreTests {
         workspaces: [WorkspaceState(name: "main", rootPath: dir, activeTab: 0, tabs: tabs)]))
   }
 
-  /// 選択時 DB 再結合で未発見 → `.fresh`、個別破損 → `.corruptConversation`、DB ロック不可 → `.databaseUnavailable` へ写像する。
   func testSelectingDormantHarnessMapsMissingCorruptAndDatabaseUnavailable() throws {
     let dir = try makeDir("errors")
     let (missingId, corruptId, lockedId) = (UUID(), UUID(), UUID())
@@ -137,7 +132,6 @@ extension HarnessTabRestoreTests {
         ".unavailable でも保存時に TabState を失わない")
     }
 
-    // 先行ストアが排他ロックを握っている状態では .databaseUnavailable になる。
     let blocker = HarnessConversationStore.open(pruneOnOpen: false)
     defer { blocker.close() }
     try writeSingleWorkspace(dir: dir, tabs: [.harness(cwd: dir, conversationId: lockedId)])
@@ -148,7 +142,6 @@ extension HarnessTabRestoreTests {
     }
   }
 
-  /// `harnessResumeConnector` の失敗時は `.saved(..., failure:)` と DB 閉鎖マークを保ち、成功時は `.live(hub)` へ移る。
   func testResumeConnectorFailurePreservesSavedAndClosureWhileSuccessAttachesHub() throws {
     let dir = try makeDir("resume-ok-fail")
     let failId = UUID()
@@ -205,7 +198,6 @@ extension HarnessTabRestoreTests {
       "接続成功後の .live 遷移")
   }
 
-  /// 接続完了前にタブ閉鎖または終了確定が走った場合、遅着 `hub` はアタッチされず即停止回収される。
   func testLateResumeHubAfterTabCloseOrTerminationIsShutDownImmediately() throws {
     let dir = try makeDir("resume-late")
     let closedId = UUID()

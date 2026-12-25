@@ -1,7 +1,6 @@
 import AppKit
 import OrbeEditorCore
 
-/// 試しのスレッドの見え方——dark / light の配色値と、字の測り。
 extension SampleThreadZone {
   static let resolve: AnyHashable = "resolve"
   static let collapse: AnyHashable = "collapse"
@@ -76,7 +75,6 @@ extension SampleThreadZone {
     rgba(dark: 0xffffff, darkA: a, light: 0x3a3151, lightA: a * 0.6)
   }
 
-  /// OrbeGlyph（外円から右半分の内半円を抜いた ◐。accent）。
   static let orbeGlyph = NSImage(size: NSSize(width: 12, height: 12), flipped: true) { rect in
     let k = rect.width / 32
     let path = NSBezierPath(ovalIn: NSRect(x: k, y: k, width: 30 * k, height: 30 * k))
@@ -91,7 +89,6 @@ extension SampleThreadZone {
     return true
   }
 
-  /// 高さ `height` の行の箱の中で、字を縦の中央に置く基線（CSS の行の半分の余白と同じ）。
   static func baseline(top: CGFloat, height: CGFloat, font: NSFont) -> CGFloat {
     top + (height - (font.ascender - font.descender)) / 2 + font.ascender
   }

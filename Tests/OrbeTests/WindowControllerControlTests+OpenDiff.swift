@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `open_diff` の実体——Files の画面からでも Changes にして diff を本体に出し、左の列でその行を選び、そのタブのエディターが
-/// 開き、焦点になる。パスは `open_file` と同じ解き方で根と相対パスになり、git 管理外とタブの worktree の外は -32000、未知の
-/// タブは -32004。
-///
-/// 重要: 実 NSWindow に接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 extension WindowControllerControlTests {
   func testOpenDiffShowsTheDiffAndFocusesIt() throws {
     let repo = try TempGitRepo()
@@ -43,8 +38,6 @@ extension WindowControllerControlTests {
     )
   }
 
-  /// Changes の画面で左の列を開き、変更の列の行が出るのを待って焦点を預かっている間に `open_diff` が来ると、焦点は、
-  /// 後から行が出た変更の列ではなく、開いた diff の本文に着く（壊れると、人の ↑↓ が変更の列の中で行を移り、別の diff を開く）。
   func testOpenDiffWhileTheChangesListHoldsTheFocusPutsTheFocusOnTheDiff() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "changed\n")
@@ -55,7 +48,6 @@ extension WindowControllerControlTests {
     let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
     let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
     let pane = tab.group.view.editor
-    // 窓を作った直後の 1 周で、SwiftUI が窓の根へ焦点を置く。製品の制御 API はその後に届くので、先にその周を回す。
     nextTurn()
     MainActor.assumeIsolated { tab.group.editor.selectScreen(.files) }
     wc.handleWindowCommand(.toggleEditorFace)
@@ -74,7 +66,6 @@ extension WindowControllerControlTests {
     XCTAssertTrue(wc.window.firstResponder === pane.focusTarget, "焦点は diff の本文に着く")
   }
 
-  /// 根の下の階層にあるファイルは、親ごと消えていても、`/private` を含む綴りでも、根と根からの相対パスの diff になる。
   func testOpenDiffTakesAFileGoneWithItsParentDirectory() throws {
     let repo = try TempGitRepo()
     XCTAssertTrue(repo.root.hasPrefix("/var/"), "前提: 根は /private を畳んだ綴り")
@@ -115,8 +106,6 @@ extension WindowControllerControlTests {
     }
   }
 
-  /// タブの worktree と別の worktree のパスは断り、画面も diff も変えない（通すと、本体は別の worktree の diff なのに、左の列の
-  /// 選択と見出しはタブの worktree の同じパスの行から出る）。
   func testOpenDiffRefusesAPathInAnotherWorktree() throws {
     let repo = try TempGitRepo()
     let other = try TempGitRepo()

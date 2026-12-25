@@ -6,10 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 一覧の差分の並びの flow（fixture は `EditorDiffFixtures` のリポジトリと、先頭に試しの絵の区画を置いた一覧）。開いた直後
-/// （先頭の絵の区画と、隙間を挟まず見出しで区切られて続くファイルの区画）、スクロールして見出しが上端に留まって次の見出しに
-/// 押し出される途中の所、2 番目のファイルを畳んだ所と開き直した所、畳んだファイルの行を外から見せた所（開いて、その行が見えて
-/// いる）、並列の幅で全部のファイルが並列になった所と、境を動かした所を撮る。
 extension DesignFlowSnapshotTests {
   func testEditorDiffList() throws {
     let stage = try ListStage(
@@ -58,7 +54,6 @@ extension DesignFlowSnapshotTests {
   }
 }
 
-/// 一覧の flow の窓と手順。
 @MainActor
 private final class ListStage {
   let scene: EditorDiffFixtures.Scene
@@ -98,15 +93,12 @@ private final class ListStage {
     try settle()
   }
 
-  /// 区画 `key` の見出しが、上端から `offset` の所に来る位置までスクロールする（前の区画の見出しが、上端に留まったまま
-  /// 押し出される途中）。
   func pushHeader(of key: EditorDiff.Key, by offset: Double) throws {
     let stack = try stack()
     guard let index = stack.index(of: AnyHashable(key)) else { return XCTFail("区画が無い") }
     try scroll(toTop: stack.geometry.top(index) - offset)
   }
 
-  /// 並びの位置を `y` にする。
   func scroll(toTop y: Double) throws {
     let stack = try stack()
     stack.place.scroll.commit(
@@ -115,7 +107,6 @@ private final class ListStage {
     try settle()
   }
 
-  /// 窓の幅を、本体がちょうど並列の境の値になる幅にし、用意している全部の区画が並列になるまで待つ。
   func selectSide() throws {
     let width =
       Theme.Layout.editorDiffSideWidth + Theme.Layout.editorSidebar + Theme.Stroke.hairline
@@ -129,7 +120,6 @@ private final class ListStage {
     try settle()
   }
 
-  /// 見えている区画の差分の中身・並び・色が揃い、遅れて用意する区画を用意し終えるまで待つ。
   func settle() throws {
     let list = try list()
     let visible = {
@@ -149,7 +139,6 @@ private final class ListStage {
     RunLoop.main.run(until: Date().addingTimeInterval(0.3))
   }
 
-  /// 手順ごとに窓の中身を撮る（名前と保存先は他の flow と同じ）。
   func shoot(
     _ name: String, to directory: URL, steps: [(label: String, action: () throws -> Void)]
   ) throws {

@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定パレット「ハーネスのフォールバック」の優先順の編集で、書き込みに失敗したとき・編集中に設定 DB が壊れたときの
-/// 表示と選択、候補の置換とピッカーの `Esc` の戻り先を守る。
 extension SettingsPaletteHarnessFallbackTests {
   private struct CorruptibleStore {
     let store: HarnessConfigStore
@@ -17,8 +15,6 @@ extension SettingsPaletteHarnessFallbackTests {
     L10n.string(.settingsHarnessFallbackPickerPlaceholder, .ja)
   }
 
-  /// 書き込みが失敗しても優先順と選択を保って失敗理由を示し、ピッカーでは入力内容を保ち、入力を変更すると理由を消す。
-  /// 失敗が解消すれば同じ操作で保存できる。
   func testWriteFailureShowsReasonWhileKeepingSelectionAndPickerInput() throws {
     let fx = try openCorruptibleStore("fallback-write-failure")
     defer { fx.store.close() }
@@ -57,7 +53,6 @@ extension SettingsPaletteHarnessFallbackTests {
     XCTAssertFalse(palette.render.rows.contains { $0.failure })
   }
 
-  /// 編集中に設定 DB が壊れたら、ピッカーを閉じて優先順の節を失敗理由の行に置き換え、編集できなくする。
   func testDatabaseCorruptionWhileEditingClosesPickerAndPrioritySection() throws {
     let fx = try openCorruptibleStore("fallback-corruption")
     defer { fx.store.close() }
@@ -79,7 +74,6 @@ extension SettingsPaletteHarnessFallbackTests {
     XCTAssertFalse(hasRow("claude-opus-4-6 (claude)", in: palette))
   }
 
-  /// 候補行の `Enter` は置換のピッカーを開き、`Esc` と確定はどちらも同じ位置の行へ戻る。
   func testReplacePickerReturnsToSameCandidateRowOnEscAndCommit() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }

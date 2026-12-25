@@ -4,9 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 会話を動かすフォルダが無いときの、会話の開始と CLI の切替。
-///
-/// 壊れると何が起きるか: フォルダが無くて動かせない会話なのに、アダプタの導入が終わるまで待たせる。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 

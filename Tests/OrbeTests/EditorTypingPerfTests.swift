@@ -6,10 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// エディターの打鍵の main の仕事の計測。`ORBE_EDITOR_PERF=1` のときだけ走る——時間はマシンと環境で変わるので通常の
-/// テストでは見ない。release で `scripts/perf-editor.sh` が回し、各テストの説明にある目標と並べる。結果は `PERF` で
-/// 始まる行に出す。main の仕事は main のスレッドの CPU 時間で数える（壁時計の時間は機械の混み具合で膨らむので参考に
-/// 出すだけ）。
 @MainActor
 final class EditorTypingPerfTests: OrbeTestCase {
   override func setUpWithError() throws {
@@ -18,9 +14,6 @@ final class EditorTypingPerfTests: OrbeTestCase {
       ProcessInfo.processInfo.environment["ORBE_EDITOR_PERF"] == "1", "ORBE_EDITOR_PERF=1 で走る")
   }
 
-  /// 打鍵 1 回で文書と Orbe 側が main でする仕事——編集の通知を受けてから、文書と配り先（検索・出現・プロジェクト検索）の
-  /// 処理が戻るまで——を、大きさを変えた文書（64KB / 1MB / 8MB）で並べる。git 管理下（baseline あり）の回も測る。面の
-  /// 編集係の仕事は含まない（それは `keystroke-main`）。中央値が文書の大きさに比例して増えないこと。
   func testTypingMainTimeAcrossSizes() throws {
     for (label, bytes) in [("64KB", 64_000), ("1MB", 1_000_000), ("8MB", 8_000_000)] {
       let text = Self.swiftSource(bytes: bytes)
@@ -41,15 +34,6 @@ final class EditorTypingPerfTests: OrbeTestCase {
     }
   }
 
-  /// 打鍵 1 回の main の仕事——キーの出来事を受けてから、面の編集係・文書・Orbe の配り先（検索・出現・プロジェクト検索）が
-  /// 戻るまでの main のスレッドの CPU 時間。p99 1ms 以下（200KB・1MB、git 管理下、1 万字近い長い行の行末）。壁時計の
-  /// 時間は参考に出すだけにする（利用者が感じる遅れは打鍵→present の関門が見る）。描くのは描画スレッド。ライブ変換は、
-  /// IME の呼び出し 1 回と、IME がその直後に読み返す未確定の範囲・未確定と選択の矩形・未確定の上の点の下の字を合わせて
-  /// 1 回と数え、同じく main のスレッドの CPU 時間で見る。変換の続き（2 回目以降と確定）と変換の始まり（最初の呼び出し。
-  /// 未確定の先頭の x を出すために、未確定の先頭を含む段の頭から先頭までを組む——折り返す面では長い行でも段の長さまで）は、
-  /// どれも p99 1ms 以下。プロセスで最初の 1 打鍵と最初の変換（入力の仕組みの初期化を含む）は数えないので、測る文書を
-  /// 開く前に別の文書で打つ。製品では、文書を開いた後と打鍵の後に、描画スレッドが見えている行を組んで描くので、打鍵の
-  /// 前と変換の前に、同じ描画スレッドの経路で見えている行を描かせる（窓は画面に出さず、画面外に描く）。
   func testKeystrokeMainTime() throws {
     let warm = try openEditor("warm\n")
     warm.document.surface.placeView.keyDown(with: .key("/", []))
@@ -67,9 +51,6 @@ final class EditorTypingPerfTests: OrbeTestCase {
     }
   }
 
-  /// 日本語の Markdown（このリポジトリの spec）の打鍵 1 回の main の仕事——和文の行の途中と、和文の後ろに本体の字体に無い
-  /// 記号（`◌` と `▪`）がある行と、1 行が数千字の段落（折り返す）の途中で打つ。関門と数え方は `testKeystrokeMainTime` と
-  /// 同じ（打鍵のたびに、打った行の折り返しを計算し直す仕事を含む）。
   func testKeystrokeMainTimeInJapanese() throws {
     let warm = try openEditor("warm\n")
     warm.document.surface.placeView.keyDown(with: .key("/", []))
@@ -93,9 +74,6 @@ final class EditorTypingPerfTests: OrbeTestCase {
     }
   }
 
-  /// 文書 `opened` を git 管理下（baseline は `baseline`）にし、位置 `caret` で打鍵とライブ変換を流して、打鍵 1 回と変換の
-  /// 始まりと続きの呼び出し 1 回の main のスレッドの CPU 時間の p99 を関門（1ms 以下）にかける。打鍵の前と変換の前に、
-  /// 見えている行を描画スレッドに描かせる。
   private func gateKeystrokes(
     _ opened: OpenedEditor, baseline: String, label: String, caret: Int
   ) throws {
@@ -139,11 +117,6 @@ final class EditorTypingPerfTests: OrbeTestCase {
     opened.window.orderOut(nil)
   }
 
-  /// 複数カーソルの打鍵 1 回の main の仕事——1MB で ⌘F の一致（`offset`、約 1.2 万件）を出したまま、⌘⇧L で作った
-  /// カーソル 1,000 本（`marker` の出現）と 1 万本（`offset` の出現。上限で切れる）で打ったとき、キーの出来事を受けてから
-  /// 面の編集係・文書・Orbe の配り先が戻るまでの main のスレッドの CPU 時間。1,000 本で p95 16ms（1 コマ）以下、1 万本で
-  /// p95 160ms 以下（手間がカーソルの数に比例するだけ）。git 管理下（baseline あり）の Enter——行の数を変え、カーソルごとに
-  /// ハンクをずらす——も同じ予算。
   func testMultiCursorKeystrokeMainTime() throws {
     let warm = try openEditor("warm\n")
     warm.document.surface.placeView.keyDown(with: .key("/", []))
@@ -197,10 +170,6 @@ final class EditorTypingPerfTests: OrbeTestCase {
     }
   }
 
-  /// 折り返した行にカーソルを置いた複数カーソルの打鍵 1 回の main の仕事——1 行が約 400 字の段落（どれも折り返す）に
-  /// `marker` を 1 行に 1 つ（1,000 本）と 10 個（1 万本）置き、⌘⇧L で作ったカーソルで打つ。打鍵のたびに、カーソルのある
-  /// 行の折り返しを全部計算し直す。関門は `testMultiCursorKeystrokeMainTime` と同じ（1,000 本で p95 16ms、1 万本で p95
-  /// 160ms 以下）。
   func testMultiCursorKeystrokeMainTimeOnWrappedLines() throws {
     let warm = try openEditor("warm\n")
     warm.document.surface.placeView.keyDown(with: .key("/", []))
@@ -236,7 +205,6 @@ final class EditorTypingPerfTests: OrbeTestCase {
     }
   }
 
-  /// `swiftSource` と同じ形で、`markers` 個の宣言（等間隔）の注釈を `marker` にした本文。
   static func markedSource(bytes: Int, markers: Int) -> String {
     let lines = swiftSource(bytes: bytes).components(separatedBy: "\n")
     let comments = lines.indices.filter { lines[$0].hasSuffix("// counter") }
@@ -249,14 +217,11 @@ final class EditorTypingPerfTests: OrbeTestCase {
     return marked.joined(separator: "\n")
   }
 
-  /// main の仕事の時間（ms）——main のスレッドの CPU 時間（関門が見る）と壁時計の時間（参考）。
   private struct MainTimes {
     var cpu: [Double] = []
     var wall: [Double] = []
   }
 
-  /// ライブ変換を再生し、IME の呼び出しとその直後の読み返し 1 回ごとの main の仕事を、変換の始まりと続きに分けて返す——
-  /// 未確定が 1 打鍵ごとに 1 字伸びて全体が置き換わり（文節を 1 つ選んでいる）、20 字目で確定する、を `count` 打鍵ぶん。
   @discardableResult
   private func compose(into opened: OpenedEditor, count: Int = 60) throws -> (
     starting: MainTimes, continuing: MainTimes
@@ -301,7 +266,6 @@ final class EditorTypingPerfTests: OrbeTestCase {
     return sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.99))]
   }
 
-  /// 1/3 の位置の行に 30 字打つ。
   private func type(into opened: OpenedEditor) {
     let document = opened.document
     let caret = document.text.lineStart(document.text.lineCount / 3 + 5) + 4
@@ -314,7 +278,6 @@ final class EditorTypingPerfTests: OrbeTestCase {
     }
   }
 
-  /// `bytes` を超えるまで同じ形の宣言を連ねた Swift の本文（1MB で 43,261 行）。
   static func swiftSource(bytes: Int) -> String {
     let unit = """
       struct Item {
@@ -336,7 +299,6 @@ final class EditorTypingPerfTests: OrbeTestCase {
   }
 }
 
-/// 編集の通知を文書へ流し、その呼び出しが戻るまでの main のスレッドの CPU 時間（ms）を記録する delegate。
 @MainActor
 final class EditTimer: TextSurfaceDelegate {
   let inner: EditorDocument

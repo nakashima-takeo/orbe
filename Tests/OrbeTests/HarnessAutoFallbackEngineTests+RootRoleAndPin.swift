@@ -4,16 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 親に付けた役割と自動引き継ぎの抑止が、子と同じく働き、会話を開き直しても保たれることを守る。
-///
-/// 壊れると何が起きるか: CLI・モデルを固定したジョブの会話が、利用枠の尽きた CLI で同じ入力の開始を繰り返して
-/// 応答しなくなる、または利用者に知らせずに別の CLI へ移る。役割を付けた会話が、CLI の切替や再起動の後に、
-/// 役割の指示なしや、別の所属層の指示で動く。
 extension HarnessAutoFallbackEngineTests {
   private static let worker = HarnessRoleIdentity(name: "worker", source: .repository)
 
-  /// 自動引き継ぎを抑止した親は、固定した CLI・モデルの枠が尽きていれば、入力ごとに 1 回だけ理由を残して止まり、
-  /// 入力を返す。別の候補が使えても移らず、回復も待たない。枠が戻った後の入力で、同じ CLI のまま続ける。
   func testPinnedRootStopsOncePerInputUntilItsQuotaRecovers() throws {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(
@@ -66,7 +59,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(world.timers.isEmpty, "回復を待たないので再確認を予約しない")
   }
 
-  /// 自動引き継ぎを抑止した親は、ターンの途中で枠が尽きても別の候補へ移らず、そのターンを失敗で終える。
   func testPinnedRootFailsTurnInsteadOfHandingOffMidTurn() throws {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(
@@ -86,8 +78,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertFalse(Probe.isWaitingRecovery(hub))
   }
 
-  /// 役割を持つ親は、枠が尽きると全体の優先順ではなく役割の優先順で次の CLI へ移る。役割の指示は、最初の接続・
-  /// 移った先・開き直した後のどの CLI にも届く。
   func testRootWithRoleFollowsRolePriorityAndKeepsItsInstructions() throws {
     let claudeDump = TestScratch.caseDir.appendingPathComponent("claude-session.json").path
     let codexDump = TestScratch.caseDir.appendingPathComponent("codex-session.json").path
@@ -129,8 +119,6 @@ extension HarnessAutoFallbackEngineTests {
     try assertSystemPrompt(atPath: codexDump, contains: "役割の指示", method: "session/resume")
   }
 
-  /// CLI だけを指定したジョブの会話は、直近に選んだモデルが無くなっていても既定のモデルで始まり、開き直した後も、
-  /// ジョブの会話のまま同じ役割と自動引き継ぎの抑止で動く。
   func testJobRootKeepsOriginRoleAndPinAfterReopen() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -167,7 +155,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(reopened.rootSession.kind, .claude, "開き直した後も、別の候補へ移らない")
   }
 
-  /// 親の役割が使えなくなった会話は、同じ名前の役割が別の所属層にあっても、開き直しを拒否される。
   func testReopeningRejectsRootWhoseRoleIsUnavailable() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }

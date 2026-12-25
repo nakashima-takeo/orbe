@@ -6,14 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// スレッド・行ジャンプ時の主と `keySurface` の復帰、画面外見出しの遅延維持、`EditorDiffLead` の伝播と再描画結線。
-///
-/// 壊れると何が起きるか。概要の題を選択した状態からスレッドへ飛ぶと矢印キーが効かず ⌘C が画面外の概要をコピーする。
-/// 先頭以外のファイルへ飛んでも `keySurface` が先頭ファイルに残り `c` で別ファイルにコメント欄が開く。別ファイルの返信欄へ
-/// 入力中から飛ぶと打鍵が元の返信欄へ誤入力される。画面外の確認済み切替で未導出見出しが全件導出される。
 extension EditorDiffListPullRequestTests {
-  /// 概要の題を選択して `.stackText` が主になっている状態からスレッドへ飛ぶと、主がジャンプ先面の本文へ戻り、矢印キーが本体で
-  /// 効き、⌘C で画面外の概要テキストをコピーしない。
   func testRevealFromOverviewTextSelectionRestoresBodyPrimaryAndDoesNotCopyOverview() throws {
     let readme = try key("README.md")
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
@@ -52,7 +45,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertNotEqual(readmeSurface.selectedRange, before, "矢印キーがジャンプ先の本文で効く")
   }
 
-  /// 別ファイルの返信欄に入力中の状態から他ファイルのスレッドへ飛ぶと、元の返信欄の主が直ちに外れ、打鍵が元の返信欄へ入らない。
   func testRevealWhileTypingInAnotherFileReplyFieldDropsFieldFocus() throws {
     let hooks = try key("src/agent/StateHooks.swift")
     let readme = try key("README.md")
@@ -81,7 +73,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertTrue(soraZone.composer.field.string.isEmpty, "打鍵が元の別ファイルの返信欄へ入らない")
   }
 
-  /// `.line` の reveal および `revealDidFail` フォールバックでも、`keySurface` と主が本文側へ正しく揃う。
   func testLineRevealAndRevealDidFailRestoreBodyPrimaryAndKeySurface() throws {
     let hooks = try key("src/agent/StateHooks.swift")
     let readme = try key("README.md")
@@ -99,7 +90,6 @@ extension EditorDiffListPullRequestTests {
       }, ".line reveal でジャンプ先面がキー行き先になる")
     XCTAssertTrue(stack.isBodyPrimary)
 
-    // 用意済み .ready 区画での置けないスレッド（revealDidFail フォールバック）でも対象区画の面がキー行き先になる。
     let hooksSurface = try XCTUnwrap(list.diff(of: hooks)?.newSurface)
     stack.keySurface = hooksSurface
     selectOverviewTitle(overview, in: stack)
@@ -114,7 +104,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertTrue(stack.isBodyPrimary)
   }
 
-  /// `followMarks` は画面外の未導出区画の見出しを導出せず、`derivedHeaders` を肥大させない。
   func testFollowMarksDoesNotDeriveHeadersForOffscreenSections() throws {
     let readme = try key("README.md")
     list.followMarks { _ in false }
@@ -131,7 +120,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertFalse(list.derivedHeaders.contains(readme), "画面外の未導出区画は derivedHeaders へ増えない")
   }
 
-  /// `EditorDiffList` は `EditorDiffLead` へ `setWatching` を重複抑止しつつ伝播し、`close()` で停止、`redraw` も結線する。
   func testEditorDiffListPropagatesWatchingDeduplicatesStopsOnCloseAndWiresRedraw() throws {
     let lead = StubDiffLead()
     let surfaces = scene.group.editor.surfaces
@@ -164,7 +152,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertEqual(lead.watchingEvents, [true, false, true, false], "close() で観測を停止する")
   }
 
-  /// 未完了のスレッド reveal 待機中に `c` キーでコメント欄を開くと、未完了の頼みが破棄され、後続の到着で空欄が強制閉鎖されない。
   func testCommentKeyCancelsPendingRevealSoOpeningDraftIsNotClosedOnArrival() throws {
     let pane = scene.pane
     let hooks = try key("src/agent/StateHooks.swift")

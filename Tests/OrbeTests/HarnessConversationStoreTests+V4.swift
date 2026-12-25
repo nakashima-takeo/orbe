@@ -4,13 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 会話 DB v4 の契約（v3 からの無損失な作り直し・役割なしの子・自動引き継ぎの無効化の保存・過去エントリの読み込み）を守る。
-///
-/// 壊れると何が起きるか: 既存会話 DB が退避されて履歴を失う、作り直した `sessions` の自己参照外部キーが消えた表を
-/// 指したまま残り子の保存が壊れる、明示指定で起動した子が再開後に自動で引き継がれる、過去の会話を開けなくなる。
 extension HarnessConversationStoreTests {
-  /// v3 の会話 DB を開くと退避せず現行の版へ移行し、会話・セッション・エントリをそのまま復元する。作り直した
-  /// `sessions` の自己参照外部キーは `sessions` を指し、移行後も子を保存できる。
   func testV3MigrationRebuildsSessionsWithoutLoss() throws {
     let id = UUID().uuidString
     do {
@@ -51,8 +45,6 @@ extension HarnessConversationStoreTests {
       ["conversations", "sessions"])
   }
 
-  /// 役割なしの子と、自動引き継ぎを抑止した子を保存・復元できる。役割と所属層の片方だけのセッションは、親・子とも
-  /// DB が拒否する。
   func testV4StoresRolelessChildAndAutoFallbackDisabled() throws {
     let store = openStore()
     defer { store.close() }
@@ -76,7 +68,6 @@ extension HarnessConversationStoreTests {
     }
   }
 
-  /// 全候補枯渇の詳細は、モデルを報告しない CLI の候補（CLI 標準のモデル）を含めて書き出し、そのまま読み戻せる。
   func testFallbackExhaustedWithDefaultModelCandidateRoundTrips() throws {
     let store = openStore()
     defer { store.close() }
@@ -94,7 +85,6 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(detail.earliestRecoveryAtMs, 1_000)
   }
 
-  /// v3 の構成（`stashes` なし、`sessions` は役割必須の子・`auto_fallback_disabled` 列なし）へ戻し、版を 3 にする。
   private func downgradeToV3() throws {
     try replaceWithV5Database()
     let raw = try rawDatabase()
@@ -140,8 +130,6 @@ extension HarnessConversationStoreTests {
       """)
   }
 
-  /// 子の起動記録は役割と出所を両方持つか両方持たず、自動引き継ぎの無効化は有効なときだけ書き出す。キーを持たない
-  /// 既存の記録は自動引き継ぎ有効として読む。
   func testAgentStartedEntryCodesRolelessChildAndAutoFallbackDisabled() throws {
     let encoder = JSONEncoder()
     let decoder = JSONDecoder()
@@ -174,8 +162,6 @@ extension HarnessConversationStoreTests {
     }
   }
 
-  /// 過去の会話記録にある接続エントリの許可リスト（`allowedSkills`・`allowedRoles`）と拒否理由
-  /// `role-skill-unavailable` を読み込みで失敗させず、許可リストは捨て、拒否理由はスキル利用不可として読む。
   func testLegacyConnectedAllowListsAndRoleSkillRejectReasonDecode() throws {
     let connected = HarnessEntry.connected(
       .init(

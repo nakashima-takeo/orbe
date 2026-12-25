@@ -1,9 +1,6 @@
 import OrbeJobCore
 import XCTest
 
-/// cron 式——受け付ける記法の意味と、拒否する式とその理由。
-///
-/// 壊れると何が起きるか。AI が書いた正しい式が拒否される。意図と違う日に起動する式や、一度も起動しない式が登録される。
 final class CronExpressionTests: XCTestCase {
   func testAcceptedNotationsRunAtTheTimesTheyDescribe() throws {
     func starts(_ expression: String, after: String, through: String) throws -> [String] {
@@ -17,11 +14,9 @@ final class CronExpressionTests: XCTestCase {
         "2026-06-01 09:00", "2026-06-01 09:30", "2026-06-01 17:00", "2026-06-01 17:30",
         "2026-06-15 09:00", "2026-06-15 09:30", "2026-06-15 17:00", "2026-06-15 17:30",
       ])
-    // `a/n` は a から欄の最大まで。英名は大文字と小文字を区別しない。
     XCTAssertEqual(
       try starts("50/5 23 1 JAN,Dec *", after: "2026-11-01 00:00", through: "2027-02-28 23:59"),
       ["2026-12-01 23:50", "2026-12-01 23:55", "2027-01-01 23:50", "2027-01-01 23:55"])
-    // 曜日の 0 と 7 は、どちらも日曜。
     XCTAssertEqual(
       try starts("0 9 * * sat-7", after: "2026-06-15 00:00", through: "2026-06-21 23:59"),
       ["2026-06-20 09:00", "2026-06-21 09:00"])

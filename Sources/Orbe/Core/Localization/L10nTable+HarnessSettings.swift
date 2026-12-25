@@ -1,12 +1,9 @@
 import Foundation
 
-/// TopBar 設定歯車・ルートセクション見出し・ハーネス設定サブパレットの日英辞書。
 extension L10n {
   static let harnessSettingsTable: [L10nKey: (ja: String, en: String)] = [
-    // MARK: TopBar 設定歯車
     .chromeSettingsTooltip: ("設定 (⌘,)", "Settings (⌘,)"),
 
-    // MARK: 設定パレット ルートセクション見出し
     .settingsSectionAppearance: ("外観", "Appearance"),
     .settingsSectionAgents: ("エージェント", "Agents"),
     .settingsSectionNotifications: ("通知", "Notifications"),
@@ -14,7 +11,6 @@ extension L10n {
     .settingsSectionHarness: ("ハーネス", "Harness"),
     .settingsSectionApp: ("アプリ", "App"),
 
-    // MARK: ハーネス設定 共通
     .settingsHarnessTargetUnresolved: ("未解決", "Unresolved"),
     .settingsHarnessDbUnavailable: (
       "設定データベースを利用できないため編集できません。",
@@ -22,7 +18,6 @@ extension L10n {
     ),
     .settingsHarnessErrSaveFailed: ("設定の保存に失敗しました。", "Failed to save settings."),
 
-    // MARK: ローカル指示
     .settingsHarnessInstructionsLabel: ("ローカル指示", "Local Instructions"),
     .settingsHarnessInstructionsBreadcrumb: ("‹ ローカル指示", "‹ Local Instructions"),
     .settingsHarnessInstructionsLayerRepo: ("リポジトリ共通", "Repository"),
@@ -71,7 +66,6 @@ extension L10n {
       "⇥ 層を切替   ←/esc 戻る", "⇥ Switch layer   ←/esc Back"
     ),
 
-    // MARK: チーム共有ルール
     .settingsHarnessSharedRulesLabel: ("チーム共有ルール", "Team Shared Rules"),
     .settingsHarnessSharedRulesBreadcrumb: ("‹ チーム共有ルール", "‹ Team Shared Rules"),
     .settingsHarnessSharedDetailBreadcrumb: (
@@ -159,7 +153,6 @@ extension L10n {
     ),
     .settingsHarnessSharedDetailHintBackOnly: ("←/esc 一覧へ戻る", "←/esc Back to list"),
 
-    // MARK: 合成プレビュー
     .settingsHarnessPreviewLabel: ("合成プレビュー", "Composed Preview"),
     .settingsHarnessPreviewBreadcrumb: ("‹ 合成プレビュー", "‹ Composed Preview"),
     .settingsHarnessPreviewRootRole: ("親 (s1)", "Parent (s1)"),

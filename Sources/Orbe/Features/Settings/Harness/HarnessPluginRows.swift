@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 「プラグイン」サブパレットの一覧行と詳細上段の行。
 enum HarnessPluginRows {
   struct Built<Kind> {
     var kinds: [Kind] = []
@@ -163,14 +162,12 @@ enum HarnessPluginRows {
     return HarnessExtensionSummary.joined(parts)
   }
 
-  /// 識別子規約外の名前（不正なプラグイン）も 1 行で安全に出す。
   static func safeName(_ name: String) -> String {
     let sanitized = HarnessTextSanitizer.sanitizeApprovalIdentifier(name, limit: 80)
     return sanitized.isEmpty ? "-" : sanitized
   }
 }
 
-/// プラグイン一覧の行（状態アイコン・名前・層・置換の印・状態の要約・シェブロン）。
 struct HarnessPluginRowContent: View {
   let glyph: MarkGlyphKind
   let glyphColor: Color

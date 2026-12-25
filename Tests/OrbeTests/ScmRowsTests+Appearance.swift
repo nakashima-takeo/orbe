@@ -5,10 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ソース管理パネルの視覚・レイアウト境界——最小サイドバー幅（180pt）でのタブ行の右端ツール保持、
-/// 変更 0 件時の「変更」タブ件数非表示。
 extension ScmRowsTests {
-  /// 最小サイドバー幅（180pt）で英語タブや 3 桁件数が出ても、右端ツール（再読込・「…」）が枠内に収まりクリップされない。
   @MainActor
   func testSidebarTabsKeepTrailingToolsInsideMinimumSidebarWidth() {
     let minWidth = Theme.Layout.editorSidebarMinWidth
@@ -60,7 +57,6 @@ extension ScmRowsTests {
     }
   }
 
-  /// 左の列の「変更」タブは、変更 0 件時は件数 `"0"` を出さず、変更が 1 件以上あるときだけ件数を表示する。
   @MainActor
   func testChangesTabHidesZeroCountAndShowsPositiveCount() throws {
     let repo = try TempGitRepo()
@@ -120,7 +116,6 @@ extension ScmRowsTests {
     return host
   }
 
-  /// 左の列の上端にあるタブ領域（左 140pt × 高さ 38pt）を描画したビットマップ。
   @MainActor
   private func tabStrip(of host: NSView) throws -> Data {
     host.layoutSubtreeIfNeeded()

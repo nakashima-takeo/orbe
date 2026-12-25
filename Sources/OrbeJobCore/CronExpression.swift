@@ -1,7 +1,5 @@
 import Foundation
 
-/// 5 欄（分 時 日 月 曜日）の cron 式。解析に成功しないと作れない。作れた式は必ずいつか一致し、日と曜日の少なくとも一方は
-/// `*`。だから 5 欄はすべて「かつ」で照合できる（標準の cron で「どちらか一致」になる式は受け付けない）。
 public struct CronExpression: Equatable, Sendable {
   let minutes: Set<Int>
   let hours: Set<Int>
@@ -19,13 +17,11 @@ public struct CronExpression: Equatable, Sendable {
     months = try Self.parse(fields[3], .month)
     let weekdayNumbers = try Self.parse(fields[4], .weekday)
     weekdays = Set(weekdayNumbers.map { Weekday.allCases[$0 % 7] })
-    // 標準の cron は「絞ったか」を値でなく書き方で決める（`1-31` も絞ったことになる）。
     guard fields[2] == "*" || fields[4] == "*" else { throw .dayAndWeekday }
     guard days.contains(where: { day in months.contains { day <= Self.longestMonth[$0 - 1] } })
     else { throw .neverMatches }
   }
 
-  /// 2 月は 29 日（閏年に来る）。
   private static let longestMonth = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
   public enum Field: Sendable {
@@ -60,7 +56,6 @@ public struct CronExpression: Equatable, Sendable {
     return values
   }
 
-  /// `*`・`a`・`a-b` と、それに刻み `/n` を付けたもの。`a/n` は a から欄の最大まで。
   private static func parseItem(_ item: Substring, _ field: Field) -> Set<Int>? {
     let pieces = item.split(separator: "/", omittingEmptySubsequences: false)
     guard (1...2).contains(pieces.count) else { return nil }
@@ -103,9 +98,7 @@ public struct CronExpression: Equatable, Sendable {
 
 public enum CronError: Error, Equatable, Sendable {
   case fieldCount
-  /// 範囲外・逆順の範囲・刻み 0・解釈できない文字。値は欄に書かれた文字列。
   case invalidField(CronExpression.Field, String)
-  /// 日と曜日の両方が `*` 以外。
   case dayAndWeekday
   case neverMatches
 }

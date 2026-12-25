@@ -1,7 +1,6 @@
 import Foundation
 import OrbeEditorCore
 
-/// 3 層並列差分の統一ビルダー（ステージ有無を `LayeredStage?` で 1 本化する）。
 extension DiffRows {
   static func buildLayeredSide(
     _ layers: LayeredCorrespondence, old: Side, new: Side, folds: [DiffFolds.Fold],

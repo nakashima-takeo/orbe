@@ -5,30 +5,20 @@ import XCTest
 
 @testable import Orbe
 
-/// 承認ポリシーの厳格化切替待機窓（#1）・ターン前収束中の中断境界（#2）・
-/// 終了済みプロセスに対する保留許可自動承認抑止（#7）を守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// `.never` からの厳格化切替待機窓中に届いた `session/request_permission` は自動承認も手動確認への投入もされず
-  /// 切替の完了を待ち、厳格化成功時は判定し直して手動確認へ回り、
-  /// 親失敗・事前検証拒否で `.never` 維持終了した場合のみ自動許可される。
   func testStricteningFromNeverHoldsPermissionsUntilOutcomeAndAutoResolvesOnlyOnRevert() throws {
     try verifyStricteningSuccessHandsOffHeldPermissionToManual()
     try verifyStricteningParentFailureAutoResolvesHeldPermission()
     try verifyStricteningPreflightFailureAfterPreTurnSyncAutoResolvesHeldPermission()
   }
 
-  /// `syncApprovalPolicyBeforeTurnIfNeeded` の RPC 待機中に `hub.interrupt()` が走った場合、
-  /// RPC 成功復帰で幽霊ターンも偽 `childDone` も起きず、非切断失敗復帰でも偽 `childFailed` を送らず
-  /// 旧モード接続のみ解放される。
   func testPreTurnSyncInterruptedDuringRPCAvoidsGhostTurnAndFalseChildFailed() throws {
     try verifyPreTurnSyncInterruptedBeforeSuccessSkipsGhostTurn()
     try verifyPreTurnSyncInterruptedBeforeFailureSkipsFalseChildFailed()
   }
 
-  /// `drainPermissionsInBatch` はプロセス終了済み（`conn.hasExited == true`）のセッションへ
-  /// 偽の `.autoApproved` を記録せず `.cancelled` を返し、対照として生存中セッションのみ自動許可する。
   func testDrainPermissionsInBatchCancelsExitedProcessWithoutFakeAutoApproved() throws {
     let dir = TestScratch.caseDir
     let childPidPath = dir.appendingPathComponent("drain-exited-child.pid").path
@@ -56,8 +46,6 @@ extension HarnessEngineTests {
     let childConn = try XCTUnwrap(childSession.connection)
     let childPid = try HarnessTestSupport.waitForPid(atPath: childPidPath)
 
-    // ioQueue 上で hasExited == true になるまでメインスレッドを占有し、
-    // onExit / withdrawPermission 到達前の競合窓（acceptsTools == true かつ hasExited == true）を再現する。
     _ = kill(childPid, SIGKILL)
     let deadline = Date().addingTimeInterval(3.0)
     while !childConn.hasExited, Date() < deadline {
@@ -84,8 +72,6 @@ extension HarnessEngineTests {
         return false
       })
   }
-
-  // MARK: - #1 Helpers
 
   private func verifyStricteningSuccessHandsOffHeldPermissionToManual() throws {
     let dir = TestScratch.caseDir
@@ -189,7 +175,6 @@ extension HarnessEngineTests {
     let askStarted = dir.appendingPathComponent("st-pre-ask.flag").path
     let permLog = dir.appendingPathComponent("st-pre-perm.log").path
 
-    // 親は default（.ask）非対応で、子のターン前収束待機後に事前候補検査で .never 維持拒否となる。
     let rootCmd = try makeApprovalStubCommand(
       named: "st_pre_root",
       config: ApprovalStubConfig(
@@ -227,7 +212,6 @@ extension HarnessEngineTests {
     try touchFlag(atPath: connGo)
     pumpMain(until: { FileManager.default.fileExists(atPath: syncIn) }, timeout: Support.timeout)
 
-    // 子のターン前収束中に .ask 厳格化を開始 → 待機窓で親許可が切替の完了を待ち、収束後の事前拒否で自動許可。
     var switchRes: HarnessSetApprovalPolicyResult?
     Task { @MainActor in switchRes = await hub.setApprovalPolicy(.ask) }
     pumpMain(until: { hub.isApprovalPolicySwitching }, timeout: Support.timeout)
@@ -250,8 +234,6 @@ extension HarnessEngineTests {
     XCTAssertEqual(readLinesIfPresent(atPath: permLog), ["preflight-win:opt_0_allow_once"])
     XCTAssertTrue(hasAutoApprovedEntry(in: hub, sessionId: "s1"))
   }
-
-  // MARK: - #2 Helpers
 
   private func verifyPreTurnSyncInterruptedBeforeSuccessSkipsGhostTurn() throws {
     let (hub, paths) = try setupPreTurnSyncInterruptFixture(

@@ -8,7 +8,6 @@ extension HarnessExtensionPackageReader {
     case pluginSkills
   }
 
-  /// コンテナ直下の候補。`prefailure` は本文を読まずに不正と確定した理由。
   struct Candidate: Equatable, Sendable {
     let name: String
     let nameBytes: [UInt8]
@@ -23,7 +22,6 @@ extension HarnessExtensionPackageReader {
 
   private static let localhostBytes = Array("localhost".utf8)
 
-  /// ローカル `file://` URL を検証し、末尾 `/`（`"/"` 除く）を除いた UTF-8 パスを返す。
   static func validatedUserRootPath(_ url: URL) -> String? {
     guard url.isFileURL else { return nil }
     let absolute = url.absoluteURL
@@ -46,7 +44,6 @@ extension HarnessExtensionPackageReader {
     return String(validating: decoded[..<end], as: UTF8.self)
   }
 
-  /// 生エントリ 4,096 件で打ち切り、候補は生 UTF-8 バイト列昇順で先頭 512 件だけを保持する。ドットファイルは無視する。
   func scanContainer(_ kind: ContainerKind) -> ContainerScan {
     let dir: UnsafeMutablePointer<DIR>
     do {
@@ -117,7 +114,6 @@ extension HarnessExtensionPackageReader {
     }
   }
 
-  /// リポジトリ層ではシンボリックリンクを不正候補として露出し、信頼済み時の同名ユーザー層プラグインへの暗黙の切替を防ぐ。
   private func classifySymlink(name: String, bytes: [UInt8], kind: ContainerKind) -> Candidate? {
     if source == .repository {
       guard kind == .plugins || Self.isValidEntryName(name, kind: kind) else { return nil }

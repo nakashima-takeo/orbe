@@ -1,13 +1,10 @@
 import Foundation
 import OrbeJobCore
 
-/// 読み込んだ結果。
 struct ImportedBundle: Equatable {
   struct Item: Equatable {
-    /// リソースでは名前。
     let id: String
     let version: Int
-    /// false なら、同じ内容で登録済みだった。
     let isAdded: Bool
   }
 
@@ -17,15 +14,11 @@ struct ImportedBundle: Equatable {
   let warnings: [JobDefinitionIssue]
 }
 
-/// 読み込もうとしたものと同じ ID で、内容の違うものが登録済み。
 struct JobBundleConflict: Error, Equatable {
-  /// 1 件以上。
   let items: [String]
 }
 
-/// 書き出しと読み込み。
 extension JobRunner {
-  /// カレンダーとリソースは、このワークスペースのジョブが使っていて、登録のあるものだけを含める。
   func exportBundle(of workspace: UUID) throws -> JSONValue {
     let jobs = try jobs(in: .workspace(workspace))
     let definitions = jobs.compactMap { try? $0.definition.get() }
@@ -39,7 +32,6 @@ extension JobRunner {
       jobs: jobs.map { ($0.isEnabled, $0.document) })
   }
 
-  /// 登録の無いものだけを加える。同じ ID で内容の違うものか、誤りが 1 つでもあれば、何も変えない。
   func importBundle(_ bundle: JobBundle, into workspace: UUID) throws -> ImportedBundle {
     let result = try register { time in
       try requireWorkspace(workspace)
@@ -60,7 +52,6 @@ extension JobRunner {
     return result
   }
 
-  /// 同じ内容で登録済みのものの版。
   private func registeredVersions(
     of bundle: JobBundle, in workspace: UUID
   ) throws -> BundleVersions {
@@ -90,7 +81,6 @@ extension JobRunner {
     return versions
   }
 
-  /// 加えるジョブを、読み込んだ後の全体と照らし合わせ、注意を返す。
   private func checkAdded(
     _ jobs: [JobBundle.Job], of bundle: JobBundle, in workspace: UUID
   ) throws -> [JobDefinitionIssue] {
@@ -124,7 +114,6 @@ extension StoredJob {
 }
 
 extension JSONValue {
-  /// 保存した定義の値。JSON として読めなければ、保存した文字列。
   fileprivate static func stored(_ json: String) -> JSONValue {
     (try? JSONValue(json: Data(json.utf8))) ?? .string(json)
   }

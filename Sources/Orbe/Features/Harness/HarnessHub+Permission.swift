@@ -1,8 +1,6 @@
 import Foundation
 
-/// ACP の許可要求の裁定（自前ツール・承認ポリシー・`PermissionRequest` フックによる自動裁定と、利用者への問い合わせ）。
 extension HarnessHub {
-  /// 要求を受けた時点のターンと接続（再評価のたびに、同じターン・接続のままかを確かめる）。
   private struct PermissionOrigin {
     let turn: HarnessTurnState?
     let connectionToken: UInt64
@@ -19,7 +17,6 @@ extension HarnessHub {
     _ request: HarnessACPPermissionRequest,
     for session: HarnessSession
   ) async -> HarnessACPPermissionOutcome {
-    // 終端・中断後の `.autoApproved` 記録や `.selected` 返却を防ぐため自動許可より先に評価する。
     guard !closing, session.acceptsTools, !Task.isCancelled else { return .cancelled }
     let merged = session.transcript.mergedToolCall(for: request.toolCall)
     let fallbackTitle = session.transcript.harnessCallTitles[request.toolCall.toolCallId]
@@ -63,8 +60,6 @@ extension HarnessHub {
     return await enqueuePermissionInquiry(subject, for: session)
   }
 
-  /// 承認ポリシーとフックで裁定する。`nil` は利用者への問い合わせ。フックの評価中に承認ポリシーが変わった・評価が
-  /// 取り消されたときは、その結果を捨てて最新の状態で評価し直す。`evaluatesHooks` が偽ならフックを起動しない。
   private func decideAutomatically(
     _ subject: PermissionSubject, for session: HarnessSession, origin: PermissionOrigin,
     evaluatesHooks: Bool

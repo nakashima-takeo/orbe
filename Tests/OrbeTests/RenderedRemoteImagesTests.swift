@@ -7,18 +7,9 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 整形表示が操作なしで取得する外部（`https`）の画像は、文書を開いたときに書かれていたものだけで、ほかは押すまで取得しないこと。
-///
-/// 壊れると何が起きるか。見ている文書に書き足すだけで、手元の内容が人の操作なしに知らないサーバーへ送られる。または、人が開いた
-/// 文書の画像が、1 枚ずつ押すまで出ない。
-///
-/// 接続が無いことは、後から置いた画像の接続が 2 回届いた時点で確かめる。押した画像と、選んだ文書の画像の接続が届いたことも、同じ時点で、
-/// 待たずに確かめる。
 @MainActor
 final class RenderedRemoteImagesTests: OrbeTestCase {
-  // MARK: - 開いた後に増えた画像
 
-  /// どの経路で書き換わっても、増えた画像は押すまで要求せず、開いたときに書かれていた画像は枠にならない。
   func testImagesAddedAfterOpeningWaitToBePressed() throws {
     let hosted = try hostRendered()
     let (group, session, pane) = (hosted.tab.group, hosted.session, hosted.pane)
@@ -83,7 +74,6 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
     }
   }
 
-  /// 復元した時点で書かれていた画像は、操作なしで出る。初めて見せるまでに増えた画像は、人がその文書を選んでも、押すまで要求しない。
   func testARestoredDocumentLoadsOnlyTheImagesItHadWhenRestored() throws {
     let hosted = try hostRendered()
     let session = hosted.session
@@ -107,9 +97,6 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
     XCTAssertTrue(added.isRequested)
   }
 
-  // MARK: - 人が選んでいない文書
-
-  /// 制御 API が開いた文書では、画像のどの書き方でも、押すまで要求しない。人が一覧で選ぶと、残りの画像が出る。
   func testADocumentOpenedByTheControlAPIWaitsUntilAPersonChoosesIt() throws {
     let hosted = try hostRendered()
     let (plain, candidate) = (try RemoteImage("図"), try RemoteImage("a.png"))
@@ -146,7 +133,6 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
     XCTAssertEqual(requested(images + [hidden]), images.map(\.name))
   }
 
-  /// diff の中で編集して、開いているファイルの一覧に入った文書も、人が選ぶまで要求しない。
   func testADocumentEditedInADiffWaitsUntilAPersonChoosesIt() throws {
     let repo = try TempGitRepo(name: "rendered-remote")
     try repo.write("a.md", "段落\n")
@@ -175,7 +161,6 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
     XCTAssertTrue(image.isRequested)
   }
 
-  /// 一覧以外の、人が文書を開く入口——エクスプローラー・リンク・検索結果。検索結果はコード表示で開くので、整形表示に替えて見る。
   func testEveryWayAPersonOpensADocumentLoadsItsImages() throws {
     let repo = try TempGitRepo(name: "rendered-remote")
     let hosted = try hostRendered(root: repo.root)
@@ -204,10 +189,6 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
     }
   }
 
-  // MARK: - 枠
-
-  /// リンクの中の枠は、リンクではなく画像として働く。ホバーでは、画像の行き先のうち今の外観で要求するものを見せ、押すとそれを要求
-  /// する。リンクは開かず、開いた折りたたみは、その後に本文が変わっても閉じない。
   func testPressingAnImageInALinkLoadsItAndLeavesTheRestAsItWas() throws {
     let (dark, light) = (try RemoteImage("暗い外観の図"), try RemoteImage("リンクの中の図"))
     _ = try caseFile("b.md", "リンク先\n")

@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ログからファイルを開く操作の視覚 flow（適用済み diff の見出し・行番号・案内、読み取り行、変更ファイル行へポインタを
-/// 載せた状態と、行番号をクリックした後のエディター）。実 `WindowController` の上で Dark / Light の対を撮る。
 extension DesignFlowSnapshotTests {
   func testHarnessOpenFileFlow() throws {
     enableSwiftUIAccessibility()
@@ -50,7 +48,6 @@ extension DesignFlowSnapshotTests {
     stage.movePointer(to: try reveal(prefix, atLeading: atLeading, in: stage))
   }
 
-  /// 読み上げの文字列が `prefix` で始まる最初の要素を画面内へ送り、その中央（行番号なら左端の近く）を返す。
   private func reveal(
     _ prefix: String, atLeading: Bool, in stage: HarnessOpenFileFlowStage
   ) throws -> NSPoint {
@@ -125,7 +122,6 @@ private final class HarnessOpenFileFlowStage: HarnessWindowShotStage {
     ])
   }
 
-  /// `frame` を画面内へ送る。会話が画面に収まっていれば何もしない。
   func scrollIntoView(_ frame: NSRect) {
     guard
       let clip = allViews(NSScrollView.self, in: host)
@@ -143,7 +139,6 @@ private final class HarnessOpenFileFlowStage: HarnessWindowShotStage {
     settle()
   }
 
-  /// diff の 4 行目は、文書では説明の行数だけ下にある。
   func assertEditorShowsClickedLine() throws {
     XCTAssertTrue(controller.editorShownTab === tab)
     let document = try XCTUnwrap(tab.group.editor.activeDocument)

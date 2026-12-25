@@ -1,6 +1,5 @@
 import Foundation
 
-/// 1 セッションの確定履歴・進行中表示・`toolEpoch`・遅延 `tool-content`・メタ補完を管理する。
 @MainActor
 final class HarnessTranscript {
   private enum SpeechKind {
@@ -172,8 +171,6 @@ final class HarnessTranscript {
     return chunks.joined().trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
-  /// 進行中の応答本文から、最後の `agy` の上限到達警告（改行直後か本文先頭の `⚠ `）以降を切り落とす（履歴・表示へ
-  /// 残さない）。警告が無ければ何もしない。全体を切り落としたときも進行中表示の変化を返す。
   func trimActiveAgyQuotaWarning() -> Effect {
     guard var speech = activeSpeech, speech.kind == .message else { return Effect() }
     let text = speech.text
@@ -194,7 +191,6 @@ final class HarnessTranscript {
     return Effect(pendingChanged: true)
   }
 
-  /// 指定位置以降に、ツールの実行・ハーネスツールの受理・空白以外の応答のいずれかが確定しているか。
   func hasProgress(since start: Int) -> Bool {
     guard start < committed.count else { return false }
     return committed[start...].contains { entry in
@@ -225,13 +221,11 @@ final class HarnessTranscript {
     runningToolEpochs.removeAll()
   }
 
-  /// 親ハンドオフ確定時に、新 CLI が再利用する `toolCallId` を旧世代の完了済みツールと照合しないよう追跡を空にする。
   func resetToolTrackingForHandoff() {
     resetConnectionToolTracking()
     finishedToolTitles.removeAll()
   }
 
-  /// 未永続化の空会話で親を置き換えるとき、確定履歴・進行中表示・世代・ツール追跡を初期状態へ戻す。
   func resetForUnmaterializedHandoff() {
     committed.removeAll()
     runningOrder.removeAll()
@@ -292,7 +286,6 @@ final class HarnessTranscript {
     return false
   }
 
-  /// 直近ターン以降の最新 `.undelivered` を返す（再起動を繰り返しても重複投入しない）。
   func trailingUndelivered() -> [HarnessDelivery] {
     for entry in committed.reversed() {
       switch entry {
@@ -337,7 +330,6 @@ final class HarnessTranscript {
 }
 
 extension HarnessTranscript {
-  /// 完了（成功・失敗）が確定したツール呼び出し。完了後に届く更新では作らない。
   struct CompletedTool: Equatable {
     let call: HarnessACPToolCallInfo
     let entry: HarnessToolEntry

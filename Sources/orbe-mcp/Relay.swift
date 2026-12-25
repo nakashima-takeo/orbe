@@ -125,7 +125,6 @@ func runRelay(arguments: [String]) -> Never {
     pumpStdinToSocket(sock: sock, errorBox: errorBox)
   }
 
-  // バックグラウンドスレッドが使用中の sock は close せず、Darwin.exit 時の fd 回収に委ねる。
   var buffer = [UInt8](repeating: 0, count: relayBufferBytes)
   while true {
     let n = Darwin.read(sock, &buffer, buffer.count)

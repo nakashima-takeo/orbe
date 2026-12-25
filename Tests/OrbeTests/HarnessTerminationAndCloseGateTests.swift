@@ -6,13 +6,6 @@ import XCTest
 
 @testable import Orbe
 
-/// アプリ終了（`AppDelegate.handleShouldTerminate` の統合 1 回確認・`.terminateLater`・再入・`reply(true)` 1 回保証）、
-/// `WindowController.deinit` の排他 DB ロック解放と同期 `SIGTERM`、および `.gesture` タブ閉鎖／workspace 削除の
-/// 再評価ループを守る。
-///
-/// 壊れると何が起きるか。終了確認が二重に出る、常駐 ACP 子プロセスが残ったまま終了する、`reply(true)` が未呼出または
-/// 多重呼出になる。`WindowController` 解放後も SQLite `EXCLUSIVE` ロックが残り再起動できない。
-/// 閉鎖シート待ち中の兄弟タブ消滅で未保存文書が無警告消失し、あるいは `isConfirmingClose` が固着して閉じられなくなる。
 @MainActor
 final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -63,8 +56,6 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     return (hub, inquiry)
   }
 
-  /// 未保存→統合 busy（端末のみ・端末とハーネス・ハーネスのみで各 1 回）の順で確認し、キャンセルで `.idle` 維持。
-  /// 生存ハブ 0 件なら `.terminateNow`、生存ハブあり（`.idle` 常駐親含む）なら `.terminateLater` で再入抑止し `reply(true)` は 1 回。
   func testAppDelegateQuitConfirmsOnceAndDefersOnlyWhenLiveHubExists() throws {
     let convId = UUID()
     let wc = try restoreWorkspaces([
@@ -87,7 +78,6 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     defer { ControlServer.shared.stop() }
     assertControlServerAlive(for: wc)
 
-    // 1. 未保存キャンセル → busy 確認は出ず .terminateCancel、ControlServer は停止しない。
     let doc = try wc.current.tabs[0].group.editor.open(repo.url("a.txt"), as: .pinned)
     edit(doc)
     delegate.confirmUnsaved = { _, _ in
@@ -103,7 +93,6 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertEqual(delegate.terminationState, .idle)
     assertControlServerAlive(for: wc)
 
-    // 2. 統合確認の 3 種（端末のみ・端末とハーネス・ハーネスのみ）が 1 回だけ呼ばれ、キャンセルで停止しない。
     delegate.confirmUnsaved = { _, _ in true }
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
     let (hub, inquiry) = try attachBusyHub(
@@ -114,7 +103,6 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertEqual(busyKinds, [[.terminal], [.terminal, .harness], [.harness]])
     assertControlServerAlive(for: wc)
 
-    // 3. .idle 常駐親のみなら confirmBusy 未呼出のまま .terminateLater → 回収完了で reply(true) 1 回。
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
     Support.waitForOutcomes(in: hub, atLeast: 1)
     busyKinds.removeAll()
@@ -124,7 +112,6 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertTrue(wc.isTerminatingHarness)
     assertControlServerStoppedSynchronously()
     XCTAssertEqual(delegate.terminationState, .shuttingDown)
-    // .shuttingDown 中の再入は再確認せず .terminateLater。
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateLater)
     XCTAssertTrue(busyKinds.isEmpty)
 
@@ -135,7 +122,6 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
       try wc.harnessConversationStore.loadConversation(id: convId.uuidString).closure,
       "アプリ終了では DB に閉鎖マークを付けない")
 
-    // 4. 生存ハブ 0 件の別 AppDelegate は即時 .terminateNow。
     assertImmediateTerminateNow(for: wc)
   }
 
@@ -163,7 +149,6 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: ControlServer.shared.socketPath))
   }
 
-  /// `WindowController.deinit` が子プロセスへ同期 `SIGTERM` を送り、回収未完のままでも SQLite `EXCLUSIVE` ロックを即解放する。
   func testWindowControllerDeinitReleasesExclusiveDBLockAndSignalsLiveProcess() throws {
     let dir = TestScratch.caseDir
     let termFlag = dir.appendingPathComponent("deinit-term").path
@@ -210,7 +195,6 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     nextTurn()
     XCTAssertNil(weakWC, "WindowController が deinit されている")
 
-    // 子プロセスが allowExit 待ちで生存中（＝回収タスクが hub を保持中）でも DB ロックが解放済み。
     let reopened = HarnessConversationStore.open(pruneOnOpen: false)
     defer { reopened.close() }
     XCTAssertTrue(reopened.isAvailable, "deinit 後の明示 close() で排他ロックが即解放される")
@@ -222,8 +206,6 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertTrue(HarnessTestSupport.waitForProcessExit(childPid))
   }
 
-  /// 終了確認モーダル実行中（`.confirming`）に `handleShouldTerminate` が再入しても再確認せず `.terminateCancel` を返し、
-  /// キャンセル完了後に `.idle` へ復帰する。
   func testAppDelegateQuitBlocksReentryDuringConfirmationModal() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(
@@ -271,8 +253,6 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertFalse(wc.isTerminatingHarness, "キャンセル後は終了確定状態にならない")
   }
 
-  /// `HarnessCloseGate` のアラート組立（`quitAlert` 3 種出し分け・`closeAlert` 日英 `%lld` 展開・`stashAlert` の件数・
-  /// 破壊的アクションのボタン・Esc）と `shouldProceed` の両値を守る。
   func testHarnessCloseGateAlertsAndShouldProceed() {
     for language in [Language.ja, .en] {
       let term = HarnessCloseGate.quitAlert([.terminal], language: language)
@@ -305,7 +285,6 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
 }
 
 extension AppDelegate {
-  /// ジョブの実行基盤が無いときの終了。
   func handleShouldTerminate(
     windowController: WindowController?
   ) -> NSApplication.TerminateReply {

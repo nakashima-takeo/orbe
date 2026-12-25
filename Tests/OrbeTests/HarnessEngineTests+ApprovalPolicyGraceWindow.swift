@@ -4,18 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 承認ポリシー適用失敗子の隔離待機窓（`cancelGrace` 中）における退行境界を守る:
-/// 1. 失敗子自身からの遅延許可要求・遅延 MCP ツール呼び出しが `acceptsTools == false` で遮断されること
-/// 2. 失敗子配下の稼働中孫に対して同期封鎖で即座に `cancel`・`quiesceSubtree` が走り、
-///    待機窓中の新規許可・遅延 MCP 遮断と `.outcome(.cancelled(.interrupt))` が `s2` 終了前に確定し、
-///    孫完了による `s2.inbox` の `childDone` 汚染や親子同時失敗時の `.failed` / `childFailed` 非決定性が起きないこと
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// 失敗子 `s2` の `cancelGrace` 待機窓中に届いた `s2` 自身の遅延許可／遅延 MCP ツールおよび
-  /// 配下の稼働中孫 `s3` の既存問い合わせ閉鎖・新規許可／遅延 MCP ツール遮断・中断確定が同期封鎖で完結し、
-  /// `s2` が `cancelGrace` 内に通常復帰すると `.outcome(.failed)` → `.released(exited: false)` の順で
-  /// 確定して親へ `.childFailed` を配信する。
   func testIsolationGraceWindowBlocksFailedChildAndRunningGrandchildThenQuiesces() throws {
     let dir = TestScratch.caseDir
     let paths = GraceWindowPaths(
@@ -35,8 +26,6 @@ extension HarnessEngineTests {
       Support.shutdown(hub)
     }
 
-    // s3 は既存質問を積んだ稼働中（非許可待ち）状態で待機し、s2 の隔離待機窓中に新規許可・MCP を試す。
-    // s2 は cancel 受信後に待機窓へ留まり、自身の遅延許可・MCP を試したうえで childRelease まで終了を待つ。
     let grandPrompt = [
       "ask:grand-existing-q",
       "signal-flag:\(paths.grandReady)",
@@ -79,9 +68,6 @@ extension HarnessEngineTests {
     assertGraceWindowChildFailedAndGrandchildInterrupted(hub: hub)
   }
 
-  /// 失敗子 `s2` と配下の孫 `s3`（同時失敗）および `s4`（正常適用・`endTurn` 先行完了）が存在するとき、
-  /// 最上位の失敗子 `s2` の同期封鎖で配下へ即座に `quiesceSubtree` と `cancel` が走り、`s2` の待機窓中に
-  /// `s3` が `.failed` や `childFailed` にならず、`s4` が `.completed` や `childDone` で `s2.inbox` を汚染しない。
   func testSimultaneousParentChildFailureQuiescesGrandchildrenImmediatelyWithoutInboxPollution()
     throws
   {
@@ -133,8 +119,6 @@ extension HarnessEngineTests {
     XCTAssertFalse(try XCTUnwrap(hub.sessionSnapshot(id: "s3")).isConnected)
   }
 
-  // MARK: - Helpers
-
   private struct GraceWindowPaths {
     let childPermLog, childMcpLog, grandPermLog, grandMcpLog: String
     let grandReady, childInGrace, childRelease, grandProbeDone: String
@@ -171,7 +155,6 @@ extension HarnessEngineTests {
   }
 
   private func assertGraceWindowBlockedInFlight(hub: HarnessHub, paths: GraceWindowPaths) {
-    // 境界 1: 失敗子 s2 自身の遅延許可・遅延 MCP ツールが待機窓中に遮断される。
     XCTAssertEqual(readLinesIfPresent(atPath: paths.childPermLog), ["late-child-perm:cancelled"])
     XCTAssertEqual(
       readLinesIfPresent(atPath: paths.childMcpLog), ["Agent:ok", "AskUserQuestion:error"])
@@ -182,7 +165,6 @@ extension HarnessEngineTests {
         return false
       })
 
-    // 境界 2（待機窓中）: 同期 quiesceSubtree により孫 s3 の既存質問が閉鎖され遅延許可・MCP も遮断される。
     XCTAssertTrue(hub.inquiries.isEmpty, "孫の既存質問が同期閉鎖され失敗子・孫の遅延質問も登録されない")
     XCTAssertEqual(readLinesIfPresent(atPath: paths.grandPermLog), ["late-grand-perm:cancelled"])
     XCTAssertEqual(
@@ -192,10 +174,8 @@ extension HarnessEngineTests {
   }
 
   private func assertGraceWindowChildFailedAndGrandchildInterrupted(hub: HarnessHub) {
-    // 同期 quiesceSubtree により孫 s3 のターン中断が記録される。
     pumpMain(
       until: { self.hasInterruptedOutcome(in: hub, sessionId: "s3") }, timeout: Support.timeout)
-    // cancelGrace 内通常復帰経路で .outcome(.failed(元の拒否理由)) → .released(exited: false) と親通知を保つ。
     let s2Entries = hub.entries(forSession: "s2")
     let failedIdx = s2Entries.firstIndex {
       if case .outcome(.failed(reason: let reason, waits: _, fallbackExhausted: _)) = $0 {

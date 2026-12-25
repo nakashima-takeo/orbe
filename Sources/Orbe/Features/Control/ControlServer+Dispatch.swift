@@ -1,14 +1,9 @@
 import Foundation
 import OrbeSessionLog
 
-/// タブ宛て・config・workspace CRUD・セッション復元の動詞と、エージェントの起動・hook 報告の受け。引数の検証（-32602）は
-/// ここのハンドラが行い、ドメインの解決（-32004 等）は target 側が返す。
 extension ControlServer {
   private static let tabNotFound = ControlError(code: -32004, message: "tab not found")
 
-  // MARK: - サーバーがタブを解決してから触る動詞（未解決のタブは -32004）
-
-  /// `scrollback` は省略で見えている範囲だけ。
   static func getTabText(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
     -> Result<Any, ControlError>
   {
@@ -43,8 +38,6 @@ extension ControlServer {
     return .success(["ok": true])
   }
 
-  // MARK: - タブ操作（タブの解決は target が持つ）
-
   static func focusTab(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
     -> Result<Any, ControlError>
   {
@@ -67,7 +60,6 @@ extension ControlServer {
 
   private static let openDiffKinds: [EditorDiff.Kind] = [.workingTree, .staged]
 
-  /// diff の種類の、制御 API での名前（制御 API で開かない種類は nil。PR の diff は PR のパネルから開く）。
   private static func controlName(of kind: EditorDiff.Kind) -> String? {
     switch kind {
     case .workingTree: "workingTree"
@@ -89,9 +81,6 @@ extension ControlServer {
     return target.controlOpenDiff(tabId: tabId, path: path, kind: diffKind)
   }
 
-  // MARK: - hook の報告
-
-  /// `report_agent`。未解決のタブは -32004。
   static func reportAgent(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
     -> Result<Any, ControlError>
   {
@@ -106,8 +95,6 @@ extension ControlServer {
     return .success(["ok": true])
   }
 
-  /// `report_agent` の引数を hook 1 発の報告へ写す。`agent` / `state` が無ければ nil（-32602）。
-  /// 省ける `sessionId` / `message`（＋`messageSource`）/ `reason` は名前どおり運ぶ。
   private static func hookReport(_ p: ControlParams) throws(ControlError) -> AgentHookReport? {
     let agent = try p.optionalString("agent")
     let state = try p.optionalString("state")
@@ -121,9 +108,6 @@ extension ControlServer {
       message: message.map { AgentMessage(text: $0, source: source) }, reason: reason)
   }
 
-  // MARK: - エージェントの起動
-
-  /// `spawn_agent`。command は省略で対象 workspace の実効 default-agent（target が解く）。workspace / agent の解決は target が返す。
   func spawnAgent(id: Any?, params p: ControlParams, conn: Connection) {
     let timeoutMs: Int
     let command: String?
@@ -144,7 +128,6 @@ extension ControlServer {
     }
   }
 
-  /// `resume_agent`。sessionId の文字集合検証は target（`controlResumeAgent` の `AgentCatalog.isSafeSessionId`）が持つ。
   func resumeAgent(id: Any?, params p: ControlParams, conn: Connection) {
     let timeoutMs: Int
     let command: String
@@ -166,9 +149,6 @@ extension ControlServer {
     }
   }
 
-  // MARK: - セッション復元・config・workspace CRUD
-
-  /// `restore_sessions`。引数の検証（型・件数・安全文字集合）はここで、ログの照合と復元は target が行う。
   static func restoreSessions(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
     -> Result<Any, ControlError>
   {
@@ -185,7 +165,6 @@ extension ControlServer {
     target.controlConfigList(workspaceId: try p.optionalWorkspaceId())
   }
 
-  /// `value` は型を問わない（`null` は解除）。値の検証は設定のレジストリが持つ。
   static func configSet(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
     -> Result<Any, ControlError>
   {

@@ -1,13 +1,7 @@
 import CoreGraphics
 import OrbeEditorCore
 
-/// 行番号の列と git の印の配置。番号は列ごとに右寄せで、字の見た目の中央（ascent と descent の中点）を行の縦の中央に
-/// 置く（文書の行の番号は文書の行ごと、2 列の面の左の列は区間のもう一方の番号と差し込んだ行の番号）。git の印は番号の列の
-/// 右の印の列に、追加・変更は行の高さのバー（続く同じ印の
-/// 行は 1 本に繋げ、差し込みの塊で区切る。折り返した行は全部の段に掛かる）、削除はその境（文書の行の上端か、本文の末尾の
-/// 行の下端）に右向きの三角。
 extension FrameBuilder {
-  /// 番号 `number` を、右端が行番号の列の右端から `inset`（pt）の所に来るよう置く。
   func drawNumber(
     _ number: Int, rowTop: Double, inset: CGFloat, font: UInt16, ink: InkColor? = nil, _ c: Context
   ) {
@@ -33,7 +27,6 @@ extension FrameBuilder {
     }
   }
 
-  /// `lineCount` は印を書いた写しの行数（行数の境は最後の行の下端）。
   func drawMarks(_ marks: LineMarks, rows: ClosedRange<Int>, lineCount: Int, _ c: Context) {
     let g = c.g
     let config = c.config
@@ -84,7 +77,6 @@ extension FrameBuilder {
     }
   }
 
-  /// 行の区間 `rows` を、間にある差し込みの塊の境で区切った区間の列。
   private static func pieces(_ rows: ClosedRange<Int>, _ layout: RowLayout) -> [ClosedRange<Int>] {
     var result: [ClosedRange<Int>] = []
     var start = rows.lowerBound
@@ -99,7 +91,6 @@ extension FrameBuilder {
     return result
   }
 
-  /// `0..<count` の中で `isAtOrAfter` が成り立つ最初の位置（成り立つ位置は後ろに続く）。
   private static func firstIndex(_ count: Int, _ isAtOrAfter: (Int) -> Bool) -> Int {
     var low = 0
     var high = count

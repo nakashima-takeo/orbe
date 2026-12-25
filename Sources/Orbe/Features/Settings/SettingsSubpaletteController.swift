@@ -1,6 +1,5 @@
 import Foundation
 
-/// 設定パレットの委譲型サブ画面識別子。
 enum SettingsSubpaletteID: Hashable, Sendable {
   case harnessInstructions
   case harnessSharedRules
@@ -12,7 +11,6 @@ enum SettingsSubpaletteID: Hashable, Sendable {
   case harnessFallback
 }
 
-/// ルートのハーネスセクションへ登録する委譲型サブ画面の入口定義。
 struct SettingsSubpaletteEntry {
   typealias ControllerFactory =
     @MainActor (SettingsSubpaletteHost) -> any SettingsSubpaletteController
@@ -35,7 +33,6 @@ struct SettingsSubpaletteEntry {
   }
 }
 
-/// 委譲型サブ画面コントローラから設定パレット本体へ要求する操作境界。
 @MainActor
 final class SettingsSubpaletteHost {
   private weak var owner: SettingsPaletteModel?
@@ -62,12 +59,10 @@ final class SettingsSubpaletteHost {
     owner?.values.activeWorkspaceEffective ?? EffectiveSettings(SettingsLayer())
   }
 
-  /// 設定パレット全体の編集スコープ（root のスコープ行と同じ値）。
   var scope: SettingsScope {
     owner?.values.scope ?? .global
   }
 
-  /// 編集中スコープの実効設定・上書き判定（root と同じ解決モデル）。
   var values: ScopedSettingsValues {
     owner?.values ?? ScopedSettingsValues()
   }
@@ -105,31 +100,25 @@ final class SettingsSubpaletteHost {
   }
 }
 
-/// 設定パレットの委譲型サブ画面コントローラ契約。
 @MainActor
 protocol SettingsSubpaletteController: AnyObject {
   var id: SettingsSubpaletteID { get }
 
-  /// `PaletteModel` 全体を描画投影し、必要なら初期選択 index を返す（変更不要なら nil）。
   func render(into palette: PaletteModel) -> Int?
 
-  /// `customBody` を維持したままセグメント・ピル・ヒントだけを軽量同期する。
   func syncChrome(into palette: PaletteModel)
 
   func handleActivate()
   func handleLeft()
   func handleRight() -> Bool
-  /// true でコントローラ内の 1 段戻りを消費済み、false で親が root へ戻す。
   func handleEscape() -> Bool
   func handleDelete()
   func handleTab(forward: Bool) -> Bool
-  /// `⌥↑` / `⌥↓`。true で消費し、false なら通常の 1 行移動として処理する。
   func handleOptionUp() -> Bool
   func handleOptionDown() -> Bool
   func handleTapSegment(_ index: Int)
   func handleQueryChange()
 
-  /// 画面離脱・オーバーレイ差し替え・アプリ終了時の同期フラッシュ口（冪等）。
   func willLeave()
 }
 

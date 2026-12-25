@@ -1,7 +1,5 @@
 import Foundation
 
-/// 確認・許可ドックの独立状態モデル
-/// （ID 錨による問い合わせ追従・遅延初期選択・単一 350ms ガード・diff キャッシュ）。
 @MainActor
 @Observable
 final class HarnessInquiryDockModel {
@@ -67,7 +65,6 @@ final class HarnessInquiryDockModel {
       : item.selectedOptionIndex == otherIndex
   }
 
-  /// ハブ側の問い合わせ一覧へ同期する。
   func sync(inquiries next: [HarnessInquiry]) {
     guard inquiries != next else { return }
     let previousActiveId = activeInquiryId
@@ -124,7 +121,6 @@ final class HarnessInquiryDockModel {
     }
   }
 
-  /// 問タブ初回表示時の初期選択を適用する。未閲覧タブには触れず、選択肢 0 件時は自動展開しない。
   func ensureInitialSelectionForCurrentTab(inquiryId: String) {
     guard let inquiry = inquiries.first(where: { $0.id == inquiryId }),
       case .question(let questions) = inquiry.kind
@@ -158,7 +154,6 @@ final class HarnessInquiryDockModel {
     inquiries.first { $0.id == inquiryId }?.draft
   }
 
-  /// 問い合わせがもう無ければ、選択の無い `count` 問分の下書き。
   func questionDraft(for inquiryId: String, count: Int) -> HarnessInquiryDraft.Question {
     draft(of: inquiryId)?.question ?? HarnessInquiryDraft.Question(count: count)
   }

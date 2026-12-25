@@ -119,7 +119,6 @@ extension HarnessInquiryDockModel {
     }
   }
 
-  /// 確認カード本体（`.dock`）での `Esc` を種別・優先順に従って解決する（350ms ガード中は抑止）。
   func handleDockEscape() {
     guard !isConfirmGuardActive, let inquiry = activeInquiry else { return }
     switch inquiry.kind {
@@ -267,7 +266,6 @@ extension HarnessInquiryDockModel {
     advanceOrSubmitQuestion(inquiryId: inquiry.id, questions: questions)
   }
 
-  /// 確認カード内の「中断」ボタン（質問常設・許可 0 件時）クリック口（350ms 誤操作保護・ID 錨一致照合）。
   func interruptFromClick(inquiryId: String) {
     guard !isConfirmGuardActive else { return }
     guard let inquiry = activeInquiry, inquiry.id == inquiryId else { return }
@@ -298,7 +296,6 @@ extension HarnessInquiryDockModel {
     submitAnswer(inquiryId: inquiry.id, answer: .permission(optionId: optionId))
   }
 
-  /// 主窓単一関門（`firstResponder === dockFocusView`）から届くドック操作キーを処理する。
   func handleDockKey(_ key: HarnessDockKey, isRepeat: Bool) {
     if isRepeat, key.ignoresRepeat { return }
     guard let inquiry = activeInquiry else { return }
@@ -310,7 +307,6 @@ extension HarnessInquiryDockModel {
     }
   }
 
-  /// 許可確認ドックから「以降すべて自動許可」へ昇格する（350ms 誤操作保護・切替中一元抑止・ID 錨エラー帰属）。
   func elevateToNoConfirmationFromClick(inquiryId: String) {
     guard !isApprovalPolicyBusy, !isConfirmGuardActive, let stream, stream.isLive,
       stream.approvalPolicy != .never

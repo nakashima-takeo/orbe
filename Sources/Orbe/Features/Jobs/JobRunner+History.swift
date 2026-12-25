@@ -2,7 +2,6 @@ import Foundation
 import OrbeJobCore
 import OrbeSessionLog
 
-/// 実行の参照。保存できていない変化があるときは、最後に保存した内容を返す。
 extension JobRunner {
   func history(in scope: JobScope, before: Int?, limit: Int) throws -> RunPage {
     try requireReady()
@@ -19,8 +18,6 @@ extension JobRunner {
     return try store.detail(of: run)
   }
 
-  /// 実行かステップの会話。利用者が見たいはずの順に並ぶ。
-  /// 長く待っている確認待ち、失敗したステップ、最後に終わったもの、動作中のものの順。
   func conversationsToOpen(of run: UUID, step: String? = nil) throws -> [StepConversation] {
     try requireReady()
     let all = try store.conversations(of: run, step: step)
@@ -32,8 +29,6 @@ extension JobRunner {
     return waiting + others.filter(\.hasFailed) + others.filter { !$0.hasFailed }
   }
 
-  /// 終わっていない実行のステップが、動かしている会話か使い終えた会話か。操作できるようになるまでは分からないので、
-  /// ジョブの会話をすべて使っているとみなす。
   func isUsing(_ conversation: UUID) -> Bool {
     switch phase {
     case .preparing: harness.isJobConversation(conversation)
@@ -46,14 +41,12 @@ extension JobRunner {
     }
   }
 
-  /// 始められずに待っている理由。実行の ID で引く。
   func waits() throws -> [UUID: [JobWait]] {
     let capacities = Dictionary(
       uniqueKeysWithValues: try store.resources().map { ($0.name, $0.capacity) })
     return Dictionary(grouping: runs.waits(capacities: capacities), by: \.run)
   }
 
-  /// 動いているステップのエージェントが、利用枠の回復を待っていることの説明。ステップの ID で引く。
   func quotaWaits(of run: UUID) -> [String: String] {
     let waiting = conversations.filter { $0.address.run == run }.compactMap { running in
       let waits = running.hub?.sessionList.compactMap(\.recoveryWait) ?? []
@@ -69,7 +62,6 @@ extension JobRunner {
     return Dictionary(uniqueKeysWithValues: waiting)
   }
 
-  /// 動いているステップの記録には、今までに受け取った出力を入れる。受け取りは裏で行い、終わったら `body` を呼ぶ。
   func readLog(
     of run: UUID, _ range: RunLogRange, _ body: @escaping @MainActor (RunLog) -> Void
   ) throws {
@@ -98,7 +90,6 @@ extension JobRunner {
   }
 }
 
-/// 実行が落ち着く（終わるか、確認待ちになる）のを待つもの。
 struct RunWaiter {
   let run: UUID
   let cancelTimeout: () -> Void
@@ -106,8 +97,6 @@ struct RunWaiter {
 }
 
 extension JobRunner {
-  /// 実行が終わるか、確認待ちになるか、`seconds` 秒が過ぎたら、`wake` を 1 回だけ呼ぶ。すでに終わっているか、確認待ちなら、その場で呼ぶ。
-  /// ジョブ基盤が使えなくなったときと、待つ間に実行が履歴から消えたときも呼ぶので、`wake` の中で実行を読み直す。
   func wait(
     for run: UUID, seconds: TimeInterval,
     _ wake: @escaping @MainActor (_ timedOut: Bool) -> Void
@@ -121,7 +110,6 @@ extension JobRunner {
     runWaiters[id] = RunWaiter(run: run, cancelTimeout: cancel, wake: wake)
   }
 
-  /// この実行の変化を保存する前に知らせると、続く参照が、終わる前の内容を返す。
   private func isSettled(_ run: UUID) -> Bool {
     guard phase == .ready else { return true }
     let current = runs[run]
@@ -129,7 +117,6 @@ extension JobRunner {
     return current.map { $0.status == .waitingInput } ?? true
   }
 
-  /// 待っていた実行が落ち着いた `RunWaiter` を起こす。
   func wakeRunWaiters() {
     let woken = runWaiters.filter { isSettled($0.value.run) }
     for (id, waiter) in woken {
@@ -151,7 +138,6 @@ extension JobScope {
 }
 
 extension ActiveJobRuns {
-  /// まだ始まっていない回。ほかのジョブから呼ばれた実行は含まない。
   func waitingRuns(in scope: JobScope) -> [JobRun] {
     runs.filter { $0.caller == nil && scope.contains($0.job) && $0.status == .queued }
   }

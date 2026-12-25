@@ -1,22 +1,12 @@
 import AppKit
 
-/// 標準のセレクタ（NSStandardKeyBindingResponding）→ 編集のコマンドの表。割り当ては macOS のキー割り当てに任せ、意味は
-/// VS Code の同じ役のコマンドに合わせる（→ `EditCommands`）。`perform(#selector(...))` で呼ばれても効く。コマンドは
-/// 主の場の編集係が行う。スクロールだけのセレクタは編集の状態に触れず、面がスクロールの位置を置く。選べる文（絵の差し込みの
-/// 文か、面の並びが描く絵の文）が主の間は `copy:`・`selectAll:`・`cancelOperation:` だけが効き、ほかは何もしない（メニュー
-/// でも無効）。表に無い
-/// セレクタは AppKit の既定（responder chain で探し、無ければ警告音）。
 extension MetalTextView {
-  /// 主が選べる文（並びの絵の文か、キーの行き先の面の絵の差し込みの文）か。その間は ⌘C・⌘A・Esc だけが効く。
   var zoneTextIsPrimary: Bool { place?.primary == .stackText || surface?.primary == .zoneText }
 
-  /// 主の選べる文で選んでいる文（空なら nil）。
   var zoneSelectedText: String? {
     place?.primary == .stackText ? place?.stack.selectedText : surface?.zoneSelectedText
   }
 
-  /// 主か並びが受けるコマンド 1 つを行う。メインメニューのキー（⌘V など）は `keyDown` を通らずにここへ届くので、利用者の
-  /// 操作をここで知らせる。コマンドは面自身の入力（打鍵の中で届けば打鍵の処理の終わり、メニューから届けばその場で出す）。
   func command(_ body: () -> Void) {
     userDidInput(on: surface)
     place?.inputScope(body)
@@ -29,8 +19,6 @@ extension MetalTextView {
   private func move(_ movement: Movement, _ extending: Bool = false) {
     run(.move(movement, extending: extending))
   }
-
-  // MARK: - 移動
 
   override func moveLeft(_ sender: Any?) { move(.left) }
   override func moveRight(_ sender: Any?) { move(.right) }
@@ -86,10 +74,6 @@ extension MetalTextView {
   override func pageUpAndModifySelection(_ sender: Any?) { move(.pageUp, true) }
   override func pageDownAndModifySelection(_ sender: Any?) { move(.pageDown, true) }
 
-  // MARK: - スクロールだけ
-
-  /// スクロールだけのキー（選べる文が主の間は効かない）。受けるのは並び（キーの行き先の面の有無と位置に依らず、
-  /// 並びを今の位置から動かす）。
   private func scroll(_ body: (MetalSurfaceStack) -> Void) {
     guard let place, !zoneTextIsPrimary else { return }
     command { body(place.stack) }
@@ -107,9 +91,6 @@ extension MetalTextView {
   }
   override func centerSelectionInVisibleArea(_ sender: Any?) { run(.centerSelection) }
 
-  // MARK: - 選択
-
-  /// 全部を選ぶ（主が選べる文なら、そのまとまり全体）。
   override func selectAll(_ sender: Any?) {
     if let place, place.primary == .stackText {
       return command { place.stack.selectAllText() }
@@ -120,8 +101,6 @@ extension MetalTextView {
   override func selectLine(_ sender: Any?) { run(.selectLine) }
   override func selectParagraph(_ sender: Any?) { run(.selectLine) }
   override func selectWord(_ sender: Any?) { run(.selectWord) }
-
-  // MARK: - 挿入
 
   override func insertText(_ insertString: Any) {
     insertText(insertString, replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -138,14 +117,10 @@ extension MetalTextView {
   override func insertSingleQuoteIgnoringSubstitution(_ sender: Any?) { run(.insert("'")) }
   override func insertDoubleQuoteIgnoringSubstitution(_ sender: Any?) { run(.insert("\"")) }
   override func indent(_ sender: Any?) { run(.indent) }
-  /// ⌃/——右から左の印（U+200F）と `/`（NSTextView と同じ）。
   @objc func insertRightToLeftSlash(_ sender: Any?) { run(.insert("\u{200F}/")) }
-
-  // MARK: - 削除・キル・入れ替え・大小文字・マーク
 
   override func deleteBackward(_ sender: Any?) { run(.deleteBackward) }
   override func deleteForward(_ sender: Any?) { run(.deleteForward) }
-  /// テンキーの Clear——選択を消す（NSTextView と同じ。選択が無ければ何もしない）。
   @objc func delete(_ sender: Any?) { run(.deleteSelection) }
   override func deleteBackwardByDecomposingPreviousCharacter(_ sender: Any?) {
     run(.deleteBackwardDecomposing)
@@ -167,8 +142,6 @@ extension MetalTextView {
   override func deleteToMark(_ sender: Any?) { run(.deleteToMark) }
   override func swapWithMark(_ sender: Any?) { run(.swapWithMark) }
 
-  // MARK: - 複数カーソル（キーは `MetalTextView.multiCursorKeys`）
-
   @objc func addSelectionToNextFindMatch(_ sender: Any?) { run(.addNextOccurrence) }
   @objc func selectHighlights(_ sender: Any?) { run(.selectAllOccurrences) }
   @objc func insertCursorAbove(_ sender: Any?) { run(.insertCursor(below: false)) }
@@ -177,9 +150,6 @@ extension MetalTextView {
     command { surface?.primarySite?.editor.undoCursors() }
   }
 
-  /// Esc——主が面の並びの絵の文なら、主をキーの行き先の面へ戻す。主が絵の差し込みの文か入力欄なら本文を主にする。本文が
-  /// 主なら、先に載せる側へ問い（検索バーを閉じる）、使われなければカーソルを 1 本に戻すか選択を解く。変換中（IME が
-  /// 使わなかった）は何もしない。
   override func cancelOperation(_ sender: Any?) {
     if let place, place.primary == .stackText {
       return command { place.returnPrimaryToKeySurface() }
@@ -192,9 +162,6 @@ extension MetalTextView {
     }
   }
 
-  // MARK: - 何もしない
-
-  /// 補完は持たない。
   override func complete(_ sender: Any?) {}
   @objc func noop(_ sender: Any?) {}
   override func makeBaseWritingDirectionNatural(_ sender: Any?) {}
@@ -204,13 +171,8 @@ extension MetalTextView {
   override func makeTextWritingDirectionLeftToRight(_ sender: Any?) {}
   override func makeTextWritingDirectionRightToLeft(_ sender: Any?) {}
 
-  // MARK: - undo
-
-  /// 主の場の undo の入れ物。Edit メニューの ⌘Z / ⌘⇧Z の有効・無効と、`undoManager` を読む部品がこれを見る。
   override var undoManager: UndoManager? { surface?.primarySite?.editor.undoManager }
 
-  /// Edit メニューの `undo:` が窓の既定の入れ物へ行かず面へ届くための中継。変換中（IME が ⌘Z を使わなかった）は変換を
-  /// 取り消すだけで、undo の履歴に触れない。主の場が読むだけなら何もしない。
   @objc func undo(_ sender: Any?) {
     command {
       guard !composing else { return cancelComposition() }
@@ -227,10 +189,8 @@ extension MetalTextView {
     }
   }
 
-  /// 主の場が文を編集できる（主が選べる文なら false）。
   var editable: Bool { surface?.primarySite?.isEditable ?? false }
 
-  /// メニューに出る、文を変えるセレクタ（読むだけの主の場では無効。コマンドそのものは編集係が止める）。
   static let editingSelectors: Set<Selector> = [
     #selector(undo(_:)), #selector(redo(_:)), #selector(cut(_:)), #selector(paste(_:)),
     #selector(pasteAsPlainText(_:)), #selector(delete(_:)), #selector(uppercaseWord(_:)),
@@ -243,9 +203,6 @@ extension MetalTextView {
 }
 
 extension MetalTextView: NSMenuItemValidation {
-  /// 変換中の取り消す・やり直すは、変換の取り消しとしていつも有効。コピー・カットはいつも有効（選択が空なら行を写す）。
-  /// ペーストは平文かファイルがあるときだけ。選べる文が主の間は、コピー（選択があるとき）と全部を選ぶだけが有効。主の場が
-  /// 読むだけなら、文を変える項目は無効。
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
     if zoneTextIsPrimary {
       switch menuItem.action {
@@ -267,7 +224,6 @@ extension MetalTextView: NSMenuItemValidation {
   }
 }
 
-/// キーの組——修飾（⌘⇧⌥⌃）と、矢印か修飾を除いた字（小文字）。矢印に付く function・numericPad の印は見ない。
 struct KeyChord: Hashable {
   private let key: String
   private let modifiers: NSEvent.ModifierFlags.RawValue

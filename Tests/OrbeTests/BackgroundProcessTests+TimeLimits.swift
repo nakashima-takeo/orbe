@@ -3,13 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 裏の 1 回の時間の上限——経過時間の上限は、出力が流れていても延びず、無出力の上限は、最後の出力から数える。手で進める時計を渡した
-/// 実行の上で確かめる。
-///
-/// 壊れると何が起きるか。終わらない子プロセスを待つ処理が永久に止まる。
 extension BackgroundProcessTests {
-  /// `timed` の実行が始まり、上限の予約を張るのを待って返す。張られた時点（時刻を進める前）の、期限までの長さを、渡した上限
-  /// `expected` と比べる。
   func awaitLimit(
     expected: TimeInterval, file: StaticString = #filePath, line: UInt = #line
   ) throws -> ManualClock.Reservation {
@@ -22,7 +16,6 @@ extension BackgroundProcessTests {
     return limit
   }
 
-  /// `timed` の実行が、上限の予約 `limit` の後に張る猶予の予約を、上限より手前の期限で張られるのを待って返す。
   func awaitGrace(
     before limit: ManualClock.Reservation, _ message: String, file: StaticString = #filePath,
     line: UInt = #line
@@ -42,11 +35,9 @@ extension BackgroundProcessTests {
     XCTAssertEqual(try outcome(of: pending).ending, .limited(.elapsed))
   }
 
-  /// 出力が流れていても、経過時間の上限は延びない。
   func testElapsedLimitStopsEvenWhileOutputFlows() throws {
     let go = scratch("go")
     let flowed = scratch("flowed")
-    // pipe の容量（最大 64KB）を超える出力は、読まれなければ書き終わらない。`flowed` が現れたら、出力は届いている。
     let pending = start(
       timed(
         spec(

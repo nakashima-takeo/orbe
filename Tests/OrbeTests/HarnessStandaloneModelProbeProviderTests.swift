@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 未接続の CLI からのモデル候補の読み取り（`claude` / `codex` の `session/options` 交換、`agy models` の一覧）を守る。
-///
-/// 壊れると何が起きるか: 応答の前に通知を送るアダプタ（`claude` の認証状態通知など）で候補を取れない。`agy models` の
-/// effort 別の行が別モデルとして並ぶ、または ACP 接続のモデル ID と食い違って切り替えに使えない。
 final class HarnessStandaloneModelProbeProviderTests: OrbeTestCase {
   private func writeScript(_ name: String, _ body: String) throws -> String {
     let url = TestScratch.caseDir.appendingPathComponent(name)
@@ -16,7 +12,6 @@ final class HarnessStandaloneModelProbeProviderTests: OrbeTestCase {
     return "'\(url.path)'"
   }
 
-  /// 応答の前に届く通知と、別の要求への応答を読み飛ばし、`session/options` のモデル候補と現在モデルを読む。
   func testSessionOptionsSkipsNotificationsAndUnrelatedResponses() throws {
     let command = try writeScript(
       "options.sh",
@@ -55,7 +50,6 @@ final class HarnessStandaloneModelProbeProviderTests: OrbeTestCase {
         origin: .acp))
   }
 
-  /// `agy models` の effort 別の行は effort 接尾辞を除いたファミリ ID 1 つへまとめ、未知の接尾辞は除かない。
   func testAgyModelsCollapsesEffortVariantsAndKeepsUnknownSuffixes() {
     let output = """
       gemini-3-pro-high\tGemini 3 Pro (high)

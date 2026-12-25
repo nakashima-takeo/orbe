@@ -6,13 +6,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 承認ポリシーポップオーバー（`HarnessApprovalPolicyPaletteModel`）の固定 3 択（Ask・Auto・Allow all）・
-/// 現在値の初期選択・排他ブロック 4 種・同一ポリシー即閉鎖・実行時拒否の非閉鎖表示・成功閉鎖・閉鎖後の解放・
-/// 次ターン反映案内の追従、および実 `WindowController` 上でのライブ追従・離脱／非ライブ自動閉鎖・
-/// 過去ログ／モーダル抑止を守る。
 extension HarnessPalettesTests {
-  /// 3 択の用語（UI 言語に依らず `Ask` / `Auto` / `Allow all`）・現在値の初期選択・排他ブロック 4 種の個別理由と操作抑止・同一ポリシー即閉鎖・
-  /// 拒否時の非閉鎖＋状態帯の無害化済みエラー＋選択保持・成功閉鎖を守る。
   func testApprovalPolicyPaletteRowsBlockersSamePolicyRejectAndSuccess() {
     let loc = LocalizationStore(language: .ja)
     XCTAssertEqual(
@@ -69,7 +63,6 @@ extension HarnessPalettesTests {
     XCTAssertEqual(stub.applied, [.ask, .never])
   }
 
-  /// 閉鎖後に強参照サイクルなく解放され、次ターン反映案内の有無が変わっても選択を保つ。
   func testApprovalPolicyPaletteReleasesWithoutRetainCycleAndTracksNextTurnNotice() {
     weak var weakPalette: HarnessApprovalPolicyPaletteModel?
     let stub = HarnessApprovalPolicyTargetStub(
@@ -97,8 +90,6 @@ extension HarnessPalettesTests {
     XCTAssertNil(weakPalette, "閉鎖後に HarnessApprovalPolicyPaletteModel が解放される")
   }
 
-  /// 実 `WindowController` で承認ポリシーポップオーバーのライブ追従・タブ／workspace／面切替自動閉鎖・
-  /// 非ライブ化自動閉鎖・過去ログおよびモーダル抑止を守る。
   func testWindowControllerApprovalPolicyPaletteLiveSyncDetachedAndNonLiveDismiss() throws {
     let dirA = TestScratch.caseDir.appendingPathComponent("ap-ws-a", isDirectory: true)
     let dirB = TestScratch.caseDir.appendingPathComponent("ap-ws-b", isDirectory: true)
@@ -147,7 +138,6 @@ extension HarnessPalettesTests {
     stream: HarnessStreamModel,
     hub: HarnessHub
   ) throws {
-    // ツールバーのアクションから開き、ポップオーバーの選択で実ハブのポリシーを切り替える。
     stream.openApprovalPolicyPalette()
     XCTAssertEqual(wc.model.overlay, .harnessApprovalPolicyPalette)
     let palette = try XCTUnwrap(wc.model.harnessApprovalPolicyPalette)
@@ -157,7 +147,6 @@ extension HarnessPalettesTests {
       timeout: Support.timeout, "確定で実ハブが .never へ切り替わり自動閉鎖する")
     XCTAssertEqual(stream.approvalPolicy, .never)
 
-    // タブ切替・エディター面切替・workspace 切替で自動閉鎖・解放される。
     wc.showHarnessApprovalPolicyPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .harnessApprovalPolicyPalette)
     XCTAssertEqual(stream.activePopoverKind, .approvalPolicy, "開いている間はツールバーのボタンを開状態にする")
@@ -181,13 +170,11 @@ extension HarnessPalettesTests {
     XCTAssertEqual(wc.model.overlay, .none, "workspace 切替で自動閉鎖される")
     wc.switchWorkspace(to: 0)
 
-    // モーダル表示中は開けない。
     wc.model.overlay = .languageSelect
     wc.showHarnessApprovalPolicyPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .languageSelect)
     wc.model.overlay = .none
 
-    // 非ライブ化で自動閉鎖し、過去ログ閲覧中は開けない。
     wc.showHarnessApprovalPolicyPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .harnessApprovalPolicyPalette)
     body.binding = .failed("exited")
@@ -209,8 +196,6 @@ extension HarnessPalettesTests {
     XCTAssertEqual(wc.model.overlay, .none, "過去ログ閲覧時は承認ポリシーポップオーバーを開かない")
   }
 
-  /// カードは器に許す最大の高さを超えない。高さが足りないときは状態帯を上端に残し、選択肢と次ターン反映の案内を
-  /// 残りの高さで内部スクロールさせる（器から上へはみ出さない）。
   func testApprovalPolicyCardStaysWithinMaxHeight() {
     let palette = DesignSceneFixtures.harnessApprovalPolicyPopoverModel(
       blocker: .switching, hasRunningNextTurnApprovalSession: true)

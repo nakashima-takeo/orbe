@@ -4,22 +4,14 @@ import XCTest
 
 @testable import Orbe
 
-/// 差分のステージ操作モデル（`DiffStage`・`DiffRows+Stage`）の純関数テスト。
-/// 片側不在の末尾改行センチネル除外、3 層非重なり座標オフセット変換、⇧ 範囲選択・並列ドラッグ、
-/// 選択交差ハンクのガターボタン配置と並列左面転写を検証する。
-///
-/// 壊れると何が起きるか。新規・削除ファイルで `LinePatch` が無視する末尾空行が選択可能になり破棄件数やゴミ箱判定が食い違う、
-/// 3 層差分で上段の行数変化後に別行がステージ・解除される、並列で選択行のガター塗りやボタンが消える。
 @MainActor
 final class DiffStageTests: OrbeTestCase {
   let key = EditorDiff.Key(root: "/repo", path: "a.swift", kind: .allChanges)
 
-  /// `RowLayout.lineSpan(ofLine:)` と同じ区間引継ぎで、行 `line` に実効適用される `LineSpan` を返す。
   func effectiveSpan(ofLine line: Int, in spans: [LineSpan]) -> LineSpan? {
     spans.last(where: { $0.line <= line })
   }
 
-  /// 片側不在ファイルでは末尾 `\n` のセンチネル行を除外し、0 バイト空ファイル・末尾 `\n` なし・両側実在では除外しない。
   func testOneSidedTrailingNewlineSentinelExcluded() throws {
     let addedRope = TextRope("a\nb\n")
     let addedValid = DiffStage.ValidLines(old: nil, new: addedRope)
@@ -57,7 +49,6 @@ final class DiffStageTests: OrbeTestCase {
       removedBuilt.actions[1].selection, LinePatch.Selection(oldLines: [0, 1], newLines: []))
     XCTAssertEqual(removedBuilt.actions[1].lineCount, 2)
 
-    // 並列でも片側不在の末尾センチネル行は選択不可・ガター塗りなし（.unstaged および .staged 左詰め物）。
     let addedSide = DiffRows.stagedSide(
       addedHunks, old: DiffRows.Side(nil), new: DiffRows.Side(addedRope),
       stage: .init(mode: addedMode, selection: nil))
@@ -83,7 +74,6 @@ final class DiffStageTests: OrbeTestCase {
     XCTAssertNil(stagedPads[2].gutterButtons)
   }
 
-  /// 0 バイト空ファイル（追加・削除）・1 バイト改行のみ・末尾 `\n` なし・両側実在の境界を検証する。
   func testEmptyNoNewlineAndBothPresentLinesAreNotExcluded() {
     let emptyRope = TextRope("")
     let emptyAdded = DiffRows.stagedInline(
@@ -106,7 +96,6 @@ final class DiffStageTests: OrbeTestCase {
       emptyRemoved.actions[0].selection, LinePatch.Selection(oldLines: [0], newLines: []),
       "0 バイト削除も行 0 対象")
 
-    // 1 バイト改行のみ "\n": 行 0 は実体行、行 1 は末尾センチネルとして除外
     let singleLF = TextRope("\n")
     let lfBuilt = DiffRows.stagedInline(
       DiffRows.hunks(old: nil, new: singleLF, limit: LineDiff.diff),
@@ -140,7 +129,6 @@ final class DiffStageTests: OrbeTestCase {
     XCTAssertEqual(
       bothBuilt.actions[1].selection.newLines, [1], "両側実在では末尾空行トークンも対象に含める")
 
-    // String 版 SideText も TextRope 版と同じ境界（空・"\n"・末尾 "\n"・末尾改行なし）を返す。
     for sample in ["", "\n", "a\nb\n", "a\nb"] {
       XCTAssertEqual(
         DiffStage.ValidLines(old: .absent, new: DiffStage.SideText(sample)),
@@ -152,8 +140,6 @@ final class DiffStageTests: OrbeTestCase {
     }
   }
 
-  /// `AM` で `splitPureAdditions` により末尾センチネル行のみの `.staged` セグメントが生じても、
-  /// ガターボタン・`numberSelectGroup`・進捗比カウントから除外される。
   func testAllChangesAMSentinelOnlySegmentHasNoButtonsOrSelectGroup() throws {
     let indexRope = TextRope("a\nb\n")
     let worktreeRope = TextRope("a\nB\n")
@@ -176,7 +162,6 @@ final class DiffStageTests: OrbeTestCase {
       segments: segments, stagedValid: stagedValid, unstagedValid: unstagedValid)
     XCTAssertEqual(progress, DiffStageProgress(staged: 2, total: 3), "空セグメントは進捗に数えない")
 
-    // 並列側でも末尾センチネルのみのセグメントは右 span・左詰め物とも選択不可・ガター塗りなし・ボタンなし。
     let builtSide = DiffRows.stagedLayeredSide(
       segments, old: DiffRows.Side(nil), new: DiffRows.Side(worktreeRope),
       stage: .init(mode: mode, selection: nil))
@@ -193,9 +178,7 @@ final class DiffStageTests: OrbeTestCase {
       "並列でも末尾センチネル専用セグメントには解除ボタンを出さない")
   }
 
-  /// 3 層非重なりセグメントでは、上段の変更でずれた `HEAD`/`worktree` 行番号を `index` 座標へ正確に変換する。
   func testThreeWayNonOverlapCoordinateOffsetMapping() throws {
-    // 上段に未ステージ 1 行 → 4 行（offset +3）、下段にステージ済み追加（HEAD 5..<5, index 5..<7, worktree 8..<10）。
     let segUnstaged = DiffLayers.Segment(
       head: 1..<2, index: 1..<2, worktree: 1..<5, kind: .unstaged)
     let segStaged = DiffLayers.Segment(
@@ -216,7 +199,6 @@ final class DiffStageTests: OrbeTestCase {
     let unstageAction = try XCTUnwrap(built.actions.first(where: { $0.operation == .unstage }))
     XCTAssertEqual(unstageAction.selection, LinePatch.Selection(oldLines: [], newLines: [5, 6]))
 
-    // 上段にステージ済み 1 行 → 4 行、下段に未ステージ削除（HEAD 5..<7, index 8..<10, worktree 8..<8）。
     let segStagedTop = DiffLayers.Segment(
       head: 1..<2, index: 1..<5, worktree: 1..<5, kind: .staged)
     let segUnstagedBot = DiffLayers.Segment(
@@ -236,7 +218,6 @@ final class DiffStageTests: OrbeTestCase {
     XCTAssertEqual(stageAction.selection, LinePatch.Selection(oldLines: [8, 9], newLines: []))
   }
 
-  /// ⇧ 範囲選択は同一区分の複数ハンクを跨いで選択でき、並列ドラッグは押した面のみを更新する。
   func testShiftExtendAndParallelDragSelection() {
     let hunks = [
       LineHunk(old: 1..<3, new: 1..<3),
@@ -276,8 +257,6 @@ final class DiffStageTests: OrbeTestCase {
     XCTAssertNil(cleared, "既選択行からの解除ドラッグで空になれば nil")
   }
 
-  /// 選択行交差ハンクは通常ボタンを隠して選択先頭行 1 箇所のみに選択用ボタンを置き、
-  /// 並列では右面のみ選択の段でも左面の詰め物行へ選択塗りとボタンを転写する。
   func testSelectionGutterButtonsAndSideLeftTransfer() throws {
     let hunks = [
       LineHunk(old: 1..<2, new: 1..<4),

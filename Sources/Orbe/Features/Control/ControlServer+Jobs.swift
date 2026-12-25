@@ -1,9 +1,7 @@
 import Foundation
 import OrbeJobCore
 
-/// ジョブ基盤が応える動詞の、待ち合わせと、エラーと値の変換。
 extension ControlServer {
-  /// ジョブ基盤が使えるようになるのを待ち、main で `body` を呼んで、結果を返す。`body` が nil を返したら、応答は `body` が後で書く。
   func withJobs(
     id: Any?, conn: Connection, missing: String,
     _ body: @escaping @MainActor (JobRunner) throws -> [String: Any]?
@@ -28,7 +26,6 @@ extension ControlServer {
     }
   }
 
-  /// `missing` は、宛先が無いときのメッセージの主語。
   static func jobError(_ error: Error, missing: String) -> ControlError {
     switch error {
     case let error as ControlError: error
@@ -49,7 +46,6 @@ extension ControlServer {
 }
 
 extension JSONValue {
-  /// 応答に載せる形。数は `NSDecimalNumber` にする。`Double` にすると、書き出しで小数が変わる。
   var controlValue: Any {
     switch self {
     case .null: NSNull()

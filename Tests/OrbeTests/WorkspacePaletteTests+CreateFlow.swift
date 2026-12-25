@@ -2,10 +2,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 一覧末尾に常設する作成導線行（＋ 新規ワークスペース）。絞り込みに関わらず 1 本だけ並び、
-/// 入力欄の文字列が既存名と完全一致しなければ、それを行ラベルへ映して作成フォームへ引き継ぐ。
 extension WorkspacePaletteTests {
-  // MARK: - 末尾常設の「＋ 新規ワークスペース」行
 
   func testExactMatchCreateFlowRowCarriesNoSeed() {
     let p = palette()
@@ -17,12 +14,11 @@ extension WorkspacePaletteTests {
     type(p, "api")
     send(p, enter)
     XCTAssertEqual(switched, 1, "完全一致名の Enter は switch")
-    send(p, down)  // 一致行の次＝末尾の作成導線行
+    send(p, down)
     send(p, enter)
     XCTAssertEqual(seed, .some(nil), "完全同名があるときは名前を引き継がない")
   }
 
-  /// 引き継ぐ名前の有無で行ラベルが 2 態に変わる（行は常に 1 本）。
   func testCreateFlowRowLabelCarriesSeedName() {
     let p = palette()
     p.setItems(items([("default", true), ("api", false)]))
@@ -36,14 +32,13 @@ extension WorkspacePaletteTests {
   }
 
   func testRightArrowOnCreateRowDoesNotDrill() {
-    // 作成導線行で → を押しても潜らない（workspace 行でないため）。Enter は作成フォームのまま。
     let p = palette()
     var seed: String??
     p.onCreateFlow = { seed = $0 }
     p.setItems(items([("default", true)]))
-    type(p, "infra")  // rows: 作成導線行のみ
-    send(p, right)  // → は無視（潜らない）
-    send(p, enter)  // 一覧のまま作成フォームへ
+    type(p, "infra")
+    send(p, right)
+    send(p, enter)
     XCTAssertEqual(seed, "infra", "作成導線行では → で潜らず Enter で作成フォームへ")
   }
 }

@@ -1,9 +1,6 @@
 import Foundation
 
-/// ターン結果（`outcome`）の表示片と、完了ターンの着地メタ（種別・モデル・所要時間）の整形。
 extension HarnessStreamEntryMapper {
-  /// ターン結果の写像。報告先送りはログ行、待ち条件なしの着地完了はメタ行（メタなしは区間境界）、
-  /// 全候補枯渇による停止は枯渇ログ、子・質問・親待ちへの途中完了は作業区間を分断しない透過扱いにする。
   static func mapOutcomeEntry(id: String, outcome: HarnessTurnOutcome) -> CommittedMapping {
     switch outcome {
     case .completed(let waits, _, let held, let meta):
@@ -51,7 +48,6 @@ extension HarnessStreamEntryMapper {
     }
   }
 
-  /// 完了メタの 1 行の部品（`<model> (<cli>) · <所要時間>`）。表示できる項目が無ければ `nil`。
   static func turnMetaDisplay(_ meta: HarnessTurnMeta) -> HarnessTurnMetaDisplay? {
     let model = HarnessTextSanitizer.sanitizeOptionalTitle(meta.model).flatMap {
       $0.isEmpty ? nil : $0
@@ -64,8 +60,6 @@ extension HarnessStreamEntryMapper {
       ? nil : display
   }
 
-  /// ロケール非依存の所要時間表記。1 分未満は 0.1 秒単位、1 時間未満は分秒、それ以上は時分。
-  /// 0.1 秒丸めで 60 秒へ繰り上がる値（59.95 秒以上）は分秒表記へ送り、`60.0s` を出さない。
   static func formatTurnDuration(ms: Int) -> String {
     let clamped = max(0, ms)
     let tenths = (clamped + 50) / 100

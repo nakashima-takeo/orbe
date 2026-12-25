@@ -4,14 +4,10 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 折り返す面——長い行が本文の区画の幅で段に分かれ、縦の並び・当たり・キャレットの移動が段の単位になる。壊れると、長い
-/// 行の右が隠れる、クリックした字と違う所にキャレットが入る、↑↓ が段を飛ばす、段の終わりで打った字が別の段に入る、窓の
-/// 幅を変えると読んでいた所が飛ぶ。
 @MainActor
 final class SurfaceWrapTests: EngineTestCase {
   private let size = CGSize(width: 420, height: 300)
 
-  /// 語が並ぶ長い行と、短い行。
   var sample: String {
     (0..<40).map { "word\($0)" }.joined(separator: " ") + "\nshort\n"
   }
@@ -41,7 +37,6 @@ final class SurfaceWrapTests: EngineTestCase {
     XCTAssertTrue(first.hasSuffix(" "), "空白の後ろで分ける: \(first)")
   }
 
-  /// 続きの段を押すと、その段の字にキャレットが入る。段の終わりより右を押すと段の終わり（付き）に入り、打った字はそこに入る。
   func testClickingTheSegmentsOfAWrappedLine() throws {
     let opened = try opened()
     let wrap = try wrap(opened)
@@ -56,7 +51,6 @@ final class SurfaceWrapTests: EngineTestCase {
       "段の終わりで打った字は、その位置に入る")
   }
 
-  /// 段の数が変わらない打鍵でも、段の始まりが動けば、描画スレッドが新しい段の始まりで描く。
   func testTypingThatMovesTheSegmentStartsReachesTheDrawing() throws {
     let opened = try opened()
     let before = try wrap(opened)
@@ -68,7 +62,6 @@ final class SurfaceWrapTests: EngineTestCase {
     XCTAssertEqual(opened.surface.drawn.rows.wrap(ofLine: 0)?.starts, after.starts)
   }
 
-  /// ↑↓ は段を 1 つずつ動き、⌘→ は段の終わり、⌘← は段の頭へ動く。
   func testKeysMoveBySegments() throws {
     let opened = try opened()
     let wrap = try wrap(opened)
@@ -87,7 +80,6 @@ final class SurfaceWrapTests: EngineTestCase {
     XCTAssertFalse(opened.surface.editor.state.cursors.primary.upstream)
   }
 
-  /// 窓の幅を変えると、見えていた先頭の段の頭の字が、先頭に見える段に残る。
   func testResizingKeepsTheFirstVisibleCharacter() throws {
     let text = (0..<60).map { line in (0..<30).map { "w\(line)x\($0)" }.joined(separator: " ") }
       .joined(separator: "\n")
@@ -107,8 +99,6 @@ final class SurfaceWrapTests: EngineTestCase {
       "読んでいた字の段が先頭に見える")
   }
 
-  /// 折り返す字の量が上限を超える本文は折り返さない。打って上限をまたげば、その場で切り替わり、先頭に見えていた段を
-  /// 含む文書の行が、切り替えた後も先頭に見える。
   func testCrossingTheLimitSwitchesWrappingAndKeepsTheFirstVisibleLine() throws {
     let text = (0..<60).map { line in (0..<30).map { "w\(line)x\($0)" }.joined(separator: " ") }
       .joined(separator: "\n")
@@ -133,8 +123,6 @@ final class SurfaceWrapTests: EngineTestCase {
     XCTAssertEqual(surface.viewport.top.line, top.line, "折り返す面に戻っても同じ行")
   }
 
-  /// 貼り付けで本文が上限を越え、折り返しを外す取引でも、貼り終えた位置のキャレットが見える（見せる位置を、外した後の並びで
-  /// 決める）。
   func testTheCaretIsShownAfterAPasteCrossesTheLimit() throws {
     let opened = try opened(String(repeating: "s\n", count: 60_000))
     XCTAssertNotNil(opened.surface.rows.wrapping, "前提: 上限より小さい本文は折り返す")

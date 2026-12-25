@@ -4,12 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessDiffBuilder` の純削除＋行ズレ・末尾コンテキスト打ち切り・CRLF／混在改行・
-/// 入力サイズ／行数安全上限・1 行スカラ上限・Bidi／制御文字可視化置換、
-/// `HarnessMarkdown` 脚注保護、および `HarnessDiffBlockView` の適用済み・未適用の案内 / 500 スカラパスを守る。
 extension HarnessDiffAndMarkdownTests {
-  /// 純削除ハンクで行数ズレが生じた後のハンク間文脈・後続ハンク行番号と、
-  /// 最終ハンク後の末尾コンテキスト打ち切り（`contextLines` 超過分を出さない）を守る。
   func testDiffBuilderPureDeletionLineShiftAndTrailingContextCutoff() {
     let oldText =
       ["keep0", "del1", "del2", "m1", "m2", "skip", "m3", "m4", "oldTail", "t1", "t2", "t3"]
@@ -40,8 +35,6 @@ extension HarnessDiffAndMarkdownTests {
       "純削除後の行ズレ座標・後続ハンク行番号・末尾 2 行打ち切り（t3 非出力）を正確に保つ")
   }
 
-  /// CRLF 新規ファイル・4 行目以降の CRLF 編集・CRLF/LF 混在ファイルで
-  /// `0x0A` 分割と行末 `\r` 除去が行われ、空表示や行ズレを起こさない。
   func testDiffBuilderHandlesCRLFNewEditedAndMixedLineEndings() {
     let newCRLF = HarnessDiffBuilder.build(oldText: nil, newText: "first\r\nsecond\r\n")
     XCTAssertEqual(newCRLF.addedCount, 2, "新規 CRLF ファイルが 1 行に潰れない")
@@ -78,17 +71,13 @@ extension HarnessDiffAndMarkdownTests {
       "CRLF/LF 混在ファイルでも行ズレせず行末 \\r を残さない")
   }
 
-  /// 入力バイト／行数安全上限で `isInputTooLarge == true` を即返し、
-  /// 表示行の 2,000 スカラ上限（末尾 `"…"`）と Bidi／制御／行内改行の `\u{XXXX}` 可視化を守る。
   func testDiffBuilderEnforcesInputCapsScalarLimitAndVisualEscaping() {
-    // 1. バイト上限（単体・合算）超過は LineDiff 前に inputTooLarge を返す。
     let overBytes = String(repeating: "x", count: HarnessDiffMetrics.maxInputBytes + 1)
     XCTAssertEqual(HarnessDiffBuilder.build(oldText: nil, newText: overBytes), .inputTooLarge)
     let halfOver = String(repeating: "x", count: HarnessDiffMetrics.maxInputBytes / 2 + 1)
     XCTAssertEqual(
       HarnessDiffBuilder.build(oldText: halfOver, newText: halfOver + "y"), .inputTooLarge)
 
-    // 2. 行数上限（20,000 行）超過は inputTooLarge、ちょうど上限は通常処理。
     let overLines = String(repeating: "a\n", count: HarnessDiffMetrics.maxInputLines + 1)
     XCTAssertEqual(HarnessDiffBuilder.build(oldText: nil, newText: overLines), .inputTooLarge)
     let exactLines = String(repeating: "a\n", count: HarnessDiffMetrics.maxInputLines)
@@ -97,7 +86,6 @@ extension HarnessDiffAndMarkdownTests {
     XCTAssertEqual(atCap.addedCount, HarnessDiffMetrics.maxInputLines)
     XCTAssertEqual(atCap.rows.count, HarnessDiffBuilder.defaultMaxDisplayRows)
 
-    // 3. 1 行 2,000 スカラ上限と末尾 "…"（エスケープ展開の途中切り防止含む）。
     let exactScalars = String(repeating: "a", count: HarnessDiffBuilder.maxLineScalars)
     XCTAssertEqual(
       HarnessDiffBuilder.build(oldText: nil, newText: exactScalars).rows,
@@ -111,7 +99,6 @@ extension HarnessDiffAndMarkdownTests {
       [.added(lineNumber: 1, text: nearBoundary + "…")],
       "エスケープ文字列が上限を跨ぐ場合は途中出力せず … で打ち切る")
 
-    // 4. Bidi・制御文字・行内改行・タグ文字は \u{XXXX} 可視化し、タブは保持する。
     let dirty = "a\u{202E}b\u{0007}c\rd\u{2028}e\u{2029}f\u{0085}g\u{E0001}h\ti\n"
     let expected =
       "a\\u{202E}b\\u{0007}c\\u{000D}d\\u{2028}e\\u{2029}f\\u{0085}g\\u{E0001}h\ti"
@@ -120,9 +107,6 @@ extension HarnessDiffAndMarkdownTests {
       [.added(lineNumber: 1, text: expected)])
   }
 
-  /// `HarnessMarkdown` の脚注定義前処理保護は行頭・引用内・リスト内の空白なし脚注定義
-  /// （日本語・URL・パス）を消失させず、フェンス（`` ` ``/`~`・引用内含む）および 4 スペース
-  /// インデントコードブロック内の `[^1]:` にはバックスラッシュを混入させない。
   func testHarnessStreamFootnoteProtectionOutsideCodeAndNoBackslashInsideCode() {
     let outside = """
       [^1]: 日本語注釈
@@ -187,8 +171,6 @@ extension HarnessDiffAndMarkdownTests {
       "引用脱出でフェンスが閉じた後の行頭脚注定義は保護されて残る")
   }
 
-  /// `HarnessDiffBlockView` は未適用の差分で単数・複数・超過とも `⌘E` 案内を出さず、
-  /// 201〜500 スカラの長いパスを 200 文字で切らず保持する。
   func testDiffBlockViewPreviewNoticeOmitsCommandEAndKeeps500ScalarPath() throws {
     let en = LocalizationStore(language: .en)
     let longPath = String(repeating: "a", count: 340) + "/tail-file.swift"
@@ -215,7 +197,6 @@ extension HarnessDiffAndMarkdownTests {
     XCTAssertTrue(previewLarge.contains("Diff is too large to display inline."))
     XCTAssertFalse(previewLarge.contains { $0.contains("⌘E") })
 
-    // 対照: 適用済みの差分では ⌘E 案内を含む。
     let editorOne = try renderedDiffBlockStrings(
       path: "p.swift", result: truncatedOne, isApplied: true, localization: en)
     XCTAssertTrue(editorOne.contains("1 more line omitted. Press ⌘E to view the full diff."))
@@ -225,7 +206,6 @@ extension HarnessDiffAndMarkdownTests {
       "Diff is too large to display inline. Open in the editor (⌘E) to inspect."
     XCTAssertTrue(editorLarge.contains(expectedLarge))
 
-    // 切り詰め後 empty (isTruncatedSource: true) は「差分はありません。」ではなく省略案内を出す。
     let truncatedEmpty = try renderedDiffBlockStrings(
       path: "single.txt", result: .empty, isApplied: false, isTruncatedSource: true,
       localization: en)
@@ -239,7 +219,6 @@ extension HarnessDiffAndMarkdownTests {
     XCTAssertTrue(plainEmpty.contains("No changes."))
     XCTAssertFalse(plainEmpty.contains("Diff is too large to display inline."))
 
-    // 未適用は識別子可視化、適用済みは除去系へ分離する（直接未サニタイズ path）。
     let rawPath = " README\u{001B}]0;evil\u{0007}\u{FFFC}.md "
     let edgeSpacePreview = try renderedDiffBlockStrings(
       path: rawPath, result: truncatedOne, isApplied: false, localization: en)
@@ -282,7 +261,6 @@ extension HarnessDiffAndMarkdownTests {
     window.contentView = hosting
     defer { window.contentView = nil }
     hosting.layoutSubtreeIfNeeded()
-    // 適用済みの差分では見出しと案内がボタンになる。
     let buttons = try accessibilityNodes(in: window).filter { $0.role == .button }
     return try accessibilityStaticTexts(in: window)
       + buttons.flatMap { [$0.label, $0.title].compactMap { $0 } }

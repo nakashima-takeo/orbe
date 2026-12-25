@@ -2,7 +2,6 @@ import Darwin
 import Foundation
 
 extension HarnessAdapterURLPolicy {
-  /// 制御文字・書式文字・Bidi を除去したうえで、URL の資格情報・クエリ・フラグメントを UTF-8 生バイト探索で剥離して無害化する。
   static func redactForError(
     _ raw: String,
     limit: Int = HarnessTextSanitizer.defaultTitleLimit
@@ -42,7 +41,6 @@ extension HarnessAdapterURLPolicy {
     let firstCut = bytes[authorityStart...].firstIndex(where: isQueryOrFragment) ?? bytes.endIndex
     let authorityEnd = min(firstSlash, firstCut)
     let authority = bytes[authorityStart..<authorityEnd]
-    // 削除前に authority を評価し、パスワード内の区切り文字や非 IPv6 非ポート `:` と後続 `@` の曖昧性を全剥離する。
     if bytes[authorityEnd...].contains(0x40),
       firstCut < firstSlash || authority.contains(0x40) || hasNonPortColonOutsideIPv6(authority)
     {
@@ -110,7 +108,6 @@ extension HarnessAdapterURLPolicy {
   }
 
   private static func isValidIPv6Literal(_ bytes: ArraySlice<UInt8>) -> Bool {
-    // Darwin の inet_pton(AF_INET6, ...) は `%` 以降の zone ID を受理するため、文字集合を限定する。
     guard !bytes.isEmpty, bytes.allSatisfy(isIPv6LiteralByte) else { return false }
     var cString: [CChar] = []
     cString.reserveCapacity(bytes.count + 1)
