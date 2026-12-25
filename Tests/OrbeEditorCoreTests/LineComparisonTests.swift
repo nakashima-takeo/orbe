@@ -7,7 +7,7 @@ import XCTest
 /// 地が細かく途切れて変更が読み取れない・範囲の順が崩れて面が契約の違反で止まる（アプリが落ちる）。
 final class LineComparisonTests: XCTestCase {
   /// 書き換えの例。`«` と `»` で囲んだ字に地が付き、囲みを除いた行が比べる本文になる。
-  private struct Case {
+  struct Case {
     let name: String
     let old: [String]
     let new: [String]
@@ -114,7 +114,7 @@ final class LineComparisonTests: XCTestCase {
   ]
 
   func testOnlyTheChangedCharactersAreMarked() {
-    for item in Self.cases {
+    for item in Self.cases + Self.containedCases {
       let text = { (lines: [String]) in
         lines.joined(separator: "\n").replacingOccurrences(of: "«", with: "")
           .replacingOccurrences(of: "»", with: "")
