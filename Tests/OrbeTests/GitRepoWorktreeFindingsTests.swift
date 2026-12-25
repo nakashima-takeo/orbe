@@ -85,6 +85,8 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
     XCTAssertEqual(try count(), 0, "タグが持っている")
     try repo.write("HEAD", "x\n", in: path)
     XCTAssertEqual(try count(), 0, "HEAD という名前のファイルがあっても数える")
+    XCTAssertTrue(repo.git(["checkout", "-q", "--orphan", "empty"], in: path).isSuccess)
+    XCTAssertEqual(try count(), 0, "コミットの無いブランチ")
     XCTAssertEqual(
       try gitResult { git.unreferencedCommitCount(at: path + "-gone", completion: $0) }, nil)
   }

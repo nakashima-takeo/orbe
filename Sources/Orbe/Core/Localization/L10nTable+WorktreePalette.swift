@@ -99,6 +99,15 @@ extension L10n {
       "サブモジュールの未 push のコミットを確認できないため中止しました",
       "Stopped: couldn't check submodules for unpushed commits"
     ),
+    .worktreeCleanFailedOwnCommitsOne: (
+      "独自コミットが %lld 件に増えたため中止しました", "Stopped: there is now %lld own commit"
+    ),
+    .worktreeCleanFailedOwnCommitsOther: (
+      "独自コミットが %lld 件に増えたため中止しました", "Stopped: there are now %lld own commits"
+    ),
+    .worktreeCleanFailedOwnCommitsUnverified: (
+      "独自コミットを確認できないため中止しました", "Stopped: couldn't check for own commits"
+    ),
     .worktreeCleanFailedTabOpen: ("タブで使用中のため中止しました", "Stopped: in use by a tab"),
     .worktreeCleanFailedUnsavedDocument: (
       "エディターに未保存の変更があるため中止しました", "Stopped: there are unsaved changes in the editor"

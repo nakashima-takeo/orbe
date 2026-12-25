@@ -41,6 +41,11 @@ struct WorktreeCleanProber {
           probes[worktree.path]?.submoduleCommits = count
           group.leave()
         }
+        group.enter()
+        repo.unreferencedCommitCount(at: worktree.path) { count in
+          probes[worktree.path]?.unreferencedCommits = count
+          group.leave()
+        }
       }
       group.enter()
       // ブランチは完全 ref で渡す。短縮名は refs/tags が refs/heads より先に解決されるため、

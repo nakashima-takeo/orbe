@@ -116,8 +116,13 @@ struct WorktreeCleaner {
         guard let count, count <= request.submoduleCommits ?? 0 else {
           return verdict(CleanFailure(step: .submoduleCommits(count), log: ""))
         }
-        // status の結果を待つ間にもタブは開くので、占有は `worktree remove` と同じメインスレッドの処理の中で見る。
-        verdict(checkOccupancy())
+        repo.unreferencedCommitCount(at: request.path) { count in
+          guard let count, count <= request.unreferencedCommits ?? 0 else {
+            return verdict(CleanFailure(step: .unreferencedCommits(count), log: ""))
+          }
+          // status の結果を待つ間にもタブは開くので、占有は `worktree remove` と同じメインスレッドの処理の中で見る。
+          verdict(checkOccupancy())
+        }
       }
     }
   }

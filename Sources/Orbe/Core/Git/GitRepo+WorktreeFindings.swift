@@ -75,11 +75,12 @@ extension GitRepo {
     countCommits(["refs/heads/\(branch)", "--not", commit], completion: completion)
   }
 
-  /// worktree の HEAD から辿れて、どのブランチ・タグ・リモートからも辿れないコミットの数。確かめられなければ nil。
+  /// worktree の HEAD から辿れて、どのブランチ・タグ・リモートからも辿れないコミットの数。HEAD のブランチにまだコミットが
+  /// 無ければ 0。確かめられなければ nil。
   func unreferencedCommitCount(at path: String, completion: @escaping (Int?) -> Void) {
     countCommits(
-      ["HEAD", "--not", "--branches", "--tags", "--remotes"], options: ["-C", path],
-      completion: completion)
+      ["--ignore-missing", "HEAD", "--not", "--branches", "--tags", "--remotes"],
+      options: ["-C", path], completion: completion)
   }
 
   /// worktree のサブモジュールの、リモートに無いコミットの数（スタッシュを含む）。確かめられなければ nil。

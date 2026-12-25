@@ -73,7 +73,8 @@ final class WorktreeCleanRowRenderTests: SnapshotTestCase {
         WorktreeCleanFacts(
           path: "/wt/x", branch: "feat/x", head: "aaa", track: .gone, openPR: .none,
           status: GitWorktreeStatusCounts(modified: 0, untracked: 0),
-          containment: .unmerged(count: 6), operation: .none, submoduleCommits: 0)
+          containment: .unmerged(count: 6), operation: .none, submoduleCommits: 0,
+          unreferencedCommits: 0)
       ]).first)
     let pending = ready.with(isReady: false)
     XCTAssertTrue(ready.isReady)
@@ -92,7 +93,8 @@ final class WorktreeCleanRowRenderTests: SnapshotTestCase {
         WorktreeCleanFacts(
           path: "/wt/anchor", branch: "feat/anchor", head: "bbb", track: .gone, openPR: .none,
           status: GitWorktreeStatusCounts(modified: 0, untracked: 0),
-          containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0)
+          containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0,
+          unreferencedCommits: 0)
       ]).first)
     let model = WorktreeCleanModel()
     model.apply(rows: [anchor, row])
@@ -150,7 +152,7 @@ extension CleanRow {
   ) -> CleanRow {
     CleanRow(
       id: id, name: name, meta: meta, branch: branch, head: head,
-      submoduleCommits: submoduleCommits, group: group,
+      submoduleCommits: submoduleCommits, unreferencedCommits: unreferencedCommits, group: group,
       isReady: isReady ?? self.isReady,
       vocabulary: vocabulary, chips: chips ?? self.chips, lossNotes: lossNotes ?? self.lossNotes,
       overflowNotes: overflowNotes ?? self.overflowNotes,
