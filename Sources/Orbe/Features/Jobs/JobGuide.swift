@@ -160,14 +160,16 @@ enum JobGuide {
     interactionTimeoutSeconds を過ぎると失敗になる。
     interactionPolicy が fail なら、待たずに失敗で終わる。
     approvalPolicy は ask（確認する）・auto（CLI の自動審査）・never（確認しない）。
-    auto でも、claude は判定できないとき、agy は取り消せない操作の前に確認する。\#
-    agy は、auto モードを使えない環境では、コマンドの前に確認する。
+    auto では、claude は、審査が通さなかった操作を実行せずに作業を続けるので、その操作が無いまま \#
+    ステップが成功になることがある。審査が通さないことが続くと、確認する。
+    auto の agy は、取り消せない操作の前に確認する。
+    auto モードを使えない環境では、claude と agy は、コマンドの前に確認する。
     approvalPolicy・interactionPolicy・interactionTimeoutSeconds は、省くとジョブの harness、設定の順に見る。\#
     設定の初期値は、順に auto・wait・24 時間。
     人がいない時間に動かすジョブには、approvalPolicy と interactionPolicy の両方を書く。\#
     fail だけでは、設定が ask のとき、最初に許可を求めた時点で失敗する。
-    無人で動かすときの approvalPolicy は、どの CLI でも auto にする。確認を求めて失敗するときだけ、\#
-    never にする。
+    無人で動かすときの approvalPolicy は、どの CLI でも auto にする。確認を求めて失敗するときは、\#
+    求めた操作を利用者に伝え、確認なしで動かしてよいと答えたときだけ、never にする。
     never は、何でも確認なしで実行するので、任せてよい内容に限る。
     エージェントに直させて push するときは、最後のエージェントのステップの後でテストし、\#
     git status --porcelain が空で、新しいコミットがあることを確かめる。コミットし忘れた変更は、\#
