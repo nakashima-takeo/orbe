@@ -267,7 +267,7 @@ extension GitRepo {
     path: String, base: String, newBranch: GitNewBranch?, handle: GitRunner.Handle,
     completion: @escaping (GitFailure?) -> Void
   ) {
-    var args = ["worktree", "add", "--quiet"]
+    var args = ["worktree", "add"]
     if let newBranch {
       args += ["-b", newBranch.name, newBranch.tracksBase ? "--track" : "--no-track"]
     }
@@ -295,10 +295,18 @@ extension GitRepo {
       {
         return completion(
           .hook(
-            "post-checkout", status: output.status, output: GitRepo.failureReason(of: output)))
+            "post-checkout", status: output.status,
+            output: GitRepo.hookOutput(ofWorktreeAdd: output.stderrText)))
       }
       completion(GitRepo.failure(from: output))
     }
+  }
+
+  private static func hookOutput(ofWorktreeAdd stderr: String) -> String {
+    let own = ["Preparing worktree (", "Updating files:", "Filtering content:"]
+    let lines = stderr.split(whereSeparator: \.isNewline)
+      .filter { line in !own.contains(where: line.hasPrefix) }
+    return lines.isEmpty ? "" : essentialFailureReason(lines.joined(separator: "\n"))
   }
 
   /// リンク worktree の実体（`<path>/.git` はリンク先を書いたファイル）。
