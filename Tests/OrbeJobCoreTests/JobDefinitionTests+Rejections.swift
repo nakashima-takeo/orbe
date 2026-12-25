@@ -175,17 +175,7 @@ extension JobDefinitionTests {
       (Fixture.command("b", ["idleTimeoutSeconds": 24 * 60 * 60]), ".idleTimeoutSeconds"),
       (Fixture.harness("b", ["model": "opus"]), ".model"),
       (Fixture.harness("b", ["dependsOn": ["h"], "continueFrom": "h", "cli": "codex"]), ".cli"),
-      (
-        Fixture.harness("b", ["interactionPolicy": "fail", "interactionTimeoutSeconds": 60]),
-        ".interactionTimeoutSeconds"
-      ),
     ])
-    XCTAssertEqual(
-      try Fixture.places(
-        Fixture.job(
-          ["harness": ["interactionPolicy": "fail"]],
-          steps: [Fixture.harness("a", ["interactionTimeoutSeconds": 60])])),
-      ["steps[0].interactionTimeoutSeconds"])
     XCTAssertEqual(
       try Fixture.places(Fixture.job(["harness": ["approvalPolicy": "auto"]])), ["harness"])
     // 空の配列は、省略と同じ。

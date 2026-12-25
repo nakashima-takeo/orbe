@@ -262,6 +262,28 @@ extension JobRunnerTests {
     }
   }
 
+  func testAnInterruptedAgentFailsAtItsLimitWhateverItsPolicy() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner(isTimed: true)
+    let fail: JobFields = ["interactionPolicy": "fail"]
+    let limit: JobFields = ["interactionTimeoutSeconds": 30]
+    let cases: [(JobFields, JobFields)] = [
+      ([:], fail.merging(limit) { $1 }), (["harness": fail], limit),
+    ]
+    for (job, step) in cases {
+      try register("job", job, steps: [Self.agent("a", "!hang", step)])
+      let id = try start("job")
+      let hub = try conversation()
+      pumpMain(until: { hub.rootSession.turn != nil }, "前提: AI が動いている")
+
+      _ = hub.interrupt()
+
+      awaitStatus(.waitingInput, id)
+      try pass(30, "確認待ちの上限")
+      XCTAssertEqual(try ended(id).steps["a"]?.reason, "no answer for 30 s")
+    }
+  }
+
   /// 親のターンが終わっても、子エージェントが終わるまで、ステップは終わらない。子が許可を求めたときも、確認待ちになる。
   func testAStepLastsUntilItsChildAgentsEnd() throws {
     try Support.stageBundledOrbeMcp()
