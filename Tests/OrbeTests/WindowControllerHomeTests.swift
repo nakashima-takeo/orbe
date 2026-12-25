@@ -76,6 +76,29 @@ final class WindowControllerHomeTests: OrbeTestCase {
     XCTAssertEqual(try listedHomeTabs().ids, [tabId], "会話のタブは残る")
   }
 
+  func testStashStaysOnHomeExceptTheItemSentFromIt() throws {
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
+    try launch(global: global)
+    let sent = try showHome()
+    sent.body.stash.add("後で頼む文")
+    let sending = try XCTUnwrap(sent.body.stash.add("!say from-stash"))
+
+    XCTAssertTrue(sent.stream.submit(.stash(sending)))
+
+    wc.statusModel.onSelectHome()
+    let next = try showHome()
+    XCTAssertNotEqual(next.body.conversationId, sent.body.conversationId, "前提: 固定のタブが交代した")
+    XCTAssertEqual(next.stream.displayedStashItems.map(\.text), ["後で頼む文"])
+    XCTAssertEqual(
+      wc.harnessConversationStore.unsavedStashCount, 2, "どちらの文も、終了の前の確認で数える")
+
+    sent.stream.interruptConversation()
+    XCTAssertEqual(
+      sent.stream.displayedStashItems.map(\.text), ["!say from-stash"],
+      "接続を取り消すと、送った文は送った会話の Stash に戻る")
+  }
+
   func testASendThatCannotStartStaysOnHomeUntilTheAdapterIsConfigured() throws {
     try launch()
     let home = try showHome()
