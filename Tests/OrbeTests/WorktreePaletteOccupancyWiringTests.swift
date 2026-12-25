@@ -46,6 +46,7 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     let edited = try openDocument("edited.txt", in: viewed)
     let saved = try openDocument("saved.txt", in: viewed)
     edit(edited)
+    wc.foldersUsedByJobs = { ["/tmp/wt/d"] }
 
     wc.showWorktreePalette()
     defer { wc.dismissPalette() }
@@ -56,7 +57,7 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
       [
         .tab(cwd: "/tmp/wt/a/reported", agentState: "working"),
         .tab(cwd: "/tmp/wt/c", agentState: nil),
-        .unsavedDocument(path: edited.url.path),
+        .unsavedDocument(path: edited.url.path), .job(path: "/tmp/wt/d"),
       ], "全 workspace の全タブを実効 cwd と agent 状態で載せ（休眠 workspace も落とさない）、保存済みの文書は載せない")
     XCTAssertEqual(
       provider.usage.tabs.map(\.isActive), [true, false],

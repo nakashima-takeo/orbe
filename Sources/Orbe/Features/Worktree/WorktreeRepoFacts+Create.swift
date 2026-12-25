@@ -170,9 +170,7 @@ extension WorktreeRepoFacts {
     }
   }
 
-  /// 解決済みパスへ worktree を作る。作成先が作業ツリー内に落ちるときだけ、**作成できた後で**共有
-  /// exclude へ除外を冪等に入れる（プリセット由来かカスタム由来かを問わず、解決済みパスだけで判定する）。
-  /// 除外の成否は作成に影響しない。
+  /// 解決済みパスへ worktree を作る。
   ///
   /// **新しいブランチを切るなら、そのベースは fetch 後の状態であるべき**——提示時の `fetch --prune` が
   /// まだ走っているなら着地を待ってから撃つ。ベースが origin 以外の remote のブランチなら、着地の後にその
@@ -190,29 +188,19 @@ extension WorktreeRepoFacts {
       completion(.failed(localization.string(.worktreePaletteErrNotGitRepo)), name(of: base))
       return
     }
-    // 除外の対象は作成の**前**に決める——作成後は親が実在してしまい、その親を容れ物として Orbe が
-    // 作ったのか、ユーザーの既存ディレクトリなのかを判別できなくなる。
-    let root = worktreeBase
-    let entry = GitWorktreeExclude.entry(
-      worktreePath: path, worktreeRoot: root,
-      parentIsNew: !FileManager.default.fileExists(
-        atPath: (path as NSString).deletingLastPathComponent))
     let failed = { (failure: GitFailure, baseName: String) in
-      switch failure {
-      case .timedOut: completion(.failed(self.localization.string(.gitTimedOut)), baseName)
-      case .reason(let reason): completion(.failed(reason), baseName)
-      }
+      completion(.failed(failure.text(self.localization)), baseName)
     }
     // `fetchFailure` は直前の名指しの fetch の失敗。作成が落ち、ベースの ref が手元に無いなら、原因は fetch の側。
     let add = { (base: ResolvedBase, fetchFailure: GitFailure?) in
-      repo.addWorktree(path: path, base: base.revision, newBranch: newBranch) { failure in
+      repo.addWorktree(
+        path: path, base: base.revision, newBranch: newBranch, mainWorktree: self.worktreeBase
+      ) { failure in
         if let failure {
           let missing = !self.remoteBranches.contains { $0.name == base.name }
           return failed(missing ? fetchFailure ?? failure : failure, base.name)
         }
-        // 書くのは作成できたときだけ（失敗した作成の除外を残さない）。この時点では対象が実在するので
-        // `check-ignore` の「既にユーザーが塞いでいるか」判定も正しく効く。
-        repo.applyWorktreeExclude(entry, worktreeRoot: root) { completion(.ready(path), base.name) }
+        completion(.ready(path), base.name)
       }
     }
     guard newBranch != nil else { return add(resolved(base), nil) }

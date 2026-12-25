@@ -209,11 +209,7 @@ import Foundation
       onClone(cloneURL.trimmingCharacters(in: .whitespaces), expandedDest) { [weak self] failure in
         guard let self else { return }
         if let failure {
-          // 文言はここで当てる（Git 層は UI 言語を持たない）。
-          switch failure {
-          case .timedOut: self.cloneState = .failed(self.localization.string(.gitTimedOut))
-          case .reason(let reason): self.cloneState = .failed(reason)
-          }
+          self.cloneState = .failed(failure.text(self.localization))
         } else {
           self.cloneState = .idle
           self.onCreate(finalDest, createdName)

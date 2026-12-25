@@ -1,0 +1,106 @@
+import Foundation
+
+/// 印を付けて作る worktree。
+struct GitMarkedWorktree {
+  let path: String
+  /// 新しく切るブランチ。
+  let branch: String
+  /// ブランチのもとにするコミット。
+  let commit: String
+  let mainWorktree: String
+  let mark: GitCreationMark
+}
+
+/// 途中で止まった worktree を消した結果。
+enum GitWorktreeDiscard {
+  case discarded
+  /// 印の無いものが、同じ場所にある。何もしていない。
+  case foreign
+  case failed
+}
+
+// MARK: - 印を付けて作り、印のあるものだけを消す
+
+extension GitRepo {
+  /// 順番（`GitWorktreeQueue`）が来たら、ブランチと、それを checkout した worktree を、どちらにも印を付けて作る。成功なら nil、
+  /// 失敗なら理由。ブランチか場所が既にあれば失敗する。失敗しても、作りかけは消さない。
+  func addWorktree(
+    _ new: GitMarkedWorktree, handle: GitRunner.Handle,
+    completion: @escaping (GitFailure?) -> Void
+  ) {
+    createWorktree(
+      at: new.path, mainWorktree: new.mainWorktree, handle: handle, completion: completion
+    ) { done in
+      self.createBranch(new, handle: handle) { failure in
+        if let failure = failure ?? new.mark.createFolder(at: new.path) { return done(failure) }
+        self.runWorktreeAdd(
+          path: new.path, base: new.branch, newBranch: nil, handle: handle, completion: done)
+      }
+    }
+  }
+
+  private func createBranch(
+    _ new: GitMarkedWorktree, handle: GitRunner.Handle,
+    completion: @escaping (GitFailure?) -> Void
+  ) {
+    // 最後の空文字は「ref が無いこと」という条件。git が ref のロックの中で確かめる。
+    let args = [
+      "update-ref", "--create-reflog", "-m", new.mark.reflogMessage, "refs/heads/\(new.branch)",
+      new.commit, "",
+    ]
+    runner.run(args, cwd: root, handle: handle) { output in
+      completion(output.isSuccess ? nil : GitRepo.failure(from: output))
+    }
+  }
+
+  /// `branch` が、`mark` を付けて作ったものか。確かめられなければ false。
+  func hasMark(
+    _ mark: GitCreationMark, onBranch branch: String, completion: @escaping (Bool) -> Void
+  ) {
+    runner.run(
+      ["reflog", "show", "--format=%gs", "refs/heads/\(branch)", "--"], cwd: root
+    ) { output in
+      let oldest = output.stdoutText.split(separator: "\n").last.map(String.init)
+      completion(output.isSuccess && oldest == mark.reflogMessage)
+    }
+  }
+
+  /// 順番が来たら、作成か削除の途中で止まった worktree を、ロックごと消す。ブランチには触れない。
+  func discardWorktree(
+    path: String, mark: GitCreationMark, completion: @escaping (GitWorktreeDiscard) -> Void
+  ) {
+    let isOccupied = { (try? FileManager.default.attributesOfItem(atPath: path)) != nil }
+    GitWorktreeQueue.enter(commonDir, handle: .init()) { leave in
+      let finish = {
+        leave()
+        guard isOccupied() else { return completion(.discarded) }
+        completion(mark.isOn(folder: path) ? .failed : .foreign)
+      }
+      guard mark.isOn(folder: path) || !isOccupied() else { return finish() }
+      self.removeUnlocking(path) {
+        guard mark.isOn(folder: path) else { return finish() }
+        self.removeDetachedFolder(at: path, completion: finish)
+      }
+    }
+  }
+
+  private func removeUnlocking(_ path: String, completion: @escaping () -> Void) {
+    runner.run(["worktree", "remove", "-f", "-f", path], cwd: root) { _ in completion() }
+  }
+
+  /// `.git` を失い、`git worktree remove` で消えないフォルダを消す。
+  private func removeDetachedFolder(at path: String, completion: @escaping () -> Void) {
+    worktrees { worktrees in
+      let folder = GitWorktreeRoot.normalizedPath(path)
+      // git に登録が無ければ、git はまだ何も書いていない。中にあるのは、ほかの誰かが置いたもの。
+      guard worktrees.contains(where: { GitWorktreeRoot.normalizedPath($0.path) == folder }) else {
+        rmdir(path)
+        return completion()
+      }
+      DispatchQueue.global(qos: .utility).async {
+        try? FileManager.default.removeItem(atPath: path)
+        DispatchQueue.main.async { self.removeUnlocking(path, completion: completion) }
+      }
+    }
+  }
+}

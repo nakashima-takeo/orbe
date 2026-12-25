@@ -273,4 +273,29 @@ extension JobStoreTests {
 
     XCTAssertEqual(try store.activeRuns().map(\.id), [second, first])
   }
+
+  /// 作業場の片付けが済むまで、その実行も、呼んだ実行も、ジョブを消しても残る。
+  func testRunsAreKeptUntilTheirWorktreeIsSettled() throws {
+    let store = openStore()
+    let job = try Self.define("job")
+    try register(job, in: store)
+    let caller = try cancelledRun(of: job, stage: .begun)
+    var called = JobRun(
+      id: UUID(), workspace: Self.workspace, definition: job,
+      caller: StepAddress(run: caller.id, step: "a"), inputs: JobValues(triggerKind: .subjob),
+      stage: .begun)
+    try called.cancel()
+    let worktree = JobWorktree(
+      state: .ready, repository: "/r", path: "/w", branch: "b", folder: "", commit: "c")
+    try store.save(
+      JobStateChanges(runs: [caller, called], worktrees: [called.id: worktree]), now: Self.base)
+    XCTAssertEqual(try store.unsettledWorktrees(), [called.id: worktree])
+
+    XCTAssertTrue(try store.deleteJob(Self.key("job"), now: Self.base))
+    XCTAssertEqual(try stored([caller.id, called.id], in: store), [caller.id, called.id])
+
+    try store.save(
+      JobStateChanges(worktrees: [called.id: worktree.with(.kept, reason: "x")]), now: Self.base)
+    XCTAssertEqual(try stored([caller.id, called.id], in: store), [])
+  }
 }

@@ -33,10 +33,10 @@ extension JobRunner {
     guard let run = runs[address.run], run.steps[address.step]?.status == .running else { return }
     let step = run.definition.step(address.step)
     guard let folder = run.directory else {
-      let isWorktree = if case .worktree = run.definition.location { true } else { false }
-      return fail(
-        address,
-        isWorktree ? "worktree locations are not supported yet" : "the workspace no longer exists")
+      if case .worktree(let base, _) = run.definition.location {
+        return awaitWorktree(address, of: run, base: base)
+      }
+      return fail(address, "the workspace no longer exists")
     }
     switch step.action {
     case .command(let command):
@@ -63,7 +63,7 @@ extension JobRunner {
     }
   }
 
-  private func fail(_ address: StepAddress, _ reason: String) {
+  func fail(_ address: StepAddress, _ reason: String) {
     finish(
       address, StepAttemptEnd(succeeded: false, reason: reason),
       recordsEnd: runs.recordsAttempts(of: address))
@@ -88,6 +88,7 @@ extension JobRunner {
     case let error as JobDefinitionError: error.message
     case let error as JobOperationError: error.reason
     case let error as JobConversations.Unavailable: error.reason
+    case let error as JobWorktrees.Failure: error.text
     case let error as HarnessAdapterError: error.localizedMessage(.en)
     default: HarnessSession.describeError(error)
     }
@@ -172,8 +173,7 @@ extension JobRunner {
   ) {
     guard phase == .ready else { return process.stop() }
     do {
-      let launched = StepAttemptEvent.launched(address, group: group)
-      try record(JobStateChanges(attempts: [launched]), then: process.resume)
+      try record(.init(attempts: [.launched(address, group: group)]), then: process.resume)
     } catch {
       running.refusal = "could not record the process: \(error)"
       process.stop()
@@ -213,7 +213,7 @@ extension JobRunner {
     _ address: StepAddress, _ running: RunningCommand, after end: StepAttemptEnd
   ) {
     do {
-      try record(JobStateChanges(attempts: [.began(address)])) {
+      try record(.init(attempts: [.began(address)])) {
         running.state = .preparing
         launch(address, running)
       }
@@ -225,6 +225,7 @@ extension JobRunner {
 
   func stop(_ address: StepAddress) {
     stopConversation(address)
+    stopCreatingWorktree(of: address.run)
     guard let running = commands[address] else { return }
     switch running.state {
     case .preparing: running.isStopRequested = true
@@ -301,5 +302,15 @@ extension StepAttemptEnd {
   /// 全体が JSON の出力なら、その値。
   static func json(in output: StepOutput) -> JSONValue? {
     output.isTruncated ? nil : try? JSONValue(json: Data(output.text.utf8))
+  }
+}
+
+extension ActiveJobRuns {
+  /// 動かした記録（`StepAttemptEvent`）を残すステップか。
+  func recordsAttempts(of step: StepAddress) -> Bool {
+    switch self[step.run]?.definition.step(step.step).action {
+    case .command, .harness: true
+    case .subjob, nil: false
+    }
   }
 }

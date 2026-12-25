@@ -5,6 +5,9 @@ import Foundation
 enum GitFailure: Equatable {
   /// 無出力が続いて打ち切った。git は何も言い残していないので、chrome が文言を用意する。
   case timedOut
+  /// hook が 0 でない終了コードで終わり、git も失敗した。git は、どの hook がどう終わったかを書かない。`output` は、hook の出力から
+  /// 取り出した実質的な理由（何も書いていなければ空）。
+  case hook(String, status: Int32, output: String)
   /// git の出力（stderr、それが空なら stdout）から取り出した実質的な理由。そのまま見せる。
   case reason(String)
 }

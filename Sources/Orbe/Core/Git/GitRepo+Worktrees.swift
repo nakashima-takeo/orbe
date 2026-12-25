@@ -106,14 +106,15 @@ extension GitRepo {
   /// 書かない（書いた ref は `fetch --prune` でも消えず、その ref を追跡する新しいブランチも `--track` で作れない）。
   /// fetch が成功したのに追跡 ref が無ければ、remote にブランチは在るので、追跡 ref が無い理由は設定だけ
   /// （`.untracked`）。タグは取らず、FETCH_HEAD も書かない（`fetchPrune` と同じく、端末で FETCH_HEAD を使う手順を
-  /// 動かさない）。認証の対話は `GitRunner` の環境が封じる。
+  /// 動かさない）。認証の対話は `GitRunner` の環境が封じる。`environment` は共通の環境に足す変数。
   func fetchRemoteBranch(
-    remote: String, branch: String, completion: @escaping (GitRemoteBranchFetch) -> Void
+    remote: String, branch: String, environment: [String: String] = [:],
+    handle: GitRunner.Handle = .init(), completion: @escaping (GitRemoteBranchFetch) -> Void
   ) {
     let args = [
       "fetch", "--progress", "--no-tags", "--no-write-fetch-head", remote, "refs/heads/\(branch)",
     ]
-    runner.run(args, cwd: root) { output in
+    runner.run(args, cwd: root, environment: environment, handle: handle) { output in
       guard output.isSuccess else { return completion(.failed(GitRepo.failure(from: output))) }
       let tracking = "refs/remotes/\(remote)/\(branch)"
       self.runner.run(["rev-parse", "--verify", "--quiet", tracking], cwd: self.root) { verified in
@@ -214,7 +215,8 @@ extension GitRepo {
     }
   }
 
-  /// worktree を追加する（現在の作業ツリーは一切変更しない・隔離された新規ディレクトリを作る）。
+  /// 順番（`GitWorktreeQueue`）が来てから worktree を追加する（現在の作業ツリーは一切変更しない・隔離された新規ディレクトリを
+  /// 作る）。`mainWorktree` の中に作ったときは、続けて共有 exclude へ除外を入れる。除外の成否は作成に影響しない。
   /// `git worktree add [-b <newBranch> --track|--no-track] <path> <base>`。成功なら nil、失敗なら理由。
   /// 新規ブランチを切るときは追跡を**常に明示する**——省くとユーザーの `branch.autoSetupMerge` 次第で
   /// upstream が付いたり付かなかったりし、呼び手が期待する契約が環境で揺れる。
@@ -222,18 +224,56 @@ extension GitRepo {
   /// 触るのは新規ディレクトリ・`$GIT_COMMON_DIR/worktrees/<名前>`・`-b` 指定時の `refs/heads/<新ブランチ>`・
   /// `--track` 指定時の `.git/config`（`branch.<新ブランチ>.remote/merge`）で、呼び出し元チェックアウトの作業ツリーにも
   /// 既存 ref にも触らない。config は `config.lock` で守られ、git はこれを再試行しない——同じリポジトリで config を書く
-  /// 操作（同時の `addWorktree`・upstream を付ける push）と重なると片方が理由つきで失敗し、`-b` 指定なら作成済みの
-  /// ブランチが残る。
+  /// 操作（upstream を付ける push）と重なると片方が理由つきで失敗し、`-b` 指定なら作成済みのブランチが残る。
   func addWorktree(
-    path: String, base: String, newBranch: GitNewBranch?,
+    path: String, base: String, newBranch: GitNewBranch?, mainWorktree: String,
+    handle: GitRunner.Handle = .init(), completion: @escaping (GitFailure?) -> Void
+  ) {
+    createWorktree(at: path, mainWorktree: mainWorktree, handle: handle, completion: completion) {
+      self.runWorktreeAdd(
+        path: path, base: base, newBranch: newBranch, handle: handle, completion: $0)
+    }
+  }
+
+  /// 順番が来たら `create` で worktree を作り、作れたら、共有 exclude に除外を入れる。
+  func createWorktree(
+    at path: String, mainWorktree: String, handle: GitRunner.Handle,
+    completion: @escaping (GitFailure?) -> Void,
+    by create: @escaping (_ done: @escaping (GitFailure?) -> Void) -> Void
+  ) {
+    GitWorktreeQueue.enter(commonDir, handle: handle) { leave in
+      // 除外の対象は作成の**前**に決める——作成後は親が実在してしまい、その親を容れ物として Orbe が
+      // 作ったのか、ユーザーの既存ディレクトリなのかを判別できなくなる。
+      let exclusion = GitWorktreeExclude.entry(
+        worktreePath: path, worktreeRoot: mainWorktree,
+        parentIsNew: !FileManager.default.fileExists(
+          atPath: (path as NSString).deletingLastPathComponent))
+      create { failure in
+        guard failure == nil else {
+          leave()
+          return completion(failure)
+        }
+        // 書くのは作成できたときだけ（失敗した作成の除外を残さない）。この時点では対象が実在するので
+        // `check-ignore` の「既にユーザーが塞いでいるか」判定も正しく効く。
+        self.applyWorktreeExclude(exclusion, worktreeRoot: mainWorktree) {
+          leave()
+          completion(nil)
+        }
+      }
+    }
+  }
+
+  func runWorktreeAdd(
+    path: String, base: String, newBranch: GitNewBranch?, handle: GitRunner.Handle,
     completion: @escaping (GitFailure?) -> Void
   ) {
-    var args = ["worktree", "add"]
+    var args = ["worktree", "add", "--quiet"]
     if let newBranch {
       args += ["-b", newBranch.name, newBranch.tracksBase ? "--track" : "--no-track"]
     }
     args += [path, base]
-    runner.run(args, cwd: root) { output in
+    let wasIntact = GitWorktreeCondition(ofWorktreeAt: path) == .intact
+    runner.run(args, cwd: root, handle: handle) { output in
       guard !output.isSuccess else {
         completion(nil)
         return
@@ -249,6 +289,14 @@ extension GitRepo {
         completion(nil)
         return
       }
+      // 作れなかった worktree は git が自分で消すので、出来上がっているなら、失敗したのは最後に走る hook。
+      if output.ending == .completed, !wasIntact,
+        GitWorktreeCondition(ofWorktreeAt: path) == .intact
+      {
+        return completion(
+          .hook(
+            "post-checkout", status: output.status, output: GitRepo.failureReason(of: output)))
+      }
       completion(GitRepo.failure(from: output))
     }
   }
@@ -259,7 +307,7 @@ extension GitRepo {
   }
 
   /// 失敗した実行を理由へ写す。打ち切りは git が何も言い残していないので、stderr でなく `.timedOut`。
-  private static func failure(from output: GitRunner.Output) -> GitFailure {
+  static func failure(from output: GitRunner.Output) -> GitFailure {
     output.timedOut ? .timedOut : .reason(failureReason(of: output))
   }
 
@@ -271,7 +319,7 @@ extension GitRepo {
   }
 
   /// git の出力（stderr、それが空なら stdout）から実質的な失敗理由を取り出す。成功・失敗どちらでも出る進捗風の行
-  /// （`Preparing worktree (new branch 'issue/44')`・`--progress` の `Receiving objects: 42%`）を落とし、
+  /// （`Cloning into 'repo'...`・`--progress` の `Receiving objects: 42%`）を落とし、
   /// `fatal:`／`error:` 行（複数あれば全て・改行結合）を返す。無ければ最終非空行、それも無ければ全文。
   /// **`\r` でも行を割る**——`--progress` の進捗は `\r` 区切りで流れるので、`\n` だけで割ると進捗と
   /// `fatal:` が 1 行に融合して巨大な失敗理由になる。git stderr の癖はこの git ラッパー層に閉じる

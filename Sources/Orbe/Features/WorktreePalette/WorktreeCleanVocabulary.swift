@@ -60,6 +60,7 @@ enum CleanChip: Equatable, Identifiable {
   case tabOpen
   /// エディターに未保存の変更がある。
   case unsavedDocument
+  case usedByJob
   case locked
   case mainWorktree
 
@@ -82,6 +83,7 @@ enum CleanChip: Equatable, Identifiable {
     case .agentWaiting: return "agentWaiting"
     case .tabOpen: return "tabOpen"
     case .unsavedDocument: return "unsavedDocument"
+    case .usedByJob: return "usedByJob"
     case .locked: return "locked"
     case .mainWorktree: return "mainWorktree"
     }
@@ -93,7 +95,7 @@ enum CleanChip: Equatable, Identifiable {
     case .uncommitted, .untracked, .inProgress, .remoteAhead, .unpushed, .openPR, .ownCommits,
       .locked, .agentWaiting, .unsavedDocument, .unverified:
       return .loss
-    case .prunable, .gone, .tabOpen, .mainWorktree:
+    case .prunable, .gone, .tabOpen, .usedByJob, .mainWorktree:
       return .neutral
     case .agentWorking: return .status
     }
@@ -116,7 +118,7 @@ enum CleanChip: Equatable, Identifiable {
   /// 使用状況は「ピルを増やす」のではなく群の移動そのものが表す。
   var isPill: Bool {
     switch self {
-    case .agentWorking, .agentWaiting, .tabOpen, .unsavedDocument, .mainWorktree:
+    case .agentWorking, .agentWaiting, .tabOpen, .unsavedDocument, .usedByJob, .mainWorktree:
       return false
     default:
       return true
@@ -168,18 +170,20 @@ enum WorktreeOccupancy: Equatable {
   case tab(cwd: String, agentState: String?)
   /// エディターの未保存の文書。編集はディスクに無く、`git status` に出ない。
   case unsavedDocument(path: String)
+  /// ジョブ。`path` は、続いている実行の動くフォルダか、片付けの済んでいない作業場。
+  case job(path: String)
 
   var path: String {
     switch self {
     case .tab(let cwd, _): return cwd
-    case .unsavedDocument(let path): return path
+    case .unsavedDocument(let path), .job(let path): return path
     }
   }
 
   var agentState: String? {
     switch self {
     case .tab(_, let agentState): return agentState
-    case .unsavedDocument: return nil
+    case .unsavedDocument, .job: return nil
     }
   }
 }

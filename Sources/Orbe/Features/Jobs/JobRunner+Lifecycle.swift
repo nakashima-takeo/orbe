@@ -69,8 +69,11 @@ extension JobRunner {
     do {
       try store.endUnreadableRuns(now: now(), notes: notes)
       restored = try store.activeRuns().map { try $0.run.get() }
+      leftoverProcesses = try notes.compactMap { run, note in
+        try store.directory(of: run).map { LeftoverProcesses(directory: $0, note: note) }
+      }
+      settle(.ready, restored: restored, worktrees: try store.unsettledWorktrees())
     } catch { return giveUp("the job database is unavailable: \(error)") }
-    settle(.ready, restored: restored)
     // 待つ時間の上限を過ぎていた実行が、すぐに失敗で終わるので、その完了で起動するきっかけを先に用意する。
     areEventTriggersOutdated = true
     do { try loadEventTriggers() } catch {
