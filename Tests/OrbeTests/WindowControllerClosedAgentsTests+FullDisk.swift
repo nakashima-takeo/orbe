@@ -19,6 +19,9 @@ extension WindowControllerClosedAgentsTests {
       wc.closeTab(tab, origin: .gesture)
       pumpMain(until: { !wc.hasAnyLiveHarnessEntries }, "会話が終わらない")
 
+      XCTAssertEqual(
+        try written(id, by: wc).map { Self.messages(in: $0.sessions[0].entries) }, ["first"],
+        "前提: 書けていない")
       XCTAssertEqual(try messages(saved: id, in: wc.harnessConversationStore), ["first", "second"])
       let restored = try restore(id, in: wc)
       XCTAssertEqual(try messages(of: restored), ["first", "second"])
@@ -48,6 +51,7 @@ extension WindowControllerClosedAgentsTests {
     try withFullDisk(in: harnessConversationsFolder()) {
       wc.closeTab(tab, origin: .gesture)
 
+      XCTAssertNil(try XCTUnwrap(written(id, by: wc)).closure, "前提: 書けていない")
       wc.showClosedAgentsPalette()
       XCTAssertEqual(
         wc.model.closedAgentsPalette?.items.map(\.anchorKey), ["harness:\(id.uuidString)"])
@@ -108,6 +112,10 @@ extension WindowControllerClosedAgentsTests {
 
   private func messages(saved id: UUID, in store: HarnessConversationStore) throws -> [String] {
     try Self.messages(in: store.loadConversation(id: id.uuidString).sessions[0].entries)
+  }
+
+  private func written(_ id: UUID, by wc: WindowController) throws -> HarnessSavedConversation? {
+    try wc.harnessConversationStore.database?.loadConversation(id: id.uuidString)
   }
 
   private nonisolated static func messages(in entries: [HarnessEntry]) -> [String] {

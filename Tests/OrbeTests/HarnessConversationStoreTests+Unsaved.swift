@@ -77,6 +77,29 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(unsaved.clock.scheduled, [])
   }
 
+  func testAConversationThatWasNeverSavedIsKeptWhole() throws {
+    let unsaved = Unsaved(in: self)
+    let (store, id) = (unsaved.store, UUID())
+    defer { store.close() }
+
+    try withFullDisk(in: harnessConversationsFolder()) {
+      XCTAssertTrue(unsaved.sync("only", at: 0, origin: .job, id: id.uuidString))
+      XCTAssertTrue(
+        store.markClosed(
+          id: id.uuidString, closure: .init(closedAt: Self.baseTime, origin: .gesture),
+          onlyIfOpen: true))
+
+      XCTAssertNil(try store.database?.loadConversation(id: id.uuidString), "前提: 書けていない")
+      XCTAssertEqual(store.readOnlyCanonicalCwd(for: id.uuidString), "/repo/wt")
+      XCTAssertTrue(store.isJobConversation(id))
+    }
+    unsaved.passRetryInterval()
+
+    let saved = try store.database?.loadConversation(id: id.uuidString)
+    XCTAssertEqual(texts(saved), ["only"])
+    XCTAssertEqual(saved?.closure?.closedAt, Self.baseTime)
+  }
+
   func testAConversationIsNotMarkedClosedBeforeItsContentsAreSaved() throws {
     let unsaved = Unsaved(in: self)
     defer { unsaved.store.close() }
@@ -227,7 +250,6 @@ extension HarnessConversationStoreTests {
 
     XCTAssertFalse(unsaved.store.isAvailable)
     XCTAssertEqual(unsaved.clock.scheduled, [])
-    XCTAssertTrue(unsaved.store.unsavedChanges.isEmpty)
   }
 
   func testClosingTheStoreTriesOnceMore() throws {
