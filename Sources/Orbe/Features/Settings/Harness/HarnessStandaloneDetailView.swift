@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 「ローカル単発」下段（配置と構成・単発の定義・診断のカード）。
 struct HarnessStandaloneDetailView: View {
   let model: HarnessStandaloneModel
   let onCopyRaw: (String) -> Void
@@ -69,7 +68,6 @@ struct HarnessStandaloneDetailView: View {
     }
   }
 
-  /// 論理件数（同名の 2 層定義は 1 件）。定義が無ければ出さない（空であることは定義カードが示す）。
   private var countsText: String? {
     let counts = model.counts
     let parts: [(L10nKey, Int)] = [

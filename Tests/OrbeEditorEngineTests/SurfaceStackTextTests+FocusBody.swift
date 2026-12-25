@@ -4,10 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 並びの主の復帰（`focusBody(of:)`・`isBodyPrimary`・`makeKey` のフラッシュ順序）。
 extension SurfaceStackTextTests {
-  /// `focusBody(of:)` は `nil` や未載置面でキーの行き先を無くし、今のキーの行き先を渡せば行き先を保ったまま概要テキスト・
-  /// 面側 `zoneText` から選択とキャレットを変えずに本文を主へ戻す。
   func testFocusBodyNilAndIsBodyPrimaryCoverStackTextZoneTextAndNoKeySurface() throws {
     let h = try hosted()
     let thread = ThreadZone(comment: "comment A")
@@ -48,7 +45,6 @@ extension SurfaceStackTextTests {
     XCTAssertNil(h.a.surface.zoneSelection)
     XCTAssertEqual(h.a.surface.selectedRange, keep)
 
-    // nil を渡すとキーの行き先が外れ、離れる面の主も本文へ戻る。
     h.a.surface.beginZoneSelection(
       entry, text: ThreadZone.commentText, offset: 0, clicks: 2, extending: false)
     h.stack.focusBody(of: nil)
@@ -58,7 +54,6 @@ extension SurfaceStackTextTests {
     XCTAssertEqual(h.a.surface.primary, .body)
     XCTAssertNil(h.a.surface.zoneSelection)
 
-    // 並びに載っていない面を渡してもキーの行き先は無くなる。
     h.stack.keySurface = h.a.surface
     let unmounted = try openForStack("let u = 0")
     h.stack.focusBody(of: unmounted.surface)
@@ -66,7 +61,6 @@ extension SurfaceStackTextTests {
     XCTAssertFalse(h.a.surface.focused)
   }
 
-  /// `focusBody(of:)` は同一面・別面の入力欄での IME 変換を確定して本文へ戻し、中間フレームを出さずに選択と入力文脈を揃える。
   func testFocusBodyCommitsFieldsAcrossSameAndDifferentSurfaces() throws {
     let h = try hosted()
     let b = try openForStack((0..<20).map { "let b\($0) = \($0)" }.joined(separator: "\n"))
@@ -139,7 +133,6 @@ extension SurfaceStackTextTests {
     return field
   }
 
-  /// ⌘D 継続中に `makeKey` で別面へ移っても、フォーカス更新より前に即時 `flush()` が走らない。
   func testMakeKeyFocusDidLeaveDoesNotFlushBeforeUpdatingFocus() throws {
     let h = try hosted()
     let b = try openForStack((0..<20).map { "let b\($0) = \($0)" }.joined(separator: "\n"))

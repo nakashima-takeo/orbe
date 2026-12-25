@@ -4,14 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス実行エンジン（`HarnessHub` / `HarnessSession` / `HarnessInquiryQueue`）における
-/// 承認ポリシーの遅延作成・復元と子/休眠子伝播・接続時フォールバック/fail-closed・
-/// `Allow all` の残余自動応答・動的切替の事前検証/排他/親予期せぬ終了・保留許可一括解消を守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// 空会話でのポリシー変更は DB レコードを作らず初回送信時に保存され、親・異種 CLI 子・復元後の休眠子へ
-  /// 一貫適用される。また `agy` の `.never` は `default` フォールバック履歴付きで接続し、`.auto` は fail-closed となる。
   func testApprovalPolicyDeferredCreationResumeChildPropagationAndConnectFallback() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -31,7 +26,6 @@ extension HarnessEngineTests {
           contextProvider: provider, store: store))
     }
 
-    // 1. 未実体化の空会話で変更しても DB レコードを作成せず、初回送信で .never が保存される。
     let switched = try Support.awaitMain { await hub.setApprovalPolicy(.never) }
     XCTAssertEqual(switched, .switched(.never))
     XCTAssertEqual(try store.listConversations(), [], "未実体化の空会話はポリシー変更だけでは DB 作成しない")
@@ -44,7 +38,6 @@ extension HarnessEngineTests {
     XCTAssertEqual(try queryFakeACPMode(in: hub, sessionId: "s2"), "agent-full-access")
     Support.shutdownAll(firstRegistry)
 
-    // 2. 再起動相当の新レジストリで DB 復元すると .never が親および休眠子 s2 へ一貫適用される。
     let resumedRegistry = HarnessHubRegistry()
     Support.assignRoles(resumedRegistry, ["codex-worker": Support.fake(.codex)])
     defer { Support.shutdownAll(resumedRegistry) }
@@ -65,14 +58,11 @@ extension HarnessEngineTests {
     try verifyAgyNeverFallbackVsAutoFailClosed(registry: resumedRegistry)
   }
 
-  /// `Allow all` では自前ツール以外の許可要求も `allowOnce` 優先・次点 `allowAlways` で自動応答し、
-  /// 許可系皆無のみ手動キューへ残す。中断後は自動許可せず、対照として `.ask` は手動キューに入る。
   func testNeverPolicyAutoApprovesResidualPermissionsWithOptionPriorityAndGuards() throws {
     let permLog = TestScratch.caseDir.appendingPathComponent("residual-perm.log").path
     let cmd = try makeApprovalStubCommand(
       named: "residual", config: ApprovalStubConfig(permLogPath: permLog))
 
-    // 対照: .ask では一般ツール許可要求が手動キューに入り自動承認されない。
     let askHub = try openHub(Support.makeOptions(approvalPolicy: .ask, launcher: { _ in cmd }))
     defer { Support.shutdown(askHub) }
     askHub.submitHuman("perm:ask-check:allow_once,reject_once")
@@ -80,7 +70,6 @@ extension HarnessEngineTests {
     try askHub.answer(inquiryId: askInquiry.id, with: .permission(optionId: "opt_0_allow_once"))
     Support.waitForOutcomes(in: askHub, atLeast: 1)
 
-    // 本検証: .never では allowOnce 優先・allowAlways 次点で自動応答し、reject_once のみは手動キューへ残る。
     let neverHub = try openHub(Support.makeOptions(approvalPolicy: .never, launcher: { _ in cmd }))
     defer { Support.shutdown(neverHub) }
     neverHub.submitHuman(
@@ -99,7 +88,6 @@ extension HarnessEngineTests {
     }
     XCTAssertEqual(autoApprovedTitles, ["p-both", "p-always"])
 
-    // 中断時は手動キューに残った許可を自動許可せず cancelled で閉じる。
     _ = neverHub.interrupt()
     Support.waitForOutcomes(in: neverHub, atLeast: 1)
     XCTAssertTrue(
@@ -107,15 +95,11 @@ extension HarnessEngineTests {
       "中断後は自動許可ではなく cancelled で閉じる")
   }
 
-  /// 事前候補検査による副作用ゼロ拒否、切替中の排他ゲート（`modelSwitchBlocker == .approvalPolicySwitching`・
-  /// `setModel`/重複切替拒否・`queuedHumanInputs` 保留と自動再開・モデル切替中ブロック）、および
-  /// 切替待機中の親予期せぬ終了の致命終了合流を検証する。
   func testDynamicSwitchPreflightExclusionsQueueingAndUnexpectedRootExit() throws {
     try verifyPreflightRejectsWithoutRPCAndModelPolicyMutualExclusion()
     try verifyUnexpectedRootExitDuringSwitchEntersFatalPath()
   }
 
-  /// `.never` 昇格時に保留中の許可要求（親・子）を一括自動承認し、質問型と許可系皆無の要求はキューへ残す。
   func testElevateToNeverDrainsResolvablePermissionsKeepingQuestionsAndNonResolvable() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -142,7 +126,6 @@ extension HarnessEngineTests {
     defer { Support.shutdown(hub) }
     Support.assignRoles(hub, ["worker": Support.fake(.codex)])
 
-    // 親が質問 + 子起動 + 親許可待ちを積み、子は許可待ち + 許可系皆無を積む。
     hub.submitHuman(
       "ask:確認質問\n"
         + "spawn:worker:perm:child-perm:allow_always|perm:child-none:reject_once\n"
@@ -154,7 +137,6 @@ extension HarnessEngineTests {
     let res = try Support.awaitMain { await hub.setApprovalPolicy(.never) }
     XCTAssertEqual(res, .switched(.never))
 
-    // 親許可と子許可は自動承認され、質問型と後続の許可系皆無はキューに残る。
     pumpMain(
       until: {
         let lines = self.readLinesIfPresent(atPath: permLog)
@@ -170,8 +152,6 @@ extension HarnessEngineTests {
     XCTAssertTrue(hub.inquiries.contains { !$0.isPermission }, "質問型は一括解消せず保持する")
     XCTAssertEqual(try store.loadConversation(id: convId).approvalPolicy, .never)
   }
-
-  // MARK: - Helpers
 
   private func verifyAgyNeverFallbackVsAutoFailClosed(registry: HarnessHubRegistry) throws {
     let defaultOnlyCmd = try makeApprovalStubCommand(
@@ -213,7 +193,6 @@ extension HarnessEngineTests {
         gateMode: "bypassPermissions", gateEnteredPath: modeEntered, gateReleasePath: modeRelease,
         gateModelEnteredPath: modelEntered, gateModelReleasePath: modelRelease,
         promptLogPath: promptLog))
-    // 子は agent-full-access を持たず親成功後に隔離される。
     let unsupportedChildCmd = try makeApprovalStubCommand(
       named: "excl_child",
       config: ApprovalStubConfig(
@@ -235,10 +214,8 @@ extension HarnessEngineTests {
     }
     Support.assignRoles(hub, ["limited": Support.fake(.codex)])
 
-    // 1. 親非対応の事前候補検査（RPC 0 回拒否）および親対応＋子非対応時の親成功・子隔離を検証する。
     try verifyPreflightRejection(hub: hub, modeEntered: modeEntered, modeRelease: modeRelease)
 
-    // 2. 承認ポリシー切替とモデル切替の相互排他・queuedHumanInputs 保留と自動再開を検証する。
     try verifyMutualExclusionAndQueueing(
       hub: hub,
       paths: MutualExclusionPaths(
@@ -257,7 +234,6 @@ extension HarnessEngineTests {
   private func verifyPreflightRejection(
     hub: HarnessHub, modeEntered: String, modeRelease: String
   ) throws {
-    // 親が切替先ポリシー非対応なら事前候補検査で RPC 0 回拒否する。
     let limitedRootLog = TestScratch.caseDir.appendingPathComponent("excl-limited-root.log").path
     let limitedRootCmd = try makeApprovalStubCommand(
       named: "excl_limited_root",
@@ -277,7 +253,6 @@ extension HarnessEngineTests {
         return false
       })
 
-    // 親対応・子非対応時は親の切替を止めず成功させ、非対応子のみ隔離する。
     hub.submitHuman("spawn:limited:ask:子質問")
     pumpMain(until: { hub.inquiries.count == 1 }, timeout: Support.timeout)
     try touchFlag(atPath: modeRelease)

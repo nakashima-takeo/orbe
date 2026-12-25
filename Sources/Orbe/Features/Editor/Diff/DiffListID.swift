@@ -1,12 +1,8 @@
-/// 画面内の本体表示モード（変更タブ／変更ファイルタブ側か、グラフタブ／コミットタブ側か）。
 enum DiffMode: Hashable {
-  /// Changes: 変更タブ / PR: 変更ファイルタブ。
   case primary
-  /// Changes: グラフタブ / PR: コミットタブ。
   case commits
 }
 
-/// セッションが保持する差分のスロット（画面とモードの組ごとに独立して一覧と個別を持つ）。
 enum DiffSlot: Hashable, CaseIterable {
   case changes
   case changesCommit
@@ -28,18 +24,12 @@ enum DiffSlot: Hashable, CaseIterable {
   }
 }
 
-/// 本体に出す一覧の識別。
 enum DiffListID: Hashable {
-  /// ソース管理のすべての変更の一覧。
   case allChanges
-  /// ソース管理の区分の一覧。
   case section(ScmSection)
-  /// PR の概要と全変更ファイルの一覧。
   case pullRequestOverview(PullRequestState)
-  /// コミットの概要と全変更ファイルの一覧。
   case commit(oid: String, origin: CommitOrigin)
 
-  /// 一覧を保持するスロット。
   var slot: DiffSlot {
     switch self {
     case .allChanges, .section: .changes
@@ -48,7 +38,6 @@ enum DiffListID: Hashable {
     }
   }
 
-  /// 一覧を出す画面。
   var screen: EditorScreen { slot.screen }
 
   static func == (lhs: Self, rhs: Self) -> Bool {

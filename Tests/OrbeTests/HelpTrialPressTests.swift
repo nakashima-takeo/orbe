@@ -4,13 +4,10 @@ import XCTest
 
 @testable import Orbe
 
-/// ヘルプの試し押し——一覧にある修飾キーつきの組み合わせを押すと行が光り、検索欄は変わらない。壊れると、キーを確かめただけで検索語が
-/// 改行に置き換わる、選択が外れる、日本語入力の変換中に絞り込みが解けて欄と一覧が食い違う。
 @MainActor
 final class HelpTrialPressTests: OrbeTestCase {
   private let agents = L10nKey.helpCatAgents.rawValue
 
-  /// 検索語を全選択した状態で ⌃O・⌥↑ を押すと、行が光り、検索語も選択も変わらない。
   func testListedComboLightsItsRowsAndKeepsTheField() throws {
     let expected: [(HelpOverlayStage.Stroke, Set<String>)] = [
       (.controlO, ["\(agents)/⌃O"]), (.optionUp, ["\(agents)/⌥↑", "\(agents)/⌥↓"]),
@@ -30,7 +27,6 @@ final class HelpTrialPressTests: OrbeTestCase {
     }
   }
 
-  /// 一覧に無い組み合わせは検索欄に届く（⌃A ではカーソルが行頭へ動く）。
   func testUnlistedComboReachesTheField() throws {
     let stage = try stageWithSelectedQuery()
     defer { stage.tearDown() }
@@ -40,8 +36,6 @@ final class HelpTrialPressTests: OrbeTestCase {
     XCTAssertEqual(stage.model.query, "ハーネス")
   }
 
-  /// 変換中は、該当行が絞り込みに隠れていても、行を光らせず絞り込みも解かない。⌘ の無い組み合わせは入力メソッドへ
-  /// 渡るので、欄の文字は確かめない（テストには変換中のキーを受け取る入力メソッドが無い）。
   func testCompositionKeepsTheFilters() throws {
     for (stroke, reachesInputMethod) in [
       (HelpOverlayStage.Stroke.controlO, true), (.commandOptionUp, false),
@@ -74,7 +68,6 @@ final class HelpTrialPressTests: OrbeTestCase {
     }
   }
 
-  /// ヘルプの表示中は、アプリのイベント配送（`NSApp.sendEvent`）に来た打鍵を受けて行を光らせる。
   func testShownHelpReceivesKeysFromTheApplication() throws {
     let stage = HelpOverlayStage()
     defer { stage.tearDown() }

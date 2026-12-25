@@ -1,6 +1,5 @@
 import Foundation
 
-/// フォールバック優先順（全体・役割 × グローバル・WS）・直近手動選択・プール温存の SQL と起動時全行検証。
 extension HarnessConfigDatabase {
   func upsertGlobalFallbackPriority(_ chain: [HarnessFallbackCandidate], updatedAt: Date) throws {
     try db.run(
@@ -244,7 +243,6 @@ extension HarnessConfigDatabase {
     }
   }
 
-  /// `[{"agent": "...", "model": "..."}]` の正準 JSON。
   static func encodeChain(_ chain: [HarnessFallbackCandidate]) -> String {
     let array = chain.map { ["agent": $0.kind.rawValue, "model": $0.model] }
     guard
@@ -254,7 +252,6 @@ extension HarnessConfigDatabase {
     return String(decoding: data, as: UTF8.self)
   }
 
-  /// 各要素が `agent`・`model` の 2 キーだけを持ち、上限件数以内・重複なし・字句が正しいときだけ復号する。
   static func decodeChain(_ raw: String?) -> [HarnessFallbackCandidate]? {
     guard let raw, let data = raw.data(using: .utf8),
       let array = try? JSONSerialization.jsonObject(with: data) as? [Any],

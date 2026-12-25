@@ -1,22 +1,14 @@
 import OrbeJobCore
 import XCTest
 
-/// 実行とステップへの運用操作——保留・スキップ・強制正常・途中からのやり直し・中断。
-///
-/// 壊れると何が起きるか。スキップしたはずの公開のステップが、やり直しで動く。成功した長い処理まで、やり直しで動く。
-/// 動いている処理を残したまま、実行が終わったことになる。拒否された操作が、実行を途中まで変えて残す。
 final class JobRunOperationTests: XCTestCase {
   private typealias Operation = (inout JobRun) throws -> Void
 
-  /// テストが成功したら公開し、公開が成功したら報告する。
   private static let release = Fixture.job(steps: [
     Fixture.command("test"), Fixture.command("deploy", ["dependsOn": ["test"]]),
     Fixture.command("report", ["dependsOn": ["deploy"]]),
   ])
 
-  // MARK: 始まる前のステップ
-
-  /// 付けたときに終わったことにすると、テストが動いている間に報告が始まる。
   func testAStepMarkedInAdvanceKeepsItsPlaceInTheOrder() throws {
     let cases: [(Operation, [String: JobRunStatus])] = [
       ({ try $0.skip("deploy") }, ["test": .succeeded, "deploy": .skipped, "report": .skipped]),
@@ -99,7 +91,6 @@ final class JobRunOperationTests: XCTestCase {
     XCTAssertEqual(runner.statuses(unchanged)["deploy"], .skipped)
   }
 
-  /// 動かしていない処理を、後続の `when` や履歴が、正常に終わったものと取り違えない。
   func testAStepForcedWithoutRunningIsToldApartFromOneThatSucceeded() throws {
     var runner = FakeJobRunner()
     let run = try runner.start(Self.release)
@@ -153,8 +144,6 @@ final class JobRunOperationTests: XCTestCase {
     assertRefused(runner[run]) { try $0.release("report") }
   }
 
-  // MARK: 途中からのやり直し
-
   func testARerunRunsOnlyTheFailedStepAndItsFollowers() throws {
     var runner = FakeJobRunner()
     let run = try runner.start(
@@ -181,7 +170,6 @@ final class JobRunOperationTests: XCTestCase {
     XCTAssertEqual(runner[run].status, .succeeded)
   }
 
-  /// 受け付けからやり直すと、動いているステップを残したまま、先に待つ実行へリソースを渡す。
   func testAnUnfinishedRunKeepsItsResourcesWhileItsFailedStepIsRerun() throws {
     var runner = FakeJobRunner()
     let sim = try runner.start(Fixture.job(["id": "sim", "resources": ["sim"]]))
@@ -211,7 +199,6 @@ final class JobRunOperationTests: XCTestCase {
     assertRefused(runner[run]) { try $0.rerun() }
   }
 
-  /// 未着手に戻しても始まらないステップと、動いているステップからは、やり直せない。
   func testARerunFromAStepRequiresThatItCanStart() throws {
     var runner = FakeJobRunner()
     let run = try runner.start(Self.release)
@@ -243,8 +230,6 @@ final class JobRunOperationTests: XCTestCase {
     try runner.operate(run) { try $0.rerun(from: ["deploy"]) }
     XCTAssertEqual(runner.statuses(run)["deploy"], .running)
   }
-
-  // MARK: 終わったステップの強制正常
 
   func testForcingAnEndedStepContinuesWithItsFollowers() throws {
     let endings: [(JobRunStatus, (inout FakeJobRunner, UUID) throws -> Void)] = [

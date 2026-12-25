@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `ScmOwnWrites` の部分操作（単一パス統一）と連続コミット整合、`SourceControl` の操作の列と重なる操作の拒否のテスト。
-///
-/// 壊れると何が起きるか。リネームや実行権限変更が残るファイルの部分解除直後のコミットで `.contentMismatch` になる、
-/// 意図しない自動 `add -A` で無関係ファイルまでコミットされる、部分破棄でゴミ箱へ移したファイルが `stagingFirst` に残る、
-/// 同じ worktree でネット操作が重なる、push と並んで amend・取り消しが走り、push したコミットを書き換える。
 @MainActor
 final class ScmOwnWritesTests: OrbeTestCase {
   private func scratchControl() -> SourceControl {
@@ -16,9 +11,6 @@ final class ScmOwnWritesTests: OrbeTestCase {
       for: GitWorktreeRoot.normalizedPath(evenIfMissing: TestScratch.caseDir.path))
   }
 
-  /// ステージ済みリネーム（`R.` / `RM`）や実行権限変更（`100755`）が残存する状態で `partialUnstage(path)` を記録したとき、
-  /// `originalPath` の `staged` 版を保ちつつ `path` のみ `unknown` へ移し、残存差分がある場合も HEAD と一致して
-  /// `differing` から消滅した場合（`staged` 空の単一パス含む）も `matches` が通り、`stagingFirst` は空になる。
   func testPartialUnstagePreservesOriginalPathAndAllowsRemainingOrClearedDiff() throws {
     let statusText =
       [
@@ -46,7 +38,6 @@ final class ScmOwnWritesTests: OrbeTestCase {
       content.matches(["old.sh": .absent, "new.sh": .entry(mode: "100755", object: "aaaa")]))
     XCTAssertTrue(content.matches(["old.sh": .absent]), "path が HEAD と一致して消えても matches が通る")
 
-    // 失敗で終わったら元の staged 版を維持して unknown へ入れない（外部変更の素通りを防ぐ）。
     writes.firstStepDidFinish(op, .failed, status: status, seesStatus: false)
     let afterFail = writes.content(changes)
     XCTAssertEqual(afterFail.staged["old.sh"], .absent)
@@ -61,7 +52,6 @@ final class ScmOwnWritesTests: OrbeTestCase {
     writes.rowsDidApply(builtFrom: writes.statusNumber)
     XCTAssertFalse(writes.hasFailedPartialIndexWrite, "最新 status が行へ反映されれば解除")
 
-    // staged が 1 件のみのファイルでも unknown 単独で hasStaged を保ち、differing 空でも matches が通る
     let singleText =
       [
         "# branch.oid 1111111111111111111111111111111111111111",
@@ -78,7 +68,6 @@ final class ScmOwnWritesTests: OrbeTestCase {
     XCTAssertTrue(singleContent.matches([:]))
   }
 
-  /// `partialStage(path)` は単一パスだけ `staged` から外して `unknown` へ移し、`originalPath` と `committable` には触れない。
   func testPartialStageRecordsSinglePathWithoutTouchingCommittableOrOriginalPath() throws {
     let statusText =
       [
@@ -105,14 +94,12 @@ final class ScmOwnWritesTests: OrbeTestCase {
     XCTAssertEqual(afterStage.unknown, ["new.txt"])
     XCTAssertTrue(afterStage.stagingFirst.isEmpty)
 
-    // 部分ステージ分をコミットした後も未ステージ残存分（committable）は失われず、次のコミット対象に残る
     writes.record(.commit(stagingFirst: []), commitOp)
     let afterCommit = writes.content(changes)
     XCTAssertEqual(
       Set(afterCommit.stagingFirst.map(\.path)), ["new.txt", "other.txt"],
       "partialStage は committable[path] を消さないため、部分コミット後も未ステージ残存分が対象に残る")
 
-    // 部分ステージ失敗時は unknown へ入れず元の staged 照合を維持し、最新 status 反映まで hasFailedPartialIndexWrite が立つ。
     var failedStageWrites = ScmOwnWrites()
     let failOp = try XCTUnwrap(control.enqueue(.stage, .stage))
     defer { control.finish(failOp, .cancelled) }
@@ -128,8 +115,6 @@ final class ScmOwnWritesTests: OrbeTestCase {
     XCTAssertFalse(failedStageWrites.hasFailedPartialIndexWrite, "最新 status が行へ反映されれば解除")
   }
 
-  /// `partialDiscard(path, trashesFile:)` は `trashesFile == true` かつ成功（または実行中）時のみ `committable[path]` を除去し、
-  /// 失敗時は残す。`trashesFile == false` では成功・失敗とも `committable` と `unknown` のどちらにも触れない。
   func testPartialDiscardUpdatesCommittableOnlyWhenTrashingAndSucceeded() throws {
     let statusText =
       [
@@ -150,7 +135,6 @@ final class ScmOwnWritesTests: OrbeTestCase {
       control.finish(op3, .cancelled)
     }
 
-    // 1. trashesFile == true: 実行中・成功時は committable から除かれ、unknown へは入らない
     var trashWrites = ScmOwnWrites()
     trashWrites.record(.partialDiscard("trash.txt", trashesFile: true), op1)
     let whileRunning = trashWrites.content(changes)
@@ -162,7 +146,6 @@ final class ScmOwnWritesTests: OrbeTestCase {
     XCTAssertTrue(afterPassed.unknown.isEmpty)
     XCTAssertEqual(Set(afterPassed.stagingFirst.map(\.path)), ["keep.txt"])
 
-    // 2. trashesFile == true でも失敗時は committable に残る
     var failedTrashWrites = ScmOwnWrites()
     failedTrashWrites.record(.partialDiscard("trash.txt", trashesFile: true), op2)
     failedTrashWrites.firstStepDidFinish(op2, .failed, status: status, seesStatus: false)
@@ -170,7 +153,6 @@ final class ScmOwnWritesTests: OrbeTestCase {
     XCTAssertTrue(afterFailed.unknown.isEmpty)
     XCTAssertEqual(Set(afterFailed.stagingFirst.map(\.path)), ["trash.txt", "keep.txt"])
 
-    // 3. trashesFile == false: 実行中・成功・失敗のいずれも committable と unknown に触れない
     var rewriteWrites = ScmOwnWrites()
     rewriteWrites.record(.partialDiscard("keep.txt", trashesFile: false), op3)
     XCTAssertEqual(
@@ -182,7 +164,6 @@ final class ScmOwnWritesTests: OrbeTestCase {
       Set(rewriteWrites.content(changes).stagingFirst.map(\.path)), ["trash.txt", "keep.txt"])
     XCTAssertTrue(rewriteWrites.content(changes).unknown.isEmpty)
 
-    // 失敗時も不変
     var rewriteFailWrites = ScmOwnWrites()
     let op4 = try XCTUnwrap(control.enqueue(.discard, .discard))
     defer { control.finish(op4, .cancelled) }
@@ -193,9 +174,6 @@ final class ScmOwnWritesTests: OrbeTestCase {
     XCTAssertTrue(rewriteFailWrites.content(changes).unknown.isEmpty)
   }
 
-  /// 操作の列にある操作と重なる操作は、始めずに拒否して失敗の文で知らせる——ボタンの可否に頼らない（メニューを開いている間に
-  /// 別の窓で始まった場合などに、すり抜ける）。ネット操作（コミットしてプッシュは、コミットの段の間も）が列にある間はネット操作と
-  /// amend・取り消しを、HEAD の書き換えが列にある間はプッシュと公開を拒否する。書き換えの後に順番どおり走る同期は拒否しない。
   func testOperationsThatOverlapAQueuedOneAreRefused() throws {
     let control = scratchControl()
     let refused = { (kind: SourceControl.Kind, cause: SourceControl.FailureCause) in
@@ -223,8 +201,6 @@ final class ScmOwnWritesTests: OrbeTestCase {
     pumpMain(until: { control.operations.isEmpty }, "同期は git 管理外の根なので git を起動せずに終わる")
   }
 
-  /// 実 git で `RM`（リネーム＋実行権限変更）の本文変更を部分解除した直後に連続コミットしても、
-  /// `contentMismatch` や意図しない自動 `add -A` が起きずリネームと実行権限変更だけがコミットされる。
   func testRealGitPartialUnstageOnRenamedExecutableThenImmediateCommit() throws {
     let repo = try TempGitRepo()
     try repo.write("script.sh", "line1\nline2\nline3\n")
@@ -253,7 +229,6 @@ final class ScmOwnWritesTests: OrbeTestCase {
     let indexOid = repo.git(["rev-parse", ":run.sh"]).stdoutText
       .trimmingCharacters(in: .whitespacesAndNewlines)
 
-    // 本文変更（1 行目）だけを部分解除し、直後にコミットする（リネームと 100755 は index に残る）
     panel.unstagePartial(
       GitPartialUnstage(
         path: "run.sh", originalPath: "script.sh", expectedHead: .blob(oid: headOid),
@@ -274,8 +249,6 @@ final class ScmOwnWritesTests: OrbeTestCase {
       "意図しない自動 add -A で無関係ファイルがコミットされない")
   }
 
-  /// 実 git で未追跡ファイルの全行部分破棄（ゴミ箱行き）直後に連続コミットしても、`committable` から正しく抜けて
-  /// 残りの変更ファイルだけがコミットされる。
   func testRealGitPartialDiscardTrashThenImmediateCommit() throws {
     let repo = try TempGitRepo()
     try repo.write("keep.txt", "k1\n")

@@ -4,12 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス設定 DB のローカル指示 3 層・チーム共有方針 2 層・チーム共有ファイルの信頼記録の
-/// 永続往復、生 UTF-8 キー整合（NFC/NFD）、入力検証順、`deleteWorkspaceData` 原子回収、
-/// 起動時 FS 非依存全列検証（旧 3 表スキーマ退避含む）、および障害時キャッシュ全消去を守る。
 extension HarnessConfigStoreTests {
-  /// ローカル指示 3 層は原本（CRLF・前後空白）を保持して往復し、Unicode `White_Space` 固定集合のみの
-  /// 保存は行削除となり、NFC/NFD 混在 `commonDir` を生 UTF-8 バイト列で独立保持して再オープンでも退避しない。
   func testInstructionsRoundTripDeletesWhitespaceOnlyAndIsolatesNfcNfd() throws {
     let nfcDir = try XCTUnwrap(HarnessGitCommonDir("/tmp/\u{304C}/.git"))
     let nfdDir = try XCTUnwrap(HarnessGitCommonDir("/tmp/\u{304B}\u{3099}/.git"))
@@ -44,7 +39,6 @@ extension HarnessConfigStoreTests {
     XCTAssertEqual(
       reopened.instruction(scope: .workspace(Self.wsB)), "\u{200B}", "ZWSP は非 White_Space")
 
-    // Unicode White_Space（ASCII・全角・NBSP・行区切り）のみの保存は行削除として扱う。
     try reopened.setInstruction(" \t\r\n\u{0085}\u{00A0}\u{2028}\u{3000}", scope: .global)
     XCTAssertNil(reopened.instruction(scope: .global))
     XCTAssertFalse(try reopened.removeInstruction(scope: .global), "削除済みなら false")
@@ -60,8 +54,6 @@ extension HarnessConfigStoreTests {
     XCTAssertEqual(afterDelete.instruction(scope: .repository(nfcDir)), "nfc-body")
   }
 
-  /// チーム共有方針の解決順（repo 上書き → global → default `cli-native`）、外側辞書キー除去、
-  /// NFC/NFD 独立、およびチーム共有ファイルの信頼記録の往復を守る。
   func testSharedPoliciesResolutionCleanupAndInstructionFileTrust() throws {
     let nfcScope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{304C}/.git"))
     let nfdScope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{304B}\u{3099}/.git"))
@@ -149,8 +141,6 @@ extension HarnessConfigStoreTests {
       scope: scope, file: .agentsMd, digestSHA256: Self.digest2)
   }
 
-  /// 書込検証順（利用可否 → UTF-8 1 MiB 上限 → NUL 禁止 → 空白削除）と、
-  /// `deleteWorkspaceData` の役割の優先順・workspace 固有指示の 1 TX 同時回収および失敗時ロールバックを守る。
   func testInstructionValidationOrderAndAtomicWorkspaceDeletion() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("val-del/config", isDirectory: true)
     let seed = HarnessConfigStore.open(folder: folder)
@@ -214,8 +204,6 @@ extension HarnessConfigStoreTests {
     }
   }
 
-  /// 新規 5 表・チーム共有ファイルの信頼記録の起動時全列検証違反は退避再作成され、表が v1 と食い違う v1 の DB は
-  /// 移行せず原本を変更しないまま使用せず、不在パスの健全データは維持され、運転中破損で指示・方針キャッシュが空になることを守る。
   func testInstructionStartupViolationsLegacySchemaAndFailClosedCaches() throws {
     let oversized = String(repeating: "a", count: HarnessInstructionText.maxBytes + 1)
     let violations: [(String, String)] = [
@@ -275,7 +263,6 @@ extension HarnessConfigStoreTests {
     XCTAssertEqual(try Data(contentsOf: convSentinel), Data("keep".utf8), "\(label): 会話 DB 無傷")
   }
 
-  /// 表が v1 と食い違う v1 の DB は移行に失敗し、退避も作り直しもせず、原本を変更しないまま使用しない。
   private func assertMismatchedV1SchemaIsLeftUntouched() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("legacy-u4/config", isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

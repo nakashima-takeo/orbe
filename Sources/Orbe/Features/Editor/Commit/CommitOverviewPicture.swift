@@ -5,12 +5,10 @@ private typealias Size = Theme.Layout
 private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
-/// コミット概要の押せる部品。
 enum CommitOverviewControl: Hashable {
   case reload
 }
 
-/// コミット概要の描画値（`CommitOverviewZone` が `CommitSummary`・`CommitDetailStore`・`isUnpushed` から導く）。
 struct CommitOverviewValue: Equatable {
   struct Stats: Equatable {
     let fileCount: Int
@@ -62,10 +60,8 @@ struct CommitOverviewValue: Equatable {
   }
 }
 
-/// コミット概要・本文・マージ注記・状態カードの絵を独立した層として組む純関数。
 @MainActor
 enum CommitOverviewPicture {
-  /// 区分 1 つ——層と高さ。
   struct Section {
     let layer: ZoneLayer
     let height: CGFloat
@@ -102,7 +98,6 @@ enum CommitOverviewPicture {
     return ZonePicture(height: y + Size.editorCommitOverviewBottom, layers: layers)
   }
 
-  /// 値から全 3 層を同期に組み立てる（主に単体テスト・純関数検証用）。
   static func render(
     _ value: CommitOverviewValue, hovered: CommitOverviewControl?, width: CGFloat
   ) -> ZonePicture {

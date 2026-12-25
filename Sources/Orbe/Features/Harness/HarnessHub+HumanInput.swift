@@ -1,6 +1,5 @@
 import Foundation
 
-/// 親への利用者入力の受付と `/` コマンドの解釈。
 extension HarnessHub {
   func submitHuman(_ text: String) {
     guard !closing else { return }
@@ -22,7 +21,6 @@ extension HarnessHub {
     send(HarnessMessages.humanMessage(text))
   }
 
-  /// `/` を解釈せず、入力履歴にも残さずに、親へ送る。
   func send(_ delivery: HarnessDelivery) {
     guard !closing else { return }
     releaseRootRecoveryWaitForNewInput()

@@ -4,13 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 字の見た目——面の本文と行番号は、字のある画素で、同じ行を Core Text に描かせたものとの差が最大 1 段（8bit）に収まる。
-/// Core Text には、面と同じ属性（本文の字には、言語を持たない字の属性を付ける）・同じ色空間で、font smoothing つきで
-/// 描かせる。ASCII・日本語・絵文字・代替フォント・結合文字の記号の字を、1x と 2x で見る。比べるのは
-/// 不透明な地に描いた絵（透明な面は窓の合成で地と混ざるので、地を塗った画面外の絵で比べる）。字どうしのインクが重なる形
-/// （アラビア語のつながり・字に接する記号）は、重なる画素が数段ずれうるので見本に含めない。画面の色空間（Display P3）でも
-/// 描き、そこへ Core Text が直に描いたものと揃うことも見る。壊れると字が細る・太る・にじむ・位置が半画素ずれる・記号が
-/// 基線に落ちる・画面で字の縁と絵文字の色が AppKit の描く字とずれる。
 @MainActor
 final class GlyphPixelTests: EngineTestCase {
   private nonisolated static let background = MTLClearColor(
@@ -25,7 +18,6 @@ final class GlyphPixelTests: EngineTestCase {
 
     """
 
-  /// 字だけを見る見え方（装備は透明に描く——基準の Core Text の行は装備を持たない）。
   private static var glyphsOnly: TextSurfaceStyle {
     var style = EngineTestCase.style()
     style.decorations.whitespaceColor = .clear
@@ -36,9 +28,6 @@ final class GlyphPixelTests: EngineTestCase {
     try compareWithCoreText(in: CGColorSpace.sRGB, tolerance: 1)
   }
 
-  /// 窓の色空間（ここでは Display P3）で描いた字と絵文字が、Core Text がその色空間へ直に描いたものと揃う。太らせの縁は
-  /// 5 段のマスクで近似するので、色の値によっては縁の 1 画素が 2 段ずれる（sRGB の見本の色では 1 段に収まる）。別の色空間で
-  /// 描いてから色を合わせると、本文で 3〜5 段、色付きの絵文字で十数段ずれる。
   func testGlyphsInTheWindowsColorSpaceMatchCoreTextDrawnThere() throws {
     try compareWithCoreText(in: CGColorSpace.displayP3, tolerance: 2)
   }
@@ -65,7 +54,6 @@ final class GlyphPixelTests: EngineTestCase {
     }
   }
 
-  /// 基準を描く座標系（px、原点は左下）と見え方。
   private struct Reference {
     let context: CGContext
     let space: CGColorSpace
@@ -75,7 +63,6 @@ final class GlyphPixelTests: EngineTestCase {
     let height: Double
     let top: Double
     let column: Double
-    /// 本文の区画の右端（面は俯瞰の左で本文を切る）。
     let textRight: Double
 
     func color(_ color: FrameColor) -> CGColor {
@@ -85,7 +72,6 @@ final class GlyphPixelTests: EngineTestCase {
       return CGColor(colorSpace: space, components: c)!
     }
 
-    /// `clip` の中に、左上からの位置 `x`・基線 `baseline`（px）で 1 行を描く。
     func draw(_ line: NSAttributedString, x: Double, baseline: Double, clip: CGRect) {
       context.saveGState()
       context.clip(to: clip)
@@ -96,8 +82,6 @@ final class GlyphPixelTests: EngineTestCase {
     }
   }
 
-  /// 同じ行を Core Text で面と同じ色空間の不透明な地に描いた基準。位置の規則は面と同じ（行の上端 + 基線、行番号は
-  /// 右寄せで縦の中央）。
   private func coreText(_ opened: Opened) throws -> CGImage {
     let config = opened.surface.config
     let material = opened.surface.drawn
@@ -152,7 +136,6 @@ final class GlyphPixelTests: EngineTestCase {
     return try XCTUnwrap(context.makeImage())
   }
 
-  /// 行 `row` を役割の色で塗った文字列。
   private func line(_ row: Int, _ content: SurfaceContent, _ r: Reference) -> NSAttributedString {
     let (source, start) = LineShaper.source(fieldRow: row, in: content.text)
     let attributed = NSMutableAttributedString(
@@ -171,8 +154,6 @@ final class GlyphPixelTests: EngineTestCase {
     return attributed
   }
 
-  /// 字のある画素（どちらかが地と違う画素）での最大の差（RGB の段）と、字のある画素の数。比べるのは左から `right`
-  /// px まで（その右は俯瞰）。
   static func compare(_ a: CGImage, _ b: CGImage, right: Int) -> (worst: Int, ink: Int) {
     let pa = pixels(a)
     let pb = pixels(b)
@@ -189,7 +170,6 @@ final class GlyphPixelTests: EngineTestCase {
     return (worst, ink)
   }
 
-  /// 絵の画素（絵の色空間の値のまま）。
   static func pixels(_ image: CGImage) -> [UInt8] {
     var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
     let context = CGContext(

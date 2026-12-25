@@ -5,10 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// できごとによる起動と、AI のステップの組み合わせ。
-///
-/// 壊れると何が起きるか: AI が加えた変更で、ジョブがもう一度起動する。AI の作業に続くジョブが動かないか、2 度動く。Orbe を終了した後に、AI か
-/// 監視コマンドの片方だけが動き続ける。
 extension JobRunnerTests {
   private typealias Support = HarnessEngineTestSupport
 
@@ -26,7 +22,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try ended(run).result("a")?.output, "fix")
   }
 
-  /// 答えを待つ時間は長くなるので、その間は監視コマンドを動かさず、実行が終わった後に、実行の間の変化を 1 回だけ見送る。
   func testTheCommandDoesNotRunWhileAnAgentWaitsForAnAnswer() throws {
     try Support.stageBundledOrbeMcp()
     var now = Self.at("08:00")
@@ -79,7 +74,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// コマンド・AI・監視コマンド・作業場の作成を始める。`name` は、ほかと重ならない名前。
   private func startEverything(_ name: String) throws -> (runs: [UUID], processes: [pid_t]) {
     let command = { [self] (kind: String) in
       "\(record("$$", in: "\(name)-\(kind)")); sleep 60"
@@ -100,7 +94,6 @@ extension JobRunnerTests {
     return (runs, commands + [agent])
   }
 
-  /// 止め方ごとに、コマンド・AI・監視コマンド・作業場の作成がすべて止まり、次に開いたときに、終わっていない扱いの記録が残らない。
   func testEverythingBeingRunIsStoppedTogether() throws {
     try Support.stageBundledOrbeMcp()
     let fixture = try GitHangFixture()
@@ -121,7 +114,6 @@ extension JobRunnerTests {
         "crash",
         { [self] in
           try crash()
-          // 作成の順番待ちの列はこのプロセスに残るので、番を持つ git を終わらせる。
           fixture.release()
         }
       ),

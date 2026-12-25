@@ -3,12 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ストリーム写像の破棄境界・展開ボディ上限・Bidi/ANSI 無害化・
-/// 拒否理由／モデルフォールバック／英語単複の境界を守る。
 extension HarnessStreamStateAndMappingTests {
-  /// `.groupHeld` のドットは静かな確定表現（`.chevron`）で統一され、破棄境界
-  /// （`.cancelled`・`.outcome(.cancelled)`・非ルート `.outcome(.failed)`）を跨ぐ旧世代の参加行が
-  /// 同名組の再生成・配送で配送済みやライブ進捗へ誤判定されないことを守る。
   func testGroupHeldDiscardBoundariesAndSameNameRegeneration() throws {
     let sessions = [
       makeSummary(id: "s1", seq: 1, parentId: nil, state: .working),
@@ -19,7 +14,6 @@ extension HarnessStreamStateAndMappingTests {
       parentId: "s1", name: "g", isOpen: false, members: ["s3"], pendingMembers: ["s3"])
     let liveCtx = makeMapperContext(isRoot: true, sessions: sessions, activeGroups: [activeGroup])
 
-    // 1. 同一ライブ組の連続 groupHeld も非ライブ時も静かな確定ドット（.chevron）へ統一される。
     let consecutive = HarnessStreamEntryMapper.mapCommitted(
       [
         .groupHeld(group: "g", waitingFor: .turnEnd),
@@ -37,7 +31,6 @@ extension HarnessStreamStateAndMappingTests {
     ).items.flattenedLogs
     XCTAssertEqual(nonLiveHeld[0].dot, .chevron)
 
-    // 2. .cancelled / .outcome(.cancelled) / 非ルート .outcome(.failed) は破棄境界となる。
     let discardCases: [(isRoot: Bool, boundary: HarnessEntry)] = [
       (true, .cancelled(cause: .interrupt, waits: [])),
       (true, .outcome(.cancelled(cause: .interrupt))),
@@ -47,10 +40,8 @@ extension HarnessStreamStateAndMappingTests {
       try assertGroupDiscardBoundary(boundary, isRoot: isRoot, sessions: sessions)
     }
 
-    // 3. 破棄境界なしでの単独弁別（children 非含有 vs 含有、activeGroup の破棄なし対照）。
     try assertIsolatedGroupGenerationGuards(sessions: sessions)
 
-    // 4. 対照: ルート .outcome(.failed) は組を破棄しないためライブ進捗と後続配送の両方を保つ。
     assertRootFailedDoesNotDiscardGroup(liveContext: liveCtx, nonLiveContext: nonLiveCtx)
   }
 
@@ -92,7 +83,6 @@ extension HarnessStreamStateAndMappingTests {
         child: "s2", childKind: .claude, role: "r1", roleSource: .user, skill: nil,
         group: "g", model: nil, assigned: true))
 
-    // 破棄境界なしで後続 groupDelivered.children に s2 が含まれない場合は配送済み誤判定しない。
     let nonLiveCtx = makeMapperContext(isRoot: true, sessions: sessions, activeGroups: [])
     let otherChildDelivered = HarnessStreamEntryMapper.mapCommitted(
       [startS2, .groupDelivered(group: "g", children: ["s3"])],
@@ -137,7 +127,6 @@ extension HarnessStreamStateAndMappingTests {
       separator: " · ",
       [.formatString(.harnessLogNoteGroupDelivered, "g"), .key(.harnessLogNoteResumed)])
 
-    // 1. 同一子 "s2" の後続 .groupDelivered に対する nextGroupDiscard 遮断（破棄後は配送済みになる対照つき）。
     let nonLiveCtx = makeMapperContext(isRoot: isRoot, sessions: sessions, activeGroups: [])
     let deliveryEntries: [HarnessEntry] = [
       startS2,
@@ -156,7 +145,6 @@ extension HarnessStreamStateAndMappingTests {
       s2DeliveryLogs[1].note, groupDeliveredResumed,
       "対照: 破棄後の新世代参加行は同一子の後続配送で配送済みになる")
 
-    // 2. 同一子 "s2" を含む activeGroup に対する hasGroupDiscard 遮断。
     let s2Active = HarnessGroupTracker.GroupSnapshot(
       parentId: "s1", name: "g", isOpen: false, members: ["s2"], pendingMembers: ["s2"])
     let liveCtx = makeMapperContext(isRoot: isRoot, sessions: sessions, activeGroups: [s2Active])
@@ -167,8 +155,6 @@ extension HarnessStreamStateAndMappingTests {
       "members に含まれる同一子でも破棄境界前の参加行はライブ進捗にならない")
   }
 
-  /// `BodyBuilder` の 16 ブロック／64 KiB／400 行上限と省略通知、および外部由来テキストの
-  /// Bidi・ANSI・改行無害化を守る。
   func testBodyBuilderCapsAndExternalTextSanitization() throws {
     let sessions = [
       makeSummary(id: "s1", seq: 1, parentId: nil, state: .working),
@@ -182,7 +168,6 @@ extension HarnessStreamStateAndMappingTests {
   private func assertBodyBuilderBlockByteAndLineCaps(
     context ctx: HarnessStreamEntryMapper.Context
   ) throws {
-    // 1. 16 ブロック上限超過 → 16 ブロック + 省略通知 1 行 = 17 ブロック。
     let manyContents = (1...18).map { HarnessACPToolContent.text("blk-\($0)") }
     let cappedBlocks = HarnessStreamEntryMapper.mapCommitted(
       [
@@ -197,7 +182,6 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(manyLog.bodyBlocks.count, HarnessStreamEntryMapper.maxBodyBlocks + 1)
     XCTAssertEqual(manyLog.bodyBlocks.last, .detailLine(.key(.harnessLogBodyTruncated)))
 
-    // 2. 64 KiB バイト上限超過・400 行上限超過で省略通知が付く。
     let hugeBytes = String(repeating: "a", count: HarnessStreamEntryMapper.maxBodyTextBytes + 1_024)
     let bytesLog = try XCTUnwrap(
       HarnessStreamEntryMapper.mapCommitted(
@@ -241,7 +225,6 @@ extension HarnessStreamStateAndMappingTests {
 
   private func assertExternalTextSanitization(context ctx: HarnessStreamEntryMapper.Context) throws
   {
-    // 3. diff.path・Agent.group・connected・model・展開ボディの Bidi / ANSI / CR 無害化。
     let dirtyPath = "src/\u{202E}evil\n.swift"
     let dirtyGroup = "grp\u{202E}\n\u{001B}[31mred\u{001B}[0m"
     let dirtyTool = HarnessToolEntry(
@@ -287,13 +270,11 @@ extension HarnessStreamStateAndMappingTests {
     }
   }
 
-  /// `.skillUnavailable` 分類・`current == nil` `.fallback`・英語単複 5 キーの境界を守る。
   func testSkillUnavailableFallbackAndEnglishPlurals() throws {
     let ctx = makeMapperContext(sessions: [
       makeSummary(id: "s1", seq: 1, parentId: nil, state: .working)
     ])
 
-    // 1. .skillUnavailable はスキル利用不可、.roleUnavailable は役割利用不可、fallback current:nil は矢印なし。
     let miscLogs = HarnessStreamEntryMapper.mapCommitted(
       [
         .toolRejected(tool: "Agent", error: "bad skill", reason: .skillUnavailable),
@@ -308,7 +289,6 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(miscLogs[2].main, .raw("m-req"), "current == nil で末尾矢印を残さない")
     XCTAssertEqual(miscLogs[3].main, .raw("m-req → m-cur"))
 
-    // 2. 英語単複 5 キー（count == 1 vs 2）。
     assertEnglishPluralsForAllFiveKeys(context: ctx)
   }
 

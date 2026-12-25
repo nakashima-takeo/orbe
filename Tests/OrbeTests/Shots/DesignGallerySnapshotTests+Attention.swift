@@ -4,10 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// Attention（パレットとメニューバー投影）のギャラリー。
 extension DesignGallerySnapshotTests {
 
-  /// Attention の代表 6 行（working 2 / waiting 2 / done 2・新しい順）。
   private func attentionFixtureRows() -> [AttentionRow] {
     let now = Date()
     return [
@@ -37,10 +35,6 @@ extension DesignGallerySnapshotTests {
     ]
   }
 
-  /// メニューバーアイテムの 4 態（①静か ②滲み出し ③収縮 ④ドロップダウン中）を縦に並べる。
-  /// ②の幅配分は WS 名と本文の長短で決まる（WS 名は上限 120 までハグ・本文は残り予算まで
-  /// ハグ）ため、両軸の 2×2 を並べ、上限での切り詰めと短い内容での縮みを静止確認できるようにする。
-  /// `.fixedSize()` で実メニューバーと同じ ideal サイズ（intrinsicContentSize）で撮る。
   private func menuBarStrip(rows: [AttentionRow]) -> some View {
     let shortWS = "orbe-core"
     let longWS = "very-long-workspace-name-here-xxx"
@@ -54,12 +48,11 @@ extension DesignGallerySnapshotTests {
       .enumerated()
       .map { index, pair -> AttentionStore in
         let store = AttentionStore()
-        // ②が指す行は一覧にも居る（居なければ `apply(rows:)` が②を取り下げる）＝件数は 1 以上。
         let row = AttentionRow(
           tabId: 9101 + index, workspaceName: pair.0, tabTitle: "emit API 移行",
           state: "waiting", message: pair.1, stateChangedAt: Date())
         store.apply(rows: [row])
-        store.noteTransient(.tab(row), dwell: 7)  // 撮るのは②の姿——滞留は画に出ない
+        store.noteTransient(.tab(row), dwell: 7)
         return store
       }
     let countStore = AttentionStore()
@@ -78,8 +71,6 @@ extension DesignGallerySnapshotTests {
     .background(Color.theme.bgBase)
   }
 
-  /// ジョブの知らせ（確認待ち・失敗・完了・きっかけの問題）と、長いジョブ名と、出し直した知らせ。最後の 1 本は、見比べるための
-  /// エージェントの知らせ。
   private func menuBarJobStrip(_ language: Language) -> some View {
     let localization = LocalizationStore(language: language)
     let run = UUID()
@@ -131,7 +122,6 @@ extension DesignGallerySnapshotTests {
   func renderAttentionSnapshots(dir: URL) throws {
     let stage = NSSize(width: 640, height: 520)
 
-    // パレット（代表 6 行・overlay ごと）。
     let palette = AttentionPaletteModel(localization: LocalizationStore(language: .ja))
     palette.setRows(attentionFixtureRows())
     palette.render.selected = 0
@@ -139,7 +129,6 @@ extension DesignGallerySnapshotTests {
       paletteOverlaySnapshot(palette.render, canvas: stage),
       size: stage, name: "attention_palette.png", dir: dir)
 
-    // 空状態（情報行 1 本）。
     let empty = AttentionPaletteModel(localization: LocalizationStore(language: .ja))
     try writePNG(
       paletteOverlaySnapshot(empty.render, canvas: stage),
@@ -155,7 +144,6 @@ extension DesignGallerySnapshotTests {
         name: "menubar_jobs_\(language.rawValue).png", dir: dir)
     }
 
-    // ドロップダウン（④・幅 420・working 集約・フッター・権限ヒントなし/あり）。
     let store = AttentionStore()
     store.apply(rows: rows)
     for (name, granted) in [("menubar_dropdown.png", true), ("menubar_dropdown_hint.png", false)] {

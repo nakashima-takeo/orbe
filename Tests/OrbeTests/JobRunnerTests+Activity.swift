@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 隠れていて使われていない Orbe の動きを macOS が抑えるのを、止めている間。
-///
-/// 壊れると何が起きるか: 止めなければ、予定の起動とステップの進みが十数秒遅れる。終わった後も止めたままだと、使っていない Orbe が電力を
-/// 使い続ける。
 extension JobRunnerTests {
   func testOrbeIsNotSlowedWhileACommandRuns() throws {
     openRunner(isTimed: true)
@@ -30,7 +26,6 @@ extension JobRunnerTests {
     XCTAssertNil(activity)
   }
 
-  /// ジョブを使えなくなった後も、動いているコマンドを止め切るまでは、App Nap を止め続ける。
   func testOrbeIsNotSlowedUntilEveryCommandHasStopped() throws {
     let endings: [(String, () -> Void)] = [
       ("quit", { [self] in _ = runner.beginShutdown() }),
@@ -53,7 +48,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 作業場を作るのは、ステップを始めるため。片付けを待っているものは無い。
   func testOrbeIsNotSlowedWhileAWorktreeIsMade() throws {
     let fixture = try openHangingRepository(isTimed: true)
     let common = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
@@ -98,7 +92,6 @@ extension JobRunnerTests {
     assertOnlyMain(in: fixture.root)
   }
 
-  /// 同じ会話を使うために順番を待つステップも、進んでいない。
   func testOrbeIsSlowedWhileAgentsWaitForAnAnswer() throws {
     try HarnessEngineTestSupport.stageBundledOrbeMcp()
     openRunner()
@@ -127,7 +120,6 @@ extension JobRunnerTests {
   func testOrbeIsNotSlowedAroundAPlannedTime() throws {
     var now = Self.at("09:00") - 24 * 60 * 60
     openRunner { now }
-    /// `time` になったときに、止めているか。
     func isActive(at time: Date) -> Bool {
       now = time
       runner.tick()
@@ -161,7 +153,6 @@ extension JobRunnerTests {
     XCTAssertNil(activity, "ジョブを使えなくなった後は起動しない")
   }
 
-  /// 予定の前に、ほかに何も起きなくても、備え始める。
   func testOrbePreparesForAPlannedTimeWithoutAnyOtherEvent() throws {
     let stopped = Self.at("09:00") - 121
     var resumedAt: Date?

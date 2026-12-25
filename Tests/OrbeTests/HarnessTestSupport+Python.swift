@@ -2,8 +2,6 @@ import Foundation
 import OrbeTestSupport
 
 extension HarnessTestSupport {
-  /// CPython の `read(0)` 突入直前に届いたシグナルが次入力まで遅延する窓を塞ぐ
-  /// `signal.set_wakeup_fd` + `select` ベースの行イテレータ定義。
   static let signalSafeStdinReader = """
     import os as _os, select as _select, signal as _signal
     _wake_r, _wake_w = _os.pipe()

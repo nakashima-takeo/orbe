@@ -2,8 +2,6 @@ import SwiftUI
 
 @testable import Orbe
 
-/// スナップショット対象の部品ギャラリー（Buttons / DSTab / PaletteRow）。
-/// `DesignGallerySnapshotTests` が Light/Dark で撮る（`testRenderGallery`）。
 struct GalleryView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Space.bar) {
@@ -38,7 +36,6 @@ struct GalleryView: View {
       .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xs))
 
       label("DSTab — editing (Cmd+R inline rename)")
-      // 実 TabBar を再現（殻は tabRowShell・gap は tabGap）。編集タブは下限 tabEditFloor 幅。
       HStack(spacing: Chrome.tabGap) {
         DSTabSegment {
           DSTab(

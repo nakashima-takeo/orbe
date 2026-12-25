@@ -3,12 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessStreamModel` の単一表示列（`displayedItems`）が完了済み作業グループ専用であり、
-/// 進行中ツール／思考チャンク更新で表示列やスクロール要求を再評価しないこと、確定追記をまたいで
-/// グループ ID・ステップ ID・手動展開を保つこと、下端追従が末尾固定アンカーへ向かうことを守る。
 extension HarnessStreamWorkGroupTests {
-  /// 確定済みステップ追記 → 自動許可割り込み → 2 件目確定 → 遅延差分統合をまたいでも、
-  /// グループ ID・ステップ ID・手動展開が維持される。進行中ツールだけの間は作業グループを作らない。
   func testCommittedGroupKeepsIdsAndExpansionAcrossCommitsAndLateToolContent() throws {
     let model = makeModel(
       entries: [human("依頼")],
@@ -46,8 +41,6 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertTrue(model.isLogExpanded("wg-1"), "確定をまたいでも手動展開が閉じない")
   }
 
-  /// 実エンジンの通知順（確定追記 → 進行中変更）で並列ツールが逆順に確定しても、どの通知の時点でも
-  /// 同じステップを二重に数えず、確定完了した順のステップ ID で 1 グループにまとまり手動展開も保たれる。
   func testParallelToolsCommittingInReverseOrderNeverDoubleCountSteps() throws {
     let transcript = HarnessTranscript(restored: [human("依頼")])
     let model = makeModel(entries: transcript.committed, pending: transcript.pending)
@@ -72,8 +65,6 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertTrue(model.isLogExpanded("wg-1"), "後続ツールの確定をまたいでも手動展開が閉じない")
   }
 
-  /// ツール・思考のみの進行中出力で生の `pending` が空↔非空に反転したとき、`displayedItems` と
-  /// `sessionStates` を更新しないまま `turnSpine` の最終ターン稼働状態だけ同期することを守る。
   func testPendingEmptyFlipSyncsTurnSpineWithoutRebuildingDisplayedItems() {
     let idleSession = HarnessStreamSessionSummary(
       id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
@@ -123,7 +114,6 @@ extension HarnessStreamWorkGroupTests {
       "生の pending 非空→空の反転で発言ジャンプバーの最終ターンが通常へ戻る")
   }
 
-  /// 進行中の末尾アイテムが可視でも、ターンジャンプは確定最終ターンの先頭を基準に移動する。
   func testTurnJumpFromRunningTailTargetsCurrentTurnStart() throws {
     let model = makeModel(
       entries: [
@@ -144,7 +134,6 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertEqual(model.sessionStates["s1"]?.scrollRequest?.targetId, "c-0-0")
   }
 
-  /// ターンジャンプは最上可視アイテムを表示列の ID で照合し、表示列を作り直した後もそのアイテムの所属ターンを基準にする。
   func testTurnJumpResolvesTopVisibleItemByIdAcrossRebuild() throws {
     let entries: [HarnessEntry] = [
       human("1 ターン目"), .message(text: "回答 1"), human("2 ターン目"), .message(text: "回答 2"),
@@ -165,7 +154,6 @@ extension HarnessStreamWorkGroupTests {
       model.sessionStates["s1"]?.scrollRequest?.targetId, "c-2-0", "2 ターン目の途中から、その先頭へ戻る")
   }
 
-  /// 下端ピン中の進行中回答の伸長は、末尾固定アンカー（`bottomAnchorId`）へ追従する。
   func testPinnedStreamFollowsBottomAnchorOnStreamingMessageUpdate() throws {
     let model = makeModel(
       entries: [human("依頼")], pending: [.tool(tool("t1", kind: "read", status: .inProgress))])
@@ -190,7 +178,6 @@ extension HarnessStreamWorkGroupTests {
       entriesBySession: ["s1": entries], pendingBySession: ["s1": pending])
   }
 
-  /// 実エンジンと同じ順序（確定追記 → 進行中変更）で 2 段通知する。
   private func advance(
     _ model: HarnessStreamModel, entries: [HarnessEntry], pending: [HarnessPendingEntry]
   ) {
@@ -202,8 +189,6 @@ extension HarnessStreamWorkGroupTests {
       model.displayedItems, itemsAfterAppend, "確定追記の時点で進行中も同期済みで、後段の通知では変わらない")
   }
 
-  /// 本物の `HarnessTranscript` の 1 更新を、ハブと同じ 2 段（確定追記 → 進行中変更）で通知し、
-  /// どの通知の時点でもツールステップが二重に数えられていないことを確かめる。
   private func drive(
     _ model: HarnessStreamModel, _ transcript: HarnessTranscript,
     _ effect: HarnessTranscript.Effect, file: StaticString = #filePath, line: UInt = #line

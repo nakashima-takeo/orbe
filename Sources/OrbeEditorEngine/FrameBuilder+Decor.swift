@@ -1,17 +1,10 @@
 import Foundation
 import OrbeEditorCore
 
-/// 行の装備の素——見せる空白の並び（差し込んだ字の空白を含む。昇順）・URL の区間（途中に差し込んだ字を含む。どれも組んだ列の中の
-/// 位置）。行の中身とリンク検出スキーム（`linkSchemes`）で決まるので、組版のキャッシュがその組を鍵に覚え
-/// （`LineLayoutCache.read`）、変わらない限り作り直さない。
-/// 規則は Core の純関数（`WhitespaceRuns`・`LinkDetector`）。
 struct LineDecor: Sendable {
   var whitespace: [Range<ShownOffset>]
   var links: [Range<ShownOffset>]
 
-  /// 読むのは描きうる先頭（`LineShaper.Source`）の UTF-16 単位。空白は、本文の字なら差し込みの無い本文の行で、差し込んだ
-  /// 字なら字を取った行で決める。URL は本文の字だけを、URL を含みうる行に限って文字列にデコードして読む（サロゲートペアの
-  /// 片割れは U+FFFD（1 単位）として読むので、位置はずれない）。
   init(_ source: LineShaper.Source, schemes: LinkDetector.Schemes) {
     let line = source.body
     let runs = WhitespaceRuns.runs(in: line)
@@ -34,11 +27,8 @@ struct LineDecor: Sendable {
     self.links = links
   }
 
-  /// 装備の無い行。
   static let empty = LineDecor(whitespace: [], links: [])
 
-  /// 行の段 `range` の装備——位置は段の頭から。空白の並びは段の中に切り詰め、URL は切らずに位置だけずらす（段をまたぐ URL の
-  /// 下線は、段ごとに字の縁で切れる）。
   func segment(_ range: Range<ShownOffset>) -> LineDecor {
     guard
       range.lowerBound > 0 || whitespace.last.map({ $0.upperBound > range.upperBound }) == true
@@ -54,17 +44,12 @@ struct LineDecor: Sendable {
         .map { $0.relative(to: base) })
   }
 
-  /// 字の位置の x が要る（丸点・下線のどちらかがある）。
   var needsCarets: Bool { !whitespace.isEmpty || !links.isEmpty }
 
-  /// 覚える単位の数。
   var weight: Int { 1 + whitespace.count + links.count }
 }
 
-/// 行の装備——空白の丸点と、⌘ を押したポインタの下の URL の下線。選択の地・強調の地の上、字の下に描く（選択した範囲でも点は見える）。位置は字を
-/// 描いた行の組版から引く。
 extension FrameBuilder {
-  /// 行 1 つぶんの空白の丸点を描く。`window` は横に見えている字の位置（長い行でも、見えていない丸点は描かない）。
   func drawWhitespace(
     _ line: LaidOutLine, rowTop: Double, window: ClosedRange<ShownOffset>?, _ c: Context
   ) {
@@ -90,7 +75,6 @@ extension FrameBuilder {
     }
   }
 
-  /// ⌘ を押したポインタの下の URL（行 `row` の列。行の段のどれかの本文の字の上にポインタがあれば、その URL）。
   func hoveredLink(in rows: [RowInFrame], row: Int, _ c: Context) -> Range<Int>? {
     guard let pointer = c.linkPointer else { return nil }
     let g = c.g
@@ -114,7 +98,6 @@ extension FrameBuilder {
     return nil
   }
 
-  /// URL `link`（行の列）の、段 `row` に描く字に下線を引く。
   func drawLinkUnderline(
     _ row: RowInFrame, link: Range<Int>, rowTop: Double, window: ClosedRange<ShownOffset>?,
     _ c: Context

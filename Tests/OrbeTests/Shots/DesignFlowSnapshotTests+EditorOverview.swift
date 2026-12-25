@@ -7,14 +7,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 俯瞰・ファイル内検索・出現の強調の flow（fixture は gallery と同じ `EditorCodeFixtures`）。VS Code と並べて見比べる
-/// 画——ミニマップの帯のホバーとドラッグ・帯の外のクリック・スクロールバーのつまみとトラック・最終行の先までの
-/// スクロール、⌘F の一致がミニマップとスクロールバーに出る様子、語の上のキャレットの出現強調と文字列の選択の出現。
-///
-/// 帯とつまみは、1 コマ描いて現れ始めさせてから現れ終わる（100ms）まで待って撮る（つまみが消え始める 500ms より前）。
-/// 窓に見えていない面は撮るときにだけ描くので、先に 1 コマ描かないと、撮ったコマが現れ始めのコマになる。面は 1 つの窓に
-/// 載せたまま撮る——撮るたびに載せ直すと、面は窓から外れたときにポインタとドラッグの状態を捨てる（押したまま窓から外れた
-/// 面には離す出来事が届かない）ので、手順をまたぐドラッグとホバーが続かない。
 extension DesignFlowSnapshotTests {
   func codeScene() throws -> EditorCodeFixtures.Scene {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では文書を開けない")
@@ -22,8 +14,6 @@ extension DesignFlowSnapshotTests {
     return try EditorCodeFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
   }
 
-  /// view `view` を大きさ `size` の 1 つの窓に載せたまま、手順ごとに撮る（名前と置き場は `flow` と同じ）。既定の大きさの幅は、
-  /// エディター面にミニマップが出る幅。
   func hostedFlow(
     _ name: String, _ view: NSView, size: NSSize = NSSize(width: 1200, height: 480),
     steps: [(label: String, action: () -> Void)]
@@ -47,7 +37,6 @@ extension DesignFlowSnapshotTests {
     }
   }
 
-  /// ミニマップは面の幅 1080 以下で消え、広げると戻る（左の列の幅には依らない）。
   func testEditorMinimapWidth() throws {
     let (scene, _) = try longScene()
     defer { scene.cleanup() }
@@ -66,12 +55,10 @@ extension DesignFlowSnapshotTests {
         ]))
   }
 
-  /// 帯とつまみを現れ始めさせ、現れ終わるまで待つ。
   func settleFades(_ pane: EditorPaneView) {
     settleFades(pane.document?.surface as? MetalTextSurface)
   }
 
-  /// 面 `surface` の帯とつまみを現れ始めさせ、現れ終わるまで待つ。
   func settleFades(_ surface: MetalTextSurface?) {
     _ = surface?.snapshot()
     RunLoop.main.run(until: Date().addingTimeInterval(0.15))
@@ -87,8 +74,6 @@ extension DesignFlowSnapshotTests {
     return (scene, long)
   }
 
-  /// 各ステップの後に、見せている文書の裏の仕事（検索・出現・色・ハンク）が追いつくのを待ち、帯とつまみが現れ終わってから
-  /// 撮る。
   func settled(_ pane: EditorPaneView, _ steps: [(label: String, action: () -> Void)])
     -> [(label: String, action: () -> Void)]
   {
@@ -104,9 +89,6 @@ extension DesignFlowSnapshotTests {
     }
   }
 
-  /// ミニマップ: ホバーで帯が現れる → 帯を掴んで下へ 60pt ドラッグ（本文が追従・ドラッグ中は濃い色）→ 離して帯の外を
-  /// 押す（その行が本文の中央に来る）。スクロールバー: 本体に乗るとつまみが現れ、トラックを押すとつまみの中央がそこへ
-  /// 飛ぶ → 同じ押下のままドラッグ → 最終行を最上段まで送る（つまみと帯は下端、最終行の下は空き地）。
   func testEditorOverview() throws {
     let (scene, long) = try longScene()
     defer { scene.cleanup() }
@@ -126,7 +108,7 @@ extension DesignFlowSnapshotTests {
       steps: settled(
         scene.pane,
         [
-          ("open", { _ = surface.snapshot() }),  // 帯とつまみは隠れ、印（git・キャレット）は常に見える
+          ("open", { _ = surface.snapshot() }),
           (
             "minimap_hover",
             { surface.inputScope { pointer.pointerMoved(to: sliderMid(), inside: true) } }
@@ -146,7 +128,6 @@ extension DesignFlowSnapshotTests {
               let at = NSPoint(x: layout().minimap.minX + 30, y: 30)
               view.mouseDown(with: view.mouseEvent(.leftMouseDown, at: at))
               view.mouseUp(with: view.mouseEvent(.leftMouseUp, at: at))
-              // ポインタはミニマップから出て本体の上に残る（帯は消え、つまみは見えたまま）。
               let body = NSPoint(x: layout().text.midX, y: 30)
               surface.inputScope { pointer.pointerMoved(to: body, inside: true) }
             }
@@ -179,16 +160,16 @@ extension DesignFlowSnapshotTests {
         pane,
         [
           ("open", {}),
-          ("cmd_f", { pane.showSearch() }),  // 上のバーの今のファイルのボタンの右に欄。キャレットの語が種
+          ("cmd_f", { pane.showSearch() }),
           (
             "typed",
-            {  // needle → 全一致に地、現在の一致は不透明の地とその行の薄い地。ミニマップとスクロールバーの中央レーンにも出る
+            {
               pane.findField.model?.needle = "starts"
               pane.search.setNeedle("starts")
             }
           ),
-          ("enter", { pane.search.next() }),  // 次の一致へ（現在の一致の印が動く）
-          ("esc", { pane.closeSearch() }),  // 地と俯瞰の一致が消え、選択は残る
+          ("enter", { pane.search.next() }),
+          ("esc", { pane.closeSearch() }),
         ]))
   }
 
@@ -207,20 +188,20 @@ extension DesignFlowSnapshotTests {
         [
           (
             "caret_on_word",
-            {  // 語の上のキャレット → 同じ語の出現が本文・スクロールバーの中央レーン・ミニマップに出る
+            {
               pane.occurrences.focusDidChange(surfaceFocused: true, insideFace: true)
               long.surface.selectedRange = NSRange(location: word.location + 2, length: 0)
             }
           ),
           (
             "selection",
-            {  // 文字列の選択 → 他の出現に本文だけ地が付く（俯瞰には出ない）
+            {
               long.surface.selectedRange = field
             }
           ),
           (
             "multi_line_selection",
-            {  // 複数行の選択 → ミニマップは途中の行を行末まで選択の色、その先は行の薄い地、終わりの行は選択の終わりまで
+            {
               let rope = long.text
               let start = rope.lineStart(5) + 6
               long.surface.selectedRange = NSRange(

@@ -2,11 +2,6 @@ import Foundation
 import OrbeTestSupport
 import XCTest
 
-/// テストの待ちの関数（`RunLoopWait`）が、約束どおりに待つことを固定する。
-///
-/// ここが崩れると、待ちを通るテストが、確かめたつもりのことを確かめなくなる。`holds(for:)` が見張らなくなると、
-/// 実時間で見張る否定条件の全部が、本番が壊れても緑のまま通る。`waitUntil` が待たなくなると、条件の成立を待つ
-/// テストが、条件が成り立つ前の状態を測る。
 final class RunLoopWaitTests: OrbeTestCase {
   func testWaitUntilReturnsTrueAsSoonAsTheConditionHolds() {
     var checks = 0

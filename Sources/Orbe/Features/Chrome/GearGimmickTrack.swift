@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 
-/// 隠しギミックの軌道計算が参照するウィンドウ寸法とボタン原点（`AppShell` ルート座標系）。
 struct GearGimmickGeometry: Equatable {
   let windowSize: CGSize
   let originRect: CGRect
@@ -9,14 +8,12 @@ struct GearGimmickGeometry: Equatable {
   var home: CGPoint { CGPoint(x: originRect.midX, y: originRect.midY) }
 }
 
-/// 任意の経過時刻におけるギアの描画姿勢（中心座標・回転角・不透明度）。
 struct GearGimmickPose: Equatable {
   let center: CGPoint
   let angle: Double
   let opacity: Double
 }
 
-/// TopBar 下辺転がりとウィンドウ外周転がりの純粋軌道計算。
 enum GearGimmickTrack {
   static let gearSize: CGFloat = 14
   static let rollRadius: CGFloat = gearSize / 2
@@ -24,7 +21,6 @@ enum GearGimmickTrack {
   static let offscreenLeftX: CGFloat = -18
   static let offscreenRightMargin: CGFloat = 16
 
-  /// 経過時刻 `elapsed`（秒）に対応するギアの姿勢を返す。範囲外は `0...kind.duration` にクランプする。
   static func pose(
     kind: GearGimmickKind, elapsed: TimeInterval, geometry: GearGimmickGeometry
   ) -> GearGimmickPose {

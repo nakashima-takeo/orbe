@@ -5,12 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `orb job` と `orb calendar` で、ジョブを登録し、確かめ、別の workspace へ移せること。
-///
-/// 壊れると何が起きるか: 登録したのと違う値でジョブが動く。`orb job delete` や `disable` が、指定と違う workspace の同じ ID のジョブに
-/// 効く。誤りのあるジョブを、`dry-run … && set …` が登録へ進める。
 extension OrbeCliProcessTests {
-  /// ジョブ基盤を、`AppDelegate` と同じつなぎ方で、制御 API に載せる。
   private func startJobs(
     on control: ControlProcess, now: @escaping () -> Date = { Date() }
   ) -> JobRunner {
@@ -37,7 +32,6 @@ extension OrbeCliProcessTests {
     return url.path
   }
 
-  /// 成功することを確かめ、標準出力を返す。
   @discardableResult
   private func output(
     _ control: ControlProcess, _ args: [String], env: [String: String] = [:],
@@ -50,7 +44,6 @@ extension OrbeCliProcessTests {
     return outcome.stdout
   }
 
-  /// 登録して、標準出力の `ID 版` から版を返す。
   @discardableResult
   private func set(
     _ control: ControlProcess, _ args: [String], stdin: String? = nil,
@@ -70,9 +63,6 @@ extension OrbeCliProcessTests {
     #"{"id":"\#(id)","steps":[\#(step)]}"#
   }
 
-  // MARK: - 登録と書き出し
-
-  /// 小数は、近い別の値にならない。
   func testAJobIsUnchangedByEditingAndByMovingToAnotherWorkspace() throws {
     let control = try startControlProcess()
     _ = startJobs(on: control)
@@ -122,12 +112,8 @@ extension OrbeCliProcessTests {
       ])
   }
 
-  // MARK: - ドライラン
-
-  /// 誤りがあれば失敗で終わり、注意だけなら成功で終わる。
   func testADryRunShowsTheShiftedStartsAndLimitsAndFailsOnlyOnErrors() throws {
     let control = try startControlProcess()
-    // 2027-01-15（金）。
     let now = MainActor.assumeIsolated { JobStoreTests.hours(0) }
     _ = startJobs(on: control) { now }
     let here = try workspaceId(control, active: true)
@@ -164,7 +150,6 @@ extension OrbeCliProcessTests {
     XCTAssertEqual(output(control, ["job", "list"]), "", "登録しない")
   }
 
-  /// 無効のジョブは、直しても有効に戻らない。知らせないと、直した AI が、動くようになったと判断する。
   func testChangingADisabledJobTellsThatItStaysDisabled() throws {
     let control = try startControlProcess()
     _ = startJobs(on: control)
@@ -182,15 +167,12 @@ extension OrbeCliProcessTests {
     }
   }
 
-  // MARK: - 宛先
-
   private func tabId(_ control: ControlProcess, in workspace: String) throws -> String {
     let tabs = try XCTUnwrap(control.orbJSON(["tab", "list"])["tabs"] as? [[String: Any]])
     let tab = tabs.first { $0["workspaceId"] as? String == workspace }
     return "\(try XCTUnwrap(tab?["tabId"] as? Int))"
   }
 
-  /// `--workspace` → 今のタブ → 動いているジョブ、の順に決める。どれも無ければ、勝手に選ばない。
   func testAJobIsLookedUpInTheWorkspaceItIsCalledFrom() throws {
     let control = try startControlProcess()
     _ = startJobs(on: control)
@@ -213,7 +195,6 @@ extension OrbeCliProcessTests {
       control.orb(["job", "delete", "job"]), code: 2, message: "no workspace in context", "宛先が無い")
   }
 
-  /// `current` は、呼び出し元ではなく、アクティブな workspace を指す。登録する先には使えず、呼び出し元の workspace の ID を示す。
   func testRegistrationRefusesCurrentAndShowsTheCallingWorkspace() throws {
     let control = try startControlProcess()
     _ = startJobs(on: control)
@@ -234,7 +215,6 @@ extension OrbeCliProcessTests {
     XCTAssertEqual(output(control, ["job", "list"]), "")
   }
 
-  /// ジョブのコマンドの中の `orb` は、`--workspace` を省くと、そのジョブの workspace を指す。定義の `env` では変えられない。
   func testOrbInsideAJobOperatesOnTheWorkspaceOfThatJob() throws {
     let control = try startControlProcess()
     let runner = startJobs(on: control)
@@ -264,9 +244,6 @@ extension OrbeCliProcessTests {
     }
   }
 
-  // MARK: - 起動できないジョブ
-
-  /// 定義を読めないジョブと、workspace が無くなったジョブは、一覧に理由の印が付き、直すか消すことができる。
   func testJobsThatCannotStartAreMarkedAndCanBeFixedOrDeleted() throws {
     let control = try startControlProcess()
     let runner = startJobs(on: control)
@@ -282,7 +259,6 @@ extension OrbeCliProcessTests {
           "UPDATE jobs SET definition_json = '{\"id\":\"broken\"}' WHERE id = 'broken'")
       }
     }
-    // この足場では、workspace の削除をジョブ基盤に知らせないので、ジョブだけが残る。
     output(control, ["ws", "rm", there])
 
     XCTAssertEqual(
@@ -312,9 +288,6 @@ extension OrbeCliProcessTests {
       ])
   }
 
-  // MARK: - 送信
-
-  /// Orbe は、大きすぎる要求を受け取り終える前に、接続を切る。
   func testARequestTooLargeForOrbeFailsWithTheReason() throws {
     let control = try startControlProcess()
     let script = String(repeating: "x", count: 9 << 20)
@@ -326,9 +299,6 @@ extension OrbeCliProcessTests {
       message: "the request may be too large", "大きすぎる要求")
   }
 
-  // MARK: - 送る前の拒否
-
-  /// 登録する先と、読む元は、推測しない。標準入力に何か来ていても、`--stdin` が無ければ読まない。
   func testRegistrationNeedsAnExplicitWorkspaceAndSource() throws {
     let valid = try file("job.json", Self.job("job"))
     let malformed = try file("malformed.json", #"{"id": "#)

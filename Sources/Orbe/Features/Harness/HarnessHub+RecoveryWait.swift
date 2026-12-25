@@ -1,9 +1,6 @@
 import Foundation
 
-/// 全候補枯渇の回復待ち（移行・解除・手動切替の一時停止）と、親の即停止。回復待ちはメモリ上だけに持ち、
-/// アプリを再起動しても再開しない。
 extension HarnessHub {
-  /// 未配信（次ターン前・休止中の子の再開前）の全候補枯渇。上限到達の候補があれば回復待ち、無ければ即停止。
   func settleUndeliveredExhaustion(
     _ session: HarnessSession,
     detail: HarnessFallbackExhaustedDetail,
@@ -17,8 +14,6 @@ extension HarnessHub {
     stopUndeliveredExhausted(session, detail: detail)
   }
 
-  /// 未配信のまま止める。親は全候補枯渇ログを残して利用者入力をコンポーザーへ戻し（他の配信は開始しない配信として
-  /// 残す）、停止バナーを立てる。子はサブツリーを止めて失敗を親へ返す。
   func stopUndeliveredExhausted(
     _ session: HarnessSession,
     detail: HarnessFallbackExhaustedDetail,
@@ -39,7 +34,6 @@ extension HarnessHub {
     failChildWithoutTurn(session, reason: childFailureReason, fallbackExhausted: detail)
   }
 
-  /// 回復待ちへ移る（全候補枯渇ログ・最短の解除時刻＋5 秒の再確認の予約。通知は出さない）。
   func enterRecoveryWait(
     _ session: HarnessSession,
     detail: HarnessFallbackExhaustedDetail,
@@ -62,7 +56,6 @@ extension HarnessHub {
     notify(.sessionsChanged)
   }
 
-  /// 候補ごとの利用可否（従量課金枠を含めて選べるか）と、評価器では選べるのに枯渇に数えた候補。
   static func recoveryBaseline(
     chain: [HarnessFallbackCandidate], policy: HarnessFallbackPolicyContext
   ) -> (usable: [HarnessFallbackCandidate: Bool], launchable: Set<HarnessFallbackCandidate>) {
@@ -99,7 +92,6 @@ extension HarnessHub {
     session.recoveryWait = wait
   }
 
-  /// 回復待ちを解き、予約中の再確認と実行中の取り直しを取り消す（記録はしない）。
   @discardableResult
   func releaseRecoveryWait(_ session: HarnessSession) -> HarnessSessionRecoveryWait? {
     guard let wait = session.recoveryWait else { return nil }
@@ -111,7 +103,6 @@ extension HarnessHub {
     return wait
   }
 
-  /// 親の手動モデル選択の実行中は、待機データを保ったまま再確認を止める。
   func pauseRecoveryWaitForManualSwitch(_ root: HarnessSession) {
     guard var wait = root.recoveryWait else { return }
     wait.cancelTimer?()
@@ -121,7 +112,6 @@ extension HarnessHub {
     root.recoveryWait = wait
   }
 
-  /// 手動の切替が失敗・中断したら、一時停止した回復待ちを無傷で戻す。
   func resumePausedRecoveryWait(_ root: HarnessSession) {
     guard var wait = root.recoveryWait, wait.isPausedForManualSwitch else { return }
     wait.isPausedForManualSwitch = false
@@ -132,8 +122,6 @@ extension HarnessHub {
     root.reconcile()
   }
 
-  /// 手動の切替の確定と同じ同期で、一時停止した親の回復待ちを解く。配信済みなら未完ターンを中断として閉じ、
-  /// 未配信なら利用者入力をコンポーザーへ戻す（他の配信は開始しない配信として残す）。
   func settleRecoveryWaitAfterManualSwitch(_ session: HarnessSession) {
     guard session.recoveryWait?.isPausedForManualSwitch == true,
       let wait = releaseRecoveryWait(session)
@@ -146,13 +134,10 @@ extension HarnessHub {
     if !recovered.isEmpty { notify(.recoveredInput(recovered)) }
   }
 
-  /// 親への新しい入力で親の回復待ちを解く。配信済みなら未完ターンを中断として閉じ、未配信なら古い利用者入力も
-  /// 新しい入力と一緒に配信する。
   func releaseRootRecoveryWaitForNewInput() {
     let root = rootSession
     rootExhaustedStopBanner = nil
     guard let wait = releaseRecoveryWait(root) else { return }
-    // 再確認が始めた引き継ぎを、待機を解いた新しい入力より先に確定させない。
     if wait.isProbing { root.cancelInFlightHandoff() }
     if wait.inProgressTurn != nil {
       root.appendCommitted(.cancelled(cause: .interrupt, waits: []))

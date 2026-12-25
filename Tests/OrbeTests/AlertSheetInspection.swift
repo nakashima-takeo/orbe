@@ -1,7 +1,6 @@
 import AppKit
 import XCTest
 
-/// `NSAlert` のシートの文言を読んで閉じる共有補助（`OrbeTestCase` 拡張）。
 @MainActor
 extension OrbeTestCase {
   struct AlertSheetContent {

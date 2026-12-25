@@ -1,8 +1,6 @@
 import OrbeEditorCore
 
-/// 操作ガター付きのインラインの、ハンク 1 つの積み方（2 層・3 層の重なりの外・重なりの下段が共有する）。
 extension DiffRows.StageGutterBuilder {
-  /// インライン 1 ハンク（余りの区間の `old` は差し込み、`new` と、対の行は文書行）を積む。
   mutating func appendInlineHunk(
     _ map: DiffRows.StageHunkMap, styles: DiffRows.RowStyles, source: Int,
     insertions: inout DiffRows.InsertionWriter, spans: inout DiffRows.SpanWriter
@@ -25,7 +23,6 @@ extension DiffRows.StageGutterBuilder {
     }
   }
 
-  /// 続く文書行（版行番号）——対の行か、追加の行（古い側の行が無い）。
   private struct DocumentRows {
     let old: Range<Int>?
     let new: Range<Int>
@@ -66,8 +63,6 @@ extension DiffRows.StageGutterBuilder {
 }
 
 extension DiffRows.StageHunkState {
-  /// 続く文書行 `count` 行（有効な行は先頭から `valid` 行）で、行 `k` の後の、状態の変わりうる最初の行（無ければ `count`）——
-  /// 選択と交差すれば次の行、しなければ無効な行の先頭。
   fileprivate func nextChange(after k: Int, in count: Int, valid: Int) -> Int {
     if intersects { return k + 1 }
     return k < valid ? min(valid, count) : count

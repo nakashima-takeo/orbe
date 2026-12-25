@@ -3,12 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// フッター帯左の作業場所（フォルダ名・ブランチ名・ツールチップのフルパス）の表示規則と、契機でだけ読み直す
-/// キャッシュを守る。
-///
-/// 壊れると何が起きるか。worktree のサブディレクトリで作業中なのにルート名しか出ず場所を見誤る。ホーム直下が空や
-/// 長いパスで出る。`git checkout` 後も古いブランチが出続ける。逆にフッター帯の再描画（高頻度のコンテキスト使用量
-/// 更新）のたびに `.git` を読みに行く。
 @MainActor
 final class HarnessWorkingLocationTests: OrbeTestCase {
   private var dir: URL!
@@ -22,8 +16,6 @@ final class HarnessWorkingLocationTests: OrbeTestCase {
     GitWorktreeRoot.normalizedPath(dir.appendingPathComponent(rel).path)
   }
 
-  /// ルート・git の外は末尾ディレクトリ名、ルート配下は `<ルート名>/<相対パス>`、ホーム直下は `~`。
-  /// フルパスはホームを `~` へ短縮する。
   func testFolderNameRules() {
     let home = "/Users/demo"
     func make(_ cwd: String, root: String?, branch: String? = nil) -> HarnessWorkingLocation {
@@ -48,7 +40,6 @@ final class HarnessWorkingLocationTests: OrbeTestCase {
       "ルートと接頭辞が同じだけの兄弟はルート配下と見なさない")
   }
 
-  /// 実ファイルシステムで、サブディレクトリの cwd からルートとブランチを読み、checkout 後は新しいブランチを返す。
   func testResolveReadsWorktreeRootAndFollowsCheckout() throws {
     let repo = canonical("repo")
     try FileManager.default.createDirectory(
@@ -76,7 +67,6 @@ final class HarnessWorkingLocationTests: OrbeTestCase {
     XCTAssertNil(HarnessWorkingLocation.resolve(cwd: ""), "cwd 不明は作業場所なし")
   }
 
-  /// Usage の接続口はストリームが契機で読み直した値を返すだけで、`readState` では読み直さない。
   func testUsageTargetReadsCachedLocationUntilRefresh() {
     let initial = DesignSceneFixtures.harnessWorkingLocation()
     let stream = HarnessStreamModel.preview(

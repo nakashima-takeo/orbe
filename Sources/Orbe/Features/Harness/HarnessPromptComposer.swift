@@ -53,7 +53,6 @@ struct HarnessSystemPromptPreview: Equatable, Sendable {
   let text: String
 }
 
-/// 実行時 `composeSystemPrompt` と設定画面プレビューで共有するプロンプト合成エンジン。
 enum HarnessPromptComposer {
   private struct ResolvedContext {
     let repositoryTarget: HarnessRepositoryTarget?
@@ -85,8 +84,6 @@ enum HarnessPromptComposer {
       kind: kind, workspaceId: workspaceId, config: config, plan: plan, context: context)
   }
 
-  /// 読み込み済みの実行用カタログと設定スナップショット・チーム共有ファイルからプレビューを合成する。役割は
-  /// 継続と同じ規則（所属層の一致・有効・信頼済み）で解決し、利用できなければツールの節と一覧を持たない。
   static func previewRuntime(
     kind: HarnessAgentKind,
     target: HarnessPromptPreviewTarget,
@@ -149,7 +146,6 @@ extension HarnessPromptComposer {
     return ResolvedContext(repositoryTarget: target, runtime: runtime, sharedInstructions: shared)
   }
 
-  /// 親・子とも全スキルを使える。役割を起動できるのは親と、ネスト深さの上限に達していない子に限る。
   private static func makeRuntimePlan(
     session: HarnessPromptSessionContext, runtime: HarnessExtensionRuntimeView
   ) -> SessionPlan {
@@ -243,7 +239,6 @@ extension HarnessPromptComposer {
     }
   }
 
-  /// 役割に指示があり、正規化後も空でないときだけ作る。
   private static func makeRoleBodySection(role: HarnessRoleDefinition) -> HarnessPromptSection? {
     guard let instructions = role.instructions else { return nil }
     let trimmedBody = HarnessInstructionText.normalizeForPrompt(instructions)

@@ -1,14 +1,7 @@
-// 全ドメインを束ねるトップ usage。各ドメインの USAGE 行と usage テキストは `Commands+<ドメイン>.swift` が持ち、`topUsage` は
-// それらを合成する——ドメインの説明文がそのドメインのファイルの中だけで完結するように。
-
-/// USAGE 行の並びを help 本文へ落とす（2 スペース字下げ）。ドメイン単体の usage と `topUsage` が
-/// 同じ 1 つの配列を同じ体裁で組む。
 func usageBlock(_ lines: [String]) -> String {
   lines.map { "  " + $0 }.joined(separator: "\n")
 }
 
-/// トップ help に載る全サーフェス。ドメインを 1 つ足すときに触るのは、そのドメインのファイルと、
-/// ここの 1 語と、`main.swift` のルーティング 1 行の 3 箇所。
 private let allUsageLines = [
   configUsageLines, wsUsageLines, tabUsageLines, agentUsageLines, sessionUsageLines,
   waitUsageLines, harnessUsageLines, jobUsageLines, calendarUsageLines,

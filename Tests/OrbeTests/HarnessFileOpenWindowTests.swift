@@ -5,10 +5,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// ログからファイルを開く操作を、実 `WindowController` の面の切り替え・行の選択・シートで守る。
-///
-/// 壊れると何が起きるか。開けないファイルで会話の画面が失われる。作業場所の外のファイルが確認なしで開く。Markdown への
-/// 行を指したリンクを押しても、指した行が見えない。変わった所や、リンクの指す見出しを、開いた文書の中で探すことになる。
 @MainActor
 final class HarnessFileOpenWindowTests: OrbeTestCase {
   private struct Fixture {
@@ -69,7 +65,6 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     return String(cString: resolved)
   }
 
-  /// 断片の番号ではなく文書の該当行を選び、中央へ送って本文へ焦点を移す。決まらない行ではファイルだけを開く。
   func testDiffLineOpensEditorAtMatchingDocumentLine() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let fx = try makeFixture()
@@ -112,7 +107,6 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
 
   private static let markdownLines = (1...200).map { "- 項目 \($0)" }
 
-  /// 今の文書がコード表示で、行 `line`（1 起算）を選び、中央に見せていることを確かめる。
   private func assertCodeForm(
     of name: String, at line: Int, _ fx: Fixture,
     file: StaticString = #filePath, sourceLine: UInt = #line
@@ -135,8 +129,6 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
       fx.window.firstResponder === document.surface.placeView, name, file: file, line: sourceLine)
   }
 
-  /// 人が指した行が決まる Markdown は、整形表示ではなくコード表示で開いて、その行を見せる。コード表示で開いている文書は、
-  /// Orbe が補った行も、コード表示のまま見せる。
   func testMarkdownWithPointedLineOpensInCodeFormAtLine() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     try bundleRenderedPage()
@@ -159,8 +151,6 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     try assertCodeForm(of: "lines.md", at: 60, fx)
   }
 
-  /// 行が決まらない Markdown は整形表示で開く。整形表示で読んでいる文書も、人が行を指して開けばコード表示に替わり、
-  /// 読んでいた所ではなくその行を見せる。
   func testRenderedMarkdownSwitchesToCodeFormOnlyWhenLineIsKnown() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     try bundleRenderedPage()
@@ -285,7 +275,6 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     try assertRenderedTop(is: "表示", "見出し", fx)
   }
 
-  /// 会話から開くのは人の操作なので、書かれている外部の画像が、押さなくても出る。
   func testMarkdownOpenedFromConversationLoadsItsImages() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     try bundleRenderedPage()

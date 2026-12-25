@@ -3,14 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 動詞の表が受け口の唯一の振り分けで、どの動詞も知らない鍵と型の違う値を場所付きで断ること。要求の封筒でも同じく断ることと、
-/// 無応答の動詞が、断るべき要求に対して何もしないこと。
-///
-/// 壊れると何が起きるか: 書き損じた鍵や古い名前の鍵が黙って読み捨てられ、`spawn` が指定と違うディレクトリでタブを
-/// 開く。型の違う値（`{"scrollback": "true"}`・`{"cwd": 123}`）が省略と読まれ、既定に倒れる。表にあって
-/// ハンドラが読まない鍵は、型を違えても断られないので、ここで落ちる。
 extension ControlWireTests {
-  /// 表の動詞は、spec の socket メソッドの表（`validRequests`）と、そこに載らない待機・無応答の 3 つを合わせたものと過不足なく一致する。
   func testTheVerbTableIsTheSocketMethods() {
     let listed = Set(validRequests(FakeControlTarget()).map(\.method))
     XCTAssertEqual(
@@ -25,7 +18,6 @@ extension ControlWireTests {
       })
   }
 
-  /// 応答する動詞と、その正しい params 一式（`wait_for_event` は最短の待ちに向ける）。
   private func answeringRequests(_ fake: FakeControlTarget) -> [(
     method: String, params: [String: Any]
   )] {
@@ -36,7 +28,6 @@ extension ControlWireTests {
     (response?["error"] as? [String: Any])?["message"] as? String
   }
 
-  /// どの動詞も、受けない鍵を 1 つ足した要求を `-32602 unknown <鍵>` で断り、ハンドラへ渡さない。
   func testEveryVerbRejectsAKeyItDoesNotTake() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -50,7 +41,6 @@ extension ControlWireTests {
     }
   }
 
-  /// 知らない鍵で断った要求は何も変えない。
   func testAKeyNotTakenChangesNothing() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -64,8 +54,6 @@ extension ControlWireTests {
     XCTAssertTrue(fake.spawns.isEmpty, "ホームで開かない")
   }
 
-  /// どの動詞のどの引数も、型の違う値を `-32602 invalid <鍵>` で断る。宛先を解く前に断るので、タブを指す動詞には
-  /// 無いタブを向けても型の断りが返る。ハンドラが読まない鍵はここで落ちる（読まれなければ断られない）。
   func testEveryArgumentOfEveryVerbRejectsAValueOfTheWrongType() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -90,8 +78,6 @@ extension ControlWireTests {
     }
   }
 
-  /// 型に合わない値。型を問わない値は無い。正しい値を隣の型へ移した値（整数には数字の文字列、文字列には数）にする——どの型にも
-  /// ならない値だけだと、読みを片側へ緩める改変（CLI が文字列で送る `tabId` に合わせて数字の文字列を許すなど）が通る。
   private static func wrongValue(for type: ControlParamType) -> Any? {
     switch type {
     case .int: "1"
@@ -103,10 +89,6 @@ extension ControlWireTests {
     }
   }
 
-  /// `cwd` と `rootPath` は、どの動詞でも絶対パスだけを受ける。相対パス・`~` 始まり・空は `-32602` で断り、target へ渡さない。
-  ///
-  /// 壊れると何が起きるか: 要求には呼び出し元の cwd が載らないので、受けた相対パスはアプリの cwd から解決される。成功の応答を返したまま、
-  /// タブとエージェントが指定と違う場所で動き、workspace の root も違う場所を指す。
   func testCwdAndRootPathTakeOnlyAbsolutePaths() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -132,7 +114,6 @@ extension ControlWireTests {
     XCTAssertTrue(fake.workspaceRoots.isEmpty, "root を変えない")
   }
 
-  /// `params` はオブジェクトだけを受け、省いた要求は引数なし。知らない method は params の形によらず -32601。
   func testParamsMustBeAnObject() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -147,8 +128,6 @@ extension ControlWireTests {
     XCTAssertEqual(errorCode(wire.nextResponse()), -32601, "method 名だけで決まる")
   }
 
-  /// 封筒は `jsonrpc`・`id`・`method`・`params` だけを受け、書き損じた鍵を省略と読まない。知らない method は
-  /// 封筒によらず -32601。
   func testTheEnvelopeRejectsKeysItDoesNotTake() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -167,7 +146,6 @@ extension ControlWireTests {
     XCTAssertTrue(fake.spawns.isEmpty)
   }
 
-  /// 型の違う値は、ほかの引数の値の不正（値域外・語彙の外）より先に断る。
   func testAWrongTypeIsRefusedBeforeAnInvalidValue() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -184,7 +162,6 @@ extension ControlWireTests {
     }
   }
 
-  /// 無応答の動詞は、知らない鍵・型違い・オブジェクトでない params・形の誤った封筒でも応答を書かない。
   func testSilentVerbsWriteNothingForRequestsTheyRefuse() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)

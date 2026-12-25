@@ -6,17 +6,8 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// エディター面の左下 URL プレビュー配置（`PrCommentBody` の許可リンクのみ `linkPreview` 付与・
-/// 実テキスト面→`EditorPaneView`→`LinkHoverOverlay` の結合と Z 順・diff 行選択バナー下の配置領域・
-/// 非モーダル `dockHost` 札と重ならない左上退避・全表示ゲートとウィンドウ横断遷移での張り付き防止）を守る。
-///
-/// 壊れると何が起きるか。Markdown リンクでプレビューが出ない／危険 scheme にリンクが付く、コード本文の
-/// ⌘ ホバーがオーバーレイへ届かない、本体切替や選択バナー・失敗札とチップが重なる、一覧・確認幕・パレット・
-/// タブ改名・画面切替・非アクティブ化後にチップが張り付く。
 @MainActor
 final class EditorLinkHoverTests: OrbeTestCase {
-  /// `PrCommentBody.make` は許可リンク（Markdown リンク・本文直書き http(s) URL・mailto）にのみ
-  /// `linkPreview` を付与し、非許可 scheme（`file://`・`javascript:`）はリンクボタンにしない。
   func testPrCommentBodyAttachesLinkPreviewOnlyToAllowedLinks() {
     let source = """
       [仕様](https://github.com/nakashima-takeo/orbe/pull/685)
@@ -41,8 +32,6 @@ final class EditorLinkHoverTests: OrbeTestCase {
       ]))
   }
 
-  /// 実 `MetalTextView` のコード本文 `⌘` ホバーが `EditorPaneView` 経由で `LinkHoverOverlay` へ届き、
-  /// 本文ペイン（`bodyRect`）へ配置され、別ファイル切替後も本体より手前・`dockHost` より背面の Z 順を維持する。
   func testEditorCodeBodyCommandHoverFlowsEndToEndToOverlayAndRespectsZOrder() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let fx = try makeEditorPaneFixture()
@@ -59,7 +48,6 @@ final class EditorLinkHoverTests: OrbeTestCase {
     let bodyViewA = try XCTUnwrap(pane.belowBar.subviews.first { $0 === group.editor.body.view })
     try assertOverlayZOrder(overlay, in: pane, above: bodyViewA)
 
-    // 別ファイルへ差し替えた直後はクリアされ、新ファイル上の ⌘ ホバーでも Z 順が壊れない。
     let docB = try group.editor.open(fx.fileB, as: .pinned)
     pane.sessionDidChange()
     flush(window)
@@ -71,7 +59,6 @@ final class EditorLinkHoverTests: OrbeTestCase {
     try assertOverlayZOrder(overlay, in: pane, above: bodyViewB)
   }
 
-  /// 差分画面で変更行選択バナーが出ている間、オーバーレイはバナーより下（`diffStackRect`）に配置されバナーへ重ならない。
   func testDiffSelectionBannerShiftsOverlayFrameBelowBanner() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let repo = try TempGitRepo()
@@ -112,8 +99,6 @@ final class EditorLinkHoverTests: OrbeTestCase {
       accuracy: 0.5)
   }
 
-  /// 非モーダル `dockHost` 札が上端帯に重なる間の `.topLeft` 退避ではチップ右端が札の左端手前で収まり、
-  /// 札が上端帯より下へ移るか消えると控除が解除されて全幅へ広がる。
   func testEditorPaneTopLeftRetreatAvoidsOverlappingDockCard() throws {
     let fx = try makeEditorPaneFixture()
     let (window, faces, pane) = (fx.window, fx.faces, fx.pane)
@@ -145,7 +130,6 @@ final class EditorLinkHoverTests: OrbeTestCase {
       "左上退避チップの右端が非モーダル dockHost 札の左端と重ならない")
     let widthWithTopCard = overlay.model.maxWidth
 
-    // 上端帯より下にある札では控除されず、札無しと同じ全幅になる。
     pane.dockHost.itemFrames = [NSRect(x: cardX, y: margin + 120, width: cardWidth, height: 40)]
     pane.updateLinkHoverTopTrailingReserved()
     XCTAssertGreaterThan(
@@ -158,9 +142,6 @@ final class EditorLinkHoverTests: OrbeTestCase {
     XCTAssertEqual(overlay.model.maxWidth, widthWithLowerCard, accuracy: 0.5)
   }
 
-  /// 単一の表示ゲートおよび `GroupFacesView`・`WindowController` の横断遷移（透かし・ポップアップ・一覧・
-  /// 確認幕・前面パレット・タブ改名・端末切替・非表示・窓／アプリ非アクティブ化・デタッチ）で
-  /// ホバーが即消去され、抑止状態中の再出現も拒否される。
   func testEditorPaneDisplayGateAndWindowTransitionsClearAndBlockReappearance() throws {
     let fx = try makeWindowControllerEditorFixture()
     let (window, wc, faces, pane) = (fx.window, fx.controller, fx.faces, fx.pane)
@@ -223,8 +204,6 @@ final class EditorLinkHoverTests: OrbeTestCase {
     XCTAssertNil(pane.linkHover, "デタッチ時にオーバーレイを破棄する")
   }
 }
-
-// MARK: - Helpers
 
 extension EditorLinkHoverTests {
   fileprivate struct TransitionCase {

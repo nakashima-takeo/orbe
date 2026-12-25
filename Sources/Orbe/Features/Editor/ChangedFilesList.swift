@@ -1,15 +1,10 @@
 import Foundation
 
-/// Changes の変更ファイルの一覧の行の組——先頭に「すべての変更」の親の行（件数 0 では出さない）を置き、続けてソース管理
-/// パネルの状態の 2 区分（どちらもパス順）を並べる。区分ごとに親の行（区分の名前と件数。選ぶとその区分の一覧）を置き、その下に
-/// ファイルの行を並べる。0 件の区分は親の行ごと出さない。行の番号から、親の行か、どの区分の何番目のファイルかを計算で答える。
-/// 同一性は、親の行はその一覧の識別（`DiffListID`）、ファイルの行はその行の diff の識別（`EditorDiff.Key`）。
 struct ScmChangedFilesRows: EditorItemListRows {
   let root: String
   let changes: ScmChanges
   private let allTitle: String
   private let titles: [ScmSection: String]
-  /// 出す区分と、その親の行の番号。
   private let sections: [(section: ScmSection, parent: Int)]
   let count: Int
 
@@ -66,7 +61,6 @@ struct ScmChangedFilesRows: EditorItemListRows {
     return changes.index(in: section, path: key.path).map { parent + 1 + $0 }
   }
 
-  /// 行 `index` の区分と、区分の中の番号（親の行なら nil）。
   private func locate(_ index: Int) -> (ScmSection, Int?) {
     let part = sections.last { $0.parent <= index } ?? sections[0]
     let offset = index - part.parent - 1
@@ -74,14 +68,9 @@ struct ScmChangedFilesRows: EditorItemListRows {
   }
 }
 
-/// PR の変更ファイルの一覧の行の組——先頭に親の行「概要（すべての変更）」、見出しの行（「変更ファイル N」）と、変更ファイルを
-/// PR のパネルの今の表示（ツリーかリスト）の並びに置いた列。行 0 が親の行、行 1 が見出し、行 i + 2 がファイル i。確認済みは
-/// 作った時点の写しで、確認済みのファイルは名前を弱い色にする。同一性は、親の行はその概要の一覧の識別
-/// （`DiffListID.pullRequestOverview`）、ファイルの行はその行の PR の diff の識別（`EditorDiff.Key`）。
 struct PrChangedFilesRows: EditorItemListRows {
   let root: String
   let state: PullRequestState
-  /// 変更ファイルの並び（PR ごとの状態が持つ、ツリーかリストの並び）。
   let order: PrChangedFiles.Order
   let viewed: PullRequestState.ViewedSnapshot
   let overviewTitle: String
@@ -123,9 +112,6 @@ struct PrChangedFilesRows: EditorItemListRows {
   }
 }
 
-/// コミットの変更ファイルの一覧の行の組——任意の先頭親行（PR コミット時の「PR の概要へ戻る」）、
-/// 親の行「コミット `<shortSha>`（すべて一覧）」、見出しの行（「変更ファイル N」）、続けてそのコミットの変更ファイルの行を並べる。
-/// 変更ファイルが 0 件のときは先頭親行があればその 1 行だけ、無ければ空になる。
 struct CommitChangedFilesRows: EditorItemListRows {
   struct LeadingParent {
     let id: AnyHashable
@@ -223,8 +209,6 @@ private struct EmptyChangedFilesRows: EditorItemListRows {
 }
 
 extension EditorItemListRow.File {
-  /// 変更ファイル（根からの相対パス `path`）の行。ディレクトリは根からの相対（根の直下なら空）。右の印（× と丸）は
-  /// 出さない。
   static func changed(_ path: String, badge: GitStatus.Badge, isDimmed: Bool = false) -> Self {
     let slash = path.lastIndex(of: "/")
     return Self(
@@ -233,11 +217,6 @@ extension EditorItemListRow.File {
   }
 }
 
-/// 変更ファイルの一覧を一覧の器に載せる側。中身は今の画面と表示モードで決まる——Changes 変更タブはソース管理パネルの 2 区分、
-/// PR 変更ファイルタブは「概要（すべての変更）」と PR の変更ファイル、コミット表示中（Changes グラフタブ・PR コミットタブ）は
-/// 表示中コミットの変更ファイル（PR コミットタブは先頭に「PR の概要へ戻る」を置く）。ファイルの行を決めたら（↵・クリック）
-/// その diff を開いて本文へフォーカスを移し、親の行（区分・「概要」・「PR の概要へ戻る」・コミット全ファイル）を決めたら
-/// 対応する一覧を出して本文へフォーカスを移す。詳細は持たない。
 @MainActor
 final class ChangedFilesList: EditorItemListOwner {
   private unowned let pane: EditorPaneView
@@ -246,8 +225,6 @@ final class ChangedFilesList: EditorItemListOwner {
     self.pane = pane
   }
 
-  /// 開いたときに選ぶ行は、本体の diff の行（一覧に無ければ選ばない）か、本体が一覧ならその親の行。PR の行は worktree の
-  /// 今の PR の状態から組み、今の PR を読み直している間は、本体の PR の一覧や個別の状態から組む。
   func itemListContent() -> EditorItemListContent {
     let language = pane.localization.language
     let shown = pane.diff.map { AnyHashable($0.id) } ?? pane.shownDiffList.map { AnyHashable($0) }
@@ -310,14 +287,12 @@ final class ChangedFilesList: EditorItemListOwner {
       ])
   }
 
-  /// 本体のコミット個別または一覧の OID と出自。
   private var shownCommit: (oid: String, origin: CommitOrigin)? {
     if case .commit(let commit)? = pane.diff?.id.kind { return (commit.oid, commit.origin) }
     if case .commit(let oid, let origin)? = pane.shownDiffList { return (oid, origin) }
     return nil
   }
 
-  /// 本体の PR の 2 スロットが指す PR ごとの状態。
   private var shownPullRequestState: PullRequestState? {
     pane.group?.editor.pullRequestState
   }

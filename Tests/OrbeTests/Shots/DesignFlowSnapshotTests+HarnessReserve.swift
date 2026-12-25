@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// Usage ポップオーバーの温存トグルと、フッター帯・`⌘M` の連動（温存 → 減光・`温存中`）。
 extension DesignFlowSnapshotTests {
   func testHarnessUsageReserveFlow() throws {
     let size = NSSize(width: 920, height: 680)
@@ -54,7 +53,6 @@ extension DesignFlowSnapshotTests {
   }
 }
 
-/// 撮影用の温存状態。トグルで集合を書き換え、本番と同じく単一シグナルを進める。
 @MainActor
 final class HarnessPreviewReserveState {
   let signals = HarnessFallbackPolicySignals()

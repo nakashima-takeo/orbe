@@ -7,9 +7,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 差分一覧の見出し進捗キャッシュ更新・見出し状態導出とファイル単位操作・PR / Files 画面の非退行を検証する。
 extension EditorDiffStageTests {
-  /// `onPlanChange` 時に進捗比キャッシュを比較し、変化したときだけ見出しを更新することを検証する。
   func testDiffListRefreshesHeaderOnlyWhenStageProgressChanges() throws {
     let base = EditorSurfaces(queriesRoot: nil)
     let key = EditorDiff.Key(root: "/work", path: "mix.swift", kind: .allChanges)
@@ -41,7 +39,6 @@ extension EditorDiffStageTests {
       .partial(DiffStageProgress(staged: 1, total: 2), canStage: true))
     let countAfterFirst = deriveCount
 
-    // ハンク数が 1/2 のまま行長が変わって RowPlan が変化しても、進捗比不変のため見出し再導出しない
     let firstPlan = list.prepared[key]?.applied?.plan
     source.update(
       head: "0\n1\n2\n3\n4\n5\n6\n7\n", index: "0\nS\n2\n3\n4\n5\n6\n7\n",
@@ -50,7 +47,6 @@ extension EditorDiffStageTests {
     XCTAssertEqual(list.prepared[key]?.stageProgress, DiffStageProgress(staged: 1, total: 2))
     XCTAssertEqual(deriveCount, countAfterFirst, "進捗比が不変なら見出しを更新しない")
 
-    // 未ステージハンクが増えて 1/3 へ変わると見出しが再導出される
     source.update(
       head: "0\n1\n2\n3\n4\n5\n6\n7\n", index: "0\nS\n2\n3\n4\n5\n6\n7\n",
       work: "0\nS\n2\n3\nU1\n5\nU2\nU3\n7\n")
@@ -61,8 +57,6 @@ extension EditorDiffStageTests {
     XCTAssertEqual(deriveCount, countAfterFirst + 1)
   }
 
-  /// 見出し `stageState(for:diff:)` の全画面・競合・サブモジュール導出と、`headerDidPress` の
-  /// `.stageFile` / `.unstageFile` / `.discardFile`（ゴミ箱確認なし vs index 戻し確認あり）を検証する。
   func testHeaderStageStateDerivationAndFileActions() throws {
     try repo.write("untracked.txt", "u\n")
     try repo.write("a.txt", "CHANGED\nline 1\n")
@@ -77,7 +71,6 @@ extension EditorDiffStageTests {
         Set(pane.scm.changes.changes.map(\.path)).isSuperset(of: ["a.txt", "untracked.txt", "sub"])
       }, "変更検知")
 
-    // サブモジュール（中身のみ変更）: canStage == false, canDiscard == false
     XCTAssertEqual(
       pane.stageState(for: key("sub", .allChanges), diff: nil),
       .unstaged(canStage: false, canDiscard: false))
@@ -87,14 +80,12 @@ extension EditorDiffStageTests {
     XCTAssertNil(pane.stageState(for: key("a.txt", .staged), diff: nil), "未ステージのみの staged 画面は nil")
     XCTAssertNil(pane.stageState(for: key("nonexistent.txt", .allChanges), diff: nil))
 
-    // 見出しのファイル単位操作: stageFile → staged 状態、unstageFile → unstaged 状態
     pane.headerDidPress(key("a.txt", .allChanges), .stageFile)
     pumpMain(until: { pane.scm.changes.staged.map(\.path) == ["a.txt"] }, "見出しからファイルステージ")
     XCTAssertEqual(pane.stageState(for: key("a.txt", .staged), diff: nil), .staged)
     pane.headerDidPress(key("a.txt", .allChanges), .unstageFile)
     pumpMain(until: { pane.scm.changes.staged.isEmpty }, "見出しからファイル解除")
 
-    // 見出しのファイル単位破棄: 追跡ファイルは確認あり、未追跡（ゴミ箱行きのみ）は確認なしで実行
     pane.headerDidPress(key("a.txt", .allChanges), .discardFile)
     XCTAssertTrue(pane.confirm.isShown, "追跡ファイルのファイル単位破棄は確認ダイアログを出す")
     pane.confirm.close(.escape)
@@ -106,7 +97,6 @@ extension EditorDiffStageTests {
       "未追跡ファイルがゴミ箱へ移動")
   }
 
-  /// マージ競合ファイルは全種別で `stageState == nil` となり、`headerDidPress(.stageFile)` も抑止される。
   func testConflictedFileHeaderSuppressesStageStateAndStageAction() throws {
     XCTAssertTrue(repo.git(["checkout", "-qb", "side"]).isSuccess)
     try repo.write("a.txt", "SIDE\nline 1\n")
@@ -138,8 +128,6 @@ extension EditorDiffStageTests {
     XCTAssertNil(pane.scm.changes.file(in: .staged, path: "a.txt"))
   }
 
-  /// 行選択バナーは狭幅ウィンドウで `summaryTitle` 省略→主ボタン末尾省略へ段階縮退し、
-  /// 「破棄」「選択を解除」を含む操作ボタンが幅を超過・クリップせず収まる。
   func testSelectionBannerDegradesInNarrowWidthWithoutClippingButtons() throws {
     let state = DiffSelectionBannerState()
     state.bucket = .unstaged
@@ -160,29 +148,23 @@ extension EditorDiffStageTests {
         .sizeThatFits(in: NSSize(width: proposed, height: height)).width
     }
 
-    // 1. 通常幅（600pt）→ 第 1 候補（件数＋主ボタン＋破棄＋選択を解除）の自然幅
     let wideWidth = fittedWidth(proposed: 600, bucket: .unstaged)
     XCTAssertLessThan(wideWidth, 600)
 
-    // 2. 中幅（通常自然幅より少し狭い）→ 第 2 候補（件数省略）へ縮退し提案幅内に収まる
     let mediumProposed = wideWidth - 20
     let mediumWidth = fittedWidth(proposed: mediumProposed, bucket: .unstaged)
     XCTAssertLessThanOrEqual(mediumWidth, mediumProposed + 0.5, "中幅で件数省略へ縮退し右端超過しない")
     XCTAssertLessThan(mediumWidth, wideWidth - 10, "件数省略で実際に幅が縮んでいる")
 
-    // 3. 極狭幅（第 2 候補よりさらに狭い 230pt）→ 第 3 候補（主ボタン末尾省略）へ縮退し、
-    // 「破棄」「選択を解除」を保持したまま提案幅内に収まる
     let narrowProposed: CGFloat = 230
     let narrowWidth = fittedWidth(proposed: narrowProposed, bucket: .unstaged)
     XCTAssertLessThanOrEqual(narrowWidth, narrowProposed + 0.5, "極狭幅 230pt でも右端超過・クリップしない")
     XCTAssertLessThan(narrowWidth, mediumWidth - 5, "主ボタン末尾省略でさらに縮退する")
 
-    // 4. staged（破棄ボタンなし）でも狭幅 200pt で超過しない
     let stagedNarrow = fittedWidth(proposed: 200, bucket: .staged)
     XCTAssertLessThanOrEqual(stagedNarrow, 200.5, "staged バナーも狭幅 200pt で右端超過しない")
   }
 
-  /// PR 画面（概要一覧＋並列 1px `.line` 境・操作ガターなし）と Files 画面（選択バナー非表示・コード見え方維持）の非退行。
   func testPullRequestAndFilesHaveNoStageGutterBannerOrSelectionRegression() throws {
     let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
     let scene = try PrFixtures.scene(queriesRoot: queries, in: TestScratch.caseDir)
@@ -222,7 +204,6 @@ extension EditorDiffStageTests {
     XCTAssertNil(prSurface.presentation.actionGutter)
     XCTAssertFalse(prSurface.rows.hasNumberSelect)
 
-    // Files 画面へ切り替えたとき、選択バナーは非表示でコード面の actionGutter は nil のまま
     try repo.write("a.txt", "CHANGED\nline 1\n")
     let (tab, _) = makeTab(width: 900, height: 500)
     let pane = tab.group.view.editor

@@ -1,6 +1,5 @@
 import Foundation
 
-/// 「プラグイン」サブパレットのキー操作。役割の優先順編集面では `HarnessRolePriorityPage` へ委ねる。
 extension HarnessPluginsSubpaletteController {
   private var selectedListRow: HarnessPluginRows.ListRowKind? {
     listRows.indices.contains(host.selectedIndex) ? listRows[host.selectedIndex] : nil
@@ -59,7 +58,6 @@ extension HarnessPluginsSubpaletteController {
     page == .list ? false : goBack()
   }
 
-  /// 1 段上の画面へ戻る。ピッカーを開いた優先順編集では `Esc` だけがピッカーを閉じる。
   private func goBack() -> Bool {
     switch page {
     case .list:

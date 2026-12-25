@@ -2,7 +2,6 @@ import Foundation
 import OrbeJobCore
 
 extension JobDatabase {
-  /// 1 度に返す出力の、合計のバイト数の上限。
   private static let longestLog = 1_048_576
 
   private static let summaryColumns = """
@@ -21,7 +20,6 @@ extension JobDatabase {
       endedAt: row.optionalDate(at: 9), isCarriedOver: row.int(at: 10) == 1)
   }
 
-  /// ジョブは、登録したジョブの番号で引く。ID で引くと、削除してから同じ ID で登録したときに、前のジョブの実行が混ざる。
   func history(in scope: JobScope, before: Int?, limit: Int) throws -> RunPage {
     let condition: String
     let place: [SQLiteValue]
@@ -72,8 +70,6 @@ extension JobDatabase {
     }.first
   }
 
-  /// 新しい記録から順に、上限に収まる分だけを読む。全部を読んでから絞ると、ステップの多い実行では数百 MB を読む。
-  /// 終わっていない記録の出力は、まだ保存していないので、いちばん長い場合の大きさで数える。
   func log(of run: UUID, _ range: RunLogRange) throws -> RunLog {
     let place: [SQLiteValue] = [
       .uuid(run), .optional(range.step), .optional(range.attempt),
@@ -120,7 +116,6 @@ extension JobDatabase {
         .uuid(step.run), .text(step.step), .integer(Int64(number)), .integer(Int64(tailBytes)),
       ]
     ) { row in
-      // 空の出力では、`substr` が NULL を返す。出力の有無は、大きさの列で決める。
       func output(at column: Int) -> OutputTail? {
         row.optionalInt64(at: column + 1).map {
           OutputTail(
@@ -139,7 +134,6 @@ extension JobDatabase {
     }[0]
   }
 
-  /// `step` を指定したときは、そのステップの失敗を、許されていても失敗とみなす。
   func conversations(of run: UUID, step: String?) throws -> [StepConversation] {
     try db.select(
       """
@@ -171,7 +165,6 @@ extension JobDatabase {
     }
   }
 
-  /// 実行が無いか、`step` が実行に無ければ、エラーを投げる。
   func requireStep(_ step: String?, of run: UUID) throws {
     guard try hasRun(run) else { throw JobStoreError.notFound }
     guard let step, try !hasStep(StepAddress(run: run, step: step)) else { return }
@@ -189,7 +182,6 @@ extension JobDatabase {
     ) { _ in }.isEmpty
   }
 
-  /// 残っている記録の番号。新しいものから順に残すので、間は抜けない。記録が無ければ nil。
   func attemptNumbers(of step: StepAddress) throws -> ClosedRange<Int>? {
     try db.select(
       "SELECT min(number), max(number) FROM step_attempts WHERE run_id = ?1 AND step_id = ?2",

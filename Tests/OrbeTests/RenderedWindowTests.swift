@@ -4,20 +4,13 @@ import XCTest
 
 @testable import Orbe
 
-/// 実際の窓での整形表示——アプリに 1 枚だけある面を、見えている連の文書が使い、移った先の本体に焦点が移る。
-///
-/// 壊れると何が起きるか。別のタブへ移ると、前のタブの文書が出るか、白いままになる。移った後のキーがどこにも届かない。
-///
-/// 重要: 実 NSWindow に WindowController を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 @MainActor
 final class RenderedWindowTests: OrbeTestCase {
   override func setUpWithError() throws {
-    // 言語を選び終えた状態にし、焦点を握る初回の画面を出さない。
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
     try bundleRenderedPage()
   }
 
-  /// フォルダ `names` ごとに、`<名前>.md` と、それを根に持つタブを 1 つずつ置いた窓。最初のタブをエディターで見せている。
   private func window(_ names: [String]) throws -> WindowController {
     let tabs = try names.map { name in
       let folder = TestScratch.caseDir.appendingPathComponent(name, isDirectory: true)
@@ -42,7 +35,6 @@ final class RenderedWindowTests: OrbeTestCase {
     TestScratch.caseDir.appendingPathComponent("\(name)/\(name).\(type)")
   }
 
-  /// 見えている連の本体が、文書 `name` の整形表示で、焦点を持つことを確かめる。
   private func assertReads(
     _ name: String, _ wc: WindowController, _ message: String,
     file: StaticString = #filePath, line: UInt = #line

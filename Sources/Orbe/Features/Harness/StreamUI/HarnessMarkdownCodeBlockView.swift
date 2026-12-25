@@ -2,8 +2,6 @@ import AppKit
 import OrbeEditorCore
 import SwiftUI
 
-/// ハーネス Assistant 本文のコードブロックビュー。
-/// 局所 `@State` と非観測キャッシュで各ブロック独立に非同期構文彩色し、ストリーミング中の明滅を防ぐ。
 struct HarnessMarkdownCodeBlockView: View {
   private static let streamingThrottle: Duration = .milliseconds(150)
 
@@ -132,7 +130,6 @@ struct HarnessMarkdownCodeBlockView: View {
         copyButton(style: .floating)
           .opacity(isVisible ? 1 : 0)
           .allowsHitTesting(isVisible)
-          // 不透明度 0 の要素は SwiftUI が AX から外すため、VoiceOver から常時実行できるよう明示的に戻す。
           .accessibilityHidden(false)
           .padding(.top, Theme.Layout.harnessMdCopyFloatingInset)
           .padding(.trailing, Theme.Layout.harnessMdCopyFloatingInset)
@@ -256,7 +253,6 @@ struct HarnessMarkdownCodeBlockView: View {
     resolved = ResolvedSpans(language: language, code: code, spans: spans)
   }
 
-  /// UTF-16 オフセットの `[HighlightSpan]` を単一走査で `NSAttributedString` へ適用する。
   static func attributedCode(
     _ code: String, spans: [HighlightSpan], textMetrics: HarnessTextMetrics
   ) -> NSAttributedString {

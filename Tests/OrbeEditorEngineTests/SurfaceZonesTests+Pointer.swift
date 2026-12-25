@@ -5,12 +5,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 絵の差し込みの上のポインタ——その文の選択の自動スクロール・押せる場所から選択への切り替え・ポインタの形・
-/// 絵の差し込みの文が主の間のサービス。壊れると、コメントを下へ選び続けられない・選べる文に重なるボタンから
-/// 選べない・押しても効く・ボタンの上で指の形にならない・コメントを選んでいる間のサービスがソースを書き換える・Orbe の
-/// 操作で押せる場所を出入りする回に途中のコマが出る。
 extension SurfaceZonesTests {
-  /// 絵の差し込みの文を押して本文の下端の外へドラッグすると自動スクロールし、選択はまとまりの端で止まる。
   func testDraggingZoneTextBelowAutoscrollsAndStopsAtTheEndOfTheText() throws {
     let setup = try threaded()
     let (opened, thread) = (setup.opened, setup.thread)
@@ -32,7 +27,6 @@ extension SurfaceZonesTests {
     XCTAssertFalse(pointer.isAutoscrolling)
   }
 
-  /// 選べる文に重なる押せる場所は、4pt 以内の動きなら押下のまま（主を変えず選ばない）、越えれば押した所からの文の選択になる。
   func testAButtonOverZoneTextTurnsIntoASelectionPastTheSlop() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -64,8 +58,6 @@ extension SurfaceZonesTests {
     XCTAssertGreaterThan(surface.zoneSelection?.range.length ?? 0, 0)
   }
 
-  /// 絵の差し込みの上のポインタの形——押せる場所は載せる側が決めた形、入力欄・選べる文・ほかに当たらない所は I
-  /// ビーム。
   func testThePointerShapeOverAZone() throws {
     let setup = try threaded()
     let (opened, thread) = (setup.opened, setup.thread)
@@ -86,8 +78,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(shape(CGPoint(x: 10, y: 10)), .iBeam, "ほかに当たらない所")
   }
 
-  /// Orbe の操作（絵を描き直させる）が引き直したホバーで押せる場所から出ても、変化はその周の終わりに 1 回で出る——出入りが
-  /// 並びの途中で箱へ書かせない。
   func testAHoverChangeFromOrbesCallIsFlushedOnceAtTheEndOfTheTurn() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -108,7 +98,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(surface.material.revision, before + 1, "周の終わりに 1 回だけ書く")
   }
 
-  /// 絵の差し込みの文が主の間、サービスは選んだその文を送るだけで、受ける（書き換える）ことはしない。
   func testServicesOnlyReadTheZoneSelection() throws {
     let setup = try threaded()
     let (opened, thread, field) = (setup.opened, setup.thread, setup.field)

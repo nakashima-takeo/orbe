@@ -6,13 +6,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスタブの全 6 結合状態（`.dormant`/`.fresh`/`.saved`/`.live`/`.failed`/`.unavailable`）の画面写像、
-/// `WindowController` のアクション結線、`HarnessGroupTracker.GroupSnapshot`、および
-/// `HarnessStreamEntryMapper` 全 25 確定種＋3 進行中種の網羅写像・境界規則を守る。
-///
-/// 壊れると何が起きるか。アダプタ未導入や接続失敗の案内・ボタンが欠落し、接続試行中に過去の失敗表示が
-/// 画面を覆い隠す。過去ログ閲覧や致命終了直後の履歴表示が崩れる。初回接続や通常完了がノイズ行になり、
-/// 子報告の `開く ›` や組進捗 `X/Y` が同名組再利用・再オープン・過去ログ閲覧で誤表示される。
 @MainActor
 final class HarnessStreamStateAndMappingTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -23,8 +16,6 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
   }
 
-  /// 全 6 結合状態・`isConnecting` 優先・`.fresh` のドラフト／初回失敗バナー・`.failed` スナップショット有無・
-  /// `.unavailable` 3 種が一貫して正しい `screenMode` とバナーへ写像される。
   func testAllSixBindingsMapToExpectedScreenModesAndConnectingPriority() throws {
     let convId = UUID()
     let body = HarnessTabBody(
@@ -42,8 +33,6 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     try verifyLiveFailedAndUnavailableStates(body: body, model: model, convId: convId)
   }
 
-  /// `WindowController.wireHarnessBody` の `actions` 結線により、`onOpenAdapterSettings` で設定パレットが開き、
-  /// `onRetryConnect` で未接続ハーネスタブの接続再試行が起動する。
   func testWindowControllerWiresAdapterSettingsAndRetryActions() throws {
     let dir = TestScratch.caseDir.path
     let file = WorkspacesFile(
@@ -71,13 +60,11 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     let body = try XCTUnwrap(tab.harnessBody)
     let model = try XCTUnwrap(body.hostView.streamModel)
 
-    // 1. onOpenAdapterSettings が設定パレットを開く。
     XCTAssertEqual(wc.model.overlay, .none)
     model.actions.onOpenAdapterSettings(.codex)
     XCTAssertEqual(wc.model.overlay, .settingsPalette, "アダプタ設定ボタンが設定パレットを開く")
     wc.dismissPalette()
 
-    // 2. .saved(failure:) から onRetryConnect を呼ぶと隔離モック経由で再開接続タスクが起動する。
     body.cancelResumeTask()
     let stamp = Date(timeIntervalSince1970: 1_000)
     let saved = HarnessSavedConversation(
@@ -96,8 +83,6 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
       until: { gate.hasEntered && body.isConnecting },
       "onRetryConnect が保存済み会話の再開接続モックを起動する")
   }
-
-  // MARK: - Helpers
 
   private func verifyFreshStatesAndConnectingPriority(
     body: HarnessTabBody, model: HarnessStreamModel
@@ -247,7 +232,6 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     XCTAssertEqual(model.screenMode, .stream(banner: nil), ".live はバナーなしのストリーム画面")
     XCTAssertEqual(model.approvalPolicy, .never, ".live 経路から稼働中承認ポリシーを投影する")
 
-    // .failed（スナップショットあり）と接頭辞二重付与抑止。
     hub.submitHuman("!crash 1")
     pumpMain(
       until: {
@@ -276,7 +260,6 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     }
     XCTAssertEqual(rawBanner.message, .formatString(.harnessBannerFatal, "exit 9"))
 
-    // スナップショットなし .failed は中央エラーパネル。
     body.detachForClose()
     let freshBody = HarnessTabBody(
       conversationId: UUID(), cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(),
@@ -288,7 +271,6 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     }
     XCTAssertEqual(freshModel.screenMode, .statePanel(.fatal(reason: "crash")))
 
-    // .unavailable 3 種すべてが中央パネルになりストリーム内容を持たない。
     for reason in [
       HarnessTabUnavailableReason.databaseUnavailable("lock"),
       .corruptConversation,
@@ -322,7 +304,6 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
           tone: .warning, isConnecting: false, message: .adapterError(.missingNodeRuntime(.claude)),
           primaryAction: .configureAdapter(.claude), secondaryActions: [.retryConnect])))
 
-    // 解決経路で発生しない導入専用エラーや I/O 失敗は .adapterSetupRequired ではなく .other に留める。
     for nonSetup in [
       HarnessAdapterError.ioFailure("disk full"),
       HarnessAdapterError.missingNodeToolchain(missing: ["node", "npm"]),

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 「合成プレビュー」サブパレットのコントローラ。
 @MainActor
 final class HarnessPromptPreviewSubpaletteController: SettingsSubpaletteController {
   let id: SettingsSubpaletteID = .harnessPromptPreview
@@ -12,7 +11,6 @@ final class HarnessPromptPreviewSubpaletteController: SettingsSubpaletteControll
   init(context: HarnessSettingsContext, host: SettingsSubpaletteHost) {
     self.context = context
     self.host = host
-    // 全体優先順の先頭 → 直近に手動で選んだ CLI → 使える先頭の CLI（導入中を含む。どれも無ければプレビュー側の既定）。
     let config = context.configStore.snapshot()
     let initialAgent =
       config.resolveGlobalFallbackPriority(workspaceId: context.workspaceId).effective.first?.kind

@@ -3,7 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 自動引き継ぎ・全候補枯渇の表示（親子の境界線と展開理由・同一 CLI の切替注記・枯渇ログ・回復待ちと停止のバナー）。
 extension DesignFlowSnapshotTests {
   func testHarnessAutoFallbackFlow() throws {
     let rootWaiting = DesignSceneFixtures.harnessAutoFallbackStreamModel(.rootWaiting)

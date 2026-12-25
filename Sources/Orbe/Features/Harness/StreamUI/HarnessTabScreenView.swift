@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// ハーネスタブのルート画面。中央状態パネルか、ドラフトとストリームが共有する単一の骨格
-/// （上側領域・浮遊コンポーザーカード・ドラフトの下側領域）を描く。ドラフトとストリームでカードを同じ構造位置に置き、
-/// 切替で入力欄（取り消し履歴・キャレット・焦点）を作り直さない。`/` 補完とカード直結ポップオーバーの
-/// アンカーはこのルートの座標空間で測る。透過背景（`translucency.baseFill`）はこのルート 1 箇所のみに敷く。
 struct HarnessTabScreenView: View {
   let model: HarnessStreamModel
 
@@ -111,7 +107,6 @@ struct HarnessTabScreenView: View {
       }
   }
 
-  /// `/` 補完。余白が最小高に満たず配置できない間は描かず、入力欄のキー操作も補完へ渡さない。
   @ViewBuilder
   private func slashPopupLayer(placement: HarnessSlashPopupPlacement?, hasAnchor: Bool) -> some View
   {
@@ -137,7 +132,6 @@ struct HarnessTabScreenView: View {
   }
 }
 
-/// `/` 補完を開いている入力欄（ドラフトではカード外枠）の外接矩形。画面ルートで補完を重ねる位置合わせに使う。
 struct HarnessComposerInputAnchorKey: PreferenceKey {
   static let defaultValue: Anchor<CGRect>? = nil
 

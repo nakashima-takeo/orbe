@@ -3,11 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 開いているポップアップの上の右クリック。
-///
-/// 壊れると何が起きるか。コミットメッセージの欄のまわりを右クリックすると、ポップアップが閉じて本文のメニューが出る。
 extension EditorDockTests {
-  /// ポップアップの、メニューの出ない所の右クリックは、後ろの本文へ届かない。
   func testARightClickOnThePopupDoesNotReachTheBodyBehindIt() throws {
     let hosted = try host()
     let pane = hosted.pane

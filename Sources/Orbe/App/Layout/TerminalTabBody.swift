@@ -1,10 +1,8 @@
 import AppKit
 import OrbeSessionLog
 
-/// 端末タブ固有の所有物（surface・agent スロット・休眠チケット・hook 報告・寿命遷移）。
 final class TerminalTabBody {
   let tabId: Int
-  /// materialize 済みの間だけ、所属の連の器の `tabFace` に差さる。
   let terminal: SurfaceScrollView
   var surface: SurfaceView { terminal.surfaceView }
 
@@ -12,8 +10,6 @@ final class TerminalTabBody {
   var onAgentStateChange: (() -> Void)?
   var onIdentityTransition: ((WorkspaceTab.IdentityTransition) -> Void)?
 
-  /// 同一性の遷移を起こすのは `applyReport` / `materialize` / `recordDetached` の 3 メソッドのみ。
-  /// 順序は emit → 通知（通知先の done 消費が再入して idle を書くとき履歴が done → idle になる）。
   private(set) var agentSlot: AgentSlot = .none {
     didSet {
       if agentState != oldValue.report?.state {
@@ -68,8 +64,6 @@ final class TerminalTabBody {
     OrbeRuntimeEnv.inject(into: &surface.initialEnv, tabId: tabId)
   }
 
-  /// エージェント hook の状態報告を slot へ適用する。戻り値は state の実変化。
-  /// `.dormant` 宛は破棄し、同値連続報告ではツール由来文言を弱い報告から守る。
   @discardableResult
   func applyReport(_ report: AgentHookReport, now: Date = Date()) -> Bool {
     let before = identity(of: agentSlot)
@@ -108,13 +102,11 @@ final class TerminalTabBody {
     return changed
   }
 
-  /// タブが store から外れる前に同一性の終わりを寿命ログへ写す。
   func recordDetached(origin: TabCloseOrigin) {
     guard let identity = identity(of: agentSlot) else { return }
     onIdentityTransition?(.closed(identity, origin: origin.sessionLogOrigin, reason: nil))
   }
 
-  /// 述語を満たす state の live スロットだけ `idle` へ書き戻す（同一性・文言・時刻は維持）。
   func settleReport(toIdleWhere shouldSettle: (String) -> Bool) {
     guard case .live(let session, .some(var report)) = agentSlot, shouldSettle(report.state)
     else { return }
@@ -122,7 +114,6 @@ final class TerminalTabBody {
     agentSlot = .live(session: session, report: report)
   }
 
-  /// OSC 7 で cwd が報告された（`SurfaceView.currentPwd` の didSet が実変化時だけ呼ぶ）。
   func pwdChanged() {
     ControlServer.shared.emit(.pwd(tabId: tabId, path: surface.currentPwd))
     onPwdChange?()

@@ -5,14 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 接続失敗バナーの描画とボタン結線を守る。
-///
-/// 壊れると何が起きるか。アダプタ設定の失敗理由・「ACP アダプタを設定」・再試行・ドラフトへ戻る操作が欠落し、
-/// 押しても設定画面・再接続・入力欄の再送信へ届かない。
 extension HarnessStreamStateAndMappingTests {
-  /// `.adapterSetupRequired` の初回失敗バナー（`.fresh`）と再開失敗バナー（`.saved`）が日英双方で
-  /// 診断文言・「ACP アダプタを設定…」主操作・再試行副操作・右端 `×` を描画し、押下で各コールバックを発火する。
-  /// 初回失敗の再試行は、やり直す対象があるときだけ押せる。
   func testAdapterSetupRequiredBannersRenderLocalizedActionsAndInvokeCallbacks() throws {
     enableSwiftUIAccessibility()
     let setupError = HarnessAdapterError.corruptManagedAdapter(.claude, "broken")

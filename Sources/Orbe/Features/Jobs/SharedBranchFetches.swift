@@ -1,6 +1,5 @@
 import Foundation
 
-/// 同じリモートのブランチの fetch が走っていれば、その結果を共有する。同時に走らせると、先に ref を更新した 1 つのほかは失敗する。
 @MainActor
 final class SharedBranchFetches {
   private struct Key: Hashable {
@@ -16,7 +15,6 @@ final class SharedBranchFetches {
 
   private var fetches: [Key: Fetch] = [:]
 
-  /// `handle` で止めたら、待つのをやめて nil を返す。待っている呼び出し元がいなくなった fetch は止める。
   func fetch(
     remote: String, branch: String, in repo: GitRepo, handle: GitRunner.Handle
   ) async -> GitRemoteBranchFetch? {

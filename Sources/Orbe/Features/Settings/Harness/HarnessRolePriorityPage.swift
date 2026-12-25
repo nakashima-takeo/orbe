@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 役割 1 件のモデル優先順の編集面（グローバル ⇄ この workspace）。プラグイン詳細とローカル単発が共用する。
-/// 戻り先の決定は親が持ち、ここはピッカーの開閉・行操作・スコープ切替・描画だけを持つ。
 @MainActor
 final class HarnessRolePriorityPage {
   let role: String
@@ -12,7 +10,6 @@ final class HarnessRolePriorityPage {
   private let host: SettingsSubpaletteHost
   private var selectsFirstEnabled = true
 
-  /// 書込で設定 DB の破損が分かったとき（親が理由を保持して上位の画面へ戻る）。
   init(
     role: String, context: HarnessSettingsContext, host: SettingsSubpaletteHost,
     onDatabaseBroken: @escaping (String) -> Void
@@ -35,14 +32,11 @@ final class HarnessRolePriorityPage {
     editor.stop()
   }
 
-  /// 開いているピッカーを閉じる。閉じたら `true`（親は 1 段戻らない）。
   func closePicker() -> Bool {
     guard editor.pickerMode != nil else { return false }
     editor.closePicker()
     return true
   }
-
-  // MARK: - 描画
 
   func render(into palette: PaletteModel) -> Int? {
     editor.scope = scope
@@ -105,8 +99,6 @@ final class HarnessRolePriorityPage {
     ]
   }
 
-  // MARK: - キー操作
-
   private var selectedRow: HarnessFallbackPriorityRows.RowKind? {
     let index = host.selectedIndex
     guard rows.indices.contains(index) else { return nil }
@@ -121,7 +113,6 @@ final class HarnessRolePriorityPage {
     }
   }
 
-  /// `→` は候補の置換と追加にだけ潜る。上書きの作成・解除は `Enter` だけで実行する。
   func right() -> Bool {
     guard !isPickerOpen, let row = selectedRow,
       row != .info, row != .createOverride, row != .clearOverride

@@ -3,10 +3,7 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 要約付きの B 木を、ロープより大きく深い木（高さ 3〜4）で乱択に動かし、整数の配列の素朴な答えと比べる。壊れると
-/// 1MB 級の文書（塊が千を超え、木が深い）でだけ本文や役割がずれ、保存した内容が面の本文と違う。
 final class SummaryTreeTests: XCTestCase {
-  /// 1 要素を 1 と数え、値の和も持つ要約。
   private struct Totals: TreeSummary {
     var count: Int
     var sum: Int
@@ -23,8 +20,6 @@ final class SummaryTreeTests: XCTestCase {
     var summary: Totals { Totals(count: 1, sum: value) }
   }
 
-  /// 大きな削除と挿入（高さの違う部分木を繋ぐ経路・節が割れて根が伸びる経路を通る）を繰り返し、要素・位置の探索・前の和・
-  /// 前向きの読みを配列と照合する。途中で取った写しは、その後の変更で変わらない。
   func testRandomReplacementsOnADeepTreeMatchAnArray() {
     var generator = SeededGenerator(seed: 23)
     var reference = Array(0..<30_000)
@@ -49,9 +44,6 @@ final class SummaryTreeTests: XCTestCase {
     }
   }
 
-  /// 打鍵のような小さな置き換え（1 つの葉の中で、根からその葉までの経路だけを写す変更）を深い木に繰り返し、要素の探索・
-  /// 前の和と、見つけた要素の要約を配列と照合する。壊れると、節が子ごとに持つ数と要約が古いまま残り、探索が違う要素を
-  /// 返す（文書の行の頭のオフセットや、行の段の数がずれる）。
   func testSmallReplacementsKeepTheLookupsInStep() {
     var generator = SeededGenerator(seed: 41)
     var reference = (0..<20_000).map { $0 % 5 }
@@ -68,7 +60,6 @@ final class SummaryTreeTests: XCTestCase {
     }
   }
 
-  /// 和が全体以上の位置を探すと、番号は要素の数、前の和は全体の和、要素の要約はゼロの要約になる。
   func testLocatingPastTheEndFindsNoElement() {
     let tree = SummaryTree([3, 0, 4].map(Item.init))
     let found = tree.locateElement(7, by: \.sum)

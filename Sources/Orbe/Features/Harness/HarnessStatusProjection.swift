@@ -1,6 +1,5 @@
 import Foundation
 
-/// ハーネス状態投影が運ぶ構造化メッセージ（UI 言語切替に即時追従するため固定文言はキー相当で保持）。
 enum HarnessProjectedMessage: Equatable, Sendable {
   case text(String)
   case deadlock
@@ -18,8 +17,6 @@ enum HarnessProjectedMessage: Equatable, Sendable {
   }
 }
 
-/// `HarnessHub` の内部 11 値状態・問い合わせ待ち行列・未読完了フラグ・膠着判定から、
-/// chrome・Attention・通知・制御 API が共有する 4 値状態を導出する純関数。
 struct HarnessStatusProjection: Equatable, Sendable {
   let state: String
   let message: HarnessProjectedMessage?

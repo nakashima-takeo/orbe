@@ -6,14 +6,12 @@ import XCTest
 
 @testable import Orbe
 
-/// 整形表示の flow の舞台。本物の殻のページと面で `guide.md` を開いた pane を、窓に出さずに撮る。
 @MainActor
 final class RenderedStage {
   let group: TabGroup
   let window: OrbeWindowFake
   let directory: URL
   var pane: EditorPaneView { group.view.editor }
-  /// WebKit の面は窓に出していないと画面のキャプチャに載らないので、WebKit が作ったスナップショットを重ねてから撮る。
   private let overlay = NSImageView()
 
   init(size: NSSize) throws {
@@ -54,7 +52,6 @@ final class RenderedStage {
     window.contentView = nil
   }
 
-  /// 名前 `name`・本文 `text` のファイルを作って開く。
   @discardableResult
   func open(_ name: String, _ text: String) throws -> EditorDocument {
     let file = directory.appendingPathComponent(name)
@@ -67,7 +64,6 @@ final class RenderedStage {
     group.view.frame = NSRect(origin: .zero, size: size)
   }
 
-  /// `selector` の要素にポインタを載せ、行き先のプレビューが出るまで待つ。
   func hover(_ selector: String) throws {
     try run(
       """
@@ -80,7 +76,6 @@ final class RenderedStage {
     pumpMain(until: { self.pane.linkHover?.model.display != nil }, "行き先のプレビュー")
   }
 
-  /// 整形表示の中身が見えるまで（コード表示なら面が描き終えるまで）待つ。
   func settle() {
     pane.layoutSubtreeIfNeeded()
     if let rendered = pane.rendered {
@@ -92,7 +87,6 @@ final class RenderedStage {
     pane.layoutSubtreeIfNeeded()
   }
 
-  /// 整形表示の中の、Orbe のスクリプトの領域でスクリプトを走らせる。
   @discardableResult
   func run(_ script: String) throws -> Any? {
     let web = try XCTUnwrap(pane.rendered?.view.responder as? WKWebView)
@@ -123,7 +117,6 @@ final class RenderedStage {
 
   private func placeOverlay() throws {
     guard let view = pane.rendered?.view, let web = view.responder as? WKWebView else { return }
-    // 見えていない窓では、直前の強調が 1 枚目に載らないことがある。1 枚目を撮ると描き直され、2 枚目には必ず載る。
     for _ in 0..<2 {
       var image: NSImage?
       web.takeSnapshot(with: nil) { found, _ in image = found }
@@ -134,7 +127,6 @@ final class RenderedStage {
     view.addSubview(overlay)
   }
 
-  /// 手元の画像の見本。
   private static func picture() throws -> Data {
     let size = NSSize(width: 480, height: 140)
     let image = NSImage(size: size, flipped: false) { rect in

@@ -1,8 +1,6 @@
 import Foundation
 import OrbeJobCore
 
-// ジョブと排他リソースの、登録と確認の操作。
-
 let jobDefinitionUsageLines = [
   "orb job list [--workspace <id|current>] [--json]",
   "orb job get <job> [--workspace <id|current>] [--json]",
@@ -54,8 +52,6 @@ let jobDefinitionActions: [String: ([String]) -> Never] = [
 private let jobResourceActions: [String: ([String]) -> Never] = [
   "list": jobResourceList, "set": jobResourceSet, "delete": jobResourceDelete,
 ]
-
-// MARK: - ジョブ
 
 private func jobList(_ args: [String]) -> Never {
   var rest = args
@@ -112,7 +108,6 @@ private func jobOperate(_ action: String, _ args: [String]) -> Never {
   respond(callJobOrExit("job_operate", params)) { _ in print("ok: \(action) \(tsvCell(job))") }
 }
 
-/// `<job> [--workspace <id|current>]` を読む。
 func takeJob(_ args: [String], verb: String) -> (job: String, workspace: String?) {
   var rest = args
   let workspace = takeWorkspaceToken(&rest)
@@ -162,7 +157,6 @@ private func printDryRun(_ result: [String: JSONValue]) {
   }
 }
 
-/// 無効のジョブと、止めたきっかけは、定義を直しても、そのまま変わらない。
 private func noteWhatStaysStopped(_ result: [String: JSONValue]) {
   if result["enabled"]?.flag == false {
     stderrLine("disabled: the job does not start automatically (see: orb job enable)")
@@ -204,8 +198,6 @@ private func jobImport(_ args: [String]) -> Never {
   }
 }
 
-/// `(--file <path> | --stdin) --workspace <id>` を読み、JSON と、ワークスペースの ID を返す。登録する先は、省くことも、`current` で指すことも
-/// できない。取り違えると、別のワークスペースでジョブが動き出す。
 private func takeWorkspaceDocument(
   _ rest: inout [String], verb: String
 ) -> (document: JSONValue, workspace: JSONValue) {
@@ -221,8 +213,6 @@ private func takeWorkspaceDocument(
   let document = readDocument(source, verb: verb)
   return (document, .string(id))
 }
-
-// MARK: - リソース
 
 private func jobResourceList(_ args: [String]) -> Never {
   if hasHelp(args) { usageExit(jobUsage, 0) }

@@ -1,7 +1,5 @@
 import Foundation
 
-/// リポジトリ単位の信頼とプラグイン有効／無効の読み書き。書き込みは 1 トランザクションの確定後にだけ
-/// キャッシュを更新して変更を通知する。
 extension HarnessConfigStore {
   func setRepositoryTrust(scope: HarnessRepositoryScope, at: Date = Date()) throws {
     let database = try requireDatabase()
@@ -19,7 +17,6 @@ extension HarnessConfigStore {
     notifyChange(.trust)
   }
 
-  /// ファイルシステムを参照しないため、削除済みのパスのスコープも取り消せる。
   @discardableResult
   func revokeRepositoryTrust(scope: HarnessRepositoryScope) throws -> Bool {
     let database = try requireDatabase()
@@ -41,7 +38,6 @@ extension HarnessConfigStore {
     snapshot().isRepositoryTrusted(scope: scope)
   }
 
-  /// スコープの生 UTF-8 昇順。
   func trustedRepositories() -> [HarnessTrustedRepository] {
     guard isAvailable else { return [] }
     return extensionState.trustedRepositories.values.sorted {
@@ -49,7 +45,6 @@ extension HarnessConfigStore {
     }
   }
 
-  /// グローバルの有効化は行削除へ正規化し、workspace は明示の有効／無効を上書きとして保存する。
   func setPluginEnabled(
     _ enabled: Bool, for pluginName: String, scope: HarnessPluginScope, at: Date = Date()
   ) throws {
@@ -88,7 +83,6 @@ extension HarnessConfigStore {
     notifyChange(.pluginEnablement)
   }
 
-  /// workspace の上書きを消してグローバル継承へ戻す。
   @discardableResult
   func removeWorkspacePluginOverride(for pluginName: String, workspaceId: UUID) throws -> Bool {
     let database = try requireDatabase()

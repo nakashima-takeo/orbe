@@ -4,16 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `LinkHoverFormatter`（URL の 2 トーン分解・結合文字境界・不可視文字可視化・構造保護の中央省略）、
-/// `LinkHoverChip.attributedText`（LTR 固定と危険ラン装飾）、`LinkHoverPlacement`（ポインタ回避と
-/// 更新トースト非重複の配置計算）を守る。
-///
-/// 壊れると何が起きるか。偽装 `userinfo@` や結合文字で偽ホストが主色強調される、不可視・Bidi 文字が
-/// 省略に隠れる、長い URL の省略で実ホスト名やファイル名が消える、強 RTL 先頭 URL の並びが反転する、
-/// ホバーチップがポインタや更新トーストと重なる。
 final class LinkHoverFormatterTests: OrbeTestCase {
-  /// Web URL はスキームを `.muted`、`userinfo@` とパス以降を `.secondary`、実ホスト名（ポート含む）のみを
-  /// `.primary` とし、実ホストが空の壊れた形式は全体を `.primary`（`.other`）へ落とす。
   func testParseWebURLHighlightsOnlyRealHostAndSeparatesUserinfo() {
     let normal = LinkHoverFormatter.parse(
       "https://github.com/nakashima-takeo/orbe/pull/608?plain=1#L10")
@@ -43,10 +34,7 @@ final class LinkHoverFormatterTests: OrbeTestCase {
     }
   }
 
-  /// ASCII 構文区切り（`://`・`/`・`@`）直後に可視結合文字が続いても書記素結合に引きずられず、
-  /// 真のホスト名・スキーム・ファイル名境界を保つ。
   func testParseDelimitsASCIISeparatorsAcrossCombiningMarks() {
-    // `/` 直後の結合アクセントで `/` を見落とすと、後続 `@github.com` が実ホストとして誤強調される。
     let pathSpoof = LinkHoverFormatter.parse("https://evil.example/\u{0301}path@github.com")
     XCTAssertFalse(pathSpoof.hasUnsafe)
     XCTAssertEqual(primaryText(pathSpoof), "evil.example")
@@ -86,8 +74,6 @@ final class LinkHoverFormatterTests: OrbeTestCase {
       ])
   }
 
-  /// `file://` はファイル名（ディレクトリ URL は末尾セグメント）を `.primary`・別ホストを `.secondary`・
-  /// クエリ／フラグメントを `.muted` とし、その他スキームと裸パスは書き換えや `~` 展開を行わず生文字列のまま `.primary` にする。
   func testParseFileURLAndOtherURLsWithoutRewriting() {
     let local = LinkHoverFormatter.parse(
       "file:///Users/a/docs/readme.md?theme=dark#top")
@@ -143,8 +129,6 @@ final class LinkHoverFormatterTests: OrbeTestCase {
     }
   }
 
-  /// 不可視・Bidi・制御・改行・埋込 NUL 文字は `\u{XXXX}` の独立 `.unsafe` ランへ変換し、
-  /// 可視の非 ASCII 文字は通常文字のまま保つ。
   func testParseEscapesUnsafeCharactersAndPreservesVisibleNonASCII() {
     let raw = "https://evil.example/a\u{202E}b\u{200B}\n\0end"
     let display = LinkHoverFormatter.parse(raw)
@@ -160,8 +144,6 @@ final class LinkHoverFormatterTests: OrbeTestCase {
     XCTAssertEqual(joinedText(visible), "https://example.com/日本語/パス")
   }
 
-  /// 表示用 `AttributedString` は先頭が強 RTL 文字でも先頭に LRM（`\u{200E}`）を前置し、
-  /// 通常ランを区切りごとに LRI…PDI＋LRM で隔離しつつ `.unsafe` ランにのみ背景塗りを付ける。
   func testAttributedTextForcesLTRAndMarksOnlyUnsafeRuns() throws {
     let parsed = LinkHoverFormatter.parse("שלום/path/file.txt\u{200B}end")
     let attributed = LinkHoverChip.attributedText(for: parsed.display)
@@ -183,8 +165,6 @@ final class LinkHoverFormatterTests: OrbeTestCase {
       "通常ランには背景塗りを付けない")
   }
 
-  /// 許容幅内は無省略・0 以下は空とし、超過時は Web 実ホスト・`file://` ファイル名・その他 URL の前後を
-  /// 保護しながら許容幅以内へ中央省略する。
   func testFittedProtectsWebHostFileNameAndOtherEndsWithinWidth() {
     let short = LinkHoverFormatter.parse("https://example.com/a")
     XCTAssertEqual(LinkHoverFormatter.fitted(short, maxTextWidth: 400), short.display)
@@ -217,8 +197,6 @@ final class LinkHoverFormatterTests: OrbeTestCase {
     assertFitsWidth(fittedOther, maxTextWidth: maxWidth)
   }
 
-  /// 長い囮 `userinfo@` を含む Web URL を狭幅へ省略しても `userinfo` 側を優先省略し、
-  /// 真の遷移先ホスト名と省略域内の危険文字の双方を残す。
   func testFittedProtectsRealHostWhenLongUserinfoOverflows() {
     let maxWidth: CGFloat = 280
     let spoof = LinkHoverFormatter.parse(
@@ -247,8 +225,6 @@ final class LinkHoverFormatterTests: OrbeTestCase {
     assertFitsWidth(fittedPathUnsafe, maxTextWidth: maxWidth)
   }
 
-  /// 省略境界が `\u{XXXX}` に掛かってもトークンを途中で切断せず、中盤にのみ危険文字がある長文でも
-  /// 省略外へ露出させる。
   func testFittedNeverSplitsUnsafeTokenAndSurfacesMiddleUnsafe() {
     let web = LinkHoverFormatter.parse(
       "https://github.com/nakashima-takeo/orbe/blob/main/"
@@ -271,15 +247,12 @@ final class LinkHoverFormatterTests: OrbeTestCase {
     assertFitsWidth(fittedFile, maxTextWidth: 260)
   }
 
-  /// 配置は既定左下とし、下段帯のポインタ重複時は空き幅に応じて右下（左右狭幅や下端右側占有ありでは左上）へ
-  /// 退避し、下端右側占有ありのときはその領域へ重ねない。
   func testPlacementAvoidsLowerLeftPointerAndRespectsToast() {
     let viewport = CGSize(width: 800, height: 500)
     let fullMax = viewport.width - LinkHoverPlacement.inset * 2
     let toastReserved = UpdateToastView.linkHoverReservedTrailing
     let toastLeftCap = viewport.width - LinkHoverPlacement.inset - toastReserved
 
-    // 1. 下端右側占有なし: 下段帯外は既定左下、下段帯の左寄りは右下退避、右寄りは左下維持、極狭は左上。
     let normal = LinkHoverPlacement.resolve(
       pointer: NSPoint(x: 100, y: 120), viewportSize: viewport,
       estimatedChipWidth: 500)
@@ -305,7 +278,6 @@ final class LinkHoverFormatterTests: OrbeTestCase {
       estimatedChipWidth: 500)
     XCTAssertEqual(narrowCenter.corner, .topLeft)
 
-    // 2. 更新トースト等による下端右側占有あり: 余裕があれば左下を占有手前で制限、狭幅・左下重複時は左上へ退避。
     let withToast = LinkHoverPlacement.resolve(
       pointer: NSPoint(x: 400, y: 200), viewportSize: viewport,
       estimatedChipWidth: 500, bottomTrailingReserved: toastReserved)
@@ -326,8 +298,6 @@ final class LinkHoverFormatterTests: OrbeTestCase {
       estimatedChipWidth: 500, bottomTrailingReserved: toastReserved)
     XCTAssertEqual(pointerWithToast.corner, .topLeft)
   }
-
-  // MARK: - 補助
 
   func joinedText(_ parsed: LinkHoverFormatter.Parsed) -> String {
     joinedText(parsed.display)

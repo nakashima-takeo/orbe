@@ -3,13 +3,7 @@ import OrbeTestSupport
 import SwiftUI
 import XCTest
 
-/// マウスを届けるテスト支援（`deliverClick`・`deliverRightClick`）の契約を守る。
-/// - 押下で追跡ループに入る部品（入力欄、選べる文字、`nextEvent` / `trackEvents`）へ、押した点の離すイベントを 1 回だけ直接返して戻る。
-/// - 追跡ループに入らない部品や非ブロッキング照会のみの部品には、押下と離上の間にランループ 1 周の境界を挟んで離すイベントを押した点で 1 回届ける。
-/// - 配送後に `NSApplication.nextEvent` の実装を元へ戻し、イベントキューへ離すイベントを残さない。
-/// - 右クリックは、窓を並べた直後でも、押した点で右ボタンとして届く。
 final class WindowMouseDeliveryTests: OrbeTestCase {
-  /// 中身を、タイトルバーの無い窓に載せ、画面外へ並べる。
   private func shown(_ content: NSView) -> NSWindow {
     let window = NSWindow(
       contentRect: content.frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -21,7 +15,6 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
     return window
   }
 
-  /// `OrbeWindowFake` に載せて画面外へ並べる。
   private func shownFake(_ content: NSView) -> OrbeWindowFake {
     let window = OrbeWindowFake(
       contentRect: content.frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -37,8 +30,6 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
       "離すイベントがキューに残らない", file: file, line: line)
   }
 
-  /// 未来期限の `nextEvent` を実時間待機させずに元実装へ通すため、`.applicationDefined` の番兵イベントを
-  /// 先頭へ積んで `[.leftMouseUp, .applicationDefined]` を照会し、未回収の番兵を `defer` で回収する。
   private static func nextReleaseOrSentinel(
     inMode mode: RunLoop.Mode, dequeue: Bool
   ) -> NSEvent? {
@@ -60,7 +51,6 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
     return result
   }
 
-  /// 入力欄を押すと戻り、その入力欄が編集を受ける。
   func testClickingATextFieldReturnsAndEditsIt() {
     let content = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 80))
     let pressed = NSTextField(string: "押す入力欄")
@@ -79,7 +69,6 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
     assertNoReleaseLeft()
   }
 
-  /// 追跡ループに入らない部品を押すと、押下と離すイベントが 1 回ずつ、押した点で届く。
   func testClickingAPlainViewDeliversTheReleaseAtThePressedPoint() {
     final class Recorder: NSView {
       var downs: [(NSPoint, Int)] = []
@@ -103,7 +92,6 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
     assertNoReleaseLeft()
   }
 
-  /// 選べる文字（`.textSelection(.enabled)`）を押すと戻り、焦点がその文字へ移る。
   func testClickingSelectableTextReturnsAndFocusesIt() {
     let host = NSHostingView(
       rootView: Text("選べる文字").textSelection(.enabled).frame(width: 300, height: 40))
@@ -118,8 +106,6 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
     assertNoReleaseLeft()
   }
 
-  /// `NSApp.nextEvent` でブロッキング待機する追跡ループが、押した点の離すイベントを 1 回だけ受け取り、
-  /// `mouseUp` が重複配送されない。
   func testTrackingLoopReceivesReleaseAtPressedPointOnceWithoutDuplicateMouseUp() {
     final class TrackingView: NSView {
       var downNumber: Int?
@@ -156,7 +142,6 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
     assertNoReleaseLeft()
   }
 
-  /// `NSWindow.trackEvents` による追跡ループでも、押した点の離すイベントを受け取って戻る。
   func testWindowTrackEventsReceivesReleaseAtPressedPointWithoutDuplicateMouseUp() {
     final class TrackEventsView: NSView {
       var trackedPoint: NSPoint?
@@ -190,8 +175,6 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
     assertNoReleaseLeft()
   }
 
-  /// 非ブロッキング照会や `dequeue: false` のブロッキング照会では保留中の離すイベントを供給・消費せず、
-  /// 押下後に `mouseUp` が届く。
   func testNonBlockingNextEventQueriesDoNotConsumePendingRelease() {
     final class PollingView: NSView {
       var pastDequeue: NSEvent?
@@ -228,7 +211,6 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
     assertNoReleaseLeft()
   }
 
-  /// 配送の完了後に `NSApplication.nextEvent` の実装が元へ戻り、連続クリックの `eventNumber` が単調増加する。
   func testNextEventImplementationRestoresAndEventNumbersIncrease() throws {
     final class NumberRecorder: NSView {
       var numbers: [Int] = []
@@ -252,7 +234,6 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
     XCTAssertLessThan(view.numbers[0], view.numbers[1], "連続クリックで eventNumber が単調増加する")
   }
 
-  /// 追跡ループに入らないクリックでは、押下と離上の間にランループ終了 observer（レイアウト更新）が走る。
   func testPlainClickRunsLayoutPassBetweenDownAndUp() {
     final class LayoutOrderView: NSView {
       var trace: [String] = []
@@ -285,7 +266,6 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
     assertNoReleaseLeft()
   }
 
-  /// 右クリックは、窓を並べた直後でも、押して離すが押した点で 1 回ずつ、右ボタンとして届く。
   func testARightClickArrivesAtThePressedPointAsTheRightButton() {
     final class Recorder: NSView {
       var presses: [NSPoint] = []
@@ -311,7 +291,6 @@ final class WindowMouseDeliveryTests: OrbeTestCase {
     XCTAssertEqual(recorder.buttons, [1, 1])
   }
 
-  /// 右クリックは、SwiftUI のタップにならない。
   func testARightClickIsNotATapInSwiftUI() {
     final class Counter { var taps = 0 }
     let counter = Counter()

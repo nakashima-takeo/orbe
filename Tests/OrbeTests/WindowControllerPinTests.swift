@@ -4,17 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 主窓の最前面固定（⌘⇧P）を、窓のレベルと、固定中だけ付く装飾（窓の縁と、外側の光）で確かめる。
-///
-/// 壊れると何が起きるか。固定したのに他のアプリの裏へ回るか、解いたのに手前に残り続ける。確認の警告が主窓の裏に隠れ、アプリが
-/// 固まったように見える。固定中だけフルスクリーンに入れなくなる。フルスクリーンの後に ⌘⇧P が効かなくなり、再起動するまで
-/// 固定を変えられない。光が窓からずれて残るか、透過した窓の本文に紫がにじむ。
-///
-/// 重要: 実 NSWindow に WindowController を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 final class WindowControllerPinTests: OrbeTestCase {
 
-  /// タブが無くても、⌘⇧P で主窓が他のアプリの窓より手前に固定され、もう一度押すと通常の重なり順に戻る。アプリモーダルの警告は、
-  /// 固定した主窓よりさらに手前に出る。
   func testCommandShiftPKeepsTheWindowInFrontUntilPressedAgain() throws {
     let wc = try launchWithoutTabs(in: OrbeWindowFake())
     XCTAssertNil(wc.activeTab, "前提: タブが無い")
@@ -33,8 +24,6 @@ final class WindowControllerPinTests: OrbeTestCase {
     XCTAssertFalse(wc.model.windowPinShown, "縁が消える")
   }
 
-  /// 固定している間も、主窓はフルスクリーンに入れる。macOS は、レベルを上げただけの窓を補助の窓とみなし、フルスクリーンに
-  /// 入れなくする。入れるかどうかは、AppKit がメニューの「フルスクリーンにする」を有効にするかで見る。
   func testPinnedWindowCanStillEnterFullScreen() throws {
     let wc = try launchWithoutTabs(in: OrbeWindowFake())
     XCTAssertTrue(pressPinKey(wc))
@@ -44,8 +33,6 @@ final class WindowControllerPinTests: OrbeTestCase {
     XCTAssertTrue(wc.window.validateMenuItem(enterFullScreen))
   }
 
-  /// フルスクリーンへ入り始めると固定が止まり（通常のレベル・装飾なし・⌘⇧P は無効）、出終わると固定へ戻る。入り損ねたときも
-  /// 同じく戻り、⌘⇧P で解ける。
   func testFullScreenSuspendsThePinUntilItEndsOrFailsToStart() throws {
     let window = ShownWindowFake()
     let wc = try launchWithoutTabs(in: window)
@@ -78,8 +65,6 @@ final class WindowControllerPinTests: OrbeTestCase {
     XCTAssertEqual(pinPresentation(wc), .plain, "フルスクリーンの後も ⌘⇧P で解ける")
   }
 
-  /// 固定中の光は、主窓の四辺のすぐ外側に出て、主窓に重なる部分では完全に透明になる。主窓の位置と大きさを変えると、その場で
-  /// 追従する。
   func testLightSurroundsTheWindowWithoutReachingIntoItAndFollowsItsFrame() throws {
     let window = ShownWindowFake()
     let wc = try launchWithoutTabs(in: window)
@@ -97,7 +82,6 @@ final class WindowControllerPinTests: OrbeTestCase {
       let frame = window.frame
       XCTAssertEqual(opacity(NSPoint(x: frame.midX, y: frame.midY)), 0, "\(size): 主窓の中央は透明")
       for (edge, outward) in outwardDirections {
-        /// 辺の中点から、外向きに `distance` だけ離れた点。
         func point(_ distance: CGFloat) -> NSPoint {
           NSPoint(
             x: frame.midX + outward.dx * (frame.width / 2 + distance),
@@ -109,9 +93,6 @@ final class WindowControllerPinTests: OrbeTestCase {
     }
   }
 
-  // MARK: - 補助
-
-  /// タブの無い workspace で起動した主窓。
   private func launchWithoutTabs(in window: OrbeWindow) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -125,7 +106,6 @@ final class WindowControllerPinTests: OrbeTestCase {
     wc.window.performKeyEquivalent(with: .key("P", [.command, .shift]))
   }
 
-  /// 固定が窓にどう現れているか。
   private struct PinPresentation: Equatable {
     var isInFront: Bool
     var hasBorder: Bool
@@ -147,7 +127,6 @@ final class WindowControllerPinTests: OrbeTestCase {
     "上辺": CGVector(dx: 0, dy: 1), "下辺": CGVector(dx: 0, dy: -1),
   ]
 
-  /// 窓の中身を実際に描き、画面座標の点の不透明度を読む関数を返す。
   private func drawnOpacity(of window: NSWindow) throws -> (NSPoint) -> CGFloat {
     let view = try XCTUnwrap(window.contentView)
     let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
@@ -162,7 +141,6 @@ final class WindowControllerPinTests: OrbeTestCase {
   }
 }
 
-/// 画面に出ていると答える窓。実際には表示せず、画面の外の座標へ置く。
 private final class ShownWindowFake: OrbeWindowFake {
   private var isShown = false
 

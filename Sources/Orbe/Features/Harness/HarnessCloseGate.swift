@@ -1,23 +1,18 @@
 import AppKit
 
-/// アプリ終了・タブ閉鎖・workspace 削除時の確認アラート組立。
 enum HarnessCloseGate {
   enum Scope {
     case tab
     case workspace
   }
 
-  /// workspace を削除すると失われるジョブの数。
   struct WorkspaceJobs: Equatable {
-    /// 中断される実行。
     var running = 0
-    /// 履歴ごと消える、登録したジョブ。
     var registered = 0
 
     var isEmpty: Bool { running == 0 && registered == 0 }
   }
 
-  /// 終了すると中断されるもの。
   enum BusyKind: Equatable {
     case terminal
     case harness
@@ -32,7 +27,6 @@ enum HarnessCloseGate {
     return kinds
   }
 
-  /// `kinds` は 1 つ以上。
   @MainActor
   static func quitAlert(_ kinds: [BusyKind], language: Language) -> NSAlert {
     let alert = NSAlert()
@@ -49,7 +43,6 @@ enum HarnessCloseGate {
     return alert
   }
 
-  /// 1 種類ならその見出しと説明を、2 種類以上なら、まとめた見出しの下に、それぞれの説明を並べる。
   @MainActor
   private static func describe(
     _ items: [(title: L10nKey, message: String)], orTogether title: L10nKey, in alert: NSAlert,
@@ -59,7 +52,6 @@ enum HarnessCloseGate {
     alert.informativeText = items.map(\.message).joined(separator: "\n")
   }
 
-  /// `count` は中断される会話の数。`jobs` が空なら、1 以上。
   @MainActor
   static func closeAlert(
     count: Int, jobs: WorkspaceJobs = WorkspaceJobs(), scope: Scope, language: Language
@@ -103,7 +95,6 @@ enum HarnessCloseGate {
     return alert
   }
 
-  /// 保存されていない Stash を失う操作（タブ閉鎖・workspace 削除・終了で共通）の確認。
   @MainActor
   static func stashAlert(count: Int, language: Language) -> NSAlert {
     let alert = NSAlert()

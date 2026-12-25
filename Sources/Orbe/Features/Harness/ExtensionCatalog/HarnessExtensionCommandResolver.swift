@@ -1,16 +1,11 @@
 import Foundation
 
-/// `mcp.json` の stdio と `hooks.json` のハンドラに共通する `command` の解決形。
 enum HarnessExtensionCommand: Equatable, Sendable {
-  /// パッケージ境界内で検証済みの起動パス（最終成分のシンボリックリンク名を保持する）と記述どおりの値。
   case packageRelative(resolvedPath: String, raw: String)
   case absolutePath(String)
-  /// 起動する側の `PATH` で絶対パスへ解決する。
   case bareCommand(String)
 }
 
-/// `mcp.json` の stdio と `hooks.json` のハンドラに共通する `command`・`args` の読込規則。`/` と `.` は直後の結合文字に
-/// 吸収されないよう UTF-8 バイト単位で判定する。
 enum HarnessExtensionCommandResolver {
   enum Outcome {
     case resolved(HarnessExtensionCommand)
@@ -19,11 +14,9 @@ enum HarnessExtensionCommandResolver {
   }
 
   static let pluginRootToken = "${PLUGIN_ROOT}"
-  /// 対応しないプレースホルダ。文字のまま渡すとプラグインが意図しないパスを使うため、定義ごと除外する。
   static let pluginDataToken = "${PLUGIN_DATA}"
   static let maxArgs = 256
 
-  /// 空・制御文字・未対応のプレースホルダを拒否し、未解決の文字列を返す。
   static func validateText(_ value: HarnessJSONValue) -> Result<String, HarnessExtensionDiagnostic>
   {
     switch HarnessExtensionJSONDocument.plainText(value, key: "command") {
@@ -44,7 +37,6 @@ enum HarnessExtensionCommandResolver {
     }
   }
 
-  /// `${PLUGIN_ROOT}` を置換する前の原文に対して検査する。
   static func unsupportedPlaceholder(
     in text: String, key: String
   ) -> HarnessExtensionDiagnostic? {
@@ -53,7 +45,6 @@ enum HarnessExtensionCommandResolver {
       .unsupportedPlaceholder(pluginDataToken), "キー「\(key)」の \(pluginDataToken) には対応していません。")
   }
 
-  /// 各要素の `${PLUGIN_ROOT}` は `pluginRoot` へ置換する。
   static func validateArgs(
     _ value: HarnessJSONValue, pluginRoot: String
   ) -> Result<[String], HarnessExtensionDiagnostic> {
@@ -78,13 +69,10 @@ enum HarnessExtensionCommandResolver {
     return .success(args)
   }
 
-  /// 置換結果を再走査しない単一パスの置換。
   static func expandPluginRoot(_ text: String, pluginRoot: String) -> String {
     text.replacingOccurrences(of: pluginRootToken, with: pluginRoot)
   }
 
-  /// `${PLUGIN_ROOT}/` で始まるパスと `/` を含む相対パスはパッケージ境界内で解決し、絶対パスは字句だけを検証し、
-  /// `/` を含まない名前は裸コマンドとして保持する。字句上不正な形式は `malformed` の診断コードで報告する。
   static func resolve(
     _ command: String, malformed: HarnessExtensionDiagnosticCode,
     reader: HarnessExtensionPackageReader, budget: inout HarnessExtensionPackageReader.LayerBudget

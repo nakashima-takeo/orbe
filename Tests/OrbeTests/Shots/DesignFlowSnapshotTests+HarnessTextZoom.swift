@@ -5,8 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 文字サイズの変更（`⌘=` / `⌘-` / `⌘0`）の振る舞いスナップショット。下端の維持・読み返し中の位置・書きかけと取り消し・
-/// 0 ターン目ドラフト・別のハーネスタブとの共有を、実 `WindowController` へのキー入力で Dark / Light の対に撮る。
 extension DesignFlowSnapshotTests {
   func testHarnessTextZoom() throws {
     let stage = try HarnessTextZoomStage(size: NSSize(width: 920, height: 720))
@@ -61,7 +59,6 @@ extension DesignFlowSnapshotTests {
   }
 }
 
-/// 倍率とスクロール位置を保つため、1 枚の窓を保ったまま外観だけを切り替えて撮る。
 @MainActor
 private final class HarnessTextZoomStage {
   static let draft = "文字サイズを変えても、\n書きかけの指示は\nそのまま残ります。"
@@ -108,7 +105,6 @@ private final class HarnessTextZoomStage {
   var stream: HarnessStreamModel { tabs[shownTab].harnessBody!.hostView.streamModel! }
   var percent: Int { controller.harnessTextZoom.percent }
 
-  /// 両方のタブに会話の下端を表示し、1 つ目を前面に残す。
   func showConversations() {
     for tab in [1, 0] {
       select(tab: tab)
@@ -141,7 +137,6 @@ private final class HarnessTextZoomStage {
     settle()
   }
 
-  /// 複数行を打ち、一部を消し、一部を選ぶ。
   func editComposer() throws {
     let field = try composerField()
     field.insertText(Self.draft, replacementRange: NSRange(location: NSNotFound, length: 0))

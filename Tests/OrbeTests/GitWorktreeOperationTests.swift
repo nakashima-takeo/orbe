@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 git 層: worktree の「status の件数」と「停止している git 操作」を確かめる。
-///
-/// 中心は **rebase 途中の worktree が安全群へ入らない**ことの直接の証拠。コンフリクトの無い停止点では
-/// `status --porcelain` が空になるので、status だけを見ていた頃は初期チェック済みのまま消えていた。
-/// gitdir 直下の管理エントリを読めば、subprocess を 1 本も増やさずに停止中だと分かる。
 final class GitWorktreeOperationTests: OrbeTestCase {
   private var dir: URL!
   private var repo: GitRepo!
@@ -19,9 +14,6 @@ final class GitWorktreeOperationTests: OrbeTestCase {
     repo = try open()
   }
 
-  // MARK: - status の件数
-
-  /// 行の語彙（`未コミット N ファイル` / `untracked N ファイル`）が、削除の関門と**同じ 1 本の出力**から出る。
   func testStatusCountsSplitTrackedAndUntracked() throws {
     let path = try addWorktree("wt", branch: "feat/wt")
     XCTAssertEqual(try statusCounts(path), GitWorktreeStatusCounts(modified: 0, untracked: 0))
@@ -33,9 +25,6 @@ final class GitWorktreeOperationTests: OrbeTestCase {
     XCTAssertEqual(try statusCounts(path), GitWorktreeStatusCounts(modified: 1, untracked: 2))
   }
 
-  // MARK: - 停止している git 操作
-
-  /// コンフリクトで停止した rebase を検知する。
   func testConflictedRebaseIsDetected() throws {
     let path = try addWorktree("wt", branch: "feat/conflict")
     try makeDivergingCommits(at: path)
@@ -44,8 +33,6 @@ final class GitWorktreeOperationTests: OrbeTestCase {
     XCTAssertEqual(GitWorktreeOperationProbe.detect(worktreeAt: path), .inProgress(.rebase))
   }
 
-  /// **status が clean な停止点でも検知する。これが塞いだ穴そのもの。**
-  /// `--exec false` は各コミットの適用後に失敗するコマンドを挟む＝作業ツリーは clean なまま停止する。
   func testRebaseStoppedWithCleanStatusIsStillDetected() throws {
     let path = try addWorktree("wt", branch: "feat/rebase")
     try write(path, "b.txt", "1")
@@ -61,7 +48,6 @@ final class GitWorktreeOperationTests: OrbeTestCase {
       "gitdir を読めば停止中だと分かる")
   }
 
-  /// `MERGE_HEAD` は merge として名乗る（rebase と言い張らない——`git rebase --abort` を打ちに行かせない）。
   func testStoppedMergeIsDetectedAsMerge() throws {
     let path = try addWorktree("wt", branch: "feat/merge")
     try makeDivergingCommits(at: path)
@@ -70,13 +56,11 @@ final class GitWorktreeOperationTests: OrbeTestCase {
     XCTAssertEqual(GitWorktreeOperationProbe.detect(worktreeAt: path), .inProgress(.merge))
   }
 
-  /// 通常の worktree を誤検知しない（検知のせいで安全群が痩せない）。
   func testQuietWorktreeReportsNoOperation() throws {
     let path = try addWorktree("wt", branch: "feat/quiet")
     XCTAssertEqual(GitWorktreeOperationProbe.detect(worktreeAt: path), .none)
   }
 
-  /// gitdir はリンク worktree（`.git` がファイル）でも本体（ディレクトリ）でも解決できる。
   func testGitDirResolvesForBothLayouts() throws {
     let path = try addWorktree("wt", branch: "feat/layout")
     XCTAssertEqual(
@@ -92,8 +76,6 @@ final class GitWorktreeOperationTests: OrbeTestCase {
       GitWorktreeOperationProbe.detect(worktreeAt: dir.appendingPathComponent("nowhere").path),
       .unknown, "読めなければ「判定できなかった」")
   }
-
-  // MARK: - ヘルパ
 
   @discardableResult
   private func git(_ args: [String]) -> GitRunner.Output {
@@ -116,7 +98,6 @@ final class GitWorktreeOperationTests: OrbeTestCase {
     return path
   }
 
-  /// 同じファイルを両側で書き換えて、rebase / merge が必ずコンフリクトする形を作る。
   private func makeDivergingCommits(at path: String) throws {
     try write(path, "a.txt", "theirs")
     XCTAssertTrue(gitIn(path, ["add", "-A"]).isSuccess)

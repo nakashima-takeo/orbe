@@ -1,9 +1,6 @@
 import Foundation
 
-/// Markdown 内の HTML ブロック・HTML インラインから HTML コメント（`<!--` 〜 `-->`）を除去する純関数。
 enum MarkdownHTMLComments {
-  /// HTML コメント（閉じていなければ末尾まで）を除いた文字列を返す。
-  /// コメントを除いて空白だけになった行は行ごと除く。
   static func strip(_ html: String) -> String {
     var lines: [String] = []
     var line = ""

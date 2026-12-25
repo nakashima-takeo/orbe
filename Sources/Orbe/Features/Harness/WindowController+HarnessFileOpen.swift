@@ -2,7 +2,6 @@ import AppKit
 import OrbeEditorCore
 import UniformTypeIdentifiers
 
-/// ハーネスのログと回答の本文が指すファイルを開く。開けないときは面を切り替えない。
 extension WindowController {
   @MainActor
   func openHarnessFile(_ request: HarnessFileOpenRequest, cwd: String, from tab: WorkspaceTab) {
@@ -55,7 +54,6 @@ extension WindowController {
     }
   }
 
-  /// 本文 `text` の中の、`position` が指す所。行が決まらなければ `nil`。
   private func harnessDocumentTarget(
     at position: HarnessFileOpenRequest.Position?, in text: TextRope
   ) -> DocumentTarget? {
@@ -74,7 +72,6 @@ extension WindowController {
     }
   }
 
-  /// 確認シートの説明文。`nil` は、開くアプリ名を示す共通の文言。
   private func harnessConfirmMessage(for confirmation: HarnessFileConfirmation) -> String? {
     let language = localization.language
     switch confirmation.reason {
@@ -90,7 +87,6 @@ extension WindowController {
     }
   }
 
-  /// 開くアプリの名前。`UntrustedLink.Target.open` の開き先に合わせる。
   private func harnessHandlerName(for subject: HarnessFileConfirmation.Subject) -> String? {
     let workspace = NSWorkspace.shared
     let app: URL?

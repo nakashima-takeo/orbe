@@ -1,6 +1,4 @@
-/// `start` から `next` をたどって届くもの。`start` 自身は、戻る経路があるときだけ含む。
 struct Reachability<Node: Hashable> {
-  /// 近い順。
   let nodes: [Node]
   private let start: Node
   private let previous: [Node: Node]
@@ -24,7 +22,6 @@ struct Reachability<Node: Hashable> {
 
   func contains(_ node: Node) -> Bool { previous[node] != nil }
 
-  /// `start` へ戻る最短の経路（両端に `start`）。無ければ nil。
   var cycle: [Node]? {
     var path = [start]
     while let node = previous[path[path.count - 1]] {

@@ -1,11 +1,6 @@
 import AppKit
 
-/// 操作ガター——差分画面に出す幅固定の操作列。
-/// 単一面では面の左端に置き、並列（`StackSection.Body.pair`）では左右の面の間の境
-/// （`StackLayout.Divider.Style.gutter`）に描く。色は名前つき（dynamic）の NSColor を渡し、
-/// 外観は描くときに解く。アイコン画像は同一性で比べる。
 public struct ActionGutter: Equatable {
-  /// 行のガター塗り（背景と境界 1px 線）。`LineSpan.gutterFill`・`InsertedLine.gutterFill` が番号で指す。
   public struct Fill: Equatable {
     public var background: NSColor
     public var lineColor: NSColor
@@ -16,7 +11,6 @@ public struct ActionGutter: Equatable {
     }
   }
 
-  /// ガターボタンの見た目（通常時・ホバー時の背景・枠線・アイコン）。`GutterButton.style` が番号で指す。
   public struct ButtonStyle: Equatable {
     public var background: NSColor?
     public var border: NSColor?
@@ -44,21 +38,13 @@ public struct ActionGutter: Equatable {
     }
   }
 
-  /// ガターの幅（pt）。
   public var width: CGFloat
-  /// 通常の境界 1px 罫線の色。
   public var lineColor: NSColor
-  /// ガター塗り一覧。
   public var fills: [Fill]
-  /// ボタン 1 つの大きさ（pt）。
   public var buttonSize: CGSize
-  /// 左右スロット間の隙間（pt）。
   public var buttonGap: CGFloat
-  /// ボタンの角丸半径（pt）。
   public var buttonRadius: CGFloat
-  /// ボタン内アイコンの大きさ（pt）。
   public var iconSize: CGSize
-  /// ボタンスタイル一覧。
   public var buttons: [ButtonStyle]
 
   public init(

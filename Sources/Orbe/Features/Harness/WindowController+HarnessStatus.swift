@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// ハーネスタブの状態投影・ストリーム UI マウント・フォーカス同期・`OrbeWindow` イベントフック配線。
 extension WindowController {
   func wireHarnessBody(_ body: HarnessTabBody, for tab: WorkspaceTab) {
     body.hostView.isHostOverlayPresented = { [weak self] in
@@ -66,8 +65,6 @@ extension WindowController {
     body.hostView.setContent(hostingView)
   }
 
-  /// `OrbeWindow.onFirstResponderChange`・オーバーレイ開閉・ウィンドウ key 切替から実 `firstResponder` を前面ハーネスタブへ同期する。
-  /// 非露出時（オーバーレイ表示中・ウィンドウ非 key・非タブ面）はハーネスタブがキー裁定を所有しないため全タブを `.none` へ落とし、復帰時の進入を検知させる。
   func syncActiveHarnessFocus(firstResponder: NSResponder?) {
     MainActor.assumeIsolated {
       let activeHarness = exposedHarnessTab?.harnessBody?.hostView.streamModel
@@ -82,7 +79,6 @@ extension WindowController {
     }
   }
 
-  /// 現在ウィンドウ最前面で操作可能に露出しているハーネスタブ。
   private var exposedHarnessTab: WorkspaceTab? {
     guard window.isKeyWindow, model.overlay == .none,
       case .tab(let tab) = presentation,
@@ -91,8 +87,6 @@ extension WindowController {
     return tab
   }
 
-  /// 露出ハーネスタブの非露出→露出（別タブ切替を含む）遷移を単一追跡し、確認待ちがあれば 350ms 誤操作ガードを起動する。
-  /// 露出状態のまま継続している場合は再起動しない。
   func syncExposedHarnessConfirmGuard() {
     let current = exposedHarnessTab
     let previous = lastExposedHarnessTab
@@ -107,7 +101,6 @@ extension WindowController {
     }
   }
 
-  /// `OrbeWindow` の焦点変更通知・非変換時 `.keyDown`・`.leftMouseDown` 押下前後フックを配線する。
   func wireHarnessWindowEvents() {
     window.onFirstResponderChange = { [weak self] responder in
       self?.syncActiveHarnessFocus(firstResponder: responder)
@@ -147,7 +140,6 @@ extension WindowController {
     guard !isTerminatingHarness else { return }
     let nextState = change.current?.state
     let stateChanged = change.previousState != nextState
-    // 前面タブの同期 done 消費が再入するため、emit を先に確定して履歴順（done → idle）を守る。
     if stateChanged {
       let resolvedMessage = change.current?.message?.resolve(with: localization)
       ControlServer.shared.emit(
@@ -163,7 +155,6 @@ extension WindowController {
     refreshChrome()
   }
 
-  /// タブが属する workspace の実効の切替条件と、設定 DB の温存を読む口。
   @MainActor
   func makeHarnessFallbackPolicyReader(for tab: WorkspaceTab) -> HarnessFallbackPolicyReader {
     let configStore = harnessConfigStore

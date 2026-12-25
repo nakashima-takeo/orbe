@@ -4,14 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessACPConnection` の対話・配送順序・capability 検査・モデル解決・3 CLI 差異を
-/// 実子プロセス（`orbe-fake-acp` および最小スクリプト）越しに守る。
-///
-/// 壊れると何が起きるか: 外部 ACP エージェントへの接続・再開・通知受信・許可応答・モデル切替が
-/// 噛み合わなくなり、必須機能を持たない CLI を誤起動して子プロセスを残留させたり、
-/// 3 CLI 固有のツール帰属判定や遅延差分が欠落する。
 final class HarnessACPConnectionTests: OrbeTestCase {
-  /// 新規接続・プロンプト通知受信・`stopReason`・同一 ID 再開が完走し、空 `systemPrompt` では空追記を送らない。
   func testSessionLifecyclePromptUpdatesAndResume() throws {
     let dumpPath = TestScratch.caseDir.appendingPathComponent("session.json").path
     let updates = LockedBox<[HarnessACPSessionUpdate]>([])
@@ -61,7 +54,6 @@ final class HarnessACPConnectionTests: OrbeTestCase {
     XCTAssertNil(resumeDump["params"]?["systemPrompt"])
   }
 
-  /// `session/request_permission` の選択応答がエージェントへ届き、`cancel()` が実行中ターンを `cancelled` で終える。
   func testPermissionSelectionAndPromptCancellation() throws {
     let messages = LockedBox<[String]>([])
     let seenTitle = LockedBox<String?>(nil)
@@ -107,8 +99,6 @@ final class HarnessACPConnectionTests: OrbeTestCase {
     XCTAssertEqual(hangStop.get(), .cancelled)
   }
 
-  /// `prompt()` は呼び出し元の実行文脈で書き込みを予約するので、協調スレッドが塞がっていても、直後に呼んだ
-  /// `cancel()` に追い越されず、取消が進行中のプロンプトへ届く（追い越されると取消が捨てられ、`!hang` が終わらない）。
   func testCancelRightAfterPromptIsNotOvertakenWhileCooperativePoolIsBlocked() throws {
     let conn = try HarnessTestSupport.awaitResult {
       try await HarnessACPConnection.start(
@@ -157,8 +147,6 @@ final class HarnessACPConnectionTests: OrbeTestCase {
     release.wait()
   }
 
-  /// 単一 FIFO の配送順序（`tool_call` → `onPermission`、末尾 `agent_message_chunk` → `prompt()` 完了）と、
-  /// コールバック内からの `modelChoice()` / `hasExited` 再入参照がデッドロックせず最新値を返す。
   func testDeliveryOrderAndReentrancyOnDeliveryQueue() throws {
     let queue = DispatchQueue(label: "test.harness.delivery")
     let trace = LockedBox<[String]>([])
@@ -196,7 +184,6 @@ final class HarnessACPConnectionTests: OrbeTestCase {
       try await conn.prompt("!config-update large\n!mcp-permission orbeharness Skill\n!say tail")
     }
     XCTAssertEqual(stop, .endTurn)
-    // prompt() の継続再開自体が deliveryQueue に積まれるため、drain 前に末尾 chunk が到着済み。
     let order = trace.get()
     let toolIdx = try XCTUnwrap(order.firstIndex(of: "tool_call"))
     let permIdx = try XCTUnwrap(order.firstIndex(of: "permission"))

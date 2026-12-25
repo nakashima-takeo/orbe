@@ -4,11 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 稼働中の Stash の送信と、配信されなかった入力の戻し先を守る。
-///
-/// 壊れると何が起きるか: 稼働中に送った Stash が予約に入らず失われる、中断や停止で戻った入力が捨てられる。
 extension HarnessComposerAndInterruptTests {
-  /// 稼働中に送った Stash は、予約へ合流してその項目だけが一覧から消える。
   func testStashSentDuringTurnJoinsQueue() throws {
     let env = try makeLiveStream(provider: StubHarnessContextProvider(), actions: .none)
     let (hub, body, stream) = (env.hub, env.body, env.stream)
@@ -26,8 +22,6 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertEqual(body.stash.items.map(\.text), ["後で送る"])
   }
 
-  /// 中断で戻った予約は、書きかけがあれば 1 件ずつ Stash の一覧の上に、先に送るはずだった順で入り、入力欄が
-  /// 空なら改行でつないで入力欄へ戻る。
   func testInterruptedQueueReturnsToStashWhenComposerHasDraft() throws {
     let env = try makeLiveStream(provider: StubHarnessContextProvider(), actions: .none)
     let (hub, body, stream) = (env.hub, env.body, env.stream)
@@ -56,7 +50,6 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertEqual(body.stash.items.count, 3)
   }
 
-  /// フォールバックの全候補が使えず、配信前に止まって戻った入力も、書きかけがあれば捨てずに Stash へ入れる。
   func testInputReturnedByExhaustedStopGoesToStashWhenComposerHasDraft() throws {
     let env = try makeLiveStream(provider: StubHarnessContextProvider(), actions: .none)
     let (hub, body, stream) = (env.hub, env.body, env.stream)
@@ -75,7 +68,6 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertEqual(stream.composer.draft, "書きかけ")
   }
 
-  /// 終わらないターンを始める。配信前に積んだ入力は予約に数えないため、ターンの開始まで待つ。
   private func startHangingTurn(in hub: HarnessHub) {
     hub.submitHuman("!hang")
     pumpMain(until: { hub.rootSession.turn != nil }, timeout: Support.timeout)

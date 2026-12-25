@@ -6,9 +6,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 保存できない間の扱い。空き容量の不足の代わりに、書き込みを拒否するトリガーを DB に置く。
 extension JobRunnerTests {
-  /// 動かす操作は、保存できなければ何も変えずに拒否する。
   func testStartingIsRefusedWhenItCannotBeSaved() throws {
     openRunner()
     try register("job", steps: [Self.shell("a", "echo ran >> '\(path("log"))'")])
@@ -21,7 +19,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try String(contentsOfFile: path("log"), encoding: .utf8), "ran\n")
   }
 
-  /// 保存できないために拒否したことが、理由から分かる。待つ時間の上限を過ぎた実行が残っていることを理由にすると、直し方が分からない。
   func testAnOperationThatCannotEndAnOverdueRunIsRefusedForTheSavingError() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -37,8 +34,6 @@ extension JobRunnerTests {
     XCTAssertThrowsError(try start("job")) { XCTAssertTrue("\($0)".contains("full"), "\($0)") }
   }
 
-  /// 中断は、空き容量を使い切っているジョブを止められるように、保存できなくても効く。終わったコマンドの結果は、保存できるまで保ち、
-  /// それまで次へ進まない。
   func testWhileSavingFailsCancellingWorksAndResultsAreKept() throws {
     openRunner(isTimed: true)
     let gate = try CommandGate()
@@ -74,7 +69,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try stored(hog).status, .cancelled)
   }
 
-  /// 1 つの実行の中断と違い、まだ何も動かしていないので、保存できなければ拒否する。
   func testCancellingTheWaitingRunsIsRefusedWhenItCannotBeSaved() throws {
     openRunner()
     let gate = try CommandGate()
@@ -90,8 +84,6 @@ extension JobRunnerTests {
     XCTAssertEqual(runner.runs[waiting]?.status, .queued)
   }
 
-  /// プロセスの番号の記録が無いコマンドか AI が動くと、Orbe が強制終了した後に、残ったプロセスを見つけられない。会話の ID の記録が
-  /// 無い AI が動くと、どの実行のものか分からない会話が残る。
   func testAStepThatCannotBeRecordedNeverRuns() throws {
     try HarnessEngineTestSupport.stageBundledOrbeMcp()
     openRunner()
@@ -112,7 +104,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 空き容量の不足のように、利用者が直せる原因を、理由から読み取れるようにする。
   func testAStepWhoseFolderCannotBeCreatedSaysWhy() throws {
     openRunner()
     try blockRunFolders()
@@ -126,7 +117,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 消してから中断すると、間で強制終了したときに、消したジョブの待っていた実行が、次の起動で動く。
   func testARunIsCancelledBeforeItsJobIsDeleted() throws {
     openRunner()
     try register(
@@ -142,7 +132,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try stored(id).status, .cancelled)
   }
 
-  /// 中断を保存できないまま消すと、消したジョブの待っていた実行が、次の起動で動く。
   func testAJobIsNotDeletedWhenCancellingItsRunsCannotBeSaved() throws {
     openRunner()
     try register(
@@ -151,7 +140,6 @@ extension JobRunnerTests {
     try runner.hold(StepAddress(run: id, step: "b"))
     pumpMain(until: { (try? stored(id).status) == .held }, "前提: 保留で待っている")
     let key = JobKey(workspace: Self.workspace, id: "job")
-    // ジョブの削除も `runs` を書き換えるので、中断の保存だけを拒否する。
     try execute(
       "CREATE TRIGGER full BEFORE UPDATE OF status ON runs BEGIN SELECT RAISE(ABORT, 'full'); END")
 
@@ -163,14 +151,11 @@ extension JobRunnerTests {
     XCTAssertNil(try runner.store.run(id))
   }
 
-  /// 記録できないまま動かすと、次の起動で DB が退避され、残ったプロセスを見つけられない。
   func testEveryRunIsStoppedWhenTheDatabaseBreaks() throws {
     openRunner()
     let gate = try CommandGate()
     try register("job", steps: [Self.shell("a", "\(record("$$", in: "pid")); \(gate.wait)")])
-    // SQLite の既定のキャッシュの大きさ（2 MB）を超えて書き、壊した所をファイルから読ませる。
     let large = (0..<20).map { "large\($0)" }
-    // `register` は、そのたびにすべての定義を読み直すので、大きい定義を並べると時間がかかる。
     for id in large {
       let script = "true # " + String(repeating: "x", count: 200_000)
       let definition = try JobStoreTests.define(id, steps: [Self.shell("a", script)])
@@ -193,7 +178,6 @@ extension JobRunnerTests {
     XCTAssertThrowsError(try start("job"))
   }
 
-  /// 監視コマンドも、記録できないまま動かすと、次の起動で、残ったプロセスを見つけられない。
   func testTheWatchCommandIsStoppedWhenTheDatabaseBreaks() throws {
     openRunner()
     let gate = try CommandGate()
@@ -208,7 +192,6 @@ extension JobRunnerTests {
     assertGone(try pid(in: "pid"))
   }
 
-  /// 操作できるようになる前に DB が壊れたときも、待っている操作に知らせる。知らせないと、制御 API の返事も、画面からのワークスペースの削除も、止まったままになる。
   func testWaitingOperationsAreAnsweredWhenTheDatabaseBreaksDuringRecovery() {
     launchRunner { Date() }
     var isAnswered = false

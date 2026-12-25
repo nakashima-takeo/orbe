@@ -4,14 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 会話 DB v6 の契約（v5 からの無損失な移行、ジョブの会話・親の役割・自動引き継ぎの抑止の保存、ジョブの会話を
-/// 復元の一覧と保持上限から外すこと）を守る。
-///
-/// 壊れると何が起きるか: Orbe の更新で利用者の会話履歴・Stash・入力履歴が失われる、ジョブの会話を記録した後の起動で
-/// 会話 DB が退避される、ジョブの会話が ⇧⌘T に並び、利用者の会話を保持上限から押し出す。
 extension HarnessConversationStoreTests {
-  /// v5 の会話 DB を開くと退避せずに移行し、会話・子の会話・やり取り・閉鎖の記録・Stash・入力履歴・モデル候補が
-  /// 移行の前と一致する。既存の会話はすべて利用者の会話として残る。
   func testV5MigrationKeepsEveryRecordAsManual() throws {
     let before: StoredContents
     do {
@@ -30,7 +23,6 @@ extension HarnessConversationStoreTests {
       try StoredContents(of: migrated, ids: before.conversations.map(\.id)), before)
   }
 
-  /// 移行した DB に、親が役割と自動引き継ぎの抑止を持つジョブの会話を保存でき、次の起動でも退避されずに読める。
   func testMigratedDatabaseStoresJobConversationWithRoleAndPinnedRoot() throws {
     let id = UUID().uuidString
     openStore().close()
@@ -61,7 +53,6 @@ extension HarnessConversationStoreTests {
     XCTAssertTrue(root.autoFallbackDisabled)
   }
 
-  /// 閉じたジョブの会話は、復元の一覧に出ず、利用者の会話の保持上限の件数にも数えない。回収の対象にもならない。
   func testJobConversationsStayOutOfRestorableListAndRetention() throws {
     let store = openStore()
     defer { store.close() }
@@ -82,8 +73,6 @@ extension HarnessConversationStoreTests {
       Set(try store.listConversations().map(\.id)), Set([manual[1], manual[2]] + jobs))
   }
 
-  /// 開いた会話（役割ありの子と、自動引き継ぎを抑止した孫を持つ）・閉じた会話 2 件・Stash・入力履歴・モデル候補を保存し、
-  /// 会話の ID を返す。
   private func seedEveryKindOfRecord(in store: HarnessConversationStore) -> [String] {
     let open = seedConversation(
       in: store, cwd: "/repo/open", title: "開いた会話", approvalPolicy: .ask,
@@ -126,7 +115,6 @@ extension HarnessConversationStoreTests {
   }
 }
 
-/// 会話 DB から読める利用者の記録の全体。
 @MainActor
 private struct StoredContents: Equatable {
   let conversations: [HarnessSavedConversation]

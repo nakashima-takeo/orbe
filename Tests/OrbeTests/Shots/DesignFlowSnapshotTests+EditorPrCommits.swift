@@ -6,17 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// PR のコミットタブとタブ往復の flow（fixture は `PrFixtures.commitScene`、Dark / Light 両外観、窓 1440×1000）:
-/// 0. PR コミット一覧（2 コミット同時展開・マージコミット概要と注記・未 push 札なし・ref 札なし）
-/// 1. 子ファイル個別＋戻りボタン `<sha> 一覧`（右寄せ「開く」）
-/// 2. 空コミット（「変更ファイルはありません」カード）
-/// 3. 手元に無いコミット（理由＋「再読込」ボタン）
-/// 4. 左列閉時・取得不可コミットの今の項目と ⌘P（「PR の概要へ戻る」1 行表示）
-/// 5. 手元リポジトリへ fetch 後に「再読込」ボタン押下でコミット一覧へ復帰
-/// 6. 左列閉時・変更ファイルありコミット一覧の今の項目と ⌘P（「PR の概要へ戻る」＋コミット親＋子ファイル）
-/// 7. 左列閉時・子ファイル個別の今の項目と ⌘P（子ファイル選択状態）
-/// 8. 250 件超過注記（「古いコミット 12 件は表示していません」＋直下先頭コミットの点の上側縦線）
-/// 9. 「変更ファイル」↔「コミット」タブ往復後の状態保持（PR 概要一覧へ戻った姿）
 extension DesignFlowSnapshotTests {
   func testEditorPrCommits() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal のデバイスが無い環境では面を作らない")
@@ -30,7 +19,6 @@ extension DesignFlowSnapshotTests {
     pumpMain(
       until: { pane.diffList != nil && scene.isDiffReady },
       "初期の PR 概要一覧が揃う")
-    // タブ往復の状態保持を確かめるため、概要一覧側で 1 区画の折りたたみ状態を変えておく。
     let overviewList = try XCTUnwrap(pane.diffList)
     let keptFile = try XCTUnwrap(
       overviewList.files.first { $0.path == "Sources/Orbe/App/Layout/AppShell.swift" })

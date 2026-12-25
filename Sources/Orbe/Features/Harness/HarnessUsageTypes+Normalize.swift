@@ -1,6 +1,5 @@
 import Foundation
 
-/// ACP `quota/status` を定額枠と従量課金枠に分けた結果。
 struct HarnessQuotaNormalizationResult: Equatable, Sendable {
   let pools: [HarnessQuotaPool]
   let overage: HarnessOverageQuota?
@@ -10,18 +9,14 @@ struct HarnessQuotaNormalizationResult: Equatable, Sendable {
     overage = HarnessOverageQuota.from(acpStatus: acpStatus, kind: kind)
   }
 
-  /// 定額枠か、使える・使い切ったと判明している従量課金枠があるか（無ければ利用枠なしとみなす）。
   var hasQuota: Bool {
     !pools.isEmpty || (overage.map { $0.availability != .unavailable } ?? false)
   }
 }
 
-/// 3 CLI の公式使用量データ（ACP `quota/status`・`_meta["_claude/rateLimit"]`・`agy usage --json`）を
-/// 使用率軸の `HarnessQuotaPool` へ正規化する純粋関数群。`agy` の残量割合だけを使用率へ反転する。
 extension HarnessQuotaPool {
   static let claudeBasePoolId = "plan"
   static let codexBasePoolId = "codex"
-  /// プラン枠ではない従量課金・クレジット枠。
   private static let nonPlanPoolIds: Set<String> = [
     HarnessOverageQuota.claudePoolId, HarnessOverageQuota.codexPoolId,
   ]
@@ -34,8 +29,6 @@ extension HarnessQuotaPool {
     let meter: Meter
   }
 
-  /// ACP `quota/status` / `quota/status_update` を有効な枠グループへ変換する。超過分込み週間枠は通常の週間枠と
-  /// 別に保持し、どちらを週間枠の代表にするかはメーターの並び順に依らず `weekly` が決める。
   static func from(acpStatus: HarnessACPQuotaStatus, kind: HarnessAgentKind) -> [HarnessQuotaPool] {
     acpStatus.pools.compactMap { pool in
       guard pool.state != .unavailable, !nonPlanPoolIds.contains(pool.poolId) else { return nil }
@@ -82,7 +75,6 @@ extension HarnessQuotaPool {
     return nil
   }
 
-  /// `claude` の枠種別（`rateLimitType` / メーター ID）を `quota/status` と共有するプール ID・枠へ写す。
   static func claudePoolDescriptor(for rateLimitType: String) -> PoolDescriptor? {
     switch rateLimitType {
     case "five_hour":
@@ -99,7 +91,6 @@ extension HarnessQuotaPool {
     }
   }
 
-  /// `seven_day_<model>` 形式のプール ID からモデル名部分を取り出す。
   static func claudeModelSuffix(of poolId: String) -> String? {
     guard poolId.hasPrefix(claudeModelWeeklyPrefix), poolId != claudeOverageIncludedWeeklyId
     else { return nil }
@@ -107,7 +98,6 @@ extension HarnessQuotaPool {
     return model.isEmpty ? nil : String(model)
   }
 
-  /// `_meta["_claude/rateLimit"]` を既存の枠グループへ上書き合成する。適用できない計測値は `nil`。
   static func applyingClaudeRateLimit(
     _ rateLimit: HarnessACPClaudeRateLimit,
     to pools: [HarnessQuotaPool]
@@ -124,7 +114,6 @@ extension HarnessQuotaPool {
     return replacing(in: pools, descriptor: descriptor, window: window)
   }
 
-  /// 記述子が指す枠グループの枠を差し替える（無ければ枠グループを足す）。
   static func replacing(
     in pools: [HarnessQuotaPool],
     descriptor: PoolDescriptor,
@@ -157,7 +146,6 @@ extension HarnessOverageQuota {
     }
   }
 
-  /// `quota/status` の従量課金枠（`claude` の `extra_usage`、`codex` の `credits`）を取り出す。
   static func from(acpStatus: HarnessACPQuotaStatus, kind: HarnessAgentKind) -> HarnessOverageQuota?
   {
     guard let poolId = poolId(for: kind),
@@ -200,7 +188,6 @@ extension HarnessOverageQuota {
     return kind == .codex && meter.id == codexBalanceMeterId && meter.remaining == 0
   }
 
-  /// `_meta["_claude/rateLimit"]` の `overage` を従量課金枠へ上書き合成する。`overage` 以外は `nil`。
   static func applyingClaudeRateLimit(
     _ rateLimit: HarnessACPClaudeRateLimit,
     to existing: HarnessOverageQuota?
@@ -216,7 +203,6 @@ extension HarnessOverageQuota {
         resetsAt: rateLimit.resetsAt, status: rateLimit.status))
   }
 
-  /// 実行時の上限到達を従量課金枠へ反映する（対象外なら `nil`）。
   static func applyingRuntimeExceeded(
     _ detail: HarnessTurnQuotaExceeded,
     kind: HarnessAgentKind,
@@ -239,7 +225,6 @@ extension HarnessOverageQuota {
       })
   }
 
-  /// 従量課金枠の 1 メーターへ上書きする値（`nil` の項目は既存値を残す）。
   private struct MeterUpdate {
     let id: String
     let usedFraction: Double?
@@ -275,9 +260,6 @@ extension HarnessOverageQuota {
 }
 
 extension HarnessCLIQuota {
-  /// ターン実行中の上限到達（`-32003`）を反映した利用枠。従量課金枠 → `claude` の `rateLimit` →
-  /// 定額枠の `poolId` / `meterId` の順に適用先を 1 つだけ決め、無関係な枠を上限到達にしない。
-  /// 適用先の枠を特定できないときは `nil`。
   func applyingRuntimeExceeded(
     _ detail: HarnessTurnQuotaExceeded,
     model: String?,
@@ -317,8 +299,6 @@ extension HarnessCLIQuota {
     return (HarnessQuotaPool.replacing(in: base, descriptor: target, window: window), overage)
   }
 
-  /// 期限切れも含めたモデルの適用プールを証跡のスコープにし、それらの枠と従量課金枠の未来の解除時刻の最短を
-  /// 失効の上限にする（剪定後のプールでは期限切れの枠が見えず、失効させられなくなる）。
   private func runtimeRejection(
     forModel model: String?, overage: HarnessOverageQuota, at now: Date
   ) -> HarnessOverageRuntimeRejection {

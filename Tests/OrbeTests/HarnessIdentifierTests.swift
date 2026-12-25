@@ -2,7 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 統一識別子規約（単一セグメント 1〜64 B・修飾名 `<plugin>:<name>`・単発スキル限定の予約語 `model`・禁止文字）を守る。
 final class HarnessIdentifierTests: OrbeTestCase {
   func testSegmentAcceptsLowercaseAlnumWithHyphenUnderscoreUpTo64Bytes() {
     let maxSegment = String(repeating: "a", count: HarnessIdentifier.maxSegmentBytes)

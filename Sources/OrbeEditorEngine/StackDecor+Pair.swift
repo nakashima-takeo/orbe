@@ -1,10 +1,7 @@
 import Metal
 import OrbeEditorCore
 
-/// 並列区画（`.pair`）の中央境・中央操作ガター・跨ぎ畳み帯・跨ぎ飾り帯・リサイズ強調線の描画。
 extension StackDecor {
-  /// 1) 境の線（`.line`）または中央操作ガター（`.gutter`）→ 2) 並列跨ぎ `FoldBand`・`RowBand` →
-  /// 3) リサイズ強調線（`.line` は全高、`.gutter` は `holes` 差し引き左右 1px）の順で積む。
   func drawDividersAndBands(
     _ frame: Renderer.StackFrame, palette: StackPalette, _ t: Target
   ) {
@@ -54,7 +51,6 @@ extension StackDecor {
     }
   }
 
-  /// 境の線（view の pt）から、帯の縦区間 `excluding`（px・昇順）だけを差し引いて描く。
   private func fillDivider(
     x: Range<Double>, y: Range<Double>, excluding holes: [Range<Double>], _ color: UInt32,
     _ t: Target
@@ -99,7 +95,6 @@ extension StackDecor {
     let bottomPx: Double
   }
 
-  /// 見えている並列区画 1 つ分の跨ぎ帯と中央操作ガターの材料。
   private struct VisiblePairOverlay {
     let section: Renderer.StackedPairOverlay
     let palette: FramePalette
@@ -197,7 +192,6 @@ extension StackDecor {
     return items
   }
 
-  /// 並列区画の中央操作ガターを描く（背景塗り・罫線の切れ端を先に積み、ボタン箱・アイコンの切れ端を上に積む）。
   private func drawPairGutter(
     _ entry: VisiblePairOverlay, split: (left: Double, right: Double), scrollY: Double,
     palette: StackPalette, _ t: Target
@@ -245,7 +239,6 @@ extension StackDecor {
     }
   }
 
-  /// 並列区画の可視な跨ぎ畳み帯・飾り帯をそれぞれ `FoldBandPainter`・`RowBandPainter` で描く。
   private func drawPairBands(_ entry: VisiblePairOverlay, _ t: Target) {
     let material = entry.section.material
     let clipTop = Double(entry.bandClip.y)

@@ -5,9 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessACPConnection` の起動キャンセル・許可要求取消終端・異常 JSON 応答・プロセスグループ寿命を守る。
 extension HarnessACPConnectionTests {
-  /// `start()` ハンドシェイク中の `Task` キャンセルがハングせず `CancellationError` で子と孫を回収し `onExit` を発火しない。
   func testStartCancellationTerminatesChildWithoutOnExit() throws {
     let pidFile = TestScratch.caseDir.appendingPathComponent("grandchild.pid").path
     let queue = DispatchQueue(label: "test.harness.startcancel")
@@ -49,7 +47,6 @@ extension HarnessACPConnectionTests {
     )
   }
 
-  /// `cancel()` とエージェント発 `$/cancel_request` が保留許可に `cancelled` を 1 回だけ返し遅延結果を破棄する。
   func testCancelAndServerCancelRequestReplyOnceAndDropLatePermission() throws {
     let logPath = TestScratch.caseDir.appendingPathComponent("perm-log.jsonl").path
     let script = try makePermissionCancelScript(logPath: logPath)
@@ -85,7 +82,6 @@ extension HarnessACPConnectionTests {
     pumpMain(until: { p2Gate.wasCancelled && gotChunks.get().contains("got:p2") })
     p2Gate.release()
 
-    // 遅延 onPermission 戻り値の破棄を確定させるため、同一 stdin 経路で finish 往復を barrier にする。
     _ = try HarnessTestSupport.awaitResult { try await conn.prompt("finish") }
     HarnessTestSupport.closeConnection(conn)
 
@@ -141,7 +137,6 @@ extension HarnessACPConnectionTests {
     )
   }
 
-  /// 不正 JSON・配列 batch・未知 request に規定の JSON-RPC エラーを返し、空行や未知通知後も接続を維持する。
   func testIncomingMalformedJsonBatchAndUnknownRequestErrors() throws {
     let errLog = TestScratch.caseDir.appendingPathComponent("errors.jsonl").path
     let script = try HarnessTestSupport.makePythonScript(
@@ -198,7 +193,6 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(summary[2].1, -32601)
   }
 
-  /// `close()` が `SIGTERM` 無視の子と孫を `killGrace` 後に `SIGKILL` 回収し、`onExit` を `.requested` で 1 回発火する。
   func testCloseKillsTermIgnoringChildAndGrandchildWithRequestedCause() throws {
     let pidFile = TestScratch.caseDir.appendingPathComponent("term-ignore-grand.pid").path
     let queue = DispatchQueue(label: "test.harness.sigkill")
@@ -232,11 +226,6 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(recorded.first?.signal, SIGKILL)
   }
 
-  /// `close()` 開始後かつ子プロセス生存中（`closing && !exited`）に届いた
-  /// `session/request_permission` と `session/update` を配送・起動しない。
-  /// 前提: 同一 `stdout` 上で後続の保留中 `prompt` 応答が `deliveryQueue` を通過した時点で
-  /// 両メッセージの `handleLine` 通過と `onUpdate` 非配送は確定する。`onPermission` は
-  /// 非隔離 `Task` 起動を経由するため子生存中に `holds(for:)` で見張る（配送経路変更時に要再確認）。
   func testCloseIgnoresIncomingPermissionRequest() throws {
     let queue = DispatchQueue(label: "test.harness.closeperm")
     let permCalled = LockedBox(false)

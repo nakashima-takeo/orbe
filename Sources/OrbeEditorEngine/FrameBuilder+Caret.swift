@@ -1,7 +1,6 @@
 import Foundation
 import OrbeEditorCore
 
-/// 昇順の選択の列を、下へ進む行ごとに引く。
 struct SelectionCursor {
   private let selections: [NSRange]
   private var index: Int
@@ -17,10 +16,8 @@ struct SelectionCursor {
     index = low
   }
 
-  /// まだ描いていない選択があるか。
   var remaining: Bool { index < selections.count }
 
-  /// 行 `line`（行頭から次の行頭まで。最終行なら本文の終わりまで）に掛かる選択。
   mutating func next(in line: Range<Int>) -> ArraySlice<NSRange> {
     while index < selections.count, NSMaxRange(selections[index]) <= line.lowerBound { index += 1 }
     var end = index
@@ -33,23 +30,17 @@ struct SelectionCursor {
   }
 }
 
-/// 1 コマで行に重ねるもの——選択の地・変換中の文字・キャレット・落とす位置の印。上の行から下へ、行ごとに引く。
 struct CaretOverlays {
   private let text: TextRope
   private var selections: SelectionCursor
-  /// 点滅で見えているコマのキャレット（昇順）と、まだ描いていない最初のキャレット。
   private let carets: [Int]
   private var caretNext = 0
-  /// 付きのあるキャレット（昇順）。
   private let upstream: [Int]
   private let lastRow: Int
   private let marked: MarkedMaterial?
-  /// まだ下の行に掛かりうる最初の未確定の範囲。
   private var markedNext = 0
   private let drop: (row: Int, offset: Int)?
 
-  /// 場の選択とキャレット `caret`・落とす位置 `drop` を、行頭 `start` の行から下へ引く。キャレットは場が主で、点滅で
-  /// 見えているコマだけ。
   init(_ caret: CaretMaterial, drop: Int?, caretVisible: Bool, text: TextRope, from start: Int) {
     self.text = text
     selections = SelectionCursor(caret.selections, from: start)
@@ -64,7 +55,6 @@ struct CaretOverlays {
     self.drop = drop.map { (row: text.row(containing: $0), offset: $0) }
   }
 
-  /// 行 `row`（行頭から次の行頭までの区間 `line`。最終行なら本文の終わりまで）に重ねるもの。
   mutating func next(row: Int, line: Range<Int>) -> RowOverlays {
     let selected = selections.remaining ? Array(selections.next(in: line)) : []
     let marked = markedRanges(onRow: row)
@@ -79,13 +69,11 @@ struct CaretOverlays {
       drop: drop?.row == row ? drop.map { $0.offset - line.lowerBound } : nil)
   }
 
-  /// 昇順の列 `items` が `value` を持つか。
   private static func contains(_ items: [Int], _ value: Int) -> Bool {
     let index = firstIndex(in: items) { $0 >= value }
     return index < items.count && items[index] == value
   }
 
-  /// 昇順の列で `isAfter` が初めて真になる位置（無ければ件数）。
   private static func firstIndex<T>(in items: [T], _ isAfter: (T) -> Bool) -> Int {
     var low = 0
     var high = items.count
@@ -96,7 +84,6 @@ struct CaretOverlays {
     return low
   }
 
-  /// 行 `row`（区間 `line`）のキャレットの行の中の位置（行は下へ進む）。最終行は本文の終わりを含む。
   private mutating func carets(onRow row: Int, line: Range<Int>) -> [Int] {
     var result: [Int] = []
     while caretNext < carets.count, carets[caretNext] < line.lowerBound { caretNext += 1 }
@@ -110,7 +97,6 @@ struct CaretOverlays {
     return result
   }
 
-  /// 行 `row` に掛かる未確定の範囲（行は下へ進む）。
   private mutating func markedRanges(onRow row: Int) -> [NSRange] {
     guard let ranges = marked?.ranges else { return [] }
     var result: [NSRange] = []
@@ -130,30 +116,22 @@ struct CaretOverlays {
   }
 }
 
-/// 行に重ねるものを描く筆——場ごとの行頭の x と行の寸法、色。本文と入力欄が同じ描き方を使う。
 struct OverlayPen {
-  /// 行頭の x（px）。
   var originX: Double
-  /// 行の高さと、行の上端から基線まで（px）。
   var lineHeight: Double
   var baseline: Double
   var scale: Double
-  /// 改行を含む選択を行の右端から伸ばす幅（pt）。
   var cell: Double
   var caretSize: CGSize
-  /// 場が主で、面に焦点がある（選択の地の色）。
   var focused: Bool
   var selection: FrameColor
   var inactiveSelection: FrameColor
   var caret: FrameColor
-  /// IME が選んでいる文節の下線の色と、選んでいない文節の下線・属性の無い未確定の地。
   var activeClause: FrameColor
   var markedUnderline: FrameColor
   var markedBackground: FrameColor
 }
 
-/// 行に重ねるものの図形——字の下（選択・未確定の文字の地）と、字の上（未確定の文字の下線・キャレット・落とす位置の印）。本文と
-/// 入力欄がそれぞれ持つ。字の範囲も、地（下）と取り消し線（上）を持つ。
 struct OverlayShapes {
   var under: [ShapeInstance] = []
   var over: [ShapeInstance] = []
@@ -164,10 +142,7 @@ struct OverlayShapes {
   }
 }
 
-/// 選択の地とキャレット。どちらの x も、字を描いた行の組版の位置と x の対応（`CaretMap`）から引くので、描いた字と食い違わ
-/// ない。
 extension OverlayShapes {
-  /// 段に重ねるものを積む。
   mutating func draw(
     _ overlay: SegmentOverlays, _ line: LaidOutLine, rowTop: Double, _ pen: OverlayPen
   ) {
@@ -177,8 +152,6 @@ extension OverlayShapes {
     if let offset = overlay.drop { drawDropIndicator(at: offset, line, rowTop: rowTop, pen) }
   }
 
-  /// 選択の字を行の高さいっぱいの矩形で塗る。右から左の字を挟めば、論理の選択を見た目の区間ごとに分けて塗る。選択が行の改行を
-  /// 含めば、行の右端から半角 1 字ぶん伸ばす。
   mutating func drawSelection(
     _ selection: SegmentOverlays.Selection, _ line: LaidOutLine, rowTop: Double, _ pen: OverlayPen
   ) {
@@ -215,7 +188,6 @@ extension OverlayShapes {
         color: ink.packed, radius: 0, kind: 0))
   }
 
-  /// キャレット——見え方の幅と高さで、行の中で縦に中央へ置き、x は装置の画素に揃える。
   mutating func drawCaret(
     at offset: ShownOffset, _ line: LaidOutLine, rowTop: Double, _ pen: OverlayPen
   ) {
@@ -232,10 +204,7 @@ extension OverlayShapes {
   }
 }
 
-/// 変換中の文字と落とす位置の印。どれも本文と同じ 1 コマに描く。
 extension OverlayShapes {
-  /// 変換中の文字を行に描く。文節ごとに角の丸い下線（IME が選んでいる文節は本文の色、他は灰色。太さは同じで、文節の境を
-  /// 少し空ける）。属性の無い文字列は既定の未確定の地で塗る。IME が下線や地の色を指定したら従う。
   mutating func drawMarked(
     _ marked: SegmentOverlays.Marked, _ line: LaidOutLine, rowTop: Double, _ pen: OverlayPen
   ) {
@@ -274,7 +243,6 @@ extension OverlayShapes {
     }
   }
 
-  /// 段の中の区間の列の、見た目の区間の左右の端（px。右から左の字を挟めば、1 つの区間が複数に分かれる）。
   private static func extents(
     _ ranges: [Range<ShownOffset>], _ carets: CaretMap, _ pen: OverlayPen
   ) -> [(Double, Double)] {
@@ -286,7 +254,6 @@ extension OverlayShapes {
     }
   }
 
-  /// 落とす位置の印——その位置に 2pt 幅の点線（VS Code の `dnd-target`）。色はキャレットの色。
   mutating func drawDropIndicator(
     at offset: ShownOffset, _ line: LaidOutLine, rowTop: Double, _ pen: OverlayPen
   ) {

@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ジョブの動詞の拒否の仕方と、要求の大きさの上限。
-///
-/// 壊れると何が起きるか: 呼び出した側が、引数を直すのか、読み直して送り直すのか、使っている側を先に変えるのかを、エラーコードから判断できない。
-/// 書き出した大きな JSON を、読み込みで送り返せない。
 extension ControlWireTests {
   private struct Rejection {
     let method: String
@@ -26,7 +22,6 @@ extension ControlWireTests {
 
   private static let command: [String: Any] = ["kind": "command", "shell": "true"]
 
-  /// `caller` が `used` を呼び、リソース `db` があるときの拒否。
   private static var jobRejections: [Rejection] {
     let here: [String: Any] = ["workspaceId": workspace]
     let used = here.merging(["jobId": "used"]) { $1 }
@@ -34,7 +29,6 @@ extension ControlWireTests {
     func with(_ params: [String: Any]) -> [String: Any] { params.merging(here) { $1 } }
     let nested = (0..<65).reduce(0 as Any) { inner, _ in [inner] }
     return [
-      // 引数を直す。誤りは、場所を付けてすべて返す。
       Rejection(
         "job_set",
         with(["definition": ["id": "x", "steps": [["id": "a", "kind": "command"], ["id": "b"]]]]),
@@ -52,7 +46,6 @@ extension ControlWireTests {
         "job_emit", with(["event": "x", "payload": String(repeating: "x", count: 262_143)]),
         -32602, ["payload"]),
       Rejection("job_emit", with(["event": "x", "payload": nested]), -32602, ["payload"]),
-      // 宛先を直す。
       Rejection("job_get", missing, -32004, ["job"]),
       Rejection("job_operate", missing.merging(["action": "delete"]) { $1 }, -32004, ["job"]),
       Rejection("job_run_list", missing, -32004, ["job"]),
@@ -61,7 +54,6 @@ extension ControlWireTests {
       Rejection("calendar_list", ["calendarId": "none"], -32004, ["calendar"]),
       Rejection("calendar_delete", ["calendarId": "none"], -32004, ["calendar"]),
       Rejection("job_resource_delete", ["name": "none"], -32004, ["resource"]),
-      // 読み直してから送り直す。
       Rejection("job_set", with(["definition": job("used", command)]), -32009, []),
       Rejection("job_resource_set", ["name": "db", "capacity": 2], -32009, []),
       Rejection(
@@ -69,7 +61,6 @@ extension ControlWireTests {
         with([
           "bundle": ["jobs": [["definition": job("used", ["kind": "command", "shell": "ls"])]]]
         ]), -32009, ["used"]),
-      // 使っている側を先に変える。
       Rejection(
         "job_operate", used.merging(["action": "delete"]) { $1 }, -32000,
         ["caller", "steps[0].job"]),
@@ -112,7 +103,6 @@ extension ControlWireTests {
     }
   }
 
-  /// 応答として送れる最大の大きさと同じ、8 MiB まで受け取る。
   func testARequestAsLargeAsTheLargestResponseIsAccepted() throws {
     let wire = startWire(target: FakeControlTarget())
     let request = try JSONSerialization.data(

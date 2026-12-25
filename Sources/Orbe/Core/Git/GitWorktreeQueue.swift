@@ -1,18 +1,8 @@
 import Foundation
 
-/// 同じリポジトリの worktree の作成と削除を、頼まれた順に 1 つずつ行う列。違うリポジトリの間では並走する。
-///
-/// 作成・削除の途中の worktree の管理フォルダを、同時に走る別の作成・削除が読むと、git は失敗する。
-///
-/// メインスレッドで使う。止める手だけは、どのスレッドから止めてもよい。
 enum GitWorktreeQueue {
-  /// 共有 git dir ごとの番。先頭が今の番。
   private static var turns: [String: [Turn]] = [:]
 
-  /// 番が来たら `body` を呼ぶ。`body` は、終わったら渡された閉包を必ず 1 回呼ぶ。
-  ///
-  /// 待っている間に `handle` で止めると、番を待たずに `body` を呼ぶ。`body` の中の git は、すべて `handle` の下で走らせる
-  /// （止めた手の git は起きずに返るので、番の外でも worktree に触れない）。
   static func enter(
     _ commonDir: String, handle: GitRunner.Handle,
     body: @escaping (_ leave: @escaping () -> Void) -> Void

@@ -4,12 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `orb` に打たれたパスが、どこを指すか。
 extension OrbeCliProcessTests {
-  /// `<path>` の相対パスは `orb` を呼び出した場所から、`~` 始まりはホームから解決される。
-  ///
-  /// 壊れると何が起きるか: 相対パスは、制御 API に断られて使えなくなるか、呼び出した場所と違う場所を指す絶対パスになる。後者の場合は
-  /// exit 0 のまま、タブとエージェントが指定と違うフォルダで動く。
   func testTypedPathsResolveFromTheCallersDirectory() throws {
     let base = TestScratch.caseDir.standardizedFileURL
     let here = base.appendingPathComponent("here").path

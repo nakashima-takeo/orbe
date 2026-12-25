@@ -1,10 +1,6 @@
 import SwiftUI
 
-/// 字のボタン（デザインの見本の `.gb`）。字の前に印、後ろにキーの札を任意で置く。幅は中身で決まり、縮まず・折り返さず・
-/// 省略しない。押してもフォーカスを求めない（first responder を動かすかは `action` が決める）。ツールチップと VoiceOver の
-/// 名前は、`help` を渡さなければ字から付く。
 struct EditorTextButton: View {
-  /// 素の姿は地なし、地つきの変種は地 `surfaceInk` の α .08（デザインの見本の `.gb.s`）。
   enum Style {
     case plain
     case filled
@@ -36,7 +32,6 @@ struct EditorTextButton: View {
   }
 }
 
-/// 字のボタンの姿。`isLit` が真ならホバーの姿（素の姿は地 `surfaceInk` の α .08・字 text.primary、地つきの変種は地 α .12）。
 private struct EditorTextButtonFace: View {
   let title: String
   let glyph: EditorGlyphs.Glyph?
@@ -80,10 +75,6 @@ private struct EditorTextButtonFace: View {
   }
 }
 
-/// 大きい字のボタン（高さ 30・角丸 8・左右 14・sans 12.5）。地は accent（字 onAccent・semibold）・中立（地 ink .08・字 primary）・
-/// danger（字 白・semibold）・色の指定（字 onAccent・semibold）。後ろにキーの札を任意で置く（色の付いた地では、札の地は
-/// 黒 .16・印は字と同じ色）。押せない間は disabled に薄め、押しても何もしない。押してもフォーカスを求めない。ツールチップと
-/// VoiceOver の名前は、`help` を渡さなければ字から付く。
 struct EditorLargeButton: View {
   enum Ground {
     case accent
@@ -155,7 +146,6 @@ struct EditorLargeButton: View {
 
 #if DEBUG
   enum EditorTextButtonFixtures {
-    /// 素の姿・地つきの変種のそれぞれで、字だけ・印つき・キーの札つき・ホバー・押せない姿を並べる。gallery が dark / light を撮る。
     @MainActor static func gallery() -> some View {
       VStack(alignment: .leading, spacing: 12) {
         row(.plain)

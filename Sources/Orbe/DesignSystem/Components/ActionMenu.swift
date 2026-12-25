@@ -1,6 +1,5 @@
 import AppKit
 
-/// クロージャで動く OS のメニュー。
 enum ActionMenu {
   struct Item {
     let title: String
@@ -14,7 +13,6 @@ enum ActionMenu {
     }
   }
 
-  /// 空でない区分の間に区切り線を入れて組む。
   static func make(_ sections: [[Item]]) -> NSMenu {
     let menu = NSMenu()
     menu.autoenablesItems = false

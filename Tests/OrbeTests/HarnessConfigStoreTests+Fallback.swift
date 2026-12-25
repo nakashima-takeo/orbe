@@ -4,18 +4,11 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス設定 DB のフォールバック優先順・直近手動選択・プール温存の 7 表の契約——CRUD と再オープン復元、
-/// workspace 削除時の掃除、WS の空上書きと継承の区別、直近選択の 2 表の整合——を守る。
-///
-/// 壊れると何が起きるか。WS の「フォールバックなし」の上書きがグローバル継承に化ける。削除した workspace の
-/// 優先順が DB に残り続ける。別 CLI の選択で他 CLI のモデル記憶が消え、Agent でその CLI だけを指定した
-/// 新規起動時に直近の手動選択モデルが使われない。
 extension HarnessConfigStoreTests {
   private static let opus = HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")
   private static let gpt = HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")
   private static let gemini = HarnessFallbackCandidate(kind: .agy, model: "gemini-3-pro")
 
-  /// 全体・役割の優先順は再オープンで復元し、グローバルの空リストは行削除、WS の空リストは空の上書きとして残す。
   func testFallbackPrioritiesRoundTripAndDistinguishEmptyOverrideFromInheritance() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("fallback-rt/config", isDirectory: true)
     let store = HarnessConfigStore.open(folder: folder)
@@ -67,8 +60,6 @@ extension HarnessConfigStoreTests {
       "グローバルの空リストは行を持たない")
   }
 
-  /// プラグイン修飾の役割名（最大 129 B）の優先順は、再オープンで退避せずに復元し、役割専用の優先順として解決する。
-  /// 修飾の形を外れた名前は書き込みで拒否する。
   func testQualifiedRoleFallbackPrioritiesSurviveReopenAsRoleSpecific() throws {
     let segment = String(repeating: "a", count: HarnessIdentifier.maxSegmentBytes)
     let longest = "\(segment):\(segment)"
@@ -100,7 +91,6 @@ extension HarnessConfigStoreTests {
         .effectiveChain, [Self.opus], "未設定の workspace では全体の優先順を継承する")
   }
 
-  /// workspace の削除は、その workspace の優先順（全体・役割）と指示だけを 1 トランザクションで消す。
   func testDeleteWorkspaceDataRemovesOnlyThatWorkspaceFallbackRows() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -127,8 +117,6 @@ extension HarnessConfigStoreTests {
     XCTAssertTrue(store.isPoolReserved(kind: .claude, poolId: "plan"), "温存は workspace に属さない")
   }
 
-  /// 直近の手動選択は CLI（1 行）と CLI 別のモデル（CLI ごと 1 行）の 2 表で持ち、別 CLI を選んでも
-  /// 他 CLI のモデル記憶を保つ。CLI 既定を選び直すとその CLI のモデル記憶だけを消す。
   func testManualSelectionKeepsPerCLIModelsAcrossAgentSwitches() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("manual/config", isDirectory: true)
     let store = HarnessConfigStore.open(folder: folder)
@@ -158,7 +146,6 @@ extension HarnessConfigStoreTests {
       }, ["claude:claude-opus-4-6"])
   }
 
-  /// プールの温存は `(CLI, プール ID)` で冪等に付け外しでき、再オープンで復元して変更を 1 回ずつ通知する。
   func testReservedPoolsRoundTripIdempotentlyAndNotify() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("reserve/config", isDirectory: true)
     let store = HarnessConfigStore.open(folder: folder)
@@ -180,8 +167,6 @@ extension HarnessConfigStoreTests {
     XCTAssertTrue(reopened.isPoolReserved(kind: .agy, poolId: "Gemini Pro"))
   }
 
-  /// 温存のキーは DB の `BINARY` 主キーと同じ生 UTF-8 で比べ、正準等価でもバイト列が異なるプール ID を別の枠として
-  /// 共存させる（メモリと DB で件数が食い違って次回起動で DB ごと退避されない）。
   func testReservedPoolKeysCompareByRawUtf8() throws {
     let nfc = "\u{304C}"
     let nfd = "\u{304B}\u{3099}"

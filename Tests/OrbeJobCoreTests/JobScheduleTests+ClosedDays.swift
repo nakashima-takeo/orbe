@@ -1,9 +1,7 @@
 import OrbeJobCore
 import XCTest
 
-/// 休業日に当たった回の扱い。
 extension JobScheduleTests {
-  /// 2026-05-03（日）から 5 月 6 日（水）までは、日曜と祝日が続く。6 月 3 日は営業日。
   func testEachPolicyDecidesWhereAClosedDayOccurrenceRuns() throws {
     let cases: [(JobSchedule.ClosedDayPolicy, [String])] = [
       (.skip, ["2026-06-03 09:00"]),
@@ -30,7 +28,6 @@ extension JobScheduleTests {
       ["2026-06-22 09:00", "2026-06-22 18:00"])
   }
 
-  /// 振替先の運用日の、元の時刻に起動する。境界が 04:00 なら、月曜へ振り替えた 02:00 の回は暦の火曜 02:00。
   func testShiftedOccurrencesKeepTheirTime() throws {
     var calendar = Fixture.office
     calendar.dayBoundary = TimeOfDay("04:00")
@@ -48,7 +45,6 @@ extension JobScheduleTests {
       ["2026-06-22 09:00", "2026-07-06 09:00"])
   }
 
-  /// 営業日が 2026-12-25 だけのカレンダー。31 日離れた回までが振り替わる。
   func testShiftsReachAtMost31Days() throws {
     let only = try XCTUnwrap(CivilDate(year: 2026, month: 12, day: 25))
     let calendar = JobCalendar(

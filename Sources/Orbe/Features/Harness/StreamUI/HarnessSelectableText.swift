@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// リンクを持たない、読み取り専用で選択可能なテキストビュー（コードブロックと diff 本文で共用）。
 struct HarnessSelectableText: View {
   let config: HarnessSelectableTextView.ContentConfiguration
   var isCaretVisible = false

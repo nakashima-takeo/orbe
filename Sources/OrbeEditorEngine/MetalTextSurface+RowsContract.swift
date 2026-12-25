@@ -1,10 +1,6 @@
 import OrbeEditorCore
 
-/// 並びの契約（→ `SurfaceRows`）の検査。
 extension MetalTextSurface {
-  /// 並び `rows` の契約を検査し、絵の差し込みの一覧を返す。差し込みの境・差し込んだ行が指す行・飾り帯の番号・絵の差し込みの
-  /// 重なりは、差し込みの列を 1 度なめて確かめる。`lineCount` は置く時点の文書の写しの行数、`sourceLines` は出どころの写しの
-  /// 行数、`rowBands` は表示の構成の飾り帯の数。
   static func zones(
     validating rows: SurfaceRows, lineCount: Int, sourceLines: [Int], rowBands: Int
   ) throws(RowsViolation) -> [SurfaceZone] {
@@ -38,7 +34,6 @@ extension MetalTextSurface {
     return zones
   }
 
-  /// 区間の始まりが重複なく昇順に並び、どれも 0..<`lineCount` に収まる。
   private static func spansAreValid(_ spans: [LineSpan], lineCount: Int) -> Bool {
     var previous = Int.min
     for span in spans {
@@ -48,7 +43,6 @@ extension MetalTextSurface {
     return true
   }
 
-  /// 畳みがどれも空でなく、重ならずに昇順に並び、0..<`lineCount` に収まる。
   private static func foldsAreValid(_ folds: [Range<Int>], lineCount: Int) -> Bool {
     var previous = 0
     for fold in folds {
@@ -61,8 +55,6 @@ extension MetalTextSurface {
   }
 }
 
-/// 並びの契約に背くところ（→ `MetalTextSurface.zones(validating:lineCount:sourceLines:rowBands:)`・
-/// 字の範囲と、行の中へ差し込む字の `MetalTextSurface.validate`）。
 enum RowsViolation: Error, Equatable {
   case boundaries
   case spans

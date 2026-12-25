@@ -5,10 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// イベントとほかのジョブの完了による起動。
-///
-/// 壊れると何が起きるか: イベントを送ったのにジョブが動かず、送った側は気づかない。ビルドの後に続くはずのデプロイが、Orbe の強制終了で失われるか、
-/// 2 度動く。
 extension JobRunnerTests {
   static func event(_ fields: JobFields = [:]) -> JobFields {
     ["id": "e", "kind": "customEvent", "event": "pushed"].merging(fields) { $1 }
@@ -27,7 +23,6 @@ extension JobRunnerTests {
       })
   }
 
-  /// ジョブの実行。受け付けた順に並ぶ。
   func runs(of job: String) throws -> [JobRun] {
     let ids = try runner.store.perform {
       try $0.db.select(
@@ -41,8 +36,6 @@ extension JobRunnerTests {
     pumpMain(until: { (try? runner.store.unfinishedRuns().readable.isEmpty) == true }, "実行が終わらない")
     return try runs(of: job)
   }
-
-  // MARK: - イベント
 
   func testAnEventStartsTheJobsOfItsWorkspaceWithThePayload() throws {
     let other = UUID()
@@ -84,7 +77,6 @@ extension JobRunnerTests {
       try settledRuns(of: "queue").map(\.status), [.succeeded, .succeeded, .succeeded])
   }
 
-  /// 待っているできごとは、Orbe を起動し直しても 1 回だけ起動する。
   func testAWaitingEventStartsAfterRestart() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -113,7 +105,6 @@ extension JobRunnerTests {
     pumpMain(until: { (try? self.runs(of: "job").count) == 1 }, "待ち終えても起動しない")
   }
 
-  /// 起動した実行と、待ち終えたことの、どちらか一方だけが残ると、同じできごとで 2 度起動するか、起動しないまま失われる。
   func testAWaitingEventThatCannotBeSavedStartsOnceItCan() throws {
     for table in ["runs", "triggers"] {
       var now = Self.at("08:00")
@@ -158,7 +149,6 @@ extension JobRunnerTests {
     XCTAssertEqual(run.inputs.payload, .object(["n": .string("x")]))
   }
 
-  /// カレンダーを書き換えると、ジョブを登録し直さなくても、次のイベントから従う。
   func testAnEventOnAClosedDayStartsNothing() throws {
     openRunner()
     let days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -174,7 +164,6 @@ extension JobRunnerTests {
     guard case .accepted = try emit()["job"] else { return XCTFail("営業日に起動しない") }
   }
 
-  /// ほかのジョブを登録しても、起動の回数は 0 に戻らない。止めたことは Orbe を起動し直しても残り、有効にする操作で再開する。
   func testATriggerThatStartsTooOftenStopsUntilEnabled() throws {
     let now = Self.at("08:00")
     openRunner { now }
@@ -204,8 +193,6 @@ extension JobRunnerTests {
     try unblockSaving()
     XCTAssertEqual(try settledRuns(of: "job"), [])
   }
-
-  // MARK: - ほかのジョブの完了
 
   func testACompletionStartsTheJobsThatWaitForIt() throws {
     let other = UUID()
@@ -259,7 +246,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try runs(of: "next"), [])
   }
 
-  /// 続きを保存できなければ、終わりも保存しない。終わりだけが残ると、続きを保存する前に強制終了したときに、続きが失われる。保存できたら 1 回だけ起動する。
   func testACompletionIsSavedOnlyTogetherWithTheRunItStarts() throws {
     openRunner(isTimed: true)
     let gate = try CommandGate()
@@ -281,7 +267,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try settledRuns(of: "next").map(\.status), [.succeeded])
   }
 
-  /// Orbe を起動した直後に終わりが決まる実行も、続きを起動する。
   func testAWaitThatExpiredWhileOrbeWasClosedStartsTheNextJob() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -303,7 +288,6 @@ extension JobRunnerTests {
       try settledRuns(of: "next").map(\.inputs.payload), [try stored(waiting).completionPayload])
   }
 
-  /// 終了を始める直前に成功で終わっていた実行の続きは、次に Orbe を起動したときに始める。
   func testACompletionWhileQuittingStartsAfterRestart() throws {
     openRunner()
     let gate = try CommandGate()
@@ -314,7 +298,6 @@ extension JobRunnerTests {
     awaitFile("pid")
     let command = try pid(in: "pid")
     try gate.open()
-    // メインスレッドを進めずに待つので、コマンドの終わりは、Orbe の終了を始めた後に届く。
     XCTAssertTrue(sleepUntil(10) { kill(command, 0) != 0 }, "前提: コマンドが終わっている")
 
     _ = runner.beginShutdown()

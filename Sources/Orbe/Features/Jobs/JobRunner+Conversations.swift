@@ -1,7 +1,6 @@
 import Foundation
 import OrbeJobCore
 
-/// 会話に適用するポリシー。ステップ、ジョブ、設定（`job-default-*`）の順に、指定のあるものを使う。
 struct ConversationPolicies: Equatable {
   let approval: HarnessApprovalPolicy
   let interaction: HarnessPolicies.Interaction
@@ -23,9 +22,6 @@ struct ConversationPolicies: Equatable {
   }
 }
 
-/// 動かしている AI のステップ。終わりが決まった後も、会話が止まり切るまで残る。
-///
-/// 会話（`hub`）とタイマーを持つので、そのどちらに渡す閉包も、これを弱く持つ。
 @MainActor
 final class RunningConversation {
   let address: StepAddress
@@ -33,28 +29,20 @@ final class RunningConversation {
   let policies: ConversationPolicies
   let timeLimitSeconds: Int?
 
-  /// 会話に求めるもの。使い始めるか、使わずに終わったら nil。
   fileprivate var request: JobConversations.Request?
-  /// 会話の ID を試行に保存した。
   fileprivate var isAssigned = false
-  /// 指示文を送った会話。
   fileprivate(set) var hub: HarnessHub?
   fileprivate var observer: UUID?
-  /// 指示文を送る前の、親の記録の数。
   fileprivate var entriesBeforePrompt = 0
   fileprivate var fatalError: String?
   fileprivate var isReviewScheduled = false
 
-  /// 今の確認待ち。動作中か、終わりが決まった後なら nil。
   fileprivate(set) var wait: ConversationWait?
-  /// 知らせるかどうかを決めた確認待ち。
   var consideredWait: ConversationWait?
-  /// 時間の上限までの残り。確認待ちの間は減らない。
   fileprivate var timeLeft: TimeInterval?
   fileprivate var countingSince: TimerClock.Instant?
   fileprivate var cancelDeadline: (() -> Void)?
 
-  /// 作業を進めている。ほかのステップが会話を使い終えること、利用者の答え、利用枠の回復のどれかだけを待つ間は false。
   var isWorking: Bool {
     guard request == nil, wait == nil else { return false }
     guard let sessions = hub?.sessionList, sessions.contains(where: { $0.recoveryWait != nil })
@@ -62,7 +50,6 @@ final class RunningConversation {
     return sessions.contains { [.connecting, .working].contains($0.state(hasPermission: false)) }
   }
 
-  /// 決まった結果。会話が止まり切ってから記録する。
   fileprivate(set) var end: StepAttemptEnd?
 
   init(
@@ -77,8 +64,6 @@ final class RunningConversation {
     timeLeft = timeLimitSeconds.map(TimeInterval.init)
   }
 }
-
-// MARK: - 始まり
 
 extension JobRunner {
   func converse(
@@ -111,7 +96,6 @@ extension JobRunner {
     startNext(using: running.id)
   }
 
-  /// 引き継ぎ元が使った会話か、新しい会話。
   private static func conversation(of step: HarnessStep, in run: JobRun) throws -> UUID {
     guard let source = step.continueFrom else { return UUID() }
     guard let conversation = run.steps[source]?.state.result?.conversation else {
@@ -121,7 +105,6 @@ extension JobRunner {
     return conversation
   }
 
-  /// 1 つの会話を使うステップは、同時には 1 つ。ほかは、受け付けた順に待つ。
   private func startNext(using conversation: UUID) {
     guard let first = conversations.first(where: { $0.id == conversation }),
       let request = first.request
@@ -164,7 +147,6 @@ extension JobRunner {
     }
   }
 
-  /// どの時点で強制終了しても、記録の無い AI が動いていないように、保存できたプロセスだけを動かす。
   private func recorder(
     _ running: RunningConversation, environment: [String: String]
   ) throws -> HarnessProcessRecorder {
@@ -183,8 +165,6 @@ extension JobRunner {
   }
 }
 
-// MARK: - 途中の変化
-
 extension JobRunner {
   private func conversationChanged(_ running: RunningConversation, _ event: HarnessHubEvent) {
     switch event {
@@ -194,7 +174,6 @@ extension JobRunner {
       .titleChanged, .recoveredInput:
       return
     }
-    // 終わりの判断は取り消せない。更新の途中の、実際には無い状態を見ないように、一段落した後に 1 回だけ見る。
     guard !running.isReviewScheduled else { return }
     running.isReviewScheduled = true
     Self.onMain { [weak self] in
@@ -237,7 +216,6 @@ extension JobRunner {
     }
   }
 
-  /// 確認待ちの間は確認待ちの上限を、それ以外では時間の上限の残りを数える。
   private func startDeadline(_ running: RunningConversation) {
     running.cancelDeadline?()
     let now = clock.now()
@@ -263,15 +241,12 @@ extension JobRunner {
   }
 }
 
-// MARK: - 終わり
-
 extension JobRunner {
   func stopConversation(_ address: StepAddress) {
     guard let running = conversations.first(where: { $0.address == address }) else { return }
     settle(running, succeeded: false, "stopped")
   }
 
-  /// 終わりを決め、会話が止まり切ってから記録する。最初に決めたものだけが残り、その後に届いた変化は無視する。
   private func settle(
     _ running: RunningConversation, succeeded: Bool, _ reason: String? = nil
   ) {
@@ -289,7 +264,6 @@ extension JobRunner {
     }
     running.end = end
     running.cancelDeadline?()
-    // 会話が止まり切るまでの間に、答えを待っている実行として見せない。
     setWaitingInput(false, running)
     Task {
       if isUsingConversation { await harness.stop(running.id) }

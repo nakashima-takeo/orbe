@@ -52,7 +52,6 @@ extension HarnessAdapterPersistence {
     return .corrupt(.ioFailure("current.json の読込が並行更新により確定できませんでした"))
   }
 
-  /// ステージング検証用の URL 入口。`O_NOFOLLOW` で開いて FD 検証へ委譲する。
   static func verifyAdapterDirectory(
     _ adapterDir: URL,
     expectedKind: HarnessAgentKind
@@ -72,7 +71,6 @@ extension HarnessAdapterPersistence {
       adapterFD: adapterFD, expectedKind: expectedKind, expectedRealPayload: nil)
   }
 
-  /// 導入配置直前・`resolveCommand`・`inspect` で共用する単一導入物 FD 検証ヘルパ。
   static func verifyAdapterDirectory(
     adapterFD: Int32,
     expectedKind: HarnessAgentKind,

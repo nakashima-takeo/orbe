@@ -5,17 +5,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// PR の diff のコメントの層——スレッドが付いた行の下に置き、行の頭の印から新しいコメントの欄を開き、書き込みの結果で欄を
-/// 空にするか本文を残す。PR の中身とレビューのやりとりは差し替えの構造体が答える。
-///
-/// 壊れると何が起きるか: スレッドが別の行の下に出る。印を押しても欄が開かない・焦点が入らない・⌘↵ で書けない。書いた行と
-/// 違う行にコメントが付く（古い側の行の印から新しい側の行へ書く・rename の判定が GitHub と食い違うファイルの古い側の行に
-/// 印やスレッドが出る）。2 回押すと同じコメントが 2 つ付く。
-/// 失敗した書き込みで書きかけが消える。通った後も欄が残る。空の欄が開いたまま残る。
-/// 同じ行の両側のスレッドが時刻の順に並ばない。消えたスレッドの絵の差し込みが層に残り続ける。
 extension EditorDiffTests {
-  /// PR の diff を開く。PR のコミットは `edit`（無ければ a.txt の行 3 を変える）で作り、GitHub はファイル `path` を `change`
-  /// と答える。窓の幅は `width`（→ `tab(width:)`）。
   func commentedDiff(
     _ remote: Remote, path: String = "a.txt",
     change: GitHubPullRequestContent.Change = .modified, width: CGFloat = 900,
@@ -25,7 +15,6 @@ extension EditorDiffTests {
     return (opened.diff, try engine(opened.diff.newSurface))
   }
 
-  /// `commentedDiff` と同じ PR の diff を開き、そのタブも返す。
   func commentedTab(
     _ remote: Remote, path: String = "a.txt",
     change: GitHubPullRequestContent.Change = .modified, width: CGFloat = 900,
@@ -49,7 +38,6 @@ extension EditorDiffTests {
         id: try XCTUnwrap(GitHubItemID(repo: "me/r", number: 7))
       ),
       source: PullRequestSource(
-        // 根の worktree（ブランチ feat）の今の PR は、この PR。
         branchPullRequests: { _, branch, completion in
           let pullRequest = GitHubBranchPR(
             number: 7, headRefName: "feat", state: "OPEN", baseRefName: "main",
@@ -88,12 +76,10 @@ extension EditorDiffTests {
           }
         }, results: { _, _ in }))
     state.attach(repo: try repo.open(), fetchRemote: nil, headRemote: nil)
-    // 面が作る PR のパネルより先に、根の worktree の今の PR を差し替えの出どころで登録する（本物の gh を呼ばない）。
     _ = BranchPullRequest.shared(for: repo.root, source: state.source)
     return try open(state, path: path, width: width)
   }
 
-  /// PR の状態 `state` のファイル `path` の diff を、タブ `into`（無ければ新しいタブ）の PR の画面で開く。
   func open(
     _ state: PullRequestState, path: String = "a.txt", width: CGFloat = 900,
     into: WorkspaceTab? = nil
@@ -110,8 +96,6 @@ extension EditorDiffTests {
     return (diff, tab)
   }
 
-  /// diff の PR が diff の根の worktree の今の PR でなくなったら（ブランチを切り替えた後）、新しいスレッドを書かずに、送れる所を
-  /// 告げる（積んでも、Orbe から送る所が無い）。
   func testAPullRequestThatIsNoLongerTheWorktreesDoesNotTakeNewComments() throws {
     let remote = Remote()
     let (diff, surface) = try commentedDiff(remote)
@@ -130,8 +114,6 @@ extension EditorDiffTests {
     XCTAssertEqual(draft.composer.text, "書きかけ")
   }
 
-  /// 新しい側の行 3 のスレッドは文書の行 3 の下に置かれ、その行の地はスレッドのある行の型になる。変更の前後 3 行は印を出せ、
-  /// 本文の末尾の改行の後の空の行（GitHub の diff の行ではない）は出せない。
   func testAThreadSitsUnderItsLineAndCommentableLinesCarryTheMark() throws {
     let remote = Remote()
     remote.threads = [
@@ -154,7 +136,6 @@ extension EditorDiffTests {
       spans.last { $0.line <= 4 }?.markGroup, nil, "改行の後の空の行は GitHub の diff に無い")
   }
 
-  /// 文脈の行の古い側と新しい側に付いたスレッドは同じ所に並び、側を問わず最初のコメントの時刻の順に上から置く。
   func testThreadsOnBothSidesOfOneLineFollowTheirFirstCommentTime() throws {
     let remote = Remote()
     let thread = { (id: String, side: GitHubDiffSide, time: TimeInterval) in
@@ -181,7 +162,6 @@ extension EditorDiffTests {
       try XCTUnwrap(surface.rows.block(ofZone: ObjectIdentifier(old))), "先に書かれた新しい側のスレッドが上")
   }
 
-  /// 読み直しでレビューのやりとりから消えたスレッドは、層からも消える。
   func testAThreadGoneFromTheReviewLeavesTheLayer() throws {
     let remote = Remote()
     remote.threads = [
@@ -198,8 +178,6 @@ extension EditorDiffTests {
     pumpMain(until: { layer.zone(thread: "T") == nil }, "消えたスレッドの絵の差し込みを手放す")
   }
 
-  /// 印を押すとその行の下に新しいコメントの欄が開いて主になり、欄の ⌘↵ でその側と行（1 始まり）・diff の先頭のコミットの
-  /// スレッドを書く。通れば欄は閉じる。
   func testTheMarkOpensADraftThatWritesAThreadOnItsLine() throws {
     let remote = Remote()
     let (diff, surface) = try commentedDiff(remote)
@@ -217,8 +195,6 @@ extension EditorDiffTests {
       [.write(.addThread(path: "a.txt", lines: .at(.new, 2), commit: remote.head, body: "直す"))])
   }
 
-  /// 古い側の行の印——インラインで差し込まれた削除行と、並列の左の面の行——は、古い側のその行に欄を開き、古い側の行（1 始まり）
-  /// へ書く。
   func testOldSideMarksWriteToTheOldSideLine() throws {
     let remote = Remote()
     let (diff, surface) = try commentedDiff(remote)
@@ -240,7 +216,6 @@ extension EditorDiffTests {
     XCTAssertNil(layer.draft(at: .at(.new, 1)))
   }
 
-  /// 書き込みが通らなければ、欄は開いたまま本文が残り、失敗の帯が出る。
   func testAFailedWriteKeepsTheDraftAndShowsTheFailure() throws {
     let remote = Remote()
     remote.failure = .unreachable
@@ -256,8 +231,6 @@ extension EditorDiffTests {
     XCTAssertFalse(draft.isWriting)
   }
 
-  /// 畳んだスレッドの頭の「解決を取り消す」が通らなければ、スレッドが開き、開いた姿に失敗の帯が出る（畳んだ姿には帯を
-  /// 出す所が無い）。
   func testAFailedWriteFromACollapsedThreadOpensItToShowTheFailure() throws {
     let remote = Remote()
     remote.failure = .unreachable
@@ -288,7 +261,6 @@ extension EditorDiffTests {
     XCTAssertTrue(drawn.contains { !$0.isEmpty && failure.hasPrefix($0) }, "失敗の文が絵に出る")
   }
 
-  /// 空の欄（空白と改行だけの欄も空とみなす）から焦点が外れたら欄は閉じ、本文がある欄は焦点が外れても開いたまま。
   func testAnEmptyDraftClosesWhenItLosesFocus() throws {
     let (diff, surface) = try commentedDiff(Remote())
     let layer = try XCTUnwrap(diff.comments)
@@ -304,7 +276,6 @@ extension EditorDiffTests {
     XCTAssertIdentical(layer.draft(at: .at(.new, 0)), draft, "本文のある欄は残る")
   }
 
-  /// 返信欄の空白と改行だけの本文は空とみなす——返信のどのボタンも書かない（解決は頭の「解決」だけが書く）。
   func testABlankReplyCountsAsEmpty() throws {
     let remote = Remote()
     remote.threads = [
@@ -327,8 +298,6 @@ extension EditorDiffTests {
     XCTAssertEqual(remote.writes, [.write(.setResolved(thread: "T", true))])
   }
 
-  /// rename の判定が GitHub と手元で食い違うファイルでは、古い側の行（削除行）に印もスレッドも出さない。新しい側の行には
-  /// 出す。
   func testARenameGitHubDoesNotSeeKeepsMarksAndThreadsOffTheOldSide() throws {
     let remote = Remote()
     remote.threads = [GitHubDiffSide.old, .new].map { side in
@@ -355,7 +324,6 @@ extension EditorDiffTests {
     XCTAssertTrue(surface.rows.spans.contains { $0.markGroup != nil })
   }
 
-  /// 新しいスレッドの書き込みの最中は欄が書き込みの最中の姿で、「レビューに追加」を 2 回押しても書き込みは 1 回。
   func testPressingAddTwiceWhileWritingWritesOneThread() throws {
     let remote = Remote()
     remote.holds = true
@@ -376,7 +344,6 @@ extension EditorDiffTests {
 }
 
 extension GitHubPullRequestContent {
-  /// 先頭のコミットだけを `head` に替えた中身（PR への push）。
   func withHead(_ head: String) -> GitHubPullRequestContent {
     GitHubPullRequestContent(
       nodeID: nodeID, number: number, title: title, url: url, isDraft: isDraft, state: state,

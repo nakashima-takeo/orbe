@@ -1,22 +1,15 @@
 import Foundation
 import TreeSitter
 
-/// 構文の層 1 つ。根の層は本文全体を、注入の層は注入の範囲だけを解く。構文木は層の原点を 0 とする座標で持つ。
 final class SyntaxLayer {
   let rules: GrammarRules
   let depth: Int
-  /// 注入を生んだ層（根は nil）。
   let parent: SyntaxLayer?
-  /// 規則が束ねると指定した注入を、（生んだ層・言語）ごとに 1 本に束ねた層。原点は本文の先頭。
   let isCombined: Bool
-  /// マッチごとの、マッチの範囲と注入の範囲（層の座標）。根は空、束ねない層は 1 つ。
   var parts: [InjectionPart]
   var tree: SyntaxTree?
   var needsParse = true
-  /// 含める範囲を、編集の写し以外で変えた（部分を足した・除いた）。次の解析の前に、前の木へ範囲の変化を写す
-  /// （`SyntaxTree.prepareToExtend`）。
   var rangesReplaced = false
-  /// 並びから外した。
   var detached = false
 
   init(
@@ -30,10 +23,8 @@ final class SyntaxLayer {
     self.parts = parts
   }
 
-  /// 層の座標で、マッチの終わりの最も遠いところ。
   var extent: Int { parts.map(\.match.upperBound).max() ?? 0 }
 
-  /// 解析器に含める範囲（昇順で重ならない。束ねた層は重なりを繋ぐ）。根は空＝全体。
   var includedRanges: [TSRange] {
     guard isCombined else {
       return parts.first?.ranges.filter { $0.end_byte > $0.start_byte } ?? []
@@ -53,7 +44,6 @@ final class SyntaxLayer {
     return result
   }
 
-  /// 層の座標の編集を、木と範囲へ写す。
   func edit(_ edit: TSInputEdit) {
     tree?.edit(edit)
     for index in parts.indices {
@@ -72,12 +62,10 @@ final class SyntaxLayer {
   }
 }
 
-/// 注入のマッチ 1 つぶんの、マッチの範囲（UTF-16）と注入の範囲（バイトと行・桁）。どちらも層の座標。
 struct InjectionPart {
   var match: Range<Int>
   var ranges: [TSRange]
 
-  /// tree-sitter が木の含める範囲へ写すのと同じ規則で、編集を写す。
   mutating func edit(_ edit: TSInputEdit) {
     let start = Int(edit.start_byte) / 2
     let oldEnd = Int(edit.old_end_byte) / 2
@@ -100,8 +88,6 @@ struct InjectionPart {
   }
 }
 
-/// 層と、その原点（本文の上の UTF-16 と行）。束ねない層の原点は、マッチの始まり以前の行頭（作ったときはマッチの始まりの
-/// 行頭）——行頭に置くのは、層の木の桁を本文の桁と揃えるため（字下げを読む文法がある）。
 struct Placed {
   let layer: SyntaxLayer
   let origin: Int
@@ -113,14 +99,11 @@ struct Placed {
     self.row = row
   }
 
-  /// 束ねない層のマッチの範囲（本文の上）。
   var globalMatch: Range<Int> {
     let match = layer.parts[0].match
     return (origin + match.lowerBound)..<(origin + match.upperBound)
   }
 
-  /// 層の色が及ぶ全体（本文の上）——束ねない層は原点からマッチの終わりまで、束ねた層は注入の範囲の和（色は注入の範囲の
-  /// 中に切るので、範囲の隙間の色は層で変わらない）。
   var whole: IndexSet {
     guard layer.isCombined else {
       return IndexSet(integersIn: origin..<(origin + layer.extent))
@@ -133,14 +116,12 @@ struct Placed {
     return result
   }
 
-  /// 区間 `piece` を層の座標のバイトへ。層が区間より後ろなら nil。
   func bytes(of piece: Range<Int>) -> Range<Int>? {
     let lower = max(piece.lowerBound, origin) - origin
     let upper = piece.upperBound - origin
     return upper > lower ? (lower * 2)..<(upper * 2) : nil
   }
 
-  /// 注入の範囲（本文の上）と区間 `piece` の積（昇順）。
   func clip(to piece: Range<Int>) -> [Range<Int>] {
     layer.includedRanges.compactMap { range in
       let lower = max(piece.lowerBound, origin + Int(range.start_byte) / 2)
@@ -149,7 +130,6 @@ struct Placed {
     }
   }
 
-  /// 層の木の節の字。
   func text(of node: TSNode, in text: TextRope) -> String {
     let start = Int(ts_node_start_byte(node)) / 2
     let end = Int(ts_node_end_byte(node)) / 2
@@ -157,7 +137,6 @@ struct Placed {
   }
 }
 
-/// 問い直して見つかった注入 1 つ（生んだ層の座標）。
 struct Injection {
   let rules: GrammarRules
   let parent: Placed
@@ -167,12 +146,10 @@ struct Injection {
   let matchEndByte: Int
   let ranges: [TSRange]
 
-  /// マッチの範囲（本文の上）。
   var globalMatch: Range<Int> {
     (parent.origin + matchStartByte / 2)..<(parent.origin + matchEndByte / 2)
   }
 
-  /// 束ねない層として置いたもの。原点はマッチの始まりの行頭。
   func placed() -> Placed {
     let originByte = matchStartByte - Int(matchStartPoint.column)
     let originRow = matchStartPoint.row
@@ -194,7 +171,6 @@ struct Injection {
       layer: layer, origin: parent.origin + originByte / 2, row: parent.row + Int(originRow))
   }
 
-  /// 束ねる層の部分（本文の座標）。
   var combinedPart: InjectionPart {
     let byte = UInt32(parent.origin * 2)
     let row = UInt32(parent.row)
@@ -209,10 +185,6 @@ struct Injection {
 }
 
 extension Injection {
-  /// 内容の節の範囲（`includesChildren` でなければ名前付きの子の節を除く）を、生んだ層の含める範囲との積で切ったもの
-  /// （生んだ層の座標。`parentRanges` が nil なら全体）。除くのが名前付きの子だけなのは、同梱の queries がその意味で
-  /// 書かれているから——Markdown の段落の続きの `>` は名前付きの子（除く）、段落の中の記号は名前の無い子（除くと inline の
-  /// 文法が区切りを見失う）。
   static func contentRanges(
     _ nodes: [TSNode], includesChildren: Bool, within parentRanges: [TSRange]?
   ) -> [TSRange] {
@@ -241,7 +213,6 @@ extension Injection {
       start_byte: ts_node_start_byte(node), end_byte: ts_node_end_byte(node))
   }
 
-  /// 節の範囲から名前付きの子の節を除いた、空でない区間の列。
   private static func excludingNamedChildren(_ node: TSNode) -> [TSRange] {
     var result: [TSRange] = []
     var start = (byte: ts_node_start_byte(node), point: ts_node_start_point(node))
@@ -267,8 +238,6 @@ extension Injection {
   }
 }
 
-/// 外した子の層を戻すときの照合の鍵——言語と注入の範囲（本文の上）。原点は照合に使わない——戻す層の原点は、編集で
-/// マッチの始まりの行頭からずれていても、行頭でマッチより前にあり、木と範囲がその原点で揃っている。
 struct RestoreKey: Hashable {
   let grammar: Grammar
   let ranges: [Int]
@@ -282,16 +251,12 @@ struct RestoreKey: Hashable {
 }
 
 extension Range<Int> {
-  /// マッチの範囲が区間 `piece` に掛かるか（空のマッチは区間の中にあれば掛かる）。注入の存否をどの区間で決めるかは、この
-  /// 規則で選ぶ——tree-sitter はパターンの根の節が問うた区間と交わるマッチを返すが、捕まえた節がその区間の外にあるマッチは、
-  /// その節に掛かる区間で決める。
   func touches(_ piece: Range<Int>) -> Bool {
     overlaps(piece) || piece.contains(lowerBound)
   }
 }
 
 extension TSInputEdit {
-  /// 本文の編集を、原点 `origin`（行 `row` の行頭）の層の座標へ。
   init(_ record: VersionedEdit, origin: Int, row: Int) {
     let edit = record.edit
     self.init(
@@ -304,19 +269,16 @@ extension TSInputEdit {
 }
 
 extension TSPoint {
-  /// 本文の行と桁（UTF-16）を、行 `row` を原点とする層の座標（桁はバイト）へ。
   fileprivate init(_ point: TextPoint, row: Int) {
     self.init(row: UInt32(point.row - row), column: UInt32(point.column * 2))
   }
 
-  /// tree-sitter の `point_sub`。
   fileprivate static func difference(_ lhs: TSPoint, _ rhs: TSPoint) -> TSPoint {
     lhs.row > rhs.row
       ? TSPoint(row: lhs.row - rhs.row, column: lhs.column)
       : TSPoint(row: 0, column: lhs.column - rhs.column)
   }
 
-  /// tree-sitter の `point_add`。
   fileprivate static func sum(_ lhs: TSPoint, _ rhs: TSPoint) -> TSPoint {
     rhs.row > 0
       ? TSPoint(row: lhs.row + rhs.row, column: rhs.column)
@@ -325,7 +287,6 @@ extension TSPoint {
 }
 
 extension TSRange {
-  /// tree-sitter が木の含める範囲に編集を写すのと同じ規則。
   fileprivate mutating func edit(_ edit: TSInputEdit) {
     func moved(_ byte: UInt32, _ point: TSPoint) -> (UInt32, TSPoint) {
       if byte >= edit.old_end_byte {

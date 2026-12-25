@@ -1,6 +1,5 @@
 import Foundation
 
-/// コミット一覧（Changes のグラフ・PR のコミット）とコミット概要が共有する、コミット 1 件の概要。
 struct CommitSummary: Equatable {
   let oid: String
   let subject: String

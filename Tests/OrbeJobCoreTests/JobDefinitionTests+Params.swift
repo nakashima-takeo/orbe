@@ -1,7 +1,6 @@
 import OrbeJobCore
 import XCTest
 
-/// 起動する側が渡したパラメータの値の、宣言した型への変換と、不足の検出。
 extension JobDefinitionTests {
   private static let params: Fields = [
     "branch": ["default": "main"], "name": Fields(), "count": ["type": "number", "default": 5],
@@ -41,7 +40,6 @@ extension JobDefinitionTests {
     XCTAssertEqual(
       Set(try Fixture.places(Fixture.job(["params": params]))),
       ["params.count.default", "params.name.default"])
-    // 型が読めなければ、値が合うかどうかも分からない。
     XCTAssertEqual(
       try Fixture.places(Fixture.job(["params": ["count": ["type": "integer", "default": 5]]])),
       ["params.count.type"])

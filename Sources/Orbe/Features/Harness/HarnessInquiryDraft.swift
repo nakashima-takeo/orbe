@@ -1,6 +1,5 @@
 import Foundation
 
-/// 選びかけの答え。問い合わせが持つので、タブを閉じて開き直しても残り、問い合わせと一緒に消える。
 @MainActor
 @Observable
 final class HarnessInquiryDraft {

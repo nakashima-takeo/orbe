@@ -4,16 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessHubRegistry` による `HarnessLiveContextProvider` 自動動的結線、linked worktree 間の
-/// 指示・方針共有と workspace 独立、ID 指定再開時のプロンプト更新、明示 `contextProvider` 優先、
-/// および `/スキル`・`Skill` ツール・`Agent(skill:)` 3 経路へのリポジトリ信頼の即時反映を
-/// 本物の `orbe-fake-acp`・`orbe-mcp`・SQLite 越しに守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// `configStore` 付きレジストリで `openNew` / `openResumed(conversationId:)` に動的プロバイダが
-  /// 自動注入され、実 ACP 受信 `systemPrompt` がプレビューと一致し、linked worktree 共有・
-  /// workspace 独立・再開反映・明示プロバイダ優先・`configStore == nil` 互換を満たす。
   func testRegistryLiveWiringInjectsSystemPromptAcrossLinkedWorktreesAndResume() throws {
     let fx = try makeLiveWorktreeFixture()
     defer {
@@ -33,7 +26,6 @@ extension HarnessEngineTests {
     ).text
     XCTAssertEqual(try fetchSystemPromptText(in: hubMain, sessionId: "s1", turn: 1), expectedMain)
 
-    // 別 linked worktree + 別 workspace: リポジトリ共通指示/方針は共有、workspace 指示は独立。
     let hubLinked = try openLiveHub(registry: registry, cwd: fx.linkedWt.path, workspaceId: fx.wsB)
     let linkedPrompt = try XCTUnwrap(
       fetchSystemPromptText(in: hubLinked, sessionId: "s1", turn: 1))
@@ -42,7 +34,6 @@ extension HarnessEngineTests {
     XCTAssertTrue(linkedPrompt.contains("ws-b-only"))
     XCTAssertFalse(linkedPrompt.contains("ws-a-only"))
 
-    // 指示更新後に shutdown → conversationId 指定再開で最新 systemPrompt が注入される。
     let convId = hubMain.conversationId
     try fx.configStore.setInstruction("global-v2", scope: .global)
     Support.awaitMainVoid { await registry.shutdown(conversationId: convId) }
@@ -72,9 +63,6 @@ extension HarnessEngineTests {
       registry: registry, cwd: fx.mainRepo.path, workspaceId: fx.wsA)
   }
 
-  /// `/スキル`・`Skill` ツール・`Agent(skill:)` の 3 経路に絶対パス `スキルのディレクトリ` 付き本文が
-  /// 届き、リポジトリの信頼付与・信頼取消が再接続なしで即時反映され、付属ファイルの変更では信頼が失効せず、
-  /// 休止子の `Agent(resume:)` 再接続時に最新プロンプトが再合成されることを守る。
   func testLiveSkillThreePathsAndImmediateRepositoryTrustReflection() throws {
     let fx = try makeLiveSkillFixture()
     let configStore = HarnessConfigStore.open()
@@ -84,7 +72,6 @@ extension HarnessEngineTests {
     let hub = try openLiveHub(
       registry: registry, cwd: fx.repo.path, workspaceId: Support.defaultWorkspaceId)
 
-    // 1. リポジトリ未信頼時は 3 経路とも利用不可（/check は展開されず素通し）。
     hub.submitHuman("/check\n!echo")
     Support.waitForOutcomes(in: hub, atLeast: 1)
     XCTAssertEqual(lastMessage(in: hub, sessionId: "s1"), "/check\n!echo", "未信頼は展開しない")
@@ -97,18 +84,14 @@ extension HarnessEngineTests {
     XCTAssertEqual(countRejectedTools(in: hub, tool: "Skill", reason: .skillUnavailable), 1)
     XCTAssertEqual(countRejectedTools(in: hub, tool: "Agent", reason: .skillUnavailable), 1)
 
-    // 2. リポジトリの信頼付与直後（再接続なし）に 3 経路すべてが開通し、絶対パス付き共通書式が届く。
-    // 付属ファイルの変更ではリポジトリの信頼は失効しない。
     let (scope, expectedDir) = try trustRepoSkill(
       name: "check", userRoot: fx.userRoot, repo: fx.repo, configStore: configStore)
     try Data("v2\n".utf8).write(to: fx.refFile)
     try assertThreePathsDeliverSkillBody(hub: hub, expectedDir: expectedDir)
 
-    // 3. リポジトリの信頼取消が再接続なしで即時反映される。
     XCTAssertTrue(try configStore.revokeRepositoryTrust(scope: scope))
     try assertSkillBlockedNow(hub: hub, startTurn: 5, label: "信頼取消")
 
-    // 4. 休止した子 s2 は次回 Agent(resume:) 再接続時に更新後ローカル指示を反映する。
     try configStore.setInstruction("child-resume-note", scope: .global)
     hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "!session-info"]))
     pumpMain(

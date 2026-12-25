@@ -1,8 +1,6 @@
 import Foundation
 
-/// 定義の誤り 1 件。
 public struct JobDefinitionIssue: Hashable, Sendable {
-  /// JSON の中の場所（`steps[2].when`）。定義全体なら空。
   public let place: String
   public let reason: String
 
@@ -13,7 +11,6 @@ public struct JobDefinitionIssue: Hashable, Sendable {
 
   public var message: String { place.isEmpty ? reason : "\(place): \(reason)" }
 
-  /// 定義を `outer` に置いた JSON の中での誤り。
   public func inside(_ outer: String) -> JobDefinitionIssue {
     let separator = place.isEmpty || place.hasPrefix("[") ? "" : "."
     return JobDefinitionIssue(place: outer + separator + place, reason: reason)
@@ -21,7 +18,6 @@ public struct JobDefinitionIssue: Hashable, Sendable {
 }
 
 public struct JobDefinitionError: Error, Equatable, Sendable {
-  /// 1 件以上。
   public let issues: [JobDefinitionIssue]
 
   public init(issues: [JobDefinitionIssue]) { self.issues = issues }
@@ -29,12 +25,10 @@ public struct JobDefinitionError: Error, Equatable, Sendable {
   public var message: String { issues.map(\.message).joined(separator: "\n") }
 }
 
-/// 見つけた誤りの記録。最初の誤りで止めずに読み進め、直す箇所を一度にすべて返すために使う。
 final class IssueLog {
   private(set) var issues: [JobDefinitionIssue] = []
   private var reported: Set<JobDefinitionIssue> = []
 
-  /// 同じ場所の同じ誤りは、1 件にまとめる。
   func report(_ place: String, _ reason: String) {
     let issue = JobDefinitionIssue(place: place, reason: reason)
     if reported.insert(issue).inserted { issues.append(issue) }
@@ -46,7 +40,6 @@ final class IssueLog {
 }
 
 extension JSONValue {
-  /// 定義の JSON を読む。
   init(definition json: Data) throws(JobDefinitionError) {
     do { try self.init(json: json) } catch { throw JobDefinitionError(error) }
   }
@@ -58,7 +51,6 @@ extension JobDefinitionError {
   }
 }
 
-/// 定義の値を読む。`read` には、最上位の項目と、値の全体を渡す。`outerNest` は、`document` が定義を包む入れ子の段数。
 func readDocument<T>(
   _ document: JSONValue, outerNest: Int = 0, _ read: (FieldReader, JSONValue) -> T?
 ) throws(JobDefinitionError) -> T {
@@ -72,7 +64,6 @@ func readDocument<T>(
   return result
 }
 
-/// JSON の値 1 つと、その場所。読めない値は、誤りを `log` に記録して nil を返す。
 struct JSONCursor {
   let value: JSONValue
   let place: String
@@ -87,7 +78,6 @@ struct JSONCursor {
     fail("expected \(expected), got \(value.kind.rawValue)")
   }
 
-  /// 空の配列と、空白だけの文字列を受け付けない。
   func nonEmpty() -> JSONCursor? {
     switch value {
     case .array(let items) where items.isEmpty: fail("must not be empty")
@@ -101,14 +91,12 @@ struct JSONCursor {
     return text
   }
 
-  /// `{{...}}` を展開しない文字列。展開されるという誤解に気づけるよう、`{{` を含むものは受け付けない。
   func text() -> String? {
     guard let text = nonEmpty()?.string() else { return nil }
     guard !JobTemplate.isEmbedded(in: text) else { return fail("{{...}} is not expanded here") }
     return text
   }
 
-  /// ID と名前。条件式の `steps.<id>` とコマンドの引数に、そのまま書ける綴りだけを受け付ける。
   func identifier() -> String? {
     guard let text = string() else { return nil }
     if let issue = identifierIssue(text) { return fail(issue) }
@@ -147,7 +135,6 @@ struct JSONCursor {
     }
   }
 
-  /// 重複の無い並び。読めない要素があれば nil。
   func set<T: Hashable>(_ read: (JSONCursor) -> T?) -> Set<T>? {
     guard let elements = elements() else { return nil }
     let items = elements.map(read)
@@ -165,7 +152,6 @@ struct JSONCursor {
     }
   }
 
-  /// 名前を付けたオブジェクトの一覧。
   func table<T>(_ read: (FieldReader) -> T?) -> [String: T]? {
     entries()?.reduce(into: [:]) { result, entry in
       if !isIdentifier(entry.key) {
@@ -183,7 +169,6 @@ struct JSONCursor {
     return result
   }
 
-  /// ほかの JSON の中に置いた定義。誤りの場所は、外側の JSON の中の場所にする。
   func definition<T>(_ read: (JSONValue) throws(JobDefinitionError) -> T) -> T? {
     do { return try read(value) } catch {
       for issue in error.issues {
@@ -200,8 +185,6 @@ struct JSONCursor {
   }
 }
 
-/// JSON のオブジェクト 1 つの項目を読む。読もうとした項目を覚えておき、残りを未知の項目として報告する。受け付ける項目の一覧を
-/// 別に持つと、読む処理とずれる。
 final class FieldReader {
   let place: String
   let log: IssueLog
@@ -228,7 +211,6 @@ final class FieldReader {
     return nil
   }
 
-  /// `kind` で決まる読み方をする。`kind` が分からなければ、受け付ける項目も決まらないので、未知の項目を報告しない。
   func kind<T>(_ readers: KeyValuePairs<String, (FieldReader) -> T?>) -> T? {
     guard let cursor = required("kind"), let kind = cursor.string() else {
       knowsAccepted = false
@@ -253,7 +235,6 @@ final class FieldReader {
 
 private let identifierRule = "must be 1-64 letters, digits, _ or - (ASCII), not starting with -"
 
-/// ID に使えなければ、使える文字の説明。
 func identifierIssue(_ text: String) -> String? { isIdentifier(text) ? nil : identifierRule }
 
 func isIdentifier(_ text: String) -> Bool {
@@ -268,10 +249,7 @@ func isNameScalar(_ scalar: Unicode.Scalar) -> Bool {
   }
 }
 
-// MARK: - 日付と時刻
-
 extension CivilDate {
-  /// `YYYY-MM-DD`。
   init?(text: some StringProtocol) {
     guard let match = String(text).wholeMatch(of: /([0-9]{4})-([0-9]{2})-([0-9]{2})/),
       let year = Int(match.1), let month = Int(match.2), let day = Int(match.3)
@@ -281,7 +259,6 @@ extension CivilDate {
 }
 
 extension TimeOfDay {
-  /// `HH:MM`。
   init?(text: some StringProtocol) {
     guard let match = String(text).wholeMatch(of: /([0-9]{2}):([0-9]{2})/),
       let hour = Int(match.1), let minute = Int(match.2)
@@ -317,9 +294,7 @@ extension Date {
   public static let offsetDateTimeRule =
     "must be a date and time with an offset, such as \"2026-12-23T09:00:00+09:00\""
 
-  /// UTC オフセットの付いた ISO 8601 の日時。
   public init?(offsetDateTime text: String) {
-    // `Date` の読み取りは、2 月 30 日や 25 時を次の日へ、オフセットの 60 分以上を次の時へ繰り越し、後ろに続く文字を無視する。
     let form = /([0-9-]{10})T([0-9:]{5}):[0-5][0-9](?:Z|[+-][0-9]{2}:?[0-5][0-9])/
     guard let match = text.wholeMatch(of: form), CivilDate(text: match.1) != nil,
       TimeOfDay(text: match.2) != nil, let instant = try? Date(text, strategy: .iso8601)

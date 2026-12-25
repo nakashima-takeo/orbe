@@ -1,7 +1,5 @@
 import Foundation
 
-/// 回復待ちの再確認（タイマー・判定材料の変更）。再確認はセッションの単一直列ループの中で行い、`await` から戻るたびに
-/// 待機の世代を照合する。
 extension HarnessHub {
   func processRecoveryProbe(for session: HarnessSession) async {
     guard var wait = session.recoveryWait, let trigger = wait.pendingProbe,
@@ -55,7 +53,6 @@ extension HarnessHub {
     }
   }
 
-  /// 利用枠を取り直す。待機の解除（取消口）で、取り直しの完了を待たずに `nil` で戻る（取り直し自体は裏で続く）。
   private func refreshUsageCancellably(
     _ session: HarnessSession, kinds: [HarnessAgentKind]
   ) async -> Set<HarnessAgentKind>? {
@@ -83,7 +80,6 @@ extension HarnessHub {
     }
   }
 
-  /// 切り替えた（または現在の候補が回復した）。配信済みなら同じ論理ターンを続け、未配信なら受信箱から始める。
   private func resumeFromRecoveryWait(
     _ session: HarnessSession, continuation: HarnessMessages.AutoFallbackContinuation
   ) {
@@ -115,7 +111,6 @@ extension HarnessHub {
     notify(.sessionsChanged)
   }
 
-  /// 上限到達の候補が無くなった（温存・アダプタ不可・切替失敗だけ）。回復を待たずに止める。
   private func stopRecoveryWaitExhausted(
     _ session: HarnessSession, detail: HarnessFallbackExhaustedDetail
   ) {
@@ -134,7 +129,6 @@ extension HarnessHub {
     notify(.sessionsChanged)
   }
 
-  /// 判定材料（温存・従量課金枠・優先順・切替条件・利用枠・アダプタ構成）の変更を全回復待ちへ届ける。
   func handleFallbackPolicyChange(_ reason: HarnessFallbackPolicyChangeReason) {
     guard !closing else { return }
     reevaluateRootExhaustedStopBanner()
@@ -143,7 +137,6 @@ extension HarnessHub {
     }
   }
 
-  /// 親の現在の候補か、親の優先順のどれかが使えるようになっていれば、停止バナーを下ろす。
   private func reevaluateRootExhaustedStopBanner() {
     guard rootExhaustedStopBanner != nil, let launch = fallbackLaunchContextProvider?() else {
       return
@@ -158,8 +151,6 @@ extension HarnessHub {
     }
   }
 
-  /// 待機の基準から使えるようになった候補があるか。タイマーまで除外していた候補が使えなくなったら、除外を解いて
-  /// 基準を不可へ戻す（次に使えるようになったときを遷移として拾う）。
   private static func detectOpenedCandidate(
     in wait: inout HarnessSessionRecoveryWait,
     plan: HarnessSessionFallbackPlan,
@@ -190,8 +181,6 @@ extension HarnessHub {
     return opened
   }
 
-  /// ベースライン遷移ゲート。待機入り・直近の再確認から使えるようになった候補（新規追加・不可から可・構成を
-  /// 変えた CLI）があるか、上限到達の候補が無くなったときだけ再確認を前倒しする。それ以外は表示と予約だけを更新する。
   func gateRecoveryWait(_ session: HarnessSession, reason: HarnessFallbackPolicyChangeReason) {
     guard var wait = session.recoveryWait, !wait.isPausedForManualSwitch,
       wait.pendingProbe == nil
@@ -218,7 +207,6 @@ extension HarnessHub {
     wait.detail = detail
     wait.baselineChain = plan.chain
     wait.baselineUsable = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy).usable
-    // 予約済みの再確認は後ろへずらさない（判定材料の変更が届くたびに延びると、いつまでも再確認しない）。
     let computed = recoveryServices.timing.nextProbeDate(
       recoveryDates: Self.recoveryDates(detail), backoffStep: max(0, wait.backoffStep - 1),
       isInitial: wait.backoffStep == 0, now: now())
@@ -242,7 +230,6 @@ extension HarnessHub {
   }
 }
 
-/// 先に届いた結果だけで継続を 1 回だけ再開する（取消と完了の競合用）。
 @MainActor
 private final class HarnessResumeOnce<Value> {
   private var continuation: CheckedContinuation<Value, Never>?

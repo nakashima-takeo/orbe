@@ -4,20 +4,12 @@ import XCTest
 
 @testable import Orbe
 
-/// `Agent` の役割なし起動・CLI とモデルの明示指定・ネスト深さ上限の契約。
-///
-/// 壊れると何が起きるか: 役割を 1 件も作っていない環境で子セッションを起動できない、明示したモデルが選択肢外でも
-/// 起動して接続後に失敗する、明示指定の子が DB 往復で自動引き継ぎ対象へ戻る、役割ありの子が役割なしの子へ
-/// 作業を委譲できない、深い入れ子で子を無制限に増やせる。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// テストから候補の取得を制御する。
   @MainActor
   private final class ModelProbeControl {
-    /// 取得を求められた CLI。
     var requested: [HarnessAgentKind] = []
-    /// 取得に成功して候補を持つ CLI。
     var fetched: Set<HarnessAgentKind> = []
     var outcome: HarnessAgentModelProbeOutcome = .available
     var held: CheckedContinuation<Void, Never>?
@@ -64,8 +56,6 @@ extension HarnessEngineTests {
     }.first
   }
 
-  /// 役割が 1 件も無い環境でも `prompt` だけで役割なしの子を起動し、子は `Agent`・`ListModels` を持ち、
-  /// 完了報告は役割名の代わりにセッション ID を先頭に置く。
   func testRolelessChildLaunchesWithoutAnyRole() throws {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(kind: .claude, model: "fake-small"))
@@ -94,7 +84,6 @@ extension HarnessEngineTests {
     XCTAssertEqual(HarnessMessages.extractLeadingSessionId(from: done.summary), "s2")
   }
 
-  /// `cli`・`model` を明示した子は候補の照合だけで起動し、自動で引き継がない印を DB 往復後も保つ。
   func testExplicitCliAndModelPinChildAcrossDatabaseRoundTrip() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -129,7 +118,6 @@ extension HarnessEngineTests {
     XCTAssertEqual(savedStarted, [started])
   }
 
-  /// 選択肢に無いモデルの明示は子を作らずに有効な候補を添えて拒否する。
   func testExplicitModelOutsideOptionsIsRejectedWithCandidates() throws {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(kind: .claude, model: "fake-small"))
@@ -146,7 +134,6 @@ extension HarnessEngineTests {
     XCTAssertTrue(agentStartedEntries(hub).isEmpty)
   }
 
-  /// 候補が未取得の CLI は取得してから照合し、取得に失敗したら照合せずに起動しない。
   func testUncachedExplicitModelIsVerifiedByFetchAndFailsClosed() throws {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(kind: .claude, model: "fake-small"))
@@ -174,7 +161,6 @@ extension HarnessEngineTests {
     XCTAssertTrue(started.autoFallbackDisabled)
   }
 
-  /// 取得中に中断されたら、取得が終わっても起動せず、中断による拒否として記録する。
   func testInterruptDuringModelFetchDoesNotLaunch() throws {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(kind: .claude, model: "fake-small"))
@@ -208,7 +194,6 @@ extension HarnessEngineTests {
     XCTAssertTrue(agentStartedEntries(hub).isEmpty)
   }
 
-  /// 役割ありの子も `role` を省いて役割なしの孫を起動し、休止後に `Agent(resume:)` で継続できる。
   func testRoleChildLaunchesAndResumesRolelessGrandchild() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(.init(identity: .init(name: "lead", source: .user)))
@@ -252,8 +237,6 @@ extension HarnessEngineTests {
       })
   }
 
-  /// 深さ 9 のセッションまでが子を起動でき、深さ 10 の子には `Agent`・`ListModels` を公開せず、子向けの合成でも
-  /// 起動の案内を含めない。
   func testDeepestNestingChildHasNoAgentTool() throws {
     XCTAssertEqual(HarnessSession.maxNestingDepth, 10)
     let provider = StubHarnessContextProvider()
@@ -284,7 +267,6 @@ extension HarnessEngineTests {
       provider.composedSessions.filter { $0 == .child(role: nil, canSpawnAgent: true) }.count, 9)
   }
 
-  /// 役割なしの子は会話を開き直した後も `Agent(resume:)` で継続できる。
   func testRolelessChildResumesAfterReopen() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }

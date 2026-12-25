@@ -5,8 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessAdapterHTTPTransferDelegate.willPerformHTTPRedirection` の
-/// キャンセル済み・先行拒否済み・完了済みガード（非追跡・先行エラー非上書き）を守る。
 extension HarnessAdapterHTTPTransportTests {
   private struct RedirectFixture {
     let origin = URL(string: "https://origin.example/start.zip")!
@@ -24,16 +22,12 @@ extension HarnessAdapterHTTPTransportTests {
     }
   }
 
-  /// キャンセル後・先行拒否後・完了後に到達したリダイレクトはいずれも追跡せず（`nil`）、
-  /// `.cancelled` や先行拒否エラーを後続のリダイレクト失敗で上書きしない。
   func testRedirectDelegateGuardsAfterCancelRejectionAndCompletion() throws {
     let fx = RedirectFixture()
     defer { fx.session.invalidateAndCancel() }
 
-    // 1. キャンセル後: onProgress で直列 delegateQueue を保持し、自動完了と競合せず非追跡・非上書きを検証。
     assertCancelledRedirectGuard(fx)
 
-    // 2. 先行拒否（404）後: 正当・非 HTTPS いずれのリダイレクトも追跡せず先行エラーを保持する。
     let (rejectedDelegate, rejectedOutcome) = startMemoryDelegate(url: fx.origin, finishOK: false)
     let resp404 = HTTPURLResponse(
       url: fx.origin, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: nil)!
@@ -49,7 +43,6 @@ extension HarnessAdapterHTTPTransportTests {
     pumpMain(until: { rejectedOutcome.get() != nil }, "先行拒否 delegate 完了待ち")
     assertAdapterError(rejectedOutcome.get(), equals: .httpError(statusCode: 404))
 
-    // 3. 完了後: 200 OK で自然完了させ（セッション即破棄）、後続リダイレクトを追跡しない。
     let (completedDelegate, completedOutcome) = startMemoryDelegate(url: fx.origin, finishOK: true)
     pumpMain(until: { completedOutcome.get() != nil }, "完了済み delegate 完了待ち")
     if case .failure(let error) = completedOutcome.get() {

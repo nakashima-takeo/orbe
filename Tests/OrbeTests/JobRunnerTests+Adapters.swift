@@ -4,13 +4,11 @@ import XCTest
 
 @testable import Orbe
 
-/// ACP アダプタを導入している間と、導入できないときの、`harness` のステップ。codex を、カスタムコマンドではなく、導入したアダプタで動かす。
 extension JobRunnerTests {
   private typealias Support = HarnessEngineTestSupport
 
   private static let place = "Install or fix it in Settings > Harness > ACP Adapters."
 
-  /// 会話を始めるステップだけでなく、始める前にモデルを確かめるステップも、導入が終わってから、導入したアダプタで動く。
   func testAnAgentStartsOnceItsAdapterIsInstalled() throws {
     let gate = AsyncGate()
     let models = StubHarnessModelProbeProvider()
@@ -41,8 +39,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 導入を待つ時間も、時間の上限に数える。上限・中断・Orbe の終了は、導入の終わりを待たずに効く。新しい会話でも、前の会話を
-  /// 続けるときも同じ。
   func testAnAgentWaitingForItsAdapterStopsAtOnce() throws {
     let gate = AsyncGate()
     try installCodex(isTimed: true) { _ = await gate.wait() }
@@ -67,7 +63,6 @@ extension JobRunnerTests {
     XCTAssertEqual(harness.adapterCoordinator.installingKinds, [.codex], "導入は続く")
   }
 
-  /// 導入を待つ間にフォルダが無くなると、導入できても会話を始めず、フォルダが無いことを理由に失敗する。
   func testAnAgentWhoseFolderDisappearsDuringTheInstallFails() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("worktree", isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -88,7 +83,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 導入に失敗すると、CLI を指定したステップは、原因と直す場所を示して失敗する。指定していなければ、優先順の次の候補で動く。
   func testAnAgentWhoseAdapterCannotBeInstalledFailsOrUsesTheNextCLI() throws {
     let gate = AsyncGate()
     try installCodex(customizing: [.claude]) {
@@ -114,7 +108,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try cli(of: run, "a"), .claude)
   }
 
-  /// 導入が始まっていなければ、待たずに失敗する。公式 Registry を読めないために始まらないときは、その原因も示す。
   func testAnAgentWithoutItsAdapterFailsWithTheCause() throws {
     try Support.stageBundledOrbeMcp()
     let settings = Self.fakeHarnessSettings([])
@@ -137,9 +130,6 @@ extension JobRunnerTests {
       reason.contains("was not found. The Official Registry could not be read: "), reason)
   }
 
-  // MARK: - 準備
-
-  /// `customizing` の CLI だけを偽の CLI にして開き、codex の導入を始める。偽の CLI を、codex のアダプタとして配る。
   private func installCodex(
     customizing kinds: [HarnessAgentKind] = [], isTimed: Bool = false,
     beforeDownload: @escaping @Sendable () async throws -> Void
@@ -160,7 +150,6 @@ extension JobRunnerTests {
     coordinator.install(kind: .codex)
   }
 
-  /// codex の導入を待つステップと、その始め方。新しい会話と、前の会話の続き。続ける会話は、先に偽の CLI で作っておく。
   private func agentsWaitingForCodex(
     _ fields: JobFields = [:]
   ) throws -> [(step: String, begin: () throws -> UUID)] {
@@ -192,7 +181,6 @@ extension JobRunnerTests {
     ]
   }
 
-  /// 会話のプロセスの起動コマンドが決まるのを待っている。
   private var isConnecting: Bool {
     harness.hubRegistry.entries.values.contains {
       if case .starting(let hub) = $0 { hub.rootSession.process == .connecting } else { false }

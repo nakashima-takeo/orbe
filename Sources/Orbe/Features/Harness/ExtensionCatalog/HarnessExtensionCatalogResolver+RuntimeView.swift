@@ -18,7 +18,6 @@ struct HarnessExtensionRuntimeRole: Equatable, Sendable {
   let name: HarnessIdentifier.QualifiedName
   let source: HarnessRoleSource
   let description: String
-  /// 非 `nil` のときだけ子システムプロンプトへ追記する。
   let instructions: String?
   let overridesUser: Bool
 
@@ -27,14 +26,12 @@ struct HarnessExtensionRuntimeRole: Equatable, Sendable {
   }
 }
 
-/// 実行エンジン・`/` 補完向けの実行用ビュー。第 1 フェーズの読込結果だけから構築する。
 struct HarnessExtensionRuntimeView: Equatable, Sendable {
   enum Kind: Equatable, Sendable {
     case skill
     case role
   }
 
-  /// 拒否理由の判定に使う、パッケージ内の要素名と健全性。
   struct PackageState: Equatable, Sendable {
     var isValid = true
     var skillsIncomplete = false
@@ -83,14 +80,10 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
     let repositoryPluginsIncomplete: Bool
   }
 
-  /// 修飾名の生 UTF-8 昇順。
   let skills: [HarnessExtensionRuntimeSkill]
-  /// 修飾名の生 UTF-8 昇順。
   let roles: [HarnessExtensionRuntimeRole]
-  /// 2 層合成と衝突除外を経た外部 MCP サーバー（サーバー名の生 UTF-8 昇順）。
   let mcpServers: [HarnessExtensionRuntimeMCPServer]
   let mcpCollisions: [HarnessExtensionMCPCollision]
-  /// 実行順（ユーザー層単発 → 信頼済みリポジトリ層単発 → プラグイン名の生 UTF-8 昇順）。各パッケージ内は定義順。
   let hooks: [HarnessExtensionRuntimeHook]
   let userRuntimeIncomplete: Bool
   let repositoryRuntimeIncomplete: Bool
@@ -136,7 +129,6 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
     return .unavailable(reason: rejection.reason(for: qualified, kind: .role))
   }
 
-  /// 起動時の所属層に固定して継続する。別の層の同名定義へは切り替えない。
   func resolveRoleForResume(
     _ identity: HarnessRoleIdentity
   ) -> HarnessExtensionResolution<HarnessExtensionRuntimeRole> {
@@ -165,7 +157,6 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
     source == .repository ? "リポジトリ層" : "ユーザー層"
   }
 
-  /// 字句規約に違反するスキル名を走査前に拒否する理由。
   static func invalidSkillNameReason(_ name: String) -> String {
     let label = HarnessExtensionDiagnostic.safeLabel(name)
     if HarnessIdentifier.isReservedStandaloneSkillName(name) {
@@ -174,7 +165,6 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
     return "スキル名「\(label)」が規約に違反しています。"
   }
 
-  /// 字句規約に違反する役割名を走査前に拒否する理由。
   static func invalidRoleNameReason(_ name: String) -> String {
     "役割名「\(HarnessExtensionDiagnostic.safeLabel(name))」が規約に違反しています。"
   }
@@ -183,7 +173,6 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
 extension HarnessExtensionRuntimeView.RejectionIndex {
   typealias Kind = HarnessExtensionRuntimeView.Kind
 
-  /// 無効化 → 信頼済みリポジトリの破損プラグイン → 同プラグイン内の破損・不在 → 定義の破損 → 読込不完全 → 不在の順。
   func reason(for name: HarnessIdentifier.QualifiedName, kind: Kind) -> String {
     let label =
       "\(kind == .skill ? "スキル" : "役割")「\(HarnessExtensionDiagnostic.safeLabel(name.rawValue))」"
@@ -221,7 +210,6 @@ extension HarnessExtensionRuntimeView.RejectionIndex {
       scope: "のプラグイン一覧")
   }
 
-  /// リポジトリ層の定義を使えない理由（設定を読み込めない・未信頼）。信頼済みなら `nil`。
   func untrustedRepositoryReason(_ name: HarnessIdentifier.QualifiedName) -> String? {
     let label = HarnessExtensionDiagnostic.safeLabel(name.rawValue)
     switch policy {
@@ -233,7 +221,6 @@ extension HarnessExtensionRuntimeView.RejectionIndex {
     }
   }
 
-  /// 信頼済みリポジトリ層のプラグインは、破損や打切りがあってもユーザー層の同名プラグインへ切り替えず、要素も統合しない。
   private func repositoryPluginReason(
     _ repository: HarnessExtensionRuntimeView.PackageState,
     user: HarnessExtensionRuntimeView.PackageState?,
@@ -268,8 +255,6 @@ extension HarnessExtensionRuntimeView.RejectionIndex {
 }
 
 extension HarnessExtensionCatalogResolver {
-  /// 実行対象のプラグインのパッケージ。信頼済みリポジトリ層の同名プラグインはユーザー層を丸ごと置き換え、破損や
-  /// 打切りでもユーザー層へ戻さない。
   static func activePluginPackages(
     _ layers: LoadedLayers
   ) -> [(package: HarnessExtensionPackage, overridesUser: Bool)] {
@@ -285,7 +270,6 @@ extension HarnessExtensionCatalogResolver {
     return packages
   }
 
-  /// 第 1 フェーズの読込結果（`user`・`repository`）と無効化プラグイン名だけから構築する。
   static func runtimeView(_ layers: LoadedLayers) -> HarnessExtensionRuntimeView {
     let repository = layers.repository
     let userPlugins = pluginsByName(layers.user.plugins.plugins)
@@ -314,7 +298,6 @@ extension HarnessExtensionCatalogResolver {
       repositoryRuntimeIncomplete: repository?.incomplete ?? false, rejection: rejection)
   }
 
-  /// 信頼済みリポジトリ層の有効な単発定義だけが同名のユーザー層定義を上書きする（破損時はユーザー層を残す）。
   private static func standaloneSkills(
     user: HarnessExtensionPackage, repository: HarnessExtensionPackage?
   ) -> [HarnessExtensionRuntimeSkill] {

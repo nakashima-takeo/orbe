@@ -1,10 +1,8 @@
 import Foundation
 import OrbeJobCore
 
-/// ジョブから利用者への知らせ。
 struct JobNotice: Equatable {
   enum Event: Equatable {
-    /// `run` は、いちばん外側の実行。
     case waitingInput(run: UUID, ConversationWait)
     case failed(run: UUID)
     case succeeded(run: UUID)
@@ -31,8 +29,6 @@ struct JobNotice: Equatable {
   }
 }
 
-/// 会話が確認待ちになってから、答えを受け取るか終わるまでの 1 回。
-/// その間に問い合わせが増えても、同じ 1 回とみなす。
 struct ConversationWait: Equatable {
   let id = UUID()
   let conversation: UUID
@@ -51,12 +47,10 @@ extension JobNotice {
     self.init(run.job, run.definition, event, kind)
   }
 
-  /// `outermost` は、いちばん外側の実行。
   init?(_ wait: ConversationWait, in outermost: JobRun) {
     self.init(outermost, .waitingInput(run: outermost.id, wait), .waitingInput)
   }
 
-  /// 知らせるのは、いちばん外側の実行の成功と失敗だけ。
   init?(ended run: JobRun) {
     guard run.caller == nil else { return nil }
     switch run.status {
@@ -66,7 +60,6 @@ extension JobNotice {
     }
   }
 
-  /// 止めたきっかけのほかは、ジョブの作業が行われないのは実行が失敗したときと同じなので、`notify` では失敗として扱う。
   init?(_ problem: EventTriggerState.Problem, of trigger: EventTrigger) {
     self.init(
       trigger.address.job, trigger.definition,
@@ -76,7 +69,6 @@ extension JobNotice {
 }
 
 extension JobRunner {
-  /// きっかけの状態を、保存した `states` に替える。新しく起きた問題の知らせを返す。
   func apply(_ states: [TriggerAddress: EventTriggerState]) -> [JobNotice] {
     states.sorted { $0.key < $1.key }.flatMap { address, state -> [JobNotice] in
       let known = eventTriggers[address]?.state.problems ?? []
@@ -87,14 +79,12 @@ extension JobRunner {
     }
   }
 
-  /// きっかけに今ある問題の知らせ。
   var triggerProblemNotices: [JobNotice] {
     eventTriggers.values.flatMap { trigger in
       trigger.state.problems.compactMap { JobNotice($0, of: trigger) }
     }
   }
 
-  /// 知らせるかどうかをまだ決めていない確認待ちの知らせ。
   func takeWaitNotices() -> [JobNotice] {
     conversations.filter { $0.wait != $0.consideredWait }.compactMap { running in
       running.consideredWait = running.wait
@@ -102,7 +92,6 @@ extension JobRunner {
     }
   }
 
-  /// 確認待ちの知らせ。長く待っている順に並ぶ。
   var waitNotices: [JobNotice] {
     conversations.filter { $0.wait == $0.consideredWait }
       .compactMap { running in
@@ -118,7 +107,6 @@ extension JobRunner {
 }
 
 extension ActiveJobRuns {
-  /// `run` を呼んだ実行。内側から外側へ並ぶ。
   func callers(of run: JobRun) -> [JobRun] {
     Array(sequence(first: run) { run in run.caller.flatMap { self[$0.run] } }.dropFirst())
   }

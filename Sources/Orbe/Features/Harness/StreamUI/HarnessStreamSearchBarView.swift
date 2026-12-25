@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// 会話内検索のバー。枠と件数は端末の検索バーと共有し、キーは面の単一関門が裁く。
 struct HarnessStreamSearchBarView: View {
   let stream: HarnessStreamModel
 
@@ -36,7 +35,6 @@ struct HarnessStreamSearchBarView: View {
           onCommit: {},
           onKeyCommand: { _ in false }
         )
-        // 欄の下端はベースラインではないので、件数と揃う位置を渡す。
         .alignmentGuide(.firstTextBaseline) { _ in Self.baseline }
       }
       .padding(.top, Theme.Layout.harnessSearchBarTopInset)

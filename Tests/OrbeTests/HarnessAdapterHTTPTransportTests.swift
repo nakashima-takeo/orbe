@@ -5,12 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `URLSessionHarnessAdapterHTTPTransport` の HTTPS 限定・クロスオリジンリダイレクト検証・
-/// `200` 限定・サイズ上限即中断・排他新規作成・キャンセル時部分ファイル削除を
-/// `URLProtocol` スタブ経由（外部通信ゼロ）で守る。
-///
-/// 壊れると何が起きるか: 非 HTTPS 降格リダイレクトが素通りする、拒否理由が `3xx` エラーに潰れる、
-/// クロスオリジン遷移で資格情報ヘッダが漏洩する、肥大応答やキャンセル後に壊れた部分ファイルが残る。
 final class HarnessAdapterHTTPTransportTests: OrbeTestCase {
   override func tearDown() {
     StubURLProtocol.reset()
@@ -29,8 +23,6 @@ final class HarnessAdapterHTTPTransportTests: OrbeTestCase {
     )
   }
 
-  /// クロスオリジン HTTPS リダイレクト（拡張子なし遷移先）で `GET` 化・認証/Cookie 除去を行い、
-  /// `0o600` ファイル保存と `Content-Length` 不明時の `totalBytes: nil` 正規化を行う。
   func testFetchAndDownloadWithCrossOriginHTTPSRedirect() throws {
     let seenRequests = LockedBox<[URLRequest]>([])
     let targetURL = URL(string: "https://assets.other-origin.example/blob-12345")!
@@ -98,8 +90,6 @@ final class HarnessAdapterHTTPTransportTests: OrbeTestCase {
     )
   }
 
-  /// リダイレクト先での非 HTTPS 降格・資格情報付き遷移は `3xx` でなく `.insecureURL`、
-  /// 回数上限超過は `.tooManyRedirects`、非 `200` は `.httpError`、既存ファイル上書きは拒否する。
   func testRejectsInsecureRedirectsNon200AndExistingDestination() throws {
     let transport = makeTransport(maxRedirects: 2)
     let origin = URL(string: "https://origin.example/start.zip")!
@@ -184,12 +174,10 @@ final class HarnessAdapterHTTPTransportTests: OrbeTestCase {
     XCTAssertEqual(try Data(contentsOf: existing), Data("keep".utf8))
   }
 
-  /// `expectedContentLength` 超過・チャンク累積超過・進行中キャンセルはいずれも即中断し部分ファイルを削除する。
   func testSizeLimitAndCancellationCleanUpPartialFile() throws {
     let transport = makeTransport()
     let url = URL(string: "https://origin.example/large.zip")!
 
-    // Content-Length 宣言超過（Content-Type 明示で CFNetwork の MIME sniffing 保留を避け即中断を観察）
     let headerCancelled = LockedBox(false)
     StubURLProtocol.setHandler(
       start: { proto in
@@ -215,8 +203,6 @@ final class HarnessAdapterHTTPTransportTests: OrbeTestCase {
     assertInFlightCancellationCleansPartialFile(transport: transport, url: url)
   }
 
-  /// 事前キャンセル済み `Task` と `didBecomeInvalidWithError`（`didCompleteWithError` 未達）が
-  /// continuation をハングさせずにエラー終了し部分ファイルを削除する。
   func testPreCancelledDownloadAndSessionInvalidationDoNotHang() throws {
     let transport = makeTransport()
     let url = URL(string: "https://origin.example/never.zip")!
@@ -246,7 +232,6 @@ final class HarnessAdapterHTTPTransportTests: OrbeTestCase {
     XCTAssertFalse(called.get(), "事前キャンセルでは通信を開始しない")
     XCTAssertFalse(FileManager.default.fileExists(atPath: destPre.path))
 
-    // didBecomeInvalidWithError(nil) は正常扱いにせず networkError で continuation を回収する。
     let destInv = TestScratch.caseDir.appendingPathComponent("invalidated.zip")
     let fd = Darwin.open(destInv.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
     XCTAssertGreaterThanOrEqual(fd, 0)

@@ -3,9 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// provider が git の事実から組む、作成行とベースの選択肢の材料と「今の worktree」（実 git の一時リポジトリ）。
-/// 壊れると、git が受け付けない名前や git に拒まれる作成先に作成行が出る・消えたブランチを「前回」として
-/// 出す・非 git でパレットの ↵ が空振りする・パレットの ↵ が今いるのと別の worktree を開く、のどれかになる。
 @MainActor
 final class WorktreePaletteProviderTests: OrbeTestCase {
   private var dir: URL!
@@ -17,8 +14,6 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     dir = URL(fileURLWithPath: String(cString: realpath(created.path, nil)))
   }
 
-  /// git が別のブランチ名へ展開する入力（`@{-1}` など）には作成行を出さない。展開結果の名前で作られ、
-  /// 行に出した名前と別のブランチ・worktree ができるため。git が拒否する名前にも出さず、普通の名前には出る。
   func testInputGitExpandsToAnotherBranchHasNoCreateRow() throws {
     let repo = try makeRepository()
     XCTAssertTrue(run(["checkout", "-q", "-b", "feat"], cwd: repo).isSuccess)
@@ -44,8 +39,6 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     }
   }
 
-  /// 非 git の場所は「このディレクトリ」の 1 行だけで、作成行もベースの選択肢も材料を持たない。開いた直後の ↵ は
-  /// 一覧が届いたらその行を開く。
   func testOutsideARepositoryListsOnlyThisDirectory() {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
@@ -62,8 +55,6 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     XCTAssertEqual(executed, [.directory(path: dir.path)], "一覧より前の ↵ を空振りさせない")
   }
 
-  /// ベースの事実: 前回は今の列挙にあるときだけ、現在は今の worktree のブランチ。作成行の規則は
-  /// ローカルブランチと既存の worktree の作成先を塞ぐ。
   func testBaseFactsAndNewBranchRulesFollowTheRepository() throws {
     let repo = try makeRepository()
     XCTAssertTrue(run(["branch", "release"], cwd: repo).isSuccess)
@@ -95,8 +86,6 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     XCTAssertTrue(r.allows("feat/new"))
   }
 
-  /// git の列挙が着地するまでは、描き直しの契機が来ても一覧を「ロード済み」にしない。開いた直後の ↵ は
-  /// 預かられ、一覧が届いてから今の worktree を 1 回だけ開く。
   func testEnterBeforeTheGitListingLandsOpensTheCurrentWorktreeOnceItArrives() throws {
     let repo = try makeRepository()
     let model = WorktreePaletteModel()
@@ -117,8 +106,6 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     XCTAssertEqual(executed, [.directory(path: repo)])
   }
 
-  /// 作成先のテンプレートが symlink 配下でも、実体の消えた登録（prunable）と同じ場所になる名前には
-  /// 作成行を出さない。git の一覧は登録を実パスで返し、作成先はまだ無いので、字面では一致しない。
   func testNameLandingOnAPrunableWorktreeBehindASymlinkIsNotCreatable() throws {
     let repo = try makeRepository()
     let real = dir.appendingPathComponent("real").path
@@ -144,8 +131,6 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     XCTAssertTrue(rules.allows("feat/new"))
   }
 
-  /// symlink 経由のパスで登録された worktree で開いても、その worktree の行は登録のパスで出て、ベースの「現在」は
-  /// その worktree のブランチになる。
   func testCurrentWorktreeRegisteredThroughASymlinkIsTheCurrentBase() throws {
     let repo = try makeRepository()
     let real = dir.appendingPathComponent("real").path
@@ -171,7 +156,6 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     XCTAssertEqual(model.baseFacts?.current, "feat", "ベースの「現在」はその worktree のブランチ")
   }
 
-  /// `dir/repo` に 1 コミットのリポジトリを作る。
   private func makeRepository() throws -> String {
     let repo = dir.appendingPathComponent("repo")
     try TempGitRepo.place(at: repo)

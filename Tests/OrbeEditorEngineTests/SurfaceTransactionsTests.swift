@@ -5,10 +5,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の取引をまとめて確定する——載せる側がまとめた操作の中の面は、操作の終わりに 1 回だけ確定し、相手どうしの 2 面
-/// （並びの左右の面の区画）は取引を共にし、相手が閉じた面は相手と同じ高さの空きを 0 にする。壊れると、差分を開くたびに
-/// 全部の行を何度も折り返して待たされる、並列の差分で片側だけが先に確定して左右の行がずれたコマが出る、インラインに
-/// 替えた後も相手の絵の高さの空きが残る。
 @MainActor
 final class SurfaceTransactionsTests: EngineTestCase {
   private let size = CGSize(width: 400, height: 300)
@@ -23,7 +19,6 @@ final class SurfaceTransactionsTests: EngineTestCase {
     return (a, b)
   }
 
-  /// まとめた操作の中では確定せず、終わりに 1 回だけ確定する。確定の後の仕事は、確定した値を読む。
   func testOperationsInOneBatchSettleOnceAtTheEnd() throws {
     let opened = try open(rows(200), size: size)
     let surface = opened.surface
@@ -46,7 +41,6 @@ final class SurfaceTransactionsTests: EngineTestCase {
     XCTAssertGreaterThan(try XCTUnwrap(seen.first), before.visibleLines, "最後に置いた大きさで確定する")
   }
 
-  /// まとめた操作の中で幅を 2 回変えても、全部の行の折り返しは 1 回——縦の並びの版は、別々に確定したときより少なく進む。
   func testABatchWrapsAllLinesOnce() throws {
     let text = rows(50, width: 200)
     let separateOpened = try open(text, size: size)
@@ -71,7 +65,6 @@ final class SurfaceTransactionsTests: EngineTestCase {
     XCTAssertEqual(batched.rows.wrapping?.width, separate.rows.wrapping?.width)
   }
 
-  /// まとめた操作の中で作った面も、操作の終わりに、置いた並びを描く材料へ出す。
   func testASurfaceMadeInsideABatchDrawsTheRowsPlacedInIt() throws {
     var made: Result<Opened, Error>?
     transactMetalTextSurfaces {
@@ -85,7 +78,6 @@ final class SurfaceTransactionsTests: EngineTestCase {
     XCTAssertEqual(surface.drawn.rows.lineHeight, surface.rows.lineHeight)
   }
 
-  /// 片方の面の取引の中で、もう片方の面に行った操作は、その取引の終わりに一緒に確定する。
   func testASurfaceTouchedInsideItsPartnersTransactionSettlesWithIt() throws {
     let (a, b) = try pair()
     a.surface.flush()
@@ -98,7 +90,6 @@ final class SurfaceTransactionsTests: EngineTestCase {
     XCTAssertEqual(b.surface.drawn.rows.heights, [45])
   }
 
-  /// 相手を持たない面は、ほかの面の取引の中でも、その場で確定する。
   func testAnUnrelatedSurfaceSettlesOnItsOwn() throws {
     let a = try open(rows(20), size: size)
     let b = try open(rows(20), size: size)
@@ -111,7 +102,6 @@ final class SurfaceTransactionsTests: EngineTestCase {
     }
   }
 
-  /// 片方の面を閉じると、相手の関係が外れる——残った面は、相手と同じ高さの空きの高さが 0 になる。
   func testClosingASurfaceLeavesItsPartnerOnItsOwn() throws {
     let (a, b) = try pair()
     let box = BoxZone(height: 45)

@@ -1,7 +1,6 @@
 import SwiftUI
 
 extension MarkGlyphKind {
-  /// 建築的 6 歯歯車の輪郭＋中心穴（viewBox 16×16・60° 回転対称）。
   static func gearPath(scale k: CGFloat) -> Path {
     let cx: CGFloat = 8
     let cy: CGFloat = 8
@@ -53,7 +52,6 @@ extension MarkGlyphKind {
   }
 }
 
-/// 建築的 6 歯歯車の図形（viewBox 16×16）。`GearGlyph` が塗り層・線層の両方で共有する。
 struct GearShape: Shape {
   func path(in rect: CGRect) -> Path {
     let k = min(rect.width, rect.height) / 16
@@ -61,7 +59,6 @@ struct GearShape: Shape {
   }
 }
 
-/// 建築的 6 歯デュオトーン歯車。`fillOpacity` で内部の透過塗りを制御する（既定 0.15・ホバー 0.27）。
 struct GearGlyph: View {
   let size: CGFloat
   let color: Color

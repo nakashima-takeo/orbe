@@ -4,12 +4,9 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 文書——開く・編集を追う・保存の往復・未保存の通知・15 言語の色付け・編集後の役割。
-/// 壊れると保存した内容が本文と違う、色が編集に付いてこない、未保存の印が出ない。
 @MainActor
 final class EditorDocumentTests: XCTestCase {
   private let registry = LanguageRegistry(queriesRoot: Queries.root)
-  /// 作業ディレクトリの中に、呼ぶたびに別の場所へファイルを置く。
   private func temp(_ name: String, _ text: String) throws -> URL {
     let dir = TestScratch.caseDir.appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -26,8 +23,6 @@ final class EditorDocumentTests: XCTestCase {
     )
   }
 
-  // MARK: - 読む
-
   func testReadRequiresUTF8() throws {
     let url = try temp("bin", "")
     try Data([0xff, 0xfe, 0x00, 0xc3]).write(to: url)
@@ -40,10 +35,6 @@ final class EditorDocumentTests: XCTestCase {
     }
   }
 
-  // MARK: - 写し
-
-  /// 本文を持たない面は、知らせ（役割の変化・行の印）を受けたときに文書の写しを引いて描く。文書はどの知らせも写しを
-  /// 更新した後に出すので、引いた写しは面の本文と同じで、版は文書の今の版。壊れると面が 1 つ前の本文で印や色を描く。
   func testContentPulledOnNoticesIsCurrent() throws {
     let url = try temp("a.swift", "let a = 1\nlet b = 2\n")
     let (document, surface) = try open(url)
@@ -60,8 +51,6 @@ final class EditorDocumentTests: XCTestCase {
     }
     XCTAssertEqual(document.surfaceContent(surface).version, document.version)
   }
-
-  // MARK: - 編集と保存
 
   func testEditThenSaveRoundTripsPreservingLineEndings() throws {
     let url = try temp("a.txt", "one\r\ntwo\n")
@@ -86,8 +75,6 @@ final class EditorDocumentTests: XCTestCase {
     XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "# one!\r\ntwo\n")
   }
 
-  /// 未保存は本文が保存時の本文と違うかで決まる——打って消す・同じ長さの打ち換えを戻す・保存した後に戻すのどれでも、
-  /// 保存時の本文に戻れば解ける。長さが同じ編集の直後は裏で比べ終わるまで未保存に見える（安全側）。
   func testDirtyFollowsWhetherTheTextDiffersFromTheSavedText() throws {
     let url = try temp("a.txt", "abc\n")
     let (document, surface) = try open(url)
@@ -120,9 +107,6 @@ final class EditorDocumentTests: XCTestCase {
     XCTAssertEqual(dirtyChanges, [true, false, true, false, true, false, true, false])
   }
 
-  // MARK: - 色付け
-
-  /// 見本ファイルの中で、この役割にこの文字列が塗られているはず、という 1 件。
   private struct Expectation {
     let file: String
     let role: SyntaxRole
@@ -134,7 +118,6 @@ final class EditorDocumentTests: XCTestCase {
     }
   }
 
-  /// 15 言語の見本がそれぞれ色付きで開け、見本の中身から期待できる役割が付く。
   func testEverySampleLanguageHighlights() throws {
     let expectations: [Expectation] = [
       Expectation("sample.swift", .keyword, "struct"),
@@ -175,7 +158,6 @@ final class EditorDocumentTests: XCTestCase {
     XCTAssertEqual(documents.count, SyntaxLanguage.allCases.count, "15 言語すべてを見た")
   }
 
-  /// injections: HTML の script / style の中身が JavaScript / CSS として色付く。
   func testInjectionsColorNestedLanguages() throws {
     let (document, surface) = try open(Queries.samples.appendingPathComponent("sample.html"))
     XCTAssertTrue(surface.texts(of: .function).contains("getElementById"), "script の中の JavaScript")
@@ -183,8 +165,6 @@ final class EditorDocumentTests: XCTestCase {
     withExtendedLifetime(document) {}
   }
 
-  /// 構文木が変わらない編集でも、字の中身で役割が決まる箇所（JS の大文字で始まる識別子）の役割は正しくなる——`Foo` の
-  /// F を消すと `oo` は変数の色になる。裏の仕事は、構文木が変わった区間だけでなく編集の区間に掛かる行も作り直す。
   func testRolesDecidedByTheTextFollowEditsThatKeepTheTree() throws {
     let (document, surface) = try open(try temp("c.js", "const a = Foo;\n"))
     XCTAssertTrue(document.waitUntilCaughtUp())
@@ -196,9 +176,6 @@ final class EditorDocumentTests: XCTestCase {
       role(at: 10, in: document.roles.roles(in: NSRange(location: 10, length: 2))), .variable)
   }
 
-  /// 乱択の編集（字の中身で役割が決まる capture を持つ JS。1 字の削除・置換・コメントや文字列の開閉・改行を含み、
-  /// 裏を待たずに続けて打つ回もある）の後、裏で追った役割の並びは、同じ本文を開き直して作ったものと一致する——
-  /// 作り直す範囲の取り方に漏れが無い。
   func testRolesAfterRandomEditsEqualAFreshlyOpenedDocument() throws {
     var generator = SeededGenerator(seed: 3)
     let line = "const Foo = new Bar(\"x\"); // Baz\nlet v = Foo.qux + `t${Bar}`;\n"
@@ -234,8 +211,6 @@ final class EditorDocumentTests: XCTestCase {
     }
   }
 
-  /// 本文が空のコードファイルでも、裏の仕事は今の版の結果を置く——初めて見せるときに上限まで待たず、追いつくのを待つ口が
-  /// 時間切れにならない。全文を消して空になったときも同じ。
   func testAnEmptyCodeFileCatchesUp() throws {
     let (empty, _) = try open(try temp("e.swift", ""))
     XCTAssertTrue(empty.waitUntilCaughtUp(timeout: 1), "空で開いた")
@@ -245,8 +220,6 @@ final class EditorDocumentTests: XCTestCase {
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 1), "全文を消して空になった")
   }
 
-  /// 役割が変わらない打鍵（識別子の途中）では、裏から「役割が変わった」は届かない——面とミニマップが同じ行を塗り直さない。
-  /// 役割が変わる打鍵では、変わった字が届く。
   func testOnlyEditsThatChangeRolesReportChangedRoles() throws {
     let (document, surface) = try open(try temp("g.swift", "let abc = 1\n"))
     XCTAssertTrue(document.waitUntilCaughtUp())
@@ -261,10 +234,6 @@ final class EditorDocumentTests: XCTestCase {
         .contains(integersIn: 3..<6), "コメントになった let は役割が変わった")
   }
 
-  /// 役割の答えは区間の切り方に依らない——tree-sitter は区間と交差する**マッチ**を返し、その capture は区間の外へ
-  /// はみ出しうる。はみ出しを答えると、裏の仕事が文書を区切りごとに作るたびに区切りの外の字の色が変わる（Go の
-  /// `NewLineIndex` が 1 文字の挿入で function 色になる）。編集の後の本文で、いろいろな位置から切った区間の答えが、
-  /// 全文の答えをその区間で切ったものと一致することを見る。
   func testRolesDoNotDependOnWhereTheRangeIsCut() throws {
     for sample in ["sample.go", "sample.sh", "sample.md"] {
       let (layer, text) = try parsed(sample, inserting: "x")
@@ -284,8 +253,6 @@ final class EditorDocumentTests: XCTestCase {
     }
   }
 
-  /// 区間が文字列の途中から始まっても、その中の細かい役割（`$` と `1`）を文字列の広い capture で潰さない。injection
-  /// でも同じ——Markdown のコードフェンス全体を覆う capture が、フェンスの中の Swift の `let` を潰さない。
   func testARangeStartingInsideAStringKeepsTheFineRoles() throws {
     let (shell, shellText) = try parsed("sample.sh")
     let quote = try XCTUnwrap(location(of: "\"$1\"", in: shellText))
@@ -300,7 +267,6 @@ final class EditorDocumentTests: XCTestCase {
     XCTAssertEqual(role(at: keyword + 1, in: fenced), .keyword, "`let` の色は区間の端で変わらない")
   }
 
-  /// 見本を構文層で解析する（`inserting` があれば真ん中に挿入して差分解析した後）。
   private func parsed(_ sample: String, inserting insertion: String? = nil) throws -> (
     SyntaxLayers, TextRope
   ) {
@@ -325,7 +291,6 @@ final class EditorDocumentTests: XCTestCase {
     return (layer, text)
   }
 
-  /// 字ごとの役割。
   private func perUnit(_ spans: [HighlightSpan], length: Int) -> [SyntaxRole?] {
     var result = [SyntaxRole?](repeating: nil, count: length)
     for span in spans {
@@ -338,7 +303,6 @@ final class EditorDocumentTests: XCTestCase {
     spans.first { NSLocationInRange(offset, $0.range) }?.role
   }
 
-  /// 本文の中の文字列の位置（無ければ nil）。
   private func location(of needle: String, in text: TextRope) -> Int? {
     let range = (text.substring(NSRange(location: 0, length: text.length)) as NSString).range(
       of: needle)

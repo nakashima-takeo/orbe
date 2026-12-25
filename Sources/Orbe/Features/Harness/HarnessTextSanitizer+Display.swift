@@ -1,6 +1,5 @@
 import Foundation
 
-/// 不可視・偽装スカラー判定および `\u{XXXX}` 可視化（文書・厳格複数行・単一行コマンド／承認）の単一 SSOT。
 extension HarnessTextSanitizer {
   static let defaultUntrustedDisplayScalars = 32_768
 
@@ -11,15 +10,11 @@ extension HarnessTextSanitizer {
   }
 
   enum UntrustedDisplayMode: Equatable, Sendable {
-    /// 設定画面の Markdown・文書プレビュー用。`\n`・`\t`・絵文字合成（ZWJ/VS15/VS16）・通常空白を許容し、CRLF を LF へ正規化する。
     case multilineDocument
-    /// ツール実行承認 `.text` プレビュー・コード diff 用。`\n`・`\t`・ASCII 空白 `0x20` のみ許容し、CRLF を LF へ正規化する。
     case multilineStrict
-    /// コマンド・承認タイトル・選択肢・パス・信頼対象識別子・JSON/モデル名判定用。ASCII 空白 `0x20` のみ許容し改行を含め全可視化する。
     case singleLineCommand
   }
 
-  /// 絵文字合成（ZWJ / VS15 / VS16）を除いた不可視・偽装スカラーか判定する（除去系サニタイザと `.multilineDocument` 共用）。
   static func isDocumentHiddenScalar(_ scalar: UnicodeScalar) -> Bool {
     switch scalar.value {
     case 0x200D, 0xFE0E, 0xFE0F:
@@ -62,8 +57,6 @@ extension HarnessTextSanitizer {
     return "\\u{" + String(repeating: "0", count: 4 - hex.count) + hex + "}"
   }
 
-  /// 未信頼・長文テキストを 1 パス走査で表示整形する。
-  /// 出力スカラー数を `maxScalars` 以内で打ち切りつつ、全文内の不可視・偽装文字の有無も検出する。
   static func formatForUntrustedDisplay(
     _ raw: String,
     maxScalars: Int = defaultUntrustedDisplayScalars,
@@ -95,9 +88,6 @@ extension HarnessTextSanitizer {
       text: String(output), truncated: truncated, containsHiddenCharacters: containsHidden)
   }
 
-  /// 承認 UI ラベル向けの単一行可視化。ASCII 空白 `0x20` のみ前後 trim し、
-  /// 制御・不可視・非 ASCII 空白を `.singleLineCommand` で `\u{XXXX}` 可視化する。
-  /// 切り詰め発生時は最大 `limit` スカラ以内で末尾 `"…"` を付与する（同一 `limit` 再適用に冪等）。
   static func sanitizeApprovalSingleLine(
     _ raw: String,
     limit: Int = defaultTitleLimit
@@ -121,9 +111,6 @@ extension HarnessTextSanitizer {
     sanitizeApprovalCore(raw, limit: limit, edgeSpaces: .trim)
   }
 
-  /// 信頼対象・パス等の識別子向け単一行可視化。中間の ASCII 空白 `0x20` は保持しつつ、
-  /// 先頭・末尾の `0x20`（および空白のみの入力）を `\u{0020}` として可視化する。
-  /// 切り詰め発生時は最大 `limit` スカラ以内で末尾 `"…"` を付与する（同一 `limit` 再適用に冪等）。
   static func sanitizeApprovalIdentifier(
     _ raw: String,
     limit: Int = defaultTitleLimit

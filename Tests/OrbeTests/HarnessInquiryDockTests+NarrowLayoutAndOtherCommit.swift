@@ -5,16 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 許可確認カード下端応答行の広幅 1 行配置・狭幅 `ViewThatFits` 2 段化と物理的重なりゼロ・長ラベル幅クランプ、
-/// および質問型「その他（自由入力）」欄確定口（`handleOtherTextCommit(inquiryId:)`）の 350ms ガードと
-/// `inquiryId` 一致照合を守る。
-///
-/// 壊れると何が起きるか: 狭いウィンドウで選択肢ボタンと「以降すべて自動許可」リンクが重なる、または
-/// 長い選択肢ボタンがカード幅をはみ出す。質問の「その他」欄で前面復帰・切替直後の誤 `Enter` や
-/// 問い合わせ交代境界での古い ID 確定がガードを素通りして途中回答を誤送信する。
 extension HarnessInquiryDockTests {
-  /// `mountPreviewDockWindow(inquiries:width:)` と `WindowAXInspection` で、
-  /// 許可カード下端応答行が広幅で 1 行、狭幅で `ViewThatFits` 2 段化・物理的重なりゼロ・長ラベル幅超過なしを保つ。
   func testPermissionActionsLayoutSingleRowWideAndTwoRowsNarrowWithoutOverlap() throws {
     enableSwiftUIAccessibility()
     let allowOnce = "今回のみ許可"
@@ -34,21 +25,16 @@ extension HarnessInquiryDockTests {
           content: [.text("echo hi")])))
     let titles = [allowOnce, allowLong, reject]
 
-    // 1. 広幅（700pt）: 選択肢ボタン群と「以降すべて自動許可」リンクが同一行に並び重ならない。
     try verifyWidePermissionActionsSingleRow(
       inquiry: inquiry, optionTitles: titles, elevateTitle: elevateLabel)
 
-    // 2. 狭幅（240pt）: ViewThatFits で自動許可リンクが下段へ折り返され、物理的重なりゼロ＆カード幅超過なし。
     try verifyNarrowPermissionActionsTwoRowsAndClamped(
       inquiry: inquiry, optionTitles: titles, elevateTitle: elevateLabel, width: 240)
 
-    // 3. 超狭幅（200pt、optionButtonMaxWidth 240pt 未満）でも長ラベルボタンがカード幅内にクランプされる。
     try verifyNarrowPermissionActionsTwoRowsAndClamped(
       inquiry: inquiry, optionTitles: titles, elevateTitle: elevateLabel, width: 200)
   }
 
-  /// `handleOtherTextCommit(inquiryId:)` は 350ms ガード有効中および `inquiryId` 不一致で確定を抑止し、
-  /// 350ms 経過かつ ID 一致でのみ次問遷移・実ハブ回答送信を行う。
   func testQuestionOtherTextCommitRespects350msGuardInquiryIdAndSubmitsAfterInterval() throws {
     let env = try makeLiveStream(launcher: nil)
     let (hub, body, stream) = (env.hub, env.body, env.stream)
@@ -78,7 +64,6 @@ extension HarnessInquiryDockTests {
     pumpMain(until: { dock.activeInquiry != nil }, timeout: Support.timeout)
     let inquiryId = try XCTUnwrap(dock.activeInquiryId)
 
-    // 1. 出現直後 350ms 未満は非空「その他」確定を抑止する。
     dock.selectSingleOption(at: 1, focusOtherIfSelected: false)
     dock.updateOtherText("first-other", inquiryId: inquiryId, questionIndex: 0)
     clock += 0.34
@@ -87,7 +72,6 @@ extension HarnessInquiryDockTests {
       dock.questionDraft(for: inquiryId, count: 2).currentQuestionIndex, 0,
       "出現直後 350ms 未満は handleOtherTextCommit で次問遷移しない")
 
-    // 2. 350ms 経過後も inquiryId 不一致は抑止し、一致 ID で次問へ進んで 350ms ガードを再起動する。
     clock += 0.01
     dock.handleOtherTextCommit(inquiryId: "stale-id")
     XCTAssertEqual(
@@ -98,7 +82,6 @@ extension HarnessInquiryDockTests {
       dock.questionDraft(for: inquiryId, count: 2).currentQuestionIndex, 1,
       "350ms 経過＋ID 一致の handleOtherTextCommit で次問へ進む")
 
-    // 3. 最終問でも遷移直後 350ms 未満・ID 不一致を抑止し、経過＋一致で実ハブへ送信する。
     dock.selectSingleOption(at: 1, focusOtherIfSelected: false)
     dock.updateOtherText("second-other", inquiryId: inquiryId, questionIndex: 1)
     clock += 0.10
@@ -116,8 +99,6 @@ extension HarnessInquiryDockTests {
         .userAnswered(question: inquiryId, answers: ["first-other", "second-other"])))
     Support.waitForOutcomes(in: hub, atLeast: 1)
   }
-
-  // MARK: - Helpers
 
   private func verifyWidePermissionActionsSingleRow(
     inquiry: HarnessInquiry,

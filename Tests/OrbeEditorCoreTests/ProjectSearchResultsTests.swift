@@ -3,12 +3,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 検索結果の積み上げ——まとまりはパスの順、同じパスは 1 つ（置き直せば置き換わり、一致 0 なら消える）、一致の総数は
-/// 20000 で打ち切る（はみ出したまとまりは一致も区間も削る）。開いている文書のまとまりは編集に合わせて区間をずらし、ディスクの
-/// まとまりは開いた文書の区間に直せる。
-///
-/// 壊れると何が起きるか。結果の並びが届いた順に揺れる。同じファイルが二重に出る。上限を越えて集め main が詰まる、上限で
-/// 削った一致と地の区間が食い違う。編集の後に地が字からずれる。
 final class ProjectSearchResultsTests: XCTestCase {
   private func match(line: Int, column: Int, length: Int = 1) -> SearchMatch {
     SearchMatch(
@@ -47,7 +41,6 @@ final class ProjectSearchResultsTests: XCTestCase {
     XCTAssertNil(results.index(of: "a10.txt"))
   }
 
-  /// 並んだ列を一度に置くのは、1 つずつ置くのと同じ結果になる（置き換え・除去を含む）。
   func testSettingASortedBatchEqualsSettingOneByOne() {
     var base = ProjectSearchResults()
     for file in [disk("b", 1), disk("d", 2), disk("f", 1)] { base.set(file) }
@@ -61,8 +54,6 @@ final class ProjectSearchResultsTests: XCTestCase {
     XCTAssertEqual(together.files.map(\.path), ["a", "b", "e", "f", "g"])
   }
 
-  /// ファイルが移れば、まとまりは一致を保って新しいパスの位置へ移り、そのパスに在ったまとまりを置き換える。除くパスへ移った
-  /// まとまりは消える。
   func testMovedFilesTakeThePlaceOfTheirNewPath() {
     var results = ProjectSearchResults()
     for file in [disk("a/x", 2), disk("a/y", 1), disk("c/z", 1), disk("m/x", 3)] {
@@ -75,7 +66,6 @@ final class ProjectSearchResultsTests: XCTestCase {
     XCTAssertEqual(results.total, 3)
   }
 
-  /// 総数は上限で止まり、はみ出したまとまりは一致も文書の区間も削る。ちょうど上限でも打ち切りとして見せる。
   func testTheTotalStopsAtTheLimitTrimmingTheOverflowingFile() {
     var results = ProjectSearchResults()
     results.set(disk("a", ProjectSearchResults.limit - 2))
@@ -95,7 +85,6 @@ final class ProjectSearchResultsTests: XCTestCase {
     XCTAssertTrue(exact.isLimited, "ちょうど上限も打ち切り（その先を探していない）")
   }
 
-  /// 開いている文書のまとまりは編集に合わせて区間をずらし（掛かった一致は落とす）、版を進める。
   func testTrackingAnEditShiftsTheDocumentRangesAndDropsTouchedOnes() {
     var results = ProjectSearchResults()
     results.set(
@@ -122,7 +111,6 @@ final class ProjectSearchResultsTests: XCTestCase {
     XCTAssertEqual(results.total, 0)
   }
 
-  /// ディスクのまとまりを開いた文書に直す: 行頭 ＋ 行の中の位置。本文の行に収まらない一致は落とす。
   func testAttachingADiskFileMapsLinesToDocumentRanges() {
     var results = ProjectSearchResults()
     results.set(
@@ -140,9 +128,6 @@ final class ProjectSearchResultsTests: XCTestCase {
     XCTAssertEqual(results.total, 2)
   }
 
-  /// 区間の字は探した字（プレビューの一致）と照合する。ディスクのまとまりを直すとき・開いている文書のまとまりを見せるとき、
-  /// 字の違う一致は落とし、長くて頭だけを持つ一致は頭で照合する。壊れると、探した後にファイルが変わったとき無関係な字を
-  /// 一致として選ぶ。
   func testMatchesWhoseTextNoLongerAgreesAreDropped() {
     let found = { (line: Int, column: Int, text: String) in
       SearchMatch(

@@ -2,14 +2,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 切替パレット末尾の作成導線行 → 専用作成フォーム、という workspace 作成の唯一の入口の配線。
-///
-/// 壊れると何が起きるか: パレットに打った名前が作成フォームへ届かない（あるいはフォームが開かない）。
-/// 入口を 1 本に畳んだ目的そのものが消え、作成のたびに名前を打ち直すことになる。
 extension WindowControllerWorkspaceTests {
 
-  /// rootPath と別の cwd を持つタブ 1 枚の workspace を復元した WindowController。
-  /// パス既定がホームであって「アクティブタブの cwd」でも「workspace の rootPath」でもないことを区別できる形にしてある。
   private func restoreTabbedWorkspace() -> WindowController {
     WorkspacePersistence.save(
       WorkspacesFile(
@@ -22,15 +16,13 @@ extension WindowControllerWorkspaceTests {
     return WindowController()
   }
 
-  /// 一覧に無い文字列を打って作成導線行を Enter すると、その文字列を名前に持つ作成フォームが
-  /// リンク解除で開く。パス欄はアクティブタブの cwd に関わらずホーム（`~`）。
   func testTypedNameOpensCreateFormUnlinkedAtHome() throws {
     let wc = restoreTabbedWorkspace()
     wc.showWorkspacePalette()
     let palette = try XCTUnwrap(wc.model.workspacePalette)
-    palette.render.query = "zzz-check"  // 既存名に一致しない
+    palette.render.query = "zzz-check"
     palette.render.onQueryChange()
-    palette.render.onActivate()  // 残る唯一の行＝末尾の作成導線行
+    palette.render.onActivate()
 
     XCTAssertEqual(wc.presentedOverlay, .workspaceCreate, "作成フォームへ遷移する")
     let form = try XCTUnwrap(wc.model.workspaceCreate)

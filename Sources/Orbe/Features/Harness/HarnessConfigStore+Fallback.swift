@@ -1,9 +1,6 @@
 import Foundation
 
-/// フォールバック優先順・直近手動選択・プール温存の読み書き。書き込みは 1 トランザクションの確定後にだけ
-/// キャッシュを更新して変更を通知する。
 extension HarnessConfigStore {
-  /// グローバルの空リストは行削除へ正規化し、WS の空リストは空の上書きとして保存する。
   func setGlobalFallbackPriority(
     _ chain: [HarnessFallbackCandidate], scope: HarnessFallbackScope, at: Date = Date()
   ) throws {
@@ -35,7 +32,6 @@ extension HarnessConfigStore {
     notifyChange(.fallbackPriorities)
   }
 
-  /// WS の上書きを消してグローバル継承へ戻す。
   @discardableResult
   func removeWorkspaceGlobalFallbackPriorityOverride(workspaceId: UUID) throws -> Bool {
     let database = try requireDatabase()
@@ -133,7 +129,6 @@ extension HarnessConfigStore {
     snapshot().resolveRoleFallbackPriority(for: roleName, workspaceId: workspaceId)
   }
 
-  /// 手動で選んだ CLI とモデルを記憶する（`model == nil` は CLI 既定の選択で、その CLI のモデル記憶を消す）。
   func recordManualSelection(kind: HarnessAgentKind, model: String?, at: Date = Date()) throws {
     let database = try requireDatabase()
     if let model, !HarnessIdentifier.isValidModelName(model) {

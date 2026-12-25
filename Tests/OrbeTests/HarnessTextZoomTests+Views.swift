@@ -5,9 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 文字サイズのキーと、画面上で大きさが変わるもの・変わらないもの。
 extension HarnessTextZoomTests {
-  /// キーは、押したタブと裏にあるタブの両方の会話と入力欄に効き、変えた倍率は次の起動のために記録される。
   func testTextSizeKeysResizeEveryHarnessTabAndAreRemembered() throws {
     let (controller, tabs) = try openTwoHarnessTabs()
     let window = controller.window
@@ -40,7 +38,6 @@ extension HarnessTextZoomTests {
     XCTAssertEqual(try press("0"), standard)
   }
 
-  /// 会話を拡大しても、確認カードの差分は元の大きさのまま。
   func testInquiryCardKeepsItsTextSize() throws {
     let zoom = HarnessTextZoom()
     let hosting = NSHostingView(
@@ -72,7 +69,6 @@ extension HarnessTextZoomTests {
     XCTAssertEqual(fontSizes(isConversation: false), card)
   }
 
-  /// コードチップは中の文字を囲み、行の端でも切れない。
   func testCodeChipsFitTheirTextAtEveryTextSize() throws {
     let runs = [
       HarnessMarkdownInlineRun("lead", style: .code), HarnessMarkdownInlineRun(" と "),
@@ -109,7 +105,6 @@ extension HarnessTextZoomTests {
     }
   }
 
-  /// 表示行数を超える下書きは、大きさを変えても、書いている行が欄の中に見えている。
   func testInsertionPointStaysVisibleWhenALongDraftIsResized() throws {
     let coordinator = HarnessFocusCoordinator()
     let draft = (1...10).map { "\($0) 行目" }.joined(separator: "\n")
@@ -157,7 +152,6 @@ extension HarnessTextZoomTests {
     }
   }
 
-  /// 発話カードの文字は、スキル名が付いていても本文と同じ倍率で大きくなる。
   func testUserTurnTextGrowsWithTheConversation() {
     func height(percent: Int, skill: String?) -> CGFloat {
       let hosting = NSHostingView(
@@ -178,8 +172,6 @@ extension HarnessTextZoomTests {
     }
   }
 
-  // MARK: - Helpers
-
   private struct TextSizes: Equatable {
     var conversation: CGFloat
     var input: CGFloat
@@ -193,7 +185,6 @@ extension HarnessTextZoomTests {
       input: try XCTUnwrap(views(MessageTextView.self, in: host).first?.font?.pointSize))
   }
 
-  /// 会話を表示したハーネスタブを 2 つ持つ窓。
   private func openTwoHarnessTabs() throws -> (WindowController, [WorkspaceTab]) {
     let dir = TestScratch.caseDir.path
     AppStatePersistence.save(AppStateFile(preferredLanguage: Language.ja.rawValue))

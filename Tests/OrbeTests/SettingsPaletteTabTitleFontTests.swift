@@ -2,9 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定パレットのタブタイトルフォントサブパレット検証（font サブと同じ filter 基盤・
-/// 等幅制限なしの全 family 列挙）。`SettingsPaletteTests` の拡張として helper を共有する。
-/// タブタイトルフォント行は root index 8（フォント行 7 の隣）。
 @MainActor
 extension SettingsPaletteTests {
 
@@ -22,7 +19,6 @@ extension SettingsPaletteTests {
       localization: LocalizationStore(language: .ja))
   }
 
-  /// 潜ると解除行＋全 family（等幅制限なし）。未設定は解除行に ● と初期ハイライト。
   func testTabTitleFontDrillInShowsAllFamiliesWithResetRow() {
     let p = tabTitleModel()
     p.render.selected = tabTitleFontRow
@@ -35,7 +31,6 @@ extension SettingsPaletteTests {
     XCTAssertEqual(p.render.selected, 0, "未設定なら解除行が初期ハイライト")
   }
 
-  /// 絞り込み → ↵ で任意 family（可変幅含む）が単一代入で届き、root 表示が追従する。
   func testTabTitleFontFilterAndApply() {
     let p = tabTitleModel()
     p.render.selected = tabTitleFontRow
@@ -50,7 +45,6 @@ extension SettingsPaletteTests {
     XCTAssertTrue(p.render.rows[tabTitleFontRow].label.contains("Helvetica"))
   }
 
-  /// 解除行の ↵ で nil 代入（既定のシステム等幅へ戻す）。
   func testTabTitleFontResetRowAppliesNil() {
     let p = tabTitleModel(tabTitleFontFamily: "Menlo")
     p.render.selected = tabTitleFontRow
@@ -68,7 +62,6 @@ extension SettingsPaletteTests {
     XCTAssertTrue(p.render.rows[tabTitleFontRow].label.contains("既定（システム等幅）"), "root 表示は既定へ戻る")
   }
 
-  /// workspace スコープの解除行は「その ↵ が着地する値」＝継承先の global 値を名乗る。
   func testTabTitleFontResetRowLabelFollowsScopeLandingValue() {
     let p = tabTitleModel(tabTitleFontFamily: "Menlo", scope: .workspace)
     p.render.selected = tabTitleFontRow
@@ -76,8 +69,6 @@ extension SettingsPaletteTests {
     XCTAssertEqual(p.render.rows[0].label, "  グローバルを継承（Menlo）", "継承先の global 値を出す")
   }
 
-  /// 解決不能名（`orb config set` の任意文字列）が保存されていても、表示中リストに無いだけで
-  /// パレットは壊れない（● はどこにも出ない・選択は先頭）。
   func testTabTitleFontUnresolvableSavedValueShowsNoMarker() {
     let p = tabTitleModel(tabTitleFontFamily: "存在しないファミリ名")
     p.render.selected = tabTitleFontRow

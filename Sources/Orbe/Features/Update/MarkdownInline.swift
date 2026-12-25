@@ -1,16 +1,12 @@
 import Markdown
 import SwiftUI
 
-/// インライン markup の見た目。コードスパンだけが地の本文と違う描かれ方をするので、
-/// 持つのはその 2 値（等幅フォントと背景）に限る。
 struct MarkdownInlineStyle {
   var inlineCodeFont: Font = Font.theme.code
   var inlineCodeBackground: Color = Color.theme.bgSunken
 }
 
-/// インライン markup（強調・コードスパン・リンク・取り消し線）を `AttributedString` へ畳む。
 enum MarkdownInline {
-  /// インラインコンテナ（段落・見出し）の中身を `AttributedString` へ畳む。
   static func attributed(
     of container: Markup, style: MarkdownInlineStyle = MarkdownInlineStyle()
   ) -> AttributedString {
@@ -18,8 +14,6 @@ enum MarkdownInline {
     for child in container.children { result += render(child, style: style) }
     return result
   }
-
-  // MARK: - 再帰
 
   private static func render(_ markup: Markup, style: MarkdownInlineStyle) -> AttributedString {
     switch markup {
@@ -50,12 +44,10 @@ enum MarkdownInline {
     case is LineBreak:
       return AttributedString("\n")
     default:
-      // Image / InlineHTML 等は素の plainText で落とさず描く。
       return AttributedString((markup as? InlineMarkup)?.plainText ?? markup.format())
     }
   }
 
-  /// 子の attributed に強調 intent を重ねる（ネストした強調を潰さず union する）。
   private static func apply(_ attributed: AttributedString, intent: InlinePresentationIntent)
     -> AttributedString
   {

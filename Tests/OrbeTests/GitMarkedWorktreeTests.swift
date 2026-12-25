@@ -3,7 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 印を付けて作るブランチと worktree。既にあるものを奪わず、印の無いものを消さない。
 final class GitMarkedWorktreeTests: OrbeTestCase {
   private let mark = GitCreationMark(creator: "test 1")
   private let other = GitCreationMark(creator: "test 10")
@@ -36,8 +35,6 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
         path: path, mark: mark, gitHasWritten: gitHasWritten, completion: $0)
     }
   }
-
-  // MARK: - 印
 
   func testAFolderIsMarkedOnlyWhenItIsMade() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("parent/folder").path
@@ -75,8 +72,6 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     XCTAssertFalse(try hasMark(mark, "topic", in: fixture), "作り直したブランチ")
   }
 
-  // MARK: - 作る
-
   func testAnExistingBranchOrFolderIsNotTaken() throws {
     let fixture = try TempGitRepo()
     let path = fixture.root + "-wt"
@@ -93,7 +88,6 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: path), ["mine.txt"])
   }
 
-  /// 同じ名前のブランチが無いのに作れないときは、git の理由をそのまま渡す。
   func testOtherFailuresToMakeABranchAreNotBlamedOnAnExistingBranch() throws {
     let fixture = try TempGitRepo()
     let path = fixture.root + "-wt"
@@ -112,7 +106,6 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: path))
   }
 
-  /// main worktree の中に、置き場のフォルダごと作ったら、置き場を 1 行で除外する。
   func testTheNewContainerInsideTheRepositoryIsExcludedOnce() throws {
     let fixture = try TempGitRepo()
     for name in ["a", "b"] {
@@ -123,7 +116,6 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
       exclude.split(separator: "\n").filter { $0.hasPrefix("/") }, ["/.worktrees/"])
   }
 
-  /// worktree が出来上がった後の失敗だけを、hook の失敗とする。
   @MainActor
   func testOnlyAFailureAfterTheWorktreeIsMadeIsBlamedOnTheHook() throws {
     let fixture = try GitHangFixture()
@@ -151,8 +143,6 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     }
   }
 
-  // MARK: - 消す
-
   func testDiscardingRemovesWhatGitWrote() throws {
     let fixture = try TempGitRepo()
     let path = fixture.root + "-wt"
@@ -175,7 +165,6 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     }
   }
 
-  /// フォルダを作ってから git が書き始めるまでに置かれたファイルは、消さない。
   func testDiscardingKeepsFilesInAFolderGitHasNotWrittenTo() throws {
     let fixture = try TempGitRepo()
     let path = fixture.root + "-wt"

@@ -1,11 +1,9 @@
 import Foundation
 import OrbeEditorCore
 
-/// SVG の整形表示——今の本文を、画像として描く。テキストを持たないので、位置・リンク・選択・検索は無い。
 @MainActor
 final class RenderedPicture: RenderedDocument {
   private let language: @MainActor () -> Language
-  /// 見せようとしている本文と、その版。
   private var source: (version: Int, text: TextRope)?
 
   init(stack: DocumentStack, view: RenderedView, language: @escaping @MainActor () -> Language) {
@@ -36,8 +34,6 @@ final class RenderedPicture: RenderedDocument {
       }, for: self)
   }
 
-  /// SVG の本文 `text` の根の要素に、幅か高さが 0 と書かれているか。0 の大きさを WebKit がどう扱うかは OS の版で違うので、
-  /// 書かれた字で決める。照合に使うメモリが本文に比例して増えないように、読むのは先頭の 65,536 字（UTF-16）まで。
   nonisolated static func hasZeroSize(_ text: TextRope) -> Bool {
     let head = text.substring(NSRange(location: 0, length: min(text.length, 65_536)))
     let zeroSizedRoot =

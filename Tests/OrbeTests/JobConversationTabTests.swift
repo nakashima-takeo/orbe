@@ -4,20 +4,12 @@ import XCTest
 
 @testable import Orbe
 
-/// ジョブの知らせから会話を開き、答え、閉じるまで。
-/// 本物のジョブ・会話・ウィンドウの状態を、偽の CLI で動かす。
-///
-/// 壊れると何が起きるか: 確認待ちを知らせるピルから、答える場所へ行けない。同じ会話のタブが増える。
-/// タブを閉じるとジョブが止まる。選びかけの答えが消える。ステップの間にタブが会話をつなぎ、次のステップが続けられない。
-/// ジョブが終わった後、会話を続けられない。
-/// ジョブの会話が、エージェントの一覧と件数に混ざる。実行が終わった会話が、件数から漏れる。
 @MainActor
 final class JobConversationTabTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
 
   var wc: WindowController!
   var runner: JobRunner!
-  /// ワークスペースのフォルダ。
   lazy var folder = TestScratch.caseDir.path
 
   override func setUpWithError() throws {
@@ -91,8 +83,6 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertEqual(wc.attentionStore.transient?.retracted, true, "答えたら、知らせを取り下げる")
   }
 
-  /// ステップの間は、理由を見せて入力を受け付けず、つなぎ直しもしない。次のステップが会話を続けるとつながり、実行が終わると、
-  /// タブが会話の持ち主になる。
   func testATabWaitsBetweenStepsAndTakesOverAfterTheRun() throws {
     let gate = try CommandGate()
     let id = try start(steps: [
@@ -130,8 +120,6 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertNil(stream.displayedBanner)
   }
 
-  /// やり直したステップが続ける会話を、タブがつないでいるとき。AI が休んでいれば、ジョブが引き取り、終わるとタブへ返す。AI が
-  /// 動いていれば、タブの作業を止めずに、ステップを失敗にする。
   func testARerunTakesTheConversationFromAnIdleTabOnly() throws {
     let id = try start(steps: [
       JobRunnerTests.agent("a", "!say 1"),
@@ -162,7 +150,6 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertNotNil(hub.currentInquiry, "タブの作業は続く")
   }
 
-  /// 前のステップの AI が異常終了した後も、実行が続いている間は、タブから会話をつながない。
   func testATabWaitsAfterTheAgentCrashesWhileTheRunGoesOn() throws {
     let gate = try CommandGate()
     let id = try start(steps: [
@@ -186,7 +173,6 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertEqual(try tabHub(of: body).owner, .tab)
   }
 
-  /// ジョブの DB を読めない間に開いたタブも、実行が続いている間は、会話をつながない。
   func testATabWaitsEvenIfTheJobDatabaseCannotBeRead() throws {
     let gate = try CommandGate()
     let id = try start(steps: [
@@ -209,7 +195,6 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertEqual(try tabHub(of: body).owner, .tab)
   }
 
-  /// 利用枠の回復を待ち、指示文をまだ送っていない間に CLI が異常終了しても、開いていたタブで会話を続けられる。
   func testATabKeepsAConversationThatEndedBeforeItsPromptWasSent() throws {
     try wc.harnessRuntime.configStore.setGlobalFallbackPriority(
       [Support.fake(.claude)], scope: .global)
@@ -242,7 +227,6 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertEqual(connections.map(\.model), ["fake-small", "fake-small"])
   }
 
-  /// 独立したステップが動いている間にやり直すと、前の会話のタブは、実行が終わるのを待たずに持ち主になる。
   func testARerunReleasesThePreviousConversationWhileTheRunGoesOn() throws {
     let gate = try CommandGate()
     let id = try start(steps: [
@@ -262,7 +246,6 @@ final class JobConversationTabTests: OrbeTestCase {
     try awaitRun(id)
   }
 
-  /// 会話 DB が使えなくなっても、ジョブが動かしている会話は開けて、答えられる。
   func testAWaitingConversationIsAnsweredWithoutTheConversationDatabase() throws {
     let id = try start("!permission deploy")
     let notice = try XCTUnwrap(awaitJobPill().jobNotice)
@@ -275,8 +258,6 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertEqual(try runner.store.run(id)?.run.get().status, .succeeded)
   }
 
-  /// Orbe の起動の直後は、会話を使う実行が残っているかが分かるまで、タブからつながない。
-  /// Orbe を閉じたときに答えを待っていた会話も、実行が中断になった後に、タブで続けられる。
   func testATabConnectsOnceTheLeftoverRunsAreKnown() throws {
     let id = try start("!permission deploy")
     _ = try awaitJobPill()
@@ -297,8 +278,6 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertEqual(body.hostView.streamModel?.canCompose, true)
   }
 
-  /// 再起動の後の休んでいるタブも、起きているタブと同じ基準で件数に入れる。会話を使う実行が残っているかが分かるまでと、残っている間は
-  /// 数えない。実行が終わると、workspace パレットを開いたままでも、ほかの会話と同じように数える。
   func testADormantTabIsCountedOnceTheRunIsOver() throws {
     let id = try start(steps: [
       JobRunnerTests.agent("a", "!say 1"),
@@ -345,7 +324,6 @@ extension JobConversationTabTests {
     )
   }
 
-  /// 運転中のジョブ DB を直に書き換える。
   private func execute(_ sql: String) throws { try runner.store.perform { try $0.db.exec(sql) } }
 
   func start(_ prompt: String, job: String = "job") throws -> UUID {
@@ -365,7 +343,6 @@ extension JobConversationTabTests {
     pumpMain(until: { runner.runs[id] == nil }, timeout: 20, "実行が終わらない")
   }
 
-  /// ジョブの手を離れ、タブがつないだ会話。
   func tabHub(of body: HarnessTabBody) throws -> HarnessHub {
     pumpMain(until: { Self.hub(of: body)?.owner == .tab }, timeout: 20, "タブがつながらない")
     return try XCTUnwrap(Self.hub(of: body))

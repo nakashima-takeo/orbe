@@ -5,8 +5,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 行の境に置く値型の全幅飾り帯（`RowBand`）——レイアウトと集計からの除外、単一面と並列 `.pair` 跨ぎの描画、
-/// 通常の境線の差し引きとホバー強調線の維持、見出し下での切り取り、非インタラクティブな当たりとドラッグ選択の連続性を確かめる。
 @MainActor
 final class SurfaceRowBandTests: EngineTestCase {
   let size = CGSize(width: 360, height: 300)
@@ -28,7 +26,6 @@ final class SurfaceRowBandTests: EngineTestCase {
     var trailing: String?
   }
 
-  /// 1 色で塗った `NSImage` を作る（アイコン描画の検証用）。
   func solidImage(size side: CGFloat, color: NSColor) -> NSImage {
     NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
       color.setFill()
@@ -37,7 +34,6 @@ final class SurfaceRowBandTests: EngineTestCase {
     }
   }
 
-  /// テスト用の `RowBand` を組む。
   func makeBand(_ options: BandOptions = BandOptions()) -> RowBand {
     let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
     let subFont = NSFont.systemFont(ofSize: 11, weight: .regular)
@@ -56,7 +52,6 @@ final class SurfaceRowBandTests: EngineTestCase {
       })
   }
 
-  /// `.rowBand` は帯の高さだけ占め、差し込んだ行や並列対の項目数から除外され、編集の行シフトと帯の高さ更新に追従する。
   func testBandLayoutExclusionShiftAndHeightUpdate() throws {
     let opened = try open("line0\nline1\nline2\nline3\n", name: "a.txt", size: size)
     let surface = opened.surface
@@ -75,14 +70,12 @@ final class SurfaceRowBandTests: EngineTestCase {
       surface.rows.lineRow(of: RowPosition(line: 2, offset: -1)), LineRow(line: 2),
       ".rowBand は LineRow の差し込んだ行に含めず直下の文書行へ落とす")
 
-    // 帯より上へ 1 行足すと、帯の境界行が 1 つ下へずれる。
     surface.selectedRange = NSRange(location: 0, length: 0)
     surface.placed.view.insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0))
     surface.flush()
     XCTAssertEqual(surface.rows.boundaries, [3], "編集で .rowBand の境界行がシフトする")
     XCTAssertEqual(surface.rows.y(ofLine: 3), 3 * lineHeight + 26, accuracy: 0.001)
 
-    // 同じ差し込みのまま帯の高さだけ変えると、レイアウトの高さが追従する。
     let shiftedRows = SurfaceRows(insertions: [RowInsertion(line: 3, content: .rowBand(0))])
     surface.setPresentation(
       SurfacePresentation(
@@ -91,7 +84,6 @@ final class SurfaceRowBandTests: EngineTestCase {
     XCTAssertEqual(surface.rows.y(ofLine: 3), 3 * lineHeight + 40, accuracy: 0.001)
   }
 
-  /// 単一面で背景・水平破線の上線・左端縦バー・アイコン・見出し・副見出し・右注記が描かれ、狭幅時は右注記が省略される。
   func testSingleSurfaceRenderingDashedTopLineAndNarrowTrailingOmission() throws {
     let opened = try open("line0\nline1\nline2\n", name: "a.txt", size: size)
     let surface = opened.surface
@@ -132,7 +124,6 @@ final class SurfaceRowBandTests: EngineTestCase {
       hasLabelInk(in: shot, x: (size.width - 90)..<(size.width - 10), y: (topY + 6)..<(topY + 22)),
       "広い幅では右注記が描かれる")
 
-    // 幅を狭めて左見出しと右注記の間隔が 8pt 未満になると、左見出しを残したまま右注記のみ省略される。
     let narrowWidth: CGFloat = 190
     surface.placeStateDidChange(size: CGSize(width: narrowWidth, height: size.height))
     let narrowShot = try pixelShot(opened)
@@ -146,8 +137,6 @@ final class SurfaceRowBandTests: EngineTestCase {
       "狭幅では右注記が省略され背景のみになる")
   }
 
-  /// 並列 `.pair` の跨ぎ飾り帯——通常 1px 境線は帯の縦区間だけ差し引かれ、境線ホバーの強調線は帯の上まで全高で描かれ、
-  /// 見出しの下へスクロールすると見出しの下端で切り取られる。
   func testPairedSpanningBandExcludesNormalDividerPreservesHighlightAndClipsUnderHeader() throws {
     let pairSize = CGSize(width: 240, height: 220)
     let headerHeight: CGFloat = 24
@@ -158,7 +147,6 @@ final class SurfaceRowBandTests: EngineTestCase {
     let bandTopY = headerHeight + lineHeight
     let bandMidY = bandTopY + 14
 
-    // 1. 通常状態: 帯の上下は緑の 1px 境線、帯の内部（半透明青）では通常境線が差し引かれている。
     let normal = try setup.stack.pixelShot()
     XCTAssertEqual(normal.rgb(dividerX, headerHeight + lineHeight * 0.5), [0, 255, 0], "帯の上は通常境線")
     XCTAssertEqual(normal.rgb(dividerX, bandTopY + 28 + lineHeight * 0.5), [0, 255, 0], "帯の下は通常境線")
@@ -177,7 +165,6 @@ final class SurfaceRowBandTests: EngineTestCase {
         y: (bandTopY + 6)..<(bandTopY + 22)),
       "並列では左面単独の帯は描かれない")
 
-    // 2. 帯上の境線をホバーすると、強調線（赤）が帯の上を含めて途切れず描かれる。
     setup.window.pointer = setup.stack.place.view.convert(
       CGPoint(x: dividerX, y: bandMidY), to: nil)
     setup.stack.place.view.refreshPointer()
@@ -186,7 +173,6 @@ final class SurfaceRowBandTests: EngineTestCase {
     XCTAssertEqual(
       highlighted.rgb(dividerX, headerHeight + lineHeight * 0.5), [255, 0, 0], "帯の上も強調される")
 
-    // 3. 見出しの下へスクロールすると、見出し領域に帯がはみ出さず切り取られる。
     setup.window.pointer = CGPoint(x: -100, y: -100)
     setup.stack.place.view.refreshPointer()
     setup.stack.place.scroll.commit(
@@ -198,7 +184,6 @@ final class SurfaceRowBandTests: EngineTestCase {
       scrolled.rgb(pairSize.width - 20, headerHeight + 6)[2], 110, "見出しの下端より下では帯が見える")
   }
 
-  /// 単一面の `.rowBand` は選択を変えず右クリックメニューも出さないが、本文から始めたドラッグ選択は帯を跨いで連続する。
   func testSingleSurfaceRowBandIgnoresClicksAndAllowsDragSelectionAcross() throws {
     let opened = try open("alpha\nbeta\ngamma\n", name: "a.txt", size: size)
     let surface = opened.surface
@@ -265,7 +250,6 @@ final class SurfaceRowBandTests: EngineTestCase {
     let right: Opened
   }
 
-  /// 見出し付き `.pair` 区画とポインタ窓を組む（跨ぎ帯・境線差し引き・ホバー強調・クリップ検証用）。
   private func makePairedBandStack(pairSize: CGSize, headerHeight: CGFloat) throws
     -> PairedBandSetup
   {
@@ -315,14 +299,12 @@ final class SurfaceRowBandTests: EngineTestCase {
     return PairedBandSetup(stack: stack, window: window, left: left, right: right)
   }
 
-  /// 矩形領域内に青系の地から離れた文字（白・黄）の画素があるか。
   func hasLabelInk(
     in shot: PixelShot, x: Range<CGFloat>, y: Range<CGFloat>
   ) -> Bool {
     hasColorInk(in: shot, x: x, y: y) { $0[0] > 40 || $0[1] > 40 }
   }
 
-  /// 矩形領域内に条件 `predicate` を満たす画素があるか。
   func hasColorInk(
     in shot: PixelShot, x: Range<CGFloat>, y: Range<CGFloat>, predicate: ([Int]) -> Bool
   ) -> Bool {

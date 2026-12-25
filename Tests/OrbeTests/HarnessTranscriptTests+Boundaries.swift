@@ -3,11 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 自前ツール・許可要求判定、後発除外時の `toolEpoch` 厳密巻き戻し・ペイロード解放を守る。
 extension HarnessTranscriptTests {
-  /// 3 CLI の `isToolOfServer` は実公開ツール名の完全一致を要求し、`isPermissionOfServer` は
-  /// `codex` の未相関 MCP 許可要求（`_meta.is_mcp_tool_approval` + `serverName`）を自動許可の判定でだけ追加許可する
-  /// （通常のツール履歴から除外する判定では、どのツールか分からない要求を自前ツールとみなさない）。
   func testToolAndPermissionOwnershipEnforcesExposedToolsAndCodexUnmatchedApproval() throws {
     let exposed: Set<String> = ["AskParent", "AskUserQuestion"]
     let server = HarnessMCPServer.serverName
@@ -61,7 +57,6 @@ extension HarnessTranscriptTests {
         makeCall(id: "9", rawInput: .object(["server": .string(server)])),
         server: server, toolNames: exposed))
 
-    // _meta.is_mcp_tool_approval のデコードと codex 未相関許可要求の境界。
     try assertCodexUnmatchedPermissionBoundaries(server: server, exposed: exposed)
   }
 
@@ -122,8 +117,6 @@ extension HarnessTranscriptTests {
       ))
   }
 
-  /// 後発自前ツール判明時の `toolEpoch` 厳密巻き戻し、`markHarnessCall` のタイトル保持、
-  /// 空 `content: []` 非上書き、`resolvedToolTitle` フォールバック無害化、完了時解放と再接続初期化を守る。
   func testLateSelfToolRewindsToolEpochPreservesTitleAndReleasesMergedCalls() {
     let tools: Set<String> = ["Skill", "Agent", "AskParent", "AskUserQuestion"]
     let t = HarnessTranscript()
@@ -136,7 +129,6 @@ extension HarnessTranscriptTests {
       kind: .agy, excludedTools: tools)
     XCTAssertEqual(t.finalMessage(), "前半後半", "単独の後発自前ツール除外で前後発言が連結される")
 
-    // 間に非自前ツールがある場合はそれ以前の発言を復活させない。
     t.apply(
       .toolCall(makeCall(id: "ext", title: "bash", status: .inProgress)), kind: .agy,
       excludedTools: tools)
@@ -148,7 +140,6 @@ extension HarnessTranscriptTests {
       kind: .agy, excludedTools: tools)
     XCTAssertEqual(t.finalMessage(), "BC")
 
-    // 前ターンから残る実行中ツールが次ターンで自前判明しても turnEpochBase 未満へ巻き戻さない。
     t.apply(.toolCall(makeCall(id: "carry", status: .inProgress)), kind: .agy, excludedTools: tools)
     t.endTurn(closeRunningTools: false)
     t.startTurn()
@@ -163,7 +154,6 @@ extension HarnessTranscriptTests {
   }
 
   private func assertNonTailToolEpochRewind(tools: Set<String>) {
-    // 非末尾ツール除外で後続の確定済み発言世代（committedSpeechEpochs）が再採番される。
     let withExternal = HarnessTranscript()
     withExternal.startTurn()
     withExternal.apply(.agentMessageChunk("A"), kind: .agy, excludedTools: tools)
@@ -181,7 +171,6 @@ extension HarnessTranscriptTests {
       excludedTools: tools)
     XCTAssertEqual(withExternal.finalMessage(), "C", "先行自前除外後も後続非自前ツールの確定発言を保持する")
 
-    // 並行 2 件の自前ツールが FIFO 順で判明しても後続実行中世代（runningToolEpochs）が再採番される。
     let parallelSelf = HarnessTranscript()
     parallelSelf.startTurn()
     parallelSelf.apply(.agentMessageChunk("A"), kind: .agy, excludedTools: tools)
@@ -203,7 +192,6 @@ extension HarnessTranscriptTests {
   private func assertMarkHarnessTitleEmptyContentAndReset(
     transcript t: HarnessTranscript, tools: Set<String>
   ) {
-    // handlePermission 起点の markHarnessCall でタイトル保持・空 content 非上書き・完了時解放・遅延更新非復活。
     t.apply(
       .toolCall(makeCall(id: "p1", title: "Skill\n1", status: .inProgress)),
       kind: .codex, excludedTools: tools)

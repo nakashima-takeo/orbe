@@ -6,44 +6,17 @@ import XCTest
 
 @testable import Orbe
 
-/// wire 契約の駆動台。`socketpair(2)` の片端を `ControlServer.shared` へ載せ、もう片端から
-/// 行を書いて応答を読む。サーバ側は本番と同じ実 `Connection`・実 `LineFramer`・実 `handle` を通る。
-///
-/// listener は張らない（`start()` を呼ばない）ので、実 socket に bind するプロセス境界のテストと同じ singleton を
-/// 共有していても待ち受けを奪い合わず、bind 完了を待つ必要も無い。
-///
-/// `teardown` は client fd を閉じて target を外すだけで、サーバ側の EOF 処理（`connections` からの
-/// 自己除去）が control queue 上で非同期に終わるのは待たない。待たなくてよいのは `emit` が
-/// `connections` 全件へ配るファンアウトだからで、待機を張ったまま終えたテストの残骸が起きても、
-/// 後続テストが張った待機は消費されない。
-///
-/// 応答を読まない行を残したまま終えるのは別で、`handle` の main hop は実行時に
-/// `ControlServer.shared.target` を読むため後続テストの Fake を汚す。各テストは送った行を
-/// `nextResponse` か `barrier` で締めることでこれを断つ。
-///
-/// これが壊れると、制御プロトコルの語（method 名・params キー・エラーコード）を測る唯一の
-/// 経路が消える。`WindowController` を直接叩く既存テストは `ControlServer` の検証層を丸ごと
-/// 迂回するため、wire のキーを片側だけ改名しても全部緑のまま通る。
 final class ControlWire {
-  /// 応答待ちの上限。**実時間の検証ではない**——タイムアウト値の契約は `timeoutMs` を明示指定した
-  /// テストだけが測り、ここは「進まなくなったら諦める」ための上限に過ぎない。
   private static let deadlineSeconds: TimeInterval = 2
-  /// 送信バッファが空くのを待つ `poll` 1 回の上限。
   private static let stepSeconds: TimeInterval = 0.005
 
-  /// `ControlServer.shared.target` は weak なので、Fake の寿命はここが持つ。
   let target: FakeControlTarget?
-  /// ワークスペースは `FakeControlTarget.workspaceId` の 1 つで、何も登録していない。
   let jobs: JobRunner
   private let harness: HarnessRuntime
 
   private var clientFD: Int32 = -1
-  /// 読んだが行に切れていない残り。
   private var pending = Data()
   private var barrierSeq = 0
-  /// client fd が読めるようになったら、main のランループを起こす入力源。応答はサーバの制御キューから書かれ、そのままでは
-  /// main を起こさないので、`waitUntil` は条件を見直す間隔のぶん待ってしまう。知らせは 1 回きりで、待つあいだだけ有効にする
-  /// （待っていないあいだは、読み残しが在っても起こさない）。
   private var readable: CFFileDescriptor?
 
   init(target: FakeControlTarget?) {
@@ -67,11 +40,7 @@ final class ControlWire {
     precondition(made == 0, "socketpair に失敗した（errno=\(errno)）")
     clientFD = fds[0]
 
-    // 相手が畳んだ後の write を EPIPE で受ける。テストプロセスには本番 main.swift の
-    // `signal(SIGPIPE, SIG_IGN)` が無く、既定のままだと 1 本の失敗ではなく xctest ごと落ちる。
-    // プロセス全域の signal を書き換えず、この socketpair の 2 本だけに閉じる。
     for fd in fds { Self.silencePipeSignal(fd) }
-    // 応答待ちで runloop を回すため client 側も非ブロッキングにする。
     let flags = fcntl(clientFD, F_GETFL)
     precondition(flags >= 0 && fcntl(clientFD, F_SETFL, flags | O_NONBLOCK) >= 0, "O_NONBLOCK 失敗")
 
@@ -81,7 +50,6 @@ final class ControlWire {
     }
     readable = descriptor
 
-    // 生の fd の所有権はこの呼びで制御プレーンへ移る（以後この fd は Connection が閉じる）。
     ControlServer.shared.adopt(fd: fds[1])
   }
 
@@ -91,7 +59,6 @@ final class ControlWire {
   }
 
   func teardown() {
-    // 入力源を外してから fd を閉じる（閉じた番号を、後で開いた別の fd が使い回しうる）。
     if let readable { CFFileDescriptorInvalidate(readable) }
     readable = nil
     if clientFD >= 0 {
@@ -103,7 +70,6 @@ final class ControlWire {
     closeJobs()
   }
 
-  /// 裏で DB を開き終わるのを待つ。待たずにテストが終わると、一時フォルダが消えた後に開こうとする。
   private func closeJobs() {
     MainActor.assumeIsolated {
       var isReady = false
@@ -114,9 +80,6 @@ final class ControlWire {
     }
   }
 
-  // MARK: - 送信
-
-  /// JSON-RPC リクエストを 1 行として送る。
   func send(
     _ request: [String: Any], file: StaticString = #filePath, line: UInt = #line
   ) {
@@ -127,8 +90,6 @@ final class ControlWire {
     sendRaw(data + Data([0x0A]), file: file, line: line)
   }
 
-  /// 要求を 1 件送り、その応答を読む。応答の id が送った id と違えば失敗させる——表駆動で
-  /// 何十件も往復するとき、1 件の取りこぼしが以降すべてを 1 つずれた応答で緑にしてしまう。
   func request(
     id: Int, method: String, params: [String: Any] = [:],
     file: StaticString = #filePath, line: UInt = #line
@@ -142,10 +103,8 @@ final class ControlWire {
     return response
   }
 
-  /// バイト列をそのまま送る（不正 JSON・不正 UTF-8・行の分割送信用）。改行は付けない。
   func sendRaw(_ bytes: Data, file: StaticString = #filePath, line: UInt = #line) {
     var sent = 0
-    // 最後に送れてから、空くのを待った時間。混んでいてこのプロセスが動けなかった時間は数えない。
     var waited: TimeInterval = 0
     while sent < bytes.count {
       let n = bytes.withUnsafeBytes { raw -> Int in
@@ -163,20 +122,14 @@ final class ControlWire {
           XCTFail("送信バッファが空かない（サーバが読み進めていない）", file: file, line: line)
           return
         }
-        // 書き込み可能になった瞬間に再開する。runloop を一定刻みで回す形にすると、socket の
-        // 送信バッファ（8 KiB）を空けるたびに刻みぶん止まり、大きな送信ほど遅くなる。
         var pfd = pollfd(fd: clientFD, events: Int16(POLLOUT), revents: 0)
         if poll(&pfd, 1, Int32(Self.stepSeconds * 1000)) == 0 { waited += Self.stepSeconds }
         continue
       }
-      // EPIPE 等。上限超過で切られたケース（overflow）はこれが正常な帰結なので黙って抜ける。
       return
     }
   }
 
-  // MARK: - 受信
-
-  /// 次の 1 行応答を JSON オブジェクトとして読む。読めなければ失敗させて nil。
   func nextResponse(file: StaticString = #filePath, line: UInt = #line) -> [String: Any]? {
     let raw: Data
     switch nextLine() {
@@ -196,12 +149,6 @@ final class ControlWire {
     return obj
   }
 
-  /// 直前までに送った行をサーバが処理し終えたことを確定させる。即応答する要求を 1 つ挟んで
-  /// その応答を読み捨てる——同一接続の行は受信順に処理されるため、これが返った時点で前の行
-  /// （`wait_for_event` の登録・無応答メソッド・空行）は処理済みになっている。
-  ///
-  /// 「応答が出ないこと」の実証もこれで行う。実時間を待って何も来ないことを確かめる形にすると、
-  /// 遅れて届いただけの応答を「無応答」と誤判定するか、待ち時間ぶん flaky になるかのどちらかになる。
   @discardableResult func barrier(file: StaticString = #filePath, line: UInt = #line) -> [String:
     Any]?
   {
@@ -215,17 +162,16 @@ final class ControlWire {
     return response
   }
 
-  /// サーバが接続を畳んだ（read が EOF を返した）ことを待つ。
   func waitForDisconnect(file: StaticString = #filePath, line: UInt = #line) {
     var buf = [UInt8](repeating: 0, count: 4096)
     defer { wakeWhenReadable(false) }
     let closed = waitUntil(Self.deadlineSeconds) {
       while true {
         let n = read(clientFD, &buf, buf.count)
-        if n > 0 { continue }  // 切断前に残っていた応答は読み飛ばす
-        if n == 0 { return true }  // EOF＝サーバが畳んだ
+        if n > 0 { continue }
+        if n == 0 { return true }
         if errno == EINTR { continue }
-        guard errno == EAGAIN || errno == EWOULDBLOCK else { return true }  // 相手が落ちた扱い
+        guard errno == EAGAIN || errno == EWOULDBLOCK else { return true }
         wakeWhenReadable(true)
         return false
       }
@@ -235,17 +181,12 @@ final class ControlWire {
     }
   }
 
-  /// `nextLine` の帰結。EOF と締切超過を分ける——どちらも「応答が読めない」に見えるが、原因の
-  /// 向きが逆で、前者は接続が畳まれた（overflow 判定や write エラー経路の回帰）、後者は応答が
-  /// そもそも書かれていない。同じ文言で報告すると調査が反対側へ誘導される。
   private enum LineOutcome {
     case line(Data)
     case eof
     case timedOut
   }
 
-  /// 改行までを 1 行として取り出す。EAGAIN のあいだは runloop を回し、control queue と
-  /// `handle` の main hop の両方を進ませる（テスト本体は main に留まる）。
   private func nextLine() -> LineOutcome {
     var buf = [UInt8](repeating: 0, count: 4096)
     var outcome: LineOutcome?
@@ -258,7 +199,6 @@ final class ControlWire {
     return outcome ?? .timedOut
   }
 
-  /// 有効にすると、次に読めるようになったときに 1 回だけ main を起こす。有効にする前に届いていたなら、すぐに起こす。
   private func wakeWhenReadable(_ enabled: Bool) {
     guard let readable else { return }
     if enabled {
@@ -268,7 +208,6 @@ final class ControlWire {
     }
   }
 
-  /// 読めるだけ読み、行・EOF のどちらかに決まればそれを返す。まだ届いていない（EAGAIN）ときは nil。
   private func takeLine(_ buf: inout [UInt8]) -> LineOutcome? {
     while true {
       if let nl = pending.firstIndex(of: 0x0A) {
@@ -283,7 +222,7 @@ final class ControlWire {
       }
       if n == 0 { return .eof }
       if errno == EINTR { continue }
-      guard errno == EAGAIN || errno == EWOULDBLOCK else { return .eof }  // 相手が落ちた扱い
+      guard errno == EAGAIN || errno == EWOULDBLOCK else { return .eof }
       return nil
     }
   }

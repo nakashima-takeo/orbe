@@ -5,10 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessACPConnection`・`HarnessProcess` の追加境界（絶対パス解決、ハンドシェイク未確立遮断、
-/// 再開モデル省略・フォールバック、`drainGrace`・`stdinBroken` 孫停止、`stdin` 分割書込、`posix_spawn` 境界）を守る。
 extension HarnessACPConnectionTests {
-  /// 相対実行ファイルパスおよび `PATH` 内の空セグメント・相対ディレクトリを解決対象から除外する。
   func testResolveExecutableRejectsRelativePathsAndRelativeOrEmptyPathSegments() throws {
     let binDir = TestScratch.caseDir.appendingPathComponent("abs-bin")
     try FileManager.default.createDirectory(at: binDir, withIntermediateDirectories: true)
@@ -27,7 +24,6 @@ extension HarnessACPConnectionTests {
       HarnessProcess.resolveExecutable("my-cli", path: ":.:\(binDir.path)"), tool.path)
     XCTAssertEqual(HarnessProcess.resolveExecutable(tool.path, path: nil), tool.path)
 
-    // 親ディレクトリへ移し、実在する名前付き相対パス abs-bin/my-cli が除外されることを検証する。
     XCTAssertTrue(FileManager.default.changeCurrentDirectoryPath(TestScratch.caseDir.path))
     XCTAssertNil(HarnessProcess.resolveExecutable("abs-bin/my-cli", path: binDir.path))
     XCTAssertNil(HarnessProcess.resolveExecutable("my-cli", path: "abs-bin"))
@@ -35,8 +31,6 @@ extension HarnessACPConnectionTests {
       HarnessProcess.resolveExecutable("my-cli", path: "abs-bin:\(binDir.path)"), tool.path)
   }
 
-  /// 接続確立前に受信した `session/update` は配送せず（`config_option_update` の内部キャッシュのみ保持）、
-  /// `session/request_permission` には `cancelled` を即時応答して `onPermission` を起動しない。
   func testHandshakeSuppressesPreEstablishedUpdatesAndCancelsPermission() throws {
     let permOutcomePath = TestScratch.caseDir.appendingPathComponent("pre-perm.json").path
     let script = try HarnessTestSupport.makePythonScript(
@@ -97,14 +91,11 @@ extension HarnessACPConnectionTests {
     let recorded = try HarnessTestSupport.readJSON(atPath: permOutcomePath)
     XCTAssertEqual(recorded["outcome"]?["outcome"]?.stringValue, "cancelled")
 
-    // 確立後の通常 prompt では update が配送される（対照確認）。
     let stop = try HarnessTestSupport.awaitResult { try await conn.prompt("go") }
     XCTAssertEqual(stop, .endTurn)
     XCTAssertEqual(updates.get(), ["after"])
   }
 
-  /// 初期モデルが現在値と一致すれば `set_config_option` を省略し、`.fallbackToCurrent` では
-  /// 項目不在・選択肢外・RPC 拒否でフォールバックしつつ応答破損（`.invalidResponse`）は再送出する。
   func testInitialModelSkipsMatchingAndFallbacksOnResumeWhilePropagatingInvalidResponse() throws {
     let countPath = TestScratch.caseDir.appendingPathComponent("set-count.txt").path
     let script = try makeInitialModelScript(countPath: countPath)
@@ -157,13 +148,10 @@ extension HarnessACPConnectionTests {
     }
   }
 
-  /// パイプ保持孫の `drainGrace` 満了で回収・`SIGKILL` し、`stdinBroken` 後のリーダー自発終了でも
-  /// 残存孫へ `SIGTERM` を送って即回収する。
   func testDrainGraceReapsPipeHoldingGrandchildAndStdinBrokenSendsTermToGrandchild() throws {
     let clock = ManualClock()
     let timing = HarnessProcess.Timing(killGrace: 10, drainGrace: 30, exitWaitGrace: 30)
 
-    // (1) SIGTERM 無視で stdout を握る孫 → drainGrace 満了で SIGKILL 回収。
     let gcPidFile = TestScratch.caseDir.appendingPathComponent("drain-gc.pid").path
     let drainReady = TestScratch.caseDir.appendingPathComponent("drain-ready").path
     let drainScript = try HarnessTestSupport.makePythonScript(
@@ -199,12 +187,9 @@ extension HarnessACPConnectionTests {
     pumpMain(until: { exit1.get() != nil }, "drainGrace 満了で終了")
     XCTAssertTrue(HarnessTestSupport.waitForProcessExit(gcPid), "孫が SIGKILL で回収される")
 
-    // (2) stdinBroken 後のリーダー自発終了でも孫へ SIGTERM が届き drainGrace を待たず終わる。
     try assertStdinBrokenLeaderExitSendsTermToGrandchild(clock: clock, timing: timing)
   }
 
-  /// パイプ容量（64 KiB）超の `stdin` 非同期分割書込が欠損なく届き、書込待機・一時停止中の `terminate` で
-  /// `closeStdin()` がクラッシュせず回収される。
   func testStdinBackpressureSplitsLargeWriteAndClosesSuspendedSourceSafely() throws {
     let readFlag = TestScratch.caseDir.appendingPathComponent("start-read.flag").path
     let holdFlag = TestScratch.caseDir.appendingPathComponent("hold-read.flag").path
@@ -241,10 +226,8 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(parsed["match"], .bool(true), "分割書込でバイト欠損・重複・ズレが起きない")
     pumpMain(until: { FileManager.default.fileExists(atPath: holdFlag) })
 
-    // suspend 状態の write source を安全に閉じて回収できる。
     HarnessTestSupport.awaitVoid { await proc.terminate(cause: .requested) }
 
-    // 再度起動し、未読（active write source）状態のまま terminate しても安全に閉じられる。
     _ = unlink(readFlag)
     let proc2 = try HarnessProcess.launch(
       .init(
@@ -256,8 +239,6 @@ extension HarnessACPConnectionTests {
     HarnessTestSupport.awaitVoid { await proc2.terminate(cause: .requested) }
   }
 
-  /// 独自 `posix_spawn` は非標準 fd を継承せず、`SIGPIPE` を `SIG_DFL` へ復帰させ、
-  /// 存在しない絶対パスは `.spawnFailed(errno: ENOENT)` を返す。
   func testPosixSpawnClosesExtraFdsRestoresSigpipeAndReportsMissingAbsolutePath() throws {
     var fds: [Int32] = [0, 0]
     XCTAssertEqual(pipe(&fds), 0)

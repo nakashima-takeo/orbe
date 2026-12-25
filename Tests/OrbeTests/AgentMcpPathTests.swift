@@ -4,25 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// プラグインの MCP 定義からの実経路を、継ぎ目も含めて 1 本で通す——タブへ注入された env の**実値**で
-/// 同梱の MCP シムを実 `/bin/sh` から起動し、シムが exec した実 `orbe-mcp` のツール呼び出しが実 `ControlServer` へ
-/// 届くまで。
-///
-/// サーバーは codex の MCP 定義（`.codex-plugin/plugin.json`）どおりに起動する。codex は MCP サーバーへ
-/// 親の環境のうち既定の数個（`HOME`・`PATH` など）と定義が名指しした変数しか渡さない——3 CLI で最も狭いので、
-/// これで足りれば他の CLI でも足りる。codex はサーバーを会話を動かしているプロセスの直接の子として起動するので、
-/// デーモンを使わない codex はタブの端末の中から、デーモン経由の codex は端末を持たない親から起動する。
-///
-/// ハーネスの会話の CLI は、プラグインではなく Orbe が渡す `orbecontrol` の定義でサーバーを起動するので、その定義の経路も
-/// 1 本で通す。
-///
-/// 区間ごとの検証は別に在る（シムのチャネル判定と空サーバーは `AgentMcpShimTests`）。
-///
-/// 壊れると何が起きるか: Orbe のタブの agent に Orbe のツールが 1 つも出ない。しかもエラーにならない——シムは
-/// 選べなければ空サーバーとして正常に応答する。ハーネスの会話では、ツールが使えないか、会話を動かしているのとは別の Orbe の
-/// タブを操作する。
 final class AgentMcpPathTests: OrbeTestCase {
-  /// codex の MCP 定義のうち、起動方法を決める 4 つ。
   private struct CodexServer {
     let command: String
     let args: [String]
@@ -60,7 +42,6 @@ final class AgentMcpPathTests: OrbeTestCase {
     (responses.first { $0["id"] as? Int == id }?["result"] as? [String: Any])?["tools"] as? [Any]
   }
 
-  /// `tools/call` の応答の本文を JSON オブジェクトとして読む。
   private func toolResult(_ responses: [[String: Any]], id: Int) throws -> [String: Any] {
     let call = responses.first { $0["id"] as? Int == id }?["result"] as? [String: Any]
     let text = try XCTUnwrap(
@@ -77,8 +58,6 @@ final class AgentMcpPathTests: OrbeTestCase {
     ],
   ]
 
-  /// タブの端末で動く codex が起動したのと同じ形——タブの中のシェルの子として、タブの env のうち codex が通す分だけで——
-  /// 注入 env → MCP シム → 同梱 `orbe-mcp` → control の経路で、ツール呼び出しが Orbe に届く。
   func testCodexDeclarationConnectsTheBridgeToTheControlServer() throws {
     let control = try startControlProcess()
     let pluginRoot = try ControlProcess.stageCodexPlugin()
@@ -87,9 +66,7 @@ final class AgentMcpPathTests: OrbeTestCase {
     let requests = TestScratch.caseDir.appendingPathComponent("requests")
     let out = TestScratch.caseDir.appendingPathComponent("responses")
     try Data(try requestLines([toolsList, spawnTab]).utf8).write(to: requests)
-    // codex が既定で通す変数のうち PATH だけを置き、名指しされた変数はタブの env の実値を渡す。
     let passed = ["PATH=/usr/bin:/bin"] + server.envVars.map { "\($0)=\"$\($0)\"" }
-    // codex と同じく、サーバーをタブのシェルの子として、新しいプロセスグループの先頭で起動する。
     let launch = ControlProcess.shellCommand(
       ["/bin/sh", server.command] + server.args, as: .newGroup)
     let script = TestScratch.caseDir.appendingPathComponent("codex-mcp.sh")
@@ -124,9 +101,6 @@ final class AgentMcpPathTests: OrbeTestCase {
       "ツール呼び出しがタブを開く")
   }
 
-  /// 端末から切り離されたプロセス（デーモン経由の codex）が codex の定義どおりに起動したサーバーは、タブの env を
-  /// 受け継いでいてもツールを出さず、呼ばれてもエラーを返す。同じ親・同じ env でも CLI 名を渡さない定義（claude・agy）なら
-  /// ツールが並ぶ——判定は codex だけに掛かる。
   func testCodexDeclarationFromADetachedProcessServesNoTools() throws {
     let control = try startControlProcess()
     let pluginRoot = try ControlProcess.stageCodexPlugin()
@@ -156,8 +130,6 @@ final class AgentMcpPathTests: OrbeTestCase {
       (tools(runDetached([]), id: 1) ?? []).isEmpty, "CLI 名を渡さない定義ではツールが並ぶ")
   }
 
-  /// ハーネスの会話の CLI が受け取った `orbecontrol` の定義どおりに、端末を持たない CLI の子として、CLI の環境を渡さずに
-  /// 起動したサーバーのツール呼び出しが、その会話を動かしている Orbe に届く。
   @MainActor
   func testHarnessDefinitionConnectsTheBridgeToTheOrbeRunningTheConversation() throws {
     typealias Support = HarnessEngineTestSupport
@@ -171,7 +143,6 @@ final class AgentMcpPathTests: OrbeTestCase {
     defer { Support.shutdown(hub) }
     let sent = try HarnessTestSupport.readJSON(atPath: dump)["params"]?["mcpServers"]?.arrayValue
     let server = try XCTUnwrap(sent?.first { $0["name"]?.stringValue == "orbecontrol" })
-    // 接続先が欠けると既定のパスの Orbe へ繋がるので、既定のパスが開発者の実環境を指さないようにしておく。
     var env = ["PATH": "/usr/bin:/bin", "CFFIXED_USER_HOME": TestScratch.caseDir.path]
     for variable in server["env"]?.arrayValue ?? [] {
       env[try XCTUnwrap(variable["name"]?.stringValue)] = variable["value"]?.stringValue

@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `workspaces.json` v5 の厳格種別化（`kind` 必須・異種キー禁止・正規大文字 UUID）と
-/// v4 → v5 の無損失移行および寛容デコード共有を守る。
-///
-/// 壊れると何が起きるか。破損・手編集のハーネスタブが端末タブへ無言誤変換される。
-/// 既存 v4 構成のワークスペース設定・エディター状態がアップグレードで失われる。
 extension WorkspacePersistenceTests {
   private func quarantineFiles() throws -> [URL] {
     let dir = try workspacesFile().deletingLastPathComponent()
@@ -33,7 +28,6 @@ extension WorkspacePersistenceTests {
     """
   }
 
-  /// 端末＋ハーネス混在の v5 は往復で等しく、小文字 UUID 入力は保存時に正規大文字 36 文字へ統一される。
   func testV5MixedTabsRoundTripNormalizesLowercaseConversationId() throws {
     let lower = "550e8400-e29b-41d4-a716-446655440000"
     let expectedId = try XCTUnwrap(UUID(uuidString: lower))
@@ -64,7 +58,6 @@ extension WorkspacePersistenceTests {
     XCTAssertEqual(WorkspacePersistence.load(), loaded)
   }
 
-  /// v5 で種別欠落・未知種別・異種キー混入（`null` 含む）・非 UUID を含むファイルは拒否して退避する。
   func testV5RejectsAndQuarantinesInvalidOrCrossKindTabFields() throws {
     let validId = "550E8400-E29B-41D4-A716-446655440000"
     let invalidTabs: [(label: String, json: String)] = [
@@ -104,8 +97,6 @@ extension WorkspacePersistenceTests {
     }
   }
 
-  /// v4 は、現行形式にある項目（トップレベル項目を含む）をすべて無損失で v5 へ移行し（タブは端末タブになる）、
-  /// 寛容デコードも v5 と共有する。
   func testV4MigratesAllFieldsLosslesslyAndPreservesLenientDecoding() throws {
     let wsId = UUID(uuidString: "11111111-1111-4111-8111-111111111111")!
     let homeId = UUID(uuidString: "22222222-2222-4222-8222-222222222222")!
@@ -179,7 +170,6 @@ extension WorkspacePersistenceTests {
     """
   }
 
-  /// v4 タブに `kind` または `conversationId`（`null` 含む）が混入していれば拒否して退避する。
   func testV4RejectsAndQuarantinesKindOrConversationIdFields() throws {
     let validId = "550E8400-E29B-41D4-A716-446655440000"
     let invalidTabs = [
@@ -198,7 +188,6 @@ extension WorkspacePersistenceTests {
     }
   }
 
-  /// `loadOutcome()` は不在・空構成（`.absentOrEmpty`）と読込不能・破損・厳格拒否・非互換版（`.unusable`）を区別する。
   func testLoadOutcomeDistinguishesLoadedAbsentEmptyAndUnusable() throws {
     let url = try workspacesFile()
     try? FileManager.default.removeItem(at: url)

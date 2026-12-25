@@ -3,19 +3,14 @@ import XCTest
 
 @testable import Orbe
 
-/// 初回言語ゲートの振る舞いを、実 NSWindow + libghostty ランタイムで結合検証する
-/// （WindowControllerFocusRestoreTests と同型）。ゲートは init の showFirstRunFlow で走るため、
-/// app-state を組んでから WindowController を構築し、`model.languageSelect` の有無で観測する。
 final class LanguageGateTests: OrbeTestCase {
 
-  /// preferredLanguage 確定済み（returning user）なら、言語選択画面をスキップする。
   func testReturningUserSkipsLanguageSelect() {
     AppStatePersistence.save(AppStateFile(preferredLanguage: "en"))
     let wc = WindowController()
     XCTAssertNil(wc.model.languageSelect, "確定済みなら言語画面を出さない")
   }
 
-  /// 言語を確定（activate）すると、選択言語が永続化され現在言語ストアへ反映され、overlay が下がる。
   func testConfirmPersistsAndAppliesLanguage() throws {
     let wc = WindowController()
     let gate = try XCTUnwrap(wc.model.languageSelect)

@@ -12,7 +12,6 @@ extension HarnessExtensionCatalogLoader {
     case truncated
   }
 
-  /// 単発とプラグインに共通のパッケージ読込（`roles.json` → `mcp.json` → `hooks.json` → `skills/`）。
   static func loadPackage(
     _ reader: HarnessExtensionPackageReader, plugin: String?,
     budget: inout HarnessExtensionPackageReader.LayerBudget
@@ -42,7 +41,6 @@ extension HarnessExtensionCatalogLoader {
       diagnostics: diagnostics + skills.diagnostics)
   }
 
-  /// 予算が尽きた時点の候補以降は本文を読まず不正プラグインとして計上し、同名ユーザー層プラグインへの暗黙の切替を防ぐ。
   static func loadPlugins(
     _ candidates: [HarnessExtensionPackageReader.Candidate],
     from pluginsReader: HarnessExtensionPackageReader,
@@ -94,7 +92,6 @@ extension HarnessExtensionCatalogLoader {
     }
   }
 
-  /// `plugin.json` が壊れたプラグインは配下（`roles.json`・`mcp.json`・`hooks.json`・`skills/`）を読まない。
   private static func loadPluginBody(
     _ reader: HarnessExtensionPackageReader, name: String,
     budget: inout HarnessExtensionPackageReader.LayerBudget
@@ -165,7 +162,6 @@ extension HarnessExtensionCatalogLoader {
     }
   }
 
-  /// `mcp.json` が無いパッケージは予算を消費せず、尽きた予算の診断も出さない。
   private static func loadMCPSection(
     _ reader: HarnessExtensionPackageReader, plugin: String?,
     budget: inout HarnessExtensionPackageReader.LayerBudget
@@ -188,7 +184,6 @@ extension HarnessExtensionCatalogLoader {
     }
   }
 
-  /// `hooks.json` が無いパッケージは予算を消費せず、尽きた予算の診断も出さない。
   private static func loadHooksSection(
     _ reader: HarnessExtensionPackageReader, plugin: String?,
     budget: inout HarnessExtensionPackageReader.LayerBudget

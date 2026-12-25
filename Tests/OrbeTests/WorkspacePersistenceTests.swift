@@ -4,14 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// workspace 永続のロジック検証（libghostty 非依存）。
-/// 復元単位の組み立ては WorkspaceTab を window 未接続で操作すれば surface を起こさず検証できる。
 final class WorkspacePersistenceTests: OrbeTestCase {
 
-  /// テストの復元では resume を起こさない（agent 付きタブの検証のみ）。
   private let noResume: WorkspaceTab.ResumeSpawn = { _ in nil }
-
-  // MARK: - 実ファイルへの save → load 往復
 
   func testSaveThenLoadFileRoundTrip() throws {
     let tmp = try workspacesFile()
@@ -36,10 +31,6 @@ final class WorkspacePersistenceTests: OrbeTestCase {
       reloaded, original, "ディスク経由で名前・rootPath・activeTab・cwd・activeWorkspace が一致")
   }
 
-  // MARK: - エージェントセッションの復元
-
-  /// agent 付きタブは消費（materialize 開始）時に resumeSpawn へ解決を依頼し、起動指示を確定する。
-  /// tabState は休眠中も消費後も agent セッションを保つ（再起動往復が冪等）。
   func testRestoreAgentTabResolvesResumeAndPreservesAgent() {
     var captured: AgentSession?
     let state = TabState(
@@ -63,8 +54,6 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     XCTAssertEqual(tab.tabState(), state, "消費後の tabState も agent セッションを保つ（冪等）")
   }
 
-  /// resume を解決できなければ消費時に素のシェルへ落ち、以後の tabState に agent は付かない。
-  /// セッション記録そのものは休眠のあいだ保持される（resume 可否は消費まで判定しない）。
   func testRestoreAgentTabFallsBackToShellWhenUnresolved() {
     let state = TabState(
       cwd: "/w", agent: AgentSession(command: "unknown", sessionId: "x"), explicitTitle: nil)
@@ -79,9 +68,6 @@ final class WorkspacePersistenceTests: OrbeTestCase {
       "素シェル化後の tabState に agent は付かない")
   }
 
-  /// agent が command だけ（sessionId キー欠落）の永続ファイルも読め、sessionId は nil になる。
-  /// decode を厳格化すると `load()` が全体 nil に倒れ、ユーザーの workspace 構成が既定で潰され
-  /// 原本が quarantine される——欠落キーは常に緩和方向（エラーではなく nil）で受ける。
   func testAgentWithoutSessionIdKeyLoadsAsNilIdentity() throws {
     let tmp = try workspacesFile()
     let json = """
@@ -100,8 +86,6 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: tmp.path), "原本を quarantine へ退避しない")
   }
 
-  /// sessionId を持たない同一性は、休眠でも稼働中でも tabState に書かない。resume 不能な記録を
-  /// ディスクへ増やすと、次の起動で必ず素シェル化する死にチケットが永続する。
   func testTabStateDropsIdentitiesWithoutASessionId() {
     let dormant = WorkspaceTab.alone(
       restoring: TabState(
@@ -117,11 +101,6 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     XCTAssertNil(live.tabState().agent, "同一性が未確定の稼働も保存しない")
   }
 
-  // MARK: - 旧形式（v2 / v3）の平坦化移行
-
-  /// 旧 v2 JSON（version:2・タブ＝素の分割ツリー）は load() が現行形式へ平坦化して受理する。
-  /// 起動を通した現行バージョンへの書き直しは
-  /// `WindowControllerRestoreTests.testLaunchFromLegacyV2FileRewritesToCurrentVersion` が持つ。
   func testLegacyV2FileLoadsFlattened() throws {
     let tmp = try workspacesFile()
     let v2 = """
@@ -137,8 +116,6 @@ final class WorkspacePersistenceTests: OrbeTestCase {
       "既存タブ構成（cwd）を失わず、旧 v2 タブは explicitTitle=nil")
   }
 
-  /// 分割ツリーは葉ごとに 1 タブへ深さ優先順で展開する。明示タイトルは先頭の葉へ、agent は
-  /// 載っていた葉へ（先頭以外でも落とさない）、`activeTab` は旧アクティブタブの先頭葉の新 index へ写す。
   func testLegacyV3SplitTreeFlattensLeavesInDepthFirstOrder() throws {
     let tmp = try workspacesFile()
     let v3 = """
@@ -169,7 +146,6 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     XCTAssertEqual(ws.activeTab, 1, "旧アクティブ（index 1）の先頭葉が新 index 1")
   }
 
-  /// 旧アクティブタブより前に分割タブがあれば、その葉数ぶん新 index がずれる。
   func testLegacyActiveTabMapsToFirstLeafOfOldActiveTab() throws {
     let tmp = try workspacesFile()
     let v3 = """
@@ -185,7 +161,6 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     XCTAssertEqual(loaded.workspaces[0].activeTab, 2, "前の分割タブの 2 葉ぶんずれる")
   }
 
-  /// 葉の cwd が無ければ workspace の rootPath へ落とす（0 タブ時の新タブ cwd と同じ fallback）。
   func testLegacyLeafWithoutCwdFallsBackToRootPath() throws {
     let tmp = try workspacesFile()
     let v3 = """
@@ -197,7 +172,6 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     XCTAssertEqual(loaded.workspaces[0].tabs.map(\.cwd), ["/root"])
   }
 
-  /// 旧形式の他フィールド（lastUsedAt・windowSize・activeWorkspace）はそのまま写す。
   func testLegacyFileKeepsOtherFields() throws {
     let tmp = try workspacesFile()
     let v3 = """
@@ -213,10 +187,6 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     XCTAssertEqual(loaded.workspaces[1].tabs, [], "0 タブの休眠 workspace はそのまま")
   }
 
-  // MARK: - 全キーの往復
-
-  /// 全フィールドを非既定にした WorkspaceState は、全キーが JSON に現れ、往復で等しい。
-  /// 壊れると、`CodingKeys` に載せ忘れたフィールドが黙って保存されず、再起動で消える。
   func testEveryWorkspaceStateCodingKeyRoundTrips() throws {
     var override = SettingsLayer()
     override[SettingKeys.fontSize] = 20

@@ -5,13 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス会話 DB ストア（`HarnessConversationStore` / `HarnessConversationDatabase` /
-/// `HarnessConversationPersistence`）の永続往復・UPSERT 保護・閉鎖連動・入力履歴・
-/// 3 段階破損境界・排他ロック・運転中破損遮断・保持上限回収を実オンディスク SQLite で守る。
-///
-/// 壊れると何が起きるか: 再起動後に過去会話や子セッション・履歴が消失または読込不能になる、
-/// 1 件の会話やキャッシュ破損で健全な全会話が退避される、2 つ目の Orbe や運転中破損が原本 DB を
-/// 破壊する、または閉鎖会話・入力履歴の保持上限と `ORBE_STATE_DIR` 隔離が崩れる。
 @MainActor
 final class HarnessConversationStoreTests: OrbeTestCase {
   nonisolated static let baseTime = Date(timeIntervalSince1970: 1_800_000_000)
@@ -128,10 +121,6 @@ final class HarnessConversationStoreTests: OrbeTestCase {
     return id
   }
 
-  // MARK: - 24 種エントリ往復・UPSERT・閉鎖連動・入力履歴
-
-  /// 全 24 種 `HarnessEntry` が実 DB 往復で完全一致し、`entry_type` タグ一致・
-  /// `delivered` の本文 `text` 除外・`undelivered` の本文 `text` 保持を満たす。
   func testAllEntryTypesRoundTripAndDeliveredOmitsPromptText() throws {
     let entries = Self.allTwentyFourEntries()
     XCTAssertEqual(Set(entries.map(\.entryType)).count, 24, "24 種すべてを網羅する")
@@ -166,8 +155,6 @@ final class HarnessConversationStoreTests: OrbeTestCase {
     XCTAssertEqual(loaded.sessions.first?.entries, entries)
   }
 
-  /// 会話と親セッションの再同期（UPSERT）で子セッションと既存エントリが連鎖削除されず、
-  /// 初期固定列（`cwd`・`workspaceRootPath`・`origin`・`createdAt`・子 `roleSource` 等）が保持される。
   func testUpsertPreservesChildrenEntriesAndImmutableColumns() throws {
     let t0 = Self.baseTime
     let t1 = t0.addingTimeInterval(30)
@@ -215,8 +202,6 @@ final class HarnessConversationStoreTests: OrbeTestCase {
     )
   }
 
-  /// 閉鎖 3 列の連動保存・タイトル無害化と空文字 `nil` 正規化・`workspaceRootPath` 絞り込み・
-  /// `markOpened` / `clearClosure` による一括解除を満たす。
   func testClosureLifecycleAndSummaryFiltering() throws {
     let t0 = Self.baseTime
     let store = openStore()
@@ -283,7 +268,6 @@ final class HarnessConversationStoreTests: OrbeTestCase {
     XCTAssertEqual(try store.listConversations(restorableOnly: true), [])
   }
 
-  /// 入力履歴は `cwd` ごとに分離され、直前完全一致のみ除外しつつ上限超過分を古い順に剪定する。
   func testInputHistoryDeduplicatesConsecutiveAndPrunesPerCwd() throws {
     let store = openStore(retention: .init(maxClosedConversations: 10, maxInputHistoryPerCwd: 3))
     defer { store.close() }

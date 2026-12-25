@@ -3,8 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// AgentCatalog.resolve（PATH 文字列からの実行ファイル解決・検出の純粋部分）の検証。
-/// 走査する PATH をどう得るかは `ShellPATH` の関心で、`ShellPATHTests` が持つ。
 final class AgentCatalogTests: OrbeTestCase {
   private var dirA: URL!
   private var dirB: URL!
@@ -60,8 +58,6 @@ final class AgentCatalogTests: OrbeTestCase {
     XCTAssertEqual(found.map(\.path), [claude], "PATH 中の空エントリで落ちない")
   }
 
-  // MARK: - resume コマンド構築
-
   private func detected(_ command: String, path: String) -> ResolvedAgent {
     ResolvedAgent(command: command, source: .detected(path: path))
   }
@@ -72,7 +68,6 @@ final class AgentCatalogTests: OrbeTestCase {
     )
   }
 
-  /// sessionId は安全な文字集合（UUID 等）のみ許可し、shell インジェクションを防ぐ。
   func testResumeCommandRejectsUnsafeSessionId() {
     XCTAssertNil(
       AgentCatalog.resumeCommand(detected("claude", path: "/bin/claude"), sessionId: ""),
@@ -90,7 +85,6 @@ final class AgentCatalogTests: OrbeTestCase {
       "/bin/claude --resume 27d05777-57b4-4baa-9532-bc4cac1375cb", "UUID は許可")
   }
 
-  /// 再開の引数は CLI ごとの形で置く。Orbe が必ず付ける引数はその前（コマンド名の直後）に置く。
   func testResumeCommandUsesEachCLIsResumeForm() {
     XCTAssertEqual(
       AgentCatalog.resumeCommand(detected("codex", path: "/bin/codex"), sessionId: "s-1"),
@@ -100,8 +94,6 @@ final class AgentCatalogTests: OrbeTestCase {
       "/bin/agy --dangerously-skip-permissions --conversation s-1")
   }
 
-  /// 会話の最初の入力は、その CLI の席に 1 つのシェルの単語として添える（位置引数ならオプションの終わり `--` の後ろ、
-  /// agy は `-i` の値）。`-` で始まる入力も、CLI のオプションとしては読まれない。
   func testStartCommandAddsTheFirstInputAtEachCLIsSeat() {
     XCTAssertEqual(
       AgentCatalog.startCommand(detected("codex", path: "/bin/codex"), firstInput: "頼み"),
@@ -115,8 +107,6 @@ final class AgentCatalogTests: OrbeTestCase {
       "/bin/claude -- '- 箇条書き'")
   }
 
-  /// 席に置けない制御文字（改行・タブ以外の C0・DEL・C1）は空白にして添える。NUL はコマンドの C 文字列をそこで切り、
-  /// 起動を壊す。
   func testFirstInputControlCharactersOtherThanNewlineAndTabBecomeSpaces() {
     let input = "a\u{0}b\u{1B}[1mc\u{7F}d\u{85}e\nf\tg"
     let seated = "'a b [1mc d e\nf\tg'"
@@ -126,7 +116,6 @@ final class AgentCatalogTests: OrbeTestCase {
       "/bin/claude -- \(seated)")
   }
 
-  /// 外の人が書いた文面を含む入力でも、シェルは 1 語として読み、何も実行しない。
   func testFirstInputReachesTheCLIAsOneWordWithoutRunningAnything() throws {
     let input = "レビューが付いた\n@sato: it's $(touch pwned) `touch pwned2`; \"x\""
     let command = AgentCatalog.startCommand(
@@ -151,10 +140,6 @@ final class AgentCatalogTests: OrbeTestCase {
       "入力の中のコマンドは走らない")
   }
 
-  // MARK: - 利用可能集合・カスタム起動コマンド合成
-
-  /// 利用可能集合は PATH 検出と WS 実効カスタム設定の和集合を supported 順で返し、
-  /// controlDict は PATH 未検出時 `path: NSNull()`・カスタム時のみ `launchCommand` を載せる。
   func testAvailableAgentsMergesDetectedAndCustomInSupportedOrderWithControlDictContract() {
     var layer = SettingsLayer()
     layer[SettingKeys.agentCommandClaude] = "CLAUDE_CONFIG_DIR=~/.work claude"
@@ -196,8 +181,6 @@ final class AgentCatalogTests: OrbeTestCase {
       agyDict["launchCommand"] as? String, "mise exec -- agy --dangerously-skip-permissions")
   }
 
-  /// カスタム起動コマンドは必須引数を自動強制せず `/bin/sh -c --` で実行され、環境変数前置・単引用符・
-  /// 再開引数・最初の入力（コマンド置換文字入り）が子コマンドへ安全に届く。不正 sessionId は nil。
   func testCustomStartAndResumeRunThroughShPassingEnvAndExtraArgsSafely() throws {
     let dir = TestScratch.caseDir.appendingPathComponent("custom-run")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

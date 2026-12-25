@@ -1,6 +1,5 @@
 import Foundation
 
-/// 確定エントリ列の事前走査（グループ配信・破棄の位置、最新の回復待ちの位置など、後続を見て決める表示の材料）。
 extension HarnessStreamEntryMapper {
   struct GroupDeliveryRecord {
     let index: Int
@@ -13,7 +12,6 @@ extension HarnessStreamEntryMapper {
     let groupDiscardIndices: [Int]
     let latestGroupMembershipByChild: [String: Int]
     let firstHandoffFromKind: HarnessAgentKind?
-    /// まだ解消していない最新の回復待ちログの位置（後続に切替・配信・ターン終端があれば `nil`）。
     let openRecoveryWaitIndex: Int?
 
     func hasGroupDiscard(after index: Int) -> Bool {
@@ -78,7 +76,6 @@ extension HarnessStreamEntryMapper {
     )
   }
 
-  /// 回復待ちを解消したことを示すエントリ（切替・接続・配信・ターン終端）。
   private static func settlesRecoveryWait(_ entry: HarnessEntry) -> Bool {
     switch entry {
     case .parentHandoff, .outcome, .cancelled, .delivered, .connected:

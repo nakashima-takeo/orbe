@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ソース管理パネルの flow（fixture は `ScmFixtures`——本物の git の場。状態は本物の操作が生む）:
-/// 初期状態（ステージ済み 1・変更 3・未 push 3 と origin 2 のグラフ、変更の行を選ぶ）→ 選んでいない変更の行のメニュー（行に枠）
-/// → 絞り込み（一致の無い区分は注記の行）→ 端末でコミットして変更なし（両方の区分が「なし」・同期 ↑N ↓M）→ push して先行も
-/// 遅れも無い（数の無い同期）→ upstream の無いブランチ（ブランチを公開）→ git 管理外。実行中の札・失敗の札・破棄の確認は、
-/// 窓に付けた面の中で撮る `testEditorScmActions`。
 extension DesignFlowSnapshotTests {
   func testEditorScm() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -29,7 +24,6 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 初期状態・行のメニュー・絞り込み（コミットのポップアップは、窓に付けた面の中で撮る `testEditorScmCommit`）。
   private func panelSteps(_ scene: ScmFixtures.Scene) -> [(label: String, action: () -> Void)] {
     let panel = scene.panel
     var closeMenu: () -> Void = {}
@@ -61,7 +55,6 @@ extension DesignFlowSnapshotTests {
     ]
   }
 
-  /// 本物の git の操作で作るブランチの姿——同期・先行も遅れも無い・公開。
   private func branchSteps(_ scene: ScmFixtures.Scene) -> [(label: String, action: () -> Void)] {
     let panel = scene.panel
     let control = panel.control
@@ -99,7 +92,6 @@ extension DesignFlowSnapshotTests {
     ]
   }
 
-  /// git 管理外のフォルダの面（ソース管理のパネルを出す）。
   private func plainScene(queriesRoot: URL) throws -> ScmPlainScene {
     let dir = TestScratch.caseDir.appendingPathComponent("orbe-scm-plain-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -108,7 +100,6 @@ extension DesignFlowSnapshotTests {
   }
 }
 
-/// git 管理外の根の面。
 @MainActor
 private final class ScmPlainScene {
   private let tab: WorkspaceTab

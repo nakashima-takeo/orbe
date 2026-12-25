@@ -1,12 +1,6 @@
 import Darwin
 import Foundation
 
-/// 開いたパッケージ（またはコンテナ）ディレクトリ FD を境界とする 2 層読込器。FD の生存は `with...` クロージャ内に閉じる。
-///
-/// - リポジトリ層: サブディレクトリは `O_NOFOLLOW` の実ディレクトリに限り、内部ファイルは境界 FD からの
-///   `resolveBeneath` で閉じ込める。
-/// - ユーザー層: dotfiles のシンボリックリンク配置を追従する。設定ファイル内の相対パスは開いた FD のスタック上で
-///   1 成分ずつ辿り、境界を越える `..` と絶対パスを拒否する。
 struct HarnessExtensionPackageReader {
   enum Opened<Value> {
     case opened(Value)
@@ -19,7 +13,6 @@ struct HarnessExtensionPackageReader {
     let path: String
   }
 
-  /// 1 回の層読込で共有する予算。読込バイト数とパス解決の成分ステップ数のどちらかが負になった時点で尽きる。
   struct LayerBudget {
     static let maxBytes = 67_108_864
     static let maxResolutionSteps = 65_536
@@ -87,7 +80,6 @@ struct HarnessExtensionPackageReader {
     (base as NSString).appendingPathComponent(name)
   }
 
-  /// `/private/{tmp,var,etc}` を剥離し、末尾 `/`（`"/"` 除く）を除いた正準パス。
   static func canonicalizeResolvedPath(_ raw: String) -> String {
     var bytes = Array(HarnessRepositoryScope.canonicalizeMacOSPrefix(raw).utf8)
     while bytes.count > 1, bytes.last == 0x2F {
@@ -100,7 +92,6 @@ struct HarnessExtensionPackageReader {
     Self.joinedPath(rootPath, name)
   }
 
-  /// 直下のサブディレクトリを境界とする読込器を開く。名前は exact-case で照合する。
   func withSubdirectory<T>(_ name: String, _ body: (Self) -> T) -> Opened<T> {
     let outcome =
       source == .repository
@@ -127,9 +118,6 @@ struct HarnessExtensionPackageReader {
     }
   }
 
-  /// 境界配下の通常ファイルを 1 回読む。不在は `nil`。単一ファイル 1 MiB 超過を層予算超過より先に判定する。
-  ///
-  /// - Throws: `HarnessFileConfinement.Failure` または `HarnessFileConfinement.LayerBudgetExceeded`。
   func readOptionalFile(_ relativePath: String, budget: inout LayerBudget) throws -> File? {
     guard let fileFd = try openRegularFile(relativePath, budget: &budget) else { return nil }
     defer { close(fileFd) }
@@ -189,9 +177,6 @@ struct HarnessExtensionPackageReader {
     }
   }
 
-  /// ユーザー層の相対パスを開いた FD スタック上で 1 成分ずつ辿り、最終成分の親ディレクトリ FD と成分名を `body` へ
-  /// 渡す。途中のディレクトリが不在なら `nil`。境界を越える `..` と絶対パスは `.symlinkEscape`、ディレクトリを指す
-  /// パス（末尾 `/`・`.`・`..`）は `.notARegularFile`。
   func withUserFinalParent<T>(
     _ relativePath: String, budget: inout LayerBudget, _ body: (Int32, String) throws -> T?
   ) throws -> T? {

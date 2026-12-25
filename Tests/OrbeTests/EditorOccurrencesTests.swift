@@ -5,12 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 出現の強調——キャレットの語の出現（50ms 後・打鍵で消え次の移動で出直す・焦点で出入り）と、選択文字列の他の出現
-/// （選択の変化で即時・ファイル内検索と重ならない）。どちらも強調の地として面へ押し、本文に地として出る（俯瞰の印は面が同じ
-/// 地から描く）。時間は差し替えた時計で進め、出現を探す裏の仕事は追いつくのを待つ。
-///
-/// 壊れると何が起きるか。打鍵のたびに語の地が点滅する。キャレットを動かしても出ない、端末へ移っても残る。選択の出現が
-/// 検索の一致と二重に出る。本文を直した後に古い位置に地が残る。
 @MainActor
 final class EditorOccurrencesTests: OrbeTestCase {
   final class Clock {
@@ -25,8 +19,6 @@ final class EditorOccurrencesTests: OrbeTestCase {
     let window: NSWindow
   }
 
-  /// 時計を差し替えて、テキスト面に焦点を置いた pane（暗い外観の窓に載せる）。本文は語の外（行頭の空白）から始める
-  /// ——焦点が入ると先頭のキャレットで語の出現を取りに行くので、語の上から始めるとその語の地が残る。
   func host(_ text: String, clock: Clock) throws -> Hosted {
     let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path,
@@ -59,7 +51,6 @@ final class EditorOccurrencesTests: OrbeTestCase {
     hosted.document.surface.selectedRange = NSRange(location: location, length: 0)
   }
 
-  /// 本文の行 `row`（0 始まり）・桁 `column` のセルの上端寄り（字の上の、地だけがある所。pane の座標）。
   func groundPoint(_ hosted: Hosted, row: Int, column: Int) -> NSPoint {
     let style = EditorStyle.make()
     let surface = hosted.document.surface.placeView
@@ -74,7 +65,6 @@ final class EditorOccurrencesTests: OrbeTestCase {
     try probe.rgb(point.x, y: point.y)
   }
 
-  /// 語の出現は 50ms 後に本文の地として出る。
   func testWordOccurrencesAppearAfterFiftyMilliseconds() throws {
     let clock = Clock()
     let text = " let foo = 1\nfoo + foobar\nbar(foo)\n"
@@ -101,7 +91,6 @@ final class EditorOccurrencesTests: OrbeTestCase {
     }
   }
 
-  /// キャレットが出ている範囲の中を動く間は取り直さない。語の外へ出れば消える。
   func testMovingInsideTheHighlightedWordDoesNotRequery() throws {
     let clock = Clock()
     let hosted = try host(" foo foo\nbar\n", clock: clock)
@@ -116,7 +105,6 @@ final class EditorOccurrencesTests: OrbeTestCase {
     XCTAssertEqual(hosted.pane.occurrences.wordOccurrences, [NSRange(location: 9, length: 3)])
   }
 
-  /// 打鍵で消え、打鍵に伴うキャレットの移動では出ない。次の明示的な移動で出直す。
   func testTypingClearsAndOnlyAnExplicitMoveBringsThemBack() throws {
     let clock = Clock()
     let hosted = try host(" foo foo\n", clock: clock)
@@ -135,7 +123,6 @@ final class EditorOccurrencesTests: OrbeTestCase {
     XCTAssertEqual(occurrences.wordOccurrences.count, 1, "明示的な移動で出直す（fxoo は別の語）")
   }
 
-  /// 焦点が本文とファイル内検索の欄の外へ出ると消え、戻るとキャレットを動かさなくても出直す。欄へ移っても消えない。
   func testFocusLeavingTheFaceClearsAndReturningBringsThemBack() throws {
     let clock = Clock()
     let hosted = try host(" foo foo\n", clock: clock)
@@ -170,7 +157,6 @@ final class EditorOccurrencesTests: OrbeTestCase {
     XCTAssertEqual(pane.occurrences.wordOccurrences.count, 2, "キャレットを動かさなくても出直す")
   }
 
-  /// ファイル内検索の欄から、本文と欄の外へ焦点が移っても消える（テキスト面の焦点は変わらない経路）。
   func testFocusLeavingFromTheFindFieldClears() throws {
     let clock = Clock()
     let hosted = try host(" foo foo\n", clock: clock)
@@ -192,7 +178,6 @@ final class EditorOccurrencesTests: OrbeTestCase {
     XCTAssertNotNil(pane.findField.model, "欄は出たまま")
   }
 
-  /// 選択文字列の他の出現は即時に本文へ出る。選択が語をはみ出すと語の出現は出ない。
   func testSelectionOccurrencesShowImmediatelyInTheTextOnly() throws {
     let clock = Clock()
     let hosted = try host(" a.b x a.b y A.B\n", clock: clock)
@@ -216,8 +201,6 @@ final class EditorOccurrencesTests: OrbeTestCase {
     }
   }
 
-  /// 本文を変える操作は本文の変化の後に選択の変化を伴うので、選択文字列の出現はそこで取り直される（undo で選択が
-  /// 戻ればすぐ出る）。
   func testSelectionOccurrencesFollowTheSelectionThatComesWithAnEdit() throws {
     let clock = Clock()
     let hosted = try host(" ab ab ab\n", clock: clock)
@@ -240,8 +223,6 @@ final class EditorOccurrencesTests: OrbeTestCase {
       [NSRange(location: 4, length: 2), NSRange(location: 7, length: 2)], "大文字化の後の選択で取り直す")
   }
 
-  /// カーソルが複数でも、全選択が同じ文字列（大小無視）ならその他の出現を出し、どの選択とも同じ区間の出現は除く。選択が
-  /// ばらばらなら出さない。⌘D が語から続いている間は、⌘D と同じ語の規則（大小区別・語の境）で出す。
   func testSelectionOccurrencesFollowEveryCursorAndTheContinuingSearch() throws {
     let clock = Clock()
     let hosted = try host(" ab ab AB abc\n", clock: clock)
@@ -270,7 +251,6 @@ final class EditorOccurrencesTests: OrbeTestCase {
     XCTAssertEqual(pane.occurrences.selectionOccurrences, [], "空の選択があれば出さない")
   }
 
-  /// キャレットを動かして 50ms の予約が残っている間に打つと、その予約は出ない（打鍵で消えた地を古い予約が出し直さない）。
   func testTypingCancelsAPendingWordQuery() throws {
     let clock = Clock()
     let hosted = try host(" foo foo\n", clock: clock)
@@ -284,7 +264,6 @@ final class EditorOccurrencesTests: OrbeTestCase {
     XCTAssertEqual(hosted.pane.occurrences.wordOccurrences, [], "古い予約は何もしない")
   }
 
-  /// ファイル内検索が同じ文字列を探している間は、選択文字列の出現を出さない（検索の一致と二重にしない）。
   func testSelectionOccurrencesStepAsideForTheFindField() throws {
     let clock = Clock()
     let hosted = try host(" ab ab ab\n", clock: clock)
@@ -300,7 +279,6 @@ final class EditorOccurrencesTests: OrbeTestCase {
     XCTAssertEqual(pane.occurrences.selectionOccurrences.count, 2, "欄を閉じれば出る")
   }
 
-  /// 語の出現を頼んだ後、結果が届く前に打鍵で消した問いの結果は、届いても出さない（打鍵のたびに地が点滅しない）。
   func testAWordQueryAnsweredAfterTypingDoesNotShow() throws {
     let clock = Clock()
     let hosted = try host(" foo foo\n", clock: clock)
@@ -313,7 +291,6 @@ final class EditorOccurrencesTests: OrbeTestCase {
     XCTAssertEqual(hosted.pane.occurrences.wordOccurrences, [], "打鍵で取り消した問いの結果は出さない")
   }
 
-  /// 選択文字列の出現を頼んだ後、結果が届く前に選択を畳めば、届いた結果は出さない。
   func testASelectionQueryAnsweredAfterCollapsingDoesNotShow() throws {
     let clock = Clock()
     let hosted = try host(" ab ab ab\n", clock: clock)
@@ -323,8 +300,6 @@ final class EditorOccurrencesTests: OrbeTestCase {
     XCTAssertEqual(hosted.pane.occurrences.selectionOccurrences, [], "畳んだ選択の出現は戻らない")
   }
 
-  /// 語 A の出現が出ている間に語 B へ動き、B を頼んでから結果が届く前に A の中へ戻ると、遅れて届いた B の出現は出さず、
-  /// A の出現が残る。
   func testMovingBackBeforeTheAnswerArrivesKeepsTheCurrentWord() throws {
     let clock = Clock()
     let hosted = try host(" foo bar foo\n", clock: clock)

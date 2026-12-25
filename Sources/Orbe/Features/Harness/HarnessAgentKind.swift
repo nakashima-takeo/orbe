@@ -1,6 +1,5 @@
 import Foundation
 
-/// ハーネスが接続する外部 ACP エージェント CLI の種別と差異テーブル。
 enum HarnessAgentKind: String, CaseIterable, Sendable {
   case claude
   case codex
@@ -44,7 +43,6 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     }
   }
 
-  /// 計画の承認で CLI の側の確認の段階が変わると、会話の承認ポリシーと食い違うため無効にする。
   private static let claudeDisallowedTools = ["EnterPlanMode"]
 
   var sessionMeta: [String: HarnessJSONValue] {
@@ -94,8 +92,6 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     }
   }
 
-  /// `allowUnspecifiedTool` は `codex` のツール名を欠く許可要求をサーバー名一致だけで認めるか
-  /// （自動許可では認め、通常のツール履歴から除外する判定では認めない）。
   func isPermissionOfServer(
     _ request: HarnessACPPermissionRequest,
     merged: HarnessACPToolCallInfo,
@@ -119,7 +115,6 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     return toolNames.contains(tool)
   }
 
-  /// フックへ渡すツール名。`claude` は `_meta` の実ツール名を優先する。
   func resolvedHookToolName(_ call: HarnessACPToolCallInfo) -> String {
     let candidates: [String?]
     switch self {
@@ -140,7 +135,6 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     }
   }
 
-  /// 進行中ターン途中の承認ポリシー切替が次ターンから反映される CLI か。
   var approvalModeAppliesOnNextTurn: Bool {
     switch self {
     case .codex, .agy: true
@@ -162,7 +156,6 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     }
   }
 
-  /// 指定 ACP モード値の実効権限レベルを返す（未知値は `nil`）。
   func effectiveApprovalPolicy(forACPMode mode: String) -> HarnessApprovalPolicy? {
     switch (self, mode) {
     case (.claude, "default"): .ask

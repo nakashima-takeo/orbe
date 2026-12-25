@@ -1,11 +1,7 @@
 import Foundation
 import OrbeSessionLog
 
-/// ハーネスの統一カタログ・診断・優先順・信頼記録を制御 API の JSON へ変換する純粋関数群。任意の単値は無ければキーごと省き、
-/// 継承と上書きの 3 態を持つ `workspaceOverride` だけは `null` を出す。`SKILL.md` 本文・役割の指示本文・MCP の環境変数と
-/// HTTP ヘッダーの値は出さない（キー名だけを出す）。
 enum HarnessControlJSON {
-  // MARK: - 診断
 
   static func diagnostic(_ diagnostic: HarnessExtensionDiagnostic) -> [String: Any] {
     var json: [String: Any] = [
@@ -37,9 +33,6 @@ enum HarnessControlJSON {
     ]
   }
 
-  // MARK: - プラグイン
-
-  /// `enablement` は対象 workspace から見た設定 DB の有効／無効。
   static func plugin(
     _ entry: HarnessExtensionPluginEntry, enablement: HarnessResolvedPluginEnablement
   ) -> [String: Any] {
@@ -101,8 +94,6 @@ enum HarnessControlJSON {
     ]
   }
 
-  // MARK: - 単発
-
   static func standalone(_ view: HarnessExtensionStandaloneView) -> [String: Any] {
     [
       "source": view.source.rawValue, "rootPath": view.resolvedRootPath,
@@ -120,9 +111,6 @@ enum HarnessControlJSON {
     ]
   }
 
-  // MARK: - 要素
-
-  /// 要素の実行有効性と 2 層関係。プラグイン配下の要素はプラグインの関係を引き継ぐ。
   struct Element {
     let isActive: Bool
     let overrideStatus: HarnessExtensionOverrideStatus
@@ -202,8 +190,6 @@ enum HarnessControlJSON {
     case .bareCommand(let name): ["kind": "bareCommand", "value": name]
     }
   }
-
-  // MARK: - 優先順・信頼
 
   static func candidates(_ chain: [HarnessFallbackCandidate]) -> [[String: Any]] {
     chain.map { ["cli": $0.kind.rawValue, "model": $0.model] }

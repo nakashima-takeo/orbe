@@ -4,17 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 面の骨——骨の操作が pane に結線されてセッション・ツリー・焦点へ届き、行内入力は出すたびに作り直され、入力の状態が落ちれば
-/// 終わり、骨の host はクリックを自分で受け、ツリーは面が窓に付いて隠れていない間だけ根のサービスを握り、cd で根が
-/// 変わればツリーを作り直す（サイドバーの幅は `EditorPaneViewSidebarTests`）。
-///
-/// 壊れると何が起きるか。結線が外れると操作が無反応のまま緑。hitTest が面全体を self に固定したままだと骨が
-/// クリックできない。隠れた連のツリーが握り続けると全連の根を常時監視する。
 @MainActor
 final class EditorPaneViewShellTests: OrbeTestCase {
-  /// 行内入力を続けて出すと前の入力は消えて新しい入力だけが出る。入力の終わりは入力の状態が落ちることで、
-  /// Esc・焦点の移動だけでなく、すべて折りたたむ・作成先を畳む・左の列を閉じる・cd でも落ち、入力欄に
-  /// 居た焦点は面の行き先（文書のテキスト面）へ移る。
   func testInlineInputIsRecreatedPerRequestAndEndsWhenItsStateDrops() throws {
     let dir = TestScratch.caseDir
     let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
@@ -38,7 +29,7 @@ final class EditorPaneViewShellTests: OrbeTestCase {
       if pane.tree.input == nil { pane.shell.createFile() }
       let before = pane.tree
       let generation = try XCTUnwrap(before.input).generation
-      _ = try inputField(pane, in: window)  // 前提: 入力欄が焦点を持っている
+      _ = try inputField(pane, in: window)
       try transition()
       pumpMain(
         until: { before.input?.generation != generation }, timeout: 5,
@@ -61,9 +52,6 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     try endsWhenTheStateDrops("cd") { tab.group.rekey(GitWorktreeRoot.root(of: other.path)) }
   }
 
-  /// 骨の操作（上のバーの画面の切り替え・上のバーの左の列の開閉・新規ファイル・新規フォルダ・ツリーの行・開いている文書の切り替え・
-  /// すべて折りたたむ・行内入力の確定）は pane に結線され、セッション・ツリー・焦点へ届く。閉包はどれも既定値持ちなので、
-  /// 結線が 1 本外れてもコンパイルは通り、操作が無反応のまま緑になる——それをここで固定する。
   func testShellActionsReachTheSessionTreeAndFocus() throws {
     let dir = TestScratch.caseDir
     let sub = dir.appendingPathComponent("d")
@@ -110,7 +98,6 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     XCTAssertFalse(pane.sidebar.isOpen, "上のバーの左端で左の列を閉じる")
   }
 
-  /// 空状態でも骨（上のバー・左の列）はクリックを自分で受け、本体だけが面自身に固定される。
   func testEmptyStateFixesOnlyTheBodyToThePane() throws {
     let tab = WorkspaceTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
@@ -126,8 +113,6 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     XCTAssertTrue(side.isDescendant(of: pane.sideHost), "左の列は host が受ける")
   }
 
-  /// ツリーとプロジェクト検索は pane が窓に付いて隠れていない間だけ根のサービスを握る——祖先（面の clip・連の器）が隠れても
-  /// 降りる。
   func testTreeAndProjectSearchHoldTheRootServiceOnlyWhileVisible() throws {
     let tab = WorkspaceTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
@@ -161,7 +146,6 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     XCTAssertFalse(pane.projectSearch.isLive)
   }
 
-  /// 連の根が変われば（cd）新しい根のツリーになり、握っていたなら握り直す。
   func testChangingTheRootRebuildsTheTree() throws {
     let tab = WorkspaceTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
@@ -177,7 +161,6 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     XCTAssertFalse(before.isLive, "古いツリーは離す")
   }
 
-  /// 文書をアクティブにするとツリーがその行を選択する。
   func testShellMirrorsTheSessionAndRevealsTheActiveDocument() throws {
     let dir = TestScratch.caseDir
     let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))

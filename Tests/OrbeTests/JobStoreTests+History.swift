@@ -4,9 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 履歴を残す範囲・削除・ステップのログ。
 extension JobStoreTests {
-  /// 中断で終わった実行。
   private func cancelledRun(of job: JobDefinition, stage: JobRun.Stage) throws -> JobRun {
     var run = JobRun(
       id: UUID(), workspace: Self.workspace, definition: job,
@@ -15,7 +13,6 @@ extension JobStoreTests {
     return run
   }
 
-  /// 始まった後に終わった実行を保存する。
   private func saveEndedRun(
     of job: JobDefinition, in store: JobStore, at now: Date
   ) throws -> UUID {
@@ -34,17 +31,12 @@ extension JobStoreTests {
     return folder
   }
 
-  // MARK: - 残す範囲
-
-  /// 直近 100 回か 7 日以内のどちらかに入れば残る。どちらにも入らないものは、Orbe を起動したときに消す。直近かどうかは、受け付けた
-  /// 順ではなく、終わった日時で決まる。
   func testOnlyRunsOutsideBothTheCountAndTheDaysAreDeleted() throws {
     let store = openStore()
     let (quiet, busy) = (try Self.define("quiet"), try Self.define("busy"))
     for job in [quiet, busy] { try register(job, in: store) }
     let now = Self.hours(60 * 24)
     let weekAgo = now.addingTimeInterval(-7 * 24 * 3600)
-    // 最初に受け付け、最後に終わる。
     var runner = StoredJobRunner(store, now: Self.base.addingTimeInterval(-1))
     let last = try runner.start(quiet)
     let old = try (0..<101).map {
@@ -66,7 +58,6 @@ extension JobStoreTests {
       try stored(recent, in: reopened), Array(recent.dropFirst()), "100 回を超えても、7 日以内は残る")
   }
 
-  /// 見送りや、始まる前の中断が続いても、動いた実行の履歴を押し出さない。残す範囲を外れた履歴は、ほかのジョブの実行が終わったときにも消す。
   func testRunsThatNeverStartedAreCountedSeparately() throws {
     let store = openStore()
     let (job, other) = (try Self.define("job"), try Self.define("other"))
@@ -92,7 +83,6 @@ extension JobStoreTests {
     XCTAssertEqual(try stored(neverStarted, in: store), Array(neverStarted.dropFirst()))
   }
 
-  /// まとめて取り消した実行は、終わった日時がすべて同じになる。日時だけで古さを決めると、何件あっても消えない。
   func testOfRunsCancelledTogetherOnlyTheLatestHundredAreKept() throws {
     let store = openStore()
     let (job, other) = (try Self.define("job"), try Self.define("other"))
@@ -111,7 +101,6 @@ extension JobStoreTests {
       [ran] + cancelled.dropFirst(3).map(\.id))
   }
 
-  /// 呼ばれた実行は、呼ばれたジョブを削除しても残り、呼んだ実行と一緒に消える。
   func testACalledRunBelongsToTheHistoryOfItsCaller() throws {
     let store = openStore()
     let caller = try Self.define(
@@ -130,9 +119,6 @@ extension JobStoreTests {
     XCTAssertEqual(try stored([parent, child], in: store), [])
   }
 
-  // MARK: - 削除
-
-  /// 終わった実行は成果物ごとすぐに消え、動いている実行は、終わるまで残る。削除したジョブの実行は、同じ ID で登録し直したジョブの履歴には入らない。
   func testDeletingAJobKeepsOnlyItsActiveRunsUntilTheyEnd() throws {
     let store = openStore()
     let job = try Self.define("job")
@@ -154,8 +140,6 @@ extension JobStoreTests {
     XCTAssertEqual(try stored([active], in: store), [])
   }
 
-  /// 消し残したフォルダは次の起動で消える。残っている実行と、終わりの記録が無い監視コマンドの確認のフォルダは消えない。
-  /// 確認のフォルダには、残ったプロセスを止めるときに使う記録がある。
   func testOnlyFoldersNoLongerInUseAreDeletedOnOpening() throws {
     let store = openStore()
     let job = try Self.define("job")
@@ -180,9 +164,6 @@ extension JobStoreTests {
     pumpMain(until: { !FileManager.default.fileExists(atPath: checked.path) }, "確認のフォルダが残っている")
   }
 
-  // MARK: - やり直しとログ
-
-  /// やり直しても、前に失敗した理由と出力を後から読める。残すのは、新しい 10 回分。
   func testLogsOfEarlierAttemptsStayReadableUpToTen() throws {
     let store = openStore()
     let job = try Self.define("job")
@@ -204,7 +185,6 @@ extension JobStoreTests {
     XCTAssertEqual(logs.first?.end?.output?.text, "output 2")
   }
 
-  /// 後続が参照する値は、最も新しい記録のもの。強制正常でも出力と終了コードを保ち、未着手に戻すと無くなる。
   func testTheResultOfAStepFollowsItsLatestAttempt() throws {
     let store = openStore()
     let job = try Self.define("job")
@@ -232,7 +212,6 @@ extension JobStoreTests {
     XCTAssertEqual(try store.run(run)?.endedAt, Self.hours(2), "履歴を残す範囲は、終わり直した日時で決まる")
   }
 
-  /// 発言も終了コードも無い失敗でも、使った会話は結果に残る。残らないと、後のステップが同じ会話を続けられない。
   func testTheConversationOfAStepComesBackEvenWithoutOtherResults() throws {
     let store = openStore()
     let job = try Self.define("job")
@@ -259,7 +238,6 @@ extension JobStoreTests {
       .init(status: .failed, conversation: conversation))
   }
 
-  /// 進め直した実行は、受け付けからやり直すので、待っている実行の後ろに並ぶ。
   func testARerunGoesBehindTheRunsAlreadyWaiting() throws {
     let store = openStore()
     let job = try Self.define("job", ["concurrency": ["kind": "queue"]])
@@ -274,7 +252,6 @@ extension JobStoreTests {
     XCTAssertEqual(try store.unfinishedRuns().readable.map(\.id), [second, first])
   }
 
-  /// 作業場の片付けが済むまで、その実行も、呼んだ実行も、ジョブを消しても残る。
   func testRunsAreKeptUntilTheirWorktreeIsSettled() throws {
     let store = openStore()
     let job = try Self.define("job")

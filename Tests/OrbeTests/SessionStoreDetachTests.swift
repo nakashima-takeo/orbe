@@ -2,10 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 消せなかった workspace（最後の 1 つ）の配下のタブには、閉鎖を告げないこと。外す前に告げること自体は
-/// 寿命ログに workspace が載るかで `WindowControllerSessionLogTests` が見る。
-///
-/// 壊れると何が起きるか: 生きているタブのセッションが寿命ログで閉じたことになる。
 final class SessionStoreDetachTests: OrbeTestCase {
   private func agentTab(_ id: String) -> WorkspaceTab {
     let tab = WorkspaceTab.alone(cwd: "/tmp")

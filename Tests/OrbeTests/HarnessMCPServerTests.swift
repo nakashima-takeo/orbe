@@ -5,12 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessMCPServer` の 5 ツール公開境界・厳密入力検証・並行実行と取消・half-close drain・
-/// 即時切断・ソケット制約（104B/`0600`/`0700`）・サイズ上限を実ソケットおよび実 `orbe-mcp --relay` 越しに守る。
-///
-/// 壊れると何が起きるか: 子セッションへ未許可の `Skill`/`Agent` が露出する、型混同入力が業務層へ漏れる、
-/// 取消済み呼び出しに遅延応答してプロトコルが崩れる、ワンショット中継で `stdin` EOF と同時に応答が失われる、
-/// またはソケット・一時ディレクトリが残留する。
 final class HarnessMCPServerTests: OrbeTestCase {
   private struct ToolFailure: LocalizedError {
     let message: String
@@ -23,8 +17,6 @@ final class HarnessMCPServerTests: OrbeTestCase {
     let isProtocolError: Bool
   }
 
-  /// `HarnessACPConnection` → 実 `orbe-fake-acp` → 実 `orbe-mcp --relay` → 実 `HarnessMCPServer` の導通。
-  /// 親 `.root` は 5 ツール（`annotations` なし・`serverName == "orbeharness"`）を公開し、業務エラーは `isError: true` になる。
   func testEndToEndToolsListAndCallThroughFakeAcpAndRelay() throws {
     let server = try HarnessMCPServer(
       exposure: HarnessTestSupport.makeRootExposure(
@@ -79,8 +71,6 @@ final class HarnessMCPServerTests: OrbeTestCase {
       ])
   }
 
-  /// 子セッション `.child` は `Skill` を常に公開し、`Agent` 不許可時は `Agent`・`ListModels` を `tools/list` から除外して
-  /// 直接呼び出しも `-32602` で拒否する。
   func testChildExposureAlwaysHasSkillAndOmitsAgentWithoutSpawn() throws {
     let cases: [(hasAgent: Bool, expected: [String])] = [
       (false, ["Skill", "AskParent", "AskUserQuestion"]),
@@ -122,7 +112,6 @@ final class HarnessMCPServerTests: OrbeTestCase {
     }
   }
 
-  /// 未登録ツールは `-32602`、登録済みツールの引数スキーマ違反・`Bool`/数値混同は `isError: true` で拒否しハンドラを呼ばない。空 `options` は受理する。
   func testToolCallValidationRejectsSchemaViolationsAndTypeConfusion() throws {
     let calls = LockedBox(0)
     let server = try HarnessMCPServer(
@@ -175,10 +164,6 @@ final class HarnessMCPServerTests: OrbeTestCase {
     XCTAssertEqual(calls.get(), 1)
   }
 
-  /// 並行 `tools/call` が完了順に返り、`notifications/cancelled` とハンドラからの
-  /// `CancellationError` 送出のいずれも無応答にする。
-  /// 前提: `defer` でハンドラ脱出を待った後の `self.queue.async` 投入には外部観測口が無いため、
-  /// `client.hasReadableData()` を `holds(for:)` で見張ってから `ping` 応答を確認する（配送経路変更時に要再確認）。
   func testConcurrentToolCallsAndCancellationProducesNoResponse() throws {
     let slowGate = AsyncGate()
     let cancelNormalGate = AsyncGate()

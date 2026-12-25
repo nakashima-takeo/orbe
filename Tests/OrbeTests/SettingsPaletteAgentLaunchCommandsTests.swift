@@ -2,12 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定パレットにおける「エージェントの起動コマンド」集約行・絞り込み・潜り/戻り復元・WS `⌫` 一括解除・
-/// デフォルトエージェント候補の動的更新・chrome 同期の検証。
-///
-/// 壊れると何が起きるか: root 行の差し込みで後続設定行の戻り位置がずれる。workspace スコープの `⌫` で
-/// 上書きが消えない、あるいは global 側を消してしまう。起動コマンドを登録した直後にデフォルトエージェント
-/// 候補へ現れずパレットを開き直す羽目になる。通知音サブパレットの `⇧⇥` の扱いが巻き添えで壊れる。
 @MainActor
 final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
 
@@ -23,8 +17,6 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
       localization: LocalizationStore(language: .ja))
   }
 
-  /// root の `デフォルトエージェント` 直下に `エージェントの起動コマンド` が置かれ、
-  /// 現在値要約・WS 継承・global の WS 上書き注記・ラベル絞り込みが仕様どおり動く。
   func testRootRowPlacementSummaryScopeNotesAndFilter() {
     var global = SettingsLayer()
     global[SettingKeys.agentCommandClaude] = "G=1 claude"
@@ -50,7 +42,6 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     XCTAssertTrue(wsInherited.render.rows[cmdIdx].inherited, "3 社とも未上書きなら継承淡色")
     XCTAssertEqual(wsInherited.render.rows[cmdIdx].detail, "（継承）")
 
-    // ラベル絞り込みでヒットし、現在値文字列ではヒットしない。
     globalPalette.render.query = "起動コマンド"
     globalPalette.render.onQueryChange()
     XCTAssertEqual(globalPalette.render.rows.count, 2)
@@ -66,8 +57,6 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     }
   }
 
-  /// 潜り→未保存下書き→Esc 戻りで下書きと chrome 装飾が破棄され、元の行へ選択が戻る。
-  /// 絞り込み後の潜り・戻りや、集約行より後ろの設定行（例: エージェント状態アイコン）からの戻り位置もずれない。
   func testDrillInAndEscapeDiscardDraftsAndRestoreSelectionAcrossRootRows() {
     let p = makePalette()
     let totalRootRows = p.render.rows.count
@@ -87,7 +76,6 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     XCTAssertTrue(p.render.segments.isEmpty, "root 復帰後はセグメントを消す")
     XCTAssertEqual(p.render.selected, cmdIdx, "元の起動コマンド行へ選択を復元する")
 
-    // 絞り込み中（selected = 1・見出し直下）から潜って Esc で戻ると、クエリ解除後の元の起動コマンド行へ選択が戻る。
     p.render.query = "起動コマンド"
     p.render.onQueryChange()
     XCTAssertEqual(p.render.rows.count, 2)
@@ -99,7 +87,6 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     XCTAssertEqual(p.render.rows.count, totalRootRows, "全 root 行が復元される")
     XCTAssertEqual(p.render.selected, cmdIdx, "絞り込み前インデックスではなく起動コマンド行へ戻る")
 
-    // 集約行の後ろにあるエージェント状態アイコン行でも戻り位置がずれない。
     let trailingIdx = p.rootRowIndex(for: .agentStateIcons)!
     XCTAssertGreaterThan(trailingIdx, cmdIdx, "前提: 集約行より後ろに並ぶ設定行を対象にする")
     p.render.selected = trailingIdx
@@ -108,8 +95,6 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     XCTAssertEqual(p.render.selected, trailingIdx, "集約行より後ろの設定行でも戻り位置が一致する")
   }
 
-  /// workspace スコープの root で `⌫` を押すと上書き中の全エージェントを一括解除する。
-  /// global スコープや上書き 0 件時は no-op。
   func testWorkspaceBackspaceClearsAllOverriddenAgentLaunchCommandsOnly() {
     var override = SettingsLayer()
     override[SettingKeys.agentCommandClaude] = "W=1 claude"
@@ -131,7 +116,6 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     XCTAssertEqual(applied.map(\.1), [.workspace, .workspace])
     XCTAssertTrue(ws.render.rows[cmdIdx].inherited, "一括解除後は継承表示へ戻る")
 
-    // 上書き 0 件での ⌫ と global スコープの ⌫ は何も書かない。
     applied.removeAll()
     ws.render.onDelete()
     XCTAssertTrue(applied.isEmpty, "上書き 0 件の ⌫ は no-op")
@@ -146,8 +130,6 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     XCTAssertTrue(globalApplied.isEmpty, "global スコープの ⌫ は何もしない")
   }
 
-  /// PATH 未検出でもパレット内でカスタム起動コマンドを保存・解除すると、
-  /// 閉じずにそのまま `デフォルトエージェント` の候補・現在値へ即時反映される。
   func testSavingAndClearingLaunchCommandUpdatesDefaultAgentCandidatesLive() {
     let p = makePalette(agents: [])
     let defaultIdx = p.rootRowIndex(for: .defaultAgent)!
@@ -170,7 +152,6 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
       p.render.rows.map(\.label), ["● codex", "  harness"], "デフォルトエージェント候補にも即現れる")
     p.render.onEscape()
 
-    // 解除すると再びハーネスへ戻る。
     p.render.selected = defaultIdx + 1
     p.render.onActivate()
     p.agentLaunchCommandEditor?.reset()
@@ -178,8 +159,6 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     XCTAssertTrue(p.render.rows[defaultIdx].label.contains("harness"))
   }
 
-  /// 編集画面のセグメント印・ヘッダスコープピル（WS 上書き時 accent）が編集・確定に追従し、
-  /// 通知音サブパレットの `⇧⇥` は従来どおり非消費を維持する。
   func testEditorChromeSyncsSegmentsAndHeaderPillsAndSoundBacktabStaysUnconsumed() {
     let ws = makePalette(scope: .workspace)
     let cmdIdx = ws.rootRowIndex(for: .defaultAgent)! + 1
@@ -213,8 +192,6 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     XCTAssertFalse(ws.render.onBacktab(), "通知音サブパレットの Shift+Tab は非消費を維持")
   }
 
-  /// `.agentLaunchCommands` へ潜った状態のまま Esc を通らずパレットを閉じた（破棄した）とき、
-  /// `customBody` 経由の循環参照でモデル一式がリークしない。
   func testClosingWithoutEscapeReleasesPaletteAndEditorWithoutRetainCycle() {
     weak var weakSettings: SettingsPaletteModel?
     weak var weakRender: PaletteModel?

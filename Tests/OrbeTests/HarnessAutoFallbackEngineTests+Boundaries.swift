@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 自動引き継ぎの境界（`agy` の警告文言を履歴へ残さないこと・子の枯渇で親が止まらないこと・自動引き継ぎを
-/// 無効にした子の即失敗・再起動で回復待ちを再開しないこと）を守る。
-///
-/// 壊れると何が起きるか: 利用枠の警告が回答として履歴と DB に残り引き継ぎ先へ渡る、子が枯渇したまま親が
-/// 子待ちで止まり続ける、明示指定の子が黙って別の CLI へ移る、再起動のたびに古い待機から勝手にターンを再開する。
 extension HarnessAutoFallbackEngineTests {
   private func startAgyHub(
     chain: [HarnessFallbackCandidate]?
@@ -21,8 +16,6 @@ extension HarnessAutoFallbackEngineTests {
     return hub
   }
 
-  /// 裏取りで上限到達と確定した `agy` の警告は、チャンクの境界で分かれて届いても発話から切り落とし、確定履歴に
-  /// 残さない。警告だけの発話は発話ごと残さない。
   func testVerifiedAgyWarningIsTrimmedFromTranscript() throws {
     let hub = try startAgyHub(chain: nil)
     defer { Support.shutdown(hub) }
@@ -48,7 +41,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertNil(hub.pendingEntries(forSession: "s1").first, "進行中の発話にも残さない")
   }
 
-  /// 警告を切り落とした後に同じ CLI の次の候補へ切り替え、同じ論理ターンを続ける。続けた後の発話にも警告は無い。
   func testAgyWarningTrimmedBeforeAutoFallbackContinues() throws {
     let hub = try startAgyHub(chain: [Support.fake(.agy), Support.fake(.agy, "fake-large")])
     defer { Support.shutdown(hub) }
@@ -67,7 +59,6 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 
-  /// 警告は進行中の発話の最後の 1 つだけを切り落とす。前の発話にある同じ形の行は、別の発話として確定したまま残す。
   func testAgyWarningTrimCutsOnlyTheActiveSpeech() throws {
     let hub = try startAgyHub(chain: nil)
     defer { Support.shutdown(hub) }
@@ -90,7 +81,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(messages.last, "最後の回答です。")
   }
 
-  /// 子の配信済みターンが上限に達し、全候補が温存・アダプタ不可だけなら、子を詳細付きの失敗で止めて親へ報告し、親は子待ちで止まらない。
   func testChildExhaustionWithoutLimitFailsChildAndParentContinues() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
@@ -123,7 +113,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertNotEqual(hub.sessionSnapshot(id: "s1")?.state, .waitingChild)
   }
 
-  /// 自動引き継ぎを無効にした子は、指定の CLI・モデルが使えなければ切り替えずに即座に失敗する。
   func testAutoFallbackDisabledChildFailsWithoutSwitching() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -152,7 +141,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(Probe.handoffs(hub, "s2").isEmpty)
   }
 
-  /// 回復待ちはメモリ上だけに持ち、再起動した会話は待機を再開しない（枯渇ログは過去ログとして残る）。
   func testRecoveryWaitIsNotResumedAfterRestart() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }

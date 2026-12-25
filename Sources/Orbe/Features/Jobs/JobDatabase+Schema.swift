@@ -3,15 +3,12 @@ import Foundation
 extension JobDatabase {
   static let version: Int32 = 1
 
-  /// DB を作った直後に書き、以後は変えない。
   static func recordHistoryStart(in db: SQLiteDatabase, now: Date) throws {
     try db.run(
       "INSERT INTO history_start (id, started_at) VALUES (1, ?1) ON CONFLICT (id) DO NOTHING",
       [.date(now)])
   }
 
-  /// 3 つ以上の値を並べた `IN` を、CHECK か索引の WHERE に書くと、SQLite が文を実行するたびに一時的な表を作り、保存が 2 倍以上遅くなる。`=` と
-  /// `OR` で書く。
   static let schema = """
     CREATE TABLE last_version (
       id INTEGER PRIMARY KEY CHECK (id = 1),

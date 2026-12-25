@@ -1,6 +1,5 @@
 @testable import Orbe
 
-/// 偽 `gh` が返す、レビューのやりとりの読みの答え。
 extension GitHubCLIReviewTests {
   func thread(
     _ id: String, line: String = "3", side: String = "RIGHT", subject: String = "LINE",

@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ヘルプに載るハーネスのキーの flow。一覧（検索・カテゴリ・キー絞り込み）の文言と並び、試し押しのハイライトと点灯、
-/// カードが最小幅になる窓での文字の収まりを、日英で撮る。
 extension DesignFlowSnapshotTests {
   func testHelpHarnessShortcuts() throws {
     for language in [Language.ja, .en] {
@@ -40,7 +38,6 @@ extension DesignFlowSnapshotTests {
   }
 }
 
-/// 1 枚の窓を保ったまま、状態を変えて撮る。
 @MainActor
 private final class HelpShots {
   let stage: HelpOverlayStage
@@ -94,7 +91,6 @@ private final class HelpShots {
     print("[flow] wrote \(file.path)")
   }
 
-  /// 一覧の先頭を撮り、下に続きがあれば末尾も撮る。
   private func captureToEnd(_ label: String) throws {
     pause()
     let scroll = try XCTUnwrap(scrollView(in: stage.window.contentView), "一覧のスクロールビュー")

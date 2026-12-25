@@ -4,25 +4,17 @@ import XCTest
 
 @testable import Orbe
 
-/// ツリーの「名前を変更」——行と入れ替わった入力の行で新しい名前を打ち、↵ で改名する。
-///
-/// 壊れると何が起きるか。打ち始めると拡張子まで消える。改名した拍子に、開いていたフォルダが全部閉じ、見ていたファイルの選択が
-/// 外れる。連なりの途中のフォルダを選んだのに、いちばん深いフォルダの名前が変わる。名前の大文字と小文字だけを変えると、git の
-/// 変更の印と差分が消える。
 extension EditorTreeMenuTests {
-  /// 押した行（連なりなら、横の位置 `x` の段）の名前を変える入力欄。
   private func beginRename(_ hosted: Hosted, row: Int, x: CGFloat = 80) throws -> NSTextView {
     try choose(.editorMenuRename, in: try menu(hosted, row: row, x: x))
     return try inputField(hosted.pane, in: hosted.window)
   }
 
-  /// 欄の字を `name` に打ち替えて ↵ を押す。
   private func enter(_ name: String, in field: NSTextView) {
     field.insertText(name, replacementRange: NSRange(location: 0, length: field.string.utf16.count))
     field.keyDown(with: .key("\r", []))
   }
 
-  /// `files` を足したリポジトリを根にし、ツリーの改名を、この連だけを相手に行う面。
   private func hostRenaming(_ files: [String], rows: [String]) throws -> Hosted {
     let hosted = try host(files, rows: rows)
     hosted.tab.group.onRename = { [weak group = hosted.tab.group] move in
@@ -32,8 +24,6 @@ extension EditorTreeMenuTests {
     return hosted
   }
 
-  /// 入力の行は元の行と入れ替わり、元の名前が入る。初めに選ばれるのは、ファイルなら最後の拡張子を除いた部分、フォルダと、
-  /// 「.」で始まり拡張子の無い名前なら全体。
   func testTheInputStartsWithTheNameSelectedWithoutItsExtension() throws {
     let rows = ["docs.v1", ".config", "a.txt", "b.tar.gz"]
     let hosted = try host(["docs.v1/a.md", ".config", "b.tar.gz"], rows: rows)
@@ -48,8 +38,6 @@ extension EditorTreeMenuTests {
     }
   }
 
-  /// フォルダを改名しても、開閉はそのままで、ほかの行の選択は動かない。改名したフォルダの中を選んでいれば、選択は
-  /// 新しいパスに付いていく。文書は開かない。
   func testRenamingAFolderKeepsWhatIsOpenAndSelected() throws {
     let hosted = try hostRenaming(["docs/sub/x.md", "docs/z.md"], rows: ["docs", "a.txt"])
     hosted.tree.reveal(hosted.repo.url("docs/sub/x.md"))
@@ -69,7 +57,6 @@ extension EditorTreeMenuTests {
     XCTAssertTrue(hosted.tab.group.editor.documents.isEmpty)
   }
 
-  /// 連なりの途中の段を押せば、その段のフォルダだけを改名する。
   func testAFolderInTheMiddleOfAChainIsRenamed() throws {
     let hosted = try hostRenaming(
       ["guide/spec/editor/shell.md"], rows: ["guide/spec/editor", "a.txt"])
@@ -82,8 +69,6 @@ extension EditorTreeMenuTests {
     XCTAssertTrue(isFile("guide/rules/editor/shell.md", hosted))
   }
 
-  /// 使えない名前（既にある・空・「/」入り）の ↵ では、ファイルに触れず、打った名前のまま入力に留まる。元の名前のままの ↵ では、
-  /// 改名せずに入力を終える——前後の空白は除いて改名するが、元の名前に在る空白は消さない。
   func testReturnStaysOnANameThatCannotBeUsed() throws {
     let rows = [" c.txt", "a.txt", "b.txt"]
     let hosted = try hostRenaming([" c.txt", "b.txt"], rows: rows)
@@ -99,7 +84,6 @@ extension EditorTreeMenuTests {
     XCTAssertTrue(isFile("b.txt", hosted))
   }
 
-  /// 入力の間に元の項目が外で消えれば、入力を終える。
   func testTheInputEndsWhenItsItemDisappears() throws {
     let hosted = try host(["b.txt"], rows: ["a.txt", "b.txt"])
     _ = try beginRename(hosted, row: 1)
@@ -108,8 +92,6 @@ extension EditorTreeMenuTests {
     XCTAssertEqual(hosted.names, ["a.txt"])
   }
 
-  /// フォルダの名前の大文字と小文字だけを変えても、中のファイル（git は前の綴りのまま覚えている）は、変更のあるファイルのまま——
-  /// 状態の字が付き、「差分を開く」が index の版との差分を開き、文書の git の印も index の版と比べて出る。
   func testAFolderRenamedOnlyInCaseKeepsTheGitStateOfItsFiles() throws {
     try requireCaseInsensitiveVolume()
     let hosted = try hostRenaming(["docs/a.md"], rows: ["docs", "a.txt"])

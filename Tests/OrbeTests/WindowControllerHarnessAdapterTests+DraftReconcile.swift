@@ -4,15 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定・アダプタ変更の単一調停口 `reconcileHarnessTabsAfterChange` の 0 ターン目ドラフト契約——入力欄が復元した
-/// 原文のままのときだけ自動再接続して送信し、書き換え済みなら送らずドラフトへ戻すこと、候補外の背景タブは失敗の
-/// 原因が解消したらドラフトへ戻すこと、切替条件だけの変更は診断を取り直さないこと——を守る。
-///
-/// 壊れると何が起きるか。アダプタ導入後に書き換え途中の入力が勝手に送られる、または自動再接続しても入力欄に
-/// 送った文が残って二重送信を招く。原因が解消した背景タブに失敗バナーが残り続ける。切替条件の変更のたびに
-/// アダプタ診断のファイル I/O が走る。
 extension WindowControllerHarnessAdapterTests {
-  /// 復元した原文のままの失敗タブは、アダプタが利用可能になった調停 1 回で再接続し、その原文を送る。
   func testReconcileAutoReconnectsWhenComposerKeepsRecoveredInput() throws {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
@@ -40,8 +32,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("auto-retried"))
   }
 
-  /// CLI を選ばずに送って失敗したタブは、失敗の表示が指す CLI（設定に問題がある codex）とは別の CLI が使えるように
-  /// なっても復帰する。前面のタブは原文を送り直し、背景のタブは送らずにドラフトへ戻る。
   func testFailureWithoutSelectedCLIRecoversWhenAnotherCLIBecomesAvailable() throws {
     try breakManagedCodexAdapter()
     let wc = try restoreWorkspaces(
@@ -76,8 +66,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("resent"))
   }
 
-  /// 全候補がアダプタ起因だけで使えずに止まったタブは、アダプタのコマンド変更（判定材料の変更通知を伴う本番の経路）で
-  /// 起動できるようになると、通知で失敗表示が先に外れることなく原文のまま自動再接続して送る。
   func testAdapterOnlyAllCandidatesUnavailableAutoReconnectsAfterCommandChange() throws {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
@@ -112,8 +100,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("fallback-retried"))
   }
 
-  /// 書き換えた失敗タブは送らずにドラフトへ戻し（再接続を始めた CLI は無い）、自動再接続の候補外の背景タブも失敗の原因が
-  /// 解消したらドラフトへ戻す。どちらも入力欄の内容を保ち、接続しない。
   func testReconcileReturnsEditedAndBackgroundFailuresToDraftWithoutSending() throws {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
@@ -146,7 +132,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertFalse(wc.hasAnyLiveHarnessEntries)
   }
 
-  /// 切替条件だけの変更はアダプタ診断を取り直さず、自動再接続もしない（管理導入先を壊しても、ドラフトの診断は変更前のまま）。
   func testReconcileFallbackSettingsChangeDoesNotReinspectAdapters() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
@@ -180,7 +165,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertFalse(body.isConnecting)
   }
 
-  /// 全 CLI 未導入で初回入力付き起動し、同期診断で失敗したタブ（入力欄へ原文を戻した状態）。
   private func launchFailedFreshTab(
     in wc: WindowController,
     firstInput: String,

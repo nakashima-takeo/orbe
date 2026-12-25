@@ -4,11 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 裏で開いている間の workspace の削除と、保存した定義を読めないとき。
 extension JobStoreTests {
-  // MARK: - 開き終わるまでの workspace の削除
 
-  /// 削除する workspace と残す workspace に、同じ ID のジョブを 1 つずつ登録して閉じる。
   private func seedTwoWorkspaces() throws -> (removed: UUID, kept: UUID) {
     let store = openStore()
     defer { store.close() }
@@ -19,7 +16,6 @@ extension JobStoreTests {
     return workspaces
   }
 
-  /// 開き終わるのを待っていた処理は、削除された workspace のジョブを見ない。
   func testJobsOfAWorkspaceRemovedWhileOpeningAreGoneBeforeAnyoneReads() throws {
     let (removed, kept) = try seedTwoWorkspaces()
     let store = JobStore.open(now: Self.base)
@@ -32,7 +28,6 @@ extension JobStoreTests {
     XCTAssertEqual(seen, [kept])
   }
 
-  /// 開き終わる前に終了しても、削除された workspace のジョブは残らない。
   func testClosingWhileOpeningStillDeletesTheJobsOfARemovedWorkspace() throws {
     let (removed, kept) = try seedTwoWorkspaces()
     let store = JobStore.open(now: Self.base)
@@ -43,9 +38,6 @@ extension JobStoreTests {
     XCTAssertEqual(try openStore().jobs().map(\.key.workspace), [kept])
   }
 
-  // MARK: - 読めない定義
-
-  /// 定義が今の検証を通らないときは、そのジョブだけを読めない理由つきで返し、直した定義で書き換えられる。終わった実行の状態とログも読める。
   func testAnUnreadableDefinitionAffectsOnlyItselfAndCanBeReplaced() throws {
     let store = openStore()
     let (good, bad) = (try Self.define("good"), try Self.define("bad"))
@@ -81,7 +73,6 @@ extension JobStoreTests {
     XCTAssertEqual(try reopened.jobs()[0].definition, .success(bad))
   }
 
-  /// 続けられない実行と、そこから呼ばれた実行だけが、理由の付いた中断で終わる。
   func testUnreadableActiveRunsAreCancelledTogetherWithTheRunsTheyCalled() throws {
     let store = openStore()
     let caller = try Self.define(

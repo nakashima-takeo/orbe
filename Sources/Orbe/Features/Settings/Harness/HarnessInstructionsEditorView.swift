@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 設定パレット「ローカル指示」の本文ビュー。
 struct HarnessInstructionsEditorView: View {
   @Bindable var model: HarnessInstructionsEditorModel
   @Environment(\.localization) private var l10n

@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// キーの札（デザインの見本の `kbd`）。中身は字（`⌘P`・`esc`・`v`）か印（`EditorGlyphs` の印）。寸法・地の濃さ・字の大きさと
-/// 太さは `Theme` のトークンで、AppKit の描画も同じトークンを読む。地と中身の色は使う側が替えられる（既定は地 `surfaceInk`
-/// .07・中身 `text.secondary`）。
 struct EditorKeyCap: View {
   enum Content {
     case text(String)

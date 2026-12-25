@@ -7,7 +7,6 @@ import XCTest
 @testable import OrbeEditorEngine
 
 extension RenderedRemoteImagesTests {
-  /// 接続を数えるサーバーに向けた画像。
   struct RemoteImage {
     let name: String
     private let server: ConnectionCounter
@@ -22,18 +21,15 @@ extension RenderedRemoteImagesTests {
     var connections: Int { server.connections }
     var isRequested: Bool { connections > 0 }
 
-    /// この画像を外観 `scheme`（`light` か `dark`）で出す `source`。
     func source(for scheme: String) -> String {
       "<source media=\"(prefers-color-scheme: \(scheme))\" srcset=\"\(url)\">"
     }
   }
 
-  /// `images` のうち、接続の届いた画像の名前。
   func requested(_ images: [RemoteImage]) -> [String] {
     images.filter(\.isRequested).map(\.name)
   }
 
-  /// `images` のうち、`body` の間に新しい接続の届いた画像の名前。新しい接続の数は比べない。1 回の要求で何回つなぐかは、WebKit が決める。
   func requested(
     _ images: [RemoteImage], in hosted: HostedRendered, by body: () throws -> Void
   ) throws -> [String] {
@@ -43,7 +39,6 @@ extension RenderedRemoteImagesTests {
     return zip(images, before).filter { $0.connections > $1 }.map(\.0.name)
   }
 
-  /// 文書 `document` の本文を `text` に替える。
   func write(_ text: String, to document: EditorDocument) {
     document.surface.selectedRange = NSRange(location: 0, length: document.text.length)
     document.surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: text)
@@ -54,7 +49,6 @@ extension RenderedRemoteImagesTests {
     document.surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: text)
   }
 
-  /// 押すのを待っている画像の枠が、上から `names` になるまで待つ。
   func waitHeld(
     _ names: [String], in hosted: HostedRendered, file: StaticString = #filePath, line: UInt = #line
   ) throws {
@@ -68,7 +62,6 @@ extension RenderedRemoteImagesTests {
     XCTAssertTrue(isHeld, "押すのを待つ枠は \(names) のはず（実際は \(held ?? [])）", file: file, line: line)
   }
 
-  /// 画像 `name` の枠を押し、後から置いた画像の接続が届くまで待つ。
   func press(
     _ name: String, in hosted: HostedRendered, file: StaticString = #filePath, line: UInt = #line
   ) throws {

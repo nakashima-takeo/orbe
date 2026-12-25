@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `harness` のステップを、本物の会話と偽の CLI で動かす。
 extension JobRunnerTests {
   private typealias Support = HarnessEngineTestSupport
 
@@ -14,7 +13,6 @@ extension JobRunnerTests {
     ["id": id, "kind": "harness", "prompt": prompt].merging(fields) { $1 }
   }
 
-  /// 動いている会話が 1 つになるまで待って返す。
   func conversation(
     file: StaticString = #filePath, line: UInt = #line
   ) throws -> HarnessHub {
@@ -32,9 +30,6 @@ extension JobRunnerTests {
       line: line)
   }
 
-  // MARK: - 結果
-
-  /// 最終発言が後のステップへ渡り、会話とプロセスは、ステップが終わった時点で残っていない。
   func testAnAgentStepHandsItsFinalMessageToLaterSteps() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()
@@ -59,7 +54,6 @@ extension JobRunnerTests {
     let conversation = try XCTUnwrap(run.steps["a"]?.state.result?.conversation)
     XCTAssertEqual(
       try harness.conversationStore.loadConversation(id: conversation.uuidString).origin, .job)
-    // 残ったプロセスの見分けと、AI が実行する `orb` の宛先に使う。
     let environment = try HarnessTestSupport.readJSON(atPath: path("agent-env.json"))
     XCTAssertEqual(
       environment["ORBE_JOB_ARTIFACTS"], .string(try runner.store.artifacts(of: id).path))
@@ -68,8 +62,6 @@ extension JobRunnerTests {
     XCTAssertFalse(harness.hubRegistry.isHeldByJob(conversationId: conversation.uuidString))
   }
 
-  /// AI が実行する `orb` は、ジョブを動かしている Orbe につながる。Orbe を別の Orbe のタブから起動していても、そのタブのマーカーと、中の
-  /// エージェントのマーカーは渡らない。
   func testAnAgentIsGivenOnlyTheConnectionToItsOwnOrbe() throws {
     try Support.stageBundledOrbeMcp()
     let markers = OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers
@@ -88,7 +80,6 @@ extension JobRunnerTests {
     XCTAssertEqual(environment["PATH"], .string("\(bundled):\(login)"))
   }
 
-  /// ロールの CLI の優先順とスキルの本文を使う。指示文の先頭の `/` は、スキルの呼び出しにならない。
   func testAnAgentUsesTheRoleAndSkillNamedByItsStep() throws {
     try Support.stageBundledOrbeMcp()
     try ExtensionCatalogFixture.roles(
@@ -113,7 +104,6 @@ extension JobRunnerTests {
     XCTAssertTrue(plain.contains("\n/check\n!echo\n"), plain)
   }
 
-  /// 始められない・途中で異常終了した・ターンが失敗した AI のステップは、理由を残して失敗する。
   func testAnAgentStepThatCannotFinishFailsWithTheReason() throws {
     try Support.stageBundledOrbeMcp()
     let models = StubHarnessModelProbeProvider()
@@ -146,9 +136,6 @@ extension JobRunnerTests {
     }
   }
 
-  // MARK: - 確認待ち
-
-  /// 確認待ちの間は時間の上限が進まず、答えると続きから動く。
   func testTheTimeLimitStopsWhileTheAgentWaitsForAnAnswer() throws {
     try Support.stageBundledOrbeMcp()
     openRunner(isTimed: true)
@@ -191,7 +178,6 @@ extension JobRunnerTests {
       "the agent needs an answer, and interactionPolicy is fail")
   }
 
-  /// ステップ、ジョブ、設定の順に、指定のあるポリシーを使う。
   func testPoliciesComeFromTheStepThenTheJobThenTheSettings() throws {
     try Support.stageBundledOrbeMcp()
     var layer = harness.effectiveSettingsForWorkspace(Self.workspace).layer
@@ -213,8 +199,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try ended(start("step")).status, .succeeded)
   }
 
-  /// 終わりが決まった実行を待つと、会話が止まり切ってから、終わりの状態で返る。
-  /// もう答えられない確認待ちの知らせは、終わりが決まった時点で取り下げ、知らせ直さない。
   func testAWaitDoesNotReturnTheConfirmationThatIsBeingStopped() throws {
     try Support.stageBundledOrbeMcp()
     openRunner(isTimed: true)
@@ -243,7 +227,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 利用者が AI を止めても、結果が無いので、ポリシーによらず失敗にせず、次の入力を待つ。
   func testAnInterruptedAgentWaitsForTheNextInput() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()
@@ -284,7 +267,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 親のターンが終わっても、子エージェントが終わるまで、ステップは終わらない。子が許可を求めたときも、確認待ちになる。
   func testAStepLastsUntilItsChildAgentsEnd() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()
@@ -301,9 +283,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try ended(id).status, .succeeded)
   }
 
-  // MARK: - 停止
-
-  /// 会話が起動したフックの処理は、次のステップと重ならない。
   func testTheNextStepWaitsForTheHooksOfTheConversation() throws {
     try Support.stageBundledOrbeMcp()
     let gate = try CommandGate()
@@ -326,7 +305,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try ended(id).status, .succeeded)
   }
 
-  /// 会話を開く前・開いている途中・動いている間のどこで中断しても、会話が止まってから中断になる。
   func testCancellingAndQuittingStopTheConversation() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()

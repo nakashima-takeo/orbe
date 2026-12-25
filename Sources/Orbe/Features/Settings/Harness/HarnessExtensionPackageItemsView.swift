@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// パッケージ（プラグインまたは `.orbe/` 直下の単発）の要素一覧。実行に影響する順（MCP サーバー → フック →
-/// 役割 → スキル）に、存在する種類だけを件数付きで並べる。
 struct HarnessExtensionPackageItemsView: View {
   let items: HarnessExtensionPackageItems
   let onCopyRaw: (String) -> Void

@@ -3,8 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 範囲のスレッドの書き込みと読み——書き込みの mutation の字と変数、読みのレスポンスの始まりの行。壊れると、範囲のコメントが
-/// 1 行のコメントとして積まれる・1 行のコメントの書き込みが GitHub に拒まれる・GitHub の画面で付いた範囲のスレッドが 1 行に出る。
 final class GitHubReviewRangeTests: OrbeTestCase {
   private let range = GitHubLineRange(
     start: GitHubLine(side: .old, line: 16), end: GitHubLine(side: .new, line: 18))
@@ -19,7 +17,6 @@ final class GitHubReviewRangeTests: OrbeTestCase {
     )
   }
 
-  /// 1 行のスレッドの mutation は、始まりの行の変数を宣言も渡しもしない。
   func testALineThreadDeclaresNoStart() throws {
     let thread = GitHubReviewMutation.Thread(path: "a.swift", lines: .at(.new, 3), body: "b")
     let created = try request(.createReview(pullRequest: "PR", commit: "h", thread: thread))
@@ -37,8 +34,6 @@ final class GitHubReviewRangeTests: OrbeTestCase {
         + "line:$line,side:$side,body:$body}){thread{id}}}")
   }
 
-  /// 範囲のスレッドは、終わりの行を `line`・`side` に、始まりの行を `startLine`・`startSide` に渡す（未送信のレビューの有無の
-  /// どちらの mutation でも）。
   func testARangeThreadSendsItsStart() throws {
     let thread = GitHubReviewMutation.Thread(path: "a.swift", lines: range, body: "b")
     for mutation in [
@@ -55,7 +50,6 @@ final class GitHubReviewRangeTests: OrbeTestCase {
     }
   }
 
-  /// 読みは、始まりの行と側を範囲の始まりにする。始まりの側が知らない値なら、1 行のスレッドとして読む。
   func testReadingAThreadReadsItsStart() throws {
     let node = { (start: String) in
       #"{"id":"T","isResolved":false,"isOutdated":false,"path":"a.swift","line":18,"#

@@ -5,12 +5,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 本文へ落とす受け口——落とす位置の印をドラッグの間だけ同じ 1 コマに出し、他のアプリの文字は貼るときと同じ改行で入れ、この
-/// 面から運んだ文字は移動（⌥ ならコピー）にし、Finder のファイルは載せる側へ開かせる。壊れると CRLF の文書に LF が混ざる・
-/// 印が残る・移動が元の字を残す・外部変更の後の落としが関係の無い字を消す・ファイルの名前が本文に入る・端の帯に留めても
-/// スクロールしない。
 extension SurfaceClipboardTests {
-  /// 他のアプリの文字——ドラッグの間は落とす位置に印を出し（外れたら消す）、落とすと文書の改行の作法で入って選ばれる。
   func testDroppingTextFromAnotherAppInsertsItWithTheDocumentLineBreak() throws {
     let opened = try open("ab\r\ncd\r\n")
     _ = host(opened)
@@ -30,7 +25,6 @@ extension SurfaceClipboardTests {
     XCTAssertNil(opened.surface.drawn.drop)
   }
 
-  /// この面から運んだ文字は移動で、1 回の undo で戻る。送り手が移動を許さない（⌥）ならコピーで、元の字を残す。
   func testDroppingOwnTextMovesItOrCopiesWithOption() throws {
     let opened = try open("abc def\n")
     _ = host(opened)
@@ -52,7 +46,6 @@ extension SurfaceClipboardTests {
     XCTAssertEqual(text(opened.document), "abc defabc\n", "元の字を残す")
   }
 
-  /// ドラッグの途中で本文が丸ごと差し替わったら、この面から運んだ文字でもコピーとして落とす（古い位置の字を消さない）。
   func testDroppingAfterReplacingFromDiskCopiesInsteadOfMoving() throws {
     let opened = try open("abc def\n")
     _ = host(opened)
@@ -66,7 +59,6 @@ extension SurfaceClipboardTests {
     XCTAssertEqual(text(opened.document), "xyz uvwabc\n")
   }
 
-  /// Finder のファイルは、本文へ落とすと載せる側に開かせ、本文には何も入れず印も出さない。
   func testDroppingFinderFilesAsksTheHostToOpenThem() throws {
     let opened = try open("abc\n")
     _ = host(opened)
@@ -86,8 +78,6 @@ extension SurfaceClipboardTests {
     XCTAssertEqual(text(opened.document), "abc\n")
   }
 
-  /// AppKit が周期で呼ぶ入口は、呼ばれた時刻で自動スクロールを進める——本文の下端の帯の中に留めている間、呼ばれるたびに
-  /// スクロールする。
   func testDropAutoscrollFromTheAppKitEntryAdvancesWithTheCurrentTime() throws {
     let opened = try open(rows(400))
     _ = host(opened)
@@ -106,8 +96,6 @@ extension SurfaceClipboardTests {
     view.draggingExited(drag)
   }
 
-  /// 落とすときの判断——ファイルは開き（⇧ ならパス）、この面のドラッグは移動（コピーならコピー）で選択の中（両端を含む）へは
-  /// 落とさず、コピーの端なら隣へ写し、他の送り手の文字はコピーで入れる。
   func testDropRules() {
     let files = [URL(fileURLWithPath: "/tmp/a.txt")]
     let dragged = NSRange(location: 4, length: 3)
@@ -146,7 +134,6 @@ extension SurfaceClipboardTests {
     }
   }
 
-  /// ドラッグの板（名前つきの専用のもの）。
   private func dragBoard(string: String?) throws -> NSPasteboard {
     let board = NSPasteboard(name: NSPasteboard.Name("dev.orbe.test.\(UUID().uuidString)"))
     addTeardownBlock { board.releaseGlobally() }

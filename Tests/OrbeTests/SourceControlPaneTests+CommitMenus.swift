@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// コミットの行（グラフの列・「未 push のコミット」）の右クリックのメニュー——「GitHub で開く」は push 済みのコミットに、「最後の
-/// コミットを取り消す」は未 push の最新のコミットにだけ出る。右クリックしても、本体に出ているものと選択は動かない。
-///
-/// 壊れると何が起きるか。push 済みのコミットを取り消して、履歴が食い違う。右クリックの後に端末で作ったコミットを取り消す。
-/// 複数の remote があるとき、そのコミットの無いリポジトリのページが開く。一覧をスクロールした後に、別のコミットのハッシュを
-/// コピーする。
 extension SourceControlPaneTests {
   func testCommitMenusDependOnWhetherTheCommitIsPushed() throws {
     let repo = try TempGitRepo()
@@ -51,7 +45,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(repo.git(["diff", "--cached", "--name-only"]).stdoutText, "u2.txt\n")
   }
 
-  /// 右クリックの後に新しいコミットができていれば、取り消さない。
   func testUndoIsRefusedOnceANewerCommitExists() throws {
     let repo = try TempGitRepo()
     try commitFile(repo, path: "u1.txt", content: "1\n", message: "u1")
@@ -69,7 +62,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(repo.head(), newer)
   }
 
-  /// remote が 2 つあれば、そのコミットを持つ remote のページを開く（どちらにもあれば origin）。
   func testACommitOpensOnTheRemoteThatHasIt() throws {
     let repo = try TempGitRepo()
     let shared = repo.head()
@@ -100,7 +92,6 @@ extension SourceControlPaneTests {
       ["https://github.com/you/r/commit/\(forked)", "https://github.com/me/r/commit/\(shared)"])
   }
 
-  /// 「未 push のコミット」をスクロールした後も、メニューの対象は押した行のコミット。
   func testUnpushedCommitMenusFollowTheScrolling() throws {
     let repo = try TempGitRepo()
     repo.addOrigin()
@@ -135,14 +126,10 @@ extension SourceControlPaneTests {
     XCTAssertNil(hosted.pane.diffList, "押したコミットは開かない")
   }
 
-  // MARK: - 足場
-
-  /// remote の URL を書き換える（push し終えた後に、GitHub の remote に見せる）。
   private func setURL(_ url: String, of remote: String, _ repo: TempGitRepo) {
     XCTAssertTrue(repo.git(["remote", "set-url", remote, url]).isSuccess)
   }
 
-  /// グラフのタブを出し、最新のコミット `latest` が取り消せるかまで分かった面。自動の fetch は止める。
   private func hostGraph(_ repo: TempGitRepo, latest: String) throws -> Hosted {
     let hosted = host(repo, showsPanel: false)
     showInJapanese(hosted.pane)
@@ -161,7 +148,6 @@ extension SourceControlPaneTests {
     return hosted
   }
 
-  /// グラフの列の、コミット `oid` の行を右クリックして出るメニュー。
   private func menu(
     _ hosted: Hosted, _ oid: String, file: StaticString = #filePath, line: UInt = #line
   ) throws -> NSMenu {

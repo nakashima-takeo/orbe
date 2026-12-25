@@ -5,15 +5,8 @@ import XCTest
 
 @testable import Orbe
 
-/// ⌘⇧F——端末からでもエディターを開き（閉じていれば開く）、検索パネルの入力欄に焦点を入れる。開いたまま押し直しても焦点は
-/// 入力欄に残る。種は押した時点の焦点で決まる（本文の 1 行以内の選択・ファイル内検索の欄の検索語。端末・検索パネル・キャレットだけ・
-/// 複数行は種にしない）。
-///
-/// 壊れると何が起きるか。端末で ⌘⇧F を押しても入力欄へ届かない。入力欄に打っている途中で押し直すと焦点が本文へ奪われる。
-/// 見ていない文書の古い選択や複数行が検索語に入る。
 @MainActor
 final class FindInProjectTests: OrbeTestCase {
-  /// 実窓に WindowController を繋ぐ（libghostty ランタイムを起動する）。言語は選択済みにして初回の言語画面を出さない。
   private func windowController() -> WindowController {
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
     return WindowController()
@@ -22,8 +15,6 @@ final class FindInProjectTests: OrbeTestCase {
   private func searchFieldIsFocused(_ pane: EditorPaneView) -> Bool {
     pane.projectSearch.focusedArea == .field && pane.focusIsInSidebar
   }
-
-  // MARK: - ⌘⇧F
 
   func testFindInProjectOpensTheEditorWithTheSearchFieldFocused() throws {
     let wc = windowController()
@@ -45,9 +36,6 @@ final class FindInProjectTests: OrbeTestCase {
     XCTAssertNil(wc.activeTab)
   }
 
-  // MARK: - 種
-
-  /// 実窓でエディターを開き、文書を開いて本文に焦点を置く。
   private struct Hosted {
     let wc: WindowController
     let tab: WorkspaceTab
@@ -68,7 +56,6 @@ final class FindInProjectTests: OrbeTestCase {
     return Hosted(wc: wc, tab: tab, document: document)
   }
 
-  /// 本文の 1 行以内の選択が種になる（正規表現が有効なら字どおりになるようエスケープする）。
   func testTheSelectionInTheTextSeedsTheSearch() throws {
     let hosted = try hostWithDocument("foo.bar\nnext\n")
     let (tab, document) = (hosted.tab, hosted.document)
@@ -84,7 +71,6 @@ final class FindInProjectTests: OrbeTestCase {
     XCTAssertEqual(search.query.pattern, #"foo\.bar"#)
   }
 
-  /// キャレットだけ・複数行の選択は種にしない（前の検索語のまま）。
   func testACaretOrAMultiLineSelectionDoesNotSeed() throws {
     let hosted = try hostWithDocument("foo\nbar\n")
     let (tab, document, window) = (hosted.tab, hosted.document, hosted.window)
@@ -113,8 +99,6 @@ final class FindInProjectTests: OrbeTestCase {
     XCTAssertEqual(pane.projectSearch.query.pattern, "oo")
   }
 
-  /// 入力欄に打っている途中で ⌘⇧F を押し直しても、焦点は入力欄に残り（開いていれば描き直さない）、検索語を全選択に
-  /// 戻す（VS Code と同じ。打てば置き換わる）。
   func testFindInProjectAgainKeepsTheFieldFocusedAndSelectsTheWholePattern() throws {
     let hosted = try hostWithDocument("foo\n")
     let (tab, window) = (hosted.tab, hosted.window)
@@ -131,7 +115,6 @@ final class FindInProjectTests: OrbeTestCase {
       editor.selectedRange(), NSRange(location: 0, length: 8), "焦点が当たった後も、検索語の全体が選ばれている")
   }
 
-  /// 焦点が端末か検索パネルにあれば、本文に選択があっても種にしない。
   func testNoSeedFromTheTerminalOrFromTheSearchPanel() throws {
     let hosted = try hostWithDocument("foo\n")
     let (tab, document, window) = (hosted.tab, hosted.document, hosted.window)

@@ -1,10 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// 並び——見せている見せ方の見え方を面に載せる。すべての読み手が `RowPlan` の網羅 `switch` を通る。
 extension EditorDiff {
-  /// 見せている見せ方の見え方を面に載せ（並列なら古い側の面を用意して結ぶ）、見せられる中身を決め直す。並びを組めなければ、
-  /// 載っているものはそのまま。
   func applyRows(then settled: (() -> Void)? = nil) {
     guard let mode = presented else { return }
     guard let surface = newSideSurface, let old, let plan = buildRowPlan() else {
@@ -43,7 +40,6 @@ extension EditorDiff {
     }
   }
 
-  /// 並びに混ぜる注記（コメントの層を持つのは 2 層の差分だけ）。
   private func notes(for plan: RowPlan) -> DiffRows.Notes {
     switch plan {
     case .twoWay(let lines, _):
@@ -235,7 +231,6 @@ extension EditorDiff {
     return left
   }
 
-  /// 見せている面の見えている範囲が変わった（インラインでは古い側、3 層では中間の見えている行も先に色付けする）。
   func viewportDidChange() {
     guard presented != nil, let surface = newSurface else { return }
     if placement != .placed || carried != nil { placeFirstView(on: surface) }
@@ -243,7 +238,6 @@ extension EditorDiff {
     sendVisibleRemovedLines(on: surface)
   }
 
-  /// 見えている範囲から、差し込み行の出どころ（古い側・3 層の中間）の色付け優先行を渡す。
   func sendVisibleRemovedLines(on surface: any TextSurface) {
     guard presented != nil, let applied else { return }
     let mode = applied.mode
@@ -306,13 +300,11 @@ extension EditorDiff {
     }
   }
 
-  /// 見せている面（並列なら左右とも）が大きさを持っている。
   var surfacesAreSized: Bool {
     guard newSurface?.viewport.visibleLines ?? 0 > 0 else { return false }
     return presented != .side || oldSurface?.viewport.visibleLines ?? 0 > 0
   }
 
-  /// 並びが開いた時点に追いついている。
   var isCaughtUp: Bool {
     content == .ready && !pending && source.isCaughtUp && appliedIsCurrent
   }

@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 同一性（command + sessionId）の寿命の遷移が `WorkspaceTab` の 3 メソッドからどう出るかを固定する。
-///
-/// 壊れると何が起きるか: 記録漏れは `agent-sessions.jsonl` に「生きている」ままの同一性を残し、
-/// 閉じたエージェント一覧に生きているセッションが出るか、閉じたものが永久に出ない。
-/// 逆に余計な遷移は、同じ 1 つの opened に closed を 2 つ付ける。
 final class TerminalTabIdentityTests: OrbeTestCase {
   private typealias Transition = WorkspaceTab.IdentityTransition
 
@@ -19,8 +14,6 @@ final class TerminalTabIdentityTests: OrbeTestCase {
   }
 
   private let claude = SessionEvent.Agent(command: "claude", sessionId: "s-1")
-
-  // MARK: applyReport
 
   func testFirstReportWithSessionIdOpens() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
@@ -34,8 +27,6 @@ final class TerminalTabIdentityTests: OrbeTestCase {
     XCTAssertEqual(log(), [.opened(claude)], "同じ同一性の続報では何も出ない")
   }
 
-  /// 同一性が替わると、前の同一性を閉じてから次を開く。sessionId は発行した CLI に属する値なので、CLI が替われば引き継がない
-  /// （引き継ぐと、再開できない CLI と id の組が保存される）。
   func testSessionSwitchClosesThenOpens() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
@@ -97,8 +88,6 @@ final class TerminalTabIdentityTests: OrbeTestCase {
       tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "clear")))
   }
 
-  // MARK: recordMaterializationStarted
-
   func testWakingResolvedTicketOpens() {
     let tab = WorkspaceTab.alone(
       restoring: TabState(
@@ -121,8 +110,6 @@ final class TerminalTabIdentityTests: OrbeTestCase {
     XCTAssertEqual(log(), [.closed(claude, origin: .unresolved, reason: nil)])
     XCTAssertEqual(tab.terminalBody!.agentSlot, .none, "素シェル化")
   }
-
-  // MARK: recordDetached
 
   func testDetachMirrorsTabCloseOrigin() {
     for (origin, expected) in [
