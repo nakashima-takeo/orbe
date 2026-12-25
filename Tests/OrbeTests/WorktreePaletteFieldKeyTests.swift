@@ -18,9 +18,13 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
     repeating: Bool = false, to model: WorktreePaletteModel,
     file: StaticString = #filePath, line: UInt = #line
   ) {
+    let input = KeyInput(.escape, isRepeat: repeating)
     XCTAssertEqual(
-      WorktreePaletteCardKeys.handle(KeyInput(.escape, isRepeat: repeating), model: model),
-      .handled, "カード側で esc を握る", file: file, line: line)
+      WorktreePaletteFieldKeys.handle(input, model: model), .ignored,
+      "入力欄側は esc を握らずカード側へ通す", file: file, line: line)
+    XCTAssertEqual(
+      WorktreePaletteCardKeys.handle(input, model: model), .handled,
+      "カード側で esc を握る", file: file, line: line)
   }
 
   func testShiftTabCyclesTheBaseAndTabCyclesTheTarget() {
