@@ -159,7 +159,7 @@ let package = Package(
     // GhosttyKit/AppKit に依存しない独立実行体（Foundation のみ）。
     .executableTarget(
       name: "orbe-mcp",
-      dependencies: ["OrbeControlClient", "OrbePaths", "OrbeProcess"],
+      dependencies: ["OrbeControlClient", "OrbeJobCore", "OrbePaths", "OrbeProcess"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     // Orbe 自身を構成・操作する CLI（config / ws / tab / agent / session / harness / wait / job / calendar）。control.sock へ JSON-RPC を

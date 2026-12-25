@@ -135,15 +135,19 @@ final class OrbeMcpProcessTests: OrbeTestCase {
     }
   }
 
-  /// どのツールが `inputSchema` に挙げる引数も、control が同じ名前と型で読む。読んだことは、型の違う値を渡してその名前で
-  /// 断られることで見る（表にあってハンドラが読まない鍵は断られない）。型違いを省略と読むと、AI が渡した
-  /// `get_tab_text` の `scrollback` が既定に倒れ、`spawn` の `cwd` がホームに倒れる。
   func testEveryArgumentTheToolsListIsReadByControl() throws {
     let control = try startControlProcess()
+    serveJobs(of: control)
     let tools = ControlProcess.mcpToolsList()
     XCTAssertFalse(tools.isEmpty, "tools/list が空")
+    func takesAnyValue(_ tool: String, _ key: String) -> Bool {
+      ControlServer.verbs[tool]?.params[key] == .json
+    }
     func value(ofKey key: String, type: Any?, matching: Bool) -> Any {
-      if key == "workspaceId" { return matching ? UUID().uuidString : 1 }
+      if ["workspaceId", "runId"].contains(key) { return matching ? UUID().uuidString : 1 }
+      if ["scheduledAt", "startsAt"].contains(key) {
+        return matching ? "2026-12-23T09:00:00+09:00" : 1
+      }
       switch type as? String {
       case "integer": return matching ? 999_999 : "x"
       case "boolean": return matching ? false : "x"
@@ -158,7 +162,7 @@ final class OrbeMcpProcessTests: OrbeTestCase {
       let schema = try XCTUnwrap(tool["inputSchema"] as? [String: Any])
       let properties = schema["properties"] as? [String: [String: Any]] ?? [:]
       let required = schema["required"] as? [String] ?? []
-      for (key, property) in properties {
+      for (key, property) in properties where !takesAnyValue(name, key) {
         var arguments: [String: Any] = [:]
         for other in required where other != key {
           arguments[other] = value(ofKey: other, type: properties[other]?["type"], matching: true)

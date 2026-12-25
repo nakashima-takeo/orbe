@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import OrbeControlClient
+import OrbeJobCore
 import OrbePaths
 import OrbeProcess
 
@@ -28,38 +29,41 @@ let servedToolNames = Set(servedTools.compactMap { $0["name"] as? String })
 // MARK: - control.sock クライアント（1 リクエスト 1 接続・同期）
 
 enum ControlResult {
-  case ok(Any)
+  case ok(JSONValue)
   case err(String)
 }
 
-func controlRequest(method: String, params: [String: Any]) -> ControlResult {
-  let request: [String: Any] = [
-    "jsonrpc": "2.0", "id": 1, "method": method, "params": params,
-  ]
-  guard let data = try? JSONSerialization.data(withJSONObject: request) else {
-    return .err("encode failed")
-  }
+func controlRequest(method: String, params: JSONValue) -> ControlResult {
+  let request = JSONValue.object([
+    "jsonrpc": .string("2.0"), "id": .number(1), "method": .string(method), "params": params,
+  ])
   let line: Data
   do {
-    line = try ControlClient.exchange(data, withSocketAt: socketPath)
+    line = try ControlClient.exchange(Data(request.compactText.utf8), withSocketAt: socketPath)
   } catch { return .err(error.message) }
-  guard let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else {
+  guard let response = try? JSONValue(json: line, outerNest: JSONValue.messageNest) else {
     return .err("invalid response")
   }
-  if let err = obj["error"] as? [String: Any] {
-    return .err(err["message"] as? String ?? "control error")
+  if let error = response["error"] {
+    guard case .string(let message)? = error["message"] else { return .err("control error") }
+    return .err(message)
   }
-  return .ok(obj["result"] ?? [:])
+  return .ok(response["result"] ?? .object([:]))
 }
 
 // MARK: - MCP メッセージ処理
+
+let output = NSLock()
+let callsInBackground = DispatchGroup()
 
 func send(_ obj: [String: Any]) {
   guard let data = try? JSONSerialization.data(withJSONObject: obj),
     let line = String(data: data, encoding: .utf8)
   else { return }
-  print(line)
-  fflush(stdout)
+  output.withLock {
+    print(line)
+    fflush(stdout)
+  }
 }
 
 func reply(id: Any, result: [String: Any]) {
@@ -70,7 +74,13 @@ func replyError(id: Any, code: Int, message: String) {
   send(["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]])
 }
 
-func handle(_ message: [String: Any]) {
+func reply(id: Any, text: String, isError: Bool) {
+  var result: [String: Any] = ["content": [["type": "text", "text": text]]]
+  if isError { result["isError"] = true }
+  reply(id: id, result: result)
+}
+
+func handle(_ message: [String: Any], line: Data) {
   let method = message["method"] as? String ?? ""
   let id = message["id"]  // 通知（id 無し）には応答しない
 
@@ -79,13 +89,13 @@ func handle(_ message: [String: Any]) {
     guard let id else { return }
     let version =
       (message["params"] as? [String: Any])?["protocolVersion"] as? String ?? "2025-06-18"
-    reply(
-      id: id,
-      result: [
-        "protocolVersion": version,
-        "capabilities": ["tools": [String: Any]()],
-        "serverInfo": ["name": "orbe", "version": "0.1.0"],
-      ])
+    var result: [String: Any] = [
+      "protocolVersion": version,
+      "capabilities": ["tools": [String: Any]()],
+      "serverInfo": ["name": "orbe", "version": "0.1.0"],
+    ]
+    if servesTools { result["instructions"] = instructions }
+    reply(id: id, result: result)
 
   case "tools/list":
     guard let id else { return }
@@ -98,14 +108,18 @@ func handle(_ message: [String: Any]) {
       replyError(id: id, code: -32602, message: "unknown tool")
       return
     }
-    let args = params["arguments"] as? [String: Any] ?? [:]
-    switch controlRequest(method: name, params: args) {
-    case .ok(let value):
-      reply(id: id, result: ["content": [["type": "text", "text": jsonText(value)]]])
-    case .err(let err):
-      reply(
-        id: id,
-        result: ["content": [["type": "text", "text": err]], "isError": true])
+    let arguments: JSONValue
+    do { arguments = try callArguments(line) } catch {
+      return reply(id: id, text: "invalid arguments: \(error.reason)", isError: true)
+    }
+    if waitOnlyTools.contains(name) {
+      callsInBackground.enter()
+      Thread.detachNewThread {
+        call(name, arguments, id: id)
+        callsInBackground.leave()
+      }
+    } else {
+      call(name, arguments, id: id)
     }
 
   case "ping":
@@ -117,12 +131,19 @@ func handle(_ message: [String: Any]) {
   }
 }
 
-func jsonText(_ value: Any) -> String {
-  guard JSONSerialization.isValidJSONObject(value),
-    let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted]),
-    let s = String(data: data, encoding: .utf8)
-  else { return String(describing: value) }
-  return s
+func call(_ name: String, _ arguments: JSONValue, id: Any) {
+  switch controlRequest(method: name, params: arguments) {
+  case .ok(let value): reply(id: id, text: value.indentedText, isError: false)
+  case .err(let message): reply(id: id, text: message, isError: true)
+  }
+}
+
+func callArguments(_ line: Data) throws(JSONReadError) -> JSONValue {
+  let message = try JSONValue(json: line, outerNest: JSONValue.messageNest + 1)
+  guard let arguments = message["params"]?["arguments"], arguments != .null else {
+    return .object([:])
+  }
+  return arguments
 }
 
 // stdin を 1 行ずつ読んで処理する。
@@ -131,5 +152,6 @@ while let line = readLine(strippingNewline: true) {
   guard let data = line.data(using: .utf8),
     let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
   else { continue }
-  handle(message)
+  handle(message, line: data)
 }
+callsInBackground.wait()

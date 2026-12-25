@@ -26,9 +26,12 @@ extension JobRunnerTests {
   }
 
   /// `now` を決めた後に、その時刻の確認が終わるまで待つ。
-  func check(_ job: String = "job", file: StaticString = #filePath, line: UInt = #line) {
+  func check(
+    _ job: String = "job", trigger: String = "w", file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
     let time = runner.now()
-    let trigger = TriggerAddress(job: JobStoreTests.key(job), trigger: "w")
+    let trigger = TriggerAddress(job: JobStoreTests.key(job), trigger: trigger)
     runner.tick()
     pumpMain(
       until: { runner.eventTriggers[trigger]?.state.lastCheck?.at == time },

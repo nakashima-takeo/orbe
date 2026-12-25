@@ -60,6 +60,11 @@ final class AgentMcpPathTests: OrbeTestCase {
     (responses.first { $0["id"] as? Int == id }?["result"] as? [String: Any])?["tools"] as? [Any]
   }
 
+  private func instructions(_ responses: [[String: Any]]) throws -> String? {
+    let reply = try XCTUnwrap(responses.first { $0["id"] as? Int == 3 }, "\(responses)")
+    return try XCTUnwrap(reply["result"] as? [String: Any])["instructions"] as? String
+  }
+
   /// `tools/call` の応答の本文を JSON オブジェクトとして読む。
   private func toolResult(_ responses: [[String: Any]], id: Int) throws -> [String: Any] {
     let call = responses.first { $0["id"] as? Int == id }?["result"] as? [String: Any]
@@ -70,6 +75,7 @@ final class AgentMcpPathTests: OrbeTestCase {
   }
 
   private let toolsList: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": "tools/list"]
+  private let initialize: [String: Any] = ["jsonrpc": "2.0", "id": 3, "method": "initialize"]
   private let spawnTab: [String: Any] = [
     "jsonrpc": "2.0", "id": 2, "method": "tools/call",
     "params": [
@@ -136,7 +142,7 @@ final class AgentMcpPathTests: OrbeTestCase {
     OrbeRuntimeEnv.inject(into: &injected, tabId: tab.id)
     var env = injected.filter { server.envVars.contains($0.key) }
     env["PATH"] = "/usr/bin:/bin"
-    let stdin = try requestLines([toolsList, spawnTab])
+    let stdin = try requestLines([toolsList, spawnTab, initialize])
     let tabsBefore = control.target.store.allTabs().count
     func runDetached(_ args: [String]) -> [[String: Any]] {
       responses(
@@ -151,9 +157,11 @@ final class AgentMcpPathTests: OrbeTestCase {
     XCTAssertNotNil(
       codex.first { $0["id"] as? Int == 2 }?["error"], "呼ばれてもエラーを返す: \(codex)")
     XCTAssertEqual(control.target.store.allTabs().count, tabsBefore, "タブが開かない")
+    XCTAssertNil(try instructions(codex), "使えないツールを案内しない")
 
-    XCTAssertFalse(
-      (tools(runDetached([]), id: 1) ?? []).isEmpty, "CLI 名を渡さない定義ではツールが並ぶ")
+    let others = runDetached([])
+    XCTAssertFalse((tools(others, id: 1) ?? []).isEmpty, "CLI 名を渡さない定義ではツールが並ぶ")
+    XCTAssertEqual(try instructions(others)?.contains("job_guide"), true, "ジョブの作り方を案内する")
   }
 
   /// ハーネスの会話の CLI が受け取った `orbecontrol` の定義どおりに、端末を持たない CLI の子として、CLI の環境を渡さずに
@@ -185,7 +193,11 @@ final class AgentMcpPathTests: OrbeTestCase {
           [
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": ["name": "list_workspaces"],
-          ]
+          ],
+          [
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": ["name": "job_guide", "arguments": NSNull()],
+          ],
         ]), child: .newGroup
       ).stdout)
 
@@ -193,5 +205,6 @@ final class AgentMcpPathTests: OrbeTestCase {
     XCTAssertEqual(
       workspaces?.compactMap { $0["id"] as? String },
       control.target.workspaces.map(\.id.uuidString), "この Orbe のワークスペースが返る")
+    XCTAssertNotNil(try toolResult(replies, id: 2)["examples"], "ジョブのツールも使える")
   }
 }
