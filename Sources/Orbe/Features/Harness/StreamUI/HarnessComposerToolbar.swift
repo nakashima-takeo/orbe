@@ -43,6 +43,8 @@ struct HarnessComposerToolbar: View {
     .padding(.bottom, Theme.Layout.harnessComposerToolbarPadBottom)
   }
 
+  private var showsEnabledControls: Bool { stream.canCompose || stream.asksTrust }
+
   private enum ModelButtonLabel {
     case pair(HarnessModelPairParts)
     case text(String)
@@ -98,7 +100,7 @@ struct HarnessComposerToolbar: View {
       .modifier(GhostButtonChrome(isHovered: isHovered, isOpen: stream.activePopoverKind == .model))
     }
     .buttonStyle(.plain)
-    .disabled(!stream.canCompose)
+    .disabled(!showsEnabledControls)
     .harnessPopoverAnchor(.model, in: stream.popoverAnchorHost)
     .onHover { hovered = $0 ? .model : (hovered == .model ? nil : hovered) }
   }
@@ -124,7 +126,7 @@ struct HarnessComposerToolbar: View {
               Text(verbatim: label)
                 .font(Font.theme.harnessToolbarPill)
                 .foregroundStyle(
-                  stream.canCompose ? Color.theme.stateWaiting : Color.theme.harnessTextSubtle)
+                  showsEnabledControls ? Color.theme.stateWaiting : Color.theme.harnessTextSubtle)
             } else {
               Text(verbatim: label)
                 .font(Font.theme.harnessToolbarMono)
@@ -141,10 +143,10 @@ struct HarnessComposerToolbar: View {
         }
       }
       .lineLimit(1)
-      .opacity(stream.canCompose ? 1 : Theme.Opacity.dormant)
+      .opacity(showsEnabledControls ? 1 : Theme.Opacity.dormant)
     }
     .buttonStyle(.plain)
-    .disabled(!stream.canCompose)
+    .disabled(!showsEnabledControls)
     .harnessPopoverAnchor(.approvalPolicy, in: stream.popoverAnchorHost)
     .onHover { hovered = $0 ? .approvalPolicy : (hovered == .approvalPolicy ? nil : hovered) }
 
@@ -290,7 +292,7 @@ struct HarnessComposerToolbar: View {
   }
 
   private func ghostForeground(isHovered: Bool, base: Color) -> Color {
-    guard stream.canCompose else { return Color.theme.harnessTextSubtle }
+    guard showsEnabledControls else { return Color.theme.harnessTextSubtle }
     return isHovered ? Color.theme.textPrimary : base
   }
 }

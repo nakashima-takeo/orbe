@@ -127,6 +127,19 @@ final class HarnessTabBody {
   }
 
   @MainActor
+  func failSavedConnectImmediately(
+    _ saved: HarnessSavedConversation, failure: HarnessConnectFailure
+  ) {
+    guard !isClosed else { return }
+    batchProjection {
+      batchBodyChange {
+        resetConnectionLocked()
+        applySavedConversation(saved, failure: failure)
+      }
+    }
+  }
+
+  @MainActor
   func attachHub(_ hub: HarnessHub) {
     guard !isClosed, hub.conversationId == conversationId.uuidString else { return }
     batchProjection {

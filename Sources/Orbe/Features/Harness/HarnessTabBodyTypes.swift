@@ -97,13 +97,14 @@ enum HarnessConnectFailure: Equatable, Sendable {
   case adapterSetupRequired(HarnessAdapterError)
   case allFallbackCandidatesUnavailable(earliestRecoveryAt: Date?, hasAdapterProblemOnly: Bool)
   case folderMissing(String)
+  case repositoryUntrusted(HarnessRepositoryTarget)
   case other(String)
 
   var focusKind: HarnessAgentKind? {
     switch self {
     case .adapterNotInstalled(let kind): kind
     case .adapterSetupRequired(let error): error.focusKind
-    case .allFallbackCandidatesUnavailable, .folderMissing, .other: nil
+    case .allFallbackCandidatesUnavailable, .folderMissing, .repositoryUntrusted, .other: nil
     }
   }
 
@@ -113,7 +114,7 @@ enum HarnessConnectFailure: Equatable, Sendable {
       kind.map(HarnessAdapterError.adapterNotInstalled) ?? .noAdapterInstalled
     case .adapterSetupRequired(let error):
       error
-    case .allFallbackCandidatesUnavailable, .folderMissing, .other:
+    case .allFallbackCandidatesUnavailable, .folderMissing, .repositoryUntrusted, .other:
       nil
     }
   }
@@ -127,6 +128,8 @@ enum HarnessConnectFailure: Equatable, Sendable {
         language)
     case .folderMissing(let folder):
       return HarnessHubError.folderMissing(folder).localizedDescription
+    case .repositoryUntrusted(let target):
+      return HarnessHubError.repositoryUntrusted(target).localizedDescription
     case .other(let message):
       return message
     case .adapterNotInstalled, .adapterSetupRequired:
@@ -155,7 +158,11 @@ enum HarnessConnectFailure: Equatable, Sendable {
         break
       }
     }
-    if case HarnessHubError.folderMissing(let folder) = error { return .folderMissing(folder) }
+    switch error {
+    case HarnessHubError.folderMissing(let folder): return .folderMissing(folder)
+    case HarnessHubError.repositoryUntrusted(let target): return .repositoryUntrusted(target)
+    default: break
+    }
     let detail = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
     return .other(
       HarnessTextSanitizer.sanitizeErrorMessage(detail, fallback: "接続に失敗しました。"))

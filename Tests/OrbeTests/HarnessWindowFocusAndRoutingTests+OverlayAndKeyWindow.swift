@@ -43,7 +43,7 @@ extension HarnessWindowFocusAndRoutingTests {
       wc.finalizeHarnessForTermination()
     }
     var clock: TimeInterval = 8_000
-    stream.inquiryDock.monotonicNow = { clock }
+    stream.inquiryDock.confirmGuard.monotonicNow = { clock }
 
     try verifyNonKeyBackgroundArrivalReArmsGuardOnBecomeKey(
       env: env, advanceClock: { clock += $0 })

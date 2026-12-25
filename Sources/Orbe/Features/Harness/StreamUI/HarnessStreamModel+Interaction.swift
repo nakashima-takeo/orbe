@@ -7,8 +7,8 @@ extension HarnessStreamModel {
       guard let self else { return }
       self.composer.setComposerFocused(next == .composer)
       self.search.bar.focused = next == .search
-      if next == .dock, previous != .dock, self.hasActiveInquiry {
-        self.inquiryDock.armConfirmGuard()
+      if next == .dock, previous != .dock {
+        self.armDockConfirmGuard()
       }
       if next == .dock || next == .dockOther,
         self.hasActiveInquiry,
@@ -20,6 +20,12 @@ extension HarnessStreamModel {
       }
     }
   }
+
+  func armDockConfirmGuard() {
+    if asksTrust { trustPrompt.confirmGuard.arm() }
+    if hasActiveInquiry { inquiryDock.confirmGuard.arm() }
+  }
+
   func cancelBackgroundWork() {
     composer.cancelBackgroundWork()
     turnSpine.cancelBackgroundWork()
@@ -49,6 +55,7 @@ extension HarnessStreamModel {
     let hadInquiries: Bool
     let previousActiveInquiryId: String?
     let wasOtherAvailable: Bool
+    let askedTrust: Bool
   }
 
   func captureRuntimeSyncBefore() -> RuntimeSyncBefore {
@@ -58,7 +65,8 @@ extension HarnessStreamModel {
       hadBanner: lastSyncedHadBanner,
       hadInquiries: !inquiryDock.inquiries.isEmpty,
       previousActiveInquiryId: inquiryDock.activeInquiryId,
-      wasOtherAvailable: inquiryDock.isOtherInputAvailable
+      wasOtherAvailable: inquiryDock.isOtherInputAvailable,
+      askedTrust: asksTrust
     )
   }
 
@@ -66,7 +74,8 @@ extension HarnessStreamModel {
     if let preview = previewSource {
       isLive =
         preview.isLiveOverride
-        ?? (screenMode.isStream && !screenMode.hasBanner && !preview.isFreshConnecting)
+        ?? (screenMode.isStream && !screenMode.hasBanner && !preview.isFreshConnecting
+          && !asksTrust)
       hasRunningTurn = preview.hasRunningTurn
       queuesHumanInput = preview.queuesHumanInput
       isModelSwitching = preview.isModelSwitching
@@ -120,12 +129,12 @@ extension HarnessStreamModel {
     }
     if before.hadBanner, displayedBanner == nil {
       focusCoordinator.evacuateOtherInBanner(
-        in: hostView, canCompose: canCompose, hasActiveInquiry: hasActiveInquiry,
+        in: hostView, canCompose: canCompose, hasDockPrompt: hasDockPrompt,
         showsComposerInput: showsComposerInput)
     }
     if before.previousScreenMode.isStream, !screenMode.isStream {
       focusCoordinator.evacuateOtherInStream(
-        in: hostView, canCompose: canCompose, hasActiveInquiry: hasActiveInquiry,
+        in: hostView, canCompose: canCompose, hasDockPrompt: hasDockPrompt,
         showsComposerInput: showsComposerInput)
     }
     if !before.hadInquiries, !inquiryDock.inquiries.isEmpty {
@@ -139,15 +148,25 @@ extension HarnessStreamModel {
     }
     if before.hadInquiries, inquiryDock.inquiries.isEmpty {
       updateComposerExpandedDuringInquiry(false)
-      focusCoordinator.handleInquiriesEmptied(in: hostView, canCompose: canCompose)
+      focusCoordinator.handleDockPromptDismissed(in: hostView, canCompose: canCompose)
     } else if isLive, before.hadInquiries, !inquiryDock.inquiries.isEmpty,
       inquiryDock.activeInquiryId != before.previousActiveInquiryId
         || (before.wasOtherAvailable && !inquiryDock.isOtherInputAvailable)
     {
       focusCoordinator.handleInquirySubtreeChanged(in: hostView)
     }
-    if !canCompose {
+    reconcileTrustPromptFocus(askedBefore: before.askedTrust, in: hostView)
+    if !canCompose, !asksTrust {
       focusCoordinator.evacuateToHostIfNeeded(in: hostView)
+    }
+  }
+
+  private func reconcileTrustPromptFocus(askedBefore: Bool, in hostView: HarnessTabHostView?) {
+    guard askedBefore != asksTrust else { return }
+    if asksTrust {
+      focusCoordinator.landOnDockPrompt(in: hostView)
+    } else {
+      focusCoordinator.handleDockPromptDismissed(in: hostView, canCompose: canCompose)
     }
   }
 
@@ -186,7 +205,7 @@ extension HarnessStreamModel {
   func focusResolutionContext() -> HarnessFocusCoordinator.FocusResolutionContext {
     HarnessFocusCoordinator.FocusResolutionContext(
       canCompose: canCompose,
-      hasActiveInquiry: hasActiveInquiry,
+      hasDockPrompt: hasDockPrompt,
       isOtherInputAvailable: inquiryDock.isOtherInputAvailable,
       showsComposerInput: showsComposerInput,
       isComposerDraftEmpty: composer.draft.isEmpty,
@@ -214,13 +233,13 @@ extension HarnessStreamModel {
   }
 
   func focusInquiryDock() {
-    guard isLive, !inquiries.isEmpty else { return }
+    guard hasDockPrompt else { return }
     collapseEmptyComposerIfNeeded(movingToOther: false)
     focusCoordinator.focusInquiryDock(in: boundBody?.hostView)
   }
 
   func focusDockOther() {
-    guard isLive, !inquiries.isEmpty else { return }
+    guard hasActiveInquiry else { return }
     collapseEmptyComposerIfNeeded(movingToOther: true)
     focusCoordinator.focusDockOther(in: boundBody?.hostView)
   }
@@ -245,7 +264,7 @@ extension HarnessStreamModel {
   func handleDockOtherTextViewAttached() {
     focusCoordinator.applyPendingDockOtherFocusIfOwned(
       in: boundBody?.hostView,
-      hasActiveInquiry: hasActiveInquiry,
+      hasDockPrompt: hasDockPrompt,
       isOtherInputAvailable: inquiryDock.isOtherInputAvailable
     )
   }
@@ -257,7 +276,7 @@ extension HarnessStreamModel {
   }
 
   func openSessionsPalette() {
-    guard !sessions.isEmpty, !hasActiveInquiry else { return }
+    guard !sessions.isEmpty, !hasDockPrompt else { return }
     actions.onOpenSessionsPalette()
   }
 

@@ -69,7 +69,7 @@ extension HarnessEngineTests {
       persisted.contains("SECRET") || persisted.contains("example.com"), "秘匿値と URL は保存しない")
   }
 
-  func testLiveCatalogServersFollowTrustRevokeAndPluginDisableOnNextConnection() throws {
+  func testLiveCatalogServersFollowPluginDisableAndRevokedTrustOnNextConnection() throws {
     typealias Support = HarnessEngineTestSupport
     let userRoot = TestScratch.caseDir.appendingPathComponent("home", isDirectory: true)
     let repo = TestScratch.caseDir.appendingPathComponent("repo", isDirectory: true)
@@ -99,7 +99,6 @@ extension HarnessEngineTests {
       try sessionInfoServerNames(hub, "s2"),
       ["orbeharness", "orbecontrol", "home-tool", "kit-tool", "repo-tool"])
 
-    XCTAssertTrue(try configStore.revokeRepositoryTrust(scope: scope))
     try configStore.setPluginEnabled(false, for: "kit", scope: .global)
     hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "!session-info"]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 4)
@@ -107,7 +106,15 @@ extension HarnessEngineTests {
       until: { hub.sessionSnapshot(id: "s2")?.isConnected == false }, timeout: Support.timeout,
       "再開した子が休止する")
     XCTAssertEqual(
-      try sessionInfoServerNames(hub, "s2"), ["orbeharness", "orbecontrol", "home-tool"])
+      try sessionInfoServerNames(hub, "s2"),
+      ["orbeharness", "orbecontrol", "home-tool", "repo-tool"])
+
+    XCTAssertTrue(try configStore.revokeRepositoryTrust(scope: scope))
+    let connections = Self.connectedEntries(hub, "s2").count
+    hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "!session-info"]))
+    Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 6)
+    XCTAssertEqual(
+      Self.connectedEntries(hub, "s2").count, connections, "信頼を失った場所では子を再接続しない")
   }
 
   private func sessionInfoServerNames(_ hub: HarnessHub, _ sessionId: String) throws -> [String]? {

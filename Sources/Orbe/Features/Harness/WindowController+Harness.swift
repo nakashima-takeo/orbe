@@ -67,6 +67,9 @@ extension WindowController {
         guard let self, self.harnessRuntime.areSavedTabsKnown else { return nil }
         return self.store.openHarnessConversationIds
       }
+      harnessConfigStore.workspaceRoots = { [weak self] in
+        self?.workspaces.map(\.rootPath) ?? []
+      }
       harnessRuntime.allWorkspaceSettings = { [weak self] in
         guard let self else { return [] }
         return self.workspaces.map {

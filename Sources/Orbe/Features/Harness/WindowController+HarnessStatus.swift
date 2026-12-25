@@ -95,9 +95,7 @@ extension WindowController {
       let stream = current.harnessBody?.hostView.streamModel
     else { return }
     MainActor.assumeIsolated {
-      if stream.hasActiveInquiry {
-        stream.inquiryDock.armConfirmGuard()
-      }
+      stream.armDockConfirmGuard()
     }
   }
 

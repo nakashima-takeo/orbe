@@ -340,6 +340,7 @@ extension HarnessEngineTests {
     registry: HarnessHubRegistry, now: Date
   ) throws {
     final class MismatchProvider: HarnessContextProvider {
+      func isTrusted(_ target: HarnessRepositoryTarget) -> Bool { true }
       func resolveSkill(name: String) -> HarnessSkillResolution {
         .unavailable(reason: "none")
       }

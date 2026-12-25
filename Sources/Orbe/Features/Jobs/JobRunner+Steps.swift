@@ -83,6 +83,7 @@ extension JobRunner {
     case let error as JobOperationError: error.reason
     case let error as JobWorktrees.Failure: error.text
     case HarnessHubError.folderMissing(let folder): JobCommand.missingFolder(folder)
+    case HarnessHubError.repositoryUntrusted(let target): JobConversations.untrusted(target)
     default: HarnessSession.describeError(error)
     }
   }

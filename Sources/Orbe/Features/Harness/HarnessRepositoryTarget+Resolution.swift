@@ -36,6 +36,14 @@ extension HarnessRepositoryTarget {
     return workspaceRootPath
   }
 
+  static func resolve(existingFolder path: String) -> HarnessRepositoryTarget? {
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
+      isDirectory.boolValue
+    else { return nil }
+    return resolve(path: path)
+  }
+
   static func resolve(tabCwd: String?, workspaceRootPath: String) -> HarnessRepositoryTarget? {
     resolve(path: effectivePath(tabCwd: tabCwd, workspaceRootPath: workspaceRootPath))
   }

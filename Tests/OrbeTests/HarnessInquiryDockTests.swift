@@ -25,7 +25,7 @@ final class HarnessInquiryDockTests: OrbeTestCase {
     }
     let dock = stream.inquiryDock
     var clock: TimeInterval = 500
-    dock.monotonicNow = { clock }
+    dock.confirmGuard.monotonicNow = { clock }
 
     let askLine = try Support.toolLine(
       "AskUserQuestion",
@@ -84,7 +84,7 @@ final class HarnessInquiryDockTests: OrbeTestCase {
     }
     let dock = stream.inquiryDock
     var uptime: TimeInterval = 1_000
-    dock.monotonicNow = { uptime }
+    dock.confirmGuard.monotonicNow = { uptime }
 
     hub.submitHuman("start-two-perms")
     pumpMain(until: { dock.activeInquiry?.isPermission == true }, timeout: Support.timeout)
@@ -348,7 +348,7 @@ extension HarnessInquiryDockTests {
 
   func makeLiveStream(
     launcher: HarnessAdapterLauncher? = nil,
-    contextProvider: HarnessContextProvider = HarnessEmptyContextProvider()
+    contextProvider: HarnessContextProvider = TrustingContextProvider()
   ) throws -> LiveStreamFixture {
     let options = Support.makeOptions(launcher: launcher, contextProvider: contextProvider)
     let hub = try Support.awaitMain { try await HarnessHub.start(options) }

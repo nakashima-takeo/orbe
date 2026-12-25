@@ -189,6 +189,17 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
     XCTAssertFalse(session.isScanning, "閉鎖で進行中の集計を破棄する")
   }
 
+  func testUntrustedRepositoryWithoutDefinitionsIsShownAsUntrusted() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let palette = makePalette(harnessContext: try makeContext(store: store))
+    let session = try XCTUnwrap(palette.harnessSession?.extensionSummary)
+    let index = try XCTUnwrap(palette.rootRowIndex(for: .subpalette(.harnessRepositoryTrust)))
+    palette.startHarnessExtensionScan()
+    XCTAssertTrue(waitUntil { !session.isScanning })
+    XCTAssertEqual(palette.render.rows[index].detail, "未信頼")
+  }
+
   func testSharedInstructionTrustChangeDoesNotRescanExtensions() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }

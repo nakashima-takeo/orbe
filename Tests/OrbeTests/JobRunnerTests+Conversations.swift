@@ -62,6 +62,26 @@ extension JobRunnerTests {
     XCTAssertFalse(harness.hubRegistry.isHeldByJob(conversationId: conversation.uuidString))
   }
 
+  func testAnAgentStepFailsInAnUntrustedFolderWithTheWaysToTrustIt() throws {
+    let library = try TempGitRepo(name: "library")
+    try ExtensionCatalogFixture.roles(
+      in: library.dir.appendingPathComponent(".orbe"), #"{"fixer": {"description": "x"}}"#)
+    openRunner()
+    harness.configStore.workspaceRoots = { [] }
+    folders[Self.workspace] = library.root
+    try registerUnchecked("job", steps: [Self.agent("a", "!say x", ["role": "fixer"])])
+
+    let run = try ended(start("job"))
+
+    XCTAssertEqual(run.status, .failed)
+    let root = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: library.root)).worktreeRoot
+    XCTAssertEqual(
+      run.steps["a"]?.reason,
+      "the folder to run in is not trusted: \(root) (to trust it, start a harness conversation "
+        + "there and confirm, or use Settings > Harness > Repository Trust)")
+    XCTAssertFalse(harness.hubRegistry.hasAnyLiveEntries)
+  }
+
   func testAnAgentIsGivenOnlyTheConnectionToItsOwnOrbe() throws {
     try Support.stageBundledOrbeMcp()
     let markers = OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers

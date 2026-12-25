@@ -90,6 +90,7 @@ struct HarnessResolvedMCPServers: Equatable, Sendable {
 
 @MainActor
 protocol HarnessContextProvider {
+  func isTrusted(_ target: HarnessRepositoryTarget) -> Bool
   func resolveSkill(name: String) -> HarnessSkillResolution
   func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution
   func resolveRoleForResume(_ role: HarnessRoleIdentity) -> HarnessRoleResolution
@@ -116,6 +117,8 @@ extension HarnessContextProvider {
 struct HarnessEmptyContextProvider: HarnessContextProvider, Sendable {
   // swiftlint:disable:next unneeded_synthesized_initializer
   nonisolated init() {}
+
+  func isTrusted(_ target: HarnessRepositoryTarget) -> Bool { false }
 
   func resolveSkill(name: String) -> HarnessSkillResolution {
     .unavailable(reason: "スキル「\(name)」は利用できません。")

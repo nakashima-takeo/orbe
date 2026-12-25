@@ -4,6 +4,7 @@ struct HarnessRepositoryTrustModel: Equatable {
   enum State: Equatable {
     case unresolved
     case databaseUnavailable
+    case trustedAsWorkspace
     case trusted(Date?)
     case untrusted
   }
@@ -19,7 +20,7 @@ struct HarnessRepositoryTrustModel: Equatable {
 
   let state: State
   let targetName: String?
-  let orbePath: String?
+  let targetPath: String?
   let isGitScope: Bool
   let errorMessage: String?
   let plugins: HarnessExtensionPreviewSection<PluginCard>
@@ -49,10 +50,7 @@ struct HarnessRepositoryTrustModel: Equatable {
     let target = context.repositoryTarget
     self.errorMessage = errorMessage
     targetName = context.sanitizedTargetName
-    orbePath = target.map {
-      HarnessSettingsContext.abbreviateHomePath(
-        HarnessExtensionPackageReader.joinedPath($0.worktreeRoot, ".orbe"))
-    }
+    targetPath = target.map { HarnessSettingsContext.abbreviateHomePath($0.worktreeRoot) }
     isGitScope = target?.scope.kind == .git
     state = Self.state(target: target, config: config)
 
@@ -77,8 +75,11 @@ struct HarnessRepositoryTrustModel: Equatable {
   static func state(target: HarnessRepositoryTarget?, config: HarnessConfigSnapshot) -> State {
     guard let target else { return .unresolved }
     guard config.isAvailable else { return .databaseUnavailable }
-    guard config.isRepositoryTrusted(scope: target.scope) else { return .untrusted }
-    return .trusted(config.extensions.trustedRepositories[target.scope]?.trustedAt)
+    return switch config.trustBasis(of: target) {
+    case .workspace: .trustedAsWorkspace
+    case .recorded(let record): .trusted(record.trustedAt)
+    case nil: .untrusted
+    }
   }
 
   private static func pluginCard(

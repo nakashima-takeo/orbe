@@ -57,6 +57,10 @@ final class HarnessLiveContextProvider: HarnessContextProvider {
     return try body()
   }
 
+  func isTrusted(_ target: HarnessRepositoryTarget) -> Bool {
+    configSnapshot().trustBasis(of: target) != nil
+  }
+
   func resolveSkill(name: String) -> HarnessSkillResolution {
     guard HarnessIdentifier.isValidSkillName(name) else {
       return .unavailable(reason: HarnessExtensionRuntimeView.invalidSkillNameReason(name))

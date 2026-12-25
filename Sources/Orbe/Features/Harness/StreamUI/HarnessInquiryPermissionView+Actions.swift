@@ -7,10 +7,7 @@ struct HarnessInquiryPermissionActionsView: View {
   let model: HarnessInquiryDockModel
   let stream: HarnessStreamModel
 
-  private static let optionButtonMaxWidth: CGFloat = 240
-
   @Environment(\.localization) private var localization
-  @State private var hoveredOptionIndex: Int?
   @State private var isElevateHovered = false
   @State private var isInterruptHovered = false
 
@@ -52,12 +49,14 @@ struct HarnessInquiryPermissionActionsView: View {
   private func optionButtonsWrap(isDockActive: Bool, isPolicyBusy: Bool) -> some View {
     WrapLayout(spacing: Theme.Space.note, lineSpacing: Theme.Space.note) {
       ForEach(options.indices, id: \.self) { idx in
-        permissionOptionButton(
-          index: idx,
-          option: options[idx],
+        HarnessDockButton(
+          title: options[idx].name,
+          role: role(of: options[idx].kind),
           isKeyboardSelected: isDockActive && selectedButtonIndex == idx,
-          isPolicyBusy: isPolicyBusy
-        )
+          isDisabled: isPolicyBusy
+        ) {
+          model.submitPermissionFromClick(inquiryId: inquiryId, optionId: options[idx].optionId)
+        }
       }
     }
   }
@@ -113,87 +112,11 @@ struct HarnessInquiryPermissionActionsView: View {
     .onHover { isElevateHovered = $0 }
   }
 
-  private func permissionOptionButton(
-    index: Int,
-    option: HarnessACPPermissionOption,
-    isKeyboardSelected: Bool,
-    isPolicyBusy: Bool
-  ) -> some View {
-    let isHovered = !isPolicyBusy && hoveredOptionIndex == index
-    let style = buttonStyle(for: option.kind, isHovered: isHovered, isPolicyBusy: isPolicyBusy)
-    let ringOffset = Theme.Layout.harnessInquiryFocusRingOffset
-    let ringStroke = Theme.Stroke.focusRing
-    return Button {
-      model.submitPermissionFromClick(inquiryId: inquiryId, optionId: option.optionId)
-    } label: {
-      Text(verbatim: option.name)
-        .font(style.isPrimary ? Font.theme.harnessButtonPrimary : Font.theme.harnessButton)
-        .foregroundStyle(style.textColor)
-        .lineLimit(1)
-        .truncationMode(.tail)
-        .padding(.horizontal, Theme.Layout.harnessInquiryButtonPadX)
-        .frame(height: Theme.Layout.harnessInquiryButtonHeight)
-        .frame(maxWidth: Self.optionButtonMaxWidth)
-        .background(style.background)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessButtonRadius))
-        .overlay {
-          if !isPolicyBusy, isKeyboardSelected {
-            RoundedRectangle(
-              cornerRadius: Theme.Layout.harnessButtonRadius + ringOffset + ringStroke
-            )
-            .strokeBorder(Color.theme.accentBright, lineWidth: ringStroke)
-            .padding(-(ringOffset + ringStroke))
-          }
-        }
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .disabled(isPolicyBusy)
-    .help(option.name)
-    .onHover {
-      hoveredOptionIndex = $0 ? index : (hoveredOptionIndex == index ? nil : hoveredOptionIndex)
-    }
-  }
-
-  private struct OptionButtonStyle {
-    let isPrimary: Bool
-    let textColor: Color
-    let background: Color
-  }
-
-  private func buttonStyle(
-    for kind: HarnessACPPermissionOptionKind,
-    isHovered: Bool,
-    isPolicyBusy: Bool
-  ) -> OptionButtonStyle {
-    if isPolicyBusy {
-      return OptionButtonStyle(
-        isPrimary: false,
-        textColor: Color.theme.textMuted,
-        background: Color.theme.bgSunken
-      )
-    }
-    return switch kind {
-    case .allowOnce:
-      OptionButtonStyle(
-        isPrimary: true,
-        textColor: Color.theme.onAccent,
-        background: isHovered ? Color.theme.accentBright : Color.theme.accentPrimary
-      )
-    case .allowAlways, .unknown:
-      OptionButtonStyle(
-        isPrimary: false,
-        textColor: Color.theme.textPrimary,
-        background: Color.theme.surfaceInk.opacity(
-          isHovered
-            ? Theme.Opacity.harnessButtonSecondaryHover : Theme.Opacity.harnessButtonSecondary)
-      )
-    case .rejectOnce, .rejectAlways:
-      OptionButtonStyle(
-        isPrimary: false,
-        textColor: isHovered ? Color.theme.danger : Color.theme.textMuted,
-        background: isHovered ? Color.theme.tintRed : .clear
-      )
+  private func role(of kind: HarnessACPPermissionOptionKind) -> HarnessDockButton.Role {
+    switch kind {
+    case .allowOnce: .primary
+    case .allowAlways, .unknown: .secondary
+    case .rejectOnce, .rejectAlways: .reject
     }
   }
 }

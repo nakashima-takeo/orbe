@@ -1,7 +1,7 @@
 ---
 title: workspace
-description: 名前付きコンテナの保持・切替・keep-alive、リポジトリに依らない常設の Home とその専用フォルダ、workspace 毎の設定上書き。切替・作成の UI は palette/workspace が持つ
-updated: 2026-12-24
+description: 名前付きコンテナの保持・切替・keep-alive、リポジトリに依らない常設の Home とその専用フォルダ、workspace の場所がハーネスの信頼の根拠になること、workspace 毎の設定上書き。切替・作成の UI は palette/workspace が持つ
+updated: 2026-12-26
 ---
 
 # workspace
@@ -41,6 +41,19 @@ workspace は ID を 1 つだけ持つ。UUID で、workspace の間で一意、
 - **専用フォルダ。** ホームディレクトリ直下の、チャネルごとに名前が決まるフォルダ（release は `~/orbe/`、dev は `~/orbe-dev/` → [channel](channel.md)）。`ORBE_STATE_DIR` で隔離起動したときは隔離先の `home/` を使い（[persistence](persistence.md)）、本物のフォルダに触れない。root は永続値ではなく毎起動導く値で、必ず決まる。フォルダは起動のたびに、復元より前に無ければ作る（復元したタブが、フォルダの無いまま起きないため）。作れなくても起動は続け、次の起動で再挑戦する。同じ名前のフォルダが既に在れば、Orbe が作ったものでなくてもそのまま Home として使い、中身は変えない。場所は設定で変えられないので、Orbe には既存のフォルダを避けた別の場所を決める術が無く、避けたい利用者はそのフォルダを改名する。
 - **消せない・ディレクトリを変えられない・改名はできる。** 削除とディレクトリ変更の可否は SessionStore の 1 か所で判断し、パレットの詳細メニュー・ウィンドウの操作・[制御 API](../control/api.md) はそれに従う。削除を妨げる理由は 2 つ——Home であること、最後の通常 workspace であること（Home は数に入れない）。通常の workspace をすべて消して Home だけが残ると、新しく起こすタブがリポジトリに属さない Home の root で起きてしまうため。
 - 他は通常の workspace と同じ——切替・タブ・空状態・設定上書きを普通に使える。
+
+## 信頼の根拠
+
+workspace の場所は、[ハーネスの信頼](../agent/harness.md#信頼の根拠と起動の条件)の根拠になる。一覧に載っている workspace（Home を含む）の場所と同じリポジトリでは、確認なしで CLI が起動し、`.orbe/` の定義も動く。自分で workspace を作ったことを、そのリポジトリを信頼する意思表示とみなすため。信頼の記録は作らず、一覧から導く。場所がフォルダとして実在しない workspace は、根拠にならない。
+
+そのため、**workspace を増やすか場所を変える操作は、すべて信頼に効く。** 該当するのは次の 4 つで、この種の操作を足すときは、人の意思表示とみなせるかを確かめる。
+
+- 作成フォーム
+- 制御 API の [`create_workspace`](../control/api.md)
+- 場所の変更（画面と `set_workspace_root`）
+- `restore_sessions` が、該当する workspace の無いセッションを戻すために、workspace を作り直すとき
+
+workspace の信頼だけを取り消すことはできない。この信頼は、workspace を削除するか場所を変えると、無くなる。
 
 ## 設定上書き（workspace 毎プロファイル）
 

@@ -48,20 +48,22 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
     XCTAssertEqual(scopeMap[nfdScope], "nfd")
 
     let sharedScope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/shared"))
-    let nfcTarget = HarnessRepositoryTarget(worktreeRoot: "/tmp/\u{304C}", scope: sharedScope)
+    let nfcTarget = HarnessRepositoryTarget(
+      folder: "/tmp/shared", worktreeRoot: "/tmp/\u{304C}", scope: sharedScope)
     let nfdTarget = HarnessRepositoryTarget(
-      worktreeRoot: "/tmp/\u{304B}\u{3099}", scope: sharedScope)
+      folder: "/tmp/shared", worktreeRoot: "/tmp/\u{304B}\u{3099}", scope: sharedScope)
     XCTAssertNotEqual(nfcTarget, nfdTarget)
     let targetMap: [HarnessRepositoryTarget: String] = [nfcTarget: "nfc", nfdTarget: "nfd"]
     XCTAssertEqual(targetMap[nfcTarget], "nfc")
     XCTAssertEqual(targetMap[nfdTarget], "nfd")
 
     let bomScope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{FEFF}app/.git"))
-    let bomTarget = HarnessRepositoryTarget(worktreeRoot: "/tmp/\u{FEFF}wt", scope: bomScope)
+    let bomTarget = HarnessRepositoryTarget(
+      folder: "/tmp/\u{FEFF}wt", worktreeRoot: "/tmp/\u{FEFF}wt", scope: bomScope)
     XCTAssertEqual(Array(bomTarget.displayName.utf8), Array("\u{FEFF}app".utf8))
     let bomDirScope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/\u{FEFF}plain"))
     let bomDirTarget = HarnessRepositoryTarget(
-      worktreeRoot: "/tmp/\u{FEFF}plain", scope: bomDirScope)
+      folder: "/tmp/\u{FEFF}plain", worktreeRoot: "/tmp/\u{FEFF}plain", scope: bomDirScope)
     XCTAssertEqual(Array(bomDirTarget.displayName.utf8), Array("\u{FEFF}plain".utf8))
   }
 

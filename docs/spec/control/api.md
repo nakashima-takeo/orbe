@@ -1,7 +1,7 @@
 ---
 title: 制御 API（外部 → Orbe）
 description: Unix socket 上の JSON-RPC でタブ/workspace/エージェント/ハーネス/カレンダー/ジョブを操作する out-of-band 制御チャネルと、イベント履歴（seq）・待機・MCP ブリッジ・ツール群・mount 境界
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # 制御 API（外部 → Orbe）
@@ -101,7 +101,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 ### ハーネスの拡張と設定の動詞
 
-`harness_*` の 8 動詞は、ハーネスの拡張（プラグイン・単発のスキル・ロール・MCP サーバー・フック）の読込結果と、設定 DB が持つプラグインの有効・無効、フォールバックの優先順、リポジトリの信頼を読み書きする。人が端末から点検・修正するための口で、agent に自分の拡張や信頼を変えさせないため MCP には出さない。リポジトリを信頼する動詞は持たない——信頼の付与は設定パレットで人だけが行う。
+`harness_*` の 8 動詞は、ハーネスの拡張（プラグイン・単発のスキル・ロール・MCP サーバー・フック）の読込結果と、設定 DB が持つプラグインの有効・無効、フォールバックの優先順、リポジトリの信頼を読み書きする。人が端末から点検・修正するための口で、agent に自分の拡張や信頼を変えさせないため MCP には出さない。信頼を記録する動詞は持たない——記録を作れるのは、[信頼の確認カード](../agent/harness-stream.md#信頼の確認カード)と設定パレットでの人の操作だけ。一方、workspace の場所は[信頼の根拠](../platform/workspace.md#信頼の根拠)になるので、`create_workspace`・`set_workspace_root` と、workspace を作り直すときの `restore_sessions` は、その場所を信頼済みにする。
 
 - `harness_status {workspaceId?, dir?}` → `{workspace, targetPath, userRoot, config, repository, incomplete, plugins, unmatchedPluginOverrides, standalone, layerDiagnostics, mcpCollisions}` … 拡張カタログの全体。プラグインは無効・未信頼のものも含め、要素ごとに有効性・実効（`active`）・上書きの関係・診断を持つ。`config` は `{available, unavailableReason?}`。
 - `harness_plugin_list {workspaceId?, dir?}` → `{workspace, targetPath, repository, incomplete, plugins, unmatchedOverrides}` … プラグインの一覧と、カタログに無いプラグインへの DB の設定。
@@ -109,16 +109,18 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 - `harness_priority_list {workspaceId?, dir?}` → `{workspace, targetPath, repository, incomplete, default, roles}` … 全体既定と、DB に設定のあるロールの優先順。各要素は実効の並び・由来（`workspace` / `global` / `inheritedGlobal` / `unset`）・global の値・workspace の上書き（無ければ `null`、空の上書きは `[]`）を持ち、ロールは `catalogStatus` を持つ。
 - `harness_plugin_set {plugin, enabled, scope, workspaceId?}` → `{ok, plugin, scope, workspaceId?, enabled, globalEnabled, workspaceOverride?}` … `enabled` は真偽か `null`。`null` は workspace では上書きの解除、global では既定（有効）へ戻す。
 - `harness_priority_set {role?, chain, scope, workspaceId?}` → `{ok, role?, scope, workspaceId?, priority}` … `role` 省略は全体既定。`chain` は `{cli, model}` の配列（`cli` は `claude` / `codex` / `agy`、64 件まで、重複不可）か `null`（その scope の設定の解除）。
-- `harness_trust_list` → `{repositories:[{kind, path, trustedAt}]}` … 信頼済みのリポジトリ。
+- `harness_trust_list` → `{repositories:[{kind, path, trustedAt}]}` … 信頼の記録。workspace の場所を根拠にした信頼は、記録ではないので含めない。
 - `harness_trust_revoke {path, kind?}` → `{ok, revoked, scope?, stillTrustedScope?}` … 信頼の取消。`kind` は `git` / `directory`。
 
 読取の 4 動詞は 2 軸を独立に取る。`workspaceId`（省略はアクティブ WS）は読む設定の workspace、`dir`（省略はその workspace の rootPath）はリポジトリを探すディレクトリ。`dir` は実在するディレクトリの絶対パスでなければならない。省略時の rootPath が実在しなければ、親へ遡ってリポジトリを探さず、リポジトリ未解決（`repository.resolved:false`）としてユーザー層と DB の設定を返す。
+
+`repository` は、信頼していれば `trustedBy` で[根拠](../agent/harness.md#信頼の根拠と起動の条件)を示す。`workspace` は workspace の場所であること、`record` は信頼の記録があること。両方あれば `workspace`。`trustedAt` は `record` のときだけ返し、未信頼ではどちらも省く。
 
 書き込みの `scope` は `global` / `workspace`。`workspace` は `workspaceId` 省略でアクティブ WS、`global` に `workspaceId` を添えると `-32602`。
 
 `incomplete` は読込の欠け（ユーザー層・リポジトリ層それぞれの、実行用と点検用）を示す。カタログに無い名前への DB の設定は、ユーザー層と調べたディレクトリ（`dir`、省略時はその workspace の rootPath）のリポジトリ層の範囲で、該当する一覧や定義の読込に欠けや破損が無く、リポジトリも解決したうえで見当たらなければ `orphaned`、そうでなければ不在を確かめられない `unknown` とする。DB の設定は名前で全リポジトリに効くため、他リポジトリや別 worktree で使われている可能性は `orphaned` の判定範囲外。ロールの `catalogStatus` はこの 2 値に、実効のロールの `active` と、カタログにあるが実効でない `inactive` を加えた 4 値。
 
-信頼の取消は次の順に解決する。① `path` が登録済みのスコープのパスとバイト列で一致すればそれを取り消す（`trust list` の出力をそのまま渡せる）。② 実在するディレクトリなら、ハーネスの起動と同じ規則でリポジトリを解決し、そのスコープが登録済みなら取り消す。③ 実在しないパスは、`kind` が `git` か省略のとき `<path>/.git` の git スコープを 1 段だけ照合する（削除済みのリポジトリの取消）。登録済みのスコープに直接一致した場合・通常ファイル等の非ディレクトリ・実在しないパスは親ディレクトリへ遡らない（② の実在ディレクトリのみ、リポジトリ内のサブディレクトリから worktree ルートを解決する）。複数のスコープに一致すれば `-32602`（`kind` の指定を求める）。登録が無ければ `revoked:false` で成功する。取り消したあとも、`path` が実在するディレクトリで、② の規則で解決したスコープが取り消したスコープと別で、なお信頼済みであれば、そのスコープを `stillTrustedScope`（`{kind, path}`）で返す（① の直接一致で同じリポジトリの別種の記録を取り消した場合がこれに当たる）。それ以外では省く。
+信頼の取消は次の順に解決する。① `path` が登録済みのスコープのパスとバイト列で一致すればそれを取り消す（`trust list` の出力をそのまま渡せる）。② 実在するディレクトリなら、ハーネスの起動と同じ規則でリポジトリを解決し、そのスコープが登録済みなら取り消す。③ 実在しないパスは、`kind` が `git` か省略のとき `<path>/.git` の git スコープを 1 段だけ照合する（削除済みのリポジトリの取消）。登録済みのスコープに直接一致した場合・通常ファイル等の非ディレクトリ・実在しないパスは親ディレクトリへ遡らない（② の実在ディレクトリのみ、リポジトリ内のサブディレクトリから worktree ルートを解決する）。複数のスコープに一致すれば `-32602`（`kind` の指定を求める）。登録が無ければ `revoked:false` で成功する。`path` が実在するディレクトリで、② の規則で解決したスコープがなお信頼済みであれば、取り消す記録が無かったときも含めて、そのスコープを `stillTrustedScope`（`{kind, path, trustedBy, trustedAt?}`）で返す。① の直接一致で同じリポジトリの別種の記録を取り消した場合と、workspace の場所を根拠に信頼が続く場合が、これに当たる。それ以外では省く。
 
 検証の順は、プロトコル層で型・必須・語彙・識別子・パスの字句（`-32602`）→ `dir` の実在（`-32602`）→ workspace（`-32004`）→ アプリの終了中（書き込みと取消のみ、`-32000`）→ 設定 DB（`-32000`）。設定 DB が使えないとき、`harness_status` だけは `config.available:false` と理由を添えて成功し、ほかの 7 動詞は `-32000` で拒否する。
 

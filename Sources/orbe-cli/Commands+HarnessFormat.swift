@@ -111,6 +111,7 @@ private func repositoryText(_ repository: [String: Any]) -> String {
   let scope = repository["scope"] as? [String: Any] ?? [:]
   let label = "\(text(scope["kind"])) \(text(scope["path"]))"
   guard flag(repository["trusted"]) else { return "untrusted (\(label))" }
+  if repository["trustedBy"] as? String == "workspace" { return "trusted (\(label), workspace)" }
   return "trusted (\(label), since \(text(repository["trustedAt"])))"
 }
 
@@ -284,16 +285,21 @@ func printHarnessTrustRevoke(_ result: [String: Any], path: String) {
   let scope = (result["scope"] as? [String: Any]).map {
     "\(text($0["kind"])) \(text($0["path"]))"
   }
+  let still = result["stillTrustedScope"] as? [String: Any]
   if flag(result["revoked"]) {
     print("revoked: \(scope ?? tsvCell(path))")
-    if let still = result["stillTrustedScope"] as? [String: Any] {
-      let kind = text(still["kind"])
-      let stillPath = text(still["path"])
-      print(
-        "still trusted: \(kind) \(stillPath) (revoke it with: orb harness trust revoke \(stillPath) --kind \(kind))"
-      )
-    }
-  } else {
+  } else if still == nil {
     print("not trusted: \(scope ?? tsvCell(path))")
   }
+  if let still { print("still trusted: \(stillTrustedText(still))") }
+}
+
+private func stillTrustedText(_ still: [String: Any]) -> String {
+  let kind = text(still["kind"])
+  let path = text(still["path"])
+  let reason =
+    still["trustedBy"] as? String == "workspace"
+    ? "it is the location of a workspace"
+    : "revoke it with: orb harness trust revoke \(path) --kind \(kind)"
+  return "\(kind) \(path) (\(reason))"
 }
