@@ -42,7 +42,6 @@ extension ControlServer {
         code: -32009,
         message: (["registered with different content"] + error.items).joined(separator: "\n"))
     case let error as JobOperationError: ControlError(code: -32000, message: error.reason)
-    case let error as UnreadableContent: ControlError(code: -32000, message: error.reason)
     default: ControlError(code: -32000, message: "\(error)")
     }
   }
