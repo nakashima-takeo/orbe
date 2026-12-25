@@ -74,6 +74,22 @@ extension JobRunnerTests {
       try settledRuns(of: "job").map { $0.result("a")?.output }, ["2|2|0", "3|3|0"])
   }
 
+  func testAChangeThatDoesNotMatchTheConditionBecomesTheOneToCompareWith() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    try write("1")
+    try register(
+      "job", ["triggers": [watch(["when": "trigger.payload.output != '2'"])]],
+      steps: [Self.shell("a", "true")])
+    check()
+    for (value, starts) in [("2", 0), ("1", 1)] {
+      now += 60
+      try write(value)
+      check()
+      XCTAssertEqual(try settledRuns(of: "job").count, starts, value)
+    }
+  }
+
   func testACommandStartsTheJobWhenItBeginsToSucceed() throws {
     var now = Self.at("08:00")
     openRunner { now }
