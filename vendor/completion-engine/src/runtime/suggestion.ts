@@ -8,7 +8,6 @@ import { runGenerator } from "./generator.js";
 import { runTemplates } from "./template.js";
 import { Suggestion, SuggestionBlob } from "./model.js";
 import log from "../utils/log.js";
-import { escapePath } from "./utils.js";
 import { addPathSeparator, endsWithPathSeparator, getPathDirname, removePathSeparator, Shell } from "../utils/shell.js";
 import { getConfig } from "../utils/config.js";
 
@@ -270,17 +269,26 @@ function adjustPathSuggestions(
   lastToken: CommandToken | undefined,
   shell: Shell,
 ): Suggestion[] {
-  const isInPath = lastToken?.isPath && !lastToken.complete;
+  const isInPath = Boolean(lastToken?.isPath && !lastToken.complete);
   const isSpecialPathCharacter = (s: Suggestion) => s.name === "~";
   return suggestions.map((s) => {
-    const specialPathy = isInPath && isSpecialPathCharacter(s);
+    const specialPathy = Boolean(isInPath && lastToken?.leadingTildeUnquoted && isSpecialPathCharacter(s) && !getPathy(s.type));
     const pathy = getPathy(s.type) || specialPathy;
+    if (!pathy) return s;
+    const isDirectory = s.type === "folder" || specialPathy;
     const rawInsertValue = removePathSeparator(s.insertValue ?? s.name ?? "");
-    const insertValue = s.type == "folder" || specialPathy ? addPathSeparator(rawInsertValue, shell) : rawInsertValue;
+    const insertValue = isDirectory ? addPathSeparator(rawInsertValue, shell) : rawInsertValue;
     const partialDir = getPathDirname(partialToken?.token ?? "", shell);
     const isPartialTokenPath = partialToken?.isPath && endsWithPathSeparator(partialDir, shell);
     const fullPath = isPartialTokenPath ? `${partialDir}${insertValue}` : insertValue;
-    return pathy ? { ...s, insertValue: escapePath(fullPath, shell), name: removePathSeparator(s.name) } : s;
+    return {
+      ...s,
+      insertValue: fullPath,
+      name: removePathSeparator(s.name),
+      pathy: true,
+      isDirectory,
+      isTilde: specialPathy,
+    };
   });
 }
 
@@ -305,7 +313,7 @@ const removeHiddenSuggestions = (suggestions: Suggestion[], partialToken: Comman
 };
 
 const removeHomeDirectorySuggestion = (suggestions: Suggestion[], allTokens: CommandToken[]): Suggestion[] => {
-  const containsHomeDir = allTokens.some((t) => t.token.startsWith("~"));
+  const containsHomeDir = allTokens.some((t) => t.leadingTildeUnquoted === true);
   return suggestions.filter((s) => s.type !== "folder" || !containsHomeDir || !s.name.startsWith("~"));
 };
 

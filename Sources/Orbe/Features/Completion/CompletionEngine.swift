@@ -5,7 +5,29 @@ struct CompletionChoice: Equatable {
   let value: String
   let description: String
   let insertValue: String?
+  let commitValue: String?
+  let appendSpace: Bool
   let type: String?
+
+  init(
+    value: String,
+    description: String,
+    insertValue: String? = nil,
+    commitValue: String? = nil,
+    appendSpace: Bool = true,
+    type: String? = nil
+  ) {
+    self.value = value
+    self.description = description
+    self.insertValue = insertValue
+    self.commitValue = commitValue
+    self.appendSpace = appendSpace
+    self.type = type
+  }
+
+  func text(advance: Bool) -> String {
+    advance ? (insertValue ?? value) : (commitValue ?? insertValue ?? value)
+  }
 }
 
 struct CompletionResult {
@@ -55,8 +77,14 @@ final class CompletionEngine {
     ctx.setObject(cwd, forKeyedSubscript: "__orbe_cwd" as NSString)
     ctx.evaluateScript("__orbe_run()")
     guard let value = ctx.objectForKeyedSubscript("__orbe_result"), !value.isNull,
-      let json = value.toString()?.data(using: .utf8),
-      let obj = try? JSONSerialization.jsonObject(with: json) as? [String: Any]
+      let json = value.toString()
+    else { return .empty }
+    return Self.decodeResult(from: json)
+  }
+
+  static func decodeResult(from json: String) -> CompletionResult {
+    guard let data = json.data(using: .utf8),
+      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     else { return .empty }
 
     let replaceLength = obj["replaceLength"] as? Int ?? 0
@@ -67,6 +95,8 @@ final class CompletionEngine {
         value: value,
         description: item["description"] as? String ?? "",
         insertValue: item["insertValue"] as? String,
+        commitValue: item["commitValue"] as? String,
+        appendSpace: item["appendSpace"] as? Bool ?? true,
         type: item["type"] as? String)
     }
     return CompletionResult(

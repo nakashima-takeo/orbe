@@ -68,22 +68,29 @@ final class CompletionTests: OrbeTestCase {
     XCTAssertEqual(r.cursor, 10)
   }
 
-  func testInsertTextDropsTrailingSlashOnEnter() {
-    XCTAssertEqual(SurfaceView.insertText("src/", advance: false), "src")
+  private func choice(
+    _ value: String,
+    insertValue: String? = nil,
+    commitValue: String? = nil,
+    appendSpace: Bool = true,
+    type: String? = nil
+  ) -> CompletionChoice {
+    CompletionChoice(
+      value: value, description: "", insertValue: insertValue, commitValue: commitValue,
+      appendSpace: appendSpace, type: type)
   }
 
-  func testInsertTextKeepsTrailingSlashOnTab() {
-    XCTAssertEqual(SurfaceView.insertText("src/", advance: true), "src/")
+  func testChoiceTextUsesCommitValueOnEnterAndInsertValueOnTab() {
+    let folder = choice(
+      "src", insertValue: "src/", commitValue: "src", appendSpace: false, type: "folder")
+    XCTAssertEqual(folder.text(advance: false), "src")
+    XCTAssertEqual(folder.text(advance: true), "src/")
   }
 
-  func testInsertTextKeepsBareRootSlash() {
-    XCTAssertEqual(SurfaceView.insertText("/", advance: false), "/")
-  }
-
-  private func choice(_ value: String, insertValue: String? = nil, type: String? = nil)
-    -> CompletionChoice
-  {
-    CompletionChoice(value: value, description: "", insertValue: insertValue, type: type)
+  func testChoiceTextFallsBackToInsertValueAndValue() {
+    XCTAssertEqual(
+      choice("main.swift", insertValue: "sub/main.swift").text(advance: false), "sub/main.swift")
+    XCTAssertEqual(choice("status").text(advance: true), "status")
   }
 
   func testRedundantSoleChoiceExactMatch() {
@@ -95,10 +102,13 @@ final class CompletionTests: OrbeTestCase {
       SurfaceView.isRedundantSoleChoice([choice("pull"), choice("push")], tokenText: "pull"))
   }
 
-  func testRedundantSoleChoiceFolderUsesInsertText() {
+  func testRedundantSoleChoiceFolderUsesCommitValue() {
     XCTAssertTrue(
       SurfaceView.isRedundantSoleChoice(
-        [choice("src", insertValue: "src/", type: "folder")], tokenText: "src"))
+        [
+          choice("src", insertValue: "src/", commitValue: "src", appendSpace: false, type: "folder")
+        ],
+        tokenText: "src"))
   }
 
   func testRedundantSoleChoicePathPrefixComparesFullInsertValue() {
@@ -113,5 +123,20 @@ final class CompletionTests: OrbeTestCase {
 
   func testRedundantSoleChoiceIsCaseSensitive() {
     XCTAssertFalse(SurfaceView.isRedundantSoleChoice([choice("pull")], tokenText: "PULL"))
+  }
+
+  func testRedundantSoleChoiceStaysOpenForUnclosedQuotedFolder() {
+    let sole = [
+      choice(
+        "work space", insertValue: "'work space/", commitValue: "'work space'",
+        appendSpace: false, type: "folder")
+    ]
+    XCTAssertFalse(SurfaceView.isRedundantSoleChoice(sole, tokenText: "'work space"))
+  }
+
+  func testRedundantSoleChoiceMatchesEscapedLiteralTilde() {
+    let sole = [choice("~", insertValue: "\\~", appendSpace: false, type: "file")]
+    XCTAssertTrue(SurfaceView.isRedundantSoleChoice(sole, tokenText: "\\~"))
+    XCTAssertFalse(SurfaceView.isRedundantSoleChoice(sole, tokenText: "~"))
   }
 }

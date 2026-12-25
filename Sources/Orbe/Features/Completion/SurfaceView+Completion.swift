@@ -59,12 +59,11 @@ extension SurfaceView {
   func completionAccept(advance: Bool) -> (buffer: String, cursor: Int)? {
     guard completionAppliedSeq == completionRequestSeq else { return nil }
     guard let controller = completion, let choice = controller.current else { return nil }
-    let appendSpace = advance ? (choice.insertValue == nil) : false
     let result = Self.applyChoice(
       buffer: controller.buffer, replaceStart: controller.replaceStart,
       replaceEnd: controller.replaceEnd,
-      insert: Self.insertText(choice.insertValue ?? choice.value, advance: advance),
-      appendSpace: appendSpace)
+      insert: choice.text(advance: advance),
+      appendSpace: advance && choice.appendSpace)
     completionEnd()
     if !advance {
       completionSuppressed = result
@@ -75,15 +74,9 @@ extension SurfaceView {
     return result
   }
 
-  static func insertText(_ raw: String, advance: Bool) -> String {
-    guard !advance, raw.count > 1, raw.hasSuffix("/") else { return raw }
-    return String(raw.dropLast())
-  }
-
   static func isRedundantSoleChoice(_ choices: [CompletionChoice], tokenText: String) -> Bool {
     guard choices.count == 1 else { return false }
-    let choice = choices[0]
-    return insertText(choice.insertValue ?? choice.value, advance: false) == tokenText
+    return choices[0].text(advance: false) == tokenText
   }
 
   static func applyChoice(

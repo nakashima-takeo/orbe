@@ -40,6 +40,16 @@ final class CompletionEngineTests: OrbeTestCase {
       else { return [:] }
       return obj
     }
+
+    func completeResult(_ buffer: String, cwd: String = "/tmp") -> CompletionResult {
+      ctx.setObject(buffer, forKeyedSubscript: "__orbe_buffer" as NSString)
+      ctx.setObject(cwd, forKeyedSubscript: "__orbe_cwd" as NSString)
+      ctx.evaluateScript("__orbe_run()")
+      guard let v = ctx.objectForKeyedSubscript("__orbe_result"), !v.isNull,
+        let json = v.toString()
+      else { return .empty }
+      return CompletionEngine.decodeResult(from: json)
+    }
   }
 
   func names(_ result: [String: Any]) -> [String] {

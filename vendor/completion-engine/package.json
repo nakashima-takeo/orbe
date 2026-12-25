@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Prebuilt JSC completion engine for Orbe (trimmed inshellisense runtime + curated withfig specs).",
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "test": "node test.mjs"
   },
   "dependencies": {
     "@fig/autocomplete-generators": "2.4.0",
