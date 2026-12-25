@@ -225,7 +225,7 @@ extension OrbeCliProcessTests {
       "caller",
       #"""
       {"id": "a", "kind": "command", "command": "\#(orb)", "args": ["job", "disable", "target"],
-        "env": {"ORBE_TAB": "", "ORBE_JOB_WORKSPACE": "\#(here)"}}
+        "env": {"ORBE_TAB": ""}}
       """#)
     for workspace in [here, there] {
       for job in [Self.job("target"), caller] {

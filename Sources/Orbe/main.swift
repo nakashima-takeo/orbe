@@ -1,9 +1,10 @@
 import AppKit
+import OrbeJobCore
 
 signal(SIGPIPE, SIG_IGN)
 
 for key in OrbeRuntimeEnv.inheritedSessionMarkers + OrbeRuntimeEnv.markerNames
-  + JobCommand.variableNames
+  + JobEnvironmentName.allCases.map(\.rawValue)
 {
   unsetenv(key)
 }

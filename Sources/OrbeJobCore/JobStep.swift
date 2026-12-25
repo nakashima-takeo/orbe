@@ -148,6 +148,12 @@ public struct CommandLineSpec: Equatable, Sendable {
   }
 }
 
+public enum JobEnvironmentName: String, CaseIterable, Sendable {
+  case output = "ORBE_JOB_OUTPUT"
+  case artifacts = "ORBE_JOB_ARTIFACTS"
+  case workspace = "ORBE_JOB_WORKSPACE"
+}
+
 private struct ShellArguments {
   private static let names: Set = ["sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish"]
 
@@ -316,6 +322,8 @@ extension JSONCursor {
     entries()?.reduce(into: [:]) { result, entry in
       if entry.key.wholeMatch(of: /[A-Za-z_][A-Za-z0-9_]*/) == nil {
         log.report(entry.cursor.place, "not a name of an environment variable")
+      } else if JobEnvironmentName(rawValue: entry.key) != nil {
+        log.report(entry.cursor.place, "is set by Orbe and cannot be changed")
       }
       result[entry.key] = entry.cursor.template()
     }

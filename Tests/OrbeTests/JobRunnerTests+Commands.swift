@@ -26,7 +26,7 @@ extension JobRunnerTests {
       Self.shell("input", "cat; echo end"),
       Self.shell(
         "env", #"echo '{"n":1}' > "$ORBE_JOB_OUTPUT"; echo "$PATH|$ORBE_JOB_ARTIFACTS""#,
-        ["env": ["PATH": "/bin", "ORBE_JOB_OUTPUT": "/x", "ORBE_JOB_ARTIFACTS": "/x"]]),
+        ["env": ["PATH": "/bin"]]),
     ])
 
     XCTAssertEqual(run.result("tool")?.output, "sub x")

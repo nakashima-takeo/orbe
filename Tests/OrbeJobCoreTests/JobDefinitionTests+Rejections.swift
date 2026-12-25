@@ -166,6 +166,9 @@ extension JobDefinitionTests {
       (Fixture.command("b", ["dependsOn": [], "on": "failed"]), ".on"),
       (Fixture.command("b", ["dependsOn": ["a"], "join": "allSettled", "on": "failed"]), ".on"),
       (Fixture.command("b", ["args": ["-v"]]), ".args"),
+      (Fixture.command("b", ["env": ["ORBE_JOB_OUTPUT": "/x"]]), ".env.ORBE_JOB_OUTPUT"),
+      (Fixture.command("b", ["env": ["ORBE_JOB_ARTIFACTS": "/x"]]), ".env.ORBE_JOB_ARTIFACTS"),
+      (Fixture.command("b", ["env": ["ORBE_JOB_WORKSPACE": "x"]]), ".env.ORBE_JOB_WORKSPACE"),
       (
         Fixture.command("b", ["timeoutSeconds": 60, "idleTimeoutSeconds": 60]),
         ".idleTimeoutSeconds"
