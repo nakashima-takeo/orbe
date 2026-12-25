@@ -63,7 +63,7 @@ private func jobList(_ args: [String]) -> Never {
       let marks = [
         job["workspaceExists"]?.flag == false ? "missing-workspace" : nil,
         job["error"] == nil ? nil : "unreadable",
-        job["stoppedTriggers"]?.elements.isEmpty == false ? "stopped-trigger" : nil,
+        job["stoppedTriggerIds"]?.elements.isEmpty == false ? "stopped-trigger" : nil,
       ].compactMap(\.self)
       printRow([
         job["workspaceId"]?.text, job["jobId"]?.text, job["version"]?.integer.map(String.init),
@@ -161,7 +161,7 @@ private func noteWhatStaysStopped(_ result: [String: JSONValue]) {
   if result["enabled"]?.flag == false {
     stderrLine("disabled: the job does not start automatically (see: orb job enable)")
   }
-  for trigger in result["stoppedTriggers"]?.elements ?? [] {
+  for trigger in result["stoppedTriggerIds"]?.elements ?? [] {
     stderrLine(
       "stopped-trigger: \(tsvCell(trigger.text ?? "")) does not start the job "
         + "(see: orb job enable)")

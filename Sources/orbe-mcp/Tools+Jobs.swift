@@ -30,7 +30,7 @@ private let jobDefinitionTools: [[String: Any]] = [
     (
       "description",
       "登録したジョブを列挙する（workspaceId を省けば全 workspace）。版・有効か・定義を読めない理由（error）・"
-        + "起動を繰り返しすぎて止まったきっかけ（stoppedTriggers）を返す。"
+        + "起動を繰り返しすぎて止まったきっかけ（stoppedTriggerIds）を返す。"
     ),
     ("inputSchema", schema(["workspaceId": strProp("この workspace のジョブだけに絞る")])),
   ]),

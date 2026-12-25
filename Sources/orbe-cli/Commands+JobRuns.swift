@@ -301,6 +301,6 @@ private func jobCancelWaiting(_ args: [String]) -> Never {
     "action": .string("cancelWaiting"),
   ]
   respond(callJobOrExit("job_operate", params)) {
-    print("ok: cancel-waiting \(tsvCell(job)) (runs: \($0["cancelledRuns"]?.integer ?? 0))")
+    print("ok: cancel-waiting \(tsvCell(job)) (runs: \($0["cancelledRunCount"]?.integer ?? 0))")
   }
 }

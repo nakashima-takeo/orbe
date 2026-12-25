@@ -17,7 +17,7 @@ func jobRuns(_ args: [String]) -> Never {
   }
   respond(result) { result in
     for run in result["runs"]?.elements ?? [] { printRow(runCells(run)) }
-    if let waiting = result["waitingRuns"]?.integer, waiting > 0 {
+    if let waiting = result["waitingRunCount"]?.integer, waiting > 0 {
       stderrLine("runs waiting to start: \(waiting)")
     }
   }
@@ -47,7 +47,7 @@ func jobShow(_ args: [String]) -> Never {
   if isFull { params["full"] = .bool(true) }
   respond(callJobOrExit("job_run_get", params)) { result in
     guard let run = result["run"] else { return }
-    printRunFields(run, waitingRuns: result["waitingRuns"]?.integer)
+    printRunFields(run, waitingRunCount: result["waitingRunCount"]?.integer)
     for (name, size) in [("params", "paramsBytes"), ("payload", "payloadBytes")]
     where run[name] == nil && run[size] != nil {
       stderrLine("\(name) omitted (pass --full)")
@@ -67,7 +67,7 @@ func jobShow(_ args: [String]) -> Never {
   }
 }
 
-private func printRunFields(_ run: JSONValue, waitingRuns: Int?) {
+private func printRunFields(_ run: JSONValue, waitingRunCount: Int?) {
   let caller = run["caller"].map { "\($0["runId"]?.text ?? "") \($0["stepId"]?.text ?? "")" }
   let waits = (run["waits"]?.elements ?? []).map(waitText)
   let worktree = run["worktree"]
@@ -77,7 +77,7 @@ private func printRunFields(_ run: JSONValue, waitingRuns: Int?) {
     ("reason", run["reason"]?.text),
     ("cancelRequested", run["cancelRequested"]?.flag == true ? "true" : nil),
     ("waits", waits.isEmpty ? nil : waits.joined(separator: ",")),
-    ("waitingRuns", waitingRuns.map(String.init)),
+    ("waitingRunCount", waitingRunCount.map(String.init)),
     ("triggerKind", run["triggerKind"]?.text), ("trigger", run["triggerId"]?.text),
     ("caller", caller), ("acceptedAt", run["acceptedAt"]?.text),
     ("startedAt", run["startedAt"]?.text), ("endedAt", run["endedAt"]?.text),
