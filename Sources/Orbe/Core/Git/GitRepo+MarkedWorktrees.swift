@@ -90,7 +90,9 @@ extension GitRepo {
   }
 
   private func removeUnlocking(_ path: String, completion: @escaping () -> Void) {
-    runner.run(["worktree", "remove", "-f", "-f", path], cwd: root) { _ in completion() }
+    runner.run(
+      ["worktree", "remove", "-f", "-f", path], cwd: root, stopsWhenSilent: false
+    ) { _ in completion() }
   }
 
   /// `.git` を失い、`git worktree remove` で消えないフォルダを消す。

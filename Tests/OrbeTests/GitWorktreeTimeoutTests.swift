@@ -84,4 +84,58 @@ final class GitWorktreeTimeoutTests: OrbeTestCase {
       JobWorktrees.text(.hookTimedOut("post-checkout")),
       "the post-checkout hook was stopped after printing nothing for 120 seconds")
   }
+
+  func testRemovingIsNotStoppedHoweverLongItTakes() throws {
+    let mark = GitCreationMark(creator: "test")
+    let path = fixture.worktreePath
+    let removals: [(@escaping (Bool) -> Void) -> Void] = [
+      { [repo] done in
+        repo?.removeWorktree(
+          path: path, unless: { (verdict: @escaping (Never?) -> Void) in verdict(nil) },
+          completion: { if case .removed = $0 { done(true) } else { done(false) } })
+      },
+      { [repo] done in
+        repo?.discardWorktree(path: path, mark: mark) { done($0 == .discarded) }
+      },
+    ]
+    for (index, remove) in removals.enumerated() {
+      XCTAssertNil(
+        try gitResult {
+          repo.addWorktree(
+            GitMarkedWorktree(
+              path: path, branch: "made-\(index)", commit: "main", mainWorktree: fixture.root,
+              mark: mark),
+            handle: .init(), completion: $0)
+        })
+      let release = try holdReadingSettings()
+      var isRemoved: Bool?
+      remove { isRemoved = $0 }
+      let waiting = try XCTUnwrap(clock.awaitSleeper(until: nil), "\(index)")
+      clock.advance(by: 3600)
+      XCTAssertTrue(clock.isAsleep(waiting))
+      XCTAssertNil(isRemoved)
+      try release()
+      pumpMain(until: { isRemoved != nil }, timeout: 20)
+      XCTAssertEqual(isRemoved, true)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: path))
+    }
+  }
+
+  private func holdReadingSettings() throws -> () throws -> Void {
+    let pipe = fixture.dir.appendingPathComponent("settings").path
+    try? FileManager.default.removeItem(atPath: pipe)
+    XCTAssertEqual(mkfifo(pipe, 0o600), 0)
+    XCTAssertTrue(
+      GitRunner.shared.runSync(
+        ["config", "--file", fixture.root + "/.git/config", "include.path", pipe], cwd: "/"
+      ).isSuccess)
+    return {
+      let writer = open(pipe, O_RDWR | O_NONBLOCK)
+      XCTAssertGreaterThanOrEqual(writer, 0)
+      let empty = pipe + "-empty"
+      FileManager.default.createFile(atPath: empty, contents: nil)
+      XCTAssertEqual(rename(empty, pipe), 0)
+      close(writer)
+    }
+  }
 }

@@ -39,25 +39,27 @@ final class GitRunner {
   /// - `environment`: 共通の環境に足す変数。
   /// - `onProgress`: stderr の行（`\r` と `\n` で割る）を届いた順に main で渡す。最後の行は `completion` より先に届く。
   /// - `handle`: 止める手。同じ手を続けて渡せば、何段かの実行を 1 つの手で止められる（止めた後の実行は起こさない）。
-  ///   無出力が `idleTimeout` 続いたら打ち切るかは手が決める（`Handle.isAttended`）。
+  ///   無出力が `idleTimeout` 続いたら打ち切るかは、手（`Handle.isAttended`）と `stopsWhenSilent` が決める。
   func run(
     _ args: [String], cwd: String, stdin: Data? = nil, environment: [String: String] = [:],
     onProgress: ((String) -> Void)? = nil, handle: Handle = Handle(),
-    completion: @escaping (Output) -> Void
+    stopsWhenSilent: Bool = true, completion: @escaping (Output) -> Void
   ) {
     run(
       args, cwd: cwd, stdin: stdin, environment: environment, onProgress: onProgress,
-      handle: handle, transform: { $0 }, completion: completion)
+      handle: handle, stopsWhenSilent: stopsWhenSilent, transform: { $0 }, completion: completion)
   }
 
   /// `run` の、結果を裏のスレッドで変換してから main へ返す形（大きな出力の解析を main に載せない）。
   func run<Value>(
     _ args: [String], cwd: String, stdin: Data? = nil, environment: [String: String] = [:],
     onProgress: ((String) -> Void)? = nil, handle: Handle = Handle(),
-    transform: @escaping (Output) -> Value, completion: @escaping (Value) -> Void
+    stopsWhenSilent: Bool = true, transform: @escaping (Output) -> Value,
+    completion: @escaping (Value) -> Void
   ) {
     let state = RunState(
-      clock: clock, idleTimeout: handle.isAttended ? nil : Self.idleTimeout,
+      clock: clock,
+      idleTimeout: stopsWhenSilent && !handle.isAttended ? Self.idleTimeout : nil,
       onStderrLine: onProgress.map { deliver in
         { line in DispatchQueue.main.async { deliver(line) } }
       })

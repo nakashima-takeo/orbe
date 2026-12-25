@@ -238,7 +238,9 @@ extension GitRepo {
           leave()
           return completion(.refused(refusal))
         }
-        self.runner.run(["worktree", "remove", "--force", path], cwd: self.root) { output in
+        self.runner.run(
+          ["worktree", "remove", "--force", path], cwd: self.root, stopsWhenSilent: false
+        ) { output in
           leave()
           completion(GitRepo.cleanFailure(output).map { .failed($0) } ?? .removed)
         }
