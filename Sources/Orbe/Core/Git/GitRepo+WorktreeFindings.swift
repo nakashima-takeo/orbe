@@ -111,21 +111,43 @@ extension GitRepo {
     guard let gitDir = GitWorktreeOperationProbe.gitDir(worktreeAt: path) else {
       return completion(nil)
     }
+    submoduleGitDirs(ofRepositoryAt: path, gitDir: gitDir, completion: completion)
+  }
+
+  private func submoduleGitDirs(
+    ofRepositoryAt folder: String, gitDir: String?, completion: @escaping ([String]?) -> Void
+  ) {
+    typealias Submodule = (folder: String, gitDir: String?)
     runner.run(
-      ["-C", path, "ls-files", "--stage", "-z"], cwd: root,
-      transform: { output -> [String]? in
-        guard output.isSuccess, var found = Self.submoduleGitDirs(in: gitDir) else { return nil }
-        for submodule in Self.submodulePaths(inIndex: output.stdout) {
-          let gitDir = "\(path)/\(submodule)/.git"
+      ["-C", folder, "--git-dir=.git", "ls-files", "--stage", "-z"], cwd: root,
+      transform: { output -> (gitDirs: [String], submodules: [Submodule])? in
+        guard output.isSuccess, let modules = gitDir.map(Self.submoduleGitDirs(in:)) ?? []
+        else { return nil }
+        var submodules: [Submodule] = []
+        for name in Self.submodulePaths(inIndex: output.stdout) {
+          let submodule = "\(folder)/\(name)"
+          let gitDir = submodule + "/.git"
           var isDirectory: ObjCBool = false
-          guard FileManager.default.fileExists(atPath: gitDir, isDirectory: &isDirectory),
-            isDirectory.boolValue
+          guard FileManager.default.fileExists(atPath: gitDir, isDirectory: &isDirectory)
           else { continue }
-          guard let nested = Self.submoduleGitDirs(in: gitDir) else { return nil }
-          found += [gitDir] + nested
+          submodules.append((submodule, isDirectory.boolValue ? gitDir : nil))
         }
-        return found
-      }, completion: completion)
+        return (modules + submodules.compactMap(\.gitDir), submodules)
+      },
+      completion: { found in
+        guard let found else { return completion(nil) }
+        var total: [String]? = found.gitDirs
+        let group = DispatchGroup()
+        for submodule in found.submodules {
+          group.enter()
+          self.submoduleGitDirs(ofRepositoryAt: submodule.folder, gitDir: submodule.gitDir) {
+            let nested = $0
+            total = total.flatMap { total in nested.map { total + $0 } }
+            group.leave()
+          }
+        }
+        group.notify(queue: .main) { completion(total) }
+      })
   }
 
   private static func submodulePaths(inIndex entries: Data) -> Set<String> {

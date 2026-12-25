@@ -166,6 +166,34 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
           )
           .isSuccess)
       }, 1)
+    XCTAssertEqual(
+      try count("inner") { path in
+        let lib = path + "/lib"
+        let allow = ["-c", "protocol.file.allow=always"]
+        XCTAssertTrue(
+          repo.git(allow + ["submodule", "update", "--init", "-q"], in: path).isSuccess)
+        try makeRepository(at: lib + "/made", in: repo)
+        for args in [
+          ["add", "made"], identity + ["commit", "-qm", "made"],
+          ["push", "-q", "origin", "HEAD:refs/heads/pushed"],
+        ] {
+          XCTAssertTrue(repo.git(args, in: lib).isSuccess, "\(args)")
+        }
+      }, 1)
+  }
+
+  func testARepositoryThatCannotBeReadInsideAWorktreeLeavesTheCountUnknown() throws {
+    let repo = try TempGitRepo()
+    let path = repo.addWorktree("wt", branch: "topic")
+    try makeRepository(at: path + "/made", in: repo)
+    XCTAssertTrue(repo.git(["add", "made"], in: path).isSuccess)
+    let git = try repo.open()
+    let count = { try gitResult { git.unpushedSubmoduleCommitCount(at: path, completion: $0) } }
+    XCTAssertEqual(try count(), 1)
+    try FileManager.default.removeItem(atPath: path + "/made/.git/HEAD")
+    XCTAssertNil(try count())
+    try FileManager.default.removeItem(atPath: path + "/made/.git")
+    XCTAssertEqual(try count(), 0)
   }
 
   func testUntrackedFilesInSubmodulesAreCountedWhateverTheSettings() throws {
