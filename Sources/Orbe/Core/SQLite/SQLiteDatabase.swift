@@ -78,6 +78,14 @@ final class SQLiteDatabase {
     }
   }
 
+  func withoutSaving<T>(_ body: () throws -> T) throws -> T {
+    try exec("PRAGMA cache_spill = OFF")
+    defer { try? exec("PRAGMA cache_spill = ON") }
+    try exec("BEGIN IMMEDIATE")
+    defer { if sqlite3_get_autocommit(handle) == 0 { try? exec("ROLLBACK") } }
+    return try body()
+  }
+
   fileprivate func failure(_ rc: Int32) -> SQLiteError {
     SQLiteError(code: rc, message: String(cString: sqlite3_errmsg(handle)))
   }
@@ -131,6 +139,12 @@ final class SQLiteStatement {
     return String(validating: UnsafeBufferPointer(start: bytes, count: count), as: UTF8.self)
   }
 
+  func data(at column: Int) -> Data? {
+    guard !isNull(at: column) else { return nil }
+    guard let bytes = sqlite3_column_blob(handle, Int32(column)) else { return Data() }
+    return Data(bytes: bytes, count: Int(sqlite3_column_bytes(handle, Int32(column))))
+  }
+
   func isNull(at column: Int) -> Bool {
     sqlite3_column_type(handle, Int32(column)) == SQLITE_NULL
   }
@@ -161,5 +175,44 @@ extension SQLiteStatement {
 
   func optionalInt64(at column: Int) -> Int64? {
     isNull(at: column) ? nil : int64(at: column)
+  }
+
+  func date(at column: Int) -> Date { Date(millisSince1970: int64(at: column)) }
+
+  func optionalDate(at column: Int) -> Date? {
+    optionalInt64(at: column).map(Date.init(millisSince1970:))
+  }
+
+  func uuid(at column: Int) -> UUID? { UUID(canonical: text(at: column)) }
+}
+
+extension SQLiteValue {
+  static func optional(_ text: String?) -> SQLiteValue { text.map(SQLiteValue.text) ?? .null }
+
+  static func optional(_ int: Int?) -> SQLiteValue { int.map { .integer(Int64($0)) } ?? .null }
+
+  static func optional(_ date: Date?) -> SQLiteValue { date.map(SQLiteValue.date) ?? .null }
+
+  static func optional(_ uuid: UUID?) -> SQLiteValue { uuid.map(SQLiteValue.uuid) ?? .null }
+
+  static func bool(_ flag: Bool) -> SQLiteValue { .integer(flag ? 1 : 0) }
+
+  static func date(_ date: Date) -> SQLiteValue { .integer(date.millisSince1970) }
+
+  static func uuid(_ uuid: UUID) -> SQLiteValue { .text(uuid.uuidString) }
+}
+
+extension Date {
+  init(millisSince1970 millis: Int64) {
+    self.init(timeIntervalSince1970: Double(millis) / 1000)
+  }
+
+  var millisSince1970: Int64 { Int64((timeIntervalSince1970 * 1000).rounded()) }
+}
+
+extension UUID {
+  init?(canonical raw: String?) {
+    guard let raw, let uuid = UUID(uuidString: raw), raw == uuid.uuidString else { return nil }
+    self = uuid
   }
 }

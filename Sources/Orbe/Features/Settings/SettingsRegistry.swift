@@ -27,7 +27,7 @@ enum SettingsRegistry {
     return ""
   }
 
-  private static func secondsLabel(_ v: SettingValue, _ store: LocalizationStore) -> String {
+  static func secondsLabel(_ v: SettingValue, _ store: LocalizationStore) -> String {
     if case .int(let n) = v { return store.format(.settingsSecondsValue, n) }
     return ""
   }
@@ -252,7 +252,7 @@ enum SettingsRegistry {
         defaultValue: { .bool(true) }, domain: .toggle,
         guiConf: nil,
         display: boolLabel, unsetPlaceholderKey: nil),
-    ] + agentLaunchCommands + harnessAdapterCommands
+    ] + agentLaunchCommands + harnessAdapterCommands + jobDefaults
 
   static let customSoundSourceIDs = Set(SettingKeys.customSoundSources.map(\.id))
 
@@ -262,6 +262,7 @@ enum SettingsRegistry {
     .harnessFallbackThreshold, .harnessFallbackOverage,
     .notificationSoundCustomDone, .notificationSoundCustomWaiting,
     .notificationSoundCustomWaitingSameAsDone,
+    .jobDefaultApprovalPolicy, .jobDefaultInteractionPolicy, .jobDefaultInteractionTimeout,
   ]
 
   static let rootOrder: [SettingDescriptor] =

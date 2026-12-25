@@ -19,6 +19,34 @@ extension OrbeCliProcessTests {
     XCTAssertTrue(
       wait.stdout.contains("--timeout-ms defaults to \(WaitTimeout.eventDefaultMs)"),
       "wait --help の既定が WaitTimeout.eventDefaultMs と食い違っている: \(wait.stdout)")
+
+    let job = ControlProcess.orbWithoutServer(["job", "--help"])
+    XCTAssertEqual(job.status, 0, "job --help は socket 不達でも exit 0: \(job.stderr)")
+    XCTAssertTrue(
+      job.stdout.contains("(default \(WaitTimeout.promptDefaultMs) ms)"),
+      "job --help の wait の既定が WaitTimeout.promptDefaultMs と食い違っている: \(job.stdout)")
+  }
+
+  func testJobHelpLimitsMatchControl() {
+    let job = ControlProcess.orbWithoutServer(["job", "--help"])
+    XCTAssertEqual(job.status, 0, job.stderr)
+    let help = job.stdout.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    let dryRun = JobLimits.dryRunDays
+    func span(_ limit: IntLimit) -> String {
+      "(default \(limit.defaultValue), max \(limit.range.upperBound))"
+    }
+
+    for text in [
+      "next --days days (\(dryRun.range.lowerBound) to \(dryRun.range.upperBound), "
+        + "default \(dryRun.defaultValue))",
+      "next --days days \(span(JobLimits.planDays))",
+      "--limit runs \(span(JobLimits.runsPerPage))",
+      "--tail-bytes is per output \(span(JobLimits.logTailBytes))",
+      "any JSON up to \(JobLimits.emittedPayloadBytes) bytes",
+      "when they are \(JobLimits.shownValueBytes) bytes or smaller",
+    ] {
+      XCTAssertTrue(help.contains(text), "job --help に「\(text)」が無い: \(job.stdout)")
+    }
   }
 
   func testTabHelpListsEveryKeyName() throws {
@@ -82,9 +110,11 @@ extension OrbeCliProcessTests {
       let bare = ControlProcess.orbWithoutServer(command + ["--workspace"])
       guard bare.stderr.contains("--workspace requires an <id>") else { continue }
       measured.append(line)
+      let current = ControlProcess.orbWithoutServer(command + ["--workspace", "current"])
+      let value = current.stderr.contains("not current") ? "<id>" : "<id|current>"
       XCTAssertTrue(
-        line.contains("--workspace <id|current>"),
-        "値必須の --workspace が current も取ることを usage が示していない: \(line)")
+        line.contains("--workspace \(value)"),
+        "値必須の --workspace が current を取るかどうかを、usage が正しく示していない: \(line)")
     }
     XCTAssertFalse(
       measured.isEmpty, "値必須の --workspace を持つコマンドが 1 つも見つからない（判定の空振り）")

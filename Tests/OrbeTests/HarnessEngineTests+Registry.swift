@@ -85,7 +85,7 @@ extension HarnessEngineTests {
     hub1StopTask.cancel()
     allTask.cancel()
 
-    XCTAssertEqual(try store.listConversations(closedOnly: true), [], "shutdownAll は閉鎖マークしない")
+    XCTAssertEqual(try store.listConversations(restorableOnly: true), [], "shutdownAll は閉鎖マークしない")
     XCTAssertNil(try store.loadConversation(id: hub1.conversationId).closure)
   }
 

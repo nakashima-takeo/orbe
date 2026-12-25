@@ -149,4 +149,60 @@ extension HarnessAutoFallbackEngineTests {
       return XCTFail("新しいターンは完了する: \(Probe.outcomes(hub))")
     }
   }
+
+  func testAConversationWhoseNextCLIWasNeverPromptedReopensInANewSession() throws {
+    for hasEarlierTurn in [true, false] {
+      let world = HarnessFallbackWorld(chain: [Support.fake(.claude), Support.fake(.codex)])
+      let store = HarnessConversationStore.open()
+      defer { store.close() }
+      let hub = try Support.awaitMain {
+        try await HarnessHub.start(
+          Support.makeOptions(
+            model: "fake-small", origin: .job,
+            launcher: { kind in
+              if kind == .codex { world.exhaust(.codex) }
+              return try await Support.fakeLauncher()(kind)
+            }, store: store))
+      }
+      world.install(on: hub)
+      if hasEarlierTurn {
+        hub.submitHuman("!say 1 回目")
+        Support.waitForOutcomes(in: hub, atLeast: 1)
+      }
+      world.exhaust(.claude)
+      hub.submitHuman("!say 待機")
+      pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
+      XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.codex], "前提")
+      Support.shutdown(hub)
+
+      XCTAssertEqual(try methodToReopen(hub, from: store), "session/new", "\(hasEarlierTurn)")
+    }
+  }
+
+  func testAConversationHandedOffMidTurnReopensInItsSession() throws {
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    let (hub, _) = try startHub(
+      chain: [Support.fake(.claude), Support.fake(.codex)], store: store)
+    hub.submitHuman("!prompt-error-on claude/fake-small -32003 {}\n!say 引き継ぎ後")
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.codex], "前提")
+    Support.shutdown(hub)
+
+    XCTAssertEqual(try methodToReopen(hub, from: store), "session/resume")
+  }
+
+  private func methodToReopen(
+    _ hub: HarnessHub, from store: HarnessConversationStore
+  ) throws -> String? {
+    let dump = TestScratch.caseDir.appendingPathComponent("reopened-session.json").path
+    let launcher = Support.fakeLauncher(argsByKind: [.codex: ["--dump-session", dump]])
+    let reopened = try Support.awaitMain {
+      try await HarnessHub.resume(
+        saved: store.loadConversation(id: hub.conversationId),
+        options: Support.makeResumeOptions(launcher: launcher, store: store))
+    }
+    defer { Support.shutdown(reopened) }
+    return try HarnessTestSupport.readJSON(atPath: dump)["method"]?.stringValue
+  }
 }

@@ -136,6 +136,10 @@ enum HarnessEngineTestSupport {
     workspaceRootPath: String? = nil,
     kind: HarnessAgentKind = .claude,
     model: String? = nil,
+    initialModelMode: HarnessACPInitialModelMode = .required,
+    origin: HarnessConversationOrigin = .manual,
+    role: HarnessRoleDefinition? = nil,
+    autoFallbackDisabled: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
     launcher: HarnessAdapterLauncher? = nil,
     contextProvider: HarnessContextProvider = HarnessEmptyContextProvider(),
@@ -143,7 +147,9 @@ enum HarnessEngineTestSupport {
     processTiming: HarnessProcess.Timing = HarnessTestSupport.shortTiming,
     cancelGrace: TimeInterval = 0.2,
     onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
-    onFatal: ((String) -> Void)? = nil
+    onFatal: ((String) -> Void)? = nil,
+    owner: HarnessConversationOwner = .tab,
+    processRecorder: HarnessProcessRecorder? = nil
   ) -> HarnessHubOptions {
     HarnessHubOptions(
       conversationId: conversationId,
@@ -152,6 +158,10 @@ enum HarnessEngineTestSupport {
       workspaceRootPath: workspaceRootPath,
       kind: kind,
       model: model,
+      initialModelMode: initialModelMode,
+      origin: origin,
+      role: role,
+      autoFallbackDisabled: autoFallbackDisabled,
       approvalPolicy: approvalPolicy,
       adapterLauncher: launcher ?? fakeLauncher(),
       contextProvider: contextProvider,
@@ -160,7 +170,9 @@ enum HarnessEngineTestSupport {
       processTiming: processTiming,
       cancelGrace: cancelGrace,
       onModelChoiceUpdated: onModelChoiceUpdated,
-      onFatal: onFatal
+      onFatal: onFatal,
+      owner: owner,
+      processRecorder: processRecorder
     )
   }
 
@@ -172,7 +184,9 @@ enum HarnessEngineTestSupport {
     processTiming: HarnessProcess.Timing = HarnessTestSupport.shortTiming,
     cancelGrace: TimeInterval = 0.2,
     onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
-    onFatal: ((String) -> Void)? = nil
+    onFatal: ((String) -> Void)? = nil,
+    owner: HarnessConversationOwner = .tab,
+    processRecorder: HarnessProcessRecorder? = nil
   ) -> HarnessHubResumeOptions {
     HarnessHubResumeOptions(
       model: model,
@@ -183,7 +197,9 @@ enum HarnessEngineTestSupport {
       processTiming: processTiming,
       cancelGrace: cancelGrace,
       onModelChoiceUpdated: onModelChoiceUpdated,
-      onFatal: onFatal
+      onFatal: onFatal,
+      owner: owner,
+      processRecorder: processRecorder
     )
   }
 

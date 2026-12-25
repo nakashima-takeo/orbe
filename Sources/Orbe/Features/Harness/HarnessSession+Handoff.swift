@@ -73,8 +73,7 @@ extension HarnessSession {
   ) -> Task<EstablishedHandoff, Error> {
     let token = allocateConnectionToken()
     let task = Task {
-      let command = try await host.adapterLauncher(request.targetKind)
-      try Task.checkCancellation()
+      let command = try await Self.launchCommand(of: request.targetKind, host: host)
       let prepared = try host.contextProvider.withConnectionContext {
         try prepareHandoff(host: host, command: command, request: request, token: token)
       }
@@ -106,9 +105,7 @@ extension HarnessSession {
     let basePrompt = host.contextProvider.composeSystemPrompt(
       kind: targetKind,
       session: .forSession(isRoot: isRoot, role: roleDef, canSpawnAgent: canSpawnChildByDepth))
-    let systemPrompt =
-      context?.promptBlock.map { basePrompt.isEmpty ? $0 : basePrompt + "\n\n" + $0 }
-      ?? basePrompt
+    let systemPrompt = Self.systemPrompt(basePrompt, handoffBlock: context?.promptBlock)
     let mcp = Self.resolveMCPServers(host: host, harnessServer: server, command: command)
     let approvalPolicy = host.approvalPolicy
     let options = HarnessACPStartOptions(
@@ -125,12 +122,18 @@ extension HarnessSession {
       fallbackApprovalModes: [],
       resumeSessionId: nil,
       deliveryQueue: .main,
-      timing: host.processTiming
+      timing: host.processTiming,
+      processRecorder: host.processRecorder
     )
     return PreparedHandoff(
       kind: targetKind, token: token, server: server, options: options, context: context,
       approvalPolicy: approvalPolicy, approvalPolicyRevision: host.approvalPolicyRevision,
       excludedMCPServers: mcp.excluded)
+  }
+
+  static func systemPrompt(_ base: String, handoffBlock: String?) -> String {
+    guard let handoffBlock else { return base }
+    return base.isEmpty ? handoffBlock : base + "\n\n" + handoffBlock
   }
 
   func commitHandoff(

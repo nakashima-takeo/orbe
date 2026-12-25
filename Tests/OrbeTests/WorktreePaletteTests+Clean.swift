@@ -215,7 +215,8 @@ extension WorktreePaletteTests {
           path: "/wt/a", branch: "feat/a", head: "aaa", upstream: "origin/feat/a",
           track: .gone, openPR: .none,
           status: GitWorktreeStatusCounts(modified: 0, untracked: 0),
-          containment: .patchEquivalent(target: "main"), operation: .none)
+          containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0,
+          unreferencedCommits: 0)
       ])
   }
 }

@@ -66,8 +66,8 @@
 
       var view: some View { PrPane(pane: pane) }
 
-      func push(_ text: String, subject: String) throws {
-        try Data(text.utf8).write(to: directory.appendingPathComponent(PrFixtureReview.path))
+      func push(_ text: String, to path: String = PrFixtureReview.path, subject: String) throws {
+        try Data(text.utf8).write(to: directory.appendingPathComponent(path))
         try FixtureGit(directory: directory)(["commit", "-qam", subject])
         panel.state?.reload()
       }

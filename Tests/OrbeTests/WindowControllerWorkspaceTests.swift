@@ -31,6 +31,19 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
     XCTAssertEqual(wc.window.title, "default", "アクティブ削除後は残った workspace がアクティブ")
   }
 
+  func testOnlyARemovedWorkspaceIsReported() {
+    let wc = WindowController()
+    var removed: [UUID] = []
+    wc.onWorkspaceRemoved = { removed.append($0) }
+    wc.createWorkspace(name: "second", rootPath: "/tmp/ws-second")
+    let second = wc.workspaces[wc.activeWorkspace].id
+
+    wc.closeWorkspace(wc.activeWorkspace, origin: .gesture)
+    wc.closeWorkspace(wc.activeWorkspace, origin: .gesture)
+
+    XCTAssertEqual(removed, [second])
+  }
+
   func testPalettePinsHomeThenOriginWorkspace() throws {
     let t1 = Date(timeIntervalSinceReferenceDate: 1_000)
     let t2 = Date(timeIntervalSinceReferenceDate: 2_000)

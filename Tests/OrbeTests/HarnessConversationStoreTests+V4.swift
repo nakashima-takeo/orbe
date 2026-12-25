@@ -39,7 +39,7 @@ extension HarnessConversationStoreTests {
         "移行後も孫セッションを保存できる")
     }
     let raw = try rawDatabase()
-    XCTAssertEqual(try raw.select("PRAGMA user_version;", []) { $0.int64(at: 0) }, [5])
+    XCTAssertEqual(try raw.select("PRAGMA user_version;", []) { $0.int64(at: 0) }, [6])
     XCTAssertEqual(
       Set(try raw.select("PRAGMA foreign_key_list(sessions);", []) { $0.text(at: 2) ?? "" }),
       ["conversations", "sessions"])
@@ -59,16 +59,13 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(loaded.sessions.map(\.autoFallbackDisabled), [false, true])
 
     let raw = try rawDatabase()
-    XCTAssertThrowsError(
-      try raw.run(
-        "UPDATE sessions SET role = 'worker' WHERE conversation_id = ? AND id = 's2';",
-        [.text(id)]),
-      "役割だけで出所の無い子は保存できない")
-    XCTAssertThrowsError(
-      try raw.run(
-        "UPDATE sessions SET auto_fallback_disabled = 1 WHERE conversation_id = ? AND id = 's1';",
-        [.text(id)]),
-      "親は自動引き継ぎを無効にできない")
+    for sessionId in ["s1", "s2"] {
+      XCTAssertThrowsError(
+        try raw.run(
+          "UPDATE sessions SET role = 'worker' WHERE conversation_id = ? AND id = ?;",
+          [.text(id), .text(sessionId)]),
+        "役割だけで所属層の無いセッションは保存できない: \(sessionId)")
+    }
   }
 
   func testFallbackExhaustedWithDefaultModelCandidateRoundTrips() throws {
@@ -89,6 +86,7 @@ extension HarnessConversationStoreTests {
   }
 
   private func downgradeToV3() throws {
+    try replaceWithV5Database()
     let raw = try rawDatabase()
     try raw.exec(
       """

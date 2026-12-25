@@ -51,6 +51,7 @@ extension HarnessConversationStore {
     let updatedAt: Date
     let clearClosure: Bool
     var approvalPolicy: HarnessApprovalPolicy = .auto
+    var origin: HarnessConversationOrigin = .manual
     let sessions: [SessionSyncItem]
   }
 }

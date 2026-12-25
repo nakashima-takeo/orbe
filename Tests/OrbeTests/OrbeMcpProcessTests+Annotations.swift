@@ -3,9 +3,10 @@ import XCTest
 @testable import Orbe
 
 extension OrbeMcpProcessTests {
-  func testOnlyToolsThatChangeNothingAndReturnAtOnceDeclareReadOnly() {
+  func testOnlyToolsThatChangeNothingAndReturnNoCapturedContentDeclareReadOnly() {
     let readOnly: Set = [
-      "list_workspaces", "list_tabs", "list_agents", "session_log",
+      "list_workspaces", "list_tabs", "list_agents", "session_log", "job_guide", "job_list",
+      "job_dry_run", "job_plan_list", "job_run_list", "calendar_list", "job_resource_list",
     ]
     let tools = ControlProcess.mcpToolsList()
     XCTAssertTrue(

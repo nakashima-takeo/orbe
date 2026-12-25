@@ -2,7 +2,7 @@ import Foundation
 @preconcurrency import OrbeSessionLog
 
 enum HarnessConversationPersistence {
-  static let version: Int32 = 5
+  static let version: Int32 = 6
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(
@@ -68,6 +68,46 @@ enum HarnessConversationPersistence {
         );
         """)
     },
+    StateDatabase.Migration(from: 5) { db in
+      try db.exec(
+        """
+        ALTER TABLE conversations
+          ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'
+          CHECK (origin IN ('manual', 'job'));
+        CREATE TABLE sessions_v6 (
+          conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+          id TEXT NOT NULL CHECK (length(id) > 0),
+          seq INTEGER NOT NULL CHECK (seq >= 1),
+          kind TEXT NOT NULL CHECK (kind IN ('claude', 'codex', 'agy')),
+          parent_id TEXT,
+          role TEXT,
+          role_source TEXT CHECK (role_source IN ('user', 'repository')),
+          model TEXT,
+          agent_session_id TEXT NOT NULL CHECK (length(agent_session_id) > 0),
+          auto_fallback_disabled INTEGER NOT NULL DEFAULT 0
+            CHECK (auto_fallback_disabled IN (0, 1)),
+          PRIMARY KEY (conversation_id, id),
+          UNIQUE (conversation_id, seq),
+          FOREIGN KEY (conversation_id, parent_id)
+            REFERENCES sessions(conversation_id, id) ON DELETE CASCADE,
+          CHECK ((id = 's1') = (parent_id IS NULL)),
+          CHECK (parent_id IS NULL OR parent_id <> id),
+          CHECK (
+            (role IS NULL AND role_source IS NULL)
+            OR (role IS NOT NULL AND length(role) > 0 AND role_source IS NOT NULL)
+          )
+        );
+        INSERT INTO sessions_v6 (
+          conversation_id, id, seq, kind, parent_id, role, role_source, model, agent_session_id,
+          auto_fallback_disabled
+        )
+        SELECT conversation_id, id, seq, kind, parent_id, role, role_source, model,
+          agent_session_id, auto_fallback_disabled
+        FROM sessions;
+        DROP TABLE sessions;
+        ALTER TABLE sessions_v6 RENAME TO sessions;
+        """)
+    },
   ]
 
   struct Retention: Equatable, Sendable {
@@ -122,30 +162,22 @@ enum HarnessConversationPersistence {
     }
   }
 
-  static func millis(_ date: Date) -> Int64 {
-    Int64((date.timeIntervalSince1970 * 1000).rounded())
-  }
-
-  static func date(_ millis: Int64) -> Date {
-    Date(timeIntervalSince1970: Double(millis) / 1000)
-  }
-
   static func storedInstant(_ date: Date) -> Date {
-    Self.date(Self.millis(date))
+    Date(millisSince1970: date.millisSince1970)
   }
 
   static func canonicalUUIDString(_ raw: String) -> String? {
     UUID(uuidString: raw)?.uuidString
   }
 
-  static func decodeCanonicalUUID(_ raw: String?) -> UUID? {
-    guard let raw, let uuid = UUID(uuidString: raw), raw == uuid.uuidString else { return nil }
-    return uuid
-  }
-
   static func isCanonicalUUID(_ raw: String) -> Bool {
-    decodeCanonicalUUID(raw) != nil
+    UUID(canonical: raw) != nil
   }
+}
+
+enum HarnessConversationOrigin: String, Equatable, Sendable {
+  case manual
+  case job
 }
 
 struct HarnessConversationClosure: Equatable, Sendable {
@@ -224,6 +256,7 @@ struct HarnessSavedConversation: Equatable, Sendable {
   let updatedAt: Date
   let closure: HarnessConversationClosure?
   let approvalPolicy: HarnessApprovalPolicy
+  let origin: HarnessConversationOrigin
   let sessions: [HarnessSavedSession]
 
   init(
@@ -236,6 +269,7 @@ struct HarnessSavedConversation: Equatable, Sendable {
     updatedAt: Date,
     closure: HarnessConversationClosure?,
     approvalPolicy: HarnessApprovalPolicy = .auto,
+    origin: HarnessConversationOrigin = .manual,
     sessions: [HarnessSavedSession]
   ) {
     self.id = id
@@ -247,6 +281,7 @@ struct HarnessSavedConversation: Equatable, Sendable {
     self.updatedAt = updatedAt
     self.closure = closure
     self.approvalPolicy = approvalPolicy
+    self.origin = origin
     self.sessions = sessions
   }
 }

@@ -52,6 +52,7 @@ final class HarnessTabBody {
   var onProjectionChange: ((ProjectionChange) -> Void)?
   var onFocusInquiry: ((String) -> Void)?
   var onChange: ((Change) -> Void)?
+  var isUsedByJobRun: () -> Bool = { false }
 
   var isDormant: Bool {
     if case .dormant = binding { return true }
@@ -110,14 +111,18 @@ final class HarnessTabBody {
     failure: HarnessConnectFailure? = nil
   ) {
     guard !isClosed else { return }
-    batchBodyChange {
-      rebind = nil
-      binding = .saved(saved, failure: failure)
-      syncConversationTitle(saved.title)
-      if saved.cwd != cwd {
-        cwd = saved.cwd
-        onCwdSync?()
+    batchProjection {
+      batchBodyChange {
+        rebind = nil
+        removeCurrentObserver()
+        binding = .saved(saved, failure: failure)
+        syncConversationTitle(saved.title)
+        if saved.cwd != cwd {
+          cwd = saved.cwd
+          onCwdSync?()
+        }
       }
+      recomputeProjection()
     }
   }
 

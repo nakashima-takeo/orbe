@@ -34,9 +34,13 @@ extension WorktreeCleanClassifierTests {
     let resolved = String(cString: realpath(path, nil))
     XCTAssertNotEqual(resolved, path, "前提: 2 つの書き方が symlink 越しに同じ場所を指す")
 
-    let map = WorktreeCleanClassifier.occupancies(
-      worktreePaths: [path], from: [.tab(cwd: resolved, agentState: nil)])
-    XCTAssertNotNil(map[path])
+    for occupancy in [
+      WorktreeOccupancy.tab(cwd: resolved, agentState: nil),
+      .unsavedDocument(path: resolved + "/gone.txt"),
+    ] {
+      let map = WorktreeCleanClassifier.occupancies(worktreePaths: [path], from: [occupancy])
+      XCTAssertEqual(map[path], occupancy)
+    }
   }
 
   func testOccupancyFoldsByAgentPriority() {

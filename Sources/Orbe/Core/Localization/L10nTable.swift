@@ -53,6 +53,7 @@ enum L10n {
     .commonCancel: ("キャンセル", "Cancel"),
 
     .gitTimedOut: ("git から応答が無いため中断しました", "Stopped: no response from git"),
+    .gitHookFailed: ("%@ フックが終了コード %d で失敗しました", "The %@ hook failed with exit code %d"),
 
     .relativeJustNow: ("たった今", "just now"),
     .relativeAgo: ("%@前", "%@ ago"),

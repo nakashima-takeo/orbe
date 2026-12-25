@@ -58,7 +58,8 @@ extension WorktreeCleanClassifierTests {
         probes: [
           "/wt/d": WorktreeCleanProbe(
             status: GitWorktreeStatusCounts(modified: 0, untracked: 0),
-            containment: .patchEquivalent(target: "main"), operation: .none)
+            containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0,
+            unreferencedCommits: 0)
         ]))
     XCTAssertTrue(rows[0].isReady, "確認対象が無いので待つものが無い")
   }
@@ -83,7 +84,8 @@ extension WorktreeCleanClassifierTests {
         probes: [
           "/wt/x": WorktreeCleanProbe(
             status: GitWorktreeStatusCounts(modified: 0, untracked: 0),
-            containment: .patchEquivalent(target: "main"), operation: .none)
+            containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0,
+            unreferencedCommits: 0)
         ]))
     XCTAssertEqual(rows[0].group, .caution, "状態の無いブランチを確かめ済みと読まない")
     XCTAssertFalse(rows[0].isReady)
@@ -173,7 +175,7 @@ extension WorktreeCleanClassifierTests {
         probes: [
           "/wt/x": WorktreeCleanProbe(
             status: GitWorktreeStatusCounts(modified: 0, untracked: 0),
-            containment: containment, operation: .none)
+            containment: containment, operation: .none, submoduleCommits: 0, unreferencedCommits: 0)
         ],
         probingPaths: probing ? ["/wt/x"] : []))
     return rows.first { $0.name == "x" }!

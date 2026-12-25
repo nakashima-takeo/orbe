@@ -1,3 +1,4 @@
+import OrbeJobCore
 import SwiftUI
 import XCTest
 
@@ -29,7 +30,7 @@ extension DesignFlowSnapshotTests {
         (
           "arrive",
           {
-            store.noteTransient(arriving, dwell: 22, now: t0)
+            store.noteTransient(.tab(arriving), dwell: 22, now: t0)
             driver.arrived(at: t0)
           }
         ),
@@ -74,7 +75,7 @@ extension DesignFlowSnapshotTests {
         (
           "arrive",
           {
-            store.noteTransient(arriving, dwell: 22, now: t0)
+            store.noteTransient(.tab(arriving), dwell: 22, now: t0)
             driver.arrived(at: t0)
           }
         ),
@@ -116,7 +117,7 @@ extension DesignFlowSnapshotTests {
         (
           "open",
           {
-            store.noteTransient(arriving, dwell: 22, now: t0)
+            store.noteTransient(.tab(arriving), dwell: 22, now: t0)
             store.apply(rows: [arriving])
             driver.arrived(at: t0)
             driver.tick(now: t0.addingTimeInterval(0.84))
@@ -124,6 +125,50 @@ extension DesignFlowSnapshotTests {
         ),
         ("dismiss", { driver.dismissed(at: t0.addingTimeInterval(5)) }),
         ("collapse_half", { driver.tick(now: t0.addingTimeInterval(5.09)) }),
+        (
+          "closed",
+          {
+            if driver.tick(now: t0.addingTimeInterval(5.18)) { store.transient = nil }
+          }
+        ),
+      ])
+  }
+
+  func testMenubarJobWait() throws {
+    let t0 = Date()
+    let store = AttentionStore()
+    let driver = MenuBarArrivalDriver()
+    let wait = ConversationWait(conversation: UUID(), since: TimerClock.uptime.now())
+    let notice = JobNotice(
+      job: JobKey(workspace: UUID(), id: "nightly-review"), name: "nightly-review",
+      event: .waitingInput(run: UUID(), wait))
+    let agent = AttentionRow(
+      tabId: 9401, workspaceName: "orbe-core", tabTitle: "emit API 移行", state: "done",
+      message: "完了", stateChangedAt: t0)
+    let status = LocalizationStore(language: .ja).string(.menubarJobWaiting)
+    try flow(
+      "menubar_job_wait", size: NSSize(width: 420, height: 64),
+      render: { menuBarSnapshot(store: store, phase: driver.phase) },
+      steps: [
+        ("agent_count", { store.apply(rows: [agent]) }),
+        (
+          "expand_half",
+          {
+            store.noteTransient(.job(notice, status: status), dwell: 22, now: t0)
+            driver.arrived(at: t0)
+            driver.tick(now: t0.addingTimeInterval(0.42))
+          }
+        ),
+        ("open", { driver.tick(now: t0.addingTimeInterval(0.84)) }),
+        (
+          "answered",
+          {
+            store.waitEnded(wait)
+            XCTAssertEqual(store.transient?.retracted, true)
+            driver.dismissed(at: t0.addingTimeInterval(5))
+            driver.tick(now: t0.addingTimeInterval(5.09))
+          }
+        ),
         (
           "closed",
           {

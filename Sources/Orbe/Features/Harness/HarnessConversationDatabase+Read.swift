@@ -12,6 +12,7 @@ extension HarnessConversationDatabase {
     let updatedAt: Date
     let closure: HarnessConversationClosure?
     let approvalPolicy: HarnessApprovalPolicy
+    let origin: HarnessConversationOrigin
   }
 
   private struct SessionMetadata {
@@ -30,7 +31,7 @@ extension HarnessConversationDatabase {
     workspaceId: UUID? = nil,
     workspaceRootPath: String? = nil,
     cwd: String? = nil,
-    closedOnly: Bool = false
+    restorableOnly: Bool = false
   ) throws -> [HarnessConversationSummary] {
     var clauses: [String] = []
     var values: [SQLiteValue] = []
@@ -46,10 +47,13 @@ extension HarnessConversationDatabase {
       clauses.append("c.cwd = ?")
       values.append(.text(cwd))
     }
-    if closedOnly { clauses.append("c.closed_at IS NOT NULL") }
+    if restorableOnly {
+      clauses.append("c.closed_at IS NOT NULL AND c.origin = ?")
+      values.append(.text(HarnessConversationOrigin.manual.rawValue))
+    }
     let whereSQL = clauses.isEmpty ? "" : "WHERE " + clauses.joined(separator: " AND ")
     let orderSQL =
-      closedOnly
+      restorableOnly
       ? "ORDER BY c.closed_at DESC, c.updated_at DESC, c.id DESC"
       : "ORDER BY c.updated_at DESC, c.id DESC"
 
@@ -57,7 +61,7 @@ extension HarnessConversationDatabase {
       """
       SELECT c.id, c.cwd, c.workspace_id, c.workspace_root_path, c.title,
              c.created_at, c.updated_at, c.closed_at, c.close_origin, c.closed_title,
-             c.approval_policy, s.kind, s.model
+             c.approval_policy, c.origin, s.kind, s.model
       FROM conversations c
       LEFT JOIN sessions s ON s.conversation_id = c.id AND s.id = 's1'
       \(whereSQL)
@@ -74,15 +78,16 @@ extension HarnessConversationDatabase {
     guard let id = statement.text(at: 0),
       HarnessConversationPersistence.isCanonicalUUID(id),
       let rowCwd = statement.text(at: 1),
-      let rowWorkspaceId = HarnessConversationPersistence.decodeCanonicalUUID(
-        statement.text(at: 2)),
+      let rowWorkspaceId = statement.uuid(at: 2),
       let rootPath = statement.text(at: 3), !rootPath.isEmpty,
       let title = statement.text(at: 4),
       let createdAt = statement.optionalInt64(at: 5),
       let updatedAt = statement.optionalInt64(at: 6),
       let rawPolicy = statement.text(at: 10),
       HarnessApprovalPolicy(rawValue: rawPolicy) != nil,
-      let rawKind = statement.text(at: 11),
+      let rawOrigin = statement.text(at: 11),
+      HarnessConversationOrigin(rawValue: rawOrigin) != nil,
+      let rawKind = statement.text(at: 12),
       let rootKind = HarnessAgentKind(rawValue: rawKind)
     else {
       throw Self.corrupt("invalid conversation summary row")
@@ -99,9 +104,9 @@ extension HarnessConversationDatabase {
       workspaceRootPath: rootPath,
       title: title,
       rootKind: rootKind,
-      rootModel: statement.text(at: 12),
-      createdAt: HarnessConversationPersistence.date(createdAt),
-      updatedAt: HarnessConversationPersistence.date(updatedAt),
+      rootModel: statement.text(at: 13),
+      createdAt: Date(millisSince1970: createdAt),
+      updatedAt: Date(millisSince1970: updatedAt),
       closure: closure
     )
   }
@@ -149,6 +154,7 @@ extension HarnessConversationDatabase {
       updatedAt: header.updatedAt,
       closure: header.closure,
       approvalPolicy: header.approvalPolicy,
+      origin: header.origin,
       sessions: savedSessions
     )
   }
@@ -169,7 +175,7 @@ extension HarnessConversationDatabase {
         id: statement.int64(at: 0),
         cwd: statement.text(at: 1) ?? cwd,
         text: statement.text(at: 2) ?? "",
-        createdAt: HarnessConversationPersistence.date(statement.int64(at: 3))
+        createdAt: statement.date(at: 3)
       )
     }
   }
@@ -178,7 +184,7 @@ extension HarnessConversationDatabase {
     let rows = try db.select(
       """
       SELECT id, cwd, workspace_id, workspace_root_path, title, created_at, updated_at,
-             closed_at, close_origin, closed_title, approval_policy
+             closed_at, close_origin, closed_title, approval_policy, origin
       FROM conversations WHERE id = ?
       """,
       [.text(id)]
@@ -186,13 +192,15 @@ extension HarnessConversationDatabase {
       guard let rowId = statement.text(at: 0),
         HarnessConversationPersistence.isCanonicalUUID(rowId),
         let cwd = statement.text(at: 1),
-        let workspaceId = HarnessConversationPersistence.decodeCanonicalUUID(statement.text(at: 2)),
+        let workspaceId = statement.uuid(at: 2),
         let rootPath = statement.text(at: 3), !rootPath.isEmpty,
         let title = statement.text(at: 4),
         let createdAt = statement.optionalInt64(at: 5),
         let updatedAt = statement.optionalInt64(at: 6),
         let rawPolicy = statement.text(at: 10),
-        let approvalPolicy = HarnessApprovalPolicy(rawValue: rawPolicy)
+        let approvalPolicy = HarnessApprovalPolicy(rawValue: rawPolicy),
+        let rawOrigin = statement.text(at: 11),
+        let origin = HarnessConversationOrigin(rawValue: rawOrigin)
       else {
         throw Self.corrupt("invalid conversation header row")
       }
@@ -207,10 +215,11 @@ extension HarnessConversationDatabase {
         workspaceId: workspaceId,
         workspaceRootPath: rootPath,
         title: title,
-        createdAt: HarnessConversationPersistence.date(createdAt),
-        updatedAt: HarnessConversationPersistence.date(updatedAt),
+        createdAt: Date(millisSince1970: createdAt),
+        updatedAt: Date(millisSince1970: updatedAt),
         closure: closure,
-        approvalPolicy: approvalPolicy
+        approvalPolicy: approvalPolicy,
+        origin: origin
       )
     }
     return rows.first
@@ -318,7 +327,7 @@ extension HarnessConversationDatabase {
       throw Self.corrupt("closed conversation has empty closed_title")
     }
     return HarnessConversationClosure(
-      closedAt: HarnessConversationPersistence.date(closedAt),
+      closedAt: Date(millisSince1970: closedAt),
       origin: origin,
       title: title
     )

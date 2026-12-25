@@ -10,7 +10,7 @@ extension HarnessConfigDatabase {
         content = excluded.content,
         updated_at = excluded.updated_at
       """,
-      [.text(content), .integer(HarnessConfigPersistence.millis(updatedAt))]
+      [.text(content), .date(updatedAt)]
     )
   }
 
@@ -33,7 +33,7 @@ extension HarnessConfigDatabase {
       [
         .text(commonDir.path),
         .text(content),
-        .integer(HarnessConfigPersistence.millis(updatedAt)),
+        .date(updatedAt),
       ]
     )
   }
@@ -58,7 +58,7 @@ extension HarnessConfigDatabase {
       [
         .text(workspaceId.uuidString),
         .text(content),
-        .integer(HarnessConfigPersistence.millis(updatedAt)),
+        .date(updatedAt),
       ]
     )
   }
@@ -86,7 +86,7 @@ extension HarnessConfigDatabase {
         .text(key.file.rawValue),
         .text(key.agent.rawValue),
         .text(mode.rawValue),
-        .integer(HarnessConfigPersistence.millis(updatedAt)),
+        .date(updatedAt),
       ]
     )
   }
@@ -121,7 +121,7 @@ extension HarnessConfigDatabase {
         .text(key.file.rawValue),
         .text(key.agent.rawValue),
         .text(mode.rawValue),
-        .integer(HarnessConfigPersistence.millis(updatedAt)),
+        .date(updatedAt),
       ]
     )
   }
@@ -200,7 +200,7 @@ extension HarnessConfigDatabase {
     _ = try db.select(
       "SELECT workspace_id, content, updated_at FROM workspace_instructions", []
     ) { statement in
-      guard let workspaceId = HarnessConfigPersistence.decodeCanonicalUUID(statement.text(at: 0)),
+      guard let workspaceId = statement.uuid(at: 0),
         let content = statement.text(at: 1),
         HarnessInstructionText.isValidStoredInstruction(content),
         statement.optionalInt64(at: 2) != nil

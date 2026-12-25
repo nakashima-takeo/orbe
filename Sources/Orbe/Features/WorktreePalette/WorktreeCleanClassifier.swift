@@ -14,6 +14,7 @@ enum WorktreeCleanClassifier {
   static func rows(_ input: Input) -> [CleanRow] {
     let occupancy = occupancies(
       worktreePaths: input.worktrees.map(\.path), from: input.occupancies)
+    let inner = innerWorktrees(among: input.worktrees)
     let branchByName = Dictionary(
       input.localBranches.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
     return classify(
@@ -44,7 +45,9 @@ enum WorktreeCleanClassifier {
           },
           openPR: openPR,
           status: probe?.status, containment: probe?.containment,
-          operation: probe?.operation ?? .unknown, occupancy: occupancy[worktree.path],
+          operation: probe?.operation ?? .unknown, submoduleCommits: probe?.submoduleCommits,
+          unreferencedCommits: probe?.unreferencedCommits,
+          innerWorktrees: inner[worktree.path] ?? [], occupancy: occupancy[worktree.path],
           isProbing: input.probingPaths.contains(worktree.path))
       })
   }
@@ -87,6 +90,9 @@ enum WorktreeCleanClassifier {
     }
     guard f.isPrunable || f.status?.isClean == true else { return false }
     guard f.isPrunable || f.operation == .none else { return false }
+    guard f.submoduleCommits == 0 else { return false }
+    guard f.unreferencedCommits == 0 else { return false }
+    guard f.innerWorktrees.isEmpty else { return false }
     return isContained(f.containment)
   }
 
@@ -120,7 +126,9 @@ enum WorktreeCleanClassifier {
     let cluster = self.cluster(f, group, axes)
     return CleanRow(
       id: f.path, name: (f.path as NSString).lastPathComponent,
-      meta: f.branch ?? abbreviate(f.path), branch: f.branch, head: f.head, group: group,
+      meta: f.branch ?? abbreviate(f.path), branch: f.branch, head: f.head,
+      submoduleCommits: f.submoduleCommits, unreferencedCommits: f.unreferencedCommits,
+      innerWorktrees: f.innerWorktrees, group: group,
       isReady: !f.isProbing && f.openPR != .pending,
       vocabulary: vocabulary, chips: cluster.chips, lossNotes: lossNotes,
       overflowNotes: cluster.overflow.filter { !lossNotes.contains($0) },
@@ -161,22 +169,27 @@ enum WorktreeCleanClassifier {
     if !f.isPrunable, case .inProgress(let operation) = f.operation {
       out.append(.inProgress(operation))
     }
+    if !f.innerWorktrees.isEmpty { out.append(.innerWorktrees(f.innerWorktrees.count)) }
     if !f.isPrunable, let status = f.status {
       if status.modified > 0 { out.append(.uncommitted(status.modified)) }
       if status.untracked > 0 { out.append(.untracked(status.untracked)) }
+    }
+    if let count = f.submoduleCommits, count > 0 {
+      out.append(.submoduleCommits(count))
     }
     if f.isPrunable { out.append(.prunable) }
     return out
   }
 
   private static func axisB(_ f: WorktreeCleanFacts) -> [CleanChip] {
-    guard f.branch != nil else { return [] }
+    var ownCommits = f.unreferencedCommits ?? 0
+    if f.branch != nil, case .unmerged(let count) = f.containment { ownCommits += count }
+    var out: [CleanChip] = ownCommits > 0 ? [.ownCommits(ownCommits)] : []
+    guard f.branch != nil else { return out }
     let contained = isContained(f.containment)
     var isOnRemote = f.upstream != nil && f.track == nil
     var isMerged = false
     var mergedPRBase: String?
-    var out: [CleanChip] = []
-    if case .unmerged(let count) = f.containment { out.append(.ownCommits(count)) }
     if case .open(let number) = f.openPR { out.append(.openPR(number)) }
     if f.upstream == nil, !contained { out.append(.unpushed) }
     if let ahead = ahead(f.track), ahead > 0, !contained { out.append(.remoteAhead(ahead)) }
@@ -203,9 +216,13 @@ enum WorktreeCleanClassifier {
     guard group == .caution, !f.isProbing else { return [] }
     let status = !f.isPrunable && f.status == nil
     let operation = !f.isPrunable && f.operation == .unknown
+    let submoduleCommits = f.submoduleCommits == nil
+    let unreferencedCommits = f.unreferencedCommits == nil
     let containment = f.containment == nil
     let pullRequest = f.openPR == .unverified
-    guard status || operation || containment || pullRequest else { return [] }
+    guard
+      status || operation || submoduleCommits || unreferencedCommits || containment || pullRequest
+    else { return [] }
     return [.unverified]
   }
 
@@ -224,6 +241,7 @@ enum WorktreeCleanClassifier {
     case .tab(cwd: _, agentState: "waiting"): out.append(.agentWaiting)
     case .tab: out.append(.tabOpen)
     case .unsavedDocument: out.append(.unsavedDocument)
+    case .job: out.append(.usedByJob)
     case nil: break
     }
     return out
@@ -244,5 +262,14 @@ enum WorktreeCleanClassifier {
   {
     WorktreeTabAssignment.contained(all, path: \.path, in: worktreePaths)
       .compactMapValues { WorktreeTabAssignment.foremost($0, state: \.agentState) }
+  }
+
+  static func innerWorktrees(among worktrees: [GitWorktree]) -> [String: Set<String>] {
+    let present = worktrees.map(\.path).filter(FileManager.default.fileExists(atPath:))
+    var out: [String: Set<String>] = [:]
+    for (path, inside) in WorktreeTabAssignment.contained(present, path: { $0 }, in: present) {
+      out[path] = Set(inside).subtracting([path])
+    }
+    return out
   }
 }

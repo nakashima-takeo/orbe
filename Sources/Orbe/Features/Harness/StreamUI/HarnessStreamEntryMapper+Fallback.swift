@@ -72,7 +72,7 @@ extension HarnessStreamEntryMapper {
     if let resetAtMs = candidate.reason.resetAtMs {
       parts.append(
         .remaining(
-          resetsAt: HarnessConversationPersistence.date(resetAtMs),
+          resetsAt: Date(millisSince1970: resetAtMs),
           format: .harnessExhaustedRemaining, elapsed: .raw("")))
     }
     return .joined(separator: "", parts)

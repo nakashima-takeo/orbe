@@ -1,71 +1,123 @@
 import Foundation
 
 final class BackgroundProcess {
-  static let killGrace: TimeInterval = 1
-  static let drainGrace: TimeInterval = 1
+  private static let reapGrace: TimeInterval = 1
+  private static let pollInterval: TimeInterval = 0.02
 
   private let spec: Spec
   private let clock: TimerClock
   private let queue = DispatchQueue(label: "dev.orbe.background.process")
-  private let done = DispatchSemaphore(value: 0)
 
   private var pid: pid_t = 0
   private var launched = false
+  private var isSuspended = false
   private var stopRequested = false
   private var leaderExited = false
+  private var drainEnded = false
+  private var isOutputCutOff = false
+  private var isEndingGroup = false
+  private var gaveUpGroup = false
   private var finished = false
-  private var ending: Ending?
   private var stopReason: Ending?
+  private var completion: ((Outcome) -> Void)?
+  private var recorder: ProcessGroupRecorder?
 
   private var stdoutCaptured = Captured()
   private var stderrCaptured = Captured()
+  private var stdoutAtLeaderExit: Captured?
+  private var stdoutPipe: Int32 = -1
+  private var stderrPipe: Int32 = -1
   private var stdoutEOF = false
   private var stderrEOF = false
 
-  private var cancelLimit: (@Sendable () -> Void)?
+  private var cancelLimits: [Limit: @Sendable () -> Void] = [:]
+  private var elapsedDeadline: TimerClock.Instant?
+  private var lastOutput: TimerClock.Instant
   private var sources: [DispatchSourceProtocol] = []
 
   init(_ spec: Spec, clock: TimerClock = .uptime) {
     self.spec = spec
     self.clock = clock
+    lastOutput = clock.now()
+  }
+
+  func start(_ completion: @escaping (Outcome) -> Void) {
+    start(isSuspended: false, completion) { [self] in armLimits() }
+  }
+
+  func startSuspended(
+    record: @escaping (pid_t) -> ProcessGroupRecord, onLaunch: @escaping (pid_t) -> Void,
+    _ completion: @escaping (Outcome) -> Void
+  ) {
+    start(isSuspended: true, completion) { [self] in
+      do throws(POSIXError) {
+        recorder = try ProcessGroupRecorder(record(pid), queue: queue, clock: clock)
+        onLaunch(pid)
+      } catch { terminate(.launchFailed(error.code.rawValue)) }
+    }
+  }
+
+  private func start(
+    isSuspended: Bool, _ completion: @escaping (Outcome) -> Void,
+    onLaunch: @escaping () -> Void
+  ) {
+    queue.async { [self] in
+      self.completion = completion
+      self.isSuspended = isSuspended
+      if stopRequested {
+        complete(.stopped)
+      } else if let errno = launch() {
+        complete(.launchFailed(errno))
+      } else {
+        onLaunch()
+      }
+    }
+  }
+
+  func resume() {
+    queue.async { [self] in
+      guard isSuspended, stopReason == nil, !leaderExited else { return }
+      isSuspended = false
+      kill(pid, SIGCONT)
+      armLimits()
+    }
   }
 
   func run() -> Outcome {
-    let started = queue.sync { () -> Bool in
-      if stopRequested {
-        ending = .stopped
-        return false
-      }
-      if let errno = launch() {
-        ending = .launchFailed(errno)
-        return false
-      }
-      return true
+    let done = DispatchSemaphore(value: 0)
+    var result: Outcome?
+    start { outcome in
+      result = outcome
+      done.signal()
     }
-    if started { done.wait() }
-    return queue.sync {
-      Outcome(ending: ending ?? .stopped, stdout: stdoutCaptured, stderr: stderrCaptured)
-    }
+    done.wait()
+    guard let result else { preconditionFailure("終わりは、結果と一緒に届く") }
+    return result
+  }
+
+  private func complete(_ ending: Ending, leaderExit: LeaderExit? = nil) {
+    let completion = self.completion
+    self.completion = nil
+    completion?(
+      Outcome(
+        ending: ending, stdout: stdoutCaptured, stderr: stderrCaptured,
+        isOutputCutOff: isOutputCutOff, leaderExit: leaderExit))
   }
 
   func stop() {
-    queue.async { [self] in
-      guard launched else {
-        stopRequested = true
-        return
-      }
-      terminate(.stopped)
-    }
+    queue.async { [self] in requestStop() }
   }
 
   func stopSignalSync() {
-    queue.sync {
-      guard launched else {
-        stopRequested = true
-        return
-      }
-      terminate(.stopped)
+    queue.sync { requestStop() }
+  }
+
+  private func requestStop() {
+    guard launched else {
+      stopRequested = true
+      return
     }
+    terminate(.stopped)
   }
 
   private func launch() -> Int32? {
@@ -82,31 +134,8 @@ final class BackgroundProcess {
       return failure
     }
 
-    var actions: posix_spawn_file_actions_t?
-    posix_spawn_file_actions_init(&actions)
-    defer { posix_spawn_file_actions_destroy(&actions) }
-    if let input {
-      posix_spawn_file_actions_adddup2(&actions, input.read, 0)
-    } else {
-      posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
-    }
-    posix_spawn_file_actions_adddup2(&actions, out.write, 1)
-    posix_spawn_file_actions_adddup2(&actions, err.write, 2)
-    posix_spawn_file_actions_addchdir_np(&actions, spec.directory)
-
-    var attr: posix_spawnattr_t?
-    posix_spawnattr_init(&attr)
-    defer { posix_spawnattr_destroy(&attr) }
-    Self.configure(&attr)
-
-    let argv = ([spec.executable] + spec.arguments).map { strdup($0) } + [nil]
-    let envp = spec.environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
-    defer {
-      argv.forEach { free($0) }
-      envp.forEach { free($0) }
-    }
-    var child: pid_t = 0
-    let rc = posix_spawn(&child, spec.executable, &actions, &attr, argv, envp)
+    let (child, rc) = Self.spawn(
+      spec, isSuspended: isSuspended, stdin: input?.read, stdout: out.write, stderr: err.write)
     Darwin.close(out.write)
     Darwin.close(err.write)
     if let input { Darwin.close(input.read) }
@@ -120,104 +149,69 @@ final class BackgroundProcess {
     pid = child
     launched = true
     watchExit()
+    (stdoutPipe, stderrPipe) = (out.read, err.read)
     read(out.read, isStdout: true)
     read(err.read, isStdout: false)
-    if let input, let data = spec.stdin { write(data, to: input.write) }
-    armLimit()
+    if let input, let data = spec.stdin {
+      sources.append(Self.write(data, to: input.write, on: queue))
+    }
     return nil
   }
 
-  private static func configure(_ attr: inout posix_spawnattr_t?) {
-    posix_spawnattr_setflags(
-      &attr,
-      Int16(
-        POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF
-          | POSIX_SPAWN_SETSIGMASK))
-    posix_spawnattr_setpgroup(&attr, 0)
-    var defaults = sigset_t()
-    sigemptyset(&defaults)
-    sigaddset(&defaults, SIGPIPE)
-    posix_spawnattr_setsigdefault(&attr, &defaults)
-    var unblocked = sigset_t()
-    sigemptyset(&unblocked)
-    posix_spawnattr_setsigmask(&attr, &unblocked)
-  }
-
-  private static func makePipe() -> (read: Int32, write: Int32)? {
-    var fds: [Int32] = [0, 0]
-    guard pipe(&fds) == 0 else { return nil }
-    for fd in fds { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
-    return (fds[0], fds[1])
-  }
-
-  private static func close(_ pipes: (read: Int32, write: Int32)...) {
-    for pipe in pipes {
-      Darwin.close(pipe.read)
-      Darwin.close(pipe.write)
-    }
-  }
-
   private func watchExit() {
-    let child = pid
-    DispatchQueue.global(qos: .utility).async { [self] in
-      var info = siginfo_t()
-      while waitid(P_PID, id_t(child), &info, WEXITED | WNOWAIT) == -1, errno == EINTR {}
-      queue.async { self.noteLeaderExit() }
+    let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: queue)
+    source.setEventHandler { [self, unowned source] in
+      source.cancel()
+      noteLeaderExit()
     }
+    sources.append(source)
+    source.resume()
   }
 
   private func read(_ fd: Int32, isStdout: Bool) {
     _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
     let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
     source.setEventHandler { [unowned self, unowned source] in
-      var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-      while true {
-        let count = Darwin.read(fd, &buffer, buffer.count)
-        if count > 0 {
-          receive(Data(buffer[0..<count]), isStdout: isStdout)
-          continue
-        }
-        if count < 0, errno == EINTR { continue }
-        if count < 0, errno == EAGAIN { return }
-        source.cancel()
-        noteEOF(isStdout: isStdout)
-        return
-      }
+      guard receiveAvailable(fd, isStdout: isStdout) else { return }
+      source.cancel()
+      noteEOF(isStdout: isStdout)
     }
     source.setCancelHandler { Darwin.close(fd) }
     sources.append(source)
     source.resume()
   }
 
-  private func write(_ data: Data, to fd: Int32) {
-    _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
-    _ = fcntl(fd, F_SETNOSIGPIPE, 1)
-    var remaining = data
-    let source = DispatchSource.makeWriteSource(fileDescriptor: fd, queue: queue)
-    source.setEventHandler { [unowned source] in
-      while !remaining.isEmpty {
-        let count = remaining.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
-        if count > 0 {
-          remaining.removeFirst(count)
-          continue
-        }
-        if count < 0, errno == EINTR { continue }
-        if count < 0, errno == EAGAIN { return }
-        break
+  private func receiveAvailable(_ fd: Int32, isStdout: Bool) -> Bool {
+    var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+    while true {
+      let count = Darwin.read(fd, &buffer, buffer.count)
+      if count > 0 {
+        receive(Data(buffer[0..<count]), isStdout: isStdout)
+      } else if count == 0 || (errno != EINTR && errno != EAGAIN) {
+        return true
+      } else if errno == EAGAIN {
+        return false
       }
-      source.cancel()
     }
-    source.setCancelHandler { Darwin.close(fd) }
-    sources.append(source)
-    source.resume()
+  }
+
+  private func receiveRest() -> Bool {
+    if !stdoutEOF { stdoutEOF = receiveAvailable(stdoutPipe, isStdout: true) }
+    if !stderrEOF { stderrEOF = receiveAvailable(stderrPipe, isStdout: false) }
+    return stdoutEOF && stderrEOF
   }
 
   private func receive(_ data: Data, isStdout: Bool) {
+    lastOutput = clock.now()
     if isStdout {
       capture(data, into: &stdoutCaptured, spec.stdout)
     } else {
       capture(data, into: &stderrCaptured, spec.stderr)
     }
+  }
+
+  func readCaptured(_ body: @escaping (Captured, Captured) -> Void) {
+    queue.async { [self] in body(stdoutCaptured, stderrCaptured) }
   }
 
   private func noteEOF(isStdout: Bool) {
@@ -226,103 +220,113 @@ final class BackgroundProcess {
     } else {
       stderrEOF = true
     }
-    if leaderExited, stdoutEOF, stderrEOF { finish() }
+    finishIfEnded()
   }
 
-  private func armLimit() {
-    cancelLimit = clock.schedule(clock.now() + spec.elapsedLimit, queue) { [unowned self] in
+  private func armLimits() {
+    lastOutput = clock.now()
+    let deadline = clock.now() + spec.elapsedLimit
+    elapsedDeadline = deadline
+    cancelLimits[.elapsed] = clock.schedule(deadline, queue) { [unowned self] in
       terminate(.limited(.elapsed))
     }
+    if let limit = spec.idleLimit { armIdleLimit(limit) }
   }
 
-  private func terminate(_ reason: Ending) {
-    guard !finished, stopReason == nil else { return }
-    stopReason = reason
-    cancelLimit?()
-    killpg(pid, SIGTERM)
-    _ = clock.schedule(clock.now() + Self.killGrace, queue) { [self] in
-      if !finished, !leaderExited { killpg(pid, SIGKILL) }
+  private func armIdleLimit(_ limit: TimeInterval) {
+    cancelLimits[.idle] = clock.schedule(lastOutput + limit, queue) { [unowned self] in
+      if clock.now() < lastOutput + limit {
+        armIdleLimit(limit)
+      } else {
+        terminate(.limited(.idle))
+      }
     }
+  }
+
+  private func disarmLimits() {
+    for cancel in cancelLimits.values { cancel() }
+    cancelLimits = [:]
+  }
+
+  func terminate(_ reason: Ending) {
+    guard !finished, stopReason == nil else { return }
+    disarmLimits()
+    if reason == .stopped, leaderExited {
+      endDrain()
+    } else {
+      stopReason = reason
+      drainEnded = true
+    }
+    endGroup()
+    queue.async { [self] in finishIfEnded() }
+  }
+
+  private func endGroup() {
+    guard !isEndingGroup else { return }
+    isEndingGroup = true
+    signalGroup(SIGTERM)
+    _ = clock.schedule(clock.now() + spec.grace.kill, queue) { [self] in
+      guard !finished else { return }
+      signalGroup(SIGKILL)
+      _ = clock.schedule(clock.now() + Self.reapGrace, queue) { [self] in
+        gaveUpGroup = true
+        finishIfEnded()
+      }
+    }
+  }
+
+  private func signalGroup(_ signal: Int32) {
+    recorder?.update()
+    killpg(pid, signal)
   }
 
   private func noteLeaderExit() {
     leaderExited = true
-    cancelLimit?()
-    if stopReason == nil { killpg(pid, SIGTERM) }
-    if stdoutEOF, stderrEOF {
-      finish()
-      return
+    _ = receiveRest()
+    if stopReason == nil { stdoutAtLeaderExit = stdoutCaptured }
+    disarmLimits()
+    recorder?.update()
+    if !drainEnded, !(stdoutEOF && stderrEOF) {
+      _ = clock.schedule(drainDeadline, queue) { [self] in
+        endDrain()
+        finishIfEnded()
+      }
     }
-    _ = clock.schedule(clock.now() + Self.drainGrace, queue) { [self] in finish() }
+    finishIfEnded()
+  }
+
+  private var drainDeadline: TimerClock.Instant {
+    let now = clock.now()
+    let longest = now + spec.grace.drain
+    guard let elapsedDeadline else { return longest }
+    return min(longest, max(elapsedDeadline, now + Grace().drain))
+  }
+
+  private func endDrain() {
+    guard !drainEnded else { return }
+    drainEnded = true
+    isOutputCutOff = !receiveRest()
+  }
+
+  private func finishIfEnded() {
+    guard !finished, leaderExited, drainEnded || (stdoutEOF && stderrEOF) else { return }
+    let isEmpty = LeftoverProcessGroup.members(of: pid).allSatisfy { $0 == pid }
+    guard !isEmpty, !gaveUpGroup else { return finish() }
+    recorder?.update()
+    endGroup()
+    queue.asyncAfter(deadline: .now() + Self.pollInterval) { [self] in finishIfEnded() }
   }
 
   private func finish() {
-    guard !finished else { return }
+    _ = receiveRest()
     finished = true
-    killpg(pid, SIGKILL)
+    recorder?.end()
     for source in sources where !source.isCancelled { source.cancel() }
     var status: Int32 = 0
     let reaped = waitpid(pid, &status, 0) == pid
-    ending = stopReason ?? (reaped ? Self.ending(fromWaitStatus: status) : .exited(-1))
-    done.signal()
-  }
-
-  static func ending(fromWaitStatus status: Int32) -> Ending {
-    let signal = status & 0x7f
-    return signal == 0 ? .exited((status >> 8) & 0xff) : .signaled(signal)
-  }
-}
-
-private extension BackgroundProcess {
-  func capture(_ data: Data, into captured: inout Captured, _ rule: Capture) {
-    let limit = max(0, rule.limit)
-    switch rule.retention {
-    case .head:
-      captureHead(data, into: &captured, limit: limit, overflowStops: rule.overflowStops)
-    case .tail:
-      captureTail(data, into: &captured, limit: limit, overflowStops: rule.overflowStops)
-    }
-  }
-
-  func captureHead(
-    _ data: Data,
-    into captured: inout Captured,
-    limit: Int,
-    overflowStops: Bool
-  ) {
-    guard !captured.truncated else { return }
-    let room = limit - captured.data.count
-    guard data.count > room else {
-      captured.data.append(data)
-      return
-    }
-    captured.data.append(data.prefix(max(0, room)))
-    captured.truncated = true
-    if overflowStops { terminate(.limited(.output)) }
-  }
-
-  func captureTail(
-    _ data: Data,
-    into captured: inout Captured,
-    limit: Int,
-    overflowStops: Bool
-  ) {
-    guard !data.isEmpty else { return }
-    let overflowed = data.count > limit - captured.data.count
-    if limit == 0 {
-      captured.data.removeAll(keepingCapacity: false)
-    } else if data.count >= limit {
-      captured.data = Data(data.suffix(limit))
-    } else {
-      captured.data.append(data)
-      let excess = captured.data.count - limit
-      if excess > 0 {
-        captured.data.removeSubrange(captured.data.startIndex..<(captured.data.startIndex + excess))
-      }
-    }
-    if overflowed {
-      captured.truncated = true
-      if overflowStops { terminate(.limited(.output)) }
-    }
+    let leaderEnding = reaped ? Ending(waitStatus: status) : .exited(-1)
+    complete(
+      stopReason ?? leaderEnding,
+      leaderExit: stdoutAtLeaderExit.map { LeaderExit(ending: leaderEnding, stdout: $0) })
   }
 }

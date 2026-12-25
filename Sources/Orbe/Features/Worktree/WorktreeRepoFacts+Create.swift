@@ -138,24 +138,18 @@ extension WorktreeRepoFacts {
       completion(.failed(localization.string(.worktreePaletteErrNotGitRepo)), name(of: base))
       return
     }
-    let root = worktreeBase
-    let entry = GitWorktreeExclude.entry(
-      worktreePath: path, worktreeRoot: root,
-      parentIsNew: !FileManager.default.fileExists(
-        atPath: (path as NSString).deletingLastPathComponent))
     let failed = { (failure: GitFailure, baseName: String) in
-      switch failure {
-      case .timedOut: completion(.failed(self.localization.string(.gitTimedOut)), baseName)
-      case .reason(let reason): completion(.failed(reason), baseName)
-      }
+      completion(.failed(failure.text(self.localization)), baseName)
     }
     let add = { (base: ResolvedBase, fetchFailure: GitFailure?) in
-      repo.addWorktree(path: path, base: base.revision, newBranch: newBranch) { failure in
+      repo.addWorktree(
+        path: path, base: base.revision, newBranch: newBranch, mainWorktree: self.worktreeBase
+      ) { failure in
         if let failure {
           let missing = !self.remoteBranches.contains { $0.name == base.name }
           return failed(missing ? fetchFailure ?? failure : failure, base.name)
         }
-        repo.applyWorktreeExclude(entry, worktreeRoot: root) { completion(.ready(path), base.name) }
+        completion(.ready(path), base.name)
       }
     }
     guard newBranch != nil else { return add(resolved(base), nil) }

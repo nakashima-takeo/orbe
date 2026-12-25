@@ -93,12 +93,16 @@ final class WorkspaceTab {
     }
   }
 
+  var attentionStatus: TabAgentStatus? {
+    harnessBody?.isHeldByJob == true ? nil : agentStatus
+  }
+
   var agentState: String? { agentStatus?.state }
 
   var isDormantAgent: Bool {
     switch body {
     case .terminal(let b): b.isDormant
-    case .harness(let b): !activated && b.isDormant
+    case .harness(let b): !activated && b.isDormant && !b.isUsedByJobRun()
     }
   }
 

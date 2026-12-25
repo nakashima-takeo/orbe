@@ -29,7 +29,7 @@ extension HarnessStreamSearchTests {
   func testKeysRightAfterFindInInquiryDockEnterSearchField() throws {
     let stage = try makeStage(source(inquiries: [inquiry]))
     stage.waitFor({ stage.focus == .dock }, "前提: 確認カードに焦点がある")
-    let selected = { stage.stream.inquiryDock.permissionDraftsById["p1"]?.selectedButtonIndex }
+    let selected = { stage.stream.inquiryDock.permissionDraft(for: "p1").selectedButtonIndex }
     deliverKeyDown(.key("3", []), to: stage.window)
     XCTAssertEqual(selected(), 2, "前提: 数字キーで選択が変わる")
 

@@ -19,7 +19,8 @@ extension SettingsPaletteModel {
     case .notificationSoundCustomDone, .notificationSoundCustomWaiting,
       .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
       .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
-      .harnessFallbackThreshold, .harnessFallbackOverage:
+      .harnessFallbackThreshold, .harnessFallbackOverage,
+      .jobDefaultApprovalPolicy, .jobDefaultInteractionPolicy, .jobDefaultInteractionTimeout:
       return .root
     }
   }

@@ -48,7 +48,8 @@ extension SettingsPaletteModel {
       .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
       .harnessFallbackThreshold, .harnessFallbackOverage,
       .notificationSoundCustomDone, .notificationSoundCustomWaiting,
-      .notificationSoundCustomWaitingSameAsDone:
+      .notificationSoundCustomWaitingSameAsDone,
+      .jobDefaultApprovalPolicy, .jobDefaultInteractionPolicy, .jobDefaultInteractionTimeout:
       nil
     }
   }

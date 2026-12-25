@@ -17,7 +17,7 @@ extension HarnessHub {
       cwd: cwd,
       kind: session.kind,
       isRoot: session.isRoot,
-      role: session.isRoot ? nil : session.role
+      role: session.role
     )
   }
 

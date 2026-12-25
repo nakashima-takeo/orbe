@@ -29,12 +29,16 @@ let package = Package(
     .binaryTarget(
       name: "GhosttyKit",
       url:
-        "https://github.com/nakashima-takeo/ghostty/releases/download/ghosttykit-f9a3f24a56bf05f70894e1a084809d4fffadf420/GhosttyKit.zip",
-      checksum: "6a46894d36d67a5d07a248d1f18542bbcfd8b46d04dbc5be65eb4b04480c39a2"
+        "https://github.com/nakashima-takeo/ghostty/releases/download/ghosttykit-dd71464e9fe12aecd65c2237849f2766347bb382/GhosttyKit.zip",
+      checksum: "7f6aa8a20ca38da912a5996682203f7296c850c729b7083c3e6d2af963392b78"
     ),
     .target(
       name: "OrbePaths",
       swiftSettings: [.swiftLanguageMode(.v5)]
+    ),
+    .target(
+      name: "OrbeControlClient",
+      swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
       name: "OrbeSessionLog",
@@ -50,6 +54,10 @@ let package = Package(
         .swiftLanguageMode(.v5),
         .unsafeFlags(["-O"], .when(configuration: .debug)),
       ]
+    ),
+    .target(
+      name: "OrbeJobCore",
+      swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
       name: "OrbeEditorCore",
@@ -85,6 +93,7 @@ let package = Package(
         "OrbePaths",
         "OrbeSessionLog",
         "OrbeSound",
+        "OrbeJobCore",
         "OrbeEditorCore",
         "OrbeEditorEngine",
         .product(name: "Markdown", package: "swift-markdown"),
@@ -111,17 +120,17 @@ let package = Package(
     ),
     .executableTarget(
       name: "orbe-mcp",
-      dependencies: ["OrbePaths", "OrbeProcess"],
+      dependencies: ["OrbeControlClient", "OrbeJobCore", "OrbePaths", "OrbeProcess"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .executableTarget(
       name: "orbe-cli",
-      dependencies: ["OrbePaths", "OrbeSessionLog"],
+      dependencies: ["OrbeControlClient", "OrbePaths", "OrbeSessionLog", "OrbeJobCore"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .executableTarget(
       name: "orbe-report",
-      dependencies: ["OrbeProcess"],
+      dependencies: ["OrbeControlClient", "OrbeProcess"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .executableTarget(
@@ -157,6 +166,11 @@ let package = Package(
     .testTarget(
       name: "OrbeSessionLogTests",
       dependencies: ["OrbeSessionLog", "OrbeTestSupport"],
+      swiftSettings: [.swiftLanguageMode(.v5)]
+    ),
+    .testTarget(
+      name: "OrbeJobCoreTests",
+      dependencies: ["OrbeJobCore"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .testTarget(

@@ -24,6 +24,13 @@ public struct LineCorrespondence: Equatable, Sendable {
   public enum Block: Equatable, Sendable {
     case pairs(old: Range<Int>, new: Range<Int>)
     case remainder(LineHunk)
+
+    public var lines: LineHunk {
+      switch self {
+      case .pairs(let old, let new): LineHunk(old: old, new: new)
+      case .remainder(let rest): rest
+      }
+    }
   }
 
   public var changes: Changes { Changes(hunks, pairs) }

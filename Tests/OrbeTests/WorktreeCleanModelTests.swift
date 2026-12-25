@@ -18,15 +18,16 @@ final class WorktreeCleanModelTests: OrbeTestCase {
           path: "/wt/safe-a", branch: "feat/a", head: "aaa", track: .gone,
           openPR: .none, status: GitWorktreeStatusCounts(modified: 0, untracked: 0),
           containment: .patchEquivalent(target: "main"),
-          operation: .none),
+          operation: .none, submoduleCommits: 0, unreferencedCommits: 0),
         WorktreeCleanFacts(
           path: "/wt/safe-b", branch: "feat/b", head: "bbb", isPrunable: true, track: .gone,
-          openPR: .none, containment: .patchEquivalent(target: "main")),
+          openPR: .none, containment: .patchEquivalent(target: "main"), submoduleCommits: 0,
+          unreferencedCommits: 0),
         WorktreeCleanFacts(
           path: "/wt/caution", branch: "feat/c", head: "ccc", track: .gone,
           openPR: .none, status: GitWorktreeStatusCounts(modified: 0, untracked: 0),
           containment: .unmerged(count: 6),
-          operation: .none),
+          operation: .none, submoduleCommits: 0, unreferencedCommits: 0),
         WorktreeCleanFacts(path: "/repo", branch: "main", head: "ddd", isMain: true, openPR: .none),
       ])
   }
@@ -75,7 +76,8 @@ final class WorktreeCleanModelTests: OrbeTestCase {
           WorktreeCleanFacts(
             path: "/wt/detached", head: "eee",
             openPR: .none, status: GitWorktreeStatusCounts(modified: 0, untracked: 0),
-            containment: .patchEquivalent(target: "main"), operation: .none)
+            containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0,
+            unreferencedCommits: 0)
         ]))
     m.toggleAtCursor()
     XCTAssertTrue(m.isChecked(m.rows[0]))
@@ -137,10 +139,34 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertEqual(
       m.requests(),
       [
-        CleanDeleteRequest(path: "/wt/safe-a", branch: "feat/a", head: "aaa", deleteBranch: true),
-        CleanDeleteRequest(path: "/wt/safe-b", branch: "feat/b", head: "bbb", deleteBranch: false),
-        CleanDeleteRequest(path: "/wt/caution", branch: "feat/c", head: "ccc", deleteBranch: true),
+        CleanDeleteRequest(
+          path: "/wt/safe-a", branch: "feat/a", head: "aaa", submoduleCommits: 0,
+          unreferencedCommits: 0, deleteBranch: true
+        ),
+        CleanDeleteRequest(
+          path: "/wt/safe-b", branch: "feat/b", head: "bbb", submoduleCommits: 0,
+          unreferencedCommits: 0, deleteBranch: false),
+        CleanDeleteRequest(
+          path: "/wt/caution", branch: "feat/c", head: "ccc", submoduleCommits: 0,
+          unreferencedCommits: 0,
+          deleteBranch: true),
       ])
+  }
+
+  func testAWorktreeInsideAnotherIsDeletedFirst() {
+    let m = WorktreeCleanModel()
+    func facts(_ path: String, _ inner: Set<String> = []) -> WorktreeCleanFacts {
+      WorktreeCleanFacts(path: path, openPR: .none, innerWorktrees: inner)
+    }
+    m.apply(
+      rows: WorktreeCleanClassifier.classify([
+        facts("/a", ["/a/b", "/a/b/c", "/a/d"]), facts("/x"), facts("/a/b", ["/a/b/c"]),
+        facts("/a/b/c"), facts("/a/d"),
+      ]))
+    for path in ["/a", "/x", "/a/b", "/a/b/c"] { m.toggle(at: path) }
+    let requests = m.requests()
+    XCTAssertEqual(requests.map(\.path), ["/a/b/c", "/a/b", "/a", "/x"])
+    XCTAssertEqual(requests.map(\.innerWorktrees), [[], [], ["/a/d"], []])
   }
 
   func testBeginRunEntersDeletingWithOnlySelectedRows() {

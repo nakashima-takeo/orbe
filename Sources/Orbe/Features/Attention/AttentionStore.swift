@@ -8,27 +8,46 @@ import Observation
   var count: Int { listRows.count }
   var workingSummary: (count: Int, names: [String])? { AttentionSnapshot.workingSummary(rows) }
 
+  enum TransientContent {
+    case tab(AttentionRow)
+    case job(JobNotice, status: String, others: String? = nil)
+  }
+
   struct Transient {
-    let row: AttentionRow
+    let content: TransientContent
     let arrivedAt: Date
     let arrivedCount: Int
     var expiresAt: Date
     var retracted = false
+
+    var row: AttentionRow? {
+      if case .tab(let row) = content { row } else { nil }
+    }
+
+    var jobNotice: JobNotice? {
+      if case .job(let notice, _, _) = content { notice } else { nil }
+    }
+
+    var isShowing: Bool { !retracted && expiresAt > Date() }
   }
   var transient: Transient?
 
-  func noteTransient(_ row: AttentionRow, dwell: TimeInterval, now: Date = Date()) {
+  func noteTransient(_ content: TransientContent, dwell: TimeInterval, now: Date = Date()) {
     transient = Transient(
-      row: row, arrivedAt: now, arrivedCount: count,
+      content: content, arrivedAt: now, arrivedCount: count,
       expiresAt: now.addingTimeInterval(dwell))
   }
 
   func apply(rows newRows: [AttentionRow]) {
     rows = newRows
-    guard let transient, !transient.retracted else { return }
-    let projected = listRows.contains {
-      $0.tabId == transient.row.tabId && $0.state == transient.row.state
-    }
+    guard let transient, !transient.retracted, let row = transient.row else { return }
+    let projected = listRows.contains { $0.tabId == row.tabId && $0.state == row.state }
     if !projected { self.transient?.retracted = true }
+  }
+
+  func transientClicked() { transient?.expiresAt = Date() }
+
+  func waitEnded(_ wait: ConversationWait) {
+    if transient?.jobNotice?.wait == wait { transient?.retracted = true }
   }
 }

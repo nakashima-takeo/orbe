@@ -11,6 +11,8 @@ final class ControlWire {
   private static let stepSeconds: TimeInterval = 0.005
 
   let target: FakeControlTarget?
+  let jobs: JobRunner
+  private let harness: HarnessRuntime
 
   private var clientFD: Int32 = -1
   private var pending = Data()
@@ -19,7 +21,19 @@ final class ControlWire {
 
   init(target: FakeControlTarget?) {
     self.target = target
+    (harness, jobs) = MainActor.assumeIsolated {
+      let harness = HarnessRuntime.open(for: .absentOrEmpty)
+      return (
+        harness,
+        JobRunner(
+          extensionCatalog: { _ in nil },
+          workspaceFolder: {
+            $0 == FakeControlTarget.workspaceId ? TestScratch.caseDir.path : nil
+          }, windowUsage: { WorktreeUsage() }, harness: JobConversations(harness))
+      )
+    }
     ControlServer.shared.target = target
+    ControlServer.shared.jobs = jobs
 
     var fds: [Int32] = [-1, -1]
     let made = socketpair(AF_UNIX, SOCK_STREAM, 0, &fds)
@@ -52,6 +66,18 @@ final class ControlWire {
       clientFD = -1
     }
     ControlServer.shared.target = nil
+    ControlServer.shared.jobs = nil
+    closeJobs()
+  }
+
+  private func closeJobs() {
+    MainActor.assumeIsolated {
+      var isReady = false
+      jobs.whenReady { isReady = true }
+      pumpMain(until: { isReady }, "ジョブ基盤が使えるようにならない")
+      jobs.close()
+      harness.finalizeForTermination()
+    }
   }
 
   func send(
@@ -78,8 +104,8 @@ final class ControlWire {
   }
 
   func sendRaw(_ bytes: Data, file: StaticString = #filePath, line: UInt = #line) {
-    let deadline = Date().addingTimeInterval(Self.deadlineSeconds)
     var sent = 0
+    var waited: TimeInterval = 0
     while sent < bytes.count {
       let n = bytes.withUnsafeBytes { raw -> Int in
         let base = raw.bindMemory(to: UInt8.self).baseAddress!
@@ -87,17 +113,17 @@ final class ControlWire {
       }
       if n > 0 {
         sent += n
+        waited = 0
         continue
       }
       if n < 0 && errno == EINTR { continue }
       if n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) {
-        let remaining = deadline.timeIntervalSinceNow
-        guard remaining > 0 else {
+        guard waited < Self.deadlineSeconds else {
           XCTFail("送信バッファが空かない（サーバが読み進めていない）", file: file, line: line)
           return
         }
         var pfd = pollfd(fd: clientFD, events: Int16(POLLOUT), revents: 0)
-        _ = poll(&pfd, 1, Int32(min(remaining, Self.stepSeconds) * 1000))
+        if poll(&pfd, 1, Int32(Self.stepSeconds * 1000)) == 0 { waited += Self.stepSeconds }
         continue
       }
       return

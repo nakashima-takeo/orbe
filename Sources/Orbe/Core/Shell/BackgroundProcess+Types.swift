@@ -8,8 +8,15 @@ extension BackgroundProcess {
     var directory: String
     var stdin: Data?
     var elapsedLimit: TimeInterval
+    var idleLimit: TimeInterval?
     var stdout: Capture
     var stderr: Capture
+    var grace = Grace()
+  }
+
+  struct Grace {
+    var drain: TimeInterval = 1
+    var kill: TimeInterval = 1
   }
 
   struct Capture {
@@ -31,6 +38,7 @@ extension BackgroundProcess {
 
   enum Limit: Equatable {
     case elapsed
+    case idle
     case output
   }
 
@@ -46,6 +54,13 @@ extension BackgroundProcess {
     let ending: Ending
     let stdout: Captured
     let stderr: Captured
+    var isOutputCutOff = false
+    var leaderExit: LeaderExit?
+  }
+
+  struct LeaderExit: Equatable {
+    let ending: Ending
+    let stdout: Captured
   }
 }
 
@@ -53,5 +68,12 @@ extension BackgroundProcess.Capture {
   enum Retention: Sendable, Equatable {
     case head
     case tail
+  }
+}
+
+extension BackgroundProcess.Ending {
+  init(waitStatus status: Int32) {
+    let signal = status & 0x7f
+    self = signal == 0 ? .exited((status >> 8) & 0xff) : .signaled(signal)
   }
 }

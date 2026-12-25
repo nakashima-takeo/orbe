@@ -2,6 +2,8 @@ import Foundation
 
 enum GitFailure: Equatable {
   case timedOut
+  case hook(String, status: Int32, output: String)
+  case hookTimedOut(String)
   case reason(String)
 }
 

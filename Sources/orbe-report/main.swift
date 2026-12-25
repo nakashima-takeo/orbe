@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import OrbeControlClient
 import OrbeProcess
 
 let env = ProcessInfo.processInfo.environment
@@ -19,56 +20,12 @@ let hookObj = parseHookJSON(FileHandle.standardInput.readDataToEndOfFile())
 
 if isSubagentReport(hookObj) { exit(0) }
 
-func connectControl() -> Int32? {
-  let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-  guard fd >= 0 else { return nil }
-  var addr = sockaddr_un()
-  addr.sun_family = sa_family_t(AF_UNIX)
-  let pathBytes = socketPath.utf8CString
-  guard pathBytes.count <= 104 else {
-    close(fd)
-    return nil
+func limitWaits(of descriptor: Int32, seconds: Int) {
+  var limit = timeval(tv_sec: seconds, tv_usec: 0)
+  for option in [SO_SNDTIMEO, SO_RCVTIMEO] {
+    _ = setsockopt(
+      descriptor, SOL_SOCKET, option, &limit, socklen_t(MemoryLayout<timeval>.size))
   }
-  withUnsafeMutablePointer(to: &addr.sun_path) { raw in
-    raw.withMemoryRebound(to: CChar.self, capacity: 104) { dst in
-      pathBytes.withUnsafeBufferPointer { src in
-        dst.update(from: src.baseAddress!, count: src.count)
-      }
-    }
-  }
-  let len = socklen_t(MemoryLayout<sockaddr_un>.size)
-  let connected = withUnsafePointer(to: &addr) {
-    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, len) }
-  }
-  guard connected == 0 else {
-    close(fd)
-    return nil
-  }
-  var timeout = timeval(tv_sec: 2, tv_usec: 0)
-  let timeoutLength = socklen_t(MemoryLayout<timeval>.size)
-  _ = setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, timeoutLength)
-  _ = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, timeoutLength)
-  var noSigPipe: Int32 = 1
-  _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
-  return fd
-}
-
-func writeAll(_ fd: Int32, _ data: Data) -> Bool {
-  data.withUnsafeBytes { raw -> Bool in
-    var sent = 0
-    let base = raw.bindMemory(to: UInt8.self).baseAddress!
-    while sent < data.count {
-      let n = write(fd, base + sent, data.count - sent)
-      if n <= 0 { return false }
-      sent += n
-    }
-    return true
-  }
-}
-
-func awaitResponseLine(_ fd: Int32) {
-  var byte: UInt8 = 0
-  while read(fd, &byte, 1) > 0, byte != 0x0A {}
 }
 
 let resumeId =
@@ -85,10 +42,10 @@ if let message = agentMessage(state: reportedState, stdin: hookObj) {
 }
 if let reason = endReason(from: hookObj) { params["reason"] = reason }
 
-guard let fd = connectControl() else { exit(0) }
-defer { close(fd) }
+guard let connection = ControlClient.connect(to: socketPath) else { exit(0) }
+defer { close(connection) }
+limitWaits(of: connection, seconds: 2)
 
 let req: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": "report_agent", "params": params]
-guard var data = try? JSONSerialization.data(withJSONObject: req) else { exit(0) }
-data.append(0x0A)
-if writeAll(fd, data) { awaitResponseLine(fd) }
+guard let data = try? JSONSerialization.data(withJSONObject: req) else { exit(0) }
+_ = try? ControlClient.exchange(data, over: connection)

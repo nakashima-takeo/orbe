@@ -139,56 +139,42 @@ final class GitHangFixture {
     on clock: ManualClock, until settled: () -> Bool, file: StaticString = #filePath,
     line: UInt = #line
   ) {
-    expire(on: clock, until: { _ in settled() }, file: file, line: line)
-  }
-
-  func expireIdleLimitAwaitingGrace(
-    on clock: ManualClock, file: StaticString = #filePath, line: UInt = #line
-  ) -> WaitClock.Instant? {
-    var grace: WaitClock.Instant?
-    expire(
-      on: clock,
-      until: { limit in
-        grace = clock.asleep.compactMap(\.deadline).first { $0 - clock.now < limit - 0.001 }
-        return grace != nil
-      }, file: file, line: line)
-    return grace
-  }
-
-  private func expire(
-    on clock: ManualClock, until settled: (TimeInterval) -> Bool, file: StaticString,
-    line: UInt
-  ) {
-    guard clock.awaitSleeper(where: { $0.deadline != nil }) != nil,
-      var deadline = clock.asleep.compactMap(\.deadline).max()
-    else { return XCTFail("止まった git の待ち手が、期限つきで眠らない", file: file, line: line) }
-    let limit = deadline - clock.now
-    func resleeping(_ sleeper: ManualClock.Sleeper) -> Bool {
-      sleeper.deadline.map { abs(($0 - clock.now) - limit) < 0.001 } ?? false
-    }
-    for _ in 0..<3 {
+    var hasAdvanced = false
+    let isSettled = waitUntil(30) {
+      if hasAdvanced, settled() { return true }
+      guard let woken = clock.advance(ifNextDeadlineIsAfter: GitRunner.idleTimeout) else {
+        return false
+      }
+      hasAdvanced = true
       XCTAssertGreaterThanOrEqual(
-        clock.advance(to: deadline), 1,
+        woken, 1,
         "無出力の上限の期限まで進めると、眠っている待ち手を、進めた呼び出しの中で起こす。"
           + "進めた呼び出しが戻った時点で、まだ起こし終えていない形になったら、次のテストも、切らないことを確かめられなくなる: "
           + "RootFilesWriteStopTests の、見ている手の書き込みにある「期限なしで眠った待ち手が、時刻を進めた後も眠ったまま」"
           + "という確認と、"
           + "GitRunnerTimeoutTests.testStreamingCommandIsNotStopped にある「最後の出力から数え直した期限で眠り直す」という確認",
         file: file, line: line)
-      var again: ManualClock.Sleeper?
-      guard
-        waitUntil(
-          10,
-          {
-            again = clock.asleep.first(where: resleeping)
-            return settled(limit) || again != nil
-          })
-      else { return XCTFail("上限まで進めた後、終わりも眠り直しも来ない", file: file, line: line) }
-      if settled(limit) { return }
-      guard let next = again?.deadline else { return }
-      deadline = next
+      return false
     }
-    XCTFail("3 回進めても、遅れた出力で眠り直し続ける", file: file, line: line)
+    XCTAssertTrue(
+      isSettled,
+      hasAdvanced ? "上限まで進めた後、終わりが来ない" : "止まった git の待ち手が、無出力の上限の期限で眠らない",
+      file: file, line: line)
+  }
+
+  func expireIdleLimitAwaitingGrace(
+    on clock: ManualClock, file: StaticString = #filePath, line: UInt = #line
+  ) -> WaitClock.Instant? {
+    var grace: WaitClock.Instant?
+    expireIdleLimit(
+      on: clock,
+      until: {
+        grace = clock.asleep.compactMap(\.deadline).first {
+          $0 - clock.now < GitRunner.terminationGrace + 0.001
+        }
+        return grace != nil
+      }, file: file, line: line)
+    return grace
   }
 
   @discardableResult

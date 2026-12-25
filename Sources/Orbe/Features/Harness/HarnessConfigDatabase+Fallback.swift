@@ -10,7 +10,7 @@ extension HarnessConfigDatabase {
         entries_json = excluded.entries_json,
         updated_at = excluded.updated_at
       """,
-      [.text(Self.encodeChain(chain)), .integer(HarnessConfigPersistence.millis(updatedAt))]
+      [.text(Self.encodeChain(chain)), .date(updatedAt)]
     )
   }
 
@@ -32,7 +32,7 @@ extension HarnessConfigDatabase {
       """,
       [
         .text(workspaceId.uuidString), .text(Self.encodeChain(chain)),
-        .integer(HarnessConfigPersistence.millis(updatedAt)),
+        .date(updatedAt),
       ]
     )
   }
@@ -57,7 +57,7 @@ extension HarnessConfigDatabase {
       """,
       [
         .text(roleName), .text(Self.encodeChain(chain)),
-        .integer(HarnessConfigPersistence.millis(updatedAt)),
+        .date(updatedAt),
       ]
     )
   }
@@ -83,7 +83,7 @@ extension HarnessConfigDatabase {
       """,
       [
         .text(workspaceId.uuidString), .text(roleName), .text(Self.encodeChain(chain)),
-        .integer(HarnessConfigPersistence.millis(updatedAt)),
+        .date(updatedAt),
       ]
     )
   }
@@ -104,7 +104,7 @@ extension HarnessConfigDatabase {
         agent = excluded.agent,
         updated_at = excluded.updated_at
       """,
-      [.text(kind.rawValue), .integer(HarnessConfigPersistence.millis(updatedAt))]
+      [.text(kind.rawValue), .date(updatedAt)]
     )
   }
 
@@ -117,7 +117,7 @@ extension HarnessConfigDatabase {
         model = excluded.model,
         updated_at = excluded.updated_at
       """,
-      [.text(kind.rawValue), .text(model), .integer(HarnessConfigPersistence.millis(updatedAt))]
+      [.text(kind.rawValue), .text(model), .date(updatedAt)]
     )
   }
 
@@ -134,7 +134,7 @@ extension HarnessConfigDatabase {
       """,
       [
         .text(key.kind.rawValue), .text(key.poolId),
-        .integer(HarnessConfigPersistence.millis(updatedAt)),
+        .date(updatedAt),
       ]
     )
   }
@@ -161,7 +161,7 @@ extension HarnessConfigDatabase {
     _ = try db.select(
       "SELECT workspace_id, entries_json, updated_at FROM workspace_fallback_priorities", []
     ) { statement in
-      guard let workspaceId = HarnessConfigPersistence.decodeCanonicalUUID(statement.text(at: 0)),
+      guard let workspaceId = statement.uuid(at: 0),
         statement.optionalInt64(at: 2) != nil,
         let chain = Self.decodeChain(statement.text(at: 1))
       else { throw Self.corrupt("invalid workspace_fallback_priorities row") }
@@ -189,7 +189,7 @@ extension HarnessConfigDatabase {
       FROM workspace_role_fallback_priorities
       """, []
     ) { statement in
-      guard let workspaceId = HarnessConfigPersistence.decodeCanonicalUUID(statement.text(at: 0)),
+      guard let workspaceId = statement.uuid(at: 0),
         let roleName = statement.text(at: 1),
         HarnessIdentifier.isValidRoleName(roleName),
         statement.optionalInt64(at: 3) != nil,

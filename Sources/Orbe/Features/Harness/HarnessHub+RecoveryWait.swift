@@ -14,7 +14,11 @@ extension HarnessHub {
     stopUndeliveredExhausted(session, detail: detail)
   }
 
-  func stopUndeliveredExhausted(_ session: HarnessSession, detail: HarnessFallbackExhaustedDetail) {
+  func stopUndeliveredExhausted(
+    _ session: HarnessSession,
+    detail: HarnessFallbackExhaustedDetail,
+    childFailureReason: String = HarnessMessages.fallbackExhaustedStopReason
+  ) {
     guard !session.isRoot else {
       var recovered: [HarnessDelivery] = []
       withDatabaseBatch {
@@ -27,8 +31,7 @@ extension HarnessHub {
       notify(.sessionsChanged)
       return
     }
-    failChildWithoutTurn(
-      session, reason: HarnessMessages.fallbackExhaustedStopReason, fallbackExhausted: detail)
+    failChildWithoutTurn(session, reason: childFailureReason, fallbackExhausted: detail)
   }
 
   func enterRecoveryWait(
@@ -68,7 +71,7 @@ extension HarnessHub {
 
   static func recoveryDates(_ detail: HarnessFallbackExhaustedDetail) -> [Date?] {
     detail.candidates.filter(\.reason.isRecoverableQuota).map {
-      $0.reason.resetAtMs.map(HarnessConversationPersistence.date)
+      $0.reason.resetAtMs.map(Date.init(millisSince1970:))
     }
   }
 

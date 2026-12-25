@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private var windowController: WindowController!
   private var menuBarController: MenuBarController?
+  private var jobRunner: JobRunner?
   private var localCmdTap: CmdDoubleTapMonitor?
   private var globalCmdTap: CmdDoubleTapMonitor?
   private(set) var terminationState: TerminationState = .idle
@@ -30,12 +31,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  var confirmBusy: (HarnessCloseGate.QuitBusyKind, Language) -> Bool = { kind, language in
+  var confirmBusy: ([HarnessCloseGate.BusyKind], Language) -> Bool = { kinds, language in
     MainActor.assumeIsolated {
       HarnessCloseGate.shouldProceed(
-        HarnessCloseGate.quitAlert(kind: kind, language: language).runAppModal())
+        HarnessCloseGate.quitAlert(kinds, language: language).runAppModal())
     }
   }
+
+  var shutdownLimit: TimeInterval = 10
 
   var hasTerminalProcessForQuit: () -> Bool = {
     ghostty_app_needs_confirm_quit(Ghostty.shared.app)
@@ -47,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     windowController = WindowController()
+    MainActor.assumeIsolated { startJobRunner() }
     windowController.onLanguageChanged = { [weak self] in self?.installMainMenu() }
     installMainMenu()
     windowController.window.bringToFront()
@@ -63,11 +67,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       self.windowController.toggleAttentionPalette()
     }
     syncGlobalCmdTapMonitor()
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
     windowController.pruneUnusedHarnessAdaptersOnLaunch()
+  }
+
+  @MainActor
+  private func startJobRunner() {
+    let runner = JobRunner(
+      extensionCatalog: { [weak windowController] in
+        windowController?.harnessRuntimeCatalog(workspaceId: $0)
+      },
+      workspaceFolder: { [weak windowController] id in
+        windowController?.workspaces.first { $0.id == id }?.rootPath
+      },
+      windowUsage: { [weak windowController] in
+        windowController?.windowUsage() ?? WorktreeUsage()
+      }, harness: JobConversations(windowController.harnessRuntime))
+    jobRunner = runner
+    ControlServer.shared.jobs = runner
+    windowController.connectJobs(runner)
   }
 
   func applicationDidBecomeActive(_ notification: Notification) {
     syncGlobalCmdTapMonitor()
+    remindOfJobs(isFrontmost: true)
+  }
+
+  @objc private func didWake() { remindOfJobs(isFrontmost: false) }
+
+  private func remindOfJobs(isFrontmost: Bool) {
+    DispatchQueue.main.async { [weak self] in
+      self?.windowController?.remindOfJobs(isFrontmost: isFrontmost)
+    }
   }
 
   func applicationDidResignActive(_ notification: Notification) {
@@ -100,11 +132,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    handleShouldTerminate(windowController: windowController)
+    handleShouldTerminate(windowController: windowController, jobRunner: jobRunner)
   }
 
   func handleShouldTerminate(
-    windowController target: WindowController?
+    windowController target: WindowController?, jobRunner: JobRunner?
   ) -> NSApplication.TerminateReply {
     switch terminationState {
     case .readyToTerminate:
@@ -115,24 +147,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return .terminateLater
     case .idle:
       terminationState = .confirming
-      guard confirmQuitIfNeeded(windowController: target) else {
+      guard confirmQuitIfNeeded(windowController: target, jobRunner: jobRunner) else {
         terminationState = .idle
         return .terminateCancel
       }
       ControlServer.shared.stop()
       target?.beginTerminationGuard()
-      guard let target, target.needsDeferredHarnessShutdown else {
+      let stops = beginShutdown(windowController: target, jobRunner: jobRunner)
+      guard !stops.isEmpty else {
         terminationState = .readyToTerminate
         return .terminateNow
       }
       terminationState = .shuttingDown
-      let task = target.beginShutdownAllHarnesses()
+      let limitTimer = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+      limitTimer.schedule(deadline: .now() + shutdownLimit, leeway: .nanoseconds(0))
+      limitTimer.setEventHandler { [weak self] in
+        MainActor.assumeIsolated { self?.completeDeferredTermination() }
+      }
+      limitTimer.resume()
       Task { @MainActor [weak self] in
-        await task.value
+        for stop in stops { await stop.value }
+        limitTimer.cancel()
         self?.completeDeferredTermination()
       }
       return .terminateLater
     }
+  }
+
+  private func beginShutdown(
+    windowController target: WindowController?, jobRunner: JobRunner?
+  ) -> [Task<Void, Never>] {
+    let jobs = MainActor.assumeIsolated { jobRunner?.beginShutdown() }
+    let harnesses = target.flatMap {
+      $0.needsDeferredHarnessShutdown ? $0.beginShutdownAllHarnesses() : nil
+    }
+    return [jobs, harnesses].compactMap { $0 }
   }
 
   @MainActor
@@ -142,7 +191,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     replyToShouldTerminate(true)
   }
 
-  private func confirmQuitIfNeeded(windowController target: WindowController?) -> Bool {
+  private func confirmQuitIfNeeded(
+    windowController target: WindowController?, jobRunner: JobRunner?
+  ) -> Bool {
     let language = target?.localization.language ?? .systemDefault
     if let unsaved = target?.unsavedDocuments(), !unsaved.isEmpty {
       guard confirmUnsaved(unsaved, language) else { return false }
@@ -154,13 +205,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if unsavedStashCount > 0 {
       guard confirmUnsavedStash(unsavedStashCount, language) else { return false }
     }
-    let hasTerminal = hasTerminalProcessForQuit()
-    let harnessCount = target?.activeOrWaitingHarnessConversationCount() ?? 0
-    guard
-      let busyKind = HarnessCloseGate.quitBusyKind(
-        hasTerminal: hasTerminal, harnessCount: harnessCount)
-    else { return true }
-    return confirmBusy(busyKind, language)
+    let busyKinds = HarnessCloseGate.busyKinds(
+      hasTerminal: hasTerminalProcessForQuit(),
+      harnessCount: target?.activeOrWaitingHarnessConversationCount() ?? 0,
+      jobCount: MainActor.assumeIsolated { jobRunner?.runsToConfirm(in: nil) } ?? 0)
+    return busyKinds.isEmpty || confirmBusy(busyKinds, language)
   }
 
   func applicationWillTerminate(_ notification: Notification) {
@@ -168,5 +217,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     windowController?.settleSettingsPaletteEditing()
     MainActor.assumeIsolated { windowController?.finalizeHarnessForTermination() }
     windowController?.flushSave()
+    MainActor.assumeIsolated { jobRunner?.close() }
   }
 }

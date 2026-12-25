@@ -114,6 +114,19 @@ final class ShellPATH {
     return dirs.joined(separator: ":")
   }
 
+  static func executable(named name: String, in path: String) -> String? {
+    for segment in path.split(separator: ":") where segment.hasPrefix("/") {
+      let candidate = segment.hasSuffix("/") ? "\(segment)\(name)" : "\(segment)/\(name)"
+      var isDirectory: ObjCBool = false
+      if FileManager.default.fileExists(atPath: candidate, isDirectory: &isDirectory),
+        !isDirectory.boolValue, access(candidate, X_OK) == 0
+      {
+        return candidate
+      }
+    }
+    return nil
+  }
+
   static func probeLoginShell(
     shell: String = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh",
     clock: WaitClock = .wall

@@ -48,6 +48,22 @@ extension HarnessTabRestoreTests {
     }
   }
 
+  func testConversationsInTabsIncludeDormantTabsAndAreUnknownAfterAnUnusableFile() throws {
+    let dir = try makeDir("conversations-in-tabs")
+    let id = UUID()
+    try writeSingleWorkspace(dir: dir, tabs: [.harness(cwd: dir, conversationId: id)])
+    do {
+      let wc = WindowController(window: OrbeWindowFake())
+      defer { wc.finalizeHarnessForTermination() }
+      XCTAssertEqual(wc.harnessRuntime.conversationsInTabs(), [id])
+    }
+
+    try Data("{broken".utf8).write(to: workspacesFile())
+    let wc = WindowController(window: OrbeWindowFake())
+    defer { wc.finalizeHarnessForTermination() }
+    XCTAssertNil(wc.harnessRuntime.conversationsInTabs())
+  }
+
   func testLateResumeHubDoesNotShutDownReopenedHubForSameConversation() throws {
     let dir = try makeDir("reopen-race")
     let convId = UUID()

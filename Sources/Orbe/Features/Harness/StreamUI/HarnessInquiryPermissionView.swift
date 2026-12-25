@@ -42,7 +42,7 @@ struct HarnessInquiryPermissionView: View {
   private func previewWell(
     blocks: [HarnessACPToolContent],
     supplementaryTitle: String?,
-    draft: HarnessInquiryDockModel.PermissionInquiryDraft
+    draft: HarnessInquiryDraft.Permission
   ) -> some View {
     let rawInput = permission.rawInput.flatMap { $0.isEmpty ? nil : $0 }
     return ScrollView(.vertical) {

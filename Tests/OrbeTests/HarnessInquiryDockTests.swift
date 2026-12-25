@@ -124,7 +124,7 @@ final class HarnessInquiryDockTests: OrbeTestCase {
     XCTAssertEqual(lines, ["opt_allow_always", "opt_reject_custom"])
   }
 
-  func testMultipleInquiriesAnchorDraftPreservationCleanupAndSourceSessionOpen() {
+  func testMultipleInquiriesAnchorDraftPreservationAndSourceSessionOpen() {
     let q1 = HarnessInquiry(
       id: "q1", sessionId: "s2",
       kind: .question(questions: [
@@ -158,8 +158,8 @@ final class HarnessInquiryDockTests: OrbeTestCase {
 
     dock.sync(inquiries: [q0, q1, p1])
     XCTAssertEqual(dock.activeInquiryId, "p1", "先頭追加でも ID 錨を維持する")
-    XCTAssertEqual(dock.questionDraftsById["q1"]?.items.first?.otherText, "draft-q1")
-    XCTAssertTrue(dock.permissionDraftsById["p1"]?.isRawInputExpanded == true)
+    XCTAssertEqual(q1.draft.question.items[0].otherText, "draft-q1")
+    XCTAssertTrue(p1.draft.permission.isRawInputExpanded)
 
     XCTAssertEqual(stream.activeDisplayedSessionId, "s1")
     XCTAssertNotEqual(p1.sessionId, stream.activeDisplayedSessionId)
@@ -167,13 +167,10 @@ final class HarnessInquiryDockTests: OrbeTestCase {
     XCTAssertEqual(stream.activeDisplayedSessionId, "s5")
 
     dock.sync(inquiries: [q0, q1])
-    XCTAssertNil(dock.permissionDraftsById["p1"], "解消済み ID の下書きは自動掃除される")
     XCTAssertEqual(dock.activeInquiryId, "q0")
-    XCTAssertEqual(dock.questionDraftsById["q1"]?.items.first?.otherText, "draft-q1")
+    XCTAssertEqual(q1.draft.question.items[0].otherText, "draft-q1")
 
     dock.sync(inquiries: [])
-    XCTAssertTrue(dock.questionDraftsById.isEmpty)
-    XCTAssertTrue(dock.permissionDraftsById.isEmpty)
     XCTAssertNil(dock.activeInquiryId)
   }
 }

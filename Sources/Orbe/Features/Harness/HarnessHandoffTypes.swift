@@ -89,7 +89,7 @@ struct HarnessParentHandoffEntry: Equatable, Sendable {
   var candidateRank: Int?
   var excludedMCPServers: [HarnessExcludedMCPServer] = []
 
-  var reasonResetAt: Date? { reasonResetAtMs.map(HarnessConversationPersistence.date) }
+  var reasonResetAt: Date? { reasonResetAtMs.map(Date.init(millisSince1970:)) }
 }
 
 extension HarnessParentHandoffEntry {

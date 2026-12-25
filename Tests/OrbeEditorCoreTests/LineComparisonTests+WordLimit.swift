@@ -12,8 +12,8 @@ extension LineComparisonTests {
     for item in cases {
       let words = Array(repeating: word, count: item.words)
       let added = Array(repeating: "a", count: item.added)
-      let old = words.joined(separator: " ")
-      let new = (words.map { $0 + "s" } + added).joined(separator: " ")
+      let old = (words + ["1"]).joined(separator: " ")
+      let new = (words.map { $0 + "s" } + added + ["2"]).joined(separator: " ")
       let comparison = LineComparison(old: TextRope(old), new: TextRope(new), for: .diff)
       XCTAssertEqual(comparison.pairs.entries.count, item.pairs, item.name)
     }

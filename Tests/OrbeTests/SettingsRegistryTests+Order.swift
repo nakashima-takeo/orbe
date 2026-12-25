@@ -45,7 +45,8 @@ extension SettingsRegistryTests {
         .harnessFallbackThreshold, .harnessFallbackOverage,
         .notificationSoundCustomDone, .notificationSoundCustomWaiting,
         .notificationSoundCustomWaitingSameAsDone,
-      ], "root に出さないのは、集約・奥のサブ面でだけ編集する項目だけ")
+        .jobDefaultApprovalPolicy, .jobDefaultInteractionPolicy, .jobDefaultInteractionTimeout,
+      ], "root に出さないのは、集約・奥のサブ面で編集する項目と、設定パレットでは編集しない項目だけ")
     XCTAssertEqual(
       Set(SettingsRegistry.rootOrder.map(\.id)), allIDs.subtracting(SettingsRegistry.nonRootIDs),
       "rootOrder は非掲載を除く全 case をちょうど覆う")

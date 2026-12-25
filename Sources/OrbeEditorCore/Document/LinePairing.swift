@@ -15,18 +15,9 @@ enum LinePairing {
       let oldTokens = oldLines.map { LineTokens($0, &table) }
       let newTokens = newLines.map { LineTokens($0, &table) }
       for match in matches(oldTokens, newTokens, &difference, &similarity) {
-        let (before, after) = (oldTokens[match.old], newTokens[match.new])
         let pair = LinePair(
           old: hunk.oldLines.lowerBound + match.old, new: hunk.newLines.lowerBound + match.new)
-        if match.isSameExceptSpaces {
-          result.append(pair, spaceChanges(before, after))
-          continue
-        }
-        guard let changes = CharacterDiff(before, after, &difference),
-          LineSimilarity.isSimilar(
-            common: changes.commonLength, total: before.visibleLength + after.visibleLength)
-        else { continue }
-        result.append(pair, changes.characterChanges())
+        result.append(pair, match.changes)
       }
     }
     return result
@@ -47,23 +38,47 @@ enum LinePairing {
   private struct Match {
     let old: Int
     let new: Int
-    let isSameExceptSpaces: Bool
+    let changes: [CharacterChange]
   }
 
   private static func matches(
     _ old: [LineTokens], _ new: [LineTokens], _ difference: inout SequenceDiff,
     _ similarity: inout LineSimilarity
   ) -> [Match] {
+    let same = sameExceptSpaces(old, new, &difference)
+    let similar = filling(same, old, new) { oldRest, newRest in
+      similarity.similarLines(oldRest, newRest).compactMap { row in
+        let (before, after) = (old[row.old], new[row.new])
+        guard let changes = CharacterDiff(before, after, &difference),
+          LineSimilarity.isSimilar(
+            common: changes.commonLength, total: before.visibleLength + after.visibleLength)
+        else { return nil }
+        return Match(old: row.old, new: row.new, changes: changes.characterChanges())
+      }
+    }
+    return filling(similar, old, new) { oldRest, newRest in
+      guard oldRest.count == 1, newRest.count == 1 else { return [] }
+      let (row, newRow) = (oldRest.startIndex, newRest.startIndex)
+      let (before, after) = (old[row], new[newRow])
+      guard before.isContained(in: after) || after.isContained(in: before),
+        let changes = CharacterDiff(before, after, &difference), changes.isAdditionOrInnerRemoval
+      else { return [] }
+      return [Match(old: row, new: newRow, changes: changes.characterChanges())]
+    }
+  }
+
+  private static func filling(
+    _ matches: [Match], _ old: [LineTokens], _ new: [LineTokens],
+    with rest: (ArraySlice<LineTokens>, ArraySlice<LineTokens>) -> [Match]
+  ) -> [Match] {
     var result: [Match] = []
     var next = (old: 0, new: 0)
-    let end = Match(old: old.count, new: new.count, isSameExceptSpaces: false)
-    for anchor in sameExceptSpaces(old, new, &difference) + [end] {
-      result += similarity.similarLines(old[next.old..<anchor.old], new[next.new..<anchor.new])
-        .map { Match(old: $0.old, new: $0.new, isSameExceptSpaces: false) }
-      if anchor.old < end.old { result.append(anchor) }
-      next = (anchor.old + 1, anchor.new + 1)
+    for match in matches {
+      result += rest(old[next.old..<match.old], new[next.new..<match.new])
+      result.append(match)
+      next = (match.old + 1, match.new + 1)
     }
-    return result
+    return result + rest(old[next.old...], new[next.new...])
   }
 
   private static func sameExceptSpaces(
@@ -86,8 +101,8 @@ enum LinePairing {
       oldLines.compactMap { oldNumbers[$0] }[...], newLines.compactMap { newNumbers[$0] }[...])
     return (runs ?? []).flatMap { run in
       (0..<run.count).map {
-        Match(
-          old: oldLines[run.old + $0], new: newLines[run.new + $0], isSameExceptSpaces: true)
+        let (row, newRow) = (oldLines[run.old + $0], newLines[run.new + $0])
+        return Match(old: row, new: newRow, changes: spaceChanges(old[row], new[newRow]))
       }
     }
   }

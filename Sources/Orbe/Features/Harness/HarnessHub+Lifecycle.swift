@@ -39,10 +39,11 @@ extension HarnessHub {
       title: "",
       createdAt: now,
       updatedAt: now,
-      isMaterialized: false,
+      isMaterialized: options.origin == .job,
       recorderAttached: options.store != nil,
       sessionSeq: 1,
-      approvalPolicy: options.approvalPolicy
+      approvalPolicy: options.approvalPolicy,
+      origin: options.origin
     )
     let runtime = RuntimeDependencies(
       adapterLauncher: options.adapterLauncher,
@@ -53,25 +54,25 @@ extension HarnessHub {
       cancelGrace: options.cancelGrace,
       onModelChoiceUpdated: options.onModelChoiceUpdated,
       onFatal: options.onFatal,
-      onUsageSignal: options.onUsageSignal
+      onUsageSignal: options.onUsageSignal,
+      owner: options.owner,
+      processRecorder: options.processRecorder
     )
     let hub = HarnessHub(metadata: metadata, runtime: runtime)
-    let initialModel = options.model
-    let initialModelMode: HarnessACPInitialModelMode =
-      options.model != nil ? .required : .fallbackToCurrent
     let root = HarnessSession(
       config: .init(
         id: "s1",
         seq: 1,
         kind: options.kind,
         parent: nil,
-        roleIdentity: nil,
-        requestedInitialModel: initialModel,
-        requestedInitialModelMode: initialModelMode,
+        roleIdentity: options.role?.identity,
+        requestedInitialModel: options.model,
+        requestedInitialModelMode: options.initialModelMode,
         restoredModel: nil,
         restoredAgentSessionId: nil,
         restoredEntries: [],
-        initialRoleDefinition: nil
+        initialRoleDefinition: options.role,
+        autoFallbackDisabled: options.autoFallbackDisabled
       ),
       host: hub
     )
@@ -97,7 +98,8 @@ extension HarnessHub {
       isMaterialized: true,
       recorderAttached: false,
       sessionSeq: maxSessionSeq,
-      approvalPolicy: saved.approvalPolicy
+      approvalPolicy: options.approvalPolicy ?? saved.approvalPolicy,
+      origin: saved.origin
     )
     let runtime = RuntimeDependencies(
       adapterLauncher: options.adapterLauncher,
@@ -108,27 +110,30 @@ extension HarnessHub {
       cancelGrace: options.cancelGrace,
       onModelChoiceUpdated: options.onModelChoiceUpdated,
       onFatal: options.onFatal,
-      onUsageSignal: options.onUsageSignal
+      onUsageSignal: options.onUsageSignal,
+      owner: options.owner,
+      processRecorder: options.processRecorder
     )
     let hub = HarnessHub(metadata: metadata, runtime: runtime)
     hub.inquiryQueue.restoreQuestionSequence(maxQuestionSeq)
 
     for savedSession in saved.sessions {
-      let parent = savedSession.parentId.flatMap { hub.sessionById[$0] }
       let roleIdentity = makeRoleIdentity(role: savedSession.role, source: savedSession.roleSource)
       let restoredModel =
         savedSession.parentId == nil ? (options.model ?? savedSession.model) : savedSession.model
+      let modelMode = options.modelMode(of: savedSession)
       let session = HarnessSession(
         config: .init(
           id: savedSession.id,
           seq: savedSession.seq,
           kind: savedSession.kind,
-          parent: parent,
+          parent: savedSession.parentId.flatMap { hub.sessionById[$0] },
           roleIdentity: roleIdentity,
-          requestedInitialModel: nil,
-          requestedInitialModelMode: .fallbackToCurrent,
+          requestedInitialModel: restoredModel,
+          requestedInitialModelMode: modelMode,
           restoredModel: restoredModel,
-          restoredAgentSessionId: savedSession.agentSessionId,
+          resumedModelMode: modelMode,
+          restoredAgentSessionId: isUnprompted(savedSession) ? nil : savedSession.agentSessionId,
           restoredEntries: savedSession.entries,
           initialRoleDefinition: nil,
           autoFallbackDisabled: savedSession.autoFallbackDisabled
@@ -159,6 +164,23 @@ extension HarnessHub {
     notify(.sessionsChanged)
   }
 
+  private static func isUnprompted(_ session: HarnessSavedSession) -> Bool {
+    guard session.parentId == nil else { return false }
+    var hasHandedOff = false
+    for entry in session.entries.reversed() {
+      switch entry {
+      case .delivered: return false
+      case .parentHandoff(let handoff):
+        if handoff.trigger == .manual { return true }
+        hasHandedOff = true
+      case .outcome, .cancelled:
+        if hasHandedOff { return true }
+      default: continue
+      }
+    }
+    return true
+  }
+
   private static func makeRoleIdentity(
     role: String?,
     source: HarnessRoleSource?
@@ -179,11 +201,11 @@ extension HarnessHub {
     guard let first = saved.sessions.first else {
       throw HarnessHubError.invalidSavedConversation("セッションが空です。")
     }
-    guard first.id == "s1", first.parentId == nil, first.role == nil, first.roleSource == nil,
-      !first.autoFallbackDisabled, !first.agentSessionId.isEmpty, first.seq >= 1
+    guard first.id == "s1", first.parentId == nil, !first.agentSessionId.isEmpty, first.seq >= 1
     else {
       throw HarnessHubError.invalidSavedConversation("先頭セッションが不正です。")
     }
+    try saved.sessions.forEach(validateSavedRole)
 
     var seenIds: Set<String> = [first.id]
     var previousSeq = first.seq
@@ -204,17 +226,20 @@ extension HarnessHub {
           "セッション ID が重複または空です: \(session.id)"
         )
       }
-      guard (session.role == nil) == (session.roleSource == nil), session.role?.isEmpty != true
-      else {
-        throw HarnessHubError.invalidSavedConversation(
-          "子セッションの役割情報が不整合です: \(session.id)"
-        )
-      }
       guard !session.agentSessionId.isEmpty else {
         throw HarnessHubError.invalidSavedConversation(
           "agentSessionId が空です: \(session.id)"
         )
       }
+    }
+  }
+
+  private static func validateSavedRole(_ session: HarnessSavedSession) throws {
+    guard (session.role == nil) == (session.roleSource == nil), session.role?.isEmpty != true
+    else {
+      throw HarnessHubError.invalidSavedConversation(
+        "セッションの役割情報が不整合です: \(session.id)"
+      )
     }
   }
 

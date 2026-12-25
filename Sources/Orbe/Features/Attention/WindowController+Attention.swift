@@ -47,21 +47,30 @@ extension WindowController {
 
   func deliver(_ notification: ChromeNotification) {
     playNotificationSound(notification)
+    showTransient(notification)
+  }
+
+  func showTransient(_ notification: ChromeNotification) {
     attentionStore.noteTransient(
-      notification.row,
+      notification.content,
       dwell: TimeInterval(notification.settings[SettingKeys.menuBarNotificationDuration]))
   }
 
   struct ChromeNotification {
-    let row: AttentionRow
+    let content: AttentionStore.TransientContent
     let settings: EffectiveSettings
 
-    var soundEvent: AgentSoundEvent? { AgentSoundEvent(rawValue: row.state) }
+    var soundEvent: AgentSoundEvent? {
+      switch content {
+      case .tab(let row): AgentSoundEvent(rawValue: row.state)
+      case .job(let notice, _, _): notice.wait == nil ? .done : .waiting
+      }
+    }
   }
 
   func agentNotification(for tab: WorkspaceTab) -> ChromeNotification? {
     if let visibleTab, tab === visibleTab { return nil }
-    guard tab.activated, let status = tab.agentStatus,
+    guard tab.activated, let status = tab.attentionStatus,
       let ws = workspaces.first(where: { ws in ws.tabs.contains { $0 === tab } })
     else { return nil }
     let row = AttentionRow(
@@ -74,6 +83,6 @@ extension WindowController {
       inquirySessionId: status.inquirySessionId,
       inquiryCount: status.inquiryCount)
     return ChromeNotification(
-      row: row, settings: settingsStore.effective(override: ws.settingsOverride))
+      content: .tab(row), settings: settingsStore.effective(override: ws.settingsOverride))
   }
 }

@@ -28,6 +28,12 @@ struct WorktreeCleanChip: View {
         n, one: .worktreeCleanUncommittedOne, other: .worktreeCleanUncommittedOther)
     case .untracked(let n):
       return l10n.plural(n, one: .worktreeCleanUntrackedOne, other: .worktreeCleanUntrackedOther)
+    case .submoduleCommits(let n):
+      return l10n.plural(
+        n, one: .worktreeCleanSubmoduleCommitsOne, other: .worktreeCleanSubmoduleCommitsOther)
+    case .innerWorktrees(let n):
+      return l10n.plural(
+        n, one: .worktreeCleanInnerWorktreesOne, other: .worktreeCleanInnerWorktreesOther)
     case .inProgress(let operation):
       return l10n.format(.worktreeCleanInProgress, operation.name)
     case .prunable: return l10n.string(.worktreeCleanPrunable)
@@ -45,6 +51,7 @@ struct WorktreeCleanChip: View {
     case .agentWaiting: return l10n.string(.worktreeCleanAgentWaiting)
     case .tabOpen: return l10n.string(.worktreeCleanTabOpen)
     case .unsavedDocument: return l10n.string(.worktreeCleanUnsavedDocument)
+    case .usedByJob: return l10n.string(.worktreeCleanUsedByJob)
     case .locked: return "locked"
     case .mainWorktree: return "main worktree"
     }

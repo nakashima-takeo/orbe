@@ -63,6 +63,10 @@ extension WindowController {
         let workspace = self.workspaces.first { $0.id == workspaceId }
         return self.settingsStore.effective(override: workspace?.settingsOverride)
       }
+      harnessRuntime.conversationsInTabs = { [weak self] in
+        guard let self, self.harnessRuntime.areSavedTabsKnown else { return nil }
+        return self.store.openHarnessConversationIds
+      }
       harnessRuntime.allWorkspaceSettings = { [weak self] in
         guard let self else { return [] }
         return self.workspaces.map {
@@ -147,6 +151,9 @@ extension WindowController {
       }
     )
     weakTab = tab
+    tab.harnessBody?.isUsedByJobRun = { [weak self] in
+      self?.isUsedByJobRun(conversationId) == true
+    }
     return wire(tab)
   }
 
@@ -157,44 +164,6 @@ extension WindowController {
     workspace: Workspace?
   ) {
     loadAndBindConversation(body: body, tab: tab, workspace: workspace)
-  }
-
-  @MainActor
-  func loadAndBindConversation(
-    body: HarnessTabBody,
-    tab: WorkspaceTab?,
-    workspace: Workspace?
-  ) {
-    guard !body.isClosed, !isTerminatingHarness else { return }
-    let id = body.conversationId.uuidString
-    do {
-      let saved = try harnessConversationStore.loadConversation(id: id)
-      if body.isDormant {
-        body.stash.load(try harnessConversationStore.loadStash(conversationId: id))
-      }
-      body.applySavedConversation(saved)
-      startHarnessResumeIfNeeded(saved: saved, body: body, tab: tab, workspace: workspace)
-    } catch HarnessStoreError.conversationNotFound {
-      bindEmptyConversation(body: body, tab: tab, workspace: workspace)
-    } catch HarnessStoreError.corruptConversation {
-      body.binding = .unavailable(.corruptConversation)
-    } catch HarnessStoreError.databaseUnavailable(let reason) {
-      body.binding = .unavailable(.databaseUnavailable(reason))
-    } catch {
-      body.binding = .unavailable(.loadFailed(error.localizedDescription))
-    }
-  }
-
-  @MainActor
-  func bindEmptyConversation(
-    body: HarnessTabBody,
-    tab: WorkspaceTab?,
-    workspace: Workspace?
-  ) {
-    let resolvedWorkspace =
-      workspace ?? tab.flatMap { t in store.workspaceIndex(of: t).map { workspaces[$0] } }
-    let (draft, inspection) = makeInitialDraft(for: resolvedWorkspace)
-    body.applyFreshDraft(draft, environment: inspection.environment)
   }
 
   func syncHarnessCwd(_ tab: WorkspaceTab?) {
@@ -352,21 +321,24 @@ extension WindowController {
     }
   }
 
-  func confirmCloseBusyHarness(
+  func confirmCloseBusy(
     count: Int,
+    jobs: HarnessCloseGate.WorkspaceJobs,
     scope: HarnessCloseGate.Scope,
     then proceed: @escaping () -> Void,
     onCancel: @escaping () -> Void
   ) {
     MainActor.assumeIsolated {
-      HarnessCloseGate.closeAlert(count: count, scope: scope, language: localization.language)
-        .beginSheetModal(for: window) { response in
-          if HarnessCloseGate.shouldProceed(response) {
-            proceed()
-          } else {
-            onCancel()
-          }
+      HarnessCloseGate.closeAlert(
+        count: count, jobs: jobs, scope: scope, language: localization.language
+      )
+      .beginSheetModal(for: window) { response in
+        if HarnessCloseGate.shouldProceed(response) {
+          proceed()
+        } else {
+          onCancel()
         }
+      }
     }
   }
 }

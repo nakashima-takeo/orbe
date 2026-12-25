@@ -1,12 +1,12 @@
 ---
 title: git 実行
 description: git CLI を起動する共通基盤。並ばない実行・対話の封じ・打ち切りと止める手・出力の読み方・流しながら読む実行・利用者の書き込み（`.gitignore` への追記を含む）とリモートの失敗の分類・コミットを指定した fetch・観測・版の本文・コミットの間の関係（範囲に入るかを含む）と diff の区間の行・コミットグラフ（未 push のコミットとグラフの範囲に入るかを含む）・コミットの詳細・行数・プロジェクト検索の grep
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # git 実行
 
-Orbe が git に触る操作——worktree パレットの worktree 作成・掃除・ブランチの最新化（fetch → fast-forward）（[worktree](../palette/worktree.md)）、workspace 作成の clone（[workspace パレット](../palette/workspace.md)）、ブランチ・worktree の一覧、エディターの根の観測と、根のサービスを入口にした利用者の書き込み（ステージ・コミット・push 等。[editor/files](../editor/files.md)）、版の本文とコミットグラフとコミットの詳細の読み、コミットを指定した fetch とコミットの間の関係の読み、プロジェクト検索（[editor/search](../editor/search.md)）——はすべて `/usr/bin/git` の子プロセスとして走る。それらの起動を 1 箇所に集める基盤が持つ契約をここに置く。個々の面が「どう見せるか」は各面の spec が持ち、ここは「どう走らせるか」だけを持つ。
+Orbe が git に触る操作——worktree パレットの worktree 作成・掃除・ブランチの最新化（fetch → fast-forward）（[worktree](../palette/worktree.md)）、workspace 作成の clone（[workspace パレット](../palette/workspace.md)）、ブランチ・worktree の一覧、エディターの根の観測と、根のサービスを入口にした利用者の書き込み（ステージ・コミット・push 等。[editor/files](../editor/files.md)）、版の本文とコミットグラフとコミットの詳細の読み、コミットを指定した fetch とコミットの間の関係の読み、プロジェクト検索（[editor/search](../editor/search.md)）、ジョブの作業場の作成と片付け（[jobs](jobs.md#専用の-worktree)）——はすべて `/usr/bin/git` の子プロセスとして走る。それらの起動を 1 箇所に集める基盤が持つ契約をここに置く。個々の面が「どう見せるか」は各面の spec が持ち、ここは「どう走らせるか」だけを持つ。
 
 hooks・署名がユーザーのシェル環境と同等に動くよう、全呼び出しがログインシェル由来の PATH を引き継ぐ（[shell-path](shell-path.md)）。
 
@@ -18,27 +18,31 @@ hooks・署名がユーザーのシェル環境と同等に動くよう、全呼
 - エディタ（メッセージ無しの commit・rebase の todo）は、すぐ失敗するコマンドへ向ける。merge の自動編集は無効。
 - ssh には askpass を必ず使わせ（使うかを `DISPLAY` の有無で揺らさない）、その askpass をすぐ失敗するコマンドにする。パスフレーズと未知のホスト鍵の確かめは、待たずに失敗する。ただし利用者が GUI の askpass を配っていれば（launchd に `SSH_ASKPASS` を置く形）、それを使う——ダイアログで答えられるので待ちにならない。
 
-ユーザーの設定はそのまま効く——`core.sshCommand`・ssh-agent・credential helper・GUI の askpass・hook・署名・`pull.rebase` など。封じが変えるのは「失敗が速く、分類できる」ことだけ。FIDO 鍵の「触れて」の知らせも askpass を通るので、封じの askpass では出ない（認証は進む）。利用者の GUI の askpass を使うときは、知らせもそれに渡る。人が頼んでいない fetch（自動 fetch と、コミットを指定した fetch）だけは、GUI の askpass・`GIT_ASKPASS`・Git Credential Manager の対話も使わない（→ リモートの書き込みの fetch・コミットを指定した fetch）。
+ユーザーの設定はそのまま効く——`core.sshCommand`・ssh-agent・credential helper・GUI の askpass・hook・署名・`pull.rebase` など。封じが変えるのは「失敗が速く、分類できる」ことだけ。FIDO 鍵の「触れて」の知らせも askpass を通るので、封じの askpass では出ない（認証は進む）。利用者の GUI の askpass を使うときは、知らせもそれに渡る。人が頼んでいない fetch（自動 fetch と、コミットを指定した fetch と、ジョブの作業場の元にするブランチの fetch）だけは、GUI の askpass・`GIT_ASKPASS`・Git Credential Manager の対話も使わない（→ リモートの書き込みの fetch・コミットを指定した fetch・[ジョブの作業場](jobs.md#作業場を作る)）。
 
 ## 並ばない実行
 
 **git の実行は並ばない。** すべて 1 本の並行キューで走り、ある git が別の git の終わりを待つことは基盤の側では起きない。長い hook 1 本が、無関係なリポジトリや別の worktree の git を止めないため。
 
-順番を作るのは、同じ worktree の index への Orbe 自身の書き込みだけ——git は `index.lock` を待たずに落ち、index を書くのはその worktree の根のサービスだけなので、**同じ worktree の index への書き込みの順番は根のサービスが持つ**（→ [editor/files](../editor/files.md)）。worktree パレットの書き込み（worktree 削除・ブランチ削除・ローカル ref の前進）は他の worktree の index を書かず、順序はコールバックの連鎖で付いている。
+順番を作るのは、次の 2 つだけ。1 つは、同じ worktree の index への Orbe 自身の書き込み——git は `index.lock` を待たずに落ち、index を書くのはその worktree の根のサービスだけなので、**同じ worktree の index への書き込みの順番は根のサービスが持つ**（→ [editor/files](../editor/files.md)）。worktree パレットの書き込み（worktree 削除・ブランチ削除・ローカル ref の前進）は他の worktree の index を書かない。1 件の掃除の中では、前の git が終わってから次を起動する。
 
-それ以外は並ばないので、同じリポジトリで同時に走った書き込みが片方失敗しうるのを受け入れる。remote 追跡 ref を書く fetch・pull 同士は、先に更新した側と期待値（読んだ時点の値）が食い違い、後の側が落ちる（ref のロック待ちの再試行では救われない）。`.git/config` を書く操作同士（upstream を付ける push と、worktree 作成の追跡設定）は `config.lock` を待たずに落ちる。どれもやり直せば通る。同じ worktree の push・pull・fetch を 1 つずつにするのは面の側の役目（→ [editor/source-control](../editor/source-control.md) のネット操作）。自動 fetch はリポジトリごとに 1 本で、ソース管理のネット操作の間は撃たず、そのネットの段の前に走っていれば止めてその終わりを待つ（同じ箇所の自動 fetch）。worktree パレットの「最新化して作成」・提示時の fetch・origin 以外の remote のブランチを名指しする作成の直前の fetch とは並びうる（後の側が落ちうる。やり直せば通る）。コミットを指定した fetch（→「リモートの書き込みと失敗の分類」）は ref もコミットグラフも書かず、fetch の後の自動の保守も走らせないので、ほかの fetch・pull と並行して走っても互いを失敗させない——同じ worktree のネット操作を 1 つずつにする面の側の排他には載せない。
+もう 1 つは、**同じリポジトリの worktree の作成と削除**で、頼まれた順に 1 つずつ行う。worktree パレットと[ジョブの作業場](jobs.md#専用の-worktree)が、同じ列に並ぶ。作成か削除の途中の worktree の管理フォルダを別の作成や削除が読むと、git は失敗する。削除の前の確認（汚れ・使用中）は、順番が来てから行う——待っている間に開いたタブや保存した変更を、見落とさないため。待っている間に止めると、順番を待たずに終わる。ジョブの作業場の作成が失敗するか中断したときは、作りかけを消してから、次へ順番を渡す。違うリポジトリの間では並走する。
+
+それ以外は並ばないので、同じリポジトリで同時に走った書き込みが片方失敗しうるのを受け入れる。remote 追跡 ref を書く fetch・pull 同士は、先に更新した側と期待値（読んだ時点の値）が食い違い、後の側が落ちる（ref のロック待ちの再試行では救われない）。`.git/config` を書く操作同士（upstream を付ける push と、worktree 作成の追跡設定）は `config.lock` を待たずに落ちる。どれもやり直せば通る。同じ worktree の push・pull・fetch を 1 つずつにするのは面の側の役目（→ [editor/source-control](../editor/source-control.md) のネット操作）。自動 fetch はリポジトリごとに 1 本で、ソース管理のネット操作の間は撃たず、そのネットの段の前に走っていれば止めてその終わりを待つ（同じ箇所の自動 fetch）。worktree パレットの「最新化して作成」・提示時の fetch・origin 以外の remote のブランチを名指しする作成の直前の fetch と、ジョブの作業場の元にするブランチの fetch とは並びうる（後の側が落ちうる。やり直せば通る）。コミットを指定した fetch（→「リモートの書き込みと失敗の分類」）は ref もコミットグラフも書かず、fetch の後の自動の保守も走らせないので、ほかの fetch・pull と並行して走っても互いを失敗させない——同じ worktree のネット操作を 1 つずつにする面の側の排他には載せない。
 
 ## 無応答の打ち切り
 
-**無出力が 120 秒続いた実行は SIGTERM で打ち切る。** 経過時間ではなく無出力時間で測るのは、巨大リポジトリの clone のような正当な長時間実行を切らないため——出力が流れている間は延命し、何も起きていないときだけ切る。そのため clone・fetch には `--progress` を渡す。GUI から起動した git は stderr が tty でないので既定では進捗を出さず、そのままでは無音と区別できない。
+**無出力が 120 秒続いた実行は SIGTERM で打ち切る。** 経過時間ではなく無出力時間で測るのは、巨大リポジトリの clone のような正当な長時間実行を切らないため——出力が流れている間は延命し、何も起きていないときだけ切る。そのため clone・fetch には `--progress` を渡す。GUI から起動した git は stderr が tty でないので既定では進捗を出さず、そのままでは無音と区別できない。`git worktree add` は、端末でなくても checkout の進捗を出すので、そのまま起動する。
 
 打ち切りに SIGTERM を使うのは、git 自身に後始末をさせるため。`.git/index.lock` も作りかけの clone 先も残らない（SIGKILL では残る）。
 
-打ち切った後は pipe の EOF を無期限には待たない。git が終了しても、その出力を継いだ孫プロセス（hook が背景に残した子・`git remote-ext`・gpg）が pipe を握っていれば EOF は来ない——待ちそのものが新しいハングになるので、猶予を過ぎたら諦めて返る。
+SIGTERM を送った後は、git が終わるのを 60 秒まで待つ。git が作りかけの worktree や clone 先を消している途中で、次の操作がそのフォルダに触れないようにするため。
 
-打ち切りは終了コードと別の値で伝える。終了コードでは起動失敗と区別できないため。打ち切られた操作を成功と読むか失敗と読むかは呼び出し側が決める——worktree 作成のように「実体が出来ていれば成功」と読み替える面がある（[worktree](../palette/worktree.md)）。
+git が終わった後は、pipe の EOF を無期限には待たない。git が終了しても、その出力を継いだ孫プロセス（hook が背景に残した子・`git remote-ext`・gpg）が pipe を握っていれば EOF は来ない——待ちそのものが新しいハングになるので、猶予を過ぎたら諦めて返る。
 
-**打ち切るかは「止められる人が見ているか」で決め、それは止める手が持つ。** 無出力の打ち切りは「何も起きていない」ことの推定でしかなく、hook・filter・署名・ネットの沈黙には当てはまらない。手を作る側だけがその事実を知っているので、手は作るときに「見ているか」を持ち、その手で走る段はどれも同じ扱いになる。利用者が起こした書き込み（ステージ・解除・破棄・コミット・amend・取り消し・pull・push・fetch）の手は見ている手で、前段の読み（選び直し・照合・push 先の解決・取り消しの下調べ）も含めて打ち切らず、利用者に止めさせる——ステージや破棄にも hook（post-index-change・post-checkout）や LFS の filter が走るので、「hook を走らせる操作か」では線を引けない。人が見ていない自動 fetch の手と、手を渡さない実行（観測・版の本文・グラフ・worktree パレット・clone）は打ち切る。例外として、pull・push の前提の判定に使う status の取り直しは観測と共有するので、書き込みの手の下では走らず、観測と同じく打ち切られうる。
+打ち切りは終了コードと別の値で伝える。終了コードでは起動失敗と区別できないため。打ち切られた操作を成功と読むか失敗と読むかは呼び出し側が決める——worktree の作成で、実体が出来た後の hook を打ち切ったときは、[worktree パレット](../palette/worktree.md)は成功、[ジョブの作業場](jobs.md#作業場を作る)は失敗と読む。
+
+**打ち切るかは「止められる人が見ているか」で決め、それは止める手が持つ。** 無出力の打ち切りは「何も起きていない」ことの推定でしかなく、hook・filter・署名・ネットの沈黙には当てはまらない。手を作る側だけがその事実を知っているので、手は作るときに「見ているか」を持ち、その手で走る段はどれも同じ扱いになる。利用者が起こした書き込み（ステージ・解除・破棄・コミット・amend・取り消し・pull・push・fetch）の手は見ている手で、前段の読み（選び直し・照合・push 先の解決・取り消しの下調べ）も含めて打ち切らず、利用者に止めさせる——ステージや破棄にも hook（post-index-change・post-checkout）や LFS の filter が走るので、「hook を走らせる操作か」では線を引けない。人が見ていない自動 fetch の手・ジョブの作業場を作る手（元にするブランチの fetch を含む）と、手を渡さない実行（観測・版の本文・グラフ・worktree パレット・clone）は打ち切る。例外として、pull・push の前提の判定に使う status の取り直しは観測と共有するので、書き込みの手の下では走らず、観測と同じく打ち切られうる。もう 1 つの例外は worktree の削除で、手によらず打ち切らない——`git worktree remove` は終わるまで何も出力しないので、打ち切ると、無出力の上限がそのまま時間の上限になり、ファイルの多い worktree を途中まで消して残すため。
 
 ## 止める手
 

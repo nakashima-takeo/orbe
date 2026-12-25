@@ -67,9 +67,9 @@ final class BackgroundProcessTests: OrbeTestCase {
     TestScratch.caseDir.appendingPathComponent(name).path
   }
 
-  private var pidFile: String { scratch("pid") }
+  var pidFile: String { scratch("pid") }
 
-  private var recordPID: String { "echo $! > '\(pidFile).tmp'; mv '\(pidFile).tmp' '\(pidFile)'" }
+  var recordPID: String { "echo $! > '\(pidFile).tmp'; mv '\(pidFile).tmp' '\(pidFile)'" }
 
   func touch(_ path: String) {
     FileManager.default.createFile(atPath: path, contents: nil)
@@ -87,7 +87,7 @@ final class BackgroundProcessTests: OrbeTestCase {
     return try XCTUnwrap(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
   }
 
-  private func isAlive(pidIn path: String) throws -> Bool {
+  func isAlive(pidIn path: String) throws -> Bool {
     kill(try pid(in: path), 0) == 0
   }
 
@@ -98,7 +98,7 @@ final class BackgroundProcessTests: OrbeTestCase {
     return false
   }
 
-  private func killProcess(pidIn path: String) {
+  func killProcess(pidIn path: String) {
     guard let pid = try? pid(in: path) else { return }
     kill(pid, SIGKILL)
   }
@@ -239,7 +239,7 @@ final class BackgroundProcessTests: OrbeTestCase {
       before: limit, "子が終わった後、上限より手前の期限で、汲み出しの猶予の予約が張られる", file: file, line: line)
   }
 
-  private var exitOnSignal: String {
+  var exitOnSignal: String {
     "while [ ! -e '\(scratch("exit"))' ] && [ -d '\(TestScratch.caseDir.path)' ]; do sleep 0.05; done;"
       + " exit 0"
   }
@@ -254,6 +254,44 @@ final class BackgroundProcessTests: OrbeTestCase {
       try isAlive(pidIn: pidFile), "前提: 孫は SIGTERM を無視して、pipe を握ったまま生きている（EOF は来ていない）")
 
     clock.advance(to: drain.deadline)
+    let grace = try XCTUnwrap(
+      clock.awaitReservation(where: { $0.owner == runTimers.id && $0.id > drain.id }),
+      "汲み出しの猶予の後、SIGKILL までの猶予の予約が張られる")
+    clock.advance(to: grace.deadline)
+
+    XCTAssertEqual(try outcome(of: pending).ending, .exited(0))
+    XCTAssertTrue(try isGone(pidIn: pidFile))
+  }
+
+  func testOutputWrittenAfterTheLeaderExitsIsReturned() throws {
+    let result = try outcome(of: start(timed(spec("(sleep 0.2; echo late) & exit 0"))))
+
+    XCTAssertEqual(result.ending, .exited(0))
+    XCTAssertEqual(text(result.stdout), "late\n")
+  }
+
+  func testStoppedGrandchildWithRedirectedOutputFinishesItsCleanup() throws {
+    let (ready, cleaned) = (scratch("ready"), scratch("cleaned"))
+    let process = timed(
+      spec(
+        "(trap 'sleep 0.2; : > \"\(cleaned)\"; exit 0' TERM; : > '\(ready)'; \(exitOnSignal))"
+          + " > /dev/null 2>&1; true"))
+    let pending = start(process)
+    awaitFile(ready, "前提: 孫が SIGTERM の trap を設定している")
+
+    process.stop()
+
+    XCTAssertEqual(try outcome(of: pending).ending, .stopped)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: cleaned))
+  }
+
+  func testStopAfterTheLeaderExitsKeepsItsEnding() throws {
+    let ready = scratch("ready")
+    let process = timed(spec("(: > '\(ready)'; exec sleep 30) & \(recordPID); \(exitOnSignal)"))
+    let pending = start(process)
+    _ = try awaitDrainGrace(ready: ready)
+
+    process.stop()
 
     XCTAssertEqual(try outcome(of: pending).ending, .exited(0))
     XCTAssertTrue(try isGone(pidIn: pidFile))
@@ -261,10 +299,7 @@ final class BackgroundProcessTests: OrbeTestCase {
 
   func testEscapedGrandchildHoldingPipeDoesNotBlockReturn() throws {
     let ready = scratch("ready")
-    let script =
-      #"/usr/bin/perl -e 'use POSIX; POSIX::setsid(); open(my $f, ">", $ARGV[0]); close($f); "#
-      + #"exec "sleep", "30";' "# + "'\(ready)' & \(recordPID); \(exitOnSignal)"
-    let pending = start(timed(spec(script)))
+    let pending = start(timed(spec("\(escapedChild(ready)); \(exitOnSignal)")))
     defer { killProcess(pidIn: pidFile) }
     let drain = try awaitDrainGrace(ready: ready)
 
@@ -273,5 +308,26 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertEqual(try outcome(of: pending).ending, .exited(0))
     XCTAssertTrue(
       try isAlive(pidIn: pidFile), "前提: 逃げた孫が pipe を握っていて EOF は来ていない（猶予で返った）")
+  }
+
+  func testMemberThatCannotBeKilledDoesNotBlockReturn() throws {
+    let ready = scratch("ready")
+    let pending = start(
+      timed(
+        spec("exec > /dev/null 2>&1; \(escapedParentOfUnkillable(ready)); \(exitOnSignal)")))
+    defer { killProcess(pidIn: pidFile) }
+    awaitFile(ready, "前提: 孫がグループから逃げている")
+    let limit = try awaitLimit(expected: Self.elapsedLimit)
+
+    touch(scratch("exit"))
+    let grace = try awaitGrace(before: limit, "子が終わった後、SIGKILL までの猶予の予約が張られる")
+    clock.advance(to: grace.deadline)
+    let last = try XCTUnwrap(
+      clock.awaitReservation(where: { $0.owner == runTimers.id && $0.id > grace.id }),
+      "SIGKILL の後、諦めるまでの猶予の予約が張られる")
+    clock.advance(to: last.deadline)
+
+    XCTAssertEqual(try outcome(of: pending).ending, .exited(0))
+    XCTAssertTrue(try isAlive(pidIn: ready), "前提: 回収されない子が、グループに残っている")
   }
 }
