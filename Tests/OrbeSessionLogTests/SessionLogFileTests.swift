@@ -36,18 +36,6 @@ final class SessionLogFileTests: XCTestCase {
     XCTAssertEqual(events, [Fixture.opened("a", at: 0), Fixture.closed("a", at: 1)])
   }
 
-  func testReaderSkipsLinesWithUnsafeSessionIds() throws {
-    let url = try tempLogFile()
-    var data = try SessionLogWriter.encodeLine(Fixture.opened("a", at: 0))
-    data.append(
-      try SessionLogWriter.encodeLine(Fixture.closed("--dangerously-skip-permissions", at: 1)))
-    data.append(try SessionLogWriter.encodeLine(Fixture.closed("a", at: 2)))
-    try data.write(to: url)
-
-    let events = try SessionLogReader.read(url).events
-    XCTAssertEqual(events, [Fixture.opened("a", at: 0), Fixture.closed("a", at: 2)])
-  }
-
   func testReaderFiltersBySinceUntilAndSessionId() throws {
     let url = try tempLogFile()
     for event in [

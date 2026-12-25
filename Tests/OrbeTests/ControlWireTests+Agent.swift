@@ -89,6 +89,15 @@ extension ControlWireTests {
   }
 
   func testResumeAgentRejectsUnsafeSessionIdBeforeReachingTarget() {
+    let noWindow = startWireWithoutTarget()
+    let noWinRes = noWindow.request(
+      id: 1, method: "resume_agent",
+      params: ["command": "claude", "sessionId": "--dangerously-skip-permissions"])
+    XCTAssertEqual(errorCode(noWinRes), -32602, "ウィンドウ未接続でも制御キュー上で拒否する")
+    XCTAssertEqual(
+      (noWinRes?["error"] as? [String: Any])?["message"] as? String, "invalid sessionId")
+    noWindow.teardown()
+
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
 

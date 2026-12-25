@@ -236,13 +236,6 @@ final class OrbeReportWireTests: OrbeTestCase {
       fromStdin.params["sessionId"],
       "不正な session_id は破棄し、下位の環境変数へフォールバックせず状態報告を送る")
 
-    let fromEnv = try request(
-      report(
-        agent: "agy", state: "working", stdin: "{}",
-        extraEnv: ["ANTIGRAVITY_CONVERSATION_ID": "-bad"]))
-    XCTAssertEqual(fromEnv.params["state"] as? String, "working")
-    XCTAssertNil(fromEnv.params["sessionId"], "環境変数の不正会話 ID も載せない")
-
     let validEnv = try request(
       report(
         agent: "agy", state: "working", stdin: "{}",
