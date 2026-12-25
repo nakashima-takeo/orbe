@@ -1,16 +1,6 @@
 import Foundation
 
-// MARK: - リモートとの書き込み（fetch・pull・push）
-
-/// リモートとの書き込み。前段の読みも含めてどの段も `handle` の下で走り（打ち切るかは手が決める）、`onProgress` を受ける
-/// ものは進捗（git の語の行）を届いた順に渡す。ユーザーの設定（既定の remote・prune・`pull.rebase`・`push.default`・`pushRemote`・
-/// `core.sshCommand`・credential helper）はそのまま効く。completion は main で返る。
-///
-/// 前提（upstream とその ref・detached・push 先・止まった操作）は本体の git を起こす前に判定する。`branch` は呼んだ時点の status の
-/// ブランチで、nil（分からない）ならブランチに依る判定を飛ばして git に任せる。
 extension GitRepo {
-  /// 取ってくる。`handle` が見ていない手なら人が見ていない実行（裏の fetch）——無出力で打ち切り（進捗の行が延命する）、
-  /// askpass・資格情報の窓を出させず、FETCH_HEAD を書かない（端末で FETCH_HEAD を使う手順を動かさない）。
   func fetch(
     onProgress: @escaping (String) -> Void, handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
@@ -23,11 +13,6 @@ extension GitRepo {
     ) { completion(.ofRemote($0)) }
   }
 
-  /// コミットを名指しして取ってくる（PR の diff に要るコミットが手元に無いとき）。ref・FETCH_HEAD・タグを 1 つも書かず、
-  /// コミットグラフも書かず、サブモジュールにも降りず、fetch の後の自動の保守も走らせない——ほかの fetch・pull と ref・
-  /// コミットグラフのロックを取り合わないので、ネット操作の排他に載せなくてよい。人が頼んだ通信ではないので、裏の fetch と
-  /// 同じく askpass・資格情報の窓を出させない（ssh-agent の側の承認は封じられない）。`commits` が空なら git を起こさずに
-  /// 成功で返す——コミットの無い fetch は設定の refspec で ref を書く。
   func fetch(
     commits: [String], from remote: String, handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
@@ -42,14 +27,10 @@ extension GitRepo {
     ) { completion(.ofRemote($0)) }
   }
 
-  /// 取り込む。merge か rebase かはユーザーの設定のまま。競合で止まったかは、pull の前に無かった止まった操作が
-  /// 後に在るかで読む（stderr の字面で読まない）。
   func pull(
     branch: GitStatus.Branch?, onProgress: @escaping (String) -> Void, handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
   ) {
-    // 止まった操作を先に見る——rebase の途中は HEAD が detached で upstream も無いので、逆の順では「ブランチに居ない」
-    // 「upstream が無い」に化ける。
     let before = GitWorktreeOperationProbe.detect(worktreeAt: root)
     if case .inProgress(let operation) = before {
       return Self.fail(.operationInProgress(operation), completion)
@@ -72,11 +53,6 @@ extension GitRepo {
     }
   }
 
-  /// 送る。upstream があれば `git push` をユーザーの設定のまま走らせる。無ければ利用者の push 先の設定
-  /// （`branch.<name>.pushRemote` → `remote.pushDefault` → `branch.<name>.remote` の順に git が解決する）の remote へ、
-  /// どれも無ければ origin へ、upstream を付けて出す（`-u <remote> HEAD`）。upstream を付けるのは先行/遅れを読むため
-  /// （Dispatch の「push 先の無いブランチは origin とみなす」と同じ解決）。名前と付け先は実行時の HEAD から git が
-  /// 決めるので、status が古くても別のブランチを送らない。拒否は `--porcelain` の機械向けの行で読む。
   func push(
     branch: GitStatus.Branch?, onProgress: @escaping (String) -> Void, handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
@@ -98,9 +74,6 @@ extension GitRepo {
     }
   }
 
-  /// ブランチの push 先の remote。設定が無ければ origin、origin も無ければ nil。git が解決する
-  /// `%(push:remotename)` を読む（`GitHubRemoteLedger` と同じ。空か `.` は設定が無い）。ブランチ名は glob の文字を
-  /// 持てないので、パターンは自分自身と、その下の階層にだけ当たる——完全一致の行を採る。
   func pushRemote(
     ofBranch name: String, handle: GitRunner.Handle,
     completion: @escaping (Result<String?, GitWriteFailure>) -> Void
@@ -123,7 +96,6 @@ extension GitRepo {
     }
   }
 
-  /// `%(refname)%00%(push:remotename)` の出力から、`ref` の行の push 先。
   private static func configuredPushRemote(_ listed: String, ref: String) -> String? {
     for line in listed.split(separator: "\n") {
       let fields = line.split(separator: "\0", omittingEmptySubsequences: false)
@@ -132,11 +104,6 @@ extension GitRepo {
     return nil
   }
 
-  /// push の失敗。送れなかった ref は `--porcelain` の `!` 行（`!\t<from>:<to>\t<要約>`）に出る——どれも
-  /// `[rejected] (fetch first)`・`[rejected] (non-fast-forward)` なら「拒否された（先に取り込みが要る）」。それ以外の `!` 行が
-  /// あれば（サーバの hook が断った `[remote rejected]`・取り込んでも直らない `[rejected] (already exists)` 等）「断られた」で、
-  /// 要約を理由の頭に置く。`--porcelain` では要約が stdout へ移り、stderr には「failed to push some refs」しか残らないため。
-  /// `!` 行が無ければ「その他」。
   static func pushFailure(_ output: GitRunner.Output) -> GitWriteFailure? {
     let failure = GitWriteFailure.ofRemote(output)
     guard case .reason(let reason) = failure else { return failure }

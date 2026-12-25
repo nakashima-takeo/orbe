@@ -1,8 +1,6 @@
 import Darwin
 import Foundation
 
-// MARK: - 部分操作の index / HEAD 検査と blob 読み
-
 extension GitRepo {
   enum PartialIndexState {
     case absent
@@ -46,8 +44,6 @@ extension GitRepo {
   }
 
   private static let regularFileModes: Set<String> = ["100644", "100755"]
-
-  // MARK: - index / HEAD 検査
 
   func inspectIndex(
     path: String, handle: GitRunner.Handle,
@@ -97,7 +93,6 @@ extension GitRepo {
   ) -> Result<RawIndexRecord?, GitWriteFailure> {
     var stageZero: RawIndexRecord?
     for record in stdout.split(separator: 0) {
-      // `<mode> <oid> <stage>\t<path>`
       guard let line = String(bytes: record, encoding: .utf8),
         let tab = line.firstIndex(of: "\t")
       else { continue }
@@ -144,7 +139,6 @@ extension GitRepo {
     _ stdout: Data, matching path: String
   ) -> Result<PartialHeadState, GitWriteFailure> {
     for record in stdout.split(separator: 0) {
-      // `<mode> <type> <oid>\t<path>`
       guard let line = String(bytes: record, encoding: .utf8),
         let tab = line.firstIndex(of: "\t")
       else { continue }
@@ -160,8 +154,6 @@ extension GitRepo {
     }
     return .success(.absent)
   }
-
-  // MARK: - 版の作業ツリー姿取得
 
   func loadIndexDecoded(
     _ indexState: PartialIndexState, handle: GitRunner.Handle,

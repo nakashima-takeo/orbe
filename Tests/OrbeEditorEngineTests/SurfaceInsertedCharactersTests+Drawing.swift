@@ -5,18 +5,13 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 差し込んだ字の描き方。基準は、差し込む字を初めから行の中身に持つ面——同じ字が、同じ位置に、同じ色と地で描かれる。空白の点
-/// だけは、本文の字なら差し込みの無い本文の行で、差し込んだ字なら字を取った行で決まる。壊れると、消えた字が無関係な色で出る・
-/// 差し込みの後ろの字の色と地がずれる・語を消した跡に残った空白の点が消える・置き直した差し込みが古い字のまま残る。
 extension SurfaceInsertedCharactersTests {
-  /// 描いた字か図形 1 つ。
   private struct Drawn: Equatable {
     let rect: SIMD4<Float>
     var uv = SIMD2<Float>()
     let color: UInt32
   }
 
-  /// 1 コマに描いた字と、字の範囲の地と取り消し線と、装備（空白の点・URL の下線）と、選択と、強調の地。
   private struct Drawing: Equatable {
     var glyphs: [Drawn] = []
     var grounds: [Drawn] = []
@@ -48,7 +43,6 @@ extension SurfaceInsertedCharactersTests {
     }
   }
 
-  /// 役割ごとの色も持つ、字の見え方 3 つ（1 つ目は取り消し線も）。
   private var colored: SurfacePresentation {
     var presentation = inline
     presentation.characterStyles = [
@@ -65,8 +59,6 @@ extension SurfaceInsertedCharactersTests {
     init(_ content: SurfaceContent) { rowSourceContent = content }
   }
 
-  /// 行の字 1 つ（UTF-16）と、その見え方。`piece` は、続きの字が同じ範囲の字かを見分ける番号。`isDotted` は、元の行で点の出る
-  /// 空白か。
   private struct Unit {
     var unit: UInt16
     var role: SyntaxRole?
@@ -75,7 +67,6 @@ extension SurfaceInsertedCharactersTests {
     var isDotted = false
   }
 
-  /// 字の列 `lines` を中身に持つ本文と、その字の範囲。
   private func content(
     _ lines: [[Unit]]
   ) -> (content: SurfaceContent, characters: SurfaceCharacters.Rows) {
@@ -103,7 +94,6 @@ extension SurfaceInsertedCharactersTests {
     return (SurfaceContent(text: text, roles: roles, version: 0), characters)
   }
 
-  /// 乱数の字の列。`hasRoles` なら役割も置く。
   private func units(hasRoles: Bool, _ generator: inout SplitMix) -> [Unit] {
     let pieces = Self.leftToRight.filter { $0 != "👍🏽" } + ["\u{202E}"]
     var units = line(&generator, of: pieces).utf16.map { Unit(unit: $0) }
@@ -129,7 +119,6 @@ extension SurfaceInsertedCharactersTests {
     return units
   }
 
-  /// 字の列 `lines` に、差し込み `rows` の字（出どころは `sources`）を継ぎ足したもの。
   private func merged(
     _ lines: [[Unit]], _ rows: InsertedCharacters.Rows?, _ sources: [[[Unit]]]
   ) -> [[Unit]] {
@@ -142,7 +131,6 @@ extension SurfaceInsertedCharactersTests {
             unit: unit.unit, role: unit.role, style: span.style, piece: 1000 + index,
             isDotted: unit.isDotted)
         }
-        // 前後に分かれた本文の範囲は、別の範囲になる。
         let column = span.columns.lowerBound
         for later in lines[entry.row.line].indices[column...] where !units.isEmpty {
           lines[entry.row.line][later].piece += 10_000
@@ -153,7 +141,6 @@ extension SurfaceInsertedCharactersTests {
     return lines
   }
 
-  /// 字の列 `body` の本文と、出どころ `sources` を指す差し込んだ行と、字の範囲を置いた面。
   private func opened(
     _ body: [[Unit]], _ sources: [[[Unit]]], wraps: Bool,
     _ inserted: InsertedCharacters = InsertedCharacters()
@@ -183,7 +170,6 @@ extension SurfaceInsertedCharactersTests {
         insertedCharacters: inserted))
   }
 
-  /// 文書の行に描いた点の中心（pt。左上から）のうち、区画の中に見えているもの。`dots` は描いた点か、点の出る空白の中心。
   private func visible(_ dots: [SIMD2<Double>], on opened: Opened) -> [SIMD2<Double>] {
     let surface = opened.surface
     let area = surface.surfaceLayout.text
@@ -195,7 +181,6 @@ extension SurfaceInsertedCharactersTests {
     }.sorted { ($0.y, $0.x) < ($1.y, $1.x) }
   }
 
-  /// 字の列 `lines` を文書の行の中身に持つ面 `reference` の、点の出る空白の中心。
   private func dots(of lines: [[Unit]], on reference: Opened) throws -> [SIMD2<Double>] {
     let surface = reference.surface
     let env = try XCTUnwrap(surface.bodySite.editingEnvironment())
@@ -218,9 +203,6 @@ extension SurfaceInsertedCharactersTests {
     XCTFail("\(label) \(index) 番目: \(actual[index]) は \(expected[index]) と違う")
   }
 
-  /// 差し込みを乱数で置き直しながら、文書の行・差し込んだ行のどちらでも、折り返す面でも横に送る面でも、基準の面と同じに描く
-  /// （基準の面の文書の行は役割を持てないので、文書の行へは、役割の無い出どころ 0 から差し込む）。
-  /// 面は使い回すので、前のコマで描いた段の使い回しも、置き直した差し込みに合う。
   func testInsertedCharactersAreDrawnLikeTheLinesOwnCharacters() throws {
     var generator = SplitMix(seed: 0x9d)
     var (groundCount, dotCount, wrapCount) = (0, 0, 0)
@@ -278,13 +260,10 @@ extension SurfaceInsertedCharactersTests {
     XCTAssertGreaterThan(wrapCount, 20, "前提: 折り返す行がある")
   }
 
-  /// 点の出る空白は、本文の字なら本文の行で、差し込んだ字なら字を取った行で決まる——語を消した跡の二重の空白と、行末に残った空白に
-  /// 出て、消えた字の中の 1 個の空白には、本文の空白に接しても出ない。
   func testDotsFollowTheLineEachSpaceComesFrom() throws {
     struct Case {
       let body: String
       let removed: String
-      /// 差し込む字と、差し込む列。
       let text: Range<Int>
       let column: Int
       let dots: [Int]
@@ -316,7 +295,6 @@ extension SurfaceInsertedCharactersTests {
     }
   }
 
-  /// 本文の字の構文の色は、差し込みがあっても元の字に付いたまま。差し込んだ字は、出どころの役割の色。
   func testTheBodyKeepsItsSyntaxColorsAroundAnInsertion() throws {
     let opened = try open("let abc = 1 // note\n", size: CGSize(width: 800, height: 200))
     let inks = {
@@ -333,14 +311,12 @@ extension SurfaceInsertedCharactersTests {
         sources: [source],
         insertedCharacters: inserting(0..<3, ofLine: 0, at: 5..<6, line: 0)))
     let colors = try inks()
-    // 空白は字形を持たないので、列 5 の前の字形は「leta」の 4 つ。
     XCTAssertEqual(Array(colors[..<4]), Array(plain[..<4]))
     XCTAssertEqual(Array(colors[7...]), Array(plain[4...]))
     XCTAssertEqual(Set(colors[4..<7]).count, 1)
     XCTAssertFalse(plain.contains(colors[4]), "差し込んだ字は、見え方の役割の色")
   }
 
-  /// 選択・強調・⌘ を押したときの URL の下線は、差し込んだ字に掛からない。
   func testSelectionsAndHighlightsAndUnderlinesSkipTheInsertion() throws {
     for inserted in ["old", "אבג"] {
       let url = "https://example.com/path"
@@ -373,7 +349,6 @@ extension SurfaceInsertedCharactersTests {
     }
   }
 
-  /// 運ぶ選択の像の枠は、選択の地の全部を囲む——右から左の字の途中の差し込みで、選択が見た目の順でない区間に分かれても。
   func testTheDragImageSurroundsTheWholeSelection() throws {
     let opened = try opened(
       "שלום עולם\n", source: ["אב"], inserting(0..<2, ofLine: 0, at: 4..<4, line: 0))

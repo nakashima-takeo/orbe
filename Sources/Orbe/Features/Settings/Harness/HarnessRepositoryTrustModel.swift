@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 「リポジトリの信頼」確認面の表示データ。`.orbe/` の静的プレビューは、表示しなかった部分も含めて
-/// 不可視文字を全件走査した結果を持つ。
 struct HarnessRepositoryTrustModel: Equatable {
   enum State: Equatable {
     case unresolved
@@ -16,7 +14,6 @@ struct HarnessRepositoryTrustModel: Equatable {
     let replacesUser: Bool
     let isInvalid: Bool
     let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
-    /// `nil` は定義エラーで配下を読み込んでいない。
     let items: HarnessExtensionPackageItems?
   }
 
@@ -115,14 +112,12 @@ struct HarnessRepositoryTrustModel: Equatable {
   }
 }
 
-/// 信頼の付与と取消。書込はサブパレット自身の変更として要約セッション経由で行う。
 @MainActor
 struct HarnessRepositoryTrustActions {
   let context: HarnessSettingsContext
   let summary: HarnessExtensionSummarySession
   let l10n: LocalizationStore
 
-  /// 成功で `nil`、失敗で表示用の理由を返す。
   func trust() -> String? {
     guard let scope = context.repositoryTarget?.scope else { return nil }
     return perform { try context.configStore.setRepositoryTrust(scope: scope) }
@@ -142,7 +137,6 @@ struct HarnessRepositoryTrustActions {
     }
   }
 
-  /// 確認面を `palette` へ投影する（`customBody` 単体・カードがキーを受ける）。
   func render(
     model: HarnessRepositoryTrustModel, breadcrumb: String, into palette: PaletteModel,
     onTrust: @escaping () -> Void, onRevoke: @escaping () -> Void

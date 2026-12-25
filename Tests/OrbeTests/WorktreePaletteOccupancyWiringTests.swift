@@ -6,15 +6,8 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree パレットに渡す占有（`WorktreeOccupancy`）が、全 workspace × 全タブ（休眠 workspace も含む）と
-/// エディターの未保存の文書から組まれることを固定する。占有は「使用中の worktree は消せない」の判定材料で、
-/// 前面 workspace だけを見ると背景で開いたままの worktree を掃除でき、未保存の文書を占有から落とすと編集を保存先ごと失う。
-/// どのタブがアクティブかは Branches の一覧の「現在」の材料で、取り違えると別の worktree に「現在」が付く。
-///
-/// 重要: 実 NSWindow に SurfaceView を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
 
-  /// 前面 workspace（素のタブ 1 枚）と、休眠 workspace（agent 付きタブ 1 枚）で起動する。
   private func restore() throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -34,8 +27,6 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     return WindowController()
   }
 
-  /// 前面タブは報告済み cwd と agent 状態を、休眠 workspace のタブは復元 cwd（agent 状態なし）を載せる。文書は未保存のものだけを、
-  /// タブの cwd の外にあるものも含めて載せる。削除の直前に読む値には、パレットを開いた後にできた未保存の文書も入る。
   @MainActor
   func testWorktreePaletteReceivesOccupancyOfEveryTabIncludingDormantWorkspaces() throws {
     let wc = try restore()
@@ -67,7 +58,6 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
       Set(provider.currentUsage().unsavedDocuments), [edited.url.path, saved.url.path])
   }
 
-  /// どのタブの cwd とも別のフォルダのファイルを、タブのエディターで開く。
   @MainActor
   private func openDocument(_ name: String, in tab: WorkspaceTab) throws -> EditorDocument {
     let url = TestScratch.caseDir.appendingPathComponent(name)
@@ -80,8 +70,6 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     document.surface.placeView.perform(Selector(("insertText:")), with: "x")
   }
 
-  /// 休眠ハーネスタブはエントリ復号・起床を伴わずに会話 DB の正本 cwd を占有判定へ載せ、
-  /// DB 未存在時はキャッシュ cwd へフォールバックする。
   @MainActor
   func testDormantHarnessOccupancyUsesCanonicalDbCwdWithoutWakingAndFallsBackWhenMissing() throws {
     let brokenEntryConvId = UUID()
@@ -119,7 +107,6 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     XCTAssertTrue(wc.harnessConversationStore.isAvailable)
     wc.dismissPalette()
 
-    // 会話 DB が利用不可のときはキャッシュ cwd へフォールバックし、休眠ハーネスタブも起こさない。
     wc.harnessConversationStore.close()
     XCTAssertFalse(wc.harnessConversationStore.isAvailable)
     wc.showWorktreePalette()
@@ -152,13 +139,11 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
               model: nil, agentSessionId: "agent-s1", startSeq: 0,
               newEntries: [.message(text: "hello")])
           ])))
-    // エントリ JSON が壊れていてもヘッダ照会（SELECT cwd）は復号しないため正本 cwd を取得できる。
     try opened.database.db.run(
       "UPDATE entries SET payload_json = '{broken' WHERE conversation_id = ?",
       [.text(id.uuidString)])
   }
 
-  /// 軽量ヘッダ照会は実 `SQLITE_NOTADB` 発生時にも `faultIfBroken` / `onFault` を発火せず `nil` を返す。
   @MainActor
   func testReadOnlyCanonicalCwdReturnsNilWithoutFaultingStoreOnDbError() throws {
     let folder = TestScratch.caseDir.appendingPathComponent(
@@ -203,7 +188,6 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     XCTAssertTrue(store.isAvailable, "SQLITE_NOTADB でも読み取り専用照会は DB 接続を遮断しない")
     XCTAssertEqual(faults, [], "SQLITE_NOTADB でも読み取り専用照会は onFault を発火しない")
 
-    // 対の検証: 同じ破損 DB へ通常照会を行うと SQLITE_NOTADB で isAvailable == false・onFault 1 回。
     XCTAssertThrowsError(try store.listConversations())
     XCTAssertFalse(store.isAvailable)
     XCTAssertEqual(faults.count, 1)

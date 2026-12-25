@@ -1,10 +1,7 @@
 import SwiftUI
 
-/// 統合モデルポップオーバーの中身（検索欄・任意の状態帯・CLI 別の一覧）。器（`GlassPanel`）と位置は
-/// `HarnessAnchoredPopoverOverlay` が与える。
 struct HarnessModelPopoverCard: View {
   @Bindable var model: HarnessModelPaletteModel
-  /// 器に許す最大の高さ。一覧はここから検索欄・状態帯の高さを引いた残りと `310pt` の小さい方で内部スクロールする。
   let maxHeight: CGFloat
   @FocusState private var focus: PaletteFocus?
   @State private var listHeight: CGFloat = 0
@@ -181,7 +178,6 @@ struct HarnessModelPopoverCard: View {
   }
 }
 
-/// CLI 見出し（左に CLI 名、右に別 CLI 切替不可の理由か代表プールの使用量と、モデル候補の取得／再取得ボタン）。
 private struct HarnessModelPopoverSectionHeader: View {
   let section: HarnessModelPopoverSection
   let isFirst: Bool
@@ -323,7 +319,6 @@ private struct HarnessModelPopoverSectionHeader: View {
   }
 }
 
-/// 利用枠ごとのサブ見出し（左に枠名、右にその枠の使用量）。
 private struct HarnessModelPopoverPoolSubheader: View {
   let pool: HarnessQuotaPool
   let isReserved: Bool
@@ -351,7 +346,6 @@ private struct HarnessModelPopoverPoolSubheader: View {
   }
 }
 
-/// 見出し右端の `温存中`（使用量の代わりに控えめに示す）。
 private struct HarnessReservedInlineText: View {
   var allowsTruncation = false
   @Environment(\.localization) private var l10n

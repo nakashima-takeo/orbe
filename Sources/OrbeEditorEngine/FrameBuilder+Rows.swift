@@ -1,13 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// 見えている縦の並び——文書の行（行の型の地・本文・装備・選択・強調・行番号・記号・印・頭の線）と差し込んだ行（行の型の
-/// 地・出どころの行の字と空白の点・番号・記号・頭の線）と畳みの帯（→ `FrameBuilder+Bands`）と絵の差し込み
-/// （→ `FrameBuilder+Zones`）と、面が行を揃えるために作る空き（→ `FrameBuilder+Gaps`）。行の上書きか、引いている範囲の上書きのある行は、地と頭の線をその色で描く（記号は
-/// 行の型のまま）。折り返した行（文書の行と差し込んだ行）では、行の地は行の全部の段に、頭の線は行の高さの全部に、行番号と
-/// 記号は 1 段目にだけ出し、字・装備（・文書の行の選択と強調）は段ごとに、続きの段は字下げの分だけ右に描く。
 extension FrameBuilder {
-  /// 縦の並びで見えている項目を描く。
   func drawRows(_ source: Source, _ content: SurfaceContent, cache: LineLayoutCache, _ c: Context) {
     let g = c.g
     let rows = g.rows
@@ -70,8 +64,6 @@ extension FrameBuilder {
     drawActionGutter(source, lineCount: content.text.lineCount, c)
   }
 
-  /// 段 1 つの字の範囲の地・装備・⌘ を押したポインタの下の URL `link`（行の列）の下線・重ねるもの・強調の地・字を、
-  /// 段の字下げの分だけ右に描く。
   private func drawSegment(
     _ item: RowInFrame, link: Range<Int>?, _ source: Source, roles: inout RoleRuns.Cursor,
     _ c: Context
@@ -89,7 +81,6 @@ extension FrameBuilder {
     if c.g.rows.wrapping == nil { longestLine = max(longestLine, width) }
   }
 
-  /// 行の型の記号を、記号の列の中央に置く（本文の字体）。
   func drawSign(
     _ style: LineInk, baseline: Double, cache: LineLayoutCache, _ source: Source, _ c: Context
   ) {
@@ -109,10 +100,6 @@ extension FrameBuilder {
     }
   }
 
-  /// 見えている塊 `blocks` のうち、差し込んだ行の行の型の地と記号と、出どころの行の字（出どころの役割の色）と、字の範囲の
-  /// 地と、空白の点と、2 列の面の左の列の番号を置く（強調の地・選択の地・キャレット・URL の下線は無い——選べない行だから）。
-  /// 塊の中は、見えている最初の差し込んだ行から描く（消したファイルの塊は数万行になる）。相手と同じ高さの空きには、空きの
-  /// 地を置く。
   private func drawInsertedLines(
     _ blocks: Range<Int>, _ source: Source, cache: LineLayoutCache, _ c: Context
   ) {
@@ -128,8 +115,6 @@ extension FrameBuilder {
     }
   }
 
-  /// 塊 `block` の `line` 行目の差し込んだ行 `inserted`——地は行の全部の段に、頭の線は行の高さの全部に、記号と番号は
-  /// 1 段目に置く。行の高さのうち段の数を超える分には、空きの地を置く。
   private func drawInsertedLine(
     _ inserted: InsertedLine, at item: (block: Int, line: Int), _ source: Source,
     cache: LineLayoutCache, _ c: Context
@@ -183,7 +168,6 @@ extension FrameBuilder {
     drawInsertedText(text, at: item, cache: cache, c)
   }
 
-  /// 行へ差し込む字 `insertions` の見え方の元（差し込みが無ければ nil）。
   private func insertedInk(_ insertions: LineInsertions?, _ source: Source) -> InsertedInk? {
     guard let insertions,
       source.material.rowSourceContents.indices.contains(insertions.source)
@@ -193,7 +177,6 @@ extension FrameBuilder {
       spans: insertions.spans, roles: origin.roles, start: origin.text.lineStart(insertions.line))
   }
 
-  /// 差し込んだ行の字の元——出どころの写しの行と、その行の字の範囲と、その行へ差し込む字。
   private struct InsertedText {
     let row: Int
     let source: Int
@@ -202,8 +185,6 @@ extension FrameBuilder {
     let inserted: InsertedInk?
   }
 
-  /// 塊 `item.block` の `item.line` 行目の差し込んだ行の字 `text` と、字の範囲の地と空白の点を、見えている段ごとに置く（続きの
-  /// 段は字下げの分だけ右）。組版は行の中身を鍵にした段で引く。
   private func drawInsertedText(
     _ text: InsertedText, at item: (block: Int, line: Int), cache: LineLayoutCache, _ c: Context
   ) {
@@ -243,7 +224,6 @@ extension FrameBuilder {
     }
   }
 
-  /// 差し込んだ行（か、その段）の字の範囲の地・空白の点・字を置き、幅（pt）を返す。
   private func drawInserted(
     _ laid: LaidOutLine, at place: SegmentPlace, _ origin: SurfaceContent, _ c: Context
   ) -> CGFloat {
@@ -255,15 +235,12 @@ extension FrameBuilder {
     return drawText(laid, at: place, visible, roles: &roles, c)
   }
 
-  /// 字を置く段（折り返さない行なら行全体）——役割の並びの座標で表した行頭のオフセットと、上端の y と、段の字の見え方。
   struct SegmentPlace {
     let start: Int
     let top: Double
     let characters: SegmentCharacters
   }
 
-  /// 段の字を置き、段の幅（末尾の印を含む、pt）を返す。置くのは横に見えている字だけで、役割は 1 つの読み口で引き、色は
-  /// 役割の連なりか字の範囲を出たときだけ引く。
   func drawText(
     _ line: LaidOutLine, at segment: SegmentPlace, _ visible: VisibleGlyphs,
     roles: inout RoleRuns.Cursor, _ c: Context
@@ -291,7 +268,6 @@ extension FrameBuilder {
     return drawOmittedMark(line, baseline: baseline, c)
   }
 
-  /// 打ち切った行の末尾の「ほか N 字」を置き、行の幅（末尾の印を含む、pt）を返す。
   func drawOmittedMark(_ line: LaidOutLine, baseline: Double, _ c: Context) -> CGFloat {
     guard let mark = line.omittedMark else { return line.width }
     let g = c.g
@@ -308,31 +284,21 @@ extension FrameBuilder {
 }
 
 extension FrameBuilder {
-  /// このコマで描く段 1 つ。
   struct RowInFrame {
     let row: Int
-    /// 行頭と次の行頭のオフセット。
     let start: Int
     let end: Int
-    /// 行の中の段と、段の字下げ（pt）。
     let segment: Int
     let indent: Float
-    /// 段を組んだ結果と、段に重ねるもの（どちらも位置は段の頭から）。
     let laid: LaidOutLine
     let overlay: SegmentOverlays
-    /// 段の字の見え方。
     let characters: SegmentCharacters
 
-    /// 段の区間と、行の対応。
     var range: SegmentRange { characters.range }
     var map: ShownMap { characters.map }
-    /// 段の頭のオフセット。
     var head: Int { start + map.column(at: range.start) }
   }
 
-  /// 見えている行の区間の列 `runs`（上から。畳んだ行を除いた続きの範囲ごと）の、見えている段を組む（組版のキャッシュの
-  /// コマはここで終える）。行頭は区間ごとにロープを 1 度辿って引き、前のコマで描いていない段のある行だけ中身を読む（行の
-  /// 中身・描く単位の列・装備は行ごとに 1 回）。
   func layRows(
     _ runs: [ClosedRange<Int>], _ source: Source, text: TextRope, cache: LineLayoutCache,
     _ c: Context

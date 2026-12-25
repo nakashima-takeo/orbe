@@ -7,12 +7,6 @@ import os
 
 @testable import OrbeEditorEngine
 
-/// 絵の差し込みは本文と同じコマに描かれる——窓を出さず画面外に、テストが 1/120 秒ごとに打つ刻みで描き、合成のはじき
-/// （6000pt/s）と端の弾みを流しながら、描画スレッドが出したコマを 1 枚ずつ読む。出来事とコマの時刻はテストが決め、刻みの
-/// 時刻までの出来事を面へ流してから、その刻みのコマを描かせる。読んだコマから、絵の差し込みの上端・下端と、上下の
-/// 印の行（全角の塗りの字）の字の画素の距離を引く。絵の差し込みと本文が同じコマに組まれていれば、距離はどのコマでも
-/// 同じ。壊れると（絵の差し込みを別の刻み・別の位置で描くと）、速いスクロールの間に絵の差し込みが本文の空きから離れたり
-/// 行に重なったりする。
 @MainActor
 final class SurfaceZoneFramesTests: EngineTestCase {
   func testZonesStayInTheGapThroughAFlickAndABounce() throws {
@@ -59,8 +53,6 @@ final class SurfaceZoneFramesTests: EngineTestCase {
     XCTAssertGreaterThan(gaps.below.min() ?? 0, 0, "絵の差し込みは下の行の字に重ならない")
   }
 
-  /// はじく: 80ms で速さ `peak`（pt/秒。正は下へ送る）まで上げて離し、OS の momentum の出来事（0.95 倍ずつ落ちる列）が
-  /// 続く。時刻 `now` から始め、出来事が尽きた後も 0.3 秒ぶんの刻みを打ち、`now` を最後の刻みの時刻へ進める。
   private func flick(
     _ surface: MetalTextSurface, peak: Double, target: CapturingTarget, now: inout Double
   ) {
@@ -100,7 +92,6 @@ final class SurfaceZoneFramesTests: EngineTestCase {
     }
   }
 
-  /// 時刻 `now` の刻みを打つ（コマは次の刻みの時刻に画面に出る予定）。描いたら、そのコマが読まれるまで待つ。
   private func tick(_ surface: MetalTextSurface, at now: Double, target: CapturingTarget) {
     surface.flush()
     let id = surface.placed.id
@@ -110,8 +101,6 @@ final class SurfaceZoneFramesTests: EngineTestCase {
   }
 }
 
-/// 描いたコマの画素から、絵の差し込み（`zoneX` の列で、絵の差し込みの塗りの画素が続く行）ごとに、上端と上の印の行の字の
-/// 下端・下端と下の印の行の字の上端の距離（画素）を引く。印の行は `markerX` の列で明るい画素の行。
 private final class FrameProbe: Sendable {
   struct Gaps {
     var above: [Int] = []
@@ -170,19 +159,13 @@ private final class FrameProbe: Sendable {
   }
 }
 
-/// 画面外のテクスチャ 3 枚へ出し、GPU が描き終えたコマを読んで `FrameProbe` に渡し、「画面に出た」を知らせてから、読み
-/// 終えたことを main へ知らせる（テストが次の刻みを打つ前に、描画スレッドが「画面に出た」を受け取る）。描く先を取った
-/// 回数（描いたコマの数）と、読み終えたコマの数を数える。
 private final class CapturingTarget: FrameTarget, @unchecked Sendable {
   private let textures: [MTLTexture]
   private let probe: FrameProbe
   private var next = 0
   private let count = OSAllocatedUnfairLock(initialState: 0)
 
-  /// 描く先を取った回数（描いたコマの数）。
   var acquired: Int { count.withLock { $0 } }
-  /// 読み終えたコマの数。読み手が main のキューで足すので、これを条件に待つ main は、見直しの間隔を待たずに読み終えた
-  /// 知らせで起きる。
   @MainActor private(set) var delivered = 0
 
   init(device: MTLDevice, probe: FrameProbe) {

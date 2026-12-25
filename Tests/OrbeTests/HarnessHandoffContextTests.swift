@@ -4,18 +4,11 @@ import XCTest
 
 @testable import Orbe
 
-/// 親ハンドオフで新親へ渡す引き継ぎ文脈（`HarnessHandoffContext`）の決定論的な抽出と上限を守る。
-/// 保存済み会話を `HarnessHub.makeResumed` で復元した本物のセッション木から抽出する（プロセスは起動しない）。
-///
-/// 壊れると何が起きるか: 新親が直近の変更ファイル・続行できる子・対話の流れを取り違える、上限を超えた巨大な
-/// システムプロンプトで新 CLI の起動に失敗する、履歴内の文字列で境界タグを偽装される。
 @MainActor
 final class HarnessHandoffContextTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
   typealias Fixture = HarnessHandoffContextFixture
 
-  /// 変更ファイルは親の正本上の活動位置（子の差分は子の最終活動位置）で新しい順に並び、同一パスの差分行数は合算する。
-  /// 作業ディレクトリ配下は相対パスにし、失敗したツールの差分は数えない。
   func testChangedFilesFollowRootAnchorsMergeLineCountsAndNormalizeCwd() throws {
     let cwd = TestScratch.caseDir.path
     let root: [HarnessEntry] = [
@@ -49,7 +42,6 @@ final class HarnessHandoffContextTests: OrbeTestCase {
     XCTAssertFalse(block.contains("failed.swift"))
   }
 
-  /// 変更ファイルは新しい 32 件まで、差分の行数集計は新しい 64 ブロックまでで打ち切り、集計しきれないファイルは行数不明とする。
   func testChangedFilesCapAtThirtyTwoAndDiffComputationsAtSixtyFour() throws {
     let cwd = TestScratch.caseDir.path
     var root: [HarnessEntry] = [Fixture.delivered(.human, "大量の変更")]
@@ -73,7 +65,6 @@ final class HarnessHandoffContextTests: OrbeTestCase {
     XCTAssertTrue(try XCTUnwrap(context.promptBlock).contains("- ほか 8 件"))
   }
 
-  /// 継続可能な子は親直下で役割が現在も有効なものだけを新しい 16 件まで古い順に並べ、孫と無効な役割の子は含めない。
   func testResumableChildrenAreDirectValidRoleChildrenCappedAtSixteen() throws {
     var children: [HarnessHandoffContextFixture.Child] = (2...19).map {
       .init(id: "s\($0)", entries: [Fixture.delivered(.fromParent, "依頼 \($0)")])
@@ -92,7 +83,6 @@ final class HarnessHandoffContextTests: OrbeTestCase {
     XCTAssertTrue(block.contains("- ほか 2 件"))
   }
 
-  /// 直近の対話は新しい 6 ターンまでを古い順に並べ、中断・失敗の状態と入力種別のラベルを付け、入力は 2 KiB に切り詰める。
   func testRecentTurnsKeepSixLatestWithStatusLabelsAndBoundedInput() throws {
     var root: [HarnessEntry] = []
     for turn in 0..<5 {
@@ -123,7 +113,6 @@ final class HarnessHandoffContextTests: OrbeTestCase {
     XCTAssertLessThanOrEqual(longLine.utf8.count, HarnessHandoffContext.turnInputBytes)
   }
 
-  /// 変更ファイル・継続可能な子・ターンの 3 要素がそろった履歴で、ターンの合計が予算ぎりぎりになる長さをいくつ試しても、ヘッダと境界タグ込みで 24 KiB 以下に収まる。
   func testOutputStaysWithinLimitWhenTurnsPackAgainstBudget() throws {
     let cwd = TestScratch.caseDir.path
     let longName = String(repeating: "d", count: 200)
@@ -133,7 +122,6 @@ final class HarnessHandoffContextTests: OrbeTestCase {
     let children: [HarnessHandoffContextFixture.Child] = (2...20).map {
       .init(id: "s\($0)", entries: [.message(text: String(repeating: "報", count: 300))])
     }
-    // 応答長を 12 文字（36 バイト）刻みで変え、詰め込んだターンの合計が予算の直下に来る長さを必ず含める。
     for responseChars in stride(from: 500, through: 1_024, by: 12) {
       var root = files
       for _ in 0..<HarnessHandoffContext.maxRecentTurns {
@@ -150,7 +138,6 @@ final class HarnessHandoffContextTests: OrbeTestCase {
     }
   }
 
-  /// 本文にノンスがそのまま現れたときは、別のノンスで境界タグを作り直す（履歴内の文字列で境界を偽装させない）。
   func testBoundaryIsRegeneratedWhenNonceAppearsInBody() throws {
     let root: [HarnessEntry] = [
       Fixture.delivered(.human, "最新"), .message(text: "NONCE-A を含む応答"),
@@ -164,7 +151,6 @@ final class HarnessHandoffContextTests: OrbeTestCase {
     XCTAssertTrue(block.hasSuffix("<<<END_ORBE_HANDOFF_CONTEXT boundary=\"NONCE-B\">>>"))
   }
 
-  /// 変更ファイル・継続可能な子・ターンがいずれも無い履歴では追記しない。
   func testEmptyHistoryProducesNoBlock() throws {
     let context = try Fixture.extract(root: [Fixture.connected()])
     XCTAssertNil(context.promptBlock)
@@ -173,7 +159,6 @@ final class HarnessHandoffContextTests: OrbeTestCase {
   }
 }
 
-/// 引き継ぎ文脈テスト用の保存会話と履歴エントリの組み立て。
 @MainActor
 enum HarnessHandoffContextFixture {
   struct Child {

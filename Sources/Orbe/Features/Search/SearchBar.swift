@@ -1,17 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// 端末の面に重ねるスクロールバック検索のバー。検索そのものは呼ぶ側が持つ（libghostty の search アクション）。
-/// 本バーは needle 入力・件数表示・次/前ジャンプのトリガを呼ぶ側へ渡すだけ。状態の型（`SearchBarModel`）は、エディターの
-/// ファイル内検索の欄と共有する。
-///
-/// 中身は `SearchField`（純 SwiftUI）＋ `SearchBarModel`。入力欄は SwiftUI の `TextField`。次へ＝`onSubmit`（IME 確定の
-/// Enter では発火しない）、前へ＝Shift+Return を `onKeyPress` で限定捕捉、閉じる＝Esc。focus は `@FocusState`＋model の
-/// 要求。
 final class SearchBar: SurfaceFrontView<SearchField> {
-  /// 検索バー本体の固定幅（入力欄固定幅＋左右パディング）。
   static let barWidth: CGFloat = SearchField.fieldWidth + Theme.Space.step * 2
-  /// 端末右端からの余白。
   static let trailingInset: CGFloat = Theme.Space.bar
 
   private let model = SearchBarModel()
@@ -23,24 +14,17 @@ final class SearchBar: SurfaceFrontView<SearchField> {
   var onPrev: (() -> Void)? { didSet { model.onPrev = onPrev } }
   var onClose: (() -> Void)? { didSet { model.onClose = onClose } }
 
-  /// 背景透過・現在言語ホルダー（WindowController 所有）を root へ渡す。透過時は端末上でも veil 濃度を揃え、
-  /// 現在言語はプレースホルダ・件数表示を選択言語で描き設定切替に一斉追従させる（別 NSHostingView root ゆえ明示注入）。
   init(translucency: ChromeTranslucency, localization: LocalizationStore) {
     super.init(
       rootView: SearchField(model: model, translucency: translucency, localization: localization))
-    // 親（SurfaceView）は top/trailing しか張らない。サイズは中身（SwiftUI）から導く。
     translatesAutoresizingMaskIntoConstraints = false
   }
   required init?(coder: NSCoder) { fatalError("not supported") }
 
-  /// 入力欄を first responder にするよう、1 回だけ求める（SwiftUI が描画後に focus を確定する）。
   func focusField() {
     model.focusRequested = true
   }
 
-  /// 入力欄がフォーカスを持っていれば、今のキャレットの位置へフォーカスを戻す処理を返す。端末の面を別の器へ移す側が、
-  /// 移す前に取り、移した後に呼ぶ。面が窓から外れると欄はフォーカスを失い、入れ直しただけでは全選択になって、次の文字が
-  /// それまでの入力を置き換える。
   func fieldFocusRestorer() -> (() -> Void)? {
     guard let editor = window?.firstResponder as? NSTextView, editor.isDescendant(of: self),
       let field = editor.delegate as? NSTextField
@@ -52,30 +36,21 @@ final class SearchBar: SurfaceFrontView<SearchField> {
     }
   }
 
-  /// ヒット件数表示を更新する（→ `SearchBarModel.updateCount`）。
   func updateCount(selected: Int?, total: Int?, limited: Bool = false) {
     model.updateCount(selected: selected, total: total, limited: limited)
   }
 }
 
-/// 検索の欄の入力・表示状態を保持する SwiftUI モデル。端末の検索バー（`SearchBar`）・エディターのファイル内検索の欄
-/// （`EditorBarFindField`）・ハーネスの会話内検索（`HarnessStreamSearchBarView`）が、件数の出し方と更新の規則を共有する。
 @MainActor @Observable final class SearchBarModel {
   var needle = ""
   var focused = false {
     didSet { if focused != oldValue { onFocusChange?() } }
   }
-  /// ヒット総数（nil＝検索していないか件数が未確定で、件数非表示・0＝一致なし・>0＝件数）。文言は View が現在言語で描く。
   var matchTotal: Int?
-  /// 現在ヒット index（`selected/total` 表示に使う。nil なら総数のみ）。
   var matchSelected: Int?
-  /// 総数が上限で打ち切られている（「total+」と出す）。
   var matchLimited = false
-  /// 位置が無いとき「?/total」と出す（エディターのファイル内検索。現在の一致が無いときの VS Code の表示）。無ければ総数だけ。
   var showsUnknownPosition = false
-  /// 一致なし（danger 色）か。
   var countIsNoMatch: Bool { matchTotal == 0 }
-  /// 端末のバーの `focusField()` が立てる、入力欄へフォーカスを入れる要求（その場の 1 回きり。欄が当てて消す）。
   var focusRequested = false
 
   var onNeedleChange: ((String) -> Void)?
@@ -84,12 +59,8 @@ final class SearchBar: SurfaceFrontView<SearchField> {
   var onClose: (() -> Void)?
   var onFocusChange: (() -> Void)?
 
-  /// focus かつ非空（＝入力中）のときだけ focus リングを出す（§5.5）。
   var typing: Bool { focused && !needle.isEmpty }
 
-  /// ヒット件数を更新する（selected/total は呼ぶ側が渡す。端末は libghostty の通知由来で、負値は nil で渡る）。
-  /// `limited` は、呼ぶ側が一致を上限で打ち切ったことを表す（件数を「total+」と見せる）。検索語が空か、total が無い
-  /// （件数が未確定）なら件数を出さず、0 なら一致なし。
   func updateCount(selected: Int?, total: Int?, limited: Bool = false) {
     let total = needle.isEmpty ? nil : total
     let hasMatches = (total ?? 0) > 0
@@ -98,7 +69,6 @@ final class SearchBar: SurfaceFrontView<SearchField> {
     matchLimited = hasMatches && limited
   }
 
-  /// 件数の文（総数が無ければ nil＝非表示）。一致なしならその旨の文言、`selected` があれば `n/total`、無ければ `?/total` か件数。
   func countText(_ localization: LocalizationStore) -> String? {
     guard let total = matchTotal else { return nil }
     if total == 0 { return localization.string(.searchNoMatch) }
@@ -110,16 +80,11 @@ final class SearchBar: SurfaceFrontView<SearchField> {
   }
 }
 
-/// 端末の検索バー（§5.5）。枠と件数は `SearchFieldShell`、入力欄は純 SwiftUI `TextField`。
 struct SearchField: View {
-  /// コンテナ（ガラス枠）の固定幅。VS Code find widget 方式で件数の有無・桁数に依らず窓幅を一定に保つ。
-  /// 入力欄は残り幅を埋める flex。最悪件数（EN "No matches"＝64pt）でも入力欄は 256-8-64≒184pt を保つ。
   static let fieldWidth: CGFloat = 256
 
   @Bindable var model: SearchBarModel
-  /// 背景透過（既定は不透明＝preview は現行のガラスカード）。SearchBar が実ホルダーを渡す。
   var translucency = ChromeTranslucency()
-  /// 現在言語（別 NSHostingView root のため SearchBar が実ホルダーを渡す。既定は OS 追従）。
   var localization = LocalizationStore(language: .systemDefault)
   @FocusState private var isFocused: Bool
 
@@ -130,15 +95,11 @@ struct SearchField: View {
         .font(Font.theme.body)
         .foregroundStyle(Color.theme.textPrimary)
         .focused($isFocused)
-        // 純正 placeholder は色を握れず IME 変換中も消えないため、共通モディファイアで muted 描画しつつ
-        // marked text がある間は抑制する（§5.5）。
         .imePlaceholder(
           localization.string(.searchPlaceholder), showWhenEmpty: model.needle.isEmpty,
           focused: isFocused, font: Font.theme.body, color: Color.theme.textMuted
         )
-        // 次へ＝onSubmit。IME 変換確定の Enter では発火しない＝誤爆しない。
         .onSubmit { model.onNext?() }
-        // 前へ＝Shift+Return のみ。plain Return は素通し（IME 確定を壊さない）。
         .onKeyPress { press in
           guard press.key == .return, press.modifiers.contains(.shift) else { return .ignored }
           model.onPrev?()
@@ -151,7 +112,6 @@ struct SearchField: View {
     }
     .onChange(of: isFocused) { model.focused = isFocused }
     .onChange(of: model.needle) { model.onNeedleChange?(model.needle) }
-    // `initial` は、端末の面が別の器や窓へ載り直すたびに走る。当てた要求を消し、載り直しではフォーカスを取らない。
     .onChange(of: model.focusRequested, initial: true) {
       guard model.focusRequested else { return }
       model.focusRequested = false
@@ -161,8 +121,6 @@ struct SearchField: View {
 }
 
 #if DEBUG
-  /// SearchBar の story/snapshot 用フィクスチャ（empty / typing / no-match / match / overflow）。
-  /// 本物の `SearchField`＋`SearchBarModel` を流す（stub で塗りつぶさない）。
   enum SearchBarFixtures {
     enum State: String, CaseIterable {
       case empty
@@ -190,7 +148,6 @@ struct SearchField: View {
         model.matchSelected = 2
         model.matchTotal = 7
       case .overflow:
-        // 最悪条件: 幅を超える長い needle ＋ 大きい件数（フィールドが崩れないこと）。
         model.needle = "very_long_search_needle_overflow"
         model.focused = true
         model.matchSelected = 128
@@ -203,7 +160,6 @@ struct SearchField: View {
       SearchField(model: model(state))
     }
 
-    /// 全状態を縦に積んだギャラリー（gallery スナップショッタが描く）。
     @MainActor static func gallery() -> some View {
       VStack(alignment: .leading, spacing: Theme.Space.bar) {
         ForEach(State.allCases, id: \.self) { state in

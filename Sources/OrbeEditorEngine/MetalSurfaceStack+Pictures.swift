@@ -1,11 +1,7 @@
 import AppKit
 import OrbeEditorCore
 
-/// 並びが描く絵（見出しと絵だけの区画）と、見えている区画・近くの区画。絵だけの区画の絵は置いたときに並びの幅で問い
-/// （高さが要る）、見出しの絵は近くの区画の分だけ問う（高さは載せる側が添えている）。どちらも幅が変わったら問い直し、外観が
-/// 変わったら写し直す。
 extension MetalSurfaceStack {
-  /// 絵を描く材料と当たりの表に写す（前の写しと同じ層は使い回す→ `ZonePainter`）。絵の文の選択を確かめ直す。
   func paint(_ entry: ZoneEntry) {
     let previous = entry.hits
     let painted = painter.paint(
@@ -17,7 +13,6 @@ extension MetalSurfaceStack {
     validateTextSelection(entry, previous: previous)
   }
 
-  /// 絵 `entry` を幅 `width` で問い直して写す。高さが変われば区画の上端を出し直し、true を返す。
   @discardableResult
   private func repaint(_ entry: ZoneEntry, width: CGFloat) -> Bool {
     let height = entry.picture.height
@@ -29,8 +24,6 @@ extension MetalSurfaceStack {
     return true
   }
 
-  /// 絵だけの区画の絵は、高さが変わったときだけ、その区画を描画スレッドへ渡し直す（高さが同じなら、絵の材料だけを渡す）。
-  /// 高さか当たりが変われば、その場でポインタを引き直す（絵の持ち主は、描き直させた処理の中でホバーの変化を受け取る）。
   func redrawZone(_ zone: SurfaceZone) {
     guard let index = indexByZone[ObjectIdentifier(zone)] else { return }
     let entry: ZoneEntry
@@ -53,7 +46,6 @@ extension MetalSurfaceStack {
     if resized || !entry.hits.hasSameTargets(as: previous) { place.refreshPointerNow() }
   }
 
-  /// 並びの幅が変わった——絵だけの区画と、描いている見出しの絵を問い直す。
   func widthDidChange() {
     for index in pictureIndices {
       guard case .picture(let entry) = sections[index].body else { continue }
@@ -64,7 +56,6 @@ extension MetalSurfaceStack {
     keepImages()
   }
 
-  /// 外観・色空間・倍率が変わった——絵の色と画像を写し直し（絵は問い直さない）、並びの色を解き直す。
   func appearanceDidChange() {
     palette = nil
     for entry in pictureEntries { paint(entry) }
@@ -73,21 +64,18 @@ extension MetalSurfaceStack {
     invalidate()
   }
 
-  /// どの絵の材料も指さない画像の覚えを手放す。
   private func keepImages() {
     var keys = Set(headers.values.flatMap(\.material.pixelKeys))
     for entry in pictureEntries { keys.formUnion(entry.material.pixelKeys) }
     painter.keep(images: keys)
   }
 
-  /// 絵だけの区画の絵。
   private var pictureEntries: [ZoneEntry] {
     pictureIndices.compactMap { index in
       if case .picture(let entry) = sections[index].body { entry } else { nil }
     }
   }
 
-  /// 近くの区画の見出しの絵を問い（まだ問うていないものだけ）、近くの区画の外の見出しの絵を手放す。問うたか手放した見出しがあれば、置き場の材料へ書き true を返す。
   @discardableResult
   func paintHeaders(at y: Double) -> Bool {
     let range = ranges(at: y).nearby
@@ -111,12 +99,10 @@ extension MetalSurfaceStack {
     return true
   }
 
-  /// 描いている見出しの絵の材料（区画の番号で引く）。
   func headerMaterials() -> [Int: ZoneMaterial] {
     headers.mapValues(\.material)
   }
 
-  /// 絵だけの区画の絵の材料（区画の番号で引く）。
   func pictureMaterials() -> [Int: ZoneMaterial] {
     var materials: [Int: ZoneMaterial] = [:]
     for index in pictureIndices {
@@ -125,9 +111,6 @@ extension MetalSurfaceStack {
     return materials
   }
 
-  // MARK: - 見えている区画
-
-  /// 位置 `y` で見えている区画と、近くの区画。
   func ranges(at y: Double) -> (visible: Range<Int>, nearby: Range<Int>) {
     let height = Double(size.height)
     let margin = Double(layout.nearbyScreens) * height
@@ -146,7 +129,6 @@ extension MetalSurfaceStack {
     ranges(at: shownPosition.y).nearby.map { sectionIDs[$0].id }
   }
 
-  /// 位置 `y` で、近くの区画の見出しの絵を問い、見えている区画か近くの区画が変わっていれば載せる側へ知らせる。
   func refreshSections(at y: Double) {
     paintHeaders(at: y)
     if isDirty { place.flushLater() }
@@ -172,8 +154,6 @@ extension MetalSurfaceStack {
   }
 }
 
-/// 最後に知らせた、見えている区画と近くの区画——区画の列の版と番号の範囲と id（列が同じ間は範囲で、丸ごと置いた後は id で
-/// 比べる）。
 struct AnnouncedSections {
   var list = 0
   var visible = 0..<0

@@ -1,9 +1,6 @@
 import Foundation
 
-/// フックの 2 層合成。単発は上書きせずユーザー層と信頼済みリポジトリ層を合算し、プラグインは実行対象のプラグイン
-/// （同名プラグインの丸ごと置換と無効化を反映したもの）に従う。
 extension HarnessExtensionCatalogResolver {
-  /// 単発は層ごとに独立して実行するため、片方の層の `hooks.json` が壊れていても他方の層のハンドラは動く。
   static func standaloneHookEntries(
     _ package: HarnessExtensionPackage, isTrusted: Bool
   ) -> [HarnessExtensionHookEntry] {
@@ -35,7 +32,6 @@ extension HarnessExtensionCatalogResolver {
 }
 
 extension HarnessExtensionPluginEntry {
-  /// 同梱 `hooks.json` のハンドラ。実行有効性はプラグインのものを引き継ぐ。
   var hookEntries: [HarnessExtensionHookEntry] {
     (plugin.package?.hooks ?? []).map {
       HarnessExtensionHookEntry(handler: $0, isActive: isActive && $0.validity == .valid)

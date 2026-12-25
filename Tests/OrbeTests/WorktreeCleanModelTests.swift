@@ -2,11 +2,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 掃除の画面の状態と操作（`WorktreeCleanModel`）。キーの意味はモデルが持つのでモデルを直接呼び出す。
 @MainActor
 final class WorktreeCleanModelTests: OrbeTestCase {
 
-  /// safe 2 行（うち 1 行は prunable）・caution 1 行・inUse 1 行。
   func makeModel() -> WorktreeCleanModel {
     let model = WorktreeCleanModel()
     model.apply(rows: makeRows())
@@ -58,7 +56,6 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertEqual(m.cursorRow?.name, "caution", "先頭で上 → 末尾へ wrap")
   }
 
-  /// 確認行はチェックするとブランチの扱いを選べるようになり、扱いは `残す` で始まる。安全行は選ばない。
   func testCheckEnablesTheBranchChoiceAndDefaultsToKeep() {
     let m = makeModel()
     let caution = m.rows[2]
@@ -70,7 +67,6 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertFalse(m.canChooseBranch(m.rows[0]), "安全行はチェック済みでも選ばない")
   }
 
-  /// ブランチを持たない行（detached）には選ぶものが無い。
   func testDetachedRowHasNoBranchChoice() {
     let m = WorktreeCleanModel()
     m.apply(
@@ -86,8 +82,6 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertFalse(m.canChooseBranch(m.rows[0]))
   }
 
-  /// ⇧⇥ は**チェックした確認行だけ**で `残す` ⇄ `削除` を切り替える（チェックしていない行に、見えない状態を
-  /// 持たせない）。`削除` の間は行に「ブランチも削除」の印が出て、チェックを外すと印は消える（扱いは覚えている）。
   func testShiftTabCyclesTheBranchChoiceOnlyWhileChecked() {
     let m = makeModel()
     let caution = m.rows[2]
@@ -106,7 +100,6 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertEqual(m.branchChoice(of: caution), .keep)
   }
 
-  /// 行クリックはカーソルもその行へ移す（次に space/↵ が効く行がハイライトと一致する）。
   func testToggleAtMovesCursor() {
     let m = makeModel()
     m.toggle(at: m.rows[2].id)
@@ -123,8 +116,6 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertFalse(m.canExecute)
   }
 
-  /// フッターの削除の予告の内訳は、チェック済み行のうち**ブランチも消える行だけ**を数える——
-  /// 選択総数とは別の勘定で、prunable の安全行と `残す` の確認行は選ばれていても入らない。
   func testBranchDeleteCountFollowsCheckAndBranchChoice() {
     let m = makeModel()
     XCTAssertEqual(m.selectedCount, 2)
@@ -151,8 +142,6 @@ final class WorktreeCleanModelTests: OrbeTestCase {
         CleanDeleteRequest(path: "/wt/caution", branch: "feat/c", head: "ccc", deleteBranch: true),
       ])
   }
-
-  // MARK: - 3 フェーズ
 
   func testBeginRunEntersDeletingWithOnlySelectedRows() {
     let m = makeModel()
@@ -182,8 +171,6 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertEqual(m.phase, .failed)
   }
 
-  /// 中断は「まだ撃っていない残り」を止める。実行中が残っている間は据わらず、撃たれないと決まった
-  /// 待機はその場で `.skipped` へ落ちる（「まだ撃つものが残っている」と読める状態を残さない）。
   func testCancelSettlesOnceNothingIsRunning() {
     let m = makeModel()
     m.beginRun(m.requests())
@@ -197,8 +184,6 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertEqual(m.failedCount, 0, "失敗が無ければ、呼び手が掃除の選択画面へ戻す")
   }
 
-  /// 中断で未実行の行を残したまま再試行し、それがまた失敗しても据わる。
-  /// **中断の事実を再試行が取り消さない**（取り消すと、二度と撃たれない待機を待って据わらなくなる）。
   func testRetryAfterCancelStillSettles() {
     let m = makeModel()
     m.toggle(at: m.rows[2].id)
@@ -221,8 +206,6 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertEqual(m.failureTargetPath, "/wt/safe-a", "対処の導線が生きている")
   }
 
-  /// 再試行の途中で中断すると、**まだ撃っていない失敗行は失敗のまま残る**
-  /// （待機へ倒すと、理由も生ログも消えたまま「全件成功」の終端へ落ちる）。
   func testCancelDuringRetryKeepsUnfiredFailures() {
     let m = makeModel()
     m.beginRun(m.requests())
@@ -242,8 +225,6 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertEqual(m.phase, .failed)
   }
 
-  /// ブランチ削除だけが落ちた行の再試行は、**worktree が既に消えている**ことを依頼へ書き戻す。
-  /// 実体の無いパスへ status を撃つと必ず失敗し、「未コミットの変更がある」という逆の理由が出る。
   func testRetryOfBranchFailureSkipsTheWorktreeStep() {
     let m = makeModel()
     m.beginRun(m.requests())
@@ -261,7 +242,6 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertNil(m.openableFailurePath, "開く先の worktree がもう無い")
   }
 
-  /// 一部失敗画面のカーソルは**失敗行だけ**を巡回する（`o` の対象がそこから決まる）。
   func testFailureCursorWalksFailedRowsOnly() {
     let m = makeModel()
     m.toggle(at: m.rows[2].id)

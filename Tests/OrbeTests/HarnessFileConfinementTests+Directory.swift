@@ -5,10 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// リポジトリ直下のサブディレクトリを開く境界（`.orbe` の実ディレクトリ限定・直下名の生バイト照合）と、
-/// ハードリンク・`Prepend` 文字・2 ホップ目のシンボリックリンクでも崩れない閉じ込めを守る。
 extension HarnessFileConfinementTests {
-  /// `.orbe` がシンボリックリンク・通常ファイルなら辿らずに失敗とし、別表記の `.ORBE` は権限がなくても不在とする。
   func testRepositorySubdirectoryOpensOnlyExactNamedRealDirectory() throws {
     let base = TestScratch.caseDir.appendingPathComponent("repo-subdir", isDirectory: true)
     let outside = base.appendingPathComponent("outside", isDirectory: true)
@@ -33,7 +30,6 @@ extension HarnessFileConfinementTests {
     }
   }
 
-  /// ハードリンクされたファイル（`ln CLAUDE.md AGENTS.md`）でも、正しい表記は読み、別表記は不在とする。
   func testExactCaseReadOfHardlinkedFileAcceptsOnlyExactName() throws {
     let boundary = TestScratch.caseDir.appendingPathComponent("hardlink", isDirectory: true)
     try FileManager.default.createDirectory(at: boundary, withIntermediateDirectories: true)
@@ -56,8 +52,6 @@ extension HarnessFileConfinementTests {
       .notFound)
   }
 
-  /// 直後の `/` と結合する `Prepend` 文字（`U+0600`）や 2 ホップ目のリンク展開があっても、`..` の脱出と
-  /// 末尾 `/`（ディレクトリ要求）を UTF-8 バイト境界で判定する。
   func testConfinementHandlesPrependCharacterAndSecondHopSymlink() throws {
     let root = TestScratch.caseDir.appendingPathComponent("prepend-hop2", isDirectory: true)
     let boundary = root.appendingPathComponent("boundary", isDirectory: true)

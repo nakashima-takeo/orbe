@@ -1,10 +1,7 @@
 import AppKit
 
-/// 見出しの絵に置く画像。外観に合わせた色は、テキスト面が描くときに今の外観の色へ解決する。テキスト面は同じ参照の画像を
-/// 描いたものとして使い回すので、同じ見た目には同じ参照を渡す。
 @MainActor
 enum DiffHeaderGlyphs {
-  /// テキストボタンのアイコンの 3 つの状態——通常・ホバー・無効。
   struct Set {
     let normal: NSImage
     let lit: NSImage
@@ -14,12 +11,10 @@ enum DiffHeaderGlyphs {
   static let back = glyphSet(EditorGlyphs.viewAsList)
   static let backOverview = glyphSet(EditorGlyphs.overview)
   static let openExternal = glyphSet(EditorGlyphs.openExternal)
-  /// PR の見出しの「未解決 N」の吹き出し（12×12・待ちの字の色）。
   static let unresolvedComment = EditorGlyphs.image(
     EditorGlyphs.comment, size: Theme.Layout.editorDiffHeaderUnresolvedGlyph,
     color: Theme.Color.editorWaiting)
 
-  /// Changes 見出しアイコンボタン用グリフ（15×15・線幅 1.8・`round` cap / join）。
   static let headerStagePlus = iconImage(EditorGlyphs.stagePlus, color: Theme.Color.textPrimary)
   static let headerStagePlusLit = iconImage(EditorGlyphs.stagePlus, color: Theme.Color.accentBright)
   static let headerStageMinus = iconSet(EditorGlyphs.stageMinus)
@@ -33,7 +28,6 @@ enum DiffHeaderGlyphs {
 
   private static var progressRings: [Int: NSImage] = [:]
 
-  /// 進捗比の 60 段階量子化バケット（`1...59`）。境界外（片側 0 件・両側 0 件）は nil。
   static func progressRingBucket(for progress: DiffStageProgress) -> Int? {
     guard progress.total > 0, progress.staged > 0, progress.staged < progress.total else {
       return nil
@@ -41,8 +35,6 @@ enum DiffHeaderGlyphs {
     return max(1, min(59, Int((Double(progress.staged) / Double(progress.total) * 60).rounded())))
   }
 
-  /// 一部ステージ済み見出しの進捗リング（16×16pt、半径 5.5pt、トラック 2.0pt、円弧 2.2pt、12 時から時計回り）。
-  /// 60 段階量子化で `NSImage` 参照をキャッシュして返す。
   static func progressRing(for progress: DiffStageProgress) -> NSImage? {
     guard let bucket = progressRingBucket(for: progress) else { return nil }
     if let cached = progressRings[bucket] { return cached }
@@ -98,13 +90,10 @@ enum DiffHeaderGlyphs {
         glyph, size: size, color: EditorStyle.scaledAlpha(ink, Theme.Opacity.disabled)))
   }
 
-  /// 確認済みのチェックのチェックマーク（10×10・accent の上の色）。
   static let checkSize: CGFloat = 10
   static let check = EditorGlyphs.image(
     EditorGlyphs.checkboxCheck, size: checkSize, color: Theme.Color.accentCheckStroke)
 
-  /// 折りたたみのシェブロン（デザインの見本の `M4 5.5l3 3 3-3`。viewBox 14・線 1.4・線端と接合部は round・editor.muted）。開いていれば下向き、
-  /// 畳んでいれば −90° 回して右向き。
   static let chevronOpen = chevron(collapsed: false)
   static let chevronCollapsed = chevron(collapsed: true)
 

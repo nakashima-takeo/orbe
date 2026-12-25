@@ -18,7 +18,6 @@ struct HarnessDelivery: Codable, Equatable, Sendable {
   let text: String
 }
 
-/// `delivered` エントリに記録する配信要約（プロンプト本文 `text` は除外する）。
 struct HarnessDeliveredItem: Codable, Equatable, Sendable {
   let kind: HarnessDeliveryKind
   let summary: String
@@ -125,19 +124,15 @@ struct HarnessToolEntry: Equatable, Sendable {
   }
 }
 
-/// 接続時に送信しなかった外部 MCP サーバー。サーバー名と理由だけを持ち、環境変数・ヘッダー・URL は持たない。
 struct HarnessExcludedMCPServer: Codable, Equatable, Sendable {
   enum Reason: String, Codable, Equatable, Sendable {
-    /// 裸コマンドを子プロセスの実行環境の `PATH` で解決できない。
     case commandNotFound = "command-not-found"
-    /// アダプタが `mcpCapabilities.http` を広告しない。
     case httpUnsupported = "http-unsupported"
   }
 
   let name: String
   let reason: Reason
 
-  /// 接続準備時の除外とハンドシェイク時の HTTP 除外を、サーバー名の生 UTF-8 昇順にまとめる。
   static func merged(_ prepared: [Self], httpUnsupported: [String]) -> [Self] {
     (prepared + httpUnsupported.map { Self(name: $0, reason: .httpUnsupported) })
       .sorted { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
@@ -153,11 +148,9 @@ struct HarnessConnectedEntry: Equatable, Sendable {
   let systemPromptDelivery: HarnessSystemPromptDelivery
   let tools: [String]
   let model: String?
-  /// サーバー名の生 UTF-8 昇順。
   var excludedMCPServers: [HarnessExcludedMCPServer] = []
 }
 
-/// `role` と `roleSource` は両方あるか両方無い（役割なしの子）。
 struct HarnessAgentStartedEntry: Equatable, Sendable {
   let child: String
   let childKind: HarnessAgentKind
@@ -167,7 +160,6 @@ struct HarnessAgentStartedEntry: Equatable, Sendable {
   let group: String?
   let model: String?
   let assigned: Bool
-  /// 明示指定の CLI・モデルで起動した（自動で引き継がない）。
   var autoFallbackDisabled = false
 }
 
@@ -179,7 +171,6 @@ enum HarnessToolRejectReason: String, Codable, Equatable, Sendable {
 }
 
 extension HarnessToolRejectReason {
-  /// 過去の会話記録にある `role-skill-unavailable` は `skillUnavailable` として読む。
   init(from decoder: Decoder) throws {
     let container = try decoder.singleValueContainer()
     let raw = try container.decode(String.self)
@@ -213,7 +204,6 @@ struct HarnessModelEntry: Equatable, Sendable {
   let current: String?
   let options: [HarnessACPSelectOption]
   let error: String?
-  /// 自動引き継ぎで切り替えたときの契機（手動は `nil`）。
   var trigger: HarnessHandoffTrigger?
 }
 
@@ -253,14 +243,12 @@ struct HarnessTurnMeta: Equatable, Sendable {
   let model: String?
   let durationMs: Int?
 
-  /// エンジンからの通常生成用（実行 CLI と所要時間は必ず確定する）。
   init(kind: HarnessAgentKind, model: String?, durationMs: Int) {
     self.kind = kind
     self.model = model
     self.durationMs = max(0, durationMs)
   }
 
-  /// 部分欠落 JSON の後方互換デコード用。3 項目すべて `nil` の場合は `nil` を返し空メタを作らない。
   init?(kind: HarnessAgentKind?, model: String?, durationMs: Int?) {
     guard kind != nil || model != nil || durationMs != nil else { return nil }
     self.kind = kind
@@ -277,7 +265,6 @@ enum HarnessTurnOutcome: Equatable, Sendable {
     meta: HarnessTurnMeta? = nil
   )
   case cancelled(cause: HarnessCancelCause)
-  /// `fallbackExhausted` は配信済みターンが全候補枯渇で即停止したときの試行結果。
   case failed(
     reason: String,
     waits: [HarnessWait],
@@ -290,7 +277,6 @@ enum HarnessBoundary: Equatable, Sendable {
   case cancelled(cause: HarnessCancelCause, waits: [HarnessWait])
 }
 
-/// 追記専用の確定トランスクリプトエントリ（25 種）。`entryType` は DB の `entry_type` 列と一致する。
 enum HarnessEntry: Equatable, Sendable {
   case message(text: String)
   case thought(text: String)
@@ -356,7 +342,6 @@ enum HarnessEntry: Equatable, Sendable {
     case .model(let entry):
       entry.result == .switched
     case .fallbackExhausted(let entry):
-      // 回復待ちから再開した発話を待機前の発話と分ける（未配信の即停止では直前の完了発言を残す）。
       entry.mode == .waitingRecovery
     default:
       false
@@ -364,18 +349,15 @@ enum HarnessEntry: Equatable, Sendable {
   }
 }
 
-/// 確定前の進行中エントリ（実行中ツール + 進行中発話）。
 enum HarnessPendingEntry: Equatable, Sendable {
   case tool(HarnessToolEntry)
   case message(text: String)
   case thought(text: String)
 }
 
-/// セッション状態（保持せず都度導出する 11 値）。
 enum HarnessSessionState: String, Equatable, Sendable {
   case connecting
   case working
-  /// 優先順の全候補が使えず、利用枠の回復を待っている。
   case waitingRecovery
   case permission
   case waitingUser

@@ -16,7 +16,6 @@ extension HarnessHub {
     return hub
   }
 
-  /// 指定 ID は正規大文字 UUID へ正規化し、未指定なら新規採番する。
   static func newConversationId(_ raw: String?) throws -> String {
     guard let raw else { return UUID().uuidString }
     guard let canonical = HarnessConversationPersistence.canonicalUUIDString(raw) else {
@@ -81,7 +80,6 @@ extension HarnessHub {
     return hub
   }
 
-  /// 構造のみを検証し、過去子の役割存在・有効性は検証しない。
   static func makeResumed(
     saved: HarnessSavedConversation,
     options: HarnessHubResumeOptions

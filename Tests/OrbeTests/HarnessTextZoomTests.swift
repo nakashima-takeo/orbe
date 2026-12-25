@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスの会話と入力欄の文字の倍率——範囲と刻み、app-state への書き戻しと復元、トークンの書体の解決、
-/// キー操作で大きさが変わる範囲。
-///
-/// 壊れると何が起きるか。再起動で倍率が標準へ戻る。壊れた記録で app-state 全体が読めなくなる。範囲の外まで拡大・縮小できる。
-/// 拡大した文字の太さが変わり、経過秒や行番号の桁が揺れる。開いているタブの一部だけ大きさが変わる。確認カードまで拡大され、
-/// 選択肢が画面に収まらなくなる。
 @MainActor
 final class HarnessTextZoomTests: OrbeTestCase {
   func testAdjustStepsWithinTheRangeAndResets() {

@@ -1,8 +1,6 @@
 import Foundation
 
-/// 作業ステップの写像・作業グループ化・確定投影と進行中回答の合成・ストリームのフォーカス退避判定。
 extension HarnessStreamEntryMapper {
-  /// 作業ステップの採番元（ツール ID・思考の出現順・確定エントリ位置・配信要素位置）。
   enum RawWorkStepKey: Equatable {
     case tool(String)
     case thought
@@ -10,15 +8,12 @@ extension HarnessStreamEntryMapper {
     case entrySub(Int, Int)
   }
 
-  /// グループ化前の完了済み作業ステップ。ステップ ID はグループ確定時に `key` から決定論的に採番する。
   struct RawWorkStep: Equatable {
     let key: RawWorkStepKey
     let category: HarnessWorkStep.Category
-    /// 写像済みのログ（ID は単体表示時の仮 ID）。
     let log: HarnessStreamLogItem
     let isAuxiliary: Bool
     let isFailed: Bool
-    /// 作業サマリ見出しへ併記するロール／子名（委譲・子報告・子質問のみ）。
     var delegatedRole: String?
 
     var startSubIndex: Int? {
@@ -27,7 +22,6 @@ extension HarnessStreamEntryMapper {
     }
   }
 
-  /// 開いている作業区間。実作業が 1 件以上あれば作業グループ、付随記録だけなら単体ログ行として出す。
   struct OpenWorkRun: Equatable {
     let startEntryIndex: Int
     let startSubIndex: Int?
@@ -56,7 +50,6 @@ extension HarnessStreamEntryMapper {
     }
   }
 
-  /// 進行中回答の投影（確定キャッシュは参照しない）。
   struct PendingProjection: Equatable {
     let messageBlocks: [[HarnessMarkdownBlock]]
 
@@ -183,7 +176,6 @@ extension HarnessStreamEntryMapper {
     return PendingProjection(messageBlocks: messageBlocks)
   }
 
-  /// 確定投影と進行中回答を合成して単一の表示列を作る。確定側の写像結果は再計算しない。
   static func composeDisplayedItems(
     committed: CommittedProjection,
     pending: PendingProjection
@@ -203,8 +195,6 @@ extension HarnessStreamEntryMapper {
     return (items, streamingMessageItemId)
   }
 
-  /// 表示列の差し替えで、前回マウントされていた選択可能なサブツリーが除去・置換されるか。
-  /// 真のとき、差し替え直前にストリーム内のテキスト選択焦点を退避させる。
   static func needsStreamFocusEvacuation(
     previous: [HarnessStreamItem],
     next: [HarnessStreamItem],
@@ -235,7 +225,6 @@ extension HarnessStreamEntryMapper {
     return false
   }
 
-  /// 作業グループの ID・ステップ ID・重複排除ロール一覧を決定論的に組み立てる。
   static func makeWorkGroup(id: String, rawSteps: [RawWorkStep]) -> HarnessWorkGroup {
     var toolOccurrences: [String: Int] = [:]
     var thoughtOrdinal = 0
@@ -308,7 +297,6 @@ extension HarnessStreamEntryMapper {
       key: .thought, category: .thought, log: log, isAuxiliary: false, isFailed: false)
   }
 
-  /// ツールログの動詞（`HarnessToolEntry.displayVerb` の結果）からカテゴリを決める。
   private static func toolCategory(of log: HarnessStreamLogItem) -> HarnessWorkStep.Category {
     guard case .raw(let verb) = log.verb else { return .tool }
     switch verb {

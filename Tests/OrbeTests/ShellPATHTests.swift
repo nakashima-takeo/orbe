@@ -4,9 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 子プロセスへ渡す PATH の解決。純関数（検査・union）と、probe を差し替えた組み立て、
-/// スタブシェルスクリプトによる subprocess 機構の検証を持つ。
-/// 開発者の実ログインシェルは起こさない（probe を差し替えるか、スタブへ向ける）。
 final class ShellPATHTests: OrbeTestCase {
   private var stubDir: URL!
 
@@ -16,7 +13,6 @@ final class ShellPATHTests: OrbeTestCase {
     try FileManager.default.createDirectory(at: stubDir, withIntermediateDirectories: true)
   }
 
-  /// 模したい出力を出す実行可能スクリプト（`#!/bin/sh`。受け取った引数は `$@` で見られる）。
   private func stubShell(_ body: String) throws -> String {
     let url = stubDir.appendingPathComponent("shell-\(UUID().uuidString)")
     try Data("#!/bin/sh\n\(body)\n".utf8).write(to: url)
@@ -24,9 +20,6 @@ final class ShellPATHTests: OrbeTestCase {
     return url.path
   }
 
-  // MARK: - union（compose）
-
-  /// 「起動には成功したが PATH が不完全」——欠けていた既知パスが末尾に補われる。
   func testComposeAppendsMissingKnownPaths() {
     XCTAssertEqual(
       ShellPATH.compose(login: "/usr/bin:/bin", known: ShellPATH.defaultKnownPaths),
@@ -39,8 +32,6 @@ final class ShellPATHTests: OrbeTestCase {
       "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin", "重複は初出だけ残す")
   }
 
-  // MARK: - 妥当性検査（sanitize）
-
   func testSanitizeRejectsEmpty() {
     XCTAssertNil(ShellPATH.sanitize(nil))
     XCTAssertNil(ShellPATH.sanitize(""))
@@ -52,12 +43,9 @@ final class ShellPATHTests: OrbeTestCase {
     XCTAssertNil(ShellPATH.sanitize("relative/bin:another"), "絶対パスが 1 つも残らなければ捨てる")
   }
 
-  /// 改行が残っているのは env 出力の解析が PATH 行以外まで掴んだ＝壊れた値。
   func testSanitizeRejectsMultilineValue() {
     XCTAssertNil(ShellPATH.sanitize("PATH=/usr/bin\nSHLVL=1"))
   }
-
-  // MARK: - 組み立て（probe 差し替え）
 
   func testFailedProbeFallsBackToKnownPaths() {
     XCTAssertEqual(
@@ -67,7 +55,6 @@ final class ShellPATHTests: OrbeTestCase {
       "検査を通らない値は probe 失敗と同じ扱い")
   }
 
-  /// ログインシェルの起動はプロセスで 1 回だけ。start() の連打にも同時 value() にも増えない。
   func testProbeRunsOncePerProcess() {
     let counter = CallCounter()
     let sut = ShellPATH(probe: {
@@ -79,9 +66,6 @@ final class ShellPATHTests: OrbeTestCase {
     XCTAssertEqual(counter.count, 1)
   }
 
-  // MARK: - キャッシュ
-
-  /// 起動クリティカルパスを塞がない要請。ディスクキャッシュがあれば probe の着地を待たない。
   func testDiskCacheAnswersWithoutWaitingForProbe() throws {
     AppStatePersistence.update { $0.cachedShellPath = "/opt/custom/bin:/usr/bin" }
     let clock = ManualClock()
@@ -89,18 +73,16 @@ final class ShellPATHTests: OrbeTestCase {
     defer { blocked.signal() }
     let sut = ShellPATH(
       probe: {
-        blocked.wait()  // 永久にブロックする probe（テスト終了時に解く）
+        blocked.wait()
         return nil
       }, clock: clock.waits)
     sut.start()
     let answer = value(of: sut)
-    // main を回さずに待つ（`awaitSleeper(_:_:)` と同じ理由）。
     XCTAssertTrue(sleepUntil(10) { answer.isDone || !clock.sleepingDeadlines.isEmpty }, "返るか眠る")
     XCTAssertEqual(clock.sleepingDeadlines, [], "同期待ちへ落ちていない（時刻を進めずに返る）")
     XCTAssertTrue(answer.value?.hasPrefix("/opt/custom/bin:/usr/bin:") == true, "キャッシュ値が先頭に載る")
   }
 
-  /// 永続するのは union 前の login PATH。knownPaths は Orbe の版で変わるので焼き込まない。
   func testProbeResultIsPersistedWithoutKnownPaths() {
     let sut = ShellPATH(probe: { "/opt/custom/bin:/usr/bin" })
     sut.start()
@@ -108,10 +90,8 @@ final class ShellPATHTests: OrbeTestCase {
       waitForCachedShellPath { $0 == "/opt/custom/bin:/usr/bin" }, "既知パスは焼き込まれない")
   }
 
-  /// probe の失敗でディスクキャッシュを壊さない。前回セッションが得た PATH は、次の起動が
-  /// 既知パスだけから始まらないための安全網として残す。
   func testFailedProbeKeepsDiskCache() {
-    nextTurn()  // 他テストが main に残した書き込みを処理し終えてから測る
+    nextTurn()
     AppStatePersistence.update { $0.cachedShellPath = "/opt/custom/bin:/usr/bin" }
     let sut = ShellPATH(probe: { nil })
     sut.start()
@@ -121,15 +101,13 @@ final class ShellPATHTests: OrbeTestCase {
       "失敗した probe は保存を書き換えない")
   }
 
-  /// 同期待ちの天井はプロセス全体で 1 つ。起動復元は agent タブの数だけ `value()` を呼ぶので、
-  /// 呼び出しごとに配り直すとメインスレッドが止まる合計時間が掛け算になる。
   func testSyncWaitBudgetIsSharedAcrossCalls() {
     let clock = ManualClock()
     let blocked = DispatchSemaphore(value: 0)
     defer { blocked.signal() }
     let sut = ShellPATH(
       probe: {
-        blocked.wait()  // 着地しない probe（テスト終了時に解く）
+        blocked.wait()
         return nil
       }, clock: clock.waits)
     sut.start()
@@ -152,7 +130,6 @@ final class ShellPATHTests: OrbeTestCase {
     }
   }
 
-  /// 背景の検出は着地を待てる。打ち切って floor で答えると、その結果がセッションに焼き付く。
   func testSettledWaitReturnsProbeResult() {
     let clock = ManualClock()
     let released = DispatchSemaphore(value: 0)
@@ -175,21 +152,17 @@ final class ShellPATHTests: OrbeTestCase {
   }
 
   func testUnchangedValueIsNotRewritten() throws {
-    nextTurn()  // 他テストが main に残した書き込みを処理し終えてから測る
+    nextTurn()
     AppStatePersistence.update { $0.cachedShellPath = "/opt/custom/bin:/usr/bin" }
     let url = try appStateFile()
     let before = try modificationDate(of: url)
     let sut = ShellPATH(probe: { "/opt/custom/bin:/usr/bin" })
     sut.start()
     _ = sut.value()
-    // 書き込みは main へ投げられるので、main を回しながら変化が無いことを見る
     XCTAssertTrue(
       holds(for: 0.1) { (try? modificationDate(of: url)) == before }, "値が変わらないなら書き直さない")
   }
 
-  // MARK: - probe の subprocess 機構（スタブシェル）
-
-  /// rc が `PATH=` を echo するノイズより後に env の出力が来る。採るのは最後の行。
   func testProbeTakesLastPathLine() throws {
     let shell = try stubShell("echo PATH=/noise\necho PATH=/usr/bin:/bin")
     XCTAssertEqual(ShellPATH.probeLoginShell(shell: shell), "/usr/bin:/bin")
@@ -200,14 +173,11 @@ final class ShellPATHTests: OrbeTestCase {
     XCTAssertNil(ShellPATH.probeLoginShell(shell: shell))
   }
 
-  /// 対話シェルは rc のエラーで非 0 終了しうる。PATH が出ていれば終了ステータスで捨てない。
   func testProbeAcceptsNonZeroExit() throws {
     let shell = try stubShell("echo PATH=/usr/bin:/bin\nexit 1")
     XCTAssertEqual(ShellPATH.probeLoginShell(shell: shell), "/usr/bin:/bin")
   }
 
-  /// login + interactive で起こす。`-i` を落とすと `.zshrc` を読まず、mise/asdf/nvm の shim を
-  /// 丸ごと取りこぼす——「起動には成功したが PATH が不完全」という検出できない degrade になる。
   func testProbeStartsShellAsLoginInteractive() throws {
     let argsFile = stubDir.appendingPathComponent("args")
     let shell = try stubShell(
@@ -217,12 +187,6 @@ final class ShellPATHTests: OrbeTestCase {
       try String(contentsOf: argsFile, encoding: .utf8), "-l\n-i\n-c\n/usr/bin/env\n")
   }
 
-  /// rc が背景に残した孫プロセスが stdout を握ると EOF は二度と来ない。終わりを決めるのは
-  /// **シェルの終了**なので、正しく出ている PATH を捨てて上限まで張り付くことはない。
-  ///
-  /// スタブは、PATH の行の後に、pipe の容量（最大 64KB）の 2 倍を超える行を書いてから終わる。書き終えるには、読み手が PATH の
-  /// 行を含む塊を受け取り終えて、次の塊を読んでいる必要があるので、シェルが終わった時点で、PATH の行は届き終えている（汲み出しの
-  /// 猶予を、時刻を進めて縮めても取りこぼさない）。孫は、スタブのディレクトリが消える（テストの終わり）まで生きる。
   func testProbeSucceedsWhenGrandchildHoldsStdout() throws {
     let clock = ManualClock()
     let grandchild = stubDir.appendingPathComponent("grandchild").path
@@ -253,7 +217,6 @@ final class ShellPATHTests: OrbeTestCase {
     XCTAssertEqual(kill(pid, 0), 0, "前提: 孫が stdout を握っていて EOF は来ていない（猶予で返った）")
   }
 
-  /// 固まった rc は上限で打ち切る。上限を超えて待たない＝呼び出し元が張り付かない。
   func testProbeGivesUpAtTimeout() throws {
     let clock = ManualClock()
     let began = stubDir.appendingPathComponent("began").path
@@ -270,20 +233,14 @@ final class ShellPATHTests: OrbeTestCase {
     XCTAssertNil(probed.value)
   }
 
-  // MARK: - ヘルパ
-
-  /// probe の着地は main への非同期書き込みを伴うので、条件が満たされるまで RunLoop を回す。
   private func waitForCachedShellPath(_ matches: (String?) -> Bool) -> Bool {
     waitUntil(2) { matches(AppStatePersistence.load()?.cachedShellPath) }
   }
 
-  /// 裏の `value(wait:)` が、`deadline` で眠るまで待つ。main を回さずに待つ——ほかのテストが main に残した保存の書き込みが、
-  /// 裏の呼び出しがディスクのキャッシュを読む前に、このテストの保存先へ書かれると、呼び出しが probe を待たずに返る。
   private func awaitSleeper(_ clock: ManualClock, _ deadline: WaitClock.Instant) -> Bool {
     sleepUntil(10) { clock.sleepingDeadlines.contains(deadline) }
   }
 
-  /// 裏のスレッドで `value(wait:)` を呼ぶ（手で進める時計の上で眠る呼び出しに、テストのスレッドを止めさせない）。
   private func value(of sut: ShellPATH, wait: ShellPATH.Wait = .bounded) -> Probed {
     let probed = Probed()
     DispatchQueue.global().async { probed.set(sut.value(wait: wait)) }
@@ -295,7 +252,6 @@ final class ShellPATHTests: OrbeTestCase {
   }
 }
 
-/// 裏のスレッドで得た PATH。
 private final class Probed: @unchecked Sendable {
   private let lock = NSLock()
   private var done = false
@@ -310,7 +266,6 @@ private final class Probed: @unchecked Sendable {
   var value: String? { lock.withLock { stored } }
 }
 
-/// 並行に呼ばれる probe の回数を数える。
 private final class CallCounter: @unchecked Sendable {
   private let lock = NSLock()
   private var value = 0

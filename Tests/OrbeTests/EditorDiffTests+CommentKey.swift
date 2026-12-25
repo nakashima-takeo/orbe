@@ -6,15 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// PR の画面のキー c と行の頭の「＋」——キー c は、焦点のある差分の面の本文の、キャレットの行か選択の行の範囲に、新しい
-/// コメントの欄を開く。コメントの欄で打っている間は字として入る。「＋」は、その行に欄を開き、開いた欄の入力欄を主にする。
-///
-/// 壊れると何が起きるか: マウスなしではコメントを始められない。返信を打っている最中に c を打つと欄が開いて字が入らない。選択の
-/// 最後の行の次の行頭まで選んだときに、1 行多い範囲の欄が開く。折り返した高い行で欄を開くと、欄が画面の外に開いて、何も
-/// 起きなかったように見える。「＋」で開いた欄に焦点が入らず、打っても字が入らない。別の欄が主のときに「＋」を押すと、
-/// 開いた欄がすぐ閉じ、焦点が前の欄へ戻る・前の欄に打った字が欄ごと消える。
 extension EditorDiffTests {
-  /// キャレットの行に 1 行の欄が、選択があればその行の範囲の欄が開く（選択が行頭で終わっていれば、その行は含めない）。
   func testCOpensADraftOnTheCaretLineOrTheSelectedLines() throws {
     let (diff, tab) = try commentedTab(Remote())
     let pane = tab.group.view.editor
@@ -40,9 +32,6 @@ extension EditorDiffTests {
     XCTAssertFalse(pane.handleCommentKey(.key("c")), "⌘c は扱わない")
   }
 
-  /// 見えている高さより高く折り返した行にキャレットを置いて c を押すと、行の最後の段の下に開いた欄の全部が、見えている範囲に
-  /// 入る。欄が見えている間に同じ行の「＋」を押しても位置は動かず、欄が見えない所へスクロールしてから押すと、欄がまた
-  /// 見える所へ来る。
   func testOpeningADraftBelowATallWrappedLineScrollsItIntoView() throws {
     let tall = (0..<1500).map { "w\($0)" }.joined(separator: " ")
     let (diff, tab) = try commentedTab(
@@ -50,13 +39,11 @@ extension EditorDiffTests {
     let pane = tab.group.view.editor
     let surface = try engine(diff.newSurface)
     let window = try XCTUnwrap(pane.window)
-    // 欄の高さが見えている高さの半分より低くなる高さにする（中央へスクロールする見せ方と、最小限にスクロールする見せ方の位置が分かれる）。
     window.setContentSize(NSSize(width: 900, height: 800))
     window.contentView?.layoutSubtreeIfNeeded()
     pane.focusDiff(surface)
     let layer = try XCTUnwrap(diff.comments)
     let text = try XCTUnwrap(diff.newRevision?.text ?? diff.document?.text)
-    // 欄 `zone` の絵の全部が、見えている範囲に入っているか。
     let shows = { (zone: PrCommentZone) -> Bool in
       surface.flush()
       guard let block = surface.rows.block(ofZone: ObjectIdentifier(zone)) else { return false }
@@ -92,13 +79,10 @@ extension EditorDiffTests {
     XCTAssertTrue(shows(draft), "開いている欄に焦点を入れても、欄の全部が見える")
   }
 
-  /// 行の頭の「＋」を押して離すと（面は、自分の取引の中で受け手へ知らせる）、開いた欄の入力欄が主になり、欄の全部が
-  /// 見えている範囲に入る。
   func testPressingTheLeadingMarkFocusesAndShowsTheNewDraft() throws {
     try assertPressingTheLeadingMarkOpensAVisibleDraft(width: 900, presents: .inline)
   }
 
-  /// 並列でも、行の頭の「＋」を押して離すと、開いた欄の入力欄が主になり、欄の全部が見えている範囲に入る。
   func testPressingTheLeadingMarkInASideBySideDiffFocusesAndShowsTheNewDraft() throws {
     try assertPressingTheLeadingMarkOpensAVisibleDraft(width: Self.sideWidth, presents: .side)
   }
@@ -132,14 +116,10 @@ extension EditorDiffTests {
       top + surface.rows.heights[block], Double(first + visible) * lineHeight + 0.5, "欄の全部が見える")
   }
 
-  /// 欄の入力欄が主のまま、別の行の「＋」を押して離すと、開いた欄の入力欄が主になり、前の欄は、字があれば残り、空なら
-  /// 閉じる。
   func testPressingTheLeadingMarkWhileADraftIsPrimaryMovesToTheNewDraft() throws {
     try assertPressingTheLeadingMarkMovesFromThePrimaryDraft(width: 900, presents: .inline)
   }
 
-  /// 並列でも、欄の入力欄が主のまま別の行の「＋」を押して離すと、開いた欄の入力欄が主になり、前の欄は、字があれば残り、
-  /// 空なら閉じる。
   func testPressingTheLeadingMarkInASideBySideDiffWhileADraftIsPrimaryMovesToTheNewDraft() throws {
     try assertPressingTheLeadingMarkMovesFromThePrimaryDraft(
       width: Self.sideWidth, presents: .side)
@@ -175,7 +155,6 @@ extension EditorDiffTests {
     XCTAssertNil(layer.draft(at: .at(.new, 3)), "空の欄は閉じる")
   }
 
-  /// 並びに焦点がある間に画面が先に受けるキー（v・c）は、並びが見せた区画を忘れる。
   func testKeysTakenByThePaneForgetTheRevealedSection() throws {
     let (diff, tab) = try commentedTab(Remote())
     let pane = tab.group.view.editor
@@ -194,7 +173,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// 欄で打っている間は、c を扱わない（字として欄に入る）。
   func testCIsTypedIntoACommentField() throws {
     let (diff, tab) = try commentedTab(Remote())
     let pane = tab.group.view.editor
@@ -207,7 +185,6 @@ extension EditorDiffTests {
     XCTAssertFalse(pane.handleCommentKey(.key("c", [])))
   }
 
-  /// 並列の左の面に焦点があれば、c は古い側の行に欄を開く。
   func testCOnTheLeftSideOpensADraftOnTheOldSide() throws {
     let (diff, tab) = try commentedTab(Remote())
     let pane = tab.group.view.editor
@@ -224,8 +201,6 @@ extension EditorDiffTests {
     XCTAssertNil(layer.draft(at: .at(.new, 2)))
   }
 
-  /// c で欄を開いた後、押し続けて届く c のキーリピートは、監視が捨てて欄に入らない。キーを離した後の c（キーリピートで
-  /// ない打鍵）からは、欄の打鍵として届き、そのキーリピートも捨てない。
   func testHoldingCAfterOpeningADraftDoesNotTypeIntoIt() throws {
     let (diff, tab) = try commentedTab(Remote())
     let pane = tab.group.view.editor

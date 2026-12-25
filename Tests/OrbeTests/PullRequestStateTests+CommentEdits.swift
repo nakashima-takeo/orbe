@@ -3,12 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// PR ごとの状態が持つ、自分のコメントの編集の書きかけと、コメントの本文の更新・削除の書き込み。GitHub は差し替えの構造体が
-/// 答える。
-///
-/// 壊れると何が起きるか: 「編集」を押した欄に、改行の字が CRLF の本文が入る。本文を空にしただけで編集の書きかけが消える。
-/// 保存が通った後も書きかけが残る・通らなかったのに消える。編集・削除が走っている間に、同じスレッドへ次の書き込みを送る。
-/// 保存していない編集があるコメントに、レビューのポップアップで「編集中」と出ない・保存した後も「編集中」と出続ける。
 extension PullRequestStateTests {
   private var own: GitHubPullRequestReview.Comment {
     .init(
@@ -28,7 +22,6 @@ extension PullRequestStateTests {
       basis: .init(old: "", new: ""))
   }
 
-  /// 中身と、スレッド `thread` を持つレビューのやりとりを読み終え、見ている者がいる状態。
   private func editingState() -> PullRequestState {
     let state = PullRequestState.shared(for: key, source: gitHub.source)
     state.beginWatching()
@@ -41,8 +34,6 @@ extension PullRequestStateTests {
     return state
   }
 
-  /// 編集の書きかけは、改行を LF に揃えた今の本文で始まり、本文を空にしても残る。「キャンセル」で消え、返信も編集も無くなった
-  /// スレッドの書きかけは無くなる。
   func testAnEditDraftStartsFromTheBodyWithLineFeedsAndStaysWhenEmptied() {
     let state = editingState()
 
@@ -57,9 +48,6 @@ extension PullRequestStateTests {
     XCTAssertNil(state.commentDrafts.threads["T1"])
   }
 
-  /// 保存は、編集の書きかけの本文をそのコメントの本文として送る。走っている間は、同じスレッドへの次の書き込みを受け付けない。
-  /// 通らなければ書きかけが残り、通れば消える。レビューのポップアップが「編集中」の札を出すために読む、編集の書きかけが
-  /// あるコメントの id も、書きかけが在る間だけ在る。
   func testSavingAnEditSendsTheDraftAndRemovesItOnlyOnSuccess() {
     let state = editingState()
     state.beginEdit(of: own, in: thread, from: spot)
@@ -84,7 +72,6 @@ extension PullRequestStateTests {
     XCTAssertFalse(state.sendEdit(of: "C1", in: "T1") { _ in }, "書きかけが無ければ受け付けない")
   }
 
-  /// 削除は、コメントを名指しして送り、通ったら、そのコメントの編集の書きかけも消す。
   func testDeletingACommentRemovesItsEditDraft() {
     let state = editingState()
     state.beginEdit(of: own, in: thread, from: spot)

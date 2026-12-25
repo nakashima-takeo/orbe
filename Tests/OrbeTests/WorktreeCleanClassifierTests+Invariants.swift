@@ -2,15 +2,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 分類器の出力が満たす**不変条件**（個別ケースではなく直積の総当たりで主張する）。
-///
-/// 主張の面は「モデルの配列に入っているか」ではなく **「ユーザーが到達できるか」**。
-/// `lossNotes` / `overflowNotes` はカーソルを置ける行（安全群・確認群）の下部プレビューでしか描かれないので、
-/// 使用中の行に積んだだけの語は画面から消えているのと同じ——配列の上で不変条件を書くと、語の置き場（`lossNotes` / `overflowNotes`）を広げても
-/// 「カーソルを置けない行」から別の語が落ち続ける。到達可能性の上に立てれば、その一群がまとめて落ちる。
 extension WorktreeCleanClassifierTests {
 
-  /// 直積は 1 度だけ走査し、不変条件ごとに、破った語とその行の形を集める。
   func testEveryShapeKeepsTheInvariants() {
     var unreachable: [String] = []
     var lossOnSafe: [String] = []
@@ -24,31 +17,22 @@ extension WorktreeCleanClassifierTests {
         violations.append("\(chips.map(\.id).joined(separator: "+")) — \(describe(facts))")
       }
 
-      // 立った事実は、その行の状態で必ず画面から到達できる。右クラスタは常に描かれ、内訳と溢れはカーソルを置ける行の
-      // 下部プレビューでだけ描かれる。カーソルを置けない行（使用中）に語を積んだら、それは不到達（＝消えている）。
       let reachable = r.chips + (r.group != .inUse ? r.lossNotes + r.overflowNotes : [])
       collect(r.vocabulary.filter { !reachable.contains($0) }, into: &unreachable)
 
       if r.group == .safe {
-        // 安全群の行は損失を 1 つも名乗らない。安全行は初めからチェック済みで並ぶので、黄の語が立った時点で
-        // 「安全の根拠を隠したまま警告だけ出す行」になる。
         collect(r.vocabulary.filter { $0.tone == .loss }, into: &lossOnSafe)
-        // 安全群の行は安全の根拠を必ず右クラスタに出す。溢れに残るのは根拠の言い換えに限る。merged PR チップも
-        // 根拠の表示として数える（証明由来のピルが溢れへ降りる行には、merged PR チップが必ず立つ）。
         let evidence = r.vocabulary.filter { $0.tone == .safe }
         collect(evidence.contains(where: r.chips.contains) ? [] : evidence, into: &hiddenEvidence)
         collect(r.overflowNotes.filter { $0.tone == .loss }, into: &hiddenEvidence)
       }
 
-      // remote 上のコミットの在り方を語る 3 語は排他。`merged → <X>`（マージ済み）は `リモート反映済み`（remote に在る）を
-      // 含意し、`未 push · ローカルのみ`（どこにも残らない）は両方と矛盾するので、2 つ以上が立てば余計か偽の語が混ざる。
       let presence = r.vocabulary.filter {
         if case .mergedInto = $0 { return true }
         return $0 == .onRemote || $0 == .unpushed
       }
       collect(presence.count > 1 ? presence : [], into: &contradictoryRemote)
 
-      // 溢れの語は、右クラスタにも内訳にも無い（1 行の中で同じ語を 2 度書かない）。
       collect(
         r.overflowNotes.filter { r.chips.contains($0) || r.lossNotes.contains($0) },
         into: &overlapping)
@@ -66,9 +50,6 @@ extension WorktreeCleanClassifierTests {
       "\(message)（先頭 3 件）: \(violations.prefix(3).joined(separator: " / "))", line: line)
   }
 
-  /// 分類の入力になりうる形を総当たりする。
-  /// **群を決めるフィールド（`isPrunable` / `isMain` / `occupancy` / `branch`）も振る**——
-  /// 振らないと、不到達が最も起きやすい「安全行」「detached 行」「使用中行」が総当たりの外に残る。
   private func forEachShape(_ body: (WorktreeCleanFacts) -> Void) {
     let occupancies: [WorktreeOccupancy?] = [nil, .tab(cwd: "/wt/x", agentState: "waiting")]
     for branch in [nil, "feat/x"] as [String?] {
@@ -82,7 +63,6 @@ extension WorktreeCleanClassifierTests {
     }
   }
 
-  /// 群が決まった 1 つの形の下で、語彙を決めるフィールドを振る。
   private func forEachDetail(
     _ branch: String?, _ isPrunable: Bool, _ isMain: Bool, _ occupancy: WorktreeOccupancy?,
     _ body: (WorktreeCleanFacts) -> Void
@@ -101,8 +81,6 @@ extension WorktreeCleanClassifierTests {
           for upstream in [nil, "origin/feat/x"] as [String?] {
             for track in [nil, .gone, .counts(ahead: 3, behind: 0)] as [GitUpstreamTrack?] {
               for containment in containments {
-                // 4 値すべてを振る——`.pending` / `.unverified`（確かめていない）も
-                // 不変条件の対象で、そこだけ語が不到達になる形を作らせない。
                 for openPR in [CleanOpenPR.pending, .unverified, .none, .open(139)] {
                   for merged in [nil, true, false] as [Bool?] {
                     let facts = WorktreeCleanFacts(

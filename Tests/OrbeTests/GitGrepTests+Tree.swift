@@ -4,16 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 本物の git で、プロジェクト検索のディスク側が何を探すか——根が git 管理下でも管理外でも同じ形で、`.gitignore`（入れ子も）・
-/// `.git/info/exclude`・既定の除外・バイナリ・`.git` は出ず、入れ子のリポジトリの中は探し、パスは引用されずに読める。開いている
-/// 文書をメモリで探すかの判定（`DefaultExcludes.contains`）は git に渡す除外と同じ規則。大小無視はロケールの無い環境（Finder から起動した
-/// アプリ）でも ASCII の外に効く。
-///
-/// 壊れると何が起きるか。`node_modules` や無視したビルド成果物が結果を埋める。git 管理外の根では `.gitignore` が効かない。
-/// 開いている `node_modules` の文書だけ結果に出る。日本語や改行を含む名前のファイルが結果から消える・別のパスになる。
-/// Finder から起動したときだけ `ärger` が `ÄRGER` に当たらない。
 extension GitGrepTests {
-  /// 検索語 `needle` の問いで根を探し、一致したパスの集合と終わりを返す。
   private func grep(_ root: String, _ query: SearchQuery = SearchQuery(pattern: "needle")) throws
     -> (paths: Set<String>, output: GitRunner.Output)
   {
@@ -30,7 +21,6 @@ extension GitGrepTests {
     return try lock.withLock { (paths, try XCTUnwrap(ended, "git grep が終わらない")) }
   }
 
-  /// 探されるファイルと、出ないファイル（既定の除外に当たるものは `defaultExcluded`）を根の下に置く。
   private func layTree(at root: String) throws -> (found: Set<String>, defaultExcluded: [String]) {
     let found: Set<String> = [
       "src/tracked.txt", "new.txt", "sub/keep.txt", "inner/in.txt", "日本/ファイル.txt", "we\nird.txt",
@@ -75,7 +65,6 @@ extension GitGrepTests {
     for path in tree.found { XCTAssertFalse(DefaultExcludes.contains(path), path) }
   }
 
-  /// git 管理外の根でも同じ形で探し、`.gitignore` と既定の除外が効く。
   func testAnUnmanagedRootIsSearchedTheSameWay() throws {
     let dir = TestScratch.caseDir.appendingPathComponent(
       "orbe-plain-\(UUID().uuidString)", isDirectory: true)
@@ -86,7 +75,6 @@ extension GitGrepTests {
     XCTAssertEqual(try grep(root).paths, tree.found)
   }
 
-  /// 大小無視は ASCII の外にも効く——アプリの環境にロケールが無くても（Finder から起動したとき）。
   func testIgnoringCaseReachesBeyondAsciiWithoutALocaleInTheAppEnvironment() throws {
     let repo = try TempGitRepo()
     try write(repo.root, "de.txt", "ÄRGER\n")
@@ -95,7 +83,6 @@ extension GitGrepTests {
     XCTAssertEqual(try grep(repo.root, SearchQuery(pattern: "ärger")).paths, ["de.txt"])
   }
 
-  /// 一致が無いのはエラーではない。ICU は通すが git（PCRE2）が断る式は、git の断った理由がエラーになる。
   func testNoMatchIsNotAnErrorButARefusedPatternIs() throws {
     let repo = try TempGitRepo()
 
@@ -110,7 +97,6 @@ extension GitGrepTests {
     XCTAssertTrue(reason.hasPrefix("fatal:"), reason)
   }
 
-  /// ディスクの式も開いている文書（ICU）と同じく、単語の境界を Unicode で判定し、`$` を行末の `\r` の前で当てる。
   func testTheDiskMatchesWordBoundariesAndLineEndsLikeTheOpenDocuments() throws {
     let repo = try TempGitRepo()
     try write(repo.root, "crlf.txt", "x foo\r\n")

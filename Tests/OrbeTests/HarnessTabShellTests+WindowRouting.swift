@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスタブのキー配送（単一降下・IME 変換中保護・`ChromeAction.scope` による振り分け・overlay ガード）と
-/// 実窓のハーネスだけの連で `⌘E` がエディターを開くことを守る。
 extension HarnessTabShellTests {
   private func makeHarnessWindow(
     dir: String,
@@ -21,7 +19,6 @@ extension HarnessTabShellTests {
     return (wc, window)
   }
 
-  /// 正常配線された `HarnessTabHostView` は IME 変換中保護・window コマンドの転送・面ローカル操作の振り分け・overlay ガードを行う。
   func testHarnessTabHostViewKeyRoutingIMEProtectionAndOverlayGuard() {
     var overlayOpen = false
     var commands: [WindowCommand] = []
@@ -50,7 +47,6 @@ extension HarnessTabShellTests {
     host.focus(in: window)
     XCTAssertTrue(host.ownsKeyRouting)
 
-    // 1. IME 変換中は window コマンドも面ローカル操作も素通しする。
     editor.setMarkedText(
       "へんかん", selectedRange: NSRange(location: 4, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -61,7 +57,6 @@ extension HarnessTabShellTests {
     XCTAssertTrue(commands.isEmpty)
     editor.unmarkText()
 
-    // 2. 非変換中: ⌘↑ / ⌘↓ は会話ストリームの表示中だけ処理し、それ以外は素通しする。
     XCTAssertFalse(host.performKeyEquivalent(with: .specialKey(.upArrow, .command)))
     XCTAssertFalse(host.performKeyEquivalent(with: .specialKey(.downArrow, .command)))
     for key in ["+", "=", "-", "0"] {
@@ -71,7 +66,6 @@ extension HarnessTabShellTests {
     XCTAssertTrue(host.performKeyEquivalent(with: .specialKey(.upArrow, .command)))
     XCTAssertTrue(host.performKeyEquivalent(with: .specialKey(.downArrow, .command)))
     XCTAssertEqual(faceActions, [.scrollToTop, .scrollToBottom])
-    // ハーネスで働かない面ローカル操作は無動作で消費し、window コマンドは転送する。
     for event in [NSEvent.key("s"), NSEvent.key("b")] {
       XCTAssertTrue(host.performKeyEquivalent(with: event), "ハーネスで働かないキーは消費する")
     }
@@ -81,7 +75,6 @@ extension HarnessTabShellTests {
     XCTAssertTrue(host.performKeyEquivalent(with: .key("r")))
     XCTAssertEqual(commands, [.toggleEditorFace, .renameTab])
 
-    // 3. overlay 表示中・非表示中・非焦点中は横取りしない。
     overlayOpen = true
     XCTAssertFalse(host.ownsKeyRouting)
     XCTAssertFalse(host.performKeyEquivalent(with: .key("e")))
@@ -93,9 +86,6 @@ extension HarnessTabShellTests {
     XCTAssertFalse(host.ownsKeyRouting)
   }
 
-  /// 実窓 `WindowController` で前面ハーネス焦点時に `ownsKeyRouting` が成立し、
-  /// overlay ガード・単一降下ゲート（変換中抑止と非変換時肯定の対）・`⌘E` と無動作消費の裁定、
-  /// およびエディター面表示中の非奪取が機能する。
   func testWindowKeyRoutingSingleDescentIMEProtectionAndOverlayGuard() throws {
     let dir = TestScratch.caseDir.path
     let (wc, window) = try makeHarnessWindow(
@@ -111,7 +101,6 @@ extension HarnessTabShellTests {
     XCTAssertTrue(host.focusIsInside)
     XCTAssertTrue(host.ownsKeyRouting, "overlay なし＋焦点ありなら ownsKeyRouting == true")
 
-    // 実窓 overlay 表示中は背後ハーネスがキーを横取りしない（逆向き誤配線を防ぐ）。
     wc.showHelp()
     XCTAssertTrue(host.focusIsInside, "前提: 焦点が背後ハーネスに残っている")
     XCTAssertFalse(host.ownsKeyRouting, "overlay 表示中は ownsKeyRouting == false")
@@ -120,7 +109,6 @@ extension HarnessTabShellTests {
     wc.dismissHelp()
     XCTAssertTrue(host.ownsKeyRouting, "overlay 閉鎖後に ownsKeyRouting が復帰する")
 
-    // IME 変換中は availableWithoutTabs（⌘,・⌘E）も単一降下ゲートで横取りしない。
     editor.setMarkedText(
       "へんかん", selectedRange: NSRange(location: 4, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -130,7 +118,6 @@ extension HarnessTabShellTests {
     XCTAssertFalse(tab.group.view.isEditorOpen)
     editor.unmarkText()
 
-    // 対の確認: 非変換時の availableWithoutTabs（⌘,）は単一降下で設定パレットを開く。
     XCTAssertTrue(window.performKeyEquivalent(with: .key(",")), "非変換時は ⌘, で設定パレットが開く")
     XCTAssertEqual(wc.presentedOverlay, .settingsPalette)
     wc.dismissPalette()

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// `PaletteCard` の `rows`＋`customBody` 併存本文と競合なし段階スクロール。
 extension PaletteCard {
   private static let customBodyScrollID = "palette-custom-body"
 

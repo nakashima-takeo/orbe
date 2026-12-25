@@ -5,10 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 回答の本文に書かれたローカルパスのリンクを、会話の画面と実ファイルで守る。
-///
-/// 壊れると何が起きるか。実在するパスを押せない。実在しないパスやコードブロックの文字列が押せる見た目になる。
-/// 書かれた行と違う場所が開く。生成中にリンクが付いたり消えたりする。
 extension HarnessLinkHoverTests {
   private final class OpenRecorder {
     var requests: [HarnessFileOpenRequest] = []
@@ -54,7 +50,6 @@ extension HarnessLinkHoverTests {
     XCTAssertEqual(shown(), expected)
   }
 
-  /// クリックとメニューは、書かれたパスの実体を、書かれた行で開く。コピーするのは行指定の無い絶対パス。
   func testLocalPathLinkOpensAndCopiesResolvedFile() throws {
     let cwd = try makeWorkingFolder(files: ["Sources/a.swift"])
     let (window, recorder) = mountConversation(
@@ -82,7 +77,6 @@ extension HarnessLinkHoverTests {
       recorder.requests.last, HarnessFileOpenRequest(path: cwd + "/Sources", position: nil))
   }
 
-  /// 続きが届くと別のパスになりうる末尾は、続きが決まるか回答が確定するまでリンクにしない。
   func testStreamingTailPathStaysPlainUntilSettled() {
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), cwd: "/w",
@@ -107,8 +101,6 @@ extension HarnessLinkHoverTests {
         expected.map { .file(path: $0, position: nil) }, "\(text) 生成中: \(isStreaming)")
     }
   }
-
-  // MARK: - Helpers
 
   private func makeWorkingFolder(files: [String]) throws -> String {
     let cwd = TestScratch.caseDir.appendingPathComponent("work", isDirectory: true)
@@ -151,7 +143,6 @@ extension HarnessLinkHoverTests {
     return window
   }
 
-  /// 画面にあるリンクを返す。ヒット矩形が複数あるリンクも 1 件にする。
   private func localLinks(in window: NSWindow) -> [LocalLink] {
     guard let root = window.contentView else { return [] }
     return findAll(HarnessInlineLinkTextView.self, in: root).flatMap { view -> [LocalLink] in

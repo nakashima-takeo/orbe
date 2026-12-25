@@ -50,11 +50,9 @@ protocol HarnessSessionHost: AnyObject {
     _ session: HarnessSession, failure: HarnessTurnFailure, budget: ActiveTurnBudget
   ) async -> HarnessTurnQuotaHandling
   func processRecoveryProbe(for session: HarnessSession) async
-  /// 非ブロックのライフサイクルフックを発火する。
   func emitHook(_ notification: HarnessHookNotification, for session: HarnessSession)
 }
 
-/// 単一 ACP セッション（親は常駐、子・孫は自動休止して `session/resume` で復元）。
 @MainActor
 final class HarnessSession {
   struct Config {
@@ -102,18 +100,13 @@ final class HarnessSession {
 
   let id: String
   let seq: Int
-  /// 担当 CLI。セッション内ハンドオフ（親・子共通）の確定時に差し替わる。
   var kind: HarnessAgentKind
   weak var parent: HarnessSession?
   let roleIdentity: HarnessRoleIdentity?
   let transcript: HarnessTranscript
-  /// 明示指定の CLI・モデルで起動した子（枠切れでも自動で引き継がず、失敗として親へ返す）。
   let autoFallbackDisabled: Bool
-  /// 優先順の全候補が使えず、回復を待っている（メモリ上のみ）。
   var recoveryWait: HarnessSessionRecoveryWait?
-  /// 現在の論理ターン（待機サイクル）で試した候補。
   var fallbackCycle = FallbackCycleLedger()
-  /// 自動引き継ぎ・回復再開の後に同じ論理ターンを続けるプロンプト。
   var pendingTurnContinuation: (budget: ActiveTurnBudget, prompt: String)?
 
   var requestedInitialModel: String?
@@ -145,17 +138,13 @@ final class HarnessSession {
   var inFlightHandoff: InFlightHandoff?
   var handoffSettleWaiters: [CheckedContinuation<Void, Never>] = []
   var activeConnectCount = 0
-  /// 主接続を確立するタスク。起動コマンドの解決（導入の完了待ちを含む）から接続の確立までを含む。
   var connectTask: Task<EstablishedConnection, Error>?
   var pumpTask: Task<Void, Never>?
   var stopTask: Task<Void, Never>?
   var openContinuation: CheckedContinuation<Void, Error>?
   var latestModelChoice: HarnessModelChoice?
-  /// 直近の `usage_update` によるコンテキスト使用量（非永続。親ハンドオフ確定で消える）。
   var contextUsage: HarnessContextUsage?
-  /// `agy` の警告文言を受けたターン末尾の利用枠裏取り（中断・停止で待機を打ち切る）。
   var agyVerifyTask: Task<HarnessAgyExhaustionVerification, Never>?
-  /// `await` を挟む MCP ツール呼び出しの取消口（中断・停止・接続世代交代で全件打ち切る）。
   var activeAsyncToolCancellers: [UUID: () -> Void] = [:]
   weak var host: HarnessSessionHost?
 
@@ -179,7 +168,6 @@ final class HarnessSession {
   var role: String? { roleIdentity?.name }
   var roleSource: HarnessRoleSource? { roleIdentity?.source }
   var isRoot: Bool { parent == nil }
-  /// 親（`s1`）を 0 とする深さ。上限に達したセッションは子を起動できない。
   nonisolated static let maxNestingDepth = 10
   var nestingDepth: Int {
     var depth = 0
@@ -206,20 +194,16 @@ final class HarnessSession {
   var acceptsTools: Bool {
     turn != nil && turn?.cancelled == nil && !stopped && !hasForcedFailureInLineage
   }
-  /// 自動許可の対象になる公開中の自前ツール。
   var currentExposedTools: Set<String> { mcpServer?.exposedToolNameSet ?? [] }
-  /// 専用の確定エントリを持つため、通常のツール履歴へ記録しない自前ツール。
   var currentTranscriptExcludedTools: Set<String> {
     mcpServer?.transcriptExcludedToolNameSet ?? []
   }
   var currentModelChoice: HarnessModelChoice? { connection?.modelChoice() ?? latestModelChoice }
 
-  /// 起動・稼働・終了処理（`cancelReconnecting` 後の `conn.close()` 待機・親ハンドオフ接続を含む）でアダプタを使用中か。
   var isAdapterInUse: Bool {
     isPrimaryConnectionInUse || !closingConnections.isEmpty || inFlightHandoff != nil
   }
 
-  /// 初回接続の完了前に中断・撤去されるべき未接続の子セッションかどうか。
   var isPendingUnconnectedChild: Bool {
     !isRoot && agentSessionId == nil && !hasFailedInitialConnect
   }
@@ -229,7 +213,6 @@ final class HarnessSession {
       || (!isRoot && agentSessionId == nil && process == .none && !opening && !hasStartingInbox)
   }
 
-  /// 主接続、またはセッション内ハンドオフの新 CLI 接続を確立中か（11 値状態の接続中と連続稼働の共通条件）。
   var isConnecting: Bool { process == .connecting || isHandoffInProgress }
 
   func state(hasPermission: Bool) -> HarnessSessionState {

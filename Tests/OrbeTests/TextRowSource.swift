@@ -1,6 +1,5 @@
 import OrbeEditorCore
 
-/// 差し込んだ行の出どころ（テスト）——本文 `text` の写し（役割なし）。
 @MainActor
 final class TextRowSource: SurfaceRowSource {
   let rowSourceContent: SurfaceContent

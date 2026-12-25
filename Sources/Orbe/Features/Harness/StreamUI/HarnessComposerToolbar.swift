@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// 浮遊コンポーザーカード下部の枠なしゴーストツールバー。
-/// 左はモデル・承認ポリシー・（複数時のみ）セッション・（項目があるか開いている間だけ）Stash、右は `Esc` 中断アーム案内・
-/// （送れる文がある間だけ）Stash へ保存・単一アクションボタン（停止／送信）。幅が逼迫したときに譲るのはモデル名だけで、
-/// ほかは潰さない。
 struct HarnessComposerToolbar: View {
   let composer: HarnessComposerModel
   let stream: HarnessStreamModel
@@ -47,9 +43,6 @@ struct HarnessComposerToolbar: View {
     .padding(.bottom, Theme.Layout.harnessComposerToolbarPadBottom)
   }
 
-  // MARK: - 左側
-
-  /// モデルボタンの表記。0 ターン目はドラフトの構成、それ以外は親セッションのモデル。
   private enum ModelButtonLabel {
     case pair(HarnessModelPairParts)
     case text(String)
@@ -209,8 +202,6 @@ struct HarnessComposerToolbar: View {
     .onHover { hovered = $0 ? .stash : (hovered == .stash ? nil : hovered) }
   }
 
-  // MARK: - 右側
-
   private var trailingControls: some View {
     HStack(spacing: Theme.Layout.harnessComposerToolbarGap) {
       if composer.isInterruptArmed {
@@ -304,7 +295,6 @@ struct HarnessComposerToolbar: View {
   }
 }
 
-/// 入力欄の文を Stash へ移すボタン。押すと入力欄が空になって消えるため、ホバーは自身で持ち、次に現れたときへ持ち越さない。
 private struct HarnessStashSaveButton: View {
   let action: () -> Void
   @Environment(\.localization) private var localization
@@ -340,7 +330,6 @@ private struct HarnessStashSaveButton: View {
   }
 }
 
-/// 枠なしゴーストボタンの地（素は透明、ホバーで `surfaceInk` 7%、開いている間は 10%）。
 private struct GhostButtonChrome: ViewModifier {
   let isHovered: Bool
   var isOpen = false
@@ -358,10 +347,8 @@ private struct GhostButtonChrome: ViewModifier {
   }
 }
 
-/// `Allow all` から引き下げた後も実効権限が `Allow all` のまま残るセッションがある間の、警告印付き次ターン反映ピル。
 private struct HarnessToolbarAmberPill: View {
   let text: String
-  /// 承認ポリシーポップオーバーを開いている間、ゴーストボタンと同じ開状態の面をピルの地に重ねる。
   let isOpen: Bool
 
   var body: some View {

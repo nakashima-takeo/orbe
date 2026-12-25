@@ -1,9 +1,6 @@
 import Darwin
 import Foundation
 
-/// 未接続時のプラン使用量取得（`codex-acp` のセッション無し `quota/status`、`agy usage --json`）を担う本番プロバイダ。
-/// `claude` は裏で仮セッションを開かないため常に `.unavailable` を返す。
-/// 起動中のプローブは同期停止ハンドラ台帳に載り、`signalImmediateStopAll()` で一括停止できる。
 final class HarnessStandaloneUsageProvider: HarnessUsageProvider, @unchecked Sendable {
   private let adapterResolver: HarnessAdapterResolver
   private let pathProvider: @Sendable () -> String
@@ -34,8 +31,6 @@ final class HarnessStandaloneUsageProvider: HarnessUsageProvider, @unchecked Sen
   func signalImmediateStopAll() {
     stoppers.stopAll()
   }
-
-  // MARK: - codex（セッション無しの `quota/status`）
 
   private func probeCodex(customAdapterCommand: String?) async -> HarnessUsageFetchOutcome {
     let resolver = adapterResolver
@@ -81,8 +76,6 @@ final class HarnessStandaloneUsageProvider: HarnessUsageProvider, @unchecked Sen
       return .failed
     }
   }
-
-  // MARK: - agy（`agy usage --json` のワンショット実行）
 
   private func runAgyUsage() async -> HarnessUsageFetchOutcome {
     let run = await HarnessAgyCommand.run(

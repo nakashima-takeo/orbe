@@ -5,18 +5,9 @@ struct HarnessExtensionRuntimeLoadResult: Equatable, Sendable {
   let runtime: HarnessExtensionRuntimeView
 }
 
-/// ユーザー層（`<HomeFolder>/`）とリポジトリ層（`<worktree>/.orbe/`）から、単発 1 件とプラグイン N 件を共通の
-/// パッケージ単位で読み込む。
-///
-/// 第 1 フェーズ（両経路共通）は、ユーザー層と信頼済みリポジトリ層の単発と有効プラグインを、層ごとの実行用予算で
-/// 「単発 → 有効プラグイン（生 UTF-8 昇順）」の順に読む。第 2 フェーズ（`loadForInspection` のみ）は、未信頼
-/// リポジトリ層全体と各層の無効プラグインを、独立した検査用予算で読む。第 2 フェーズの結果は実行用ビューへ
-/// 反映しないため、両経路の実行用ビューは常に一致する。
 enum HarnessExtensionCatalogLoader {
-  /// 1 つの予算で読み込んだプラグイン群。
   struct PluginsLoad: Equatable, Sendable {
     var plugins: [HarnessExtensionPlugin] = []
-    /// 一覧の欠落（`plugins/` を開けなかった場合・走査上限）または予算による打切りがあるか。
     var isListIncomplete = false
     var diagnostics: [HarnessExtensionLayerDiagnostic] = []
 
@@ -25,7 +16,6 @@ enum HarnessExtensionCatalogLoader {
     }
   }
 
-  /// 1 つの層を 1 つの予算で読み込んだ結果。
   struct LayerLoad: Equatable, Sendable {
     let source: HarnessRoleSource
     var standalone: HarnessExtensionPackage
@@ -54,12 +44,10 @@ enum HarnessExtensionCatalogLoader {
     }
   }
 
-  /// 読込結果一式。`user`・`repository` が第 1 フェーズ、`*DisabledPlugins`・`untrustedRepository` が第 2 フェーズ。
   struct LoadedLayers: Equatable, Sendable {
     let repositoryTarget: HarnessRepositoryTarget?
     let policy: HarnessExtensionCatalogPolicy
     let user: LayerLoad
-    /// 信頼済みリポジトリ層（パスを解決できなかった場合は読込失敗の層）。
     let repository: LayerLoad?
     let userDisabledPlugins: PluginsLoad?
     let repositoryDisabledPlugins: PluginsLoad?
@@ -83,7 +71,6 @@ enum HarnessExtensionCatalogLoader {
         policy: policyForTarget(target), inspects: false))
   }
 
-  /// 事前に解決した対象リポジトリへ固定して読み込む（設定画面の開封時に解決した対象を使い続けるため）。
   static func loadRuntime(
     userRoot: URL = HomeFolder.url,
     repositoryTarget: HarnessRepositoryTarget,
@@ -107,7 +94,6 @@ enum HarnessExtensionCatalogLoader {
         policy: policyForTarget(target), inspects: true))
   }
 
-  /// 事前に解決した対象リポジトリへ固定して読み込む（設定画面の開封時に解決した対象を使い続けるため）。
   static func loadForInspection(
     userRoot: URL = HomeFolder.url,
     repositoryTarget: HarnessRepositoryTarget,
@@ -119,7 +105,6 @@ enum HarnessExtensionCatalogLoader {
         inspects: true))
   }
 
-  /// 対象リポジトリとして解決しないと判定済みのパスで読み込む（親ディレクトリの `.git` へ遡上させない）。リポジトリ層は読込失敗として扱う。
   static func loadForInspection(
     userRoot: URL = HomeFolder.url,
     unresolvedRepositoryPath: String,
@@ -131,8 +116,6 @@ enum HarnessExtensionCatalogLoader {
         inspects: true))
   }
 
-  /// 実行用ビューに入りうる単発と有効プラグインの直下に `hooks.json` が存在しうるかを、本文を読まずに判定する。
-  /// 未信頼リポジトリ層には触れない。`false` のとき実行用ビューのフックは必ず空。
   static func hasAnyPotentialHooksManifest(
     userRoot: URL = HomeFolder.url,
     repositoryPath: String?,
@@ -153,7 +136,6 @@ enum HarnessExtensionCatalogLoader {
     return false
   }
 
-  /// 層の読込で扱われないもの（開けない層・壊れたプラグイン一覧・不正なプラグイン名）は不在とみなす。
   private static func mayHaveHooks(
     _ reader: HarnessExtensionPackageReader, excluded: Set<String>
   ) -> Bool {
@@ -183,7 +165,6 @@ enum HarnessExtensionCatalogLoader {
       runtime: HarnessExtensionCatalogResolver.runtimeView(layers))
   }
 
-  /// `unresolvedPath` は対象リポジトリとして解決できなかったパス（リポジトリ層を読込失敗として扱う）。
   private static func load(
     userRoot: URL,
     target: HarnessRepositoryTarget?,
@@ -256,8 +237,6 @@ enum HarnessExtensionCatalogLoader {
     }
   }
 
-  /// 単発（`roles.json` → `mcp.json` → `hooks.json` → `skills/`）、続けて `excluded` 以外のプラグインを層の予算で読み、`loadsExcluded` のときだけ
-  /// `excluded` のプラグインを独立した予算で読む。
   private static func loadLayerContents(
     _ reader: HarnessExtensionPackageReader, excluded: Set<String>, loadsExcluded: Bool
   ) -> LayerOutcome {

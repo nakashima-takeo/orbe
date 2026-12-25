@@ -1,23 +1,15 @@
 #if DEBUG
   import Foundation
 
-  /// PR のパネルの gallery / flow の、差し替えの GitHub のレビューとチェックの結果。既定はデザインの見本と同じ姿——全体の判定は
-  /// 修正依頼で、sora が修正依頼・ren が承認、チェックは失敗 1・成功 3。`shape` で、ほかの姿（実行中・全部成功・チェックも
-  /// レビューも無い）に替え、`readFailure` で読みの失敗を返す。先頭のコミットは読むたびに問う（PR に push があると進む）。
   final class PrFixtureResults {
     enum Shape {
-      /// 見本の姿。
       case changesRequested
-      /// 実行中のチェックが在り、判定はレビュー待ち。
       case running
-      /// チェックが全部成功し、承認済み。
       case succeeded
-      /// チェックもレビューも無い。
       case quiet
     }
 
     var shape = Shape.changesRequested
-    /// 読みに返す失敗（nil なら答える）。
     var readFailure: GitHubFailure?
     private let head: () -> String
 

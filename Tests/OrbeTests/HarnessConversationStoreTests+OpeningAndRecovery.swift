@@ -5,13 +5,8 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス会話 DB の起動時構造検査・3 段階破損境界・排他ロック・`ORBE_STATE_DIR` 隔離・
-/// 運転中破損遮断・保持上限回収の検証。
 extension HarnessConversationStoreTests {
-  // MARK: - 起動時構造検査と 3 段階破損境界
 
-  /// FK 違反・非正規 UUID・親 `s1` 欠落・トポロジカル順違反・`entries.seq` 非連続・Stash の不正行・非 DB 破損は
-  /// フォルダごと `conversations-broken-<日時>` へ退避し、兄弟フォルダを残して空 DB で再作成する。
   func testStartupStructuralVerificationQuarantinesBrokenDatabase() throws {
     for (name, corrupt) in Self.structuralCorruptionCases() + Self.stashCorruptionCases() {
       let harnessDir = TestScratch.caseDir.appendingPathComponent(name, isDirectory: true)
@@ -132,8 +127,6 @@ extension HarnessConversationStoreTests {
       [.text(conversationId), .integer(seq), .text(text)])
   }
 
-  /// 個別会話の `payload_json` 破損や `entry_type` 不一致はその会話の読込のみ `.corruptConversation` で拒否し、
-  /// `model_caches` の不正行は該当 CLI の 1 行のみ無視してフォルダ退避を起こさない。
   func testThreeTierCorruptionBoundaryIsolatesEntryAndModelCache() throws {
     let goodId = UUID().uuidString
     let badJSONId = UUID().uuidString
@@ -188,10 +181,6 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(store.modelChoice(for: .codex), codexChoice)
   }
 
-  // MARK: - 排他ロック・隔離・運転中破損・保持上限回収
-
-  /// 同一フォルダへの 2 つ目の接続は退避なしで拒否され、`close()` で解放される。
-  /// `folderOverride` が無い場合は `ORBE_STATE_DIR/harness/conversations` を参照する。
   func testExclusiveLockSecondInstanceRefusedCloseReleasesAndOrbeStateDirIsolation() throws {
     var faults: [String] = []
     let first = openStore(onFault: { faults.append($0) })
@@ -223,8 +212,6 @@ extension HarnessConversationStoreTests {
     )
   }
 
-  /// 運転中の非破損制約エラーはロールバックして接続を維持し、`SQLITE_CORRUPT` 検知時は
-  /// 退避せずに接続を手放し `onFault` を 1 回だけ通知して以後の書込・読込を遮断する。
   func testRuntimeCorruptionFaultsOnceWithoutQuarantineWhileConstraintKeepsStoreOpen() throws {
     guard case .opened(let opened) = HarnessConversationPersistence.open() else {
       return XCTFail("初期オープンに失敗した")
@@ -233,7 +220,6 @@ extension HarnessConversationStoreTests {
     let store = HarnessConversationStore(opening: .opened(opened), onFault: { faults.append($0) })
     let id = seedConversation(in: store, entries: [.message(text: "ok")])
 
-    // startSeq 不一致による書込時検証エラーは非破損扱い: ロールバックし接続維持。
     let duplicateOK = store.syncConversation(
       .init(
         conversationId: id, cwd: "/repo/wt", workspaceId: Self.defaultWorkspaceId,
@@ -248,7 +234,6 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(faults, [])
     XCTAssertEqual(try store.loadConversation(id: id).title, "初回会話")
 
-    // CHECK を外して閉鎖 3 列を矛盾させ、運転中の SQLITE_CORRUPT を決定論的に発生させる。
     try opened.database.db.run("PRAGMA ignore_check_constraints = ON", [])
     try opened.database.db.run(
       "UPDATE conversations SET closed_at = 1, close_origin = NULL WHERE id = ?",
@@ -269,8 +254,6 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(faults.count, 1, "onFault は 1 回のみ発火する")
   }
 
-  /// 保持上限回収は未閉鎖と `holding` 指定を保護しつつ、閉鎖済みの新しい順で上限件数だけ残し、
-  /// 超過分のセッション・エントリも CASCADE 削除する。`pruneOnOpen: false` では削除しない。
   func testPruneClosedConversationsRespectsHoldingOrderAndOpenConversations() throws {
     let t0 = Self.baseTime
     let openId = UUID().uuidString
@@ -299,7 +282,6 @@ extension HarnessConversationStoreTests {
       noPrune.close()
     }
 
-    // closed_at・updated_at 同値の id3 > id2 が残り、id1/id2 は削除。holding は小文字 UUID でも保護し枠非消費。
     let pruned = openStore(
       retention: .init(maxClosedConversations: 1),
       pruneOnOpen: true,

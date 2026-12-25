@@ -6,10 +6,6 @@ import os
 
 @testable import Orbe
 
-/// ログと回答の本文が指すファイルの実在確認（開くファイルの選び方・裏での確認と確かめ直し）と、それに従う「開く ›」を守る。
-///
-/// 壊れると何が起きるか。実在するファイルに「開く ›」が出ない。消えたファイルに「開く ›」が残る。別のフォルダの同名の
-/// ファイルが開く。
 @MainActor
 final class HarnessFileReferenceStoreTests: OrbeTestCase {
   private func key(
@@ -19,7 +15,6 @@ final class HarnessFileReferenceStoreTests: OrbeTestCase {
       path: path, scope: HarnessFileReferenceScope(cwd: cwd, worktreeRoot: worktreeRoot))
   }
 
-  /// 相対パスは作業フォルダを優先し、無ければ worktree の根で探す。
   func testResolvesToFirstExistingAbsolutePath() async {
     let home = NSHomeDirectory() + "/home.swift"
     let files = FakeFiles([
@@ -46,7 +41,6 @@ final class HarnessFileReferenceStoreTests: OrbeTestCase {
     }
   }
 
-  /// 同じファイルの確認中は合流し、確かめ直しが始まった後に届いた古い結果は残さない。
   func testConcurrentChecksJoinAndReleasedResultIsNotStored() async {
     let files = FakeFiles(["/w/sub/a.swift"], blocks: true)
     let store = HarnessFileReferenceStore(fileExists: { files.exists($0) })
@@ -54,7 +48,6 @@ final class HarnessFileReferenceStoreTests: OrbeTestCase {
     let second = Task { await store.resolve(self.key("a.swift")) }
     while files.probed.isEmpty { await Task.yield() }
     store.invalidate()
-    // 合流しなければ確認は 2 回走る。止まったままにせず、下のアサートで落とす。
     for _ in 0..<2 { files.gate.signal() }
     let results = await [first.value, second.value]
     XCTAssertEqual(results.map(\.path), ["/w/sub/a.swift", "/w/sub/a.swift"])
@@ -62,7 +55,6 @@ final class HarnessFileReferenceStoreTests: OrbeTestCase {
     XCTAssertNil(store.latest(key("a.swift")))
   }
 
-  /// 作業フォルダが消えた会話では、祖先にある別の checkout から同名のファイルを探さない。
   func testMissingWorkingFolderHasNoWorktreeRoot() throws {
     let repo = try TempGitRepo()
     let folder = repo.dir.appendingPathComponent(".worktrees/gone", isDirectory: true)
@@ -77,8 +69,6 @@ final class HarnessFileReferenceStoreTests: OrbeTestCase {
     XCTAssertEqual(model.fileReferenceScope.worktreeRoot, repo.root)
   }
 
-  /// 会話の画面では、裏の確認が終わると「開く ›」が出て、確かめ直すたびにファイルの増減へ追従する。確かめ直しの間は、
-  /// 画面が作り直されても直前の表示を保つ。
   func testOpenButtonFollowsRechecksInConversation() throws {
     enableSwiftUIAccessibility()
     let files = FakeFiles(["/w/a.swift"])
@@ -124,7 +114,6 @@ final class HarnessFileReferenceStoreTests: OrbeTestCase {
   }
 }
 
-/// 確認の呼び出しを記録し、`gate` を閉じている間は待たせるフェイク。
 private final class FakeFiles: Sendable {
   private struct State {
     var existing: Set<String>

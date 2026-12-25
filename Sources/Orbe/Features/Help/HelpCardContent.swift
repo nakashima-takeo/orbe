@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// トップビュー（基本操作）。見出し行＋2カラムグリッド（厳選 3 グループ＋エージェントステータス凡例）。
-/// 行ホバーで accent 淡塗り＋キーボード点灯（`model.hoverRow`）。
 struct HelpTopView: View {
   @Bindable var model: HelpModel
   let ink: HelpInk
@@ -48,7 +46,6 @@ struct HelpTopView: View {
     }
   }
 
-  /// エージェントステータス凡例（実グリフ `StatusGlyphView`・状態色）。ラベル語（working 等）は非翻訳。
   private var legend: some View {
     VStack(alignment: .leading, spacing: 0) {
       HelpSectionLabel(text: l10n.string(.helpLegendTitle))
@@ -79,7 +76,6 @@ struct HelpTopView: View {
   }
 }
 
-/// トップビューの 1 行（キーバッジ＋ラベル）。ホバーで accent 0.12 塗り＋キーボード点灯。
 private struct HelpTopRow: View {
   @Bindable var model: HelpModel
   let ink: HelpInk
@@ -97,7 +93,6 @@ private struct HelpTopRow: View {
         .foregroundStyle(Color.theme.textPrimary)
         .lineLimit(1)
         .fixedSize()
-        // tracking は末尾グリフの後にも付くため、その分だけ trailing を詰めて光学中央を保つ。
         .padding(.trailing, -Theme.Typography.trackingKey)
         .padding(.horizontal, 7)
         .padding(.vertical, Theme.Space.hair)
@@ -121,14 +116,12 @@ private struct HelpTopRow: View {
             : model.hoverRow?.id == rowID
               ? Color.theme.accentPrimary.opacity(0.12) : Color.clear)
     )
-    // 実押下一致のハイライト枠（キーボード点灯と同期。ホバーの塗りと同系＋accent 枠で区別）。
     .overlay {
       if model.pressedRowIDs.contains(rowID) {
         RoundedRectangle(cornerRadius: 6)
           .strokeBorder(Color.theme.accentPrimary.opacity(0.4), lineWidth: Theme.Stroke.hairline)
       }
     }
-    // ホバー/押下の塗りだけ左右 8pt はみ出させ、テキストの左端は列に揃える。
     .padding(.horizontal, -Theme.Space.step)
     .id(rowID)
     .onHover { entered in
@@ -141,8 +134,6 @@ private struct HelpTopRow: View {
   }
 }
 
-/// 一覧ビュー。検索 × カテゴリ × キー絞り込み（AND）で残ったグループを見出し付きで縦に並べる。
-/// 行ホバーで accent 淡塗り＋キーボード点灯（`model.hoverRow`）。
 struct HelpListView: View {
   @Bindable var model: HelpModel
   let ink: HelpInk
@@ -164,7 +155,6 @@ struct HelpListView: View {
   }
 }
 
-/// 一覧ビューの 1 行（ラベル左・キーバッジ右）。ホバーで accent 0.1 塗り。
 private struct HelpListRow: View {
   @Bindable var model: HelpModel
   let ink: HelpInk
@@ -172,7 +162,6 @@ private struct HelpListRow: View {
   let row: HelpCatalog.Row
   @Environment(\.localization) private var l10n
 
-  /// トップと一覧で同キーが別行になるため、行 id はビュー/グループ/キーの合成で衝突させない。
   private var rowID: String { "\(group.title.rawValue)/\(row.key)" }
 
   var body: some View {
@@ -182,15 +171,12 @@ private struct HelpListRow: View {
         .foregroundStyle(Color.theme.textSecondary)
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
-      // 外形は幅 text+16 / 高さ 18（内余白 2×7 に 1pt 枠を外付けした寸法）。SwiftUI は stroke が
-      // 内側なので horizontal padding 8・高さ 18 で外形を合わせる。
       Text(row.key)
         .font(Font.theme.helpKeyList)
         .tracking(Theme.Typography.trackingKey)
         .foregroundStyle(Color.theme.statusText)
         .lineLimit(1)
         .fixedSize()
-        // tracking は末尾グリフの後にも付くため、その分だけ trailing を詰めて光学中央を保つ。
         .padding(.trailing, -Theme.Typography.trackingKey)
         .padding(.horizontal, Theme.Space.step)
         .frame(height: 18)
@@ -209,14 +195,12 @@ private struct HelpListRow: View {
             : model.hoverRow?.id == rowID
               ? Color.theme.accentPrimary.opacity(0.1) : Color.clear)
     )
-    // 実押下一致のハイライト枠（キーボード点灯と同期。ホバーの塗りと同系＋accent 枠で区別）。
     .overlay {
       if model.pressedRowIDs.contains(rowID) {
         RoundedRectangle(cornerRadius: 6)
           .strokeBorder(Color.theme.accentPrimary.opacity(0.4), lineWidth: Theme.Stroke.hairline)
       }
     }
-    // ホバー/押下の塗りだけ左右 8pt はみ出させ、テキストの左端は列に揃える。
     .padding(.horizontal, -Theme.Space.step)
     .id(rowID)
     .onHover { entered in
@@ -229,7 +213,6 @@ private struct HelpListRow: View {
   }
 }
 
-/// グループ見出し（9pt・大文字・tracking 1・muted）。トップと一覧で共用する。
 struct HelpSectionLabel: View {
   let text: String
 

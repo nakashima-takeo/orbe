@@ -1,7 +1,6 @@
 import Foundation
 
 extension HarnessSession {
-  /// 並行呼び出しを単一 `stopTask` へ合流し、`closeConnection` 完了まで全呼び出し元を待機させる。
   func stop(cancelGrace: TimeInterval = 0.5) async {
     if let existing = stopTask {
       await existing.value
@@ -58,8 +57,6 @@ extension HarnessSession {
     finalizeConnectionRelease(exited: exited)
   }
 
-  /// 失敗子隔離用の単一接続解放口。開始時の `connectionToken`（進行中ターン時は対象 `pumpTask` も）を
-  /// 照合し、再接続済み新接続の誤切断や `.closing` / `.connecting` の上書きを防ぐ。
   func isolateConnection(
     expectedToken: UInt64,
     expectedPump: Task<Void, Never>?,
@@ -87,7 +84,6 @@ extension HarnessSession {
     await releaseConnection(exited: false, expectedToken: expectedToken)
   }
 
-  /// 接続を `kind` 付きで回収中に登録し、プロセスグループの回収（`waitpid`）完了まで待つ。
   func closeConnection(
     _ conn: HarnessACPConnection,
     kind: HarnessAgentKind,
@@ -99,7 +95,6 @@ extension HarnessSession {
     unregisterClosingConnection(conn, server: server)
   }
 
-  /// 回収中の登録を同期で済ませてから裏で切断する（登録と主接続の差し替えの間に `isKindInUse` の隙間を作らない）。
   func beginBackgroundCloseConnection(
     _ conn: HarnessACPConnection,
     kind: HarnessAgentKind,
@@ -136,7 +131,6 @@ extension HarnessSession {
     }
   }
 
-  /// ターンに紐づく `await` 中の処理（`agy` の利用枠裏取り・非同期 MCP ツール）を打ち切る。
   func cancelPendingTurnWork() {
     agyVerifyTask?.cancel()
     guard !activeAsyncToolCancellers.isEmpty else { return }
@@ -237,8 +231,6 @@ extension HarnessSession {
     }
   }
 
-  /// `await task.value` は待機側タスクのキャンセルで中断されないため、
-  /// 猶予経過時に完了を待たず先行復帰できるよう非構造化待機で競合させる。
   private static func waitForTask(_ task: Task<Void, Never>, grace: TimeInterval) async {
     guard grace > 0 else { return }
     let seconds = min(grace, 60)

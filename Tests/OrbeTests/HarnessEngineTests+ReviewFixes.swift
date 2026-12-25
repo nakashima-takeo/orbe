@@ -4,14 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// エンジン結合境界（自発 `cancelled` 失敗統合・再開モデルフォールバック・
-/// 同期ターン閉鎖と未接続再開 `onlyIfOpen`・`AskParent` 膠着検出・
-/// 配信フレーミング・`allowAlways` 非フォールバック・承認プレビュー・`codex` 未相関許可）を守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// Orbe の取消を伴わない自発 `stopReason: "cancelled"` は子で失敗報告＋サブツリー停止、
-  /// 親で失敗確定＋未読完了点灯になる。
   func testSpontaneousCancelledStopReasonFailsChildAndRoot() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
@@ -57,8 +52,6 @@ extension HarnessEngineTests {
     XCTAssertTrue(hub.hasUnreadCompletion)
   }
 
-  /// 再開時の任意モデル上書きは親のみに適用し、子は保存モデルを維持する。
-  /// 廃止・選択肢外モデルは現在の既定モデルへフォールバックして `.connected` 直後に `.fallback` を記録する。
   func testResumedModelFallbackOverridesOnlyRootAndKeepsChildModel() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -100,8 +93,6 @@ extension HarnessEngineTests {
       entries: resumed.entries(forSession: "s2"), requested: "retired-child", actual: "fake-small")
   }
 
-  /// 稼働中会話の閉鎖はプロセス回収待ち前の同期ターンで 1 回だけ記録され、
-  /// 未接続再開（`.starting`）の閉鎖は既閉鎖を保護しつつ未閉鎖行のみ記録する。
   func testSyncClosureBeforeReapAndUnestablishedResumeOnlyIfOpen() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -109,7 +100,6 @@ extension HarnessEngineTests {
     defer { Support.shutdownAll(registry) }
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
-    // (1) 稼働中会話: allowExit 投入前（回収待ち中）に既に DB 閉鎖済み・重複 shutdown は先勝ち。
     let termFlag = TestScratch.caseDir.appendingPathComponent("cl-term.flag").path
     let allowExit = TestScratch.caseDir.appendingPathComponent("cl-exit.flag").path
     defer { _ = try? Data("1".utf8).write(to: URL(fileURLWithPath: allowExit)) }
@@ -147,12 +137,10 @@ extension HarnessEngineTests {
     }
     XCTAssertEqual(try store.loadConversation(id: activeId).closure, firstClose)
 
-    // (2) 既閉鎖会話の未接続再開 (.starting) で shutdown → 元閉鎖メタデータを保護。
     try assertStartingResumeClosure(
       registry: registry, store: store, id: activeId,
       incoming: secondClose, expected: firstClose)
 
-    // (3) 未閉鎖会話の未接続再開 (.starting) で shutdown → 未閉鎖なので閉鎖記録される。
     let openId = UUID().uuidString
     XCTAssertTrue(
       store.syncConversation(
@@ -170,8 +158,6 @@ extension HarnessEngineTests {
       incoming: secondClose, expected: secondClose)
   }
 
-  /// `AskParent` 相互待ち膠着時に `.deadlock(waitingChildren:)` と未読完了フラグが立ち、
-  /// 利用者待ちがある静止では誤検出しない。また `childQuestion` が境界タグ付きで親へ渡る。
   func testAskParentDeadlockRecordsEntryUnreadCompletionAndFramesDelivery() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
@@ -180,7 +166,6 @@ extension HarnessEngineTests {
     }
     defer { Support.shutdown(hub) }
 
-    // 親が !echo を含む childQuestion を受け、s2 を resume せず終了 → 膠着検出 + フレーミング確認。
     let askParent = try Support.toolLine("AskParent", ["question": "help?\n!echo"])
     hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": askParent]))
     pumpMain(
@@ -196,7 +181,6 @@ extension HarnessEngineTests {
     XCTAssertTrue(echoed.contains("<<<ORBE_DELIVERY kind=\"childQuestion\" boundary=\""))
     XCTAssertTrue(echoed.contains("<<<END_ORBE_DELIVERY boundary=\""))
 
-    // 利用者質問待ち (.user) が残っている静止では膠着にならない。
     let askUser = try Support.toolLine(
       "AskUserQuestion",
       [
@@ -221,8 +205,6 @@ extension HarnessEngineTests {
     XCTAssertEqual(deadlocksAfter, deadlocksBefore)
   }
 
-  /// `codex` の未相関 MCP 許可要求は自動許可され（履歴タイトルは ESC/OSC・Bidi を除去する）、
-  /// `allowAlways` のみの自前ツールは自動許可せず、無害化プレビュー付き（承認タイトルは ESC/OSC・Bidi を可視化する）で利用者問い合わせへ回る。
   func testPermissionAllowAlwaysFallbackWithPreviewAndCodexUnmatchedAutoApproval() throws {
     let script = try Self.makeCodexPermissionScript()
     let hub = try Support.awaitMain {

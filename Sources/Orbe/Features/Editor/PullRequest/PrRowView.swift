@@ -1,10 +1,6 @@
 import AppKit
 
-/// PR のパネルの変更ファイルの列の 1 行（「概要」・フォルダ・ファイル）を描く。行は列の左右に 6 の余白を置いた角丸の枠で、
-/// 選択と hover の地もその枠に描く。寸法と字は Files のツリーの行と同じ。文字は CoreText の行で持ち、中身が変わったときだけ
-/// 組み直す。行の中の部品（確認済みのチェック）は位置を `control(at:)` で答える。
 final class PrRowView: ListRowView {
-  /// 確認済みのチェックの姿。
   enum Check: Equatable {
     case off, on, partial
   }
@@ -19,12 +15,9 @@ final class PrRowView: ListRowView {
     let check: Check
     let depth: Int
     let isOpen: Bool
-    /// いちばん深いフォルダの名前と、開いているかどうかで決まるアイコン。
     let icon: NSImage?
-    /// 連なりの前の段（`/` で終わる。1 段のフォルダは nil）と、最後の段の名前。
     let prefix: TextLine?
     let name: TextLine
-    /// チェックの説明（「3/5 確認済み」）。
     let viewed: String
   }
 
@@ -36,16 +29,13 @@ final class PrRowView: ListRowView {
     let directory: TextLine?
     let badge: TextLine
     let badgeKind: GitStatus.Badge
-    /// コメントの数（無ければ nil）。
     let comments: TextLine?
     let isViewed: Bool
   }
 
   private(set) var content: Content?
-  /// 描いている中身の同一性（同じなら組み直さない）。
   private var key: Key?
 
-  /// 最初の行を描く前に 1 度だけ要る準備（色の解決・字体の初回の字組み・アイコンの対応表と最初の画像）。
   static func prepare(for appearance: NSAppearance) {
     _ = RowColors.of(appearance)
     _ = ScmRowColors.of(appearance)
@@ -58,7 +48,6 @@ final class PrRowView: ListRowView {
     FileIcons.prepare(for: appearance)
   }
 
-  /// 行 `item` を見せる。中身の同一性（`key`）が変わったときだけ字を組み直す。
   func show(_ item: PrLayout.Item, facts: Facts, language: Language, emoji: NSFont?) {
     let key = Key(item: item, facts: facts, language: language, emoji: emoji?.fontName)
     guard key != self.key else { return }
@@ -68,9 +57,6 @@ final class PrRowView: ListRowView {
     needsDisplay = true
   }
 
-  // MARK: - 寸法
-
-  /// 行の地の枠（列の左右に余白を置いた角丸の枠。「概要」の行は、下の空きを除く）。
   var groundRect: NSRect {
     let inset = Theme.Layout.editorTreeInset
     return NSRect(
@@ -78,7 +64,6 @@ final class PrRowView: ListRowView {
       height: min(bounds.height, Theme.Layout.editorRow))
   }
 
-  /// 確認済みのチェックの枠（フォルダ・ファイル）。
   func checkRect() -> NSRect? {
     let depth: Int
     switch content {
@@ -92,10 +77,8 @@ final class PrRowView: ListRowView {
     return NSRect(x: x, y: snap(groundRect.midY - size / 2), width: size, height: size)
   }
 
-  /// 字下げの線が始まる位置（地の枠の左端から 4）。
   static let leading = Theme.Layout.editorTreeInset + Theme.Layout.editorTreeRowLeading
 
-  /// 深さ `depth` の行のシェブロンの枠の左端。
   static func twistieX(_ depth: Int) -> CGFloat {
     leading + CGFloat(depth) * Theme.Layout.editorTreeIndent
   }
@@ -110,7 +93,6 @@ final class PrRowView: ListRowView {
     return folder.viewed
   }
 
-  /// ポインタが乗っている行が変わったときだけ描き直す（行の地）。
   override func pointerDidChange(from old: NSPoint?) {
     let ground = groundRect
     let inside = { (point: NSPoint?) in point.map(ground.contains) ?? false }
@@ -118,8 +100,6 @@ final class PrRowView: ListRowView {
   }
 
   var isHovered: Bool { pointer.map(groundRect.contains) ?? false }
-
-  // MARK: - 描画
 
   override var ground: (rect: NSRect, radius: CGFloat) {
     (groundRect, Theme.Layout.editorTreeRowRadius)
@@ -140,17 +120,12 @@ final class PrRowView: ListRowView {
   }
 }
 
-/// PR のパネルの行だけが使う色（行に共通の色は `RowColors`、ソース管理と同じ色は `ScmRowColors`）。外観ごとに 1 度だけ解いて
-/// 使い回す。
 struct PrRowColors {
-  /// 字下げの線（hairline .08）。
   let guide: CGColor
-  /// チェックの付いた地（accent）・レ点と横線（accentCheckStroke）・付いていない枠（ink .28）と地。
   let checkOn: CGColor
   let checkMark: CGColor
   let checkBorder: CGColor
   let checkGround: CGColor
-  /// ファイルの行のコメントの数と印（editorWaiting）。
   let comments: CGColor
 
   @MainActor private static let resolved = PerAppearance { PrRowColors() }

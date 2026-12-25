@@ -3,7 +3,6 @@ import XCTest
 @testable import Orbe
 
 extension Array where Element == HarnessStreamItem {
-  /// 単体の 1 行ログと作業グループ内ステップのログを、表示順に平坦化する。
   var flattenedLogs: [HarnessStreamLogItem] {
     flatMap { item -> [HarnessStreamLogItem] in
       switch item.kind {
@@ -14,7 +13,6 @@ extension Array where Element == HarnessStreamItem {
     }
   }
 
-  /// 単体の 1 行ログだけ（作業グループへ畳まれない構造イベント）。
   var standaloneLogs: [HarnessStreamLogItem] {
     compactMap { item in
       if case .log(let log) = item.kind { return log }
@@ -31,7 +29,6 @@ extension Array where Element == HarnessStreamItem {
 }
 
 extension HarnessStreamEntryMapper.PendingProjection {
-  /// 進行中投影だけを（確定なしで）表示列へ合成した結果。
   var composedItems: [HarnessStreamItem] {
     HarnessStreamEntryMapper.composeDisplayedItems(committed: .empty, pending: self).items
   }

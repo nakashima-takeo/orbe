@@ -4,12 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 手動スクロールの途中に割り込んだ、下端ピンを解除するジャンプの後もピンが外れたままであることを守る。
-///
-/// 壊れると何が起きるか。過去の発言へジャンプしたのに、次の追記で末尾へ引き戻される。
 extension HarnessStreamNavigationAndKeyTests {
-  /// 手動スクロール中（`.interacting`・下端付近）に `jumpTurn(.previous)` のアニメーションスクロールが
-  /// 割り込む `interacting -> animating` 遷移で、`isPinnedToBottom` が `true` へ誤復帰しないことを守る。
   func testInteractingToAnimatingTurnJumpDoesNotRestoreBottomPin() throws {
     let sessions = [
       HarnessStreamSessionSummary(
@@ -34,7 +29,6 @@ extension HarnessStreamNavigationAndKeyTests {
       timeout: Support.timeout, "下端へピンする")
     XCTAssertTrue(tracker.isPinnedToBottom, "前提: 下端ピン有効状態から検証する")
 
-    // 下端にいるまま手動スクロール開始（.interacting 突入を onUserScrollStart のクリアで確認）。
     tracker.lastJumpedTurnIndex = 0
     sendTrackpadScroll(to: scrollView, dy: 1, phase: .began)
     pumpMain(
@@ -60,8 +54,6 @@ extension HarnessStreamNavigationAndKeyTests {
     flush(window)
   }
 
-  /// 1 画面に収まる会話を手動スクロールしている途中の `⌘↑` で外れた下端ピンは、そのスクロールが下端で終わっても戻らず、
-  /// 次の手動スクロールが下端で終われば戻る。
   func testManualScrollInterruptedByJumpToTopDoesNotRestoreBottomPin() throws {
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: [liveScrollSummary(state: .working)],

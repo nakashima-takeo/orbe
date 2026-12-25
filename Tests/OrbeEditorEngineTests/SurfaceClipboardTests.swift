@@ -4,13 +4,8 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面のコピー・カット・ペースト（VS Code の既定）・サービス・右クリック・本文のドラッグ＆ドロップ。どれも専用の
-/// ペーストボードで確かめる。壊れると空の選択の ⌘C が何も写さない・行が行の途中に貼られる・CRLF の文書に LF が混ざる・
-/// 移動が 2 回の undo になる・右クリックで選択が消える。
 @MainActor
 final class SurfaceClipboardTests: EngineTestCase {
-  /// 選択が空の ⌘C / ⌘X は行を改行込みで写し（改行の無い最終行は文書の改行を足す）、行ごと写した印を付ける。⌘X は行を
-  /// 消す（最終行なら前の行の改行から）。
   func testCopyAndCutWithoutSelectionTakeTheWholeLine() throws {
     let opened = try open("one\ntwo\nlast")
     _ = host(opened)
@@ -37,8 +32,6 @@ final class SurfaceClipboardTests: EngineTestCase {
     XCTAssertNil(board.availableType(from: [MetalTextView.entireLineType]), "選択を写したら印は付けない")
   }
 
-  /// 行ごと写した文字列を選択なしで貼ると、キャレットの行の上に行として入り、キャレットは同じ字のまま 1 行下がる。選択が
-  /// あれば置き換える。貼ると前後で undo が区切れる。
   func testPastingAWholeLineGoesAboveTheCaretLine() throws {
     let opened = try open("one\ntwo\n")
     _ = host(opened)
@@ -59,7 +52,6 @@ final class SurfaceClipboardTests: EngineTestCase {
     XCTAssertEqual(text(opened.document), "one\none\n!o\n", "選択があれば置き換える")
   }
 
-  /// 行ごと写した印の無い文字列は、改行 1 つで終わっていてもキャレットの位置に入る（行の上に入れない）。
   func testPastingALineWithoutTheMarkGoesAtTheCaret() throws {
     let opened = try open("abc\n")
     _ = host(opened)
@@ -72,7 +64,6 @@ final class SurfaceClipboardTests: EngineTestCase {
     XCTAssertEqual(opened.surface.caretLocation, 3, "キャレットは貼った文字列の末尾")
   }
 
-  /// 色の付く文書で選択 1 つなら、構文色付きの HTML も載せる（VS Code と同じ形）。
   func testCopyCarriesColoredHTML() throws {
     let opened = try open("let a = 1\n")
     _ = host(opened)
@@ -95,7 +86,6 @@ final class SurfaceClipboardTests: EngineTestCase {
     XCTAssertNil(plainBoard.string(forType: .html), "色の無い文書は平文だけ")
   }
 
-  /// 貼る文字列と Enter の改行は、文書の作法（CRLF）に揃う。
   func testPasteAndEnterFollowTheDocumentLineBreak() throws {
     let opened = try open("a\r\nb\r\n")
     _ = host(opened)
@@ -109,7 +99,6 @@ final class SurfaceClipboardTests: EngineTestCase {
     XCTAssertEqual(text(opened.document), "ax\r\ny\r\nz\r\n\r\nb\r\n")
   }
 
-  /// Finder でコピーしたファイルを貼ると、載せる側が決めたパスの文字列が入る（Finder が平文で載せる名前より先に読む）。
   func testPastingFinderFilesInsertsTheirPaths() throws {
     let opened = try open("\n")
     _ = host(opened)
@@ -125,7 +114,6 @@ final class SurfaceClipboardTests: EngineTestCase {
     XCTAssertEqual(text(opened.document), "a.txt b c.md\n")
   }
 
-  /// コピー・カットはいつも有効、ペーストは平文かファイルがあるときだけ。
   func testEditMenuValidation() throws {
     let opened = try open("x\n")
     let board = privatePasteboard(opened)
@@ -141,7 +129,6 @@ final class SurfaceClipboardTests: EngineTestCase {
     XCTAssertTrue(enabled(#selector(MetalTextView.paste(_:))))
   }
 
-  /// サービスは選択の平文を受け取り、返した平文で選択を置き換える。受けるだけのサービスは選択が無くても使える。
   func testServicesReadAndWriteTheSelection() throws {
     let opened = try open("hello world\n")
     _ = host(opened)
@@ -163,8 +150,6 @@ final class SurfaceClipboardTests: EngineTestCase {
     XCTAssertEqual(text(opened.document), "hello WORLD\n")
   }
 
-  /// 右クリックは先に変換を確定し、選択の外ならキャレットをそこへ動かし、選択の中なら選択を保つ。中身は載せる側が組み、
-  /// Writing Tools を足させない。
   func testContextMenuKeepsTheSelectionInsideAndMovesTheCaretOutside() throws {
     let opened = try open("abc def\n")
     let window = host(opened)
@@ -192,7 +177,6 @@ final class SurfaceClipboardTests: EngineTestCase {
     XCTAssertEqual(hostSide.menus, 2)
   }
 
-  /// 同じ面の中の移動は削除と挿入を 1 つの束で渡し、1 回の undo で戻り、落とした文字列が選ばれる。
   func testMovingTextIsOneUndoAndSelectsTheDroppedText() throws {
     let opened = try open("abc def\n")
     _ = host(opened)
@@ -206,7 +190,6 @@ final class SurfaceClipboardTests: EngineTestCase {
     XCTAssertEqual(opened.surface.selectedRange, NSRange(location: 0, length: 3))
   }
 
-  /// 選択の上を押して動かさずに離せば、その位置にキャレットを置く（動かせば文字のドラッグが始まる）。
   func testClickingOnTheSelectionPlacesTheCaretOnRelease() throws {
     let opened = try open("abc def\n")
     _ = host(opened)
@@ -217,7 +200,6 @@ final class SurfaceClipboardTests: EngineTestCase {
     XCTAssertEqual(opened.surface.selectedRange, NSRange(location: 2, length: 0))
   }
 
-  /// 落とす位置の印は本文と同じ 1 コマに、キャレットの色の点線で描く。
   func testDropIndicatorIsDrawnInTheFrame() throws {
     let opened = try open("abc\n")
     _ = host(opened, size: CGSize(width: 300, height: 60))
@@ -230,8 +212,6 @@ final class SurfaceClipboardTests: EngineTestCase {
     XCTAssertEqual(pixel(image, x: x, y: top + 5)[3], 0, "間")
   }
 
-  /// 色付きの HTML は文字コードを添えるので、Cocoa のリッチテキストの貼り先が日本語を化けずに読む。`<`・`&` と空行も、
-  /// 貼り先で本文と同じ文字列として読める。
   func testColoredHTMLKeepsNonASCIIText() throws {
     let source = "// 日本語のコメント é\n\nlet a = \"<b>&amp;\"\n"
     let opened = try open(source)
@@ -248,7 +228,6 @@ final class SurfaceClipboardTests: EngineTestCase {
       "記号と空行もそのまま読める")
   }
 
-  /// 選択のある ⌘X は選択だけを消す。CRLF の文書の、改行の無い最終行の空の ⌘C は CRLF を足す。HTML は 64KB 未満だけ。
   func testCutCopyEdgesAndTheHTMLLimit() throws {
     let opened = try open("a\r\nlast")
     _ = host(opened)
@@ -278,7 +257,6 @@ final class SurfaceClipboardTests: EngineTestCase {
     XCTAssertNil(html(limit), "64KB 以上は組まない")
   }
 
-  /// 右クリックは選択の両端（行末まで選んだ選択の右の余白を含む）でも選択を保ち、面が焦点を取る。
   func testContextMenuKeepsTheSelectionAtItsEdges() throws {
     let opened = try open("abc def\n")
     let window = host(opened)
@@ -302,7 +280,6 @@ final class SurfaceClipboardTests: EngineTestCase {
     XCTAssertEqual(hostSide.menus, 3, "メニューは載せる側が組む")
   }
 
-  /// 選択の上を押して少し（4pt 以下）ぶれても、離せばその位置にキャレットを置く（文字のドラッグにならない）。
   func testASmallWobbleOnTheSelectionStillPlacesTheCaret() throws {
     let opened = try open("abc def\n")
     _ = host(opened)
@@ -314,7 +291,6 @@ final class SurfaceClipboardTests: EngineTestCase {
     XCTAssertEqual(opened.surface.selectedRange, NSRange(location: 2, length: 0))
   }
 
-  /// 選択が行末まで届いていても、行末より右の空き地を押せば文字のドラッグの候補にならず、新しい選択が始まる。
   func testPressingRightOfTheLineEndStartsANewSelection() throws {
     let opened = try open("abc def\nnext\n")
     _ = host(opened)

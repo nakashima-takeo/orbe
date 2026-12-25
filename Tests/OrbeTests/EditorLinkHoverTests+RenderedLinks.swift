@@ -6,9 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 整形表示のリンク——コード本文と同じ安全の判定を通り、相対の行き先は作業ツリーの文書と見出しを開く。
-///
-/// 壊れると何が起きるか。見えている字と違う行き先のファイルが、確認なしに別のアプリで開く。文書の間を行き来できない。
 extension EditorLinkHoverTests {
   func testRenderedLinksPassTheSameSafetyJudgment() throws {
     let folder = TestScratch.caseDir
@@ -51,9 +48,6 @@ extension EditorLinkHoverTests {
     XCTAssertTrue(hosted.session.activeDocument === document, "今の文書は替わらない")
   }
 
-  /// プレビューに出るのは、見えている字ではなく行き先。web の行き先は正規化した URL を出すので、似た字で綴った偽の host を
-  /// 見分けられる。相対の行き先と見出しは、書かれた字で読める。ただし、デコードすると URL に見える行き先は、手元のファイルを
-  /// 開くリンクが web へ行くように見えるので、書かれたまま出す。リンクから外れると消える。
   func testRenderedLinkHoverShowsWhereTheLinkGoes() throws {
     let links = [
       ("[https://example.com/shown](https://example.com/actual)", "https://example.com/actual"),
@@ -87,7 +81,6 @@ extension EditorLinkHoverTests {
     pumpMain(until: { visibleHoverText(hosted.pane) == nil }, "リンクから外れると消える")
   }
 
-  /// 見出しの名前は GitHub と同じ規則（小文字にし、記号を除き、空白を `-` に替え、同じ名前には番号を付ける）。
   func testRenderedRelativeLinksOpenTheWorktreeDocumentAtTheHeading() throws {
     let repo = try TempGitRepo(name: "rendered-links")
     let filler = (1...40).map { "段落 \($0)\n" }.joined(separator: "\n")
@@ -132,8 +125,6 @@ extension EditorLinkHoverTests {
       "作業ツリーのルートから辿る")
   }
 
-  /// 見出しの名前に残るのは、文字・数字・空白・`-`・絵文字をつなぐ見えない字だけで、画像は字を持たない。`#` だけの行き先は、
-  /// 名前が空になる見出しが在っても、文書の先頭。
   func testRenderedHeadingLinksMoveWithinTheDocument() throws {
     let filler = (1...40).map { "段落 \($0)\n" }.joined(separator: "\n")
     let headings = [

@@ -3,31 +3,15 @@ import XCTest
 
 @testable import Orbe
 
-/// 休眠チケットを 1 枚だけ持つ背景 workspace 付きの駆動台。
 private struct DormantTicketFixture {
   let wc: WindowController
   let tab: WorkspaceTab
   let ticket: AgentSession
-  /// 起床で再開する CLI として PATH に置いた偽の実行体。
   let cli: FakeAgent
 }
 
-/// `report_agent` が `AgentSlot`（none / dormant / live）へ与える**遷移そのもの**を固定する。
-/// 隣の +StateEmit が wire（`agent_state`）を、既存の本体ファイル群が Attention 投影を測るのに対し、
-/// ここが測るのは状態機械の帰結——slot・`list_tabs`・`tabState()`・チケット消費の 4 面。
-///
-/// 壊れると、①偽の報告が未消費の復元チケットを書き換えて resume の鍵（sessionId）が失われる
-/// （再起動後に二度と resume できず、しかも `list_tabs` は偽の値を返すので呼び手は気づけない）、
-/// ②sessionId の無い resume 不能な同一性が永続記録に載る、③チケットを消費したタブの初回報告で鍵が落ち、
-/// 次の再起動から resume できない、のいずれかに陥る。
-///
-/// 重要: 本体ファイルと同じく実 NSWindow ＋ 実 libghostty を起動する（ヘッドレスではない）。
 extension WindowControllerReportAgentTests {
 
-  // MARK: - fixtures / helpers
-
-  /// アクティブ workspace（素のシェル）＋ **一度も activate していない**背景 workspace（agent タブ 1 枚）で
-  /// 起動する。背景側は mount されないのでタブは `.dormant`（未消費チケット）のまま留まる。
   private func makeControllerAndDormantTicket(command: String, sessionId: String) throws
     -> DormantTicketFixture
   {
@@ -52,20 +36,12 @@ extension WindowControllerReportAgentTests {
     return DormantTicketFixture(wc: wc, tab: tab, ticket: ticket, cli: cli)
   }
 
-  /// `list_tabs` から当該タブの行を引く。
   private func listTabRow(_ wc: WindowController, tabId: Int) -> [String: Any]? {
     (try? wc.controlListTabs(workspaceId: nil).get())?.first { $0["tabId"] as? Int == tabId }
   }
 
-  /// 復元単位が持つ agent セッション。cwd は実 surface だと `currentPwd` が入って
-  /// 実行環境に依存するため、比べるのは agent だけにする。
   private func snapshotAgent(_ tab: WorkspaceTab) -> AgentSession? { tab.tabState().agent }
 
-  // MARK: - .dormant × report（破棄）
-
-  /// 休眠チケット宛の報告は完全に破棄される——slot は Equatable で不変のまま、`list_tabs` にも
-  /// 偽の CLI 名・sessionId・状態が一切漏れない。dormant タブは surface 未生成で報告主の
-  /// プロセスが存在しえないため、届く報告は必ず偽物。
   func testDormantTicketDiscardsForgedReportOnSlotAndListTabs() throws {
     let f = try makeControllerAndDormantTicket(command: "claude", sessionId: "resume-1")
 
@@ -81,11 +57,6 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(row["agentSessionId"] as? String, "resume-1", "偽の sessionId が resume の鍵を潰さない")
   }
 
-  // MARK: - .dormant × clear（破棄）
-
-  /// 休眠チケット宛の clear も破棄される。clear が届いても永続記録（tabState の agent）は
-  /// チケットのまま残る——ここが壊れると、休眠中の保存でチケットの同一性が消え、休眠数だけが
-  /// 残る半壊状態のまま再起動して resume できなくなる。
   func testDormantTicketDiscardsClearAndKeepsTicketOnEveryObservedFace() throws {
     let f = try makeControllerAndDormantTicket(command: "claude", sessionId: "resume-1")
 
@@ -98,10 +69,6 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(snapshotAgent(f.tab), f.ticket, "休眠のままの保存でチケットの同一性が消えない")
   }
 
-  // MARK: - .none × report（live 化と同一性の確立）
-
-  /// sessionId を運ばない報告でも live 化するが、同一性が未確定なので永続記録には書かない
-  /// （resume 不能な死にチケットをディスクへ増やさない）。
   func testFirstReportWithoutSessionIdGoesLiveButPersistsNothing() throws {
     let (wc, tab) = try makeControllerAndTab()
 
@@ -115,11 +82,6 @@ extension WindowControllerReportAgentTests {
     XCTAssertNil(snapshotAgent(wc.current.tabs[0]), "sessionId 未確定の同一性は永続化しない")
   }
 
-  // MARK: - チケット消費 × 初回報告（鍵の引き継ぎ）
-
-  /// 復元 → 消費 → 初回 hook という resume の本線で、チケットの鍵が生き残る。hook は stdin に
-  /// session_id が無ければ params ごと省くため、ここで鍵が落ちると次の保存で永続記録が消え、
-  /// 再起動後に二度と resume できない。
   func testFirstHookAfterTicketConsumptionKeepsTheResumeKey() throws {
     let f = try makeControllerAndDormantTicket(command: "claude", sessionId: "resume-1")
     f.tab.recordMaterializationStarted()

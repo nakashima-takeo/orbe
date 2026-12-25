@@ -6,7 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 差分の部分操作（ステージ・解除・破棄）の実 git E2E・BOM 統合・`filesDidChange` 即時追従・不動解除テスト。
 extension EditorDiffStageTests {
   struct OpenedAllChanges {
     let list: EditorDiffList
@@ -14,8 +13,6 @@ extension EditorDiffStageTests {
     let key: EditorDiff.Key
   }
 
-  /// `.allChanges` 一覧でハンク単位・行選択バナー経由の部分ステージ／部分解除／部分破棄を実 git で回し、
-  /// 左列件数・区分・見出し進捗リング・ガター・行選択自動解除が即座に追従することを検証する。
   func testAllChangesHunkAndSelectedLinesStageUnstageAndDiscardEndToEnd() throws {
     var lines = (0..<12).map { "line \($0)" }
     lines[1] = "EDIT 1"
@@ -29,7 +26,6 @@ extension EditorDiffStageTests {
       pane.stageState(for: opened.key, diff: opened.diff),
       .unstaged(canStage: true, canDiscard: true))
 
-    // 1. 1 つ目のハンク（1 行目）をガターから部分ステージ → 一部ステージ済み＋進捗リング 1/2
     let firstStageID = try XCTUnwrap(
       opened.diff.gutterActions.firstIndex {
         $0.operation == .stage && $0.selection.oldLines == [1]
@@ -49,7 +45,6 @@ extension EditorDiffStageTests {
     XCTAssertTrue(repo.git(["show", ":a.txt"]).stdoutText.contains("EDIT 1"))
     XCTAssertFalse(repo.git(["show", ":a.txt"]).stdoutText.contains("EDIT 9A"))
 
-    // 2〜4. 選択バナー経由の部分ステージ → 残り未ステージの破棄 → ステージ済みの部分解除
     try verifySelectedLineStageThenDiscardAndUnstage(pane: pane, opened: opened)
   }
 
@@ -60,7 +55,6 @@ extension EditorDiffStageTests {
     let leftSurface = try XCTUnwrap(diff.oldSurface)
     let rightSurface = try XCTUnwrap(diff.newSurface)
 
-    // 2. 2 つ目のハンクから削除行（左 9）と追加行 1 行目（右 9: EDIT 9A）を独立選択 → バナーから部分ステージ
     diff.surface(
       leftSurface, didSelectNumbers: .toggle(.document(9), group: DiffStageBucket.unstaged.rawValue)
     )
@@ -82,7 +76,6 @@ extension EditorDiffStageTests {
     XCTAssertTrue(pane.selectionBannerHost.isHidden)
     XCTAssertFalse(repo.git(["show", ":a.txt"]).stdoutText.contains("EDIT 9B"))
 
-    // 3. 残りの未ステージ行（EDIT 9B）をガターから破棄（確認ダイアログ経由）→ 全ステージ済みへ遷移
     let discardID = try XCTUnwrap(diff.gutterActions.firstIndex { $0.operation == .discard })
     diff.surface(try XCTUnwrap(diff.oldSurface), didPressGutterButton: discardID)
     XCTAssertTrue(pane.confirm.isShown, "部分破棄は必ず確認ダイアログを挟む")
@@ -96,7 +89,6 @@ extension EditorDiffStageTests {
       }, "残り破棄後に全ステージ済みへ遷移")
     XCTAssertNil(pane.scm.control.failure)
 
-    // 4. 1 つ目のステージ済みハンクをガターから部分解除 → index から 1 行目だけ戻る
     pumpMain(
       until: {
         diff.isCaughtUp
@@ -117,8 +109,6 @@ extension EditorDiffStageTests {
     XCTAssertTrue(repo.git(["show", ":a.txt"]).stdoutText.contains("EDIT 9A"))
   }
 
-  /// UTF-8 BOM 付きファイルを Changes（作業ツリー・ステージ済み・すべての変更）で開いた際に 0 行目の偽ハンクが出ず、
-  /// 部分ステージ・部分破棄・部分解除が動作し、実行後も BOM 保存規則が維持されることを検証する。
   func testUTF8BOMFilePartialOperationsHaveNoFakeLineZeroHunkAndPreserveBOM() throws {
     let bom = Data([0xEF, 0xBB, 0xBF])
     try (bom + Data("first\nsecond\nthird\nfourth\n".utf8)).write(to: repo.url("bom.txt"))
@@ -198,8 +188,6 @@ extension EditorDiffStageTests {
     XCTAssertEqual(data.dropFirst(3), Data(body.utf8), "\(label) の本文が一致")
   }
 
-  /// `discardPartial` 成功直後に `filesDidChange` が対象フルパスで即時発火し、
-  /// FSEvents を待たずに `DocumentLink.reconcileWithDisk()` が文書本文を追従させることを検証する。
   func testDiscardPartialNotifiesFilesDidChangeAndReconcilesDocumentImmediately() throws {
     var lines = (0..<12).map { "line \($0)" }
     lines[1] = "CHANGED 1"
@@ -237,9 +225,6 @@ extension EditorDiffStageTests {
       "DocumentLink.reconcileWithDisk() が即座に文書本文を戻す")
   }
 
-  /// 完了条件 3（不動解除）: 並列「すべての変更」で「＋」ボタンの座標へポインタを固定してクリック →
-  /// ポインタを 1pt も動かさずにステージ完了後に同じ座標で「✓（ホバーで −）」へ切り替わり、
-  /// そのまま同じ座標のクリックで解除できることを検証する。
   func testStationaryClickStagesThenUnstagesAtSamePointerCoordinate() throws {
     var lines = (0..<12).map { "line \($0)" }
     lines[1] = "EDIT 1"
@@ -256,7 +241,6 @@ extension EditorDiffStageTests {
     pane.layoutSubtreeIfNeeded()
     stack.place.flush()
 
-    // 「＋」ボタン（trailing スロット: ガター左端 + 38pt）の座標を 1 点に固定する
     let plusPoint = CGPoint(
       x: stack.split.left + 38,
       y: Theme.Layout.editorDiffHeader + CGFloat(leftSurface.rows.y(ofLine: 1))
@@ -267,7 +251,6 @@ extension EditorDiffStageTests {
     let stageHoverID = try XCTUnwrap(leftSurface.gutterButtonHover, "ホバーが ＋ ボタンに当たる")
     XCTAssertEqual(opened.diff.gutterActions[stageHoverID].operation, .stage)
 
-    // 1 回目のクリック（ポインタ不動）→ 部分ステージ実行
     try click(view: stackView, window: window, at: plusPoint)
     pumpMain(
       until: {
@@ -279,7 +262,6 @@ extension EditorDiffStageTests {
             == .unstage
       }, "ステージ完了後にポインタ不動のまま同じ座標のホバーが −（解除）へ切り替わる")
 
-    // 2 回目のクリック（同じ座標のまま）→ 即座に部分解除される
     try click(view: stackView, window: window, at: plusPoint)
     pumpMain(
       until: {
@@ -289,8 +271,6 @@ extension EditorDiffStageTests {
       }, "同じ座標の 2 回目クリックで即座に解除")
   }
 
-  /// リネーム済みファイル（`R.` / `RM`）で `EditorDiff+Partial` が `originalPath` の HEAD と照合して
-  /// ガターから部分解除を実行できることを検証する。
   func testRenamePartialUnstageResolvesOriginalPathThroughEditorDiff() throws {
     XCTAssertTrue(repo.git(["mv", "a.txt", "renamed.txt"]).isSuccess)
     var lines = (0..<12).map { "line \($0)" }

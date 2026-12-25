@@ -1,8 +1,6 @@
 import Foundation
 import zlib
 
-/// `git apply --cached -p1 --whitespace=nowarn` へ渡す `GIT binary patch`（順方向 `literal` 1 ブロック）の
-/// 純粋エンコーダ。git の `index.lock` 下で現在 index の OID・存否を完全照合する原子的 CAS 更新に使う。
 enum GitBinaryPatch {
   enum Operation {
     case create(mode: String, newOid: String, newRawBytes: Data)
@@ -10,7 +8,6 @@ enum GitBinaryPatch {
     case delete(mode: String, oldOid: String)
   }
 
-  /// git base85 アルファベット（85 文字）。
   private static let base85Alphabet = Array(
     "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~".utf8)
 
@@ -47,7 +44,6 @@ enum GitBinaryPatch {
     return out
   }
 
-  /// `git apply --cached` の失敗出力を分類する。OID・存否の CAS 不一致は `.contentMismatch`。
   static func classifyApplyFailure(_ output: GitRunner.Output) -> GitWriteFailure? {
     let failure = GitWriteFailure.of(output)
     guard case .reason = failure else { return failure }
@@ -58,7 +54,6 @@ enum GitBinaryPatch {
     return failure
   }
 
-  /// git `quote_c_style` 形式で常に二重引用符付きにエスケープする。
   static func cQuote(_ text: String) -> String {
     var bytes: [UInt8] = [0x22]
     for byte in text.utf8 {

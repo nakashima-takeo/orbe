@@ -1,6 +1,5 @@
 import Foundation
 
-/// 起動中の一時プローブを同期で止めるための台帳（アプリ終了の安全網）。
 final class HarnessProbeStoppers: @unchecked Sendable {
   private let lock = NSLock()
   private var stoppers: [UUID: @Sendable () -> Void] = [:]
@@ -23,7 +22,6 @@ final class HarnessProbeStoppers: @unchecked Sendable {
   }
 }
 
-/// `agy` CLI のワンショット実行（`agy usage --json`・`agy models`）。
 enum HarnessAgyCommand {
   enum Run {
     case notFound
@@ -80,8 +78,6 @@ enum HarnessAgyCommand {
   }
 }
 
-/// ACP アダプタへセッションを開かずに最小限の JSON-RPC 要求だけを交わす交換口。
-/// 状態は `process` と共有するキューに閉じ、プロセス終了で未応答の要求をすべて解く。
 final class HarnessACPProbeExchange: @unchecked Sendable {
   enum Reply {
     case result(HarnessJSONValue)
@@ -89,7 +85,6 @@ final class HarnessACPProbeExchange: @unchecked Sendable {
     case exited
   }
 
-  /// 枠やモデル一覧が無い・未認証・未対応が確定する JSON-RPC エラー（`-32000` は ACP の認証要求）。
   static let unavailableErrorCodes: Set<Int64> = [-32000, -32600, -32601]
 
   private let process: HarnessProcess
@@ -106,11 +101,9 @@ final class HarnessACPProbeExchange: @unchecked Sendable {
   enum RunFailure: Error {
     case executableNotFound
     case launchFailed
-    /// 取消・時間切れ。
     case timedOut
   }
 
-  /// アダプタを起動して `body` を上限時間内で実行し、完了・取消・時間切れのいずれでもプロセスを回収する。
   static func run<T: Sendable>(
     command: HarnessAdapterCommand,
     label: String,
@@ -170,7 +163,6 @@ final class HarnessACPProbeExchange: @unchecked Sendable {
     case failed
   }
 
-  /// `protocolVersion: 1` の `initialize` を交わし、合意できたときに `agentCapabilities` を返す。
   func initialize() async -> Handshake {
     let reply = await request(
       method: "initialize",
@@ -212,7 +204,6 @@ final class HarnessACPProbeExchange: @unchecked Sendable {
     }
   }
 
-  /// 応答（`method` を持たず `id` が未応答の要求に一致する行）だけを受理し、通知行は読み飛ばす。
   private func handleLine(_ line: Data) {
     dispatchPrecondition(condition: .onQueue(queue))
     guard let obj = HarnessJSONValue.parse(line: line)?.objectValue, obj["method"] == nil,

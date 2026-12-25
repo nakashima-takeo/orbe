@@ -2,17 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// エージェント状態以外の制御イベント——`title` / `pwd` / `tab_closed`——をタブが流す契約を固定する。
-/// surface が報告する事実（タイトル・cwd）は値の実変化でだけ流れ、`tab_closed` はタブの消滅で流れる。
-/// `agent_state` の同じ契約は `AgentStateEmitTests` が持つ。
-///
-/// 壊れると、`orb wait --kind title|pwd` が同値の再報告で起きる（シェルは同じ cwd を何度も報告する）か、
-/// タブが消えても `tab_closed` が流れず `orb wait` / `prompt_agent` がタイムアウトまで待つ。
-/// 既存の `ControlWireTests+WaitForEvent` は `emit` を直叩きするので、surface の変化がタブを経て
-/// wire に出ることはここでしか測られない。
-///
-/// `WorkspaceTab` は window 未接続なら libghostty surface を生成しないため、純ロジックとして駆動できる。
-/// 「流れない」は barrier で決定論的に示す。
 final class TabEventEmitTests: OrbeTestCase {
   private var wire: ControlWire?
 
@@ -22,7 +11,6 @@ final class TabEventEmitTests: OrbeTestCase {
     super.tearDown()
   }
 
-  /// 指定 kind の待機をタブに絞って張り、登録完了を barrier で確定させる。
   private func armWait(id: Int, kind: String, tabId: Int) -> ControlWire {
     let w = wire ?? ControlWire(target: nil)
     wire = w
@@ -38,9 +26,6 @@ final class TabEventEmitTests: OrbeTestCase {
     (response?["result"] as? [String: Any])?["event"] as? [String: Any]
   }
 
-  // MARK: - title / pwd（実変化でだけ流れる）
-
-  /// surface のタイトル変化は `title` に新値を載せて流れ、同値の再代入では流れない。
   func testTitleChangeEmitsTitleOnlyOnRealChange() throws {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     let w = armWait(id: 1, kind: "title", tabId: tab.id)
@@ -54,13 +39,12 @@ final class TabEventEmitTests: OrbeTestCase {
 
     _ = armWait(id: 2, kind: "title", tabId: tab.id)
     tab.surface!.title = "vim"
-    w.barrier()  // barrier が先に返る＝同値の再代入はイベントを出していない
+    w.barrier()
 
     tab.surface!.title = "zsh"
     XCTAssertEqual(event(w.nextResponse())?["value"] as? String, "zsh", "実変化では張った待機が起きる")
   }
 
-  /// OSC 7 の cwd 報告は `pwd` に新値を載せて流れ、同じ cwd の再報告では流れない。
   func testPwdChangeEmitsPwdOnlyOnRealChange() throws {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     let w = armWait(id: 1, kind: "pwd", tabId: tab.id)
@@ -81,9 +65,6 @@ final class TabEventEmitTests: OrbeTestCase {
       event(w.nextResponse())?["value"] as? String, "/work/api", "実変化では張った待機が起きる")
   }
 
-  // MARK: - tab_closed（消滅で流れる）
-
-  /// タブが消滅すると `tab_closed` がそのタブの id で流れる。
   func testTabDeallocationEmitsTabClosed() throws {
     var tab: WorkspaceTab? = WorkspaceTab.alone(cwd: "/tmp")
     let id = try XCTUnwrap(tab?.id)

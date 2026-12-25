@@ -66,7 +66,6 @@ extension HarnessSession {
     let options: HarnessACPStartOptions
     let approvalPolicy: HarnessApprovalPolicy
     let approvalPolicyRevision: UInt64
-    /// 接続準備時に送信対象から外した外部 MCP サーバー。
     let excludedMCPServers: [HarnessExcludedMCPServer]
   }
 
@@ -112,9 +111,6 @@ extension HarnessSession {
     }
   }
 
-  /// 新しい世代で接続中へ移り、起動コマンドの解決から接続の確立までを行うタスクを始める。解決が導入の完了を待つ間も、
-  /// 接続中・使用中として扱われ、中断と停止はこのタスクの取消だけで待機も止まる。
-  /// `modelOverride` は休止中の子を別モデルで再開するときだけ指定する（モデルの適用が必須になる）。
   func beginConnectTask(
     host: HarnessSessionHost,
     resumed: Bool,
@@ -198,9 +194,6 @@ extension HarnessSession {
     )
   }
 
-  /// 1 つの接続へ送る MCP サーバーの一覧（`orbeharness` → `orbecontrol` → 外部）。外部 MCP サーバーは接続用
-  /// スナップショットから解決し、裸コマンドの探索にはアダプタの子プロセスが受け取る環境の `PATH` を使う（呼び出し元は
-  /// `withConnectionContext` 内）。
   static func resolveMCPServers(
     host: HarnessSessionHost,
     harnessServer: HarnessMCPServer,
@@ -214,7 +207,6 @@ extension HarnessSession {
       excluded: external.excluded)
   }
 
-  /// 接続に使う役割定義（親と役割なしの子は `nil`）。
   func resolveRoleForConnect(
     host: HarnessSessionHost,
     resumed: Bool
@@ -301,7 +293,6 @@ extension HarnessSession {
     }
     host.onSessionConnected(self, modelChoice: choice)
     publishConnectedQuota(conn, host: host)
-    // 親の会話開始・再開はレジストリが登録確定時に発火する。
     if !isRoot, !resumed {
       host.emitHook(.sessionStart(resumed: false), for: self)
     }

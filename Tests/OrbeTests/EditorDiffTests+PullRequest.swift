@@ -3,18 +3,9 @@ import XCTest
 
 @testable import Orbe
 
-/// PR の diff——古い側は PR のマージベースの版（rename なら元のパス）、新しい側は PR の先頭の版。両側とも読むだけで、PR に
-/// push があれば新しい両端で作り直す。GitHub を読むのは本体に出ていて面が見えている間だけで、出し直せば読み直す。PR の中身は
-/// 差し替えの構造体が答える。
-///
-/// 壊れると何が起きるか: rename したファイルの diff が全部の行の追加になる。PR に push があっても古い diff のまま。手元の
-/// 作業ツリーの本文が新しい側に出る。打鍵で PR の diff の本文が変わる。本体に出していない PR の diff のために GitHub を
-/// 読み続ける・出し直しても古い両端のまま。
 extension EditorDiffTests {
-  /// 差し替えの構造体が返す中身（テストが書き換えて、次の読み直しに答えさせる）。
   private final class Reply {
     var content: GitHubPullRequestContent?
-    /// 中身を問い合わせた回数。
     var requests = 0
   }
 
@@ -27,9 +18,6 @@ extension EditorDiffTests {
       files: [.init(path: "b.txt", change: .renamed, isViewed: false)])
   }
 
-  /// PR の画面を出した窓のタブ（PR の diff を本体に出す）。PR の画面は worktree の今の PR を見て、それと違う PR の diff を
-  /// 閉じるので、worktree の今の PR は答えを出さない差し替えの出どころにする（本物の gh も呼ばない）。どのブランチに居ても
-  /// 問い合わせまで進むよう、既定のブランチを別の名前にしておく。
   private func pullRequestTab() -> (WorkspaceTab, NSWindow) {
     XCTAssertTrue(
       repo.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"]).isSuccess)
@@ -45,7 +33,6 @@ extension EditorDiffTests {
     return hosted
   }
 
-  /// `reply` の中身を答える PR の状態を作り、手元のリポジトリを結ぶ。
   private func pullRequest(_ reply: Reply, number: Int = 5) throws -> PullRequestState {
     let state = PullRequestState.shared(
       for: PullRequestState.Key(
@@ -64,8 +51,6 @@ extension EditorDiffTests {
     return state
   }
 
-  /// rename したファイルは、マージベースの版の元のパスと比べ、両側とも読むだけ。PR に push があって両端が変われば、新しい
-  /// 先頭の本文で作り直す。
   func testAPullRequestDiffComparesTheMergeBaseAndFollowsANewHead() throws {
     let base = repo.head()
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
@@ -98,7 +83,6 @@ extension EditorDiffTests {
     XCTAssertEqual(diff.revisionHunks.count, 2, "変えた行と足した行")
   }
 
-  /// 版の本文を読めなかった PR の diff は、PR の中身を読み直すとき（再読込など）にもう一度読み、読めれば diff を出す。
   func testAPullRequestDiffThatFailedToReadARevisionReadsItAgainOnReload() throws {
     try repo.write(".gitattributes", "*.bad filter=bad\n")
     try repo.write("x.bad", "one\n")
@@ -124,7 +108,6 @@ extension EditorDiffTests {
     waitRows(diff, "読み直して diff を出す") { self.removedLines($0) == [0] }
   }
 
-  /// 表示できない PR の diff は、PR の種類の理由の一文を出す——両側とも無いパスと、手元に揃わない PR のコミット。
   func testAPullRequestDiffThatCannotBeShownSaysWhy() throws {
     let (tab, _) = pullRequestTab()
     let pane = tab.group.view.editor
@@ -143,7 +126,6 @@ extension EditorDiffTests {
       until: { pane.diffNotice == .editorDiffPullRequestCommitsMissing }, "コミットを取得できない")
   }
 
-  /// ほかの者が見ている PR の diff を開いても、GitHub に問い直さない（先に読んである中身で出す）。
   func testOpeningAPullRequestDiffThatIsAlreadyWatchedDoesNotAskGitHubAgain() throws {
     let base = repo.head()
     try repo.write("a.txt", "changed\n")
@@ -162,9 +144,6 @@ extension EditorDiffTests {
     XCTAssertEqual(reply.requests, 1, "開いても問い直さない")
   }
 
-  /// PR の diff が GitHub から中身を読むのは、本体に出ていて面が見えている間だけ。Files の画面へ移る・エディターを閉じると
-  /// 読むのをやめ、古い両端のまま残る。PR の画面を出し直す・エディターを開き直すと読み直し、その間の push は新しい両端の
-  /// diff になる。
   func testAPullRequestDiffReadsGitHubOnlyWhileItIsShown() throws {
     let base = repo.head()
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)

@@ -3,16 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// タブグループの配線を実 `WindowController` で端から端まで通す——復元時の正規化、⌘T の挿入位置と
-/// 選択、cd（OSC 7）による再判定、セグメント移動、そして chrome への投影（`statusModel.strip`）。
-///
-/// 純ドメインの規則は `SessionStoreTabGroupTests` が持つ。ここが守るのはその外側——`openTab` が
-/// 実挿入 index を select すること、`onPwdChange` が `regroup` に繋がり chrome と保存へ届くこと、
-/// `onReorderSegment` が store へ届くこと。store がいくら固くても、配線が 1 本外れれば
-/// 「⌘T で開いたタブが別の位置で選ばれる」「cd してもセグメントが動かない」形で機能が消える。
-///
-/// cwd は git 管理外の別ディレクトリを使う（キー＝cwd 自身）ので、実リポジトリは要らない。
-/// 重要: 実 NSWindow に WindowController を接続するため **libghostty ランタイムを起動する**。
 final class WindowControllerTabGroupTests: OrbeTestCase {
 
   override func setUp() {
@@ -39,8 +29,6 @@ final class WindowControllerTabGroupTests: OrbeTestCase {
     WorktreeColor.index(forKey: GitWorktreeRoot.normalizedPath(cwd))
   }
 
-  /// 保存ファイルに非隣接の同 worktree があれば復元で連へ寄せ、active は同じタブを指し、
-  /// chrome には連と色番号が投影される。
   func testRestoreNormalizesAdjacencyAndProjectsSegments() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g2", "/tmp/g1", "/tmp/g3"], activeTab: 2)
 
@@ -54,7 +42,6 @@ final class WindowControllerTabGroupTests: OrbeTestCase {
       "連ごとの色番号はその worktree キーから")
   }
 
-  /// ⌘T は現在タブの cwd を継ぐので同 worktree の連の右端に生え、そのタブが選ばれる。
   func testNewTabLandsAtSegmentEndAndIsSelected() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 0)
 
@@ -67,12 +54,11 @@ final class WindowControllerTabGroupTests: OrbeTestCase {
     XCTAssertEqual(wc.statusModel.selection, .tab(2))
   }
 
-  /// 連の中のタブが cd で別 worktree へ出ると、その連の直右へ移り、chrome と保存順に反映される。
   func testPwdReportRegroupsTabAndReprojects() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 1)
     let moved = wc.current.tabs[1]
 
-    moved.surface!.currentPwd = "/tmp/g3"  // OSC 7
+    moved.surface!.currentPwd = "/tmp/g3"
 
     XCTAssertEqual(cwds(wc), ["/tmp/g1", "/tmp/g1", "/tmp/g3", "/tmp/g2"], "元の連の直右へ")
     XCTAssertTrue(wc.current.selectedTab === moved, "cd したタブを見続ける")
@@ -86,7 +72,6 @@ final class WindowControllerTabGroupTests: OrbeTestCase {
       ["/tmp/g1", "/tmp/g1", "/tmp/g3", "/tmp/g2"], "新しい順で保存される")
   }
 
-  /// バー掴みのドロップ（`onReorderSegment`）は連ごと動かし、chrome に新しい連が投影される。
   func testSegmentReorderMovesWholeRunAndReprojects() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 0)
     let viewed = wc.current.tabs[0]

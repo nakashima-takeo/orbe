@@ -1,6 +1,5 @@
 import Foundation
 
-/// 親への利用者入力の受付と `/` コマンドの解釈。
 extension HarnessHub {
   func submitHuman(_ text: String) {
     guard !closing else { return }

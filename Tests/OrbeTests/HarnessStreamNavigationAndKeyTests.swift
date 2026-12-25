@@ -5,14 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ターンジャンプ（`HarnessTurnNavigator` とモデル統合）、個別／`⌃O` 一括ログ開閉、
-/// 子・孫パンくず階層、背面タブ事前保留 Attention 消費、および `HarnessStreamKeyAction` /
-/// `OrbeWindow.sendEvent` の排他キー配送・非奪取焦点復帰を守る。
-///
-/// 壊れると何が起きるか。`⌥↑`/`⌥↓` が手動スクロール後やターン途中で逆行・無反応になる。
-/// 個別展開が別セッションへ漏れたり `⌃O` でリセットされなかったりする。孫セッションのパンくずや
-/// 背面タブの問い合わせジャンプが破綻する。IME 変換中にショートカットが誤発火し、パレット開放や
-/// 内部部品クリックの直後に焦点が奪い戻される。
 @MainActor
 final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -23,8 +15,6 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
   }
 
-  /// `HarnessTurnNavigator.nextTarget` の全境界（0 ターン・ターン前項目上・起点上・ターン途中・
-  /// 連続打鍵クランプ・未描画フォールバック）を守る。
   func testTurnNavigatorCoversZeroTurnsPreTurnItemAnchorMidTurnRapidClampAndUnrendered() {
     XCTAssertNil(
       HarnessTurnNavigator.nextTarget(
@@ -35,7 +25,6 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
 
     let anchors = ["t0", "t1", "t2"]
 
-    // ターン前項目上（turnIndex == nil）は前後とも先頭ターン 0 へ着地。
     let preTurnTop = HarnessTurnNavigator.VisibleItem(turnIndex: nil, isTurnAnchor: false)
     XCTAssertEqual(
       HarnessTurnNavigator.nextTarget(
@@ -47,7 +36,6 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
         direction: .next, turnAnchorIDs: anchors, topVisibleItem: preTurnTop, lastJumpedIndex: nil),
       .init(index: 0, id: "t0"))
 
-    // ターン起点上（isTurnAnchor == true）は前後 ±1 と端クランプ。
     let atAnchor1 = HarnessTurnNavigator.VisibleItem(turnIndex: 1, isTurnAnchor: true)
     XCTAssertEqual(
       HarnessTurnNavigator.nextTarget(
@@ -68,7 +56,6 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
         direction: .next, turnAnchorIDs: anchors, topVisibleItem: atAnchor2, lastJumpedIndex: nil),
       .init(index: 2, id: "t2"))
 
-    // ターン途中（isTurnAnchor == false）は .previous で現ターン先頭へ戻る。
     let midTurn1 = HarnessTurnNavigator.VisibleItem(turnIndex: 1, isTurnAnchor: false)
     XCTAssertEqual(
       HarnessTurnNavigator.nextTarget(
@@ -79,7 +66,6 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
         direction: .next, turnAnchorIDs: anchors, topVisibleItem: midTurn1, lastJumpedIndex: nil),
       .init(index: 2, id: "t2"))
 
-    // 連続打鍵（lastJumpedIndex 有効）は可視位置に依らず ±1 クランプ、未描画時は prev=末尾 / next=先頭。
     XCTAssertEqual(
       HarnessTurnNavigator.nextTarget(
         direction: .next, turnAnchorIDs: anchors, topVisibleItem: atAnchor0, lastJumpedIndex: 2),
@@ -94,18 +80,14 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
       .init(index: 0, id: "t0"))
   }
 
-  /// 親（`.human`/`.skill`）と子（`.fromParent`）でターン起点が切り替わり、連続打鍵クランプ・
-  /// 手動スクロール（`.interacting`）解除・セッション切替時の独立状態保持が機能する。
   func testTurnAnchorsFollowParentVsChildRoleAndManualScrollClearsRapidCursor() throws {
     let model = makeMultiSessionTurnModel()
 
-    // 親 s1 は .human と .skill のみターン起点（.fromParent は非起点）。
     XCTAssertEqual(model.displayedTurnAnchorIDs.count, 2, "親 s1 のターン起点は human + skill の 2 件")
     let turn1BodyId = try XCTUnwrap(
       model.displayedItems.first { $0.turnIndex == 1 && !$0.isTurnAnchor }?.id)
     model.updateItemVisibility(itemId: turn1BodyId, isVisible: true, in: "s1")
 
-    // 連打: 途中から .previous → ターン 1 先頭、続けて .previous → ターン 0 先頭、さらに .previous → 0 クランプ。
     model.jumpTurn(.previous)
     XCTAssertEqual(
       model.sessionStates["s1"]?.scrollRequest?.targetId, model.displayedTurnAnchorIDs[1])
@@ -116,14 +98,12 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     XCTAssertEqual(
       model.sessionStates["s1"]?.scrollRequest?.targetId, model.displayedTurnAnchorIDs[0])
 
-    // 手動スクロール解除（.interacting）で連打カーソルが消え、再び可視位置（ターン 1 途中）基準に戻る。
     model.markUserScrollStarted(in: "s1")
     model.jumpTurn(.previous)
     XCTAssertEqual(
       model.sessionStates["s1"]?.scrollRequest?.targetId, model.displayedTurnAnchorIDs[1],
       "手動スクロール後は lastJumpedTurnIndex が解除され可視ターン 1 の先頭へ戻る")
 
-    // 子 s2 は .fromParent のみターン起点（.human は非起点）。s1 の可視集合も独立保持される。
     model.inspectSession("s2")
     XCTAssertEqual(model.displayedTurnAnchorIDs.count, 2, "子 s2 のターン起点は fromParent の 2 件")
     XCTAssertEqual(
@@ -131,15 +111,12 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
       "セッション切替後も親 s1 の可視追跡状態が独立保持される")
   }
 
-  /// 個別ログ開閉上書きと `⌃O` 全一括切替・子/孫 3 段パンくず（消滅時親復帰）・
-  /// 背面タブ事前保留 Attention トークンの初期化時消費を守る。
   func testLogExpandOverridesToggleExpandAllBreadcrumbsAndPendingFocusInquiryConsumption() throws {
     let model = makeMultiSessionTurnModel()
     model.toggleLogExpanded("log-a", in: "s1")
     XCTAssertTrue(model.isLogExpanded("log-a", in: "s1"))
     XCTAssertFalse(model.isLogExpanded("log-a", in: "s2"), "個別展開は他セッションへ漏れない")
 
-    // ⌃O 一括展開で個別上書きがリセットされ、その後の個別クリックは新基準に対する上書きになる。
     model.toggleExpandAllLogs()
     XCTAssertTrue(model.expandAllLogs)
     XCTAssertTrue(model.isLogExpanded("log-b", in: "s2"))
@@ -149,12 +126,10 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     XCTAssertFalse(model.expandAllLogs)
     XCTAssertFalse(model.isLogExpanded("log-a", in: "s1"))
 
-    // statePanel 中は toggleExpandAllLogs が no-op。
     let panelModel = HarnessStreamModel.preview(screenMode: .statePanel(.dormant))
     panelModel.toggleExpandAllLogs()
     XCTAssertFalse(panelModel.expandAllLogs, "状態パネル表示中は ⌃O で展開状態を変えない")
 
-    // パンくず: 親は空、子は 2 段、孫は 3 段（先頭はメイン・子は役割名・末尾のみモデル対）、未知 ID 無視、消滅時は親復帰。
     XCTAssertTrue(model.breadcrumbs.isEmpty, "親 s1 閲覧時はパンくず非表示")
     model.inspectSession("s999")
     XCTAssertNil(model.inspectedSessionId, "未知セッション ID は無視する")
@@ -170,7 +145,6 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
       [nil, nil, .modelPair(kind: .agy, model: "gemini-3-pro")],
       "モデル対は現在ノードのみに添える")
 
-    // 閲覧中セッション s6 が消滅した .sessionsChanged で親 s1 へ復帰し、進行中出力・カーソル・スクロール要求も更新する。
     model.previewSource = HarnessStreamModel.PreviewSource(
       screenMode: .stream(banner: nil), cwd: "/Users/demo/orbe",
       sessions: model.sessions.filter { $0.id != "s6" },
@@ -197,8 +171,6 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     try verifyPendingFocusInquiryConsumedOnModelInit()
   }
 
-  /// `HarnessStreamKeyAction` は `keyEquivalent`（`⌘⌥↑↓`）と `localKeyDown`（`⌥↑↓`・`⌃O`）を排他分離し、
-  /// 余分な修飾キー付き入力をすべて拒否する。
   func testKeyActionSeparatesKeyEquivalentFromLocalKeyDownAndRejectsExtraModifiers() {
     let up = String(UnicodeScalar(NSEvent.SpecialKey.upArrow.rawValue)!)
     let down = String(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!)
@@ -238,8 +210,6 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     }
   }
 
-  // MARK: - Helpers
-
   private func verifyPendingFocusInquiryConsumedOnModelInit() throws {
     let registry = HarnessHubRegistry()
     defer { Support.shutdownAll(registry) }
@@ -264,7 +234,6 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     let inq = try Support.waitForPermission(in: hub, title: "pre-hold")
     pumpMain(until: { body.projectedStatus?.state == "waiting" }, "waiting 投影")
 
-    // onFocusInquiry 未接続の状態で事前保留を積んでからモデルを初期化する。
     body.requestFocusInquiry(preferredSessionId: inq.sessionId)
     XCTAssertEqual(body.pendingFocusInquirySessionId, inq.sessionId)
 

@@ -1,18 +1,11 @@
 import Foundation
 
-/// ブランチの PR を引けない理由（GitHub のどのブランチかが決まらない）。
 enum GitHubBranchPullRequestsUnavailable: Equatable {
-  /// gh が PATH に無い。
   case ghMissing
-  /// gh はあるが認証情報を持っていない。
   case ghUnauthed
-  /// GitHub のブランチでない（origin が GitHub でない・push 先の remote が GitHub でない）。
   case notGitHub
-  /// GitHub のどのブランチかを確かめられない（push 先の remote の正式名を確かめられない・push 先が台帳に無い・remote の
-  /// 一覧を読めない）。
   case unverified
 
-  /// gh の可否が「使える」でないときの、PR を引けない理由。使えるなら nil。
   init?(_ availability: GitHubAvailability) {
     switch availability {
     case .ready: return nil
@@ -23,30 +16,16 @@ enum GitHubBranchPullRequestsUnavailable: Equatable {
   }
 }
 
-/// リポジトリ 1 つの、名指ししたブランチごとの PR。
 struct GitHubBranchPullRequests: Equatable {
   enum Branch: Equatable {
-    /// GitHub のどのブランチかが決まらず、PR を引けない。
     case unavailable(GitHubBranchPullRequestsUnavailable)
-    /// GitHub のブランチ `ref` と決まった。PR は head が `ref` と等しいもの（作成日時の新しい順）か、問い合わせの失敗。
     case gitHub(GitHubBranchRef, pullRequests: Result<[GitHubBranchPR], GitHubFailure>)
   }
 
-  /// remote の台帳。gh が使えなければ nil（正式名を問い合わせない）。
   let ledger: GitHubRemoteLedger.Resolved?
-  /// 名指ししたブランチ名 → 答え。
   let branches: [String: Branch]
 }
 
-/// リポジトリとブランチ名から、ブランチごとの GitHub 上の同一性と、そのブランチを head とする PR を引く（画面に依らない）。
-/// どの PR を選ぶかは使う側が決める。
-///
-/// 手順: ローカルブランチ・origin が GitHub か・remote の一覧を並行して読む → gh の可否 → 正式名（キャッシュに正式名が無い
-/// 名前だけ問い合わせ、キャッシュへ書く）→ 台帳 → ブランチの同一性 → 同一性が GitHub のブランチと決まったものだけ `gh pr list` →
-/// head の照合。同一性は worktree パレットの掃除と同じ規則（push 先の remote の正式名＋ローカル名）で、他人の fork の同名ブランチの
-/// PR を取り違えない。取れたブランチの PR はキャッシュに書かない——キャッシュのブランチの PR は worktree パレットの掃除が gh の既定の
-/// リポジトリから取った値で、この段は問い合わせ先が違う（push 先と親）。
-/// 全メソッドはメインスレッドで呼ばれ、メインスレッドで返る。
 final class GitHubBranchPullRequestLookup {
   private let gitHub: GitHubCLI
   private let cache: GitHubCache
@@ -113,8 +92,6 @@ final class GitHubBranchPullRequestLookup {
     }
   }
 
-  /// remote の台帳。キャッシュに正式名がある名前はそれを使い、無い名前（「確かめられない」を含む）は問い合わせてキャッシュへ
-  /// 書く。
   private func ledger(
     _ repo: GitRepo, remotes: [String: String]?,
     completion: @escaping (GitHubRemoteLedger.Resolved) -> Void
@@ -137,10 +114,6 @@ final class GitHubBranchPullRequestLookup {
     }
   }
 
-  /// ブランチごとの、head が同一性と等しい PR。問い合わせ先は、同一性のリポジトリ（push 先）と、それが fork なら親の
-  /// リポジトリ——fork から親へ出した PR も、fork の中の PR も引く。gh の既定（作業ディレクトリの remote から選ぶ
-  /// リポジトリ）に任せると、remote の名前の付け方で引ける PR が変わる。どれか 1 つの問い合わせが失敗すれば、その
-  /// ブランチの答えは失敗（ほかの問い合わせの PR だけで「無い」と読ませない）。
   private func pullRequests(
     _ repo: GitRepo, refs: [String: GitHubBranchRef],
     completion: @escaping ([String: Result<[GitHubBranchPR], GitHubFailure>]) -> Void
@@ -170,7 +143,6 @@ final class GitHubBranchPullRequestLookup {
     }
   }
 
-  /// 正式名の答えから、fork の正式名 → 親の正式名。
   private static func parents(_ answers: [GitHubRepoName: GitHubRepositoryResolution])
     -> [GitHubRepoName: GitHubRepoName]
   {
@@ -179,7 +151,6 @@ final class GitHubBranchPullRequestLookup {
     return parents
   }
 
-  /// 問い合わせ先ごとの答え（push 先が先）を 1 つにする。失敗があれば最初の失敗にする。PR は作成日時の新しい順。
   private static func merge(_ results: [Result<[GitHubBranchPR], GitHubFailure>])
     -> Result<[GitHubBranchPR], GitHubFailure>
   {

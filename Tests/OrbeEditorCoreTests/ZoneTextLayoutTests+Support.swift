@@ -4,8 +4,6 @@ import XCTest
 @testable import OrbeEditorCore
 
 extension ZoneTextLayoutTests {
-  /// 部分 `parts` を順に足し、`codes` をコード（余白 `padding` の等幅）、ほかを本文の字体にした見え方つきの文。`codes` を
-  /// 省けば真ん中の 1 つだけがコード。
   func styled(_ parts: [String], codes: [Int]? = nil, padding: CGFloat) -> ZoneStyledText {
     let codes = codes ?? [1]
     return ZoneStyledText(
@@ -19,7 +17,6 @@ extension ZoneTextLayoutTests {
       })
   }
 
-  /// 部分 `parts` を幅 `width` で組み、コード `code` の地が守らない約束を返す（→ `misplaced`）。
   func check(_ parts: [String], code: Int, width: CGFloat, codes: [Int]? = nil) -> [String] {
     let string = parts.joined()
     let lines = ZoneTextLayout.typeset(
@@ -39,10 +36,6 @@ extension ZoneTextLayoutTests {
     return wrong
   }
 
-  /// 行 `line` でコード `code` の地が守らない約束——地は 1 つの続いた範囲で、コードの字を含み、字より余白 `edges` 個分だけ
-  /// 広く（コードの端がこの行にある数）、ほかの見え方の字にかぶらない。右から左の語を途中で割った行の
-  /// 分け目の前の字だけは、次の行へ送った字との詰め（字体の kern）の分だけ寄るので（`docs/spec/editor/code.md` の
-  /// 「テキストエンジンの境界」）、`kerningAcrossABreak` までかぶってよい（文 `units` を渡したときだけ見分ける）。
   func misplaced(
     _ line: ZoneTextLayout.TypesetLine, code: Int, edges: Int = 2, in units: [UInt16] = []
   ) -> [String] {
@@ -70,10 +63,8 @@ extension ZoneTextLayoutTests {
     return wrong
   }
 
-  /// 分け目をまたぐ詰めで分け目の前の字が寄る量の上限——spec の SF 12pt で字がかぶる向きの最大（ヘブライ文字で約 1.06pt）。
   static let kerningAcrossABreak: CGFloat = 1.1
 
-  /// 文 `units` の行 `line` が右から左の語を途中で割った行なら、分け目の前の字の、元の文での位置（そうでなければ nil）。
   func kernedAcrossTheBreak(_ line: ZoneTextLayout.TypesetLine, in units: [UInt16]) -> Int? {
     let end = NSMaxRange(line.range)
     guard end > line.range.location, end < line.composition.range.upperBound else { return nil }
@@ -88,7 +79,6 @@ extension ZoneTextLayoutTests {
     return rightToLeft(before) && letter(before) && letter(units[end]) ? end - 1 : nil
   }
 
-  /// 見え方 `style` の元の文の字のグリフの x 範囲を結んだもの（グリフが無ければ nil）。
   func glyphs(of style: Int, in line: ZoneTextLayout.TypesetLine) -> Range<CGFloat>? {
     let all = extents(in: line).filter { $0.style == style }.map(\.x)
     guard let lower = all.map(\.lowerBound).min(), let upper = all.map(\.upperBound).max() else {
@@ -97,15 +87,12 @@ extension ZoneTextLayoutTests {
     return lower..<upper
   }
 
-  /// 行の、元の文の字のグリフ 1 つ——見え方・元の文の位置・組んだ送りでの x 範囲。
   struct GlyphExtent {
     let style: Int
     let offset: Int
     let x: Range<CGFloat>
   }
 
-  /// 行の、元の文の字のグリフごとの見え方と位置と x 範囲（幅 0 のもの・行末の空白・包みの字は除く）。包みの字は、元の文の
-  /// 位置が次の字と同じ字（包みの頭と尾）と、段落の終わりを指す字（段落の末尾の包みの尾）。
   func extents(in line: ZoneTextLayout.TypesetLine) -> [GlyphExtent] {
     let composition = line.composition
     let hanging = line.hangingStart
@@ -120,8 +107,6 @@ extension ZoneTextLayoutTests {
     return result
   }
 
-  /// 部分 `parts` を余白なしで（字体と、製品と同じ言語の属性だけを付けて）組んだ組版——行を割れる位置の手本。`codes` は
-  /// 等幅の字体。
   func bareTypesetter(_ parts: [String], codes: [Int]) -> CTTypesetter {
     let attributed = NSMutableAttributedString()
     for (index, part) in parts.enumerated() {
@@ -136,9 +121,6 @@ extension ZoneTextLayoutTests {
     return CTTypesetterCreateWithAttributedString(attributed)
   }
 
-  /// 組版 `typesetter`（文の長さ `count`）で、行の頭 `start` から組むと、どれかの幅で `end` で割れるか。Core Text が行を
-  /// 収める幅は、組んだ行の幅と一致するとは限らない（行頭がタイ語の ำ の行は、行の幅より狭い幅にも収める）ので、0 から
-  /// 残りの字の幅までを見る（まず字の幅の前後を細かく、無ければ全体を）。
   func breaks(_ typesetter: CTTypesetter, count: Int, from start: Int, at end: Int) -> Bool {
     let width = { (end: Int) -> Double in
       let line = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: end - start))
@@ -158,7 +140,6 @@ extension ZoneTextLayoutTests {
   }
 }
 
-/// 決まった種から決まった列を出す乱数（SplitMix64）。
 struct SplitMix {
   var state: UInt64
 

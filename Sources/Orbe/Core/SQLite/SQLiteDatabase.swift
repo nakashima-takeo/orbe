@@ -1,38 +1,30 @@
 import Foundation
 import SQLite3
 
-/// SQLite が返した失敗。
 struct SQLiteError: Error, CustomStringConvertible {
-  /// 拡張結果コード。
   let code: Int32
   let message: String
 
-  /// 主結果コード（拡張結果コードの下位 8 ビット）。
   var primaryCode: Int32 { code & 0xFF }
 
   var description: String { "SQLite \(code): \(message)" }
 
-  /// DB でない・壊れている（待っても直らない）。
   var isBroken: Bool { primaryCode == SQLITE_NOTADB || primaryCode == SQLITE_CORRUPT }
 }
 
-/// 束縛する値。
 enum SQLiteValue: Equatable {
   case integer(Int64)
   case text(String)
   case null
 }
 
-/// SQLite の接続。解放で閉じる。main からだけ使う。
 final class SQLiteDatabase {
   fileprivate let handle: OpaquePointer
 
-  /// 読み書きで開き、無ければ作る。読み取りしか許されないファイルは黙って読み取り専用で開くので、`isReadOnly` で見る。
   convenience init(url: URL) throws {
     try self.init(path: url.path)
   }
 
-  /// メモリだけの空の DB を開く。閉じれば消える。
   static func memory() throws -> SQLiteDatabase {
     try SQLiteDatabase(path: ":memory:")
   }
@@ -56,7 +48,6 @@ final class SQLiteDatabase {
 
   var isReadOnly: Bool { sqlite3_db_readonly(handle, "main") == 1 }
 
-  /// 行を返さない文（複数可）を流す。
   func exec(_ sql: String) throws {
     let rc = sqlite3_exec(handle, sql, nil, nil, nil)
     guard rc == SQLITE_OK else { throw failure(rc) }
@@ -75,8 +66,6 @@ final class SQLiteDatabase {
     return SQLiteStatement(database: self, handle: statement)
   }
 
-  /// `BEGIN IMMEDIATE` で始め、`body` が戻れば確定する。`body` が投げるか確定に失敗すれば巻き戻して投げる
-  /// （SQLite が自分で巻き戻した後は自動確定に戻っているので、何もせず投げる）。入れ子にはできない。
   func transaction<T>(_ body: () throws -> T) throws -> T {
     try exec("BEGIN IMMEDIATE")
     do {
@@ -94,7 +83,6 @@ final class SQLiteDatabase {
   }
 }
 
-/// 準備済みの文。接続を強参照で持つので、文より先に接続が閉じることはない。解放で finalize する。
 final class SQLiteStatement {
   private let database: SQLiteDatabase
   private let handle: OpaquePointer
@@ -108,7 +96,6 @@ final class SQLiteStatement {
     sqlite3_finalize(handle)
   }
 
-  /// `values` を 1 番目の引数から順に束縛する。
   func bind(_ values: [SQLiteValue]) throws {
     for (offset, value) in values.enumerated() {
       let index = Int32(offset + 1)
@@ -124,7 +111,6 @@ final class SQLiteStatement {
     }
   }
 
-  /// 行があれば true、終わりなら false。
   func step() throws -> Bool {
     switch sqlite3_step(handle) {
     case SQLITE_ROW: return true
@@ -133,7 +119,6 @@ final class SQLiteStatement {
     }
   }
 
-  /// 結果の列の数。
   var columnCount: Int { Int(sqlite3_column_count(handle)) }
 
   func int64(at column: Int) -> Int64 {
@@ -151,18 +136,15 @@ final class SQLiteStatement {
   }
 }
 
-/// `SQLITE_TRANSIENT`（C のマクロなので Swift から見えない）。束縛した文字列を SQLite に複写させる。
 private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
 extension SQLiteDatabase {
-  /// 行を返さない文を 1 つ流す。
   func run(_ sql: String, _ values: [SQLiteValue]) throws {
     let statement = try prepare(sql)
     try statement.bind(values)
     while try statement.step() {}
   }
 
-  /// 行ごとに `row` で読む。
   func select<T>(
     _ sql: String, _ values: [SQLiteValue], _ row: (SQLiteStatement) throws -> T
   ) throws -> [T] {

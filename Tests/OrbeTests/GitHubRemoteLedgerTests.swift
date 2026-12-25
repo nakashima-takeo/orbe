@@ -2,13 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// remote の台帳（`GitHubRemoteLedger`）と、行の同一性を求める口（`GitHubBranchIdentities`）。clean の
-/// PR の突き合わせはここを通る。
-///
-/// 確定の判定が甘いと、正式名が分からないうちに行が「GitHub の行でない」と読まれ、clean ではレビュー中の PR を
-/// 持つ worktree が安全群に入りうる。確かめられない remote を「GitHub でない」と読むと、clean が PR の事実を
-/// 「確かめて 0 件」と読む。同一性の求め方が狂うと、他人の fork の PR が自分の行に紐づくか、自分の PR が
-/// 自分の行から外れる。
 final class GitHubRemoteLedgerTests: OrbeTestCase {
 
   private let mine = GitHubRepoName(nameWithOwner: "me/r")
@@ -24,10 +17,6 @@ final class GitHubRemoteLedgerTests: OrbeTestCase {
     GitBranch(name: name, relativeDate: "", upstream: nil, pushRemote: pushRemote)
   }
 
-  // MARK: - 確定
-
-  /// GitHub の remote すべてに答え（正式名・確かめられない）が揃ったときだけ確定する。GitHub でない
-  /// remote は問い合わせないので待たない。
   func testLedgerSettlesOnlyWhenEveryGitHubRemoteHasAnAnswer() {
     let remotes = [
       "origin": "git@github.com:me/r.git", "upstream": "https://github.com/base/r.git",
@@ -44,7 +33,6 @@ final class GitHubRemoteLedgerTests: OrbeTestCase {
       "確かめられない remote は「GitHub でない」と分けて確定する")
   }
 
-  /// GitHub の URL なのにリポジトリ名を読めない remote は、「GitHub でない」ではなく「確かめられない」。
   func testGitHubURLWithoutARepositoryNameIsUnverified() {
     XCTAssertEqual(
       GitHubRemoteLedger(
@@ -53,7 +41,6 @@ final class GitHubRemoteLedgerTests: OrbeTestCase {
       .settled(settled(["origin": .github(mine), "odd": .unverified])))
   }
 
-  /// URL が改名前の名前のままでも、GitHub が答えた正式名で行の ref が決まる（PR の head と等しくなる）。
   func testRenamedRemoteIsIdentifiedByItsCanonicalName() {
     let old = GitHubRepoName(nameWithOwner: "me/old-name")
     let ledger = GitHubRemoteLedger(
@@ -64,9 +51,6 @@ final class GitHubRemoteLedgerTests: OrbeTestCase {
     XCTAssertEqual(identities.local("feat"), .ref(GitHubBranchRef(repo: mine, branch: "feat")))
   }
 
-  // MARK: - ローカルブランチの同一性
-
-  /// push 先の remote のリポジトリと、ローカル名。
   func testLocalBranchIsItsPushRemoteRepositoryAndLocalName() {
     let identities = GitHubBranchIdentities(
       resolved: settled(["origin": .github(base), "mine": .github(mine)]),
@@ -77,7 +61,6 @@ final class GitHubRemoteLedgerTests: OrbeTestCase {
     XCTAssertEqual(identities.local("topic"), .ref(GitHubBranchRef(repo: base, branch: "topic")))
   }
 
-  /// push 先が無い行と、ローカルブランチを追跡する（`.`）行は、origin の同名ブランチとみなす。
   func testLocalBranchWithoutAPushRemoteIsOriginsSameNamedBranch() {
     let identities = GitHubBranchIdentities(
       resolved: settled(["origin": .github(mine), "upstream": .github(base)]),
@@ -87,9 +70,6 @@ final class GitHubRemoteLedgerTests: OrbeTestCase {
       identities.local("stacked"), .ref(GitHubBranchRef(repo: mine, branch: "stacked")))
   }
 
-  /// push 先の remote が GitHub でない行は `notGitHub`、確かめられない行は `unverified`——origin の
-  /// 同名ブランチと読み替えない。remote として引けない push 先（URL を直接書いた remote・存在しない
-  /// remote）も確かめられない。
   func testLocalBranchOnAnUnusablePushRemoteIsNotReadAsOrigin() {
     let identities = GitHubBranchIdentities(
       resolved: settled([

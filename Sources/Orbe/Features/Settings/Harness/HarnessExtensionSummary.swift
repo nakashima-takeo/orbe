@@ -1,13 +1,11 @@
 import Foundation
 
-/// 設定確認用の全件読込の入力。開封時に解決した対象リポジトリへ固定し、作業ディレクトリから再解決しない。
 struct HarnessExtensionScanRequest: Sendable {
   let userRoot: URL
   let repositoryTarget: HarnessRepositoryTarget?
   let workspaceId: UUID
   let config: HarnessConfigSnapshot
 
-  /// 対象未解決のときはユーザー層だけを読む。
   func load() -> HarnessExtensionCatalog {
     let config = config
     let workspaceId = workspaceId
@@ -22,22 +20,16 @@ struct HarnessExtensionScanRequest: Sendable {
   }
 }
 
-/// 設定パレット root の「リポジトリの信頼」「プラグイン」「ローカル単発」行の補足に使う、全件ビューの要約。
 struct HarnessExtensionSummary: Equatable {
   let isConfigAvailable: Bool
   let hasRepositoryTarget: Bool
   let isRepositoryTrusted: Bool
   let repositoryPluginCount: Int
   let repositoryStandaloneCount: Int
-  /// リポジトリ層に診断・不正な定義・読込の不完全があるか。
   let repositoryNeedsReview: Bool
-  /// 2 層の単発の論理件数（`HarnessStandaloneCounts`）。
   let standaloneCount: Int
-  /// 単発に関わる要確認（プラグインだけの不完全・診断・衝突は含めない）。
   let hasStandaloneAttention: Bool
-  /// プラグイン名単位の件数。
   let pluginCount: Int
-  /// プラグインに関わる要確認（層の単発要素だけの不完全は含めない）。
   let hasPluginAttention: Bool
 
   init(catalog: HarnessExtensionCatalog) {
@@ -79,7 +71,6 @@ struct HarnessExtensionSummary: Equatable {
 
   var repositoryElementCount: Int { repositoryPluginCount + repositoryStandaloneCount }
 
-  /// 「リポジトリの信頼」行の補足。`.orbe/` を使っていない未信頼リポジトリでは出さない。
   func repositoryTrustDetail(l10n: LocalizationStore) -> String? {
     guard isConfigAvailable else { return l10n.string(.settingsHarnessExtDbUnavailable) }
     guard hasRepositoryTarget else { return l10n.string(.settingsHarnessExtTargetUnresolved) }
@@ -103,7 +94,6 @@ struct HarnessExtensionSummary: Equatable {
       ? Self.joined([untrusted, l10n.string(.settingsHarnessExtNeedsReview)]) : nil
   }
 
-  /// 「プラグイン」行の補足。プラグインが無く要確認も無ければ出さない。
   func pluginsDetail(l10n: LocalizationStore) -> String? {
     guard isConfigAvailable else { return l10n.string(.settingsHarnessExtDbUnavailable) }
     let review = l10n.string(.settingsHarnessExtNeedsReview)
@@ -113,7 +103,6 @@ struct HarnessExtensionSummary: Equatable {
     return hasPluginAttention ? Self.joined([count, review]) : count
   }
 
-  /// 「ローカル単発」行の補足。単発が無く要確認も無ければ出さない。
   func standaloneDetail(l10n: LocalizationStore) -> String? {
     guard isConfigAvailable else { return l10n.string(.settingsHarnessExtDbUnavailable) }
     let review = l10n.string(.settingsHarnessExtNeedsReview)

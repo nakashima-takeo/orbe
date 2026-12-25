@@ -1,6 +1,5 @@
 import Foundation
 
-/// ハーネス画面が開封時と同じハブへライブ接続している間だけ、そのハブを返す（非ライブ化・差し替え・閉鎖で `nil`）。
 @MainActor
 private func boundLiveHub(_ stream: HarnessStreamModel?, _ hub: HarnessHub?) -> HarnessHub? {
   guard let hub, !hub.closing, stream?.liveHub === hub else { return nil }
@@ -8,7 +7,6 @@ private func boundLiveHub(_ stream: HarnessStreamModel?, _ hub: HarnessHub?) -> 
 }
 
 extension HarnessModelCatalog {
-  /// 3 CLI の候補を解決し直し、渡したアダプタ診断でカタログを組み直す（I/O なし）。
   @MainActor
   static func rebuild(
     runtime: HarnessRuntime,
@@ -27,14 +25,12 @@ extension HarnessModelCatalog {
 }
 
 extension HarnessModelCatalogSnapshot {
-  /// カタログに含まれるアダプタ診断。
   var adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus] {
     Dictionary(uniqueKeysWithValues: entries.map { ($0.kind, $0.adapterStatus) })
   }
 }
 
 extension HarnessModelPaletteTarget {
-  /// ハーネス画面の稼働中ハブへ接続する。同一 CLI はモデル切替、別 CLI は親ハンドオフへ委譲する。
   static func live(
     stream: HarnessStreamModel,
     hub: HarnessHub,
@@ -101,7 +97,6 @@ extension HarnessModelPaletteTarget {
 }
 
 extension HarnessApprovalPolicyPaletteTarget {
-  /// ハーネス画面の稼働中ハブの承認ポリシーへ接続する。
   static func live(stream: HarnessStreamModel, hub: HarnessHub)
     -> HarnessApprovalPolicyPaletteTarget
   {

@@ -9,7 +9,6 @@ extension HarnessTarGzExtractor {
     let produced: Int
   }
 
-  /// `zlib`（`16 + MAX_WBITS`）による連結メンバー・圧縮爆弾上限付き gzip ストリームリーダ。
   final class GzipReader {
     private static let chunkBytes = 64 * 1024
     private static let maxMembers = 1_024
@@ -67,7 +66,6 @@ extension HarnessTarGzExtractor {
       Darwin.close(fd)
     }
 
-    /// 512 バイトの tar ブロックを読み出す。クリーン EOF なら `nil`、端数終了なら拒否する。
     func readBlockOrEOF() throws -> [UInt8]? {
       var block = [UInt8](repeating: 0, count: 512)
       var filled = 0
@@ -125,7 +123,6 @@ extension HarnessTarGzExtractor {
       try streamExact(byteCount) { _ in }
     }
 
-    /// 2 連続ゼロブロック後の残余を `Z_STREAM_END` まで読み切り、全ゼロ・1 MiB 以下および CRC-32/ISIZE を検証する。
     func drainTrailingZerosToStreamEnd() throws {
       var trailingCount: UInt64 = 0
       while true {

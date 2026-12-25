@@ -2,7 +2,6 @@ import CoreGraphics
 import Foundation
 
 extension HarnessStreamEntryMapper {
-  /// 確定履歴上のターンの終了状態。
   enum CommittedTurnTerminalState: Equatable {
     case none
     case completed
@@ -10,12 +9,10 @@ extension HarnessStreamEntryMapper {
     case cancelled
   }
 
-  /// 確定履歴の 1 パス走査で集めるターン単位の確定メタ（無害化・有界化済み）。
   struct CommittedTurnRecord: Equatable {
     let turnIndex: Int
     let anchorId: String
     let promptExcerpt: String
-    /// 直前に親ハンドオフ境界があるか（連続ハンドオフで元の CLI へ戻った場合も境界とする）。
     let precededByHandoff: Bool
     var inferredKind: HarnessAgentKind?
     var inferredModel: String?
@@ -23,8 +20,6 @@ extension HarnessStreamEntryMapper {
     var terminalState: CommittedTurnTerminalState
   }
 
-  /// `mapCommitted` の走査に相乗りして、ターン起点・親ハンドオフ境界・CLI／モデルの前方伝播・
-  /// 完了メタ・終了状態をターンごとに集める。
   struct TurnRecordCollector {
     private(set) var records: [CommittedTurnRecord] = []
     private var runningKind: HarnessAgentKind?
@@ -105,7 +100,6 @@ extension HarnessStreamEntryMapper {
   }
 }
 
-/// 発言ジャンプバーの 1 セグメント（1 ターン）。
 struct HarnessTurnSpineItem: Identifiable, Equatable {
   enum RunningLabel: Equatable {
     case running
@@ -122,23 +116,19 @@ struct HarnessTurnSpineItem: Identifiable, Equatable {
     case cancelled
   }
 
-  /// ターン起点アイテムの ID（スクロール先・着地ハイライト対象）。
   let id: String
   let turnIndex: Int
   let promptExcerpt: String
   let precededByHandoff: Bool
-  /// そのターンを実行したモデルと CLI。
   let modelPair: HarnessModelPairParts?
   let status: Status
   let workStepCount: Int
   let totalDiffStats: HarnessDiffStats?
   let failedStepCount: Int
   let durationMs: Int?
-  /// 離散ターン重み（`1.0...2.8`）。セグメントの自然高さを決める。
   let weight: Double
 }
 
-/// 発話カードの着地ハイライト。`.lit` で保持し、`.fading` の開始時刻と長さからビューが残余を補間する。
 struct HarnessTurnLandingHighlight: Equatable {
   enum Phase: Equatable {
     case lit
@@ -150,15 +140,12 @@ struct HarnessTurnLandingHighlight: Equatable {
   let phase: Phase
 }
 
-/// 発言ジャンプバーの縦レイアウト。自然配置 → 比例圧縮 → ヒステリシス付きスライディングウィンドウの順に、
-/// 合計高さを必ず `maxRailHeight` 以下へ収める純関数計算。
 struct HarnessTurnSpineLayout: Equatable {
   enum Target: Hashable {
     case turn(Int)
     case overflowAbove(targetIndex: Int, hiddenCount: Int)
     case overflowBelow(targetIndex: Int, hiddenCount: Int)
 
-    /// クリック・キー操作で移動するターン番号。
     var jumpIndex: Int {
       switch self {
       case .turn(let index): index
@@ -185,7 +172,6 @@ struct HarnessTurnSpineLayout: Equatable {
   static let empty = HarnessTurnSpineLayout(
     slots: [], totalHeight: 0, windowStart: 0, windowEnd: -1)
 
-  /// 重みからの自然高さ（`round(14 + weight * 11)`）。
   static func naturalHeight(weight: Double) -> CGFloat {
     CGFloat((14 + weight * 11).rounded())
   }
@@ -228,8 +214,6 @@ struct HarnessTurnSpineLayout: Equatable {
     return count - 1
   }
 
-  /// レール内のローカル Y を必ずいずれか 1 スロットへ割り当てる（隣接スロット間はギャップ中央を境界とする）。
-  /// ホバーとタップが同じ写像を使い、ギャップ上の空振りと背面貫通を防ぐ。
   func hitTarget(atLocalY y: CGFloat) -> Target? {
     guard !slots.isEmpty else { return nil }
     for (index, slot) in slots.enumerated().dropLast() {
@@ -286,7 +270,6 @@ extension HarnessTurnSpineLayout {
         + indicatorsHeight(of: range)
     }
 
-    /// 最小高さの上へ、残り高さを自然高さとの差に比例して配る（上限は自然高さ）。
     func compressedHeights(_ range: ClosedRange<Int>, budget: CGFloat) -> [CGFloat] {
       let excess = max(0, budget - minimumHeight(of: range))
       let extras = range.map { max(0, natural[$0] - minHeight) }
@@ -297,7 +280,6 @@ extension HarnessTurnSpineLayout {
       }
     }
 
-    /// 前回ウィンドウにターゲットが収まる間はそれを維持し、外れたときだけターゲットを中心に組み直す。
     func window(
       around target: Int,
       previousStart: Int?,

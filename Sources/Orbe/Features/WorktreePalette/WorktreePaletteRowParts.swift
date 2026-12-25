@@ -1,12 +1,6 @@
 import SwiftUI
 
-// worktree パレットの一覧と一覧の場所で使う小さな部品（スケルトン行・注記・札・グリフ）。
-
-/// 初回ロード中のプレースホルダ行（非対話・静的グレー）。寸法は一覧の行の envelope に一致させ、先頭グリフ列と
-/// 名前の位置を、面の色のトークンで塗った小さな角丸の矩形で表す。`barWidth` を行ごとに変えて均一ブロックに見せない。
 struct WorktreePaletteSkeletonRow: View {
-  /// 待機中に並べる名前バー幅（行ごとに変え均一ブロックに見せない・要素数＝行数）。
-  /// **一覧の初回ロードと、掃除の画面の分類待ちが共有する**——同じ「まだ何も分かっていない」を別の並びで描かない。
   static let widths: [CGFloat] = [260, 200, 300, 170, 240, 190, 220]
 
   let barWidth: CGFloat
@@ -28,7 +22,6 @@ struct WorktreePaletteSkeletonRow: View {
   }
 }
 
-/// 見出しの下や一覧の空きに出す注記。
 struct WorktreePaletteEmptyNote: View {
   let text: String
 
@@ -45,7 +38,6 @@ struct WorktreePaletteEmptyNote: View {
   }
 }
 
-/// タグの色の役割。
 enum WorktreePaletteTagTone {
   case accent, plain, success, working, waiting, danger
 
@@ -72,7 +64,6 @@ enum WorktreePaletteTagTone {
   }
 }
 
-/// 行の右のタグ（小さいピル）。
 struct WorktreePaletteTag: View {
   let text: String
   let tone: WorktreePaletteTagTone
@@ -89,7 +80,6 @@ struct WorktreePaletteTag: View {
   }
 }
 
-/// 一覧の行・左レールの項目の先頭グリフ。
 struct WorktreePaletteGlyph: View {
   let kind: MarkGlyphKind
   let color: Color

@@ -1,8 +1,6 @@
 import AppKit
 import OrbeEditorCore
 
-/// diff を表示できない理由の一文——面の並びが、そのファイルの区画の中身（見出しの下）に描く絵。デザインの見本の
-/// `.prop-empty-stream`: 余白 上下 16・左右 18、字 12・editor.muted、並びの幅で折り返す。
 @MainActor
 final class DiffNoticeZone: SurfaceZone {
   let key: L10nKey
@@ -38,7 +36,6 @@ final class DiffNoticeZone: SurfaceZone {
 }
 
 extension EditorDiff.Unavailable {
-  /// 種類 `kind` の diff を表示できない理由の一文。
   func notice(_ kind: EditorDiff.Kind) -> L10nKey {
     switch self {
     case .notText: .editorDiffNotText

@@ -1,9 +1,7 @@
 import AppKit
 import OrbeEditorCore
 
-/// タブを閉じる合流点と、人の操作のときだけ挟む確認（未保存の文書・未保存の Stash・稼働中ハーネス会話）。
 extension WindowController {
-  /// 閉じると失われる・中断されるもの。
   struct GestureCloseState {
     let unsaved: [EditorDocument]
     let unsavedStashCount: Int
@@ -16,8 +14,6 @@ extension WindowController {
     let perform: () -> Void
   }
 
-  /// タブを閉じる唯一の合流点。終了確定後は遮断する。
-  /// `.gesture` 時は `isConfirmingClose` で多重シートを防ぎ、各シート応答後に状態を再評価する。
   func closeTab(_ tab: WorkspaceTab?, origin: TabCloseOrigin) {
     guard let tab, !isTerminatingHarness else { return }
     guard origin == .gesture else {
@@ -41,8 +37,6 @@ extension WindowController {
       ), closing: [tab])
   }
 
-  /// タブ閉鎖・workspace 削除で共有する `.gesture` 確認再評価ループ。`tabs` の会話で書いている途中の文は、
-  /// 失われる Stash の件数に含めるため、最初の評価の前に保存する。
   func beginGestureClose(_ target: GestureCloseTarget, closing tabs: [WorkspaceTab]) {
     guard !isConfirmingClose else { return }
     isConfirmingClose = true
@@ -50,14 +44,11 @@ extension WindowController {
     continueGestureClose(target, confirmed: GestureCloseConfirmation())
   }
 
-  /// 確認済みの項目。
   private struct GestureCloseConfirmation {
-    /// 破棄を確認した文書と、確認を出した時点の版。
     var discardVersions: [ObjectIdentifier: Int] = [:]
     var stash = false
     var harness = false
 
-    /// まだ破棄を確認していない文書と、いまの版（確認の後に書き換わった文書も含む）。
     @MainActor
     func unconfirmed(in unsaved: [EditorDocument]) -> [(document: EditorDocument, version: Int)] {
       unsaved.filter { discardVersions[ObjectIdentifier($0)] != $0.version }
@@ -111,7 +102,6 @@ extension WindowController {
     }
   }
 
-  /// タブが所属 workspace の中で連の最後の 1 枚か。
   private func isLastOfGroup(_ tab: WorkspaceTab) -> Bool {
     guard let ws = workspaces.first(where: { $0.tabs.contains { $0 === tab } }) else {
       return false
@@ -119,7 +109,6 @@ extension WindowController {
     return !ws.tabs.contains { $0 !== tab && $0.group === tab.group }
   }
 
-  /// `origin` を store へ素通しし、ハーネスタブは同一ターン内で同期停止開始・閉鎖記録まで完了する。
   func performClose(_ tab: WorkspaceTab, origin: TabCloseOrigin) {
     guard !isTerminatingHarness else { return }
     guard let index = store.workspaceIndex(of: tab) else { return }
@@ -133,7 +122,6 @@ extension WindowController {
     case .activeSelectionChanged:
       renderSelection()
     case .activeSelectionUnchanged:
-      // 描く関数はフォーカスを当て直すので、選択も見せ方も替わらない閉鎖では呼ばない。
       endTabRenameIfDetached()
       reconcileContent()
       refreshChrome()
@@ -141,8 +129,6 @@ extension WindowController {
     scheduleSave()
   }
 
-  /// store から外したタブのハーネス会話を閉じる唯一の合流点。切り離すと Stash の変更が保存先へ届かなくなるため、
-  /// 書いている途中の文を先に保存する。
   func closeHarnessConversations(
     of tabs: [WorkspaceTab], in workspace: Workspace, origin: TabCloseOrigin
   ) {

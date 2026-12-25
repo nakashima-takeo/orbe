@@ -6,14 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 1 つのパスの Changes の diff（作業ツリーかステージ済み）を開いたまま、作業ツリー・index・見せ方・出す画面（Files の文書との
-/// 行き来）・diff の種類を、種を決めた乱数の順で次々に変える。手を当てて落ち着いた後、見せている diff の両側が、git と作業ツリーから読み直した本文と一致し、並び（`applied.plan`。
-/// インラインなら面の削除行と追加の行も）が、その両側の行差分（ファイルとサブモジュールの置き換えなら丸ごとの置き換え）と
-/// 一致する。落ち着く前の途中の並びは見ない——既知の、途中で前の並びを置いて落ちる経路は、個別のテスト
-/// （`testReplacingARestoredFileWithARepositoryReplacesTheRowsWholeVisibleOrHidden` ほか）が決まった手順で守る。
-///
-/// 壊れると何が起きるか: 側が替わった後も、並びが前の両側のまま残るか、今の両側と食い違う。失敗した種と手順はメッセージに
-/// 出る（同じ種で回せば同じ手順になる）。
 extension EditorDiffTests {
   private static let transitionSeeds: [UInt64] = [1, 2, 3]
 
@@ -26,10 +18,7 @@ extension EditorDiffTests {
     try runTransitions(seeds: Self.transitionSeeds, steps: 30)
   }
 
-  /// 種ごとに `steps` 手を当てる。並びが最初に食い違った手で止める。
   private func runTransitions(seeds: some Sequence<UInt64>, steps: Int) throws {
-    // 種ごとに別のリポジトリで回し、前の種のタブはテストの終わりまで持つ（窓がタブより長く生きるので、タブを先に
-    // 手放すと、窓に残った diff がテストにしか無い順で解放済みのセッションを引く）。
     var tabs: [WorkspaceTab] = []
     for seed in seeds {
       if !tabs.isEmpty { try setUpWithError() }
@@ -39,7 +28,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// 種 `seed` で `steps` 手を当てる。食い違えば記録して false を返す。
   private func runTransitions(
     seed: UInt64, steps: Int, in tab: WorkspaceTab, window: NSWindow
   ) throws -> Bool {
@@ -55,7 +43,6 @@ extension EditorDiffTests {
     for step in 0..<steps {
       let passed = Fuzz.step(self, "種 \(seed) の手順 \(log.joined(separator: " "))") {
         let shown = pane.diff
-        // 作業ツリーと index の手を、見せ方の手より多く引く（側の替わり方を多く試す）。
         var ops: [(String, () throws -> Void)] = [
           ("write", { try self.writeFile(self.randomText(&random)) }),
           ("write", { try self.writeFile(self.randomText(&random)) }),
@@ -90,7 +77,6 @@ extension EditorDiffTests {
         ]
         let (name, op) = ops[random.next(below: ops.count)]
         log.append("\(step):\(name)")
-        // 落ちたときにも種と手順が残るように、当てる前に標準エラーへ出す。
         FileHandle.standardError.write(Data("遷移 種 \(seed) \(log.joined(separator: " "))\n".utf8))
         try op()
 
@@ -104,8 +90,6 @@ extension EditorDiffTests {
     return true
   }
 
-  /// 見せている diff が、手の後の git と作業ツリーの姿 `truth` に落ち着くまで main を回す。10 秒で落ち着かなければ、その
-  /// 食い違い。
   private func settle(_ pane: EditorPaneView, truth: Truth) -> String? {
     var mismatch: String?
     waitUntil(10) {
@@ -114,8 +98,6 @@ extension EditorDiffTests {
     }
     return mismatch
   }
-
-  // MARK: - 手
 
   private func randomText(_ random: inout SplitMix) -> String {
     let words = ["one", "two", "three", "four", "x"]
@@ -141,7 +123,6 @@ extension EditorDiffTests {
     try repo.write("a.txt", text)
   }
 
-  /// a.txt を、中にコミットを 1 つ持つリポジトリのディレクトリに置き換える。
   private func placeRepository() throws {
     let prepared = TestScratch.caseDir.appendingPathComponent("nested-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: prepared, withIntermediateDirectories: true)
@@ -158,7 +139,6 @@ extension EditorDiffTests {
     try FileManager.default.moveItem(at: prepared, to: entry)
   }
 
-  /// index の a.txt を競合（共通の祖先・こちら・あちらの 3 つの版）にする。
   private func conflict() throws {
     let blobs = try ["base\n", "ours\n", "theirs\n"].map { text in
       let output = GitRunner.shared.runSync(
@@ -175,10 +155,6 @@ extension EditorDiffTests {
       ).isSuccess)
   }
 
-  // MARK: - 確かめ
-
-  /// 見せている diff が今の両側に落ち着いていなければ、その食い違い（落ち着いていれば nil）。並列では面を見ず、並びだけを
-  /// 見る。
   private func mismatch(_ shown: EditorDiff?, truth: Truth, mode: EditorDiff.Mode) -> String? {
     guard let shown else { return nil }
     switch expectation(shown.id.kind == .workingTree ? .workingTree : .staged, truth) {
@@ -221,8 +197,6 @@ extension EditorDiffTests {
     case sides(old: String?, new: String?)
   }
 
-  /// 手の後の git と作業ツリーの姿——index が競合か、index の版の本文、作業ツリーの姿の本文（どちらも無ければ nil。
-  /// サブモジュールは「Subproject commit」の行）。
   private struct Truth {
     let conflicted: Bool
     let index: String?
@@ -231,7 +205,6 @@ extension EditorDiffTests {
     let treeIsSubmodule: Bool
   }
 
-  /// 期待を作るための git の読みの失敗（git を起動できない・答えが読めない）。並びの食い違いとは分けて出す。
   private struct GitReadFailure: Error, CustomStringConvertible {
     let args: [String]
     let output: GitRunner.Output
@@ -246,7 +219,6 @@ extension EditorDiffTests {
     return output.stdoutText
   }
 
-  /// 手の後の git と作業ツリーの姿を読む（手ごとに 1 回）。
   private func readTruth() throws -> Truth {
     let staged = try read(["ls-files", "-s", "--", "a.txt"]).split(separator: "\n")
     let entries = staged.map { $0.split(separator: " ", maxSplits: 2).map(String.init) }
@@ -274,7 +246,6 @@ extension EditorDiffTests {
       indexIsSubmodule: indexIsSubmodule, tree: tree, treeIsSubmodule: treeIsSubmodule)
   }
 
-  /// 姿 `truth` で、種類 `kind` の diff が出すべきもの。
   private func expectation(_ kind: EditorDiff.Kind, _ truth: Truth) -> Expected {
     if truth.conflicted { return .unavailable(.conflicted) }
     if case .staged = kind { return .sides(old: "one\ntwo\nthree\nfour\n", new: truth.index) }
@@ -282,7 +253,6 @@ extension EditorDiffTests {
     return .sides(old: truth.index, new: truth.tree)
   }
 
-  /// 両側の並び——片側だけがサブモジュールの行なら丸ごとの置き換え、ほかは行差分。
   private func expectedLines(old: String?, new: String?) -> LineCorrespondence {
     let (oldRope, newRope) = (old.map(TextRope.init), new.map(TextRope.init))
     let isSubproject = { (text: String?) in text?.hasPrefix("Subproject commit ") == true }

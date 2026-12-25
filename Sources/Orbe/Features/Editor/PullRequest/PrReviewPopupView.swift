@@ -1,12 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// レビューのポップアップの中身。上から、区分「全体へのコメント」（見出しと欄）、区分「未送信のコメント N」（数が 1 以上の
-/// ときだけ。6 行まで見せ、越える分は区分の中でスクロールする）、今の diff に置けない未解決のスレッドの数（あるときだけ）、
-/// 下端（右寄せで種類と「レビューを送信」）、下端の帯（送れない理由か送信の失敗があるときだけ）。種類は、選べる種類が
-/// 2 つ以上のときだけ出し、承認を選べば青、変更を依頼を選べば黄で、地の縁と上側の色づけと、送信のボタンを塗る。送信の最中は、
-/// 欄・種類・送信のボタンを押せない姿にする。書きかけは PR ごとの状態が持つので、開くたびに作り直される中身（同一性は器が
-/// 持つ）は、開いたときの PR の書きかけから始まる。
 struct PrReviewPopupView: View {
   let popup: PrReviewPopup
   let state: PullRequestState
@@ -43,7 +37,6 @@ struct PrReviewPopupView: View {
     }
   }
 
-  /// 地の色——選べる種類が 2 つ以上で、選んだ種類が承認なら青、変更を依頼なら黄。ほかは色なし。
   private var tint: Color? {
     guard state.reviewEvents.count > 1 else { return nil }
     switch state.reviewDraft.event {
@@ -67,7 +60,6 @@ struct PrReviewPopupView: View {
     .padding([.top, .horizontal], Theme.Layout.editorPrPopupPad)
   }
 
-  /// 下端の帯——送れない理由（弱い色）か、それが無くて送信の失敗があればその文（赤）。
   @ViewBuilder private var band: some View {
     if let block = state.submissionBlock {
       PrPopupBand(text: text(block), color: Color.theme.editorMuted)
@@ -86,7 +78,6 @@ struct PrReviewPopupView: View {
   }
 }
 
-/// 下端の帯（余白 9 14 10・地は色の .1・上に色の .3 の線・sans 12 行の高さ 1.55・折り返す）。
 private struct PrPopupBand: View {
   let text: String
   let color: Color
@@ -112,7 +103,6 @@ private struct PrPopupBand: View {
   }
 }
 
-/// ホバーで字の色が muted から text になる、押せる 1 行（sans 12）。
 private struct PrPopupLink: View {
   let text: String
   let action: () -> Void
@@ -129,8 +119,6 @@ private struct PrPopupLink: View {
   }
 }
 
-/// 未送信のコメントの行のリスト（6 行まで見せ、越える分はスクロールする）。`edited` は、保存していない編集がある
-/// コメントの id。
 private struct PrPendingCommentList: View {
   let popup: PrReviewPopup
   let comments: [PullRequestState.PendingComment]
@@ -154,9 +142,6 @@ private struct PrPendingCommentList: View {
   }
 }
 
-/// 未送信のコメントの行（高さ 26・左右の余白 8・角丸 6・左右へ 6 はみ出す）: 場所の札（`PrPanelText.place`。mono 11.5・accentBright・
-/// 地 accent .2）と本文の先頭の 1 行（textSecondary。収まらなければ末尾を省く）。保存していない編集があるコメントは、右端に
-/// 「編集中」の札（一覧の行の状態を示す札と同じ形）。今の diff に置けない行は弱い色。ホバーで地。
 private struct PrPendingCommentRow: View {
   let comment: PullRequestState.PendingComment
   let isEdited: Bool
@@ -207,8 +192,6 @@ private struct PrPendingCommentRow: View {
   }
 }
 
-/// 下端（余白 12・上に線・間 10）: 右寄せで、種類（選べる種類が 2 つ以上のときだけ）と「レビューを送信 ⌘↵」。送信のボタンの
-/// 地は、承認なら青、変更を依頼なら黄、ほかはアクセントの色。
 private struct PrReviewFooter: View {
   let popup: PrReviewPopup
   let state: PullRequestState
@@ -242,9 +225,6 @@ private struct PrReviewFooter: View {
   }
 }
 
-/// 種類の 1 つ（高さ 30・左 9 右 11・角丸 8・間 6・sans 12・textSecondary・枠 ink .15・印 13 muted）。選んだ種類は
-/// textPrimary の semibold で、地と枠を塗る（中立は ink .1 と .3、承認は success .16 と .65、「変更を依頼」は
-/// editorWaitingInk .14 と .6。印は success と editorWaiting）。選べない間は押せない姿。
 private struct PrReviewEventButton: View {
   let event: GitHubReviewEvent
   let isSelected: Bool
@@ -284,7 +264,6 @@ private struct PrReviewEventButton: View {
 
   private var line: Color { EditorInk(scheme).hairline(Theme.Opacity.editorPrPopupLine) }
 
-  /// 選んだときの色（中立なら nil）。
   private var hue: Color? {
     switch event {
     case .approve: Color.theme.success

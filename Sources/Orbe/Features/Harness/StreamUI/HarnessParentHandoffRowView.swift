@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// 別 CLI へのセッション内ハンドオフ（親・子共通）の境界。左右 1px の水平線の中央に
-/// `<旧モデル> → <新モデル>`（除外 MCP があれば件数注記を併記）を置き、クリック（または `⌃O`）で引き継ぎ要約
-/// （自動引き継ぎの理由・直近ターン数・変更ファイル・続きを開ける子セッション・除外した MCP サーバー）を開く。
 struct HarnessParentHandoffRowView: View {
   let item: HarnessParentHandoffItem
   let isExpanded: Bool

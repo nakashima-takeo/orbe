@@ -3,20 +3,11 @@ import XCTest
 
 @testable import Orbe
 
-/// `spawn_agent` / `resume_agent` の ready 待ち——idle を報告できる agent は起動より後の最初の
-/// `agent_state=idle` を待ち、報告できない agent は即返す——の wire 契約を固定する。
-/// 起動そのものと「どの agent が idle を報告できるか」の表は target / `AgentCatalog` の領分。
-///
-/// 壊れると何が起きるか: `orb agent spawn claude` が `ready:true` を返した直後の `prompt_agent` が
-/// 起動前の PTY に打たれて消えるか、逆に codex の spawn が来ない idle を 30 秒待つ。`agentSessionId` が
-/// 落ちれば resume の鍵を `list_tabs` から拾い直す手順が戻る。時間切れが launch を捨てれば、
-/// 実際には開いているタブの tabId を呼び出し側が知る手段が無くなる。
 extension ControlWireTests {
   private func result(_ response: [String: Any]?) -> [String: Any]? {
     response?["result"] as? [String: Any]
   }
 
-  /// 起動要求を送り、main 往復と待機の登録が済んだことを barrier で確定させる。
   private func launch(
     _ wire: ControlWire, id: Int, method: String, command: String, extra: [String: Any] = [:]
   ) {
@@ -31,14 +22,9 @@ extension ControlWireTests {
     .agentState(tabId: tabId, state: "idle", message: nil, sessionId: sessionId)
   }
 
-  // MARK: - idle を報告できる agent
-
-  /// claude は起動より後の最初の idle を待ってから、launch ＋ `ready:true` ＋ `agentSessionId` ＋
-  /// そのイベントの `seq` で返る。spawn と resume で同じ形。
   func testIdleReportingAgentWaitsForItsFirstIdleAndReturnsTheSession() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
-    // Fake は spawn を tab 4344、resume を tab 4347 に起こす。
     for (index, entry) in [("spawn_agent", 4344), ("resume_agent", 4347)].enumerated() {
       let id = 1 + index * 10
       launch(wire, id: id, method: entry.0, command: "claude")
@@ -48,7 +34,7 @@ extension ControlWireTests {
         .agentState(tabId: entry.1, state: "working", message: nil, sessionId: "s"))
       ControlServer.shared.emit(idle(entry.1 + 1, sessionId: "other"))
       ControlServer.shared.emit(.tabClosed(tabId: entry.1 + 1))
-      wire.barrier()  // idle 以外の状態・別タブの idle / 消滅では起きない
+      wire.barrier()
 
       let before = result(wire.request(id: id + 1, method: "list_workspaces"))?["seq"] as? Int ?? -1
       ControlServer.shared.emit(idle(entry.1, sessionId: "sess-\(entry.1)"))
@@ -72,7 +58,6 @@ extension ControlWireTests {
     }
   }
 
-  /// idle 報告に session id が無ければ `agentSessionId` キーを落とす（null を置かない）。
   func testIdleWithoutSessionIdOmitsAgentSessionId() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -85,10 +70,6 @@ extension ControlWireTests {
     XCTAssertNil(launched?["agentSessionId"], "session id 無しなら agentSessionId キーを落とす")
   }
 
-  // MARK: - 報告できない agent
-
-  /// idle を報告できない agent（codex）は待たずに launch ＋ `ready:false` で即返り、
-  /// `agentSessionId` を持たない。
   func testAgentThatCannotReportIdleReturnsAtOnceWithReadyFalse() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -102,9 +83,6 @@ extension ControlWireTests {
     XCTAssertNotNil(launched?["seq"] as? Int, "成功応答なので seq を持つ")
   }
 
-  // MARK: - 打ち切り
-
-  /// 時間切れは launch を捨てず `ready:false, timedOut:true` を重ねる（spawn は成功している）。
   func testReadyTimeoutKeepsTheLaunchAndFlagsTimedOut() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -118,7 +96,6 @@ extension ControlWireTests {
     XCTAssertNil(launched?["agentSessionId"])
   }
 
-  /// 待機中にそのタブが閉じたら -32000 "agent exited"（起動失敗で即終了した形）。
   func testTabClosedWhileWaitingForReadyIsAgentExited() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -132,7 +109,6 @@ extension ControlWireTests {
       (response?["error"] as? [String: Any])?["message"] as? String, "agent exited")
   }
 
-  /// `timeoutMs` の不備は起動する前に -32602（タブを開いてから弾かない）。
   func testInvalidTimeoutIsRejectedBeforeLaunching() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)

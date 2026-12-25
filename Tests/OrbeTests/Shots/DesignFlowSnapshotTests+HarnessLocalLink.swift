@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 回答の本文に書かれたローカルパスのリンクの視覚 flow（通常 → 書き方ごとのホバー → リンクをまたぐ文字の選択 → クリックで
-/// 開いたエディター）。実 `WindowController` と実ファイルの上で Dark / Light の対を撮る。
 extension DesignFlowSnapshotTests {
   func testHarnessLocalLinkFlow() throws {
     let dir = previewDir("flows")

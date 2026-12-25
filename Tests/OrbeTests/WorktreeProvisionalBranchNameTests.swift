@@ -2,8 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 時刻から作る仮のブランチ名（`WorktreeProvisionalBranchName`）。壊れると、「新しいブランチで始める」が作成で
-/// 必ず失敗する名前（既存のブランチ・親子になる名前・既存の worktree の作成先）を提示する。
 final class WorktreeProvisionalBranchNameTests: OrbeTestCase {
   private let tokyo: Calendar = {
     var calendar = Calendar(identifier: .gregorian)
@@ -11,13 +9,10 @@ final class WorktreeProvisionalBranchNameTests: OrbeTestCase {
     return calendar
   }()
 
-  /// 東京の 2026-03-05 09:07。
   private var opened: Date {
     tokyo.date(from: DateComponents(year: 2026, month: 3, day: 5, hour: 9, minute: 7))!
   }
 
-  /// 作れない名前を避けて、作れる名前を返す。`work` というブランチがあると `work/…` は親子になって作れないので、
-  /// `work-…` にする。
   func testNameAvoidsEveryNameTheCreateRowRejects() {
     assertName(rules(local: ["work/0305-0907"]), "work/0305-0907-2", "同名のローカルブランチ")
     assertName(rules(remote: ["origin/work/0305-0907"]), "work/0305-0907-2", "同名のリモートブランチ")

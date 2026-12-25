@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// 子・孫セッション閲覧時のみスクロール領域直上へ固定表示するパンくずバー。
-/// 左から `← メイン / <祖先> / <現在>` を並べ、右端へ現在ノードの `<モデル> (<CLI>)` を添える。
-/// 4 ノード以上で全ノードが収まらない幅では、先頭・直前の親・現在ノードを残して途中の祖先を `…` のメニューへ畳み、
-/// それでも収まらなければ直前の親も畳む。
 struct HarnessBreadcrumbBar: View {
   let crumbs: [HarnessBreadcrumbCrumb]
   let onSelectSession: (String?) -> Void
@@ -12,7 +8,6 @@ struct HarnessBreadcrumbBar: View {
   @Environment(\.chromeFontResolver) private var fontResolver
   @State private var hoveredAncestor: AncestorHoverTarget?
 
-  /// 中間祖先ノード内のホバー対象パーツ（役割名と識別用 ID の 0pt 境界跨ぎでの enter/exit 逆転を吸収する）。
   enum AncestorHoverTarget: Hashable {
     case label(String)
     case disambiguationId(String)
@@ -35,7 +30,6 @@ struct HarnessBreadcrumbBar: View {
     return current == target ? nil : current
   }
 
-  /// 途中の祖先を畳んだ並び。畳めるのは 4 ノード以上のときだけ。
   struct Collapsed: Equatable {
     let head: HarnessBreadcrumbCrumb
     let hidden: [HarnessBreadcrumbCrumb]
@@ -44,7 +38,6 @@ struct HarnessBreadcrumbBar: View {
 
   static let minimumCollapsibleCount = 4
 
-  /// `keepsParent` が `false` なら直前の親も畳み、先頭と現在ノードだけを残す。
   static func collapse(_ crumbs: [HarnessBreadcrumbCrumb], keepsParent: Bool) -> Collapsed? {
     guard crumbs.count >= minimumCollapsibleCount, let head = crumbs.first else { return nil }
     let tailCount = keepsParent ? 2 : 1
@@ -53,7 +46,6 @@ struct HarnessBreadcrumbBar: View {
       tail: Array(crumbs.suffix(tailCount)))
   }
 
-  /// 畳んだ祖先メニュー内の表示タイトル列。会話全体で解決済みの識別用 ID があるノードだけ `(<id>)` を添える。
   static func hiddenMenuTitles(
     _ crumbs: [HarnessBreadcrumbCrumb],
     localization: LocalizationStore
@@ -107,7 +99,6 @@ struct HarnessBreadcrumbBar: View {
     [.node(collapsed.head), .hidden(collapsed.hidden)] + collapsed.tail.map(Segment.node)
   }
 
-  /// 全要素をフラットな 1 層 `HStack(spacing: 0)` に並べ、余白の二重膨張と優先度偏りによる 0pt 消失を防ぐ。
   private func barRow(_ segments: [Segment]) -> some View {
     let modelPair = crumbs.last?.modelPair
     return HStack(spacing: 0) {
@@ -148,8 +139,6 @@ struct HarnessBreadcrumbBar: View {
     .lineLimit(1)
   }
 
-  /// モデル名と `(<CLI>)` を入れ子 `HStack` にせずフラット 1 層へ展開し、固定幅部を含む複合子の
-  /// 早期省略を防ぐ。
   @ViewBuilder
   private func modelPairChildren(_ pair: HarnessModelPairParts) -> some View {
     if let model = pair.model, !model.isEmpty {
@@ -173,7 +162,6 @@ struct HarnessBreadcrumbBar: View {
     }
   }
 
-  /// 中間祖先の役割名ボタンと識別用 ID を入れ子 `HStack` にせずフラット 1 層へ展開する。
   @ViewBuilder
   private func ancestorChildren(_ crumb: HarnessBreadcrumbCrumb) -> some View {
     let isHovered = hoveredAncestor?.crumbId == crumb.id
@@ -212,7 +200,6 @@ struct HarnessBreadcrumbBar: View {
   }
 }
 
-/// 先頭の戻るリンク（`← メイン`）。クリックでメイン会話へ戻る。
 private struct HarnessBreadcrumbBackButton: View {
   let crumb: HarnessBreadcrumbCrumb
   let onSelect: (String?) -> Void
@@ -247,7 +234,6 @@ private struct HarnessBreadcrumbBackButton: View {
   }
 }
 
-/// 畳んだ途中の祖先（`…`）。選ぶとそのセッションへ移る。
 private struct HarnessBreadcrumbHiddenMenu: View {
   let crumbs: [HarnessBreadcrumbCrumb]
   let onSelect: (String?) -> Void
@@ -282,7 +268,6 @@ private struct HarnessBreadcrumbHiddenMenu: View {
   }
 }
 
-/// 中間の祖先ノード。クリックでそのセッションへ移る。
 private struct HarnessBreadcrumbAncestorButton: View {
   let crumb: HarnessBreadcrumbCrumb
   let isHovered: Bool

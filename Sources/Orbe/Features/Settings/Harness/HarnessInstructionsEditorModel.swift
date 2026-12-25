@@ -1,6 +1,5 @@
 import Foundation
 
-/// ローカル指示（リポジトリ共通・workspace 固有・グローバル）の 3 層編集とデバウンス自動保存モデル。
 @MainActor
 @Observable
 final class HarnessInstructionsEditorModel {
@@ -90,7 +89,6 @@ final class HarnessInstructionsEditorModel {
 
   var activeByteCount: Int { currentDraft.utf8.count }
 
-  /// 上限（1 MiB）の 80% 以上または超過時にバイト数表示を出す。
   var showsByteCount: Bool {
     activeByteCount * 5 >= HarnessInstructionText.maxBytes * 4
   }
@@ -162,7 +160,6 @@ final class HarnessInstructionsEditorModel {
     }
   }
 
-  /// 離脱・別オーバーレイ差し替え・アプリ終了時の同期フラッシュ（全層対象・冪等）。
   func flushForLeave() {
     cancelPendingDebounce()
     for layer in Layer.allCases {

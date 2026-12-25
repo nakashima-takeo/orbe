@@ -87,7 +87,6 @@ extension HarnessProcess {
     while start < data.endIndex, (data[start] & 0xC0) == 0x80 {
       start = data.index(after: start)
     }
-    // 不正 UTF-8 バイト列を含む stderr でも読める部分を置換文字付きで残す。
     // swiftlint:disable:next optional_data_string_conversion
     return String(decoding: data[start..<data.endIndex], as: UTF8.self)
   }

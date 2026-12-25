@@ -4,11 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 会話 DB の `workspace_id` 絞り込み・`onlyIfOpen` 閉鎖・書込時構造検証・
-/// `loadConversation` Tier 1 破損境界・モデルキャッシュロールバック・削除 API を守る。
 extension HarnessConversationStoreTests {
-  /// `markClosed` の `matchingWorkspaceId` は SQL 側で `workspace_id` 一致時のみ `workspace_root_path` を更新し、
-  /// 不一致時は既存値を保持しつつ閉鎖を記録し、空パス拒否と `onlyIfOpen` 保護を維持する。
   func testMarkClosedUpdatesWorkspaceRootPathOnlyWhenMatchingWorkspaceIdMatches() throws {
     let ws1 = Self.defaultWorkspaceId
     let ws2 = UUID(uuidString: "44444444-4444-4444-8444-444444444444")!
@@ -53,9 +49,6 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(loadedMismatch.closure, close1, "不一致時も閉鎖記録は書き込む")
   }
 
-  /// `workspace_id` は `markClosed` でも不変で、`listConversations(workspaceId:)` で同一パス別
-  /// workspace を分離でき、`onlyIfOpen: true` は既閉鎖行を上書きしない。`syncConversation` は
-  /// 小文字 UUID を大文字へ正規化し、入力履歴上限 0 は該当 `cwd` の既存行だけを削除する。
   func testWorkspaceIdFilteringOnlyIfOpenClosureAndZeroLimitInputHistory() throws {
     let ws1 = Self.defaultWorkspaceId
     let ws2 = UUID(uuidString: "33333333-3333-4333-8333-333333333333")!
@@ -111,8 +104,6 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(try zeroStore.loadInputHistory(cwd: "/b").map(\.text), ["keep-b"])
   }
 
-  /// `syncConversation` は構造不変条件違反と DB 制約違反を `onFault` 非発火でロールバック拒否し、
-  /// 親より子先頭で渡された正常バッチは `seq` 昇順に整列して保存する。
   func testSyncConversationValidatesStructureRollsBackAndKeepsStoreOpen() throws {
     var faults: [String] = []
     let store = openStore(onFault: { faults.append($0) })
@@ -123,7 +114,6 @@ extension HarnessConversationStoreTests {
     XCTAssertFalse(store.syncConversation(makeBatch(id: orphanId, sessions: [makeChildItem()])))
     XCTAssertEqual(try store.listConversations(), [], "s1 欠落の新規同期で孤児会話を作らない")
 
-    // 子先頭で渡しても seq 昇順ソートにより正常保存される。
     let id = UUID().uuidString
     XCTAssertTrue(
       store.syncConversation(
@@ -153,16 +143,12 @@ extension HarnessConversationStoreTests {
           model: nil, agentSessionId: "a", startSeq: 0, newEntries: [])
       ],
       [makeChildItem(id: "s3", seq: 6, startSeq: -1)],
-      // 既存親 s2 (seq=5) より小さい seq の孫 s3 (seq=3)
       [makeChildItem(id: "s3", seq: 3, parentId: "s2")],
-      // newEntries が空でも startSeq != nextSeq を拒否
       [makeRootItem(startSeq: 2, entries: [])],
-      // 1 件目 s1 更新成功後に 2 件目 s2 で失敗 → 全体ロールバック
       [
         makeRootItem(startSeq: 1, entries: [.message(text: "r1")]),
         makeChildItem(id: "s2", seq: 5, startSeq: 0, entries: []),
       ],
-      // 実 SQLITE_CONSTRAINT (CHECK length(role) > 0)
       [makeChildItem(id: "s3", seq: 6, role: "")],
     ]
     for sessions in invalidBatches {
@@ -260,8 +246,6 @@ extension HarnessConversationStoreTests {
     ]
   }
 
-  /// 運転中 `loadConversation` / `listConversations` で Tier 1 構造破損を検知した場合は
-  /// `.corruptConversation` ではなく破損エラーを返し、退避せず接続遮断して `onFault` を 1 回だけ通知する。
   func testLoadConversationTierOneCorruptionFaultsAndClosesStore() throws {
     for item in Self.tierOneCorruptionCases() {
       let folder = TestScratch.caseDir.appendingPathComponent(
@@ -290,8 +274,6 @@ extension HarnessConversationStoreTests {
     }
   }
 
-  /// `updateModelCache` は空 `configId` を拒否し、DB 書込失敗時はメモリキャッシュを維持する。
-  /// 非永続（`close()` 後）はメモリキャッシュのみ更新して `true` を返す。
   func testUpdateModelCacheRejectsEmptyConfigIdAndPreservesMemoryOnFailure() throws {
     guard case .opened(let opened) = HarnessConversationPersistence.open() else {
       return XCTFail("初期オープンに失敗")
@@ -323,9 +305,6 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(store.modelChoice(for: .claude), updated)
   }
 
-  /// `deleteConversation(id:)` は小文字 UUID で `sessions`・`entries` ごと CASCADE 削除して
-  /// 再オープン後も保持し、他会話を維持しつつ未存在 UUID は冪等成功する。
-  /// 不正 UUID は `.invalidConversationId(raw)`、未存在読込は `.conversationNotFound(canonical)` を返す。
   func testDeleteConversationCascadesAndReportsIdAndNotFoundErrors() throws {
     let targetId = UUID().uuidString
     let keepId = UUID().uuidString

@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 発言ジャンプバーの静止画スナップショット（固定ホバーのプレビューカード・着地ハイライト・長大会話・狭幅・極小面）。
 extension DesignGallerySnapshotTests {
   func renderHarnessTurnSpineSnapshots(dir: URL) throws {
     let size = NSSize(width: 920, height: 680)

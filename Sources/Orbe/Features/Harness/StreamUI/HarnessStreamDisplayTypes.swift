@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// UI 言語切替へ即時追従させるための遅延解決テキスト表現。
 indirect enum HarnessDisplayText: Equatable, Sendable {
   case raw(String)
   case key(L10nKey)
@@ -12,9 +11,7 @@ indirect enum HarnessDisplayText: Equatable, Sendable {
   case formatStrings(L10nKey, [String])
   case joined(separator: String, [HarnessDisplayText])
   case adapterError(HarnessAdapterError)
-  /// 残り時間を描画時刻から求める文言（`format` は残り時間 1 つを受ける。`resetsAt` を過ぎていれば `elapsed`）。
   case remaining(resetsAt: Date, format: L10nKey, elapsed: HarnessDisplayText)
-  /// 境界線の自動引き継ぎの理由行（回復までの残り時間を含みうる）。
   case handoffReason(HarnessHandoffReasonItem)
 
   func resolve(with localization: LocalizationStore) -> String {
@@ -53,7 +50,6 @@ indirect enum HarnessDisplayText: Equatable, Sendable {
     }
   }
 
-  /// 描画時刻で文言が変わるか（残り時間を含むか）。
   var dependsOnTime: Bool {
     switch self {
     case .remaining: true
@@ -75,7 +71,6 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
   let roleSource: HarnessRoleSource?
   let model: String?
   let state: HarnessSessionState
-  /// 回復待ちの写し（待っていなければ `nil`）。
   let recoveryWait: HarnessRecoveryWaitSnapshot?
 
   var isRoot: Bool { id == Self.rootSessionId }
@@ -149,14 +144,11 @@ enum HarnessStatePanelKind: Equatable {
   case unavailable(HarnessTabUnavailableReason)
 }
 
-/// パンくずの 1 ノード。
 struct HarnessBreadcrumbCrumb: Identifiable, Equatable {
   let id: String
   let targetSessionId: String?
   let label: HarnessDisplayText
-  /// 会話内の非ルートセッション間で表示名が重複するときだけ添える識別用 ID。
   let disambiguationId: String?
-  /// 現在ノードだけに添えるモデルと CLI。
   let modelPair: HarnessModelPairParts?
   let isCurrent: Bool
 
@@ -182,7 +174,6 @@ struct HarnessDiffStats: Equatable, Sendable {
   let removed: Int
 }
 
-/// 適用済みの差分の原本。`path` は記録済みのパス。
 struct HarnessDiffSource: Equatable, Sendable {
   let path: String
   let newText: String
@@ -201,7 +192,6 @@ struct HarnessStreamLogItem: Identifiable, Equatable {
   enum BodyBlock: Equatable {
     case prose(String)
     case code(String)
-    /// `source` は適用済みの差分の原本。`nil` は未適用。
     case diff(path: String, result: HarnessDiffResult, source: HarnessDiffSource?)
     case detailLine(HarnessDisplayText)
     case sessionLink(sessionId: String, label: HarnessDisplayText)
@@ -211,19 +201,16 @@ struct HarnessStreamLogItem: Identifiable, Equatable {
   let dot: DotKind
   let verb: HarnessDisplayText
   let main: HarnessDisplayText
-  /// `main` の後ろに添えるモデルと CLI（`Agent` 起動行）。
   let modelPair: HarnessModelPairParts?
   let diffStats: HarnessDiffStats?
   let note: HarnessDisplayText?
   let openSessionId: String?
-  /// 題名から読んだファイル。実在するとは限らない。
   let fileReference: HarnessLocalPathReference?
   let isWarningEmphasis: Bool
   let bodyBlocks: [BodyBlock]
 
   var isExpandable: Bool { !bodyBlocks.isEmpty }
 
-  /// 同じ内容で ID だけを差し替えた複製（作業グループ内のステップ ID 採番用）。
   func withId(_ newId: String) -> HarnessStreamLogItem {
     HarnessStreamLogItem(
       id: newId, dot: dot, verb: verb, main: main, modelPair: modelPair, diffStats: diffStats,
@@ -232,10 +219,8 @@ struct HarnessStreamLogItem: Identifiable, Equatable {
   }
 }
 
-/// 完了ターンの着地メタの部品（表示文字列は無害化済み）。
 struct HarnessTurnMetaDisplay: Equatable {
   let modelPair: HarnessModelPairParts?
-  /// CLI 不明でモデルだけ記録されていたときのモデル名。
   let modelOnly: String?
   let duration: String?
 }
@@ -243,13 +228,10 @@ struct HarnessTurnMetaDisplay: Equatable {
 struct HarnessStreamItem: Identifiable, Equatable {
   enum Kind: Equatable {
     case userTurn(skill: String?, text: String)
-    /// `copySource` は確定した回答の原文。進行中の回答では `nil`。
     case assistantMessage(blocks: [HarnessMarkdownBlock], copySource: String?)
     case log(HarnessStreamLogItem)
     case workGroup(HarnessWorkGroup)
-    /// 着地完了ターン末尾の静かな 1 行メタ（`<model> (<cli>) · <所要時間>`）。
     case turnMeta(HarnessTurnMetaDisplay)
-    /// 別 CLI へのセッション内ハンドオフの境界線（開くと引き継ぎ要約）。
     case parentHandoff(HarnessParentHandoffItem)
   }
 
@@ -258,18 +240,15 @@ struct HarnessStreamItem: Identifiable, Equatable {
   let isTurnAnchor: Bool
   let kind: Kind
 
-  /// 発話カードに出る、スキル名と本文をつないだ文字列。
   static func userTurnText(skill: String?, text: String) -> String {
     [skill, text.isEmpty ? nil : text].compactMap(\.self).joined(separator: " ")
   }
 }
 
 struct HarnessScrollRequest: Equatable {
-  /// 移動の起点。自動追従は手動スクロール中に行わず、利用者の明示操作による移動は慣性減速中でも行う。
   enum Origin: Equatable {
     case autoFollow
     case userJump
-    /// 現在の検索の一致が見えるまで移動する。
     case searchMatch
   }
 
@@ -279,7 +258,6 @@ struct HarnessScrollRequest: Equatable {
   let origin: Origin
   let serial: UInt64
 
-  /// 末尾への即時移動か。Reduce Motion ではアニメーション付きの要求でも即時に移動する。
   func movesImmediatelyToBottom(reduceMotion: Bool) -> Bool {
     targetId == HarnessSessionStreamView.bottomAnchorId && (!animated || reduceMotion)
   }
@@ -306,25 +284,17 @@ struct HarnessSessionViewState {
   var layoutSettleRequest: HarnessLayoutSettleRequest?
 }
 
-/// 1 セッション描画ビュー（`HarnessSessionStreamView`）へ渡す自己完結データ束。
 struct HarnessSessionStreamData {
   let sessionId: String
   let items: [HarnessStreamItem]
-  /// 表示項目が無いときに空状態の案内を出すか。
   let showsEmptyPlaceholder: Bool
-  /// 生成中キャレットを付ける進行中回答の ID（表示中セッションが回答を生成中のときだけ非 `nil`）。
   let streamingCaretItemId: String?
-  /// 固定時刻プレビュー（キャレット点滅・着地ハイライトの時間変化を静止描画する）か。
   let isStaticPreview: Bool
-  /// コードブロック構文ハイライトの非観測ストア（タブ単位で所有）。
   let highlightStore: HarnessCodeHighlightStore
   let fileLinks: HarnessFileLinkContext
-  /// 発話カードの着地ハイライトだけを末端で購読するための参照。
   let turnSpine: HarnessTurnSpineModel
-  /// 一致の色を末端で購読するための参照。
   let search: HarnessStreamSearchModel
   let scrollRequest: HarnessScrollRequest?
-  /// 明示的なログ・作業まとめ行の展開・折りたたみ直後の下端判定を次描画で確定するための消費型要求。
   let layoutSettleRequest: HarnessLayoutSettleRequest?
   let isLogExpanded: (String) -> Bool
   let canAutoFollowBottom: () -> Bool
@@ -333,13 +303,11 @@ struct HarnessSessionStreamData {
   let onItemVisibilityChange: (String, Bool) -> Void
   let onUserScrollStart: () -> Void
   let onBottomPinChange: (Bool) -> Void
-  /// 実測の下端到達状態（初回を含む）。
   let onNearBottomChange: (Bool) -> Void
   let onLayoutSettled: (UInt64, Bool?) -> Void
   let onConsumeScrollRequest: (UInt64) -> Void
 }
 
-/// 進行中 1 行の連結名・ジャンプ先表記に必要な最小のセッション参照。
 struct HarnessLiveSessionRef: Identifiable, Equatable, Sendable {
   let id: String
   let isRoot: Bool
@@ -376,7 +344,6 @@ struct HarnessStreamLiveActivity: Equatable, Sendable {
 
   static let hidden = Self(mode: .hidden, displayedPhase: .idle)
 
-  /// ストリーム末尾の独立進行中 1 行を表示するモードか（閲覧中セッションが能動稼働または子待ち）。
   var showsInline: Bool {
     switch mode {
     case .active, .waitingChildren: true
@@ -384,7 +351,6 @@ struct HarnessStreamLiveActivity: Equatable, Sendable {
     }
   }
 
-  /// 非稼働セッション閲覧中に別セッションが裏稼働しているか。
   var isBackgroundWorking: Bool {
     if case .backgroundWorking = mode { return true }
     return false

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// ハーネス系設定サブパレット共通のエラー・警告バナー。
 struct HarnessSettingsBanner: View {
   enum Style {
     case warning

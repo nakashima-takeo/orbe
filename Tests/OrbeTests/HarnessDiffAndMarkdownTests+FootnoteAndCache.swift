@@ -3,12 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessMarkdown` の 2 パス AST 脚注定義保護（#1）および生 UTF-8 ベースの
-/// `HarnessDiffCacheKey` 非衝突（#2: `Equatable`/`Hashable`/`committedDiffCache`/`permissionDiffCache`）を守る。
 extension HarnessDiffAndMarkdownTests {
-  /// 2 パス AST 脚注保護が引用過消費フェンス・タブ付き引用フェンス・HTML ブロック・先頭 `|` 省略表・
-  /// 複数行インラインコード／HTML スパンへ `\` を混入せず、リスト未閉鎖フェンス脱出・タブ区切り・
-  /// 4 スペース継続段落の脚注定義を消失させないことを守る。
   func testHarnessStreamTwoPassASTFootnoteProtectionBoundaries() {
     assertQuoteOverconsumptionAndTabFenceDoNotCorrupt()
     assertHTMLBlocksAndPipeOmittedTablesDoNotGetBackslash()
@@ -16,11 +11,9 @@ extension HarnessDiffAndMarkdownTests {
     assertListDedentedFenceTabContainersAndFourSpaceContinuationPreserveFootnotes()
   }
 
-  /// `HarnessDiffCacheKey` が NFC/NFD 正準等価ペアや `nil`/`""` を生 UTF-8 バイトで区別し、
-  /// `committedDiffCache` と `permissionDiffCache` の双方で衝突・改変隠蔽を起こさないことを守る。
   func testDiffCacheKeyUTF8EqualityAndCachesDoNotCollideOnNfcNfd() throws {
-    let nfc = "\u{304C}\n"  // が (NFC)
-    let nfd = "\u{304B}\u{3099}\n"  // か + 濁点 (NFD)
+    let nfc = "\u{304C}\n"
+    let nfd = "\u{304B}\u{3099}\n"
     XCTAssertEqual(nfc, nfd, "前提: Swift の String == では NFC と NFD が等価")
 
     let kNfcNfc = HarnessDiffCacheKey(oldText: nfc, newText: nfc)
@@ -37,7 +30,6 @@ extension HarnessDiffAndMarkdownTests {
     }
     XCTAssertEqual(Set(distinctKeys).count, 5, "5 種のキーが Hashable 衝突なくすべて独立格納される")
 
-    // 非連続 UTF-8 表現（NSString ブリッジ）でも同一 UTF-8 バイト列なら等価・同ハッシュになる。
     let bridgedNfc = NSString(string: nfc) as String
     let bridgedKey = HarnessDiffCacheKey(oldText: bridgedNfc, newText: bridgedNfc)
     XCTAssertEqual(bridgedKey, kNfcNfc)
@@ -46,8 +38,6 @@ extension HarnessDiffAndMarkdownTests {
     try assertCommittedDiffCacheDoesNotCollideOnNfcNfd(nfc: nfc, nfd: nfd)
     assertPermissionDiffCacheDoesNotCollideOnNfcNfd(nfc: nfc, nfd: nfd)
   }
-
-  // MARK: - Markdown 2-Pass AST Protection Helpers
 
   private func assertQuoteOverconsumptionAndTabFenceDoNotCorrupt() {
     let source = """
@@ -115,7 +105,6 @@ extension HarnessDiffAndMarkdownTests {
       htmlTexts.contains("[^4]: after-two-line-pre"),
       "2 行 <pre> 直後の通常段落の脚注定義は保護されて消失しない")
 
-    // 先頭 | 省略の GFM 表（単独・段落直後の両方）。段落 1 行目の脚注定義は表外として保護される。
     let tableSource = """
       colA | colB
       --- | ---
@@ -186,8 +175,6 @@ extension HarnessDiffAndMarkdownTests {
       "4 スペース継続段落（10. item）の脚注定義を保護する")
   }
 
-  // MARK: - Diff Cache Key Helpers
-
   private func assertCommittedDiffCacheDoesNotCollideOnNfcNfd(
     nfc: String,
     nfd: String
@@ -206,7 +193,6 @@ extension HarnessDiffAndMarkdownTests {
         id: "s2", seq: 2, kind: .claude, parentId: "s1", role: "w", roleSource: .user,
         model: nil, state: .idle),
     ]
-    // s1 で (nfc, nfc) を先行キャッシュ (.empty) した後、s2 で 4 種の別ペアを投影しても衝突しない。
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil),
       sessions: sessions,

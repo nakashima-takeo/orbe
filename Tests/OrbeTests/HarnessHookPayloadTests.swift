@@ -3,9 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `PostToolUse` の結果の 2 項目と、標準入力の上限保護（JSON として有効なまま決まった項目から順に切り詰める）を守る。
-///
-/// 壊れると何が起きるか。巨大なツール出力や入力でフックへ壊れた JSON が渡る、または上限を超えた書込でフックが詰まる。
 final class HarnessHookPayloadTests: OrbeTestCase {
   private let context = HarnessHookSessionContext(
     conversationId: "C1", sessionId: "s1", cwd: "/tmp", kind: .claude, isRoot: true, role: nil)
@@ -37,7 +34,6 @@ final class HarnessHookPayloadTests: OrbeTestCase {
     XCTAssertNil(neither["tool_output"])
   }
 
-  /// 本文 600 バイトの `tool_output` を文字境界で縮め、空でも収まらなければ `tool_result`、次に `tool_input` を置き換える。
   func testPostToolUseCutsOutputThenReplacesResultThenInput() throws {
     let output = String(repeating: "あ", count: 200)
     let notification = postToolUse(

@@ -9,15 +9,11 @@ enum HarnessModelProbeStatus: Equatable, Sendable {
 
 enum HarnessModelProbeResult: Equatable, Sendable {
   case fetched(HarnessModelChoice)
-  /// 候補が既にあるため取得しなかった。
   case alreadyAvailable
-  /// 実接続由来の候補が既にあるため、近似の候補で上書きしなかった。
   case preservedAuthoritative
   case failed(String)
 }
 
-/// 未接続の CLI からモデル候補を取得してキャッシュへ書き戻す（アプリ全体で 1 つ）。
-/// 同じ CLI・同じカスタムコマンドの取得は 1 つに合流し、取得中はアダプタの旧世代回収・削除を止める。
 @MainActor
 @Observable
 final class HarnessModelProbeStore {
@@ -32,14 +28,12 @@ final class HarnessModelProbeStore {
   }
 
   private(set) var statusByKind: [HarnessAgentKind: HarnessModelProbeStatus] = [:]
-  /// 取得結果をキャッシュへ書き戻すたびに進む（候補一覧の再構築の合図）。
   private(set) var cacheRevision: UInt64 = 0
   private(set) var isTerminating = false
 
   @ObservationIgnored
   var customAdapterCommandProvider: @MainActor (HarnessAgentKind) -> String? = { _ in nil }
   @ObservationIgnored var isAdapterMutating: @MainActor (HarnessAgentKind) -> Bool = { _ in false }
-  /// 進行中の導入の操作（導入中でなければ nil）。
   @ObservationIgnored
   var installTask: @MainActor (HarnessAgentKind) -> Task<Void, Never>? = { _ in nil }
   @ObservationIgnored
@@ -67,16 +61,12 @@ final class HarnessModelProbeStore {
     statusByKind[kind] ?? .idle
   }
 
-  /// 取得プロセスが起動中か（アプリ終了時の回収待ち判定）。
   var hasActiveProbes: Bool { !activeProbeCounts.isEmpty }
 
-  /// 指定 CLI のアダプタを取得で使用中か（アダプタ管理の旧世代回収・削除の排他判定）。
   func isKindInUse(_ kind: HarnessAgentKind) -> Bool {
     activeProbeCounts[kind] != nil
   }
 
-  /// モデル候補を取得する。`customAdapterCommand` 省略時は既定の workspace のカスタムコマンドを使う。
-  /// `force == false` なら候補が既にある CLI は取得しない。呼び出し元の取消では待機だけを打ち切る。
   func fetchModels(
     for kind: HarnessAgentKind,
     customAdapterCommand: String?? = nil,
@@ -103,7 +93,6 @@ final class HarnessModelProbeStore {
       return .preservedAuthoritative
     }
     guard !isAdapterMutating(kind) else {
-      // 画面からの取得が導入の終わりを待っている間は、取得中の表示を保つ。
       if !waitingForInstall.keys.contains(where: { $0.kind == kind }) {
         statusByKind[kind] = .failed(HarnessMessages.modelProbeAdapterMutating)
       }
@@ -124,7 +113,6 @@ final class HarnessModelProbeStore {
     return await waitRespectingCancellation(task)
   }
 
-  /// 画面からの取得。導入中の CLI は、取得中のまま導入の終わりを待ってから取得する。
   func fetchModelsAfterInstall(
     for kind: HarnessAgentKind,
     customAdapterCommand: String?? = nil,
@@ -150,12 +138,10 @@ final class HarnessModelProbeStore {
     return await waitRespectingCancellation(task)
   }
 
-  /// 取得以外の経路で候補がそろった CLI の取得失敗を解く。
   func clearFailure(for kind: HarnessAgentKind) {
     if case .failed = status(for: kind) { statusByKind[kind] = .idle }
   }
 
-  /// アダプタの導入・更新・削除・カスタムコマンド変更の後に、進行中の取得を取り消して状態を戻す。
   func invalidateAdapterConfiguration(for kind: HarnessAgentKind) {
     for (key, running) in runningProbes where key.kind == kind {
       runningProbes[key] = nil
@@ -163,8 +149,6 @@ final class HarnessModelProbeStore {
     }
     statusByKind[kind] = .idle
   }
-
-  // MARK: - 終了
 
   func markTerminating() {
     guard !isTerminating else { return }
@@ -186,8 +170,6 @@ final class HarnessModelProbeStore {
     markTerminating()
     provider.signalImmediateStopAll()
   }
-
-  // MARK: - 内部
 
   private func waitRespectingCancellation(
     _ task: Task<HarnessModelProbeResult, Never>

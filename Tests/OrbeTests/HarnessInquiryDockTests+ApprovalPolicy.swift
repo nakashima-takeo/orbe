@@ -4,13 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 許可確認ドックからの「以降すべて自動許可」昇格アクションにおける
-/// 350ms 誤クリック保護・切替中のクリック／重複昇格／単一関門キーボード一元抑止・
-/// 非同期失敗時の ID 錨（ライブ中別問い合わせ切替）＆ライブ照合エラー帰属・
-/// 選択肢 0 件／質問型／`.never` 会話での非昇格を守る。
 extension HarnessInquiryDockTests {
-  /// 350ms 保護時間内の抑止、昇格実行中のクリック単発許可・重複昇格・単一関門キーボード操作の一元抑止、
-  /// および昇格完了による保留許可一括解消を実 `HarnessHub` 経由で検証する。
   func testElevateToNoConfirmationGuardBusySuppressionAndResolution() throws {
     let enteredPath = TestScratch.caseDir.appendingPathComponent("dock-mode-entered.flag").path
     let releasePath = TestScratch.caseDir.appendingPathComponent("dock-mode-release.flag").path
@@ -38,12 +32,10 @@ extension HarnessInquiryDockTests {
     pumpMain(until: { dock.activeInquiry?.isPermission == true }, timeout: Support.timeout)
     let inquiry = try XCTUnwrap(dock.activeInquiry)
 
-    // 1. 出現直後 350ms 未満のクリックは昇格を抑止する。
     uptime += 0.2
     dock.elevateToNoConfirmationFromClick(inquiryId: inquiry.id)
     XCTAssertFalse(dock.isElevatingApprovalPolicy, "350ms 保護時間内は昇格を開始しない")
 
-    // 2. 350ms 経過後に昇格開始 → 切替中は重複昇格・クリック単発許可・単一関門キーボードを一元抑止。
     uptime += 0.3
     dock.elevateToNoConfirmationFromClick(inquiryId: inquiry.id)
     pumpMain(
@@ -62,7 +54,6 @@ extension HarnessInquiryDockTests {
       "切替中はキーボード選択移動も抑止され初期選択のまま変わらない")
     XCTAssertEqual(hub.inquiries.count, 1, "切替中は単発許可・拒否・Esc 拒否が送信されない")
 
-    // 3. ゲート解放で昇格完了し、重複昇格による余分な RPC や拒否履歴なしで一括解消される。
     try Data("go".utf8).write(to: URL(fileURLWithPath: releasePath))
     Support.waitForOutcomes(in: hub, atLeast: 1)
     XCTAssertEqual(hub.approvalPolicy, .never)
@@ -82,15 +73,10 @@ extension HarnessInquiryDockTests {
       "opt_allow_once", "単発拒否は抑止され、昇格一括解消の allow_once が応答される")
   }
 
-  /// 昇格失敗時のエラーは対象問い合わせがアクティブかつライブのときのみ無害化して反映し、
-  /// ライブ中の別問い合わせ切替後・非ライブ化後は `errorMessage` を汚染しない。
-  /// 選択肢 0 件・質問型・`.never` では昇格しない。
   func testElevateFailureAnchorAttributionAndNonEligibleGuards() throws {
     try verifyElevateFailureAnchorAttribution()
     try verifyNonEligibleInquiriesDoNotElevate()
   }
-
-  // MARK: - Helpers
 
   private struct ElevateDockFixture {
     let hub: HarnessHub
@@ -144,7 +130,6 @@ extension HarnessInquiryDockTests {
     pumpMain(until: { hub.inquiries.count == 2 }, timeout: Support.timeout)
     let firstId = try XCTUnwrap(dock.activeInquiry?.id)
 
-    // 1. 依然アクティブかつライブのまま拒否されると、無害化された拒否理由が errorMessage に入る。
     uptime += 1.0
     try Data("go".utf8).write(to: URL(fileURLWithPath: releasePath))
     dock.elevateToNoConfirmationFromClick(inquiryId: firstId)
@@ -153,7 +138,6 @@ extension HarnessInquiryDockTests {
     XCTAssertTrue(err.contains("policydenied"), "Bidi 無害化済みの拒否理由がドックへ反映される: \(err)")
     XCTAssertFalse(err.contains("\u{202E}"))
 
-    // 2. 昇格待機中にライブのまま別問い合わせへ切り替えると、遅れて返った失敗は帰属しない（ID 錨）。
     try FileManager.default.removeItem(atPath: releasePath)
     try? FileManager.default.removeItem(atPath: enteredPath)
     dock.setErrorMessage(nil)
@@ -167,7 +151,6 @@ extension HarnessInquiryDockTests {
     pumpMain(until: { !dock.isElevatingApprovalPolicy }, timeout: Support.timeout)
     XCTAssertNil(dock.errorMessage, "ライブ中に別問い合わせへ切替後の失敗は errorMessage へ帰属しない")
 
-    // 3. 昇格待機中に非ライブ化すると、遅れて返った拒否結果で errorMessage を書き換えない。
     let secondId = try XCTUnwrap(dock.activeInquiry?.id)
     try FileManager.default.removeItem(atPath: releasePath)
     try? FileManager.default.removeItem(atPath: enteredPath)
@@ -217,7 +200,6 @@ extension HarnessInquiryDockTests {
       XCTAssertFalse(dock.isElevatingApprovalPolicy, "\(label) では昇格を開始しない")
     }
 
-    // 対照: 選択肢あり許可・.ask のライブ preview では昇格が開始される（否定条件の対）。
     let eligibleStream = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), inquiries: [validPerm], approvalPolicy: .ask)
     let eligibleDock = eligibleStream.inquiryDock

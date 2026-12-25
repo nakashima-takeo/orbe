@@ -1,8 +1,5 @@
 import Foundation
 
-/// コミット diff の出どころ——古い側は 1 つ目の親のコミットの版（初回コミットなら `.absent`、rename なら元のパス）、
-/// 新しい側はそのコミットの版。両側とも読むだけ。
-/// `RootFiles` は未解決の待機中だけ保持・観測し、解決時と非表示化（`endWatching`）で即座に手放す。
 @MainActor
 final class EditorDiffCommit: EditorDiffSource {
   let id: EditorDiff.Key

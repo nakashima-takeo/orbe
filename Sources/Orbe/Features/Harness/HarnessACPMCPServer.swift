@@ -1,7 +1,5 @@
 import Foundation
 
-/// ACP `session/new`・`session/resume` へ渡す MCP サーバー定義。stdio は `type` を出力せず絶対パスのコマンドを、
-/// Streamable HTTP は `type: "http"` と（空でも）`headers` を出力する。
 struct HarnessACPMCPServer: Equatable, Sendable {
   struct EnvEntry: Equatable, Sendable {
     let name: String
@@ -60,7 +58,6 @@ struct HarnessACPMCPServer: Equatable, Sendable {
   }
 }
 
-/// `initialize` 応答の `agentCapabilities.mcpCapabilities`。真偽値 `true` の広告だけを対応とみなす。
 struct HarnessACPMCPCapabilities: Equatable, Sendable {
   var http = false
 }

@@ -1,7 +1,5 @@
 import Foundation
 
-/// 1 会話の `(tabCwd, workspaceRootPath, workspaceId)` に束縛し、呼び出しごとに最新の設定スナップショットと
-/// 拡張カタログを同期評価する `HarnessContextProvider` 実装。字句規約に違反する名前は走査せずに拒否する。
 @MainActor
 final class HarnessLiveContextProvider: HarnessContextProvider {
   private struct ScopedContext {
@@ -69,7 +67,6 @@ final class HarnessLiveContextProvider: HarnessContextProvider {
     }
   }
 
-  /// 役割名だけを走査前に検証し、同じスナップショットで役割、続けてスキルを評価する。
   func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution {
     guard HarnessIdentifier.isValidRoleName(name) else {
       return .roleUnavailable(reason: HarnessExtensionRuntimeView.invalidRoleNameReason(name))

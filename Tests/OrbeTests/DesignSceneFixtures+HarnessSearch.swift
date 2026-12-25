@@ -2,12 +2,9 @@ import Foundation
 
 @testable import Orbe
 
-/// 会話内検索の撮影と振る舞いの確認に使う会話。
 extension DesignSceneFixtures {
-  /// 長い会話の中で、見つけにくい場所にだけ現れる語。`harnessSearchLongEntries` に、並び順で 1 か所ずつある。
   static let harnessSearchNeedle = "sessionToken"
 
-  /// 1 行に収まらず、末尾近くの語が省略されるコマンド。
   static let harnessSearchLongCommand =
     "swift test --filter AuthTests --filter RequestTests --filter RouteTests --filter StoreTests"
     + " --filter RefreshTests --enable-code-coverage --build-path .build/auth"
@@ -17,12 +14,10 @@ extension DesignSceneFixtures {
     "https://github.com/nakashima-takeo/orbe/blob/main/"
     + "Sources/Orbe/Features/Harness/StreamUI/HarnessSessionStreamView.swift?plain=1#L1-L120"
 
-  /// 畳まれたログ・長い差分の右端・長いコード・広い表の右端の列・長い発話・省略されるコマンドの順に、語が 1 か所ずつ現れる会話。
   static let harnessSearchLongEntries: [HarnessEntry] =
     searchLogTurn() + searchDiffAndCodeTurn() + searchTableTurn() + searchLongRequestTurn()
     + [searchHuman("進め方の方針もまとめてください。")]
 
-  /// 応答中の回答の書き出し。末尾の段落に語が 1 か所ある。
   static let harnessSearchReplyHead = """
     ## 方針
 
@@ -52,7 +47,6 @@ extension DesignSceneFixtures {
     上の 3 つを単体テストで守り、実際のサーバーへの接続は統合テストで確かめます。
     """
 
-  /// `reply` を応答している途中の長い会話。
   static func harnessSearchSource(
     reply: String, inquiries: [HarnessInquiry] = []
   ) -> HarnessStreamModel.PreviewSource {
@@ -60,7 +54,6 @@ extension DesignSceneFixtures {
       entries: harnessSearchLongEntries, pending: [.message(text: reply)], inquiries: inquiries)
   }
 
-  /// `reply` が確定した長い会話。
   static func harnessSearchCompletedSource(reply: String) -> HarnessStreamModel.PreviewSource {
     searchSource(
       entries: harnessSearchLongEntries + [
@@ -68,7 +61,6 @@ extension DesignSceneFixtures {
       ], pending: [], inquiries: [])
   }
 
-  /// `request` を送り、`reply` が返った会話。
   static func harnessSearchRequestSource(
     request: String, reply: String = "分かれている箇所を直しました。"
   ) -> HarnessStreamModel.PreviewSource {
@@ -76,7 +68,6 @@ extension DesignSceneFixtures {
       entries: [searchHuman(request), .message(text: reply)], pending: [], inquiries: [])
   }
 
-  /// `outputs` を順に出力したコマンドが、1 つの作業まとめ行に並ぶ会話。
   static func harnessSearchStepsSource(outputs: [String]) -> HarnessStreamModel.PreviewSource {
     let steps = outputs.enumerated().map { index, output in
       HarnessEntry.tool(
@@ -87,7 +78,6 @@ extension DesignSceneFixtures {
       entries: [searchHuman("手順を順に実行してください。")] + steps, pending: [], inquiries: [])
   }
 
-  /// 中ほどに語がある `lines` 行のコードと、語がある小さな表の応答を、`turns` 回繰り返した会話。
   static func harnessSearchTallCodeSource(
     lines: Int, turns: Int = 3
   ) -> HarnessStreamModel.PreviewSource {
@@ -107,7 +97,6 @@ extension DesignSceneFixtures {
     return searchSource(entries: entries, pending: [], inquiries: [])
   }
 
-  /// `titles` のコマンドを順に実行した会話。
   static func harnessSearchCommandsSource(titles: [String]) -> HarnessStreamModel.PreviewSource {
     let steps = titles.enumerated().map { index, title in
       HarnessEntry.tool(
@@ -117,7 +106,6 @@ extension DesignSceneFixtures {
       entries: [searchHuman("手順を順に実行してください。")] + steps, pending: [], inquiries: [])
   }
 
-  /// `path` のファイルを直した会話。
   static func harnessSearchDiffSource(
     path: String, newText: String = "let a = 2\n"
   ) -> HarnessStreamModel.PreviewSource {
@@ -128,7 +116,6 @@ extension DesignSceneFixtures {
       entries: [searchHuman("値を直してください。"), .tool(edit)], pending: [], inquiries: [])
   }
 
-  /// 「対象」が親に 3 か所、子に 2 か所ある、1 画面に収まる 2 つのセッション。
   static func harnessSearchTwoSessionsSource() -> HarnessStreamModel.PreviewSource {
     var source = HarnessStreamModel.PreviewSource(
       screenMode: .stream(banner: nil), cwd: "/Users/demo/github/orbe",
@@ -160,14 +147,11 @@ extension DesignSceneFixtures {
     return source
   }
 
-  /// 発話・本文・表・コードのそれぞれに「検索」が現れる短い会話。
   static func harnessSearchOverviewModel() -> HarnessStreamModel {
     harnessLiveStageModel(
       sessions: [harnessLiveSession("s1", seq: 1, state: .idle)],
       entriesBySession: ["s1": searchOverviewEntries()], hasRunningTurn: false)
   }
-
-  // MARK: - 長い会話
 
   private static func searchLogTurn() -> [HarnessEntry] {
     let lines = (1...36).map { line in
@@ -252,8 +236,6 @@ extension DesignSceneFixtures {
     ]
   }
 
-  // MARK: - 短い会話
-
   private static func searchOverviewEntries() -> [HarnessEntry] {
     [
       searchHuman("一覧の絞り込みを直してください。"),
@@ -282,8 +264,6 @@ extension DesignSceneFixtures {
       searchTurnMeta(durationMs: 18_700),
     ]
   }
-
-  // MARK: - 部品
 
   private static func searchHuman(_ text: String) -> HarnessEntry {
     .delivered(items: [HarnessDeliveredItem(kind: .human, summary: text, shown: text)])

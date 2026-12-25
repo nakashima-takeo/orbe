@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// ストリーム領域右端の発言ジャンプバー（横幅を消費しない `overlay`）。セグメント列・上下端の移動インジケータ・
-/// 単一のホバー 2 行プレビューカードを描き、ホバーとタップは 1 本のヒット帯で同じ写像を共有する。
 struct HarnessTurnSpineOverlayView: View {
   let spine: HarnessTurnSpineModel
   let isStaticPreview: Bool
@@ -17,15 +15,12 @@ struct HarnessTurnSpineOverlayView: View {
 
   private typealias Target = HarnessTurnSpineLayout.Target
 
-  /// プレビューカードの中身（ターン、または上下端の隠れ件数）。
   enum Preview: Equatable {
     case turn(HarnessTurnSpineItem)
     case overflowAbove(hiddenCount: Int)
     case overflowBelow(hiddenCount: Int)
   }
 
-  /// 1 回の描画で使う幾何とその算出元のスナップショット。描画側はモデルを直接読まずこれだけを参照し、
-  /// 項目数の変化と子ビューの再評価が前後しても添字が食い違わないようにする。
   private struct Geometry {
     let items: [HarnessTurnSpineItem]
     let activeIndex: Int?
@@ -100,7 +95,6 @@ struct HarnessTurnSpineOverlayView: View {
       containerSize: size)
   }
 
-  /// プレビュー対象。静的プレビューの固定ターンを優先し、無ければホバー中のスロット。
   private func effectiveTarget(_ geometry: Geometry) -> Target? {
     geometry.forcedIndex.map { .turn($0) } ?? hoveredTarget
   }
@@ -118,8 +112,6 @@ struct HarnessTurnSpineOverlayView: View {
       return .overflowBelow(hiddenCount: hidden)
     }
   }
-
-  // MARK: - レール
 
   private func rail(_ geometry: Geometry) -> some View {
     let layout = geometry.layout
@@ -181,7 +173,6 @@ struct HarnessTurnSpineOverlayView: View {
     }
   }
 
-  /// セグメントの幅と色。確認待ち＞稼働中＞現在位置＞失敗＞通常の優先順で 1 つに決める。
   private func barStyle(
     _ item: HarnessTurnSpineItem, isActive: Bool, isHovered: Bool, isRailHovered: Bool
   ) -> (width: CGFloat, color: Color) {
@@ -204,7 +195,6 @@ struct HarnessTurnSpineOverlayView: View {
     )
   }
 
-  /// 上下端の移動インジケータ（隠れたターンの方向を示す細い山形）。
   private func overflowChevron(pointsUp: Bool, isHovered: Bool) -> some View {
     let width = Theme.Layout.harnessTurnSpineOverflowHeight / 2
     return SpineChevron(pointsUp: pointsUp)
@@ -227,9 +217,6 @@ struct HarnessTurnSpineOverlayView: View {
     }
   }
 
-  // MARK: - プレビューカード
-
-  /// 単一のフロストガラスカード。マウント状態を保ったまま中身と位置だけを切り替え、ヒットを受けない。
   @ViewBuilder
   private func previewCard(_ geometry: Geometry) -> some View {
     let current = previewTarget(geometry)
@@ -265,7 +252,6 @@ struct HarnessTurnSpineOverlayView: View {
   }
 }
 
-/// 上下端の移動インジケータの山形。
 private struct SpineChevron: Shape {
   let pointsUp: Bool
 

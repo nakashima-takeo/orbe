@@ -1,6 +1,5 @@
 import AppKit
 
-/// コミット一覧の列の源——`CommitTreeModel` の行の組を `RowList` へ渡し、列の操作をモデルへ届ける。
 final class CommitListSource: RowListSource {
   let model: CommitTreeModel
   var language = Language.systemDefault

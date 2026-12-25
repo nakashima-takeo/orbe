@@ -1,7 +1,5 @@
 import Foundation
 
-/// プロセス内で生存中の `HarnessHub` を正規大文字 UUID で 3 状態管理し、
-/// 同一会話の二重起動・削除を防ぎつつ CLI 別モデル候補キャッシュと一括終了を共有する。
 @MainActor
 final class HarnessHubRegistry {
   enum Entry {
@@ -18,31 +16,21 @@ final class HarnessHubRegistry {
   private var modelCaches: [HarnessAgentKind: HarnessModelChoice] = [:]
   var shutdownAllCount = 0
   private(set) var isTerminating = false
-  /// 全会話のプラン使用量通知の受け口（アプリ共有の使用量ストアへ結線する）。
   var onUsageSignal: ((HarnessUsageSignal) -> Void)?
-  /// `agy` の警告文言を受けたターンの利用枠裏取り口（アプリ共有の使用量ストアへ結線する）。
   var agyQuotaVerifier: (@MainActor (String?) async -> HarnessAgyExhaustionVerification)?
-  /// 稼働中の会話が報告したモデル候補の受け口（モデル候補ストアへ結線する）。
   var onModelCacheUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
-  /// `ListModels` の応答生成口（呼び出し元会話の workspace ID と会話を受け取る）。
   var listModelsProvider:
     (@MainActor (HarnessListModelsInput, UUID, HarnessHub) async throws -> String)?
-  /// 子の新規起動・自動引き継ぎで、呼び出し元 workspace の優先順と判定材料を引く口。
   var fallbackLaunchContextProvider: (@MainActor (UUID) -> HarnessFallbackLaunchContext?)?
-  /// `Agent` の明示モデルを照合するため、未取得の CLI のモデル候補を呼び出し元 workspace の設定で取得する口。
   var agentModelOptionsProbe:
     (@MainActor (HarnessAgentKind, UUID) async -> HarnessAgentModelProbeOutcome)?
-  /// 手動のモデル切替・親ハンドオフの成功の受け口（直近手動選択の記録へ結線する）。
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
-  /// 回復待ちの再確認が使う利用枠の取り直し口（呼び出し元 workspace の設定で組み立てる）。
   var recoveryServicesProvider: (@MainActor (UUID) -> HarnessRecoveryServices)?
-  /// 全会話で共有するフック実行器（`HarnessRuntime` が所有する）。
   var hookRunner: HarnessHookRunner?
 
   var isShuttingDown: Bool { isTerminating || shutdownAllCount > 0 }
   var hasAnyLiveEntries: Bool { !entries.isEmpty || !orphanedStoppingHubs.isEmpty }
 
-  /// 終了確定を不可逆に記録する。一度立てたら戻さない。
   func markTerminating() {
     isTerminating = true
   }
@@ -82,7 +70,6 @@ final class HarnessHubRegistry {
     return nil
   }
 
-  /// 判定材料の変更を稼働中の全会話へ同期で配る（回復待ちの再判定と停止バナーの再評価）。
   func broadcastFallbackPolicyChange(_ reason: HarnessFallbackPolicyChangeReason) {
     for hub in activeHubs {
       hub.handleFallbackPolicyChange(reason)
@@ -93,7 +80,6 @@ final class HarnessHubRegistry {
     modelCaches[kind]
   }
 
-  /// モデル候補をキャッシュへ書き戻す。`agy models` 由来の近似は、実接続由来の正本（現在モデルあり）を上書きしない。
   @discardableResult
   func commitModelCache(
     kind: HarnessAgentKind,
@@ -109,7 +95,6 @@ final class HarnessHubRegistry {
     return .saved
   }
 
-  /// 稼働中の会話が報告したモデル候補をキャッシュへ反映する。
   func recordSessionModelChoice(_ choice: HarnessModelChoice, for kind: HarnessAgentKind) {
     modelCaches[kind] = choice
     onModelCacheUpdated?(kind, choice)

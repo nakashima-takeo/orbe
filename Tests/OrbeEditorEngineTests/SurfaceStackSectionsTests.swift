@@ -4,8 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の並びの区画の種類と並びの操作——見出し（上端に留まる・押し出される・影）、絵だけの区画と見出しだけの区画、左右の面の区画と
-/// 境、つまみ、載せる側への知らせ。並びは幅 800・高さ 200。
 @MainActor
 final class SurfaceStackSectionsTests: EngineTestCase {
   private let line = 18.0
@@ -40,8 +38,6 @@ final class SurfaceStackSectionsTests: EngineTestCase {
   private func isColor(_ shot: PixelShot, _ x: CGFloat, _ y: CGFloat, _ rgb: [Int]) -> Bool {
     zip(shot.rgb(x, y), rgb).allSatisfy { abs($0 - $1) <= 8 }
   }
-
-  // MARK: - 見出し
 
   func testHeadersStickAndArePushedOutByTheNext() throws {
     let s = try makeStack { a, b in
@@ -122,8 +118,6 @@ final class SurfaceStackSectionsTests: EngineTestCase {
     XCTAssertEqual(limits.maximum.y, 29 * line, accuracy: 0.001, "最後の行を留まった見出しのすぐ下まで送れる")
   }
 
-  // MARK: - 絵だけの区画と見出しだけの区画
-
   func testPictureSectionTakesThePictureHeight() throws {
     let zone = BoxZone(height: 40, color: red)
     let s = try makeStack { _, b in
@@ -146,8 +140,6 @@ final class SurfaceStackSectionsTests: EngineTestCase {
     s.stack.flush()
     XCTAssertEqual(s.b.surface.scrollPosition.y, -84, accuracy: 0.001, "問い直した絵の高さで区画を積み直す")
   }
-
-  // MARK: - 左右の面
 
   func testPairPlacesTheRightSurfaceAfterTheDivider() throws {
     let s = try makeStack(
@@ -213,8 +205,6 @@ final class SurfaceStackSectionsTests: EngineTestCase {
     s.stack.hover(at: CGPoint(x: 300, y: 50))
     XCTAssertFalse(try highlighted(), "強調を渡さない配置では出さない")
   }
-
-  // MARK: - つまみと知らせ
 
   func testThumbDragMovesTheStack() throws {
     let s = try makeStack { a, b in
@@ -292,7 +282,6 @@ final class SurfaceStackSectionsTests: EngineTestCase {
   }
 }
 
-/// 並びの知らせを数える。
 @MainActor
 private final class StackDelegateRecorder: SurfaceStackDelegate {
   private(set) var sectionChanges = 0
@@ -307,7 +296,6 @@ private final class StackDelegateRecorder: SurfaceStackDelegate {
   func stackDidDoubleClickDivider(_ stack: any SurfaceStack) { doubleClicks += 1 }
 }
 
-/// 左端に押せる場所 1 つの見出し（高さ 20）。出来事を名前で残す。
 @MainActor
 private final class ButtonZone: SurfaceZone {
   private(set) var events: [String] = []

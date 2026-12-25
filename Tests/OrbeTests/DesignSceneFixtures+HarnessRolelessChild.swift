@@ -2,7 +2,6 @@ import Foundation
 
 @testable import Orbe
 
-/// 役割なしの子 `s3`（明示指定の `gpt-5.4 (codex)`）と、その下でネスト深さ上限 10 の `s13` まで続く連鎖を持つ会話。
 extension DesignSceneFixtures {
   static func harnessRolelessChildSessions(live: Bool) -> [HarnessStreamSessionSummary] {
     let childState: HarnessSessionState = live ? .working : .idle
@@ -29,7 +28,6 @@ extension DesignSceneFixtures {
     ] + rolelessDeepChain(state: childState)
   }
 
-  /// `s7`（深さ 4）の下で深さ 10 の `s13` まで続く役割なしの子の連鎖。
   private static func rolelessDeepChain(state: HarnessSessionState) -> [HarnessStreamSessionSummary]
   {
     (8...13).map { seq in
@@ -103,7 +101,6 @@ extension DesignSceneFixtures {
     ]
   }
 
-  /// 親 `s1` の画面。`live` では `s2`・`s3` が読み込み中で、親は子の完了を待っている。
   static func harnessRolelessChildStreamModel(live: Bool) -> HarnessStreamModel {
     let pending: [String: [HarnessPendingEntry]] =
       live
@@ -137,7 +134,6 @@ extension DesignSceneFixtures {
         activeSessionId: "s13"))
   }
 
-  /// 役割なしの子 `s3` の起動ステップと引き継ぎの境界線だけを開く。
   static func expandRolelessChildDetails(_ model: HarnessStreamModel) {
     for item in model.displayedItems {
       switch item.kind {

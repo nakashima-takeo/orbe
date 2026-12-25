@@ -5,11 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 初回実測待ちガード・消費型レイアウト精算（展開 `onDisappear`/マウント前/未消費 `scrollRequest` クリア・
-/// 折りたたみ下端復帰とジャンプ直後／下端外維持）を守る。
 extension HarnessStreamNavigationAndKeyTests {
-  /// 初回下端実測待ち（`awaitsInitialBottomMeasurement == true`）の間は、追記や進行中更新が届いても
-  /// 自動追従要求を発行せず、実ビューの初回描画が下端外なら閲覧位置を保つことを守る。
   func testInitialBottomMeasurementGuardBlocksAutoScrollUntilMeasured() throws {
     let working = liveScrollSummary(state: .working)
     let entries = makeScrollBoundaryEntries(messageCount: 16)
@@ -44,17 +40,12 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertTrue(model.showsComposerLiveStatus)
   }
 
-  /// 展開開始時に未消費 `scrollRequest` をクリアすること、展開直後の `onDisappear`→`onAppear` や
-  /// マウント前展開でも消費型レイアウト精算が確実に回収され自動追従が止まらないことを守る。
   func testExpansionClearsPendingScrollRequestAndSurvivesDisappearAndPreMountExpand() throws {
     try assertExpandClearsPendingScrollRequest()
     try assertExpandLayoutSettlesAfterDisappearAndReappear()
     try assertPreMountExpandAllSettlesOnInitialMount()
   }
 
-  /// ログ／作業まとめの展開で下端ピンが外れた後に折りたたんで下端へ戻った場合（個別・`⌃O` 一括・
-  /// 既に下端到達済みのピン解除状態からの折りたたみとも）下端ピンへ自動復帰し、
-  /// ターンジャンプ直後・折りたたみ後も下端外のまま・古い精算通知では誤復帰・誤消費しないことを守る。
   func testCollapseReturningToBottomRestoresAutoFollowAndRespectsJumpCursorAndOffBottom() throws {
     try assertSingleCollapseToShortStreamRestoresBottomPin()
     try assertExpandAndCollapseAllRestoresBottomPin()
@@ -83,7 +74,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "個別展開開始で未消費 scrollRequest をクリアする")
     XCTAssertEqual(model.sessionStates["s1"]?.layoutSettleRequest?.kind, .expand)
 
-    // 折りたたみ → 再度追記を積んでから一括展開でも未消費 scrollRequest をクリアする。
     model.toggleLogExpanded(groupId)
     model.updateBottomPin(true, in: "s1")
     model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
@@ -128,7 +118,6 @@ extension HarnessStreamNavigationAndKeyTests {
       },
       timeout: Support.timeout, "短いストリームが下端内として計測される")
 
-    // 展開直後（onChange 評価済み・次ランループ到達前）に removeFromSuperview() で onDisappear を起こす。
     let groupId = try XCTUnwrap(model.displayedItems.workGroups.first?.id)
     model.toggleLogExpanded(groupId)
     XCTAssertEqual(model.sessionStates["s1"]?.layoutSettleRequest?.kind, .expand)
@@ -140,7 +129,6 @@ extension HarnessStreamNavigationAndKeyTests {
       model.sessionStates["s1"]?.layoutSettleRequest,
       "onDisappear で旧クロージャが無効化され、未精算要求がそのまま保持される")
 
-    // 再出現（addSubview → onAppear）で未精算分が安全に精算・消費され、自動追従が回復する。
     container.addSubview(hosting)
     pumpMain(
       until: {
@@ -220,7 +208,6 @@ extension HarnessStreamNavigationAndKeyTests {
       },
       timeout: Support.timeout, "展開で 1 画面超になりピン解除と ↓ 最新へ 表示へ移る")
 
-    // そのまま折りたたむと 1 画面未満へ戻り、↓ 最新へ が消えると同時に下端ピンへ自動復帰する。
     model.toggleLogExpanded(groupId)
     pumpMain(
       until: {
@@ -308,7 +295,6 @@ extension HarnessStreamNavigationAndKeyTests {
       jumpModel.scrollTracker(for: "s1").isPinnedToBottom,
       "ターンジャンプ直後（lastJumpedTurnIndex != nil）の折りたたみではピンへ誤復帰しない")
 
-    // 対照 2: 折りたたみ後も下端外（atBottom == false）ならピンは解除のまま。
     jumpModel.markUserScrollStarted(in: "s1")
     jumpModel.updateBottomPin(false, in: "s1")
     jumpModel.toggleLogExpanded(groupId)
@@ -343,7 +329,6 @@ extension HarnessStreamNavigationAndKeyTests {
       },
       timeout: Support.timeout, "初期状態で下端内として計測される")
 
-    // 展開で下端外→ピン解除した後、ウィンドウ縦拡大で既に下端内（isNearBottom == true）だがピン解除のままにする。
     let groupId = try XCTUnwrap(model.displayedItems.workGroups.first?.id)
     model.toggleLogExpanded(groupId)
     pumpMain(
@@ -361,8 +346,6 @@ extension HarnessStreamNavigationAndKeyTests {
       timeout: Support.timeout, "ウィンドウ縦拡大で下端内へ戻るがピンは解除のまま")
     XCTAssertFalse(tracker.isPinnedToBottom, "非ユーザー拡大のみではピンは解除のまま")
 
-    // 既に atBottom == true のまま折りたたむと onScrollGeometryChange が再発火せず、
-    // completeLayoutSettle(atBottom: true) のみがピン復帰を担う。
     model.toggleLogExpanded(groupId)
     let collapseSerial = try XCTUnwrap(model.sessionStates["s1"]?.layoutSettleRequest?.serial)
     model.completeLayoutSettle(serial: collapseSerial - 1, atBottom: false, in: "s1")

@@ -2,9 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// エージェント起動パレット（AgentPaletteModel・ドリルイン式）のロジック検証。
-/// libghostty 非依存（@Observable モデルのみ・surface を生成しない）。
-/// 入力欄を持たず常にカードがキーを捕捉する＝keyCode→意味メソッドの写像でモデルを駆動する。
 @MainActor
 final class AgentPaletteTests: OrbeTestCase {
   private let claude = AgentLaunchOption.cli(
@@ -34,8 +31,6 @@ final class AgentPaletteTests: OrbeTestCase {
   private let kDown: UInt16 = 125, kUp: UInt16 = 126, kReturn: UInt16 = 36, kRight: UInt16 = 124,
     kLeft: UInt16 = 123, kEsc: UInt16 = 53
 
-  // MARK: - 一覧: Enter で起動
-
   func testMoveDownThenEnterLaunchesSecond() {
     let p = palette([claude, codex])
     var launched: AgentLaunchOption?
@@ -45,19 +40,17 @@ final class AgentPaletteTests: OrbeTestCase {
     XCTAssertEqual(launched, codex, "moveDown 後の Enter は 2 番目を起動")
   }
 
-  // MARK: - → で詳細メニューに潜る（デフォルトに設定）
-
   func testRightThenEnterSetsDefaultAndReturnsToList() {
     let p = palette([claude, codex])
     var setDefault: AgentLaunchOption?
     var launched: AgentLaunchOption?
     p.onSetDefault = { setDefault = $0 }
     p.onLaunch = { launched = $0 }
-    key(p, kDown)  // codex を選択
-    key(p, kRight)  // 詳細メニューへ（[デフォルトに設定]）
-    key(p, kReturn)  // 設定 → 一覧へ戻る
+    key(p, kDown)
+    key(p, kRight)
+    key(p, kReturn)
     XCTAssertEqual(setDefault, codex, "詳細メニューの Enter は潜った先をデフォルトに設定")
-    key(p, kReturn)  // 一覧に戻っている → 先頭を起動
+    key(p, kReturn)
     XCTAssertEqual(launched, claude, "設定後は一覧へ戻り Enter で起動できる")
   }
 
@@ -68,20 +61,18 @@ final class AgentPaletteTests: OrbeTestCase {
     p.onDismiss = { dismissed = true }
     p.onLaunch = { launched = $0 }
     XCTAssertNil(p.render.breadcrumb, "ルートは breadcrumb なし（ヘッダを描かない）")
-    key(p, kRight)  // claude の詳細へ
+    key(p, kRight)
     XCTAssertEqual(p.render.breadcrumb, "‹ claude", "詳細メニューは「‹ 親」")
-    key(p, kLeft)  // ← で一覧へ戻る（閉じない）
+    key(p, kLeft)
     XCTAssertFalse(dismissed, "← は詳細→一覧で、パレットは閉じない")
     XCTAssertNil(p.render.breadcrumb, "一覧へ戻ると breadcrumb なしに復帰")
     key(p, kRight)
-    key(p, kEsc)  // Esc も詳細→一覧で、閉じない
+    key(p, kEsc)
     XCTAssertFalse(dismissed, "詳細メニューの Esc は一覧へ戻るだけ")
     XCTAssertNil(p.render.breadcrumb)
     key(p, kReturn)
     XCTAssertEqual(launched, claude, "一覧へ戻り Enter で起動")
   }
-
-  // MARK: - 空状態（検出ゼロ）
 
   func testEmptyStateSwallowsEnterAndDrillButEscDismisses() {
     let p = palette([])
@@ -100,18 +91,16 @@ final class AgentPaletteTests: OrbeTestCase {
   }
 
   func testReloadWhileSubmenuAgentDisappearedReturnsToList() {
-    // 開いたまま裏の再検出が届き、潜っていた対象が消えたら一覧へ戻る。
     let p = palette([claude, codex])
     var launched: AgentLaunchOption?
     p.onLaunch = { launched = $0 }
     key(p, kDown)
-    key(p, kRight)  // codex の詳細へ
-    p.setAgents([claude], defaultCommand: "claude")  // 再検出で codex が消えた
+    key(p, kRight)
+    p.setAgents([claude], defaultCommand: "claude")
     key(p, kReturn)
     XCTAssertEqual(launched, claude, "潜り先が消えたら一覧へ戻り、Enter は起動として働く")
   }
 
-  /// `isDetecting == true` の間は起動・ドリルを抑止し、確定後は `.harness` を日英表示名で一覧表示・起動できる。
   func testIsDetectingSuppressesActionsAndClearedStateShowsLocalizedHarness() {
     let ja = LocalizationStore(language: .ja)
     let p = AgentPaletteModel(localization: ja)

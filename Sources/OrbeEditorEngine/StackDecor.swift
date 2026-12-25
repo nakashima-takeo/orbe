@@ -2,11 +2,7 @@ import AppKit
 import CoreText
 import Metal
 
-/// 面の並びが面の上に描くもの（描画スレッドだけ）——絵だけの区画の絵・境の線・並列区画の跨ぎ飾り帯・見出しの絵と影・
-/// つまみを、描く順の切れ端の列にする。切れ端はそれぞれ切り取り（描く先の px）を持ち、箱 → 図形（絵の文の選択の地・線・影）
-/// → 画像 → 字 → 色付きの字の順に積む。
 final class StackDecor {
-  /// 切れ端 1 つ。
   struct Piece {
     var clip: MTLScissorRect
     var layers = WideFrame()
@@ -14,7 +10,6 @@ final class StackDecor {
 
   var pieces: [Piece] = []
 
-  /// GPU の buffer に要る大きさ（配列ごとに 256 バイトに揃える）。
   var byteCount: Int {
     func bytes<T>(_ items: [T]) -> Int { (items.count * MemoryLayout<T>.stride + 255) & ~255 }
     return pieces.reduce(0) { total, piece in
@@ -29,7 +24,6 @@ final class StackDecor {
     pieces.removeAll(keepingCapacity: true)
   }
 
-  /// 描く先の大きさ（px）と倍率・字の地図・字体の番号・並びの画像とラベル組版の持ち物。
   struct Target {
     let width: Double
     let height: Double
@@ -41,9 +35,6 @@ final class StackDecor {
     var images: ImageAtlas { resources.images }
   }
 
-  /// 時刻 `time` のコマで並びが面の上に描くものを積む——絵だけの区画 → 境の線または中央操作ガター → 並列区画の跨ぎ帯
-  /// （畳み帯・飾り帯）→ 境の強調線 → 見出し（留まっていないもの → 留まっているもの。それぞれの下に影）→
-  /// 縦横のつまみ（つまみの並びだけ）。
   func decorate(
     _ frame: Renderer.StackFrame, motion: OverviewMotion, at time: Double, _ t: Target
   ) {
@@ -76,7 +67,6 @@ final class StackDecor {
     if frame.material.overview == .thumbs { thumbs(frame, motion: motion, at: time, palette, t) }
   }
 
-  /// 縦横のつまみ。濃さと色は、面のつまみと同じ決まり（→ `OverviewMotion`）で `motion` から出す。
   private func thumbs(
     _ frame: Renderer.StackFrame, motion: OverviewMotion, at time: Double, _ palette: StackPalette,
     _ t: Target
@@ -105,8 +95,6 @@ final class StackDecor {
     }
   }
 
-  /// 絵 `picture` を、左上 `top`（view の pt。左端は 0）に置き、縦の範囲 `clip`（view の pt）に切り取って積む。`selection`
-  /// は絵の文の選択の地（絵の座標の矩形と色）で、箱の上・画像と字の下に塗る。
   func picture(
     _ picture: ZoneMaterial, top: Double, clip: ClosedRange<Double>,
     selection: (rects: [CGRect], ink: FrameColor)? = nil, _ t: Target
@@ -148,7 +136,6 @@ final class StackDecor {
     pieces.append(piece)
   }
 
-  /// 字の連なり `run` を、層の左上（`left`・`top`。描く先の px）から置いて切れ端に積む。
   private func glyphs(
     _ run: ZoneMaterial.Run, left: Double, top: Double, into piece: inout Piece, _ t: Target
   ) {
@@ -171,7 +158,6 @@ final class StackDecor {
     }
   }
 
-  /// 矩形（view の pt）を色 `color` で塗る。
   func fill(x: Range<Double>, y: Range<Double>, _ color: UInt32, _ t: Target) {
     let s = t.scale
     let x0 = (x.lowerBound * s).rounded()
@@ -189,8 +175,6 @@ final class StackDecor {
 }
 
 extension StackDecor {
-  /// 見出しの下の影——見出しの下端 `top`（view の pt）から下へ、面の上端の影と同じ濃さの勾配で、並びの幅いっぱいに。影は
-  /// 見出しの区画の下端 `bottom`（view の pt）までに切り取る（この見出しを押し出している次の区画の見出しには落とさない）。
   func shadow(below top: Double, until bottom: Double, _ color: FrameColor, _ t: Target) {
     let depth = 6.0
     let s = t.scale
@@ -207,7 +191,6 @@ extension StackDecor {
     pieces.append(piece)
   }
 
-  /// 横の範囲 `x`（px）・縦の範囲 `y`（view の pt）の切り取り（描く先の px に収める）。
   static func scissor(x: Range<Double>, y: ClosedRange<Double>, _ t: Target) -> MTLScissorRect {
     let s = t.scale
     let left = Int(min(max(0, x.lowerBound), t.width))

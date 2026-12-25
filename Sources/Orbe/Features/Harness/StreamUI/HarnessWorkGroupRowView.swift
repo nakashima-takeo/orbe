@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 連続する完了済み作業ステップを畳んだ静かな 1 行作業まとめ行。
-/// まとめ行で第 1 段（ステップ一覧。モデル名・子セッション遷移口の無い単一ステップは詳細を直出し）、ステップ行で第 2 段（詳細）を開閉する。
 struct HarnessWorkGroupRowView: View {
   let group: HarnessWorkGroup
   let fileLinks: HarnessFileLinkContext
@@ -41,9 +39,6 @@ struct HarnessWorkGroupRowView: View {
     .padding(.vertical, Theme.Layout.harnessWorkGroupGapY)
   }
 
-  // MARK: - まとめ行
-
-  /// 展開できる行のクリックは開閉、展開できない行のクリックはファイルを開く。
   private func summaryRow(isOpen: Bool, openRequest: HarnessFileOpenRequest?) -> some View {
     HStack(spacing: 0) {
       if group.isExpandable {
@@ -129,7 +124,6 @@ struct HarnessWorkGroupRowView: View {
     }
   }
 
-  /// 展開できない完了済み単一ステップの状態グリフ（失敗・警告以外は控えめな完了チェック）。
   private var completedSingleStepDot: HarnessStreamLogItem.DotKind {
     switch group.steps.first?.log.dot {
     case .failure: .failure
@@ -154,8 +148,6 @@ struct HarnessWorkGroupRowView: View {
       in: RoundedRectangle(cornerRadius: textMetrics.length(Theme.Layout.harnessWorkBadgeRadius)))
   }
 
-  // MARK: - ステップツリー
-
   private var stepTree: some View {
     VStack(alignment: .leading, spacing: Theme.Space.hair) {
       ForEach(group.steps) { step in
@@ -178,8 +170,6 @@ struct HarnessWorkGroupRowView: View {
   }
 }
 
-/// ステップツリーの 1 行と、その第 2 段（詳細ボディ）。行クリック（詳細開閉）と `開く ›`（子遷移・ファイルを開く）を
-/// 分離する。展開できない行のクリックは、実在するファイルを開く。
 private struct HarnessWorkStepRowView: View {
   let step: HarnessWorkStep
   let isExpanded: Bool

@@ -5,19 +5,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// レビューのポップアップの未送信のコメントの行から、その場所へ移る——ポップアップが閉じ、概要の一覧を本体に出して左の列で
-/// 「概要」の行を選び、焦点が本文へ移る。スレッドを置いたら、その行と押したコメントが見える位置へなめらかに動き、畳んだ
-/// スレッドが開いて強調される。見せる頼みは、利用者が diff を操作したら捨てる。PR の中身とレビューのやりとりは差し替えの
-/// 構造体が答える。
-///
-/// 壊れると何が起きるか: 未送信のコメントの行を押しても、別のファイルの diff のままになる。diff の先頭（最初の変更区間）に出て、
-/// コメントの行を探し直すことになる。解決済みで畳んだスレッドが畳まれたままで、コメントが見えない。同じ概要の一覧を
-/// 見ている間に押しても、その行へ動かない。押した後の打鍵が本文に入らない。長いスレッドの下の方の押したコメントが画面の外に
-/// 残る。読んでいる最中・返信を打っている最中に、後から置かれたスレッドへ画面が飛ぶ。
 extension EditorDiffTests {
-  /// ほかのファイルの個別 diff を見ている間に、行 150 にある解決済みで畳んだスレッドについて、その未送信のコメントの行を押すと、
-  /// ポップアップが閉じ、概要の一覧が本体に出て左の列で「概要」を選び、焦点が本文へ移り、行 150 が見え、スレッドが開いて
-  /// 強調される。続けて同じ一覧の、既に置いてある畳んだスレッド（行 80）のコメントの行を押すと、行 80 へ動き、そのスレッドが開く。
   func testPressingAPendingCommentRevealsItsLineAndOpensItsThread() throws {
     let remote = Remote()
     remote.threads = [
@@ -32,7 +20,6 @@ extension EditorDiffTests {
     let review = pane.reviewPopup
     review.onOpenURL = { XCTFail("置ける行ではブラウザを開かない: \($0)") }
     pumpMain(until: { review.canOpen }, "前提: レビューを開ける")
-    // 一覧から開く（閉じると焦点は一覧へ戻る。その上で、行から移ると焦点が本文へ移ることを見る）。
     let list = pane.pullRequestList.list
     pumpMain(until: { list.window != nil }, "前提: PR の一覧が窓に載る")
     pane.window?.makeFirstResponder(list)
@@ -61,9 +48,6 @@ extension EditorDiffTests {
     XCTAssertEqual(diff.comments?.zone(thread: "T_mid")?.isCollapsed, false, "置いてある畳んだスレッドが開く")
   }
 
-  /// 古い側の行のコメントの行を押すと、古い版の行の位置へ移る。古い版の行 11〜110 の 100 行を新しい 50 行に置き換えた PR で、
-  /// 後ろの文脈の行（古い版の行 150 は新しい版の行 100）は、インラインで新しい版の行 100 が、並列で左の面の行 150 が見える。
-  /// 置き換えた行（古い版の行 60）は、インラインで差し込んだ削除行の下のスレッドが、並列で左の面の行 60 が見える。
   func testPressingAnOldSidePendingCommentRevealsItsOldLine() throws {
     let lines = (1...300).map { "line \($0)" }
     try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
@@ -109,8 +93,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// 見えている高さより長いスレッドの、最後の未送信のコメントの行を押すと、スレッドの本文を組み終えた後に、押したコメントが
-  /// 見える位置に来る——新しく開く概要の一覧でも、同じ一覧を見ている間でも。
   func testPressingTheLastCommentOfALongThreadRevealsThatComment() throws {
     let remote = Remote()
     let body = (1...4).map { "段落 \($0)" }.joined(separator: "\n\n")
@@ -148,9 +130,6 @@ extension EditorDiffTests {
       until: { self.showsComment(surface, diff, "C30") }, "同じ一覧でも、押したコメントが見える")
   }
 
-  /// 未送信のコメントの行を押した後、そのスレッドがまだ置かれていない間（スレッドを読んだ版と diff の版を揃える読みの答えを
-  /// 待つ間）に、利用者が diff をスクロールするか、押下・打鍵するか、面が処理する ⌘ 付きのキーを押したら、後からそのスレッドが置かれても
-  /// 画面を動かさない。操作が無ければ、置かれたときにその行が見える位置へ動く。
   func testAUserOperationBeforeTheThreadIsPlacedCancelsTheReveal() throws {
     let remote = Remote()
     let opened = try longCommentedTab(remote)
@@ -172,7 +151,6 @@ extension EditorDiffTests {
     for (index, (name, operate)) in try userOperations(on: surface).enumerated() {
       let id = "T\(index)"
       let line = 100 + index * 20
-      // スレッドをずれた版で読ませ、揃える読み直しの答えを留める（置けるかが「まだ分からない」間、層は置かずに待つ）。
       remote.head = stale
       remote.threads.append(pendingThread(id, line: line))
       remote.holdsReviews = true
@@ -203,9 +181,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// 未送信のコメントの行を押した後、push の後の版で揃える前（スレッドがまだ置かれていない間）に、レビューへの書き込みが終わり、
-  /// その読み直しが push の前の版を読んでも、頼みを捨てない（その答えを中身の版と見比べるまでの一瞬を、揃える読みをやめたと
-  /// 見ない）。揃ってスレッドが置かれたら、その行が見える位置へ動く。
   func testAWriteFinishingBeforeTheHeadsAreComparedKeepsTheReveal() throws {
     var lines = (1...200).map { "line \($0)" }
     try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
@@ -228,7 +203,6 @@ extension EditorDiffTests {
       for answer in answers { answer() }
     }
 
-    // push を読み、レビューのやりとりの答えを留める（diff は push の後の両端を見せ、スレッドはまだ分からないので置かない）。
     lines[3] = "FOUR"
     try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
     XCTAssertTrue(repo.git(["commit", "-qam", "push"]).isSuccess)
@@ -246,7 +220,6 @@ extension EditorDiffTests {
     surface.scroll(toFirstLine: 0)
     pane.reviewPopup.press(try XCTUnwrap(state.pendingComments.first { $0.thread == "T" }))
 
-    // 書き込みの前に出した読みの答えは使われず、書き込みの後の読み直しを留める。その答えは push の前の版を読む。
     var written = false
     XCTAssertTrue(
       state.writeReview(.setResolved(thread: "T", true)) { _ in written = true }, "前提: 書き込みを受け付ける")
@@ -268,7 +241,6 @@ extension EditorDiffTests {
     pumpMain(until: { self.shows(shown, line: 149) }, "置かれたスレッドの行が見える")
   }
 
-  /// 200 行の `a.txt` の 3 行目を書き換えた PR（`withSecondFile` なら `b.txt` も足す）を開く。
   private func longCommentedTab(_ remote: Remote, withSecondFile: Bool = false) throws -> (
     diff: EditorDiff, tab: WorkspaceTab
   ) {
@@ -285,7 +257,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// 概要の一覧の `path` の区画の差分（用意されるまで待つ）。
   private func overviewDiff(_ path: String, in pane: EditorPaneView) throws -> EditorDiff {
     let list = try XCTUnwrap(pane.diffList)
     let key = try XCTUnwrap(list.files.first { $0.path == path })
@@ -293,10 +264,8 @@ extension EditorDiffTests {
     return try XCTUnwrap(list.diff(of: key))
   }
 
-  /// 利用者の操作——無し・面のスクロール・面の押下・面への打鍵・面が処理する ⌘ 付きのキー（複数カーソルを下に足す）。
   private func userOperations(on surface: MetalTextSurface) throws -> [(String, () throws -> Void)]
   {
-    // 面が載っている差分の面の並びの view（キーの行き先をこの面にして受けさせる）。
     let view = surface.placed.view
     let window = try XCTUnwrap(view.window)
     surface.placed.stack.keySurface = surface
@@ -341,7 +310,6 @@ extension EditorDiffTests {
     ]
   }
 
-  /// 面 `surface` に、diff `diff` のスレッドの中のコメント `comment` の全体が見えているか。
   private func showsComment(_ surface: MetalTextSurface, _ diff: EditorDiff, _ comment: String)
     -> Bool
   {
@@ -358,7 +326,6 @@ extension EditorDiffTests {
       && bottom <= Double(first + visible) * lineHeight + 0.5
   }
 
-  /// 面 `surface` に、絵の差し込み `zone` の上端が見えているか。
   private func shows(_ surface: MetalTextSurface, zone: PrCommentZone) -> Bool {
     surface.flush()
     guard let block = surface.rows.block(ofZone: ObjectIdentifier(zone)) else { return false }
@@ -367,7 +334,6 @@ extension EditorDiffTests {
     return unit >= Double(first) && unit < Double(first + visible)
   }
 
-  /// a.txt の側 `side` の行 `line` の、未送信のコメント 1 件のスレッド。
   private func pendingThread(
     _ id: String, line: Int, side: GitHubDiffSide = .new, resolved: Bool = false
   ) -> GitHubPullRequestReview.Thread {

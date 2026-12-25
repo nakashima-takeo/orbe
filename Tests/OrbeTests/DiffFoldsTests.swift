@@ -3,16 +3,10 @@ import XCTest
 
 @testable import Orbe
 
-/// diff の畳みを導く純関数——未変更の区間から変更に接する側の 3 行を残し（ファイルの端の側は残さない）、開いた行と畳まない
-/// 行を除いた 3 行以上の片を畳む。
-///
-/// 壊れると何が起きるか: 変更の前後の文脈が見えなくなる、帯を押しても開かない、PR のスレッドが付いた行が畳まれてスレッドが
-/// 宙に浮く、1〜2 行のために帯が出る、左右の面で畳む行がずれる。
 @MainActor
 final class DiffFoldsTests: OrbeTestCase {
   private let old = DiffRows.Side(TextRope(String(repeating: "o\n", count: 39)))
   private let new = DiffRows.Side(TextRope(String(repeating: "n\n", count: 41)))
-  /// 古い側 40 行・新しい側 42 行——削除 2 行と追加 4 行の区間（古い側 10 行目から）と、1 行の置き換え（古い側 25 行目）。
   private let hunks = [
     LineHunk(old: 10..<12, new: 10..<14), LineHunk(old: 25..<26, new: 27..<28),
   ]

@@ -5,16 +5,12 @@ import XCTest
 
 @testable import Orbe
 
-/// `GitRepo` のハンク・行単位の部分操作（実 git 結合テスト）——ハンク/行単位のステージ・解除・破棄、
-/// 非 1:1 clean/smudge フィルタ往復、rename（`R.`・`RM`）の純粋リネーム維持。
 final class GitRepoPartialTests: OrbeTestCase {
   var repo: TempGitRepo!
 
   override func setUpWithError() throws {
     repo = try TempGitRepo()
   }
-
-  // MARK: - ヘルパ
 
   func indexOid(_ path: String) -> String {
     let out = repo.git(["ls-files", "-s", "-z", "--", ":(literal)" + path]).stdout
@@ -112,8 +108,6 @@ final class GitRepoPartialTests: OrbeTestCase {
     XCTAssertEqual(leftovers, [], "一時ファイルが残留しない", file: file, line: line)
   }
 
-  // MARK: - 基本のハンク・行単位ステージ・解除・破棄
-
   func testStageUnstageAndDiscardByHunkAndSubHunkLinesWithUnchangedExclusionAndPermissions() throws
   {
     let base = "1\n2\n3\n4\n5\n6\n"
@@ -127,7 +121,6 @@ final class GitRepoPartialTests: OrbeTestCase {
     let git = try repo.open()
     let initialOid = indexOid("f.txt")
 
-    // 未変更行だけの選択は no-op で index を触らない。
     XCTAssertNil(
       runStage(
         git,
@@ -137,7 +130,6 @@ final class GitRepoPartialTests: OrbeTestCase {
           selection: .init(oldLines: [0, 3], newLines: [0, 3]))))
     XCTAssertEqual(indexOid("f.txt"), initialOid)
 
-    // 複数行ハンク内の 1 行だけ＋未変更行混入でステージ: 選んだ行だけが index に入り他は未ステージに残る。
     XCTAssertNil(
       runStage(
         git,
@@ -150,7 +142,6 @@ final class GitRepoPartialTests: OrbeTestCase {
     XCTAssertTrue(cached.contains("+TWO") && !cached.contains("+THREE"))
     XCTAssertTrue(repo.git(["diff", "--", "f.txt"]).stdoutText.contains("+FIVE"))
 
-    // 2 つ目のハンクだけを破棄: 実行権限 0755・一時ファイル非残留・1 つ目の未ステージ残りを保つ。
     let hunksAfter = LineDiff.hunks(old: indexText("f.txt"), new: edited, limit: LineDiff.diff)
     XCTAssertEqual(hunksAfter.count, 3)
     XCTAssertNil(
@@ -165,7 +156,6 @@ final class GitRepoPartialTests: OrbeTestCase {
     XCTAssertEqual(attrs[.posixPermissions] as? Int, 0o755)
     try assertNoPartialTempFiles(in: repo.root)
 
-    // checkout で index 姿へ往復でき、部分解除で index が HEAD へ戻る。
     XCTAssertTrue(repo.git(["checkout", "--", "f.txt"]).isSuccess)
     XCTAssertEqual(
       try String(contentsOf: repo.url("f.txt"), encoding: .utf8), "1\n3\nTWO\n4\n5\n6\n")
@@ -182,8 +172,6 @@ final class GitRepoPartialTests: OrbeTestCase {
     XCTAssertEqual(indexText("f.txt"), base)
     XCTAssertTrue(repo.git(["diff", "--cached", "--", "f.txt"]).stdoutText.isEmpty)
   }
-
-  // MARK: - 非 1:1 clean / smudge フィルタ
 
   private func installBase64Filter() throws {
     let dir = TestScratch.caseDir.appendingPathComponent("filters-\(UUID().uuidString)")
@@ -229,7 +217,6 @@ final class GitRepoPartialTests: OrbeTestCase {
     XCTAssertTrue(indexRawBytes("data.pack").starts(with: Data("B64:".utf8)))
     XCTAssertEqual(indexText("data.pack"), "LINE1\nline2\nline3\n")
 
-    // 部分破棄は smudge 済み本文で 3 行目だけを戻し、生の B64 を書かない。
     try repo.write("data.pack", "EDIT1\nline2\nLINE3\n")
     XCTAssertNil(
       runDiscard(
@@ -241,7 +228,6 @@ final class GitRepoPartialTests: OrbeTestCase {
     XCTAssertEqual(
       try String(contentsOf: repo.url("data.pack"), encoding: .utf8), "EDIT1\nline2\nline3\n")
 
-    // checkout で作業ツリーへ展開した姿が一致し、部分解除も非 1:1 フィルタを通して HEAD へ戻る。
     XCTAssertTrue(repo.git(["checkout", "--", "data.pack"]).isSuccess)
     XCTAssertEqual(
       try String(contentsOf: repo.url("data.pack"), encoding: .utf8), "LINE1\nline2\nline3\n")
@@ -254,8 +240,6 @@ final class GitRepoPartialTests: OrbeTestCase {
           selection: .init(oldLines: [0], newLines: [0]))))
     XCTAssertEqual(indexText("data.pack"), "line1\nline2\nline3\n")
   }
-
-  // MARK: - rename（R. / RM）
 
   func testRenamePartialStageAndUnstageAllContentKeepsPureRenameStaged() throws {
     let body = (1...8).map { "line \($0)\n" }.joined()
@@ -270,7 +254,6 @@ final class GitRepoPartialTests: OrbeTestCase {
     try repo.write("moved.txt", worktreeEdited)
 
     let git = try repo.open()
-    // RM 状態で作業ツリーのハンクを部分ステージ。
     XCTAssertNil(
       runStage(
         git,
@@ -280,7 +263,6 @@ final class GitRepoPartialTests: OrbeTestCase {
           selection: .init(oldLines: [6], newLines: [6]))))
     XCTAssertEqual(indexText("moved.txt"), worktreeEdited)
 
-    // 1 つ目のハンクだけを部分解除すると 2 つ目のハンクが index に残る。
     let hunks = LineDiff.hunks(old: body, new: worktreeEdited, limit: LineDiff.diff)
     XCTAssertEqual(hunks.count, 2)
     XCTAssertNil(
@@ -292,7 +274,6 @@ final class GitRepoPartialTests: OrbeTestCase {
     XCTAssertEqual(
       indexText("moved.txt"), body.replacingOccurrences(of: "line 7", with: "LINE 7"))
 
-    // 残りハンクも解除するとリネーム自体は純粋な R100 としてステージ済みに残る。
     XCTAssertNil(
       runUnstage(
         git,

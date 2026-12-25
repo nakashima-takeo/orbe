@@ -4,7 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 描画スレッドの行の組版のキャッシュの量。壊れると、描画スレッドの覚える量が行の数や長さに比例して黙って膨らむ。
 @MainActor
 final class LineLayoutCacheTests: XCTestCase {
   private let config = SurfaceConfig(style: EngineTestCase.style(), omittedLabel: { "+\($0)" })
@@ -19,7 +18,6 @@ final class LineLayoutCacheTests: XCTestCase {
     cache.line(source(string), tabColumns: 4, config: config, fonts: fonts)
   }
 
-  /// 行の数の上限を越えたら、古く使われたものから半分を捨てる。直前に使った行は残る。
   func testCountStaysWithinCapacityAndKeepsRecentLines() {
     let cache = LineLayoutCache()
     for i in 0..<LineLayoutCache.capacity - 1 { lay(cache, "line \(i)") }
@@ -37,7 +35,6 @@ final class LineLayoutCacheTests: XCTestCase {
     XCTAssertLessThanOrEqual(cache.count, LineLayoutCache.capacity)
   }
 
-  /// 長い行ばかりでも、持つ単位の数は上限を越えない。
   func testWeightStaysWithinBudgetForLongLines() {
     let cache = LineLayoutCache()
     let long = String(repeating: "a", count: 9_990)

@@ -1,6 +1,5 @@
 import AppKit
 
-/// 列の行の中で描く印（`EditorGlyphs` を CGPath にしたもの。寸法ごとに 1 度だけ作る）。
 enum RowGlyphShape: Hashable {
   case discard, plus, minus, branch
   case check, comment, close, overview, viewAsList
@@ -38,7 +37,6 @@ enum RowGlyphShape: Hashable {
     return made
   }
 
-  /// `rect`（正方形）に `color` で描く。
   @MainActor func draw(in rect: NSRect, _ color: CGColor, in context: CGContext) {
     let path = path(size: rect.width)
     context.saveGState()

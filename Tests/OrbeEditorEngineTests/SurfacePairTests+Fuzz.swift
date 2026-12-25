@@ -5,10 +5,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 折り返す並列の 2 面に、打鍵・行の増減・並びの置き直し・行の増減と 2 面の並びの置き直しを 1 つの取引で当てる手（並列の
-/// 差分で行の数を変える打鍵）・幅の変更・絵の差し込みの高さの変化を乱数の順で当てても、どの確定の後も、対の項目の高さは
-/// 2 面とも段の多い方で、変わった範囲だけを揃えた並びは、全部を揃え直しても変わらない。
-/// 壊れると「ある順の操作でだけ」左右の行がずれたまま残る・打つたびにずれが下へ溜まっていく。
 extension SurfacePairTests {
   private static let seeds: [UInt64] = [0x14d, 0x9, 0x2f]
 
@@ -57,7 +53,6 @@ extension SurfacePairTests {
     }
   }
 
-  /// 手 `kind` を当てる。
   private func step(
     _ kind: Int, _ both: (left: Opened, right: Opened), _ zone: BoxZone,
     _ generator: inout SplitMix
@@ -120,7 +115,6 @@ extension SurfacePairTests {
     }
   }
 
-  /// 2 面の幅を、1 つの取引で `width` に変える。
   private func resize(_ surfaces: [MetalTextSurface], width: CGFloat) {
     transactMetalTextSurfaces {
       for surface in surfaces {
@@ -130,8 +124,6 @@ extension SurfacePairTests {
     }
   }
 
-  /// 右の面で行を足すか消し、同じ取引で、2 面に詰め物の並びを置き直す。詰め物の数は、2 面の項目の数が揃う並びと、
-  /// 食い違う並びの両方を出す。
   private func placeBothAfterShiftingLines(
     _ both: (left: Opened, right: Opened), line: Int, _ generator: inout SplitMix
   ) {

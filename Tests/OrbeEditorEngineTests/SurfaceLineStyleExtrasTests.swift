@@ -4,7 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// `LineStyle` の下地色（`underlay`）と左端縦バー（`leadingBar`）。
 @MainActor
 final class SurfaceLineStyleExtrasTests: EngineTestCase {
   private let size = CGSize(width: 360, height: 300)
@@ -13,7 +12,6 @@ final class SurfaceLineStyleExtrasTests: EngineTestCase {
   private let green = NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
   private let white = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
 
-  /// 下地色は行の地と斜線模様の下に敷かれ、左端縦バーはガター幅を変えずに左端に描かれる。
   func testUnderlayDrawsBeneathBackgroundAndHatchWithoutShiftingGutter() throws {
     let opened = try open("line0\nline1\nline2\n", name: "a.txt", size: size)
     let surface = opened.surface
@@ -62,7 +60,6 @@ final class SurfaceLineStyleExtrasTests: EngineTestCase {
       samples.contains { $0[0] < 10 && $0[1] < 10 && $0[2] > 240 }, "斜線の隙間から下地色の青が見える")
   }
 
-  /// 折り返した行の全段と、並列の相手揃えで生じた字の無い段（`blankSegments`）にも、下地色と左端縦バーが通る。
   func testUnderlayAndLeadingBarSpanWrappedSegmentsAndPairedBlankSegments() throws {
     let longLine = (0..<45).map { "word\($0)" }.joined(separator: " ")
     let left = try open("short\nend\n", name: "a.txt", size: size)
@@ -109,14 +106,11 @@ final class SurfaceLineStyleExtrasTests: EngineTestCase {
         samples.contains { $0[0] < 10 && $0[1] < 10 && $0[2] > 240 }, "\(label) に下地色の青")
     }
 
-    // 右面の折り返し続きの段にも下地色と左端縦バーが出る。
     let rightX = size.width + 1
     XCTAssertEqual(shot.rgb(rightX + 1, docBlankY), [0, 255, 0], "右の折り返し続きの段に左端縦バー")
     XCTAssertEqual(shot.rgb(rightX + 10, docBlankY), [0, 0, 255], "右の折り返し続きの段に下地色")
   }
 
-  /// 上書きの地（`LineOverride`）は下地色の上に重なり左端縦バーを保ち、`.gap` 塊には `gapStyle` の下地色・左端縦バーを
-  /// 描かない。
   func testLineOverrideAndGapBlockRespectUnderlayAndLeadingBar() throws {
     let left = try open("line0\nline1\n", name: "a.txt", size: size, placed: false)
     let right = try open("line0\nline1\n", name: "b.txt", size: size, placed: false)

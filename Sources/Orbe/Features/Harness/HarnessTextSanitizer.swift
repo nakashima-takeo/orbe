@@ -1,7 +1,5 @@
 import Foundation
 
-/// タイトルの制御文字・Bidi 無害化、端末出力の ANSI/CR 除去、承認プレビューの無害化・整形を担う。
-/// 確定履歴の Markdown 本文や diff の `oldText` / `newText` には適用せず原本を保持する。
 enum HarnessTextSanitizer {
   static let defaultTitleLimit = 200
   static let maxToolTitleLimit = 500
@@ -106,7 +104,6 @@ enum HarnessTextSanitizer {
     sanitizeOutputResult(raw, maxBytes: Int.max, maxLines: Int.max).text
   }
 
-  /// ANSI/CR/Bidi/Tag/不要制御文字を無害化し、バイト数・行数・走査上限に達した時点で早期打ち切りする。
   static func sanitizeOutputResult(
     _ raw: String,
     maxBytes: Int,
@@ -166,10 +163,10 @@ enum HarnessTextSanitizer {
     scanned += 1
     let lead = scalars[next].value
     switch lead {
-    case 0x5B:  // CSI: ESC [
+    case 0x5B:
       return skipCSI(
         in: scalars, from: scalars.index(after: next), scanned: &scanned, maxScanned: maxScanned)
-    case 0x5D:  // OSC: ESC ]
+    case 0x5D:
       if let end = skipStringTerminated(
         in: scalars, from: scalars.index(after: next), allowBEL: true,
         scanned: &scanned, maxScanned: maxScanned)
@@ -178,7 +175,7 @@ enum HarnessTextSanitizer {
       }
       scanned = scannedAfterESC
       return next
-    case 0x50, 0x58, 0x5E, 0x5F:  // DCS, SOS, PM, APC
+    case 0x50, 0x58, 0x5E, 0x5F:
       if let end = skipStringTerminated(
         in: scalars, from: scalars.index(after: next), allowBEL: false,
         scanned: &scanned, maxScanned: maxScanned)
@@ -235,9 +232,6 @@ enum HarnessTextSanitizer {
     return cursor
   }
 
-  /// DEC VT 状態機械に準じた `CAN`/`SUB`/単独 `ESC` および安全側の改行（LF/CR）で中断する（対象: `OSC`/`DCS`/`SOS`/`PM`/`APC`）。
-  /// 正当終端（`allowBEL` 時 BEL または ST `ESC \`）が見つからないまま中断・EOF・`maxScanned` に達した場合は `nil` を返し、
-  /// 呼出元で開始 `ESC` 単体のみスキップする。
   private static func skipStringTerminated(
     in scalars: String.UnicodeScalarView,
     from start: String.UnicodeScalarView.Index,
@@ -268,7 +262,6 @@ enum HarnessTextSanitizer {
 }
 
 extension HarnessTextSanitizer {
-  /// 複数断片を結合前に逐次無害化し、バイト数・行数・走査スカラ上限で早期打ち切りするビルダ。
   struct BoundedOutputBuilder {
     let maxBytes: Int
     let maxLines: Int

@@ -1,17 +1,10 @@
 import SwiftUI
 
-/// `/` 補完の配置（画面ルート座標）。ドラフトはカード直下へ下向きに、ストリームは入力欄の直上へ上向きに出し、
-/// 残りの高さで縮める。残りの高さが最小値に満たない窓では配置しない（`make` が `nil`）。
 struct HarnessSlashPopupPlacement: Equatable {
-  /// 補完を収める枠。補完は枠の `alignment` 側へ寄せる。
   let frame: CGRect
   let alignment: Alignment
   let maxHeight: CGFloat
 
-  /// - Parameters:
-  ///   - input: 補完の基準矩形（ドラフトはカード外枠、ストリームは入力欄）。
-  ///   - screenHeight: 画面ルートの高さ。
-  ///   - opensBelow: 基準矩形の下へ開くか（ドラフト）。
   @MainActor
   static func make(input: CGRect, screenHeight: CGFloat, opensBelow: Bool) -> Self? {
     let gap = Theme.Space.note

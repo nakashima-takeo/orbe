@@ -6,10 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 統合後のステージ付き 4 関数（2 層・3 層・インライン・並列）の骨格不変テストと `AM` センチネル不変条件テスト。
 extension DiffStageTests {
-  /// `AM` 末尾改行削除・末尾追記で `stagedIndexValidLimit` 付きマージを行うと、
-  /// 全 `.staged` セグメントおよび `.overlap` 上段に操作可能な有効行・ボタン・ガター塗りが必ず備わる。
   func testAMTrailingNewlineDeleteAndAppendKeepActionableUpperStep() throws {
     for (name, work) in [("末尾改行削除", "a\nb"), ("末尾追記", "a\nb\nc\n")] {
       let indexRope = TextRope("a\nb\n")
@@ -99,8 +96,6 @@ extension DiffStageTests {
     }
   }
 
-  /// 統合後の本番 4 関数（2 層・3 層・インライン・並列）で `otherNumber` 復帰・`folds` 透過・
-  /// `.overlap` 帯順・内部文脈行の属性なし・並列左右整列 y 一致が壊れないことを検証する。
   func testStagedBuildersPreserveStructureFoldsContextAndSideAlignment() throws {
     assertTwoWayStagedStructureAndFolds()
     assertLayeredStagedOverlapContextAndFolds()
@@ -136,7 +131,6 @@ extension DiffStageTests {
   private func assertLayeredStagedOverlapContextAndFolds() {
     let layeredStage = DiffStage.Context(
       mode: .layered(stagedValid: .unrestricted, unstagedValid: .unrestricted), selection: nil)
-    // 上段内部文脈行（2 つの staged ハンクが 1 つの unstaged ハンクに包含される）
     let upHead = TextRope("h0\ns1\nk2\ns3\nk4\nh5\n")
     let upIndex = TextRope("h0\nS1\nk2\nS3\nk4\nh5\n")
     let upWork = TextRope("h0\nW1\nW2\nW3\nW4\nh5\n")
@@ -161,7 +155,6 @@ extension DiffStageTests {
       upperContext.allSatisfy { $0.numberSelectGroup == nil && $0.gutterButtons == nil })
     XCTAssertEqual(effectiveSpan(ofLine: 5, in: upInline.rows.spans)?.otherNumber, 6)
 
-    // 下段内部文脈行（2 つの unstaged ハンクが 1 つの staged ハンクに包含される）＋ folds 透過
     let loHead = TextRope((0..<16).map { "h\($0)\n" }.joined())
     var loIndexLines = (0..<16).map { "h\($0)" }
     for i in 1...4 { loIndexLines[i] = "S\(i)" }

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// カード直結のセッション一覧ポップオーバー（`s1` 根 DFS 先行順・ID 錨追従）。
 @MainActor
 @Observable
 final class HarnessSessionsPaletteModel {
@@ -8,7 +7,6 @@ final class HarnessSessionsPaletteModel {
     let summary: HarnessStreamSessionSummary
     let depth: Int
     let isRoot: Bool
-    /// 会話内の非ルートセッション間で表示名が重複するときだけ添える識別用 ID。
     let disambiguationId: String?
     let inquiryCount: Int
     let isCurrent: Bool
@@ -76,8 +74,6 @@ final class HarnessSessionsPaletteModel {
     onDismiss?()
   }
 
-  /// `s1` を根とした DFS 先行順（同一親の兄弟は `seq` 昇順、親不在の孤立ノードは末尾へ `seq` 昇順）。
-  /// `depth` は論理深さで上限は `HarnessSession.maxNestingDepth`。視覚インデントの上限は行ビューが持つ。
   static func buildRows(
     sessions: [HarnessStreamSessionSummary],
     inquiries: [HarnessInquiry],
@@ -126,7 +122,6 @@ final class HarnessSessionsPaletteModel {
     return result
   }
 
-  /// 行が変わったときは選択中のセッションを ID で追い、消えていれば同じ位置（末尾で頭打ち）の行へ移す。
   private func apply(snapshot: Snapshot, isInitial: Bool) {
     lastSnapshot = snapshot
     let previousIndex = selection.value.flatMap { id in rows.firstIndex { $0.summary.id == id } }

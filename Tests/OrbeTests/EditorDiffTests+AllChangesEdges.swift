@@ -6,9 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 「すべての変更」の境界条件（未保存保留・表示不可種別・状態遷移・畳み保持・行ジャンプ・index 更新同期・サブモジュール 3 層）。
 extension EditorDiffTests {
-  /// 3 層で未保存編集中にファイルがディスクから消えても文書を手放さず、undo で未保存が下りた時点で `MD`（読み取り専用）へ追いつく。
   func testAllChangesKeepsDirtyDocumentUntilUndoAndCatchesUpToMD() throws {
     try repo.write("a.txt", "one\nSTAGED\nthree\nfour\n")
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
@@ -38,9 +36,7 @@ extension EditorDiffTests {
       "読み取り専用")
   }
 
-  /// 競合・バイナリ・symlink・非リポジトリディレクトリを `.allChanges` で開くと対応する理由で表示不可になる。
   func testAllChangesReportsUnavailableReasonsForConflictBinarySymlinkAndDirectory() throws {
-    // バイナリ・symlink・通常ディレクトリ
     try Data([0xFF, 0xFE, 0x00, 0x01]).write(to: repo.url("bin.dat"))
     try FileManager.default.createSymbolicLink(
       atPath: repo.root + "/link.txt", withDestinationPath: "a.txt")
@@ -48,7 +44,6 @@ extension EditorDiffTests {
       at: repo.url("plaindir"), withIntermediateDirectories: true)
     try repo.write("plaindir/inside.txt", "x\n")
 
-    // マージ競合
     XCTAssertTrue(repo.git(["checkout", "-qb", "side"]).isSuccess)
     try repo.write("a.txt", "one\nSIDE\nthree\nfour\n")
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
@@ -70,8 +65,6 @@ extension EditorDiffTests {
     pumpMain(until: { dir.content == .unavailable(.directory) }, "非リポジトリディレクトリ")
   }
 
-  /// `MD` のステージ解除で 2 層へ復帰して `middle` を破棄し、`DU` の再ステージで 3 層へ遷移する。
-  /// また 3 層で開いた畳みは `index` 更新後も維持され、`requestReveal` で対象行が見える位置へ移動する。
   func testAllChangesMDUnstageDUStageFoldRetentionAndReveal() throws {
     let base = (0..<40).map { "line\($0)" }.joined(separator: "\n") + "\n"
     try repo.write("long.txt", base)
@@ -79,7 +72,6 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "setup"]).isSuccess)
 
-    // MD → ステージ解除 → 2 層 .revisions 復帰 & middle 破棄
     try repo.write("a.txt", "one\nSTAGED\nthree\nfour\n")
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     try FileManager.default.removeItem(at: repo.url("a.txt"))
@@ -96,7 +88,6 @@ extension EditorDiffTests {
       }, "MD のステージ解除で 2 層 .revisions へ復帰")
     XCTAssertNil(md.middle, "2 層復帰で middle を破棄")
 
-    // DU → git add で 3 層の .staged へ遷移
     XCTAssertTrue(repo.git(["rm", "-q", "du.txt"]).isSuccess)
     try repo.write("du.txt", "w0\nw1\nw2\n")
     let du = try tab.group.editor.openDiff(id("du.txt", .allChanges))
@@ -110,7 +101,6 @@ extension EditorDiffTests {
         return false
       }, "DU を git add すると 1 ステップの .staged へ遷移")
 
-    // 畳み保持（HEAD 基準）と 3 層での requestReveal
     var stagedLines = (0..<40).map { "line\($0)" }
     stagedLines[2] = "STAGED2"
     try repo.write("long.txt", stagedLines.joined(separator: "\n") + "\n")
@@ -122,7 +112,6 @@ extension EditorDiffTests {
     waitRows(longDiff, "長い 3 層ファイルが開き畳みがある") { $0.hasRowBands && $0.hasFolds }
     openAllFolds(longDiff)
     waitRows(longDiff, "畳みをすべて開いた") { !$0.hasFolds }
-    // index を更新しても HEAD が不変なので開いた畳みは維持される
     stagedLines[2] = "STAGED2_B"
     try repo.write("long.txt", stagedLines.joined(separator: "\n") + "\n")
     XCTAssertTrue(repo.git(["add", "long.txt"]).isSuccess)
@@ -135,8 +124,6 @@ extension EditorDiffTests {
     pumpMain(until: { self.shows(surface, line: 35) }, "3 層で requestReveal(.new) が行 35 を見せる")
   }
 
-  /// `HEAD` が通常ファイル・`index` がサブモジュール・作業ツリーが不在（`TD`）のとき、
-  /// `HEAD != index` の 3 層差分（中間サブモジュール保持）として表示可能（`.ready`）に解決される。
   func testAllChangesMissingWorktreeWithTextHeadAndSubmoduleIndexIsNotFailed() throws {
     try repo.write("sub", "x\ny\n")
     XCTAssertTrue(repo.git(["add", "sub"]).isSuccess)
@@ -161,8 +148,6 @@ extension EditorDiffTests {
     XCTAssertNotNil(diff.middle, "HEAD != index なので 3 層として中間サブモジュールを保持する")
   }
 
-  /// `git add -N`（intent-to-add）は 2 層の未ステージ追加、ステージ済み削除（`D.`）および `.gitignore` 対象の
-  /// `git rm --cached` は作業ツリー不在の 3 層ステージ済み削除（`HEAD != index` は常に `.layered`）として扱う。
   func testAllChangesHandlesIntentToAddAndStagedRemovals() throws {
     try repo.write("ign.txt", "i0\ni1\n")
     try repo.write("del.txt", "d0\nd1\n")
@@ -170,12 +155,9 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["add", "-f", "ign.txt", "del.txt", ".gitignore"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "ign"]).isSuccess)
 
-    // git add -N: index 空 blob をステージ済み変更として 2 ステップ連結にしない。
     try repo.write("intent.txt", "a\nb\n")
     XCTAssertTrue(repo.git(["add", "-N", "intent.txt"]).isSuccess)
-    // 通常のステージ済み削除（D.）
     XCTAssertTrue(repo.git(["rm", "-q", "del.txt"]).isSuccess)
-    // .gitignore 対象の git rm --cached: ディスクに実ファイルが残っていても作業ツリー不在の 3 層ステージ済み削除。
     XCTAssertTrue(repo.git(["rm", "--cached", "-q", "ign.txt"]).isSuccess)
 
     let (tab, _) = tab()

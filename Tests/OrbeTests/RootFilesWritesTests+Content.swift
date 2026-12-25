@@ -4,8 +4,6 @@ import XCTest
 @testable import Orbe
 
 extension RootFilesWritesTests {
-  /// コミットに入るパスが押した時点に見えていた行と違えば、コミットも amend も何も書かずに断る——外でステージされた・
-  /// HEAD が戻って index との差が増えた・先にステージする行が消えた、のどれでも、先にステージする行もステージしない。
   func testCommitsRefuseWhenTheContentDiffersFromTheRowsAndWriteNothing() throws {
     let files = repo.files()
     try repo.write("a.txt", "seen\n")
@@ -36,7 +34,6 @@ extension RootFilesWritesTests {
       ])
   }
 
-  /// 見えていたステージ済みは版で照らす——同じパスを外でステージし直すと、名前は変わらないが版の違いで断る。
   func testCommitsRefuseWhenAStagedPathWasRestagedOutside() throws {
     try repo.write("a.txt", "staged\n")
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
@@ -49,8 +46,6 @@ extension RootFilesWritesTests {
     assertRefused(files, [("作業ツリーの版を外でステージした", seen)])
   }
 
-  /// 外でのコミットで HEAD が進むと、index も作業ツリーも見えていたままでも、コミット・amend・取り消しは何も書かずに断る
-  /// ——見えていないコミットの上に重ねない・書き換えない・取り消さない。
   func testCommitsAndUndoRefuseWhenTheHeadMovedOutside() throws {
     try repo.write("a.txt", "edited\n")
     let files = repo.files()
@@ -64,7 +59,6 @@ extension RootFilesWritesTests {
     XCTAssertEqual(repo.head(), head, "外のコミットを取り消さない")
   }
 
-  /// 初回コミット前のリポジトリでも、見えていたものでコミットできる（HEAD を照らす `rev-parse` は HEAD が無いと落ちる）。
   func testCommitWorksBeforeTheFirstCommit() throws {
     let fresh = try TempGitRepo(initialCommit: false)
     try fresh.write("first.txt", "f\n")
@@ -77,7 +71,6 @@ extension RootFilesWritesTests {
       fresh.git(["show", "--name-only", "--format=", "HEAD"]).stdoutText, "first.txt\n")
   }
 
-  /// rename のステージ済みの行は、index と HEAD の差の両側（元パスと新しいパス）に当たるので、断らずにコミットできる。
   func testAStagedRenameIsCommittedAsItsRowShowsIt() throws {
     try repo.write("old.txt", "body\n")
     XCTAssertTrue(repo.git(["add", "old.txt"]).isSuccess)
@@ -112,9 +105,6 @@ extension RootFilesWritesTests {
     }
   }
 
-  /// 破棄は、各パスの行き先が押した時点に見えていたものと違えば何も書かずに断る——未追跡に見えていたファイルが外で
-  /// `git add` されて編集されていても（監視が届く前）、確認なしに index の版へ戻して編集を消さない。逆向き（戻すと見えて
-  /// いたものが外で `git rm --cached` された）も断る。見え方が追いつけば通る。
   func testDiscardRefusesWhenWhereAPathGoesDiffersFromWhatWasSeen() throws {
     try repo.write("new.txt", "first\n")
     try repo.write("a.txt", "edited\n")

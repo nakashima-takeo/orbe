@@ -4,10 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 未 push のコミットの読みと押下——件数上限の「+」・押下で Changes 画面を選ぶこと・グラフを読んでいる間に押したときの列の
-/// 選択。
 extension SourceControlPaneTests {
-  /// 未 push のコミットを読む上限（`unpushedLimit`）ちょうどの件数では「+」が付かず、上限を超えると付く。
   func testUnpushedCountHasMoreReflectsTheUnpushedLimit() throws {
     let repo = try TempGitRepo()
     repo.addOrigin()
@@ -31,7 +28,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(hosted.scm.unpushedCommits.count, 2, "出すのは上限の件数まで")
   }
 
-  /// 既定画面が Changes のまま画面を明示選択していない状態でも、未 push コミットを押せば Changes 画面の選択として記録される。
   func testOpeningUnpushedCommitSelectsChangesScreen() throws {
     let repo = try TempGitRepo()
     repo.addOrigin()
@@ -60,8 +56,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(editor.chosenScreen, .changes)
   }
 
-  /// グラフを読み直している最中に未 push のコミットを押すと、焦点を本体へ移して行を待ち、読み終えたグラフに行が現れたら
-  /// 列で展開して選ぶ（焦点は本体に留まる）。
   func testUnpushedCommitPressedWhileTheGraphIsReadingIsSelectedOnceRead() throws {
     let repo = try TempGitRepo()
     repo.addOrigin()
@@ -91,8 +85,6 @@ extension SourceControlPaneTests {
     XCTAssertTrue(hosted.window.firstResponder === pane.focusTarget, "焦点は本体に留まる")
   }
 
-  /// グラフを読み直している最中に窓（上限 1 件）の外の未 push のコミットを押すと、読み終えたグラフに行が無いので待ちを
-  /// 捨てる。後の「さらに表示」で行が現れても選択を奪わない。
   func testUnpushedCommitOutsideTheWindowDropsTheWaitOnceRead() throws {
     let repo = try TempGitRepo()
     repo.addOrigin()
@@ -131,16 +123,11 @@ extension SourceControlPaneTests {
     XCTAssertEqual(editor.commitOid(in: .changesCommit), u1)
   }
 
-  // MARK: - 補助
-
-  /// グラフの読みを止める——走っている読みがある扱いにし、来た読みの要求は「終わったらもう 1 回」に畳ませる。`reading` なら
-  /// 読んでいる最中（`isReadingGraph`）とし、そうでなければ読み終えた古いグラフのままとする。
   func holdGraphReads(_ scm: ScmPanel, reading: Bool) {
     scm.graphJob.isRunning = true
     scm.isReadingGraph = reading
   }
 
-  /// `holdGraphReads` で止めたグラフの読みを戻し、読み直す。
   func releaseGraphReads(_ scm: ScmPanel) {
     scm.graphJob = ScmPanel.Job()
     scm.refresh()

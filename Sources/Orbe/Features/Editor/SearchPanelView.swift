@@ -1,11 +1,6 @@
 import OrbeEditorCore
 import SwiftUI
 
-/// サイドバー: 検索パネル。上から、見出し（題・すべて折りたたむ／すべて展開・「ツリーに戻る」か「止める」。検索中はその
-/// 下端に進捗の細い線）→ 入力欄（Aa / ab / .*）→ エラーの文 → 件数の文 → 結果の列。状態は
-/// `ProjectSearch` だけを読み、入力欄の焦点は欄の first responder の出入りを `focusedArea` へ写す（結果の列の焦点は列が
-/// 自分で写す）。焦点の要求は、入力欄への分は欄が、結果の列への分は列が当てる。
-/// 部分ごとに別の view にして、読む値が変わった部分だけを組み直す（結果が届くたびに入力欄まで組み直さない）。
 struct SearchPanelView: View {
   let search: ProjectSearch
   let results: RowList<SearchResultsSource>
@@ -39,10 +34,6 @@ struct SearchPanelView: View {
   }
 }
 
-/// 見出し 38: 題・伸びる余白・すべて折りたたむ／すべて展開・字のボタン（2 秒を超えた検索の間は「止める」、それ以外は
-/// 「ツリーに戻る」。キーの札 esc つき。押すと Esc と同じ `dismiss`）。検索中は下端に進捗の細い線。字のボタンは 2 つの字の
-/// 長い方の幅を確保して右へ寄せ、字が替わってもキーの札と、すべて折りたたむ／すべて展開のボタンを動かさない。幅が足りなければ
-/// キーの札を出さず、それでも足りなければ見出しの中身が右端から切れる。
 private struct SearchPanelHeader: View {
   let search: ProjectSearch
   @Environment(\.localization) private var l10n
@@ -94,8 +85,6 @@ private struct SearchPanelHeader: View {
   }
 }
 
-/// 入力欄（入力欄の枠の高さ 28）: 虫眼鏡・入力（mono 12）・右の Aa / ab / .*。フォーカスがある間の枠は入力欄の枠が描く。
-/// ↵ と ⇧↵ は検索し直す。esc は見出しのボタンと同じ（キーリピートでは何もしない）。
 private struct ProjectSearchField: View {
   let search: ProjectSearch
   @Environment(\.localization) private var l10n
@@ -133,8 +122,6 @@ private struct ProjectSearchField: View {
   }
 }
 
-/// 入力欄の右のオプション 20 角（radius 3、10pt）。有効は地 tint(accent, .25)・枠 tint(accent, .55)・文字 accentBright、
-/// ホバーは地 fill(.08)。
 private struct SearchOption: View {
   let label: String
   let underline: Bool
@@ -174,7 +161,6 @@ private struct SearchOption: View {
   }
 }
 
-/// 入力欄と結果の列の間の件数の文（11pt tertiary、上 4・左右 12・下 8）。打ち切り・0 件もここに出す。
 private struct SearchSummary: View {
   let search: ProjectSearch
   @Environment(\.localization) private var l10n

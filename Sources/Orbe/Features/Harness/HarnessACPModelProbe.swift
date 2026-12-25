@@ -1,8 +1,6 @@
 import Darwin
 import Foundation
 
-/// 未接続の CLI からモデル候補を取得する本番プロバイダ。`claude` / `codex` は会話を残さない
-/// `session/options`、`session/options` を持たない `agy` は `agy models` の一覧を使う。
 final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unchecked Sendable {
   static let defaultTimeout: TimeInterval = 15
 
@@ -36,8 +34,6 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
   func signalImmediateStopAll() {
     stoppers.stopAll()
   }
-
-  // MARK: - claude / codex（`initialize` → `session/options`）
 
   private func probeSessionOptions(
     kind: HarnessAgentKind,
@@ -109,8 +105,6 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
     }
   }
 
-  // MARK: - agy（`agy models` のワンショット実行）
-
   private func runAgyModels() async -> HarnessModelProbeOutcome {
     let run = await HarnessAgyCommand.run(
       arguments: ["models"], baseEnvironment: adapterResolver.baseEnvironment,
@@ -148,8 +142,6 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
   }
 }
 
-/// `agy models` の 2 列 TSV（モデル ID・表示名）を、ACP 接続が使うファミリ ID へ正規化する。
-/// effort 接尾辞（`-high` 等）だけを取り除き、未知の接尾辞はそのまま残す。
 enum HarnessAgyModelsParse {
   private static let effortSuffixes = ["none", "low", "medium", "high", "xhigh", "max"]
 

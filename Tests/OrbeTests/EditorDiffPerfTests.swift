@@ -6,11 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// diff の計測。`ORBE_EDITOR_PERF=1` のときだけ走る（`scripts/perf-editor.sh` が回す）。大きな書き換え（→ `LargeRewrite`）で、裏の比べ
-/// 1 回の時間（上限の値の根拠）と、取り直した並びを作って、並びの在る面（インラインの 1 面と並列の 2 面）に置き直す main の
-/// 仕事を記録し、作業ツリー diff の中の打鍵 1 回の main の仕事を測る。diff を開く 1 回は `testOpeningAWorkingTreeDiff`、
-/// 裏の結果を受け取る 1 回は `testReceivingResultsInADiff` が測り、並列の diff の打鍵・開く 1 回・見せ方や画面が
-/// 替わる 1 回は `EditorDiffPerfTests+Side*.swift` が測る。結果は `PERF` で始まる行に出す。
 @MainActor
 final class EditorDiffPerfTests: OrbeTestCase {
   override func setUpWithError() throws {
@@ -41,8 +36,6 @@ final class EditorDiffPerfTests: OrbeTestCase {
     }
   }
 
-  /// 取り直す前の並びを構成と一緒に置いた面に、取り直した並び（比べ `comparison`）を置き直して出す main の時間と、古い側の版が
-  /// 替わった並び（削除行と差し込んだ字を全部組み直す）を置き直して出す main の時間。
   private func placeInlineRows(
     old: String, new: String, _ comparison: LineComparison
   ) throws -> String {
@@ -80,8 +73,6 @@ final class EditorDiffPerfTests: OrbeTestCase {
       + "\(surface.rows.count)"
   }
 
-  /// 並列の 2 面（古い側の版の文書の左と、文書の右。並びの左右の面の区画に載せる）に、取り直す前の並びを構成と一緒に
-  /// 置いておき、取り直した並び（区間 `hunks`）を 2 面に置き直して出す main の時間を記録する。
   private func placeSideRows(_ label: String, old: String, new: String, hunks: [LineHunk]) throws {
     let url = try caseFile("\(UUID().uuidString).swift", new)
     let registry = LanguageRegistry(queriesRoot: nil)
@@ -127,9 +118,6 @@ final class EditorDiffPerfTests: OrbeTestCase {
     withExtendedLifetime((document, revision, stack)) {}
   }
 
-  /// PR の注記つきの並びを置く 1 回——1MB の Swift の 100 行ごとの書き換え（ハンク数百）に、ハンクの行を印を出せる行にし、
-  /// 10 ハンクごとにスレッドを置いた並びを作り（→ `pullRequestNotes`）、PR の diff の構成の面に置く main の仕事を記録する。
-  /// 1 回目（絵の差し込みを初めて問う）の値と、同じ並びに新しいコメントの欄を 1 つ足して置き直す 5 回の中央値を出す。
   func testPlacingPullRequestRows() throws {
     let source = EditorTypingPerfTests.swiftSource(bytes: 1_000_000)
     let lines = source.components(separatedBy: "\n")
@@ -176,14 +164,6 @@ final class EditorDiffPerfTests: OrbeTestCase {
     withExtendedLifetime((document, revision)) {}
   }
 
-  /// 作業ツリー diff の中の打鍵 1 回の main の仕事——キーの出来事を受けてから、面の編集係・文書と、diff を含む Orbe の
-  /// 配り先が戻るまでの main のスレッドの CPU 時間。1MB の Swift で、変更が数十か所の普通の diff と、編集の数が上限に近い
-  /// diff を、インラインと並列で、変えていない行に字と Enter（行の数を変える）を打って測る。1 行が数千字の日本語の段落の
-  /// diff は、インラインで、変えた段落（折り返した追加の行）の途中と、段落の半分を変えた diff（長い削除行が並ぶ）の変えて
-  /// いない段落に打つ。上限に近い diff は記録し、ほかは p99 1ms 以下。プロセスで最初の 1 打鍵（入力の仕組みの初期化を
-  /// 含む）は数えないので、測る前に別の文書で打つ。開いた文書の最初の打鍵は、未保存への切り替わり（セッションの知らせから面の組み直しまで）を 1 回だけ含み、
-  /// ほかの部分も 2 打鍵目以降の 2〜5 倍かかって 0.38〜3ms になる（2 打鍵目以降は普通の diff で 1ms 未満）ので、
-  /// `diff keystroke-main` から外して（関門も、上限に近い diff の記録も、外した後の値で見る）参考に別に出す。
   func testTypingInAWorkingTreeDiff() throws {
     let warm = try openEditor("warm\n")
     warm.document.surface.placeView.keyDown(with: .key("/", []))
@@ -224,7 +204,6 @@ final class EditorDiffPerfTests: OrbeTestCase {
     }
   }
 
-  /// 打鍵の場面 1 つ——名前・ファイル・作業ツリーの本文・打つ行・見せ方・関門にかけるか。
   struct TypingCase {
     let label: String
     let file: String
@@ -246,7 +225,6 @@ final class EditorDiffPerfTests: OrbeTestCase {
     }
   }
 
-  /// 打つ行——変えていない行の頭から 4 字か、変えた行（追加の行）の真ん中。
   enum Target {
     case unchanged
     case changed
@@ -254,10 +232,6 @@ final class EditorDiffPerfTests: OrbeTestCase {
 
   private func ms(_ seconds: Double) -> String { String(format: "%.1fms", seconds * 1000) }
 
-  // MARK: - PR の注記（製品のコメントの層が渡す形）
-
-  /// ハンク `hunks` の前後 3 行までをコメントできる行のまとまりにし、10 ハンクごとに、ハンクの新しい側の最初の行にスレッドを
-  /// 置く注記（20 ハンクごとのスレッドは、その 2 行上からの範囲のスレッド）。
   static func pullRequestNotes(_ hunks: [LineHunk], lines: (old: Int, new: Int)) -> DiffRows.Notes {
     var notes = DiffRows.Notes()
     let widen = { (range: Range<Int>, count: Int) in
@@ -290,7 +264,6 @@ final class EditorDiffPerfTests: OrbeTestCase {
     return notes
   }
 
-  /// 昇順の区間の列の、重なり・接する区間をまとめた列。
   private static func merged(_ ranges: [Range<Int>]) -> [Range<Int>] {
     var result: [Range<Int>] = []
     for range in ranges where !range.isEmpty {
@@ -304,11 +277,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
   }
 }
 
-/// diff を開くまでの計測。
 extension EditorDiffPerfTests {
-  /// 作業ツリー diff を開いてから、最初の変更区間が見える位置に決まり（`placement` が `placed`）、その並びを出し終えるまでの
-  /// main のスレッドの CPU 時間（壁時計は参考）。本文は 1MB の Swift の変更が数十か所の diff・1 行が数千字の日本語の段落の
-  /// diff・消した 1MB の Swift の 3 つで、インラインで 3 回ずつ開く。記録して、基準と比べる。
   func testOpeningAWorkingTreeDiff() throws {
     let source = EditorTypingPerfTests.swiftSource(bytes: 1_000_000)
     let lines = source.components(separatedBy: "\n")

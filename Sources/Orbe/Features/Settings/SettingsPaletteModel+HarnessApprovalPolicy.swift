@@ -1,6 +1,5 @@
 import Foundation
 
-/// ハーネスの承認ポリシーサブパレット（固定 3 段階）の構築と確定。
 extension SettingsPaletteModel {
   func rebuildHarnessApprovalPolicy() {
     render.fieldVisible = false

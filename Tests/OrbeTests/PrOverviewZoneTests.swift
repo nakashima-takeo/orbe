@@ -5,13 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// PR の概要の絵の区画（`PrOverviewZone`）——説明・チェック一覧の開閉、空説明での非表示、未解決スレッドの場所・表示の
-/// 押下と置けない行の GitHub フォールバック、信頼できないログ URL の抑止、区分ごとの層キャッシュ共有、1 分ごとの時刻更新
-/// タイマーの開始と後始末。
-///
-/// 壊れると何が起きるか。説明やチェック一覧が開閉しない・HTML コメントだけの空説明に無意味な開閉ボタンが出る。未解決スレッドの
-/// 場所や表示を押しても飛ばない・置けない行で GitHub が開かない。安全でない URL のチェックログを押せる。ホバーのたびに
-/// 変わらない区分まで組み直す。非表示や解放の後も 1 分タイマーが動き続ける。
 @MainActor
 final class PrOverviewZoneTests: OrbeTestCase {
   struct Fixture {
@@ -100,7 +93,6 @@ final class PrOverviewZoneTests: OrbeTestCase {
     Mirror(reflecting: zone).children.first { $0.label == "timer" }?.value as? Timer
   }
 
-  /// `redraw` 発火ごとに絵を評価し、説明の組版が追いついた時点の絵を返す。
   func waitForDescriptionSettled(
     _ zone: PrOverviewZone, redraws: () -> Int, _ message: String,
     file: StaticString = #filePath, line: UInt = #line
@@ -117,7 +109,6 @@ final class PrOverviewZoneTests: OrbeTestCase {
     return picture
   }
 
-  /// 説明とチェック一覧を開閉でき、説明内リンクは `onOpenURL` へ届く。ホバーで変わらない区分の層参照は使い回す。
   func testTogglingDescriptionAndChecksUpdatesPictureAndCachesUnchangedLayers() throws {
     let check = GitHubPullRequestResults.Check(
       name: "build", workflow: "CI", state: .succeeded, url: "https://example.com/1", duration: 12)
@@ -132,14 +123,12 @@ final class PrOverviewZoneTests: OrbeTestCase {
     XCTAssertTrue(controls(in: closed).contains(.description), "説明があれば開閉ボタンが出る")
     XCTAssertTrue(controls(in: closed).contains(.checks), "チェックがあれば開閉ボタンが出る")
 
-    // ホバーは該当区分だけ組み直し、ほかの区分は同じ層参照を返す。
     f.zone.zone(.entered(PrOverviewControl.description))
     let hovered = f.zone.picture(width: 900)
     XCTAssertNotIdentical(hovered.layers[0].layer, closed.layers[0].layer, "ホバーした頭は組み直す")
     XCTAssertIdentical(hovered.layers[1].layer, closed.layers[1].layer, "状態の層は使い回す")
     XCTAssertIdentical(hovered.layers[2].layer, closed.layers[2].layer, "スレッドの層は使い回す")
 
-    // 説明を開くと本文が組まれて高さが増え、説明内のリンクも押せる。
     f.zone.zone(.pressed(PrOverviewControl.description))
     XCTAssertTrue(f.panel.isDescriptionOpen)
     redraws = 0
@@ -150,7 +139,6 @@ final class PrOverviewZoneTests: OrbeTestCase {
     f.zone.zone(.pressed(PrCommentControl.link(comment: PrOverviewPicture.descriptionID, index: 0)))
     XCTAssertEqual(openedURLs, [URL(string: "https://example.com/doc")!])
 
-    // チェック一覧を開くと高さが増え、閉じれば戻る。
     f.zone.zone(.pressed(PrOverviewControl.checks))
     let checksOpen = f.zone.picture(width: 900)
     XCTAssertTrue(f.panel.isChecksOpen)
@@ -159,8 +147,6 @@ final class PrOverviewZoneTests: OrbeTestCase {
     XCTAssertEqual(f.zone.picture(width: 900).height, descOpen.height, accuracy: 0.5)
   }
 
-  /// 空・空白だけの説明は最初から「説明を表示」を出さない。HTML コメント＋空白だけの説明は、開いて組み終えたところで空と
-  /// 分かってボタンが消え枠も閉じ、本文が非空へ書き換わればボタンが戻る。
   func testEmptyOrCommentOnlyDescriptionHidesTheDescriptionToggle() throws {
     for body in ["", "   \n\t\n"] {
       let f = try makeFixture(body: body)
@@ -202,7 +188,6 @@ final class PrOverviewZoneTests: OrbeTestCase {
       controls(in: restored).contains(.description), "本文が非空へ書き換わったら「説明を表示」が戻る")
   }
 
-  /// 置ける未解決スレッドは場所と「表示」の両方から reveal へ届き、置けない行は場所が押せず「表示」が GitHub を開く。
   func testUnresolvedThreadPlaceAndShowRouteToRevealOrGitHubFallback() throws {
     let placeable = GitHubPullRequestReview.Thread(
       id: "T_ok", path: "a.swift", lines: .at(.new, 10), isResolved: false, canReply: true,
@@ -245,7 +230,6 @@ final class PrOverviewZoneTests: OrbeTestCase {
       "置けない行の「表示」は GitHub の PR を開く")
   }
 
-  /// 許可されないスキームのログ URL はボタンを出さず、許可 URL と「ほか N 件」だけが `onOpenURL` へ届く。
   func testUntrustedCheckLogURLIsNotClickableAndMoreChecksOpensChecksPage() throws {
     let unsafeFailed = GitHubPullRequestResults.Check(
       name: "bad-url", workflow: "CI", state: .failed, url: "javascript:alert(1)", duration: 5)
@@ -280,7 +264,6 @@ final class PrOverviewZoneTests: OrbeTestCase {
       ])
   }
 
-  /// `setWatching(true)` で 1 分タイマーを開始し即再描画、`setWatching(false)` でタイマーを止める。
   func testWatchingStartsAndStopsTheMinuteTimer() throws {
     let f = try makeFixture()
     var redraws = 0

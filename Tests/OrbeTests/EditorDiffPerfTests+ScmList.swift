@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 区分の一覧を本体に出した Changes の、区分の中身が替わるときの計測——本物の git の場（全ファイルを書き換えた「変更」の区分）
-/// を窓 1200 の Changes に出して「変更」の一覧（50 ファイルと 5,000 ファイル）へ切り替え、(a) ファイルの集合が変わらない
-/// 区分の中身の差し替え（同じ status から組み直す）、(b) 1 ファイルが抜ける差し替え（1 ファイルをステージする）、(c) 絞り込みの
-/// 1 打鍵、を各 5 回測る。記録するのは、起こしてから当て終わり、配置し直すまでの main のスレッドの CPU 時間と、そのうち pane の
-/// 追従（`onChangesDidApply`）の CPU 時間の中央値。値は出すだけで、判定しない。
 extension EditorDiffPerfTests {
   func testScmListChanges() throws {
     for count in [50, 5_000] {
@@ -16,7 +11,6 @@ extension EditorDiffPerfTests {
     }
   }
 
-  /// `count` ファイル（60 行の本文）をコミットし、全ファイルの 30 行目を書き換えた場。
   private func scmListRepo(count: Int) throws -> (repo: TempGitRepo, paths: [String]) {
     let repo = try TempGitRepo()
     let paths = (0..<count).map { String(format: "f%05d.swift", $0) }
@@ -54,7 +48,6 @@ extension EditorDiffPerfTests {
     }
     defer { scm.onChangesDidApply = follow }
 
-    /// `trigger` から、当て終わる（`done` が真になる）まで main を回し、配置し直すまでの main の時間を 5 回測る。
     func measure(_ name: String, _ trigger: (Int) -> Void, done: (Int) -> Bool) {
       var times: [(cpu: Double, wall: Double)] = []
       var paneTimes: [Double] = []

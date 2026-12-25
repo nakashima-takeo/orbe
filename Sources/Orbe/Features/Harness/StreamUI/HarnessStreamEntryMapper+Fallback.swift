@@ -1,6 +1,5 @@
 import Foundation
 
-/// セッション内ハンドオフの境界線（自動引き継ぎの理由を含む）と、全候補枯渇の展開可能な 1 行ログ。
 extension HarnessStreamEntryMapper {
   static func mapParentHandoff(
     id: String,
@@ -33,8 +32,6 @@ extension HarnessStreamEntryMapper {
     )
   }
 
-  /// 全候補枯渇の 1 行ログ。回復待ちは、表示中セッションが待機中で、当該ログが解消前の最新の待機ログのときだけ
-  /// 待機中ドットにする。残り時間は描画時刻から求める。
   static func mapFallbackExhausted(
     id: String,
     mode: HarnessFallbackExhaustedEntry.Mode,
@@ -63,7 +60,6 @@ extension HarnessStreamEntryMapper {
       bodyBlocks: body.build())
   }
 
-  /// 展開行 1 件（`1. opus-4-7 (claude) — 5h 上限（42m）`）。
   private static func exhaustedCandidateLine(
     rank: Int,
     candidate: HarnessFallbackExhaustedCandidate
@@ -105,7 +101,6 @@ extension HarnessStreamEntryMapper {
     }
   }
 
-  /// 境界線の自動引き継ぎ理由（手動の切替は `nil`）。
   static func handoffReason(
     _ entry: HarnessParentHandoffEntry,
     context: Context

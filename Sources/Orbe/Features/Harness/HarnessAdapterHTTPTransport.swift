@@ -1,8 +1,6 @@
 import Darwin
 import Foundation
 
-/// HTTPS 限定・サイズ上限付きストリーミング転送を担う純 I/O プロトコル。
-/// SHA-256 検証は転送後に `HarnessAdapterIntegrity` で独立実行する。
 protocol HarnessAdapterHTTPTransport: Sendable {
   func fetchData(from url: URL, maxBytes: Int64) async throws -> Data
   func downloadFile(
@@ -13,7 +11,6 @@ protocol HarnessAdapterHTTPTransport: Sendable {
   ) async throws -> Int64
 }
 
-/// テスト隔離用の HTTP 転送生成点。
 enum HarnessAdapterHTTPTransportFactory {
   nonisolated(unsafe) static var makeOverride: (() -> any HarnessAdapterHTTPTransport)?
 
@@ -22,7 +19,6 @@ enum HarnessAdapterHTTPTransportFactory {
   }
 }
 
-/// テスト環境で外部ネットワーク通信を遮断する転送実装。
 struct BlockedHarnessAdapterHTTPTransport: HarnessAdapterHTTPTransport {
   func fetchData(from url: URL, maxBytes: Int64) async throws -> Data {
     throw HarnessAdapterError.networkBlockedInTest
@@ -38,7 +34,6 @@ struct BlockedHarnessAdapterHTTPTransport: HarnessAdapterHTTPTransport {
   }
 }
 
-/// `URLSession`（`ephemeral`・キャッシュ/Cookie/資格情報無効）による HTTPS 転送実装。
 final class URLSessionHarnessAdapterHTTPTransport: HarnessAdapterHTTPTransport {
   static let defaultMaxDataBytes: Int64 = 4 * 1024 * 1024
   static let defaultMaxDownloadBytes: Int64 = 1 << 30

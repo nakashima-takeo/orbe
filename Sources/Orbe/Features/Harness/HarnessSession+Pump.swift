@@ -1,7 +1,5 @@
 import Foundation
 
-/// セッションの単一直列ループ（接続・回復待ちの再確認・ターン開始前の自動引き継ぎ・ターン実行・子の自動休止）。
-/// 自動引き継ぎと回復待ちの再確認はすべてこのループの中で直列に行う。
 extension HarnessSession {
   func reconcile() {
     guard pumpTask == nil, nextPumpStep() != nil else { return }
@@ -10,7 +8,6 @@ extension HarnessSession {
     }
   }
 
-  /// 回復待ちの再確認を今実行できるか（承認ポリシー・モデルの切替中と、親の手動切替による一時停止中は待つ）。
   private func canRunRecoveryProbe(switchingApproval: Bool) -> Bool {
     guard let wait = recoveryWait else { return false }
     return wait.pendingProbe != nil && !wait.isProbing && !wait.isPausedForManualSwitch
@@ -21,7 +18,6 @@ extension HarnessSession {
     !isRoot && !opening && agentSessionId != nil && hasStartingInbox
   }
 
-  /// ループが次に進める 1 手。
   private enum PumpStep {
     case releaseFinishedConnection
     case probeRecovery
@@ -31,7 +27,6 @@ extension HarnessSession {
     case releaseIdleConnection
   }
 
-  /// 今進める 1 手（無ければ `nil`）。ループの起動判定とループ本体の両方がこれに従う。
   private func nextPumpStep() -> PumpStep? {
     if process == .ready, stopped || (connection?.hasExited ?? true) {
       return .releaseFinishedConnection
@@ -65,7 +60,6 @@ extension HarnessSession {
     }
   }
 
-  /// 1 手を実行する。ループを抜けるとき（親の接続の要求外の終了・承認ポリシーの切替待ち・会話の終了）は `false`。
   private func perform(_ step: PumpStep) async -> Bool {
     switch step {
     case .releaseFinishedConnection:
@@ -89,7 +83,6 @@ extension HarnessSession {
     return true
   }
 
-  /// 停止・終了した接続を手放す。親の接続が要求外で終了したときは会話へ知らせてループを抜ける（`false`）。
   private func releaseFinishedConnection() async -> Bool {
     if isRoot, !stopped, let conn = connection, conn.hasExited {
       let reason =
@@ -105,7 +98,6 @@ extension HarnessSession {
     return true
   }
 
-  /// 接続を始める。休止中の子は、接続の前にターン開始前の自動引き継ぎを試す（承認ポリシーの切替中は待つ: `false`）。
   private func connectFromPump(host: HarnessSessionHost, switchingApproval: Bool) async -> Bool {
     if isDormantChildResumable {
       guard !switchingApproval else { return false }
@@ -116,7 +108,6 @@ extension HarnessSession {
     return true
   }
 
-  /// 承認ポリシーを同期し、ターン開始前の自動引き継ぎを経てからターンを実行する。
   private func startTurnFromPump(host: HarnessSessionHost) async {
     guard await syncApprovalPolicyBeforeTurnIfNeeded() else { return }
     if await host.autoFallbackBeforeTurn(self) == .handled { return }

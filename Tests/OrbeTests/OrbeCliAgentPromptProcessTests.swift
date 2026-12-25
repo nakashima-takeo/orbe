@@ -3,28 +3,10 @@ import XCTest
 
 @testable import Orbe
 
-/// `orb agent prompt` と、`orb agent spawn` / `resume` の ready 待ちを、実バイナリ × 実 `WindowController`
-/// × **状態を報告し返す偽 claude** で固定する。偽 claude はタブに注入された `ORBE_REPORT_BIN`
-/// （実 `orbe-report`）で idle / working / waiting / done / clear を報告するので、hook 実経路
-/// （PTY → 偽 agent → `orbe-report` → `report_agent` → 待機の解決）が 1 本で通る。
-///
-/// 壊れると何が起きるか: 終了コードは AI とスクリプトが分岐に使う唯一の信号で、done / waiting / clear /
-/// 時間切れが混ざると「答えが返った」「質問されている」「セッションが終わった」「まだ終わっていない」を
-/// 区別できない。`ready:true` の直後に prompt を送れないなら、spawn → prompt の手順が起動前の PTY に
-/// 打ち込んで消える。waiting のエージェントへ text＋Enter が届けば、承認ダイアログの既定選択が確定する。
-///
-/// prompt / wait の `--timeout-ms` は `waitTimeoutMs` で `ControlProcess.processTimeout`（20 秒）より
-/// 十分小さく取る——報告が届かない失敗を既定（1 時間）で黙らせず、子の 124 として見せるため。spawn /
-/// resume は既定（30 秒）のまま: 新タブ＋ログインシェル＋agent 起動＋hook 報告を含み、`tabSettleTimeout`
-/// （15 秒）より短い上限を被せると負荷時に正当な経路が 124 で落ちる。
 final class OrbeCliAgentPromptProcessTests: OrbeTestCase {
   private static let sessionId = "fake-session-0001"
   private static let waitTimeoutMs = 8000
 
-  /// 起動時に idle を報告し、以後は 1 行ごとに working → 止まる状態を報告する偽 claude。
-  /// `ask:<q>` は質問文つきの waiting、`slow:<t>` は 10 秒 working のまま、`quit` は clear（SessionEnd。
-  /// プロセスは終えない——終えると tab_closed が clear と競い、応答が -32004 に化けうる）。
-  /// それ以外は `reply:<行>` を最終応答として done。
   private func stageReportingClaude() throws -> FakeAgent {
     try stageFakeAgent(
       "claude",
@@ -49,7 +31,6 @@ final class OrbeCliAgentPromptProcessTests: OrbeTestCase {
     let spawned: [String: Any]
   }
 
-  /// 偽 claude を仕込んだサーバを立て、ready まで待った spawn の応答とタブ id を返す。
   private func spawnReady(file: StaticString = #filePath, line: UInt = #line) throws -> ReadySpawn {
     _ = try stageReportingClaude()
     let control = try startControlProcess(workspaces: ["main"])
@@ -71,11 +52,6 @@ final class OrbeCliAgentPromptProcessTests: OrbeTestCase {
       "JSON オブジェクトとして読めない: \(text)", file: file, line: line)
   }
 
-  // MARK: - spawn / resume の ready 待ち
-
-  /// claude は最初の idle を待ってから返り、`ready:true` と idle 報告が運んだ session id を載せる。
-  /// 人間向けの行は末尾に ` ready (session <id>)`。resume の ready 待ちは `ControlWireTests+AgentReady`
-  /// が持つ。
   func testSpawnWaitsForTheFirstIdleAndReportsTheSession() throws {
     let ready = try spawnReady()
     let (control, spawned) = (ready.control, ready.spawned)
@@ -91,8 +67,6 @@ final class OrbeCliAgentPromptProcessTests: OrbeTestCase {
       "人間向けの行は spawned … ready (session <id>): \(plain.stdout)")
   }
 
-  /// 最初の入力を添えた起動も、claude なら最初の idle まで待って session id を返すが、agent はすぐその入力に取り掛かるので
-  /// `ready` は偽。真で返すと、呼び手は作業中の agent へ続けて `prompt_agent` を送ってよいと読む。
   func testSpawnWithAFirstInputWaitsForTheIdleButIsNotReady() throws {
     _ = try stageReportingClaude()
     let control = try startControlProcess(workspaces: ["main"])
@@ -104,11 +78,8 @@ final class OrbeCliAgentPromptProcessTests: OrbeTestCase {
     XCTAssertNil(spawned["timedOut"])
   }
 
-  /// idle が来なければ `--timeout-ms` で exit 124。`--json` は result を stdout へ、非 `--json` は spawned 行を
-  /// 出しつつ理由を stderr へ。result の中身（tabId を捨てない・`ready:false, timedOut:true`）は
-  /// `ControlWireTests+AgentReady` が持つ。
   func testSpawnReadyTimeoutExits124ButKeepsTheLaunch() throws {
-    _ = try stageFakeAgent("claude")  // 何も報告しない claude
+    _ = try stageFakeAgent("claude")
     let control = try startControlProcess(workspaces: ["main"])
     waitForDetection(control, "claude")
 
@@ -126,9 +97,6 @@ final class OrbeCliAgentPromptProcessTests: OrbeTestCase {
       "理由は stderr へ: \(plain.stderr)")
   }
 
-  // MARK: - prompt の終了コードと出力
-
-  /// done は exit 0 で、非 json の stdout は最終応答の本文だけ。`--json` は `{state, message, seq}`。
   func testPromptExitsZeroAndPrintsTheAgentsReply() throws {
     let ready = try spawnReady()
     let (control, tab) = (ready.control, ready.tab)
@@ -150,8 +118,6 @@ final class OrbeCliAgentPromptProcessTests: OrbeTestCase {
     XCTAssertNotNil(result["seq"] as? Int, "seq は done イベントの seq")
   }
 
-  /// `--stdin` は `tab send` と同じ規則で本文を取る。`<tab>` と `--text` / `--stdin` のちょうど一方は
-  /// 必須で、欠けは socket に触れる前の usage エラー。
   func testPromptTakesStdinAndRequiresATabAndOneTextSource() throws {
     for args in [
       ["agent", "prompt", "--text", "x"], ["agent", "prompt", "1"],
@@ -171,8 +137,6 @@ final class OrbeCliAgentPromptProcessTests: OrbeTestCase {
     XCTAssertEqual(outcome.stdout, "reply:from stdin\n")
   }
 
-  /// waiting は exit 3 で stdout は質問文。waiting のエージェントへの次の prompt は何も送らずに
-  /// -32000（exit 1）で拒まれ、状態は waiting のまま。
   func testPromptExitsThreeWhenTheAgentAsksAndRefusesToPromptAWaitingAgent() throws {
     let ready = try spawnReady()
     let (control, tab) = (ready.control, ready.tab)
@@ -198,9 +162,6 @@ final class OrbeCliAgentPromptProcessTests: OrbeTestCase {
       (listed["tabs"] as? [[String: Any]])?.first { $0["tabId"] as? Int == tab }?["agentState"]
         as? String, "waiting", "拒まれた prompt はエージェントを動かしていない")
 
-    // 「何も送られていない」を決定論的に見る: 生の enter（waiting への正規の応答）を送り、偽 claude が
-    // その空行で done を報告するまで待つ。拒んだ text が先に届いていれば PTY 上で enter より前に
-    // 並ぶので、done の時点で画面に写っているはず——写っていなければ送られていない。
     let seq = try XCTUnwrap(listed["seq"] as? Int, "seq の出所")
     let pressed = control.orb(["tab", "key", "\(tab)", "--key", "enter"])
     XCTAssertEqual(pressed.status, 0, "waiting への enter は送れる: \(pressed.stderr)")
@@ -215,7 +176,6 @@ final class OrbeCliAgentPromptProcessTests: OrbeTestCase {
       "拒んだ text がタブに書かれている（waiting へ text＋Enter を打つと承認が確定する）")
   }
 
-  /// clear（SessionEnd）は exit 4 で、文言が無いので stdout は空行。
   func testPromptExitsFourWhenTheSessionEnds() throws {
     let ready = try spawnReady()
     let (control, tab) = (ready.control, ready.tab)
@@ -227,8 +187,6 @@ final class OrbeCliAgentPromptProcessTests: OrbeTestCase {
     XCTAssertEqual(ended.stdout, "\n", "message が無ければ空")
   }
 
-  /// 時間切れは exit 124 で、stdout を汚さず stderr に `timed out`。`--json` の分岐は全コマンド共通の
-  /// `timedOutDie` で、`OrbeCliWaitProcessTests` が持つ。
   func testPromptTimeoutExits124() throws {
     let ready = try spawnReady()
     let (control, tab) = (ready.control, ready.tab)

@@ -1,11 +1,8 @@
 import SwiftUI
 
-/// フルウィンドウ overlay。normal scrim（暗幕＋blur）＋上端 66pt アンカーの作成カード（切替パレットと同位置で
-/// 「その場が差し替わる」体験）。カード幅= min(560, 窓幅−32)。scrim タップで閉じる（＝切替画面へ戻す・clone 待機中は無視）。
 struct WorkspaceCreateOverlay: View {
   @Bindable var model: WorkspaceCreateModel
 
-  /// カード上端の窓上端からの距離・カードの基準幅（切替パレット＝WorkspaceSwitcher と同値）。
   private let topAnchor: CGFloat = 66
   private let cardWidth: CGFloat = 560
 
@@ -14,7 +11,7 @@ struct WorkspaceCreateOverlay: View {
       ZStack(alignment: .top) {
         Scrim(strength: .normal)
           .contentShape(Rectangle())
-          .onTapGesture { if !model.isCloning { model.onDismiss() } }  // clone 待機中は無視
+          .onTapGesture { if !model.isCloning { model.onDismiss() } }
         WorkspaceCreateCard(model: model)
           .frame(width: min(cardWidth, geo.size.width - Theme.Space.bar * 2))
           .padding(.top, topAnchor)
@@ -25,19 +22,13 @@ struct WorkspaceCreateOverlay: View {
   }
 }
 
-/// 作成フォームのカード本体。ヘッダ（◐＋「新規ワークスペース」＋「esc 戻る」ピル）／ソース切替タブ（既存フォルダ /
-/// git clone）／本文（ソース別）／フッター（案内＋「キャンセル」「作成して開く」）。外郭は `GlassPanel(.panel)`。
-/// folder のキーはパス欄／名前欄の `TextField` に集約し、↑↓（補完移動）・⇥（補完確定 or 次の欄へ）・⇧⇥・esc・↵ を捌く。
-/// clone 本文とソースタブ・clone 案内は `WorkspaceCreateCard+Clone.swift`（`WorkspaceCreateCloneForm`）に置く。
 struct WorkspaceCreateCard: View {
   @Bindable var model: WorkspaceCreateModel
-  // 別ファイルの extension（WorkspaceCreateCard+Clone）も読むため internal。
   @Environment(\.localization) var l10n
   private enum Field { case path, name }
   @FocusState private var focus: Field?
   @State private var placement = FocusPlacement<Field>(order: [.path, .name])
 
-  /// 補完ドロップダウンの高さ上限（186pt。超過は内部スクロール）。
   private let suggestionCap: CGFloat = 186
 
   var body: some View {
@@ -52,9 +43,6 @@ struct WorkspaceCreateCard: View {
         footer
       }
     }
-    // folder のとき主入力欄（パス）へ focus を確定する。clone は subview が自前の focus を握る。
-    // 代入は次 runloop tick へ回す——提示直後・ソースタブクリック直後は、新規 mount 直後で field editor が
-    // 未準備／クリックが focus をさらった状態で、同期代入だと focus が乗らない。次 tick で確実に当てる。
     .onChange(of: model.focusToken, initial: true) {
       guard model.source == .folder else { return }
       DispatchQueue.main.async { place(.path) }
@@ -71,7 +59,6 @@ struct WorkspaceCreateCard: View {
     return .handled
   }
 
-  /// パスは続きを打つ値なのでキャレットを末尾に、名前は打ち直すことが多い値なので宣言しない（全選択で入る）。
   private func caretAtEnd(_ field: Field) -> String? {
     switch field {
     case .path: model.path
@@ -79,7 +66,6 @@ struct WorkspaceCreateCard: View {
     }
   }
 
-  /// esc / キャンセル / scrim の畳み込み。clone 実行中は無視（待機を割り込ませない）。
   private func dismissIfIdle() {
     guard !model.isCloning else { return }
     model.onDismiss()
@@ -88,8 +74,6 @@ struct WorkspaceCreateCard: View {
   private var divider: some View {
     Rectangle().fill(Color.theme.surface1).frame(height: Theme.Stroke.hairline)
   }
-
-  // MARK: - ヘッダ
 
   private var header: some View {
     HStack(spacing: Theme.Space.beat) {
@@ -111,17 +95,12 @@ struct WorkspaceCreateCard: View {
     .padding(.vertical, Theme.Space.bar)
   }
 
-  // MARK: - 本文（ソース別）
-
-  /// ソースで本文を差し替える。clone は subview（待機表示の分岐は subview 内）。
   @ViewBuilder private var formBody: some View {
     switch model.source {
     case .folder: folderBody
     case .clone: WorkspaceCreateCloneForm(model: model)
     }
   }
-
-  // MARK: - 本文（既存フォルダ：パス・名前）
 
   private var folderBody: some View {
     VStack(alignment: .leading, spacing: Theme.Space.bar) {
@@ -148,9 +127,6 @@ struct WorkspaceCreateCard: View {
       .tint(Color.theme.accentPrimary)
       .focused($focus, equals: .path)
       .modifier(FieldChrome(focused: focus == .path))
-      // ↑↓＝補完ハイライト移動、⌘↑↓＝先頭/末尾候補へジャンプ、⇥＝候補ありなら確定・無ければ次の欄へ、⇧⇥＝前の欄へ、
-      // esc＝候補ありなら閉じる・無ければ戻る、↵＝候補ありなら確定・無ければ作成。
-      // 矢印は単一の catch-all に集約し ⌘ 有無で分岐する（bare ハンドラが ⌘↑ を食う不確実性を構造で排除）。
       .onKeyPress { press in
         switch press.key {
         case .upArrow:
@@ -177,15 +153,15 @@ struct WorkspaceCreateCard: View {
       }
       .onKeyPress(.backtab) { cycleFocus(forward: false) }
       .onKeyPress(.escape) {
-        if model.dismissSuggestions() { return .handled }  // 候補ありなら閉じるだけ
-        dismissIfIdle()  // 候補なしなら前の画面へ
+        if model.dismissSuggestions() { return .handled }
+        dismissIfIdle()
         return .handled
       }
       .onSubmit {
         if model.suggestions.isEmpty {
-          model.submit()  // 候補なし → 作成
+          model.submit()
         } else {
-          model.acceptSuggestion()  // 候補あり → 確定
+          model.acceptSuggestion()
         }
       }
   }
@@ -195,8 +171,6 @@ struct WorkspaceCreateCard: View {
   }
 
   private var suggestionsDropdown: some View {
-    // 器は popup 級（radius 10）。行は full-bleed（器の角丸でクリップする）＝行側に角丸・余白を
-    // 持たせず、選択塗りは器いっぱいに敷く。
     GlassPanel(level: .popup) {
       VStack(alignment: .leading, spacing: 0) {
         ScrollViewReader { proxy in
@@ -218,7 +192,6 @@ struct WorkspaceCreateCard: View {
     }
   }
 
-  /// ドロップダウン下端: 左にキーヒント（idle）・右端へ件数（muted）を寄せる。
   private var suggestionFooter: some View {
     HStack(spacing: Theme.Space.beat) {
       Text(l10n.string(.wsHintMove))
@@ -243,7 +216,6 @@ struct WorkspaceCreateCard: View {
       Text("▸")
         .font(Font.theme.workspaceName)
         .foregroundStyle(selected ? Color.theme.accentPrimary : Color.theme.stateIdle)
-      // フォルダ名＋末尾に淡いスラッシュ（`name/`＝ディレクトリの符牒）。
       (Text(suggestion.name).foregroundColor(nameColor)
         + Text("/").foregroundColor(Color.theme.stateIdle))
         .font(Font.theme.workspaceName)
@@ -256,7 +228,6 @@ struct WorkspaceCreateCard: View {
         .truncationMode(.tail)
       Spacer(minLength: Theme.Space.tick)
       if suggestion.isRepo {
-        // 素の完了の緑テキスト（ピル塗りにしない）。
         Text("git")
           .font(Font.theme.meta)
           .foregroundStyle(Color.theme.stateDone)
@@ -287,8 +258,8 @@ struct WorkspaceCreateCard: View {
   private var nameField: some View {
     TextField("", text: nameBinding)
       .textFieldStyle(.plain)
-      .font(Font.theme.code)  // パス欄と同寸（type.code＝入力）
-      .foregroundStyle(Color.theme.stateDone)  // 名前欄の文字は done(green)
+      .font(Font.theme.code)
+      .foregroundStyle(Color.theme.stateDone)
       .tint(Color.theme.accentPrimary)
       .focused($focus, equals: .name)
       .modifier(FieldChrome(focused: focus == .name))
@@ -310,15 +281,12 @@ struct WorkspaceCreateCard: View {
       })
   }
 
-  // MARK: - フッター
-
   private var footer: some View {
     HStack(spacing: Theme.Space.beat) {
       footerGuide
         .lineLimit(1)
         .truncationMode(.tail)
       Spacer(minLength: Theme.Space.step)
-      // clone 待機中は 2 ボタンとも無効（キャンセル不可・完了まで待機）。
       Button(l10n.string(.commonCancel)) { dismissIfIdle() }
         .buttonStyle(DSSecondaryButtonStyle())
         .disabled(model.isCloning)
@@ -330,7 +298,6 @@ struct WorkspaceCreateCard: View {
     .padding(.vertical, Theme.Space.bar)
   }
 
-  /// フッター案内（ソース別）。clone 側は `WorkspaceCreateCard+Clone.swift`。
   @ViewBuilder private var footerGuide: some View {
     switch model.source {
     case .folder: folderGuide
@@ -338,8 +305,6 @@ struct WorkspaceCreateCard: View {
     }
   }
 
-  /// folder: 実在時は「作成すると {name}(done) ({path})(idle) が開きます」(muted 基調)。
-  /// 不在時は muted の注記に差し替える（不在パスは「作成して開く」も無効）。
   @ViewBuilder private var folderGuide: some View {
     if model.pathExists {
       (Text(l10n.string(.wsCreateGuideLead)).foregroundColor(Color.theme.textMuted)

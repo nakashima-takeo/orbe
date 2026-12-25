@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ACP の `mcpServers` 送信形（stdio は `type` なし、HTTP は `type: "http"` と空でも `headers`）と、
-/// `mcpCapabilities.http` を広告しないアダプタへの HTTP サーバーの事前除外を守る。
-///
-/// 壊れると何が起きるか: `claude`・`codex` が `headers` 欠落や未対応方式を理由にセッション起動ごと拒否する、
-/// 除外したサーバーが接続ログに残らず利用者が気づけない。
 extension HarnessACPConnectionTests {
   private static let externalServers = [
     HarnessACPMCPServer(

@@ -1,13 +1,6 @@
 import Foundation
 
-/// 本文の写し（UTF-16）。本文を 1KB 程度の塊に分けて要約付きの B 木（`SummaryTree`）に載せ、塊ごとに UTF-16 の長さと
-/// UTF-8 のバイト数と改行の数を束ねる。行とオフセットの変換・部分の取り出し・置換は文書の大きさに依らない（O(log n + k)）。値として写すのは
-/// O(1) で、写しは変わらないので、裏のスレッドがロックも複製も無しで読める。
-///
-/// 行は `\n` だけで割る。CRLF の `\r` は行の中身に残り、単独の `\r`・U+2028・U+2029 は行を割らない（tree-sitter・行差分と
-/// 同じ数え方）。本文が改行で終わるなら、末尾の空行も 1 行。
 public struct TextRope: Sendable {
-  /// 塊の大きさの目安（UTF-16 単位）。置換で小さくなった塊は隣と合わせる。
   static let maximumChunk = 1024
   static let minimumChunk = 512
 
@@ -17,16 +10,12 @@ public struct TextRope: Sendable {
     chunks = SummaryTree(Self.chunked(ContiguousArray(string.utf16)[...]))
   }
 
-  /// 本文の UTF-16 長。
   public var length: Int { chunks.summary.utf16 }
 
-  /// 本文を UTF-8 にしたときのバイト数（サロゲートは片割れごとに 2 バイトで数える——対なら 4 バイト）。
   public var utf8Length: Int { chunks.summary.utf8 }
 
-  /// 行の数（本文が改行で終わるときの末尾の空行を含む）。
   public var lineCount: Int { chunks.summary.newlines + 1 }
 
-  /// 0 始まりの行の先頭オフセット。行の数を越える行は本文の長さ。
   public func lineStart(_ row: Int) -> Int {
     guard row > 0 else { return 0 }
     guard row < lineCount else { return length }
@@ -34,12 +23,10 @@ public struct TextRope: Sendable {
     return before.utf16 + Int(chunks[index].newlines[row - 1 - before.newlines]) + 1
   }
 
-  /// 0 始まりの行の終わり（次の行頭。最後の行なら本文の長さ）。
   public func lineEnd(_ row: Int) -> Int {
     row + 1 < lineCount ? lineStart(row + 1) : length
   }
 
-  /// 0 始まりの行の中身の区間（行末の `\n` と、その前の `\r` を除く）。負の行は先頭、行の数を越える行は末尾の空区間。
   public func contentRange(ofRow row: Int) -> NSRange {
     guard row >= 0 else { return NSRange(location: 0, length: 0) }
     guard row < lineCount else { return NSRange(location: length, length: 0) }
@@ -49,28 +36,23 @@ public struct TextRope: Sendable {
     return NSRange(location: start, length: end - start)
   }
 
-  /// オフセットを含む行（その前にある `\n` の数）。
   public func row(containing offset: Int) -> Int {
     let offset = min(max(0, offset), length)
     guard let (index, before) = chunk(containing: offset) else { return 0 }
     return before.newlines + chunks[index].newlines(before: offset - before.utf16)
   }
 
-  /// オフセットが属する行と、行頭からの距離（UTF-16 単位）。
   public func point(at offset: Int) -> TextPoint {
     let row = row(containing: offset)
     return TextPoint(row: row, column: offset - lineStart(row))
   }
 
-  /// 区間の行（0 始まり・両端を含む）。空の区間はその位置の行 1 つ。
   public func rows(of range: NSRange) -> ClosedRange<Int> {
     let first = row(containing: range.location)
     let last = range.length > 0 ? row(containing: NSMaxRange(range) - 1) : first
     return first...max(first, last)
   }
 
-  /// 昇順で重ならない区間の列それぞれの行（`rows(of:)` と同じ答え）。塊を前から 1 度だけ辿り、区間の無い塊は改行数の
-  /// 要約で読み飛ばす（O(辿る塊 + 区間の数)）——検索の一致（上限 2 万件）を描画のたびに行へ写すため。
   public func rows(ofAscending ranges: [NSRange]) -> [ClosedRange<Int>] {
     guard let first = ranges.first else { return [] }
     var cursor = RowCursor(self, from: first.location)
@@ -81,11 +63,9 @@ public struct TextRope: Sendable {
     }
   }
 
-  /// 減らないオフセットの列の行を、塊を前から辿って出す。
   private struct RowCursor {
     private var chunks: SummaryTree<Chunk>.Elements
     private var current: Chunk?
-    /// 今の塊の先頭のオフセットと、その前の改行の数。
     private var chunkStart = 0
     private var newlinesBefore = 0
 
@@ -113,7 +93,6 @@ public struct TextRope: Sendable {
     }
   }
 
-  /// 区間の UTF-16 単位（本文の外は切り詰める）。
   public func units(in range: NSRange) -> ContiguousArray<UInt16> {
     let start = min(max(0, range.location), length)
     let end = min(max(start, NSMaxRange(range)), length)
@@ -131,8 +110,6 @@ public struct TextRope: Sendable {
     return result
   }
 
-  /// 連続する行 `rows` の行頭のオフセット（`rows.count + 1` 個。最後は最後の行の終わり）。改行の位置を塊から引き、塊を
-  /// 移るときだけ木を引く——長い行が続いても、行の間の本文は読まない。
   public func lineStarts(_ rows: Range<Int>) -> [Int] {
     var result: [Int] = []
     result.reserveCapacity(rows.count + 1)
@@ -162,8 +139,6 @@ public struct TextRope: Sendable {
     return result
   }
 
-  /// 連続する行 `rows` の頭——行頭のオフセット（`lineStarts`）と、それぞれの行の先頭 `limit` 単位（行末の改行を含みうる）
-  /// を 1 つの列に続けたもの。長い行が続いても読むのは頭だけ。
   public func lineHeads(_ rows: Range<Int>, limit: Int) -> LineHeads {
     let starts = lineStarts(rows)
     var units = ContiguousArray<UInt16>()
@@ -197,7 +172,6 @@ public struct TextRope: Sendable {
     return LineHeads(starts: starts, units: units, bounds: bounds)
   }
 
-  /// 区間の文字列。単独のサロゲートもそのまま保つ（NSString と同じ）。
   public func substring(_ range: NSRange) -> String {
     let units = units(in: range)
     return units.withUnsafeBufferPointer { buffer in
@@ -206,11 +180,8 @@ public struct TextRope: Sendable {
     }
   }
 
-  /// 塊 1 つが持ちうる単位の数の上限（サロゲートの対を割らないときの 1 単位を含む）。
   static let chunkCapacity = maximumChunk + 1
 
-  /// `offset` から、それを含む塊の終わりまでの単位を `buffer` の先頭へ写し、写した数を返す（`buffer` に収まる分だけ。
-  /// 本文の終わりなら 0）。tree-sitter の読み口——読むたびに確保せず、同じバッファを使い回す。
   func copyChunk(at offset: Int, into buffer: UnsafeMutableBufferPointer<UInt16>) -> Int {
     guard offset >= 0, offset < length, let (index, before) = chunk(containing: offset) else {
       return 0
@@ -224,8 +195,6 @@ public struct TextRope: Sendable {
     return count
   }
 
-  /// 本文全体を連続した UTF-16 の列に写す（O(n)）。打鍵の経路では呼ばない——使うのは裏の仕事（検索・出現・行差分）と
-  /// 保存。
   public func contiguousUnits() -> ContiguousArray<UInt16> {
     var result = ContiguousArray<UInt16>()
     result.reserveCapacity(length)
@@ -233,12 +202,10 @@ public struct TextRope: Sendable {
     return result
   }
 
-  /// 保存する UTF-8 のバイト列（単独のサロゲートは U+FFFD）。
   public func utf8Data() -> Data {
     Data(String(decoding: contiguousUnits(), as: UTF16.self).utf8)
   }
 
-  /// 中身（UTF-16 の列）が同じか。塊の切れ目に依らず比べ、最初の違いで打ち切る。
   public func hasSameContent(as other: TextRope) -> Bool {
     guard length == other.length else { return false }
     var mine = chunks.elements(from: 0)
@@ -263,7 +230,6 @@ public struct TextRope: Sendable {
     return true
   }
 
-  /// 本文の UTF-16 単位を先頭から読む（塊を順に辿る）。
   public var utf16: UTF16View { UTF16View(chunks: chunks.elements(from: 0)) }
 
   public struct UTF16View: Sequence, IteratorProtocol {
@@ -286,12 +252,10 @@ public struct TextRope: Sendable {
     }
   }
 
-  /// 区間を置き換える。置き換える区間に掛かる塊だけを組み直し、小さくなりすぎた塊は隣と合わせる。
   public mutating func replace(_ range: NSRange, with replacement: String) {
     replace(range, with: ContiguousArray(replacement.utf16))
   }
 
-  /// 区間を UTF-16 の単位の列で置き換える（サロゲートの対の片割れもそのまま持つ）。
   public mutating func replace(_ range: NSRange, with inserted: ContiguousArray<UInt16>) {
     let start = min(max(0, range.location), length)
     let end = min(max(start, NSMaxRange(range)), length)
@@ -317,7 +281,6 @@ public struct TextRope: Sendable {
     chunks.replaceSubrange(lower..<(upper + 1), with: Self.chunked(units[...]))
   }
 
-  /// オフセットを含む塊（本文の終わりなら最後の塊）と、その前の要約。本文が空なら nil。
   private func chunk(containing offset: Int) -> (Int, Summary)? {
     guard !chunks.isEmpty else { return nil }
     guard offset < length else {
@@ -327,8 +290,6 @@ public struct TextRope: Sendable {
     return chunks.locate(max(0, offset), by: \.utf16)
   }
 
-  /// 単位の列を、大きさを揃えた `maximumChunk` 以下の塊に分ける。サロゲートの対は塊の境で割らず、そのときだけ塊が
-  /// 1 単位超える。
   private static func chunked(_ units: ArraySlice<UInt16>) -> [Chunk] {
     guard !units.isEmpty else { return [] }
     let parts = (units.count + maximumChunk - 1) / maximumChunk
@@ -350,22 +311,17 @@ public struct TextRope: Sendable {
   }
 }
 
-/// 連続する行の頭（`TextRope.lineHeads`）。
 public struct LineHeads: Sendable {
-  /// 行頭のオフセット（行の数 + 1 個。最後は最後の行の終わり）。
   public let starts: [Int]
   let units: ContiguousArray<UInt16>
   let bounds: [Int]
 
-  /// 読んだ単位の数（全部の行の頭の長さの和）。
   public var unitCount: Int { units.count }
 
-  /// `index` 番目の行の頭。
   public func head(_ index: Int) -> ArraySlice<UInt16> {
     units[bounds[index]..<bounds[index + 1]]
   }
 
-  /// `index` 番目の行の頭が行の終わり（改行を含む）まで届いているか。
   public func isComplete(_ index: Int) -> Bool {
     bounds[index + 1] - bounds[index] == starts[index + 1] - starts[index]
   }

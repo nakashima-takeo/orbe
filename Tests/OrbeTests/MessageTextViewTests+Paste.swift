@@ -4,9 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 欄への貼り付け。
-///
-/// 壊れると何が起きるか。1 行の欄へ改行が入る。貼り付けた文だけ字体が変わる。直前の打鍵ごと取り消される。
 extension MessageTextViewTests {
   func testPasteInsertsPlainTextWithFieldAttributesAndUndoesAlone() throws {
     let field = pasteField()
@@ -35,7 +32,6 @@ extension MessageTextViewTests {
     XCTAssertEqual(field.string, "a b c d")
   }
 
-  /// 変換中に貼り付けると、変換中の文字を確定してからその後ろへ入れる。
   func testPasteConfirmsCompositionBeforeInserting() {
     let field = pasteField()
     field.setMarkedText(

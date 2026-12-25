@@ -4,18 +4,10 @@ import XCTest
 
 @testable import Orbe
 
-/// 親 `s1` の別 CLI への親ハンドオフ（`HarnessHub.handoffRoot`）を本物の `orbe-fake-acp`・`orbe-mcp`・
-/// オンディスク SQLite 越しに守る。make-before-break の確定・引き継ぎ文脈の 1 回注入・境界ログと
-/// `s1.kind` の原子永続化・再起動復元・未実体化時の静かな置換を対象にする。
-///
-/// 壊れると何が起きるか: 切替後も旧 CLI で動き続ける、引き継ぎ文脈が欠落・再注入される、
-/// 再起動や閉じた会話一覧で旧 CLI に戻る、空会話の初回送信で無関係な旧 CLI の接続記録が DB に残る。
 @MainActor
 final class HarnessParentHandoffEngineTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
 
-  /// 実体化済み会話の切替で、新親の `session/new` にだけ引き継ぎ文脈が載り、境界ログと新しい `s1` が
-  /// 1 回の同期で DB に残る。閉じた会話一覧は新 CLI を示し、再起動は新 CLI の `session/resume` で再注入しない。
   func testMaterializedHandoffInjectsContextOncePersistsAndRestoresWithNewCLI() throws {
     let dumpPath = TestScratch.caseDir.appendingPathComponent("codex-session.json").path
     let launcher = Support.fakeLauncher(argsByKind: [.codex: ["--dump-session", dumpPath]])
@@ -92,8 +84,6 @@ final class HarnessParentHandoffEngineTests: OrbeTestCase {
       "再起動復元では引き継ぎ文脈を再注入しない")
   }
 
-  /// 未実体化（0 ターン目）の切替は引き継ぎ注入と境界ログを行わず、旧親の初期接続を
-  /// 新親の非再開 `.connected` へ置き換える。DB は初回送信まで作らず、初回送信で新 CLI の `s1` として残る。
   func testUnmaterializedHandoffSilentlyReplacesInitialConnectionWithoutLogOrInjection() throws {
     let dumpPath = TestScratch.caseDir.appendingPathComponent("agy-session.json").path
     let launcher = Support.fakeLauncher(argsByKind: [.agy: ["--dump-session", dumpPath]])
@@ -135,8 +125,6 @@ final class HarnessParentHandoffEngineTests: OrbeTestCase {
     XCTAssertEqual(savedInfo.model, "fake-large")
   }
 
-  /// 確定直後は旧 CLI の接続が回収中として `isKindInUse` に残り、`waitpid` 完了で外れる。新 CLI が旧 CLI と
-  /// 同じ `toolCallId` を再利用しても、旧世代の完了済みツールと照合せず新しいツールとして記録する。
   func testOldCLIStaysInUseUntilReapedAndReusedToolCallIdStartsNewTool() throws {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(kind: .claude))
@@ -172,7 +160,6 @@ final class HarnessParentHandoffEngineTests: OrbeTestCase {
   }
 }
 
-/// 親ハンドオフのテストで共有する読み取りヘルパ。
 @MainActor
 enum HarnessParentHandoffTestSupport {
   static func systemPromptText(_ dump: HarnessJSONValue) -> String? {

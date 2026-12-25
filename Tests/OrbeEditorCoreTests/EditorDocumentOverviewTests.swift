@@ -4,8 +4,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 文書が面と配り先へ出すもの——インデント単位と改行の作法は文書が検出して面へ押す（開いたとき・丸ごと置き換え）、役割の
-/// 区間は役割の並びから窓ごとに答える、本文の変化は写しの更新の後に配り先へ届き、裏から届いた役割の変化は面へ届く。
 @MainActor
 final class EditorDocumentOverviewTests: XCTestCase {
   private let registry = LanguageRegistry(queriesRoot: Queries.root)
@@ -40,9 +38,6 @@ final class EditorDocumentOverviewTests: XCTestCase {
     XCTAssertEqual(surface.lineBreak, .lf, "改行の作法も検出し直して押す")
   }
 
-  /// 束は後ろから当たり、配り先には束ごとに 1 回、適用した順の編集（どれもその直前の本文の座標で、変わらない先頭と末尾を
-  /// 落としたもの）が届く。版は編集 1 つで 1 進む。壊れると、複数の区間を変える操作（字下げの undo など）で写しがずれる、
-  /// 配り先が途中の本文を見る。
   func testABatchIsAppliedFromTheBackAndReachesReceiversOnce() throws {
     let opened = try open("b.txt", "aa\nbb\ncc\n")
     let (document, surface) = (opened.document, opened.surface)
@@ -78,7 +73,6 @@ final class EditorDocumentOverviewTests: XCTestCase {
       "変わらない先頭を落とす")
   }
 
-  /// 役割の区間は構文層の区間を後勝ちで平らにした、重ならない昇順の列で、窓の中だけを答える。
   func testRoleSpansAreFlatNonOverlappingAndInsideTheWindowOnly() throws {
     let text = "// head\nlet a = 1 // tail\n/* block */\n"
     let document = try open("c.swift", text).document
@@ -106,8 +100,6 @@ final class EditorDocumentOverviewTests: XCTestCase {
     XCTAssertEqual(plain.roles.roles(in: NSRange(location: 0, length: 5)), [], "文法が無ければ空")
   }
 
-  /// 束の中の行の数を変える編集ごとにハンクをずらしても、行の印は束ごとに 1 回押し、配り先は行ごとの増減が分かる
-  /// 編集の列を受ける。壊れると、複数の区間を変える操作で面が途中の行数の印を描き、配り先が行の増減を取り違える。
   func testLineMarksArePushedOncePerBatchAndReceiversSeeTheRowsOfEachEdit() throws {
     let opened = try open("h.txt", "aa\nbb\ncc\n")
     let (document, surface) = (opened.document, opened.surface)
@@ -125,8 +117,6 @@ final class EditorDocumentOverviewTests: XCTestCase {
     XCTAssertEqual(rows, [[1, 2, 1], [0, 0, 1]], "後ろの改行を消す編集、前に改行を足す編集の順")
   }
 
-  /// 本文の通知は写しの更新の後——通知の中で読む本文と役割の並びは新しい本文の長さで、役割は編集に合わせてずらした前の
-  /// もの（挿した字は隣の連なりを引き継ぐ）。正しい役割は裏から届き、変わった区間が面へ「役割が変わった」で届く。
   func testTextChangeArrivesAfterTheCopyAndRolesFollowFromTheBackground() throws {
     let opened = try open("t.swift", "let a = 1\n")
     let (document, surface) = (opened.document, opened.surface)
@@ -159,7 +149,6 @@ final class EditorDocumentOverviewTests: XCTestCase {
       document.roles.roles(in: NSRange(location: 0, length: 15)), "面は知らせで同じ版の役割を引く")
   }
 
-  /// 選択の先頭の語は、その行の本文（改行を除く）から、長い行ならキャレットの前後の窓だけを読んで探す。
   func testWordAtTheSelectionReadsTheLineOrItsWindow() throws {
     let long = String(repeating: "a", count: 400) + " " + String(repeating: "b", count: 1500)
     let opened = try open("w.txt", "x yy\r\n" + long + "\n")

@@ -5,11 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ▾ メニュー保持中の先行部分操作失敗に対するスナップショット捕捉、および先行 `unknown` 残存・
-/// index 不変時の `unstagePartial` 失敗に対する行反映前コミット拒否の回帰テスト。
 extension ScmOwnWritesTests {
-  /// 部分ステージ実行中に取得した写し（▾ メニュー表示中に相当）は、表示中に外部変更で先行操作が
-  /// 失敗完了し行が最新へ追いついた後でも、`amend`・`commitAndPush` を `.contentMismatch` で拒否する。
   func testMenuSnapshotCapturedDuringInFlightPartialStageRefusesAfterExternalFailure() throws {
     try verifyMenuSnapshotAfterInFlightPartialStage(kind: .amend, addingOrigin: false) {
       $0.amend()
@@ -77,8 +73,6 @@ extension ScmOwnWritesTests {
     }
   }
 
-  /// 先行する自分の書き込みで `unknown` が残る状態での `unstagePartial` 失敗、および index OID 不変で
-  /// `unstagePartial` が失敗した直後（行反映前）のコミットは、いずれも `.contentMismatch` で拒否される。
   func testFailedPartialUnstageBeforeRowRebuildRefusesWithPriorUnknownAndUnchangedIndex() throws {
     try verifyPriorUnknownThenFailedPartialUnstage()
     try verifyUnchangedIndexFailedPartialUnstage()
@@ -102,7 +96,6 @@ extension ScmOwnWritesTests {
     let headOid = repo.git(["rev-parse", "HEAD:a.txt"]).stdoutText
       .trimmingCharacters(in: .whitespacesAndNewlines)
 
-    // 行を隠したまま自分の stage を通して unknown へ入れ、続けて外部 git add で unstagePartial を失敗させる。
     panel.isShown = false
     panel.stage(panel.changes.changes.map(\.row))
     pumpMain(until: { panel.control.operations.isEmpty }, timeout: 20, "先行 stage 完了")
@@ -149,7 +142,6 @@ extension ScmOwnWritesTests {
       .trimmingCharacters(in: .whitespacesAndNewlines)
     let headBefore = repo.head()
 
-    // index OID 不変のまま unstagePartial を失敗（expectedHead 不一致）させ、行反映前にコミットする。
     panel.unstagePartial(
       GitPartialUnstage(
         path: "a.txt", originalPath: nil,

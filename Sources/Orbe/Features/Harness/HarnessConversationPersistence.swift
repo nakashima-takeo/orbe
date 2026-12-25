@@ -1,14 +1,8 @@
 import Foundation
 @preconcurrency import OrbeSessionLog
 
-/// ハーネス会話 DB の永続入口。state の `harness/conversations/` フォルダの SQLite DB（`StateDatabase`）を開く。
 enum HarnessConversationPersistence {
   static let version: Int32 = 5
-  /// v3 はスキーマ不変。`entry_type = "parent-handoff"` を読めない旧版が DB を開かず原本に触れないよう版だけを上げる。
-  /// v4 は `sessions` を作り直す（子の役割なしの許可・`auto_fallback_disabled` 列の追加）。表の `CHECK` は
-  /// `ALTER TABLE` で変えられないため新しい表へ写して差し替える。自己参照の外部キーは差し替え後の名前
-  /// `sessions` で書く（写し先の名前で書くと、外部キーを切った改名の後もその名前を指したまま残る）。
-  /// v5 は `stashes` を足す。
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(
@@ -91,7 +85,6 @@ enum HarnessConversationPersistence {
     }
   }
 
-  /// テスト専用 seam。`TestIsolation.beginCase()` が `caseDir/harness/conversations` へ無条件設定する。
   nonisolated(unsafe) static var folderOverride: URL?
 
   static var folder: URL? {
@@ -155,7 +148,6 @@ enum HarnessConversationPersistence {
   }
 }
 
-/// 閉鎖済み会話のメタ情報。空文字タイトルは `nil` に正規化し制御文字・Bidi を無害化する。
 struct HarnessConversationClosure: Equatable, Sendable {
   let closedAt: Date
   let origin: SessionEvent.CloseOrigin
@@ -194,7 +186,6 @@ struct HarnessSavedSession: Equatable, Sendable {
   let roleSource: HarnessRoleSource?
   let model: String?
   let agentSessionId: String
-  /// 明示指定の CLI・モデルで起動した子で、枠切れでも自動で引き継がない（親は常に `false`）。
   let autoFallbackDisabled: Bool
   let entries: [HarnessEntry]
 

@@ -1,6 +1,5 @@
 import Foundation
 
-/// ハーネスの表示名・Attention 文言・終了／閉鎖確認・ストリーム UI の文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let harnessTable: [L10nKey: (ja: String, en: String)] =
     harnessShellTable

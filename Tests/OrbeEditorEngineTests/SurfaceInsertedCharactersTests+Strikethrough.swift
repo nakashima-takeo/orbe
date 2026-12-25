@@ -4,10 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 差し込んだ字の取り消し線。壊れると、diff の消えた字の線が、折り返した段に出ない・字に隠れて途切れる・地とずれる。
 extension SurfaceInsertedCharactersTests {
-  /// 取り消し線は、差し込んだ字が折り返しても段ごとに地と同じ幅で、段の縦の中央に引く。字の上に描くので、字と重なる所でも
-  /// 線の色が途切れない。
   func testTheStrikethroughCrossesTheGlyphsOnEverySegment() throws {
     let removed = long("old", words: 24)
     let opened = try open("let new = 1\n", name: "a.txt", size: size)

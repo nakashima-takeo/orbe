@@ -1,6 +1,5 @@
 import Foundation
 
-/// 接続ログ（初回・再開・ハンドオフ後の接続）と、接続時に送らなかった外部 MCP サーバーの理由行。
 extension HarnessStreamEntryMapper {
   static func mapConnected(id: String, info: HarnessConnectedEntry) -> HarnessStreamLogItem {
     let safeAgent = HarnessTextSanitizer.sanitizeTitle(info.agent)
@@ -40,7 +39,6 @@ extension HarnessStreamEntryMapper {
       bodyBlocks: body.build())
   }
 
-  /// 外部 MCP サーバーの除外理由行。サーバー名は無害化して出す。
   static func mcpExclusionDetail(_ excluded: HarnessExcludedMCPServer) -> HarnessDisplayText {
     .formatString(
       mcpExclusionKey(excluded.reason), HarnessTextSanitizer.sanitizeTitle(excluded.name))

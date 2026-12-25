@@ -6,18 +6,13 @@ import XCTest
 
 @testable import Orbe
 
-/// 「すべての変更」の結合境界——`ScmPanel.file(of:)` 経由の見出しバッジと開ける可否、0 件時の「変更なし」表示、
-/// 狭幅時の上のバーの一覧タイトル下限幅。
 extension SourceControlPaneTests {
-  /// 「すべての変更」一覧の各区画見出しは `ScmChanges.all` 由来の状態の字と開ける可否を表示し、
-  /// 未追跡ファイルをステージすると集合ハッシュ不変のまま見出しの状態の字が `U` → `A` へ更新される。
   func testAllChangesHeadersReflectCombinedBadgesAndUpdateWhenUntrackedIsStaged() throws {
     let repo = try TempGitRepo()
     try repo.write("du.txt", "orig\n")
     XCTAssertTrue(repo.git(["add", "du.txt"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "du"]).isSuccess)
 
-    // AM / AD / DU / U の 4 状態を用意する。
     try repo.write("am.txt", "v1\n")
     XCTAssertTrue(repo.git(["add", "am.txt"]).isSuccess)
     try repo.write("am.txt", "v2\n")
@@ -42,14 +37,11 @@ extension SourceControlPaneTests {
     XCTAssertEqual(header("du.txt")?.canOpenFile, true)
     XCTAssertEqual(header("u.txt")?.badge, .untracked)
 
-    // 未追跡をステージしても集合は変わらず同じ一覧インスタンスのまま、見出しバッジだけ U → A へ更新される。
     XCTAssertTrue(repo.git(["add", "u.txt"]).isSuccess)
     pumpMain(until: { header("u.txt")?.badge == .added }, "見出しのバッジが U → A に更新される")
     XCTAssertTrue(hosted.pane.diffList === list, "集合不変なので一覧を作り直さない")
   }
 
-  /// 変更 0 件の git リポジトリで Changes を出すと「変更なし」画面（`faceHost`）が描かれ、
-  /// 0 件時に行なし個別から「一覧」を押しても差分を閉じて「変更なし」へ戻る。
   func testZeroChangesAndRowlessBackAtZeroChangesShowEmptyView() throws {
     let repo = try TempGitRepo()
     let hosted = host(repo)
@@ -59,7 +51,6 @@ extension SourceControlPaneTests {
     XCTAssertFalse(hosted.pane.faceHost.isHidden, "0 件時は「変更なし」を表示する")
     pumpMain(until: { (try? self.isBlank(hosted.pane.faceHost)) == false }, "「変更なし」が描画される")
 
-    // 行の無いファイルを openDiff で開いたあと「一覧」を押すと、戻り先が無いので差分を閉じて「変更なし」へ戻る。
     let key = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree)
     try hosted.tab.group.openDiff(key)
     XCTAssertEqual(hosted.pane.diff?.id, key)
@@ -72,8 +63,6 @@ extension SourceControlPaneTests {
     XCTAssertFalse(hosted.pane.faceHost.isHidden, "再び「変更なし」を表示する")
   }
 
-  /// 左列を閉じた狭幅の上のバーで `.list(.allChanges)` / `.list(.section(...))` の項目ボタンは
-  /// `EditorReadableName` により読める下限幅を保ち、`▾` だけの幅へ潰れない。
   func testNarrowBarKeepsReadableTitleFloorForAllChangesAndSectionLists() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -84,7 +73,6 @@ extension SourceControlPaneTests {
       until: { hosted.pane.shell.currentItem == .list(.allChanges) },
       "左列を閉じると上のバーに「すべての変更」が出る")
 
-    // 読める下限幅の参照: 現在の言語の実タイトル先頭 1 字＋「…」の幅 + 実トークン装飾幅（36pt）。
     let language = hosted.pane.localization.language
     let decoration =
       Theme.Layout.editorItemButtonPadX * 2 + Theme.Layout.editorItemButtonGap
@@ -100,7 +88,6 @@ extension SourceControlPaneTests {
     let stagedFloor = floorWidth(of: .editorScmListTitleStaged)
     XCTAssertGreaterThan(allChangesFloor, 10, "前提: 下限 1 字＋「…」の幅が測れる")
 
-    // 狭い窓幅（ブランチ札等を落とさせる幅）にしても、項目ボタンは先頭 1 字＋「…」と装飾幅を下回らない。
     let narrowWidth: CGFloat = 280
     hosted.window.setContentSize(NSSize(width: narrowWidth, height: 400))
     hosted.pane.frame = NSRect(x: 0, y: 0, width: narrowWidth, height: 400)
@@ -112,7 +99,6 @@ extension SourceControlPaneTests {
       allChangesWidth, allChangesFloor + decoration - 0.5,
       "狭幅でも「すべての変更」ボタンが「…」のみへ潰れず読める下限幅を保つ")
 
-    // 区分一覧へ切り替えても同じく読める下限幅を保つ。
     hosted.scm.click(
       try XCTUnwrap(hosted.scm.layout.index[.section(.staged)]), in: hosted.scm.layout)
     pumpMain(
@@ -126,8 +112,6 @@ extension SourceControlPaneTests {
       "狭幅でも区分一覧ボタンが読める下限幅を保つ")
   }
 
-  /// status 再構築中（`changesArePending == true`）に帯「すべて表示」・⌘P 親行（`openScmList`）・
-  /// 個別の「一覧」を押しても、左列の選択同期が黙殺されず本体の一覧と揃う。初回構築前の一覧開きも行の到着時に揃う。
   func testListRevealSyncsSelectionWhileChangesArePending() throws {
     let repo = try TempGitRepo()
     try repo.write("s.txt", "staged\n")
@@ -138,7 +122,6 @@ extension SourceControlPaneTests {
       until: { hosted.pane.shownScmList == .allChanges && !hosted.scm.changesArePending },
       "前提: すべての変更一覧が揃う")
 
-    // 1. 帯「すべて表示」: ステージ済み一覧で status 再構築中に押しても .allChanges が選ばれる。
     hosted.scm.click(
       try XCTUnwrap(hosted.scm.layout.index[.section(.staged)]), in: hosted.scm.layout)
     XCTAssertEqual(hosted.scm.selection, .section(.staged))
@@ -151,7 +134,6 @@ extension SourceControlPaneTests {
     pumpMain(until: { !hosted.scm.changesArePending }, "再構築完了後も同期を保つ")
     XCTAssertEqual(hosted.scm.selection, .allChanges)
 
-    // 2. ⌘P 親行（openScmList）: 再構築中に区分一覧を開いても左列が同期する。
     hosted.scm.statusDidChange()
     XCTAssertTrue(hosted.scm.changesArePending)
     hosted.pane.openScmList(.section(.changes), .browse)
@@ -160,7 +142,6 @@ extension SourceControlPaneTests {
     pumpMain(until: { !hosted.scm.changesArePending }, "再構築完了")
     XCTAssertEqual(hosted.scm.selection, .section(.changes))
 
-    // 3. 個別の「一覧」: 再構築中に戻っても左列が戻り先一覧へ同期する。
     hosted.scm.click(try row(hosted, .changes, "a.txt"), in: hosted.scm.layout)
     let single = try XCTUnwrap(hosted.pane.diffList)
     let key = try XCTUnwrap(hosted.pane.diff?.id)
@@ -172,7 +153,6 @@ extension SourceControlPaneTests {
     pumpMain(until: { !hosted.scm.changesArePending }, "再構築完了")
     XCTAssertEqual(hosted.scm.selection, .section(.changes))
 
-    // 4. 初回構築前（layout が空）に一覧を表示して revealListRow した場合は、最初の行の組が届いた時点で左列が同期する。
     let fresh = host(repo)
     XCTAssertTrue(fresh.scm.layout.items.isEmpty)
     XCTAssertTrue(fresh.scm.changesArePending)
@@ -183,8 +163,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(fresh.scm.selection, .section(.staged), "初回構築後に保留していた一覧行が選ばれる")
   }
 
-  /// status 再構築中（`changesArePending == true`）に行の無いファイルの `openDiff` を呼ぶと、古い選択が即座に外れ、
-  /// 構築完了後も残留しない。
   func testRowlessOpenDiffWhileChangesArePendingClearsStaleSelection() throws {
     let repo = try TempGitRepo()
     try repo.write("clean.txt", "same\n")
@@ -205,7 +183,6 @@ extension SourceControlPaneTests {
     XCTAssertNil(hosted.scm.selection, "構築完了後も古い選択が残留しない")
   }
 
-  /// 区分の一覧の先頭の帯（`ScmListLead`）は、狭幅でも左のタイトル・件数と右寄せボタン群が重ならず枠内に収まる。
   func testScmListLeadNeverOverlapsLabelsAndButtonsAtNarrowWidths() {
     var entries: [String: GitStatus.Entry] = [:]
     for i in 0..<12 {
@@ -287,7 +264,6 @@ extension SourceControlPaneTests {
     }
   }
 
-  /// `view` が何も描かない（全画素が透明）。
   private func isBlank(_ view: NSView) throws -> Bool {
     let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
     view.cacheDisplay(in: view.bounds, to: rep)
