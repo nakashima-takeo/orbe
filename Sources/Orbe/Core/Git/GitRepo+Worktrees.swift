@@ -229,9 +229,15 @@ extension GitRepo {
     path: String, base: String, newBranch: GitNewBranch?, mainWorktree: String,
     handle: GitRunner.Handle = .init(), completion: @escaping (GitFailure?) -> Void
   ) {
-    createWorktree(at: path, mainWorktree: mainWorktree, handle: handle, completion: completion) {
-      self.runWorktreeAdd(
-        path: path, base: base, newBranch: newBranch, handle: handle, completion: $0)
+    createWorktree(
+      at: path, mainWorktree: mainWorktree, handle: handle, completion: completion
+    ) { done in
+      self.runWorktreeAdd(path: path, base: base, newBranch: newBranch, handle: handle) {
+        // post-checkout hook は worktree が出来上がった**後**に走る。hook が返らず打ち切った場合、
+        // worktree 自体は完成している。失敗として返すと、実在する worktree を指したまま再実行が
+        // `fatal: a branch named 'x' already exists` で詰む——直した数より多く壊す。実体があるなら成功。
+        if case .hookTimedOut = $0 { done(nil) } else { done($0) }
+      }
     }
   }
 
@@ -278,16 +284,11 @@ extension GitRepo {
         completion(nil)
         return
       }
-      // post-checkout hook は worktree が出来上がった**後**に走る。hook が返らず打ち切った場合、
-      // worktree 自体は完成している。失敗として返すと、実在する worktree を指したまま再実行が
-      // `fatal: a branch named 'x' already exists` で詰む——直した数より多く壊す。実体があるなら成功。
-      //
-      // ただし実体の有無が「checkout 完走」を意味するのは **git が終了した後**だけ。git は `.git` を
+      // 実体の有無が「checkout 完走」を意味するのは **git が終了した後**だけ。git は `.git` を
       // checkout の前に書き、打ち切られると作りかけを自分で消す。猶予内に終了を観測できなかった場合の
       // `.git` は「まだ checkout 中」か「今まさに消している最中」でありうるので、読み替えてはいけない。
       if output.timedOut, output.exited, GitRepo.worktreeIsPresent(at: path) {
-        completion(nil)
-        return
+        return completion(.hookTimedOut("post-checkout"))
       }
       // 作れなかった worktree は git が自分で消すので、出来上がっているなら、失敗したのは最後に走る hook。
       if output.ending == .completed, !wasIntact,

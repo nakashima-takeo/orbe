@@ -94,6 +94,9 @@ final class JobWorktrees {
     case .timedOut: "git did not respond"
     case .hook(let name, let status, let output):
       "the \(name) hook failed with exit code \(status)" + (output.isEmpty ? "" : ": \(output)")
+    case .hookTimedOut(let name):
+      "the \(name) hook was stopped after printing nothing for "
+        + "\(Int(GitRunner.idleTimeout)) seconds"
     case .reason(let reason): reason
     }
   }

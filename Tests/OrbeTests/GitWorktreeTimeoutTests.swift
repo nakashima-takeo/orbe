@@ -67,4 +67,21 @@ final class GitWorktreeTimeoutTests: OrbeTestCase {
     XCTAssertTrue(
       GitRunner.shared.runSync(["status", "--porcelain"], cwd: path).stdoutText.isEmpty)
   }
+
+  func testAMarkedCreationFailsWhenTheHookIsStopped() throws {
+    try fixture.installHook("post-checkout", body: fixture.waitingBody)
+    var failure: GitFailure??
+    repo.addWorktree(
+      GitMarkedWorktree(
+        path: fixture.worktreePath, branch: "made", commit: "main", mainWorktree: fixture.root,
+        mark: GitCreationMark(creator: "test")),
+      handle: .init()
+    ) { failure = $0 }
+    XCTAssertTrue(fixture.pumpUntilHung())
+    fixture.expireIdleLimit(on: clock, until: { failure != nil })
+    XCTAssertEqual(failure, .hookTimedOut("post-checkout"))
+    XCTAssertEqual(
+      JobWorktrees.text(.hookTimedOut("post-checkout")),
+      "the post-checkout hook was stopped after printing nothing for 120 seconds")
+  }
 }
