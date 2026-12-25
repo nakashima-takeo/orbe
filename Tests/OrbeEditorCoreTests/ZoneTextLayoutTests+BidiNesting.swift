@@ -6,22 +6,26 @@ import XCTest
 extension ZoneTextLayoutTests {
   func testBidiControlsBeyondNestingLimitDoNotCloseValidLevels() throws {
     let base124 = alternatingEmbeddings(124)
-    let overflowEmbedding = try assertOrderPair(
+    let overflowEmbedding = try orderReversedPair(
       prefix: base124 + "\u{202E}\u{202D}\u{202C}",
       middle: "\u{202C}")
     XCTAssertTrue(overflowEmbedding.firstReversed, "超過埋め込みに対応する PDF は 125 段目の RLO を閉じない")
     XCTAssertFalse(overflowEmbedding.secondReversed, "次の PDF で 125 段目の RLO が閉じる")
 
-    let overflowIsolate = try assertSingleOrder(
-      prefix: base124 + "\u{202E}\u{2066}\u{202D}\u{202C}\u{202C}\u{2069}")
-    XCTAssertTrue(overflowIsolate, "超過 isolate 内の PDF と対応する PDI は 125 段目の RLO を閉じない")
+    let overflowIsolate = try orderReversedPair(
+      prefix: base124 + "\u{202E}\u{2066}\u{202D}\u{202C}\u{202C}\u{2069}",
+      middle: "\u{202C}")
+    XCTAssertTrue(overflowIsolate.firstReversed, "超過 isolate 内の PDF と対応する PDI は 125 段目の RLO を閉じない")
+    XCTAssertFalse(
+      overflowIsolate.secondReversed,
+      "超過 isolate 内の埋め込みは超過埋め込み数を増やさず、次の PDF で 125 段目の RLO が閉じる")
 
     let base122 = alternatingEmbeddings(122)
-    let afterPdiOnly = try assertSingleOrder(
+    let afterPdiOnly = try isOrderReversed(
       prefix: base122 + "\u{202E}\u{2066}\u{202B}\u{202A}\u{2069}")
     XCTAssertTrue(afterPdiOnly, "前提: PDI だけでは 123 段目の RLO が残る")
 
-    let afterPdiAndPdf = try assertSingleOrder(
+    let afterPdiAndPdf = try isOrderReversed(
       prefix: base122 + "\u{202E}\u{2066}\u{202B}\u{202A}\u{2069}\u{202C}")
     XCTAssertFalse(afterPdiAndPdf, "PDI が超過埋め込み数を初期化し、直後の PDF が 123 段目の RLO を閉じる")
   }
@@ -45,17 +49,17 @@ extension ZoneTextLayoutTests {
       XCTAssertEqual(largeOverhead, smallOverhead, "開き制御字を 10 倍にしても追加単位数は増えない")
     }
 
-    let plainStyle = ZoneTextStyle(font: font, color: .white)
+    let plain = plainStyle(.white)
     let body = String(repeating: "word ", count: 1_000)
     let smallWindowLine = try XCTUnwrap(
       ZoneTextLayout.typeset(
-        ZoneStyledText([(String(repeating: "\u{2067}", count: 200) + body, plainStyle)]),
+        ZoneStyledText([(String(repeating: "\u{2067}", count: 200) + body, plain)]),
         width: 200
       ).lines.first { $0.composition.range.lowerBound > 0 },
       "前提: 4,096 字境界を超えた窓の行がある")
     let largeWindowLine = try XCTUnwrap(
       ZoneTextLayout.typeset(
-        ZoneStyledText([(String(repeating: "\u{2067}", count: 2_000) + body, plainStyle)]),
+        ZoneStyledText([(String(repeating: "\u{2067}", count: 2_000) + body, plain)]),
         width: 200
       ).lines.first { $0.composition.range.lowerBound > 0 },
       "前提: 4,096 字境界を超えた窓の行がある")
@@ -65,19 +69,14 @@ extension ZoneTextLayoutTests {
     XCTAssertEqual(largeCarry, smallCarry, "開き制御字を 10 倍にしても窓の引き継ぎ単位数は増えない")
 
     let huge = String(repeating: "\u{2067}", count: 20_000) + "end"
-    let hugeLines = ZoneTextLayout.typeset(ZoneStyledText([(huge, plainStyle)]), width: 300).lines
+    let hugeLines = ZoneTextLayout.typeset(ZoneStyledText([(huge, plain)]), width: 300).lines
     XCTAssertEqual(NSMaxRange(try XCTUnwrap(hugeLines.last).range), huge.utf16.count)
   }
 
   func testBidiNestingBeyondLimitMatchesWholeParagraphAcrossWindows() throws {
     let base124 = alternatingEmbeddings(124)
     let body = String(repeating: "word ", count: 1_000)
-    let plain = ZoneTextStyle(font: font, color: .white)
-    let firstStyle = ZoneTextStyle(font: font, color: .red)
-    let secondStyle = ZoneTextStyle(font: font, color: .blue)
-    let thirdStyle = ZoneTextStyle(font: font, color: .green)
-    let fourthStyle = ZoneTextStyle(font: font, color: .yellow)
-
+    let plain = plainStyle(.white)
     let cases = [
       OverflowPair(label: "超過埋め込み", opener: "\u{202D}", closer: "\u{202C}"),
       OverflowPair(label: "超過 isolate", opener: "\u{2066}", closer: "\u{2069}"),
@@ -86,11 +85,11 @@ extension ZoneTextLayoutTests {
       let text = ZoneStyledText([
         (base124 + "\u{202E}" + String(repeating: item.opener, count: 50) + body, plain),
         (String(repeating: item.closer, count: 50), plain),
-        ("aaa", firstStyle),
-        ("bbb", secondStyle),
+        ("aaa", plainStyle(.red)),
+        ("bbb", plainStyle(.blue)),
         ("\u{202C} ", plain),
-        ("ccc", thirdStyle),
-        ("ddd", fourthStyle),
+        ("ccc", plainStyle(.green)),
+        ("ddd", plainStyle(.yellow)),
       ])
       let windowed = ZoneTextLayout.typeset(text, width: 300)
       let whole = ZoneTextLayout.typeset(text, width: 300, window: 1 << 20)
@@ -105,61 +104,117 @@ extension ZoneTextLayoutTests {
     }
   }
 
-  func testParagraphSeparatorsResetOpenBidiControlsAcrossWindowsAndInlineCode() throws {
+  func testParagraphSeparatorsResetOpenBidiControlsAcrossWindows() throws {
     let base124 = alternatingEmbeddings(124)
-    let plain = ZoneTextStyle(font: font, color: .white)
-    let firstStyle = ZoneTextStyle(font: font, color: .red)
-    let secondStyle = ZoneTextStyle(font: font, color: .blue)
-    let codeStyle = ZoneTextStyle(font: mono, color: .red, padding: padding)
-
-    let separatorPlain = ZoneStyledText([
+    let text = ZoneStyledText([
       (
         base124 + "\u{202E}" + String(repeating: "\u{202D}", count: 20)
           + String(repeating: "word ", count: 900) + "\u{2029}"
-          + String(repeating: "word ", count: 200),
-        plain
+          + String(repeating: "word ", count: 1_000),
+        plainStyle(.white)
       ),
-      ("aaa", firstStyle),
-      ("bbb", secondStyle),
+      ("aaa", plainStyle(.red)),
+      ("bbb", plainStyle(.blue)),
     ])
-    let separatorWindowed = ZoneTextLayout.typeset(separatorPlain, width: 300)
-    let separatorWhole = ZoneTextLayout.typeset(separatorPlain, width: 300, window: 1 << 20)
-    XCTAssertEqual(lineSnapshots(separatorWindowed), lineSnapshots(separatorWhole))
+    let windowed = ZoneTextLayout.typeset(text, width: 300)
+    let whole = ZoneTextLayout.typeset(text, width: 300, window: 1 << 20)
+    XCTAssertEqual(lineSnapshots(windowed), lineSnapshots(whole))
     XCTAssertFalse(
-      try isReversed(in: separatorWindowed.lines, first: 1, second: 2),
+      try isReversed(in: windowed.lines, first: 1, second: 2),
       "段落区切り文字の後は 125 段目の RLO が初期化される")
+  }
 
-    let codeSeparatorAcrossWindows = ZoneStyledText([
-      ("\u{202E}", plain),
-      ("x\ry", codeStyle),
-      (String(repeating: "word ", count: 1_000), plain),
-      ("aaa", firstStyle),
-      ("bbb", secondStyle),
-    ])
-    let codeWindowed = ZoneTextLayout.typeset(codeSeparatorAcrossWindows, width: 300)
-    let codeWhole = ZoneTextLayout.typeset(codeSeparatorAcrossWindows, width: 300, window: 1 << 20)
-    XCTAssertEqual(
-      lineSnapshots(codeWindowed), lineSnapshots(codeWhole),
-      "コード内の段落区切りで外側の引き継ぎも初期化される")
-    XCTAssertFalse(try isReversed(in: codeWindowed.lines, first: 3, second: 4))
+  func testInlineCodeParagraphSeparatorsPreserveIsolationAndOuterControls() throws {
+    let base124 = alternatingEmbeddings(124)
+    let plain = plainStyle(.white)
+    let code = ZoneTextStyle(font: mono, color: .red, padding: padding)
+    for (name, separator) in [
+      ("U+001C", "\u{001C}"), ("CR", "\r"), ("NEL", "\u{0085}"), ("PS", "\u{2029}"),
+    ] {
+      let parts = ["abc ", "x\(separator)عربي", "123", " def"]
+      XCTAssertEqual(check(parts, code: 1, width: 500), [], "\(name): コード内段落区切りで隔離と背景が壊れない")
+      let lines = ZoneTextLayout.typeset(styled(parts, padding: padding), width: 500).lines
+      let tailLine = try XCTUnwrap(lines.last)
+      XCTAssertLessThanOrEqual(
+        try XCTUnwrap(tailLine.spans(of: 1).first).upperBound,
+        try XCTUnwrap(tailLine.spans(of: 2).first).lowerBound + 0.01,
+        "\(name): コード外の数字がコード内へ割り込まない")
+      let start = parts[0].utf16.count
+      let end = start + parts[1].utf16.count
+      for line in lines {
+        guard let ground = line.spans(of: 1).first else { continue }
+        if NSLocationInRange(start, line.range) {
+          XCTAssertEqual(line.offset(atX: ground.lowerBound + 1), start, "\(name): 先頭余白の当たり")
+        }
+        if line.range.location < end && end <= NSMaxRange(line.range) {
+          XCTAssertEqual(line.offset(atX: ground.upperBound - 1), end, "\(name): 末尾余白の当たり")
+        }
+      }
 
-    let codeSeparatorSameWindow = ZoneStyledText([
-      (base124 + "\u{202E}" + String(repeating: "\u{202D}", count: 5), plain),
-      ("x\ry", codeStyle),
-      ("\u{202E}", plain),
-      ("aaa", firstStyle),
-      ("bbb", secondStyle),
-    ])
-    let sameWindowLines = ZoneTextLayout.typeset(codeSeparatorSameWindow, width: 300).lines
-    XCTAssertTrue(
-      try isReversed(in: sameWindowLines, first: 3, second: 4),
-      "コード内の段落区切りで外側の満タン状態が初期化され、直後の RLO が有効になる")
+      let acrossWindows = ZoneStyledText([
+        ("\u{202E}", plain), ("x\(separator)y", code),
+        (String(repeating: "word ", count: 1_000), plain),
+        ("aaa", plainStyle(.red)), ("bbb", plainStyle(.blue)),
+      ])
+      let windowed = ZoneTextLayout.typeset(acrossWindows, width: 300)
+      let whole = ZoneTextLayout.typeset(acrossWindows, width: 300, window: 1 << 20)
+      XCTAssertEqual(lineSnapshots(windowed), lineSnapshots(whole), "\(name): 窓分割と全文一括が一致する")
+      XCTAssertTrue(
+        try isReversed(in: windowed.lines, first: 3, second: 4),
+        "\(name): コード内の段落区切りは外側の RLO を初期化しない")
+
+      let sameWindow = ZoneStyledText([
+        (base124 + "\u{202E}" + String(repeating: "\u{202D}", count: 5), plain),
+        ("x\(separator)y", code), ("\u{202C}", plain),
+        ("aaa", plainStyle(.red)), ("bbb", plainStyle(.blue)),
+      ])
+      XCTAssertTrue(
+        try isReversed(
+          in: ZoneTextLayout.typeset(sameWindow, width: 300).lines, first: 3, second: 4),
+        "\(name): コード内の段落区切りで外側の満タン状態が初期化されない")
+    }
+
+    let spacedLine = try XCTUnwrap(
+      ZoneTextLayout.typeset(styled(["abc ", "x \ry", " def"], padding: padding), width: 500)
+        .lines.first)
+    XCTAssertLessThanOrEqual(
+      try XCTUnwrap(spacedLine.spans(of: 1).first).upperBound, spacedLine.width + 0.01,
+      "CR 直前の行末空白でコードの地が行幅をはみ出さない")
+  }
+
+  func testInlineCodeOverflowIsolateMatchesWindowedDirection() throws {
+    let plain = plainStyle(.white)
+    let code = ZoneTextStyle(font: mono, color: .red, padding: padding)
+    let lre125 = String(repeating: "\u{202A}", count: 125)
+    let pdf125 = String(repeating: "\u{202C}", count: 125)
+
+    for (name, inner, tail, rightToLeft) in [
+      ("126段目 isolate 内 RTL を飛ばし LTR にする", "שלום", "word ", false),
+      ("126段目 isolate 内 LTR を飛ばし RTL にする", "word", "שלום ", true),
+    ] {
+      let body = lre125 + "\u{2066}\(inner)\u{2069}" + pdf125 + " " + tail
+      let single = ZoneStyledText([("abc ", plain), (body, code), (" def", plain)])
+      let singleLine = try XCTUnwrap(ZoneTextLayout.typeset(single, width: 500).lines.first)
+      let firstOffset = ("abc " + lre125 + "\u{2066}").utf16.count
+      let tailOffset = ("abc " + lre125 + "\u{2066}\(inner)\u{2069}" + pdf125 + " ").utf16.count
+      XCTAssertEqual(
+        singleLine.x(of: firstOffset) > singleLine.x(of: tailOffset), rightToLeft,
+        "\(name): 1 窓組版の向きが P2 Note 3 と一致する")
+
+      let longBody = body + String(repeating: tail, count: 1_000)
+      let longText = ZoneStyledText([("abc ", plain), (longBody, code), (" def", plain)])
+      let windowed = ZoneTextLayout.typeset(longText, width: 300)
+      let whole = ZoneTextLayout.typeset(longText, width: 300, window: 1 << 20)
+      XCTAssertEqual(
+        codeLineSnapshots(windowed), codeLineSnapshots(whole),
+        "\(name): 1 窓組版と窓分割組版の向き・余白位置が一致する")
+    }
   }
 
   func testInlineCodeWithExcessiveAndUnmatchedBidiControlsPreservesIsolationWrappingAndRuns() throws
   {
     for (name, control) in [("200段の RLI", "\u{2067}"), ("200段の RLO", "\u{202E}")] {
-      let parts = ["abc ", String(repeating: control, count: 200) + "x", " def ghi"]
+      let parts = ["abc ", String(repeating: control, count: 200) + "x", " def ghi."]
       let string = parts.joined()
       let lines = ZoneTextLayout.typeset(styled(parts, padding: padding), width: 500).lines
       XCTAssertEqual(lines.map(\.range), [NSRange(location: 0, length: string.utf16.count)], name)
@@ -175,7 +230,7 @@ extension ZoneTextLayoutTests {
       }
     }
 
-    let plain = ZoneTextStyle(font: font, color: .white)
+    let plain = plainStyle(.white)
     let overflowPrefix = String(repeating: "\u{202A}", count: 125)
     let wrapSource = overflowPrefix + "あいう\u{202A}えお"
     let threeCharsWidth =
@@ -202,14 +257,9 @@ extension ZoneTextLayoutTests {
       interleavedLine.runs.filter { $0.style == 1 }.count, 4,
       "無効化された制御文字ごとにコード内のグリフランが分断されない")
 
-    let digitOne = ZoneTextStyle(font: font, color: .red)
-    let digitTwo = ZoneTextStyle(font: font, color: .blue)
     let plainUnmatched = ZoneTextLayout.typeset(
       ZoneStyledText([
-        ("שלום ", plain),
-        ("1", digitOne),
-        ("\u{2069}", plain),
-        ("2", digitTwo),
+        ("שלום ", plain), ("1", plainStyle(.red)), ("\u{2069}", plain), ("2", plainStyle(.blue)),
       ]),
       width: 500
     ).lines
@@ -219,7 +269,7 @@ extension ZoneTextLayoutTests {
   }
 
   func testParagraphDirectionFollowsUAX9P2AcrossDeepIsolatesSeparatorsAndSurrogates() throws {
-    let plain = ZoneTextStyle(font: font, color: .white)
+    let plain = plainStyle(.white)
     let cases = [
       DirectionCase(
         name: "200段の isolate 内の RTL を飛ばす",
@@ -238,6 +288,10 @@ extension ZoneTextLayoutTests {
         source: String(repeating: "\u{202A}", count: 125) + "\u{2066}שלום\u{2069} word",
         rightToLeft: false),
       DirectionCase(
+        name: "孤立 PDI の後の isolate 内 RTL を飛ばす",
+        source: "\u{2069}\u{2066}שלום\u{2069} word",
+        rightToLeft: false),
+      DirectionCase(
         name: "未閉じ isolate の後の段落区切りで向き判定を初期化する",
         source: "\u{2066}word\u{2029}שלום",
         rightToLeft: true),
@@ -252,6 +306,10 @@ extension ZoneTextLayoutTests {
       XCTAssertEqual(
         first.x(of: first.range.location) > first.width / 2, item.rightToLeft, item.name)
     }
+
+    XCTAssertFalse(isDirectionRightToLeft("\u{202E}word"), "先頭の RLO は段落の向き決定で飛ばす")
+    XCTAssertTrue(isDirectionRightToLeft("\u{202A}שלום"), "先頭の LRE は段落の向き決定で飛ばす")
+    XCTAssertTrue(isDirectionRightToLeft("\u{2066}word\nשלום"), "LF も段落区切りとして向き判定を初期化する")
 
     let rtlPair: [UInt16] = [0xD802, 0xDC00]
     XCTAssertTrue(ZoneComposition.isRightToLeft(rtlPair, 0..<rtlPair.count), "前提: U+10800 は右から左")
@@ -269,37 +327,37 @@ extension ZoneTextLayoutTests {
       "4,096 境界直前の単独サロゲートもスキップ後の単独サロゲートと合体しない")
   }
 
+  private func plainStyle(_ color: NSColor) -> ZoneTextStyle {
+    ZoneTextStyle(font: font, color: color)
+  }
+
+  private func isDirectionRightToLeft(_ source: String) -> Bool {
+    let units = Array(source.utf16)
+    return ZoneComposition.isRightToLeft(units, 0..<units.count)
+  }
+
   private func alternatingEmbeddings(_ depth: Int) -> String {
     (0..<depth).map { $0.isMultiple(of: 2) ? "\u{202B}" : "\u{202A}" }.joined()
   }
 
-  private func assertSingleOrder(prefix: String) throws -> Bool {
-    let plain = ZoneTextStyle(font: font, color: .white)
-    let first = ZoneTextStyle(font: font, color: .red)
-    let second = ZoneTextStyle(font: font, color: .blue)
+  private func isOrderReversed(prefix: String) throws -> Bool {
     let lines = ZoneTextLayout.typeset(
-      ZoneStyledText([(prefix, plain), ("aaa", first), ("bbb", second)]),
+      ZoneStyledText([
+        (prefix, plainStyle(.white)), ("aaa", plainStyle(.red)), ("bbb", plainStyle(.blue)),
+      ]),
       width: 500
     ).lines
     return try isReversed(in: lines, first: 1, second: 2)
   }
 
-  private func assertOrderPair(prefix: String, middle: String) throws -> (
+  private func orderReversedPair(prefix: String, middle: String) throws -> (
     firstReversed: Bool, secondReversed: Bool
   ) {
-    let plain = ZoneTextStyle(font: font, color: .white)
-    let s1 = ZoneTextStyle(font: font, color: .red)
-    let s2 = ZoneTextStyle(font: font, color: .blue)
-    let s3 = ZoneTextStyle(font: font, color: .green)
-    let s4 = ZoneTextStyle(font: font, color: .yellow)
     let lines = ZoneTextLayout.typeset(
       ZoneStyledText([
-        (prefix, plain),
-        ("aaa", s1),
-        ("bbb", s2),
-        (middle + " ", plain),
-        ("ccc", s3),
-        ("ddd", s4),
+        (prefix, plainStyle(.white)), ("aaa", plainStyle(.red)), ("bbb", plainStyle(.blue)),
+        (middle + " ", plainStyle(.white)), ("ccc", plainStyle(.green)),
+        ("ddd", plainStyle(.yellow)),
       ]),
       width: 500
     ).lines
@@ -322,6 +380,10 @@ extension ZoneTextLayoutTests {
 
   private func lineSnapshots(_ typeset: ZoneTypeset) -> [String] {
     typeset.lines.map { "\($0.range) \($0.width) \($0.runs.map(\.xs))" }
+  }
+
+  private func codeLineSnapshots(_ typeset: ZoneTypeset) -> [String] {
+    typeset.lines.map { "\($0.range) \($0.width) \($0.spans(of: 1)) \($0.runs.flatMap(\.xs))" }
   }
 }
 

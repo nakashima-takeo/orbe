@@ -1,12 +1,5 @@
 import CoreText
 
-func isParagraphSeparator(_ unit: UInt16) -> Bool {
-  switch unit {
-  case 0x0D, 0x1C, 0x1D, 0x1E, 0x85, 0x2029: return true
-  default: return false
-  }
-}
-
 struct OpenControls {
   static let maxDepth = 125
 
@@ -17,13 +10,13 @@ struct OpenControls {
   }
 
   private(set) var units: [UInt16] = []
-  private(set) var overflowIsolates = 0
-  private(set) var overflowEmbeddings = 0
+  private var overflowIsolates = 0
+  private var overflowEmbeddings = 0
 
   @discardableResult
   mutating func read(_ unit: UInt16) -> Disposition {
     switch unit {
-    case _ where isParagraphSeparator(unit):
+    case _ where Self.isParagraphSeparator(unit):
       self = Self()
       return .keep
     case 0x2066...0x2068:
@@ -77,7 +70,14 @@ struct OpenControls {
     return .keep
   }
 
-  private static func isIsolate(_ unit: UInt16) -> Bool { (0x2066...0x2068).contains(unit) }
+  static func isIsolate(_ unit: UInt16) -> Bool { (0x2066...0x2068).contains(unit) }
+
+  static func isParagraphSeparator(_ unit: UInt16) -> Bool {
+    switch unit {
+    case 0x0A, 0x0D, 0x1C, 0x1D, 0x1E, 0x85, 0x2029: return true
+    default: return false
+    }
+  }
 }
 
 struct CarriedControls {
@@ -103,7 +103,7 @@ struct CarriedControls {
         && (styles[style.index].leadingPadding > 0 || styles[style.index].trailingPadding > 0)
       let unit = source[offset]
       bare.read(unit)
-      if !padded || isParagraphSeparator(unit) { composed.read(unit) }
+      if !padded { composed.read(unit) }
       offset += 1
     }
     style.advance(to: offset, in: styles)
@@ -136,11 +136,11 @@ extension ZoneComposition {
     var index = range.lowerBound
     while index < range.upperBound {
       let unit = source[index]
-      if isParagraphSeparator(unit) {
-        if let resolved = resolve(&probe) { return resolved }
+      if OpenControls.isParagraphSeparator(unit) {
+        if let resolved = collapseSkipped(&probe) { return resolved }
         isolates = 0
         index += 1
-      } else if stepIsolates(unit, &isolates) || isolates > 0 {
+      } else if skipsForDirection(unit, &isolates) {
         if let resolved = collapseSkipped(&probe) { return resolved }
         index += 1
       } else {
@@ -155,7 +155,7 @@ extension ZoneComposition {
     return !probe.isEmpty && isRightToLeft(probe)
   }
 
-  private static func stepIsolates(_ unit: UInt16, _ isolates: inout Int) -> Bool {
+  private static func skipsForDirection(_ unit: UInt16, _ isolates: inout Int) -> Bool {
     switch unit {
     case 0x2066...0x2068:
       isolates += 1
@@ -166,7 +166,7 @@ extension ZoneComposition {
     case 0x202A...0x202E:
       return true
     default:
-      return false
+      return isolates > 0
     }
   }
 

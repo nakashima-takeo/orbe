@@ -20,7 +20,6 @@ final class ZoneComposition {
     var builder = Builder(
       range: range, source: source, styles: styles, from: first,
       open: context?.open ?? OpenControls())
-    for unit in context?.open.units ?? [] { builder.carry(unit) }
     var clusters: ClusterStarts?
     var offset = first.offset
     for index in first.index..<styles.count {
@@ -50,7 +49,10 @@ final class ZoneComposition {
     composed = builder.composed
     owners = builder.owners
     placeholders = builder.placeholders
-    whitespace = builder.units.map { Unicode.Scalar($0)?.properties.isWhitespace ?? false }
+    whitespace = builder.units.indices.map { index in
+      guard case .text(let style) = builder.kinds[index].kind, style >= 0 else { return false }
+      return Unicode.Scalar(source[builder.originals[index]])?.properties.isWhitespace ?? false
+    }
     let rightToLeft = context?.rightToLeft ?? Self.isRightToLeft(source, range)
     typesetter = Self.typesetter(builder.attributed(rightToLeft: rightToLeft))
   }
@@ -177,6 +179,9 @@ private struct Builder {
     self.open = open
     next = range.lowerBound
     composed = [Int](repeating: 0, count: range.count + 1)
+    for unit in open.units {
+      append(unit, original: range.lowerBound, owner: -1, .text(-1), nil)
+    }
   }
 
   mutating func plain(to end: Int) {
@@ -200,20 +205,33 @@ private struct Builder {
     let (start, end) = (range.lowerBound, range.upperBound)
     let (leading, trailing) = (wrap.leading, wrap.trailing)
     let codeFont = styles[code].font
-    composed[start - self.range.lowerBound] = units.count
+    let initiatorIndex = units.count
+    composed[start - self.range.lowerBound] = initiatorIndex
     append(wrap.initiator, original: start, owner: code, .control, codeFont)
     if leading > 0 {
       placeholders.insert(units.count)
       append(0xFFFC, original: start, owner: code, .placeholder(leading), codeFont)
     }
     var inner = OpenControls()
+    var overflowedIsolate = false
     for offset in range {
       style.advance(to: offset, in: styles)
       if offset > start { composed[offset - self.range.lowerBound] = units.count }
       let raw = source[offset]
-      if isParagraphSeparator(raw) { open.read(raw) }
-      let unit = inner.read(raw) == .keep ? raw : Self.inertFormat
+      let unit: UInt16
+      if OpenControls.isParagraphSeparator(raw) {
+        unit = Self.inertFormat
+      } else {
+        let disposition = inner.read(raw)
+        if disposition == .overflow, OpenControls.isIsolate(raw) {
+          overflowedIsolate = true
+        }
+        unit = disposition == .keep ? raw : Self.inertFormat
+      }
       append(unit, original: offset, owner: code, .text(style.index), font)
+    }
+    if wrap.initiator == 0x2068, overflowedIsolate {
+      units[initiatorIndex] = ZoneComposition.isRightToLeft(source, range) ? 0x2067 : 0x2066
     }
     next = end
     for closer in inner.closers {
@@ -225,10 +243,6 @@ private struct Builder {
     }
     append(0x2069, original: end, owner: code, .control, codeFont)
     composed[end - self.range.lowerBound] = units.count
-  }
-
-  mutating func carry(_ unit: UInt16) {
-    append(unit, original: range.lowerBound, owner: -1, .text(-1), nil)
   }
 
   mutating func finish() {
