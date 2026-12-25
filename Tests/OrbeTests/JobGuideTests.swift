@@ -30,8 +30,8 @@ final class JobGuideTests: OrbeTestCase {
   }
 
   private static let harnessPolicies = explanation(of: "harness", in: "ステップ")
-  private static let stepConditions = line("ステップ", "on は")
-  private static let weekdays = line("書式", "ID・イベント")
+  private static let stepConditions = line("ステップ", "on は") + line("ステップ", "join は")
+  private static let weekdays = line("書式", "曜日は")
 
   func testTheGuideNamesEveryFieldAndChoiceOfAJob() throws {
     try check(
@@ -51,9 +51,11 @@ final class JobGuideTests: OrbeTestCase {
     let section = "きっかけ triggers"
     let common = Self.line(section, "どれも")
     for kind in try kinds("triggers[0]", { ["triggers": [$0]] }) {
-      let more = Self.line(section, kind == "schedule" ? "misfire は" : "schedule 以外には")
+      let more =
+        kind == "schedule" ? ["rule は", "onClosedDay は", "misfire は"] : ["schedule 以外には"]
       let place = Place(
-        "triggers[0]", [common, Self.explanation(of: kind, in: section), more],
+        "triggers[0]",
+        [common, Self.explanation(of: kind, in: section)] + more.map { Self.line(section, $0) },
         elsewhere: ["on": [Self.stepConditions], "weekdays": [Self.weekdays]]
       ) { ["triggers": [$0.with("kind", kind)]] }
       try check(place)
@@ -87,7 +89,7 @@ final class JobGuideTests: OrbeTestCase {
         told: omitted(Self.line("ジョブ", "params は")), omitting: ["params": ["x": JobFields()]],
         writing: [{ ["params": ["x": ["type": $0]]] }]),
       OmittedChoices(
-        told: omitted(Self.line("ジョブ", "location を")),
+        told: omitted(Self.line("ジョブ", "cleanup は")),
         omitting: ["location": ["kind": "worktree"]],
         writing: [{ ["location": ["kind": "worktree", "cleanup": $0]] }]),
       OmittedChoices(
@@ -99,7 +101,7 @@ final class JobGuideTests: OrbeTestCase {
         told: omitted(Self.stepConditions), omitting: steps(),
         writing: [{ steps(["on": $0]) }, { steps(["join": $0]) }]),
       OmittedChoices(
-        told: omitted(Self.line("きっかけ triggers", "kind: schedule")), omitting: schedule(),
+        told: omitted(Self.line("きっかけ triggers", "onClosedDay は")), omitting: schedule(),
         writing: [{ schedule(rule: ["onClosedDay": $0]) }]),
       OmittedChoices(
         told: omitted(Self.line("きっかけ triggers", "misfire は")), omitting: schedule(),
