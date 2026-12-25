@@ -104,56 +104,45 @@ extension HarnessACPConnectionTests {
       "antigravity": .object(["eagerMcpServers": eager])
     ])
 
-    let newDump = TestScratch.caseDir.appendingPathComponent("agy-meta-new.json").path
-    let newConn = try HarnessTestSupport.awaitResult {
-      try await HarnessACPConnection.start(
-        HarnessTestSupport.makeOptions(
-          kind: .agy,
-          arguments: ["--system-prompt-mode", "antigravity", "--dump-session", newDump],
-          systemPrompt: "追加指示"
-        ),
-        events: HarnessTestSupport.makeEvents()
-      )
-    }
-    let sessionId = newConn.sessionId
-    HarnessTestSupport.closeConnection(newConn)
-    let newParams = try HarnessTestSupport.readJSON(atPath: newDump)["params"]
-    XCTAssertEqual(newParams?["_meta"], expectedWithPrompt)
-    XCTAssertNil(newParams?["systemPrompt"])
+    let (sessionId, newDump) = try startAgyAntigravitySession(
+      dumpName: "agy-meta-new.json", systemPrompt: "追加指示", resumeSessionId: nil)
+    XCTAssertEqual(newDump["method"], .string("session/new"))
+    XCTAssertEqual(newDump["params"]?["_meta"], expectedWithPrompt)
+    XCTAssertNil(newDump["params"]?["systemPrompt"])
 
-    let resumeDump = TestScratch.caseDir.appendingPathComponent("agy-meta-resume.json").path
-    let resumeConn = try HarnessTestSupport.awaitResult {
-      try await HarnessACPConnection.start(
-        HarnessTestSupport.makeOptions(
-          kind: .agy,
-          arguments: ["--system-prompt-mode", "antigravity", "--dump-session", resumeDump],
-          systemPrompt: "追加指示",
-          resumeSessionId: sessionId
-        ),
-        events: HarnessTestSupport.makeEvents()
-      )
-    }
-    HarnessTestSupport.closeConnection(resumeConn)
-    let resumeParams = try HarnessTestSupport.readJSON(atPath: resumeDump)["params"]
-    XCTAssertEqual(resumeParams?["_meta"], expectedWithPrompt)
-    XCTAssertNil(resumeParams?["systemPrompt"])
+    let (_, resumeDump) = try startAgyAntigravitySession(
+      dumpName: "agy-meta-resume.json", systemPrompt: "追加指示", resumeSessionId: sessionId)
+    XCTAssertEqual(resumeDump["method"], .string("session/resume"))
+    XCTAssertEqual(resumeDump["params"]?["_meta"], expectedWithPrompt)
+    XCTAssertNil(resumeDump["params"]?["systemPrompt"])
 
-    let emptyDump = TestScratch.caseDir.appendingPathComponent("agy-meta-empty.json").path
-    let emptyConn = try HarnessTestSupport.awaitResult {
+    let (_, emptyDump) = try startAgyAntigravitySession(
+      dumpName: "agy-meta-empty.json", systemPrompt: "", resumeSessionId: sessionId)
+    XCTAssertEqual(emptyDump["method"], .string("session/resume"))
+    XCTAssertEqual(emptyDump["params"]?["_meta"], expectedEmptyPrompt)
+    XCTAssertNil(emptyDump["params"]?["systemPrompt"])
+  }
+
+  private func startAgyAntigravitySession(
+    dumpName: String,
+    systemPrompt: String,
+    resumeSessionId: String?
+  ) throws -> (String, HarnessJSONValue) {
+    let dumpPath = TestScratch.caseDir.appendingPathComponent(dumpName).path
+    let conn = try HarnessTestSupport.awaitResult {
       try await HarnessACPConnection.start(
         HarnessTestSupport.makeOptions(
           kind: .agy,
-          arguments: ["--system-prompt-mode", "antigravity", "--dump-session", emptyDump],
-          systemPrompt: "",
-          resumeSessionId: sessionId
+          arguments: ["--system-prompt-mode", "antigravity", "--dump-session", dumpPath],
+          systemPrompt: systemPrompt,
+          resumeSessionId: resumeSessionId
         ),
         events: HarnessTestSupport.makeEvents()
       )
     }
-    HarnessTestSupport.closeConnection(emptyConn)
-    let emptyParams = try HarnessTestSupport.readJSON(atPath: emptyDump)["params"]
-    XCTAssertEqual(emptyParams?["_meta"], expectedEmptyPrompt)
-    XCTAssertNil(emptyParams?["systemPrompt"])
+    let sessionId = conn.sessionId
+    HarnessTestSupport.closeConnection(conn)
+    return (sessionId, try HarnessTestSupport.readJSON(atPath: dumpPath))
   }
 
   func testModelConfigOptionsDynamicResolutionAndCachePreservation() throws {

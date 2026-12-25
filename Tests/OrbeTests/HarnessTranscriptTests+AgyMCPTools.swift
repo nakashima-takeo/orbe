@@ -4,7 +4,7 @@ import XCTest
 @testable import Orbe
 
 extension HarnessTranscriptTests {
-  func testAgyIsToolOfServerSupportsCallMCPToolAndPrefixedFormsWithoutFalsePositives() {
+  func testAgyCallMCPToolOwnershipAndPermissionRejectFalsePositives() {
     let exposed: Set<String> = ["AskParent", "AskUserQuestion"]
     let server = HarnessMCPServer.serverName
     let validInput: HarnessJSONValue = .object([
@@ -26,6 +26,26 @@ extension HarnessTranscriptTests {
       HarnessAgentKind.agy.isPermissionOfServer(
         request, merged: validCall, server: server, toolNames: exposed,
         allowUnspecifiedTool: false))
+
+    let missingToolCall = makeCall(
+      id: "missing-tool-perm", name: "call_mcp_tool",
+      rawInput: .object(["ServerName": .string(server)]))
+    let missingToolRequest = HarnessACPPermissionRequest(
+      sessionId: "s1", toolCall: missingToolCall, options: [], meta: nil)
+    XCTAssertFalse(
+      HarnessAgentKind.agy.isPermissionOfServer(
+        missingToolRequest, merged: missingToolCall, server: server, toolNames: exposed,
+        allowUnspecifiedTool: true))
+
+    let codexUnmatchedCall = makeCall(
+      id: "codex-unmatched", rawInput: .object(["serverName": .string(server)]))
+    let codexUnmatchedRequest = HarnessACPPermissionRequest(
+      sessionId: "s1", toolCall: codexUnmatchedCall, options: [],
+      meta: ["is_mcp_tool_approval": .bool(true)])
+    XCTAssertFalse(
+      HarnessAgentKind.agy.isPermissionOfServer(
+        codexUnmatchedRequest, merged: codexUnmatchedCall, server: server, toolNames: exposed,
+        allowUnspecifiedTool: true))
 
     let orbeControlCall = makeCall(
       id: "2", name: "call_mcp_tool",
@@ -73,6 +93,20 @@ extension HarnessTranscriptTests {
         rawInput: .object(["ServerName": .bool(true), "ToolName": .string("AskParent")])),
       makeCall(id: "nil-input", name: "call_mcp_tool", rawInput: nil),
       makeCall(id: "array-input", name: "call_mcp_tool", rawInput: .array([.string(server)])),
+      makeCall(
+        id: "lowercase-input-keys", name: "call_mcp_tool",
+        rawInput: .object(["serverName": .string(server), "toolName": .string("AskParent")])),
+      makeCall(
+        id: "case-mismatch-server", name: "call_mcp_tool",
+        rawInput: .object([
+          "ServerName": .string(server.uppercased()), "ToolName": .string("AskParent"),
+        ])),
+      makeCall(
+        id: "case-mismatch-tool", name: "call_mcp_tool",
+        rawInput: .object(["ServerName": .string(server), "ToolName": .string("askparent")])),
+      makeCall(id: "uppercase-call-name", name: "CALL_MCP_TOOL", rawInput: validInput),
+      makeCall(
+        id: "spoofed-prefixed-call-mcp-tool", name: "call_mcp_tool_extra", rawInput: validInput),
       makeCall(id: "spoofed-read", name: "read_file", rawInput: validInput),
       makeCall(id: "spoofed-nil-name", name: nil, rawInput: validInput),
       makeCall(id: "spoofed-other-prefix", name: "mcp_other_AskParent", rawInput: validInput),
@@ -141,15 +175,6 @@ extension HarnessTranscriptTests {
   }
 
   func testMergeToolCallAndTranscriptPreserveFieldsAcrossEmptyUpdatesAndAgyCallMCPTool() throws {
-    let initialEmpty = HarnessTranscript.mergeToolCall(
-      existing: nil,
-      incoming: makeCall(id: "e1", title: "", name: "", kind: "", content: [])
-    )
-    XCTAssertNil(initialEmpty.title)
-    XCTAssertNil(initialEmpty.name)
-    XCTAssertNil(initialEmpty.kind)
-    XCTAssertEqual(initialEmpty.content, [])
-
     let rawInput: HarnessJSONValue = .object([
       "ServerName": .string(HarnessMCPServer.serverName),
       "ToolName": .string("ListModels"),
@@ -158,15 +183,7 @@ extension HarnessTranscriptTests {
     let first = makeCall(
       id: "lm1", title: "MCP Tool ListModels", name: "call_mcp_tool", kind: "execute",
       status: .inProgress, rawInput: rawInput)
-    let merged = HarnessTranscript.mergeToolCall(
-      existing: first,
-      incoming: makeCall(id: "lm1", title: "", name: "", kind: "", status: .completed)
-    )
-    XCTAssertEqual(merged.title, "MCP Tool ListModels")
-    XCTAssertEqual(merged.name, "call_mcp_tool")
-    XCTAssertEqual(merged.kind, "execute")
-    XCTAssertEqual(merged.status, .completed)
-    XCTAssertEqual(merged.rawInput, rawInput)
+    assertMergeToolCallNormalization(first: first, rawInput: rawInput)
 
     let excludedTools: Set<String> = ["Skill", "Agent", "AskParent", "AskUserQuestion"]
     let transcript = HarnessTranscript()
@@ -187,6 +204,7 @@ extension HarnessTranscriptTests {
       kind: .agy, excludedTools: excludedTools)
     XCTAssertTrue(excludeEffect.pendingChanged)
     XCTAssertTrue(transcript.isHarnessCall("s1"))
+    XCTAssertEqual(transcript.pending, [.message(text: "後半")])
     XCTAssertEqual(transcript.finalMessage(), "前半後半")
 
     transcript.apply(.toolCall(first), kind: .agy, excludedTools: excludedTools)
@@ -201,5 +219,45 @@ extension HarnessTranscriptTests {
       HarnessAgentKind.agy.isToolOfServer(
         completed.call, server: HarnessMCPServer.serverName,
         toolNames: HarnessMCPToolRegistry.allToolNames))
+  }
+
+  private func assertMergeToolCallNormalization(
+    first: HarnessACPToolCallInfo,
+    rawInput: HarnessJSONValue
+  ) {
+    let initialEmpty = HarnessTranscript.mergeToolCall(
+      existing: nil,
+      incoming: makeCall(id: "e1", title: "", name: "", kind: "", content: [])
+    )
+    XCTAssertNil(initialEmpty.title)
+    XCTAssertNil(initialEmpty.name)
+    XCTAssertNil(initialEmpty.kind)
+    XCTAssertEqual(initialEmpty.content, [])
+
+    let merged = HarnessTranscript.mergeToolCall(
+      existing: first,
+      incoming: makeCall(id: "lm1", title: "", name: "", kind: "", status: .completed)
+    )
+    XCTAssertEqual(merged.title, "MCP Tool ListModels")
+    XCTAssertEqual(merged.name, "call_mcp_tool")
+    XCTAssertEqual(merged.kind, "execute")
+    XCTAssertEqual(merged.status, .completed)
+    XCTAssertEqual(merged.rawInput, rawInput)
+
+    let dangerousInitial = HarnessTranscript.mergeToolCall(
+      existing: nil,
+      incoming: makeCall(id: "d1", title: "\u{202E}\n", name: " ", kind: "\t")
+    )
+    let dangerousMerged = HarnessTranscript.mergeToolCall(
+      existing: dangerousInitial,
+      incoming: makeCall(id: "d1", title: "", name: "", kind: "")
+    )
+    XCTAssertEqual(dangerousMerged.title, "\u{202E}\n")
+    XCTAssertEqual(dangerousMerged.name, " ")
+    XCTAssertEqual(dangerousMerged.kind, "\t")
+    XCTAssertEqual(
+      HarnessTranscript.resolvedApprovalTitle(merged: dangerousMerged),
+      "\\u{202E}\\u{000A}"
+    )
   }
 }
