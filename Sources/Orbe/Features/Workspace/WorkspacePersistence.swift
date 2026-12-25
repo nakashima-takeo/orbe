@@ -1,5 +1,6 @@
 import Foundation
 import OrbeEditorCore
+import OrbeSessionLog
 
 struct WorkspacesFile: Codable, Equatable {
   var version: Int
@@ -188,7 +189,26 @@ struct GroupState: Codable, Equatable {
 
 struct AgentSession: Codable, Equatable {
   var command: String
-  var sessionId: String?
+  private(set) var sessionId: String?
+
+  enum CodingKeys: String, CodingKey {
+    case command, sessionId
+  }
+
+  init(command: String, sessionId: String?) {
+    self.command = command
+    self.sessionId = Self.sanitized(sessionId)
+  }
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    command = try c.decode(String.self, forKey: .command)
+    sessionId = Self.sanitized(try c.decodeIfPresent(String.self, forKey: .sessionId))
+  }
+
+  private static func sanitized(_ sessionId: String?) -> String? {
+    sessionId.flatMap { AgentSessionId.isSafe($0) ? $0 : nil }
+  }
 }
 
 enum WorkspacePersistence {

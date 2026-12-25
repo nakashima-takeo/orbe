@@ -1,15 +1,21 @@
 import Foundation
+import OrbeSessionLog
 
 func parseHookJSON(_ data: Data) -> [String: Any]? {
   guard !data.isEmpty else { return nil }
   return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
 }
 
-func sessionId(from obj: [String: Any]?) -> String? {
-  guard let obj else { return nil }
-  if let sid = obj["session_id"] as? String, !sid.isEmpty { return sid }
-  if let cid = obj["conversationId"] as? String, !cid.isEmpty { return cid }
-  return nil
+func sessionId(from obj: [String: Any]?, env: [String: String] = [:]) -> String? {
+  let candidate =
+    [
+      obj?["session_id"] as? String, obj?["conversationId"] as? String,
+      env["ANTIGRAVITY_CONVERSATION_ID"],
+    ]
+    .compactMap { $0 }
+    .first { !$0.isEmpty }
+  guard let candidate, AgentSessionId.isSafe(candidate) else { return nil }
+  return candidate
 }
 
 func isSubagentReport(_ obj: [String: Any]?) -> Bool {

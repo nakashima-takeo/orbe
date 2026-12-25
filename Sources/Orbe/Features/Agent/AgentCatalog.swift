@@ -1,4 +1,5 @@
 import Foundation
+import OrbeSessionLog
 
 struct AgentCLI: Equatable {
   let command: String
@@ -105,8 +106,7 @@ final class AgentCatalog {
   }
 
   static func isSafeSessionId(_ sessionId: String) -> Bool {
-    !sessionId.isEmpty
-      && sessionId.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == "." }
+    AgentSessionId.isSafe(sessionId)
   }
 
   static func availableAgents(detected: [AgentCLI], settings: EffectiveSettings) -> [ResolvedAgent]

@@ -89,6 +89,10 @@ public struct SessionEvent: Codable, Equatable {
     workspace = try c.decode(Workspace.self, forKey: .workspace)
     cwd = try c.decode(String.self, forKey: .cwd)
     agent = try c.decode(Agent.self, forKey: .agent)
+    guard AgentSessionId.isSafe(agent.sessionId) else {
+      throw DecodingError.dataCorruptedError(
+        forKey: .agent, in: c, debugDescription: "unsafe sessionId: \(agent.sessionId)")
+    }
     switch try c.decode(String.self, forKey: .event) {
     case "opened":
       guard !c.contains(.origin), !c.contains(.reason), !c.contains(.title) else {

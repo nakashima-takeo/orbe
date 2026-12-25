@@ -82,7 +82,7 @@ extension ControlWireTests {
     var id = 0
     for ids in [
       [], Array(repeating: "s", count: SessionLogLimits.restoreMaxIds + 1), ["ok", "a;rm -rf /"],
-      [""],
+      [""], ["-flag"], ["ok", "--dangerously-skip-permissions"],
     ] {
       id += 1
       XCTAssertEqual(

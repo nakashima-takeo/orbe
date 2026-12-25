@@ -216,4 +216,34 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
     XCTAssertEqual(log.events, [recent], "書き直せなくてもメモリは剪定結果を持つ")
     XCTAssertEqual(try SessionLogReader.read(url).events, [old, recent], "ファイルは手つかず")
   }
+
+  func testUnsafeSessionIdsAreExcludedFromLogMemoryClosedAgentsPaletteAndDormantCounts() throws {
+    let url = try XCTUnwrap(AgentSessionLog.fileURL)
+    let badLine = """
+      {"ts":"\(SessionEvent.iso8601(Date().addingTimeInterval(-30)))","event":"closed",\
+      "origin":"process","workspace":{"name":"main","rootPath":"/tmp"},"cwd":"/tmp",\
+      "agent":{"command":"agy","sessionId":"--dangerously-skip-permissions"}}\n
+      """
+    try Data(badLine.utf8).write(to: url)
+
+    let badTab = TabState(
+      cwd: "/tmp",
+      agent: AgentSession(command: "agy", sessionId: "--dangerously-skip-permissions"),
+      explicitTitle: nil)
+    let wc = try restore([
+      WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [badTab]),
+      WorkspaceState(name: "bg", rootPath: "/tmp/bg", activeTab: 0, tabs: [badTab]),
+    ])
+
+    XCTAssertTrue(wc.sessionLog.events.isEmpty, "ファイル内の不正 sessionId 行は読み飛ばす")
+    XCTAssertEqual(wc.workspaces[1].dormantAgentCount(), 0, "背景の不正 sessionId タブも休眠計上しない")
+    wc.sessionLog.record(opened("--dangerously-skip-permissions", secondsAgo: 5))
+    XCTAssertTrue(wc.sessionLog.events.isEmpty, "record でも不正 sessionId は記録しない")
+
+    wc.showClosedAgentsPalette()
+    XCTAssertEqual(wc.model.closedAgentsPalette?.items, [], "閉じたエージェント一覧を汚染しない")
+    wc.dismissPalette()
+    wc.showTabAddMenu()
+    XCTAssertEqual(wc.model.tabAddMenu?.canResumeSession, false, "タブ追加メニューの再開導線も無効のまま")
+  }
 }

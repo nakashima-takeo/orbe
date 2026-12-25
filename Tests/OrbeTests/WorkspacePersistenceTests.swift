@@ -86,6 +86,49 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: tmp.path), "原本を quarantine へ退避しない")
   }
 
+  func testUnsafeSessionIdInWorkspacesJsonNormalizesToPlainShellWithoutQuarantine() throws {
+    let tmp = try workspacesFile()
+    let json = """
+      {"version":\(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[\
+      {"name":"main","rootPath":"/r","activeTab":0,"tabs":[\
+      {"kind":"terminal","cwd":"/r/a","agent":{"command":"agy","sessionId":"--dangerously-skip-permissions"}},\
+      {"kind":"terminal","cwd":"/r/b","agent":{"command":"claude","sessionId":"valid-1"}}]},\
+      {"name":"other","rootPath":"/o","activeTab":0,"tabs":[]}]}
+      """
+    try Data(json.utf8).write(to: tmp)
+
+    let loaded = try XCTUnwrap(WorkspacePersistence.load(), "不正 sessionId 1 件で全構成を退避しない")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: tmp.path), "原本は退避されない")
+    XCTAssertEqual(loaded.workspaces.count, 2, "他 workspace も保持される")
+    XCTAssertEqual(
+      loaded.workspaces[0].tabs[0],
+      TabState(cwd: "/r/a", agent: AgentSession(command: "agy", sessionId: nil), explicitTitle: nil)
+    )
+    XCTAssertEqual(
+      loaded.workspaces[0].tabs[1],
+      TabState(
+        cwd: "/r/b", agent: AgentSession(command: "claude", sessionId: "valid-1"),
+        explicitTitle: nil))
+
+    var spawnCalled = false
+    var transitions: [WorkspaceTab.IdentityTransition] = []
+    let plain = WorkspaceTab.alone(
+      restoring: loaded.workspaces[0].tabs[0],
+      resumeSpawn: { _ in
+        spawnCalled = true
+        return ("agy --conversation bad", [:])
+      })
+    plain.terminalBody!.onIdentityTransition = { transitions.append($0) }
+    XCTAssertEqual(plain.terminalBody!.agentSlot, .none, "sessionId 無しの復元タブは最初から素のシェル")
+    XCTAssertFalse(plain.isDormantAgent, "休眠エージェント数に含めない")
+    XCTAssertNil(plain.tabState().agent, "次回保存で不正記録を落とす")
+
+    plain.recordMaterializationStarted()
+    XCTAssertFalse(spawnCalled, "resumeSpawn を呼ばない")
+    XCTAssertNil(plain.surface!.initialCommand, "素のシェルとして起動する")
+    XCTAssertTrue(transitions.isEmpty, "unresolved を寿命ログへ記録しない")
+  }
+
   func testTabStateDropsIdentitiesWithoutASessionId() {
     let dormant = WorkspaceTab.alone(
       restoring: TabState(

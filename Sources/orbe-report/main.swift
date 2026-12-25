@@ -28,9 +28,7 @@ func limitWaits(of descriptor: Int32, seconds: Int) {
   }
 }
 
-let resumeId =
-  sessionId(from: hookObj)
-  ?? env["ANTIGRAVITY_CONVERSATION_ID"].flatMap { $0.isEmpty ? nil : $0 }
+let resumeId = sessionId(from: hookObj, env: env)
 let reportedState = effectiveState(state, stdin: hookObj)
 var params: [String: Any] = [
   "tabId": tabId, "agent": agent, "state": reportedState,

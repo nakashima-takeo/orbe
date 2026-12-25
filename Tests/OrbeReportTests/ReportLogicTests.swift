@@ -69,12 +69,32 @@ final class ReportLogicTests: XCTestCase {
 
   func testSessionIdFallsBackToConversationId() {
     XCTAssertEqual(sessionId(from: ["conversationId": "c1"]), "c1")
+    XCTAssertEqual(
+      sessionId(from: ["session_id": ""], env: ["ANTIGRAVITY_CONVERSATION_ID": "env-1"]), "env-1")
+    XCTAssertEqual(
+      sessionId(from: nil, env: ["ANTIGRAVITY_CONVERSATION_ID": "_agy.1"]), "_agy.1")
   }
 
   func testSessionIdMissingIsNil() {
     XCTAssertNil(sessionId(from: [:]))
     XCTAssertNil(sessionId(from: ["session_id": ""]))
     XCTAssertNil(sessionId(from: nil))
+    XCTAssertNil(sessionId(from: nil, env: ["ANTIGRAVITY_CONVERSATION_ID": ""]))
+  }
+
+  func testSessionIdRejectsUnsafeCandidateWithoutFallingBackToLowerPrioritySource() {
+    XCTAssertNil(
+      sessionId(
+        from: ["session_id": "--dangerously-skip-permissions", "conversationId": "valid-conv"],
+        env: ["ANTIGRAVITY_CONVERSATION_ID": "valid-env"]))
+    XCTAssertNil(
+      sessionId(
+        from: ["conversationId": "-flag"],
+        env: ["ANTIGRAVITY_CONVERSATION_ID": "valid-env"]))
+    XCTAssertNil(
+      sessionId(from: ["session_id": "a;rm -rf /"], env: ["ANTIGRAVITY_CONVERSATION_ID": "env-1"]))
+    XCTAssertNil(
+      sessionId(from: nil, env: ["ANTIGRAVITY_CONVERSATION_ID": "--conversation"]))
   }
 
   func testSubagentBatchIsFiltered() {

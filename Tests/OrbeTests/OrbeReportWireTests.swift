@@ -106,12 +106,13 @@ final class OrbeReportWireTests: OrbeTestCase {
   }
 
   private func run(
-    agent: String = "claude", state: String, stdin: String, dropping: [String] = [],
-    reply: Bool = true, file: StaticString = #filePath, line: UInt = #line
+    agent: String = "claude", state: String, stdin: String, extraEnv: [String: String] = [:],
+    dropping: [String] = [], reply: Bool = true, file: StaticString = #filePath, line: UInt = #line
   ) -> (served: Served?, elapsed: TimeInterval) {
     var env = [
       "PATH": "/usr/bin:/bin", "ORBE_TAB": String(Self.tabId), "ORBE_SOCK": socketPath,
     ]
+    for (key, value) in extraEnv { env[key] = value }
     for key in dropping { env.removeValue(forKey: key) }
     let server = OneShotServer(listenFD: listenFD, reply: reply)
     let started = Date()
@@ -125,11 +126,14 @@ final class OrbeReportWireTests: OrbeTestCase {
   }
 
   private func report(
-    agent: String = "claude", state: String, stdin: String, dropping: [String] = [],
-    file: StaticString = #filePath, line: UInt = #line
+    agent: String = "claude", state: String, stdin: String, extraEnv: [String: String] = [:],
+    dropping: [String] = [], file: StaticString = #filePath, line: UInt = #line
   ) -> String? {
-    run(agent: agent, state: state, stdin: stdin, dropping: dropping, file: file, line: line)
-      .served?.line
+    run(
+      agent: agent, state: state, stdin: stdin, extraEnv: extraEnv, dropping: dropping,
+      file: file, line: line
+    )
+    .served?.line
   }
 
   private func request(
@@ -218,5 +222,31 @@ final class OrbeReportWireTests: OrbeTestCase {
     XCTAssertGreaterThanOrEqual(
       served.closedAfterStart, 1, "応答を待たずに、報告者が接続を閉じている")
     XCTAssertLessThan(result.elapsed, 5, "応答しない Orbe を上限を超えて待っている")
+  }
+
+  func testReporterDropsUnsafeSessionIdWhileDeliveringStateAndMessage() throws {
+    let fromStdin = try request(
+      report(
+        state: "waiting",
+        stdin: #"{"session_id":"--dangerously-skip-permissions","message":"許可しますか"}"#,
+        extraEnv: ["ANTIGRAVITY_CONVERSATION_ID": "env-fallback"]))
+    XCTAssertEqual(fromStdin.params["state"] as? String, "waiting")
+    XCTAssertEqual(fromStdin.params["message"] as? String, "許可しますか")
+    XCTAssertNil(
+      fromStdin.params["sessionId"],
+      "不正な session_id は破棄し、下位の環境変数へフォールバックせず状態報告を送る")
+
+    let fromEnv = try request(
+      report(
+        agent: "agy", state: "working", stdin: "{}",
+        extraEnv: ["ANTIGRAVITY_CONVERSATION_ID": "-bad"]))
+    XCTAssertEqual(fromEnv.params["state"] as? String, "working")
+    XCTAssertNil(fromEnv.params["sessionId"], "環境変数の不正会話 ID も載せない")
+
+    let validEnv = try request(
+      report(
+        agent: "agy", state: "working", stdin: "{}",
+        extraEnv: ["ANTIGRAVITY_CONVERSATION_ID": "agy-conv-1"]))
+    XCTAssertEqual(validEnv.params["sessionId"] as? String, "agy-conv-1")
   }
 }

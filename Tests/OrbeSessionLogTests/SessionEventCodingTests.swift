@@ -99,4 +99,50 @@ final class SessionEventCodingTests: XCTestCase {
       """
     XCTAssertThrowsError(try JSONDecoder().decode(SessionEvent.self, from: Data(line.utf8)))
   }
+
+  func testAgentSessionIdAcceptsSafeIdentifiersAndRejectsLeadingDashOrUnsafeCharacters() {
+    for valid in [
+      "27d05777-57b4-4baa-9532-bc4cac1375cb",
+      "s-1",
+      "_sess-1",
+      ".sess_2",
+      "my_session.1",
+      "セッション1",
+    ] {
+      XCTAssertTrue(AgentSessionId.isSafe(valid), valid)
+    }
+
+    for invalid in [
+      "",
+      "-",
+      "-r",
+      "--",
+      "--resume",
+      "--dangerously-skip-permissions",
+      "-\u{0301}",
+      "-\u{0301}abc",
+      "a b",
+      "a;rm",
+      "a/b",
+      "a\nb",
+      "a\0b",
+    ] {
+      XCTAssertFalse(AgentSessionId.isSafe(invalid), invalid)
+    }
+  }
+
+  func testUnsafeSessionIdIsUndecodable() {
+    for bad in ["", "-", "-r", "--dangerously-skip-permissions", "-\u{0301}a", "a;b", "a b"] {
+      let encodedId = String(
+        data: (try? JSONSerialization.data(withJSONObject: [bad])) ?? Data(), encoding: .utf8)!
+        .dropFirst().dropLast()
+      let line = """
+        {"ts":"2027-01-15T08:00:00Z","event":"opened",\
+        "workspace":{"name":"w","rootPath":"/r"},"cwd":"/r",\
+        "agent":{"command":"claude","sessionId":\(encodedId)}}
+        """
+      XCTAssertThrowsError(
+        try JSONDecoder().decode(SessionEvent.self, from: Data(line.utf8)), bad)
+    }
+  }
 }
