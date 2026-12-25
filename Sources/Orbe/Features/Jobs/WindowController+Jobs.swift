@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import OrbeJobCore
 
 /// ジョブの知らせと会話のタブ、ワークスペースの削除とその前の確認、worktree の掃除を、ジョブへつなぐ。
@@ -25,11 +25,11 @@ extension WindowController {
       guard let self, let notification = self.notification(for: notice) else { return }
       self.deliver(notification)
       switch notice.event {
-      case .failed, .triggerProblem:
-        if !self.window.isKeyWindow { self.attentionStore.noteMissed(notice) }
+      case .failed, .triggerProblem: self.missedJobNotices.add(notice)
       case .waitingInput, .succeeded: break
       }
     }
+    missedJobNotices.onOperation = { [weak self] in self?.userOperated(with: $0) }
     runner.onWaitEnded = { [weak attentionStore] in attentionStore?.waitEnded($0) }
     isUsedByJobRun = { conversation in MainActor.assumeIsolated { runner.isUsing(conversation) } }
     runner.harness.onHubChange = { [weak self] in
@@ -38,7 +38,7 @@ extension WindowController {
     }
     runner.onRunsEnded = { [weak self] in self?.resumeConversationsAwaitingJobs() }
     runner.onRunResumed = { [weak self] run in
-      self?.attentionStore.missedJobNotices.removeAll { $0.run == run }
+      self?.missedJobNotices.notices.removeAll { $0.run == run }
       self?.resumeConversationsAwaitingJobs()
     }
     runner.whenReady { [weak self] in
@@ -75,36 +75,54 @@ extension WindowController {
       settings: settingsStore.effective(override: workspace.settingsOverride))
   }
 
-  /// 見落としたままにしないように、気づかれていないきっかけの問題か、気づかれていない失敗か、いちばん長く待っている確認待ちを、
-  /// 音を鳴らさずにもう一度知らせる。ほかの知らせのピルが出ている間は替えない。
+  /// 見落としたままにしないように、見落としたきっかけの問題か失敗、またはいちばん長く待っている確認待ちを、音を鳴らさずにもう一度知らせる。
+  /// ほかの知らせのピルが出ている間は替えない。
   ///
   /// 問題と失敗は 1 回だけ出し直すので、ロック画面の裏で消えないように、Orbe が前面のときだけ出す。確認待ちは何度でも出し直すので、後にする。
-  /// 問題を失敗より先にするのは、直すまで、その後の起動もすべて失われるため。
   func remindOfJobs(isFrontmost: Bool) {
-    let showing = attentionStore.transient.flatMap { $0.isShowing ? $0 : nil }
-    let missed = missedJobNotices()
-    let problems = missed.filter(\.isTriggerProblem)
-    let failures = missed.filter { !$0.isTriggerProblem }
-    let first = problems.isEmpty ? failures : problems
-    if isFrontmost, let latest = first.last, showing == nil || showing?.jobNotice == latest,
-      let notification = notification(for: latest, others: first.count - 1)
-    {
-      attentionStore.missedJobNotices = problems.isEmpty ? [] : failures
-      return showTransient(notification)
-    }
-    guard showing == nil else { return }
+    guard shownPill == nil, !(isFrontmost && remindOfMissedNotice()) else { return }
     let waits = (jobWaitNotices?() ?? []).lazy.compactMap { self.notification(for: $0) }
     waits.first.map(showTransient)
   }
 
-  /// 気づかれていない問題と失敗のうち、今も知らせられるもの。直った問題は除く。
-  private func missedJobNotices() -> [JobNotice] {
-    let problems = triggerProblemNotices?() ?? []
-    return attentionStore.missedJobNotices.filter { notice in
+  /// 利用者が前面のウィンドウを操作したら、出ているピルは見ていたとみなす。ピルが出ていなければ、席を外していて見落とした問題か失敗を
+  /// 知らせる。
+  ///
+  /// メニューバーのアイコンのクリックでは知らせない。押した瞬間にピルが出ると、一覧の代わりにジョブの会話が開くため。
+  private func userOperated(with event: NSEvent) {
+    guard window.isKeyWindow, event.window === window else { return }
+    if let shownPill {
+      missedJobNotices.notices.removeAll { $0 == shownPill.jobNotice }
+    } else {
+      _ = remindOfMissedNotice()
+    }
+  }
+
+  /// 見落としたきっかけの問題か、それが無ければ見落とした失敗のうち、いちばん新しいものを、ほかの件数を添えて出す。直った問題は出さない。
+  /// 出すものが無ければ false。
+  ///
+  /// 出し直すのは、利用者が戻ったときの 1 回だけ。見るまで繰り返すと、操作せずに読んでいる利用者に、同じピルが何度も出る。
+  /// 問題を失敗より先にするのは、直すまで、その後の起動もすべて失われるため。
+  private func remindOfMissedNotice() -> Bool {
+    let current = triggerProblemNotices?() ?? []
+    let missed = missedJobNotices.notices.filter { notice in
       notification(for: notice) != nil
         && (!notice.isTriggerProblem
-          || problems.contains { $0.job == notice.job && $0.event == notice.event })
+          || current.contains { $0.job == notice.job && $0.event == notice.event })
     }
+    let problems = missed.filter(\.isTriggerProblem)
+    let failures = missed.filter { !$0.isTriggerProblem }
+    missedJobNotices.notices = problems.isEmpty ? [] : failures
+    let first = problems.isEmpty ? failures : problems
+    guard let latest = first.last,
+      let reminder = notification(for: latest, others: first.count - 1)
+    else { return false }
+    showTransient(reminder)
+    return true
+  }
+
+  private var shownPill: AttentionStore.Transient? {
+    attentionStore.transient.flatMap { $0.isShowing ? $0 : nil }
   }
 }
 
@@ -113,6 +131,7 @@ extension WindowController {
 extension WindowController {
   /// 知らせのピルから、ジョブの会話へ移る。開ける会話が無ければ、ジョブのワークスペースへ移る。
   func openConversation(of notice: JobNotice) {
+    missedJobNotices.notices.removeAll { $0 == notice }
     guard !model.overlayMustStayOpen else { return }
     let conversations = notice.run.flatMap { try? jobConversations?($0) } ?? []
     if openFirst(of: conversations) == nil,

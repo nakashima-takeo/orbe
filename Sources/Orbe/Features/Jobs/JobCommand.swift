@@ -123,7 +123,11 @@ extension JobCommand {
     var isDirectory: ObjCBool = false
     guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory),
       isDirectory.boolValue
-    else { throw Unlaunchable(reason: "the folder to run in does not exist: \(folder)") }
+    else { throw Unlaunchable(reason: missingFolder(folder)) }
+  }
+
+  static func missingFolder(_ folder: String) -> String {
+    "the folder to run in does not exist: \(folder)"
   }
 
   private func resolve(path: String) throws(Unlaunchable) -> (String, [String]) {

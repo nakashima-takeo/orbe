@@ -86,8 +86,7 @@ extension HarnessSession {
   ) -> Task<EstablishedHandoff, Error> {
     let token = allocateConnectionToken()
     let task = Task {
-      let command = try await host.adapterLauncher(request.targetKind)
-      try Task.checkCancellation()
+      let command = try await Self.launchCommand(of: request.targetKind, host: host)
       let prepared = try host.contextProvider.withConnectionContext {
         try prepareHandoff(host: host, command: command, request: request, token: token)
       }

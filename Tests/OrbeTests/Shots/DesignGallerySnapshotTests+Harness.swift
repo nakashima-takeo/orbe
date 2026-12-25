@@ -47,6 +47,9 @@ extension DesignGallerySnapshotTests {
       harnessStage(DesignSceneFixtures.harnessSavedResumeFailedModel()),
       size: size, name: "harness_state_saved_failed.png", dir: dir)
     try writePNG(
+      harnessStage(DesignSceneFixtures.harnessSavedFolderMissingModel()),
+      size: size, name: "harness_state_saved_folder_missing.png", dir: dir)
+    try writePNG(
       harnessStage(DesignSceneFixtures.harnessFatalWithSnapshotModel()),
       size: size, name: "harness_state_fatal_snapshot.png", dir: dir)
     try writePNG(

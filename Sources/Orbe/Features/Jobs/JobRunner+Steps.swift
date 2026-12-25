@@ -88,6 +88,7 @@ extension JobRunner {
     case let error as JobDefinitionError: error.message
     case let error as JobOperationError: error.reason
     case let error as JobWorktrees.Failure: error.text
+    case HarnessHubError.folderMissing(let folder): JobCommand.missingFolder(folder)
     default: HarnessSession.describeError(error)
     }
   }

@@ -44,36 +44,10 @@ extension JobRunnerTests {
   /// 続けるときも同じ。
   func testAnAgentWaitingForItsAdapterStopsAtOnce() throws {
     let gate = AsyncGate()
-    let settings = Self.fakeHarnessSettings()
     try installCodex(isTimed: true) { _ = await gate.wait() }
     pumpMain(until: { gate.hasEntered }, "前提: 導入中")
-    let limit: JobFields = ["cli": "codex", "timeoutSeconds": 60]
-    try register("new", steps: [Self.agent("a", "!say x", limit)])
-    try register(
-      "continued",
-      steps: [
-        Self.agent("a", "!say 1", ["cli": "codex"]),
-        Self.agent(
-          "b", "!say 2", ["continueFrom": "a", "dependsOn": ["a"], "timeoutSeconds": 60]),
-      ])
-    let withoutCodex = harness.effectiveSettingsForWorkspace
-    harness.effectiveSettingsForWorkspace = { _ in settings }
-    let continued = try start("continued")
-    XCTAssertEqual(try ended(continued).status, .succeeded, "前提")
-    harness.effectiveSettingsForWorkspace = withoutCodex
-
-    let cases: [(step: String, begin: () throws -> UUID)] = [
-      ("a", { try self.start("new") }),
-      (
-        "b",
-        {
-          _ = try self.runner.rerun(continued, from: ["b"])
-          pumpMain(until: { self.isConnecting }, "前提: 起動コマンドを待っている")
-          return continued
-        }
-      ),
-    ]
-    for (step, begin) in cases {
+    let agents = try agentsWaitingForCodex(["timeoutSeconds": 60])
+    for (step, begin) in agents {
       let timedOut = try begin()
       try pass(60, "導入を待つ間の打ち切り")
       XCTAssertEqual(try ended(timedOut).steps[step]?.reason, "timed out after 60 s")
@@ -83,13 +57,34 @@ extension JobRunnerTests {
       try runner.cancel(cancelled)
       XCTAssertEqual(try ended(cancelled).status, .cancelled, step)
     }
-    let ids = try cases.map { try $0.begin() }
+    let ids = try agents.map { try $0.begin() }
     let stopped = try XCTUnwrap(runner.beginShutdown())
     Support.awaitMainVoid { await stopped.value }
 
     for id in ids { XCTAssertEqual(try stored(id).status, .cancelled) }
     XCTAssertFalse(harness.hubRegistry.hasAnyLiveEntries)
     XCTAssertEqual(harness.adapterCoordinator.installingKinds, [.codex], "導入は続く")
+  }
+
+  /// 導入を待つ間にフォルダが無くなると、導入できても会話を始めず、フォルダが無いことを理由に失敗する。
+  func testAnAgentWhoseFolderDisappearsDuringTheInstallFails() throws {
+    let folder = TestScratch.caseDir.appendingPathComponent("worktree", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    folders[Self.workspace] = folder.path
+    let gate = AsyncGate()
+    try installCodex { _ = await gate.wait() }
+    pumpMain(until: { gate.hasEntered }, "前提: 導入中")
+    let agents = try agentsWaitingForCodex()
+    let ids = try agents.map { try $0.begin() }
+    try FileManager.default.removeItem(at: folder)
+
+    gate.release()
+
+    for (id, agent) in zip(ids, agents) {
+      XCTAssertEqual(
+        try ended(id).steps[agent.step]?.reason,
+        "the folder to run in does not exist: \(folder.path)")
+    }
   }
 
   /// 導入に失敗すると、CLI を指定したステップは、原因と直す場所を示して失敗する。指定していなければ、優先順の次の候補で動く。
@@ -162,6 +157,37 @@ extension JobRunnerTests {
     coordinator.fetchRegistry()
     pumpMain(until: { coordinator.registrySnapshot != nil }, "前提: Registry の確認")
     coordinator.install(kind: .codex)
+  }
+
+  /// codex の導入を待つステップと、その始め方。新しい会話と、前の会話の続き。続ける会話は、先に偽の CLI で作っておく。
+  private func agentsWaitingForCodex(
+    _ fields: JobFields = [:]
+  ) throws -> [(step: String, begin: () throws -> UUID)] {
+    try register("new", steps: [Self.agent("a", "!say x", fields.merging(["cli": "codex"]) { $1 })])
+    try register(
+      "continued",
+      steps: [
+        Self.agent("a", "!say 1", ["cli": "codex"]),
+        Self.agent(
+          "b", "!say 2", fields.merging(["continueFrom": "a", "dependsOn": ["a"]]) { $1 }),
+      ])
+    let withoutCodex = harness.effectiveSettingsForWorkspace
+    let settings = Self.fakeHarnessSettings()
+    harness.effectiveSettingsForWorkspace = { _ in settings }
+    let continued = try start("continued")
+    XCTAssertEqual(try ended(continued).status, .succeeded, "前提")
+    harness.effectiveSettingsForWorkspace = withoutCodex
+    return [
+      ("a", { try self.start("new") }),
+      (
+        "b",
+        {
+          _ = try self.runner.rerun(continued, from: ["b"])
+          pumpMain(until: { self.isConnecting }, "前提: 起動コマンドを待っている")
+          return continued
+        }
+      ),
+    ]
   }
 
   /// 会話のプロセスの起動コマンドが決まるのを待っている。

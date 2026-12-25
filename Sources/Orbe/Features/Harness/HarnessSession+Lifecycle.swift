@@ -124,8 +124,7 @@ extension HarnessSession {
     let token = connectionToken
     process = .connecting
     let task = Task {
-      let command = try await host.adapterLauncher(kind)
-      try Task.checkCancellation()
+      let command = try await Self.launchCommand(of: kind, host: host)
       let prepared = try host.contextProvider.withConnectionContext {
         try prepareConnection(
           host: host, command: command, resumed: resumed, token: token,
