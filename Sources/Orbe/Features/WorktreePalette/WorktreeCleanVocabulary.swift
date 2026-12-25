@@ -48,7 +48,7 @@ enum CleanChip: Equatable, Identifiable {
   case gone
   /// 消すと失われうる独自コミット k 件（`GitBranchContainment.unmerged` の `count`。到達不能数と
   /// 各比較先の patch 非等価数の min なので、「既定ブランチに取り込まれていない件数」より
-  /// 小さくなりうる）。
+  /// 小さくなりうる）。HEAD だけが指すコミットの数を足す。
   case ownCommits(Int)
   /// 安全確認に使う事実（status／停止中の git 操作／取り込み判定）のどれかを確かめられなかった
   /// （確認群に落ちている理由の可視化。分類は変えない——判定不能を安全と読まない契約は既に
@@ -142,6 +142,7 @@ struct CleanRow: Identifiable, Equatable {
   /// （確定した時点の判定のままコミットを消さない）。
   let head: String
   let submoduleCommits: Int?
+  let unreferencedCommits: Int?
   let group: CleanGroup
   /// この行の判断に要る事実が揃ったか。**揃うまで選べない**（＝自動チェックもされない）。
   /// 揃っていない行も表示はする——何が待たれているのかが見えないほうが不親切だから。
@@ -250,6 +251,7 @@ struct WorktreeCleanFacts: Equatable {
   /// 停止している git 操作。
   let operation: GitWorktreeOperationState
   let submoduleCommits: Int?
+  let unreferencedCommits: Int?
   /// このパスの中にある占有（複数あれば代表の 1 つ）。
   let occupancy: WorktreeOccupancy?
   /// この path の行の判断に要る実測（status・取り込み判定・停止中の操作）の着地をまだ待っている。
@@ -265,7 +267,7 @@ struct WorktreeCleanFacts: Equatable {
     openPR: CleanOpenPR = .pending,
     status: GitWorktreeStatusCounts? = nil, containment: GitBranchContainment? = nil,
     operation: GitWorktreeOperationState = .unknown, submoduleCommits: Int? = nil,
-    occupancy: WorktreeOccupancy? = nil, isProbing: Bool = false
+    unreferencedCommits: Int? = nil, occupancy: WorktreeOccupancy? = nil, isProbing: Bool = false
   ) {
     self.path = path
     self.branch = branch
@@ -281,6 +283,7 @@ struct WorktreeCleanFacts: Equatable {
     self.containment = containment
     self.operation = operation
     self.submoduleCommits = submoduleCommits
+    self.unreferencedCommits = unreferencedCommits
     self.occupancy = occupancy
     self.isProbing = isProbing
   }
@@ -299,6 +302,7 @@ struct WorktreeCleanProbe: Equatable {
   /// 停止している git 操作。prunable 行は検知そのものを省くので `.unknown` のまま残る。
   var operation: GitWorktreeOperationState = .unknown
   var submoduleCommits: Int?
+  var unreferencedCommits: Int?
 }
 
 extension WorktreeCleanProbe {
@@ -306,11 +310,12 @@ extension WorktreeCleanProbe {
   init(status: GitWorktreeStatusCounts?, _ postPrune: WorktreeCleanPostPruneProbe) {
     self.init(
       status: status, containment: postPrune.containment, operation: postPrune.operation,
-      submoduleCommits: postPrune.submoduleCommits)
+      submoduleCommits: postPrune.submoduleCommits,
+      unreferencedCommits: postPrune.unreferencedCommits)
   }
 }
 
-/// `fetch --prune` の後に 1 worktree について実測する事実（到達性・停止中の git 操作・submodule のコミット）。作業ツリーの汚れは
+/// `fetch --prune` の後に 1 worktree について実測する事実（到達性・停止中の git 操作・消えるコミット）。作業ツリーの汚れは
 /// fetch に依存しないので、ここに含めず別のレーンで測る。
 struct WorktreeCleanPostPruneProbe: Equatable {
   /// 消してコミットが世界に残るかの判定結果。判定できなければ nil。
@@ -318,4 +323,5 @@ struct WorktreeCleanPostPruneProbe: Equatable {
   /// 停止している git 操作。prunable 行は検知そのものを省くので `.unknown` のまま残る。
   var operation: GitWorktreeOperationState = .unknown
   var submoduleCommits: Int?
+  var unreferencedCommits: Int?
 }

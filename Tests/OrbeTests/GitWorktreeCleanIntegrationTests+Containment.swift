@@ -300,6 +300,30 @@ extension GitWorktreeCleanIntegrationTests {
     XCTAssertEqual(row.submoduleCommits, 1)
   }
 
+  func testCommitsMadeOnADetachedWorktreeAreNamedInItsRow() throws {
+    let wt = dir.appendingPathComponent("wt-detached").path
+    for args in [
+      ["worktree", "add", "-q", "--detach", wt],
+      ["-C", wt, "commit", "-q", "--allow-empty", "-m", "x"],
+    ] {
+      XCTAssertTrue(git(args).isSuccess, "\(args)")
+    }
+    let worktrees = try gitResult { repo.worktrees(completion: $0) }
+    let path = try XCTUnwrap(worktrees.first { !$0.isMain }?.path)
+    let probes = try gitResult {
+      WorktreeCleanProber(repo: repo, defaultBranch: "main")
+        .probe(worktrees: worktrees, occupancies: [], completion: $0)
+    }
+    let status = try gitResult { repo.worktreeStatusCounts(at: path, completion: $0) }
+    let rows = WorktreeCleanClassifier.rows(
+      .init(
+        worktrees: worktrees,
+        probes: [path: WorktreeCleanProbe(status: status, try XCTUnwrap(probes[path]))]))
+    let row = try XCTUnwrap(rows.first { $0.id == path })
+    XCTAssertEqual(row.vocabulary, [.ownCommits(1)])
+    XCTAssertEqual(row.unreferencedCommits, 1)
+  }
+
   /// develop へ 2 コミットのブランチを squash マージし、main と develop だけを push した状態
   /// （feature の remote ブランチは撤去済みの形）を作る。
   private func makeGitFlowSquashMergedBranch() throws {

@@ -63,7 +63,7 @@ enum WorktreeCleanClassifier {
           openPR: openPR,
           status: probe?.status, containment: probe?.containment,
           operation: probe?.operation ?? .unknown, submoduleCommits: probe?.submoduleCommits,
-          occupancy: occupancy[worktree.path],
+          unreferencedCommits: probe?.unreferencedCommits, occupancy: occupancy[worktree.path],
           isProbing: input.probingPaths.contains(worktree.path))
       })
   }
@@ -111,8 +111,8 @@ enum WorktreeCleanClassifier {
   }
 
   /// 消えて困るものが無いことの直接確認。**すべて**通ってはじめて safe。
-  /// 実体が無い（prunable）ときは「ディスク上に失うものが無い」ので、作業ツリー側の 3 項目
-  /// （status・停止中の操作・submodule のコミット）は自動的に満たす。
+  /// 実体が無い（prunable）ときは「ディスク上に失うものが無い」ので、作業ツリー側の 4 項目
+  /// （status・停止中の操作・submodule のコミット・HEAD だけが指すコミット）は自動的に満たす。
   ///
   /// **open PR のある行は safe に入れない。** 安全群はブランチ削除が無条件になる群だが、
   /// レビュー中のブランチの既定は「残す」——初期チェック済みで並べると、確認の機会が無いまま
@@ -129,6 +129,7 @@ enum WorktreeCleanClassifier {
     // status が空になりうるので、status だけを見ていると初期チェック済みのまま消える。
     guard f.isPrunable || f.operation == .none else { return false }
     guard f.isPrunable || f.submoduleCommits == 0 else { return false }
+    guard f.isPrunable || f.unreferencedCommits == 0 else { return false }
     return isContained(f.containment)
   }
 
@@ -168,7 +169,8 @@ enum WorktreeCleanClassifier {
     return CleanRow(
       id: f.path, name: (f.path as NSString).lastPathComponent,
       meta: f.branch ?? abbreviate(f.path), branch: f.branch, head: f.head,
-      submoduleCommits: f.submoduleCommits, group: group,
+      submoduleCommits: f.submoduleCommits, unreferencedCommits: f.unreferencedCommits,
+      group: group,
       // 選択の対象外である `inUse` 行では値は問われない（そこは群そのものが選べなさを語る）。
       isReady: !f.isProbing && f.openPR != .pending,
       vocabulary: vocabulary, chips: cluster.chips, lossNotes: lossNotes,
@@ -240,7 +242,7 @@ enum WorktreeCleanClassifier {
   }
 
   /// 軸B（消すと世界に残るか）。優先順位は**損失を隠さない順**。
-  /// detached（`branch == nil`）は行き先そのものが無いので何も名乗らない。
+  /// detached（`branch == nil`）は行き先そのものが無いので、独自コミットのほかは何も名乗らない。
   ///
   /// `未 push · ローカルのみ` と `remote +N` は**「そのコミットがどこにも残らない」という主張**なので、
   /// コミットが世界に残ると確認済み（`isContained`）の行では言わない——remote-tracking ref から
@@ -258,15 +260,16 @@ enum WorktreeCleanClassifier {
   /// `merged → \<X\>` ／ `リモート反映済み` ／ `未 push · ローカルのみ` は排他になる。同じ理由で、
   /// merged PR のマージ先と同じ相手の `merged → \<X\>` も名乗らない（違う相手なら別の事実なので名乗る）。
   private static func axisB(_ f: WorktreeCleanFacts) -> [CleanChip] {
-    guard f.branch != nil else { return [] }
+    var ownCommits = f.isPrunable ? 0 : f.unreferencedCommits ?? 0
+    if f.branch != nil, case .unmerged(let count) = f.containment { ownCommits += count }
+    var out: [CleanChip] = ownCommits > 0 ? [.ownCommits(ownCommits)] : []
+    guard f.branch != nil else { return out }
     let contained = isContained(f.containment)
     // 「remote 上にコミットが存在する」という事実。到達性が証明できたか、upstream があって
     // track が空（＝upstream と一致）のどちらか。
     var isOnRemote = f.upstream != nil && f.track == nil
     var isMerged = false
     var mergedPRBase: String?
-    var out: [CleanChip] = []
-    if case .unmerged(let count) = f.containment { out.append(.ownCommits(count)) }
     // 確かめて居ると分かった PR だけを名乗る（`.pending` / `.unverified` は知らないことを語らない）。
     if case .open(let number) = f.openPR { out.append(.openPR(number)) }
     if f.upstream == nil, !contained { out.append(.unpushed) }
@@ -304,9 +307,12 @@ enum WorktreeCleanClassifier {
     let status = !f.isPrunable && f.status == nil
     let operation = !f.isPrunable && f.operation == .unknown
     let submoduleCommits = !f.isPrunable && f.submoduleCommits == nil
+    let unreferencedCommits = !f.isPrunable && f.unreferencedCommits == nil
     let containment = f.containment == nil
     let pullRequest = f.openPR == .unverified
-    guard status || operation || submoduleCommits || containment || pullRequest else { return [] }
+    guard
+      status || operation || submoduleCommits || unreferencedCommits || containment || pullRequest
+    else { return [] }
     return [.unverified]
   }
 

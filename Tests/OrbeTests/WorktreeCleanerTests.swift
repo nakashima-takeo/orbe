@@ -137,6 +137,36 @@ final class WorktreeCleanerTests: OrbeTestCase {
     XCTAssertEqual(try delete(confirming: 1), .succeeded(branch: nil, pruned: false))
   }
 
+  func testCommitsOnlyTheHeadHoldsKeepTheWorktreeUnlessConfirmed() throws {
+    let wt = try addWorktree("wt", branch: "feat/left")
+    func delete(confirming count: Int?) throws -> CleanOutcome? {
+      try run([
+        CleanDeleteRequest(
+          path: wt.path, branch: nil, head: wt.head, unreferencedCommits: count,
+          deleteBranch: false)
+      ])[wt.path]
+    }
+    XCTAssertTrue(gitIn(wt.path, ["checkout", "-q", "--detach"]).isSuccess)
+    for message in ["one", "two"] {
+      XCTAssertTrue(
+        gitIn(wt.path, ["commit", "-q", "--allow-empty", "-m", message]).isSuccess)
+    }
+    for confirmed in [nil, 0, 1] {
+      XCTAssertEqual(
+        try delete(confirming: confirmed),
+        .failed(CleanFailure(step: .unreferencedCommits(2), log: "")))
+    }
+    let first = gitIn(wt.path, ["rev-parse", "HEAD~1"]).stdoutText
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let object = dir.path + "/.git/objects/\(first.prefix(2))/\(first.dropFirst(2))"
+    try FileManager.default.moveItem(atPath: object, toPath: object + ".away")
+    XCTAssertEqual(
+      try delete(confirming: 2), .failed(CleanFailure(step: .unreferencedCommits(nil), log: "")))
+    try FileManager.default.moveItem(atPath: object + ".away", toPath: object)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: wt.path))
+    XCTAssertEqual(try delete(confirming: 2), .succeeded(branch: nil, pruned: false))
+  }
+
   /// 実体の消えた worktree（prunable）は status のゲートを省いて登録だけを掃除する。
   /// **省かないと必ず失敗する**——実体の無いパスへの status は起動できず「clean でない」に倒れる。
   func testPrunableWorktreeSkipsTheStatusGate() throws {
