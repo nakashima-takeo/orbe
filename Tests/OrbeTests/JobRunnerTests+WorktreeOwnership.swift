@@ -56,7 +56,7 @@ extension JobRunnerTests {
     try rival.make(for: worktree, in: repo)
   }
 
-  private func occupyQueue(of repo: TempGitRepo) throws -> () -> Void {
+  func occupyQueue(of repo: TempGitRepo) throws -> () -> Void {
     var leave: (() -> Void)?
     GitWorktreeQueue.enter(try repo.open().commonDir, handle: .init()) { leave = $0 }
     return try XCTUnwrap(leave)

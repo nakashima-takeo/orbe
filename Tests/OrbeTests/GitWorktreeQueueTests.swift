@@ -128,4 +128,47 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
       }, .discarded)
     XCTAssertEqual(GitWorktreeCondition(ofWorktreeAt: fixture.worktreePath), .missing)
   }
+
+  @MainActor
+  func testDiscardingWaitsForItsTurn() throws {
+    let fixture = try TempGitRepo()
+    let repo = try fixture.open()
+    let path = fixture.root + "-wt"
+    let mark = GitCreationMark(creator: "test")
+    XCTAssertNil(
+      try gitResult {
+        repo.addWorktree(
+          GitMarkedWorktree(
+            path: path, branch: "made", commit: "main", mainWorktree: fixture.root, mark: mark),
+          handle: .init(), completion: $0)
+      })
+    var leave: (() -> Void)?
+    GitWorktreeQueue.enter(repo.commonDir, handle: .init()) { leave = $0 }
+    var result: GitWorktreeDiscard?
+    repo.discardWorktree(path: path, mark: mark) { result = $0 }
+    XCTAssertTrue(
+      holds(for: 0.5) { result == nil && GitWorktreeCondition(ofWorktreeAt: path) == .intact })
+    try XCTUnwrap(leave)()
+    pumpMain(until: { result != nil }, timeout: 20)
+    XCTAssertEqual(result, .discarded)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: path))
+  }
+
+  @MainActor
+  func testTheNextTurnComesAfterTheWorktreeIsRemoved() throws {
+    let fixture = try TempGitRepo()
+    let repo = try fixture.open()
+    let path = fixture.addWorktree("wt", branch: "topic")
+    for index in 0..<200 { try fixture.write("file-\(index)", "", in: path + "/files") }
+    repo.removeWorktree(
+      path: path, unless: { (verdict: @escaping (Never?) -> Void) in verdict(nil) },
+      completion: { (_: GitWorktreeRemoval<Never>) in })
+    var isLeft: Bool?
+    GitWorktreeQueue.enter(repo.commonDir, handle: .init()) { leave in
+      isLeft = FileManager.default.fileExists(atPath: path)
+      leave()
+    }
+    pumpMain(until: { isLeft != nil }, timeout: 20)
+    XCTAssertEqual(isLeft, false)
+  }
 }
