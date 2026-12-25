@@ -32,7 +32,7 @@ extension EditorPaneView {
 
   /// ファイルを Files の画面で開く（リンクをたどった先が通常のファイルのとき）。`line` は 1 始まり。
   func openFileItems(_ url: URL, line: Int? = nil) -> [ActionMenu.Item] {
-    openFileItems(url) { $0.open(url, as: .pinned, lines: line.map { .line($0) }) }
+    openFileItems(url) { $0.open(url, as: .pinned, at: line.map { .pointed(.line($0)) }) }
   }
 
   func openFileItems(_ url: URL, _ open: @escaping (EditorPaneView) -> Void) -> [ActionMenu.Item] {

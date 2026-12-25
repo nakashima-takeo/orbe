@@ -22,40 +22,24 @@ extension HarnessSession {
   ) async -> HarnessAutoSwitchResult {
     guard let host, !stopped, !host.isClosing, !isRoot, process == .none, agentSessionId != nil
     else { return .aborted }
-    advanceConnectionToken()
-    let token = connectionToken
-    let prepared: PreparedConnection
-    do {
-      prepared = try host.contextProvider.withConnectionContext {
-        try prepareConnection(host: host, resumed: true, token: token, modelOverride: modelOverride)
-      }
-    } catch {
-      return .failed(Self.describeError(error))
-    }
-    process = .connecting
-    mcpServer = prepared.server
     activeConnectCount += 1
     defer { activeConnectCount -= 1 }
-    host.onSessionStateChanged(self)
-
-    let events = makeACPEvents(token: token)
-    let task = Task { try await HarnessACPConnection.start(prepared.options, events: events) }
-    connectTask = task
-    let conn: HarnessACPConnection
+    let task = beginConnectTask(host: host, resumed: true, modelOverride: modelOverride)
+    let token = connectionToken
+    let established: EstablishedConnection
     do {
-      conn = try await task.value
+      established = try await task.value
       if connectTask == task { connectTask = nil }
     } catch {
       if connectTask == task { connectTask = nil }
-      prepared.server.close()
-      if mcpServer === prepared.server { mcpServer = nil }
       guard connectionToken == token, !stopped, !host.isClosing else { return .aborted }
       process = .none
       host.onSessionStateChanged(self)
       return error is CancellationError ? .aborted : .failed(Self.describeError(error))
     }
     return await confirmResumeConnection(
-      conn, prepared: prepared, token: token, host: host, verifyQuota: verifyQuota)
+      established.connection, prepared: established.prepared, token: token, host: host,
+      verifyQuota: verifyQuota)
   }
 
   /// 接続できた後の確定。打ち切り・未回復なら新しい接続を回収し、それ以外は接続を採用する。

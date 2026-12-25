@@ -51,6 +51,7 @@ final class HarnessModelCatalogTests: OrbeTestCase {
     let snap = HarnessModelCatalog.snapshot(
       settings: EffectiveSettings(layer),
       adapterResolver: resolver,
+      installingKinds: [],
       resolveOptions: { kind in
         switch kind {
         case .claude: HarnessModelCatalogResolvedOptions(source: .cached, options: [claudeOpt])
@@ -109,6 +110,7 @@ final class HarnessModelCatalogTests: OrbeTestCase {
     let rootAgySnap = HarnessModelCatalog.snapshot(
       settings: EffectiveSettings(layer),
       adapterResolver: resolver,
+      installingKinds: [],
       resolveOptions: { _ in .empty },
       currentRootKind: .agy)
     XCTAssertTrue(rootAgySnap.entry(for: .agy).isCurrentRoot)

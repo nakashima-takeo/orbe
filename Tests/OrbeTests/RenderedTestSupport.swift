@@ -87,12 +87,15 @@ extension RenderedView {
       "整形表示の中身が見える", file: file, line: line)
   }
 
-  /// 面の文書でスクリプトを実行し、返した値を受け取る。
+  /// 面の文書でスクリプトを実行し、返した値を受け取る。Orbe のスクリプト（`OrbeView` など）は、`world` が
+  /// `RenderedPage.world` のときだけ見える。
   @discardableResult
-  func run(_ script: String, _ arguments: [String: Any] = [:]) throws -> Any? {
+  func run(
+    _ script: String, _ arguments: [String: Any] = [:], in world: WKContentWorld = .defaultClient
+  ) throws -> Any? {
     let web = try XCTUnwrap(responder as? WKWebView)
     var result: Result<Any, any Error>?
-    web.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .defaultClient) {
+    web.callAsyncJavaScript(script, arguments: arguments, in: nil, in: world) {
       result = $0
     }
     pumpMain(until: { result != nil }, "スクリプトの戻り値")

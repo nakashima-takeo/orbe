@@ -64,7 +64,8 @@ final class DocumentStack {
     hold(place, lent: false)
   }
 
-  /// 整形表示で読んでいる所が動いた。差分へ貸している間は、貸す前の位置を変えない。
+  /// 整形表示で読んでいる所を `place` にする——人がスクロールしたときと、開いた文書の見せる所が決まっているとき。差分へ貸している
+  /// 間は、貸す前の位置を変えない。
   func didRead(_ place: RenderedPlace) {
     guard held?.lent != true else { return }
     hold(place, lent: false)
