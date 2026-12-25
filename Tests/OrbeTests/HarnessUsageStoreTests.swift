@@ -221,9 +221,10 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     store.customAdapterCommandProvider = { _ in "front-adapter" }
 
     finish(store.refresh(kinds: [.codex, .agy], customAdapterCommands: [.codex: "caller-adapter"]))
+    // CLI ごとの取得は並行に起動するため、起動の順は決まらない。
     XCTAssertEqual(
-      provider.calls.get().map { "\($0.kind.rawValue):\($0.command ?? "nil")" },
-      ["codex:caller-adapter", "agy:front-adapter"])
+      provider.calls.get().map { "\($0.kind.rawValue):\($0.command ?? "nil")" }.sorted(),
+      ["agy:front-adapter", "codex:caller-adapter"])
 
     let staleProvider = StubHarnessUsageProvider()
     let staleStore = makeStore(staleProvider)

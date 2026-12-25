@@ -139,8 +139,9 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
   }
 
   /// 環境変数は Orbe/継承マーカーを除去したベースへ `manifest.env` を重ね、`PATH` と `.codex` の
-  /// `DISABLE_MCP_CONFIG_FILTERING=true` を最後勝ちで確定する。`makeLauncher` は毎回最新設定を評価する。
-  func testEnvironmentCompositionAndDynamicLauncher() throws {
+  /// `DISABLE_MCP_CONFIG_FILTERING=true` を最後勝ちで確定し、この Orbe の同梱 `bin/` を `PATH` の先頭に、制御 socket を
+  /// `ORBE_SOCK` に入れる。
+  func testEnvironmentComposition() throws {
     let binDir = TestScratch.caseDir.appendingPathComponent("path-bin", isDirectory: true)
     try Support.makeExecutable(in: binDir, name: "claude-agent-acp")
     let adaptersDir = try harnessAdaptersFolder()
@@ -150,32 +151,44 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
         kind: .codex,
         env: ["CUSTOM_FLAG": "from-manifest", "DISABLE_MCP_CONFIG_FILTERING": "false"]))
 
-    let baseEnv: [String: String] = [
-      "KEEP_VAR": "kept",
-      "ORBE_TAB": "leak",
-      "CLAUDECODE": "1",
-      "PATH": "/stale",
-    ]
+    let bundledBin = try XCTUnwrap(BundledResources.root).appendingPathComponent("bin").path
+    try FileManager.default.createDirectory(atPath: bundledBin, withIntermediateDirectories: true)
+
+    let markers = OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers
+    var baseEnv = Dictionary(uniqueKeysWithValues: markers.map { ($0, "leaked") })
+    baseEnv["KEEP_VAR"] = "kept"
+    baseEnv["PATH"] = "/stale"
     let resolver = HarnessAdapterResolver(pathProvider: { binDir.path }, baseEnvironment: baseEnv)
     let codexCmd = try resolver.resolveCommand(for: .codex, settings: EffectiveSettings(.init()))
     let env = try XCTUnwrap(codexCmd.environment)
     XCTAssertEqual(env["KEEP_VAR"], "kept")
     XCTAssertEqual(env["CUSTOM_FLAG"], "from-manifest")
-    XCTAssertEqual(env["PATH"], binDir.path)
+    XCTAssertEqual(env["PATH"], "\(bundledBin):\(binDir.path)", "`orb` は同梱の CLI に解決される")
     XCTAssertEqual(env["DISABLE_MCP_CONFIG_FILTERING"], "true", "codex 強制変数は最後勝ち")
-    XCTAssertNil(env["ORBE_TAB"])
-    XCTAssertNil(env["CLAUDECODE"])
+    XCTAssertEqual(env["ORBE_SOCK"], ControlServer.shared.socketPath, "受け継いだ接続先を使わない")
+    for key in markers where key != "ORBE_SOCK" {
+      XCTAssertNil(env[key], "\(key) は CLI へ渡されない")
+    }
 
     let claudeCmd = try resolver.resolveCommand(for: .claude, settings: EffectiveSettings(.init()))
     XCTAssertNil(claudeCmd.environment?["DISABLE_MCP_CONFIG_FILTERING"])
+  }
 
+  /// 会話が持つ起動コマンドの解決口は、作った後の設定の変更に従う。
+  @MainActor
+  func testLauncherFollowsSettingsChangedAfterCreation() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { runtime.finalizeForTermination() }
     var current = SettingsLayer()
-    let launcher = resolver.makeLauncher { EffectiveSettings(current) }
-    XCTAssertTrue(try launcher(.claude).executable.hasSuffix("/claude-agent-acp"))
-    current[SettingKeys.harnessAdapterCommandClaude] = "dynamic-claude --acp"
-    let updated = try launcher(.claude)
-    XCTAssertEqual(updated.executable, "/bin/sh")
-    XCTAssertEqual(updated.arguments, ["-c", "--", "dynamic-claude --acp \"$@\"", "_"])
+    current[SettingKeys.harnessAdapterCommandClaude] = "old-claude --acp"
+    let launcher = runtime.makeAdapterLauncher { EffectiveSettings(current) }
+    let arguments = {
+      try HarnessEngineTestSupport.awaitMain { try await launcher(.claude) }.arguments
+    }
+    XCTAssertEqual(try arguments(), ["-c", "--", "old-claude --acp \"$@\"", "_"])
+
+    current[SettingKeys.harnessAdapterCommandClaude] = "new-claude --acp"
+    XCTAssertEqual(try arguments(), ["-c", "--", "new-claude --acp \"$@\"", "_"])
   }
 
   /// `inspect` はカスタム設定有効時でも管理導入・PATH・Node・更新判定（更新あり/最新/先行）を一貫して返す。
@@ -192,7 +205,8 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
     layer[SettingKeys.harnessAdapterCommandClaude] = "  my-claude  "
     let snapshotNewer = makeSnapshot(version: "1.10.0")
     let status = resolver.inspect(
-      for: .claude, settings: EffectiveSettings(layer), registry: snapshotNewer)
+      for: .claude, settings: EffectiveSettings(layer), installingKinds: [],
+      registry: snapshotNewer)
     XCTAssertTrue(status.isAvailable)
     XCTAssertEqual(status.activeSource, .custom(command: "my-claude"))
     XCTAssertEqual(status.managedState, .installed(manifest))
@@ -205,11 +219,13 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
         latest: HarnessSemVer(major: 1, minor: 10, patch: 0)))
 
     let same = resolver.inspect(
-      for: .claude, settings: EffectiveSettings(.init()), registry: makeSnapshot(version: "1.2.0"))
+      for: .claude, settings: EffectiveSettings(.init()), installingKinds: [],
+      registry: makeSnapshot(version: "1.2.0"))
     XCTAssertEqual(
       same.updateState, .upToDate(version: HarnessSemVer(major: 1, minor: 2, patch: 0)))
     let older = resolver.inspect(
-      for: .claude, settings: EffectiveSettings(.init()), registry: makeSnapshot(version: "1.1.9"))
+      for: .claude, settings: EffectiveSettings(.init()), installingKinds: [],
+      registry: makeSnapshot(version: "1.1.9"))
     XCTAssertEqual(
       older.updateState,
       .aheadOfRegistry(

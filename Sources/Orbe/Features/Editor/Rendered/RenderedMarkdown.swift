@@ -9,11 +9,21 @@ final class RenderedMarkdown: RenderedDocument {
   /// ファイル内検索の検索語（欄を出していなければ空）。
   var needle = ""
   private let registry: LanguageRegistry
+  private let remoteImages: RemoteImages
+  private let language: @MainActor () -> Language
   /// 面に渡した中身。
   private var content: Content?
-  /// 次に見せるとき、上端に置く見出し。
-  private var heading: String?
+  /// 面に本文と位置を渡した回数。
+  private var serial = 0
+  /// 次に見せるときに移る所。
+  private var destination: Destination?
   private var selection = ""
+
+  private enum Destination: Equatable {
+    case heading(String)
+    /// 文書の並びに書いた所。`nil` のときと違い、見せている途中でも閉じた折りたたみを開き、移るまでに届いた知らせを捨てる。
+    case place
+  }
 
   /// 変換した本文。
   private final class Content {
@@ -33,8 +43,13 @@ final class RenderedMarkdown: RenderedDocument {
     deinit { coloring?.cancel() }
   }
 
-  init(stack: DocumentStack, view: RenderedView, registry: LanguageRegistry) {
+  init(
+    stack: DocumentStack, view: RenderedView, registry: LanguageRegistry,
+    remoteImages: RemoteImages, language: @escaping @MainActor () -> Language
+  ) {
     self.registry = registry
+    self.remoteImages = remoteImages
+    self.language = language
     super.init(stack: stack, view: view)
   }
 
@@ -49,14 +64,26 @@ final class RenderedMarkdown: RenderedDocument {
     selection = ""
   }
 
-  /// 面を借りていなければ、次に見せるときに置く。
-  override func reveal(heading: String) {
-    self.heading = heading
+  override func reveal(_ position: ReadingPosition) {
+    super.reveal(position)
+    move(to: .place)
+  }
+
+  override func reveal(heading: String) { move(to: .heading(heading)) }
+
+  /// 面を借りていなければ、次に見せるときに移る。
+  private func move(to destination: Destination) {
+    self.destination = destination
+    if isShown { show() }
+  }
+
+  override func remoteImagesDidChange() {
     if isShown { show() }
   }
 
   override func showContent() async {
     guard let content = await currentContent() else { return }
+    let opened = await openedContent(beside: content.text)
     _ = await content.coloring?.ends(within: EditorDocument.firstColorsWait)
     let colored = content.colors.count
     do {
@@ -64,7 +91,7 @@ final class RenderedMarkdown: RenderedDocument {
         "OrbeView.show",
         {
           self.content = content
-          return arguments(content)
+          return arguments(content, opened: opened)
         }, for: self)
     } catch { return }
     await content.coloring?.value
@@ -95,15 +122,32 @@ final class RenderedMarkdown: RenderedDocument {
     return next
   }
 
-  private func arguments(_ content: Content) -> [String: Any] {
+  /// 文書を開いたときの本文について面に渡す値——今の本文 `text` と同じなら true、違えば開いたときの本文の HTML。開いたものとして
+  /// 数える前と、画像を読み取った後は null。
+  private func openedContent(beside text: TextRope) async -> Any {
+    guard let opened = remoteImages.openedText else { return NSNull() }
+    let html = await Task.detached(priority: .userInitiated) { () -> String? in
+      let written = opened.substring(NSRange(location: 0, length: opened.length))
+      let current = text.substring(NSRange(location: 0, length: text.length))
+      return written.utf8Equals(current) ? nil : MarkdownHTML(written).html
+    }.value
+    return html ?? true
+  }
+
+  private func arguments(_ content: Content, opened: Any) -> [String: Any] {
     let place = stack.place
     let point = content.html.lines.point(at: place.position.offset)
-    let heading = heading.take().map { $0 as Any } ?? NSNull()
+    let destination = destination.take()
+    serial += 1
+    let heading: Any = if case .heading(let name) = destination { name } else { NSNull() }
     return [
-      "version": content.version, "html": content.html.html, "lines": content.html.lines.starts,
-      "colors": content.colors,
+      "serial": serial, "html": content.html.html, "opened": opened,
+      "allowed": remoteImages.allowed,
+      "action": L10n.string(.editorRenderedLoadRemoteImage, language()),
+      "lines": content.html.lines.starts, "colors": content.colors,
       "place": ["line": point.line, "column": point.column, "shift": place.shift],
-      "heading": heading, "text": needle, "maximum": TextSearch.limit,
+      "unfolds": destination == .place, "heading": heading, "text": needle,
+      "maximum": TextSearch.limit,
     ]
   }
 
@@ -118,12 +162,14 @@ final class RenderedMarkdown: RenderedDocument {
         (message["destination"] as? String).map(Self.preview), at: point)
     case "selection": selection = message["text"] as? String ?? ""
     case "found": didFind(message)
+    case "opened": (message["images"] as? [String: Int]).map(remoteImages.didReadOpenedText)
+    case "image": (message["images"] as? [String: Int]).map(load)
     default: break
     }
   }
 
-  /// リンクのプレビューに出す行き先。web とメールは正規化した URL（偽の綴りの host を見分けられる）、相対の行き先と見出しは
-  /// `%XX` を字に戻したもの（戻すと URL に見えるものは、書かれたまま）。
+  /// リンクのプレビューに出す、リンクか外部の画像の行き先。web とメールは正規化した URL（本物に似せた綴りの host を見分けられる）、
+  /// 相対の行き先と見出しは `%XX` を字に戻したもの（戻すと URL に見えるものは、書かれたまま）。
   private static func preview(of destination: String) -> String {
     if let url = UntrustedLink(destination, localHosts: []).webURL { return url.absoluteString }
     guard RenderedReference.isRelative(destination),
@@ -133,9 +179,10 @@ final class RenderedMarkdown: RenderedDocument {
     return decoded
   }
 
-  /// 読んでいる所が動いた。面に渡した中身と違う版の知らせは、中身が替わる前に送られたものなので捨てる。
+  /// 読んでいる所が動いた。本文と位置を最後に渡すより前の回の知らせは、替わる前の本文か、移る前の所を指すので捨てる。文書の
+  /// 並びに書いた所（`Destination.place`）を、まだ渡していない間の知らせも捨てる。
   private func didRead(_ message: [String: Any]) {
-    guard let content, message["version"] as? Int == content.version,
+    guard destination != .place, let content, message["serial"] as? Int == serial,
       let line = message["line"] as? Int, let column = message["column"] as? Int,
       let shift = message["shift"] as? Double
     else { return }
@@ -145,6 +192,12 @@ final class RenderedMarkdown: RenderedDocument {
       shift: shift)
     let isCurrent = content.version == document.version
     stack.didRead(isCurrent ? place : place.moved(from: content.text, to: document.text))
+  }
+
+  /// 押された外部の画像。
+  private func load(_ images: [String: Int]) {
+    remoteImages.allow(images)
+    view.call("OrbeView.allow", ["allowed": remoteImages.allowed], for: self)
   }
 
   /// 押されたリンク。相対の行き先はファイルの URL に直す。Markdown の文書への、行の指定でない `#` より後ろは見出しとして分ける

@@ -1,23 +1,31 @@
 import Foundation
 
-/// 文字列から読んだローカルパスと行指定。パスが実在するとは限らない。
+/// 文字列から読んだローカルパスと、そのファイルの中の見せる所。パスが実在するとは限らない。
 struct HarnessLocalPathReference: Equatable, Sendable {
   let path: String
-  let lines: UntrustedLink.LineTarget?
+  let position: HarnessFileOpenRequest.Position?
 
-  /// 末尾の行指定（`:12`・`:12:5`・`:12-20`・`#L12`・`#L12-L20`）を 1 つだけ外す。行指定として読めなければ全体がパス。
+  /// 人が開く先として選べる文字列を読む。末尾の行指定は、人が指した行にする。
   static func parse(_ text: String) -> HarnessLocalPathReference? {
     guard !text.isEmpty else { return nil }
+    let (path, lines) = split(text)
+    return HarnessLocalPathReference(path: path, position: lines.map { .pointed(.file($0)) })
+  }
+
+  /// 末尾の行指定（`:12`・`:12:5`・`:12-20`・`#L12`・`#L12-L20`）を 1 つだけ外す。行指定として読めなければ全体がパス。
+  static func split(_ text: String) -> (path: String, lines: UntrustedLink.LineTarget?) {
     if let hash = text.lastIndex(of: "#"), hash > text.startIndex,
       let lines = UntrustedLink.LineTarget.parse(String(text[text.index(after: hash)...]))
     {
-      return HarnessLocalPathReference(path: String(text[..<hash]), lines: lines)
+      return (String(text[..<hash]), lines)
     }
-    return splitColonSuffix(text) ?? HarnessLocalPathReference(path: text, lines: nil)
+    return splitColonSuffix(text) ?? (text, nil)
   }
 
   /// 末尾の `:12`・`:12:5`・`:12-20` を外す。
-  private static func splitColonSuffix(_ text: String) -> HarnessLocalPathReference? {
+  private static func splitColonSuffix(
+    _ text: String
+  ) -> (path: String, lines: UntrustedLink.LineTarget?)? {
     guard let colon = text.lastIndex(of: ":"), colon > text.startIndex else { return nil }
     var path = text[..<colon]
     var start = text[text.index(after: colon)...]
@@ -31,9 +39,7 @@ struct HarnessLocalPathReference: Equatable, Sendable {
       path = path[..<lineColon]
       start = line
     }
-    return lineTarget(from: start, to: end).map {
-      HarnessLocalPathReference(path: String(path), lines: $0)
-    }
+    return lineTarget(from: start, to: end).map { (String(path), $0) }
   }
 
   private static func isDigits(_ text: Substring) -> Bool {

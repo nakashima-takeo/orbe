@@ -4,15 +4,19 @@ import AppKit
 enum HarnessInlineLinkTarget: Sendable, Equatable {
   case web(URL)
   /// 実在を確かめた絶対パス。
-  case file(path: String, lines: UntrustedLink.LineTarget?)
+  case file(path: String, position: HarnessFileOpenRequest.Position?)
 
-  /// ホバーに出す正規化した URL。
+  /// ホバーに出す正規化した URL。見出しは、`%XX` を字に戻して読めるようにする。
   var previewURL: String {
     switch self {
     case .web(let url): return url.absoluteString
-    case .file(let path, let lines):
+    case .file(let path, let position):
       let url = URL(filePath: path, directoryHint: .notDirectory).absoluteString
-      return lines.map { "\(url)#\($0.fragment)" } ?? url
+      switch position {
+      case .pointed(.file(let lines)): return "\(url)#\(lines.fragment)"
+      case .heading(let heading): return "\(url)#\(heading.removingPercentEncoding ?? heading)"
+      case .pointed(.diff), .suggested, nil: return url
+      }
     }
   }
 }

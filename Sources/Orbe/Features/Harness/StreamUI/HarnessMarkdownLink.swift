@@ -18,7 +18,7 @@ enum HarnessMarkdownLink: Sendable, Equatable {
     }
     return safe(
       HarnessLocalPathReference(
-        path: written.path.removingPercentEncoding ?? written.path, lines: written.lines)
+        path: written.path.removingPercentEncoding ?? written.path, position: written.position)
     ).map(Self.localPath)
   }
 
@@ -67,15 +67,19 @@ enum HarnessMarkdownLink: Sendable, Equatable {
     return UntrustedLink(raw, localHosts: []).webURL.map(Self.web)
   }
 
-  /// Markdown のリンク先に書かれたパス。行指定でないフラグメントは、見出しへのアンカーとして外す。
-  /// 最後の `#` の後ろが空か、`/`・`.` を含むときは、`C#/a.cs` や `C#.md` のような名前の一部として残す。
+  /// Markdown のリンク先に書かれたパス。最後の `#` の後ろは、行指定でなければパスから外し、Markdown のファイルなら見出しとして
+  /// 読む。後ろが空か、`/`・`.` を含むときは、`C#/a.cs` や `C#.md` のような名前の一部として残す。
   private static func destinationReference(_ text: String) -> HarnessLocalPathReference? {
     let reference = HarnessLocalPathReference.parse(text)
-    guard reference?.lines == nil, let hash = text.lastIndex(of: "#"),
-      case let anchor = text[text.index(after: hash)...], !anchor.isEmpty,
-      !anchor.contains(where: { $0 == "/" || $0 == "." })
+    guard reference?.position == nil, let hash = text.lastIndex(of: "#"),
+      case let heading = text[text.index(after: hash)...], !heading.isEmpty,
+      !heading.contains(where: { $0 == "/" || $0 == "." })
     else { return reference }
-    return HarnessLocalPathReference.parse(String(text[..<hash]))
+    let file = HarnessLocalPathReference.parse(String(text[..<hash]))
+    guard let file, file.position == nil,
+      RenderedFormat(URL(filePath: file.path, directoryHint: .notDirectory)) == .markdown
+    else { return file }
+    return HarnessLocalPathReference(path: file.path, position: .heading(String(heading)))
   }
 
   /// このマシンを指し、query を持たない `file:` URL のパス。フラグメントは行指定だけを受ける。
@@ -88,14 +92,14 @@ enum HarnessMarkdownLink: Sendable, Equatable {
       return HarnessLocalPathReference.parse(path).flatMap(safe)
     }
     guard !path.isEmpty, let lines = UntrustedLink.LineTarget.parse(fragment) else { return nil }
-    return safe(HarnessLocalPathReference(path: path, lines: lines))
+    return safe(HarnessLocalPathReference(path: path, position: .pointed(.file(lines))))
   }
 
   /// 数字や記号でない文字を含み、`/` か `.` か行指定を持つ文字列だけをパスとして読む。時刻や比率を実在確認に回さない。
   /// 1 階層だけの絶対パスは読まない。
   private static func pathReference(_ text: String) -> HarnessLocalPathReference? {
     guard let reference = HarnessLocalPathReference.parse(text),
-      reference.lines != nil || reference.path.contains(where: { $0 == "/" || $0 == "." }),
+      reference.position != nil || reference.path.contains(where: { $0 == "/" || $0 == "." }),
       reference.path.contains(where: \.isLetter), !isRootLevel(reference.path)
     else { return nil }
     return safe(reference)

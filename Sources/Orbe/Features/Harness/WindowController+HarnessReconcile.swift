@@ -3,27 +3,27 @@ import Foundation
 /// ハーネス設定・アダプタ変更後の単一調停口。0 ターン目ドラフトの環境と未解決・未明示項目を最新へそろえ、
 /// アダプタ起因で止まったタブは条件がそろえば 1 回の操作で自動再接続する。
 extension WindowController {
-  /// 戻り値は 1 枚以上のタブで自動再接続を実際に開始したか。
+  /// 戻り値は自動再接続を実際に始めた CLI。
   @MainActor
   @discardableResult
-  func reconcileHarnessTabsAfterChange(_ trigger: HarnessSettingsOrAdapterChangeTrigger) -> Bool {
-    guard !isTerminatingHarness else { return false }
-    let didStartAutoRetry: Bool
+  func reconcileHarnessTabsAfterChange(
+    _ trigger: HarnessSettingsOrAdapterChangeTrigger
+  ) -> Set<HarnessAgentKind> {
+    guard !isTerminatingHarness else { return [] }
+    var retriedKinds: Set<HarnessAgentKind> = []
     if case .fallbackSettingsChanged = trigger {
       harnessRuntime.notifyFallbackSettingsChanged()
-      didStartAutoRetry = false
     } else if trigger.reinspectAdapters {
       let inspections = inspectHarnessWorkspaces(for: trigger)
       var handledTabIds: Set<ObjectIdentifier> = []
-      didStartAutoRetry = autoRetryHarnessCandidates(
+      retriedKinds = autoRetryHarnessCandidates(
         trigger, inspections: inspections, handledTabIds: &handledTabIds)
       refreshFreshHarnessTabs(inspections: inspections, excluding: handledTabIds)
     } else {
       refreshDraftSettingsWithoutInspection(trigger)
-      didStartAutoRetry = false
     }
     if let activeTab { syncOpenHarnessPalettes(for: activeTab) }
-    return didStartAutoRetry
+    return retriedKinds
   }
 
   /// 承認ポリシーだけの変更。アダプタ診断は保ったまま（ファイル I/O なし）ドラフトへ反映する。
@@ -64,7 +64,7 @@ extension WindowController {
       for body in bodies {
         let before = body.connectFailure
         body.updateDraftEnvironment(inspection.environment) { draft, failure in
-          inspection.refreshFreshDraft(&draft, failure: failure)
+          inspection.refreshFreshDraft(&draft, failure: failure, availabilityChanged: false)
         }
         didChange = didChange || body.connectFailure != before
       }
@@ -111,19 +111,19 @@ extension WindowController {
     return result
   }
 
-  /// 自動再接続の候補（アダプタ設定へ遷移した元のタブと前面タブ）を裁定する。
+  /// 自動再接続の候補（アダプタ設定へ遷移した元のタブと前面タブ）を裁定する。戻り値は再接続を始めた CLI。
   @MainActor
   private func autoRetryHarnessCandidates(
     _ trigger: HarnessSettingsOrAdapterChangeTrigger,
     inspections: [ObjectIdentifier: HarnessWorkspaceInspection],
     handledTabIds: inout Set<ObjectIdentifier>
-  ) -> Bool {
+  ) -> Set<HarnessAgentKind> {
     var seen: Set<ObjectIdentifier> = []
     let candidates = [pendingAdapterRetryTab, activeTab].compactMap { tab -> WorkspaceTab? in
       guard let tab, seen.insert(ObjectIdentifier(tab)).inserted else { return nil }
       return tab
     }
-    var didStartAutoRetry = false
+    var retriedKinds: Set<HarnessAgentKind> = []
     for tab in candidates {
       guard tab.activated, let body = tab.harnessBody, !body.isClosed, !body.isConnecting,
         let wsIndex = store.workspaceIndex(of: tab)
@@ -132,13 +132,15 @@ extension WindowController {
       guard trigger.matchesWorkspace(workspace.id) else { continue }
       let outcome: AutoRetryOutcome
       switch body.binding {
-      case .saved:
+      case .saved(let saved, let failure?):
         guard
-          canAutoRetrySavedTab(
-            binding: body.binding, trigger: trigger, settings: harnessTabSettings(for: tab))
+          let requiredKind = Self.requiredAdapterKind(of: saved, failure: failure),
+          trigger.changedAdapterKinds.contains(requiredKind),
+          harnessRuntime.inspectAdapters(settings: harnessTabSettings(for: tab))[requiredKind]?
+            .isAvailable == true
         else { continue }
         retryHarnessConnect(for: tab)
-        outcome = body.isConnecting ? .started : .notStarted
+        outcome = body.isConnecting ? .started(requiredKind) : .notStarted
       case .fresh(let draft, _, let failure?) where Self.isAdapterRetryableFailure(failure):
         guard let inspection = inspections[ObjectIdentifier(workspace)],
           Self.canAutoRetryFreshTab(
@@ -151,13 +153,13 @@ extension WindowController {
         continue
       }
       if outcome != .notStarted, tab === pendingAdapterRetryTab { pendingAdapterRetryTab = nil }
-      if outcome == .started { didStartAutoRetry = true }
+      if case .started(let kind) = outcome { retriedKinds.insert(kind) }
     }
-    return didStartAutoRetry
+    return retriedKinds
   }
 
-  private enum AutoRetryOutcome {
-    case started
+  private enum AutoRetryOutcome: Equatable {
+    case started(HarnessAgentKind)
     /// 送信せず失敗を解除してドラフトへ戻した（0 ターン目ドラフトのみ）。
     case returnedToDraft
     /// 接続を開始できなかった（失敗と入力欄の内容は保つ）。
@@ -180,7 +182,7 @@ extension WindowController {
           ? model.harnessStashPopover?.editedSeq : nil)
     else {
       body.updateDraftEnvironment(inspection.environment) { draft, _ in
-        draft.fillUnresolvedKind(inspection.firstAvailableKind)
+        draft.fillUnresolvedKind(from: inspection.makeInitialDraft())
         draft.applyImplicitApprovalPolicy(inspection.approvalPolicy)
         return nil
       }
@@ -189,9 +191,9 @@ extension WindowController {
     startFreshHarnessConnect(
       body: body, tab: tab, workspace: workspace, overrideDraft: draft,
       pendingFirstInput: input, preinspected: inspection)
-    guard body.isConnecting else { return .notStarted }
+    guard let target = body.connectingTarget else { return .notStarted }
     stream.clearComposerAfterFreshStart(of: input)
-    return .started
+    return .started(target.kind)
   }
 
   /// 自動再接続の対象にならなかった `.fresh` タブへ最新環境を反映し、失敗バナーを整合させる。
@@ -206,7 +208,7 @@ extension WindowController {
       where !handledTabIds.contains(ObjectIdentifier(tab)) {
         guard let body = tab.harnessBody, !body.isClosed else { continue }
         body.updateDraftEnvironment(inspection.environment) { draft, failure in
-          inspection.refreshFreshDraft(&draft, failure: failure)
+          inspection.refreshFreshDraft(&draft, failure: failure, availabilityChanged: true)
         }
       }
     }
@@ -221,46 +223,42 @@ extension WindowController {
     }
   }
 
-  /// アダプタの導入・コマンド変更で原因が解消したか。単一 CLI の失敗はその CLI（未解決なら変更された CLI）が
-  /// 利用可能になったとき、全候補不可は起動時解決が起動へ転じたときに解消とみなす。
+  /// アダプタの導入・コマンド変更で原因が解消したか。単一 CLI の失敗は、失敗した CLI（CLI なしで送信したときの失敗は、
+  /// 変わった CLI のどれか）が使えるようになったとき、全候補不可は起動時解決で起動できるようになったときに
+  /// 解消とみなす。
   private static func canAutoRetryFreshTab(
     draft: HarnessDraftConfig,
     failure: HarnessConnectFailure,
     trigger: HarnessSettingsOrAdapterChangeTrigger,
     inspection: HarnessWorkspaceInspection
   ) -> Bool {
-    guard let changed = trigger.changedAdapterKind else { return false }
     if case .allFallbackCandidatesUnavailable = failure {
       if case .launch = inspection.resolveRootLaunch(for: draft) { return true }
       return false
     }
-    let target = draft.kind ?? changed
-    return changed == target && inspection.environment.adapterStatuses[target]?.isAvailable == true
+    let target = draft.kind.map { failure.focusKind ?? $0 }
+    return trigger.changedAdapterKinds.contains { kind in
+      (target == nil || kind == target)
+        && inspection.environment.adapterStatuses[kind]?.isAvailable == true
+    }
   }
 
-  private func canAutoRetrySavedTab(
-    binding: HarnessTabBinding,
-    trigger: HarnessSettingsOrAdapterChangeTrigger,
-    settings: EffectiveSettings
-  ) -> Bool {
-    let requiredKind: HarnessAgentKind?
-    switch binding {
-    case .saved(_, failure: .adapterNotInstalled(let missingKind)):
-      requiredKind = missingKind
-    case .saved(let saved, failure: .adapterSetupRequired(let error)):
-      requiredKind = error.focusKind ?? saved.sessions.first(where: { $0.id == "s1" })?.kind
-    default:
-      requiredKind = nil
+  /// アダプタ起因で再開に失敗した会話が必要とする CLI。
+  static func requiredAdapterKind(
+    of saved: HarnessSavedConversation, failure: HarnessConnectFailure
+  ) -> HarnessAgentKind? {
+    switch failure {
+    case .adapterNotInstalled(let kind): kind
+    case .adapterSetupRequired(let error):
+      error.focusKind ?? saved.sessions.first(where: { $0.id == "s1" })?.kind
+    case .allFallbackCandidatesUnavailable, .other: nil
     }
-    guard let requiredKind, trigger.changedAdapterKind == requiredKind else { return false }
-    return (try? harnessAdapterResolver.resolveCommand(for: requiredKind, settings: settings))
-      != nil
   }
 }
 
-/// ハーネスタブの調停を起こす変更（ハーネス設定 6 項目とアダプタの導入完了）。
+/// ハーネスタブの調停を起こす変更（ハーネス設定 6 項目とアダプタの使えるかどうかの変化）。
 enum HarnessSettingsOrAdapterChangeTrigger: Equatable {
-  case adapterAvailable(HarnessAgentKind)
+  case adapterAvailabilityChanged(Set<HarnessAgentKind>)
   case adapterCommandChanged(kind: HarnessAgentKind, scope: SettingsScope, workspaceId: UUID)
   case approvalPolicyChanged(scope: SettingsScope, workspaceId: UUID)
   case fallbackSettingsChanged(SettingID, scope: SettingsScope, workspaceId: UUID)
@@ -288,22 +286,23 @@ enum HarnessSettingsOrAdapterChangeTrigger: Equatable {
   /// 切替条件は判定材料の変更通知を経て、全候補不可で止まったタブを持つ workspace だけを診断し直す）。
   var reinspectAdapters: Bool {
     switch self {
-    case .adapterAvailable, .adapterCommandChanged: true
+    case .adapterAvailabilityChanged, .adapterCommandChanged: true
     case .approvalPolicyChanged, .fallbackSettingsChanged: false
     }
   }
 
-  /// 導入・コマンド変更で利用可否が変わり得る CLI（それ以外の変更は `nil`）。
-  var changedAdapterKind: HarnessAgentKind? {
+  /// 使えるかどうかが変わり得る CLI。
+  var changedAdapterKinds: Set<HarnessAgentKind> {
     switch self {
-    case .adapterAvailable(let kind), .adapterCommandChanged(let kind, _, _): kind
-    case .approvalPolicyChanged, .fallbackSettingsChanged: nil
+    case .adapterAvailabilityChanged(let kinds): kinds
+    case .adapterCommandChanged(let kind, _, _): [kind]
+    case .approvalPolicyChanged, .fallbackSettingsChanged: []
     }
   }
 
   func matchesWorkspace(_ workspaceId: UUID) -> Bool {
     switch self {
-    case .adapterAvailable:
+    case .adapterAvailabilityChanged:
       true
     case .adapterCommandChanged(_, let scope, let targetId),
       .approvalPolicyChanged(let scope, let targetId),

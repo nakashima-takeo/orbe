@@ -48,8 +48,16 @@ class RenderedDocument {
   /// 描く側の知らせ `kind`。`point` はポインタの位置（窓の座標）。
   func didReceive(_ kind: String, _ message: [String: Any], at point: NSPoint?) {}
 
+  /// 本文の位置 `position` を、読んでいる所にして上端に置く。
+  func reveal(_ position: ReadingPosition) {
+    stack.didRead(DocumentStack.RenderedPlace(position: position, shift: 0))
+  }
+
   /// 見出し `heading`（書かれたままの `#` より後ろ）を上端に置く。
   func reveal(heading: String) {}
+
+  /// 取得してよい外部の画像が変わった。
+  func remoteImagesDidChange() {}
 
   /// ファイル内検索の相手（検索できない種類は nil）。
   var finder: (any EditorFinder)? { nil }

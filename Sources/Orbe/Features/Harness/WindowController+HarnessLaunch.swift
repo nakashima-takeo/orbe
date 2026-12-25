@@ -55,7 +55,9 @@ extension WindowController {
   ) -> HarnessWorkspaceInspection {
     let settings = settingsStore.effective(override: workspace?.settingsOverride)
     return MainActor.assumeIsolated {
-      .make(settings: settings, workspaceId: workspace?.id, runtime: harnessRuntime, path: path)
+      .make(
+        settings: settings, workspaceId: workspace?.id, runtime: harnessRuntime,
+        adapterStatuses: harnessRuntime.inspectAdapters(settings: settings, path: path))
     }
   }
 
@@ -73,7 +75,8 @@ extension WindowController {
 
   /// 初回接続の単一経路。接続前に起動先を同期で解決する。選択中のモデルが使えなければ全体の優先順の先頭から
   /// 利用可能な候補へフォールバックし（ドラフトと直近選択は書き換えない）、アダプタの未導入・設定エラーや全候補不可は
-  /// 接続中を経由せず失敗として確定する。Home の固定のタブは、接続が始まったら交代する。
+  /// 接続中を経由せず失敗として確定する。送信を始めたドラフトの CLI とモデルの選択は、ここで固定する。
+  /// Home の固定のタブは、接続が始まったら交代する。
   @MainActor
   func startFreshHarnessConnect(
     body: HarnessTabBody,
@@ -88,7 +91,8 @@ extension WindowController {
     else { return }
     let inspection = preinspected ?? inspectHarnessWorkspace(workspace)
     let environment = inspection.environment
-    draft.fillUnresolvedKind(inspection.firstAvailableKind)
+    draft.fillUnresolvedKind(from: inspection.makeInitialDraft())
+    draft.fixSelection()
     draft.applyImplicitApprovalPolicy(inspection.approvalPolicy)
     let target: HarnessConnectTarget
     switch inspection.resolveRootLaunch(for: draft) {
@@ -154,8 +158,9 @@ extension WindowController {
     }
   }
 
+  @MainActor
   func makeHarnessAdapterLauncher(for workspace: Workspace) -> HarnessAdapterLauncher {
-    harnessRuntime.adapterResolver.makeLauncher { [weak self, weak workspace] in
+    harnessRuntime.makeAdapterLauncher { [weak self, weak workspace] in
       guard let self else { return EffectiveSettings(SettingsLayer()) }
       return self.settingsStore.effective(override: workspace?.settingsOverride)
     }

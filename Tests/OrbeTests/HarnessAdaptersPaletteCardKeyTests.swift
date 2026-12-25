@@ -87,7 +87,9 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertFalse(coord.isOperationActive(for: .codex), "詳細面の無修飾 ⌫ で削除を発火しない")
     XCTAssertNil(coord.noticeByKind[.codex])
     XCTAssertNotEqual(
-      fx.resolver.inspect(for: .codex, settings: EffectiveSettings(.init())).managedState,
+      fx.resolver.inspect(
+        for: .codex, settings: EffectiveSettings(.init()), installingKinds: []
+      ).managedState,
       .notInstalled, "詳細面の無修飾 ⌫ で管理導入バイナリが消えない")
 
     // 2. 3 段目カスタムコマンド編集: MessageTextView で ⌫ 文字削除・← キャレット・Tab 切替・↵ 保存・Esc 1 段戻り。
@@ -128,7 +130,9 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
       },
       "削除行 Enter で管理導入が削除される")
     XCTAssertEqual(
-      fx.resolver.inspect(for: .codex, settings: EffectiveSettings(.init())).managedState,
+      fx.resolver.inspect(
+        for: .codex, settings: EffectiveSettings(.init()), installingKinds: []
+      ).managedState,
       .notInstalled)
 
     send(kLeft, "\u{F702}", to: window)

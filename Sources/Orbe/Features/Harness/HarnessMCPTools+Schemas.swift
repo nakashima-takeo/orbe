@@ -12,10 +12,15 @@ extension HarnessMCPToolRegistry {
     return .object(dict)
   }
 
+  /// 返事を後から受け取るツールの注意。CLI 自身のサブエージェントにもツールは見えるが、システムプロンプトは届かないため、
+  /// 説明文に書く。
+  private static let repliesToSessionNote =
+    "返事は会話の本体へ届くため、CLI 自身のサブエージェントからは使用しないでください。"
+
   static var skillDefinition: HarnessJSONValue {
     .object([
       "name": .string("Skill"),
-      "description": .string("スキルの本文（手順と制約）を読み込みます。"),
+      "description": .string("「使えるスキル」に記載されたスキルの本文（手順と制約）を読み込みます。"),
       "inputSchema": .object([
         "type": .string("object"),
         "properties": .object([
@@ -35,6 +40,7 @@ extension HarnessMCPToolRegistry {
         "子エージェントを新規起動するか、既存の子エージェントへ続行メッセージを送ります。"
           + "新規起動では cli・model を省略でき、省略時はフォールバック優先順で起動先を決めます。"
           + "受付結果のみを即時に返し、子の報告や質問は次のメッセージで届きます。"
+          + repliesToSessionNote
       ),
       "inputSchema": .object([
         "type": .string("object"),
@@ -95,6 +101,7 @@ extension HarnessMCPToolRegistry {
       "name": .string("AskParent"),
       "description": .string(
         "親エージェントへ質問します。受付結果のみを即時に返し、回答は次のメッセージで届きます。"
+          + repliesToSessionNote
       ),
       "inputSchema": .object([
         "type": .string("object"),
@@ -112,6 +119,7 @@ extension HarnessMCPToolRegistry {
       "name": .string("AskUserQuestion"),
       "description": .string(
         "利用者へ選択肢付きの質問をします。受付結果のみを即時に返し、回答は次のメッセージで届きます。"
+          + repliesToSessionNote
       ),
       "inputSchema": .object([
         "type": .string("object"),

@@ -44,25 +44,33 @@ extension WindowController {
     target.open { url, _ in
       let document: EditorDocument
       do {
-        document = try tab.group.openFile(url)
+        document = try tab.group.openFile(url, countsAsOpened: true)
       } catch {
         NSSound.beep()
         return
       }
-      let lines = harnessLines(at: position, in: document.text)
+      let documentTarget = harnessDocumentTarget(at: position, in: document.text)
       showInEditor(tab)
-      tab.group.view.editor.revealOpened(document, lines: lines)
+      tab.group.view.editor.revealOpened(document, at: documentTarget)
     }
   }
 
-  private func harnessLines(
+  /// 本文 `text` の中の、`position` が指す所。行が決まらなければ `nil`。
+  private func harnessDocumentTarget(
     at position: HarnessFileOpenRequest.Position?, in text: TextRope
-  ) -> UntrustedLink.LineTarget? {
-    switch position {
+  ) -> DocumentTarget? {
+    func lines(of line: HarnessFileOpenRequest.Line) -> UntrustedLink.LineTarget? {
+      switch line {
+      case .file(let lines): lines
+      case .diff(let number, let newText):
+        HarnessDiffLineLocator.line(for: number, in: newText, document: text).map { .line($0) }
+      }
+    }
+    return switch position {
+    case .pointed(let line): lines(of: line).map(DocumentTarget.pointed)
+    case .suggested(let line): lines(of: line).map(DocumentTarget.suggested)
+    case .heading(let heading): .heading(heading)
     case nil: nil
-    case .lines(let lines): lines
-    case .diffLine(let number, let newText):
-      HarnessDiffLineLocator.line(for: number, in: newText, document: text).map { .line($0) }
     }
   }
 

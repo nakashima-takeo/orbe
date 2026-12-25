@@ -70,6 +70,11 @@ extension HarnessSession {
     let excludedMCPServers: [HarnessExcludedMCPServer]
   }
 
+  struct EstablishedConnection {
+    let connection: HarnessACPConnection
+    let prepared: PreparedConnection
+  }
+
   func connectConnection() async {
     guard let host, !stopped, !host.isClosing else {
       failOpen(HarnessHubError.hubClosed)
@@ -81,57 +86,75 @@ extension HarnessSession {
     }
     if isRoot, !opening { return }
     let resumed = agentSessionId != nil
-    advanceConnectionToken()
-    let token = connectionToken
-    let prepared: PreparedConnection
-    do {
-      prepared = try host.contextProvider.withConnectionContext {
-        try prepareConnection(host: host, resumed: resumed, token: token)
-      }
-    } catch {
-      handleConnectFailure(error, server: nil, token: token)
-      return
-    }
-
-    process = .connecting
-    mcpServer = prepared.server
     activeConnectCount += 1
     defer { activeConnectCount -= 1 }
-    host.onSessionStateChanged(self)
-
-    let events = makeACPEvents(token: token)
-    let task = Task { try await HarnessACPConnection.start(prepared.options, events: events) }
-    connectTask = task
+    let task = beginConnectTask(host: host, resumed: resumed)
+    let token = connectionToken
 
     do {
-      let conn = try await task.value
+      let established = try await task.value
       if connectTask == task { connectTask = nil }
       guard !stopped, !host.isClosing, !openCancelled, connectionToken == token else {
         let abortError: Error = openCancelled ? CancellationError() : HarnessHubError.hubClosed
         await abortEstablishedConnection(
-          conn,
-          server: prepared.server,
+          established.connection,
+          server: established.prepared.server,
           token: token,
           error: abortError
         )
         return
       }
-      completeConnection(conn, prepared: prepared, resumed: resumed, host: host)
+      completeConnection(
+        established.connection, prepared: established.prepared, resumed: resumed, host: host)
     } catch {
       if connectTask == task { connectTask = nil }
-      handleConnectFailure(error, server: prepared.server, token: token)
+      handleConnectFailure(error, token: token)
     }
   }
 
+  /// 新しい世代で接続中へ移り、起動コマンドの解決から接続の確立までを行うタスクを始める。解決が導入の完了を待つ間も、
+  /// 接続中・使用中として扱われ、中断と停止はこのタスクの取消だけで待機も止まる。
   /// `modelOverride` は休止中の子を別モデルで再開するときだけ指定する（モデルの適用が必須になる）。
-  func prepareConnection(
+  func beginConnectTask(
     host: HarnessSessionHost,
     resumed: Bool,
-    token: UInt64,
     modelOverride: String? = nil
+  ) -> Task<EstablishedConnection, Error> {
+    advanceConnectionToken()
+    let token = connectionToken
+    process = .connecting
+    let task = Task {
+      let command = try await host.adapterLauncher(kind)
+      try Task.checkCancellation()
+      let prepared = try host.contextProvider.withConnectionContext {
+        try prepareConnection(
+          host: host, command: command, resumed: resumed, token: token,
+          modelOverride: modelOverride)
+      }
+      mcpServer = prepared.server
+      do {
+        let connection = try await HarnessACPConnection.start(
+          prepared.options, events: makeACPEvents(token: token))
+        return EstablishedConnection(connection: connection, prepared: prepared)
+      } catch {
+        prepared.server.close()
+        if mcpServer === prepared.server { mcpServer = nil }
+        throw error
+      }
+    }
+    connectTask = task
+    host.onSessionStateChanged(self)
+    return task
+  }
+
+  private func prepareConnection(
+    host: HarnessSessionHost,
+    command: HarnessAdapterCommand,
+    resumed: Bool,
+    token: UInt64,
+    modelOverride: String?
   ) throws -> PreparedConnection {
     let roleDef = try resolveRoleForConnect(host: host, resumed: resumed)
-    let command = try host.adapterLauncher(kind)
     let exposure = host.makeToolExposure(for: self, token: token)
     let server = try HarnessMCPServer(
       exposure: exposure,
@@ -140,7 +163,7 @@ extension HarnessSession {
     let systemPrompt = host.contextProvider.composeSystemPrompt(
       kind: kind,
       session: .forSession(isRoot: isRoot, role: roleDef, canSpawnAgent: canSpawnChildByDepth))
-    let externalMCP = Self.resolveExternalMCPServers(host: host, command: command)
+    let mcp = Self.resolveMCPServers(host: host, harnessServer: server, command: command)
     let initialModel = modelOverride ?? (resumed ? currentModel : requestedInitialModel)
     let initialModelMode: HarnessACPInitialModelMode =
       modelOverride != nil ? .required : (resumed ? .fallbackToCurrent : requestedInitialModelMode)
@@ -159,7 +182,7 @@ extension HarnessSession {
       cwd: host.cwd,
       environment: command.environment,
       systemPrompt: systemPrompt,
-      mcpServers: [server.mcpServerSpec] + externalMCP.servers,
+      mcpServers: mcp.servers,
       initialModel: initialModel,
       initialModelMode: initialModelMode,
       preferredApprovalModes: kind.preferredACPModes(for: approvalPolicy),
@@ -171,18 +194,24 @@ extension HarnessSession {
     return PreparedConnection(
       server: server, options: options,
       approvalPolicy: approvalPolicy, approvalPolicyRevision: approvalPolicyRevision,
-      excludedMCPServers: externalMCP.excluded
+      excludedMCPServers: mcp.excluded
     )
   }
 
-  /// 外部 MCP サーバーを接続用スナップショットから解決する。裸コマンドの探索には、アダプタの子プロセスが実際に
-  /// 受け取る環境の `PATH` を使う（呼び出し元は `withConnectionContext` 内）。
-  static func resolveExternalMCPServers(
+  /// 1 つの接続へ送る MCP サーバーの一覧（`orbeharness` → `orbecontrol` → 外部）。外部 MCP サーバーは接続用
+  /// スナップショットから解決し、裸コマンドの探索にはアダプタの子プロセスが受け取る環境の `PATH` を使う（呼び出し元は
+  /// `withConnectionContext` 内）。
+  static func resolveMCPServers(
     host: HarnessSessionHost,
+    harnessServer: HarnessMCPServer,
     command: HarnessAdapterCommand
   ) -> HarnessResolvedMCPServers {
-    host.contextProvider.resolveMCPServers(
-      searchPATH: HarnessProcess.sanitizedEnvironment(from: command.environment)["PATH"])
+    let control = HarnessControlMCPServer.spec(bridgeBinaryPath: harnessServer.bridgeBinaryPath)
+    let external = host.contextProvider.resolveMCPServers(
+      searchPATH: command.environment?["PATH"])
+    return HarnessResolvedMCPServers(
+      servers: [harnessServer.mcpServerSpec] + [control].compactMap { $0 } + external.servers,
+      excluded: external.excluded)
   }
 
   /// 接続に使う役割定義（親と役割なしの子は `nil`）。
@@ -320,13 +349,7 @@ extension HarnessSession {
     }
   }
 
-  private func handleConnectFailure(
-    _ error: Error,
-    server: HarnessMCPServer?,
-    token: UInt64
-  ) {
-    server?.close()
-    if let server, mcpServer === server { mcpServer = nil }
+  private func handleConnectFailure(_ error: Error, token: UInt64) {
     guard connectionToken == token else { return }
     process = .none
     let failureError: Error = openCancelled ? CancellationError() : error

@@ -21,13 +21,25 @@ struct HarnessDiffLink: Equatable {
   let source: HarnessDiffSource
   let files: HarnessFileLinkContext
 
-  /// `line` は diff の新しい側の行番号（`nil` は行指定なし）。
+  /// 人が指した行で開く。`number` は diff の新しい側の行番号（`nil` は行指定なし）。
   @MainActor
-  func open(line: Int?) {
-    files.open(
-      HarnessFileOpenRequest(
-        path: source.path,
-        position: line.map { .diffLine(number: $0, newText: source.newText) }))
+  func open(line number: Int?) {
+    open(at: number.map { .pointed(line($0)) })
+  }
+
+  /// 人が行を指さずに開く。`number` は、Orbe が補う行の行番号（diff の新しい側。`nil` は行指定なし）。
+  @MainActor
+  func open(suggestedLine number: Int?) {
+    open(at: number.map { .suggested(line($0)) })
+  }
+
+  private func line(_ number: Int) -> HarnessFileOpenRequest.Line {
+    .diff(number: number, newText: source.newText)
+  }
+
+  @MainActor
+  private func open(at position: HarnessFileOpenRequest.Position?) {
+    files.open(HarnessFileOpenRequest(path: source.path, position: position))
   }
 }
 
@@ -109,7 +121,7 @@ struct HarnessFilePresenceView<Content: View>: View {
 
   private func openRequest(in resolved: [String: String]) -> HarnessFileOpenRequest? {
     guard let reference, let path = resolved[reference.path] else { return nil }
-    return HarnessFileOpenRequest(path: path, position: reference.lines.map { .lines($0) })
+    return HarnessFileOpenRequest(path: path, position: reference.position)
   }
 }
 

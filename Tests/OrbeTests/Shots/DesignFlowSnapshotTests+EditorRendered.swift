@@ -6,8 +6,9 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// 整形表示の flow。`editor_rendered` は本文の姿・横にはみ出す表とコード・コード表示への切り替え・検索中・リンクのホバーを、
-/// `editor_rendered_svg` は透明な所のある絵・本体より大きい絵・出せない SVG を、`editor_rendered_bar` は今の文書への操作の
-/// ボタンの名前と、仮の文書の札と検索の欄が並ぶ姿・狭い幅の姿を撮る。
+/// `editor_rendered_remote` は読み込んでいない外部の画像の枠と、狭い幅の姿と、枠のホバーを、`editor_rendered_svg` は透明な所の
+/// ある絵・本体より大きい絵・出せない SVG を、`editor_rendered_bar` は今の文書への操作のボタンの名前と、仮の文書の札と検索の欄が
+/// 並ぶ姿・狭い幅の姿を撮る。
 extension DesignFlowSnapshotTests {
   func testEditorRendered() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
@@ -42,16 +43,22 @@ extension DesignFlowSnapshotTests {
     try capture(6, "find")
     stage.pane.closeSearch()
 
-    try stage.run(
-      """
-      const link = document.querySelector("a[data-link^='https']");
-      const box = link.getBoundingClientRect();
-      link.dispatchEvent(new MouseEvent("mouseover", {
-        bubbles: true, clientX: box.left + 4, clientY: box.top + 4,
-      }));
-      """)
-    pumpMain(until: { stage.pane.linkHover?.model.display != nil }, "リンクのプレビュー")
+    try stage.hover("a[data-link^='https']")
     try capture(7, "link_hover")
+  }
+
+  func testEditorRenderedRemote() throws {
+    try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
+    let stage = try RenderedStage(size: NSSize(width: 1000, height: 760))
+    defer { stage.tearDown() }
+    let dir = previewDir("flows")
+    try stage.open("remote.md", RenderedStage.remote)
+    try stage.capture("editor_rendered_remote", 0, "wide", dir: dir)
+    try stage.hover("a .held")
+    try stage.capture("editor_rendered_remote", 1, "hover", dir: dir)
+    stage.pane.clearHoveredLink()
+    stage.resize(to: NSSize(width: 440, height: 1100))
+    try stage.capture("editor_rendered_remote", 2, "narrow", dir: dir)
   }
 
   func testEditorRenderedSvg() throws {
@@ -95,9 +102,7 @@ extension DesignFlowSnapshotTests {
       try stage.capture("editor_rendered_bar", index, label, dir: dir)
     }
     func resize(to width: Int) {
-      let size = NSSize(width: CGFloat(width), height: 220)
-      stage.window.setContentSize(size)
-      stage.group.view.frame = NSRect(origin: .zero, size: size)
+      stage.resize(to: NSSize(width: width, height: 220))
     }
 
     try capture(0, "rendered")
