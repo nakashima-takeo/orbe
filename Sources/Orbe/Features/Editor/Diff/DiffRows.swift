@@ -31,17 +31,17 @@ enum DiffRows {
   ) -> SurfaceRows {
     let covered = notes.overrides.map { inlineLines(of: $0.range, lines) }
     let removedOverrides = resolve(notes.overrides, covered, side: .old)
-    var spans = Spans(limit: new.lines)
+    var spans = SpanWriter(limit: new.lines, hunks: lines.hunks.count)
     var removed = InsertionWriter()
     var oldNext = 0
     var newNext = 0
     for blocks in lines.changes {
       let hunk = blocks.hunk
-      if hunk.newLines.lowerBound > newNext { spans.add(newNext, otherNumber: oldNext + 1) }
+      if hunk.newLines.lowerBound > newNext { spans.emit(newNext, otherNumber: oldNext + 1) }
       for block in blocks {
         switch block {
         case .pairs(let old, let new):
-          spans.add(new.lowerBound, style: DiffStyle.modified, otherNumber: old.lowerBound + 1)
+          spans.emit(new.lowerBound, style: DiffStyle.modified, otherNumber: old.lowerBound + 1)
         case .remainder(let rest):
           removed.appendLines(
             at: rest.newLines.lowerBound,
@@ -51,13 +51,13 @@ enum DiffRows {
                 markGroup: notes.commentable.index(of: line, .old),
                 override: override(of: line, in: removedOverrides))
             })
-          if !rest.newLines.isEmpty { spans.add(rest.newLines.lowerBound, style: DiffStyle.added) }
+          if !rest.newLines.isEmpty { spans.emit(rest.newLines.lowerBound, style: DiffStyle.added) }
         }
       }
       oldNext = hunk.oldLines.upperBound
       newNext = hunk.newLines.upperBound
     }
-    if newNext < new.lines { spans.add(newNext, otherNumber: oldNext + 1) }
+    if newNext < new.lines { spans.emit(newNext, otherNumber: oldNext + 1) }
     var slots = Slots()
     for zone in notes.zones {
       let slot: Slot?
@@ -195,24 +195,5 @@ enum DiffRows {
     }
     let line = anchor.line + shift
     return line >= 0 ? LineRow(line: line, segment: segment) : LineRow(line: 0)
-  }
-
-  struct Spans {
-    let limit: Int
-    private(set) var items: [LineSpan] = []
-
-    init(limit: Int) {
-      self.limit = limit
-    }
-
-    mutating func add(_ line: Int, style: Int? = nil, otherNumber: Int? = nil) {
-      guard line < limit else { return }
-      let span = LineSpan(line: line, style: style, otherNumber: otherNumber)
-      if items.last?.line == line {
-        items[items.count - 1] = span
-      } else {
-        items.append(span)
-      }
-    }
   }
 }

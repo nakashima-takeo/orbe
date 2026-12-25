@@ -50,7 +50,7 @@ extension DiffRows {
     case inserted(boundary: Int)
   }
 
-  struct SideRun {
+  fileprivate struct SideRun {
     let line: Int?
     let count: Int
     let style: Int
