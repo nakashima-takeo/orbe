@@ -224,6 +224,7 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       let text = HarnessPromptTemplate.render(
         mode: .root, hasAgentTool: false, hasControlServer: isSent, workspaceId: Self.wsId)
       XCTAssertEqual(text.contains(HarnessControlMCPServer.serverName), isSent, "送る: \(isSent)")
+      XCTAssertEqual(text.contains("ジョブ（定期実行や自動化）"), isSent, "送る: \(isSent)")
     }
   }
 
