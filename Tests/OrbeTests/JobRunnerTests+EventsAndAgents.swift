@@ -79,9 +79,33 @@ extension JobRunnerTests {
     }
   }
 
-  /// 止め方ごとに、AI と監視コマンドの両方が止まり、次に開いたときに、どちらの記録も残らない。
-  func testAnAgentAndAWatchCommandAreStoppedTogether() throws {
+  /// コマンド・AI・監視コマンド・作業場の作成を始める。`name` は、ほかと重ならない名前。
+  private func startEverything(_ name: String) throws -> (runs: [UUID], processes: [pid_t]) {
+    let command = { [self] (kind: String) in
+      "\(record("$$", in: "\(name)-\(kind)")); sleep 60"
+    }
+    try register(
+      "watching", ["triggers": [watch(["shell": command("watch")])]],
+      steps: [Self.shell("a", "true")])
+    try register("command", steps: [Self.shell("a", command("step"))])
+    try register("agent", steps: [Self.agent("a", "!hang")])
+    try register("worktree", Self.location(), steps: [Self.shell("a", "true")])
+    let agentRun = try start("agent")
+    let runs = [agentRun, try start("command"), try start("worktree")]
+    let agent = try XCTUnwrap(conversation().rootSession.connection).process.pid
+    let commands = try ["watch", "step"].map {
+      awaitFile("\(name)-\($0)")
+      return try pid(in: "\(name)-\($0)")
+    }
+    return (runs, commands + [agent])
+  }
+
+  /// 止め方ごとに、コマンド・AI・監視コマンド・作業場の作成がすべて止まり、次に開いたときに、終わっていない扱いの記録が残らない。
+  func testEverythingBeingRunIsStoppedTogether() throws {
     try Support.stageBundledOrbeMcp()
+    let fixture = try GitHangFixture()
+    try fixture.installHook("post-checkout", body: fixture.waitingBody)
+    folders[Self.workspace] = fixture.root
     let ways: [(String, () throws -> Void)] = [
       (
         "quit",
@@ -93,36 +117,44 @@ extension JobRunnerTests {
       ),
       ("abandon", { [self] in runner.abandon("broken") }),
       ("remove", { [self] in runner.removeWorkspace(Self.workspace) }),
-      ("crash", { [self] in try crash() }),
+      (
+        "crash",
+        { [self] in
+          try crash()
+          // 作成の順番待ちの列はこのプロセスに残るので、番を持つ git を終わらせる。
+          fixture.release()
+        }
+      ),
     ]
     for (name, act) in ways {
       openRunner()
-      try register(
-        "watching", ["triggers": [watch(["shell": "\(record("$$", in: name)); sleep 60"])]],
-        steps: [Self.shell("a", "true")])
-      try register("agent", steps: [Self.agent("a", "!hang")])
-      let run = try start("agent")
-      let agent = try XCTUnwrap(conversation().rootSession.connection).process.pid
-      awaitFile(name)
-      let command = try pid(in: name)
+      let (runs, processes) = try startEverything(name)
+      XCTAssertTrue(fixture.pumpUntilHung())
 
       try act()
 
       if name != "crash" {
         pumpMain(until: { runner.isIdle }, timeout: 20, "\(name): 止まらない")
+        XCTAssertNil(activity, "\(name): 止まった後も、App Nap を止めている")
         runner.close()
       }
       openRunner()
-      assertGone(command)
-      assertGone(agent)
+      for pid in processes { assertGone(pid) }
       XCTAssertEqual(try runner.store.openChecks(), [], name)
       XCTAssertEqual(try runner.store.openAttempts(), [], name)
-      XCTAssertEqual(
-        try runner.store.run(run)?.status, name == "remove" ? nil : .cancelled, name)
+      for run in runs {
+        XCTAssertEqual(
+          try runner.store.run(run)?.status, name == "remove" ? nil : .cancelled, name)
+      }
+      pumpMain(
+        until: { (try? runner.store.unsettledWorktrees().isEmpty) == true }, timeout: 20,
+        "\(name): 作業場が残っている")
+      assertOnlyMain(in: fixture.root)
       pumpMain(
         until: { !harness.hubRegistry.hasAnyLiveEntries }, timeout: 20, "\(name): 会話が残っている")
       runner.removeWorkspace(Self.workspace)
       runner.closeAndStop()
+      try FileManager.default.removeItem(atPath: fixture.started)
     }
   }
 }

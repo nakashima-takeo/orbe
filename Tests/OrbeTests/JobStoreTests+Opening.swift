@@ -97,9 +97,11 @@ extension JobStoreTests {
     try rewriteDatabase("UPDATE runs SET definition_json = '{}' WHERE job_id = 'caller'")
     let reopened = openStore()
 
-    try reopened.endUnreadableRuns(now: Self.hours(1))
+    let unfinished = try reopened.unfinishedRuns()
+    XCTAssertEqual(unfinished.readable.map(\.id), [independent])
+    try reopened.save(JobStateChanges(unreadableRuns: unfinished.unreadable), now: Self.hours(1))
 
-    XCTAssertEqual(try reopened.activeRuns().map(\.id), [independent])
+    XCTAssertEqual(try reopened.unfinishedRuns().unreadable, [:])
     for run in try [parent, child].map({ try XCTUnwrap(reopened.run($0)) }) {
       XCTAssertEqual(run.status, .cancelled)
       XCTAssertEqual(run.endedAt, Self.hours(1))

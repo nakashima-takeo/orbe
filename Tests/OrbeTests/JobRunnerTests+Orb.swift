@@ -24,7 +24,7 @@ extension JobRunnerTests {
 
   /// `orb job` を実行し、終了コードが `status` であることを確かめる。
   @discardableResult
-  private func orb(
+  func orb(
     _ args: [String], status: Int32 = 0, file: StaticString = #filePath, line: UInt = #line
   ) -> ControlProcess.Outcome {
     let outcome = ControlProcess.run(
@@ -36,7 +36,7 @@ extension JobRunnerTests {
     return outcome
   }
 
-  private func rows(_ text: String) -> [[String]] {
+  func rows(_ text: String) -> [[String]] {
     text.split(separator: "\n").map { $0.split(separator: "\t").map(String.init) }
   }
 
@@ -63,13 +63,15 @@ extension JobRunnerTests {
 
   // MARK: - 起動・完了待ち・参照
 
-  /// 時間切れでは、途中の状態を、終わり方として標準出力に出さない。
+  /// 時間切れでは、途中の状態を、終わり方として標準出力に出さない。失敗の理由には、原因になったステップだけを出す。
   func testTheExitCodeOfWaitTellsHowTheRunEnded() throws {
     openRunner()
     serveControl()
     let gate = try CommandGate()
     try register("passing", steps: [Self.shell("a", gate.wait)])
-    try register("failing", steps: [Self.shell("a", "exit 5")])
+    try register(
+      "failing",
+      steps: [Self.shell("tolerated", "exit 4", ["allowFailure": true]), Self.shell("a", "exit 5")])
 
     let passing = try start("passing")
     let wait = ["wait", passing.uuidString]
@@ -82,7 +84,9 @@ extension JobRunnerTests {
 
     let failing = try start("failing")
     let shown = orb(["wait", failing.uuidString], status: 4).stdout
-    let reason = try XCTUnwrap(ended(failing).steps["a"]?.reason)
+    let steps = try ended(failing).steps
+    XCTAssertNotNil(steps["tolerated"]?.reason, "前提: 原因でないステップにも理由がある")
+    let reason = try XCTUnwrap(steps["a"]?.reason)
     XCTAssertEqual(shown, "failed\ta: \(reason)\n")
   }
 
@@ -282,6 +286,22 @@ extension JobRunnerTests {
     XCTAssertTrue(shown.contains("\nwaits: a:port\nwaitingRuns: 2\n"), shown)
   }
 
+  /// 残した作業場の場所と、残した理由が分かる。後から消されていれば、それも分かる。
+  func testShowTellsWhereAndWhyTheWorktreeIsKept() throws {
+    _ = try openRepository()
+    serveControl()
+    try register("job", Self.location(), steps: [Self.shell("a", "false")])
+    let run = try start("job")
+    let worktree = try settledWorktree(of: run)
+    let place = "\nworktree: \(worktree.path)\nworktreeBranch: \(worktree.branch)\n"
+    for state in ["kept", "missing"] {
+      let shown = orb(["show", run.uuidString]).stdout
+      XCTAssertTrue(
+        shown.contains("\(place)worktreeState: \(state)\nworktreeNote: the run failed\n"), shown)
+      if state == "kept" { try FileManager.default.removeItem(atPath: worktree.path) }
+    }
+  }
+
   /// 長く待つ間に、Orbe が終了することがある。
   func testAWaitCutOffByTheEndOfOrbeSaysSo() throws {
     openRunner()
@@ -331,69 +351,5 @@ extension JobRunnerTests {
     XCTAssertEqual(text?.utf8.count, StepOutput.limit)
     XCTAssertLessThan(attempts.count, 3)
     XCTAssertEqual(log?["truncated"] as? Bool, true)
-  }
-
-  // MARK: - 操作
-
-  func testPlannedRunsCanBeOperated() throws {
-    openRunner { JobStoreTests.base }
-    serveControl()
-    let rule: JobFields = ["kind": "interval", "minutes": 60, "from": "2027-01-15T00:00:00Z"]
-    try register(
-      "job", ["triggers": [["id": "hourly", "kind": "schedule", "rule": rule]]],
-      steps: [Self.shell("a", "true")])
-    func plans() -> [String: [String]] {
-      let plans = rows(orb(["plans", "job", "--days", "1"]).stdout)
-      return Dictionary(uniqueKeysWithValues: plans.map { ($0[3], Array($0[4...5])) })
-    }
-    let times = plans().keys.sorted()
-    func operate(_ action: String, _ time: Int, _ more: [String] = []) -> String {
-      orb([action, "job", "--trigger", "hourly", "--at", times[time]] + more).stdout
-    }
-
-    for time in [0, 1] { _ = operate("hold", time) }
-    _ = operate("release", 1)
-    _ = operate("skip", 2)
-    _ = operate("reschedule", 3, ["--to", times[4]])
-    let run = operate("run-now", 5).trimmingCharacters(in: .newlines)
-
-    let changed = plans()
-    XCTAssertEqual(
-      (0...5).map { changed[times[$0]] },
-      [
-        [times[0], "held"], [times[1], "planned"], [times[2], "skipped"], [times[4], "planned"],
-        [times[4], "planned"], [times[5], "started"],
-      ])
-    orb(["wait", run])
-  }
-
-  func testStepsAndRunsCanBeOperated() throws {
-    openRunner()
-    serveControl()
-    let gate = try CommandGate()
-    try register(
-      "job", ["concurrency": ["kind": "queue"]],
-      steps: [
-        Self.shell("a", gate.wait), Self.shell("b", "true", ["dependsOn": ["a"]]),
-        Self.shell("c", "true", ["dependsOn": ["b"]]),
-        Self.shell("d", "true", ["dependsOn": ["c"]]),
-      ])
-    let (started, waiting) = (try start("job"), try start("job"))
-    let run = started.uuidString
-
-    for (action, step) in [("hold", "b"), ("hold", "c"), ("release", "c"), ("skip", "d")] {
-      orb([action, run, "--step", step])
-    }
-    let steps = try stored(started).steps
-    XCTAssertEqual(["b", "c", "d"].map { steps[$0]?.mark }, [.hold, nil, .skip])
-
-    XCTAssertEqual(orb(["open-conversation", run, "--step", "b"]).stdout, "7\n")
-    orb(["open-conversation", run, "--step", "none"], status: 1)
-
-    XCTAssertEqual(orb(["cancel-waiting", "job"]).stdout, "ok: cancel-waiting job (runs: 1)\n")
-    XCTAssertEqual(try stored(waiting).status, .cancelled)
-
-    orb(["cancel", run])
-    XCTAssertTrue(orb(["wait", run], status: 4).stdout.hasPrefix("cancelled\t"))
   }
 }

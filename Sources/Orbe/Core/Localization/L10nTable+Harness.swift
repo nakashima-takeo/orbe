@@ -138,8 +138,15 @@ extension L10n {
       "%@ 用 ACP アダプタ未導入（過去ログ閲覧中）",
       "%@ ACP adapter not installed (viewing saved history)"
     ),
+    .harnessBannerSavedFolderMissing: (
+      "フォルダが存在しないため続けられません（過去ログ閲覧中）: %@",
+      "Can't continue because the folder doesn't exist (viewing saved history): %@"
+    ),
     .harnessBannerResumeFailed: ("再開失敗: %@", "Resume failed: %@"),
     .harnessBannerFreshConnectFailed: ("接続失敗: %@", "Connection failed: %@"),
+    .harnessBannerFreshFolderMissing: (
+      "接続失敗: フォルダが存在しません: %@", "Connection failed: The folder doesn't exist: %@"
+    ),
     .harnessBannerFallbackExhausted: (
       "すべての候補が上限到達または温存中のため開始できません",
       "Cannot start because every candidate has reached its limit or is reserved"

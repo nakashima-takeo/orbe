@@ -79,6 +79,35 @@ extension JobRunnerTests {
     XCTAssertTrue(runner.isIdle)
   }
 
+  /// 会話を動かしていたフォルダが無くなると、順番を待っていたステップも、やり直したステップも、同じ理由で失敗する。
+  func testAContinuingStepFailsWithoutItsFolder() throws {
+    try Support.stageBundledOrbeMcp()
+    let folder = TestScratch.caseDir.appendingPathComponent("worktree", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    folders[Self.workspace] = folder.path
+    openRunner()
+    try register(
+      "job",
+      steps: [
+        Self.agent("a", "!say 1"), Self.continuing("b", "!permission deploy"),
+        Self.continuing("c", "!say 3"),
+      ])
+    let id = try start("job")
+    awaitStatus(.waitingInput, id)
+    pumpMain(
+      until: { runner.runs[id]?.steps["c"]?.status == .running }, timeout: 20, "前提: 順番を待つ")
+    try FileManager.default.removeItem(at: folder)
+    let hub = try conversation()
+    try hub.answer(
+      inquiryId: XCTUnwrap(hub.currentInquiry).id, with: .permission(optionId: "allow"))
+
+    let reason = "the folder to run in does not exist: \(folder.path)"
+    XCTAssertEqual(try ended(id).steps["c"]?.reason, reason)
+
+    _ = try runner.rerun(id, from: ["c"])
+    XCTAssertEqual(try ended(id).steps["c"]?.reason, reason)
+  }
+
   /// 続ける会話が無いときと、指定したモデルが使えなくなったときは、別の会話や別のモデルで始めずに失敗する。
   func testAContinuingStepFailsRatherThanStartingOver() throws {
     try Support.stageBundledOrbeMcp()

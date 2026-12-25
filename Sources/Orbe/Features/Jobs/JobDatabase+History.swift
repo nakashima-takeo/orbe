@@ -51,6 +51,7 @@ extension JobDatabase {
       WHERE run_id = ?1 AND ended_at IS NULL AND conversation_id IS NOT NULL
       """, [.uuid(id)]
     ) { (try $0.requiredText(at: 0), try $0.requiredUUID(at: 1)) }
+    let worktree = try worktree(of: id)
     return try db.select(
       """
       SELECT \(Self.summaryColumns), caller_run, caller_step, directory, cancel_requested,
@@ -63,7 +64,7 @@ extension JobDatabase {
         caller: row.uuid(at: 11).flatMap { run in
           row.text(at: 12).map { StepAddress(run: run, step: $0) }
         },
-        directory: row.text(at: 13), cancelRequested: row.int(at: 14) == 1,
+        directory: row.text(at: 13), worktree: worktree, cancelRequested: row.int(at: 14) == 1,
         artifacts: folders.artifacts(of: id).path,
         params: try Self.decode(params: row.requiredText(at: 15)),
         payload: try row.text(at: 16).map(JSONValue.init(text:)), content: stored.run,

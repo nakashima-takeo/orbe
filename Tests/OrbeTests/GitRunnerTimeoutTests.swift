@@ -203,7 +203,7 @@ final class GitRunnerTimeoutTests: OrbeTestCase {
     var failure: GitFailure??
     try XCTUnwrap(repo).addWorktree(
       path: fixture.worktreePath, base: "main",
-      newBranch: GitNewBranch(name: "hang", tracksBase: false)
+      newBranch: GitNewBranch(name: "hang", tracksBase: false), mainWorktree: fixture.root
     ) { failure = $0 }
     XCTAssertTrue(fixture.waitUntilHung(), "前提: post-checkout hook が止まっている")
     fixture.expireIdleLimit(on: clock, until: { failure != nil })

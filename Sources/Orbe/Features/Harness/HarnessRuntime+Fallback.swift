@@ -51,7 +51,7 @@ extension HarnessRuntime {
   /// 呼び出し元 workspace の実効設定でアダプタを診断し、役割あり子の起動判定の材料を組み立てる。
   func fallbackLaunchContext(workspaceId: UUID) -> HarnessFallbackLaunchContext {
     let settings = effectiveSettingsForWorkspace(workspaceId)
-    let statuses = adapterResolver.inspectAll(settings: settings)
+    let statuses = inspectAdapters(settings: settings)
     return HarnessFallbackLaunchContext(
       config: configStore.snapshot(),
       workspaceId: workspaceId,

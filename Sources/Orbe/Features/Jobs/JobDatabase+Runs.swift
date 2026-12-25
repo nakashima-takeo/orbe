@@ -188,7 +188,8 @@ extension JobDatabase {
   }
 
   /// 残す範囲を過ぎた実行を、呼ばれた実行ごと消し、消した実行の ID を返す。範囲は、一度も始まらなかった実行と、始まった実行で、
-  /// 別々に数える。ジョブの無い実行は、範囲に関係なく消す。
+  /// 別々に数える。ジョブの無い実行は、範囲に関係なく消す。片付けの済んでいない作業場のある実行と、それを呼んだ実行は残す。記録が
+  /// 先に消えると、作業場を片付ける手がかりが無くなる。
   /// `CROSS JOIN` で結合の順を固定しないと、`runs` を全件読む。`(started_at IS NULL)` は、索引と同じ式で書く。回数の範囲と
   /// 日数の範囲は、1 つの上限にまとめる。分けて書くと、SQLite が、回数の範囲の端を、実行を 1 件調べるたびに求め直す。
   func pruneRuns(now: Date) throws -> [UUID] {
@@ -209,8 +210,12 @@ extension JobDatabase {
         UNION ALL
         SELECT id FROM runs
         WHERE job_number IS NULL AND caller_run IS NULL AND ended_at IS NOT NULL
+      ), unsettled(id, caller) AS (
+        SELECT id, caller_run FROM runs WHERE \(Self.isUnsettled)
+        UNION
+        SELECT runs.id, runs.caller_run FROM unsettled JOIN runs ON runs.id = unsettled.caller
       ), tree(id) AS (
-        SELECT id FROM expired
+        SELECT id FROM expired WHERE id NOT IN (SELECT id FROM unsettled)
         UNION ALL
         SELECT runs.id FROM runs JOIN tree ON runs.caller_run = tree.id
       )
@@ -229,18 +234,24 @@ extension JobDatabase {
       ) { try $0.requiredUUID(at: 0) })
   }
 
-  /// 終わっていない実行のうち読めないものと、そこから呼ばれた実行を、中断で終わらせる。
-  func endUnreadableRuns(now: Date, notes: [UUID: String]) throws {
-    for run in try activeRuns() {
-      guard case .failure(let unreadable) = run.run else { continue }
-      let reason = "the run cannot be continued: \(unreadable.reason)"
-      try cancelTree(
-        run.id, reason: { id in notes[id].map { "\(reason); \($0)" } ?? reason }, now: now)
+  func unfinishedRuns() throws -> UnfinishedRuns {
+    let active = try activeRuns()
+    var unreadable: [UUID: String] = [:]
+    for stored in active {
+      guard case .failure(let content) = stored.run, unreadable[stored.id] == nil else { continue }
+      let reason = "the run cannot be continued: \(content.reason)"
+      for run in try activeRuns(calledFrom: stored.id) where unreadable[run] == nil {
+        unreadable[run] = reason
+      }
     }
+    return UnfinishedRuns(
+      readable: try active.filter { unreadable[$0.id] == nil }.map { try $0.run.get() },
+      unreadable: unreadable)
   }
 
-  private func cancelTree(_ run: UUID, reason: (UUID) -> String, now: Date) throws {
-    let active = try db.select(
+  /// `run` と、そこから呼ばれた実行のうち、終わっていないもの。
+  private func activeRuns(calledFrom run: UUID) throws -> [UUID] {
+    try db.select(
       """
       WITH RECURSIVE tree(id) AS (
         SELECT ?1 UNION ALL SELECT runs.id FROM runs JOIN tree ON runs.caller_run = tree.id
@@ -248,31 +259,33 @@ extension JobDatabase {
       SELECT id FROM runs WHERE id IN tree AND ended_at IS NULL
       """, [.uuid(run)]
     ) { try $0.requiredUUID(at: 0) }
-    for id in active {
-      let values: [SQLiteValue] = [.uuid(id), .date(now), .text(reason(id))]
-      try db.run(
-        """
-        UPDATE step_attempts SET ended_at = ?2, outcome = 'failed', reason = ?3
-        WHERE run_id = ?1 AND ended_at IS NULL
-        """, values)
-      try db.run(
-        """
-        UPDATE step_runs SET state = 'cancelled', queued_since = NULL
-        WHERE run_id = ?1 AND state NOT IN ('ended', 'cancelled')
-        """, [.uuid(id)])
-      try db.run(
-        """
-        UPDATE runs SET
-          status = 'cancelled', ended_at = ?2, waiting_since = NULL, cancel_requested = 1,
-          reason = ?3
-        WHERE id = ?1
-        """, values)
-    }
+  }
+
+  /// 定義を読まずに、実行を中断で終わらせる。
+  func cancelUnreadableRun(_ run: UUID, reason: String, now: Date) throws {
+    let values: [SQLiteValue] = [.uuid(run), .date(now), .text(reason)]
+    try db.run(
+      """
+      UPDATE step_attempts SET ended_at = ?2, outcome = 'failed', reason = ?3
+      WHERE run_id = ?1 AND ended_at IS NULL
+      """, values)
+    try db.run(
+      """
+      UPDATE step_runs SET state = 'cancelled', queued_since = NULL
+      WHERE run_id = ?1 AND state NOT IN ('ended', 'cancelled')
+      """, [.uuid(run)])
+    try db.run(
+      """
+      UPDATE runs SET
+        status = 'cancelled', ended_at = ?2, waiting_since = NULL, cancel_requested = 1,
+        reason = ?3
+      WHERE id = ?1
+      """, values)
   }
 }
 
 extension JobDatabase {
-  func activeRuns() throws -> [StoredRun] {
+  private func activeRuns() throws -> [StoredRun] {
     try runs("WHERE ended_at IS NULL ORDER BY position", [])
   }
 

@@ -9,6 +9,7 @@ extension OrbeMcpProcessTests {
     let jobs = MainActor.assumeIsolated {
       let jobs = JobRunner(
         extensionCatalog: { _ in nil }, workspaceFolder: { _ in TestScratch.caseDir.path },
+        windowUsage: { WorktreeUsage() },
         harness: JobConversations(control.target.harnessRuntime))
       var isReady = false
       jobs.whenReady { isReady = true }

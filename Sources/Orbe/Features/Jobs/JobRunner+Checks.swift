@@ -61,7 +61,7 @@ extension JobRunner {
     }
   }
 
-  /// 監視コマンドを次に動かす時刻。動いている間と、ジョブの実行が始まるか終わるのを待つ間は nil。
+  /// 監視コマンドを次に動かす時刻。動いている間と、ジョブの実行が始まるか終わるのを待つ間と、終わった実行の作業場の片付けを待つ間は nil。
   func nextCheck(of trigger: EventTrigger, after time: Date) -> Date? {
     let job = trigger.address.job
     let hasRun = runs.hasRun(of: job)
@@ -70,6 +70,8 @@ extension JobRunner {
       !runs.hasWaitingRun(of: job, trigger: trigger.address.trigger),
       // 実行の間の変化では起動しないので、確かめても使わない。
       !(trigger.rules.skipsDuringRun && hasRun),
+      // 作業場の片付けで消えるブランチと worktree も、実行による変化なので、片付けた後に確かめる。
+      hasRun || !hasWorktreeToReclaim(of: job),
       let next = trigger.state.nextCheck(
         by: trigger.rules, now: time, isAfterRun: trigger.needsCheckAfterRun && !hasRun)
     else { return nil }
@@ -89,7 +91,7 @@ extension JobRunner {
     eventTriggers[address]?.checkRetryAt = nil
     launchQueue.async {
       let prepared = Result { () throws -> (JobCommand, BackgroundProcess.Spec) in
-        try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
+        try JobCommand.createArtifacts(artifacts)
         let command = try JobCommand(
           line, timeLimitSeconds: timeout, idleTimeoutSeconds: nil,
           values: JobValues(triggerKind: .watchCommand),
@@ -155,7 +157,7 @@ extension JobRunner {
       if isBasis { eventTriggers[address]?.renewBasis() }
       follow(started)
     } catch {
-      unsavedChecks.append(.ended(check.id))
+      unsaved.checks.append(.ended(check.id))
       retry(check, after: error)
       armTimer()
     }

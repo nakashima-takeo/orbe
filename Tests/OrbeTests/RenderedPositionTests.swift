@@ -140,25 +140,57 @@ final class RenderedPositionTests: OrbeTestCase {
     XCTAssertEqual(moved(shift: 40).shift, 40)
   }
 
+  /// 先頭へスクロールした知らせを、`change` が済むまで留めてから届ける。
+  private func reportTheTopLate(
+    in view: RenderedView, after change: () throws -> Void
+  ) throws {
+    try view.run(
+      """
+      const { send } = OrbeView;
+      const held = new Promise((resolve) => {
+        OrbeView.send = (kind, body) => {
+          if (kind !== "place") return send(kind, body);
+          OrbeView.send = send;
+          resolve(() => send(kind, body));
+        };
+      });
+      document.scrollingElement.scrollTop = 0;
+      globalThis.reportLate = await held;
+      """, in: RenderedPage.world)
+    try change()
+    try view.run("reportLate()", in: RenderedPage.world)
+  }
+
   /// 差し替わる前の画面から遅れて届いた位置は、読んでいる所を動かさない。
   func testAPlaceReportedByTheReplacedContentIsIgnored() throws {
     let hosted = try hostRendered()
     let document = try hosted.show(try caseFile("a.md", Self.paragraphs))
     try hosted.scroll(to: "語0030")
-    let replaced = document.version
-    try prependParagraphs(to: document, shownIn: hosted.view)
-
     let stack = hosted.session.documentStack(of: document)
-    let rendered = try XCTUnwrap(hosted.pane.rendered)
-    let place = stack.place
-    func report(from version: Int) {
-      rendered.didReceive(
-        "place", ["version": version, "line": 1, "column": 1, "shift": 0.0], at: nil)
+    var place = stack.place
+    try reportTheTopLate(in: hosted.view) {
+      try prependParagraphs(to: document, shownIn: hosted.view)
+      place = stack.place
     }
-    report(from: replaced)
     XCTAssertEqual(stack.place, place)
-    report(from: document.version)
-    XCTAssertNotEqual(stack.place, place, "今の画面から届いた位置は受け取る")
+    try hosted.scroll(to: "語0040")
+  }
+
+  /// 開いた文書の見せる所へ移る前のスクロールが、移った後に遅れて届いても、次に本文が変わったときに前の所へ戻らない。
+  func testAPlaceReportedBeforeTheMoveToTheOpenedLineIsIgnored() throws {
+    let hosted = try hostRendered()
+    let view = hosted.view
+    let document = try hosted.show(try caseFile("a.md", Self.paragraphs))
+    try hosted.scroll(to: "語0010")
+    let limit = Self.tolerance * (try view.lineHeight())
+    try reportTheTopLate(in: view) {
+      hosted.pane.revealOpened(document, at: .suggested(.line(59)))
+      let isMoved = try waitUntil(10) { abs(try view.top(of: "語0030") ?? .infinity) <= limit }
+      XCTAssertTrue(isMoved, "前提: 見せる所へ移る")
+    }
+
+    try prependParagraphs(to: document, shownIn: view)
+    XCTAssertEqual(try XCTUnwrap(view.top(of: "語0030")), 0, accuracy: limit)
   }
 
   /// 幅が変わって上の折り返しが増えても、読んでいる語は上端に留まる。

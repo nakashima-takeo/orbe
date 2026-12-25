@@ -9,7 +9,7 @@ extension HarnessSession {
     }
     stopped = true
     connectTask?.cancel()
-    inFlightHandoff?.prepared.task.cancel()
+    inFlightHandoff?.task.cancel()
     connection?.cancel()
     cancelPendingTurnWork()
     pendingTurnContinuation = nil
@@ -151,8 +151,8 @@ extension HarnessSession {
     stopped = true
     cancelPendingTurnWork()
     connectTask?.cancel()
-    inFlightHandoff?.prepared.task.cancel()
-    inFlightHandoff?.prepared.server.close()
+    inFlightHandoff?.task.cancel()
+    inFlightHandoff?.server?.close()
     connection?.terminateSignalSync()
     for closing in closingConnections {
       closing.connection.terminateSignalSync()

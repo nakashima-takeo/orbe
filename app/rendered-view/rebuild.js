@@ -178,7 +178,7 @@ const OrbeRebuild = (() => {
     }
   }
 
-  // 出せない画像の代わりに置く、代替テキスト（空なら、行き先を示す字 `label`）。
+  // 画像の代わりに置く、代替テキスト（空なら、行き先を示す字 `label`）。
   function alternative(text, label) {
     const span = workshop.createElement("span");
     span.className = "alternative";

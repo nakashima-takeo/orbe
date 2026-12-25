@@ -1,6 +1,6 @@
 import AppKit
 
-/// 整形表示の書体と寸法。色とコードの書体はエディター面のものを使う（→ `RenderedPage`）。
+/// 整形表示のトークン。ここに無い色と書体は、`DesignTokens.swift` と `DesignTokens+Editor.swift` のものを使う（→ `RenderedPage`）。
 extension Theme.Typography {
   /// 本文（sans 14、行高は字の大きさの 1.7 倍）。
   static let editorRenderedBody = NSFont.systemFont(ofSize: 14, weight: .regular)

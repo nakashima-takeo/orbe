@@ -45,7 +45,7 @@ final class JobConversations {
     runtime.effectiveSettingsForWorkspace(workspace)
   }
 
-  /// ロールとスキルを確かめ、起動先を決める。会話は作らない。モデルの一覧の取得を待つことがある。
+  /// ロールとスキルを確かめ、起動先を決める。会話は作らない。アダプタの導入の終わりと、モデルの一覧の取得を待つことがある。
   func prepare(_ request: Request) async throws -> Opening {
     let context = runtime.hubRegistry.makeContextProvider(
       tabCwd: request.folder, workspaceRootPath: request.workspaceFolder,
@@ -71,12 +71,17 @@ final class JobConversations {
   func open(
     _ opening: Opening, as id: UUID, recorder: HarnessProcessRecorder
   ) async throws -> HarnessHub {
-    let hub =
-      if let (target, role) = opening.start {
-        try await openNew(id, opening, target, role, recorder: recorder)
-      } else {
-        try await resume(id, opening, recorder: recorder)
-      }
+    let hub: HarnessHub
+    do {
+      hub =
+        if let (target, role) = opening.start {
+          try await openNew(id, opening, target, role, recorder: recorder)
+        } else {
+          try await resume(id, opening, recorder: recorder)
+        }
+    } catch let error as HarnessAdapterError {
+      throw Unavailable(reason: reason(error))
+    }
     onHubChange?(id)
     return hub
   }
@@ -152,9 +157,7 @@ final class JobConversations {
   }
 
   private func launcher(for workspace: UUID) -> HarnessAdapterLauncher {
-    runtime.adapterResolver.makeLauncher { [self] in
-      MainActor.assumeIsolated { settings(of: workspace) }
-    }
+    runtime.makeAdapterLauncher { [self] in settings(of: workspace) }
   }
 
   private static func message(
@@ -186,7 +189,8 @@ final class JobConversations {
 // MARK: - 起動先
 
 extension JobConversations {
-  /// 子エージェントの起動と同じ決め方をする。`cli` を省き、優先順も空なら、新しいタブの初期値にする。
+  /// 子エージェントの起動と同じ決め方をする。`cli` を省き、優先順も空なら、新しいタブの初期値にする。選んだ CLI のアダプタが
+  /// 導入中なら、導入の終わりを待って決め直す。
   private func launchTarget(
     of step: HarnessStep, role: HarnessRoleDefinition?, in workspace: UUID
   ) async throws -> HarnessAgentLaunchTarget {
@@ -194,20 +198,24 @@ extension JobConversations {
     while true {
       let settings = settings(of: workspace)
       let inspection = HarnessWorkspaceInspection.make(
-        settings: settings, workspaceId: workspace, runtime: runtime)
+        settings: settings, workspaceId: workspace, runtime: runtime,
+        adapterStatuses: runtime.inspectAdapters(settings: settings))
       let resolution = HarnessFallbackResolver.resolveAgentLaunch(
-        try Self.launchRequest(of: step, role: role, inspection),
+        try launchRequest(of: step, role: role, inspection),
         modelOptions: { kind in
           runtime.modelCatalog(settings: settings).entry(for: kind).options.map(\.value)
         }, didProbeModelOptions: probe != nil)
       switch resolution {
-      case .launch(let target): return target
+      case .launch(let target):
+        if await waitForInstall(of: target.kind, inspection) { continue }
+        return target
       case .needsModelProbe(let kind):
+        if await waitForInstall(of: kind, inspection) { continue }
         probe =
           await runtime.hubRegistry.agentModelOptionsProbe?(kind, workspace)
           ?? .failed("the models cannot be read")
       case .allFallbackCandidatesUnavailable(let resolution):
-        return try Self.candidateToRecover(in: resolution)
+        return try candidateToRecover(in: resolution)
       case .explicitModelInvalid(let kind, let requested, let models):
         let known = models.isEmpty ? "" : "; its models are \(models.joined(separator: ", "))"
         throw Unavailable(reason: "\"\(requested)\" is not a model of \(kind.rawValue)\(known)")
@@ -217,12 +225,23 @@ extension JobConversations {
           reason: "could not read the models of \(kind.rawValue) to check \"\(requested)\"\(detail)"
         )
       case .explicitTargetUnavailable(let evaluation):
-        throw Unavailable(reason: Self.reason(evaluation))
+        throw Unavailable(reason: reason([evaluation]))
       }
     }
   }
 
-  private static func launchRequest(
+  /// 待ったかどうかを返す。
+  private func waitForInstall(
+    of kind: HarnessAgentKind, _ inspection: HarnessWorkspaceInspection
+  ) async -> Bool {
+    guard inspection.environment.adapterStatuses[kind]?.resolution == .installing,
+      let install = runtime.adapterCoordinator.installTask(for: kind)
+    else { return false }
+    await install.value
+    return true
+  }
+
+  private func launchRequest(
     of step: HarnessStep, role: HarnessRoleDefinition?, _ inspection: HarnessWorkspaceInspection
   ) throws(Unavailable) -> HarnessAgentLaunchRequest {
     let explicitKind = step.cli.map(HarnessAgentKind.init)
@@ -230,8 +249,7 @@ extension JobConversations {
     guard let callerKind = explicitKind ?? initial.kind else {
       let error = HarnessAdapterResolver.representativeError(
         from: inspection.environment.adapterStatuses)
-      throw Unavailable(
-        reason: "no agent CLI can be used: \(error.localizedMessage(.en))")
+      throw Unavailable(reason: "no agent CLI can be used: \(reason(error))")
     }
     let priority = role.map {
       inspection.config.resolveRoleFallbackPriority(
@@ -247,7 +265,7 @@ extension JobConversations {
   }
 
   /// 上限に達しただけの候補なら、開いておけば、ハーネスが枠の回復を待って指示文を送る。
-  private static func candidateToRecover(
+  private func candidateToRecover(
     in resolution: HarnessChainResolution
   ) throws(Unavailable) -> HarnessAgentLaunchTarget {
     let candidates = zip(resolution.chain, resolution.evaluations)
@@ -255,8 +273,8 @@ extension JobConversations {
       if case .quotaReached = evaluation.unavailability { true } else { false }
     }
     guard let (candidate, _) = recovering else {
-      let reasons = resolution.evaluations.map(reason)
-      throw Unavailable(reason: ([noUsableCandidate] + reasons).joined(separator: "\n"))
+      throw Unavailable(
+        reason: "\(Self.noUsableCandidate)\n\(reason(resolution.evaluations))")
     }
     return HarnessAgentLaunchTarget(
       kind: candidate.kind, model: candidate.model, initialModelMode: .required, assigned: true,
@@ -283,18 +301,49 @@ extension JobConversations {
     return ((isPinned ? [] : [noUsableCandidate]) + candidates).joined(separator: "\n")
   }
 
-  private static func reason(_ evaluation: HarnessCandidateEvaluation) -> String {
+  /// 使えない起動先と理由。アダプタを使えないものがあれば、直す場所も示す。
+  private func reason(_ evaluations: [HarnessCandidateEvaluation]) -> String {
+    let isAdapterUnavailable = evaluations.contains {
+      if case .adapterUnavailable = $0.unavailability { true } else { false }
+    }
+    return (evaluations.map(reason) + (isAdapterUnavailable ? [Self.adapterSettings] : []))
+      .joined(separator: "\n")
+  }
+
+  private func reason(_ evaluation: HarnessCandidateEvaluation) -> String {
     let detail: String? =
       switch evaluation.unavailability {
-      case .adapterUnavailable(let error): error.localizedMessage(.en)
-      case .reserved: reserved
+      case .adapterUnavailable(let error): adapterProblem(error)
+      case .reserved: Self.reserved
       case .quotaReached(_, let isHardLimit, let slot, let recoveryAt, _):
-        quota(
+        Self.quota(
           slot.map(HarnessUsagePresentation.windowLabel), isUsedUp: isHardLimit, until: recoveryAt)
       case nil: nil
       }
-    return unusable(evaluation.kind, evaluation.model, detail)
+    return Self.unusable(evaluation.kind, evaluation.model, detail)
   }
+
+  /// アダプタを使えない理由と、直す場所。
+  private func reason(_ error: HarnessAdapterError) -> String {
+    "\(adapterProblem(error)) \(Self.adapterSettings)"
+  }
+
+  /// 未導入なら、導入できなかった原因も示す。
+  private func adapterProblem(_ error: HarnessAdapterError) -> String {
+    let problem = error.localizedMessage(.en)
+    guard error.isMissingAdapter else { return problem }
+    let coordinator = runtime.adapterCoordinator
+    let kinds = error.focusKind.map { [$0] } ?? HarnessAgentKind.allCases
+    if let failure = kinds.compactMap({ coordinator.errorByKind[$0] }).first {
+      return "\(problem) The installation failed: \(failure.localizedMessage(.en))"
+    }
+    if let failure = coordinator.registryError {
+      return "\(problem) The Official Registry could not be read: \(failure.localizedMessage(.en))"
+    }
+    return problem
+  }
+
+  private static let adapterSettings = "Install or fix it in Settings > Harness > ACP Adapters."
 
   private static let reserved = "its quota is reserved"
 

@@ -39,6 +39,9 @@ final class HarnessModelProbeStore {
   @ObservationIgnored
   var customAdapterCommandProvider: @MainActor (HarnessAgentKind) -> String? = { _ in nil }
   @ObservationIgnored var isAdapterMutating: @MainActor (HarnessAgentKind) -> Bool = { _ in false }
+  /// 進行中の導入の操作（導入中でなければ nil）。
+  @ObservationIgnored
+  var installTask: @MainActor (HarnessAgentKind) -> Task<Void, Never>? = { _ in nil }
   @ObservationIgnored
   var liveModelChoice: @MainActor (HarnessAgentKind) -> HarnessModelChoice? = { _ in nil }
   @ObservationIgnored
@@ -50,6 +53,8 @@ final class HarnessModelProbeStore {
 
   @ObservationIgnored private let provider: any HarnessModelProbeProvider
   @ObservationIgnored private var runningProbes: [ProbeKey: RunningProbe] = [:]
+  @ObservationIgnored
+  private var waitingForInstall: [ProbeKey: Task<HarnessModelProbeResult, Never>] = [:]
   @ObservationIgnored private var inFlight: [UInt64: Task<HarnessModelProbeResult, Never>] = [:]
   @ObservationIgnored private var nextSerial: UInt64 = 0
   @ObservationIgnored private var activeProbeCounts: [HarnessAgentKind: Int] = [:]
@@ -98,7 +103,10 @@ final class HarnessModelProbeStore {
       return .preservedAuthoritative
     }
     guard !isAdapterMutating(kind) else {
-      statusByKind[kind] = .failed(HarnessMessages.modelProbeAdapterMutating)
+      // 画面からの取得が導入の終わりを待っている間は、取得中の表示を保つ。
+      if !waitingForInstall.keys.contains(where: { $0.kind == kind }) {
+        statusByKind[kind] = .failed(HarnessMessages.modelProbeAdapterMutating)
+      }
       return .failed(HarnessMessages.modelProbeAdapterMutating)
     }
     beginProbe(kind)
@@ -113,6 +121,32 @@ final class HarnessModelProbeStore {
     }
     runningProbes[key] = RunningProbe(serial: serial, task: task)
     inFlight[serial] = task
+    return await waitRespectingCancellation(task)
+  }
+
+  /// 画面からの取得。導入中の CLI は、取得中のまま導入の終わりを待ってから取得する。
+  func fetchModelsAfterInstall(
+    for kind: HarnessAgentKind,
+    customAdapterCommand: String?? = nil,
+    force: Bool
+  ) async -> HarnessModelProbeResult {
+    guard !isTerminating, let install = installTask(kind) else {
+      return await fetchModels(for: kind, customAdapterCommand: customAdapterCommand, force: force)
+    }
+    let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
+    let key = ProbeKey(kind: kind, customAdapterCommand: command)
+    if let waiting = waitingForInstall[key] {
+      return await waitRespectingCancellation(waiting)
+    }
+    statusByKind[kind] = .fetching
+    let task = Task { @MainActor [weak self] () -> HarnessModelProbeResult in
+      await install.value
+      guard let self else { return .failed(HarnessMessages.modelProbeTerminating) }
+      self.waitingForInstall[key] = nil
+      self.statusByKind[kind] = .idle
+      return await self.fetchModels(for: kind, customAdapterCommand: .some(command), force: force)
+    }
+    waitingForInstall[key] = task
     return await waitRespectingCancellation(task)
   }
 

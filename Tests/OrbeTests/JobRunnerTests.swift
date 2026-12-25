@@ -18,9 +18,13 @@ final class JobRunnerTests: OrbeTestCase {
   lazy var timers = clock.makeTimers()
   /// ワークスペースのフォルダ。
   lazy var folders = [Self.workspace: TestScratch.caseDir.path]
+  /// 開いているタブと、未保存の文書。
+  var windowUsage = WorktreeUsage()
   /// Mac のタイムゾーン。
   var localTimeZone = TimeZone.gmt
   lazy var harness = Self.fakeHarness()
+  /// macOS が Orbe の動きを抑えるのを、止めている間だけある。
+  weak var activity: NSObject?
   /// 開いた順。閉じたものも含む。
   var runners: [JobRunner] = []
   var runner: JobRunner { runners[runners.count - 1] }

@@ -74,6 +74,7 @@ func jobShow(_ args: [String]) -> Never {
 private func printRunFields(_ run: JSONValue, waitingRuns: Int?) {
   let caller = run["caller"].map { "\($0["runId"]?.text ?? "") \($0["stepId"]?.text ?? "")" }
   let waits = (run["waits"]?.elements ?? []).map(waitText)
+  let worktree = run["worktree"]
   let fields: [(String, String?)] = [
     ("run", run["runId"]?.text), ("workspace", run["workspaceId"]?.text),
     ("job", run["jobId"]?.text), ("status", run["status"]?.text),
@@ -85,7 +86,9 @@ private func printRunFields(_ run: JSONValue, waitingRuns: Int?) {
     ("caller", caller), ("acceptedAt", run["acceptedAt"]?.text),
     ("startedAt", run["startedAt"]?.text), ("endedAt", run["endedAt"]?.text),
     ("carriedOver", run["carriedOver"]?.flag == true ? "true" : nil),
-    ("directory", run["directory"]?.text), ("artifacts", run["artifacts"]?.text),
+    ("directory", run["directory"]?.text), ("worktree", worktree?["path"]?.text),
+    ("worktreeBranch", worktree?["branch"]?.text), ("worktreeState", worktree?["state"]?.text),
+    ("worktreeNote", worktree?["note"]?.text), ("artifacts", run["artifacts"]?.text),
     ("params", run["params"]?.compactText),
     ("paramsBytes", run["paramsBytes"]?.integer.map(String.init)),
     ("payload", run["payload"]?.compactText),
@@ -120,13 +123,15 @@ func jobWait(_ args: [String]) -> Never {
   }
 }
 
-/// 実行の理由。失敗か中断で終わった実行に無ければ、同じく失敗か中断で終わったステップの理由（`<ステップ>: <理由>`）。
+/// 実行の理由。失敗か中断で終わった実行に無ければ、その原因になったステップの理由（`<ステップ>: <理由>`）。
 private func endReason(_ run: JSONValue) -> String? {
   if let reason = run["reason"]?.text { return reason }
-  let ends = [JobRunStatus.failed, .cancelled].map(\.rawValue)
-  guard let status = run["status"]?.text, ends.contains(status) else { return nil }
+  let failed = JobRunStatus.failed.rawValue
+  guard let status = run["status"]?.text,
+    [failed, JobRunStatus.cancelled.rawValue].contains(status)
+  else { return nil }
   let steps = (run["steps"]?.elements ?? []).compactMap { step -> String? in
-    guard let status = step["status"]?.text, ends.contains(status),
+    guard step["status"]?.text == status, status != failed || step["allowFailure"]?.flag != true,
       let id = step["stepId"]?.text, let reason = step["reason"]?.text
     else { return nil }
     return "\(id): \(reason)"

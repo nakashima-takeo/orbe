@@ -95,6 +95,7 @@ enum JobRunControlJSON {
     var fields = summary(run.summary, waits: waits)
     fields["caller"] = run.caller.map { ["runId": $0.run.uuidString, "stepId": $0.step] }
     fields["directory"] = run.directory
+    fields["worktree"] = run.worktree.map { worktree($0, of: run.summary.id) }
     fields["artifacts"] = run.artifacts
     let params = JSONValue.object(run.params)
     fields["params"] = shown(params, isFull: isFull)
@@ -107,7 +108,7 @@ enum JobRunControlJSON {
       fields["steps"] = content.definition.steps.compactMap { step in
         content.steps[step.id].map {
           self.step(
-            step.id, $0, quotaWait: quotaWaits[step.id],
+            step, $0, quotaWait: quotaWaits[step.id],
             openConversation: run.openConversations[step.id])
         }
       }
@@ -122,17 +123,28 @@ enum JobRunControlJSON {
 
   private static func byteCount(_ value: JSONValue) -> Int { value.compactText.utf8.count }
 
+  private static func worktree(_ worktree: JobWorktree, of run: UUID) -> [String: Any] {
+    let isMissing = worktree.state == .kept && worktree.condition(of: run) == .missing
+    var fields: [String: Any] = [
+      "path": worktree.path, "branch": worktree.branch, "commit": worktree.commit,
+      "state": isMissing ? "missing" : worktree.state.rawValue,
+    ]
+    fields["note"] = worktree.note
+    return fields
+  }
+
   private static func step(
-    _ id: String, _ step: StepRun, quotaWait: String?, openConversation: UUID?
+    _ step: JobStep, _ run: StepRun, quotaWait: String?, openConversation: UUID?
   ) -> [String: Any] {
     var fields: [String: Any] = [
-      "stepId": id, "status": step.status.rawValue, "forced": step.isForced,
+      "stepId": step.id, "status": run.status.rawValue, "allowFailure": step.allowFailure,
+      "forced": run.isForced,
     ]
-    fields["mark"] = step.mark?.rawValue
-    fields["reason"] = step.reason ?? quotaWait
-    fields["exitCode"] = step.state.result?.exitCode
-    fields["calledRunId"] = step.calledRun?.uuidString
-    fields["conversationId"] = (step.state.result?.conversation ?? openConversation)?.uuidString
+    fields["mark"] = run.mark?.rawValue
+    fields["reason"] = run.reason ?? quotaWait
+    fields["exitCode"] = run.state.result?.exitCode
+    fields["calledRunId"] = run.calledRun?.uuidString
+    fields["conversationId"] = (run.state.result?.conversation ?? openConversation)?.uuidString
     return fields
   }
 

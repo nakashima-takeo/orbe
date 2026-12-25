@@ -67,6 +67,7 @@ enum L10n {
 
     // MARK: Git
     .gitTimedOut: ("git から応答が無いため中断しました", "Stopped: no response from git"),
+    .gitHookFailed: ("%@ フックが終了コード %d で失敗しました", "The %@ hook failed with exit code %d"),
 
     // MARK: Relative date
     .relativeJustNow: ("たった今", "just now"),

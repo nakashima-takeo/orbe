@@ -169,6 +169,13 @@ struct GitWorktreeCleanFailure: Equatable {
   let timedOut: Bool
 }
 
+/// worktree の削除の結果。`Refusal` は、順番が来てからの確認で中止した理由。
+enum GitWorktreeRemoval<Refusal> {
+  case removed
+  case refused(Refusal)
+  case failed(GitWorktreeCleanFailure)
+}
+
 extension GitRepo {
   /// 作業ツリーが clean か（`status --porcelain` が空）。件数 API の薄いラッパで、
   /// **確認できなかったら clean でない側に倒す**契約はここが持つ。
@@ -208,24 +215,35 @@ extension GitRepo {
     }
   }
 
-  /// worktree を削除する。成功なら nil、失敗なら実質的な失敗理由。
+  /// 順番（`GitWorktreeQueue`）が来たら `check` で確かめる。中止する理由が無ければ（nil）、それを受け取ったメインスレッドの処理の
+  /// 中で、続けて worktree を削除する。順番を待つ間に開いたタブや保存した変更を、確かめないまま消さないため。
   ///
   /// **`--force` は検証済みの前提のもとでの唯一正しい呼び方であって、未知の拒否を握り潰す逃げではない。**
   /// submodule を初期化した worktree を、git は作業ツリーが完全に clean でも
   /// `git worktree remove` で消させない（`submodule deinit` して実体を空にしても拒否は変わらない）。
   /// Orbe が扱うリポジトリは submodule を持ちうるため、`--force` 以外の道が無い。
-  /// `--force` 1 個が外すのは「dirty」と「submodule」の 2 つ。dirty は呼び出し側が削除の直前に
-  /// status で検証済み。submodule は作業コピーと**その worktree 固有の submodule gitdir
+  /// `--force` 1 個が外すのは「dirty」と「submodule」の 2 つ。dirty は呼び出し側が `check` の中で
+  /// status で検証する。submodule は作業コピーと**その worktree 固有の submodule gitdir
   /// （`<common>/worktrees/<id>/modules/…`。common dir 直下ではなく、alternates も持たない独立の
   /// オブジェクトストア）ごと消える**——safe 行は super のブランチのコミットが世界に残ること
   /// （`refs/remotes/origin/*` からの到達性、または比較先への patch 等価）を通っており、
   /// その前提のもとで submodule 側にだけ未 push が残る状態は成立しない。
   /// locked は `-f` 1 個では外れないため、locked な worktree はそもそも安全確認を通さない。
-  func removeWorktree(path: String, completion: @escaping (GitWorktreeCleanFailure?) -> Void) {
-    runner.run(
-      ["worktree", "remove", "--force", path], cwd: root
-    ) { output in
-      completion(GitRepo.cleanFailure(output))
+  func removeWorktree<Refusal>(
+    path: String, unless check: @escaping (_ verdict: @escaping (Refusal?) -> Void) -> Void,
+    completion: @escaping (GitWorktreeRemoval<Refusal>) -> Void
+  ) {
+    GitWorktreeQueue.enter(commonDir, handle: .init()) { leave in
+      check { refusal in
+        if let refusal {
+          leave()
+          return completion(.refused(refusal))
+        }
+        self.runner.run(["worktree", "remove", "--force", path], cwd: self.root) { output in
+          leave()
+          completion(GitRepo.cleanFailure(output).map { .failed($0) } ?? .removed)
+        }
+      }
     }
   }
 

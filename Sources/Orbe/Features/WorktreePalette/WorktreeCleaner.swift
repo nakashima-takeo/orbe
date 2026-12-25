@@ -57,73 +57,76 @@ struct WorktreeCleaner {
     step(0)
   }
 
-  /// 1 件を撃つ。関門 → `worktree remove` → ブランチ削除の順で、途中で落ちたらそこで結果を返す。
+  /// 1 件を撃つ。関門 → `worktree remove` → ブランチ削除の順で、途中で落ちたらそこで結果を返す。関門は、作成と削除の
+  /// 順番（`GitWorktreeQueue`）が来てから通す。
   private func delete(_ request: CleanDeleteRequest, finish: @escaping (CleanOutcome) -> Void) {
-    // 列挙の後に実体が戻ることがある（外付けディスクの再接続・同じパスへの作り直し）。git が実体なしと判定するのと同じ
-    // `.git` の有無で見る。
-    let pruned =
-      prunablePaths.contains(request.path)
-      && !FileManager.default.fileExists(
-        atPath: (request.path as NSString).appendingPathComponent(".git"))
-    func fail(_ failureStep: CleanFailureStep, _ failure: GitWorktreeCleanFailure) {
-      // 打ち切りでは stderr が空になりうる。サブラインが空欄で開かないよう文言を代わりに載せる。
-      let log =
-        failure.timedOut && failure.log.isEmpty ? localization.string(.gitTimedOut) : failure.log
-      finish(.failed(CleanFailure(step: failureStep, log: log)))
-    }
-    /// 占有があれば、削除を実行せずに中止する。
-    func stopsForOccupancy() -> Bool {
-      guard let occupancy = occupancy(request.path) else { return false }
-      finish(.failed(CleanFailure(step: .inUse(occupancy), log: "")))
-      return true
-    }
-    let deleteBranch = {
-      guard let branch = request.branch, request.deleteBranch else {
-        finish(.succeeded(branch: nil, pruned: pruned))
-        return
-      }
-      repo.deleteBranch(name: branch, expectedOid: request.head) { branchFailure in
-        if let branchFailure {
-          fail(.branch, branchFailure)
-          return
-        }
-        finish(.succeeded(branch: branch, pruned: pruned))
-      }
-    }
-    let remove = {
-      // status の結果を待つ間にもタブは開くので、占有は `worktree remove` と同じメインスレッドの処理の中で見る。
-      guard !stopsForOccupancy() else { return }
-      repo.removeWorktree(path: request.path) { failure in
-        if let failure {
-          fail(.worktree, failure)
-          return
-        }
-        deleteBranch()
-      }
-    }
     // 前の試行で worktree が消えた行の再試行は、残りのブランチ削除だけを撃つ。実体の無いパスへ
     // status を撃てば必ず失敗し、「未コミットの変更がある」という事実と逆の理由が出る。
     guard !request.worktreeAlreadyRemoved else {
-      deleteBranch()
-      return
+      return deleteBranch(request, pruned: hasLostWorktree(request), finish: finish)
     }
-    guard !pruned else {
-      remove()
-      return
+    var pruned = false
+    repo.removeWorktree(
+      path: request.path,
+      unless: { verdict in
+        pruned = hasLostWorktree(request)
+        check(request, pruned: pruned, verdict: verdict)
+      },
+      completion: { removal in
+        switch removal {
+        case .removed: deleteBranch(request, pruned: pruned, finish: finish)
+        case .refused(let failure): finish(.failed(failure))
+        case .failed(let failure): finish(.failed(cleanFailure(.worktree, failure)))
+        }
+      })
+  }
+
+  /// 列挙した時点で実体が無く、今も無い。列挙の後に実体が戻ることがある（外付けディスクの再接続・同じパスへの作り直し）。
+  /// git が実体なしと判定するのと同じ `.git` の有無で見る。
+  private func hasLostWorktree(_ request: CleanDeleteRequest) -> Bool {
+    prunablePaths.contains(request.path)
+      && !FileManager.default.fileExists(
+        atPath: (request.path as NSString).appendingPathComponent(".git"))
+  }
+
+  /// 削除の関門。止める理由が無ければ nil で答える。止めた行は git を撃っていないので、生ログを持たない。
+  private func check(
+    _ request: CleanDeleteRequest, pruned: Bool, verdict: @escaping (CleanFailure?) -> Void
+  ) {
+    func checkOccupancy() -> CleanFailure? {
+      occupancy(request.path).map { CleanFailure(step: .inUse($0), log: "") }
     }
     // status の実行中に保存された変更は、status にも後の占有の確認にも出ないので、status の前にも占有を見る。
-    guard !stopsForOccupancy() else { return }
-    // 関門で止めた行は git を撃っていないので生ログを持たない（行の理由だけが残る）。
+    if let failure = checkOccupancy() { return verdict(failure) }
+    guard !pruned else { return verdict(nil) }
     repo.worktreeIsClean(at: request.path) { isClean in
-      guard isClean else {
-        finish(.failed(CleanFailure(step: .dirty, log: "")))
-        return
-      }
+      guard isClean else { return verdict(CleanFailure(step: .dirty, log: "")) }
       guard GitWorktreeOperationProbe.detect(worktreeAt: request.path) == .none else {
-        finish(.failed(CleanFailure(step: .operationInProgress, log: "")))
-        return
+        return verdict(CleanFailure(step: .operationInProgress, log: ""))
       }
-      remove()
+      // status の結果を待つ間にもタブは開くので、占有は `worktree remove` と同じメインスレッドの処理の中で見る。
+      verdict(checkOccupancy())
     }
+  }
+
+  private func deleteBranch(
+    _ request: CleanDeleteRequest, pruned: Bool, finish: @escaping (CleanOutcome) -> Void
+  ) {
+    guard let branch = request.branch, request.deleteBranch else {
+      return finish(.succeeded(branch: nil, pruned: pruned))
+    }
+    repo.deleteBranch(name: branch, expectedOid: request.head) { failure in
+      if let failure { return finish(.failed(cleanFailure(.branch, failure))) }
+      finish(.succeeded(branch: branch, pruned: pruned))
+    }
+  }
+
+  /// 打ち切りでは stderr が空になりうる。サブラインが空欄で開かないよう文言を代わりに載せる。
+  private func cleanFailure(
+    _ step: CleanFailureStep, _ failure: GitWorktreeCleanFailure
+  ) -> CleanFailure {
+    let log =
+      failure.timedOut && failure.log.isEmpty ? localization.string(.gitTimedOut) : failure.log
+    return CleanFailure(step: step, log: log)
   }
 }

@@ -311,7 +311,7 @@ const OrbePosition = (() => {
   function report() {
     const at = measure();
     current = { ...point(at), shift: viewTop() - top(at) };
-    OrbeView.send("place", { ...current, version: OrbeView.shown.version });
+    OrbeView.send("place", { ...current, serial: OrbeView.shown.serial });
   }
 
   // 要素か、縦の範囲を返すもの（無ければ文書の先頭）を上端に置き、読んでいる所として知らせる。

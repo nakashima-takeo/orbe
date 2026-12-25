@@ -123,7 +123,21 @@ extension JobCommand {
     var isDirectory: ObjCBool = false
     guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory),
       isDirectory.boolValue
-    else { throw Unlaunchable(reason: "the folder to run in does not exist: \(folder)") }
+    else { throw Unlaunchable(reason: missingFolder(folder)) }
+  }
+
+  static func missingFolder(_ folder: String) -> String {
+    "the folder to run in does not exist: \(folder)"
+  }
+
+  static func createArtifacts(_ folder: URL) throws(Unlaunchable) {
+    do {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    } catch {
+      let code = ((error as? CocoaError)?.underlying as? POSIXError)?.code.rawValue
+      let detail = code.map { ": \(String(cString: strerror($0)))" } ?? ""
+      throw Unlaunchable(reason: "could not create the artifacts folder\(detail)")
+    }
   }
 
   private func resolve(path: String) throws(Unlaunchable) -> (String, [String]) {

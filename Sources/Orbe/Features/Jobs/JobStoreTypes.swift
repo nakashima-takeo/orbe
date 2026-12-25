@@ -69,6 +69,14 @@ struct StoredRun: Equatable {
   let run: Result<JobRun, UnreadableContent>
 }
 
+/// 終わっていない実行を、続けられるかどうかで分けたもの。
+struct UnfinishedRuns: Equatable {
+  /// 続けられる実行。受け付けた順に並ぶ。
+  let readable: [JobRun]
+  /// 読めないので続けられない実行と、そこから呼ばれた実行。値は、続けられない理由。
+  let unreadable: [UUID: String]
+}
+
 /// あるジョブの、1 つのきっかけ。
 struct TriggerAddress: Hashable, Sendable {
   let job: JobKey
@@ -136,7 +144,7 @@ struct OpenWatchCheck: Equatable {
 
 /// 実行を 1 周進める間（操作や終わりを状態に反映してから、次に始めるものを決めるまで）に変わったもの。別々に書くと、間で強制終了
 /// したときに、同じ予定が 2 度起動するか、起動しないまま失われるので、まとめて 1 つのトランザクションで書く。
-/// 動かした記録は、後から求め直せない。書けなかったものは、次の周の変化に足して渡す。
+/// 動かした記録と、作業場の記録と、読めない実行の中断は、後から求め直せない。書けなかったものは、次の周の変化に足して渡す。
 struct JobStateChanges: Equatable, Sendable {
   /// 受け付けた順に渡す。呼ばれた実行は、呼んだ実行より後になる。
   var runs: [JobRun] = []
@@ -149,4 +157,18 @@ struct JobStateChanges: Equatable, Sendable {
   var triggers: [TriggerAddress: EventTriggerState] = [:]
   /// 起きた順に渡す。
   var checks: [WatchCheckEvent] = []
+  /// 作業場の記録。キーは、作った実行。値が nil なら、記録を消す。
+  var worktrees: [UUID: JobWorktree?] = [:]
+  /// 読めないので、中断で終わらせる実行。値は、中断の理由。
+  var unreadableRuns: [UUID: String] = [:]
+
+  /// 先に起きた `earlier` の、動かした記録と、作業場の記録と、読めない実行の中断を足したもの。
+  func adding(earlier: JobStateChanges) -> JobStateChanges {
+    var changes = self
+    changes.attempts = earlier.attempts + attempts
+    changes.checks = earlier.checks + checks
+    changes.worktrees = earlier.worktrees.merging(worktrees) { $1 }
+    changes.unreadableRuns = earlier.unreadableRuns.merging(unreadableRuns) { $1 }
+    return changes
+  }
 }

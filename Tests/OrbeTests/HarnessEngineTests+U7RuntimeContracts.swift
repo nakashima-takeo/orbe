@@ -5,7 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス実行基盤の 3 契約——`isKindInUse` の 3 条件（同一ターン開始・停止/キャンセル待機・異種 CLI 子・孤立ハブ）
+/// ハーネス実行基盤の 3 契約——`isKindInUse` の 3 条件（起動コマンドの解決前からの使用中・停止/キャンセル待機・異種 CLI 子・孤立ハブ）
 /// と実 `HarnessAdapterManager` の旧世代保護、`HarnessSession.stop()` の単一タスク合流、
 /// および `waitForStoppingIfNeeded` の `.stopping` 待機・キャンセル即応を守る。
 ///
@@ -16,7 +16,7 @@ extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
   private typealias AdapterSupport = HarnessAdapterTestSupport
 
-  /// 同一ターン開始・未接続子中断後の `stoppingSessions` 待機・異種 CLI 子セッション・孤立ハブの
+  /// 起動コマンドの解決前からの使用中・未接続子中断後の `stoppingSessions` 待機・異種 CLI 子セッション・孤立ハブの
   /// 全区間で `isKindInUse` が `true` を保ち、実 `HarnessAdapterManager.pruneUnusedGenerations()` から
   /// 旧世代を保護し、回収完了後にのみ削除可能へ戻ることを検証する。
   func testIsKindInUseProtectsAdaptersAcrossStartCancelChildAndOrphanedHubs() throws {
@@ -27,7 +27,7 @@ extension HarnessEngineTests {
       transport: StubHarnessAdapterHTTPTransport(),
       isKindInUse: { [weak registry] kind in registry?.isKindInUse(kind) ?? true })
 
-    try verifySameTurnStartProtectsAdapter(
+    try verifyInUseBeforeCommandResolutionProtectsAdapter(
       kind: .claude, adaptersDir: adaptersDir, registry: registry, manager: manager)
     try verifyUnconnectedChildStoppingSessionsProtectsAdapter(
       adaptersDir: adaptersDir, registry: registry, manager: manager)
@@ -159,7 +159,7 @@ extension HarnessEngineTests {
     return stale
   }
 
-  private func verifySameTurnStartProtectsAdapter(
+  private func verifyInUseBeforeCommandResolutionProtectsAdapter(
     kind: HarnessAgentKind,
     adaptersDir: URL,
     registry: HarnessHubRegistry,
@@ -193,7 +193,7 @@ extension HarnessEngineTests {
     defer { openTask.cancel() }
 
     pumpMain(until: { seenInLauncher }, "adapterLauncher 呼出")
-    XCTAssertTrue(inUseAtLauncher, "親 resolveCommand と同一ターンで isKindInUse == true")
+    XCTAssertTrue(inUseAtLauncher, "起動コマンドの解決を始めた時点で isKindInUse == true")
     XCTAssertTrue(registry.isKindInUse(kind), "ハンドシェイク待機中（.starting）も true")
 
     Support.awaitMainVoid { await manager.pruneUnusedGenerations(for: [kind]) }
@@ -247,7 +247,7 @@ extension HarnessEngineTests {
               return .init(
                 executable: childGateScript, arguments: [], environment: ["PATH": "/usr/bin:/bin"])
             }
-            return try Support.fakeLauncher()(kind)
+            return try await Support.fakeLauncher()(kind)
           },
           contextProvider: provider, processTiming: longKill, cancelGrace: 0))
     }

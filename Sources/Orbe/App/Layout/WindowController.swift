@@ -61,6 +61,10 @@ final class WindowController: NSObject, NSWindowDelegate {
   var jobWaitNotices: (() -> [JobNotice])?
   // ジョブのきっかけに今ある問題の知らせ。
   var triggerProblemNotices: (() -> [JobNotice])?
+  /// ジョブの使っているフォルダ。
+  var foldersUsedByJobs: (() -> [String])?
+  // 利用者が見ていたと言えないジョブの知らせ。出し直しは WindowController+Jobs。
+  let missedJobNotices = MissedJobNotices()
   // 保存系（WindowController+Persistence）が別ファイルから触るため internal。
   let saveDelay = MainActor.assumeIsolated { EditorDelay() }
   // 設定パレットのドメインA連続変更（font-size ←→ 長押し等）の reloadConfig 畳み込み（WindowController+Palette）。
@@ -163,6 +167,12 @@ final class WindowController: NSObject, NSWindowDelegate {
     configureAgentDefaults()
     // 起動パレット・Cmd+Shift+C の起動。アクティブ workspace の新タブで解決済みエージェント（絶対パスまたはカスタム起動コマンド）を起こす。
     agentLauncher.onLaunch = { [weak self] option, env in self?.launchGUIAgent(option, env: env) }
+    agentLauncher.onDetect = { [weak self] commands in
+      MainActor.assumeIsolated {
+        self?.harnessRuntime.installMissingAdapters(
+          forDetected: Set(commands.compactMap(HarnessAgentKind.init(rawValue:))))
+      }
+    }
     // 起動/オンボーディング overlay の畳み込みも、他 overlay と同じく teardown 後の次 tick で focus を再確定する。
     agentLauncher.onDismissPalette = { [weak self] in
       self?.focusSelection()

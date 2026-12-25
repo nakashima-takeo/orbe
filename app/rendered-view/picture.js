@@ -18,7 +18,8 @@ const OrbePicture = (() => {
 
   // 今の本文の絵に替える。読み込み終えるまで、前の絵を残す。
   async function show({ number, version, title, lead }) {
-    OrbeView.begin(number, version);
+    OrbeView.begin(number);
+    shown.version = version;
     const image = new Image();
     image.src = `orbe-rendered://rendered/picture/${number}/${version}`;
     const isReadable = await image.decode().then(() => true, () => false);

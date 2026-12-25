@@ -323,6 +323,7 @@ enum WorktreeCleanClassifier {
     case .tab(cwd: _, agentState: "waiting"): out.append(.agentWaiting)
     case .tab: out.append(.tabOpen)
     case .unsavedDocument: out.append(.unsavedDocument)
+    case .job: out.append(.usedByJob)
     case nil: break
     }
     return out

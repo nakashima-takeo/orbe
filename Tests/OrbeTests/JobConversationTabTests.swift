@@ -17,6 +17,8 @@ final class JobConversationTabTests: OrbeTestCase {
 
   var wc: WindowController!
   var runner: JobRunner!
+  /// ワークスペースのフォルダ。
+  lazy var folder = TestScratch.caseDir.path
 
   override func setUpWithError() throws {
     try super.setUpWithError()
@@ -337,8 +339,10 @@ final class JobConversationTabTests: OrbeTestCase {
 extension JobConversationTabTests {
   private func makeRunner() -> JobRunner {
     JobRunner(
-      extensionCatalog: { _ in nil }, workspaceFolder: { _ in TestScratch.caseDir.path },
-      harness: JobConversations(wc.harnessRuntime))
+      extensionCatalog: { _ in nil }, workspaceFolder: { [unowned self] _ in folder },
+      windowUsage: { [unowned self] in wc.windowUsage() },
+      harness: JobConversations(wc.harnessRuntime)
+    )
   }
 
   /// 運転中のジョブ DB を直に書き換える。
@@ -348,9 +352,11 @@ extension JobConversationTabTests {
     try start(steps: [JobRunnerTests.agent("a", prompt)], job: job)
   }
 
-  func start(steps: [JobFields], job: String = "job") throws -> UUID {
+  func start(
+    _ fields: JobFields = [:], steps: [JobFields], job: String = "job"
+  ) throws -> UUID {
     let workspace = wc.current.id
-    let definition = try JobStoreTests.define(job, steps: steps)
+    let definition = try JobStoreTests.define(job, fields, steps: steps)
     _ = try runner.setJob(definition, in: workspace, basedOn: nil)
     return try runner.start(JobKey(workspace: workspace, id: job), params: [:])
   }

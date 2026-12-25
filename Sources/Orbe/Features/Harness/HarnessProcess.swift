@@ -49,6 +49,7 @@ final class HarnessProcess: @unchecked Sendable {
   private var terminationWaiters: [CheckedContinuation<Void, Never>] = []
   private var framer = LineFramer(maxLineBytes: maxLineBytes)
   private var stderrTail = Data()
+  private var recorder: ProcessGroupRecorder?
 
   private init(
     spawned: SpawnedChild, isSuspended: Bool, queue: DispatchQueue, timing: Timing,
@@ -64,15 +65,12 @@ final class HarnessProcess: @unchecked Sendable {
     self.clock = clock
   }
 
-  /// 子プロセスへは、`spec.environment` に `spec.addedEnvironment` だけを足して渡す。`spec.environment` が `nil` なら、Orbe のマーカーと
-  /// エージェントセッションのマーカーを外した自プロセスの環境を使う。
   static func launch(
     _ spec: LaunchSpec,
     queue: DispatchQueue,
     clock: TimerClock = .uptime
   ) throws -> HarnessProcess {
-    let env = (spec.environment ?? sanitizedEnvironment(from: nil))
-      .merging(spec.addedEnvironment) { $1 }
+    let env = spec.childEnvironment
     guard let resolved = resolveExecutable(spec.executable, path: env["PATH"]) else {
       throw HarnessACPError.executableNotFound(spec.executable)
     }
@@ -105,6 +103,14 @@ final class HarnessProcess: @unchecked Sendable {
       let rc = waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT | WNOHANG)
       // macOS は、`WEXITED` だけを求めても、一時停止している子を返す。
       if rc == 0, info.si_pid == pid, info.si_code != CLD_STOPPED { handleLeaderExit() }
+    }
+  }
+
+  /// グループの記録を作り、リーダーを回収するまで更新し続ける。一時停止した状態で起動した子を動かす前に呼ぶ。
+  func startRecording(in record: ProcessGroupRecord) throws {
+    try queue.sync {
+      guard state != .finished else { throw HarnessACPError.connectionClosed }
+      recorder = try ProcessGroupRecorder(record, queue: queue, clock: clock)
     }
   }
 
@@ -189,11 +195,16 @@ final class HarnessProcess: @unchecked Sendable {
     guard state == .running || state == .waitingExit else { return }
     cancelTimer(&exitWaitTimer)
     state = .terminating
-    _ = killpg(pid, SIGTERM)
+    signalGroup(SIGTERM)
     killGraceTimer = scheduleTimer(after: timing.killGrace) { [weak self] in
       guard let self, self.state == .terminating else { return }
-      _ = killpg(self.pid, SIGKILL)
+      self.signalGroup(SIGKILL)
     }
+  }
+
+  private func signalGroup(_ signal: Int32) {
+    recorder?.update()
+    _ = killpg(pid, signal)
   }
 
   private func handleLeaderExit() {
@@ -204,7 +215,7 @@ final class HarnessProcess: @unchecked Sendable {
     exitSource?.cancel()
     exitSource = nil
     state = .leaderExited
-    if !alreadyTerminating { _ = killpg(pid, SIGTERM) }
+    if alreadyTerminating { recorder?.update() } else { signalGroup(SIGTERM) }
     if stdoutEOF, stderrEOF {
       finish()
       return
@@ -230,6 +241,7 @@ final class HarnessProcess: @unchecked Sendable {
     closeUnownedFD(&stderrFD)
     framer = LineFramer(maxLineBytes: Self.maxLineBytes)
 
+    recorder?.end()
     let (exitCode, sig) = Self.reapChild(pid)
     let reason = HarnessACPExitReason(
       cause: terminationCause,
@@ -300,7 +312,7 @@ extension HarnessProcess {
       let n = Darwin.read(fd, &buffer, buffer.count)
       if n > 0 {
         chunks += 1
-        appendStderr(Data(buffer[0..<n]))
+        stderrTail = Data((stderrTail + buffer[0..<n]).suffix(Self.maxStderrTailBytes))
         if chunks >= Self.maxReadChunksPerCallback { return }
         continue
       }
@@ -311,18 +323,6 @@ extension HarnessProcess {
       stderrEOF = true
       if state == .leaderExited, stdoutEOF { finish() }
       return
-    }
-  }
-
-  private func appendStderr(_ chunk: Data) {
-    if chunk.count >= Self.maxStderrTailBytes {
-      stderrTail = Data(chunk.suffix(Self.maxStderrTailBytes))
-      return
-    }
-    stderrTail.append(chunk)
-    let excess = stderrTail.count - Self.maxStderrTailBytes
-    if excess > 0 {
-      stderrTail.removeSubrange(stderrTail.startIndex..<(stderrTail.startIndex + excess))
     }
   }
 

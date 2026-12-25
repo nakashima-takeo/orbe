@@ -10,7 +10,8 @@ extension JobDatabase {
       [.date(now)])
   }
 
-  /// 3 つ以上の値を並べた `IN` を CHECK に書くと、SQLite が文を実行するたびに一時的な表を作り、保存が 2 倍以上遅くなる。`=` と `OR` で書く。
+  /// 3 つ以上の値を並べた `IN` を、CHECK か索引の WHERE に書くと、SQLite が文を実行するたびに一時的な表を作り、保存が 2 倍以上遅くなる。`=` と
+  /// `OR` で書く。
   static let schema = """
     CREATE TABLE last_version (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -115,13 +116,28 @@ extension JobDatabase {
       definition_json TEXT NOT NULL,
       directory TEXT,
       carried_over INTEGER NOT NULL CHECK (carried_over IN (0, 1)),
+      -- この実行が作った git worktree。作っていなければ、どの列も NULL。
+      worktree_state TEXT CHECK (
+        worktree_state = 'creating' OR worktree_state = 'ready' OR worktree_state = 'removing'
+        OR worktree_state = 'removed' OR worktree_state = 'kept'
+      ),
+      worktree_repository TEXT,
+      worktree_path TEXT,
+      worktree_branch TEXT,
+      worktree_folder TEXT,
+      worktree_commit TEXT,
+      worktree_fetch_failure TEXT,
+      worktree_reason TEXT,
       CHECK ((caller_run IS NULL) = (caller_step IS NULL)),
       CHECK (caller_run IS NULL OR job_number IS NULL),
       CHECK (stage = 'waiting' OR waiting_since IS NULL),
       CHECK (
         (ended_at IS NULL)
         = (status = 'held' OR status = 'queued' OR status = 'running' OR status = 'waitingInput')
-      )
+      ),
+      CHECK (worktree_state IS NULL OR (
+        worktree_repository IS NOT NULL AND worktree_path IS NOT NULL AND worktree_branch IS NOT NULL
+        AND worktree_folder IS NOT NULL AND worktree_commit IS NOT NULL))
     ) STRICT;
 
     CREATE INDEX idx_runs_job_position ON runs (job_number, position);
@@ -130,6 +146,10 @@ extension JobDatabase {
     CREATE INDEX idx_runs_job_ended ON runs (job_number, (started_at IS NULL), ended_at, position);
     -- ジョブの無い実行を探す。列を変えると、SQLite がこの索引を選ばず、呼ばれた実行もすべて読むことがある。`EXPLAIN QUERY PLAN` で確かめる。
     CREATE INDEX idx_runs_ownerless ON runs (job_number) WHERE job_number IS NULL AND caller_run IS NULL;
+
+    -- 片付けの済んでいない作業場。起動したときの続きと、消してはいけない履歴を、これで引く。
+    CREATE INDEX idx_runs_unsettled_worktree ON runs (worktree_state)
+      WHERE \(isUnsettled);
 
     CREATE TABLE step_attempts (
       run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
