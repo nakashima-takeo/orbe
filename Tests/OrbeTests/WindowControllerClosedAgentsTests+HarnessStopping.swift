@@ -98,6 +98,7 @@ extension WindowControllerClosedAgentsTests {
     defer { FileManager.default.createFile(atPath: allowExit, contents: Data()) }
     let gated = try HarnessEngineTests.makeTimedGatedACPScript(
       named: "root_update_gate.py", termFlag: termFlag, allowExit: allowExit)
+    try StoppingSupport.trust(dirA, in: wc.harnessConfigStore)
     let freshId = UUID()
     let hub = try StoppingSupport.awaitMain {
       try await wc.harnessHubRegistry.openNew(
