@@ -22,7 +22,7 @@ public final class RevisionDocument {
   public var onFocusChange: ((Bool) -> Void)?
   /// 結んだ面の見えている範囲が変わった。
   public var onViewportChange: (() -> Void)?
-  /// 利用者が結んだ面を操作した（スクロール・押下・打鍵）。
+  /// 利用者が結んだ面を操作した（→ `TextSurfaceDelegate.surfaceDidReceiveUserInput`）。
   public var onUserInput: (() -> Void)?
 
   private let inbox = AnalysisInbox()
@@ -41,9 +41,8 @@ public final class RevisionDocument {
   }
 
   /// 閉じた文書の大きな部品を裏で手放す口（文書と同じ）。
-  var releaseParts: @Sendable (OSAllocatedUnfairLock<ReleasedParts?>) -> Void = { parcel in
-    DispatchQueue.global(qos: .utility).async { parcel.withLock { $0 = nil } }
-  }
+  var releaseParts: @Sendable (OSAllocatedUnfairLock<ReleasedParts?>) -> Void =
+    ReleasedParts.releaseInBackground
 
   /// 走っている解析を打ち切らせ、写し・役割の並び・構文木を持つ裏の仕事を裏で手放す。
   deinit {

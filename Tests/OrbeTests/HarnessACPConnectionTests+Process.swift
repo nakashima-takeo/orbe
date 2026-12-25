@@ -126,9 +126,9 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(exitBox.get()?.cause, .stdinBroken(EPIPE), "最初の原因が .requested で上書きされない")
   }
 
-  /// ACP 子プロセスから Orbe マーカー・親セッション継承マーカーが除去され、
-  /// 通常変数が維持され、`/` 無しコマンド名が渡された `environment["PATH"]` から解決される。
-  func testChildEnvironmentStripsMarkersAndResolvesFromCustomPath() throws {
+  /// ACP 子プロセスは渡された環境を、この Orbe への接続先（`ORBE_SOCK`）も含めてそのまま受け取り、`/` 無しコマンド名は
+  /// その `PATH` から解決される。
+  func testChildEnvironmentIsPassedThroughAndResolvesFromCustomPath() throws {
     let binDir = TestScratch.caseDir.appendingPathComponent("custom-bin")
     try FileManager.default.createDirectory(at: binDir, withIntermediateDirectories: true)
     let link = binDir.appendingPathComponent("fake-acp-alias")
@@ -138,13 +138,11 @@ extension HarnessACPConnectionTests {
     )
     let envDump = TestScratch.caseDir.appendingPathComponent("env.json").path
 
-    var inputEnv: [String: String] = [
+    let inputEnv = [
       "PATH": binDir.path,
       "KEEP_CUSTOM_AUTH": "token-ok",
+      "ORBE_SOCK": "/this/orbe/control.sock",
     ]
-    for key in OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers {
-      inputEnv[key] = "leaked"
-    }
 
     let conn = try HarnessTestSupport.awaitResult {
       try await HarnessACPConnection.start(
@@ -159,11 +157,9 @@ extension HarnessACPConnectionTests {
     HarnessTestSupport.closeConnection(conn)
 
     let dumped = try XCTUnwrap(HarnessTestSupport.readJSON(atPath: envDump).objectValue)
-    for key in OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers {
-      XCTAssertNil(dumped[key], "\(key) は子プロセスへ渡されない")
+    for (key, value) in inputEnv {
+      XCTAssertEqual(dumped[key]?.stringValue, value, key)
     }
-    XCTAssertEqual(dumped["KEEP_CUSTOM_AUTH"]?.stringValue, "token-ok")
-    XCTAssertEqual(dumped["PATH"]?.stringValue, binDir.path)
 
     do {
       _ = try HarnessTestSupport.awaitResult {

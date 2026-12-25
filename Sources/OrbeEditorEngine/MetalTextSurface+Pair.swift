@@ -106,8 +106,8 @@ extension MetalTextSurface {
   /// （詰め物）は互いに区別が無く、先頭と末尾の分け方が 1 つに決まらないことがある——そのときは、相手の面の、変わった
   /// いちばん上の項目の所で分ける（相手の行の高さを持つ詰め物が、その行に付いたまま残る）。出どころごとの一致判定
   /// （`sameSources[source]`）が偽の行は一致とみなさない。差し込んだ行が、数も、指す出どころと行の順も同じなら（境が
-  /// 違っても）、全部を引き継ぐ——折り返しは、指す出どころと行だけで決まる。項目の列の数は、相手を持つ面でだけ数える
-  /// （対を揃え直す範囲にだけ使う）。
+  /// 違っても）、全部を引き継ぐ——折り返しは、指す出どころと行と、その行の中への差し込みで決まるので、差し込みの変わった行だけは
+  /// 計算し直す（→ `rewrapInsertedCharacters`）。項目の列の数は、相手を持つ面でだけ数える（対を揃え直す範囲にだけ使う）。
   func keptInserted(placing new: [RowInsertion], lineCount: Int, sameSources: [Bool])
     -> KeptInserted
   {
@@ -184,7 +184,8 @@ extension MetalTextSurface {
   }
 
   /// 今の差し込んだ行が `insertions` の差し込んだ行と同じ出どころと行を、同じ順に指すか（塊の割れ方と、行の型・印の組・
-  /// 上書き・番号有無は問わない——差し込んだ行の折り返しは指す出どころと行だけで決まる）。
+  /// 上書き・番号有無は問わない——差し込んだ行の折り返しは、指す出どころと行と、その行の中への差し込みで決まり、差し込みの
+  /// 変わった行は `rewrapInsertedCharacters` が計算し直す）。
   private func holdsInsertedLines(_ insertions: [RowInsertion], sameSources: [Bool]) -> Bool {
     let contents = rows.contents
     var block = 0

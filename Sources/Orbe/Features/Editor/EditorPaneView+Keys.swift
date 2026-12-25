@@ -29,13 +29,11 @@ extension EditorPaneView {
 
   override var acceptsFirstResponder: Bool { true }
 
-  /// 焦点を明け渡した。一覧のための預かりはここで終わる。行内入力を預かっていたなら、行き先が決まった次のターンに、
-  /// 入力欄と同じ判定へ通す（戻った行の入力欄なら残り、面の外なら取り消し）。
+  /// 焦点を明け渡した。一覧のための預かりはここで終わる。行内入力を預かっていたなら、入力欄が失ったときと同じ判定へ
+  /// 通す（戻った行の入力欄なら残り、面の外なら取り消し）。
   override func resignFirstResponder() -> Bool {
     endListFocusHold()
-    if let generation = tree.newEntry?.generation {
-      DispatchQueue.main.async { [weak self] in self?.inlineInputLostFocus(generation: generation) }
-    }
+    if let generation = tree.input?.generation { inlineInputLostFocus(generation: generation) }
     return super.resignFirstResponder()
   }
 
@@ -84,18 +82,22 @@ extension EditorPaneView {
       default: saveEdited()
       }
       return true
-    case .terminal:
-      return true
     case .eachFace:
-      guard action == .find else { return super.performKeyEquivalent(with: event) }
-      showSearch()
-      return true
+      switch action {
+      case .find:
+        showSearch()
+        return true
+      case .increaseFontSize, .decreaseFontSize, .resetFontSize:
+        return true
+      default:
+        return super.performKeyEquivalent(with: event)
+      }
     }
   }
 
   /// 面の中の確認にフォーカスがある間の ⌘ つきのキー。窓のキー（タブの切り替え・⌘W など）は今までどおり連経由で上位へ
   /// 渡す——面が隠れれば確認はキャンセルで閉じ、ほかへフォーカスが移れば見張りが閉じる。エディターのキー（⌘S・⌘B・⌘P）と、
-  /// 端末のキー・両面のキー（⌘F・⌘↑↓）は、幕の裏で働かないよう何もせずに消費する。chrome キーでないキーは扱わない
+  /// 各面共通のキー（⌘F・⌘↑↓・⌘+ / ⌘- / ⌘0）は、幕の裏で働かないよう何もせずに消費する。chrome キーでないキーは扱わない
   /// （メニューへ。宛先は確認の host から辿るので、幕の裏の面には届かない）。
   private func confirmKeyEquivalent(_ event: NSEvent) -> Bool {
     guard let action = Keybindings.chromeAction(for: event) else { return false }
@@ -108,16 +110,17 @@ extension EditorPaneView {
   /// 面の無い本体で通常の打鍵を飲む（面があれば打鍵はテキスト面に届き、ここへは来ない）。
   override func keyDown(with event: NSEvent) {}
 
-  /// ⌘S。本体で編集している文書を保存する。ディスクが変わっていて失敗したら「上書き／キャンセル」を sheet で出し、上書きで
+  /// ⌘S。本体で編集している文書を保存し、保存できたら、その文書を渡して `next` を呼ぶ。ディスクが変わっていて失敗したら「上書き／キャンセル」を sheet で出し、上書きで
   /// force 保存する。force 保存するのは同意した文書——sheet の間もセッションは動く（エージェントの `open_file` が本体を
   /// 差し替える）ので、応答時点の本体ではなく出した時点の文書を束ね、まだ居ることを確かめてから書く
   /// （`requestClose` と同型）。それ以外の失敗は beep（`open` と同じ理由でエラー面は持たない）。
-  private func saveEdited() {
-    guard let group else { return }
+  func saveEdited(then next: @escaping (EditorDocument) -> Void = { _ in }) {
+    guard let group, let target = group.editor.editedDocument else { return }
     do {
       try group.editor.saveEdited()
+      next(target)
     } catch EditorDocumentError.diskChanged {
-      guard let window, let target = group.editor.editedDocument else { return }
+      guard let window else { return }
       let alert = UnsavedGate.overwriteAlert(language: localization.language)
       alert.beginSheetModal(for: window) { [weak self, weak target] response in
         guard let self, let group = self.group, let target,
@@ -126,6 +129,7 @@ extension EditorPaneView {
         else { return }
         do {
           try target.save(force: true)
+          next(target)
         } catch {
           NSSound.beep()
           NSLog("%@", "[editor] forced save failed: \(error)")

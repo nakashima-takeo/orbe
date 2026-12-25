@@ -10,6 +10,7 @@ extension EditorBarRoot {
       HStack(spacing: Self.spacing) {
         EditorBarSeparator()
         PrBarChip(content: content)
+          .onBarChipFrameChange { shell.barChipFrameDidChange(.pullRequest, $0) }
       }
       .editorBarPart(drops: .chip, grows: .chipWide)
       refreshButton
@@ -59,8 +60,9 @@ extension EditorBarRoot {
   }
 }
 
-/// PR の札（中ほどの札。地なし。押せない）: `#番号`（muted）・先頭のブランチ名・→・ベースのブランチ名（muted）。渡された幅に
-/// 収まるいちばん広い姿を選ぶ——ベースつき、ブランチ名だけ、ブランチ名を省略（先頭 4 字と「…」まで）の順。
+/// PR の札（中ほどの札。地なし。押せない。右クリックのメニューは pane が出す）: `#番号`（muted）・先頭のブランチ名・→・
+/// ベースのブランチ名（muted）。渡された幅に収まるいちばん広い姿を選ぶ——ベースつき、ブランチ名だけ、ブランチ名を省略
+/// （先頭 4 字と「…」まで）の順。
 struct PrBarChip: View {
   let content: GitHubPullRequestContent
   @Environment(\.localization) private var l10n

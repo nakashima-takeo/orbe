@@ -35,6 +35,11 @@ extension EditorPaneView {
       confirm.show(content, confirm: action)
     }
     list.onHeaderPress = { [weak self] key, control in self?.headerDidPress(key, control) }
+    list.onHeaderMenu = { [weak self, weak list] key in
+      guard let self, let list else { return nil }
+      return diffHeaderMenu(key, in: list)
+    }
+    list.onCommentMenu = { [weak self] target in self?.commentMenu(target) }
     list.onStageAction = { [weak self, weak list] key, action in
       guard let self, let list, diffList === list else { return }
       stageActionDidOccur(key, action, in: list)
@@ -96,6 +101,8 @@ extension EditorPaneView {
     list.onFocusChange = nil
     list.onConfirm = nil
     list.onHeaderPress = nil
+    list.onHeaderMenu = nil
+    list.onCommentMenu = nil
     list.onStageAction = nil
     list.onLineSelectionChange = nil
     list.onDividerDrag = nil

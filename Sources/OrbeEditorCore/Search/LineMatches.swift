@@ -34,12 +34,14 @@ public enum LineMatches {
     guard let found = ranges(of: regex, in: line, isCancelled: isCancelled) else { return nil }
     guard !found.isEmpty else { return [] }
     let shown = displayed(line)
+    let lineText = shown.length <= SearchMatch.maxLineText ? shown as String : nil
     return found.prefix(limit).map { range in
       let start = min(range.location, shown.length)
       let end = min(NSMaxRange(range), shown.length)
       return SearchMatch(
         line: row, column: range,
-        preview: SearchPreview(line: shown, match: NSRange(location: start, length: end - start)))
+        preview: SearchPreview(line: shown, match: NSRange(location: start, length: end - start)),
+        lineText: lineText)
     }
   }
 

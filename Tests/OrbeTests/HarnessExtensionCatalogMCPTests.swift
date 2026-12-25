@@ -8,7 +8,8 @@ import XCTest
 ///
 /// 壊れると何が起きるか: `sse` や `cwd` 指定・未知キーを黙って無視して意図しないサーバーを起動する、
 /// `${PLUGIN_ROOT}/../..` で `.orbe/` の外を実行する、venv の `python` がシンボリックリンクを剥がされて
-/// 自身の環境を見失う、秘匿ヘッダーに改行を混ぜたインジェクションを通す。
+/// 自身の環境を見失う、秘匿ヘッダーに改行を混ぜたインジェクションを通す、Orbe 自身のサーバーと同名の定義も送ってしまう
+/// （会話を始められないか、Orbe のサーバーが利用者の定義に置き換わる）。
 final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
   typealias Fixture = ExtensionCatalogFixture
 
@@ -72,6 +73,7 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
         "ok": {"command": "node"},
         "bad name": {"command": "node"},
         "OrbeHarness": {"command": "node"},
+        "OrbeControl": {"command": "node"},
         "sse": {"type": "sse", "url": "https://example.com"},
         "cwd": {"command": "node", "cwd": "${PLUGIN_ROOT}"},
         "disabled": {"command": "node", "disabled": true},
@@ -100,7 +102,9 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
         ($0.server.name, $0.server.diagnostics.map(\.code))
       })
     XCTAssertEqual(codes["bad name"], [.invalidMCPServerName("bad name")])
-    XCTAssertEqual(codes["OrbeHarness"], [.reservedMCPServerName("OrbeHarness")])
+    for name in ["OrbeHarness", "OrbeControl"] {
+      XCTAssertEqual(codes[name], [.reservedMCPServerName(name)], name)
+    }
     XCTAssertEqual(codes["sse"], [.unsupportedMCPTransport("sse")])
     XCTAssertEqual(codes["cwd"], [.unsupportedMCPField("cwd")])
     XCTAssertEqual(codes["disabled"], [.unknownKey("disabled")])

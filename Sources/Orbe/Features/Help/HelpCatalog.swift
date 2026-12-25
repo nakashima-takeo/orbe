@@ -3,10 +3,10 @@ import Foundation
 /// ⌘H ヘルプの静的カタログ（ショートカット一覧・キーボード物理配列・チップ記号）。worktree パレットとタブ追加メニューのキーヒントもここから引く。
 /// Orbe が割り当てるキー（`Keybindings`）の行は命令を持つ。行のキーがその命令を返すこと、⌘・⌘⇧ で押して命令を返す
 /// キーにはどれも行があること（意図して載せない従のキーはテストの許可一覧に挙げる）はテストが守る。手で棚卸しするのは命令を持たない行
-/// （メニュー・libghostty の既定・面の中のキー〔エディター面のソース管理のメッセージ欄・画面の循環の ⌃Tab / ⌃⇧Tab〕・
-/// 修飾のジェスチャ〔⌘⌘・⌥ の長押し〕）だけ。
+/// （メニュー・libghostty の既定・面の中のキー〔エディター面のソース管理のメッセージ欄・画面の循環の ⌃Tab / ⌃⇧Tab・
+/// ハーネスだけの働きを持つキー〕・修飾のジェスチャ〔⌘⌘・⌥ の長押し〕）だけ。
 /// 表示キー表記・ラベル・カテゴリ・combo はプレゼンテーション情報でコードから導出できないため
-/// 静的に持ち、内部整合（combo⊆KB・厳選⊆カテゴリ行・表示キー一意）は HelpCatalogTests が機械保証する。
+/// 静的に持ち、内部整合（combo⊆KB・表示キーと combo の一致・厳選⊆カテゴリ行・表示キー一意）は HelpCatalogTests が機械保証する。
 /// 載せ方の決まりのうち、機械保証があるのは、タブ左右移動の「矢印が主・括弧が従」（厳選は矢印だけ・一覧は矢印が先）だけ。
 enum HelpCatalog {
   /// 一覧の 1 行（1 バインド。同義コマンドの別キーも独立行）。
@@ -25,7 +25,7 @@ enum HelpCatalog {
     let rows: [Row]
   }
 
-  /// 全ショートカット。並びはトップビュー厳選の導出順（全般 → ワークスペース・タブ → … → ターミナル）を兼ねる。
+  /// 全ショートカット。並びはトップビュー厳選の導出順（全般 → ワークスペース・タブ → … → 表示・編集）を兼ねる。
   /// 掲載は「押せば必ず効く」ものに限る。
   static let all: [Group] = [
     Group(
@@ -34,11 +34,14 @@ enum HelpCatalog {
         Row(key: "⌘H", label: .helpShortcutHelp, action: .toggleHelp, combo: ["cmd", "h"]),
         Row(key: "⌘,", label: .helpShortcutSettings, action: .showSettings, combo: ["cmd", ","]),
         Row(
+          key: "⌘⇧P", label: .helpShortcutToggleWindowPin, action: .toggleWindowPin,
+          combo: ["cmd", "shift", "p"]),
+        Row(
           key: "⌘E", label: .helpShortcutToggleEditorFace, action: .toggleEditorFace,
           combo: ["cmd", "e"]),
         // ⌥ だけの長押し。⌘⌘ と同じく画面に書けないジェスチャなので、ここに載せる。combo は ⌥ 単独（修飾のみの combo は
         // ⌘⌘ とこの 2 行）。
-        Row(key: "⌥", label: .helpShortcutPeekTerminal, action: nil, combo: ["opt"]),
+        Row(key: "⌥", label: .helpShortcutPeekTabFace, action: nil, combo: ["opt"]),
         Row(
           key: "⌘S", label: .helpShortcutSaveDocument, action: .saveDocument,
           combo: ["cmd", "s"]),
@@ -103,12 +106,22 @@ enum HelpCatalog {
         // ⌘ の素タップ×2。画面のどこにも書けない発見不能なジェスチャなので、可視の入口である
         // ここに必ず載せる。combo は ⌘ 単独＝点灯する物理キーそのもの（修飾のみの combo は、この行と ⌥ の行の 2 行）。
         Row(key: "⌘⌘", label: .helpShortcutAttentionPalette, action: nil, combo: ["cmd"]),
-        // ハーネス画面だけが受ける局所キー（chrome は先取りしない）。
+        // 以下は、ハーネスだけの働きを持つ局所キー（chrome は先取りしない）。
         Row(key: "⌘M", label: .helpShortcutHarnessModel, action: nil, combo: ["cmd", "m"]),
+        Row(key: "⌥↑", label: .helpShortcutHarnessPrevTurn, action: nil, combo: ["opt", "ud"]),
+        Row(key: "⌥↓", label: .helpShortcutHarnessNextTurn, action: nil, combo: ["opt", "ud"]),
+        Row(
+          key: "⌘⌥↑", label: .helpShortcutHarnessPrevSession, action: nil,
+          combo: ["cmd", "opt", "ud"]),
+        Row(
+          key: "⌘⌥↓", label: .helpShortcutHarnessNextSession, action: nil,
+          combo: ["cmd", "opt", "ud"]),
+        Row(key: "⌃O", label: .helpShortcutHarnessToggleLogs, action: nil, combo: ["ctrl", "o"]),
+        Row(key: "⌃C", label: .helpShortcutHarnessInterrupt, action: nil, combo: ["ctrl", "c"]),
         Row(key: "⌃S", label: .helpShortcutHarnessStash, action: nil, combo: ["ctrl", "s"]),
       ]),
     Group(
-      title: .helpCatTerminal,
+      title: .helpCatViewEdit,
       rows: [
         Row(key: "⌘F", label: .helpShortcutFind, action: .find, combo: ["cmd", "f"]),
         Row(key: "⌘↑", label: .helpShortcutScrollTop, action: .scrollToTop, combo: ["cmd", "ud"]),
@@ -148,6 +161,15 @@ enum HelpCatalog {
       preconditionFailure("ヘルプの一覧に \(action) の行が無い")
     }
     return row.key
+  }
+
+  /// 試し押しとして扱う組み合わせか（該当行を光らせ、検索欄へは渡さない）。どれかの行の `combo` との完全一致で決める。
+  /// 修飾のみの組み合わせと修飾を含まない組み合わせは除く。前者を許すと、他のショートカットを試し押しする途中の
+  /// ⌘ や ⌥ の押下でも毎回 ⌘⌘ や ⌥ の行のハイライトと自動スクロールが走る。後者は検索欄へのタイプ（↵ も検索欄が
+  /// 受ける）で、行に一致させると、該当行を見せるために絞り込みが解除され、検索語が消える。
+  static func isTrialCombo(_ combo: Set<String>) -> Bool {
+    !combo.isSubset(of: modifierKeys) && !combo.isDisjoint(with: modifierKeys)
+      && all.contains { $0.rows.contains { Set($0.combo) == combo } }
   }
 
   /// 全ショートカット件数（サイドバー「すべて」の件数）。

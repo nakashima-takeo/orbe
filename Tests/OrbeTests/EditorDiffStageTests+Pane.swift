@@ -20,7 +20,7 @@ extension EditorDiffStageTests {
     let pane = tab.group.view.editor
     let diff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
     tab.group.editor.selectScreen(.changes)
-    pumpMain(until: { diff.content == .ready && diff.appliedPlan != nil }, "diff 準備")
+    pumpMain(until: { diff.content == .ready && diff.applied?.plan != nil }, "diff 準備")
     let list = try XCTUnwrap(pane.diffList)
     let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
     window.makeFirstResponder(list.stack.responder)
@@ -121,6 +121,35 @@ extension EditorDiffStageTests {
         charactersIgnoringModifiers: "\u{1b}", isARepeat: isRepeat, keyCode: 53))
   }
 
+  /// 並びの外で受けた、並びの中身への操作——選択バナーのボタンと、変更行の選択を解く `Esc`——は、並びが見せた区画を忘れる。
+  func testBannerButtonsAndEscapeForgetTheRevealedSection() throws {
+    try repo.write("a.txt", "CHANGED 0\nline 1\n")
+    let (tab, window) = makeTab()
+    let pane = tab.group.view.editor
+    let diff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
+    tab.group.editor.selectScreen(.changes)
+    pumpMain(until: { diff.content == .ready && diff.applied != nil }, "diff 準備")
+    let stack = try XCTUnwrap(pane.diffList?.stack as? MetalSurfaceStack)
+    let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
+    window.makeFirstResponder(stack.responder)
+    let esc = try makeEscapeEvent(window: window, isRepeat: false)
+    let operations: [(String, () -> Void)] = [
+      ("Esc", { XCTAssertTrue(pane.handleDiffEscapeKey(esc), "前提: 選択を解く") }),
+      ("選択を解除", { pane.selectionBannerRoot().onClear() }),
+      ("選択した行をステージ", { pane.selectionBannerRoot().onAction(.stage) }),
+    ]
+    for (name, operate) in operations {
+      diff.surface(
+        surface, didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
+      surface.reveal(from: RowPosition(line: 0), to: RowPosition(line: 1), policy: .minimal)
+      stack.place.flush()
+      XCTAssertNotNil(stack.revealed, "前提: \(name)")
+      operate()
+      stack.place.flush()
+      XCTAssertNil(stack.revealed, name)
+    }
+  }
+
   /// 一覧で最後の区画が畳まれて下端が本体下端に着いた状態でも、画面下部の変更行選択→解除で
   /// 同一取引の `frame` 縮小／拡大と `adjustScroll` が噛み合い、上へ跳ばず元の位置へ戻る。
   func testSelectionBannerAtCollapsedBottomEndReturnsToExactPositionOnClear() throws {
@@ -180,7 +209,7 @@ extension EditorDiffStageTests {
     tab.group.editor.selectScreen(.changes)
     pane.layoutSubtreeIfNeeded()
     pumpMain(
-      until: { diff.content == .ready && diff.appliedPlan != nil && diff.placement == .placed },
+      until: { diff.content == .ready && diff.applied?.plan != nil && diff.placement == .placed },
       "非表示 pane で diff 準備完了")
     let list = try XCTUnwrap(pane.diffList)
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
@@ -208,7 +237,7 @@ extension EditorDiffStageTests {
     XCTAssertFalse(diff.hasBeenShown)
 
     // `baseline` 更新 → `waitUntilCaughtUp()` が `EditorDocument.receive()`（`isReceiving == true`）内で
-    // `settleHunks` → `onPlanChange` → `clearLineSelection` → `diffLineSelectionDidChange` を駆動する。
+    // `announceHunks` → `onPlanChange` → `clearLineSelection` → `diffLineSelectionDidChange` を駆動する。
     // 末尾側の行だけ差を変えることで、表示中の上端より上の行高を保ったまま `RowPlan` を変化させる。
     var updatedBase = lines
     updatedBase[58] = "BASE 58"

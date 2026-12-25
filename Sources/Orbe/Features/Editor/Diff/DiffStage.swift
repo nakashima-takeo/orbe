@@ -7,7 +7,7 @@ enum DiffStageBucket: Int, Equatable, Hashable, Sendable {
   case unstaged = 1
 }
 
-/// 選択行の版側（古い側か新しい側か）。
+/// 並列で行を選ぶ側（左の面が古い側、右の面が新しい側）。
 enum DiffLineSide: Equatable, Hashable, Sendable {
   case old
   case new
@@ -19,50 +19,7 @@ struct DiffStageProgress: Equatable, Sendable {
   let total: Int
 }
 
-/// 1 ファイル内の変更行選択状態。
-struct DiffLineSelection: Equatable {
-  struct SelectableRow: Equatable, Hashable, Sendable {
-    let side: DiffLineSide
-    let line: Int
-  }
-
-  let key: EditorDiff.Key
-  let bucket: DiffStageBucket
-  /// 0 始まり（`staged`: HEAD、`unstaged`: index）。
-  var oldLines: Set<Int>
-  /// 0 始まり（`staged`: index、`unstaged`: 作業ツリー）。
-  var newLines: Set<Int>
-  var anchor: SelectableRow?
-
-  var count: Int { oldLines.count + newLines.count }
-  var isEmpty: Bool { oldLines.isEmpty && newLines.isEmpty }
-  var patchSelection: LinePatch.Selection {
-    LinePatch.Selection(oldLines: oldLines, newLines: newLines)
-  }
-
-  func contains(_ row: SelectableRow) -> Bool {
-    switch row.side {
-    case .old: oldLines.contains(row.line)
-    case .new: newLines.contains(row.line)
-    }
-  }
-
-  mutating func insert(_ row: SelectableRow) {
-    switch row.side {
-    case .old: oldLines.insert(row.line)
-    case .new: newLines.insert(row.line)
-    }
-  }
-
-  mutating func remove(_ row: SelectableRow) {
-    switch row.side {
-    case .old: oldLines.remove(row.line)
-    case .new: newLines.remove(row.line)
-    }
-  }
-}
-
-/// ガターボタンまたは選択バナーから発行される部分操作。
+/// ガターボタン・選択バナー・右クリックのメニューから発行される部分操作。
 struct DiffStageAction: Equatable, Sendable {
   enum Operation: Equatable, Sendable {
     case stage
@@ -79,32 +36,35 @@ struct DiffStageAction: Equatable, Sendable {
   let bucket: DiffStageBucket
   let operation: Operation
   let target: Target
+  /// 操作する行の数（両側とも入る対は 1 行）。
+  let lineCount: Int
+
+  init(bucket: DiffStageBucket, operation: Operation, target: Target, lineCount: Int) {
+    self.bucket = bucket
+    self.operation = operation
+    self.target = target
+    self.lineCount = lineCount
+  }
 
   init(
-    bucket: DiffStageBucket, operation: Operation, oldRange: Range<Int>, newRange: Range<Int>
+    bucket: DiffStageBucket, operation: Operation, oldRange: Range<Int>, newRange: Range<Int>,
+    lineCount: Int
   ) {
     self.bucket = bucket
     self.operation = operation
     self.target = .hunk(old: oldRange, new: newRange)
+    self.lineCount = lineCount
   }
 
-  init(bucket: DiffStageBucket, operation: Operation, selection: LinePatch.Selection) {
+  init(bucket: DiffStageBucket, operation: Operation, selection: DiffLineSelection) {
     self.bucket = bucket
     self.operation = operation
-    self.target = .lines(selection)
+    self.target = .lines(selection.patchSelection)
+    self.lineCount = selection.count
   }
 
   var isSelectedLines: Bool {
     if case .lines = target { true } else { false }
-  }
-
-  var lineCount: Int {
-    switch target {
-    case .hunk(let old, let new):
-      old.count + new.count
-    case .lines(let selection):
-      selection.oldLines.count + selection.newLines.count
-    }
   }
 
   var selection: LinePatch.Selection {
@@ -268,25 +228,12 @@ enum DiffStage {
   static func stageProgress(
     segments: [DiffLayers.Segment], stagedValid: ValidLines, unstagedValid: ValidLines
   ) -> DiffStageProgress? {
-    var staged = 0
-    var unstaged = 0
-    for seg in segments {
-      switch seg.kind {
-      case .staged:
-        if hasValidLines(old: seg.head, new: seg.index, valid: stagedValid) { staged += 1 }
-      case .unstaged:
-        if hasValidLines(old: seg.index, new: seg.worktree, valid: unstagedValid) { unstaged += 1 }
-      case .overlap(let sHunks, let uHunks):
-        for hunk in sHunks
-        where hasValidLines(old: hunk.oldLines, new: hunk.newLines, valid: stagedValid) {
-          staged += 1
-        }
-        for hunk in uHunks
-        where hasValidLines(old: hunk.oldLines, new: hunk.newLines, valid: unstagedValid) {
-          unstaged += 1
-        }
-      }
-    }
+    let staged = hunks(for: .staged, in: segments).count(where: {
+      hasValidLines(old: $0.oldLines, new: $0.newLines, valid: stagedValid)
+    })
+    let unstaged = hunks(for: .unstaged, in: segments).count(where: {
+      hasValidLines(old: $0.oldLines, new: $0.newLines, valid: unstagedValid)
+    })
     guard staged > 0, unstaged > 0 else { return nil }
     return DiffStageProgress(staged: staged, total: staged + unstaged)
   }

@@ -164,7 +164,7 @@ private final class HarnessLinkHoverFlowStage {
       if let textView = node as? HarnessInlineLinkTextView, let container = textView.textContainer {
         for hit in textView.harnessLayoutManager.linkHitRects(
           in: container, origin: textView.textContainerOrigin)
-        where hit.payload.url.absoluteString == url {
+        where hit.payload.target.previewURL == url {
           matches.append((textView, hit))
         }
       }

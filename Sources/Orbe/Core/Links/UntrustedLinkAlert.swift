@@ -6,11 +6,13 @@ enum UntrustedLinkAlert {
   enum Origin {
     case terminal
     case editor
+    case harness
 
     fileprivate var confirmTitleKey: L10nKey {
       switch self {
       case .terminal: return .linkConfirmTitle
       case .editor: return .linkConfirmTitleEditor
+      case .harness: return .linkConfirmTitleHarness
       }
     }
   }
@@ -53,7 +55,7 @@ enum UntrustedLinkAlert {
     alert.informativeText = L10n.string(reason.l10nKey, language)
     alert.accessoryView = targetView(display)
     alert.addButton(withTitle: L10n.string(.linkBlockedOK, language))
-    alert.addButton(withTitle: L10n.string(.linkBlockedCopy, language))
+    alert.addButton(withTitle: L10n.string(.linkCopy, language))
     present(alert, in: window) { response in
       // コピーするのは無害化した文字列。開く近道は作らない。
       guard response == .alertSecondButtonReturn else { return }
@@ -70,7 +72,7 @@ enum UntrustedLinkAlert {
     if let window {
       alert.beginSheetModal(for: window, completionHandler: completion)
     } else {
-      completion(alert.runModal())
+      completion(alert.runAppModal())
     }
   }
 

@@ -118,9 +118,9 @@ final class SurfaceHighlightTests: EngineTestCase {
     let opened = try open(line + "\n", name: "a.txt", style: style)
     let wrap = try XCTUnwrap(opened.surface.rows.wrap(ofLine: 0), "前提: 行 0 は折り返す")
     let later = (line as NSString).range(of: "w150")
-    let segment = opened.surface.rows.segment(containing: later.location, line: 0)
+    let segment = opened.surface.rows.segment(ofColumn: later.location, line: 0)
     XCTAssertGreaterThan(segment, 1, "前提: 後ろの段")
-    let boundary = wrap.start(of: 1)
+    let boundary = wrap.column(ofSegment: 1)
     opened.surface.setHighlights(
       [NSRange(location: boundary - 2, length: 4), later], for: .findMatch)
     let shot = try pixelShot(opened)
@@ -130,7 +130,7 @@ final class SurfaceHighlightTests: EngineTestCase {
         self.probe(opened, row: row, column: column).1)
     }
     XCTAssertEqual(
-      at(segment, CGFloat(later.location - wrap.start(of: segment)) + 1.5), [255, 0, 0],
+      at(segment, CGFloat(later.location - wrap.column(ofSegment: segment)) + 1.5), [255, 0, 0],
       "後ろの段の一致")
     XCTAssertEqual(at(0, CGFloat(boundary) - 1.5), [255, 0, 0], "段をまたぐ一致の、前の段の部分")
     XCTAssertEqual(at(1, 0.5), [255, 0, 0], "段をまたぐ一致の、次の段の部分")

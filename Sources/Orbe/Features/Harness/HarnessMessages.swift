@@ -6,6 +6,11 @@ enum HarnessMessages {
   private static let deliveryOpenPrefix = "<<<ORBE_DELIVERY"
   private static let deliveryClosePrefix = "<<<END_ORBE_DELIVERY"
 
+  /// エージェントへの文で自前のツールを指す表記。CLI 自身にも同名のツールがあるため、サーバー名を添えて区別する。
+  static func toolReference(_ name: String) -> String {
+    "`\(HarnessMCPServer.serverName)` の `\(name)`"
+  }
+
   static func humanMessage(_ text: String) -> HarnessDelivery {
     HarnessDelivery(kind: .human, summary: summarize(text), shown: text, text: text)
   }
@@ -94,7 +99,7 @@ enum HarnessMessages {
     let label = childHeaderLabel(childId: childId, role: role, group: nil)
     let text =
       "[Orbe] 子セッション \(label)からの質問です。\n"
-      + "回答する場合は Agent(resume: \"\(childId)\", prompt: ...) を使用してください。\n\n"
+      + "回答する場合は \(toolReference("Agent")) に `resume`（\"\(childId)\"）と `prompt` を指定してください。\n\n"
       + question
     return HarnessDelivery(
       kind: .childQuestion,
@@ -199,7 +204,8 @@ enum HarnessMessages {
   }
 
   static let rootAskParentError =
-    "親セッションは AskParent を使用できません。利用者へ質問する場合は AskUserQuestion を使用してください。"
+    "親セッションは \(toolReference("AskParent")) を使用できません。"
+    + "利用者へ質問する場合は \(toolReference("AskUserQuestion")) を使用してください。"
 
   static let interruptedToolError = "ターンが中断されたため、ツール呼び出しを受け付けられません。"
 

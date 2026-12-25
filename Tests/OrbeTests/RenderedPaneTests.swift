@@ -7,10 +7,12 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 整形表示とエディター面の結び付き——行を指す入口とコード表示、開いている間の変更、キーと焦点、描画の子プロセスの終了。
+/// 整形表示とエディター面の結び付き——行を指す入口とコード表示、文書の種類と右端のボタン、開いている間の変更、キーと焦点、描画の
+/// 子プロセスの終了。
 ///
-/// 壊れると何が起きるか。検索結果やエラーの行番号を押しても、指した行が見えない。新しい文章に古い図が付いたまま残る。Markdown を
-/// 読んでいる間だけ ⌘F・⌘S・⌘Q・Esc が効かない。描画の子プロセスが落ちると、読んでいた文書が白いまま戻らない。
+/// 壊れると何が起きるか。検索結果やエラーの行番号を押しても、指した行が見えない。右端のボタンが、今の文書に合わない操作になる。
+/// SVG を見た後の Markdown の配置が崩れる。新しい文章に古い図が付いたまま残る。Markdown や SVG を見ている間だけ ⌘F・⌘S・⌘Q・Esc が
+/// 効かない。描画の子プロセスが落ちると、読んでいた文書が白いまま戻らない。
 @MainActor
 final class RenderedPaneTests: OrbeTestCase {
   private static func numbered(_ count: Int) -> String {
@@ -58,10 +60,51 @@ final class RenderedPaneTests: OrbeTestCase {
     let field = try inputField(pane, in: window)
     field.insertText("new.md", replacementRange: NSRange(location: 0, length: 0))
     field.keyDown(with: .key("\r", []))
-    pumpMain(until: { pane.tree.newEntry == nil }, "Enter で入力が終わる")
+    pumpMain(until: { pane.tree.input == nil }, "Enter で入力が終わる")
     let document = try XCTUnwrap(pane.document)
     XCTAssertEqual(document.url.lastPathComponent, "new.md")
     XCTAssertTrue(window.firstResponder === document.surface.placeView, "すぐに書ける")
+  }
+
+  // MARK: - 文書の種類
+
+  /// 右端のボタンの働きは、今の文書の種類に合う。ほかの種類を見て戻った Markdown は、前と同じ見た目で出る。
+  func testOpeningDifferentKindsInTurnLeavesNothingOfThePreviousDocument() throws {
+    let hosted = try hostRendered()
+    let (pane, session) = (hosted.pane, hosted.session)
+    func assertTheButtonSwitchesTheForm(_ document: EditorDocument) throws {
+      for form in [DocumentForm.code, .rendered] {
+        try pane.pressFileAction()
+        XCTAssertEqual(session.form(of: document.url), form, document.url.lastPathComponent)
+      }
+      hosted.waitShown()
+    }
+    func look() throws -> String {
+      let look = try hosted.view.run(
+        """
+        const box = document.querySelector("p").getBoundingClientRect();
+        return [document.body.innerText, box.left, box.top, box.width].join();
+        """)
+      return try XCTUnwrap(look as? String)
+    }
+
+    let markdown = try hosted.show(try caseFile("a.md", "# 見出し\n\n段落\n"))
+    let before = try look()
+    let svg = #"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>"#
+    try assertTheButtonSwitchesTheForm(try hosted.show(try caseFile("b.svg", svg)))
+
+    let page = try session.open(try caseFile("c.HTM", "<p>段落</p>\n"), as: .pinned)
+    pane.layoutSubtreeIfNeeded()
+    XCTAssertEqual(TestIsolation.openedInBrowser, [], "押すまで開かない")
+    try pane.pressFileAction()
+    XCTAssertEqual(TestIsolation.openedInBrowser, [page.url])
+    try session.open(try caseFile("d.swift", "let a = 1\n"), as: .pinned)
+    XCTAssertNil(pane.fileAction, "操作の無い種類では、ボタンが出ない")
+
+    session.activate(markdown)
+    hosted.waitShown()
+    XCTAssertEqual(try look(), before)
+    try assertTheButtonSwitchesTheForm(markdown)
   }
 
   // MARK: - 開いている間の変更
@@ -109,6 +152,32 @@ final class RenderedPaneTests: OrbeTestCase {
     XCTAssertEqual(try view.run("return document.images[1].src") as? String, kept, "ほかの図は読み直さない")
   }
 
+  /// git の管理外のフォルダの名前を変えて文書の属する根が替わった後も、図のファイルが変わるたびに新しい図が出る。
+  func testAnImageIsReloadedAfterTheRootOfItsDocumentIsRenamed() throws {
+    let former = TestScratch.caseDir.appendingPathComponent("former", isDirectory: true)
+    try FileManager.default.createDirectory(at: former, withIntermediateDirectories: false)
+    try pngImage(side: 2).write(to: former.appendingPathComponent("figure.png"))
+    let hosted = try hostRendered()
+    let document = try hosted.show(try caseFile("former/a.md", "![図](figure.png)\n"))
+    func waitWidth(_ width: Int, _ message: String) throws {
+      try hosted.view.wait(until: "return document.images[0]?.naturalWidth === \(width)", message)
+    }
+    try waitWidth(2, "前提: 図が出る")
+
+    let root = RenderedReference.root(of: document.url)
+    let (group, move) = (hosted.tab.group, PathMove(renaming: former.path, to: "renamed"))
+    let plan = try XCTUnwrap(group.plan(move))
+    try RootFiles.move(move)
+    group.apply(plan, of: move)
+    XCTAssertNotEqual(RenderedReference.root(of: document.url), root, "前提: 根が替わる")
+    // 前の根の監視も改名を 1 回だけ知らせ、図を読み直させる。その後の変化が届くことを見るため、2 回変える。
+    let figure = document.url.deletingLastPathComponent().appendingPathComponent("figure.png")
+    for side in [3, 4] {
+      try pngImage(side: side).write(to: figure)
+      try waitWidth(side, "変わった図が新しくなる（1 辺 \(side)）")
+    }
+  }
+
   // MARK: - キーと焦点
 
   private func findFieldHasFocus(_ hosted: HostedRendered) -> Bool {
@@ -153,6 +222,26 @@ final class RenderedPaneTests: OrbeTestCase {
     deliverKeyDown(escapeKey(in: window), to: window)
     pumpMain(until: { pane.findField.model == nil }, "本体の Esc でも閉じる")
     XCTAssertTrue(window.firstResponder === view.responder)
+  }
+
+  /// SVG の整形表示には探すテキストが無いので、⌘F はコード表示に替えてから欄に焦点を置く。整形表示に戻すと、探す対象の無い欄は閉じる。
+  func testFindOnAnSvgSearchesItsCode() throws {
+    let hosted = try hostRendered()
+    let pane = hosted.pane
+    let svg = #"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><g/><g/></svg>"#
+    let document = try hosted.show(try caseFile("a.svg", svg))
+    XCTAssertTrue(hosted.window.makeFirstResponder(hosted.view.responder))
+
+    XCTAssertTrue(hosted.window.performKeyEquivalent(with: .key("f")))
+    XCTAssertEqual(hosted.session.form(of: document.url), .code)
+    pumpMain(until: { findFieldHasFocus(hosted) }, "欄に焦点")
+    let field = try XCTUnwrap(pane.findField.model)
+    field.needle = "<g/>"
+    field.onNeedleChange?("<g/>")
+    pumpMain(until: { field.matchTotal == 2 }, "コードのテキストを探す")
+
+    hosted.setForm(.rendered)
+    XCTAssertNil(pane.findField.model)
   }
 
   func testSaveKeyWritesTheUnsavedTextWhileTheRenderedBodyHasFocus() throws {

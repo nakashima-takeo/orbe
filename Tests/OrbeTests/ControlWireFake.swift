@@ -191,7 +191,7 @@ final class FakeControlTarget: ControlTarget {
   var promptSideEffect: (() -> Void)?
 
   /// `prompt_agent` の到達記録。`domainFailure` が立っていればそれで拒み、無ければ送れたことにする
-  /// （surface 不在で `controlSendText` は no-op なので、実 `WindowController` 経路はプロセス境界のテストが測る）。
+  /// （surface 不在で `pasteText` は no-op なので、実 `WindowController` 経路はプロセス境界のテストが測る）。
   func controlPromptAgent(tab: WorkspaceTab, terminal: TerminalTabBody, text: String)
     -> ControlError?
   {

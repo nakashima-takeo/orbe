@@ -15,9 +15,15 @@ extension MetalTextView {
     place?.primary == .stackText ? place?.stack.selectedText : surface?.zoneSelectedText
   }
 
-  /// コマンドは面自身の入力（打鍵の中で届けば打鍵の処理の終わり、メニューから届けばその場で出す）。
-  private func run(_ command: EditCommand) {
-    surface?.inputScope { surface?.primarySite?.editor.perform(command) }
+  /// 主か並びが受けるコマンド 1 つを行う。メインメニューのキー（⌘V など）は `keyDown` を通らずにここへ届くので、利用者の
+  /// 操作をここで知らせる。コマンドは面自身の入力（打鍵の中で届けば打鍵の処理の終わり、メニューから届けばその場で出す）。
+  func command(_ body: () -> Void) {
+    userDidInput(on: surface)
+    place?.inputScope(body)
+  }
+
+  private func run(_ edit: EditCommand) {
+    command { surface?.primarySite?.editor.perform(edit) }
   }
 
   private func move(_ movement: Movement, _ extending: Bool = false) {
@@ -86,7 +92,7 @@ extension MetalTextView {
   /// 並びを今の位置から動かす）。
   private func scroll(_ body: (MetalSurfaceStack) -> Void) {
     guard let place, !zoneTextIsPrimary else { return }
-    place.inputScope { body(place.stack) }
+    command { body(place.stack) }
   }
 
   override func scrollPageUp(_ sender: Any?) { scroll { $0.scrollPages(-1) } }
@@ -106,10 +112,10 @@ extension MetalTextView {
   /// 全部を選ぶ（主が選べる文なら、そのまとまり全体）。
   override func selectAll(_ sender: Any?) {
     if let place, place.primary == .stackText {
-      return place.inputScope { place.stack.selectAllText() }
+      return command { place.stack.selectAllText() }
     }
     guard let surface, surface.primary == .zoneText else { return run(.selectAll) }
-    surface.inputScope { surface.selectAllZoneText() }
+    command { surface.selectAllZoneText() }
   }
   override func selectLine(_ sender: Any?) { run(.selectLine) }
   override func selectParagraph(_ sender: Any?) { run(.selectLine) }
@@ -168,7 +174,7 @@ extension MetalTextView {
   @objc func insertCursorAbove(_ sender: Any?) { run(.insertCursor(below: false)) }
   @objc func insertCursorBelow(_ sender: Any?) { run(.insertCursor(below: true)) }
   @objc func cursorUndo(_ sender: Any?) {
-    surface?.inputScope { surface?.primarySite?.editor.undoCursors() }
+    command { surface?.primarySite?.editor.undoCursors() }
   }
 
   /// Esc——主が面の並びの絵の文なら、主をキーの行き先の面へ戻す。主が絵の差し込みの文か入力欄なら本文を主にする。本文が
@@ -176,10 +182,10 @@ extension MetalTextView {
   /// 使わなかった）は何もしない。
   override func cancelOperation(_ sender: Any?) {
     if let place, place.primary == .stackText {
-      return place.inputScope { place.returnPrimaryToKeySurface() }
+      return command { place.returnPrimaryToKeySurface() }
     }
     guard !composing, let surface else { return }
-    surface.inputScope {
+    command {
       guard surface.primary == .body else { return surface.setPrimary(.body) }
       if surface.host?.consumeEscape() == true { return }
       surface.editor.perform(.cancel)
@@ -206,7 +212,7 @@ extension MetalTextView {
   /// Edit メニューの `undo:` が窓の既定の入れ物へ行かず面へ届くための中継。変換中（IME が ⌘Z を使わなかった）は変換を
   /// 取り消すだけで、undo の履歴に触れない。主の場が読むだけなら何もしない。
   @objc func undo(_ sender: Any?) {
-    surface?.inputScope {
+    command {
       guard !composing else { return cancelComposition() }
       guard editable else { return }
       undoManager?.undo()
@@ -214,7 +220,7 @@ extension MetalTextView {
   }
 
   @objc func redo(_ sender: Any?) {
-    surface?.inputScope {
+    command {
       guard !composing else { return cancelComposition() }
       guard editable else { return }
       undoManager?.redo()

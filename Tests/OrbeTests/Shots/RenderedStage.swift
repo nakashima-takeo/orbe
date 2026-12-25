@@ -54,6 +54,32 @@ final class RenderedStage {
     window.contentView = nil
   }
 
+  /// 名前 `name`・本文 `text` のファイルを作って開く。
+  @discardableResult
+  func open(_ name: String, _ text: String) throws -> EditorDocument {
+    let file = directory.appendingPathComponent(name)
+    try text.write(to: file, atomically: true, encoding: .utf8)
+    return try group.editor.open(file, as: .pinned)
+  }
+
+  func resize(to size: NSSize) {
+    window.setContentSize(size)
+    group.view.frame = NSRect(origin: .zero, size: size)
+  }
+
+  /// `selector` の要素にポインタを載せ、行き先のプレビューが出るまで待つ。
+  func hover(_ selector: String) throws {
+    try run(
+      """
+      const element = document.querySelector("\(selector)");
+      const box = element.getBoundingClientRect();
+      element.dispatchEvent(new MouseEvent("mouseover", {
+        bubbles: true, clientX: box.left + 4, clientY: box.top + 4,
+      }));
+      """)
+    pumpMain(until: { self.pane.linkHover?.model.display != nil }, "行き先のプレビュー")
+  }
+
   /// 整形表示の中身が見えるまで（コード表示なら面が描き終えるまで）待つ。
   func settle() {
     pane.layoutSubtreeIfNeeded()

@@ -211,6 +211,8 @@ extension RootFilesWritesTests {
     let recorder = RootFilesTests.Recorder()
     files.addObserver(recorder)
     let expectedFullPath = GitWorktreeRoot.normalizedPath(evenIfMissing: repo.url("p.txt").path)
+    let expected = RootFiles.Change.paths(
+      RootFiles.ChangedPaths([expectedFullPath], spelling: files.spelling))
 
     // 1. 失敗（古い expectedIndex で contentMismatch）→ filesDidChange を一切発火しない
     recorder.changes = []
@@ -227,10 +229,10 @@ extension RootFilesWritesTests {
     }
     XCTAssertEqual(failed.failure, .contentMismatch)
     XCTAssertFalse(
-      failedChangesAtCompletion.contains(where: { $0 == .paths([expectedFullPath]) }),
+      failedChangesAtCompletion.contains(expected),
       "discardPartial 失敗時は即時 filesDidChange を発火しない（対の確認: 下の成功ケースで完了時点に発火済み）")
 
-    // 2. 成功 → 完了時点で厳密な `.paths([expectedFullPath])` が届いている
+    // 2. 成功 → 完了時点で、このパス 1 件だけの変化が届いている
     recorder.changes = []
     var succeededChangesAtCompletion: [RootFiles.Change] = []
     let succeeded = finish(files) { done in
@@ -245,8 +247,8 @@ extension RootFilesWritesTests {
     }
     XCTAssertNil(succeeded.failure)
     XCTAssertTrue(
-      succeededChangesAtCompletion.contains(.paths([expectedFullPath])),
-      "discardPartial 成功時は FSEvents 待ちなしで厳密な .paths([fullPath]) を即時発火する")
+      succeededChangesAtCompletion.contains(expected),
+      "discardPartial 成功時は FSEvents 待ちなしで、このパス 1 件だけの変化を即時発火する")
   }
 
   private struct SlowPartialFixture {

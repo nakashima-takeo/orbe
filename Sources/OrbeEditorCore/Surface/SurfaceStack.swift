@@ -14,7 +14,7 @@ import AppKit
 /// 文に重なる押せる場所は、4pt を越えてドラッグすれば選択へ切り替わり（その時点で並びの view に焦点を取る）、越えずに離せば
 /// 押せる場所の押下になる。選んでいる間は、並びの絵の文がキーとコマンドの行き先（主）で、⌘C・⌘A・Esc だけが効き、キーの
 /// 行き先の面は焦点の無い姿で描かれる。選べる文の上（押せる場所と重ならない所）の右クリックは、並びを載せる側（`host`、
-/// 無ければキーの行き先の面の `host`）が組むメニューを受け取り、選択の外なら押した点を選んでコピー項目だけのメニューを出す
+/// 無ければキーの行き先の面の `host`）が組むメニューを受け取り、選択の外なら押した点を選んで、選べる文のメニューを出す
 /// （載せる側が無ければ出さない）。キーの行き先の面が主を名乗る（面の主を置く——本文を押す・選択を置く・入力欄を主にする。
 /// 同じ主を置き直しても）か、キーの行き先の面が替わるか、`focusBody(of:)` を呼ぶか、絵の余白（ボタンと選べる文以外）を
 /// 押すと、主は面へ戻り、並びの絵の文の選択は解ける。選んだまとまりが描き直した絵から消えたときと、並びを閉じたときも
@@ -53,6 +53,16 @@ public protocol SurfaceStack: AnyObject {
   /// 見えている範囲を、上下に配置の「近くの区画」の余白ぶん広げた範囲に掛かる区画の id（上から。載せる側が、面を用意する
   /// 区画を決めるのに使う）。
   var nearbySections: [AnyHashable] { get }
+
+  /// 位置を保つ基準の区画——区画の列か面の縦の並びが変わっても、画面の同じ所に保つ区画。見せた区画（区画の頭へ送る操作か、
+  /// 面の 2 つの位置の間・絵の差し込みの中の範囲を見せる操作の、最後の宛先）があればその区画、無ければ見えている先頭の区画。
+  /// 見せた区画は、利用者が操作したとき・宛先の無い位置を置いたとき・その区画が列から消えたときに忘れる（なめらかに送って
+  /// いる間は、送りを止めない操作では忘れない）。まだ確定していない置いた位置を当てた値。
+  var anchorSection: AnyHashable? { get }
+
+  /// 並びの中身への利用者の操作（画面が先に受けるキー・並びに添えたボタンの押下）を、並びの外で受けて並びへ届ける。並びが自分で
+  /// 受けた操作と同じに扱い、受け手へ知らせる（→ `SurfaceStackDelegate.stackDidReceiveUserInput`）。
+  func userDidInput()
 
   /// 区画 `id` の頭を、送り方 `motion` で上端に置く（列に無い id なら何もしない）。
   func scroll(toSection id: AnyHashable, motion: ScrollMotion)
@@ -225,7 +235,12 @@ public protocol SurfaceStackDelegate: AnyObject {
   func stackDidChangeSections(_ stack: any SurfaceStack)
   /// キーの行き先の面が変わった。
   func stackDidChangeKeySurface(_ stack: any SurfaceStack)
-  /// 並びが利用者の操作（スクロール・押下・打鍵。どの区画の上かに依らない）を受けた。
+  /// 並びが利用者の操作を受けたか、並びの外で受けた操作が届いた。数えるのは、スクロール（ドラッグで運ぶ物を端に寄せた自動の
+  /// スクロールも）・押下・右クリック・ドロップ・打鍵（面が処理する key equivalent と、IME が使ったキーも）・打鍵を通らない
+  /// IME の入力（候補窓のクリック・絵文字の一覧など）・メニューとサービスのコマンド（⌘V など、キーで選んだものも）で、どの
+  /// 区画の上かに依らない。面も並びも処理せずに流すキー（アプリのショートカット）・ホバー・無視する IME の呼び出し・載せる側が
+  /// 頼んだ移動（区間を見せる・位置を置く）は数えない。押下と右クリックの続き（ドラッグ・離し・メニューの項目）は、始まりで
+  /// 知らせる。1 つの操作で 2 回以上届くことがある（打鍵が IME の入力とコマンドになるとき）。
   func stackDidReceiveUserInput(_ stack: any SurfaceStack)
   /// 境が引かれた（`left` は、ポインタの位置から出した左の面の幅）。
   func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat)
@@ -234,6 +249,7 @@ public protocol SurfaceStackDelegate: AnyObject {
   /// なめらかな送りが着地または中断で終わった。
   func stackDidEndGlide(_ stack: any SurfaceStack)
   /// 載っている面の本文へ利用者操作（本文・未変更行番号の押下、本文の編集・選択変更・IME 変換）があった。
+  /// `stackDidReceiveUserInput` と違い、右クリックは数えない。
   func stack(_ stack: any SurfaceStack, didInteractWithBodyOf surface: any TextSurface)
 }
 

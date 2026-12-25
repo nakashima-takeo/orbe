@@ -5,15 +5,6 @@ import Foundation
 /// ハーネス確認カード、入力欄、`/` 補完、ツールバー撮影用 fixture。
 @MainActor
 extension DesignSceneFixtures {
-  private static let permissionOldDiff = """
-    return scanUserSkills()
-    """
-
-  private static let permissionNewDiff = """
-    let repo = scanRepositorySkills(cwd: cwd).filter { trusted.contains($0.digest) }
-    return merge(user: scanUserSkills(), repository: repo)
-    """
-
   static func harnessSampleInquiries() -> [HarnessInquiry] {
     [harnessSampleQuestionInquiry(), harnessSamplePermissionInquiry()]
   }
@@ -78,8 +69,8 @@ extension DesignSceneFixtures {
             .diff(
               path:
                 "Sources/Orbe/Features/Harness/ExtensionCatalog/HarnessExtensionCatalogLoader.swift",
-              oldText: permissionOldDiff,
-              newText: permissionNewDiff
+              oldText: harnessDiffSample.old,
+              newText: harnessDiffSample.new
             ),
             .text("swift test --filter HarnessStreamTests"),
           ],

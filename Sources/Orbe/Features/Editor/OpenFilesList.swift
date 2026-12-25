@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Files の一覧の行の組——見出しの行（「開いているファイル N」と ⌘P）と、開いている文書の列（最近使った順）の写し。行 0 が
 /// 見出し、行 i + 1 が文書 i。同一性は文書の実体の URL。
@@ -74,7 +74,7 @@ final class OpenFilesList: EditorItemListOwner {
     }
     switch id.base as? OpenFileAction {
     case .keepOpen(let url): pane.group?.editor.pin(url)
-    case .close(let url): pane.requestClose(url)
+    case .close(let url): pane.requestClose([url])
     case nil: return .stay
     }
     return .back
@@ -82,6 +82,10 @@ final class OpenFilesList: EditorItemListOwner {
 
   /// 行の × は文書を閉じ（未保存なら確認が出る）、一覧は開いたまま。
   func itemListPress(_ id: AnyHashable) {
-    if let url = id.base as? URL { pane.requestClose(url) }
+    if let url = id.base as? URL { pane.requestClose([url]) }
+  }
+
+  func itemListMenu(for id: AnyHashable) -> NSMenu? {
+    (id.base as? URL).flatMap(pane.openFileMenu)
   }
 }

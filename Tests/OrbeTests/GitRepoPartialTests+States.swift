@@ -62,7 +62,7 @@ extension GitRepoPartialTests {
           path: "new.sh", expectedIndex: .absent,
           expectedWorktree: .digest(try fileDigest("new.sh")), selection: .init(newLines: [0, 1]))))
     XCTAssertFalse(FileManager.default.fileExists(atPath: repo.root + "/new.sh"))
-    let trashed = try XCTUnwrap(GitRepo.trashDirectoryOverride).appendingPathComponent("new.sh")
+    let trashed = try XCTUnwrap(Trash.directoryOverride).appendingPathComponent("new.sh")
     XCTAssertEqual(try String(contentsOf: trashed, encoding: .utf8), "#!/bin/sh\necho b\n")
   }
 
@@ -117,7 +117,7 @@ extension GitRepoPartialTests {
           expectedWorktree: .digest(try fileDigest("ita2.txt")), selection: .init(newLines: [0]))))
     XCTAssertTrue(repo.git(["ls-files", "-s", "ita2.txt"]).stdoutText.isEmpty)
     XCTAssertFalse(FileManager.default.fileExists(atPath: repo.root + "/ita2.txt"))
-    let trashed = try XCTUnwrap(GitRepo.trashDirectoryOverride).appendingPathComponent("ita2.txt")
+    let trashed = try XCTUnwrap(Trash.directoryOverride).appendingPathComponent("ita2.txt")
     XCTAssertEqual(try String(contentsOf: trashed, encoding: .utf8), "second\n")
   }
 

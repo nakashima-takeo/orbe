@@ -39,7 +39,7 @@ enum EditorStyle {
         removed: Theme.Color.diffRemoved.withAlphaComponent(markAlpha)),
       decorations: TextSurfaceStyle.Decorations(
         whitespaceColor: Theme.Color.editorWhitespace, whitespaceDiameter: 2,
-        linkUnderlineThickness: 1, linkUnderlineOffset: 3),
+        linkUnderlineThickness: 1, linkUnderlineOffset: 3, strikethroughThickness: 1),
       highlights: TextSurfaceStyle.Highlights(
         findMatch: Theme.Color.editorFindMatch,
         currentFindMatch: Theme.Color.editorFindMatchCurrent,

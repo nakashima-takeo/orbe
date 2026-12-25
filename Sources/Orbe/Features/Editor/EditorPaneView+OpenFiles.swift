@@ -66,8 +66,19 @@ extension EditorPaneView {
       EditorShellModel.CurrentFile(
         directory: parent.isEmpty ? "" : parent + "/",
         name: document.url.lastPathComponent, isPreview: isPreview,
-        mark: EditorItemListRow.Mark(document), form: session.form(of: document.url),
+        mark: EditorItemListRow.Mark(document), action: fileAction(of: document, in: session),
         showsKeepOpenKey: isPreview && showsSearchPanel && projectSearch.focusedArea == .results))
+  }
+
+  /// 文書 `document` への操作——整形できる文書なら見せ方の切り替え、HTML ならブラウザで開くこと、ほかは無し。
+  private func fileAction(
+    of document: EditorDocument, in session: EditorSession
+  ) -> EditorShellModel.FileAction? {
+    if let form = session.form(of: document.url) {
+      return .show(form == .code ? .rendered : .code)
+    }
+    guard ["html", "htm"].contains(document.url.pathExtension.lowercased()) else { return nil }
+    return .openInBrowser(saves: document.isDirty)
   }
 
   /// 検索結果の列のフォーカスの出入りを観測して、今の項目（キーの札 ↵ を出すか）を写し直す。
@@ -96,6 +107,29 @@ extension EditorPaneView {
   func keepCurrentOpen() {
     guard let session = group?.editor, let url = session.activeURL else { return }
     session.pin(url)
+  }
+
+  /// 上のバーの右端のボタンを押した。フォーカスは、見せ方が替わるときの本体の引き継ぎのほかは動かさない。
+  func performFileAction(_ action: EditorShellModel.FileAction) {
+    guard let session = group?.editor, let document = session.activeDocument else { return }
+    switch action {
+    case .show(let form): session.setForm(form, of: document.url)
+    case .openInBrowser: openInBrowser(document)
+    }
+  }
+
+  /// 今の文書 `document` を既定のブラウザで開く。未保存なら ⌘S と同じ手順で保存し、保存できたときだけ開く。
+  private func openInBrowser(_ document: EditorDocument) {
+    document.surface.commitMarkedText()
+    guard document.isDirty else { return Self.openInBrowser(document.url) }
+    saveEdited { Self.openInBrowser($0.url) }
+  }
+
+  private static func openInBrowser(_ url: URL) {
+    DefaultBrowser.open(url) { error in
+      NSSound.beep()
+      NSLog("%@", "[editor] open in browser failed: \(error)")
+    }
   }
 
   /// 今の項目のボタンを押す（⌘P も同じ）。開いていれば閉じ、閉じていれば今の項目の種類の一覧で開く。今の項目が無い・

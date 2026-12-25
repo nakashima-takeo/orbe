@@ -16,12 +16,12 @@ struct HostedRendered {
   var pane: EditorPaneView { tab.group.view.editor }
   var session: EditorSession { tab.group.editor }
 
-  /// `url` を開き、整形表示の中身が見えるまで待つ。
+  /// 人が開いたときと同じように `url` を開き、整形表示の中身が見えるまで待つ。
   @discardableResult
   func show(_ url: URL, file: StaticString = #filePath, line: UInt = #line) throws
     -> EditorDocument
   {
-    let document = try session.open(url, as: .pinned)
+    let document = try session.open(url, as: .pinned, countsAsOpened: true)
     waitShown(file: file, line: line)
     return document
   }
@@ -33,7 +33,7 @@ struct HostedRendered {
 
   /// 今の文書の見せ方を、上のバーのボタンと同じ経路で替え、見えるまで待つ。
   func setForm(_ form: DocumentForm, file: StaticString = #filePath, line: UInt = #line) {
-    pane.shell.setForm(form)
+    pane.shell.performFileAction(.show(form))
     pane.layoutSubtreeIfNeeded()
     if form == .rendered { waitShown(file: file, line: line) }
   }
@@ -56,6 +56,23 @@ struct HostedRendered {
       return Boolean(link);
       """, ["text": text])
     XCTAssertEqual(pressed as? Bool, true, "リンク「\(text)」が面に在る", file: file, line: line)
+  }
+
+  /// 新しい `https` の画像を置いて、その接続が届き、読めずに終わるまで待つ操作を、2 回繰り返す。戻った時点で、呼ぶ前に面に置かれた
+  /// 画像の接続は、つなぎ直しも含めて届いている。前の接続の再試行を数えないよう、待ち受けるポートを毎回替える。
+  func awaitLaterImages() throws {
+    for _ in 1...2 {
+      let server = try ConnectionCounter()
+      try view.run(
+        """
+        const image = new Image();
+        const ended = new Promise((resolve) => image.addEventListener("error", resolve));
+        image.src = url;
+        document.body.append(image);
+        await ended;
+        """, ["url": "https://127.0.0.1:\(server.port)/a.png"])
+      pumpMain(until: { server.connections > 0 }, "後から置いた画像の接続が届く")
+    }
   }
 }
 
@@ -89,7 +106,20 @@ extension RenderedView {
   ) throws {
     XCTAssertTrue(
       try waitUntil(10) { try run(script) as? Bool == true },
-      "10 秒以内に成立しない: \(message)", file: file, line: line)
+      "10 秒以内に成立しない: \(message)（\(contents)）", file: file, line: line)
+  }
+
+  /// 面に出ている字と、画像の元の大きさ・置かれた大きさ。
+  private var contents: String {
+    let found = try? run(
+      """
+      const images = [...document.images].map((image) => {
+        const { width, height } = image.getBoundingClientRect();
+        return `画像 ${image.naturalWidth}×${image.naturalHeight}、置かれた大きさ ${width}×${height}`;
+      });
+      return [`字「${document.body.innerText.slice(0, 200)}」`, ...images].join("、");
+      """)
+    return found as? String ?? "面の中身を読めない"
   }
 
   /// 字 `word` の段落が見えるまで待つ（閉じた折りたたみの中の段落は見えていない）。
@@ -152,24 +182,41 @@ extension MetalTextSurface {
   private func position(ofCharacter offset: Int, in text: TextRope) -> RowPosition {
     let point = text.point(at: offset)
     return RowPosition(
-      line: point.row, offset: rows.segment(containing: point.column, line: point.row))
+      line: point.row, offset: rows.segment(ofColumn: point.column, line: point.row))
   }
 }
 
 @MainActor
 extension OrbeTestCase {
   /// 同梱する本物の殻のページ（`app/rendered-view/`）を持つ整形表示の面。初めて文書を見せるまで WebKit は動かない。
-  func makeRenderedView() throws -> RenderedView {
-    let root = URL(fileURLWithPath: #filePath)
-      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    return try XCTUnwrap(
-      RenderedView(root: root.appendingPathComponent("app", isDirectory: true)))
+  /// `make` は、同梱物の根から面を作る。
+  func makeRenderedView(
+    _ make: @MainActor (URL) -> RenderedView? = { RenderedView(root: $0) }
+  ) throws -> RenderedView {
+    try XCTUnwrap(make(Self.appResources))
   }
 
-  /// 根 `root`（省けばこのテストの隔離ディレクトリ）の連を、整形表示の面を持たせて窓に載せる。
-  func hostRendered(root: String? = nil) throws -> HostedRendered {
+  /// 同梱する本物の殻のページを、これから作る `WindowController` の同梱物に加える。
+  func bundleRenderedPage() throws {
+    try FileManager.default.createSymbolicLink(
+      at: try XCTUnwrap(BundledResources.root).appendingPathComponent("rendered-view"),
+      withDestinationURL: Self.appResources.appendingPathComponent(
+        "rendered-view", isDirectory: true))
+  }
+
+  private static var appResources: URL {
+    URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("app", isDirectory: true)
+  }
+
+  /// 根 `root`（省けばこのテストの隔離ディレクトリ）の連を、整形表示の面を持たせて窓に載せる。`makeView` は、同梱物の根から
+  /// 面を作る。
+  func hostRendered(
+    root: String? = nil, makeView: @MainActor (URL) -> RenderedView? = { RenderedView(root: $0) }
+  ) throws -> HostedRendered {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
-    let view = try makeRenderedView()
+    let view = try makeRenderedView(makeView)
     let tab = WorkspaceTab.alone(
       cwd: root ?? TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil, language: { .ja }, rendered: view))
@@ -200,4 +247,47 @@ extension OrbeTestCase {
       windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
       charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
   }
+}
+
+/// 127.0.0.1 の空いているポートで待ち、届いた接続を数えてすぐ閉じる。
+final class ConnectionCounter: @unchecked Sendable {
+  let port: UInt16
+  private let source: any DispatchSourceRead
+  private let lock = NSLock()
+  private var count = 0
+
+  var connections: Int { lock.withLock { count } }
+
+  init() throws {
+    let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+    var address = sockaddr_in()
+    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_addr.s_addr = inet_addr("127.0.0.1")
+    var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+    let isListening = withUnsafeMutablePointer(to: &address) { pointer in
+      pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+        bind(descriptor, $0, length) == 0 && listen(descriptor, 64) == 0
+          && getsockname(descriptor, $0, &length) == 0
+      }
+    }
+    guard isListening else {
+      let code = POSIXErrorCode(rawValue: errno) ?? .EIO
+      close(descriptor)
+      throw POSIXError(code)
+    }
+    port = UInt16(bigEndian: address.sin_port)
+    source = DispatchSource.makeReadSource(
+      fileDescriptor: descriptor, queue: DispatchQueue(label: "connection-counter"))
+    source.setEventHandler { [weak self] in
+      let accepted = accept(descriptor, nil, nil)
+      guard accepted >= 0 else { return }
+      close(accepted)
+      self?.lock.withLock { self?.count += 1 }
+    }
+    source.setCancelHandler { close(descriptor) }
+    source.resume()
+  }
+
+  deinit { source.cancel() }
 }

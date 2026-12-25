@@ -10,6 +10,7 @@ struct SurfaceConfig: @unchecked Sendable {
     var whitespaceDiameter: CGFloat
     var linkUnderlineThickness: CGFloat
     var linkUnderlineOffset: CGFloat
+    var strikethroughThickness: CGFloat
   }
 
   struct Marks: Sendable {
@@ -57,7 +58,8 @@ struct SurfaceConfig: @unchecked Sendable {
     decorations = Decorations(
       whitespaceDiameter: style.decorations.whitespaceDiameter,
       linkUnderlineThickness: style.decorations.linkUnderlineThickness,
-      linkUnderlineOffset: style.decorations.linkUnderlineOffset)
+      linkUnderlineOffset: style.decorations.linkUnderlineOffset,
+      strikethroughThickness: style.decorations.strikethroughThickness)
     overview = Overview(style.overview)
     self.omittedLabel = omittedLabel
     cell = Self.advances(of: [0x20], in: font).advances[0]
@@ -239,6 +241,8 @@ struct FieldPalette: Equatable, Sendable {
 /// だけを持ち、打鍵のたびに行を組まない。`serial` が進むたびに 1 回だけ解く。
 struct HorizontalReveal: Equatable, Sendable {
   var range: NSRange
+  /// 空の区間の付き。
+  var upstream = false
   var serial: Int
 }
 
@@ -260,6 +264,8 @@ struct FrameMaterial: Sendable {
   var rows = RowLayout(lineHeight: 1)
   /// 差し込んだ行の出どころの写しの配列（並びと同じ書き込みで置き、出どころの役割が変われば置き直す）。
   var rowSourceContents: [SurfaceContent] = []
+  /// 見え方を替える字の範囲（文書の行の範囲は、写しと同じ書き込みでずらして置く）。
+  var characters = SurfaceCharacters()
   /// 表示の構成のうち、配置と描き方に効くもの。
   var arrangement = SurfaceArrangement()
   /// 絵の差し込みを描く材料（絵の差し込みの同一性で引く。並びの塊の中身と同じ書き込みで置く）。

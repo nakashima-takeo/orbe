@@ -37,6 +37,8 @@ final class RootFiles {
   let runner: GitRunner
   /// nil = 管理外（または解決前）。
   private(set) var repo: GitRepo?
+  /// ディスクの綴りと git の綴りの突き合わせの規則。管理下と決まるときに 1 回だけ読む。
+  private(set) var spelling = GitPathSpelling.exact
   /// git 管理下かの判定が済んだか。
   private(set) var isResolved = false
   /// 最後に成功した取り直しの結果（git 管理下のみ。失敗では変わらない）。
@@ -101,19 +103,26 @@ final class RootFiles {
     }
     GitRepo.open(cwd: root, runner: runner) { [weak self] repo in
       guard let self else { return }
-      isResolved = true
       guard let repo, GitWorktreeRoot.normalizedPath(repo.root) == self.root else {
+        isResolved = true
         releaseWaiters()
         notify { $0.rootFilesDidResolve(self) }
         return
       }
-      self.repo = repo
-      let gitDirs = [repo.gitDir, repo.commonDir]
-      gitWatcher = watch(roots: gitDirs, gitDirs: gitDirs)
-      requestStatusRefresh()
-      requestVersionRefresh()
-      notify { $0.rootFilesDidResolve(self) }
+      repo.readPathSpelling { [weak self] in self?.manage(repo, spelling: $0) }
     }
+  }
+
+  /// 根が git 管理下と決まった。
+  private func manage(_ repo: GitRepo, spelling: GitPathSpelling) {
+    isResolved = true
+    self.repo = repo
+    self.spelling = spelling
+    let gitDirs = [repo.gitDir, repo.commonDir]
+    gitWatcher = watch(roots: gitDirs, gitDirs: gitDirs)
+    requestStatusRefresh()
+    requestVersionRefresh()
+    notify { $0.rootFilesDidResolve(self) }
   }
 
   // MARK: - 観測者
@@ -175,13 +184,6 @@ final class RootFiles {
     lineCounts.keep(countedDiffs)
   }
 
-  /// 実体のパス `url` の根からの相対パス（根の外なら nil）。
-  func relativePath(of url: URL) -> String? {
-    let path = GitWorktreeRoot.normalizedPath(url.path)
-    guard path.hasPrefix(root + "/") else { return nil }
-    return String(path.dropFirst(root.count + 1))
-  }
-
   // MARK: - 知らせと待ち手
 
   func notify(_ body: (RootFilesObserver) -> Void) {
@@ -220,7 +222,7 @@ final class RootFiles {
     statusJob.isRunning = true
     let waiters = statusWaiters
     statusWaiters = []
-    repo.status(comparedTo: status) { [weak self] read in
+    repo.status(comparedTo: status, spelling: spelling) { [weak self] read in
       guard let self else { return }
       publish(read)
       // 通知と待ち手を呼ぶ間も「実行中」を保つ——その中から取り直しを求められても（書き込みの完了の中で次の書き込みを
@@ -286,7 +288,7 @@ final class RootFiles {
     let interests = self.interests
     let index = interests.filter { $0.revision == .index }.map(\.path).sorted()
     let head = interests.filter { $0.revision == .head }.map(\.path).sorted()
-    repo.indexEntries(relativePaths: index) { [weak self] indexOIDs in
+    repo.indexEntries(relativePaths: index, spelling: spelling) { [weak self] indexOIDs in
       repo.headEntries(relativePaths: head) { [weak self] headOIDs in
         guard let self else { return }
         var changed: [Version] = []

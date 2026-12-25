@@ -169,7 +169,7 @@ final class SurfaceInsertedWrapTests: EngineTestCase {
     let now = surface.lineRow(of: surface.viewport.top)
     XCTAssertEqual([now.line, now.offset], [top.line, top.offset], "同じ削除行")
     XCTAssertEqual(
-      surface.rows.wrap(of: now)?.segment(containing: head), now.segment, "読んでいた字の段が先頭")
+      surface.rows.wrap(of: now)?.segment(at: head), now.segment, "読んでいた字の段が先頭")
     XCTAssertGreaterThan(now.segment, top.segment, "前提: 狭くなって段が増えた")
   }
 

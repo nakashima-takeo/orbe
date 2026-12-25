@@ -118,8 +118,9 @@ extension EditCommands {
       revealing: NSRange(location: edge.position, length: 0), revealingUpstream: edge.upstream)
   }
 
-  /// カーソルを 1 段上下へ写したもの（VS Code の `MoveOperations.translateUp/Down`。単位は ↑↓ と同じ段）。両端それぞれ、
-  /// 覚えた横位置（無ければ今の x）にいちばん近い位置へ移り、その x を覚える。文書の外へは出ない。
+  /// カーソルを 1 段上下へ写したもの（VS Code の `MoveOperations.translateUp/Down`。単位は ↑↓ と同じ段で、畳んだ行へも写す）。
+  /// 両端それぞれ、覚えた横位置（無ければ今の x）にいちばん近い位置へ移り、その x を覚える。写した先が元と同じ本文の位置
+  /// （段をまたぐ差し込みの前と後ろ）なら、同じ向きの次の段へ進む。文書の外へは出ない。
   private static func translated(_ cursor: Cursor, by lines: Int, _ env: EditingEnvironment)
     -> Cursor
   {
@@ -129,12 +130,17 @@ extension EditCommands {
       let row = text.row(containing: end.position)
       let place = env.geometry.place(
         ofColumn: end.position - text.lineStart(row), row: row, upstream: end.upstream)
-      let target = stepped(from: (row, place.segment), by: lines, env.rows)
-      guard target.row >= 0, target.row < text.lineCount else { return end }
       let x = end.desiredX ?? place.x
-      let found = env.geometry.column(atX: x, row: target.row, segment: target.segment)
-      return Cursor(
-        text.lineStart(target.row) + found.column, desiredX: x, upstream: found.upstream)
+      var target = (row: row, segment: place.segment)
+      while true {
+        target = stepped(from: target, by: lines, skipsFolds: false, env.rows, text)
+        guard target.row >= 0, target.row < text.lineCount else { return end }
+        let found = env.geometry.column(atX: x, row: target.row, segment: target.segment)
+        let position = text.lineStart(target.row) + found.column
+        guard position == end.position else {
+          return Cursor(position, desiredX: x, upstream: found.upstream)
+        }
+      }
     }
     let anchor = moved(
       Cursor(

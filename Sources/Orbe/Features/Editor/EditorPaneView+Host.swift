@@ -19,22 +19,6 @@ extension EditorPaneView: TextSurfaceHost {
     }.joined(separator: " ")
   }
 
-  /// カット・コピー・ペースト（target を持たず焦点の面へ届く）。サービスは AppKit が開くときに足す。
-  func contextMenu() -> NSMenu {
-    let menu = NSMenu()
-    let language = localization.language
-    menu.addItem(
-      withTitle: L10n.string(.menuCut, language), action: #selector(NSText.cut(_:)),
-      keyEquivalent: "")
-    menu.addItem(
-      withTitle: L10n.string(.menuCopy, language), action: #selector(NSText.copy(_:)),
-      keyEquivalent: "")
-    menu.addItem(
-      withTitle: L10n.string(.menuPaste, language), action: #selector(NSText.paste(_:)),
-      keyEquivalent: "")
-    return menu
-  }
-
   func openLink(_ raw: String) { openLink(raw, heading: nil) }
 
   func openLink(_ raw: String, heading: String?) {

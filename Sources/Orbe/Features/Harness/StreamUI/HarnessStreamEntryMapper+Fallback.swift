@@ -14,8 +14,8 @@ extension HarnessStreamEntryMapper {
       reason: handoffReason(entry, context: context),
       recentTurnCount: entry.recentTurnCount,
       changedFiles: entry.changedFiles.map {
-        HarnessHandoffChangedFile(
-          path: HarnessTextSanitizer.sanitizeTitle($0.path, limit: 240),
+        HarnessParentHandoffFileItem(
+          displayPath: HarnessTextSanitizer.sanitizeTitle($0.path, limit: 240), path: $0.path,
           addedLines: $0.addedLines, removedLines: $0.removedLines)
       },
       totalChangedFileCount: entry.totalChangedFileCount,

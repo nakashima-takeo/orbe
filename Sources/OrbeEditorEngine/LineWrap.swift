@@ -47,17 +47,17 @@ enum LineWrap {
     case ideographic
   }
 
-  /// 前の折り返しを引き継ぐ手がかり——編集の前の折り返し `old` と、編集の始まり（描く単位の位置。その前の単位は編集で
-  /// 変わらない）。段を頭から決めるとき、結果は段の始まりの位置とその後ろの単位だけで決まる。そのため、終わりを決めるのに
-  /// 編集の始まりより前だけを読んだ段は、そのまま引き継げる。
+  /// 前の折り返しを引き継ぐ手がかり——編集の前の折り返し `old` と、編集の始まり（その前の単位は編集で変わらない）。段を頭から
+  /// 決めるとき、結果は段の始まりの位置とその後ろの単位だけで決まる。そのため、終わりを決めるのに編集の始まりより前だけを
+  /// 読んだ段は、そのまま引き継げる。
   struct Resume: Sendable {
     let old: WrappedLine
-    let edited: Int
+    let edited: ShownOffset
 
     /// 引き継ぐ頭の段（行の頭から続く、終わりを決めるのに編集の始まりより前だけを読んだ段）。字下げが変われば引き継がない。
     func kept(indent: Float) -> WrappedLine {
       guard old.indent == indent else { return WrappedLine(starts: [], indent: indent, ends: []) }
-      let kept = old.ends.firstIndex { Int($0) >= edited } ?? old.ends.count
+      let kept = old.ends.firstIndex { $0 >= edited } ?? old.ends.count
       return WrappedLine(
         starts: Array(old.starts[..<kept]), indent: indent, ends: Array(old.ends[..<kept]))
     }
@@ -92,7 +92,7 @@ enum LineWrap {
     let mark = shown.omitted > 0 ? metrics.omittedWidth(shown.omitted) : 0
     var result =
       resuming.map { $0.kept(indent: indent) } ?? WrappedLine(starts: [], indent: indent, ends: [])
-    var segment = result.starts.last.map(Int.init) ?? 0
+    var segment = result.starts.last?.index ?? 0
     var limit = result.starts.isEmpty ? width : width - CGFloat(indent)
     var x: CGFloat = 0
     var opportunity: Int?
@@ -111,12 +111,12 @@ enum LineWrap {
       }
       if index > segment, x + w > limit {
         let cut = opportunity ?? index
-        result.starts.append(Int32(cut))
+        result.starts.append(ShownOffset(cut))
         // 読んだのは、幅を越えた字（書記素）まで。打ち切った行の末尾の印で越えたら、印の幅は打ち切った単位の数で決まり、
         // 行のどこを編集しても変わりうるので、行の終わり（打ち切った単位を含む）まで読んだ。
         var end = index + 1
         while end < count, advance(end, at: 0) == nil { end += 1 }
-        result.ends.append(Int32(isMark ? count + shown.omitted : end))
+        result.ends.append(ShownOffset(isMark ? count + shown.omitted : end))
         segment = cut
         index = cut
         x = 0

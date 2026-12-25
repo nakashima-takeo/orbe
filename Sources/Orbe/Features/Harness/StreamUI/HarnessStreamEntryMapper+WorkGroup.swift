@@ -197,7 +197,7 @@ extension HarnessStreamEntryMapper {
       items.append(
         HarnessStreamItem(
           id: id, turnIndex: turnIndex, isTurnAnchor: false,
-          kind: .assistantMessage(blocks: blocks)))
+          kind: .assistantMessage(blocks: blocks, copySource: nil)))
       streamingMessageItemId = id
     }
     return (items, streamingMessageItemId)

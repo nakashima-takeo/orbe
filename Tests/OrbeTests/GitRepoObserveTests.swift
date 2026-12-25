@@ -160,7 +160,8 @@ final class GitRepoObserveTests: OrbeTestCase {
 
   /// ファイル名は pathspec として解釈しない——`:` 始まり（magic）・`[` `*`（glob）でもそのファイルの
   /// OID が引け、`:(` 始まりで git が fatal にならない（fatal だと根の全 baseline が凍る）。環境が
-  /// `GIT_LITERAL_PATHSPECS` を持っていても（`:(literal)` ごと literal にされる）結果は同じ。
+  /// `GIT_LITERAL_PATHSPECS` を持っていても（`:(literal)` ごと literal にされる）結果は同じ。大文字と小文字の違う綴りは、
+  /// 区別しない規則のときだけ引け、求めた綴りの鍵で返る。
   func testIndexEntriesTakeFileNamesLiterally() throws {
     let git = try repo.open()
     let names = [":colon.txt", ":(x)weird.txt", "brackets[1].txt", "star*.txt", ":^neg.txt"]
@@ -175,9 +176,18 @@ final class GitRepoObserveTests: OrbeTestCase {
     XCTAssertEqual(
       try XCTUnwrap(indexEntries(git, names)).count, names.count, "環境の pathspec 設定に左右されない")
     TestEnvironment.set(["GIT_ICASE_PATHSPECS": "1"])
+    XCTAssertNotNil(headEntries(git, ["a.txt"])?["a.txt"], "HEAD の版も、環境の大小無視の設定に左右されない")
+    let uppercased = names.map { $0.uppercased() }
     XCTAssertEqual(
-      try XCTUnwrap(indexEntries(git, names.map { $0.uppercased() })), [:],
-      "大小無視の照合は `:(literal)` を貫通する——別の綴りのキーで返さない")
+      try XCTUnwrap(indexEntries(git, uppercased)), [:],
+      "区別する規則では、環境が大小無視の照合を求めていても当たらない")
+    let ignoringCase = GitPathSpelling(ignoresCase: true)
+    XCTAssertEqual(
+      Set(try XCTUnwrap(indexEntries(git, uppercased, spelling: ignoringCase)).keys),
+      Set(uppercased), "区別しない規則では、5 つとも求めた綴りの鍵で引ける")
+    XCTAssertEqual(
+      try XCTUnwrap(indexEntries(git, names, spelling: ignoringCase)), entries,
+      "一致する綴りの結果は、規則に依らない")
   }
 
   /// サブモジュールの項目は、index・HEAD ともファイルと分けて、gitlink が指すコミットで返す。作業ツリーで取り出している
@@ -237,7 +247,7 @@ final class GitRepoObserveTests: OrbeTestCase {
   private func read(_ git: GitRepo, comparedTo previous: GitStatus?) -> GitStatusRead? {
     var result: GitStatusRead?
     let done = expectation(description: "status")
-    git.status(comparedTo: previous) {
+    git.status(comparedTo: previous, spelling: .exact) {
       result = $0
       done.fulfill()
     }
@@ -250,8 +260,10 @@ final class GitRepoObserveTests: OrbeTestCase {
     files(headVersions(git, paths))
   }
 
-  private func indexEntries(_ git: GitRepo, _ paths: [String]) -> [String: String]? {
-    files(indexVersions(git, paths))
+  private func indexEntries(
+    _ git: GitRepo, _ paths: [String], spelling: GitPathSpelling = .exact
+  ) -> [String: String]? {
+    files(indexVersions(git, paths, spelling: spelling))
   }
 
   private func files(_ entries: [String: GitVersionEntry]?) -> [String: String]? {
@@ -272,10 +284,12 @@ final class GitRepoObserveTests: OrbeTestCase {
     return result
   }
 
-  private func indexVersions(_ git: GitRepo, _ paths: [String]) -> [String: GitVersionEntry]? {
+  private func indexVersions(
+    _ git: GitRepo, _ paths: [String], spelling: GitPathSpelling = .exact
+  ) -> [String: GitVersionEntry]? {
     var result: [String: GitVersionEntry]?
     let done = expectation(description: "ls-files")
-    git.indexEntries(relativePaths: paths) {
+    git.indexEntries(relativePaths: paths, spelling: spelling) {
       result = $0
       done.fulfill()
     }

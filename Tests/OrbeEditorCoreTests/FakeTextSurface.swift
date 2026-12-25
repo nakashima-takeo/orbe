@@ -21,6 +21,7 @@ final class FakeTextSurface: TextSurface {
   }
   var caretLocation: Int { NSMaxRange(selectedRange) }
   var cursorSelections: [NSRange] { [selectedRange] }
+  func selectAllOccurrences() {}
   var searchContinuation: SearchQuestion? { nil }
   private(set) var indentation = Indentation.fallback
   private(set) var lineBreak = LineBreak.lf
@@ -112,6 +113,10 @@ final class FakeTextSurface: TextSurface {
   func focus(_ field: ZoneTextField) {}
 
   func setPresentation(_ presentation: SurfacePresentation, rows: SurfaceRows) {}
+
+  func setCharacters(_ characters: SurfaceCharacters) {}
+
+  func setInsertedCharacters(_ characters: InsertedCharacters) {}
 
   var isEditable = true
 

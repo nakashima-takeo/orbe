@@ -237,8 +237,8 @@ extension EditorDiff {
   /// 今の並びの計画——2 層（作業ツリー・ステージ済み・PR・`HEAD == index` のすべての変更）か 3 層（すべての変更）。
   /// 並びの適用・可視行・位置引き継ぎ・行の移動・最初の変更への移動・追いつき判定のすべてがこの型を網羅 `switch` する。
   enum RowPlan: Equatable {
-    case twoWay(hunks: [LineHunk], newSide: DiffRows.Side)
-    case layered(segments: [DiffLayers.Segment], newSide: DiffRows.Side)
+    case twoWay(LineCorrespondence, newSide: DiffRows.Side)
+    case layered(LayeredCorrespondence, newSide: DiffRows.Side)
 
     var newSide: DiffRows.Side {
       switch self {
@@ -249,11 +249,18 @@ extension EditorDiff {
     /// 畳み計算・最初の変更への移動に使う、古い側 ↔ 新しい側の変更区間列。
     var changeHunks: [LineHunk] {
       switch self {
-      case .twoWay(let hunks, _): hunks
-      case .layered(let segments, _):
-        segments.map { LineHunk(old: $0.head, new: $0.worktree) }
+      case .twoWay(let lines, _): lines.hunks
+      case .layered(let layers, _):
+        layers.segments.map { LineHunk(old: $0.head, new: $0.worktree) }
       }
     }
+  }
+
+  /// 新しい側の面に載せた並び——見せ方と、並びの計画と、ステージの構成（`ValidLines` や `isSubmodule` の変化を見分ける）。
+  struct Applied: Equatable {
+    let mode: Mode
+    let plan: RowPlan
+    let stage: DiffStage.Mode?
   }
 
   /// 3 層文書 diff の入力組——HEAD・index の本文と、ファイル⇄サブモジュール置換フラグ・サブモジュール由来フラグ。
@@ -314,16 +321,36 @@ extension EditorDiff {
     }
   }
 
+  /// 3 層版の 2 つの行の比べ（`HEAD → index` と `index → 作業ツリー`）と、その行の対応。
+  struct RevisionLayers: Sendable {
+    let staged: LineComparison
+    let unstaged: LineComparison
+    let correspondence: LayeredCorrespondence
+    /// `staged` の対の新しい側を、作業ツリーの行へ移したもの（→ `LinePairs.carried(through:)`）。
+    let stagedInWorktree: LinePairs
+
+    init(staged: LineComparison, unstaged: LineComparison, stagedIndexValidLimit: Int?) {
+      self.staged = staged
+      self.unstaged = unstaged
+      correspondence = LayeredCorrespondence(
+        staged: staged, unstaged: unstaged, stagedIndexValidLimit: stagedIndexValidLimit)
+      stagedInWorktree = staged.pairs.carried(through: unstaged.hunks)
+    }
+  }
+
   /// 解決済みの両側・3 層状態の排他表現（2 層⇄3 層遷移時に旧状態が残らないように 1 箇所で持つ）。
   enum ResolvedState {
     case none
+    /// 差分を表示できない。
+    case unavailable(Unavailable)
     case document(base: String)
     case documentReplacing(isSubmodule: Bool)
-    case revisions(texts: SideTexts, hunks: [LineHunk], lineDiff: Bool, isSubmodule: Bool)
+    case revisions(
+      texts: SideTexts, comparison: LineComparison, lineDiff: Bool, isSubmodule: Bool)
     case layeredDocument(
-      head: String?, index: String?, stagedHunks: [LineHunk], unstagedReplaces: Bool,
+      head: String?, index: String?, staged: LineComparison, unstagedReplaces: Bool,
       isSubmodule: Bool)
-    case layeredRevisions(LayeredRevisions, segments: [DiffLayers.Segment])
+    case layeredRevisions(LayeredRevisions, layers: RevisionLayers)
 
     /// 3 層状態で使う中間（`index` 版）の本文。2 層状態・index 不在・未解決では nil。
     var layeredIndex: String? {
@@ -337,7 +364,7 @@ extension EditorDiff {
     /// 適用済みの解決結果がサブモジュール由来（`Subproject commit` 仮想テキスト）か。
     var isSubmodule: Bool {
       switch self {
-      case .none, .document: false
+      case .none, .unavailable, .document: false
       case .documentReplacing(let isSubmodule): isSubmodule
       case .revisions(_, _, _, let isSubmodule): isSubmodule
       case .layeredDocument(_, _, _, _, let isSubmodule): isSubmodule

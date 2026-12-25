@@ -24,11 +24,7 @@ extension EditorDiff {
     guard usesStageGutter, !isSubmodule else {
       return .rejected(.git(.unsupportedForPartial))
     }
-    guard content == .ready, !pending, let appliedPlan, let plan = buildRowPlan(),
-      appliedPlan == plan, appliedStageMode == stageMode(for: plan)
-    else {
-      return .notReady
-    }
+    guard content == .ready, !pending, appliedIsCurrent else { return .notReady }
     let files = RootFiles.shared(for: id.root)
     switch action.operation {
     case .stage:
@@ -178,7 +174,7 @@ extension EditorDiff {
       case .document, .documentReplacing, .revisions:
         guard !forStaged, case .some(let text) = oldSource else { return .failed(.notReady) }
         return .matched(text)
-      case .none:
+      case .none, .unavailable:
         return .failed(.notReady)
       }
     default:
@@ -223,7 +219,7 @@ extension EditorDiff {
 }
 
 extension DiffStageAction.Operation {
-  /// 失敗の札・実行中の札へ写すソース管理操作の種別。
+  /// 対応するソース管理の操作の種別。
   var scmKind: SourceControl.Kind {
     switch self {
     case .stage: .stage

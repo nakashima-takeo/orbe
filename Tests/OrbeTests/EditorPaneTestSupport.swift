@@ -236,6 +236,19 @@ extension EditorPaneView {
 }
 
 extension EditorPaneView {
+  /// 上のバーの右端のボタンに出ている、今の文書への操作（ボタンが無ければ nil）。
+  var fileAction: EditorShellModel.FileAction? {
+    guard case .file(let file) = shell.currentItem else { return nil }
+    return file.action
+  }
+
+  /// 上のバーの右端のボタンを押す（製品の押下と同じ入口）。
+  func pressFileAction(file: StaticString = #filePath, line: UInt = #line) throws {
+    shell.performFileAction(try XCTUnwrap(fileAction, "右端のボタン", file: file, line: line))
+  }
+}
+
+extension EditorPaneView {
   /// 差分の面 `surface` をキーの行き先にし、焦点を差分の面の並びへ移す（利用者が区画の本文を押したのと同じ行き先）。
   func focusDiff(_ surface: any TextSurface) {
     guard let stack = diffList?.stack else { return XCTFail("本体が差分の並びでない") }

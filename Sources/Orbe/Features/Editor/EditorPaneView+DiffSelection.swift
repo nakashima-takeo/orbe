@@ -14,34 +14,45 @@ extension EditorPaneView {
   func selectionBannerRoot() -> DiffSelectionBanner {
     DiffSelectionBanner(
       state: selectionBanner, localization: localization, fontResolver: fontResolver,
-      onAction: { [weak self] operation in self?.diffList?.performSelectedAction(operation) },
-      onClear: { [weak self] in self?.diffList?.clearLineSelection() })
+      onAction: { [weak self] operation in
+        self?.diffList?.stack.userDidInput()
+        self?.diffList?.performSelectedAction(operation)
+      },
+      onClear: { [weak self] in
+        self?.diffList?.stack.userDidInput()
+        self?.diffList?.clearLineSelection()
+      })
   }
 
-  /// 操作ガターまたは選択バナーからの部分操作——期待値構築とガードを行い、破棄は常に面内確認を挟んで実行する。
+  /// 操作ガターまたは選択バナーからの部分操作を、用意してすぐ実行する。
   func stageActionDidOccur(
     _ key: EditorDiff.Key, _ action: DiffStageAction, in list: EditorDiffList
   ) {
+    preparedStageAction(key, action, in: list)()
+  }
+
+  /// 部分操作 `action` の期待値を今の表示から構築し、実行するクロージャを返す。実行までに index か作業ツリーが変われば、
+  /// 期待値と合わないので書き込みが拒否される。用意できなければ、実行したときに失敗の札を出す。破棄は常に面内確認を挟む。
+  func preparedStageAction(
+    _ key: EditorDiff.Key, _ action: DiffStageAction, in list: EditorDiffList
+  ) -> () -> Void {
+    let scm = self.scm
     let kind = action.operation.scmKind
-    guard let diff = list.diff(of: key) else {
-      scm.control.reportFailure(kind, cause: .git(.contentMismatch))
-      return
-    }
-    switch diff.preparePartial(action) {
+    switch list.diff(of: key)?.preparePartial(action) ?? .notReady {
     case .notReady:
-      scm.control.reportFailure(kind, cause: .git(.contentMismatch))
+      return { scm.control.reportFailure(kind, cause: .git(.contentMismatch)) }
     case .rejected(let cause):
-      scm.control.reportFailure(kind, cause: cause)
+      return { scm.control.reportFailure(kind, cause: cause) }
     case .ready(.stage(let request)):
-      scm.stagePartial(request)
+      return { scm.stagePartial(request) }
     case .ready(.unstage(let request)):
-      scm.unstagePartial(request)
+      return { scm.unstagePartial(request) }
     case .ready(.discard(let request, let trashesFile)):
       let content = ScmDiscardGate.partialConfirmation(
         path: key.path, lineCount: action.lineCount, trashesFile: trashesFile,
         language: localization.language)
-      confirm.show(content) { [weak self] in
-        self?.scm.discardPartial(request, trashesFile: trashesFile)
+      return { [weak self] in
+        self?.confirm.show(content) { scm.discardPartial(request, trashesFile: trashesFile) }
       }
     }
   }

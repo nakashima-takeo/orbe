@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 外部 MCP サーバーが親の新規接続・子の接続・別 CLI へのハンドオフのすべてで `orbeharness` と並んで送られ、
+/// 外部 MCP サーバーが親の新規接続・子の接続・別 CLI へのハンドオフのすべてで `orbeharness`・`orbecontrol` と並んで送られ、
 /// 送らなかったサーバーが接続ログと境界ログに名前と理由だけで残ること、カタログの設定変更が次の接続に反映される
 /// ことを、本物の `orbe-fake-acp` 越しに守る。
 ///
@@ -36,7 +36,8 @@ extension HarnessEngineTests {
     }
     defer { Support.shutdown(hub) }
 
-    XCTAssertEqual(try Self.sentServerNames(claudeDump), ["orbeharness", "ext-tool"])
+    XCTAssertEqual(
+      try Self.sentServerNames(claudeDump), ["orbeharness", "orbecontrol", "ext-tool"])
     let bothExcluded: [HarnessExcludedMCPServer] = [
       .init(name: "ext-http", reason: .httpUnsupported),
       .init(name: "missing", reason: .commandNotFound),
@@ -47,8 +48,8 @@ extension HarnessEngineTests {
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
     XCTAssertEqual(Self.connectedEntries(hub, "s2").first?.excludedMCPServers, bothExcluded)
     pumpMain(
-      until: { hub.sessionSnapshot(id: "s2")?.isConnected == false }, timeout: Support.timeout,
-      "子が休止する")
+      until: { hub.parentHandoffBlocker == nil }, timeout: Support.timeout,
+      "子の CLI の回収が終わり、親を切り替えられる")
 
     let result = try Support.awaitMain {
       await hub.handoffRoot(to: .codex, model: .cliDefault, origin: .manual)
@@ -57,7 +58,8 @@ extension HarnessEngineTests {
     let sent = try XCTUnwrap(
       HarnessTestSupport.readJSON(atPath: codexDump)["params"]?["mcpServers"]?.arrayValue)
     XCTAssertEqual(
-      sent.compactMap { $0["name"]?.stringValue }, ["orbeharness", "ext-tool", "ext-http"])
+      sent.compactMap { $0["name"]?.stringValue },
+      ["orbeharness", "orbecontrol", "ext-tool", "ext-http"])
     XCTAssertEqual(sent.last?["type"]?.stringValue, "http")
     XCTAssertEqual(sent.last?["headers"], .array([]))
     let handoff = try XCTUnwrap(HarnessParentHandoffTestSupport.parentHandoffEntries(in: hub).last)
@@ -104,7 +106,7 @@ extension HarnessEngineTests {
       "子が休止する")
     XCTAssertEqual(
       try sessionInfoServerNames(hub, "s2"),
-      ["orbeharness", "home-tool", "kit-tool", "repo-tool"])
+      ["orbeharness", "orbecontrol", "home-tool", "kit-tool", "repo-tool"])
 
     XCTAssertTrue(try configStore.revokeRepositoryTrust(scope: scope))
     try configStore.setPluginEnabled(false, for: "kit", scope: .global)
@@ -113,7 +115,8 @@ extension HarnessEngineTests {
     pumpMain(
       until: { hub.sessionSnapshot(id: "s2")?.isConnected == false }, timeout: Support.timeout,
       "再開した子が休止する")
-    XCTAssertEqual(try sessionInfoServerNames(hub, "s2"), ["orbeharness", "home-tool"])
+    XCTAssertEqual(
+      try sessionInfoServerNames(hub, "s2"), ["orbeharness", "orbecontrol", "home-tool"])
   }
 
   /// `!session-info` の応答から、そのセッションが ACP で受け取った `mcpServers` の名前を取り出す。
