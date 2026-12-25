@@ -131,18 +131,32 @@ final class SessionEventCodingTests: XCTestCase {
     }
   }
 
-  func testUnsafeSessionIdIsUndecodable() {
+  func testAgentInitValidatesSessionId() {
+    let valid = SessionEvent.Agent(command: "claude", sessionId: "s-1")
+    XCTAssertEqual(valid?.command, "claude")
+    XCTAssertEqual(valid?.sessionId, "s-1")
+
     for bad in ["", "-", "-r", "--dangerously-skip-permissions", "-\u{0301}a", "a;b", "a b"] {
-      let encodedId = String(
-        data: (try? JSONSerialization.data(withJSONObject: [bad])) ?? Data(), encoding: .utf8)!
-        .dropFirst().dropLast()
-      let line = """
-        {"ts":"2027-01-15T08:00:00Z","event":"opened",\
-        "workspace":{"name":"w","rootPath":"/r"},"cwd":"/r",\
-        "agent":{"command":"claude","sessionId":\(encodedId)}}
-        """
+      XCTAssertNil(SessionEvent.Agent(command: "claude", sessionId: bad), bad)
+    }
+  }
+
+  func testUnsafeSessionIdIsUndecodable() throws {
+    for bad in ["", "-", "-r", "--dangerously-skip-permissions", "-\u{0301}a", "a;b", "a b"] {
+      let agentPayload: [String: Any] = ["command": "claude", "sessionId": bad]
+      let agentData = try JSONSerialization.data(withJSONObject: agentPayload)
       XCTAssertThrowsError(
-        try JSONDecoder().decode(SessionEvent.self, from: Data(line.utf8)), bad)
+        try JSONDecoder().decode(SessionEvent.Agent.self, from: agentData), bad)
+
+      let eventPayload: [String: Any] = [
+        "ts": "2027-01-15T08:00:00Z",
+        "event": "opened",
+        "workspace": ["name": "w", "rootPath": "/r"],
+        "cwd": "/r",
+        "agent": agentPayload,
+      ]
+      let eventData = try JSONSerialization.data(withJSONObject: eventPayload)
+      XCTAssertThrowsError(try JSONDecoder().decode(SessionEvent.self, from: eventData), bad)
     }
   }
 }

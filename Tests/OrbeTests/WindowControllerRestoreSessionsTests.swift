@@ -26,11 +26,11 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
 
   private func closed(
     _ id: String, rootPath: String, name: String = "gone", cwd: String = "/tmp/x"
-  ) -> SessionEvent {
+  ) throws -> SessionEvent {
     SessionEvent(
       ts: Date(), kind: .closed(origin: .process, reason: nil, title: nil),
       workspace: .init(name: name, rootPath: rootPath), cwd: cwd,
-      agent: .init(command: "orbe-test-agent", sessionId: id))
+      agent: try XCTUnwrap(SessionEvent.Agent(command: "orbe-test-agent", sessionId: id)))
   }
 
   private func results(_ result: Result<Any, ControlError>) throws -> [[String: Any]] {
@@ -40,8 +40,8 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
   func testRestoresIntoTheMatchingWorkspaceWithoutSelectingOrActivating() throws {
     let wc = try restore()
     let selected = try XCTUnwrap(wc.current.selectedTab)
-    wc.sessionLog.record(closed("b-1", rootPath: "/tmp/bg", cwd: "/tmp/bg/src"))
-    wc.sessionLog.record(closed("m-1", rootPath: "/tmp/main"))
+    wc.sessionLog.record(try closed("b-1", rootPath: "/tmp/bg", cwd: "/tmp/bg/src"))
+    wc.sessionLog.record(try closed("m-1", rootPath: "/tmp/main"))
 
     let rows = try results(wc.controlRestoreSessions(sessionIds: ["b-1", "m-1"]))
 
@@ -60,7 +60,7 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
   func testRestoringIntoTheEmptyFrontWorkspaceShowsTheTab() throws {
     let wc = try restore(mainTabs: 0)
     XCTAssertTrue(wc.model.contentIsEmpty, "前提: 前面 WS は空表示")
-    wc.sessionLog.record(closed("m-1", rootPath: "/tmp/main"))
+    wc.sessionLog.record(try closed("m-1", rootPath: "/tmp/main"))
 
     _ = try results(wc.controlRestoreSessions(sessionIds: ["m-1"]))
 
@@ -75,7 +75,7 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
 
   func testCreatesTheWorkspaceFromTheLogWhenNoneMatches() throws {
     let wc = try restore()
-    wc.sessionLog.record(closed("n-1", rootPath: "/tmp/new", name: "newws"))
+    wc.sessionLog.record(try closed("n-1", rootPath: "/tmp/new", name: "newws"))
 
     let rows = try results(wc.controlRestoreSessions(sessionIds: ["n-1"]))
 
@@ -90,7 +90,7 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
 
   func testStatusesAreIdempotentPerId() throws {
     let wc = try restore()
-    wc.sessionLog.record(closed("m-1", rootPath: "/tmp/main"))
+    wc.sessionLog.record(try closed("m-1", rootPath: "/tmp/main"))
     let live = try XCTUnwrap(wc.current.tabs.first)
     live.terminalBody!.applyReport(
       AgentHookReport(agent: "claude", state: "idle", sessionId: "live-1"))

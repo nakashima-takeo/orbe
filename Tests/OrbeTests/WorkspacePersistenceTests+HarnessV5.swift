@@ -72,6 +72,10 @@ extension WorkspacePersistenceTests {
         #"{"kind":"terminal","cwd":"/repo","conversationId":null}"#
       ),
       (
+        "terminal の agent.sessionId が非文字列",
+        #"{"kind":"terminal","cwd":"/repo","agent":{"command":"claude","sessionId":123}}"#
+      ),
+      (
         "harness に agent 値",
         #"{"kind":"harness","cwd":"/repo","conversationId":"\#(validId)","agent":{"command":"claude"}}"#
       ),

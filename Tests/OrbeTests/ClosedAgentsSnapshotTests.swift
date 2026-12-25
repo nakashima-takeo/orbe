@@ -11,11 +11,14 @@ final class ClosedAgentsSnapshotTests: OrbeTestCase {
     _ id: String, at seconds: TimeInterval, closed: SessionEvent.CloseOrigin? = nil,
     rootPath: String = "/repo", title: String? = nil
   ) -> SessionEvent {
-    SessionEvent(
+    guard let agent = SessionEvent.Agent(command: "claude", sessionId: id) else {
+      preconditionFailure("unsafe fixture sessionId: \(id)")
+    }
+    return SessionEvent(
       ts: base.addingTimeInterval(seconds),
       kind: closed.map { .closed(origin: $0, reason: nil, title: title) } ?? .opened,
       workspace: .init(name: "ws", rootPath: rootPath), cwd: rootPath + "/src/\(id)",
-      agent: .init(command: "claude", sessionId: id))
+      agent: agent)
   }
 
   func testItemsAreFilteredByRootPathExcludePresentAndRunNewestFirst() {

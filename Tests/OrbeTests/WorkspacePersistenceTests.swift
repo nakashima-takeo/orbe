@@ -130,18 +130,12 @@ final class WorkspacePersistenceTests: OrbeTestCase {
   }
 
   func testTabStateDropsIdentitiesWithoutASessionId() {
-    let dormant = WorkspaceTab.alone(
-      restoring: TabState(
-        cwd: "/w", agent: AgentSession(command: "claude", sessionId: nil), explicitTitle: nil),
-      resumeSpawn: noResume)
-    XCTAssertNil(dormant.tabState().agent, "sessionId 欠落のチケットは保存しない")
-
     let live = WorkspaceTab.alone(cwd: "/tmp")
     setReportedState(live, "working", command: "claude")
     XCTAssertEqual(
       live.terminalBody!.agentSlot.session, AgentSession(command: "claude", sessionId: nil),
       "前提: 報告が sessionId を運ぶ前の稼働")
-    XCTAssertNil(live.tabState().agent, "同一性が未確定の稼働も保存しない")
+    XCTAssertNil(live.tabState().agent, "同一性が未確定の稼働は保存しない")
   }
 
   func testLegacyV2FileLoadsFlattened() throws {

@@ -171,7 +171,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
       SessionEvent(
         ts: Date().addingTimeInterval(-90 * 60), kind: .opened,
         workspace: .init(name: "main", rootPath: "/tmp"), cwd: "/tmp/a\tb\u{202E}c\u{2066}d 🧑‍💻",
-        agent: .init(command: "claude", sessionId: oldId)),
+        agent: try XCTUnwrap(SessionEvent.Agent(command: "claude", sessionId: oldId))),
       to: XCTUnwrap(AgentSessionLog.fileURL))
     let recent = step(control, ["session", "log", "--since", "30m"], expect: sessionId)
     let columns = recent.split(separator: "\n").map {
@@ -231,7 +231,8 @@ final class OrbeCliProcessTests: OrbeTestCase {
       control.target.sessionLog.record(
         SessionEvent(
           ts: wholeSecond, kind: kind, workspace: .init(name: "main", rootPath: "/tmp"),
-          cwd: "/tmp", agent: .init(command: "claude", sessionId: wholeId)))
+          cwd: "/tmp",
+          agent: try XCTUnwrap(SessionEvent.Agent(command: "claude", sessionId: wholeId))))
     }
     let wholeISO = SessionEvent.iso8601(wholeSecond)
     XCTAssertTrue(wholeISO.hasSuffix(".000Z"), "前提: 秒ちょうどの at")

@@ -206,7 +206,7 @@ struct AgentSession: Codable, Equatable {
     sessionId = Self.sanitized(try c.decodeIfPresent(String.self, forKey: .sessionId))
   }
 
-  private static func sanitized(_ sessionId: String?) -> String? {
+  static func sanitized(_ sessionId: String?) -> String? {
     sessionId.flatMap { AgentSessionId.isSafe($0) ? $0 : nil }
   }
 }

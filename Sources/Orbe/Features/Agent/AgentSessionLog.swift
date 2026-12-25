@@ -23,7 +23,6 @@ final class AgentSessionLog {
   }
 
   func record(_ event: SessionEvent) {
-    guard AgentSessionId.isSafe(event.sessionId) else { return }
     events.append(event)
     guard let url = Self.fileURL else { return }
     do {

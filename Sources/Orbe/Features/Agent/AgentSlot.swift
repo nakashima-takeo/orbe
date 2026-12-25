@@ -52,7 +52,7 @@ struct AgentReport: Equatable {
 
 extension AgentSession {
   func updated(command: String, sessionId: String?) -> AgentSession {
-    let safeId = sessionId.flatMap { AgentCatalog.isSafeSessionId($0) ? $0 : nil }
+    let safeId = Self.sanitized(sessionId)
     return AgentSession(
       command: command,
       sessionId: safeId ?? (command == self.command ? self.sessionId : nil))

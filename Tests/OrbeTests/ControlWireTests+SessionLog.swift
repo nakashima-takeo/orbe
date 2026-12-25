@@ -5,12 +5,12 @@ import XCTest
 @testable import Orbe
 
 extension ControlWireTests {
-  private func event(_ id: String, at seconds: TimeInterval, closed: Bool) -> SessionEvent {
+  private func event(_ id: String, at seconds: TimeInterval, closed: Bool) throws -> SessionEvent {
     SessionEvent(
       ts: Date(timeIntervalSince1970: 1_800_000_000 + seconds),
       kind: closed ? .closed(origin: .process, reason: nil, title: nil) : .opened,
       workspace: .init(name: "w", rootPath: "/tmp"), cwd: "/tmp",
-      agent: .init(command: "claude", sessionId: id))
+      agent: try XCTUnwrap(SessionEvent.Agent(command: "claude", sessionId: id)))
   }
 
   private func events(_ response: [String: Any]?) -> [[String: Any]]? {
@@ -28,8 +28,8 @@ extension ControlWireTests {
   func testSessionLogReturnsFileOrderAndHonoursFilters() throws {
     let url = try XCTUnwrap(AgentSessionLog.fileURL)
     for e in [
-      event("a", at: 0, closed: false), event("b", at: 10, closed: false),
-      event("a", at: 20, closed: true), event("b", at: 30, closed: true),
+      try event("a", at: 0, closed: false), try event("b", at: 10, closed: false),
+      try event("a", at: 20, closed: true), try event("b", at: 30, closed: true),
     ] {
       try SessionLogWriter.append(e, to: url)
     }

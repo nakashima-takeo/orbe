@@ -90,7 +90,7 @@ extension ControlServer {
     guard let report else {
       return .failure(ControlError(code: -32602, message: "missing agent/state"))
     }
-    if let sessionId = report.sessionId, !AgentCatalog.isSafeSessionId(sessionId) {
+    if let sessionId = report.sessionId, !AgentSessionId.isSafe(sessionId) {
       throw p.invalid("sessionId")
     }
     guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
@@ -143,7 +143,7 @@ extension ControlServer {
       workspaceId = try p.optionalWorkspaceId()
       cwd = try p.optionalAbsolutePath("cwd")
       timeoutMs = try WaitTimeout.parse(p, default: WaitTimeout.launchDefaultMs)
-      guard AgentCatalog.isSafeSessionId(sessionId) else { throw p.invalid("sessionId") }
+      guard AgentSessionId.isSafe(sessionId) else { throw p.invalid("sessionId") }
     } catch {
       return conn.respond(id: id, result: .failure(error))
     }
@@ -158,7 +158,7 @@ extension ControlServer {
   {
     let ids = try p.strings("sessionIds")
     guard !ids.isEmpty, ids.count <= SessionLogLimits.restoreMaxIds,
-      ids.allSatisfy(AgentCatalog.isSafeSessionId)
+      ids.allSatisfy(AgentSessionId.isSafe)
     else { throw p.invalid("sessionIds") }
     return target.controlRestoreSessions(sessionIds: ids)
   }
