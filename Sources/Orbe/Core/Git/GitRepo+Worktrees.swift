@@ -163,12 +163,12 @@ extension GitRepo {
 
   func addWorktree(
     path: String, base: String, newBranch: GitNewBranch?, mainWorktree: String,
-    handle: GitRunner.Handle = .init(), completion: @escaping (GitFailure?) -> Void
+    completion: @escaping (GitFailure?) -> Void
   ) {
     createWorktree(
-      at: path, mainWorktree: mainWorktree, handle: handle, completion: completion
+      at: path, mainWorktree: mainWorktree, handle: .init(), completion: completion
     ) { done in
-      self.runWorktreeAdd(path: path, base: base, newBranch: newBranch, handle: handle) {
+      self.runWorktreeAdd(path: path, base: base, newBranch: newBranch, handle: .init()) {
         if case .hookTimedOut = $0 { done(nil) } else { done($0) }
       }
     }
