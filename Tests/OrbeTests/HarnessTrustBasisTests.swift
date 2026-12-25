@@ -82,6 +82,17 @@ final class HarnessTrustBasisTests: OrbeTestCase {
     XCTAssertEqual(try basis(of: child, in: snapshot), .workspace)
   }
 
+  func testAWorkspaceLocationThatIsNotAFolderTrustsNothingAboveIt() throws {
+    let repo = try repository("app")
+    let link = base.appendingPathComponent("link").path
+    try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: repo)
+
+    for location in ["\(repo)/removed", "\(repo)/a.txt"] {
+      XCTAssertEqual(try basis(of: repo, in: try snapshot(workspaces: [location])), .none, location)
+    }
+    XCTAssertEqual(try basis(of: repo, in: try snapshot(workspaces: [link])), .workspace)
+  }
+
   func testAWorkspaceInAHomeDirectoryUnderGitTrustsOnlyItsOwnFolder() throws {
     let home = try repository("home")
     let orbe = try folder("home/orbe")

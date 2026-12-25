@@ -228,6 +228,27 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
     XCTAssertEqual(wc.harnessConfigStore.trustedRepositories().map(\.scope), [target.scope])
   }
 
+  func testReopeningAgainWithoutTrustReplacesTheConnectionInProgressWithTheQuestion() throws {
+    let id = UUID()
+    seedConversation(id: id, cwd: library.root)
+    let wc = try openWindow(tabs: [
+      .terminal(cwd: workspace.root), .harness(cwd: library.root, conversationId: id),
+    ])
+    try Support.trust(library.root, in: wc.harnessConfigStore)
+    let tab = wc.current.tabs[1]
+    wc.select(.tab(tab))
+    let opened = try resolve(tab)
+    XCTAssertTrue(opened.body.isConnecting, "前提: 会話を再開している")
+    let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: library.root))
+    XCTAssertTrue(try wc.harnessConfigStore.revokeRepositoryTrust(scope: target.scope))
+
+    wc.loadAndBindConversation(body: opened.body, tab: tab, workspace: wc.current)
+
+    XCTAssertFalse(opened.body.isConnecting, "前の接続を残さない")
+    XCTAssertEqual(
+      opened.stream.trustPrompt.request, HarnessTrustRequest(target: target, start: .resume))
+  }
+
   private func seedConversation(id: UUID, cwd: String) {
     let store = HarnessConversationStore.open(pruneOnOpen: false)
     defer { store.close() }

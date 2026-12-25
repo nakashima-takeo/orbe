@@ -64,8 +64,23 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertEqual(env.wc.harnessConfigStore.trustedRepositories(), [])
   }
 
+  func testTheTrustPromptClosesTheStashPopoverAndTakesTheKeys() throws {
+    let env = try makeTrustPromptWindow()
+    let (wc, window, stream) = (env.wc, env.window, env.stream)
+    window.makeFirstResponder(try awaitMountedComposer(stream: stream, window: window))
+    wc.showHarnessStashPopover(for: env.tab)
+    XCTAssertEqual(wc.model.overlay, .harnessStashPopover, "前提: Stash を開いている")
+
+    env.ask()
+    let dock = try awaitMountedDockFocus(stream: stream, window: window)
+    pumpMain(until: { window.firstResponder === dock }, "確認カードへ焦点を移す")
+    XCTAssertEqual(wc.model.overlay, .none)
+    XCTAssertEqual(stream.focusCoordinator.activeFocus, .dock)
+  }
+
   private struct TrustPromptWindow {
     let wc: WindowController
+    let tab: WorkspaceTab
     let window: OrbeWindowFake
     let stream: HarnessStreamModel
     let target: HarnessRepositoryTarget
@@ -99,7 +114,7 @@ extension HarnessWindowFocusAndRoutingTests {
           model: nil, agentSessionId: "a1", entries: [.message(text: "過去")])
       ])
     return TrustPromptWindow(
-      wc: wc, window: window, stream: stream, target: target,
+      wc: wc, tab: tab, window: window, stream: stream, target: target,
       ask: {
         body.failFreshConnectImmediately(
           draft: draft, environment: environment, failure: .repositoryUntrusted(target),
