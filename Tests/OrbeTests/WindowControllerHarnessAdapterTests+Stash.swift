@@ -154,7 +154,7 @@ extension WindowControllerHarnessAdapterTests {
       XCTAssertEqual(
         wc.reconcileHarnessTabsAfterChange(
           .adapterCommandChanged(kind: .claude, scope: .global, workspaceId: wc.current.id)),
-        sends, name)
+        sends ? [.claude] : [], name)
       XCTAssertEqual(body.isConnecting, sends, name)
       XCTAssertEqual(body.stash.items, itemsBefore, "\(name): 送り終えるまで一覧の正本に残る")
       XCTAssertEqual(stream.composer.draft, "書きかけ", name)

@@ -32,16 +32,20 @@ extension WindowController {
     MainActor.assumeIsolated { harnessRuntime.pruneUnusedAdaptersOnLaunch() }
   }
 
-  /// アダプタ操作の完了通知、フォールバック判定材料の変更通知、未接続時取得が使うカスタムアダプタコマンドの
-  /// 参照口、`ListModels` と役割あり子の起動判定が使う workspace 別の実効設定を結線する。復元より前に呼び、復元で表示されるハーネスタブの取得にも効かせる。
+  /// アダプタの使えるかどうかの変化とフォールバック判定材料の変更の通知、未接続時取得が使うカスタムアダプタコマンドの
+  /// 参照口、`ListModels`・役割あり子の起動判定・自動導入が使う workspace 別の実効設定を結線する。復元より前に呼び、復元で表示されるハーネスタブの取得にも効かせる。
   func wireHarnessRuntime() {
     MainActor.assumeIsolated {
-      harnessAdapterCoordinator.onAdapterAvailable = { [weak self] kind in
-        guard let self else { return false }
+      harnessAdapterCoordinator.onAvailabilityChange = { [weak self] change in
+        guard let self else { return [] }
         // 自動再接続の裁定を、判定材料の変更通知が全候補不可を解除するより先に済ませる。
-        let didStartAutoRetry = self.reconcileHarnessTabsAfterChange(.adapterAvailable(kind))
-        self.harnessRuntime.invalidateAdapterConfiguration(for: kind)
-        return didStartAutoRetry
+        let retriedKinds = self.reconcileHarnessTabsAfterChange(
+          .adapterAvailabilityChanged(change.kinds))
+        self.harnessRuntime.notifyFallbackPolicyChanged(.adapterConfiguration(change.kinds))
+        if change.replacedInstallation {
+          for kind in change.kinds { self.harnessRuntime.invalidateAdapterConfiguration(for: kind) }
+        }
+        return retriedKinds
       }
       harnessRuntime.onFallbackPolicyChanged = { [weak self] _ in
         self?.refreshFallbackUnavailableHarnessTabs()
@@ -66,6 +70,12 @@ extension WindowController {
       harnessRuntime.conversationsInTabs = { [weak self] in
         guard let self, self.harnessRuntime.areSavedTabsKnown else { return nil }
         return self.store.openHarnessConversationIds
+      }
+      harnessRuntime.allWorkspaceSettings = { [weak self] in
+        guard let self else { return [] }
+        return self.workspaces.map {
+          self.settingsStore.effective(override: $0.settingsOverride)
+        }
       }
     }
   }

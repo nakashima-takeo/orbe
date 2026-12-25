@@ -146,42 +146,49 @@ extension EditorPaneView {
   }
 
   /// 骨・リンクから `mode` で開いて Files の画面を選ぶ。読めないときは beep（`open_file` と同じ理由でエラー面は持たない）し、
-  /// 画面を選ばない。開けたら文書を見せる（→ `revealOpened`）。
-  /// 見せ方は、行指定があればコード表示、見出し `heading` の指定があれば整形表示（その見出しへ送る）、ほかは `form`（→
-  /// `EditorSession.open`）。
+  /// 画面を選ばない。開けたら `target` の所を見せる（→ `revealOpened`）。`form` は開くときの見せ方（→ `EditorSession.open`）。
   func open(
     _ url: URL, as mode: EditorSession.OpenMode, form: DocumentForm? = nil,
-    lines: UntrustedLink.LineTarget? = nil, heading: String? = nil
+    at target: DocumentTarget? = nil
   ) {
     guard let group else { return }
     let document: EditorDocument
     do {
-      document = try group.editor.open(
-        url, as: mode, form: lines != nil ? .code : heading != nil ? .rendered : form,
-        countsAsOpened: true)
+      document = try group.editor.open(url, as: mode, form: form, countsAsOpened: true)
     } catch {
       NSSound.beep()
       return
     }
     group.editor.selectScreen(.files)
-    revealOpened(document, lines: lines, heading: heading)
+    revealOpened(document, at: target)
   }
 
-  /// 開いた文書のツリーの行を選択し、行指定があればコード表示に替え、配置を確定させて該当行（範囲なら選択）を中央へ送り、
-  /// 見出し `heading` の指定があれば整形表示のその見出しへ送り、焦点を面へ移す。
-  func revealOpened(
-    _ document: EditorDocument, lines: UntrustedLink.LineTarget?, heading: String? = nil
-  ) {
+  /// 開いた文書のツリーの行を選択し、`target` の所を見せて、焦点を面へ移す。人が指した行はコード表示に替えて見せ、見出しは
+  /// 整形表示に替えて見せる。Orbe が補った行は、今の見せ方のまま見せる。
+  func revealOpened(_ document: EditorDocument, at target: DocumentTarget?) {
     tree.reveal(document.url)
-    if let lines {
+    switch target {
+    case .pointed(let lines):
       group?.editor.setForm(.code, of: document.url)
-      layoutSubtreeIfNeeded()
-      let range = Self.selectionRange(for: lines, in: document.text)
-      document.surface.selectedRange = range
-      document.surface.reveal(range, policy: .center)
+      reveal(lines, in: document)
+    case .suggested(let lines):
+      reveal(lines, in: document)
+    case .heading(let heading):
+      group?.editor.setForm(.rendered, of: document.url)
+      rendered?.reveal(heading: heading)
+    case nil: break
     }
-    if let heading { rendered?.reveal(heading: heading) }
     focusEditor()
+  }
+
+  /// 本体に出ている文書の行 `lines` を見せる。コード表示なら、配置を確定させてから選択し（1 行ならカーソルを置く）、中央へ送る。
+  /// 整形表示なら、始まりの行を上端に置く。
+  private func reveal(_ lines: UntrustedLink.LineTarget, in document: EditorDocument) {
+    let range = Self.selectionRange(for: lines, in: document.text)
+    if let rendered { return rendered.reveal(ReadingPosition(offset: range.location)) }
+    layoutSubtreeIfNeeded()
+    document.surface.selectedRange = range
+    document.surface.reveal(range, policy: .center)
   }
 
   /// 行指定（1 起算）を本文の UTF-16 選択区間へ変換する（文書行数を超える番号は最終行へ丸める）。

@@ -7,8 +7,8 @@ import XCTest
 
 /// ログからファイルを開く操作を、実 `WindowController` の面の切り替え・行の選択・シートで守る。
 ///
-/// 壊れると何が起きるか。開けないファイルで会話の画面が失われる。作業場所の外のファイルが確認なしで開く。行を指した
-/// Markdown へのリンクを押しても、指した行が見えない。
+/// 壊れると何が起きるか。開けないファイルで会話の画面が失われる。作業場所の外のファイルが確認なしで開く。Markdown への
+/// 行を指したリンクを押しても、指した行が見えない。変わった所や、リンクの指す見出しを、開いた文書の中で探すことになる。
 @MainActor
 final class HarnessFileOpenWindowTests: OrbeTestCase {
   private struct Fixture {
@@ -16,6 +16,7 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     let controller: WindowController
     let tab: WorkspaceTab
     let cwd: URL
+    var pane: EditorPaneView { tab.group.view.editor }
 
     @MainActor
     func open(_ path: String, _ position: HarnessFileOpenRequest.Position? = nil) {
@@ -24,8 +25,8 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     }
   }
 
-  private func makeFixture() throws -> Fixture {
-    let cwd = TestScratch.caseDir.appendingPathComponent("work", isDirectory: true)
+  private func makeFixture(cwd folder: URL? = nil) throws -> Fixture {
+    let cwd = folder ?? TestScratch.caseDir.appendingPathComponent("work", isDirectory: true)
     try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true)
     AppStatePersistence.save(AppStateFile(preferredLanguage: Language.ja.rawValue))
     let state = WorkspacesFile(
@@ -76,7 +77,7 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     try write(lines.joined(separator: "\n") + "\n", "a.swift", in: fx.cwd)
 
     let fragment = lines[118..<123].joined(separator: "\n")
-    fx.open("a.swift", .diffLine(number: 2, newText: fragment))
+    fx.open("a.swift", .pointed(.diff(number: 2, newText: fragment)))
     flush(fx.window)
     XCTAssertTrue(fx.controller.editorShownTab === fx.tab)
     XCTAssertNil(fx.window.attachedSheet)
@@ -92,13 +93,21 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     XCTAssertEqual(Double(middle), 119, accuracy: 2, "該当行が中央にある")
     XCTAssertTrue(fx.window.firstResponder === document.surface.placeView)
 
-    fx.open("a.swift", .diffLine(number: 1, newText: "消えた行"))
+    fx.open("a.swift", .pointed(.diff(number: 1, newText: "消えた行")))
     XCTAssertEqual(
       document.surface.selectedRange, NSRange(location: document.text.lineStart(119), length: 0),
       "行が決まらなければ動かさない")
-    fx.open("a.swift", .lines(.line(3)))
+    fx.open("a.swift", .pointed(.file(.line(3))))
     XCTAssertEqual(
       document.surface.selectedRange, NSRange(location: document.text.lineStart(2), length: 0))
+
+    fx.open("a.swift", .suggested(.diff(number: 2, newText: fragment)))
+    XCTAssertEqual(
+      document.surface.selectedRange, NSRange(location: document.text.lineStart(119), length: 0),
+      "Orbe が補った行へも送る")
+    fx.open("a.swift", .suggested(.file(.line(60))))
+    XCTAssertEqual(
+      document.surface.selectedRange, NSRange(location: document.text.lineStart(59), length: 0))
   }
 
   private static let markdownLines = (1...200).map { "- 項目 \($0)" }
@@ -126,8 +135,9 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
       fx.window.firstResponder === document.surface.placeView, name, file: file, line: sourceLine)
   }
 
-  /// 行が決まる Markdown は、整形表示ではなくコード表示で開いて、その行を見せる。
-  func testMarkdownWithLineOpensInCodeFormAtLine() throws {
+  /// 人が指した行が決まる Markdown は、整形表示ではなくコード表示で開いて、その行を見せる。コード表示で開いている文書は、
+  /// Orbe が補った行も、コード表示のまま見せる。
+  func testMarkdownWithPointedLineOpensInCodeFormAtLine() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     try bundleRenderedPage()
     let fx = try makeFixture()
@@ -135,17 +145,21 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     try write(text, "lines.md", in: fx.cwd)
     try write(text, "diff.md", in: fx.cwd)
 
-    fx.open("lines.md", .lines(.line(120)))
+    fx.open("lines.md", .pointed(.file(.line(120))))
     flush(fx.window)
     try assertCodeForm(of: "lines.md", at: 120, fx)
 
     let fragment = Self.markdownLines[118..<123].joined(separator: "\n")
-    fx.open("diff.md", .diffLine(number: 2, newText: fragment))
+    fx.open("diff.md", .pointed(.diff(number: 2, newText: fragment)))
     flush(fx.window)
     try assertCodeForm(of: "diff.md", at: 120, fx)
+
+    fx.open("lines.md", .suggested(.file(.line(60))))
+    flush(fx.window)
+    try assertCodeForm(of: "lines.md", at: 60, fx)
   }
 
-  /// 行が決まらない Markdown は整形表示で開く。整形表示で読んでいる文書も、行を指定して開けばコード表示に替わり、
+  /// 行が決まらない Markdown は整形表示で開く。整形表示で読んでいる文書も、人が行を指して開けばコード表示に替わり、
   /// 読んでいた所ではなくその行を見せる。
   func testRenderedMarkdownSwitchesToCodeFormOnlyWhenLineIsKnown() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
@@ -157,7 +171,7 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     fx.open("a.md")
     let document = try XCTUnwrap(editor.activeDocument)
     XCTAssertEqual(editor.form(of: document.url), .rendered)
-    fx.open("a.md", .diffLine(number: 1, newText: "消えた行"))
+    fx.open("a.md", .pointed(.diff(number: 1, newText: "消えた行")))
     XCTAssertEqual(editor.form(of: document.url), .rendered, "行が決まらなければ見せ方を変えない")
 
     let rendered = try XCTUnwrap(fx.controller.editorSurfaces.rendered)
@@ -167,9 +181,108 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     try rendered.run("document.scrollingElement.scrollTop = 600")
     pumpMain(until: { stack.place != start }, "読んでいる所が届く")
 
-    fx.open("a.md", .lines(.line(150)))
+    fx.open("a.md", .pointed(.file(.line(150))))
     flush(fx.window)
     try assertCodeForm(of: "a.md", at: 150, fx)
+  }
+
+  private static let prose: [String] = {
+    func words(_ range: ClosedRange<Int>) -> [String] {
+      range.flatMap { [String(format: "語%04d", $0), ""] }
+    }
+    let details = ["<details><summary>折りたたみ</summary>", "", "畳んだ字", "", "</details>", ""]
+    return words(1...200) + details + words(201...300)
+  }()
+
+  private func proseLine(of word: String) throws -> Int {
+    try XCTUnwrap(Self.prose.firstIndex(of: word)) + 1
+  }
+
+  private func assertRenderedTop(
+    is word: String, _ message: String, _ fx: Fixture,
+    file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    let document = try XCTUnwrap(fx.tab.group.editor.activeDocument, file: file, line: line)
+    XCTAssertEqual(
+      fx.tab.group.editor.form(of: document.url), .rendered, message, file: file, line: line)
+    let view = try XCTUnwrap(fx.controller.editorSurfaces.rendered, file: file, line: line)
+    view.waitShown(in: fx.pane, file: file, line: line)
+    let limit = try view.lineHeight() * 2
+    var top = Double.infinity
+    let isAtTop = try waitUntil(10) {
+      top = try view.top(of: word) ?? .infinity
+      return abs(top) <= limit
+    }
+    XCTAssertTrue(isAtTop, "\(message): 「\(word)」は上端から \(top) px", file: file, line: line)
+  }
+
+  func testSuggestedLineComesToTheTopOfTheRenderedForm() throws {
+    try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
+    try bundleRenderedPage()
+    let fx = try makeFixture()
+    try write(Self.prose.joined(separator: "\n"), "a.md", in: fx.cwd)
+    func openSuggested(_ word: String) throws {
+      fx.open("a.md", .suggested(.file(.line(try proseLine(of: word)))))
+      flush(fx.window)
+    }
+
+    try openSuggested("語0150")
+    try assertRenderedTop(is: "語0150", "新しく開いた文書", fx)
+
+    let view = try XCTUnwrap(fx.controller.editorSurfaces.rendered)
+    let serial = try XCTUnwrap(
+      view.run("return OrbeView.shown.serial", in: RenderedPage.world) as? Int)
+    fx.open("a.md", .suggested(.file(.line(try proseLine(of: "畳んだ字")))))
+    try XCTUnwrap(fx.pane.rendered).didReceive(
+      "place", ["serial": serial, "line": 1, "column": 1, "shift": 0.0], at: nil)
+    try view.waitVisible("畳んだ字")
+    try assertRenderedTop(is: "畳んだ字", "見えている文書の折りたたみの中（移る前の位置が遅れて届いた）", fx)
+
+    fx.controller.toggleEditorFace()
+    flush(fx.window)
+    XCTAssertNil(fx.controller.editorShownTab, "前提: 会話の画面へ戻る")
+    try openSuggested("語0050")
+    try assertRenderedTop(is: "語0050", "会話の画面から開き直した文書", fx)
+  }
+
+  func testSuggestedLineComesToTheTopOfADocumentBorrowedByTheDiff() throws {
+    try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
+    try bundleRenderedPage()
+    let repo = try TempGitRepo()
+    let text = Self.prose.joined(separator: "\n")
+    try repo.write("a.md", text)
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    try repo.write("a.md", "足した段落\n\n" + text)
+    let fx = try makeFixture(cwd: URL(fileURLWithPath: repo.root, isDirectory: true))
+    fx.controller.toggleEditorFace()
+    let diff = try fx.tab.group.editor.openDiff(
+      EditorDiff.Key(root: repo.root, path: "a.md", kind: .workingTree))
+    fx.tab.group.editor.selectScreen(.changes)
+    flush(fx.window)
+    pumpMain(until: { diff.placement == .placed }, "前提: 差分が出る")
+    fx.controller.toggleEditorFace()
+    flush(fx.window)
+
+    let changed = try proseLine(of: "語0150")
+    let fragment = Self.prose[(changed - 3)..<(changed + 2)].joined(separator: "\n")
+    fx.open("a.md", .suggested(.diff(number: 3, newText: fragment)))
+    flush(fx.window)
+    try assertRenderedTop(is: "語0150", "差分に面を貸していた文書", fx)
+  }
+
+  func testHeadingLinkShowsTheHeadingInTheRenderedForm() throws {
+    try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
+    try bundleRenderedPage()
+    let fx = try makeFixture()
+    let text = (Self.prose + ["## 表示", ""] + Self.prose).joined(separator: "\n")
+    try write(text, "a.md", in: fx.cwd)
+    fx.open("a.md", .pointed(.file(.line(41))))
+    flush(fx.window)
+    try assertCodeForm(of: "a.md", at: 41, fx)
+
+    fx.open("a.md", .heading("%E8%A1%A8%E7%A4%BA"))
+    flush(fx.window)
+    try assertRenderedTop(is: "表示", "見出し", fx)
   }
 
   /// 会話から開くのは人の操作なので、書かれている外部の画像が、押さなくても出る。

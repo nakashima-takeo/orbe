@@ -64,11 +64,12 @@ struct HarnessSettingsContext {
     HarnessSettingsSession(context: self)
   }
 
-  /// このコンテキストが所有する `adapterResolver` と `resolveModelOptions` を結合して統合カタログを返す。
+  /// 3 CLI のアダプタ診断と `resolveModelOptions` を結合した統合カタログ。
   func modelCatalog(settings: EffectiveSettings) -> HarnessModelCatalogSnapshot {
     HarnessModelCatalog.snapshot(
       settings: settings,
       adapterResolver: adapterResolver,
+      installingKinds: adapterCoordinator.installingKinds,
       resolveOptions: resolveModelOptions
     )
   }

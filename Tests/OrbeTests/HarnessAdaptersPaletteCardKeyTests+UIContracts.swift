@@ -56,7 +56,7 @@ extension HarnessAdaptersPaletteCardKeyTests {
   ) throws -> (HarnessAdapterCommandEditorModel, [String]) {
     let editor = HarnessAdapterCommandEditorModel(
       kind: .claude, globalSaved: globalSaved, workspaceSaved: workspaceSaved,
-      adapterResolver: resolver)
+      adapterResolver: resolver, installingKinds: { [] })
     let view = HarnessAdapterCommandEditorView(editor: editor)
       .frame(width: 520)
       .environment(\.localization, l10n)
@@ -79,9 +79,9 @@ extension HarnessAdaptersPaletteCardKeyTests {
     // 1. 実解決エラー（node 欠落等）＋ .updateAvailable → 「更新」ではなく「要確認」が勝つ。
     let brokenStatus = HarnessAdapterStatus(
       kind: .claude, customCommand: nil, managedState: .installed(manifest), detectedPath: nil,
-      nodeToolchain: .init(node: nil, npm: nil), activeSource: nil,
-      updateState: .updateAvailable(installed: v1, latest: v2),
-      resolutionError: .missingNodeRuntime(.claude))
+      nodeToolchain: .init(node: nil, npm: nil),
+      resolution: .failed(.missingNodeRuntime(.claude)),
+      updateState: .updateAvailable(installed: v1, latest: v2))
     let brokenTexts = try renderListRowTexts(
       kind: .claude, status: brokenStatus, coordinator: coord, l10n: ja)
     XCTAssertTrue(brokenTexts.contains(ja.string(.harnessAdapterBadgeCheck)), "\(brokenTexts)")
@@ -90,8 +90,8 @@ extension HarnessAdaptersPaletteCardKeyTests {
     // 2. 操作エラー（errorByKind）＋利用可能 .upToDate → 「最新」ではなく「要確認」が勝つ。
     let readyUpToDate = HarnessAdapterStatus(
       kind: .claude, customCommand: nil, managedState: .installed(manifest), detectedPath: nil,
-      nodeToolchain: .init(node: "/usr/bin/node", npm: nil), activeSource: .managed(manifest),
-      updateState: .upToDate(version: v1), resolutionError: nil)
+      nodeToolchain: .init(node: "/usr/bin/node", npm: nil),
+      resolution: .launchable(.managed(manifest)), updateState: .upToDate(version: v1))
     coord.applyPreviewState(errorByKind: [.claude: .httpError(statusCode: 500)])
     let opErrTexts = try renderListRowTexts(
       kind: .claude, status: readyUpToDate, coordinator: coord, l10n: ja)
@@ -115,8 +115,9 @@ extension HarnessAdaptersPaletteCardKeyTests {
 
     let readyUpdate = HarnessAdapterStatus(
       kind: .claude, customCommand: nil, managedState: .installed(manifest), detectedPath: nil,
-      nodeToolchain: .init(node: "/usr/bin/node", npm: nil), activeSource: .managed(manifest),
-      updateState: .updateAvailable(installed: v1, latest: v2), resolutionError: nil)
+      nodeToolchain: .init(node: "/usr/bin/node", npm: nil),
+      resolution: .launchable(.managed(manifest)),
+      updateState: .updateAvailable(installed: v1, latest: v2))
     let cleanUpdateTexts = try renderListRowTexts(
       kind: .claude, status: readyUpdate, coordinator: coord, l10n: ja)
     XCTAssertTrue(cleanUpdateTexts.contains(ja.format(.harnessAdapterBadgeUpdate, v2.description)))
@@ -124,8 +125,8 @@ extension HarnessAdaptersPaletteCardKeyTests {
 
     let missingStatus = HarnessAdapterStatus(
       kind: .claude, customCommand: nil, managedState: .notInstalled, detectedPath: nil,
-      nodeToolchain: .init(node: nil, npm: nil), activeSource: nil, updateState: nil,
-      resolutionError: .adapterNotInstalled(.claude))
+      nodeToolchain: .init(node: nil, npm: nil),
+      resolution: .failed(.adapterNotInstalled(.claude)), updateState: nil)
     let missingTexts = try renderListRowTexts(
       kind: .claude, status: missingStatus, coordinator: coord, l10n: ja)
     XCTAssertTrue(

@@ -23,6 +23,10 @@ final class HarnessRuntime {
   let areSavedTabsKnown: Bool
   /// タブで開いている会話。休眠中のタブも含む。分からなければ nil。
   var conversationsInTabs: @MainActor () -> Set<UUID>? = { nil }
+  /// 全 workspace の実効設定。
+  var allWorkspaceSettings: @MainActor () -> [EffectiveSettings] = { [] }
+  /// 検出できた CLI のアダプタを自動で導入するか。導入は通信を伴い、隔離起動の保存先は使い捨てなので、隔離起動では導入しない。
+  var installsAdaptersAutomatically = !StateDir.isIsolated
   /// フォールバックの判定材料（優先順・温存・使用量・切替条件・アダプタ構成）の変更リビジョン。
   let policySignals = HarnessFallbackPolicySignals()
   /// 判定材料の変更を `WindowController` へ伝える（全候補不可バナーの再評価・開いているパレットの同期）。
@@ -67,18 +71,37 @@ final class HarnessRuntime {
     wireFallbackPolicy()
   }
 
-  /// アダプタの導入・更新・削除・カスタムコマンド変更を、使用量とモデル候補の取得へ一括で伝える。
+  /// 起動するアダプタの変更（導入・更新・削除・カスタムコマンド変更）を、使用量とモデル候補の取得へ伝える。
   func invalidateAdapterConfiguration(for kind: HarnessAgentKind) {
     usageStore.invalidateAdapterConfiguration(for: kind)
     modelProbeStore.invalidateAdapterConfiguration(for: kind)
-    notifyFallbackPolicyChanged(.adapterConfiguration(kind))
   }
 
-  /// 前面でない workspace のカスタムコマンド変更を伝える。使用量は前面 workspace のコマンドで取得するため触らず、
-  /// モデル候補の取り直しと、その CLI のアダプタ構成の変更としての判定材料の変更通知（1 回）だけを起こす。
-  func invalidateBackgroundWorkspaceAdapterConfiguration(for kind: HarnessAgentKind) {
-    modelProbeStore.invalidateAdapterConfiguration(for: kind)
-    notifyFallbackPolicyChanged(.adapterConfiguration(kind))
+  /// 3 CLI のアダプタの診断。導入中の CLI は使えるものとして扱う。
+  func inspectAdapters(
+    settings: EffectiveSettings, path: String? = nil
+  ) -> [HarnessAgentKind: HarnessAdapterStatus] {
+    adapterResolver.inspectAll(
+      settings: settings, installingKinds: adapterCoordinator.installingKinds, path: path)
+  }
+
+  /// 起動コマンドの解決口。子の起動や再開のたびに最新の設定で解決する。どの起動元でも解決できない CLI が導入中なら、
+  /// 導入の完了を待って解決し直す。待つ側の取消は導入を止めない。
+  func makeAdapterLauncher(
+    settings: @escaping @MainActor () -> EffectiveSettings
+  ) -> HarnessAdapterLauncher {
+    { [adapterResolver, adapterCoordinator] kind in
+      while true {
+        do {
+          return try adapterResolver.resolveCommand(for: kind, settings: settings())
+        } catch HarnessAdapterError.adapterNotInstalled {
+          guard let install = adapterCoordinator.installTask(for: kind) else {
+            throw HarnessAdapterError.adapterNotInstalled(kind)
+          }
+          try await HarnessTaskWait.value(of: install)
+        }
+      }
+    }
   }
 
   /// 設定 DB・使用量の変更を判定材料の変更として集約し、会話レジストリへ起動判定・手動選択の記録・回復待ちの
@@ -153,6 +176,9 @@ final class HarnessRuntime {
     }
     modelProbeStore.commitModelCache = { [weak hubRegistry] kind, choice, origin in
       hubRegistry?.commitModelCache(kind: kind, choice: choice, origin: origin) ?? .failed
+    }
+    modelProbeStore.installTask = { [weak adapterCoordinator] kind in
+      adapterCoordinator?.installTask(for: kind)
     }
     hubRegistry.onModelCacheUpdated = { [weak modelProbeStore] kind, choice in
       guard !choice.options.isEmpty else { return }
@@ -242,6 +268,7 @@ final class HarnessRuntime {
     HarnessModelCatalog.snapshot(
       settings: settings,
       adapterResolver: adapterResolver,
+      installingKinds: adapterCoordinator.installingKinds,
       hubRegistry: hubRegistry,
       currentHub: currentHub
     )

@@ -12,13 +12,15 @@ final class HarnessPromptPreviewSubpaletteController: SettingsSubpaletteControll
   init(context: HarnessSettingsContext, host: SettingsSubpaletteHost) {
     self.context = context
     self.host = host
-    // 全体優先順の先頭 → 直近に手動で選んだ CLI → 導入済みの先頭（どれも無ければプレビュー側の既定）。
+    // 全体優先順の先頭 → 直近に手動で選んだ CLI → 使える先頭の CLI（導入中を含む。どれも無ければプレビュー側の既定）。
     let config = context.configStore.snapshot()
     let initialAgent =
       config.resolveGlobalFallbackPriority(workspaceId: context.workspaceId).effective.first?.kind
       ?? config.lastManualSelection()?.kind
       ?? HarnessAdapterResolver.resolveFirstAvailableKind(
-        from: context.adapterResolver.inspectAll(settings: host.effectiveWorkspaceSettings))
+        from: context.adapterResolver.inspectAll(
+          settings: host.effectiveWorkspaceSettings,
+          installingKinds: context.adapterCoordinator.installingKinds))
     self.previewModel = HarnessPromptPreviewModel(context: context, initialAgent: initialAgent)
   }
 

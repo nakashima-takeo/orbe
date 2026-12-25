@@ -44,7 +44,8 @@ enum HarnessAdapterError: Error, LocalizedError, Equatable, Sendable {
     }
   }
 
-  /// 「ACP アダプタを設定」遷移時のフォーカス先 CLI（全未導入・共通パス異常などは `nil`）。
+  /// エラーが指す CLI（全未導入・共通パス異常などは `nil`）。「ACP アダプタを設定」の遷移先と、失敗が解消したかの
+  /// 判定に使う。
   var focusKind: HarnessAgentKind? {
     switch self {
     case .adapterNotInstalled(let kind), .invalidCustomCommand(let kind, _),

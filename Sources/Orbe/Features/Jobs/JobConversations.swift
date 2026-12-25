@@ -152,9 +152,7 @@ final class JobConversations {
   }
 
   private func launcher(for workspace: UUID) -> HarnessAdapterLauncher {
-    runtime.adapterResolver.makeLauncher { [self] in
-      MainActor.assumeIsolated { settings(of: workspace) }
-    }
+    runtime.makeAdapterLauncher { [self] in settings(of: workspace) }
   }
 
   private static func message(
@@ -194,7 +192,8 @@ extension JobConversations {
     while true {
       let settings = settings(of: workspace)
       let inspection = HarnessWorkspaceInspection.make(
-        settings: settings, workspaceId: workspace, runtime: runtime)
+        settings: settings, workspaceId: workspace, runtime: runtime,
+        adapterStatuses: runtime.inspectAdapters(settings: settings))
       let resolution = HarnessFallbackResolver.resolveAgentLaunch(
         try Self.launchRequest(of: step, role: role, inspection),
         modelOptions: { kind in

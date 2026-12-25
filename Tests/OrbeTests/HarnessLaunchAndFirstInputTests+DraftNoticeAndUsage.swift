@@ -34,8 +34,8 @@ extension HarnessLaunchAndFirstInputTests {
       environment: HarnessDraftEnvironment(adapterStatuses: [
         .claude: HarnessAdapterStatus(
           kind: .claude, customCommand: "bad-cmd", managedState: .notInstalled, detectedPath: nil,
-          nodeToolchain: HarnessNodeToolchain(node: nil, npm: nil), activeSource: nil,
-          updateState: nil, resolutionError: configError),
+          nodeToolchain: HarnessNodeToolchain(node: nil, npm: nil),
+          resolution: .failed(configError), updateState: nil),
         .codex: DesignSceneFixtures.harnessAdapterStatus(.codex, available: true),
         .agy: DesignSceneFixtures.harnessAdapterStatus(.agy, available: true),
       ]))
@@ -79,7 +79,9 @@ extension HarnessLaunchAndFirstInputTests {
     uptime += 1_000
     try XCTUnwrap(wc.model.harnessModelPalette).tap("codex/option/gpt-5.4")
     XCTAssertNil(wc.model.harnessModelPalette, "確定と同じターンでポップオーバーを閉じる")
-    XCTAssertEqual(body.draftConfig, HarnessDraftConfig(kind: .codex, model: "gpt-5.4"))
+    XCTAssertEqual(
+      body.draftConfig,
+      HarnessDraftConfig(kind: .codex, model: "gpt-5.4", selectionIsFixed: true))
     XCTAssertEqual(
       wc.harnessConfigStore.snapshot().lastManualSelection(),
       HarnessManualSelection(kind: .codex, model: "gpt-5.4"))
@@ -96,7 +98,8 @@ extension HarnessLaunchAndFirstInputTests {
     usageProvider.calls.set([])
     uptime += 1_000
     try XCTUnwrap(wc.model.harnessModelPalette).tap("agy/default")
-    XCTAssertEqual(body.draftConfig, HarnessDraftConfig(kind: .agy, model: nil))
+    XCTAssertEqual(
+      body.draftConfig, HarnessDraftConfig(kind: .agy, model: nil, selectionIsFixed: true))
     XCTAssertEqual(
       wc.harnessConfigStore.snapshot().lastManualSelection(),
       HarnessManualSelection(kind: .agy, model: nil))

@@ -161,7 +161,8 @@ enum HarnessFallbackPolicyChangeReason: Equatable, Sendable {
   case config(HarnessConfigChangeKind)
   case usage(HarnessAgentKind)
   case settings
-  case adapterConfiguration(HarnessAgentKind)
+  /// アダプタが使えるかどうか、または起動するアダプタが変わった CLI。
+  case adapterConfiguration(Set<HarnessAgentKind>)
 }
 
 /// フッター帯・Usage・`⌘M`・設定パレットが 1 つだけ購読する、フォールバック判定材料の変更リビジョン。

@@ -20,12 +20,14 @@ enum HarnessTabUnavailableReason: Equatable {
 }
 
 /// 0 ターン目ドラフトで選ぶ接続構成（CLI・モデル・承認ポリシー）。
-/// 不変条件: `kind == nil` ⇒ `model == nil`。`model` は空文字を持たない。
+/// 不変条件: `kind == nil` ⇒ `model == nil` かつ `!selectionIsFixed`。`model` は空文字を持たない。
 struct HarnessDraftConfig: Equatable, Sendable {
   /// 選択中の CLI 種別。`nil` は全 CLI が未導入の未解決状態。
   private(set) var kind: HarnessAgentKind?
   /// 選択中のモデル ID。`nil` は CLI の既定モデル。
   private(set) var model: String?
+  /// CLI とモデルを固定した選択か。`false` は自動で決めた初期値で、使える CLI が変わると選び直す。
+  private(set) var selectionIsFixed: Bool
   private(set) var approvalPolicy: HarnessApprovalPolicy
   /// 利用者が承認ポリシーを明示的に変更したか。
   private(set) var approvalPolicyIsExplicit: Bool
@@ -33,11 +35,13 @@ struct HarnessDraftConfig: Equatable, Sendable {
   init(
     kind: HarnessAgentKind? = nil,
     model: String? = nil,
+    selectionIsFixed: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
     approvalPolicyIsExplicit: Bool = false
   ) {
     self.kind = kind
     self.model = kind != nil ? Self.normalized(model) : nil
+    self.selectionIsFixed = kind != nil && selectionIsFixed
     self.approvalPolicy = approvalPolicy
     self.approvalPolicyIsExplicit = approvalPolicyIsExplicit
   }
@@ -46,6 +50,12 @@ struct HarnessDraftConfig: Equatable, Sendable {
   mutating func select(kind nextKind: HarnessAgentKind, model nextModel: String?) {
     kind = nextKind
     model = Self.normalized(nextModel)
+    selectionIsFixed = true
+  }
+
+  /// いまの CLI とモデルの選択を固定する（CLI が未解決なら何もしない）。
+  mutating func fixSelection() {
+    selectionIsFixed = kind != nil
   }
 
   mutating func selectApprovalPolicy(_ policy: HarnessApprovalPolicy) {
@@ -53,13 +63,22 @@ struct HarnessDraftConfig: Equatable, Sendable {
     approvalPolicyIsExplicit = true
   }
 
-  /// 未解決の CLI を補う（解決済みなら何もしない）。戻り値は CLI を補ったか。
+  /// 自動で決めた初期値を、新規タブの初期選択 `initial` で選び直す（固定した選択は変えない）。戻り値は CLI が
+  /// 変わったか。
   @discardableResult
-  mutating func fillUnresolvedKind(_ candidate: HarnessAgentKind?) -> Bool {
-    guard kind == nil, let candidate else { return false }
-    kind = candidate
-    model = nil
-    return true
+  mutating func reselect(from initial: HarnessDraftConfig) -> Bool {
+    guard !selectionIsFixed else { return false }
+    let kindChanged = kind != initial.kind
+    kind = initial.kind
+    model = initial.model
+    selectionIsFixed = initial.selectionIsFixed
+    return kindChanged
+  }
+
+  /// 未解決の CLI を、新規タブの初期選択 `initial` で補う（解決済みなら何もしない）。戻り値は CLI を補ったか。
+  @discardableResult
+  mutating func fillUnresolvedKind(from initial: HarnessDraftConfig) -> Bool {
+    kind == nil && reselect(from: initial)
   }
 
   /// 利用者が明示していない承認ポリシーを設定値へ追従させる。
@@ -95,7 +114,7 @@ enum HarnessConnectFailure: Equatable, Sendable {
   case allFallbackCandidatesUnavailable(earliestRecoveryAt: Date?, hasAdapterProblemOnly: Bool)
   case other(String)
 
-  /// 「ACP アダプタを設定」遷移時のフォーカス先 CLI。
+  /// 失敗が指す CLI。失敗が解消したかの判定に使う。
   var focusKind: HarnessAgentKind? {
     switch self {
     case .adapterNotInstalled(let kind): kind

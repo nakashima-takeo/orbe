@@ -174,7 +174,9 @@ extension HarnessHub {
         wait.excludedUntilTimer.remove(candidate)
       }
       guard evaluation.isLaunchable else { continue }
-      if case .adapterConfiguration(let changedKind) = reason, candidate.kind == changedKind {
+      if case .adapterConfiguration(let changedKinds) = reason,
+        changedKinds.contains(candidate.kind)
+      {
         wait.excludedUntilTimer.remove(candidate)
         opened = true
       } else if !wait.baselineChain.contains(candidate) {

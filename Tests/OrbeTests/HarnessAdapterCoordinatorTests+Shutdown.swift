@@ -5,11 +5,11 @@ import XCTest
 @testable import Orbe
 
 /// `HarnessAdapterCoordinator` と `HarnessRuntime` の 2 段終了プロトコル合流
-/// （`fetchRegistry` 同一ターン窓・`install` の `operationTasks` 合流・解放前未完了確認・`finalizeForTermination`）、
+/// （`fetchRegistry` 同一ターン窓・`install` の `operations` 合流・解放前未完了確認・`finalizeForTermination`）、
 /// `isKindInUse` 単一 SSOT 委譲、および `markTerminating()` 後の `uninstall` 結果書込抑止を守る。
 extension HarnessAdapterCoordinatorTests {
   /// `HarnessRuntime` の `needsDeferredShutdown` / `beginShutdownAll()` / `finalizeForTermination()`
-  /// が `adapterCoordinator` の進行中タスク（`fetchRegistry` 同一ターン窓・`install` の `operationTasks`）を
+  /// が `adapterCoordinator` の進行中タスク（`fetchRegistry` 同一ターン窓・`install` の `operations`）を
   /// 検知し、解放前の早抜けを防いで並列・同期キャンセル回収する。
   func testRuntimeShutdownMergesCoordinatorWork() throws {
     let adaptersDir = try harnessAdaptersFolder()
@@ -43,7 +43,7 @@ extension HarnessAdapterCoordinatorTests {
     XCTAssertFalse(rt1.adapterCoordinator.hasPendingWork)
     rt1.finalizeForTermination()
 
-    // 2. install(kind:) の operationTasks 合流（同一ターン窓・解放前未完了・回収完了）。
+    // 2. install(kind:) の operations 合流（同一ターン窓・解放前未完了・回収完了）。
     verifyRuntimeShutdownMergesOperationTask(adaptersDir: adaptersDir, regData: regData, tar: tar)
 
     // 3. finalizeForTermination でも同期キャンセルが伝播する。
@@ -131,11 +131,11 @@ extension HarnessAdapterCoordinatorTests {
       await opShutdown.value
       opShutdownDone = true
     }
-    XCTAssertTrue(dlGate.wasCancelled, "operationTasks へ同期キャンセル伝播")
+    XCTAssertTrue(dlGate.wasCancelled, "operations へ同期キャンセル伝播")
     nextTurn()
-    XCTAssertFalse(opShutdownDone, "dlGate 解放前に operationTasks 合流が早抜けしない")
+    XCTAssertFalse(opShutdownDone, "dlGate 解放前に operations 合流が早抜けしない")
     dlGate.release()
-    pumpMain(until: { opShutdownDone }, "operationTasks 合流完了")
+    pumpMain(until: { opShutdownDone }, "operations 合流完了")
     XCTAssertFalse(rt.needsDeferredShutdown)
     XCTAssertFalse(rt.adapterCoordinator.hasPendingWork)
     XCTAssertFalse(rt.adapterCoordinator.isOperationActive(for: .claude))

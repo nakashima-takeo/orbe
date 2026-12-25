@@ -63,7 +63,7 @@ extension HarnessTabBody {
     guard !isClosed, isConnecting, case .fresh(var draft, let currentEnvironment, _) = binding
     else { return }
     if let inspection {
-      draft.fillUnresolvedKind(inspection.firstAvailableKind)
+      draft.fillUnresolvedKind(from: inspection.makeInitialDraft())
       draft.applyImplicitApprovalPolicy(inspection.approvalPolicy)
     }
     let nextBinding = HarnessTabBinding.fresh(

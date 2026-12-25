@@ -193,7 +193,7 @@ extension HarnessEngineTests {
               return .init(
                 executable: childGateScript, arguments: [], environment: ["PATH": "/usr/bin:/bin"])
             }
-            return try Support.fakeLauncher()(kind)
+            return try await Support.fakeLauncher()(kind)
           },
           contextProvider: provider, processTiming: longKill, cancelGrace: 0))
     }
