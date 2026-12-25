@@ -20,12 +20,24 @@ public struct SessionEvent: Codable, Equatable {
     }
   }
 
-  public struct Agent: Equatable {
+  public struct Agent: Codable, Equatable {
     public let command: String
     public let sessionId: String
 
     public init?(command: String, sessionId: String) {
       guard AgentSessionId.isSafe(sessionId) else { return nil }
+      self.command = command
+      self.sessionId = sessionId
+    }
+
+    public init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      let command = try c.decode(String.self, forKey: .command)
+      let sessionId = try c.decode(String.self, forKey: .sessionId)
+      guard AgentSessionId.isSafe(sessionId) else {
+        throw DecodingError.dataCorruptedError(
+          forKey: .sessionId, in: c, debugDescription: "unsafe sessionId: \(sessionId)")
+      }
       self.command = command
       self.sessionId = sessionId
     }
@@ -146,29 +158,5 @@ public struct SessionEvent: Codable, Equatable {
 
   public static func parseISO8601(_ s: String) -> Date? {
     fractional.date(from: s) ?? whole.date(from: s)
-  }
-}
-
-extension SessionEvent.Agent: Codable {
-  private enum CodingKeys: String, CodingKey {
-    case command, sessionId
-  }
-
-  public init(from decoder: Decoder) throws {
-    let c = try decoder.container(keyedBy: CodingKeys.self)
-    let command = try c.decode(String.self, forKey: .command)
-    let sessionId = try c.decode(String.self, forKey: .sessionId)
-    guard AgentSessionId.isSafe(sessionId) else {
-      throw DecodingError.dataCorruptedError(
-        forKey: .sessionId, in: c, debugDescription: "unsafe sessionId: \(sessionId)")
-    }
-    self.command = command
-    self.sessionId = sessionId
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var c = encoder.container(keyedBy: CodingKeys.self)
-    try c.encode(command, forKey: .command)
-    try c.encode(sessionId, forKey: .sessionId)
   }
 }
