@@ -111,6 +111,10 @@ extension L10n {
     .worktreeCleanFailedInnerUnverified: (
       "中の worktree を確認できないため中止しました", "Stopped: couldn't check for nested worktrees"
     ),
+    .worktreeCleanFailedInnerDirty: (
+      "中の worktree に未コミットの変更などがあるため中止しました",
+      "Stopped: a nested worktree has uncommitted changes or similar"
+    ),
     .worktreeCleanFailedTabOpen: ("タブで使用中のため中止しました", "Stopped: in use by a tab"),
     .worktreeCleanFailedUnsavedDocument: (
       "エディターに未保存の変更があるため中止しました", "Stopped: there are unsaved changes in the editor"

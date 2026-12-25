@@ -29,6 +29,7 @@ enum CleanFailureStep: Equatable {
   case submoduleCommits(Int?)
   case unreferencedCommits(Int?)
   case innerWorktrees(Int?)
+  case innerDirty
   case inUse(WorktreeOccupancy)
   case worktree
   case branch

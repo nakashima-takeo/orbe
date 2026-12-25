@@ -265,7 +265,7 @@ enum WorktreeCleanClassifier {
   }
 
   static func innerWorktrees(among worktrees: [GitWorktree]) -> [String: Set<String>] {
-    let present = worktrees.filter { !$0.isPrunable }.map(\.path)
+    let present = worktrees.map(\.path).filter(FileManager.default.fileExists(atPath:))
     var out: [String: Set<String>] = [:]
     for (path, inside) in WorktreeTabAssignment.contained(present, path: { $0 }, in: present) {
       out[path] = Set(inside).subtracting([path])

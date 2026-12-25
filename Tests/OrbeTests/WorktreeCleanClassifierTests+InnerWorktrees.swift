@@ -1,26 +1,41 @@
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
 
 extension WorktreeCleanClassifierTests {
-  func testAWorktreeInsideAnotherKeepsTheOuterOneOutOfSafe() {
+  func testAWorktreeInsideAnotherKeepsTheOuterOneOutOfSafe() throws {
+    let root = TestScratch.caseDir.path
+    let (outer, inner, deep) = (root + "/out", root + "/out/.wt/in", root + "/out/.wt/in/deep")
+    let sibling = root + "/out-2"
+    for path in [deep, sibling] { try makeFolder(path) }
     let rows = rows([
-      GitWorktree(path: "/a", branch: "main", head: "", isMain: true),
-      worktree("/a/out"), worktree("/a/out/.wt/in"), worktree("/a/out/.wt/in/deep"),
-      worktree("/a/out/.wt/gone", isPrunable: true), worktree("/a/out-2"),
+      GitWorktree(path: root, branch: "main", head: "", isMain: true),
+      worktree(outer), worktree(inner), worktree(deep), worktree(sibling),
     ])
-    let outer = rows["/a/out"]
-    XCTAssertEqual(outer?.group, .caution)
-    XCTAssertEqual(outer?.innerWorktrees, ["/a/out/.wt/in", "/a/out/.wt/in/deep"])
-    XCTAssertEqual(outer?.chips, [.innerWorktrees(2), .mergedInto("main")])
-    XCTAssertEqual(outer?.lossNotes, [.innerWorktrees(2)])
-    XCTAssertEqual(rows["/a/out/.wt/in"]?.innerWorktrees, ["/a/out/.wt/in/deep"])
-    XCTAssertEqual(rows["/a/out/.wt/in"]?.group, .caution)
-    for path in ["/a/out/.wt/in/deep", "/a/out/.wt/gone", "/a/out-2"] {
+    XCTAssertEqual(rows[outer]?.group, .caution)
+    XCTAssertEqual(rows[outer]?.innerWorktrees, [inner, deep])
+    XCTAssertEqual(rows[outer]?.chips, [.innerWorktrees(2), .mergedInto("main")])
+    XCTAssertEqual(rows[outer]?.lossNotes, [.innerWorktrees(2)])
+    XCTAssertEqual(rows[inner]?.innerWorktrees, [deep])
+    XCTAssertEqual(rows[inner]?.group, .caution)
+    for path in [deep, sibling] {
       XCTAssertEqual(rows[path]?.group, .safe, path)
       XCTAssertEqual(rows[path]?.innerWorktrees, [], path)
     }
-    XCTAssertEqual(rows["/a"]?.chips, [.mainWorktree])
+    XCTAssertEqual(rows[root]?.chips, [.mainWorktree])
+  }
+
+  func testWorktreesInsideAreCountedByTheirFoldersOnDisk() throws {
+    let outer = TestScratch.caseDir.path + "/out"
+    let (left, gone, locked) = (outer + "/left", outer + "/gone", outer + "/locked")
+    try makeFolder(left)
+    let outerRow = rows([
+      worktree(outer), worktree(left, isPrunable: true), worktree(gone, isPrunable: true),
+      worktree(locked, lockReason: "USB"),
+    ])[outer]
+    XCTAssertEqual(outerRow?.group, .caution)
+    XCTAssertEqual(outerRow?.innerWorktrees, [left])
   }
 
   func testAMissingWorktreeHoldsNoOthers() {
@@ -29,6 +44,10 @@ extension WorktreeCleanClassifierTests {
     ])
     XCTAssertEqual(rows["/a/gone"]?.group, .safe)
     XCTAssertEqual(rows["/a/gone"]?.innerWorktrees, [])
+  }
+
+  private func makeFolder(_ path: String) throws {
+    try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
   }
 
   private func worktree(_ path: String, isPrunable: Bool = false, lockReason: String? = nil)

@@ -31,6 +31,39 @@ extension WorktreeCleanerTests {
     XCTAssertFalse(FileManager.default.fileExists(atPath: outer.path))
   }
 
+  func testUnfinishedWorkInsideKeepsTheConfirmedOuterOne() throws {
+    try write(".git/info/exclude", ".wt/\n")
+    let outer = try addWorktree("out", branch: "out")
+    let first = try addWorktree("out/.wt/first", branch: "first")
+    let second = try addWorktree("out/.wt/second", branch: "second")
+    let request = CleanDeleteRequest(
+      path: outer.path, branch: nil, head: "", innerWorktrees: [first.path, second.path],
+      deleteBranch: false)
+    func check(_ names: String, line: UInt = #line) throws {
+      XCTAssertEqual(
+        try run([request])[outer.path], .failed(CleanFailure(step: .innerDirty, log: names)),
+        line: line)
+      XCTAssertEqual(
+        try String(contentsOfFile: second.path + "/a.txt", encoding: .utf8), "edited", line: line)
+    }
+    try write("a.txt", "edited", in: second.path)
+    try check(".wt/second")
+    XCTAssertTrue(git(["worktree", "lock", first.path]).isSuccess)
+    try check(".wt/first, .wt/second")
+    XCTAssertTrue(git(["worktree", "unlock", first.path]).isSuccess)
+    let gitDir = try XCTUnwrap(GitWorktreeOperationProbe.gitDir(worktreeAt: first.path))
+    try write("MERGE_HEAD", first.head, in: gitDir)
+    try check(".wt/first, .wt/second")
+    try FileManager.default.removeItem(atPath: gitDir + "/MERGE_HEAD")
+    let pointer = first.path + "/.git"
+    try FileManager.default.moveItem(atPath: pointer, toPath: dir.path + "/pointer")
+    try check(".wt/first, .wt/second")
+    try FileManager.default.moveItem(atPath: dir.path + "/pointer", toPath: pointer)
+    try check(".wt/second")
+    try write("a.txt", "one\n", in: second.path)
+    XCTAssertEqual(try run([request])[outer.path], .succeeded(branch: nil, pruned: false))
+  }
+
   func testAnInnerWorktreeThatIsNotDeletedKeepsTheOuterOne() throws {
     try write(".git/info/exclude", ".wt/\n")
     let outer = try addWorktree("out", branch: "out")

@@ -231,6 +231,7 @@ struct WorktreeCleanRunRow: View {
           count, one: .worktreeCleanFailedInnerWorktreesOne,
           other: .worktreeCleanFailedInnerWorktreesOther)
       case .innerWorktrees(nil): return l10n.string(.worktreeCleanFailedInnerUnverified)
+      case .innerDirty: return l10n.string(.worktreeCleanFailedInnerDirty)
       case .inUse(.tab): return l10n.string(.worktreeCleanFailedTabOpen)
       case .inUse(.unsavedDocument): return l10n.string(.worktreeCleanFailedUnsavedDocument)
       case .inUse(.job): return l10n.string(.worktreeCleanFailedUsedByJob)
