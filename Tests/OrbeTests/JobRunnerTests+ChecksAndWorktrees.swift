@@ -73,6 +73,38 @@ extension JobRunnerTests {
     }
   }
 
+  func testWatchingGoesOnWhileACleanupWaitsInAnotherRepository() throws {
+    var now = Self.at("08:00")
+    let repo = try openRepository { now }
+    let busy = try TempGitRepo()
+    let workspace = UUID()
+    folders[workspace] = busy.root
+    let gate = try CommandGate()
+    try register("waiting", Self.location(), steps: [Self.shell("a", gate.wait)], in: workspace)
+    let waiting = try runner.start(JobKey(workspace: workspace, id: "waiting"))
+    pumpMain(until: { runner.runs[waiting]?.directory != nil }, timeout: 20)
+    let leave = try occupyQueue(of: busy)
+    try gate.open()
+    XCTAssertEqual(try ended(waiting).status, .succeeded)
+
+    try write("1")
+    try register(
+      "job", Self.location().merging(["triggers": [watch()]]) { $1 },
+      steps: [Self.shell("a", "true")])
+    check()
+    now += 60
+    try write("2")
+    check()
+    let run = try XCTUnwrap(settledRuns(of: "job").first)
+    assertRemoved(try settledWorktree(of: run.id), from: repo)
+    now += 60
+    check()
+
+    XCTAssertEqual(try worktree(of: waiting).state, .ready)
+    leave()
+    assertRemoved(try settledWorktree(of: waiting), from: busy)
+  }
+
   /// 作業場を消せなかったときも、片付けが決着すれば、監視を続ける。
   func testWatchingGoesOnWhenTheWorktreeCannotBeRemoved() throws {
     enum Obstacle: String, CaseIterable {

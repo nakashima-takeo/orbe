@@ -16,17 +16,21 @@ extension JobRunner {
     case outdated
   }
 
-  /// 終わった実行の作業場を、1 つずつ片付ける。
   func reclaimWorktrees() {
-    guard !isReclaiming, nextToReclaim() != nil else { return }
-    isReclaiming = true
-    Task {
-      while let run = nextToReclaim() { await reclaim(run) }
-      isReclaiming = false
+    let repositories = Set(worktrees.values.map(\.repository))
+    for repository in repositories.subtracting(reclaimingRepositories)
+    where nextToReclaim(in: repository) != nil {
+      reclaimingRepositories.insert(repository)
+      Task {
+        while let run = nextToReclaim(in: repository) { await reclaim(run) }
+        reclaimingRepositories.remove(repository)
+      }
     }
   }
 
-  private func nextToReclaim() -> UUID? { worktrees.keys.first(where: isReclaimable) }
+  private func nextToReclaim(in repository: String) -> UUID? {
+    worktrees.first { $0.value.repository == repository && isReclaimable($0.key) }?.key
+  }
 
   private func isReclaimable(_ run: UUID) -> Bool {
     guard phase == .ready, !isQuitting, !isUnsaved, cancelReclaimRetry == nil,
