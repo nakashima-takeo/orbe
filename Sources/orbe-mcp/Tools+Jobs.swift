@@ -8,8 +8,8 @@ private let runProp = strProp("実行の ID")
 private let triggerProp = strProp("予定のきっかけの ID")
 private let scheduledAtProp = strProp("元の予定日時（job_plan_list の scheduledAt）")
 private let versionProp = intProp(
-  "書き換えの元にした版（version）。省くと新規登録になり、同じ ID か名前のものが既にあれば拒否する。"
-    + "今の版と違うときも拒否する")
+  "書き換えの元にした版（version）。省くと新規登録になり、同じ ID（リソースは名前）のものが既にあれば拒否する。"
+    + "渡した版が今の版と違うときも拒否する")
 private let jobDefinitionProp = objectProp("ジョブの定義（JSON のオブジェクト。文字列にしない）")
 
 private let jobDefinitionTools: [[String: Any]] = [
