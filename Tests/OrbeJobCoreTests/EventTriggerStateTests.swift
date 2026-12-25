@@ -168,7 +168,7 @@ final class EventTriggerStateTests: XCTestCase {
   func testAWatchPayloadNestedToTheLimitCanBeReadBack() throws {
     func payload(_ levels: Int) throws -> JSONValue? {
       let json = String(repeating: "[", count: levels) + String(repeating: "]", count: levels)
-      return WatchCheck.payload(output: "", json: try JSONValue(json: Data(json.utf8)), exitCode: 0)
+      return WatchCheck.payload(output: "", json: try JSONValue(json: Data(json.utf8)))
     }
     let deepest = try XCTUnwrap(payload(63))
     XCTAssertEqual(try JSONValue(json: Data(deepest.compactText.utf8)), deepest)

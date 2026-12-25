@@ -37,10 +37,9 @@ extension JobRunnerTests {
     var now = Self.at("08:00")
     openRunner { now }
     try write("1")
-    let payload = "{{trigger.payload.output}}|{{trigger.payload.json}}|{{trigger.payload.exitCode}}"
     try register(
       "job", ["triggers": [watch()]],
-      steps: [Self.shell("a", "echo \"$V\"", ["env": ["V": payload]])])
+      steps: [Self.shell("a", "echo \"$V\"", ["env": ["V": "{{trigger.payload}}"]])])
     check()
     now += 60
     check()
@@ -49,7 +48,11 @@ extension JobRunnerTests {
     now += 60
     try write("2")
     check()
-    XCTAssertEqual(try settledRuns(of: "job").map { $0.result("a")?.output }, ["2|2|0"])
+    let payloads = try [2, 3].map {
+      try JSONValue(json: Data(#"{"json":\#($0),"output":"\#($0)"}"#.utf8))
+    }
+    XCTAssertEqual(
+      try settledRuns(of: "job").map { $0.result("a")?.json }, [payloads[0]])
     now += 60
     check()
     let folders = try jobsFolder().appendingPathComponent("runs").path
@@ -62,8 +65,7 @@ extension JobRunnerTests {
     try write("3")
     openRunner { now }
     check()
-    XCTAssertEqual(
-      try settledRuns(of: "job").map { $0.result("a")?.output }, ["2|2|0", "3|3|0"])
+    XCTAssertEqual(try settledRuns(of: "job").map { $0.result("a")?.json }, payloads)
   }
 
   func testAChangeThatDoesNotMatchTheConditionBecomesTheOneToCompareWith() throws {

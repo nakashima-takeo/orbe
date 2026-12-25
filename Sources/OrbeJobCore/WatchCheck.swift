@@ -22,10 +22,8 @@ public struct WatchCheck: Equatable, Sendable {
     self.isFollowedByRun = isFollowedByRun
   }
 
-  public static func payload(output: String, json: JSONValue?, exitCode: Int) -> JSONValue? {
-    var fields: [String: JSONValue] = [
-      "output": .string(output), "exitCode": .number(Decimal(exitCode)),
-    ]
+  public static func payload(output: String, json: JSONValue?) -> JSONValue? {
+    var fields: [String: JSONValue] = ["output": .string(output)]
     fields["json"] = json
     let payload = JSONValue.object(fields)
     return payload.fits() ? payload : nil

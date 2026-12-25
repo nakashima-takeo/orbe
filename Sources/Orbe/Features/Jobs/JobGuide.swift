@@ -220,7 +220,7 @@ enum JobGuide {
     どれも id と kind が必須。triggers を書かなければ、job_start と subjob でだけ起動する。
     きっかけのあるジョブも、job_start と subjob で起動できる。そのときは trigger.payload が無いので、\#
     trigger.payload.env ?? params.env のように代わりを書く。
-    trigger.payload: schedule は scheduledAt、watchCommand は output・exitCode・json、customEvent は送った \#
+    trigger.payload: schedule は scheduledAt、watchCommand は output と json、customEvent は送った \#
     JSON、jobCompleted は job・workspaceId・runId・status（succeeded か failed）。
     予定の時刻と activeHours は、calendar の timeZone に従う。calendar を省くと Mac のタイムゾーン。
     kind: schedule は rule と、calendar（カレンダーの ID）・misfire。

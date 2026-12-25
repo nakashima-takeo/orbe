@@ -209,9 +209,7 @@ extension JobCommand {
       return CheckEnd(
         exitCode: exitCode, failure: "the output is larger than \(StepOutput.limit) bytes")
     }
-    guard
-      let payload = WatchCheck.payload(output: output.text, json: end.json, exitCode: exitCode)
-    else {
+    guard let payload = WatchCheck.payload(output: output.text, json: end.json) else {
       return CheckEnd(exitCode: exitCode, failure: "the JSON result is nested too deep")
     }
     let digest = SHA256.hash(data: outcome.stdout.data).map { String(format: "%02x", $0) }
