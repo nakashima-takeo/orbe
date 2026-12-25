@@ -54,12 +54,16 @@ struct HarnessComposerCardView: View {
           isBottomEdge: !stream.showsComposerInput
         )
       }
-      if stream.showsComposerInput {
-        inputSection(isMinimalDuringInquiry: stream.hasActiveInquiry)
+      Group {
+        if stream.showsComposerInput {
+          inputSection(isMinimalDuringInquiry: stream.hasActiveInquiry)
+        }
+        if !stream.hasActiveInquiry {
+          HarnessComposerToolbar(composer: composer, stream: stream)
+        }
       }
-      if !stream.hasActiveInquiry {
-        HarnessComposerToolbar(composer: composer, stream: stream)
-      }
+      .opacity(stream.asksTrust ? Theme.Opacity.harnessComposerAwaitingTrust : 1)
+      .allowsHitTesting(!stream.asksTrust)
     }
     .padding(Theme.Stroke.hairline)
     .background { shellBackground }
@@ -80,16 +84,21 @@ struct HarnessComposerCardView: View {
 
   @ViewBuilder
   private var topSection: some View {
-    if stream.hasActiveInquiry {
+    if let request = stream.trustPrompt.request {
+      HarnessTrustPromptView(request: request, model: stream.trustPrompt, stream: stream)
+      dockDivider
+    } else if stream.hasActiveInquiry {
       HarnessInquiryDockView(model: inquiryDock, stream: stream)
-      if stream.showsComposerInput || stream.showsQueuedInputs {
-        Rectangle()
-          .fill(Color.theme.surface1)
-          .frame(height: Theme.Stroke.hairline)
-      }
+      if stream.showsComposerInput || stream.showsQueuedInputs { dockDivider }
     } else if stream.showsComposerLiveStatus {
       HarnessComposerLiveStatusView(stream: stream)
     }
+  }
+
+  private var dockDivider: some View {
+    Rectangle()
+      .fill(Color.theme.surface1)
+      .frame(height: Theme.Stroke.hairline)
   }
 
   private func inputSection(isMinimalDuringInquiry: Bool) -> some View {

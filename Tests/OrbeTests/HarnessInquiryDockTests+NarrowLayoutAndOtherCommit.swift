@@ -44,7 +44,7 @@ extension HarnessInquiryDockTests {
     }
     let dock = stream.inquiryDock
     var clock: TimeInterval = 14_000
-    dock.monotonicNow = { clock }
+    dock.confirmGuard.monotonicNow = { clock }
 
     let askLine = try Support.toolLine(
       "AskUserQuestion",

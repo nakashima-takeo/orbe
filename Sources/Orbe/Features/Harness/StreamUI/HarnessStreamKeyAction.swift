@@ -254,4 +254,13 @@ enum HarnessDockKey: Equatable {
     case .up, .down, .left, .right: false
     }
   }
+
+  func movedButtonIndex(from current: Int?, count: Int) -> Int? {
+    switch self {
+    case .left, .up: current.map { ($0 - 1 + count) % count } ?? (count - 1)
+    case .right, .down: current.map { ($0 + 1) % count } ?? 0
+    case .digit(let index): index < count ? index : current
+    case .space, .confirm: current
+    }
+  }
 }

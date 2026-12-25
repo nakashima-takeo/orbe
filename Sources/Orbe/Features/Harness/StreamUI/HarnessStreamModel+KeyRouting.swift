@@ -96,7 +96,11 @@ extension HarnessStreamModel {
 
     if responder == .dock {
       if let dockKey = HarnessStreamKeyAction.dockKey(for: event) {
-        inquiryDock.handleDockKey(dockKey, isRepeat: event.isARepeat)
+        if asksTrust {
+          trustPrompt.handleKey(dockKey, isRepeat: event.isARepeat)
+        } else {
+          inquiryDock.handleDockKey(dockKey, isRepeat: event.isARepeat)
+        }
       }
       return true
     }
@@ -113,7 +117,7 @@ extension HarnessStreamModel {
   @discardableResult
   private func returnFocusToComposer() -> MessageTextView? {
     focusCoordinator.returnFocusToComposerForInput(
-      in: boundBody?.hostView, canCompose: canCompose, hasActiveInquiry: hasActiveInquiry)
+      in: boundBody?.hostView, canCompose: canCompose, hasDockPrompt: hasDockPrompt)
   }
 
   private func performScrollKey(_ key: HarnessStreamScrollKey) {
@@ -155,7 +159,11 @@ extension HarnessStreamModel {
       return true
     }
     if responder == .dock {
-      inquiryDock.handleDockEscape()
+      if asksTrust {
+        trustPrompt.choose(.decline)
+      } else {
+        inquiryDock.handleDockEscape()
+      }
       return true
     }
     if hasActiveInquiry {
@@ -203,7 +211,7 @@ extension HarnessStreamModel {
     case .composer:
       if composer.isSlashPopupOpen {
         composer.completeSlashSelection(via: .tab)
-      } else if hasActiveInquiry {
+      } else if hasDockPrompt {
         focusInquiryDock()
       }
       return true
@@ -221,7 +229,7 @@ extension HarnessStreamModel {
       focusInquiryDock()
       return true
     case .search, .host, .other:
-      if hasActiveInquiry {
+      if hasDockPrompt {
         focusInquiryDock()
       } else if canCompose {
         focusComposer()

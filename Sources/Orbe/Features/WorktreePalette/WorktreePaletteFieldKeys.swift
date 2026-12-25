@@ -39,7 +39,6 @@ enum WorktreePaletteFieldKeys {
     case .downArrow: model.moveCategory(1)
     case .rightArrow: model.focusList()
     case .tab: model.cycleTarget()
-    case .escape: model.onDismiss()
     case .leftArrow, .backtab: break
     case .return:
       if press.modifiers.isEmpty, !press.isRepeat { model.focusList() }
@@ -76,8 +75,6 @@ enum WorktreePaletteFieldKeys {
       model.cycleTarget()
     case .backtab:
       break
-    case .escape:
-      model.onDismiss()
     default:
       return .ignored
     }
@@ -106,8 +103,6 @@ enum WorktreePaletteFieldKeys {
       if !locked { model.cycleTarget() }
     case .backtab:
       if !locked { model.cycleBase() }
-    case .escape:
-      if !locked { model.onDismiss() }
     default:
       return .ignored
     }
@@ -122,7 +117,6 @@ enum WorktreePaletteFieldKeys {
     case .upArrow: model.basePicker?.move(-1)
     case .downArrow: model.basePicker?.move(1)
     case .tab, .backtab: break
-    case .escape: model.exitBasePicker()
     default: return .ignored
     }
     return .handled

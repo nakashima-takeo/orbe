@@ -9,6 +9,7 @@ final class HarnessStreamModel {
   let localization: LocalizationStore
   let focusCoordinator = HarnessFocusCoordinator()
   let inquiryDock = HarnessInquiryDockModel()
+  let trustPrompt = HarnessTrustPromptModel()
   let composer = HarnessComposerModel()
   let stash: HarnessStash
   let usageStore: HarnessUsageStore?
@@ -85,11 +86,15 @@ final class HarnessStreamModel {
 
   var hasActiveInquiry: Bool { isLive && !inquiries.isEmpty }
 
+  var asksTrust: Bool { trustPrompt.request != nil }
+
+  var hasDockPrompt: Bool { hasActiveInquiry || asksTrust }
+
   var isDraft: Bool { screenMode.isDraft }
 
   var popoverPlacement: HarnessPopoverPlacement { isDraft ? .below : .above }
 
-  var canCompose: Bool { isLive || isDraft || isFreshFailure }
+  var canCompose: Bool { (isLive || isDraft || isFreshFailure) && !asksTrust }
 
   var canInterrupt: Bool { (isLive && hasRunningTurn) || isFreshConnecting }
 
@@ -121,6 +126,7 @@ final class HarnessStreamModel {
     self.localization = localization
     self.usageStore = usageStore
     inquiryDock.attach(stream: self)
+    trustPrompt.attach(stream: self)
     composer.attach(stream: self)
     search.attach(stream: self)
     bindFocusCoordinator()
@@ -144,6 +150,7 @@ final class HarnessStreamModel {
     self.localization = localization
     self.usageStore = usageStore
     inquiryDock.attach(stream: self)
+    trustPrompt.attach(stream: self)
     composer.attach(stream: self)
     search.attach(stream: self)
     bindFocusCoordinator()
@@ -258,7 +265,7 @@ final class HarnessStreamModel {
     focusCoordinator.evacuateOtherInStream(
       in: boundBody?.hostView,
       canCompose: canCompose,
-      hasActiveInquiry: hasActiveInquiry,
+      hasDockPrompt: hasDockPrompt,
       showsComposerInput: showsComposerInput
     )
   }

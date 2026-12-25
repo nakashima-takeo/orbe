@@ -62,6 +62,38 @@ extension L10n {
       "操作の実行を許可しますか",
       "Allow this action?"
     ),
+    .harnessTrustPromptTitleRepo: (
+      "このリポジトリを信頼しますか",
+      "Trust this repository?"
+    ),
+    .harnessTrustPromptTitleFolder: (
+      "このフォルダを信頼しますか",
+      "Trust this folder?"
+    ),
+    .harnessTrustPromptBodyRepo: (
+      "信頼すると、このリポジトリに書かれたフックや MCP サーバーのコマンドが、確認なしで動きます。\n"
+        + "次からは確認しません。",
+      "If you trust it, commands in the hooks and MCP servers defined in this repository run "
+        + "without asking.\nOrbe will not ask again."
+    ),
+    .harnessTrustPromptBodyFolder: (
+      "信頼すると、このフォルダに書かれたフックや MCP サーバーのコマンドが、確認なしで動きます。\n"
+        + "次からは確認しません。",
+      "If you trust it, commands in the hooks and MCP servers defined in this folder run "
+        + "without asking.\nOrbe will not ask again."
+    ),
+    .harnessTrustPromptTrustAndSend: (
+      "信頼して送信",
+      "Trust and Send"
+    ),
+    .harnessTrustPromptTrustAndResume: (
+      "信頼して再開",
+      "Trust and Resume"
+    ),
+    .harnessTrustPromptDecline: (
+      "信頼しない",
+      "Don't Trust"
+    ),
     .harnessComposerPlaceholderLive: (
       "続けて指示を入力…（/ でスキル補完）",
       "Continue with instructions… (/ for skills)"

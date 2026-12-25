@@ -48,8 +48,8 @@ struct HarnessRepositoryTrustView: View {
         HarnessExtensionPill(text: l10n.string(stateBadge.key), tone: stateBadge.tone)
         Spacer(minLength: 0)
       }
-      if let orbePath = model.orbePath {
-        Text(orbePath)
+      if let targetPath = model.targetPath {
+        Text(targetPath)
           .font(Font.theme.codeSmall)
           .foregroundStyle(Color.theme.textMuted)
           .lineLimit(1)
@@ -68,7 +68,7 @@ struct HarnessRepositoryTrustView: View {
     switch model.state {
     case .unresolved: (.settingsHarnessExtTargetUnresolved, .plain)
     case .databaseUnavailable: (.settingsHarnessExtDbUnavailable, .danger)
-    case .trusted: (.settingsHarnessExtTrusted, .success)
+    case .trustedAsWorkspace, .trusted: (.settingsHarnessExtTrusted, .success)
     case .untrusted: (.settingsHarnessExtUntrusted, .waiting)
     }
   }
@@ -86,15 +86,21 @@ struct HarnessRepositoryTrustView: View {
         message: l10n.string(
           model.isGitScope ? .settingsHarnessRepoTrustWarnRepo : .settingsHarnessRepoTrustWarnFolder
         ))
+    case .trustedAsWorkspace:
+      trustedNote(.settingsHarnessRepoTrustWorkspaceNote)
     case .trusted:
-      Text(l10n.string(.settingsHarnessRepoTrustTrustedNote))
-        .font(Font.theme.meta)
-        .foregroundStyle(Color.theme.textMuted)
-        .lineSpacing(2)
-        .fixedSize(horizontal: false, vertical: true)
+      trustedNote(.settingsHarnessRepoTrustTrustedNote)
     case .databaseUnavailable:
       EmptyView()
     }
+  }
+
+  private func trustedNote(_ key: L10nKey) -> some View {
+    Text(l10n.string(key))
+      .font(Font.theme.meta)
+      .foregroundStyle(Color.theme.textMuted)
+      .lineSpacing(2)
+      .fixedSize(horizontal: false, vertical: true)
   }
 
   @ViewBuilder private var previewWarnings: some View {

@@ -28,4 +28,28 @@ final class AppStatePersistenceTests: OrbeTestCase {
   func testMissingFileLoadsNil() {
     XCTAssertNil(AppStatePersistence.load(), "ファイル不在は nil（呼び出し側が既定 fallback）")
   }
+
+  func testLegacySingleDigestDecodesWithoutLossAndMigratesToPerCLIDigests() throws {
+    let legacy = """
+      {"agentPluginsInstalled":true,"registeredAgentPluginDigest":"legacy-digest",\
+      "cachedShellPath":"/opt/bin:/usr/bin","preferredLanguage":"ja"}
+      """
+    try Data(legacy.utf8).write(to: appStateFile())
+
+    let loaded = try XCTUnwrap(AppStatePersistence.load())
+    XCTAssertEqual(loaded.agentPluginsInstalled, true)
+    XCTAssertEqual(loaded.cachedShellPath, "/opt/bin:/usr/bin")
+    XCTAssertEqual(loaded.preferredLanguage, "ja")
+    XCTAssertNil(loaded.registeredAgentPluginDigests, "旧単一指紋は CLI 別記録へ引き継がない")
+
+    AppStatePersistence.update { $0.registeredAgentPluginDigests = ["claude": "digest-1"] }
+
+    let migrated = try XCTUnwrap(AppStatePersistence.load())
+    XCTAssertEqual(migrated.registeredAgentPluginDigests, ["claude": "digest-1"])
+    XCTAssertEqual(migrated.agentPluginsInstalled, true)
+    XCTAssertEqual(migrated.cachedShellPath, "/opt/bin:/usr/bin")
+    XCTAssertEqual(migrated.preferredLanguage, "ja")
+    let raw = try String(contentsOf: appStateFile(), encoding: .utf8)
+    XCTAssertFalse(raw.contains("\"registeredAgentPluginDigest\""), "再保存で旧単一キーは消える")
+  }
 }

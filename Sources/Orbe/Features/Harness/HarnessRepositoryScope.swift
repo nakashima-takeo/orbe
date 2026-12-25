@@ -75,27 +75,33 @@ struct HarnessRepositoryScope: Equatable, Hashable, Sendable {
 }
 
 struct HarnessRepositoryTarget: Equatable, Hashable, Sendable {
+  let folder: String
   let worktreeRoot: String
   let scope: HarnessRepositoryScope
 
   static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.scope == rhs.scope && lhs.worktreeRoot.utf8.elementsEqual(rhs.worktreeRoot.utf8)
+      && lhs.folder.utf8.elementsEqual(rhs.folder.utf8)
   }
 
   func hash(into hasher: inout Hasher) {
     hasher.combine(scope)
-    hasher.combine(worktreeRoot.utf8.count)
-    for byte in worktreeRoot.utf8 {
-      hasher.combine(byte)
+    for path in [worktreeRoot, folder] {
+      hasher.combine(path.utf8.count)
+      for byte in path.utf8 {
+        hasher.combine(byte)
+      }
     }
   }
 
   static func resolve(path: String) -> HarnessRepositoryTarget? {
     guard let expanded = expandPathResolvingSymlinks(path) else { return nil }
+    let folder = HarnessRepositoryScope.canonicalizeMacOSPrefix(expanded)
     let located = GitWorktreeRoot.locate(cwd: expanded) ?? expanded
     let worktreeRoot = HarnessRepositoryScope.canonicalizeMacOSPrefix(located)
     guard let fallbackScope = HarnessRepositoryScope.directory(worktreeRoot) else { return nil }
-    let fallback = HarnessRepositoryTarget(worktreeRoot: worktreeRoot, scope: fallbackScope)
+    let fallback = HarnessRepositoryTarget(
+      folder: folder, worktreeRoot: worktreeRoot, scope: fallbackScope)
 
     let dotGit = worktreeRoot.utf8.elementsEqual([0x2F]) ? "/.git" : "\(worktreeRoot)/.git"
     let dotGitFd = open(dotGit, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
@@ -111,7 +117,7 @@ struct HarnessRepositoryTarget: Equatable, Hashable, Sendable {
     switch dotGitStat.st_mode & S_IFMT {
     case S_IFDIR:
       guard let scope = HarnessRepositoryScope.gitCommonDir(dotGit) else { return fallback }
-      return HarnessRepositoryTarget(worktreeRoot: worktreeRoot, scope: scope)
+      return HarnessRepositoryTarget(folder: folder, worktreeRoot: worktreeRoot, scope: scope)
     case S_IFREG:
       guard
         let scope = resolveLinkedWorktreeScope(
@@ -122,7 +128,7 @@ struct HarnessRepositoryTarget: Equatable, Hashable, Sendable {
       else {
         return fallback
       }
-      return HarnessRepositoryTarget(worktreeRoot: worktreeRoot, scope: scope)
+      return HarnessRepositoryTarget(folder: folder, worktreeRoot: worktreeRoot, scope: scope)
     default:
       return fallback
     }

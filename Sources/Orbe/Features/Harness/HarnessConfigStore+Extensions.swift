@@ -34,10 +34,6 @@ extension HarnessConfigStore {
     return removed
   }
 
-  func isRepositoryTrusted(scope: HarnessRepositoryScope) -> Bool {
-    snapshot().isRepositoryTrusted(scope: scope)
-  }
-
   func trustedRepositories() -> [HarnessTrustedRepository] {
     guard isAvailable else { return [] }
     return extensionState.trustedRepositories.values.sorted {

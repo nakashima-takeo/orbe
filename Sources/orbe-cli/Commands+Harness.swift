@@ -38,8 +38,10 @@ let harnessUsage = """
   incomplete). Settings apply by name in every repository: before unset of an
   orphaned setting, confirm that no other repository or worktree uses it.
   trust revoke removes the trust of a repository by a path from trust list or
-  by a directory, including a deleted one. Trust is granted only in the
-  settings palette of Orbe; this command cannot grant it.
+  by a directory, including a deleted one. Trust is recorded only by a person in
+  Orbe, in the confirmation shown when a conversation starts or in the settings
+  palette; this command cannot record it. The location of a workspace is trusted
+  without a record, so revoking does not stop it.
   When a listed catalog is incomplete, stderr says so.
   """
 

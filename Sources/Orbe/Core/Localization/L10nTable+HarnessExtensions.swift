@@ -75,48 +75,38 @@ extension L10n {
     .settingsHarnessRepoTrustScopeFolder: ("フォルダ（このフォルダのみ）", "Folder (this folder only)"),
     .settingsHarnessRepoTrustTrustedAt: ("信頼日時: %@", "Trusted at: %@"),
     .settingsHarnessRepoTrustWarnRepo: (
-      "このリポジトリを信頼すると、.orbe/ 配下のフック（Orbe の子プロセスとして Orbe と同じ権限で実行）、"
-        + "MCP サーバー（CLI アダプタが起動）、およびそれらから呼ぶスクリプトの実行を許可します。"
-        + "これらは承認ポリシーと CLI のサンドボックスでは止まりません。"
-        + "この信頼は他の worktree と今後チェックアウトするブランチ・PR の .orbe/ にも適用されますが、"
-        + "この画面に表示されるのは現在の worktree の内容だけです。"
-        + "信頼は .orbe/ 配下の編集では失効しないため、内容を確認してから信頼してください。",
-      "Trusting this repository allows hooks under .orbe/ (run as Orbe child processes with "
-        + "Orbe's permissions), MCP servers (started by the CLI adapter), and the scripts they "
-        + "call to run. Approval policies and CLI sandboxes do not stop them. This trust also "
-        + "applies to .orbe/ in other worktrees and in branches and PRs checked out later, but "
-        + "this screen shows only the current worktree. Trust does not expire when files under "
-        + ".orbe/ are edited, so review the contents before trusting."
+      "このリポジトリを信頼すると、リポジトリに書かれたフックや MCP サーバーのコマンドが、"
+        + "承認ポリシーに関わらず動きます。ほかの worktree や、今後開くブランチ・PR にも適用されます。",
+      "If you trust this repository, commands in the hooks and MCP servers defined in it run "
+        + "regardless of the approval policy. This also applies to other worktrees and to "
+        + "branches and PRs you open later."
     ),
     .settingsHarnessRepoTrustWarnFolder: (
-      "このフォルダを信頼すると、.orbe/ 配下のフック（Orbe の子プロセスとして Orbe と同じ権限で実行）、"
-        + "MCP サーバー（CLI アダプタが起動）、およびそれらから呼ぶスクリプトの実行を許可します。"
-        + "これらは承認ポリシーと CLI のサンドボックスでは止まりません。"
-        + "信頼は .orbe/ 配下の編集では失効しないため、内容を確認してから信頼してください。",
-      "Trusting this folder allows hooks under .orbe/ (run as Orbe child processes with "
-        + "Orbe's permissions), MCP servers (started by the CLI adapter), and the scripts they "
-        + "call to run. Approval policies and CLI sandboxes do not stop them. Trust does not "
-        + "expire when files under .orbe/ are edited, so review the contents before trusting."
+      "このフォルダを信頼すると、フォルダに書かれたフックや MCP サーバーのコマンドが、"
+        + "承認ポリシーに関わらず動きます。",
+      "If you trust this folder, commands in the hooks and MCP servers defined in it run "
+        + "regardless of the approval policy."
     ),
     .settingsHarnessRepoTrustTrustedNote: (
-      ".orbe/ 配下のフック・MCP サーバー・それらから呼ぶスクリプトは、承認ポリシーと CLI のサンドボックスの外で"
-        + "実行されます。編集では信頼が失効しないため、止めるには信頼を取り消すか、プラグインを無効化してください。"
-        + "フックは次の発火から止まりますが、接続中の会話の MCP サーバーは、その会話が接続し直す"
-        + "（会話を閉じる・CLI を切り替える・再接続する）まで動き続けます。",
-      "Hooks, MCP servers, and the scripts they call under .orbe/ run outside approval policies "
-        + "and CLI sandboxes. Editing does not revoke trust; to stop them, revoke trust or "
-        + "disable the plugin. Hooks stop from their next run, but MCP servers of a connected "
-        + "conversation keep running until that conversation reconnects (closing the "
-        + "conversation, switching the CLI, or reconnecting)."
+      "ここに書かれたフックや MCP サーバーのコマンドは、承認ポリシーに関わらず動きます。"
+        + "信頼を取り消すと、次に会話を始めるときや再開するときに、信頼するかを確認します。",
+      "Commands in the hooks and MCP servers defined here run regardless of the approval policy. "
+        + "After you revoke trust, Orbe asks the next time a conversation starts or resumes."
+    ),
+    .settingsHarnessRepoTrustWorkspaceNote: (
+      "workspace の場所なので、確認なしで信頼しています。ここに書かれたフックや MCP サーバーの"
+        + "コマンドは、承認ポリシーに関わらず動きます。.orbe/ のプラグインは、無効にすると止まります。",
+      "This is the location of a workspace, so it is trusted without asking. Commands in the "
+        + "hooks and MCP servers defined here run regardless of the approval policy. To stop a "
+        + "plugin in .orbe/, disable it."
     ),
     .settingsHarnessRepoTrustTruncatedWarn: (
-      "表示上限を超えた部分を省略しています。省略した部分を含め、.orbe/ 全体が信頼の対象になります。",
-      "Content beyond the display limit is omitted. Trust applies to everything under .orbe/, "
-        + "including the omitted parts."
+      "表示上限を超えた部分を省略しています。省略した部分も信頼の対象です。",
+      "Content beyond the display limit is omitted. Trust also applies to the omitted parts."
     ),
     .settingsHarnessRepoTrustIncompleteWarn: (
       "読み込み上限の超過または読み込み失敗により、一部の定義を表示できていません。"
-        + "表示されていない定義も信頼の対象になります。",
+        + "表示されていない定義も信頼の対象です。",
       "Some definitions are not shown because a read limit was exceeded or reading failed. "
         + "Trust also applies to definitions that are not shown."
     ),

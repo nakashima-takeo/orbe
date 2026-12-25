@@ -126,7 +126,7 @@ struct HarnessPromptPreviewSummaryCard: View {
     switch model.repositoryExtensionsState {
     case .unresolved: l10n.string(.settingsHarnessPreviewUnresolved)
     case .databaseUnavailable: l10n.string(.settingsHarnessPreviewOrbeDbUnavailable)
-    case .trusted: l10n.string(.settingsHarnessExtTrusted)
+    case .trustedAsWorkspace, .trusted: l10n.string(.settingsHarnessExtTrusted)
     case .untrusted: l10n.string(.settingsHarnessPreviewOrbeUntrusted)
     }
   }

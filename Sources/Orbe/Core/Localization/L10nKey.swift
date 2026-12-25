@@ -549,6 +549,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessRepoTrustWarnRepo
   case settingsHarnessRepoTrustWarnFolder
   case settingsHarnessRepoTrustTrustedNote
+  case settingsHarnessRepoTrustWorkspaceNote
   case settingsHarnessRepoTrustTruncatedWarn
   case settingsHarnessRepoTrustIncompleteWarn
   case settingsHarnessRepoTrustUnresolvedBody
@@ -1615,6 +1616,13 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessPermissionHeadingSearch
   case harnessPermissionHeadingFetch
   case harnessPermissionHeadingGeneric
+  case harnessTrustPromptTitleRepo
+  case harnessTrustPromptTitleFolder
+  case harnessTrustPromptBodyRepo
+  case harnessTrustPromptBodyFolder
+  case harnessTrustPromptTrustAndSend
+  case harnessTrustPromptTrustAndResume
+  case harnessTrustPromptDecline
   case harnessComposerPlaceholderLive
   case harnessComposerPlaceholderQueued
   case harnessComposerPlaceholderOffline

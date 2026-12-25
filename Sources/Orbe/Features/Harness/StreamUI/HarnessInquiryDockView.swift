@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 struct HarnessInquiryDockView: View {
@@ -13,15 +12,6 @@ struct HarnessInquiryDockView: View {
   var body: some View {
     if case .stream = stream.screenMode, stream.isLive, let inquiry = model.activeInquiry {
       dockCard(for: inquiry)
-        .background {
-          ZStack {
-            HarnessInquiryFocusHost(
-              focusCoordinator: stream.focusCoordinator,
-              onWindow: { stream.handleDockFocusViewAttached() }
-            )
-            HarnessFocusRegionAnchor(region: .dock, focusCoordinator: stream.focusCoordinator)
-          }
-        }
         .onChange(of: stream.inquiryFocusRequest, initial: true) { _, _ in
           stream.handleDockFocusViewAttached()
         }
@@ -29,7 +19,10 @@ struct HarnessInquiryDockView: View {
   }
 
   private func dockCard(for inquiry: HarnessInquiry) -> some View {
-    VStack(alignment: .leading, spacing: Theme.Layout.harnessInquiryCardGap) {
+    HarnessDockCard(
+      stream: stream,
+      isBottomRounded: !stream.showsComposerInput && !stream.showsQueuedInputs
+    ) {
       topRow(for: inquiry)
       switch inquiry.kind {
       case .question(let questions):
@@ -50,23 +43,7 @@ struct HarnessInquiryDockView: View {
         .id(inquiry.id)
       }
       if let error = model.errorMessage, !error.isEmpty {
-        errorRow(error)
-      }
-    }
-    .padding(.horizontal, Theme.Layout.harnessInquiryCardPadX)
-    .padding(.top, Theme.Layout.harnessInquiryCardPadTop)
-    .padding(.bottom, Theme.Layout.harnessInquiryCardPadBottom)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .clipShape(
-      HarnessComposerCardTopShape(
-        isRounded: true,
-        isBottomRounded: !stream.showsComposerInput && !stream.showsQueuedInputs
-      )
-    )
-    .contentShape(Rectangle())
-    .onTapGesture {
-      if stream.focusCoordinator.activeFocus != .dockOther {
-        stream.focusInquiryDock()
+        HarnessDockErrorRow(message: error)
       }
     }
   }
@@ -85,25 +62,12 @@ struct HarnessInquiryDockView: View {
     case .question(let questions) where questions.count > 1:
       questionTabsLeading(inquiryId: inquiry.id, questions: questions)
     case .question(let questions):
-      singleHeadingLeading(title: singleQuestionTitle(inquiryId: inquiry.id, questions: questions))
+      HarnessDockHeading(title: singleQuestionTitle(inquiryId: inquiry.id, questions: questions))
     case .permission(let permission):
-      singleHeadingLeading(
+      HarnessDockHeading(
         title: localization.string(HarnessPermissionPresentation.headingKey(for: permission))
       )
     }
-  }
-
-  private func singleHeadingLeading(title: String) -> some View {
-    HStack(spacing: Theme.Space.note) {
-      StatusGlyphView(kind: .waiting, size: Theme.Layout.harnessInquiryHeaderGlyphSize)
-      Text(verbatim: title)
-        .font(Font.theme.harnessInquiryHeader)
-        .foregroundStyle(Color.theme.textPrimary)
-        .lineLimit(1)
-        .truncationMode(.tail)
-        .help(title)
-    }
-    .frame(minWidth: 0, alignment: .leading)
   }
 
   private func questionTabsLeading(inquiryId: String, questions: [HarnessUserQuestion]) -> some View
@@ -250,22 +214,6 @@ struct HarnessInquiryDockView: View {
     .onHover { isMoreHovered = $0 }
   }
 
-  private func errorRow(_ message: String) -> some View {
-    HStack(alignment: .top, spacing: Theme.Space.note) {
-      MarkGlyph(
-        kind: .errorCircle,
-        width: Theme.Layout.harnessLogGlyphSize,
-        color: Color.theme.danger
-      )
-      .padding(.top, Theme.Space.hair)
-      Text(verbatim: message)
-        .font(Font.theme.harnessInquiryDescription)
-        .foregroundStyle(Color.theme.danger)
-        .textSelection(.enabled)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-  }
-
   private func singleQuestionTitle(inquiryId: String, questions: [HarnessUserQuestion]) -> String {
     let draft = model.questionDraft(for: inquiryId, count: questions.count)
     if questions.indices.contains(draft.currentQuestionIndex) {
@@ -285,57 +233,4 @@ struct HarnessInquiryDockView: View {
       localization: localization
     )
   }
-}
-
-private struct HarnessInquiryFocusHost: NSViewRepresentable {
-  let focusCoordinator: HarnessFocusCoordinator
-  let onWindow: () -> Void
-
-  func makeCoordinator() -> Coordinator { Coordinator(focusCoordinator: focusCoordinator) }
-
-  func makeNSView(context: Context) -> HarnessInquiryFocusView {
-    let view = HarnessInquiryFocusView(frame: .zero)
-    view.onWindow = onWindow
-    focusCoordinator.registerDockFocus(view)
-    return view
-  }
-
-  func updateNSView(_ nsView: HarnessInquiryFocusView, context: Context) {
-    nsView.onWindow = onWindow
-    if context.coordinator.focusCoordinator !== focusCoordinator {
-      context.coordinator.focusCoordinator?.unregisterDockFocus(nsView)
-      context.coordinator.focusCoordinator = focusCoordinator
-      focusCoordinator.registerDockFocus(nsView)
-    }
-  }
-
-  static func dismantleNSView(_ nsView: HarnessInquiryFocusView, coordinator: Coordinator) {
-    nsView.onWindow = nil
-    coordinator.focusCoordinator?.unregisterDockFocus(nsView)
-  }
-
-  final class Coordinator {
-    weak var focusCoordinator: HarnessFocusCoordinator?
-
-    init(focusCoordinator: HarnessFocusCoordinator) {
-      self.focusCoordinator = focusCoordinator
-    }
-  }
-}
-
-final class HarnessInquiryFocusView: NSView {
-  var onWindow: (() -> Void)?
-
-  override var acceptsFirstResponder: Bool { true }
-
-  override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-  override func viewDidMoveToWindow() {
-    super.viewDidMoveToWindow()
-    if window != nil {
-      DispatchQueue.main.async { [weak self] in self?.onWindow?() }
-    }
-  }
-
-  override func keyDown(with event: NSEvent) {}
 }

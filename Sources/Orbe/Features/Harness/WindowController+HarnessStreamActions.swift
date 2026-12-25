@@ -75,8 +75,11 @@ extension WindowController {
     actions.onSetDraftModel = { [weak self, weak tab] model, kind in
       MainActor.assumeIsolated { self?.selectDraftModel(kind: kind, model: model, for: tab) }
     }
-    actions.onReturnToDraft = { [weak tab] in
-      MainActor.assumeIsolated { tab?.harnessBody?.clearFreshConnectFailure() }
+    actions.onClearConnectFailure = { [weak tab] in
+      MainActor.assumeIsolated { tab?.harnessBody?.clearConnectFailure() }
+    }
+    actions.onTrustRepository = { [harnessConfigStore] scope in
+      try MainActor.assumeIsolated { try harnessConfigStore.setRepositoryTrust(scope: scope) }
     }
   }
 

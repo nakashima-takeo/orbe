@@ -89,7 +89,7 @@ extension WindowController {
   func showHarnessSessionsPalette(for tab: WorkspaceTab) {
     guard let stream = harnessPopoverStream(for: tab) else { return }
     let palette: HarnessSessionsPaletteModel? = MainActor.assumeIsolated {
-      guard !stream.hasActiveInquiry else { return nil }
+      guard !stream.hasDockPrompt else { return nil }
       let p = HarnessSessionsPaletteModel(
         workspaceId: current.id, tabId: tab.id, snapshot: sessionsSnapshot(of: stream))
       p.onSelectSession = { [weak stream] target in
@@ -151,16 +151,16 @@ extension WindowController {
   func syncOpenHarnessPalettes(for tab: WorkspaceTab) {
     guard let binding = openHarnessPopoverBinding, binding.tabId == tab.id else { return }
     let stream = tab.harnessBody?.hostView.streamModel
-    let shouldDismissForInquiry = MainActor.assumeIsolated {
-      guard let stream, stream.hasActiveInquiry else { return false }
-      switch model.overlay {
+    let shouldDismissForDockPrompt = MainActor.assumeIsolated {
+      guard let stream else { return false }
+      return switch model.overlay {
       case .harnessModelPalette, .harnessApprovalPolicyPalette, .harnessSessionsPalette:
-        return true
-      default:
-        return false
+        stream.hasDockPrompt
+      case .harnessStashPopover: stream.asksTrust
+      default: false
       }
     }
-    if shouldDismissForInquiry {
+    if shouldDismissForDockPrompt {
       dismissPalette()
       return
     }

@@ -91,7 +91,7 @@ private final class HarnessDraftFlowDriver {
       onSubmitFreshFirstInput: { [weak self] input in self?.beginConnect(input) ?? false },
       onCancelFreshConnect: { [weak self] in self?.cancelConnect() },
       onSetDraftModel: { [weak self] model, kind in self?.selectModel(model, kind: kind) },
-      onReturnToDraft: { [weak self] in self?.project(.draft(banner: nil)) },
+      onClearConnectFailure: { [weak self] in self?.project(.draft(banner: nil)) },
       loadTrustedSkills: { _ in DesignSceneFixtures.harnessSampleSlashSkills() })
   }
 

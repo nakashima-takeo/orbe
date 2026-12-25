@@ -76,7 +76,29 @@ extension HarnessStreamModel {
 
   func returnToDraft() {
     guard isFreshFailure else { return }
-    actions.onReturnToDraft()
+    actions.onClearConnectFailure()
+  }
+
+  func startTrusting(_ request: HarnessTrustRequest) -> String? {
+    do { try actions.onTrustRepository(request.target.scope) } catch {
+      return HarnessSettingsContext.sanitizedStoreError(error, l10n: localization)
+    }
+    switch request.start {
+    case .fresh: sendFailedFreshInput()
+    case .resume: actions.onRetryConnect()
+    }
+    return nil
+  }
+
+  private func sendFailedFreshInput() {
+    let input =
+      switch failedFreshInput?.origin {
+      case .composer: failedFreshInput
+      case .stash(let seq): stash.item(seq: seq).map(HarnessHumanInput.stash)
+      case nil: nil as HarnessHumanInput?
+      }
+    guard let input else { return returnToDraft() }
+    _ = submitFresh(input)
   }
 
   func submitFresh(_ input: HarnessHumanInput) -> Bool {

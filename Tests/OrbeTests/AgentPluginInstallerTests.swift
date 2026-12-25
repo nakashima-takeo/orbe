@@ -72,7 +72,8 @@ final class AgentPluginInstallerTests: OrbeTestCase {
   }
 
   func runInstaller(
-    script: String?, shellPATH: String = "/usr/bin:/bin",
+    script: String?, commands: [String] = AgentCatalog.supported,
+    shellPATH: String = "/usr/bin:/bin",
     limits: AgentPluginInstaller.TimeLimits = .init(),
     whileRunning: (Process) throws -> Void = { _ in }
   ) throws -> [String] {
@@ -82,19 +83,21 @@ final class AgentPluginInstallerTests: OrbeTestCase {
     }
     var log: [String] = []
     let done = expectation(description: "install.sh complete")
-    let process = AgentPluginInstaller.run(
-      pluginDir: pkg, pluginName: "orbe-agent", shellPATH: shellPATH, limits: limits,
-      onEvent: { event in
-        switch event {
-        case .start(let cli): log.append("start \(cli)")
-        case .done(let cli, let ok): log.append("\(ok ? "ok" : "ng") \(cli)")
-        case .skip(let cli): log.append("skip \(cli)")
-        }
-      },
-      onComplete: {
-        log.append("complete")
-        done.fulfill()
-      })
+    let process = try XCTUnwrap(
+      AgentPluginInstaller.run(
+        pluginDir: pkg, pluginName: "orbe-agent", commands: commands, shellPATH: shellPATH,
+        limits: limits,
+        onEvent: { event in
+          switch event {
+          case .start(let cli): log.append("start \(cli)")
+          case .done(let cli, let ok): log.append("\(ok ? "ok" : "ng") \(cli)")
+          case .skip(let cli): log.append("skip \(cli)")
+          }
+        },
+        onComplete: {
+          log.append("complete")
+          done.fulfill()
+        }))
     try whileRunning(process)
     wait(for: [done], timeout: 30)
     return log

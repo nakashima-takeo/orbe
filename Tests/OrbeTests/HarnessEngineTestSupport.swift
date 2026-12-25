@@ -4,7 +4,30 @@ import XCTest
 
 @testable import Orbe
 
+struct TrustingContextProvider: HarnessContextProvider, Sendable {
+  private let base = HarnessEmptyContextProvider()
+
+  nonisolated init() {}
+
+  func isTrusted(_ target: HarnessRepositoryTarget) -> Bool { true }
+
+  func resolveSkill(name: String) -> HarnessSkillResolution { base.resolveSkill(name: name) }
+
+  func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution {
+    base.resolveRoleForStart(name: name, skillName: skillName)
+  }
+
+  func resolveRoleForResume(_ role: HarnessRoleIdentity) -> HarnessRoleResolution {
+    base.resolveRoleForResume(role)
+  }
+
+  func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String {
+    base.composeSystemPrompt(kind: kind, session: session)
+  }
+}
+
 final class StubHarnessContextProvider: HarnessContextProvider {
+  var trustsFolder = true
   var skills: [String: HarnessSkillDefinition] = [:]
   var rolesByIdentity: [HarnessRoleIdentity: HarnessRoleDefinition] = [:]
   var preferredStartRole: [String: HarnessRoleIdentity] = [:]
@@ -27,6 +50,8 @@ final class StubHarnessContextProvider: HarnessContextProvider {
       preferredStartRole.removeValue(forKey: identity.name)
     }
   }
+
+  func isTrusted(_ target: HarnessRepositoryTarget) -> Bool { trustsFolder }
 
   func resolveSkill(name: String) -> HarnessSkillResolution {
     guard let skill = skills[name] else {
@@ -142,7 +167,7 @@ enum HarnessEngineTestSupport {
     autoFallbackDisabled: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
     launcher: HarnessAdapterLauncher? = nil,
-    contextProvider: HarnessContextProvider = HarnessEmptyContextProvider(),
+    contextProvider: HarnessContextProvider = TrustingContextProvider(),
     store: HarnessConversationStore? = nil,
     processTiming: HarnessProcess.Timing = HarnessTestSupport.shortTiming,
     cancelGrace: TimeInterval = 0.2,
@@ -179,7 +204,7 @@ enum HarnessEngineTestSupport {
   static func makeResumeOptions(
     model: String? = nil,
     launcher: HarnessAdapterLauncher? = nil,
-    contextProvider: HarnessContextProvider = HarnessEmptyContextProvider(),
+    contextProvider: HarnessContextProvider = TrustingContextProvider(),
     store: HarnessConversationStore? = nil,
     processTiming: HarnessProcess.Timing = HarnessTestSupport.shortTiming,
     cancelGrace: TimeInterval = 0.2,
@@ -201,6 +226,11 @@ enum HarnessEngineTestSupport {
       owner: owner,
       processRecorder: processRecorder
     )
+  }
+
+  static func trust(_ folder: String, in configStore: HarnessConfigStore) throws {
+    try configStore.setRepositoryTrust(
+      scope: XCTUnwrap(HarnessRepositoryTarget.resolve(path: folder)).scope)
   }
 
   static func assignRoles(_ hub: HarnessHub, _ chains: [String: HarnessFallbackCandidate]) {

@@ -86,7 +86,7 @@ extension DesignFlowSnapshotTests {
       hasRunningTurn: true
     )
     var clock: TimeInterval = 1_000
-    model.inquiryDock.monotonicNow = { clock }
+    model.inquiryDock.confirmGuard.monotonicNow = { clock }
     try runInteractiveHarnessFlow(
       name: "harness_inquiry_flow",
       model: model,

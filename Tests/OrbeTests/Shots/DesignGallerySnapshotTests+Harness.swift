@@ -41,6 +41,7 @@ extension DesignGallerySnapshotTests {
       harnessStage(grandchildModel), size: size, name: "harness_stream_grandchild.png", dir: dir)
 
     try renderHarnessDraftSnapshots(size: size, dir: dir)
+    try renderHarnessTrustSnapshots(size: size, dir: dir)
     try writePNG(
       harnessStage(DesignSceneFixtures.harnessSavedResumeFailedModel()),
       size: size, name: "harness_state_saved_failed.png", dir: dir)

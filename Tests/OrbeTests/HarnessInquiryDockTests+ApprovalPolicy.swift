@@ -26,7 +26,7 @@ extension HarnessInquiryDockTests {
 
     let dock = stream.inquiryDock
     var uptime: TimeInterval = 500
-    dock.monotonicNow = { uptime }
+    dock.confirmGuard.monotonicNow = { uptime }
 
     hub.submitHuman("start-perm")
     pumpMain(until: { dock.activeInquiry?.isPermission == true }, timeout: Support.timeout)
@@ -125,7 +125,7 @@ extension HarnessInquiryDockTests {
 
     let dock = stream.inquiryDock
     var uptime: TimeInterval = 500
-    dock.monotonicNow = { uptime }
+    dock.confirmGuard.monotonicNow = { uptime }
     hub.submitHuman("start-two-perms")
     pumpMain(until: { hub.inquiries.count == 2 }, timeout: Support.timeout)
     let firstId = try XCTUnwrap(dock.activeInquiry?.id)
@@ -195,7 +195,7 @@ extension HarnessInquiryDockTests {
       let stream = HarnessStreamModel.preview(
         screenMode: .stream(banner: nil), inquiries: [inquiry], approvalPolicy: policy)
       let dock = stream.inquiryDock
-      dock.monotonicNow = { afterGuard }
+      dock.confirmGuard.monotonicNow = { afterGuard }
       dock.elevateToNoConfirmationFromClick(inquiryId: inquiry.id)
       XCTAssertFalse(dock.isElevatingApprovalPolicy, "\(label) では昇格を開始しない")
     }
@@ -203,7 +203,7 @@ extension HarnessInquiryDockTests {
     let eligibleStream = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), inquiries: [validPerm], approvalPolicy: .ask)
     let eligibleDock = eligibleStream.inquiryDock
-    eligibleDock.monotonicNow = { afterGuard }
+    eligibleDock.confirmGuard.monotonicNow = { afterGuard }
     eligibleDock.elevateToNoConfirmationFromClick(inquiryId: validPerm.id)
     XCTAssertTrue(
       eligibleDock.isElevatingApprovalPolicy,

@@ -11,7 +11,8 @@ struct HarnessStreamActions {
   var onSubmitFreshFirstInput: (_ input: HarnessHumanInput) -> Bool = { _ in false }
   var onCancelFreshConnect: () -> Void = {}
   var onSetDraftModel: (_ model: String?, _ kind: HarnessAgentKind) -> Void = { _, _ in }
-  var onReturnToDraft: () -> Void = {}
+  var onClearConnectFailure: () -> Void = {}
+  var onTrustRepository: (_ scope: HarnessRepositoryScope) throws -> Void = { _ in }
   var loadInputHistory: (_ cwd: String) -> [String] = { _ in [] }
   var loadTrustedSkills: @MainActor (_ cwd: String) async -> [HarnessExtensionRuntimeSkill] = { _ in
     []

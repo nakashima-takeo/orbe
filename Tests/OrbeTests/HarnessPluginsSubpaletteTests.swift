@@ -242,7 +242,7 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertEqual(ctrl.page, .repositoryTrust(.detail("kit")))
 
     env.palette.render.onActivate()
-    XCTAssertTrue(env.store.isRepositoryTrusted(scope: env.target.scope))
+    XCTAssertTrue(env.isTrusted)
     env.palette.render.onEscape()
     XCTAssertEqual(ctrl.page, .detail("kit"))
     XCTAssertFalse(ctrl.detailRows.contains(.untrustedGuide))

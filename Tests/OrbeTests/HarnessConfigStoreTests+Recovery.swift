@@ -129,7 +129,7 @@ extension HarnessConfigStoreTests {
     XCTAssertEqual(try quarantinedNames(for: folder), [], "健全 DB を誤退避しない")
     XCTAssertEqual(
       reopened.trustedSharedInstructionDigest(scope: missingScope, file: .claudeMd), Self.digest1)
-    XCTAssertTrue(reopened.isRepositoryTrusted(scope: symlinkScope))
+    XCTAssertTrue(reopened.trustedRepositories().contains { $0.scope == symlinkScope })
   }
 
   func testExclusiveLockRefusesSecondStoreAndCloseClearsCachesIdempotently() throws {
@@ -240,7 +240,7 @@ extension HarnessConfigStoreTests {
     XCTAssertFalse(store.isAvailable)
     XCTAssertNil(
       store.trustedSharedInstructionDigest(scope: scope, file: .claudeMd), "信頼キャッシュ消去")
-    XCTAssertFalse(store.isRepositoryTrusted(scope: scope), "リポジトリ信頼キャッシュ消去")
+    XCTAssertFalse(store.trustedRepositories().contains { $0.scope == scope }, "リポジトリ信頼キャッシュ消去")
     XCTAssertEqual(store.disabledPlugins(workspaceId: nil), [], "プラグイン有効状態キャッシュ消去")
     XCTAssertEqual(
       store.resolveRoleFallbackPriority(for: "r", workspaceId: nil).effectiveChain, [],
