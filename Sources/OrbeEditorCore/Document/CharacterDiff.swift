@@ -70,6 +70,13 @@ struct CharacterDiff {
     }
   }
 
+  var isAdditionOrInnerRemoval: Bool {
+    let common = commonLength
+    guard common > 0 else { return false }
+    return common == old.visibleLength
+      || common == new.visibleLength && old.lastVisibleID == new.lastVisibleID
+  }
+
   func characterChanges() -> [CharacterChange] {
     var changes = joined()
     shift(&changes)

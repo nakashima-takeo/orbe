@@ -179,7 +179,7 @@ final class LineWrapPerfTests: EngineTestCase {
           FramePerfTests.SideDiff(
             old: FramePerfTests.asciiLines(count: count, length: 30).joined(separator: "\n"),
             new: FramePerfTests.asciiLines(count: count, length: 96).joined(separator: "\n"),
-            hunks: [LineHunk(old: 0..<count, new: 0..<count)])
+            lines: LineCorrespondence(hunks: [LineHunk(old: 0..<count, new: 0..<count)]))
         ))
       for (label, diff) in scenes {
         try measureSideResize(label, diff, over: over)
@@ -243,7 +243,7 @@ final class LineWrapPerfTests: EngineTestCase {
     let left = try open(diff.old ?? "", name: "old.txt", size: size)
     let right = try open(diff.new ?? "", name: "new.txt", size: size)
     let rows = FramePerfTests.sideRows(
-      diff.hunks, old: left.document.text.lineCount, new: right.document.text.lineCount)
+      diff.lines, old: left.document.text.lineCount, new: right.document.text.lineCount)
     left.surface.setPresentation(FramePerfTests.sidePresentation(), rows: rows.left)
     right.surface.setPresentation(FramePerfTests.sidePresentation(), rows: rows.right)
     let pair = paired ? stackPair(left.surface, right.surface, size: size) : nil

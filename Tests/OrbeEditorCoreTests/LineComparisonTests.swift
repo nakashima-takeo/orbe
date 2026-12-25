@@ -4,7 +4,7 @@ import XCTest
 @testable import OrbeEditorCore
 
 final class LineComparisonTests: XCTestCase {
-  private struct Case {
+  struct Case {
     let name: String
     let old: [String]
     let new: [String]
@@ -111,7 +111,7 @@ final class LineComparisonTests: XCTestCase {
   ]
 
   func testOnlyTheChangedCharactersAreMarked() {
-    for item in Self.cases {
+    for item in Self.cases + Self.containedCases {
       let text = { (lines: [String]) in
         lines.joined(separator: "\n").replacingOccurrences(of: "«", with: "")
           .replacingOccurrences(of: "»", with: "")

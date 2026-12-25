@@ -18,7 +18,9 @@ extension FramePerfTests {
     let lines = TextRope(text).lineCount
     try scrollSideBySide(
       "1MB deleted file diff side",
-      SideDiff(old: text, new: nil, hunks: [LineHunk(old: 0..<lines, new: 0..<0)]))
+      SideDiff(
+        old: text, new: nil,
+        lines: LineCorrespondence(hunks: [LineHunk(old: 0..<lines, new: 0..<0)])))
   }
 
   func testNewFileSideBySide() throws {
@@ -26,7 +28,9 @@ extension FramePerfTests {
     let lines = TextRope(text).lineCount
     try scrollSideBySide(
       "1MB new file diff side",
-      SideDiff(old: nil, new: text, hunks: [LineHunk(old: 0..<0, new: 0..<lines)]))
+      SideDiff(
+        old: nil, new: text,
+        lines: LineCorrespondence(hunks: [LineHunk(old: 0..<0, new: 0..<lines)])))
   }
 
   func testGapRowsSideBySide() throws {
@@ -35,7 +39,7 @@ extension FramePerfTests {
     let long = Self.asciiLines(count: count, length: 300)
     let diff = SideDiff(
       old: short.joined(separator: "\n") + "\n", new: long.joined(separator: "\n") + "\n",
-      hunks: [LineHunk(old: 0..<count, new: 0..<count)])
+      lines: LineCorrespondence(hunks: [LineHunk(old: 0..<count, new: 0..<count)]))
     try scrollSideBySide("gap-rows diff side", diff) { left, right in
       let segments = { (opened: Opened) in
         Self.segments(of: opened.document.text, rows: 0..<count, on: opened.surface)
@@ -43,6 +47,10 @@ extension FramePerfTests {
       XCTAssertEqual(Set(segments(left)), [1], "前提: 左の行はどれも 1 段")
       XCTAssertGreaterThanOrEqual(segments(right).min() ?? 0, 4, "前提: 右の行はどれも 4 段以上")
     }
+  }
+
+  func testAlternatingPairsAndPadsSideBySide() throws {
+    try scrollSideBySide("alternating pairs and pads diff side", Self.alternatingDiff())
   }
 
   func testSideBySideOverTheLimit() throws {

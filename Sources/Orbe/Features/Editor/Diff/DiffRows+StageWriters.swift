@@ -18,6 +18,10 @@ extension DiffRows {
           pad: DiffStyle.pad)
     }
 
+    static let overlapStaged = RowStyles(
+      added: DiffStyle.stepStagedAdded, removed: DiffStyle.stepStagedRemoved,
+      modified: DiffStyle.stepStagedModified, pad: DiffStyle.stepStagedPad)
+
     static let overlapUnstaged = RowStyles(
       added: DiffStyle.stepUnstagedAdded, removed: DiffStyle.stepUnstagedRemoved,
       modified: DiffStyle.stepUnstagedModified, pad: DiffStyle.stepUnstagedPad)
@@ -66,18 +70,9 @@ extension DiffRows {
     var hasValidLines: Bool { !validOld.isEmpty || !validNew.isEmpty }
   }
 
-  struct StageInlineRow {
+  struct StageRow {
     let override: Int?
     let gutter: GutterAttrs
-  }
-
-  struct StageSideRow {
-    let leftOverride: Int?
-    let leftSelectGroup: Int?
-    let rightOverride: Int?
-    let rightSelectGroup: Int?
-    let gutterFill: Int?
-    let gutterButtons: GutterButtons?
   }
 
   struct SpanWriter {
@@ -130,15 +125,6 @@ extension DiffRows {
       if pendingBoundary != boundary { flush() }
       pendingBoundary = boundary
       pendingLines.append(line)
-    }
-
-    mutating func appendPads(at boundary: Int, count: Int, style: Int, gutterFill: Int? = nil) {
-      guard count > 0 else { return }
-      if pendingBoundary != boundary { flush() }
-      pendingBoundary = boundary
-      pendingLines.append(
-        contentsOf: repeatElement(
-          InsertedLine(style: style, gutterFill: gutterFill), count: count))
     }
 
     mutating func appendBand(at boundary: Int, _ band: Int) {
