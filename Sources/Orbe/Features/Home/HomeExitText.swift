@@ -8,7 +8,8 @@ struct HomeExitOrigin: Equatable {
 
 struct HomeInputScroll: Equatable {
   let visibleHeight: CGFloat
-  let position: CGFloat
+  let hiddenHeight: CGFloat
+  let offset: CGFloat
 
   @MainActor
   init?(_ textView: NSTextView?) {
@@ -18,7 +19,8 @@ struct HomeInputScroll: Equatable {
     let hidden = textView.frame.height - visible.height
     guard hidden >= 1 else { return nil }
     visibleHeight = visible.height
-    position = min(1, max(0, visible.minY / hidden))
+    hiddenHeight = hidden
+    offset = min(hidden, max(0, visible.minY))
   }
 }
 
@@ -35,16 +37,20 @@ private struct HomeExitTextEffect: ViewModifier {
   func body(content: Content) -> some View {
     if let scroll = motion.inputScroll {
       let remaining = motion.textRemaining
+      let rowHeight = textMetrics.rowHeight(Theme.Layout.harnessComposerInputLineHeight)
+      let turnRowHeight =
+        textMetrics.length(Theme.Typography.harnessUserBody.pointSize)
+        * Theme.Typography.harnessUserBodyLineHeight
+      let scrolled = (scroll.offset / rowHeight * turnRowHeight).rounded()
       content
         .textRenderer(
           HomeExitTextRenderer(
-            scroll: scroll,
-            rowHeight: textMetrics.rowHeight(Theme.Layout.harnessComposerInputLineHeight),
-            remaining: remaining)
+            scroll: scroll, rowHeight: rowHeight, scrolled: scrolled, remaining: remaining)
         )
         .visualEffect { content, proxy in
           content.offset(
-            y: (HomeExitPart.userTextTop - proxy.frame(in: .scrollView).minY) * remaining)
+            y: (HomeExitPart.userTextTop - proxy.frame(in: .scrollView).minY - scrolled)
+              * remaining)
         }
     } else {
       content
@@ -55,7 +61,12 @@ private struct HomeExitTextEffect: ViewModifier {
 private struct HomeExitTextRenderer: TextRenderer {
   let scroll: HomeInputScroll
   let rowHeight: CGFloat
+  let scrolled: CGFloat
   let remaining: CGFloat
+
+  var displayPadding: EdgeInsets {
+    EdgeInsets(top: rowHeight, leading: rowHeight, bottom: rowHeight, trailing: rowHeight)
+  }
 
   func draw(layout: Text.Layout, in context: inout GraphicsContext) {
     guard let first = layout.first, let last = layout.last else { return }
@@ -63,16 +74,17 @@ private struct HomeExitTextRenderer: TextRenderer {
     let settledHeight = last.typographicBounds.rect.midY + rowHeight / 2 - top
     var window = layout.reduce(CGRect.null) { $0.union($1.typographicBounds.rect) }
       .insetBy(dx: -rowHeight, dy: 0)
-    window.origin.y = top
+    window.origin.y = top + scrolled * remaining
     window.size.height = settledHeight + (scroll.visibleHeight - settledHeight) * remaining
     context.clip(to: Path(window))
 
     let hiddenRows = max(0, CGFloat(layout.count) - scroll.visibleHeight / rowHeight)
-    let firstRow = hiddenRows * scroll.position
+    let firstRow = hiddenRows * scroll.offset / scroll.hiddenHeight
     for (row, line) in layout.enumerated() {
-      let start = first.origin.y + (CGFloat(row) - firstRow) * rowHeight
+      let start = first.origin.y + (CGFloat(row) - firstRow) * rowHeight + scrolled
+      let shift = (start - line.origin.y) * remaining
       var lineContext = context
-      lineContext.translateBy(x: 0, y: (start - line.origin.y) * remaining)
+      lineContext.translateBy(x: 0, y: (shift * 2).rounded() / 2)
       lineContext.draw(line)
     }
   }
