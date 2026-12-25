@@ -18,6 +18,8 @@ final class JobRunnerTests: OrbeTestCase {
   lazy var timers = clock.makeTimers()
   /// ワークスペースのフォルダ。
   lazy var folders = [Self.workspace: TestScratch.caseDir.path]
+  /// 開いているタブと、未保存の文書。
+  var windowUsage = WorktreeUsage()
   /// Mac のタイムゾーン。
   var localTimeZone = TimeZone.gmt
   lazy var harness = Self.fakeHarness()

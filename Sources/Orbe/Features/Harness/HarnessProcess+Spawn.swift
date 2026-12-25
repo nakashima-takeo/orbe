@@ -48,6 +48,12 @@ extension HarnessProcess {
     var isSuspended = false
     /// 子プロセスの環境に足す環境変数。
     var addedEnvironment: [String: String] = [:]
+
+    /// 子プロセスに渡す環境。`environment` に `addedEnvironment` だけを足す。`environment` が `nil` なら、Orbe のマーカーとエージェント
+    /// セッションのマーカーを外した自プロセスの環境を使う。
+    var childEnvironment: [String: String] {
+      (environment ?? sanitizedEnvironment(from: nil)).merging(addedEnvironment) { $1 }
+    }
   }
 
   struct SpawnedChild {

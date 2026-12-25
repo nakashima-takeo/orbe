@@ -17,15 +17,16 @@ struct LeftoverProcessGroup: Hashable, Sendable {
   private static let reapGrace: TimeInterval = 1
   private static let pollInterval: TimeInterval = 0.02
 
-  /// 証明できたグループを止め、残っているかもしれないグループを返す。空のグループの記録は消す。`killGrace` は、SIGTERM から SIGKILL までの時間。最長で
-  /// `killGrace` と `reapGrace` を足した間、呼び出し元のスレッドを塞ぐので、裏のスレッドから呼ぶ。
+  /// 証明できたグループを止め、残っているかもしれないグループを返す。空のグループの記録は消す。記録の無いグループは、片付いているので調べない。
+  /// `killGrace` は、SIGTERM から SIGKILL までの時間。最長で `killGrace` と `reapGrace` を足した間、呼び出し元のスレッドを塞ぐので、
+  /// 裏のスレッドから呼ぶ。
   ///
   /// 止め始めると、証明に使えるプロセスが先に終わることがある。止めている途中で呼び出し元が消えても、次に証明できるように、証明できる
   /// たびに記録を更新する。
   static func stop(
     _ groups: [LeftoverProcessGroup], killGrace: TimeInterval, clock: TimerClock = .uptime
   ) -> Set<LeftoverProcessGroup> {
-    var remaining = groups.map { Tracked(group: $0) }
+    var remaining = groups.filter(\.record.exists).map { Tracked(group: $0) }
     func refresh() {
       for index in remaining.indices { remaining[index].refresh() }
       for tracked in remaining where tracked.isEmpty { tracked.group.record.remove() }

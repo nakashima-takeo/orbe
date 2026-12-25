@@ -15,7 +15,13 @@ extension HarnessEngineTests {
     defer { Support.shutdownAll(registry) }
     let id = UUID().uuidString
     var recorded: [pid_t] = []
-    let recorder = HarnessProcessRecorder(environment: [:]) { recorded.append($0) }
+    let record: @Sendable (pid_t) -> ProcessGroupRecord = { [folder = TestScratch.caseDir] in
+      ProcessGroupRecord(file: folder.appendingPathComponent("group-\($0)"))
+    }
+    let recorder = HarnessProcessRecorder(environment: [:], record: record) {
+      recorded.append($0)
+      XCTAssertNotNil(record($0).time, "番号を保存する前に、記録が無い")
+    }
     let hub = try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(
@@ -43,6 +49,7 @@ extension HarnessEngineTests {
 
     Support.awaitMainVoid { await registry.shutdown(conversationId: id) }
     XCTAssertFalse(registry.isHeldByJob(conversationId: id))
+    XCTAssertEqual(recorded.filter { record($0).exists }, [], "止まったプロセスの記録が残っている")
     let saved = try store.loadConversation(id: id)
     _ = try Support.awaitMain {
       try await registry.openResumed(

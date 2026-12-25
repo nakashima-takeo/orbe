@@ -105,9 +105,12 @@ enum StateDatabase {
   }
 
   /// 戻った時点で検査の接続は解放されている（開いたまま退避すると、閉じるときの書き戻しが退避物を書き換える）。
+  /// 排他で読まないと、強制終了で WAL が残った DB を読むのに、WAL の目録のファイル（-shm）が要る。空き容量が無いと目録を作れず、
+  /// 健全な DB を使えない。読み取り専用のファイルは排他で読めない。
   private static func inspect(_ url: URL) -> Inspection {
     do {
       let db = try SQLiteDatabase(url: url)
+      if !db.isReadOnly { try db.exec("PRAGMA locking_mode = EXCLUSIVE") }
       let found = try firstColumn(db, "PRAGMA user_version") { $0.int64(at: 0) } ?? 0
       let check = try firstColumn(db, "PRAGMA quick_check") { $0.text(at: 0) }
       guard check == "ok" else { return .unusable("quick_check: \(check ?? "no result")") }

@@ -4,8 +4,9 @@ import Foundation
 /// シェル環境と同等に動くよう、`ShellPATH` の PATH を全呼び出しへ引き継ぐ。
 ///
 /// 実行は並ばない——すべて 1 本の並行キューで走る。ここで並べると、長い hook 1 本が無関係なリポジトリの git まで止める。
-/// 順番を作るのは同じ worktree の index への書き込みだけで、index を書くのはその worktree の根のサービスだけなので
-/// そこが持つ（`RootFiles`。git は index.lock を待たずに落ちる）。それ以外の並走は失敗しうるのを受け入れる——
+/// 順番を作るのは 2 つだけ。同じ worktree の index への書き込みは、書くのがその worktree の根のサービスだけなので、そこが持つ
+/// （`RootFiles`。git は index.lock を待たずに落ちる）。同じリポジトリの worktree の作成と削除は、`GitWorktreeQueue` が持つ。
+/// それ以外の並走は失敗しうるのを受け入れる——
 /// remote 追跡 ref を書く fetch・pull 同士は、先に更新した側と期待値（読んだ時点の値）が食い違った後の側が落ち、
 /// `.git/config` を書く操作同士は config.lock を待たずに落ちる。どれもやり直せば通る。
 final class GitRunner {
@@ -100,14 +101,15 @@ final class GitRunner {
   }
 
   /// 実行を止める手。どのスレッドから何度呼んでもよい。止めると、走っている実行は SIGTERM で切り、
-  /// まだ起こしていない実行（この手を渡した後続の段も含む）は起こさずに「止めた」で返る。
+  /// まだ起こしていない実行（この手を渡した後続の段も含む）は起こさずに「止めた」で返る。worktree の作成と削除の順番を
+  /// 待っているときも、待つのをやめて「止めた」で返る。
   final class Handle: @unchecked Sendable {
     /// 止められる人が見ているか。見ている手で走る実行は無出力で打ち切らない——hook・filter・署名・ネットの沈黙は
     /// 「何も起きていない」ことを意味せず、止めるのは人に任せる。見ていない手（既定）は `idleTimeout` で打ち切る。
     let isAttended: Bool
     private let lock = NSLock()
     private var cancelled = false
-    private var running: [ObjectIdentifier: RunState] = [:]
+    private var attached: [ObjectIdentifier: any GitCancellable] = [:]
 
     init(attended: Bool = false) {
       isAttended = attended
@@ -116,24 +118,24 @@ final class GitRunner {
     var isCancelled: Bool { lock.withLock { cancelled } }
 
     func cancel() {
-      let states = lock.withLock { () -> [RunState] in
+      let targets = lock.withLock {
         cancelled = true
-        return Array(running.values)
+        return Array(attached.values)
       }
-      for state in states { state.cancel() }
+      for target in targets { target.cancel() }
     }
 
-    /// 実行を手に結ぶ。既に止めていれば結ばずに false。
-    fileprivate func attach(_ state: RunState) -> Bool {
+    /// 止める対象を手に結ぶ。既に止めていれば結ばずに false。
+    func attach(_ target: any GitCancellable) -> Bool {
       lock.withLock {
         guard !cancelled else { return false }
-        running[ObjectIdentifier(state)] = state
+        attached[ObjectIdentifier(target)] = target
         return true
       }
     }
 
-    fileprivate func detach(_ state: RunState) {
-      _ = lock.withLock { running.removeValue(forKey: ObjectIdentifier(state)) }
+    func detach(_ target: any GitCancellable) {
+      _ = lock.withLock { attached.removeValue(forKey: ObjectIdentifier(target)) }
     }
   }
 
@@ -282,7 +284,7 @@ final class GitRunner {
   ///
   /// `idleTimeout` は無出力で打ち切るまでの時間（nil なら打ち切らない）。`onStdout` があれば stdout は溜めずに届いた塊を
   /// そのまま渡す（流しながら読む実行）。実行が返るときに手放し、以後に届いた塊は捨てる。
-  fileprivate final class RunState {
+  fileprivate final class RunState: GitCancellable {
     private let lock = NSLock()
     private let changed = DispatchSemaphore(value: 0)
     private let clock: WaitClock
@@ -389,4 +391,9 @@ final class GitRunner {
 
     func collected() -> (stdout: Data, stderr: Data) { lock.withLock { (stdout, stderr) } }
   }
+}
+
+/// `GitRunner.Handle` で止められるもの。`cancel` は、どのスレッドからも呼ばれる。
+protocol GitCancellable: AnyObject {
+  func cancel()
 }
