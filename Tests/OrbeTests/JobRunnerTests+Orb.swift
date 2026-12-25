@@ -230,6 +230,10 @@ extension JobRunnerTests {
     XCTAssertEqual(
       emitted.map { Array($0.prefix(3)) },
       [["deploy", "e", "accepted"], ["log", "e", "notMatched"]])
+    try runner.setEnabled(false, JobStoreTests.key("log"))
+    XCTAssertEqual(
+      rows(orb(["emit", "pushed", "--payload", #"{"n":0}"#]).stdout).map { $0[2] },
+      ["notMatched", "disabled"])
     orb(["wait", emitted[0][3]])
     XCTAssertTrue(orb(["log", emitted[0][3]]).stdout.contains("\n2\n"))
 

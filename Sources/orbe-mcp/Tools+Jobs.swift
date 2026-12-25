@@ -120,7 +120,8 @@ private let jobDefinitionTools: [[String: Any]] = [
       "名前付きのイベントを workspace へ送り、それを待つジョブ（きっかけ customEvent）を起動する。"
         + "きっかけごとの result を返す。accepted=起動した（順番待ちを含む）、pending=まとめて起動するために待つ、"
         + "skipped=前の実行が終わっていないので見送った、closed=時間帯の外か休業日なので捨てた、"
-        + "notMatched=when に合わない、stopped=起動を繰り返しすぎて止めてある、failed=when の計算の誤り。"
+        + "notMatched=when に合わない、stopped=起動を繰り返しすぎて止めてある、disabled=ジョブが無効、"
+        + "failed=when の計算の誤り。"
         + "triggers が空なら、待つジョブが無い。"
     ),
     (

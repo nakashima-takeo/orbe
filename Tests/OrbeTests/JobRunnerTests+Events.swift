@@ -53,11 +53,13 @@ extension JobRunnerTests {
     let outcomes = try emit(.object(["branch": .string("fix")]))
 
     XCTAssertEqual(outcomes["deploy"], .notMatched)
-    XCTAssertEqual(outcomes.count, 2)
+    XCTAssertEqual(outcomes["disabled"], .disabled)
+    XCTAssertEqual(outcomes.count, 3)
     let runs = try settledRuns(of: "log")
     XCTAssertEqual(outcomes["log"], runs.first.map { .accepted($0.id) })
     XCTAssertEqual(runs.first?.result("a")?.output, "fix")
     XCTAssertEqual(runs.first?.inputs.triggerKind, .customEvent)
+    XCTAssertEqual(try self.runs(of: "disabled"), [])
     XCTAssertEqual(try self.runs(of: "deploy"), [])
   }
 

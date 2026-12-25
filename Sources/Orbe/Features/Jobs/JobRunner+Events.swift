@@ -34,6 +34,7 @@ enum EventOutcome: Equatable {
   case closed
   case notMatched
   case stopped(reason: String)
+  case disabled
   case failed(run: UUID, reason: String)
 }
 
@@ -46,17 +47,33 @@ extension JobRunner {
   func emit(_ event: String, payload: JSONValue, in workspace: UUID) throws -> [EmittedEvent] {
     try requireReady()
     try requireWorkspace(workspace)
+    let source = EventSource.customEvent(event)
     return try perform { runs, changes in
-      let receivers = eventTriggers.keys.filter {
-        $0.job.workspace == workspace && eventTriggers[$0]?.rules.source == .customEvent(event)
+      let enabled = eventTriggers.values.filter {
+        $0.address.job.workspace == workspace && $0.rules.source == source
       }
-      return try receivers.sorted().map { address in
+      let disabled = try disabledTriggers(on: source, in: workspace)
+      return try (enabled.map(\.address) + disabled).sorted().map { address in
         EmittedEvent(
           trigger: address,
-          outcome: try accept(
-            payload, at: address, asOf: currentTime(), in: &runs, &changes))
+          outcome: disabled.contains(address)
+            ? .disabled
+            : try accept(payload, at: address, asOf: currentTime(), in: &runs, &changes))
       }
     }
+  }
+
+  private func disabledTriggers(
+    on source: EventSource, in workspace: UUID
+  ) throws -> Set<TriggerAddress> {
+    let jobs = try store.jobs().filter { $0.key.workspace == workspace && !$0.isEnabled }
+    return Set(
+      jobs.flatMap { job in
+        ((try? job.definition.get().triggers) ?? []).compactMap { trigger in
+          guard case .event(source, _) = trigger.source else { return nil }
+          return TriggerAddress(job: job.key, trigger: trigger.id)
+        }
+      })
   }
 
   func takeEndedRuns(
