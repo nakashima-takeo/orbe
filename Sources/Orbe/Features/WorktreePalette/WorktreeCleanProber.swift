@@ -36,6 +36,11 @@ struct WorktreeCleanProber {
         // 停止中の操作は gitdir の読み取りだけで決まる（subprocess を増やさない）ので同期で採る。
         probes[worktree.path]?.operation = GitWorktreeOperationProbe.detect(
           worktreeAt: worktree.path)
+        group.enter()
+        repo.unpushedSubmoduleCommitCount(at: worktree.path) { count in
+          probes[worktree.path]?.submoduleCommits = count
+          group.leave()
+        }
       }
       group.enter()
       // ブランチは完全 ref で渡す。短縮名は refs/tags が refs/heads より先に解決されるため、

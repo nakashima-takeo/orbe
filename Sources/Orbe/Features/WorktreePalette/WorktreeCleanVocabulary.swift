@@ -25,6 +25,7 @@ enum CleanChip: Equatable, Identifiable {
   /// tracked の未コミット変更（staged 含む）。
   case uncommitted(Int)
   case untracked(Int)
+  case submoduleCommits(Int)
   /// 停止している git 操作（`rebase` / `merge` / `cherry-pick` / `bisect`）。
   case inProgress(GitWorktreeOperation)
   /// ディスク上に実体が無い。
@@ -68,6 +69,7 @@ enum CleanChip: Equatable, Identifiable {
     switch self {
     case .uncommitted(let n): return "uncommitted:\(n)"
     case .untracked(let n): return "untracked:\(n)"
+    case .submoduleCommits(let n): return "submoduleCommits:\(n)"
     case .inProgress(let op): return "inProgress:\(op.name)"
     case .prunable: return "prunable"
     case .mergedPR(let n, let base): return "mergedPR:\(n):\(base)"
@@ -92,8 +94,8 @@ enum CleanChip: Equatable, Identifiable {
   var tone: CleanTone {
     switch self {
     case .mergedPR, .mergedInto, .onRemote: return .safe
-    case .uncommitted, .untracked, .inProgress, .remoteAhead, .unpushed, .openPR, .ownCommits,
-      .locked, .agentWaiting, .unsavedDocument, .unverified:
+    case .uncommitted, .untracked, .submoduleCommits, .inProgress, .remoteAhead, .unpushed,
+      .openPR, .ownCommits, .locked, .agentWaiting, .unsavedDocument, .unverified:
       return .loss
     case .prunable, .gone, .tabOpen, .usedByJob, .mainWorktree:
       return .neutral
@@ -109,7 +111,8 @@ enum CleanChip: Equatable, Identifiable {
   /// 名指しているので重ねない。
   var isLoss: Bool {
     switch self {
-    case .uncommitted, .untracked, .inProgress, .ownCommits, .remoteAhead: return true
+    case .uncommitted, .untracked, .submoduleCommits, .inProgress, .ownCommits, .remoteAhead:
+      return true
     default: return false
     }
   }
@@ -138,6 +141,7 @@ struct CleanRow: Identifiable, Equatable {
   /// 分類した時点の HEAD の oid。ブランチ削除を「この先端のときだけ」に絞るために運ぶ
   /// （確定した時点の判定のままコミットを消さない）。
   let head: String
+  let submoduleCommits: Int?
   let group: CleanGroup
   /// この行の判断に要る事実が揃ったか。**揃うまで選べない**（＝自動チェックもされない）。
   /// 揃っていない行も表示はする——何が待たれているのかが見えないほうが不親切だから。
@@ -245,6 +249,7 @@ struct WorktreeCleanFacts: Equatable {
   let containment: GitBranchContainment?
   /// 停止している git 操作。
   let operation: GitWorktreeOperationState
+  let submoduleCommits: Int?
   /// このパスの中にある占有（複数あれば代表の 1 つ）。
   let occupancy: WorktreeOccupancy?
   /// この path の行の判断に要る実測（status・取り込み判定・停止中の操作）の着地をまだ待っている。
@@ -259,8 +264,8 @@ struct WorktreeCleanFacts: Equatable {
     track: GitUpstreamTrack? = nil, closedPR: WorktreeCleanPR? = nil,
     openPR: CleanOpenPR = .pending,
     status: GitWorktreeStatusCounts? = nil, containment: GitBranchContainment? = nil,
-    operation: GitWorktreeOperationState = .unknown, occupancy: WorktreeOccupancy? = nil,
-    isProbing: Bool = false
+    operation: GitWorktreeOperationState = .unknown, submoduleCommits: Int? = nil,
+    occupancy: WorktreeOccupancy? = nil, isProbing: Bool = false
   ) {
     self.path = path
     self.branch = branch
@@ -275,6 +280,7 @@ struct WorktreeCleanFacts: Equatable {
     self.status = status
     self.containment = containment
     self.operation = operation
+    self.submoduleCommits = submoduleCommits
     self.occupancy = occupancy
     self.isProbing = isProbing
   }
@@ -292,21 +298,24 @@ struct WorktreeCleanProbe: Equatable {
   var containment: GitBranchContainment?
   /// 停止している git 操作。prunable 行は検知そのものを省くので `.unknown` のまま残る。
   var operation: GitWorktreeOperationState = .unknown
+  var submoduleCommits: Int?
 }
 
 extension WorktreeCleanProbe {
   /// 2 つのレーンの実測を合わせる。
   init(status: GitWorktreeStatusCounts?, _ postPrune: WorktreeCleanPostPruneProbe) {
     self.init(
-      status: status, containment: postPrune.containment, operation: postPrune.operation)
+      status: status, containment: postPrune.containment, operation: postPrune.operation,
+      submoduleCommits: postPrune.submoduleCommits)
   }
 }
 
-/// `fetch --prune` の後に 1 worktree について実測する事実（到達性と停止中の git 操作）。作業ツリーの汚れは
+/// `fetch --prune` の後に 1 worktree について実測する事実（到達性・停止中の git 操作・submodule のコミット）。作業ツリーの汚れは
 /// fetch に依存しないので、ここに含めず別のレーンで測る。
 struct WorktreeCleanPostPruneProbe: Equatable {
   /// 消してコミットが世界に残るかの判定結果。判定できなければ nil。
   var containment: GitBranchContainment?
   /// 停止している git 操作。prunable 行は検知そのものを省くので `.unknown` のまま残る。
   var operation: GitWorktreeOperationState = .unknown
+  var submoduleCommits: Int?
 }

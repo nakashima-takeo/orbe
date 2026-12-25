@@ -137,6 +137,10 @@ extension JobRunnerTests {
       { _ in },
       { try FileManager.default.removeItem(atPath: $0 + "/.git") },
       { try FileManager.default.removeItem(atPath: $0) },
+      {
+        try FileManager.default.removeItem(atPath: $0 + "/.git")
+        XCTAssertTrue(repo.git(["worktree", "prune"]).isSuccess)
+      },
     ]
     for breakWorktree in ways {
       let id = try start("job")
@@ -177,6 +181,20 @@ extension JobRunnerTests {
     try execute("DROP TRIGGER removing")
     clock.advance(by: JobRunner.saveRetryInterval)
     assertRemoved(try settledWorktree(of: id), from: repo)
+  }
+
+  func testAFolderThatCannotBeRemovedIsKeptWithTheReason() throws {
+    let repo = try openRepository()
+    try repo.write(".git/info/exclude", "locked\n")
+    try register(
+      "job", Self.location(),
+      steps: [Self.shell("a", "mkdir locked; touch locked/x; chmod 555 locked")])
+    let kept = try settledWorktree(of: start("job"))
+    defer { chmod(kept.path + "/locked", 0o755) }
+    XCTAssertEqual(kept.state, .kept)
+    let reason = kept.reason ?? ""
+    XCTAssertTrue(reason.hasPrefix("could not remove \(kept.path): "), reason)
+    XCTAssertTrue(reason.contains("Permission denied"), reason)
   }
 
   /// リポジトリが無ければ、作業場を消さずに残す。

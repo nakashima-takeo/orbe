@@ -87,22 +87,52 @@ extension GitRepo {
   /// サブモジュールの git dir は worktree の git dir の中にあり、ブランチもスタッシュも worktree と一緒に消える。
   /// `git submodule foreach` は `deinit` したサブモジュールを飛ばすので、git dir を直接数える。
   func unpushedSubmoduleCommitCount(at path: String, completion: @escaping (Int?) -> Void) {
-    guard let gitDir = GitWorktreeOperationProbe.gitDir(worktreeAt: path),
-      let submodules = Self.submoduleGitDirs(in: gitDir)
-    else { return completion(nil) }
-    var total: Int? = 0
-    let group = DispatchGroup()
-    for submodule in submodules {
-      group.enter()
-      countCommits(
-        ["HEAD", "--branches", "--glob=refs/stas[h]", "--not", "--remotes"],
-        options: ["--git-dir=\(submodule)"]
-      ) { count in
-        total = total.flatMap { total in count.map { total + $0 } }
-        group.leave()
+    submoduleGitDirs(ofWorktreeAt: path) { submodules in
+      guard let submodules else { return completion(nil) }
+      var total: Int? = 0
+      let group = DispatchGroup()
+      for submodule in submodules {
+        group.enter()
+        self.countCommits(
+          ["HEAD", "--branches", "--glob=refs/stas[h]", "--not", "--remotes"],
+          options: ["--git-dir=\(submodule)"]
+        ) { count in
+          total = total.flatMap { total in count.map { total + $0 } }
+          group.leave()
+        }
       }
+      group.notify(queue: .main) { completion(total) }
     }
-    group.notify(queue: .main) { completion(total) }
+  }
+
+  private func submoduleGitDirs(
+    ofWorktreeAt path: String, completion: @escaping ([String]?) -> Void
+  ) {
+    guard let gitDir = GitWorktreeOperationProbe.gitDir(worktreeAt: path) else {
+      return completion(nil)
+    }
+    runner.run(
+      ["-C", path, "ls-files", "--stage", "-z"], cwd: root,
+      transform: { output -> [String]? in
+        guard output.isSuccess, var found = Self.submoduleGitDirs(in: gitDir) else { return nil }
+        for submodule in Self.submodulePaths(inIndex: output.stdout) {
+          let gitDir = "\(path)/\(submodule)/.git"
+          var isDirectory: ObjCBool = false
+          guard FileManager.default.fileExists(atPath: gitDir, isDirectory: &isDirectory),
+            isDirectory.boolValue
+          else { continue }
+          guard let nested = Self.submoduleGitDirs(in: gitDir) else { return nil }
+          found += [gitDir] + nested
+        }
+        return found
+      }, completion: completion)
+  }
+
+  private static func submodulePaths(inIndex entries: Data) -> Set<String> {
+    Set(
+      entries.split(separator: 0).filter { $0.starts(with: "160000 ".utf8) }
+        .compactMap { $0.split(separator: UInt8(ascii: "\t"), maxSplits: 1).last }
+        .map { GitRunner.lossyUTF8($0) })
   }
 
   /// `gitDir` の中のサブモジュールの git dir（入れ子の先も含む）。読めないフォルダがあれば nil。
@@ -133,7 +163,7 @@ extension GitRepo {
   private func countCommits(
     _ revisions: [String], options: [String] = [], completion: @escaping (Int?) -> Void
   ) {
-    runner.run(options + ["rev-list", "--count"] + revisions, cwd: root) { output in
+    runner.run(options + ["rev-list", "--count"] + revisions + ["--"], cwd: root) { output in
       completion(
         output.isSuccess
           ? Int(output.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)) : nil)

@@ -234,29 +234,6 @@ final class GitHangFixture {
     on clock: ManualClock, until settled: () -> Bool, file: StaticString = #filePath,
     line: UInt = #line
   ) {
-    expire(on: clock, until: { _ in settled() }, file: file, line: line)
-  }
-
-  /// `expireIdleLimit` と同じく切り、打ち切った後の猶予で眠る待ち手（上限より手前の期限）の期限を返す。手で進める時計と runner
-  /// を、この実行だけが使っている場合に限って使う。
-  func expireIdleLimitAwaitingGrace(
-    on clock: ManualClock, file: StaticString = #filePath, line: UInt = #line
-  ) -> WaitClock.Instant? {
-    var grace: WaitClock.Instant?
-    expire(
-      on: clock,
-      until: { limit in
-        grace = clock.asleep.compactMap(\.deadline).first { $0 - clock.now < limit - 0.001 }
-        return grace != nil
-      }, file: file, line: line)
-    return grace
-  }
-
-  /// 切って、`settled`（引数は、読んだ上限の長さ）が成り立つまで待つ。
-  private func expire(
-    on clock: ManualClock, until settled: (TimeInterval) -> Bool, file: StaticString,
-    line: UInt
-  ) {
     guard clock.awaitSleeper(where: { $0.deadline != nil }) != nil,
       var deadline = clock.asleep.compactMap(\.deadline).max()
     else { return XCTFail("止まった git の待ち手が、期限つきで眠らない", file: file, line: line) }
@@ -279,14 +256,31 @@ final class GitHangFixture {
           10,
           {
             again = clock.asleep.first(where: resleeping)
-            return settled(limit) || again != nil
+            return settled() || again != nil
           })
       else { return XCTFail("上限まで進めた後、終わりも眠り直しも来ない", file: file, line: line) }
-      if settled(limit) { return }
+      if settled() { return }
       guard let next = again?.deadline else { return }
       deadline = next
     }
     XCTFail("3 回進めても、遅れた出力で眠り直し続ける", file: file, line: line)
+  }
+
+  /// `expireIdleLimit` と同じく切り、git が終わった後の猶予で眠る待ち手の期限を返す。手で進める時計と runner
+  /// を、この実行だけが使っている場合に限って使う。
+  func expireIdleLimitAwaitingGrace(
+    on clock: ManualClock, file: StaticString = #filePath, line: UInt = #line
+  ) -> WaitClock.Instant? {
+    var grace: WaitClock.Instant?
+    expireIdleLimit(
+      on: clock,
+      until: {
+        grace = clock.asleep.compactMap(\.deadline).first {
+          $0 - clock.now < GitRunner.terminationGrace + 0.001
+        }
+        return grace != nil
+      }, file: file, line: line)
+    return grace
   }
 
   // MARK: - 準備

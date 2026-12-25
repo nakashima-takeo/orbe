@@ -248,6 +248,11 @@ struct WorktreeCleanRunRow: View {
       switch failure.step {
       case .dirty: return l10n.string(.worktreeCleanFailedDirty)
       case .operationInProgress: return l10n.string(.worktreeCleanFailedOperation)
+      case .submoduleCommits(let count?):
+        return l10n.plural(
+          count, one: .worktreeCleanFailedSubmoduleCommitsOne,
+          other: .worktreeCleanFailedSubmoduleCommitsOther)
+      case .submoduleCommits(nil): return l10n.string(.worktreeCleanFailedSubmoduleUnverified)
       case .inUse(.tab): return l10n.string(.worktreeCleanFailedTabOpen)
       case .inUse(.unsavedDocument): return l10n.string(.worktreeCleanFailedUnsavedDocument)
       case .inUse(.job): return l10n.string(.worktreeCleanFailedUsedByJob)

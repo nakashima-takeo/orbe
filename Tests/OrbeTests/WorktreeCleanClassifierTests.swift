@@ -29,7 +29,7 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
         track: .gone,
         closedPR: WorktreeCleanPR(number: 120, isMerged: false, base: "main"), openPR: .none,
         status: clean,
-        containment: .unmerged(count: 6), operation: .none))
+        containment: .unmerged(count: 6), operation: .none, submoduleCommits: 0))
     XCTAssertEqual(r.group, .caution)
     XCTAssertEqual(r.chips, [.ownCommits(6), .gone])
     XCTAssertEqual(r.lossNotes, [.ownCommits(6)], "黄ピルの行は下部プレビューに損失の内訳を書く")
@@ -44,7 +44,7 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
         path: "/wt/dispatch-delete", branch: "feat/dispatch-delete", upstream: "origin/x",
         closedPR: WorktreeCleanPR(number: 142, isMerged: true, base: "main"), openPR: .none,
         status: clean,
-        containment: .patchEquivalent(target: "main"), operation: .none))
+        containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0))
     XCTAssertEqual(r.group, .safe)
     XCTAssertEqual(r.chips, [.mergedPR(142, base: "main")])
     XCTAssertEqual(r.vocabulary, [.mergedPR(142, base: "main")])
@@ -59,7 +59,7 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
         track: .gone,
         openPR: .none, status: GitWorktreeStatusCounts(modified: 2, untracked: 3),
         containment: .patchEquivalent(target: "main"),
-        operation: .none))
+        operation: .none, submoduleCommits: 0))
     XCTAssertEqual(r.group, .caution)
     XCTAssertEqual(
       r.chips, [.uncommitted(2), .mergedInto("main")], "軸A + 軸B から 1 枚ずつ")
@@ -73,7 +73,8 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
       WorktreeCleanFacts(
         path: "/wt/mid-rebase", branch: "feat/mid", upstream: "origin/feat/mid",
         track: .gone, openPR: .none, status: clean,
-        containment: .patchEquivalent(target: "main"), operation: .inProgress(.rebase)))
+        containment: .patchEquivalent(target: "main"), operation: .inProgress(.rebase),
+        submoduleCommits: 0))
     XCTAssertEqual(r.group, .caution, "status が空でも停止中の操作は安全確認を落とす")
     XCTAssertEqual(r.chips, [.inProgress(.rebase), .mergedInto("main")])
   }
@@ -98,7 +99,7 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
       WorktreeCleanFacts(
         path: "/wt/held", branch: "feat/held", lockReason: "USB", track: .gone, openPR: .none,
         status: clean,
-        containment: .patchEquivalent(target: "main"), operation: .none))
+        containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0))
     XCTAssertEqual(r.group, .caution)
     XCTAssertTrue(r.chips.contains(.locked), "軸C で唯一ピルになる語")
   }
@@ -135,7 +136,8 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
       let r = row(
         WorktreeCleanFacts(
           path: "/wt/x", branch: "feat/x", track: .gone, openPR: .none, status: clean,
-          containment: .patchEquivalent(target: "main"), operation: .none, occupancy: occupancy))
+          containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0,
+          occupancy: occupancy))
       XCTAssertEqual(r.group, .inUse)
       XCTAssertEqual(r.chips, [chip], "消せない理由が行に出る")
     }
@@ -147,7 +149,7 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
       WorktreeCleanFacts(
         path: "/wt/plain", branch: "feat/plain", upstream: "origin/plain", openPR: .none,
         status: clean,
-        containment: .patchEquivalent(target: "main"), operation: .none))
+        containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0))
     XCTAssertEqual(r.group, .caution)
     XCTAssertEqual(r.chips, [.mergedInto("main")])
   }
@@ -191,7 +193,7 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
         track: .gone,
         openPR: .none, status: GitWorktreeStatusCounts(modified: 1, untracked: 0),
         containment: .unmerged(count: 4),
-        operation: .none))
+        operation: .none, submoduleCommits: 0))
     XCTAssertEqual(r.chips.filter(\.isPill).count, 2)
     XCTAssertEqual(r.chips, [.uncommitted(1), .ownCommits(4)])
     XCTAssertEqual(
@@ -208,7 +210,7 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
     let r = row(
       WorktreeCleanFacts(
         path: "/wt/x", openPR: .none, status: GitWorktreeStatusCounts(modified: 2, untracked: 3),
-        operation: .inProgress(.rebase)))
+        operation: .inProgress(.rebase), submoduleCommits: 0))
     XCTAssertEqual(r.group, .caution)
     XCTAssertNil(r.branch)
     XCTAssertEqual(
@@ -228,7 +230,7 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
       WorktreeCleanFacts(
         path: "/wt/session-restore", branch: "feat/session-restore", lockReason: "USB",
         openPR: .none, status: clean, containment: .patchEquivalent(target: "main"),
-        operation: .inProgress(.rebase)))
+        operation: .inProgress(.rebase), submoduleCommits: 0))
     XCTAssertEqual(r.chips, [.inProgress(.rebase), .locked], "右クラスタは loss を優先した 2 枚")
     XCTAssertEqual(r.lossNotes, [.inProgress(.rebase)])
     XCTAssertEqual(r.overflowNotes, [.mergedInto("main")])

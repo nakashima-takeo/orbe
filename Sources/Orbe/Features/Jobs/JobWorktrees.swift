@@ -37,7 +37,7 @@ final class JobWorktrees {
       let repo = await Self.value({ GitRepo.open(cwd: request.workspaceFolder, completion: $0) })
     else {
       throw Failure(
-        reason: "the workspace folder is not in a git repository: \(request.workspaceFolder)")
+        reason: "the workspace folder is not in a git working tree: \(request.workspaceFolder)")
     }
     guard let main = await Self.value(repo.worktrees).first(where: \.isMain)?.path else {
       throw Failure(reason: "could not read the worktrees of the repository")
@@ -94,6 +94,9 @@ final class JobWorktrees {
     case .timedOut: "git did not respond"
     case .hook(let name, let status, let output):
       "the \(name) hook failed with exit code \(status)" + (output.isEmpty ? "" : ": \(output)")
+    case .hookTimedOut(let name):
+      "the \(name) hook was stopped after printing nothing for "
+        + "\(Int(GitRunner.idleTimeout)) seconds"
     case .reason(let reason): reason
     }
   }
@@ -123,7 +126,7 @@ extension JobWorktrees {
     }
     if let commit = await resolve("refs/heads/\(name)") { return (commit, nil) }
     var fetchFailure: String?
-    if let (remote, branch) = await remoteBranch(name, in: repo) {
+    if let (remote, branch) = try await remoteBranch(name, in: repo) {
       let fetched = await fetches.fetch(remote: remote, branch: branch, in: repo, handle: handle)
       switch fetched {
       case .tracked, nil: break
@@ -148,9 +151,12 @@ extension JobWorktrees {
   /// `<リモート名>/<ブランチ名>` を分ける。リモート名も `/` を含みうるので、実在するリモートの名前と比べる。
   private func remoteBranch(
     _ name: String, in repo: GitRepo
-  ) async -> (remote: String, branch: String)? {
-    let remotes = await Self.value(repo.remotes) ?? [:]
-    let remote = remotes.keys.filter { name.hasPrefix($0 + "/") }.max { $0.count < $1.count }
+  ) async throws -> (remote: String, branch: String)? {
+    guard name.contains("/") else { return nil }
+    guard let remotes = await Self.value(repo.remoteNames) else {
+      throw Failure(reason: "could not read the remotes of the repository")
+    }
+    let remote = remotes.filter { name.hasPrefix($0 + "/") }.max { $0.count < $1.count }
     guard let remote, name.count > remote.count + 1 else { return nil }
     return (remote, String(name.dropFirst(remote.count + 1)))
   }
@@ -204,16 +210,22 @@ extension JobWorktrees {
 
   /// 作成か削除の途中で止まった `run` の作業場と、使わなかったブランチを消す。`run` が作ったと確かめられないものは消さない。返すのは、
   /// 残ったものの説明。
-  func discard(_ worktree: JobWorktree, of run: UUID, in repo: GitRepo) async -> [String] {
+  func discard(
+    _ worktree: JobWorktree, of run: UUID, in repo: GitRepo,
+    after failure: GitWorktreeCleanFailure? = nil
+  ) async -> [String] {
     let path = worktree.path
     let result = await Self.value {
-      repo.discardWorktree(path: path, mark: .job(run: run), completion: $0)
+      repo.discardWorktree(
+        path: path, mark: .job(run: run),
+        gitHasWritten: failure != nil || worktree.state == .removing, completion: $0)
     }
     let folder: String? =
       switch result {
       case .discarded: nil
       case .foreign: "\(path) is left: \(Self.unproven)"
-      case .failed: "could not remove \(path)"
+      case .failed:
+        ["could not remove \(path)", failure?.text].compactMap(\.self).joined(separator: ": ")
       }
     return [folder, await deleteUnusedBranch(of: worktree, run, in: repo)].compactMap(\.self)
   }

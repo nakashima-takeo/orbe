@@ -27,9 +27,14 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     return try gitResult { repo.hasMark(mark, onBranch: branch, completion: $0) }
   }
 
-  private func discard(_ path: String, in fixture: TempGitRepo) throws -> GitWorktreeDiscard {
+  private func discard(
+    _ path: String, gitHasWritten: Bool = false, in fixture: TempGitRepo
+  ) throws -> GitWorktreeDiscard {
     let repo = try fixture.open()
-    return try gitResult { repo.discardWorktree(path: path, mark: mark, completion: $0) }
+    return try gitResult {
+      repo.discardWorktree(
+        path: path, mark: mark, gitHasWritten: gitHasWritten, completion: $0)
+    }
   }
 
   // MARK: - 印
@@ -137,7 +142,7 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     XCTAssertEqual(failure, .hook("post-checkout", status: 4, output: "why"))
     XCTAssertEqual(
       failure.text(LocalizationStore(language: .ja)),
-      "post-checkout フックが終了コード 4 で失敗しました\nwhy")
+      "post-checkout フックが終了コード 4 で失敗しました: why")
     for (branch, base) in [("b", "main"), ("c", "missing")] {
       guard case .reason(let reason) = try create(branch, base: base) else {
         return XCTFail("git の失敗を hook の失敗とした")
@@ -178,8 +183,9 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     try fixture.write("mine.txt", "mine\n", in: path)
     XCTAssertEqual(try discard(path, in: fixture), .failed)
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: path), ["mine.txt"])
+    XCTAssertEqual(try discard(path, gitHasWritten: true, in: fixture), .discarded)
 
-    try FileManager.default.removeItem(atPath: path + "/mine.txt")
+    XCTAssertNil(mark.createFolder(at: path))
     XCTAssertEqual(try discard(path, in: fixture), .discarded)
   }
 }
