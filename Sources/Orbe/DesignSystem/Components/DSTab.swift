@@ -6,6 +6,8 @@ struct DSTab: View {
   var active: Bool = false
   var stateGlyph: AgentStateIcon.Kind?
   var stateSymbol: String?
+  var mark: MarkGlyphKind?
+  var padX: CGFloat = Theme.Space.step
   var action: () -> Void = {}
   var onMiddleClick: () -> Void = {}
   var divided: Bool = false
@@ -31,9 +33,15 @@ struct DSTab: View {
     receded ? Color.theme.tabActiveBgInactive : Color.theme.textPrimary
   }
   private var selectedText: Color { receded ? Color.theme.textPrimary : Color.theme.tabActiveText }
+  private var titleColor: Color {
+    selected ? selectedText : receded ? Color.theme.textMuted : Color.theme.textSecondary
+  }
 
   var body: some View {
     HStack(spacing: Theme.Space.note) {
+      if let mark {
+        MarkGlyph(kind: mark, width: Theme.Layout.homeCellGlyph, color: titleColor)
+      }
       if let stateGlyph {
         StatusGlyphView(
           kind: stateGlyph, size: glyphSize, workingStroke: 1.6,
@@ -46,14 +54,12 @@ struct DSTab: View {
       } else {
         Text(fontResolver.attributed(title, base: fontResolver.tabTitleFont))
           .font(Font(fontResolver.tabTitleFont as CTFont))
-          .foregroundStyle(
-            selected ? selectedText : receded ? Color.theme.textMuted : Color.theme.textSecondary
-          )
+          .foregroundStyle(titleColor)
           .lineLimit(1)
           .truncationMode(.tail)
       }
     }
-    .padding(.horizontal, Theme.Space.step)
+    .padding(.horizontal, padX)
     .frame(maxWidth: Chrome.tabMaxWidth, maxHeight: .infinity, alignment: .leading)
     .background(
       Rectangle().fill(selected ? selectedFill : .clear)

@@ -30,7 +30,7 @@ extension WindowController {
     for workspace in workspaces where trigger.matchesWorkspace(workspace.id) {
       let approvalPolicy = settingsStore.effective(override: workspace.settingsOverride)[
         SettingKeys.harnessApprovalPolicy]
-      for tab in workspace.tabs {
+      for tab in store.allTabs(in: workspace) {
         guard let body = tab.harnessBody, !body.isClosed, let current = body.draftEnvironment
         else { continue }
         body.updateDraftEnvironment(current) { draft, failure in
@@ -47,7 +47,7 @@ extension WindowController {
     let path = harnessAdapterResolver.pathProvider()
     var didChange = false
     for workspace in workspaces {
-      let bodies = workspace.tabs.compactMap { tab -> HarnessTabBody? in
+      let bodies = store.allTabs(in: workspace).compactMap { tab -> HarnessTabBody? in
         guard let body = tab.harnessBody, !body.isClosed, !body.isConnecting,
           case .allFallbackCandidatesUnavailable = body.connectFailure
         else { return nil }
@@ -91,7 +91,7 @@ extension WindowController {
   ) -> [ObjectIdentifier: HarnessWorkspaceInspection] {
     let targets = workspaces.filter { workspace in
       trigger.matchesWorkspace(workspace.id)
-        && workspace.tabs.contains { $0.harnessBody?.draftConfig != nil }
+        && store.allTabs(in: workspace).contains { $0.harnessBody?.draftConfig != nil }
     }
     guard !targets.isEmpty else { return [:] }
     let path = harnessAdapterResolver.pathProvider()
@@ -189,7 +189,8 @@ extension WindowController {
   ) {
     for workspace in workspaces {
       guard let inspection = inspections[ObjectIdentifier(workspace)] else { continue }
-      for tab in workspace.tabs where !handledTabIds.contains(ObjectIdentifier(tab)) {
+      for tab in store.allTabs(in: workspace)
+      where !handledTabIds.contains(ObjectIdentifier(tab)) {
         guard let body = tab.harnessBody, !body.isClosed else { continue }
         body.updateDraftEnvironment(inspection.environment) { draft, failure in
           inspection.refreshFreshDraft(&draft, failure: failure, availabilityChanged: true)

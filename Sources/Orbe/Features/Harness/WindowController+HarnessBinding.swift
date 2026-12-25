@@ -45,7 +45,7 @@ extension WindowController {
   }
 
   @MainActor
-  private func bindEmptyConversation(
+  func bindEmptyConversation(
     body: HarnessTabBody,
     tab: WorkspaceTab?,
     workspace: Workspace?

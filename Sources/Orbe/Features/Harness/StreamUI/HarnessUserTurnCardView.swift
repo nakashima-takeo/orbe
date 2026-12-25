@@ -11,7 +11,17 @@ struct HarnessUserTurnCardView: View {
   @Environment(\.chromeFontResolver) private var fontResolver
   @Environment(\.harnessTextMetrics) private var textMetrics
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.homeExitMotion) private var homeExitMotion
   @State private var highlightOpacity: Double = 0
+
+  nonisolated static func textInset(_ textMetrics: HarnessTextMetrics) -> CGFloat {
+    let font = textMetrics.nsFont(Theme.Typography.harnessUserPrompt)
+    let prompt = NSAttributedString(string: promptMark, attributes: [.font: font])
+    return Theme.Layout.harnessUserCardPadX + prompt.size().width
+      + Theme.Layout.harnessUserCardGap
+  }
+
+  private nonisolated static let promptMark = "❯"
 
   private var activeHighlight: HarnessTurnLandingHighlight? {
     spine.landingHighlight?.anchorId == itemId ? spine.landingHighlight : nil
@@ -20,12 +30,15 @@ struct HarnessUserTurnCardView: View {
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: Theme.Layout.harnessUserCardRadius)
     let active = activeHighlight
+    let surfaceOpacity = homeExitMotion.userTurnSurfaceOpacity
     return HStack(alignment: .firstTextBaseline, spacing: Theme.Layout.harnessUserCardGap) {
-      Text(verbatim: "❯")
+      Text(verbatim: Self.promptMark)
         .font(textMetrics.font(Theme.Typography.harnessUserPrompt))
         .foregroundStyle(Color.theme.accentBright)
         .fixedSize()
+        .opacity(surfaceOpacity)
       userTurnText
+        .homeExitText(homeExitMotion, textMetrics: textMetrics)
         .harnessSearchPart(.text)
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -41,9 +54,11 @@ struct HarnessUserTurnCardView: View {
             .frame(height: Theme.Stroke.hairline)
             .padding(.horizontal, Theme.Layout.harnessUserCardRadius)
         }
+        .opacity(surfaceOpacity)
     }
     .overlay {
       shape.strokeBorder(Color.theme.harnessUserSurfaceBorder, lineWidth: Theme.Stroke.hairline)
+        .opacity(surfaceOpacity)
     }
     .overlay { landingHighlightView(shape, active: active) }
     .onAppear { syncHighlight(active) }

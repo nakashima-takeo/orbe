@@ -50,6 +50,7 @@ extension WindowController {
     if case .tab(let tab) = presentation, tab.harnessBody != nil {
       MainActor.assumeIsolated { harnessUsageStore.refreshIfStale() }
     }
+    syncHomeScreen()
   }
 
   func mountTab(_ tab: WorkspaceTab, in ws: Workspace) {

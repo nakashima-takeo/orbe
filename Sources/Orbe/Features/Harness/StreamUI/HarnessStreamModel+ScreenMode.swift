@@ -9,6 +9,7 @@ extension HarnessStreamModel {
       if body.isConnecting { return .stream(banner: nil) }
       guard let failure else { return .draft(banner: nil) }
       let banner = freshFailureBanner(failure)
+      if home?.isPresented == true { return .draft(banner: banner) }
       switch failure {
       case .allFallbackCandidatesUnavailable, .repositoryUntrusted: return .draft(banner: banner)
       case .adapterNotInstalled, .adapterSetupRequired, .folderMissing, .other:

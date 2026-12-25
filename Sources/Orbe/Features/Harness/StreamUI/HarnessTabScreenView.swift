@@ -26,27 +26,50 @@ struct HarnessTabScreenView: View {
   }
 
   private var composeScreen: some View {
-    VStack(spacing: 0) {
+    let showsHome = model.home?.isPresented == true
+    let layout =
+      showsHome ? AnyLayout(HomeScreenLayout()) : AnyLayout(VStackLayout(spacing: 0))
+    return layout {
       if model.screenMode.isStream {
         streamRegion(banner: model.displayedBanner)
       } else {
         if let banner = model.displayedBanner {
           bannerView(banner)
+            .layoutValue(key: HomeScreenLayout.Slot.self, value: .top)
         }
-        Spacer(minLength: Theme.Layout.harnessDraftMinVerticalPad)
-        Text(localization.string(.harnessDraftHeading))
-          .font(Font.theme.harnessDraftHeading)
-          .foregroundStyle(Color.theme.textPrimary)
-          .padding(.bottom, Theme.Layout.harnessDraftHeadingGap)
+        if showsHome {
+          HomeMarkView()
+            .padding(.bottom, Theme.Layout.homeMarkBottomGap)
+        } else {
+          Spacer(minLength: Theme.Layout.harnessDraftMinVerticalPad)
+          Text(localization.string(.harnessDraftHeading))
+            .font(Font.theme.harnessDraftHeading)
+            .foregroundStyle(Color.theme.textPrimary)
+            .padding(.bottom, Theme.Layout.harnessDraftHeadingGap)
+        }
       }
       HarnessComposerCardView(
         composer: model.composer, inquiryDock: model.inquiryDock, stream: model
       )
+      .homeExitMotion(.composer, of: model.home)
       .zIndex(2)
       if model.isDraft {
-        HarnessDraftAdapterNoticeView(model: model)
-        Spacer(minLength: Theme.Layout.harnessDraftMinVerticalPad)
-        Color.clear.frame(maxHeight: Theme.Layout.harnessDraftVisualBalanceOffset)
+        if !showsHome || model.displayedBanner == nil {
+          HarnessDraftAdapterNoticeView(model: model)
+        }
+        if !showsHome {
+          Spacer(minLength: Theme.Layout.harnessDraftMinVerticalPad)
+          Color.clear.frame(maxHeight: Theme.Layout.harnessDraftVisualBalanceOffset)
+        }
+      }
+      if let home = model.home, home.isPresented {
+        HomeTipsView(home: home, composer: model.composer)
+          .layoutValue(key: HomeScreenLayout.Slot.self, value: .bottom)
+      }
+    }
+    .background {
+      if let home = model.home, let card = home.exitOrigin?.card {
+        HomeLeavingBackdrop(home: home, card: card)
       }
     }
     .overlayPreferenceValue(HarnessComposerInputAnchorKey.self) { anchor in
@@ -92,6 +115,7 @@ struct HarnessTabScreenView: View {
       }
     }
     HarnessSessionStreamView(data: model.makeSessionStreamData(), liveStream: model)
+      .homeExitMotion(.stream, of: model.home)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .overlay(alignment: .topTrailing) {
         HarnessStreamSearchBarView(stream: model)
@@ -105,6 +129,7 @@ struct HarnessTabScreenView: View {
       .background {
         HarnessFocusRegionAnchor(region: .stream, focusCoordinator: model.focusCoordinator)
       }
+      .zIndex(model.home == nil ? 0 : 3)
   }
 
   @ViewBuilder

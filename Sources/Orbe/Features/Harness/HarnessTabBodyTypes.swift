@@ -57,6 +57,11 @@ struct HarnessDraftConfig: Equatable, Sendable {
   @discardableResult
   mutating func reselect(from initial: HarnessDraftConfig) -> Bool {
     guard !selectionIsFixed else { return false }
+    return adoptSelection(of: initial)
+  }
+
+  @discardableResult
+  mutating func adoptSelection(of initial: HarnessDraftConfig) -> Bool {
     let kindChanged = kind != initial.kind
     kind = initial.kind
     model = initial.model

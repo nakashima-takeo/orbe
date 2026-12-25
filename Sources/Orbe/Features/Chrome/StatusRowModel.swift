@@ -24,6 +24,7 @@ enum TrafficLights: Equatable {
 
 @Observable final class StatusRowModel {
   var workspace = ""
+  var home: String?
   var strip = TabStrip()
   var selection: Selection = .empty
   var location: [LocationPart] = []
@@ -31,6 +32,7 @@ enum TrafficLights: Equatable {
   let buildId: String?
 
   var onSelect: (Int) -> Void = { _ in }
+  var onSelectHome: () -> Void = {}
   var onCloseTab: (Int) -> Void = { _ in }
   var onOpenTabAddMenu: () -> Void = {}
   var onOpenWorktreePalette: () -> Void = {}
@@ -51,13 +53,21 @@ enum TrafficLights: Equatable {
 
   init() { buildId = Self.verificationBuildID() }
 
+  struct Arrival: Equatable {
+    let tabId: Int
+    var progress: CGFloat = 0
+  }
+  var arrival: Arrival?
+
   enum Selection: Equatable {
     case empty
+    case home
     case tab(Int)
   }
 
   struct Snapshot {
     let workspace: String
+    let home: String?
     let strip: TabStrip
     let selection: Selection
     let location: WorkspaceTab.Location?
@@ -66,6 +76,7 @@ enum TrafficLights: Equatable {
 
   func update(_ s: Snapshot) {
     workspace = s.workspace
+    home = s.home
     strip = s.strip
     selection = s.selection
     location = s.location.map(Self.parts(of:)) ?? []

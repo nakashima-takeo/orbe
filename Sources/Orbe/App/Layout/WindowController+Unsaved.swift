@@ -3,7 +3,7 @@ import OrbeEditorCore
 
 extension WindowController {
   func unsavedDocuments() -> [EditorDocument] {
-    workspaces.flatMap { $0.groups.flatMap { $0.unsavedDocuments() } }
+    workspaces.flatMap(store.groups(in:)).flatMap { $0.unsavedDocuments() }
   }
 
   func confirmDiscard(

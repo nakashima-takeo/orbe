@@ -23,6 +23,13 @@ extension StatusRowView {
     naturalWidth(text: displayTitle(cell), hasGlyph: cell.glyph != nil)
   }
 
+  func homeCellWidth(_ name: String) -> CGFloat {
+    let textW = fontResolver.width(name, base: fontResolver.tabTitleFont)
+    let natural =
+      ceil(textW) + Theme.Layout.homeCellGlyph + Theme.Space.note + Theme.Layout.homeCellPadX * 2
+    return min(max(natural, Chrome.tabMinWidth), Chrome.tabMaxWidth)
+  }
+
   func editingMeasureText() -> String {
     model.editingText.isEmpty ? model.editingPlaceholder : model.editingText
   }

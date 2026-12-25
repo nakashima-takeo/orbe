@@ -1,0 +1,87 @@
+import AppKit
+
+extension WindowController {
+  func makeHomeTab(in workspace: Workspace, group: TabGroup) -> WorkspaceTab {
+    let tab = wire(
+      WorkspaceTab(
+        harnessConversationId: UUID(), cwd: HomeFolder.url.path, group: group,
+        translucency: chromeTranslucency, binding: .dormant,
+        rebind: { [weak self, weak workspace] body in
+          guard let self, !isTerminatingHarness else { return }
+          bindEmptyConversation(body: body, tab: nil, workspace: workspace)
+        }))
+    MainActor.assumeIsolated {
+      tab.harnessBody?.hostView.streamModel?.home = HomeScreenModel(tips: homeTips)
+    }
+    return tab
+  }
+
+  @MainActor
+  func advanceHomeTab() {
+    guard let home = store.home, let index = store.homeIndex, let body = home.tab.harnessBody,
+      let stream = body.hostView.streamModel
+    else { return }
+    let animated =
+      stream === shownHomeStream && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    let next = makeHomeTab(in: workspaces[index], group: home.tab.group)
+    if model.harnessStashPopover?.tabId == home.tab.id { dismissPalette() }
+    if let stash = next.harnessBody?.stash {
+      body.stash.move(to: stash, except: body.pendingFirstInput?.stashSeq)
+    }
+    store.replaceHomeTab(with: next)
+    let tabId = home.tab.id
+    if animated { statusModel.arrival = StatusRowModel.Arrival(tabId: tabId) }
+    stream.leaveHome(sending: body.pendingFirstInput, animated: animated) { [weak self] in
+      if self?.statusModel.arrival?.tabId == tabId { self?.statusModel.arrival = nil }
+    }
+    refreshChrome()
+    scheduleSave()
+  }
+
+  func syncHomeScreen() {
+    MainActor.assumeIsolated {
+      var shown: HarnessStreamModel?
+      if case .tab(let tab) = presentation, let stream = tab.harnessBody?.hostView.streamModel,
+        stream.home != nil
+      {
+        shown = stream
+      }
+      guard shown !== shownHomeStream else { return }
+      shownHomeStream?.home?.hide()
+      shownHomeStream?.finishLeavingHome()
+      shownHomeStream = shown
+      guard let home = shown?.home else { return }
+      let wasShown = home.hasBeenShown
+      home.show(changesTip: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+      if wasShown { scheduleHomeDraftRefresh() }
+    }
+  }
+
+  func refreshShownHomeDraft() {
+    MainActor.assumeIsolated {
+      if shownHomeStream?.home?.isPresented == true { scheduleHomeDraftRefresh() }
+    }
+  }
+
+  @MainActor
+  private func scheduleHomeDraftRefresh() {
+    DispatchQueue.main.async { [weak self] in self?.refreshHomeDraft() }
+  }
+
+  @MainActor
+  private func refreshHomeDraft() {
+    guard !isTerminatingHarness, let index = store.homeIndex,
+      let body = store.home?.tab.harnessBody, body.draftConfig != nil,
+      let composer = body.hostView.streamModel?.composer
+    else { return }
+    let inspection = inspectHarnessWorkspace(workspaces[index])
+    let selectsAnew =
+      body.connectFailure == nil && composer.draft.isEmpty && !composer.isComposing
+    let availabilityChanged = inspection.environment != body.draftEnvironment
+    body.updateDraftEnvironment(inspection.environment) { draft, failure in
+      if selectsAnew { draft.adoptSelection(of: inspection.makeInitialDraft()) }
+      return inspection.refreshFreshDraft(
+        &draft, failure: failure, availabilityChanged: availabilityChanged)
+    }
+  }
+}

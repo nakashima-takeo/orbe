@@ -12,6 +12,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   let harnessResumeConnector: HarnessResumeConnector?
   weak var pendingAdapterRetryTab: WorkspaceTab?
   weak var lastExposedHarnessTab: WorkspaceTab?
+  weak var shownHomeStream: HarnessStreamModel?
+  let homeTips = HomeTipRotation()
   var isConfirmingClose = false
   let chromeTranslucency = ChromeTranslucency()
   let agentIconResolver = AgentIconResolver()
@@ -130,6 +132,10 @@ final class WindowController: NSObject, NSWindowDelegate {
 
   private func wireChromeCallbacks() {
     statusModel.onSelect = { [weak self] i in self?.select(i) }
+    statusModel.onSelectHome = { [weak self] in
+      guard let self, let home = store.home else { return }
+      select(.tab(home.tab))
+    }
     statusModel.onCloseTab = { [weak self] i in
       guard let self, self.current.tabs.indices.contains(i) else { return }
       self.closeTab(self.current.tabs[i], origin: .gesture)
@@ -218,6 +224,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     statusModel.update(
       StatusRowModel.Snapshot(
         workspace: current.name,
+        home: store.isHome(activeWorkspace) ? current.name : nil,
         strip: tabStrip(of: current),
         selection: chromeSelection(of: current),
         location: chromeLocation,
@@ -253,6 +260,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   func windowDidBecomeKey(_ notification: Notification) {
     consumeVisibleTabDone()
     visibleTab?.refreshHarnessWorkingLocation()
+    refreshShownHomeDraft()
     syncActiveHarnessFocus(firstResponder: window.firstResponder)
     syncExposedHarnessConfirmGuard()
     refreshChrome()

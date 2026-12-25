@@ -16,7 +16,7 @@ extension WindowController {
   }
 
   func closeTab(_ tab: WorkspaceTab?, origin: TabCloseOrigin) {
-    guard let tab, !isTerminatingHarness else { return }
+    guard let tab, store.canClose(tab), !isTerminatingHarness else { return }
     guard origin == .gesture else {
       performClose(tab, origin: origin)
       return
@@ -105,10 +105,8 @@ extension WindowController {
   }
 
   private func isLastOfGroup(_ tab: WorkspaceTab) -> Bool {
-    guard let ws = workspaces.first(where: { $0.tabs.contains { $0 === tab } }) else {
-      return false
-    }
-    return !ws.tabs.contains { $0 !== tab && $0.group === tab.group }
+    guard let index = store.workspaceIndex(of: tab) else { return false }
+    return !store.allTabs(in: workspaces[index]).contains { $0 !== tab && $0.group === tab.group }
   }
 
   func performClose(_ tab: WorkspaceTab, origin: TabCloseOrigin) {

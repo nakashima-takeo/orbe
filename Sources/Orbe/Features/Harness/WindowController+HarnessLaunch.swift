@@ -104,6 +104,7 @@ extension WindowController {
     startHarnessConnect(
       mode: .fresh(draft: draft, target: target, environment: environment),
       body: body, tab: tab, workspace: workspace, pendingFirstInput: pendingFirstInput)
+    if let tab, body.isConnecting, store.isHomeTab(tab) { advanceHomeTab() }
   }
 
   @MainActor

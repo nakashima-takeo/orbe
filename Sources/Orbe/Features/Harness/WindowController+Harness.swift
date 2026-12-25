@@ -295,7 +295,7 @@ extension WindowController {
   ) throws {
     let resolved = url.resolvingSymlinksInPath()
     let dest = group(forKey: effectiveKey, in: workspace, excluding: tab)
-    let hasSibling = workspace.tabs.contains { $0 !== tab && $0.group === tab.group }
+    let hasSibling = store.allTabs(in: workspace).contains { $0 !== tab && $0.group === tab.group }
     try MainActor.assumeIsolated {
       if dest?.editor.heldDocuments.contains(where: { $0.url == resolved }) == true
         || (!hasSibling && tab.group.editor.document(at: resolved) != nil)

@@ -55,7 +55,8 @@ extension HarnessTabRestoreTests {
     do {
       let wc = WindowController(window: OrbeWindowFake())
       defer { wc.finalizeHarnessForTermination() }
-      XCTAssertEqual(wc.harnessRuntime.conversationsInTabs(), [id])
+      let home = try XCTUnwrap(wc.store.home?.tab.harnessBody)
+      XCTAssertEqual(wc.harnessRuntime.conversationsInTabs(), [id, home.conversationId])
     }
 
     try Data("{broken".utf8).write(to: workspacesFile())

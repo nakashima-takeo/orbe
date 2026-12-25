@@ -1344,6 +1344,28 @@ enum L10nKey: String, CaseIterable, Sendable {
   case closedAgentsOriginControlAPI
   case closedAgentsOriginUnresolved
 
+  case homeTipLabel
+  case homeTipRareLabel
+  case homeTipCommandClick
+  case homeTipWaitingAgents
+  case homeTipReopenAgent
+  case homeTipStartIssue
+  case homeTipStash
+  case homeTipPeekTerminal
+  case homeTipPinWindow
+  case homeTipOpenPath
+  case homeTipCleanUpWorktrees
+  case homeTipPracticeShortcuts
+  case homeTipNotificationSound
+  case homeTipMenuBar
+  case homeTipResumeOnReopen
+  case homeTipRareGearPointer
+  case homeTipRareGearRoute
+  case homeTipRareSounds
+  case homeTipRareWorktreeColor
+  case homeTipRareAskAgent
+  case homeTipRareOdds
+
   case helpSearchPlaceholder
   case helpHitCountOne
   case helpHitCountOther

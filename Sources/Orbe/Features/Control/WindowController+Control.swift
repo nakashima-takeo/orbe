@@ -16,7 +16,7 @@ extension WindowController: ControlTarget {
     if let workspaceId, !workspaces.contains(where: { $0.id == workspaceId }) {
       return .failure(ControlError(code: -32004, message: "workspace not found"))
     }
-    let refs = store.allTabs().filter { ref in
+    let refs = store.listedTabs().filter { ref in
       workspaceId.map { workspaces[ref.workspaceIndex].id == $0 } ?? true
     }
     return .success(

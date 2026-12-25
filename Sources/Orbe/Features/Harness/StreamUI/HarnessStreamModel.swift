@@ -17,6 +17,8 @@ final class HarnessStreamModel {
   let turnSpine = HarnessTurnSpineModel()
   let search = HarnessStreamSearchModel()
 
+  var home: HomeScreenModel?
+
   @ObservationIgnored private weak var body: HarnessTabBody?
   @ObservationIgnored var previewSource: PreviewSource?
   @ObservationIgnored let popoverAnchorHost = HarnessPopoverAnchorHost()
@@ -154,15 +156,6 @@ final class HarnessStreamModel {
     bindFocusCoordinator()
     stash.load(preview.stashItems)
     reloadAll()
-  }
-
-  func handleBodyChange(_ change: HarnessTabBody.Change) {
-    switch change {
-    case .bodyChanged(let recoveredUnsentFirstInput):
-      reloadAll(recoveredUnsentFirstInput: recoveredUnsentFirstInput)
-    case .hubEvent(let event):
-      handleHubEvent(event)
-    }
   }
 
   func handleFocusInquiry(sessionId: String) {

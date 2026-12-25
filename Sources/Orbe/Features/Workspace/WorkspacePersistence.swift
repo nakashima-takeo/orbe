@@ -7,20 +7,22 @@ struct WorkspacesFile: Codable, Equatable {
   var workspaces: [WorkspaceState]
   var windowSize: WindowSize?
   var homeWorkspaceId: UUID?
+  var homeSelected: Bool?
 
   enum CodingKeys: String, CodingKey {
-    case version, activeWorkspace, workspaces, windowSize, homeWorkspaceId
+    case version, activeWorkspace, workspaces, windowSize, homeWorkspaceId, homeSelected
   }
 
   init(
     version: Int, activeWorkspace: Int, workspaces: [WorkspaceState],
-    windowSize: WindowSize? = nil, homeWorkspaceId: UUID? = nil
+    windowSize: WindowSize? = nil, homeWorkspaceId: UUID? = nil, homeSelected: Bool? = nil
   ) {
     self.version = version
     self.activeWorkspace = activeWorkspace
     self.workspaces = workspaces
     self.windowSize = windowSize
     self.homeWorkspaceId = homeWorkspaceId
+    self.homeSelected = homeSelected
   }
 
   init(from decoder: Decoder) throws {
@@ -30,6 +32,7 @@ struct WorkspacesFile: Codable, Equatable {
     workspaces = try c.decode([WorkspaceState].self, forKey: .workspaces)
     windowSize = try c.decodeIfPresent(WindowSize.self, forKey: .windowSize)
     homeWorkspaceId = try? c.decodeIfPresent(UUID.self, forKey: .homeWorkspaceId)
+    homeSelected = try? c.decodeIfPresent(Bool.self, forKey: .homeSelected)
   }
 }
 

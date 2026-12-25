@@ -13,10 +13,6 @@ final class Workspace {
   var selectedTabIndex: Int? {
     selectedTab.flatMap { tab in tabs.firstIndex { $0 === tab } }
   }
-  var groups: [TabGroup] {
-    var seen = Set<ObjectIdentifier>()
-    return tabs.compactMap { seen.insert(ObjectIdentifier($0.group)).inserted ? $0.group : nil }
-  }
   var activated: Bool { tabs.contains(where: \.activated) }
   var lastUsedAt: Date?
   var settingsOverride: SettingsLayer?
