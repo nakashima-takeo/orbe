@@ -74,13 +74,49 @@ extension OrbeCliProcessTests {
       ["session", "log", "extra"],
       ["session", "closed", "extra"],
       ["wait", "5", "6"],
-    ] {
+    ] + Self.excessJobPositionals {
       failure(
         ControlProcess.orbWithoutServer(args, env: ["ORBE_TAB": "1"]), code: 2,
         message: "unexpected argument:",
         "席から溢れた `\(args.joined(separator: " "))`")
     }
   }
+
+  private static let excessJobPositionals = [
+    ["job", "list", "extra"],
+    ["job", "get", "nightly", "extra"],
+    ["job", "set", "job.json", "--workspace", UUID().uuidString],
+    ["job", "dry-run", "job.json", "--workspace", UUID().uuidString],
+    ["job", "enable", "nightly", "extra"],
+    ["job", "disable", "nightly", "extra"],
+    ["job", "delete", "nightly", "extra"],
+    ["job", "export", "bundle.json"],
+    ["job", "import", "bundle.json", "--workspace", UUID().uuidString],
+    ["job", "resource", "list", "extra"],
+    ["job", "resource", "set", "db", "2"],
+    ["job", "resource", "delete", "db", "extra"],
+    ["calendar", "list", "extra"],
+    ["calendar", "get", "jp", "extra"],
+    ["calendar", "set", "jp.json"],
+    ["calendar", "delete", "jp", "extra"],
+    ["job", "run", "deploy", "extra"],
+    ["job", "emit", "pushed", "{}"],
+    ["job", "plans", "deploy", "extra"],
+    ["job", "hold", "deploy", "extra", "--step", "a"],
+    ["job", "release", "deploy", "extra", "--step", "a"],
+    ["job", "skip", "deploy", "extra", "--step", "a"],
+    ["job", "reschedule", "deploy", "extra"],
+    ["job", "run-now", "deploy", "extra"],
+    ["job", "force-succeed", "run-1", "extra"],
+    ["job", "rerun", "run-1", "a"],
+    ["job", "cancel", "run-1", "extra"],
+    ["job", "cancel-waiting", "deploy", "extra"],
+    ["job", "runs", "deploy", "extra"],
+    ["job", "show", "run-1", "extra"],
+    ["job", "wait", "run-1", "extra"],
+    ["job", "log", "run-1", "a"],
+    ["job", "open-conversation", "run-1", "a"],
+  ]
 
   func testValueTakingFlagsRejectFlagLikeValues() {
     for (args, message) in [
@@ -93,6 +129,17 @@ extension OrbeCliProcessTests {
       failure(
         ControlProcess.orbWithoutServer(args), code: 2, message: message,
         "値の席が空いた `\(args.joined(separator: " "))`")
+    }
+  }
+
+  func testEmitRejectsAnUnusableNameAndTwoPayloads() {
+    for (args, message) in [
+      (["my event"], "<event> must be 1-64 letters"),
+      (["pushed", "--payload", "1", "--stdin"], "pass only one of --payload / --file / --stdin"),
+    ] {
+      failure(
+        ControlProcess.orbWithoutServer(["job", "emit"] + args), code: 2, message: message,
+        "`job emit \(args.joined(separator: " "))`")
     }
   }
 }

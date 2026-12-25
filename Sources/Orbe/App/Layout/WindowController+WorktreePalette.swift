@@ -151,6 +151,12 @@ extension WindowController {
   }
 
   private func worktreeUsage() -> WorktreeUsage {
+    var usage = windowUsage()
+    usage.jobs = foldersUsedByJobs?() ?? []
+    return usage
+  }
+
+  func windowUsage() -> WorktreeUsage {
     let active = activeTab
     return WorktreeUsage(
       tabs: store.allTabs().map { ref in

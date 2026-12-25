@@ -24,10 +24,10 @@ enum SettingDomain {
   func validate(_ jsonValue: Any) -> SettingValue? {
     switch self {
     case .intRange(let range, _, _):
-      guard let v = jsonValue as? Int, range.contains(v) else { return nil }
+      guard let v = Self.integer(jsonValue), range.contains(v) else { return nil }
       return .int(v)
     case .intChoices(let values, _):
-      guard let v = jsonValue as? Int, values.contains(v) else { return nil }
+      guard let v = Self.integer(jsonValue), values.contains(v) else { return nil }
       return .int(v)
     case .toggle:
       guard let v = jsonValue as? Bool else { return nil }
@@ -51,6 +51,11 @@ enum SettingDomain {
       else { return nil }
       return .string(normalized)
     }
+  }
+
+  private static func integer(_ jsonValue: Any) -> Int? {
+    let isBool = (jsonValue as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() } ?? false
+    return isBool ? nil : jsonValue as? Int
   }
 
   func decodeValue<K: CodingKey>(from c: KeyedDecodingContainer<K>, forKey key: K) throws

@@ -48,6 +48,7 @@ extension OrbeTestCase {
   func harnessAdaptersFolder() throws -> URL {
     try XCTUnwrap(HarnessAdapterPersistence.folder)
   }
+  func jobsFolder() throws -> URL { try XCTUnwrap(JobStore.folder) }
 }
 
 enum TestIsolation {
@@ -185,6 +186,7 @@ enum TestIsolation {
       dir
       .appendingPathComponent("harness", isDirectory: true)
       .appendingPathComponent("config", isDirectory: true)
+    JobStore.folderOverride = dir.appendingPathComponent("jobs", isDirectory: true)
     HarnessAdapterPersistence.folderOverride =
       dir
       .appendingPathComponent("harness", isDirectory: true)

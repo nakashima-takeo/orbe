@@ -57,6 +57,28 @@ custom_rules:
     message: "tree-sitter は Sources/OrbeEditorCore からだけ import する（色は役割付き区間で受け取る）"
     severity: error
 
+  job_core_foundation_only:
+    name: "OrbeJobCore は Foundation だけを使う"
+    included: ".*/Sources/OrbeJobCore/.*\\.swift"
+    # システムのモジュール（AppKit・SQLite3 など）は、target の依存に書かなくても import できる。通してよい方を挙げる。
+    # 属性付きと `import struct X.Y` の綴りも検出する。
+    regex: "\\bimport\\s+(?!(?:(?:struct|class|enum|protocol|typealias|func|let|var)\\s+)?Foundation\\b)\\w+"
+    match_kinds: [keyword, identifier, typeidentifier]
+    message: "OrbeJobCore は計算だけを持つ。画面・保存・外部プロセスは使う側に置く"
+    severity: error
+
+  job_core_explicit_inputs:
+    name: "OrbeJobCore は環境を読まない"
+    included: ".*/Sources/OrbeJobCore/.*\\.swift"
+    # 同じ入力から同じ予定を求めるため。環境の読み取りは Foundation だけで書けるので、import の検査では検出できない。
+    # 見るのは代表的な綴りだけ。ほかの経路（`gettimeofday` や、タイムゾーンを設定しない `Calendar(identifier:)` など）は検出しない。
+    # `.now`・`.current` は、下に挙げた型に続くものと、前に何も付かないものだけを見る（`q.now` のような、引数で受け取った値のプロパティは見ない）。
+    # 自前の列挙は、`.current` だけだと `TimeZone` のものと区別できず検出するので、`M.current` のように型名を付けて書く。
+    regex: "\\bDate\\s*(?:(?:=\\s*)?\\.\\s*init\\s*)?\\(\\s*\\)|(?:\\b(?:Date|TimeZone|(?:NS)?(?:Calendar|Locale)|(?:Continuous|Suspending)Clock|Dispatch(?:Wall)?Time)\\s*(?:\\(\\s*\\)\\s*)?|(?<![\\w)\\]}?!\\\\]))\\.\\s*(?:now|current|autoupdatingCurrent)\\b|\\b(?:timeIntervalSinceNow|Process|ProcessInfo|UserDefaults|FileManager)\\b|\\b(?:Data|String)\\s*\\(\\s*contentsOf(?:File)?\\b|\\.\\s*write\\s*\\(\\s*to(?:File)?\\s*:(?!\\s*&)"
+    match_kinds: [keyword, identifier, typeidentifier]
+    message: "今の時刻と Mac のタイムゾーンは引数で受け取る。保存と外部プロセスは使う側に置く"
+    severity: error
+
   process_environment_seam:
     name: "環境変数の配列を書き換えるのは起動処理だけ"
     included: ".*/(Sources|Tests)/.*\\.swift"
@@ -144,6 +166,7 @@ custom_rules:
       - ".*/Tests/OrbeTests/PullRequestPaneTests\\+ScreenCycle\\.swift"
       - ".*/Tests/OrbeTests/EditorDiffTests\\+PullRequestFieldTab\\.swift"
       - ".*/Tests/OrbeTests/HelpTrialPressTests\\.swift"
+      - ".*/Tests/OrbeTests/JobConversationTabTests\\+Notices\\.swift"
     # 押下で追跡ループに入る部品（入力欄、選べる文字）は、離すイベントがキューに来るまで押下の `sendEvent` から戻らない。
     # 止まるかどうかは押す相手で決まり、呼び出しの綴りからは読めないので、アプリの配送の口そのものを見る。
     # `\s*` は swift format の折返しを許すため。

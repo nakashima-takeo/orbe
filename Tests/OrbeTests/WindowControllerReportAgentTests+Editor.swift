@@ -21,7 +21,7 @@ extension WindowControllerReportAgentTests {
     XCTAssertNil(wc.visibleTab, "エディターで見せている間は見ているタブに数えない")
 
     done(wc, tab)
-    XCTAssertEqual(wc.attentionStore.transient?.row.state, "done", "知らせが出る")
+    XCTAssertEqual(wc.attentionStore.transient?.row?.state, "done", "知らせが出る")
     XCTAssertEqual(sound.played.map(\.event), [.done], "音が鳴る")
     XCTAssertEqual(tab.agentState, "done", "done の印が残る")
 

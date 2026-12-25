@@ -79,8 +79,7 @@ extension HarnessStreamStateAndMappingTests {
 
   func testExhaustedStopBannerYieldsToRecoveryWaits() {
     let detail = HarnessFallbackExhaustedDetail(
-      earliestRecoveryAtMs: HarnessConversationPersistence.millis(
-        Self.bannerNow.addingTimeInterval(42 * 60)),
+      earliestRecoveryAtMs: Self.bannerNow.addingTimeInterval(42 * 60).millisSince1970,
       candidates: [.init(kind: .claude, model: "opus-4-7", reason: .poolReserved)])
     let rootIdle = makeSummary(id: "s1", seq: 1, parentId: nil)
 

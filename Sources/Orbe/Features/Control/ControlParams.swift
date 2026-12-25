@@ -1,4 +1,5 @@
 import Foundation
+import OrbeJobCore
 
 indirect enum ControlParamType: Equatable {
   case int
@@ -7,8 +8,12 @@ indirect enum ControlParamType: Equatable {
   case strings
   case objects
   case workspaceId
+  case runId
+  case dateTime
   case absolutePath
   case any
+  case json
+  case jsonObject
   case clearable(ControlParamType)
 }
 
@@ -20,22 +25,27 @@ enum ClearableValue<Value> {
 struct ControlParams {
   private let values: [String: Any]
   private let types: [String: ControlParamType]
+  private let jsonValues: [String: JSONValue]
   private let prefix: String
 
   init(
-    _ values: [String: Any], accepting types: [String: ControlParamType], prefix: String = ""
+    _ values: [String: Any], accepting types: [String: ControlParamType],
+    jsonValues: [String: JSONValue] = [:], prefix: String = ""
   ) throws(ControlError) {
     if let unknown = values.keys.sorted().first(where: { types[$0] == nil }) {
       throw ControlError(code: -32602, message: "unknown \(prefix)\(unknown)")
     }
     self.values = values
     self.types = types
+    self.jsonValues = jsonValues
     self.prefix = prefix
   }
 
   private static let envelopeKeys: Set = ["jsonrpc", "id", "method", "params"]
 
-  init(request: [String: Any], accepting types: [String: ControlParamType]) throws(ControlError) {
+  init(
+    request: [String: Any], line: Data, accepting types: [String: ControlParamType]
+  ) throws(ControlError) {
     if let unknown = request.keys.sorted().first(where: { !Self.envelopeKeys.contains($0) }) {
       throw ControlError(code: -32602, message: "unknown \(unknown)")
     }
@@ -45,7 +55,19 @@ struct ControlParams {
     case let object as [String: Any]: values = object
     default: throw ControlError(code: -32602, message: "invalid params")
     }
-    try self.init(values, accepting: types)
+    let readsJSON = types.values.contains { $0 == .json || $0 == .jsonObject }
+    let jsonValues = readsJSON ? try Self.jsonValues(line) : [:]
+    try self.init(values, accepting: types, jsonValues: jsonValues)
+  }
+
+  private static func jsonValues(_ line: Data) throws(ControlError) -> [String: JSONValue] {
+    let request: JSONValue
+    do { request = try JSONValue(json: line, outerNest: JSONValue.messageNest) } catch {
+      throw ControlError(code: -32602, message: "invalid params: \(error.reason)")
+    }
+    guard case .object(let envelope) = request, case .object(let params)? = envelope["params"]
+    else { return [:] }
+    return params
   }
 
   func missing(_ key: String) -> ControlError {
@@ -60,6 +82,19 @@ struct ControlParams {
 
   func int(_ key: String) throws(ControlError) -> Int { try required(key, optionalInt(key)) }
   func optionalInt(_ key: String) throws(ControlError) -> Int? { try read(key, .int, Self.asInt) }
+  func optionalInt(
+    _ key: String, in range: ClosedRange<Int>
+  ) throws(ControlError) -> Int? {
+    guard let value = try optionalInt(key) else { return nil }
+    guard range.contains(value) else {
+      throw invalid(key, "pass \(range.lowerBound) to \(range.upperBound)")
+    }
+    return value
+  }
+
+  func int(_ key: String, within limit: IntLimit) throws(ControlError) -> Int {
+    try optionalInt(key, in: limit.range) ?? limit.defaultValue
+  }
 
   func optionalBool(_ key: String) throws(ControlError) -> Bool? {
     try read(key, .bool, Self.asBool)
@@ -90,13 +125,40 @@ struct ControlParams {
     try required(key, read(key, .any) { $0 })
   }
 
+  func optionalJson(_ key: String) -> JSONValue? {
+    assert(types[key] == .json, "\(prefix)\(key) is not a json argument here")
+    return jsonValues[key]
+  }
+
+  func jsonObject(_ key: String) throws(ControlError) -> [String: JSONValue] {
+    try required(key, optionalJsonObject(key))
+  }
+  func optionalJsonObject(_ key: String) throws(ControlError) -> [String: JSONValue]? {
+    assert(types[key] == .jsonObject, "\(prefix)\(key) is not a json object argument here")
+    guard let value = jsonValues[key] else { return nil }
+    guard case .object(let fields) = value else { throw invalid(key, "must be an object") }
+    return fields
+  }
+
   private static let workspaceKey = "workspaceId"
 
   func workspaceId() throws(ControlError) -> UUID {
     try required(Self.workspaceKey, optionalWorkspaceId())
   }
   func optionalWorkspaceId() throws(ControlError) -> UUID? {
-    try read(Self.workspaceKey, .workspaceId, Self.asWorkspaceId)
+    try read(Self.workspaceKey, .workspaceId, Self.asUUID)
+  }
+
+  func runId() throws(ControlError) -> UUID {
+    try required("runId", read("runId", .runId, Self.asUUID))
+  }
+
+  func dateTime(_ key: String) throws(ControlError) -> Date {
+    let text = try required(key, read(key, .dateTime) { $0 as? String })
+    guard let date = Date(offsetDateTime: text) else {
+      throw invalid(key, Date.offsetDateTimeRule)
+    }
+    return date
   }
 
   func absolutePath(_ key: String) throws(ControlError) -> String {
@@ -145,7 +207,7 @@ struct ControlParams {
 
   private static func asBool(_ raw: Any) -> Bool? { isBool(raw) ? raw as? Bool : nil }
 
-  private static func asWorkspaceId(_ raw: Any) -> UUID? {
+  private static func asUUID(_ raw: Any) -> UUID? {
     (raw as? String).flatMap(UUID.init(uuidString:))
   }
 }

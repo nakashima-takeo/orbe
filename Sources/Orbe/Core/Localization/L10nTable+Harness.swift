@@ -22,14 +22,12 @@ extension L10n {
       "終了すると稼働中・待ち中の会話は中断され、ここまでの履歴は保存されます。",
       "Quitting will interrupt active or waiting conversations. History up to this point will be saved."
     ),
-    .quitConfirmBothTitle: (
-      "実行中のプロセスとハーネス会話があります",
-      "Processes and harness conversations are still running"
+    .quitConfirmJobTitle: ("実行中のジョブがあります", "A job is still running"),
+    .quitConfirmJobMessage: (
+      "終了すると実行中のジョブは中断され、自動ではやり直されません。",
+      "Quitting will interrupt running jobs. They will not be rerun automatically."
     ),
-    .quitConfirmBothMessage: (
-      "終了すると実行中のプロセスと会話は中断されます。ハーネス会話の履歴は保存されます。",
-      "Quitting will interrupt running processes and conversations. Harness conversation history will be saved."
-    ),
+    .quitConfirmMultipleTitle: ("実行中の処理があります", "Work is still in progress"),
     .harnessCloseConfirmTabTitle: (
       "実行中のハーネス会話があります",
       "A harness conversation is still running"
@@ -50,6 +48,26 @@ extension L10n {
     .harnessCloseConfirmWorkspaceMessage: (
       "削除すると稼働中・待ち中の会話は中断され、ここまでの履歴は保存されます。",
       "Removing this workspace will interrupt active or waiting work. History up to this point will be saved."
+    ),
+    .jobCloseConfirmWorkspaceTitle: (
+      "この workspace に実行中のジョブがあります",
+      "A job is still running in this workspace"
+    ),
+    .jobCloseConfirmWorkspaceMessage: (
+      "削除すると実行中のジョブは中断されます。",
+      "Removing this workspace will interrupt running jobs."
+    ),
+    .registeredJobRemoveConfirmTitle: (
+      "この workspace に登録したジョブがあります",
+      "Jobs are registered in this workspace"
+    ),
+    .registeredJobRemoveConfirmMessage: (
+      "登録したジョブ（%lld 件）も、実行の履歴とジョブの会話ごと削除されます。",
+      "Registered jobs (%lld), their run history, and their conversations will also be deleted."
+    ),
+    .closeConfirmWorkspaceMultipleTitle: (
+      "この workspace に実行中の処理があります",
+      "Work is still in progress in this workspace"
     ),
     .harnessCloseConfirmRemoveWorkspace: ("削除", "Remove"),
     .harnessStashDiscardConfirmTitle: (
@@ -107,6 +125,10 @@ extension L10n {
       "未接続（過去ログ閲覧中）",
       "Disconnected (viewing saved history)"
     ),
+    .harnessBannerAwaitingJob: (
+      "ジョブの実行中です。実行が終わると、この会話を続けられます。",
+      "A job is running. You can continue this conversation when the run ends."
+    ),
     .harnessBannerAdapterMissingAll: (
       "ACP アダプタ未導入（過去ログ閲覧中）",
       "No ACP adapter installed (viewing saved history)"
@@ -115,8 +137,15 @@ extension L10n {
       "%@ 用 ACP アダプタ未導入（過去ログ閲覧中）",
       "%@ ACP adapter not installed (viewing saved history)"
     ),
+    .harnessBannerSavedFolderMissing: (
+      "フォルダが存在しないため続けられません（過去ログ閲覧中）: %@",
+      "Can't continue because the folder doesn't exist (viewing saved history): %@"
+    ),
     .harnessBannerResumeFailed: ("再開失敗: %@", "Resume failed: %@"),
     .harnessBannerFreshConnectFailed: ("接続失敗: %@", "Connection failed: %@"),
+    .harnessBannerFreshFolderMissing: (
+      "接続失敗: フォルダが存在しません: %@", "Connection failed: The folder doesn't exist: %@"
+    ),
     .harnessBannerFallbackExhausted: (
       "すべての候補が上限到達または温存中のため開始できません",
       "Cannot start because every candidate has reached its limit or is reserved"

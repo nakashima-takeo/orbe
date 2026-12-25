@@ -117,6 +117,11 @@ extension WindowController {
     }
   }
 
+  func harnessRuntimeCatalog(workspaceId: UUID) -> HarnessExtensionRuntimeView? {
+    try? harnessInspection(workspaceId: workspaceId, dir: nil, requiresConfig: false).get()
+      .catalog.runtime
+  }
+
   private func harnessWorkspace(_ id: UUID?) -> Workspace? {
     guard let id else { return current }
     return workspaces.first { $0.id == id }

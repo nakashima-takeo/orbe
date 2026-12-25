@@ -107,6 +107,14 @@ final class HarnessHookRunnerTests: OrbeTestCase {
     XCTAssertFalse(runner.hasActiveRuns, "時間切れの子は回収済み")
     XCTAssertEqual(
       try evaluate(
+        [
+          hook(
+            "late",
+            "late() { \(decide("allow")); exit 0; }; trap late TERM; sleep 60 & wait")
+        ], runner: runner),
+      .decided(.delegate), "時間切れの後に出した裁定は採らない")
+    XCTAssertEqual(
+      try evaluate(
         [hook("long", #"printf '{"decision": "allow"}%200s' ''"#)], runner: runner),
       .decided(.delegate), "出力上限を超えた出力は、先頭が裁定として読めても採らない")
   }
@@ -150,6 +158,41 @@ final class HarnessHookRunnerTests: OrbeTestCase {
     FileManager.default.createFile(atPath: release, contents: nil)
     pumpMain(until: { !runner.hasActiveRuns }, timeout: Support.timeout, "保留分まで実行し終える")
     XCTAssertEqual(count(), 2, "保留上限を超えた分は捨てる")
+  }
+
+  func testWaitingForAConversationCoversItsQueuedHooksOnly() throws {
+    let release = scratch("release")
+    let done = scratch("done")
+    var limits = HarnessHookRunner.Limits.standard
+    limits.milestone = .init(maxConcurrent: 1, maxQueued: 4)
+    let runner = HarnessHookRunner(limits: limits, pathProvider: { "/usr/bin:/bin" })
+    let other = HarnessHookSessionContext(
+      conversationId: "C2", sessionId: "s1", cwd: "/tmp/work", kind: .claude, isRoot: true,
+      role: nil)
+    let started = scratch("started")
+    let blocking = try hook(
+      "blocking", ": > '\(started)'; while [ ! -e '\(release)' ]; do sleep 0.05; done",
+      event: .stop)
+    let last = try hook("last", ": > '\(done)'", event: .sessionEnd)
+    runner.emit(.stop, context: other, source: .fixed([blocking]))
+    pumpMain(
+      until: { FileManager.default.fileExists(atPath: started) }, timeout: Support.timeout,
+      "前提: 先行のフックが動く")
+    let context = context
+    Support.awaitMainVoid { await runner.waitForHooks(ofConversation: context.conversationId) }
+    runner.emit(.sessionEnd(reason: .closed), context: context, source: .fixed([last]))
+    var hasWaited = false
+    Task { @MainActor in
+      await runner.waitForHooks(ofConversation: context.conversationId)
+      hasWaited = true
+    }
+    XCTAssertTrue(holds(for: 0.3) { !hasWaited }, "順番待ちのフックを待つ")
+
+    FileManager.default.createFile(atPath: release, contents: nil)
+
+    pumpMain(until: { hasWaited }, timeout: Support.timeout, "フックが終わると戻る")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: done))
+    Support.awaitMainVoid { await runner.cancelAllAndWait() }
   }
 
   func testCancelDiscardsEarlierAllowAndStopsRunningHandler() throws {

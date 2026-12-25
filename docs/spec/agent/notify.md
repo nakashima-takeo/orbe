@@ -26,9 +26,11 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
 - `ORBE_MCP_BIN`（`.app` 内 `orbe-mcp` の絶対パス）。`swift run`（バンドル無し）では未解決→未注入で、プラグインの MCP シムは空サーバーになる（[plugin-package](plugin-package.md)）。
 - `ORBE_BUNDLE_ID`（チャネルの bundle ID。隔離起動ではプロセスの bundle ID と違う——[channel](../platform/channel.md)）。dev / release のプラグインは別枠として両方 enabled になるため、シムが自チャネル以外の呼び出しを落とすのに使う（[plugin-package](plugin-package.md)）。
 
-接続情報はタブが無くても成り立つので、ハーネスの会話の CLI にも渡す（[harness](harness.md#acp-v1-接続契約)）。タブの印は渡さない。会話の状態は Orbe が CLI との接続から直接受け取り、ハーネスタブ宛ての hook の報告（`report_agent`）は拒否する（[control/api](../control/api.md#ハーネスタブに対する動詞の分類と検証順)）ため、印があっても使われない。印が無ければ、会話の CLI の hook は何もせずに終わる。
+接続情報はタブが無くても成り立つので、ハーネスの会話の CLI（[harness](harness.md#acp-v1-接続契約)）と、ジョブのコマンド・監視コマンド（[jobs](../platform/jobs.md#起動の内容)）にも渡す。どちらにも、タブの印は渡さない。会話の状態は Orbe が CLI との接続から直接受け取り、ハーネスタブ宛ての hook の報告（`report_agent`）は拒否する（[control/api](../control/api.md#ハーネスタブに対する動詞の分類と検証順)）ため、印があっても使われない。印が無ければ、会話の CLI の hook は何もせずに終わる。
 
 注入する `ORBE_*` の変数を Orbe 自身は読まないので、別の Orbe のタブから起動されたときは、それらを起動時に自分の環境から外す（外す集合は、タブへ注入する変数と同じ定義から出る）。残すと git の hook・エディタなど全ての子が親のタブを名乗り、親の Orbe のタブの状態として報告してしまう。注入しない変数（`ORBE_STATE_DIR` など）は外さない。
+
+別の Orbe のジョブのコマンドから起動されたときは、ジョブが渡した変数（`ORBE_JOB_*`。[jobs](../platform/jobs.md#起動の内容)）も外す。残すと、この Orbe のタブで実行した `orb` が、親の Orbe の workspace を指す。
 
 親のタブからは、シェル統合の機能一覧（`GHOSTTY_SHELL_FEATURES`）と、PATH に載った Orbe の GUI 本体のディレクトリも継ぐことがある。起動時に、機能一覧は空にし、ディレクトリは PATH から外す。残すと、Orbe の既定で止めたシェル統合の機能がタブで有効になり（[libghostty](../terminal/libghostty.md#性質)）、タブの `orbe` が GUI 本体に解決される（[cli](../control/cli.md#配布path)）。機能一覧を継いでいないときも空の値を設定するのは、同梱の nushell 統合がこの変数を必須とするため（[libghostty](../terminal/libghostty.md#性質)）。PATH から外すのは、本番・Dev・旧版を問わず、`.app/Contents/MacOS` の形をしていて、中に実行可能な `Orbe` がある項目。`.app` の中に限るのは、利用者自身の `~/bin/orbe` がある `~/bin` を外さないため。
 

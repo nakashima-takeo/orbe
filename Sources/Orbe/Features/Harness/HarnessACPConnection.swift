@@ -63,7 +63,9 @@ final class HarnessACPConnection: @unchecked Sendable {
       arguments: options.arguments,
       cwd: options.cwd,
       environment: options.environment,
-      timing: options.timing
+      timing: options.timing,
+      isSuspended: options.processRecorder != nil,
+      addedEnvironment: options.processRecorder?.environment ?? [:]
     )
     let process = try HarnessProcess.launch(spec, queue: ioQueue)
     let conn = HarnessACPConnection(
@@ -79,6 +81,9 @@ final class HarnessACPConnection: @unchecked Sendable {
 
     do {
       try await withTaskCancellationHandler {
+        if let recorder = options.processRecorder {
+          try await conn.resume(options.executable, recordedBy: recorder)
+        }
         try await conn.performHandshake(options)
       } onCancel: {
         process.terminateSignalSync(cause: .requested)
@@ -162,6 +167,18 @@ final class HarnessACPConnection: @unchecked Sendable {
       }
     }
     await process.terminate(cause: .requested)
+  }
+
+  private func resume(
+    _ executable: String, recordedBy recorder: HarnessProcessRecorder
+  ) async throws {
+    do {
+      try process.startRecording(in: recorder.record(process.pid))
+    } catch let error as POSIXError {
+      throw HarnessACPError.spawnFailed(executable: executable, errno: error.code.rawValue)
+    }
+    try await recorder.save(process.pid)
+    process.resume()
   }
 
   private func performHandshake(_ options: HarnessACPStartOptions) async throws {

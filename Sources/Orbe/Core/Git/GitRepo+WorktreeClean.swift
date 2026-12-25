@@ -148,6 +148,13 @@ struct GitWorktreeCleanFailure: Equatable {
   let timedOut: Bool
 }
 
+enum GitWorktreeRemoval<Refusal> {
+  case removed
+  case refused(Refusal)
+  case failed(GitWorktreeCleanFailure)
+  case cancelled
+}
+
 extension GitRepo {
   func worktreeIsClean(at path: String, completion: @escaping (Bool) -> Void) {
     worktreeStatusCounts(at: path) { completion($0?.isClean ?? false) }
@@ -158,7 +165,8 @@ extension GitRepo {
   ) {
     runner.run(
       [
-        "--no-optional-locks", "-C", path, "status", "--porcelain",
+        "--no-optional-locks", "-c", "status.showUntrackedFiles=normal",
+        "-c", "diff.ignoreSubmodules=none", "-C", path, "status", "--porcelain",
         "--untracked-files=normal", "--ignore-submodules=none",
       ], cwd: root
     ) { output in
@@ -175,11 +183,28 @@ extension GitRepo {
     }
   }
 
-  func removeWorktree(path: String, completion: @escaping (GitWorktreeCleanFailure?) -> Void) {
-    runner.run(
-      ["worktree", "remove", "--force", path], cwd: root
-    ) { output in
-      completion(GitRepo.cleanFailure(output))
+  func removeWorktree<Refusal>(
+    path: String, waiting: GitRunner.Handle = .init(),
+    unless check: @escaping (_ verdict: @escaping (Refusal?) -> Void) -> Void,
+    completion: @escaping (GitWorktreeRemoval<Refusal>) -> Void
+  ) {
+    GitWorktreeQueue.enter(commonDir, handle: waiting) { leave in
+      guard !waiting.isCancelled else {
+        leave()
+        return completion(.cancelled)
+      }
+      check { refusal in
+        if let refusal {
+          leave()
+          return completion(.refused(refusal))
+        }
+        self.runner.run(
+          ["worktree", "remove", "--force", path], cwd: self.root, stopsWhenSilent: false
+        ) { output in
+          leave()
+          completion(GitRepo.cleanFailure(output).map { .failed($0) } ?? .removed)
+        }
+      }
     }
   }
 

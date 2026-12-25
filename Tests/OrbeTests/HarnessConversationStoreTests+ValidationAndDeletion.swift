@@ -88,7 +88,7 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(
       Set(try store.listConversations(workspaceId: ws1).map(\.id)), [id1, id2])
     XCTAssertEqual(
-      try store.listConversations(workspaceId: ws1, closedOnly: true).map(\.id), [id1])
+      try store.listConversations(workspaceId: ws1, restorableOnly: true).map(\.id), [id1])
     XCTAssertEqual(
       try store.listConversations(workspaceId: ws2, workspaceRootPath: "/shared").map(\.id), [id3])
 

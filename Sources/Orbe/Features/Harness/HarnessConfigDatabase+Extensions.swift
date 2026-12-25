@@ -11,7 +11,7 @@ extension HarnessConfigDatabase {
       """,
       [
         .text(repository.scope.kind.rawValue), .text(repository.scope.path),
-        .integer(HarnessConfigPersistence.millis(repository.trustedAt)),
+        .date(repository.trustedAt),
       ]
     )
   }
@@ -30,7 +30,7 @@ extension HarnessConfigDatabase {
       VALUES (?, ?)
       ON CONFLICT(plugin_name) DO UPDATE SET updated_at = excluded.updated_at
       """,
-      [.text(pluginName), .integer(HarnessConfigPersistence.millis(updatedAt))]
+      [.text(pluginName), .date(updatedAt)]
     )
   }
 
@@ -51,7 +51,7 @@ extension HarnessConfigDatabase {
       """,
       [
         .text(workspaceId.uuidString), .text(pluginName), .integer(isEnabled ? 1 : 0),
-        .integer(HarnessConfigPersistence.millis(updatedAt)),
+        .date(updatedAt),
       ]
     )
   }
@@ -75,7 +75,7 @@ extension HarnessConfigDatabase {
         throw Self.corrupt("duplicate trusted_repositories key")
       }
       state.trustedRepositories[scope] = HarnessTrustedRepository(
-        scope: scope, trustedAt: HarnessConfigPersistence.date(trustedAtMillis))
+        scope: scope, trustedAt: Date(millisSince1970: trustedAtMillis))
     }
     _ = try db.select("SELECT plugin_name, updated_at FROM global_disabled_plugins", []) { row in
       guard let pluginName = row.text(at: 0),
@@ -89,7 +89,7 @@ extension HarnessConfigDatabase {
     let workspaceSQL =
       "SELECT workspace_id, plugin_name, enabled, updated_at FROM workspace_plugin_states"
     _ = try db.select(workspaceSQL, []) { statement in
-      guard let workspaceId = HarnessConfigPersistence.decodeCanonicalUUID(statement.text(at: 0)),
+      guard let workspaceId = statement.uuid(at: 0),
         let pluginName = statement.text(at: 1),
         HarnessIdentifier.isValidPluginName(pluginName),
         let enabled = statement.optionalInt64(at: 2), enabled == 0 || enabled == 1,

@@ -169,6 +169,14 @@ final class SettingsResolutionTests: OrbeTestCase {
     }
   }
 
+  func testANumericSettingRefusesABoolean() {
+    let key = "job-default-interaction-timeout"
+    XCTAssertEqual(
+      SettingChange(key: key, jsonValue: 1),
+      SettingChange(id: .jobDefaultInteractionTimeout, value: .int(1)))
+    XCTAssertNil(SettingChange(key: key, jsonValue: true))
+  }
+
   func testHarnessFallbackConditionsAcceptOnlyDefinedChoices() {
     for value in [100, 95, 90, 85] {
       XCTAssertEqual(

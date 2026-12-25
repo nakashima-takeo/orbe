@@ -41,6 +41,21 @@ final class ManualClockTests: OrbeTestCase {
     XCTAssertFalse(clock.isAsleep(sleeper), "合図で起きた待ち手は眠っていない")
   }
 
+  func testAdvancingToTheNextDeadlineNeedsASleeperWaitingForIt() {
+    let start = clock.now
+    XCTAssertNil(clock.advance(ifNextDeadlineIsAfter: 10))
+    _ = sleepInBackground(until: start + 10)
+    XCTAssertNotNil(clock.awaitSleeper(until: start + 10))
+    _ = sleepInBackground(until: start + 2)
+    XCTAssertNotNil(clock.awaitSleeper(until: start + 2))
+
+    XCTAssertNil(clock.advance(ifNextDeadlineIsAfter: 10))
+    XCTAssertEqual(clock.now, start)
+    XCTAssertEqual(clock.advance(ifNextDeadlineIsAfter: 2), 1)
+    XCTAssertEqual(clock.now, start + 2)
+    semaphore.signal()
+  }
+
   func testAPassedDeadlineStillTakesAPendingSignal() {
     let deadline = clock.now + 1
     clock.advance(by: 5)

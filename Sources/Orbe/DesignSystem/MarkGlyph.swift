@@ -31,6 +31,7 @@ enum MarkGlyphKind: Equatable {
   case copy
   case stash
   case stashSave
+  case job
 
   fileprivate var box: CGSize {
     switch self {
@@ -39,7 +40,7 @@ enum MarkGlyphKind: Equatable {
     case .arrowLeft, .arrowRight: CGSize(width: 10, height: 8)
     case .arrowUp, .arrowDown: CGSize(width: 8, height: 10)
     case .warning, .errorCircle, .plus, .chevronLeft, .chevronRight, .chevronDown, .search,
-      .refresh:
+      .refresh, .job:
       CGSize(width: 12, height: 12)
     case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository, .folder,
       .gear, .history, .copy, .stash, .stashSave:
@@ -51,7 +52,7 @@ enum MarkGlyphKind: Equatable {
     switch self {
     case .success, .failure, .paused: 1.6
     case .search: 1.3
-    case .warning, .errorCircle, .gear: 1.25
+    case .warning, .errorCircle, .gear, .job: 1.25
     case .stash: 1.35
     case .openOut, .arrowLeft, .arrowRight, .arrowUp, .arrowDown: 1.2
     case .refresh: 1.1
@@ -100,7 +101,7 @@ enum MarkGlyphKind: Equatable {
     case .chevronDown:
       return [[p(2.5, 4.5), p(6, 8), p(9.5, 4.5)]]
     case .warning, .errorCircle, .branch, .issue, .pullRequest, .folder, .gear, .history, .search,
-      .refresh, .copy, .stash, .stashSave:
+      .refresh, .copy, .stash, .stashSave, .job:
       return []
     }
   }
@@ -155,6 +156,8 @@ enum MarkGlyphKind: Equatable {
       path = Self.stashPath(scale: k)
     case .stashSave:
       path = Self.stashSavePath(scale: k)
+    case .job:
+      Self.addJob(to: &path, scale: k)
     default:
       for line in strokes {
         guard let first = line.first else { continue }
@@ -226,6 +229,16 @@ enum MarkGlyphKind: Equatable {
     path.addLine(to: p(2.5, 9.5))
     path.addQuadCurve(to: p(3.5, 10.5), control: p(2.5, 10.5))
     path.addLine(to: p(5.5, 10.5))
+  }
+
+  private static func addJob(to path: inout Path, scale k: CGFloat) {
+    path.addRoundedRect(
+      in: CGRect(x: 1.2 * k, y: 1.2 * k, width: 9.6 * k, height: 9.6 * k),
+      cornerSize: CGSize(width: 2.4 * k, height: 2.4 * k))
+    path.move(to: CGPoint(x: 4.9 * k, y: 4 * k))
+    path.addLine(to: CGPoint(x: 8.1 * k, y: 6 * k))
+    path.addLine(to: CGPoint(x: 4.9 * k, y: 8 * k))
+    path.closeSubpath()
   }
 
   private static func addHistory(to path: inout Path, scale k: CGFloat) {

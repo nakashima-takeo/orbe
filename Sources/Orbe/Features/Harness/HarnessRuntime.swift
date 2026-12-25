@@ -14,6 +14,8 @@ final class HarnessRuntime {
   var effectiveSettingsForWorkspace: @MainActor (UUID) -> EffectiveSettings = { _ in
     EffectiveSettings(SettingsLayer())
   }
+  let areSavedTabsKnown: Bool
+  var conversationsInTabs: @MainActor () -> Set<UUID>? = { nil }
   var allWorkspaceSettings: @MainActor () -> [EffectiveSettings] = { [] }
   var installsAdaptersAutomatically = !StateDir.isIsolated
   let policySignals = HarnessFallbackPolicySignals()
@@ -31,8 +33,10 @@ final class HarnessRuntime {
     adapterCoordinator: HarnessAdapterCoordinator? = nil,
     usageStore: HarnessUsageStore? = nil,
     modelProbeStore: HarnessModelProbeStore? = nil,
-    hookRunner: HarnessHookRunner? = nil
+    hookRunner: HarnessHookRunner? = nil,
+    areSavedTabsKnown: Bool = true
   ) {
+    self.areSavedTabsKnown = areSavedTabsKnown
     self.conversationStore = conversationStore
     self.configStore = configStore
     self.hubRegistry = hubRegistry
@@ -172,24 +176,24 @@ final class HarnessRuntime {
   }
 
   static func open(for outcome: WorkspacePersistence.LoadOutcome) -> HarnessRuntime {
-    let pruneOnOpen: Bool
+    let areSavedTabsKnown: Bool
     let heldIds: Set<String>
     switch outcome {
     case .loaded(let file):
-      pruneOnOpen = true
+      areSavedTabsKnown = true
       heldIds = Set(
         file.workspaces.flatMap { ws in
           ws.tabs.compactMap { $0.conversationId?.uuidString }
         })
     case .absentOrEmpty:
-      pruneOnOpen = true
+      areSavedTabsKnown = true
       heldIds = []
     case .unusable:
-      pruneOnOpen = false
+      areSavedTabsKnown = false
       heldIds = []
     }
     let conversationStore = HarnessConversationStore.open(
-      pruneOnOpen: pruneOnOpen,
+      pruneOnOpen: areSavedTabsKnown,
       holding: heldIds,
       onFault: { NSLog("%@", "[harness] conversation store fault: \($0)") }
     )
@@ -218,7 +222,8 @@ final class HarnessRuntime {
       adapterResolver: adapterResolver,
       adapterManager: adapterManager,
       usageStore: usageStore,
-      modelProbeStore: modelProbeStore
+      modelProbeStore: modelProbeStore,
+      areSavedTabsKnown: areSavedTabsKnown
     )
   }
 

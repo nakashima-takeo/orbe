@@ -29,7 +29,7 @@ final class AgentSoundDecisionTests: OrbeTestCase {
       let row = AttentionRow(
         tabId: 1, workspaceName: "ws", tabTitle: "tab", state: state, message: nil,
         stateChangedAt: Date())
-      return .init(row: row, settings: settings())
+      return .init(content: .tab(row), settings: settings())
     }
     XCTAssertEqual(notification("done").soundEvent, .done)
     XCTAssertEqual(notification("waiting").soundEvent, .waiting)

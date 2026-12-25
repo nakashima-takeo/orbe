@@ -68,8 +68,7 @@ extension DesignSceneFixtures {
       trigger: .quotaExhausted,
       meta: HarnessHandoffReasonMeta(
         poolLabel: "5h", thresholdPercent: nil,
-        resetAtMs: HarnessConversationPersistence.millis(
-          designOpenedAt.addingTimeInterval(42 * 60)),
+        resetAtMs: designOpenedAt.addingTimeInterval(42 * 60).millisSince1970,
         recoveredFromWait: false, candidateRank: nil))
   }
 

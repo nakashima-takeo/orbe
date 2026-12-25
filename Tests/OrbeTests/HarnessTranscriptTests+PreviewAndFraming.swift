@@ -278,6 +278,16 @@ extension HarnessTranscriptTests {
     XCTAssertTrue(nonce.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) })
   }
 
+  func testOnlyJobPromptsKeepCommandsFromTheCLI() {
+    XCTAssertEqual(
+      HarnessMessages.formatTurnPrompt([HarnessMessages.jobPrompt(" \n/compact")]) { "0123" },
+      "<<<ORBE_DELIVERY kind=\"human\" boundary=\"0123\">>>\n \n/compact\n"
+        + "<<<END_ORBE_DELIVERY boundary=\"0123\">>>")
+    XCTAssertEqual(HarnessMessages.formatTurnPrompt([HarnessMessages.jobPrompt("a /b")]), "a /b")
+    XCTAssertEqual(
+      HarnessMessages.formatTurnPrompt([HarnessMessages.humanMessage("/compact")]), "/compact")
+  }
+
   func testSkillBodyThreePathsShareFormatOmitEmptyBlocksAndAvoidOrbePrefix() {
     let skill = HarnessSkillDefinition(
       name: "deploy",

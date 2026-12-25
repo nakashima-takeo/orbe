@@ -60,8 +60,26 @@ func timedOutDie(_ result: Any) -> Never {
   exit(124)
 }
 
+func commandGroup(
+  _ args: [String], _ group: String, _ actions: [String: ([String]) -> Never], _ usage: String
+) -> Never {
+  guard let action = args.first else { usageExit(usage, 2) }
+  if let run = actions[action] { run(Array(args.dropFirst())) }
+  if hasHelp([action]) { usageExit(usage, 0) }
+  usageDie("unknown \(group) command: \(action)")
+}
+
+func usageExit(_ usage: String, _ status: Int32) -> Never {
+  print(usage)
+  exit(status)
+}
+
 func callOrExit(_ method: String, _ params: [String: Any]) -> Any {
-  switch controlRequest(method: method, params: params) {
+  valueOrExit(controlRequest(method: method, params: params))
+}
+
+func valueOrExit<Value>(_ response: RPCResult<Value>) -> Value {
+  switch response {
   case .ok(let result):
     return result
   case .rpcError(let code, let message):
@@ -170,9 +188,15 @@ func takeWorkspaceTarget(_ args: inout [String], positionals: Int) -> WorkspaceT
 }
 
 func takeWorkspaceId(_ args: inout [String]) -> String? {
+  takeWorkspaceToken(&args).map(resolveWorkspaceId)
+}
+
+func takeWorkspaceToken(_ args: inout [String]) -> String? {
   guard let token = takeOption(&args, "--workspace", requires: "an <id>") else { return nil }
-  guard let id = workspaceIdIfResolvable(token) else { usageDie("invalid workspace id: \(token)") }
-  return id
+  guard UUID(uuidString: token) != nil || token == "current" else {
+    usageDie("invalid workspace id: \(token)")
+  }
+  return token
 }
 
 func rejectLeftovers(_ args: [String], positionals: Int, dashOK: Int = 0) {
@@ -244,44 +268,3 @@ func resolveWorkspaceId(_ arg: String) -> String {
   guard let id = workspaceIdIfResolvable(arg) else { usageDie("invalid workspace id: \(arg)") }
   return id
 }
-
-func usageBlock(_ lines: [String]) -> String {
-  lines.map { "  " + $0 }.joined(separator: "\n")
-}
-
-private let allUsageLines =
-  configUsageLines + wsUsageLines + tabUsageLines + agentUsageLines + sessionUsageLines
-  + waitUsageLines + harnessUsageLines
-
-let topUsage = """
-  orb — configure and control the running Orbe instance
-
-  USAGE:
-  \(usageBlock(allUsageLines))
-
-  COMMON FLAGS:
-    --json              machine-readable JSON output (read commands / errors)
-    --workspace [<id>]  target a workspace. bare --workspace means the active
-                        one and is config-only; every other command that takes
-                        the flag requires an explicit <id|current>, and the
-                        USAGE lines above show which ones do
-    --dir <path>        root/working directory (see the USAGE lines above). a
-                        relative path is resolved from the current directory
-    --cmd "…"           command to run in the new tab (tab new)
-
-  A workspace <id> is an id from `orb ws list` (letter case does not matter).
-  tab commands default to the current tab via ORBE_TAB. Outside a Orbe tab,
-  pass an explicit id (see: orb tab list). wait is not a tab command and never
-  falls back to ORBE_TAB — omitting <tab> watches every tab.
-  Resolves the target instance from ORBE_STATE_DIR / ORBE_SOCK. Run inside a
-  Orbe tab, or the control socket must be reachable; otherwise exits non-zero.
-  Every --json result that comes straight from control carries seq, the
-  event-history position at that moment; pass it to `orb wait --after` to catch
-  events that happen right after. Two exceptions have no seq: `config get`
-  prints a single row extracted from config_list, and `session closed` is a
-  view the CLI derives from session_log and list_tabs.
-  Exit codes: 0 success, 2 usage error, 1 RPC/connection error (also session
-  restore when an id is unknown), 124 timed out (wait / agent prompt / agent
-  spawn / agent resume), 3 agent prompt: agent is waiting for input,
-  4 agent prompt: agent session ended.
-  """

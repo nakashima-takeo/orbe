@@ -50,7 +50,7 @@ final class HarnessConfigDatabase {
         .text(record.scope.path),
         .text(record.file.rawValue),
         .text(record.digestSHA256),
-        .integer(HarnessConfigPersistence.millis(record.trustedAt)),
+        .date(record.trustedAt),
       ]
     )
   }
@@ -102,7 +102,7 @@ final class HarnessConfigDatabase {
       }
       let record = HarnessSharedInstructionTrustRecord(
         scope: scope, file: file, digestSHA256: digest,
-        trustedAt: HarnessConfigPersistence.date(trustedAtMillis))
+        trustedAt: Date(millisSince1970: trustedAtMillis))
       guard records[record.key] == nil else {
         throw Self.corrupt("duplicate shared_instruction_trust key")
       }

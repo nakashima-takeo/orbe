@@ -1,8 +1,11 @@
 import AppKit
+import OrbeJobCore
 
 signal(SIGPIPE, SIG_IGN)
 
-for key in OrbeRuntimeEnv.inheritedSessionMarkers + OrbeRuntimeEnv.markerNames {
+for key in OrbeRuntimeEnv.inheritedSessionMarkers + OrbeRuntimeEnv.markerNames
+  + JobEnvironmentName.allCases.map(\.rawValue)
+{
   unsetenv(key)
 }
 setenv(OrbeRuntimeEnv.shellFeaturesName, "", 1)

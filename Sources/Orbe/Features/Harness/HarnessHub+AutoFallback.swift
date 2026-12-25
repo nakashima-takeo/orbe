@@ -40,7 +40,7 @@ extension HarnessHub {
       return nil
     }
     let chain: [HarnessFallbackCandidate]
-    if !session.isRoot, let role = session.role {
+    if let role = session.role {
       chain =
         launch.config.resolveRoleFallbackPriority(for: role, workspaceId: launch.workspaceId)
         .effectiveChain
@@ -98,9 +98,9 @@ extension HarnessHub {
         HarnessFallbackExhaustedCandidate(
           kind: session.kind, model: session.currentModel, reason: reason)
       ])
-      failChildWithoutTurn(
-        session, reason: HarnessMessages.fallbackDisabledUnavailableReason,
-        fallbackExhausted: detail)
+      stopUndeliveredExhausted(
+        session, detail: detail,
+        childFailureReason: HarnessMessages.fallbackDisabledUnavailableReason)
       return .handled
     }
     guard let plan = fallbackPlan(for: session) else { return .proceed }
@@ -260,7 +260,7 @@ extension HarnessAutoFallbackReason {
     case .quotaExhausted(let poolLabel, let resetAtMs):
       self.init(
         trigger: .quotaExhausted, poolLabel: poolLabel, thresholdPercent: nil,
-        resetAtMs: resetAtMs ?? exceededResetAt.map(HarnessConversationPersistence.millis))
+        resetAtMs: resetAtMs ?? exceededResetAt.map(\.millisSince1970))
     case .thresholdReached(let poolLabel, let percent, let resetAtMs):
       self.init(
         trigger: .thresholdReached, poolLabel: poolLabel, thresholdPercent: percent,
@@ -273,7 +273,7 @@ extension HarnessAutoFallbackReason {
     case .switchFailed, nil:
       self.init(
         trigger: .quotaExhausted, poolLabel: nil, thresholdPercent: nil,
-        resetAtMs: exceededResetAt.map(HarnessConversationPersistence.millis))
+        resetAtMs: exceededResetAt.map(\.millisSince1970))
     }
   }
 }

@@ -37,7 +37,7 @@ extension ControlWireTests {
   func testOverlongLineWithoutNewlineDisconnects() {
     let wire = startWire(target: FakeControlTarget())
 
-    wire.sendRaw(Data(repeating: 0x78, count: (1 << 20) + 4096))
+    wire.sendRaw(Data(repeating: 0x78, count: (8 << 20) + 4096))
 
     wire.waitForDisconnect()
   }

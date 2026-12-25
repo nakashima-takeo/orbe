@@ -84,9 +84,13 @@ final class MenuBarController: NSObject {
   @objc private func statusItemClicked() {
     if let transient = store.transient, !transient.retracted {
       driver.dismissed(at: Date())
+      store.transientClicked()
       advance()
       windowController.window.bringToFront()
-      windowController.focusAttentionRow(transient.row)
+      switch transient.content {
+      case .tab(let row): windowController.focusAttentionRow(row)
+      case .job(let notice, _, _): windowController.openConversation(of: notice)
+      }
       closeDropdown()
       return
     }

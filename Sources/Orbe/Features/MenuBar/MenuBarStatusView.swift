@@ -10,6 +10,11 @@ struct MenuBarStatusView: View {
 
   private static let transientWorkspaceCap: CGFloat = 120
 
+  private static let transientJobStatusCap: CGFloat = 56
+  private static let transientTriggerProblemCap: CGFloat = 90
+
+  private static let transientOthersCap: CGFloat = 68
+
   private static let countCap: CGFloat = 22
 
   private static let pillPadding: CGFloat = 7
@@ -56,8 +61,8 @@ struct MenuBarStatusView: View {
   var body: some View {
     PillRow(spacing: Theme.Space.note, budget: Self.pillBudget) {
       brandGlyph.pillSlot(gap: 0, fold: 1)
-      if let row = store.transient?.row {
-        transientGroup(row).pillSlot(gap: Theme.Space.note, fold: textFold)
+      if let content = store.transient?.content {
+        transientGroup(content).pillSlot(gap: Theme.Space.note, fold: textFold)
       }
       if slotCount > 0 {
         Text("\(slotCount)")
@@ -74,15 +79,36 @@ struct MenuBarStatusView: View {
     .padding(.horizontal, Theme.Space.hair)
   }
 
-  private func transientGroup(_ row: AttentionRow) -> some View {
+  private func transientGroup(_ content: AttentionStore.TransientContent) -> some View {
     PillRow(spacing: Theme.Space.note, budget: Self.textBudget) {
-      if let kind = AgentStateIcon.kind(state: row.state) {
-        StatusGlyphView(kind: kind, size: 11, symbol: iconResolver.symbol(for: kind))
-          .environment(\.colorScheme, .dark)
+      switch content {
+      case .tab(let row): tabSlots(row)
+      case .job(let notice, let status, let others): jobSlots(notice, status, others)
       }
-      textSlot(row.workspaceName, color: Color.theme.textPrimary)
-        .pillSlotCap(Self.transientWorkspaceCap)
-      textSlot(row.message ?? row.tabTitle, color: Color.theme.textSecondary)
+    }
+  }
+
+  @ViewBuilder private func tabSlots(_ row: AttentionRow) -> some View {
+    if let kind = AgentStateIcon.kind(state: row.state) {
+      StatusGlyphView(kind: kind, size: 11, symbol: iconResolver.symbol(for: kind))
+        .environment(\.colorScheme, .dark)
+    }
+    textSlot(row.workspaceName, color: Color.theme.textPrimary)
+      .pillSlotCap(Self.transientWorkspaceCap)
+    textSlot(row.message ?? row.tabTitle, color: Color.theme.textSecondary)
+  }
+
+  @ViewBuilder private func jobSlots(
+    _ notice: JobNotice, _ status: String, _ others: String?
+  ) -> some View {
+    MarkGlyph(kind: .job, width: 12, color: notice.event.color)
+      .environment(\.colorScheme, .dark)
+    textSlot(notice.name, color: Color.theme.textPrimary)
+    textSlot(status, color: Color.theme.textSecondary)
+      .pillSlotCap(
+        notice.isTriggerProblem ? Self.transientTriggerProblemCap : Self.transientJobStatusCap)
+    if let others {
+      textSlot(others, color: Color.theme.textSecondary).pillSlotCap(Self.transientOthersCap)
     }
   }
 
@@ -146,6 +172,16 @@ struct MenuBarStatusView: View {
     .clipShape(Self.pillShape)
     .environment(\.colorScheme, .dark)
     .allowsHitTesting(false)
+  }
+}
+
+extension JobNotice.Event {
+  fileprivate var color: Color {
+    switch self {
+    case .waitingInput: Color.theme.stateWaiting
+    case .failed, .triggerProblem: Color.theme.danger
+    case .succeeded: Color.theme.stateDone
+    }
   }
 }
 

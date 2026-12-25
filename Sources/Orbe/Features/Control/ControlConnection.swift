@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 final class Connection: Hashable {
-  private static let maxLineBytes = 1 << 20
+  private static let maxLineBytes = 8 << 20
   private static let maxOutBytes = 8 << 20
 
   private let fd: Int32

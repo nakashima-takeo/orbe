@@ -1,7 +1,7 @@
 ---
 title: 全体構成
 description: 実行体と制御チャネル・state dir・Sources/ モジュール構成の一望図
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # 全体構成
@@ -27,12 +27,12 @@ flowchart LR
 | 実行体 | 役割 | 依存 | spec |
 |---|---|---|---|
 | `Orbe.app` | ターミナル本体。libghostty を静的リンクし Metal 描画 | GhosttyKit・swift-markdown・swift-cmark・WebKit・Sparkle | [terminal/core](spec/terminal/core.md) |
-| `orb` | Orbe 自身を操作する CLI（config / ws / tab / agent / session / harness / wait） | Foundation のみ | [control/cli](spec/control/cli.md) |
+| `orb` | Orbe 自身を操作する CLI（config / ws / tab / agent / session / harness / wait / job / calendar） | Foundation・OrbeJobCore | [control/cli](spec/control/cli.md) |
 | `orbe-report` | エージェント CLI の hook から状態を報告 | Foundation のみ | [agent/notify](spec/agent/notify.md) |
-| `orbe-mcp` | MCP（stdio）を制御チャネルへ転送するブリッジ | Foundation のみ | [control/api](spec/control/api.md) |
+| `orbe-mcp` | MCP（stdio）を制御チャネルへ転送するブリッジ | Foundation・OrbeJobCore | [control/api](spec/control/api.md) |
 | `orbe-sound` | 通知音の制作ループ CLI（dev 専用・`.app` 非同梱・制御チャネルに繋がない） | Foundation・OrbeSound | [agent/sound](spec/agent/sound.md) |
 
-制御チャネルに繋がる 4 実行体は `OrbePaths`（`Sources/OrbePaths/`）を共有する。state dir と control.sock の解決規則を 1 箇所に閉じ、同じチャネルでビルドされた GUI と CLI が必ず同じ socket を見ることを構造で保証する薄い土台。同じく GUI 本体と `orbe-sound` は `OrbeSound`（`Sources/OrbeSound/`）を共有し、通知音は両者で同じ合成定義から鳴る。
+GUI 本体・`orb`・`orbe-mcp` は `OrbePaths`（`Sources/OrbePaths/`）を共有する。state dir と control.sock の解決規則を 1 箇所に閉じ、同じチャネルでビルドされた GUI と CLI が必ず同じ socket を見ることを構造で保証する薄い土台。`orb`・`orbe-mcp`・`orbe-report` は、制御チャネルへつなぐ `OrbeControlClient`（`Sources/OrbeControlClient/`）を共有する。1 つの要求を 1 つの接続で送って応答の 1 行を受け取り、接続が切れてもプロセスは終わらず、理由を返す。JSON の中身は扱わない。`orb` と `orbe-mcp` は、ジョブの値を `OrbeJobCore` の `JSONValue` で読み書きし、小数を書き換えずに渡す。GUI 本体と `orbe-sound` は `OrbeSound`（`Sources/OrbeSound/`）を共有し、通知音は両者で同じ合成定義から鳴る。
 
 **制御チャネル**が外部→Orbe の唯一の操作面で、Unix socket 上の改行区切り JSON-RPC 2.0（[control/api](spec/control/api.md)）。エージェント状態報告・`orb` の全サブコマンド・MCP ツール・コマンド補完（[palette/completion](spec/palette/completion.md)）がすべてここに集約される。
 
@@ -46,6 +46,7 @@ flowchart LR
 | `settings.json` | ユーザー設定（global 層） | 同上 |
 | `app-state.json` | アプリの内部簿記（PATH キャッシュ・UI 言語など） | 同上 |
 | `gui.conf` | 設定パレットが再生成する ghostty conf の最終層 | [platform/config](spec/platform/config.md) |
+| `jobs/` | ジョブの DB（定義・カレンダー・リソース・実行の履歴とログ）と、実行ごとの成果物 | [platform/persistence](spec/platform/persistence.md#ジョブの-db) |
 | `control.sock` | 制御チャネルの Unix socket | [control/api](spec/control/api.md) |
 | `instance.lock` | state dir の専有（同時に使う GUI プロセスを 1 つに保つ） | [platform/persistence](spec/platform/persistence.md#state-ディレクトリの専有) |
 
@@ -60,13 +61,16 @@ Sources/
       Git/               git 実行層（AppKit 非依存）
       Localization/      日英 2 言語 i18n コア
       Markdown/          Markdown の HTML 化と脚注の前処理（AppKit 非依存）
-      Shell/             ログインシェル由来の PATH 解決・GUI エディタ起動
+      Shell/             ログインシェル由来の PATH 解決・GUI エディタ起動・
+                         画面を持たないコマンドの実行と、残ったプロセスの停止
     Features/            機能単位（Agent / Attention / Chrome / Completion /
-                         Control / Editor / Harness / Help / MenuBar /
+                         Control / Editor / Harness / Help / Jobs / MenuBar /
                          Search / Settings / Sound / Update / Workspace /
                          Worktree / WorktreePalette）
     DesignSystem/        トークン・パレット・共有コンポーネント（正は design/）
   OrbePaths/             state dir / control.sock 解決の共有土台（Foundation のみ）
+  OrbeControlClient/     control.sock への接続と 1 往復（JSON を扱わない。Foundation のみ）
+  OrbeJobCore/           ジョブの定義の検証・条件式の評価・予定の計算・実行の進み方の計算（今の時刻・画面・保存・外部プロセスに触れない。Foundation のみ）
   OrbeSound/             通知音の純 DSP 層（合成語彙・カタログ・レンダラ・取り込み・解析。Foundation のみ）
   orbe-cli/              orb 実行ターゲット
   orbe-mcp/              MCP ブリッジ実行ターゲット

@@ -17,6 +17,7 @@ final class HarnessConversationDatabase {
     let createdAt: Date
     let updatedAt: Date
     let approvalPolicy: HarnessApprovalPolicy
+    let origin: HarnessConversationOrigin
   }
 
   struct SessionRowInput {
@@ -48,15 +49,19 @@ final class HarnessConversationDatabase {
     try db.transaction(body)
   }
 
+  func withoutSaving<T>(_ body: () throws -> T) throws -> T {
+    try db.withoutSaving(body)
+  }
+
   func upsertConversation(_ input: ConversationRowInput) throws {
     let sanitizedTitle = HarnessTextSanitizer.sanitizeTitle(input.title)
     try db.run(
       """
       INSERT INTO conversations (
         id, cwd, workspace_id, workspace_root_path, title, created_at, updated_at,
-        closed_at, close_origin, closed_title, approval_policy
+        closed_at, close_origin, closed_title, approval_policy, origin
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         title = excluded.title,
         updated_at = excluded.updated_at,
@@ -68,9 +73,10 @@ final class HarnessConversationDatabase {
         .text(input.workspaceId.uuidString),
         .text(input.workspaceRootPath),
         .text(sanitizedTitle),
-        Self.instant(input.createdAt),
-        Self.instant(input.updatedAt),
+        .date(input.createdAt),
+        .date(input.updatedAt),
         .text(input.approvalPolicy.rawValue),
+        .text(input.origin.rawValue),
       ]
     )
   }
@@ -93,10 +99,10 @@ final class HarnessConversationDatabase {
         .text(input.id),
         .integer(Int64(input.seq)),
         .text(input.kind.rawValue),
-        Self.text(input.parentId),
-        Self.text(input.role),
-        Self.text(input.roleSource?.rawValue),
-        Self.text(input.model),
+        .optional(input.parentId),
+        .optional(input.role),
+        .optional(input.roleSource?.rawValue),
+        .optional(input.model),
         .text(input.agentSessionId),
         .integer(input.autoFallbackDisabled ? 1 : 0),
       ]
@@ -146,7 +152,7 @@ final class HarnessConversationDatabase {
         .integer(Int64(seq)),
         .text(entry.entryType),
         .text(json),
-        Self.instant(createdAt),
+        .date(createdAt),
       ]
     )
   }
@@ -176,9 +182,9 @@ final class HarnessConversationDatabase {
       rootClause = ""
     }
     values.append(contentsOf: [
-      Self.instant(closure.closedAt),
+      .date(closure.closedAt),
       .text(closure.origin.rawValue),
-      Self.text(closure.title),
+      .optional(closure.title),
       .text(id),
     ])
     try db.run(
@@ -211,10 +217,10 @@ final class HarnessConversationDatabase {
     let closedIds = try db.select(
       """
       SELECT id FROM conversations
-      WHERE closed_at IS NOT NULL
+      WHERE closed_at IS NOT NULL AND origin = ?
       ORDER BY closed_at DESC, updated_at DESC, id DESC
       """,
-      []
+      [.text(HarnessConversationOrigin.manual.rawValue)]
     ) { $0.text(at: 0) ?? "" }
 
     var kept = 0
@@ -246,7 +252,7 @@ final class HarnessConversationDatabase {
 
     try db.run(
       "INSERT INTO input_history (cwd, text, created_at) VALUES (?, ?, ?)",
-      [.text(cwd), .text(text), Self.instant(createdAt)]
+      [.text(cwd), .text(text), .date(createdAt)]
     )
     try db.run(
       """
@@ -281,7 +287,7 @@ final class HarnessConversationDatabase {
         .text(choice.configId),
         .text(choice.currentValue),
         .text(optionsJSON),
-        Self.instant(updatedAt),
+        .date(updatedAt),
       ]
     )
   }
@@ -292,14 +298,6 @@ final class HarnessConversationDatabase {
       throw HarnessStoreError.operationFailed("JSON の UTF-8 変換に失敗しました。")
     }
     return json
-  }
-
-  static func instant(_ date: Date) -> SQLiteValue {
-    .integer(HarnessConversationPersistence.millis(date))
-  }
-
-  static func text(_ value: String?) -> SQLiteValue {
-    value.map(SQLiteValue.text) ?? .null
   }
 
   static func corrupt(_ message: String) -> SQLiteError {

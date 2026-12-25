@@ -36,7 +36,7 @@ extension HarnessStreamModel {
     guard let body = boundBody else { return "" }
     switch body.binding {
     case .live(let hub): return hub.cwd
-    case .saved(let saved, _): return saved.cwd
+    case .saved(let saved, _), .awaitingJob(let saved): return saved.cwd
     case .failed: return body.lastFatalSnapshot?.cwd ?? body.cwd
     case .dormant, .fresh, .unavailable: return body.cwd
     }

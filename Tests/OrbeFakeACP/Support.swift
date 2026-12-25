@@ -46,6 +46,7 @@ struct FakeACPConfig {
   var quotaDefers = false
   var rejectedModel: String?
   var mcpCapabilitiesJSON: String?
+  var scriptsByMention: [String: String] = [:]
 
   static func parse(_ arguments: [String]) -> FakeACPConfig {
     var config = FakeACPConfig()
@@ -83,6 +84,11 @@ struct FakeACPConfig {
       case "--reject-model": config.rejectedModel = nextValue()
       case "--mcp-http": config.mcpCapabilitiesJSON = #"{"http":true}"#
       case "--mcp-capabilities-json": config.mcpCapabilitiesJSON = nextValue()
+      case "--scripts-by-mention":
+        if let path = nextValue(), let data = FileManager.default.contents(atPath: path) {
+          config.scriptsByMention =
+            (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+        }
       case "--quota-file":
         if let path = nextValue() {
           config.quotaJSON = try? String(contentsOfFile: path, encoding: .utf8)

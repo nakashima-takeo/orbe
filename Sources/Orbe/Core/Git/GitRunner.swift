@@ -5,11 +5,12 @@ final class GitRunner {
 
   private let queue = DispatchQueue(
     label: "dev.orbe.git", qos: .userInitiated, attributes: .concurrent)
-  private static let idleTimeout: TimeInterval = 120
+  static let idleTimeout: TimeInterval = 120
 
   private let clock: WaitClock
 
-  private static let terminationGrace: TimeInterval = 2
+  static let terminationGrace: TimeInterval = 2
+  static let exitLimit: TimeInterval = 60
 
   init(clock: WaitClock = .wall) {
     self.clock = clock
@@ -18,20 +19,22 @@ final class GitRunner {
   func run(
     _ args: [String], cwd: String, stdin: Data? = nil, environment: [String: String] = [:],
     onProgress: ((String) -> Void)? = nil, handle: Handle = Handle(),
-    completion: @escaping (Output) -> Void
+    stopsWhenSilent: Bool = true, completion: @escaping (Output) -> Void
   ) {
     run(
       args, cwd: cwd, stdin: stdin, environment: environment, onProgress: onProgress,
-      handle: handle, transform: { $0 }, completion: completion)
+      handle: handle, stopsWhenSilent: stopsWhenSilent, transform: { $0 }, completion: completion)
   }
 
   func run<Value>(
     _ args: [String], cwd: String, stdin: Data? = nil, environment: [String: String] = [:],
     onProgress: ((String) -> Void)? = nil, handle: Handle = Handle(),
-    transform: @escaping (Output) -> Value, completion: @escaping (Value) -> Void
+    stopsWhenSilent: Bool = true, transform: @escaping (Output) -> Value,
+    completion: @escaping (Value) -> Void
   ) {
     let state = RunState(
-      clock: clock, idleTimeout: handle.isAttended ? nil : Self.idleTimeout,
+      clock: clock,
+      idleTimeout: stopsWhenSilent && !handle.isAttended ? Self.idleTimeout : nil,
       onStderrLine: onProgress.map { deliver in
         { line in DispatchQueue.main.async { deliver(line) } }
       })
@@ -66,39 +69,6 @@ final class GitRunner {
           state: state, handle: handle))
     }
     return handle
-  }
-
-  final class Handle: @unchecked Sendable {
-    let isAttended: Bool
-    private let lock = NSLock()
-    private var cancelled = false
-    private var running: [ObjectIdentifier: RunState] = [:]
-
-    init(attended: Bool = false) {
-      isAttended = attended
-    }
-
-    var isCancelled: Bool { lock.withLock { cancelled } }
-
-    func cancel() {
-      let states = lock.withLock { () -> [RunState] in
-        cancelled = true
-        return Array(running.values)
-      }
-      for state in states { state.cancel() }
-    }
-
-    fileprivate func attach(_ state: RunState) -> Bool {
-      lock.withLock {
-        guard !cancelled else { return false }
-        running[ObjectIdentifier(state)] = state
-        return true
-      }
-    }
-
-    fileprivate func detach(_ state: RunState) {
-      _ = lock.withLock { running.removeValue(forKey: ObjectIdentifier(state)) }
-    }
   }
 
   private struct Launch {
@@ -182,7 +152,9 @@ final class GitRunner {
     }
     let cancelled = state.progress().cancelled
     process.terminate()
-    let grace = clock.now() + Self.terminationGrace
+    let exitDeadline = clock.now() + Self.exitLimit
+    while !state.hasExited, clock.now() < exitDeadline { state.wait(until: exitDeadline) }
+    let grace = (state.progress().exitedAt ?? clock.now()) + Self.terminationGrace
     while !state.progress().finished, clock.now() < grace { state.wait(until: grace) }
     return cancelled ? .cancelled : .timedOut
   }
@@ -210,7 +182,7 @@ final class GitRunner {
     let cancelled: Bool
   }
 
-  fileprivate final class RunState {
+  fileprivate final class RunState: GitCancellable {
     private let lock = NSLock()
     private let changed = DispatchSemaphore(value: 0)
     private let clock: WaitClock

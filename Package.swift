@@ -37,6 +37,10 @@ let package = Package(
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .target(
+      name: "OrbeControlClient",
+      swiftSettings: [.swiftLanguageMode(.v6)]
+    ),
+    .target(
       name: "OrbeSessionLog",
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
@@ -50,6 +54,10 @@ let package = Package(
         .swiftLanguageMode(.v5),
         .unsafeFlags(["-O"], .when(configuration: .debug)),
       ]
+    ),
+    .target(
+      name: "OrbeJobCore",
+      swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
       name: "OrbeEditorCore",
@@ -85,6 +93,7 @@ let package = Package(
         "OrbePaths",
         "OrbeSessionLog",
         "OrbeSound",
+        "OrbeJobCore",
         "OrbeEditorCore",
         "OrbeEditorEngine",
         .product(name: "Markdown", package: "swift-markdown"),
@@ -111,17 +120,17 @@ let package = Package(
     ),
     .executableTarget(
       name: "orbe-mcp",
-      dependencies: ["OrbePaths", "OrbeProcess"],
+      dependencies: ["OrbeControlClient", "OrbeJobCore", "OrbePaths", "OrbeProcess"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .executableTarget(
       name: "orbe-cli",
-      dependencies: ["OrbePaths", "OrbeSessionLog"],
+      dependencies: ["OrbeControlClient", "OrbePaths", "OrbeSessionLog", "OrbeJobCore"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .executableTarget(
       name: "orbe-report",
-      dependencies: ["OrbeProcess"],
+      dependencies: ["OrbeControlClient", "OrbeProcess"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .executableTarget(
@@ -157,6 +166,11 @@ let package = Package(
     .testTarget(
       name: "OrbeSessionLogTests",
       dependencies: ["OrbeSessionLog", "OrbeTestSupport"],
+      swiftSettings: [.swiftLanguageMode(.v5)]
+    ),
+    .testTarget(
+      name: "OrbeJobCoreTests",
+      dependencies: ["OrbeJobCore"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .testTarget(

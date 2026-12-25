@@ -43,7 +43,7 @@ struct HarnessFallbackExhaustedDetail: Equatable, Sendable {
   }
 
   var earliestRecoveryAt: Date? {
-    earliestRecoveryAtMs.map(HarnessConversationPersistence.date)
+    earliestRecoveryAtMs.map(Date.init(millisSince1970:))
   }
 
   var hasRecoverableQuotaCandidate: Bool {
@@ -169,7 +169,7 @@ extension HarnessFallbackExhaustedCandidateReason {
       let windowLabel = slot.map(HarnessUsagePresentation.windowLabel)
       let label = [pool?.label, windowLabel].compactMap { $0 }.joined(separator: " ")
       let poolLabel = label.isEmpty ? nil : label
-      let resetAtMs = recoveryAt.map(HarnessConversationPersistence.millis)
+      let resetAtMs = recoveryAt.map(\.millisSince1970)
       if isHardLimit || threshold == .limitOnly {
         self = .quotaExhausted(poolLabel: poolLabel, resetAtMs: resetAtMs)
       } else {

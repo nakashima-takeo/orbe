@@ -120,8 +120,7 @@ extension HarnessSession {
     let token = connectionToken
     process = .connecting
     let task = Task {
-      let command = try await host.adapterLauncher(kind)
-      try Task.checkCancellation()
+      let command = try await Self.launchCommand(of: kind, host: host)
       let prepared = try host.contextProvider.withConnectionContext {
         try prepareConnection(
           host: host, command: command, resumed: resumed, token: token,
@@ -156,13 +155,15 @@ extension HarnessSession {
       exposure: exposure,
       relayBinaryPath: host.relayBinaryPath
     )
-    let systemPrompt = host.contextProvider.composeSystemPrompt(
+    let basePrompt = host.contextProvider.composeSystemPrompt(
       kind: kind,
       session: .forSession(isRoot: isRoot, role: roleDef, canSpawnAgent: canSpawnChildByDepth))
+    let systemPrompt = Self.systemPrompt(
+      basePrompt, handoffBlock: resumed ? nil : host.lastHandoffBlock(for: self))
     let mcp = Self.resolveMCPServers(host: host, harnessServer: server, command: command)
     let initialModel = modelOverride ?? (resumed ? currentModel : requestedInitialModel)
     let initialModelMode: HarnessACPInitialModelMode =
-      modelOverride != nil ? .required : (resumed ? .fallbackToCurrent : requestedInitialModelMode)
+      modelOverride != nil ? .required : (resumed ? resumedModelMode : requestedInitialModelMode)
     let approvalPolicy = host.approvalPolicy
     let approvalPolicyRevision = host.approvalPolicyRevision
     let fallbackApprovalModes: [HarnessACPApprovalModeFallback] =
@@ -185,7 +186,8 @@ extension HarnessSession {
       fallbackApprovalModes: fallbackApprovalModes,
       resumeSessionId: agentSessionId,
       deliveryQueue: .main,
-      timing: host.processTiming
+      timing: host.processTiming,
+      processRecorder: host.processRecorder
     )
     return PreparedConnection(
       server: server, options: options,
@@ -211,7 +213,7 @@ extension HarnessSession {
     host: HarnessSessionHost,
     resumed: Bool
   ) throws -> HarnessRoleDefinition? {
-    guard !isRoot, let identity = roleIdentity else { return nil }
+    guard let identity = roleIdentity else { return nil }
     if !resumed, let snapshot = initialRoleDefinition {
       return snapshot
     }

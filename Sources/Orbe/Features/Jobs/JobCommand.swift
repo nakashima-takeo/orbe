@@ -1,0 +1,206 @@
+import Foundation
+import OrbeJobCore
+
+struct JobCommand: Sendable {
+  struct Unlaunchable: Error, Equatable {
+    let reason: String
+  }
+
+  private enum Program {
+    case executable(String, args: [String])
+    case shell(String)
+  }
+
+  static let grace = BackgroundProcess.Grace(drain: 10, kill: 5)
+
+  private let program: Program
+  private let env: [String: String]
+  private let folder: String
+  private let artifacts: String
+  private let workspace: UUID
+  private let timeLimitSeconds: Int
+  private let idleTimeoutSeconds: Int?
+
+  init(
+    _ line: CommandLineSpec, timeLimitSeconds: Int, idleTimeoutSeconds: Int?, values: JobValues,
+    folder: String, artifacts: String, workspace: UUID
+  ) throws(Unlaunchable) {
+    switch line.program {
+    case .executable(let name, let args):
+      var expanded: [String] = []
+      for (index, arg) in args.enumerated() {
+        expanded.append(try Self.expand(arg, values, "args[\(index)]"))
+      }
+      program = .executable(try Self.checked(name, "command"), args: expanded)
+    case .shell(let text): program = .shell(try Self.checked(text, "shell"))
+    }
+    var env: [String: String] = [:]
+    for (name, value) in line.env { env[name] = try Self.expand(value, values, "env.\(name)") }
+    self.env = env
+    let cwd = try line.cwd.map { cwd throws(Unlaunchable) in try Self.checked(cwd, "cwd") }
+    self.folder = cwd.map { Self.path($0, from: folder) } ?? folder
+    self.artifacts = artifacts
+    self.workspace = workspace
+    self.timeLimitSeconds = timeLimitSeconds
+    self.idleTimeoutSeconds = idleTimeoutSeconds
+  }
+
+  private static func expand(
+    _ template: JobTemplate, _ values: JobValues, _ place: String
+  ) throws(Unlaunchable) -> String {
+    let text: String
+    do { text = try template.text(values) } catch {
+      throw Unlaunchable(reason: "\(place): \(error.reason)")
+    }
+    return try checked(text, place)
+  }
+
+  private static func checked(_ text: String, _ place: String) throws(Unlaunchable) -> String {
+    guard !text.utf8.contains(0) else {
+      throw Unlaunchable(reason: "\(place): a NUL character cannot be passed to a command")
+    }
+    return text
+  }
+
+  private static func path(_ path: String, from folder: String) -> String {
+    path.hasPrefix("/") ? path : "\(folder)/\(path)"
+  }
+}
+
+extension JobCommand {
+  static func marker(artifacts: String) -> String {
+    "\(JobEnvironmentName.artifacts.rawValue)=\(artifacts)"
+  }
+
+  static func conversationEnvironment(artifacts: String, workspace: UUID) -> [String: String] {
+    [
+      JobEnvironmentName.artifacts.rawValue: artifacts,
+      JobEnvironmentName.workspace.rawValue: workspace.uuidString,
+    ]
+  }
+
+  func spec(outputFile: URL) throws(Unlaunchable) -> BackgroundProcess.Spec {
+    try Self.requireFolder(folder)
+    var environment = ProcessInfo.processInfo.environment
+    environment["PATH"] = ShellPATH.shared.value(wait: .settled)
+    OrbeRuntimeEnv.injectConnection(into: &environment)
+    environment.merge(env) { $1 }
+    environment[JobEnvironmentName.output.rawValue] = outputFile.path
+    environment[JobEnvironmentName.artifacts.rawValue] = artifacts
+    environment[JobEnvironmentName.workspace.rawValue] = workspace.uuidString
+    let (executable, arguments) = try resolve(path: environment["PATH"] ?? "")
+    let capture = BackgroundProcess.Capture(
+      limit: StepOutput.limit, overflowStops: false, retention: .tail)
+    return BackgroundProcess.Spec(
+      executable: executable, arguments: arguments, environment: environment, directory: folder,
+      stdin: nil, elapsedLimit: TimeInterval(timeLimitSeconds),
+      idleLimit: idleTimeoutSeconds.map(TimeInterval.init), stdout: capture, stderr: capture,
+      grace: Self.grace)
+  }
+
+  static func requireFolder(_ folder: String) throws(Unlaunchable) {
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory),
+      isDirectory.boolValue
+    else { throw Unlaunchable(reason: missingFolder(folder)) }
+  }
+
+  static func missingFolder(_ folder: String) -> String {
+    "the folder to run in does not exist: \(folder)"
+  }
+
+  static func createArtifacts(_ folder: URL) throws(Unlaunchable) {
+    do {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    } catch {
+      let code = ((error as? CocoaError)?.underlying as? POSIXError)?.code.rawValue
+      let detail = code.map { ": \(String(cString: strerror($0)))" } ?? ""
+      throw Unlaunchable(reason: "could not create the artifacts folder\(detail)")
+    }
+  }
+
+  private func resolve(path: String) throws(Unlaunchable) -> (String, [String]) {
+    switch program {
+    case .shell(let text): return ("/bin/bash", ["-o", "pipefail", "-c", text])
+    case .executable(let name, let args):
+      let found =
+        name.contains("/")
+        ? Self.path(name, from: folder) : ShellPATH.executable(named: name, in: path)
+      guard let found, FileManager.default.isExecutableFile(atPath: found) else {
+        throw Unlaunchable(reason: "program not found: \(name)")
+      }
+      return (found, args)
+    }
+  }
+}
+
+extension JobCommand {
+  func end(_ outcome: BackgroundProcess.Outcome, outputFile: URL) -> StepAttemptEnd {
+    var end = StepAttemptEnd(
+      succeeded: outcome.ending == .exited(0), reason: reason(for: outcome.ending))
+    if case .launchFailed = outcome.ending { return end }
+    if case .exited(let code) = outcome.ending { end.exitCode = Int(code) }
+    let output = StepOutput(outcome.stdout)
+    end.output = output
+    end.errorOutput = StepOutput(outcome.stderr)
+    do {
+      if let json = try Self.json(at: outputFile) {
+        end.json = json
+      } else {
+        end.json = StepAttemptEnd.json(in: output)
+      }
+    } catch {
+      if end.succeeded {
+        end = StepAttemptEnd(
+          succeeded: false, reason: "\(JobEnvironmentName.output.rawValue): \(error.reason)",
+          exitCode: end.exitCode,
+          output: end.output, errorOutput: end.errorOutput)
+      }
+    }
+    if outcome.isOutputCutOff {
+      let note =
+        "standard output or standard error was still open when Orbe stopped waiting for it after "
+        + "the command ended, so the recorded output may be incomplete; redirect the output of "
+        + "background processes to a file to avoid this"
+      end.reason = end.reason.map { "\($0); \(note)" } ?? note
+    }
+    return end
+  }
+
+  private func reason(for ending: BackgroundProcess.Ending) -> String? {
+    switch ending {
+    case .exited(0): return nil
+    case .exited(141):
+      guard case .shell = program else { return "exited with 141" }
+      return "exited with 141. A later command in the pipe may have stopped reading first; "
+        + "start the command with \"set +o pipefail;\" to allow that"
+    case .exited(let code): return "exited with \(code)"
+    case .signaled(let signal): return "ended by signal \(signal)"
+    case .limited(.elapsed): return "timed out after \(timeLimitSeconds) s"
+    case .limited(.idle): return "no output for \(idleTimeoutSeconds ?? 0) s"
+    case .limited(.output): return "exceeded the output limit"
+    case .stopped: return "stopped"
+    case .launchFailed(E2BIG):
+      return "could not start: the arguments and environment variables are too large; "
+        + "write large values to a file in $\(JobEnvironmentName.artifacts.rawValue) and pass its path"
+    case .launchFailed(let code): return "could not start: \(String(cString: strerror(code)))"
+    }
+  }
+
+  private static func json(at file: URL) throws(UnreadableContent) -> JSONValue? {
+    let descriptor = open(file.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+    guard descriptor >= 0 else {
+      if errno == ENOENT { return nil }
+      throw UnreadableContent(reason: String(cString: strerror(errno)))
+    }
+    let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    var status = stat()
+    guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG,
+      let data = try? handle.read(upToCount: StepOutput.limit + 1) ?? Data()
+    else { throw UnreadableContent(reason: "not a readable file") }
+    guard data.count <= StepOutput.limit else {
+      throw UnreadableContent(reason: "larger than \(StepOutput.limit) bytes")
+    }
+    do { return try JSONValue(json: data) } catch { throw UnreadableContent(reason: error.reason) }
+  }
+}

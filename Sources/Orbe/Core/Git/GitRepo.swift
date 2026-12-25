@@ -6,7 +6,7 @@ final class GitRepo {
   let commonDir: String
   let runner: GitRunner
 
-  private init(root: String, gitDir: String, commonDir: String, runner: GitRunner) {
+  init(root: String, gitDir: String, commonDir: String, runner: GitRunner) {
     self.root = root
     self.gitDir = gitDir
     self.commonDir = commonDir

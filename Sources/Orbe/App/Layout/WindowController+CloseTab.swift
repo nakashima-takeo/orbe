@@ -6,6 +6,7 @@ extension WindowController {
     let unsaved: [EditorDocument]
     let unsavedStashCount: Int
     let busyHarnessCount: Int
+    let jobs: HarnessCloseGate.WorkspaceJobs
   }
 
   struct GestureCloseTarget {
@@ -28,7 +29,8 @@ extension WindowController {
           let unsaved = self.isLastOfGroup(tab) ? tab.group.unsavedDocuments() : []
           return GestureCloseState(
             unsaved: unsaved, unsavedStashCount: self.unsavedStashCount(in: [tab]),
-            busyHarnessCount: self.hasActiveOrWaitingHarnessWork(tab) ? 1 : 0)
+            busyHarnessCount: self.hasActiveOrWaitingHarnessWork(tab) ? 1 : 0,
+            jobs: HarnessCloseGate.WorkspaceJobs())
         },
         perform: { [weak self, weak tab] in
           guard let self, let tab else { return }
@@ -47,7 +49,7 @@ extension WindowController {
   private struct GestureCloseConfirmation {
     var discardVersions: [ObjectIdentifier: Int] = [:]
     var stash = false
-    var harness = false
+    var busy = false
 
     @MainActor
     func unconfirmed(in unsaved: [EditorDocument]) -> [(document: EditorDocument, version: Int)] {
@@ -91,11 +93,11 @@ extension WindowController {
       next.stash = true
       confirmDiscardStash(
         count: state.unsavedStashCount, then: { proceed(next) }, onCancel: cancel)
-    } else if !confirmed.harness, state.busyHarnessCount > 0 {
-      next.harness = true
-      confirmCloseBusyHarness(
-        count: state.busyHarnessCount, scope: target.scope, then: { proceed(next) },
-        onCancel: cancel)
+    } else if !confirmed.busy, state.busyHarnessCount > 0 || !state.jobs.isEmpty {
+      next.busy = true
+      confirmCloseBusy(
+        count: state.busyHarnessCount, jobs: state.jobs, scope: target.scope,
+        then: { proceed(next) }, onCancel: cancel)
     } else {
       isConfirmingClose = false
       target.perform()
@@ -139,14 +141,16 @@ extension WindowController {
         guard let body = tab.harnessBody else { continue }
         let conversationId = body.conversationId.uuidString
         body.detachForClose()
-        harnessHubRegistry.beginShutdown(
-          conversationId: conversationId,
-          closure: HarnessConversationClosure(
-            origin: origin.sessionLogOrigin,
-            title: body.closureTitle(explicitTitle: tab.explicitTitle)),
-          workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
-          matchingWorkspaceId: workspace.id
-        )
+        if !harnessHubRegistry.isHeldByJob(conversationId: conversationId) {
+          harnessHubRegistry.beginShutdown(
+            conversationId: conversationId,
+            closure: HarnessConversationClosure(
+              origin: origin.sessionLogOrigin,
+              title: body.closureTitle(explicitTitle: tab.explicitTitle)),
+            workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
+            matchingWorkspaceId: workspace.id
+          )
+        }
         harnessConversationStore.discardUnsavedStash(conversationId: conversationId)
       }
       rescheduleFallbackRecoveryCheck()

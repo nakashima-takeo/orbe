@@ -59,6 +59,10 @@ extension L10n {
     .harnessBannerExhaustedStop: (
       "すべての候補が温存中または利用不可のため停止しました", "Stopped because every candidate is reserved or unavailable"
     ),
+    .harnessBannerPinnedStop: (
+      "指定したモデルが温存中または利用不可のため停止しました",
+      "Stopped because the specified model is reserved or unavailable"
+    ),
     .harnessBannerExhaustedStopDismissHelp: ("停止の通知を閉じる", "Dismiss the stop notice"),
     .harnessActionStopConversation: ("停止", "Stop"),
     .harnessActionOpenNamedSession: ("%@ を開く", "Open %@"),

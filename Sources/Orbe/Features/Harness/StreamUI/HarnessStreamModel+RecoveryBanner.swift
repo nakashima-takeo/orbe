@@ -77,7 +77,9 @@ extension HarnessStreamModel {
 
   private func exhaustedStopBanner(_ detail: HarnessFallbackExhaustedDetail) -> HarnessStreamBanner
   {
-    let message: HarnessDisplayText = .key(.harnessBannerExhaustedStop)
+    let isPinned = liveHub?.rootSession.autoFallbackDisabled == true
+    let message: HarnessDisplayText = .key(
+      isPinned ? .harnessBannerPinnedStop : .harnessBannerExhaustedStop)
     return HarnessStreamBanner(
       tone: .danger, isConnecting: false,
       message: detail.earliestRecoveryAt.map {

@@ -126,13 +126,31 @@ extension HarnessHub {
   private func extractHandoffContext(for spec: SessionHandoffSpec) -> HarnessHandoffContext? {
     let session = spec.session
     guard !session.isRoot || isMaterialized || writtenCounts[session.id] != nil else { return nil }
-    var source = HarnessHandoffContext.Source(
-      target: session, subtreeSessions: [session] + collectDescendants(of: session.id),
-      cwd: cwd, contextProvider: contextProvider, fromKind: session.kind,
-      fromModel: session.currentModel)
+    var source = handoffSource(
+      for: session, fromKind: session.kind, fromModel: session.currentModel)
     source.targetEntryLimit = spec.contextEntryLimit
     source.inProgressTurnHint = spec.inProgressTurnHint
     return HarnessHandoffContext.extract(source)
+  }
+
+  private func handoffSource(
+    for session: HarnessSession, fromKind: HarnessAgentKind, fromModel: String?
+  ) -> HarnessHandoffContext.Source {
+    HarnessHandoffContext.Source(
+      target: session, subtreeSessions: [session] + collectDescendants(of: session.id),
+      cwd: cwd, contextProvider: contextProvider, fromKind: fromKind, fromModel: fromModel)
+  }
+
+  func lastHandoffBlock(for session: HarnessSession) -> String? {
+    let entries = session.transcript.committed
+    for (index, entry) in entries.enumerated().reversed() {
+      guard case .parentHandoff(let handoff) = entry else { continue }
+      var source = handoffSource(
+        for: session, fromKind: handoff.fromKind, fromModel: handoff.fromModel)
+      source.targetEntryLimit = index
+      return HarnessHandoffContext.extract(source).promptBlock
+    }
+    return nil
   }
 
   private func finishHandoff(

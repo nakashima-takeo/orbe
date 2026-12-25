@@ -91,7 +91,7 @@ extension WorktreeCleanModelTests {
           status: GitWorktreeStatusCounts(modified: 0, untracked: 0),
           containment: path.hasSuffix("caution")
             ? .unmerged(count: 6) : .patchEquivalent(target: "main"),
-          operation: .none)
+          operation: .none, submoduleCommits: 0, unreferencedCommits: 0)
       })
   }
 }

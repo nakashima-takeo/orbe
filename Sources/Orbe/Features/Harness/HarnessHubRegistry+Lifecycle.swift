@@ -30,6 +30,15 @@ extension HarnessHubRegistry {
     }
   }
 
+  func isHeldByJob(conversationId: String) -> Bool {
+    HarnessConversationPersistence.canonicalUUIDString(conversationId)
+      .flatMap { entries[$0] }.map { Self.entryHub($0).owner == .job } ?? false
+  }
+
+  func jobHub(for conversationId: String) -> HarnessHub? {
+    activeHub(for: conversationId).flatMap { $0.owner == .job ? $0 : nil }
+  }
+
   func hasActiveOrWaitingWork(conversationId: String) -> Bool {
     guard let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId),
       let entry = entries[canonical]
@@ -44,7 +53,8 @@ extension HarnessHubRegistry {
   }
 
   private static func entryRequiresCloseConfirmation(_ entry: Entry) -> Bool {
-    switch entry {
+    guard entryHub(entry).owner != .job else { return false }
+    return switch entry {
     case .starting(let hub):
       !hub.isClosing
     case .active(let hub):

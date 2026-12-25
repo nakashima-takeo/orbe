@@ -86,6 +86,7 @@ enum StateDatabase {
   private static func inspect(_ url: URL) -> Inspection {
     do {
       let db = try SQLiteDatabase(url: url)
+      if !db.isReadOnly { try db.exec("PRAGMA locking_mode = EXCLUSIVE") }
       let found = try firstColumn(db, "PRAGMA user_version") { $0.int64(at: 0) } ?? 0
       let check = try firstColumn(db, "PRAGMA quick_check") { $0.text(at: 0) }
       guard check == "ok" else { return .unusable("quick_check: \(check ?? "no result")") }

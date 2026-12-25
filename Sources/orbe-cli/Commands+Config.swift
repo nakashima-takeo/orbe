@@ -10,7 +10,8 @@ let allConfigKeys = [
   "worktree-dir", "notification-sound", "notification-sound-volume",
   "notification-sound-enabled", "notification-sound-custom-done",
   "notification-sound-custom-waiting", "notification-sound-custom-waiting-same-as-done",
-  "menubar-notification-duration", "scm-auto-fetch",
+  "menubar-notification-duration", "scm-auto-fetch", "job-default-approval-policy",
+  "job-default-interaction-policy", "job-default-interaction-timeout",
 ]
 
 let configUsageLines = [
@@ -37,12 +38,15 @@ let configSetUsage = """
 
   KEYS: \(allConfigKeys.joined(separator: ", "))
     font-size, background-opacity, notification-sound-volume,
-    menubar-notification-duration, harness-fallback-threshold (100/95/90/85)   integer
+    menubar-notification-duration, harness-fallback-threshold (100/95/90/85),
+    job-default-interaction-timeout (seconds)   integer
     background-blur, cursor-style-blink, notification-sound-enabled,
     notification-sound-custom-waiting-same-as-done, scm-auto-fetch   true/false/on/off/1/0
     theme (auto/light/dark), font-family, tab-title-font-family, emoji-font,
     default-agent, harness-approval-policy (ask/auto/never),
     harness-fallback-overage (never/after-plan),
+    job-default-approval-policy (ask/auto/never),
+    job-default-interaction-policy (wait/fail),
     agent-command-claude, agent-command-codex, agent-command-agy,
     harness-adapter-command-claude, harness-adapter-command-codex,
     harness-adapter-command-agy,

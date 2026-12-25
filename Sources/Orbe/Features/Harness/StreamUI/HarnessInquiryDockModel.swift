@@ -3,24 +3,6 @@ import Foundation
 @MainActor
 @Observable
 final class HarnessInquiryDockModel {
-  struct QuestionItemDraft: Equatable {
-    var selectedOptionIndex: Int?
-    var checkedIndices: Set<Int> = []
-    var cursorIndex: Int?
-    var otherText = ""
-    var hasVisited = false
-  }
-
-  struct QuestionInquiryDraft: Equatable {
-    var currentQuestionIndex = 0
-    var items: [QuestionItemDraft]
-  }
-
-  struct PermissionInquiryDraft: Equatable {
-    var selectedButtonIndex: Int?
-    var isRawInputExpanded = false
-  }
-
   static let confirmGuardInterval: TimeInterval = 0.35
 
   @ObservationIgnored weak var stream: HarnessStreamModel?
@@ -34,8 +16,6 @@ final class HarnessInquiryDockModel {
 
   private(set) var inquiries: [HarnessInquiry] = []
   private(set) var activeInquiryId: String?
-  private(set) var questionDraftsById: [String: QuestionInquiryDraft] = [:]
-  private(set) var permissionDraftsById: [String: PermissionInquiryDraft] = [:]
   private(set) var errorMessage: String?
   private(set) var otherTextProgrammaticSerial: UInt64 = 0
   private(set) var isElevatingApprovalPolicy = false
@@ -89,46 +69,13 @@ final class HarnessInquiryDockModel {
     guard inquiries != next else { return }
     let previousActiveId = activeInquiryId
     inquiries = next
-    let validIds = Set(next.map(\.id))
-    if questionDraftsById.keys.contains(where: { !validIds.contains($0) }) {
-      questionDraftsById = questionDraftsById.filter { validIds.contains($0.key) }
-    }
-    if permissionDraftsById.keys.contains(where: { !validIds.contains($0) }) {
-      permissionDraftsById = permissionDraftsById.filter { validIds.contains($0.key) }
-    }
-
-    var rebuiltQuestionIds: Set<String> = []
-    for inquiry in next {
-      switch inquiry.kind {
-      case .question(let questions):
-        if questionDraftsById[inquiry.id]?.items.count != questions.count {
-          questionDraftsById[inquiry.id] = QuestionInquiryDraft(
-            currentQuestionIndex: 0,
-            items: Array(repeating: QuestionItemDraft(), count: questions.count)
-          )
-          rebuiltQuestionIds.insert(inquiry.id)
-        }
-      case .permission:
-        if permissionDraftsById[inquiry.id] == nil {
-          permissionDraftsById[inquiry.id] = PermissionInquiryDraft()
-        }
-      }
-    }
-
-    if let current = activeInquiryId, validIds.contains(current) {
-    } else {
-      activeInquiryId = next.first?.id
-    }
+    if activeInquiry == nil { activeInquiryId = next.first?.id }
     if activeInquiryId != previousActiveId {
       handleActiveInquiryChanged(from: previousActiveId)
-    } else if let currentId = activeInquiryId, let active = activeInquiry {
+    } else if let active = activeInquiry {
       switch active.kind {
-      case .question:
-        if rebuiltQuestionIds.contains(currentId) {
-          ensureInitialSelectionForCurrentTab(inquiryId: currentId)
-        }
-      case .permission(let permission):
-        syncActivePermissionSelection(inquiryId: currentId, permission: permission)
+      case .question: ensureInitialSelectionForCurrentTab(inquiryId: active.id)
+      case .permission(let permission): syncPermissionSelection(permission, active.draft)
       }
     }
   }
@@ -160,24 +107,17 @@ final class HarnessInquiryDockModel {
     guard activeInquiryId != previousId else { return }
     errorMessage = nil
     otherTextProgrammaticSerial &+= 1
-    if let previousId, var draft = permissionDraftsById[previousId],
-      draft.selectedButtonIndex != nil
-    {
-      draft.selectedButtonIndex = nil
-      permissionDraftsById[previousId] = draft
-    }
-    guard let newId = activeInquiryId, let inquiry = activeInquiry else {
+    if let previousId { draft(of: previousId)?.permission.selectedButtonIndex = nil }
+    guard let inquiry = activeInquiry else {
       confirmGuardActivatedAt = nil
       return
     }
     armConfirmGuard()
     switch inquiry.kind {
     case .question:
-      ensureInitialSelectionForCurrentTab(inquiryId: newId)
+      ensureInitialSelectionForCurrentTab(inquiryId: inquiry.id)
     case .permission(let permission):
-      var draft = permissionDraft(for: newId)
-      draft.selectedButtonIndex = permission.options.isEmpty ? nil : 0
-      permissionDraftsById[newId] = draft
+      inquiry.draft.permission.selectedButtonIndex = permission.options.isEmpty ? nil : 0
     }
   }
 
@@ -189,7 +129,7 @@ final class HarnessInquiryDockModel {
     let idx = draft.currentQuestionIndex
     guard questions.indices.contains(idx), !draft.items[idx].hasVisited else { return }
     let question = questions[idx]
-    mutateQuestionDraft(inquiryId, count: questions.count) { d in
+    mutateQuestionDraft(inquiryId) { d in
       d.items[idx].hasVisited = true
       guard !question.options.isEmpty else { return }
       if question.multiSelect {
@@ -202,39 +142,24 @@ final class HarnessInquiryDockModel {
     }
   }
 
-  private func syncActivePermissionSelection(
-    inquiryId: String,
-    permission: HarnessPermissionInquiry
+  private func syncPermissionSelection(
+    _ permission: HarnessPermissionInquiry, _ draft: HarnessInquiryDraft
   ) {
-    var draft = permissionDraft(for: inquiryId)
-    let expected: Int?
-    if permission.options.isEmpty {
-      expected = nil
-    } else if let current = draft.selectedButtonIndex,
-      permission.options.indices.contains(current)
-    {
-      expected = current
-    } else {
-      expected = 0
-    }
-    if draft.selectedButtonIndex != expected {
-      draft.selectedButtonIndex = expected
-      permissionDraftsById[inquiryId] = draft
-    }
+    let selected = draft.permission.selectedButtonIndex
+    guard selected.map(permission.options.indices.contains) != true else { return }
+    draft.permission.selectedButtonIndex = permission.options.isEmpty ? nil : 0
   }
 
-  func questionDraft(for inquiryId: String, count: Int) -> QuestionInquiryDraft {
-    if let existing = questionDraftsById[inquiryId], existing.items.count == count {
-      return existing
-    }
-    return QuestionInquiryDraft(
-      currentQuestionIndex: 0,
-      items: Array(repeating: QuestionItemDraft(), count: count)
-    )
+  private func draft(of inquiryId: String) -> HarnessInquiryDraft? {
+    inquiries.first { $0.id == inquiryId }?.draft
   }
 
-  func permissionDraft(for inquiryId: String) -> PermissionInquiryDraft {
-    permissionDraftsById[inquiryId] ?? PermissionInquiryDraft()
+  func questionDraft(for inquiryId: String, count: Int) -> HarnessInquiryDraft.Question {
+    draft(of: inquiryId)?.question ?? HarnessInquiryDraft.Question(count: count)
+  }
+
+  func permissionDraft(for inquiryId: String) -> HarnessInquiryDraft.Permission {
+    draft(of: inquiryId)?.permission ?? HarnessInquiryDraft.Permission()
   }
 
   func cachedDiff(oldText: String?, newText: String) -> HarnessDiffResult {
@@ -252,18 +177,15 @@ final class HarnessInquiryDockModel {
     otherTextProgrammaticSerial &+= 1
   }
 
-  func updatePermissionDraft(_ inquiryId: String, draft: PermissionInquiryDraft) {
-    permissionDraftsById[inquiryId] = draft
+  func updatePermissionDraft(_ inquiryId: String, draft new: HarnessInquiryDraft.Permission) {
+    draft(of: inquiryId)?.permission = new
   }
 
   func mutateQuestionDraft(
-    _ inquiryId: String,
-    count: Int,
-    _ mutate: (inout QuestionInquiryDraft) -> Void
+    _ inquiryId: String, _ mutate: (inout HarnessInquiryDraft.Question) -> Void
   ) {
-    var draft = questionDraft(for: inquiryId, count: count)
-    mutate(&draft)
-    questionDraftsById[inquiryId] = draft
+    guard let draft = draft(of: inquiryId) else { return }
+    mutate(&draft.question)
   }
 
   func submitAnswer(inquiryId: String, answer: HarnessInquiryAnswer) {
@@ -284,7 +206,7 @@ extension HarnessInquiryDockModel {
     let previousIndex = questionDraft(for: inquiry.id, count: questions.count).currentQuestionIndex
     if previousIndex != index {
       stream?.focusCoordinator.dockOtherTextView?.confirmComposition()
-      mutateQuestionDraft(inquiry.id, count: questions.count) { draft in
+      mutateQuestionDraft(inquiry.id) { draft in
         draft.currentQuestionIndex = index
       }
       ensureInitialSelectionForCurrentTab(inquiryId: inquiry.id)
@@ -302,7 +224,7 @@ extension HarnessInquiryDockModel {
     guard !question.multiSelect, optionIndex >= 0, optionIndex <= question.options.count else {
       return
     }
-    mutateQuestionDraft(inquiry.id, count: questions.count) { draft in
+    mutateQuestionDraft(inquiry.id) { draft in
       draft.items[currentIdx].selectedOptionIndex = optionIndex
     }
     errorMessage = nil
@@ -322,7 +244,7 @@ extension HarnessInquiryDockModel {
       return
     }
     var isOtherNowChecked = false
-    mutateQuestionDraft(inquiry.id, count: questions.count) { draft in
+    mutateQuestionDraft(inquiry.id) { draft in
       draft.items[currentIdx].cursorIndex = optionIndex
       if draft.items[currentIdx].checkedIndices.contains(optionIndex) {
         draft.items[currentIdx].checkedIndices.remove(optionIndex)
@@ -344,7 +266,7 @@ extension HarnessInquiryDockModel {
       case .question(let questions) = inquiry.kind,
       questions.indices.contains(questionIndex)
     else { return }
-    mutateQuestionDraft(inquiryId, count: questions.count) { draft in
+    mutateQuestionDraft(inquiryId) { draft in
       draft.items[questionIndex].otherText = text
     }
     if activeInquiryId == inquiryId {

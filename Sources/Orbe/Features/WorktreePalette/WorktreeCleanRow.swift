@@ -217,8 +217,24 @@ struct WorktreeCleanRunRow: View {
       switch failure.step {
       case .dirty: return l10n.string(.worktreeCleanFailedDirty)
       case .operationInProgress: return l10n.string(.worktreeCleanFailedOperation)
+      case .submoduleCommits(let count?):
+        return l10n.plural(
+          count, one: .worktreeCleanFailedSubmoduleCommitsOne,
+          other: .worktreeCleanFailedSubmoduleCommitsOther)
+      case .submoduleCommits(nil): return l10n.string(.worktreeCleanFailedSubmoduleUnverified)
+      case .unreferencedCommits(let count?):
+        return l10n.plural(
+          count, one: .worktreeCleanFailedOwnCommitsOne, other: .worktreeCleanFailedOwnCommitsOther)
+      case .unreferencedCommits(nil): return l10n.string(.worktreeCleanFailedOwnCommitsUnverified)
+      case .innerWorktrees(let count?):
+        return l10n.plural(
+          count, one: .worktreeCleanFailedInnerWorktreesOne,
+          other: .worktreeCleanFailedInnerWorktreesOther)
+      case .innerWorktrees(nil): return l10n.string(.worktreeCleanFailedInnerUnverified)
+      case .innerDirty: return l10n.string(.worktreeCleanFailedInnerDirty)
       case .inUse(.tab): return l10n.string(.worktreeCleanFailedTabOpen)
       case .inUse(.unsavedDocument): return l10n.string(.worktreeCleanFailedUnsavedDocument)
+      case .inUse(.job): return l10n.string(.worktreeCleanFailedUsedByJob)
       case .worktree: return l10n.string(.worktreeCleanFailedWorktree)
       case .branch: return l10n.string(.worktreeCleanFailedBranch)
       }

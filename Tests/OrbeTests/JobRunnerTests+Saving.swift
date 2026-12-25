@@ -1,0 +1,207 @@
+import Darwin
+import OrbeJobCore
+import OrbeTestSupport
+import SQLite3
+import XCTest
+
+@testable import Orbe
+
+extension JobRunnerTests {
+  func testStartingIsRefusedWhenItCannotBeSaved() throws {
+    openRunner()
+    try register("job", steps: [Self.shell("a", "echo ran >> '\(path("log"))'")])
+    try blockSaving()
+
+    XCTAssertThrowsError(try start("job"))
+
+    try unblockSaving()
+    XCTAssertEqual(try ended(start("job")).status, .succeeded, "拒否した実行は、次の起動を妨げない")
+    XCTAssertEqual(try String(contentsOfFile: path("log"), encoding: .utf8), "ran\n")
+  }
+
+  func testAnOperationThatCannotEndAnOverdueRunIsRefusedForTheSavingError() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    let gate = try CommandGate()
+    try register("blocker", ["resources": ["db"]], steps: [Self.shell("a", gate.wait)])
+    try register(
+      "job", ["resources": ["db"], "waitTimeoutSeconds": 1800], steps: [Self.shell("a", "true")])
+    _ = try start("blocker")
+    _ = try start("job")
+    try blockSaving()
+    now = Self.at("09:00")
+
+    XCTAssertThrowsError(try start("job")) { XCTAssertTrue("\($0)".contains("full"), "\($0)") }
+  }
+
+  func testWhileSavingFailsCancellingWorksAndResultsAreKept() throws {
+    openRunner(isTimed: true)
+    let gate = try CommandGate()
+    let hang = try CommandGate("hang")
+    try register(
+      "job",
+      steps: [
+        Self.shell("a", "touch '\(path("a"))'; \(gate.wait); echo out"),
+        Self.shell(
+          "b", "touch '\(path("b"))'; echo \"$A\"",
+          ["dependsOn": ["a"], "env": ["A": "{{steps.a.output}}"]]),
+      ])
+    try register("hog", steps: [Self.shell("a", "\(record("$$", in: "pid")); \(hang.wait)")])
+    let (job, hog) = (try start("job"), try start("hog"))
+    for name in ["a", "pid"] { awaitFile(name) }
+    try blockSaving()
+
+    try runner.cancel(hog)
+    assertGone(try pid(in: "pid"))
+    try gate.open()
+    pumpMain(until: { runner.commands.isEmpty }, "前提: コマンドの終わりが届いている")
+    clock.advance(by: JobRunner.saveRetryInterval)
+
+    XCTAssertFalse(exists("b"))
+    XCTAssertEqual(try stored(job).statuses, ["a": .running, "b": .planned])
+
+    try unblockSaving()
+    clock.advance(by: JobRunner.saveRetryInterval)
+
+    let run = try ended(job)
+    XCTAssertEqual(run.status, .succeeded)
+    XCTAssertEqual(run.result("b")?.output, "out")
+    XCTAssertEqual(try stored(hog).status, .cancelled)
+  }
+
+  func testCancellingTheWaitingRunsIsRefusedWhenItCannotBeSaved() throws {
+    openRunner()
+    let gate = try CommandGate()
+    try register(
+      "job", ["concurrency": ["kind": "queue"]], steps: [Self.shell("a", gate.wait)])
+    _ = try start("job")
+    let waiting = try start("job")
+    try blockSaving()
+
+    XCTAssertThrowsError(try runner.cancelWaitingRuns(of: JobStoreTests.key("job")))
+
+    XCTAssertEqual(try stored(waiting).status, .queued)
+    XCTAssertEqual(runner.runs[waiting]?.status, .queued)
+  }
+
+  func testAStepThatCannotBeRecordedNeverRuns() throws {
+    try HarnessEngineTestSupport.stageBundledOrbeMcp()
+    openRunner()
+    try register(
+      "command", steps: [Self.shell("a", "touch '\(path("ran"))'", ["retry": ["count": 3]])])
+    try register("agent", steps: [Self.agent("a", "!say x")])
+
+    for (writing, job, trace) in [
+      ("INSERT ON step_processes", "command", "ran"),
+      ("INSERT ON step_processes", "agent", "agent-env.json"),
+      ("UPDATE OF conversation_id ON step_attempts", "agent", "agent-env.json"),
+    ] {
+      try execute(
+        "CREATE TRIGGER full BEFORE \(writing) BEGIN SELECT RAISE(ABORT, 'full'); END")
+      XCTAssertEqual(try ended(start(job)).status, .failed, "\(job): \(writing)")
+      XCTAssertFalse(exists(trace), "\(job): \(writing)")
+      try execute("DROP TRIGGER full")
+    }
+  }
+
+  func testAStepWhoseFolderCannotBeCreatedSaysWhy() throws {
+    openRunner()
+    try blockRunFolders()
+    try register("command", steps: [Self.shell("a", "true")])
+    try register("agent", steps: [Self.agent("a", "!say x")])
+
+    for job in ["command", "agent"] {
+      XCTAssertEqual(
+        try ended(start(job)).steps["a"]?.reason,
+        "could not create the artifacts folder: Not a directory", job)
+    }
+  }
+
+  func testARunIsCancelledBeforeItsJobIsDeleted() throws {
+    openRunner()
+    try register(
+      "job", steps: [Self.shell("a", "true"), Self.shell("b", "true", ["dependsOn": ["a"]])])
+    let id = try start("job")
+    try runner.hold(StepAddress(run: id, step: "b"))
+    pumpMain(until: { (try? stored(id).status) == .held }, "前提: 保留で待っている")
+    try execute(
+      "CREATE TRIGGER full BEFORE DELETE ON jobs BEGIN SELECT RAISE(ABORT, 'full'); END")
+
+    XCTAssertThrowsError(try runner.delete(JobKey(workspace: Self.workspace, id: "job")))
+
+    XCTAssertEqual(try stored(id).status, .cancelled)
+  }
+
+  func testAJobIsNotDeletedWhenCancellingItsRunsCannotBeSaved() throws {
+    openRunner()
+    try register(
+      "job", steps: [Self.shell("a", "true"), Self.shell("b", "true", ["dependsOn": ["a"]])])
+    let id = try start("job")
+    try runner.hold(StepAddress(run: id, step: "b"))
+    pumpMain(until: { (try? stored(id).status) == .held }, "前提: 保留で待っている")
+    let key = JobKey(workspace: Self.workspace, id: "job")
+    try execute(
+      "CREATE TRIGGER full BEFORE UPDATE OF status ON runs BEGIN SELECT RAISE(ABORT, 'full'); END")
+
+    XCTAssertThrowsError(try runner.delete(key))
+
+    XCTAssertNotNil(try runner.store.job(key))
+    try execute("DROP TRIGGER full")
+    XCTAssertTrue(try runner.delete(key))
+    XCTAssertNil(try runner.store.run(id))
+  }
+
+  func testEveryRunIsStoppedWhenTheDatabaseBreaks() throws {
+    openRunner()
+    let gate = try CommandGate()
+    try register("job", steps: [Self.shell("a", "\(record("$$", in: "pid")); \(gate.wait)")])
+    let large = (0..<20).map { "large\($0)" }
+    for id in large {
+      let script = "true # " + String(repeating: "x", count: 200_000)
+      let definition = try JobStoreTests.define(id, steps: [Self.shell("a", script)])
+      _ = try runner.store.setJob(definition, in: Self.workspace, basedOn: nil, now: Date())
+    }
+    runner.close()
+    openRunner()
+    _ = try start("job")
+    awaitFile("pid")
+    let handle = try FileHandle(
+      forWritingTo: jobsFolder().appendingPathComponent("db.sqlite"))
+    let size = try handle.seekToEnd()
+    try handle.seek(toOffset: 8192)
+    try handle.write(contentsOf: Data(repeating: 0x5A, count: Int(size) - 8192))
+    try handle.close()
+
+    XCTAssertThrowsError(try large.forEach { _ = try start($0) })
+
+    assertGone(try pid(in: "pid"))
+    XCTAssertThrowsError(try start("job"))
+  }
+
+  func testTheWatchCommandIsStoppedWhenTheDatabaseBreaks() throws {
+    openRunner()
+    let gate = try CommandGate()
+    try register(
+      "job", ["triggers": [watch(["shell": "\(record("$$", in: "pid")); \(gate.wait)"])]],
+      steps: [Self.shell("a", "true")])
+    awaitFile("pid")
+
+    XCTAssertThrowsError(
+      try runner.store.perform { _ in throw SQLiteError(code: SQLITE_CORRUPT, message: "broken") })
+
+    assertGone(try pid(in: "pid"))
+  }
+
+  func testWaitingOperationsAreAnsweredWhenTheDatabaseBreaksDuringRecovery() {
+    launchRunner { Date() }
+    var isAnswered = false
+    runner.whenReady { isAnswered = true }
+    runner.store.whenSettled { [runner] in
+      try? runner.store.perform { _ in throw SQLiteError(code: SQLITE_CORRUPT, message: "") }
+    }
+
+    pumpMain(until: { isAnswered }, "待っている操作に知らせない")
+
+    XCTAssertFalse(runner.store.isAvailable, "前提: 壊れたとみなしている")
+  }
+}

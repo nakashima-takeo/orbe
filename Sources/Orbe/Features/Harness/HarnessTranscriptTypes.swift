@@ -16,6 +16,9 @@ struct HarnessDelivery: Codable, Equatable, Sendable {
   let summary: String
   let shown: String
   let text: String
+  var escapesCommands = false
+
+  private enum CodingKeys: String, CodingKey { case kind, summary, shown, text }
 }
 
 struct HarnessDeliveredItem: Codable, Equatable, Sendable {

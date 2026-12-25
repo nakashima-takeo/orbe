@@ -31,7 +31,7 @@ extension HarnessConversationDatabase {
     _ = try db.select(
       """
       SELECT id, cwd, workspace_id, workspace_root_path, title,
-             closed_at, close_origin, closed_title, approval_policy
+             closed_at, close_origin, closed_title, approval_policy, origin
       FROM conversations
       """,
       []
@@ -40,11 +40,13 @@ extension HarnessConversationDatabase {
         HarnessConversationPersistence.isCanonicalUUID(id),
         ids.insert(id).inserted,
         statement.text(at: 1) != nil,
-        HarnessConversationPersistence.decodeCanonicalUUID(statement.text(at: 2)) != nil,
+        statement.uuid(at: 2) != nil,
         let rootPath = statement.text(at: 3), !rootPath.isEmpty,
         statement.text(at: 4) != nil,
         let rawPolicy = statement.text(at: 8),
-        HarnessApprovalPolicy(rawValue: rawPolicy) != nil
+        HarnessApprovalPolicy(rawValue: rawPolicy) != nil,
+        let rawOrigin = statement.text(at: 9),
+        HarnessConversationOrigin(rawValue: rawOrigin) != nil
       else {
         throw Self.corrupt("invalid conversation row")
       }
@@ -77,37 +79,31 @@ extension HarnessConversationDatabase {
         throw HarnessConversationDatabase.corrupt("invalid session seq")
       }
       lastSeq = row.seq
-      let roleSource: HarnessRoleSource?
       if let parentId = row.parentId {
-        guard row.id != "s1", seenIds.contains(parentId),
-          row.autoFallbackDisabled == 0 || row.autoFallbackDisabled == 1
-        else {
-          throw HarnessConversationDatabase.corrupt("invalid child session")
-        }
-        switch (row.role, row.roleSourceRaw) {
-        case (nil, nil):
-          roleSource = nil
-        case (let role?, let raw?) where !role.isEmpty:
-          guard let parsed = HarnessRoleSource(rawValue: raw) else {
-            throw HarnessConversationDatabase.corrupt("invalid child session")
-          }
-          roleSource = parsed
-        default:
+        guard row.id != "s1", seenIds.contains(parentId) else {
           throw HarnessConversationDatabase.corrupt("invalid child session")
         }
       } else {
-        guard row.id == "s1", seenIds.isEmpty, !hasRoot,
-          row.role == nil, row.roleSourceRaw == nil, row.autoFallbackDisabled == 0
-        else {
+        guard row.id == "s1", seenIds.isEmpty, !hasRoot else {
           throw HarnessConversationDatabase.corrupt("invalid root session")
         }
         hasRoot = true
-        roleSource = nil
       }
       guard seenIds.insert(row.id).inserted else {
         throw HarnessConversationDatabase.corrupt("duplicate session id")
       }
-      return roleSource
+      guard row.autoFallbackDisabled == 0 || row.autoFallbackDisabled == 1 else {
+        throw HarnessConversationDatabase.corrupt("invalid session auto_fallback_disabled")
+      }
+      return try Self.roleSource(role: row.role, raw: row.roleSourceRaw)
+    }
+
+    private static func roleSource(role: String?, raw: String?) throws -> HarnessRoleSource? {
+      if role == nil, raw == nil { return nil }
+      guard let role, !role.isEmpty, let raw, let source = HarnessRoleSource(rawValue: raw) else {
+        throw HarnessConversationDatabase.corrupt("invalid session role")
+      }
+      return source
     }
   }
 
@@ -216,7 +212,7 @@ extension HarnessConversationDatabase {
           currentValue: currentValue,
           options: options
         ),
-        updatedAt: HarnessConversationPersistence.date(statement.int64(at: 4))
+        updatedAt: statement.date(at: 4)
       )
     }
     return caches

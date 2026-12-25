@@ -38,6 +38,7 @@ extension WindowController {
     guard store.setWorkspaceDir(index, to: path) else { return }
     if index == activeWorkspace { refreshChrome() }
     scheduleSave()
+    onWorkspaceDirChanged?()
   }
 
   func closeWorkspace(_ index: Int, origin: TabCloseOrigin) {
@@ -49,6 +50,13 @@ extension WindowController {
       return
     }
     let workspace = workspaces[index]
+    whenJobsReady { [weak self, weak workspace] in
+      guard let self, let workspace else { return }
+      self.beginClosing(workspace)
+    }
+  }
+
+  private func beginClosing(_ workspace: Workspace) {
     beginGestureClose(
       GestureCloseTarget(
         scope: .workspace,
@@ -60,7 +68,8 @@ extension WindowController {
           let unsaved = workspace.groups.flatMap { $0.unsavedDocuments() }
           return GestureCloseState(
             unsaved: unsaved, unsavedStashCount: self.unsavedStashCount(in: workspace.tabs),
-            busyHarnessCount: self.activeOrWaitingHarnessCount(in: workspace))
+            busyHarnessCount: self.activeOrWaitingHarnessCount(in: workspace),
+            jobs: self.jobsToConfirm?(workspace.id) ?? HarnessCloseGate.WorkspaceJobs())
         },
         perform: { [weak self, weak workspace] in
           guard let self, let workspace,
@@ -85,6 +94,7 @@ extension WindowController {
         NSLog("%@", "[harness] failed to delete workspace config data: \(error)")
       }
     }
+    onWorkspaceRemoved?(ws.id)
     switch outcome {
     case .invalid:
       return

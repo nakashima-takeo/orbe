@@ -70,7 +70,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
 
     let delegate = AppDelegate()
     var unsavedCalls = 0
-    var busyKinds: [HarnessCloseGate.QuitBusyKind] = []
+    var busyKinds: [[HarnessCloseGate.BusyKind]] = []
     var replies: [Bool] = []
     delegate.replyToShouldTerminate = { replies.append($0) }
     ControlServer.shared.start(target: wc)
@@ -100,7 +100,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
     delegate.hasTerminalProcessForQuit = { false }
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
-    XCTAssertEqual(busyKinds, [.terminalOnly, .both, .harnessOnly])
+    XCTAssertEqual(busyKinds, [[.terminal], [.terminal, .harness], [.harness]])
     assertControlServerAlive(for: wc)
 
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
@@ -255,9 +255,9 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
 
   func testHarnessCloseGateAlertsAndShouldProceed() {
     for language in [Language.ja, .en] {
-      let term = HarnessCloseGate.quitAlert(kind: .terminalOnly, language: language)
-      let harness = HarnessCloseGate.quitAlert(kind: .harnessOnly, language: language)
-      let both = HarnessCloseGate.quitAlert(kind: .both, language: language)
+      let term = HarnessCloseGate.quitAlert([.terminal], language: language)
+      let harness = HarnessCloseGate.quitAlert([.harness], language: language)
+      let both = HarnessCloseGate.quitAlert([.terminal, .harness], language: language)
       XCTAssertEqual(Set([term.messageText, harness.messageText, both.messageText]).count, 3)
       for alert in [term, harness, both] {
         XCTAssertEqual(alert.buttons.count, 2)
@@ -281,5 +281,13 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
 
     XCTAssertTrue(HarnessCloseGate.shouldProceed(.alertFirstButtonReturn))
     XCTAssertFalse(HarnessCloseGate.shouldProceed(.alertSecondButtonReturn))
+  }
+}
+
+extension AppDelegate {
+  func handleShouldTerminate(
+    windowController: WindowController?
+  ) -> NSApplication.TerminateReply {
+    handleShouldTerminate(windowController: windowController, jobRunner: nil)
   }
 }
