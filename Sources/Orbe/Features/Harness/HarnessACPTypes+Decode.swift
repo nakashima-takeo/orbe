@@ -146,15 +146,20 @@ enum HarnessACPDecode {
     guard let toolCallId = obj["toolCallId"]?.stringValue else { return nil }
     return HarnessACPToolCallInfo(
       toolCallId: toolCallId,
-      title: obj["title"]?.stringValue,
-      name: obj["name"]?.stringValue,
-      kind: obj["kind"]?.stringValue,
-      status: obj["status"]?.stringValue.map(HarnessACPToolStatus.init(acpValue:)),
+      title: nonEmptyString(obj["title"]),
+      name: nonEmptyString(obj["name"]),
+      kind: nonEmptyString(obj["kind"]),
+      status: nonEmptyString(obj["status"]).map(HarnessACPToolStatus.init(acpValue:)),
       content: obj["content"]?.arrayValue.map(toolContents),
       rawInput: nonNull(obj["rawInput"]),
       rawOutput: nonNull(obj["rawOutput"]),
       meta: obj["_meta"]?.objectValue
     )
+  }
+
+  private static func nonEmptyString(_ value: HarnessJSONValue?) -> String? {
+    guard let string = value?.stringValue, !string.isEmpty else { return nil }
+    return string
   }
 
   private static func nonNull(_ value: HarnessJSONValue?) -> HarnessJSONValue? {

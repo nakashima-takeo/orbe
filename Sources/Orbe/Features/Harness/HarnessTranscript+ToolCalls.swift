@@ -145,18 +145,24 @@ extension HarnessTranscript {
     existing: HarnessACPToolCallInfo?,
     incoming: HarnessACPToolCallInfo
   ) -> HarnessACPToolCallInfo {
-    guard let existing else { return incoming }
-    return HarnessACPToolCallInfo(
+    HarnessACPToolCallInfo(
       toolCallId: incoming.toolCallId,
-      title: incoming.title ?? existing.title,
-      name: incoming.name ?? existing.name,
-      kind: incoming.kind ?? existing.kind,
-      status: incoming.status ?? existing.status,
-      content: incoming.content.flatMap { $0.isEmpty ? nil : $0 } ?? existing.content,
-      rawInput: incoming.rawInput ?? existing.rawInput,
-      rawOutput: incoming.rawOutput ?? existing.rawOutput,
-      meta: mergeDictionaries(existing.meta, incoming.meta)
+      title: nonEmpty(incoming.title) ?? nonEmpty(existing?.title),
+      name: nonEmpty(incoming.name) ?? nonEmpty(existing?.name),
+      kind: nonEmpty(incoming.kind) ?? nonEmpty(existing?.kind),
+      status: incoming.status ?? existing?.status,
+      content: existing == nil
+        ? incoming.content
+        : (incoming.content.flatMap { $0.isEmpty ? nil : $0 } ?? existing?.content),
+      rawInput: incoming.rawInput ?? existing?.rawInput,
+      rawOutput: incoming.rawOutput ?? existing?.rawOutput,
+      meta: mergeDictionaries(existing?.meta, incoming.meta)
     )
+  }
+
+  private static func nonEmpty(_ value: String?) -> String? {
+    guard let value, !value.isEmpty else { return nil }
+    return value
   }
 
   private func recordDelayedToolContent(
@@ -177,7 +183,7 @@ extension HarnessTranscript {
     extraOutput: String
   ) {
     if let title = sanitizedToolTitle(info.title) { entry.title = title }
-    if let toolKind = info.kind { entry.kind = toolKind }
+    if let toolKind = Self.nonEmpty(info.kind) { entry.kind = toolKind }
     if let status = info.status { entry.status = HarnessToolEntryStatus(acpStatus: status) }
     if let content = info.content, !content.isEmpty { entry.content = content }
     if !extraOutput.isEmpty { entry.output.append(extraOutput) }
