@@ -80,7 +80,8 @@ enum JobGuide {
     waitTimeoutSeconds は、順番かリソースの空きを待つ時間の上限。過ぎると失敗になる。省くと上限なし。
     waitTimeoutSeconds は、ステップがリソースを待つ時間にも効く。過ぎるとそのステップの失敗になる。
     notify は、利用者に知らせるもの。onFailure（省略時。失敗と確認待ち）・waitingOnly（確認待ち）・\#
-    always（失敗・確認待ち・完了）・none。起動を繰り返しすぎて止めたきっかけは、どれを選んでも知らせる。
+    always（失敗・確認待ち・完了）・none。監視コマンドの失敗が続いたときと、きっかけの when の誤りは、\#
+    失敗に含む。起動を繰り返しすぎて止めたきっかけは、どれを選んでも知らせる。
     harness は、エージェントのステップの既定 {approvalPolicy, interactionPolicy, \#
     interactionTimeoutSeconds}。
     """#)
