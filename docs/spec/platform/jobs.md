@@ -39,13 +39,15 @@ updated: 2026-12-25
   ],
   "location": { "kind": "worktree", "base": "origin/main" },
   "steps": [
-    { "id": "test", "kind": "command", "shell": "npm test 2>&1", "timeoutSeconds": 1800, "allowFailure": true },
+    { "id": "test", "kind": "command", "shell": "make test 2>&1", "timeoutSeconds": 1800, "allowFailure": true },
     { "id": "fix", "kind": "harness", "dependsOn": ["test"], "on": "failed", "cli": "claude",
       "prompt": "テストが失敗しています。直してコミットしてください。\n{{steps.test.output}}" },
     { "id": "review", "kind": "harness", "dependsOn": ["fix"], "continueFrom": "fix",
       "prompt": "直したコミットを見直し、問題が無ければ {\"ok\": true}、あれば {\"ok\": false} だけを返してください。" },
-    { "id": "push", "kind": "command", "dependsOn": ["review"], "when": "steps.review.json.ok == true",
-      "command": "git", "args": ["push", "origin", "HEAD:fix/{{params.branch}}"] }
+    { "id": "retest", "kind": "command", "dependsOn": ["review"], "shell": "make test 2>&1", "timeoutSeconds": 1800 },
+    { "id": "push", "kind": "command", "dependsOn": ["retest"],
+      "env": { "OK": "{{steps.review.json.ok}}", "BRANCH": "{{params.branch}}" },
+      "shell": "[ \"$OK\" = true ] && [ -z \"$(git status --porcelain | tee /dev/stderr)\" ] && [ -n \"$(git rev-list origin/main..HEAD)\" ] && git push origin \"HEAD:fix/$BRANCH\"" }
   ]
 }
 ```
@@ -709,7 +711,7 @@ cron 式は、`*`・数・範囲（`a-b`）・刻み（`/n`）・列挙（`,`）
 
 エージェントのプロセスには、`ORBE_JOB_ARTIFACTS`（実行の成果物フォルダのパス）と `ORBE_JOB_WORKSPACE`（実行の workspace の ID）を渡す。意味は[コマンド](#起動の内容)と同じ。ほかの環境変数は、利用者が始めた会話と[同じ](../agent/harness.md#acp-v1-接続契約)で、エージェントが実行する `orb` は、ジョブを動かしている Orbe につながる。結果は最終発言で受け取るので、`ORBE_JOB_OUTPUT` は渡さない。
 
-会話のエージェントは、[`orbecontrol`](../agent/harness.md#orbe-の操作orbecontrol) のツールで、ジョブの登録・起動・操作・参照もできる。呼び出しの承認は、ステップの承認ポリシーに従う。登録したジョブは、会話が終わった後も残り、きっかけで起動する。
+会話のエージェントは、[`orbecontrol`](../agent/harness.md#orbe-の操作orbecontrol) のツールで、ジョブの登録・起動・操作・参照もできる。呼び出しの承認は、ステップの承認ポリシーに従う。登録するジョブの内容は、[承認ポリシーでは制限しない](../agent/harness.md#orbe-の操作orbecontrol)。登録したジョブは、会話が終わった後も残り、きっかけで起動する。
 
 ### 成否と結果
 
