@@ -42,15 +42,19 @@ extension HarnessHub {
       request: request, merged: merged, fallbackTitle: fallbackTitle,
       historyTitle: HarnessTranscript.resolvedToolTitle(
         merged: merged, fallbackTitle: fallbackTitle))
-    if isExcludedSelfTool {
-      session.emitEffect(
-        session.transcript.markHarnessCall(request.toolCall.toolCallId, merged: merged)
-      )
-    }
+    let prepared = session.transcript.preparePermission(
+      forToolCallId: request.toolCall.toolCallId,
+      merged: merged,
+      isExcludedSelfTool: isExcludedSelfTool
+    )
     if isSelfTool, let autoOption = request.options.first(where: { $0.kind == .allowOnce }) {
-      session.appendCommitted(.autoApproved(title: subject.historyTitle))
+      withDatabaseBatch {
+        session.emitEffect(prepared)
+        session.appendCommitted(.autoApproved(title: subject.historyTitle))
+      }
       return .selected(optionId: autoOption.optionId)
     }
+    session.emitEffect(prepared)
     let origin = PermissionOrigin(turn: session.turn, connectionToken: session.connectionToken)
     if let decided = await decideAutomatically(
       subject, for: session, origin: origin, evaluatesHooks: !isSelfTool)
