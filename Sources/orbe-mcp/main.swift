@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import OrbeControlClient
 import OrbePaths
 import OrbeProcess
 
@@ -31,49 +32,18 @@ enum ControlResult {
   case err(String)
 }
 
-func connectControl() -> Int32? {
-  connectUnixSocket(path: socketPath)
-}
-
-func writeAll(_ fd: Int32, _ data: Data) -> Bool {
-  data.withUnsafeBytes { raw -> Bool in
-    var sent = 0
-    let base = raw.bindMemory(to: UInt8.self).baseAddress!
-    while sent < data.count {
-      let n = write(fd, base + sent, data.count - sent)
-      if n <= 0 { return false }
-      sent += n
-    }
-    return true
-  }
-}
-
-/// 改行終端の 1 行を読む。
-func readResponseLine(_ fd: Int32) -> Data {
-  var buf = Data()
-  var byte: UInt8 = 0
-  while read(fd, &byte, 1) > 0 {
-    if byte == 0x0A { break }
-    buf.append(byte)
-  }
-  return buf
-}
-
 func controlRequest(method: String, params: [String: Any]) -> ControlResult {
-  guard let fd = connectControl() else {
-    return .err("Orbe not running (cannot connect \(socketPath))")
-  }
-  defer { close(fd) }
-
-  let req: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
-  guard var data = try? JSONSerialization.data(withJSONObject: req) else {
+  let request: [String: Any] = [
+    "jsonrpc": "2.0", "id": 1, "method": method, "params": params,
+  ]
+  guard let data = try? JSONSerialization.data(withJSONObject: request) else {
     return .err("encode failed")
   }
-  data.append(0x0A)
-  guard writeAll(fd, data) else { return .err("write failed") }
-
-  let buf = readResponseLine(fd)
-  guard let obj = try? JSONSerialization.jsonObject(with: buf) as? [String: Any] else {
+  let line: Data
+  do {
+    line = try ControlClient.exchange(data, withSocketAt: socketPath)
+  } catch { return .err(error.message) }
+  guard let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else {
     return .err("invalid response")
   }
   if let err = obj["error"] as? [String: Any] {

@@ -1,4 +1,5 @@
 import Foundation
+import OrbeControlClient
 import OrbeJobCore
 
 // ジョブとカレンダーのコマンドの、制御 API の呼び出しと出力。値は `JSONValue` で扱う——`JSONSerialization` は、
@@ -17,7 +18,9 @@ private func jobRequest(
     "params": .object(params),
   ])
   let line: Data
-  do { line = try exchange(encoded(request, [])) } catch { return .transport(error.message) }
+  do {
+    line = try ControlClient.exchange(encoded(request, []), withSocketAt: socketPath)
+  } catch { return .transport(error.message) }
   guard let response = try? JSONValue(json: line, outerNest: JSONValue.messageNest) else {
     return .transport("invalid response")
   }

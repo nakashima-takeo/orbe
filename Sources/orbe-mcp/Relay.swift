@@ -1,43 +1,8 @@
 import Darwin
 import Foundation
+import OrbeControlClient
 
-private let maxUnixSocketPathBytes = MemoryLayout.size(ofValue: sockaddr_un().sun_path)
 private let relayBufferBytes = 64 * 1024
-
-func connectUnixSocket(path: String, noSigPipe: Bool = false) -> Int32? {
-  let pathBytes = path.utf8CString
-  guard pathBytes.count <= maxUnixSocketPathBytes else {
-    errno = ENAMETOOLONG
-    return nil
-  }
-  let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-  guard fd >= 0 else { return nil }
-  if noSigPipe {
-    var one: Int32 = 1
-    _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
-  }
-  var addr = sockaddr_un()
-  addr.sun_family = sa_family_t(AF_UNIX)
-  withUnsafeMutablePointer(to: &addr.sun_path) { raw in
-    raw.withMemoryRebound(to: CChar.self, capacity: maxUnixSocketPathBytes) { dst in
-      pathBytes.withUnsafeBufferPointer { src in
-        guard let base = src.baseAddress else { return }
-        dst.update(from: base, count: src.count)
-      }
-    }
-  }
-  let len = socklen_t(MemoryLayout<sockaddr_un>.size)
-  let connected = withUnsafePointer(to: &addr) {
-    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, len) }
-  }
-  guard connected == 0 else {
-    let savedErrno = errno
-    close(fd)
-    errno = savedErrno
-    return nil
-  }
-  return fd
-}
 
 private final class RelayErrorBox {
   private let lock = NSLock()
@@ -110,11 +75,11 @@ func runRelay(arguments: [String]) -> Never {
   }
   let targetPath = arguments[1]
   signal(SIGPIPE, SIG_IGN)
-  guard targetPath.utf8CString.count <= maxUnixSocketPathBytes else {
+  guard targetPath.utf8CString.count <= ControlClient.longestSocketPath else {
     writeStderr("orbe-mcp --relay: socket path too long: \(targetPath)\n")
     Darwin.exit(1)
   }
-  guard let sock = connectUnixSocket(path: targetPath, noSigPipe: true) else {
+  guard let sock = ControlClient.connect(to: targetPath) else {
     let err = String(cString: strerror(errno))
     writeStderr("orbe-mcp --relay: connect failed (\(targetPath)): \(err)\n")
     Darwin.exit(1)

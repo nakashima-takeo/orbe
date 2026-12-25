@@ -50,6 +50,10 @@ let package = Package(
       name: "OrbePaths",
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
+    .target(
+      name: "OrbeControlClient",
+      swiftSettings: [.swiftLanguageMode(.v6)]
+    ),
     // エージェントセッションの寿命ログ（agent-sessions.jsonl）の型・読み書き・派生を本体と `orb` CLI で
     // 共有する薄い土台。Foundation のみ・独立ライブラリ（OrbePaths と同じ理由）。
     .target(
@@ -155,7 +159,7 @@ let package = Package(
     // GhosttyKit/AppKit に依存しない独立実行体（Foundation のみ）。
     .executableTarget(
       name: "orbe-mcp",
-      dependencies: ["OrbePaths", "OrbeProcess"],
+      dependencies: ["OrbeControlClient", "OrbePaths", "OrbeProcess"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     // Orbe 自身を構成・操作する CLI（config / ws / tab / agent / session / harness / wait / job / calendar）。control.sock へ JSON-RPC を
@@ -163,14 +167,14 @@ let package = Package(
     // GhosttyKit/AppKit に依存しない独立実行体（Foundation のみ）。
     .executableTarget(
       name: "orbe-cli",
-      dependencies: ["OrbePaths", "OrbeSessionLog", "OrbeJobCore"],
+      dependencies: ["OrbeControlClient", "OrbePaths", "OrbeSessionLog", "OrbeJobCore"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     // エージェント hook → Orbe の状態報告 CLI（.app 同梱・env で位置を指される）。
     // 制御ソケットへ JSON-RPC 1 行を送る薄い独立実行体（Foundation のみ）。
     .executableTarget(
       name: "orbe-report",
-      dependencies: ["OrbeProcess"],
+      dependencies: ["OrbeControlClient", "OrbeProcess"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     // 通知音の制作ループ用 dev CLI（list / render / play / analyze / board）。app には同梱しない。
