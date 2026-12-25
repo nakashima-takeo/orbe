@@ -57,13 +57,14 @@ extension JobRunnerTests {
 
   /// `kinds` だけを、偽の CLI にした設定。
   static func fakeHarnessSettings(
-    _ kinds: [HarnessAgentKind] = HarnessAgentKind.allCases
+    _ kinds: [HarnessAgentKind] = HarnessAgentKind.allCases, options: String = ""
   ) -> EffectiveSettings {
     var layer = SettingsLayer()
     for kind in kinds {
       layer[SettingKeys.harnessAdapterCommand(for: kind)] =
         "'\(HarnessTestSupport.fakeACPPath)' --cli-style \(kind.rawValue)"
         + " --dump-env '\(TestScratch.caseDir.appendingPathComponent("agent-env.json").path)'"
+        + options
     }
     return EffectiveSettings(layer)
   }

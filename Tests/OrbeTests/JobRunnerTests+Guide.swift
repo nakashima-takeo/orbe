@@ -48,15 +48,117 @@ extension JobRunnerTests {
     }
   }
 
-  func testTheWatchExampleCallsTheOtherJobWhenMainMoves() throws {
-    var now = Self.at("10:00")
-    let repository = try TempGitRepo()
+  private struct NightlyRun {
+    let fix: String
+    let review: String
+    let status: JobRunStatus
+    let isPushed: Bool
+  }
+
+  private func answerPrompts(_ scriptsByMention: [String: String]) throws {
+    let scripts = path("scripts.json")
+    try JSONEncoder().encode(scriptsByMention).write(to: URL(fileURLWithPath: scripts))
+    let settings = Self.fakeHarnessSettings(options: " --scripts-by-mention '\(scripts)'")
+    harness.effectiveSettingsForWorkspace = { _ in settings }
+  }
+
+  private func remoteHead(_ branch: String, of repository: TempGitRepo) -> String? {
+    repository.git(["ls-remote", "origin", "refs/heads/\(branch)"]).stdoutText
+      .split(separator: "\t").first.map(String.init)
+  }
+
+  func testTheNightlyExamplePushesOnlyAFixThatPassesTheTestAndTheReview() throws {
+    try Support.stageBundledOrbeMcp()
+    let repository = try openRepository()
+    let failure = "a.txt is not two"
+    try repository.write(
+      "Makefile", "test:\n\t@grep -qx two a.txt || { echo '\(failure)'; exit 1; }\n")
+    XCTAssertTrue(repository.git(["add", "-A"]).isSuccess)
+    XCTAssertTrue(repository.git(["commit", "-qm", "test"]).isSuccess)
     repository.addOrigin()
-    folders[Self.workspace] = repository.dir.path
-    openRunner { now }
-    try register(
-      "deploy", ["params": ["env": ["default": "production"]]],
-      steps: [Self.shell("a", "echo \"$TARGET\"", ["env": ["TARGET": "{{params.env}}"]])])
+    _ = try runner.setCalendar(JobCalendarDefinition(example("jp-business")), basedOn: nil)
+    try registerExample("nightly-fix")
+    let fix = "echo two > a.txt && git commit -qam fix && git rev-parse HEAD"
+    let cases = [
+      NightlyRun(fix: fix, review: #"{"ok": true}"#, status: .succeeded, isPushed: true),
+      NightlyRun(fix: fix, review: #"{"ok": false}"#, status: .failed, isPushed: false),
+      NightlyRun(fix: "echo x", review: #"{"ok": true}"#, status: .failed, isPushed: false),
+    ]
+
+    for nightly in cases {
+      try answerPrompts([failure: nightly.fix, "見直し": "echo '\(nightly.review)'"])
+      let id = try start("nightly-fix")
+      let worktree = try settledWorktree(of: id)
+      let run = try stored(id)
+      XCTAssertEqual(run.status, nightly.status, "\(run.steps)")
+      XCTAssertEqual(worktree.state, nightly.isPushed ? .removed : .kept, worktree.note ?? "")
+      XCTAssertEqual(
+        remoteHead(worktree.branch, of: repository),
+        nightly.isPushed ? run.result("fix")?.output : nil, "\(run.steps)")
+    }
+
+    try repository.advanceOrigin(writing: "a.txt", "two\n")
+    let id = try start("nightly-fix")
+    let worktree = try settledWorktree(of: id)
+    let run = try stored(id)
+    XCTAssertEqual(run.status, .succeeded)
+    XCTAssertEqual(run.statuses.filter { $0.value != .skipped }, ["test": .succeeded])
+    XCTAssertNil(remoteHead(worktree.branch, of: repository))
+  }
+
+  func testTheDeployExamplePushesOnlyNewCommitsAndRecordsEveryEnd() throws {
+    let repository = try TempGitRepo()
+    let hook = URL(fileURLWithPath: repository.addOrigin()).appendingPathComponent(
+      "hooks/pre-receive")
+    XCTAssertTrue(repository.git(["push", "-q", "origin", "main:staging"]).isSuccess)
+    try repository.advanceOrigin(writing: "b.txt", "two\n")
+    folders[Self.workspace] = repository.root
+    openRunner(isTimed: true)
+    try registerExample("deploy")
+    func request(_ env: String) throws -> EventOutcome? {
+      try emit(.object(["env": .string(env)]), event: "deploy-requested")["deploy"]
+    }
+    func requested(_ env: String) throws -> UUID {
+      let run: UUID? = if case .accepted(let id)? = try request(env) { id } else { nil }
+      return try XCTUnwrap(run, "起動していない: \(env)")
+    }
+    func assertEnded(
+      _ id: UUID, _ status: JobRunStatus, _ record: String, line: UInt = #line
+    ) throws {
+      let run = try ended(id, line: line)
+      XCTAssertEqual(run.status, status, "\(run.steps)", line: line)
+      let result = try runner.store.artifacts(of: id).appendingPathComponent("result.txt")
+      XCTAssertEqual(try String(contentsOf: result, encoding: .utf8), record, line: line)
+    }
+
+    try assertEnded(requested("production"), .failed, "deploy: skipped\n")
+
+    try "#!/bin/sh\nexit 1\n".write(to: hook, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
+    let refused = try requested("staging")
+    for attempt in 1...2 { try pass(30, "\(attempt) 回目の再試行までの間") }
+    try assertEnded(refused, .failed, "deploy: failed\n")
+    XCTAssertEqual(try attempts(refused, "deploy").count, 3)
+
+    try FileManager.default.removeItem(at: hook)
+    let deployed = try requested("staging")
+    try assertEnded(deployed, .succeeded, "deploy: succeeded\n")
+    XCTAssertEqual(
+      try stored(deployed).result("check")?.json,
+      .object(["target": .string("staging"), "commits": .number(1)]))
+    XCTAssertEqual(
+      remoteHead("staging", of: repository), try XCTUnwrap(remoteHead("main", of: repository)))
+
+    try assertEnded(start("deploy"), .succeeded, "deploy: skipped\n")
+    XCTAssertEqual(try request("test"), .notMatched)
+  }
+
+  func testTheWatchExampleDeploysWhenMainMoves() throws {
+    var now = Self.at("10:00")
+    let repository = try openRepository { now }
+    repository.addOrigin()
+    XCTAssertTrue(repository.git(["push", "-q", "origin", "main:staging"]).isSuccess)
+    try registerExample("deploy")
     try registerExample("follow-main")
     check("follow-main", trigger: "main-moved")
     XCTAssertEqual(try runs(of: "follow-main"), [])
@@ -66,9 +168,11 @@ extension JobRunnerTests {
     check("follow-main", trigger: "main-moved")
 
     let run = try XCTUnwrap(settledRuns(of: "follow-main").first)
-    XCTAssertEqual(run.status, .succeeded)
-    let called = try stored(XCTUnwrap(run.steps["deploy"]?.calledRun))
-    XCTAssertEqual(called.result("a")?.output, "staging")
+    XCTAssertEqual(run.status, .succeeded, "\(run.steps)")
+    let called = try XCTUnwrap(run.steps["deploy"]?.calledRun)
+    assertRemoved(try settledWorktree(of: called), from: repository)
+    XCTAssertEqual(
+      remoteHead("staging", of: repository), try XCTUnwrap(remoteHead("main", of: repository)))
   }
 
   func testTheInvestigationExampleTellsTheAgentWhichRunFailed() throws {
