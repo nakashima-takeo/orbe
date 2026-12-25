@@ -8,6 +8,7 @@ enum GitFailure: Equatable {
   /// hook が 0 でない終了コードで終わり、git も失敗した。git は、どの hook がどう終わったかを書かない。`output` は、hook の出力から
   /// 取り出した実質的な理由（何も書いていなければ空）。
   case hook(String, status: Int32, output: String)
+  case hookTimedOut(String)
   /// git の出力（stderr、それが空なら stdout）から取り出した実質的な理由。そのまま見せる。
   case reason(String)
 }

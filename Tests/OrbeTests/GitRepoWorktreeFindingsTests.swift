@@ -83,6 +83,8 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
     XCTAssertEqual(try count(), 1)
     XCTAssertTrue(repo.git(["tag", "kept"], in: path).isSuccess)
     XCTAssertEqual(try count(), 0, "タグが持っている")
+    try repo.write("HEAD", "x\n", in: path)
+    XCTAssertEqual(try count(), 0, "HEAD という名前のファイルがあっても数える")
     XCTAssertEqual(
       try gitResult { git.unreferencedCommitCount(at: path + "-gone", completion: $0) }, nil)
   }
@@ -112,6 +114,58 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
     XCTAssertGreaterThan(stashed, 1, "スタッシュも数える")
     XCTAssertTrue(repo.git(["submodule", "deinit", "-q", "-f", "lib"], in: path).isSuccess)
     XCTAssertEqual(try count(), stashed, "作業ツリーから外しても、コミットは残っている")
+  }
+
+  func testCommitsOfRepositoriesMadeInsideAWorktreeAreCounted() throws {
+    let repo = try TempGitRepo()
+    try repo.addSubmodule("lib")
+    let source = repo.dir.path + "-lib"
+    let git = try repo.open()
+    let identity = ["-c", "user.email=t@example.com", "-c", "user.name=t"]
+    func count(_ name: String, _ make: (String) throws -> Void) throws -> Int? {
+      let path = repo.addWorktree("wt-\(name)", branch: name)
+      try make(path)
+      for args in [["add", "-A"], ["commit", "-qm", "nested"]] {
+        XCTAssertTrue(repo.git(args, in: path).isSuccess, "\(args)")
+      }
+      XCTAssertEqual(repo.git(["status", "--porcelain"], in: path).stdoutText, "")
+      return try gitResult { git.unpushedSubmoduleCommitCount(at: path, completion: $0) }
+    }
+    func clone(into path: String) {
+      XCTAssertTrue(repo.git(["clone", "-q", source, path + "/made here"]).isSuccess)
+    }
+    XCTAssertEqual(
+      try count("init") { path in
+        let made = path + "/made here"
+        try repo.write("t.txt", "t\n", in: made)
+        for args in [
+          ["init", "-q", "-b", "main"], ["add", "-A"], identity + ["commit", "-qm", "x"],
+        ] {
+          XCTAssertTrue(repo.git(args, in: made).isSuccess, "\(args)")
+        }
+      }, 1)
+    XCTAssertEqual(try count("clone", clone), 0)
+    XCTAssertEqual(
+      try count("commit") { path in
+        clone(into: path)
+        XCTAssertTrue(
+          repo.git(
+            identity + ["commit", "-q", "--allow-empty", "-m", "x"], in: path + "/made here"
+          )
+          .isSuccess)
+      }, 1)
+  }
+
+  func testUntrackedFilesInSubmodulesAreCountedWhateverTheSettings() throws {
+    let repo = try TempGitRepo()
+    try repo.addSubmodule("lib")
+    let git = try repo.open()
+    XCTAssertTrue(
+      repo.git(["config", "status.showUntrackedFiles", "no"], in: repo.root + "/lib").isSuccess)
+    try repo.write("lib/new.txt", "x\n")
+    XCTAssertEqual(
+      try gitResult { git.worktreeStatusCounts(at: repo.root, completion: $0) },
+      GitWorktreeStatusCounts(modified: 1, untracked: 0))
   }
 }
 

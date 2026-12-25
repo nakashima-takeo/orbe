@@ -62,7 +62,8 @@ enum WorktreeCleanClassifier {
           },
           openPR: openPR,
           status: probe?.status, containment: probe?.containment,
-          operation: probe?.operation ?? .unknown, occupancy: occupancy[worktree.path],
+          operation: probe?.operation ?? .unknown, submoduleCommits: probe?.submoduleCommits,
+          occupancy: occupancy[worktree.path],
           isProbing: input.probingPaths.contains(worktree.path))
       })
   }
@@ -110,8 +111,8 @@ enum WorktreeCleanClassifier {
   }
 
   /// 消えて困るものが無いことの直接確認。**すべて**通ってはじめて safe。
-  /// 実体が無い（prunable）ときは「ディスク上に失うものが無い」ので、作業ツリー側の 2 項目
-  /// （status と停止中の操作）は自動的に満たす。
+  /// 実体が無い（prunable）ときは「ディスク上に失うものが無い」ので、作業ツリー側の 3 項目
+  /// （status・停止中の操作・submodule のコミット）は自動的に満たす。
   ///
   /// **open PR のある行は safe に入れない。** 安全群はブランチ削除が無条件になる群だが、
   /// レビュー中のブランチの既定は「残す」——初期チェック済みで並べると、確認の機会が無いまま
@@ -127,6 +128,7 @@ enum WorktreeCleanClassifier {
     // **status が clean でも rebase 途中の worktree は safe に入れない。** コンフリクトの無い停止点では
     // status が空になりうるので、status だけを見ていると初期チェック済みのまま消える。
     guard f.isPrunable || f.operation == .none else { return false }
+    guard f.isPrunable || f.submoduleCommits == 0 else { return false }
     return isContained(f.containment)
   }
 
@@ -165,7 +167,8 @@ enum WorktreeCleanClassifier {
     let cluster = self.cluster(f, group, axes)
     return CleanRow(
       id: f.path, name: (f.path as NSString).lastPathComponent,
-      meta: f.branch ?? abbreviate(f.path), branch: f.branch, head: f.head, group: group,
+      meta: f.branch ?? abbreviate(f.path), branch: f.branch, head: f.head,
+      submoduleCommits: f.submoduleCommits, group: group,
       // 選択の対象外である `inUse` 行では値は問われない（そこは群そのものが選べなさを語る）。
       isReady: !f.isProbing && f.openPR != .pending,
       vocabulary: vocabulary, chips: cluster.chips, lossNotes: lossNotes,
@@ -216,7 +219,7 @@ enum WorktreeCleanClassifier {
     return (pills + plains, (heads + rest + demoted).filter { !pills.contains($0) })
   }
 
-  /// 軸A（消すと何を失うか）。優先順位は `進行中 > 未コミット > untracked > prunable`。
+  /// 軸A（消すと何を失うか）。優先順位は `進行中 > 未コミット > untracked > submodule のコミット > prunable`。
   /// **失うものが無い行は何も名乗らない**——安全群に居ること自体が「消えて困るものが無い」を
   /// 語っており、行で繰り返すと群の中では冗長になる。
   private static func axisA(_ f: WorktreeCleanFacts, _ group: CleanGroup) -> [CleanChip] {
@@ -228,6 +231,9 @@ enum WorktreeCleanClassifier {
     if !f.isPrunable, let status = f.status {
       if status.modified > 0 { out.append(.uncommitted(status.modified)) }
       if status.untracked > 0 { out.append(.untracked(status.untracked)) }
+    }
+    if !f.isPrunable, let count = f.submoduleCommits, count > 0 {
+      out.append(.submoduleCommits(count))
     }
     if f.isPrunable { out.append(.prunable) }
     return out
@@ -297,9 +303,10 @@ enum WorktreeCleanClassifier {
     // PR 取得の失敗もここが受ける——「情報取得に失敗」はまさにこの意味で、語を増やす理由が無い。
     let status = !f.isPrunable && f.status == nil
     let operation = !f.isPrunable && f.operation == .unknown
+    let submoduleCommits = !f.isPrunable && f.submoduleCommits == nil
     let containment = f.containment == nil
     let pullRequest = f.openPR == .unverified
-    guard status || operation || containment || pullRequest else { return [] }
+    guard status || operation || submoduleCommits || containment || pullRequest else { return [] }
     return [.unverified]
   }
 

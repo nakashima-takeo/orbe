@@ -150,22 +150,23 @@ extension DesignSceneFixtures {
         upstream: "origin/feat/dispatch-delete",
         closedPR: WorktreeCleanPR(number: 142, isMerged: true, base: "main"), openPR: .none,
         status: cleanStatus,
-        containment: .patchEquivalent(target: "main"), operation: .none),
+        containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0),
       // 軸B: 独自コミット（`[gone]` に潰されずに損失を名乗る）
       WorktreeCleanFacts(
         path: path("wt-path-template"), branch: "ship/…", upstream: "origin/ship/…",
         track: .gone, closedPR: WorktreeCleanPR(number: 118, isMerged: false, base: "main"),
-        openPR: .none, status: cleanStatus, containment: .unmerged(count: 6), operation: .none),
+        openPR: .none, status: cleanStatus, containment: .unmerged(count: 6), operation: .none,
+        submoduleCommits: 0),
       // 軸A: 未コミット＋untracked（溢れた分は下部プレビューの損失内訳へ）／軸B: open PR
       WorktreeCleanFacts(
         path: path("diff-panel"), branch: "fix/diff-panel", upstream: "origin/fix/diff-panel",
         openPR: .open(139), status: GitWorktreeStatusCounts(modified: 12, untracked: 3),
-        containment: .patchEquivalent(target: "main"), operation: .none),
+        containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0),
       // 軸A: rebase 進行中（status が clean でも安全群に入らない）／軸B: 未 push
       WorktreeCleanFacts(
         path: path("session-restore"), branch: "feat/session-restore", lockReason: "USB",
         openPR: .none, status: cleanStatus, containment: .patchEquivalent(target: "main"),
-        operation: .inProgress(.rebase)),
+        operation: .inProgress(.rebase), submoduleCommits: 0),
       // 軸A: prunable（実体が無く、ブランチには触らない）
       WorktreeCleanFacts(
         path: path("render-batching"), branch: "perf/render-batching", isPrunable: true,
@@ -176,7 +177,7 @@ extension DesignSceneFixtures {
         path: path("tab-focus"), branch: "fix/tab-focus", upstream: "origin/fix/tab-focus",
         closedPR: WorktreeCleanPR(number: 131, isMerged: true, base: "main"), openPR: .none,
         status: cleanStatus,
-        containment: .patchEquivalent(target: "main"), operation: .none),
+        containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0),
       // 軸C: main worktree
       WorktreeCleanFacts(
         path: "\(home)/dev/storefront", branch: "main", isMain: true, openPR: .none),
@@ -193,6 +194,6 @@ extension WorktreeCleanFacts {
       path: path, branch: branch, head: head, isMain: isMain, isPrunable: isPrunable,
       lockReason: lockReason, upstream: upstream, track: track, closedPR: closedPR,
       openPR: openPR, status: status, containment: containment, operation: operation,
-      occupancy: occupancy, isProbing: isProbing)
+      submoduleCommits: submoduleCommits, occupancy: occupancy, isProbing: isProbing)
   }
 }

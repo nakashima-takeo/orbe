@@ -56,7 +56,7 @@ extension JobRunnerTests {
     try rival.make(for: worktree, in: repo)
   }
 
-  private func occupyQueue(of repo: TempGitRepo) throws -> () -> Void {
+  func occupyQueue(of repo: TempGitRepo) throws -> () -> Void {
     var leave: (() -> Void)?
     GitWorktreeQueue.enter(try repo.open().commonDir, handle: .init()) { leave = $0 }
     return try XCTUnwrap(leave)
@@ -80,6 +80,19 @@ extension JobRunnerTests {
       XCTAssertTrue(reason.hasSuffix("; " + rival.note(for: worktree)), reason)
       assertOnly(rival, isLeftOf: worktree, in: repo)
     }
+  }
+
+  func testCancellingWhileTheCreationWaitsEndsTheRunAtOnce() throws {
+    let repo = try openRepository()
+    let leave = try occupyQueue(of: repo)
+    try register("job", Self.location(), steps: [Self.shell("a", "true")])
+    let id = try start("job")
+    pumpMain(until: { (try? runner.store.worktree(of: id))?.state == .creating }, timeout: 20)
+    try runner.cancel(id)
+    XCTAssertEqual(try ended(id).status, .cancelled)
+    XCTAssertNil(try runner.store.worktree(of: id))
+    leave()
+    assertOnlyMain(in: repo.root)
   }
 
   /// 作成と片付けのどの時点で強制終了しても、使用者が次の起動の前に作ったものは残す。

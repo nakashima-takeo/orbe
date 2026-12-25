@@ -143,7 +143,8 @@ extension JobRunner {
   /// 操作の対象は、`change` の中で求める。始めに評価する予定が、実行と予定の回を変えることがある。`change` の 2 つ目の引数には、
   /// 実行の状態からは求められない、保存するものを加える。
   func perform<T>(
-    _ change: (inout ActiveJobRuns, inout JobStateChanges) throws -> T
+    _ change: (inout ActiveJobRuns, inout JobStateChanges) throws -> T,
+    then body: () -> Void = {}
   ) throws -> T {
     try prepareForOperation(at: currentTime())
     var next = runs
@@ -154,6 +155,7 @@ extension JobRunner {
       nextEvaluation = min(nextEvaluation, planned.startsAt)
       nextPlannedStart = min(nextPlannedStart ?? .distantFuture, planned.startsAt)
     }
+    body()
     follow(started)
     return result
   }

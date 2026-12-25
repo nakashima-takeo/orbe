@@ -116,14 +116,6 @@ private struct StepCheck {
     if let source = harness.continueFrom, let problem = problem(ofContinuing: source, in: step) {
       log.report("\(place).continueFrom", problem)
     }
-    let policies = harness.policies
-    if policies.interactionTimeoutSeconds != nil, policies.interaction == nil,
-      job.harness.interaction == .fail
-    {
-      log.report(
-        "\(place).interactionTimeoutSeconds",
-        "has no effect when interactionPolicy is fail (set by harness of the job)")
-    }
   }
 
   private func problem(ofContinuing source: String, in step: JobStep) -> String? {

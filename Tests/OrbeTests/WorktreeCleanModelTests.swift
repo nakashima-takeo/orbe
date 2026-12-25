@@ -20,7 +20,7 @@ final class WorktreeCleanModelTests: OrbeTestCase {
           path: "/wt/safe-a", branch: "feat/a", head: "aaa", track: .gone,
           openPR: .none, status: GitWorktreeStatusCounts(modified: 0, untracked: 0),
           containment: .patchEquivalent(target: "main"),
-          operation: .none),
+          operation: .none, submoduleCommits: 0),
         WorktreeCleanFacts(
           path: "/wt/safe-b", branch: "feat/b", head: "bbb", isPrunable: true, track: .gone,
           openPR: .none, containment: .patchEquivalent(target: "main")),
@@ -28,7 +28,7 @@ final class WorktreeCleanModelTests: OrbeTestCase {
           path: "/wt/caution", branch: "feat/c", head: "ccc", track: .gone,
           openPR: .none, status: GitWorktreeStatusCounts(modified: 0, untracked: 0),
           containment: .unmerged(count: 6),
-          operation: .none),
+          operation: .none, submoduleCommits: 0),
         WorktreeCleanFacts(path: "/repo", branch: "main", head: "ddd", isMain: true, openPR: .none),
       ])
   }
@@ -79,7 +79,7 @@ final class WorktreeCleanModelTests: OrbeTestCase {
           WorktreeCleanFacts(
             path: "/wt/detached", head: "eee",
             openPR: .none, status: GitWorktreeStatusCounts(modified: 0, untracked: 0),
-            containment: .patchEquivalent(target: "main"), operation: .none)
+            containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0)
         ]))
     m.toggleAtCursor()
     XCTAssertTrue(m.isChecked(m.rows[0]))
@@ -146,9 +146,13 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertEqual(
       m.requests(),
       [
-        CleanDeleteRequest(path: "/wt/safe-a", branch: "feat/a", head: "aaa", deleteBranch: true),
+        CleanDeleteRequest(
+          path: "/wt/safe-a", branch: "feat/a", head: "aaa", submoduleCommits: 0, deleteBranch: true
+        ),
         CleanDeleteRequest(path: "/wt/safe-b", branch: "feat/b", head: "bbb", deleteBranch: false),
-        CleanDeleteRequest(path: "/wt/caution", branch: "feat/c", head: "ccc", deleteBranch: true),
+        CleanDeleteRequest(
+          path: "/wt/caution", branch: "feat/c", head: "ccc", submoduleCommits: 0,
+          deleteBranch: true),
       ])
   }
 

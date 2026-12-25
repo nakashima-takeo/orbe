@@ -151,6 +151,39 @@ final class GitRunnerTimeoutTests: OrbeTestCase {
       "前提: 孫が pipe を握っていて EOF は来ていない（猶予で返った）")
   }
 
+  func testAStoppedRunWaitsForGitToExit() throws {
+    let (pending, exit) = try stopGitThatIgnoresTheSignal()
+    XCTAssertEqual(clock.advance(to: exit + -1), 0)
+    XCTAssertTrue(holds(for: 0.3) { pending.output == nil })
+    fixture.release()
+    let output = try result(of: pending)
+    XCTAssertTrue(output.timedOut)
+    XCTAssertTrue(output.exited)
+  }
+
+  func testAStoppedRunReturnsWhenGitDoesNotExit() throws {
+    let (pending, exit) = try stopGitThatIgnoresTheSignal()
+    clock.advance(to: exit)
+    let grace = try XCTUnwrap(clock.awaitSleeper(where: { $0.deadline != nil })?.deadline)
+    clock.advance(to: grace)
+    let output = try result(of: pending)
+    XCTAssertTrue(output.timedOut)
+    XCTAssertFalse(output.exited)
+    fixture.release()
+  }
+
+  private func stopGitThatIgnoresTheSignal() throws -> (Pending, exit: WaitClock.Instant) {
+    let script = try fixture.installScript(
+      "stubborn.sh", body: "trap '' TERM\n\(fixture.waitingBody)")
+    let pending = start(["-c", "alias.stubborn=!\(script)", "stubborn"])
+    XCTAssertTrue(fixture.waitUntilHung())
+    let idle = try XCTUnwrap(clock.awaitSleeper(where: { $0.deadline != nil })?.deadline)
+    clock.advance(to: idle)
+    let exit = try XCTUnwrap(clock.awaitSleeper(where: { $0.deadline != nil })?.deadline)
+    XCTAssertEqual(exit - idle, 60, accuracy: 0.001)
+    return (pending, exit)
+  }
+
   // MARK: - 後始末（git 自身の SIGTERM 処理に依存する事実。変わったら気づけるよう固定する）
 
   /// 打ち切った clone は宛先ディレクトリを残さない（SIGTERM を受けた git 自身が掃除する）。

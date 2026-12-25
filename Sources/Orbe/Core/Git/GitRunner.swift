@@ -17,7 +17,7 @@ final class GitRunner {
   /// 「1 バイトも出力が無いまま」この時間が過ぎたら打ち切る上限。経過時間ではなく無出力時間で
   /// 測るのは、巨大リポジトリの clone のような正当な長時間実行を切らないため——出力が流れている
   /// 間は延命し、何も起きていないときだけ切る。
-  private static let idleTimeout: TimeInterval = 120
+  static let idleTimeout: TimeInterval = 120
 
   /// 時刻の読みと、期限つきの待ちを通す時計。
   private let clock: WaitClock
@@ -27,7 +27,8 @@ final class GitRunner {
   /// git が自力で終わった後の両方でこの猶予を使う。**無期限に待つと、待ちそのものが新しい
   /// ハングになる**（切ったのに返らない／終わったのに返らない）。EOF が来ればそこで抜けるので、
   /// 孫を残さない実行がこの猶予を消費することはない。
-  private static let terminationGrace: TimeInterval = 2
+  static let terminationGrace: TimeInterval = 2
+  static let exitLimit: TimeInterval = 60
 
   init(clock: WaitClock = .wall) {
     self.clock = clock
@@ -38,25 +39,27 @@ final class GitRunner {
   /// - `environment`: 共通の環境に足す変数。
   /// - `onProgress`: stderr の行（`\r` と `\n` で割る）を届いた順に main で渡す。最後の行は `completion` より先に届く。
   /// - `handle`: 止める手。同じ手を続けて渡せば、何段かの実行を 1 つの手で止められる（止めた後の実行は起こさない）。
-  ///   無出力が `idleTimeout` 続いたら打ち切るかは手が決める（`Handle.isAttended`）。
+  ///   無出力が `idleTimeout` 続いたら打ち切るかは、手（`Handle.isAttended`）と `stopsWhenSilent` が決める。
   func run(
     _ args: [String], cwd: String, stdin: Data? = nil, environment: [String: String] = [:],
     onProgress: ((String) -> Void)? = nil, handle: Handle = Handle(),
-    completion: @escaping (Output) -> Void
+    stopsWhenSilent: Bool = true, completion: @escaping (Output) -> Void
   ) {
     run(
       args, cwd: cwd, stdin: stdin, environment: environment, onProgress: onProgress,
-      handle: handle, transform: { $0 }, completion: completion)
+      handle: handle, stopsWhenSilent: stopsWhenSilent, transform: { $0 }, completion: completion)
   }
 
   /// `run` の、結果を裏のスレッドで変換してから main へ返す形（大きな出力の解析を main に載せない）。
   func run<Value>(
     _ args: [String], cwd: String, stdin: Data? = nil, environment: [String: String] = [:],
     onProgress: ((String) -> Void)? = nil, handle: Handle = Handle(),
-    transform: @escaping (Output) -> Value, completion: @escaping (Value) -> Void
+    stopsWhenSilent: Bool = true, transform: @escaping (Output) -> Value,
+    completion: @escaping (Value) -> Void
   ) {
     let state = RunState(
-      clock: clock, idleTimeout: handle.isAttended ? nil : Self.idleTimeout,
+      clock: clock,
+      idleTimeout: stopsWhenSilent && !handle.isAttended ? Self.idleTimeout : nil,
       onStderrLine: onProgress.map { deliver in
         { line in DispatchQueue.main.async { deliver(line) } }
       })
@@ -98,45 +101,6 @@ final class GitRunner {
           state: state, handle: handle))
     }
     return handle
-  }
-
-  /// 実行を止める手。どのスレッドから何度呼んでもよい。止めると、走っている実行は SIGTERM で切り、
-  /// まだ起こしていない実行（この手を渡した後続の段も含む）は起こさずに「止めた」で返る。worktree の作成と削除の順番を
-  /// 待っているときも、待つのをやめて「止めた」で返る。
-  final class Handle: @unchecked Sendable {
-    /// 止められる人が見ているか。見ている手で走る実行は無出力で打ち切らない——hook・filter・署名・ネットの沈黙は
-    /// 「何も起きていない」ことを意味せず、止めるのは人に任せる。見ていない手（既定）は `idleTimeout` で打ち切る。
-    let isAttended: Bool
-    private let lock = NSLock()
-    private var cancelled = false
-    private var attached: [ObjectIdentifier: any GitCancellable] = [:]
-
-    init(attended: Bool = false) {
-      isAttended = attended
-    }
-
-    var isCancelled: Bool { lock.withLock { cancelled } }
-
-    func cancel() {
-      let targets = lock.withLock {
-        cancelled = true
-        return Array(attached.values)
-      }
-      for target in targets { target.cancel() }
-    }
-
-    /// 止める対象を手に結ぶ。既に止めていれば結ばずに false。
-    func attach(_ target: any GitCancellable) -> Bool {
-      lock.withLock {
-        guard !cancelled else { return false }
-        attached[ObjectIdentifier(target)] = target
-        return true
-      }
-    }
-
-    func detach(_ target: any GitCancellable) {
-      _ = lock.withLock { attached.removeValue(forKey: ObjectIdentifier(target)) }
-    }
   }
 
   /// git の起こし方——標準入力・共通の環境に足す変数・プロセスの QoS。
@@ -239,8 +203,10 @@ final class GitRunner {
     // transport helper）にも届く。届かないのはセッションごと抜けた孫（daemon 化した hook の子・
     // gpg-agent 等）だけで、そいつらは pipe を握ったまま残る。だから下の猶予が要る。
     process.terminate()
+    let exitDeadline = clock.now() + Self.exitLimit
+    while !state.hasExited, clock.now() < exitDeadline { state.wait(until: exitDeadline) }
     // 握られたままなら EOF は二度と来ない。猶予だけ与え、来なければ集めた分を持って返る。
-    let grace = clock.now() + Self.terminationGrace
+    let grace = (state.progress().exitedAt ?? clock.now()) + Self.terminationGrace
     while !state.progress().finished, clock.now() < grace { state.wait(until: grace) }
     return cancelled ? .cancelled : .timedOut
   }
@@ -391,9 +357,4 @@ final class GitRunner {
 
     func collected() -> (stdout: Data, stderr: Data) { lock.withLock { (stdout, stderr) } }
   }
-}
-
-/// `GitRunner.Handle` で止められるもの。`cancel` は、どのスレッドからも呼ばれる。
-protocol GitCancellable: AnyObject {
-  func cancel()
 }

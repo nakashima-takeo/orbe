@@ -13,6 +13,7 @@ struct CleanDeleteRequest: Equatable {
   let branch: String?
   /// 分類した時点の HEAD の oid。ブランチ削除はこの先端のときだけ通す。
   let head: String
+  var submoduleCommits: Int?
   let deleteBranch: Bool
   /// worktree は前の試行で消えている（`.branch` で失敗した行の再試行）。**残りはブランチ削除だけ**なので、
   /// 実体の無いパスへ status を実行して「未コミットの変更がある」と誤った理由で失敗するのを防ぐ。
@@ -37,6 +38,7 @@ enum CleanFailureStep: Equatable {
   case dirty
   /// 削除の直前に見た gitdir に停止中の git 操作が残っており、削除を実行する前に中止した。
   case operationInProgress
+  case submoduleCommits(Int?)
   /// 削除の直前に見た worktree の中に占有があり、削除を実行する前に中止した。
   case inUse(WorktreeOccupancy)
   /// `git worktree remove` が拒否された。
@@ -46,7 +48,7 @@ enum CleanFailureStep: Equatable {
 }
 
 /// 失敗 1 件。`log` は失敗行の 2 段目へ出す git の生 stderr（打ち切りならその文言、
-/// 実行前に止めた `.dirty`・`.operationInProgress`・`.inUse` では空）。
+/// 実行前に止めた `.dirty`・`.operationInProgress`・`.submoduleCommits`・`.inUse` では空）。
 struct CleanFailure: Equatable {
   let step: CleanFailureStep
   let log: String
@@ -78,6 +80,7 @@ enum CleanPhase: Equatable {
 
 /// 中断の唯一の入力。`cancel()` 後は次の 1 件を実行しない（実行を始めた分は追いかけない）。
 final class CleanRunToken {
-  private(set) var isCancelled = false
-  func cancel() { isCancelled = true }
+  let waiting = GitRunner.Handle()
+  var isCancelled: Bool { waiting.isCancelled }
+  func cancel() { waiting.cancel() }
 }

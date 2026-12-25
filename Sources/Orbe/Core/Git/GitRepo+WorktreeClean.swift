@@ -174,6 +174,7 @@ enum GitWorktreeRemoval<Refusal> {
   case removed
   case refused(Refusal)
   case failed(GitWorktreeCleanFailure)
+  case cancelled
 }
 
 extension GitRepo {
@@ -198,7 +199,8 @@ extension GitRepo {
     // 実体が消えた worktree でも起動できるよう、cwd は main worktree に置いて `-C` で対象を指す。
     runner.run(
       [
-        "--no-optional-locks", "-C", path, "status", "--porcelain",
+        "--no-optional-locks", "-c", "status.showUntrackedFiles=normal", "-C", path, "status",
+        "--porcelain",
         "--untracked-files=normal", "--ignore-submodules=none",
       ], cwd: root
     ) { output in
@@ -225,21 +227,26 @@ extension GitRepo {
   /// `--force` 1 個が外すのは「dirty」と「submodule」の 2 つ。dirty は呼び出し側が `check` の中で
   /// status で検証する。submodule は作業コピーと**その worktree 固有の submodule gitdir
   /// （`<common>/worktrees/<id>/modules/…`。common dir 直下ではなく、alternates も持たない独立の
-  /// オブジェクトストア）ごと消える**——safe 行は super のブランチのコミットが世界に残ること
-  /// （`refs/remotes/origin/*` からの到達性、または比較先への patch 等価）を通っており、
-  /// その前提のもとで submodule 側にだけ未 push が残る状態は成立しない。
+  /// オブジェクトストア）ごと消える**ので、そこにだけあるコミットも `check` の中で数える。
   /// locked は `-f` 1 個では外れないため、locked な worktree はそもそも安全確認を通さない。
   func removeWorktree<Refusal>(
-    path: String, unless check: @escaping (_ verdict: @escaping (Refusal?) -> Void) -> Void,
+    path: String, waiting: GitRunner.Handle = .init(),
+    unless check: @escaping (_ verdict: @escaping (Refusal?) -> Void) -> Void,
     completion: @escaping (GitWorktreeRemoval<Refusal>) -> Void
   ) {
-    GitWorktreeQueue.enter(commonDir, handle: .init()) { leave in
+    GitWorktreeQueue.enter(commonDir, handle: waiting) { leave in
+      guard !waiting.isCancelled else {
+        leave()
+        return completion(.cancelled)
+      }
       check { refusal in
         if let refusal {
           leave()
           return completion(.refused(refusal))
         }
-        self.runner.run(["worktree", "remove", "--force", path], cwd: self.root) { output in
+        self.runner.run(
+          ["worktree", "remove", "--force", path], cwd: self.root, stopsWhenSilent: false
+        ) { output in
           leave()
           completion(GitRepo.cleanFailure(output).map { .failed($0) } ?? .removed)
         }

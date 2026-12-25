@@ -32,6 +32,9 @@ struct WorktreeCleanChip: View {
         n, one: .worktreeCleanUncommittedOne, other: .worktreeCleanUncommittedOther)
     case .untracked(let n):
       return l10n.plural(n, one: .worktreeCleanUntrackedOne, other: .worktreeCleanUntrackedOther)
+    case .submoduleCommits(let n):
+      return l10n.plural(
+        n, one: .worktreeCleanSubmoduleCommitsOne, other: .worktreeCleanSubmoduleCommitsOther)
     case .inProgress(let operation):
       return l10n.format(.worktreeCleanInProgress, operation.name)
     case .prunable: return l10n.string(.worktreeCleanPrunable)

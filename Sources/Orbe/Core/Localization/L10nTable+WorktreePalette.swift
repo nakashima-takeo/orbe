@@ -87,6 +87,18 @@ extension L10n {
     .worktreeCleanFailedOperation: (
       "git 操作が進行中のため中止しました", "Stopped: a git operation is in progress"
     ),
+    .worktreeCleanFailedSubmoduleCommitsOne: (
+      "サブモジュールの未 push のコミットが %lld 件に増えたため中止しました",
+      "Stopped: submodules now have %lld unpushed commit"
+    ),
+    .worktreeCleanFailedSubmoduleCommitsOther: (
+      "サブモジュールの未 push のコミットが %lld 件に増えたため中止しました",
+      "Stopped: submodules now have %lld unpushed commits"
+    ),
+    .worktreeCleanFailedSubmoduleUnverified: (
+      "サブモジュールの未 push のコミットを確認できないため中止しました",
+      "Stopped: couldn't check submodules for unpushed commits"
+    ),
     .worktreeCleanFailedTabOpen: ("タブで使用中のため中止しました", "Stopped: in use by a tab"),
     .worktreeCleanFailedUnsavedDocument: (
       "エディターに未保存の変更があるため中止しました", "Stopped: there are unsaved changes in the editor"
@@ -101,6 +113,12 @@ extension L10n {
     .worktreeCleanUncommittedOther: ("未コミット %lld ファイル", "%lld uncommitted files"),
     .worktreeCleanUntrackedOne: ("untracked %lld ファイル", "%lld untracked file"),
     .worktreeCleanUntrackedOther: ("untracked %lld ファイル", "%lld untracked files"),
+    .worktreeCleanSubmoduleCommitsOne: (
+      "サブモジュールの未 push %lld 件", "%lld unpushed submodule commit"
+    ),
+    .worktreeCleanSubmoduleCommitsOther: (
+      "サブモジュールの未 push %lld 件", "%lld unpushed submodule commits"
+    ),
     .worktreeCleanInProgress: ("%@ 進行中", "%@ in progress"),
     .worktreeCleanOnRemote: ("リモート反映済み", "On remote"),
     .worktreeCleanUnpushed: ("未 push · ローカルのみ", "Unpushed · local only"),

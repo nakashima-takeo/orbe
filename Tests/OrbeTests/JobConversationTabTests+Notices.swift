@@ -96,6 +96,22 @@ extension JobConversationTabTests {
     XCTAssertNil(shown)
   }
 
+  func testAFailureInFullScreenIsShownAfterLeavingIt() throws {
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    window.isFullScreen = true
+    let id = try fail("job")
+
+    operate()
+    wc.attentionStore.transient = nil
+    operate()
+    wc.remindOfJobs(isFrontmost: true)
+    XCTAssertNil(shown, "メニューバーが隠れている間に出し直した")
+
+    window.isFullScreen = false
+    operate()
+    XCTAssertEqual(shown?.event, .failed(run: id))
+  }
+
   /// 戻る前にやり直した実行の失敗は、もう知らせない。
   func testARerunFailureIsNotShownAgain() throws {
     let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
@@ -114,6 +130,20 @@ extension JobConversationTabTests {
     wc.remindOfJobs(isFrontmost: true)
 
     XCTAssertNil(shown)
+  }
+
+  func testARunThatFailsAgainAtOnceIsShownAgain() throws {
+    let id = try start(
+      ["params": ["blank": ["type": "string", "default": " "]]],
+      steps: [JobRunnerTests.agent("a", "{{params.blank}}")])
+    XCTAssertEqual(shown?.event, .failed(run: id), "前提")
+    _ = try runner.rerun(id)
+    XCTAssertNil(runner.runs[id], "前提: その場で失敗している")
+
+    wc.attentionStore.transient = nil
+    operate()
+
+    XCTAssertEqual(shown?.event, .failed(run: id))
   }
 
   /// 見落としたきっかけの問題は、失敗より先に、1 回だけ知らせ直す。直った問題は出さない。

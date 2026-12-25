@@ -152,9 +152,8 @@ extension GitRepo {
   /// 読む表示で、行末に装飾が付く（部分クローンではフィルタ名 `[blob:none]` が足される）ので、行の
   /// 形では読まない。remote は通常 1〜3 本で、プロセスが本数ぶん増えても数 ms で済む。
   func remotes(completion: @escaping ([String: String]?) -> Void) {
-    runner.run(["remote"], cwd: root) { listed in
-      guard listed.isSuccess else { return completion(nil) }
-      let names = listed.stdoutText.split(separator: "\n").map(String.init)
+    remoteNames { names in
+      guard let names else { return completion(nil) }
       var urls: [String: String] = [:]
       var unreadable = false
       let group = DispatchGroup()
@@ -167,6 +166,13 @@ extension GitRepo {
         }
       }
       group.notify(queue: .main) { completion(unreadable ? nil : urls) }
+    }
+  }
+
+  func remoteNames(completion: @escaping ([String]?) -> Void) {
+    runner.run(["remote"], cwd: root) { output in
+      completion(
+        output.isSuccess ? output.stdoutText.split(separator: "\n").map(String.init) : nil)
     }
   }
 
@@ -229,9 +235,15 @@ extension GitRepo {
     path: String, base: String, newBranch: GitNewBranch?, mainWorktree: String,
     handle: GitRunner.Handle = .init(), completion: @escaping (GitFailure?) -> Void
   ) {
-    createWorktree(at: path, mainWorktree: mainWorktree, handle: handle, completion: completion) {
-      self.runWorktreeAdd(
-        path: path, base: base, newBranch: newBranch, handle: handle, completion: $0)
+    createWorktree(
+      at: path, mainWorktree: mainWorktree, handle: handle, completion: completion
+    ) { done in
+      self.runWorktreeAdd(path: path, base: base, newBranch: newBranch, handle: handle) {
+        // post-checkout hook は worktree が出来上がった**後**に走る。hook が返らず打ち切った場合、
+        // worktree 自体は完成している。失敗として返すと、実在する worktree を指したまま再実行が
+        // `fatal: a branch named 'x' already exists` で詰む——直した数より多く壊す。実体があるなら成功。
+        if case .hookTimedOut = $0 { done(nil) } else { done($0) }
+      }
     }
   }
 
@@ -267,7 +279,7 @@ extension GitRepo {
     path: String, base: String, newBranch: GitNewBranch?, handle: GitRunner.Handle,
     completion: @escaping (GitFailure?) -> Void
   ) {
-    var args = ["worktree", "add", "--quiet"]
+    var args = ["worktree", "add"]
     if let newBranch {
       args += ["-b", newBranch.name, newBranch.tracksBase ? "--track" : "--no-track"]
     }
@@ -278,16 +290,11 @@ extension GitRepo {
         completion(nil)
         return
       }
-      // post-checkout hook は worktree が出来上がった**後**に走る。hook が返らず打ち切った場合、
-      // worktree 自体は完成している。失敗として返すと、実在する worktree を指したまま再実行が
-      // `fatal: a branch named 'x' already exists` で詰む——直した数より多く壊す。実体があるなら成功。
-      //
-      // ただし実体の有無が「checkout 完走」を意味するのは **git が終了した後**だけ。git は `.git` を
+      // 実体の有無が「checkout 完走」を意味するのは **git が終了した後**だけ。git は `.git` を
       // checkout の前に書き、打ち切られると作りかけを自分で消す。猶予内に終了を観測できなかった場合の
       // `.git` は「まだ checkout 中」か「今まさに消している最中」でありうるので、読み替えてはいけない。
       if output.timedOut, output.exited, GitRepo.worktreeIsPresent(at: path) {
-        completion(nil)
-        return
+        return completion(.hookTimedOut("post-checkout"))
       }
       // 作れなかった worktree は git が自分で消すので、出来上がっているなら、失敗したのは最後に走る hook。
       if output.ending == .completed, !wasIntact,
@@ -295,10 +302,18 @@ extension GitRepo {
       {
         return completion(
           .hook(
-            "post-checkout", status: output.status, output: GitRepo.failureReason(of: output)))
+            "post-checkout", status: output.status,
+            output: GitRepo.hookOutput(ofWorktreeAdd: output.stderrText)))
       }
       completion(GitRepo.failure(from: output))
     }
+  }
+
+  private static func hookOutput(ofWorktreeAdd stderr: String) -> String {
+    let own = ["Preparing worktree (", "Updating files:", "Filtering content:"]
+    let lines = stderr.split(whereSeparator: \.isNewline)
+      .filter { line in !own.contains(where: line.hasPrefix) }
+    return lines.isEmpty ? "" : essentialFailureReason(lines.joined(separator: "\n"))
   }
 
   /// リンク worktree の実体（`<path>/.git` はリンク先を書いたファイル）。
