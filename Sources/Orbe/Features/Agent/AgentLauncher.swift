@@ -218,8 +218,6 @@ final class AgentLauncher {
     model.beginInstalling()
     let shellPATH =
       catalog.resolvedPATH.isEmpty ? ShellPATH.shared.value() : catalog.resolvedPATH
-    let commandSet = Set(commands)
-    var succeeded: [String] = []
     installProc = AgentPluginInstaller.run(
       pluginDir: plugin.dir, pluginName: plugin.name, commands: commands,
       shellPATH: shellPATH,
@@ -227,25 +225,22 @@ final class AgentLauncher {
         switch event {
         case .start(let cli): self?.appModel?.onboarding?.setStatus(cli, .installing)
         case .done(let cli, let ok):
-          if ok, commandSet.contains(cli) {
-            succeeded.append(cli)
-          }
           self?.appModel?.onboarding?.setStatus(cli, ok ? .done : .failed)
         case .skip(let cli): self?.appModel?.onboarding?.setStatus(cli, .skipped)
         }
       },
       onComplete: { [weak self] in
-        self?.completeOnboarding(digest: plugin.digest, succeededCommands: succeeded)
+        self?.completeOnboarding(digest: plugin.digest)
       })
   }
 
-  private func completeOnboarding(digest: String, succeededCommands: [String]) {
+  private func completeOnboarding(digest: String) {
     installProc = nil
     if let model = appModel?.onboarding, model.hasInstalls, !model.hasFailures {
       AppStatePersistence.update { state in
         state.agentPluginsInstalled = true
         var digests = state.registeredAgentPluginDigests ?? [:]
-        for cli in succeededCommands {
+        for cli in model.agentCommands where model.statuses[cli] == .done {
           digests[cli] = digest
         }
         state.registeredAgentPluginDigests = digests

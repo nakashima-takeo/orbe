@@ -253,7 +253,10 @@ extension AgentLauncherTests {
         fi
       done
       """)
-    try runOnboardingUntilDismissed()
+    let partialModel = try runOnboardingUntilDismissed()
+    XCTAssertEqual(invocations, [["claude", "codex"]], "前提: 一部失敗ケースの install.sh 実行")
+    XCTAssertEqual(
+      partialModel.statuses, ["claude": .done, "codex": .failed], "前提: claude 完了・codex 失敗")
     XCTAssertNil(AppStatePersistence.load()?.agentPluginsInstalled, "一部失敗では完了印を残さない")
     XCTAssertNil(registeredDigests, "一部失敗では指紋を残さない")
 
@@ -264,12 +267,17 @@ extension AgentLauncherTests {
         echo "skip-no-cli $cli"
       done
       """)
-    try runOnboardingUntilDismissed()
+    let skippedModel = try runOnboardingUntilDismissed()
+    XCTAssertEqual(
+      invocations, [["claude", "codex"], ["claude", "codex"]],
+      "前提: 全スキップケースの install.sh 実行")
+    XCTAssertEqual(
+      skippedModel.statuses, ["claude": .skipped, "codex": .skipped], "前提: 全 CLI スキップ")
     XCTAssertNil(AppStatePersistence.load()?.agentPluginsInstalled, "全スキップでは完了印を残さない")
     XCTAssertNil(registeredDigests, "全スキップでは指紋を残さない")
   }
 
-  private func runOnboardingUntilDismissed() throws {
+  private func runOnboardingUntilDismissed() throws -> OnboardingModel {
     AppStatePersistence.save(AppStateFile())
     let launcher = makeSyncingLauncher()
     let appModel = AppShellModel(statusModel: StatusRowModel(), content: NSView())
@@ -280,5 +288,6 @@ extension AgentLauncherTests {
     let onboarding = try XCTUnwrap(appModel.onboarding)
     onboarding.activate()
     pumpMain(until: { appModel.onboarding == nil }, "オンボーディング終了")
+    return onboarding
   }
 }
