@@ -23,7 +23,7 @@ extension JobRunnerTests {
   }
 
   /// 会話を今動かしている CLI。
-  private func cli(of run: JobRun, _ step: String) throws -> HarnessAgentKind {
+  func cli(of run: JobRun, _ step: String) throws -> HarnessAgentKind {
     let conversation = try XCTUnwrap(run.result(step)?.conversation)
     return try harness.conversationStore.loadConversation(id: conversation.uuidString)
       .sessions[0].kind

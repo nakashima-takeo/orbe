@@ -123,6 +123,7 @@ extension JobRunner {
   }
 
   private func open(_ running: RunningConversation, _ request: JobConversations.Request) async {
+    startDeadline(running)
     do {
       let opening = try await harness.prepare(request)
       guard running.end == nil else { return }
@@ -131,7 +132,6 @@ extension JobRunner {
         throw JobConversations.Unavailable(reason: "could not record the conversation: \(error)")
       }
       running.isAssigned = true
-      startDeadline(running)
       try await harness.takeFromTab(running.id)
       guard running.end == nil else { return }
       let hub = try await harness.open(

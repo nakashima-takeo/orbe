@@ -14,7 +14,7 @@ extension JobRunnerTests {
   }
 
   /// 今から `seconds` 後の予約が張られるのを待って返す。
-  private func reservation(
+  func reservation(
     after seconds: TimeInterval, _ message: String, file: StaticString = #filePath,
     line: UInt = #line
   ) throws -> ManualClock.Reservation {

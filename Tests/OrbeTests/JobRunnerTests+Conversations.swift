@@ -146,22 +146,6 @@ extension JobRunnerTests {
     }
   }
 
-  func testAnAgentWithoutItsAdapterFailsWithAnEnglishReason() throws {
-    try Support.stageBundledOrbeMcp()
-    let settings = EffectiveSettings(SettingsLayer())
-    harness.effectiveSettingsForWorkspace = { _ in settings }
-    openRunner()
-    try registerUnchecked("named", steps: [Self.agent("a", "!say x", ["cli": "codex"])])
-    try registerUnchecked("any", steps: [Self.agent("a", "!say x")])
-
-    XCTAssertEqual(
-      try ended(start("named")).steps["a"]?.reason,
-      "codex cannot be used: ACP adapter for codex was not found.")
-    XCTAssertEqual(
-      try ended(start("any")).steps["a"]?.reason,
-      "no agent CLI can be used: No available ACP adapter was found.")
-  }
-
   // MARK: - 確認待ち
 
   /// 確認待ちの間は時間の上限が進まず、答えると続きから動く。
