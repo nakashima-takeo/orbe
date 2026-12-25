@@ -27,7 +27,8 @@ extension EditorPaneView: TextSurfaceHost {
     switch decision {
     case .allow(let target):
       target.open { [weak self] url, lines in
-        self?.openTextLink(url, lines: lines, heading: heading, link: link)
+        let target = lines.map(DocumentTarget.pointed) ?? heading.map(DocumentTarget.heading)
+        self?.openTextLink(url, at: target, link: link)
       }
     case .confirm(let url):
       UntrustedLinkAlert.confirm(
@@ -42,9 +43,7 @@ extension EditorPaneView: TextSurfaceHost {
 
   /// テキストファイルリンクを開く。連の根が属する worktree とは別の worktree（同じリポジトリの別 worktree や
   /// 入れ子リポジトリを含む）に属する場合は、そのリポジトリの設定での git 起動を避けるため確認シートを挟む。
-  private func openTextLink(
-    _ url: URL, lines: UntrustedLink.LineTarget?, heading: String?, link: UntrustedLink
-  ) {
+  private func openTextLink(_ url: URL, at target: DocumentTarget?, link: UntrustedLink) {
     let directory = (GitWorktreeRoot.normalizedPath(url.path) as NSString).deletingLastPathComponent
     let fileWorktreeRoot = GitWorktreeRoot.locate(cwd: directory)
     let groupWorktreeRoot = GitWorktreeRoot.locate(cwd: tree.root)
@@ -54,11 +53,11 @@ extension EditorPaneView: TextSurfaceHost {
         language: localization.language, in: window,
         message: L10n.string(.linkConfirmMessageExternalGitRepo, localization.language)
       ) { [weak self] in
-        self?.open(url, as: .pinned, lines: lines, heading: heading)
+        self?.open(url, as: .pinned, at: target)
       }
       return
     }
-    open(url, as: .pinned, lines: lines, heading: heading)
+    open(url, as: .pinned, at: target)
   }
 
   func hoveredLinkDidChange(_ url: String?, at windowPoint: NSPoint?) {
