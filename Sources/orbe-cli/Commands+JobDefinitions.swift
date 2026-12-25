@@ -36,7 +36,7 @@ let jobDefinitionUsageNotes = """
   times in the next --days days (1 to 366, default 31), at most 1000. It exits
   with 1 when the definition has an error.
   delete refuses a job that another job calls or starts after. Deleting a job
-  also deletes its run history.
+  also interrupts its unfinished runs and deletes its run history.
   export prints the jobs of a workspace with the calendars and resources they
   use. import only adds: it leaves identical entries as they are, and changes
   nothing at all when an entry with the same id has different content.
