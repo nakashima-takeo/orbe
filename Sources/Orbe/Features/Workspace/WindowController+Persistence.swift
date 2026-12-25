@@ -17,11 +17,11 @@ extension WindowController {
         state.tabs, activeTab: state.activeTab, seen: &seenConversationIds)
       let keys = filteredTabs.map { GitWorktreeRoot.root(of: $0.cwd) }
       let groupStates = state.groupStates(keys: keys)
-      for (var tab, key) in zip(filteredTabs, keys) {
-        if let tabId = tab.id, !seenTabIds.insert(tabId).inserted { tab.id = nil }
+      for (tab, key) in zip(filteredTabs, keys) {
+        let savedId = tab.id.flatMap { seenTabIds.insert($0).inserted ? $0 : nil }
         let group =
           group(forKey: key, in: ws) ?? makeGroup(key: key, state: groupStates[key]?.editor)
-        ws.tabs.append(makeTab(from: tab, group: group, in: ws))
+        ws.tabs.append(makeTab(id: savedId ?? tabIds.next(), from: tab, group: group, in: ws))
       }
       if let activeIndex, ws.tabs.indices.contains(activeIndex) {
         ws.selection = .tab(ws.tabs[activeIndex])
@@ -54,8 +54,9 @@ extension WindowController {
     return (filtered, min(max(0, target), filtered.count - 1))
   }
 
-  func makeTab(from state: TabState, group: TabGroup, in workspace: Workspace) -> WorkspaceTab {
-    let id = state.id ?? tabIds.next()
+  func makeTab(
+    id: Int, from state: TabState, group: TabGroup, in workspace: Workspace
+  ) -> WorkspaceTab {
     switch state.payload {
     case .terminal(let agent):
       let resume: WorkspaceTab.ResumeSpawn = { [weak self, weak workspace] session in
@@ -79,7 +80,8 @@ extension WindowController {
   func restoreDormantTab(_ state: TabState, intoWorkspaceAt index: Int) -> TabRef? {
     guard !isTerminatingHarness, workspaces.indices.contains(index) else { return nil }
     let ws = workspaces[index]
-    let tab = makeTab(from: state, group: group(for: state.cwd, in: ws), in: ws)
+    let tab = makeTab(
+      id: tabIds.next(), from: state, group: group(for: state.cwd, in: ws), in: ws)
     _ = store.insertTabUnselected(tab, intoWorkspaceAt: index)
     if index == activeWorkspace, ws.selectedTab === tab {
       renderSelection()

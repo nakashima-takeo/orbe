@@ -33,7 +33,8 @@ extension WindowController {
       cwd: cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex), agent: session,
       explicitTitle: nil)
     let ws = workspaces[workspaceIndex]
-    let tab = makeTab(from: state, group: group(for: state.cwd, in: ws), in: ws)
+    let tab = makeTab(
+      id: tabIds.next(), from: state, group: group(for: state.cwd, in: ws), in: ws)
     return place(tab, workspaceIndex: workspaceIndex, selection: .tab)
   }
 
