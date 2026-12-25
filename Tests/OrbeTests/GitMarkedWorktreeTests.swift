@@ -142,7 +142,7 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     XCTAssertEqual(failure, .hook("post-checkout", status: 4, output: "why"))
     XCTAssertEqual(
       failure.text(LocalizationStore(language: .ja)),
-      "post-checkout フックが終了コード 4 で失敗しました\nwhy")
+      "post-checkout フックが終了コード 4 で失敗しました: why")
     for (branch, base) in [("b", "main"), ("c", "missing")] {
       guard case .reason(let reason) = try create(branch, base: base) else {
         return XCTFail("git の失敗を hook の失敗とした")

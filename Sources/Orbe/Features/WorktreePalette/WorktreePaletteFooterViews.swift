@@ -101,7 +101,7 @@ struct WorktreePaletteFooter: View {
     } else if model.isAwaitingItemBranch {
       WorktreePaletteBusyLabel(text: l10n.string(.worktreePaletteCheckingBranch))
     } else if model.mode != .clean, let error = model.errorMessage {
-      Text(error).foregroundStyle(Color.theme.danger)
+      Text(error).foregroundStyle(Color.theme.danger).help(error)
     } else if model.activePane == .rail {
       PaletteActionLine(
         key: nil, template: l10n.string(.worktreePaletteRailExec),
