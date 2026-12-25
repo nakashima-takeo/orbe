@@ -5,9 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ジョブの知らせを出し直す順番と、タブの知らせとの重なり。
 extension JobConversationTabTests {
-  /// いちばん長く待っている確認待ちを、見ている会話を除いて、音を鳴らさずに知らせ直す。ほかの知らせが出ている間は替えない。
   func testMissedWaitsAreShownAgainWithoutReplacingAPill() throws {
     _ = try start("!permission deploy", job: "first")
     let first = try XCTUnwrap(awaitJobPill().jobNotice)
@@ -33,8 +31,6 @@ extension JobConversationTabTests {
     XCTAssertEqual(shown?.event, .failed(run: failed), "確認待ちが、失敗の知らせを消した")
   }
 
-  /// Orbe が前面に無い間の失敗は、ほかのアプリの後ろで Orbe をスクロールしても見ていたとみなさず、前面に戻ったときに 1 回だけ、
-  /// 確認待ちより先に知らせ直す。
   func testMissedFailuresAreShownOnceWhenOrbeReturnsToTheFront() throws {
     let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
     window.isKey = false
@@ -63,7 +59,6 @@ extension JobConversationTabTests {
     XCTAssertEqual(try playedSounds(), sounds)
   }
 
-  /// Orbe を前面にしたまま席を外した間の失敗は、ピルが消えた後の最初の操作で、1 回だけ、音を鳴らさずに知らせ直す。
   func testAFailureMissedAtTheFrontIsShownAtTheNextOperation() throws {
     let id = try fail("job")
     wc.attentionStore.transient = nil
@@ -80,7 +75,6 @@ extension JobConversationTabTests {
     XCTAssertNil(shown, "2 回出し直した")
   }
 
-  /// 失敗のピルが出ている間に Orbe を操作していれば、見ていたとみなす。操作する前に次の知らせに替わった失敗は、見ていたとみなさない。
   func testAFailureShownWhileOperatingIsNotShownAgain() throws {
     let replaced = try fail("replaced")
     _ = try fail("seen")
@@ -112,7 +106,6 @@ extension JobConversationTabTests {
     XCTAssertEqual(shown?.event, .failed(run: id))
   }
 
-  /// 戻る前にやり直した実行の失敗は、もう知らせない。
   func testARerunFailureIsNotShownAgain() throws {
     let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
     window.isKey = false
@@ -146,7 +139,6 @@ extension JobConversationTabTests {
     XCTAssertEqual(shown?.event, .failed(run: id))
   }
 
-  /// 見落としたきっかけの問題は、失敗より先に、1 回だけ知らせ直す。直った問題は出さない。
   func testMissedTriggerProblemsComeBeforeFailures() throws {
     try misfire("fixed")
     try misfire("older")
@@ -170,7 +162,6 @@ extension JobConversationTabTests {
     XCTAssertNil(shown)
   }
 
-  /// きっかけの問題には、開く会話が無い。
   func testClickingATriggerProblemGoesToTheWorkspaceOfTheJob() throws {
     try misfire("job")
     let notice = try XCTUnwrap(shown)
@@ -183,7 +174,6 @@ extension JobConversationTabTests {
     XCTAssertEqual(wc.current.id, workspace)
   }
 
-  /// 会話のタブを開いていても、知らせるのはジョブだけ。タブの状態の変化としては知らせず、確認待ちも結果も 1 回ずつになる。
   func testAnOpenTabDoesNotRepeatTheNotices() throws {
     let id = try start("!permission first\n!permission second\n!stop refusal")
     let first = try XCTUnwrap(awaitJobPill().jobNotice)
@@ -209,12 +199,10 @@ extension JobConversationTabTests {
     return others
   }
 
-  /// Orbe のウィンドウでマウスの中ボタンを押す。ウィンドウを画面に出していないので、中のビューには届かない。
   private func operate() { NSApp.sendEvent(.mouse(.otherMouseDown, at: .zero, in: wc.window)) }
 
   private func expirePill() { wc.attentionStore.transient?.expiresAt = Date() }
 
-  /// ジョブを失敗させ、その知らせが出るまで待つ。
   private func fail(_ job: String) throws -> UUID {
     let id = try start(steps: [JobRunnerTests.shell("a", "false")], job: job)
     try awaitRun(id)
@@ -222,7 +210,6 @@ extension JobConversationTabTests {
     return id
   }
 
-  /// ジョブと同じ名前のイベントで `when` の計算を誤りにし、その知らせが出るまで待つ。
   private func misfire(_ job: String) throws {
     let trigger = JobRunnerTests.event(["event": job, "when": "trigger.payload > 0"])
     _ = try runner.setJob(

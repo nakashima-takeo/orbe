@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 一時停止した状態での起動。起動した側は、子が動き出す前に、番号を記録できる。
 extension BackgroundProcessTests {
   private func status(of pid: pid_t) -> Int32? {
     var info = proc_bsdinfo()
@@ -13,7 +12,6 @@ extension BackgroundProcessTests {
     return Int32(info.pbi_status)
   }
 
-  /// 動かすまで、子は何も実行しない。上限は、動かしてから数える。
   func testASuspendedChildRunsOnlyAfterItIsResumed() throws {
     let ran = scratch("ran")
     let process = timed(spec(": > '\(ran)'; exec sleep 30"))

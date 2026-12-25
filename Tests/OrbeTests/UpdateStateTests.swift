@@ -3,8 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// アップデート状態モデルの遷移規則。とくに「トーストは readyToRestart 遷移時に
-/// 1 バージョンにつき一度だけ」という契約を固定する。
 final class UpdateStateTests: OrbeTestCase {
 
   private func makeState() -> UpdateState { UpdateState(currentVersion: "0.1.0") }
@@ -39,8 +37,6 @@ final class UpdateStateTests: OrbeTestCase {
     XCTAssertEqual(state.phase, .downloading(received: 100, total: 100))
   }
 
-  /// トーストは時間で消えない——明示的な dismiss（✕・今すぐ再起動・変更内容）だけが下ろす。
-  /// 時間経過に相当する状態イベント（再チェック・セッション終了）を挟んでも立ったまま。
   func testToastPersistsUntilExplicitDismiss() {
     let state = makeState()
     state.markReady(ready())
@@ -54,8 +50,6 @@ final class UpdateStateTests: OrbeTestCase {
     XCTAssertFalse(state.toastVisible, "明示的な dismiss だけが下ろす")
   }
 
-  /// トーストは readyToRestart への遷移時に一度だけ。閉じた後の再 markReady（再確認・resume）では
-  /// 同一バージョンなら再表示しない（設定の状態カードには残る）。別バージョンなら再び一度だけ出る。
   func testToastShowsOncePerVersion() {
     let state = makeState()
     XCTAssertFalse(state.toastVisible)
@@ -71,9 +65,6 @@ final class UpdateStateTests: OrbeTestCase {
     XCTAssertTrue(state.toastVisible, "別バージョンなら再び一度だけ出る")
   }
 
-  /// セッション終了（dismissUpdateInstallation）は進行中の見かけ（確認中・DL中）だけを、適用待ちが
-  /// あれば readyToRestart、無ければ idle へ畳み、確定状態は残す——崩れると設定の状態カード（真実の
-  /// 置き場）が適用待ちのビルドを見失うか、確定した結果を消す。
   func testSettleTransientPhase() {
     let state = makeState()
     state.beginCheck()
@@ -85,11 +76,11 @@ final class UpdateStateTests: OrbeTestCase {
     XCTAssertEqual(state.phase, .idle, "ready 前の DL 中断も idle へ")
 
     state.markReady(ready())
-    state.beginCheck()  // 適用待ちのまま再確認し、更新の提示なしで終わる
+    state.beginCheck()
     state.settleTransientPhase()
     XCTAssertEqual(state.phase, .readyToRestart, "適用待ちがあれば確認中からもそこへ戻す")
 
-    state.beginDownload()  // resume 中の中断
+    state.beginDownload()
     state.settleTransientPhase()
     XCTAssertEqual(state.phase, .readyToRestart, "適用待ちがあれば DL 中からもそこへ戻す")
 
@@ -98,13 +89,12 @@ final class UpdateStateTests: OrbeTestCase {
     XCTAssertEqual(state.phase, .upToDate, "確定状態（最新）は畳まない")
   }
 
-  /// トグルの didSet はバックエンドへ流れる（同値代入では流れない）。
   func testToggleCallbacksFireOnChange() {
     let state = makeState()
     var received: [Bool] = []
     state.onAutoCheckChange = { received.append($0) }
 
-    state.autoCheck = true  // 既定と同値 → 流れない
+    state.autoCheck = true
     XCTAssertEqual(received, [])
 
     state.autoCheck = false
@@ -112,9 +102,6 @@ final class UpdateStateTests: OrbeTestCase {
     XCTAssertEqual(received, [false, true])
   }
 
-  /// 可否の決め方（`UpdaterService` が写す規則そのもの）。「updater が起動していない」と
-  /// 「セッションが進行中」は別の値に解決する——両方を false へ潰すと、確認が走っていない
-  /// dev ビルドで UI が「確認中…」を名乗ってしまう。
   func testCheckAvailabilityResolvesUnstartedApartFromBusy() {
     XCTAssertEqual(
       UpdateState.CheckAvailability.resolve(started: true, updaterCanCheck: true), .available)

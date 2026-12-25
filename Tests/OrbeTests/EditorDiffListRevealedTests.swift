@@ -6,11 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 一覧で見せたファイルより上に、見えている上端のファイルがあり、その本文が替わるとき——見せたファイルを画面の同じ所に保ち、
-/// 利用者が操作した後は、上端のファイルの読んでいた行を保つ。
-///
-/// 壊れると何が起きるか: 上端のファイルの差分が読み直されると、見せたファイルが画面の下へ押し出される。スクロールして読み
-/// 始めた後に、読んでいるファイルの上の方が書き換わると、読んでいた行が動く。
 @MainActor
 final class EditorDiffListRevealedTests: OrbeTestCase {
   func testReplacingTheTopFileKeepsTheRevealedFileUntilUserInput() throws {

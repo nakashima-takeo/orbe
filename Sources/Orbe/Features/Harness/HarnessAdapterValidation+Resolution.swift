@@ -23,7 +23,6 @@ extension HarnessAdapterPathValidator {
     var lastMode: mode_t = S_IFDIR
   }
 
-  /// 単一 `currentFD` を維持したまま要素単位に symlink を解決し、`..` 時は `dirIDStack` で親同一性を照合する。
   static func resolveComponentByComponent(
     _ initialComponents: [String],
     rootFD: Int32,
@@ -88,7 +87,6 @@ extension HarnessAdapterPathValidator {
       let target = try readRelativeSymlinkTarget(
         parentFD: state.currentFD, name: comp, displayPath: probePath,
         maxBytes: limits.maxTargetBytes)
-      // POSIX `dir/` ≡ `dir/.`: 末尾 `/` は後続 `"."` として積み、通常ファイルへの末尾 `/` のみ拒否する。
       if target.trailingSlash { state.pending.append(".") }
       for seg in target.segments.reversed() { state.pending.append(seg) }
       return

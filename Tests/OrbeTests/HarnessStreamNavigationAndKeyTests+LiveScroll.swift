@@ -15,8 +15,6 @@ struct ObservedSessionStreamHost: View {
 }
 
 extension HarnessStreamNavigationAndKeyTests {
-  /// 稼働中セッションの実スクロール往復で、最下部表示中はコンポーザー上段の進行中行が非表示、
-  /// 上スクロール離脱時にのみ表示へ転じ、`jumpToBottom()` で最下部へ復帰すると再び消えることを守る。
   func testLiveStreamScrollAwayShowsComposerLiveStatusAndJumpToBottomHidesIt() throws {
     let sessions = [
       HarnessStreamSessionSummary(
@@ -32,7 +30,6 @@ extension HarnessStreamNavigationAndKeyTests {
     let (window, scrollView) = try mountStreamScrollWindow(model: model)
     defer { window.contentView = nil }
 
-    // 1. 最下部到達時はコンポーザー上段の進行中行は非表示。
     model.updateBottomPin(true, in: "s1")
     requestAutoFollow(model)
     pumpMain(
@@ -50,7 +47,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertFalse(model.showsComposerLiveStatus, "最下部表示中はコンポーザー上段の進行中行を出さない")
     XCTAssertFalse(tracker.visibleItemIDs.isEmpty, "ビューの可視通知が表示中の項目として届く")
 
-    // 2. 手動で十分上へスクロールして離脱するとコンポーザー上段の進行中行が現れる。
     scrollManuallyUp(scrollView: scrollView, window: window)
     pumpMain(
       until: {
@@ -60,7 +56,6 @@ extension HarnessStreamNavigationAndKeyTests {
       timeout: Support.timeout, "上スクロール離脱でコンポーザー上段の進行中行が現れる")
     XCTAssertFalse(tracker.isPinnedToBottom)
 
-    // 3. jumpToBottom() で最下部へ復帰すると再びコンポーザー上段の進行中行が消える。
     model.jumpToBottom()
     pumpMain(
       until: {
@@ -89,8 +84,6 @@ extension HarnessStreamNavigationAndKeyTests {
     flush(window)
   }
 
-  /// 同一セッション内で末尾進行中行が非表示→表示へ転じたときだけ下端ピン自動追従を発行し、
-  /// セッション切替時の表示やピン解除中は発行しないこと、および非ストリーム画面での `jumpToBottom()` 抑止を守る。
   func testApplyLiveActivityAutoScrollsOnlyOnSameSessionAppearAndJumpToBottomGuardsNonStream()
     throws
   {
@@ -107,12 +100,10 @@ extension HarnessStreamNavigationAndKeyTests {
       mode: .active(phase: .waitingResponse, tool: nil, thoughtExcerpt: nil, startedAt: nil),
       displayedPhase: .waitingResponse)
 
-    // 1. セッション切替で稼働中セッションへ移る経路（allowsAutoScrollOnAppear: false）では自動追従しない。
     model.inspectSession("s2")
     XCTAssertTrue(model.liveActivity.showsInline)
     XCTAssertNil(model.sessionStates["s2"]?.scrollRequest, "セッション切替では自動追従要求を発行しない")
 
-    // 2. 同一セッション内で非表示→表示へ転じると下端ピン中のみ bottomAnchorId へ追従要求を出す。
     model.inspectSession(nil)
     model.updateNearBottom(true, in: "s1")
     XCTAssertFalse(model.liveActivity.showsInline)
@@ -123,20 +114,17 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertFalse(appearReq.animated)
     model.consumeScrollRequest(serial: appearReq.serial, in: "s1")
 
-    // 既に表示中のフェーズ更新では再発行しない。
     model.applyLiveActivity(
       HarnessStreamLiveActivity(
         mode: .active(phase: .streaming, tool: nil, thoughtExcerpt: nil, startedAt: nil),
         displayedPhase: .streaming))
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest)
 
-    // ピン解除中は非表示→表示へ転じても追従要求を出さない。
     model.applyLiveActivity(.hidden)
     model.updateBottomPin(false, in: "s1")
     model.applyLiveActivity(active)
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "ピン解除中は出現追従しない")
 
-    // 3. 非ストリーム画面（.draft / .statePanel）では jumpToBottom() が何もしない。
     for nonStreamMode in [HarnessStreamScreenMode.draft(banner: nil), .statePanel(.dormant)] {
       let other = HarnessStreamModel.preview(screenMode: nonStreamMode)
       other.jumpToBottom()
@@ -144,11 +132,6 @@ extension HarnessStreamNavigationAndKeyTests {
     }
   }
 
-  /// 実 `HarnessSessionStreamView` でのスクロール調停を守る:
-  /// 1. 1 画面未満の短い稼働ストリームへ初回追従しても未計測による誤離脱を起こさない
-  /// 2. 同一マウント内で末尾進行中行が非表示→表示へ転じたとき下端ピン中なら追従し誤離脱へチラつかない
-  /// 3. 最下部で作業まとめ行を展開したときは自動スクロールせず閲覧位置を保ち自然に離脱へ移る
-  /// 4. 初回マウント時点で既に稼働中の長いセッションは勝手に最下端へ引き戻さない
   func testLiveInlineAppearFollowsBottomPinWhileInitialMountAndLogExpandDoNotForceScroll() throws {
     let working = liveScrollSummary(state: .working)
     let idle = liveScrollSummary(state: .idle)
@@ -331,7 +314,6 @@ extension HarnessStreamNavigationAndKeyTests {
     return nil
   }
 
-  /// 自動追従と同じ経路の末尾移動を要求する。
   func requestAutoFollow(_ model: HarnessStreamModel) {
     model.requestScroll(
       to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false,

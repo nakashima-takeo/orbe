@@ -6,9 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 横へ送っていた折り返さない文書は、個別の差分からでも一覧の差分からでも、戻ると差分へ行く前の横の位置に在る。
-///
-/// 壊れると何が起きるか: 長い行の右側を読んでいた文書が、差分を見て戻るたびに左端へ戻る。
 extension EditorDiffTests {
   func testAnUnwrappedDocumentComesBackFromItsDiffAtItsSidewaysPosition() throws {
     let scrolled = try scrolledSideways()
@@ -37,16 +34,12 @@ extension EditorDiffTests {
     try assertComesBack(scrolled)
   }
 
-  // MARK: - 足場
-
-  /// 横へ送った文書と、その横の位置。
   private struct Scrolled {
     let tab: WorkspaceTab
     let document: EditorDocument
     let x: Double
   }
 
-  /// 長い行の作業ツリーの変更 a.txt を、折り返さない見え方の Files で開いて横へ送る。
   private func scrolledSideways() throws -> Scrolled {
     let lines = (0..<60).map { "line \($0) " + String(repeating: "x", count: 300) }
     try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
@@ -59,7 +52,6 @@ extension EditorDiffTests {
     tab.group.editor.selectScreen(.files)
     tab.group.view.editor.layoutSubtreeIfNeeded()
     let surface = try engine(document.surface)
-    // 横の範囲は描画スレッドが組んだ行で測る——撮影はその場で出してコマを組む。
     pumpMain(
       until: {
         _ = surface.snapshot()
@@ -71,7 +63,6 @@ extension EditorDiffTests {
     return Scrolled(tab: tab, document: document, x: surface.scrollPosition.x)
   }
 
-  /// 文書を Files で見せ直すと、差分へ行く前の横の位置に在る。
   private func assertComesBack(_ scrolled: Scrolled, line: UInt = #line) throws {
     scrolled.tab.group.editor.show(scrolled.document)
     scrolled.tab.group.view.editor.layoutSubtreeIfNeeded()

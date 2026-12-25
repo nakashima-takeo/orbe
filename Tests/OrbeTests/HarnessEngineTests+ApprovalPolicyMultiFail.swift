@@ -4,15 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 承認ポリシー適用に複数の子が同時に失敗したとき、1 体目の隔離待機窓の最中でも 2 体目を同期封鎖する境界を守る。
-///
-/// 壊れると何が起きるか: 2 体目の失敗子が 1 体目の待機完了まで許可要求や MCP ツールを通してしまう。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// 2 体の失敗子（`s2`・`s3`）が同時に隔離対象となったとき、1 体目 `s2` が `cancel` 受信後の
-  /// 待機窓に留まっている最中に 2 体目 `s3` が同期封鎖され、既存問い合わせ閉鎖・`cancel` 到達・
-  /// 遅延許可と遅延 MCP ツール遮断が 1 体目の待機完了前に完結する。
   func testMultipleFailedChildrenAreSealedSynchronouslyBeforeFirstCancelGraceEnds() throws {
     let dir = TestScratch.caseDir
     let paths = MultiFailPaths(
@@ -59,7 +53,6 @@ extension HarnessEngineTests {
     var switchRes: HarnessSetApprovalPolicyResult?
     Task { @MainActor in switchRes = await hub.setApprovalPolicy(.never) }
 
-    // 1 体目 s2 が待機窓にいる最中（s2Release 未解放）に 2 体目 s3 の同期封鎖・cancel・遅延遮断が完了する。
     pumpMain(
       until: { FileManager.default.fileExists(atPath: paths.s3ProbeDone) },
       timeout: Support.timeout, "1 体目の待機窓中に 2 体目の遅延プローブと cancel 受信が完了する")
@@ -79,8 +72,6 @@ extension HarnessEngineTests {
     XCTAssertFalse(hasAutoApprovedEntry(in: hub, sessionId: "s3"))
   }
 
-  /// 継続ターン待ち（`hasPendingTurnContinuation`）のみを抱える子が承認ポリシー `.never` 切替に失敗したとき、
-  /// 稼働中サブツリーとして隔離・親へ失敗報告され、配下の孫が持つ未回答許可が誤って自動承認されないことを守る。
   func testPendingTurnContinuationChildApprovalFailureIsolatesSubtreeAndCancelsGrandchildPerm()
     throws
   {
@@ -88,8 +79,6 @@ extension HarnessEngineTests {
     let hub = try openContinuationIsolationHub(s3PermLogPath: s3PermLog)
     defer { Support.shutdown(hub) }
 
-    // 子 s2 が孫 s3 を起動してターンを終え（turn == nil, process == .ready, waits == [.child("s3")]）、
-    // 孫 s3 が未回答の許可待ちで静止した状態を作る。
     hub.submitHuman("spawn:parent-worker:spawn:grand-worker:perm:grand-perm:allow_once")
     pumpMain(
       until: {

@@ -1,10 +1,7 @@
 import SwiftUI
 
-/// Stash ポップオーバーの中身（項目カードの一覧・その場編集・下端の追加の行）。器（`GlassPanel`）と位置は
-/// `HarnessAnchoredPopoverOverlay` が与える。
 struct HarnessStashPopoverCard: View {
   @Bindable var model: HarnessStashPopoverModel
-  /// 器に許す最大の高さ。一覧は追加の行を引いた残りと `310pt` の小さい方で内部スクロールする。
   let maxHeight: CGFloat
   @FocusState private var focused: Bool
   @State private var listHeight: CGFloat = 0
@@ -125,7 +122,6 @@ struct HarnessStashPopoverCard: View {
     }
   }
 
-  /// 追加欄の最大の行数。追加欄は一覧と違って器の中でスクロールしないため、ボタンまで器に収まる行数に抑える。
   private var addMaxLines: Int {
     let nonEditorHeight =
       Theme.Stroke.hairline * 3
@@ -175,13 +171,11 @@ struct HarnessStashPopoverCard: View {
     }
   }
 
-  /// 送ると予約になる間は、送信先を示す。
   private var sendLabel: String {
     l10n.string(model.stream.queuesHumanInput ? .harnessStashSendToQueue : .harnessStashSend)
   }
 }
 
-/// 項目の編集欄と、下端の追加欄（複数行の入力欄と右寄せのボタン列）。
 private struct HarnessStashEditorView: View {
   @Bindable var model: HarnessStashPopoverModel
   let maxLines: Int
@@ -272,7 +266,6 @@ private struct HarnessStashEditorButton: View {
     return isHovered ? Color.theme.textPrimary : Color.theme.textMuted
   }
 
-  /// 押せない主ボタンは、入力欄の送信ボタンと同じ待機中の配色にする。
   private var fill: Color {
     if isPrimary {
       return isEnabled

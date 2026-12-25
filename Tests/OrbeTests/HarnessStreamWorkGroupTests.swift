@@ -4,12 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 確定済み作業ステップの静的集約（ツール・思考・孤立遅延差分・スキル受付・委譲・子報告・子質問・
-/// 回答記録/配信・組保留/配信）、付随記録（自動許可）の吸収範囲、構造イベントと途中待ち完了の分断/透過、
-/// 進行中回答のみを合成する `PendingProjection`、ロール併記と ID 一意性を守る。
 @MainActor
 final class HarnessStreamWorkGroupTests: OrbeTestCase {
-  /// 連続する実作業ステップは 1 グループへ集約され、内訳（初出順）・合計 diff・失敗件数・思考のみ判定が一致する。
   func testConsecutiveWorkStepsFoldIntoOneGroupWithBreakdownDiffAndFailures() throws {
     let items = mapCommitted([
       human("直してください。"),
@@ -51,8 +47,6 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     XCTAssertEqual(thoughts.steps.map(\.id), ["wg-10-thought-0", "wg-10-thought-1"])
   }
 
-  /// 自動許可は実作業 1 件以上の区間でだけ付随記録として吸収され、ステップ数と内訳に数えない。
-  /// 実作業 0 件の区間（モデル切替など構造行の直前）では作業まとめ行にせず 1 行ログとして露出する。
   func testAutoApprovedIsAbsorbedOnlyAlongsidePrimaryWork() throws {
     let items = mapCommitted([
       human("編集してください。"),
@@ -81,8 +75,6 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     XCTAssertEqual(lone.id, "c-6")
   }
 
-  /// 進行中ツール・思考は表示列へ混ぜず、進行中回答のみを `p-message-0` として合成する。
-  /// 先行する進行中ツールが消えても進行中回答 ID は変わらない。
   func testPendingProjectsOnlyMessagesAndKeepsMessageIdAcrossToolRemoval() {
     let committed = HarnessStreamEntryMapper.mapCommitted([human("依頼")], context: context())
     let onlyTools = HarnessStreamEntryMapper.composeDisplayedItems(
@@ -114,8 +106,6 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     XCTAssertEqual(after.items.last?.turnIndex, 0, "進行中回答は確定最終ターンに属する")
   }
 
-  /// 構造イベントとメタなし通常着地完了は作業グループを分断し、初回接続・空の配信/未配信・接続解放・途中待ち完了は分断しない。
-  /// 委譲・子報告・質問・回答・組操作は作業サマリへ静的集約される。
   func testStructuralEntriesSplitWhileTransparentAndWorkEntriesMerge() throws {
     for (label, entry) in structuralBoundaryEntries() {
       let groups = mapCommitted([
@@ -165,8 +155,6 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     XCTAssertEqual(group.delegatedRoles, ["plan", "reviewer"], "重複排除・初出順でロール名を併記する")
   }
 
-  /// 子・孫セッションの再開接続（`resumed: true`）は非表示かつ作業グループを分断しない一方、
-  /// 親セッションの再開接続と、親・子とも 2 回目以降の非再開接続は構造ログとして露出し作業区間を分断する。
   func testConnectedTransparencyDiffersBetweenChildResumedAndRootOrLaterFresh() throws {
     let resumedBetweenTools: [HarnessEntry] = [
       .connected(connected(resumed: false)),
@@ -175,18 +163,15 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
       .tool(tool("b", kind: "read", output: "y")),
     ]
 
-    // 1. 子・孫の再開接続は透過（ログ非表示・作業グループ非分断）。
     let childResumed = mapCommitted(resumedBetweenTools, isRoot: false)
     XCTAssertEqual(childResumed.map(\.id), ["wg-1"], "子の再開接続はログを出さず前後の作業を 1 グループに保つ")
     XCTAssertTrue(childResumed.standaloneLogs.isEmpty)
     XCTAssertEqual(childResumed.workGroups.first?.workStepCount, 2)
 
-    // 2. 対照: 親の再開接続は構造ログとして露出し作業グループを分断する。
     let rootResumed = mapCommitted(resumedBetweenTools, isRoot: true)
     XCTAssertEqual(rootResumed.map(\.id), ["wg-1", "c-2", "wg-3"], "親の再開接続は構造行として区間を分断する")
     XCTAssertEqual(rootResumed.standaloneLogs.first?.note, .key(.harnessLogNoteReconnected))
 
-    // 3. 対照: 2 回目以降の非再開接続は親・子いずれでも構造ログとして露出し作業グループを分断する。
     let laterFreshEntries: [HarnessEntry] = [
       .connected(connected(resumed: false)),
       .tool(tool("a", kind: "read", output: "x")),
@@ -201,7 +186,6 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
       XCTAssertEqual(laterFresh.standaloneLogs.first?.note, .key(.harnessLogNoteConnected))
     }
 
-    // 4. 子で初回が再開接続、2 回目が非再開接続の順でも、初回は透過・2 回目は露出分断する。
     let childResumedThenFresh = mapCommitted(
       [
         .connected(connected(resumed: true)),
@@ -215,9 +199,6 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     XCTAssertEqual(childResumedThenFresh.standaloneLogs.first?.note, .key(.harnessLogNoteConnected))
   }
 
-  /// 単一 `.delivered` バッチ内で作業ステップと構造行（`.childFailed`）が混在して分断しても、
-  /// 開始サブインデックス付き ID（`wg-<entry>-<sub>`）によりグループ ID とステップ ID が衝突しない。
-  /// 先行ツールと合流した直後のバッチ内分断および `agentResumed` 単独の `delegatedRoles` も検証する。
   func testMixedDeliveredBatchSplitsWithUniqueSubIndexedGroupIds() throws {
     let items = mapCommitted([
       .delivered(items: [
@@ -236,7 +217,6 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
       first.usesSingleStepDirectBody, "openSessionId を持つ単一子報告はステップ行を経由して開く › を出す")
     XCTAssertTrue(first.isExpandable)
 
-    // 先行ツール（wg-0）へ先頭 .childDone が合流しつつ、同一 .delivered 内の後続分断は wg-1-2 になる。
     let withPrecedingTool = mapCommitted([
       .tool(tool("t1", kind: "read", output: "ok")),
       .delivered(items: [
@@ -253,7 +233,6 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     XCTAssertEqual(splitSecond.steps.map(\.id), ["wg-1-2-c-1-2"])
     XCTAssertEqual(splitSecond.delegatedRoles, ["reviewer"])
 
-    // agentResumed 単独でも役割ありは役割名、役割なし（未知子）は子 ID を delegatedRoles へ収集する。
     let resumedNamed = try unwrapWorkGroup(
       mapCommitted([.agentResumed(child: "s2", childKind: .agy, group: nil)]).first)
     XCTAssertEqual(resumedNamed.delegatedRoles, ["plan"])

@@ -1,16 +1,13 @@
 import Foundation
 import OrbeEditorCore
 
-/// 3 層差分の錨・行座標の相互変換（`layeredAnchor` / `layeredLineRow`）。
 extension DiffRows {
-  /// 3 層並び（`side` なら並列の右、そうでなければインライン）の新しい側の面の位置 `top` を `HEAD` 側の錨に直す。
   static func layeredAnchor(
     at top: LineRow, _ layers: LayeredCorrespondence, side: Bool
   ) -> Anchor {
     LayeredMap(layers, side: side).anchor(at: top)
   }
 
-  /// `HEAD` 側の錨 `anchor` を 3 層並びの新しい側の面の位置に戻す（`layeredAnchor` の逆）。
   static func layeredLineRow(
     of anchor: Anchor, _ layers: LayeredCorrespondence, side: Bool
   ) -> LineRow {
@@ -70,7 +67,6 @@ extension DiffRows.LayeredMap {
     return line >= 0 ? LineRow(line: line, segment: segment) : LineRow(line: 0)
   }
 
-  /// `HEAD` 行の直前に並ぶ余剰行（文書行または境上の差し込み行の連なり）。正逆変換の双方が共有する。
   private enum ExtraRun {
     case document(Range<Int>)
     case inserted(boundary: Int, range: Range<Int>, total: Int)
@@ -170,7 +166,6 @@ extension DiffRows.LayeredMap {
         lastBoundary = boundary
         boundaryCursor = boundary == seg.worktree.lowerBound ? stagedCount : 0
         if boundary > seg.worktree.lowerBound && boundary < seg.worktree.upperBound {
-          // 厳密内部の境には他セグメントも上段も重ならないため、同じ境の連続ハンクだけを合算する。
           var total = 0
           var index = hunkIndex
           while index < uHunks.count, unstagedBoundary(of: uHunks[index]) == boundary {

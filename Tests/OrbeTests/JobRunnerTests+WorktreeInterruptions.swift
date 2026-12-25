@@ -4,9 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 作業場の作成と片付けの途中で、中断・終了・強制終了・保存の失敗が起きたときと、同じリポジトリか作業場を、ほかのものも使うとき。
 extension JobRunnerTests {
-  /// 作業場の作成が `post-checkout` で止まるリポジトリを、ワークスペースのフォルダにする。
   func openHangingRepository(isTimed: Bool = false) throws -> GitHangFixture {
     let fixture = try GitHangFixture()
     try fixture.installHook("post-checkout", body: fixture.waitingBody)
@@ -15,7 +13,6 @@ extension JobRunnerTests {
     return fixture
   }
 
-  /// 登録もブランチも、main のほかに残っていない。
   func assertOnlyMain(
     in root: String, file: StaticString = #filePath, line: UInt = #line
   ) {
@@ -26,8 +23,6 @@ extension JobRunnerTests {
       worktrees, file: file, line: line)
     XCTAssertEqual(git(["branch", "--format=%(refname:short)"]), "main\n", file: file, line: line)
   }
-
-  // MARK: - 作成の途中
 
   func testCancellingWhileTheWorktreeIsMadeLeavesNothing() throws {
     let fixture = try openHangingRepository()
@@ -72,7 +67,6 @@ extension JobRunnerTests {
     assertOnlyMain(in: fixture.root)
   }
 
-  /// 終了は、作りかけを片付けるのを待つ。
   func testQuittingWaitsForTheHalfMadeWorktreeToBeRemoved() throws {
     let fixture = try openHangingRepository()
     try register("job", Self.location(), steps: [Self.shell("a", "true")])
@@ -91,7 +85,6 @@ extension JobRunnerTests {
     assertOnlyMain(in: fixture.root)
   }
 
-  /// 作っている途中で強制終了すると、次の起動で、理由つきの中断にし、作りかけを片付ける。
   func testAHalfMadeWorktreeIsRemovedAtTheNextLaunch() throws {
     let repo = try openRepository()
     let gate = try CommandGate()
@@ -100,7 +93,6 @@ extension JobRunnerTests {
       let id = try start("job")
       pumpMain(until: { runner.runs[id]?.directory != nil })
       let path = try worktree(of: id).path
-      // 作り終えたことを保存する前と、作っている途中の、2 つの時点を作る。
       try execute(
         "UPDATE runs SET worktree_state = 'creating', directory = NULL WHERE id = '\(id)'")
       if !isIntact {
@@ -118,7 +110,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 作ることを記録できなければ、作らない。
   func testAWorktreeThatCannotBeRecordedIsNotMade() throws {
     let repo = try openRepository()
     try register("job", Self.location(), steps: [Self.shell("a", "true")])
@@ -133,7 +124,6 @@ extension JobRunnerTests {
     assertOnlyMain(in: repo.root)
   }
 
-  /// 作り終えたことを保存できるまで、ステップを始めない。
   func testStepsWaitUntilTheFinishedWorktreeIsSaved() throws {
     let fixture = try openHangingRepository(isTimed: true)
     try register("job", Self.location(), steps: [Self.shell("a", "touch '\(path("ran"))'")])
@@ -151,9 +141,6 @@ extension JobRunnerTests {
     assertOnlyMain(in: fixture.root)
   }
 
-  // MARK: - 片付けの途中
-
-  /// 消している途中で強制終了すると、次の起動で、残りを片付ける。
   func testAHalfRemovedWorktreeIsRemovedAtTheNextLaunch() throws {
     let repo = try openRepository()
     try register("job", Self.location("keep"), steps: [Self.shell("a", "true")])
@@ -184,7 +171,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 消すことを記録できなければ、消さずに、時間をおいてやり直す。
   func testAWorktreeIsNotRemovedUntilItsRemovalIsRecorded() throws {
     let repo = try TempGitRepo()
     folders[Self.workspace] = repo.root
@@ -221,7 +207,6 @@ extension JobRunnerTests {
     XCTAssertTrue(reason.contains("Permission denied"), reason)
   }
 
-  /// リポジトリが無ければ、作業場を消さずに残す。
   func testAWorktreeIsKeptWhenItsRepositoryIsGone() throws {
     let repo = try openRepository()
     let gate = try CommandGate()
@@ -236,9 +221,6 @@ extension JobRunnerTests {
     XCTAssertTrue(FileManager.default.fileExists(atPath: worktree.path))
   }
 
-  // MARK: - ほかの使い手と、消したジョブ
-
-  /// 同じリポジトリの worktree を、同時にいくつ作り、消しても、失敗しない。
   func testManyJobsOfOneRepositoryMakeAndRemoveWorktreesTogether() throws {
     let repo = try openRepository()
     let jobs = (0..<8).map { "job\($0)" }
@@ -246,7 +228,6 @@ extension JobRunnerTests {
       try register(job, Self.location(), steps: [Self.shell("a", "echo x > x; rm x")])
     }
     let runs = try jobs.map { try start($0) }
-    // worktree パレットと同じ関数で、ジョブと同時に作り、消す。
     let git = try XCTUnwrap(try gitResult { GitRepo.open(cwd: repo.root, completion: $0) })
     var removed = 0
     for path in (0..<4).map({ path("other-\($0)") }) {
@@ -265,7 +246,6 @@ extension JobRunnerTests {
     XCTAssertEqual(repo.git(["branch", "--format=%(refname:short)"]).stdoutText, "main\n")
   }
 
-  /// 前の起動のプロセスが、まだ動いているかもしれない作業場は残す。
   func testAWorktreeWithAProcessPossiblyLeftRunningIsKept() throws {
     folders[Self.workspace] = try TempGitRepo().root
     openRunner(isTimed: true)
@@ -286,7 +266,6 @@ extension JobRunnerTests {
     XCTAssertTrue(FileManager.default.fileExists(atPath: worktree.path))
   }
 
-  /// 削除の順番を待つ間に開いたタブも、見落とさない。
   func testATabOpenedWhileTheRemovalWaitsKeepsTheWorktree() throws {
     let repo = try openRepository()
     let gate = try CommandGate()
@@ -309,7 +288,6 @@ extension JobRunnerTests {
     XCTAssertEqual(settled.reason, "a tab is open in it: \(path)")
   }
 
-  /// 続いている実行のフォルダと、片付けの済んでいない作業場は、使用中として渡る。
   func testFoldersUsedByJobsAreReportedUntilTheWorktreeIsSettled() throws {
     _ = try openRepository()
     let gate = try CommandGate()
@@ -324,7 +302,6 @@ extension JobRunnerTests {
     XCTAssertEqual(runner.foldersInUse(), [])
   }
 
-  /// 消したジョブの作業場も、方針どおりに片付けてから、履歴を消す。残した作業場には触れない。
   func testDeletingAJobSettlesItsWorktreeFirst() throws {
     let repo = try openRepository()
     try register("kept", Self.location("keep"), steps: [Self.shell("a", "true")])
@@ -345,9 +322,6 @@ extension JobRunnerTests {
     XCTAssertTrue(hasBranch(kept.branch, in: repo))
   }
 
-  // MARK: - AI のステップ
-
-  /// AI も作業場の中で動き、続きの会話も同じ場所で動く。会話のプロセスが止まってから、作業場を消す。
   func testAgentStepsWorkInTheWorktree() throws {
     try HarnessEngineTestSupport.stageBundledOrbeMcp()
     let repo = try openRepository()
@@ -371,7 +345,6 @@ extension JobRunnerTests {
     assertRemoved(worktree, from: repo)
   }
 
-  /// 強制終了で残った AI を止めてから、作業場を片付ける。
   func testAnAgentLeftInAWorktreeIsStoppedBeforeTheWorktreeIsRemoved() throws {
     try HarnessEngineTestSupport.stageBundledOrbeMcp()
     let repo = try openRepository()

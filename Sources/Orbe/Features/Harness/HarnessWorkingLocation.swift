@@ -1,15 +1,10 @@
 import Foundation
 
-/// ハーネス会話の作業場所（フッター帯左のフォルダ名・ブランチ名と、ツールチップのフルパス）。
 struct HarnessWorkingLocation: Equatable, Sendable {
-  /// フォルダ名（worktree ルート・git の外は末尾ディレクトリ名、ホーム直下は `~`、ルート配下は `<ルート名>/<相対パス>`）。
   let folderName: String
-  /// ホームを `~` へ短縮したフルパス。
   let fullPath: String
-  /// worktree が checkout しているブランチ（git の外・detached・読めないときは `nil`）。
   let branch: String?
 
-  /// cwd から作業場所を同期で求める。`.git` と `HEAD` をファイルとして読むだけで、サブプロセスを起動しない。
   static func resolve(cwd: String, home: String = NSHomeDirectory()) -> HarnessWorkingLocation? {
     guard !cwd.isEmpty else { return nil }
     let root = GitWorktreeRoot.locate(cwd: cwd)
@@ -20,7 +15,6 @@ struct HarnessWorkingLocation: Equatable, Sendable {
       home: GitWorktreeRoot.normalizedPath(home))
   }
 
-  /// 正規化済みの cwd・worktree ルート・ブランチから表示値を組む（ファイルを読まない）。
   static func make(
     cwd: String, worktreeRoot: String?, branch: String?, home: String
   ) -> HarnessWorkingLocation {

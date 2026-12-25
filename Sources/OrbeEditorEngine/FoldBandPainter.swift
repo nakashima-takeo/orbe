@@ -2,8 +2,6 @@ import AppKit
 import CoreText
 import OrbeEditorCore
 
-/// 畳みの帯（`FoldBand`）を描く共通構造——単一面（`FrameBuilder.wide`）と並列（`StackDecor.Piece.layers`）の
-/// 両方が同じ層順（`boxes → images → text → color`）で共有する。
 struct FoldBandPainter {
   struct Context {
     let scale: Double
@@ -30,7 +28,6 @@ struct FoldBandPainter {
   let rect: Rect
   let context: Context
 
-  /// 帯 1 本を `layers` へ積む。
   func paint(into layers: inout WideFrame) {
     let s = context.scale
     let width = CGFloat(rect.widthPt)

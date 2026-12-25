@@ -1,7 +1,6 @@
 import Foundation
 import zlib
 
-/// テスト用のローカル `.tar.gz` 合成ビルダー（ustar / oldgnu / PAX / GNU Long / 連結 gzip 検証用）。
 enum HarnessAdapterTarGzBuilder {
   enum Format {
     case ustar
@@ -12,7 +11,7 @@ enum HarnessAdapterTarGzBuilder {
   struct HeaderSpec {
     var name: String = ""
     var mode: UInt16 = 0o644
-    var typeflag: UInt8 = 0x30  // '0'
+    var typeflag: UInt8 = 0x30
     var linkname: String = ""
     var prefix: String = ""
     var format: Format = .ustar

@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 未接続の `codex` に対する `initialize` → `quota/status` の最小交換（`HarnessACPProbeExchange`）を、実プロセスの
-/// Fake ACP で守る。
-///
-/// 壊れると何が起きるか: 未ログインの `codex` を一時失敗と取り違え、30 秒ごとにアダプタを起動し直す。応答しない
-/// アダプタが時間切れ後も残る。アダプタが途中で落ちると取得が上限時間まで返らず「取得中…」が続く。
 final class HarnessStandaloneUsageProviderTests: OrbeTestCase {
   private static let codexQuotaJSON =
     #"{"pools":[{"poolId":"codex","state":"available","meters":["#
@@ -45,8 +40,6 @@ final class HarnessStandaloneUsageProviderTests: OrbeTestCase {
     }
   }
 
-  /// `initialize` で `quota` を広告したアダプタから `quota/status` を受け取り、`codex` の基本枠へ正規化する。
-  /// 広告が無い・枠が空のときは確定した未提供になる。
   func testExchangeLoadsQuotaAndTreatsMissingCapabilityOrEmptyPoolsAsUnavailable() throws {
     let provider = makeProvider()
     guard
@@ -65,7 +58,6 @@ final class HarnessStandaloneUsageProviderTests: OrbeTestCase {
       "枠が空")
   }
 
-  /// 認証要求（`-32000`）・不正要求（`-32600`）・未対応（`-32601`）は確定した未提供、それ以外のエラーは一時失敗に分ける。
   func testErrorCodesSplitIntoUnavailableAndFailed() throws {
     let provider = makeProvider()
     for code in [-32000, -32600, -32601] {
@@ -80,7 +72,6 @@ final class HarnessStandaloneUsageProviderTests: OrbeTestCase {
     }
   }
 
-  /// 応答しない `quota/status` は上限時間で一時失敗として返り、アダプタのプロセスを停止する。
   func testTimeoutStopsAndReapsHangingAdapter() throws {
     let pidFile = TestScratch.caseDir.appendingPathComponent("adapter.pid").path
     let command = try writeScript(
@@ -95,7 +86,6 @@ final class HarnessStandaloneUsageProviderTests: OrbeTestCase {
     XCTAssertTrue(HarnessTestSupport.waitForProcessExit(pid), "時間切れのアダプタを停止する")
   }
 
-  /// 応答前にアダプタが終了すると、待機中の要求をすべて解き、上限時間を待たずに一時失敗として返る。
   func testAdapterExitResumesPendingRequestWithoutWaitingForTimeout() throws {
     let command = try writeScript("exit-on-request.sh", "read -r _line\nexit 0")
     let provider = makeProvider(timeout: 30)

@@ -3,12 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// git の設定 `remote.pushDefault` が、Issue のブランチを探す remote の順序に反映されること。
-///
-/// 壊れると何が起きるか: 自分の fork へ push する設定のクローンで、fork に push 済みの `issue/<N>` を開けず、同名の
-/// 別のブランチを作ろうとして失敗する。
 extension WorktreePaletteRemoteLedgerProviderTests {
-  /// `remote.pushDefault` が origin 以外を指すなら、その remote が push 先で、Issue のブランチをそこから開く。
   func testTheWorkBranchIsOpenedFromTheRemoteOfPushDefault() throws {
     addRemote("origin", "org/r")
     addRemote("fork", "me/r")

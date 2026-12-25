@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `PermissionRequest` の合成（`deny` 優先・`allow` は後続の `deny` が無いことを確かめて確定・取消時は先行の `allow` を捨てる）と、
-/// 子プロセスの起動条件（標準入力・作業ディレクトリ・環境変数・`PATH` 解決）・取消と終了時の停止を守る。
-///
-/// 壊れると何が起きるか。後続のフックが拒否したツールが自動許可される。取り消した要求に古い `allow` が適用される。
-/// 終了後もフックの子が残る。フックがパッケージ外の作業ディレクトリや Orbe 内部の環境変数を受け取る。
 @MainActor
 final class HarnessHookRunnerTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -33,7 +28,6 @@ final class HarnessHookRunnerTests: OrbeTestCase {
       limits: limits, pathProvider: { "/usr/bin:/bin" }, logSink: { logs.append($0) })
   }
 
-  /// `body` を実行するハンドラ。
   func hook(
     _ name: String, _ body: String, event: HarnessHookEvent = .permissionRequest
   ) throws -> HarnessExtensionRuntimeHook {
@@ -158,7 +152,6 @@ final class HarnessHookRunnerTests: OrbeTestCase {
     XCTAssertEqual(count(), 2, "保留上限を超えた分は捨てる")
   }
 
-  /// 順番待ちのフックも待ち、ほかの会話のフックは待たない。
   func testWaitingForAConversationCoversItsQueuedHooksOnly() throws {
     let release = scratch("release")
     let done = scratch("done")

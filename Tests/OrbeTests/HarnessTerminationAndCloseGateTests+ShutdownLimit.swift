@@ -4,9 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 終了を待つ時間の上限。止まらないプロセスが 1 つあると、アプリが終わらなくなるのを防ぐ。
 extension HarnessTerminationAndCloseGateTests {
-  /// 上限を過ぎたら、止まりきっていなくても終了を確定する。後から止まっても、もう一度は返さない。
   func testQuitGoesOnOnceWhenAProcessOutlivesTheLimit() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(
@@ -48,7 +46,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(delegate.terminationState, .readyToTerminate)
     FileManager.default.createFile(atPath: allowExit, contents: Data())
     pumpMain(until: { !registry.hasAnyLiveEntries }, "子の停止が終わらない")
-    // 無視された 2 度目の確定は、どこにも現れないので、終わりを待てない。
     XCTAssertTrue(holds(for: 0.5) { replies == [true] }, "終了を 2 度確定している: \(replies)")
   }
 }

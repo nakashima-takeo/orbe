@@ -3,11 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 空き容量が無いときの開き方。
-///
-/// 壊れると何が起きるか: 空き容量を使い切ったまま強制終了すると、次の起動で、健全な DB の中身が空に見える。
 extension StateDatabaseTests {
-  /// 強制終了では、確定した変更が、本体へ書き戻されずに付属ファイルに残る。
   func testChangesLeftByACrashAreReadOnAFullDisk() throws {
     func open(_ folder: URL) throws -> SQLiteDatabase {
       try XCTUnwrap(

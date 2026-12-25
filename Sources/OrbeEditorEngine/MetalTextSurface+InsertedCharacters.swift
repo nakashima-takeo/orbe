@@ -1,8 +1,6 @@
 import Foundation
 import OrbeEditorCore
 
-/// 行の中へ差し込む字（→ `SurfaceRows.insertedCharacters`）を置く・変わった行だけを折り返し直す・契約を検査する。差し込む字は
-/// 折り返しと行の高さを変えるので、縦の並び（`RowLayout`）が持つ。
 extension MetalTextSurface {
   func setInsertedCharacters(_ characters: InsertedCharacters) {
     precondition(
@@ -15,8 +13,6 @@ extension MetalTextSurface {
     }
   }
 
-  /// 契約を検査し、前と違う行 `changes` か、今の並びと別のものに替わる出どころ `renewed` があれば置く（表示の構成を置いた後、並びを
-  /// 置く前に呼ぶ）。`sources` は置く並びの出どころの本文。折り返しは `rewrapInsertedCharacters` で直す。
   func placeInsertedCharacters(
     _ characters: InsertedCharacters, _ changes: InsertedCharacters.Changes, sources: [TextRope],
     renewed: IndexSet = []
@@ -40,7 +36,6 @@ extension MetalTextSurface {
     }
   }
 
-  /// 差し込む字の変わった行 `changes` だけを折り返し直し、相手の面と高さを揃え直す行に加える（折り返さない面では何もしない）。
   func rewrapInsertedCharacters(_ changes: InsertedCharacters.Changes) {
     guard !changes.isEmpty, let wrapping = rows.wrapping,
       let text = bodySite.sourceContent?.text, wrapping.lines.lineCount == text.lineCount
@@ -65,7 +60,6 @@ extension MetalTextSurface {
     for range in items { transaction?.unpaired.note(range, count: rows.itemCount) }
   }
 
-  /// 差し込む字の変わった出どころの行を指す、差し込んだ行（塊をまたいで上から数えた番号の区間ごと）の折り返し。
   private func changedInsertedWraps(
     _ changes: InsertedCharacters.Changes, _ wrapping: RowLayout.Wrapping
   ) -> [(lines: Range<Int>, with: [WrappedLine?])] {
@@ -87,8 +81,6 @@ extension MetalTextSurface {
     }
   }
 
-  /// 行の中へ差し込む字の契約の検査。`lineCount` は置く時点の文書の写しの行数、`sourceLines` は出どころの写しの行数、`styles`
-  /// は表示の構成の字の範囲の見え方の数。
   static func validate(
     _ characters: InsertedCharacters, lineCount: Int, sourceLines: [Int], styles: Int
   ) throws(RowsViolation) {

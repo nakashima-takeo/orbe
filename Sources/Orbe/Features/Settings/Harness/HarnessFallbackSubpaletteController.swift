@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// 設定パレット「ハーネスのフォールバック」（全体の優先順と切替条件 2 項目）。スコープはパレット全体の
-/// スコープと同じ 1 つで、上段（設定 DB）と下段（`settings.json`）をまとめて切り替える。設定 DB が使えない
-/// ときは上段だけを編集不可にし、下段は編集できる。
 @MainActor
 final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
   let id: SettingsSubpaletteID = .harnessFallback
@@ -112,7 +109,6 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
     palette.hint = l10n.string(.settingsHarnessFallbackHint)
   }
 
-  /// この workspace が優先順または切替条件 2 項目のいずれかを上書きしているか。
   private var hasWorkspaceOverride: Bool {
     if host.values.overridesHarnessFallbackConditions { return true }
     guard let context, context.configStore.isAvailable else { return false }

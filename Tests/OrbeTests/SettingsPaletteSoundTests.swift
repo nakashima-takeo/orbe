@@ -3,18 +3,11 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定パレットの通知音まわり（root の 3 行・サブパレットの試聴と確定）。
-/// 中核は「**聴くことと決めることを分けてある**」——行の移動と ⇥ は鳴らすだけで設定を書かず、
-/// 書くのは ↵ の確定だけ。通知音行は root index 12（worktree の作成場所の次）。
-///
-/// 試聴インジケータ（EQ）と root 音量行の試聴は `SettingsPaletteSoundTests+Indicator.swift` が持ち、
-/// そちらもここの駆動台（`model` / `capture*` / `drillIn`）を使う。
 @MainActor
 final class SettingsPaletteSoundTests: OrbeTestCase {
   var soundRow: Int { model().rootRowIndex(for: .notificationSound)! }
   var volumeRow: Int { model().rootRowIndex(for: .notificationSoundVolume)! }
 
-  /// 通知音サブの「カスタム」行（12 案の次＝末尾）。
   let customRow = 13
 
   func model(
@@ -39,20 +32,17 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     CustomSoundSource(file: file, name: name, duration: duration)
   }
 
-  /// 適用された単一代入を順に記録する（1 操作で 2 件届く経路があるため最後の 1 件では足りない）。
   func captureChanges(_ p: SettingsPaletteModel) -> () -> [SettingChange] {
     var changes: [SettingChange] = []
     p.onApply = { change, _ in changes.append(change) }
     return { changes }
   }
 
-  /// 試聴の呼び出し 1 件。
   struct Preview: Equatable {
     let source: ResolvedSource?
     let event: AgentSoundEvent
     let volume: Int
 
-    /// 合成音の 1 件（既存の呼び出しをそのままの読みやすさで残すための糖衣）。
     static func synth(_ family: NotificationSound, event: AgentSoundEvent, volume: Int) -> Preview {
       Preview(source: .synth(family), event: event, volume: volume)
     }
@@ -71,9 +61,6 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     p.render.onActivate()
   }
 
-  // MARK: - root の 3 行
-
-  /// 未設定は既定（案＝`NotificationSound.default`・音量 90%・オン）を出し、通知音行だけが潜れる。
   func testRootShowsThreeRowsWithDefaults() {
     let p = model()
     XCTAssertTrue(p.render.rows[soundRow].label.contains("通知音"))
@@ -89,17 +76,12 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     XCTAssertFalse(p.render.rows[soundRow + 2].chevron, "toggle 行")
   }
 
-  /// オフのときの通知音行は保持している案名でなく「なし」を出す（鳴らない設定が鳴りそうに読めない）。
   func testRootShowsNoneWhenDisabled() {
     let p = model(sound: .preset(.steel), enabled: false)
     XCTAssertTrue(p.render.rows[soundRow].label.contains("なし"))
     XCTAssertFalse(p.render.rows[soundRow].label.contains("鋼"), "保持している案名は出さない")
   }
 
-  // MARK: - サブパレットの構成
-
-  /// 行 0 が「なし（オフ）」、続いて 12 案、末尾に「カスタム」。
-  /// 現在値（●・初期ハイライト）はオンなら選択中の行。
   func testSubpaletteRowsAndCurrentValue() {
     let p = model(sound: .preset(.wood))
     drillIn(p)
@@ -116,7 +98,6 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     XCTAssertEqual(p.render.rows.filter { $0.label.hasPrefix("● ") }.count, 1, "● はちょうど 1 つ")
   }
 
-  /// リスト直上のセグメントが試聴対象を、その下の一文が鳴る条件を、フッターが操作を語る。
   func testSegmentsShowPreviewTargetAndCaptionExplainsPreview() {
     let p = model()
     drillIn(p)
@@ -128,7 +109,6 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     XCTAssertTrue(p.render.hint.contains("⇥"))
   }
 
-  /// root へ戻るとセグメントと一文は消える（他の面へ持ち越さない）。
   func testSegmentsClearedOnReturn() {
     let p = model()
     drillIn(p)
@@ -137,34 +117,27 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     XCTAssertTrue(p.render.caption.isEmpty)
   }
 
-  // MARK: - 試聴（聴くだけ。設定は書かない）
-
-  /// 入場では鳴らない（現在値の行にハイライトが乗るだけ）。移動すればその案が鳴る。
   func testEntryIsSilentAndMovementPreviews() {
     let p = model(sound: .preset(.glass))
     let previews = capturePreviews(p)
     drillIn(p)
     XCTAssertTrue(previews().isEmpty, "入場では鳴らさない")
-    p.render.onDown()  // 電紫
+    p.render.onDown()
     XCTAssertEqual(previews().count, 1)
     XCTAssertEqual(previews().last?.source, .synth(.pulse))
     XCTAssertEqual(previews().last?.event, .done, "入場時の試聴対象は完了")
   }
 
-  /// 行 0（なし）では鳴らさない——止めるだけ（nil）。
   func testOffRowStopsInsteadOfPlaying() {
     let p = model(sound: .preset(.glass))
     let previews = capturePreviews(p)
     drillIn(p)
-    p.render.onUp()  // 行 0（なし）
+    p.render.onUp()
     XCTAssertEqual(p.render.selected, 0)
     XCTAssertEqual(previews().count, 1)
     XCTAssertNil(previews().last?.source ?? nil, "鳴らさず止めるだけ")
   }
 
-  /// ホバーでも鳴る（ポインタ操作でも聴き比べられる）。
-  /// 現在値を明示して入場行を固定する——既定を差し替えたときに入場行とホバー先が重なると、
-  /// 「選択が動いていないので鳴らない」が正しい挙動のまま落ちる。
   func testHoverPreviews() {
     let p = model(sound: .preset(.glass))
     let previews = capturePreviews(p)
@@ -174,7 +147,6 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     XCTAssertEqual(previews().last?.source, .synth(NotificationSound.allCases[4]))
   }
 
-  /// 流し聴きは設定を一切書かない（↑↓ で全案を聴いても、← で戻れば元のまま）。
   func testMovementDoesNotAssign() {
     let p = model(sound: .preset(.glass))
     let changes = captureChanges(p)
@@ -186,9 +158,6 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     XCTAssertEqual(p.render.selected, soundRow, "潜った行へ選択を復元")
   }
 
-  // MARK: - ⇥ とセグメントのクリックによる試聴対象の反転
-
-  /// ⇥ でセグメントが反転し、今いる行を新しい対象で鳴らし直す。設定は書かない。
   func testTabFlipsPreviewTargetAndReplaysCurrentRow() {
     let p = model(sound: .preset(.wood))
     let previews = capturePreviews(p)
@@ -199,7 +168,6 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     XCTAssertEqual(previews().count, 1)
     XCTAssertEqual(previews().last?.source, .synth(.wood), "今いる行を鳴らし直す")
     XCTAssertEqual(previews().last?.event, .waiting)
-    // 以降の移動も入力待ちで鳴る。
     p.render.onDown()
     XCTAssertEqual(previews().last?.event, .waiting)
     XCTAssertTrue(p.render.onTab())
@@ -207,31 +175,28 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     XCTAssertTrue(changes().isEmpty, "⇥ は設定を書かない")
   }
 
-  /// 潜り直すと試聴対象は必ず「完了」へ戻る（前回を持ち越さない）。
   func testPreviewTargetResetsOnReentry() {
     let p = model()
     drillIn(p)
     _ = p.render.onTab()
     XCTAssertEqual(p.previewEvent, .waiting)
-    p.render.onEscape()  // root へ
+    p.render.onEscape()
     drillIn(p)
     XCTAssertEqual(p.previewEvent, .done)
     XCTAssertEqual(p.render.segments.map(\.active), [true, false])
   }
 
-  /// root や他の面では ⇥ は消費しない（AppKit の focus 移動へ返す）。
   func testTabIsNotConsumedOutsideNotificationSound() {
     let p = model()
     XCTAssertFalse(p.render.onTab())
   }
 
-  /// セグメントのクリックは ⇥ と同じ帰結（対象が変わり、今いる行が新しい対象で鳴る）。
   func testSegmentTapFlipsPreviewTargetLikeTab() {
     let p = model(sound: .preset(.wood))
     let previews = capturePreviews(p)
     let changes = captureChanges(p)
     drillIn(p)
-    p.render.onTapSegment(1)  // 入力待ち
+    p.render.onTapSegment(1)
     XCTAssertEqual(p.previewEvent, .waiting)
     XCTAssertEqual(p.render.segments.map(\.active), [false, true])
     XCTAssertEqual(previews().last?.source, .synth(.wood), "今いる行を鳴らし直す")
@@ -239,18 +204,16 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     XCTAssertTrue(changes().isEmpty, "クリックは設定を書かない")
   }
 
-  /// 同じセグメントのクリックでも鳴らし直す（クリックは「鳴らせ」という明示の操作）。
   func testSegmentTapOnActiveTargetReplays() {
     let p = model(sound: .preset(.wood))
     let previews = capturePreviews(p)
     drillIn(p)
-    p.render.onTapSegment(0)  // 完了（すでに選択中）
+    p.render.onTapSegment(0)
     p.render.onTapSegment(0)
     XCTAssertEqual(previews().count, 2)
     XCTAssertEqual(previews().last?.event, .done)
   }
 
-  /// 範囲外の index は何もしない（セグメントが空へ縮む更新パスでも壊れない）。
   func testSegmentTapOutOfRangeIsIgnored() {
     let p = model()
     let previews = capturePreviews(p)
@@ -259,14 +222,11 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     XCTAssertTrue(previews().isEmpty)
   }
 
-  // MARK: - 確定（↵ だけが値を書く）
-
-  /// 案の行の ↵ でその案が確定し、root へ戻って表示が追従する。
   func testApplyFamily() {
     let p = model(sound: .preset(.glass))
     drillIn(p)
     let changes = captureChanges(p)
-    p.render.onDown()  // 電紫
+    p.render.onDown()
     p.render.onActivate()
     XCTAssertEqual(changes().count, 1, "オンのままなら書くのは案 1 件だけ")
     XCTAssertEqual(changes().first?.id, .notificationSound)
@@ -275,12 +235,11 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     XCTAssertTrue(p.render.rows[soundRow].label.contains("電紫"))
   }
 
-  /// オフのときに案を確定すると、同時にオンへ戻る（選んだ音が鳴らないのは意図と食い違う）。
   func testApplyFamilyWhileDisabledAlsoEnables() {
     let p = model(sound: .preset(.glass), enabled: false)
     drillIn(p)
     let changes = captureChanges(p)
-    p.render.selected = 4  // 気配
+    p.render.selected = 4
     p.render.onActivate()
     XCTAssertEqual(changes().map(\.id), [.notificationSound, .notificationSoundEnabled])
     XCTAssertEqual(changes().last?.value, .bool(true))
@@ -288,7 +247,6 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     XCTAssertTrue(p.render.rows[soundRow + 2].label.contains("オン"))
   }
 
-  /// 行 0「なし」の ↵ はオフにするだけで、**音案の値は触らない**（再度オンにしたら戻る）。
   func testApplyOffKeepsFamily() {
     let p = model(sound: .preset(.steel))
     drillIn(p)
@@ -298,10 +256,9 @@ final class SettingsPaletteSoundTests: OrbeTestCase {
     XCTAssertEqual(changes().map(\.id), [.notificationSoundEnabled])
     XCTAssertEqual(changes().first?.value, .bool(false))
     XCTAssertTrue(p.render.rows[soundRow].label.contains("なし"))
-    // 潜り直すと保持している案の行に ● が戻り、確定すればまたその案で鳴る。
     drillIn(p)
     XCTAssertEqual(p.render.rows[0].label, "● なし（オフ）")
-    p.render.selected = 9  // 鋼
+    p.render.selected = 9
     p.render.onActivate()
     XCTAssertTrue(p.render.rows[soundRow].label.contains("鋼"))
   }

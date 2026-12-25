@@ -6,14 +6,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 整形表示の面が、重い文書の後も使えること——応えない描画の子プロセスとメモリを使い過ぎる描画の子プロセスからの回復と、返された
-/// 面に残る読み込みの取り消し。
-///
-/// 壊れると何が起きるか。重い文書を 1 つ開いた後、Orbe を再起動するまで、どの文書の整形表示も出ない。描画の子プロセスが
-/// メモリを使い続け、Mac のほかのアプリまで動かなくなる。
 @MainActor
 final class RenderedRecoveryTests: OrbeTestCase {
-  /// `view` の描画の子プロセスの番号。
   private func rendererID(of view: RenderedView) throws -> pid_t {
     let web = try XCTUnwrap(view.responder as? WKWebView)
     _ = try XCTUnwrap(RenderedProcess(of: web), "前提: 番号が指すのは WebKit の描画の子プロセス")
@@ -26,13 +20,10 @@ final class RenderedRecoveryTests: OrbeTestCase {
     pumpMain(until: { kill(renderer, 0) != 0 }, "描画の子プロセスが終わる", file: file, line: line)
   }
 
-  /// 描き終えない文書はコード表示に替わる。整形表示に戻すと、新しい子プロセスで描き、応えない子プロセスは残さない。
   func testADocumentWhoseRendererStopsRespondingBecomesCodeAndCanBeRenderedAgain() throws {
-    // 初めの 1 回を描く時間も、この上限に入る。
     let hosted = try hostRendered { RenderedView(root: $0, drawingLimit: 2) }
     let document = try hosted.show(try caseFile("a.md", "段落\n"))
     let renderer = try rendererID(of: hosted.view)
-    // 途中で失敗しても、止めたまま残さない。
     addTeardownBlock { kill(renderer, SIGCONT) }
     XCTAssertEqual(kill(renderer, SIGSTOP), 0)
 
@@ -46,10 +37,7 @@ final class RenderedRecoveryTests: OrbeTestCase {
     waitUntilEnded(renderer)
   }
 
-  /// 見せ終えた後も、本体が隠れている間も、メモリの上限は効く。隠れている間に描画の子プロセスが終わった文書は、次に見えたときに
-  /// 整形表示で出る。
   func testARendererOverTheMemoryLimitIsEndedWhileTheShownDocumentIsHidden() throws {
-    // 短い文書を見せるだけでは届かない上限。
     let hosted = try hostRendered { RenderedView(root: $0, memoryLimit: 200 << 20) }
     let document = try hosted.show(try caseFile("a.md", "段落\n"))
     let renderer = try rendererID(of: hosted.view)
@@ -68,8 +56,6 @@ final class RenderedRecoveryTests: OrbeTestCase {
     XCTAssertEqual(hosted.session.form(of: document.url), .rendered)
   }
 
-  /// 上限の半分より多くメモリを使っている描画の子プロセスは、文書が面を返すと終わり、次の文書は新しい子プロセスで整形表示のまま出る。
-  /// 残すと、次の文書の分と合わせて上限を超え、次の文書がコード表示に替わる。
   func testTheNextDocumentIsRenderedInANewProcessAfterOneUsingOverHalfTheMemoryLimit() throws {
     let hosted = try hostRendered { RenderedView(root: $0, memoryLimit: 400 << 20) }
     try hosted.show(try caseFile("a.md", "段落\n"))
@@ -87,8 +73,6 @@ final class RenderedRecoveryTests: OrbeTestCase {
     waitUntilEnded(renderer)
   }
 
-  /// 読み込み中の画像は、文書が面を返した時点で取り消される。残すと、メモリの見張りが止まった後に届き、重い SVG なら止めるものが
-  /// 無い。次に見せる文書の画像は取り消されない。
   func testImagesStillLoadingAreCancelledWhenTheDocumentReturnsTheView() throws {
     let server = try SilentServer()
     let hosted = try hostRendered()
@@ -105,7 +89,6 @@ final class RenderedRecoveryTests: OrbeTestCase {
   }
 }
 
-/// 127.0.0.1 の空いているポートで待ち受け、届いた接続に応えないまま、相手が閉じるまで保持する。
 @MainActor
 private final class SilentServer {
   private(set) var openConnections = 0
@@ -129,7 +112,6 @@ private final class SilentServer {
     read(connection)
   }
 
-  /// 届いたデータを読み捨て、相手が閉じたら数から外す。
   private func read(_ connection: NWConnection) {
     connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { _, _, isEnd, error in
       MainActor.assumeIsolated {

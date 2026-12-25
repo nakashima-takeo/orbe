@@ -6,10 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 「すべての変更」（3 層差分と一覧）の性能計測。`ORBE_EDITOR_PERF=1` のときだけ走る。
-/// (a) 1MB Swift の 3 層並び（重なりなし・重なりあり・1⇄2 ステップ遷移打鍵）をインライン・並列で打鍵し、p99 ≤ 1.0ms を確認する。
-/// (b)(c) 50 ファイルと 5,000 ファイルの本物の git リポジトリで、「すべての変更」一覧を開く・集合が変わらない 1 ファイルのステージ・
-/// 1 ファイルが抜ける変更の main CPU 時間と pane 追従 CPU 時間を記録する。
 extension EditorDiffPerfTests {
   private struct LayeredCase {
     let label: String
@@ -27,7 +23,6 @@ extension EditorDiffPerfTests {
     let done: (Int) -> Bool
   }
 
-  /// 3 層並び（重なりなし・重なりあり・1⇄2 ステップ遷移）の打鍵 1 回の main CPU 時間（p99 ≤ 1.0ms）。
   func testTypingInALayeredAllChangesDiff() throws {
     let warm = try openEditor("warm\n")
     warm.document.surface.placeView.keyDown(with: .key("/", []))
@@ -74,16 +69,12 @@ extension EditorDiffPerfTests {
     }
   }
 
-  /// 50 ファイルと 5,000 ファイルの「すべての変更」一覧——開く・集合が変わらない 1 ファイルのステージ・1 ファイル抜ける。
   func testScmAllChangesList() throws {
     for count in [50, 5_000] {
       try measureScmAllChangesList(count: count)
     }
   }
 
-  // MARK: - 3 層打鍵の場
-
-  /// 1MB Swift で、インデント 0 の `}` 行を約 1,000 行おきに書き換えた 3 ファイルを作る。
   private func makeLayeredTypingRepo(base: [String]) throws -> (
     repo: TempGitRepo, stagedRows: [Int]
   ) {
@@ -179,7 +170,6 @@ extension EditorDiffPerfTests {
     return cpu
   }
 
-  /// 自動インデントが掛からない先頭空白なしの文脈行の頭から 4 字の所。
   private static func unindentedContextCaret(in document: EditorDocument, from: Int) -> NSRange {
     let text = document.text
     var row = from
@@ -198,7 +188,6 @@ extension EditorDiffPerfTests {
     }
   }
 
-  /// `staged_only.swift` の `around` 以降で最初にステージ済み変更のある `}` 行（`} // staged_line`）の途中。
   private static func stagedLineMid(
     in document: EditorDocument, rows: [Int], around: Int
   ) -> NSRange {
@@ -206,8 +195,6 @@ extension EditorDiffPerfTests {
     let row = rows.first { $0 >= around } ?? rows[0]
     return NSRange(location: text.lineStart(row) + 9, length: 0)
   }
-
-  // MARK: - 「すべての変更」一覧 50 / 5,000 ファイル
 
   private func measureScmAllChangesList(count: Int) throws {
     let (repo, paths) = try allChangesRepo(count: count)

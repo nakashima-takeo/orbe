@@ -4,15 +4,9 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 乱択の編集を重ねても、構文の層が新しく解いたものと毎手一致する（`SyntaxLayersTests` の性質を、乱択の手で確かめる）。
-///
-/// 小さい段は重ねた手をそこで取り消し、全部の段はその後も手を重ねてから取り消すので、小さい段の取り消しの手は、全部の段に
-/// 無い。
 extension SyntaxLayersTests {
   private static let randomEditSeeds: [UInt64] = [1, 2]
 
-  /// Markdown（見出し・インライン・強調・段落の中と外の HTML・引用・言語つきと言語なしのフェンス）。フェンスの言語名を
-  /// 1 字ずつ書き足す・替える編集を含む。
   private static let markdown = RandomEditInput(
     .markdown,
     unit:
@@ -24,7 +18,6 @@ extension SyntaxLayersTests {
       "<b>", "</b>", "<kbd>", "</kbd>", "<script>", "> ", "\n", "\n\n", "x", "<div>", "---\n",
     ])
 
-  /// JS のタグ付きテンプレート（html・css を束ねる層と、html の中の style・script の子）。
   private static let taggedTemplates = RandomEditInput(
     .javascript,
     unit: "const a = html`<div class=\"x\">${v}<span>t</span></div>`;\n"
@@ -36,7 +29,6 @@ extension SyntaxLayersTests {
       "</style>", "<script>", "</script>",
     ])
 
-  /// HTML（script・style の中の JS・CSS と、その中のタグ付きテンプレート）。
   private static let html = RandomEditInput(
     .html,
     unit: "<html>\n<script>\nconst a = html`<b>${x}</b>`;\n</script>\n<style>\na { color: red; }\n"
@@ -45,7 +37,6 @@ extension SyntaxLayersTests {
       "<script>", "</script>", "<style>", "</style>", "`", "html`", "\n", "{", "}", "<", ">", "x",
     ])
 
-  /// Rust のマクロ（入れ子のマクロを含む）。
   private static let rustMacros = RandomEditInput(
     .rust,
     unit: "fn f() {\n    println!(\"{}\", 1);\n    let v = vec![1, 2, foo!(3)];\n    // c\n}\n",
@@ -87,10 +78,6 @@ extension SyntaxLayersTests {
     try fuzz(Self.rustMacros, seeds: Self.randomEditSeeds, steps: 8)
   }
 
-  /// 種ごとに、乱択の編集を `steps` 手重ね、そのあと 1 手ずつ取り消して元の本文に戻す。文書は格子の目 2 つに掛かり、編集の
-  /// 3 回に 1 回は格子の切れ目の近くを狙う（切れ目をまたぐ削除もある）。1 手は、1〜3 回の編集（編集の合間は見えている範囲
-  /// だけを作る——打鍵中の裏と同じ）の後に文書全体を作り、新しく解いたものと比べる。崩れている間に誤りを含む木が食い違っても、
-  /// 元の本文に戻せば揃う。最初に失敗した手で止める。
   private func fuzz(_ input: RandomEditInput, seeds: some Sequence<UInt64>, steps: Int) throws {
     let language = input.language
     let rules = try XCTUnwrap(registry.rules(for: language))
@@ -153,7 +140,6 @@ extension SyntaxLayersTests {
       compared * 2, comparisons, "前提: 比べようとした手の半分以上で、誤りを含む木が食い違わずに比べられた")
   }
 
-  /// 乱択の編集 1 つ。部品を足す・字を部品に置き換える・字を消す（格子の切れ目をまたぎうる長さも）・行を消す／複製する。
   private func randomEdit(
     of text: TextRope, pieces: [String], using generator: inout SeededGenerator
   ) -> TextEdit {
@@ -184,7 +170,6 @@ extension SyntaxLayersTests {
   }
 }
 
-/// 乱択の編集の入力——言語 `language` の本文の組 `unit` と、編集で足す部品 `pieces`。
 private struct RandomEditInput {
   let language: SyntaxLanguage
   let unit: String

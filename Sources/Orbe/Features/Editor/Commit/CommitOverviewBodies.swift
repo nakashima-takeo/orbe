@@ -1,7 +1,6 @@
 import AppKit
 import OrbeEditorCore
 
-/// コミット本文を指定幅で組んだ結果（裏スレッドで組版し main へ渡す）。
 struct CommitOverviewBody: Sendable {
   let source: String
   let width: CGFloat
@@ -36,8 +35,6 @@ struct CommitOverviewBody: Sendable {
   }
 }
 
-/// コミット本文を幅ごとに裏スレッドで組版して直近 3 幅までキャッシュする。
-/// 指定幅の組版が未完了の間は他幅で組んだ同一本文（仮層）を返し、完了後に `done` で再描画を通知する。
 @MainActor
 final class CommitOverviewBodies {
   private var byWidth: [CGFloat: CommitOverviewBody] = [:]
@@ -55,7 +52,6 @@ final class CommitOverviewBodies {
 
   var isTypesetting: Bool { typesetting != nil }
 
-  /// 幅 `width` で `source` を組んだ結果を返す。未キャッシュなら裏で組版を始め、他幅で組んだ同一本文があれば仮で返す。
   func body(_ source: String, width: CGFloat) -> CommitOverviewBody? {
     if widths.last != width, let used = widths.firstIndex(of: width) {
       widths.append(widths.remove(at: used))
@@ -69,7 +65,6 @@ final class CommitOverviewBodies {
     }
   }
 
-  /// 指定の `source` と `width` に対して最新キャッシュが揃っているか（組版中でなく、指定幅で一致）。
   func isSettled(_ source: String, width: CGFloat) -> Bool {
     guard !isTypesetting, wanted == nil else { return false }
     return byWidth[width]?.source == source

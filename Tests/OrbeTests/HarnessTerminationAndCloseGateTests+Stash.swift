@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 保存されていない Stash を失う操作（人によるタブ閉鎖・workspace 削除と、アプリ終了）の確認と、閉鎖の前に、
-/// 書いている途中の文を保存することを守る。
-///
-/// 壊れると何が起きるか: 未発言の会話の Stash が、閉じる・終了する操作で警告なしに失われる。書いている途中の文が、
-/// 制御 API による閉鎖で会話 DB に残らない。ほかのタブが閉じただけで編集が終わる。閉じた会話の控えが残り、
-/// 以後の終了のたびに、存在しない Stash の確認が出る。
 extension HarnessTerminationAndCloseGateTests {
   private func openDraft(in wc: WindowController) throws -> WorkspaceTab {
     let opened = try XCTUnwrap(
@@ -17,7 +11,6 @@ extension HarnessTerminationAndCloseGateTests {
     return try XCTUnwrap(wc.controlResolveTab(opened.tabId))
   }
 
-  /// 発言済みの（会話 DB にレコードがある）会話のタブを開く。
   private func openSpoken(in wc: WindowController) throws -> WorkspaceTab {
     let tab = try openDraft(in: wc)
     let (hub, inquiry) = try attachBusyHub(to: tab, in: wc, workspace: wc.current)
@@ -26,7 +19,6 @@ extension HarnessTerminationAndCloseGateTests {
     return tab
   }
 
-  /// `tab` の Stash ポップオーバーを開き、`row` の編集欄に `text` を書いた状態にする。
   @discardableResult
   private func write(
     _ text: String, in row: HarnessStashPopoverModel.Row, of tab: WorkspaceTab,
@@ -43,8 +35,6 @@ extension HarnessTerminationAndCloseGateTests {
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: response)
   }
 
-  /// タブ閉鎖は「未保存の文書 → 未保存の Stash」の順に確認し、キャンセルでタブと Stash を保つ。破棄して閉じると
-  /// 控えも消える。
   func testGestureCloseTabConfirmsUnsavedStashAfterDocuments() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
@@ -59,12 +49,12 @@ extension HarnessTerminationAndCloseGateTests {
     edit(try tab.group.editor.open(repo.url("a.txt"), as: .pinned))
 
     wc.closeTab(tab, origin: .gesture)
-    try respond(.alertSecondButtonReturn, in: wc)  // 文書は保存しない
+    try respond(.alertSecondButtonReturn, in: wc)
     XCTAssertNotNil(
       wc.window.attachedSheet,
       "未保存の Stash があれば確認が出る。testCloseDoesNotAskAboutSavedStashOrControlAPIClose の対で、"
         + "これが待たずに成り立たなくなったら、そのテストが確かめる時点も成り立たない")
-    try respond(.alertSecondButtonReturn, in: wc)  // Stash の確認をキャンセル
+    try respond(.alertSecondButtonReturn, in: wc)
     XCTAssertFalse(wc.isConfirmingClose)
     XCTAssertEqual(wc.current.tabs.count, 1, "キャンセルでタブが残る")
     XCTAssertEqual(stash.items.map(\.text), ["控え"])
@@ -76,8 +66,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(wc.harnessConversationStore.unsavedStashCount, 0, "閉じた会話の控えは残さない")
   }
 
-  /// Stash を会話とともに保存できているタブの閉鎖と、制御 API による閉鎖は、確認を出さずに閉じる
-  /// （確認が出る場合は `testGestureCloseTabConfirmsUnsavedStashAfterDocuments`）。
   func testCloseDoesNotAskAboutSavedStashOrControlAPIClose() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
@@ -100,8 +88,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(wc.harnessConversationStore.unsavedStashCount, 0)
   }
 
-  /// workspace 削除と終了は、全タブの未保存の Stash を稼働中の作業より先に確認する。終了は、書いている途中の文も
-  /// 数える（人の操作による閉鎖での数え方は `testGestureCloseCountsStashBeingWritten`）。
   func testWorkspaceRemovalAndQuitConfirmUnsavedStashBeforeBusyWork() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: []),
@@ -144,7 +130,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(wc.harnessConversationStore.unsavedStashCount, 0)
   }
 
-  /// 制御 API によるタブ閉鎖・workspace 削除は、発言済みの会話で追加中・編集中の文を会話 DB に保存してから閉じる。
   func testControlAPICloseSavesStashBeingWritten() throws {
     struct Case {
       let name: String
@@ -193,7 +178,6 @@ extension HarnessTerminationAndCloseGateTests {
     }
   }
 
-  /// 人の操作による閉鎖は、書いている途中の文だけがある未発言の会話でも、その文を数えて確認する。
   func testGestureCloseCountsStashBeingWritten() throws {
     for closesWorkspace in [false, true] {
       let name = closesWorkspace ? "workspace" : "タブ"
@@ -220,7 +204,6 @@ extension HarnessTerminationAndCloseGateTests {
     }
   }
 
-  /// 編集している会話とは別のタブ・workspace を閉じても、開いている編集は続く。
   func testClosingOtherTabsAndWorkspacesKeepsStashEditing() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: []),

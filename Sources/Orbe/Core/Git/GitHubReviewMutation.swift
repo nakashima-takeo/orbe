@@ -1,6 +1,5 @@
 import Foundation
 
-/// レビューの mutation 1 回分。レスポンスは、エイリアス `m` の下にある値の最初の `id` だけを読む（通ったかと、作ったものの ID）。
 enum GitHubReviewMutation {
   struct Thread {
     let path: String
@@ -8,26 +7,18 @@ enum GitHubReviewMutation {
     let body: String
   }
 
-  /// 未送信のレビューを作り、レビューをコミット `commit`（利用者が見ていた先頭）に結ぶ（`thread` があれば、最初のスレッドも
-  /// 1 回で付ける。スレッドの行は、そのコミットの diff の行として読まれる）。送信の `event` は渡さない（渡すと作った時点で
-  /// 送信になる）。
   case createReview(pullRequest: String, commit: String, thread: Thread?)
   case addThread(review: String, Thread)
   case reply(thread: String, review: String, body: String)
   case setResolved(thread: String, Bool)
   case submit(review: String, event: GitHubReviewEvent, body: String)
-  /// 未送信のレビューが無いときの送信（作って、すぐ送る）。レビューを `commit` に結ぶ。
   case submitNew(pullRequest: String, commit: String, event: GitHubReviewEvent, body: String)
   case updateComment(String, body: String)
-  /// 答えには、消したコメントと、それが属したレビューを問う（どちらかの ID が載れば通った）。
   case deleteComment(String)
-  /// 未送信のレビューを消す。
   case deleteReview(String)
 
-  /// どの mutation も同じ引数で、リクエストの本文は標準入力から読ませる。
   static let arguments = ["api", "graphql", "--hostname", "github.com", "--input", "-"]
 
-  /// GraphQL のリクエストの本文（`{"query":…,"variables":…}`）。
   func requestBody() throws -> Data {
     let (query, variables) = request
     return try JSONEncoder().encode(Request(query: query, variables: variables))
@@ -106,7 +97,6 @@ enum GitHubReviewMutation {
     }
   }
 
-  /// 送信の mutation。全体へのコメントが空なら、本文の変数を欄ごと省く。
   private static func submission(
     _ field: String, _ inputs: [Input], event: GitHubReviewEvent, body: String
   ) -> (String, [String: Value]) {
@@ -121,13 +111,11 @@ enum GitHubReviewMutation {
     )
   }
 
-  /// レスポンスの `data.m` に載った値の ID。gh が終了コード 0 で終了しても、`m` が null なら書き込みは通っていない。
   static func writtenID(from stdout: Data) -> String? {
     (try? JSONDecoder().decode(MutationResponse.self, from: stdout))?.data?.m?.values.lazy
       .compactMap { $0?.id }.first
   }
 
-  /// スレッドの変数（行は終わりの行。始まりの行は、範囲のスレッドだけが持つ）。
   private static func variables(_ thread: Thread) -> [String: Value] {
     var variables: [String: Value] = [
       "path": .string(thread.path), "line": .int(thread.lines.end.line),
@@ -141,7 +129,6 @@ enum GitHubReviewMutation {
     return variables
   }
 
-  /// 範囲のスレッドの、始まりの行の変数の宣言と入力の欄（1 行のスレッドなら無い）。
   private static func startDeclarations(_ thread: Thread) -> [String] {
     thread.lines.start == nil ? [] : ["$startLine:Int!", "$startSide:DiffSide!"]
   }
@@ -150,7 +137,6 @@ enum GitHubReviewMutation {
     thread.lines.start == nil ? "" : "startLine:$startLine,startSide:$startSide,"
   }
 
-  /// mutation の入力の欄 1 つと、それに渡す変数。
   private struct Input {
     let variable: String
     let type: String
@@ -170,8 +156,6 @@ enum GitHubReviewMutation {
     let variables: [String: Value]
   }
 
-  /// GraphQL の変数の値。渡さない値は null にせず、変数と入力の欄ごと省く（null を「渡さない」と読むかは公開文書に
-  /// 書かれていない）。
   private enum Value: Encodable {
     case string(String)
     case int(Int)
@@ -186,7 +170,6 @@ enum GitHubReviewMutation {
   }
 }
 
-/// mutation のレスポンス（`{"data":{"m":{"<値>":{"id":…}}}}`）。
 private struct MutationResponse: Decodable {
   struct Payload: Decodable { let m: [String: IdentifiedNode?]? }
   let data: Payload?

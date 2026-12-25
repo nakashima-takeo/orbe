@@ -1,7 +1,5 @@
 import Foundation
 
-/// 共有タスクの完了待ちを、待機側の取消だけで打ち切る（共有タスク自体は止めない）。
-/// `await task.value` は待機側タスクの取消では中断されないため、非構造化待機と競合させる。
 @MainActor
 enum HarnessTaskWait {
   static func value<T>(of task: Task<T, Never>) async throws -> T {

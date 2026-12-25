@@ -3,14 +3,10 @@ import XCTest
 
 @testable import Orbe
 
-/// メインメニューの構造検証。標準 Edit メニューが無いと ⌘V/⌘C/⌘X/⌘A がオーバーレイ入力欄へ届かない
-/// （key equivalent が responder chain へ `paste:` 等を配る仕組みに依存する）ため、その配線契約を固定する。
-/// target=nil（responder chain 配送）と autoenablesItems（first responder に応じた有効化）が肝。
 final class MainMenuTests: OrbeTestCase {
 
   private func editMenu() -> NSMenu {
     let main = MainMenu.build(appName: "orbe", language: .en)
-    // items[0] はアプリメニュー（macOS 規約）。Edit は items[1]。
     guard main.items.count >= 2, let edit = main.items[1].submenu else {
       return NSMenu()
     }
@@ -38,7 +34,6 @@ final class MainMenuTests: OrbeTestCase {
     }
   }
 
-  /// build(language:) が言語を各 title へ通す（回帰＝language 引数のドロップ / 文言ハードコード）。
   func testMenuTitlesFollowLanguage() {
     func quitTitle(_ language: Language) -> String? {
       let main = MainMenu.build(appName: "Orbe", language: language)
@@ -54,8 +49,6 @@ final class MainMenuTests: OrbeTestCase {
     XCTAssertEqual(editMenuTitle(.en), "Edit")
   }
 
-  /// アプリメニューのキー割当。⌘Q で終了。⌘H は chrome（ヘルプオーバーレイ）が先取りするため、
-  /// Hide 項目は無割当で残す（keyEquivalent を残すとメニュー表記が嘘になる）。⌘⌥H の「ほかを隠す」は従来どおり。
   func testAppMenuKeyEquivalents() {
     let main = MainMenu.build(appName: "Orbe", language: .en)
     guard let appMenu = main.items[0].submenu else {

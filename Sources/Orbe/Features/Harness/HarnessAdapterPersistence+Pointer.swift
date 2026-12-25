@@ -238,8 +238,6 @@ extension HarnessAdapterPersistence {
     return (evictedTrash, newID)
   }
 
-  /// `renameat` 後の実名を確認し、case-insensitive APFS で旧表記（Unicode 畳み込み含む）が
-  /// 残った場合は新品一時ファイルの一意 `HarnessPOSIXFileID` で特定して正規名へ 1 回リネームする。
   static func normalizePlacedCurrentPointerCase(
     in kindFD: Int32,
     expectedID: HarnessPOSIXFileID

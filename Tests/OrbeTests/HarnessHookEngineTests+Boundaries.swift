@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `Stop` は親が子を待たずに止まった時点でだけ発火することと、`allowOnce` の無い自前ツールの許可要求を
-/// `Allow all` ではフックなしで自動許可することを守る。
-///
-/// 壊れると何が起きるか。子の報告のたびに `Stop` が重複して発火する。`Allow all` の会話が自前ツールの許可確認で止まる。
 extension HarnessHookEngineTests {
   private typealias Support = HarnessEngineTestSupport
 

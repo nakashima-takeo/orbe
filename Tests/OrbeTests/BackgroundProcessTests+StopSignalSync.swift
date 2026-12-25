@@ -3,7 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 終了処理の同期の安全網から呼ぶ停止。起こす前なら起こさず、起こした後なら SIGTERM を送り終えてから返る。
 extension BackgroundProcessTests {
   func testStopSignalSyncBeforeRunNeverLaunches() throws {
     let marker = scratch("launched")

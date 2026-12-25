@@ -5,13 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `GitWorktreeOperationProbe.gitDir` と `GitWorktreeRoot.branch` がファイルを安全に読み込むための境界を守る。
-///
-/// 壊れると何が起きるか: symlink や FIFO・巨大な `.git` / `HEAD` があると、メインスレッドが詰まるか、
-/// 意図しないパスを読み、停止している git 操作の検知やブランチの表示が誤動作する。
 extension GitWorktreeOperationTests {
-  /// `.git` の symlink・FIFO・8,192 B 超過・NUL・非 UTF-8・非先頭行 `gitdir:`・単独 `\r` を拒否し、
-  /// 8,192 B ちょうどと `..` を含む相対／絶対 `gitdir:` は正規化して受理する。
   func testGitDirRejectsUnsafePointersAndAcceptsNormalizedBoundary() throws {
     let base = TestScratch.caseDir.appendingPathComponent("gitdir-safety", isDirectory: true)
     let targetDir = base.appendingPathComponent("real-git", isDirectory: true)
@@ -57,7 +51,6 @@ extension GitWorktreeOperationTests {
       "1 行 CRLF と相対パスは正規化して解決")
   }
 
-  /// CRLF で複数行ある `.git` は 1 行目のみ解決し、先頭の CRLF 空行と、LF を伴わない末尾の `\r` は拒否する。
   func testCRLFMultilinePointerReadsOnlyFirstLine() throws {
     let base = TestScratch.caseDir.appendingPathComponent("crlf-ptr", isDirectory: true)
     let targetDir = try makeEmptyDir(base.appendingPathComponent("real-git"))
@@ -75,7 +68,6 @@ extension GitWorktreeOperationTests {
       "LF なし末尾 CR の gitdir: は拒否")
   }
 
-  /// `branch` は `HEAD` が symlink・FIFO・サイズ超過のときブロックせず `nil` を返す。
   func testBranchRejectsSymlinkFifoAndOversizedHead() throws {
     let base = try makeEmptyDir(
       TestScratch.caseDir.appendingPathComponent("head-safety", isDirectory: true))
@@ -104,7 +96,6 @@ extension GitWorktreeOperationTests {
     }
   }
 
-  /// 空文字および NUL を含む worktree パスに対して `gitDir` は `nil` を返す。
   func testGitDirRejectsEmptyAndNulPaths() throws {
     let existing = try makeEmptyDir(
       TestScratch.caseDir.appendingPathComponent("nul-path", isDirectory: true))

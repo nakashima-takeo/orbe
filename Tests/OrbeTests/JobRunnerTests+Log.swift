@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ステップのログ。
 extension JobRunnerTests {
   private func readLog(_ run: UUID) throws -> RunLog {
     var log: RunLog?
@@ -13,8 +12,6 @@ extension JobRunnerTests {
     return try XCTUnwrap(log)
   }
 
-  /// 読めないと、止まって見えるコマンドが何を待っているかが、上限の時間で打ち切られるまで分からない。文字の途中までが届いているときは、
-  /// その文字が届き終わるまで含めない。
   func testTheOutputSoFarOfARunningStepIsReadable() throws {
     openRunner()
     let gate = try CommandGate()
@@ -43,7 +40,6 @@ extension JobRunnerTests {
     XCTAssertEqual(log.attempts.map(\.errorOutput?.text), ["warnedあ"])
   }
 
-  /// AI の最終発言も、コマンドの出力と同じ所から読める。途中の発言は、最終発言が無くても、代わりに出さない。
   func testTheFinalMessageOfAnAgentIsReadableAsItsOutput() throws {
     try HarnessEngineTestSupport.stageBundledOrbeMcp()
     openRunner()

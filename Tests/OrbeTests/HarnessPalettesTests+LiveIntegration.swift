@@ -5,11 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 統合モデルポップオーバーの拒否後の再送信と選択保持・切替不可中の初期選択・閉じたあとに届いた結果の受け口・
-/// エラーの無害化、ライブ候補更新での錨追従と消失時の戻り先、および実 `WindowController` 上の
-/// `syncOpenHarnessPalettes` ライブ追従・`hub.setModel` 委譲・`⌘M` 開閉・他オーバーレイ差し替え時の解放を守る。
 extension HarnessPalettesTests {
-  /// 先頭以外の候補の拒否後も選択を保って同じ候補を再送信でき、無害化後に空になる理由は既定文言へ戻す。
   func testModelPaletteErrorResubmitStabilityAndSanitization() throws {
     let stub = HarnessModelTargetStub()
     stub.results = [
@@ -40,7 +36,6 @@ extension HarnessPalettesTests {
       stub.applied,
       Array(repeating: .init(kind: .codex, model: .explicit("gpt-5.4-mini")), count: 3))
 
-    // 同一 CLI 内の確定中はモデル切替中を示す。
     let same = HarnessModelTargetStub().makePalette()
     same.tap("claude/option/claude-sonnet-4-6")
     XCTAssertEqual(
@@ -48,7 +43,6 @@ extension HarnessPalettesTests {
       .submitting(LocalizationStore(language: .ja).string(.harnessModelBlockerSwitching)))
   }
 
-  /// 切替不可で開いたときは選択を置かず、解除で現在モデルへ戻る。閉じたあとに完了した結果は確定時の受け口へ回す。
   func testModelPaletteBlockedOpenUnlockAndDetachedResultRoute() {
     let stub = HarnessModelTargetStub(
       state: DesignSceneFixtures.harnessModelTargetState(
@@ -77,8 +71,6 @@ extension HarnessPalettesTests {
     XCTAssertEqual(reopened.lastError, "拒否", "開き直した前面のポップオーバーが届いた拒否を表示する")
   }
 
-  /// 選択の段階別ブロック。モデル切替不可（Stage 1）は全 CLI のモデル行を止め、別 CLI だけを止める理由
-  /// （Stage 2）は現在の CLI を残して他 CLI の行を止め、見出しに理由を出す。
   func testModelPaletteStageOneAndStageTwoBlockers() throws {
     let loc = LocalizationStore(language: .ja)
     let stub = HarnessModelTargetStub()
@@ -125,7 +117,6 @@ extension HarnessPalettesTests {
     }
   }
 
-  /// ライブ候補の更新では `.pointer` のまま選択候補へ追従し、選択候補が消えたら現在モデルへ戻る。
   func testModelPaletteLivePointerAnchorAndDisappearFallback() {
     let stub = HarnessModelTargetStub()
     let palette = stub.makePalette()
@@ -143,8 +134,6 @@ extension HarnessPalettesTests {
     XCTAssertEqual(palette.selectedId, "claude/option/claude-opus-4-7", "選択候補が消えたら現在モデルへ戻る")
   }
 
-  /// 実 `WindowController` で `syncOpenHarnessPalettes` のライブ追従・同一 CLI 確定の `hub.setModel` 委譲・
-  /// `⌘M` の開閉トグル・別オーバーレイ差し替え時の `didSet` 解放を検証する。
   func testWindowControllerPalettesLiveSyncSubmitModelAndOverlayReplacementRelease() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
@@ -163,8 +152,6 @@ extension HarnessPalettesTests {
     try verifyModelPaletteLiveSyncAndSubmit(wc: wc, tab: tab, hub: hub)
     try verifySessionsPaletteLiveSyncAndOverlayReplacementRelease(wc: wc, tab: tab, hub: hub)
   }
-
-  // MARK: - Helpers
 
   private func commandM(repeating: Bool = false) throws -> NSEvent {
     try XCTUnwrap(
@@ -187,7 +174,6 @@ extension HarnessPalettesTests {
     XCTAssertFalse(wc.handleOverlayKey(try commandM()), "閉じている間はウィンドウ側で ⌘M を扱わない")
   }
 
-  /// 閉じた後に完了した切替の失敗は一時バナーへ出し、確定後に中断した場合は出さない。開き直した前面のポップオーバーには直接渡す。
   private func verifyDetachedResultRoute(wc: WindowController, tab: WorkspaceTab) throws {
     let stream = try XCTUnwrap(tab.harnessBody?.hostView.streamModel)
     wc.showHarnessModelPalette(for: tab)
@@ -228,7 +214,6 @@ extension HarnessPalettesTests {
     XCTAssertNil(palette.statusBand)
     XCTAssertTrue(claudeRows().allSatisfy(\.isEnabled))
 
-    // 進行中ターン開始で開いているポップオーバーがライブ同期されて切替不可になる。
     hub.submitHuman("!hang")
     pumpMain(
       until: { palette.statusBand != nil && claudeRows().allSatisfy { !$0.isEnabled } },
@@ -245,7 +230,6 @@ extension HarnessPalettesTests {
       timeout: Support.timeout, "同一 CLI の確定は hub.setModel でモデルを切り替えて自動閉鎖する")
     XCTAssertNil(wc.model.harnessModelPalette)
 
-    // 確認待ち到着時は開いていたモデルポップオーバーが自動で閉じ、live target の readState も nil になる。
     wc.showHarnessModelPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .harnessModelPalette)
     let openedModelPalette = try XCTUnwrap(wc.model.harnessModelPalette)
@@ -297,7 +281,6 @@ extension HarnessPalettesTests {
       timeout: Support.timeout, "開いている sessions ポップオーバーが子生成をライブ反映する")
     Support.waitForOutcomes(in: hub, atLeast: 2)
 
-    // 別オーバーレイ差し替え時の didSet 解放（sessions → help、model → settingsPalette）。
     wc.showHelp()
     XCTAssertEqual(wc.model.overlay, .help)
     XCTAssertNil(wc.model.harnessSessionsPalette, "別オーバーレイ差し替えで sessions ポップオーバーを解放する")

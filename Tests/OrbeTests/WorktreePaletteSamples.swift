@@ -3,8 +3,6 @@ import Foundation
 @testable import Orbe
 
 extension WorktreePaletteSource {
-  /// 見本の一覧に、origin を追跡する遅れたローカルブランチ 2 本を足したもの。`release/0.9` は ff できる遅れ
-  /// （12）、`topic/diverged` は分岐（↑2 ↓5）。最新化の題材。
   static var staleSample: WorktreePaletteSource {
     .repository(
       .designSample { input in
@@ -21,7 +19,6 @@ extension WorktreePaletteSource {
 }
 
 extension WorktreePaletteItem {
-  /// テストで行を名指す名前（本体はブランチ名、作成・クイック作成は作る名前、git の外はパス、Issue・PR は `#番号`）。
   var label: String {
     switch kind {
     case .directory(let path): path
@@ -32,7 +29,6 @@ extension WorktreePaletteItem {
     }
   }
 
-  /// 行の upstream との差（本体とブランチ項目）。
   var sync: WorktreeBranchSync? {
     switch kind {
     case .main(let main): main.sync
@@ -41,7 +37,6 @@ extension WorktreePaletteItem {
     }
   }
 
-  /// ブランチ項目の行き先（本体・作成の行は nil）。
   var destination: WorktreeDestination? {
     if case .branch(let item) = kind { return item.destination }
     return nil
@@ -52,7 +47,6 @@ extension WorktreePaletteItem {
     return false
   }
 
-  /// 未 checkout のローカルブランチの行。
   var isLocalBranch: Bool {
     if case .localBranch = destination { return true }
     return false
@@ -60,15 +54,12 @@ extension WorktreePaletteItem {
 }
 
 extension WorktreePaletteModel {
-  /// ベースの選択肢の材料（一覧の元がリポジトリのときだけ）。
   var baseFacts: WorktreeBaseFacts? { source.repository?.baseFacts }
 
-  /// 見えている行の名前（`label`）の並び。
   var labels: [String] { items.map(\.label) }
 }
 
 extension WorktreeBranchPlanner {
-  /// 提示時の `fetch --prune` の着地だけを差し替えた材料（作成行の規則も同じ値から組み直る）。
   func with(remoteFetchLanded: Bool) -> Self {
     WorktreeBranchPlanner(
       worktrees: worktrees, localBranches: localBranches, remoteBranches: remoteBranches,
@@ -80,7 +71,6 @@ extension WorktreeBranchPlanner {
 }
 
 extension GitHubOpenLists {
-  /// 何も答えない置き場（リポジトリの解決が着地しない）。GitHub の一覧を見ないテストの provider に渡し、gh を撃たない。
   static func idle() -> GitHubOpenLists {
     GitHubOpenLists(
       source: GitHubOpenLists.Source(

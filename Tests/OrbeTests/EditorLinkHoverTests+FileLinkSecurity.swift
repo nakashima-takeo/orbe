@@ -6,12 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// エディター面の `file://` リンクのセキュリティ境界（連の根が属する worktree とは別の worktree 配下の
-/// テキストに対する確認シートと、PR 画面の diff 本文における `file://` 非リンク化）を守る。
 extension EditorLinkHoverTests {
-  /// 連の根が属する worktree 内および `.git` を持たない通常ディレクトリは確認なしで即開き、
-  /// 別の worktree（同じリポジトリの linked worktree・入れ子リポジトリ・外部リポジトリ、および非 git 作業場からの
-  /// git リポジトリ）は別リポジトリ設定での git 実行を明示した確認シートを挟んで承認時のみ開く。
   func testDifferentWorktreeTextFileRequiresConfirmationInOrbe() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let repoA = try TempGitRepo()
@@ -55,13 +50,11 @@ extension EditorLinkHoverTests {
       fx.pane.openLink("file://\(sameFile.path)")
     }
 
-    // 非 git 作業場から別 worktree 配下のテキストを開く場合も確認シートを挟む。
     let nonGitFx = makeBareEditorPane(root: plainDir.path, language: .ja)
     nonGitFx.pane.openLink("file://\(plainFile.path)")
     try assertExternalGitConfirmation(extFile, baseline: plainFile, on: nonGitFx)
   }
 
-  /// PR 画面の diff 本文では `https://` のみ `⌘` ホバーへ反応し、`file://` はホバーもクリックも反応しない。
   func testPullRequestDiffBodyExcludesFileURLAndKeepsWebLink() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let repo = try TempGitRepo()
@@ -126,8 +119,6 @@ extension EditorLinkHoverTests {
     XCTAssertNil(fx.group.editor.activeURL, "PR diff 本文の file:// を ⌘ クリックしても開かない")
   }
 }
-
-// MARK: - Helpers
 
 extension EditorLinkHoverTests {
   private func assertExternalGitConfirmation(

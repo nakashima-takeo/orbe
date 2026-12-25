@@ -3,13 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 形の照合の観点。
-///
-/// 壊れると何が起きるか: 観点ごとの問い合わせが黙って空振りし、作り直しの移行で外部キーや一意の制約を書き漏らした DB が
-/// 照合を通ってコミットされる（書くときの整合の守りが外れる）。
 extension StateDatabaseTests {
-  /// 形は観点ごとに照らす: 表・列・索引の名前・外部キー・一意の制約・索引の一意・部分索引か・索引の列・WITHOUT ROWID・STRICT の
-  /// どれか 1 つだけが違う同じ版の DB も退避する。
   func testEachAspectOfTheShapeIsCompared() throws {
     let base = """
       CREATE TABLE owner (id INTEGER PRIMARY KEY);

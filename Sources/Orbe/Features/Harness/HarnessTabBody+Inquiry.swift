@@ -1,6 +1,5 @@
 import Foundation
 
-/// 確認待ちへの焦点要求（`⌘⌘` Attention ジャンプ）と、致命終了直前の確定履歴スナップショット。
 extension HarnessTabBody {
   var lastFatalSnapshot: HarnessConversationSnapshot? {
     if case .failed(_, let snapshot) = binding { return snapshot }

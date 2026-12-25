@@ -1,8 +1,5 @@
 import Foundation
 
-/// エージェント起動コマンド設定（`agent-command-{claude,codex,agy}`）、
-/// ハーネス ACP アダプタコマンド設定（`harness-adapter-command-{claude,codex,agy}`）。
-/// いずれも `nonRootIDs` に含める。
 extension SettingsRegistry {
   static let agentLaunchCommands: [SettingDescriptor] = [
     launchCommandDescriptor(

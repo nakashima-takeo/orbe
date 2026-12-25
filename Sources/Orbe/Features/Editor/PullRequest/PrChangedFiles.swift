@@ -1,10 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// PR の変更ファイルの 2 つの並びと、パスからの索引。PR ごとの状態が中身を読んだときに 1 回作り、PR のパネルの行の組と
-/// 上のバーの変更ファイルの一覧が同じ並びを使う（描くたび・一覧を開くたびに並べ直さず、全件を探さない）。
 struct PrChangedFiles {
-  /// 1 つの並びと、パスからその並びの番号への索引。
   struct Order {
     let files: [GitHubPullRequestContent.File]
     let index: [String: Int]
@@ -18,10 +15,7 @@ struct PrChangedFiles {
 
   static let empty = PrChangedFiles([])
 
-  /// リスト表示の並び——ソース管理の行と同じパス順。
   let list: Order
-  /// ツリー表示の並び——ツリーを全部開いたときにファイルの行が上から並ぶ順（どの段でもフォルダが先、名前順）。フォルダの
-  /// 配下のファイルは、この並びの中で続いて並ぶ。
   let tree: Order
 
   init(_ files: [GitHubPullRequestContent.File]) {
@@ -32,25 +26,20 @@ struct PrChangedFiles {
     tree = Order(Self.treeOrder(files))
   }
 
-  /// ツリー表示なら `tree`、リスト表示なら `list`。
   func order(asTree: Bool) -> Order { asTree ? tree : list }
 
-  /// ファイル `path` が変更ファイルに含まれるか（O(1)）。
   func contains(_ path: String) -> Bool { list.index[path] != nil }
 
-  /// ファイル `path` の変化の種類（変更ファイルに無ければ nil）。
   func change(of path: String) -> GitHubPullRequestContent.Change? {
     list.index[path].map { list.files[$0].change }
   }
 
-  /// ファイル `path` の追加と削除の行数（変更ファイルに無ければ nil）。
   func lineCounts(of path: String) -> GitLineCounts? {
     list.index[path].map {
       GitLineCounts(added: list.files[$0].additions, deleted: list.files[$0].deletions)
     }
   }
 
-  /// フォルダの木の 1 段。
   private final class Folder {
     var folders: [String: Folder] = [:]
     var files: [GitHubPullRequestContent.File] = []

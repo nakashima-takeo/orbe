@@ -1,6 +1,5 @@
 import Foundation
 
-/// `ListModels` が返す各 CLI の利用可否・モデル一覧・利用枠。
 struct HarnessListModelsReport: Encodable, Equatable {
   struct CLI: Encodable, Equatable {
     let cli: String
@@ -17,9 +16,7 @@ struct HarnessListModelsReport: Encodable, Equatable {
     let id: String
     let name: String
     let poolIds: [String]
-    /// 定額枠か、全候補の定額枠が使えないときの従量課金枠で利用できる。
     let available: Bool
-    /// 定額枠はしきい値へ到達しており、全候補の定額枠が使えないときだけ従量課金枠で利用する。
     let overageFallback: Bool
     let reserved: Bool
     let thresholdReached: Bool

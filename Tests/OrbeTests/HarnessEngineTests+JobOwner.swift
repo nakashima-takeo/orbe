@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ジョブが持つ会話は、親・子・引き継ぎ先・開き直しのすべてのプロセスが記録され、タブの側の件数に入らないこと。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 

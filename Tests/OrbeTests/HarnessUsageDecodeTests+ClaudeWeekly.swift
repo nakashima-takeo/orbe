@@ -5,8 +5,6 @@ import XCTest
 @testable import Orbe
 
 extension HarnessUsageDecodeTests {
-  /// `claude` の週間枠の代表は、`quota/status` と `_claude/rateLimit` のどちらの経路でも、届いた順に依らず
-  /// `seven_day` を優先し、`seven_day_overage_included` は `seven_day` が無い・失効したときだけ使う。
   func testClaudeWeeklyPrefersStandardOverOverageIncludedOnBothRoutes() throws {
     for meters in [
       [

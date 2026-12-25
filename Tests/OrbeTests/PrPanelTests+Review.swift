@@ -3,16 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// レビューの送信の規則、ファイルの行のコメント数、未送信のコメントが今の diff に置けるか。壊れると何が起きるか: 空の
-/// コメントを送信できる・行に書いた未送信のコメントを本文なしで送れない・自分の PR を承認できるように見える・失敗した送信で
-/// 書きかけが消える・成功した後も書きかけと選んだ種類が残る・古い版の行のスレッドをコメント数に数える・空白だけのレビューを
-/// 公開できる・diff で見ていないコミットに承認が付く・GitHub の rename の判定が替わった後も、置けない未送信のコメントの行を
-/// 押すと diff の別の行へ移る・diff を表示できない PR で、未送信のコメントの行が押せる姿のまま、押すと diff の置けない場所へ
-/// 移ろうとする・コメント数と置けない数が誤る・「コメントのあるだけ」で、コメントのあるファイルが消える・スレッドが増えても
-/// 列が古いまま。
 extension PrPanelTests {
-  /// 「コメント」「変更を依頼」は本文も未送信のコメントも無ければ送れず、「承認」は空でも送れる。送信が成功すれば書きかけは空になり種類は
-  /// 「コメント」に戻る。成功しなければ書きかけと種類が残り、失敗を保持する。
   func testSubmittingAReviewNeedsABodyUnlessApprovingAndKeepsTheDraftOnFailure() throws {
     let state = try reviewed()
     XCTAssertFalse(state.canSubmitReview(composing: ""), "空のコメントは送れない")
@@ -35,7 +26,6 @@ extension PrPanelTests {
       state.reviewDraft, PullRequestState.ReviewDraft(body: "直してください", event: .requestChanges))
   }
 
-  /// 未送信のコメントがあれば、全体へのコメントが空でも「コメント」で送れる。
   func testPendingCommentsCanBeSubmittedWithoutABody() throws {
     pendingComments = 2
     let state = try reviewed()
@@ -44,7 +34,6 @@ extension PrPanelTests {
     XCTAssertEqual(reviewWrites, [.submit(.comment, body: "")])
   }
 
-  /// 自分の PR では「承認」と「変更を依頼」を選べない。
   func testTheAuthorCannotApproveOrRequestChanges() throws {
     viewerIsAuthor = true
     let state = try reviewed()
@@ -55,8 +44,6 @@ extension PrPanelTests {
     XCTAssertEqual(state.reviewDraft.event, .comment)
   }
 
-  /// 「コメントのあるだけ」の間は、今の diff に置けるスレッドのあるファイルと、その親のフォルダだけが残る。スレッドが
-  /// 増えれば、PR の状態を読み直した後に行を組み直す。
   func testCommentedOnlyKeepsTheFilesWithPlaceableThreads() throws {
     threads = [
       thread("T1", path: "src/b.swift", line: 1, comments: 1),
@@ -74,7 +61,6 @@ extension PrPanelTests {
       "増えたスレッドのファイルが残る")
   }
 
-  /// 空白と改行だけの全体へのコメントは空とみなす——「コメント」は送れず、「承認」は本文なしで送る。
   func testABlankBodyCountsAsEmpty() throws {
     let state = try reviewed()
     state.reviewDraft.body = " \n\t "
@@ -84,7 +70,6 @@ extension PrPanelTests {
     XCTAssertEqual(reviewWrites, [.submit(.approve, body: "")])
   }
 
-  /// 中身とレビューのやりとりの先頭のコミットが違う間は送れず、その理由を出す（承認を、diff で見ていないコミットに付けない）。
   func testAReviewOfAnotherHeadCannotBeSubmitted() throws {
     reviewHead = String(repeating: "0", count: 40)
     let state = try reviewed()
@@ -95,7 +80,6 @@ extension PrPanelTests {
     XCTAssertEqual(reviewWrites, [])
   }
 
-  /// diff の両端を求められない PR は送れず、その理由を出す（diff を見られない PR を Orbe から承認しない）。
   func testAReviewWithoutADiffCannotBeSubmitted() throws {
     head = String(repeating: "1", count: 40)
     reviewHead = head
@@ -111,8 +95,6 @@ extension PrPanelTests {
     XCTAssertEqual(reviewWrites, [])
   }
 
-  /// diff の両端を求められない PR では、未送信のコメントの行はどれも置けない姿になり、未解決のスレッドはどれも置けないものとして数え、
-  /// ファイルの行にコメント数を出さない。
   func testThreadsOfAPullRequestWithoutADiffAreUnplaceable() throws {
     head = String(repeating: "1", count: 40)
     reviewHead = head
@@ -131,8 +113,6 @@ extension PrPanelTests {
     XCTAssertEqual(panel.commentCount(of: "README.md"), 0)
   }
 
-  /// レビューのやりとりが diff の両端より先に届いても、両端が揃えば、古い側の行のスレッドをファイルの行の数に入れて
-  /// 描き直す。
   func testCommentCountsFollowTheDiffEndsThatArriveAfterTheReview() throws {
     threads = [thread("T1", path: "README.md", line: 1, comments: 2, side: .old)]
     let state = try shown()
@@ -145,15 +125,12 @@ extension PrPanelTests {
     XCTAssertEqual(panel.commentCount(of: "README.md"), 2)
   }
 
-  /// 先頭とベースが同じまま、GitHub が答える変更ファイルの rename の判定だけが替わる読み直しでも、未送信のコメントの古い側の行が
-  /// 今の diff に置けるかを、新しい判定で組み直す（手元の diff の両端は rename と見ないので、GitHub が rename と答えれば置けない）。
   func testPendingCommentsFollowARenameJudgementThatChangesWithTheSameDiffEnds() throws {
     threads = [thread("T1", path: "README.md", line: 1, comments: 1, side: .old, pending: true)]
     let state = try reviewed()
     let ends = state.diffEnds
     XCTAssertEqual(state.pendingComments.map(\.isPlaceable), [true], "前提: GitHub も手元も rename と見ない")
 
-    // レビューのやりとりの答えが先に届き、中身の答えを待つ間にも未送信のコメントの一覧を読む。
     renamed = ["README.md"]
     holdsContents = true
     state.reload()

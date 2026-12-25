@@ -1,12 +1,5 @@
 import SwiftUI
 
-/// ハーネス画面下部の浮遊コンポーザーカード（単一カラム 740px・角丸 12）。
-/// 確認待ち中は確認カード（予約があれば予約入力行、下書き・変換中なら最小入力欄を下に連結、ツールバー無し）として描画し、
-/// 通常時は条件付き進行中 1 行（スクロール離脱時・裏稼働時のみ）・予約入力行・入力欄・下部ツールバーを 1 枚の器に収める。
-/// 外枠の面・枠・影は背景とオーバーレイで描き、カード全体はクリップしない。`/` 補完の位置合わせ用に、
-/// ストリームでは入力欄、ドラフトではカード外枠の矩形をアンカーとして画面ルートへ渡す。
-/// 進行中状態の詳細は購読せず、上段の切替は粗い真偽（`showsComposerLiveStatus`・`hasActiveInquiry`）だけで決める。
-/// カードの直下には常時 Usage フッター帯を置く（コンテキスト使用量と使用量の購読は帯の末端に閉じる）。
 struct HarnessComposerCardView: View {
   let composer: HarnessComposerModel
   let inquiryDock: HarnessInquiryDockModel
@@ -75,7 +68,6 @@ struct HarnessComposerCardView: View {
       key: HarnessComposerInputAnchorKey.self, value: .bounds, transform: recordDraftSlashAnchor)
   }
 
-  /// ドラフトの `/` 補完はカードの直下へ開くため、カード全体の矩形を基準として渡す。
   private func recordDraftSlashAnchor(_ value: inout Anchor<CGRect>?, _ bounds: Anchor<CGRect>) {
     if stream.isDraft, showsSlashPopup { value = bounds }
   }
@@ -178,12 +170,9 @@ struct HarnessComposerCardView: View {
   }
 }
 
-/// カード内 full-bleed の予約入力行（`予約 N`＋先頭入力 1 行プレビュー＋`ほか M 件`）。
 private struct HarnessComposerQueuedRow: View {
   let inputs: [String]
-  /// カード最上段に来るときは、外枠の角丸に合わせて上端を丸める（カード全体はクリップしないため）。
   let isTopEdge: Bool
-  /// カード最下段に来るときは、下端の区切り線を引かずに外枠の角丸へ合わせる。
   let isBottomEdge: Bool
 
   @Environment(\.localization) private var localization
@@ -228,7 +217,6 @@ private struct HarnessComposerQueuedRow: View {
   }
 }
 
-/// カード上段（進行中 1 行・確認カード・最上段の予約入力行）の角丸を外枠の内側角丸に合わせる形。
 struct HarnessComposerCardTopShape: Shape {
   var isRounded = true
   var isBottomRounded = false

@@ -1,17 +1,12 @@
 import Foundation
 import OrbeJobCore
 
-/// ジョブ DB の SQL。どれも、呼ぶ側のトランザクションの中で使う。
-/// 行の置き換え（`INSERT OR REPLACE`）は、外部キーの連鎖で履歴まで消すので使わない。
 struct JobDatabase {
   let db: SQLiteDatabase
   let folders: JobRunFolders
 
   func transaction<T>(_ body: () throws -> T) throws -> T { try db.transaction(body) }
 
-  /// `basedOn` は、書き換えの元にした版。nil なら、新しく作る。
-  /// 番号は、DB 全体で 1 つの通し番号から取る。対象ごとに数えると、削除してから同じ ID で作ったものが、削除する前と同じ版に
-  /// なり、削除する前の版を元にした書き換えを受け付ける。
   private func nextVersion(after current: Int?, basedOn base: Int?) throws -> Int {
     guard base == current else { throw JobStoreError.versionMismatch(current: current) }
     return try db.select(
@@ -84,7 +79,6 @@ extension JobDatabase {
     return version
   }
 
-  /// 定義を読めないジョブの予定は、どれもこのカレンダーを使うものとして扱う。
   private func schedules(of job: StoredJob, using calendar: String) throws -> [String] {
     switch job.definition {
     case .success(let definition):
@@ -127,7 +121,6 @@ extension JobDatabase {
 }
 
 extension JobDatabase {
-  /// `?1` を workspace の ID、`?2` をジョブの ID とする文に埋め込む、ジョブの行の番号。
   static let jobNumber = "(SELECT number FROM jobs WHERE workspace_id = ?1 AND id = ?2)"
 
   static func values(_ job: JobKey) -> [SQLiteValue] {
@@ -178,7 +171,6 @@ extension JobDatabase {
     return version
   }
 
-  /// 無効だったジョブを有効にすると、すべてのきっかけを始め直す。有効なジョブでは、止まったきっかけだけを始め直す。
   func setEnabled(_ isEnabled: Bool, _ job: JobKey, now: Date) throws {
     guard let current = try self.job(job) else { throw JobStoreError.notFound }
     if current.isEnabled != isEnabled {
@@ -216,8 +208,6 @@ extension JobDatabase {
       ) { (try $0.requiredText(at: 0), $0.date(at: 1)) })
   }
 
-  /// 評価を終えた時刻を進める。時刻は戻さない。戻すと、消した変更が効かないまま、その回が起動する。
-  /// 元の日時と変更後の日時がどちらも過ぎた変更は、もう効かないので消す。保留は、解除されるまで残す。
   func advance(_ trigger: TriggerAddress, to date: Date) throws {
     let values = Self.values(trigger.job) + [.text(trigger.trigger), .date(date)]
     try db.run(
@@ -250,7 +240,6 @@ extension JobDatabase {
       })
   }
 
-  /// 変更が無くなった回は、行を消す。きっかけが無くなっていれば、何も書かない。
   func setPlannedRun(_ key: PlannedRunKey, _ planned: PlannedRun) throws {
     let place =
       Self.values(key.trigger.job) + [.text(key.trigger.trigger), .date(key.scheduledAt)]
@@ -274,7 +263,6 @@ extension JobDatabase {
 }
 
 extension JobDefinition {
-  /// 保存した定義を読む。
   static func read(_ json: String) -> Result<JobDefinition, UnreadableContent> {
     Result { () throws(JobDefinitionError) in try JobDefinition(json: Data(json.utf8)) }
       .mapError(UnreadableContent.init)

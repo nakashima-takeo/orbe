@@ -6,13 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// PR の diff のコメントの入力欄（返信欄と編集の欄）への打鍵の計測。
 extension EditorDiffPerfTests {
-  /// PR の diff の、本物のスレッドの絵の入力欄への打鍵 1 回の main の仕事——キーの出来事を受けてから、面の編集係・入力欄・
-  /// スレッドの絵・コメントの層・PR ごとの書きかけの配り先が戻るまでの main のスレッドの CPU 時間。1MB の Swift の変更が
-  /// 数十か所の PR の diff（インライン）で、Markdown 入りのコメント 3 件のスレッドの返信欄と、「編集」を押して出した編集の欄に、
-  /// 字と Enter（欄の行の数を変える）を打って測る。どちらも p99 1ms 以下。欄の最初の打鍵は、返信欄では書きかけを作る 1 回を
-  /// 含むので、どちらの欄でも `pr comment keystroke-main` から外して参考に別に出す。
   func testTypingInAPullRequestCommentField() throws {
     let warm = try openEditor("warm\n")
     warm.document.surface.placeView.keyDown(with: .key("/", []))
@@ -39,12 +33,9 @@ extension EditorDiffPerfTests {
     XCTAssertTrue(editor.text.contains(Self.typed.joined()), "前提: 打った字が編集の欄に入る")
   }
 
-  /// 打つキーの列——字と、Enter（欄の行の数を変える）。
   private static let typed =
     Array("let value = compute(offset) ok").map(String.init) + ["\n", "x", "\n"]
 
-  /// 面 `surface` の主の入力欄に `typed` を打ち、打鍵ごとの main のスレッドの CPU 時間を、場面の名前 `name` で出して、
-  /// p99 1ms 以下を確かめる（最初の打鍵は外して、参考に別に出す）。
   private func typeKeys(on surface: any TextSurface, _ name: String) {
     RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     var cpu: [Double] = []
@@ -63,15 +54,12 @@ extension EditorDiffPerfTests {
       "\(name): 打鍵 1 回の main のスレッドの CPU 時間の p99")
   }
 
-  /// 開いた PR の diff と、そのタブと窓。
   private struct OpenedPullRequestDiff {
     let diff: EditorDiff
     let tab: WorkspaceTab
     let window: NSWindow
   }
 
-  /// 1MB の Swift の、1000 行ごとの書き換えをコミットした PR の diff を、差し替えの GitHub（スレッド 1 つ。id は `thread`）で
-  /// 開き、並びとコメントの層が揃うまで待つ。スレッドは、最初の変更の行に付く。
   private func openCommentedPullRequestDiff() throws -> OpenedPullRequestDiff {
     let source = EditorTypingPerfTests.swiftSource(bytes: 1_000_000)
     let changed = source.components(separatedBy: "\n").enumerated()
@@ -118,7 +106,6 @@ extension EditorDiffPerfTests {
     return OpenedPullRequestDiff(diff: diff, tab: tab, window: window)
   }
 
-  /// 中身 `content` とレビューのやりとり `review` を答え、ブランチの PR を PR #7 と答える、差し替えの出どころ。
   private static func source(
     _ content: GitHubPullRequestContent, _ review: GitHubPullRequestReview
   ) -> PullRequestSource {
@@ -144,7 +131,6 @@ extension EditorDiffPerfTests {
       results: { _, _ in })
   }
 
-  /// 最初の変更の行（新しい側の行 4）に付いた、Markdown 入りのコメント 3 件のスレッド。2 件目は、自分が編集できるコメント。
   private static var thread: GitHubPullRequestReview.Thread {
     let body = """
       **畳む条件**は `merges(event)` の前に確かめる。

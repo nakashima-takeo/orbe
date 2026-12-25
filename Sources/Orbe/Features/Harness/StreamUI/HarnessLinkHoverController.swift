@@ -12,9 +12,6 @@ extension EnvironmentValues {
   }
 }
 
-/// ハーネスタブ単位の単一リンクホバー調停者。
-/// 単一のアクティブリンク状態・ホバー中限定の祖先スクロール＆ストリーム領域アンカー監視・
-/// オーバーレイ連動・カーソル安全復帰・URL 起動を担う。
 @MainActor
 final class HarnessLinkHoverController {
   private(set) weak var activeOwner: HarnessInlineLinkTextView?
@@ -94,8 +91,6 @@ final class HarnessLinkHoverController {
     }
   }
 
-  /// ホバー中リンクの可視性・ポインタ所有・当たり一致を再検証し、一致していればオーバーレイ枠を同期して維持する。
-  /// 過去ターン閲覧中の末尾追記などでポインタ下のリンクが変わらない場合はホバーを消さない。
   func revalidateActiveHover() {
     guard activeOwner != nil || activeLink != nil else { return }
     guard let owner = activeOwner, let link = activeLink else {
@@ -127,8 +122,6 @@ final class HarnessLinkHoverController {
   func openURL(_ url: URL) {
     openURLHandler(url)
   }
-
-  // MARK: - Dynamic Observers (Active Hover Only)
 
   private func startDynamicObservers(for owner: HarnessInlineLinkTextView) {
     let center = NotificationCenter.default

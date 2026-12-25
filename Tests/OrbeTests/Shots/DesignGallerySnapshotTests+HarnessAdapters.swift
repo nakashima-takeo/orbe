@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスの承認方針と ACP アダプタ設定（一覧・CLI 詳細・不定進捗・エラー・カスタムコマンド編集）の gallery。
 extension DesignGallerySnapshotTests {
   struct AdaptersGalleryEnv {
     let adaptersDir: URL

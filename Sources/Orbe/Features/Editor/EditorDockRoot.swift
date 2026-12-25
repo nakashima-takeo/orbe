@@ -1,27 +1,17 @@
 import AppKit
 import SwiftUI
 
-/// 上のバーの右下の置き場の SwiftUI ルート。上から、ポップアップ（開いていれば、載せる側の中身。同一性は器の開いた回数）と、
-/// 今の画面の札を右寄せで縦に並べる（→ `EditorDockStack`）。札は、本体の上端の帯（`EditorShellModel.bodyBandHeight`）の
-/// 下から並べる。札は、画面ごとのファイル（`EditorDock+<画面>.swift`）が、ここの描画の中で持ち主の値から
-/// 組む。器の中の別 root なので環境は明示注入する。影を描くために、置き場の枠の外側に `margin` の余白を取る。見えている物の
-/// 枠（`editorDockItem` を付けた物）は `framesDidChange` で host へ知らせる（host が押下を受ける範囲）。
 struct EditorDockRoot: View {
   let shell: EditorShellModel
-  /// ポップアップの器（開閉と、載せる側の持ち主）。
   let popup: EditorPopup
-  /// コミットのポップアップの持ち主（Changes の札が、ソース管理の状態と、ポップアップが開いているかを読む）。
   let commitPopup: ScmCommitPopup
-  /// レビューのポップアップの持ち主（PR の画面の札が、worktree の今の PR とポップアップが開いているかを読む）。
   let reviewPopup: PrReviewPopup
   let localization: LocalizationStore
   let fontResolver: ChromeFontResolver
   let translucency: ChromeTranslucency
   let framesDidChange: ([CGRect]) -> Void
 
-  /// 影を描く余白（一覧の器と同じ）。
   static let margin = EditorItemListRoot.margin
-  /// 並んでいる物の枠を測る座標空間（置き場の host の座標）。
   static let space = "editorDock"
 
   var body: some View {
@@ -43,10 +33,6 @@ struct EditorDockRoot: View {
   }
 }
 
-/// 置き場の並び。上から、ポップアップ（幅 520。並びが狭ければ並びの幅）と、札（自分の幅と高さ）を、右寄せで間 6 で縦に
-/// 並べる。札は、並びの上端から `cardsTop` より上には置かない（本体の上端の帯を覆わない）。札は自分の高さを取り、
-/// ポップアップは残りの高さを上限に縮む。押下を受ける範囲は、並んでいる物の外枠ではなく、その中の見えている物が自分で
-/// 知らせる枠（→ `editorDockItem`）。
 struct EditorDockStack<Popup: View, Cards: View>: View {
   var cardsTop: CGFloat = 0
   @ViewBuilder let popup: () -> Popup
@@ -62,8 +48,6 @@ struct EditorDockStack<Popup: View, Cards: View>: View {
   }
 }
 
-/// 子のうち、ポップアップ（`EditorDockPopupKey` が真）は幅 520 か並びの幅の小さいほうで、高さは札の残りを上限に置き、札は
-/// 並びの幅を上限に自分の大きさで置く。どれも右寄せで、上から間 6 で並べる。札は、上端から `cardsTop` より上には置かない。
 private struct EditorDockLayout: Layout {
   let cardsTop: CGFloat
 
@@ -106,7 +90,6 @@ private struct EditorDockPopupKey: LayoutValueKey {
   static let defaultValue = false
 }
 
-/// 置き場の見えている物の枠（`EditorDockRoot.space` の座標）。
 struct EditorDockFramesKey: PreferenceKey {
   static let defaultValue: [CGRect] = []
 
@@ -116,15 +99,11 @@ struct EditorDockFramesKey: PreferenceKey {
 }
 
 extension View {
-  /// 置き場の見えている物として、自分の枠を置き場の host へ知らせる（host は、この枠の中の押下だけを受ける）。地の部品
-  /// （`EditorPopupGround`・`EditorCardGround`）は自分で付ける。地の部品を使わずに置き場へ並べる物（中身が地の外に
-  /// 並べるメニューなど）は、その物に付ける。
   func editorDockItem() -> some View {
     modifier(EditorDockFrame())
   }
 }
 
-/// 置き場の見えている物の枠を知らせる。
 private struct EditorDockFrame: ViewModifier {
   func body(content: Content) -> some View {
     content.background(
@@ -136,10 +115,7 @@ private struct EditorDockFrame: ViewModifier {
   }
 }
 
-/// 置き場の host。押してもフォーカスを取らない。並んでいる物の枠の中の押下だけを受け、ほかは下の view へ通す。中の view が
-/// メニューを出さなかった右クリックは、ここで終える。
 final class EditorDockHost: NSHostingView<EditorDockRoot> {
-  /// 並んでいる物の枠（host の座標）。
   var itemFrames: [CGRect] = []
 
   override var acceptsFirstResponder: Bool { false }
@@ -150,13 +126,9 @@ final class EditorDockHost: NSHostingView<EditorDockRoot> {
     return super.hitTest(point)
   }
 
-  // AppKit は、メニューの出ない右クリックを、下に重なる view（本文の面）へ渡す。
   override func rightMouseDown(with event: NSEvent) {}
 }
 
-/// ポップアップの地——popup の段のガラス・角丸 14・影。色 `tint` を渡すと、縁の線（色 .5）・上端から 132 までの縦の
-/// グラデーション（色 .17 → 0）・外の光（色 .13・広がり 44）が付く。中身は渡された幅いっぱいに置く。自分の枠を、置き場の
-/// 見えている物として知らせる。
 struct EditorPopupGround<Content: View>: View {
   var tint: Color?
   @ViewBuilder let content: () -> Content
@@ -190,8 +162,6 @@ struct EditorPopupGround<Content: View>: View {
   }
 }
 
-/// 札の地——popup の段のガラス・角丸 10・最小の高さ 34。`border` を渡すと縁の線が付く。自分の枠を、置き場の見えている物と
-/// して知らせる。
 struct EditorCardGround<Content: View>: View {
   var border: Color?
   @ViewBuilder let content: () -> Content
@@ -210,9 +180,6 @@ struct EditorCardGround<Content: View>: View {
   }
 }
 
-/// 失敗の札（失敗 1 つに 1 枚）。札の地に縁の線 danger .5。文は sans 12・行の高さ 1.55・danger で、選べる。札の幅は文に
-/// 合わせ（下の物の押下を要る幅だけ受け止める）、渡された幅（置き場の幅。上限 620）で折り返す。文の右上の × は `dismiss` を呼ぶだけで、失敗を消すか
-/// 「知らせを閉じた」印を付けるかは、載せる側が決める。
 struct EditorFailureCard: View {
   let text: String
   let dismiss: () -> Void

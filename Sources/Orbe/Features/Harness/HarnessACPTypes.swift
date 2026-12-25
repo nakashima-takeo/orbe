@@ -52,9 +52,7 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
   let initialModel: HarnessACPInitialModelOutcome?
   let initialApprovalMode: HarnessACPModeApplyOutcome?
   let approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?
-  /// `initialize` 応答の `agentCapabilities.quota` 広告（`quota/status` 対応）。
   let supportsQuota: Bool
-  /// アダプタが `mcpCapabilities.http` を広告しないため送信しなかった HTTP 方式の MCP サーバー名（送信順）。
   let excludedHTTPMCPServers: [String]
 
   init(
@@ -78,13 +76,9 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
   }
 }
 
-/// 起動した AI のプロセスを、動き出す前に記録する方法。
 struct HarnessProcessRecorder {
-  /// AI のプロセスに渡す環境変数。最後に記録した時刻より後に始まったプロセスも、同じグループのものだと見分けるのに使う。
   let environment: [String: String]
-  /// 番号ごとの、グループの記録。
   let record: @Sendable (pid_t) -> ProcessGroupRecord
-  /// 一時停止しているプロセスのグループの番号を保存する。エラーを投げると、動かさずに止める。
   let save: @MainActor (pid_t) throws -> Void
 }
 
@@ -232,7 +226,6 @@ struct HarnessModelChoice: Equatable, Sendable {
   let currentValue: String
   let options: [HarnessACPSelectOption]
 
-  /// ACP 接続が返した正本か（`agy models` 由来の近似は現在モデルを持たない）。
   var isAuthoritative: Bool { !currentValue.isEmpty && !options.isEmpty }
 }
 
@@ -322,7 +315,6 @@ enum HarnessRequiredCapability: String, Equatable, Sendable {
 }
 
 enum HarnessACPError: Error, LocalizedError, Equatable, Sendable {
-  /// プラン枠の上限到達（`claude-agent-acp` / `codex-acp` の `session/prompt` 応答）。
   static let quotaExceededCode: Int64 = -32003
 
   case executableNotFound(String)

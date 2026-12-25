@@ -1,60 +1,45 @@
 import Foundation
 
-/// 親ハンドオフで引き継いだ、続きを開ける子セッション。
 struct HarnessParentHandoffChildItem: Identifiable, Equatable, Sendable {
   let id: String
-  /// 役割なしの子は `nil`。
   let role: String?
   let modelPair: HarnessModelPairParts
-  /// 会話内に残っていて開けるか。
   let canOpen: Bool
 }
 
-/// 引き継ぎ要約の変更ファイル。
 struct HarnessParentHandoffFileItem: Equatable, Sendable {
-  /// 表示用に無害化・短縮したパス。
   let displayPath: String
-  /// 記録済みのパス（会話の `cwd` 基準の相対パスか絶対パス）。
   let path: String
   let addedLines: Int?
   let removedLines: Int?
 }
 
-/// セッション内ハンドオフの境界線（`<旧モデル> → <新モデル>`）と引き継ぎ要約。表示文字列は無害化済み。
 struct HarnessParentHandoffItem: Identifiable, Equatable, Sendable {
   let id: String
   let fromPair: HarnessModelPairParts
   let toPair: HarnessModelPairParts
-  /// 自動引き継ぎの理由（手動の切替は `nil`）。
   let reason: HarnessHandoffReasonItem?
   let recentTurnCount: Int
   let changedFiles: [HarnessParentHandoffFileItem]
   let totalChangedFileCount: Int
   let resumableChildren: [HarnessParentHandoffChildItem]
   let totalResumableChildCount: Int
-  /// 新しい CLI への接続時に送信しなかった外部 MCP サーバー。
   let excludedMCPServers: [HarnessExcludedMCPServer]
 }
 
-// MARK: - 文言
-
 extension HarnessParentHandoffItem {
-  /// 引き継ぎ要約の 1 行。
   enum DetailLine: Equatable, Sendable {
     case text(HarnessDisplayText)
     case heading(HarnessDisplayText)
     case changedFile(HarnessParentHandoffFileItem)
     case child(HarnessParentHandoffChildItem)
-    /// 載せきれなかった残りの件数。
     case more(HarnessDisplayText)
   }
 
-  /// 境界線の両側のモデル名。
   var dividerLabels: (from: String, to: String) {
     Self.dividerLabels(from: fromPair, to: toPair)
   }
 
-  /// 通常は短いモデル名同士（未設定は CLI 名）、別 CLI で短縮表記が一致するときのみ CLI を併記する。
   static func dividerLabels(
     from: HarnessModelPairParts, to: HarnessModelPairParts
   ) -> (from: String, to: String) {
@@ -66,7 +51,6 @@ extension HarnessParentHandoffItem {
     return (fromShort, toShort)
   }
 
-  /// 境界線に添える除外 MCP の件数（除外が無ければ `nil`）。
   func excludedMCPNote(_ localization: LocalizationStore) -> String? {
     guard !excludedMCPServers.isEmpty else { return nil }
     return localization.plural(
@@ -74,7 +58,6 @@ extension HarnessParentHandoffItem {
       other: .harnessLogNoteMCPExcludedOther)
   }
 
-  /// 引き継ぎ要約の行（表示順）。
   var detailLines: [DetailLine] {
     var lines: [DetailLine] = []
     if let reason {
@@ -106,7 +89,6 @@ extension HarnessParentHandoffItem {
   }
 }
 
-/// 自動引き継ぎの理由（展開時の理由行）。残り時間は描画時刻から求める。
 struct HarnessHandoffReasonItem: Equatable, Sendable {
   let trigger: HarnessHandoffTrigger
   let fromKind: HarnessAgentKind
@@ -115,12 +97,9 @@ struct HarnessHandoffReasonItem: Equatable, Sendable {
   let resetAt: Date?
   let recoveredFromWait: Bool
   let candidateRank: Int?
-  /// 子セッションの境界か（親は `false`）。
   let isChild: Bool
-  /// セッションの役割（役割なしは `nil`）。
   let role: String?
 
-  /// 展開時の理由行（例: `claude の 5h 枠上限（回復 42m）により自動引き継ぎ`）。
   func text(now: Date, localization: LocalizationStore) -> String {
     var cause = causeText(localization)
     if let remaining = HarnessUsagePresentation.formatResetRemaining(resetsAt: resetAt, now: now) {
@@ -157,7 +136,6 @@ struct HarnessHandoffReasonItem: Equatable, Sendable {
 }
 
 extension HarnessHandoffTrigger {
-  /// 同一 CLI の自動モデル切替ログに添える契機ラベル。
   var labelKey: L10nKey {
     switch self {
     case .manual, .quotaExhausted: .harnessHandoffTriggerQuota

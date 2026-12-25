@@ -1,7 +1,6 @@
 import CoreFoundation
 import Foundation
 
-/// `JSONSerialization` の `Bool` と `0`/`1` の混同を防ぐための厳密な JSON 値型。
 enum HarnessJSONValue: Equatable, Sendable {
   case null
   case bool(Bool)
@@ -77,7 +76,6 @@ enum HarnessJSONValue: Equatable, Sendable {
     return nil
   }
 
-  /// `.int` と有限の `.double` を `Double` として読む（`.bool` は `nil`）。
   var numberValue: Double? {
     switch self {
     case .int(let value): Double(value)

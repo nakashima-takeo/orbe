@@ -1,9 +1,6 @@
 import Foundation
 
-/// 設定パレットのドリル遷移（root ⇄ サブパレット、状態一覧 ⇄ アイコン候補、委譲サブパレット）。
-/// mode の切替そのものは `setMode` が担い、ここは遷移先と選択復元識別子の管理だけを持つ。
 extension SettingsPaletteModel {
-  /// SettingID（App 層）→ サブモード（Layout 内部）の semantic マップ。
   private func drillMode(for id: SettingID) -> Mode {
     switch id {
     case .fontFamily: return .font
@@ -18,42 +15,35 @@ extension SettingsPaletteModel {
     case .fontSize, .backgroundOpacity, .backgroundBlur, .cursorStyleBlink,
       .notificationSoundVolume, .notificationSoundEnabled,
       .notificationSoundCustomWaitingSameAsDone, .menuBarNotificationDuration, .scmAutoFetch:
-      return .root  // stepper/toggle であって drillIn でない
+      return .root
     case .notificationSoundCustomDone, .notificationSoundCustomWaiting,
       .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
       .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
       .harnessFallbackThreshold, .harnessFallbackOverage,
       .jobDefaultApprovalPolicy, .jobDefaultInteractionPolicy, .jobDefaultInteractionTimeout:
-      // root に行を持たない（`SettingsRegistry.nonRootIDs`）。
       return .root
     }
   }
 
-  /// 全行 `rootRows` の中で指定した識別子の index を返す。
   func rootRowIndex(for identity: RootRowIdentity) -> Int? {
     rootRows.firstIndex { $0.identity == identity }
   }
 
-  /// 全行 `rootRows` の中で指定した設定項目の index を返す。
   func rootRowIndex(for id: SettingID) -> Int? {
     rootRowIndex(for: .setting(id))
   }
 
-  /// root 設定行からサブパレットへ潜る。戻り時の選択復元用に設定 ID を記憶する。
   func drillIn(_ id: SettingID) {
     rootRowBeforeDrill = .setting(id)
     setMode(drillMode(for: id))
   }
 
-  /// root の「エージェントの起動コマンド」行から編集画面へ潜る。
   func drillIntoAgentLaunchCommands() {
     rootRowBeforeDrill = .agentLaunchCommands
     prepareAgentLaunchCommandEditor()
     setMode(.agentLaunchCommands)
   }
 
-  /// root の「ハーネスのフォールバック」行（および Usage の歯車）から優先順と切替条件の面へ進む。
-  /// 設定 DB の有無によらず開き、DB が使えないときは優先順だけを編集不可にする。
   func openHarnessFallback() {
     leaveActiveSubpalette()
     rootRowBeforeDrill = .harnessFallback
@@ -65,7 +55,6 @@ extension SettingsPaletteModel {
     setMode(.subpalette)
   }
 
-  /// 指定 ID のハーネス系委譲サブパレットへ直接遷移する（ルート行および外部導線の共通口）。
   func openSubpalette(_ id: SettingsSubpaletteID) {
     guard let entry = harnessEntries.first(where: { $0.id == id }) else { return }
     leaveActiveSubpalette()
@@ -77,7 +66,6 @@ extension SettingsPaletteModel {
     setMode(.subpalette)
   }
 
-  /// ACP アダプタ設定サブパレットへ直接遷移する（`nil` は一覧先頭、`.some(kind)` は該当 CLI 詳細）。
   func openHarnessAdapters(focusing kind: HarnessAgentKind?) {
     if case .subpalette = mode,
       let controller = activeSubpalette as? HarnessAdaptersSubpaletteController
@@ -91,55 +79,43 @@ extension SettingsPaletteModel {
     }
   }
 
-  /// worktreeDir のプリセット一覧から「カスタム…」でテキスト入力へ潜る（テキスト入力は最終手段）。
-  /// そのスコープの実効テンプレートをプリフィルとして渡す——注意行は query から repo を区別する語の
-  /// 有無を導くため、入場直後の行がプリフィル値を見ていないと最も警告が要る現在値でだけ黙る。
   func drillIntoWorktreeDirCustom() {
-    worktreeDirError = nil  // 前回の不正理由を持ち越さない
+    worktreeDirError = nil
     setMode(.worktreeDirCustom, prefill: values.effWorktreeDir)
   }
 
-  /// 通知音サブから「カスタム」行でカスタム設定サブへ潜る。前回の取り込み失敗は持ち越さない。
   func drillIntoNotificationSoundCustom() {
     customSoundError = nil
     setMode(.notificationSoundCustom)
   }
 
-  /// カスタム設定サブから通知音サブへ 1 段戻る。潜った「カスタム」行（末尾）へ選択を復元する。
   func returnToNotificationSound() {
     customSoundError = nil
     setMode(.notificationSound, select: notificationSoundCustomRow)
   }
 
-  /// カスタム入力からプリセット一覧へ戻る（`Esc`。入力欄の `←` はカーソル移動でここへ届かない）。
-  /// 潜った「カスタム…」行（末尾）へ選択を復元する。
   func returnToWorktreeDirPresets() {
     setMode(.worktreeDirPresets, select: worktreeDirCustomRow)
   }
 
-  /// サブパレットから root へ戻る（`←`・`Esc`・確定のいずれでも）。潜った行へ選択を復元する。
   func returnToRoot() {
     setMode(.root, select: rootRowIndex(for: rootRowBeforeDrill))
   }
 
-  /// 状態一覧からその状態のアイコン候補へ潜る。戻り時に状態行の選択を復元するため index を覚える。
   func drillIntoState(_ kind: AgentStateIcon.Kind) {
     stateRowBeforeDrill = render.selected
     setMode(.agentIcon(kind))
   }
 
-  /// アイコン候補から状態一覧へ戻る（`←`・`Esc`・確定のいずれでも）。潜った状態行へ選択を復元する。
   func returnToStates() {
     setMode(.agentStates, select: stateRowBeforeDrill)
   }
 
-  /// root の言語行から言語サブパレットへ潜る。戻り時の選択復元用に識別子を記憶する。
   func drillIntoLanguage() {
     rootRowBeforeDrill = .language
     setMode(.language)
   }
 
-  /// root のアップデート行からアップデートサブパレットへ潜る。
   func drillIntoUpdate() {
     rootRowBeforeDrill = .update
     setMode(.update)

@@ -3,20 +3,13 @@ import XCTest
 
 @testable import Orbe
 
-/// レビューに積む返信のために作った未送信のレビューを、返信が通らなかったときに消すか残すか。
-///
-/// 壊れると何が起きるか: 前から在った未送信のレビューを消すと、利用者が積んだコメントごと消える（取り消せない）。届いたか分からない
-/// 返信のために作ったレビューを消すと、届いていた返信も一緒に消える。届いていない返信のために作ったレビューを残すと、空の未送信の
-/// レビューが GitHub に残り、すぐ公開する返信が拒まれ続ける（GitHub は、未送信のレビューが在る間、すぐ公開する返信を受けない）。
 extension GitHubCLIReviewTests {
-  /// 返信の書き込みを、標準出力 `stdout`・標準エラー `stderr`・終了コード `exit` で答える偽 `gh` にする。
   private func failReply(stdout: String = "", stderr: String, exit: String) throws {
     for (file, text) in [("reply", stdout), ("reply.stderr", stderr), ("reply.exit", exit)] {
       try serve(file, text)
     }
   }
 
-  /// 返信が届いていないと確実に言える失敗（GitHub が要求を拒んだ・接続を確立できなかった）では、返信のために作ったレビューを消す。
   func testACreatedReviewIsDiscardedWhenTheReplySurelyDidNotLand() throws {
     let failures = [
       ("HTTP 4xx", "gh: Resource not accessible by integration (HTTP 403)\n"),
@@ -32,7 +25,6 @@ extension GitHubCLIReviewTests {
     }
   }
 
-  /// 作ったレビューを消すのが通らなければ、返信の結果は「通らなかった」のままで、書き込みの後の未送信のレビューとしては作ったレビューを返す。
   func testACreatedReviewThatCannotBeDiscardedIsStillAnswered() throws {
     try failReply(stderr: "gh: Resource not accessible by integration (HTTP 403)\n", exit: "1")
     try serve("deleteReview.exit", "1")
@@ -45,9 +37,6 @@ extension GitHubCLIReviewTests {
     XCTAssertEqual(calls(), ["create", "reply", "deleteReview"])
   }
 
-  /// 返信が届いたか分からない失敗では、返信のために作ったレビューを消さずに返す。届いたか分からない失敗は次の六つ。接続の切断。HTTP 5xx。
-  /// GraphQL のエラーがあっても書き込みの値が返ったとき。種類（`type`）の無い GraphQL のエラー（GitHub 内部の時間切れなど）。
-  /// gh が終了コード 0 で終わったのに答えが読めないとき。時間切れ。
   func testACreatedReviewIsKeptWhenTheReplyMayHaveLanded() throws {
     let failures = [
       (
@@ -95,7 +84,6 @@ extension GitHubCLIReviewTests {
     XCTAssertEqual(calls().suffix(2), ["create", "reply"], "時間切れ")
   }
 
-  /// 返信の前から在った未送信のレビューは、返信が届いていないと確実に言えても消さない。
   func testAPendingReviewFromBeforeTheReplyIsNeverDiscarded() throws {
     try failReply(
       stdout: #"{"data":{"m":null},"errors":[{"type":"NOT_FOUND"}]}"#,
@@ -105,8 +93,6 @@ extension GitHubCLIReviewTests {
     XCTAssertEqual(calls(), ["reply"])
   }
 
-  /// gh にデバッグログを出させる環境変数（`GH_DEBUG`・`DEBUG`）が Orbe に設定されていても、gh には渡さない——渡すと、標準エラーに
-  /// 要求の本文が混ざり、返信の本文の文字列（`dial tcp` など）が「届いていないと確実」の判定に当たって、届いた返信がレビューごと消されうる。
   func testGhIsNotToldToPrintItsDebugLog() throws {
     TestEnvironment.set(["GH_DEBUG": "1", "DEBUG": "1"])
 

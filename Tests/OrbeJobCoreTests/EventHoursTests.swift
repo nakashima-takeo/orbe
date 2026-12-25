@@ -29,7 +29,6 @@ final class EventHoursTests: XCTestCase {
   }
 
   func testHoursAcrossMidnightCloseAtTheStartOfAClosedDay() {
-    // 2026-06-06 は土曜。
     let hours = hours("22:00", "06:00", calendar: Fixture.office)
     XCTAssertTrue(hours.isOpen(at: Fixture.date("2026-06-05 23:59")))
     XCTAssertFalse(hours.isOpen(at: Fixture.date("2026-06-06 00:00")))

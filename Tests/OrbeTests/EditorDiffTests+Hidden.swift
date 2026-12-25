@@ -6,10 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 差分を隠している間に版の本文が替わっても、見せ直した差分は、隠す前に読んでいた所に在る。
-///
-/// 壊れると何が起きるか: ステージ済みの差分を読んでいる途中で Files へ移り、その間に `git add` すると、Changes へ戻った
-/// ときに差分が先頭へ戻る。
 extension EditorDiffTests {
   func testAStagedDiffHiddenWhileTheIndexChangesComesBackAtTheRowBeingRead() throws {
     let lines = (0..<300).map { "line \($0)" }

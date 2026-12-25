@@ -5,14 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 検索結果の ↑↓ で一致を仮の文書として開くときの main の仕事を計って記録する（関門にはしない。判定するのは押し続けで開く回数
-/// だけ）。`ORBE_EDITOR_PERF=1` のときだけ走る（時間はマシンと環境で変わるので通常のテストでは見ない）。結果は `PERF` で
-/// 始まる行に出す。時間は壁時計。
-///
-/// 1MB の Swift のファイル 30 個（どれも先頭に一致 1 件）の結果の列で、実際の押しっぱなしの並び（リピートでない押下 1 つ →
-/// 初期遅延 0.5 秒 → リピート約 2 秒 → 離す）を、リピートの間隔 30ms（最速）と 90ms（macOS の既定相当）で流し、キー 1 回
-/// ごとの main の時間（押下と、続く run loop の 1 周）と開いた回数を出す。開く時間は、仮の文書を入れ替える開きと、入れ替えの
-/// 無い開き（今の「結果をクリックして開く」）で並べる。
 @MainActor
 final class ProjectSearchArrowPerfTests: OrbeTestCase {
   private struct Hosted {
@@ -51,7 +43,6 @@ final class ProjectSearchArrowPerfTests: OrbeTestCase {
     return hosted
   }
 
-  /// `body` の間の開きの main の時間（ms、壁時計）を 1 回ずつ数える。
   private func countingOpens(_ search: ProjectSearch, _ body: (() -> Int) -> Void) -> [Double] {
     var times: [Double] = []
     let open = search.onOpen
@@ -67,7 +58,6 @@ final class ProjectSearchArrowPerfTests: OrbeTestCase {
 
   private static let arrow = String(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!)
 
-  /// 押下 1 回と、続く run loop の 1 周（列の写し・描画の準備）の main の時間（ms、壁時計）。
   private func press(_ list: RowListView<SearchResultsSource>, isRepeat: Bool) -> Double {
     let down = NSEvent.key(Self.arrow, [], isRepeat: isRepeat)
     let began = CACurrentMediaTime()
@@ -80,8 +70,6 @@ final class ProjectSearchArrowPerfTests: OrbeTestCase {
     RunLoop.main.run(until: Date().addingTimeInterval(seconds))
   }
 
-  /// 押しっぱなし 1 回分（押下 → 初期遅延 `delay` 秒 → `interval` 秒ごとのリピート `repeats` 回 → 離す）。開かなかったキーの
-  /// 時間と、開いた回数。
   private func hold(
     _ hosted: Hosted, repeats: Int, interval: TimeInterval, delay: TimeInterval = 0.5,
     while running: () -> Bool = { true }
@@ -119,7 +107,6 @@ final class ProjectSearchArrowPerfTests: OrbeTestCase {
         XCTAssertEqual(opens, 2, "押しっぱなしで開くのは押し始めと離した後の 2 回")
       }
     }
-    // 比べる基準: 開かずに選択だけを動かす（文書の無い面で、開く口を空にする）。開かないキーの時間はこれと同じ仕事。
     let open = hosted.search.onOpen
     hosted.search.onOpen = { _, _ in }
     defer { hosted.search.onOpen = open }
@@ -131,7 +118,6 @@ final class ProjectSearchArrowPerfTests: OrbeTestCase {
       "1MB×\(Self.files)", "arrow-hold keys without opening (reference)", reference, digits: 2)
   }
 
-  /// 仮の文書を入れ替える開きと、入れ替えの無い開き（文書の無い面でクリックして開く）の main の時間を並べる。
   func testMeasuresReplacingThePreviewAgainstAPlainOpen() throws {
     let hosted = try host()
     let editor = hosted.tab.group.editor
@@ -161,8 +147,6 @@ final class ProjectSearchArrowPerfTests: OrbeTestCase {
     reportPerf("1MB", "open by click (replacing the preview)", replacing, digits: 1)
   }
 
-  /// 検索の最中（git grep が走り結果が届いている間）に押しっぱなしにしたときの、開かないキーの main の時間を計る（検索は
-  /// 短いので初期遅延を置かずに 30ms ごとのリピートを流す）。
   func testMeasuresQuietKeysWhileSearching() throws {
     let hosted = try host()
     hosted.window.makeFirstResponder(hosted.pane.searchResults.list)

@@ -5,11 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 文書と根のサービスの結線（実 git・実 FSEvents・本物のテキスト面）: 外で書き換えられたファイルが開いている
-/// 文書へ反映され、未保存の文書は印が立って ⌘S が失敗し、baseline と git の状態の字は文書に届く。
-///
-/// 壊れると何が起きるか。エージェントが書き換えたファイルが古いまま見える。⌘S がエージェントの編集を黙って潰す。
-/// 開いているファイルの一覧の状態の字が、外の `git add` の後も古いまま残る。
 @MainActor
 final class DocumentLinkTests: OrbeTestCase {
   private var repo: TempGitRepo!
@@ -61,7 +56,6 @@ final class DocumentLinkTests: OrbeTestCase {
       "自分の保存も status には映る")
   }
 
-  /// baseline は index 版で、同じファイルを 2 つのタブで開いて片方を閉じても残った方は追従し続ける。
   func testBaselineReachesTheDocumentAndSurvivesClosingTheOtherTab() throws {
     let first = session()
     let second = session()
@@ -86,7 +80,6 @@ final class DocumentLinkTests: OrbeTestCase {
       "新しい baseline との差分")
   }
 
-  /// 根のサービスは開いている文書が握っている間だけ生きる。文書を全部閉じれば離され、監視も止まる。
   func testClosingAllDocumentsReleasesTheRootService() throws {
     let session = session()
     let documentA = try session.open(repo.url("a.txt"), as: .pinned)
@@ -101,7 +94,6 @@ final class DocumentLinkTests: OrbeTestCase {
     XCTAssertNil(files, "全部閉じれば離される")
   }
 
-  /// 仮の文書を入れ替えると、閉じるのと同じく古い文書の結線を手放す——根の外のファイルへ入れ替えれば根のサービスは離される。
   func testReplacingThePreviewReleasesTheRootService() throws {
     let session = session()
     try session.open(repo.url("a.txt"), as: .preview)
@@ -118,7 +110,6 @@ final class DocumentLinkTests: OrbeTestCase {
     XCTAssertNil(files, "入れ替えで古い文書の結線を手放す")
   }
 
-  /// 文書が属する根は文書の実体から解く（連の根ではない）。管理外のファイルは baseline 無し。
   func testDocumentOutsideAnyRepositoryHasNoBaseline() throws {
     let outside = TestScratch.caseDir.appendingPathComponent(
       "orbe-outside-\(UUID().uuidString)", isDirectory: true)

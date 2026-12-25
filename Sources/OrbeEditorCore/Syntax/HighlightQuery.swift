@@ -1,20 +1,12 @@
 import Foundation
 import TreeSitter
 
-/// 組んだ問い合わせ 1 つ（`TSQuery`）と、パターンごとの述語。組んだ後は変わらない。
-///
-/// `@unchecked Sendable`: `TSQuery` は組んだ後に書き換えず（問い合わせの進み具合は cursor が持つ）、述語の正規表現も
-/// 不変なので、複数の文書の構文の裏の仕事から同時に使ってよい。コンパイラはポインタの先を見られない。
 final class SyntaxQuery: @unchecked Sendable {
   let raw: OpaquePointer
-  /// capture の番号 → 名前。
   let captureNames: [String]
-  /// パターンごとの述語。
   private let predicates: [[QueryPredicate]]
-  /// パターンごとの `#set!`（capture を名指さないもの）の鍵と値（値の無い鍵は空の文字列）。
   let settings: [[String: String]]
 
-  /// queries の本文から組む。組めない（構文の誤り・正規表現の誤り）なら nil。
   init?(language: LanguagePointer, source: Data) {
     var errorOffset: UInt32 = 0
     var errorType = TSQueryErrorNone
@@ -45,7 +37,6 @@ final class SyntaxQuery: @unchecked Sendable {
     ts_query_delete(raw)
   }
 
-  /// マッチが述語をすべて満たすか。`text` は capture の節の字。
   func accepts(_ match: TSQueryMatch, text: (TSNode) -> String) -> Bool {
     let predicates = predicates[Int(match.pattern_index)]
     guard !predicates.isEmpty else { return true }
@@ -67,7 +58,6 @@ final class SyntaxQuery: @unchecked Sendable {
     return String(cString: ts_query_string_value_for_id(query, id, &length))
   }
 
-  /// パターン 1 つの述語と `#set!` を読む。正規表現が組めなければ nil。
   private static func parse(
     _ query: OpaquePointer, pattern: UInt32, captureNames: [String]
   ) -> (predicates: [QueryPredicate], settings: [String: String])? {
@@ -118,11 +108,8 @@ final class SyntaxQuery: @unchecked Sendable {
   }
 }
 
-/// 述語 1 つ。名指した capture（名指しが無ければマッチの全 capture）の字がどれも条件を満たすこと。`#is-not?`・`#offset!`・
-/// 知らない述語は常に通す。
 private struct QueryPredicate: Sendable {
   enum Test: Sendable {
-    /// 字が並べた文字列のどれとも等しい（否定なら、どれとも等しくない）。文字列が無ければ常に通す（capture どうしの比較）。
     case equals([String], Bool)
     case matches(NSRegularExpression, Bool)
     case isAnyOf(Set<String>, Bool)
@@ -148,7 +135,6 @@ private struct QueryPredicate: Sendable {
   }
 }
 
-/// highlights の問い合わせ。capture の番号から役割と、名前の成分の数（優先の鍵）を引く。
 final class HighlightQuery: Sendable {
   let query: SyntaxQuery
   let roles: [SyntaxRole?]
@@ -161,7 +147,6 @@ final class HighlightQuery: Sendable {
   }
 }
 
-/// injections の問い合わせ。パターンごとに、言語の指定・束ねるか・子の節を含むかを読んでおく。
 final class InjectionQuery: Sendable {
   struct Pattern: Sendable {
     let language: String?
@@ -187,7 +172,6 @@ final class InjectionQuery: Sendable {
   }
 }
 
-/// 文法 1 つの、色付けに要るもの一式——`TSLanguage` と highlights・injections の問い合わせ。
 final class GrammarRules: Sendable {
   let grammar: Grammar
   let language: LanguagePointer
@@ -202,13 +186,11 @@ final class GrammarRules: Sendable {
   }
 }
 
-/// 問い合わせる区間（バイト）。`range` と交わるマッチだけ、`containing` があればその中に全部の節が収まるマッチだけを返す。
 struct QueryBounds {
   var range: Range<Int>
   var containing: Range<Int>?
 }
 
-/// 問い合わせの cursor。構文の裏の仕事の中だけで使う。
 final class QueryCursor {
   private let raw: OpaquePointer
 
@@ -220,7 +202,6 @@ final class QueryCursor {
     ts_query_cursor_delete(raw)
   }
 
-  /// `query` を `node` の下で回し、述語を満たすマッチを順に渡す。`text` は capture の節の字。
   func matches(
     of query: SyntaxQuery, in node: TSNode, bounds: QueryBounds, text: (TSNode) -> String,
     each body: (TSQueryMatch) -> Void
@@ -242,8 +223,6 @@ final class QueryCursor {
 }
 
 extension QueryCursor {
-  /// 層 1 つの、区間 `piece` の capture を集める（`clip` は層の注入の範囲と区間の積）。誤りを含む層では、区間を含む格子の目の
-  /// 枠を掛ける。
   func collectHighlights(
     of placed: Placed, in piece: Range<Int>, clip: [Range<Int>], text: TextRope,
     into captures: inout [PaintedCapture]
@@ -287,8 +266,6 @@ extension QueryCursor {
   }
 }
 
-/// 塗り重ねる capture 1 つ。鍵の小さいものから塗り、後に塗ったものが勝つ——深い層 → 後から始まる capture → 名前の成分が
-/// 多いもの → 後のパターン。鍵が同じ注入の層どうしは（層の始まり・言語）で、それも同じなら集めた順で決める。
 struct PaintedCapture: Comparable {
   struct Key: Comparable {
     let depth: Int
@@ -313,7 +290,6 @@ struct PaintedCapture: Comparable {
   static func < (lhs: PaintedCapture, rhs: PaintedCapture) -> Bool { lhs.key < rhs.key }
   static func == (lhs: PaintedCapture, rhs: PaintedCapture) -> Bool { lhs.key == rhs.key }
 
-  /// 鍵の順に塗り重ね、同じ役割の隣り合う区間を繋いだ、重ならない昇順の役割の区間。
   static func flatten(_ captures: [PaintedCapture]) -> [HighlightSpan] {
     var segments: [(range: Range<Int>, role: SyntaxRole)] = []
     for capture in captures.sorted() {
@@ -348,7 +324,6 @@ struct PaintedCapture: Comparable {
 }
 
 extension Array {
-  /// 述語が偽から真へ変わる最初の番号（述語は前から偽・真の順に並ぶこと）。
   fileprivate func partitioningIndex(where predicate: (Element) -> Bool) -> Int {
     var low = 0
     var high = count

@@ -1,6 +1,3 @@
-/// シェーダのソース。描画スレッドが最初に要る前に、実行時にコンパイルする（ビルド手順と同梱物を増やさない）。
-///
-/// 色は sRGB の値のまま、乗算済みアルファで合成する（線形にしない）。Core Text の字の縁の濃さと揃える。
 enum Shaders {
   static let source = """
     #include <metal_stdlib>

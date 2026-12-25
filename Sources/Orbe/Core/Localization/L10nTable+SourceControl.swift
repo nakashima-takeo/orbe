@@ -1,6 +1,5 @@
 import Foundation
 
-/// エディター面のソース管理の文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let sourceControlTable: [L10nKey: (ja: String, en: String)] = [
     .editorScmAllChanges: ("すべての変更", "All Changes"),

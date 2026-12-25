@@ -4,9 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 終わったステップの会話が、メモリーに残らないこと。
-///
-/// 壊れると何が起きるか: 夜通し動くジョブの会話が、Orbe を終了するまで増え続ける。
 extension JobRunnerTests {
   private typealias Support = HarnessEngineTestSupport
 
@@ -15,7 +12,6 @@ extension JobRunnerTests {
     weak var hub: HarnessHub?
   }
 
-  /// 動いているステップと、その会話を、解放を妨げずに見張る。
   private func traces(
     _ name: String, file: StaticString = #filePath, line: UInt = #line
   ) -> Traces {
@@ -40,7 +36,6 @@ extension JobRunnerTests {
       "\(name): ステップか会話が残っている", file: file, line: line)
   }
 
-  /// どの終わり方でも解放される。会話を続けたとき、子エージェントを起動したとき、別の CLI へ引き継いだときも同じ。
   func testAConversationIsReleasedOnceItsStepEnds() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()
@@ -79,7 +74,6 @@ extension JobRunnerTests {
     assertReleased(traces, "続き")
   }
 
-  /// 開く途中と、確認待ちの間に中断したとき。開けなかったときも同じ。
   func testAConversationThatIsStoppedOrNeverOpensIsReleased() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()
@@ -111,8 +105,6 @@ extension JobRunnerTests {
     assertReleased(unopenedTraces, "開けない")
   }
 
-  /// タブで開いた会話も、実行が終わる前にタブを閉じたときと、終わった後まで開いていたときの、どちらでも解放される。後者では、タブが
-  /// つなぎ直した会話も、タブを閉じると解放される。
   func testAConversationOpenedInATabIsReleased() throws {
     try Support.stageBundledOrbeMcp()
     AppStatePersistence.save(AppStateFile(cachedShellPath: "/usr/bin:/bin"))

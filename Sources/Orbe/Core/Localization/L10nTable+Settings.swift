@@ -1,9 +1,7 @@
 import Foundation
 
-/// Settings（⌘, パレット・レジストリのラベル）ドメインの文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let settingsTable: [L10nKey: (ja: String, en: String)] = [
-    // MARK: Settings パレット
     .settingsScopeGlobal: ("グローバル", "Global"),
     .settingsScopeWorkspace: ("この workspace", "This workspace"),
     .settingsScopeWord: ("スコープ", "Scope"),
@@ -189,7 +187,6 @@ extension L10n {
         + "passed only to the final command (you can still confirm)."
     ),
 
-    // MARK: Settings registry
     .settingsFontSize: ("フォントサイズ", "Font Size"),
     .settingsFontFamily: ("フォント", "Font"),
     .settingsEmojiFont: ("絵文字フォント", "Emoji Font"),
@@ -303,7 +300,6 @@ extension L10n {
     .settingsIconsCustomOther: ("%lld 状態カスタム", "%lld states customized"),
     .settingsDefaultFont: ("既定（%@）", "Default (%@)"),
 
-    // MARK: Notification sound（12 案の名前。日本語 UI にカナは併記しない）
     .soundGlass: ("硝子", "Glass"),
     .soundPulse: ("電紫", "Pulse"),
     .soundWood: ("木肌", "Wood"),

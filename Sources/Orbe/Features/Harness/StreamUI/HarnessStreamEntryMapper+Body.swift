@@ -1,6 +1,5 @@
 import Foundation
 
-/// 展開ログボディの件数・バイト数・行数上限と出力無害化を一元適用するビルダ。
 extension HarnessStreamEntryMapper {
   struct BodyBuilder {
     private var blocks: [HarnessStreamLogItem.BodyBlock] = []

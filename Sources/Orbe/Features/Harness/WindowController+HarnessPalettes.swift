@@ -1,7 +1,5 @@
 import AppKit
 
-/// ハーネスタブのカード直結ポップオーバー（モデル・承認ポリシー・セッション・詳細 Usage）の提示・ライブ追従と、
-/// Stash を含む全種のアンカー更新・離脱時自動閉鎖。
 extension WindowController {
   func showHarnessModelPalette(for tab: WorkspaceTab) {
     guard let stream = harnessPopoverStream(for: tab) else { return }
@@ -34,8 +32,6 @@ extension WindowController {
     presentHarnessPopover(.harnessModelPalette, stream: stream) { palette.focus() }
   }
 
-  /// モデルポップオーバーの接続口。ドラフトは開く前に最新の設定とアダプタ診断を構成へ反映する
-  /// （初回失敗中は CLI と失敗を保ち、環境だけを更新する）。
   @MainActor
   private func makeHarnessModelTarget(
     stream: HarnessStreamModel,
@@ -126,7 +122,6 @@ extension WindowController {
     presentHarnessPopover(.harnessUsagePopover, stream: stream) { popover.focus() }
   }
 
-  /// モデルポップオーバー表示中の `⌘M`（閉じる）・`⌘R`（候補取得・再取得）を扱う（変換中は欄へ任せ、リピートは消費だけする）。
   func handleOverlayKey(_ event: NSEvent) -> Bool {
     guard model.overlay == .harnessModelPalette,
       let action = HarnessModelPopoverKeyAction.action(for: event),
@@ -143,7 +138,6 @@ extension WindowController {
     return true
   }
 
-  /// 開いているポップオーバーが紐付いた workspace・タブ・面（`.tab`）から離れたら閉じる。
   func dismissHarnessPalettesIfDetached() {
     guard let binding = openHarnessPopoverBinding else { return }
     if case .tab(let active) = presentation,
@@ -154,8 +148,6 @@ extension WindowController {
     dismissPalette()
   }
 
-  /// ストリーム状態・セッション・問い合わせ変化に合わせて開いているポップオーバーを同期更新する。
-  /// 確認待ち中はモデル・承認ポリシー・セッションを自動閉鎖し、Usage と Stash は維持する。
   func syncOpenHarnessPalettes(for tab: WorkspaceTab) {
     guard let binding = openHarnessPopoverBinding, binding.tabId == tab.id else { return }
     let stream = tab.harnessBody?.hostView.streamModel
@@ -187,7 +179,6 @@ extension WindowController {
     }
   }
 
-  /// 開いているポップオーバーの種別をトリガーの開状態とアンカー追跡へ反映する（他タブの残留は解除する）。
   func syncHarnessPopoverTracking() {
     let binding = openHarnessPopoverBinding
     MainActor.assumeIsolated {
@@ -207,7 +198,6 @@ extension WindowController {
     refreshHarnessPopoverAnchor()
   }
 
-  /// ハーネス画面座標で記録したアンカーを、ホストの位置を足してウィンドウ座標へ移す。
   func refreshHarnessPopoverAnchor() {
     guard let binding = openHarnessPopoverBinding, case .tab(let active) = presentation,
       active.id == binding.tabId, let host = active.harnessBody?.hostView,
@@ -274,8 +264,6 @@ extension WindowController {
       activeSessionId: stream.activeDisplayedSessionId)
   }
 
-  /// 閉じたあとに完了した切替の結果。同じタブのモデルポップオーバーを開き直していればそちらへ渡し、閉じていれば
-  /// 失敗だけを一時バナーで示す（会話が終わっている・確定後に中断したときは示さない）。
   private func routeDetachedModelResult(
     _ result: HarnessModelTargetResult,
     tab: WorkspaceTab,
@@ -297,7 +285,6 @@ extension WindowController {
   }
 }
 
-/// 開いているカード直結ポップオーバーの種別と、紐付いた workspace・タブ。
 private struct HarnessPopoverBinding {
   let kind: HarnessPopoverAnchorKind
   let workspaceId: UUID

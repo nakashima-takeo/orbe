@@ -2,21 +2,13 @@ import Foundation
 import OrbeEditorCore
 import os
 
-/// プロジェクト検索 1 回ぶんの裏の仕事。開いている文書の写しを先に探し（保存前の中身）、続けて git grep を流しながら読んで
-/// ディスクのファイルを探す（開いている文書のパスの行は捨てる）。git は一致した行を送り、その行の中の一致の位置は同じ問いの
-/// ICU の式が取る（ICU で 1 つも取れない行は結果にしない）。結果はファイルごとのまとまりで、裏でパスの順に並べておき、main へは
-/// 80ms ごとにまとめて渡し、終わりはすぐ渡す（main は並んだ列を併合するだけ）。一致の総数が上限に達したら git を止めて
-/// 終える。止める（`cancel`）と以後は何も渡さない。
-/// 状態はロックの中にだけあり、`GitRunner` はスレッドをまたいで使う前提の型なので、裏のスレッドへ渡してよい。
 final class ProjectSearchRun: @unchecked Sendable {
-  /// 探す開いている文書（根からの相対パス・写し・版）。
   struct Document: Sendable {
     let path: String
     let text: TextRope
     let version: Int
   }
 
-  /// main へ渡す 1 回ぶん。`files` はパスの順。`finished` なら最後で、`error` はディスク側が始められなかった・断った理由。
   struct Batch: Sendable {
     var files: [SearchFileMatches] = []
     var finished = false
@@ -31,7 +23,6 @@ final class ProjectSearchRun: @unchecked Sendable {
     var cancelled = false
     var total = 0
     var stoppedAtLimit = false
-    /// git の出力の解析と、読みかけのファイルのまとまり。
     var parser = GitGrep.Parser()
     var current: (path: String, matches: [SearchMatch])?
   }
@@ -65,7 +56,6 @@ final class ProjectSearchRun: @unchecked Sendable {
       let skipped = Set(documents.map(\.path))
       let handle = runner.stream(
         GitGrep.arguments(pattern: query.pcre), cwd: root, environment: GitGrep.environment,
-        // 全コアで並走する git が main と CPU を取り合わないよう、main より低い QoS で起こす（混んだ機械では検索が遅くなる）。
         qualityOfService: .utility,
         onOutput: { [self] data in receive(data, skipping: skipped) },
         completion: { [self] output in
@@ -100,7 +90,6 @@ final class ProjectSearchRun: @unchecked Sendable {
     }
   }
 
-  /// git の出力の塊。行ごとに一致を取り、パスが変われば読みかけのまとまりを渡す。
   private func receive(_ data: Data, skipping skipped: Set<String>) {
     let lines = state.withLock { $0.cancelled || $0.stoppedAtLimit ? [] : $0.parser.feed(data) }
     for line in lines where !skipped.contains(line.path) {
@@ -137,8 +126,6 @@ final class ProjectSearchRun: @unchecked Sendable {
     if let current { deposit(SearchFileMatches(path: current.path, matches: current.matches)) }
   }
 
-  /// まとまりを溜め、80ms 後に main へ渡す予約を 1 つだけ置く。一致 0 のまとまり（一致の無い開いている文書）は予約せず、
-  /// 次か終わりの届けに乗せる——それだけの届けで前の結果を差し替えると、打つたびに列が空になる。
   private func deposit(_ file: SearchFileMatches) {
     let schedule = state.withLock { state -> Bool in
       guard !state.cancelled else { return false }

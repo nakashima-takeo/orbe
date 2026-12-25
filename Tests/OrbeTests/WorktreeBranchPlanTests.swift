@@ -2,17 +2,7 @@ import XCTest
 
 @testable import Orbe
 
-/// Issue・PR のブランチを、手元のどのブランチとして開くか、新しく作るか、扱えないかを決める規則
-/// （`WorktreeBranchPlanner.plan(for:)`）。PR のブランチは、手元に無くても origin 以外の remote にあれば、その remote の
-/// ブランチを開く（作成の直前に fetch する）。
-///
-/// 壊れると何が起きるか: origin を自分の fork にして本体を upstream に登録したクローンで、まだ fetch していない upstream の
-/// PR が「開けない」になる。逆に origin の PR で手元に無いブランチを開こうとして、作成が「ブランチが無い」で失敗する。
-/// fork の構成で、自分の fork に push 済みの `issue/<N>` でなく、本体や同僚の fork の同名のブランチで作業が始まる。
-/// fork の main から出た PR で、自分の main の worktree が開く。自分の remote に無いリポジトリの Issue で、無関係な
-/// ブランチから worktree ができる。
 final class WorktreeBranchPlanTests: OrbeTestCase {
-  /// `remotes` は remote 名 → GitHub の正式名。
   private func planner(
     remotes: [String: String] = [:], local: [String] = [], remote: [String] = [],
     worktrees: [GitWorktree] = [], fetchLanded: Bool = true
@@ -33,9 +23,6 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
     planner().plan(for: target)
   }
 
-  /// Issue のブランチは、自分が push する origin → Issue のリポジトリを指す remote の順に探し、ほかの remote（同僚の
-  /// fork）にだけあるものは開かない。origin に無いと決まるのは、パレットを開いたときの fetch が着地した後。PR の
-  /// ブランチは、同じ名前のローカルブランチが別のリポジトリのものなら開かない。
   func testAnIssueOrPullRequestOpensOnlyItsOwnBranch() throws {
     let issue = WorktreeBranchSubject.issue(
       try XCTUnwrap(GitHubItemID(repo: "org/r", number: 12)))
@@ -77,14 +64,12 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
       .open(.remoteBranch(name: "upstream/feat", existingWorktree: nil)))
   }
 
-  /// origin はパレットを開いたときに裏で fetch するので、それが着地した後に手元に無ければ「無い」。
   func testAPullRequestBranchMissingOnOriginIsNotFound() {
     XCTAssertEqual(
       plan(.branch(name: "feat", pullRequest: 9, remotes: ["origin"])),
       .unavailable(.notFound("feat")))
   }
 
-  /// Issue のブランチは、origin 以外の remote にだけ在るとは言えないので、手元に無ければ作る。
   func testAnIssueBranchMissingLocallyIsCreatedEvenWithAnotherRemote() {
     XCTAssertEqual(
       plan(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin", "upstream"])),

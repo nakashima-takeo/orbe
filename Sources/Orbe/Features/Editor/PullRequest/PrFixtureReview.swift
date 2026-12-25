@@ -1,39 +1,20 @@
 #if DEBUG
   import Foundation
 
-  /// PR のパネルと PR の diff の gallery / flow の、差し替えの GitHub のレビューのやりとり。StateHooks.swift の新しい側の行 12
-  /// （you の未送信のコメントと、もう 1 人の返信）のスレッドに、新しい側の行 14〜16 の範囲のスレッド・古い側の行の Markdown
-  /// 入りのスレッド・解決済みのスレッド・今の diff に置けないスレッド・README.md のスレッドを足した姿を答える。書き込みは GitHub と同じく次の読みに出る
-  /// （返信・新しいスレッドは未送信のレビューに積み、送信で公開する。解決・コメントの本文の更新・コメントの削除は、その場で
-  /// 反映する。すぐ公開する返信は、未送信のレビューが在れば何も足さずに競合を返し、無ければ送信済みのコメントとして足す）。
-  /// `writes` で、書き込みの答えを返さない（書き込みの最中を撮る）・失敗を返す、に替えられる。返さずにおいた答えは
-  /// `release` でその時の答え方で返す。`resolveFailure` で、解決の書き込みだけを失敗させられる（返信に続く解決が失敗したときは、
-  /// 返信は通し、解決だけが失敗したという答えを返す）。未送信のレビューが無い状態から始めることも（`dropPendingReview`）、
-  /// `PullRequestState` が次に読むまで知らない未送信のレビューを作ることも（`createPendingReviewElsewhere`。ほかの画面で
-  /// 作られた状況）できる。
-  /// `viewerIsAuthor` で、自分の PR の答えに替えられる。`showOwnComments` で、自分の
-  /// コメント（未送信のコメント 1 つだけのスレッド・送信済みのコメント）と提案つきのコメントのスレッドの答えに替えられる。
   final class PrFixtureReview {
     enum Writes {
       case succeed
-      /// 答えを返さない（`release` で返す）。
       case hold
-      /// 失敗を返す。
       case fail(GitHubFailure)
     }
 
     var writes = Writes.succeed
-    /// 解決の書き込みに返す失敗（nil なら通す）。
     var resolveFailure: GitHubFailure?
-    /// 見ている人が PR の作者か（自分の PR の姿を撮る）。
     var viewerIsAuthor = false
-    /// 読みに返す失敗（nil なら答える）。
     var readFailure: GitHubFailure?
-    /// PR の先頭のコミット（読むたびに問う。PR に push があると進む）。
     private let head: () -> String
     private var threads: [GitHubPullRequestReview.Thread]
     private var pendingID: String? = "PRR_1"
-    /// 返さずにおいた答え（呼ぶと、その時の答え方で返す）。
     private var held: [() -> Void] = []
     private var serial = 0
 
@@ -44,7 +25,6 @@
       threads = Self.initialThreads(now: Date())
     }
 
-    /// 古い側の行のスレッドの、Markdown 入りの本文。
     private static let legacyBody = """
       **旧い経路**では `append` の後に `notify` を *毎回* 呼んでいた。
 
@@ -59,7 +39,6 @@
       > 描画は最新の状態だけを見せればよい
       """
 
-    /// 最初に答えるスレッド（時刻は `now` からの経過で書く）。
     private static func initialThreads(now: Date) -> [GitHubPullRequestReview.Thread] {
       let ago = { (minutes: Double) in now.addingTimeInterval(-minutes * 60) }
       return [
@@ -118,8 +97,6 @@
       ]
     }
 
-    /// 自分のコメントと提案つきのコメントのスレッド——自分の未送信のコメント 1 つだけのスレッド（行 10 と、行 12〜13 の
-    /// 範囲）・1 行の提案つきの人のコメント（行 15）・複数行の提案つきの、自分の送信済みのコメントと人の返信（行 16〜17）。
     private static func ownThreads(now: Date) -> [GitHubPullRequestReview.Thread] {
       let ago = { (minutes: Double) in now.addingTimeInterval(-minutes * 60) }
       let own = { (id: String, body: String, minutes: Double, pending: Bool) in
@@ -161,8 +138,6 @@
       ]
     }
 
-    /// 概要のスレッド——デザインの見本の概要と同じ数（未解決 2・解決済み 4）。未解決は、sora の StateHooks.swift の新しい側の
-    /// 行 12 と、ren の README.md の行 3。
     private static func overviewThreads(now: Date) -> [GitHubPullRequestReview.Thread] {
       let ago = { (minutes: Double) in now.addingTimeInterval(-minutes * 60) }
       let one = { (id: String, author: String, body: String, minutes: Double) in
@@ -192,30 +167,25 @@
       ]
     }
 
-    /// 未送信のレビューを無くす（未送信のコメントは送信済みにする）。
     func dropPendingReview() {
       pendingID = nil
       rewriteComments { Self.comment($0, isPending: false) }
     }
 
-    /// コメントの無い未送信のレビューを作る（`PullRequestState` は、次に読むまでそれを知らない）。
     func createPendingReviewElsewhere() {
       pendingID = "PRR_elsewhere"
     }
 
-    /// 答えるスレッドを、概要のスレッドに替える。
     func showOverviewThreads() {
       threads = Self.overviewThreads(now: Date())
     }
 
-    /// 答えるスレッドを、どれも解決済みにする。
     func resolveAll() {
       threads = threads.map {
         Self.thread($0.id, path: $0.path, lines: $0.lines, resolved: true, $0.comments)
       }
     }
 
-    /// 答えるスレッドを、自分のコメントと提案つきのコメントのスレッドに替える。
     func showOwnComments() {
       threads = Self.ownThreads(now: Date())
     }
@@ -229,12 +199,10 @@
         canResolve: !resolved, canUnresolve: resolved, comments: comments)
     }
 
-    /// コメント `id` の URL。
     private static func url(_ id: String) -> String {
       "https://github.com/orbe/orbe/pull/131#discussion_\(id)"
     }
 
-    /// 側 `side` の行 `line`（1 始まり）だけの範囲。
     private static func at(_ line: Int, side: GitHubDiffSide = .new) -> GitHubLineRange {
       GitHubLineRange(start: nil, end: GitHubLine(side: side, line: line))
     }
@@ -274,7 +242,6 @@
       }
     }
 
-    /// 返さずにおいた書き込みの答えを、今の答え方（`writes`）で返す。
     func release() {
       let answers = held
       held = []
@@ -325,7 +292,6 @@
       return .passed
     }
 
-    /// どのスレッドのコメントも `rewrite` の答えに替える（nil ならそのコメントを除く）。
     private func rewriteComments(
       _ rewrite: (GitHubPullRequestReview.Comment) -> GitHubPullRequestReview.Comment?
     ) {
@@ -336,7 +302,6 @@
       }
     }
 
-    /// コメント `comment` の、本文か未送信かを替えた値。
     private static func comment(
       _ comment: GitHubPullRequestReview.Comment, body: String? = nil, isPending: Bool? = nil
     ) -> GitHubPullRequestReview.Comment {

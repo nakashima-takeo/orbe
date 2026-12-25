@@ -5,17 +5,12 @@ import XCTest
 
 @testable import Orbe
 
-/// Stash ポップオーバーの選択・その場編集・送信・キーの配送を守る。
-///
-/// 壊れると何が起きるか: 編集欄の改行や矢印を一覧が奪って別の Stash を送る、別のカードへ移っただけで書いている
-/// 途中の文が消える、削除で選択が飛んで意図しない項目を送る。
 @MainActor
 final class HarnessStashPopoverTests: PaletteCardWindowTestCase {
   private let down = String(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!)
   private let up = String(UnicodeScalar(NSEvent.SpecialKey.upArrow.rawValue)!)
   private let right = String(UnicodeScalar(NSEvent.SpecialKey.rightArrow.rawValue)!)
 
-  /// 新しい順に `texts` を持つドラフトのポップオーバー。`onSend` は送った本文を受け取る（接続は始まらない）。
   private func makePopover(
     _ texts: [String], onSend: @escaping (String) -> Void = { _ in }
   ) -> HarnessStashPopoverModel {
@@ -36,7 +31,6 @@ final class HarnessStashPopoverTests: PaletteCardWindowTestCase {
     popover.items.map(\.text)
   }
 
-  /// 選択は追加の行を含めて端で循環し、選択中の項目が消えたら同じ位置の行へ移る。
   func testSelectionCyclesThroughAddRowAndKeepsPositionAfterRemoval() {
     let popover = makePopover(["三", "二", "一"])
     XCTAssertEqual(popover.selectedRow, .item(seq: 3), "開いたときは先頭")
@@ -59,8 +53,6 @@ final class HarnessStashPopoverTests: PaletteCardWindowTestCase {
     XCTAssertEqual(makePopover([]).selectedRow, .add, "0 件なら追加の行")
   }
 
-  /// 書いた文を捨てるのは取り消しだけで、別のカードへ移る・`⌃S`・編集を終える操作では保存する。空白だけの本文は
-  /// 項目を書き換えず、追加もしない。
   func testEditingIsSavedExceptOnCancel() {
     let popover = makePopover(["二", "一"])
     popover.beginEditing(.item(seq: 2))
@@ -89,7 +81,6 @@ final class HarnessStashPopoverTests: PaletteCardWindowTestCase {
     XCTAssertEqual(popover.items.count, 3)
   }
 
-  /// 編集中の送信は、書いた文を項目に保存してから送る（送れなくても書いた文が残る）。空白だけなら送らない。
   func testSubmittingEditSavesItemBeforeSending() {
     var sent: [String] = []
     let popover = makePopover(["一"], onSend: { sent.append($0) })
@@ -104,8 +95,6 @@ final class HarnessStashPopoverTests: PaletteCardWindowTestCase {
     XCTAssertEqual(texts(popover), ["一の改稿"])
   }
 
-  /// 実ウィンドウで、一覧では矢印と `→` が選択と編集に、`Enter` が送信に働き、編集欄では改行・矢印・`Esc` が欄に届く。
-  /// `⌘↵` は追加を確定し、編集を終えると一覧のキーが再び働く。
   func testKeysReachEditorWhileEditingAndReturnToListAfterward() throws {
     var sent: [String] = []
     let popover = makePopover(["二", "一"], onSend: { sent.append($0) })
@@ -157,7 +146,6 @@ final class HarnessStashPopoverTests: PaletteCardWindowTestCase {
     XCTAssertEqual(sent, ["a"], "一覧の Enter は選択中の項目を送る")
   }
 
-  /// `⌘↵` は CapsLock が入っていても、編集欄の文を保存して送る。
   func testCommandReturnSubmitsEditingWithCapsLockOn() {
     var sent: [String] = []
     let popover = makePopover(["一"], onSend: { sent.append($0) })
@@ -177,7 +165,6 @@ final class HarnessStashPopoverTests: PaletteCardWindowTestCase {
     XCTAssertEqual(sent, ["一の改稿"])
   }
 
-  /// 追加欄に長い文を書いても、器に許す最大の高さを超えない（ボタンが器の外へ出ない）。
   func testCardStaysWithinMaxHeightWhileAddingLongText() {
     let limit = Theme.Layout.harnessPopoverStashMinHeight
     let popover = makePopover(["二", "一"])
@@ -191,7 +178,6 @@ final class HarnessStashPopoverTests: PaletteCardWindowTestCase {
     pumpMain(until: { abs(hosting.fittingSize.height - limit) < 1 }, "最大の高さで止まる")
   }
 
-  /// 変換中の字は、クリックで保存・追加したり閉じたりしても確定して残る。
   func testCommitConfirmsMarkedText() throws {
     let popover = makePopover(["一"])
     let window = host(

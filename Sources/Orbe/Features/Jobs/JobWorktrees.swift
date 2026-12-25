@@ -1,22 +1,18 @@
 import Foundation
 import OrbeJobCore
 
-/// ジョブの作業場（専用の git worktree）の、git の側。作り、確かめ、消す。いつ何をするかと記録は、`JobRunner` が持つ。
 @MainActor
 final class JobWorktrees {
   struct Failure: Error, Equatable {
     let reason: String
-    /// 片付けた後に残ったものの説明。
     var left: [String] = []
 
     var text: String { ([reason] + left).joined(separator: "; ") }
   }
 
-  /// 場所と、もとにするコミットの決まった作業場。
   struct Plan {
     let run: UUID
     let repo: GitRepo
-    /// 状態は `creating`。
     let worktree: JobWorktree
   }
 
@@ -24,13 +20,11 @@ final class JobWorktrees {
     let run: JobRun
     let base: String?
     let workspaceFolder: String
-    /// 置き場所のテンプレート（設定 `worktree-dir`）。
     let template: String
   }
 
   private let fetches = SharedBranchFetches()
 
-  /// 作業場の場所と、もとにするコミットを決める。返した時点で、その場所には何も無い。
   func plan(_ request: Request, handle: GitRunner.Handle) async throws -> Plan {
     try JobCommand.requireFolder(request.workspaceFolder)
     guard
@@ -58,7 +52,6 @@ final class JobWorktrees {
         fetchFailure: fetchFailure))
   }
 
-  /// 作業場を作る。作れないか、`handle` で止められたら、作りかけを片付けてエラーを投げる。
   func create(_ plan: Plan, handle: GitRunner.Handle) async throws {
     let worktree = plan.worktree
     let failure = await Self.value { completion in
@@ -101,7 +94,6 @@ final class JobWorktrees {
     }
   }
 
-  /// リンク切れのシンボリックリンクも、何かがあるとみなす。
   private static func isOccupied(_ path: String) -> Bool {
     (try? FileManager.default.attributesOfItem(atPath: path)) != nil
   }
@@ -113,10 +105,7 @@ final class JobWorktrees {
   }
 }
 
-// MARK: - もとにするコミット
-
 extension JobWorktrees {
-  /// 同じ名前なら、ローカルのブランチ、リモートのブランチ、タグやコミットの順に選ぶ。リモートのブランチだけは、先に fetch する。
   private func commit(
     of base: String?, in repo: GitRepo, handle: GitRunner.Handle
   ) async throws -> (commit: String, fetchFailure: String?) {
@@ -148,7 +137,6 @@ extension JobWorktrees {
     throw Failure(reason: [reason, fetchFailure].compactMap(\.self).joined(separator: "; "))
   }
 
-  /// `<リモート名>/<ブランチ名>` を分ける。リモート名も `/` を含みうるので、実在するリモートの名前と比べる。
   private func remoteBranch(
     _ name: String, in repo: GitRepo
   ) async throws -> (remote: String, branch: String)? {
@@ -162,10 +150,7 @@ extension JobWorktrees {
   }
 }
 
-// MARK: - 確かめる・消す
-
 extension JobWorktrees {
-  /// 作業場を消すと失われるものを調べる。読むだけで、何も変えない。
   func inspect(_ worktree: JobWorktree, in repo: GitRepo) async -> JobWorktreeFindings {
     let path = worktree.path
     let status = await Self.value { repo.worktreeStatusCounts(at: path, completion: $0) }
@@ -181,7 +166,6 @@ extension JobWorktrees {
       operation: Self.operation(at: path))
   }
 
-  /// 一覧に作業場自身が無ければ、確かめられなかったとみなす。
   private static func listing(
     of path: String, in worktrees: [GitWorktree]
   ) -> JobWorktreeFindings.Listing? {
@@ -200,7 +184,6 @@ extension JobWorktrees {
     }
   }
 
-  /// 順番が来たら `check` で確かめ、続けて作業場を消す。ブランチには触れない。
   func remove<Refusal>(
     _ worktree: JobWorktree, in repo: GitRepo,
     unless check: @escaping (_ verdict: @escaping (Refusal?) -> Void) -> Void
@@ -208,8 +191,6 @@ extension JobWorktrees {
     await Self.value { repo.removeWorktree(path: worktree.path, unless: check, completion: $0) }
   }
 
-  /// 作成か削除の途中で止まった `run` の作業場と、使わなかったブランチを消す。`run` が作ったと確かめられないものは消さない。返すのは、
-  /// 残ったものの説明。
   func discard(
     _ worktree: JobWorktree, of run: UUID, in repo: GitRepo,
     after failure: GitWorktreeCleanFailure? = nil
@@ -232,7 +213,6 @@ extension JobWorktrees {
 
   private static let unproven = "it is not known to have been made by this run"
 
-  /// `run` が作り、その後にコミットが増えておらず、ほかの worktree も使っていないブランチを消す。残したら、その説明を返す。
   func deleteUnusedBranch(
     of worktree: JobWorktree, _ run: UUID, in repo: GitRepo
   ) async -> String? {
@@ -267,7 +247,6 @@ extension GitCreationMark {
 }
 
 extension JobWorktree {
-  /// 実物の状態。`run` が作ったと確かめられないフォルダが同じ場所にあれば、作業場は無いとみなす。
   func condition(of run: UUID) -> GitWorktreeCondition {
     GitCreationMark.job(run: run).isOn(folder: path)
       ? GitWorktreeCondition(ofWorktreeAt: path) : .missing

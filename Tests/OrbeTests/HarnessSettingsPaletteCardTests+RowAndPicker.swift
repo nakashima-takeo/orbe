@@ -5,11 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 実ウィンドウ `PaletteCard` の行とピッカーの契約——非活性カスタム行のタップ遮断と減光しない描画、`queryField` の
-/// `.onSubmitIgnoringKeyRepeat` によるリピート `Enter` の誤確定遮断——を守る。
 extension HarnessSettingsPaletteCardTests {
-  /// 実ウィンドウ `PaletteCard` の `customContent` 行で、`enabled == false` の行への実マウスクリックが
-  /// `onTapRow` を一切呼ばず遮断される一方、`enabled == true` の行は正常に反応することを検証する。
   func testPaletteCardBlocksDisabledCustomRowTapAndAllowsEnabledCustomRowTap() throws {
     enableSwiftUIAccessibility()
     let model = PaletteModel()
@@ -47,8 +43,6 @@ extension HarnessSettingsPaletteCardTests {
     XCTAssertEqual(tappedIndices, [1], "対照: 活性カスタム行の実クリックでは onTapRow が発火する")
   }
 
-  /// `enabled: false, dimmed: false` のカスタム行（アップデートの版数行・優先順の継承情報行）を、`enabled: true` と
-  /// 同じ明るさで描き、一律に減光しない。
   func testPaletteCardDoesNotDimDisabledCustomRow() throws {
     let probe = AnyView(
       Rectangle().fill(Color(nsColor: NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)))
@@ -71,8 +65,6 @@ extension HarnessSettingsPaletteCardTests {
     XCTAssertEqual(disabledSignal, enabledSignal, accuracy: 0.02)
   }
 
-  /// 実ウィンドウ `PaletteCard` の `queryField`（フォールバックの共通ピッカー）でリピート `Enter`（`.repeat`）による
-  /// 誤確定を `.onSubmitIgnoringKeyRepeat` が遮断し、通常の `Enter` でのみ保存されることを検証する。
   func testPaletteCardQueryFieldSuppressesRepeatReturnOnModelPicker() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -95,12 +87,10 @@ extension HarnessSettingsPaletteCardTests {
     settings.render.onQueryChange()
     flush(window)
 
-    // リピート Enter は queryField の .onSubmitIgnoringKeyRepeat で遮断され保存しない。
     send(36, "\r", repeating: true, to: window)
     XCTAssertEqual(store.snapshot().fallback.globalChain, [], "queryField のリピート Enter では候補を確定保存しない")
     XCTAssertEqual(settings.render.placeholder, pickerPlaceholder, "リピート Enter 後は共通ピッカーに留まる")
 
-    // 対照: 通常の Enter では確定保存され優先順の一覧へ戻る。
     send(36, "\r", repeating: false, to: window)
     XCTAssertEqual(
       store.snapshot().fallback.globalChain,
@@ -109,7 +99,6 @@ extension HarnessSettingsPaletteCardTests {
     XCTAssertNotEqual(settings.render.placeholder, pickerPlaceholder, "保存後は優先順の一覧へ戻る")
   }
 
-  /// 暗い背景に描いたカードの、緑成分が赤成分を上回る量の最大値（純緑の目印の明るさ）。
   private func measureGreenProbeSignal(in model: PaletteModel) throws -> CGFloat {
     let dark = NSAppearance(named: .darkAqua)
     let card = PaletteCard(model: model, maxHeight: 140)

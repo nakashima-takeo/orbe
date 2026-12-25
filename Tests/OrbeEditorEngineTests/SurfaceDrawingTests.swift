@@ -5,9 +5,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// キャレットと選択の地——本文と同じ 1 コマに描く。選択の地は字の下に行の高さいっぱいの矩形で、改行を含む行は行末から
-/// 半角 1 字ぶん伸び、焦点が無ければ弱い色。キャレットは焦点がある間だけ 500ms ごとに点滅し、動くたびに表示から始まる。
-/// どのコマも操作の前か後の状態だけ——取引が置いたスクロールは、描画スレッドがその版の材料を読むまで使わない。
 @MainActor
 final class SurfaceDrawingTests: EngineTestCase {
   private let selection = [38, 79, 120]
@@ -15,7 +12,6 @@ final class SurfaceDrawingTests: EngineTestCase {
 
   private func rgb(_ pixel: [Int]) -> [Int] { Array(pixel.prefix(3)) }
 
-  /// 行 `row`・桁 `column`（半角）の、行の上端から 1pt 下の画素（字に掛からない）。
   private func probe(_ opened: Opened, row: Int, column: CGFloat, dy: CGFloat = 1) -> (
     x: Int, y: Int
   ) {
@@ -46,7 +42,6 @@ final class SurfaceDrawingTests: EngineTestCase {
     XCTAssertEqual(rgb(pixel(unfocused, x: inside.x, y: inside.y)), inactive, "焦点が無ければ弱い色")
   }
 
-  /// 折り返した行の段をまたぐ選択は、段ごとの字の区間に塗り、改行の分の半角 1 字は最後の段にだけ伸びる。
   func testASelectionAcrossSegmentsIsDrawnOnEachAndReachesPastTheNewlineOnlyOnTheLast() throws {
     let opened = try open((0..<40).map { "word\($0)" }.joined(separator: " ") + "\nnext\n")
     _ = host(opened, size: CGSize(width: 420, height: 300))
@@ -70,7 +65,6 @@ final class SurfaceDrawingTests: EngineTestCase {
     XCTAssertEqual(ground(last, tail + 1.5)[3], 0)
   }
 
-  /// 折り返した行の段の境のキャレットは、付きがあれば上の段の終わりに、無ければ下の段の頭に描く。
   func testACaretOnASegmentBoundaryIsDrawnWhereItsAffinityPoints() throws {
     let opened = try open((0..<40).map { "word\($0)" }.joined(separator: " ") + "\n")
     _ = host(opened, size: CGSize(width: 420, height: 300))
@@ -108,7 +102,6 @@ final class SurfaceDrawingTests: EngineTestCase {
     XCTAssertEqual(pixel(unfocused, x: x, y: at.y)[3], 0, "焦点が無ければ描かない")
   }
 
-  /// キャレットと選択の地は全カーソルぶん、本文と同じ 1 コマに描く（見えている行のものだけを引く）。
   func testEveryCursorsCaretAndSelectionAreDrawn() throws {
     let opened = try open("abc def\nxyz\nabc def\n")
     _ = host(opened, size: CGSize(width: 400, height: 120))
@@ -130,7 +123,6 @@ final class SurfaceDrawingTests: EngineTestCase {
     XCTAssertGreaterThan(pixel(image, x: selected.x, y: selected.y)[3], 0, "他のカーソルの選択の地")
   }
 
-  /// 行頭のキャレットはその行の桁 0 に、本文の終わり（最後の空行）のキャレットは最後の行に描く——前の行には描かない。
   func testCaretsAtLineStartsAndTheEndAreDrawnOnTheirOwnRows() throws {
     let opened = try open("abc def\nxyz\nabc def\n")
     _ = host(opened, size: CGSize(width: 400, height: 120))
@@ -148,8 +140,6 @@ final class SurfaceDrawingTests: EngineTestCase {
     XCTAssertEqual(pixel(image, x: end.x + 1, y: end.y)[3], 0, "前の行の終わりには描かない")
   }
 
-  /// 右から左の字を含む行でも、キャレットは位置の字の見た目の縁に描き、選択の地は見た目の区間ごとに塗る——`ab שלום cd` の
-  /// ש ל（位置 3〜5）を選べば、右から左の並びの右側だけが塗られ、左側の ו ם は塗られない。
   func testCaretAndSelectionFollowRightToLeftCharacters() throws {
     let opened = try open("ab שלום cd\nمرحبا\n")
     _ = host(opened, size: CGSize(width: 400, height: 80))
@@ -176,7 +166,6 @@ final class SurfaceDrawingTests: EngineTestCase {
     XCTAssertEqual(pixel(image, x: px(unselected), y: top)[3], 0, "ם の上は塗らない")
   }
 
-  /// 点滅は起点から 500ms の偶数区間で表示し、次に切り替わる時刻だけ起きる。焦点が無ければ描かず、起きない。
   func testBlinkPhase() {
     var caret = CaretMaterial(selections: [], carets: [3], epoch: 10, focused: true)
     XCTAssertTrue(caret.caretVisible(at: 10.2))
@@ -189,7 +178,6 @@ final class SurfaceDrawingTests: EngineTestCase {
     XCTAssertNil(caret.nextBlink(after: 10.2))
   }
 
-  /// 点滅は動くたびに表示からやり直す——打鍵・移動で点滅の起点が進み、スクロールだけの操作では変わらない。
   func testTheBlinkRestartsOnlyWhenTheCaretMoves() throws {
     let opened = try open((0..<100).map { "row \($0)" }.joined(separator: "\n"))
     _ = host(opened, size: CGSize(width: 400, height: 120))
@@ -205,9 +193,6 @@ final class SurfaceDrawingTests: EngineTestCase {
     XCTAssertGreaterThan(epoch(), typed, "移動")
   }
 
-  /// 版を続けて置けば、どの版の材料にもその版に組む位置を返す——版 8 を置いた後でも、版 7 の材料のコマは版 7 で置いた
-  /// 位置を描く（最初の版より前の位置ではない）。範囲と位置を同じ版で一緒に置けば、その版より前の材料には両方を置く前の
-  /// ものを組む。main は最新の位置を読む。描画スレッドが読んだ版より前の組は手放す。
   func testEachMaterialRevisionTakesThePositionPlacedWithIt() {
     let box = ScrollBox()
     box.commit(
@@ -235,8 +220,6 @@ final class SurfaceDrawingTests: EngineTestCase {
       "一度追いついたら前の版の組は持たない")
   }
 
-  /// 打鍵で組み直すのは変わった行だけ——打鍵はその 1 行、Enter は分かれた 2 行、複数行の字下げは字下げした行で、見えて
-  /// いる他の行は前のコマの組版を使う（色の無い文書で、打鍵の後に役割が届いて描き直すコマを挟まない）。
   func testTypingReshapesOnlyTheChangedRows() throws {
     let opened = try open((0..<40).map { "row \($0) text" }.joined(separator: "\n"), name: "a.txt")
     let surface = opened.surface
@@ -249,7 +232,6 @@ final class SurfaceDrawingTests: EngineTestCase {
     func waitUntilPaused() {
       XCTAssertTrue(driver.waitUntilStopped(surface), "刻みが止まる")
     }
-    // 行の数が変わればつまみが現れて消えるまで描き続けるので、組版した行は合計の増分で数える。
     func total() -> Int {
       let id = surface.id
       return RenderThread.shared.performAndWait { $0.slot(id)?.lines.shapedTotal ?? -1 }
@@ -276,8 +258,6 @@ final class SurfaceDrawingTests: EngineTestCase {
     XCTAssertEqual(shaped { surface.editor.perform(.tab) }, 3, "字下げした 3 行だけ")
   }
 
-  /// 幅を変えて段を組み直すコマでも、行の中身が同じなら、行を読み直さない（描く単位の列と装備の素は、行の中身で覚えた
-  /// ものを使う——URL を探す走査を、幅を変えるたびに見えている行の全部で繰り返さない）。
   func testResizingDoesNotReadTheLinesAgain() throws {
     let text = (0..<20).map {
       "row \($0) https://example.com/\($0) " + String(repeating: "word ", count: 30)

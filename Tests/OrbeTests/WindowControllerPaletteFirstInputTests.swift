@@ -4,13 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree パレットで Issue・PR の行を決定し、その番号と URL を最初の入力として渡すとき（`⌘I` がオン）に、ウィンドウが開く
-/// タブの起動コマンド。
-///
-/// 壊れると何が起きるか: Issue・PR から始めた agent が、何に取り掛かるかを知らないまま起動する。shell のタブに、
-/// 最初の入力の文がコマンドとして打ち込まれる。遅れたブランチを、最新化の画面を挟んで開くと、最初の入力が落ちる。
-///
-/// 重要: 実 NSWindow に SurfaceView を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 @MainActor
 final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
   private var local: String!
@@ -18,8 +11,6 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     item: GitHubItemID(repo: "o/n", number: 221)!, kind: .issue)
   private let issueURL = "https://github.com/o/n/issues/221"
 
-  /// bare origin と、origin より遅れた `stale` を持つ clone（`WorktreeCreateBaseTests` と同じ組）を置き、clone を
-  /// root にした 0 タブの workspace で起動する。agent はカスタム起動コマンドの 1 つ。
   private func launch() throws -> WindowController {
     let dir = TestScratch.caseDir.appendingPathComponent("orbe-wtinput-\(UUID().uuidString)")
     try WorktreeCreateBaseTests.pair.copy(to: dir)
@@ -29,7 +20,6 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
         ["remote", "set-url", "origin", dir.appendingPathComponent("origin.git").path], in: clone)
     }
     var settings = SettingsLayer()
-    // 起動コマンドを読む前に、agent のタブがプロセスの終了で閉じないようにする（30 秒で自然に終わる）。
     settings[SettingKeys.agentCommandClaude] = "sleep 30; :"
     settings[SettingKeys.worktreeDir] = "{parent}/wt-{slug}"
     let file = WorkspacesFile(
@@ -48,7 +38,6 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     case shell
   }
 
-  /// パレットを開き、git の一覧が着地するまで待って、起動先を選ぶ。
   private func openPalette(_ wc: WindowController, target kind: TargetKind) throws
     -> WorktreePaletteModel
   {
@@ -70,7 +59,6 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     return palette
   }
 
-  /// 本体（メインの worktree）の行が開く行き先（既存の worktree なので、作らずにすぐ開く）。
   private func mainDirectory(_ palette: WorktreePaletteModel) -> WorktreeDestination? {
     guard case .open(let destination)? = palette.items.first(where: \.isMain)?.action else {
       return nil
@@ -78,7 +66,6 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     return destination
   }
 
-  /// 最初の入力は、起動先が CLI agent または harness のときだけ届き、shell のタブには何も渡さない。
   func testTheFirstInputReachesOnlyAnAgent() throws {
     let wc = try launch()
     defer {
@@ -102,7 +89,6 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
       URL(fileURLWithPath: local).standardizedFileURL)
     let harnessBody = try XCTUnwrap(harnessTab.harnessBody)
     let expectedFirstInput = WorktreePaletteFirstInput.text(for: issue, l10n: wc.localization)
-    // 最初の入力で直ちに接続を始める。アダプタが無ければ接続前の診断で失敗し、入力欄へ戻る。
     let heldInput =
       harnessBody.pendingFirstInput?.text ?? harnessBody.hostView.streamModel?.composer.draft
     XCTAssertEqual(heldInput, expectedFirstInput)
@@ -115,7 +101,6 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     XCTAssertFalse(shellCommand.contains(issueURL), shellCommand)
   }
 
-  /// 遅れたブランチで最新化の画面を挟んでも、決定の時点の最初の入力で agent が起動する。
   func testTheFirstInputSurvivesTheRefreshScreen() throws {
     let wc = try launch()
     defer {

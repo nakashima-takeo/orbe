@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// チーム共有ルール一覧面の行種別・行生成補助。
 enum HarnessSharedRuleRows {
   enum RowKind: Equatable {
     case errorBanner(String)

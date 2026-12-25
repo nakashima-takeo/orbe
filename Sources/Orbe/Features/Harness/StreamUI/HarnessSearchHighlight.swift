@@ -1,26 +1,19 @@
 import AppKit
 import SwiftUI
 
-/// 末端の文字列へ渡す検索の表示。範囲は受け手が自分の文字列から求める。
 struct HarnessSearchHighlight: Equatable {
   let needle: String
-  /// この文字列の中の現在の一致（無ければ `nil`）。
   let currentOrdinal: Int?
 }
 
-/// 検索対象の文字列 1 つを描くビュー。一致の位置を、色の反映を待たずに答える。
 @MainActor
 protocol HarnessSearchTextLocating: NSView {
-  /// 会話ストリームの外では `nil`。
   var searchFragment: HarnessSearchFragmentID? { get }
   var searchString: String { get }
-  /// `searchString` の範囲の矩形（自分の座標）。
   func searchMatchRect(for range: NSRange) -> NSRect?
-  /// `searchString` の範囲が「…」に省略されて見えていないか。
   func isSearchMatchTruncated(_ range: NSRange) -> Bool
 }
 
-/// 検索モデルと、この場所の文字列の所在。会話ストリームの外では渡らない。
 struct HarnessSearchScope: Equatable {
   let model: HarnessStreamSearchModel
   let fragment: HarnessSearchFragmentID
@@ -42,7 +35,6 @@ extension EnvironmentValues {
 }
 
 extension View {
-  /// この中の文字列の所在へ `part` を足す。
   func harnessSearchPart(_ part: HarnessSearchFragmentID.Part) -> some View {
     transformEnvironment(\.harnessSearchScope) { scope in
       scope = scope.map {
@@ -52,7 +44,6 @@ extension View {
   }
 }
 
-/// 検索の表示を読む末端。一致の移動で描き直すのはこの中だけに留める。
 struct HarnessSearchHighlightReader<Content: View>: View {
   @ViewBuilder let content: (HarnessSearchHighlight?) -> Content
 
@@ -63,11 +54,9 @@ struct HarnessSearchHighlightReader<Content: View>: View {
   }
 }
 
-/// 検索の一致を塗る `Text`。一致が無ければ渡された `Text` をそのまま描く。
 struct HarnessSearchableText: View {
   let string: String
   var plain: Text?
-  /// 一致があるときに使う、書式付きの文字列。
   var styled: (() -> AttributedString)?
 
   @Environment(\.harnessSearchScope) private var scope
@@ -90,14 +79,12 @@ struct HarnessSearchableText: View {
     }
   }
 
-  /// 一致に色を付けた文字列。一致が無ければ `nil`。
   func marked(_ highlight: HarnessSearchHighlight) -> AttributedString? {
     let ranges = HarnessStreamSearchIndex.ranges(of: highlight.needle, in: string)
     guard !ranges.isEmpty else { return nil }
     var text = styled?() ?? AttributedString(string)
     var source = string.startIndex
     var target = text.startIndex
-    // 位置は直前の一致から進めて求める。字形の割り当てが異体字セレクタを足すことがあるので、文字の数で対応させる。
     func advance(to utf16Offset: Int) {
       let next = String.Index(utf16Offset: utf16Offset, in: string)
       target = text.index(target, offsetByCharacters: string.distance(from: source, to: next))
@@ -118,7 +105,6 @@ struct HarnessSearchableText: View {
   }
 }
 
-/// `Text` の背後に同じ大きさで置き、その中の一致の位置を答える透明なビュー。
 private struct HarnessSearchTextLocator: NSViewRepresentable {
   let fragment: HarnessSearchFragmentID
   let string: String
@@ -152,8 +138,6 @@ private struct HarnessSearchTextLocator: NSViewRepresentable {
     var searchFragment: HarnessSearchFragmentID? { content.fragment }
     var searchString: String { content.string }
 
-    /// 範囲の終わりまでを同じ書式と幅で組むと、その下端が一致の行に揃う。省略された先の一致は、見えている最後の行にあるとみなす。
-    /// 語の途中までで組むと、語ごと次の行へ送られる一致を 1 行上に数えることがあるため、次の行までを含める。
     func searchMatchRect(for range: NSRange) -> NSRect? {
       guard bounds.width > 0, NSMaxRange(range) <= content.string.utf16.count else { return nil }
       let text = content.styled()
@@ -165,8 +149,6 @@ private struct HarnessSearchTextLocator: NSViewRepresentable {
         x: bounds.minX, y: bottom - line.height, width: line.width, height: line.height * 2)
     }
 
-    /// 省略されたかは、末尾を省く文字列では、範囲の終わりまでに「…」を足した文字列が収まるかで判定する。
-    /// 中央を省く文字列では、範囲が「…」の前後に半分ずつ残る幅のどちらかに収まるかで判定する。
     func isSearchMatchTruncated(_ range: NSRange) -> Bool {
       guard bounds.width > 0, NSMaxRange(range) <= content.string.utf16.count else { return false }
       let text = content.styled()
@@ -178,7 +160,6 @@ private struct HarnessSearchTextLocator: NSViewRepresentable {
       return !fits(head, width: bounds.width / 2) && !fits(tail, width: bounds.width / 2)
     }
 
-    /// 字形の割り当てが異体字セレクタを足すことがあるので、文字の数で対応させる。
     private func index(at utf16Offset: Int, in text: AttributedString) -> AttributedString.Index {
       let string = content.string
       return text.index(

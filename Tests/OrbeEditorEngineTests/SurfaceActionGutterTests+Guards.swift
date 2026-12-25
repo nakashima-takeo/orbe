@@ -5,12 +5,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 操作ガターの境界条件・回帰検証——見出し下端未到達・オーバースクロールでの範囲逆転防止、
-/// 並列リサイズドラッグ中のホバー貫通抑止、複数行 `LineSpan` の先頭行限定ボタン、
-/// 見出し＋スクロール下の並列中央ガター描画・当たり一致、並び差し替え時の `rows.version` 一致検証を確かめる。
 extension SurfaceActionGutterTests {
-  /// 次区画の見出しのみがビューポート下端に見えている複数セクションのインライン `MetalSurfaceStack` で
-  /// 範囲逆転クラッシュが起きないこと。
   func testMultiSectionHeaderOnlyAtViewportBottomDoesNotCrash() throws {
     let sectionSize = CGSize(width: 340, height: 180)
     let first = try open(
@@ -61,7 +56,6 @@ extension SurfaceActionGutterTests {
       "1 区画目の操作ガターボタンが描かれる")
   }
 
-  /// 単一面および並列区画で画面高を超える上端オーバースクロール時にも範囲逆転クラッシュが起きないこと。
   func testOverscrollActionGutterAndPairOverlayDoNotCrash() throws {
     let pres = SurfacePresentation(
       showsMinimap: false, showsMarks: false, actionGutter: makeGutter())
@@ -96,8 +90,6 @@ extension SurfaceActionGutterTests {
     _ = try pSetup.stack.pixelShot()
   }
 
-  /// 並列リサイズドラッグ中の `refreshPointer()` で下の面の `FoldBand`・`numberSelect`・操作ガターボタンおよび
-  /// 見出しボタンへホバーが貫通せず、ドラッグ終了後にホバーが復帰すること。
   func testDividerResizeDragSuppressesHoverOnSurfacesAndHeaderButtons() throws {
     let pairSize = CGSize(width: 200, height: 240)
     let env = try makeDividerDragEnv(pairSize: pairSize)
@@ -200,7 +192,6 @@ extension SurfaceActionGutterTests {
       section: section, divider: divider)
   }
 
-  /// 複数行 `LineSpan` では先頭行のみにボタンを描画・反応させ、2 行目以降は背景塗りと右 1px 線のみ継続すること。
   func testMultiLineSpanOnlyShowsAndReactsButtonOnFirstLine() throws {
     let size = CGSize(width: 340, height: 220)
     let opened = try open("line0\nline1\nline2\nline3\n", name: "a.txt", size: size)
@@ -242,7 +233,6 @@ extension SurfaceActionGutterTests {
     XCTAssertEqual(target.pressed, [50], "先頭行のボタンのみ反応し 2〜3 行目では反応しない")
   }
 
-  /// `headerHeight > 0` とスクロールを組み合わせた並列中央ガターの描画・見出し下クリッピング・当たり判定一致を検証する。
   func testPairedCentralGutterWithHeaderAndScrollClipsAndMatchesHitCoordinates() throws {
     let pairSize = CGSize(width: 200, height: 220)
     let headerH: CGFloat = 36
@@ -275,7 +265,6 @@ extension SurfaceActionGutterTests {
       headerHeight: headerH)
     let lineH = left.surface.config.lineHeight
     let splitLeft = pairSize.width
-    // 行 2 が見出し下端を跨ぐ位置へスクロール。
     let scrollY = lineH * 2.5
     setup.stack.adjustScroll(by: scrollY)
     setup.stack.flush()
@@ -293,8 +282,6 @@ extension SurfaceActionGutterTests {
     XCTAssertEqual(target.pressed, [71], "スクロール後座標のクリックでボタン id=71 が発火")
   }
 
-  /// 単一面 `.gutterButton` で押下〜離しの間に `rows.version` が進む並び差し替え（同じ連番 id 再割当て）が
-  /// あると `mouseUp` で誤発火しないこと。
   func testSingleGutterButtonReleaseRejectsStaleRowsVersion() throws {
     let size = CGSize(width: 320, height: 180)
     let opened = try open("a0\na1\na2\n", name: "a.txt", size: size)
@@ -326,8 +313,6 @@ extension SurfaceActionGutterTests {
     XCTAssertTrue(target.pressed.isEmpty, "単一面: 押下中の並び差し替えで同一連番 id が誤発火しない")
   }
 
-  /// 並列中央 `.pairGutterButton` でも押下〜離しの間に `rows.version` が進む並び差し替え（同じ連番 id 再割当て）が
-  /// あると `mouseUp` で誤発火しないこと。
   func testPairGutterButtonReleaseRejectsStaleRowsVersion() throws {
     let pairSize = CGSize(width: 200, height: 180)
     let left = try open("a0\na1\na2\n", name: "a.txt", size: pairSize, placed: false)

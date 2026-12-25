@@ -1,16 +1,9 @@
 import OrbeJobCore
 import XCTest
 
-/// 終わっていない実行の全体——多重起動・リソース・待つ時間の上限・`subjob` の連動から、今始めるものを決める。
-///
-/// 壊れると何が起きるか。同じジョブが重なって動き、同じファイルやシミュレータを奪い合う。実行が互いを待って止まり、
-/// 以後の回も起動しない。待ち続けていることに、誰も気づけない。
 final class ActiveJobRunsTests: XCTestCase {
   private func job(_ concurrency: Fields) -> Fields { Fixture.job(["concurrency": concurrency]) }
 
-  // MARK: 多重起動
-
-  /// 確認待ち・保留・リソース待ち・中断の途中の実行も、終わっていない。
   func testSkipRefusesARunUntilThePreviousOneEnds() throws {
     var runner = FakeJobRunner()
     let other = try runner.start(Fixture.job(["id": "other", "resources": ["port"]]))
@@ -78,7 +71,6 @@ final class ActiveJobRunsTests: XCTestCase {
     }
   }
 
-  /// 順番を待っている間に定義が変わり、上限の違う実行が並ぶことがある。
   func testARunWithAHigherLimitDoesNotOvertakeTheSameJob() throws {
     var runner = FakeJobRunner()
     let first = try runner.start(job(["kind": "queue"]))
@@ -99,7 +91,6 @@ final class ActiveJobRunsTests: XCTestCase {
     XCTAssertEqual(runs.map { runner[$0].status }, [.cancelled, .cancelled, .running])
   }
 
-  /// 「すべて補完」の回は、続く「すべて補完」の回に中断されず、見送られもせずに、受け付けた順に 1 つずつ動く。
   func testAnAutomaticStartThatWaitsRunsAfterThePreviousRunWhateverTheConcurrency() throws {
     for kind in ["skip", "cancelPrevious"] {
       var runner = FakeJobRunner()
@@ -111,7 +102,6 @@ final class ActiveJobRunsTests: XCTestCase {
     }
   }
 
-  /// 終わったときに、順番を手放している。
   func testRerunningAnEndedRunIsSubjectToConcurrencyAgain() throws {
     var runner = FakeJobRunner()
     let first = try runner.start(Fixture.job())
@@ -125,9 +115,6 @@ final class ActiveJobRunsTests: XCTestCase {
     XCTAssertEqual(runner[first].status, .running)
   }
 
-  // MARK: まとめて適用した操作
-
-  /// 前の操作だけが残ると、拒否したのに、実行が進んだり終わったりする。
   func testARefusedOperationUndoesTheOnesBeforeItInTheSameUpdate() throws {
     var runner = FakeJobRunner()
     let running = try runner.start(Fixture.job(["resources": ["port"]]))
@@ -146,9 +133,6 @@ final class ActiveJobRunsTests: XCTestCase {
     }
   }
 
-  // MARK: リソース
-
-  /// 空いた分から 1 つずつ確保すると、逆の順に確保する実行と、互いを待って止まる。
   func testARunTakesAllItsResourcesTogetherAndIsOvertakenUntilThen() throws {
     var runner = FakeJobRunner()
     func holding(_ id: String, _ resources: [String]) -> Fields {
@@ -190,7 +174,6 @@ final class ActiveJobRunsTests: XCTestCase {
     }
   }
 
-  /// 中のステップを全体の容量で数えると、自分が確保した分を待って止まるか、ほかの実行の分まで使う。
   func testStepsShareTheSingleResourceTheirJobHolds() throws {
     var runner = FakeJobRunner(capacities: ["sim": 2])
     let run = try runner.start(

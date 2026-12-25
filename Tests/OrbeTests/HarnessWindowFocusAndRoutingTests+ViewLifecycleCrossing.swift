@@ -6,12 +6,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `NSViewRepresentable` の新旧ビュー交差（`makeNSView(B) → updateNSView(B) → updateNSView(A) →
-/// dismantleNSView(A)`）および実ウィンドウ上の `.id(data.sessionId)` / `.id(inquiry.id)` 切替で
-/// 領域アンカー・登録ビュー参照が消失しないことを守る。
 extension HarnessWindowFocusAndRoutingTests {
-  /// 実 `WindowController`＋`HarnessTabScreenView` で `inspectSession("s2")`＋`flush(window)` 後も
-  /// `.stream` 領域アンカーが失われず、問い合わせ交代／全解消でストリーム領域 `.other` が保護される。
   func testInspectSessionFlushPreservesStreamAnchorAndProtectsStreamOther() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: true)
     let (wc, window, _, body, stream, hub) = (
@@ -34,7 +29,6 @@ extension HarnessWindowFocusAndRoutingTests {
       timeout: Support.timeout)
     let questionId = try XCTUnwrap(stream.inquiries.first { !$0.isPermission }?.id)
 
-    // .id(data.sessionId) 切替＋実レイアウト反映の往復後も .stream アンカーが消失しない。
     stream.inspectSession("s2")
     flush(window)
     nextTurn()
@@ -73,8 +67,6 @@ extension HarnessWindowFocusAndRoutingTests {
       "inspectSession＋flush 後の問い合わせ全解消でストリーム領域 .other を保護する")
   }
 
-  /// `.id(inquiry.id)` 切替による `HarnessInquiryQuestionView`（`otherInputField`）新旧交差後も
-  /// `dockOtherTextView` の参照が消失せず実フォーカス先として機能し続ける。
   func testInquiryIdSwitchCrossingPreservesDockOtherReference() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: true)
     let (wc, window, _, _, stream, hub) = (
@@ -90,7 +82,6 @@ extension HarnessWindowFocusAndRoutingTests {
     hub.submitHuman("\(ask1)\n\(childAsk)")
     pumpMain(until: { stream.inquiries.count == 2 }, timeout: Support.timeout)
 
-    // 両方の質問問い合わせで「その他」欄を表示させ、.id(inquiry.id) 切替で新旧交差を起こす。
     stream.inquiryDock.selectSingleOption(at: 1, focusOtherIfSelected: false)
     _ = try awaitMountedDockOther(stream: stream, window: window)
 
@@ -101,7 +92,6 @@ extension HarnessWindowFocusAndRoutingTests {
     stream.inquiryDock.selectSingleOption(at: 1, focusOtherIfSelected: false)
     _ = try awaitMountedDockOther(stream: stream, window: window)
 
-    // 2 件の間を往復切替＋flush しても dockOtherTextView 参照が消失しない。
     for expectedId in [firstId, secondId, firstId] {
       stream.inquiryDock.cycleInquiry(delta: 1)
       XCTAssertEqual(stream.inquiryDock.activeInquiryId, expectedId)
@@ -119,15 +109,11 @@ extension HarnessWindowFocusAndRoutingTests {
     }
   }
 
-  /// `makeNSView(B) → updateNSView(B) → updateNSView(A) → dismantleNSView(A)` の交差順序・
-  /// ウィンドウ所属優先・死参照掃除・旧ビュー解体時の `activeFocus` 維持・`updateNSView` 変化時のみ再登録を検証する。
   func testWeakViewListCrossingUpdateDismantleWindowPriorityAndPruning() throws {
     verifyCrossingOrderForAllRegisteredSlots()
     verifyWindowPriorityActiveFocusPreservationAndDeadPruning()
     try verifyRepresentableUpdateRebindsOnlyOnTargetChange()
   }
-
-  // MARK: - Helpers
 
   private func verifyCrossingOrderForAllRegisteredSlots() {
     let coord = HarnessFocusCoordinator()
@@ -138,7 +124,6 @@ extension HarnessWindowFocusAndRoutingTests {
       let anchorA = HarnessFocusRegionAnchorView()
       let anchorB = HarnessFocusRegionAnchorView()
       coord.registerRegionAnchor(anchorA, for: region)
-      // makeNSView(B) → updateNSView(B) → updateNSView(A) → dismantleNSView(A)
       coord.registerRegionAnchor(anchorB, for: region)
       coord.registerRegionAnchor(anchorB, for: region)
       coord.registerRegionAnchor(anchorA, for: region)
@@ -187,7 +172,6 @@ extension HarnessWindowFocusAndRoutingTests {
     let metrics = MessageTextView.Metrics(
       font: .systemFont(ofSize: 13), height: 22, lineHeight: 22, leading: 0, trailing: 0)
 
-    // ウィンドウ所属済みの要素を未所属要素より優先返却し、両方所属時は最新を返す。
     let compA = MessageTextView(metrics: metrics)
     let compB = MessageTextView(metrics: metrics)
     root.addSubview(compA)
@@ -198,7 +182,6 @@ extension HarnessWindowFocusAndRoutingTests {
     root.addSubview(compB)
     XCTAssertTrue(coord.composerTextView === compB, "両方ウィンドウ所属時は最新の B を返す")
 
-    // B が実 firstResponder の状態で、ウィンドウから外れた旧 A を unregister しても activeFocus を壊さない。
     XCTAssertTrue(window.makeFirstResponder(compB))
     coord.sync(firstResponder: window.firstResponder)
     XCTAssertEqual(coord.activeFocus, .composer)
@@ -208,7 +191,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(coord.composerTextView === compB)
     XCTAssertEqual(coord.activeFocus, .composer, "旧 A の解体解除で新 B の activeFocus を壊さない")
 
-    // 死参照（解放済みビュー）は自動掃除され、生存要素のみ返る。
     autoreleasepool {
       let transient = HarnessFocusRegionAnchorView()
       coord.registerRegionAnchor(transient, for: .stream)
@@ -229,7 +211,6 @@ extension HarnessWindowFocusAndRoutingTests {
     flush(window)
     let anchorA = try XCTUnwrap(coord1.anchorView(for: .stream))
 
-    // 同じ focusCoordinator / region での updateNSView は解除済みビューを再登録しない。
     coord1.unregisterRegionAnchor(anchorA, for: .stream)
     XCTAssertNil(coord1.anchorView(for: .stream))
     host.rootView = HarnessFocusRegionAnchor(region: .stream, focusCoordinator: coord1)
@@ -238,7 +219,6 @@ extension HarnessWindowFocusAndRoutingTests {
       coord1.anchorView(for: .stream),
       "focusCoordinator と region が不変の updateNSView は無条件再登録しない")
 
-    // region 変化時・focusCoordinator 変化時は旧登録先から解除し新先へ登録する。
     coord1.registerRegionAnchor(anchorA, for: .stream)
     host.rootView = HarnessFocusRegionAnchor(region: .dock, focusCoordinator: coord1)
     flush(window)
@@ -251,7 +231,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(
       coord2.anchorView(for: .dock) === anchorA, "focusCoordinator 変化で新 coordinator へ登録する")
 
-    // HarnessComposerTextField も focusCoordinator / focusSlot 不変時は再登録せず、変化時のみ移し替える。
     let metrics = MessageTextView.Metrics(
       font: .systemFont(ofSize: 13), height: 22, lineHeight: 22, leading: 0, trailing: 0)
     let makeField:

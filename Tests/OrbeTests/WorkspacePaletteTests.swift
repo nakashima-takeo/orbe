@@ -2,14 +2,8 @@ import XCTest
 
 @testable import Orbe
 
-/// workspace コマンドパレット（WorkspacePaletteModel・ドリルイン式）のロジック検証。
-/// libghostty 非依存（@Observable モデルのみ・surface を生成しない）。
-/// キー意図（move/activate/drillIn/goBack）と絞り込み（queryChanged）の意味メソッドを駆動し、
-/// 公開面（setItems / 意味メソッド）とコールバックで振る舞いを固定する（描画は AppShell の .overlay）。
 @MainActor
 final class WorkspacePaletteTests: OrbeTestCase {
-
-  // MARK: - ヘルパ（分割した拡張ファイル（+LiveStates / +CreateFlow）からも使うため internal）
 
   func palette() -> WorkspacePaletteModel {
     WorkspacePaletteModel(localization: LocalizationStore(language: .ja))
@@ -24,8 +18,6 @@ final class WorkspacePaletteTests: OrbeTestCase {
     }
   }
 
-  /// 入力欄が first responder の間の方向キー/確定/取消（一覧・改名モード）。
-  /// 入力欄の onKeyPress/onSubmit→意味メソッドの写像と同じ筋でモデルを駆動する。
   func send(_ p: WorkspacePaletteModel, _ selector: Selector) {
     if selector == enter {
       p.render.onActivate()
@@ -45,7 +37,6 @@ final class WorkspacePaletteTests: OrbeTestCase {
   var up: Selector { #selector(NSResponder.moveUp(_:)) }
   var right: Selector { #selector(NSResponder.moveRight(_:)) }
 
-  /// 詳細メニュー（入力欄なし＝カードがキーを捕捉）の素のキー入力。keyCode→意味メソッドの写像で駆動する。
   func key(_ p: WorkspacePaletteModel, _ keyCode: UInt16) {
     switch keyCode {
     case kDown: p.render.onDown()
@@ -59,13 +50,10 @@ final class WorkspacePaletteTests: OrbeTestCase {
   let kDown: UInt16 = 125, kUp: UInt16 = 126, kReturn: UInt16 = 36, kLeft: UInt16 = 123,
     kEsc: UInt16 = 53
 
-  /// クエリ入力（絞り込み駆動）。入力欄バインドの onChange と同じ筋で model を更新する。
   func type(_ p: WorkspacePaletteModel, _ text: String) {
     p.render.query = text
     p.render.onQueryChange()
   }
-
-  // MARK: - 一覧: Enter で切替・絞り込み
 
   func testMoveUpFromTopWrapsToCreateFlowRow() {
     let p = palette()
@@ -74,7 +62,7 @@ final class WorkspacePaletteTests: OrbeTestCase {
     p.onSwitch = { switched = $0 }
     p.onCreateFlow = { _ in createFlow = true }
     p.setItems(items([("a", true), ("b", false)]))
-    send(p, up)  // 先頭で上 → 末尾（＝常設の createFlow 行）へラップ
+    send(p, up)
     send(p, enter)
     XCTAssertTrue(createFlow, "末尾の常設 createFlow 行へラップし Enter で作成フォームへ")
     XCTAssertNil(switched)
@@ -90,7 +78,6 @@ final class WorkspacePaletteTests: OrbeTestCase {
     XCTAssertEqual(switched, 2, "'WE' は大小無視で 'Web'(index 2) に一致")
   }
 
-  /// 休眠 workspace の行は減光フラグ付きで描画される（並びは渡された順のまま・並べ替えは host 側）。
   func testDormantWorkspaceRowIsDimmed() {
     let p = palette()
     p.setItems([
@@ -107,77 +94,65 @@ final class WorkspacePaletteTests: OrbeTestCase {
     XCTAssertTrue(p.render.rows[2].createStyle, "末尾は作成導線（createFlow）の行")
   }
 
-  // MARK: - → で詳細メニューに潜る（改名 / 削除）
-
   func testRightArrowDrillsThenRenameCommits() {
     let p = palette()
     var renamed: (Int, String)?
     p.onRename = { renamed = ($0, $1) }
     p.setItems(items([("default", true), ("api", false)]))
-    send(p, down)  // index 1("api") を選択
-    send(p, right)  // → 詳細メニューへ潜る（rows: [改名, 削除], 選択=改名）
-    key(p, kReturn)  // Enter で改名モード（field に現名 "api" がプリフィル）
-    send(p, enter)  // 改名確定
+    send(p, down)
+    send(p, right)
+    key(p, kReturn)
+    send(p, enter)
     XCTAssertEqual(renamed?.0, 1, "改名対象は潜った先の workspace(index 1)")
     XCTAssertEqual(renamed?.1, "api", "改名は現名プリフィルで確定")
   }
 
-  /// 削除後、一覧のハイライト（render.selected）はアクティブ workspace の行を指す。
-  /// onClose は host の closeWorkspace→reloadPalette→setItems を模し、削除済みを除き新アクティブ反映済みの
-  /// items を再投入する。アクティブ B 自身を消して D(row2) へ移る配置なので、最上段（row 0）に固定する実装も、
-  /// 削除前のアクティブの行（row 1）を残す実装も落ちる。
   func testCloseHighlightsActiveWorkspaceRowNotTop() {
     let p = palette()
-    // 表示順 [origin(row0), B(row1・アクティブ), C(row2), D(row3)]。B を削除する。
     p.setItems(items([("origin", false), ("B", true), ("C", false), ("D", false)]))
     var closed: Int?
     p.onClose = { idx in
       closed = idx
-      // 削除後の再読込を模す：B を除き、新アクティブ D(row2) 反映済みで再投入。
       p.setItems(self.items([("origin", false), ("C", false), ("D", true)]))
     }
-    send(p, down)  // B(row1)
-    send(p, right)  // B の詳細メニューへ（[改名, ディレクトリ, 削除]）
-    key(p, kDown)  // ディレクトリ
-    key(p, kDown)  // 削除
-    key(p, kReturn)  // 削除実行
+    send(p, down)
+    send(p, right)
+    key(p, kDown)
+    key(p, kDown)
+    key(p, kReturn)
     XCTAssertEqual(closed, 1, "潜った先(B・index 1)の close")
     XCTAssertEqual(p.render.selected, 2, "削除後ハイライトは新アクティブ D の行(row2)")
     XCTAssertEqual(p.render.rows[p.render.selected].label, "D", "選択行はアクティブ workspace")
   }
 
-  /// 詳細メニューの「ディレクトリ」は現ディレクトリをプリフィルし、Enter で確定すると onSetDir を発火する。
   func testDrillThenSetDirCommitsWithPrefill() {
     let p = palette()
     var setDir: (Int, String)?
     p.onSetDir = { setDir = ($0, $1) }
-    p.setItems(items([("default", true), ("api", false)]))  // dir は "/tmp/<名前>"
-    send(p, down)  // index 1("api") を選択
-    send(p, right)  // 詳細メニューへ（[改名, ディレクトリ, 削除]・選択=改名）
-    key(p, kDown)  // ディレクトリへ
-    key(p, kReturn)  // ディレクトリ編集モード（field に現 dir "/tmp/api" プリフィル）
-    send(p, enter)  // 現値のまま確定
+    p.setItems(items([("default", true), ("api", false)]))
+    send(p, down)
+    send(p, right)
+    key(p, kDown)
+    key(p, kReturn)
+    send(p, enter)
     XCTAssertEqual(setDir?.0, 1, "対象は潜った先の workspace(index 1)")
     XCTAssertEqual(setDir?.1, "/tmp/api", "現ディレクトリをプリフィルして確定")
   }
 
-  /// ディレクトリ編集で空にして確定しても onSetDir は発火しない（空は無視・現状維持）。
   func testSetDirEmptyDoesNotCommit() {
     let p = palette()
     var setDir: (Int, String)?
     p.onSetDir = { setDir = ($0, $1) }
     p.setItems(items([("default", true)]))
-    send(p, right)  // 詳細メニュー（[改名, ディレクトリ, 削除]）
-    key(p, kDown)  // ディレクトリへ
-    key(p, kReturn)  // 編集モード
+    send(p, right)
+    key(p, kDown)
+    key(p, kReturn)
     XCTAssertEqual(p.render.query, "/tmp/default", "setDir モードに入り現 dir がプリフィルされている")
-    type(p, "   ")  // 空白のみへ
+    type(p, "   ")
     send(p, enter)
     XCTAssertNil(setDir, "空ディレクトリの確定は無視（現状維持）")
   }
 
-  /// 詳細メニューは行の値に従う。消せない行（最後の通常 workspace）は「削除」を出さず、ディレクトリを変えられない
-  /// 行（Home）は「ディレクトリ」も出さない。改名はどの行にも出す。
   func testSubmenuFollowsItemPermissions() {
     let l10n = LocalizationStore(language: .ja)
     for (canSetDir, canClose, expected) in [
@@ -190,15 +165,12 @@ final class WorkspacePaletteTests: OrbeTestCase {
           index: 0, name: "only", isActive: true, dir: "/", canSetDir: canSetDir,
           canClose: canClose, live: .init(rollup: [], dormant: false))
       ])
-      send(p, right)  // 詳細メニューへ
+      send(p, right)
       XCTAssertEqual(
         p.render.rows.map(\.label), expected, "canSetDir=\(canSetDir) canClose=\(canClose)")
     }
   }
 
-  // MARK: - 戻る / 閉じる
-
-  /// 詳細メニューの ← と Esc は、閉じずに一覧へ戻る（Enter が workspace の switch になる）。
   func testLeftAndEscReturnFromSubmenuToListWithoutDismissing() {
     for (name, back) in [("←", kLeft), ("Esc", kEsc)] {
       let p = palette()
@@ -207,10 +179,10 @@ final class WorkspacePaletteTests: OrbeTestCase {
       p.onSwitch = { switched = $0 }
       p.onDismiss = { dismissed = true }
       p.setItems(items([("default", true), ("api", false)]))
-      send(p, right)  // 詳細メニューへ（default の詳細）
+      send(p, right)
       key(p, back)
       XCTAssertFalse(dismissed, "\(name) は詳細→一覧で、パレットは閉じない")
-      send(p, enter)  // 一覧に戻っているので先頭の switch
+      send(p, enter)
       XCTAssertEqual(switched, 0, "\(name) で一覧へ戻り Enter で switch(0)")
     }
   }
@@ -220,7 +192,7 @@ final class WorkspacePaletteTests: OrbeTestCase {
     var dismissed = false
     p.onDismiss = { dismissed = true }
     p.setItems(items([("default", true)]))
-    send(p, esc)  // 一覧の Esc は閉じる
+    send(p, esc)
     XCTAssertTrue(dismissed, "一覧の Esc は onDismiss")
   }
 
@@ -231,22 +203,18 @@ final class WorkspacePaletteTests: OrbeTestCase {
     p.onDismiss = { dismissed = true }
     p.onRename = { renamed = ($0, $1) }
     p.setItems(items([("default", true), ("api", false)]))
-    send(p, down)  // api
-    send(p, right)  // 詳細メニュー
-    key(p, kReturn)  // 改名モードへ
-    send(p, esc)  // Esc は改名→詳細（閉じず・確定せず）
+    send(p, down)
+    send(p, right)
+    key(p, kReturn)
+    send(p, esc)
     XCTAssertFalse(dismissed, "改名中の Esc はパレットを閉じない")
     XCTAssertNil(renamed, "Esc 取消では改名を確定しない")
     XCTAssertEqual(p.render.breadcrumb, "‹ api", "改名中の Esc は api の詳細メニューへ戻る")
   }
 }
 
-// MARK: - アクティブ workspace の行への選択
-
 extension WorkspacePaletteTests {
 
-  /// 開いた直後、選択カーソルはアクティブ workspace 行に載る（提示元が selectActiveRow を呼ぶ）。
-  /// ハイライトは選択カーソルの 1 つだけなので、開いた瞬間の見た目がアクティブ行 1 つになる。
   func testSelectActiveRowPutsCursorOnActiveWorkspace() {
     let p = palette()
     p.setItems(items([("origin", false), ("B", true), ("C", false)]))

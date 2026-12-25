@@ -4,16 +4,13 @@ import XCTest
 
 @testable import Orbe
 
-/// 終わらないコマンドの打ち切りと再試行。手で進める時計の上で確かめる。
 extension JobRunnerTests {
-  /// 今から `seconds` 後の予約が張られるのを待ち、そこまで時刻を進める。
   func pass(
     _ seconds: TimeInterval, _ message: String, file: StaticString = #filePath, line: UInt = #line
   ) throws {
     clock.advance(to: try reservation(after: seconds, message, file: file, line: line).deadline)
   }
 
-  /// 今から `seconds` 後の予約が張られるのを待って返す。
   func reservation(
     after seconds: TimeInterval, _ message: String, file: StaticString = #filePath,
     line: UInt = #line
@@ -43,7 +40,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 24 時間を進めると、1 秒ごとのグループの記録の更新がすべて走り、長くかかる。打ち切りの予約だけを確かめる。
   func testACommandWithoutALimitIsLimitedToOneDay() throws {
     openRunner(isTimed: true)
     let gate = try CommandGate()
@@ -77,7 +73,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try attempts(id).map(\.end?.succeeded), [false, false])
   }
 
-  /// 子が出力を閉じないコマンドは、待ってから子を止める。結果は成功のまま、出力が欠けているかもしれないことを理由に残す。
   func testACommandWhoseChildKeepsTheOutputOpenSucceedsWithAReason() throws {
     openRunner(isTimed: true)
     try register(
@@ -105,7 +100,6 @@ extension JobRunnerTests {
     assertGone(try pid(in: "child"))
   }
 
-  /// 再試行を待つ間は、止めるプロセスが無い。中断は、待たずに効く。
   func testCancellingBetweenAttemptsEndsTheRunWithoutAnotherAttempt() throws {
     openRunner(isTimed: true)
     let retry: JobFields = ["retry": ["count": 1, "delaySeconds": 3600]]
@@ -142,7 +136,6 @@ extension JobRunnerTests {
     assertGone(try pid(in: "pid"))
   }
 
-  /// 前の試行の上限が残っていると、やり直した実行を、途中で打ち切る。
   func testTheLimitOfARerunSubjobIsCountedFromItsNewStart() throws {
     openRunner(isTimed: true)
     let gate = try CommandGate()

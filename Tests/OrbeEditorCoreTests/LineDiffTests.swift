@@ -2,8 +2,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 行差分——追加・削除・変更の区間が `@@ -a,b +c,d @@` の形で出る。壊れると git ガター（u5）が
-/// 違う行に印を付ける。
 final class LineDiffTests: XCTestCase {
   private func hunk(_ oldStart: Int, _ oldCount: Int, _ newStart: Int, _ newCount: Int) -> LineHunk
   {
@@ -61,9 +59,6 @@ final class LineDiffTests: XCTestCase {
       "CRLF と LF は違う行（正規化しない）")
   }
 
-  /// 空の本文（空の行 1 つ）と比べると、改行で終わる本文なら中身の行だけが追加・削除で、改行で終わらない本文は空の
-  /// 行がその行に替わった変更。空の本文の 1 行は先頭か末尾の空の行とだけ対応し、途中の空の行には結ばない。どの入口
-  /// （ガターの底と本文・2 つの写し）のどちらの側が空でも同じ。
   func testTheEmptyTextIsOneEmptyLine() {
     let empty = TextRope()
     let cases: [(text: String, added: LineHunk)] = [
@@ -81,8 +76,6 @@ final class LineDiffTests: XCTestCase {
     }
   }
 
-  /// 改行で終わる本文どうしなら、末尾の空の行は両側で揃う——末尾に空の行で始まる塊を足すと、足した塊が追加になる
-  /// （git と同じ位置）。
   func testTheTrailingEmptyLinesOfNewlineEndedTextsPair() {
     XCTAssertEqual(LineDiff.hunks(base: "a\n", current: TextRope("a\n\nb\n")), [hunk(1, 0, 2, 2)])
     XCTAssertEqual(
@@ -93,7 +86,6 @@ final class LineDiffTests: XCTestCase {
     XCTAssertEqual(LineDiff.hunks(base: "a\n\nb\n", current: TextRope("a\n")), [hunk(2, 2, 1, 0)])
   }
 
-  /// 塊 `block` を足す・消す例。`before` と `after` は、その前後の行。
   private struct Case {
     let name: String
     let before: String
@@ -101,8 +93,6 @@ final class LineDiffTests: XCTestCase {
     let after: String
   }
 
-  /// 前後と同じ行（閉じ括弧・空行・説明コメント）を持つ塊を足す・消すと、その塊の行だけが追加・削除になる。変更がその
-  /// 塊だけの本文でも、ほかの行も変わった本文でも、字下げがタブでも、改行が CRLF でも同じ。
   func testAnAddedOrRemovedBlockIsExactlyItsOwnHunk() {
     let cases = [
       Case(
@@ -148,7 +138,6 @@ final class LineDiffTests: XCTestCase {
     }
   }
 
-  /// 上下の行の変更と一緒に塊を足す・消すと、差分がその塊をいくつかの区間に割っても、1 つの追加・削除になる。
   func testABlockSplitByTheDiffBecomesOneHunk() {
     let cases = [
       Case(
@@ -189,8 +178,6 @@ final class LineDiffTests: XCTestCase {
     }
   }
 
-  /// 関数の最後に足した 1 行と、その次に足した関数は、差分が関数を 2 つに割っても、別々の追加・削除のまま（つなぐと、
-  /// 元からある閉じ括弧が入り、足した関数の閉じ括弧が外れる）。
   func testABlockIsNotJoinedToASeparateChangeInTheBlockBefore() {
     let before = "func a() {\n  open()\n"
     let after = "func f() {\n\n  run()\n}\n"
@@ -206,8 +193,6 @@ final class LineDiffTests: XCTestCase {
       [hunk(1, 1, 1, 1), hunk(4, 1, 3, 0), hunk(7, 6, 5, 0), hunk(17, 1, 10, 1)])
   }
 
-  /// 足した関数と、その次の関数の先頭に足した 1 行も、別々の追加・削除のまま（つなぐと、足した関数の最初の行が外れ、
-  /// 元からある関数の最初の行が入る）。
   func testABlockIsNotJoinedToASeparateChangeInTheBlockAfter() {
     let before = "func a() {\n  go()\n}\n\n"
     let without = "版 1\n" + before + "func f() {\n  run()\n}\n終 1\n"
@@ -221,7 +206,6 @@ final class LineDiffTests: XCTestCase {
       [hunk(1, 1, 1, 1), hunk(6, 5, 5, 0), hunk(12, 1, 6, 0), hunk(15, 1, 9, 1)])
   }
 
-  /// 閉じ括弧の行から始まる抜粋どうしでも、足した・消した文だけが追加・削除になる。
   func testTheFirstLineOfAnExcerptStaysContext() {
     let without = "    }\n    if b {\n"
     let with = "    }\n    if a {\n      run()\n    }\n    if b {\n"
@@ -229,7 +213,6 @@ final class LineDiffTests: XCTestCase {
     XCTAssertEqual(LineDiff.hunks(old: with, new: without), [hunk(2, 3, 1, 0)])
   }
 
-  /// 空行の後の同じ行の並びに同じ行を足すと、並びの長さに依らず、空行の直後の行が追加になる。
   func testALineAddedToARunOfTheSameLineIsPlacedAlikeForAnyRunLength() {
     for count in 1...4 {
       let run = String(repeating: "  x\n", count: count)
@@ -239,9 +222,6 @@ final class LineDiffTests: XCTestCase {
     }
   }
 
-  /// 共通部分を落とした残りが上限を超えると、残り全体を 1 つの変更区間にする（二乗の時間を避ける）。
-  /// 残りの中に離れた 2 箇所の変更を置く——Myers なら 2 区間、畳めば 1 区間に割れるので、上限の値・
-  /// `<=` の境界・畳む分岐の 3 つがどれも守られる。
   func testLargeReplacementCollapsesButAtTheLimitStillDiffs() {
     let n = LineDiff.maximumComparedLines
     func text(_ count: Int, changingEnds: Bool) -> String {
@@ -260,9 +240,6 @@ final class LineDiffTests: XCTestCase {
       [hunk(2, 1, 2, 1), hunk(n / 2 + 1, 1, n / 2 + 1, 1)], "残り n 行 = 上限: 差分を取る")
   }
 
-  /// 上限は呼び手が渡せる。残りの行数で切る上限は、離れた 2 か所の変更でも残りが大きければ 1 区間に畳む。編集の数で切る
-  /// 上限は、残りが大きくても編集が上限以下なら行ごとに取り、越えれば 1 区間に畳む（上限ちょうどは取る）。2 つの写しどうし
-  /// でも同じ規則。
   func testTheLimitIsTheCallersAndEditsBoundTheWork() {
     let n = LineDiff.maximumComparedLines
     let old = (0..<n).map { "old \($0)\n" }.joined()
@@ -281,7 +258,6 @@ final class LineDiffTests: XCTestCase {
       "編集の上限を越えると 1 区間に畳む")
   }
 
-  /// `String` 同士の行差分は `TextRope` 版と完全に一致する（空・末尾改行・CRLF・NFC/NFD・上限）。
   func testStringPairMatchesTextRopeDiff() {
     struct Pair {
       let old: String

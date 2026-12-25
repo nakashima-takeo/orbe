@@ -1,7 +1,6 @@
 import Foundation
 import OrbeEditorCore
 
-/// 本文の場の選択（契約）。
 extension MetalTextSurface {
   var selectedRange: NSRange {
     get { editor.state.cursors.primary.selection }

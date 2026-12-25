@@ -1,23 +1,14 @@
 import Foundation
 import OrbeEditorCore
 
-// MARK: - ハンク・行単位の部分操作（ステージ・解除・破棄）
-
-/// 期待する index / HEAD の 1 パスの版（画面に見えていた版）。
 enum GitPartialExpectedBlob: Equatable {
-  /// その版に存在しない（未追跡・ステージ済み削除・初回コミット前の HEAD 等）。
   case absent
-  /// `git add -N`（作業ツリーに存在する intent-to-add）。
   case intentToAdd
-  /// 通常ファイルの blob（OID 一致を要求）。
   case blob(oid: String)
 }
 
-/// 期待する作業ツリー 1 パスの状態（ディスク基準）。
 enum GitPartialExpectedWorktree: Equatable {
-  /// 作業ツリーに存在しない（削除ファイル `.D`・`MD`）。
   case absent
-  /// 通常ファイルとして存在し、BOM 込み生バイト列の SHA-256 ダイジェストが一致する。
   case digest(Data)
 }
 
@@ -30,7 +21,6 @@ struct GitPartialStage: Equatable {
 
 struct GitPartialUnstage: Equatable {
   let path: String
-  /// rename の元パス（`HEAD` の版を引くパス）。rename でなければ nil。
   let originalPath: String?
   let expectedHead: GitPartialExpectedBlob
   let expectedIndex: GitPartialExpectedBlob
@@ -45,7 +35,6 @@ struct GitPartialDiscard: Equatable {
 }
 
 extension GitRepo {
-  /// 指定したハンク・行だけを index へステージする（作業ツリー基準・原子的 CAS 更新）。
   func stagePartial(
     _ request: GitPartialStage, handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
@@ -91,7 +80,6 @@ extension GitRepo {
     }
   }
 
-  /// 指定したハンク・行だけのステージを解除する（HEAD と index 基準・原子的 CAS 更新）。
   func unstagePartial(
     _ request: GitPartialUnstage, handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
@@ -133,7 +121,6 @@ extension GitRepo {
     }
   }
 
-  /// 指定したハンク・行だけの作業ツリー変更を破棄する（直前再照合・権限保持の原子的置換／全行未追跡はゴミ箱移動）。
   func discardPartial(
     _ request: GitPartialDiscard, handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
@@ -176,8 +163,6 @@ extension GitRepo {
       }
     }
   }
-
-  // MARK: - 合成結果の反映
 
   private struct StagePlan {
     let path: String
@@ -264,7 +249,6 @@ extension GitRepo {
     _ plan: DiscardPlan, handle: GitRunner.Handle, completion: @escaping (GitWriteFailure?) -> Void
   ) {
     let request = plan.request
-    // smudge 完了後の直前再照合（index と作業ツリーの双方が変わっていないことを確認）。
     inspectIndex(path: request.path, handle: handle) { latestIndexResult in
       guard case .success(let latestIndex) = latestIndexResult else {
         return completion(Self.extractFailure(latestIndexResult))
@@ -301,8 +285,6 @@ extension GitRepo {
       }
     }
   }
-
-  // MARK: - BOM 属性分離・純粋合成
 
   struct DecodedText {
     let body: String

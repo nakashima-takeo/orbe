@@ -5,10 +5,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 差し込みのある面に、打鍵・削除・改行（`\r` を含む）・複数カーソル・丸ごとの差し替え・undo・差し込みだけの置き直し・並びごとの
-/// 置き直し（出どころの差し替えを含む）・幅の変更を乱数の順で当てても、差し込みはいつも行の中身に収まり、折り返しは、差し込みを
-/// 継ぎ足した字列を全部の行で折り返し直したものと同じ。壊れると「ある順の操作でだけ」差し込みのある行の字が切れる・行が重なる・
-/// 範囲の外を読んで落ちる。
 extension SurfaceInsertedCharactersTests {
   private static let seeds: [UInt64] = [0x3d, 0x77, 0x1a5]
 
@@ -55,7 +51,6 @@ extension SurfaceInsertedCharactersTests {
     }
   }
 
-  /// 左から右へ並ぶ字だけの断片。
   nonisolated static let leftToRight = [
     "word ", "日本語、", "(x) ", "\t", "identifier_", "👍🏽", "e\u{301}", "    ",
   ]
@@ -74,11 +69,9 @@ extension SurfaceInsertedCharactersTests {
     return source
   }
 
-  /// 種類 `kind` の編集。
   private func edit(_ opened: Opened, _ kind: Int, _ generator: inout SplitMix) {
     let surface = opened.surface
     let text = opened.document.text
-    /// `lower` 以上の位置（書記素の境）。
     let place = { (lower: Int, upper: Int, generator: inout SplitMix) in
       let offset = Int.random(in: lower...min(upper, text.length), using: &generator)
       return offset < text.length ? max(lower, text.grapheme(containing: offset).location) : offset
@@ -100,7 +93,6 @@ extension SurfaceInsertedCharactersTests {
     }
   }
 
-  /// 出どころを指す差し込んだ行と、文書の行・出どころの行への差し込みを、並びごと置く。
   private func place(
     _ opened: Opened, _ sources: [InsertedText], _ generator: inout SplitMix
   ) {
@@ -124,8 +116,6 @@ extension SurfaceInsertedCharactersTests {
       rows: SurfaceRows(insertions: insertions, sources: sources, insertedCharacters: inserted))
   }
 
-  /// 本文 `text` の行へ、出どころ `sources` から、見え方 `styles` 個のどれかで差し込む字。行の長さを超える付き先と字の範囲も
-  /// 混ぜる。
   func rows(
     _ text: TextRope, _ sources: [TextRope], styles: Int = 1, _ generator: inout SplitMix
   ) -> InsertedCharacters.Rows {
@@ -154,7 +144,6 @@ extension SurfaceInsertedCharactersTests {
     return rows
   }
 
-  /// 差し込み `inserted` の一部の行だけを、新しい差し込みに替えたもの。
   private func changed(
     _ inserted: InsertedCharacters, _ opened: Opened, _ generator: inout SplitMix
   ) -> InsertedCharacters {
@@ -166,7 +155,6 @@ extension SurfaceInsertedCharactersTests {
         let from = Int.random(in: 0..<4, using: &generator) == 0 ? new : old
         guard let entry = from.entries.first(where: { $0.row.line == line }) else { continue }
         let spans = from.spans[entry.spans]
-        // 行の終わりに収めた付き先は、始まりが重なりうる（置けるのは重ならないものだけ）。
         guard Set(spans.map(\.columns.lowerBound)).count == spans.count else { continue }
         result.append(entry.row, spans)
       }
@@ -181,7 +169,6 @@ extension SurfaceInsertedCharactersTests {
       })
   }
 
-  /// 差し込みが行の中身に収まり、どの行の折り返しも、字を継ぎ足した字列を折り返したものと同じ。
   private func assertWraps(_ opened: Opened, _ label: String) throws {
     let surface = opened.surface
     let wrapping = try XCTUnwrap(surface.rows.wrapping, label)
@@ -211,7 +198,6 @@ extension SurfaceInsertedCharactersTests {
     XCTAssertEqual(surface.rows.heights, settled.heights, "\(label): 塊の高さ")
   }
 
-  /// 本文 `text` の行 `line` に、差し込み `rows` を後ろのものから順に継ぎ足した字列。
   private func shown(
     _ rows: InsertedCharacters.Rows?, line: Int, in text: TextRope, _ sources: [TextRope],
     _ label: String

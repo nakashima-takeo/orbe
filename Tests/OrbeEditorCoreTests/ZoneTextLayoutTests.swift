@@ -4,9 +4,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 絵の差し込みの字の折り返し——行は元の文を隙間なく割り（改行は行に含めない）、どの行も幅に収まり、見え方の地は行ごとに
-/// 字に合う。壊れると、スレッドの本文が絵の差し込みの幅をはみ出す・選んだ範囲と写る文がずれる・インラインコードの地が別の
-/// 字に付く。
 final class ZoneTextLayoutTests: XCTestCase {
   let font = NSFont.systemFont(ofSize: 12)
   let mono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -25,7 +22,6 @@ final class ZoneTextLayoutTests: XCTestCase {
       ])
   }
 
-  /// 行末の空白は前の行に残り、見え方の地はその見え方の字がある行にだけある。
   func testSpansBelongToTheLinesThatHoldTheirGlyphs() {
     let text = ZoneStyledText([
       ("aaaa ", ZoneTextStyle(font: font, color: .white)),
@@ -44,7 +40,6 @@ final class ZoneTextLayoutTests: XCTestCase {
     XCTAssertEqual(lines[1].spans(of: 2).count, 1)
   }
 
-  /// コードの地は字に余白の幅を足した範囲で、余白は前後の字をその幅ずつ押し出す。行頭のコードの余白は字を右へ寄せる。
   func testPaddingPushesTheNeighboursAndWidensTheGround() throws {
     let parts = ["see ", "code", " here"]
     let bare = try XCTUnwrap(
@@ -72,9 +67,6 @@ final class ZoneTextLayoutTests: XCTestCase {
       ZoneTextLayout.width([ZoneTextRun("code", font: mono, color: .red)]) + 8, accuracy: 0.01)
   }
 
-  /// 余白は、組版で 1 つにまとまる字（ZWJ でつないだ絵文字・タミルの合字・基の字と別のグリフで描く結合記号）を割らず、
-  /// 1 字を 2 つのグリフで描くタイ語の ำ・ラオ語の ຳ でも字の間に隙間を作らない。どの場合も、描くグリフの数は余白なしと
-  /// 同じで、コードの字の幅は変わらない。
   func testPaddingNeverSplitsAClusterOrAGlyphPair() throws {
     let cases = [
       ("ZWJ でつないだ絵文字", "👨‍👩‍👧"), ("タミルの合字", "க்ஷ"), ("タイ文字の結合記号", "กี่"), ("タイ語の ำ", "กำ"),
@@ -98,8 +90,6 @@ final class ZoneTextLayoutTests: XCTestCase {
     }
   }
 
-  /// コードの境が字の塊の途中に来ても（結合記号だけがコードに入る・コードの後ろの字に入る）、包みと余白は塊の外に付き、塊を
-  /// 割らない——描くグリフの数は余白なしと同じで、幅は余白の分だけ増え、コードの地は塊を含めた 1 つの続いた範囲になる。
   func testPaddingStaysOutsideAClusterThatACodeBorderSplits() throws {
     for (name, parts) in [
       ("コードの頭が結合記号", ["see e", "\u{0301}x", " z"]),
@@ -115,8 +105,6 @@ final class ZoneTextLayoutTests: XCTestCase {
     }
   }
 
-  /// 段落の向き 2 × コードの向き 2 × 隣の字の向き 2 の 8 通りを、行頭・行中・行末・折り返しをまたぐ置き方で組み、どの行でも
-  /// コードの地が 1 つの続いた範囲で、余白が渡した幅で入り、隣の字が地にかぶらない。
   func testCodePaddingHoldsForEveryDirectionAndPosition() {
     let paragraphs = ["see the text ", "הנה הטקסט "]
     let codes = ["merges(event) ok", "מיזוג אירועים"]
@@ -141,9 +129,6 @@ final class ZoneTextLayoutTests: XCTestCase {
     XCTAssertEqual(wrong, [])
   }
 
-  /// 和文の隣、和文＋空白の隣、コードの端のタイ語 ำ・ラオ語 ຳ、左右の字が混ざったコード、字を挟まず隣り合うコード、
-  /// 複数のコードにまたがる括弧、改行をまたぐコード（改行の側には余白が付かない）、端に鉤括弧のある右から左のコードのどの場合も、
-  /// どの行でも、コードの地が 1 つの続いた範囲で、余白が渡した幅で入り、隣の字が地にかぶらない。
   func testCodePaddingHoldsNextToCJKAndAcrossMixedCodes() {
     let cases: [([String], [Int])] = [
       (["これは", "code", "です"], [1]), (["これは ", "code", " です"], [1]), (["見て", "กำ", "ที่นี่"], [1]),
@@ -163,8 +148,6 @@ final class ZoneTextLayoutTests: XCTestCase {
 
   private static let mixedParagraphSeeds: [UInt64] = [7]
 
-  /// 右から左の字・和文・括弧・コードを乱択で混ぜた段落で、コードの地が 1 行の中で割れず、コードの字を含み、余白が渡した
-  /// 幅で入り、ほかの字にかぶらない（右から左の語を途中で割った行の、分け目の前の字の詰めの分は除く → `misplaced`）。
   func testRandomMixedParagraphsNeverSplitTheCodeGround() {
     assertMixedParagraphs(seeds: Self.mixedParagraphSeeds.prefix(1), count: 300)
   }
@@ -205,9 +188,6 @@ final class ZoneTextLayoutTests: XCTestCase {
     XCTAssertEqual(wrong.prefix(10), [])
   }
 
-  /// 元の文に置き字や双方向の制御字が入っていても、余白は包みの置き字にだけ付き、行の範囲は元の文を隙間なく割り、描く
-  /// グリフにも包みの字は入らない。コードの中の閉じない制御字や対にならない終わり、コードの外の閉じない始まりがあっても、
-  /// コードを包む向きの独立が壊れず、コードの後ろの字の並びが変わらない。
   func testControlCharactersInTheTextNeitherLeakNorBreakTheIsolate() throws {
     for (name, parts) in Self.controlCases {
       let string = parts.joined()
@@ -227,7 +207,6 @@ final class ZoneTextLayoutTests: XCTestCase {
     }
   }
 
-  /// 元の文に置き字や双方向の制御字を入れた例（名前と、真ん中がコードの 3 つの部分）。
   static let controlCases: [(String, [String])] = [
     ("元の文の置き字と U+2060", ["a\u{FFFC}b ", "x\u{2060}y", " \u{FFFC} tail words"]),
     ("コードの中の閉じない上書き", ["abc ", "x\u{202E}y", " def ghi"]),
@@ -238,8 +217,6 @@ final class ZoneTextLayoutTests: XCTestCase {
     ("コードの外の向きの印", ["\u{200F}abc ", "co\u{200E}de", " \u{202A}def ghi"]),
   ]
 
-  /// 元の文に双方向の制御字があっても、余白の上の当たりはコードの端——地の両端から 1pt と 3pt 内側（置き字の上）を押すと、
-  /// コードの始まりか終わりに当たり、コードの外の字にも中の字にも当たらない。
   func testHitsOnThePaddingLandOnTheCodeEdgesEvenWithBidiControls() throws {
     for (name, parts) in Self.controlCases {
       let line = try XCTUnwrap(
@@ -256,8 +233,6 @@ final class ZoneTextLayoutTests: XCTestCase {
     }
   }
 
-  /// 当たり: 余白の左半分はコードの前の字の後、右半分はコードの字の前に当たり、どちらも元の文のコードの始まり。余白の上の
-  /// 当たりとコードの端のキャレットは、置き字の外側の x に戻る。
   func testHitsOnThePaddingLandOnTheCodeEdges() throws {
     let parts = ["see ", "code", " here"]
     let line = try XCTUnwrap(
@@ -274,8 +249,6 @@ final class ZoneTextLayoutTests: XCTestCase {
     XCTAssertEqual(line.offset(atX: line.x(of: 6)), 6, "コードの中は字の境に戻る")
   }
 
-  /// 段落の途中の行も段落の向きで組む——左から右の段落で右から左の字から始まる行でも、後ろの字はその右に、右から左の
-  /// 段落で左から右の字から始まる行でも、後ろの字はその左に並ぶ。
   func testAWrappedLineIsLaidOutInTheParagraphsDirection() throws {
     for (parts, width, rightToLeft) in [
       (["see ", "שלום עולם ארוך מאוד", " z"], CGFloat(90), false),
@@ -299,9 +272,6 @@ final class ZoneTextLayoutTests: XCTestCase {
     }
   }
 
-  /// 段落の向きは、段落の区切りの字（CR・U+2029）の後ろの字でなく、段落の最初の向きを持つ字で決まる——末尾に CR や
-  /// U+2029 のある右から左の文は右から左の段落（行の頭の字が右端の側）として、U+2029 の後ろに右から左の字がある左から右の
-  /// 文は左から右の段落として組む。
   func testParagraphSeparatorsDoNotDecideTheDirection() throws {
     for (source, rightToLeft) in [
       ("שלום עולם.\r", true), ("שלום עולם.\u{2029}", true), ("abc\u{2029}שלום", false),
@@ -317,7 +287,6 @@ final class ZoneTextLayoutTests: XCTestCase {
     }
   }
 
-  /// 組んだ字の連なりは見え方の境で分かれる（同じ字体でも）。
   func testRunsSplitAtEveryStyle() {
     let line = ZoneTextLayout.line([
       ZoneTextRun("red", font: font, color: .red), ZoneTextRun("green", font: font, color: .green),

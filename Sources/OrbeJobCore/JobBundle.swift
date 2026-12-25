@@ -1,11 +1,9 @@
 import Foundation
 
-/// 1 つのワークスペースのジョブと、それらが使うカレンダーとリソースの、書き出し。ワークスペースと版は含まない。
 public struct JobBundle: Equatable, Sendable {
   public struct Job: Equatable, Sendable {
     public let isEnabled: Bool
     public let definition: JobDefinition
-    /// 書き出しの JSON の中の、定義の場所。
     public let place: String
 
     fileprivate static func read(_ fields: FieldReader) -> Job? {
@@ -22,7 +20,6 @@ public struct JobBundle: Equatable, Sendable {
   public let resources: [JobResource]
   public let jobs: [Job]
 
-  /// 書き出しの JSON が、定義の外側に加える入れ子の段数（`{"jobs":[{"definition":…}]}`）。
   static let nest = 3
 }
 
@@ -42,7 +39,6 @@ extension JobBundle {
     }
   }
 
-  /// 読めた要素。`field` は、重複を調べる `id` を書いた項目。
   private static func items<T>(
     _ list: JSONCursor?, _ field: String, _ id: (T) -> String, _ read: (JSONCursor) -> T?
   ) -> [T] {
@@ -56,7 +52,6 @@ extension JobBundle {
     }
   }
 
-  /// 書き出しの JSON。読めない定義も書き出せるように、定義は保存した JSON のまま受け取る。
   public static func document(
     calendars: [JSONValue], resources: [(name: String, capacity: Int)],
     jobs: [(isEnabled: Bool, definition: JSONValue)]

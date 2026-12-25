@@ -9,7 +9,6 @@ extension HarnessStreamLiveActivity {
     let displayedWaits: [HarnessWait]
     let liveProgressById: [String: HarnessSessionLiveProgress]
     let displayedThoughtExcerpt: String?
-    /// 初回入力の接続中か（ライブより前の段階で、接続中の進行中表示だけを出す）。
     var isFreshConnecting = false
     var connectingStartedAt: Date?
   }
@@ -114,7 +113,6 @@ extension HarnessStreamLiveActivity {
 }
 
 extension HarnessStreamModel {
-  /// 稼働系 5 状態（接続・作業・回復待ち・子待ち・親待ち）に該当するセッション ID 一覧（`seq` 昇順）。
   var workingSessionIds: [String] {
     sessions.filter { $0.state.isWorkingState }.map(\.id)
   }

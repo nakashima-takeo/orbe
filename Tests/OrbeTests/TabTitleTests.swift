@@ -2,10 +2,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ③派生（タブ名）の純粋ロジック検証。
 final class TabTitleTests: OrbeTestCase {
-
-  // MARK: - compactPath（fish prompt_pwd 純正）
 
   func testCompactPathHiddenDir() {
     XCTAssertEqual(TabTitle.compactPath(".config/nvim"), ".c/nvim", "隠しdir → .+1字")
@@ -20,8 +17,6 @@ final class TabTitleTests: OrbeTestCase {
     XCTAssertEqual(TabTitle.compactPath(""), "", "空はそのまま")
     XCTAssertEqual(TabTitle.compactPath("/"), "/", "/ はそのまま")
   }
-
-  // MARK: - derive（圧縮アンカーは root の親。pwd と root の 2 分岐）
 
   private let root = "/Users/me/github/orbe"
 
@@ -39,7 +34,6 @@ final class TabTitleTests: OrbeTestCase {
       "root の深い配下 → root から末尾直前まで頭1字圧縮・末尾フル")
   }
 
-  // root 外は abbreviatingWithTildeInPath（実 home 依存）で ~ 短縮するため、実 home 基準で組む。
   func testDeriveOutsideRootGivesTildeCompact() {
     let home = NSHomeDirectory()
     XCTAssertEqual(
@@ -55,7 +49,6 @@ final class TabTitleTests: OrbeTestCase {
       TabTitle.derive(pwd: home + "/x/y", root: ""), "~/x/y", "root 空 → ~ 基準 compact")
   }
 
-  // home 外の絶対パスは ~ 短縮されず先頭 / 保持のまま compact される。
   func testDeriveOutsideHomeKeepsAbsolute() {
     XCTAssertEqual(
       TabTitle.derive(pwd: "/var/log/nginx", root: "/srv/app"), "/v/l/nginx",

@@ -5,11 +5,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 操作ガターの境界ケース（`actionGutter == nil` フォールバック罫線・単一面差し込み行のみ・
-/// 不動再評価・リサイズ離し後の強調／カーソル解除・ガター除去後のカーソル解除）。
 extension SurfaceActionGutterTests {
-  /// 並列 `.gutter` で左面が `actionGutter == nil`（サブモジュール等）でも、中央 52pt の左右 1px 罫線が
-  /// 帯の区間（`holes`）を除いて描かれる。
   func testPairedCentralGutterFallbackBordersWhenLeftHasNoActionGutter() throws {
     let pairSize = CGSize(width: 200, height: 220)
     let left = try open("a0\na1\na2\na3\na4\na5\n", name: "a.txt", size: pairSize, placed: false)
@@ -34,8 +30,6 @@ extension SurfaceActionGutterTests {
       "フォールバック線は RowBand を貫通しない")
   }
 
-  /// 単一面で差し込み行のみ表示（`visibleRows == nil`）でもガターが描かれてクリックでき、
-  /// 単一面上の不動ポインタが `setPresentation` 差し替え後に新ボタンへ即座に切り替わる。
   func testSingleSurfaceInsertedOnlyGutterAndStationaryReevaluation() throws {
     let size = CGSize(width: 320, height: 140)
     let opened = try open("only\n", name: "a.txt", size: size)
@@ -90,7 +84,6 @@ extension SurfaceActionGutterTests {
     XCTAssertEqual(target.pressed, [60])
   }
 
-  /// 並列リサイズドラッグで余白外（RowBand 上）へ動かして離したとき、強調線とリサイズカーソルが解除される。
   func testPairedDividerDragReleaseOutsideMarginClearsHighlight() throws {
     let pairSize = CGSize(width: 200, height: 260)
     let env = try makePriorityPairStack(pairSize: pairSize, target: ActionGutterRecorder())
@@ -115,7 +108,6 @@ extension SurfaceActionGutterTests {
     XCTAssertEqual(NSCursor.current, NSCursor.arrow, "RowBand 上で離した後は通常カーソルへ戻る")
   }
 
-  /// 単一面でガターボタンホバー中に `actionGutter` を外したとき、ポインタが再評価されて指カーソルが解除される。
   func testRemovingActionGutterRefreshesPointerCursor() throws {
     let size = CGSize(width: 320, height: 140)
     let opened = try open("a0\na1\n", name: "a.txt", size: size)

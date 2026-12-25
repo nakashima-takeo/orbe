@@ -1,20 +1,12 @@
 import Foundation
 
-/// Orbe が作ったブランチとフォルダに付ける印。名前と場所が同じだけの、使用者が作ったものと見分ける。
-///
-/// 空いていることを確かめてから作っても、その間に使用者が同じものを作りうる。無いときだけ成功する操作で作り、続けて印を付ける。
-/// 消して作り直したものには、印が残らない。
 struct GitCreationMark {
-  /// 印を持つ、フォルダの拡張属性の名前。
   private static let attribute = "dev.orbe.created-by"
 
-  /// 作成者（`job run <実行の ID>` など）。
   let creator: String
 
-  /// ブランチの印にする、作ったときの reflog のメッセージ。
   var reflogMessage: String { "orbe: created by \(creator)" }
 
-  /// 印の付いた空のフォルダを作る。成功なら nil、失敗なら理由。`path` に何かがあれば失敗する。
   func createFolder(at path: String) -> GitFailure? {
     do {
       try FileManager.default.createDirectory(

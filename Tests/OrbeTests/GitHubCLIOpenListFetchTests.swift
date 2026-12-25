@@ -3,25 +3,16 @@ import XCTest
 
 @testable import Orbe
 
-/// open 一覧の取得口（`GitHubCLI.openIssues` / `openPullRequests`）。
-///
-/// **1 ページ＝1 回の gh 呼び出しで、届いた順に渡し、上限か最後のページで止まり、途中の失敗までに渡した
-/// ページは有効なまま**——これが崩れると、重いリポジトリで 1 回の打ち切りが一覧全体を失わせる形に戻るか、
-/// 上限を越えて裏で問い合わせ続ける。PATH に偽の `gh` を置いて本物の子プロセスで測る。
 final class GitHubCLIOpenListFetchTests: OrbeTestCase {
   private var dir: URL!
   private let repo = GitHubRepoName(nameWithOwner: "o/2048")
 
-  /// 偽 `gh` の振る舞い。`available` 件の open 一覧を持ち、1 回に最大 `pageMax` 件返す。
-  /// `failAt` の位置から始まるページは非 0 で落ちる。
   private func stageGh(available: Int, pageMax: Int = 100, failAt: Int = -1, sleep: Double = 0)
     throws
   {
     dir = TestScratch.caseDir
       .appendingPathComponent("orbe-gh-open-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    // 引数から first・endCursor・対象（--jq の connection）を拾って記録し、1 ページぶんの JSON を返す。
-    // カーソルは「ここまでに返した件数」を c<n> で表す。
     let script = """
       #!/bin/sh
       first=""; cursor=""; jq=""
@@ -59,12 +50,10 @@ final class GitHubCLIOpenListFetchTests: OrbeTestCase {
     let gh = dir.appendingPathComponent("gh").path
     try script.write(toFile: gh, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: gh)
-    // 戻さない——`OrbeTestCase` が毎テスト `ShellPATH.shared` を張り直すので、申告制は残さない。
     let path = dir.path
     ShellPATH.shared = ShellPATH(probe: { path })
   }
 
-  /// 偽 `gh` が受けた呼び出し（first・カーソル）を順に返す。
   private func calls() -> [(first: Int, cursor: String)] {
     let lines =
       (try? String(contentsOf: dir.appendingPathComponent("calls.log"), encoding: .utf8))?
@@ -75,7 +64,6 @@ final class GitHubCLIOpenListFetchTests: OrbeTestCase {
     }
   }
 
-  /// 偽 `gh` が `connection`（issues / pullRequests）について受けた 1 ページの件数を順に返す。
   private func requestedFirsts(_ connection: String) -> [Int] {
     let lines =
       (try? String(contentsOf: dir.appendingPathComponent("calls.log"), encoding: .utf8))?
@@ -85,7 +73,6 @@ final class GitHubCLIOpenListFetchTests: OrbeTestCase {
       .map { Int($0[2]) ?? -1 }
   }
 
-  /// 走っていた gh の最大本数。
   private func maxOverlap() -> Int {
     let lines =
       (try? String(contentsOf: dir.appendingPathComponent("calls.log"), encoding: .utf8))?
@@ -99,7 +86,6 @@ final class GitHubCLIOpenListFetchTests: OrbeTestCase {
     return peak
   }
 
-  /// 1 本の取得で届いたページ（届いた順）と終わり方。
   private func fetchIssues() -> (pages: [[Int]], finished: [Bool]) {
     var pages: [[Int]] = []
     var finished: [Bool] = []
@@ -114,11 +100,6 @@ final class GitHubCLIOpenListFetchTests: OrbeTestCase {
     return (pages, finished)
   }
 
-  // MARK: - 問い合わせ
-
-  /// ホストは認証確認と同じ github.com を名指しする（`gh api` は作業ディレクトリからホストを決めないので、
-  /// 名指ししないと確かめた先と取りに行く先がずれうる）。リポジトリは `-f`（文字列のまま）で渡す——`-F` は
-  /// 数字だけの名前を整数に変える。
   func testPageQueryNamesGitHubDotComAndPassesTheRepositoryAsStrings() throws {
     for page in [
       GitHubCLI.openIssuesPageArguments(repo: repo, first: 100, after: nil),
@@ -132,9 +113,6 @@ final class GitHubCLIOpenListFetchTests: OrbeTestCase {
     }
   }
 
-  // MARK: - ページの列
-
-  /// 次のページがある間は前のページの位置から取り続け、最後のページで止まる。ページは届いた順に渡る。
   func testPagesArriveInOrderUntilTheLastPage() throws {
     try stageGh(available: 150)
     let result = fetchIssues()
@@ -146,7 +124,6 @@ final class GitHubCLIOpenListFetchTests: OrbeTestCase {
     XCTAssertEqual(result.finished, [true], "最後のページで取り終える")
   }
 
-  /// 上限で止まり、最後のページは残り件数だけを頼む（上限を越えて問い合わせない）。
   func testFetchStopsAtTheLimitWithoutAskingBeyondIt() throws {
     let pageMax = 60
     try stageGh(available: 5000, pageMax: pageMax)
@@ -157,8 +134,6 @@ final class GitHubCLIOpenListFetchTests: OrbeTestCase {
     XCTAssertEqual(result.finished, [true], "上限に達したら取り終えた扱い")
   }
 
-  /// PR は 1 ページ 20 件ずつ、issue は 100 件ずつ頼む——PR はレビュー状態・CI・head・差分の行数と
-  /// 本文の平文の算出で重く、25 件では GitHub がサーバ側で打ち切る 10 秒に近づき、そのページから先が取れなくなりうる。
   func testPullRequestPagesAskForTwentyAndIssuePagesForAHundred() throws {
     try stageGh(available: 120, pageMax: 1000)
     let done = expectation(description: "both")
@@ -172,7 +147,6 @@ final class GitHubCLIOpenListFetchTests: OrbeTestCase {
     XCTAssertEqual(requestedFirsts("issues"), [100, 100])
   }
 
-  /// 途中のページが落ちたら失敗で終わるが、それまでに渡したページはそのまま（取り消しは来ない）。
   func testFailureMidwayEndsAfterTheDeliveredPages() throws {
     try stageGh(available: 300, failAt: 100)
     let result = fetchIssues()
@@ -181,7 +155,6 @@ final class GitHubCLIOpenListFetchTests: OrbeTestCase {
     XCTAssertEqual(calls().count, 2, "落ちたページの先は問い合わせない")
   }
 
-  /// issue と PR の一覧は互いを待たない（PR の表示が issue の取得完了を待たない）。
   func testIssueAndPullRequestListsRunInParallel() throws {
     try stageGh(available: 10, sleep: 0.5)
     let done = expectation(description: "both")

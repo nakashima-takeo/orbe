@@ -1,10 +1,6 @@
 import OrbeJobCore
 import XCTest
 
-/// ジョブの定義——JSON に書いた内容の読み取り、書き出し、検証。
-///
-/// 壊れると何が起きるか。登録済みの定義が読めなくなる、または書いた内容と違う動きをする。書き出した定義の内容が変わる。
-/// 効かない指定や成り立たない条件が登録され、書き手が気づかないまま、後続のステップがスキップされ続ける。
 final class JobDefinitionTests: XCTestCase {
   func testADefinitionIsWrittenBackAsReceived() throws {
     let json = Data(
@@ -35,7 +31,6 @@ final class JobDefinitionTests: XCTestCase {
     XCTAssertEqual(
       try JSONSerialization.jsonObject(with: written) as? NSDictionary,
       try JSONSerialization.jsonObject(with: json) as? NSDictionary)
-    // 整数を小数と比べると下の桁の違いが分からないので、文字列でも確かめる。
     let text = try XCTUnwrap(String(bytes: written, encoding: .utf8))
     XCTAssertTrue(text.contains("1234567890123456789"), text)
   }

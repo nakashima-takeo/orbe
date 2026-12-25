@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定パレット「ハーネスのフォールバック」の flow（root → 優先順 → 共通ピッカー → 切替条件 → workspace の継承と上書き
-/// → ホバー操作 → 設定 DB 不可）。
 extension DesignFlowSnapshotTests {
   func testSettingsPaletteHarnessFallback() throws {
     let env = try makeFallbackFlowEnv()
@@ -93,7 +91,6 @@ extension DesignFlowSnapshotTests {
       harnessContext: context)
   }
 
-  /// 3 CLI とも導入済みで、優先順は `claude › codex › agy`、`agy` の Gemini 枠を温存中にした環境。
   private func makeFallbackFlowEnv() throws -> FallbackFlowEnv {
     let root = TestScratch.caseDir.appendingPathComponent(
       "flow-fallback-\(UUID().uuidString)", isDirectory: true)
@@ -150,8 +147,6 @@ extension DesignFlowSnapshotTests {
   }
 }
 
-/// ホバー中の候補行（評価結果を隠し、行末に上へ・下へ・削除を出す）。行のホバーは `SelectableRow` の内部状態で
-/// 撮影から駆動できないため、同じ部品をホバー中の環境値と選択の塗りでカード面に並べる。
 private struct HarnessFallbackHoverActionsShot: View {
   let l10n: LocalizationStore
 

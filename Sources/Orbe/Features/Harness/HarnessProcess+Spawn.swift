@@ -44,13 +44,9 @@ extension HarnessProcess {
     let cwd: String
     let environment: [String: String]?
     let timing: Timing
-    /// 一時停止した状態で起動する。`resume` を呼ぶまで動かない。
     var isSuspended = false
-    /// 子プロセスの環境に足す環境変数。
     var addedEnvironment: [String: String] = [:]
 
-    /// 子プロセスに渡す環境。`environment` に `addedEnvironment` だけを足す。`environment` が `nil` なら、Orbe のマーカーとエージェント
-    /// セッションのマーカーを外した自プロセスの環境を使う。
     var childEnvironment: [String: String] {
       (environment ?? sanitizedEnvironment(from: nil)).merging(addedEnvironment) { $1 }
     }
@@ -85,7 +81,6 @@ extension HarnessProcess {
     while start < data.endIndex, (data[start] & 0xC0) == 0x80 {
       start = data.index(after: start)
     }
-    // 不正 UTF-8 バイト列を含む stderr でも読める部分を置換文字付きで残す。
     // swiftlint:disable:next optional_data_string_conversion
     return String(decoding: data[start..<data.endIndex], as: UTF8.self)
   }

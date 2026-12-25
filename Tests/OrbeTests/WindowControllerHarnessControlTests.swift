@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `WindowController` におけるハーネスタブ向け制御 API 契約（`list_tabs` の `kind`/`reportedTitle`・
-/// `list_workspaces`・`activate_workspace`・`focus_tab`・単独連 `open_file`/`open_diff`・
-/// 確認なし `close_tab`/`remove_workspace` および終了確定後 `-32000` 拒否）を守る。
-///
-/// 壊れると何が起きるか。外部クライアントがタブ種別を判別できず端末専用動詞を試し撃ちする。
-/// 終了確定後の制御 API 要求で二重閉鎖が起きる。
 @MainActor
 final class WindowControllerHarnessControlTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -58,8 +52,6 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
           ])))
   }
 
-  /// `list_tabs` が `kind`・`reportedTitle`・接続中 `"working"`／休眠 `null` の `agentState`・
-  /// `null` の `agentSessionId` を返し、`list_workspaces`/`activate_workspace` が休眠ハーネスを維持する。
   func testListTabsWorkspacesAndActivateWorkspaceForMixedTabs() throws {
     let dir = TestScratch.caseDir.path
     let frontHarnessId = UUID()
@@ -111,7 +103,6 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     XCTAssertFalse(bgWs.tabs[1].activated, "activate_workspace でも隠れハーネスは休眠維持")
   }
 
-  /// `focus_tab` は背景 WS の休眠ハーネスを選択・DB 再結合し、ホスト面（`focusTarget` 含む）へフォーカスする。
   func testFocusTabRebindsDormantHarnessAndFocusesHostView() throws {
     let dir = TestScratch.caseDir.path
     let convId = UUID()
@@ -137,7 +128,6 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     XCTAssertTrue(wc.window.firstResponder === host)
   }
 
-  /// ハーネス単独連で `open_file` / `open_diff` が連共有エディターを開き、選択・フォーカスする。
   func testOpenFileAndOpenDiffWorkOnHarnessAloneGroup() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "changed\n")
@@ -184,7 +174,6 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     return hub
   }
 
-  /// `close_tab` / `remove_workspace` は稼働中ハーネスを確認なしで同期停止・閉鎖記録し、終了確定後は `-32000` で拒否する。
   func testCloseTabAndRemoveWorkspaceCloseWithoutSheetAndRejectWhenTerminating() throws {
     let dir = TestScratch.caseDir.path
     let (conv1, conv2) = (UUID(), UUID())
@@ -236,7 +225,6 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
       try wc.harnessConversationStore.loadConversation(id: conv2.uuidString).closure?.origin,
       .controlAPI)
 
-    // 終了確定後は -32000（未知 ID は -32004、Home / 最後の通常 WS より先に終了中エラー）。
     wc.beginTerminationGuard()
     assertControlError(
       wc.controlCloseTab(tabId: remainTabId), code: -32000, message: "application is terminating")

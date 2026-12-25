@@ -6,7 +6,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面のテストの足場。本物の文書（`EditorDocument`）に面を結び、窓に載せずに大きさと倍率を与える。
 @MainActor
 class EngineTestCase: XCTestCase {
   override func setUpWithError() throws {
@@ -14,11 +13,8 @@ class EngineTestCase: XCTestCase {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
   }
 
-  /// 見本の見え方の、折り返す字の量の上限。Orbe の既定（`EditorStyle.wrapLimit`）と同じ値で、上限の前後の大きさの関門
-  /// （`LineWrapPerfTests`）が、製品の上限を確かめる。
   static let wrapLimit = 2_400_000
 
-  /// 見本の見え方（Orbe の既定に近い値。色は外観に依らない固定値）。`wrapLimit` は折り返す字の量の上限。
   static func style(wrapLimit: Int = EngineTestCase.wrapLimit) -> TextSurfaceStyle {
     let text = NSColor(srgbRed: 0.8, green: 0.8, blue: 0.8, alpha: 1)
     return TextSurfaceStyle(
@@ -55,7 +51,6 @@ class EngineTestCase: XCTestCase {
       overview: overviewStyle())
   }
 
-  /// 見本の俯瞰の見え方（寸法は Orbe の既定。色は外観に依らない固定値）。
   static func overviewStyle() -> TextSurfaceStyle.Overview {
     let gray = { (white: CGFloat, alpha: CGFloat) in
       NSColor(srgbRed: white, green: white, blue: white, alpha: alpha)
@@ -83,16 +78,12 @@ class EngineTestCase: XCTestCase {
       hideDelay: 0.5)
   }
 
-  /// 開いた文書と、それに結んだ面と、面を載せた文書の形の並び（面を外して開いたなら空の並び）。
   struct Opened {
     let document: EditorDocument
     let surface: MetalTextSurface
     let stack: MetalSurfaceStack
   }
 
-  /// `text` を `name` のファイルとして開き、面を結んで、`size` の大きさの文書の形の並びに載せ、キーの行き先に置く（窓には
-  /// 載せない）。`placed` が false なら面を並びに載せず、面へ直に大きさを与える（ほかの並びへ載せる面）。`wraps` が false なら、折り返す字の量の
-  /// 上限が 0 の見え方で作る（どの本文も折り返さず、横にスクロールする面）。
   func open(
     _ text: String, name: String = "a.swift", size: CGSize = CGSize(width: 800, height: 600),
     scale: CGFloat = 2, style: TextSurfaceStyle? = nil, waitForColors: Bool = true,
@@ -125,43 +116,36 @@ class EngineTestCase: XCTestCase {
     return Opened(document: document, surface: surface, stack: stack)
   }
 
-  /// queries はテスト実行体の隣（`.build/<config>`）の資源バンドルから解く。
   static let registry = LanguageRegistry(
     queriesRoot: Bundle(for: EngineTestCase.self).bundleURL.deletingLastPathComponent())
 }
 
 extension MetalTextSurface {
-  /// 描画スレッドが見る材料——出す前の状態をその場で出してから読む（テストが描画スレッドへ問う前に出す）。
   var drawn: FrameMaterial {
     flush()
     return material.read()
   }
 
-  /// 今の表示の構成のまま、並びを置き直す。
   func setRows(_ rows: SurfaceRows) {
     setPresentation(presentation, rows: rows)
   }
 }
 
-/// 撮った絵（不透明な地に描いた 2x の 1 コマ）を pt で引く。
 struct PixelShot {
   let bytes: [UInt8]
   let width: Int
   let height: Int
 
-  /// (x, y) pt の画素の RGB（sRGB の 0…255）。
   func rgb(_ x: CGFloat, _ y: CGFloat) -> [Int] {
     let i = (Int(y * 2) * width + Int(x * 2)) * 4
     return [Int(bytes[i + 2]), Int(bytes[i + 1]), Int(bytes[i])]
   }
 
-  /// 地（黒）から離れた色か。
   func hasInk(_ x: CGFloat, _ y: CGFloat) -> Bool { rgb(x, y).contains { $0 >= 12 } }
 }
 
 @MainActor
 extension EngineTestCase {
-  /// 出す前の状態を出し、不透明な地（既定は黒）に、時刻 `time`（省けば今）のコマを描いて撮る。
   func pixelShot(
     _ opened: Opened, at time: Double? = nil,
     background: MTLClearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
@@ -176,27 +160,22 @@ extension EngineTestCase {
     return PixelShot(bytes: GlyphPixelTests.pixels(image), width: image.width, height: image.height)
   }
 
-  /// シェーダの用意が済むまで待つ。用意が済む前の刻みは、描かずに刻みを止める。
   func waitForPipelines() {
     XCTAssertTrue(
       RenderThread.shared.performAndWait { $0.gate.wait() != nil }, "前提: シェーダの用意が済む")
   }
 }
 
-/// 横のスクロールの観察（テストだけ）——見せている位置と範囲から読む。
 extension MetalTextSurface {
-  /// 左へ隠れている幅（半角の桁数）。
   var hiddenColumns: CGFloat {
     let (position, limits) = scrollState()
     return CGFloat(min(max(0, position.x), limits.maximum.x) / Double(config.cell))
   }
 
-  /// 本文の見えている幅（半角の桁数）。
   var visibleColumns: CGFloat {
     CGFloat(max(0, scrollState().limits.viewport.x) / Double(config.cell))
   }
 
-  /// 本文が右にまだ続く（横の位置が範囲の右端より左にある）。
   var clipsRight: Bool {
     let (position, limits) = scrollState()
     return min(max(0, position.x), limits.maximum.x) < limits.maximum.x - 0.25
@@ -204,7 +183,6 @@ extension MetalTextSurface {
 }
 
 extension SurfaceConfig {
-  /// コードの面の構成（番号 1 列・印の列あり・差し込みなし）で `lineCount` 行の文書の行番号の列の幅。
   func columnWidth(lineCount: Int) -> CGFloat {
     gutter(
       lineCount: lineCount, rows: RowLayout(lineHeight: Double(lineHeight)),
@@ -213,14 +191,10 @@ extension SurfaceConfig {
   }
 }
 
-/// 差し込んだ行の出どころ（テスト）。`lines` で字の行を足し、その行を指す差し込んだ行を返す。役割は持たない（本文の色）。
-/// 字の行を足せるのは、面が写しを引く前だけ——出どころの写しの本文は、出どころが同じ間は変わらない（→ `SurfaceRowSource`）。
-/// 並びを置いた後に別の本文を見せるなら、別の出どころを作る。
 @MainActor
 final class InsertedText: SurfaceRowSource {
   private var texts: [String] = []
   private var content = SurfaceContent(text: TextRope(""), roles: RoleRuns(length: 0), version: 0)
-  /// 写しを引かれたか。
   private var isRead = false
 
   var rowSourceContent: SurfaceContent {
@@ -237,7 +211,6 @@ final class InsertedText: SurfaceRowSource {
     return added.indices.map { InsertedLine(line: first + $0, style: style) }
   }
 
-  /// 行 `line` の中身全体に役割 `role` を置き、役割の変わった区間を返す（面へは知らせない）。
   func setRole(_ role: SyntaxRole, line: Int) -> IndexSet {
     let text = content.text
     var roles = content.roles
@@ -249,20 +222,17 @@ final class InsertedText: SurfaceRowSource {
 }
 
 extension MetalTextSurface {
-  /// 面が載っている置き場（面を載せてから使う）。
   var placed: SurfacePlace {
     guard let place else { preconditionFailure("面は並びに載っている") }
     return place
   }
 
-  /// 面を、開いたときに載せた文書の形の並びから外す（ほかの並びへ載せる前に。載っていなければ何もしない）。
   func leaveDocumentStack() {
     guard let stack else { return }
     precondition(stack.overview == .document, "外すのは、開いたときに載せた文書の形の並び")
     stack.setSections([], layout: StackLayout())
   }
 
-  /// 面が載っている並びへ、view の大きさ・倍率・見えているかを渡す（並びが、区画の中の幅で面へ渡す）。
   func placeStateDidChange(size: CGSize, scale: CGFloat = 2, visible: Bool = false) {
     placed.viewStateDidChange(
       size: size, scale: scale, space: FrameMaterial.defaultSpace, visible: visible)

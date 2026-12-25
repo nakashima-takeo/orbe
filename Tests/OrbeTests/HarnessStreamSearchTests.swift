@@ -5,15 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスの会話内検索（`⌘F`）を守る。
-///
-/// 壊れると何が起きるか。件数に数えた一致に色が付かず、`Enter` で移っても何も見えないか、最初の一致を飛ばす。語を打つだけで
-/// 会話がスクロールしたり、省略された行が広がったりする。回答が伸びるたびに選んでいた一致が変わる。
-/// 別のセッションへ移ると、前のセッションの件数と位置が残る。検索の
-/// 途中に確認カードが届くと、打っていた文字がカードの操作になる。閉じるつもりの `Esc` が応答の中断に数えられる。閉じた後も一致の
-/// 色が残る。長い回答の末尾を読みながら探すと、`Enter` で回答の冒頭へ飛ぶ。`⌘F` に続けて打った文字が、検索欄に入らずに
-/// 消えたり、確認カードへの回答や次の指示になったりする。検索で開いた詳細が、作業が進むと畳まれる。
-/// ドラフトで押した `⌘F` のせいで、会話が始まると次の指示が検索欄に入る。
 @MainActor
 final class HarnessStreamSearchTests: OrbeTestCase {
   private let size = NSSize(width: 920, height: 680)
@@ -32,7 +23,6 @@ final class HarnessStreamSearchTests: OrbeTestCase {
       DesignSceneFixtures.harnessSearchSource(reply: DesignSceneFixtures.harnessSearchReplyHead))
   }
 
-  /// 数えた一致には、必ずその語を描いているビューがあり、選んだ一致が現在の一致として塗られる（一覧と画面の対応）。
   func testEveryCountedMatchIsDrawnOnScreen() throws {
     let cases: [(model: HarnessStreamModel, needles: [String])] = [
       (DesignSceneFixtures.harnessWorkGroupModel(), ["Harness", "swift", "ステップ"]),
@@ -66,7 +56,6 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     }
   }
 
-  /// 差分の省略の案内は、押すとファイルが開くが会話の文字列ではないので、数えず、塗りもしない。
   func testDiffNoticeIsNeitherCountedNorDrawnAsMatch() throws {
     let lines = (1...HarnessDiffBuilder.defaultMaxDisplayRows + 50).map { "let a\($0) = \($0)\n" }
     let stage = try makeStage(
@@ -83,7 +72,6 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     XCTAssertEqual(drawn.filter { $0.contains("省略") }, [])
   }
 
-  /// SwiftUI の `Text` で描く文字列では、現在の一致とほかの一致を別の色で塗る。
   func testSearchableTextColorsCurrentAndOtherMatches() throws {
     let text = HarnessSearchableText(string: "swift build && swift test")
     let marked = try XCTUnwrap(
@@ -101,7 +89,6 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     XCTAssertNil(text.marked(HarnessSearchHighlight(needle: "cargo", currentOrdinal: nil)))
   }
 
-  /// 語を打つだけでは会話を動かさず、`Enter` は折りたたみと横スクロールの先にある一致まで順に見せ、末尾から先頭へ循環する。
   func testTypingKeepsPositionAndReturnRevealsHiddenMatchesInOrder() throws {
     let stage = try makeLongStage()
     stage.scrollToBottom()
@@ -121,7 +108,6 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     stage.awaitCurrentMatch("⇧Enter で戻った先")
   }
 
-  /// 語を打った直後の `Enter` は、結果を待ってから、見えていない最初の一致を飛ばさずに見せる。
   func testReturnRightAfterTypingRevealsFirstMatchWithoutSkipping() throws {
     let stage = try makeLongStage()
     XCTAssertTrue(stage.window.performKeyEquivalent(with: .specialKey(.upArrow, .command)))
@@ -136,7 +122,6 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     XCTAssertEqual(stage.search.bar.matchSelected, 1)
   }
 
-  /// 別のセッションへ移ると、移った先の会話を同じ語で照合し直し、その会話の見えている一致を選ぶ。
   func testSessionSwitchSearchesShownConversationWithSameNeedle() throws {
     let stage = try makeStage(DesignSceneFixtures.harnessSearchTwoSessionsSource())
     stage.openSearch(typing: "対象")
@@ -151,7 +136,6 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     XCTAssertEqual(stage.search.bar.matchSelected, 1)
   }
 
-  /// `⇧Enter` の行き先が検索バーの裏に入る位置にあるときは、会話を動かしてバーの下に見せる。
   func testReturnRevealsMatchHiddenBehindSearchBar() throws {
     let stage = try makeLongStage()
     stage.openSearch(typing: DesignSceneFixtures.harnessSearchNeedle)
@@ -170,7 +154,6 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     stage.awaitCurrentMatch("検索バーの裏にあったコード")
   }
 
-  /// 応答中の回答の 2 つ目の一致を選んでいるとき、回答が伸びても確定しても、選んだ一致と会話の位置を保つ。
   func testCurrentMatchSurvivesReplyGrowthAndCompletion() throws {
     let mention = "\n\n`sessionToken` の廃止は最後に行います。"
     let reply = DesignSceneFixtures.harnessSearchReplyHead + mention
@@ -198,7 +181,6 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     XCTAssertEqual(try stage.scrollOffset(), landed, accuracy: 0.5)
   }
 
-  /// 検索欄に打っている途中で、確認カードが届いても、入力できない会話が更新されても、焦点と打鍵は検索欄に残る。
   func testConversationUpdatesKeepSearchFieldFocus() throws {
     let stage = try makeLongStage()
     stage.openSearch(typing: "項目")
@@ -220,7 +202,6 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     XCTAssertEqual(stage.focus, .search)
   }
 
-  /// 検索中に届いた確認カードへは、検索欄の `Esc` で移れる。
   func testEscapeWithPendingInquiryLandsOnInquiryDock() throws {
     let stage = try makeLongStage()
     stage.openSearch(typing: "項目")
@@ -237,7 +218,6 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     XCTAssertEqual(stage.focus, .dock)
   }
 
-  /// 会話の無い画面で押した `⌘F` は、後で始まった会話に検索バーを出さない。検索中に会話から離れたら、戻っても検索は閉じたままにする。
   func testSearchStaysClosedAcrossScreensWithoutConversation() throws {
     let conversation = DesignSceneFixtures.harnessSearchSource(
       reply: DesignSceneFixtures.harnessSearchReplyHead)
@@ -254,7 +234,6 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     assertSearchIsCleared(stage)
   }
 
-  /// 検索バーを出したまま会話へ焦点を移した後の `⌘F` は、検索欄へ戻り、次に打つ文字で語を置き換える。
   func testFindAgainReturnsToFieldWithNeedleSelected() throws {
     let stage = try makeLongStage()
     stage.openSearch(typing: "項目")
@@ -264,7 +243,6 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     XCTAssertEqual(stage.search.bar.needle, "1")
   }
 
-  /// `Esc` は、検索欄では入力欄へ戻り、本文では焦点を動かさずに閉じる。どちらも語・件数・色を捨てる。
   func testEscapeClosesSearchAndLandsByFocus() throws {
     let stage = try makeLongStage()
     stage.openSearch(typing: DesignSceneFixtures.harnessSearchNeedle)
@@ -293,7 +271,6 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     XCTAssertFalse(hasColoredMatch(stage), "一致の色が残っている", file: file, line: line)
   }
 
-  /// 回答・コード・表・差分の文字に、検索の一致の色が付いているか。
   private func hasColoredMatch(_ stage: HarnessSearchStage) -> Bool {
     stage.views(HarnessSelectableTextView.self).contains {
       !$0.harnessLayoutManager.searchRanges.isEmpty

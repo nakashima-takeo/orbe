@@ -3,7 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ジョブの会話のタブ。前のステップが動いている間、次のステップを待つ間、実行が終わった後。
 extension DesignFlowSnapshotTests {
   func testHarnessJobStepsFlow() throws {
     let id = UUID()

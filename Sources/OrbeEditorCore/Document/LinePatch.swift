@@ -1,16 +1,11 @@
 import Foundation
 
-/// 行単位パッチ合成の純粋関数。2 つの本文（作業ツリー姿）と 0 始まりの `LineDiff` 座標による行選択から、
-/// 選んだ変更行だけを適用（`.forward`）または取り消し（`.reverse`）した目標の本文を合成する。両側の行の対応は、diff の画面と
-/// 同じ比べ（`LineComparison.Purpose.diff`）で決める。
 public enum LinePatch {
-  /// ファイル 1 版の存在と本文。
   public enum Content: Equatable, Sendable {
     case absent
     case present(String)
   }
 
-  /// 0 始まりの `LineDiff` 座標による選択行（未変更行が含まれていても合成時に除外される）。
   public struct Selection: Equatable, Sendable {
     public let oldLines: Set<Int>
     public let newLines: Set<Int>
@@ -25,18 +20,13 @@ public enum LinePatch {
     }
   }
 
-  /// 合成の向き。
   public enum Direction: Equatable, Sendable {
-    /// `old` に選んだ変更だけを適用した姿（ステージ）。
     case forward
-    /// `new` から選んだ変更だけを取り消した姿（解除・破棄）。
     case reverse
   }
 
-  /// 合成結果。
   public struct Result: Equatable, Sendable {
     public let content: Content
-    /// 合成結果が基準側（`.forward` は `old`、`.reverse` は `new`）と UTF-8 バイト列で異なるか。
     public let changed: Bool
 
     public init(content: Content, changed: Bool) {
@@ -71,14 +61,12 @@ public enum LinePatch {
 
   private struct Token {
     let text: String
-    /// 元の本文でこのトークンの直後に `\n` が続いていたか。
     let hadNewline: Bool
   }
 
   private static let lf: UInt8 = 0x0A
   private static let cr: UInt8 = 0x0D
 
-  /// Unicode 正準等価ではなく UTF-8 バイト列の厳密一致（NFC と NFD を区別）。
   private static func bytesEqual(_ lhs: Content, _ rhs: Content) -> Bool {
     switch (lhs, rhs) {
     case (.absent, .absent):
@@ -90,7 +78,6 @@ public enum LinePatch {
     }
   }
 
-  /// 片側不在（`.absent` ↔ `.present`）。実在側を改行終端付きの実体行で扱い、末尾の空行センチネルを含めない。
   private static func applyOneSided(
     text: String, selected: Set<Int>, keepSelected: Bool
   ) -> Content {
@@ -140,7 +127,6 @@ public enum LinePatch {
         tokens, allowBareCR: oldText.utf8.last == cr || newText.utf8.last == cr))
   }
 
-  /// 空ファイルとの差分（`LineDiff.againstEmpty` の 3 ケースに対応）。
   private static func applyAgainstEmpty(
     nonEmpty: String, selected: Set<Int>, keepSelected: Bool
   ) -> String {
@@ -170,7 +156,6 @@ public enum LinePatch {
     return joinTokens(out, allowBareCR: nonEmpty.utf8.last == cr)
   }
 
-  /// 残す行のトークンの列。変更区間の中は、対の行と残りの行を画面のインラインの並びと同じ順に出す。
   private static func synthesizeTokens(
     oldText: String,
     newText: String,
@@ -182,7 +167,6 @@ public enum LinePatch {
     let newTokens = splitByLF(newText)
     let keepsOld = { selection.oldLines.contains($0) == (direction == .reverse) }
     let keepsNew = { selection.newLines.contains($0) == (direction == .forward) }
-    // `old` の末尾改行センチネルは、同じハンクの `new` 行の後へ置き、末尾改行の位置を保つ。
     let sentinel = oldText.utf8.last == lf ? oldTokens.count - 1 : nil
     var out: [Token] = []
     out.reserveCapacity(max(oldTokens.count, newTokens.count))
@@ -211,8 +195,6 @@ public enum LinePatch {
     return out
   }
 
-  /// トークン列を `\n` で結合する。元入力がいずれも裸 `\r` 終端でなく、最終トークンが元改行ありかつ `\r` 終端なら
-  /// 末尾に空トークンを 1 つ補って `\r\n` を完結させる。
   private static func joinTokens(_ tokens: [Token], allowBareCR: Bool) -> String {
     guard !tokens.isEmpty else { return "" }
     var parts = tokens.map(\.text)
@@ -222,7 +204,6 @@ public enum LinePatch {
     return parts.joined(separator: "\n")
   }
 
-  /// `\n` の直後で実体行へ分割する（各行は元の `\n` または `\r\n` を末尾に保つ）。空文字列は空配列。
   private static func splitPhysicalLines(_ text: String) -> [String] {
     guard !text.isEmpty else { return [] }
     let utf8 = text.utf8
@@ -245,7 +226,6 @@ public enum LinePatch {
     return result
   }
 
-  /// `\n` でトークン列へ分割し、各トークンに直後が `\n` だったかを付与する（`LineDiff` と同じ行配列）。
   private static func splitByLF(_ text: String) -> [Token] {
     let utf8 = text.utf8
     var result: [Token] = []

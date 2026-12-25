@@ -4,13 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスタブ殻（タイトル優先順・`closureTitle`・`HarnessTabBody` ハブ購読と `.fatal` 遷移）、
-/// `GroupFacesView` Z=0 層の端末＋ハーネス混在（PTY 寸法不変・`wantsRendering`・`.peek` クリップ）、
-/// および `HarnessTabHostView` の透過・`hitTest`・`focusTarget` 契約を守る。
-///
-/// 壊れると何が起きるか。休眠・利用不可閉鎖で cwd 派生名が本来の会話タイトルを潰す。
-/// 端末↔ハーネス切替で兄弟端末の PTY がリサイズされる。透過ウィンドウで不透明矩形が背景を塞ぎ、
-/// プレースホルダクリックで焦点が戻らなくなる。
 @MainActor
 final class HarnessTabShellTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -40,8 +33,6 @@ final class HarnessTabShellTests: OrbeTestCase {
     return w
   }
 
-  /// タイトル優先順（`explicitTitle` → 非空 `conversationTitle`〔`cwd` 同値も採用〕→ cwd 派生）と
-  /// 既知タイトル限定の `closureTitle`、および端末専用状態操作の無害性を守る。
   func testHarnessTabTitlePrecedenceAndClosureTitleExcludeCwdFallback() {
     let cwd = "/repo/feature"
     let tab = WorkspaceTab.aloneHarness(cwd: cwd, binding: .dormant)
@@ -67,22 +58,18 @@ final class HarnessTabShellTests: OrbeTestCase {
     XCTAssertEqual(tab.displayTitle(workspaceRoot: "/repo"), cwd)
     XCTAssertEqual(body.closureTitle(explicitTitle: tab.explicitTitle), cwd)
 
-    // 空白・制御文字のみの explicitTitle は conversationTitle へフォールバックし、前後空白はトリムする。
     XCTAssertEqual(body.closureTitle(explicitTitle: "  \t\u{0007}\n  "), cwd)
     XCTAssertEqual(body.closureTitle(explicitTitle: "  整形名  "), "整形名")
     body.syncConversationTitle("  \t\u{0007}  ")
     XCTAssertNil(body.closureTitle(explicitTitle: "   "), "両方無効なら nil を返す")
     body.syncConversationTitle(cwd)
 
-    // 端末専用操作はハーネスで no-op。
     tab.consumeDoneState()
     tab.resetAgentState()
     tab.recordDetached(origin: .gesture)
     XCTAssertNil(tab.agentState)
   }
 
-  /// `HarnessTabBody` はタイトル実変化でのみ `title` イベントを流し、`deinit` で `tab_closed` を流す。
-  /// 別 `conversationId`・`isClosed` 後の `attachHub` は拒否し、`.fatal` で直前タイトルを保ったまま `.failed` へ移る。
   func testHarnessTabBodyTitleEventsHubGuardsAndFatalTransition() throws {
     let convId = UUID()
     let otherId = UUID()
@@ -103,7 +90,7 @@ final class HarnessTabShellTests: OrbeTestCase {
 
     let w = armEvent(id: 1, kind: "title", tabId: tabId)
     body.syncConversationTitle("")
-    w.barrier()  // nil -> "" は正規化で変化なしのため発火しない
+    w.barrier()
 
     body.attachHub(otherHub)
     if case .live = body.binding { XCTFail("別 conversationId の hub は結合しない") }
@@ -116,7 +103,7 @@ final class HarnessTabShellTests: OrbeTestCase {
 
     _ = armEvent(id: 2, kind: "title", tabId: tabId)
     body.syncConversationTitle("設計会議")
-    w.barrier()  // 同値再設定は発火しない
+    w.barrier()
 
     hub.submitHuman("!crash 2")
     pumpMain(
@@ -138,7 +125,6 @@ final class HarnessTabShellTests: OrbeTestCase {
     XCTAssertEqual(closed["tabId"] as? Int, tabId)
   }
 
-  /// 同一連の端末＋ハーネス混在で切替・`.editor`・`.peek` を行っても端末寸法は不変で、描画要否のみ端末へ同期される。
   func testGroupFacesViewMixedTerminalAndHarnessPreservesFrameAndSyncsRendering() throws {
     let size = NSSize(width: 960, height: 420)
     let terminalTab = WorkspaceTab.alone(cwd: "/repo")
@@ -189,7 +175,6 @@ final class HarnessTabShellTests: OrbeTestCase {
     XCTAssertEqual(terminal.frame.size, size)
   }
 
-  /// `HarnessTabHostView` は自身・子ビューとも非不透明レイヤを保ち、プレースホルダ時のみクリックを自身へ回収して焦点化する。
   func testHarnessTabHostViewTranslucencyHitTestAndFocusTarget() {
     let host = HarnessTabHostView()
     host.frame = NSRect(x: 0, y: 0, width: 400, height: 300)

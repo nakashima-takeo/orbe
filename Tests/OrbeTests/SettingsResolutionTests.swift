@@ -3,14 +3,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定解決チェーンの純ロジック検証（App 層・I/O 非依存）。
-/// 均一レイヤの `overlaid`/`isEmpty`・`EffectiveSettings` の既定解決・`SettingChange(key:jsonValue:)`
-/// の受理/拒否（registry domain 駆動・null 解除）を固定する。
 final class SettingsResolutionTests: OrbeTestCase {
 
-  // MARK: - SettingsLayer: overlaid（override が非 nil 項目で勝つ）
-
-  /// override 層の持つ項目だけが上に被り、持たない項目は base（global）を通す。
   func testOverlaidOverridesOnlyPresentKeys() {
     var global = SettingsLayer()
     global[SettingKeys.fontSize] = 12
@@ -26,9 +20,6 @@ final class SettingsResolutionTests: OrbeTestCase {
     XCTAssertEqual(merged[SettingKeys.backgroundOpacity], 90, "override に無い項目は base を通す")
   }
 
-  // MARK: - SettingsLayer: isEmpty
-
-  /// isEmpty は 1 項目でもあれば false（空上書きの nil 畳み込みの判定源）。
   func testIsEmpty() {
     XCTAssertTrue(SettingsLayer().isEmpty)
     var layer = SettingsLayer()
@@ -36,10 +27,6 @@ final class SettingsResolutionTests: OrbeTestCase {
     XCTAssertFalse(layer.isEmpty)
   }
 
-  // MARK: - EffectiveSettings: 既定解決
-
-  /// 未設定は spec に合意値として書かれた既定へ解決し、明示値があればそれが勝つ。
-  /// spec に値の書かれていない既定（フォントサイズ・不透明度・点滅・音量）は固定しない。
   func testUnsetResolvesToTheSpecDefaults() {
     let empty = EffectiveSettings(SettingsLayer())
     XCTAssertEqual(empty[SettingKeys.theme], .auto, "palette/settings: 未設定は Auto")
@@ -64,9 +51,6 @@ final class SettingsResolutionTests: OrbeTestCase {
     XCTAssertEqual(EffectiveSettings(layer)[SettingKeys.theme], .dark, "明示値が既定に勝つ")
   }
 
-  // MARK: - SettingChange(key:jsonValue:)（control config_set の受理/拒否）
-
-  /// 正常系: 型・値域内の値が該当項目の SettingChange になる。値域境界は registry を SSOT に読む。
   func testInitAcceptsValidTypedValues() throws {
     let fs = SettingsRegistry.stepperDomain(.fontSize).range
     XCTAssertEqual(
@@ -85,7 +69,6 @@ final class SettingsResolutionTests: OrbeTestCase {
 
     XCTAssertEqual(
       SettingChange(key: "theme", jsonValue: "dark"), SettingChange(SettingKeys.theme, .dark))
-    // 完了条件7-④: auto は明示値として受理する（nil へ丸めない）。
     XCTAssertEqual(
       SettingChange(key: "theme", jsonValue: "auto"), SettingChange(SettingKeys.theme, .auto))
 
@@ -94,26 +77,20 @@ final class SettingsResolutionTests: OrbeTestCase {
       SettingChange(key: "font-family", jsonValue: font),
       SettingChange(SettingKeys.fontFamily, font))
 
-    // 完了条件7-③: agent-state-icons が受理側に移る。
     XCTAssertEqual(
       SettingChange(key: "agent-state-icons", jsonValue: ["working": "gearshape"]),
       SettingChange(SettingKeys.agentStateIcons, ["working": "gearshape"]))
-    // default-agent も受理（全設定 WS 可・専用経路は撤廃）。
     XCTAssertEqual(
       SettingChange(key: "default-agent", jsonValue: "claude"),
       SettingChange(SettingKeys.defaultAgent, "claude"))
 
-    // tab-title-font-family は開いた列挙（defaultAgent 前例）＝任意文字列を受理する。
-    // 解決不能名は保存値として保持し、描画時解決で既定へ退避する（ChromeFontResolver）。
     XCTAssertEqual(
       SettingChange(key: "tab-title-font-family", jsonValue: "存在しないファミリ名"),
       SettingChange(SettingKeys.tabTitleFontFamily, "存在しないファミリ名"))
-    // emoji-font は閉じた列挙（noto/apple のみ受理）。
     XCTAssertEqual(
       SettingChange(key: "emoji-font", jsonValue: "apple"),
       SettingChange(SettingKeys.emojiFont, .apple))
     XCTAssertNil(SettingChange(key: "emoji-font", jsonValue: "twemoji"), "不正 enum")
-    // harness-approval-policy は閉じた列挙（ask/auto/never のみ受理、未設定と紛らわしい none は拒否）。
     XCTAssertEqual(
       SettingChange(key: "harness-approval-policy", jsonValue: "ask"),
       SettingChange(SettingKeys.harnessApprovalPolicy, .ask))
@@ -127,7 +104,6 @@ final class SettingsResolutionTests: OrbeTestCase {
       SettingChange(key: "harness-approval-policy", jsonValue: "none"), "値域外 enum は拒否")
   }
 
-  /// null 解除: 任意 key の JSON null は value=nil の SettingChange（継承へ戻す一様な契約）。
   func testInitAcceptsNullAsUnset() {
     XCTAssertEqual(
       SettingChange(key: "theme", jsonValue: NSNull()), SettingChange(id: .theme, value: nil))
@@ -142,7 +118,6 @@ final class SettingsResolutionTests: OrbeTestCase {
       SettingChange(id: .harnessApprovalPolicy, value: nil))
   }
 
-  /// 拒否系（nil）: 未知 key・型不一致・値域外・不正 enum・catalog 外 family・空文字 theme。
   func testInitRejectsUnknownTypeMismatchAndOutOfDomain() {
     XCTAssertNil(SettingChange(key: "no-such-key", jsonValue: 12))
 
@@ -159,15 +134,12 @@ final class SettingsResolutionTests: OrbeTestCase {
     XCTAssertNil(SettingChange(key: "background-opacity", jsonValue: bo.lowerBound - 1), "下端未満")
     XCTAssertNil(SettingChange(key: "background-opacity", jsonValue: bo.upperBound + 1), "上端超過")
 
-    // 完了条件7-④: 空文字 theme はもう解除語でない（値域外＝拒否。解除は null）。
     XCTAssertNil(SettingChange(key: "theme", jsonValue: ""), "空文字 theme は拒否（解除は null）")
     XCTAssertNil(SettingChange(key: "theme", jsonValue: "solarized"), "不正 enum")
     XCTAssertNil(
       SettingChange(key: "font-family", jsonValue: "__no_such_font__"), "catalog 外 family")
   }
 
-  /// エージェント起動コマンド 3 キーはエージェント単位で独立して上書き解決され、
-  /// 書き込み時は前後 ASCII スペースを正規化し、空文字・型不一致・第 1 段/第 2 段構文違反を拒否し、null で解除する。
   func testAgentLaunchCommandSettingsOverrideIndependentlyAndValidateOnWrite() {
     var global = SettingsLayer()
     global[SettingKeys.agentCommandClaude] = "CLAUDE_CONFIG_DIR=~/.work claude"
@@ -197,7 +169,6 @@ final class SettingsResolutionTests: OrbeTestCase {
     }
   }
 
-  /// JSON の真偽値は `Int` としても読める。1 秒として保存すると、確認待ちのジョブがすぐに失敗する。
   func testANumericSettingRefusesABoolean() {
     let key = "job-default-interaction-timeout"
     XCTAssertEqual(
@@ -206,8 +177,6 @@ final class SettingsResolutionTests: OrbeTestCase {
     XCTAssertNil(SettingChange(key: key, jsonValue: true))
   }
 
-  /// `harness-fallback-threshold` は 100/95/90/85 だけを受理し、`harness-fallback-overage` は `never`/`after-plan`
-  /// だけを受理する。どちらも `null` 解除を受理し、未設定の実効値は 100（上限のみ）と `never`。
   func testHarnessFallbackConditionsAcceptOnlyDefinedChoices() {
     for value in [100, 95, 90, 85] {
       XCTAssertEqual(

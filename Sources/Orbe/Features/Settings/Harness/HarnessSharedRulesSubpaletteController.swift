@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 「チーム共有ルール」サブパレット（一覧面＋SHA-256 信頼確認詳細面）のコントローラ。
 @MainActor
 final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController {
   let id: SettingsSubpaletteID = .harnessSharedRules

@@ -6,12 +6,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス設定に関わる SwiftUI 描画・AX・レイアウト・クリック契約（TopBar 設定歯車 AX、
-/// `PaletteRow` の見出し大小文字維持、長い役割名での合成プレビュー上部収まり、チーム共有詳細面の
-/// 副ボタン内側余白クリックと生原本コピー）を実ウィンドウ上で守る。
 extension HarnessSettingsPaletteCardTests {
-  /// `TopBarSettingsButton` が `MarkGlyph` の `.accessibilityHidden(true)` に隠されず AX ボタン要素として
-  /// 現れ、`accessibilityPerformPress()` で `onTap` が発火する。
   func testTopBarSettingsButtonExposesAccessibleButtonAndPerformsPress() throws {
     enableSwiftUIAccessibility()
     var tapped = 0
@@ -27,8 +22,6 @@ extension HarnessSettingsPaletteCardTests {
     XCTAssertEqual(tapped, 1)
   }
 
-  /// `PaletteRow` の `.sectionHeader` が `CLAUDE.md` / `AGENTS.md` のファイル名大小文字を大文字化せず
-  /// 元の表記のまま描画する。
   func testPaletteRowSectionHeaderPreservesSharedRuleFilenameCase() throws {
     enableSwiftUIAccessibility()
     let view = VStack(spacing: 0) {
@@ -45,8 +38,6 @@ extension HarnessSettingsPaletteCardTests {
     XCTAssertFalse(texts.contains("AGENTS.MD"), "AGENTS.MD へ強制変換されない")
   }
 
-  /// 上限長（64 文字）の役割名を選択しても、幅 560pt の合成プレビュー上部で文字数表示と「コピー」ボタンが
-  /// 押し潰されず 1 行高かつカード幅内へ収まる。
   func testPromptPreviewLongRoleNameKeepsCharCountAndCopyButtonWithinCardBounds() throws {
     enableSwiftUIAccessibility()
     let store = HarnessConfigStore.open()
@@ -93,8 +84,6 @@ extension HarnessSettingsPaletteCardTests {
     XCTAssertLessThanOrEqual(countFrame.maxX, copyFrame.minX + 1.0, "文字数表示がコピーボタンと重ならない")
   }
 
-  /// チーム共有ルール詳細確認面の副ボタン「信頼を取り消す」が枠内の内側余白クリックで反応し、
-  /// 「原文をコピー」ボタンは Bidi・不可視文字を含んでも未加工の生原本をそのまま渡す。
   func testSharedRuleDetailSecondaryButtonPaddingClickAndCopyRawContent() throws {
     enableSwiftUIAccessibility()
     let rawContent = "\u{202E}hidden\u{E0041}\nrule-body"
@@ -127,7 +116,6 @@ extension HarnessSettingsPaletteCardTests {
       findButton(titled: l10n.string(.settingsHarnessSharedActionRevoke), in: nodes),
       "信頼を取り消すボタンが露出する")
     let revokeScreenFrame = revokeButton.frame
-    // 左端の内側余白（枠内 x = minX + 4pt・ラベル文字より外側）をクリックして反応することを検証する。
     let innerEdgeScreenPoint = NSPoint(x: revokeScreenFrame.minX + 4, y: revokeScreenFrame.midY)
     let innerEdgeWindowPoint = window.convertPoint(fromScreen: innerEdgeScreenPoint)
     click(innerEdgeWindowPoint, in: window)
@@ -142,8 +130,6 @@ extension HarnessSettingsPaletteCardTests {
     XCTAssertTrue(model.contentPreview?.text.contains("\\u{202E}") == true)
   }
 
-  /// 英語 UI の合成プレビュー実描画で、1 文字指示は `Applied (1 char)`、複数文字は `Applied (N chars)` と
-  /// 単複形を切り替え、空本文役割では `No role body` を表示する。
   func testPromptPreviewEnglishViewShowsSingularPluralCharsAndNoRoleBody() throws {
     enableSwiftUIAccessibility()
     let store = HarnessConfigStore.open()

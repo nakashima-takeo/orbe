@@ -4,20 +4,13 @@ import XCTest
 
 @testable import Orbe
 
-/// ⇧⌘T の配線を実 `WindowController` で端から端まで通す——対象はアクティブ workspace の閉じた同一性だけ、
-/// ↵ で選んだ 1 件が戻り（同 worktree の連の右端、無ければ末尾）選択されて起きる、戻ったものは一覧から消える。
-///
-/// 重要: 実 NSWindow に WindowController を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 final class WindowControllerClosedAgentsTests: OrbeTestCase {
   override func setUp() {
     super.setUp()
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
   }
 
-  /// `main` は cwd の違う 2 連（`/tmp`・`/var/tmp`）。単一の連だと「連の右端」と「末尾」が同じ index に
-  /// なり、復元先を末尾に固定する実装と区別できない（識別できる位置で叩く作法）。
   private func restore() throws -> WindowController {
-    // 戻したタブは `claude --resume <id>` で起きる。PATH の先頭に偽の claude を置き、本物を起こさない。
     _ = try stageFakeAgent("claude")
     let tmp = TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)
     let varTmp = TabState(cwd: "/var/tmp", agent: nil, explicitTitle: nil)
@@ -31,7 +24,6 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
     return WindowController()
   }
 
-  /// 同一性を持つタブを workspace に作って閉じる（ログに opened → closed(origin) が残る）。
   private func closeAgentTab(
     _ wc: WindowController, in workspace: Int, id: String, origin: TabCloseOrigin
   ) throws {
@@ -70,7 +62,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
     XCTAssertEqual(
       palette.items.map(\.anchorKey), ["terminal:m-2", "terminal:m-1"], "同じ事故の 2 件も平らに新しい順")
-    palette.render.selected = 1  // m-1
+    palette.render.selected = 1
     palette.activate()
 
     XCTAssertEqual(wc.presentedOverlay, .none, "復元でパレットは閉じる")
@@ -86,8 +78,6 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
       wc.model.closedAgentsPalette?.items.map(\.anchorKey), ["terminal:m-2"], "戻ったものは一覧から消える")
   }
 
-  /// 最後の 1 枚を閉じて 0 タブになった workspace でも ⇧⌘T → ↵ で戻る（`availableWithoutTabs`）。
-  /// 壊れると「うっかり最後のタブを閉じた」という主用途で何も戻らない。
   func testEnterRestoresIntoAnEmptiedWorkspace() throws {
     let wc = try restore()
     try closeAgentTab(wc, in: 0, id: "m-1", origin: .gesture)

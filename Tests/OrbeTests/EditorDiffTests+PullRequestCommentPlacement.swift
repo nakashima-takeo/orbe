@@ -5,18 +5,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// スレッドを diff に置けるかの読み手が、同じ答えを出すこと——未送信のコメントの一覧の置けるか・今の diff に置けない未解決の
-/// スレッドの数・ファイルの行のコメント数と、diff の面に実際に載っているスレッドの絵。揃える読みをやめた間・push の後に
-/// レビューのやりとりの読みが返るまでの間・揃った後のどれでも、読み手どうしが食い違わない。答えを待つ間は、両端が同じなら前の
-/// 答えを保つ。PR の中身とレビューのやりとりは差し替えの構造体が答える。
-///
-/// 壊れると何が起きるか: 一覧では置けない（押すと GitHub の PR が開く）のに diff にはスレッドの絵が残る・diff にスレッドが出ているのに
-/// ファイルの行のコメント数が 0 になる・置けない数が diff に出ていないスレッドを数え漏らす。レビューのやりとりの読みが中身より
-/// 先に新しい版を読んだ間や、やめた後に再読込した間に、絵と数が外れては戻り、ちらつく。
 extension EditorDiffTests {
-  /// ①揃える読みをやめた間 ②やめた後に再読込し、答えを待つ間（やめた間の答えのまま。帯は読み込み中） ③揃った後 ④両端が同じ
-  /// まま、レビューのやりとりだけが別の版を読んで揃える読み直しの答えを待つ間（前の答えのまま）、の各時点の答えを見る。
-  /// 移り変わる間も、main のキューが回るたびに、読み手どうしの答えが揃っていることを見る。
   func testEveryReaderOfThePlacementAgreesWhileAligningStopsAndResumes() throws {
     let scene = try placementScene()
     let (remote, state, diff) = (scene.remote, scene.state, scene.diff)
@@ -56,8 +45,6 @@ extension EditorDiffTests {
     XCTAssertEqual(scene.disagreements, [], "移り変わる間も、読み手どうしの答えが揃っている")
   }
 
-  /// ①push の後、レビューのやりとりの読みの答えを待つ間 ②push の後の版で揃った後、の各時点の答えを見る。移り変わる間も、main の
-  /// キューが回るたびに、読み手どうしの答えが揃っていることを見る。
   func testEveryReaderOfThePlacementAgreesThroughAPush() throws {
     let scene = try placementScene()
     let (remote, state, diff) = (scene.remote, scene.state, scene.diff)
@@ -86,15 +73,12 @@ extension EditorDiffTests {
     XCTAssertEqual(scene.disagreements, [], "移り変わる間も、読み手どうしの答えが揃っている")
   }
 
-  /// 置き方の読み手を見る場面——新しい側の行（T_new）・古い側の行（T_old）・行を持たない（T_file）の、未送信のコメントを持つ
-  /// 未解決のスレッドを、版が揃った diff に置いたところから始める。
   @MainActor private final class PlacementScene {
     let remote: Remote
     let state: PullRequestState
     let diff: EditorDiff
     let tab: WorkspaceTab
     let disagreement: () -> String?
-    /// `settle` が、main のキューが回るたびに見つけた読み手どうしの食い違い。
     private(set) var disagreements: [String] = []
 
     init(
@@ -107,7 +91,6 @@ extension EditorDiffTests {
       self.disagreement = disagreement
     }
 
-    /// `done` が真になりコメントの層が落ち着くまで main のキューを回し（回るたびに食い違いを記録する）、そのあとさらに一巡、回す。
     func settle(_ message: String, _ done: @escaping () -> Bool) {
       pumpMain(
         until: {
@@ -136,24 +119,20 @@ extension EditorDiffTests {
     return scene
   }
 
-  /// 留めたレビューのやりとりの読みの答えを返す（答えは、返す時点の `head` と `threads` で作る）。
   private func releaseReviews(_ remote: Remote) {
     let answers = remote.heldReviews
     remote.heldReviews = []
     for answer in answers { answer() }
   }
 
-  /// 置き方の読み手の答え——一覧で置けるスレッド・置けない数・ファイルのコメント数・面に載っているスレッド。
   private struct Answers: Equatable {
     let placeable: Set<String>
     let outdated: Int
     let counts: [String: Int]
     let shown: Set<String>
 
-    /// 版が揃い、T_new と T_old を置いた。
     static let aligned = Answers(
       placeable: ["T_new", "T_old"], outdated: 1, counts: ["a.txt": 2], shown: ["T_new", "T_old"])
-    /// 揃える読みをやめ、どれも置けない。
     static let stopped = Answers(placeable: [], outdated: 3, counts: [:], shown: [])
   }
 
@@ -164,7 +143,6 @@ extension EditorDiffTests {
       shown: shownThreads(diff))
   }
 
-  /// diff の今の新しい側の面（push を読むと作り直される）の並びに、絵が載っているスレッド。
   private func shownThreads(_ diff: EditorDiff) -> Set<String> {
     guard let surface = diff.newSurface as? MetalTextSurface else { return [] }
     surface.flush()
@@ -177,10 +155,6 @@ extension EditorDiffTests {
 
   private func state(of diff: EditorDiff) -> PullRequestState? { diff.comments?.state }
 
-  /// 読み手どうしの食い違い（無ければ nil）——面に載っているスレッドが一覧で置けないとされている、またはファイルのコメント数が面に
-  /// 載っているスレッドのコメントの数と違う。diff が PR の今の両端に追いつくまで（push の後に両端を求め直し、新しい両端の本文を
-  /// 読む間）は、一覧と数は PR の今の両端で、面は見せている前の両端で答えるので、比べない。両端を求められないと決まった後は、
-  /// 追いつく先が無いので比べる。
   private func disagreement(_ state: PullRequestState, _ diff: EditorDiff) -> String? {
     if let ends = state.diffEnds {
       guard diff.comments?.placed?.ends == ends else { return nil }
@@ -200,7 +174,6 @@ extension EditorDiffTests {
     return nil
   }
 
-  /// a.txt の側 `side` の行 `line` の、未送信のコメント 1 件を持つ未解決のスレッド。
   private func placementThread(_ id: String, line: Int?, side: GitHubDiffSide = .new)
     -> GitHubPullRequestReview.Thread
   {

@@ -4,10 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 版 5 の会話 DB を用意する。表作りの文を版 5 のまま固定して持つので、現行の版の表の形が変わっても、
-/// 移行のテストは本物の版 5 から始まる。
 extension HarnessConversationStoreTests {
-  /// 接続を閉じた会話 DB を、同じ行を持つ版 5 の DB へ置き換える。
   func replaceWithV5Database() throws {
     let file = try harnessConversationsFolder().appendingPathComponent("db.sqlite")
     let source = file.deletingLastPathComponent().appendingPathComponent("source.sqlite")

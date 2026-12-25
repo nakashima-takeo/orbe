@@ -1,14 +1,11 @@
 import OrbeEditorCore
 
-/// 並びの計画——今の材料から組む。材料が揃っていなければ組めない。
 extension EditorDiff {
-  /// 載っている並びが、今の材料から組む並びと同じ。
   var appliedIsCurrent: Bool {
     guard let applied, let plan = buildRowPlan() else { return false }
     return applied.plan == plan && applied.stage == stageMode(for: plan)
   }
 
-  /// 今の解決状態と本文から整合する並び計画を組む（整合していなければ nil）。
   func buildRowPlan() -> RowPlan? {
     switch resolved {
     case .none, .unavailable:

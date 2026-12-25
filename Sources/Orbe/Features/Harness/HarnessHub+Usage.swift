@@ -1,6 +1,5 @@
 import Foundation
 
-/// セッション別コンテキスト使用量の公開と、プラン使用量ストアへの通知・ライブ接続の貸し出し。
 extension HarnessHub {
   func contextUsage(forSession id: String) -> HarnessContextUsage? {
     sessionById[id]?.contextUsage
@@ -16,13 +15,11 @@ extension HarnessHub {
     onUsageSignal?(signal)
   }
 
-  /// ターン完了をプラン使用量ストアへ知らせる（再取得の契機）。
   func emitTurnEndedUsageSignal(_ session: HarnessSession, result: HarnessTurnResult) {
     switch result {
     case .completed:
       onUsageSignal?(.turnCompleted(kind: session.kind, isRoot: session.isRoot))
     case .failed, .cancelled:
-      // 実行時の上限到達は、到達した時点でセッションが知らせる（自動引き継ぎの判定より先に反映する）。
       break
     }
   }
@@ -33,7 +30,6 @@ extension HarnessHub {
     return await verify(modelId)
   }
 
-  /// 親セッションの接続が `quota` 対応なら接続通知を出す。会話レジストリが `.active` への昇格を確定した直後に呼ぶ。
   func emitRootQuotaConnectedSignalIfSupported() {
     let root = rootSession
     guard !closing, root.process == .ready, let conn = root.connection, conn.info.supportsQuota
@@ -41,7 +37,6 @@ extension HarnessHub {
     onUsageSignal?(.quotaCapableSessionConnected(kind: root.kind))
   }
 
-  /// 指定 CLI の稼働中で `quota` 対応の接続（親を優先）。
   func quotaCapableConnection(for kind: HarnessAgentKind) -> HarnessACPConnection? {
     guard !closing else { return nil }
     for session in sessionList where session.kind == kind && session.process == .ready {

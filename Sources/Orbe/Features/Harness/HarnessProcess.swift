@@ -1,8 +1,6 @@
 import Darwin
 import Foundation
 
-/// 独立プロセスグループで動作する双方向 NDJSON 子プロセス。
-/// リーダーは `Finished` の `waitpid` まで回収せず、`pgid` 再利用による誤シグナルを防ぐ。
 final class HarnessProcess: @unchecked Sendable {
   private enum State {
     case running
@@ -101,12 +99,10 @@ final class HarnessProcess: @unchecked Sendable {
 
       var info = siginfo_t()
       let rc = waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT | WNOHANG)
-      // macOS は、`WEXITED` だけを求めても、一時停止している子を返す。
       if rc == 0, info.si_pid == pid, info.si_code != CLD_STOPPED { handleLeaderExit() }
     }
   }
 
-  /// グループの記録を作り、リーダーを回収するまで更新し続ける。一時停止した状態で起動した子を動かす前に呼ぶ。
   func startRecording(in record: ProcessGroupRecord) throws {
     try queue.sync {
       guard state != .finished else { throw HarnessACPError.connectionClosed }
@@ -114,7 +110,6 @@ final class HarnessProcess: @unchecked Sendable {
     }
   }
 
-  /// 一時停止した状態で起動した子を動かす。止め始めた後は動かさない。
   func resume() {
     queue.async { [self] in
       guard isSuspended, state == .running else { return }
@@ -137,7 +132,6 @@ final class HarnessProcess: @unchecked Sendable {
     return !stdinClosed
   }
 
-  /// 終了安全網用の同期 `SIGTERM`。`queue` 内で状態検査してから `killpg` する。
   func terminateSignalSync(cause: TerminationCause) {
     queue.sync { [self] in beginTerminate(cause: cause) }
   }

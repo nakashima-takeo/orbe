@@ -5,15 +5,8 @@ private typealias Size = Theme.Layout
 private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
-/// 区分の一覧の先頭の帯——面の並びが一覧の先頭の区画に描く絵。デザインの見本の `.prop-stream-group-head`: 高さ 30（下端の
-/// 罫線を含む）・沈んだ背景・左 14 右 12・部品の間隔 8。区分の名前（sans 11.5 semibold。ステージ済みは accentBright）・ファイル数
-/// （mono 11・editor.tertiary）・右寄せのテキストボタン——総件数が 1 以上なら「すべて表示」（空区分でも出す）、区分にファイルが
-/// あれば続けて一括操作（「解除」、または「破棄」「ステージ」。入るファイルが無い一括操作は、左の列の区分の見出しと同じく押せない
-/// 姿で置く）。ファイルが 0 なら、帯の下に空の一文（`.prop-empty-stream`。差分を表示できない理由の一文と同じ字と余白）を
-/// 同じ絵に出す。中身は区分の中身から読み、区分の中身が変われば pane が描き直させる。
 @MainActor
 final class ScmListLead: EditorDiffLead {
-  /// 帯のボタンの識別。
   enum Action: Hashable {
     case showAll
     case bulk(ScmControl)
@@ -25,7 +18,6 @@ final class ScmListLead: EditorDiffLead {
   private let perform: (ScmControl) -> Void
   private let showAll: () -> Void
   private var hovered: Action?
-  /// 絵を描き直させる（一覧が置く）。
   var redraw: () -> Void = {}
 
   init(
@@ -164,15 +156,11 @@ final class ScmListLead: EditorDiffLead {
     redraw()
   }
 
-  // MARK: - テキストボタン
-
   private struct Button {
     let action: Action
     let title: String
     let glyph: EditorGlyphs.Glyph?
-    /// 背景を付けた変種（「ステージ」。見本の `.gb.s`）。
     let filled: Bool
-    /// 入るファイルがある（→ `ScmLayout.Bulk`）。
     let isEnabled: Bool
   }
 
@@ -211,8 +199,6 @@ final class ScmListLead: EditorDiffLead {
       + DiffHeaderPicture.width(button.title, Fonts.editorTextButton)
   }
 
-  /// `string` が幅 `width` に収まらなければ末尾を省いて「…」を付ける（書記素クラスタ境界で切る）。
-  /// 1 字も残せなければ「…」だけ、「…」も収まらなければ空文字列。
   private static func tailTruncated(_ string: String, font: NSFont, width: CGFloat) -> String {
     guard DiffHeaderPicture.width(string, font) > width else { return string }
     let ends = Array(string.indices.dropFirst())
@@ -229,9 +215,6 @@ final class ScmListLead: EditorDiffLead {
     return DiffHeaderPicture.width("…", font) <= width ? "…" : ""
   }
 
-  /// テキストボタン（高さ 22・左右 7・角丸 6・任意のアイコン 12 と間隔 5・文字 11.5。通常時は text.secondary、ホバー時は背景
-  /// `surfaceInk` .08 と text.primary。背景を付けた変種は、いつも背景 .08 と text.primary で、ホバー時は背景 .12）。押せない姿は
-  /// 全体を `Opacity.disabled` に薄め、ホバーしても姿を変えず、押す場所を置かない。
   private func append(_ button: Button, at rect: CGRect, to elements: inout [ZoneElement]) {
     let lit = button.isEnabled && hovered == button.action
     let fill: Double? =
@@ -263,7 +246,6 @@ final class ScmListLead: EditorDiffLead {
     if button.isEnabled { elements.append(.button(ZoneButton(id: button.action, frame: rect))) }
   }
 
-  /// ボタンのアイコンと文字の色の組。
   private struct Look: Hashable {
     let strong: Bool
     let enabled: Bool
@@ -275,7 +257,6 @@ final class ScmListLead: EditorDiffLead {
     enabled ? color : EditorStyle.scaledAlpha(color, Theme.Opacity.disabled)
   }
 
-  /// アイコンの画像（テキスト面は同じ参照の画像を描いたものとして使い回すので、ボタンと色ごとに 1 度だけ作る）。
   private static var images: [Action: [Look: NSImage]] = [:]
 
   private static func image(

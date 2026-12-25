@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 行末の accent の札（「現在」・件数など）。
 struct PaletteTag: View {
   let text: String
 

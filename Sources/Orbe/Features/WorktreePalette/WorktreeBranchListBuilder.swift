@@ -1,18 +1,11 @@
 import Foundation
 
-/// git の列挙・作業ツリーの汚れ（未コミットの変更と未追跡のファイル）の件数・タブから Branches の一覧を組み立てる
-/// 純粋関数（subprocess 非依存）。PR は組んだ一覧に後から重ねる（`WorktreeBranchList.overlaying`）。
-/// 入力を組むのはデータプロバイダ（`branchList()`）の 1 箇所。
 enum WorktreeBranchListBuilder {
   struct Input {
     var worktrees: [GitWorktree] = []
-    /// 新しい順（列挙の順）。段の中の並びはこの順に従う。
     var localBranches: [GitBranch] = []
     var remoteBranches: [GitBranch] = []
-    /// パレットを開いたときの `fetch --prune` が着地した。upstream との差は着地後の値だけを出す——fetch 前の差は古い remote
-    /// 追跡 ref との差で、事実と異なる。
     var remoteFetchLanded = false
-    /// 作業ツリーの汚れの件数（取得が着地した path だけ）。
     var statuses: [String: GitWorktreeStatusCounts] = [:]
     var tabs: [WorktreeTabSnapshot] = []
   }
@@ -35,8 +28,6 @@ enum WorktreeBranchListBuilder {
         sync: sync(worktree.branch), pullRequest: nil, tabs: tabs,
         agentStateKind: foldedKind(tabs), isCurrent: tabs.contains(where: \.isActive))
     }
-    // 実体の無い worktree は開く先が無いので項目にしない（片付けるのは掃除の画面）。そのブランチは checkout 中の
-    // ままなので、未 checkout の段にも出ない。
     let worktrees = ordered(
       input.worktrees.filter { !$0.isMain && !$0.isPrunable }, by: input.localBranches)
     let worktreeItems = worktrees.map { worktree in
@@ -57,8 +48,6 @@ enum WorktreeBranchListBuilder {
         + worktreeItems.filter { $0.tier == .occupied })
   }
 
-  /// 未 checkout のブランチ。どの worktree でも checkout されていないローカルブランチの後に、同名のローカル
-  /// ブランチが無いリモートブランチ。どちらも列挙の順。
   private static func branchItems(
     _ input: Input, sync: (String?) -> WorktreeBranchSync?
   ) -> [WorktreeBranchItem] {
@@ -84,7 +73,6 @@ enum WorktreeBranchListBuilder {
     return local + remote
   }
 
-  /// ブランチの新しい順（ローカルブランチの列挙順）。detached の worktree は末尾に列挙の順で置く。
   private static func ordered(_ worktrees: [GitWorktree], by localBranches: [GitBranch])
     -> [GitWorktree]
   {

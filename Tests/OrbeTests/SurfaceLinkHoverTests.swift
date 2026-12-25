@@ -6,26 +6,14 @@ import XCTest
 
 @testable import Orbe
 
-/// `Actions.handleAction(GHOSTTY_ACTION_MOUSE_OVER_LINK)` の同期バイト複製・世代ガード、
-/// `SurfaceView+LinkHover` のライブ不変条件と全張り付き防止トリガー（非フォーカス時含む `⌘` 解放・
-/// スクロール・スクロールバー変化・前面 UI・ウィンドウ非アクティブ化・デタッチ）、および実 libghostty + PTY
-/// での `⌘` ホバー表示と既存 `⌘+クリック` の透過を守る。
-///
-/// 壊れると何が起きるか。解放済み C バッファ参照や不正 UTF-8 で表示が崩れる・クラッシュする、クリア後の
-/// 遅延通知で古い URL が復活する、非アクティブ窓や前面ビュー越しに誤表示される、リンク外移動・`⌘` 解除・
-/// スクロール・画面切替後にチップが張り付く、過去ログ閲覧中の末尾出力だけでホバーが消える、ホバー表示が
-/// 既存の `⌘+クリック` を壊す。
 @MainActor
 final class SurfaceLinkHoverTests: OrbeTestCase {
-  /// `MOUSE_OVER_LINK` は同期バイト複製（埋込 NUL 保持・不正 UTF-8 損失許容）・空通知クリア・世代ガード・
-  /// ライブ不変条件（キー窓・可視・ポインタ所有）を守り、表示中も `ownsPointer` を壊さない。
   func testMouseOverLinkDecodesSafelyAndGuardsGenerationAndLivePreconditions() throws {
     let fx = try makeTerminalFixture()
     let (window, surface, ptr) = (fx.window, fx.surface, fx.surfacePtr)
     let center = surfacePoint(surface, x: 200, y: 200)
     window.pointer = center
 
-    // 1. 同期複製・埋込 NUL・不正 UTF-8: コールバック直後に C バッファを破壊しても安全に復元される。
     var bytes = Array("https://evil.example/a\0b".utf8) + [0xFF, 0xFE]
     XCTAssertTrue(dispatchMouseOverLink(bytes: &bytes, mutateAfter: 0x41, surface: ptr))
     nextTurn()
@@ -36,12 +24,10 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
       window.contentView?.hitTest(center) === surface,
       "ホバー表示中でも端末の ownsPointer / hitTest 契約を維持する")
 
-    // 2. 空通知（len == 0 / url == nil）で即非表示になる。
     XCTAssertTrue(dispatchEmptyMouseOverLink(surface: ptr))
     nextTurn()
     XCTAssertNil(visibleHoverText(surface))
 
-    // 3. 世代ガード: 対の陽性確認と同一時点（nextTurn()）でクリア前の古い通知が破棄される。
     XCTAssertTrue(dispatchMouseOverLink("https://example.com/live", surface: ptr))
     nextTurn()
     XCTAssertEqual(
@@ -53,7 +39,6 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     nextTurn()
     XCTAssertNil(visibleHoverText(surface), "クリア前に積まれた古い通知は世代不一致で復活しない")
 
-    // 4. ライブ不変条件: 非キー窓・非表示・前面ビュー遮蔽では表示しない。
     window.isKey = false
     XCTAssertTrue(dispatchMouseOverLink("https://example.com/nonkey", surface: ptr))
     nextTurn()
@@ -78,8 +63,6 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     XCTAssertEqual(visibleHoverText(surface), "https://example.com/restored")
   }
 
-  /// ポインタ退避・前面進入・`mouseExited`・`⌘` 解放（非 `firstResponder` 時の `OrbeWindow` 経路含む）・
-  /// スクロール・スクロールバー変化（`total` のみ増加は維持）の各挙動を守る。
   func testHoverClearsOnPointerExitCommandReleaseAndViewportScroll() throws {
     let fx = try makeTerminalFixture()
     let (window, surface, ptr) = (fx.window, fx.surface, fx.surfacePtr)
@@ -87,7 +70,6 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     let lowerLeft = surfacePoint(surface, x: 80, y: 20)
     window.pointer = mid
 
-    // 1. 露出ポインタ移動による退避・前面ビュー進入・mouseExited。
     try showHover("https://github.com/nakashima-takeo/orbe/pull/608", on: surface, ptr: ptr)
     window.pointer = lowerLeft
     surface.mouseMoved(with: try makeMouseEvent(.mouseMoved, at: lowerLeft, flags: [], in: window))
@@ -106,7 +88,6 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     surface.mouseExited(with: try makeExitEvent(at: mid, in: window))
     XCTAssertNil(visibleHoverText(surface), "mouseExited で消える")
 
-    // 2. ⌘ 解放: firstResponder 時および非 firstResponder（検索バー入力中）の OrbeWindow 経路。
     try showHover("https://example.com/cmd", on: surface, ptr: ptr)
     surface.flagsChanged(
       with: try makeFlagsChanged(keyCode: UInt16(kVK_Shift), flags: [.command, .shift], in: window))
@@ -125,7 +106,6 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     XCTAssertNil(visibleHoverText(surface), "非 firstResponder でも静止 ⌘ 解放で張り付かず消える")
     surface.searchBar?.onClose?()
 
-    // 3. スクロール（ゼロ delta は維持・非ゼロ delta と scrollToRow で消去）と SCROLLBAR 変化。
     try showHover("https://example.com/scroll", on: surface, ptr: ptr)
     surface.scrollWheel(with: try makeScrollEvent(dy: 0))
     XCTAssertNotNil(visibleHoverText(surface), "ゼロ delta の scrollWheel では消えない")
@@ -148,14 +128,11 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     XCTAssertNil(visibleHoverText(surface), "len 変化で消える")
   }
 
-  /// 検索バー表示と Z 順・前面パレット・エディター／`⌥` 透かし切替・`wantsRendering`／`viewDidHide`／
-  /// `resignFirstResponder`・窓非アクティブ化・デタッチ／再アタッチの各ライフサイクルを守る。
   func testHoverClearsOnUIStateTransitionsWindowDeactivationAndDetach() throws {
     let fx = try makeTerminalFixture(workspaceCount: 2)
     let (window, wc, surface, ptr) = (fx.window, fx.controller, fx.surface, fx.surfacePtr)
     window.pointer = surfacePoint(surface, x: 160, y: 160)
 
-    // 1. 検索バー既出状態での初回ホバー遅延生成でも、linkHover は searchBar より背面に置かれる。
     surface.showSearch()
     flush(window)
     let searchBar = try XCTUnwrap(surface.searchBar)
@@ -168,7 +145,6 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     XCTAssertNil(visibleHoverText(surface), "showSearch 呼び出しで即消える")
     searchBar.onClose?()
 
-    // 2. 前面パレット表示・エディター切替・⌥ 透かし（フェード完了を待たず即時消去）。
     try showHover("https://example.com/palette", on: surface, ptr: ptr)
     wc.showWorkspacePalette()
     XCTAssertNil(visibleHoverText(surface), "前面パレット表示で即消える")
@@ -188,7 +164,6 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     fx.tab.group.view.show(.tab, animated: false)
     window.contentView?.layoutSubtreeIfNeeded()
 
-    // 3. wantsRendering=false・viewDidHide・resignFirstResponder・窓／アプリ非アクティブ化。
     for item in lifecycleClearCases(window: window, surface: surface) {
       item.prepare()
       try showHover("https://example.com/\(item.label)", on: surface, ptr: ptr)
@@ -197,7 +172,6 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
       item.restore()
     }
 
-    // 4. ワークスペース切替によるデタッチでオーバーレイを破棄し、再アタッチ後に遅延再生成できる。
     try showHover("https://example.com/detach", on: surface, ptr: ptr)
     wc.switchWorkspace(to: 1)
     XCTAssertNil(surface.window, "前提: ワークスペース切替で旧端末はウィンドウから外れる")
@@ -210,15 +184,12 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     XCTAssertEqual(visibleHoverText(surface), "https://example.com/reattached")
   }
 
-  /// 実 libghostty + PTY で OSC 8 リンクと正規表現リンク双方に `⌘` ホバープレビューが表示され、
-  /// 表示中のまま従来の `⌘+左クリック` が透過して確認シートを開く。
   func testRealTerminalCommandHoverShowsPreviewAndPreservesCommandClick() throws {
     let fx = try makeLiveLinksFixture()
     let (window, surface) = (fx.window, fx.surface)
     let cmdDown = try makeFlagsChanged(keyCode: UInt16(kVK_Command), flags: [.command], in: window)
     let cmdUp = try makeFlagsChanged(keyCode: UInt16(kVK_Command), flags: [], in: window)
 
-    // 1. OSC 8 リンクへの ⌘ ホバーで実遷移先 URL と指カーソルが表示される。
     let pOsc8 = cellCenter(in: surface, col: 2, row: 0)
     window.pointer = pOsc8
     NSCursor.arrow.set()
@@ -232,7 +203,6 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
       timeout: 5, "実 libghostty から OSC 8 リンクのホバー URL と指カーソルが反映される")
     XCTAssertTrue(NSCursor.current === NSCursor.pointingHand)
 
-    // 2. 正規表現 HTTPS リンクへ移動すると 2 トーン表示へ切り替わる。
     let pRegex = cellCenter(in: surface, col: 4, row: 1)
     window.pointer = pRegex
     surface.mouseMoved(
@@ -244,7 +214,6 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
       surface.linkHover?.model.display?.runs.filter { $0.tone == .primary }.map(\.text),
       ["example.com"])
 
-    // 3. ホバー表示中のまま OSC 8 リンクを ⌘+左クリックしても透過して従来どおり確認シートが開く。
     window.pointer = pOsc8
     surface.mouseMoved(
       with: try makeMouseEvent(.mouseMoved, at: pOsc8, flags: [.command], in: window))
@@ -260,19 +229,15 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
     XCTAssertNil(window.attachedSheet)
 
-    // 4. ⌘ 解放でホバーが消え、通常テキストの I ビームへ戻る。
     surface.flagsChanged(with: cmdUp)
     XCTAssertNil(visibleHoverText(surface))
     XCTAssertEqual(surface.mouseShape, GHOSTTY_MOUSE_SHAPE_TEXT)
     XCTAssertTrue(NSCursor.current === NSCursor.iBeam)
   }
 
-  /// 検索バー（`⌘F`）表示中に `.topLeft` へ退避したホバーチップは `SearchBar` の占有幅を控除し、
-  /// 検索バーを閉じると控除が解除されて全幅へ広がる。
   func testTopLeftRetreatReservesSearchBarWidthUntilSearchCloses() throws {
     let fx = try makeTerminalFixture()
     let (window, surface, ptr) = (fx.window, fx.surface, fx.surfacePtr)
-    // 狭幅下段帯中央へポインタを置き、左右とも minReadableWidth 未満で .topLeft 退避を発火させる。
     window.setContentSize(NSSize(width: 480, height: 500))
     window.contentView?.layoutSubtreeIfNeeded()
     let surfaceWidth = surface.bounds.width

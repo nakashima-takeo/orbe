@@ -5,14 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessRepositoryScope` と `HarnessRepositoryTarget.resolve` の信頼スコープ契約と
-/// linked worktree の 3 点所有検証を守る。
-///
-/// 壊れると何が起きるか: 偽の `.git` / `commondir` で別リポジトリの信頼記録を詐称できたり、
-/// 通常ディレクトリと git 共通ディレクトリの信頼キーが衝突したり、linked worktree 間で
-/// 信頼状態が共有されなくなる。
 final class HarnessRepositoryScopeTests: OrbeTestCase {
-  /// 純字句の正準絶対パス検証が root・類似接頭辞を許可し、非正準表現と `/private/{tmp,var,etc}` を拒否する。
   func testCanonicalScopePathRejectsNonCanonicalAndMacOSPrivatePrefixes() {
     let valid = ["/", "/repo", "/private", "/private/tmp-other", "/private/var2", "/tmp/work"]
     for path in valid {
@@ -35,8 +28,6 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
       "同名パスでも git と directory は別名前空間")
   }
 
-  /// 結合文字や `Prepend` 文字が `/` に隣接しても非正準成分と `/private` 接頭辞を拒否し、
-  /// 正当な絶対パスを受理する。
   func testCanonicalScopePathHandlesCombiningMarksAfterSlash() {
     XCTAssertFalse(HarnessRepositoryScope.isCanonicalScopePath("/a/../\u{0301}"))
     XCTAssertFalse(HarnessRepositoryScope.isCanonicalScopePath("/a//\u{0301}"))
@@ -48,8 +39,6 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
     XCTAssertNotNil(HarnessRepositoryTarget.resolve(path: "/\u{0301}"))
   }
 
-  /// `HarnessRepositoryScope` / `HarnessRepositoryTarget` は NFC・NFD を生 UTF-8 で区別し、
-  /// `displayName` は先頭 UTF-8 BOM を剥離しない。
   func testScopeAndTargetUseRawUtf8EqualityAndPreserveLeadingBom() throws {
     let nfcScope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{304C}/.git"))
     let nfdScope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{304B}\u{3099}/.git"))
@@ -76,8 +65,6 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
     XCTAssertEqual(Array(bomDirTarget.displayName.utf8), Array("\u{FEFF}plain".utf8))
   }
 
-  /// 大文字 `.GIT`（本体ディレクトリ・linked 通常ファイルとも）は APFS 上でも `git` 扱いにせず
-  /// `directory` スコープへフォールバックする。
   func testResolveRejectsUppercaseDotGitDirectoryAndFile() throws {
     let root = TestScratch.caseDir.appendingPathComponent("upper-dotgit", isDirectory: true)
     let mainUpper = root.appendingPathComponent("main-upper", isDirectory: true)
@@ -98,8 +85,6 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
     XCTAssertEqual(try resolveKind(linkedUpper), .directory, "大文字 .GIT 通常ファイルは拒否")
   }
 
-  /// 実リポジトリ本体と linked worktree（配下サブディレクトリ・不在子含む）は同一の `git` スコープを共有し、
-  /// 非 git ディレクトリは `directory` スコープ、相対パスや NUL 入りは `nil` になる。
   func testResolveSharesGitScopeAcrossMainAndLinkedWorktrees() throws {
     XCTAssertNil(HarnessRepositoryTarget.resolve(path: ""))
     XCTAssertNil(HarnessRepositoryTarget.resolve(path: "relative/repo"))
@@ -131,7 +116,6 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
     XCTAssertEqual(plainTarget.scope.kind, .directory)
   }
 
-  /// `.git` が symlink や FIFO のときは `git` 扱いにせず `directory` スコープへフォールバックする。
   func testResolveFallsBackToDirectoryWhenDotGitIsSymlinkOrFIFO() throws {
     let realRepo = TestScratch.caseDir.appendingPathComponent("real-for-link", isDirectory: true)
     try TempGitRepo.place(at: realRepo)
@@ -151,29 +135,24 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
     XCTAssertEqual(fifoTarget.scope.kind, .directory, "FIFO .git はブロックせず directory フォールバック")
   }
 
-  /// linked worktree の 3 点所有検証のいずれか 1 条件でも欠ければ `directory` へフォールバックし、
-  /// 偽 `gitDir` / `commondir` による他リポジトリ信頼スコープ詐称を防ぐ。
   func testResolveRejectsSpoofedLinkedWorktreeStructures() throws {
     let root = TestScratch.caseDir.appendingPathComponent("spoof", isDirectory: true)
     let victimRepo = root.appendingPathComponent("victim", isDirectory: true)
     try TempGitRepo.place(at: victimRepo)
     let victimGit = victimRepo.appendingPathComponent(".git")
 
-    // 1. 偽 gitDir 内に victim の commonDir を書く詐称（2 点検証だけでは突破される）。
     let attacker1 = try makeFakeWorktree(
       at: root.appendingPathComponent("att1"),
       gitDir: root.appendingPathComponent("att1-fake-common/worktrees/w1"),
       commonDirContent: victimGit.path)
     XCTAssertEqual(try resolveKind(attacker1), .directory, "別リポジトリ commonDir 詐称を拒否")
 
-    // 2. `<commonDir>/worktrees/<single>` 以外の形状（サブモジュール風 modules/sub）。
     let subWt = try makeFakeWorktree(
       at: root.appendingPathComponent("sub"),
       gitDir: root.appendingPathComponent("common2/modules/sub"),
       commonDirContent: "../..")
     XCTAssertEqual(try resolveKind(subWt), .directory, "worktrees/<single> 以外は directory")
 
-    // 3. `worktrees/<name>` が symlink（commonDir 側からの O_NOFOLLOW 検証で拒否）。
     let c3 = root.appendingPathComponent("common3", isDirectory: true)
     let realEntry = root.appendingPathComponent("outside-entry", isDirectory: true)
     let wt3 = root.appendingPathComponent("wt3", isDirectory: true)
@@ -192,7 +171,6 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
       to: realEntry.appendingPathComponent("gitdir"), atomically: true, encoding: .utf8)
     XCTAssertEqual(try resolveKind(wt3), .directory, "worktrees/<name> の symlink を拒否")
 
-    // 4. `gitdir` 逆参照が別 worktree の `.git` を指す。
     let otherWt = root.appendingPathComponent("other-wt", isDirectory: true)
     try FileManager.default.createDirectory(at: otherWt, withIntermediateDirectories: true)
     try "gitdir: /nowhere\n".write(
@@ -204,7 +182,6 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
       backPointer: otherWt.appendingPathComponent(".git").path)
     XCTAssertEqual(try resolveKind(wt4), .directory, "gitdir 逆参照不一致を拒否")
 
-    // 5. `commondir` ファイル自身が symlink。
     let wt5Git = root.appendingPathComponent("common5/worktrees/w5", isDirectory: true)
     let wt5 = try makeFakeWorktree(
       at: root.appendingPathComponent("wt5"), gitDir: wt5Git, commonDirContent: "../..")
@@ -216,15 +193,12 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
       withDestinationPath: realCommonPtr.path)
     XCTAssertEqual(try resolveKind(wt5), .directory, "commondir symlink を拒否")
 
-    // 対照: 3 点すべて正当なら .git として受理される。
     let validGit = root.appendingPathComponent("common-ok/worktrees/ok", isDirectory: true)
     let validWt = try makeFakeWorktree(
       at: root.appendingPathComponent("wt-ok"), gitDir: validGit, commonDirContent: "../..")
     XCTAssertEqual(try resolveKind(validWt), .git, "3 点すべて一致すれば git スコープ")
   }
 
-  /// 実在する symlink 祖先の配下に不在リーフがある場合でも、祖先 symlink を先行正規化してから
-  /// git ルート探索を行い、外部向け symlink での誤帰属とリポジトリ向け symlink でのスコープ消失を防ぐ。
   func testResolveNormalizesExistingAncestorSymlinksBeforeMissingLeaf() throws {
     let root = TestScratch.caseDir.appendingPathComponent("ancestor-symlink", isDirectory: true)
     let repoDir = root.appendingPathComponent("repo", isDirectory: true)
@@ -254,8 +228,6 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
     XCTAssertEqual(resolvedViaLink.worktreeRoot, repoTarget.worktreeRoot)
   }
 
-  /// dangling symlink のリンク先展開、循環 symlink・不在セグメント配下の `..`・非ディレクトリ配下・
-  /// `EACCES` の fail-closed `nil`、および実在ディレクトリ経由 `..` 後の symlink 展開を守る。
   func testResolveHandlesDanglingCircularSymlinksAndDotDotFailClosed() throws {
     let root = TestScratch.caseDir.appendingPathComponent("posix-expand", isDirectory: true)
     let repoDir = root.appendingPathComponent("repo", isDirectory: true)
@@ -267,7 +239,6 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
 
     let repoTarget = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoDir.path))
 
-    // 1. 外部向け dangling symlink はリンク先へ展開し repo へ誤帰属しない。
     let danglingOut = repoDir.appendingPathComponent("dangling-out")
     let outsideDeleted = outsideDir.appendingPathComponent("deleted")
     try FileManager.default.createSymbolicLink(
@@ -276,7 +247,6 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
     XCTAssertEqual(resolvedOut.scope.kind, .directory)
     XCTAssertEqual(resolvedOut, HarnessRepositoryTarget.resolve(path: outsideDeleted.path))
 
-    // 2. リポジトリ向け dangling symlink はリンク先へ展開し git スコープを維持する。
     let danglingRepo = outsideDir.appendingPathComponent("dangling-repo")
     let repoDeletedSub = repoDir.appendingPathComponent("deleted-sub")
     try FileManager.default.createSymbolicLink(
@@ -285,7 +255,6 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
     XCTAssertEqual(resolvedRepo.scope, repoTarget.scope)
     XCTAssertEqual(resolvedRepo.worktreeRoot, repoTarget.worktreeRoot)
 
-    // 2b. 相対 dangling symlink（配下不在セグメント含む）もリンク先へ展開し repo へ誤帰属しない。
     let relDangling = repoDir.appendingPathComponent("rel-dangling")
     try FileManager.default.createSymbolicLink(
       atPath: relDangling.path, withDestinationPath: "../outside/deleted-rel")
@@ -297,14 +266,12 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
       HarnessRepositoryTarget.resolve(
         path: outsideDir.appendingPathComponent("deleted-rel/leaf").path))
 
-    // 3. 循環 symlink はホップ上限で fail-closed nil。
     let selfLoop = repoDir.appendingPathComponent("selfloop")
     try FileManager.default.createSymbolicLink(
       atPath: selfLoop.path, withDestinationPath: "selfloop")
     XCTAssertNil(
       HarnessRepositoryTarget.resolve(path: selfLoop.appendingPathComponent("missing").path))
 
-    // 4. 不在セグメント配下の .. は fail-closed nil、実在ディレクトリ配下の .. は畳み込み後 symlink 展開。
     let linkOut = repoDir.appendingPathComponent("link-out")
     try FileManager.default.createSymbolicLink(
       atPath: linkOut.path, withDestinationPath: outsideDir.path)
@@ -340,7 +307,6 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
     }
   }
 
-  /// linked worktree の `gitdir` 逆参照が末尾 `/` を持つ場合は `directory` へフォールバックする。
   func testResolveRejectsTrailingSlashInGitDirBackPointer() throws {
     let root = TestScratch.caseDir.appendingPathComponent("trailing-back", isDirectory: true)
     let wt = root.appendingPathComponent("wt", isDirectory: true)

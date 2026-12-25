@@ -1,10 +1,6 @@
 import OrbeJobCore
 import XCTest
 
-/// 条件式の評価——先行ステップの結果・パラメータ・きっかけの情報から、ステップを続けるかを決める。
-///
-/// 壊れると何が起きるか。続けるはずのステップがスキップされる、止めるはずのステップ（push や公開）が動く。
-/// 書き誤りと値の不足が、誤りにならずに、成り立たない条件や成り立つ条件として扱われる。
 final class JobExpressionTests: XCTestCase {
   private static let values = JobValues(
     params: [
@@ -21,7 +17,6 @@ final class JobExpressionTests: XCTestCase {
     triggerID: "night", triggerKind: .schedule,
     payload: .object([
       "branch": .string("main"), "none": .null, "labels": .array([.string("bug")]),
-      // macOS のファイル名のように、濁点を分けて持つ文字列。
       "file": .string("ガイド".decomposedStringWithCanonicalMapping),
     ]), artifacts: "/runs/1")
 
@@ -72,7 +67,6 @@ final class JobExpressionTests: XCTestCase {
     }
   }
 
-  /// 値の無い参照を偽とみなすと後続がスキップされ続け、その `!=` を真とみなすと止めるための条件が成り立つ。
   func testAMissingValueIsAnErrorUnlessComparedWithNullOrGivenAFallback() throws {
     for condition in [
       "trigger.payload.tag == 'v1'", "trigger.payload.tag != 'v1'", "trigger.payload.tag",
@@ -89,12 +83,10 @@ final class JobExpressionTests: XCTestCase {
     XCTAssertTrue(try evaluate("trigger.payload.tag == null && trigger.payload.none == null"))
     XCTAssertTrue(try evaluate("trigger.payload.branch != null"))
     XCTAssertTrue(try evaluate("(trigger.payload.tag ?? 'v1') == 'v1'"))
-    // 左で決まれば右を評価しないので、先に `null` と比べれば、値が無くても誤りにならない。
     XCTAssertFalse(try evaluate("trigger.payload.tag != null && trigger.payload.tag == 'v1'"))
     XCTAssertTrue(try evaluate("trigger.payload.tag == null || trigger.payload.tag == 'v1'"))
   }
 
-  /// 定義の検証では種類が分からない値どうしも、評価で種類が違えば「等しくない」とはみなさない。
   func testValuesOfDifferentKindsCannotBeCompared() {
     for condition in [
       "trigger.payload.branch == 1", "trigger.payload.branch != 1", "trigger.payload.branch < 1",
@@ -107,7 +99,6 @@ final class JobExpressionTests: XCTestCase {
     }
   }
 
-  /// 深い入れ子を読むと、スタックがあふれて Orbe ごと終了する。
   func testConditionsNestUpTo32Levels() throws {
     XCTAssertTrue(try evaluate(String(repeating: "!", count: 32) + "true"))
     XCTAssertThrowsError(try evaluate(String(repeating: "!", count: 33) + "true"))

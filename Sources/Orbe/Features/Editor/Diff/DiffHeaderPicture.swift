@@ -5,15 +5,6 @@ private typealias Size = Theme.Layout
 private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
-/// 差分のファイルの見出しの絵（`ZonePicture`。テキスト面が描く描画の値）を、値・ホバー・幅から組む純関数。デザインの見本の
-/// `.fh`——高さ 36（下端の hairline を含む）、背景は `surfaceInk` の α .10（全ステージ済みは薄紫面と薄紫罫線）。左から、
-/// （個別の差分だけ）戻り先（変更タブは「一覧」、PR は「概要」、コミットは「短縮 sha 一覧」）と区切り線・（一覧だけ）折りたたみの
-/// トグル・（PR だけ）確認済みのチェック・ファイルのアイコン・パス（フォルダは頭から省く。一覧では押せる）・（新しい側の文書に
-/// 印があれば）印の丸・状態の文字・追加と削除の行数。右側はどちらも右端へ寄せ、変更タブ（`.changes`）はステージ状態に応じた
-/// アイコン操作列（全ステージ済みは `✓`/`−`、一部ステージ済みは進捗リング〔比があるとき〕・`−`・`＋`、未ステージは `↶`・`＋`）と
-/// 区切り線・「ファイルを開く」アイコンボタン、PR とコミット（`.review`）は「未解決 N」（あれば）・（PR だけ）「確認済みにする」と
-/// そのキーキャップ v・「開く」を並べる。
-/// 一覧の先頭でない見出しと、概要の絵の直後の先頭見出しは、上端にも罫線を引く。
 @MainActor
 enum DiffHeaderPicture {
   static func compose(
@@ -54,13 +45,10 @@ enum DiffHeaderPicture {
 }
 
 extension DiffHeaderPicture {
-  /// 文字列 1 つの幅。
   static func width(_ string: String, _ font: NSFont) -> CGFloat {
     string.isEmpty ? 0 : PrCommentStyle.width(string, font)
   }
 
-  /// `string` が幅 `width` に収まらなければ、頭を省いて「…」を前に付ける。残すのは、「…」を付けた幅が `width` に収まる、
-  /// いちばん長い末尾（書記素クラスタの境界で切る）。1 字も残せなければ「…」だけ、「…」も収まらなければ空の文字列。
   static func headTruncated(_ string: String, font: NSFont, width: CGFloat) -> String {
     guard self.width(string, font) > width else { return string }
     let starts = Array(string.indices)
@@ -76,7 +64,6 @@ extension DiffHeaderPicture {
   }
 }
 
-/// 見出しの帯の中の 1 行（縦の範囲 `top`〜`top + height`）を、左から詰めて組む。
 @MainActor
 struct DiffHeaderRow {
   let top: CGFloat
@@ -137,7 +124,6 @@ struct DiffHeaderRow {
     place(trailing, right: right)
   }
 
-  /// 区切り線（左右に空き `inset`）。
   mutating func divider(inset: CGFloat = Size.editorDiffHeaderDividerInset) {
     x += inset
     let height = Size.editorDiffHeaderDivider
@@ -149,7 +135,6 @@ struct DiffHeaderRow {
     x += Theme.Stroke.hairline + inset
   }
 
-  /// パスの直後に並ぶ、丸・状態の字・追加と削除の行数の幅。
   private func metaWidth(_ value: DiffHeaderValue) -> CGFloat {
     let header = value.header
     let gap = Size.editorDiffHeaderGap
@@ -164,7 +149,6 @@ struct DiffHeaderRow {
     return width
   }
 
-  /// 折りたたみのトグル（18×18・角丸 4。ホバーで `surfaceInk` の α .08 の背景）。シェブロンは開いていれば下向き、畳んでいれば右向き。
   private mutating func toggle(collapsed: Bool) {
     let side = Size.editorDiffHeaderToggle
     let rect = CGRect(x: x, y: mid - side / 2, width: side, height: side)
@@ -187,7 +171,6 @@ struct DiffHeaderRow {
     x += side
   }
 
-  /// 確認済みのチェック（14×14・角丸 3。オンなら背景が accent でチェックマーク、オフなら沈んだ背景に枠）。ヒット領域は周囲に 3 広い。
   private mutating func check(_ isOn: Bool) {
     let side = Size.editorPrCheckbox
     let rect = CGRect(x: x, y: mid - side / 2, width: side, height: side)
@@ -214,8 +197,6 @@ struct DiffHeaderRow {
     x += side
   }
 
-  /// パス（mono 12）: フォルダは editor.muted で、`room` に収まらなければ頭から省く。ファイル名は semibold・text.primary で省かない。
-  /// `links` なら、パスの範囲をヒット領域にし、ホバーするとファイル名に下線（基線から 2 下）を引く。
   private mutating func path(_ header: DiffFileHeader, room: CGFloat, links: Bool) {
     let start = x
     let nameFont = Fonts.editorDiffHeaderName
@@ -247,7 +228,6 @@ struct DiffHeaderRow {
           frame: CGRect(x: start, y: top, width: x - start, height: height))))
   }
 
-  /// 文書の印の丸（未保存は primary、ディスク上で変更された場合は caution）。
   private mutating func dot(_ mark: EditorItemListRow.Mark) {
     let size = Size.editorDiffHeaderDot
     elements.append(
@@ -259,7 +239,6 @@ struct DiffHeaderRow {
     x += size
   }
 
-  /// 追加と削除の行数（mono 11）: `+追加`（diffAdded）と `−削除`（diffRemoved）。0 の側は出さない。
   private mutating func lineCounts(_ counts: GitLineCounts) {
     let font = Fonts.editorDiffHeaderLines
     var first = true
@@ -281,7 +260,6 @@ struct DiffHeaderRow {
       + CGFloat(max(0, parts.count - 1)) * Theme.Space.note
   }
 
-  /// テキストの行（縦位置は、指定が無ければ見出しの行の中央）。
   mutating func label(
     _ string: String, _ font: NSFont, _ color: NSColor, x: CGFloat, top: CGFloat? = nil,
     height: CGFloat? = nil

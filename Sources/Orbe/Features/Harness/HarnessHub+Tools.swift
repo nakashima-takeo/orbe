@@ -96,7 +96,6 @@ extension HarnessHub {
     return try await provider(input)
   }
 
-  /// 同期ツールの実行口。DB の一括書き込みの中で実行し、拒否は `.toolRejected` として記録する。
   func runTool<Result>(
     name: String,
     session: HarnessSession,

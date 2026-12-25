@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 対話の封じ: 全 git 呼び出しで、エディタと ssh の対話（パスフレーズ・未知のホスト鍵）は待たずに失敗する。対話は GUI
-/// から見えず、書き込みは打ち切らないので、封じが外れると止める手を押すまで返らない。ただし利用者が配った GUI の askpass は
-/// そのまま使う（外すと、それで通っていた ssh の認証・ホスト鍵の確かめが失敗する）。人が頼んでいない fetch（裏の fetch と、
-/// PR のコミットを取りに行く fetch）だけは、GUI の askpass も資格情報の helper の対話も使わない（使うと、周期ごとや PR を
-/// 開くたびに窓が出る）。リモートの失敗の分類も持つ。
 @MainActor
 final class GitRunnerSealTests: OrbeTestCase {
   var repo: TempGitRepo!
@@ -16,7 +11,6 @@ final class GitRunnerSealTests: OrbeTestCase {
     repo = try TempGitRepo()
   }
 
-  /// エディタが要る経路（メッセージ無しの commit）は、ユーザーのエディタが返らないものでも待たずに失敗する。
   func testAnEditorIsNeverWaitedFor() throws {
     let fixture = try GitHangFixture()
     defer { fixture.release() }
@@ -34,8 +28,6 @@ final class GitRunnerSealTests: OrbeTestCase {
     XCTAssertEqual(output?.isSuccess, false)
   }
 
-  /// ssh を起こす経路で fetch し、記録用の `core.sshCommand` が受け取った環境変数 `names` の値を 1 行ずつ返す（既定は
-  /// `SSH_ASKPASS_REQUIRE` と `SSH_ASKPASS`）。`attended` が偽なら裏の fetch。
   private func fetchRecordingSsh(
     attended: Bool = true, recording names: [String] = ["SSH_ASKPASS_REQUIRE", "SSH_ASKPASS"]
   ) throws -> (env: String, failure: GitWriteFailure?) {
@@ -44,8 +36,6 @@ final class GitRunnerSealTests: OrbeTestCase {
     }
   }
 
-  /// 記録用の `core.sshCommand` と ssh の remote（origin）を置いて `fetch` を走らせ、ssh が受け取った環境変数 `names` の値を
-  /// 1 行ずつ返す。
   private func recordingSsh(
     _ names: [String], fetch: (@escaping (GitWriteFailure?) -> Void) throws -> Void
   ) throws -> (env: String, failure: GitWriteFailure?) {
@@ -69,7 +59,6 @@ final class GitRunnerSealTests: OrbeTestCase {
     return (try String(contentsOfFile: record, encoding: .utf8), outcome.failure)
   }
 
-  /// ssh を起こす経路で、ssh に「対話できない」設定が届く（`core.sshCommand` に置いた記録用のスクリプトで観察する）。
   func testSshIsToldItCannotAsk() throws {
     let fetched = try fetchRecordingSsh()
     XCTAssertEqual(
@@ -79,14 +68,11 @@ final class GitRunnerSealTests: OrbeTestCase {
     }
   }
 
-  /// 利用者が配った GUI の askpass はそのまま使う（ダイアログで答えられるので待ちにならない）。
   func testTheUsersGuiAskpassIsKept() throws {
     TestEnvironment.set(["SSH_ASKPASS": "/opt/gui-askpass"])
     XCTAssertEqual(try fetchRecordingSsh().env, "force\n/opt/gui-askpass\n")
   }
 
-  /// 裏の fetch（人が見ていない）は、利用者の GUI の askpass も使わず、資格情報の helper にも対話させない——周期ごとに
-  /// 窓が出ない。
   func testAnUnattendedFetchNeverAsksEvenThroughTheUsersGuiAskpass() throws {
     TestEnvironment.set(["SSH_ASKPASS": "/opt/gui-askpass", "GIT_ASKPASS": "/opt/gui-askpass"])
     let fetched = try fetchRecordingSsh(
@@ -94,8 +80,6 @@ final class GitRunnerSealTests: OrbeTestCase {
     XCTAssertEqual(fetched.env, "/usr/bin/false\n/usr/bin/false\nnever\n")
   }
 
-  /// PR のコミットを取りに行く fetch も、裏の fetch と同じく窓を出さない。実行を止める手が「人が見ている」（`attended`）
-  /// ものでも変わらない——PR のパネルや diff を開くたびに窓が出ない。
   func testFetchingPullRequestCommitsNeverAsksEvenThroughTheUsersGuiAskpass() throws {
     TestEnvironment.set(["SSH_ASKPASS": "/opt/gui-askpass", "GIT_ASKPASS": "/opt/gui-askpass"])
     let fetched = try recordingSsh(["SSH_ASKPASS", "GIT_ASKPASS", "GCM_INTERACTIVE"]) { done in
@@ -105,10 +89,6 @@ final class GitRunnerSealTests: OrbeTestCase {
     }
     XCTAssertEqual(fetched.env, "/usr/bin/false\n/usr/bin/false\nnever\n")
   }
-
-  // MARK: - リモートの失敗の分類（stderr の字面で読むのは認証とホスト鍵だけ）
-
-  // 標本は `/usr/bin/git`（2.54、Apple Git-157）と `/usr/bin/ssh` で github.com へ push して採ったもの（封じの環境の下）。
 
   private func failed(stderr: String, stdout: String = "") -> GitRunner.Output {
     GitRunner.Output(

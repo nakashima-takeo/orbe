@@ -1,6 +1,5 @@
 import Foundation
 
-/// `HarnessStreamModel` の写像コンテキスト。確定側はセッション内再利用表と有界キャッシュ、進行中側は単一スロットを使い分ける。
 extension HarnessStreamModel {
   final class CommittedReuseCollector {
     let previousMarkdown: [String: [HarnessMarkdownBlock]]

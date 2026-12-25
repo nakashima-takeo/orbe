@@ -4,17 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 連の器（`GroupFacesView`）が見せ方（端末・エディター・透かし）を 2 層の見え方へ写す規則——両面は常に器いっぱい・端末の寸法は
-/// 器だけに従う・開いている間は端末面を隠す（描画は続ける）・透かしはエディター面を隠さず見えなくする・描くのは見せている端末だけ・
-/// 動きの途中は両面を見せる・クリックの届き先は見せ方に従う。
-///
-/// 壊れると何が起きるか。端末の寸法が開閉や連の中の切替で変わると、そのたびに pty が resize され scrollback が折り返し直される。
-/// 開いている間に端末面が隠れないと、半透明のエディター面の下の端末の文字が透ける。覆われている端末の描画が止まると、見せ直した
-/// 最初のフレームに古い出力か何も描かれていない状態が出る。見せていない兄弟や隠れた器の端末が描き続けると、見えない描画の負荷がかかる。
-/// 置き換えられた動きの完了で「途中」が解けると、閉じる途中にエディター面が消え、開く途中に下が抜ける。
-/// 閉じる途中のエディター面がクリックを取ると、隠れる view に first responder が残る。透かしでエディター面を隠すと first responder が
-/// 窓へ移り、⌥ を離してもフォーカスが戻らない。透かしている間のクリックが届くと、見えないエディターのボタンが押されるか、端末へ
-/// フォーカスが移る。
 final class GroupFacesViewTests: OrbeTestCase {
   private let size = NSSize(width: 1000, height: 400)
 
@@ -26,7 +15,6 @@ final class GroupFacesViewTests: OrbeTestCase {
     return tab
   }
 
-  /// 器を窓に載せ、動きを減らす設定を切る（動きつきの開閉が即時に落ちないように）。
   private func hosted(_ tab: WorkspaceTab) -> NSWindow {
     let window = OrbeWindowFake(
       contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
@@ -42,9 +30,6 @@ final class GroupFacesViewTests: OrbeTestCase {
     view.convert(view.bounds, to: container)
   }
 
-  // MARK: - 重なり
-
-  /// 器は閉じて生まれる。エディター面は隠れ、端末が器いっぱい。
   func testClosedShowsTheTerminalAcrossTheWholeContainer() {
     let tab = laidOut()
     let view = tab.group.view
@@ -55,7 +40,6 @@ final class GroupFacesViewTests: OrbeTestCase {
     XCTAssertEqual(tab.surface!.bounds.size, size)
   }
 
-  /// 開くとエディター面が器いっぱいに重なり、下の端末面は隠れるが、端末は描き続け、寸法は器のまま。
   func testOpenCoversTheContainerAndHidesTheTerminalWithoutResizingIt() {
     let tab = laidOut(open: true)
     let view = tab.group.view
@@ -68,10 +52,6 @@ final class GroupFacesViewTests: OrbeTestCase {
     XCTAssertEqual(tab.surface!.bounds.size, size, "覆われても寸法は器のまま")
   }
 
-  // MARK: - 透かし
-
-  /// 透かしはエディター面を隠さず、上のバーを残してその下を濃さ 0 にし、端末面をバーの下端から下だけ見せる（端末の大きさと
-  /// 位置は変えない）。first responder はエディターに残り、離せばそのままエディターに戻る。
   func testPeekMakesTheEditorInvisibleWithoutHidingIt() throws {
     let tab = laidOut(open: true)
     let window = hosted(tab)
@@ -107,9 +87,6 @@ final class GroupFacesViewTests: OrbeTestCase {
     XCTAssertTrue(window.firstResponder === view.editor)
   }
 
-  // MARK: - 端末を描くか
-
-  /// 描くのは見せている 1 枚だけ。見せる端末を替えると、覆われたままでも新しい端末が描き、元の端末は止まる。
   func testOnlyTheShownTerminalRendersEvenWhileCovered() {
     let tab = laidOut(open: true)
     let sibling = WorkspaceTab(cwd: "/tmp", group: tab.group)
@@ -124,7 +101,6 @@ final class GroupFacesViewTests: OrbeTestCase {
     XCTAssertFalse(tab.surface!.wantsRendering, "見せなくなった端末は止まる")
   }
 
-  /// 器が隠れれば（器自身でも祖先でも）見せている端末も止まり、現れれば描き直す。窓に付いていない器でも同じ。
   func testHidingTheContainerOrAnAncestorStopsRendering() {
     let tab = laidOut(open: true)
     let view = tab.group.view
@@ -142,7 +118,6 @@ final class GroupFacesViewTests: OrbeTestCase {
     XCTAssertTrue(tab.surface!.wantsRendering)
   }
 
-  /// 外した端末は描かない。別の器へ移った端末は、元の器から外しても描いたまま。
   func testRemovingStopsRenderingUnlessTheTerminalMovedAway() {
     let tab = laidOut()
     let view = tab.group.view
@@ -160,10 +135,6 @@ final class GroupFacesViewTests: OrbeTestCase {
     XCTAssertTrue(moving.surface!.wantsRendering, "移り先で見せている端末には触れない")
   }
 
-  // MARK: - 端末の寸法
-
-  /// 連の兄弟の端末は見せていなくても器の寸法を持ち（差した瞬間から・器の resize でも）、見せる端末を替えても寸法は
-  /// 変わらない——連の中の切替で pty の resize と再折り返しが起きない。
   func testSiblingTerminalsShareTheContainerSizeAndShowingDoesNotResize() {
     let tab = laidOut()
     let sibling = WorkspaceTab(cwd: "/tmp", group: tab.group)
@@ -186,9 +157,6 @@ final class GroupFacesViewTests: OrbeTestCase {
     XCTAssertEqual(tab.surface!.bounds.size, NSSize(width: 1200, height: 600))
   }
 
-  // MARK: - 開閉の動き
-
-  /// 動きを減らす設定では、窓の中でも開き終わりの見え方へ即時に切り替わる。
   func testReduceMotionMakesTheChangeImmediate() {
     let tab = laidOut()
     let window = hosted(tab)
@@ -199,8 +167,6 @@ final class GroupFacesViewTests: OrbeTestCase {
     XCTAssertTrue(tab.terminal!.isHiddenOrHasHiddenAncestor, "開き終わりの見え方")
   }
 
-  /// 動きの途中は両面を見せ、開閉と濃さの行き先は押した瞬間に切り替わる。途中で反転しても、置き換えられた動きの完了では
-  /// 「途中」が解けず、最後の動きが終わったときに解けて行き先の見え方になる。
   func testFadeKeepsBothFacesUntilTheLastStartedFadeEnds() {
     let tab = laidOut()
     let window = hosted(tab)
@@ -222,7 +188,6 @@ final class GroupFacesViewTests: OrbeTestCase {
     XCTAssertFalse(tab.terminal!.isHiddenOrHasHiddenAncestor)
   }
 
-  /// 同じ値は何もしない——照合が同じ開閉を渡しても、進行中の動きを切らない。
   func testSameValueKeepsTheFadeRunning() {
     let tab = laidOut()
     let window = hosted(tab)
@@ -234,7 +199,6 @@ final class GroupFacesViewTests: OrbeTestCase {
     XCTAssertFalse(tab.terminal!.isHiddenOrHasHiddenAncestor, "開く途中のまま下の端末が見えている")
   }
 
-  /// 即時の切り替えは進行中の動きを打ち切り、その場で行き先の見え方になる。
   func testImmediateChangeCutsTheFade() {
     let tab = laidOut()
     let window = hosted(tab)
@@ -246,9 +210,6 @@ final class GroupFacesViewTests: OrbeTestCase {
     XCTAssertTrue(view.editor.isHiddenOrHasHiddenAncestor)
   }
 
-  // MARK: - クリックの届き先
-
-  /// 透かしている間は器自身がクリックを受け、エディターにも端末にも届けない。
   func testPeekKeepsClicksInTheContainer() {
     let tab = laidOut(open: true)
     let window = hosted(tab)
@@ -264,7 +225,6 @@ final class GroupFacesViewTests: OrbeTestCase {
       "戻る途中からエディターへ届く")
   }
 
-  /// 閉じる途中のエディター面はまだ見えているが、クリックは下の端末へ届く。開いている間はエディターへ届く。
   func testClicksFollowTheOpenStateDuringTheFade() throws {
     let tab = laidOut(open: true)
     let window = hosted(tab)

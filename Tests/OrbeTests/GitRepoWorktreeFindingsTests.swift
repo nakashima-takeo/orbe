@@ -3,9 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree を消すと失われるものの調べ方。
 final class GitRepoWorktreeFindingsTests: OrbeTestCase {
-  // MARK: - 実物の状態
 
   func testTheConditionTellsBrokenWorktreesFromIntactOnes() throws {
     let repo = try TempGitRepo()
@@ -31,8 +29,6 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
     XCTAssertEqual(GitWorktreeCondition(ofWorktreeAt: path), .missing)
   }
 
-  // MARK: - リポジトリを開く
-
   private func open(mainWorktree path: String) throws -> GitRepo? {
     try gitResult { GitRepo.open(mainWorktree: path, completion: $0) }
   }
@@ -47,8 +43,6 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
     try outer.write("inner/file", "")
     XCTAssertNil(try open(mainWorktree: outer.root + "/inner"), "外側のリポジトリを開かない")
   }
-
-  // MARK: - コミットの数
 
   private func commit(_ repo: TempGitRepo, at path: String) {
     XCTAssertTrue(repo.git(["commit", "-q", "--allow-empty", "-m", "x"], in: path).isSuccess)
@@ -70,7 +64,6 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
       try gitResult { git.commitCount(ofBranch: "gone", since: start, completion: $0) }, nil)
   }
 
-  /// どのブランチ・タグ・リモートからも辿れないコミットだけを数える。
   func testOnlyCommitsNothingElseHoldsAreUnreferenced() throws {
     let repo = try TempGitRepo()
     let path = repo.addWorktree("wt", branch: "topic")
@@ -267,7 +260,6 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
   }
 }
 
-/// 完了の閉包で返る git の結果を待って受ける。
 func gitResult<T>(
   file: StaticString = #filePath, line: UInt = #line, _ call: (@escaping (T) -> Void) -> Void
 ) throws -> T {

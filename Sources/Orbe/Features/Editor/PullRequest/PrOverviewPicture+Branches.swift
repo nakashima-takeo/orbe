@@ -5,9 +5,6 @@ private typealias Size = Theme.Layout
 private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
-/// ブランチの行（`.ovb`。部品の間 8・mono 11.5・muted）: head ブランチの札 → ベースのブランチの札・手元とのずれ・区切り・「説明を
-/// 表示」。幅に収まらないときは、まずブランチの名前の中ほどを省く。名前を読める下限（上のバーの札と同じ字数）まで縮めても
-/// 入らなければ、ずれを次の行（ブランチの行との間 8）へ送って折り返す。それでも入らない部品は、行の右端で切れる。
 @MainActor
 struct Branches {
   let head: PrOverviewValue.Head
@@ -28,7 +25,6 @@ struct Branches {
     self.l10n = l10n
   }
 
-  /// 上端 `top` から置き、下端を返す。
   mutating func place(top: CGFloat) -> CGFloat {
     let drift = head.drift.map { PrPanelText.drift($0, l10n) }
     let toggle = head.descriptionOpen.map {
@@ -78,7 +74,6 @@ struct Branches {
     return bottom
   }
 
-  /// 札 2 つと矢印の、名前を除く幅。
   private var chipsFixedWidth: CGFloat {
     let pad = Size.editorPrBranchChipPadX * 2
     return pad + Size.editorPrOverviewGlyph + Size.editorPrOverviewChipGlyphGap + gap
@@ -91,8 +86,6 @@ struct Branches {
     Size.editorPrOverviewGlyph + Size.editorPrOverviewChipGlyphGap + width(of: text)
   }
 
-  /// 名前 2 つを幅 `room` に収めた文字列（それぞれ、下限の幅 `floors` より縮めない）。先に各名前の下限（または全幅の
-  /// 小さい方）を確保し、残った幅を不足分へ配分する（短い名前は全部を出し、残りを長い名前へ回す）。
   private func allot(room: CGFloat, floors: [CGFloat], prefix: Int) -> [String] {
     let names = [head.headRef, head.baseRef]
     let full = names.map(width(of:))
@@ -116,7 +109,6 @@ struct Branches {
     }
   }
 
-  /// 次の行のずれの文（上端 `top`。印は文の 1 行目と同じ高さに置き、文は印の右で折り返す）。下端を返す。
   private mutating func wrappedDrift(_ text: String, inSync: Bool, top: CGFloat) -> CGFloat {
     let color = inSync ? Ink.success : Ink.editorCaution
     let glyph = Size.editorPrOverviewGlyph
@@ -142,20 +134,15 @@ struct Branches {
   }
 }
 
-/// 名前を読める形に省く（上のバーの札 `EditorReadableName` と同じ決まり）。
 enum ReadableName {
-  /// 中ほどを省いた見本——先頭と末尾の `prefix` 字と「…」。
   static func sample(_ name: String, prefix: Int) -> String {
     String(name.prefix(prefix)) + "…" + String(name.suffix(prefix))
   }
 
-  /// 読める下限——先頭の `prefix` 字と「…」（ほとんど縮まない長さなら、名前の全体）。
   static func floor(_ name: String, prefix: Int) -> String {
     name.count > prefix + 1 ? String(name.prefix(prefix)) + "…" : name
   }
 
-  /// `name` を幅 `width` に収めた、中ほどを省いた文字列（先頭と末尾の文字数は、先頭が多いか同じ）。全文が収まらず、見本
-  /// （先頭と末尾の `prefix` 字と「…」）も入らない幅では、中略せず読める下限（先頭 `prefix` 字と「…」）を返す。
   @MainActor
   static func middleTruncated(_ name: String, font: NSFont, width: CGFloat, prefix: Int) -> String {
     guard PrCommentStyle.width(name, font) > width else { return name }

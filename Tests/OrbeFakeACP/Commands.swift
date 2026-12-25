@@ -63,8 +63,6 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
   return .stop(stopReason)
 }
 
-/// `!prompt-error <code> [json]` は常に、`!prompt-error-on <cli>/<model> <code> [json]` は対象の CLI とモデルで
-/// 応答するときだけ JSON-RPC エラーで返す。
 private func promptErrorCommand(
   _ command: String, _ rest: String, _ server: FakeACPServer, _ session: FakeSession
 ) -> PromptEnding? {
@@ -355,7 +353,6 @@ func splitHeadAndTail(_ text: String) -> (String, String) {
   return (head, tail)
 }
 
-/// `!usage <used> <size> [costUsd]`
 private func handleUsage(server: FakeACPServer, sessionId: String, rest: String) {
   let parts = rest.split(separator: " ").map(String.init)
   guard parts.count >= 2, let used = Int(parts[0]), let size = Int(parts[1]) else { return }
@@ -366,7 +363,6 @@ private func handleUsage(server: FakeACPServer, sessionId: String, rest: String)
   server.sendUpdate(sessionId: sessionId, update: update)
 }
 
-/// `!claude-rate-limit <type> <utilization> <resetsAtEpoch> [status]`
 private func handleClaudeRateLimit(server: FakeACPServer, sessionId: String, rest: String) {
   let parts = rest.split(separator: " ").map(String.init)
   guard parts.count >= 3, let utilization = Double(parts[1]), let resetsAt = Int(parts[2])
@@ -388,7 +384,6 @@ private func handleClaudeRateLimit(server: FakeACPServer, sessionId: String, res
   )
 }
 
-/// `!quota-push <json>`（`quota/status_update` 通知の `params`）
 private func handleQuotaPush(server: FakeACPServer, json: String) {
   guard let params = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
   else { return }

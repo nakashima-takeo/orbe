@@ -2,30 +2,17 @@ import Darwin
 import Foundation
 import OrbePaths
 
-// Orbe 自身を構成・操作する CLI（config / ws / tab / agent / session / wait / harness / job / calendar）。
-// control.sock（改行区切り JSON-RPC 2.0）へ 1 リクエスト 1 接続で直接送る薄いクライアント。GUI 本体と同じ制御契約面を叩く。socket 解決は
-// OrbePaths.controlSocketPath()（ORBE_STATE_DIR 直下・最優先 → ORBE_SOCK → Apple 規定の既定パス）に
-// 一本化し、GUI 本体・mcp と同一実装を共有する。
-// .app 同梱時は Contents/Resources/bin/orb へ改名され、タブの PATH で bare `orb` に解決する。
-// 引数パース・出力・サブコマンドは Support.swift / JobControl.swift / `Commands+<ドメイン>.swift`（手書き）。
-
-// MARK: - socket 解決（OrbePaths に委譲）
-
 let socketPath: String = OrbePaths.controlSocketPath() ?? ""
-
-// MARK: - control.sock クライアント（1 リクエスト 1 接続・同期）
 
 enum RPCResult<Value> {
   case ok(Value)
   case rpcError(code: Int, message: String)
-  case transport(String)  // 接続不可・framing 異常等（Orbe 未起動 or タブ外）
+  case transport(String)
 }
 
 func connectControl() -> Int32? {
   let fd = socket(AF_UNIX, SOCK_STREAM, 0)
   guard fd >= 0 else { return nil }
-  // Orbe が送信の途中で接続を切っても、SIGPIPE で黙って終わらず、書き込みの失敗として返す。プロセス全体で無視すると、出力を途中で
-  // 閉じる `| head` で、`FileHandle` が異常終了する。
   var noSigPipe: Int32 = 1
   _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
   var addr = sockaddr_un()
@@ -66,7 +53,6 @@ func writeAll(_ fd: Int32, _ data: Data) -> Bool {
   }
 }
 
-/// 改行終端の 1 行を読む。1 接続に要求は 1 つなので、改行の後ろに次の応答は無い。改行の前に接続が切れたら nil。
 func readResponseLine(_ fd: Int32) -> Data? {
   var line = Data()
   var chunk = [UInt8](repeating: 0, count: 64 * 1024)
@@ -82,13 +68,11 @@ struct TransportFailure: Error {
   let message: String
 }
 
-/// 要求の 1 行を送り、応答の 1 行を受け取る。
 func exchange(_ request: Data) throws(TransportFailure) -> Data {
   guard let fd = connectControl() else {
     throw TransportFailure(message: "Orbe not running (cannot connect \(socketPath))")
   }
   defer { close(fd) }
-  // Orbe は、大きさの上限を超える要求と応答で、接続を切る。
   guard writeAll(fd, request + [0x0A]) else {
     throw TransportFailure(
       message: "connection closed while sending the request "
@@ -119,11 +103,7 @@ func controlRequest(method: String, params: [String: Any]) -> RPCResult<Any> {
   return .ok(obj["result"] ?? [:])
 }
 
-// MARK: - ディスパッチ
-
 var args = Array(CommandLine.arguments.dropFirst())
-// --json はどこに何度現れてもよい共通フラグ。全て抜き取り、残りを位置引数として扱う
-// （1 個だけ抜くと、`orb --json` を包んだラッパ越しの再指定が位置引数に落ちてコマンド名になる）。
 while let i = args.firstIndex(of: "--json") {
   wantJSON = true
   args.remove(at: i)

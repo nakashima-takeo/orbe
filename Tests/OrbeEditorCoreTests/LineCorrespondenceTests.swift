@@ -2,10 +2,7 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 書き換え前後の行の対応（`LineCorrespondence`）。壊れると、インラインの diff の行の並びと、選んだ行をステージした本文とで行の順が
-/// 食い違い、余りの区間で数える位置が別の行を指す。
 final class LineCorrespondenceTests: XCTestCase {
-  /// 区間の中は新しい側の順に並び、連続する対は 1 つにまとまり、対の間・前・後の残りは余りの区間になる。
   func testBlocksFollowTheNewSideAndLeaveTheUnpairedLinesAsRemainders() {
     let hunk = LineHunk(old: 2..<9, new: 2..<8)
     let correspondence = LineCorrespondence(

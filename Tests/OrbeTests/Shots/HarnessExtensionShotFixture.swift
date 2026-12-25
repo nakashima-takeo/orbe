@@ -4,18 +4,10 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス設定の gallery と flow が共有する統一カタログの本物の配置。
-///
-/// - ユーザー層: 有効プラグイン `auto`（任意指示ありの `auto:review`・なしの `auto:plan`・修飾名スキル）、
-///   無効化するプラグイン `formatter`、単発の MCP サーバー `docs` と衝突するプラグイン `web-search`、
-///   リポジトリ層に置き換えられるプラグイン `notes`、単発（役割・スキル・MCP サーバー・フック）。
-/// - リポジトリ層（`.orbe/`）: プラグイン `notes`、単発（ユーザー層を上書きする役割・不可視文字を含む役割・
-///   破損した MCP サーバー・フック・スキル）、チーム共有ファイル `CLAUDE.md` / `AGENTS.md`。
 @MainActor
 struct HarnessExtensionShotFixture {
   typealias Fixture = ExtensionCatalogFixture
 
-  /// 配置全体の親ディレクトリ。撮影側が別の作業フォルダを置くときに使う。
   let base: URL
   let userRoot: URL
   let repoDir: URL
@@ -23,7 +15,6 @@ struct HarnessExtensionShotFixture {
   let target: HarnessRepositoryTarget
   let workspaceId: UUID
 
-  /// 3 CLI とも導入済みとして解決し、優先順の候補ピッカーにモデルを並べる。
   var context: HarnessSettingsContext {
     let pathDir = base.appendingPathComponent("bin", isDirectory: true)
     let adaptersDir = base.appendingPathComponent("adapters", isDirectory: true)
@@ -60,7 +51,6 @@ struct HarnessExtensionShotFixture {
     }
   }
 
-  /// `standalone: false` は単発の定義を置かない（空の面の撮影用）。
   static func make(name: String, standalone: Bool = true) throws -> HarnessExtensionShotFixture {
     let base = TestScratch.caseDir.appendingPathComponent(
       "\(name)-\(UUID().uuidString)", isDirectory: true)

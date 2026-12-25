@@ -9,7 +9,6 @@ extension JobRun {
     try setMark(.skip, id)
   }
 
-  /// 始まる前のステップに付けた指定を外す。
   public mutating func release(_ id: String) throws(JobOperationError) {
     guard try pending(id).mark != nil else {
       throw JobOperationError(reason: "step \"\(id)\" is not held, skipped or forced")
@@ -18,8 +17,6 @@ extension JobRun {
     settle()
   }
 
-  /// 強制正常。始まる前のステップには、始める番が来たときに効く。終わったステップなら、その後続を未着手に戻して進め直す。
-  /// 戻り値は、未着手に戻したステップ。
   @discardableResult
   public mutating func forceSucceed(_ id: String) throws(JobOperationError) -> [String] {
     let step = try known(id)
@@ -44,8 +41,6 @@ extension JobRun {
     return inOrder(followers)
   }
 
-  /// 途中からのやり直し。`given` のステップと、その後続を未着手に戻す。戻り値は、未着手に戻したステップ。
-  /// `given` を省くと、失敗か中断で終わったすべてのステップから。`allowFailure` のステップの失敗は除くので、動かし直すなら `given` に渡す。
   @discardableResult
   public mutating func rerun(
     from given: Set<String>? = nil
@@ -54,7 +49,6 @@ extension JobRun {
     return try restart(from: given)
   }
 
-  /// 呼ばれて終わった実行も受け付ける `rerun`。
   @discardableResult
   mutating func restart(from given: Set<String>?) throws(JobOperationError) -> [String] {
     let targets =
@@ -124,7 +118,6 @@ extension JobRun {
     definition.steps.map(\.id).filter(ids.contains)
   }
 
-  /// `dependsOn` を逆にたどって届くステップ。
   private func followers(of ids: Set<String>) -> Set<String> {
     var found: Set<String> = []
     var latest = ids
@@ -136,7 +129,6 @@ extension JobRun {
     return found
   }
 
-  /// 未着手に戻す。始まる前に付けた指定は残す。外すと、スキップしたデプロイが、テストのやり直しで動き出す。
   private mutating func reset(_ ids: Set<String>) throws(JobOperationError) {
     if let active = inOrder(ids).first(where: { self[$0].state.isActive }) {
       throw JobOperationError(reason: "step \"\(active)\" is still running")
@@ -146,7 +138,6 @@ extension JobRun {
 
   private func checkCanResume() throws(JobOperationError) {
     if isEnded {
-      // 呼んだ側が、その結果を使って先へ進んでいる。
       guard caller == nil else {
         throw JobOperationError(
           reason:
@@ -171,7 +162,6 @@ extension JobRun {
         + "rerun or force a step before it")
   }
 
-  /// 終わっていた実行は、受け付けからやり直す。順番とリソースを、終わったときに手放しているため。
   private mutating func resume(wasEnded: Bool) {
     if !steps.values.contains(where: \.state.isCancelled) { reason = nil }
     guard wasEnded else { return settle() }
@@ -181,7 +171,6 @@ extension JobRun {
 }
 
 extension JobRun {
-  /// 続きから動く、前に呼んだ実行。キーは、呼ぶステップ。終わった実行では、呼ぶ側のやり直しで続きから動くときのもの。
   public var callsToContinue: [String: UUID] {
     var next = self
     if isEnded, (try? next.restart(from: nil)) == nil { return [:] }

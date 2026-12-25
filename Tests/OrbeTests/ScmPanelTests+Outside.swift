@@ -3,15 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 自分が押していない変化（端末での `git add`・外でのコミット）とコミット・amend・コミットしてプッシュ・取り消し（実 git）
-/// ——変化がまだ行に出ていない間に押す、または ▾ を開いた後に変化があると、何も書かずに断る。
-///
-/// 壊れると何が起きるか。端末やエージェントがステージしたファイル（秘密のファイルを含みうる）や見えていないコミットの上に
-/// コミットが重なり、コミットしてプッシュなら remote にも届く。見えていないコミットを amend で書き換え、取り消しで外す。
 extension ScmPanelTests {
-  /// 外の `git add` で断られたコミットを、断った後、行が追いつく前に押し直しても、また何も書かずに断る——何も
-  /// 書かずに断ったコミットは、先にステージする行を書いたことにならない。先のステージの後で hook に拒まれたコミットの
-  /// 押し直しは、自分のステージを数えて通る。コミットとコミットしてプッシュは 1 段目の終わりを別の道で知らせる。
   func testPressingAgainRightAfterAFailedCommitCountsOnlyTheStageItWrote() throws {
     let actions: [(SourceControl.Kind, (ScmPanel) -> Void)] = [
       (.commit, { $0.commitSnapshot().commit() }),
@@ -62,8 +54,6 @@ extension ScmPanelTests {
     }
   }
 
-  /// ▾ を開いている間に外でコミットされ、行がそれに追いついてから選んだ amend・コミットしてプッシュ・取り消しも、何も
-  /// 書かずに断る——選んだのは開いた時点の姿で、開いている間の外のコミットは見えていない。
   func testMenuItemsChosenAfterAnOutsideCommitWhileTheMenuIsOpenAreRefused() throws {
     let actions: [(String, (ScmCommitSnapshot) -> Void)] = [
       ("amend", { $0.amend() }), ("commitAndPush", { $0.commitAndPush() }),

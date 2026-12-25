@@ -4,12 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 先の予定の一覧と、一覧のとおりの起動。時刻は 2027-01-15（金）の UTC で書く。
-///
-/// 壊れると何が起きるか: 毎週や毎月のジョブが、記録も残さずに起動しない。休業日にした日に起動する。定義を直した後も、古い予定が
-/// 一覧に出続ける。
 extension JobRunnerTests {
-  /// 次に評価する時刻は 1 日先までしか計算しないので、それより先の予定は、途中の評価をつないで起動する。
   func testATimeDaysAheadIsListedAndStarts() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -26,7 +21,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try settledHistory("job"), ["night 22:00Z succeeded"])
   }
 
-  /// 受け付ける順が崩れると、「すべて補完」の回が古い順に動かず、`cancelPrevious` のジョブでは、古い回が新しい回を中断する。
   func testTimesOfSeveralTriggersAreListedAndStartInOrder() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -50,7 +44,6 @@ extension JobRunnerTests {
       ])
   }
 
-  /// 予定にある回への変更は残り、無くなった回への変更は効かない。
   func testChangingTheCalendarOrTheJobChangesTheListAtOnce() throws {
     openRunner { Self.at("08:00") }
     func register(at times: [String]) throws {

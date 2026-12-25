@@ -2,11 +2,9 @@ import SwiftUI
 
 @testable import Orbe
 
-/// 各シーンの見た目検証用 fixture（gallery が PNG に描いて状態ごとの描画を確認する）。
 @MainActor
 enum DesignSceneFixtures {
 
-  /// WorkspaceSwitcher シーンの PaletteModel。
   static func workspaceModel() -> PaletteModel {
     let model = PaletteModel()
     model.fieldVisible = true
@@ -26,20 +24,16 @@ enum DesignSceneFixtures {
       row("api-gateway", [("working", 2), ("done", 3)], "~/work/api-gw"),
       row("notes", [("idle", 1)], "~/notes"),
       row("api-docs", [("waiting", 1), ("done", 2)], "~/work/api-docs"),
-      // 一覧末尾に常設の作成導線行（破線罫線・accent 文字）。
       .init(label: "＋ 新規ワークスペース — パスから作成", createStyle: true),
     ]
     model.selected = 0
     return model
   }
 
-  /// worktree パレットシーンの WorktreePaletteModel（Claude Design の見本の「すべて・空入力」）。本体の行が選ばれる。
-  /// live git は呼び出さず、見本の一覧の元（`WorktreePaletteSource.designSample`）を通す。
   static func worktreePaletteModel() -> WorktreePaletteModel {
     worktreePaletteModel(from: .designSample)
   }
 
-  /// Branches を選んだところ（見本の「Branches」）。未 checkout のローカルブランチの行を選ぶ。
   static func worktreePaletteBranchModel() -> WorktreePaletteModel {
     let model = worktreePaletteModel()
     model.selectCategory(.branches)
@@ -49,8 +43,6 @@ enum DesignSceneFixtures {
     return model
   }
 
-  /// 新しいブランチ名を打ったところ（見本の「ブランチ名入力」）。作成行が選ばれ、下部プレビューにベースの
-  /// 選択肢（前回 / 既定 / 現在 / ほか…）が出る。
   static func worktreePaletteNewBranchModel() -> WorktreePaletteModel {
     let model = worktreePaletteModel()
     model.query = "feat/base-picker"
@@ -59,7 +51,6 @@ enum DesignSceneFixtures {
     return model
   }
 
-  /// 作成行の「<ベース> から」から入ったベースを選ぶ画面。
   static func worktreePaletteBasePickerModel() -> WorktreePaletteModel {
     let model = worktreePaletteNewBranchModel()
     if let index = model.items.firstIndex(where: \.isCreate) {
@@ -68,26 +59,22 @@ enum DesignSceneFixtures {
     return model
   }
 
-  /// git でない場所で開いたところ（「このディレクトリ」の 1 行だけの小さいカード）。
   static func worktreePaletteDirectoryModel() -> WorktreePaletteModel {
     worktreePaletteModel(from: .directory(NSHomeDirectory() + "/Downloads"))
   }
 
-  /// worktree 作成中（prepareDirectory 待機）。フッターにスピナ＋「作成中…」を出し入力を受け付けない。
   static func worktreePalettePreparingModel() -> WorktreePaletteModel {
     let model = worktreePaletteModel()
     model.isPreparing = true
     return model
   }
 
-  /// 初回ロード中（最初の組み直し前）のスケルトン表示。
   static func worktreePaletteSkeletonModel() -> WorktreePaletteModel {
     let model = WorktreePaletteModel(openedAt: designOpenedAt)
     setDesignTargets(model)
     return model
   }
 
-  /// 絞り込み中（`feat` で一致した行だけが残る）。
   static func worktreePaletteFilteredModel() -> WorktreePaletteModel {
     let model = worktreePaletteModel()
     model.query = "feat"
@@ -95,7 +82,6 @@ enum DesignSceneFixtures {
     return model
   }
 
-  /// 絞り込みで 1 行も残らない（下部プレビューが「一致する項目がありません」）。作れない名前なので作成行も出ない。
   static func worktreePaletteNoMatchModel() -> WorktreePaletteModel {
     let model = worktreePaletteModel()
     model.query = "zzz no match"
@@ -103,14 +89,12 @@ enum DesignSceneFixtures {
     return model
   }
 
-  /// ペインの焦点が左レール（Branches を選んだまま `←` で左レールへ移ったところ）。
   static func worktreePaletteRailModel() -> WorktreePaletteModel {
     let model = worktreePaletteBranchModel()
     model.focusRail()
     return model
   }
 
-  /// 多件数（本体の高さを超えて内部スクロールへ回る回帰検証。長い branch 名で狭幅も試す）。
   static func worktreePaletteManyModel() -> WorktreePaletteModel {
     let home = NSHomeDirectory()
     let model = worktreePaletteModel(
@@ -132,11 +116,10 @@ enum DesignSceneFixtures {
               upstream: nil)
           }
         }))
-    model.jump(1)  // 末尾選択（scroll-to-end 到達の確認）
+    model.jump(1)
     return model
   }
 
-  /// 分割したファイル（+Clean 等）からも呼ぶ組み立て口。
   static func worktreePaletteModel(from source: WorktreePaletteSource) -> WorktreePaletteModel {
     let model = WorktreePaletteModel(openedAt: designOpenedAt)
     setDesignTargets(model)
@@ -144,10 +127,8 @@ enum DesignSceneFixtures {
     return model
   }
 
-  /// 見本を開いた時刻（クイック作成の仮の名前を撮るたびに変えない）。
   static let designOpenedAt = Date(timeIntervalSince1970: 1_780_000_000)
 
-  /// worktree パレットの起動先（claude 既定 / shell / codex / agy）。
   private static func setDesignTargets(_ model: WorktreePaletteModel) {
     model.setTargets(
       agents: ["claude", "codex", "agy"].map {
@@ -156,7 +137,6 @@ enum DesignSceneFixtures {
       defaultCommand: "claude")
   }
 
-  /// Autocomplete シーンの候補モデル（`git ch` の補完）。
   static func completionModel() -> CompletionListModel {
     let model = CompletionListModel()
     model.query = "ch"
@@ -170,20 +150,12 @@ enum DesignSceneFixtures {
     return model
   }
 
-  /// Autocomplete シーンのサイドカード。
   static func completionSideCard() -> CompletionSideCard {
     CompletionSideCard(
       name: "git checkout <branch>", kind: .subcommand,
       description: "ブランチを切り替える。最近のブランチ:")
   }
 
-  // MARK: - Update（Sparkle 実体なしで各状態を注入する）
-
-  /// 既定のリリースノート（3 分類・ユーザー語）。appcast description と同じ Markdown 形。
-  /// 箇条書きでない段落を 2 通り置いてある——本文として読ませる注意書きと、
-  /// 末尾の出典段落（GPL §6 表記）。段落の描かれ方をここで見る。
-  /// 「改善」だけ項目を 2 つ持ち、うち 1 つは折り返す長さ——項目間の間隔と、
-  /// 折り返した行が `＋` の下へ回り込まず本文の左端で揃うことをここで見る。
   static let updateSampleNotes = """
     ### 新機能
     - タブからそのまま使える `orbe` コマンドを同梱しました
@@ -198,8 +170,6 @@ enum DesignSceneFixtures {
     ソース: https://github.com/nakashima-takeo/orbe/tree/v0.2.0
     """
 
-  /// 項目の多いノート（3 分類・11 項目）。シートが窓に収まりボタンが見えること、
-  /// 溢れた分がノート部の内部スクロールへ回ることをここで見る。
   static let updateLongSampleNotes = """
     ### 新機能
     - タブからそのまま使える `orbe` コマンドを同梱しました
@@ -219,15 +189,12 @@ enum DesignSceneFixtures {
     ソース: https://github.com/nakashima-takeo/orbe/tree/v0.2.0
     """
 
-  /// 「修正」だけのノート。分類が並び順ではなく見出しの語で決まること（先頭でも青＋`＋`にならない）を見る。
   static let updateFixOnlyNotes = """
     ### 修正
     - エージェント実行中にタブ表示が止まる問題を修正しました
     - 設定を閉じたあとフォーカスが戻らない問題を修正しました
     """
 
-  /// 規約外の見出しと見出し無しを含むノート。中立の `•` が最も細いマーカーなので、
-  /// 分類が変わっても項目本文の左端が動かないこと（マーカー列が固定幅であること）をここで見る。
   static let updateNeutralNotes = """
     - 見出しより前の項目
     ### 既知の問題
@@ -242,7 +209,6 @@ enum DesignSceneFixtures {
     return state
   }
 
-  /// 適用待ち（トースト・変更内容シート・設定の状態カードで使う）。v0.2.0 / 2026-07-13 / 13 MB。
   static func updateReadyState(notes: String = updateSampleNotes) -> UpdateState {
     let state = baseUpdateState()
     state.markReady(
@@ -261,36 +227,27 @@ enum DesignSceneFixtures {
     return state
   }
 
-  /// DL中 64%（`8.3 MB / 13 MB` mono 表記）。DL 中は Sparkle が確認を受け付けないため
-  /// 確認不可も張る（「今すぐ確認」行の減光と、理由を語るカードが同時に読めるか見る）。
   static func updateDownloadingState() -> UpdateState {
     let state = baseUpdateState()
-    state.beginDownload(version: "0.2.0")  // 実フローと同順（found→DL 開始、ready はまだ立たない）
+    state.beginDownload(version: "0.2.0")
     state.setExpectedLength(13_000_000)
     state.receiveData(length: 8_300_000)
     state.setCheckAvailability(.busy)
     return state
   }
 
-  /// 適用待ち＋確認不可（staged 済みに再確認は無意味）。「今すぐ確認」行の減光を見る。
   static func updateReadyBusyState() -> UpdateState {
     let state = updateReadyState()
     state.setCheckAvailability(.busy)
     return state
   }
 
-  /// 背景の定期確認が走っている最中（phase は idle のまま確認不可）。状態カードは「まだ確認して
-  /// いません」に留まり、進行中の確認は「今すぐ確認」行のスピナー＋「確認中…」だけが語る。
   static func updateBackgroundCheckingState() -> UpdateState {
     let state = baseUpdateState()
     state.setCheckAvailability(.busy)
     return state
   }
 
-  /// updater が動いていないビルド（起動ゲートを通らない dev ビルド）。状態カードは「このビルドでは
-  /// 更新を確認しません」（右端は空）で、確認は走らないので「今すぐ確認」行は「確認中…」を名乗らず
-  /// 減光だけになる——`updateBackgroundCheckingState` との差がここで出る。
-  /// 確認が走らない＝最終確認時刻を持たないため、情報行は「最終確認: —」になる。
   static func updateUnavailableState() -> UpdateState {
     let state = UpdateState(currentVersion: "0.1.0")
     state.setCheckAvailability(.unavailable)
@@ -309,15 +266,10 @@ enum DesignSceneFixtures {
     return state
   }
 
-  /// 起動直後（確認は走れるが、まだ一度も結果を得ていない）。
-  /// 「まだ確認していません」＋「最終確認: —」を見る。
   static func updateNeverCheckedState() -> UpdateState {
     UpdateState(currentVersion: "0.1.0")
   }
 
-  /// 設定パレットをアップデートセクションへ潜らせたモデル（gallery/flow が状態カードを撮る）。
-  /// - Parameter selectCheckNow: 末尾の「今すぐ確認」行を選択する。行が器の高さ上限を超える状態
-  ///   （適用待ち）で、その行が見えているスクロール位置＝押そうとしている状況を撮るために使う。
   static func updateSettingsModel(_ state: UpdateState, selectCheckNow: Bool = false)
     -> SettingsPaletteModel
   {

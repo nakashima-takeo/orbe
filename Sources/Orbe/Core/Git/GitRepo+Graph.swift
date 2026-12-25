@@ -1,11 +1,7 @@
 import Foundation
 
-// MARK: - コミットグラフ
-
-/// コミットの列（トポロジー順）と、その先があるか。
 struct GitCommitGraph: Equatable {
   let commits: [GitGraphCommit]
-  /// `limit` より先にもコミットがある（件数を増やして頭から読み直せば出る）。
   let hasMore: Bool
 }
 
@@ -15,18 +11,13 @@ struct GitGraphCommit: Equatable {
   let author: String
   let authoredAt: Date?
   let isMerge: Bool
-  /// 指しているローカルブランチ（`refs/heads/` を除いた名前）。
   let localBranches: [String]
-  /// 指している remote 追跡ブランチ（`refs/remotes/` を除いた名前。`<remote>/HEAD` は含まない）。
   let remoteBranches: [String]
-  /// どれかの remote 追跡ブランチから届く。
   let isPushed: Bool
 }
 
-/// remote 追跡ブランチから届かない未 push コミットの列（トポロジー順）と、その先があるか。
 struct GitUnpushedCommits: Equatable {
   let commits: [GitUnpushedCommit]
-  /// `limit` より先にも未 push コミットがある。
   let hasMore: Bool
 }
 
@@ -39,12 +30,6 @@ struct GitUnpushedCommit: Equatable {
 }
 
 extension GitRepo {
-  /// HEAD と、在れば upstream から届くコミットを、新しい側から最大 `limit` 件。読めなければ nil。
-  ///
-  /// 書式を明示し、署名の表示・色・出力の文字コードを封じる（ユーザーの `log.showSignature` 等で出力が変わらない）。
-  /// 指しているブランチ名は装飾の文字列（`HEAD -> `・`tag: ` が混ざり、名前に `,` が入りうる）を割らずに ref から別に
-  /// 引く。push 済みかは、表示する分から remote 追跡ブランチに届かない分を引くので、その手間は表示する分と未 push の分に
-  /// 比例する（履歴全体を歩かない）。
   func commitGraph(limit: Int, completion: @escaping (GitCommitGraph?) -> Void) {
     runner.run(["rev-parse", "--symbolic-full-name", "@{upstream}"], cwd: root) { output in
       let upstream = output.stdoutText.trimmingCharacters(in: .newlines)
@@ -68,22 +53,18 @@ extension GitRepo {
     }
   }
 
-  /// `git log` が失敗したとき、初回コミット前の 0 件か読み取り失敗かを `HEAD^{commit}` の有無で分ける。
   private func probeEmptyGraph(completion: @escaping (GitCommitGraph?) -> Void) {
     probeUnbornHead { unborn in
       completion(unborn ? GitCommitGraph(commits: [], hasMore: false) : nil)
     }
   }
 
-  /// `HEAD^{commit}` が存在しないだけの初回コミット前状態（終了コード 1）かを返す。
   private func probeUnbornHead(completion: @escaping (Bool) -> Void) {
     runner.run(["rev-parse", "-q", "--verify", "HEAD^{commit}"], cwd: root) { probe in
       completion(probe.exited && probe.status == 1)
     }
   }
 
-  /// HEAD から届き、かつどの remote 追跡ブランチからも届かない未 push コミットを新しい側から最大 `limit` 件読む。
-  /// 初回コミット前は空、読み取り失敗は nil を返す。
   func unpushedCommits(limit: Int, completion: @escaping (GitUnpushedCommits?) -> Void) {
     guard limit >= 0 else { return completion(GitUnpushedCommits(commits: [], hasMore: false)) }
     runner.run(
@@ -112,7 +93,6 @@ extension GitRepo {
       })
   }
 
-  /// `oid` が `HEAD` または（設定されていれば）`@{upstream}` の祖先かを返す。判定不能時は nil。
   func isCommitInGraphScope(_ oid: String, completion: @escaping (Bool?) -> Void) {
     isAncestor(oid, of: "HEAD") { inHead in
       guard let inHead else { return completion(nil) }
@@ -127,7 +107,6 @@ extension GitRepo {
     }
   }
 
-  /// `oid` が `base..head`（`head` の祖先かつ `base` の祖先ではない）に属するかを返す。判定不能時は nil。
   func isCommitInRange(
     _ oid: String, after base: String, upTo head: String, completion: @escaping (Bool?) -> Void
   ) {
@@ -157,8 +136,6 @@ extension GitRepo {
       completion: completion)
   }
 
-  /// HEAD のコミットと、それが push 済みか（`isPushed`）。グラフの口を通らないので、グラフの並べ替えの手間を払わない。
-  /// 初回コミット前・読めなければ nil。
   func headPush(completion: @escaping ((commit: String, isPushed: Bool)?) -> Void) {
     runner.run(["rev-parse", "-q", "--verify", "HEAD^{commit}"], cwd: root) { parsed in
       let commit = parsed.stdoutText.trimmingCharacters(in: .newlines)
@@ -169,8 +146,6 @@ extension GitRepo {
     }
   }
 
-  /// `revision` が push 済み（どれかの remote 追跡ブランチから届く）か。グラフの push 済み（`unpushed`）と同じ定義。手間は
-  /// `revision` と remote 追跡ブランチの分かれ目より新しい分（未 push の分と、remote 側で先に進んだ分）に比例する。
   func isPushed(
     _ revision: String, handle: GitRunner.Handle,
     completion: @escaping (Result<Bool, GitWriteFailure>) -> Void
@@ -183,7 +158,6 @@ extension GitRepo {
     }
   }
 
-  /// 読んだコミットに、指しているブランチと push 済みかと、浅い境界の `isMerge` 補完を添える（その先があるかの判定に 1 件多く読んである）。
   private func decorate(
     _ listed: [LoggedCommit], limit: Int, completion: @escaping (GitCommitGraph?) -> Void
   ) {
@@ -206,7 +180,6 @@ extension GitRepo {
     }
   }
 
-  /// 浅いクローン境界に含まれる表示対象 OID だけ `cat-file --batch` で生ヘッダの親数を確かめる（通常の非 shallow リポジトリではプロセスを起こさない）。
   private func shallowBoundaryMerges(
     in shown: [LoggedCommit], completion: @escaping ([String: Bool]) -> Void
   ) {
@@ -221,7 +194,6 @@ extension GitRepo {
       completion: completion)
   }
 
-  /// `git cat-file --batch` の出力から、各コミットの生ヘッダの `parent ` 行数が 2 以上かを引く。
   static func parseBatchCommitMerges(_ data: Data) -> [String: Bool] {
     var result: [String: Bool] = [:]
     var offset = data.startIndex
@@ -254,7 +226,6 @@ extension GitRepo {
     let subject: String
   }
 
-  /// `-z` と `%H%x00%an%x00%at%x00%P%x00%s`: 1 コミット 5 欄が NUL で続く。
   private static func parseLog(_ data: Data) -> [LoggedCommit] {
     let fields = data.split(separator: 0, omittingEmptySubsequences: false)
     guard fields.count >= 5 else { return [] }
@@ -269,7 +240,6 @@ extension GitRepo {
     }
   }
 
-  /// コミット → それを指すローカル / remote 追跡ブランチの名前。symref（`origin/HEAD`）は除く。
   private func branchTips(
     completion: @escaping ((local: [String: [String]], remote: [String: [String]])?) -> Void
   ) {
@@ -296,8 +266,6 @@ extension GitRepo {
     }
   }
 
-  /// remote 追跡 ref（`refs/remotes` の下の ref 名 → 指すオブジェクト）。読めなければ nil。値で読むので、pack-refs（値は
-  /// 変わらない）では変わらず、ref の形式（files・reftable）に依らない。
   func remoteTrackingRefs(completion: @escaping ([String: String]?) -> Void) {
     runner.run(
       ["for-each-ref", "--format=%(refname)%00%(objectname)", "refs/remotes"], cwd: root
@@ -312,7 +280,6 @@ extension GitRepo {
     }
   }
 
-  /// コミット `oid` に届く remote 追跡 ref の名前（`refs/remotes/` を含む）。読めなければ nil。
   func remoteTrackingRefs(
     containing oid: String, completion: @escaping ([String]?) -> Void
   ) {
@@ -324,7 +291,6 @@ extension GitRepo {
     }
   }
 
-  /// `oids` から届くコミットのうち、どの remote 追跡ブランチからも届かないもの。remote 追跡ブランチが無ければ git を起こさず全部。
   private func unpushed(
     _ oids: [String], hasRemotes: Bool, completion: @escaping (Set<String>?) -> Void
   ) {

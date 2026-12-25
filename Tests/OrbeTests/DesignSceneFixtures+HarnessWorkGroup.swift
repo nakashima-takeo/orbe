@@ -2,9 +2,7 @@ import Foundation
 
 @testable import Orbe
 
-/// 作業まとめ行（完了済みの複数ステップ・失敗バッジ・思考のみ・委譲ロール併記と展開ステップ行）の撮影用フィクスチャ。
 extension DesignSceneFixtures {
-  /// 追加・削除・文脈・省略行・表示幅を超える長い行を含み、省略行の前後で行番号の桁数が変わる差分。
   static let harnessDiffSample: (old: String, new: String) = {
     var old = (1...106).map { "  static let row\($0) = HarnessStreamRow(index: \($0))" }
     var new = old
@@ -18,7 +16,6 @@ extension DesignSceneFixtures {
     return (old.joined(separator: "\n") + "\n", new.joined(separator: "\n") + "\n")
   }()
 
-  /// 4 ターンの会話。最終ターンは確定済みステップが作業まとめ行へ畳まれ、進行中ツールは末尾進行中 1 行へ表示される。
   static func harnessWorkGroupModel() -> HarnessStreamModel {
     harnessLiveStageModel(
       sessions: [
@@ -36,8 +33,6 @@ extension DesignSceneFixtures {
       hasRunningTurn: true)
   }
 
-  /// 実行中ターンを 1 段進める（進行中の Bash が確定し、次の Edit が進行中になる）。実エンジンと同じ順序で
-  /// 確定追記・進行中変更・ライブ進捗を通知し、展開状態の維持を撮る。
   static func advanceHarnessWorkGroupRunningTurn(_ model: HarnessStreamModel) {
     guard let source = model.previewSource else { return }
     let runningSteps =

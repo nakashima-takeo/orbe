@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// CLI 詳細面の下段に表示する「検出と版の内訳」「手動導入の案内」カードビュー。
 struct HarnessAdapterDetailInfoView: View {
   let model: HarnessAdapterRows.DetailInfoModel
 

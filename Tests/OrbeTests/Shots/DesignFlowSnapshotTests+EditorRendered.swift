@@ -5,10 +5,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 整形表示の flow。`editor_rendered` は本文の姿・横にはみ出す表とコード・コード表示への切り替え・検索中・リンクのホバーを、
-/// `editor_rendered_remote` は読み込んでいない外部の画像の枠と、狭い幅の姿と、枠のホバーを、`editor_rendered_svg` は透明な所の
-/// ある絵・本体より大きい絵・出せない SVG を、`editor_rendered_bar` は今の文書への操作のボタンの名前と、仮の文書の札と検索の欄が
-/// 並ぶ姿・狭い幅の姿を撮る。
 extension DesignFlowSnapshotTests {
   func testEditorRendered() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")

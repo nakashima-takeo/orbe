@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessLiveStateTests` 用のゲート付き Python ACP スタブとスクリプト子セッション起動ヘルパー。
 extension HarnessLiveStateTests {
   func openHubWithScriptedChild(
     registry: HarnessHubRegistry,

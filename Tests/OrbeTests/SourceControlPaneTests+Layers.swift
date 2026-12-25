@@ -4,12 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 変更とグラフのタブ（エディター面に結んだパネル）——グラフのタブへ替えると、焦点のあった変更の列か絞り込みの欄から本文へ
-/// 焦点を移してから隠す。cd で根が変わってパネルが作り直されるときも、上のバーでほかの画面へ移ってパネルが隠れるときも、
-/// コミットのポップアップの欄か列に焦点があれば、同じく本文へ焦点を移す。グラフのタブで上のバーから Changes を出し直すと
-/// コミットの列へ焦点が移り、タブを戻しただけでは焦点を奪わない。グラフの列の「さらに表示」で 50 件の先のコミットが出る。
 extension SourceControlPaneTests {
-  /// 変更 a.txt・b.txt の列と、1 コミットのグラフの行の組が出た面。
   private func layersPane() throws -> Hosted {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -24,8 +19,6 @@ extension SourceControlPaneTests {
     return hosted
   }
 
-  /// 変更の列か絞り込みの欄に焦点がある状態でグラフのタブへ替えると、列と欄が窓から外れる前に焦点が本文へ移る。選択は残り、
-  /// 変更のタブへ戻した後に列を押せば列が焦点を取り直す。
   func testShowingTheGraphMovesTheFocusFromTheListOrTheFilterToTheBody() throws {
     for inList in [true, false] {
       let place = inList ? "列" : "欄"
@@ -62,8 +55,6 @@ extension SourceControlPaneTests {
     }
   }
 
-  /// コミットのポップアップの欄か変更の列に焦点がある間に cd で根が変わっても、焦点は面の焦点の行き先へ戻る（作り直される
-  /// パネルと一緒に窓へ落ちない）。
   func testChangingTheRootWithTheFocusInThePanelReturnsItToTheBody() throws {
     for inList in [false, true] {
       let place = inList ? "列" : "欄"
@@ -79,8 +70,6 @@ extension SourceControlPaneTests {
     }
   }
 
-  /// コミットのポップアップの欄か変更の列に焦点がある間に上のバーでほかの画面へ移っても、焦点は面の焦点の行き先へ戻る
-  /// （隠れるポップアップ・パネルと一緒に窓へ落ちない）。
   func testHidingThePanelWithTheFocusInItReturnsItToTheBody() throws {
     for inList in [false, true] {
       let place = inList ? "列" : "欄"
@@ -95,8 +84,6 @@ extension SourceControlPaneTests {
     }
   }
 
-  /// グラフのタブのまま上のバーで Changes を出し直すとコミットの列へ焦点が移り、変更のタブへ戻すと本文へ焦点を移す
-  /// （変更の列へ焦点を奪わない）。
   func testSwitchingToChangesOnGraphTabFocusesCommitListAndSwitchingBackKeepsBodyFocus() throws {
     let hosted = try layersPane()
     let scm = hosted.scm
@@ -115,7 +102,6 @@ extension SourceControlPaneTests {
     XCTAssertTrue(hosted.window.firstResponder === hosted.pane.focusTarget)
   }
 
-  /// グラフの列の「さらに表示」を押すと 50 件の先のコミットが出て、変更の列の選択はそのまま保たれる。
   func testPressingShowMoreInTheGraphLoadsOlderCommits() throws {
     let repo = try TempGitRepo()
     for n in 1...ScmPanel.graphPage {
@@ -157,9 +143,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(scm.selection, selected)
   }
 
-  /// 焦点が本文にあり `reclaimSidebarFocus()` が列の焦点を外さない前提でも、両方向のタブ切替で `willChangeTab()` が
-  /// 未適用の焦点要求・絞り込み欄の焦点フラグ・待っている間引きの開きを一括で捨てる（どちらの向きも、タブを替えなければ
-  /// 遅延開きが発火することを先に確かめる）。
   func testSwitchingTabDropsPendingThrottledNavigationInBothTabs() throws {
     let repo = try TempGitRepo()
     let firstOid = repo.head()
@@ -177,7 +160,6 @@ extension SourceControlPaneTests {
       until: { scm.changes.changes.count == 2 && scm.commitTree.commits.count == 2 },
       "前提: 変更 2 件とコミット 2 件")
 
-    // 変更タブ側: 本文焦点（focusIsInSourceControl == false）で陽性対照を確かめてから、タブ切替の破棄を見る。
     hosted.window.makeFirstResponder(pane.focusTarget)
     XCTAssertFalse(pane.focusIsInSourceControl, "前提: reclaimSidebarFocus 頼みでない")
     XCTAssertNil(pane.heldListFocus, "前提: 焦点の預かり無し")
@@ -207,7 +189,6 @@ extension SourceControlPaneTests {
     try assertGraphTabSwitchDropsThrottle(hosted, firstOid: firstOid, secondOid: secondOid)
   }
 
-  /// グラフタブ側: 本文焦点で陽性対照を確かめてから、変更タブへの切替が待っている開きと焦点要求を捨てることを見る。
   private func assertGraphTabSwitchDropsThrottle(
     _ hosted: Hosted, firstOid: String, secondOid: String
   ) throws {
@@ -244,8 +225,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(editor.commitOid(in: .changesCommit), firstOid, "隠れたグラフタブの遅延開きが暴発しない")
   }
 
-  /// グラフのコミット列で ↓ を押し続けている間（および離した直後）に列の外（左列の境のハンドル）を押すと、
-  /// 列に焦点が残る押下であっても `pressWillArrive` が待っていたコミット開きを捨て、窓が閉じても元のコミットから入れ替わらない。
   func testPressingOutsideGraphListDropsPendingCommitOpen() throws {
     for released in [false, true] {
       let repo = try TempGitRepo()
@@ -283,8 +262,6 @@ extension SourceControlPaneTests {
     }
   }
 
-  /// グラフタブのコミット列に焦点があるときの ⌘↑ はコミットのポップアップを開き、esc で閉じると焦点はグラフの列へ戻る。
-  /// 絞り込みの欄（変更タブ）に焦点があるときの ⌘↑ は開かない。
   func testCommandUpInGraphListOpensCommitPopupAndEscapeReturnsToTheList() throws {
     let hosted = try layersPane()
     let pane = hosted.pane

@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ⇧⌘T 一覧の導出（pure）。壊れると別 workspace で閉じたものが混ざるか、並びが古い順になる。
 final class ClosedAgentsSnapshotTests: OrbeTestCase {
   private let base = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -45,9 +44,6 @@ final class ClosedAgentsSnapshotTests: OrbeTestCase {
       "一致する workspace が無ければ空")
   }
 
-  /// 端末ログとハーネス会話 DB の閉鎖済み会話を `closedAt` 降順で統合し、
-  /// `workspaceId` または `workspaceRootPath` 一致で抽出し、`openConversationIds` を除外し、
-  /// `closure.title ?? summary.title` と日英 `agentLabel` を返す。
   func testMergesTerminalAndHarnessClosedConversationsWithWorkspaceMatchAndExclusions() {
     let wsId = UUID()
     let idMatch = UUID()

@@ -3,17 +3,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 書き込みを止める手。利用者が起こした書き込みは無出力で打ち切らず、止めるまで待つ（人が見ていない裏の fetch は打ち切る）。
-/// 止めれば「止めた」で返り、`index.lock` を残さない。順番待ちの書き込みは、前の書き込みの終わりを待たずに git を起こさない
-/// まま「止めた」で返る。
-///
-/// 壊れると何が起きるか。署名の pin 入力や重い hook の最中のコミットが 2 分で黙って切られる・止めても返らない・
-/// 止めた後に `index.lock` が残って以後の git が全部落ちる・止めたはずのステージが後で走る。応答しない remote への裏の
-/// fetch が返らず、そのリポジトリの自動 fetch が止まったままになる。
 @MainActor
 final class RootFilesWriteStopTests: OrbeTestCase {
   private var fixture: GitHangFixture!
-  /// 根のサービスの git を走らせる runner の時計。本番の無出力の上限は、これを進めたときにだけ来る。
   private let clock = ManualClock()
 
   override func setUpWithError() throws {
@@ -36,7 +28,6 @@ final class RootFilesWriteStopTests: OrbeTestCase {
     XCTAssertTrue(fixture.git(["add", "a.txt"]).isSuccess)
   }
 
-  /// 止めた書き込みが「止めた」で返り、`index.lock` を残さず、後続の git が通る。
   private func assertStopped(
     _ write: RootFiles.Write, _ outcome: WriteOutcome, file: StaticString = #filePath,
     line: UInt = #line
@@ -53,8 +44,6 @@ final class RootFilesWriteStopTests: OrbeTestCase {
       fixture.git(["status", "--porcelain"]).isSuccess, "後続の git が通る", file: file, line: line)
   }
 
-  /// 書き込みの待ち手が期限なしで眠り、打ち切りの上限を過ぎるまで時刻を進めても眠ったままであること。同じ時計では、根の監視が
-  /// 起こす status の取り直し（上限つき）も眠りうるので、時計の上の全部ではなく、書き込みの待ち手だけを見る。
   private func assertNotTimedOut(file: StaticString = #filePath, line: UInt = #line) {
     guard let write = clock.awaitSleeper(until: nil) else {
       return XCTFail("書き込みの待ち手は期限なしで眠る", file: file, line: line)
@@ -65,7 +54,6 @@ final class RootFilesWriteStopTests: OrbeTestCase {
       line: line)
   }
 
-  /// clean filter で止まったステージは index.lock を握ったまま——止めれば git が自分で外す。
   func testStoppingAHangingStage() throws {
     let filter = try fixture.installScript("hang-filter.sh", body: fixture.waitingBody)
     XCTAssertTrue(fixture.git(["config", "filter.hang.clean", filter]).isSuccess)
@@ -79,7 +67,6 @@ final class RootFilesWriteStopTests: OrbeTestCase {
     assertStopped(write, outcome)
   }
 
-  /// 進捗の行は、push が終わるのを待たずに届く。
   func testStoppingAHangingPush() throws {
     let bare = fixture.dir.appendingPathComponent("origin.git").path
     XCTAssertTrue(fixture.git(["init", "-q", "--bare", bare]).isSuccess)
@@ -94,8 +81,6 @@ final class RootFilesWriteStopTests: OrbeTestCase {
     assertStopped(write, outcome)
   }
 
-  /// 無出力の上限を過ぎても、書き込みは打ち切られない。同じ runner の観測（smudge で止まった版の本文）は
-  /// 打ち切られる——分かれ目は「止められる人が見ているか」。
   func testWritesAreNotTimedOutButObservationIs() throws {
     try fixture.installHook("pre-commit", body: fixture.waitingBody)
     try stageChange()
@@ -125,7 +110,6 @@ final class RootFilesWriteStopTests: OrbeTestCase {
     XCTAssertEqual(outcome.failure, .cancelled)
   }
 
-  /// 裏の fetch（人が見ていない）は、相手が無出力のまま返らなければ、止めなくても打ち切られて返る。
   func testAnUnattendedFetchIsTimedOut() throws {
     let helper = try fixture.installScript("hang-remote.sh", body: fixture.waitingBody)
     XCTAssertTrue(fixture.git(["config", "protocol.ext.allow", "always"]).isSuccess)
@@ -141,7 +125,6 @@ final class RootFilesWriteStopTests: OrbeTestCase {
     XCTAssertNotEqual(outcome.failure, .cancelled)
   }
 
-  /// 人の fetch（見ている手）は、相手が無出力のまま返らなくても打ち切らず、止めるまで待つ。
   func testAHumanFetchIsNotTimedOut() throws {
     let helper = try fixture.installScript("hang-remote.sh", body: fixture.waitingBody)
     XCTAssertTrue(fixture.git(["config", "protocol.ext.allow", "always"]).isSuccess)
@@ -152,8 +135,6 @@ final class RootFilesWriteStopTests: OrbeTestCase {
     assertStopped(write, outcome)
   }
 
-  /// 書き込みが残っている間は、握る者が離れても根のサービスは生きていて（同じ根なら同じもの）完了を返し、走っていたものも
-  /// 止めた順番待ちも返り終われば離れる（監視が残らない）。
   func testAServiceLivesUntilItsWritesReturn() throws {
     try fixture.installHook("pre-commit", body: fixture.waitingBody)
     try stageChange()
@@ -177,7 +158,6 @@ final class RootFilesWriteStopTests: OrbeTestCase {
     pumpMain(until: { observed == nil }, "返り終われば離れる")
   }
 
-  /// 順番待ちの書き込みを止めると、前の書き込み（返らない hook）の終わりを待たずに「止めた」で返り、git を起こさない。
   func testStoppingAQueuedWriteReturnsAtOnceWithoutRunningGit() throws {
     try fixture.installHook("pre-commit", body: fixture.waitingBody)
     try stageChange()

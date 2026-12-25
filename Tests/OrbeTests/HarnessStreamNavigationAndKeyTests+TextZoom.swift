@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 文字サイズを変えたときの会話ストリームの位置と、画面ごとのキーの受け付け。
-///
-/// 壊れると何が起きるか。最新の回答を読んでいる最中に拡大すると、下端の手前へずれて追従が止まる。読み返している途中で
-/// 変えると下端へ引き戻される。状態パネルで押した文字サイズのキーが、後で開いた会話の文字の大きさを変えている。Esc の後に
-/// 文字サイズを変え、もう一度 Esc を押すと、実行中の作業が中断される。
 extension HarnessStreamNavigationAndKeyTests {
   func testTextZoomKeepsTheBottomWhilePinned() throws {
     let model = makeKeyboardScrollModel(turnCount: 60, longTailCount: 2)

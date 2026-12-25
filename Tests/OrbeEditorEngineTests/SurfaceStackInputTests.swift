@@ -5,8 +5,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の並びの入力——点を持つ出来事は点の下の面へ、キーと IME はキーの行き先の面へ届く。並びは、30 行の面（高さ 540）・
-/// 高さ 50 の空き・40 行の面（上端 590）で、見えている高さは 800。
 @MainActor
 final class SurfaceStackInputTests: EngineTestCase {
   private let topB = 590.0
@@ -21,14 +19,12 @@ final class SurfaceStackInputTests: EngineTestCase {
     window.isReleasedWhenClosed = false
     window.contentView = s.stack.view
     window.makeFirstResponder(s.stack.responder)
-    // 出さない窓は key にならないので、焦点は手で渡す。
     s.stack.place.updateFocus(true)
     s.stack.flush()
     addTeardownBlock { @MainActor in window.contentView = nil }
     return s
   }
 
-  /// 区画の上端 `top` の面 `opened` の行・桁（半角）の点（並びの view の座標）。
   private func point(_ s: Stacked, _ opened: Opened, top: Double, row: Int, column: CGFloat)
     -> CGPoint
   {
@@ -122,9 +118,6 @@ final class SurfaceStackInputTests: EngineTestCase {
       "キーの行き先でない面の上は答えない")
   }
 
-  /// `redrawZone` がボタン差し替え後のホバーとカーソルを同期再評価し（高さの変わらない描き直しで、同じ id のボタンが
-  /// 動いただけでも）、`hover(at:)` の中の `redrawZone` は当たりが変わっても引き直さない（ホバーを移している最中なので、
-  /// 直接のホバーを消さない）。
   func testRedrawZoneResyncsHoverAndGuardsHoverReentrancy() throws {
     @MainActor
     final class SwappableZone: SurfaceZone {
@@ -133,7 +126,6 @@ final class SurfaceStackInputTests: EngineTestCase {
       var cursor: NSCursor = .pointingHand
       var events: [ZoneEvent] = []
       var redraw: ((SurfaceZone) -> Void)?
-      /// 入ったら形を変えてから描き直す（当たりの変わる描き直し）。
       var reshapesOnEnter = false
 
       func picture(width: CGFloat) -> ZonePicture {
@@ -171,7 +163,6 @@ final class SurfaceStackInputTests: EngineTestCase {
       layout: StackLayout())
     stack.flush()
 
-    // 直接 stack.hover(at:) の内部で当たりの変わる redrawZone が呼ばれても window.pointer（枠外）で引き直さない
     let pt = CGPoint(x: 22, y: 15)
     zone.reshapesOnEnter = true
     stack.hover(at: pt)
@@ -179,7 +170,6 @@ final class SurfaceStackInputTests: EngineTestCase {
     XCTAssertEqual(stack.cursor(at: pt), NSCursor.crosshair, "前提: 入った知らせで当たりの変わる描き直しをした")
     XCTAssertEqual(zone.events, [.entered("a")], "ホバーを移す間の描き直しは引き直さず、直接ホバーが維持される")
 
-    // window.pointer がボタン上にある状態で redrawZone するとボタン切替を同期再評価する
     window.pointer = stack.view.convert(pt, to: nil)
     zone.events.removeAll()
     zone.buttonID = "b"

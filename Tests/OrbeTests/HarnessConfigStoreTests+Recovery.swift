@@ -4,10 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス設定 DB の起動時 FS 非依存全列検証・`config-broken-*` 退避分離・排他ロック・
-/// 非破損ロールバック・運転中破損の fail-closed キャッシュ消去と `onFault` 1 回通知を守る。
 extension HarnessConfigStoreTests {
-  /// 起動時全列検証に違反する行（ラベルと、空 DB へ流し込む SQL）。
   private static var startupViolations: [(String, String)] {
     [
       (
@@ -82,8 +79,6 @@ extension HarnessConfigStoreTests {
     ]
   }
 
-  /// 起動時全列検証に違反する行があると `config-broken-*` へ退避して空 DB を再作成し、
-  /// 兄弟 `conversations/` には触れない。
   func testStartupColumnViolationsQuarantineWithoutTouchingConversations() throws {
     for (label, sql) in Self.startupViolations {
       let harnessDir = TestScratch.caseDir.appendingPathComponent("q-\(label)", isDirectory: true)
@@ -110,7 +105,6 @@ extension HarnessConfigStoreTests {
     }
   }
 
-  /// 起動時検証はファイルシステムを参照せず、不在パスや symlink に差し替わった正準パスでも誤退避しない。
   func testStartupValidationDoesNotQuarantineMissingOrSymlinkedCanonicalPaths() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("fs-indep/config", isDirectory: true)
     let realTarget = TestScratch.caseDir.appendingPathComponent("sym-target", isDirectory: true)
@@ -138,7 +132,6 @@ extension HarnessConfigStoreTests {
     XCTAssertTrue(reopened.isRepositoryTrusted(scope: symlinkScope))
   }
 
-  /// 排他ロック中は 2 つ目の接続を退避せず拒否し、`close()` はキャッシュを空にしてロックを解放する。
   func testExclusiveLockRefusesSecondStoreAndCloseClearsCachesIdempotently() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("lock/config", isDirectory: true)
     let scope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/locked"))
@@ -177,7 +170,6 @@ extension HarnessConfigStoreTests {
       third.trustedSharedInstructionDigest(scope: scope, file: .claudeMd), Self.digest1)
   }
 
-  /// 非破損のトランザクション失敗はメモリキャッシュを維持し `onFault` を鳴らさない。
   func testNonBrokenWriteFailurePreservesMemoryAndStaysAvailable() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("abort/config", isDirectory: true)
     let seed = HarnessConfigStore.open(folder: folder)
@@ -210,7 +202,6 @@ extension HarnessConfigStoreTests {
     XCTAssertEqual(faults, [])
   }
 
-  /// 運転中破損時は接続と信頼／プラグイン有効状態／優先順キャッシュを空にして `onFault` を 1 回だけ通知し、原本を退避しない。
   func testRuntimeCorruptionClearsCachesFaultsOnceWithoutQuarantine() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("corrupt/config", isDirectory: true)
     let scope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/corrupt"))

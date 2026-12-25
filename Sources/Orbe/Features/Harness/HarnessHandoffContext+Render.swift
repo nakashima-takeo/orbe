@@ -1,6 +1,5 @@
 import Foundation
 
-/// 引き継ぎ文脈の文字列化。信頼済みヘッダ → 開始タグ → 無害化データ本文 → 終了タグの固定構造で、全体を上限内に収める。
 extension HarnessHandoffContext {
   static let childExcerptBytes = 400
   static let childExcerptLines = 6
@@ -15,7 +14,6 @@ extension HarnessHandoffContext {
     let excerpt: String
   }
 
-  /// 信頼済みヘッダに書く事実（引き継ぎ元と、子セッションならその ID）。
   struct HeaderFacts {
     let targetId: String?
     let fromKind: HarnessAgentKind
@@ -30,7 +28,6 @@ extension HarnessHandoffContext {
     let turns: [Turn]
   }
 
-  /// 本文にノンスがリテラルで現れない限り 1 回で確定する。3 要素がすべて空なら追記しない。
   static func render(
     _ parts: HandoffParts,
     header facts: HeaderFacts,
@@ -95,7 +92,6 @@ extension HarnessHandoffContext {
     return (sections.joined(separator: "\n\n"), turns.count)
   }
 
-  /// 見出しと各行を予算内で並べ、収まらなかった件数を「ほか N 件」で示す。
   private static func renderList(
     heading: String,
     lines: [String],
@@ -150,7 +146,6 @@ extension HarnessHandoffContext {
       heading: "## 継続可能な子セッション", lines: lines, total: total, budget: budget)
   }
 
-  /// 新しいターンから予算内に収め、収まらない古いターンを落とす。
   private static func renderTurns(_ turns: [Turn], budget: Int) -> (text: String, count: Int) {
     guard !turns.isEmpty else { return ("", 0) }
     let heading = "## 直近の対話（古い順）"
@@ -185,7 +180,6 @@ extension HarnessHandoffContext {
       """
   }
 
-  /// 未完ターンで応答が無いとき、実行済みのステップ（完了したツール・子の起動と続行）を新しい順に最大 6 件並べる。
   private static func completedSteps(of body: [HarnessEntry]) -> String {
     let steps = body.compactMap { entry -> String? in
       switch entry {
@@ -203,7 +197,6 @@ extension HarnessHandoffContext {
     return "実行済みのステップ:\n" + steps.suffix(maxInProgressSteps).joined(separator: "\n")
   }
 
-  /// 無害化して上限内に収める。切り詰めたときは省略マーカーを付け、マーカー込みで上限を超えない。
   static func bounded(_ raw: String, maxBytes: Int, maxLines: Int) -> String {
     let full = HarnessTextSanitizer.sanitizeOutputResult(
       raw, maxBytes: max(0, maxBytes), maxLines: max(0, maxLines))

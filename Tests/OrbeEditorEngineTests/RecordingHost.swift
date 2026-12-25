@@ -1,7 +1,6 @@
 import AppKit
 import OrbeEditorCore
 
-/// 面を載せる側の偽物。面が問うたことを記録する（面は弱く持つので、テストが持っておく）。
 @MainActor
 final class RecordingHost: TextSurfaceHost {
   private(set) var openedFiles: [[URL]] = []
@@ -17,7 +16,6 @@ final class RecordingHost: TextSurfaceHost {
 
   func openFiles(_ urls: [URL]) { openedFiles.append(urls) }
 
-  /// ファイル名を空白で区切ったもの。
   func insertionText(forFiles urls: [URL]) -> String {
     urls.map(\.lastPathComponent).joined(separator: " ")
   }
@@ -36,7 +34,6 @@ final class RecordingHost: TextSurfaceHost {
     onOpenLink?(raw)
   }
 
-  /// 載せる側が使う Esc の数（テストが置く）。使えば数を減らし、受けた数を数える。
   var escapesToConsume = 0
   private(set) var escapes = 0
 

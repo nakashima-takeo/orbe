@@ -1,7 +1,6 @@
 import Foundation
 import OrbeEditorCore
 
-/// 作り直しと裏計算——出どころの答えに従って 2 層・3 層の側と行の比べを揃え、時点整合を守って 1 回の取引で適用する。
 extension EditorDiff {
   func sourcesDidChange() {
     stale = true
@@ -9,8 +8,6 @@ extension EditorDiff {
     refresh()
   }
 
-  /// 本文変化で再構築するのは、底を持たない文書 diff（丸ごと置換・`DU`）、行選択保持中の同ハンク書き換え、および両側実在の
-  /// 空ファイル⇄非空 1 行遷移でのステージ構成変化。
   func documentTextDidChange() {
     guard presented != nil else { return }
     let hasSelection = currentLineSelection()?.key == id
@@ -38,7 +35,6 @@ extension EditorDiff {
     }
   }
 
-  /// 今の版の本文の状態から中身・側・行の比べを作り直し、見せていれば並びを置く。
   func refresh() {
     surfaces.transact {
       stale = false
@@ -51,7 +47,6 @@ extension EditorDiff {
     }
   }
 
-  /// 出どころの答えに従って両側と行の比べを今の材料に合わせる（揃わない間は、前の材料のまま）。表示できなければ理由を置く。
   private func resolve() {
     let prevRevisions = revisionsComputing
     let prevStaged = stagedComputing
@@ -107,8 +102,6 @@ extension EditorDiff {
     if spec != computing { requestRevisionComparison(spec) }
   }
 
-  /// 3 層文書の解決——`HEAD ↔ index` の行の比べを `document.comparison` と並列先行起動し、
-  /// 両方が揃うまで `setOld` も面差し替えもせず前の整合状態を維持する。
   private func resolveLayeredDocument(_ spec: LayeredDocument, previousStaged: SideTexts?) {
     guard let index = spec.index else {
       setOld(spec.head)
@@ -137,8 +130,6 @@ extension EditorDiff {
         unstagedReplaces: spec.unstagedReplaces, isSubmodule: spec.isSubmodule))
   }
 
-  /// 3 層版（`AD`・`MD`・サブモジュール 3 層等）の解決。
-  /// 片側 nil や丸ごと置換だけで O(1) 計算できる場合のみ同期解決し、行の比べが要る場合は裏スレッドで両層を揃える。
   private func resolveLayeredRevisions(
     _ spec: LayeredRevisions, previous computing: LayeredRevisions?
   ) {
@@ -160,7 +151,6 @@ extension EditorDiff {
     if spec != computing { requestRevisionLayers(spec) }
   }
 
-  /// `LineDiff` を走らせず O(1) で得られる比べ（丸ごと置換・片側 nil・キャッシュ一致）。
   private func immediateComparison(
     old: String?, new: String?, replaces: Bool, usesStagedCache: Bool
   ) -> LineComparison? {
@@ -175,7 +165,6 @@ extension EditorDiff {
     return nil
   }
 
-  /// `head ↔ index` の行の比べをキャッシュ・同期 O(1)・裏計算の順で得る。未計算なら裏計算を先行起動して nil を返す。
   private func obtainStagedComparison(
     head: String?, index: String, previous computing: SideTexts?
   ) -> LineComparison? {
@@ -281,7 +270,6 @@ extension EditorDiff {
     return count
   }
 
-  /// 丸ごとの置き換え（両側の全部の行の区間 1 つ。対は持たない）。
   private nonisolated static func wholeReplacement(old: String?, new: String?) -> LineComparison {
     let oldLines = lineCount(of: old)
     let newLines = lineCount(of: new)

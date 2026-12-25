@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-/// 3 CLI のプラン使用量をアプリ全体で 1 つ保持し、取得経路の選択・更新間隔・重複実行・取消・終了回収を調停する。
-/// 実 I/O の要否は非同期タスクを起こす前に同期で裁定し、不要な `.loading` 遷移を起こさない。
 @MainActor
 @Observable
 final class HarnessUsageStore {
@@ -36,9 +34,7 @@ final class HarnessUsageStore {
   @ObservationIgnored private var nextSerial: UInt64 = 0
   @ObservationIgnored private var activeProbeCounts: [HarnessAgentKind: Int] = [:]
   @ObservationIgnored var schedule: Schedule
-  /// 構成変更・終了で進む世代。`await` を挟む裏取りが古い構成の結果を返さないようにする。
   @ObservationIgnored private var configGeneration: [HarnessAgentKind: UInt64] = [:]
-  /// 最後に始めた `agy` 裏取りの通番と、完了済みならその成否。
   @ObservationIgnored private var latestAgyVerification: (serial: UInt64, succeeded: Bool?)?
   @ObservationIgnored private var changeObservers: [UUID: (HarnessAgentKind) -> Void] = [:]
 
@@ -61,17 +57,13 @@ final class HarnessUsageStore {
     quotasByKind.values.contains(where: \.isRefreshing)
   }
 
-  /// 未接続時取得のプロセスが起動中か（アプリ終了時の回収待ち判定）。
   var hasActiveProbes: Bool {
     !activeProbeCounts.isEmpty
   }
 
-  /// 指定 CLI のアダプタを未接続時取得で使用中か（アダプタ管理の旧世代回収・削除の排他判定）。
   func isKindInUse(_ kind: HarnessAgentKind) -> Bool {
     activeProbeCounts[kind] != nil
   }
-
-  // MARK: - 受信・更新口
 
   func handleSignal(_ signal: HarnessUsageSignal) {
     guard !isTerminating else { return }
@@ -98,8 +90,6 @@ final class HarnessUsageStore {
     }
   }
 
-  /// `agy` の警告文言を受けたターンについて、進行中の取得へ合流せず `agy usage --json` を取り直し、
-  /// 指定モデルに効く枠の上限到達を判定する。後から別の裏取りが始まればその結果で判定する。
   func verifyAgyQuotaExhaustion(forModel modelId: String?) async
     -> HarnessAgyExhaustionVerification
   {
@@ -129,8 +119,6 @@ final class HarnessUsageStore {
     return .exhausted(poolId: summary.exhaustedPools.first?.id, resetsAt: summary.recoveryAt)
   }
 
-  /// `customAdapterCommands` に含まれる CLI は未接続時取得でそのカスタムコマンドを使い、含まれない CLI は
-  /// 前面 workspace のカスタムコマンドを使う。
   @discardableResult
   func refresh(
     kinds: [HarnessAgentKind] = HarnessAgentKind.allCases,
@@ -165,7 +153,6 @@ final class HarnessUsageStore {
     }
   }
 
-  /// アダプタの導入・更新・削除・カスタムコマンド変更の後に、間隔判定を解いて進行中の取得を取り消し、再評価する。
   func invalidateAdapterConfiguration(for kind: HarnessAgentKind) {
     configGeneration[kind, default: 0] &+= 1
     schedule.reset(kind)
@@ -176,8 +163,6 @@ final class HarnessUsageStore {
     guard !isTerminating, !isAdapterMutating(kind) else { return }
     refresh(kinds: [kind], force: true)
   }
-
-  // MARK: - 終了
 
   func markTerminating() {
     guard !isTerminating else { return }
@@ -202,8 +187,6 @@ final class HarnessUsageStore {
     markTerminating()
     provider.signalImmediateStopAll()
   }
-
-  // MARK: - 同期前処理
 
   @discardableResult
   private func enqueueRefresh(
@@ -246,9 +229,6 @@ final class HarnessUsageStore {
       kind: kind, policy: policy, quota: quota(for: kind), uptime: monotonicNow(), now: now())
   }
 
-  /// 未接続の `claude` は裏で取得しないため、キャッシュの失効整理だけを同期で完結させる。取得ではないので
-  /// 取得時刻は記録せず、直後の接続でのライブ取得を間隔判定で止めない。未失効の定額枠が無くなれば、
-  /// 従量課金枠の過渡的な証跡も消す（未接続のまま永久に利用不可と扱わない）。
   private func settleDisconnectedClaude() {
     let current = quota(for: .claude)
     let active = current.activePools(at: now())
@@ -267,7 +247,6 @@ final class HarnessUsageStore {
       isRefreshing: false)
   }
 
-  /// 進行中の `agy` 取得を取り消し、裏取りを新しい世代の取得として登録する（後続の更新はこれへ合流する）。
   private func beginAgyVerification() -> RunningRefresh {
     if let running = currentRefresh.removeValue(forKey: .agy) {
       running.task.cancel()
@@ -354,7 +333,6 @@ final class HarnessUsageStore {
 }
 
 extension HarnessUsageStore {
-  /// 利用枠の中身（状態・定額枠・従量課金枠）が変わったときだけ呼ぶ（取得中フラグだけの変化では呼ばない）。
   func addChangeObserver(_ handler: @escaping (HarnessAgentKind) -> Void) -> UUID {
     let id = UUID()
     changeObservers[id] = handler
@@ -374,8 +352,6 @@ extension HarnessUsageStore {
     }
   }
 
-  /// 従量課金枠の実行時拒否の後に、それより前に始まった取得へ合流せず `quota/status` を新しい世代で取り直す
-  /// （古い応答で過渡的な証跡を消さないため）。
   func forceLiveRefreshAfterRuntimeRejection(_ kind: HarnessAgentKind) {
     if let running = currentRefresh.removeValue(forKey: kind) {
       running.task.cancel()

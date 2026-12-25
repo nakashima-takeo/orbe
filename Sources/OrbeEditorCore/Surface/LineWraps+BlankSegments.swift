@@ -1,6 +1,5 @@
 import Foundation
 
-/// 字の無い段の数が同じ行の続き——行の数と、1 行あたりの数。
 public struct BlankRun: TreeElement, Equatable, Sendable {
   public let lines: Int
   public let each: Int
@@ -13,7 +12,6 @@ public struct BlankRun: TreeElement, Equatable, Sendable {
   public var summary: BlankSummary { BlankSummary(lines: lines, blank: lines * each) }
 }
 
-/// 字の無い段の木の要約——行の数と、字の無い段の数の合計。
 public struct BlankSummary: TreeSummary {
   public var lines: Int
   public var blank: Int
@@ -25,9 +23,7 @@ public struct BlankSummary: TreeSummary {
   }
 }
 
-/// 字の無い段の木を読む・書く口。木を持つのは、0 でない行が在る間だけ。
 extension LineWraps {
-  /// 行 `line`（`0..<行の数`）より上の、字の無い段の数の合計。
   func blankSegments(before line: Int) -> Int {
     guard let blanks else { return 0 }
     let found = blanks.locateElement(line, by: \.lines)
@@ -35,9 +31,6 @@ extension LineWraps {
     return found.before.blank + (line - found.before.lines) * each
   }
 
-  /// 行 `lines` の字の無い段の数を、続きの列 `runs`（上から。行の数の合計は `lines` の長さ）に置き換える。前と違う行が
-  /// 在ったかを返す（無ければ、木に触らない）。書くのは、区間に掛かる要素を 1 度読んで組み直した、1 回の置き換え（同じ数が
-  /// 続く行は、要素 1 つにまとまる）。
   public mutating func setBlankSegments(_ lines: Range<Int>, _ runs: [BlankRun]) -> Bool {
     precondition(lines.lowerBound >= 0 && lines.upperBound <= lineCount, "行の区間が木の外")
     assert(runs.reduce(0) { $0 + $1.lines } == lines.count, "続きの列の行の数は、区間の長さ")
@@ -58,8 +51,6 @@ extension LineWraps {
     return true
   }
 
-  /// 行の数が変わる置き換え——区間ごとに、その行を、字の無い段の数が 0 の `count` 行に置き換える（`edits` は昇順で
-  /// 重ならない）。
   mutating func replaceBlankLines(_ edits: some Sequence<(lines: Range<Int>, count: Int)>) {
     guard blanks != nil else { return }
     let edits = Array(edits)
@@ -75,15 +66,12 @@ extension LineWraps {
     }
   }
 
-  /// 行 `span` に掛かる要素を、組み直した続きに置き換える。`build` は、`span` の頭に居る読む口を `span` の尻まで進め、
-  /// その行の新しい続きを積む。どの行も 0 になれば、木を捨てる。
   private mutating func rewriteBlanks(
     _ span: Range<Int>, _ build: (inout RunReader, inout RunBuilder) -> Void
   ) {
     guard var runs = blanks else { return }
     let total = runs.summary.lines
     precondition(total > 0, "字の無い段の木は、行を持つ")
-    // 置き換える要素は、区間の 1 行前から、区間の 1 行後まで（隣の続きと同じ数なら、1 つにまとめる）。
     let first = runs.locate(min(max(0, span.lowerBound - 1), total - 1), by: \.lines).index
     let end = runs.locate(min(span.upperBound, total - 1), by: \.lines).index + 1
     let head = runs.prefix(upTo: first).lines
@@ -97,7 +85,6 @@ extension LineWraps {
     blanks = runs.summary.blank == 0 ? nil : runs
   }
 
-  /// 続きの列を組む。同じ数の続きが隣り合えば、1 つにまとめる。
   private struct RunBuilder {
     private var done: [BlankRun] = []
     private var lines = 0
@@ -110,7 +97,6 @@ extension LineWraps {
       lines += count
     }
 
-    /// 続きの列 `runs` を足す。間の続きは、列のまま写す。
     mutating func append(_ runs: [BlankRun]) {
       guard let first = runs.first, let last = runs.last else { return }
       append(lines: first.lines, each: first.each)
@@ -133,7 +119,6 @@ extension LineWraps {
     }
   }
 
-  /// 続きを前から行の数で読む（続きの途中で切って読める）。
   private struct RunReader {
     private var iterator: SummaryTree<BlankRun>.Elements
     private var each = 0
@@ -141,7 +126,6 @@ extension LineWraps {
 
     init(_ iterator: SummaryTree<BlankRun>.Elements) { self.iterator = iterator }
 
-    /// 次の `count` 行を `builder` へ写す。
     mutating func take(_ count: Int, into builder: inout RunBuilder) {
       var count = count
       while count > 0, load() {
@@ -152,7 +136,6 @@ extension LineWraps {
       }
     }
 
-    /// 続く行が、続き `run` と同じ数か（その行の数だけ進む。足りなければ false）。
     mutating func matches(_ run: BlankRun) -> Bool {
       var count = run.lines
       while count > 0 {
@@ -164,7 +147,6 @@ extension LineWraps {
       return true
     }
 
-    /// 次の `count` 行を読み飛ばす。
     mutating func skip(_ count: Int) {
       var count = count
       while count > 0, load() {

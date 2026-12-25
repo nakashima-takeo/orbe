@@ -4,12 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ジョブの書き出しと読み込み。
-///
-/// 壊れると何が起きるか: 別の Mac へ移したジョブが、元と違う動きをするか、一部だけ欠ける。読み込みが、ほかのジョブの使っているカレンダーを
-/// 書き換える。
 extension JobRunnerTests {
-  /// 呼ぶ側が、呼ばれる側より先に並んでいても読み込める。もう一度読み込んでも、後から変えた有効と無効を元に戻さない。
   func testAnExportRecreatesEverythingItsJobsUse() throws {
     openRunner()
     for id in ["jp", "unused"] {
@@ -79,7 +74,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try registered(), before)
   }
 
-  /// 登録したものの ID と版。
   private func registered() throws -> [String] {
     try runner.calendars().map { "\($0.id) \($0.version)" }
       + runner.resources().map { "\($0.name) \($0.version) \($0.capacity)" }

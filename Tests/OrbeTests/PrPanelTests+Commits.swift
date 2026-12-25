@@ -3,7 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `PrPanel` のコミット列再構築・確定済み PR 切替検知（`settledState`）・列分離・`listState` の単体検証。
 @MainActor
 final class PrPanelCommitsTests: OrbeTestCase {
   private var repo: TempGitRepo!
@@ -95,13 +94,10 @@ final class PrPanelCommitsTests: OrbeTestCase {
     return try XCTUnwrap(panel.state)
   }
 
-  /// `settledState` は非 `.reading` の答えだけで更新され、初回オープンと `S1 -> .reading -> S1` では発火せず、
-  /// `S1 -> S2`・`S1 -> .reading -> S2`・`S1 -> nil` を漏れなく捉える。
   func testSettledPullRequestSwitchDetectsAllTransitionsAcrossReading() throws {
     let s1 = try waitForContent()
     XCTAssertFalse(panel.consumePullRequestSwitch(), "初回オープンは切替ではない")
 
-    // S1 -> .reading -> S1
     holdsLookups = true
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat-tmp"]).isSuccess)
     pumpMain(
@@ -113,7 +109,6 @@ final class PrPanelCommitsTests: OrbeTestCase {
     pumpMain(until: { self.panel.state === s1 }, "前提: 同じ S1 へ戻る")
     XCTAssertFalse(panel.consumePullRequestSwitch(), "S1 -> .reading -> S1 は切替ではない")
 
-    // S1 -> S2（直接切替）
     number = 10
     panel.refresh()
     pumpMain(
@@ -123,7 +118,6 @@ final class PrPanelCommitsTests: OrbeTestCase {
     XCTAssertTrue(panel.consumePullRequestSwitch())
     XCTAssertFalse(panel.consumePullRequestSwitch(), "消費後は false に戻る")
 
-    // S2 -> .reading -> S3
     holdsLookups = true
     number = 11
     XCTAssertTrue(repo.git(["switch", "-q", "feat"]).isSuccess)
@@ -137,7 +131,6 @@ final class PrPanelCommitsTests: OrbeTestCase {
       "前提: S3 が確定する")
     XCTAssertTrue(panel.consumePullRequestSwitch(), "S2 -> .reading -> S3 を検知する")
 
-    // S3 -> nil（PR 消失）
     open = false
     panel.refresh()
     pumpMain(
@@ -146,15 +139,12 @@ final class PrPanelCommitsTests: OrbeTestCase {
     XCTAssertTrue(panel.consumePullRequestSwitch(), "S3 -> nil を検知する")
   }
 
-  /// 変更ファイル列の絞り込み打鍵ではコミット列を組み直さず、キャッシュ済み別 PR が同じ `(commits, commitCount)` を
-  /// 持っていても直接切替でコミット列が空にならない。250 件超過時は先頭注記、マージコミットは `isMerge == true` を渡す。
   func testFilesAndCommitsRebuildIndependentlyAndPreserveLeadingNoteAndMerge() throws {
     commits = [
       .init(oid: "c1", headline: "通常コミット", author: "alice", isMerge: false),
       .init(oid: "c2", headline: "マージコミット", author: "bob", isMerge: true),
     ]
     commitCount = 255
-    // 先に PR #12 の中身をキャッシュしておき、PR #9 から直接切替（content != nil のまま reset）させる。
     number = 12
     panel.refresh()
     pumpMain(
@@ -192,7 +182,6 @@ final class PrPanelCommitsTests: OrbeTestCase {
     XCTAssertEqual(panel.commitTree.leadingNote, .olderCommits(253))
   }
 
-  /// コミットタブの `listState` はコミット 1 件以上で `.rows`、0 件確定で `.none`、読み込み中は `.coming` になる。
   func testCommitTabListStateReflectsRowsComingAndEmpty() throws {
     commits = []
     panel.refresh()

@@ -5,18 +5,12 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessACPConnection` の承認モード確認状態分離（#1）および
-/// 終了済み／クローズ中接続に対するキャッシュ一致省略遮断（#2）を守る。
 extension HarnessACPConnectionTests {
-  /// `invalidResponse` や `mode` 欠落応答（`configOptions: []`）の直後は確認済み現在値が未確認になり、
-  /// `isCurrentApprovalMode` が旧キャッシュで `true`（fail-open）にならず、
-  /// `lastKnownModeOption` を保持したままロールバック RPC が省略されず実送信される。
   func testInvalidResponseAndMissingModeInvalidateConfirmedModeWhileKeepingOptionDefinition() throws
   {
     let rpcLog = TestScratch.caseDir.appendingPathComponent("acp-mode-edge-rpc.log").path
     let script = try makeEdgeCaseModeScript(rpcLogPath: rpcLog)
 
-    // 1. invalidResponse 後は確認済み値が nil になり、旧値 default への復帰でも RPC を省略せず送信する。
     _ = unlink(rpcLog)
     let invalidConn = try HarnessTestSupport.awaitResult {
       try await HarnessACPConnection.start(
@@ -34,7 +28,6 @@ extension HarnessACPConnectionTests {
       }
       XCTFail("invalidResponse は失敗するべき")
     } catch HarnessACPError.invalidResponse {
-      // 期待どおり
     }
     XCTAssertNil(invalidConn.confirmedApprovalMode, "invalidResponse 後は確認済み現在値を未確認へ落とす")
     XCTAssertFalse(
@@ -48,7 +41,6 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(invalidConn.confirmedApprovalMode, "default")
     XCTAssertEqual(readNonEmptyLines(atPath: rpcLog), ["bypassPermissions", "default"])
 
-    // 2. configOptions: []（mode 欠落）後も lastKnownModeOption が残り、単一候補ロールバック RPC を送信できる。
     _ = unlink(rpcLog)
     let emptyConn = try HarnessTestSupport.awaitResult {
       try await HarnessACPConnection.start(
@@ -64,7 +56,6 @@ extension HarnessACPConnectionTests {
       }
       XCTFail("単一候補での mode 欠落応答は approvalModeUnavailable で失敗するべき")
     } catch HarnessACPError.approvalModeUnavailable {
-      // 期待どおり
     }
     XCTAssertNil(emptyConn.confirmedApprovalMode)
     XCTAssertFalse(emptyConn.isCurrentApprovalMode(in: ["default"]))
@@ -79,14 +70,10 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(readNonEmptyLines(atPath: rpcLog), ["bypassPermissions", "default"])
   }
 
-  /// 終了済み（`exited`）およびクローズ中（`closing`）の接続では、キャッシュ済みモードが
-  /// 切替先候補と一致していても省略成功を返さず `.processExited` / `.connectionClosed` を投げる。
   func testApplyApprovalModeRejectsExitedAndClosingConnectionEvenWhenCachedModeMatches() throws {
     try verifyExitedConnectionRejectsCachedApprovalModeMatch()
     try verifyClosingConnectionRejectsCachedApprovalModeMatch()
   }
-
-  // MARK: - Helpers
 
   private func verifyExitedConnectionRejectsCachedApprovalModeMatch() throws {
     let dir = TestScratch.caseDir
@@ -111,7 +98,6 @@ extension HarnessACPConnectionTests {
       }
       XCTFail("終了済み接続でキャッシュ一致の成功を返してはならない")
     } catch HarnessACPError.processExited {
-      // 期待どおり
     }
   }
 
@@ -152,7 +138,6 @@ extension HarnessACPConnectionTests {
       }
       XCTFail("クローズ中接続でキャッシュ一致の成功を返してはならない")
     } catch HarnessACPError.connectionClosed {
-      // 期待どおり
     }
 
     FileManager.default.createFile(atPath: allowExit, contents: Data())

@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスのカード直結ポップオーバー・常時 Usage フッター帯・親ハンドオフ境界線の静止画（Dark / Light ペア）。
 extension DesignGallerySnapshotTests {
   func renderHarnessPopoverSnapshots(dir: URL) throws {
     let size = NSSize(width: 920, height: 680)

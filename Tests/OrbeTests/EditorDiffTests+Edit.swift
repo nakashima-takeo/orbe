@@ -6,10 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// diff の中の編集——作業ツリー diff の新しい側（インラインの本文・並列の右）で打った字は文書に入り、diff の行の並び（追加の
-/// 行・削除行・並列の詰め物）は編集に追従し、⌘S で保存できる。壊れると、diff で打った字が本文に入らない・並びが本文から
-/// ずれる・並列の左右の高さがずれる・変換中の字が消える・diff で打った未保存の文書が開いている文書の列に入らない・diff で直した変更を保存
-/// できない・プロジェクト検索の一致が diff で打った字からずれる。
 extension EditorDiffTests {
   private func type(_ text: String, at location: Int, on surface: MetalTextSurface) {
     surface.selectedRange = NSRange(location: location, length: 0)
@@ -20,8 +16,6 @@ extension EditorDiffTests {
     text.map { String(decoding: $0.contiguousUnits(), as: UTF16.self) }
   }
 
-  /// 打った編集は文書の本文に入り、未保存になる。変更の区間に足した行はその場で追加の行になり、変えていない行を変えると
-  /// 裏の行差分が届いた時点で変更の行になる。
   func testTypingInAnInlineDiffEditsTheDocumentAndTheRowsFollow() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
@@ -44,7 +38,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// 並列の右で行を足し引きしても、左右の同じ行は同じ高さに揃い続ける（裏の結果を待つ前も後も）。
   func testTheRightSideOfASideBySideDiffIsEditedAndStaysAligned() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab(width: Self.sideWidth)
@@ -74,8 +67,6 @@ extension EditorDiffTests {
     XCTAssertTrue(aligned())
   }
 
-  /// 未追跡のファイルの並列の diff で右に行を足し続けても、左右の高さの揃い方は開いたときのまま（古い側が文書の底では
-  /// ない diff は、本文が変わるたびに今の行の数で並びを置き直す）。
   func testAddingLinesToAnUntrackedFileKeepsTheSideBySideAligned() throws {
     try repo.write("new.txt", "x\ny\n")
     let (tab, window) = tab(width: Self.sideWidth)
@@ -97,8 +88,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// 変えていない行を選んで変換を始めると、裏の行差分が届いて元の行が削除行として差し込まれ、さらに見せ方（インライン ⇄ 並列）を
-  /// 切り替えても、変換は続き、確定した字が本文に入る。
   func testTheCompositionContinuesWhileTheRowsChangeUnderIt() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
@@ -126,8 +115,6 @@ extension EditorDiffTests {
     XCTAssertEqual(string(document.text), "one\nTWO\n仮名\nfour\n")
   }
 
-  /// diff の中で打って未保存にすると、その文書が開いている文書の列へ普通の文書として入る（次の diff へ入れ替えても
-  /// 未保存の本文が消えない）。列が空なら今の文書になる。画面は変わらない。
   func testEditingInADiffPutsTheDocumentIntoTheOpenDocuments() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     try repo.write("b.txt", "b\n")
@@ -150,8 +137,6 @@ extension EditorDiffTests {
     XCTAssertTrue(document.isDirty)
   }
 
-  /// diff の中で未保存になった文書は、列の 2 番目（今の文書のすぐ次）に入る——今の文書は替わらず、直前に触った文書として
-  /// 開いているファイルの一覧の 2 行目に出る。
   func testADocumentEditedInADiffEntersSecond() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     try repo.write("c.txt", "c\n")
@@ -171,8 +156,6 @@ extension EditorDiffTests {
     XCTAssertTrue(tab.group.editor.activeDocument === d, "今の文書は替わらない")
   }
 
-  /// diff の中で ⌘S を押すと文書を保存し、未保存の印が消える。ディスクが外で変わっていて未保存の編集があれば上書きの確認が
-  /// 出て、上書きを選べば保存する。
   func testSavingFromTheDiffWritesTheDocument() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
@@ -201,8 +184,6 @@ extension EditorDiffTests {
     XCTAssertFalse(document.isDirty)
   }
 
-  /// ファイルが消えて戻り、diff の新しい側が戻ったファイルの文書に替わった後も、diff の中の編集はプロジェクト検索の一致を
-  /// ずらす（替わった文書の知らせに結び直す）。
   func testEditsAfterTheFileComesBackStillShiftTheProjectSearchMatches() throws {
     try repo.write("a.txt", "one\nneedle\nthree\nfour\n")
     let (tab, window) = tab()

@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// Changes の変更ファイルの一覧の行の組——区分の親の行は、ファイルのある区分にだけ出て、その区分の一覧を表す。ファイルの行の
-/// 番号と diff の識別は、出ている親の行を数えて対応づける。
-///
-/// 壊れると何が起きるか。ステージした変更が無いときに、空の「ステージ済み」の親の行が出る。一覧を開いたとき、本体に出ている
-/// 「変更」の区分の diff や一覧と違う行が選ばれ、そのまま ↵ を押すと、本体と別のものが開く。
 final class ChangedFilesListTests: OrbeTestCase {
   private static let root = "/r"
 
@@ -58,7 +53,6 @@ final class ChangedFilesListTests: OrbeTestCase {
     XCTAssertNil(empty.index(of: AnyHashable(DiffListID.allChanges)))
   }
 
-  /// コミットの変更ファイル一覧は親の行・見出し・各ファイル行を順に並べ、0 件では空（count == 0）になる。
   func testCommitChangedFilesRowsListsParentHeadingAndFilesAndHidesWhenEmpty() {
     let oid = String(repeating: "a", count: 40)
     let parent = String(repeating: "b", count: 40)
@@ -101,7 +95,6 @@ final class ChangedFilesListTests: OrbeTestCase {
     XCTAssertNil(empty.index(of: AnyHashable(DiffListID.commit(oid: oid, origin: .changes))))
   }
 
-  /// 先頭親行（PR コミットの「PR の概要へ戻る」）は有ファイル時に先頭へ差し込まれ、0 件時は先頭親行 1 行だけを出す。
   @MainActor
   func testCommitChangedFilesRowsSupportsLeadingParentForFilesAndEmptyCommit() throws {
     let oid = String(repeating: "a", count: 40)
