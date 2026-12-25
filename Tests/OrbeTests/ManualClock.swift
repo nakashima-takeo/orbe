@@ -148,65 +148,89 @@ final class ManualClock: @unchecked Sendable {
   /// 時刻を `seconds` 進める。起こした待ち手の数と走らせた予約の数の和を返す（`advance(to:)` と同じ）。
   @discardableResult
   func advance(by seconds: TimeInterval) -> Int {
-    advance { Time(wait: $0.wait + seconds, timer: $0.timer + seconds) }
+    advance { Time(wait: $0.wait + seconds, timer: $0.timer + seconds) } ?? 0
   }
 
   /// 時刻を、止める時計の `instant` まで進める（過ぎていれば進めない）。期限の来た予約を走らせ、期限の来た待ち手を起こしてから
   /// 返る。起こした数と走らせた数の和を返す。
   @discardableResult
   func advance(to instant: WaitClock.Instant) -> Int {
-    advance { Time(wait: instant, timer: $0.timer + (instant - $0.wait)) }
+    advance { Time(wait: instant, timer: $0.timer + (instant - $0.wait)) } ?? 0
   }
 
   /// 時刻を、予約の時計の `instant` まで進める（過ぎていれば進めない）。ほかは、止める時計の時刻を取る `advance(to:)` と同じ。
   @discardableResult
   func advance(to instant: TimerClock.Instant) -> Int {
-    advance { Time(wait: $0.wait + (instant - $0.timer), timer: instant) }
+    advance { Time(wait: $0.wait + (instant - $0.timer), timer: instant) } ?? 0
+  }
+
+  @discardableResult
+  func advance(ifNextDeadlineIsAfter interval: TimeInterval) -> Int? {
+    advance { [self] time in
+      let deadline = time.wait + interval
+      let next = sleepers.values.filter { !$0.expired }.compactMap(\.deadline).min()
+      return next == deadline ? Time(wait: deadline, timer: time.timer + interval) : nil
+    }
+  }
+
+  private enum Step {
+    case run(id: Int, queue: DispatchQueue)
+    case wake([@Sendable () -> Void])
   }
 
   /// 時刻を進める、唯一の場所。期限の来た予約を、期限の順に、時刻をその期限まで進めてから、その予約のキューの上で走らせる
   /// （走った処理が張った予約も、期限が来ていれば走らせる）。最後に `target` まで進めて、期限の来た待ち手を起こす。
-  /// 予約を走らせるのも、待ち手を起こすのも、鍵の外で行う。
-  private func advance(_ target: (Time) -> Time) -> Int {
-    let goal = lock.withLock { target(current) }
+  /// 予約を走らせるのも、待ち手を起こすのも、鍵の外で行う。`target` が nil なら、時刻を進めない。
+  private func advance(_ target: (Time) -> Time?) -> Int? {
+    var goal: Time?
     var fired = 0
-    while let (id, queue) = lock.withLock({ () -> (Int, DispatchQueue)? in
-      guard
-        let (id, due) = reservations.filter({ $0.value.deadline <= goal.timer })
+    while true {
+      let step = lock.withLock { () -> Step? in
+        guard let end = goal ?? target(current) else { return nil }
+        goal = end
+        if let (id, due) = reservations.filter({ $0.value.deadline <= end.timer })
           .min(by: { ($0.value.deadline, $0.key) < ($1.value.deadline, $1.key) })
-      else { return nil }
-      if current.timer < due.deadline {
-        current = Time(wait: current.wait + (due.deadline - current.timer), timer: due.deadline)
-      }
-      return (id, due.queue)
-    }) {
-      // 取り消しは本番のキューの上で起きるので、走らせる直前に、同じキューの上で、まだ張られているかを見る。
-      let run = { [self] in
-        guard let fire = lock.withLock({ reservations.removeValue(forKey: id)?.fire }) else {
-          return
+        {
+          if current.timer < due.deadline {
+            current = Time(wait: current.wait + (due.deadline - current.timer), timer: due.deadline)
+          }
+          return .run(id: id, queue: due.queue)
         }
-        fire()
-        fired += 1
+        current = Time(wait: max(current.wait, end.wait), timer: max(current.timer, end.timer))
+        return .wake(expireDueSleepers())
       }
-      // テストは main で時刻を進めるので、main の予約に `sync` を使うと、自分を待って止まる。
-      if queue === DispatchQueue.main, Thread.isMainThread {
-        run()
-      } else {
-        queue.sync(execute: run)
+      switch step {
+      case nil: return nil
+      case .wake(let woken):
+        for unpark in woken { unpark() }
+        return woken.count + fired
+      case .run(let id, let queue):
+        if run(id, on: queue) { fired += 1 }
       }
     }
-    let woken = lock.withLock { () -> [@Sendable () -> Void] in
-      current = Time(wait: max(current.wait, goal.wait), timer: max(current.timer, goal.timer))
-      var woken: [@Sendable () -> Void] = []
-      for (id, sleeper) in sleepers where !sleeper.expired {
-        guard let deadline = sleeper.deadline, deadline <= current.wait else { continue }
-        sleepers[id]?.expired = true
-        woken.append(sleeper.unpark)
-      }
-      return woken
+  }
+
+  private func expireDueSleepers() -> [@Sendable () -> Void] {
+    var woken: [@Sendable () -> Void] = []
+    for (id, sleeper) in sleepers where !sleeper.expired {
+      guard let deadline = sleeper.deadline, deadline <= current.wait else { continue }
+      sleepers[id]?.expired = true
+      woken.append(sleeper.unpark)
     }
-    for unpark in woken { unpark() }
-    return woken.count + fired
+    return woken
+  }
+
+  private func run(_ id: Int, on queue: DispatchQueue) -> Bool {
+    // 取り消しは本番のキューの上で起きるので、走らせる直前に、同じキューの上で、まだ張られているかを見る。
+    let run = { [self] in
+      guard let fire = lock.withLock({ reservations.removeValue(forKey: id)?.fire }) else {
+        return false
+      }
+      fire()
+      return true
+    }
+    // テストは main で時刻を進めるので、main の予約に `sync` を使うと、自分を待って止まる。
+    return queue === DispatchQueue.main && Thread.isMainThread ? run() : queue.sync(execute: run)
   }
 
   /// 期限が `deadline`（nil は期限なし）の待ち手が眠るまで、ランループを回して待ち、その待ち手を返す。眠らなければ nil。
