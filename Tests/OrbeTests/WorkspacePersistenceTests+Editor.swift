@@ -49,9 +49,10 @@ extension WorkspacePersistenceTests {
 
   func testEveryCodingKeyRoundTrips() throws {
     let terminalTab = TabState.terminal(
-      cwd: "/w", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: "t")
+      cwd: "/w", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: "t",
+      id: 1)
     let harnessTab = TabState.harness(
-      cwd: "/w", conversationId: UUID(), explicitTitle: "h")
+      cwd: "/w", conversationId: UUID(), explicitTitle: "h", id: 2)
     let terminalData = try JSONEncoder().encode(terminalTab)
     let harnessData = try JSONEncoder().encode(harnessTab)
     let terminalObject = try XCTUnwrap(

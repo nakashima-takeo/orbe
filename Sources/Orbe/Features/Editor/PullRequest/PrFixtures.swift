@@ -97,7 +97,7 @@
       var settings = SettingsLayer()
       settings[SettingKeys.scmAutoFetch] = false
       group.view.editor.settings = { EffectiveSettings(settings) }
-      let tab = WorkspaceTab(cwd: dir.path, group: group)
+      let tab = WorkspaceTab(id: 1, cwd: dir.path, group: group)
       group.view.add(face: tab.tabFace)
       group.view.show(face: tab.tabFace)
       group.editor.selectScreen(.pullRequest)

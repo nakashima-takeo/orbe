@@ -4,7 +4,7 @@ extension WindowController {
   func makeHomeTab(in workspace: Workspace, group: TabGroup) -> WorkspaceTab {
     let tab = wire(
       WorkspaceTab(
-        harnessConversationId: UUID(), cwd: HomeFolder.url.path, group: group,
+        id: tabIds.next(), harnessConversationId: UUID(), cwd: HomeFolder.url.path, group: group,
         translucency: chromeTranslucency, binding: .dormant,
         rebind: { [weak self, weak workspace] body in
           guard let self, !isTerminatingHarness else { return }

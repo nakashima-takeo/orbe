@@ -130,7 +130,8 @@ final class HarnessTabShellTests: OrbeTestCase {
     let terminalTab = WorkspaceTab.alone(cwd: "/repo")
     let group = terminalTab.group
     let harnessTab = WorkspaceTab(
-      harnessConversationId: UUID(), cwd: "/repo", group: group, binding: .fresh())
+      id: TestTabIds.next(), harnessConversationId: UUID(), cwd: "/repo", group: group,
+      binding: .fresh())
     let faces = group.view
     faces.frame = NSRect(origin: .zero, size: size)
     faces.add(face: harnessTab.tabFace)

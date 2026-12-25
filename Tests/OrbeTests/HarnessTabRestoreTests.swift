@@ -181,8 +181,10 @@ final class HarnessTabRestoreTests: OrbeTestCase {
 
   func testHiddenAndBackgroundHarnessTabsStayDormantWhileHiddenTerminalsMount() throws {
     let dir = try makeDir("dormant")
-    let hiddenHarnessId = UUID()
-    let bgHarnessId = UUID()
+    let hiddenHarnessState = TabState.harness(
+      cwd: dir, conversationId: UUID(), explicitTitle: "hidden-h", id: TestTabIds.next())
+    let bgHarnessState = TabState.harness(
+      cwd: dir, conversationId: UUID(), explicitTitle: "bg-h", id: TestTabIds.next())
     try writeWorkspaces(
       WorkspacesFile(
         version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -191,12 +193,12 @@ final class HarnessTabRestoreTests: OrbeTestCase {
             name: "front", rootPath: dir, activeTab: 0,
             tabs: [
               .terminal(cwd: dir),
-              .harness(cwd: dir, conversationId: hiddenHarnessId, explicitTitle: "hidden-h"),
+              hiddenHarnessState,
               .terminal(cwd: dir, agent: AgentSession(command: "claude", sessionId: "s-term")),
             ]),
           WorkspaceState(
             name: "bg", rootPath: dir, activeTab: 0,
-            tabs: [.harness(cwd: dir, conversationId: bgHarnessId, explicitTitle: "bg-h")]),
+            tabs: [bgHarnessState]),
         ]))
 
     let wc = WindowController(window: OrbeWindowFake())
@@ -224,13 +226,9 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     wc.flushSave()
     let reloaded = try XCTUnwrap(WorkspacePersistence.load())
     let savedFront = try XCTUnwrap(reloaded.workspaces.first { $0.name == "front" })
-    XCTAssertEqual(
-      savedFront.tabs[1],
-      .harness(cwd: dir, conversationId: hiddenHarnessId, explicitTitle: "hidden-h"))
+    XCTAssertEqual(savedFront.tabs[1], hiddenHarnessState)
     let savedBg = try XCTUnwrap(reloaded.workspaces.first { $0.name == "bg" })
-    XCTAssertEqual(
-      savedBg.tabs[0],
-      .harness(cwd: dir, conversationId: bgHarnessId, explicitTitle: "bg-h"))
+    XCTAssertEqual(savedBg.tabs[0], bgHarnessState)
   }
 
   func testOpenAndRestoreHarnessTabEnforceUniquenessAndPlacementRules() throws {

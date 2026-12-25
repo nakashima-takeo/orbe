@@ -48,7 +48,7 @@ final class WorkspaceTab {
 
   typealias ResumeSpawn = (AgentSession) -> (command: String, env: [String: String])?
 
-  let id = IdGen.next()
+  let id: Int
   let body: Body
 
   var group: TabGroup
@@ -146,7 +146,10 @@ final class WorkspaceTab {
     }
   }
 
-  init(cwd: String, group: TabGroup, command: String? = nil, env: [String: String] = [:]) {
+  init(
+    id: Int, cwd: String, group: TabGroup, command: String? = nil, env: [String: String] = [:]
+  ) {
+    self.id = id
     let terminalBody = TerminalTabBody(tabId: id, cwd: cwd, command: command, env: env)
     self.body = .terminal(terminalBody)
     self.group = group
@@ -154,12 +157,14 @@ final class WorkspaceTab {
   }
 
   init(
+    id: Int,
     restoringTerminalCwd cwd: String,
     agent: AgentSession?,
     explicitTitle: String?,
     group: TabGroup,
     resumeSpawn: @escaping ResumeSpawn
   ) {
+    self.id = id
     let terminalBody = TerminalTabBody(
       tabId: id, cwd: cwd, agent: agent, resumeSpawn: resumeSpawn)
     self.body = .terminal(terminalBody)
@@ -169,6 +174,7 @@ final class WorkspaceTab {
   }
 
   init(
+    id: Int,
     harnessConversationId conversationId: UUID,
     cwd: String,
     group: TabGroup,
@@ -178,6 +184,7 @@ final class WorkspaceTab {
     conversationTitle: String? = nil,
     rebind: HarnessTabBody.Rebind? = nil
   ) {
+    self.id = id
     let hostView = HarnessTabHostView(translucency: translucency)
     let harnessBody = HarnessTabBody(
       conversationId: conversationId,
@@ -246,7 +253,8 @@ final class WorkspaceTab {
     case .terminal(let b):
       b.tabState(explicitTitle: explicitTitle)
     case .harness(let b):
-      .harness(cwd: b.cwd, conversationId: b.conversationId, explicitTitle: explicitTitle)
+      .harness(
+        cwd: b.cwd, conversationId: b.conversationId, explicitTitle: explicitTitle, id: id)
     }
   }
 

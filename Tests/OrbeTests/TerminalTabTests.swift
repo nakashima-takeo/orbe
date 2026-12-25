@@ -99,7 +99,8 @@ final class TerminalTabTests: OrbeTestCase {
     let session = AgentSession(command: "claude", sessionId: "s-1")
     setReportedState(tab, "idle", sessionId: "s-1")
     XCTAssertEqual(
-      tab.tabState(), TabState(cwd: "/work", agent: session, explicitTitle: "api"))
+      tab.tabState(),
+      .terminal(cwd: "/work", agent: session, explicitTitle: "api", id: tab.id))
   }
 
   func testRestoringStateSeedsDormantSlotAndTitle() {

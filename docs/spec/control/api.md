@@ -43,7 +43,7 @@ Unix domain socket `control.sock`（workspaces.json と並置・パーミッシ�
 
 配列インデックスでなく ID で指す。
 
-- tab … プロセス内単調増加の整数。セッション内のみ有効（永続しない・再起動で振り直し）。
+- tab … タブの番号（正の整数）。再起動しても変わらず、使い回さない（[workspace](../platform/workspace.md#タブの番号)）。
 - workspace … workspace の ID（UUID の文字列。保存と同じ大文字・ハイフン付きの 36 文字で返し、入力は大文字小文字を問わない）。再起動・改名・root の変更で変わらず、使い回さない——AI が書き留めた ID が、再起動の後に別の workspace を指すことが無い（[workspace](../platform/workspace.md)）。tab の ID と型が違うので、取り違えは形の誤りとして断られる。
 
 workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を読む。欄が無ければ省略（動詞の既定）、UUID の文字列ならその workspace（今の workspace に無ければ `-32004 workspace not found`）、それ以外の値（整数・真偽値・UUID でない文字列・`null`）は `-32602 invalid workspaceId`。型違いを省略と同じに読まないのは、省略が動詞の既定の workspace を指すので、指定と違う workspace を黙って触るため。

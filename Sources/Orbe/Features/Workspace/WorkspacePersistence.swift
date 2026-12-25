@@ -207,6 +207,11 @@ enum WorkspacePersistence {
     case loaded(WorkspacesFile)
     case absentOrEmpty
     case unusable
+
+    var file: WorkspacesFile? {
+      if case .loaded(let file) = self { return file }
+      return nil
+    }
   }
 
   static func loadOutcome() -> LoadOutcome {
@@ -221,10 +226,7 @@ enum WorkspacePersistence {
     return .loaded(file)
   }
 
-  static func load() -> WorkspacesFile? {
-    if case .loaded(let file) = loadOutcome() { return file }
-    return nil
-  }
+  static func load() -> WorkspacesFile? { loadOutcome().file }
 
   private struct VersionProbe: Decodable {
     let version: Int

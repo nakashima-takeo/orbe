@@ -110,7 +110,7 @@ private final class ScmPlainScene {
     let group = TabGroup(
       key: GitWorktreeRoot.root(of: directory.path),
       editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-    tab = WorkspaceTab(cwd: directory.path, group: group)
+    tab = WorkspaceTab(id: TestTabIds.next(), cwd: directory.path, group: group)
     group.view.add(face: tab.tabFace)
     group.view.show(face: tab.tabFace)
     group.editor.selectScreen(.changes)

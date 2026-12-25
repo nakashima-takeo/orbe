@@ -33,8 +33,9 @@ final class WorkspacePersistenceTests: OrbeTestCase {
 
   func testRestoreAgentTabResolvesResumeAndPreservesAgent() {
     var captured: AgentSession?
-    let state = TabState(
-      cwd: "/w", agent: AgentSession(command: "claude", sessionId: "abc-123"), explicitTitle: nil)
+    let state = TabState.terminal(
+      cwd: "/w", agent: AgentSession(command: "claude", sessionId: "abc-123"),
+      id: TestTabIds.next())
     let tab = WorkspaceTab.alone(
       restoring: state,
       resumeSpawn: { session in
@@ -55,8 +56,8 @@ final class WorkspacePersistenceTests: OrbeTestCase {
   }
 
   func testRestoreAgentTabFallsBackToShellWhenUnresolved() {
-    let state = TabState(
-      cwd: "/w", agent: AgentSession(command: "unknown", sessionId: "x"), explicitTitle: nil)
+    let state = TabState.terminal(
+      cwd: "/w", agent: AgentSession(command: "unknown", sessionId: "x"), id: TestTabIds.next())
     let tab = WorkspaceTab.alone(restoring: state, resumeSpawn: noResume)
     XCTAssertEqual(tab.tabState(), state, "休眠のあいだセッション記録は保持される")
 
@@ -64,7 +65,7 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     XCTAssertEqual(tab.terminalBody!.agentSlot, .none, "解決不可なら消費で素のシェルへ落ちる")
     XCTAssertNil(tab.surface!.initialCommand)
     XCTAssertEqual(
-      tab.tabState(), TabState(cwd: "/w", agent: nil, explicitTitle: nil),
+      tab.tabState(), .terminal(cwd: "/w", id: tab.id),
       "素シェル化後の tabState に agent は付かない")
   }
 

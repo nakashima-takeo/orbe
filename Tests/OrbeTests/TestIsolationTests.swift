@@ -116,8 +116,8 @@ final class TestIsolationTests: OrbeTestCase {
       "前のテストのディレクトリが残っている＝後始末が効いていない")
     XCTAssertEqual(
       Set(try FileManager.default.contentsOfDirectory(atPath: dir.path)),
-      ["resources"],
-      "配られた直後のディレクトリは、ハーネスが用意する空の同梱リソース根だけを持つ")
+      ["resources", "tab-ids.json"],
+      "配られた直後のディレクトリは、ハーネスが用意する空の同梱リソース根と、タブ番号の開始値だけを持つ")
   }
 
   func testHarnessSocketDirectoryPointsToScratchRoot() throws {
