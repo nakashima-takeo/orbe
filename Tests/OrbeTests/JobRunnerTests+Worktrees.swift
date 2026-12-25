@@ -114,6 +114,20 @@ extension JobRunnerTests {
     XCTAssertEqual(try stored(second).status, .succeeded)
   }
 
+  func testARemoteWithoutAnAddressDoesNotHideTheOthers() throws {
+    let repo = try openRepository()
+    repo.addOrigin()
+    let config = TestScratch.caseDir.appendingPathComponent("global").path
+    try "[remote \"upstream\"]\n\tprune = true\n".write(
+      toFile: config, atomically: true, encoding: .utf8)
+    TestEnvironment.set(["GIT_CONFIG_GLOBAL": config])
+    try repo.advanceOrigin(writing: "new.txt", "new\n")
+    try register("job", Self.location(base: "origin/main"), steps: [Self.shell("a", "cat new.txt")])
+    let id = try start("job")
+    XCTAssertNil(try settledWorktree(of: id).note)
+    XCTAssertEqual(try stored(id).result("a")?.output, "new")
+  }
+
   /// 作れなければ、何も残さず、直し方の分かる理由で失敗する。やり直すと、もう一度作る。
   func testAJobFailsWithAReasonWhenItsWorktreeCannotBeMade() throws {
     let repo = try openRepository()

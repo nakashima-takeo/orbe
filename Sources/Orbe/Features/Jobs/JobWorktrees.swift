@@ -126,7 +126,7 @@ extension JobWorktrees {
     }
     if let commit = await resolve("refs/heads/\(name)") { return (commit, nil) }
     var fetchFailure: String?
-    if let (remote, branch) = await remoteBranch(name, in: repo) {
+    if let (remote, branch) = try await remoteBranch(name, in: repo) {
       let fetched = await fetches.fetch(remote: remote, branch: branch, in: repo, handle: handle)
       switch fetched {
       case .tracked, nil: break
@@ -151,9 +151,12 @@ extension JobWorktrees {
   /// `<リモート名>/<ブランチ名>` を分ける。リモート名も `/` を含みうるので、実在するリモートの名前と比べる。
   private func remoteBranch(
     _ name: String, in repo: GitRepo
-  ) async -> (remote: String, branch: String)? {
-    let remotes = await Self.value(repo.remotes) ?? [:]
-    let remote = remotes.keys.filter { name.hasPrefix($0 + "/") }.max { $0.count < $1.count }
+  ) async throws -> (remote: String, branch: String)? {
+    guard name.contains("/") else { return nil }
+    guard let remotes = await Self.value(repo.remoteNames) else {
+      throw Failure(reason: "could not read the remotes of the repository")
+    }
+    let remote = remotes.filter { name.hasPrefix($0 + "/") }.max { $0.count < $1.count }
     guard let remote, name.count > remote.count + 1 else { return nil }
     return (remote, String(name.dropFirst(remote.count + 1)))
   }

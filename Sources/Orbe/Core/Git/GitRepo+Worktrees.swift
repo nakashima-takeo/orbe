@@ -152,9 +152,8 @@ extension GitRepo {
   /// 読む表示で、行末に装飾が付く（部分クローンではフィルタ名 `[blob:none]` が足される）ので、行の
   /// 形では読まない。remote は通常 1〜3 本で、プロセスが本数ぶん増えても数 ms で済む。
   func remotes(completion: @escaping ([String: String]?) -> Void) {
-    runner.run(["remote"], cwd: root) { listed in
-      guard listed.isSuccess else { return completion(nil) }
-      let names = listed.stdoutText.split(separator: "\n").map(String.init)
+    remoteNames { names in
+      guard let names else { return completion(nil) }
       var urls: [String: String] = [:]
       var unreadable = false
       let group = DispatchGroup()
@@ -167,6 +166,13 @@ extension GitRepo {
         }
       }
       group.notify(queue: .main) { completion(unreadable ? nil : urls) }
+    }
+  }
+
+  func remoteNames(completion: @escaping ([String]?) -> Void) {
+    runner.run(["remote"], cwd: root) { output in
+      completion(
+        output.isSuccess ? output.stdoutText.split(separator: "\n").map(String.init) : nil)
     }
   }
 
