@@ -61,7 +61,8 @@ private struct HomeExitTextRenderer: TextRenderer {
     guard let first = layout.first, let last = layout.last else { return }
     let top = first.typographicBounds.rect.midY - rowHeight / 2
     let settledHeight = last.typographicBounds.rect.midY + rowHeight / 2 - top
-    var window = context.clipBoundingRect
+    var window = layout.reduce(CGRect.null) { $0.union($1.typographicBounds.rect) }
+      .insetBy(dx: -rowHeight, dy: 0)
     window.origin.y = top
     window.size.height = settledHeight + (scroll.visibleHeight - settledHeight) * remaining
     context.clip(to: Path(window))
