@@ -51,8 +51,7 @@ extension JobRunnerTests {
   private struct NightlyRun {
     let fix: String
     let review: String
-    let status: JobRunStatus
-    let isPushed: Bool
+    let failing: String?
   }
 
   private func answerPrompts(_ scriptsByMention: [String: String]) throws {
@@ -78,11 +77,15 @@ extension JobRunnerTests {
     repository.addOrigin()
     _ = try runner.setCalendar(JobCalendarDefinition(example("jp-business")), basedOn: nil)
     try registerExample("nightly-fix")
-    let fix = "echo two > a.txt && git commit -qam fix && git rev-parse HEAD"
+    let edit = "echo two > a.txt"
+    let fix = "\(edit) && git commit -qam fix && git rev-parse HEAD"
+    let (approval, refusal) = (#"{"ok": true}"#, #"{"ok": false}"#)
     let cases = [
-      NightlyRun(fix: fix, review: #"{"ok": true}"#, status: .succeeded, isPushed: true),
-      NightlyRun(fix: fix, review: #"{"ok": false}"#, status: .failed, isPushed: false),
-      NightlyRun(fix: "echo x", review: #"{"ok": true}"#, status: .failed, isPushed: false),
+      NightlyRun(fix: fix, review: approval, failing: nil),
+      NightlyRun(fix: fix, review: refusal, failing: "push"),
+      NightlyRun(fix: "echo x", review: approval, failing: "retest"),
+      NightlyRun(fix: edit, review: approval, failing: "push"),
+      NightlyRun(fix: "\(fix) && touch b.txt", review: approval, failing: "push"),
     ]
 
     for nightly in cases {
@@ -90,11 +93,13 @@ extension JobRunnerTests {
       let id = try start("nightly-fix")
       let worktree = try settledWorktree(of: id)
       let run = try stored(id)
-      XCTAssertEqual(run.status, nightly.status, "\(run.steps)")
-      XCTAssertEqual(worktree.state, nightly.isPushed ? .removed : .kept, worktree.note ?? "")
-      XCTAssertEqual(
-        remoteHead(worktree.branch, of: repository),
-        nightly.isPushed ? run.result("fix")?.output : nil, "\(run.steps)")
+      let isPushed = nightly.failing == nil
+      let failed = run.statuses.filter { $0.value == .failed }.keys
+      XCTAssertEqual(run.status, isPushed ? .succeeded : .failed, "\(run.steps)")
+      XCTAssertEqual(Set(failed), Set(["test", nightly.failing].compactMap(\.self)), nightly.fix)
+      XCTAssertEqual(worktree.state, isPushed ? .removed : .kept, worktree.note ?? "")
+      let pushed = isPushed ? try XCTUnwrap(run.result("fix")?.output) : nil
+      XCTAssertEqual(remoteHead(worktree.branch, of: repository), pushed, "\(run.steps)")
     }
 
     try repository.advanceOrigin(writing: "a.txt", "two\n")

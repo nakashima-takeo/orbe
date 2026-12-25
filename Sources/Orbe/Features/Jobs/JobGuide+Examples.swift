@@ -51,7 +51,7 @@ extension JobGuide {
         }
       ],
       "location": {"kind": "worktree", "base": "origin/main"},
-      "harness": {"interactionPolicy": "fail"},
+      "harness": {"approvalPolicy": "auto", "interactionPolicy": "fail"},
       "steps": [
         {
           "id": "test",
@@ -86,7 +86,8 @@ extension JobGuide {
           "kind": "command",
           "dependsOn": ["review"],
           "env": {"OK": "{{steps.review.json.ok}}"},
-          "shell": "[ \"$OK\" = true ] && git push origin HEAD"
+          "shell": "[ \"$OK\" = true ] && [ -z \"$(git status --porcelain | tee /dev/stderr)\" ] \#
+    && git push origin HEAD"
         }
       ]
     }
