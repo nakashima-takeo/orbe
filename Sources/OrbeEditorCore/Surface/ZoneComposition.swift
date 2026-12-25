@@ -49,10 +49,7 @@ final class ZoneComposition {
     composed = builder.composed
     owners = builder.owners
     placeholders = builder.placeholders
-    whitespace = builder.units.indices.map { index in
-      guard case .text(let style) = builder.kinds[index].kind, style >= 0 else { return false }
-      return Unicode.Scalar(source[builder.originals[index]])?.properties.isWhitespace ?? false
-    }
+    whitespace = builder.units.map { Unicode.Scalar($0)?.properties.isWhitespace ?? false }
     let rightToLeft = context?.rightToLeft ?? Self.isRightToLeft(source, range)
     typesetter = Self.typesetter(builder.attributed(rightToLeft: rightToLeft))
   }
@@ -98,7 +95,8 @@ final class ZoneComposition {
 
     func isRightToLeft(_ code: Range<Int>, in source: [UInt16]) -> Bool {
       if let known = directions[code] { return known }
-      let direction = ZoneComposition.isRightToLeft(source, code)
+      let direction = ZoneComposition.isRightToLeft(
+        source, code, resetsAtParagraphSeparator: false)
       directions[code] = direction
       return direction
     }
@@ -148,8 +146,9 @@ extension ZoneComposition {
 
 private struct Builder {
   private static let inertFormat: UInt16 = 0x206F
+  private static let lineSeparator: UInt16 = 0x2028
 
-  enum Kind {
+  private enum Kind {
     case text(Int)
     case control
     case placeholder(CGFloat)
@@ -162,7 +161,7 @@ private struct Builder {
   var originals: [Int] = []
   var composed: [Int]
   var owners: [Int32] = []
-  var kinds: [(kind: Kind, font: CTFont?)] = []
+  private var kinds: [(kind: Kind, font: CTFont?)] = []
   var placeholders: Set<Int> = []
   private(set) var next: Int
   private var style: StyleCursor
@@ -220,7 +219,9 @@ private struct Builder {
       let raw = source[offset]
       let unit: UInt16
       if OpenControls.isParagraphSeparator(raw) {
-        unit = Self.inertFormat
+        unit =
+          OpenControls.isLineBreakingParagraphSeparator(raw)
+          ? Self.lineSeparator : Self.inertFormat
       } else {
         let disposition = inner.read(raw)
         if disposition == .overflow, OpenControls.isIsolate(raw) {
@@ -231,7 +232,9 @@ private struct Builder {
       append(unit, original: offset, owner: code, .text(style.index), font)
     }
     if wrap.initiator == 0x2068, overflowedIsolate {
-      units[initiatorIndex] = ZoneComposition.isRightToLeft(source, range) ? 0x2067 : 0x2066
+      units[initiatorIndex] =
+        ZoneComposition.isRightToLeft(source, range, resetsAtParagraphSeparator: false)
+        ? 0x2067 : 0x2066
     }
     next = end
     for closer in inner.closers {

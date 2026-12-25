@@ -72,11 +72,15 @@ struct OpenControls {
 
   static func isIsolate(_ unit: UInt16) -> Bool { (0x2066...0x2068).contains(unit) }
 
-  static func isParagraphSeparator(_ unit: UInt16) -> Bool {
+  static func isLineBreakingParagraphSeparator(_ unit: UInt16) -> Bool {
     switch unit {
-    case 0x0A, 0x0D, 0x1C, 0x1D, 0x1E, 0x85, 0x2029: return true
+    case 0x0A, 0x0D, 0x85, 0x2029: return true
     default: return false
     }
+  }
+
+  static func isParagraphSeparator(_ unit: UInt16) -> Bool {
+    isLineBreakingParagraphSeparator(unit) || (0x1C...0x1E).contains(unit)
   }
 }
 
@@ -130,17 +134,17 @@ struct StyleCursor {
 extension ZoneComposition {
   private static let probeLimit = 4_096
 
-  static func isRightToLeft(_ source: [UInt16], _ range: Range<Int>) -> Bool {
+  static func isRightToLeft(
+    _ source: [UInt16], _ range: Range<Int>, resetsAtParagraphSeparator: Bool = true
+  ) -> Bool {
     var isolates = 0
     var probe: [UInt16] = []
     var index = range.lowerBound
     while index < range.upperBound {
       let unit = source[index]
-      if OpenControls.isParagraphSeparator(unit) {
-        if let resolved = collapseSkipped(&probe) { return resolved }
-        isolates = 0
-        index += 1
-      } else if skipsForDirection(unit, &isolates) {
+      if skipsForDirection(
+        unit, &isolates, resetsAtParagraphSeparator: resetsAtParagraphSeparator)
+      {
         if let resolved = collapseSkipped(&probe) { return resolved }
         index += 1
       } else {
@@ -155,8 +159,13 @@ extension ZoneComposition {
     return !probe.isEmpty && isRightToLeft(probe)
   }
 
-  private static func skipsForDirection(_ unit: UInt16, _ isolates: inout Int) -> Bool {
+  private static func skipsForDirection(
+    _ unit: UInt16, _ isolates: inout Int, resetsAtParagraphSeparator: Bool
+  ) -> Bool {
     switch unit {
+    case _ where OpenControls.isParagraphSeparator(unit):
+      if resetsAtParagraphSeparator { isolates = 0 }
+      return true
     case 0x2066...0x2068:
       isolates += 1
       return true
