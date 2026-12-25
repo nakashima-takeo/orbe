@@ -37,7 +37,7 @@ extension JobDatabase {
         .text(run.stage.name), .optional(waitingSince), .bool(run.cancelRequested),
         .optional(run.reason), .text(run.inputs.triggerID),
         .text(run.inputs.triggerKind.rawValue), .optional(try run.inputs.payload.map(Self.json)),
-        .text(try Self.encode(params: run.inputs.params)), .text(Self.text(run.definition.json)),
+        .text(try Self.json(run.inputs.params)), .text(Self.text(run.definition.json)),
         .optional(run.directory), .bool(run.isCarriedOver),
       ])
   }

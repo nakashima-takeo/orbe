@@ -125,28 +125,19 @@ extension JobRun.Stage {
 }
 
 extension JSONValue {
-  init(text: String) throws(UnreadableContent) {
-    do { self = try JSONValue(json: Data(text.utf8)) } catch {
+  init(text: String) throws(UnreadableContent) { try self.init(text: text, outerNest: 0) }
+
+  init(text: String, outerNest: Int) throws(UnreadableContent) {
+    do { self = try JSONValue(json: Data(text.utf8), outerNest: outerNest) } catch {
       throw UnreadableContent(reason: error.reason)
     }
   }
 }
 
 extension JobDatabase {
-  static func encode(params: [String: JSONValue]) throws -> String {
-    try json(params.mapValues(json))
-  }
-
   static func decode(params: String) throws(UnreadableContent) -> [String: JSONValue] {
-    guard case .object(let fields) = try JSONValue(text: params) else {
+    guard case .object(let values) = try JSONValue(text: params, outerNest: 1) else {
       throw UnreadableContent(reason: "params are not an object")
-    }
-    var values: [String: JSONValue] = [:]
-    for (name, field) in fields {
-      guard case .string(let text) = field else {
-        throw UnreadableContent(reason: "param \"\(name)\" is not JSON text")
-      }
-      values[name] = try JSONValue(text: text)
     }
     return values
   }

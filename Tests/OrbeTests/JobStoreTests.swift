@@ -109,6 +109,12 @@ final class JobStoreTests: OrbeTestCase {
     let child = try runner.start(ask, calledBy: StepAddress(run: parent, step: "call"))
     try runner.operate(child) { $0.setWaitingInput(true, "asking") }
     try runner.operate(parent) { try $0.cancel(reason: "stopped") }
+    let params = try store.perform {
+      try $0.db.select("SELECT params_json FROM runs WHERE trigger_id = 'night'", []) {
+        try $0.requiredText(at: 0)
+      }
+    }
+    XCTAssertEqual(params.map { $0.hasSuffix(#","n":3}"#) }, [true])
     store.close()
 
     let reopened = openStore()
