@@ -85,7 +85,7 @@ extension HarnessWindowFocusAndRoutingTests {
 
     advanceClock(0.30)
     deliverKeyDown(NSEvent.key("\r", []), to: window)
-    pumpMain(until: { stream.inquiries.isEmpty }, timeout: Support.timeout)
+    pumpMain(until: { stream.inquiries.isEmpty && !hub.hasRunningTurn }, timeout: Support.timeout)
     _ = try awaitComposerLanding(
       stream: stream, window: window, "解消後は再マウントした入力欄へ焦点を戻す")
   }
@@ -128,7 +128,7 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === dock)
     deliverKeyDown(NSEvent.key("\r", []), to: window)
     pumpMain(
-      until: { hub.inquiries.isEmpty },
+      until: { hub.inquiries.isEmpty && !hub.hasRunningTurn },
       timeout: Support.timeout,
       ".dock 滞在中の選択肢クリック直後は 350ms ガードを再起動せず Enter で即確定できる")
     XCTAssertTrue(
