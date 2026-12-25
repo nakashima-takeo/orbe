@@ -63,6 +63,12 @@ extension BackgroundProcess {
     let stderr: Captured
     /// リーダーが自分で終わった後、出力が閉じるのを待つのを途中でやめた。残った孫の出力が欠けていることがある。
     var isOutputCutOff = false
+    var leaderExit: LeaderExit?
+  }
+
+  struct LeaderExit: Equatable {
+    let ending: Ending
+    let stdout: Captured
   }
 }
 

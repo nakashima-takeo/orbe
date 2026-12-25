@@ -53,13 +53,23 @@ enum HarnessHookPayload {
     return truncating(object, replacing: ["tool_input"], maxBytes: maxBytes)
   }
 
-  /// 終了コード 0 の `{"decision": "allow" | "deny" | "ask", "reason": "..."}` だけを裁定として読む。起動失敗・
-  /// 時間切れ・出力上限超過・非ゼロ終了・空出力は意見なし、形式に合わない出力は不正出力として意見なし。
   static func permissionOutput(from outcome: BackgroundProcess.Outcome)
     -> HarnessHookPermissionOutput
   {
-    guard outcome.ending == .exited(0), !outcome.stdout.truncated else { return .noOpinion }
-    let data = outcome.stdout.data
+    if let exit = outcome.leaderExit {
+      let output = permissionOutput(exit.ending, exit.stdout)
+      if case .decided = output { return output }
+    }
+    return permissionOutput(outcome.ending, outcome.stdout)
+  }
+
+  /// 終了コード 0 の `{"decision": "allow" | "deny" | "ask", "reason": "..."}` だけを裁定として読む。起動失敗・
+  /// 時間切れ・出力上限超過・非ゼロ終了・空出力は意見なし、形式に合わない出力は不正出力として意見なし。
+  private static func permissionOutput(
+    _ ending: BackgroundProcess.Ending, _ stdout: BackgroundProcess.Captured
+  ) -> HarnessHookPermissionOutput {
+    guard ending == .exited(0), !stdout.truncated else { return .noOpinion }
+    let data = stdout.data
     guard !data.allSatisfy(jsonWhitespace.contains) else { return .noOpinion }
     guard String(validating: data, as: UTF8.self) != nil,
       let object = HarnessJSONValue.parse(line: data)?.objectValue,

@@ -35,6 +35,7 @@ final class BackgroundProcess {
 
   private var stdoutCaptured = Captured()
   private var stderrCaptured = Captured()
+  private var stdoutAtLeaderExit: Captured?
   private var stdoutPipe: Int32 = -1
   private var stderrPipe: Int32 = -1
   private var stdoutEOF = false
@@ -114,13 +115,13 @@ final class BackgroundProcess {
     return result
   }
 
-  private func complete(_ ending: Ending) {
+  private func complete(_ ending: Ending, leaderExit: LeaderExit? = nil) {
     let completion = self.completion
     self.completion = nil
     completion?(
       Outcome(
         ending: ending, stdout: stdoutCaptured, stderr: stderrCaptured,
-        isOutputCutOff: isOutputCutOff))
+        isOutputCutOff: isOutputCutOff, leaderExit: leaderExit))
   }
 
   /// 止める（SIGTERM → 猶予 → SIGKILL）。どのスレッドからでも、何度呼んでもよい。起こす前なら起こさない。
@@ -321,6 +322,8 @@ final class BackgroundProcess {
 
   private func noteLeaderExit() {
     leaderExited = true
+    _ = receiveRest()
+    if stopReason == nil { stdoutAtLeaderExit = stdoutCaptured }
     disarmLimits()
     recorder?.update()
     if !drainEnded, !(stdoutEOF && stderrEOF) {
@@ -367,6 +370,9 @@ final class BackgroundProcess {
     for source in sources where !source.isCancelled { source.cancel() }
     var status: Int32 = 0
     let reaped = waitpid(pid, &status, 0) == pid
-    complete(stopReason ?? (reaped ? Ending(waitStatus: status) : .exited(-1)))
+    let leaderEnding = reaped ? Ending(waitStatus: status) : .exited(-1)
+    complete(
+      stopReason ?? leaderEnding,
+      leaderExit: stdoutAtLeaderExit.map { LeaderExit(ending: leaderEnding, stdout: $0) })
   }
 }
