@@ -1,7 +1,7 @@
 ---
 title: Orbe CLI（orb）
 description: タブ内・外から Orbe 自身の設定/ワークスペース/タブ/エージェント/セッション/ハーネスの拡張と設定/カレンダー/ジョブを操作する `orb` CLI。config/ws/tab/agent（spawn・resume・prompt）/session/harness/calendar/job/wait サブコマンド・socket 文脈解決・終了コード契約
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Orbe CLI（`orb`）
@@ -71,8 +71,8 @@ updated: 2026-12-25
 - `orb harness priority list [--workspace <id|current>] [--dir <absPath>] [--json]` … 先頭行に全体既定、続けて DB に設定のあるロール（カタログ上の状態 `active` / `inactive` / `unknown` / `orphaned` を含む）。
 - `orb harness priority set <cli>:<model>... [--role <name>] [--workspace <id|current>] [--json]` / `orb harness priority set --empty [--role <name>] --workspace <id|current> [--json]` … 優先順を書く（`--role` 無しは全体既定）。候補は最初の `:` で CLI 名とモデル名に分ける。`--empty` は workspace の空の上書きで、`--workspace` を要し候補とは併用できない。
 - `orb harness priority unset [--role <name>] [--workspace <id|current>] [--json]` … その scope の設定を消す。`orphaned` のロールの設定も、他リポジトリや別 worktree で使っていないことを確かめたうえでこれで消せる。
-- `orb harness trust list [--json]` … `種別 パス 信頼した時刻` のタブ区切り。
-- `orb harness trust revoke <absPath> [--kind <git|directory>] [--json]` … 信頼を取り消す。`trust list` のパスも、削除済みのリポジトリのディレクトリも渡せる。取り消したあとも、渡したディレクトリに別種のスコープの信頼がなお効いていれば（`stillTrustedScope`）、人間向け出力にそのスコープと、それを取り消すコマンドを 1 行添える。信頼の付与は設定パレットだけが行い、`orb` からはできない。
+- `orb harness trust list [--json]` … 信頼の記録を `種別 パス 信頼した時刻` のタブ区切りで出す。workspace の場所を根拠にした信頼は含めない。
+- `orb harness trust revoke <absPath> [--kind <git|directory>] [--json]` … 信頼を取り消す。`trust list` のパスも、削除済みのリポジトリのディレクトリも渡せる。渡したディレクトリに信頼がなお効いていれば（`stillTrustedScope`）、人間向け出力に、そのスコープを 1 行添える。別種のスコープの記録が残っているときは、それを取り消すコマンドも示す。[workspace の場所](../platform/workspace.md#信頼の根拠)を根拠に信頼が続いているときは、取り消せないので、workspace の場所であることを示す。信頼を記録できるのは信頼の確認カードと設定パレットだけで、`orb` からはできない。
 
 `--workspace`（読む・書く設定の workspace）と `--dir`（リポジトリを探すディレクトリ）は独立した 2 軸で、併用できる。`--dir` と `trust revoke` のパスは絶対パスで渡す——相対パス・`~` 始まりは usage エラー（exit 2）。`--dir` の実在と、プラグイン名・ロール名・CLI 名・モデル名・`--kind` の検証は control が持つ（exit 1）。
 
