@@ -54,7 +54,6 @@ struct BundleVersions: Equatable {
 
 struct StoredRun: Equatable {
   let id: UUID
-  let job: JobKey
   let status: JobRunStatus
   let reason: String?
   let acceptedAt: Date

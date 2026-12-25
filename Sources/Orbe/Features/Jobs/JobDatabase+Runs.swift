@@ -349,7 +349,7 @@ extension JobDatabase {
       let steps = try steps(of: row.id)
       let definition = definition(row.definition)
       return StoredRun(
-        id: row.id, job: row.job, status: row.status, reason: row.reason,
+        id: row.id, status: row.status, reason: row.reason,
         acceptedAt: row.acceptedAt, startedAt: row.startedAt, endedAt: row.endedAt,
         run: Result { () throws(UnreadableContent) in
           try row.run(
