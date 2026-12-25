@@ -58,6 +58,7 @@ extension JobRunnerTests {
     pumpMain(until: { hub.rootSession.recoveryWait != nil }, timeout: 20, "枠の回復を待たない")
     XCTAssertEqual(runner.runs[id]?.status, .running)
     XCTAssertEqual(runner.quotaWaits(of: id), ["a": "waiting for quota to recover"])
+    pumpMain(until: { activity == nil }, "枠の回復を待つ間も、Orbe が電力を使い続ける")
 
     setQuota(.codex, usedPercent: 10)
     XCTAssertEqual(try ended(id).result("a")?.output, "回復後")

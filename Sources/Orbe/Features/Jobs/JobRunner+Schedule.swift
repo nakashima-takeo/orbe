@@ -138,7 +138,7 @@ extension JobRunner {
       localTimeZone = readTimeZone()
       planNextEvaluation(after: time)
     } else {
-      nextEvaluation = Self.nextStart(of: schedules, after: time)
+      planNextEvaluation(of: schedules, after: time)
     }
     follow(started)
   }
@@ -152,15 +152,18 @@ extension JobRunner {
 
   /// 予定が変わった後に、次に評価する時刻を求め直す。求められなければ、すぐに評価し、失敗すれば時間をおいてやり直す。
   private func planNextEvaluation(after time: Date) {
-    let next = try? Self.nextStart(of: schedules(of: store.jobs()), after: time)
-    nextEvaluation = next ?? .distantPast
+    guard let schedules = try? schedules(of: store.jobs()) else {
+      return nextEvaluation = .distantPast
+    }
+    planNextEvaluation(of: schedules, after: time)
   }
 
-  /// 次の起動日時。1 日の間に無ければ、1 日後。遠い予定のために、長い期間を計算しない。
-  private static func nextStart(of schedules: [ScheduledTrigger], after time: Date) -> Date {
-    let limit = time + day
-    return schedules.compactMap { $0.plan.upcoming(at: time, through: limit).first?.startsAt }.min()
-      ?? limit
+  /// 1 日の間に予定が無ければ、1 日後に求め直す。遠い予定のために、長い期間を計算しない。
+  private func planNextEvaluation(of schedules: [ScheduledTrigger], after time: Date) {
+    let limit = time + Self.day
+    nextPlannedStart =
+      schedules.compactMap { $0.plan.upcoming(at: time, through: limit).first?.startsAt }.min()
+    nextEvaluation = nextPlannedStart ?? limit
   }
 
   /// 有効で、ワークスペースがあり、定義と、指定したカレンダーを読めるジョブの、予定のきっかけ。起動・一覧・操作は、すべてここから

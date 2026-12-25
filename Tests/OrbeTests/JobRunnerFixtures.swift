@@ -28,7 +28,12 @@ extension JobRunnerTests {
         now: now, clock: clock,
         localTimeZone: { [unowned self] in localTimeZone }, extensionCatalog: { _ in nil },
         workspaceFolder: { [unowned self] in folders[$0] },
-        windowUsage: { [unowned self] in windowUsage }, harness: JobConversations(harness)))
+        windowUsage: { [unowned self] in windowUsage }, harness: JobConversations(harness),
+        beginActivity: { [unowned self] in
+          let begun = NSObject()
+          activity = begun
+          return begun
+        }))
   }
 
   static func fakeHarness() -> HarnessRuntime {
@@ -129,7 +134,7 @@ extension JobRunnerTests {
   /// 履歴ごと消えるまで待つ。
   func assertRemoved(_ run: UUID, file: StaticString = #filePath, line: UInt = #line) {
     pumpMain(
-      until: { (try? runner.store.activeRuns().contains { $0.id == run }) == false },
+      until: { (try? runner.store.unfinishedRuns().readable.contains { $0.id == run }) == false },
       "実行が終わらない", file: file, line: line)
     XCTAssertNil(try runner.store.run(run), "履歴が残っている", file: file, line: line)
   }
@@ -164,6 +169,13 @@ extension JobRunnerTests {
 
   /// 運転中の DB を直に書き換える。
   func execute(_ sql: String) throws { try runner.store.perform { try $0.db.exec(sql) } }
+
+  /// 実行のフォルダも、監視コマンドの確認のフォルダも、作れないようにする。
+  func blockRunFolders() throws {
+    let folder = try jobsFolder().appendingPathComponent("runs")
+    try? FileManager.default.removeItem(at: folder)
+    try "".write(to: folder, atomically: true, encoding: .utf8)
+  }
 
   /// 実行の保存が失敗し続けるようにする。
   func blockSaving() throws {
@@ -231,7 +243,7 @@ extension JobRunnerTests {
 
   /// 起動した実行がすべて終わるまで待って返す。
   func settledHistory(_ job: String) throws -> [String] {
-    pumpMain(until: { (try? runner.store.activeRuns().isEmpty) == true }, "実行が終わらない")
+    pumpMain(until: { (try? runner.store.unfinishedRuns().readable.isEmpty) == true }, "実行が終わらない")
     return try history(job)
   }
 }

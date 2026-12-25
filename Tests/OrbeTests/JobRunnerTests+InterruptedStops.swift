@@ -148,11 +148,15 @@ extension JobRunnerTests {
     try register("next", Self.port, steps: [Self.shell("a", "true")])
     let holder = try start("holder")
     var leaders: [pid_t] = []
+    var connections: [HarnessACPConnection] = []
     pumpMain(
       until: {
         leaders = (try? runner.store.openAttempts().first?.processGroups) ?? []
-        return leaders.count == 2 && leaders.allSatisfy { exists("left-\($0)") }
-      }, timeout: 20, "前提: 親と子の CLI が動いている")
+        connections = harness.hubRegistry.activeHubs.flatMap(\.sessionList)
+          .compactMap(\.connection)
+        return leaders.count == 2 && Set(connections.map(\.process.pid)) == Set(leaders)
+          && leaders.allSatisfy { exists("left-\($0)") }
+      }, timeout: 20, "前提: 親と子の CLI につながっている")
     let left = try leaders.map { try pid(in: "left-\($0)") }
     defer { for pid in left { kill(pid, SIGKILL) } }
     let next = try start("next")
@@ -163,8 +167,6 @@ extension JobRunnerTests {
       "動いている間に更新していない")
 
     // 強制終了した Orbe は、CLI の終わりに気づいて片付けることも、記録を更新することも無い。
-    let connections = try conversation().sessionList.compactMap(\.connection)
-    XCTAssertEqual(Set(connections.map(\.process.pid)), Set(leaders), "前提")
     for connection in connections { connection.ioQueue.suspend() }
     defer { for connection in connections { connection.ioQueue.resume() } }
     try crash()
@@ -180,6 +182,102 @@ extension JobRunnerTests {
     XCTAssertEqual(try ended(next).status, .succeeded)
     let reason = try XCTUnwrap(stored(holder).steps["a"]?.reason)
     for leader in leaders { XCTAssertFalse(reason.contains("\(leader)"), reason) }
+  }
+
+  /// 空き容量が無いと、読めない実行を中断にしたことも保存できない。保存する前に Orbe が終わっても、次の起動で中断にし直す。
+  func testRunsThatCannotContinueAreCancelledOnceTheDiskHasSpace() throws {
+    for quits in [false, true] {
+      openRunner(isTimed: true)
+      let name = "\(quits)"
+      try register(
+        "holder", Self.port, steps: [Self.shell("a", "\(stubbornSleep(pidIn: name)); wait")])
+      try register("next", Self.port, steps: [checkingStep(pidIn: name)])
+      try register("callee", Self.port, steps: [Self.shell("a", "touch '\(path("called"))'")])
+      try register("caller", steps: [Self.subjob("call", "callee")])
+      let holder = try start("holder")
+      for file in [name, name + ".ready"] { awaitFile(file) }
+      let caller = try start("caller")
+      let callee = try XCTUnwrap(runner.runs.runs.first { $0.caller?.run == caller }).id
+      let next = try start("next")
+      let left = try pid(in: name)
+      defer { kill(left, SIGKILL) }
+      try execute(
+        "UPDATE runs SET definition_json = '{}' WHERE job_id IN ('holder', 'caller')")
+      try crash()
+
+      var restarted = ManualClock()
+      var returned: JobRunStatus?
+      try withFullDisk(in: jobsFolder()) {
+        restarted = try reopenStoppingLeftovers()
+
+        assertGone(left)
+        XCTAssertEqual(runner.phase, .ready, name)
+        XCTAssertNil(try XCTUnwrap(runner.store.run(holder)).endedAt, "前提: 保存できていない")
+        XCTAssertThrowsError(try start("next"), name)
+        try runner.wait(for: holder, seconds: 3600) { _ in
+          returned = try? self.runner.store.run(holder)?.status
+        }
+        XCTAssertNil(returned, "\(name): 保存する前の内容を、終わったものとして返している")
+        if quits { try crash() }
+      }
+      if quits { openRunner() } else { restarted.advance(by: JobRunner.saveRetryInterval) }
+
+      XCTAssertEqual(try ended(next).result("a")?.output, "alone", name)
+      for run in [holder, caller, callee] {
+        let run = try XCTUnwrap(runner.store.run(run), name)
+        XCTAssertEqual(run.status, .cancelled, name)
+        XCTAssertNotNil(run.reason, name)
+      }
+      XCTAssertFalse(exists("called"), "\(name): 読めない実行から呼ばれた実行を続けている")
+      if !quits { XCTAssertEqual(returned, .cancelled) }
+      runner.close()
+    }
+  }
+
+  /// 読めない実行と、そこから呼ばれた実行の作業場は、中断にしたことを保存できてから片付ける。
+  func testWorktreesOfRunsThatCannotContinueAreCleanedUpOnceTheRunsAreSaved() throws {
+    let repo = try TempGitRepo()
+    folders[Self.workspace] = repo.root
+    openRunner(isTimed: true)
+    let gate = try CommandGate()
+    for job in ["ready", "creating", "callee"] {
+      try register(job, Self.location("removeAlways"), steps: [Self.shell("a", gate.wait)])
+    }
+    try register("caller", steps: [Self.subjob("call", "callee")])
+    let (ready, creating, caller) = (try start("ready"), try start("creating"), try start("caller"))
+    let callee = try XCTUnwrap(runner.runs.runs.first { $0.caller?.run == caller }).id
+    let owners: Set = [ready, creating, callee]
+    pumpMain(
+      until: { runner.worktrees.count == 3 && runner.creations.isEmpty }, timeout: 20, "作業場ができない")
+    let made = try worktree(of: creating)
+    try execute(
+      """
+      UPDATE runs SET definition_json = '{}' WHERE job_id IN ('ready', 'creating', 'caller');
+      UPDATE runs SET worktree_state = 'creating', directory = NULL WHERE job_id = 'creating'
+      """)
+    try crash()
+
+    var restarted = ManualClock()
+    try withFullDisk(in: jobsFolder()) {
+      restarted = try reopenStoppingLeftovers()
+
+      XCTAssertNil(try XCTUnwrap(runner.store.run(callee)).endedAt, "前提: 保存できていない")
+      XCTAssertFalse(runner.isReclaiming, "中断にしたことを保存する前に、片付けている")
+      XCTAssertEqual(Set(runner.worktrees.keys), owners)
+    }
+    restarted.advance(by: JobRunner.saveRetryInterval)
+
+    pumpMain(
+      until: { (try? runner.store.unsettledWorktrees().isEmpty) == true }, timeout: 20,
+      "作業場の片付けが済まない")
+    for run in owners { XCTAssertEqual(try runner.store.run(run)?.status, .cancelled) }
+    let kept = try worktree(of: ready)
+    XCTAssertEqual(kept.state, .kept)
+    XCTAssertEqual(kept.reason, "the job definition cannot be read")
+    XCTAssertEqual(GitWorktreeCondition(ofWorktreeAt: kept.path), .intact)
+    assertRemoved(try worktree(of: callee), from: repo)
+    XCTAssertNil(try runner.store.worktree(of: creating))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: made.path))
   }
 
   /// 止めた後の記録を保存できない。中断にするのは、空き容量ができて、保存できてから。

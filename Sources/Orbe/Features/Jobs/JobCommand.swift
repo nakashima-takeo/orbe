@@ -130,6 +130,16 @@ extension JobCommand {
     "the folder to run in does not exist: \(folder)"
   }
 
+  static func createArtifacts(_ folder: URL) throws(Unlaunchable) {
+    do {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    } catch {
+      let code = ((error as? CocoaError)?.underlying as? POSIXError)?.code.rawValue
+      let detail = code.map { ": \(String(cString: strerror($0)))" } ?? ""
+      throw Unlaunchable(reason: "could not create the artifacts folder\(detail)")
+    }
+  }
+
   private func resolve(path: String) throws(Unlaunchable) -> (String, [String]) {
     switch program {
     // `/bin/sh` の中身は利用者が切り替えられ、`pipefail` を受け付けないものがある。

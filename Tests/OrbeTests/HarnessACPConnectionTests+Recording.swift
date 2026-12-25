@@ -57,8 +57,9 @@ extension HarnessACPConnectionTests {
   func testAProcessThatCannotBeRecordedIsStoppedWithoutRunning() throws {
     struct Full: Error {}
     let environment = path("env.json")
-    for (name, record) in [
-      ("番号を保存できない", record(in: "group")), ("記録を作れない", record(in: "missing/group")),
+    for (name, record, failure) in [
+      ("番号を保存できない", record(in: "group"), nil),
+      ("記録を作れない", record(in: "missing/group"), ENOENT),
     ] {
       let recorded = LockedBox<pid_t?>(nil)
 
@@ -74,7 +75,12 @@ extension HarnessACPConnectionTests {
                   return record
                 }, save: { _ in throw Full() })),
             events: HarnessTestSupport.makeEvents())
-        }, name)
+        }, name
+      ) { error in
+        let code: Int32? =
+          if case HarnessACPError.spawnFailed(_, let code) = error { code } else { nil }
+        XCTAssertEqual(code, failure, "\(name): \(error)")
+      }
 
       XCTAssertTrue(HarnessTestSupport.waitForProcessExit(try XCTUnwrap(recorded.get())), name)
       XCTAssertFalse(exists("env.json"), name)

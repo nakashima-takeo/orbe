@@ -91,7 +91,7 @@ extension JobRunner {
     eventTriggers[address]?.checkRetryAt = nil
     launchQueue.async {
       let prepared = Result { () throws -> (JobCommand, BackgroundProcess.Spec) in
-        try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
+        try JobCommand.createArtifacts(artifacts)
         let command = try JobCommand(
           line, timeLimitSeconds: timeout, idleTimeoutSeconds: nil,
           values: JobValues(triggerKind: .watchCommand),
