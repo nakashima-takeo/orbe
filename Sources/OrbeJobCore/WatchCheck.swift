@@ -51,7 +51,7 @@ extension EventSource.WatchCondition {
 extension EventTriggerState {
   private static let gapAfterRun: TimeInterval = 10
 
-  private func lastCheck(in folder: String) -> WatchCheck? {
+  public func lastCheck(in folder: String) -> WatchCheck? {
     lastCheck.flatMap { $0.folder == folder ? $0 : nil }
   }
 
@@ -75,13 +75,12 @@ extension EventTriggerState {
   public mutating func record(_ check: WatchCheck, on condition: EventSource.WatchCondition) -> Bool
   {
     let previous = lastCheck(in: check.folder)
-    let isFirstInNewFolder = lastCheck != nil && previous == nil
     var check = check
     if !check.succeeded { check.outputDigest = previous?.outputDigest }
     if !condition.isKnown(from: check) { check.failures = (previous?.failures ?? 0) + 1 }
     if !condition.isBasis(check) { check.isFollowedByRun = previous?.isFollowedByRun ?? false }
     lastCheck = check
-    guard check.succeeded, !isFirstInNewFolder else { return false }
+    guard check.succeeded else { return false }
     return switch condition {
     case .outputChanged: previous?.outputDigest.map { $0 != check.outputDigest } ?? false
     case .succeeded: previous?.succeeded != true

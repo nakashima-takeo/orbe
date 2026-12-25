@@ -5,15 +5,15 @@ import XCTest
 @testable import Orbe
 
 extension JobRunnerTests {
-  private func moveWorkspace(to name: String, value: String?) throws {
+  private func moveWorkspace(to name: String, value: String) throws {
     try FileManager.default.createDirectory(
       atPath: path(name), withIntermediateDirectories: true)
-    if let value { try write(value, to: "\(name)/value") }
+    try write(value, to: "\(name)/value")
     folders[Self.workspace] = path(name)
     runner.reloadEventTriggers()
   }
 
-  func testMovingTheWorkspaceStartsNoJobAndTheNextChangeDoes() throws {
+  func testTheFirstCheckInANewFolderHasNoEarlierResult() throws {
     var now = Self.at("08:00")
     openRunner { now }
     try write("1")
@@ -23,25 +23,63 @@ extension JobRunnerTests {
         steps: [Self.shell("a", "true")])
       check(job)
     }
-    XCTAssertEqual(try settledRuns(of: "passed").count, 1, "前提: 初回の成功で起動する")
+    XCTAssertEqual(try settledRuns(of: "passed").map(\.status), [.succeeded], "前提: 初回の成功")
 
     now += 1
     try moveWorkspace(to: "b", value: "2")
     for job in ["changed", "passed"] { check(job) }
-    XCTAssertEqual(try settledRuns(of: "changed").count, 0)
-    XCTAssertEqual(try settledRuns(of: "passed").count, 1)
+    XCTAssertEqual(try settledRuns(of: "changed").map(\.status), [])
+    XCTAssertEqual(try settledRuns(of: "passed").map(\.status), [.succeeded, .succeeded])
 
     now += 60
     try write("3", to: "b/value")
     check("changed")
-    XCTAssertEqual(try settledRuns(of: "changed").count, 1)
+    XCTAssertEqual(try settledRuns(of: "changed").map(\.status), [.succeeded])
+  }
+
+  func testAFileAlreadyInTheNewFolderStartsTheJobThatWaitsForIt() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    try register(
+      "job", ["triggers": [watch(["shell": "cat value", "on": "succeeded"])]],
+      steps: [Self.shell("a", "rm value")])
+    check()
+    XCTAssertEqual(try settledRuns(of: "job"), [], "前提: 目印が無い")
+
     now += 1
-    try moveWorkspace(to: "c", value: nil)
-    check("passed")
-    now += 60
-    try write("4", to: "c/value")
-    check("passed")
-    XCTAssertEqual(try settledRuns(of: "passed").count, 2, "新しいフォルダで、失敗から成功に変わった")
+    try moveWorkspace(to: "b", value: "1")
+    check()
+
+    XCTAssertEqual(try settledRuns(of: "job").map(\.status), [.succeeded])
+    XCTAssertFalse(exists("b/value"))
+  }
+
+  func testMovingTheWorkspaceAroundARunDoesNotSkipTheFirstSuccess() throws {
+    for movesDuringRun in [true, false] {
+      let name = movesDuringRun ? "during" : "after"
+      let now = Self.at("08:00")
+      openRunner { now }
+      let gate = try CommandGate("gate-\(name)")
+      folders[Self.workspace] = path("")
+      try write("1")
+      try register(
+        name, ["triggers": [watch(["shell": "cat value", "on": "succeeded"])]],
+        steps: [Self.shell("a", gate.wait)])
+      check(name)
+      XCTAssertEqual(try runs(of: name).map(\.status), [.running], "前提: \(name)")
+
+      if !movesDuringRun {
+        try gate.open()
+        XCTAssertEqual(try settledRuns(of: name).map(\.status), [.succeeded], "前提: \(name)")
+      }
+      try moveWorkspace(to: "to-\(name)", value: "2")
+      if movesDuringRun { try gate.open() }
+
+      pumpMain(until: { (try? self.runs(of: name).count) == 2 }, "\(name): 新しいフォルダで起動しない")
+      XCTAssertEqual(
+        try settledRuns(of: name).map(\.status), [.succeeded, .succeeded], name)
+      runner.close()
+    }
   }
 
   func testMovingTheWorkspaceWhileOrbeIsClosedStartsNoJob() throws {
@@ -83,7 +121,7 @@ extension JobRunnerTests {
   }
 
   func testTheResultOfACheckRunningWhenTheWorkspaceMovesIsNotUsed() throws {
-    var now = Self.at("08:00")
+    let now = Self.at("08:00")
     openRunner { now }
     try write("1")
     let gate = try CommandGate()

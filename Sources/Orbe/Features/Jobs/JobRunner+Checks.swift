@@ -173,7 +173,7 @@ extension JobRunner {
     changes.triggers[trigger.address] = state
     if isMet, let payload = end.payload {
       let hasRun = runs.hasRun(of: trigger.address.job)
-      let previous = trigger.state.lastCheck
+      let previous = trigger.state.lastCheck(in: check.folder)
       let event = TriggerEvent(
         at: min(check.startedAt, time), payload: payload,
         isDuringRun: previous != nil && trigger.hadRun || hasRun,
