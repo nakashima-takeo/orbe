@@ -200,7 +200,7 @@ extension JobRunnerTests {
 
         assertGone(left)
         XCTAssertEqual(runner.phase, .ready, name)
-        XCTAssertNil(try XCTUnwrap(runner.store.run(holder)).endedAt, "前提: 保存できていない")
+        XCTAssertNil(try runner.store.summary(of: holder).endedAt, "前提: 保存できていない")
         XCTAssertThrowsError(try start("next"), name)
         try runner.wait(for: holder, seconds: 3600) { _ in
           returned = try? self.runner.store.run(holder)?.status
@@ -212,7 +212,7 @@ extension JobRunnerTests {
 
       XCTAssertEqual(try ended(next).result("a")?.output, "alone", name)
       for run in [holder, caller, callee] {
-        let run = try XCTUnwrap(runner.store.run(run), name)
+        let run = try runner.store.summary(of: run)
         XCTAssertEqual(run.status, .cancelled, name)
         XCTAssertNotNil(run.reason, name)
       }
@@ -248,7 +248,7 @@ extension JobRunnerTests {
     try withFullDisk(in: jobsFolder()) {
       restarted = try reopenStoppingLeftovers()
 
-      XCTAssertNil(try XCTUnwrap(runner.store.run(callee)).endedAt, "前提: 保存できていない")
+      XCTAssertNil(try runner.store.summary(of: callee).endedAt, "前提: 保存できていない")
       XCTAssertEqual(runner.reclaimingRepositories, [], "中断にしたことを保存する前に、片付けている")
       XCTAssertEqual(Set(runner.worktrees.keys), owners)
     }

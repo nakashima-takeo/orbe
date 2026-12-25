@@ -181,8 +181,8 @@ extension JobStoreTests {
     let logs = try store.attempts(of: StepAddress(run: run, step: "a"))
 
     XCTAssertEqual(logs.map(\.number), Array(2...11))
-    XCTAssertEqual(logs.first?.end?.reason, "reason 2")
-    XCTAssertEqual(logs.first?.end?.output?.text, "output 2")
+    XCTAssertEqual(logs.first?.reason, "reason 2")
+    XCTAssertEqual(logs.first?.output?.text, "output 2")
   }
 
   func testTheResultOfAStepFollowsItsLatestAttempt() throws {
@@ -203,13 +203,13 @@ extension JobStoreTests {
     runner.now = Self.hours(1)
     try runner.operate(run) { try $0.rerun(from: ["a"]) }
     XCTAssertNil(try result())
-    XCTAssertNil(try store.run(run)?.endedAt)
+    XCTAssertNil(try store.summary(of: run).endedAt)
 
     runner.now = Self.hours(2)
     try runner.finish(
       run, "a", StepAttemptEnd(succeeded: true, exitCode: 0, output: StepOutput("second")))
     XCTAssertEqual(try result(), .init(status: .succeeded, exitCode: 0, output: "second"))
-    XCTAssertEqual(try store.run(run)?.endedAt, Self.hours(2), "履歴を残す範囲は、終わり直した日時で決まる")
+    XCTAssertEqual(try store.summary(of: run).endedAt, Self.hours(2), "履歴を残す範囲は、終わり直した日時で決まる")
   }
 
   func testTheConversationOfAStepComesBackEvenWithoutOtherResults() throws {

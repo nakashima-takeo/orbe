@@ -82,7 +82,7 @@ extension ControlServer {
     return [
       "jobs": try jobs.jobs(in: scope).map { job in
         let stopped = try jobs.eventStates(of: job.key).filter { $1.stop != nil }.keys.sorted()
-        return summary(of: job, in: jobs).merging(["stoppedTriggers": stopped]) { $1 }
+        return summary(of: job, in: jobs).merging(["stoppedTriggerIds": stopped]) { $1 }
       }
     ]
   }
@@ -127,7 +127,7 @@ extension ControlServer {
     let registration = try jobs.setJob(definition, in: workspace, basedOn: version)
     return [
       "workspaceId": workspace.uuidString, "jobId": definition.id, "version": registration.version,
-      "enabled": registration.isEnabled, "stoppedTriggers": registration.stoppedTriggers,
+      "enabled": registration.isEnabled, "stoppedTriggerIds": registration.stoppedTriggers,
       "warnings": rows(registration.warnings),
     ]
   }
@@ -147,7 +147,7 @@ extension ControlServer {
           "scheduledAt": $0.schedule.plan.text(of: $0.run.scheduledAt),
         ]
       },
-      "truncated": result.plannedRuns.isTruncated, "stoppedTriggers": result.stoppedTriggers,
+      "truncated": result.plannedRuns.isTruncated, "stoppedTriggerIds": result.stoppedTriggers,
     ]
     response["jobId"] = result.definition?.id
     response["currentVersion"] = result.currentVersion
@@ -178,7 +178,7 @@ extension ControlServer {
     case .disable: try jobs.setEnabled(false, key)
     case .delete: return try requireFound(jobs.delete(key))
     case .cancelWaiting:
-      return ["ok": true, "cancelledRuns": try jobs.cancelWaitingRuns(of: key)]
+      return ["ok": true, "cancelledRunCount": try jobs.cancelWaitingRuns(of: key)]
     }
     return ["ok": true]
   }

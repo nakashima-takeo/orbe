@@ -92,7 +92,7 @@ extension ControlServer {
     let waits = try jobs.waits()
     var result: [String: Any] = [
       "runs": page.runs.map { JobRunControlJSON.summary($0, waits: waits[$0.id] ?? []) },
-      "waitingRuns": jobs.runs.waitingRuns(in: scope).count,
+      "waitingRunCount": jobs.runs.waitingRuns(in: scope).count,
     ]
     result["nextBefore"] = page.next
     return result
@@ -112,7 +112,7 @@ extension ControlServer {
       "run": JobRunControlJSON.detail(
         detail, waits: try jobs.waits()[run] ?? [], quotaWaits: jobs.quotaWaits(of: run),
         isFull: isFull),
-      "waitingRuns": jobs.runs.waitingRuns(in: .job(detail.summary.job)).count,
+      "waitingRunCount": jobs.runs.waitingRuns(in: .job(detail.summary.job)).count,
     ]
   }
 

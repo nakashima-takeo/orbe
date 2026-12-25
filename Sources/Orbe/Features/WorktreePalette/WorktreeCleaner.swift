@@ -76,6 +76,28 @@ struct WorktreeCleaner {
     func checkOccupancy() -> CleanFailure? {
       occupancy(request.path).map { CleanFailure(step: .inUse($0), log: "") }
     }
+    func settle() {
+      if let failure = checkOccupancy() { return verdict(failure) }
+      guard hasLostWorktree(request) == isLost else { return check(request, verdict: verdict) }
+      verdict(nil)
+    }
+    func checkInnerWorktrees() {
+      repo.worktrees { worktrees in
+        let inner = WorktreeCleanClassifier.innerWorktrees(among: worktrees)[request.path]
+        guard let inner, inner.isSubset(of: request.innerWorktrees) else {
+          return verdict(CleanFailure(step: .innerWorktrees(inner?.count), log: ""))
+        }
+        findUnclean(worktrees.filter { inner.contains($0.path) }) { paths in
+          guard paths.isEmpty else {
+            let names = paths.map {
+              GitWorktreeRoot.relativePath(of: $0, from: request.path) ?? $0
+            }
+            return verdict(CleanFailure(step: .innerDirty, log: names.joined(separator: ", ")))
+          }
+          settle()
+        }
+      }
+    }
     func checkCommits() {
       repo.unpushedSubmoduleCommitCount(at: request.path) { count in
         guard let count, count <= request.submoduleCommits ?? 0 else {
@@ -85,9 +107,7 @@ struct WorktreeCleaner {
           guard let count, count <= request.unreferencedCommits ?? 0 else {
             return verdict(CleanFailure(step: .unreferencedCommits(count), log: ""))
           }
-          if let failure = checkOccupancy() { return verdict(failure) }
-          guard hasLostWorktree(request) == isLost else { return check(request, verdict: verdict) }
-          verdict(nil)
+          if isLost { settle() } else { checkInnerWorktrees() }
         }
       }
     }
@@ -99,6 +119,26 @@ struct WorktreeCleaner {
         return verdict(CleanFailure(step: .operationInProgress, log: ""))
       }
       checkCommits()
+    }
+  }
+
+  private func findUnclean(
+    _ worktrees: [GitWorktree], completion: @escaping ([String]) -> Void
+  ) {
+    var clean: Set<String> = []
+    let group = DispatchGroup()
+    for worktree in worktrees
+    where worktree.lockReason == nil
+      && GitWorktreeOperationProbe.detect(worktreeAt: worktree.path) == .none
+    {
+      group.enter()
+      repo.worktreeIsClean(at: worktree.path) { isClean in
+        if isClean { clean.insert(worktree.path) }
+        group.leave()
+      }
+    }
+    group.notify(queue: .main) {
+      completion(worktrees.map(\.path).filter { !clean.contains($0) })
     }
   }
 

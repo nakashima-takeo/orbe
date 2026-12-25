@@ -37,7 +37,7 @@ public struct EventTriggerState: Equatable, Sendable {
 
   public private(set) var stop: Stop?
   public private(set) var launchedAt: Date?
-  public private(set) var pending: PendingEvent?
+  public internal(set) var pending: PendingEvent?
   public private(set) var repeats: Repeats?
   public private(set) var conditionError: String?
   public internal(set) var lastCheck: WatchCheck?

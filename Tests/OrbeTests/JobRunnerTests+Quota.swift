@@ -62,6 +62,77 @@ extension JobRunnerTests {
     XCTAssertEqual(runner.quotaWaits(of: id), [:])
   }
 
+  private func holdStart(of kind: HarnessAgentKind) throws {
+    let gate = try CommandGate()
+    let cli = TestScratch.caseDir.appendingPathComponent("held-cli")
+    try ExtensionCatalogFixture.executable(at: cli, gate.wait)
+    var layer = Self.fakeHarnessSettings().layer
+    layer[SettingKeys.harnessAdapterCommand(for: kind)] = "'\(cli.path)'"
+    let settings = EffectiveSettings(layer)
+    harness.effectiveSettingsForWorkspace = { _ in settings }
+    addTeardownBlock { withExtendedLifetime(gate) {} }
+  }
+
+  private func interruptWhileSwitchingCLI(
+    _ hub: HarnessHub, _ run: UUID, file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    pumpMain(
+      until: { hub.isParentHandoffInProgress }, timeout: 20, "前提: CLI を切り替えている", file: file,
+      line: line)
+
+    _ = hub.interrupt()
+
+    awaitStatus(.waitingInput, run, file: file, line: line)
+    setQuota(.claude, usedPercent: 10)
+    hub.submitHuman("!say 直した")
+    XCTAssertEqual(
+      try ended(run, file: file, line: line).result("a")?.output, "直した", file: file, line: line)
+  }
+
+  func testAnAgentInterruptedBeforeItReceivesAnAnswerWaitsForTheNextInput() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    try prioritize(.claude, .codex)
+    try holdStart(of: .codex)
+    let question: [String: Any] = [
+      "question": "どちらにしますか", "header": "選択", "multiSelect": false,
+      "options": [["label": "A", "description": ""], ["label": "B", "description": ""]],
+    ]
+    let ask = try Support.toolLine("AskUserQuestion", ["questions": [question]])
+    try register("job", steps: [Self.agent("a", "\(ask)\n!say 途中")])
+    let id = try start("job")
+    let hub = try conversation()
+    awaitStatus(.waitingInput, id)
+    pumpMain(until: { hub.rootSession.turn == nil }, "前提: 親のターンが終わっている")
+
+    setQuota(.claude, usedPercent: 100)
+    try hub.answer(
+      inquiryId: XCTUnwrap(hub.currentInquiry).id, with: .question(answers: ["A"]))
+
+    try interruptWhileSwitchingCLI(hub, id)
+  }
+
+  func testAnAgentInterruptedBeforeItReceivesAReportWaitsForTheNextInput() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    try prioritize(.claude, .codex)
+    try holdStart(of: .codex)
+    let child = try Support.toolLine("Agent", ["prompt": "!say 子の報告"])
+    try register("job", steps: [Self.agent("a", "\(child)\n!permission wait\n!say 途中")])
+    let id = try start("job")
+    let hub = try conversation()
+    awaitStatus(.waitingInput, id)
+    pumpMain(
+      until: { !hub.rootSession.nonNoticeInboxDeliveries().isEmpty }, timeout: 20, "前提: 子が報告している")
+    XCTAssertNotNil(hub.rootSession.turn, "前提: 親のターンの途中")
+
+    setQuota(.claude, usedPercent: 100)
+    try hub.answer(
+      inquiryId: XCTUnwrap(hub.currentInquiry).id, with: .permission(optionId: "allow"))
+
+    try interruptWhileSwitchingCLI(hub, id)
+  }
+
   func testAnotherCLITakesOverAnExhaustedAgentUnlessTheStepNamesItsCLI() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()

@@ -62,8 +62,8 @@ extension L10n {
       "Jobs are registered in this workspace"
     ),
     .registeredJobRemoveConfirmMessage: (
-      "登録したジョブ（%lld 件）も、実行の履歴ごと削除されます。",
-      "Registered jobs (%lld) and their run history will also be deleted."
+      "登録したジョブ（%lld 件）も、実行の履歴とジョブの会話ごと削除されます。",
+      "Registered jobs (%lld), their run history, and their conversations will also be deleted."
     ),
     .closeConfirmWorkspaceMultipleTitle: (
       "この workspace に実行中の処理があります",

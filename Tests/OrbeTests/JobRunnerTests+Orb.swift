@@ -230,6 +230,10 @@ extension JobRunnerTests {
     XCTAssertEqual(
       emitted.map { Array($0.prefix(3)) },
       [["deploy", "e", "accepted"], ["log", "e", "notMatched"]])
+    try runner.setEnabled(false, JobStoreTests.key("log"))
+    XCTAssertEqual(
+      rows(orb(["emit", "pushed", "--payload", #"{"n":0}"#]).stdout).map { $0[2] },
+      ["notMatched", "disabled"])
     orb(["wait", emitted[0][3]])
     XCTAssertTrue(orb(["log", emitted[0][3]]).stdout.contains("\n2\n"))
 
@@ -265,7 +269,7 @@ extension JobRunnerTests {
       waits(rest), [[runs[2], "previousRun"], [runs[1], "a:port"], [runs[0], "-"]])
 
     let shown = orb(["show", runs[1]]).stdout
-    XCTAssertTrue(shown.contains("\nwaits: a:port\nwaitingRuns: 2\n"), shown)
+    XCTAssertTrue(shown.contains("\nwaits: a:port\nwaitingRunCount: 2\n"), shown)
   }
 
   func testShowTellsWhereAndWhyTheWorktreeIsKept() throws {
@@ -274,6 +278,8 @@ extension JobRunnerTests {
     try register("job", Self.location(), steps: [Self.shell("a", "false")])
     let run = try start("job")
     let worktree = try settledWorktree(of: run)
+    let json = try JSONValue(json: Data(orb(["show", run.uuidString, "--json"]).stdout.utf8))
+    XCTAssertEqual(json["run"]?["worktree"]?["baseCommit"], .string(worktree.commit))
     let place = "\nworktree: \(worktree.path)\nworktreeBranch: \(worktree.branch)\n"
     for state in ["kept", "missing"] {
       let shown = orb(["show", run.uuidString]).stdout

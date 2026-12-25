@@ -102,6 +102,19 @@ extension L10n {
     .worktreeCleanFailedOwnCommitsUnverified: (
       "独自コミットを確認できないため中止しました", "Stopped: couldn't check for own commits"
     ),
+    .worktreeCleanFailedInnerWorktreesOne: (
+      "中に worktree が %lld 件あるため中止しました", "Stopped: there is %lld nested worktree"
+    ),
+    .worktreeCleanFailedInnerWorktreesOther: (
+      "中に worktree が %lld 件あるため中止しました", "Stopped: there are %lld nested worktrees"
+    ),
+    .worktreeCleanFailedInnerUnverified: (
+      "中の worktree を確認できないため中止しました", "Stopped: couldn't check for nested worktrees"
+    ),
+    .worktreeCleanFailedInnerDirty: (
+      "中の worktree に未コミットの変更などがあるため中止しました",
+      "Stopped: a nested worktree has uncommitted changes or similar"
+    ),
     .worktreeCleanFailedTabOpen: ("タブで使用中のため中止しました", "Stopped: in use by a tab"),
     .worktreeCleanFailedUnsavedDocument: (
       "エディターに未保存の変更があるため中止しました", "Stopped: there are unsaved changes in the editor"
@@ -122,6 +135,8 @@ extension L10n {
     .worktreeCleanSubmoduleCommitsOther: (
       "サブモジュールの、リモートに無いコミット %lld 件", "%lld submodule commits not on a remote"
     ),
+    .worktreeCleanInnerWorktreesOne: ("中の worktree %lld 件", "%lld nested worktree"),
+    .worktreeCleanInnerWorktreesOther: ("中の worktree %lld 件", "%lld nested worktrees"),
     .worktreeCleanInProgress: ("%@ 進行中", "%@ in progress"),
     .worktreeCleanOnRemote: ("リモート反映済み", "On remote"),
     .worktreeCleanUnpushed: ("未 push · ローカルのみ", "Unpushed · local only"),

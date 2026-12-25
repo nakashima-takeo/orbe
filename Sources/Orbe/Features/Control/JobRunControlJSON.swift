@@ -52,6 +52,7 @@ enum JobRunControlJSON {
     case .stopped(let reason):
       fields["result"] = "stopped"
       fields["reason"] = reason
+    case .disabled: fields["result"] = "disabled"
     case .failed(let run, let reason):
       fields["result"] = "failed"
       fields["runId"] = run.uuidString
@@ -123,7 +124,7 @@ enum JobRunControlJSON {
   private static func worktree(_ worktree: JobWorktree, of run: UUID) -> [String: Any] {
     let isMissing = worktree.state == .kept && worktree.condition(of: run) == .missing
     var fields: [String: Any] = [
-      "path": worktree.path, "branch": worktree.branch, "commit": worktree.commit,
+      "path": worktree.path, "branch": worktree.branch, "baseCommit": worktree.commit,
       "state": isMissing ? "missing" : worktree.state.rawValue,
     ]
     fields["note"] = worktree.note

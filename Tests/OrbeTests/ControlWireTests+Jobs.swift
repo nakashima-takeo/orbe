@@ -103,6 +103,22 @@ extension ControlWireTests {
     }
   }
 
+  func testCountsAndIdentifiersAreNamedAsInTheOtherVerbs() throws {
+    try storeJobs()
+    let wire = startWire(target: FakeControlTarget())
+    let job: [String: Any] = ["workspaceId": Self.workspace, "jobId": "job"]
+    func result(_ method: String, _ params: [String: Any]) throws -> [String: Any] {
+      try XCTUnwrap(
+        wire.request(id: 1, method: method, params: params)?["result"] as? [String: Any])
+    }
+
+    let listed = try result("job_list", [:])["jobs"] as? [[String: Any]]
+    XCTAssertEqual(listed?.first?["stoppedTriggerIds"] as? [String], [])
+    XCTAssertEqual(try result("job_run_list", job)["waitingRunCount"] as? Int, 1)
+    let cancelled = try result("job_operate", job.merging(["action": "cancelWaiting"]) { $1 })
+    XCTAssertEqual(cancelled["cancelledRunCount"] as? Int, 1)
+  }
+
   func testARequestAsLargeAsTheLargestResponseIsAccepted() throws {
     let wire = startWire(target: FakeControlTarget())
     let request = try JSONSerialization.data(

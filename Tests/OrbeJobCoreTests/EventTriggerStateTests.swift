@@ -139,7 +139,8 @@ final class EventTriggerStateTests: XCTestCase {
     var state = EventTriggerState()
     func record(_ digest: String?, on condition: EventSource.WatchCondition) -> Bool {
       state.record(
-        WatchCheck(at: start, succeeded: digest != nil, outputDigest: digest), on: condition)
+        WatchCheck(at: start, folder: "/a", succeeded: digest != nil, outputDigest: digest),
+        on: condition)
     }
     XCTAssertEqual(
       ["a", "a", nil, "a", "b"].map { record($0, on: .outputChanged) },
@@ -156,7 +157,8 @@ final class EventTriggerStateTests: XCTestCase {
     ) -> [[EventTriggerState.Problem]] {
       var state = EventTriggerState()
       return exitCodes.map { code in
-        _ = state.record(WatchCheck(at: start, succeeded: false, exitCode: code), on: condition)
+        _ = state.record(
+          WatchCheck(at: start, folder: "/a", succeeded: false, exitCode: code), on: condition)
         return state.problems
       }
     }
@@ -168,7 +170,7 @@ final class EventTriggerStateTests: XCTestCase {
   func testAWatchPayloadNestedToTheLimitCanBeReadBack() throws {
     func payload(_ levels: Int) throws -> JSONValue? {
       let json = String(repeating: "[", count: levels) + String(repeating: "]", count: levels)
-      return WatchCheck.payload(output: "", json: try JSONValue(json: Data(json.utf8)), exitCode: 0)
+      return WatchCheck.payload(output: "", json: try JSONValue(json: Data(json.utf8)))
     }
     let deepest = try XCTUnwrap(payload(63))
     XCTAssertEqual(try JSONValue(json: Data(deepest.compactText.utf8)), deepest)
@@ -178,10 +180,16 @@ final class EventTriggerStateTests: XCTestCase {
   func testNextCheckKeepsTheInterval() throws {
     let rules = try rules("watchCommand")
     var state = EventTriggerState()
-    XCTAssertEqual(state.nextCheck(by: rules, now: start, isAfterRun: false), start)
-    _ = state.record(WatchCheck(at: start, succeeded: true), on: .outputChanged)
-    XCTAssertEqual(state.nextCheck(by: rules, now: start + 5, isAfterRun: false), start + 60)
-    XCTAssertEqual(state.nextCheck(by: rules, now: start + 5, isAfterRun: true), start + 10)
-    XCTAssertEqual(state.nextCheck(by: rules, now: start + 90, isAfterRun: false), start + 90)
+    func next(after seconds: TimeInterval, in folder: String = "/a", isAfterRun: Bool = false)
+      -> Date?
+    {
+      state.nextCheck(by: rules, in: folder, now: start + seconds, isAfterRun: isAfterRun)
+    }
+    XCTAssertEqual(next(after: 0), start)
+    _ = state.record(WatchCheck(at: start, folder: "/a", succeeded: true), on: .outputChanged)
+    XCTAssertEqual(next(after: 5), start + 60)
+    XCTAssertEqual(next(after: 5, isAfterRun: true), start + 10)
+    XCTAssertEqual(next(after: 90), start + 90)
+    XCTAssertEqual(next(after: 5, in: "/b"), start + 5)
   }
 }

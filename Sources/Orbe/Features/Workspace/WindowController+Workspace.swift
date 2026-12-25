@@ -38,6 +38,7 @@ extension WindowController {
     guard store.setWorkspaceDir(index, to: path) else { return }
     if index == activeWorkspace { refreshChrome() }
     scheduleSave()
+    onWorkspaceDirChanged?()
   }
 
   func closeWorkspace(_ index: Int, origin: TabCloseOrigin) {

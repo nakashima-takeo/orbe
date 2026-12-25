@@ -11,14 +11,6 @@ struct JobCommand: Sendable {
     case shell(String)
   }
 
-  enum Variable: String, CaseIterable {
-    case output = "ORBE_JOB_OUTPUT"
-    case artifacts = "ORBE_JOB_ARTIFACTS"
-    case workspace = "ORBE_JOB_WORKSPACE"
-  }
-
-  static var variableNames: [String] { Variable.allCases.map(\.rawValue) }
-
   static let grace = BackgroundProcess.Grace(drain: 10, kill: 5)
 
   private let program: Program
@@ -77,13 +69,13 @@ struct JobCommand: Sendable {
 
 extension JobCommand {
   static func marker(artifacts: String) -> String {
-    "\(Variable.artifacts.rawValue)=\(artifacts)"
+    "\(JobEnvironmentName.artifacts.rawValue)=\(artifacts)"
   }
 
   static func conversationEnvironment(artifacts: String, workspace: UUID) -> [String: String] {
     [
-      Variable.artifacts.rawValue: artifacts,
-      Variable.workspace.rawValue: workspace.uuidString,
+      JobEnvironmentName.artifacts.rawValue: artifacts,
+      JobEnvironmentName.workspace.rawValue: workspace.uuidString,
     ]
   }
 
@@ -93,9 +85,9 @@ extension JobCommand {
     environment["PATH"] = ShellPATH.shared.value(wait: .settled)
     OrbeRuntimeEnv.injectConnection(into: &environment)
     environment.merge(env) { $1 }
-    environment[Variable.output.rawValue] = outputFile.path
-    environment[Variable.artifacts.rawValue] = artifacts
-    environment[Variable.workspace.rawValue] = workspace.uuidString
+    environment[JobEnvironmentName.output.rawValue] = outputFile.path
+    environment[JobEnvironmentName.artifacts.rawValue] = artifacts
+    environment[JobEnvironmentName.workspace.rawValue] = workspace.uuidString
     let (executable, arguments) = try resolve(path: environment["PATH"] ?? "")
     let capture = BackgroundProcess.Capture(
       limit: StepOutput.limit, overflowStops: false, retention: .tail)
@@ -160,7 +152,7 @@ extension JobCommand {
     } catch {
       if end.succeeded {
         end = StepAttemptEnd(
-          succeeded: false, reason: "\(Variable.output.rawValue): \(error.reason)",
+          succeeded: false, reason: "\(JobEnvironmentName.output.rawValue): \(error.reason)",
           exitCode: end.exitCode,
           output: end.output, errorOutput: end.errorOutput)
       }
@@ -190,7 +182,7 @@ extension JobCommand {
     case .stopped: return "stopped"
     case .launchFailed(E2BIG):
       return "could not start: the arguments and environment variables are too large; "
-        + "write large values to a file in $\(Variable.artifacts.rawValue) and pass its path"
+        + "write large values to a file in $\(JobEnvironmentName.artifacts.rawValue) and pass its path"
     case .launchFailed(let code): return "could not start: \(String(cString: strerror(code)))"
     }
   }

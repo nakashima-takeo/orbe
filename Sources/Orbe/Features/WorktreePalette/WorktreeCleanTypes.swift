@@ -10,6 +10,7 @@ struct CleanDeleteRequest: Equatable {
   let head: String
   var submoduleCommits: Int?
   var unreferencedCommits: Int?
+  var innerWorktrees: Set<String> = []
   let deleteBranch: Bool
   var worktreeAlreadyRemoved = false
 }
@@ -27,6 +28,8 @@ enum CleanFailureStep: Equatable {
   case operationInProgress
   case submoduleCommits(Int?)
   case unreferencedCommits(Int?)
+  case innerWorktrees(Int?)
+  case innerDirty
   case inUse(WorktreeOccupancy)
   case worktree
   case branch

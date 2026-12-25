@@ -80,7 +80,8 @@ enum JobGuide {
     waitTimeoutSeconds は、順番かリソースの空きを待つ時間の上限。過ぎると失敗になる。省くと上限なし。
     waitTimeoutSeconds は、ステップがリソースを待つ時間にも効く。過ぎるとそのステップの失敗になる。
     notify は、利用者に知らせるもの。onFailure（省略時。失敗と確認待ち）・waitingOnly（確認待ち）・\#
-    always（失敗・確認待ち・完了）・none。起動を繰り返しすぎて止めたきっかけは、どれを選んでも知らせる。
+    always（失敗・確認待ち・完了）・none。監視コマンドの失敗が続いたときと、きっかけの when の誤りは、\#
+    失敗に含む。起動を繰り返しすぎて止めたきっかけは、どれを選んでも知らせる。
     harness は、エージェントのステップの既定 {approvalPolicy, interactionPolicy, \#
     interactionTimeoutSeconds}。
     """#)
@@ -108,7 +109,8 @@ enum JobGuide {
     のどちらか一方。ほかに env、cwd、idleTimeoutSeconds、retry {count, delaySeconds}。
     command は、/ が無ければ PATH から探す。./check.sh のような相対パスは、cwd（無ければ作業フォルダ）\#
     から見る。
-    cwd の相対パスは、作業フォルダから見る。
+    cwd の相対パスは、作業フォルダから見る。~ をホームのパスに展開するのは、shell の文字列だけ。\#
+    command と cwd に、~ で始まるパスは書けない。
     idleTimeoutSeconds は、標準出力にも標準エラーにも何も出ないまま、打ち切るまでの時間。
     retry の count は、最初の 1 回の後に試す回数。0 以外の終了コードと打ち切りを対象にする。
     kind: harness は AI エージェント。prompt が必須。ほかに skill、role、cli（claude・codex・agy）、\#
@@ -220,7 +222,7 @@ enum JobGuide {
     どれも id と kind が必須。triggers を書かなければ、job_start と subjob でだけ起動する。
     きっかけのあるジョブも、job_start と subjob で起動できる。そのときは trigger.payload が無いので、\#
     trigger.payload.env ?? params.env のように代わりを書く。
-    trigger.payload: schedule は scheduledAt、watchCommand は output・exitCode・json、customEvent は送った \#
+    trigger.payload: schedule は scheduledAt、watchCommand は output と json、customEvent は送った \#
     JSON、jobCompleted は job・workspaceId・runId・status（succeeded か failed）。
     予定の時刻と activeHours は、calendar の timeZone に従う。calendar を省くと Mac のタイムゾーン。
     kind: schedule は rule と、calendar（カレンダーの ID）・misfire。
@@ -238,7 +240,7 @@ enum JobGuide {
     outputChanged は、成功したときの標準出力が、前に成功したときと違えば合う。初回は合わない。\#
     失敗した回の出力は比べない。when に合わなかった回の出力は、次に比べる元になる。
     succeeded は、失敗から成功に変わったときと、初回が成功のときに合う。
-    初回は、登録した直後、有効に戻した直後、コマンドを変えた直後の 1 回。
+    初回は、登録した直後、有効に戻した直後、コマンドか workspace のフォルダを変えた直後の 1 回。
     監視コマンドは、activeHours の外と休業日には動かない。その間の変化は、次に動かしたときに見つけて起動する。
     concurrency が skip のジョブは、実行中の変化を見送る。見送らずに扱うには queue にする。
     ジョブ自身が監視の対象を変えるなら skip にする。queue では、自分の変化でまた起動することがある。

@@ -129,6 +129,7 @@ final class JobTemplateTests: XCTestCase {
     try assertStepsRejected([
       (Fixture.program("b", value, []), ".command"), (Fixture.command("b", ["cwd": value]), ".cwd"),
       (Fixture.command("b", ["env": [value: "x"]]), ".env[\"\(value)\"]"),
+      (Fixture.command("b", ["when": "'\(value)' != 'x'"]), ".when"),
       (Fixture.harness("b", ["skill": value]), ".skill"),
       (Fixture.harness("b", ["role": value]), ".role"),
       (Fixture.harness("b", ["cli": "claude", "model": value]), ".model"),
@@ -139,9 +140,12 @@ final class JobTemplateTests: XCTestCase {
     let job: Fields = [
       "name": value, "description": value, "location": ["kind": "worktree", "base": value],
       "params": ["list": ["type": "array", "default": [value]]],
+      "triggers": [
+        Fixture.trigger("t", "customEvent", ["event": "e", "when": "'{{trigger.id}}' == 't'"])
+      ],
     ]
     XCTAssertEqual(
       Set(try Fixture.places(Fixture.job(job))),
-      ["name", "description", "location.base", "params.list.default"])
+      ["name", "description", "location.base", "params.list.default", "triggers[0].when"])
   }
 }

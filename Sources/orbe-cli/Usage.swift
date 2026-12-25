@@ -35,9 +35,9 @@ let topUsage = """
   prints a single row extracted from config_list, and `session closed` is a
   view the CLI derives from session_log and list_tabs.
   Exit codes: 0 success, 2 usage error, 1 RPC/connection error (also session
-  restore when an id is unknown, and job dry-run when the definition has an
-  error), 124 timed out (wait / agent prompt / agent spawn / agent resume / job
-  wait), 3 agent prompt: agent is waiting for input, job wait: the run is
-  waiting for input, 4 agent prompt: agent session ended, job wait: the run
-  failed, was cancelled or was skipped.
+  restore when an id is unknown, job dry-run when the definition has an error,
+  and job emit when a trigger is stopped or failed), 124 timed out (wait /
+  agent prompt / agent spawn / agent resume / job wait), 3 agent prompt: agent
+  is waiting for input, job wait: the run is waiting for input, 4 agent prompt:
+  agent session ended, job wait: the run failed, was cancelled or was skipped.
   """

@@ -106,7 +106,7 @@ public struct CommandLineSpec: Equatable, Sendable {
     let shell = fields.optional("shell")
     let args = fields.optional("args")
     let env = fields.optional("env")?.environment() ?? [:]
-    let cwd = fields.optional("cwd")?.text()
+    let cwd = fields.optional("cwd")?.path()
     let program: Program?
     switch (command, shell) {
     case (let command?, nil):
@@ -146,6 +146,12 @@ public struct CommandLineSpec: Equatable, Sendable {
     }
     return result
   }
+}
+
+public enum JobEnvironmentName: String, CaseIterable, Sendable {
+  case output = "ORBE_JOB_OUTPUT"
+  case artifacts = "ORBE_JOB_ARTIFACTS"
+  case workspace = "ORBE_JOB_WORKSPACE"
 }
 
 private struct ShellArguments {
@@ -278,8 +284,18 @@ public enum ParameterTemplate: Equatable, Sendable {
 }
 
 extension JSONCursor {
-  fileprivate func executable() -> String? {
+  fileprivate func path() -> String? {
     guard let text = text() else { return nil }
+    guard text.unicodeScalars.first != "~" else {
+      return fail(
+        "~ is not expanded here; write an absolute path, or a path relative to the folder to run "
+          + "in")
+    }
+    return text
+  }
+
+  fileprivate func executable() -> String? {
+    guard let text = path() else { return nil }
     if !text.unicodeScalars.contains("/"), text.contains(where: \.isWhitespace) {
       return fail(
         "must be a program name or path; put arguments in args, or write a shell command line in "
@@ -306,6 +322,8 @@ extension JSONCursor {
     entries()?.reduce(into: [:]) { result, entry in
       if entry.key.wholeMatch(of: /[A-Za-z_][A-Za-z0-9_]*/) == nil {
         log.report(entry.cursor.place, "not a name of an environment variable")
+      } else if JobEnvironmentName(rawValue: entry.key) != nil {
+        log.report(entry.cursor.place, "is set by Orbe and cannot be changed")
       }
       result[entry.key] = entry.cursor.template()
     }

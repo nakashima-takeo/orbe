@@ -261,6 +261,10 @@ extension JSONValue {
 extension JSONCursor {
   func condition() -> JobExpression? {
     guard let text = string() else { return nil }
+    guard !JobTemplate.isEmbedded(in: text) else {
+      return fail(
+        "{{...}} is not expanded here; write the value directly, without {{ }} and quotes")
+    }
     do { return try JobExpression(text) } catch { return fail(error.message) }
   }
 }

@@ -2,6 +2,7 @@ import Foundation
 
 public struct WatchCheck: Equatable, Sendable {
   public internal(set) var at: Date
+  public let folder: String
   public let succeeded: Bool
   public let exitCode: Int?
   public let reason: String?
@@ -10,10 +11,11 @@ public struct WatchCheck: Equatable, Sendable {
   public internal(set) var isFollowedByRun: Bool
 
   public init(
-    at: Date, succeeded: Bool, exitCode: Int? = nil, reason: String? = nil,
+    at: Date, folder: String, succeeded: Bool, exitCode: Int? = nil, reason: String? = nil,
     outputDigest: String? = nil, failures: Int = 0, isFollowedByRun: Bool = false
   ) {
     self.at = at
+    self.folder = folder
     self.succeeded = succeeded
     self.exitCode = exitCode
     self.reason = reason
@@ -22,10 +24,8 @@ public struct WatchCheck: Equatable, Sendable {
     self.isFollowedByRun = isFollowedByRun
   }
 
-  public static func payload(output: String, json: JSONValue?, exitCode: Int) -> JSONValue? {
-    var fields: [String: JSONValue] = [
-      "output": .string(output), "exitCode": .number(Decimal(exitCode)),
-    ]
+  public static func payload(output: String, json: JSONValue?) -> JSONValue? {
+    var fields: [String: JSONValue] = ["output": .string(output)]
     fields["json"] = json
     let payload = JSONValue.object(fields)
     return payload.fits() ? payload : nil
@@ -51,8 +51,19 @@ extension EventSource.WatchCondition {
 extension EventTriggerState {
   private static let gapAfterRun: TimeInterval = 10
 
-  public func nextCheck(by rules: EventRules, now: Date, isAfterRun: Bool) -> Date? {
+  public func lastCheck(in folder: String) -> WatchCheck? {
+    lastCheck.flatMap { $0.folder == folder ? $0 : nil }
+  }
+
+  public mutating func discardPending(notFrom folder: String) {
+    if lastCheck != nil, lastCheck(in: folder) == nil { pending = nil }
+  }
+
+  public func nextCheck(
+    by rules: EventRules, in folder: String, now: Date, isAfterRun: Bool
+  ) -> Date? {
     guard stop == nil, case .watchCommand(_, let interval, _, _) = rules.source else { return nil }
+    let lastCheck = lastCheck(in: folder)
     let gap = isAfterRun ? Self.gapAfterRun : TimeInterval(interval)
     let ready = max(lastCheck.map { $0.at + gap } ?? now, now)
     if isAfterRun, rules.skipsDuringRun, lastCheck != nil { return ready }
@@ -63,7 +74,7 @@ extension EventTriggerState {
 
   public mutating func record(_ check: WatchCheck, on condition: EventSource.WatchCondition) -> Bool
   {
-    let previous = lastCheck
+    let previous = lastCheck(in: check.folder)
     var check = check
     if !check.succeeded { check.outputDigest = previous?.outputDigest }
     if !condition.isKnown(from: check) { check.failures = (previous?.failures ?? 0) + 1 }

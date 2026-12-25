@@ -12,6 +12,7 @@ enum CleanChip: Equatable, Identifiable {
   case uncommitted(Int)
   case untracked(Int)
   case submoduleCommits(Int)
+  case innerWorktrees(Int)
   case inProgress(GitWorktreeOperation)
   case prunable
 
@@ -38,6 +39,7 @@ enum CleanChip: Equatable, Identifiable {
     case .uncommitted(let n): return "uncommitted:\(n)"
     case .untracked(let n): return "untracked:\(n)"
     case .submoduleCommits(let n): return "submoduleCommits:\(n)"
+    case .innerWorktrees(let n): return "innerWorktrees:\(n)"
     case .inProgress(let op): return "inProgress:\(op.name)"
     case .prunable: return "prunable"
     case .mergedPR(let n, let base): return "mergedPR:\(n):\(base)"
@@ -62,8 +64,8 @@ enum CleanChip: Equatable, Identifiable {
   var tone: CleanTone {
     switch self {
     case .mergedPR, .mergedInto, .onRemote: return .safe
-    case .uncommitted, .untracked, .submoduleCommits, .inProgress, .remoteAhead, .unpushed,
-      .openPR, .ownCommits, .locked, .agentWaiting, .unsavedDocument, .unverified:
+    case .uncommitted, .untracked, .submoduleCommits, .innerWorktrees, .inProgress, .remoteAhead,
+      .unpushed, .openPR, .ownCommits, .locked, .agentWaiting, .unsavedDocument, .unverified:
       return .loss
     case .prunable, .gone, .tabOpen, .usedByJob, .mainWorktree:
       return .neutral
@@ -73,7 +75,8 @@ enum CleanChip: Equatable, Identifiable {
 
   var isLoss: Bool {
     switch self {
-    case .uncommitted, .untracked, .submoduleCommits, .inProgress, .ownCommits, .remoteAhead:
+    case .uncommitted, .untracked, .submoduleCommits, .innerWorktrees, .inProgress, .ownCommits,
+      .remoteAhead:
       return true
     default: return false
     }
@@ -97,6 +100,7 @@ struct CleanRow: Identifiable, Equatable {
   let head: String
   let submoduleCommits: Int?
   let unreferencedCommits: Int?
+  let innerWorktrees: Set<String>
   let group: CleanGroup
   let isReady: Bool
   let vocabulary: [CleanChip]
@@ -161,6 +165,7 @@ struct WorktreeCleanFacts: Equatable {
   let operation: GitWorktreeOperationState
   let submoduleCommits: Int?
   let unreferencedCommits: Int?
+  let innerWorktrees: Set<String>
   let occupancy: WorktreeOccupancy?
   let isProbing: Bool
 
@@ -171,7 +176,8 @@ struct WorktreeCleanFacts: Equatable {
     openPR: CleanOpenPR = .pending,
     status: GitWorktreeStatusCounts? = nil, containment: GitBranchContainment? = nil,
     operation: GitWorktreeOperationState = .unknown, submoduleCommits: Int? = nil,
-    unreferencedCommits: Int? = nil, occupancy: WorktreeOccupancy? = nil, isProbing: Bool = false
+    unreferencedCommits: Int? = nil, innerWorktrees: Set<String> = [],
+    occupancy: WorktreeOccupancy? = nil, isProbing: Bool = false
   ) {
     self.path = path
     self.branch = branch
@@ -188,6 +194,7 @@ struct WorktreeCleanFacts: Equatable {
     self.operation = operation
     self.submoduleCommits = submoduleCommits
     self.unreferencedCommits = unreferencedCommits
+    self.innerWorktrees = innerWorktrees
     self.occupancy = occupancy
     self.isProbing = isProbing
   }

@@ -115,7 +115,7 @@ extension JobRunnerTests {
     _ run: UUID, file: StaticString = #filePath, line: UInt = #line
   ) throws -> JobRun {
     pumpMain(
-      until: { (try? runner.store.run(run))?.endedAt != nil }, timeout: 20, "実行が終わらない",
+      until: { (try? runner.store.summary(of: run))?.endedAt != nil }, timeout: 20, "実行が終わらない",
       file: file, line: line)
     return try stored(run, file: file, line: line)
   }
@@ -127,7 +127,7 @@ extension JobRunnerTests {
     XCTAssertNil(try runner.store.run(run), "履歴が残っている", file: file, line: line)
   }
 
-  func attempts(_ run: UUID, _ step: String = "a") throws -> [StepAttempt] {
+  func attempts(_ run: UUID, _ step: String = "a") throws -> [LoggedAttempt] {
     try runner.store.attempts(of: StepAddress(run: run, step: step))
   }
 

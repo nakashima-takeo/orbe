@@ -7,6 +7,7 @@ extension WindowController {
     onWorkspaceRemoved = { workspace in
       MainActor.assumeIsolated { runner.removeWorkspace(workspace) }
     }
+    onWorkspaceDirChanged = { MainActor.assumeIsolated { runner.reloadEventTriggers() } }
     foldersUsedByJobs = { MainActor.assumeIsolated { runner.foldersInUse() } }
     whenJobsReady = { body in MainActor.assumeIsolated { runner.whenReady(body) } }
     jobsToConfirm = { workspace in
@@ -116,7 +117,8 @@ extension WindowController {
     missedJobNotices.notices.removeAll { $0 == notice }
     guard !model.overlayMustStayOpen else { return }
     let conversations = notice.run.flatMap { try? jobConversations?($0) } ?? []
-    if openFirst(of: conversations) == nil,
+    let notified = conversations.filter { $0.id == notice.wait?.conversation }
+    if openFirst(of: notified + conversations) == nil,
       let index = workspaces.firstIndex(where: { $0.id == notice.job.workspace })
     {
       switchWorkspace(to: index)

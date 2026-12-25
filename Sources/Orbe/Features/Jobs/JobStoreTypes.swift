@@ -54,12 +54,7 @@ struct BundleVersions: Equatable {
 
 struct StoredRun: Equatable {
   let id: UUID
-  let job: JobKey
   let status: JobRunStatus
-  let reason: String?
-  let acceptedAt: Date
-  let startedAt: Date?
-  let endedAt: Date?
   let run: Result<JobRun, UnreadableContent>
 }
 
@@ -76,13 +71,6 @@ struct TriggerAddress: Hashable, Sendable {
 struct PlannedRunKey: Hashable, Sendable {
   let trigger: TriggerAddress
   let scheduledAt: Date
-}
-
-struct StepAttempt: Equatable {
-  let number: Int
-  let startedAt: Date
-  let endedAt: Date?
-  let end: StepAttemptEnd?
 }
 
 struct StepAttemptEnd: Equatable, Sendable {

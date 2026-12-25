@@ -120,6 +120,6 @@ private func currentTabWorkspaceId() -> String? {
 }
 
 private func jobWorkspaceId() -> String? {
-  ProcessInfo.processInfo.environment["ORBE_JOB_WORKSPACE"].flatMap(UUID.init(uuidString:))?
-    .uuidString
+  ProcessInfo.processInfo.environment[JobEnvironmentName.workspace.rawValue]
+    .flatMap(UUID.init(uuidString:))?.uuidString
 }

@@ -114,6 +114,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanFailedOwnCommitsOne
   case worktreeCleanFailedOwnCommitsOther
   case worktreeCleanFailedOwnCommitsUnverified
+  case worktreeCleanFailedInnerWorktreesOne
+  case worktreeCleanFailedInnerWorktreesOther
+  case worktreeCleanFailedInnerUnverified
+  case worktreeCleanFailedInnerDirty
   case worktreeCleanFailedTabOpen
   case worktreeCleanFailedUnsavedDocument
   case worktreeCleanFailedUsedByJob
@@ -129,6 +133,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanUnpushed
   case worktreeCleanSubmoduleCommitsOne
   case worktreeCleanSubmoduleCommitsOther
+  case worktreeCleanInnerWorktreesOne
+  case worktreeCleanInnerWorktreesOther
   case worktreeCleanOwnCommitsOne
   case worktreeCleanOwnCommitsOther
   case worktreeCleanAgentWorking

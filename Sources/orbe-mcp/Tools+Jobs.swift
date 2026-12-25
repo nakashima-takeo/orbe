@@ -30,7 +30,7 @@ private let jobDefinitionTools: [[String: Any]] = [
     (
       "description",
       "登録したジョブを列挙する（workspaceId を省けば全 workspace）。版・有効か・定義を読めない理由（error）・"
-        + "起動を繰り返しすぎて止まったきっかけ（stoppedTriggers）を返す。"
+        + "起動を繰り返しすぎて止まったきっかけ（stoppedTriggerIds）を返す。"
     ),
     ("inputSchema", schema(["workspaceId": strProp("この workspace のジョブだけに絞る")])),
   ]),
@@ -120,7 +120,8 @@ private let jobDefinitionTools: [[String: Any]] = [
       "名前付きのイベントを workspace へ送り、それを待つジョブ（きっかけ customEvent）を起動する。"
         + "きっかけごとの result を返す。accepted=起動した（順番待ちを含む）、pending=まとめて起動するために待つ、"
         + "skipped=前の実行が終わっていないので見送った、closed=時間帯の外か休業日なので捨てた、"
-        + "notMatched=when に合わない、stopped=起動を繰り返しすぎて止めてある、failed=when の計算の誤り。"
+        + "notMatched=when に合わない、stopped=起動を繰り返しすぎて止めてある、disabled=ジョブが無効、"
+        + "failed=when の計算の誤り。"
         + "triggers が空なら、待つジョブが無い。"
     ),
     (

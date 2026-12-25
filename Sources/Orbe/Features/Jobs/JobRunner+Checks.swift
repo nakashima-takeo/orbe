@@ -11,12 +11,14 @@ final class RunningCheck {
 
   let id = UUID()
   let trigger: EventTrigger
+  let folder: String
   let startedAt: Date
   var state = State.preparing
   var isStopRequested = false
 
-  init(_ trigger: EventTrigger, at startedAt: Date) {
+  init(_ trigger: EventTrigger, in folder: String, at startedAt: Date) {
     self.trigger = trigger
+    self.folder = folder
     self.startedAt = startedAt
   }
 }
@@ -56,18 +58,21 @@ extension JobRunner {
       !runs.hasWaitingRun(of: job, trigger: trigger.address.trigger),
       !(trigger.rules.skipsDuringRun && hasRun),
       hasRun || !hasWorktreeToReclaim(of: job),
+      let folder = workspaceFolder(job.workspace),
       let next = trigger.state.nextCheck(
-        by: trigger.rules, now: time, isAfterRun: trigger.needsCheckAfterRun && !hasRun)
+        by: trigger.rules, in: folder, now: time,
+        isAfterRun: trigger.needsCheckAfterRun && !hasRun)
     else { return nil }
     return max(next, trigger.checkRetryAt ?? next)
   }
 
   private func start(_ trigger: EventTrigger, at time: Date) {
     let address = trigger.address
-    let check = RunningCheck(trigger, at: time)
     guard case .watchCommand(let line, _, let timeout, _) = trigger.rules.source,
-      let folder = workspaceFolder(address.job.workspace),
-      let artifacts = try? store.artifacts(of: check.id),
+      let folder = workspaceFolder(address.job.workspace)
+    else { return }
+    let check = RunningCheck(trigger, in: folder, at: time)
+    guard let artifacts = try? store.artifacts(of: check.id),
       let outputFile = try? store.newOutputFile(of: check.id)
     else { return }
     checks[address] = check
@@ -161,13 +166,14 @@ extension JobRunner {
     let time = currentTime()
     var state = trigger.state
     let result = WatchCheck(
-      at: time, succeeded: end.failure == nil, exitCode: end.exitCode, reason: end.failure,
-      outputDigest: end.outputDigest, isFollowedByRun: trigger.needsCheckAfterRun)
+      at: time, folder: check.folder, succeeded: end.failure == nil, exitCode: end.exitCode,
+      reason: end.failure, outputDigest: end.outputDigest,
+      isFollowedByRun: trigger.needsCheckAfterRun)
     let isMet = state.record(result, on: condition)
     changes.triggers[trigger.address] = state
     if isMet, let payload = end.payload {
       let hasRun = runs.hasRun(of: trigger.address.job)
-      let previous = trigger.state.lastCheck
+      let previous = trigger.state.lastCheck(in: check.folder)
       let event = TriggerEvent(
         at: min(check.startedAt, time), payload: payload,
         isDuringRun: previous != nil && trigger.hadRun || hasRun,
@@ -183,6 +189,7 @@ extension JobRunner {
       let isCurrent =
         !isQuitting && trigger?.rules.trigger == check.trigger.rules.trigger
         && trigger?.state.stop == nil
+        && workspaceFolder(address.job.workspace) == check.folder
       if !isCurrent { stop(check) }
     }
   }
@@ -209,9 +216,7 @@ extension JobCommand {
       return CheckEnd(
         exitCode: exitCode, failure: "the output is larger than \(StepOutput.limit) bytes")
     }
-    guard
-      let payload = WatchCheck.payload(output: output.text, json: end.json, exitCode: exitCode)
-    else {
+    guard let payload = WatchCheck.payload(output: output.text, json: end.json) else {
       return CheckEnd(exitCode: exitCode, failure: "the JSON result is nested too deep")
     }
     let digest = SHA256.hash(data: outcome.stdout.data).map { String(format: "%02x", $0) }

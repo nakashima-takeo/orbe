@@ -32,8 +32,9 @@ let jobRunUsageNotes = """
   for its turn), pending (starts later, merged with other events), skipped (the
   previous run has not ended), closed (outside activeHours or on a closed day),
   notMatched (when is false), stopped (stopped after starting too often; use
-  enable to resume) or failed (when has an error). It exits with 1 when a trigger
-  is stopped or failed, and with 0 when no trigger takes the event.
+  enable to resume), disabled (the job is disabled) or failed (when has an
+  error). It exits with 1 when a trigger is stopped or failed, and with 0 when no
+  trigger takes the event.
   plans lists the planned runs of the next --days days (default 7, max 366).
   <time> is a time with an offset, such as 2026-12-23T09:00:00+09:00; --at takes
   the original time of a planned run, which plans prints in its 4th column.
@@ -301,6 +302,6 @@ private func jobCancelWaiting(_ args: [String]) -> Never {
     "action": .string("cancelWaiting"),
   ]
   respond(callJobOrExit("job_operate", params)) {
-    print("ok: cancel-waiting \(tsvCell(job)) (runs: \($0["cancelledRuns"]?.integer ?? 0))")
+    print("ok: cancel-waiting \(tsvCell(job)) (runs: \($0["cancelledRunCount"]?.integer ?? 0))")
   }
 }
