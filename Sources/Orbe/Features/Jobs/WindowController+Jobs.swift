@@ -116,7 +116,8 @@ extension WindowController {
     missedJobNotices.notices.removeAll { $0 == notice }
     guard !model.overlayMustStayOpen else { return }
     let conversations = notice.run.flatMap { try? jobConversations?($0) } ?? []
-    if openFirst(of: conversations) == nil,
+    let notified = conversations.filter { $0.id == notice.wait?.conversation }
+    if openFirst(of: notified + conversations) == nil,
       let index = workspaces.firstIndex(where: { $0.id == notice.job.workspace })
     {
       switchWorkspace(to: index)
