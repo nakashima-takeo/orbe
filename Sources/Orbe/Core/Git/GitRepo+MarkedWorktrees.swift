@@ -43,13 +43,18 @@ extension GitRepo {
     _ new: GitMarkedWorktree, handle: GitRunner.Handle,
     completion: @escaping (GitFailure?) -> Void
   ) {
+    let ref = "refs/heads/\(new.branch)"
     // 最後の空文字は「ref が無いこと」という条件。git が ref のロックの中で確かめる。
-    let args = [
-      "update-ref", "--create-reflog", "-m", new.mark.reflogMessage, "refs/heads/\(new.branch)",
-      new.commit, "",
-    ]
+    let args = ["update-ref", "--create-reflog", "-m", new.mark.reflogMessage, ref, new.commit, ""]
     runner.run(args, cwd: root, handle: handle) { output in
-      completion(output.isSuccess ? nil : GitRepo.failure(from: output))
+      guard !output.isSuccess else { return completion(nil) }
+      let failure = GitRepo.failure(from: output)
+      guard case .reason = failure else { return completion(failure) }
+      // ブランチが既にあるときの git の理由は、ref のロックに失敗したという文になり、原因が伝わらない。
+      self.runner.run(["show-ref", "--verify", "--quiet", ref], cwd: self.root, handle: handle) {
+        completion(
+          $0.isSuccess ? .reason("a branch named '\(new.branch)' already exists") : failure)
+      }
     }
   }
 

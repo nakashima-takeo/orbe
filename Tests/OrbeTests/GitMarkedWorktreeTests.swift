@@ -76,10 +76,9 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     let fixture = try TempGitRepo()
     let path = fixture.root + "-wt"
     XCTAssertTrue(fixture.git(["branch", "taken"]).isSuccess)
-    guard case .reason(let reason) = try add("taken", at: path, in: fixture) else {
-      return XCTFail("既にあるブランチで作れた")
-    }
-    XCTAssertTrue(reason.contains("already exists"), reason)
+    XCTAssertEqual(
+      try add("taken", at: path, in: fixture),
+      .reason("a branch named 'taken' already exists"))
     XCTAssertFalse(FileManager.default.fileExists(atPath: path))
     XCTAssertFalse(try hasMark(mark, "taken", in: fixture))
 
@@ -87,6 +86,25 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     XCTAssertEqual(try add("topic", at: path, in: fixture), .reason("\(path): File exists"))
     XCTAssertEqual(try discard(path, in: fixture), .foreign)
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: path), ["mine.txt"])
+  }
+
+  /// 同じ名前のブランチが無いのに作れないときは、git の理由をそのまま渡す。
+  func testOtherFailuresToMakeABranchAreNotBlamedOnAnExistingBranch() throws {
+    let fixture = try TempGitRepo()
+    let path = fixture.root + "-wt"
+    XCTAssertTrue(fixture.git(["branch", "parent"]).isSuccess)
+    try fixture.write(".git/refs/heads/locked.lock", "")
+    for (branch, cause) in [
+      ("locked", "locked.lock': File exists"), ("bad..name", "bad name"),
+      ("parent/child", "'refs/heads/parent' exists"),
+    ] {
+      guard case .reason(let reason) = try add(branch, at: path, in: fixture) else {
+        return XCTFail("\(branch): 作れた")
+      }
+      XCTAssertTrue(reason.contains(cause), reason)
+      XCTAssertFalse(reason.contains("a branch named"), reason)
+    }
+    XCTAssertFalse(FileManager.default.fileExists(atPath: path))
   }
 
   /// main worktree の中に、置き場のフォルダごと作ったら、置き場を 1 行で除外する。
