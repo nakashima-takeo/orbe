@@ -9,11 +9,18 @@ extension JobRunnerTests {
   static let port: JobFields = ["resources": ["port"]]
 
   func runningGroup() throws -> pid_t {
-    try XCTUnwrap(runner.store.openAttempts().first?.processGroup)
+    try XCTUnwrap(runner.store.openAttempts().first?.processGroups.first)
   }
 
   func groupRecord(_ group: pid_t, of run: UUID) throws -> ProcessGroupRecord {
     JobRunFolders(base: try jobsFolder().appendingPathComponent("runs")).groupRecord(group, of: run)
+  }
+
+  func anonymousStep(_ gate: CommandGate, pidIn name: String) throws -> JobFields {
+    let script = path("script-\(name)")
+    try "trap '' TERM; \(record("$$", in: name)); \(gate.wait)\n"
+      .write(toFile: script, atomically: true, encoding: .utf8)
+    return Self.shell("a", "exec /usr/bin/env -i /bin/bash '\(script)'")
   }
 
   private func stubbornAgent(_ gate: CommandGate, pidIn name: String) -> String {
@@ -30,13 +37,15 @@ extension JobRunnerTests {
     Self.shell("a", "kill -0 $(cat '\(path(name))') 2>/dev/null && echo together || echo alone")
   }
 
-  func reopenStoppingLeftovers(_ act: () throws -> Void = {}) throws {
+  @discardableResult
+  func reopenStoppingLeftovers(_ act: () throws -> Void = {}) throws -> ManualClock {
     let restarted = ManualClock()
     launchRunner(clock: restarted.makeTimers().clock)
     pumpMain(until: { restarted.readings > 0 }, "残ったプロセスが終わるのを待ち始めない")
     try act()
     restarted.advance(by: JobCommand.grace.kill * 1.1)
     awaitReady()
+    return restarted
   }
 
   func testQuittingStopsRunningRunsAndWaitingRunsContinueAtTheNextStart() throws {
@@ -107,7 +116,7 @@ extension JobRunnerTests {
     let (leader, left) = (try runningGroup(), try pid(in: "pid"))
     defer { kill(left, SIGKILL) }
     runner.close()
-    try FileManager.default.removeItem(at: groupRecord(leader, of: holder).file)
+    try groupRecord(leader, of: holder).update(to: 0)
     kill(leader, SIGTERM)
     pumpMain(until: { reapIfExited(leader) }, "前提: 起動したシェルが終わっている")
 
@@ -180,11 +189,7 @@ extension JobRunnerTests {
       openRunner(isTimed: true)
       let name = "holder-\(isCancelled)"
       let gate = try CommandGate(name)
-      let script = path("script-\(isCancelled)")
-      try "trap '' TERM; \(record("$$", in: "pid-\(isCancelled)")); \(gate.wait)\n"
-        .write(toFile: script, atomically: true, encoding: .utf8)
-      try register(
-        name, Self.port, steps: [Self.shell("a", "exec /usr/bin/env -i /bin/bash '\(script)'")])
+      try register(name, Self.port, steps: [anonymousStep(gate, pidIn: "pid-\(isCancelled)")])
       try register("next", Self.port, steps: [Self.shell("a", "true")])
       let holder = try start(name)
       awaitFile("pid-\(isCancelled)")
@@ -193,7 +198,7 @@ extension JobRunnerTests {
       defer { kill(group, SIGKILL) }
       if isCancelled { try runner.cancel(holder) }
       runner.close()
-      try FileManager.default.removeItem(at: groupRecord(group, of: holder).file)
+      try groupRecord(group, of: holder).update(to: 0)
 
       openRunner()
 

@@ -11,7 +11,7 @@ extension JobRunnerTests {
     clock.advance(to: try reservation(after: seconds, message, file: file, line: line).deadline)
   }
 
-  private func reservation(
+  func reservation(
     after seconds: TimeInterval, _ message: String, file: StaticString = #filePath,
     line: UInt = #line
   ) throws -> ManualClock.Reservation {

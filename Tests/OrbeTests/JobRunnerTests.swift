@@ -11,20 +11,21 @@ final class JobRunnerTests: OrbeTestCase {
   let clock = ManualClock()
   lazy var timers = clock.makeTimers()
   lazy var folders = [Self.workspace: TestScratch.caseDir.path]
+  var windowUsage = WorktreeUsage()
   var localTimeZone = TimeZone.gmt
+  lazy var harness = Self.fakeHarness()
+  weak var activity: NSObject?
   var runners: [JobRunner] = []
   var runner: JobRunner { runners[runners.count - 1] }
 
   override func tearDown() {
-    for runner in runners {
-      runner.close()
-      for step in runner.commands.keys { runner.stop(step) }
-    }
+    for runner in runners { runner.closeAndStop() }
     pumpMain(
       until: {
         clock.advance(by: JobCommand.grace.kill)
-        return runners.allSatisfy { $0.commands.isEmpty && $0.checks.isEmpty }
-      }, "コマンドが残っている")
+        return runners.allSatisfy(\.isIdle)
+      }, timeout: 20, "コマンドか会話が残っている")
+    harness.finalizeForTermination()
     super.tearDown()
   }
 
@@ -245,7 +246,7 @@ final class JobRunnerTests: OrbeTestCase {
     let run = try start("many")
     pumpMain(
       until: {
-        (try? runner.store.openAttempts().count { $0.processGroup != nil }) == count
+        (try? runner.store.openAttempts().count { !$0.processGroups.isEmpty }) == count
       }, timeout: 30, "前提: すべてのコマンドが動いている")
 
     let done = DispatchSemaphore(value: 0)

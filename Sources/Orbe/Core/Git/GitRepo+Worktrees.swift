@@ -74,12 +74,13 @@ extension GitRepo {
   }
 
   func fetchRemoteBranch(
-    remote: String, branch: String, completion: @escaping (GitRemoteBranchFetch) -> Void
+    remote: String, branch: String, environment: [String: String] = [:],
+    handle: GitRunner.Handle = .init(), completion: @escaping (GitRemoteBranchFetch) -> Void
   ) {
     let args = [
       "fetch", "--progress", "--no-tags", "--no-write-fetch-head", remote, "refs/heads/\(branch)",
     ]
-    runner.run(args, cwd: root) { output in
+    runner.run(args, cwd: root, environment: environment, handle: handle) { output in
       guard output.isSuccess else { return completion(.failed(GitRepo.failure(from: output))) }
       let tracking = "refs/remotes/\(remote)/\(branch)"
       self.runner.run(["rev-parse", "--verify", "--quiet", tracking], cwd: self.root) { verified in
@@ -105,9 +106,8 @@ extension GitRepo {
   }
 
   func remotes(completion: @escaping ([String: String]?) -> Void) {
-    runner.run(["remote"], cwd: root) { listed in
-      guard listed.isSuccess else { return completion(nil) }
-      let names = listed.stdoutText.split(separator: "\n").map(String.init)
+    remoteNames { names in
+      guard let names else { return completion(nil) }
       var urls: [String: String] = [:]
       var unreadable = false
       let group = DispatchGroup()
@@ -120,6 +120,13 @@ extension GitRepo {
         }
       }
       group.notify(queue: .main) { completion(unreadable ? nil : urls) }
+    }
+  }
+
+  func remoteNames(completion: @escaping ([String]?) -> Void) {
+    runner.run(["remote"], cwd: root) { output in
+      completion(
+        output.isSuccess ? output.stdoutText.split(separator: "\n").map(String.init) : nil)
     }
   }
 
@@ -155,7 +162,43 @@ extension GitRepo {
   }
 
   func addWorktree(
-    path: String, base: String, newBranch: GitNewBranch?,
+    path: String, base: String, newBranch: GitNewBranch?, mainWorktree: String,
+    handle: GitRunner.Handle = .init(), completion: @escaping (GitFailure?) -> Void
+  ) {
+    createWorktree(
+      at: path, mainWorktree: mainWorktree, handle: handle, completion: completion
+    ) { done in
+      self.runWorktreeAdd(path: path, base: base, newBranch: newBranch, handle: handle) {
+        if case .hookTimedOut = $0 { done(nil) } else { done($0) }
+      }
+    }
+  }
+
+  func createWorktree(
+    at path: String, mainWorktree: String, handle: GitRunner.Handle,
+    completion: @escaping (GitFailure?) -> Void,
+    by create: @escaping (_ done: @escaping (GitFailure?) -> Void) -> Void
+  ) {
+    GitWorktreeQueue.enter(commonDir, handle: handle) { leave in
+      let exclusion = GitWorktreeExclude.entry(
+        worktreePath: path, worktreeRoot: mainWorktree,
+        parentIsNew: !FileManager.default.fileExists(
+          atPath: (path as NSString).deletingLastPathComponent))
+      create { failure in
+        guard failure == nil else {
+          leave()
+          return completion(failure)
+        }
+        self.applyWorktreeExclude(exclusion, worktreeRoot: mainWorktree) {
+          leave()
+          completion(nil)
+        }
+      }
+    }
+  }
+
+  func runWorktreeAdd(
+    path: String, base: String, newBranch: GitNewBranch?, handle: GitRunner.Handle,
     completion: @escaping (GitFailure?) -> Void
   ) {
     var args = ["worktree", "add"]
@@ -163,24 +206,39 @@ extension GitRepo {
       args += ["-b", newBranch.name, newBranch.tracksBase ? "--track" : "--no-track"]
     }
     args += [path, base]
-    runner.run(args, cwd: root) { output in
+    let wasIntact = GitWorktreeCondition(ofWorktreeAt: path) == .intact
+    runner.run(args, cwd: root, handle: handle) { output in
       guard !output.isSuccess else {
         completion(nil)
         return
       }
       if output.timedOut, output.exited, GitRepo.worktreeIsPresent(at: path) {
-        completion(nil)
-        return
+        return completion(.hookTimedOut("post-checkout"))
+      }
+      if output.ending == .completed, !wasIntact,
+        GitWorktreeCondition(ofWorktreeAt: path) == .intact
+      {
+        return completion(
+          .hook(
+            "post-checkout", status: output.status,
+            output: GitRepo.hookOutput(ofWorktreeAdd: output.stderrText)))
       }
       completion(GitRepo.failure(from: output))
     }
   }
 
-  private static func worktreeIsPresent(at path: String) -> Bool {
+  private static func hookOutput(ofWorktreeAdd stderr: String) -> String {
+    let own = ["Preparing worktree (", "Updating files:", "Filtering content:"]
+    let lines = stderr.split(whereSeparator: \.isNewline)
+      .filter { line in !own.contains(where: line.hasPrefix) }
+    return lines.isEmpty ? "" : essentialFailureReason(lines.joined(separator: "\n"))
+  }
+
+  static func worktreeIsPresent(at path: String) -> Bool {
     FileManager.default.fileExists(atPath: (path as NSString).appendingPathComponent(".git"))
   }
 
-  private static func failure(from output: GitRunner.Output) -> GitFailure {
+  static func failure(from output: GitRunner.Output) -> GitFailure {
     output.timedOut ? .timedOut : .reason(failureReason(of: output))
   }
 

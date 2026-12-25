@@ -55,6 +55,12 @@ extension BackgroundProcess {
     let stdout: Captured
     let stderr: Captured
     var isOutputCutOff = false
+    var leaderExit: LeaderExit?
+  }
+
+  struct LeaderExit: Equatable {
+    let ending: Ending
+    let stdout: Captured
   }
 }
 

@@ -17,6 +17,10 @@ final class JobRunner {
   let readTimeZone: () -> TimeZone
   let extensionCatalog: (UUID) -> HarnessExtensionRuntimeView?
   let workspaceFolder: (UUID) -> String?
+  let harness: JobConversations
+  let windowUsage: () -> WorktreeUsage
+  let git = JobWorktrees()
+  let beginActivity: () -> AnyObject
 
   var phase = Phase.preparing
   var isQuitting = false
@@ -25,16 +29,26 @@ final class JobRunner {
 
   private(set) var runs = ActiveJobRuns()
   private(set) var savedRuns: [UUID: JobRun] = [:]
-  private var unsavedAttempts: [StepAttemptEvent] = []
-  var unsavedChecks: [WatchCheckEvent] = []
+  var unsaved = JobStateChanges()
   var eventTriggers: [TriggerAddress: EventTrigger] = [:]
   var areEventTriggersOutdated = false
   private(set) var isUnsaved = false
 
   var commands: [StepAddress: RunningCommand] = [:]
+  var conversations: [RunningConversation] = []
+  var isConversationCleanupScheduled = false
   var checks: [TriggerAddress: RunningCheck] = [:]
   var subjobTimeouts: [StepAddress: () -> Void] = [:]
+  private(set) var worktrees: [UUID: JobWorktree] = [:]
+  var creations: [UUID: WorktreeCreation] = [:]
+  var reclaimingRepositories: Set<String> = []
+  var cancelReclaimRetry: (() -> Void)?
+  var leftoverProcesses: [LeftoverProcesses] = []
   var runWaiters: [UUID: RunWaiter] = [:]
+  var onNotice: ((JobNotice) -> Void)?
+  var onWaitEnded: ((ConversationWait) -> Void)?
+  var onRunsEnded: (() -> Void)?
+  var onRunResumed: ((_ run: UUID) -> Void)?
   let launchQueue = DispatchQueue(label: "dev.orbe.jobs.launch", qos: .userInitiated)
 
   private var hasRunsToStart = false
@@ -48,13 +62,17 @@ final class JobRunner {
   var timeZoneObserver: NSObjectProtocol?
   var clockObserver: NSObjectProtocol?
   var nextEvaluation = Date.distantPast
+  var nextPlannedStart: Date?
+  var activity: AnyObject?
   var cancelLaunchRetry: (() -> Void)?
 
   init(
     folder: URL? = nil, now: @escaping () -> Date = { Date() }, clock: TimerClock = .uptime,
     localTimeZone: @escaping () -> TimeZone = { .current },
     extensionCatalog: @escaping (UUID) -> HarnessExtensionRuntimeView?,
-    workspaceFolder: @escaping (UUID) -> String?
+    workspaceFolder: @escaping (UUID) -> String?,
+    windowUsage: @escaping () -> WorktreeUsage, harness: JobConversations,
+    beginActivity: @escaping () -> AnyObject = JobRunner.preventAppNap
   ) {
     self.now = now
     self.clock = clock
@@ -62,9 +80,13 @@ final class JobRunner {
     self.localTimeZone = localTimeZone()
     self.extensionCatalog = extensionCatalog
     self.workspaceFolder = workspaceFolder
+    self.windowUsage = windowUsage
+    self.harness = harness
+    self.beginActivity = beginActivity
     var onFault: ((String) -> Void)?
     store = JobStore.open(folder: folder, now: now()) { onFault?($0) }
     onFault = { [weak self] in self?.abandon($0) }
+    store.onRunsRemoved = { [weak self] in self?.scheduleConversationCleanup() }
     timeZoneObserver = NotificationCenter.default.addObserver(
       forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main
     ) { [weak self] _ in MainActor.assumeIsolated { self?.timeZoneChanged() } }
@@ -77,7 +99,8 @@ final class JobRunner {
 
 extension JobRunner {
   func perform<T>(
-    _ change: (inout ActiveJobRuns, inout JobStateChanges) throws -> T
+    _ change: (inout ActiveJobRuns, inout JobStateChanges) throws -> T,
+    then body: () -> Void = {}
   ) throws -> T {
     try prepareForOperation(at: currentTime())
     var next = runs
@@ -86,7 +109,9 @@ extension JobRunner {
     let started = try startAndSave(next, adding: changes)
     for planned in changes.plannedRuns.values {
       nextEvaluation = min(nextEvaluation, planned.startsAt)
+      nextPlannedStart = min(nextPlannedStart ?? .distantFuture, planned.startsAt)
     }
+    body()
     follow(started)
     return result
   }
@@ -103,19 +128,19 @@ extension JobRunner {
 
   func advance(
     recording attempts: [StepAttemptEvent] = [], checks: [WatchCheckEvent] = [],
+    worktrees changed: [UUID: JobWorktree?] = [:],
     _ change: (inout ActiveJobRuns) -> Void = { _ in }
   ) {
     guard phase == .ready else { return }
     var next = runs
     change(&next)
-    do {
-      follow(try startAndSave(next, adding: JobStateChanges(attempts: attempts, checks: checks)))
-    } catch {
+    let changes = JobStateChanges(attempts: attempts, checks: checks, worktrees: changed)
+    do { follow(try startAndSave(next, adding: changes)) } catch {
       guard phase == .ready else { return }
       NSLog("%@", "[jobs] failed to save runs, retrying: \(error)")
       runs = next
-      unsavedAttempts += attempts
-      unsavedChecks += checks
+      unsaved = changes.adding(earlier: unsaved)
+      apply(changed)
       isUnsaved = true
       if cancelSaveRetry == nil {
         let retryAt = clock.now() + Self.saveRetryInterval
@@ -145,7 +170,7 @@ extension JobRunner {
     return started
   }
 
-  func record(_ changes: JobStateChanges, then body: () -> Void) throws {
+  func record(_ changes: JobStateChanges, then body: () -> Void = {}) throws {
     let hadUnsaved = isUnsaved
     try save(runs, adding: changes)
     body()
@@ -161,21 +186,26 @@ extension JobRunner {
     let hasAccepted = changes.runs.count > accepted
     let changed = ended + next.runs.filter { savedRuns[$0.id] != $0 }
     changes.runs = Self.callersFirst(changes.runs + changed)
-    changes.attempts = unsavedAttempts + changes.attempts
-    changes.checks = unsavedChecks + changes.checks
+    changes = changes.adding(earlier: unsaved)
     if changes != JobStateChanges() { try store.save(changes, now: now()) }
     for run in changes.runs { savedRuns[run.id] = run.isEnded ? nil : run }
-    for (address, state) in changes.triggers {
-      eventTriggers[address]?.state = state
-      reportStop(of: address)
-    }
+    let problems = apply(changes.triggers)
+    apply(changes.worktrees)
     runs = next
-    unsavedAttempts = []
-    unsavedChecks = []
+    unsaved = JobStateChanges()
     isUnsaved = false
     hasRunsToStart = hasRunsToStart || hasAccepted
     cancelSaveRetry?()
     cancelSaveRetry = nil
+    let notices = takeWaitNotices() + ended.compactMap(JobNotice.init(ended:)) + problems
+    followUps += notices.map { notice in { [weak self] in self?.onNotice?(notice) } }
+    if !ended.isEmpty { followUps.append { [weak self] in self?.onRunsEnded?() } }
+  }
+
+  private func apply(_ changed: [UUID: JobWorktree?]) {
+    for (run, worktree) in changed {
+      worktrees[run] = worktree.flatMap { $0.state.isSettled ? nil : $0 }
+    }
   }
 
   private static func callersFirst(_ runs: [JobRun]) -> [JobRun] {
@@ -198,22 +228,27 @@ extension JobRunner {
       hasRunsToStart = false
       followUps.append { [weak self] in self?.advance() }
     }
+    followUps.append { [weak self] in self?.beginStepsWithWorktree() }
     guard !isFollowingUp else { return }
     isFollowingUp = true
     while !followUps.isEmpty { followUps.removeFirst()() }
     isFollowingUp = false
     syncWatching()
     armTimer()
+    reclaimWorktrees()
     notifyIfIdle()
     wakeRunWaiters()
   }
 
   func armTimer() {
+    syncActivity()
     timer?.cancel()
     timer = nil
     guard phase == .ready, !isUnsaved, !isQuitting else { return }
-    let launch = cancelLaunchRetry == nil ? nextLaunch(after: currentTime()) : nil
-    guard let deadline = [runs.nextWaitDeadline, launch].compactMap(\.self).min() else { return }
+    let time = currentTime()
+    let launch = cancelLaunchRetry == nil ? nextLaunch(after: time) : nil
+    let deadlines = [runs.nextWaitDeadline, launch, activityStart(after: time)]
+    guard let deadline = deadlines.compactMap(\.self).min() else { return }
     let timer = DispatchSource.makeTimerSource(queue: .main)
     timer.setEventHandler { [weak self] in
       MainActor.assumeIsolated { self?.tick() }
@@ -223,8 +258,13 @@ extension JobRunner {
     self.timer = timer
   }
 
+  var isIdle: Bool {
+    commands.isEmpty && conversations.isEmpty && checks.isEmpty && creations.isEmpty
+  }
+
   func notifyIfIdle() {
-    guard commands.isEmpty, checks.isEmpty else { return }
+    syncActivity()
+    guard isIdle else { return }
     let waiters = idleWaiters
     idleWaiters = []
     for body in waiters { body() }
@@ -232,22 +272,25 @@ extension JobRunner {
 
   func abandon(_ reason: String) {
     discardRuns(reason)
-    for step in commands.keys { stop(step) }
+    for step in [StepAddress](commands.keys) + conversations.map(\.address) { stop(step) }
     for check in checks.values { stop(check) }
+    for run in creations.keys { stopCreatingWorktree(of: run) }
+    onRunsEnded?()
   }
 
   func discardRuns(_ reason: String) {
     phase = .unavailable(reason)
     runs = ActiveJobRuns()
     savedRuns = [:]
-    unsavedAttempts = []
-    unsavedChecks = []
-    timer?.cancel()
-    timer = nil
+    unsaved = JobStateChanges()
+    worktrees = [:]
+    armTimer()
     cancelSaveRetry?()
     cancelSaveRetry = nil
     cancelLaunchRetry?()
     cancelLaunchRetry = nil
+    cancelReclaimRetry?()
+    cancelReclaimRetry = nil
     eventTriggers = [:]
     for cancel in subjobTimeouts.values { cancel() }
     subjobTimeouts = [:]
@@ -279,25 +322,12 @@ extension JobRunner {
     }
   }
 
-  func whenReady(_ body: @escaping () -> Void) {
-    if phase == .preparing { readyWaiters.append(body) } else { body() }
-  }
-
-  func settle(_ settled: Phase, restored: [JobRun] = []) {
+  func settle(
+    _ settled: Phase, restored: [JobRun] = [], worktrees unsettled: [UUID: JobWorktree] = [:]
+  ) {
     phase = settled
+    worktrees = unsettled
     savedRuns = Dictionary(uniqueKeysWithValues: restored.map { ($0.id, $0) })
     runs = ActiveJobRuns(restored)
-  }
-
-  func notifyReady() {
-    let waiters = readyWaiters
-    readyWaiters = []
-    for body in waiters { body() }
-  }
-}
-
-extension ActiveJobRuns {
-  func recordsAttempts(of step: StepAddress) -> Bool {
-    if case .command = self[step.run]?.definition.step(step.step).action { true } else { false }
   }
 }

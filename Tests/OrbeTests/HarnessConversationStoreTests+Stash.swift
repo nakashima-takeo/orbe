@@ -122,7 +122,7 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(try store.loadStash(conversationId: id), [])
   }
 
-  func testV4ToV5MigrationAddsStashesWithoutLoss() throws {
+  func testV4MigrationAddsStashesWithoutLoss() throws {
     let id = UUID().uuidString
     let before: HarnessSavedConversation
     do {
@@ -131,6 +131,7 @@ extension HarnessConversationStoreTests {
       before = try store.loadConversation(id: id)
       store.close()
     }
+    try replaceWithV5Database()
     do {
       let raw = try rawDatabase()
       try raw.exec("DROP TABLE stashes; PRAGMA user_version = 4;")
@@ -138,7 +139,7 @@ extension HarnessConversationStoreTests {
     do {
       let store = openStore()
       defer { store.close() }
-      XCTAssertEqual(try quarantinedNames(), [], "v4→v5 移行で退避が発生しない")
+      XCTAssertEqual(try quarantinedNames(), [], "v4 からの移行で退避が発生しない")
       XCTAssertEqual(try store.loadConversation(id: id), before)
       store.saveStash(Self.items, conversationId: id)
       XCTAssertEqual(try store.loadStash(conversationId: id), Self.items)

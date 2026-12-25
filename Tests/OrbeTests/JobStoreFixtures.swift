@@ -64,13 +64,16 @@ struct StoredJobRunner {
     return id
   }
 
-  mutating func finish(_ run: UUID, _ step: String, _ end: StepAttemptEnd) throws {
+  mutating func finish(
+    _ run: UUID, _ step: String, _ end: StepAttemptEnd, conversation: UUID? = nil
+  ) throws {
     active.update(run) {
       $0.finish(
         step,
         .init(
           status: end.succeeded ? .succeeded : .failed, exitCode: end.exitCode,
-          output: end.output?.text, json: end.json), reason: end.reason)
+          output: end.output?.text, json: end.json, conversation: conversation),
+        reason: end.reason)
     }
     try save([.ended(StepAddress(run: run, step: step), end)])
   }

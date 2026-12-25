@@ -213,6 +213,19 @@ public enum JobNotify: String, CaseIterable, Sendable {
   case waitingOnly
   case always
   case none
+
+  public enum Event: Sendable {
+    case waitingInput, failed, succeeded, triggerStopped
+  }
+
+  public func includes(_ event: Event) -> Bool {
+    switch (self, event) {
+    case (_, .triggerStopped), (.always, _), (.onFailure, .waitingInput), (.onFailure, .failed),
+      (.waitingOnly, .waitingInput):
+      true
+    case (.onFailure, .succeeded), (.waitingOnly, _), (.none, _): false
+    }
+  }
 }
 
 public struct HarnessPolicies: Equatable, Sendable {
@@ -229,11 +242,8 @@ public struct HarnessPolicies: Equatable, Sendable {
   static func read(_ fields: FieldReader) -> HarnessPolicies {
     let approval = fields.optional("approvalPolicy")?.choice(Approval.self)
     let interaction = fields.optional("interactionPolicy")?.choice(Interaction.self)
-    let timeout = fields.optional("interactionTimeoutSeconds")
-    if interaction == .fail, let timeout {
-      fields.log.report(timeout.place, "has no effect when interactionPolicy is fail")
-    }
+    let timeout = fields.optional("interactionTimeoutSeconds")?.seconds()
     return HarnessPolicies(
-      approval: approval, interaction: interaction, interactionTimeoutSeconds: timeout?.seconds())
+      approval: approval, interaction: interaction, interactionTimeoutSeconds: timeout)
   }
 }

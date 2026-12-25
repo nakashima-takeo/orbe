@@ -19,6 +19,7 @@ let jobRunUsageLines = [
   "orb job show <run> [--full-payload] [--json]",
   "orb job wait <run> [--timeout-ms <ms>] [--json]",
   "orb job log <run> [--step <id> [--attempt <n>]] [--tail-bytes <n>] [--json]",
+  "orb job open-conversation <run> [--step <id>] [--json]",
 ]
 
 let jobRunUsageNotes = """
@@ -53,6 +54,10 @@ let jobRunUsageNotes = """
   out.
   log prints the output of each attempt, oldest first, including the output so
   far of a running step. --tail-bytes is per output (default 16384, max 262144).
+  open-conversation selects the tab of an agent's conversation, opening the tab
+  if needed. Without --step it picks the conversation that has waited for input
+  the longest, then one of a failed step unless the run succeeded, then the one
+  that ended last, then a running one. It prints the tab id.
   """
 
 let jobRunActions: [String: ([String]) -> Never] = [
@@ -60,7 +65,7 @@ let jobRunActions: [String: ([String]) -> Never] = [
   "release": { jobMark("release", $0) }, "skip": { jobMark("skip", $0) },
   "reschedule": jobReschedule, "run-now": jobRunNow, "force-succeed": jobForceSucceed,
   "rerun": jobRerun, "cancel": jobCancel, "cancel-waiting": jobCancelWaiting, "runs": jobRuns,
-  "show": jobShow, "wait": jobWait, "log": jobLog,
+  "show": jobShow, "wait": jobWait, "log": jobLog, "open-conversation": jobOpenConversation,
 ]
 
 private func jobArgument(_ args: [String], _ action: String) -> String {

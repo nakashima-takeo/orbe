@@ -58,12 +58,23 @@ extension JobDatabase {
         SELECT ?1, ?2, coalesce(max(number), 0) + 1, ?3
         FROM step_attempts WHERE run_id = ?1 AND step_id = ?2
         """, Self.values(step) + [.date(now)])
+    case .assigned(let assigned, let conversation):
+      step = assigned
+      recorded = try db.select(
+        """
+        UPDATE step_attempts SET conversation_id = ?3
+        WHERE \(Self.isOpenAttempt) RETURNING number
+        """, Self.values(step) + [.uuid(conversation)]
+      ) { _ in }
     case .launched(let launched, let group):
       step = launched
       recorded = try db.select(
         """
-        UPDATE step_attempts SET process_group = ?3
-        WHERE \(Self.isOpenAttempt) RETURNING number
+        INSERT INTO step_processes (run_id, step_id, attempt, process_group)
+        SELECT run_id, step_id, number, ?3 FROM step_attempts
+        WHERE \(Self.isOpenAttempt)
+        ON CONFLICT DO UPDATE SET process_group = excluded.process_group
+        RETURNING attempt
         """, Self.values(step) + [.integer(Int64(group))]
       ) { _ in }
     case .ended(let ended, let end):
@@ -89,18 +100,30 @@ extension JobDatabase {
   }
 
   func openAttempts() throws -> [OpenStepAttempt] {
-    try db.select(
+    var attempts: [OpenStepAttempt] = []
+    for row in try db.select(
       """
-      SELECT a.run_id, a.step_id, a.process_group
+      SELECT a.run_id, a.step_id, a.conversation_id, p.process_group
       FROM runs CROSS JOIN step_attempts a ON a.run_id = runs.id
+        LEFT JOIN step_processes p
+          ON p.run_id = a.run_id AND p.step_id = a.step_id AND p.attempt = a.number
       WHERE runs.ended_at IS NULL AND a.ended_at IS NULL
-      ORDER BY runs.position
-      """, []
-    ) { row in
-      OpenStepAttempt(
-        step: StepAddress(run: try row.requiredUUID(at: 0), step: try row.requiredText(at: 1)),
-        processGroup: row.optionalInt64(at: 2).map { pid_t($0) })
+      ORDER BY runs.position, a.step_id
+      """, [],
+      { row in
+        (
+          step: StepAddress(run: try row.requiredUUID(at: 0), step: try row.requiredText(at: 1)),
+          conversation: row.uuid(at: 2),
+          group: row.optionalInt64(at: 3).map { pid_t($0) }
+        )
+      })
+    {
+      if attempts.last?.step != row.step {
+        attempts.append(OpenStepAttempt(step: row.step, conversation: row.conversation))
+      }
+      if let group = row.group { attempts[attempts.count - 1].processGroups.append(group) }
     }
+    return attempts
   }
 
   func saveSteps(of run: JobRun) throws {
@@ -132,8 +155,7 @@ extension JobDatabase {
   private func resultAttempt(
     of step: StepAddress, _ result: JobValues.StepResult?
   ) throws -> Int? {
-    guard let result, result.exitCode != nil || result.output != nil || result.json != nil
-    else { return nil }
+    guard let result, result != JobValues.StepResult(status: result.status) else { return nil }
     let latest = try db.select(
       """
       SELECT number, ended_at IS NOT NULL FROM step_attempts
@@ -178,8 +200,12 @@ extension JobDatabase {
         UNION ALL
         SELECT id FROM runs
         WHERE job_number IS NULL AND caller_run IS NULL AND ended_at IS NOT NULL
+      ), unsettled(id, caller) AS (
+        SELECT id, caller_run FROM runs WHERE \(Self.isUnsettled)
+        UNION
+        SELECT runs.id, runs.caller_run FROM unsettled JOIN runs ON runs.id = unsettled.caller
       ), tree(id) AS (
-        SELECT id FROM expired
+        SELECT id FROM expired WHERE id NOT IN (SELECT id FROM unsettled)
         UNION ALL
         SELECT runs.id FROM runs JOIN tree ON runs.caller_run = tree.id
       )
@@ -197,17 +223,23 @@ extension JobDatabase {
       ) { try $0.requiredUUID(at: 0) })
   }
 
-  func endUnreadableRuns(now: Date, notes: [UUID: String]) throws {
-    for run in try activeRuns() {
-      guard case .failure(let unreadable) = run.run else { continue }
-      let reason = "the run cannot be continued: \(unreadable.reason)"
-      try cancelTree(
-        run.id, reason: { id in notes[id].map { "\(reason); \($0)" } ?? reason }, now: now)
+  func unfinishedRuns() throws -> UnfinishedRuns {
+    let active = try activeRuns()
+    var unreadable: [UUID: String] = [:]
+    for stored in active {
+      guard case .failure(let content) = stored.run, unreadable[stored.id] == nil else { continue }
+      let reason = "the run cannot be continued: \(content.reason)"
+      for run in try activeRuns(calledFrom: stored.id) where unreadable[run] == nil {
+        unreadable[run] = reason
+      }
     }
+    return UnfinishedRuns(
+      readable: try active.filter { unreadable[$0.id] == nil }.map { try $0.run.get() },
+      unreadable: unreadable)
   }
 
-  private func cancelTree(_ run: UUID, reason: (UUID) -> String, now: Date) throws {
-    let active = try db.select(
+  private func activeRuns(calledFrom run: UUID) throws -> [UUID] {
+    try db.select(
       """
       WITH RECURSIVE tree(id) AS (
         SELECT ?1 UNION ALL SELECT runs.id FROM runs JOIN tree ON runs.caller_run = tree.id
@@ -215,36 +247,48 @@ extension JobDatabase {
       SELECT id FROM runs WHERE id IN tree AND ended_at IS NULL
       """, [.uuid(run)]
     ) { try $0.requiredUUID(at: 0) }
-    for id in active {
-      let values: [SQLiteValue] = [.uuid(id), .date(now), .text(reason(id))]
-      try db.run(
-        """
-        UPDATE step_attempts SET ended_at = ?2, outcome = 'failed', reason = ?3
-        WHERE run_id = ?1 AND ended_at IS NULL
-        """, values)
-      try db.run(
-        """
-        UPDATE step_runs SET state = 'cancelled', queued_since = NULL
-        WHERE run_id = ?1 AND state NOT IN ('ended', 'cancelled')
-        """, [.uuid(id)])
-      try db.run(
-        """
-        UPDATE runs SET
-          status = 'cancelled', ended_at = ?2, waiting_since = NULL, cancel_requested = 1,
-          reason = ?3
-        WHERE id = ?1
-        """, values)
-    }
+  }
+
+  func cancelUnreadableRun(_ run: UUID, reason: String, now: Date) throws {
+    let values: [SQLiteValue] = [.uuid(run), .date(now), .text(reason)]
+    try db.run(
+      """
+      UPDATE step_attempts SET ended_at = ?2, outcome = 'failed', reason = ?3
+      WHERE run_id = ?1 AND ended_at IS NULL
+      """, values)
+    try db.run(
+      """
+      UPDATE step_runs SET state = 'cancelled', queued_since = NULL
+      WHERE run_id = ?1 AND state NOT IN ('ended', 'cancelled')
+      """, [.uuid(run)])
+    try db.run(
+      """
+      UPDATE runs SET
+        status = 'cancelled', ended_at = ?2, waiting_since = NULL, cancel_requested = 1,
+        reason = ?3
+      WHERE id = ?1
+      """, values)
   }
 }
 
 extension JobDatabase {
-  func activeRuns() throws -> [StoredRun] {
+  private func activeRuns() throws -> [StoredRun] {
     try runs("WHERE ended_at IS NULL ORDER BY position", [])
   }
 
   func run(_ id: UUID) throws -> StoredRun? {
     try runs("WHERE id = ?1", [.uuid(id)]).first
+  }
+
+  func referencedConversations() throws -> (conversations: Set<UUID>, since: Date) {
+    let conversations = try db.select(
+      "SELECT conversation_id FROM step_attempts WHERE conversation_id IS NOT NULL", []
+    ) { try $0.requiredUUID(at: 0) }
+    guard
+      let since = try db.select("SELECT started_at FROM history_start", [], { $0.date(at: 0) })
+        .first
+    else { throw JobStoreError.failed("the start of the history is not recorded") }
+    return (Set(conversations), since)
   }
 
   func attempts(of step: StepAddress) throws -> [StepAttempt] {
@@ -319,7 +363,7 @@ extension JobDatabase {
     try db.select(
       """
       SELECT s.step_id, s.state, s.queued_since, s.outcome, s.mark, s.is_forced, s.reason,
-        s.called_run, a.exit_code, a.output, a.json
+        s.called_run, a.exit_code, a.output, a.json, a.conversation_id
       FROM step_runs s LEFT JOIN step_attempts a
         ON a.run_id = s.run_id AND a.step_id = s.step_id AND a.number = s.result_attempt
       WHERE s.run_id = ?1
@@ -330,7 +374,7 @@ extension JobDatabase {
         queuedSince: row.optionalDate(at: 2), outcome: row.text(at: 3), mark: row.text(at: 4),
         isForced: row.int(at: 5) == 1, reason: row.text(at: 6), calledRun: row.uuid(at: 7),
         exitCode: row.optionalInt64(at: 8).map(Int.init), output: row.text(at: 9),
-        json: row.text(at: 10))
+        json: row.text(at: 10), conversation: row.uuid(at: 11))
     }
   }
 }

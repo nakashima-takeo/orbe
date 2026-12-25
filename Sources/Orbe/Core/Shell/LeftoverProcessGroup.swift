@@ -12,7 +12,7 @@ struct LeftoverProcessGroup: Hashable, Sendable {
   static func stop(
     _ groups: [LeftoverProcessGroup], killGrace: TimeInterval, clock: TimerClock = .uptime
   ) -> Set<LeftoverProcessGroup> {
-    var remaining = groups.map { Tracked(group: $0) }
+    var remaining = groups.filter(\.record.exists).map { Tracked(group: $0) }
     func refresh() {
       for index in remaining.indices { remaining[index].refresh() }
       for tracked in remaining where tracked.isEmpty { tracked.group.record.remove() }

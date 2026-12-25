@@ -40,7 +40,7 @@ extension HarnessHub {
       return nil
     }
     let chain: [HarnessFallbackCandidate]
-    if !session.isRoot, let role = session.role {
+    if let role = session.role {
       chain =
         launch.config.resolveRoleFallbackPriority(for: role, workspaceId: launch.workspaceId)
         .effectiveChain
@@ -98,9 +98,9 @@ extension HarnessHub {
         HarnessFallbackExhaustedCandidate(
           kind: session.kind, model: session.currentModel, reason: reason)
       ])
-      failChildWithoutTurn(
-        session, reason: HarnessMessages.fallbackDisabledUnavailableReason,
-        fallbackExhausted: detail)
+      stopUndeliveredExhausted(
+        session, detail: detail,
+        childFailureReason: HarnessMessages.fallbackDisabledUnavailableReason)
       return .handled
     }
     guard let plan = fallbackPlan(for: session) else { return .proceed }

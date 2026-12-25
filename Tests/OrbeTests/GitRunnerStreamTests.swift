@@ -86,8 +86,8 @@ final class GitRunnerStreamTests: OrbeTestCase {
     let handle = try streamHangingCommit(body: fixture.pipeHoldingBody, into: recorder)
     handle.cancel()
     handle.cancel()
-    let grace = try XCTUnwrap(
-      clock.awaitSleeper(where: { $0.deadline != nil })?.deadline, "止めた後、猶予の期限で EOF を待つ")
+    let grace = clock.now + GitRunner.terminationGrace
+    XCTAssertNotNil(clock.awaitSleeper(until: grace), "止めた後、猶予の期限で EOF を待つ")
     clock.advance(to: grace)
     let output = recorder.awaitResult(timeout: 10)
     XCTAssertTrue(fixture.grandchildIsAlive(), "前提: 孫が pipe を握っていて EOF は来ていない（猶予で返った）")

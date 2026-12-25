@@ -56,9 +56,9 @@ extension JobRunnerTests {
   }
 
   func testAWaitReturnsWhileTheRunWaitsForInput() throws {
+    try HarnessEngineTestSupport.stageBundledOrbeMcp()
     openRunner()
-    let gate = try CommandGate()
-    try register("job", steps: [Self.shell("a", gate.wait)])
+    try register("job", steps: [Self.agent("a", "!permission deploy")])
     let run = try start("job")
     var seen: [JobRunStatus?] = []
     func wait() throws {
@@ -67,7 +67,7 @@ extension JobRunnerTests {
 
     try wait()
     XCTAssertEqual(seen, [])
-    runner.advance { $0.update(run) { $0.setWaitingInput(true, "a") } }
+    awaitStatus(.waitingInput, run)
     XCTAssertEqual(seen, [.waitingInput])
     try wait()
     XCTAssertEqual(seen, [.waitingInput, .waitingInput], "すでに確認待ちなら、すぐに返る")

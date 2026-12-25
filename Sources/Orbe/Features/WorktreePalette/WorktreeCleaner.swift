@@ -26,72 +26,99 @@ struct WorktreeCleaner {
         return
       }
       let request = requests[index]
-      progress(.started(path: request.path))
-      delete(request) { outcome in
-        progress(.finished(path: request.path, outcome: outcome))
-        step(index + 1)
-      }
+      delete(
+        request, waiting: token.waiting, begin: { progress(.started(path: request.path)) },
+        finish: { outcome in
+          guard let outcome else { return completion() }
+          progress(.finished(path: request.path, outcome: outcome))
+          step(index + 1)
+        })
     }
     step(0)
   }
 
-  private func delete(_ request: CleanDeleteRequest, finish: @escaping (CleanOutcome) -> Void) {
-    let pruned =
-      prunablePaths.contains(request.path)
-      && !FileManager.default.fileExists(
-        atPath: (request.path as NSString).appendingPathComponent(".git"))
-    func fail(_ failureStep: CleanFailureStep, _ failure: GitWorktreeCleanFailure) {
-      let log =
-        failure.timedOut && failure.log.isEmpty ? localization.string(.gitTimedOut) : failure.log
-      finish(.failed(CleanFailure(step: failureStep, log: log)))
-    }
-    func stopsForOccupancy() -> Bool {
-      guard let occupancy = occupancy(request.path) else { return false }
-      finish(.failed(CleanFailure(step: .inUse(occupancy), log: "")))
-      return true
-    }
-    let deleteBranch = {
-      guard let branch = request.branch, request.deleteBranch else {
-        finish(.succeeded(branch: nil, pruned: pruned))
-        return
-      }
-      repo.deleteBranch(name: branch, expectedOid: request.head) { branchFailure in
-        if let branchFailure {
-          fail(.branch, branchFailure)
-          return
-        }
-        finish(.succeeded(branch: branch, pruned: pruned))
-      }
-    }
-    let remove = {
-      guard !stopsForOccupancy() else { return }
-      repo.removeWorktree(path: request.path) { failure in
-        if let failure {
-          fail(.worktree, failure)
-          return
-        }
-        deleteBranch()
-      }
-    }
+  private func delete(
+    _ request: CleanDeleteRequest, waiting: GitRunner.Handle, begin: @escaping () -> Void,
+    finish: @escaping (CleanOutcome?) -> Void
+  ) {
     guard !request.worktreeAlreadyRemoved else {
-      deleteBranch()
-      return
+      begin()
+      return deleteBranch(request, pruned: hasLostWorktree(request), finish: finish)
     }
-    guard !pruned else {
-      remove()
-      return
+    var pruned = false
+    repo.removeWorktree(
+      path: request.path, waiting: waiting,
+      unless: { verdict in
+        begin()
+        check(request) { failure in
+          pruned = hasLostWorktree(request)
+          verdict(failure)
+        }
+      },
+      completion: { removal in
+        switch removal {
+        case .removed: deleteBranch(request, pruned: pruned, finish: finish)
+        case .cancelled: finish(nil)
+        case .refused(let failure): finish(.failed(failure))
+        case .failed(let failure): finish(.failed(cleanFailure(.worktree, failure)))
+        }
+      })
+  }
+
+  private func hasLostWorktree(_ request: CleanDeleteRequest) -> Bool {
+    prunablePaths.contains(request.path) && !GitRepo.worktreeIsPresent(at: request.path)
+  }
+
+  private func check(
+    _ request: CleanDeleteRequest, verdict: @escaping (CleanFailure?) -> Void
+  ) {
+    let isLost = hasLostWorktree(request)
+    func checkOccupancy() -> CleanFailure? {
+      occupancy(request.path).map { CleanFailure(step: .inUse($0), log: "") }
     }
-    guard !stopsForOccupancy() else { return }
+    func checkCommits() {
+      repo.unpushedSubmoduleCommitCount(at: request.path) { count in
+        guard let count, count <= request.submoduleCommits ?? 0 else {
+          return verdict(CleanFailure(step: .submoduleCommits(count), log: ""))
+        }
+        repo.unreferencedCommitCount(at: request.path) { count in
+          guard let count, count <= request.unreferencedCommits ?? 0 else {
+            return verdict(CleanFailure(step: .unreferencedCommits(count), log: ""))
+          }
+          if let failure = checkOccupancy() { return verdict(failure) }
+          guard hasLostWorktree(request) == isLost else { return check(request, verdict: verdict) }
+          verdict(nil)
+        }
+      }
+    }
+    if let failure = checkOccupancy() { return verdict(failure) }
+    guard !isLost else { return checkCommits() }
     repo.worktreeIsClean(at: request.path) { isClean in
-      guard isClean else {
-        finish(.failed(CleanFailure(step: .dirty, log: "")))
-        return
-      }
+      guard isClean else { return verdict(CleanFailure(step: .dirty, log: "")) }
       guard GitWorktreeOperationProbe.detect(worktreeAt: request.path) == .none else {
-        finish(.failed(CleanFailure(step: .operationInProgress, log: "")))
-        return
+        return verdict(CleanFailure(step: .operationInProgress, log: ""))
       }
-      remove()
+      checkCommits()
     }
+  }
+
+  private func deleteBranch(
+    _ request: CleanDeleteRequest, pruned: Bool, finish: @escaping (CleanOutcome) -> Void
+  ) {
+    guard let branch = request.branch, request.deleteBranch else {
+      return finish(.succeeded(branch: nil, pruned: pruned))
+    }
+    repo.deleteBranch(name: branch, expectedOid: request.head) { failure in
+      if let failure { return finish(.failed(cleanFailure(.branch, failure))) }
+      finish(.succeeded(branch: branch, pruned: pruned))
+    }
+  }
+
+  private func cleanFailure(
+    _ step: CleanFailureStep, _ failure: GitWorktreeCleanFailure
+  ) -> CleanFailure {
+    let log =
+      failure.timedOut && failure.log.isEmpty ? localization.string(.gitTimedOut) : failure.log
+    return CleanFailure(step: step, log: log)
   }
 }

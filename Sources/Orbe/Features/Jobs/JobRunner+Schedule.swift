@@ -122,7 +122,7 @@ extension JobRunner {
       localTimeZone = readTimeZone()
       planNextEvaluation(after: time)
     } else {
-      nextEvaluation = Self.nextStart(of: schedules, after: time)
+      planNextEvaluation(of: schedules, after: time)
     }
     follow(started)
   }
@@ -134,14 +134,17 @@ extension JobRunner {
   }
 
   private func planNextEvaluation(after time: Date) {
-    let next = try? Self.nextStart(of: schedules(of: store.jobs()), after: time)
-    nextEvaluation = next ?? .distantPast
+    guard let schedules = try? schedules(of: store.jobs()) else {
+      return nextEvaluation = .distantPast
+    }
+    planNextEvaluation(of: schedules, after: time)
   }
 
-  private static func nextStart(of schedules: [ScheduledTrigger], after time: Date) -> Date {
-    let limit = time + day
-    return schedules.compactMap { $0.plan.upcoming(at: time, through: limit).first?.startsAt }.min()
-      ?? limit
+  private func planNextEvaluation(of schedules: [ScheduledTrigger], after time: Date) {
+    let limit = time + Self.day
+    nextPlannedStart =
+      schedules.compactMap { $0.plan.upcoming(at: time, through: limit).first?.startsAt }.min()
+    nextEvaluation = nextPlannedStart ?? limit
   }
 
   func schedules(of jobs: [StoredJob]) throws -> [ScheduledTrigger] {

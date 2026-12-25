@@ -24,6 +24,7 @@ final class HarnessProcess: @unchecked Sendable {
   private var onExit: ((HarnessACPExitReason) -> Void)?
 
   private var state: State = .running
+  private var isSuspended: Bool
   private var terminationCause: TerminationCause?
   private var stdoutEOF = false
   private var stderrEOF = false
@@ -46,8 +47,13 @@ final class HarnessProcess: @unchecked Sendable {
   private var terminationWaiters: [CheckedContinuation<Void, Never>] = []
   private var framer = LineFramer(maxLineBytes: maxLineBytes)
   private var stderrTail = Data()
+  private var recorder: ProcessGroupRecorder?
 
-  private init(spawned: SpawnedChild, queue: DispatchQueue, timing: Timing, clock: TimerClock) {
+  private init(
+    spawned: SpawnedChild, isSuspended: Bool, queue: DispatchQueue, timing: Timing,
+    clock: TimerClock
+  ) {
+    self.isSuspended = isSuspended
     self.pid = spawned.pid
     self.stdinFD = spawned.stdinFD
     self.stdoutFD = spawned.stdoutFD
@@ -62,12 +68,14 @@ final class HarnessProcess: @unchecked Sendable {
     queue: DispatchQueue,
     clock: TimerClock = .uptime
   ) throws -> HarnessProcess {
-    let env = spec.environment ?? sanitizedEnvironment(from: nil)
+    let env = spec.childEnvironment
     guard let resolved = resolveExecutable(spec.executable, path: env["PATH"]) else {
       throw HarnessACPError.executableNotFound(spec.executable)
     }
     let spawned = try spawnChild(resolvedExecutable: resolved, spec: spec, environment: env)
-    return HarnessProcess(spawned: spawned, queue: queue, timing: spec.timing, clock: clock)
+    return HarnessProcess(
+      spawned: spawned, isSuspended: spec.isSuspended, queue: queue, timing: spec.timing,
+      clock: clock)
   }
 
   func start(
@@ -91,7 +99,22 @@ final class HarnessProcess: @unchecked Sendable {
 
       var info = siginfo_t()
       let rc = waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT | WNOHANG)
-      if rc == 0, info.si_pid == pid { handleLeaderExit() }
+      if rc == 0, info.si_pid == pid, info.si_code != CLD_STOPPED { handleLeaderExit() }
+    }
+  }
+
+  func startRecording(in record: ProcessGroupRecord) throws {
+    try queue.sync {
+      guard state != .finished else { throw HarnessACPError.connectionClosed }
+      recorder = try ProcessGroupRecorder(record, queue: queue, clock: clock)
+    }
+  }
+
+  func resume() {
+    queue.async { [self] in
+      guard isSuspended, state == .running else { return }
+      isSuspended = false
+      kill(pid, SIGCONT)
     }
   }
 
@@ -166,11 +189,16 @@ final class HarnessProcess: @unchecked Sendable {
     guard state == .running || state == .waitingExit else { return }
     cancelTimer(&exitWaitTimer)
     state = .terminating
-    _ = killpg(pid, SIGTERM)
+    signalGroup(SIGTERM)
     killGraceTimer = scheduleTimer(after: timing.killGrace) { [weak self] in
       guard let self, self.state == .terminating else { return }
-      _ = killpg(self.pid, SIGKILL)
+      self.signalGroup(SIGKILL)
     }
+  }
+
+  private func signalGroup(_ signal: Int32) {
+    recorder?.update()
+    _ = killpg(pid, signal)
   }
 
   private func handleLeaderExit() {
@@ -181,7 +209,7 @@ final class HarnessProcess: @unchecked Sendable {
     exitSource?.cancel()
     exitSource = nil
     state = .leaderExited
-    if !alreadyTerminating { _ = killpg(pid, SIGTERM) }
+    if alreadyTerminating { recorder?.update() } else { signalGroup(SIGTERM) }
     if stdoutEOF, stderrEOF {
       finish()
       return
@@ -207,6 +235,7 @@ final class HarnessProcess: @unchecked Sendable {
     closeUnownedFD(&stderrFD)
     framer = LineFramer(maxLineBytes: Self.maxLineBytes)
 
+    recorder?.end()
     let (exitCode, sig) = Self.reapChild(pid)
     let reason = HarnessACPExitReason(
       cause: terminationCause,
@@ -277,7 +306,7 @@ extension HarnessProcess {
       let n = Darwin.read(fd, &buffer, buffer.count)
       if n > 0 {
         chunks += 1
-        appendStderr(Data(buffer[0..<n]))
+        stderrTail = Data((stderrTail + buffer[0..<n]).suffix(Self.maxStderrTailBytes))
         if chunks >= Self.maxReadChunksPerCallback { return }
         continue
       }
@@ -288,18 +317,6 @@ extension HarnessProcess {
       stderrEOF = true
       if state == .leaderExited, stdoutEOF { finish() }
       return
-    }
-  }
-
-  private func appendStderr(_ chunk: Data) {
-    if chunk.count >= Self.maxStderrTailBytes {
-      stderrTail = Data(chunk.suffix(Self.maxStderrTailBytes))
-      return
-    }
-    stderrTail.append(chunk)
-    let excess = stderrTail.count - Self.maxStderrTailBytes
-    if excess > 0 {
-      stderrTail.removeSubrange(stderrTail.startIndex..<(stderrTail.startIndex + excess))
     }
   }
 

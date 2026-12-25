@@ -189,10 +189,12 @@ final class GitWorktreeCleanIntegrationTests: OrbeTestCase {
   private func remove(_ path: String) throws -> GitWorktreeCleanFailure? {
     var failure: GitWorktreeCleanFailure?
     let done = expectation(description: "removeWorktree")
-    repo.removeWorktree(path: path) {
-      failure = $0
-      done.fulfill()
-    }
+    repo.removeWorktree(
+      path: path, unless: { (verdict: (Never?) -> Void) in verdict(nil) },
+      completion: { removal in
+        if case .failed(let reason) = removal { failure = reason }
+        done.fulfill()
+      })
     wait(for: [done], timeout: 20)
     return failure
   }

@@ -1,5 +1,6 @@
 import Foundation
 import OrbeJobCore
+import OrbeSessionLog
 
 extension JobRunner {
   func history(in scope: JobScope, before: Int?, limit: Int) throws -> RunPage {
@@ -17,10 +18,48 @@ extension JobRunner {
     return try store.detail(of: run)
   }
 
+  func conversationsToOpen(of run: UUID, step: String? = nil) throws -> [StepConversation] {
+    try requireReady()
+    let all = try store.conversations(of: run, step: step)
+    let waits = conversations.compactMap { running in
+      running.wait.map { (step: running.address, since: $0.since) }
+    }.sorted { $0.since < $1.since }
+    let waiting = waits.compactMap { wait in all.first { $0.step == wait.step } }
+    let others = all.filter { !waiting.contains($0) }
+    return waiting + others.filter(\.hasFailed) + others.filter { !$0.hasFailed }
+  }
+
+  func isUsing(_ conversation: UUID) -> Bool {
+    switch phase {
+    case .preparing: harness.isJobConversation(conversation)
+    case .ready:
+      conversations.contains { $0.id == conversation }
+        || runs.runs.contains { run in
+          run.steps.values.contains { $0.state.result?.conversation == conversation }
+        }
+    case .unavailable: false
+    }
+  }
+
   func waits() throws -> [UUID: [JobWait]] {
     let capacities = Dictionary(
       uniqueKeysWithValues: try store.resources().map { ($0.name, $0.capacity) })
     return Dictionary(grouping: runs.waits(capacities: capacities), by: \.run)
+  }
+
+  func quotaWaits(of run: UUID) -> [String: String] {
+    let waiting = conversations.filter { $0.address.run == run }.compactMap { running in
+      let waits = running.hub?.sessionList.compactMap(\.recoveryWait) ?? []
+      let recovery = waits.compactMap(\.earliestRecoveryAt).min()
+      return waits.isEmpty
+        ? nil
+        : (
+          running.address.step,
+          "waiting for quota to recover"
+            + (recovery.map { " at \(SessionEvent.iso8601($0))" } ?? "")
+        )
+    }
+    return Dictionary(uniqueKeysWithValues: waiting)
   }
 
   func readLog(
@@ -74,7 +113,7 @@ extension JobRunner {
   private func isSettled(_ run: UUID) -> Bool {
     guard phase == .ready else { return true }
     let current = runs[run]
-    guard savedRuns[run] == current else { return false }
+    guard savedRuns[run] == current, unsaved.unreadableRuns[run] == nil else { return false }
     return current.map { $0.status == .waitingInput } ?? true
   }
 

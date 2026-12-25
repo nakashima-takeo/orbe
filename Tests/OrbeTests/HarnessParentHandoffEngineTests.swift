@@ -84,6 +84,56 @@ final class HarnessParentHandoffEngineTests: OrbeTestCase {
       "再起動復元では引き継ぎ文脈を再注入しない")
   }
 
+  func testAConversationClosedRightAfterAHandoffReopensInANewSession() throws {
+    let dumpPath = TestScratch.caseDir.appendingPathComponent("codex-session.json").path
+    let launcher = Support.fakeLauncher(argsByKind: [.codex: ["--dump-session", dumpPath]])
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    let hub = try Support.awaitMain {
+      try await HarnessHub.start(
+        Support.makeOptions(kind: .claude, launcher: launcher, store: store))
+    }
+    hub.submitHuman("!say 引き継ぎ前の応答")
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    _ = try Support.awaitMain {
+      await hub.handoffRoot(to: .codex, model: .explicit("fake-large"), origin: .manual)
+    }
+    let injected = HarnessParentHandoffTestSupport.systemPromptText(
+      try HarnessTestSupport.readJSON(atPath: dumpPath))
+    let unsent = hub.rootSession.agentSessionId
+    Support.shutdown(hub)
+
+    for (sends, method) in [
+      (false, "session/new"), (true, "session/new"), (false, "session/resume"),
+    ] {
+      let reopened = try Support.awaitMain {
+        try await HarnessHub.resume(
+          saved: store.loadConversation(id: hub.conversationId),
+          options: Support.makeResumeOptions(launcher: launcher, store: store))
+      }
+      let dump = try HarnessTestSupport.readJSON(atPath: dumpPath)
+      XCTAssertEqual(dump["method"]?.stringValue, method)
+      let prompt = HarnessParentHandoffTestSupport.systemPromptText(dump)
+      XCTAssertEqual(
+        prompt.map(Self.withoutNonce),
+        method == "session/new" ? injected.map(Self.withoutNonce) : nil)
+      XCTAssertEqual(reopened.rootSession.currentModel, "fake-large")
+      XCTAssertNotEqual(reopened.rootSession.agentSessionId, unsent)
+      if sends {
+        reopened.submitHuman("!say 続き")
+        Support.waitForOutcomes(in: reopened, atLeast: 2)
+      }
+      Support.shutdown(reopened)
+      XCTAssertEqual(
+        try store.loadConversation(id: hub.conversationId).sessions.first?.agentSessionId,
+        reopened.rootSession.agentSessionId)
+    }
+  }
+
+  private static func withoutNonce(_ prompt: String) -> String {
+    prompt.replacingOccurrences(of: "[0-9a-f]{32}", with: "", options: .regularExpression)
+  }
+
   func testUnmaterializedHandoffSilentlyReplacesInitialConnectionWithoutLogOrInjection() throws {
     let dumpPath = TestScratch.caseDir.appendingPathComponent("agy-session.json").path
     let launcher = Support.fakeLauncher(argsByKind: [.agy: ["--dump-session", dumpPath]])

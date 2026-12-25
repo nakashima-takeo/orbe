@@ -20,10 +20,10 @@ public struct JobStep: Equatable, Sendable {
   }
 
   public var timeLimitSeconds: Int? {
-    if case .command = action { commandTimeLimitSeconds } else { timeoutSeconds }
+    if case .subjob = action { timeoutSeconds } else { attemptTimeLimitSeconds }
   }
 
-  public var commandTimeLimitSeconds: Int { timeoutSeconds ?? 24 * 60 * 60 }
+  public var attemptTimeLimitSeconds: Int { timeoutSeconds ?? 24 * 60 * 60 }
 
   static func read(_ fields: FieldReader) -> JobStep? {
     let id = fields.required("id")?.identifier()

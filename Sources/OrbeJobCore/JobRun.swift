@@ -178,6 +178,11 @@ extension JobRun {
     settle()
   }
 
+  public mutating func finish(_ ids: [String], _ result: JobValues.StepResult, reason: String) {
+    for id in ids { record(id, result, reason: reason) }
+    settle()
+  }
+
   mutating func record(_ id: String, _ result: JobValues.StepResult, reason: String?) {
     precondition(self[id].state.isActive, "動いていないステップ")
     precondition(result.status != .skipped, "動いたステップの結果は、成功か失敗")

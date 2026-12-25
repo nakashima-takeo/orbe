@@ -27,6 +27,9 @@ protocol ControlTarget: ControlHarnessTarget {
   func controlSetWorkspaceRoot(workspaceId: UUID, rootPath: String) -> Result<Any, ControlError>
   func controlRemoveWorkspace(workspaceId: UUID) -> Result<Any, ControlError>
   func controlRestoreSessions(sessionIds: [String]) -> Result<Any, ControlError>
+  func controlOpenConversation(
+    _ conversations: [StepConversation]
+  ) -> Result<[String: Any], ControlError>
 }
 
 struct ControlError: Error {

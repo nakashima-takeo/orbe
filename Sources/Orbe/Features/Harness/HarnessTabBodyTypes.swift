@@ -96,13 +96,14 @@ enum HarnessConnectFailure: Equatable, Sendable {
   case adapterNotInstalled(HarnessAgentKind?)
   case adapterSetupRequired(HarnessAdapterError)
   case allFallbackCandidatesUnavailable(earliestRecoveryAt: Date?, hasAdapterProblemOnly: Bool)
+  case folderMissing(String)
   case other(String)
 
   var focusKind: HarnessAgentKind? {
     switch self {
     case .adapterNotInstalled(let kind): kind
     case .adapterSetupRequired(let error): error.focusKind
-    case .allFallbackCandidatesUnavailable, .other: nil
+    case .allFallbackCandidatesUnavailable, .folderMissing, .other: nil
     }
   }
 
@@ -112,7 +113,7 @@ enum HarnessConnectFailure: Equatable, Sendable {
       kind.map(HarnessAdapterError.adapterNotInstalled) ?? .noAdapterInstalled
     case .adapterSetupRequired(let error):
       error
-    case .allFallbackCandidatesUnavailable, .other:
+    case .allFallbackCandidatesUnavailable, .folderMissing, .other:
       nil
     }
   }
@@ -124,6 +125,8 @@ enum HarnessConnectFailure: Equatable, Sendable {
       return L10n.string(
         hasAdapterProblemOnly ? .harnessBannerFallbackAdapterOnly : .harnessBannerFallbackExhausted,
         language)
+    case .folderMissing(let folder):
+      return HarnessHubError.folderMissing(folder).localizedDescription
     case .other(let message):
       return message
     case .adapterNotInstalled, .adapterSetupRequired:
@@ -152,6 +155,7 @@ enum HarnessConnectFailure: Equatable, Sendable {
         break
       }
     }
+    if case HarnessHubError.folderMissing(let folder) = error { return .folderMissing(folder) }
     let detail = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
     return .other(
       HarnessTextSanitizer.sanitizeErrorMessage(detail, fallback: "接続に失敗しました。"))
@@ -161,6 +165,7 @@ enum HarnessConnectFailure: Equatable, Sendable {
 enum HarnessTabBinding {
   case dormant
   case saved(HarnessSavedConversation, failure: HarnessConnectFailure? = nil)
+  case awaitingJob(HarnessSavedConversation)
   case fresh(
     draft: HarnessDraftConfig = HarnessDraftConfig(),
     environment: HarnessDraftEnvironment = .empty,

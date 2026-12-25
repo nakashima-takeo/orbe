@@ -76,6 +76,12 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
   }
 }
 
+struct HarnessProcessRecorder {
+  let environment: [String: String]
+  let record: @Sendable (pid_t) -> ProcessGroupRecord
+  let save: @MainActor (pid_t) throws -> Void
+}
+
 struct HarnessACPStartOptions {
   let kind: HarnessAgentKind
   let executable: String
@@ -91,6 +97,7 @@ struct HarnessACPStartOptions {
   let resumeSessionId: String?
   let deliveryQueue: DispatchQueue?
   let timing: HarnessProcess.Timing
+  let processRecorder: HarnessProcessRecorder?
 
   init(
     kind: HarnessAgentKind,
@@ -106,7 +113,8 @@ struct HarnessACPStartOptions {
     fallbackApprovalModes: [HarnessACPApprovalModeFallback] = [],
     resumeSessionId: String? = nil,
     deliveryQueue: DispatchQueue? = nil,
-    timing: HarnessProcess.Timing = .default
+    timing: HarnessProcess.Timing = .default,
+    processRecorder: HarnessProcessRecorder? = nil
   ) {
     self.kind = kind
     self.executable = executable
@@ -122,6 +130,7 @@ struct HarnessACPStartOptions {
     self.resumeSessionId = resumeSessionId
     self.deliveryQueue = deliveryQueue
     self.timing = timing
+    self.processRecorder = processRecorder
   }
 }
 

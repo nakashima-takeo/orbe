@@ -8,7 +8,7 @@ public enum MisfirePolicy: Equatable, Sendable {
 
   public var waitsForPreviousRun: Bool { self == .catchUpAll }
 
-  private static let onTime: TimeInterval = 60
+  public static let onTime: TimeInterval = 60
 
   public func starts(due: [Date], now: Date) -> [Date] {
     guard let latest = due.last else { return [] }

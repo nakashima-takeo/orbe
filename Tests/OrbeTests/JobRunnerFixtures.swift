@@ -24,7 +24,43 @@ extension JobRunnerTests {
       JobRunner(
         now: now, clock: clock,
         localTimeZone: { [unowned self] in localTimeZone }, extensionCatalog: { _ in nil },
-        workspaceFolder: { [unowned self] in folders[$0] }))
+        workspaceFolder: { [unowned self] in folders[$0] },
+        windowUsage: { [unowned self] in windowUsage }, harness: JobConversations(harness),
+        beginActivity: { [unowned self] in
+          let begun = NSObject()
+          activity = begun
+          return begun
+        }))
+  }
+
+  static func fakeHarness() -> HarnessRuntime {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    useFakeCLIs(in: runtime)
+    return runtime
+  }
+
+  static func useFakeCLIs(in runtime: HarnessRuntime) {
+    let settings = fakeHarnessSettings()
+    runtime.effectiveSettingsForWorkspace = { _ in settings }
+  }
+
+  static func useFakeCLIs(in window: WindowController) {
+    let settings = fakeHarnessSettings()
+    for key in HarnessAgentKind.allCases.map(SettingKeys.harnessAdapterCommand) {
+      window.settingsStore.applyGlobal(SettingChange(key, settings[key]))
+    }
+  }
+
+  static func fakeHarnessSettings(
+    _ kinds: [HarnessAgentKind] = HarnessAgentKind.allCases
+  ) -> EffectiveSettings {
+    var layer = SettingsLayer()
+    for kind in kinds {
+      layer[SettingKeys.harnessAdapterCommand(for: kind)] =
+        "'\(HarnessTestSupport.fakeACPPath)' --cli-style \(kind.rawValue)"
+        + " --dump-env '\(TestScratch.caseDir.appendingPathComponent("agent-env.json").path)'"
+    }
+    return EffectiveSettings(layer)
   }
 
   func crash() throws {
@@ -85,7 +121,7 @@ extension JobRunnerTests {
 
   func assertRemoved(_ run: UUID, file: StaticString = #filePath, line: UInt = #line) {
     pumpMain(
-      until: { (try? runner.store.activeRuns().contains { $0.id == run }) == false },
+      until: { (try? runner.store.unfinishedRuns().readable.contains { $0.id == run }) == false },
       "実行が終わらない", file: file, line: line)
     XCTAssertNil(try runner.store.run(run), "履歴が残っている", file: file, line: line)
   }
@@ -117,6 +153,12 @@ extension JobRunnerTests {
   }
 
   func execute(_ sql: String) throws { try runner.store.perform { try $0.db.exec(sql) } }
+
+  func blockRunFolders() throws {
+    let folder = try jobsFolder().appendingPathComponent("runs")
+    try? FileManager.default.removeItem(at: folder)
+    try "".write(to: folder, atomically: true, encoding: .utf8)
+  }
 
   func blockSaving() throws {
     for (event, table) in Self.savingEvents {
@@ -178,7 +220,7 @@ extension JobRunnerTests {
   }
 
   func settledHistory(_ job: String) throws -> [String] {
-    pumpMain(until: { (try? runner.store.activeRuns().isEmpty) == true }, "実行が終わらない")
+    pumpMain(until: { (try? runner.store.unfinishedRuns().readable.isEmpty) == true }, "実行が終わらない")
     return try history(job)
   }
 }
@@ -189,4 +231,13 @@ extension JobRun {
   }
 
   var statuses: [String: JobRunStatus] { steps.mapValues(\.status) }
+}
+
+extension JobRunner {
+  func closeAndStop() {
+    close()
+    for step in [StepAddress](commands.keys) + conversations.map(\.address) { stop(step) }
+    for check in checks.values { stop(check) }
+    for run in creations.keys { stopCreatingWorktree(of: run) }
+  }
 }

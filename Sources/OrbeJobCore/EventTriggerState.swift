@@ -39,18 +39,20 @@ public struct EventTriggerState: Equatable, Sendable {
   public private(set) var launchedAt: Date?
   public private(set) var pending: PendingEvent?
   public private(set) var repeats: Repeats?
+  public private(set) var conditionError: String?
   public internal(set) var lastCheck: WatchCheck?
 
   private var recentLaunches: [Date] = []
 
   public init(
     stop: Stop? = nil, launchedAt: Date? = nil, pending: PendingEvent? = nil,
-    repeats: Repeats? = nil, lastCheck: WatchCheck? = nil
+    repeats: Repeats? = nil, conditionError: String? = nil, lastCheck: WatchCheck? = nil
   ) {
     self.stop = stop
     self.launchedAt = launchedAt
     self.pending = pending
     self.repeats = repeats
+    self.conditionError = conditionError
     self.lastCheck = lastCheck
   }
 
@@ -90,7 +92,12 @@ extension EventTriggerState {
   public mutating func receive(_ event: TriggerEvent, by rules: EventRules) -> Reception {
     guard stop == nil else { return .stopped }
     guard rules.hours.isOpen(at: event.at) else { return .closed }
-    do { guard try rules.matches(event.payload) else { return .notMatched } } catch {
+    do {
+      let isMatched = try rules.matches(event.payload)
+      conditionError = nil
+      guard isMatched else { return .notMatched }
+    } catch {
+      conditionError = error.reason
       return .failed(reason: error.reason)
     }
     if rules.skipsDuringRun, event.isDuringRun { return .missed }
@@ -156,5 +163,23 @@ extension EventTriggerState {
         || repeats.count >= Limit.repeats && now >= repeats.since + Limit.repeatPeriod
     else { return nil }
     return "started \(repeats.count) times in a row because of changes made during its own runs"
+  }
+}
+
+extension EventTriggerState {
+  public enum Problem: Equatable, Sendable {
+    case stopped
+    case check
+    case condition(reason: String)
+  }
+
+  private static let lastingFailures = 3
+
+  public var problems: [Problem] {
+    var problems: [Problem] = []
+    if stop != nil { problems.append(.stopped) }
+    if let lastCheck, lastCheck.failures >= Self.lastingFailures { problems.append(.check) }
+    if let conditionError { problems.append(.condition(reason: conditionError)) }
+    return problems
   }
 }

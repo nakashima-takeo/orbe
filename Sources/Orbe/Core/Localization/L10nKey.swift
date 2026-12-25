@@ -37,6 +37,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case commonCancel
 
   case gitTimedOut
+  case gitHookFailed
 
   case relativeJustNow
   case relativeAgo
@@ -107,8 +108,15 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanOpenTab
   case worktreeCleanFailedDirty
   case worktreeCleanFailedOperation
+  case worktreeCleanFailedSubmoduleCommitsOne
+  case worktreeCleanFailedSubmoduleCommitsOther
+  case worktreeCleanFailedSubmoduleUnverified
+  case worktreeCleanFailedOwnCommitsOne
+  case worktreeCleanFailedOwnCommitsOther
+  case worktreeCleanFailedOwnCommitsUnverified
   case worktreeCleanFailedTabOpen
   case worktreeCleanFailedUnsavedDocument
+  case worktreeCleanFailedUsedByJob
   case worktreeCleanFailedWorktree
   case worktreeCleanFailedBranch
   case worktreeCleanPrunable
@@ -119,12 +127,15 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanInProgress
   case worktreeCleanOnRemote
   case worktreeCleanUnpushed
+  case worktreeCleanSubmoduleCommitsOne
+  case worktreeCleanSubmoduleCommitsOther
   case worktreeCleanOwnCommitsOne
   case worktreeCleanOwnCommitsOther
   case worktreeCleanAgentWorking
   case worktreeCleanAgentWaiting
   case worktreeCleanTabOpen
   case worktreeCleanUnsavedDocument
+  case worktreeCleanUsedByJob
   case worktreeCleanUnverified
   case worktreePaletteRefreshSection
   case worktreePaletteRefreshTitle
@@ -1212,6 +1223,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessAdapterCommandClaude
   case settingsHarnessAdapterCommandCodex
   case settingsHarnessAdapterCommandAgy
+  case settingsJobDefaultApprovalPolicy
+  case settingsJobDefaultInteractionPolicy
+  case settingsJobDefaultInteractionTimeout
   case settingsBackgroundOpacity
   case settingsBackgroundBlur
   case settingsCursorBlink
@@ -1301,6 +1315,13 @@ enum L10nKey: String, CaseIterable, Sendable {
   case menubarClickToTab
   case menubarOpenOrbe
   case menubarPermissionHint
+  case menubarJobWaiting
+  case menubarJobFailed
+  case menubarJobDone
+  case menubarJobStopped
+  case menubarJobCheckFailed
+  case menubarJobConditionError
+  case menubarJobOthers
   case settingsGlobalCmdTapLabel
   case settingsGlobalCmdTapGranted
   case settingsGlobalCmdTapDenied
@@ -1417,11 +1438,14 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLinkCopyPath
   case harnessBannerResuming
   case harnessBannerSavedDisconnected
+  case harnessBannerAwaitingJob
   case harnessBannerAdapterMissingAll
   case harnessBannerAdapterMissingKind
+  case harnessBannerSavedFolderMissing
   case harnessBannerResumeFailed
   case harnessBannerFatal
   case harnessBannerFreshConnectFailed
+  case harnessBannerFreshFolderMissing
   case harnessBannerFallbackExhausted
   case harnessBannerFallbackExhaustedRecovery
   case harnessBannerFallbackAdapterOnly
@@ -1703,6 +1727,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessBannerRecoverySoon
   case harnessBannerRecoveryOthers
   case harnessBannerExhaustedStop
+  case harnessBannerPinnedStop
   case harnessBannerExhaustedStopDismissHelp
   case harnessActionStopConversation
   case harnessActionOpenNamedSession

@@ -16,6 +16,7 @@ final class HarnessHub: HarnessSessionHost {
     let recorderAttached: Bool
     let sessionSeq: Int
     let approvalPolicy: HarnessApprovalPolicy
+    let origin: HarnessConversationOrigin
   }
 
   struct RuntimeDependencies {
@@ -28,12 +29,17 @@ final class HarnessHub: HarnessSessionHost {
     let onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
     let onFatal: ((String) -> Void)?
     let onUsageSignal: ((HarnessUsageSignal) -> Void)?
+    let owner: HarnessConversationOwner
+    let processRecorder: HarnessProcessRecorder?
   }
 
   let conversationId: String
   let cwd: String
   let workspaceId: UUID
   let workspaceRootPath: String
+  let origin: HarnessConversationOrigin
+  let owner: HarnessConversationOwner
+  let processRecorder: HarnessProcessRecorder?
   let adapterLauncher: HarnessAdapterLauncher
   let contextProvider: HarnessContextProvider
   let store: HarnessConversationStore?
@@ -103,6 +109,7 @@ final class HarnessHub: HarnessSessionHost {
     self.cwd = metadata.cwd
     self.workspaceId = metadata.workspaceId
     self.workspaceRootPath = metadata.workspaceRootPath
+    self.origin = metadata.origin
     self.title = metadata.title
     self.createdAt = HarnessConversationPersistence.storedInstant(metadata.createdAt)
     self.updatedAt = HarnessConversationPersistence.storedInstant(metadata.updatedAt)
@@ -110,6 +117,8 @@ final class HarnessHub: HarnessSessionHost {
     self.recorderAttached = metadata.recorderAttached
     self.sessionSeq = metadata.sessionSeq
     self.approvalPolicy = metadata.approvalPolicy
+    self.owner = runtime.owner
+    self.processRecorder = runtime.processRecorder
     self.adapterLauncher = runtime.adapterLauncher
     self.contextProvider = runtime.contextProvider
     self.store = runtime.store
@@ -272,7 +281,7 @@ final class HarnessHub: HarnessSessionHost {
     return try body()
   }
 
-  func flushDatabaseIfReady() {
+  func flushDatabaseIfReady(isFinal: Bool = false) {
     guard !isBatchingDB, recorderAttached, isMaterialized, let store else { return }
     let now = HarnessConversationPersistence.storedInstant(Date())
     updatedAt = now
@@ -309,9 +318,10 @@ final class HarnessHub: HarnessSessionHost {
       updatedAt: now,
       clearClosure: pendingClearClosure,
       approvalPolicy: approvalPolicy,
+      origin: origin,
       sessions: syncItems
     )
-    if store.syncConversation(batch) {
+    if store.syncConversation(batch, isFinal: isFinal) {
       pendingClearClosure = false
       for item in syncItems {
         writtenCounts[item.id] = item.startSeq + item.newEntries.count
@@ -324,7 +334,7 @@ extension HarnessHub {
   fileprivate func materializeIfFirstRootDelivery(
     session: HarnessSession, entries: [HarnessEntry]
   ) -> Bool {
-    guard !isMaterialized, session.isRoot else { return false }
+    guard session.isRoot, !isMaterialized || title.isEmpty else { return false }
     for entry in entries {
       guard case .delivered(let items) = entry else { continue }
       if let first = items.first(where: { $0.kind == .human || $0.kind == .skill }) {

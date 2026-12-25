@@ -150,6 +150,21 @@ final class EventTriggerStateTests: XCTestCase {
       [true, false, false, false, true])
   }
 
+  func testOnlyLastingFailuresToKnowTheResultAreAProblem() {
+    func problems(
+      _ exitCodes: [Int?], on condition: EventSource.WatchCondition
+    ) -> [[EventTriggerState.Problem]] {
+      var state = EventTriggerState()
+      return exitCodes.map { code in
+        _ = state.record(WatchCheck(at: start, succeeded: false, exitCode: code), on: condition)
+        return state.problems
+      }
+    }
+    XCTAssertEqual(problems([1, nil, 1], on: .outputChanged), [[], [], [.check]])
+    XCTAssertEqual(problems([1, 1, 1, nil], on: .succeeded), [[], [], [], []])
+    XCTAssertEqual(problems([nil, 0, nil, 1], on: .succeeded), [[], [], [.check], []])
+  }
+
   func testAWatchPayloadNestedToTheLimitCanBeReadBack() throws {
     func payload(_ levels: Int) throws -> JSONValue? {
       let json = String(repeating: "[", count: levels) + String(repeating: "]", count: levels)

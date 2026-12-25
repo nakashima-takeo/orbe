@@ -89,11 +89,12 @@ enum JobRunControlJSON {
   private static let longestPayload = 16_384
 
   static func detail(
-    _ run: RunDetail, waits: [JobWait], includesWholePayload: Bool
+    _ run: RunDetail, waits: [JobWait], quotaWaits: [String: String], includesWholePayload: Bool
   ) -> [String: Any] {
     var fields = summary(run.summary, waits: waits)
     fields["caller"] = run.caller.map { ["runId": $0.run.uuidString, "stepId": $0.step] }
     fields["directory"] = run.directory
+    fields["worktree"] = run.worktree.map { worktree($0, of: run.summary.id) }
     fields["artifacts"] = run.artifacts
     fields["params"] = run.params.mapValues(\.controlValue)
     if let payload = run.payload {
@@ -105,23 +106,41 @@ enum JobRunControlJSON {
     }
     fields["cancelRequested"] = run.cancelRequested
     switch run.content {
-    case .success(let run):
-      fields["steps"] = run.definition.steps.compactMap { step in
-        run.steps[step.id].map { self.step(step.id, $0) }
+    case .success(let content):
+      fields["steps"] = content.definition.steps.compactMap { step in
+        content.steps[step.id].map {
+          self.step(
+            step, $0, quotaWait: quotaWaits[step.id],
+            openConversation: run.openConversations[step.id])
+        }
       }
     case .failure(let error): fields["error"] = error.reason
     }
     return fields
   }
 
-  private static func step(_ id: String, _ step: StepRun) -> [String: Any] {
+  private static func worktree(_ worktree: JobWorktree, of run: UUID) -> [String: Any] {
+    let isMissing = worktree.state == .kept && worktree.condition(of: run) == .missing
     var fields: [String: Any] = [
-      "stepId": id, "status": step.status.rawValue, "forced": step.isForced,
+      "path": worktree.path, "branch": worktree.branch, "commit": worktree.commit,
+      "state": isMissing ? "missing" : worktree.state.rawValue,
     ]
-    fields["mark"] = step.mark?.rawValue
-    fields["reason"] = step.reason
-    fields["exitCode"] = step.state.result?.exitCode
-    fields["calledRunId"] = step.calledRun?.uuidString
+    fields["note"] = worktree.note
+    return fields
+  }
+
+  private static func step(
+    _ step: JobStep, _ run: StepRun, quotaWait: String?, openConversation: UUID?
+  ) -> [String: Any] {
+    var fields: [String: Any] = [
+      "stepId": step.id, "status": run.status.rawValue, "allowFailure": step.allowFailure,
+      "forced": run.isForced,
+    ]
+    fields["mark"] = run.mark?.rawValue
+    fields["reason"] = run.reason ?? quotaWait
+    fields["exitCode"] = run.state.result?.exitCode
+    fields["calledRunId"] = run.calledRun?.uuidString
+    fields["conversationId"] = (run.state.result?.conversation ?? openConversation)?.uuidString
     return fields
   }
 
@@ -134,6 +153,7 @@ enum JobRunControlJSON {
     fields["succeeded"] = attempt.succeeded
     fields["reason"] = attempt.reason
     fields["exitCode"] = attempt.exitCode
+    fields["conversationId"] = attempt.conversation?.uuidString
     fields["stdout"] = attempt.output.map(output)
     fields["stderr"] = attempt.errorOutput.map(output)
     fields["json"] = attempt.json?.controlValue

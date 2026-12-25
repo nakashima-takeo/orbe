@@ -117,28 +117,33 @@ extension DesignSceneFixtures {
         upstream: "origin/feat/dispatch-delete",
         closedPR: WorktreeCleanPR(number: 142, isMerged: true, base: "main"), openPR: .none,
         status: cleanStatus,
-        containment: .patchEquivalent(target: "main"), operation: .none),
+        containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0,
+        unreferencedCommits: 0),
       WorktreeCleanFacts(
         path: path("wt-path-template"), branch: "ship/…", upstream: "origin/ship/…",
         track: .gone, closedPR: WorktreeCleanPR(number: 118, isMerged: false, base: "main"),
-        openPR: .none, status: cleanStatus, containment: .unmerged(count: 6), operation: .none),
+        openPR: .none, status: cleanStatus, containment: .unmerged(count: 6), operation: .none,
+        submoduleCommits: 0, unreferencedCommits: 0),
       WorktreeCleanFacts(
         path: path("diff-panel"), branch: "fix/diff-panel", upstream: "origin/fix/diff-panel",
         openPR: .open(139), status: GitWorktreeStatusCounts(modified: 12, untracked: 3),
-        containment: .patchEquivalent(target: "main"), operation: .none),
+        containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0,
+        unreferencedCommits: 0),
       WorktreeCleanFacts(
         path: path("session-restore"), branch: "feat/session-restore", lockReason: "USB",
         openPR: .none, status: cleanStatus, containment: .patchEquivalent(target: "main"),
-        operation: .inProgress(.rebase)),
+        operation: .inProgress(.rebase), submoduleCommits: 0, unreferencedCommits: 0),
       WorktreeCleanFacts(
         path: path("render-batching"), branch: "perf/render-batching", isPrunable: true,
         upstream: "origin/perf/render-batching", track: .gone,
-        openPR: .none, containment: .patchEquivalent(target: "main")),
+        openPR: .none, containment: .patchEquivalent(target: "main"), submoduleCommits: 0,
+        unreferencedCommits: 0),
       WorktreeCleanFacts(
         path: path("tab-focus"), branch: "fix/tab-focus", upstream: "origin/fix/tab-focus",
         closedPR: WorktreeCleanPR(number: 131, isMerged: true, base: "main"), openPR: .none,
         status: cleanStatus,
-        containment: .patchEquivalent(target: "main"), operation: .none),
+        containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0,
+        unreferencedCommits: 0),
       WorktreeCleanFacts(
         path: "\(home)/dev/storefront", branch: "main", isMain: true, openPR: .none),
     ]
@@ -153,6 +158,7 @@ extension WorktreeCleanFacts {
       path: path, branch: branch, head: head, isMain: isMain, isPrunable: isPrunable,
       lockReason: lockReason, upstream: upstream, track: track, closedPR: closedPR,
       openPR: openPR, status: status, containment: containment, operation: operation,
+      submoduleCommits: submoduleCommits, unreferencedCommits: unreferencedCommits,
       occupancy: occupancy, isProbing: isProbing)
   }
 }

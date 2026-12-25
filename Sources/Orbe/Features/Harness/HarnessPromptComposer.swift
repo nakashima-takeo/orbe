@@ -94,14 +94,15 @@ enum HarnessPromptComposer {
     switch target {
     case .root:
       return composeForRuntime(
-        kind: kind, session: .root, workspaceId: workspaceId, preloaded: catalog, config: config)
+        kind: kind, session: .root(role: nil), workspaceId: workspaceId, preloaded: catalog,
+        config: config)
     case .role(let identity):
       switch catalog.runtime.resolveRoleForResume(identity) {
       case .available(let active):
         let definition = HarnessRoleDefinition(
           identity: active.identity, instructions: active.instructions)
         return composeForRuntime(
-          kind: kind, session: .roleChild(definition, canSpawnAgent: true),
+          kind: kind, session: .child(role: definition, canSpawnAgent: true),
           workspaceId: workspaceId, preloaded: catalog, config: config)
       case .unavailable(let reason):
         let context = makeResolvedContext(
@@ -148,21 +149,18 @@ extension HarnessPromptComposer {
   private static func makeRuntimePlan(
     session: HarnessPromptSessionContext, runtime: HarnessExtensionRuntimeView
   ) -> SessionPlan {
+    let mode: HarnessPromptTemplate.RoleMode
+    let canSpawn: Bool
     switch session {
     case .root:
-      return SessionPlan(
-        mode: .root, hasAgentTool: true, roleIdentity: nil, roleBodyDefinition: nil,
-        skills: runtime.skills, roles: runtime.roles, roleUnavailableReason: nil)
-    case .rolelessChild(let canSpawn):
-      return SessionPlan(
-        mode: .rolelessChild, hasAgentTool: canSpawn, roleIdentity: nil, roleBodyDefinition: nil,
-        skills: runtime.skills, roles: canSpawn ? runtime.roles : [], roleUnavailableReason: nil)
-    case .roleChild(let role, let canSpawn):
-      return SessionPlan(
-        mode: .roleChild, hasAgentTool: canSpawn, roleIdentity: role.identity,
-        roleBodyDefinition: role, skills: runtime.skills, roles: canSpawn ? runtime.roles : [],
-        roleUnavailableReason: nil)
+      (mode, canSpawn) = (.root, true)
+    case .child(let role, let canSpawnAgent):
+      (mode, canSpawn) = (role == nil ? .rolelessChild : .roleChild, canSpawnAgent)
     }
+    return SessionPlan(
+      mode: mode, hasAgentTool: canSpawn, roleIdentity: session.roleDefinition?.identity,
+      roleBodyDefinition: session.roleDefinition, skills: runtime.skills,
+      roles: canSpawn ? runtime.roles : [], roleUnavailableReason: nil)
   }
 
   private static func buildPreview(

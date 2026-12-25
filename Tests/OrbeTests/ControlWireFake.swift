@@ -238,4 +238,10 @@ final class FakeControlTarget: ControlTarget {
     restoredSessionIds.append(sessionIds)
     return outcome(["results": sessionIds.map { ["sessionId": $0, "status": "restored"] }])
   }
+
+  func controlOpenConversation(
+    _ conversations: [StepConversation]
+  ) -> Result<[String: Any], ControlError> {
+    .success(["ok": true, "tabId": 7])
+  }
 }

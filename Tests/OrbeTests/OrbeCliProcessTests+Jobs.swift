@@ -14,7 +14,9 @@ extension OrbeCliProcessTests {
       let runner = JobRunner(
         now: now, localTimeZone: { .gmt },
         extensionCatalog: { target.harnessRuntimeCatalog(workspaceId: $0) },
-        workspaceFolder: { id in target.workspaces.first { $0.id == id }?.rootPath })
+        workspaceFolder: { id in target.workspaces.first { $0.id == id }?.rootPath },
+        windowUsage: { target.windowUsage() },
+        harness: JobConversations(target.harnessRuntime))
       ControlServer.shared.jobs = runner
       var isReady = false
       runner.whenReady { isReady = true }
@@ -136,7 +138,7 @@ extension OrbeCliProcessTests {
       #"{"id": "h", "kind": "harness", "prompt": "p", "role": "no-such-role"}"#)
     XCTAssertEqual(warned.status, 0, warned.stderr)
     XCTAssertEqual(
-      warned.stdout, "step\ta\t86400\nstep\th\t-\nplan\tnight\t2027-01-19T22:00:00+09:00\n")
+      warned.stdout, "step\ta\t86400\nstep\th\t86400\nplan\tnight\t2027-01-19T22:00:00+09:00\n")
     for place in ["warning: resources: ", "warning: steps[1].role: "] {
       XCTAssertTrue(warned.stderr.contains(place), "\(place): \(warned.stderr)")
     }

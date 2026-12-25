@@ -67,6 +67,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       self.windowController.toggleAttentionPalette()
     }
     syncGlobalCmdTapMonitor()
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
     windowController.pruneUnusedHarnessAdaptersOnLaunch()
   }
 
@@ -78,7 +80,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       },
       workspaceFolder: { [weak windowController] id in
         windowController?.workspaces.first { $0.id == id }?.rootPath
-      })
+      },
+      windowUsage: { [weak windowController] in
+        windowController?.windowUsage() ?? WorktreeUsage()
+      }, harness: JobConversations(windowController.harnessRuntime))
     jobRunner = runner
     ControlServer.shared.jobs = runner
     windowController.connectJobs(runner)
@@ -86,6 +91,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidBecomeActive(_ notification: Notification) {
     syncGlobalCmdTapMonitor()
+    remindOfJobs(isFrontmost: true)
+  }
+
+  @objc private func didWake() { remindOfJobs(isFrontmost: false) }
+
+  private func remindOfJobs(isFrontmost: Bool) {
+    DispatchQueue.main.async { [weak self] in
+      self?.windowController?.remindOfJobs(isFrontmost: isFrontmost)
+    }
   }
 
   func applicationDidResignActive(_ notification: Notification) {

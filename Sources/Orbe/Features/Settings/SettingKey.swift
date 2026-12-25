@@ -1,4 +1,5 @@
 import Foundation
+import OrbeJobCore
 import OrbeSound
 
 enum SettingID: CaseIterable {
@@ -9,7 +10,8 @@ enum SettingID: CaseIterable {
     fontFamily, tabTitleFontFamily, emojiFont, agentStateIcons,
     worktreeDir, notificationSound, notificationSoundVolume, notificationSoundEnabled,
     notificationSoundCustomDone, notificationSoundCustomWaiting,
-    notificationSoundCustomWaitingSameAsDone, menuBarNotificationDuration, scmAutoFetch
+    notificationSoundCustomWaitingSameAsDone, menuBarNotificationDuration, scmAutoFetch,
+    jobDefaultApprovalPolicy, jobDefaultInteractionPolicy, jobDefaultInteractionTimeout
 }
 
 struct SettingKey<V: SettingConvertible> {
@@ -38,6 +40,11 @@ enum SettingKeys {
     .notificationSoundCustomWaitingSameAsDone)
   static let menuBarNotificationDuration = DefaultedSettingKey<Int>(.menuBarNotificationDuration)
   static let scmAutoFetch = DefaultedSettingKey<Bool>(.scmAutoFetch)
+  static let jobDefaultApprovalPolicy = DefaultedSettingKey<HarnessApprovalPolicy>(
+    .jobDefaultApprovalPolicy)
+  static let jobDefaultInteractionPolicy = DefaultedSettingKey<HarnessPolicies.Interaction>(
+    .jobDefaultInteractionPolicy)
+  static let jobDefaultInteractionTimeout = DefaultedSettingKey<Int>(.jobDefaultInteractionTimeout)
   static let fontFamily = SettingKey<String>(.fontFamily)
   static let tabTitleFontFamily = SettingKey<String>(.tabTitleFontFamily)
   static let defaultAgent = SettingKey<String>(.defaultAgent)

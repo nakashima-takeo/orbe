@@ -115,6 +115,7 @@ extension OrbeCliProcessTests {
     ["job", "show", "run-1", "extra"],
     ["job", "wait", "run-1", "extra"],
     ["job", "log", "run-1", "a"],
+    ["job", "open-conversation", "run-1", "a"],
   ]
 
   func testValueTakingFlagsRejectFlagLikeValues() {

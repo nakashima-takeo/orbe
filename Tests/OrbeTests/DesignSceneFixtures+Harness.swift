@@ -207,31 +207,34 @@ extension DesignSceneFixtures {
   }
 
   static func harnessSavedResumeFailedModel() -> HarnessStreamModel {
-    let banner = HarnessStreamBanner(
-      tone: .danger,
-      isConnecting: false,
-      message: .formatString(.harnessBannerResumeFailed, "ACP 実行ファイルが見つかりません: claude-agent-acp"),
-      primaryAction: .retryConnect,
-      secondaryActions: []
-    )
-    return HarnessStreamModel.preview(
-      screenMode: .stream(banner: banner),
-      cwd: "/Users/demo/github/orbe",
-      sessions: harnessSampleSessions(),
-      entriesBySession: ["s1": harnessRootEntries()]
-    )
+    harnessDisconnectedModel(
+      .danger,
+      .formatString(.harnessBannerResumeFailed, "ACP 実行ファイルが見つかりません: claude-agent-acp"),
+      .retryConnect)
+  }
+
+  static func harnessSavedFolderMissingModel() -> HarnessStreamModel {
+    harnessDisconnectedModel(
+      .neutral,
+      .formatString(
+        .harnessBannerSavedFolderMissing,
+        "~/github/orbe-worktrees/nightly-dependency-updates-and-release-notes-20261225-0300"),
+      .reconnect)
   }
 
   static func harnessFatalWithSnapshotModel() -> HarnessStreamModel {
-    let banner = HarnessStreamBanner(
-      tone: .danger,
-      isConnecting: false,
-      message: .raw("ACP プロセス終了（終了コード: 137）"),
-      primaryAction: .reconnect,
-      secondaryActions: []
-    )
-    return HarnessStreamModel.preview(
-      screenMode: .stream(banner: banner),
+    harnessDisconnectedModel(.danger, .raw("ACP プロセス終了（終了コード: 137）"), .reconnect)
+  }
+
+  private static func harnessDisconnectedModel(
+    _ tone: HarnessStreamBanner.Tone, _ message: HarnessDisplayText,
+    _ action: HarnessStreamBanner.Action
+  ) -> HarnessStreamModel {
+    HarnessStreamModel.preview(
+      screenMode: .stream(
+        banner: HarnessStreamBanner(
+          tone: tone, isConnecting: false, message: message, primaryAction: action,
+          secondaryActions: [])),
       cwd: "/Users/demo/github/orbe",
       sessions: harnessSampleSessions(),
       entriesBySession: ["s1": harnessRootEntries()]

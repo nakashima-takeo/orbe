@@ -80,14 +80,18 @@ extension JobCommand {
     "\(Variable.artifacts.rawValue)=\(artifacts)"
   }
 
+  static func conversationEnvironment(artifacts: String, workspace: UUID) -> [String: String] {
+    [
+      Variable.artifacts.rawValue: artifacts,
+      Variable.workspace.rawValue: workspace.uuidString,
+    ]
+  }
+
   func spec(outputFile: URL) throws(Unlaunchable) -> BackgroundProcess.Spec {
-    var isDirectory: ObjCBool = false
-    guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory),
-      isDirectory.boolValue
-    else { throw Unlaunchable(reason: "the folder to run in does not exist: \(folder)") }
+    try Self.requireFolder(folder)
     var environment = ProcessInfo.processInfo.environment
     environment["PATH"] = ShellPATH.shared.value(wait: .settled)
-    OrbeRuntimeEnv.prependBundledBin(to: &environment)
+    OrbeRuntimeEnv.injectConnection(into: &environment)
     environment.merge(env) { $1 }
     environment[Variable.output.rawValue] = outputFile.path
     environment[Variable.artifacts.rawValue] = artifacts
@@ -100,6 +104,27 @@ extension JobCommand {
       stdin: nil, elapsedLimit: TimeInterval(timeLimitSeconds),
       idleLimit: idleTimeoutSeconds.map(TimeInterval.init), stdout: capture, stderr: capture,
       grace: Self.grace)
+  }
+
+  static func requireFolder(_ folder: String) throws(Unlaunchable) {
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory),
+      isDirectory.boolValue
+    else { throw Unlaunchable(reason: missingFolder(folder)) }
+  }
+
+  static func missingFolder(_ folder: String) -> String {
+    "the folder to run in does not exist: \(folder)"
+  }
+
+  static func createArtifacts(_ folder: URL) throws(Unlaunchable) {
+    do {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    } catch {
+      let code = ((error as? CocoaError)?.underlying as? POSIXError)?.code.rawValue
+      let detail = code.map { ": \(String(cString: strerror($0)))" } ?? ""
+      throw Unlaunchable(reason: "could not create the artifacts folder\(detail)")
+    }
   }
 
   private func resolve(path: String) throws(Unlaunchable) -> (String, [String]) {
@@ -129,8 +154,8 @@ extension JobCommand {
     do {
       if let json = try Self.json(at: outputFile) {
         end.json = json
-      } else if !output.isTruncated {
-        end.json = try? JSONValue(json: Data(output.text.utf8))
+      } else {
+        end.json = StepAttemptEnd.json(in: output)
       }
     } catch {
       if end.succeeded {

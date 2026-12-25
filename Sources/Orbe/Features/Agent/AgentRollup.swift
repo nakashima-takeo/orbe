@@ -27,7 +27,8 @@ extension Workspace {
   func agentCounts() -> [String: Int] {
     var counts: [String: Int] = [:]
     for tab in tabs where tab.activated {
-      guard let state = tab.agentState, AgentRollup.countedStates.contains(state) else { continue }
+      guard let state = tab.attentionStatus?.state, AgentRollup.countedStates.contains(state)
+      else { continue }
       counts[state, default: 0] += 1
     }
     return counts

@@ -12,6 +12,7 @@ class OrbeWindowFake: OrbeWindow {
     }
   }
   var pointer = NSPoint(x: -10_000, y: -10_000)
+  var isFullScreen = false
   private(set) var bringToFrontCount = 0
   private var pendingSheets:
     [(sheet: NSWindow, completion: ((NSApplication.ModalResponse) -> Void)?)] = []
@@ -19,6 +20,10 @@ class OrbeWindowFake: OrbeWindow {
   override var isKeyWindow: Bool { isKey }
   override var mouseLocationOutsideOfEventStream: NSPoint { pointer }
   override var screen: NSScreen? { super.screen ?? (isVisible ? NSScreen.screens.first : nil) }
+  override var styleMask: NSWindow.StyleMask {
+    get { isFullScreen ? super.styleMask.union(.fullScreen) : super.styleMask }
+    set { super.styleMask = newValue }
+  }
   override func bringToFront() { bringToFrontCount += 1 }
 
   override func beginSheet(

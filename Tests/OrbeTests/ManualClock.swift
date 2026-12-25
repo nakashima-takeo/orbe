@@ -122,57 +122,81 @@ final class ManualClock: @unchecked Sendable {
 
   @discardableResult
   func advance(by seconds: TimeInterval) -> Int {
-    advance { Time(wait: $0.wait + seconds, timer: $0.timer + seconds) }
+    advance { Time(wait: $0.wait + seconds, timer: $0.timer + seconds) } ?? 0
   }
 
   @discardableResult
   func advance(to instant: WaitClock.Instant) -> Int {
-    advance { Time(wait: instant, timer: $0.timer + (instant - $0.wait)) }
+    advance { Time(wait: instant, timer: $0.timer + (instant - $0.wait)) } ?? 0
   }
 
   @discardableResult
   func advance(to instant: TimerClock.Instant) -> Int {
-    advance { Time(wait: $0.wait + (instant - $0.timer), timer: instant) }
+    advance { Time(wait: $0.wait + (instant - $0.timer), timer: instant) } ?? 0
   }
 
-  private func advance(_ target: (Time) -> Time) -> Int {
-    let goal = lock.withLock { target(current) }
+  @discardableResult
+  func advance(ifNextDeadlineIsAfter interval: TimeInterval) -> Int? {
+    advance { [self] time in
+      let deadline = time.wait + interval
+      let next = sleepers.values.filter { !$0.expired }.compactMap(\.deadline).min()
+      return next == deadline ? Time(wait: deadline, timer: time.timer + interval) : nil
+    }
+  }
+
+  private enum Step {
+    case run(id: Int, queue: DispatchQueue)
+    case wake([@Sendable () -> Void])
+  }
+
+  private func advance(_ target: (Time) -> Time?) -> Int? {
+    var goal: Time?
     var fired = 0
-    while let (id, queue) = lock.withLock({ () -> (Int, DispatchQueue)? in
-      guard
-        let (id, due) = reservations.filter({ $0.value.deadline <= goal.timer })
+    while true {
+      let step = lock.withLock { () -> Step? in
+        guard let end = goal ?? target(current) else { return nil }
+        goal = end
+        if let (id, due) = reservations.filter({ $0.value.deadline <= end.timer })
           .min(by: { ($0.value.deadline, $0.key) < ($1.value.deadline, $1.key) })
-      else { return nil }
-      if current.timer < due.deadline {
-        current = Time(wait: current.wait + (due.deadline - current.timer), timer: due.deadline)
-      }
-      return (id, due.queue)
-    }) {
-      let run = { [self] in
-        guard let fire = lock.withLock({ reservations.removeValue(forKey: id)?.fire }) else {
-          return
+        {
+          if current.timer < due.deadline {
+            current = Time(wait: current.wait + (due.deadline - current.timer), timer: due.deadline)
+          }
+          return .run(id: id, queue: due.queue)
         }
-        fire()
-        fired += 1
+        current = Time(wait: max(current.wait, end.wait), timer: max(current.timer, end.timer))
+        return .wake(expireDueSleepers())
       }
-      if queue === DispatchQueue.main, Thread.isMainThread {
-        run()
-      } else {
-        queue.sync(execute: run)
+      switch step {
+      case nil: return nil
+      case .wake(let woken):
+        for unpark in woken { unpark() }
+        return woken.count + fired
+      case .run(let id, let queue):
+        if run(id, on: queue) { fired += 1 }
       }
     }
-    let woken = lock.withLock { () -> [@Sendable () -> Void] in
-      current = Time(wait: max(current.wait, goal.wait), timer: max(current.timer, goal.timer))
-      var woken: [@Sendable () -> Void] = []
-      for (id, sleeper) in sleepers where !sleeper.expired {
-        guard let deadline = sleeper.deadline, deadline <= current.wait else { continue }
-        sleepers[id]?.expired = true
-        woken.append(sleeper.unpark)
-      }
-      return woken
+  }
+
+  private func expireDueSleepers() -> [@Sendable () -> Void] {
+    var woken: [@Sendable () -> Void] = []
+    for (id, sleeper) in sleepers where !sleeper.expired {
+      guard let deadline = sleeper.deadline, deadline <= current.wait else { continue }
+      sleepers[id]?.expired = true
+      woken.append(sleeper.unpark)
     }
-    for unpark in woken { unpark() }
-    return woken.count + fired
+    return woken
+  }
+
+  private func run(_ id: Int, on queue: DispatchQueue) -> Bool {
+    let run = { [self] in
+      guard let fire = lock.withLock({ reservations.removeValue(forKey: id)?.fire }) else {
+        return false
+      }
+      fire()
+      return true
+    }
+    return queue === DispatchQueue.main && Thread.isMainThread ? run() : queue.sync(execute: run)
   }
 
   @discardableResult

@@ -287,7 +287,7 @@ extension HarnessStreamModel {
     switch body.binding {
     case .live(let hub):
       list = hub.sessions.map(HarnessStreamSessionSummary.init(live:))
-    case .saved(let saved, _):
+    case .saved(let saved, _), .awaitingJob(let saved):
       list = saved.sessions.map(HarnessStreamSessionSummary.init(saved:))
     case .failed:
       list = body.lastFatalSnapshot?.sessions.map(HarnessStreamSessionSummary.init(frozen:)) ?? []
@@ -305,7 +305,7 @@ extension HarnessStreamModel {
     switch body.binding {
     case .live(let hub):
       return hub.entries(forSession: sessionId, applyingToolContents: false)
-    case .saved(let saved, _):
+    case .saved(let saved, _), .awaitingJob(let saved):
       return saved.sessions.first { $0.id == sessionId }?.entries ?? []
     case .failed:
       return body.lastFatalSnapshot?.sessions.first { $0.id == sessionId }?.entries ?? []

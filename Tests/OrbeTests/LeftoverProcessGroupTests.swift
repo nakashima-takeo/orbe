@@ -75,7 +75,7 @@ final class LeftoverProcessGroupTests: OrbeTestCase {
   func testOnlyGroupsProvenToBeOursAreStopped() throws {
     let gate = try CommandGate()
     let children = Dictionary(
-      uniqueKeysWithValues: ["time", "marker", "reused", "rebooted", "broken", "missing"].map {
+      uniqueKeysWithValues: ["time", "marker", "reused", "rebooted", "broken", "ended"].map {
         ($0, launch(run: $0, holding: gate))
       })
     defer { for child in children.values { child.process.stop() } }
@@ -92,15 +92,15 @@ final class LeftoverProcessGroupTests: OrbeTestCase {
         child("marker"), marker: "RUN=marker",
         contents: contents(session, child("marker").launchedAt)),
     ]
+    let ended = try group(child("ended"), marker: "RUN=ended", contents: nil)
     let others = [
       try group(child("reused"), contents: contents(session, child("reused").launchedAt)),
       try group(child("rebooted"), contents: contents(UUID().uuidString, now)),
       try group(child("broken"), contents: contents(session, now) + "0"),
-      try group(child("missing"), contents: nil),
     ]
 
     var remaining: Set<LeftoverProcessGroup>?
-    stop(ours + others, killGrace: 1) { remaining = $0 }
+    stop(ours + others + [ended], killGrace: 1) { remaining = $0 }
     pumpMain(until: { remaining != nil }, "止める処理が返らない")
 
     XCTAssertEqual(remaining, Set(others))
@@ -109,7 +109,7 @@ final class LeftoverProcessGroupTests: OrbeTestCase {
       pumpMain(until: { child.outcome != nil }, "証明できた子が残っている")
       XCTAssertEqual(child.outcome?.ending, .signaled(SIGTERM), name)
     }
-    for other in others { XCTAssertEqual(kill(other.number, 0), 0) }
+    for other in others + [ended] { XCTAssertEqual(kill(other.number, 0), 0) }
   }
 
   func testAGroupWhoseProcessesWereReplacedWhileStoppingIsStillProven() throws {

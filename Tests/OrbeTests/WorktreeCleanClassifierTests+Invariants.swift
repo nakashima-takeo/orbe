@@ -75,7 +75,10 @@ extension WorktreeCleanClassifierTests {
       nil, .patchEquivalent(target: "main"), .reachable(mergedInto: "main"),
       .reachable(mergedInto: nil), .unmerged(count: 4),
     ]
-    for status in statuses {
+    let commits: [(submodules: Int?, unreferenced: Int?)] = [
+      (nil, 0), (0, nil), (0, 0), (2, 0), (0, 2),
+    ]
+    for (status, commits) in statuses.flatMap({ status in commits.map { (status, $0) } }) {
       for operation in operations {
         for lockReason in [nil, "USB"] as [String?] {
           for upstream in [nil, "origin/feat/x"] as [String?] {
@@ -90,7 +93,8 @@ extension WorktreeCleanClassifierTests {
                         WorktreeCleanPR(number: 142, isMerged: $0, base: "main")
                       },
                       openPR: openPR, status: status, containment: containment,
-                      operation: operation, occupancy: occupancy)
+                      operation: operation, submoduleCommits: commits.submodules,
+                      unreferencedCommits: commits.unreferenced, occupancy: occupancy)
                     body(facts)
                   }
                 }
@@ -106,6 +110,8 @@ extension WorktreeCleanClassifierTests {
     """
     branch=\(f.branch ?? "nil") prunable=\(f.isPrunable) main=\(f.isMain) \
     tab=\(f.occupancy != nil) status=\(String(describing: f.status)) op=\(f.operation) \
+    submodules=\(String(describing: f.submoduleCommits)) \
+    unreferenced=\(String(describing: f.unreferencedCommits)) \
     lock=\(f.lockReason != nil) up=\(f.upstream ?? "nil") track=\(String(describing: f.track)) \
     containment=\(String(describing: f.containment)) openPR=\(f.openPR) \
     closedPR=\(String(describing: f.closedPR))

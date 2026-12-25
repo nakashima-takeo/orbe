@@ -41,14 +41,14 @@ extension JobRunnerTests {
     try register(
       "job",
       steps: [
-        Self.shell("a", "\(gate.wait); echo out"),
+        Self.shell("a", "touch '\(path("a"))'; \(gate.wait); echo out"),
         Self.shell(
           "b", "touch '\(path("b"))'; echo \"$A\"",
           ["dependsOn": ["a"], "env": ["A": "{{steps.a.output}}"]]),
       ])
     try register("hog", steps: [Self.shell("a", "\(record("$$", in: "pid")); \(hang.wait)")])
     let (job, hog) = (try start("job"), try start("hog"))
-    awaitFile("pid")
+    for name in ["a", "pid"] { awaitFile(name) }
     try blockSaving()
 
     try runner.cancel(hog)
@@ -84,20 +84,37 @@ extension JobRunnerTests {
     XCTAssertEqual(runner.runs[waiting]?.status, .queued)
   }
 
-  func testACommandWhoseProcessCannotBeRecordedNeverRuns() throws {
+  func testAStepThatCannotBeRecordedNeverRuns() throws {
+    try HarnessEngineTestSupport.stageBundledOrbeMcp()
     openRunner()
-    try execute(
-      """
-      CREATE TRIGGER full BEFORE UPDATE OF process_group ON step_attempts
-      BEGIN SELECT RAISE(ABORT, 'full'); END
-      """)
     try register(
-      "job", steps: [Self.shell("a", "touch '\(path("ran"))'", ["retry": ["count": 3]])])
+      "command", steps: [Self.shell("a", "touch '\(path("ran"))'", ["retry": ["count": 3]])])
+    try register("agent", steps: [Self.agent("a", "!say x")])
 
-    let run = try ended(start("job"))
+    for (writing, job, trace) in [
+      ("INSERT ON step_processes", "command", "ran"),
+      ("INSERT ON step_processes", "agent", "agent-env.json"),
+      ("UPDATE OF conversation_id ON step_attempts", "agent", "agent-env.json"),
+    ] {
+      try execute(
+        "CREATE TRIGGER full BEFORE \(writing) BEGIN SELECT RAISE(ABORT, 'full'); END")
+      XCTAssertEqual(try ended(start(job)).status, .failed, "\(job): \(writing)")
+      XCTAssertFalse(exists(trace), "\(job): \(writing)")
+      try execute("DROP TRIGGER full")
+    }
+  }
 
-    XCTAssertEqual(run.status, .failed)
-    XCTAssertFalse(exists("ran"))
+  func testAStepWhoseFolderCannotBeCreatedSaysWhy() throws {
+    openRunner()
+    try blockRunFolders()
+    try register("command", steps: [Self.shell("a", "true")])
+    try register("agent", steps: [Self.agent("a", "!say x")])
+
+    for job in ["command", "agent"] {
+      XCTAssertEqual(
+        try ended(start(job)).steps["a"]?.reason,
+        "could not create the artifacts folder: Not a directory", job)
+    }
   }
 
   func testARunIsCancelledBeforeItsJobIsDeleted() throws {

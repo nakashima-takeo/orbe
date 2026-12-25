@@ -21,6 +21,7 @@ final class JobStore {
 
   private var state: State
   private let onFault: ((String) -> Void)?
+  var onRunsRemoved: (() -> Void)?
   private var waiters: [@MainActor () -> Void] = []
   private var removedWorkspaces: [(id: UUID, at: Date)] = []
 
@@ -52,7 +53,8 @@ final class JobStore {
 
   private nonisolated static func openDatabase(folder: URL, now: Date) -> State {
     switch StateDatabase.open(
-      folder: folder, version: JobDatabase.version, schema: JobDatabase.schema, read: { _ in })
+      folder: folder, version: JobDatabase.version, schema: JobDatabase.schema,
+      read: { try JobDatabase.recordHistoryStart(in: $0, now: now) })
     {
     case .refused(let reason):
       return .unavailable("the job database is unavailable: the database \(reason)")
@@ -147,11 +149,12 @@ final class JobStore {
   }
 
   func performRemovingRuns<T>(
-    _ body: (JobDatabase) throws -> (result: T, removed: [UUID])
+    endedChecks: [UUID] = [], _ body: (JobDatabase) throws -> (result: T, removed: [UUID])
   ) throws -> T {
     let folders = try requireDatabase().folders
     let (result, removed) = try perform(body)
-    folders.remove(removed)
+    folders.remove(removed + endedChecks)
+    if !removed.isEmpty { onRunsRemoved?() }
     return result
   }
 

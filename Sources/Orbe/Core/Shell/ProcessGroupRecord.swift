@@ -20,6 +20,8 @@ struct ProcessGroupRecord: Hashable, Sendable {
     return UInt64(text.dropFirst(bootSession.count + 1), radix: 16)
   }
 
+  var exists: Bool { FileManager.default.fileExists(atPath: file.path) }
+
   func create() throws(POSIXError) {
     try write(mach_absolute_time(), O_CREAT | O_TRUNC)
   }

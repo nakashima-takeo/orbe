@@ -8,6 +8,8 @@ struct CleanDeleteRequest: Equatable {
   let path: String
   let branch: String?
   let head: String
+  var submoduleCommits: Int?
+  var unreferencedCommits: Int?
   let deleteBranch: Bool
   var worktreeAlreadyRemoved = false
 }
@@ -23,6 +25,8 @@ enum CleanRunState: Equatable {
 enum CleanFailureStep: Equatable {
   case dirty
   case operationInProgress
+  case submoduleCommits(Int?)
+  case unreferencedCommits(Int?)
   case inUse(WorktreeOccupancy)
   case worktree
   case branch
@@ -46,6 +50,7 @@ enum CleanPhase: Equatable {
 }
 
 final class CleanRunToken {
-  private(set) var isCancelled = false
-  func cancel() { isCancelled = true }
+  let waiting = GitRunner.Handle()
+  var isCancelled: Bool { waiting.isCancelled }
+  func cancel() { waiting.cancel() }
 }

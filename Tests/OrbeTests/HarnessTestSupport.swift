@@ -83,7 +83,8 @@ enum HarnessTestSupport {
     preferredApprovalModes: [String] = [],
     resumeSessionId: String? = nil,
     deliveryQueue: DispatchQueue? = nil,
-    timing: HarnessProcess.Timing = .default
+    timing: HarnessProcess.Timing = .default,
+    processRecorder: HarnessProcessRecorder? = nil
   ) -> HarnessACPStartOptions {
     HarnessACPStartOptions(
       kind: kind,
@@ -98,7 +99,8 @@ enum HarnessTestSupport {
       preferredApprovalModes: preferredApprovalModes,
       resumeSessionId: resumeSessionId,
       deliveryQueue: deliveryQueue,
-      timing: timing
+      timing: timing,
+      processRecorder: processRecorder
     )
   }
 

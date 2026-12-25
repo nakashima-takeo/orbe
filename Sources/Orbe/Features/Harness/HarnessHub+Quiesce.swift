@@ -52,7 +52,7 @@ extension HarnessHub {
     for session in stoppingSessions { session.markStopped() }
 
     isBatchingDB = false
-    flushDatabaseIfReady()
+    flushDatabaseIfReady(isFinal: true)
     recorderAttached = false
 
     if removedInquiries { notify(.inquiriesChanged) }

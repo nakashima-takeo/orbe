@@ -141,14 +141,16 @@ extension WindowController {
         guard let body = tab.harnessBody else { continue }
         let conversationId = body.conversationId.uuidString
         body.detachForClose()
-        harnessHubRegistry.beginShutdown(
-          conversationId: conversationId,
-          closure: HarnessConversationClosure(
-            origin: origin.sessionLogOrigin,
-            title: body.closureTitle(explicitTitle: tab.explicitTitle)),
-          workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
-          matchingWorkspaceId: workspace.id
-        )
+        if !harnessHubRegistry.isHeldByJob(conversationId: conversationId) {
+          harnessHubRegistry.beginShutdown(
+            conversationId: conversationId,
+            closure: HarnessConversationClosure(
+              origin: origin.sessionLogOrigin,
+              title: body.closureTitle(explicitTitle: tab.explicitTitle)),
+            workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
+            matchingWorkspaceId: workspace.id
+          )
+        }
         harnessConversationStore.discardUnsavedStash(conversationId: conversationId)
       }
       rescheduleFallbackRecoveryCheck()

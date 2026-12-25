@@ -14,9 +14,11 @@ struct WorktreeTabSnapshot: Equatable {
 struct WorktreeUsage: Equatable {
   var tabs: [WorktreeTabSnapshot] = []
   var unsavedDocuments: [String] = []
+  var jobs: [String] = []
 
   var occupancies: [WorktreeOccupancy] {
     tabs.map(\.occupancy) + unsavedDocuments.map { .unsavedDocument(path: $0) }
+      + jobs.map { .job(path: $0) }
   }
 }
 
@@ -63,7 +65,7 @@ enum WorktreeTabAssignment {
   }
 
   private static func components(_ path: String) -> [String] {
-    GitWorktreeRoot.normalizedPath(path).split(separator: "/").map(String.init)
+    GitWorktreeRoot.normalizedPath(evenIfMissing: path).split(separator: "/").map(String.init)
   }
 
   private static func isPrefix(_ prefix: [String], of path: [String]) -> Bool {

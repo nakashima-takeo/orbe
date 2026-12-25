@@ -69,6 +69,7 @@ func jobShow(_ args: [String]) -> Never {
 private func printRunFields(_ run: JSONValue, waitingRuns: Int?) {
   let caller = run["caller"].map { "\($0["runId"]?.text ?? "") \($0["stepId"]?.text ?? "")" }
   let waits = (run["waits"]?.elements ?? []).map(waitText)
+  let worktree = run["worktree"]
   let fields: [(String, String?)] = [
     ("run", run["runId"]?.text), ("workspace", run["workspaceId"]?.text),
     ("job", run["jobId"]?.text), ("status", run["status"]?.text),
@@ -80,7 +81,9 @@ private func printRunFields(_ run: JSONValue, waitingRuns: Int?) {
     ("caller", caller), ("acceptedAt", run["acceptedAt"]?.text),
     ("startedAt", run["startedAt"]?.text), ("endedAt", run["endedAt"]?.text),
     ("carriedOver", run["carriedOver"]?.flag == true ? "true" : nil),
-    ("directory", run["directory"]?.text), ("artifacts", run["artifacts"]?.text),
+    ("directory", run["directory"]?.text), ("worktree", worktree?["path"]?.text),
+    ("worktreeBranch", worktree?["branch"]?.text), ("worktreeState", worktree?["state"]?.text),
+    ("worktreeNote", worktree?["note"]?.text), ("artifacts", run["artifacts"]?.text),
     ("params", run["params"]?.compactText), ("payload", run["payload"]?.compactText),
     ("payloadBytes", run["payloadBytes"]?.integer.map(String.init)),
   ]
@@ -102,7 +105,7 @@ func jobWait(_ args: [String]) -> Never {
   } else if isTimedOut {
     stderrLine("timed out")
   } else {
-    printRow([status, result["run"]?["reason"]?.text])
+    printRow([status, result["run"].flatMap(endReason)])
   }
   switch status {
   case _ where isTimedOut: exit(124)
@@ -110,6 +113,21 @@ func jobWait(_ args: [String]) -> Never {
   case JobRunStatus.waitingInput.rawValue: exit(3)
   default: exit(4)
   }
+}
+
+private func endReason(_ run: JSONValue) -> String? {
+  if let reason = run["reason"]?.text { return reason }
+  let failed = JobRunStatus.failed.rawValue
+  guard let status = run["status"]?.text,
+    [failed, JobRunStatus.cancelled.rawValue].contains(status)
+  else { return nil }
+  let steps = (run["steps"]?.elements ?? []).compactMap { step -> String? in
+    guard step["status"]?.text == status, status != failed || step["allowFailure"]?.flag != true,
+      let id = step["stepId"]?.text, let reason = step["reason"]?.text
+    else { return nil }
+    return "\(id): \(reason)"
+  }
+  return steps.isEmpty ? nil : steps.joined(separator: "; ")
 }
 
 func jobLog(_ args: [String]) -> Never {
@@ -129,6 +147,18 @@ func jobLog(_ args: [String]) -> Never {
     stderrLine("truncated: older attempts omitted (pass --step, or lower --tail-bytes)")
   }
   respond(result) { $0["attempts"]?.elements.forEach(printAttempt) }
+}
+
+func jobOpenConversation(_ args: [String]) -> Never {
+  var rest = args
+  let step = takeOption(&rest, "--step", requires: "an <id>")
+  if hasHelp(rest) { usageExit(jobUsage, 0) }
+  rejectLeftovers(rest, positionals: 1)
+  var params = ["runId": runArgument(rest, "open-conversation")]
+  params["stepId"] = step.map(JSONValue.string)
+  respond(callJobOrExit("job_open_conversation", params)) {
+    print($0["tabId"]?.integer.map(String.init) ?? "")
+  }
 }
 
 private func printAttempt(_ attempt: JSONValue) {

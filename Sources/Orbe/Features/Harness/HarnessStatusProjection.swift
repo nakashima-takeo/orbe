@@ -132,7 +132,7 @@ extension HarnessTabBody {
       next = HarnessStatusProjection.derive(from: hub)
     case .fresh, .saved:
       next = isConnecting ? .connecting : nil
-    case .dormant, .failed, .unavailable:
+    case .dormant, .awaitingJob, .failed, .unavailable:
       next = nil
     }
     applyProjection(next, preserveTimestampOnDoneToIdle: preserveTimestampOnDoneToIdle)

@@ -23,11 +23,13 @@ struct RunDetail: Equatable {
   let summary: RunSummary
   let caller: StepAddress?
   let directory: String?
+  let worktree: JobWorktree?
   let cancelRequested: Bool
   let artifacts: String
   let params: [String: JSONValue]
   let payload: JSONValue?
   let content: Result<JobRun, UnreadableContent>
+  let openConversations: [String: UUID]
 }
 
 struct RunLogRange: Equatable {
@@ -49,10 +51,18 @@ struct LoggedAttempt: Equatable {
   let succeeded: Bool?
   let reason: String?
   let exitCode: Int?
+  let conversation: UUID?
   var output: OutputTail?
   var errorOutput: OutputTail?
   let json: JSONValue?
   let jsonBytes: Int?
+}
+
+struct StepConversation: Equatable {
+  let step: StepAddress
+  let id: UUID
+  let workspace: UUID
+  let hasFailed: Bool
 }
 
 struct OutputTail: Equatable {
@@ -88,17 +98,19 @@ extension JobStore {
 
   func log(of run: UUID, _ range: RunLogRange) throws -> RunLog {
     try perform { database in
-      guard try database.hasRun(run) else { throw JobStoreError.notFound }
-      if let step = range.step {
-        let address = StepAddress(run: run, step: step)
-        guard try database.hasStep(address) else {
-          throw JobStoreError.failed("unknown step \"\(step)\"")
-        }
-        if let attempt = range.attempt {
-          try Self.require(attempt, of: step, in: database.attemptNumbers(of: address))
-        }
+      try database.requireStep(range.step, of: run)
+      if let step = range.step, let attempt = range.attempt {
+        let kept = try database.attemptNumbers(of: StepAddress(run: run, step: step))
+        try Self.require(attempt, of: step, in: kept)
       }
       return try database.log(of: run, range)
+    }
+  }
+
+  func conversations(of run: UUID, step: String?) throws -> [StepConversation] {
+    try perform { database in
+      try database.requireStep(step, of: run)
+      return try database.conversations(of: run, step: step)
     }
   }
 

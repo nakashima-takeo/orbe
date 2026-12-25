@@ -34,12 +34,31 @@ extension JobRunnerTests {
     text.split(separator: "\n").map { $0.split(separator: "\t").map(String.init) }
   }
 
+  func testOrbInACommandReachesTheOrbeThatRunsTheJob() throws {
+    try ControlProcess.stageBundle()
+    openRunner()
+    serveOrb()
+    let script = """
+      [ "$ORBE_SOCK" = '\(ControlServer.shared.socketPath)' ] || exit 9
+      unset ORBE_STATE_DIR
+      orb job list
+      """
+    try register("job", steps: [Self.shell("a", script)])
+
+    let result = try XCTUnwrap(ended(start("job")).steps["a"]?.state.result)
+
+    XCTAssertEqual(result.exitCode, 0, "\(result)")
+    XCTAssertEqual(rows(result.output ?? "").map { $0[1] }, ["job"])
+  }
+
   func testTheExitCodeOfWaitTellsHowTheRunEnded() throws {
     openRunner()
     serveOrb()
     let gate = try CommandGate()
     try register("passing", steps: [Self.shell("a", gate.wait)])
-    try register("failing", steps: [Self.shell("a", "exit 5")])
+    try register(
+      "failing",
+      steps: [Self.shell("tolerated", "exit 4", ["allowFailure": true]), Self.shell("a", "exit 5")])
 
     let passing = try start("passing")
     let wait = ["wait", passing.uuidString]
@@ -50,7 +69,12 @@ extension JobRunnerTests {
     try gate.open()
     orb(wait, status: 0)
 
-    orb(["wait", try start("failing").uuidString], status: 4)
+    let failing = try start("failing")
+    let shown = orb(["wait", failing.uuidString], status: 4).stdout
+    let steps = try ended(failing).steps
+    XCTAssertNotNil(steps["tolerated"]?.reason, "前提: 原因でないステップにも理由がある")
+    let reason = try XCTUnwrap(steps["a"]?.reason)
+    XCTAssertEqual(shown, "failed\ta: \(reason)\n")
   }
 
   func testAFailedRunCanBeReadAndResumed() throws {
@@ -215,6 +239,21 @@ extension JobRunnerTests {
     XCTAssertTrue(shown.contains("\nwaits: a:port\nwaitingRuns: 2\n"), shown)
   }
 
+  func testShowTellsWhereAndWhyTheWorktreeIsKept() throws {
+    _ = try openRepository()
+    serveOrb()
+    try register("job", Self.location(), steps: [Self.shell("a", "false")])
+    let run = try start("job")
+    let worktree = try settledWorktree(of: run)
+    let place = "\nworktree: \(worktree.path)\nworktreeBranch: \(worktree.branch)\n"
+    for state in ["kept", "missing"] {
+      let shown = orb(["show", run.uuidString]).stdout
+      XCTAssertTrue(
+        shown.contains("\(place)worktreeState: \(state)\nworktreeNote: the run failed\n"), shown)
+      if state == "kept" { try FileManager.default.removeItem(atPath: worktree.path) }
+    }
+  }
+
   func testAWaitCutOffByTheEndOfOrbeSaysSo() throws {
     openRunner()
     serveOrb()
@@ -315,6 +354,9 @@ extension JobRunnerTests {
     }
     let steps = try stored(started).steps
     XCTAssertEqual(["b", "c", "d"].map { steps[$0]?.mark }, [.hold, nil, .skip])
+
+    XCTAssertEqual(orb(["open-conversation", run, "--step", "b"]).stdout, "7\n")
+    orb(["open-conversation", run, "--step", "none"], status: 1)
 
     XCTAssertEqual(orb(["cancel-waiting", "job"]).stdout, "ok: cancel-waiting job (runs: 1)\n")
     XCTAssertEqual(try stored(waiting).status, .cancelled)

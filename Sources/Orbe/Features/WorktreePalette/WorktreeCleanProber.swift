@@ -24,6 +24,16 @@ struct WorktreeCleanProber {
           worktreeAt: worktree.path)
       }
       group.enter()
+      repo.unpushedSubmoduleCommitCount(at: worktree.path) { count in
+        probes[worktree.path]?.submoduleCommits = count
+        group.leave()
+      }
+      group.enter()
+      repo.unreferencedCommitCount(at: worktree.path) { count in
+        probes[worktree.path]?.unreferencedCommits = count
+        group.leave()
+      }
+      group.enter()
       repo.branchContainment(
         branchOrCommit: worktree.branch.map { "refs/heads/\($0)" } ?? worktree.head,
         targets: targets(for: worktree.path)

@@ -14,6 +14,7 @@ enum HarnessHubError: Error, LocalizedError, Equatable {
   case invalidQuestionAnswerCount(inquiryId: String, expected: Int, actual: Int)
   case toolRejected(message: String, reason: HarnessToolRejectReason?)
   case roleUnavailable(String)
+  case folderMissing(String)
 
   var errorDescription: String? {
     switch self {
@@ -43,6 +44,8 @@ enum HarnessHubError: Error, LocalizedError, Equatable {
       message
     case .roleUnavailable(let reason):
       reason
+    case .folderMissing(let folder):
+      "フォルダが存在しません: \(folder)"
     }
   }
 }
@@ -142,23 +145,34 @@ enum HarnessApprovalPolicySwitchBlocker: Equatable, Sendable {
   case notReady
 }
 
+enum HarnessConversationOwner {
+  case tab
+  case job
+}
+
 struct HarnessHubOptions {
-  let conversationId: String?
+  private(set) var conversationId: String?
   let cwd: String
   let workspaceId: UUID
   let workspaceRootPath: String?
   let kind: HarnessAgentKind
   let model: String?
+  let initialModelMode: HarnessACPInitialModelMode
+  let origin: HarnessConversationOrigin
+  let role: HarnessRoleDefinition?
+  let autoFallbackDisabled: Bool
   let approvalPolicy: HarnessApprovalPolicy
   let adapterLauncher: HarnessAdapterLauncher
-  let contextProvider: HarnessContextProvider?
-  let store: HarnessConversationStore?
+  private(set) var contextProvider: HarnessContextProvider?
+  private(set) var store: HarnessConversationStore?
   let relayBinaryPath: String?
   let processTiming: HarnessProcess.Timing
   let cancelGrace: TimeInterval
-  let onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  private(set) var onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
   let onFatal: ((String) -> Void)?
-  let onUsageSignal: ((HarnessUsageSignal) -> Void)?
+  private(set) var onUsageSignal: ((HarnessUsageSignal) -> Void)?
+  let owner: HarnessConversationOwner
+  let processRecorder: HarnessProcessRecorder?
 
   init(
     conversationId: String? = nil,
@@ -167,6 +181,10 @@ struct HarnessHubOptions {
     workspaceRootPath: String? = nil,
     kind: HarnessAgentKind,
     model: String? = nil,
+    initialModelMode: HarnessACPInitialModelMode = .required,
+    origin: HarnessConversationOrigin = .manual,
+    role: HarnessRoleDefinition? = nil,
+    autoFallbackDisabled: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
     adapterLauncher: @escaping HarnessAdapterLauncher,
     contextProvider: HarnessContextProvider? = nil,
@@ -176,7 +194,9 @@ struct HarnessHubOptions {
     cancelGrace: TimeInterval = HarnessHub.defaultCancelGrace,
     onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
     onFatal: ((String) -> Void)? = nil,
-    onUsageSignal: ((HarnessUsageSignal) -> Void)? = nil
+    onUsageSignal: ((HarnessUsageSignal) -> Void)? = nil,
+    owner: HarnessConversationOwner = .tab,
+    processRecorder: HarnessProcessRecorder? = nil
   ) {
     self.conversationId = conversationId
     self.cwd = cwd
@@ -184,6 +204,10 @@ struct HarnessHubOptions {
     self.workspaceRootPath = workspaceRootPath
     self.kind = kind
     self.model = model
+    self.initialModelMode = initialModelMode
+    self.origin = origin
+    self.role = role
+    self.autoFallbackDisabled = autoFallbackDisabled
     self.approvalPolicy = approvalPolicy
     self.adapterLauncher = adapterLauncher
     self.contextProvider = contextProvider
@@ -194,6 +218,8 @@ struct HarnessHubOptions {
     self.onModelChoiceUpdated = onModelChoiceUpdated
     self.onFatal = onFatal
     self.onUsageSignal = onUsageSignal
+    self.owner = owner
+    self.processRecorder = processRecorder
   }
 
   func withResolvedRegistryWiring(
@@ -203,43 +229,38 @@ struct HarnessHubOptions {
     onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?,
     onUsageSignal: ((HarnessUsageSignal) -> Void)?
   ) -> HarnessHubOptions {
-    HarnessHubOptions(
-      conversationId: conversationId,
-      cwd: cwd,
-      workspaceId: workspaceId,
-      workspaceRootPath: workspaceRootPath,
-      kind: kind,
-      model: model,
-      approvalPolicy: approvalPolicy,
-      adapterLauncher: adapterLauncher,
-      contextProvider: contextProvider,
-      store: store,
-      relayBinaryPath: relayBinaryPath,
-      processTiming: processTiming,
-      cancelGrace: cancelGrace,
-      onModelChoiceUpdated: onModelChoiceUpdated,
-      onFatal: onFatal,
-      onUsageSignal: onUsageSignal
-    )
+    var options = self
+    options.conversationId = conversationId
+    options.contextProvider = contextProvider
+    options.store = store
+    options.onModelChoiceUpdated = onModelChoiceUpdated
+    options.onUsageSignal = onUsageSignal
+    return options
   }
 }
 
 struct HarnessHubResumeOptions {
   let model: String?
+  let approvalPolicy: HarnessApprovalPolicy?
+  let pinnedModelMode: HarnessACPInitialModelMode
   let adapterLauncher: HarnessAdapterLauncher
-  let contextProvider: HarnessContextProvider?
+  private(set) var contextProvider: HarnessContextProvider?
   let contextWorkspaceId: UUID?
   let contextWorkspaceRootPath: String?
-  let store: HarnessConversationStore?
+  private(set) var store: HarnessConversationStore?
   let relayBinaryPath: String?
   let processTiming: HarnessProcess.Timing
   let cancelGrace: TimeInterval
-  let onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  private(set) var onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
   let onFatal: ((String) -> Void)?
-  let onUsageSignal: ((HarnessUsageSignal) -> Void)?
+  private(set) var onUsageSignal: ((HarnessUsageSignal) -> Void)?
+  let owner: HarnessConversationOwner
+  let processRecorder: HarnessProcessRecorder?
 
   init(
     model: String? = nil,
+    approvalPolicy: HarnessApprovalPolicy? = nil,
+    pinnedModelMode: HarnessACPInitialModelMode = .fallbackToCurrent,
     adapterLauncher: @escaping HarnessAdapterLauncher,
     contextProvider: HarnessContextProvider? = nil,
     contextWorkspaceId: UUID? = nil,
@@ -250,9 +271,13 @@ struct HarnessHubResumeOptions {
     cancelGrace: TimeInterval = HarnessHub.defaultCancelGrace,
     onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
     onFatal: ((String) -> Void)? = nil,
-    onUsageSignal: ((HarnessUsageSignal) -> Void)? = nil
+    onUsageSignal: ((HarnessUsageSignal) -> Void)? = nil,
+    owner: HarnessConversationOwner = .tab,
+    processRecorder: HarnessProcessRecorder? = nil
   ) {
     self.model = model
+    self.approvalPolicy = approvalPolicy
+    self.pinnedModelMode = pinnedModelMode
     self.adapterLauncher = adapterLauncher
     self.contextProvider = contextProvider
     self.contextWorkspaceId = contextWorkspaceId
@@ -264,5 +289,25 @@ struct HarnessHubResumeOptions {
     self.onModelChoiceUpdated = onModelChoiceUpdated
     self.onFatal = onFatal
     self.onUsageSignal = onUsageSignal
+    self.owner = owner
+    self.processRecorder = processRecorder
+  }
+
+  func modelMode(of session: HarnessSavedSession) -> HarnessACPInitialModelMode {
+    session.parentId == nil && session.autoFallbackDisabled ? pinnedModelMode : .fallbackToCurrent
+  }
+
+  func withResolvedRegistryWiring(
+    contextProvider: HarnessContextProvider,
+    store: HarnessConversationStore?,
+    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?,
+    onUsageSignal: ((HarnessUsageSignal) -> Void)?
+  ) -> HarnessHubResumeOptions {
+    var options = self
+    options.contextProvider = contextProvider
+    options.store = store
+    options.onModelChoiceUpdated = onModelChoiceUpdated
+    options.onUsageSignal = onUsageSignal
+    return options
   }
 }

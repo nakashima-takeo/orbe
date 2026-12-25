@@ -159,6 +159,7 @@ extension JobStoreTests {
     XCTAssertTrue(FileManager.default.fileExists(atPath: kept.path))
     XCTAssertTrue(FileManager.default.fileExists(atPath: checked.path))
 
+    reopened.onRunsRemoved = { XCTFail("確認が終わるたびに、履歴の全体から、使われていない会話を探している") }
     try reopened.save(JobStateChanges(checks: [.ended(check)]), now: Self.base)
     pumpMain(until: { !FileManager.default.fileExists(atPath: checked.path) }, "確認のフォルダが残っている")
   }
@@ -211,6 +212,32 @@ extension JobStoreTests {
     XCTAssertEqual(try store.run(run)?.endedAt, Self.hours(2), "履歴を残す範囲は、終わり直した日時で決まる")
   }
 
+  func testTheConversationOfAStepComesBackEvenWithoutOtherResults() throws {
+    let store = openStore()
+    let job = try Self.define("job")
+    try register(job, in: store)
+    var runner = StoredJobRunner(store, now: Self.base)
+    let run = try runner.start(job)
+    let step = StepAddress(run: run, step: "a")
+    let conversation = UUID()
+    try store.save(
+      JobStateChanges(
+        attempts: [.assigned(step, conversation: conversation)]
+          + [7, 9, 7].map { .launched(step, group: $0) }), now: Self.base)
+    XCTAssertEqual(
+      try store.openAttempts(),
+      [OpenStepAttempt(step: step, conversation: conversation, processGroups: [7, 9])],
+      "番号が使い回されても、1 つだけ残る")
+
+    try runner.finish(
+      run, "a", StepAttemptEnd(succeeded: false, reason: "stopped"), conversation: conversation)
+    store.close()
+
+    XCTAssertEqual(
+      try XCTUnwrap(openStore().run(run)).run.get().values.steps["a"],
+      .init(status: .failed, conversation: conversation))
+  }
+
   func testARerunGoesBehindTheRunsAlreadyWaiting() throws {
     let store = openStore()
     let job = try Self.define("job", ["concurrency": ["kind": "queue"]])
@@ -222,6 +249,30 @@ extension JobStoreTests {
 
     try runner.operate(first) { try $0.rerun() }
 
-    XCTAssertEqual(try store.activeRuns().map(\.id), [second, first])
+    XCTAssertEqual(try store.unfinishedRuns().readable.map(\.id), [second, first])
+  }
+
+  func testRunsAreKeptUntilTheirWorktreeIsSettled() throws {
+    let store = openStore()
+    let job = try Self.define("job")
+    try register(job, in: store)
+    let caller = try cancelledRun(of: job, stage: .begun)
+    var called = JobRun(
+      id: UUID(), workspace: Self.workspace, definition: job,
+      caller: StepAddress(run: caller.id, step: "a"), inputs: JobValues(triggerKind: .subjob),
+      stage: .begun)
+    try called.cancel()
+    let worktree = JobWorktree(
+      state: .ready, repository: "/r", path: "/w", branch: "b", folder: "", commit: "c")
+    try store.save(
+      JobStateChanges(runs: [caller, called], worktrees: [called.id: worktree]), now: Self.base)
+    XCTAssertEqual(try store.unsettledWorktrees(), [called.id: worktree])
+
+    XCTAssertTrue(try store.deleteJob(Self.key("job"), now: Self.base))
+    XCTAssertEqual(try stored([caller.id, called.id], in: store), [caller.id, called.id])
+
+    try store.save(
+      JobStateChanges(worktrees: [called.id: worktree.with(.kept, reason: "x")]), now: Self.base)
+    XCTAssertEqual(try stored([caller.id, called.id], in: store), [])
   }
 }

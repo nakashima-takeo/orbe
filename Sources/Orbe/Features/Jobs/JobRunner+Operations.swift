@@ -74,13 +74,17 @@ extension JobRunner {
       var reset: [String] = []
       guard runs[id] == nil else {
         try runs.update(id) { reset = try operation(&$0) }
+        if let run = runs[id] { changes.worktrees = try worktreesToReuse(by: run) }
         return reset
       }
       guard let stored = try store.run(id) else { throw JobStoreError.notFound }
       var run = try stored.run.get()
       reset = try operation(&run)
+      changes.worktrees = try worktreesToReuse(by: run)
       if run.isEnded { changes.runs.append(run) } else { try submit(run, to: &runs) }
       return reset
+    } then: {
+      onRunResumed?(id)
     }
   }
 

@@ -24,19 +24,11 @@ final class RunningCheck {
 private struct CheckEnd: Sendable {
   var exitCode: Int?
   var failure: String?
-  var errorOutput: String?
-  var isPersistent = false
   var outputDigest: String?
   var payload: JSONValue?
-
-  var reason: String? {
-    failure.map { failure in errorOutput.map { "\(failure); stderr: \($0)" } ?? failure }
-  }
 }
 
 extension JobRunner {
-  private static let failuresToReport = 3
-
   func syncWatching() {
     for address in eventTriggers.keys where runs.hasRun(of: address.job) {
       eventTriggers[address]?.noteRun()
@@ -63,6 +55,7 @@ extension JobRunner {
     guard checks[trigger.address] == nil,
       !runs.hasWaitingRun(of: job, trigger: trigger.address.trigger),
       !(trigger.rules.skipsDuringRun && hasRun),
+      hasRun || !hasWorktreeToReclaim(of: job),
       let next = trigger.state.nextCheck(
         by: trigger.rules, now: time, isAfterRun: trigger.needsCheckAfterRun && !hasRun)
     else { return nil }
@@ -82,11 +75,7 @@ extension JobRunner {
     eventTriggers[address]?.checkRetryAt = nil
     launchQueue.async {
       let prepared = Result { () throws -> (JobCommand, BackgroundProcess.Spec) in
-        do {
-          try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
-        } catch {
-          throw JobCommand.Unlaunchable(reason: "could not create a folder for the command")
-        }
+        try JobCommand.createArtifacts(artifacts)
         let command = try JobCommand(
           line, timeLimitSeconds: timeout, idleTimeoutSeconds: nil,
           values: JobValues(triggerKind: .watchCommand),
@@ -111,7 +100,7 @@ extension JobRunner {
       command = prepared
       process = BackgroundProcess(spec, clock: clock)
     } catch {
-      return end(check, CheckEnd(failure: Self.reason(error), isPersistent: true))
+      return end(check, CheckEnd(failure: Self.reason(error)))
     }
     check.state = .running(process)
     process.startSuspended(
@@ -150,7 +139,7 @@ extension JobRunner {
       if isBasis { eventTriggers[address]?.renewBasis() }
       follow(started)
     } catch {
-      unsavedChecks.append(.ended(check.id))
+      unsaved.checks.append(.ended(check.id))
       retry(check, after: error)
       armTimer()
     }
@@ -172,20 +161,10 @@ extension JobRunner {
     let time = currentTime()
     var state = trigger.state
     let result = WatchCheck(
-      at: time, succeeded: end.failure == nil, exitCode: end.exitCode, reason: end.reason,
+      at: time, succeeded: end.failure == nil, exitCode: end.exitCode, reason: end.failure,
       outputDigest: end.outputDigest, isFollowedByRun: trigger.needsCheckAfterRun)
     let isMet = state.record(result, on: condition)
     changes.triggers[trigger.address] = state
-    if let failure = end.failure {
-      let isLasting =
-        condition == .outputChanged
-        && state.lastCheck.map { $0.failures >= Self.failuresToReport } == true
-      if end.isPersistent || isLasting {
-        report(.check, failure, of: trigger.address)
-      }
-    } else {
-      clearReport(.check, of: trigger.address)
-    }
     if isMet, let payload = end.payload {
       let hasRun = runs.hasRun(of: trigger.address.job)
       let previous = trigger.state.lastCheck
@@ -221,21 +200,19 @@ extension JobCommand {
   ) -> CheckEnd {
     let end = self.end(outcome, outputFile: outputFile)
     guard end.succeeded, let output = end.output, let exitCode = end.exitCode else {
+      let errorOutput = end.errorOutput.flatMap { Self.tail(of: $0.text) }
+      let reason = [end.reason ?? "failed", errorOutput.map { "stderr: \($0)" }]
       return CheckEnd(
-        exitCode: end.exitCode, failure: end.reason ?? "failed",
-        errorOutput: end.errorOutput.flatMap { Self.tail(of: $0.text) },
-        isPersistent: outcome.ending == .limited(.elapsed))
+        exitCode: end.exitCode, failure: reason.compactMap(\.self).joined(separator: "; "))
     }
     guard !output.isTruncated else {
       return CheckEnd(
-        exitCode: exitCode, failure: "the output is larger than \(StepOutput.limit) bytes",
-        isPersistent: true)
+        exitCode: exitCode, failure: "the output is larger than \(StepOutput.limit) bytes")
     }
     guard
       let payload = WatchCheck.payload(output: output.text, json: end.json, exitCode: exitCode)
     else {
-      return CheckEnd(
-        exitCode: exitCode, failure: "the JSON result is nested too deep", isPersistent: true)
+      return CheckEnd(exitCode: exitCode, failure: "the JSON result is nested too deep")
     }
     let digest = SHA256.hash(data: outcome.stdout.data).map { String(format: "%02x", $0) }
     return CheckEnd(exitCode: exitCode, outputDigest: digest.joined(), payload: payload)

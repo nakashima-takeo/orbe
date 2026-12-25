@@ -17,6 +17,7 @@ extension HarnessConversationDatabase {
       closed_title TEXT,
       approval_policy TEXT NOT NULL DEFAULT 'auto'
         CHECK (approval_policy IN ('ask', 'auto', 'never')),
+      origin TEXT NOT NULL DEFAULT 'manual' CHECK (origin IN ('manual', 'job')),
       CHECK (
         (closed_at IS NULL AND close_origin IS NULL AND closed_title IS NULL)
         OR (
@@ -60,16 +61,9 @@ extension HarnessConversationDatabase {
       CHECK ((id = 's1') = (parent_id IS NULL)),
       CHECK (parent_id IS NULL OR parent_id <> id),
       CHECK (
-        (parent_id IS NULL AND role IS NULL AND role_source IS NULL)
-        OR (
-          parent_id IS NOT NULL
-          AND (
-            (role IS NULL AND role_source IS NULL)
-            OR (role IS NOT NULL AND length(role) > 0 AND role_source IS NOT NULL)
-          )
-        )
-      ),
-      CHECK (parent_id IS NOT NULL OR auto_fallback_disabled = 0)
+        (role IS NULL AND role_source IS NULL)
+        OR (role IS NOT NULL AND length(role) > 0 AND role_source IS NOT NULL)
+      )
     );
 
     CREATE TABLE entries (

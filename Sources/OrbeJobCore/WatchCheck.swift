@@ -33,6 +33,13 @@ public struct WatchCheck: Equatable, Sendable {
 }
 
 extension EventSource.WatchCondition {
+  fileprivate func isKnown(from check: WatchCheck) -> Bool {
+    switch self {
+    case .outputChanged: check.succeeded
+    case .succeeded: check.succeeded || check.exitCode.map { $0 != 0 } == true
+    }
+  }
+
   public func isBasis(_ check: WatchCheck) -> Bool {
     switch self {
     case .outputChanged: check.succeeded
@@ -58,10 +65,8 @@ extension EventTriggerState {
   {
     let previous = lastCheck
     var check = check
-    if !check.succeeded {
-      check.outputDigest = previous?.outputDigest
-      check.failures = (previous?.failures ?? 0) + 1
-    }
+    if !check.succeeded { check.outputDigest = previous?.outputDigest }
+    if !condition.isKnown(from: check) { check.failures = (previous?.failures ?? 0) + 1 }
     if !condition.isBasis(check) { check.isFollowedByRun = previous?.isFollowedByRun ?? false }
     lastCheck = check
     guard check.succeeded else { return false }

@@ -9,7 +9,6 @@ struct EventTrigger {
   var hadRun = false
   var needsCheckAfterRun = false
   var checkRetryAt: Date?
-  var reported: [TriggerProblem.Kind: String] = [:]
 
   mutating func noteRun() {
     hadRun = true
@@ -26,19 +25,6 @@ struct EventTrigger {
     hadRun = previous.hadRun
     needsCheckAfterRun = previous.needsCheckAfterRun
   }
-}
-
-struct TriggerProblem: Equatable {
-  enum Kind: Hashable {
-    case stopped
-    case condition
-    case check
-  }
-
-  let trigger: TriggerAddress
-  let jobName: String
-  let kind: Kind
-  let reason: String
 }
 
 enum EventOutcome: Equatable {
@@ -120,14 +106,10 @@ extension JobRunner {
     let reception = state.receive(event, by: trigger.rules)
     if state != trigger.state { changes.triggers[address] = state }
     switch reception {
-    case .pending:
-      clearReport(.condition, of: address)
-      return try launchPending(address, at: time, in: &runs, &changes) ?? .pending
+    case .pending: return try launchPending(address, at: time, in: &runs, &changes) ?? .pending
     case .stopped: return .stopped(reason: state.stop?.reason ?? "")
     case .closed: return .closed
-    case .notMatched:
-      clearReport(.condition, of: address)
-      return .notMatched
+    case .notMatched: return .notMatched
     case .failed(let reason):
       return try refuse(trigger, event.payload, reason, in: &runs, &changes)
     case .missed:
@@ -171,7 +153,6 @@ extension JobRunner {
     let run = try run(of: trigger, payload)
     runs.dismiss(run, reason: reason)
     changes.runs.append(run)
-    report(.condition, reason, of: trigger.address)
     return .failed(run: run.id, reason: reason)
   }
 
@@ -234,7 +215,6 @@ extension JobRunner {
           if previous.rules.trigger == rules.trigger {
             trigger.state.inheritLaunches(from: previous.state)
             trigger.checkRetryAt = previous.checkRetryAt
-            trigger.reported = previous.reported
           }
         }
         loaded[address] = trigger
@@ -242,30 +222,6 @@ extension JobRunner {
     }
     eventTriggers = loaded
     areEventTriggersOutdated = false
-    for address in loaded.keys { reportStop(of: address) }
-  }
-}
-
-extension JobRunner {
-  func reportStop(of address: TriggerAddress) {
-    if let stop = eventTriggers[address]?.state.stop {
-      report(.stopped, stop.reason, of: address)
-    } else {
-      clearReport(.stopped, of: address)
-    }
-  }
-
-  func report(_ kind: TriggerProblem.Kind, _ reason: String, of address: TriggerAddress) {
-    guard let trigger = eventTriggers[address], trigger.reported[kind] != reason else { return }
-    eventTriggers[address]?.reported[kind] = reason
-    let problem = TriggerProblem(
-      trigger: address, jobName: trigger.definition.name ?? address.job.id, kind: kind,
-      reason: reason)
-    NSLog("%@", "[jobs] trigger problem: \(problem)")
-  }
-
-  func clearReport(_ kind: TriggerProblem.Kind, of address: TriggerAddress) {
-    eventTriggers[address]?.reported[kind] = nil
   }
 }
 

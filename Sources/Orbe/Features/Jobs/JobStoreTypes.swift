@@ -19,8 +19,10 @@ extension JobStoreError: CustomStringConvertible {
   }
 }
 
-struct UnreadableContent: Error, Equatable {
+struct UnreadableContent: Error, Equatable, CustomStringConvertible {
   let reason: String
+
+  var description: String { reason }
 }
 
 struct StoredCalendar: Equatable {
@@ -61,6 +63,11 @@ struct StoredRun: Equatable {
   let run: Result<JobRun, UnreadableContent>
 }
 
+struct UnfinishedRuns: Equatable {
+  let readable: [JobRun]
+  let unreadable: [UUID: String]
+}
+
 struct TriggerAddress: Hashable, Sendable {
   let job: JobKey
   let trigger: String
@@ -89,11 +96,13 @@ struct StepAttemptEnd: Equatable, Sendable {
 
 struct OpenStepAttempt: Equatable {
   let step: StepAddress
-  let processGroup: pid_t?
+  var conversation: UUID?
+  var processGroups: [pid_t] = []
 }
 
 enum StepAttemptEvent: Equatable, Sendable {
   case began(StepAddress)
+  case assigned(StepAddress, conversation: UUID)
   case launched(StepAddress, group: pid_t)
   case ended(StepAddress, StepAttemptEnd)
 }
@@ -119,4 +128,15 @@ struct JobStateChanges: Equatable, Sendable {
   var evaluations: [TriggerAddress: Date] = [:]
   var triggers: [TriggerAddress: EventTriggerState] = [:]
   var checks: [WatchCheckEvent] = []
+  var worktrees: [UUID: JobWorktree?] = [:]
+  var unreadableRuns: [UUID: String] = [:]
+
+  func adding(earlier: JobStateChanges) -> JobStateChanges {
+    var changes = self
+    changes.attempts = earlier.attempts + attempts
+    changes.checks = earlier.checks + checks
+    changes.worktrees = earlier.worktrees.merging(worktrees) { $1 }
+    changes.unreadableRuns = earlier.unreadableRuns.merging(unreadableRuns) { $1 }
+    return changes
+  }
 }

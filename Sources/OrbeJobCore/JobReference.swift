@@ -59,14 +59,17 @@ public struct JobValues: Equatable, Sendable {
     public var exitCode: Int?
     public var output: String?
     public var json: JSONValue?
+    public var conversation: UUID?
 
     public init(
-      status: StepOutcome, exitCode: Int? = nil, output: String? = nil, json: JSONValue? = nil
+      status: StepOutcome, exitCode: Int? = nil, output: String? = nil, json: JSONValue? = nil,
+      conversation: UUID? = nil
     ) {
       self.status = status
       self.exitCode = exitCode
       self.output = output
       self.json = json
+      self.conversation = conversation
     }
   }
 

@@ -17,6 +17,7 @@ final class HarnessConversationDatabase {
     let createdAt: Date
     let updatedAt: Date
     let approvalPolicy: HarnessApprovalPolicy
+    let origin: HarnessConversationOrigin
   }
 
   struct SessionRowInput {
@@ -48,15 +49,19 @@ final class HarnessConversationDatabase {
     try db.transaction(body)
   }
 
+  func withoutSaving<T>(_ body: () throws -> T) throws -> T {
+    try db.withoutSaving(body)
+  }
+
   func upsertConversation(_ input: ConversationRowInput) throws {
     let sanitizedTitle = HarnessTextSanitizer.sanitizeTitle(input.title)
     try db.run(
       """
       INSERT INTO conversations (
         id, cwd, workspace_id, workspace_root_path, title, created_at, updated_at,
-        closed_at, close_origin, closed_title, approval_policy
+        closed_at, close_origin, closed_title, approval_policy, origin
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         title = excluded.title,
         updated_at = excluded.updated_at,
@@ -71,6 +76,7 @@ final class HarnessConversationDatabase {
         .date(input.createdAt),
         .date(input.updatedAt),
         .text(input.approvalPolicy.rawValue),
+        .text(input.origin.rawValue),
       ]
     )
   }
@@ -211,10 +217,10 @@ final class HarnessConversationDatabase {
     let closedIds = try db.select(
       """
       SELECT id FROM conversations
-      WHERE closed_at IS NOT NULL
+      WHERE closed_at IS NOT NULL AND origin = ?
       ORDER BY closed_at DESC, updated_at DESC, id DESC
       """,
-      []
+      [.text(HarnessConversationOrigin.manual.rawValue)]
     ) { $0.text(at: 0) ?? "" }
 
     var kept = 0

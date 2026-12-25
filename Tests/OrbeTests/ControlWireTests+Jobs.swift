@@ -90,6 +90,19 @@ extension ControlWireTests {
     }
   }
 
+  func testARunThatCannotBeReadIsRefusedWithTheReason() throws {
+    try storeJobs()
+    try SQLiteDatabase(url: jobsFolder().appendingPathComponent("db.sqlite"))
+      .exec("UPDATE runs SET params_json = '[]'")
+    let wire = startWire(target: FakeControlTarget())
+
+    for (method, params) in jobRunRequests
+    where ["job_run_get", "job_run_wait", "job_rerun"].contains(method) {
+      let error = wire.request(id: 1, method: method, params: params)?["error"] as? [String: Any]
+      XCTAssertEqual(error?["message"] as? String, "params are not an object", method)
+    }
+  }
+
   func testARequestAsLargeAsTheLargestResponseIsAccepted() throws {
     let wire = startWire(target: FakeControlTarget())
     let request = try JSONSerialization.data(

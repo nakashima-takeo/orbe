@@ -191,33 +191,15 @@ extension JobRunnerTests {
     }
   }
 
-  func testALastingFailureIsReportedOnceEvenIfItsErrorOutputChanges() throws {
-    var now = Self.at("08:00")
+  func testACheckWhoseFolderCannotBeCreatedSaysWhy() throws {
+    let now = Self.at("08:00")
     openRunner { now }
-    try register(
-      "job", ["triggers": [watch(["shell": "uuidgen >&2; exit 1"])]],
-      steps: [Self.shell("a", "true")])
-    for _ in 0..<4 {
-      check()
-      now += 60
-    }
-    XCTAssertEqual(runner.eventTriggers[Self.watched]?.reported, [.check: "exited with 1"])
-  }
-
-  func testAFolderThatCannotBeCreatedIsReportedOnce() throws {
-    var now = Self.at("08:00")
-    openRunner { now }
-    let folder = try jobsFolder().appendingPathComponent("runs")
-    try? FileManager.default.removeItem(at: folder)
-    try "".write(to: folder, atomically: true, encoding: .utf8)
+    try blockRunFolders()
     try register("job", ["triggers": [watch()]], steps: [Self.shell("a", "true")])
-    var reasons: Set<String?> = []
-    for _ in 0..<2 {
-      check()
-      reasons.insert(runner.eventTriggers[Self.watched]?.reported[.check])
-      now += 60
-    }
-    XCTAssertEqual(reasons, ["could not create a folder for the command"])
+    check()
+    XCTAssertEqual(
+      runner.eventTriggers[Self.watched]?.state.lastCheck?.reason,
+      "could not create the artifacts folder: Not a directory")
   }
 
   func testAResultThatCannotBeSavedIsCheckedAgain() throws {
@@ -281,22 +263,41 @@ extension JobRunnerTests {
     XCTAssertEqual(try runner.store.openChecks(), [])
   }
 
-  func testALeftoverCommandIsStoppedAtTheNextStart() throws {
+  private func leaveCommand(holding gate: CommandGate) throws -> OpenWatchCheck {
     openRunner(isTimed: true)
-    let gate = try CommandGate()
     let script =
       "test -e '\(path("pid"))' && exit; trap '' TERM; \(record("$$", in: "pid")); \(gate.wait)"
     try register(
       "job", ["triggers": [watch(["shell": script])]], steps: [Self.shell("a", "true")])
     awaitFile("pid")
-    let command = try pid(in: "pid")
+    let check = try XCTUnwrap(runner.store.openChecks().first)
+    try crash()
+    XCTAssertEqual(kill(check.processGroup, 0), 0, "前提: プロセスが残っている")
+    return check
+  }
+
+  func testALeftoverCommandIsStoppedAtTheNextStart() throws {
+    let gate = try CommandGate()
+    let command = try leaveCommand(holding: gate).processGroup
     defer { kill(command, SIGKILL) }
-    runner.close()
-    XCTAssertEqual(kill(command, 0), 0, "前提: プロセスが残っている")
 
     try reopenStoppingLeftovers()
 
     assertGone(command)
+  }
+
+  func testAProcessUsingTheNumberOfAFinishedCommandIsLeftRunning() throws {
+    let gate = try CommandGate()
+    let check = try leaveCommand(holding: gate)
+    defer { kill(check.processGroup, SIGKILL) }
+    let record = try groupRecord(check.processGroup, of: check.id)
+    XCTAssertTrue(record.exists, "前提: 片付け終えるまでは記録がある")
+    record.remove()
+
+    openRunner()
+
+    XCTAssertFalse(try runner.store.openChecks().contains(check))
+    XCTAssertEqual(kill(check.processGroup, 0), 0, "無関係かもしれないプロセスを止めている")
   }
 
   func testTheCommandStopsWhenItsTriggerIsNoLongerUsed() throws {

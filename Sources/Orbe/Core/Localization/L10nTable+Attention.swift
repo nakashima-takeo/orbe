@@ -13,6 +13,13 @@ extension L10n {
       "背面からの ⌘⌘ はアクセシビリティ許可で使えます — クリックで設定へ",
       "⌘⌘ from the background needs Accessibility permission — click to open settings"
     ),
+    .menubarJobWaiting: ("確認待ち", "Waiting"),
+    .menubarJobFailed: ("失敗", "Failed"),
+    .menubarJobDone: ("完了", "Done"),
+    .menubarJobStopped: ("起動停止", "Stopped"),
+    .menubarJobCheckFailed: ("監視失敗", "Watch failed"),
+    .menubarJobConditionError: ("条件の誤り", "Bad condition"),
+    .menubarJobOthers: ("ほか %lld 件", "+%lld more"),
     .settingsGlobalCmdTapLabel: ("グローバル ⌘⌘（メニューバー）", "Global ⌘⌘ (menu bar)"),
     .settingsGlobalCmdTapGranted: ("有効", "Enabled"),
     .settingsGlobalCmdTapDenied: (

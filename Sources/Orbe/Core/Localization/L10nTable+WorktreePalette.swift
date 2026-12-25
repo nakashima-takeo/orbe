@@ -81,10 +81,32 @@ extension L10n {
     .worktreeCleanFailedOperation: (
       "git 操作が進行中のため中止しました", "Stopped: a git operation is in progress"
     ),
+    .worktreeCleanFailedSubmoduleCommitsOne: (
+      "サブモジュールの、リモートに無いコミットが %lld 件に増えたため中止しました",
+      "Stopped: submodules now have %lld commit not on a remote"
+    ),
+    .worktreeCleanFailedSubmoduleCommitsOther: (
+      "サブモジュールの、リモートに無いコミットが %lld 件に増えたため中止しました",
+      "Stopped: submodules now have %lld commits not on a remote"
+    ),
+    .worktreeCleanFailedSubmoduleUnverified: (
+      "サブモジュールの、リモートに無いコミットを確認できないため中止しました",
+      "Stopped: couldn't check submodules for commits not on a remote"
+    ),
+    .worktreeCleanFailedOwnCommitsOne: (
+      "独自コミットが %lld 件に増えたため中止しました", "Stopped: there is now %lld own commit"
+    ),
+    .worktreeCleanFailedOwnCommitsOther: (
+      "独自コミットが %lld 件に増えたため中止しました", "Stopped: there are now %lld own commits"
+    ),
+    .worktreeCleanFailedOwnCommitsUnverified: (
+      "独自コミットを確認できないため中止しました", "Stopped: couldn't check for own commits"
+    ),
     .worktreeCleanFailedTabOpen: ("タブで使用中のため中止しました", "Stopped: in use by a tab"),
     .worktreeCleanFailedUnsavedDocument: (
       "エディターに未保存の変更があるため中止しました", "Stopped: there are unsaved changes in the editor"
     ),
+    .worktreeCleanFailedUsedByJob: ("ジョブが使用中のため中止しました", "Stopped: in use by a job"),
     .worktreeCleanFailedWorktree: ("削除できませんでした", "Couldn't delete"),
     .worktreeCleanFailedBranch: (
       "worktree は削除 · ブランチは残しました", "Worktree removed · branch kept"
@@ -94,6 +116,12 @@ extension L10n {
     .worktreeCleanUncommittedOther: ("未コミット %lld ファイル", "%lld uncommitted files"),
     .worktreeCleanUntrackedOne: ("untracked %lld ファイル", "%lld untracked file"),
     .worktreeCleanUntrackedOther: ("untracked %lld ファイル", "%lld untracked files"),
+    .worktreeCleanSubmoduleCommitsOne: (
+      "サブモジュールの、リモートに無いコミット %lld 件", "%lld submodule commit not on a remote"
+    ),
+    .worktreeCleanSubmoduleCommitsOther: (
+      "サブモジュールの、リモートに無いコミット %lld 件", "%lld submodule commits not on a remote"
+    ),
     .worktreeCleanInProgress: ("%@ 進行中", "%@ in progress"),
     .worktreeCleanOnRemote: ("リモート反映済み", "On remote"),
     .worktreeCleanUnpushed: ("未 push · ローカルのみ", "Unpushed · local only"),
@@ -103,6 +131,7 @@ extension L10n {
     .worktreeCleanAgentWaiting: ("agent 入力待ち", "agent waiting for input"),
     .worktreeCleanTabOpen: ("タブで表示中", "Open in a tab"),
     .worktreeCleanUnsavedDocument: ("未保存の変更", "Unsaved changes"),
+    .worktreeCleanUsedByJob: ("ジョブが使用中", "Used by a job"),
     .worktreeCleanUnverified: ("情報取得に失敗", "Couldn't fetch info"),
     .worktreePaletteRefreshSection: ("開き方", "How to open"),
     .worktreePaletteRefreshTitle: ("最新化して作成", "Update, then create"),

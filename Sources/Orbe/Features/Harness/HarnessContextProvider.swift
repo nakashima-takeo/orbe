@@ -49,21 +49,19 @@ struct HarnessRoleDefinition: Equatable, Sendable {
 }
 
 enum HarnessPromptSessionContext: Equatable, Sendable {
-  case root
-  case rolelessChild(canSpawnAgent: Bool)
-  case roleChild(HarnessRoleDefinition, canSpawnAgent: Bool)
+  case root(role: HarnessRoleDefinition?)
+  case child(role: HarnessRoleDefinition?, canSpawnAgent: Bool)
 
   var roleDefinition: HarnessRoleDefinition? {
-    if case .roleChild(let definition, _) = self { return definition }
-    return nil
+    switch self {
+    case .root(let role), .child(let role, _): role
+    }
   }
 
   static func forSession(
     isRoot: Bool, role: HarnessRoleDefinition?, canSpawnAgent: Bool
   ) -> Self {
-    if isRoot { return .root }
-    if let role { return .roleChild(role, canSpawnAgent: canSpawnAgent) }
-    return .rolelessChild(canSpawnAgent: canSpawnAgent)
+    isRoot ? .root(role: role) : .child(role: role, canSpawnAgent: canSpawnAgent)
   }
 }
 

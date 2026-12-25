@@ -92,9 +92,9 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "q")))
     let transient = try XCTUnwrap(wc.attentionStore.transient)
-    XCTAssertEqual(transient.row.tabId, tab.id)
-    XCTAssertEqual(transient.row.state, "waiting")
-    XCTAssertEqual(transient.row.message, "q")
+    XCTAssertEqual(transient.row?.tabId, tab.id)
+    XCTAssertEqual(transient.row?.state, "waiting")
+    XCTAssertEqual(transient.row?.message, "q")
 
     wc.attentionStore.transient = nil
     wc.controlReportAgent(
@@ -108,7 +108,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
-    XCTAssertEqual(wc.attentionStore.transient?.row.state, "done")
+    XCTAssertEqual(wc.attentionStore.transient?.row?.state, "done")
 
     wc.attentionStore.transient = nil
     wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
@@ -155,20 +155,20 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "bg")))
-    XCTAssertEqual(wc.attentionStore.transient?.row.tabId, tabs[1].id)
+    XCTAssertEqual(wc.attentionStore.transient?.row?.tabId, tabs[1].id)
 
     wc.controlReportAgent(
       tab: tabs[0],
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "fg")))
-    XCTAssertEqual(wc.attentionStore.transient?.row.tabId, tabs[1].id, "抑制は既存のピルを消さない")
+    XCTAssertEqual(wc.attentionStore.transient?.row?.tabId, tabs[1].id, "抑制は既存のピルを消さない")
 
     wc.controlReportAgent(
       tab: tabs[1],
       report: AgentHookReport(
         agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
-    XCTAssertEqual(wc.attentionStore.transient?.row.state, "done", "入力待ちのピルが完了に替わる")
+    XCTAssertEqual(wc.attentionStore.transient?.row?.state, "done", "入力待ちのピルが完了に替わる")
   }
 
   func testClickingANoticeMovesToTheTabUnlessTheScreenMustStayOpen() throws {

@@ -63,6 +63,8 @@ extension ControlServer {
     "job_run_log": ControlVerb(
       ["runId": .runId, "stepId": .string, "attempt": .int, "tailBytes": .int],
       .connection(readJobRunLog)),
+    "job_open_conversation": ControlVerb(
+      ["runId": .runId, "stepId": .string], .connection(openJobConversation)),
     "job_step_operate": ControlVerb(
       ["runId": .runId, "stepId": .string, "action": .string],
       .jobs(missing: "run", operateJobStep)),

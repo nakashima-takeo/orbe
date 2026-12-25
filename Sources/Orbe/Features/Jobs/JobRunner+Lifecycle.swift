@@ -8,28 +8,41 @@ extension JobRunner {
     do {
       let attempts = try store.openAttempts()
       let checks = try store.openChecks()
-      var groups: [StepAddress: LeftoverProcessGroup] = [:]
+      var groups: [StepAddress: [LeftoverProcessGroup]] = [:]
       for attempt in attempts {
-        guard let number = attempt.processGroup else { continue }
-        groups[attempt.step] = try leftoverGroup(number, of: attempt.step.run)
+        groups[attempt.step] = try leftoverGroups(attempt.processGroups, of: attempt.step.run)
       }
-      let checkGroups = try checks.map { try leftoverGroup($0.processGroup, of: $0.id) }
+      let checkGroups = try checks.flatMap { try leftoverGroups([$0.processGroup], of: $0.id) }
       DispatchQueue.global(qos: .userInitiated).async { [clock, groups] in
         let remaining = LeftoverProcessGroup.stop(
-          groups.values + checkGroups, killGrace: JobCommand.grace.kill, clock: clock)
+          groups.values.flatMap(\.self) + checkGroups, killGrace: JobCommand.grace.kill,
+          clock: clock)
         DispatchQueue.main.async {
           MainActor.assumeIsolated {
-            self.restoreRuns(attempts, groups.filter { remaining.contains($0.value) }, checks)
+            self.restoreRuns(
+              attempts, groups.mapValues { $0.filter(remaining.contains) }, checks)
           }
         }
       }
     } catch { giveUp("the job database is unavailable: \(error)") }
   }
 
-  private func leftoverGroup(_ number: pid_t, of run: UUID) throws -> LeftoverProcessGroup {
-    LeftoverProcessGroup(
-      number: number, record: try store.groupRecords(of: run)(number),
-      marker: JobCommand.marker(artifacts: try store.artifacts(of: run).path))
+  private func leftoverGroups(
+    _ numbers: [pid_t], of run: UUID
+  ) throws -> [LeftoverProcessGroup] {
+    let record = try store.groupRecords(of: run)
+    let marker = JobCommand.marker(artifacts: try store.artifacts(of: run).path)
+    return numbers.map { LeftoverProcessGroup(number: $0, record: record($0), marker: marker) }
+  }
+
+  func whenReady(_ body: @escaping () -> Void) {
+    if phase == .preparing { readyWaiters.append(body) } else { body() }
+  }
+
+  private func notifyReady() {
+    let waiters = readyWaiters
+    readyWaiters = []
+    for body in waiters { body() }
   }
 
   private func giveUp(_ reason: String) {
@@ -38,7 +51,7 @@ extension JobRunner {
   }
 
   private func restoreRuns(
-    _ attempts: [OpenStepAttempt], _ remaining: [StepAddress: LeftoverProcessGroup],
+    _ attempts: [OpenStepAttempt], _ remaining: [StepAddress: [LeftoverProcessGroup]],
     _ checks: [OpenWatchCheck]
   ) {
     guard !isQuitting else { return }
@@ -46,49 +59,60 @@ extension JobRunner {
     var reasons: [StepAddress: String] = [:]
     var notes: [UUID: String] = [:]
     for attempt in attempts {
-      guard attempt.processGroup != nil else {
+      guard !attempt.processGroups.isEmpty else {
         reasons[attempt.step] = "Orbe ended before this attempt started"
         continue
       }
-      guard let group = remaining[attempt.step] else { continue }
-      let note = "process group \(group.number) may still be running"
+      guard let left = remaining[attempt.step], !left.isEmpty else { continue }
+      let note = left.map { "process group \($0.number) may still be running" }
+        .joined(separator: "; ")
       reasons[attempt.step] = "\(Self.interruption); \(note)"
       notes[attempt.step.run] = notes[attempt.step.run].map { "\($0); \(note)" } ?? note
     }
     let reason = { (step: StepAddress) in reasons[step] ?? Self.interruption }
-    let restored: [JobRun]
+    let unfinished: UnfinishedRuns
     do {
-      try store.endUnreadableRuns(now: now(), notes: notes)
-      restored = try store.activeRuns().map { try $0.run.get() }
+      unfinished = try store.unfinishedRuns()
+      leftoverProcesses = try notes.compactMap { run, note in
+        try store.directory(of: run).map { LeftoverProcesses(directory: $0, note: note) }
+      }
+      settle(
+        .ready, restored: unfinished.readable, worktrees: try store.unsettledWorktrees())
     } catch { return giveUp("the job database is unavailable: \(error)") }
-    settle(.ready, restored: restored)
+    for (run, reason) in unfinished.unreadable {
+      unsaved.unreadableRuns[run] = notes[run].map { "\(reason); \($0)" } ?? reason
+    }
     areEventTriggersOutdated = true
     do { try loadEventTriggers() } catch {
       NSLog("%@", "[jobs] failed to read triggers, retrying: \(error)")
     }
-    let ids = Set(restored.map(\.id))
+    let ids = Set(unfinished.readable.map(\.id))
     let ends = attempts.map(\.step).filter { ids.contains($0.run) }.map {
       StepAttemptEvent.ended($0, StepAttemptEnd(succeeded: false, reason: reason($0)))
     }
-    advance(recording: ends, checks: checks.map { .ended($0.id) }) {
-      endInterruptedRuns(&$0, reason)
+    let conversations = Dictionary(
+      attempts.map { ($0.step, $0.conversation) }, uniquingKeysWith: { $1 })
+    advance(recording: ends, checks: checks.map { .ended($0.id) }) { runs in
+      endInterruptedRuns(&runs) { step in
+        (.init(status: .failed, conversation: conversations[step] ?? nil), reason(step))
+      }
     }
     notifyReady()
+    deleteUnusedConversations()
   }
 
   private static let interruption = "Orbe ended before the step finished"
 
   private func endInterruptedRuns(
-    _ runs: inout ActiveJobRuns, _ reason: (StepAddress) -> String
+    _ runs: inout ActiveJobRuns, _ ending: (StepAddress) -> (JobValues.StepResult, String)
   ) {
     runs.cancel(reason: "the workspace no longer exists") { [workspaceFolder] in
       workspaceFolder($0.workspace) == nil
     }
     runs.cancel(reason: Self.interruption, where: \.hasActiveSteps)
     for step in runs.stepsToStop {
-      runs.update(step.run) {
-        $0.finish(step.step, .init(status: .failed), reason: reason(step))
-      }
+      let (result, reason) = ending(step)
+      runs.update(step.run) { $0.finish(step.step, result, reason: reason) }
     }
     runs.markCarriedOver()
   }
@@ -116,9 +140,9 @@ extension JobRunner {
   func beginShutdown() -> Task<Void, Never>? {
     isQuitting = true
     advance { $0.cancel(reason: "Orbe quit", where: \.hasActiveSteps) }
-    guard !commands.isEmpty || !checks.isEmpty else { return nil }
+    guard !isIdle else { return nil }
     return Task {
-      guard !commands.isEmpty || !checks.isEmpty else { return }
+      guard !isIdle else { return }
       await withCheckedContinuation { idleWaiters.append($0.resume) }
     }
   }

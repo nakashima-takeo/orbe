@@ -1,3 +1,5 @@
+import Foundation
+
 extension JobRun {
   public mutating func hold(_ id: String) throws(JobOperationError) {
     try setMark(.hold, id)
@@ -165,5 +167,13 @@ extension JobRun {
     guard wasEnded else { return settle() }
     stage = .waiting(since: nil)
     cancelRequested = false
+  }
+}
+
+extension JobRun {
+  public var callsToContinue: [String: UUID] {
+    var next = self
+    if isEnded, (try? next.restart(from: nil)) == nil { return [:] }
+    return next.steps.filter { !$0.value.state.isEnded }.compactMapValues(\.calledRun)
   }
 }
