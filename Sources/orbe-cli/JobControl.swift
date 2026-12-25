@@ -19,7 +19,8 @@ private func jobRequest(
   ])
   let line: Data
   do {
-    line = try ControlClient.exchange(encoded(request, []), withSocketAt: socketPath)
+    line = try ControlClient.exchange(
+      Data(request.compactText.utf8), withSocketAt: socketPath)
   } catch { return .transport(error.message) }
   guard let response = try? JSONValue(json: line, outerNest: JSONValue.messageNest) else {
     return .transport("invalid response")
@@ -34,16 +35,8 @@ private func jobRequest(
   return .ok(result)
 }
 
-private func encoded(_ value: JSONValue, _ format: JSONEncoder.OutputFormatting) -> Data {
-  let encoder = JSONEncoder()
-  encoder.outputFormatting = format.union(.withoutEscapingSlashes)
-  do { return try encoder.encode(value) } catch {
-    preconditionFailure("JSON にできない値は無い: \(error)")
-  }
-}
-
 func printJSON(_ value: JSONValue) {
-  FileHandle.standardOutput.write(encoded(value, [.prettyPrinted, .sortedKeys]) + [0x0A])
+  FileHandle.standardOutput.write(Data((value.indentedText + "\n").utf8))
 }
 
 /// `--json` なら result をそのまま、そうでなければ `render` で人向けに出して終わる。
@@ -112,10 +105,6 @@ func printIssues(_ label: String, _ issues: JSONValue?) {
 
 extension JSONValue {
   init(integer: Int) { self = .number(Decimal(integer)) }
-
-  subscript(_ key: String) -> JSONValue? {
-    if case .object(let fields) = self { fields[key] } else { nil }
-  }
 
   var text: String? { if case .string(let value) = self { value } else { nil } }
 

@@ -139,10 +139,18 @@ extension JSONValue {
   /// 入れ子が上限を超え、保存しても読み戻せない。
   public var isNestedTooDeep: Bool { !fits() }
 
+  public subscript(_ key: String) -> JSONValue? {
+    if case .object(let fields) = self { fields[key] } else { nil }
+  }
+
   /// 1 行の JSON。
-  public var compactText: String {
+  public var compactText: String { text(formatted: []) }
+
+  public var indentedText: String { text(formatted: .prettyPrinted) }
+
+  private func text(formatted format: JSONEncoder.OutputFormatting) -> String {
     let encoder = JSONEncoder()
-    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    encoder.outputFormatting = format.union([.sortedKeys, .withoutEscapingSlashes])
     guard let data = try? encoder.encode(self), let text = String(bytes: data, encoding: .utf8)
     else { preconditionFailure("JSON にできない値は無い") }
     return text
