@@ -123,9 +123,17 @@ extension JSONValue {
 
   public var isNestedTooDeep: Bool { !fits() }
 
-  public var compactText: String {
+  public subscript(_ key: String) -> JSONValue? {
+    if case .object(let fields) = self { fields[key] } else { nil }
+  }
+
+  public var compactText: String { text(formatted: []) }
+
+  public var indentedText: String { text(formatted: .prettyPrinted) }
+
+  private func text(formatted format: JSONEncoder.OutputFormatting) -> String {
     let encoder = JSONEncoder()
-    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    encoder.outputFormatting = format.union([.sortedKeys, .withoutEscapingSlashes])
     guard let data = try? encoder.encode(self), let text = String(bytes: data, encoding: .utf8)
     else { preconditionFailure("JSON にできない値は無い") }
     return text

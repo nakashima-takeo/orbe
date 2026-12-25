@@ -151,7 +151,8 @@ public enum EventSource: Equatable, Sendable {
     case succeeded
   }
 
-  static let shortestWatchInterval = 10
+  public static let shortestWatchInterval = 10
+  public static let defaultWatchTimeoutSeconds = 10 * 60
 
   var kind: TriggerKind {
     switch self {
@@ -164,7 +165,7 @@ public enum EventSource: Equatable, Sendable {
   fileprivate static func readWatchCommand(_ fields: FieldReader) -> EventSource? {
     let line = CommandLineSpec.read(fields)
     let interval = fields.required("intervalSeconds")?.seconds(from: shortestWatchInterval)
-    let timeout = fields.optional("timeoutSeconds")?.seconds() ?? 10 * 60
+    let timeout = fields.optional("timeoutSeconds")?.seconds() ?? defaultWatchTimeoutSeconds
     let on = fields.required("on")?.choice(WatchCondition.self)
     guard let line, let interval, let on else { return nil }
     return .watchCommand(line, intervalSeconds: interval, timeoutSeconds: timeout, on: on)

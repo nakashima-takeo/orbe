@@ -77,7 +77,7 @@ enum HarnessPromptTemplate {
   private static func controlRule(workspaceId: UUID?) -> String {
     let workspace = workspaceId.map { "この会話の workspace の ID は `\($0.uuidString)` です。" } ?? ""
     return """
-      - Orbe のタブ・workspace・端末のエージェントの操作: MCP サーバー `\(HarnessControlMCPServer.serverName)` のツールを使用します。\
+      - Orbe のタブ・workspace・端末のエージェント・ジョブ（定期実行や自動化）の操作: MCP サーバー `\(HarnessControlMCPServer.serverName)` のツールを使用します。\
       この会話を動かしている Orbe に接続しています。\(workspace)\
       `spawn`・`spawn_agent`・`resume_agent` で `workspaceId` と `cwd` を省略すると、この会話の場所ではなく、\
       利用者が表示している workspace と、そこで選択しているタブのフォルダが対象になります。\

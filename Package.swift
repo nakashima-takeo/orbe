@@ -37,6 +37,10 @@ let package = Package(
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .target(
+      name: "OrbeControlClient",
+      swiftSettings: [.swiftLanguageMode(.v6)]
+    ),
+    .target(
       name: "OrbeSessionLog",
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
@@ -116,17 +120,17 @@ let package = Package(
     ),
     .executableTarget(
       name: "orbe-mcp",
-      dependencies: ["OrbePaths", "OrbeProcess"],
+      dependencies: ["OrbeControlClient", "OrbeJobCore", "OrbePaths", "OrbeProcess"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .executableTarget(
       name: "orbe-cli",
-      dependencies: ["OrbePaths", "OrbeSessionLog", "OrbeJobCore"],
+      dependencies: ["OrbeControlClient", "OrbePaths", "OrbeSessionLog", "OrbeJobCore"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .executableTarget(
       name: "orbe-report",
-      dependencies: ["OrbeProcess"],
+      dependencies: ["OrbeControlClient", "OrbeProcess"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .executableTarget(

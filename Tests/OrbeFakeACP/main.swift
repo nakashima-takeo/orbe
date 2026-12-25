@@ -275,7 +275,7 @@ final class FakeACPServer {
       .joined()
     session.resetCancel()
     Thread.detachNewThread {
-      switch runPromptScript(server: self, session: session, text: text) {
+      switch answerPrompt(server: self, session: session, text: text) {
       case .stop(let stopReason):
         self.sendResult(id: id, result: ["stopReason": stopReason])
       case .error(let code, let message, let data):

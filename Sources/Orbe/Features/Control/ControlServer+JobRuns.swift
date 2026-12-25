@@ -26,7 +26,7 @@ extension ControlServer {
   @MainActor
   static func listPlannedRuns(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let scope = try jobScope(p)
-    let days = try p.optionalInt("days", in: 1...366) ?? 7
+    let days = try p.int("days", within: JobLimits.planDays)
     let plans = try jobs.plannedRuns(
       in: scope, within: TimeInterval(days * 24 * 60 * 60), limit: longestPlanList)
     return [
@@ -65,8 +65,6 @@ extension ControlServer {
     return ["runId": try jobs.start(key, params: params).uuidString]
   }
 
-  private static let largestPayload = 256 * 1024
-
   @MainActor
   static func emitEvent(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let workspace = try p.workspaceId()
@@ -76,8 +74,8 @@ extension ControlServer {
     if payload.isNestedTooDeep {
       throw p.invalid("payload", JSONReadError.nestedTooDeep.reason)
     }
-    guard payload.compactText.utf8.count <= largestPayload else {
-      throw p.invalid("payload", "larger than \(largestPayload) bytes")
+    guard payload.compactText.utf8.count <= JobLimits.emittedPayloadBytes else {
+      throw p.invalid("payload", "larger than \(JobLimits.emittedPayloadBytes) bytes")
     }
     let emitted = try jobs.emit(event, payload: payload, in: workspace)
     return ["triggers": emitted.map(JobRunControlJSON.emitted)]
@@ -89,7 +87,7 @@ extension ControlServer {
   static func listJobRuns(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let scope = try jobScope(p)
     let before = try p.optionalInt("before")
-    let limit = try p.optionalInt("limit", in: 1...500) ?? 50
+    let limit = try p.int("limit", within: JobLimits.runsPerPage)
     let page = try jobs.history(in: scope, before: before, limit: limit)
     let waits = try jobs.waits()
     var result: [String: Any] = [
@@ -102,19 +100,18 @@ extension ControlServer {
 
   @MainActor
   static func getJobRun(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
-    try detail(
-      of: try p.runId(), in: jobs, includesWholePayload: try p.optionalBool("fullPayload") ?? false)
+    try detail(of: try p.runId(), in: jobs, isFull: try p.optionalBool("full") ?? false)
   }
 
   @MainActor
   private static func detail(
-    of run: UUID, in jobs: JobRunner, includesWholePayload: Bool = false
+    of run: UUID, in jobs: JobRunner, isFull: Bool = false
   ) throws -> [String: Any] {
     let detail = try jobs.detail(of: run)
     return [
       "run": JobRunControlJSON.detail(
         detail, waits: try jobs.waits()[run] ?? [], quotaWaits: jobs.quotaWaits(of: run),
-        includesWholePayload: includesWholePayload),
+        isFull: isFull),
       "waitingRuns": jobs.runs.waitingRuns(in: .job(detail.summary.job)).count,
     ]
   }
@@ -149,7 +146,7 @@ extension ControlServer {
       run = try p.runId()
       let step = try p.optionalString("stepId")
       let attempt = try p.optionalInt("attempt")
-      let tailBytes = try p.optionalInt("tailBytes", in: 1...StepOutput.limit) ?? 16_384
+      let tailBytes = try p.int("tailBytes", within: JobLimits.logTailBytes)
       if attempt != nil, step == nil { throw p.missing("stepId") }
       range = RunLogRange(step: step, attempt: attempt, tailBytes: tailBytes)
     } catch {

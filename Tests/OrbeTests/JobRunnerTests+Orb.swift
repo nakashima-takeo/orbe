@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 extension JobRunnerTests {
-  private func serveOrb() {
+  func serveControl() {
     let target = FakeControlTarget()
     let server = ControlServer.shared
     server.start(target: target)
@@ -18,7 +18,7 @@ extension JobRunnerTests {
   }
 
   @discardableResult
-  private func orb(
+  func orb(
     _ args: [String], status: Int32 = 0, file: StaticString = #filePath, line: UInt = #line
   ) -> ControlProcess.Outcome {
     let outcome = ControlProcess.run(
@@ -30,14 +30,14 @@ extension JobRunnerTests {
     return outcome
   }
 
-  private func rows(_ text: String) -> [[String]] {
+  func rows(_ text: String) -> [[String]] {
     text.split(separator: "\n").map { $0.split(separator: "\t").map(String.init) }
   }
 
   func testOrbInACommandReachesTheOrbeThatRunsTheJob() throws {
     try ControlProcess.stageBundle()
     openRunner()
-    serveOrb()
+    serveControl()
     let script = """
       [ "$ORBE_SOCK" = '\(ControlServer.shared.socketPath)' ] || exit 9
       unset ORBE_STATE_DIR
@@ -53,7 +53,7 @@ extension JobRunnerTests {
 
   func testTheExitCodeOfWaitTellsHowTheRunEnded() throws {
     openRunner()
-    serveOrb()
+    serveControl()
     let gate = try CommandGate()
     try register("passing", steps: [Self.shell("a", gate.wait)])
     try register(
@@ -79,7 +79,7 @@ extension JobRunnerTests {
 
   func testAFailedRunCanBeReadAndResumed() throws {
     openRunner()
-    serveOrb()
+    serveControl()
     try register(
       "job", ["params": ["n": ["type": "number"]]],
       steps: [
@@ -110,30 +110,59 @@ extension JobRunnerTests {
 
   func testALargePayloadIsShownOnlyOnRequest() throws {
     openRunner()
-    serveOrb()
+    serveControl()
     try register("job", ["triggers": [Self.event()]], steps: [Self.shell("a", "true")])
-    func shown(_ count: Int, _ options: [String] = []) throws -> (ControlProcess.Outcome, String) {
-      let payload = "\"\(String(repeating: "x", count: count))\""
-      let run = rows(orb(["emit", "pushed", "--payload", payload]).stdout)[0][3]
-      XCTAssertEqual(try ended(XCTUnwrap(UUID(uuidString: run))).status, .succeeded)
-      return (orb(["show", run] + options), "\npayload: \(payload)\n")
+    func payload(_ bytes: Int) -> JSONValue { .string(String(repeating: "x", count: bytes - 2)) }
+    func startWithPayload(_ bytes: Int) throws -> UUID {
+      _ = try emit(payload(bytes))
+      return try XCTUnwrap(runs(of: "job").last).id
     }
 
-    let (fitting, small) = try shown(16_382)
-    XCTAssertTrue(fitting.stdout.contains("\(small)payloadBytes: 16384\n"))
+    try checkOmission(
+      "payload", text: { payload($0).compactText }, start: startWithPayload)
+  }
 
-    let (omitted, _) = try shown(16_383)
-    XCTAssertFalse(omitted.stdout.contains("\npayload: "))
-    XCTAssertTrue(omitted.stdout.contains("\npayloadBytes: 16385\n"), omitted.stdout)
-    XCTAssertTrue(omitted.stderr.contains("--full-payload"), omitted.stderr)
+  func testLargeParamsAreShownOnlyOnRequest() throws {
+    openRunner()
+    serveControl()
+    try register("job", ["params": ["text": JobFields()]], steps: [Self.shell("a", "true")])
+    func params(_ bytes: Int) -> [String: JSONValue] {
+      ["text": .string(String(repeating: "x", count: bytes - #"{"text":""}"#.utf8.count))]
+    }
 
-    let (whole, large) = try shown(200_000, ["--full-payload"])
-    XCTAssertTrue(whole.stdout.contains(large))
+    try checkOmission(
+      "params", text: { JSONValue.object(params($0)).compactText },
+      start: { try start("job", params($0)) })
+  }
+
+  private func checkOmission(
+    _ name: String, text: (Int) -> String, start: (Int) throws -> UUID
+  ) throws {
+    let limit = JobLimits.shownValueBytes
+    func show(_ run: UUID, _ options: [String] = []) throws -> ControlProcess.Outcome {
+      XCTAssertEqual(try ended(run).status, .succeeded)
+      return orb(["show", run.uuidString] + options)
+    }
+
+    let fitting = try show(start(limit))
+    XCTAssertTrue(
+      fitting.stdout.contains("\n\(name): \(text(limit))\n\(name)Bytes: \(limit)\n"), name)
+    XCTAssertEqual(fitting.stderr, "")
+
+    let large = try start(limit + 1)
+    let omitted = try show(large)
+    XCTAssertFalse(omitted.stdout.contains("\n\(name): "), name)
+    XCTAssertTrue(omitted.stdout.contains("\n\(name)Bytes: \(limit + 1)\n"), omitted.stdout)
+    XCTAssertEqual(omitted.stderr, "\(name) omitted (pass --full)\n")
+
+    let whole = try show(large, ["--full"])
+    XCTAssertTrue(whole.stdout.contains("\n\(name): \(text(limit + 1))\n"), name)
+    XCTAssertEqual(whole.stderr, "")
   }
 
   func testAPayloadNestedToTheLimitCanBeReadBack() throws {
     openRunner()
-    serveOrb()
+    serveControl()
     try register("job", ["triggers": [Self.event()]], steps: [Self.shell("a", "true")])
     let payload = String(repeating: "[", count: 64) + String(repeating: "]", count: 64)
     let run = rows(orb(["emit", "pushed", "--payload", payload]).stdout)[0][3]
@@ -153,7 +182,7 @@ extension JobRunnerTests {
 
   func testRegisteringTellsWhichTriggersStayStopped() throws {
     openRunner()
-    serveOrb()
+    serveControl()
     try registerWithAStoppedTrigger()
     let definition = orb(["get", "job"]).stdout
 
@@ -171,7 +200,7 @@ extension JobRunnerTests {
 
   func testAStoppedTriggerIsShownUntilTheJobIsEnabled() throws {
     openRunner()
-    serveOrb()
+    serveControl()
     try registerWithAStoppedTrigger()
 
     let reason = "started 100 times in 10 minutes"
@@ -190,7 +219,7 @@ extension JobRunnerTests {
 
   func testEmitTellsWhatEachTriggerDid() throws {
     openRunner()
-    serveOrb()
+    serveControl()
     for (job, when) in [("deploy", "trigger.payload.n > 1"), ("log", "trigger.payload.n == 1")] {
       try register(
         job, ["triggers": [Self.event(["when": when])]],
@@ -216,7 +245,7 @@ extension JobRunnerTests {
 
   func testRunsShowsPageByPageWhatEachRunWaitsFor() throws {
     openRunner()
-    serveOrb()
+    serveControl()
     let gate = try CommandGate()
     let port: JobFields = ["resources": ["port"]]
     try register("holder", port, steps: [Self.shell("a", gate.wait)])
@@ -241,7 +270,7 @@ extension JobRunnerTests {
 
   func testShowTellsWhereAndWhyTheWorktreeIsKept() throws {
     _ = try openRepository()
-    serveOrb()
+    serveControl()
     try register("job", Self.location(), steps: [Self.shell("a", "false")])
     let run = try start("job")
     let worktree = try settledWorktree(of: run)
@@ -256,7 +285,7 @@ extension JobRunnerTests {
 
   func testAWaitCutOffByTheEndOfOrbeSaysSo() throws {
     openRunner()
-    serveOrb()
+    serveControl()
     let gate = try CommandGate()
     try register("job", steps: [Self.shell("a", gate.wait)])
     let run = try start("job")
@@ -279,7 +308,7 @@ extension JobRunnerTests {
 
   func testTheLongestOutputsAreReadableFromTheNewestAttempt() throws {
     openRunner()
-    serveOrb()
+    serveControl()
     try register("job", steps: [JobStoreTests.command("a")])
     let job = try JobStoreTests.define("job")
     var stored = StoredJobRunner(runner.store, now: Date())
@@ -301,67 +330,5 @@ extension JobRunnerTests {
     XCTAssertEqual(text?.utf8.count, StepOutput.limit)
     XCTAssertLessThan(attempts.count, 3)
     XCTAssertEqual(log?["truncated"] as? Bool, true)
-  }
-
-  func testPlannedRunsCanBeOperated() throws {
-    openRunner { JobStoreTests.base }
-    serveOrb()
-    let rule: JobFields = ["kind": "interval", "minutes": 60, "from": "2027-01-15T00:00:00Z"]
-    try register(
-      "job", ["triggers": [["id": "hourly", "kind": "schedule", "rule": rule]]],
-      steps: [Self.shell("a", "true")])
-    func plans() -> [String: [String]] {
-      let plans = rows(orb(["plans", "job", "--days", "1"]).stdout)
-      return Dictionary(uniqueKeysWithValues: plans.map { ($0[3], Array($0[4...5])) })
-    }
-    let times = plans().keys.sorted()
-    func operate(_ action: String, _ time: Int, _ more: [String] = []) -> String {
-      orb([action, "job", "--trigger", "hourly", "--at", times[time]] + more).stdout
-    }
-
-    for time in [0, 1] { _ = operate("hold", time) }
-    _ = operate("release", 1)
-    _ = operate("skip", 2)
-    _ = operate("reschedule", 3, ["--to", times[4]])
-    let run = operate("run-now", 5).trimmingCharacters(in: .newlines)
-
-    let changed = plans()
-    XCTAssertEqual(
-      (0...5).map { changed[times[$0]] },
-      [
-        [times[0], "held"], [times[1], "planned"], [times[2], "skipped"], [times[4], "planned"],
-        [times[4], "planned"], [times[5], "started"],
-      ])
-    orb(["wait", run])
-  }
-
-  func testStepsAndRunsCanBeOperated() throws {
-    openRunner()
-    serveOrb()
-    let gate = try CommandGate()
-    try register(
-      "job", ["concurrency": ["kind": "queue"]],
-      steps: [
-        Self.shell("a", gate.wait), Self.shell("b", "true", ["dependsOn": ["a"]]),
-        Self.shell("c", "true", ["dependsOn": ["b"]]),
-        Self.shell("d", "true", ["dependsOn": ["c"]]),
-      ])
-    let (started, waiting) = (try start("job"), try start("job"))
-    let run = started.uuidString
-
-    for (action, step) in [("hold", "b"), ("hold", "c"), ("release", "c"), ("skip", "d")] {
-      orb([action, run, "--step", step])
-    }
-    let steps = try stored(started).steps
-    XCTAssertEqual(["b", "c", "d"].map { steps[$0]?.mark }, [.hold, nil, .skip])
-
-    XCTAssertEqual(orb(["open-conversation", run, "--step", "b"]).stdout, "7\n")
-    orb(["open-conversation", run, "--step", "none"], status: 1)
-
-    XCTAssertEqual(orb(["cancel-waiting", "job"]).stdout, "ok: cancel-waiting job (runs: 1)\n")
-    XCTAssertEqual(try stored(waiting).status, .cancelled)
-
-    orb(["cancel", run])
-    XCTAssertTrue(orb(["wait", run], status: 4).stdout.hasPrefix("cancelled\t"))
   }
 }

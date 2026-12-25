@@ -1,5 +1,6 @@
 extension ControlServer {
   static let jobDefinitionVerbs: [String: ControlVerb] = [
+    "job_guide": ControlVerb(.connection(explainDefinitions)),
     "calendar_list": ControlVerb(
       ["calendarId": .string], .jobs(missing: "calendar", listCalendars)),
     "calendar_set": ControlVerb(
@@ -57,7 +58,7 @@ extension ControlServer {
       ["workspaceId": .workspaceId, "jobId": .string, "before": .int, "limit": .int],
       .jobs(missing: "job", listJobRuns)),
     "job_run_get": ControlVerb(
-      ["runId": .runId, "fullPayload": .bool], .jobs(missing: "run", getJobRun)),
+      ["runId": .runId, "full": .bool], .jobs(missing: "run", getJobRun)),
     "job_run_wait": ControlVerb(
       ["runId": .runId, "timeoutMs": .int], .connection(waitForJobRun)),
     "job_run_log": ControlVerb(

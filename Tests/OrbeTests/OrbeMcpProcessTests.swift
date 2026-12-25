@@ -1,3 +1,4 @@
+import Darwin
 import OrbeSessionLog
 import OrbeTestSupport
 import XCTest
@@ -45,6 +46,18 @@ final class OrbeMcpProcessTests: OrbeTestCase {
         description.utf16.count, claudeDescriptionLimit,
         "\(tool["name"] ?? "") の説明が claude の切る長さを超えている")
     }
+  }
+
+  func testEveryLaunchListsTheToolsInTheSameText() {
+    let request = #"{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}"#
+    let lists = (1...2).map { _ in
+      ControlProcess.run(
+        ControlProcess.executable("orbe-mcp"), [], env: ControlProcess.childEnv(),
+        stdin: request + "\n"
+      ).stdout
+    }
+    XCTAssertTrue(lists[0].contains("job_guide"), lists[0])
+    XCTAssertTrue(lists[0] == lists[1], "起動のたびに、並びが変わる")
   }
 
   func testToolsListDescriptionsMatchTheControlLimits() throws {
@@ -108,10 +121,17 @@ final class OrbeMcpProcessTests: OrbeTestCase {
 
   func testEveryArgumentTheToolsListIsReadByControl() throws {
     let control = try startControlProcess()
+    serveJobs(of: control)
     let tools = ControlProcess.mcpToolsList()
     XCTAssertFalse(tools.isEmpty, "tools/list が空")
+    func takesAnyValue(_ tool: String, _ key: String) -> Bool {
+      ControlServer.verbs[tool]?.params[key] == .json
+    }
     func value(ofKey key: String, type: Any?, matching: Bool) -> Any {
-      if key == "workspaceId" { return matching ? UUID().uuidString : 1 }
+      if ["workspaceId", "runId"].contains(key) { return matching ? UUID().uuidString : 1 }
+      if ["scheduledAt", "startsAt"].contains(key) {
+        return matching ? "2026-12-23T09:00:00+09:00" : 1
+      }
       switch type as? String {
       case "integer": return matching ? 999_999 : "x"
       case "boolean": return matching ? false : "x"
@@ -126,7 +146,7 @@ final class OrbeMcpProcessTests: OrbeTestCase {
       let schema = try XCTUnwrap(tool["inputSchema"] as? [String: Any])
       let properties = schema["properties"] as? [String: [String: Any]] ?? [:]
       let required = schema["required"] as? [String] ?? []
-      for (key, property) in properties {
+      for (key, property) in properties where !takesAnyValue(name, key) {
         var arguments: [String: Any] = [:]
         for other in required where other != key {
           arguments[other] = value(ofKey: other, type: properties[other]?["type"], matching: true)
@@ -177,5 +197,37 @@ final class OrbeMcpProcessTests: OrbeTestCase {
     XCTAssertTrue(full.contains("\n1\n"), "scrollback:true は画面外へ流れた行を含む")
     XCTAssertGreaterThan(
       full.count, visible.count, "scrollback:true の方が長い（両者が同じなら真偽が効いていない）")
+  }
+
+  func testACutConnectionIsReportedAndTheBridgeKeepsAnswering() throws {
+    let path = TestIsolation.stateDir.appendingPathComponent("control.sock").path
+    let listener = try bindTemporaryUnixListener(at: path)
+    let isDone = LockedBox(false)
+    let hasStopped = DispatchSemaphore(value: 0)
+    Thread.detachNewThread {
+      while !isDone.get() {
+        var arrival = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+        if poll(&arrival, 1, 20) > 0 { Darwin.close(accept(listener, nil, nil)) }
+      }
+      hasStopped.signal()
+    }
+    defer {
+      isDone.set(true)
+      hasStopped.wait()
+      Darwin.close(listener)
+      unlink(path)
+    }
+    let bridge = try startMcpSession()
+
+    for size in [10, 2_000_000] {
+      let reply = try bridge.call(
+        "send_text",
+        ["tabId": .number(1), "text": .string(String(repeating: "x", count: size))])
+      XCTAssertTrue(reply.isError)
+      XCTAssertTrue(reply.text.hasPrefix("connection closed "), "\(size): \(reply.text)")
+      XCTAssertTrue(reply.text.contains("Orbe may have quit"), "\(size): \(reply.text)")
+    }
+
+    _ = try bridge.awaitResult(of: bridge.send("ping"))
   }
 }

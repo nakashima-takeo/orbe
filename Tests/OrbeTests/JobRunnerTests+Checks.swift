@@ -21,9 +21,12 @@ extension JobRunnerTests {
     try value.write(toFile: path(name), atomically: true, encoding: .utf8)
   }
 
-  func check(_ job: String = "job", file: StaticString = #filePath, line: UInt = #line) {
+  func check(
+    _ job: String = "job", trigger: String = "w", file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
     let time = runner.now()
-    let trigger = TriggerAddress(job: JobStoreTests.key(job), trigger: "w")
+    let trigger = TriggerAddress(job: JobStoreTests.key(job), trigger: trigger)
     runner.tick()
     pumpMain(
       until: { runner.eventTriggers[trigger]?.state.lastCheck?.at == time },
@@ -61,6 +64,22 @@ extension JobRunnerTests {
     check()
     XCTAssertEqual(
       try settledRuns(of: "job").map { $0.result("a")?.output }, ["2|2|0", "3|3|0"])
+  }
+
+  func testAChangeThatDoesNotMatchTheConditionBecomesTheOneToCompareWith() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    try write("1")
+    try register(
+      "job", ["triggers": [watch(["when": "trigger.payload.output != '2'"])]],
+      steps: [Self.shell("a", "true")])
+    check()
+    for (value, starts) in [("2", 0), ("1", 1)] {
+      now += 60
+      try write(value)
+      check()
+      XCTAssertEqual(try settledRuns(of: "job").count, starts, value)
+    }
   }
 
   func testACommandStartsTheJobWhenItBeginsToSucceed() throws {

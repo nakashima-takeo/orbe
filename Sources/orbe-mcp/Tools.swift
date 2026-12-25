@@ -4,6 +4,10 @@ func obj(_ pairs: [(String, Any)]) -> [String: Any] { Dictionary(uniqueKeysWithV
 func strProp(_ desc: String) -> [String: Any] { ["type": "string", "description": desc] }
 func intProp(_ desc: String) -> [String: Any] { ["type": "integer", "description": desc] }
 func boolProp(_ desc: String) -> [String: Any] { ["type": "boolean", "description": desc] }
+func objectProp(_ desc: String) -> [String: Any] { ["type": "object", "description": desc] }
+func choiceProp(_ desc: String, _ choices: [String]) -> [String: Any] {
+  ["type": "string", "enum": choices, "description": desc]
+}
 func strArrayProp(_ desc: String) -> [String: Any] {
   ["type": "array", "items": ["type": "string"], "description": desc]
 }
@@ -13,6 +17,14 @@ func schema(_ props: [String: Any], required: [String] = []) -> [String: Any] {
 }
 
 let readOnlyAnnotation: (String, Any) = ("annotations", ["readOnlyHint": true])
+
+let waitOnlyTools: Set = ["wait_for_event", "job_run_wait"]
+
+let instructions =
+  "Orbe（この Mac の作業環境）のタブ・workspace・エージェントと、ジョブを操作する。"
+  + "ジョブは、コマンドと AI エージェントのステップをつないだ処理で、予定（cron・営業日）、コマンドの監視、"
+  + "イベント、ほかのジョブの完了で自動で起動する。定期実行や自動化を頼まれたら、job_guide で書き方を読み、"
+  + "job_dry_run で検証してから job_set で登録する。"
 
 let tools: [[String: Any]] =
   [
@@ -244,4 +256,4 @@ let tools: [[String: Any]] =
         ])
       ),
     ]),
-  ]
+  ] + jobTools

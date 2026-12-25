@@ -10,6 +10,7 @@ extension ControlWireTests {
     let ws = Self.workspace
     let target = Self.jobTarget
     return [
+      ("job_guide", [:]),
       ("calendar_list", ["calendarId": target]),
       ("calendar_set", ["definition": ["id": UUID().uuidString]]),
       ("calendar_delete", ["calendarId": target]),
@@ -66,7 +67,7 @@ extension ControlWireTests {
       ("job_start", with(["params": ["name": "x"]])),
       ("job_emit", ["workspaceId": Self.workspace, "event": "pushed", "payload": ["n": 1]]),
       ("job_run_list", job),
-      ("job_run_get", ["runId": Self.heldRun, "fullPayload": true]),
+      ("job_run_get", ["runId": Self.heldRun, "full": true]),
       ("job_run_wait", ["runId": Self.failedRun, "timeoutMs": 10]),
       ("job_run_log", ["runId": Self.failedRun, "stepId": "a"]),
       ("job_open_conversation", ["runId": Self.failedRun, "stepId": "a"]),

@@ -4,6 +4,17 @@ import OrbeJobCore
 extension ControlServer {
   private static let longestPlan = 1000
 
+  func explainDefinitions(id: Any?, params _: ControlParams, conn: Connection) {
+    let sections = JobGuide.sections.map {
+      ["title": $0.title, "lines": $0.lines] as [String: Any]
+    }
+    let examples = JobGuide.examples.map {
+      ["title": $0.title, "tool": $0.tool, "definition": $0.definition.controlValue]
+        as [String: Any]
+    }
+    conn.respond(id: id, result: .success(["sections": sections, "examples": examples]))
+  }
+
   private static func requireFound(_ isFound: Bool) throws -> [String: Any] {
     guard isFound else { throw JobStoreError.notFound }
     return ["ok": true]
@@ -125,7 +136,7 @@ extension ControlServer {
   static func dryRunJob(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
     let workspace = try p.workspaceId()
     let document = JSONValue.object(try p.jsonObject("definition"))
-    let days = try p.optionalInt("days", in: 1...366) ?? 31
+    let days = try p.int("days", within: JobLimits.dryRunDays)
     let result = try jobs.dryRun(
       document, in: workspace, within: TimeInterval(days) * 24 * 60 * 60, limit: longestPlan)
     var response: [String: Any] = [
