@@ -5,41 +5,68 @@ import XCTest
 @testable import Orbe
 
 final class AgentLauncherTests: OrbeTestCase {
-  private var bundled: URL!
-  private var runs: URL!
+  var bundled: URL!
+  var runs: URL!
 
   override func setUpWithError() throws {
     bundled = try XCTUnwrap(BundledResources.root).appendingPathComponent("agent-plugin")
     runs = TestScratch.caseDir.appendingPathComponent("install-runs.log")
-    try write(
-      "install.sh",
-      """
-      #!/bin/sh
-      echo run >> "\(runs.path)"
-      echo "start claude"
-      echo "installed claude"
-      """)
-    try FileManager.default.setAttributes(
-      [.posixPermissions: 0o755], ofItemAtPath: bundled.appendingPathComponent("install.sh").path)
+    try installStubScript()
     try write("plugins/orbe-agent-dev/mcp_config.json", "{}")
     try write("codex/orbe-agent-dev/.codex-plugin/plugin.json", "{}")
     AppStatePersistence.save(AppStateFile(agentPluginsInstalled: true))
   }
 
-  private func write(_ rel: String, _ text: String) throws {
+  func write(_ rel: String, _ text: String) throws {
     let url = bundled.appendingPathComponent(rel)
     try FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data(text.utf8).write(to: url)
   }
 
-  private var registeredDigest: String? { AppStatePersistence.load()?.registeredAgentPluginDigest }
+  func installStubScript(_ body: String? = nil) throws {
+    let defaultBody = """
+      for cli in "$@"; do
+        echo "start $cli"
+        if command -v "$cli" >/dev/null 2>&1; then
+          echo "installed $cli"
+        else
+          echo "skip-no-cli $cli"
+        fi
+      done
+      """
+    try write(
+      "install.sh",
+      """
+      #!/bin/sh
+      shift 5
+      echo "$*" >> "\(runs.path)"
+      \(body ?? defaultBody)
+      """)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o755], ofItemAtPath: bundled.appendingPathComponent("install.sh").path)
+  }
+
+  var registeredDigests: [String: String]? {
+    AppStatePersistence.load()?.registeredAgentPluginDigests
+  }
+
+  var invocations: [[String]] {
+    ((try? String(contentsOf: runs, encoding: .utf8)) ?? "")
+      .split(separator: "\n")
+      .map { $0.split(separator: " ").map(String.init) }
+  }
+
+  private var registeredDigest: String? {
+    registeredDigests?["claude"]
+  }
 
   private var runCount: Int {
-    ((try? String(contentsOf: runs, encoding: .utf8)) ?? "").split(separator: "\n").count
+    invocations.count
   }
 
   func testInstallerRunsOnlyOnLaunchesWhosePackageContentsChanged() throws {
+    _ = try stageFakeAgent("claude")
     let launcher = AgentLauncher()
     launcher.registersPlugin = true
 
@@ -62,6 +89,7 @@ final class AgentLauncherTests: OrbeTestCase {
   }
 
   func testIsolatedLauncherNeitherMaterializesNorRegisters() throws {
+    _ = try stageFakeAgent("claude")
     let launcher = AgentLauncher()
     XCTAssertFalse(launcher.registersPlugin, "ORBE_STATE_DIR を持つ Orbe は既定で登録しない")
 
