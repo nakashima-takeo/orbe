@@ -24,6 +24,13 @@ final class WorktreeCleanRowRenderTests: SnapshotTestCase {
       message: "損失の内訳が描かれていない")
   }
 
+  func testSubmoduleCommitsAreNamedByWhereTheyAreMissing() {
+    let text = { WorktreeCleanChip.text(.submoduleCommits($0), LocalizationStore(language: $1)) }
+    XCTAssertEqual(text(2, .ja), "サブモジュールの、リモートに無いコミット 2 件")
+    XCTAssertEqual(text(1, .en), "1 submodule commit not on a remote")
+    XCTAssertEqual(text(2, .en), "2 submodule commits not on a remote")
+  }
+
   /// 溢れた語（`overflowNotes`）がカーソル行の下部プレビューに描かれている。
   func testPreviewDrawsTheOverflowNotes() throws {
     try assertDraws(

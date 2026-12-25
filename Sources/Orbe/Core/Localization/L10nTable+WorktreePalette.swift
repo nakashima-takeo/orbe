@@ -88,16 +88,16 @@ extension L10n {
       "git 操作が進行中のため中止しました", "Stopped: a git operation is in progress"
     ),
     .worktreeCleanFailedSubmoduleCommitsOne: (
-      "サブモジュールの未 push のコミットが %lld 件に増えたため中止しました",
-      "Stopped: submodules now have %lld unpushed commit"
+      "サブモジュールの、リモートに無いコミットが %lld 件に増えたため中止しました",
+      "Stopped: submodules now have %lld commit not on a remote"
     ),
     .worktreeCleanFailedSubmoduleCommitsOther: (
-      "サブモジュールの未 push のコミットが %lld 件に増えたため中止しました",
-      "Stopped: submodules now have %lld unpushed commits"
+      "サブモジュールの、リモートに無いコミットが %lld 件に増えたため中止しました",
+      "Stopped: submodules now have %lld commits not on a remote"
     ),
     .worktreeCleanFailedSubmoduleUnverified: (
-      "サブモジュールの未 push のコミットを確認できないため中止しました",
-      "Stopped: couldn't check submodules for unpushed commits"
+      "サブモジュールの、リモートに無いコミットを確認できないため中止しました",
+      "Stopped: couldn't check submodules for commits not on a remote"
     ),
     .worktreeCleanFailedOwnCommitsOne: (
       "独自コミットが %lld 件に増えたため中止しました", "Stopped: there is now %lld own commit"
@@ -123,10 +123,10 @@ extension L10n {
     .worktreeCleanUntrackedOne: ("untracked %lld ファイル", "%lld untracked file"),
     .worktreeCleanUntrackedOther: ("untracked %lld ファイル", "%lld untracked files"),
     .worktreeCleanSubmoduleCommitsOne: (
-      "サブモジュールの未 push %lld 件", "%lld unpushed submodule commit"
+      "サブモジュールの、リモートに無いコミット %lld 件", "%lld submodule commit not on a remote"
     ),
     .worktreeCleanSubmoduleCommitsOther: (
-      "サブモジュールの未 push %lld 件", "%lld unpushed submodule commits"
+      "サブモジュールの、リモートに無いコミット %lld 件", "%lld submodule commits not on a remote"
     ),
     .worktreeCleanInProgress: ("%@ 進行中", "%@ in progress"),
     .worktreeCleanOnRemote: ("リモート反映済み", "On remote"),
