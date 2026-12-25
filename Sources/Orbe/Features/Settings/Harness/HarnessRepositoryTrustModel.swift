@@ -20,7 +20,7 @@ struct HarnessRepositoryTrustModel: Equatable {
 
   let state: State
   let targetName: String?
-  let orbePath: String?
+  let targetPath: String?
   let isGitScope: Bool
   let errorMessage: String?
   let plugins: HarnessExtensionPreviewSection<PluginCard>
@@ -50,10 +50,7 @@ struct HarnessRepositoryTrustModel: Equatable {
     let target = context.repositoryTarget
     self.errorMessage = errorMessage
     targetName = context.sanitizedTargetName
-    orbePath = target.map {
-      HarnessSettingsContext.abbreviateHomePath(
-        HarnessExtensionPackageReader.joinedPath($0.worktreeRoot, ".orbe"))
-    }
+    targetPath = target.map { HarnessSettingsContext.abbreviateHomePath($0.worktreeRoot) }
     isGitScope = target?.scope.kind == .git
     state = Self.state(target: target, config: config)
 

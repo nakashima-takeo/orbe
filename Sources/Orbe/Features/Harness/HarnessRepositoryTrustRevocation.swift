@@ -37,9 +37,7 @@ enum HarnessRepositoryTrustRevocation {
   static func remainingTrust(
     forPath path: String, config: HarnessConfigSnapshot
   ) -> (scope: HarnessRepositoryScope, basis: HarnessTrustBasis)? {
-    var st = stat()
-    guard stat(path, &st) == 0, st.st_mode & S_IFMT == S_IFDIR,
-      let target = HarnessRepositoryTarget.resolve(path: path),
+    guard let target = HarnessRepositoryTarget.resolve(existingFolder: path),
       let basis = config.trustBasis(of: target)
     else { return nil }
     return (target.scope, basis)

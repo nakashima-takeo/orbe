@@ -14,10 +14,9 @@ extension HarnessSession {
   static func launchBlocker(
     in folder: String, isTrusted: (HarnessRepositoryTarget) -> Bool
   ) -> HarnessHubError? {
-    var isDirectory: ObjCBool = false
-    guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory),
-      isDirectory.boolValue, let target = HarnessRepositoryTarget.resolve(path: folder)
-    else { return .folderMissing(folder) }
+    guard let target = HarnessRepositoryTarget.resolve(existingFolder: folder) else {
+      return .folderMissing(folder)
+    }
     return isTrusted(target) ? nil : .repositoryUntrusted(target)
   }
 

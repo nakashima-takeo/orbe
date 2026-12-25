@@ -30,6 +30,9 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     let ctrl = try controller(env)
     let model = ctrl.model
     XCTAssertEqual(model.state, .untrusted)
+    XCTAssertEqual(
+      model.targetPath, HarnessSettingsContext.abbreviateHomePath(env.target.worktreeRoot),
+      "信頼の対象になるリポジトリ全体の場所を示す")
     XCTAssertEqual(model.plugins.count, 1)
     XCTAssertEqual(model.standalone.hooks.count, 1)
     XCTAssertEqual(model.standalone.roles.count, 1)

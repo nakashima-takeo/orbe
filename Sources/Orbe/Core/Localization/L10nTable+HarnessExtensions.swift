@@ -89,9 +89,9 @@ extension L10n {
     ),
     .settingsHarnessRepoTrustTrustedNote: (
       "ここに書かれたフックや MCP サーバーのコマンドは、承認ポリシーに関わらず動きます。"
-        + "信頼を取り消すと、次に会話を始めるときや接続し直すときに、信頼するかを確認します。",
+        + "信頼を取り消すと、次に会話を始めるときや再開するときに、信頼するかを確認します。",
       "Commands in the hooks and MCP servers defined here run regardless of the approval policy. "
-        + "After you revoke trust, Orbe asks the next time a conversation starts or reconnects."
+        + "After you revoke trust, Orbe asks the next time a conversation starts or resumes."
     ),
     .settingsHarnessRepoTrustWorkspaceNote: (
       "workspace の場所なので、確認なしで信頼しています。ここに書かれたフックや MCP サーバーの"

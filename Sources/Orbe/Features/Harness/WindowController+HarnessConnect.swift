@@ -123,7 +123,7 @@ extension WindowController {
         draft: draft, environment: environment, failure: .repositoryUntrusted(target),
         pendingFirstInput: pendingFirstInput)
     case .resume(let saved, _):
-      body.applySavedConversation(saved, failure: .repositoryUntrusted(target))
+      body.failSavedConnectImmediately(saved, failure: .repositoryUntrusted(target))
     }
   }
 

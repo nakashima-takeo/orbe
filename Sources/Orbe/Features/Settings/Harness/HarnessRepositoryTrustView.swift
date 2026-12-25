@@ -48,8 +48,8 @@ struct HarnessRepositoryTrustView: View {
         HarnessExtensionPill(text: l10n.string(stateBadge.key), tone: stateBadge.tone)
         Spacer(minLength: 0)
       }
-      if let orbePath = model.orbePath {
-        Text(orbePath)
+      if let targetPath = model.targetPath {
+        Text(targetPath)
           .font(Font.theme.codeSmall)
           .foregroundStyle(Color.theme.textMuted)
           .lineLimit(1)

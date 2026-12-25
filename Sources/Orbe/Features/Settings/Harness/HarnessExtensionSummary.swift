@@ -71,7 +71,7 @@ struct HarnessExtensionSummary: Equatable {
 
   var repositoryElementCount: Int { repositoryPluginCount + repositoryStandaloneCount }
 
-  func repositoryTrustDetail(l10n: LocalizationStore) -> String? {
+  func repositoryTrustDetail(l10n: LocalizationStore) -> String {
     guard isConfigAvailable else { return l10n.string(.settingsHarnessExtDbUnavailable) }
     guard hasRepositoryTarget else { return l10n.string(.settingsHarnessExtTargetUnresolved) }
     if isRepositoryTrusted {
@@ -79,19 +79,17 @@ struct HarnessExtensionSummary: Equatable {
       return repositoryNeedsReview
         ? Self.joined([trusted, l10n.string(.settingsHarnessExtNeedsReview)]) : trusted
     }
-    let untrusted = l10n.string(.settingsHarnessExtUntrusted)
-    if repositoryElementCount > 0 {
-      var parts = [untrusted]
-      if repositoryPluginCount > 0 {
-        parts.append(l10n.format(.settingsHarnessExtCountPlugins, repositoryPluginCount))
-      }
-      if repositoryStandaloneCount > 0 {
-        parts.append(l10n.format(.settingsHarnessExtCountStandalone, repositoryStandaloneCount))
-      }
-      return Self.joined(parts)
+    var parts = [l10n.string(.settingsHarnessExtUntrusted)]
+    if repositoryPluginCount > 0 {
+      parts.append(l10n.format(.settingsHarnessExtCountPlugins, repositoryPluginCount))
     }
-    return repositoryNeedsReview
-      ? Self.joined([untrusted, l10n.string(.settingsHarnessExtNeedsReview)]) : nil
+    if repositoryStandaloneCount > 0 {
+      parts.append(l10n.format(.settingsHarnessExtCountStandalone, repositoryStandaloneCount))
+    }
+    if repositoryElementCount == 0, repositoryNeedsReview {
+      parts.append(l10n.string(.settingsHarnessExtNeedsReview))
+    }
+    return Self.joined(parts)
   }
 
   func pluginsDetail(l10n: LocalizationStore) -> String? {

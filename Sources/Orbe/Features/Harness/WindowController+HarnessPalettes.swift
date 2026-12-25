@@ -152,12 +152,12 @@ extension WindowController {
     guard let binding = openHarnessPopoverBinding, binding.tabId == tab.id else { return }
     let stream = tab.harnessBody?.hostView.streamModel
     let shouldDismissForDockPrompt = MainActor.assumeIsolated {
-      guard let stream, stream.hasDockPrompt else { return false }
-      switch model.overlay {
+      guard let stream else { return false }
+      return switch model.overlay {
       case .harnessModelPalette, .harnessApprovalPolicyPalette, .harnessSessionsPalette:
-        return true
-      default:
-        return false
+        stream.hasDockPrompt
+      case .harnessStashPopover: stream.asksTrust
+      default: false
       }
     }
     if shouldDismissForDockPrompt {

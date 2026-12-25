@@ -152,7 +152,7 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
   }
 
   private func workspaceRoot(_ root: String, covers target: HarnessRepositoryTarget) -> Bool {
-    guard let workspace = HarnessRepositoryTarget.resolve(path: root),
+    guard let workspace = HarnessRepositoryTarget.resolve(existingFolder: root),
       workspace.scope == target.scope
     else { return false }
     let reachesHomeDirectory =
