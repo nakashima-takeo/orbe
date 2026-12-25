@@ -68,7 +68,7 @@ extension JobRunnerTests {
     awaitFile("pid")
     pumpMain(
       until: {
-        (try? stored(held).status) == .held && (try? attempts(retry).first?.end) != nil
+        (try? stored(held).status) == .held && (try? attempts(retry).first?.endedAt) != nil
       }, "前提: 保留と、再試行までの間")
 
     let stopping = runner.beginShutdown()
@@ -180,7 +180,7 @@ extension JobRunnerTests {
     XCTAssertEqual(runs.map(\.status), [.cancelled, .cancelled])
     let reasons = try runs.map { try XCTUnwrap($0.steps["a"]?.reason) }
     XCTAssertNotEqual(reasons[0], reasons[1])
-    XCTAssertEqual(try attempts(unstarted).map(\.end?.reason), [reasons[1]])
+    XCTAssertEqual(try attempts(unstarted).map(\.reason), [reasons[1]])
     XCTAssertFalse(exists("ran"))
   }
 
@@ -235,7 +235,7 @@ extension JobRunnerTests {
 
     XCTAssertEqual(try ended(kept).status, .succeeded)
     for (id, name) in [(orphan, "orphan"), (unreadable, "unreadable")] {
-      let run = try XCTUnwrap(runner.store.run(id), name)
+      let run = try runner.store.summary(of: id)
       XCTAssertEqual(run.status, .cancelled, name)
       XCTAssertNotNil(run.reason, name)
       XCTAssertFalse(exists(name), name)

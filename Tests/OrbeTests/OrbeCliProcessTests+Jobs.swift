@@ -237,7 +237,7 @@ extension OrbeCliProcessTests {
       let key = JobKey(workspace: try XCTUnwrap(UUID(uuidString: there)), id: "caller")
       let run = try runner.start(key)
       pumpMain(
-        until: { (try? runner.store.run(run))?.endedAt != nil }, timeout: 20, "実行が終わらない")
+        until: { (try? runner.store.summary(of: run))?.endedAt != nil }, timeout: 20, "実行が終わらない")
       XCTAssertEqual(try runner.store.run(run)?.run.get().status, .succeeded)
       let disabled = try runner.jobs(in: .all).filter { !$0.isEnabled }.map(\.key)
       XCTAssertEqual(disabled, [JobKey(workspace: key.workspace, id: "target")])

@@ -48,8 +48,4 @@ extension JobStore {
   func referencedConversations() throws -> (conversations: Set<UUID>, since: Date) {
     try perform { try $0.referencedConversations() }
   }
-
-  func attempts(of step: StepAddress) throws -> [StepAttempt] {
-    try perform { try $0.attempts(of: step) }
-  }
 }

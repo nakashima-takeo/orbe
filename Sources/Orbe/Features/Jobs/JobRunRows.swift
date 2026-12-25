@@ -6,9 +6,6 @@ struct RunRow {
   let job: JobKey
   let caller: StepAddress?
   let status: JobRunStatus
-  let acceptedAt: Date
-  let startedAt: Date?
-  let endedAt: Date?
   let stage: String
   let waitingSince: Date?
   let cancelRequested: Bool

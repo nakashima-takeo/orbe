@@ -70,7 +70,7 @@ extension JobRunnerTests {
     }
 
     XCTAssertEqual(try ended(id).status, .failed)
-    XCTAssertEqual(try attempts(id).map(\.end?.succeeded), [false, false])
+    XCTAssertEqual(try attempts(id).map(\.succeeded), [false, false])
   }
 
   func testACommandWhoseChildKeepsTheOutputOpenSucceedsWithAReason() throws {
@@ -95,7 +95,7 @@ extension JobRunnerTests {
     XCTAssertEqual(run.statuses, ["open": .succeeded, "closed": .succeeded])
     XCTAssertEqual(run.result("open")?.output, "out")
     let reason = try XCTUnwrap(run.steps["open"]?.reason)
-    XCTAssertEqual(try attempts(id, "open").map(\.end?.reason), [reason])
+    XCTAssertEqual(try attempts(id, "open").map(\.reason), [reason])
     XCTAssertNil(run.steps["closed"]?.reason, "出力を閉じた子を止めても、出力は欠けない")
     assertGone(try pid(in: "child"))
   }
@@ -108,7 +108,7 @@ extension JobRunnerTests {
     }
     let (id, kept) = (try start("cancelled"), try start("kept"))
     pumpMain(
-      until: { [id, kept].allSatisfy { (try? attempts($0).first?.end) != nil } },
+      until: { [id, kept].allSatisfy { (try? attempts($0).first?.endedAt) != nil } },
       "前提: 1 回目が終わっている")
 
     try runner.cancel(id)

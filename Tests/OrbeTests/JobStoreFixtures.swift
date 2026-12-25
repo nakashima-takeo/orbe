@@ -6,6 +6,26 @@ import XCTest
 
 typealias JobFields = [String: Any]
 
+extension JobStore {
+  func summary(of run: UUID) throws -> RunSummary { try detail(of: run).summary }
+
+  func attempts(of step: StepAddress) throws -> [LoggedAttempt] {
+    let range = RunLogRange(step: step.step, attempt: nil, tailBytes: StepOutput.limit)
+    return try log(of: step.run, range).attempts
+  }
+}
+
+extension LoggedAttempt {
+  init(_ step: String, from startedAt: Date, to endedAt: Date, _ end: StepAttemptEnd) {
+    self.init(
+      step: step, number: 1, startedAt: startedAt, endedAt: endedAt, succeeded: end.succeeded,
+      reason: end.reason, exitCode: end.exitCode, conversation: nil,
+      output: end.output.map { OutputTail($0, bytes: StepOutput.limit) },
+      errorOutput: end.errorOutput.map { OutputTail($0, bytes: StepOutput.limit) },
+      json: end.json, jsonBytes: end.json?.compactText.utf8.count)
+  }
+}
+
 extension JobStoreTests {
   nonisolated static func define(
     _ id: String, _ fields: JobFields = [:], steps: [JobFields] = [command("a")]

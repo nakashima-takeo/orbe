@@ -66,9 +66,9 @@ extension JobStoreTests {
     let ended = try XCTUnwrap(reopened.run(run))
     XCTAssertThrowsError(try ended.run.get())
     XCTAssertEqual(ended.status, .failed)
-    XCTAssertEqual(ended.endedAt, Self.base)
+    XCTAssertEqual(try reopened.summary(of: run).endedAt, Self.base)
     XCTAssertEqual(
-      try reopened.attempts(of: StepAddress(run: run, step: "a")).map(\.end?.reason), ["exit 1"])
+      try reopened.attempts(of: StepAddress(run: run, step: "a")).map(\.reason), ["exit 1"])
     _ = try reopened.setJob(bad, in: Self.workspace, basedOn: jobs[0].version, now: Self.base)
     XCTAssertEqual(try reopened.jobs()[0].definition, .success(bad))
   }
@@ -93,7 +93,7 @@ extension JobStoreTests {
     try reopened.save(JobStateChanges(unreadableRuns: unfinished.unreadable), now: Self.hours(1))
 
     XCTAssertEqual(try reopened.unfinishedRuns().unreadable, [:])
-    for run in try [parent, child].map({ try XCTUnwrap(reopened.run($0)) }) {
+    for run in try [parent, child].map({ try reopened.summary(of: $0) }) {
       XCTAssertEqual(run.status, .cancelled)
       XCTAssertEqual(run.endedAt, Self.hours(1))
       XCTAssertNotNil(run.reason)
@@ -101,6 +101,6 @@ extension JobStoreTests {
     let called = try XCTUnwrap(reopened.run(child)).run.get()
     XCTAssertEqual(called.status, .cancelled, "読み戻した実行も、中断で終わっている")
     let log = try reopened.attempts(of: StepAddress(run: child, step: "a"))
-    XCTAssertEqual(log.map(\.end?.succeeded), [false], "動かした記録にも終わりが付く")
+    XCTAssertEqual(log.map(\.succeeded), [false], "動かした記録にも終わりが付く")
   }
 }

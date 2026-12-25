@@ -109,12 +109,6 @@ final class JobStoreTests: OrbeTestCase {
     let child = try runner.start(ask, calledBy: StepAddress(run: parent, step: "call"))
     try runner.operate(child) { $0.setWaitingInput(true, "asking") }
     try runner.operate(parent) { try $0.cancel(reason: "stopped") }
-    let params = try store.perform {
-      try $0.db.select("SELECT params_json FROM runs WHERE trigger_id = 'night'", []) {
-        try $0.requiredText(at: 0)
-      }
-    }
-    XCTAssertEqual(params.map { $0.hasSuffix(#","n":3}"#) }, [true])
     store.close()
 
     let reopened = openStore()
@@ -122,14 +116,28 @@ final class JobStoreTests: OrbeTestCase {
     let ids = [first, queued, parent, child]
     XCTAssertEqual(try reopened.unfinishedRuns().readable, runner.active.runs)
     XCTAssertEqual(runner.active.runs.map(\.id), ids, "受け付けた順")
-    let restored = try ids.map { try XCTUnwrap(reopened.run($0)) }
+    let restored = try ids.map { try reopened.summary(of: $0) }
     XCTAssertEqual(restored.map(\.status), [.running, .queued, .waitingInput, .waitingInput])
     XCTAssertEqual(
       restored.map(\.acceptedAt), [Self.base, Self.base, Self.hours(1), Self.hours(1)])
     XCTAssertEqual(restored.map(\.startedAt), [Self.base, nil, Self.hours(1), Self.hours(1)])
     XCTAssertEqual(
       try reopened.attempts(of: StepAddress(run: first, step: "ended")),
-      [StepAttempt(number: 1, startedAt: Self.base, endedAt: Self.hours(1), end: end)])
+      [LoggedAttempt("ended", from: Self.base, to: Self.hours(1), end)])
+  }
+
+  func testParamsAreSavedAsTheJSONTheyAreGivenIn() throws {
+    let store = openStore()
+    let job = try Self.define("job", ["params": ["n": ["type": "number"], "s": JobFields()]])
+    var runner = StoredJobRunner(store, now: Self.base)
+    _ = try runner.start(
+      job, inputs: JobValues(params: ["n": .number(3), "s": .string("x")], triggerKind: .manual))
+
+    let saved = try store.perform {
+      try $0.db.select("SELECT params_json FROM runs", []) { try $0.requiredText(at: 0) }
+    }
+
+    XCTAssertEqual(saved, [#"{"n":3,"s":"x"}"#])
   }
 
   func testOverwritingRequiresTheCurrentVersion() throws {

@@ -291,34 +291,12 @@ extension JobDatabase {
     return (Set(conversations), since)
   }
 
-  func attempts(of step: StepAddress) throws -> [StepAttempt] {
-    try db.select(
-      """
-      SELECT number, started_at, ended_at, outcome, reason, exit_code, output, output_truncated,
-        error_output, error_output_truncated, json
-      FROM step_attempts WHERE run_id = ?1 AND step_id = ?2 ORDER BY number
-      """, Self.values(step)
-    ) { row in
-      let endedAt = row.optionalDate(at: 2)
-      let end = try endedAt.map { _ in
-        StepAttemptEnd(
-          succeeded: row.text(at: 3) == StepOutcome.succeeded.rawValue, reason: row.text(at: 4),
-          exitCode: row.optionalInt64(at: 5).map(Int.init),
-          output: row.text(at: 6).map { StepOutput($0, isTruncated: row.int(at: 7) == 1) },
-          errorOutput: row.text(at: 8).map { StepOutput($0, isTruncated: row.int(at: 9) == 1) },
-          json: try row.text(at: 10).map { try JSONValue(text: $0) })
-      }
-      return StepAttempt(
-        number: row.int(at: 0), startedAt: row.date(at: 1), endedAt: endedAt, end: end)
-    }
-  }
-
   private func runs(_ clause: String, _ values: [SQLiteValue]) throws -> [StoredRun] {
     let rows = try db.select(
       """
-      SELECT id, workspace_id, job_id, caller_run, caller_step, status, accepted_at, started_at,
-        ended_at, stage, waiting_since, cancel_requested, reason, trigger_id, trigger_kind,
-        payload_json, params_json, definition_json, directory, carried_over
+      SELECT id, workspace_id, job_id, caller_run, caller_step, status, stage, waiting_since,
+        cancel_requested, reason, trigger_id, trigger_kind, payload_json, params_json,
+        definition_json, directory, carried_over
       FROM runs \(clause)
       """, values
     ) { row in
@@ -329,14 +307,13 @@ extension JobDatabase {
       return RunRow(
         id: try row.requiredUUID(at: 0),
         job: JobKey(workspace: try row.requiredUUID(at: 1), id: try row.requiredText(at: 2)),
-        caller: caller, status: try row.required(status, at: 5), acceptedAt: row.date(at: 6),
-        startedAt: row.optionalDate(at: 7), endedAt: row.optionalDate(at: 8),
-        stage: try row.requiredText(at: 9), waitingSince: row.optionalDate(at: 10),
-        cancelRequested: row.int(at: 11) == 1, reason: row.text(at: 12),
-        triggerID: try row.requiredText(at: 13), triggerKind: try row.requiredText(at: 14),
-        payload: row.text(at: 15), params: try row.requiredText(at: 16),
-        definition: try row.requiredText(at: 17), directory: row.text(at: 18),
-        isCarriedOver: row.int(at: 19) == 1)
+        caller: caller, status: try row.required(status, at: 5),
+        stage: try row.requiredText(at: 6), waitingSince: row.optionalDate(at: 7),
+        cancelRequested: row.int(at: 8) == 1, reason: row.text(at: 9),
+        triggerID: try row.requiredText(at: 10), triggerKind: try row.requiredText(at: 11),
+        payload: row.text(at: 12), params: try row.requiredText(at: 13),
+        definition: try row.requiredText(at: 14), directory: row.text(at: 15),
+        isCarriedOver: row.int(at: 16) == 1)
     }
     var definitions: [String: Result<JobDefinition, UnreadableContent>] = [:]
     func definition(_ json: String) -> Result<JobDefinition, UnreadableContent> {
@@ -349,8 +326,7 @@ extension JobDatabase {
       let steps = try steps(of: row.id)
       let definition = definition(row.definition)
       return StoredRun(
-        id: row.id, status: row.status, reason: row.reason,
-        acceptedAt: row.acceptedAt, startedAt: row.startedAt, endedAt: row.endedAt,
+        id: row.id, status: row.status,
         run: Result { () throws(UnreadableContent) in
           try row.run(
             definition: definition.get(), steps: steps,

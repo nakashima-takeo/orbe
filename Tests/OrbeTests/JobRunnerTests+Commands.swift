@@ -116,7 +116,7 @@ extension JobRunnerTests {
       XCTAssertEqual(run.result(id)?.exitCode, failure.exitCode, id)
       let log = try attempts(run.id, id)
       XCTAssertEqual(log.count, failure.attempts, id)
-      for attempt in log { XCTAssertNotNil(attempt.end?.reason, id) }
+      for attempt in log { XCTAssertNotNil(attempt.reason, id) }
     }
   }
 
@@ -132,7 +132,7 @@ extension JobRunnerTests {
 
     XCTAssertEqual(run.status, .succeeded)
     XCTAssertEqual(run.result("b")?.output, "second")
-    XCTAssertEqual(try attempts(run.id).map(\.end?.succeeded), [false, true])
+    XCTAssertEqual(try attempts(run.id).map(\.succeeded), [false, true])
   }
 
   func testAReaderThatStopsEarlyFailsWithTheWayToAllowIt() throws {
