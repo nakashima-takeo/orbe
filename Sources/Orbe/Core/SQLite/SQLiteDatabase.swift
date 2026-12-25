@@ -89,6 +89,14 @@ final class SQLiteDatabase {
     }
   }
 
+  func withoutSaving<T>(_ body: () throws -> T) throws -> T {
+    try exec("PRAGMA cache_spill = OFF")
+    defer { try? exec("PRAGMA cache_spill = ON") }
+    try exec("BEGIN IMMEDIATE")
+    defer { if sqlite3_get_autocommit(handle) == 0 { try? exec("ROLLBACK") } }
+    return try body()
+  }
+
   fileprivate func failure(_ rc: Int32) -> SQLiteError {
     SQLiteError(code: rc, message: String(cString: sqlite3_errmsg(handle)))
   }
