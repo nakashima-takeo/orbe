@@ -5,7 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `GitRepo` 部分操作の並行競合・原子的 CAS・`index.lock`・一時ファイル非残留、およびファイル/ディレクトリ置換の境界テスト。
 extension GitRepoPartialTests {
   @MainActor
   func testConcurrentExternalIndexModificationIsCaughtByCASOnStageAndUnstage() throws {
@@ -40,7 +39,6 @@ extension GitRepoPartialTests {
     }
     XCTAssertTrue(fixture.pumpUntilHung(), "前提: hash-object の clean フィルタで止まっている")
 
-    // 実行中に外部から対象ファイルと別ファイルの index を書き換える。
     let externalOid = GitRunner.shared.runSync(
       ["hash-object", "-w", "--stdin"], cwd: fixture.root, stdin: Data("EXTERNAL\n".utf8)
     ).stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -136,7 +134,6 @@ extension GitRepoPartialTests {
       expectedWorktree: .digest(Data(SHA256.hash(data: worktreeBytes))),
       selection: .init(oldLines: [0], newLines: [0]))
 
-    // 1. smudge 中に作業ツリーが書き換わったら直前再照合で中止し外部変更と一時ファイル非残留を保つ。
     var failure1: GitWriteFailure?
     let done1 = expectation(description: "discard-worktree-race")
     fRepo.discardPartial(req, handle: .init(attended: true)) {
@@ -152,7 +149,6 @@ extension GitRepoPartialTests {
       try String(contentsOfFile: fixture.root + "/x.slow", encoding: .utf8), "EXTERNAL_WORKTREE\n")
     try assertNoPartialTempFiles(in: fixture.root)
 
-    // 2. index.lock 競合時は .reason で失敗し index を壊さない。
     let git = try repo.open()
     try repo.write("a.txt", "edited\n")
     let lockPath = repo.root + "/.git/index.lock"
@@ -215,10 +211,6 @@ extension GitRepoPartialTests {
     try assertNoPartialTempFiles(in: fixture.root)
   }
 
-  // MARK: - ファイル/ディレクトリ置換・ディレクトリパス境界
-
-  /// `ls-files -s -z -- :(literal)<dir>` が配下ファイルを返しても、ディレクトリパスや
-  /// ファイル→ディレクトリ置換（`D  foo` + `A  foo/bar.txt`）で配下エントリを誤一致させず `.unsupportedForPartial` を返す。
   func testDirectoryPathAndFileReplacedByDirectoryAreNotMatchedAsDescendantIndexEntry() throws {
     try repo.write("dir/child.txt", "c\n")
     try repo.write("foo", "head-file\n")
@@ -245,8 +237,6 @@ extension GitRepoPartialTests {
       .unsupportedForPartial)
   }
 
-  /// `HEAD` にディレクトリ `swap/` があり index で通常ファイル `swap` へ置き換えた（`A  swap`）場合、
-  /// `HEAD` の `tree` エントリは `.absent` として扱い、部分解除が成功する。
   func testUnstagePartialSucceedsWhenHeadHadDirectoryReplacedByFile() throws {
     try repo.write("swap/child.txt", "c\n")
     XCTAssertTrue(repo.git(["add", "swap/child.txt"]).isSuccess)

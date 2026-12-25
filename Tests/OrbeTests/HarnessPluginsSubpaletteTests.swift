@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 「プラグイン」サブパレットの一覧・詳細・役割の優先順編集の遷移、絞り込みの隔離、有効化の切替、
-/// 外部変更と DB 破損からの安全な復帰を守る。
-///
-/// 壊れると何が起きるか: 一覧の絞り込み文字列が詳細やピッカーへ持ち越される、無効化したプラグインの役割を
-/// 編集できてしまう、workspace の上書きを解除できない、編集中に対象が消えても古い画面に留まる。
 @MainActor
 final class HarnessPluginsSubpaletteTests: OrbeTestCase {
   typealias Fixture = ExtensionCatalogFixture
@@ -38,7 +33,6 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     env.palette.render.selected = try XCTUnwrap(ctrl.detailRows.firstIndex(of: row))
   }
 
-  /// 絞り込みは名前以外（キーワード）にも一致し、詳細への遷移と戻りでクエリを持ち越さない。
   func testListFilterDetailNavigationAndQueryIsolation() throws {
     let env = try makeEnv()
     defer { env.store.close() }
@@ -72,7 +66,6 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertNil(env.palette.activeSubpalette)
   }
 
-  /// グローバルの無効化で役割の編集行を隠し、workspace の上書きで再び有効にし、`⌫` で継承へ戻す。
   func testEnablementTogglesHideRolesAndClearWorkspaceOverride() throws {
     let env = try makeEnv()
     defer { env.store.close() }
@@ -104,7 +97,6 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertFalse(enablement.isEnabled)
   }
 
-  /// 役割の優先順編集はスコープを切り替えられ、外部からの無効化や、書込で分かった DB 破損で詳細へ戻る。
   func testRolePriorityScopeAndSafeReturn() throws {
     let env = try makeEnv(corruptible: true)
     defer { env.store.close() }
@@ -147,7 +139,6 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
       "汎用の DB 利用不可ではなく書込の失敗理由を出す")
   }
 
-  /// 優先順の編集面で変えた優先順は、詳細へ戻ったときの役割行の要約に反映する。
   func testRolePriorityChangeIsReflectedInDetailRow() throws {
     let env = try makeEnv()
     defer { env.store.close() }
@@ -166,7 +157,6 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertEqual(env.palette.render.selected, index, "戻り先は編集した役割の行")
   }
 
-  /// 優先順の編集中に対象のプラグインが消えたら一覧へ戻り、ピッカーの検索語を一覧の絞り込みへ持ち越さない。
   func testRemovedPluginWhileEditingReturnsToListWithoutPickerQuery() throws {
     let env = try makeEnv()
     defer { env.store.close() }
@@ -188,7 +178,6 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertEqual(ctrl.listRows, [.plugin("beta")])
   }
 
-  /// 信頼済みリポジトリのプラグインの役割を編集中に信頼が取り消されたら詳細へ戻り、未信頼の役割は編集対象に出さない。
   func testRevokedRepositoryTrustHidesRolesAndLeavesEditor() throws {
     let env = try HarnessPluginsTestEnv.make { _, orbe in
       let kit = orbe.appendingPathComponent("plugins/kit")
@@ -210,7 +199,6 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertTrue(ctrl.detailRows.contains(.untrustedGuide))
   }
 
-  /// 定義エラーのプラグインの詳細は、同梱要素を読めなかったことを空のプラグインと区別して示す。
   func testBrokenPluginDetailIsDistinguishedFromEmptyPlugin() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, _ in
       try Fixture.write(
@@ -232,8 +220,6 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertEqual(try info("empty").items?.isEmpty, true)
   }
 
-  /// 同名のユーザー層とリポジトリ層は、未信頼ではユーザー層が代表で候補の誘導を出し、
-  /// 信頼後はリポジトリ層がユーザー層を置き換える。
   func testUntrustedCandidateGuideAndTrustRoundTrip() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, orbe in
       try Fixture.write(

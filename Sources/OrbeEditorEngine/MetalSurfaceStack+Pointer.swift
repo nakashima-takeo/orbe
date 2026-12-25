@@ -1,16 +1,12 @@
 import AppKit
 import OrbeEditorCore
 
-/// 並びの当たり——押す・引く・離す・ホバー・ポインタの形。区画の中身の面への出来事は、面が受ける（→ `MetalTextView`）。
 extension MetalSurfaceStack {
-  /// 向き `axis` のつまみ（→ `thumb(_:in:)`。今の見せ方で）。
   func thumb(_ axis: StackThumb.Axis) -> (geometry: ScrollbarGeometry, rect: CGRect)? {
     guard overview == .thumbs else { return nil }
     return thumb(axis, in: currentShown())
   }
 
-  /// 見せ方 `shown` での、向き `axis` のつまみ（その向きにスクロールできないか、文書の形なら nil）。位置は描画スレッドが
-  /// 描いた位置と同じ式で出す（→ `StackThumb`）。
   private func thumb(_ axis: StackThumb.Axis, in shown: StackShown) -> (
     geometry: ScrollbarGeometry, rect: CGRect
   )? {
@@ -21,8 +17,6 @@ extension MetalSurfaceStack {
       position: shown.position, maximum: shown.scrollLimits.maximum)
   }
 
-  /// 点（並びの view の座標）の下のもの。つまみ・見出しと中身の置き方は、今の見せ方 1 つから描画スレッドと同じ式
-  /// （→ `StackGeometry.placement`）で出す。最後の区画の中身は並びの下端まで。
   func hit(at point: CGPoint) -> StackHit {
     guard !sections.isEmpty else { return .none }
     let shown = currentShown()
@@ -63,8 +57,6 @@ extension MetalSurfaceStack {
     }
   }
 
-  /// 並列区画の境（`.line` / `.gutter`）上の当たり。優先順: 畳み帯 → 飾り帯（`.gutter` のみ非インタラクティブ）→
-  /// 操作ガターボタン（`.gutter` のみ）→ リサイズ境。
   private func hitPairDivider(
     at point: CGPoint, left: MetalTextSurface, sectionTop: Double, band: Double, split: StackSplit
   ) -> StackHit {
@@ -84,7 +76,6 @@ extension MetalSurfaceStack {
     return .divider
   }
 
-  /// 境を強調表示するか（ドラッグ中、またはポインタが `.divider` 当たり上にある間）。
   func computeDividerHighlighted() -> Bool {
     if press?.isDivider == true { return true }
     guard let pointer else { return false }
@@ -92,7 +83,6 @@ extension MetalSurfaceStack {
     return false
   }
 
-  /// 境の強調状態を更新し、変化があれば再描画を予約する。
   private func updateDividerHighlight() {
     let next = computeDividerHighlighted()
     guard next != dividerHighlighted else { return }
@@ -100,10 +90,8 @@ extension MetalSurfaceStack {
     invalidate()
   }
 
-  /// 点の下の区画の面（区画の中身が面でなければ nil）。
   func surface(at point: CGPoint) -> MetalTextSurface? { hit(at: point).surface }
 
-  /// 区画 `index` の見出しか絵だけの区画の絵（見出しは描いているときだけ）。
   func entry(of hit: StackHit) -> (ZoneEntry, CGPoint)? {
     switch hit {
     case .header(let index, let point):
@@ -116,14 +104,12 @@ extension MetalSurfaceStack {
     }
   }
 
-  /// 当たり `hit` の押せる場所。
   func button(for hit: StackHit) -> (ZoneEntry, ZoneHits.Button)? {
     guard let (entry, local) = entry(of: hit), let button = entry.hits.button(at: local)
     else { return nil }
     return (entry, button)
   }
 
-  /// 並びが描いている絵 `zone` の押せる場所 `id` の、並びの view 座標での矩形（描いていなければ nil）。
   func buttonFrame(of id: AnyHashable, in zone: SurfaceZone) -> CGRect? {
     guard let index = indexByZone[ObjectIdentifier(zone)] else { return nil }
     let section = sections[index]
@@ -143,14 +129,8 @@ extension MetalSurfaceStack {
     return frame.offsetBy(dx: 0, dy: originY)
   }
 
-  // MARK: - 押す・引く・離す
-
-  /// 押してからこれ以上動けば、選べる文に重なる押せる場所から選択へ切り替える（`MouseSelection` と同じ 4pt）。
   private static let clickSlop: CGFloat = 4
 
-  /// 押した。点の下が並びのもの（区画の中身の面でないもの）なら受けて true——押せる場所は押下を覚え、絵の選べる文は
-  /// 押した回数と ⇧ で選び始め、余白は既に選択があれば解き、境はダブルクリックを知らせるか引き始め、つまみは引き始める。
-  /// ⌃ の押下は右クリックのメニューに任せる。
   func mouseDown(_ event: NSEvent, at point: CGPoint) -> Bool {
     let hit = hit(at: point)
     switch hit {
@@ -203,8 +183,6 @@ extension MetalSurfaceStack {
     return true
   }
 
-  /// 引いた。並びのものを押していれば受けて true——選べる文に重なる押せる場所は 4pt を越えて動けば選択へ切り替え、
-  /// 絵の選べる文は選択を点まで伸ばし、境は左の面の幅を、つまみは並びのその向きの位置を、点から出す。
   func mouseDragged(to point: CGPoint) -> Bool {
     guard let press else { return false }
     switch press {
@@ -235,7 +213,6 @@ extension MetalSurfaceStack {
     return true
   }
 
-  /// 離した。並びのものを押していれば受けて true——押せる場所は、同じ押せる場所の上で離したときだけ載せる側へ知らせる。
   func mouseUp(at point: CGPoint) -> Bool {
     guard let press else { return false }
     self.press = nil
@@ -274,14 +251,12 @@ extension MetalSurfaceStack {
     return true
   }
 
-  /// 押している間に窓から外れた（mouse-up が届かない）。ポインタとホバーも外す。
   func cancelPress() {
     press = nil
     hover(at: nil)
     invalidate()
   }
 
-  /// 面 `surface` が外れた・閉じられたときに、その面を参照する並列中央の押下を解除する。
   func cancelPress(for surface: MetalTextSurface) {
     switch press {
     case .pairFold(let left, _, _) where left === surface,
@@ -292,7 +267,6 @@ extension MetalSurfaceStack {
     }
   }
 
-  /// つまみの操作の状態（描画スレッドが、つまみの濃さと色を決める）。
   var thumbInput: OverviewInput {
     var input = OverviewInput()
     input.hovering = pointer != nil
@@ -301,24 +275,16 @@ extension MetalSurfaceStack {
     return input
   }
 
-  // MARK: - ホバーとポインタの形
-
-  /// ポインタの下で当たりかホバーの状態が位置とともに変わりうるもの（見出し・絵だけの区画）があってポインタが並びの上に
-  /// あるか、ホバー中の押せる場所か境の強調があるか。
   var hasInteractivePointerTargets: Bool {
     hoveredButton != nil || dividerHighlighted
       || (pointer != nil && (!headers.isEmpty || !pictureIndices.isEmpty))
   }
 
-  /// ポインタ（並びの view の座標。外なら nil）の下へ、見出しと絵だけの区画の押せる場所・境の強調・並列中央の畳み帯と
-  /// 操作ガターボタンのホバーを移す（→ `hover(at:hit:)`）。
   @discardableResult
   func hover(at point: CGPoint?) -> MetalTextSurface? {
     hover(at: point, hit: point.map(hit(at:)))
   }
 
-  /// ポインタ `point` とその下の当たり `hit` へホバーを移す。並列中央のホバーを左面へ直接適用したときは、その左面を返す。
-  /// 移す間に起きた確定はポインタを引き直さない（今のポインタで引いている最中なので。→ `SurfacePlace.pointerScope`）。
   @discardableResult
   func hover(at point: CGPoint?, hit currentHit: StackHit?) -> MetalTextSurface? {
     var stackHovered: MetalTextSurface?
@@ -359,11 +325,8 @@ extension MetalSurfaceStack {
     return stackHovered
   }
 
-  /// 点の下が並びのものなら、そのポインタの形（→ `cursor(for:)`）。
   func cursor(at point: CGPoint) -> NSCursor? { cursor(for: hit(at: point)) }
 
-  /// 当たり `hit` が並びのものなら、そのポインタの形（押せる場所は載せる側が決めた形、絵の選べる文は I ビーム、境は左右の
-  /// 矢印、並列中央の畳み帯・ガターボタンは指、ほかは矢印）。区画の中身の面の上なら nil。
   func cursor(for hit: StackHit) -> NSCursor? {
     if press?.isDivider == true { return .resizeLeftRight }
     switch hit {

@@ -3,10 +3,6 @@ import Foundation
 @testable import Orbe
 
 extension WorktreeCreateBaseTests {
-  /// `main` / `feat` / `stale` を持つ origin（`origin.git`）と、手元の clone（`local`）と、origin を進める clone（`other`）の組。
-  /// 手元の remote 追跡 ref は**わざと古いまま**にする。`mine` は upstream の無い手元だけのローカルブランチ（着地を待たない題材）、
-  /// `stale` は origin を追跡する手元のブランチ（分冊 `+Refresh` の題材）。複製の後、`local` と `other` の origin を
-  /// 複製の中の `origin.git` へ向け直す。
   nonisolated(unsafe) static let pair = GitFixtureTemplate(name: "orbe-wtbase", build: buildPair)
 
   private nonisolated static func buildPair(_ dir: URL) throws {
@@ -46,13 +42,10 @@ extension WorktreeCreateBaseTests {
       try git(["push", "-q", "-u", "origin", branch], in: other)
     }
 
-    // ここまでを手元へ取り込み、`origin/HEAD` を据える（通常の clone と同じ形）。
     try git(["fetch", "-q", "origin"], in: local)
     try git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], in: local)
-    // `stale` は origin を追跡する手元のブランチ（checkout していない＝Local branch 行の題材）。
     try git(["branch", "-q", "--track", "stale", "origin/stale"], in: local)
 
-    // 以降の origin 側の前進は手元に入らない＝手元の remote 追跡 ref は古い。
     for branch in ["main", "feat", "stale"] {
       try git(["checkout", "-q", branch], in: other)
       try commit("\(branch)-2", in: other)

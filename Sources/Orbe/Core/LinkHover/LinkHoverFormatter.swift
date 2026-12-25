@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 
-/// リンクホバープレビュー描画専用モデル（省略確定後の最終ラン列と危険文字有無のみを保持）。
 struct LinkHoverDisplay: Equatable {
   enum Tone: Equatable { case primary, secondary, muted, unsafe }
 
@@ -14,24 +13,19 @@ struct LinkHoverDisplay: Equatable {
   let hasUnsafe: Bool
 }
 
-/// ホバー表示用の URL 2 トーン分解・不可視文字トークン化・構造保護の中央省略（純ロジック）。
-/// 省略ロジックは `LinkHoverFormatter+Fitting.swift`・`LinkHoverFormatter+FileFitting.swift` に分離する。
 enum LinkHoverFormatter {
-  /// 省略・幅配分で不可分に扱う最小単位（通常書記素または `\u{XXXX}` トークン）。
   struct Unit: Equatable {
     let text: String
     let tone: LinkHoverDisplay.Tone
     let width: CGFloat
   }
 
-  /// パース済み URL の構造境界（`Parsed.units` 上のインデックス）。
   enum Kind: Equatable {
     case web(schemeEnd: Int, hostStart: Int, authorityEnd: Int)
     case file(hostEnd: Int, filenameStart: Int, filenameEnd: Int)
     case other
   }
 
-  /// パース・計測済みの中間表現。URL 変更時に 1 度だけ構築し、推定幅取得と省略で再利用する。
   struct Parsed: Equatable {
     let display: LinkHoverDisplay
     let kind: Kind
@@ -46,20 +40,16 @@ enum LinkHoverFormatter {
   private static let lriScalar: Unicode.Scalar = "\u{2066}"
   private static let pdiScalar: Unicode.Scalar = "\u{2069}"
 
-  /// 生 URL を 2 トーン＋不可視文字トークン列へ分解し、単位幅と実描画幅を計測して返す。
   static func parse(_ raw: String) -> Parsed {
     if let web = parseWeb(raw) { return web }
     if let file = parseFile(raw) { return file }
     return parseOther(raw)
   }
 
-  /// チップ全体の推定幅（実描画幅＋左右パディング・枠・余裕）。キャッシュ済み幅から O(1) で算出する。
   static func estimatedChipWidth(for parsed: Parsed) -> CGFloat {
     ceil(parsed.fullTextWidth + LinkHoverPlacement.horizontalChrome)
   }
 
-  /// 通常ランを URL 構文区切りおよび省略記号ごとに LRI…PDI で隔離し、区切り直後へ LRM を挿入する。
-  /// ゼロ幅文字のみを挿入するため実描画幅を変えず、強 RTL 文字混在時のコンポーネント間逆転を防ぐ。
   static func bidiIsolatedText(_ text: String) -> String {
     guard !text.isEmpty else { return "" }
     var out = String.UnicodeScalarView()
@@ -85,7 +75,6 @@ enum LinkHoverFormatter {
     return String(out)
   }
 
-  /// 実際の装飾ラン構成（`LinkHoverChip` と同一フォント・Bidi 隔離）を `CTLine` で測った実描画幅。
   static func measuredTextWidth(for runs: [LinkHoverDisplay.Run]) -> CGFloat {
     guard !runs.isEmpty else { return 0 }
     let attributed = NSMutableAttributedString(
@@ -118,8 +107,6 @@ enum LinkHoverFormatter {
     }
     return runs
   }
-
-  // MARK: - URL 種別分解（RFC 3986 ASCII 区切りを unicodeScalars 単位で探索）
 
   private static func parseWeb(_ raw: String) -> Parsed? {
     let schemeLength: Int

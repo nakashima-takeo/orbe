@@ -1,17 +1,11 @@
 import OrbeEditorCore
 
-/// 3 層差分の行の対応——変更区間を分解した小区間と、2 つの行の比べ（`HEAD → index` と `index → 作業ツリー`）の行の対応と、小区間を
-/// 対で割った列。
 struct LayeredCorrespondence: Equatable {
   let segments: [DiffLayers.Segment]
   let staged: LineCorrespondence
   let unstaged: LineCorrespondence
-  /// 小区間から対の行を除いた残り。ステージ済みだけ・未ステージだけの小区間は対で割り、重なりの小区間は、上段と下段の区間の列を
-  /// それぞれ余りの区間に替える。形は小区間の列と同じで、対の行の数え方は、小区間の外の行か、重なりの中の変わっていない行と
-  /// 同じになる。
   let remainders: [DiffLayers.Segment]
 
-  /// 2 つの比べの結果の対応（`stagedIndexValidLimit` は `DiffLayers.merge` へ渡す）。
   init(staged: LineComparison, unstaged: LineComparison, stagedIndexValidLimit: Int?) {
     self.init(
       segments: DiffLayers.merge(

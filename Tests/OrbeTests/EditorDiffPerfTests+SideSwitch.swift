@@ -6,12 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// diff の見せ方が替わる 1 回・diff から Files の同じ文書へ戻る 1 回・変更ファイルの一覧で次のファイルへ移る 1 回の main の
-/// スレッドの CPU 時間（壁時計は参考。`testOpeningAWorkingTreeDiff` と同じ測り方）。本文は `testOpeningASideBySideDiff` と
-/// 同じ（→ `sideDiffRepo`）。記録して、基準と比べる。
 extension EditorDiffPerfTests {
-  /// 並列で開いた diff の窓の幅を、本体の幅が並列の境の値の下（窓 1200。インライン）へ・上（窓 1400。並列）へ 1 回ずつ
-  /// 変える 1 回と、並列の diff から Files の同じ文書へ画面を替える 1 回を、3 回ずつ測る（消したファイルは Files に無い）。
   func testSwitchingASideBySideDiff() throws {
     let (repo, files) = try sideDiffRepo()
     let (tab, window) = diffWindow(repo, width: 1400)
@@ -57,9 +52,6 @@ extension EditorDiffPerfTests {
     }
   }
 
-  /// 2 つのファイル（1MB の Swift と、1 行が数千字の日本語の段落）の作業ツリー diff を、交互に 6 回開き直す 1 回（前の diff を
-  /// 外す分を含む）——並列（窓 1400）とインライン（窓 1200）で、前のファイルの文書が開いている文書の列に在るとき（先に
-  /// Files の列に開いておく）と無いとき。
   func testMovingToTheNextFileOfADiff() throws {
     let (repo, _) = try sideDiffRepo()
     let paths = ["big.swift", "big.md"]
@@ -91,7 +83,6 @@ extension EditorDiffPerfTests {
     }
   }
 
-  /// 窓の幅を `width` にして配置し（本体の幅が変わり、見せ方が決まり直す）、diff `diff` が並びを出し終えるまで main を回す。
   private func resize(_ window: NSWindow, width: CGFloat, _ diff: EditorDiff, _ name: String) {
     window.setContentSize(NSSize(width: width, height: window.frame.height))
     window.contentView?.layoutSubtreeIfNeeded()

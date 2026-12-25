@@ -4,7 +4,6 @@ import XCTest
 
 @testable import OrbeSessionLog
 
-/// `OrbeSessionLog` のテストの素材。時刻は基準からの秒で組み、同一性は sessionId だけ変える。
 enum Fixture {
   static let base = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -30,7 +29,6 @@ enum Fixture {
 }
 
 extension XCTestCase {
-  /// 呼ぶたびに別のディレクトリに置くログファイル URL（テストの作業ディレクトリの下）。
   func tempLogFile(_ name: String = "agent-sessions.jsonl") throws -> URL {
     let dir = TestScratch.caseDir.appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

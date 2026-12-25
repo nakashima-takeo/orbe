@@ -4,21 +4,14 @@ import XCTest
 
 @testable import Orbe
 
-/// 親の `setModel` の排他（ターン進行中・開始待ち中・他切替実行中の拒否）と、切替待機中の入力の保留を守る。
-///
-/// 壊れると何が起きるか: ターンの途中でモデルが入れ替わる、切替中に届いた入力が旧モデルで実行される。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// 親の `setModel` はターン進行中・開始待ち中・他切替実行中に拒否され、
-  /// 切替待機中に届いた入力は切替完了後に新モデルで開始される。
   func testSetModelExcludesConcurrentAndActiveTurnAndHoldsInboxUntilDone() throws {
-    // (1) ターン進行中・開始待ち中の拒否。
     let fakeHub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(kind: .claude))
     }
     defer { Support.shutdown(fakeHub) }
-    // 同一 MainActor ターン内で直後に呼び、ターン未開始（hasStartingInbox == true, turn == nil）での拒否を検証する。
     let (queuedReject, deliveredBeforeTurn) = try Support.awaitMain {
       fakeHub.submitHuman("!permission gate-model")
       let result = await fakeHub.setModel("fake-large", origin: .manual)
@@ -34,7 +27,6 @@ extension HarnessEngineTests {
     try fakeHub.answer(inquiryId: gate.id, with: .permission(optionId: "allow"))
     Support.waitForOutcomes(in: fakeHub, atLeast: 1)
 
-    // (2) 並行 setModel 拒否と切替待機中の受信箱保留 → 完了後に新モデルで実行。
     let reqFlag = TestScratch.caseDir.appendingPathComponent("sm-req.flag").path
     let replyFlag = TestScratch.caseDir.appendingPathComponent("sm-reply.flag").path
     let promptLog = TestScratch.caseDir.appendingPathComponent("sm-prompts.log").path

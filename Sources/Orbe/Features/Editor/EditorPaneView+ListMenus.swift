@@ -1,8 +1,6 @@
 import AppKit
 import OrbeEditorCore
 
-/// エクスプローラー・検索結果・開いているファイル（上のバーのボタンと ⌘P の一覧）の右クリックのメニューと、左の列の host と
-/// 上のバーの右クリックの振り分け。押した所の対象を一覧から受け、項目を決めるのはここだけ。
 extension EditorPaneView {
   func wireListMenus() {
     shell.updateExplorerLayout = { [weak self] change in
@@ -16,7 +14,6 @@ extension EditorPaneView {
     barHost.menuAt = { [weak self] point in self?.barMenu(at: point) }
   }
 
-  /// 左の列の host の点に出すメニュー（エクスプローラーと「未 push のコミット」の行。ほかの行の列のメニューは、その列の view が出す）。
   private func sideMenu(at point: NSPoint) -> NSMenu? {
     switch shell.panel {
     case .files: explorerMenu(at: point)
@@ -25,7 +22,6 @@ extension EditorPaneView {
     }
   }
 
-  /// 上のバーの点に出すメニュー（Files は今の項目のボタン、Changes はブランチ名の札、PR は PR の札の上だけ）。
   private func barMenu(at point: NSPoint) -> NSMenu? {
     guard let session = group?.editor else { return nil }
     switch session.screen {
@@ -41,9 +37,6 @@ extension EditorPaneView {
     }
   }
 
-  // MARK: - エクスプローラー
-
-  /// 一覧の外と行内入力の行では出さない。行の無い所は根が対象で、枠は付けない。
   private func explorerMenu(at point: NSPoint) -> NSMenu? {
     guard tree.isExplorerShown, let index = explorerLayout.rows.index(at: point) else { return nil }
     let rows = tree.rows
@@ -88,9 +81,6 @@ extension EditorPaneView {
     ])
   }
 
-  // MARK: - 開いているファイル
-
-  /// 開いている文書 `url` のメニュー。「ほか」と「すべて」が指すのは、今開いている文書。
   func openFileMenu(_ url: URL) -> NSMenu? {
     guard let session = group?.editor, session.document(at: url) != nil else { return nil }
     let open = session.documents.map(\.url)
@@ -109,8 +99,6 @@ extension EditorPaneView {
       copyPathItems(url, relative: path),
     ])
   }
-
-  // MARK: - 検索結果
 
   func searchResultMenu(_ row: ProjectSearch.Row) -> NSMenu {
     let path = row.id.path

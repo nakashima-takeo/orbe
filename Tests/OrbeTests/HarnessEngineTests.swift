@@ -4,22 +4,10 @@ import XCTest
 
 @testable import Orbe
 
-/// マルチエージェント実行エンジン（`HarnessHubRegistry` / `HarnessHub` / `HarnessSession`）の
-/// 親子・孫委譲、自動休止と復元、`heldReports`、組（`group`）、子失敗時サブツリー停止、
-/// 問い合わせ・自動許可・モデル切替、3 状態レジストリ、終了・再起動復元、役割所属層固定を
-/// 本物の `orbe-fake-acp`・`orbe-mcp`・オンディスク SQLite 越しに守る。
-///
-/// 壊れると何が起きるか: 子・孫への委譲や組の一括報告が欠落・ハングする、休止子の再開や
-/// 役割所属層保護が破れて未信頼役割がすり替わる、許可要求や質問応答が停止する、
-/// 親クラッシュや終了時に子プロセスが孤児化したり DB 整合が壊れる。
 @MainActor
 final class HarnessEngineTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
 
-  // MARK: - 協調実行・自動休止・heldReports・組・失敗停止
-
-  /// 親子・孫委譲、役割割当とモデル継承、子・孫のツール露出、`AskParent`（親拒否／子即時配信）、
-  /// `Skill` 解決、完了後の自動休止、および `Agent(resume:)` による `session/resume` 復元が通る。
   func testDelegationGrandchildAutoSleepResumeAndAssignmentInheritance() throws {
     let provider = Self.makeDelegationProvider()
     let hub = try Support.awaitMain {
@@ -40,7 +28,6 @@ final class HarnessEngineTests: OrbeTestCase {
     )
     let prevSessionId = try assertDelegationSnapshotsAndTools(hub: hub)
 
-    // 休止中の s2 を resume すると同一 agentSessionId で session/resume 復元される。
     hub.submitHuman(
       try Support.toolLine("Agent", ["resume": "s2", "prompt": "!session-info\n!say resumed"]))
     pumpMain(
@@ -67,8 +54,6 @@ final class HarnessEngineTests: OrbeTestCase {
       "有効役割の再接続で .connected(resumed: true) が記録される\(reverseLink)")
   }
 
-  /// 子セッション完了時に開始待ち受信箱がある場合は報告を保留（`held: true`）し、
-  /// 次ターン完了時に 2 ターン分の最終発言を `"\n\n"` 連結して親へ 1 回報告する。
   func testChildHeldReportsConcatenateWhenNextTurnAlreadyQueued() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
@@ -83,7 +68,6 @@ final class HarnessEngineTests: OrbeTestCase {
     let gate = try Support.waitForPermission(in: hub, title: "gate-s2", sessionId: "s2")
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 1)
 
-    // s2 実行中に親から resume を積んで s2.hasStartingInbox == true にする。
     hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "!say second-part"]))
     pumpMain(
       until: {
@@ -115,9 +99,6 @@ final class HarnessEngineTests: OrbeTestCase {
       childDoneShown[0].contains("first-part\n\nsecond-part"), "連結結果: \(childDoneShown[0])")
   }
 
-  /// `group` は親ターン終了で確定し、未フラッシュ組への追加（新規起動・`resume` とも）・
-  /// 未報告子への組付き `resume` を拒否し、報告済み子の組なし `resume` は既報を保持して時系列で一括配信し、
-  /// フラッシュ後は同名再利用できる。
   func testGroupHoldsUntilTurnEndFlushesAllAndHandlesReopenedChildAndErrors() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
@@ -154,8 +135,6 @@ final class HarnessEngineTests: OrbeTestCase {
       "親ターン終了で g1 が確定し s3 待ちになる"
     )
 
-    // 確定済み組への新規追加・resume 追加の拒否・未報告子への group 付き resume 拒否・
-    // 報告済み子の group なし resume 再開。
     let root2 = [
       try Support.toolLine("Agent", ["role": "worker", "group": "g1", "prompt": "!say blocked"]),
       try Support.toolLine("Agent", ["resume": "s3", "group": "g2", "prompt": "!say blocked"]),
@@ -182,8 +161,6 @@ final class HarnessEngineTests: OrbeTestCase {
     try assertGroupDeliveredAndReusable(hub: hub)
   }
 
-  /// 初回接続に失敗した子は DB へ保存されず `Agent(resume:)` も拒否される。
-  /// 併せて `resume` と排他の引数（`role`/`cli`/`skill`）の併用と孫への直接 `resume` を拒否する。
   func testInitialConnectFailureChildNotPersistedAndRejectsResumeAndInvalidArgs() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -218,7 +195,6 @@ final class HarnessEngineTests: OrbeTestCase {
       }
     )
 
-    // 孫 s4 を持つ子 s3 を起動してから、各種不正 Agent 呼び出しを拒否させる。
     let leadPrompt = try Support.toolLine("Agent", ["role": "leaf", "prompt": "!say leaf-ok"])
     hub.submitHuman(try Support.toolLine("Agent", ["role": "lead", "prompt": leadPrompt]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 4)
@@ -239,8 +215,6 @@ final class HarnessEngineTests: OrbeTestCase {
     XCTAssertEqual(rejectedCount, 5)
   }
 
-  /// 子セッション失敗時は配下サブツリー（問い合わせ・孫ターン・待ち）を局所停止して親へ 1 回だけ
-  /// `childFailed` を報告し、対照的に親セッション失敗時は `.child` 待ちを保持する。
   func testChildFailureQuiescesSubtreeAndReportsOnceWhileRootFailureKeepsWaits() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
@@ -280,7 +254,6 @@ final class HarnessEngineTests: OrbeTestCase {
       .filter { $0.kind == .childFailed }
     XCTAssertEqual(failedReports.count, 1)
 
-    // 親 s1 の失敗は報告先が無いため子待ちを保持する。
     let rootFail = [
       try Support.toolLine("Agent", ["role": "leaf", "prompt": "!permission gate-s4\n!say ok"]),
       "!stop refusal",

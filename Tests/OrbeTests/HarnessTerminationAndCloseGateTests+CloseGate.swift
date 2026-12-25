@@ -5,8 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `.gesture` によるタブ閉鎖・workspace 削除の確認再評価ループ（多重シート抑止・キャンセル/保存失敗解放・
-/// 兄弟タブ消滅・アイドル化・`removalBlocker`・`rootPath` 空文字正規化・既知タイトル限定 `closed_title`）を守る。
 extension HarnessTerminationAndCloseGateTests {
   private func seedDormantConversation(id: UUID, title: String) {
     let store = HarnessConversationStore.open(pruneOnOpen: false)
@@ -26,8 +24,6 @@ extension HarnessTerminationAndCloseGateTests {
           ])))
   }
 
-  /// 未保存＋稼働中ハーネスの 2 段シート、多重起動抑止、キャンセル・保存失敗後の解放、「保存しない」後の無限ループ防止、
-  /// 2 枚目の間に編集した文書の確かめ直し、および休眠タブ閉鎖時の `closed_title == nil` を守る。
   func testGestureCloseTabTwoStageReentrySuppressionCancelAndDormantClosureTitle() throws {
     let (busyId, dormantId) = (UUID(), UUID())
     seedDormantConversation(id: dormantId, title: "本来の会話名")
@@ -45,7 +41,6 @@ extension HarnessTerminationAndCloseGateTests {
       wc.finalizeHarnessForTermination()
     }
 
-    // 休眠・explicitTitle なしの閉鎖は closed_title = NULL（cwd 派生名で本来の title を潰さない）。
     let dormantTab = wc.workspaces[1].tabs[0]
     wc.closeTab(dormantTab, origin: .gesture)
     XCTAssertNil(wc.window.attachedSheet, "休眠タブは確認不要")
@@ -58,26 +53,22 @@ extension HarnessTerminationAndCloseGateTests {
     let doc = try busyTab.group.editor.open(repo.url("a.txt"), as: .pinned)
     edit(doc)
 
-    // 1 枚目: 未保存シート。多重閉鎖（タブ・WS）は抑止される。
     wc.closeTab(busyTab, origin: .gesture)
     let sheet1 = try XCTUnwrap(wc.window.attachedSheet)
     wc.closeTab(busyTab, origin: .gesture)
     wc.closeWorkspace(0, origin: .gesture)
     XCTAssertTrue(wc.window.attachedSheet === sheet1, "多重シートを起動しない")
 
-    // キャンセルで isConfirmingClose が解放され再閉鎖できる。
     wc.window.endSheet(sheet1, returnCode: .alertThirdButtonReturn)
     XCTAssertNil(wc.window.attachedSheet)
     XCTAssertFalse(wc.isConfirmingClose)
 
-    // 外部変更による保存失敗でも isConfirmingClose が解放される。
     try repo.write("a.txt", "outside\n")
     wc.closeTab(busyTab, origin: .gesture)
     let sheetSaveFail = try XCTUnwrap(wc.window.attachedSheet)
     wc.window.endSheet(sheetSaveFail, returnCode: .alertFirstButtonReturn)
     XCTAssertFalse(wc.isConfirmingClose)
 
-    // 「保存しない」→ 2 枚目ハーネス稼働確認 → 確定で無限ループせず閉じる。
     wc.closeTab(busyTab, origin: .gesture)
     wc.window.endSheet(
       try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
@@ -90,7 +81,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertTrue(wc.workspaces[0].tabs.isEmpty)
   }
 
-  /// ハーネス確認待ち中の兄弟タブ消滅で未保存シートへ再評価され、未保存待ち中のアイドル化では 2 枚目を省く。
   func testGestureCloseTabReevaluatesSiblingDisappearanceAndIdleTransition() throws {
     let id1 = UUID()
     let id2 = UUID()
@@ -110,7 +100,6 @@ extension HarnessTerminationAndCloseGateTests {
       wc.finalizeHarnessForTermination()
     }
 
-    // 兄弟タブありでハーネス確認を先に出し、待機中に兄弟タブを除去 → 応答後に未保存シートが出る。
     let tab1 = wc.workspaces[0].tabs[0]
     let sibling = wc.workspaces[0].tabs[1]
     _ = try attachBusyHub(to: tab1, in: wc, workspace: wc.workspaces[0], permissionTitle: "sib")
@@ -125,7 +114,6 @@ extension HarnessTerminationAndCloseGateTests {
     wc.window.endSheet(unsavedSheet, returnCode: .alertSecondButtonReturn)
     XCTAssertTrue(wc.workspaces[0].tabs.isEmpty)
 
-    // 未保存シート待機中にハーネスがアイドル化すれば 2 枚目の稼働確認を出さずに閉じる。
     let tab2 = wc.workspaces[1].tabs[0]
     let (hub2, inq2) = try attachBusyHub(
       to: tab2, in: wc, workspace: wc.workspaces[1], permissionTitle: "idle")
@@ -140,7 +128,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertTrue(wc.workspaces[1].tabs.isEmpty)
   }
 
-  /// workspace 削除（`.gesture`）が `removalBlocker` 再評価・空 `rootPath` の `nil` 正規化を満たす。
   func testGestureCloseWorkspaceReevaluatesBlockerAndNormalizesEmptyRootPath() throws {
     let id1 = UUID()
     let id2 = UUID()
@@ -162,13 +149,11 @@ extension HarnessTerminationAndCloseGateTests {
     _ = try attachBusyHub(to: ws1.tabs[0], in: wc, workspace: ws1, permissionTitle: "w1")
     _ = try attachBusyHub(to: ws2.tabs[0], in: wc, workspace: ws2, permissionTitle: "w2")
 
-    // ws2 削除の確認待ち中に ws1 が消えて最後の通常 WS になると中止されフラグ解放。
     let ws2Idx = try XCTUnwrap(wc.workspaces.firstIndex { $0 === ws2 })
     wc.closeWorkspace(ws2Idx, origin: .gesture)
     let ws2Sheet = try XCTUnwrap(wc.window.attachedSheet)
     let ws1Idx = try XCTUnwrap(wc.workspaces.firstIndex { $0 === ws1 })
     wc.closeWorkspace(ws1Idx, origin: .controlAPI)
-    // ws1 の rootPath == "" が nil へ正規化され、closure が無言失敗せず記録される。
     let saved1 = try wc.harnessConversationStore.loadConversation(id: id1.uuidString)
     XCTAssertEqual(saved1.closure?.origin, .controlAPI, "空 rootPath でも閉鎖記録が残る")
 
@@ -177,7 +162,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertTrue(wc.workspaces.contains { $0 === ws2 }, "最後の通常 WS になったら削除を中止する")
   }
 
-  /// 未保存確認シートの「保存」前にタブ消滅・WS 削除不能化・終了確定が起きた場合、保存せず解放する。
   func testConfirmDiscardSaveSkipsWhenTargetGoneOrTerminating() throws {
     try repo.write("b.txt", "orig-b\n")
     try repo.write("c.txt", "orig-c\n")
@@ -191,7 +175,6 @@ extension HarnessTerminationAndCloseGateTests {
     ])
     defer { wc.finalizeHarnessForTermination() }
 
-    // 1. タブ先行消滅後の「保存」はディスクを書かず解放する。
     let tab1 = wc.workspaces[0].tabs[0]
     edit(try tab1.group.editor.open(repo.url("a.txt"), as: .pinned), "GONE-")
     wc.closeTab(tab1, origin: .gesture)
@@ -201,7 +184,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertFalse(wc.isConfirmingClose)
     XCTAssertEqual(try String(contentsOf: repo.url("a.txt"), encoding: .utf8), "one\n")
 
-    // 2. 最後の通常 WS 化（removalBlocker 発生）後の「保存」はディスクを書かず解放する。
     let ws2 = wc.workspaces[1]
     edit(try ws2.tabs[0].group.editor.open(repo.url("b.txt"), as: .pinned), "BLOCKED-")
     wc.closeWorkspace(1, origin: .gesture)
@@ -212,7 +194,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertTrue(wc.workspaces.contains { $0 === ws2 })
     XCTAssertEqual(try String(contentsOf: repo.url("b.txt"), encoding: .utf8), "orig-b\n")
 
-    // 3. 終了確定後の「保存」はディスクを書かずタブを残し解放する。
     let tab2 = ws2.tabs[0]
     edit(try tab2.group.editor.open(repo.url("c.txt"), as: .pinned), "TERM-")
     wc.closeTab(tab2, origin: .gesture)
@@ -224,7 +205,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(try String(contentsOf: repo.url("c.txt"), encoding: .utf8), "orig-c\n")
   }
 
-  /// 未保存確認シートの「保存」は、提示文書のうち現在も対象に属する未保存文書（積集合）のみ保存する。
   func testConfirmDiscardSaveWritesOnlyIntersectionOfPresentedAndCurrentUnsaved() throws {
     try repo.write("b.txt", "orig-b\n")
     try repo.write("c.txt", "orig-c\n")
@@ -243,7 +223,6 @@ extension HarnessTerminationAndCloseGateTests {
 
     wc.closeTab(tab, origin: .gesture)
     let sheet = try XCTUnwrap(wc.window.attachedSheet)
-    // 待機中に docA を閉じて対象から外し、未提示の docC を新規に汚す。
     tab.group.editor.close(docA)
     let docC = try tab.group.editor.open(repo.url("c.txt"), as: .pinned)
     edit(docC, "NEW-")

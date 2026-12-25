@@ -1,6 +1,5 @@
 import Foundation
 
-/// モデルカタログが公開する検証・無害化済みの 1 モデル候補。
 struct HarnessModelCatalogOption: Equatable, Sendable, Identifiable {
   let value: String
   let displayName: String
@@ -9,18 +8,15 @@ struct HarnessModelCatalogOption: Equatable, Sendable, Identifiable {
   var id: String { value }
 }
 
-/// モデル候補の出所。
 enum HarnessModelCatalogOptionSource: Equatable, Sendable {
   case live
   case cached
   case none
 }
 
-/// `source == .none ⇔ options.isEmpty` を型レベルで不変条件とする候補解決結果。
 struct HarnessModelCatalogResolvedOptions: Equatable, Sendable {
   let source: HarnessModelCatalogOptionSource
   let options: [HarnessModelCatalogOption]
-  /// ライブ接続中またはキャッシュ済みの現在モデル（`currentValue`。`agy models` 由来の近似には無い）。
   let currentModel: String?
 
   static let empty = HarnessModelCatalogResolvedOptions(source: .none, options: [])
@@ -50,7 +46,6 @@ struct HarnessModelCatalogResolvedOptions: Equatable, Sendable {
   }
 }
 
-/// 1 CLI 種別（`claude` / `codex` / `agy`）の統合モデルカタログ要素。
 struct HarnessModelCatalogEntry: Equatable, Sendable, Identifiable {
   let kind: HarnessAgentKind
   let adapterStatus: HarnessAdapterStatus
@@ -61,18 +56,15 @@ struct HarnessModelCatalogEntry: Equatable, Sendable, Identifiable {
   var optionSource: HarnessModelCatalogOptionSource { resolvedOptions.source }
   var options: [HarnessModelCatalogOption] { resolvedOptions.options }
   var currentModel: String? { resolvedOptions.currentModel }
-  /// 実接続由来の正本（現在モデルあり）がキャッシュから使われているか。
   var hasAuthoritativeCache: Bool { optionSource == .cached && currentModel != nil }
   var isAdapterAvailable: Bool { adapterStatus.isAvailable }
   var adapterError: HarnessAdapterError? { adapterStatus.resolutionError }
   var requiresAdapterSetup: Bool { !adapterStatus.isAvailable }
-  /// 使える（導入中を含む）かつ候補未キャッシュの非現在親 CLI（統合モデルポップオーバーでの「既定モデル」表示および見出し「取得」の対象）。
   var isUncachedAvailable: Bool {
     adapterStatus.isAvailable && optionSource == .none && !isCurrentRoot
   }
 }
 
-/// 全 3 CLI（`claude` / `codex` / `agy` 固定順）の統合モデルカタログスナップショット。
 struct HarnessModelCatalogSnapshot: Equatable, Sendable {
   let entries: [HarnessModelCatalogEntry]
 
@@ -84,11 +76,9 @@ struct HarnessModelCatalogSnapshot: Equatable, Sendable {
   }
 }
 
-/// 外部プロセスを起動せず、ライブ候補優先・キャッシュ補完・3 CLI アダプタ診断を同期統合する。
 enum HarnessModelCatalog {
   static let maxOptions = 200
 
-  /// 外部 ACP アダプタ由来のモデル候補を検証・先勝ち重複排除・200 件上限・無害化して返す。
   static func sanitizeOptions(from choice: HarnessModelChoice?) -> [HarnessModelCatalogOption] {
     guard let rawOptions = choice?.options, !rawOptions.isEmpty else { return [] }
     var seen: Set<String> = []
@@ -113,7 +103,6 @@ enum HarnessModelCatalog {
     return result
   }
 
-  /// I/O ゼロ・`EffectiveSettings` 非依存の CLI 別モデル候補解決。
   @MainActor
   static func resolveOptions(
     for kind: HarnessAgentKind,
@@ -143,9 +132,6 @@ enum HarnessModelCatalog {
       source: .cached, choice: hubRegistry.cachedModelChoice(for: kind))
   }
 
-  /// `Agent` の明示モデルの照合に使う候補。呼び出し元の稼働中の接続 → 同じ会話の稼働中セッション（親を優先し、
-  /// 子は新しい順）→ 他の稼働中の会話 → キャッシュの順に、最初に得られた候補を返す（`hubRegistry` が無ければ
-  /// 同じ会話までを見る）。
   @MainActor
   static func resolveAgentOptions(
     for kind: HarnessAgentKind,
@@ -165,7 +151,6 @@ enum HarnessModelCatalog {
     return sanitizeOptions(from: hubRegistry.cachedModelChoice(for: kind))
   }
 
-  /// 終了処理中でない他の稼働中の会話（更新の新しい順、同時刻は会話 ID 順）。
   @MainActor
   private static func otherActiveHubs(
     in hubRegistry: HarnessHubRegistry, excluding excluded: HarnessHub?
@@ -180,7 +165,6 @@ enum HarnessModelCatalog {
       }
   }
 
-  /// 1 回の `pathProvider()` で全 3 CLI のアダプタ診断を行い、統合スナップショットを構築する。
   static func snapshot(
     settings: EffectiveSettings,
     adapterResolver: HarnessAdapterResolver,
@@ -197,7 +181,6 @@ enum HarnessModelCatalog {
     )
   }
 
-  /// 稼働中 `HarnessHubRegistry` と `HarnessAdapterResolver` から統合スナップショットを構築する標準入口。
   @MainActor
   static func snapshot(
     settings: EffectiveSettings,
@@ -218,7 +201,6 @@ enum HarnessModelCatalog {
     )
   }
 
-  /// ファイルシステム非依存の純粋ビルダー。
   static func build(
     adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus],
     resolvedOptions: [HarnessAgentKind: HarnessModelCatalogResolvedOptions],

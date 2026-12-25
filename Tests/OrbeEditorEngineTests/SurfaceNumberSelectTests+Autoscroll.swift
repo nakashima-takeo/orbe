@@ -4,10 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 変更行番号ドラッグ中のオートスクロール停止と面ライフサイクル（アンマウント・クローズ・解放）の保護を確かめる。
 extension SurfaceNumberSelectTests {
-  /// 変更行番号ドラッグでオートスクロール中に面がアンマウントされたとき `CADisplayLink` と `numberSelectHeld` が
-  /// 確実に解放され、再マウント後にホバーが再び効くこと。
   func testNumberSelectAutoscrollCancelsOnUnmountAndAllowsHoverAfterRemount() throws {
     let env = try makeAutoscrollEnv()
     let (stack, first, second, recorder) = (env.stack, env.first, env.second, env.recorder)
@@ -35,8 +32,6 @@ extension SurfaceNumberSelectTests {
     XCTAssertEqual(first.surface.drawn.numberSelectHover, .document(0), "再マウント後にホバーが効く")
   }
 
-  /// オートスクロール中の面が `close()` または解放（`pointer.surface == nil`）されたとき、
-  /// `CADisplayLink` が確実に停止し誤通知も起きないこと。
   func testNumberSelectAutoscrollCancelsOnCloseAndDealloc() throws {
     let env = try makeAutoscrollEnv()
     let (stack, first, second, recorder) = (env.stack, env.first, env.second, env.recorder)

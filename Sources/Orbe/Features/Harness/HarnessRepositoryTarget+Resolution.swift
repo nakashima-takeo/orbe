@@ -1,8 +1,6 @@
 import Darwin
 import Foundation
 
-/// 検証済み git `commonDir` の正準絶対パス。
-/// SQLite `BINARY` 主キー照合と一致させるため、等価性とハッシュを生 UTF-8 バイト列で定義する。
 struct HarnessGitCommonDir: Equatable, Hashable, Sendable {
   let path: String
 
@@ -31,7 +29,6 @@ struct HarnessGitCommonDir: Equatable, Hashable, Sendable {
 extension HarnessRepositoryTarget {
   private static let dotGitBytes: [UInt8] = Array(".git".utf8)
 
-  /// タブ `cwd` が `nil` または空文字のときのみ `workspaceRootPath` を返す。
   static func effectivePath(tabCwd: String?, workspaceRootPath: String) -> String {
     if let tabCwd, !tabCwd.isEmpty {
       return tabCwd
@@ -79,9 +76,6 @@ private enum POSIXPathExpander {
     var hops = 0
   }
 
-  /// `/` から左→右へ成分単位に `lstat`＋`readlink` 展開する。
-  /// 循環・ホップ上限超過・`readlink` 失敗・`ENOENT` 以外の `lstat` エラー・不正 UTF-8/NUL・
-  /// 不在セグメント配下の `..`・非ディレクトリ配下の遷移はすべて fail-closed `nil` を返す。
   static func expand(_ path: String) -> String? {
     let rawBytes = Array(path.utf8)
     guard rawBytes.first == 0x2F, !rawBytes.contains(0x00) else { return nil }

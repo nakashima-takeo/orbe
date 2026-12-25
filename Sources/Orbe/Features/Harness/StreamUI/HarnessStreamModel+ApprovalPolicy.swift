@@ -1,6 +1,5 @@
 import Foundation
 
-/// `HarnessStreamModel` の承認ポリシー投影・パレット開封・確認ドック昇格操作。
 extension HarnessStreamModel {
   func syncApprovalPolicyRuntimeFlags() {
     if let preview = previewSource {
@@ -30,7 +29,6 @@ extension HarnessStreamModel {
     return await hub.setApprovalPolicy(.never)
   }
 
-  /// プレビュー・スナップショット向けにライブ稼働・切替中・送信待ち状態を設定する。
   func configurePreviewInteraction(
     isLive: Bool? = nil,
     hasRunningTurn: Bool = false,

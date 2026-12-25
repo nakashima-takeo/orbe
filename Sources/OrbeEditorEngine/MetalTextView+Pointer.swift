@@ -1,12 +1,6 @@
 import AppKit
 
-/// ポインタの形・⌘ の URL の下線・俯瞰と絵の差し込みのホバー。どれも窓のポインタの位置から、最前面の view がポインタを
-/// 持つかを 1 つの判定で決め、点の下の並びの当たりを 1 回だけ引いて、形とホバーで共有する。ポインタの出来事と引き直しは
-/// 置き場のポインタの処理（→ `SurfacePlace.pointerScope`）の中で行う——中で起きた確定は引き直しの印を付けず、引き直しは
-/// 入れ子にならない。
 extension MetalTextView {
-  /// ポインタの形と、本体の上のポインタ（つまみの見え隠れと帯・つまみの濃さ）。ドラッグ中も出入りを受ける——つまみを
-  /// 押したまま本体の外で離せば、つまみが消える。
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
     for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
@@ -20,9 +14,6 @@ extension MetalTextView {
         owner: self))
   }
 
-  /// 窓の点の下の並びの当たり——点が自分の矩形の中で、窓の hit-test がその点で自分（か配下）に解けるときだけ引く（矩形の外
-  /// では hit-test を呼ばない）。tracking area は重なった view を考慮しないので、手前に重なる view の下では nil——ポインタは
-  /// 最前面の view が持つ。
   private func ownedHit(at windowPoint: NSPoint) -> StackHit? {
     let point = convert(windowPoint, from: nil)
     guard let place, bounds.contains(point),
@@ -31,8 +22,6 @@ extension MetalTextView {
     return place.stack.hit(at: point)
   }
 
-  /// 当たり `hit`（ポインタを持たなければ nil）でポインタの形と ⌘ の URL の下線を出す（面の並びの見出し・絵だけの区画・境・
-  /// つまみの上は、並びが決めた形）。戻り値はポインタを持ったか。
   @discardableResult
   private func trackPointer(
     at windowPoint: NSPoint, hit: StackHit?, flags: NSEvent.ModifierFlags
@@ -111,9 +100,6 @@ extension MetalTextView {
     }
   }
 
-  /// 窓の今のポインタの位置で、ポインタの形とホバーを引き直す（ポインタの下で押せる場所が動いた）。tracking area と同じく
-  /// key window のときだけポインタを持ち、手前に重なる view の下では持たない。ポインタの処理の中からは引き直さない。
-  /// `shown` は呼び手が求めた並びの見せ方（→ `SurfacePlace.pointerScope`）。
   func refreshPointer(at shown: StackShown? = nil) {
     guard let place, !place.isRefreshingPointer, let window else { return }
     place.pointerScope(shown: shown) {
@@ -129,9 +115,6 @@ extension MetalTextView {
     }
   }
 
-  /// 俯瞰の上のポインタと、押せる場所のホバー（絵の差し込みの押せる場所と、面の並びが描く絵の押せる場所）。`hit` は点の下の
-  /// 並びの当たり（ポインタを持たなければ nil）。出すきっかけは呼び手が決める——出来事の入口はポインタの形・下線とまとめて
-  /// 処理の終わり、出す 1 か所の引き直しはその出す 1 回。引いた後に、ポインタの下で当たりの変わりうるものを持つかを覚える。
   private func hover(at windowPoint: NSPoint, hit: StackHit?) {
     let point = convert(windowPoint, from: nil)
     overview.pointerMoved(to: point, inside: hit != nil)
@@ -158,7 +141,6 @@ extension MetalTextView {
     super.flagsChanged(with: event)
   }
 
-  /// 全ポインタ入口から呼ばれる単一のホバーリンク解決点（PR 概要 → PR コメント → コード本文 `⌘` ホバー）。
   private func syncHoveredLink(
     at windowPoint: NSPoint, hit: StackHit?, flags: NSEvent.ModifierFlags
   ) {
@@ -207,14 +189,6 @@ extension MetalTextView {
     clearHoveredLink()
   }
 
-  // MARK: - マウスの押下・ドラッグ・離し
-
-  /// 面の並びの上の押下は、IME が使う押下も含めて、どこを押しても並びの受け手へ利用者の操作として知らせる。変換中はまず IME へ
-  /// 渡す（IME が使わなければ、クリックの入口が変換を確定する）。俯瞰の上の押下は俯瞰が受ける
-  /// （テキストの選択・ドラッグ＆ドロップは始まらない）。面の並びの見出し・絵だけの区画・境・つまみの上の押下は並びが受け、
-  /// 離すまでの出来事も並びが受ける。区画の中身の面へは、面の座標の点で渡す。メニューの無い所の ⌃クリックもここへ届くので、
-  /// ⌃ を押した押下ではキーの行き先を移さない。焦点を取らない所（→ `takesNoFocus(at:)`）の
-  /// 押下は、窓からは焦点を取らない子 `FocuslessHitView` を経て届く。
   override func mouseDown(with event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
     userDidInput(on: place?.surface(at: point))
@@ -306,7 +280,6 @@ extension MetalTextView {
     }
   }
 
-  /// ドラッグ中の面が生存してこの view の置き場に載っていれば返し、外れていればポインタと俯瞰の操作を打ち切る。
   private func activePointerSurface() -> MetalTextSurface? {
     guard let surface = pointer.surface, let place, surface.place === place, !surface.isClosed
     else {

@@ -5,17 +5,8 @@ import XCTest
 
 @testable import Orbe
 
-/// エディターからの、ファイルとフォルダの改名とゴミ箱への移動。開いている文書は全 workspace の全連に在りうるので、どの連の文書も
-/// 新しい場所に付いていき、未保存の編集を失わない。拒否したときと失敗したときは、ファイルも文書も元のまま。
-///
-/// 壊れると何が起きるか。改名した後の ⌘S が、前の名前のファイルを作り直す。ほかの workspace で開いている同じファイルが前の
-/// 場所を指したまま残る。再起動すると、改名したファイルが開いた文書に戻らない。ゴミ箱に入れると、打ちかけの編集が黙って
-/// 消える。シンボリックリンクを消したつもりで、リンク先が消える。
-///
-/// 重要: 実 NSWindow に WindowController を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 @MainActor
 final class WindowControllerFilesTests: OrbeTestCase {
-  /// 根。
   private var dir: URL!
 
   override func setUpWithError() throws {
@@ -27,7 +18,6 @@ final class WindowControllerFilesTests: OrbeTestCase {
 
   private var root: String { GitWorktreeRoot.root(of: dir.path) }
 
-  /// 根を同じくするタブを 1 つずつ持つ workspace を、`editors`（連の保存された状態。nil なら無し）の数だけ持つウィンドウ。
   private func launch(_ editors: [EditorState?] = [nil]) -> WindowController {
     WorkspacePersistence.save(
       WorkspacesFile(
@@ -45,12 +35,10 @@ final class WindowControllerFilesTests: OrbeTestCase {
     wc.workspaces[workspace].tabs[0].group.editor
   }
 
-  /// 根の下のファイルの実体の URL（文書の場所と同じ綴り）。
   private func url(_ path: String) -> URL {
     dir.appendingPathComponent(path).resolvingSymlinksInPath()
   }
 
-  /// 根の下に、中身が `one\n` のファイルを作る。
   @discardableResult
   private func write(_ path: String) throws -> URL {
     let file = dir.appendingPathComponent(path)
@@ -76,10 +64,6 @@ final class WindowControllerFilesTests: OrbeTestCase {
     wc.rename(PathMove(renaming: dir.path + "/" + path, to: name))
   }
 
-  // MARK: - 改名
-
-  /// フォルダを改名すると、どの workspace の文書も新しい場所に移る——未保存の編集も仮の状態も残り、保存は新しい場所へ書く。
-  /// まだ復元していない連の文書も、次の起動では新しい場所で開く。
   func testRenamingAFolderMovesTheDocumentsOfEveryWorkspace() throws {
     let a = try write("old/a.txt")
     let b = try write("old/b.txt")
@@ -108,7 +92,6 @@ final class WindowControllerFilesTests: OrbeTestCase {
       saved?.documents, .init(open: [movedA, movedB], active: movedA, preview: movedB))
   }
 
-  /// 同じ名前の項目があれば、上書きせずに失敗する。大文字と小文字だけの変更は、同じ項目なので通る。
   func testRenamingNeverOverwritesButMayChangeOnlyTheCase() throws {
     let a = try write("a.txt")
     try Data("two\n".utf8).write(to: write("b.txt"))
@@ -125,8 +108,6 @@ final class WindowControllerFilesTests: OrbeTestCase {
       Set(try FileManager.default.contentsOfDirectory(atPath: dir.path)), ["A.txt", "b.txt"])
   }
 
-  /// 行き先に、外で消えたファイルの未保存の文書が開いていれば、改名しない——改名すると 1 つのファイルに文書が 2 つできる。未保存で
-  /// なければ、その文書を閉じて改名する。
   func testAnUnsavedDocumentAtTheDestinationRefusesTheRename() throws {
     let wc = launch()
     let document = try editor(wc).open(write("a.txt"), as: .pinned)
@@ -145,7 +126,6 @@ final class WindowControllerFilesTests: OrbeTestCase {
     XCTAssertEqual(document.url, url("gone.txt"))
   }
 
-  /// シンボリックリンクは、改名もゴミ箱もリンクだけが対象。リンク先は、ファイルも開いている文書も動かない。
   func testASymbolicLinkIsMovedWithoutItsTarget() throws {
     let target = try write("target.txt")
     let link = dir.appendingPathComponent("link.txt")
@@ -166,10 +146,6 @@ final class WindowControllerFilesTests: OrbeTestCase {
     XCTAssertTrue(exists("target.txt"))
   }
 
-  // MARK: - ゴミ箱
-
-  /// フォルダをゴミ箱に入れると、中の文書はどの workspace でも閉じる。未保存の文書は、移している間に編集したものも残り、保存すれば
-  /// 元の場所に戻る。
   func testMovingAFolderToTheTrashClosesOnlyTheSavedDocuments() throws {
     let wc = launch([nil, nil])
     let saved = try write("box/saved.txt")
@@ -192,7 +168,6 @@ final class WindowControllerFilesTests: OrbeTestCase {
     XCTAssertEqual(try text("box/unsaved.txt"), "xone\n")
   }
 
-  /// 書き込めないフォルダの中とロックされたファイルは、改名もゴミ箱も失敗し、ファイルも文書も元のまま残る。
   func testWhatCannotBeMovedStaysWithItsDocument() throws {
     let wc = launch()
     let inside = try editor(wc).open(write("sealed/a.txt"), as: .pinned)
@@ -217,9 +192,6 @@ final class WindowControllerFilesTests: OrbeTestCase {
     XCTAssertEqual([try text("sealed/a.txt"), try text("locked.txt")], ["one\n", "one\n"])
   }
 
-  // MARK: - ツリーから
-
-  /// ツリーのメニューの「名前を変更」と「ゴミ箱に入れる」は、ウィンドウに届く——開いている文書が付いていき、閉じる。
   func testTheTreeReachesTheDocumentsThroughTheWindow() throws {
     let wc = launch()
     let document = try editor(wc).open(write("a.txt"), as: .pinned)

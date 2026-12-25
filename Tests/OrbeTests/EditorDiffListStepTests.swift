@@ -6,11 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 一覧の差分の並びのスクロールの 1 歩（見えている範囲が区画 1 つぶん進み、近くの区画を用意し直す）で、面の並びへ置き直す
-/// 区画は、近くの区画とそこから外れた区画だけで、並びのファイルの数に依らない——50 ファイルでも 5,000 ファイルでも同じ区画を
-/// 置き直し、列を丸ごと置かない。区画の中身は、両側を丸ごと置き換える差分（その場で中身が決まる）。
-///
-/// 壊れると何が起きるか: 変更ファイルが数千ある一覧で、スクロールの 1 歩ごとに全部の区画を置き直し、スクロールが固まる。
 @MainActor
 final class EditorDiffListStepTests: OrbeTestCase {
   func testAStepPlacesTheSameSectionsForFiftyAndFiveThousandFiles() throws {
@@ -22,10 +17,6 @@ final class EditorDiffListStepTests: OrbeTestCase {
     XCTAssertEqual(large.wholeLists, 0, "1 歩で列を丸ごと置かない")
   }
 
-  // MARK: - 足場
-
-  /// `count` ファイルの一覧を高さ 600 の並びで見せ、区画 20 の頭へ送って近くを用意し終えてから、区画 21 の頭へ送って近くを
-  /// 用意し終えるまでに、面の並びへ置き直した区画（ファイルのパス）と、列を丸ごと置いた回数を返す。
   private func stepWork(files count: Int) throws -> (placed: Set<String>, wholeLists: Int) {
     let base = EditorSurfaces(queriesRoot: nil)
     var recorder: StackRecorder?
@@ -57,7 +48,6 @@ final class EditorDiffListStepTests: OrbeTestCase {
     )
   }
 
-  /// 並びの頭を区画 `key` の頭へ送り、近くの区画を用意し終えるまで main の run loop を回す。
   private func move(_ list: EditorDiffList, _ stack: MetalSurfaceStack, to key: EditorDiff.Key) {
     stack.scroll(toSection: AnyHashable(key))
     stack.place.flush()
@@ -69,7 +59,6 @@ final class EditorDiffListStepTests: OrbeTestCase {
   }
 }
 
-/// 両側を丸ごと置き換える出どころ（その場で中身が決まる。git を読まない）。
 @MainActor
 private final class ReplacedSides: EditorDiffSource {
   var onChange: ((EditorDiff.SourceChange) -> Void)?
@@ -81,7 +70,6 @@ private final class ReplacedSides: EditorDiffSource {
   var isCaughtUp: Bool { true }
 }
 
-/// 面の並びへの頼みを中の並びへ渡し、置き直した区画の id と、列を丸ごと置いた回数を覚える。
 @MainActor
 private final class StackRecorder: SurfaceStack {
   let inner: MetalSurfaceStack

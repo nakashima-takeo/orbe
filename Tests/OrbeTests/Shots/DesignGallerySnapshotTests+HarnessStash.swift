@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// Stash のツールバー・ポップオーバー・確認待ち中の予約の行の静止画（Dark / Light ペア）。
 extension DesignGallerySnapshotTests {
   func renderHarnessStashSnapshots(size: NSSize, dir: URL) throws {
     try writePNG(

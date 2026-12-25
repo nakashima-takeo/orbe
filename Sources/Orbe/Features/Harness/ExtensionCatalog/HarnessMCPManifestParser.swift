@@ -1,7 +1,5 @@
 import Foundation
 
-/// `mcp.json`（`{ "mcpServers": { "<サーバー名>": { ... } } }`）パーサ。サーバーごとに隔離して検証し、不正な定義だけを
-/// 除外する。サーバー定義は閉じたスキーマとし、実行時の意味が変わる未知キーと `cwd` を拒否する。
 enum HarnessMCPManifestParser {
   struct Section: Equatable, Sendable {
     var servers: [HarnessExtensionMCPServer] = []
@@ -27,7 +25,6 @@ enum HarnessMCPManifestParser {
     case http
   }
 
-  /// トップレベルが壊れている場合はサーバー 0 件の不完全セクションを返す。予算が尽きたサーバー以降は読み込まない。
   static func parse(
     data: Data, context: Context, budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> Section {
@@ -160,7 +157,6 @@ enum HarnessMCPManifestParser {
     return nil
   }
 
-  /// `type` 省略時は `command` があり `url` がない定義だけを stdio とみなす。
   private static func transportKind(
     _ object: [String: HarnessJSONValue]
   ) -> Result<TransportKind, HarnessExtensionDiagnostic> {

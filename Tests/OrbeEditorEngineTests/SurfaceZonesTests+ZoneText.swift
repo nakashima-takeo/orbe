@@ -4,11 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 絵の差し込みの文の選択の操作——折り返しをまたぐ選択とコピー・語と伸ばす選択・描き直しをまたぐ選択。壊れると、
-/// コメントをコピーすると折り返しの位置に改行が入る、ダブルクリックや ⇧クリックで選べない、スレッドに新しいコメントが
-/// 届くと選んでいた範囲が別のコメントへ移る。
 extension SurfaceZonesTests {
-  /// 折り返した行をまたいでドラッグで選べ、⌘C はまとまりの元の文の部分（折り返しの位置に改行は入らない）を写す。
   func testZoneTextSelectionSpansWrappedLinesAndCopiesTheOriginalText() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -32,8 +28,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(board.string(forType: .string), expected)
   }
 
-  /// インラインコード（余白つき）と、置き字・双方向の制御字を含む本文でも、コードの余白の上から始めたドラッグ・コードを
-  /// またぐドラッグ・⌘A のどれで選んでも、⌘C が写すのは元の文の部分そのもの（置き字も制御字も足されない）。
   func testCopyingAcrossInlineCodeGivesTheOriginalText() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -76,7 +70,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(board.string(forType: .string), comment, "⌘A")
   }
 
-  /// ダブルクリックは語を選び、⇧クリックは語の単位のまま選択を伸ばす。
   func testDoubleClickSelectsAWordAndShiftClickExtendsIt() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -97,8 +90,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(board.string(forType: .string), "beta gamma")
   }
 
-  /// 描き直しで上に別のまとまりが増えても、選択は同じ id のまとまりの同じ範囲に残る。選んでいた範囲がまとまりの文の外に
-  /// なれば、主は本文に戻る。
   func testRedrawingKeepsTheSelectionInTheSameTextById() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -123,7 +114,6 @@ extension SurfaceZonesTests {
   }
 }
 
-/// 選べる文のまとまりを 1 行ずつ縦に並べた絵の差し込み（まとまりの id と文の列。描き直せば列の順に並べ直す）。
 @MainActor
 private final class CommentsZone: SurfaceZone {
   var comments: [(AnyHashable, String)]

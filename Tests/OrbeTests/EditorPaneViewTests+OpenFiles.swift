@@ -5,12 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 開いているファイルの一覧——上のバーの今のファイルのボタンと、その一覧。ボタンは Files の画面で今の文書があるときだけ出て、
-/// 押すと最近使った順の一覧が出る。開いたときの選択は 1 つ前に使ったファイルで、↵ で切り替えると一覧が閉じて本文へ戻る。
-/// × で文書を閉じても一覧は開いたまま。→ の詳細から「開いたままにする」「ファイルを閉じる」。印と状態の字が行に出る。
-///
-/// 壊れると何が起きるか。ボタンを押して ↵ を押しても前のファイルへ戻れない。× で今のファイルを閉じると一覧が閉じる・
-/// 別のファイルが閉じる。未保存のファイルが確認なしに閉じる。Changes の画面に Files のボタンが残る。
 @MainActor
 final class EditorPaneViewOpenFilesTests: OrbeTestCase {
   struct Hosted {
@@ -21,7 +15,6 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     var itemList: EditorItemList { pane.itemList }
   }
 
-  /// 根の下に `names` のファイルを作って順に開き（最後が今の文書）、本文にフォーカスを置いた面。タブは返す値が持つ。
   func host(_ names: [String] = ["a.txt", "b.txt", "c.txt"]) throws -> Hosted {
     let dir = TestScratch.caseDir
     let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
@@ -49,7 +42,6 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     return file
   }
 
-  /// 一覧の行 `index` の値。
   private func row(_ hosted: Hosted, _ index: Int) -> EditorItemListRow? {
     hosted.itemList.content.map { $0.rows.row(at: index) }
   }
@@ -59,7 +51,6 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     return file
   }
 
-  /// 行の列の行 `index` の右の印の枠を押す（製品の押下と同じ入口）。
   private func pressMark(_ hosted: Hosted, row index: Int) throws {
     let list = hosted.itemList.list.list
     let slot = try XCTUnwrap(
@@ -70,17 +61,12 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     list.mouseDown(with: slot.mouseEvent(.leftMouseDown, at: NSPoint(x: mark.midX, y: mark.midY)))
   }
 
-  /// 行の列の行 `index` を押す。
   private func click(_ hosted: Hosted, row index: Int) {
     let list = hosted.itemList.list.list
     let point = NSPoint(x: 40, y: (CGFloat(index) + 0.5) * Theme.Layout.editorItemListRow)
     list.mouseDown(with: list.mouseEvent(.leftMouseDown, at: point))
   }
 
-  // MARK: - ボタン
-
-  /// ボタンは Files の画面で今の文書があるときだけ出て、今の文書の名前と、根からの相対の親のパスを出す。左の列を閉じても
-  /// 出る。Changes の画面・文書が無いときは出ない。
   func testTheButtonShowsTheCurrentFileOnlyOnFiles() throws {
     let hosted = try host(["a.txt", "src/deep/b.swift"])
     XCTAssertEqual(file(hosted)?.name, "b.swift")
@@ -100,7 +86,6 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     XCTAssertNil(hosted.pane.shell.currentItem, "文書が無ければ出ない")
   }
 
-  /// 未保存の文書には未保存の印、「ディスクが変わった」の立った文書にはその印が、ボタンと一覧の行に出る。
   func testTheMarksShowOnTheButtonAndTheRows() throws {
     let hosted = try host(["a.txt", "b.txt"])
     let b = try XCTUnwrap(hosted.session.activeDocument)
@@ -116,10 +101,6 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     XCTAssertEqual(fileRow(hosted, 1)?.mark, .diskChanged, "開いている一覧も替わる")
   }
 
-  // MARK: - 一覧
-
-  /// 押すと一覧が開き、1 行目は今のファイル（「現在」の札）、以下は最近使った順。開いたときの選択は 2 行目。↵ でその文書が
-  /// 本体に出て一覧が閉じ、本文へフォーカスが移る。もう一度開くと、切り替える前の文書が 2 行目にある（2 打で戻れる）。
   func testEnterSwitchesToThePreviouslyUsedFileAndBack() throws {
     let hosted = try host()
     hosted.pane.shell.toggleItemList()
@@ -144,7 +125,6 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     XCTAssertEqual(names(hosted), ["c.txt", "b.txt", "a.txt"], "⌘P ↵ で前のファイルへ戻る")
   }
 
-  /// 行のクリックは ↵ と同じ（その文書へ切り替えて閉じる）。ボタンをもう一度押すと閉じて本文へ戻る。
   func testClickingARowSwitchesAndTheButtonToggles() throws {
     let hosted = try host()
     hosted.pane.toggleItemList()
@@ -158,8 +138,6 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     XCTAssertTrue(hosted.window.firstResponder === hosted.pane.document?.surface.placeView)
   }
 
-  /// 行の × は、その文書を閉じ、一覧は開いたままでフォーカスも一覧に残る。今の文書を閉じると 1 つ前に使った文書が本体に出る。
-  /// 最後の 1 つを閉じると、一覧とボタンが消える。
   func testTheCloseButtonClosesTheFileAndKeepsTheListOpen() throws {
     let hosted = try host()
     hosted.pane.toggleItemList()
@@ -178,8 +156,6 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     XCTAssertTrue(hosted.window.firstResponder === hosted.pane, "本体の行き先へ")
   }
 
-  /// 未保存の文書の × は確認を出し、キャンセルなら閉じない。「保存しない」なら閉じる。確認の間も、答えた後も、一覧は
-  /// 開いたままでフォーカスも一覧にある。
   func testClosingAnUnsavedFileAsks() throws {
     let hosted = try host(["a.txt", "b.txt"])
     let a = try XCTUnwrap(hosted.session.documents.last)
@@ -201,8 +177,6 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     XCTAssertTrue(hosted.pane.focusIsInItemList)
   }
 
-  /// → で選んでいる行の詳細に入る。仮の文書には「開いたままにする」と「ファイルを閉じる」が並び、↵ で実行すると一覧へ戻る。
-  /// 普通の文書には「ファイルを閉じる」だけ。
   func testTheDetailKeepsOpenOrClosesTheFile() throws {
     let hosted = try host(["a.txt", "b.txt"])
     let preview = TestScratch.caseDir.appendingPathComponent("p.txt")
@@ -233,7 +207,6 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     XCTAssertNil(hosted.itemList.detail)
   }
 
-  /// 画面を切り替えると、一覧が閉じる（今の項目が無くなる）。
   func testSwitchingScreensClosesTheList() throws {
     let hosted = try host()
     hosted.pane.toggleItemList()
@@ -241,8 +214,6 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     XCTAssertFalse(hosted.itemList.isOpen)
   }
 
-  /// 一覧の行に、その文書の属するリポジトリの git の状態の字が出る（タブの worktree の外のファイルでも出る）。Orbe の
-  /// 外でそのファイルを `git add` すると、開いたままの一覧の字が替わる。
   func testTheRowsShowTheGitBadgeOfTheDocumentsOwnRepository() throws {
     let home = try TempGitRepo(name: "orbe-open-files-home")
     let repo = try TempGitRepo(name: "orbe-open-files-other")
@@ -262,8 +233,6 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     pumpMain(until: { badge() == .added }, "開いたままの一覧の字が替わる")
   }
 
-  /// ⌘P はボタンを押すのと同じ（開く・閉じる。閉じた後は本文へ）。ボタンが出ていない画面では何もしない（キーは消費する）。
-  /// フォーカスが面の外（端末）にあれば受けない。端末はエディターのキーを ghostty へ素通しする。
   func testCommandPTogglesTheListLikeTheButton() throws {
     let hosted = try host()
     let commandP = NSEvent.key("p")
@@ -286,11 +255,6 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     XCTAssertFalse(hosted.itemList.isOpen)
   }
 
-  // MARK: - 仮の文書
-
-  /// 今の文書が仮の文書のとき、ボタンの値は仮（名前を斜体にし、「プレビュー」の札と「開いたままにする」を出す）。
-  /// 「開いたままにする」のキーの札 ↵ は、検索結果の列にフォーカスがある間だけ付き、本文や検索の入力欄にある間は付かない。
-  /// 押すと普通の文書になり、フォーカスは動かない。
   func testAPreviewShowsKeepOpenWithTheReturnKeyOnlyFromTheSearchResults() throws {
     let hosted = try host(["a.txt"])
     let preview = TestScratch.caseDir.appendingPathComponent("p.txt")

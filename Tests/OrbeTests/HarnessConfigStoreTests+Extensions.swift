@@ -4,14 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス設定 DB のリポジトリ単位の信頼とプラグイン有効／無効の 3 表——永続往復、グローバルと workspace の
-/// 解決順、workspace 削除時の掃除、変更通知、拡張カタログ読込ポリシーへの写像——を守る。
-///
-/// 壊れると何が起きるか。再起動でリポジトリの信頼が失われて `.orbe/` の拡張が読まれなくなる、workspace の上書きが
-/// グローバルの無効化を覆せない、削除した workspace の上書きが残り続ける、または設定 DB の故障時に未信頼の
-/// リポジトリ拡張が読まれる。
 extension HarnessConfigStoreTests {
-  /// リポジトリ信頼は `(kind, path)` 単位で保存・取消でき、再オープンで生 UTF-8 昇順に復元する。
   func testRepositoryTrustRoundTripRevokeAndSort() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("repo-trust/config", isDirectory: true)
     let gitScope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/b/.git"))
@@ -46,8 +39,6 @@ extension HarnessConfigStoreTests {
     XCTAssertFalse(reopened.isRepositoryTrusted(scope: otherScope))
   }
 
-  /// プラグインは既定で有効。グローバルの無効化は行として、再有効化は行削除として保存し、workspace の上書きは
-  /// グローバルの設定を両向きに覆す。上書きの解除と workspace 削除でグローバル継承へ戻る。
   func testPluginEnablementResolvesGlobalAndWorkspaceOverrides() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("plugins/config", isDirectory: true)
     var changes: [HarnessConfigChangeKind] = []
@@ -95,8 +86,6 @@ extension HarnessConfigStoreTests {
     XCTAssertEqual(plugins.workspaceOverrides[Self.wsB], ["docs": false], "他の workspace は残す")
   }
 
-  /// 拡張カタログ読込ポリシーは、対象リポジトリの信頼と workspace 単位の無効化を反映し、設定 DB を使えないときは
-  /// 信頼も無効化も持たない利用不可として返す。
   func testExtensionCatalogPolicyMapsTrustAndDisabledPlugins() throws {
     let repo = try TempGitRepo(name: "policy-repo")
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repo.root))

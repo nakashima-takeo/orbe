@@ -1,8 +1,5 @@
 import Foundation
 
-/// 公式 ACP Registry（安定版チャネル）の取得と `HarnessJSONValue` ベースの厳密解析。
-/// 対象 3 CLI（`claude-acp` / `codex-acp` / `antigravity-acp`）のみを個別 `Result` で隔離し、
-/// `binary` キー存在時は対象プラットフォーム欠落・型不正・検証失敗のいずれでも `npx` へフォールバックしない。
 struct HarnessRegistryClient: Sendable {
   static let defaultRegistryURL = URL(
     string: "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json")!

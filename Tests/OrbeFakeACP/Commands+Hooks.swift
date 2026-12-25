@@ -1,18 +1,5 @@
 import Foundation
 
-/// フックの検証用コマンド。
-///
-/// - `!tool-raw <id> <status> <title> <rawInputJSON> <rawOutputJSON>`: `rawInput` 付きの `tool_call` に続けて、
-///   `status`（`completed` / `failed`）と `rawOutput` 付きの `tool_call_update` を送る。
-/// - `!tool-raw-delayed <id> <title> <rawOutputJSON>`: 完了の `tool_call_update` の後に、`rawOutput` だけの
-///   `tool_call_update` を遅れて送る。
-/// - `!tool-output <id> <rawOutputJSON> <text> <terminalData>`: `_meta.terminal_output_delta` で端末出力を送り、
-///   `rawOutput` と本文 `text` 付きの完了の `tool_call_update` を送る（codex の読み取り系コマンドの形）。
-/// - `!permission-custom <optionsJSON> [title] [rawInputJSON]`: 選択肢を指定して許可を要求する。
-/// - `!permission-cancel <readyPath> [title]`: 許可を要求し、`readyPath` のファイルが現れてから（上限 10 秒）
-///   `$/cancel_request` を送る。
-///
-/// `title` と JSON（末尾以外）は空白を含まない 1 語で書く。結果は `permission: <optionId|cancelled>` で返す。
 func runHookScriptCommand(
   _ command: String, rest: String, server: FakeACPServer, sessionId: String
 ) {

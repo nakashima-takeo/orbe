@@ -5,19 +5,10 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessAdapterPersistence.loadManagedAdapter` / `verifyAdapterDirectory` の統一導入物検証
-/// （`current.json`・骨格 `versions/`・`manifest.json`・`binary`/`npx` 境界・`.ioFailure` 透過・
-/// 親 `harness` symlink 読出拒否・並行切替再確認）を守る。
-///
-/// 壊れると何が起きるか: 改ざん・破損した `current.json` や `manifest.json`、`node_modules/<pkg>` 外へ
-/// 逸脱する `npx` エントリが起動対象として通る、一時的な `EACCES` が破損誤認されて修復/ダウングレード
-/// 判定を壊す、または並行 `update`/`uninstall` 中の読取が `.corrupt` 誤報になる。
 final class HarnessAdapterPersistenceVerifyTests: OrbeTestCase {
   typealias Support = HarnessAdapterTestSupport
   typealias Mutator = (String, (URL) throws -> Void)
 
-  /// `current.json` の異常と不在時分類（`versions`＋正準 `.current-<UUID>.tmp` は `.notInstalled`、
-  /// 異常ファイルは `.corrupt`）、および `versions/` 非ディレクトリ（`.unsafeManagedPath`）を検証する。
   func testLoadManagedAdapterValidatesCurrentPointerAbsentLayoutAndVersionsKind() throws {
     for (name, mutate) in pointerCorruptionCases() {
       let root = try freshRoot("ptr-\(name)")
@@ -67,8 +58,6 @@ final class HarnessAdapterPersistenceVerifyTests: OrbeTestCase {
     }
   }
 
-  /// 世代ディレクトリ・`payload`・`manifest.json` および `verifyBinaryTarget` の改竄・破損を
-  /// すべて `.corruptManagedAdapter` で拒否する。
   func testVerifyRejectsManifestAndBinaryCorruptions() throws {
     for (name, mutate) in manifestHeaderCorruptionCases() + binaryFieldCorruptionCases() {
       let root = try freshRoot("bin-\(name)")
@@ -79,8 +68,6 @@ final class HarnessAdapterPersistenceVerifyTests: OrbeTestCase {
     }
   }
 
-  /// `verifyNPXTarget` が不正パッケージ名・禁止 env・非正規/接頭辞違反パス・
-  /// `node_modules`/`@scope`/`<name>` の symlink・兄弟パッケージ symlink・`.direct` `X_OK` 欠落を拒否する。
   func testVerifyRejectsNPXTargetBoundaryAndManifestCorruptions() throws {
     for (name, mutate) in npxManifestCorruptionCases() + npxSymlinkCorruptionCases() {
       let root = try freshRoot("npx-\(name)")
@@ -93,8 +80,6 @@ final class HarnessAdapterPersistenceVerifyTests: OrbeTestCase {
     }
   }
 
-  /// `EACCES` は `.corruptManagedAdapter` に丸めず `.ioFailure` へ透過し、
-  /// 本番経路の親 `harness` symlink 読出は `.unsafeManagedPath` で拒否する。
   func testVerifyPropagatesIOFailureAndRejectsParentHarnessSymlinkOnRead() throws {
     if geteuid() != 0 {
       for target in ["current.json", "manifest.json"] {
@@ -141,8 +126,6 @@ final class HarnessAdapterPersistenceVerifyTests: OrbeTestCase {
       try diResolver.resolveCommand(for: .claude, settings: EffectiveSettings(.init())))
   }
 
-  /// `expectedRealPayload` 不一致は `.unsafeManagedPath` で拒否し、
-  /// 本番 `activateStaging` / `uninstall` との並行読取で `loadManagedAdapter` が `.corrupt` 誤報を出さない。
   @MainActor
   func testLoadManagedAdapterRejectsPayloadAnchorMismatchAndAvoidsCorruptDuringConcurrentSwap()
     throws
@@ -177,7 +160,6 @@ final class HarnessAdapterPersistenceVerifyTests: OrbeTestCase {
         try zip.write(to: dest)
         return Int64(zip.count)
       }))
-    // 既導入状態での並行 update（current.json 原子置換＋旧世代回収）および末尾 uninstall で .corrupt 誤報が出ない。
     let initial = Support.makeBinaryEntry(kind: .claude, version: "1.0.0", sha256: sha)
     _ = try HarnessEngineTestSupport.awaitMain { try await manager.install(initial) }
 
@@ -213,7 +195,6 @@ final class HarnessAdapterPersistenceVerifyTests: OrbeTestCase {
       _ = try HarnessEngineTestSupport.awaitMain { try await manager.update(using: next) }
       awaitReaderProgress(after: readCount.get(), label: "update \(minor) 後の読取完了")
     }
-    // 非稼働 uninstall → 即再 install の連続跨ぎでも .unsafeManagedPath / .corrupt を誤報しない。
     for _ in 0..<15 where corruptSeen.get() == nil {
       _ = try HarnessEngineTestSupport.awaitMain { try await manager.uninstall(.claude) }
       _ = try HarnessEngineTestSupport.awaitMain { try await manager.install(initial) }

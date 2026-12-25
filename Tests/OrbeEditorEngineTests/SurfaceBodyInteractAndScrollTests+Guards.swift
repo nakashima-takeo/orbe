@@ -4,12 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// `didInteractWithBodyOf` の発火境界（焦点喪失・見出し選べる文・`ZoneTextField`・`zoneText`・
-/// 無視されるべき `setMarkedText`／`unmarkText` での非発火、本文右クリック選択内／外での発火、
-/// undo/redo・⌘U での発火）および `.foldBand` 右クリック抑止を確かめる。
 extension SurfaceBodyInteractAndScrollTests {
-  /// ⌘D 継続中（`continuation != nil`）や IME 変換中（`isComposing == true`）に `resignFirstResponder()`・
-  /// 見出しの選べる文・`ZoneTextField`・`zoneText` クリックで焦点や主が移っても `didInteractWithBodyOf` が誤発火しないこと。
   func testBodyInteractDoesNotFireOnFocusLossOrNonBodyPrimarySwitches() throws {
     let env = try makeFocusSwitchEnv()
     let (surface, stack, window, recorder, other) = (
@@ -97,8 +92,6 @@ extension SurfaceBodyInteractAndScrollTests {
       opened: opened, stack: stack, window: window, recorder: recorder, other: other)
   }
 
-  /// 無視されるべき IME 呼び出し（`discardMarkedText` 同期再入・非変換中の空 `setMarkedText`／`unmarkText`・
-  /// 読み取り専用面への `setMarkedText`）では `didInteractWithBodyOf` が発火せず、不要な描画更新も起きないこと。
   func testIgnoredIMEInputDoesNotFireBodyInteractOrCommitTransaction() throws {
     let opened = try open("alpha\nbeta\n", name: "a.txt", size: size)
     let surface = opened.surface
@@ -108,7 +101,6 @@ extension SurfaceBodyInteractAndScrollTests {
     opened.stack.delegate = recorder
     let context = fakeInputMethod(opened)
 
-    // 1. 非変換中の空 setMarkedText と unmarkText は無視され、通知も取引確定も起きない。
     let revBefore = surface.drawn.revision
     view.setMarkedText(
       "", selectedRange: NSRange(location: 0, length: 0),
@@ -117,7 +109,6 @@ extension SurfaceBodyInteractAndScrollTests {
     XCTAssertEqual(recorder.count, 0, "非変換中の空 setMarkedText / unmarkText で発火しない")
     XCTAssertEqual(surface.drawn.revision, revBefore, "空取引も確定しない")
 
-    // 2. discardMarkedText() の同期再入コールバックでは発火しない。
     view.setMarkedText(
       "あ", selectedRange: NSRange(location: 1, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -130,7 +121,6 @@ extension SurfaceBodyInteractAndScrollTests {
     surface.selectedRange = NSRange(location: 0, length: 0)
     XCTAssertEqual(recorder.count, 0, "discardMarkedText() 同期再入の setMarkedText で発火しない")
 
-    // 3. 読み取り専用面への setMarkedText では発火も取引確定も起きない。
     surface.isEditable = false
     surface.flush()
     let roRev = surface.drawn.revision
@@ -142,8 +132,6 @@ extension SurfaceBodyInteractAndScrollTests {
     XCTAssertEqual(surface.drawn.revision, roRev, "読み取り専用面で空取引を確定しない")
   }
 
-  /// 本文テキスト領域の右クリックは選択内・選択外によらず `didInteractWithBodyOf` を発火せず、
-  /// 編集 undo/redo・⌘U では発火し、`.foldBand` の右クリックはメニューを出さず焦点・変換・通知を動かさないこと。
   func testBodyRightClickUndoAndFoldBandRightClickSuppression() throws {
     let opened = try open("alpha beta\ngamma\ndelta\nepsilon\n", name: "a.txt", size: size)
     let surface = opened.surface
@@ -167,7 +155,6 @@ extension SurfaceBodyInteractAndScrollTests {
     let insideSelPt = CGPoint(x: surface.surfaceLayout.text.minX + cell * 2, y: row0Y)
     let outsideSelPt = CGPoint(x: surface.surfaceLayout.text.minX + cell * 8, y: row0Y)
 
-    // 1. 選択内の本文右クリック: 選択を保ったままメニューを返し、bodyInteracted は発火しない。
     surface.selectedRange = NSRange(location: 0, length: 5)
     recorder.count = 0
     let insideMenu = view.menu(for: try rightClickEvent(in: view, window: window, at: insideSelPt))
@@ -175,14 +162,12 @@ extension SurfaceBodyInteractAndScrollTests {
     XCTAssertEqual(surface.selectedRange, NSRange(location: 0, length: 5), "選択内右クリックは選択を保つ")
     XCTAssertEqual(recorder.count, 0, "選択内の本文右クリックでは発火しない")
 
-    // 2. 選択外の本文右クリック: キャレットを動かし、メニューを返し、bodyInteracted は発火しない。
     let outsideMenu = view.menu(
       for: try rightClickEvent(in: view, window: window, at: outsideSelPt))
     XCTAssertNotNil(outsideMenu)
     XCTAssertEqual(surface.selectedRange.length, 0)
     XCTAssertEqual(recorder.count, 0, "選択外の本文右クリックでは発火しない")
 
-    // 3. ⌘U・undo・redo で発火。
     view.cursorUndo(nil)
     XCTAssertEqual(recorder.count, 1, "⌘U で発火")
     view.insertText("Z", replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -192,11 +177,9 @@ extension SurfaceBodyInteractAndScrollTests {
     view.redo(nil)
     XCTAssertEqual(recorder.count, 2, "redo で発火")
 
-    // 4. .foldBand の右クリック: メニュー nil・変換非確定・焦点非奪取・bodyInteracted 非発火。
     let foldPt = CGPoint(
       x: surface.surfaceLayout.text.minX + 20,
       y: surface.topInset + CGFloat(surface.rows.top(ofBand: 0)) + 10)
-    // 4a. 変換中のまま右クリックしても変換が確定されず通知も出ない。
     XCTAssertTrue(window.makeFirstResponder(view))
     view.setMarkedText(
       "あ", selectedRange: NSRange(location: 1, length: 0),
@@ -209,7 +192,6 @@ extension SurfaceBodyInteractAndScrollTests {
     XCTAssertTrue(view.hasMarkedText(), ".foldBand の右クリックは変換を確定しない")
     XCTAssertEqual(recorder.count, 0, ".foldBand の右クリックで bodyInteracted は発火しない")
 
-    // 4b. 他 view が焦点を持つ状態で右クリックしても焦点を奪わない。
     let other = BodyFocusProbeView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
     window.contentView?.addSubview(other)
     XCTAssertTrue(window.makeFirstResponder(other))
@@ -219,8 +201,6 @@ extension SurfaceBodyInteractAndScrollTests {
     XCTAssertEqual(recorder.count, 0)
   }
 
-  /// IME 変換中（`isComposing`）に `undo`・`copy`・空ペーストボードの `paste`・履歴空の `cursorUndo`・
-  /// `writeSelection` を呼んだとき、いずれも変換を終えて `didInteractWithBodyOf` を発火すること。
   func testComposingUndoCopyPasteCursorUndoAndWriteSelectionFireBodyInteract() throws {
     let opened = try open("alpha\nbeta\n", name: "a.txt", size: size)
     let surface = opened.surface
@@ -254,7 +234,6 @@ extension SurfaceBodyInteractAndScrollTests {
     XCTAssertFalse(view.hasMarkedText())
     XCTAssertEqual(recorder.count, 1, "変換中の空ペーストボード paste で発火")
 
-    // 本文変更により cursorHistory は空の状態。
     beginComposition()
     view.cursorUndo(nil)
     XCTAssertFalse(view.hasMarkedText())

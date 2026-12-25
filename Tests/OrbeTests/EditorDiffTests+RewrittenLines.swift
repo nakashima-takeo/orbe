@@ -6,14 +6,11 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// インラインの diff で、書き換えた行を 1 行で見せる並びが、面と編集に追従する。壊れると、書き換えた行が 2 行に分かれたまま出る・
-/// 打つたびに下の行が上下に動く・消えた字が前の内容のまま残る・まとまった行をステージしても古い行が index に残る。
 extension EditorDiffTests {
   private func style(_ diff: EditorDiff, ofLine line: Int) throws -> Int? {
     try engine(diff.newSurface).rows.style(ofLine: line)
   }
 
-  /// 行 `line`（`source` があれば、その出どころから差し込んだ行）の、消えた字の並びと増えた字の並び。
   func changes(_ diff: EditorDiff, ofLine line: Int, of source: Int? = nil) throws -> [[String]] {
     let surface = try engine(diff.newSurface)
     let sources = [diff.old, diff.middle].map { $0?.text }
@@ -40,9 +37,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// 書き換えた行は、旧・新の番号と ± を持つ 1 行になり、消えた字と増えた字を持つ。書き換えていない行に字を打つと、その行は
-  /// 1 行のまま変更の行になる——打った直後も、裏の結果が届いた後も、下の行の位置は変わらない。続けて同じ行の別の所で打っても、
-  /// 打った字だけが増えた字になる。
   func testARewrittenLineStaysOnOneRowWhileTyping() throws {
     try repo.write("a.txt", "let a = 1\nlet b = 1\nlet c = 1\nlast\n")
     XCTAssertTrue(repo.git(["commit", "-qam", "base"]).isSuccess)
@@ -70,8 +64,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// まとまった行を元の行と似なくなるまで書き換えると、元の行の削除行と、追加の行に分かれ、undo で戻すと 1 行に戻る——変更区間は
-  /// 同じままで、対の組だけが変わる。
   func testARewrittenLineSplitsOnceItNoLongerResemblesTheOriginal() throws {
     try repo.write("a.txt", "let a = 1\nlast\n")
     XCTAssertTrue(repo.git(["commit", "-qam", "base"]).isSuccess)
@@ -95,8 +87,6 @@ extension EditorDiffTests {
     XCTAssertEqual(try changes(diff, ofLine: 0), [["1"], ["2"]])
   }
 
-  /// 作業ツリーの文書を持たない diff（ステージ済み・コミット）も、書き換えた行を、旧・新の番号と、消えた字と増えた字を持つ
-  /// 1 行にまとめる。
   func testDiffsBetweenRevisionsJoinRewrittenLines() throws {
     try repo.write("a.txt", "let a = 1\nlast\n")
     XCTAssertTrue(repo.git(["commit", "-qam", "base"]).isSuccess)
@@ -125,8 +115,6 @@ extension EditorDiffTests {
     try assertJoined(.commit(commit), DiffStyle.modified)
   }
 
-  /// 書き換えた行だけの変更も畳まず、開いたときに見える位置へ送る（未ステージだけの 2 層でも、ステージ済みと未ステージのある
-  /// 3 層でも）。
   func testARewrittenLineIsNotFoldedAndIsShownOnOpening() throws {
     var lines = (0..<200).map { "let line\($0) = 1" }
     let write = { try self.repo.write("long.txt", lines.joined(separator: "\n") + "\n") }
@@ -151,7 +139,6 @@ extension EditorDiffTests {
     try assertShown(.allChanges, 120, [0..<77, 84..<117, 124..<201])
   }
 
-  /// 並列で片側だけ選んだ行は、インラインへ移ると、対の両側の選択になる。
   func testNarrowingTheBodyWidensTheSelectionToWholePairs() throws {
     try repo.write("a.txt", "let a = 1\nlet b = 1\nlast\n")
     XCTAssertTrue(repo.git(["commit", "-qam", "base"]).isSuccess)
@@ -171,8 +158,6 @@ extension EditorDiffTests {
     XCTAssertEqual(list.lineSelection?.count, 1)
   }
 
-  /// まとまった行だけをステージすると、index のその行が新しい行に入れ替わり、ほかの変更は残る。ステージした行を続けて
-  /// 書き換えると、上段と下段のそれぞれが 1 行になり、その段で消えた字と増えた字を持つ。
   func testStagingARewrittenLineReplacesTheLineInTheIndex() throws {
     try repo.write("a.txt", "let a = 1\nlet b = 1\nlast\n")
     XCTAssertTrue(repo.git(["commit", "-qam", "base"]).isSuccess)

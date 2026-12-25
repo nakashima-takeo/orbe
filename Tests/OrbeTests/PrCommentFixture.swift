@@ -3,7 +3,6 @@ import Foundation
 @testable import Orbe
 
 extension GitHubPullRequestReview.Comment {
-  /// URL を確かめないテストのコメント（URL は `id` ごとに違う）。
   init(
     id: String, author: String?, body: String, createdAt: Date, isPending: Bool,
     canEdit: Bool = false, canDelete: Bool = false

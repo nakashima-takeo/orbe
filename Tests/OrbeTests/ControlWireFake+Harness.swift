@@ -2,7 +2,6 @@ import Foundation
 
 @testable import Orbe
 
-/// ハーネスの 8 動詞が target へ渡したもの。`.clear` は `nil` で記録する。
 enum FakeHarnessCall: Equatable {
   case status(workspaceId: UUID?, dir: String?)
   case pluginList(workspaceId: UUID?, dir: String?)
@@ -14,7 +13,6 @@ enum FakeHarnessCall: Equatable {
   case trustRevoke(path: String, kind: HarnessRepositoryScopeKind?)
 }
 
-/// ハーネスの 8 動詞。受け取った値を記録し、ドメインは実行しない。
 extension FakeControlTarget {
   func controlHarnessStatus(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError> {
     harnessCalls.append(.status(workspaceId: workspaceId, dir: dir))
@@ -64,7 +62,6 @@ extension FakeControlTarget {
 }
 
 extension ClearableValue {
-  /// 指定された値。`.clear` は nil。
   fileprivate var value: Value? {
     if case .set(let value) = self { value } else { nil }
   }

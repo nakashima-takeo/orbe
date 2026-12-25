@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 「ACP アダプタ」設定サブパレット（一覧 → CLI 詳細 → カスタムコマンド編集の 3 段ドリル）のコントローラ。
 @MainActor
 final class HarnessAdaptersSubpaletteController: SettingsSubpaletteController {
   let id: SettingsSubpaletteID = .harnessAdapters

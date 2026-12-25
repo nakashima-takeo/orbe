@@ -4,10 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `.fatal` 切り離し直前の確定スナップショット確保・解放と、確定／進行中キャッシュ分離を守る。
 extension HarnessStreamLifecycleTests {
-  /// 運転中の予期せぬ終了（`.fatal`）で切り離し直前の確定履歴（終了時同期整理の記録を含む）が
-  /// `lastFatalSnapshot` に確保され、ストリーム画面で閲覧でき、再接続または閉鎖で確実に解放される。
   func testFatalCapturesShutdownSnapshotAndClearsOnReconnectOrClose() throws {
     let convId = UUID()
     let cwd = TestScratch.caseDir.path
@@ -45,7 +42,6 @@ extension HarnessStreamLifecycleTests {
     body.applySavedConversation(makeMinimalSavedConversation(id: convId, cwd: cwd))
     XCTAssertNil(body.lastFatalSnapshot, "applySavedConversation でスナップショットが解放される")
 
-    // .failed → .fresh / .unavailable 遷移でもスナップショットが自動解放される。
     body.binding = .failed("retry-fresh", snapshot: capturedSnapshot)
     XCTAssertNotNil(body.lastFatalSnapshot)
     body.binding = .fresh()
@@ -74,7 +70,6 @@ extension HarnessStreamLifecycleTests {
     body.attachHub(hub3)
     XCTAssertNil(body.lastFatalSnapshot, "attachHub による再接続成功でスナップショットが解放される")
 
-    // 非 nil の lastFatalSnapshot を持った状態で detachForClose() を呼ぶと確実に解放される。
     body.binding = .failed("close-with-snap", snapshot: capturedSnapshot)
     XCTAssertNotNil(body.lastFatalSnapshot, "前提: 閉鎖直前に非 nil のスナップショットを保持している")
     body.detachForClose()
@@ -82,8 +77,6 @@ extension HarnessStreamLifecycleTests {
     XCTAssertNil(model.liveHub, "閉鎖済みタブの liveHub は nil")
   }
 
-  /// `HarnessBoundedCache` は上限で最古挿入キーを追い出し、`pendingChanged` の大量ストリーミングでも
-  /// 確定表示列と確定 Markdown キャッシュを汚染せず、他セッション宛のイベントも表示中画面を揺らさない。
   func testBoundedCacheEvictsFIFOAndPendingStreamingDoesNotPolluteCommittedCache() throws {
     assertBoundedCacheFIFOEviction()
 
@@ -177,8 +170,6 @@ extension HarnessStreamLifecycleTests {
     XCTAssertEqual(model.displayedItems, displayedSnapshot, "他セッションの進行中更新で表示列を変えない")
   }
 
-  /// 表示中セッションの確定 diff が 128 件超、確定 Markdown が 256 件超に達しても
-  /// 現セッション再利用テーブルにより O(1) ヒットを維持し FIFO キャッシュのスラッシングを起こさない。
   func testCurrentSessionReusePreventsCacheThrashingBeyondBoundedLimits() {
     let sessions = [
       HarnessStreamSessionSummary(
@@ -204,7 +195,6 @@ extension HarnessStreamLifecycleTests {
     XCTAssertEqual(model.currentSessionDiffReuse.count, 135)
     XCTAssertEqual(model.currentSessionMarkdownReuse.count, 265)
 
-    // 境界キャッシュへカナリアを挿入し、再投影で先頭要素が境界キャッシュを追い出さないことを検証する。
     let diffCanary = HarnessDiffCacheKey(oldText: "canary-old", newText: "canary-new")
     _ = model.committedDiffCache.value(for: diffCanary) { .empty }
     _ = model.committedMarkdownCache.value(for: "canary-md") { [] }
@@ -229,8 +219,6 @@ extension HarnessStreamLifecycleTests {
     XCTAssertTrue(model.currentSessionMarkdownReuse.isEmpty)
   }
 
-  /// `.live(hub)` 状態の閉鎖済みタブでは `liveHub` が即座に `nil` となり、
-  /// `reloadAll()` で非ライブ化と表示列クリアが行われる（`!body.isClosed` ガード）。
   func testClosedLiveTabClearsLiveHubAndReloadAllClearsStream() throws {
     let convId = UUID()
     let cwd = TestScratch.caseDir.path
@@ -265,8 +253,6 @@ extension HarnessStreamLifecycleTests {
     XCTAssertTrue(model.breadcrumbs.isEmpty)
   }
 
-  /// 1 MiB 超の巨大 diff は `committedDiffCache` と `currentSessionDiffReuse` へ格納せず
-  /// O(1) 短絡で `.inputTooLarge` を返し、既存の正当な diff キャッシュを追い出さない。
   func testOversizedDiffShortCircuitsWithoutPollutingCommittedDiffCache() throws {
     let smallKey = HarnessDiffCacheKey(oldText: "a\n", newText: "b\n")
     let hugeText = String(repeating: "x", count: HarnessDiffMetrics.maxInputBytes + 1)
@@ -283,8 +269,6 @@ extension HarnessStreamLifecycleTests {
       entriesBySession: ["s1": [smallTool]]
     )
 
-    // 128 枠のキャッシュを先頭カナリア＋ダミーで満たし（smallKey を追い出して canaryKey を最古へ）、
-    // 1 MiB 超 diff 再投影で canaryKey が追い出されないことを確認する。
     let canaryKey = HarnessDiffCacheKey(oldText: "canary-old", newText: "canary-new")
     _ = model.committedDiffCache.value(for: canaryKey) { .empty }
     for idx in 0..<127 {
@@ -320,8 +304,6 @@ extension HarnessStreamLifecycleTests {
     }
     XCTAssertFalse(canaryEvicted, "1 MiB 超 diff が committedDiffCache へ格納されず既存キーを追い出さない")
   }
-
-  // MARK: - Helpers
 
   private func waitForFailedBinding(_ body: HarnessTabBody) {
     pumpMain(

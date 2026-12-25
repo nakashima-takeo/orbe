@@ -2,13 +2,8 @@ import Foundation
 import cmark_gfm
 import cmark_gfm_extensions
 
-/// Markdown の本文から作る HTML。GFM の表・取り消し線・タスクリスト・裸の URL を読み、文書に書かれた HTML は、要素 `orbe-html` で
-/// 包んだ字にして残す（読んで安全にするのは受け取る側）。先頭の front matter は出さない。ブロックには元の範囲の印
-/// （`data-sourcepos`）が付き、その行と桁は `lines` で本文の位置に直せる。
 struct MarkdownHTML: Sendable {
-  /// 言語名の付いたコードブロック。
   struct CodeBlock: Sendable {
-    /// 始まりの行（囲みがあれば囲みの行）。
     let line: Int
     let code: String
     let language: String
@@ -64,9 +59,6 @@ struct MarkdownHTML: Sendable {
     return cmark_parser_finish(parser)
   }
 
-  /// タスクの完了を、原文の行頭の印に合わせ（cmark は、本文に `[x]` を含む未完了のタスクも完了と読む）、書かれた HTML を字として
-  /// 包み（Markdown から作った HTML と見分けられる）、段落に続く表の範囲を分け（→ `separate`）、言語名の付いたコードブロックを
-  /// 集める。
   private static func settle(_ document: MarkdownFootnotes.Node, source: String) -> [CodeBlock] {
     guard let iterator = cmark_iter_new(document) else { return [] }
     defer { cmark_iter_free(iterator) }
@@ -79,7 +71,6 @@ struct MarkdownHTML: Sendable {
       let line = Int(cmark_node_get_start_line(node))
       let type = cmark_node_get_type(node)
       if type == CMARK_NODE_IMAGE {
-        // 中身は代替テキストの属性になり、要素を置けない。
         cmark_iter_reset(iterator, node, CMARK_EVENT_EXIT)
       } else if type == CMARK_NODE_HTML_BLOCK || type == CMARK_NODE_HTML_INLINE {
         let escaped = MarkdownFootnotes.literal(node)
@@ -104,8 +95,6 @@ struct MarkdownHTML: Sendable {
     }
   }
 
-  /// 空行なしで段落に続く表の範囲を、段落と表に分ける（cmark は、段落に範囲を付けず、表と頭の行の始まりを段落の始まりのままに
-  /// する）。
   private static func separate(
     _ paragraph: MarkdownFootnotes.Node, from table: MarkdownFootnotes.Node
   ) {
@@ -125,16 +114,11 @@ struct MarkdownHTML: Sendable {
   }
 }
 
-/// Markdown の変換器が読む行と、本文の位置の対応。変換器は改行を LF に揃えた UTF-8 を行と桁で数え、本文は UTF-16 で数える。
 struct MarkdownLines: Sendable {
-  /// 改行を LF に揃えた本文。
   private(set) var utf8: [UInt8] = []
-  /// 各行の始まり（`utf8` の中のバイト数）。
   private(set) var starts = [0]
-  /// 各行の始まり（本文の中の UTF-16 の数）。
   private var origins = [0]
 
-  /// 行と桁。どちらも 1 から数え、桁は UTF-8 のバイト数。
   struct Point: Equatable, Sendable {
     var line: Int
     var column: Int
@@ -159,7 +143,6 @@ struct MarkdownLines: Sendable {
     }
   }
 
-  /// 本文の位置 `offset` の行と桁。
   func point(at offset: Int) -> Point {
     let line = Self.last(in: origins, notAfter: offset)
     var rest = offset - origins[line]
@@ -173,15 +156,12 @@ struct MarkdownLines: Sendable {
     return Point(line: line + 1, column: at - starts[line] + 1)
   }
 
-  /// 行と桁の、本文の位置。行の外を指していれば、その行の端。
   func offset(at point: Point) -> Int {
     let line = min(max(point.line, 1), starts.count) - 1
     let end = starts[line] + min(max(point.column, 1) - 1, end(of: line) - starts[line])
     return utf8[starts[line]..<end].reduce(origins[line]) { $0 + Self.units($1) }
   }
 
-  /// 先頭の front matter を、同じ長さの空白の行に替える（ほかの行の位置は動かない）。閉じる行までが設定の形の行でなければ、
-  /// 区切り線で始まる本文とみなして残す。
   fileprivate mutating func blankFrontMatter() {
     guard isRule("---", 0),
       let last = (1..<starts.count).first(where: { isRule("---", $0) || isRule("...", $0) }),
@@ -190,13 +170,11 @@ struct MarkdownLines: Sendable {
     for index in 0..<end(of: last) where utf8[index] != 0x0A { utf8[index] = 0x20 }
   }
 
-  /// YAML のキーの行。
   private func isKey(_ line: Int) -> Bool {
     let text = String(bytes: utf8[starts[line]..<end(of: line)], encoding: .utf8)
     return text?.firstMatch(of: #/^[^\s#\->|*+`\[\]{}][^:]*:(\s|$)/#) != nil
   }
 
-  /// YAML のキーに続く行——空の行・字下げした行・並びの項目・コメント。
   private func continuesKey(_ line: Int) -> Bool {
     let bytes = utf8[starts[line]..<end(of: line)]
     guard let first = bytes.first else { return true }
@@ -209,12 +187,10 @@ struct MarkdownLines: Sendable {
       && bytes.dropFirst(mark.utf8.count).allSatisfy { $0 == 0x20 || $0 == 0x09 }
   }
 
-  /// 行 `line`（0 から）の、改行の前の位置。
   private func end(of line: Int) -> Int {
     line + 1 < starts.count ? starts[line + 1] - 1 : utf8.count
   }
 
-  /// 先頭のバイトが `byte` の字の UTF-16 の数（続きのバイトは 0）。
   private static func units(_ byte: UInt8) -> Int {
     byte & 0xC0 == 0x80 ? 0 : byte >= 0xF0 ? 2 : 1
   }

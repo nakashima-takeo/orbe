@@ -2,11 +2,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 記録係の規則（出来事→present・落ちたコマ・描画スレッド自身の遅れと GPU・合成の遅れの振り分け）。OS のログへ出す
-/// 要約と、計測の関門の数字はここから出る。壊れると、落ちていないコマを落ちたと数える、描画スレッドの遅れを見逃す、
-/// 要約の分位や割合がずれる。
 final class FrameRecorderTests: XCTestCase {
-  /// 2 進で割り切れる刻み（境目ちょうどの比較を誤差で崩さない）。
   private let period = 1.0 / 128
 
   private func recorder() -> FrameRecorder {
@@ -26,8 +22,6 @@ final class FrameRecorderTests: XCTestCase {
       moving: moving, gesture: gesture, mismatch: false)
   }
 
-  /// 予定の刻みの 1ms 前までに命令を出し終えなかったコマは描画スレッド自身の遅れ、出し終えたのに予定より半刻み以上
-  /// 後に出たコマは GPU・合成の遅れ。両方なら描画スレッドの遅れだけに数える。
   func testLateFramesAreAttributedToTheRenderThreadFirst() {
     let r = recorder()
     r.drew(drawn(1, target: 1.0, committed: 0.9985))
@@ -44,8 +38,6 @@ final class FrameRecorderTests: XCTestCase {
     XCTAssertEqual(r.totals.latePresents, 1)
   }
 
-  /// 続く present の間隔が 1.5 刻みを越えたら落ちたコマ（ちょうど 1.5 刻みは落ちていない）。落ちた時間は間隔から 1 刻み
-  /// を引いたもので、割合はそれを間隔の合計で割る。
   func testDropsAreIntervalsOverOneAndAHalfTicks() throws {
     let r = recorder()
     let ticks = [0, 1, 2.5, 5, 6]
@@ -61,8 +53,6 @@ final class FrameRecorderTests: XCTestCase {
     XCTAssertEqual(summary.droppedPerSecond, 1.5 / 6 * 1000, accuracy: 1e-9)
   }
 
-  /// 変化の無い刻みを挟んだ間隔（指を止めていた間）は数えない。次のコマにその刻みより前の指の出来事が入っていれば
-  /// （main が詰まって出来事が遅れた）数える。
   func testIdleTicksCutTheSequenceUnlessEventsWereLate() throws {
     let r = recorder()
     let p = period
@@ -83,8 +73,6 @@ final class FrameRecorderTests: XCTestCase {
     XCTAssertEqual(summary.droppedPerSecond, 3.0 / 4 * 1000, accuracy: 1e-9)
   }
 
-  /// ジェスチャーの間は、位置の変わらないコマ（役割が届いて描き直しただけなど）も描いたコマとして並びに入る——刻みごとに
-  /// 描いていれば、動いたコマの間が空いても落ちていない。
   func testFramesThatDoNotMoveStayInTheGestureSequence() throws {
     let r = recorder()
     for (i, moving) in [true, false, true, false, true].enumerated() {
@@ -98,7 +86,6 @@ final class FrameRecorderTests: XCTestCase {
     XCTAssertEqual(summary.drops, 0)
   }
 
-  /// 出来事→present の分位（中央値・p95・最大、ms）。
   func testLatencyQuantiles() throws {
     let r = recorder()
     let latencies = (1...20).map { Double($0) / 1000 }
@@ -114,14 +101,12 @@ final class FrameRecorderTests: XCTestCase {
     XCTAssertEqual(summary.latencyMax, 20, accuracy: 1e-6)
   }
 
-  /// 出来事も続く present も無いジェスチャーは要約を出さない。
   func testNoSummaryWithoutEventsOrIntervals() {
     let gesture = FrameRecorder.Gesture(
       id: 1, presents: [FrameRecorder.Present(time: 1, counts: true)])
     XCTAssertNil(FrameRecorder.summary(gesture, period: period))
   }
 
-  /// ジェスチャーの番号が変われば、前のジェスチャーを締める。位置が動かず出来事も無いコマではジェスチャーを始めない。
   func testANewGestureClosesThePreviousOne() {
     let r = recorder()
     r.drew(drawn(1, moving: false))

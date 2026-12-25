@@ -5,7 +5,6 @@ extension HarnessACPConnection {
     ioQueue.sync { exitReason }
   }
 
-  /// 要求の書き込みを、呼び出し元の実行文脈から `await` で中断する前に `ioQueue` へ予約する（呼び出し順に書き込む）。
   nonisolated(nonsending) func sendRequest(
     method: String,
     params: [String: HarnessJSONValue]
@@ -19,8 +18,6 @@ extension HarnessACPConnection {
     }
   }
 
-  /// 接続を維持したまま単発で取り消せる要求。ID を先に採番し、登録前の取消は `cancelledRequestIds` で、
-  /// 登録後の取消は `pendingRPC` からの除去で `CancellationError` を返す（遅延応答は応答受信側で破棄される）。
   func sendCancellableRequest(
     method: String,
     params: [String: HarnessJSONValue]

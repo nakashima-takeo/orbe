@@ -5,14 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessTabHostView`・`HarnessLinkHoverController`・`HarnessTabScreenView`・`HarnessStreamModel` の
-/// 通常ホバー（修飾キー不要）・複合リンク内コードチップ強調・隣接同一 URL 分離・正規化 URL 表示・
-/// 複数段落交差 `mouseExited` 保護・ホバー中限定の動的監視（縦横スクロール・`.stream` アンカー変化）・
-/// 実 `/` 補完連動・モデル構造変化による全解除経路を守る。
 extension HarnessLinkHoverTests {
-  /// 実ハーネスストリーム上で修飾キーなしの通常ホバーが、複合リンク（テキスト＋コードチップ左パディング帯）・
-  /// 隣接同一 URL リンクの左→右切替・IDN 正規化 URL・複数段落交差 `mouseExited` 保護・
-  /// リンク外移動での `iBeam` 復帰とビューポート左下（コンポーザー上）配置を満たす。
   func testHarnessHostNormalHoverCompositeCodeChipNormalizedURLAndCrossParagraph() throws {
     let fx = try makeHostedHarnessStreamFixture()
     let (window, host, stream) = (fx.window, fx.host, fx.stream)
@@ -30,7 +23,6 @@ extension HarnessLinkHoverTests {
     XCTAssertEqual(sameHits.count, 2, "前提: 同一 URL 隣接リンクが 2 個体ある")
     XCTAssertNotEqual(sameHits[0].payload.id, sameHits[1].payload.id)
 
-    // 1. 複合リンクのテキスト部・コードチップ左パディング帯双方で指カーソル＋同一 linkId 強調＋左下配置。
     NSCursor.arrow.set()
     try sendHover(at: compositeHits[0].rect, in: firstView, window: window)
     let overlay = try XCTUnwrap(host.linkHover)
@@ -49,14 +41,10 @@ extension HarnessLinkHoverTests {
       firstView.harnessLayoutManager.hoveredLinkId, compositeHits[0].payload.id,
       "リンク内コードチップのパディング帯でも同一 linkId 全体が強調される")
 
-    // 2. 同一 URL 隣接リンクの左→右切替・IDN 正規化 URL・別段落交差 mouseExited 保護・リンク外 iBeam 復帰。
     try assertAdjacentNormalizedCrossParagraphAndExitToIBeam(
       window: window, host: host, firstView: firstView, secondView: secondView, sameHits: sameHits)
   }
 
-  /// ホバー中限定の動的監視（縦スクロール・表横スクロール・`.stream` アンカー下端追従 vs 上端移動クリア）・
-  /// `scrollWheel`・右クリック・実 `/` 補完表示・ログ開閉・セッション切替・`reloadAll`・画面モード切替・
-  /// 非 key／非アクティブによる即消去を守る。
   func testStreamDynamicObserversSlashPopupAndModelClearTriggers() throws {
     let fx = try makeHostedHarnessStreamFixture()
     let (window, host, stream, textView) = (fx.window, fx.host, fx.stream, fx.firstLinkView)
@@ -74,8 +62,6 @@ extension HarnessLinkHoverTests {
       window: window, host: host, stream: stream, textView: textView, linkRect: linkRect)
   }
 }
-
-// MARK: - Stream Assertion Helpers
 
 extension HarnessLinkHoverTests {
   private func assertAdjacentNormalizedCrossParagraphAndExitToIBeam(

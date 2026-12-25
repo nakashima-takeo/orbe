@@ -4,15 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 問い合わせ FIFO・3 CLI 自前ツール自動許可・終了/中断後の許可ガード優先・
-/// `/` 入力ルーティング・親モデル切替/キャッシュ共有・未読完了フラグの検証。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  // MARK: - 自前ツール自動許可とガード優先
-
-  /// 3 CLI（`claude` / `codex` / `agy`）で自前 `orbeharness` ツール許可は `.autoApproved` で即選択され、
-  /// 他サーバーは問い合わせ待ちへ入る。中断・終了後の自前ツール許可は `.autoApproved` を記録せず `.cancelled` を返す。
   func testSelfToolPermissionAutoApprovedAcrossClisAndGuardedAfterInterruptOrClose() throws {
     for kind in [HarnessAgentKind.claude, .codex, .agy] {
       let hub = try Support.awaitMain {
@@ -32,14 +26,10 @@ extension HarnessEngineTests {
       XCTAssertTrue(text.contains("permission: reject"), "\(kind): 他サーバーは手動応答")
     }
 
-    // 中断・終了整理直後にエージェントが自前ツール permission を送っても autoApproved されず cancelled になる。
     try assertLateSelfPermissionCancelled(label: "interrupt") { _ = $0.interrupt() }
     try assertLateSelfPermissionCancelled(label: "shutdown") { $0.prepareShutdown() }
   }
 
-  /// `interrupt()` 後の遅延 MCP `tools/call`（`Agent`・`AskUserQuestion`）は `acceptsTools` で拒否され、
-  /// 子セッション生成や問い合わせ追加などの副作用を起こさず `.toolRejected(.interrupted)` を記録し、
-  /// ストリーム投影で `.harnessLogRejectInterrupted` へ写像される。
   func testLateMcpToolCallAfterInterruptIsRejectedWithoutSideEffectsAndMapsInterruptedNote() throws
   {
     let promptFlag = TestScratch.caseDir.appendingPathComponent("late-mcp-prompt.flag").path
@@ -153,10 +143,6 @@ extension HarnessEngineTests {
       "\(label): 自前ツールでも .autoApproved を記録しない（対: 本テスト前半の 3 CLI 自動許可）")
   }
 
-  // MARK: - FIFO 問い合わせと同期再開
-
-  /// 通常 `permission`（ブロッキング）と `AskUserQuestion`（ノンブロッキング）は単一 FIFO に並び、
-  /// `AskUserQuestion` の回答時は `answer()` と同一ターン内で同期的に `.userAnswered` と再開投入が行われる。
   func testPermissionAndAskUserQuestionFifoOrderAndSynchronousResume() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
@@ -195,11 +181,9 @@ extension HarnessEngineTests {
     XCTAssertEqual(hub.inquiries.map(\.id), ["q1", "p1"])
     XCTAssertEqual(hub.currentInquiry?.id, "q1")
 
-    // 不正回答ではキューが維持される。
     XCTAssertThrowsError(try hub.answer(inquiryId: "q1", with: .question(answers: [])))
     XCTAssertEqual(hub.inquiries.map(\.id), ["q1", "p1"])
 
-    // AskUserQuestion 回答は同一ターン内で同期的に .userAnswered 記録・wait 解除・working 遷移。
     try hub.answer(inquiryId: "q1", with: .question(answers: ["A"]))
     XCTAssertTrue(
       hub.entries(forSession: "s1").contains(.userAnswered(question: "q1", answers: ["A"])))
@@ -207,17 +191,12 @@ extension HarnessEngineTests {
     XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.state, .working)
     XCTAssertEqual(hub.inquiries.map(\.id), ["p1"])
 
-    // 質問回答は入力履歴に含めない。
     XCTAssertEqual(try store.loadInputHistory(cwd: hub.cwd).count, 1)
 
     try hub.answer(inquiryId: "p1", with: .permission(optionId: "allow"))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
   }
 
-  // MARK: - 入力ルーティング・モデル切替・キャッシュ共有・未読完了フラグ
-
-  /// 空入力は無視し、`/` 入力・非割込キュー積込・モデル切替（成功/拒否/子継承/キャッシュ共有）・
-  /// `config_option_update`・`hasUnreadCompletion` の遷移が契約どおり動く。
   func testHumanInputSlashRoutingModelSwitchCachingAndUnreadCompletion() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -242,10 +221,8 @@ extension HarnessEngineTests {
       hub.sessionSnapshot(id: "s1")?.state, .idle,
       "空白のみ入力ではターンを開始しない（対: 本テスト直後の /greet 投入直後の .working）")
 
-    // /model（一覧）・未知モデル拒否・有効モデル切替とキャッシュ共有。
     try assertSlashModelAndCacheSync(hub: hub, registry: registry, store: store)
 
-    // /greet スキル起動と未読完了フラグ。
     hub.submitHuman("/greet")
     XCTAssertEqual(
       hub.sessionSnapshot(id: "s1")?.state, .working,
@@ -256,7 +233,6 @@ extension HarnessEngineTests {
     hub.consumeUnreadCompletion()
     XCTAssertFalse(hub.hasUnreadCompletion)
 
-    // 進行中ターンへの後続入力は割り込まず末尾へ積み、子は切替後モデルを継承する。
     let spawnLine = try Support.toolLine("Agent", ["role": "worker", "prompt": "!say child-ok"])
     hub.submitHuman("!permission gate-root\n\(spawnLine)")
     let gate = try Support.waitForPermission(in: hub, title: "gate-root", sessionId: "s1")
@@ -286,7 +262,6 @@ extension HarnessEngineTests {
     XCTAssertEqual(unreadEvents.first, true)
   }
 
-  /// `/<plugin>:<skill>` はスキルとして展開し、ローカル名が `model` のプラグインのスキルも `/model` として扱わない。
   func testSlashInputExpandsPluginQualifiedSkillsIncludingPluginModel() throws {
     let provider = StubHarnessContextProvider()
     for name in ["kit:model", "kit:review"] {

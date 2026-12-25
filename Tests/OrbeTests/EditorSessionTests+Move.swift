@@ -5,16 +5,11 @@ import XCTest
 
 @testable import Orbe
 
-/// 開いている文書の場所が、外で変わったとき。
-///
-/// 壊れると何が起きるか。名前の大文字と小文字だけを変えたファイルを開き直すと文書が 2 つになり、片方の保存がもう片方の編集を
-/// 消す。フォルダを入れ替えても前の中身が見え続ける。消した worktree の場所に、保存がただのフォルダを作る。
 extension EditorSessionTests {
   private func edit(_ document: EditorDocument) {
     document.surface.placeView.perform(Selector(("insertText:")), with: "x")
   }
 
-  /// 名前の大文字と小文字だけが変わったファイルを開き直しても、文書は 1 つで、場所は新しい綴りになる。
   func testAFileRenamedOutsideOnlyInCaseStaysOneDocument() throws {
     try requireCaseInsensitiveVolume()
     let session = EditorSession(surfaces: EditorSurfaces(queriesRoot: nil), defaultScreen: .files)
@@ -26,7 +21,6 @@ extension EditorSessionTests {
     XCTAssertEqual(session.documents.map(\.url.lastPathComponent), ["Note.txt"])
   }
 
-  /// フォルダごと入れ替わっても、中の文書は新しい中身になる。
   func testReplacingAFolderOutsideReloadsTheDocumentsInIt() throws {
     let repo = try TempGitRepo()
     try repo.write("shown/a.txt", "shown")
@@ -34,7 +28,6 @@ extension EditorSessionTests {
     let session = EditorSession(
       surfaces: EditorSurfaces(queriesRoot: nil), root: repo.root, defaultScreen: .files)
     let document = try session.open(repo.url("shown/a.txt"), as: .pinned)
-    // ファイル自身の変化を先に届け、入れ替えではフォルダの変化だけが届くようにする。
     try repo.write("shown/a.txt", "changed")
     pumpMain(until: { bodyText(document) == "changed" }, "書き換えが届く")
 
@@ -43,8 +36,6 @@ extension EditorSessionTests {
     pumpMain(until: { bodyText(document) == "next" }, "新しい中身になる")
   }
 
-  /// 保存は、無くなった途中のフォルダを作り直す。文書の属する worktree が根ごと消えていれば、連の根の下でも作り直さずに失敗し、
-  /// 未保存のまま残る。
   func testSavingRebuildsAFolderButNotARemovedWorktree() throws {
     let repo = try TempGitRepo()
     let worktree = repo.addWorktree("linked", branch: "linked")

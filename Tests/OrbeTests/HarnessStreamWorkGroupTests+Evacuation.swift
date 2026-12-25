@@ -3,11 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 作業グループの 2 段展開の可否（単一ステップ直出しの条件・モデル名や `開く ›` 付きのステップ行経由・
-/// ボディ空の非展開）と、表示列差し替え時のストリーム焦点退避判定（`needsStreamFocusEvacuation`）を守る。
 extension HarnessStreamWorkGroupTests {
-  /// 複数ステップおよびモデル名・`開く ›` を持つ単一ステップはステップ一覧を経由し、
-  /// それ以外の展開可能な単一ステップは直出し、ボディも遷移先も空の単一ステップは展開不可。
   func testGroupExpandabilityFollowsStepCountAndSingleStepDirectBodyContract() throws {
     let items = mapCommitted([
       human("a"), .tool(tool("t1", kind: "read", output: "x")),
@@ -42,14 +38,12 @@ extension HarnessStreamWorkGroupTests {
       groups[4].usesSingleStepDirectBody,
       "単一の委譲はモデル名と開く › を出すためステップ行を経由する")
 
-    // 単独弁別: openSessionId == nil && modelPair != nil（未知子の委譲）でも直出しせずステップ行を経由。
     XCTAssertNil(groups[5].steps.first?.log.openSessionId)
     XCTAssertNotNil(groups[5].steps.first?.log.modelPair)
     XCTAssertTrue(groups[5].isExpandable)
     XCTAssertFalse(
       groups[5].usesSingleStepDirectBody, "modelPair のみを持つ単一ステップもステップ行を経由する")
 
-    // 単独弁別: openSessionId != nil && modelPair == nil && bodyBlocks.isEmpty（本文空の既知子報告）。
     XCTAssertEqual(groups[6].steps.first?.log.openSessionId, "s2")
     XCTAssertNil(groups[6].steps.first?.log.modelPair)
     XCTAssertFalse(groups[6].steps.first?.log.isExpandable ?? true)
@@ -58,7 +52,6 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertFalse(groups[6].usesSingleStepDirectBody)
   }
 
-  /// 展開中の選択可能サブツリーが除去・置換されるときだけ退避し、ステップ追加などの非除去更新では退避しない。
   func testFocusEvacuationTriggersOnlyWhenExpandedSubtreeIsRemovedOrReplaced() throws {
     let single = mapCommitted([
       human("依頼"), .tool(tool("t1", kind: "edit", diff: ("a\n", "b\n"))),
@@ -98,7 +91,6 @@ extension HarnessStreamWorkGroupTests {
       evacuates(three, withoutT2, expandedGroupAndStep), "展開していないステップの消滅では退避しない")
   }
 
-  /// 展開中のグループが消えたとき、直出し中の単一ステップが別のステップに差し替わったときに退避する。
   func testFocusEvacuationTriggersWhenExpandedGroupVanishesOrDirectStepIsReplaced() {
     let base = mapCommitted([human("依頼")])
     let directT1 = mapCommitted([human("依頼"), .tool(tool("t1", kind: "execute", output: "出力 1"))])
@@ -111,7 +103,6 @@ extension HarnessStreamWorkGroupTests {
       evacuates(directT1, directT2, expandedGroup), "同じグループ ID のまま直出しステップが差し替わると退避する")
   }
 
-  /// 進行中回答の消滅、単体ログの消滅で退避する。
   func testFocusEvacuationTriggersOnStreamingMessageAndStandaloneLogRemoval() {
     let committed = HarnessStreamEntryMapper.mapCommitted(
       [human("依頼"), .toolRejected(tool: "Skill", error: "不可", reason: .skillUnavailable)],
@@ -127,7 +118,6 @@ extension HarnessStreamWorkGroupTests {
       "単体ログの消滅で退避する")
   }
 
-  /// 親 CLI 切替の境界線は作業グループへ吸収されない独立アイテムとして残り、消滅したときだけ退避する。
   func testFocusEvacuationTriggersOnParentHandoffRemoval() throws {
     let items = mapCommitted([
       human("依頼"), .tool(tool("t1", kind: "read", output: "x")),

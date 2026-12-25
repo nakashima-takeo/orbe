@@ -3,9 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 改名と新規作成は、外で同時にできたファイルを消さない。壊れると、利用者がほかの道具で作ったばかりのファイルが失われる。
 extension RootFilesTests {
-  /// 同じ名前のファイルが同時に外でできたら、その中身が残る。重なる時を選べないので、繰り返す。
   func testAFileCreatedOutsideAtTheSameMomentIsKept() throws {
     let dir = TestScratch.caseDir
     let files = RootFiles(root: dir.path)

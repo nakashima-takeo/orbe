@@ -3,17 +3,9 @@ import XCTest
 
 @testable import Orbe
 
-/// clean が読むブランチの PR の問い合わせと、gh の認証確認。
-///
-/// 壊れると何が起きるか: 窓落ちした PR のぶんだけ「マージ済みなのに merged チップが出ない」「レビュー中なのに
-/// 安全確認を素通りする」が起きる。head のリポジトリを読む欄を頼み忘れると、自分の PR を「確かめて 0 件」と
-/// 読む。疎通不能を未認証と読むと、PR を確かめないまま 0 件と読まれ、worktree の掃除が素通りする。
 @MainActor
 final class GitHubCacheTests: OrbeTestCase {
-  // MARK: - ブランチの PR の取得
 
-  /// ブランチの PR は一覧の窓ではなく **worktree にあるブランチの名指し**で、open / closed の両方を、gh が
-  /// 1 往復で取れる上限（100 件）まで引く。
   func testBranchPRFetchNamesTheBranchAcrossAllStates() {
     let arguments = GitHubCLI.branchPRArguments(head: "refactor/phase2-2b")
     let pairs = zip(arguments, arguments.dropFirst())
@@ -28,8 +20,6 @@ final class GitHubCacheTests: OrbeTestCase {
       "名指しするリポジトリはホストも付ける（GH_HOST に左右されない）")
   }
 
-  /// gh に頼む欄（`--json`）だけを持つ出力から、clean・ブランチの PR を引く段・その段の答えを使うエディターが
-  /// 読む値（head・URL・作成日時）が揃う。
   func testBranchPRFetchRequestsEveryFieldThePullRequestIsReadFrom() throws {
     let arguments = GitHubCLI.branchPRArguments(head: "feat")
     let fields = try XCTUnwrap(arguments.firstIndex(of: "--json")) + 1
@@ -50,8 +40,6 @@ final class GitHubCacheTests: OrbeTestCase {
     XCTAssertEqual(pr.createdAt, "2026-01-01T00:00:00Z", "fork と親の PR を並べる作成日時")
   }
 
-  /// 対象は worktree にあるブランチだけ（main worktree は掃除の対象外・detached は PR の head に
-  /// なり得ない）。ここが広がると worktree 本数で抑えているプロセス数の前提が崩れる。
   func testWorktreeBranchesTargetNonMainWorktreeBranchesOnly() {
     let heads = WorktreePaletteDataProvider.worktreeBranches(of: [
       GitWorktree(path: "/repo", branch: "main", head: "a", isMain: true),
@@ -61,15 +49,10 @@ final class GitHubCacheTests: OrbeTestCase {
     XCTAssertEqual(heads, ["refactor/phase2-2b"])
   }
 
-  // MARK: - probe
-
-  /// 認証はネットに触らずに確かめる。GitHub に届かない（ネットを要する gh の呼び出しが落ちる）ときも、
-  /// github.com の認証情報があれば使える。
   func testAuthProbeIsReadyOfflineWithGitHubDotComCredentials() throws {
     let dir = TestScratch.caseDir
       .appendingPathComponent("orbe-gh-probe-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    // オフラインの gh: github.com の認証情報を読むだけの呼び出しは通り、それ以外は落ちる。
     let script = """
       #!/bin/sh
       [ "$1 $2" = "auth token" ] || exit 1
@@ -79,7 +62,6 @@ final class GitHubCacheTests: OrbeTestCase {
     let gh = dir.appendingPathComponent("gh").path
     try script.write(toFile: gh, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: gh)
-    // 戻さない——`OrbeTestCase` が毎テスト `ShellPATH.shared` を張り直す。
     let path = dir.path
     ShellPATH.shared = ShellPATH(probe: { path })
 

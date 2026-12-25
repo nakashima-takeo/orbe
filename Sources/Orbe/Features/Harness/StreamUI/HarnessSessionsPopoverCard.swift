@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// セッション一覧ポップオーバーの中身（親・子・孫の DFS 先行順）。
 struct HarnessSessionsPopoverCard: View {
   let model: HarnessSessionsPaletteModel
-  /// 器に許す最大の高さ（一覧はこれと `310pt` の小さい方で内部スクロールする）。
   let maxHeight: CGFloat
   @FocusState private var focused: Bool
   @State private var listHeight: CGFloat = 0

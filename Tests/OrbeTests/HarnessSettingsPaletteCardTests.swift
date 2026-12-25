@@ -5,14 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `OrbeWindow` ＋ `PaletteCard` 上で、`customBodyFocusesCard` によるカード器キー捕捉境界
-/// （`←`/`→`/`↵`/`⌫`）と、`OverlayTextEditor` の IME 変換中保護・`unmarkText()` 単独確定・
-/// 6〜10 行レイアウト高さ契約を固定する。
-///
-/// 壊れると何が起きるか: 非 git 案内・チーム共有詳細面・合成プレビューで `←`/`↵`/`⌫` が効かない、
-/// 逆に編集可能なローカル指示で `←` や `↵` をカード器が奪って文字編集や改行ができない、
-/// 日本語 IME の変換なし確定（`unmarkText` 単独経路）がモデルへ届かず保存が抜ける、
-/// または 6〜10 行の高さ枠が崩れてパレットが溢れる。
 @MainActor
 final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
   private let kReturn: UInt16 = 36
@@ -62,9 +54,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     return PaletteFixture(settings: settings, window: window, context: ctx)
   }
 
-  /// `customBodyFocusesCard == false` の編集可能ローカル指示では `←`/`↵` をカード器が奪わず、
-  /// `customBodyFocusesCard == true` の非 git 案内・チーム共有詳細・合成プレビューではカード器が
-  /// 実 `NSEvent` の `←`/`↵`/`⌫`/`⇥` を捕捉する。
   func testCustomBodyFocusesCardRoutesCardKeysWithoutStealingEditableEditorKeys() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -75,7 +64,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     let window = fx.window
     let repoScope = try XCTUnwrap(fx.context.repositoryTarget?.scope)
 
-    // 1. ローカル指示（非 git のため初期は編集可能な .workspace 層）: ← と ↵ がエディタへ届く。
     settings.openSubpalette(.harnessInstructions)
     flush(window)
     pumpMain(until: { window.firstResponder is MessageTextView }, "OverlayTextEditor が焦点を得る")
@@ -90,15 +78,13 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     send(kReturn, "\r", to: window)
     XCTAssertEqual(textView.string, "a\nb", "複数行エディタでは ↵ で改行が入る")
 
-    // Tab×2 で非 git の .repository 層（customBodyFocusesCard == true）へ移り、← で root 復帰。
-    send(kTab, "\t", to: window)  // .global
-    send(kTab, "\t", to: window)  // .repository（非 git 案内）
+    send(kTab, "\t", to: window)
+    send(kTab, "\t", to: window)
     XCTAssertTrue(settings.render.customBodyFocusesCard)
     pumpMain(until: { !(window.firstResponder is MessageTextView) }, "案内表示で入力欄が降りる")
     send(kLeft, "\u{F702}", to: window)
     XCTAssertNil(settings.activeSubpalette, "customBodyFocusesCard=true では ← で root へ戻る")
 
-    // 2. チーム共有詳細面（customBodyFocusesCard == true）: 実 ↵ で信頼、実 ⌫ で取消、実 ← で一覧復帰。
     try store.setSharedInstructionPolicy(
       .orbeAppend, file: .claudeMd, agent: .claude, scope: .global)
     settings.openSubpalette(.harnessSharedRules)
@@ -127,7 +113,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     send(kLeft, "\u{F702}", to: window)
     XCTAssertEqual(sharedCtrl.page, .overview, "詳細面で実 ← により一覧へ 1 段戻る")
 
-    // 3. 合成プレビュー（customBodyFocusesCard == true）: 実 Tab で CLI 切替、実 ← で root 復帰。
     settings.openSubpalette(.harnessPromptPreview)
     flush(window)
     let previewCtrl = try XCTUnwrap(
@@ -138,9 +123,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     XCTAssertNil(settings.activeSubpalette)
   }
 
-  /// 非 git 案内（`customBodyFocusesCard == true`）から `Tab` で編集可能層へ戻る復路で入力欄が焦点を
-  /// 取り戻し、編集可能 `OverlayTextEditor` からの通常 `Esc` 1 回で二重発火せず同期保存して root
-  /// 絞り込み欄へ焦点が戻ることを実ウィンドウ上で守る。
   func testInstructionEditorRegainsFocusAfterReadOnlyTabAndEscapesCleanly() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -155,7 +137,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     flush(window)
     pumpMain(until: { window.firstResponder is MessageTextView }, "初期 .workspace 層で入力欄が焦点を得る")
 
-    // .workspace → .global → .repository（非 git 案内: customBodyFocusesCard == true）→ .workspace（復路）。
     send(kTab, "\t", to: window)
     send(kTab, "\t", to: window)
     XCTAssertTrue(settings.render.customBodyFocusesCard)
@@ -171,7 +152,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     XCTAssertNil(
       store.instruction(scope: .workspace(fx.context.workspaceId)), "前提: Esc 前のデバウンス中は未保存")
 
-    // 通常 Esc 1 回で二重発火せず同期保存して root へ戻り、root 絞り込み欄へ打鍵が届く。
     send(kEsc, "\u{1B}", to: window)
     XCTAssertFalse(dismissed, "通常 Esc 1 回で二重発火してパレットごと閉じない")
     XCTAssertNil(settings.activeSubpalette, "root へ戻る")
@@ -182,8 +162,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     XCTAssertEqual(settings.render.query, "q", "root 復帰後は絞り込み欄へ打鍵が届く")
   }
 
-  /// 一覧から詳細確認面への `Enter` 遷移直後に届くキーリピート（`.repeat`）で未確認のまま誤信頼せず、
-  /// 詳細確認面での `⌫` キーリピートでも誤取消しないことを実 `NSEvent` で守る。
   func testSharedDetailSuppressesRepeatedReturnAndBackspaceAcrossTransition() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -204,7 +182,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     settings.render.selected = statusIdx
     flush(window)
 
-    // 一覧の未信頼行で通常 Enter（詳細遷移）→ 直後のリピート Enter は信頼付与しない。
     send(kReturn, "\r", to: window)
     XCTAssertEqual(sharedCtrl.page, .fileDetail(.claudeMd), "前提: 詳細面へ遷移した")
     send(kReturn, "\r", repeating: true, to: window)
@@ -212,7 +189,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
       store.trustedSharedInstructionDigest(scope: repoScope, file: .claudeMd),
       "詳細遷移直後の Enter リピートで未確認誤信頼しない")
 
-    // 押し直した通常 Enter では信頼付与され、直後の Backspace リピートでは取り消されない。
     send(kReturn, "\r", to: window)
     XCTAssertNotNil(
       store.trustedSharedInstructionDigest(scope: repoScope, file: .claudeMd),
@@ -227,8 +203,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
       "押し直した通常 Backspace で信頼取消される")
   }
 
-  /// 設定 root からチーム共有ルール一覧への `→` 遷移直後に届くキーリピート（`.repeat`）で
-  /// グローバル既定方針が貫通反転せず、一覧 CLI ポリシー行での `→` リピートでも連続反転しないことを実 `NSEvent` で守る。
   func testSharedRulesSuppressesRepeatedRightArrowAcrossRootTransitionAndPolicyToggle() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -243,7 +217,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     flush(window)
     awaitFieldFocus(window)
 
-    // 設定 root で通常 →（一覧へ遷移）→ 直後のリピート → はグローバル既定方針を貫通反転しない。
     send(kRight, "\u{F703}", to: window)
     let sharedCtrl = try XCTUnwrap(
       settings.activeSubpalette as? HarnessSharedRulesSubpaletteController)
@@ -257,7 +230,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
       store.sharedInstructionPolicy(file: .claudeMd, agent: .claude, scope: .global),
       "設定 root からの → リピート貫通でグローバル既定方針を誤反転しない")
 
-    // 押し直した通常 → では .orbeAppend へ反転し、直後のリピート → では連続反転しない。
     send(kRight, "\u{F703}", to: window)
     XCTAssertEqual(
       store.sharedInstructionPolicy(file: .claudeMd, agent: .claude, scope: .global),
@@ -272,7 +244,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
       .cliNative, "再度押し直した通常 → で .cliNative へ戻る")
   }
 
-  /// `OverlayTextEditor` の 6〜10 行（120〜200pt）レイアウト高さ境界を実ウィンドウ上で守る。
   func testOverlayTextEditorSixToTenLineHeightBounds() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -297,8 +268,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     XCTAssertEqual(scroll.frame.height, 200, accuracy: 1.0, "10 行超は 200pt で上限クランプ")
   }
 
-  /// `OverlayTextEditor` の IME 変換中保護・変換中クリア時の汚染防止・
-  /// `unmarkText()` 単独確定（`onComposition("")` 経路）・変換中タブ切替時の汚染防止を実ウィンドウ上で守る。
   func testOverlayTextEditorImePathsAndComposingClearGuard() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -317,7 +286,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     ctrl.editor.currentDraft = ""
     flush(window)
 
-    // 1. IME 変換中は didChangeText が発火してもモデルへ取り込まず、変換中の Tab / Esc で誤遷移しない。
     textView.setMarkedText(
       "かん", selectedRange: NSRange(location: 2, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -333,8 +301,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     send(kEsc, "\u{1B}", to: window)
     XCTAssertNotNil(settings.activeSubpalette, "変換中の Esc で root へ戻らない")
 
-    // 2. 保存済みあり・下書き空（text 不変・syncRevision のみ変化）で変換中クリアしても
-    //    未確定文字が破棄され onComposition("") 逆流でモデルが汚染されない。
     XCTAssertTrue(ctrl.editor.canClear, "前提: 保存済み値があるため下書き空でも canClear == true")
     textView.setMarkedText(
       "変換中クリア", selectedRange: NSRange(location: 6, length: 0),
@@ -347,7 +313,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     XCTAssertEqual(textView.string, "", "クリア後に入力欄も空へ揃う")
     XCTAssertNil(store.instruction(scope: .repository(commonDir)))
 
-    // 3. `textDidChange` が走らない `unmarkText()` 単独確定も `onComposition("")` 経路で同期する。
     textView.setMarkedText(
       "確定済み文言", selectedRange: NSRange(location: 6, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -359,7 +324,6 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
       ctrl.editor.currentDraft, "確定済み文言",
       "unmarkText() 単独確定が onComposition(\"\") 経路でモデルへ取り込まれる")
 
-    // 4. 変換中のままタブ切替しても新タブの下書きを汚染せず変換状態を解除する。
     textView.setMarkedText(
       "旧タブ未確定", selectedRange: NSRange(location: 6, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))

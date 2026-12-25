@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス単一ストリーム UI の静止画スナップショット（Dark / Light ペア）。
 extension DesignGallerySnapshotTests {
   func renderHarnessSnapshots(dir: URL) throws {
     let size = NSSize(width: 920, height: 680)
@@ -16,7 +15,6 @@ extension DesignGallerySnapshotTests {
     try renderHarnessSearchSnapshots(size: size, dir: dir)
   }
 
-  /// ハーネス Assistant Markdown の全要素・エッジケース・実会話ショット（Dark / Light ペア）。
   private func renderHarnessMarkdownSnapshots(dir: URL) throws {
     try writePNG(
       harnessStage(DesignSceneFixtures.harnessMarkdownConversationModel()),
@@ -151,7 +149,6 @@ extension DesignGallerySnapshotTests {
     var waitUntil: ((HarnessStreamModel) -> Bool)?
   }
 
-  /// 各外観ごとに独立したモデルと実窓を作成し、本番と同じ実 `firstResponder` と非同期スキル読込で撮影する。
   func writeInteractiveHarnessPair(_ shot: InteractiveHarnessShot, dir: URL) throws {
     let base = (shot.name as NSString).deletingPathExtension
     for dark in [true, false] {
@@ -216,7 +213,6 @@ extension DesignGallerySnapshotTests {
     host.layoutSubtreeIfNeeded()
   }
 
-  /// 作業まとめ行の既定折りたたみ一覧と、第 1 段（ステップ一覧）・第 2 段（diff・出力・思考全文）の展開。
   private func renderHarnessWorkGroupSnapshots(dir: URL) throws {
     let size = NSSize(width: 920, height: 900)
     try writePNG(
@@ -257,7 +253,6 @@ extension DesignGallerySnapshotTests {
     return model
   }
 
-  /// 倍率ごとの会話と入力欄。確認カードなど会話の外の部品は、どの倍率でも同じ大きさで写る。
   private func renderHarnessTextZoomSnapshots(dir: URL) throws {
     for percent in [80, 120, 140] {
       func write(_ model: HarnessStreamModel, height: CGFloat, name: String) throws {

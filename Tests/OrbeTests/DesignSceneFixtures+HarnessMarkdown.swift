@@ -2,10 +2,8 @@ import Foundation
 
 @testable import Orbe
 
-/// ハーネス Markdown 描画の全要素・エッジケース確認用 fixture（合意済みデザイン見本準拠）。
 @MainActor
 extension DesignSceneFixtures {
-  /// 見出し H1〜H6・非対称縦リズム・電紫インラインコード（折り返し/隣接/リンク内）・コードブロック（言語あり/なし/長行）。
   static func harnessMarkdownHeadingsAndCodeModel() -> HarnessStreamModel {
     let markdown = """
       # H1: ハーネス Markdown 描画仕様（19pt）
@@ -67,7 +65,6 @@ extension DesignSceneFixtures {
     )
   }
 
-  /// 表（通常・日本語長文＋多列・右揃え数値）・3 段ネストリスト・2 桁番号リスト・タスクリスト・淡面引用・水平線・生成中キャレット。
   static func harnessMarkdownTablesListsQuotesModel() -> HarnessStreamModel {
     let markdown = """
       ## 表（多列・数値右揃え・インラインコード・日本語長文）
@@ -128,7 +125,6 @@ extension DesignSceneFixtures {
     )
   }
 
-  /// 合意済みデザイン見本「実会話（Turn 1）」の再現シーン。
   static func harnessMarkdownConversationModel() -> HarnessStreamModel {
     let reply = """
       結論から言うと、Claude の使用量は取れています。欠けているのは 5 時間枠だけで、その原因は Anthropic 側が今は 5 時間枠を返していないことです。Orbe の不具合ではありません。

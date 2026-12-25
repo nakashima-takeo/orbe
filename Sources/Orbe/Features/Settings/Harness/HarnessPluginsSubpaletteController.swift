@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 「プラグイン」サブパレット。一覧 → 詳細（有効設定・役割・同梱要素）→ 役割の優先順編集の 3 段と、
-/// 一覧・詳細から入るリポジトリの信頼確認面を持つ。
 @MainActor
 final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
   let id: SettingsSubpaletteID = .harnessPlugins
@@ -32,7 +30,6 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
   private(set) var catalog: HarnessExtensionCatalog
   private(set) var groups: [HarnessPluginGroup] = []
   var errorMessage: String?
-  /// ページ切替で絞り込み欄の文字列を持ち越さない（一覧とピッカーのクエリを隔離する）。
   var pendingClearQuery = false
   var pendingSelection: PendingSelection? = .firstEnabled
   var listRows: [HarnessPluginRows.ListRowKind] = []
@@ -62,10 +59,6 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     groups.first { $0.name == name }
   }
 
-  // MARK: - 描画
-
-  /// 表示中の対象が消えた・編集できなくなったときはここで上位の画面へ戻し、新しい画面へ焦点を置き直す
-  /// （不可視の入力欄やカードに焦点を残さない）。書込・外部変更はこの描画に強制復帰を委ねる。
   func render(into palette: PaletteModel) -> Int? {
     let didFallBack = enforceInvariants()
     let selection = renderPage(into: palette)
@@ -121,7 +114,6 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     }
   }
 
-  /// 上段が空のときは下段だけの面になり、カードがキーを受ける（`←` / `Esc` で戻れるようにする）。
   private func renderDetail(name: String, into palette: PaletteModel) -> Int? {
     guard let group = group(named: name) else { return nil }
     let l10n = host.localization
@@ -149,7 +141,6 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     palette.customBody = AnyView(
       HarnessPluginDetailInfoView(model: info, onCopyRaw: { copy($0) }))
 
-    // 別のプラグインへの入場時と、バナーの出現・変化時だけ先頭へ戻す（同じ詳細での切替は位置を保つ）。
     let signature = zip(built.kinds, built.items).compactMap { kind, item in
       kind == .errorBanner || kind == .untrustedGuide ? item.label : nil
     }
@@ -177,7 +168,6 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
       onRevoke: { [weak self] in self?.revokeRepository() })
   }
 
-  /// 保留中の選択先があればその行、無ければ先頭の選択可能行（初回・絞り込み変更時）を返す。
   private func takeSelection<Kind: Equatable>(
     kinds: [Kind], items: [PaletteModel.RowItem], match: (PendingSelection) -> Kind?
   ) -> Int? {
@@ -188,8 +178,6 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     }
     return items.firstIndex(where: \.enabled)
   }
-
-  // MARK: - 遷移
 
   func show(
     _ next: Page, selecting selection: PendingSelection = .firstEnabled,
@@ -220,14 +208,11 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     }
   }
 
-  // MARK: - 書込
-
   func reload() {
     (config, catalog) = summary.loadNow()
     groups = HarnessPluginGroup.groups(from: catalog.full)
   }
 
-  /// 成功・失敗とも読み直して再描画する。失敗時は理由を先頭のバナーへ出す。
   func write(selecting selection: PendingSelection?, _ body: () throws -> Void) {
     do {
       try summary.performMutation(body)
@@ -262,8 +247,6 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     host.requestRebuild(refocus: true)
   }
 
-  // MARK: - 外部変更と安全な復帰
-
   private func handleExternalChange(_ kind: HarnessConfigChangeKind) {
     switch kind {
     case .databaseFault, .trust, .pluginEnablement:
@@ -278,14 +261,12 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     }
   }
 
-  /// 優先順の書込で DB の破損が分かったときは、理由を保持したまま詳細へ戻す。
   private func onDatabaseBroken(_ message: String) {
     reload()
     errorMessage = message
     host.requestRebuild(refocus: true)
   }
 
-  /// 表示中の対象が消えた・編集できなくなったときは、上位の画面へ戻す。戻したら `true`。
   private func enforceInvariants() -> Bool {
     switch page {
     case .list, .repositoryTrust:

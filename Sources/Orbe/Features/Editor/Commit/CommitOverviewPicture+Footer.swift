@@ -211,7 +211,6 @@ private struct FooterComposer {
   }
 }
 
-/// コミット概要に置く印の画像（参照の同一性で面が使い回せるよう静的キャッシュする）。
 @MainActor
 private enum CommitOverviewGlyphs {
   static let refresh = EditorGlyphs.image(

@@ -5,11 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `current.json` / `manifest.json` サイズ上限ちょうど境界、不在時 `.retry` 優先、
-/// `.DS_Store` と `.present` 時未許可エントリ統一、case-insensitive APFS 上の実名一致と事後正規化修復、
-/// および `versionsFD`/`currentPointerID` 保護を守る。
 extension HarnessAdapterPersistenceVerifyTests {
-  /// `current.json`（64 KiB）と `manifest.json`（1 MiB）の上限ちょうどは `.installed` として受理する。
   func testExactMaxPointerAndManifestSizesAreAccepted() throws {
     let root = try freshRoot("exact-sizes")
     try Support.seedManagedBinary(in: root.url, seed: .init(kind: .claude))
@@ -28,8 +24,6 @@ extension HarnessAdapterPersistenceVerifyTests {
     }
   }
 
-  /// `classifyAbsentCurrentPointer` が `.notInstalled`・`.retry`（異常ファイル共存時も優先）・
-  /// `.corrupt`（`Current.json` 大小文字違い含む）を決定論的に返す。
   func testClassifyAbsentCurrentPointerHandlesRetryPriorityAndCorrupt() throws {
     let kindDir = TestScratch.caseDir.appendingPathComponent("classify-absent", isDirectory: true)
     try FileManager.default.createDirectory(
@@ -85,8 +79,6 @@ extension HarnessAdapterPersistenceVerifyTests {
     }
   }
 
-  /// 通常ファイル `.DS_Store` のみ許容し、symlink/ディレクトリ `.DS_Store` と
-  /// `current.json` 存在時の未許可エントリはいずれも fail-closed（`.corrupt`）で拒否する。
   func testDSStoreAndPresentUnexpectedEntriesEnforceFailClosedPolicy() throws {
     let okRoot = try freshRoot("ds-regular")
     try Support.seedManagedBinary(in: okRoot.url, seed: .init(kind: .claude))
@@ -136,9 +128,6 @@ extension HarnessAdapterPersistenceVerifyTests {
     }
   }
 
-  /// case-insensitive APFS 上で `VERSIONS/`・空 `<KIND>/`・`HARNESS/`・`ADAPTERS/`・`Manifest.json`・
-  /// `Current.json`（Unicode 畳み込み名含む）の表記不一致を fail-closed 検出し、
-  /// 事後正規化修復・置換前失敗時の非昇格・`HarnessPOSIXFileID` 保護を守る。
   @MainActor
   func testCaseInsensitiveSkeletonNameChecksRepairAndVersionsFDProtection() throws {
     let probe = TestScratch.caseDir.appendingPathComponent("ci-probe")
@@ -150,7 +139,6 @@ extension HarnessAdapterPersistenceVerifyTests {
       throw XCTSkip("case-sensitive ファイルシステムでは再現しない")
     }
 
-    // VERSIONS/ 不一致 -> unsafeManagedPath（読出・uninstall とも拒否）
     let verRoot = try freshRoot("case-versions")
     try Support.seedManagedBinary(in: verRoot.url, seed: .init(kind: .claude))
     try caseOnlyRename(
@@ -158,7 +146,6 @@ extension HarnessAdapterPersistenceVerifyTests {
     assertLookupUnsafe(for: .claude, in: verRoot, label: "VERSIONS/")
     assertUninstallUnsafe(in: verRoot, label: "VERSIONS/")
 
-    // 空 CLAUDE/ 不一致 -> expectedRealPayload にマスクされず openOptionalExactSubdir を直接検証
     let kindRoot = try freshRoot("case-kind")
     let upperKind = kindRoot.url.appendingPathComponent("CLAUDE", isDirectory: true)
     try FileManager.default.createDirectory(at: upperKind, withIntermediateDirectories: true)
@@ -166,18 +153,15 @@ extension HarnessAdapterPersistenceVerifyTests {
     assertUninstallUnsafe(in: kindRoot, label: "CLAUDE/")
     XCTAssertTrue(FileManager.default.fileExists(atPath: upperKind.path))
 
-    // Manifest.json 不一致 -> corruptManagedAdapter（fail-closed）
     let manRoot = try freshRoot("case-manifest")
     try Support.seedManagedBinary(in: manRoot.url, seed: .init(kind: .claude))
     let manGen = try Support.currentGenerationDir(for: .claude, in: manRoot.url)
     try caseOnlyRename(in: manGen, from: "manifest.json", to: "Manifest.json")
     assertLookupCorrupt(for: .claude, in: manRoot, label: "Manifest.json")
 
-    // 本番経路の HARNESS/ と ADAPTERS/ 表記不一致 -> unsafeManagedPath
     try assertProductionRootCaseMismatch(harnessName: "HARNESS", adaptersName: "adapters")
     try assertProductionRootCaseMismatch(harnessName: "harness", adaptersName: "ADAPTERS")
 
-    // Current.json および Unicode 畳み込み名（U+017F）からの修復で事後正規化され自己削除されない
     try assertCurrentPointerCaseRepair(variant: "Current.json", rootName: "case-current")
     try assertCurrentPointerCaseRepair(variant: "current.j\u{017F}on", rootName: "case-longs")
     try assertReplaceFailureNonPromotionAndAmbiguousNormalize()

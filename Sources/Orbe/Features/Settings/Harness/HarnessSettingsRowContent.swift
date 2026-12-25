@@ -1,13 +1,11 @@
 import SwiftUI
 
-/// ハーネス設定の 1 行（題・補足・右端の値・シェブロン）。継承中の値は淡色で描く。
 struct HarnessSettingsRowContent: View {
   let title: String
   var meta: String?
   var trailingMeta: String?
   var inherited = false
   var showsChevron = true
-  /// リポジトリ層がユーザー層を上書きしている印。
   var overridesUser = false
 
   @Environment(\.chromeFontResolver) private var fontResolver

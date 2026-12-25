@@ -4,8 +4,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 行の中へ差し込む字の、編集でのずらし・違う行の比較・行の中身への収め方。壊れると、打鍵の後に消えた字が別の字の横に描かれる・
-/// 裏の結果が届いても折り返しが前の段のまま残る・変わっていない行まで折り返し直して、大きな差分で打鍵が遅れる。
 @MainActor
 final class InsertedCharactersTests: XCTestCase {
   private typealias Span = InsertedCharacters.Span
@@ -23,14 +21,10 @@ final class InsertedCharactersTests: XCTestCase {
     Span(columns: columns, text: text, style: 0)
   }
 
-  /// 編集 1 つでのずらし。付き先に掛からない差し込みはそのまま動き、掛かる編集は付き先を広げ、隣り合う差し込みは字の範囲ごと
-  /// 1 つにまとまる。差し込みの動かない編集は、変わらないと知らせる。
   func testEditsMoveAndMergeInsertions() {
-    // 「abcdefgh」の列 2..<4 と 6..<6 に付く。
     let spans = [span(2..<4, 1..<3), span(6..<6, 5..<8)]
     struct Case {
       let name: String
-      /// 置き換える範囲と、置き換えた後の字。
       let edit: (Range<Int>, String)
       let expected: [Span]
       var line = 0
@@ -72,8 +66,6 @@ final class InsertedCharactersTests: XCTestCase {
     XCTAssertTrue(removed.isEmpty, "行の全部を消す")
   }
 
-  /// 乱数の編集でずらした差し込みは、文書が同じ編集でずらした対から作り直したものと、字の範囲を持つ行で一致し、変わったのに
-  /// 変わらないと知らせることはない。
   func testRandomEditsMoveInsertionsLikeTheDocumentsPairs() throws {
     var random = SeededGenerator(seed: 0x7e31)
     var moved = 0
@@ -96,7 +88,6 @@ final class InsertedCharactersTests: XCTestCase {
     XCTAssertGreaterThan(moved, 200, "前提: 差し込みの動く編集が続く")
   }
 
-  /// 違う行は、増えた・減った・中身の違う行だけで、替わった出どころから字を取る行は中身が同じでも含む。
   func testChangesNameOnlyTheLinesThatDiffer() {
     let kept = [span(0..<1, 0..<2)]
     var old = inserted([(1, kept), (3, kept), (5, kept), (8, kept)])
@@ -111,7 +102,6 @@ final class InsertedCharactersTests: XCTestCase {
     XCTAssertEqual(old.changes(from: old, renewed: [0]).sources, [[1, 3, 5, 8, 9]])
   }
 
-  /// 収めるのは、その行の付き先と字の範囲だけ。収まっている行は、変わらないと知らせる。
   func testFittingClampsOnlyTheLineItIsAskedFor() {
     let spans = [span(1..<2, 0..<3), span(4..<9, 5..<9)]
     var inserted = inserted([(0, spans), (1, spans)])
@@ -135,7 +125,6 @@ final class InsertedCharactersTests: XCTestCase {
     return (document, surface)
   }
 
-  /// 文書の対の、書き換え前の行の消えた字を、後の行へ差し込んだもの。
   private func inserted(of document: EditorDocument) -> InsertedCharacters {
     var inserted = InsertedCharacters()
     let pairs = document.comparison.pairs
@@ -152,7 +141,6 @@ final class InsertedCharactersTests: XCTestCase {
     return (0..<count).map { _ in pieces[Int.random(in: pieces.indices, using: &random)] }.joined()
   }
 
-  /// 3 か所を別の字に替えた本文。
   private static func tweaked(_ text: String, _ random: inout SeededGenerator) -> String {
     var characters = Array(text)
     for _ in 0..<3 {

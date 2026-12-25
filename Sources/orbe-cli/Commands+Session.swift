@@ -1,12 +1,6 @@
 import Foundation
 import OrbeSessionLog
 
-// `orb session <サブコマンド>` の実装と usage。エージェントセッションの寿命ログ（`session_log`）を読み、
-// 「閉じたまま戻っていない」群を導き、`restore_sessions` で戻す。群（同じ事故で閉じたもの）を扱う入口は
-// ここと MCP だけで、Orbe 本体の ⇧⌘T は 1 件ずつ戻す。
-
-// MARK: - usage
-
 let sessionUsageLines = [
   "orb session log [--since <iso|30m|2h|3d>] [--until <iso>] [--limit <n>] [--session <id>] [--json]",
   "orb session closed [--since <iso|30m|2h|3d>] [--json]",
@@ -43,8 +37,6 @@ let sessionUsage = """
   milliseconds; a value without them means .000) — this is the way to bring
   many back at once. Exit 1 if any id is unknown to the log.
   """
-
-// MARK: - サブコマンド
 
 func runSession(_ args: [String]) -> Never {
   let rest = Array(args.dropFirst())
@@ -103,8 +95,6 @@ private func sessionClosed(_ rest: [String]) -> Never {
   }
   rejectLeftovers(args, positionals: 0)
 
-  // 群は常に全 closed から切り、--since は群の `at` で後から絞る——切る範囲を変えると `at` が動き、
-  // `session closed` が出した値を `restore --at` が解けなくなる。
   let cutoff = since.map { parseSinceOrDie($0) }
   let groups = closedGroups().filter { group in cutoff.map { group.at >= $0 } ?? true }
   if wantJSON {
@@ -126,8 +116,6 @@ private func sessionClosed(_ rest: [String]) -> Never {
   exit(0)
 }
 
-/// id の列挙か `--at <iso>` のどちらか一方で戻す。id ごとの status を出し、`unknown` が 1 つでもあれば
-/// exit 1（RPC 自体は成功＝部分成功）。
 private func sessionRestore(_ rest: [String]) -> Never {
   var args = rest
   let at = takeOption(&args, "--at", requires: "an ISO 8601 time (the `at` of `session closed`)")
@@ -135,13 +123,12 @@ private func sessionRestore(_ rest: [String]) -> Never {
     print(sessionUsage)
     exit(0)
   }
-  rejectLeftovers(args, positionals: args.count)  // 位置引数は可変・`-` 始まり不可
+  rejectLeftovers(args, positionals: args.count)
 
   let ids: [String]
   if let at {
     guard args.isEmpty else { usageDie("pass either <session-id>... or --at <iso>, not both") }
     let atISO = parseISOOrDie(at, flag: "--at")
-    // 同じ `at` の群は複数ありうる（origin の違う closed が同じミリ秒に落ちると群は分かれ、`at` は並ぶ）。
     let groups = closedGroups().filter { $0.atISO == atISO }
     guard !groups.isEmpty else { transportDie("no closed group at \(at)") }
     ids = groups.flatMap { $0.sessions.map(\.sessionId) }
@@ -166,10 +153,6 @@ private func sessionRestore(_ rest: [String]) -> Never {
   exit(rows.contains { $0["status"] as? String == "unknown" } ? 1 : 0)
 }
 
-// MARK: - 導出（`closed` と `restore --at` が共有する）
-
-/// `session_log`（上限いっぱい）と `list_tabs` から「閉じたまま戻っていない」群を新しい順に組む。
-/// present は `list_tabs` の `agentSessionId`（live / 休眠とも）。
 private func closedGroups() -> [SessionBurst] {
   let logResult =
     callOrExit("session_log", ["limit": SessionLogLimits.maxLimit]) as? [String: Any]
@@ -182,8 +165,6 @@ private func closedGroups() -> [SessionBurst] {
   return SessionLogQuery.closedGroups(events: events, present: present).reversed()
 }
 
-/// `restore_sessions` を 1 回の上限ごとに分けて呼び、`results` を連結した 1 つの result にする
-/// （`seq` など他のキーは最後の応答のもの）。
 private func restoreSessions(_ ids: [String]) -> [String: Any] {
   var merged: [String: Any] = [:]
   var rows: [[String: Any]] = []
@@ -198,7 +179,6 @@ private func restoreSessions(_ ids: [String]) -> [String: Any] {
   return merged
 }
 
-/// `session_log` の result（wire 形の配列）を `SessionEvent` へ。形が違えば transport エラー。
 private func decodeEvents(_ result: [String: Any]?) -> [SessionEvent] {
   guard let raw = result?["events"] as? [[String: Any]],
     let data = try? JSONSerialization.data(withJSONObject: raw),
@@ -218,8 +198,6 @@ private func groupJSON(_ group: SessionBurst) -> [String: Any] {
   ["at": group.atISO, "origin": group.origin.rawValue, "sessions": eventDicts(group.sessions)]
 }
 
-/// 人向けの 1 行: `ts\tevent\tcommand\tsessionId\tworkspace\tcwd\ttitle\torigin[/reason]`
-/// （opened の title と origin は `-`）。
 private func eventLine(_ event: SessionEvent) -> String {
   let name: String
   let title: String

@@ -5,13 +5,8 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の右列（ミニマップ＋縦スクロールバー）の配置と、その上のホイール（VS Code と同じ規則）。壊れるとミニマップが
-/// VS Code の幅にならない（広い面で上限を超える・狭い面や行番号の列が広い面で本文を削る）、スクロールバーが右端に無い、
-/// 俯瞰の上でホイールを回しても本文が動かない。
 @MainActor
 final class SurfaceRightColumnTests: EngineTestCase {
-  /// 右端に縦スクロールバー（幅 14）、その左にミニマップ、その左が本文の区画。ミニマップは広い面では上限 120 で止まり、
-  /// 狭い面では細くなり、行番号の列が広い（行が多い）ほど細くなる。
   func testTheRightColumnIsTheMinimapThenTheScrollbar() throws {
     let wide = try open(rows(10), size: CGSize(width: 2400, height: 400)).surface.surfaceLayout
     XCTAssertEqual(wide.verticalScrollbar.width, 14)
@@ -29,7 +24,6 @@ final class SurfaceRightColumnTests: EngineTestCase {
     XCTAssertEqual(many.text.maxX, many.minimap.minX)
   }
 
-  /// 俯瞰（ミニマップ・縦スクロールバー）の上のホイールは本文を動かす——俯瞰の区画で当たる子 view から面へ流れる。
   func testWheelOverTheOverviewScrollsTheText() throws {
     let opened = try hosted(rows(400))
     let view = opened.surface.placed.view

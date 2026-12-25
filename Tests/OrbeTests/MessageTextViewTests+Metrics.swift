@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 表示中のメッセージ欄の寸法の変更。
-///
-/// 壊れると何が起きるか。文字サイズを変えると書きかけ・選択・取り消しの履歴が消える。取り消しで戻った文字だけ前の大きさになる。
-/// IME の変換が途切れる。空の欄が前の高さのまま残る。
 extension MessageTextViewTests {
   private static let small = MessageTextView.Metrics(
     font: .systemFont(ofSize: 13), height: 22, lineHeight: 22, leading: 0, trailing: 0)
@@ -85,8 +81,6 @@ extension MessageTextViewTests {
     XCTAssertEqual(field.string, "前変換")
     assertUniformFont(field, Self.large.font)
   }
-
-  // MARK: - Helpers
 
   private static let noRange = NSRange(location: NSNotFound, length: 0)
 

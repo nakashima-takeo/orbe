@@ -4,8 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の強調の地——選択の地の上・字の下に、行の高さいっぱい・角なしで、決まった重ね順で描く。壊れると一致の地が
-/// 選択に隠れる・字を覆う・現在の一致が見分けられない・一致が多いときの重ね順が崩れる。
 @MainActor
 final class SurfaceHighlightTests: EngineTestCase {
   private static let red = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
@@ -13,7 +11,6 @@ final class SurfaceHighlightTests: EngineTestCase {
   private static let blue = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
   private static let white = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
 
-  /// 種類ごとに見分けられる不透明な色の見え方。
   private var style: TextSurfaceStyle {
     var style = EngineTestCase.style()
     style.highlights = .init(
@@ -25,7 +22,6 @@ final class SurfaceHighlightTests: EngineTestCase {
     return style
   }
 
-  /// 行 `row`・桁 `column` の、行の上端から 1pt 下の点（字に掛からない）。
   private func probe(_ opened: Opened, row: Int, column: CGFloat) -> (CGFloat, CGFloat) {
     let config = opened.surface.config
     return (
@@ -55,7 +51,6 @@ final class SurfaceHighlightTests: EngineTestCase {
     XCTAssertEqual(at(1, 1.5), [0, 0, 0], "他の行には無い")
   }
 
-  /// 長い行を横に送った後も、一致の地は字に付いて動き、見えている窓の中の一致にだけ出る（一致の間には出ない）。
   func testGroundsOnALongLineFollowTheHorizontalScroll() throws {
     let line = String(repeating: "ab" + String(repeating: "x", count: 18), count: 30)
     let opened = try open(line + "\n", name: "a.txt", style: style, wraps: false)
@@ -80,8 +75,6 @@ final class SurfaceHighlightTests: EngineTestCase {
     XCTAssertEqual(shot.rgb(column - 2, config.topInset + 1), [0, 0, 0], "行番号の列の下へくぐらない")
   }
 
-  /// 検索の一致が多い（1000 件を超える）ときは、検索の一致が選択文字列の出現と語の出現の下へ回る。焦点が無いとき、選択文字列
-  /// の出現は薄い色。
   func testCrowdedFindMatchesGoBelowTheOccurrences() throws {
     let line = String(repeating: "ab ", count: 1200)
     let opened = try open(line + "\n", name: "a.txt", style: style)
@@ -103,7 +96,6 @@ final class SurfaceHighlightTests: EngineTestCase {
     XCTAssertEqual(few.rgb(x, y), [255, 0, 0], "多くなければ一致が出現の上")
   }
 
-  /// 同じ区間の列を押し直しても材料を書かない。
   func testPushingTheSameRangesAgainDoesNotWrite() throws {
     let opened = try open("abc\n", name: "a.txt")
     opened.surface.setHighlights([NSRange(location: 0, length: 1)], for: .findMatch)
@@ -112,7 +104,6 @@ final class SurfaceHighlightTests: EngineTestCase {
     XCTAssertEqual(opened.surface.drawn.revision, revision)
   }
 
-  /// 折り返した行では、検索の一致の地は一致のある段に出る——後ろの段の一致も、段をまたぐ一致の、両方の段の部分も。
   func testFindGroundsOnAWrappedLineShowOnTheirSegments() throws {
     let line = (0..<200).map { "w\($0)" }.joined(separator: " ")
     let opened = try open(line + "\n", name: "a.txt", style: style)

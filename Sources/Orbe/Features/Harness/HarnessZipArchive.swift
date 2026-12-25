@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 
-/// ZIP / ZIP64 の EOCD・Central Directory 解析と Pass 1 全件検証。
 struct HarnessZipArchive: Sendable {
   struct Entry: Equatable, Sendable {
     let rawNameBytes: Data
@@ -109,7 +108,6 @@ struct HarnessZipArchive: Sendable {
     return low | (high << 32)
   }
 
-  /// ZIP64 extra field (`0x0001`) からセンチネル項目のみを APPNOTE 順で読み出す。
   static func resolveZip64Extra(
     _ extra: Data,
     uncomp32: UInt32,

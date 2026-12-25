@@ -1,13 +1,7 @@
-/// 書き換えの区間の中で、書き換え前の行と後の行を対にする純関数。本文だけで決まり、機械の速さや前の結果に依らない。
-///
-/// 上限はどれも、比べる量の数で切る。時間で切ると、機械の負荷で画面の色が付いたり消えたりする。
 enum LinePairing {
-  /// 変わった行の字数（両側の和、UTF-16）の上限。越えれば対を求めない。
   static let maximumUnits = 500_000
-  /// 変わった行の数（両側の和）の上限。越えれば対を求めない。
   static let maximumLines = 10_000
 
-  /// 行差分の区間 `hunks` の中の行の対。`old`・`new` は、行差分が割った両側の行。
   static func pairs(
     _ hunks: [LineHunk], old: [LineDiff.Line], new: [LineDiff.Line]
   ) -> LinePairs {
@@ -50,14 +44,12 @@ enum LinePairing {
     return units <= maximumUnits
   }
 
-  /// 対の候補（区間の中の行の添字）。
   private struct Match {
     let old: Int
     let new: Int
     let isSameExceptSpaces: Bool
   }
 
-  /// 空白を除けば同じ行を先に対にし、その間ごとに、似ている行を対にする。
   private static func matches(
     _ old: [LineTokens], _ new: [LineTokens], _ difference: inout SequenceDiff,
     _ similarity: inout LineSimilarity
@@ -74,7 +66,6 @@ enum LinePairing {
     return result
   }
 
-  /// 空白を除けば同じ行の組（空白だけの行は除く）。差分の編集の数が上限を越える区間では、組を作らない。
   private static func sameExceptSpaces(
     _ old: [LineTokens], _ new: [LineTokens], _ difference: inout SequenceDiff
   ) -> [Match] {
@@ -101,8 +92,6 @@ enum LinePairing {
     }
   }
 
-  /// 空白を除けば同じ 2 行の、増減した空白の範囲。前後のどちらに寄せても同じ変更になる範囲は、字下げの中なら字下げの終わりへ、
-  /// それ以外は前へ寄せる。
   private static func spaceChanges(_ old: LineTokens, _ new: LineTokens) -> [CharacterChange] {
     var result: [CharacterChange] = []
     var next = (old: 0, new: 0)

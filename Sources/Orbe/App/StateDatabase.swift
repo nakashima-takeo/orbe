@@ -1,26 +1,14 @@
 import Foundation
 import SQLite3
 
-/// state の DB の開き方。DB は専用のフォルダに入れ、SQLite が作る付属ファイルごとフォルダを 1 つの原本として扱う。
-///
-/// 版（`user_version`）ごとに扱いを決める。今の版はそのまま、古い版は移行の列を順にたどって今の版へ移し（たどれなければ退避。
-/// 移行が失敗したか、移した後の形が今の版と違えば巻き戻して原本を動かさずに使わない）、新しい版は動かさずに使わない。開くときは
-/// 表と索引の形を、今の版の表作りの文から作った空の DB と照らし、合わなければ退避する。退避はフォルダごと動かして空で作り直し、
-/// 退避できなければ使わない。使わないときは理由を返し、そのセッションはその DB を読まず書かない。
-///
-/// 開いた接続は DB を排他で持ち続ける——state ディレクトリの専有（`StateDirLock`）を持たない相手への守り。そうした相手が先に
-/// DB を持っていれば、開く時点の検査で読みも拒まれ、そのセッションはその DB を読まず書かない。待たない（2 つの Orbe が同じ
-/// DB を別々のメモリの状態から書いて互いの変更を失わせないため）。
 enum StateDatabase {
   private static let fileName = "db.sqlite"
 
-  /// 開いた接続と、呼び手が開いた直後に読んだ中身。
   struct Opened<Contents> {
     let database: SQLiteDatabase
     let contents: Contents
   }
 
-  /// 開いた結果。使わないときは、外の口で言える理由（「the database」に続く英文）を持つ。
   enum Opening<Contents> {
     case opened(Opened<Contents>)
     case refused(String)
@@ -30,16 +18,11 @@ enum StateDatabase {
     }
   }
 
-  /// 版 `from` の DB を版 `from + 1` へ移す。外部キーを切った接続の 1 トランザクションの中で呼ぶ——SQLite の表の作り直し
-  /// （作る・写す・消す・名前を変える）で、子の行を黙って消さず、指されている表も消せるように。移行の列の後に、外部キーの
-  /// 食い違いが無く表と索引の形が今の版と同じことを確かめ、どれかが合わなければ巻き戻す。AUTOINCREMENT の表を作り直すときは
-  /// `sqlite_sequence` の値も写す（写さないと、消した最大の ID が再び振られる）。
   struct Migration {
     let from: Int32
     let run: (SQLiteDatabase) throws -> Void
   }
 
-  /// folder の中の DB を開き、`read` で読んだ中身と返す。`read` が投げたら、DB の壊れなら退避し、それ以外は使わない。
   static func open<Contents>(
     folder: URL, version: Int32, schema: String, migrations: [Migration] = [],
     read: (SQLiteDatabase) throws -> Contents
@@ -94,17 +77,12 @@ enum StateDatabase {
   }
 
   private enum Inspection {
-    /// 版 0 で表が 1 つも無い（DB が無い・0 バイトを含む）。
     case empty
-    /// 版と、表と索引の形。
     case version(Int64, shape: [String])
-    /// DB でない・壊れている・Orbe が作ったのではない。
     case unusable(String)
-    /// 使えるかを確かめられなかった（I/O・権限・別の接続が持っているなど）。
     case unverifiable(Error)
   }
 
-  /// 戻った時点で検査の接続は解放されている（開いたまま退避すると、閉じるときの書き戻しが退避物を書き換える）。
   private static func inspect(_ url: URL) -> Inspection {
     do {
       let db = try SQLiteDatabase(url: url)
@@ -121,11 +99,6 @@ enum StateDatabase {
     }
   }
 
-  /// 表と索引の形——SQLite が自分で作るものを除く表・索引・ビュー・トリガーの名前と、表の WITHOUT ROWID・STRICT・列（順・宣言の
-  /// 型の字面・NOT NULL・既定値・主キー・隠れた列か）・外部キー・一意の制約、索引の一意と部分か・列。表作りの文の書き方（空白・
-  /// 引用符・移行の `RENAME` が残す文面）は見ない。列は順も照らすので、`ADD COLUMN` で末尾に足した列は表作りの文でも末尾に置く
-  /// （でなければ表を作り直す）。CHECK 制約・部分索引の条件・ビューとトリガーの中身・AUTOINCREMENT・生成列の式・列の照合順序・
-  /// 外部キーの遅延は SQLite が構造として出さないので照らさない。
   private static func shape(_ db: SQLiteDatabase) throws -> [String] {
     let objects = try db.select(
       """
@@ -177,7 +150,6 @@ enum StateDatabase {
     return shape
   }
 
-  /// 問い合わせの各行を、列の値を区切りでつないだ 1 行にする（`names` は順に束縛する名前）。
   private static func lines(_ db: SQLiteDatabase, _ sql: String, _ names: String...) throws
     -> [String]
   {
@@ -204,7 +176,6 @@ enum StateDatabase {
     return .refused(reason)
   }
 
-  /// 開いて読む。読みが DB の壊れで投げたら、接続を解放してから退避する。
   private static func load<Contents>(
     _ url: URL, _ read: (SQLiteDatabase) throws -> Contents,
     recreate: (String) -> Opening<Contents>
@@ -223,14 +194,10 @@ enum StateDatabase {
     }
   }
 
-  /// 移行の後の DB が今の版と合わない。
   private struct MigrationMismatch: Error, CustomStringConvertible {
     let description: String
   }
 
-  /// 外部キーを切った接続で、移行の列を 1 トランザクションで流して版を刻み、外部キーの食い違いと表の形を照らしてからコミット
-  /// する。移行が投げたか照らし合わせが外れたら巻き戻し、原本を動かさずに使わない理由を返す（移せたら nil）。戻った時点で
-  /// 接続は解放されている（外部キーを守る接続は読むときに開き直す）。
   private static func migrate(
     _ url: URL, from found: Int64, to version: Int32, _ chain: [Migration], expected: [String]
   ) -> String? {
@@ -260,7 +227,6 @@ enum StateDatabase {
     }
   }
 
-  /// 作り直した空の DB を読む。空でも読めなければ使わない。
   private static func fresh<Contents>(
     _ url: URL, version: Int32, schema: String, _ read: (SQLiteDatabase) throws -> Contents
   ) -> Opening<Contents> {
@@ -276,9 +242,6 @@ enum StateDatabase {
     }
   }
 
-  /// 書き込み方式は使える・空と決まった後に設定する（退避する原本の見出しを書き換えない）。排他の鍵の持ち方は WAL より先に
-  /// 決める（WAL の目録を共有メモリでなくこの接続の中に置く）。開いた直後に書き込みの鍵を取り、以後手放さない。取れなければ
-  /// 別の接続が持っている。外部キーはこの接続で守る。
   private static func connect(_ url: URL) throws -> SQLiteDatabase {
     let db = try SQLiteDatabase(url: url)
     guard !db.isReadOnly else {

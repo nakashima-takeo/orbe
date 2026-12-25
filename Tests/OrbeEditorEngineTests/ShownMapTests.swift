@@ -3,10 +3,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 1 行の、文書の列と描く位置の対応。正解は、描く字の列を 1 字ずつ並べた素朴な列（本文の何文字目か、どの差し込みの何文字目か）
-/// から数える。壊れると、差し込みのある行で、キャレット・選択・当たりが隣の字にずれるか、↑↓ が同じ段から進まない。
 final class ShownMapTests: XCTestCase {
-  /// 描く字 1 つ——本文の `column` 文字目か、列 `column` の差し込みの `inserted` 文字目。
   private struct Shown: Equatable {
     var column: Int
     var inserted: Int?
@@ -14,12 +11,9 @@ final class ShownMapTests: XCTestCase {
 
   private struct Sample {
     let map: ShownMap
-    /// 描く字の列。
     let line: [Shown]
-    /// 本文の字の数。
     let length: Int
 
-    /// 列 `column` の前の描く位置（差し込みの前と後ろ）。
     func places(of column: Int) -> ClosedRange<Int> {
       let before = line.firstIndex { $0.column >= column } ?? line.count
       let after = line.firstIndex { $0.column >= column && $0.inserted == nil } ?? line.count
@@ -45,7 +39,6 @@ final class ShownMapTests: XCTestCase {
     return Sample(map: ShownMap(spans[...]), line: line, length: length)
   }
 
-  /// 描く字の列 `count` 文字を乱数で分けた段。
   private func segments(_ count: Int, _ generator: inout SplitMix) -> [SegmentRange] {
     let starts = count < 2 ? [] : (1..<count).filter { _ in Bool.random(using: &generator) }
     let wrap = WrappedLine(
@@ -79,7 +72,6 @@ final class ShownMapTests: XCTestCase {
     }
   }
 
-  /// 列の区間の字は、段ごとに、差し込んだ字を除いた所にちょうど描かれる。
   func testColumnRangesCoverOnlyTheirOwnCharacters() {
     var generator = SplitMix(seed: 0x52)
     for index in 0..<400 {
@@ -100,7 +92,6 @@ final class ShownMapTests: XCTestCase {
     }
   }
 
-  /// 段の中の描く位置から求めたキャレットは、本文の字のある段では必ずその段に描かれ、本文の字の境なら、その位置のまま。
   func testCaretsStayInTheSegmentTheyWereAskedFor() {
     var generator = SplitMix(seed: 0x53)
     for index in 0..<400 {
@@ -123,7 +114,6 @@ final class ShownMapTests: XCTestCase {
     }
   }
 
-  /// 差し込みの前と後ろの両方が段の中にあれば、近い方に立つ。段の端に掛かる差し込みでは、段の中に描かれる側だけに立つ。
   func testCaretsTakeTheReachableSideOfAnInsertion() {
     let map = ShownMap([InsertedCharacters.Span(columns: 4..<6, text: 0..<4, style: 0)])
     struct Case {

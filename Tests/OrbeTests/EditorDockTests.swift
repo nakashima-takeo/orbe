@@ -6,37 +6,22 @@ import XCTest
 
 @testable import Orbe
 
-/// 上のバーの右下の置き場——ポップアップの器（`EditorPopup`）を本物の面に載せたときの開閉・閉じ方・フォーカス・キー・押下と、
-/// 置き場の並び（`EditorDockStack`）・失敗の札（`EditorFailureCard`）。載せる側は偽物で、受けた口を記録する。
-///
-/// 壊れると何が起きるか。開いても入力欄にフォーカスが入らず、打鍵が本文へ入る。閉じた後に打鍵がどこにも届かない・コミットの
-/// 後に変更の列へ戻らない。端末や左の列へフォーカスを移しても開いたまま残り、移した先のフォーカスを奪い返す。閉じる直前の
-/// 知らせが届かず、書きかけと変換中の字が消える。⌘↵ が中身に届かずコミットできない。一覧とポップアップが重なって開く。
-/// 置き場の何も無い所で本体の右上が押せない。窓が低いと失敗の札がポップアップの下に隠れる。札の × を押しても消えない。
 @MainActor
 final class EditorDockTests: OrbeTestCase {
-  /// フォーカスを受け取れる view。
   final class Focusable: NSView {
     override var acceptsFirstResponder: Bool { true }
   }
 
-  /// 偽物の載せる側。中身は、フォーカスを受け取れる欄 2 つ。開いた知らせで `field` へフォーカスを入れる。
   @MainActor final class Owner: EditorPopupOwner {
     let field = Focusable()
     let other = Focusable()
-    /// 扱う ⌘ つきのキー。
     var handledKeys: Set<String> = ["\r", "b"]
-    /// 開いた知らせを受けた時点で、中身が窓に載っていたか。
     private(set) var openedInWindow: [Bool] = []
-    /// 閉じる直前の知らせのきっかけと、その時点で中身が窓に載っていたか。
     private(set) var closings: [(dismissal: EditorDismissal, inWindow: Bool)] = []
     private(set) var keys: [String] = []
-    /// 地の下に、地の外へ並べるメニュー（右寄せ・幅 `menuWidth`）を出すか。
     var showsMenu = false
     static let menuWidth: CGFloat = 250
-    /// 中身を組んだ回数。
     private(set) var contentCalls = 0
-    /// 窓に載った中身の印（中身が作り直されるたびに、新しい印が増える）。
     private(set) var contentStamps: [UUID] = []
 
     func popupContent() -> AnyView {
@@ -75,7 +60,6 @@ final class EditorDockTests: OrbeTestCase {
     var dismissals: [EditorDismissal] { closings.map(\.dismissal) }
   }
 
-  /// 閉包から書き込む記録。
   final class Record<Value> {
     var value: Value
 
@@ -90,7 +74,6 @@ final class EditorDockTests: OrbeTestCase {
     @MainActor var popup: EditorPopup { pane.popup }
   }
 
-  /// 文書を 1 つ開いた面（Files の画面）を窓に載せ、本文にフォーカスを置く。
   func host() throws -> Hosted {
     let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
@@ -100,16 +83,11 @@ final class EditorDockTests: OrbeTestCase {
     return Hosted(tab: tab, pane: tab.group.view.editor, window: window, document: document)
   }
 
-  /// ポップアップを開き、置き場の host が並んでいる物の枠を受け取るまで待つ。
   func openAndSettle(_ hosted: Hosted, _ owner: Owner) {
     hosted.popup.toggle(owner)
     pumpMain(until: { !hosted.pane.dockHost.itemFrames.isEmpty }, "置き場が中身の枠を受け取る")
   }
 
-  // MARK: - 開閉とフォーカス
-
-  /// 右端のボタン（開閉の切り替え）で開くと、中身が窓に載った後に開いた知らせが届き、中身の欄にフォーカスが入る。もう一度
-  /// 押すと、中身がまだ窓に居るうちに閉じる直前の知らせが届き、フォーカスは本体へ戻る。
   func testTheButtonOpensThePopupWithTheFocusInItsContentAndClosesIt() throws {
     let hosted = try host()
     let owner = Owner()
@@ -127,8 +105,6 @@ final class EditorDockTests: OrbeTestCase {
       hosted.window.firstResponder === hosted.document.surface.placeView, "フォーカスは本体へ戻る")
   }
 
-  /// 開く前のフォーカスが左の列の変更の列に在れば、閉じたら変更の列へ戻る。閉じるまでに左の列を閉じて一覧が無くなって
-  /// いれば、本体へ戻る。
   func testClosingReturnsTheFocusToTheListItWasOpenedFrom() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -151,8 +127,6 @@ final class EditorDockTests: OrbeTestCase {
     XCTAssertTrue(window.firstResponder === pane.focusTarget, "一覧が無くなっていれば本体へ戻る")
   }
 
-  /// フォーカスが置き場の中で移っても閉じない。置き場の外へ移れば閉じ、フォーカスは移った先に残る。フォーカスが窓へ落ちれば
-  /// （フォーカスを持っていた view が外れた）閉じて、開く前の場所（本体）へ戻る。
   func testTheFocusLeavingTheDockClosesThePopupWithoutMovingTheFocus() throws {
     let hosted = try host()
     let owner = Owner()
@@ -180,10 +154,6 @@ final class EditorDockTests: OrbeTestCase {
       hosted.window.firstResponder === hosted.document.surface.placeView, "開く前の場所へ戻る")
   }
 
-  // MARK: - 閉じるきっかけ
-
-  /// 画面を切り替える・根が変わる（cd）・面が隠れる（⌘E）・面が窓から外れると閉じ、どれも、中身がまだ窓に居るうちに
-  /// 閉じる直前の知らせが届く。
   func testSwitchingScreensChangingTheRootOrHidingTheFaceClosesThePopup() throws {
     let hosted = try host()
     let owner = Owner()
@@ -212,8 +182,6 @@ final class EditorDockTests: OrbeTestCase {
       owner.closings.map(\.inWindow), [true, true, true, true], "どの知らせの時点でも、中身は窓に居る")
   }
 
-  /// 右端のボタンが消えたら、そのボタンの枠の上の押下でも閉じる。画面を替えて、現れたボタンの知らせが、消えたボタンの知らせより
-  /// 先に届いても、現れたボタンの上の押下では閉じない。
   func testAPressWhereAGoneButtonWasClosesThePopup() throws {
     let hosted = try host()
     let pane = hosted.pane
@@ -238,8 +206,6 @@ final class EditorDockTests: OrbeTestCase {
     XCTAssertEqual(owner.dismissals, [.outsidePress])
   }
 
-  /// 置き場の外の押下は閉じて、フォーカスを開く前の場所（本体）へ戻す。置き場に並んでいる物と右端の主な操作のボタンの上の
-  /// 押下、⌥ で透かしている間の押下では閉じない。
   func testAPressOutsideClosesUnlessItIsOnTheDockOrTheButtonOrWhilePeeking() throws {
     let hosted = try host()
     let pane = hosted.pane
@@ -258,7 +224,6 @@ final class EditorDockTests: OrbeTestCase {
     press(buttonPoint)
     XCTAssertTrue(hosted.popup.isOpen, "右端のボタンの上の押下では閉じない（ボタンの働きが閉じる）")
 
-    // 上バーのボタン座標が前面オーバーレイに覆われていれば、同一座標の押下でも .outsidePress で閉じる。
     let overlay = NSView(frame: hosted.window.contentView?.bounds ?? .zero)
     hosted.window.contentView?.addSubview(overlay)
     press(buttonPoint)
@@ -278,10 +243,6 @@ final class EditorDockTests: OrbeTestCase {
     XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.placeView)
   }
 
-  // MARK: - キー・一覧の器・押下の素通し
-
-  /// フォーカスが置き場の中にある間の ⌘ つきのキーは、面のキー（⌘B の左の列の開閉）より先に中身へ届き、中身が扱えば面の
-  /// キーは働かない。
   func testCommandKeysInTheDockReachTheContentBeforeThePanesKeys() throws {
     let hosted = try host()
     let owner = Owner()
@@ -293,8 +254,6 @@ final class EditorDockTests: OrbeTestCase {
     XCTAssertTrue(hosted.popup.isOpen)
   }
 
-  /// ポップアップを開いたまま一覧を開くと（中身が扱わない ⌘P）、ポップアップは閉じてフォーカスは一覧へ移る。一覧を開いた
-  /// ままポップアップを開くと、一覧は閉じてフォーカスはポップアップの中身へ移る。
   func testThePopupAndTheItemListDoNotOpenTogether() throws {
     let hosted = try host()
     let pane = hosted.pane
@@ -312,8 +271,6 @@ final class EditorDockTests: OrbeTestCase {
     XCTAssertTrue(hosted.window.firstResponder === owner.field, "フォーカスはポップアップの中身へ")
   }
 
-  /// 置き場の中でも、並んでいる物の無い所の押下は、置き場が無いときと同じ下の view へ届く。並んでいる物の上の押下は置き場が
-  /// 受ける。
   func testAPressOnAnEmptyPartOfTheDockReachesTheViewBelow() throws {
     let hosted = try host()
     let pane = hosted.pane
@@ -333,8 +290,6 @@ final class EditorDockTests: OrbeTestCase {
     XCTAssertTrue(onItem.isDescendant(of: pane.dockHost), "中身の上は置き場が受ける")
   }
 
-  /// 中身が地の外に並べた物（メニュー）の横の空いた所の押下は、置き場を素通りして下の view へ届き、外の押下として
-  /// ポップアップを閉じる。並べた物の上の押下は置き場が受け、閉じない。
   func testAPressBesideWhatTheContentPlacesOutsideItsGroundPassesThrough() throws {
     let hosted = try host()
     let pane = hosted.pane
@@ -367,7 +322,6 @@ final class EditorDockTests: OrbeTestCase {
   }
 }
 
-/// 作られるたびに新しい印を持ち、窓に載ったときに知らせる。
 private struct Stamp: View {
   let appeared: (UUID) -> Void
   @State private var stamp = UUID()
@@ -377,7 +331,6 @@ private struct Stamp: View {
   }
 }
 
-/// 渡した NSView をそのまま載せる。
 private struct Embedded: NSViewRepresentable {
   let view: NSView
 

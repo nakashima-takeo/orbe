@@ -1,12 +1,6 @@
 // swiftlint:disable file_length type_body_length
 
-/// VS Code の複数カーソルの規則の正解——monaco-editor 0.57.0 の編集器（jsdom の上）で、カーソルの列を置いて
-/// 操作を順に当てた結果（scripts/gen-vscode-edit-cases.sh が生成する。手で直さない）。位置はどれも本文のオフセット。
-/// カーソルは [動かない端, 動く端] で、列の先頭が主（VS Code の `getSelections()` の順）。
 enum VSCodeMultiCursorCases {
-  /// 当てる操作。`command` は VS Code のコマンドの名前。`escape` は Esc の割り当て（カーソルが複数なら
-  /// `removeSecondaryCursors`、1 本で選択があれば `cancelSelection`）。`paste` は直前に写したもの（行ごと写した印と断片
-  /// つき）を、`pasteExternal` は印も断片も無い文字列を貼る。
   enum Action: Equatable {
     case command(String)
     case type(String)
@@ -14,7 +8,6 @@ enum VSCodeMultiCursorCases {
     case pasteExternal(String)
   }
 
-  /// 写したもの。`pieces` は VS Code の `multicursorText`、`entireLine` は `isFromEmptySelection`。
   struct Clipboard: Equatable {
     let text: String
     let pieces: [String]?
@@ -35,8 +28,6 @@ enum VSCodeMultiCursorCases {
     let steps: [Step]
   }
 
-  /// 本文が `unit` を `count` 回並べたもの、カーソルが `caret` のキャレット 1 本から、`actions` を当てた結果の数と主と
-  /// 最後のカーソル。
   struct LimitCase {
     let name: String
     let unit: String

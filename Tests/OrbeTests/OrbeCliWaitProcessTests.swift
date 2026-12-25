@@ -3,22 +3,9 @@ import XCTest
 
 @testable import Orbe
 
-/// `orb wait`（状態変化の長ポーリング）の終了コードと出力先を実バイナリで固定する。
-///
-/// 壊れると何が起きるか: `orb wait <tab> --kind agent_state && 次の処理` が、待っていたことが
-/// **起きていないのに**次へ進む。時間切れを exit 0 で返すのがまさにその形で、終了コードにも
-/// stdout にも現れない（非 --json の `timed out` を stdout へ出すと `text=$(orb wait …)` が
-/// 偽のイベントを掴む）。
-///
-/// `--timeout-ms` は必ず `ControlProcess.processTimeout`（20 秒）より十分小さく取る。
 final class OrbeCliWaitProcessTests: OrbeTestCase {
-  /// 時間切れを測る待機の宛先。**実在しないタブ**を指す——実在するタブは、状態・タイトル・cwd が
-  /// 変わるたびにイベントを出すので、フィルタ無しで待つと本物のイベントで起きうる。起きると、
-  /// 時間切れの経路を測れない（測っているつもりで exit 0 の側を見ることになる）。
   private let silentTab = "999999"
 
-  /// 時間切れは exit 124。`--json` は control の result をそのまま stdout へ載せ、非 `--json` は
-  /// **stdout を汚さず** stderr へ理由を出す（`$(orb wait …)` が偽の値を掴まない）。
   func testTimeoutExits124AndKeepsStdoutCleanUnlessJson() throws {
     let control = try startControlProcess(workspaces: ["main"])
 
@@ -34,14 +21,6 @@ final class OrbeCliWaitProcessTests: OrbeTestCase {
     XCTAssertTrue(plain.stderr.contains("timed out"), "理由は stderr へ: \(plain.stderr)")
   }
 
-  /// 子が待機を登録し終えるまで `agent_state` を撃ち続けるタイマーを張る。
-  ///
-  /// 単発の予約（`asyncAfter`）だと「子の起動が予約時刻に間に合う」に賭けることになり、リンク直後の
-  /// cold バイナリでは実際に間に合わず、退行が無いのに 124 で赤くなる。イベントはバッファされない
-  /// （待機者ゼロなら捨てられる）ので、繰り返し撃てば実時間への依存が構造的に消える。
-  ///
-  /// 毎回 idle→working と振るのは、`agentState` の didSet が**値が変わったときだけ** emit するから
-  /// ——同じ状態を撃ち続けても 2 回目以降は何も出ない。よって掴む値は idle と working のどちらもある。
   private func pumpAgentState(_ control: ControlProcess, tab: WorkspaceTab) -> DispatchSourceTimer {
     let ticker = DispatchSource.makeTimerSource(queue: .main)
     ticker.schedule(deadline: .now(), repeating: .milliseconds(100))
@@ -55,7 +34,6 @@ final class OrbeCliWaitProcessTests: OrbeTestCase {
     return ticker
   }
 
-  /// イベントで起きたら exit 0 と `event`。
   func testEventWakesTheWaitAndExitsZero() throws {
     let control = try startControlProcess(workspaces: ["main"])
     let tab = try XCTUnwrap(
@@ -64,8 +42,6 @@ final class OrbeCliWaitProcessTests: OrbeTestCase {
     let ticker = pumpAgentState(control, tab: tab)
     defer { ticker.cancel() }
 
-    // `--kind` は反復できる（`takeOptions`）。2 個目を素の `takeOption` で書き戻すと残余に落ちて
-    // `unknown option: --kind` になるので、ここで 2 語渡して拾えていることまで見る。
     let outcome = control.orb(
       [
         "wait", "\(tab.id)", "--kind", "agent_state", "--kind", "tab_closed",
@@ -83,9 +59,6 @@ final class OrbeCliWaitProcessTests: OrbeTestCase {
       "撃った状態語のどちらかを載せる: \(outcome.stdout)")
   }
 
-  /// `<tab>` 省略は **ORBE_TAB を継がず**全タブを見る。tab 系（`resolveTabArg`）と揃えると、
-  /// タブ内で走らせたスクリプトの `orb wait` が黙って自タブだけに絞られ、他タブを待っていた
-  /// 側は 124 で「何も起きなかった」と読む——同じコマンドが環境によって違う意味になる。
   func testWaitDoesNotFallBackToOrbeTab() throws {
     let control = try startControlProcess(workspaces: ["main"])
     let tab = try XCTUnwrap(
@@ -94,7 +67,6 @@ final class OrbeCliWaitProcessTests: OrbeTestCase {
     let ticker = pumpAgentState(control, tab: tab)
     defer { ticker.cancel() }
 
-    // ORBE_TAB は実在しないタブを指す。継いでいればそこに絞られて 124 になる。
     let outcome = control.orb(
       ["wait", "--kind", "agent_state", "--timeout-ms", "8000", "--json"],
       env: ["ORBE_TAB": silentTab])
@@ -107,11 +79,6 @@ final class OrbeCliWaitProcessTests: OrbeTestCase {
     XCTAssertEqual(event["tabId"] as? Int, tab.id, "ORBE_TAB ではなく実際に鳴ったタブを返す")
   }
 
-  /// `--after <seq>` は、その seq より後に**既に起きた**一致イベントも返す。seq の出所は他の `--json`
-  /// 応答（ここでは `tab list`）で、待機を張る前に済んだ遷移——`orb tab send` → `orb wait` の隙間
-  /// ——を取りこぼさない。`--value` は状態語の一致で絞る（idle も撃っているので、value が効かなければ
-  /// idle の方が先に返る）。seq の意味は `ControlWireTests+EventHistory` が持ち、ここは 2 つの
-  /// フラグが params に写ることだけを見る——`--after` が届かなければ以後イベントは撃たれず 124 になる。
   func testAfterReplaysAnEventThatHappenedBeforeTheWait() throws {
     let control = try startControlProcess(workspaces: ["main"])
     let tab = try XCTUnwrap(
@@ -135,7 +102,6 @@ final class OrbeCliWaitProcessTests: OrbeTestCase {
     XCTAssertEqual(event["value"] as? String, "working", "--value で絞った状態語のイベント")
   }
 
-  /// `--after` は 0 を通し、負・非数値は socket に触れる前の usage エラー。
   func testAfterAcceptsZeroAndRejectsNegativeOrNonNumeric() {
     for value in ["-1", "abc"] {
       let outcome = ControlProcess.orbWithoutServer(["wait", "--after", value])
@@ -148,7 +114,6 @@ final class OrbeCliWaitProcessTests: OrbeTestCase {
     XCTAssertEqual(zero.status, 1, "--after 0 は usage を通り、socket 不達（exit 1）まで進む: \(zero.stderr)")
   }
 
-  /// `--timeout-ms` の値の席は CLI が握る（socket へ行く前に exit 2）。
   func testInvalidTimeoutIsAUsageError() {
     for args in [
       ["wait", "--timeout-ms", "0"], ["wait", "--timeout-ms", "abc"], ["wait", "--timeout-ms"],
@@ -162,10 +127,6 @@ final class OrbeCliWaitProcessTests: OrbeTestCase {
     }
   }
 
-  /// `orb wait --help` の `KINDS:` は control の `ControlEvent.kinds` と同じ集合。
-  ///
-  /// CLI は kind の語彙を持たない（弾くのは control）が、help だけは socket 不達でも出す必要が
-  /// あるため 4 語を写している。その写しのドリフトは、`config --help` の `KEYS:` と同じ手で落とす。
   func testWaitHelpListsEveryEventKind() throws {
     let outcome = ControlProcess.orbWithoutServer(["wait", "--help"])
     XCTAssertEqual(outcome.status, 0, "wait --help は socket 不達でも exit 0: \(outcome.stderr)")

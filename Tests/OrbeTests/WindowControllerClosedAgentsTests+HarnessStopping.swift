@@ -4,15 +4,10 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス接続の停止待ち（`.stopping` 待機）後の再評価契約——
-/// 待機中のタブ閉鎖・workspace 離脱時の不要な `openResumed` 抑止と、
-/// 待機中に変更された最新 `workspace.rootPath` の反映を守る。
 @MainActor
 extension WindowControllerClosedAgentsTests {
   private typealias StoppingSupport = HarnessEngineTestSupport
 
-  /// 既定再開経路の停止待ち中にタブが閉じられた・workspace から離脱した場合は不要な `openResumed` が走らず、
-  /// 共通接続計画の停止待ち中に `workspace.rootPath` が変わった場合は最新のパスで接続される。
   func testStoppingWaitSkipsResumeAfterDetachAndReadsLatestWorkspaceRootPath() throws {
     let dir = TestScratch.caseDir
     let dirA = dir.appendingPathComponent("reeval-a", isDirectory: true)
@@ -66,14 +61,12 @@ extension WindowControllerClosedAgentsTests {
       SettingChange(SettingKeys.harnessAdapterCommandClaude, "'\(recordingAdapter)'"),
       scope: .global)
 
-    // 1. 停止待ち中にタブを閉じた場合は openResumed を起動しない。
     let closedTab = try restoreFromClosedAgents(wc: wc, conversationId: convId)
     let closedBody = try XCTUnwrap(closedTab.harnessBody)
     nextTurn()
     XCTAssertTrue(closedBody.isConnecting)
     wc.closeTab(closedTab, origin: .controlAPI)
 
-    // 2. 停止待ち中にタブが workspace から離脱した場合も、待機後再評価で openResumed を起動しない。
     let detachedTab = try restoreFromClosedAgents(wc: wc, conversationId: convId)
     let detachedBody = try XCTUnwrap(detachedTab.harnessBody)
     nextTurn()

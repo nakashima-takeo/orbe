@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ACP `usage_update`・`_meta["_claude/rateLimit"]`・`quota/status` と `agy usage --json` の復号、および 3 CLI の
-/// 枠グループ正規化・代表枠選択・失効判定を守る。
-///
-/// 壊れると何が起きるか: 途中更新や不正値でコンテキスト表示が消える・跳ねる。従量課金枠や空メーターが使用率として
-/// 表示される。`agy` だけ使用率の向きが逆になる。`quota/status` と `_claude/rateLimit` が別プールに分かれて重複する。
-/// リセット後の古い使用率で警告が出る。
 final class HarnessUsageDecodeTests: OrbeTestCase {
   func json(_ text: String) throws -> HarnessJSONValue {
     try XCTUnwrap(HarnessJSONValue.parse(line: Data(text.utf8)))
@@ -23,7 +17,6 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     return update
   }
 
-  /// `numberValue` は整数・有限小数を読み、真偽値は読まない（JSON の `1` と `true` を混同しない）。
   func testNumberValueReadsIntAndDoubleButNotBool() throws {
     XCTAssertEqual(HarnessJSONValue.int(1).numberValue, 1)
     XCTAssertEqual(HarnessJSONValue.double(0.25).numberValue, 0.25)
@@ -31,7 +24,6 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     XCTAssertNil(HarnessJSONValue.string("1").numberValue)
   }
 
-  /// 各項目を独立に検証する: 不正なコンテキスト数値は捨ててもコスト・`_claude/rateLimit` は残し、全項目が無効なら更新自体を返さない。
   func testUsageUpdateValidatesEachFieldIndependently() throws {
     let full = try XCTUnwrap(
       usageUpdate(
@@ -61,7 +53,6 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
       "通貨が空のコストは採用しない")
   }
 
-  /// `_claude/rateLimit` は状態・使用割合・リセット時刻（Unix 秒）を復号し、全項目が無い空オブジェクトは無視する。
   func testClaudeRateLimitDecodesStatusUtilizationAndReset() throws {
     let update = try XCTUnwrap(
       usageUpdate(
@@ -83,8 +74,6 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     XCTAssertEqual(rejected.claudeRateLimit?.status, .exceeded)
   }
 
-  /// `-32003` の `error.data` は `claude` の `rateLimit` を読み、エラー本体にリセット時刻が無ければ
-  /// `rateLimit` の値で補う。本体のリセット時刻があればそちらを使う。
   func testQuotaExceededDataReadsRateLimitAndFillsReset() throws {
     let data = HarnessACPDecode.quotaExceededData(
       from: try json(
@@ -105,8 +94,6 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     XCTAssertEqual(explicit.resetsAt, HarnessACPDecode.rfc3339Date("2027-01-15T08:00:00Z"))
   }
 
-  /// `quota/status` は `pools` 配列を必須とし、ID の無いプール・メーターを捨て、未知の状態を `.unavailable` に寄せ、
-  /// RFC 3339 の小数秒あり・なしの双方を読む。
   func testQuotaStatusDecodesPoolsMetersAndStates() throws {
     XCTAssertNil(HarnessACPDecode.quotaStatus(try json(#"{"pools":{}}"#)))
     let status = try XCTUnwrap(
@@ -126,7 +113,6 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     XCTAssertNotNil(HarnessACPDecode.rfc3339Date("2026-12-20T05:59:03Z"))
   }
 
-  /// 正規化: 利用不可プール・従量課金枠・空メーターを除き、基本枠はラベルを外し、使用率をそのまま 0...1 で持つ。
   func testACPNormalizationDropsUnavailableNonPlanAndEmptyMeters() throws {
     let status = HarnessACPQuotaStatus(pools: [
       pool("plan", label: "Plan", meters: [meter("five_hour", 40), meter("seven_day", 130)]),
@@ -146,7 +132,6 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     XCTAssertNil(pools[2].fiveHour?.usedFraction)
   }
 
-  /// `codex` は `window` 省略時だけ `primary` / `secondary` を 5 時間枠・週間枠とみなす。
   func testCodexMeterClassificationFallsBackToMeterIds() {
     let status = HarnessACPQuotaStatus(pools: [
       pool(
@@ -160,7 +145,6 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     XCTAssertEqual(pools[0].weekly?.usedPercent, 50)
   }
 
-  /// `_claude/rateLimit` の枠種別は `quota/status` と同じプール ID へ写り、他方の枠・他プールを保持して上書きする。
   func testClaudeRateLimitPatchSharesPoolIdsWithQuotaStatus() throws {
     XCTAssertEqual(HarnessQuotaPool.claudePoolDescriptor(for: "five_hour")?.poolId, "plan")
     XCTAssertEqual(
@@ -191,7 +175,6 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
       "使用率も超過状態も無い計測値は適用しない")
   }
 
-  /// 5 時間枠・週間枠は独立に省略でき、リセット時刻を過ぎた枠だけを失効させる。
   func testWindowsAreIndependentAndExpireAtReset() {
     let now = Date(timeIntervalSince1970: 1_000)
     let pool = HarnessQuotaPool(
@@ -210,7 +193,6 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     XCTAssertNil(HarnessQuotaWindow(usedFraction: .nan, resetsAt: nil, status: .warning))
   }
 
-  /// 代表枠: `claude` は基本枠、`codex` はモデル ID の `[...]` を除いた一致 → 基本枠、`agy` はモデル系統の枠グループ。
   func testPrimaryPoolSelectionPerCLI() {
     let window = HarnessQuotaWindow(usedFraction: 0.5, resetsAt: nil, status: nil)
     func pools(_ ids: [(String, String?)]) -> [HarnessQuotaPool] {
@@ -237,8 +219,6 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     XCTAssertEqual(agy.primaryPool()?.id, "gemini")
   }
 
-  /// `agy usage --json` の全グループを解析し、残り割合を使用率へ反転する（未消費時のリセット時刻省略・整数 `1`・
-  /// 範囲外の値も 0...1 に収める）。
   func testAgyUsageParsesAllGroups() throws {
     let raw = #"""
       {"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
@@ -263,7 +243,6 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     XCTAssertEqual(HarnessAgyUsageParse.parse(Data("not json".utf8)), .malformed)
   }
 
-  /// `agy` の終了分類: 正常終了は解析結果、非ゼロ終了は明示ステータスだけ利用不可、起動不能（ENOENT）は利用不可。
   func testAgyOutcomeClassification() {
     func outcome(_ ending: BackgroundProcess.Ending, _ stdout: String) -> BackgroundProcess.Outcome
     {
@@ -289,7 +268,6 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
       HarnessStandaloneUsageProvider.classifyAgyOutcome(outcome(.limited(.elapsed), "")), .failed)
   }
 
-  /// コンテキスト使用率は 0...1 へクランプし、上限 0 は 0% として扱う。
   func testContextUsageFractionClamps() {
     let over = HarnessContextUsage(usedTokens: 300, contextWindowSize: 200, cost: nil)
     XCTAssertEqual(over.usageFraction, 1)

@@ -1,10 +1,5 @@
 import Foundation
 
-/// 行の中の URL（`http://`・`https://`・`file://`）。指定したスキームから空白・`<` `>` `"` `` ` `` の直前までを
-/// 1 区間とし、末尾の句読点（`.` `,` `;` `:` `!` `?` `'`）と、区間内に対応する開き括弧が無い末尾の `)` `]` `}` を刈る。
-/// 規則は決定論的で状態を持たない（URL は行をまたがない）。元記述文字列（`raw`）をそのまま返し、最終的な URL 解釈と
-/// 安全判定は呼び出し側へ委ねる。字（書記素）を左から 1 度だけ読む走査で、どのスレッドからも呼べる（描画スレッドが装備の
-/// 素として引く）。
 public enum LinkDetector {
   public struct Schemes: OptionSet, Hashable, Sendable {
     public let rawValue: UInt8
@@ -15,14 +10,10 @@ public enum LinkDetector {
   }
 
   public struct Link: Equatable, Sendable {
-    /// 行内の UTF-16 オフセットの区間。
     public let range: NSRange
-    /// 行上の元記述文字列（パーセント符号化前・不可視文字をそのまま保持）。
     public let raw: String
   }
 
-  /// 行の UTF-16 単位 `line` が URL の始まり（`://`）を含みうるか。含まなければ `links` は空——字を読む前に単位だけで
-  /// 見分ける（長い行の大半は URL を持たない）。
   @inlinable public static func mayContainLinks(_ line: some Sequence<UInt16>) -> Bool {
     var matched = 0
     for unit in line {
@@ -67,7 +58,6 @@ public enum LinkDetector {
     return result
   }
 
-  /// `index` から対象スキームが始まれば、その直後と `file://` かどうか。直前が RFC 3986 のスキーム文字なら途中一致として弾く。
   private static func schemeEnd(
     _ line: String, at index: String.Index, schemes: Schemes
   ) -> (body: String.Index, isFile: Bool)? {
@@ -86,8 +76,6 @@ public enum LinkDetector {
     return nil
   }
 
-  /// `file://` の本体（`?`・`#` より手前の authority + path 部）にパス開始の ASCII `/` を含むか。
-  /// `LinkHoverFormatter.parseFile` と同一の境界で判定する。
   private static func hasFilePathStart(_ body: Substring) -> Bool {
     let scalars = body.unicodeScalars
     let suffixStart = scalars.firstIndex { $0 == "?" || $0 == "#" } ?? scalars.endIndex
@@ -108,7 +96,6 @@ public enum LinkDetector {
   private static let punctuation: Set<Character> = [".", ",", ";", ":", "!", "?", "'"]
   private static let closers: [Character: Character] = [")": "(", "]": "[", "}": "{"]
 
-  /// 末尾を、句読点でも対応の無い閉じ括弧でもなくなるまで刈る。
   public static func trimmingTrailingPunctuation(_ text: Substring) -> Substring {
     var candidate = text
     var unmatched: [Character: Int] = [:]

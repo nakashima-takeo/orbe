@@ -1,22 +1,12 @@
 import Foundation
 
-/// PR の diff の出どころ——古い側は PR のマージベースのコミットの版（rename なら元のパス）、新しい側は PR の先頭のコミットの
-/// 版。両側とも読むだけ。diff を開いたときの PR の、PR ごとの状態を持ち続ける。
-/// PR ごとの状態を見る（GitHub を読むきっかけになる）のは、pane が見始めてから見終わるまで（本体に出ていて、面が見えている
-/// 間）だけ——見ていない間は前の両端の本文のまま残り、見始めたときの読み直しで追いつく。PR に push があって両端が変わったら、
-/// 新しい両端の版の本文を読み直す。両端が変わらない間（中身の読み直し・確認済みの切り替え）は、読んだ本文で同じ答えを返し
-/// 続ける。版の本文を読めなかったときだけは、PR ごとの状態が中身の読み直しを始めるたびに 1 回読み直す（LFS の取得のような
-/// 一時的な失敗から、再読込で戻れる。読み直す間は前の答えを返す）。
 @MainActor
 final class EditorDiffPullRequest: EditorDiffSource {
   let id: EditorDiff.Key
   let state: PullRequestState
   var onChange: ((EditorDiff.SourceChange) -> Void)?
-  /// 読み終えた両端と、その答え。
   private var read: (ends: PullRequestState.DiffEnds, resolution: EditorDiff.Resolution)?
-  /// 読んでいる両端。
   private var reading: PullRequestState.DiffEnds?
-  /// 前の知らせのときに、PR ごとの状態が中身を読んでいたか（中身の読み直しを始めた知らせを見分ける）。
   private var sawReading = false
 
   init(id: EditorDiff.Key, state: PullRequestState) {
@@ -51,13 +41,11 @@ final class EditorDiffPullRequest: EditorDiffSource {
     }
   }
 
-  /// 両端が揃い、その両端の版の本文から作った答えを返せる状態か。
   var isCaughtUp: Bool {
     guard case .ready(_, let ends) = state.bounds else { return false }
     return read?.ends == ends
   }
 
-  /// 両側の本文 `texts` を読んだ両端（最後に読んだ両端の本文でなければ nil）。
   func ends(of texts: EditorDiff.SideTexts) -> PullRequestState.DiffEnds? {
     guard let read, case .revisions(let sides, _) = read.resolution, sides == texts else {
       return nil
@@ -65,7 +53,6 @@ final class EditorDiffPullRequest: EditorDiffSource {
     return read.ends
   }
 
-  /// 両端 `ends` の古い側と新しい側の版の本文を読み、読み終えたら diff を作り直させる。
   private func load(_ ends: PullRequestState.DiffEnds) {
     guard reading != ends, let repo = state.repo else { return }
     reading = ends
@@ -81,8 +68,6 @@ final class EditorDiffPullRequest: EditorDiffSource {
   }
 }
 
-/// PR の両端が変わったら diff を作り直させる（両端が同じなら、読んだ本文で同じ答えを返す）。中身の読み直しを始めたら、今の
-/// 両端の版の本文を読めなかった答えを読み直す。
 extension EditorDiffPullRequest: PullRequestStateObserver {
   func pullRequestStateDidChange(_ state: PullRequestState) {
     if state.isReading, !sawReading, let read, case .unavailable(.failed) = read.resolution,

@@ -4,15 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 子セッションの引き継ぎ（対象のサブツリーだけからの抽出・子向けのヘッダ・役割なしの子・親からの指示のラベル）と、
-/// 枠切れの扱い（文脈に使う先頭件数・途中引き継ぎのターン）を守る。
-///
-/// 壊れると何が起きるか: 子へ渡す引き継ぎ文脈に親や兄弟の履歴が混ざる、子の引き継ぎを親の引き継ぎと書く、
-/// 役割なしの孫を続行できない子として落とす、送り直すターンが引き継ぎ文脈にも入って二重になる、途中まで進めた
-/// 作業の手順が新しい CLI へ伝わらない。
 extension HarnessHandoffContextTests {
-  /// 子を対象にすると、その子と子孫の履歴だけから抽出し、ヘッダで子セッションの引き継ぎと示す。役割なしの子の下の
-  /// 役割なしの孫も続行できる子として並べ、親からの指示はそのラベルで示す。
   func testChildTargetUsesOnlyItsSubtreeWithChildHeader() throws {
     let cwd = TestScratch.caseDir.path
     let root: [HarnessEntry] = [
@@ -59,8 +51,6 @@ extension HarnessHandoffContextTests {
     }
   }
 
-  /// 文脈に使う先頭件数を指定すると、送り直すターンを文脈から除く。途中引き継ぎの指定では、末尾の未完ターンを
-  /// 途中引き継ぎと示し、応答の代わりに実行済みのステップを並べる（復元で足される中断の記録は先頭件数で除く）。
   func testEntryLimitExcludesResentTurnAndInProgressHintListsCompletedSteps() throws {
     let cwd = TestScratch.caseDir.path
     let root: [HarnessEntry] = [
@@ -92,7 +82,6 @@ extension HarnessHandoffContextTests {
     XCTAssertEqual(inProgress.changedFiles.map(\.path), ["a.swift"])
   }
 
-  /// 役割ありの対象からも役割なしの子を続行できる子に並べ、深さ上限の対象は子を起動できないので並べない。
   func testResumableChildrenIncludeRolelessAndFollowDepthBoundary() throws {
     let underRole = try Fixture.extract(
       root: [Fixture.delivered(.human, "委譲")],

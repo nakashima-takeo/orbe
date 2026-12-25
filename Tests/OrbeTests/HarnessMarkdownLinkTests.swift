@@ -2,9 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 回答の本文から、どの文字列をリンクの候補にするかの規則を守る。
-///
-/// 壊れると何が起きるか。書かれたものと違うファイルやフォルダが開く。時刻や比率が実在確認に回る。本文のパスがリンクにならない。
 @MainActor
 final class HarnessMarkdownLinkTests: OrbeTestCase {
   func testPlainTextPaths() {
@@ -61,7 +58,6 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
     }
   }
 
-  /// 候補を「本文の文字列 → パス 行指定か見出し」で並べる。
   private func localPaths(in markdown: String) -> [String] {
     guard case .paragraph(let runs)? = HarnessMarkdown.blocks(markdown).first else { return [] }
     return runs.compactMap { run in

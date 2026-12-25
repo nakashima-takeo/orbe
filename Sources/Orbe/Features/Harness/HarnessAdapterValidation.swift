@@ -2,7 +2,6 @@ import CryptoKit
 import Darwin
 import Foundation
 
-/// HTTPS 限定・非空ホスト・資格情報なし・制御文字/空白なしの URL 検証。
 enum HarnessAdapterURLPolicy {
   static func validateHTTPS(_ url: URL) throws -> URL {
     let raw = url.absoluteString
@@ -67,7 +66,6 @@ enum HarnessAdapterURLPolicy {
   }
 }
 
-/// SHA-256 正規化と 64 KiB ストリーミング検証。
 enum HarnessAdapterIntegrity {
   private static let chunkSize = 64 * 1024
 
@@ -126,7 +124,6 @@ enum HarnessAdapterIntegrity {
   }
 }
 
-/// 配布マニフェスト由来の環境変数・引数検証。`NODE_ENV` と `DISABLE_MCP_CONFIG_FILTERING` は禁止対象に含めない。
 enum HarnessAdapterEnvValidator {
   static let allowedExactKeys: Set<String> = ["NODE_ENV"]
 
@@ -194,7 +191,6 @@ enum HarnessAdapterEnvValidator {
   }
 }
 
-/// `[@scope/]name[@X.Y.Z]` 形式の厳密な npm パッケージ指定。
 struct HarnessAdapterPackageSpec: Equatable, Sendable {
   let packageName: String
   let explicitVersion: HarnessSemVer?
@@ -285,7 +281,6 @@ struct HarnessAdapterPackageSpec: Equatable, Sendable {
   }
 }
 
-/// 相対パス正規化と `realpath(3)` 厳密包含判定。
 enum HarnessAdapterPathValidator {
   static let defaultMaxPathBytes = 1_024
   static let defaultMaxPathDepth = 64

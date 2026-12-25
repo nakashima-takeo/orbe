@@ -1,9 +1,6 @@
 import AppKit
 
-/// ⇧⌘T「閉じたエージェント」パレットの提示・追従・復元。
 extension WindowController {
-  /// ⇧⌘T。アクティブ workspace で閉じたまま戻っていないエージェントの一覧を開く（既に開いていれば
-  /// 再フォーカス）。閉じ側は Esc / scrim（`dismissPalette`）。0 タブでも開く（`availableWithoutTabs`）。
   func showClosedAgentsPalette() {
     if model.overlay == .closedAgentsPalette {
       model.closedAgentsPalette?.focus()
@@ -19,7 +16,6 @@ extension WindowController {
     reconfirmFocusNextTick()
   }
 
-  /// `flushChrome` から呼ぶ追従（既存 coalesce に相乗り）。表示中だけ一覧を組み直す。
   func refreshClosedAgentsPalette() {
     guard model.overlay == .closedAgentsPalette else { return }
     model.closedAgentsPalette?.setItems(currentClosedAgentItems())
@@ -43,8 +39,6 @@ extension WindowController {
       rootPath: current.rootPath)
   }
 
-  /// 選んだ 1 件を休眠チケットとしてアクティブ workspace に足し（同じ worktree の連の右端、無ければ末尾）、
-  /// パレットを閉じてそのタブを選択して起こす。既に開いている同一性・会話は二重起動せず既存タブへ移る。
   private func restoreClosedAgent(_ item: ClosedAgentItem) {
     switch item.kind {
     case .terminal(let sessionId, let command):

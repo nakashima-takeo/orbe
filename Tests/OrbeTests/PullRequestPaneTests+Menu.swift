@@ -4,13 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// PR の画面の右クリックのメニュー——変更ファイルの行と、上のバーの PR の札。項目は、右クリックした時点の PR とファイルに効く。
-///
-/// 壊れると何が起きるか。メニューを開いている間にブランチが替わると、見ていない PR のファイルを確認済みにする。「確認済みに
-/// する」が、確認済みのファイルでは確認済みを外す。手元に無いファイルに「ファイルを開く」が出る。右クリックしただけで、読んでいた差分が
-/// 替わる。
 extension PullRequestPaneTests {
-  /// 変更ファイルの列の行 `id` を右クリックして出るメニュー（出なければ nil）。
   private func menu(_ hosted: Hosted, _ id: PrRowID) throws -> NSMenu? {
     let list = hosted.pane.pullRequestList.list
     let row = try XCTUnwrap(hosted.pane.pullRequest.layout.index[id], "行 \(id) がある")
@@ -18,20 +12,16 @@ extension PullRequestPaneTests {
     return rightClick(list, at: NSPoint(x: 60, y: rect.minY + Theme.Layout.editorRow / 2))
   }
 
-  /// 枠の付いた行。
   private func framed(_ hosted: Hosted) -> [Int] {
     hosted.pane.pullRequestList.list.subviews.compactMap { $0 as? PrRowView }
       .filter { $0.isMenuTarget && !$0.isHidden }.compactMap(\.row)
   }
 
-  /// `key` の項目がコピーする文字列。
   private func copied(_ key: L10nKey, from menu: NSMenu) throws -> String? {
     try choose(key, in: menu)
     return AppPasteboard.current.string(forType: .string)
   }
 
-  /// 「ファイルを開く」は、手元に通常のファイルとして在るときだけ出る。フォルダと「概要」の行には出ない。右クリックでは、選択も
-  /// 本体の差分も動かない。
   func testTheMenuOfAChangedFileActsOnThatFile() throws {
     gitHub.files = ["a.txt", "gone/b.swift", "module"]
     let root = try registeredRoot()
@@ -63,7 +53,6 @@ extension PullRequestPaneTests {
     XCTAssertEqual(try copied(.editorMenuCopyPath, from: gone), root + "/gone/b.swift")
     XCTAssertEqual(try copied(.editorMenuCopyRelativePath, from: gone), "gone/b.swift")
     try choose(.editorPrOpenOnGitHub, in: menu)
-    // `#` の後は、GitHub のページがファイルの位置に付けている名前（`printf a.txt | shasum -a 256`）。
     XCTAssertEqual(
       pages,
       [
@@ -77,7 +66,6 @@ extension PullRequestPaneTests {
     XCTAssertNil(session.previewURL, "普通の文書として開く")
   }
 
-  /// 「確認済みにする」は切り替えではなく、メニューを開いている間に確認済みになっていれば何も変えない。
   func testMarkingAViewedFileAgainLeavesItViewed() throws {
     let hosted = host(try registeredRoot())
     showInJapanese(hosted.pane)
@@ -95,7 +83,6 @@ extension PullRequestPaneTests {
     XCTAssertFalse(state.isViewed("b.swift"))
   }
 
-  /// メニューを開いている間に今の PR が替わると、次の PR に同じパスの行があっても枠は付かず、項目は右クリックした PR に効く。
   func testTheMenuStaysWithThePullRequestItWasOpenedOn() throws {
     let hosted = host(try registeredRoot())
     showInJapanese(hosted.pane)
@@ -121,7 +108,6 @@ extension PullRequestPaneTests {
     XCTAssertFalse(next.isViewed("b.swift"))
   }
 
-  /// PR の札のメニューは札の上でだけ出て、右クリックした時点の PR のブランチ名と URL に効く。
   func testTheChipOffersTheMenuOfThePullRequest() throws {
     let hosted = host(try registeredRoot())
     showInJapanese(hosted.pane)

@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ターン実行中の上限到達の即時反映と、`agy` の警告後の裏取り。
-///
-/// 壊れると何が起きるか: 上限に達していない枠まで上限到達として扱い、使える CLI・モデルを避ける。従量課金枠の
-/// 使い切りで定額枠が消える。`agy` の裏取りが古い取得結果や失敗から上限到達を誤判定する。
 extension HarnessUsageStoreTests {
   private func status(_ text: String) throws -> HarnessACPQuotaStatus {
     let value = try XCTUnwrap(HarnessJSONValue.parse(line: Data(text.utf8)))
@@ -37,7 +33,6 @@ extension HarnessUsageStoreTests {
     try HarnessEngineTestSupport.awaitMain { await task.value }
   }
 
-  /// `claude` のモデル専用枠の上限到達は、未取得の枠でもその週間枠だけに反映し、基本枠を変えない。
   func testRuntimeQuotaExceededMarksOnlyNamedClaudeModelPool() throws {
     let store = makeStore(StubHarnessUsageProvider())
     store.handleSignal(
@@ -63,8 +58,6 @@ extension HarnessUsageStoreTests {
     XCTAssertFalse(quota.exhaustionSummary(forModel: "claude-sonnet-4-5").isExhausted)
   }
 
-  /// `claude` の `rateLimit` が示すモデル専用枠の上限到達は、枠 ID が無くてもその週間枠だけに反映する。使用割合が
-  /// 無ければ使い切りとし、リセット時刻は `rateLimit` に無ければエラー本体の値で補う。
   func testRuntimeQuotaExceededFollowsClaudeRateLimitType() throws {
     let store = makeStore(StubHarnessUsageProvider())
     store.handleSignal(
@@ -91,7 +84,6 @@ extension HarnessUsageStoreTests {
     XCTAssertFalse(quota.exhaustionSummary(forModel: "claude-sonnet-4-5").isExhausted)
   }
 
-  /// 適用先の枠を特定できない上限到達は利用枠を書き換えず、間隔判定に掛けずライブ接続から取り直す。
   func testUnidentifiedRuntimeQuotaExceededRefetchesWithoutPatching() throws {
     let conn = try HarnessTestSupport.awaitResult {
       try await HarnessACPConnection.start(
@@ -123,7 +115,6 @@ extension HarnessUsageStoreTests {
     XCTAssertTrue(store.quota(for: .claude).pools.isEmpty)
   }
 
-  /// `codex` の上限到達は、`meterId` の示す枠（`secondary` は週間枠）を、実行中モデルの枠グループにだけ反映する。
   func testRuntimeQuotaExceededSelectsCodexWindowOfRunningModel() throws {
     let store = makeStore(StubHarnessUsageProvider())
     store.handleSignal(
@@ -148,7 +139,6 @@ extension HarnessUsageStoreTests {
     XCTAssertEqual(model.fiveHour?.usedPercent, 10, "5 時間枠は変えない")
   }
 
-  /// 従量課金枠の上限到達は従量課金枠だけを使い切りにし、定額枠を変えない。
   func testRuntimeOverageExceededLeavesFixedPoolsIntact() throws {
     let store = makeStore(StubHarnessUsageProvider())
     store.handleSignal(
@@ -182,8 +172,6 @@ extension HarnessUsageStoreTests {
     XCTAssertEqual(store.quota(for: .codex).overage?.isUnlimited, false)
   }
 
-  /// 従量課金枠の実行時拒否は、拒否を受けたモデルに効くプールへ範囲を絞った証跡を残し、拒否より前に始めた
-  /// 取得を取り消す（拒否前の古い利用枠で証跡を上書きしない）。
   func testRuntimeOverageRejectionScopesPoolsAndCancelsInFlightRefresh() throws {
     let provider = StubHarnessUsageProvider()
     let store = makeStore(provider)
@@ -213,8 +201,6 @@ extension HarnessUsageStoreTests {
       "失効時刻を過ぎた証跡は効かない")
   }
 
-  /// 従量課金枠の実行時拒否の証跡は、拒否後の部分通知（`claude` の `rateLimit`）では消えず、拒否を反映しない
-  /// 取得結果の着地か、未接続の `claude` で定額枠が失効したときだけ消える。
   func testClaudeOverageRejectionSurvivesPartialRateLimitUntilSettled() throws {
     let store = makeStore(StubHarnessUsageProvider())
     store.handleSignal(
@@ -239,7 +225,6 @@ extension HarnessUsageStoreTests {
     XCTAssertNil(store.quota(for: .claude).overage?.runtimeRejection, "定額枠の失効で消す")
   }
 
-  /// 実行時拒否の直後はライブ接続から取り直し、取り直した利用枠の着地で証跡を消す。
   func testRuntimeOverageRejectionClearsOnForcedLiveRefetch() throws {
     let conn = try HarnessTestSupport.awaitResult {
       try await HarnessACPConnection.start(
@@ -274,7 +259,6 @@ extension HarnessUsageStoreTests {
     XCTAssertNil(store.quota(for: .codex).overage?.runtimeRejection, "取り直した利用枠の着地で消す")
   }
 
-  /// 裏取りは進行中の取得に合流せず取り直し、取り直した利用枠でモデルに効く枠の上限到達を判定する。
   func testAgyVerificationRefetchesInsteadOfJoiningInFlightRefresh() throws {
     let provider = StubHarnessUsageProvider()
     let stale = AsyncGate()
@@ -294,7 +278,6 @@ extension HarnessUsageStoreTests {
     XCTAssertEqual(provider.callCount, 2)
   }
 
-  /// 裏取りの進行中に別の裏取りが始まると、先行側は後続の取り直しの結果へ乗り換えて判定する。
   func testEarlierAgyVerificationAdoptsLaterRefetch() throws {
     let provider = StubHarnessUsageProvider()
     let first = AsyncGate()
@@ -319,7 +302,6 @@ extension HarnessUsageStoreTests {
     XCTAssertEqual(provider.callCount, 2)
   }
 
-  /// 取り直しに失敗したとき、取り直し中に構成が変わったときは、手元の利用枠が上限でも判定できないとする。
   func testAgyVerificationIsInconclusiveWithoutFreshQuota() throws {
     let provider = StubHarnessUsageProvider()
     provider.outcomes.set([.agy: .loaded(pools: [pool("gemini", used: 1)], overage: nil)])
@@ -340,7 +322,6 @@ extension HarnessUsageStoreTests {
     XCTAssertEqual(try value(changed), .inconclusive, "取り直し中の構成変更")
   }
 
-  /// 裏取りを待つ側が取り消されたら、取り直しの完了を待たずに判定できないとして戻る。
   func testCancelledAgyVerificationReturnsWithoutWaitingForRefetch() throws {
     let provider = StubHarnessUsageProvider()
     let gate = AsyncGate()

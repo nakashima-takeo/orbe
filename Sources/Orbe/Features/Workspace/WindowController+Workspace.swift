@@ -1,9 +1,6 @@
 import AppKit
 
-/// workspace の切替・作成・改名・ディレクトリ設定・削除とアクティブ化。
-/// WindowController 本体からタブ管理・復元・chrome 更新と関心を分離する。
 extension WindowController {
-  /// Home がちょうど 1 つあり、root が専用フォルダを指す状態へそろえ、保存を予約する。
   func ensureHome() {
     store.ensureHome(rootPath: HomeFolder.url.path)
     scheduleSave()
@@ -15,28 +12,20 @@ extension WindowController {
     scheduleSave()
   }
 
-  /// アクティブ workspace を表示する（今の状態を描く。空ならシェルは起こさない）。workspace の切替（`switchWorkspace`）・
-  /// 復元・閉じた後の MRU 繰上げが共有する。選ぶものを決めて別の workspace へ移る経路（`focus_tab`・`open_file`・
-  /// `open_diff`）は `select(_:inWorkspaceAt:inEditor:)` を通る。
   func activateCurrent() {
-    store.recordWorkspaceUse(current)  // 前面へ出すこと自体が利用（空でも MRU を進める）
+    store.recordWorkspaceUse(current)
     renderSelection()
-    applyActiveWorkspaceConfig()  // 実効設定（外観＋gui.conf）は0タブでも従来どおり反映する
+    applyActiveWorkspaceConfig()
   }
 
-  /// workspace を新規作成してアクティブ化し、その id を返す（name 空なら nil）。作成フォームの確定と
-  /// control `create_workspace` が共用する。root は呼び手が決めて渡す。
   @discardableResult
   func createWorkspace(name: String, rootPath: String) -> UUID? {
     let trimmed = name.trimmingCharacters(in: .whitespaces)
     guard !trimmed.isEmpty else { return nil }
-    store.createWorkspace(name: trimmed, rootPath: rootPath)  // 空 WS を作りアクティブ化する（`~` 展開して格納）
-    // 新規 WS は「作成して開く＝作業を始める」意図。0タブ休眠のアクティブ化（自動起こしなし）と違い、
-    // ここは rootPath で1シェルを明示 spawn する。cwd は格納後の `current.rootPath`（`~` 展開済み）を
-    // 明示で渡す——0タブ WS の cwd 既定と同値だが、この経路の意図（root で開く）を呼び出しに残す。
+    store.createWorkspace(name: trimmed, rootPath: rootPath)
     openTab(workspaceIndex: activeWorkspace, cwd: current.rootPath)
-    applyActiveWorkspaceConfig()  // 新 WS は上書き無し＝global 実効へ。前 WS の上書き conf を持ち越さない
-    return store.current.id  // append 直後にアクティブ化されるため current が新規 WS
+    applyActiveWorkspaceConfig()
+    return store.current.id
   }
 
   func renameWorkspace(_ index: Int, to name: String) {
@@ -45,16 +34,12 @@ extension WindowController {
     scheduleSave()
   }
 
-  /// workspace のディレクトリ設定（rootPath）を変更する。新規作成時のシェル起動 cwd と、
-  /// タブタイトルの相対パス基点に使われる。`~` はホーム展開する。
   func setWorkspaceDir(_ index: Int, to path: String) {
     guard store.setWorkspaceDir(index, to: path) else { return }
-    if index == activeWorkspace { refreshChrome() }  // displayTitle の相対パス基点が変わる
+    if index == activeWorkspace { refreshChrome() }
     scheduleSave()
   }
 
-  /// workspace を閉じる。終了確定後や `SessionStore.removalBlocker` がある場合は閉じない。
-  /// `.gesture` 時は未保存文書と稼働中ハーネス会話を再評価ループで順に確認する。
   func closeWorkspace(_ index: Int, origin: TabCloseOrigin) {
     guard !isTerminatingHarness, workspaces.indices.contains(index),
       store.removalBlocker(index) == nil
@@ -113,7 +98,6 @@ extension WindowController {
     collectCustomSoundGarbage()
   }
 
-  /// 削除対象 workspace に紐づく設定パレットを `deleteWorkspaceData` より前に清算する。
   private func dismissSettingsPaletteIfBound(to removedId: UUID) {
     guard model.settingsPalette?.workspaceId == removedId else { return }
     if model.overlay == .settingsPalette {

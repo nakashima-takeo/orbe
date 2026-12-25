@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// `gpt-5.4 (codex)` を 1 行で描く。幅が足りないときはモデル名だけを末尾省略し、`(cli)` は欠かさない。
 struct HarnessModelPairView: View {
   let parts: HarnessModelPairParts
-  /// モデル名の等幅フォント（`(cli)` はこれを一回り小さくして添える）。
   let font: NSFont
   let modelColor: Color
   let cliColor: Color

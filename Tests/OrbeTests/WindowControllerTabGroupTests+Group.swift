@@ -4,15 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 連（`TabGroup`）がエディターを共有する配線を、実 `WindowController` で通す——連の中の切替は端末の入れ替え
-/// だけ、別の連へは器ごと、休眠タブは器の mount で起きない、cd の 3 通り（タブだけ移る・連ごと付け替える・文書を移して
-/// 畳む）と、cd で見せ方が変わらないこと、worktree の中の cd、閉じたタブの端末の後片付け。
-///
-/// 壊れると何が起きるか。同じ worktree のタブを切り替えるたびに文書が消える。切り替えた瞬間に端末が描き直される。連の器を
-/// 出しただけで休眠の agent が素のシェルとして起き、resume されない。cd したタブが元の連の文書を持ち去る、あるいは連の
-/// 最後のタブの cd で文書が消える。端末で cd したのに行き先のエディターが開いて入力が見えない面へ届く、エディターで
-/// 見せていたのに cd で閉じる。サブディレクトリへ cd するたびにエディターの文書・ツリーを失う。閉じたタブの surface と
-/// プロセスが器に残り続ける。
 extension WindowControllerTabGroupTests {
   private func layout(_ wc: WindowController) {
     wc.window.contentView?.layoutSubtreeIfNeeded()
@@ -24,8 +15,6 @@ extension WindowControllerTabGroupTests {
     return url.resolvingSymlinksInPath()
   }
 
-  /// 連の中の切替は器の中の端末の入れ替えだけ——器もエディターも動かず、見える端末だけが替わる。切り替えた先の
-  /// 端末は既に器の寸法を持っている（切替で resize が起きない）。
   func testSwitchingWithinTheGroupOnlySwapsTheTerminal() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g1"], activeTab: 0)
     let (a, b) = (wc.current.tabs[0], wc.current.tabs[1])
@@ -48,7 +37,6 @@ extension WindowControllerTabGroupTests {
     XCTAssertTrue(wc.window.firstResponder === b.surface, "そのタブの端末へ")
   }
 
-  /// 別の連のタブへ移ると器ごと入れ替わり、そのタブの端末が出る。見えなくなった器は閉じる。
   func testSwitchingToAnotherGroupSwapsTheWholeView() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g2"], activeTab: 0)
     let (a, b) = (wc.current.tabs[0], wc.current.tabs[1])
@@ -68,8 +56,6 @@ extension WindowControllerTabGroupTests {
     XCTAssertTrue(wc.window.firstResponder === a.surface)
   }
 
-  /// 連の器が画面に出ても、同じ連の休眠タブは起きない——器に入るのは materialize 済みの端末だけで、休眠の兄弟は後続 tick に
-  /// 1 枚ずつ起きてから差さる。
   func testMountingTheGroupViewDoesNotWakeDormantSiblings() throws {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -97,8 +83,6 @@ extension WindowControllerTabGroupTests {
     XCTAssertTrue(a.group.view.tabFaces.contains { $0.view === dormant.terminal }, "起きてから器へ差さる")
   }
 
-  /// 元の連に他のタブが残っていれば、cd で連を出たタブだけが行き先の連（無ければ新しい連）へ移る。元の連の
-  /// エディターと器はそのまま残る。端末で見せているタブなら、行き先のエディターは閉じたままで、焦点は端末に残る。
   func testCdLeavingSiblingsMovesOnlyTheTab() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 0)
     let (a, b, c) = (wc.current.tabs[0], wc.current.tabs[1], wc.current.tabs[2])
@@ -121,7 +105,6 @@ extension WindowControllerTabGroupTests {
     XCTAssertTrue(c.group.view.tabFaces.allSatisfy { $0.view !== a.terminal })
   }
 
-  /// 連の最後のタブが行き先の無い根へ cd すると、連ごとキーとエディター面の根が付け替わる。
   func testCdOfTheLastTabWithoutADestinationRekeysTheGroup() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g2"], activeTab: 0)
     let a = wc.current.tabs[0]
@@ -135,8 +118,6 @@ extension WindowControllerTabGroupTests {
     XCTAssertEqual(root, group.key, "エディター面の根も付け替わる")
   }
 
-  /// 連の最後のタブが既にある連の根へ cd すると、元の文書は行き先の列の末尾へ移り（行き先の焦点は保つ）、元の連は畳まれて
-  /// 器も外れる。
   func testCdOfTheLastTabIntoAnExistingGroupMovesTheDocuments() throws {
     let one = try directory("one")
     let two = try directory("two")
@@ -162,11 +143,6 @@ extension WindowControllerTabGroupTests {
     XCTAssertFalse(wc.model.content.subviews.contains { $0 === old.view }, "畳まれた連の器は外れる")
   }
 
-  /// 検索バーを開いた端末が cd で別の連へ移っても、入力先は変わらない。端末に打っていれば端末のまま、検索欄に打っていれば、
-  /// 検索欄のキャレットの位置から続けて打てる。
-  ///
-  /// 壊れると何が起きるか: 端末で cd した次のコマンドが検索欄に入る。検索語を打っている途中で残りの文字がシェルへ届く、
-  /// または打った検索語が全選択に変わって、次の 1 文字で消える。
   func testCdWithTheSearchBarOpenKeepsTheInputTarget() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 0)
     let (a, b, c) = (wc.current.tabs[0], wc.current.tabs[1], wc.current.tabs[2])
@@ -183,7 +159,6 @@ extension WindowControllerTabGroupTests {
     insertText("abc", into: wc.window)
     XCTAssertEqual(needle(), "abc", "前提: 検索欄に入る")
 
-    // 検索欄がフォーカスを取る・手放すのは、面が載り直した後の描画のときなので、実時間で見張る。
     wc.window.makeFirstResponder(terminal)
     terminal.currentPwd = "/tmp/g2"
     XCTAssertTrue(a.group === c.group)
@@ -199,7 +174,6 @@ extension WindowControllerTabGroupTests {
     XCTAssertEqual(needle(), "aZbc", "キャレットの位置から続けて打てる")
   }
 
-  /// エディターで見せているタブが別の連へ cd すると、見せ方はそのままで行き先の連のエディターが出る。元の連の器は閉じる。
   func testCdWhileShowingTheEditorShowsTheDestinationEditor() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 0)
     let (a, c) = (wc.current.tabs[0], wc.current.tabs[2])
@@ -214,8 +188,6 @@ extension WindowControllerTabGroupTests {
     XCTAssertTrue(wc.window.firstResponder === c.group.view.editor.focusTarget, "焦点は行き先のエディター")
   }
 
-  /// 連のキーは worktree のルート。worktree の中で cd しても連もツリーも作り直さず、外から worktree の下へ cd したタブと
-  /// 下で開いた新しいタブはルートの連に入る。
   func testCdWithinAWorktreeKeepsItsGroup() throws {
     let root = try directory("repo")
     try FileManager.default.createDirectory(
@@ -237,7 +209,6 @@ extension WindowControllerTabGroupTests {
     XCTAssertTrue(try XCTUnwrap(wc.activeTab).group === group, "下で開いた新しいタブもルートの連へ")
   }
 
-  /// 背景の workspace で閉じたタブの端末も、その場で器から外れる（次の切替まで surface とプロセスが残らない）。
   func testClosingATabInABackgroundWorkspaceRemovesItsTerminal() throws {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 1,

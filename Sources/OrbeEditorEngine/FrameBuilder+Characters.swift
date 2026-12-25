@@ -1,12 +1,10 @@
 import OrbeEditorCore
 
-/// 行へ差し込む字の見え方の元——差し込みと、字を取る出どころの役割と、字を取る行の行頭のオフセット。
 struct InsertedInk {
   let spans: ArraySlice<InsertedCharacters.Span>
   let roles: RoleRuns
   let start: Int
 
-  /// 差し込みの列 `insertion` に描く字を、差し込みごとに分けたもの（同じ列の差し込みは続けて描く）。
   func pieces(
     of insertion: ShownMap.Insertion
   ) -> [(span: InsertedCharacters.Span, shown: Range<ShownOffset>)] {
@@ -20,21 +18,18 @@ struct InsertedInk {
   }
 }
 
-/// 行の段 1 つの字の見え方——本文の字の範囲の列と、行へ差し込む字（無ければ nil）と、段の区間と、行の対応。
 struct SegmentCharacters {
   let spans: ArraySlice<SurfaceCharacters.Span>
   let inserted: InsertedInk?
   let range: SegmentRange
   let map: ShownMap
 
-  /// 同じ色で描く字の続き——役割と、見え方の番号（字の範囲の外なら nil）と、段の中の区間。
   struct Run {
     var role: SyntaxRole?
     var style: Int?
     var range: Range<ShownOffset>
   }
 
-  /// 段の中の位置 `offset` の字を含む続き。`roles` は本文の役割の読み口、`start` は行頭のオフセット。
   func run(at offset: ShownOffset, roles: inout RoleRuns.Cursor, start: Int) -> Run {
     let shown = offset.absolute(from: range.start)
     let target = map.target(at: shown)
@@ -49,7 +44,6 @@ struct SegmentCharacters {
       range: same.clamped(to: map.text(around: shown)).relative(to: range.start))
   }
 
-  /// 描く位置 `shown` の、差し込んだ字を含む続き。
   private func insertedRun(at shown: ShownOffset) -> Run? {
     guard let inserted, let insertion = map.insertion(at: shown),
       let piece = inserted.pieces(of: insertion).first(where: { $0.shown.contains(shown) })
@@ -64,7 +58,6 @@ struct SegmentCharacters {
       range: same.clamped(to: piece.shown).relative(to: range.start))
   }
 
-  /// 地を塗る字の区間のうち、段の中の区間 `window` に掛かるもの——見え方の番号と、段の中の区間。
   func grounds(in window: ClosedRange<ShownOffset>) -> [(style: Int, range: Range<ShownOffset>)] {
     let visible = window.lowerBound..<window.upperBound + 1
     let shown = visible.absolute(from: range.start)
@@ -86,7 +79,6 @@ struct SegmentCharacters {
     return grounds
   }
 
-  /// 列 `column` の字の見え方の番号（範囲の外なら nil）と、見え方が同じ字の列。
   private func style(at column: Int) -> (style: Int?, columns: Range<Int>) {
     let index = first(endingAfter: column)
     let start = index > spans.startIndex ? spans[index - 1].columns.upperBound : 0
@@ -96,14 +88,12 @@ struct SegmentCharacters {
       ? (span.style, span.columns) : (nil, start..<span.columns.lowerBound)
   }
 
-  /// 終わりが列 `column` より後ろの最初の範囲の添字（二分探索。長い行は範囲を数千持つ）。
   private func first(endingAfter column: Int) -> Int {
     spans.partitioningIndex { $0.columns.upperBound > column }
   }
 }
 
 extension ArraySlice {
-  /// `reaches` が真になる最初の要素の添字（昇順に偽から真へ 1 度だけ変わる条件で引く。無ければ `endIndex`）。
   fileprivate func partitioningIndex(where reaches: (Element) -> Bool) -> Int {
     var (low, high) = (startIndex, endIndex)
     while low < high {
@@ -114,8 +104,6 @@ extension ArraySlice {
   }
 }
 
-/// 字の範囲と、差し込んだ字の、地と取り消し線を描く。x は字を描いた行の組版から引き、長い行は横に見えている字の区間（`window`）に掛かる
-/// 範囲だけを描く。
 extension FrameBuilder {
   func drawCharacterShapes(
     _ characters: SegmentCharacters, _ line: LaidOutLine, rowTop: Double,
@@ -136,8 +124,6 @@ extension FrameBuilder {
     }
   }
 
-  /// 段の中の区間 `range` の字の幅だけ、縦の範囲 `y`（px）を塗る図形を `shapes` に足す。x は、段の位置と x の対応 `carets` から
-  /// 引く。
   static func fill(
     _ range: Range<ShownOffset>, in area: (carets: CaretMap, y: Range<Double>),
     _ color: FrameColor, to shapes: inout [ShapeInstance], _ c: Context

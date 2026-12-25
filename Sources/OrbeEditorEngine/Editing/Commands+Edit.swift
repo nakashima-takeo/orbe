@@ -1,12 +1,9 @@
 import Foundation
 import OrbeEditorCore
 
-/// カーソル 1 本の置換と、置換の後のキャレットの置き方。
 struct Replacement {
   enum Caret {
-    /// 入れた中身の終わり。
     case end
-    /// 入れた中身を選ぶ。
     case selectInserted
   }
 
@@ -27,11 +24,7 @@ struct Replacement {
   }
 }
 
-/// 挿入と削除の規則。
 extension EditCommands {
-  /// カーソルごとの置換（nil は変えない）を束にし、置換の後のカーソルを置く。重なる置換は前のものを残す。どのカーソルも変え
-  /// なければ、状態はそのまま（選択も undo のまとまりも保つ）。変えないカーソルは選択の両端を束に合わせてずらし（単位は文字
-  /// に戻し、覚えた横位置は忘れる——VS Code が編集の後にカーソルを選択から置き直すのと同じ）、マークもずらす。
   static func edit(
     _ state: EditState, _ env: EditingEnvironment, undo: UndoKind,
     _ replace: (Cursor) -> Replacement?
@@ -76,17 +69,12 @@ extension EditCommands {
       state: EditState(cursors: list, mark: state.mark.map(batch.map)), edits: batch, undo: undo)
   }
 
-  /// 各選択を `string` に置き換える（打鍵・ヤンク・タブ文字）。
   static func replaceSelections(
     with string: String, undo: UndoKind, _ state: EditState, _ env: EditingEnvironment
   ) -> CommandResult {
     edit(state, env, undo: undo) { Replacement($0.selection, string) }
   }
 
-  /// `range` を `string` に置き換える（IME が範囲を指して入れた確定——長押しのアクセントなど）。主の選択に対する `range` の
-  /// 前後のずれを、全カーソルの選択に同じに当てる（主の他は選択の行の中に収め、前のカーソルと重なれば外す。変換と同じ
-  /// `CompositionRules.targets`）。どのカーソルも NSTextView と同じく、自分の置き換えと重ならなければ選択を写して保ち、
-  /// 重なれば入れた文字の終わりへ置く（`CompositionRules.selection`）。
   static func replace(
     _ range: NSRange, with string: String, _ state: EditState, _ env: EditingEnvironment
   ) -> CommandResult {
@@ -121,7 +109,6 @@ extension EditCommands {
       undo: .other)
   }
 
-  /// 打鍵。空白 1 つは空白の打鍵、それ以外は字の打鍵。
   static func type(_ string: String, _ state: EditState, _ env: EditingEnvironment)
     -> CommandResult
   {
@@ -129,8 +116,6 @@ extension EditCommands {
       with: string, undo: string == " " ? .typing(.firstSpace) : .typing(.other), state, env)
   }
 
-  /// 改行（VS Code の Enter の `autoIndent: keep` 相当）。改行は文書の作法（LF か CRLF）で、字下げを引き継ぐなら、今の行の
-  /// 行頭の空白のうちキャレットより左を文書の作法に揃えて続ける。
   static func newline(indents: Bool, _ state: EditState, _ env: EditingEnvironment)
     -> CommandResult
   {
@@ -148,9 +133,6 @@ extension EditCommands {
     }
   }
 
-  // MARK: - 削除
-
-  /// 区間を消す（空の区間は変えない）。
   static func delete(
     _ state: EditState, _ env: EditingEnvironment, undo: UndoKind = .other,
     _ range: (Cursor) -> NSRange?
@@ -161,8 +143,6 @@ extension EditCommands {
     }
   }
 
-  /// ⌫（VS Code の `deleteLeft`、`useTabStops`）——選択があれば選択、字下げの空白の中なら前のタブ位置まで、そうでなければ
-  /// macOS の後ろ向きの削除の単位 1 つ。
   static func deleteBackward(_ state: EditState, _ env: EditingEnvironment) -> CommandResult {
     delete(state, env, undo: .deletingLeft) { cursor in
       guard cursor.selection.length == 0 else { return cursor.selection }
@@ -182,7 +162,6 @@ extension EditCommands {
     }
   }
 
-  /// ⌦——選択があれば選択、そうでなければ書記素 1 つ。
   static func deleteForward(_ state: EditState, _ env: EditingEnvironment) -> CommandResult {
     delete(state, env, undo: .deletingRight) { cursor in
       guard cursor.selection.length == 0 else { return cursor.selection }
@@ -191,8 +170,6 @@ extension EditCommands {
     }
   }
 
-  /// ⌃⌫（macOS の `deleteBackwardByDecomposingPreviousCharacter`）——前の字を分解し、最後の結合文字だけを消す（分解
-  /// できない字と改行（`\r\n` を割らない）はそのまま消す）。
   static func deleteDecomposing(_ state: EditState, _ env: EditingEnvironment) -> CommandResult {
     edit(state, env, undo: .deletingLeft) { cursor in
       guard cursor.selection.length == 0 else { return Replacement(cursor.selection, "") }
@@ -210,8 +187,6 @@ extension EditCommands {
     }
   }
 
-  /// ⌥⌫（VS Code の `deleteWordLeft`——`WordStart` で空白の特例つき）。空白が 2 つ以上続けばその並びを、そうでなければ
-  /// 前の語の始まりまで、行頭なら前の改行を消す。
   static func deleteWordLeftRange(_ cursor: Cursor, _ text: TextRope) -> NSRange? {
     guard cursor.selection.length == 0 else { return cursor.selection }
     let position = cursor.position
@@ -234,8 +209,6 @@ extension EditCommands {
     return NSRange(location: line.start + start, length: local - start)
   }
 
-  /// ⌥⌦（VS Code の `deleteWordRight`——`WordEnd` で空白の特例つき）。キャレットの後が空白なら空白の並びを、そうでなければ
-  /// 次の語の終わりまで、行末なら改行と次の行の最初の語の前まで消す。
   static func deleteWordRightRange(_ cursor: Cursor, _ text: TextRope) -> NSRange? {
     guard cursor.selection.length == 0 else { return cursor.selection }
     let position = cursor.position
@@ -261,9 +234,6 @@ extension EditCommands {
     return NSRange(location: position, length: end - position)
   }
 
-  /// ⌘⌫（VS Code の `deleteAllLeft`）——選択があれば始まりの行頭から選択の終わりまで、1 列目なら前の改行、そうでなければ
-  /// 行頭まで。縦の並び `rows` で折り返した行の続きの段では、行頭の代わりに段の頭まで（選択が空で段の頭に居れば行頭まで——
-  /// ⌘⇧← と同じ単位。選択が続きの段の頭から始まれば選択だけ）。`rows` を省けば文書の行（行頭までのキル）。
   static func lineStartRange(_ cursor: Cursor, _ text: TextRope, rows: RowLayout? = nil) -> NSRange?
   {
     let selection = cursor.selection
@@ -288,9 +258,6 @@ extension EditCommands {
     return NSRange(location: end, length: lineStart - end)
   }
 
-  /// 行末まで（VS Code の `deleteAllRight`）——選択があれば選択、行末なら改行、そうでなければ行末まで。縦の並び `rows` で
-  /// 折り返した行の最後でない段では、行末の代わりに段の終わりまで（段の終わりに居れば行末まで——⌘⇧→ と同じ単位）。`rows`
-  /// を省けば文書の行（⌃K）。
   static func lineEndRange(_ cursor: Cursor, _ text: TextRope, rows: RowLayout? = nil) -> NSRange? {
     let selection = cursor.selection
     guard selection.length == 0 else { return selection }

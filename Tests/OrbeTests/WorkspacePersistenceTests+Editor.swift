@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 開いていた文書の永続——`groups[].editor` の形、読めない・空の要素は要素ごと落とすこと、読めない値の寛容 decode（仮の
-/// タブが読めなければ仮無しへ）、そして「フィールドを足して encode / decode を忘れる」を検出する全キーの往復。
-///
-/// 壊れると何が起きるか。再起動で開いていたファイルが戻らない。1 つの連の editor の破損で全 workspace の復元が
-/// 消える。仮の文書の項目が壊れただけで開いていた文書が戻らない。新しいフィールドが片方だけに書かれて黙って落ちる。
 extension WorkspacePersistenceTests {
   func testGroupStateWritesTheRootAndTheEditor() throws {
     let enc = JSONEncoder()
@@ -21,8 +16,6 @@ extension WorkspacePersistenceTests {
       #"{"editor":{"active":"/w/b.md","open":["/w/a.swift","/w/b.md"]},"root":"/w"}"#)
   }
 
-  /// エディターの状態が無い・読めない・空の要素は、要素ごと落ちる（その連は文書なしで起きる）。ほかの要素とファイルは
-  /// 失わない。知らないキー（`faces` など）は読み飛ばす。
   func testUnreadableEditorDropsOnlyThatGroup() throws {
     let json = """
       {"version":\(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[\
@@ -54,7 +47,6 @@ extension WorkspacePersistenceTests {
       EditorState(documents: .init(open: ["/f/x", "/f/y"], active: "/f/x", preview: "/f/y")))
   }
 
-  /// 全フィールドを非既定にした TabState（terminal / harness 和集合）・GroupState は、全キーが JSON に現れ、往復で等しい。
   func testEveryCodingKeyRoundTrips() throws {
     let terminalTab = TabState.terminal(
       cwd: "/w", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: "t")
@@ -90,7 +82,6 @@ extension WorkspacePersistenceTests {
     XCTAssertEqual(try JSONDecoder().decode(GroupState.self, from: data), group)
   }
 
-  /// 検索の問いだけのエディターの状態も書き、文書と問いは互いに独立に読めなければ落とす（既定へ）。
   func testTheSearchQueryIsWrittenAndReadIndependentlyOfTheDocuments() throws {
     let query = SearchQuery(pattern: "needle", isRegex: true)
     let enc = JSONEncoder()

@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 途中・次ターン前の自動引き継ぎ（同一 CLI はモデル切替、別 CLI はセッション内ハンドオフ）と、1 論理ターンで
-/// 優先順を最大 1 周に抑える契約を守る。
-///
-/// 壊れると何が起きるか: 上限に達したターンがそのまま失敗して作業が止まる、引き継いだ先で利用者の入力が二重に
-/// 配信される、使えない候補の間で切替を繰り返して止まらない、上限到達の CLI へ次のターンを送って即座に失敗する。
 @MainActor
 final class HarnessAutoFallbackEngineTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -29,8 +24,6 @@ final class HarnessAutoFallbackEngineTests: OrbeTestCase {
     return (hub, world)
   }
 
-  /// 進捗のあるターンが上限に達したら、同じ CLI の次の候補へモデルを切り替え、続行指示で同じ論理ターンを続ける。
-  /// 配信は 1 回だけで、切替ログに契機を残す。
   func testMidTurnQuotaExceededSwitchesModelAndContinuesSameLogicalTurn() throws {
     let (hub, _) = try startHub(chain: [Support.fake(.claude), Support.fake(.claude, "fake-large")])
     defer { Support.shutdown(hub) }
@@ -49,8 +42,6 @@ final class HarnessAutoFallbackEngineTests: OrbeTestCase {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("前半"))
   }
 
-  /// 進捗のないまま上限に達したら別 CLI へ引き継ぎ、元の入力をそのまま送り直す。境界ログに契機を残し、
-  /// 配信は 1 回だけ。
   func testMidTurnQuotaExceededWithoutProgressHandsOffAndResendsOriginalPrompt() throws {
     let (hub, _) = try startHub(chain: [Support.fake(.claude), Support.fake(.codex)])
     defer { Support.shutdown(hub) }
@@ -72,8 +63,6 @@ final class HarnessAutoFallbackEngineTests: OrbeTestCase {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("引き継ぎ後"))
   }
 
-  /// 1 論理ターンで優先順を 1 周したら、それ以上は切り替えずに回復待ちへ移る（配信済みのターンは結果を記録しない）。
-  /// 中断すると回復待ちと予約した再確認を解く。
   func testCycleIsBoundedToOneRoundAndInterruptReleasesRecoveryWait() throws {
     let (hub, world) = try startHub(
       chain: [Support.fake(.claude), Support.fake(.claude, "fake-large")])
@@ -104,7 +93,6 @@ final class HarnessAutoFallbackEngineTests: OrbeTestCase {
     }
   }
 
-  /// 次のターンの前に現在の CLI が上限に達していれば、配信より先に別 CLI へ引き継ぐ。
   func testPreTurnExhaustionHandsOffBeforeDelivering() throws {
     let (hub, world) = try startHub(chain: [Support.fake(.claude), Support.fake(.codex)])
     defer { Support.shutdown(hub) }
@@ -133,8 +121,6 @@ final class HarnessAutoFallbackEngineTests: OrbeTestCase {
     XCTAssertEqual(Probe.deliveredCount(hub), 2)
   }
 
-  /// 次のターンの前に、全候補が温存中またはアダプタ不可なら回復を待たずに止める。利用者の入力はコンポーザーへ
-  /// 戻し、停止の通知を立てる。CLI へは何も配信しない。
   func testPreTurnExhaustionWithoutLimitStopsAndReturnsInput() throws {
     let (hub, world) = try startHub(chain: [Support.fake(.claude), Support.fake(.codex)])
     defer { Support.shutdown(hub) }

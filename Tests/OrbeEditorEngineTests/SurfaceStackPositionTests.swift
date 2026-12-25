@@ -4,8 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の並びの位置——載っている面の位置と見えている範囲、面が頼む「見せる」、量で動かすキー、見えている先頭を保つずらし。
-/// 並びは、30 行の面（高さ 540）・高さ 50 の空き・40 行の面（上端 590、高さ 720）で、見えている高さは 200。
 @MainActor
 final class SurfaceStackPositionTests: EngineTestCase {
   private let line = 18.0
@@ -44,8 +42,6 @@ final class SurfaceStackPositionTests: EngineTestCase {
     XCTAssertTrue(s.b.surface.viewport.lines.contains { $0.contains(20) })
   }
 
-  /// 見えている先頭より上の区画の高さが変わっても、見えている先頭の行は動かない——列を丸ごと置き直しても、その区画だけを
-  /// id で置き直しても（一覧を上へスクロールして、見積もりの空きが差分の中身に替わる）。
   func testHeightChangeAboveKeepsTheFirstVisibleLine() throws {
     for (name, update) in [("丸ごと", false), ("id で", true)] {
       let s = try makeStack()
@@ -77,7 +73,6 @@ final class SurfaceStackPositionTests: EngineTestCase {
         RowInsertion(line: 5, content: .lines([InsertedLine(style: 0), InsertedLine(style: 0)]))
       ]))
     let after = try s.stack.pixelShot()
-    // 右端のスクロールバーのつまみは、並びの全体が伸びた分だけ動くので比べない。
     let left = { (shot: PixelShot) -> [UInt8] in
       let rowBytes: Int = shot.width * 4
       let leftBytes: Int = shot.width * 2
@@ -89,8 +84,6 @@ final class SurfaceStackPositionTests: EngineTestCase {
     XCTAssertTrue(left(before) == left(after), "画面より上にあって見えていない面が 2 行伸びても、見えている描画は変わらない")
   }
 
-  /// 上の面の本文が伸びれば、下の面の区画は伸びた行の分だけ下がる——縦の並びに区間・差し込み・畳み・折り返しが無く、本文の
-  /// 行の数だけが変わる面でも。
   func testTextGrowingInAnUpperSurfaceMovesTheLowerSectionDown() throws {
     let s = try makeStack(wraps: false)
     try Data((0..<32).map { "let a\($0) = \($0)" }.joined(separator: "\n").utf8).write(
@@ -127,8 +120,6 @@ final class SurfaceStackPositionTests: EngineTestCase {
     XCTAssertEqual(s.b.surface.scrollPosition.y, 0, accuracy: 0.001)
   }
 
-  /// 載っている面の本文が伸び、同じ出す前にその面の伸びた先の行へ置いても、位置はまだ出していない本文の高さで決まる範囲に
-  /// 収まる。
   func testPlacingBelowTheUnflushedTextOfAMountedSurfaceKeepsThePosition() throws {
     let s = try makeStack()
     try Data((0..<200).map { "let b\($0) = \($0)" }.joined(separator: "\n").utf8).write(
@@ -141,15 +132,12 @@ final class SurfaceStackPositionTests: EngineTestCase {
     XCTAssertEqual(s.b.surface.scrollPosition.y, 150 * line, accuracy: 0.001)
   }
 
-  /// 面を載せ直す取引の中で、面が縦を置く口と並びが横を置く口を呼ぶと、呼んだ順に依らず、どちらも残る（片方がもう片方を
-  /// 上書きしない）。
   func testVerticalFromTheSurfaceAndHorizontalFromTheStackSettleInEitherOrder() throws {
     let long = String(repeating: "x", count: 300)
     for surfaceFirst in [true, false] {
       let name = surfaceFirst ? "面が先" : "並びが先"
       let opened = try open(
         (0..<80).map { "let v\($0) = \(long)" }.joined(separator: "\n"), wraps: false)
-      // 横の範囲は描画スレッドが組んだ行で測るので、撮影でその場のコマを組ませる。
       let deadline = Date().addingTimeInterval(10)
       while opened.surface.scrollState().limits.maximum.x <= 400, Date() < deadline {
         _ = opened.surface.snapshot()
@@ -175,8 +163,6 @@ final class SurfaceStackPositionTests: EngineTestCase {
     }
   }
 
-  /// 行で頼んだ縦の位置は、確定のときの縦の並びで決まる——頼んだ後に、同じ取引の中で縦の並びを置き替えても、その行が
-  /// 上端に来る（畳んだ行の中の行を頼み、畳みの無い並びに置き替える）。
   func testARowPositionSettlesOnTheRowsAtTheEndOfTheTransaction() throws {
     let target = RowPosition(line: 45)
     let presentation = SurfacePresentation(showsMinimap: false)
@@ -191,8 +177,6 @@ final class SurfaceStackPositionTests: EngineTestCase {
     XCTAssertEqual(opened.surface.viewport.top, target, "頼んだ行が上端")
   }
 
-  /// 文書の形の並びで端を越えて引っ張っている間も、面の見えている範囲は端の位置で数える——上端を越えても見えている高さは
-  /// 減らず、最後の行の高さより大きく下端を越えても空にならない（並びの位置を範囲に収めてから面と交わらせる）。
   func testTheViewportCountsAtTheEdgeWhileADocumentIsPulledPastIt() throws {
     for (name, atEnd, pull) in [("上端", false, 2000.0), ("下端", true, -2000.0)] {
       let opened = try open(rows(50), size: CGSize(width: 400, height: 184))

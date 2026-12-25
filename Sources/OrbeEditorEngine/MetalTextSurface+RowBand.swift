@@ -1,10 +1,7 @@
 import AppKit
 import OrbeEditorCore
 
-/// 行の境の飾り帯（→ `RowBand`）のアイコン画素と高さの更新。
 extension MetalTextSurface {
-  /// 表示の構成の `rowBands` が替わったとき（並び自体は置き直さない場合）、既存の飾り帯ブロックの番号を検査し、
-  /// 高さが変わっていれば並びを組み直す。
   func settleRowBandHeights() {
     guard rows.hasRowBands else { return }
     var changed: [Int: Double] = [:]
@@ -21,7 +18,6 @@ extension MetalTextSurface {
     rows.setHeights(changed)
   }
 
-  /// 飾り帯のアイコンを外観・色空間・倍率で描き直して材料に書く。
   func paintRowBands() {
     transact {
       guard presentation.rowBands.contains(where: { $0.leading?.icon != nil }) else {

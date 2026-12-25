@@ -1,14 +1,10 @@
 import Foundation
 
-/// 親ハンドオフで新親へ適用するモデルの指定。
 enum HarnessHandoffModelSelection: Equatable, Sendable {
-  /// 明示モデル指定（構文検証のうえ `.required` で fail-closed 適用）。
   case explicit(String)
-  /// CLI 既定のモデルで接続する。
   case cliDefault
 }
 
-/// 別 CLI への親ハンドオフを拒否する理由。先頭 5 分類は同一 CLI のモデル切替（`HarnessModelSwitchBlocker`）と一致する。
 enum HarnessParentHandoffBlocker: Equatable, Sendable {
   case closing
   case switching
@@ -54,13 +50,11 @@ struct HarnessHandoffChangedFile: Codable, Equatable, Sendable {
 
 struct HarnessHandoffResumableChild: Codable, Equatable, Sendable {
   let id: String
-  /// 役割なしの子は `nil`。
   let role: String?
   let kind: HarnessAgentKind
   let model: String?
 }
 
-/// CLI・モデルを切り替えた契機（手動選択、または利用枠を理由にした自動引き継ぎ）。
 enum HarnessHandoffTrigger: String, Codable, Equatable, Sendable {
   case manual
   case quotaExhausted
@@ -69,7 +63,6 @@ enum HarnessHandoffTrigger: String, Codable, Equatable, Sendable {
   case adapterUnavailable
 }
 
-/// 自動引き継ぎの理由の詳細（境界ログの展開行に出す）。
 struct HarnessHandoffReasonMeta: Equatable, Sendable {
   let poolLabel: String?
   let thresholdPercent: Int?
@@ -78,8 +71,6 @@ struct HarnessHandoffReasonMeta: Equatable, Sendable {
   let candidateRank: Int?
 }
 
-/// セッション内ハンドオフの境界ログ（`entry_type = "parent-handoff"`。親 `s1`・子 `sN` 共通）。引き継いだ本文は
-/// 持たず、構造化要約メタのみを記録する。
 struct HarnessParentHandoffEntry: Equatable, Sendable {
   let fromKind: HarnessAgentKind
   let fromModel: String?
@@ -91,16 +82,11 @@ struct HarnessParentHandoffEntry: Equatable, Sendable {
   let resumableChildren: [HarnessHandoffResumableChild]
   let totalResumableChildCount: Int
   var trigger: HarnessHandoffTrigger = .manual
-  /// 利用枠の名前（`5h` / `7d` / `Opus 7d` など）。
   var reasonPoolLabel: String?
   var reasonThresholdPercent: Int?
-  /// 上限枠の解除時刻（Unix ms）。
   var reasonResetAtMs: Int64?
-  /// 回復待ちからの自動再開か。
   var recoveredFromWait = false
-  /// 優先順リスト上の 1 起点の順位。
   var candidateRank: Int?
-  /// 新しい CLI への接続時に送信しなかった外部 MCP サーバー（サーバー名の生 UTF-8 昇順）。
   var excludedMCPServers: [HarnessExcludedMCPServer] = []
 
   var reasonResetAt: Date? { reasonResetAtMs.map(HarnessConversationPersistence.date) }
@@ -156,7 +142,6 @@ extension HarnessParentHandoffEntry {
     if !excludedMCPServers.isEmpty { try c.encode(excludedMCPServers, forKey: .excludedMCPServers) }
   }
 
-  /// 件数の非負・総数と一覧の整合・識別子の非空を満たすか。
   var isConsistent: Bool {
     recentTurnCount >= 0
       && totalChangedFileCount >= changedFiles.count
@@ -172,7 +157,6 @@ extension HarnessParentHandoffEntry {
       && excludedMCPServers.allSatisfy { !$0.name.isEmpty }
   }
 
-  /// 契機と理由メタを付けた写し。
   func withReason(trigger: HarnessHandoffTrigger, meta: HarnessHandoffReasonMeta?) -> Self {
     var copy = self
     copy.trigger = trigger

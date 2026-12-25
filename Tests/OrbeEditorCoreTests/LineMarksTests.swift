@@ -4,8 +4,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// ハンク → 行の印（文書の行）。壊れると git ガターが違う行に出る・末尾の空の行に印が付かない・削除の三角が違う境に
-/// 立つ・打鍵で行がずれても印が古い行に残る。
 @MainActor
 final class LineMarksTests: XCTestCase {
   private func hunk(_ oldStart: Int, _ oldCount: Int, _ newStart: Int, _ newCount: Int) -> LineHunk
@@ -17,7 +15,6 @@ final class LineMarksTests: XCTestCase {
     LineMarks.Bar(rows: rows, kind: kind)
   }
 
-  /// 追加は old 側 0 件でその新しい行、削除は new 側 0 件でその境、両側にあれば変更。
   func testKindsFollowTheHunkShape() {
     let marks = LineMarks(
       hunks: [hunk(2, 0, 3, 2), hunk(6, 1, 6, 0), hunk(8, 1, 7, 1)])
@@ -26,7 +23,6 @@ final class LineMarksTests: XCTestCase {
     XCTAssertTrue(LineMarks(hunks: []).isEmpty)
   }
 
-  /// 区間は末尾の空の行まで届く。境は 0（先頭の上）から行数（最後の行の下）まで。
   func testMarksAreRowsOfTheTextIncludingTheTrailingEmptyLine() {
     let marks = LineMarks(hunks: [hunk(1, 0, 2, 2), hunk(2, 1, 3, 0)])
     XCTAssertEqual(marks.bars, [bar(1...2, .added)], "`a` → `a\nb\n` の 2 行の追加は末尾の空の行まで")
@@ -34,7 +30,6 @@ final class LineMarksTests: XCTestCase {
     XCTAssertEqual(LineMarks(hunks: [hunk(1, 1, 0, 0)]).deletions, [0], "先頭の上は 0")
   }
 
-  /// 文書はハンクが届いたときと編集の後に印を面へ押し、打鍵で行が増減すれば、差分が届く前に印がその場で追従する。
   func testDocumentPushesMarksToTheSurfaceAndKeepsThemInStepWithEdits() throws {
     let dir = TestScratch.caseDir
       .appendingPathComponent("orbe-marks-\(UUID().uuidString)", isDirectory: true)

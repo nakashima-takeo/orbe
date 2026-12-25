@@ -3,9 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 連の器の面へ届くキーの分類。窓は持たず、タブを直接組む。
 extension TabGroupTests {
-  /// pane を窓に載せて first responder にする（chrome キーの gate は first responder が pane の配下であること）。
   @discardableResult
   private func hosted(_ tab: WorkspaceTab) -> NSWindow {
     let window = OrbeWindowFake(
@@ -17,7 +15,6 @@ extension TabGroupTests {
     return holdUntilTestEnds(window)
   }
 
-  /// エディター焦点中、タブ水準のキー（⌘W・タブ切替）は window コマンドとして上位へ届く。
   func testEditorPaneForwardsTabLevelKeysAsWindowCommands() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     var received: [WindowCommand] = []
@@ -31,8 +28,6 @@ extension TabGroupTests {
     XCTAssertEqual(received, [.closeTab, .nextTab])
   }
 
-  /// 各面共通のキーのうち、⌘F は面が取り（空状態では何も起きない）、文字サイズのキーは消費して何も起こさず、⌘↑ は
-  /// 通常キーと同じく先取りせずに素通しする。
   func testEditorPaneArbitratesKeysSharedByEveryFace() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     var received: [WindowCommand] = []
@@ -54,7 +49,6 @@ extension TabGroupTests {
     XCTAssertEqual(received, [], "window コマンドにはならない")
   }
 
-  /// 端末焦点の ⌘F は端末面のスクロールバック検索バーを開き、エディター面の検索は開かない。
   func testCommandFOnTheTerminalOpensTheScrollbackSearchNotTheEditorSearch() throws {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     let window = OrbeWindowFake(
@@ -70,7 +64,6 @@ extension TabGroupTests {
     XCTAssertNil(tab.group.view.editor.findField.model)
   }
 
-  /// first responder が pane の配下に無ければ chrome キーを取らない（隠れた連の pane が横取りしない）。
   func testEditorPaneIgnoresKeysWhenNotFocused() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     var received: [WindowCommand] = []

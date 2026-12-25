@@ -3,42 +3,22 @@ import Foundation
 
 @testable import Orbe
 
-/// `ControlTarget` の Fake。受け取った引数を記録し、ドメインは一切実行しない。
-///
-/// 記録するのは `ControlServer` が params から取り出して**渡した値**なので、`-32602` ガードの
-/// 無い optional param（`messageSource` 等）の到達もここでしか観測できない。
-///
-/// 宛先解決に使う `tab` は実 `WorkspaceTab` だが、window に載せないので libghostty surface は
-/// 生まれない（surface を作るのは `viewDidMoveToWindow`）。制御系のメソッドは surface 不在で
-/// no-op / nil を返すため、制御プロトコル契約のテストは、実 `WindowController` を起こす重さを
-/// 背負わずに宛先解決の経路だけを通せる。
 final class FakeControlTarget: ControlTarget {
-  // MARK: - 返り値（テストが決める）
 
   var workspaces: [[String: Any]] = []
   var tabs: [[String: Any]] = []
   var agents: [[String: Any]] = []
-  /// `spawn` が返す新タブの ID。
   let spawnedTabId = 4242
-  /// nil にすると `activate_workspace` が `-32004` になる。
   var activateResult: (activeWorkspaceId: UUID, tabIds: [Int])? = (
     activeWorkspaceId: FakeControlTarget.workspaceId, tabIds: []
   )
-  /// 応答に載せる workspace の ID（`activate_workspace`・`create_workspace`・エージェントの起動）。
   static let workspaceId = UUID(uuidString: "0B5E4C3A-0000-4000-8000-000000000001")!
-  /// 立てると `Result` を返す全メソッド（タブ操作・config・workspace CRUD）が
-  /// これを `.failure` で返す。ドメインが決めるコード（tab 未発見の `-32004`・最後の
-  /// workspace 削除の `-32000` 等）は `ControlServer` が生まず target から素通しするため、
-  /// wire 側でその素通しを見るにはここを差し替えるしかない。
   var domainFailure: ControlError?
 
-  /// 記録は常に行い、`domainFailure` が立っていればそれを、無ければ success を返す。
   func outcome(_ value: Any) -> Result<Any, ControlError> {
     if let failure = domainFailure { return .failure(failure) }
     return .success(value)
   }
-
-  // MARK: - 記録
 
   struct ReportedAgent {
     let tabId: Int
@@ -92,7 +72,6 @@ final class FakeControlTarget: ControlTarget {
   private(set) var configLists: [UUID?] = []
   private(set) var tabLists: [UUID?] = []
   private(set) var agentLists: [UUID?] = []
-  /// 立てると `spawn_agent` / `resume_agent` が既定の `.detected` の代わりにこの `AgentLaunch` を返す。
   var customAgentLaunch: ((Int, String) -> AgentLaunch)?
   private(set) var createdWorkspaces: [CreatedWorkspace] = []
   private(set) var renamedWorkspaces: [RenamedWorkspace] = []
@@ -101,7 +80,6 @@ final class FakeControlTarget: ControlTarget {
   private(set) var activatedWorkspaceIds: [UUID] = []
   private(set) var focusedTabIds: [Int] = []
   private(set) var openedFiles: [(tabId: Int, path: String)] = []
-  /// `open_diff` で受けたもの。
   struct OpenedDiff {
     let tabId: Int
     let path: String
@@ -112,10 +90,6 @@ final class FakeControlTarget: ControlTarget {
   private(set) var restoredSessionIds: [[String]] = []
   var harnessCalls: [FakeHarnessCall] = []
 
-  // MARK: - 宛先
-
-  /// 解決可能な端末タブとハーネスタブ。id は `IdGen` のプロセス単調増加なので、テストは必ずここから読む。
-  /// ハーネスタブは初回参照時に生成し、端末のみを前提とする既存テストの未知 ID（`tabId + 1` 等）と衝突させない。
   let tab = WorkspaceTab.alone(cwd: "/tmp")
   private var createdHarnessTab: WorkspaceTab?
   var harnessTab: WorkspaceTab {
@@ -132,8 +106,6 @@ final class FakeControlTarget: ControlTarget {
     if let createdHarnessTab, id == createdHarnessTab.id { return createdHarnessTab }
     return nil
   }
-
-  // MARK: - ControlTarget
 
   func controlListWorkspaces() -> [[String: Any]] { workspaces }
   func controlListTabs(workspaceId: UUID?) -> Result<[[String: Any]], ControlError> {
@@ -155,8 +127,6 @@ final class FakeControlTarget: ControlTarget {
     return .success(spawnedTabId)
   }
 
-  /// 起動結果。`command` 省略は codex（idle を報告しない agent）に解く——claude に解くと、
-  /// 応答が ready 待ちに入り表駆動の往復が既定 30 秒を待つことになる。
   func controlSpawnAgent(command: String?, workspaceId: UUID?, cwd: String?, prompt: String?)
     -> Result<AgentLaunch, ControlError>
   {
@@ -186,12 +156,8 @@ final class FakeControlTarget: ControlTarget {
         agent: ResolvedAgent(command: command, source: .detected(path: "/fake/bin/\(command)"))))
   }
 
-  /// 送信が引き起こす遷移の代役。実経路では hook → `report_agent` → main hop → didSet → emit と
-  /// 戻ってくるので、テストはここで `DispatchQueue.main.async { emit }` のように同じ順序で流す。
   var promptSideEffect: (() -> Void)?
 
-  /// `prompt_agent` の到達記録。`domainFailure` が立っていればそれで拒み、無ければ送れたことにする
-  /// （surface 不在で `pasteText` は no-op なので、実 `WindowController` 経路はプロセス境界のテストが測る）。
   func controlPromptAgent(tab: WorkspaceTab, terminal: TerminalTabBody, text: String)
     -> ControlError?
   {

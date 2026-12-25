@@ -5,12 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 世代別不変配置・稼働中保持・`pruneUnusedGenerations()`・状態別許可表・配布切替拒否・
-/// `.tar.gz` 経由の管理導入を守る。
 extension HarnessAdapterManagerTests {
-  /// 稼働中（`isKindInUse == true`）の `update` は旧世代を保持し、稼働中 `uninstall` は
-  /// `current.json` と異常エントリのみ除去して `versions/` を保持する。
-  /// 非稼働後の `uninstall`（冪等 `false`）または `pruneUnusedGenerations()` で回収される。
   func testInUseRetainsOldGenerationsAndUninstallCleansUnexpectedStrictly() throws {
     let v1Zip = Zip.build([.file("bin/adapter", content: Data("v1".utf8), mode: 0o755)])
     let v2Zip = Zip.build([.file("bin/adapter", content: Data("v2".utf8), mode: 0o755)])
@@ -42,7 +37,6 @@ extension HarnessAdapterManagerTests {
       "稼働中は旧世代ファイルが保持される")
     XCTAssertEqual(try versionNames(for: .claude, in: adaptersDir).count, 2)
 
-    // 稼働中 uninstall: current.json と直下の異常エントリ（ファイル＋ディレクトリ）は除去し versions/ は保持
     let kindDir = adaptersDir.appendingPathComponent("claude", isDirectory: true)
     let strayFile = kindDir.appendingPathComponent("stray.txt")
     let strayDir = kindDir.appendingPathComponent("stray-dir", isDirectory: true)
@@ -66,7 +60,6 @@ extension HarnessAdapterManagerTests {
       return XCTFail("稼働中 uninstall 後は .notInstalled 扱い")
     }
 
-    // 非稼働に戻して再 uninstall すると残存 versions/ ごと撤去され、戻り値は冪等 false
     inUse.set(false)
     let removedAgain = try HarnessEngineTestSupport.awaitMain {
       try await manager.uninstall(.claude)
@@ -76,8 +69,6 @@ extension HarnessAdapterManagerTests {
     XCTAssertEqual(try stagingEntries(in: adaptersDir), [])
   }
 
-  /// `pruneUnusedGenerations()` が `adapters/` 未作成維持・非稼働時の旧世代/孤立 `.staging`/空 `<kind>` 回収・
-  /// 破損種別の証拠保持スキップ・公開操作スロット非干渉・ユーザー操作時の即キャンセル合流を守る。
   func testPruneUnusedGenerationsRespectsInUseCorruptionAndPublicOperationSlot() throws {
     let adaptersDir = try harnessAdaptersFolder()
     let inUseKinds = LockedBox<Set<HarnessAgentKind>>([])
@@ -88,11 +79,9 @@ extension HarnessAdapterManagerTests {
       transport: makeBlobTransport(blobs), isKindInUse: { inUseKinds.get().contains($0) })
     manager.onStateChange = { _ in stateChanges += 1 }
 
-    // adapters/ 不在時はフォルダを作らない
     HarnessEngineTestSupport.awaitMainVoid { await manager.pruneUnusedGenerations() }
     XCTAssertFalse(FileManager.default.fileExists(atPath: adaptersDir.path))
 
-    // claude: 現行 + stale 1 世代（最初は稼働中で保持 → 非稼働で回収）
     try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
     let claudeActive = try Support.currentGenerationDir(for: .claude, in: adaptersDir)
       .lastPathComponent
@@ -100,11 +89,9 @@ extension HarnessAdapterManagerTests {
       "claude/versions/\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: claudeStale, withIntermediateDirectories: true)
 
-    // codex: current.json 正常不在 + 残存世代 → 非稼働 prune で versions/ と codex/ ごと除去
     try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .codex, version: "1.0.0"))
     try FileManager.default.removeItem(at: adaptersDir.appendingPathComponent("codex/current.json"))
 
-    // agy: current.json 破損 → 証拠保持のため stale 世代もスキップ
     try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .agy, version: "1.0.0"))
     let agyStale = adaptersDir.appendingPathComponent(
       "agy/versions/\(UUID().uuidString)", isDirectory: true)
@@ -122,20 +109,15 @@ extension HarnessAdapterManagerTests {
     XCTAssertFalse(manager.isOperationInProgress(for: .claude))
     XCTAssertNil(manager.latestProgress(for: .claude))
 
-    // 非稼働に戻して prune → claude の stale のみ回収
     inUseKinds.set([])
     HarnessEngineTestSupport.awaitMainVoid { await manager.pruneUnusedGenerations(for: [.claude]) }
     XCTAssertEqual(try versionNames(for: .claude, in: adaptersDir), [claudeActive])
     XCTAssertEqual(stateChanges, 0)
 
-    // prune 実行中（activePrunes 登録後の 2 回目 isKindInUse）に公開スロット非占有を確認し、
-    // 同一 kind の install を enqueue して .operationInProgress にならず合流成功することを決定論的に検証する。
     try assertPruneDoesNotOccupyPublicSlotAndJoinsInstall(
       adaptersDir: adaptersDir, v2Zip: v2Zip)
   }
 
-  /// `install` / `update` の状態別許可表（ダウングレード拒否・同版新世代再導入・破損および
-  /// `S_IFDIR` `current.json` 修復・`.ioFailure` 事前拒否）と `binary → npx` 更新拒否を守る。
   func testEligibilityTableDistributionSwitchAndDirectoryCurrentPointerRepair() throws {
     let zip = Zip.build([.file("bin/adapter", content: Data("bin".utf8), mode: 0o755)])
     let sha = Support.sha256Hex(zip)
@@ -164,7 +146,6 @@ extension HarnessAdapterManagerTests {
     _ = try HarnessEngineTestSupport.awaitMain { try await manager.install(e2) }
     let genA = try Support.currentGenerationDir(for: .claude, in: adaptersDir).lastPathComponent
 
-    // install のダウングレードはダウンロード前に拒否
     let beforeDown = downloadCount.get()
     XCTAssertThrowsError(
       try HarnessEngineTestSupport.awaitMain { try await manager.install(e1) }
@@ -175,12 +156,10 @@ extension HarnessAdapterManagerTests {
     }
     XCTAssertEqual(downloadCount.get(), beforeDown, "ダウングレード拒否時は DL しない")
 
-    // install の同版再導入は新世代 UUID で成功
     _ = try HarnessEngineTestSupport.awaitMain { try await manager.install(e2) }
     let genB = try Support.currentGenerationDir(for: .claude, in: adaptersDir).lastPathComponent
     XCTAssertNotEqual(genA, genB, "同版再導入でも不変の新世代 UUID が割り当てられる")
 
-    // update の binary -> npx は .unsupportedDistributionSwitch で拒否（runner 未呼出）
     let npxV3 = Support.makeNPXEntry(
       kind: .claude, version: "3.0.0", packageName: "@scope/claude-acp")
     XCTAssertThrowsError(
@@ -188,7 +167,6 @@ extension HarnessAdapterManagerTests {
     ) { XCTAssertEqual($0 as? HarnessAdapterError, .unsupportedDistributionSwitch(.claude)) }
     XCTAssertTrue(npxRunner.invocations.get().isEmpty)
 
-    // install なら binary -> npx 許可、その後の update で npx -> binary も許可
     _ = try HarnessEngineTestSupport.awaitMain { try await manager.install(npxV3) }
     let e4 = Support.makeBinaryEntry(kind: .claude, version: "4.0.0", sha256: sha)
     _ = try HarnessEngineTestSupport.awaitMain { try await manager.update(using: e4) }
@@ -205,7 +183,6 @@ extension HarnessAdapterManagerTests {
     repairEntry: HarnessRegistryEntry,
     upgradeEntry: HarnessRegistryEntry
   ) throws {
-    // current.json が S_IFDIR の破損: update は DL 前に拒否、install は退避修復成功、uninstall も除去可能
     let curURL = adaptersDir.appendingPathComponent("claude/current.json")
     try FileManager.default.removeItem(at: curURL)
     try FileManager.default.createDirectory(at: curURL, withIntermediateDirectories: true)
@@ -222,7 +199,6 @@ extension HarnessAdapterManagerTests {
     _ = try HarnessEngineTestSupport.awaitMain { try await manager.install(repairEntry) }
     XCTAssertEqual(try stagingEntries(in: adaptersDir), [], "S_IFDIR 退避物も回収される")
 
-    // .ioFailure (EACCES) は install でも DL 開始前に拒否する
     if geteuid() != 0 {
       try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: curURL.path)
       defer {
@@ -247,8 +223,6 @@ extension HarnessAdapterManagerTests {
     XCTAssertEqual(try stagingEntries(in: adaptersDir), [])
   }
 
-  /// `.tar.gz` 配布 URL の `install` が安全展開・`0o100` 補完・`totalEntries: nil → 確定` の
-  /// 単調進捗遷移を完走する。
   func testTarGzInstallExtractsSetsExecBitAndReportsIndeterminateThenFinalProgress() throws {
     let tarGz = HarnessAdapterTarGzBuilder.buildTarGz([
       HarnessAdapterTarGzBuilder.file(

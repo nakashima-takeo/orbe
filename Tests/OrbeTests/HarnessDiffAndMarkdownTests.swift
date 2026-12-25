@@ -3,15 +3,8 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス専用変換層 `HarnessMarkdown`（構造化ツリー・脚注非消費・安全契約・深さ上限）および
-/// `HarnessDiffBuilder` の全境界を守る。
-///
-/// 壊れると何が起きるか。悪性リンクや HTML コメントが通過する、表・リスト・見出し構造や深さ上限が崩れる。ツール展開の行差分で
-/// 新規ファイルや無変更・ハンク境界・末尾改行番兵が崩れ、巨大 diff や編集上限超過時にアプリがフリーズまたは
-/// 省略件数を誤表示する。
 @MainActor
 final class HarnessDiffAndMarkdownTests: OrbeTestCase {
-  /// 新規ファイル（`oldText == nil`）・無変更（`oldText == newText`）・末尾改行番兵の非露出を守る。
   func testDiffBuilderHandlesNewFileUnchangedAndTrailingNewlineSentinel() {
     XCTAssertEqual(HarnessDiffBuilder.build(oldText: nil, newText: ""), .empty)
     XCTAssertEqual(HarnessDiffBuilder.build(oldText: "same\n", newText: "same\n"), .empty)
@@ -38,7 +31,6 @@ final class HarnessDiffAndMarkdownTests: OrbeTestCase {
       ],
       "末尾改行ありの変更で末尾の番兵空行をコンテキスト行として露出しない")
 
-    // 片側空本文（全削除・空ファイル追記）でも末尾改行番兵をコンテキスト行として露出しない（|| vs && 弁別）。
     let deletedAll = HarnessDiffBuilder.build(oldText: "a\nb\n", newText: "", contextLines: 2)
     XCTAssertEqual(deletedAll.removedCount, 2)
     XCTAssertEqual(deletedAll.addedCount, 0)
@@ -56,9 +48,7 @@ final class HarnessDiffAndMarkdownTests: OrbeTestCase {
       "空ファイルへの追記で末尾番兵の空コンテキスト行を露出しない")
   }
 
-  /// ハンク間の未変更行数が `contextLines * 2` 以下なら連続コンテキスト、超えた場合のみ省略セパレータを挟む。
   func testDiffBuilderInsertsContextAndHunkSeparatorAtExactGapBoundary() {
-    // gap == 4 (== contextLines * 2): セパレータなし。
     let oldGap4 = ["A", "c1", "c2", "c3", "c4", "B"].joined(separator: "\n") + "\n"
     let newGap4 = ["A2", "c1", "c2", "c3", "c4", "B2"].joined(separator: "\n") + "\n"
     let joined = HarnessDiffBuilder.build(oldText: oldGap4, newText: newGap4, contextLines: 2)
@@ -81,7 +71,6 @@ final class HarnessDiffAndMarkdownTests: OrbeTestCase {
         .added(lineNumber: 6, text: "B2"),
       ])
 
-    // gap == 5 (== contextLines * 2 + 1): 前後 2 行 + skippedLines: 1 のセパレータ。
     let oldGap5 = ["A", "c1", "c2", "mid", "c3", "c4", "B"].joined(separator: "\n") + "\n"
     let newGap5 = ["A2", "c1", "c2", "mid", "c3", "c4", "B2"].joined(separator: "\n") + "\n"
     let separated = HarnessDiffBuilder.build(oldText: oldGap5, newText: newGap5, contextLines: 2)
@@ -100,7 +89,6 @@ final class HarnessDiffAndMarkdownTests: OrbeTestCase {
       ])
   }
 
-  /// 400 行表示上限超過時は全体集計を保ったまま切り詰め件数を返し、`LineDiff` 編集上限超過でも安全に完了する。
   func testDiffBuilderTruncatesAtMaxDisplayRowsAndHandlesEditLimitSafely() {
     let newLines = (1...450).map { "line-\($0)" }.joined(separator: "\n") + "\n"
     let truncated = HarnessDiffBuilder.build(oldText: nil, newText: newLines)
@@ -109,7 +97,6 @@ final class HarnessDiffAndMarkdownTests: OrbeTestCase {
     XCTAssertEqual(truncated.removedCount, 0)
     XCTAssertEqual(truncated.truncatedRowCount, 50)
 
-    // editLimit(2,000) 下側弁別: 残余 1,200 行（> 1,000）でも編集距離 <= 2,000 なら 2 ハンクに分離される。
     var oldTwoHunks = (1...1_200).map { "common-\($0)" }
     var newTwoHunks = oldTwoHunks
     oldTwoHunks[0] = "old-head"
@@ -126,7 +113,6 @@ final class HarnessDiffAndMarkdownTests: OrbeTestCase {
       twoHunks.rows.contains(.hunkSeparator(skippedLines: 1_194)),
       "2 ハンク間の未変更行がセパレータで省略される")
 
-    // editLimit(2,000) 上側弁別: 共通行を挟んでも編集距離 2,200 (> 2,000) なら共通行ごと単一ハンクへ畳まれる。
     let midCommon = (1...10).map { "mid-\($0)" }
     let oldOver = (1...550).map { "a-old-\($0)" } + midCommon + (1...550).map { "b-old-\($0)" }
     let newOver = (1...550).map { "a-new-\($0)" } + midCommon + (1...550).map { "b-new-\($0)" }

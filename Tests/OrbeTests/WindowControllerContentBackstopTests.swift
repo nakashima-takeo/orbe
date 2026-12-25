@@ -2,16 +2,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 0タブ workspace の content backstop（`AppShellModel.contentIsEmpty`）の契約を固定する。
-///
-/// 透過モードでは content の不透明な地を各端末 surface が描くため、surface が1枚も無い0タブでは
-/// AppShell が `ChromeTranslucency.baseFill` で埋める必要がある（透過ウィンドウ越しの透け防止）。
-/// その要否ゲートが `contentIsEmpty` で、0タブ化で立ち・タブが載ると下がる（二重 veil 回避・冪等）。
-///
-/// 重要: WindowController の構築は libghostty ランタイムを起動する（GhosttyKit 必須）。
 final class WindowControllerContentBackstopTests: OrbeTestCase {
 
-  /// 0タブへ切替で backstop が立ち、タブありへ戻ると下がる（両方向・冪等）。
   func testBackstopFollowsTabPresenceBothWays() throws {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -19,19 +11,18 @@ final class WindowControllerContentBackstopTests: OrbeTestCase {
         WorkspaceState(
           name: "main", rootPath: "/tmp", activeTab: 0,
           tabs: [TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)]),
-        WorkspaceState(name: "empty", rootPath: "/tmp", activeTab: 0, tabs: []),  // 0タブ（休眠）
+        WorkspaceState(name: "empty", rootPath: "/tmp", activeTab: 0, tabs: []),
       ])
     try JSONEncoder().encode(file).write(to: workspacesFile())
 
     let wc = WindowController()
     XCTAssertFalse(wc.model.contentIsEmpty, "復元アクティブ（タブあり）は backstop なし")
-    wc.switchWorkspace(to: 1)  // 0タブへ
+    wc.switchWorkspace(to: 1)
     XCTAssertTrue(wc.model.contentIsEmpty, "0タブへ切替で backstop が立つ")
-    wc.switchWorkspace(to: 0)  // タブありへ戻る
+    wc.switchWorkspace(to: 0)
     XCTAssertFalse(wc.model.contentIsEmpty, "タブありへ戻ると backstop が下がる")
   }
 
-  /// 最後のタブを閉じると backstop が立ち、閉じたタブの画面は content に残らない。
   func testClosingTheLastTabRaisesTheBackstop() throws {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,

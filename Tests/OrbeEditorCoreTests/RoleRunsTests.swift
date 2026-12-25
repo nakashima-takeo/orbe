@@ -3,10 +3,7 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 役割の並びと、古い結果を今の版へ写すずらしの規則。壊れると打鍵の直後や裏の結果が届いたときに色・印・地が字から
-/// ずれる。main の即時の更新と届いた結果の写しは同じ規則を使うので、ここで規則そのものを固める。
 final class RoleRunsTests: XCTestCase {
-  /// 字ごとの役割（素朴な答え）。
   private func perUnit(_ runs: RoleRuns) -> [SyntaxRole?] {
     var result = [SyntaxRole?](repeating: nil, count: runs.length)
     for span in runs.roles(in: NSRange(location: 0, length: runs.length)) {
@@ -25,7 +22,6 @@ final class RoleRunsTests: XCTestCase {
     HighlightSpan(range: NSRange(location: location, length: length), role: role)
   }
 
-  /// 区間の役割は重ならない昇順で、区間の中に閉じ、役割の無い字を含まない。隣り合う同じ役割は 1 つの区間。
   func testRolesAreClippedToTheRangeAndCoalesced() {
     let runs = runs([span(0, 3, .keyword), span(3, 2, .keyword), span(8, 4, .string)], length: 14)
     XCTAssertEqual(
@@ -42,7 +38,6 @@ final class RoleRunsTests: XCTestCase {
       ])
   }
 
-  /// 読み口は字ごとの役割と同じ答えを返す——増えていくオフセットでも、右から左の字の塊の中のように戻っても、本文の外でも。
   func testCursorMatchesTheRolesWhetherOffsetsGoForwardOrBack() {
     let runs = runs([span(0, 3, .keyword), span(5, 2, .type), span(12, 1, .string)], length: 16)
     let expected = perUnit(runs)
@@ -68,7 +63,6 @@ final class RoleRunsTests: XCTestCase {
     XCTAssertEqual(ranged.run(at: 9).role, nil)
   }
 
-  /// 乱択の編集と置き換えを、字ごとの配列の素朴な答えと同じに追う。
   func testRandomEditsMatchAPerUnitReference() {
     var generator = SeededGenerator(seed: 11)
     let roles: [SyntaxRole?] = [nil, .keyword, .string, .comment]
@@ -112,7 +106,6 @@ final class RoleRunsTests: XCTestCase {
     }
   }
 
-  /// 版を指して捨てると、その版より後ろの編集だけが残る。その版より古い版の結果は写せない。
   func testTheLogKeepsEditsAfterTheDiscardedVersion() {
     var log = EditLog()
     for index in 0..<5 {

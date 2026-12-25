@@ -5,8 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessArchivePathTable` Trie 衝突/ノード上限、ZIP 圧縮サイズ重畳拒否、
-/// Pass 2 完了後の Pass 3 偽装 DEFLATE 拒否、UTF-8 BOM 非剥離を守る。
 extension HarnessZipExtractorTests {
   func assertPass3SpoofedSymlinkAfterPass2(
     validReg: HarnessTestZipBuilder.Item,
@@ -38,8 +36,6 @@ extension HarnessZipExtractorTests {
     XCTAssertNotEqual(lstat(dest.appendingPathComponent("link").path, &st), 0)
   }
 
-  /// Trie 衝突表が双方向祖先衝突・大小文字重複・重複ディレクトリスキップ・暗黙親昇格・
-  /// `maxTotalNodes` 上限（および `maxEntries: 1` の `a/b` 契約）を守る。
   func testPathTableTrieEnforcesConflictsPromotionAndMaxTotalNodes() throws {
     var table = HarnessArchivePathTable(maxTotalNodes: 6)
     XCTAssertFalse(try table.register(components: [], kind: .directory))
@@ -66,7 +62,6 @@ extension HarnessZipExtractorTests {
     XCTAssertEqual(capped.totalNodes, 3)
     assertInvalidArchive(try capped.register(components: ["s"], kind: .regularFile), "総ノード上限超過")
 
-    // maxEntries: 1 の既定 maxTotalNodes は 4 のため、a/b（2 ノード）が受理される。
     let singleNested = HarnessTestZipBuilder.build([
       .file("a/b", content: Data("ok".utf8))
     ])
@@ -88,7 +83,6 @@ extension HarnessZipExtractorTests {
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: overDest.path), [])
   }
 
-  /// Central Directory の圧縮サイズ合計が `directory.offset` を超える重畳 ZIP を Pass 1 で拒否する。
   func testRejectsOverlappingZipCompressedSizesExceedingCentralDirectoryOffset() throws {
     let payload = Data(repeating: 0x41, count: 100)
     let first = HarnessTestZipBuilder.Item.file("a.txt", content: payload)
@@ -111,7 +105,6 @@ extension HarnessZipExtractorTests {
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dest.path), [])
   }
 
-  /// ZIP のエントリ名および symlink 先の先頭 UTF-8 BOM（`0xEF 0xBB 0xBF`）が剥離されない。
   func testZipPreservesLeadingUTF8BOMInEntryNamesAndSymlinkTargets() throws {
     let bomTarget = "\u{FEFF}bom.txt"
     let bomLink = "\u{FEFF}link"

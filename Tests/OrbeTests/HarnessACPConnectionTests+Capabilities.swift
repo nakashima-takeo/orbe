@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessACPConnection` の capability 検査・`systemPrompt` 追記優先順・モデル解決・3 CLI 差異を守る。
 extension HarnessACPConnectionTests {
   private struct CapabilityCase {
     let name: String
@@ -12,7 +11,6 @@ extension HarnessACPConnectionTests {
     let expected: HarnessACPError
   }
 
-  /// 必須 capability 欠落や `Bool`/`Int` 混同時は起動を拒否し、子プロセスを回収して `onExit` を発火しない。
   func testHandshakeRejectsMissingOrInvalidCapabilitiesAndReapsChild() throws {
     let cases = [
       CapabilityCase(
@@ -46,7 +44,6 @@ extension HarnessACPConnectionTests {
     }
   }
 
-  /// 両 capability 併存時は `.standard` を優先し、標準欠落時は `.antigravityMeta` を `_meta` へ共存マージする。
   func testSystemPromptDeliveryPreferenceAndAntigravityFallback() throws {
     let antigravityDump = TestScratch.caseDir.appendingPathComponent("agy-session.json").path
     let fallbackConn = try HarnessTestSupport.awaitResult {
@@ -91,7 +88,6 @@ extension HarnessACPConnectionTests {
     XCTAssertNil(bothParams["_meta"])
   }
 
-  /// モデル候補のグループ展開・別名正規化・非 `select` 無視・任意 `configId`・省略応答時の先行キャッシュ維持。
   func testModelConfigOptionsDynamicResolutionAndCachePreservation() throws {
     let grouped = try HarnessTestSupport.awaitResult {
       try await HarnessACPConnection.start(
@@ -120,7 +116,6 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(sent["configId"]?.stringValue, "custom-model-id")
   }
 
-  /// 3 CLI の `sessionMeta`・自前 MCP ツール帰属判定・追加端末出力・`status`/`title` 省略の遅延 diff を検証する。
   func testCliSpecificToolOwnershipExtraOutputAndDelayedToolContent() throws {
     for kind in HarnessAgentKind.allCases {
       try assertCliDifferences(for: kind)

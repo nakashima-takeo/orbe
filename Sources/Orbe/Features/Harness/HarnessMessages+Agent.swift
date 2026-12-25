@@ -1,11 +1,8 @@
 import Foundation
 
-/// `Agent` の起動・継続の拒否理由と、子セッションの見出し。
 extension HarnessMessages {
-  /// 選択肢外の明示モデルの拒否理由に並べるモデル ID の上限。
   static let explicitModelListLimit = 30
 
-  /// 子セッションの見出し（`s2（役割: implementer / グループ: g）`、役割も組も無ければ `s3 `）。後ろに助詞を続ける。
   static func childHeaderLabel(childId: String, role: String?, group: String?) -> String {
     let tags = [
       HarnessTextSanitizer.sanitizeOptionalTitle(role).map { "役割: \($0)" },
@@ -14,7 +11,6 @@ extension HarnessMessages {
     return tags.isEmpty ? "\(childId) " : "\(childId)（\(tags.joined(separator: " / "))）"
   }
 
-  /// 子の報告・質問の配信要約の先頭（`s2（implementer）`、役割が無ければ `s3 `）。
   static func childSummaryLabel(childId: String, role: String?) -> String {
     HarnessTextSanitizer.sanitizeOptionalTitle(role).map { "\(childId)（\($0)）" } ?? "\(childId) "
   }

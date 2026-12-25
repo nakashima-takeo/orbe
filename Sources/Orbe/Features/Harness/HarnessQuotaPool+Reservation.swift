@@ -1,6 +1,5 @@
 import Foundation
 
-/// 温存の照合。`applicablePools` と同じ規則で、利用枠が失効・未取得でもプール ID とモデルだけで判定する。
 extension HarnessQuotaPool {
   static func matchesPool(kind: HarnessAgentKind, poolId: String, model: String?) -> Bool {
     let id = poolId.lowercased()
@@ -22,7 +21,6 @@ extension HarnessQuotaPool {
     }
   }
 
-  /// 利用枠を取得していないとき、どのモデルにも効くと ID の規則だけから言えるプール集合。
   static func knownBasePoolIds(kind: HarnessAgentKind) -> Set<String> {
     switch kind {
     case .claude: [claudeBasePoolId]
@@ -36,8 +34,6 @@ extension HarnessQuotaPool {
       .map { $0.trimmingCharacters(in: .whitespaces) } ?? lowered
   }
 
-  /// モデルに効く温存中プール ID。取得済みの適用プールを出現順に、続けて失効・未取得の温存プールのうち照合が
-  /// 合うものを生 UTF-8 昇順で返す（`codex` のモデル専用プールが取得済みなら基本プールは足さない）。
   static func reservedPoolIdsForModel(
     kind: HarnessAgentKind,
     model: String?,

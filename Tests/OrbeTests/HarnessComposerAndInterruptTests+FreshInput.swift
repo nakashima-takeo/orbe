@@ -4,14 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 0 ターン目（ドラフト・初回接続中・初回失敗）の入力欄契約——`/model` 解釈、未送信の初回入力の強制復元、
-/// 入力欄の送信 `submitComposer()` の消去条件、ドラフトでの `/model <id>` 即時反映、失敗バナーの閉じる操作、
-/// 接続中の停止——を守る。
-///
-/// 壊れると何が起きるか。接続できなかった初回入力が入力欄から消える。復元した `/skill` 1 語の再送信 `Enter` を
-/// `/` 補完に奪われる。ドラフトの `/model <id>` が外部プロセスを起動する。接続中に停止できない。
 extension HarnessComposerAndInterruptTests {
-  /// `/model` 単独（前後空白のみ）はポップオーバー、空白区切りの引数付きはモデル指定、それ以外は `nil`。
   func testParseModelCommandSplitsOpenPaletteAndSetModel() {
     typealias Parser = HarnessSlashCommandParser
     XCTAssertEqual(Parser.parseModelCommand("/model"), .openPalette)
@@ -24,9 +17,6 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertNil(Parser.parseModelCommand("model gpt-5.4"))
   }
 
-  /// 未送信の初回入力の強制復元。同じ文が残っていれば入力欄へ再代入せず（キャレット・取り消し履歴を保つ）、
-  /// 異なれば取り消し履歴を捨てて置き換える。`/` 1 語の復元では補完を開かず、1 文字の編集で補完が戻る。
-  /// 復元は入力履歴の閲覧状態も捨て、直後の `↓` で退避中の下書きへ戻さない。
   func testForceRestoreUnsentFirstInputKeepsSameTextAndSuppressesSlashPopup() {
     var actions = HarnessStreamActions()
     actions.loadInputHistory = { _ in ["履歴の入力"] }
@@ -66,8 +56,6 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertTrue(composer.isSlashPopupOpen, "1 文字でも編集すれば補完が通常どおり開く")
   }
 
-  /// ドラフトの送信は、接続タスクを実際に開始できたとき（`onSubmitFreshFirstInput == true`）だけ入力欄を消す。
-  /// 失敗時は入力欄に再代入せず、取り消し履歴とキャレットを保つ。
   func testDraftSubmitClearsComposerOnlyWhenConnectStarts() {
     var submitted: [String] = []
     var startsConnect = false
@@ -96,8 +84,6 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertEqual(submitted.count, 2, "空白だけの入力は送らない")
   }
 
-  /// ドラフトの `/model <id>` は接続せずにドラフトのモデルへ反映して入力欄を消す。形式不正・CLI 未解決は
-  /// 入力欄を保ってモデルポップオーバーを開く。`/model` 単独は入力欄を消してポップオーバーを開く。
   func testDraftSlashModelAppliesModelWithoutConnecting() {
     var submitted: [String] = []
     var selectedModels: [String] = []
@@ -140,8 +126,6 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertTrue(submitted.isEmpty)
   }
 
-  /// 初回失敗のバナーを閉じる操作はドラフト復帰を要求し、失敗していないドラフトでは何もしない。
-  /// 初回接続中は入力できず、停止ボタンとキーボード中断が接続の取り消しへ直結する。
   func testFreshFailureDismissAndConnectingStopRouteToDraftActions() {
     var returned = 0
     var cancelled = 0

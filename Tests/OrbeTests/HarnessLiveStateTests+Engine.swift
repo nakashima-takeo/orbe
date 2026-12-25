@@ -4,12 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 実行エンジン（`HarnessHub` / `HarnessSession`）の単調時計による完了メタ計測（親・子・再開）・
-/// 全ライブフェーズ導出・`activityStartedAt` 連続稼働収束とターン境界リセット・
-/// 非表示子孫の軽量差分配信・偽イベント抑止・配送順を守る。
 extension HarnessLiveStateTests {
-  /// 単調時計差分で `durationMs` を計測し（巻き戻りは 0 クランプ）、親・子双方の完了メタを
-  /// DB へ永続化・再読込復元し、`openResumed` 直後の完了フェーズ基準同期も満たす。
   func testTurnMetaMonotonicDurationAndRestartPersistence() throws {
     let store = HarnessConversationStore.open(pruneOnOpen: false)
     defer { store.close() }
@@ -37,7 +32,6 @@ extension HarnessLiveStateTests {
     hub.submitHuman("!say first-meta")
     Support.waitForOutcomes(in: hub, atLeast: 1)
 
-    // 2 ターン目は単調時計の逆行を模擬して 0 クランプを確認。
     step = 0
     uptime = 500.0
     hub.monotonicNow = {
@@ -47,7 +41,6 @@ extension HarnessLiveStateTests {
     hub.submitHuman("!say second-meta")
     Support.waitForOutcomes(in: hub, atLeast: 2)
 
-    // 子セッション完了（reportedTo != nil）経路にも完了メタが記録される。
     var childTick: TimeInterval = 900.0
     hub.monotonicNow = {
       childTick += 0.5
@@ -61,8 +54,6 @@ extension HarnessLiveStateTests {
       hub: hub, store: store, registry: registry, provider: provider)
   }
 
-  /// 全ライブフェーズ遷移・許可待ち時の非リセット・予約入力連続ターン境界での時刻リセット・
-  /// 子待ち連続保持・`.waitingUser`/`.waitingParent`/`.failed`/中断での `nil` 収束を検証する。
   func testLivePhaseDerivationAndActivityStartedAtConvergence() throws {
     let dir = TestScratch.caseDir
     let gate1 = dir.appendingPathComponent("phase-gate-1").path
@@ -95,7 +86,6 @@ extension HarnessLiveStateTests {
     var clock = Date(timeIntervalSince1970: 1_000)
     hub.now = { clock }
 
-    // 初期静止は .idle / turnStartedAt == nil。
     XCTAssertEqual(
       hub.liveProgress(forSession: "s1"),
       HarnessSessionLiveProgress(sessionId: "s1", phase: .idle, tool: nil, turnStartedAt: nil))
@@ -105,9 +95,6 @@ extension HarnessLiveStateTests {
     try verifyWaitingChildContinuousAndTerminalResets(provider: provider, registry: registry)
   }
 
-  /// 非表示子セッションの無変化チャンク（思考・テキスト・端末出力）で `.liveProgressChanged` が発火せず、
-  /// フェーズ変化・並列ツール切替でのみ発火すること、`startTurn`/`endTurn` 偽イベント抑止、および
-  /// `.liveProgressChanged` の `.pendingChanged` 先行配信を守る。
   func testHiddenChildDiffSuppressionNoFakeEndTurnAndEventOrdering() throws {
     let gate1 = TestScratch.caseDir.appendingPathComponent("child-diff-gate-1").path
     let gate2 = TestScratch.caseDir.appendingPathComponent("child-diff-gate-2").path
@@ -150,8 +137,6 @@ extension HarnessLiveStateTests {
       }
       return nil
     }
-    // 思考3チャンク → ツール1(出力3チャンク) → ツール2並列開始 → ツール2完了(ツール1へ復帰) →
-    // ツール1完了 → メッセージ3チャンク → endTurn(偽イベントなし)。
     XCTAssertEqual(
       transitions.map(\.0),
       [.thinking, .runningTool, .runningTool, .runningTool, .waitingResponse, .streaming],
@@ -167,8 +152,6 @@ extension HarnessLiveStateTests {
       }
     }
   }
-
-  // MARK: - Helpers
 
   private func verifyTurnMetaPersistenceAndResumedBaseline(
     hub: HarnessHub,
@@ -188,7 +171,6 @@ extension HarnessLiveStateTests {
     XCTAssertEqual(childMetas[0]?.durationMs, 500)
 
     let convId = hub.conversationId
-    // 全セッション停止で DB 同期を確定させた後に再読込・再開（実アプリ再起動と同手順）を検証する。
     Support.shutdownAll(registry)
     let loaded = try store.loadConversation(id: convId)
     XCTAssertEqual(completedMetas(in: loaded.sessions[0].entries), rootMetas)
@@ -247,7 +229,6 @@ extension HarnessLiveStateTests {
       hub.liveProgress(forSession: "s1")?.tool,
       HarnessLiveToolDetail(verb: "Read", summary: "README.md"))
 
-    // 予約入力を積んで 1 ターン目を完了 → 2 ターン目稼働中に開始時刻が t2 へリセットされる。
     let t2 = Date(timeIntervalSince1970: 3_000)
     setClock(t2)
     hub.submitHuman("GATE_SECOND")
@@ -280,7 +261,6 @@ extension HarnessLiveStateTests {
     var clock = Date(timeIntervalSince1970: 4_000)
     hub2.now = { clock }
 
-    // 子が hang 中、親は .waitingChild で連続稼働開始時刻を維持し、中断で .idle / nil 収束。
     let hangChild = try Support.toolLine("Agent", ["role": "worker", "prompt": "!say hi\n!hang"])
     hub2.submitHuman(hangChild)
     pumpMain(until: { hub2.sessionSnapshot(id: "s1")?.state == .waitingChild }, "親 waitingChild")
@@ -302,7 +282,6 @@ extension HarnessLiveStateTests {
     hub: HarnessHub,
     setClock: (Date) -> Void
   ) throws {
-    // AskUserQuestion 完了後の .waitingUser は非連続扱いで .idle / turnStartedAt == nil へ収束する。
     setClock(Date(timeIntervalSince1970: 5_000))
     let askUser = try Support.toolLine(
       "AskUserQuestion",
@@ -325,7 +304,6 @@ extension HarnessLiveStateTests {
     try hub.answer(inquiryId: qId, with: .question(answers: ["A"]))
     Support.waitForOutcomes(in: hub, atLeast: outcomesBeforeAnswer + 1)
 
-    // 親ターン失敗（.failed）も .idle / turnStartedAt == nil へ収束する。
     let outcomesBeforeFail = Support.outcomeCount(in: hub)
     hub.submitHuman("!stop max_tokens")
     Support.waitForOutcomes(in: hub, atLeast: outcomesBeforeFail + 1)
@@ -334,7 +312,6 @@ extension HarnessLiveStateTests {
       hub.liveProgress(forSession: "s1"),
       HarnessSessionLiveProgress(sessionId: "s1", phase: .idle, tool: nil, turnStartedAt: nil))
 
-    // AskParent 膠着（.waitingParent）では .idle / turnStartedAt == nil へ収束する。
     let askParent = try Support.toolLine("AskParent", ["question": "help"])
     let startParentWaiter = try Support.toolLine("Agent", ["role": "worker", "prompt": askParent])
     hub.submitHuman(startParentWaiter)

@@ -4,13 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `WindowController` 上の `⌃S` と Stash ポップオーバーの寿命を守る。
-///
-/// 壊れると何が起きるか: `⌃S` で書きかけの文が消える・一覧が開かない、変換中の字が壊れる、確認の到着や別の画面の表示で
-/// 書いている途中の文が失われる、Stash の操作で入力欄の書きかけや取り消し履歴が消える。
 extension HarnessPalettesTests {
-  /// `⌃S` は、書いている文（入力欄・編集欄）があれば保存してポップオーバーの開閉を変えず、無ければ開閉する。入力欄の文は
-  /// その場で DB に書く。
   func testControlSSavesWrittenTextOrTogglesPopover() throws {
     let env = try makeLivePaletteWindow("ws-stash-key")
     let (wc, body, stream) = (env.wc, env.body, env.stream)
@@ -48,7 +42,6 @@ extension HarnessPalettesTests {
     XCTAssertEqual(wc.model.overlay, .none)
   }
 
-  /// 変換中の `⌃S` は入力欄に任せ、キーリピートは保存も開閉もしない。
   func testControlSLeavesCompositionAloneAndIgnoresRepeat() throws {
     let env = try makeLivePaletteWindow("ws-stash-ime")
     let (wc, window, body, stream) = (env.wc, env.window, env.body, env.stream)
@@ -79,7 +72,6 @@ extension HarnessPalettesTests {
     XCTAssertEqual(wc.model.overlay, .harnessStashPopover, "リピートで閉じない")
   }
 
-  /// Stash の追加・編集・削除・送信は、入力欄の書きかけの文・カーソル・取り消し履歴を変えない。
   func testStashOperationsLeaveComposerTextCaretAndUndoIntact() throws {
     let env = try makeLivePaletteWindow("ws-stash-composer")
     let (wc, body) = (env.wc, env.body)
@@ -115,7 +107,6 @@ extension HarnessPalettesTests {
     XCTAssertEqual(composer.string, "", "取り消し履歴が残る")
   }
 
-  /// 確認の到着ではポップオーバーも書いている文も保たれる。確認待ちの間も `⌃S` で開いて送れ、送った Stash は予約に入る。
   func testStashPopoverStaysUsableDuringInquiry() throws {
     let env = try makeLivePaletteWindow("ws-stash-inquiry")
     let (wc, hub) = (env.wc, env.hub)
@@ -142,7 +133,6 @@ extension HarnessPalettesTests {
     XCTAssertEqual(hub.queuedHumanInputs, ["!say later"])
   }
 
-  /// 別のオーバーレイへ差し替わるときは、書いている文を保存してから閉じる。
   func testReplacingStashPopoverSavesTextBeingWritten() throws {
     let env = try makeLivePaletteWindow("ws-stash-replace")
     let wc = env.wc
@@ -159,7 +149,6 @@ extension HarnessPalettesTests {
     XCTAssertEqual(env.body.stash.items.map(\.text), ["書いている途中"])
   }
 
-  /// 引数なし `/model` の送信はモデルポップオーバーへ差し替わり、直後の閉じる処理が差し替え先を閉じない。
   func testSendingBareModelCommandReplacesStashWithModelPopover() throws {
     let env = try makeLivePaletteWindow("ws-stash-model")
     let wc = env.wc

@@ -1,17 +1,11 @@
 import AppKit
 import OrbeEditorCore
 
-/// 差分のファイルの見出し——差分の並びが区画ごとに描く絵（→ `DiffHeaderZone`）。pane は見出しの値を導く材料（左の列の
-/// 一覧が持つファイルの事実と行数）を並びへ渡し、押されたときの操作と、見出しと同じ口のキー（v・c）を受ける。
 extension EditorPaneView {
-  /// 上のバーの今の項目に反映する、本体の個別の差分の値（本体が個別の差分でなければ nil）。
   var headerSubject: DiffFileHeader.Subject? {
     diff.map(DiffFileHeader.Subject.init)
   }
 
-  /// 区画 `key` の見出しの事実と行数と、一覧と個別を行き来する部品（区画の差分 `diff` を用意していなければ `diff` に nil を
-  /// 渡し、見出しは文書の未保存などの印を出さない）。表示できない差分には行数を出さない。個別は戻りボタン（「一覧」または
-  /// 「概要」）を、一覧はパスのリンクを出す。
   func headerFacts(
     _ key: EditorDiff.Key, _ diff: EditorDiff?, _ shape: EditorDiffList.Shape
   ) -> DiffHeaderFacts {
@@ -42,7 +36,6 @@ extension EditorPaneView {
       stageState: stageState(for: key, diff: diff))
   }
 
-  /// Changes 見出し右端のステージ状態（PR・コミット・競合・変更なしは nil）。
   func stageState(for key: EditorDiff.Key, diff: EditorDiff?) -> DiffHeaderStageState? {
     guard key.kind.usesStageGutter else { return nil }
     let stagedFile = scm.changes.file(in: .staged, path: key.path)
@@ -69,10 +62,6 @@ extension EditorPaneView {
     }
   }
 
-  /// 区画 `key` の見出しの、並びの外へ渡す部品が押された。「一覧」は、一覧の見出しパスから入った個別ならその固定の戻り先を、
-  /// 一覧以外から開いた個別なら押した時点の戻り先の一覧を出して、左の列でその見出しを選ぶ（保持している一覧と一致すれば
-  /// 位置・状態を再利用し、戻り先が無ければ差分の表示を閉じる）。パスはそのファイルの個別を開く（出していた一覧を固定の戻り先と
-  /// して保つ）。出せなければ beep する。
   func headerDidPress(_ key: EditorDiff.Key, _ control: DiffHeaderControl) {
     switch control {
     case .check, .viewed: toggleViewed(key)
@@ -126,18 +115,11 @@ extension EditorPaneView {
     }
   }
 
-  /// PR の差分のファイル `key` の確認済みを付け外しする（差分が持つ PR ごとの状態へ書く）。
   func toggleViewed(_ key: EditorDiff.Key) {
     guard case .pullRequest(let state) = key.kind else { return }
     state.setViewed(!state.isViewed(key.path), paths: [key.path])
   }
 
-  /// PR の画面のキー v: 本体が PR の個別の差分のとき、そのファイルの確認済みを付け外しする（見出しの「確認済みにする」と同じ
-  /// 口）。修飾の無い字のキーは key equivalent として pane に届かず、first responder の keyDown へ直行する（読むだけの面は
-  /// 黙って捨てる）ので、ここで拾う。働くのは、本体が PR の個別の差分で、見出しに確認済みの部品が出ていて、焦点が次のどれかに
-  /// あるとき（どれも字を打てない場所）: 差分の面の並び / pane 自身（一覧のために焦点を預かっている間を除く）/ PR のパネルの
-  /// 列。焦点が列にあり、列で選んでいるファイルが本体のファイルと違えば、その diff を待たずに開いてから付け外しし、開けなければ
-  /// ビープ音を鳴らして拒否する。押し続けて届く繰り返しは、付け外しせずに捨てる。扱ったら true。
   func handleViewedKey(_ event: NSEvent) -> Bool {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     guard flags.isEmpty, event.charactersIgnoringModifiers == "v",
@@ -154,11 +136,6 @@ extension EditorPaneView {
     return true
   }
 
-  /// PR の画面のキー c: キーの行き先の差分の面の本文の、主のカーソルの行（選択があれば、その最初の行から最後の行まで。選択が
-  /// 行頭で終わっていれば、その行は含めない）に新しいコメントの欄を開く（行の頭の印を押したのと同じ口）。働くのは、本体に PR
-  /// の差分が出ていて、焦点が差分の面の並びにあり、キーの行き先が区画の本文（字を打つ場ではない所）のとき。欄を開けなければ（コメントできない行・1 つの
-  /// まとまりに収まらない選択・コメントできる行をまだ求めていない間）、ビープ音を鳴らして拒否する。押し続けて届くキーリピートは捨てる——欄を開いた
-  /// 後のキーリピートは、欄へ移った焦点の打鍵として届くので、キーを離すまで監視が捨てる（→ `keyRepeatIsSwallowed`）。扱ったら true。
   func handleCommentKey(_ event: NSEvent) -> Bool {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     guard flags.isEmpty, event.charactersIgnoringModifiers == "c",
@@ -179,7 +156,6 @@ extension EditorPaneView {
     return true
   }
 
-  /// 差分 `diff` の面 `surface` の本文の、主のカーソルの選択の行の範囲（並列の左の面なら古い側、ほかは新しい側の行）。
   private func commentRange(_ diff: EditorDiff, on surface: any TextSurface) -> DiffLineRange? {
     let version: DiffRows.Version = surface === diff.oldSurface ? .old : .new
     guard
@@ -195,14 +171,11 @@ extension EditorPaneView {
       start: DiffLine(version: version, line: first), end: DiffLine(version: version, line: last))
   }
 
-  /// キー v を受ける焦点の場所。
   private enum ViewedKeyPlace {
     case body
     case list
   }
 
-  /// 焦点がキー v を受ける場所にあるか（字を打つ場——入力の文脈を持つ view——は外す）。面自身の焦点は、一覧のために
-  /// 預かっている間は左の列の焦点なので、受けない。
   private func viewedKeyPlace() -> ViewedKeyPlace? {
     guard !focusTakesTyping, let responder = window?.firstResponder as? NSView else { return nil }
     if responder === self, !focusIsInSidebar { return .body }
@@ -211,8 +184,6 @@ extension EditorPaneView {
     return nil
   }
 
-  /// PR のパネルの列で選んでいる行がファイルで、本体のファイルと違えば、その diff を待たずに開く。本体が列の選択に揃った
-  /// （選んでいるのがファイルでなければ、そのまま）なら true。
   private func alignBodyWithListSelection() -> Bool {
     guard case .file(let path)? = pullRequest.selection, diff?.id.path != path else { return true }
     pullRequest.openSelection(.browse)

@@ -1,9 +1,6 @@
 import AppKit
 
-/// 変更の列の行の描き方。
 extension ScmRowView {
-  /// 「すべての変更」の行（帯 20、padding 0 8）: 一覧アイコン 14・間 6・名前 12（選んでいれば primary、ほかは secondary）・
-  /// 右端に件数のバッジ（最小幅 17・高さ 15・丸）。
   func draw(_ all: AllChanges, _ colors: RowColors, _ scm: ScmRowColors, in context: CGContext) {
     let band = self.band
     let pad = Theme.Layout.editorScmFilePadX
@@ -31,8 +28,6 @@ extension ScmRowView {
       color, context)
   }
 
-  /// 区分の見出し（帯 22、padding 0 4 0 8）: 名前 11 semibold（ステージ済みは primary、変更は secondary。乗れば primary）・
-  /// 間 6・件数のバッジ（最小幅 17・高さ 15・丸。ステージ済みはアクセントの地と字）・右端に一括操作。
   func draw(_ header: Header, _ colors: RowColors, _ scm: ScmRowColors, in context: CGContext) {
     let band = self.band
     let x = band.minX + Theme.Layout.editorScmSectionLeading
@@ -61,8 +56,6 @@ extension ScmRowView {
       rects, glyph: Theme.Layout.editorScmBulkGlyph, hover: scm.bulkHover, colors, in: context)
   }
 
-  /// ファイルの行 20（padding 0 8）: アイコン 13・間 6・名前 12（省かない）・間 6・ディレクトリ mono 11（控えめな字。残りに
-  /// 詰めて末尾を省く）・操作のボタン 20（間 2）・間 4・状態の字（幅 12・中央）。名前は普通の字の色（選んでいれば primary）。
   func draw(_ file: File, _ colors: RowColors, _ scm: ScmRowColors, in context: CGContext) {
     let band = self.band
     let gap = Theme.Layout.editorScmFileGap
@@ -87,7 +80,6 @@ extension ScmRowView {
       at: x, top: top(file.directory), width: max(0, limit - x), colors.tertiary, context)
   }
 
-  /// 行の中のボタン（角丸 4。乗れば地と字が primary に上がる。既定の字 muted）。押せない姿は地を付けず、字を muted .35 にする。
   private func drawButtons(
     _ rects: [(Button, NSRect)], glyph size: CGFloat, hover: CGColor, _ colors: RowColors,
     in context: CGContext
@@ -104,7 +96,6 @@ extension ScmRowView {
     }
   }
 
-  /// 文字 `text` を枠 `rect` の縦の中央に置いたときの上端。
   private func centered(_ text: TextLine, in rect: NSRect) -> CGFloat {
     snap(rect.minY + (rect.height - text.height) / 2)
   }

@@ -1,8 +1,5 @@
 import Foundation
 
-// `orb ws <サブコマンド>` の実装と usage。`runWorkspace` が argv[2] を手書きでディスパッチし、
-// 各サブコマンドは -> Never で終端して exit で終了コードを返す。
-
 let wsUsageLines = [
   "orb ws list [--json]",
   "orb ws new <name> [--dir <path>]",

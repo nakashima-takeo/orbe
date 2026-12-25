@@ -2,16 +2,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 掃除の一部失敗画面における単一行再試行（`retryRequests(path:)`）の作用範囲と、着地後のカーソル位置。
-///
-/// 壊れると何が起きるか: 確認ダイアログの無い行内 `再試行` ボタンから別の失敗行まで意図せず削除される。
-/// 成功行や不在パスの指定で削除中へ戻って画面が固まる。未再試行の `.branch` 失敗行の依頼まで書き換わる。
-/// 単一行再試行の着地後にカーソルが先頭へ戻り、`o` キーで別の失敗 worktree が開かれる。
 @MainActor
 extension WorktreeCleanModelTests {
 
-  /// `path` を指定した再試行はその失敗行だけを返し、他の失敗行（理由・生ログ・`worktreeAlreadyRemoved`）と
-  /// 成功行をそのまま残す。非失敗パス・不在パス・削除中では空を返して状態を変えない。
   func testRetryWithPathTargetsOnlyThatFailureAndKeepsOthers() throws {
     let m = makeModel()
     m.toggle(at: m.rows[2].id)
@@ -49,8 +42,6 @@ extension WorktreeCleanModelTests {
     XCTAssertTrue(m.retryRequests(path: "/wt/caution").isEmpty, "削除中は受け付けない")
   }
 
-  /// 単一行再試行の着地後は、再失敗なら対象行にカーソルを保ち（重複着地も冪等）、成功なら元の位置の近傍へ収める。
-  /// 全失敗行の再試行は残る全失敗行を返し、着地後は先頭の失敗行へ戻る。
   func testSingleRowRetryLandingTracksTargetAndFullRetryResetsToFirst() {
     let failure = CleanFailure(step: .worktree, log: "fatal: nope")
     let m = makeThreeFailureModel(failure: failure)

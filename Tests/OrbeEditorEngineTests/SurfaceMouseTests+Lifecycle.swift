@@ -4,11 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面のアンマウント・`close()`・別スタック移籍時に、`OverviewPointer` ドラッグ解除漏れや
-/// 旧スタックからの越境 `input`／`flush`・オートスクロール継続が起きないことを検証する。
 extension SurfaceMouseTests {
-  /// `DocumentStack` の縦スクロールバードラッグ中に面をアンマウントして再マウントしても、
-  /// 残留した `overview.drag` に次回本文ドラッグが乗っ取られないこと。
   func testUnmountingDuringOverviewDragCancelsDragBeforeRemount() throws {
     let text = (0..<400).map { "row \($0)" }.joined(separator: "\n") + "\n"
     let size = CGSize(width: 600, height: 400)
@@ -17,13 +13,11 @@ extension SurfaceMouseTests {
     let view = opened.surface.placed.view
     let bar = opened.surface.surfaceLayout.verticalScrollbar
 
-    // 縦スクロールバーをドラッグ開始し、mouseUp せずにアンマウントする。
     try mouse(opened, .leftMouseDown, at: CGPoint(x: bar.midX, y: 200))
     XCTAssertEqual(opened.surface.drawn.overview.drag, .vertical, "前提: 俯瞰ドラッグ中")
     opened.stack.setSections([], layout: StackLayout())
     XCTAssertNil(view.pointer.surface, "アンマウントで pointer.surface がクリアされる")
 
-    // 再マウント後に本文をドラッグすると、俯瞰ドラッグに乗っ取られず本文選択が動く。
     opened.stack.setSections(
       [StackSection(id: 0, body: .surface(opened.surface))], layout: StackLayout())
     opened.stack.flush()
@@ -41,8 +35,6 @@ extension SurfaceMouseTests {
     XCTAssertNil(opened.surface.drawn.overview.drag)
   }
 
-  /// ドラッグ中に面が別スタックへ移籍した後、旧スタックの view へ届く `mouseDragged`／`mouseUp` および
-  /// 旧ポインタの `frame(now:)` が移籍先スタックへ越境して `input`／`flush`・スクロールを起こさないこと。
   func testSurfaceTransferredToAnotherStackDoesNotReceiveCrossStackMouseOrAutoscroll() throws {
     let text = (0..<200).map { "line \($0) body" }.joined(separator: "\n") + "\n"
     let size = CGSize(width: 500, height: 300)
@@ -75,13 +67,11 @@ extension SurfaceMouseTests {
       with: try makeMouseEvent(in: view1, window: window, type: .leftMouseDragged, at: outside))
     XCTAssertTrue(view1.pointer.isAutoscrolling, "前提: 旧スタックでオートスクロール中")
 
-    // 旧スタックから外して新スタックへ同期移籍させる。
     stack1.setSections([], layout: StackLayout())
     stack2.setSections(
       [StackSection(id: "b", body: .surface(opened.surface))], layout: StackLayout())
     stack2.flush()
 
-    // 旧スタックへ直接残っていた場合を模擬しても、別スタック判定で打ち切られ越境しない。
     view1.pointer.surface = opened.surface
     let revBefore = stack2.place.box.revision
     let scrollBefore = stack2.position

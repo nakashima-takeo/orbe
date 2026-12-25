@@ -6,9 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// diff の並びの純関数——インライン（削除行は古い側の行を指す差し込み・追加は型・文脈は旧番号）と並列（区間の削除と追加を
-/// 同じ行から並べ、短い側に詰め物）。壊れると、削除行が別の行に出る・旧番号がずれる・並列の両側が揃わず見比べられない・新しいファイル
-/// や消したファイルに存在しない空の行が出る。
 @MainActor
 final class DiffRowsTests: OrbeTestCase {
   private func hunks(_ old: String, _ new: String) -> [LineHunk] {
@@ -17,15 +14,12 @@ final class DiffRowsTests: OrbeTestCase {
 
   private func lines(_ texts: [String]) -> String { texts.map { $0 + "\n" }.joined() }
 
-  /// 代表的な差分構成——同じ 2 行・削除 2 行と追加 8 行の区間・同じ 1 行・追加 1 行・同じ 1 行。
   private var sample: (old: String, new: String) {
     let old = lines(["a", "", "del 0", "del 1", "ctx", "end"])
     let new = lines(["a", ""] + (0..<8).map { "add \($0)" } + ["ctx", "}", "end"])
     return (old, new)
   }
 
-  /// インラインの差し込みは区間の新しい側の始まりの境に置き、古い側の行を指す。追加の区間は型「追加」でもう一方の番号なし、
-  /// 文脈の区間は旧番号。最後の空の行（改行で終わる本文）は両側で揃う。
   func testInlinePlacesRemovedLinesAsInsertionsPointingAtTheOldSide() {
     let (old, new) = sample
     let rows = DiffRows.inline(hunks(old, new), new: DiffRows.Side(TextRope(new)))
@@ -48,9 +42,6 @@ final class DiffRowsTests: OrbeTestCase {
       ])
   }
 
-  /// 片側だけ（新しいファイル・消したファイル）は、版が無い側を 0 行として、有る側の全部の行（改行で終わる本文の末尾の空の
-  /// 行も）が追加か削除になる。並列の無い側は詰め物だけ。空の本文の新しいファイルは空の行 1 つの追加で、両側に版があれば
-  /// 空の本文どうしは変化が無い。
   func testOneSidedDiffsAddOrRemoveEveryLineOfTheSideThatExists() {
     let limit = LineDiff.diff
     let text = TextRope(lines(["one", "two"]))
@@ -85,7 +76,6 @@ final class DiffRowsTests: OrbeTestCase {
     XCTAssertEqual(DiffRows.hunks(old: TextRope(), new: TextRope(), limit: limit), [])
   }
 
-  /// 末尾の改行を足すのは空の行の追加——足した行だけが追加で、元の最後の行は文脈のまま。
   func testAddingATrailingNewlineAddsTheEmptyRow() {
     let (old, new) = ("a\nb", "a\nb\nc\n")
     let rows = DiffRows.inline(hunks(old, new), new: DiffRows.Side(TextRope(new)))
@@ -93,8 +83,6 @@ final class DiffRowsTests: OrbeTestCase {
       rows.spans, [LineSpan(line: 0, otherNumber: 1), LineSpan(line: 2, style: DiffStyle.added)])
   }
 
-  /// 並列は変わった区間の削除と追加を上から同じ行（同じ y）に並べ、行の数の差の分だけ短い側の区間の後に詰め物が入り、
-  /// 続く同じ行も左右で同じ y に来る（VS Code の並列と同じ整列）。
   func testSideBySideBlocksLineUpRowByRow() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let (old, new) = sample
@@ -116,9 +104,6 @@ final class DiffRowsTests: OrbeTestCase {
     XCTAssertEqual(left.rows.y(ofLine: 5), 12 * lineHeight, "追加 1 行の向かいに詰め物 1 行")
   }
 
-  /// インラインの見えている先頭から古い側の行を写す——差し込み（削除行）の中の段はその削除行、追加の区間の中は区間の後の
-  /// 古い側の行、文脈は、ずれた分。畳みで割れた見えている区間は、区間ごとに区間の頭から写す。壊れると、見えている削除行の色が
-  /// 後回しになる。
   func testTheOldLinesInViewFollowTheTopOfTheInlineRows() {
     let (old, new) = sample
     let sample = hunks(old, new)
@@ -156,9 +141,6 @@ final class DiffRowsTests: OrbeTestCase {
       "消したファイルの頭")
   }
 
-  /// 古い側が変わらず新しい側が変わる作り直しで、見えている位置は同じ古い側の行（同じ段）へ引き継ぐ——インラインの
-  /// 削除行・追加の行・文脈（どれも折り返した行の途中の段を含む）、並列の右の詰め物と古い側より長い追加の段。読んでいた
-  /// 追加の行が新しい並びに無ければ、同じ区間の頭（段 0）。壊れると、index が変わるたびに読んでいた所から跳ぶ。
   func testAPositionIsCarriedAcrossANewSideThroughTheOldSide() {
     let (old, new) = sample
     let before = hunks(old, new)

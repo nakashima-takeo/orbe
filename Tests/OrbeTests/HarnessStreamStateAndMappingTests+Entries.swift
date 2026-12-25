@@ -3,11 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessStreamEntryMapper` の全確定エントリ＋進行中エントリの静的分類・ノイズ抑止・
-/// `applyToolContents` 統合・`.delivered` 子報告 ID 抽出境界を守る。
 extension HarnessStreamStateAndMappingTests {
-  /// 全 25 確定エントリと 3 種の進行中エントリを写像し、静的 3 区分（作業サマリ集約／構造行露出／非表示）・
-  /// 報告先送り・遅延ツール差分統合・承認ポリシー 3 結果・静かな確定ドットの境界を守る。
   func testEntryMapperCoversAll25CommittedAnd3PendingTypesWithNoiseSuppression() throws {
     let context = makeMapperContext(
       sessions: [
@@ -35,10 +31,7 @@ extension HarnessStreamStateAndMappingTests {
     assertPending3Types(context: context)
   }
 
-  /// `.delivered` の子報告系は先頭 `s\d+` 抽出かつ既知セッション照合成功時のみ `開く ›` を露出し、
-  /// 通常の報告・質問・回答は作業サマリへ集約し、子失敗・注意通知は構造行として露出する。
   func testDeliveredChildReportsOnlyExposeOpenActionForValidKnownSessionPrefix() throws {
-    // 1. 先頭セッション ID 抽出の厳密境界。
     XCTAssertEqual(HarnessMessages.extractLeadingSessionId(from: "s2（plan）完了"), "s2")
     XCTAssertEqual(HarnessMessages.extractLeadingSessionId(from: "s12 failed"), "s12")
     XCTAssertEqual(HarnessMessages.extractLeadingSessionId(from: "s3"), "s3")
@@ -47,7 +40,6 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertNil(HarnessMessages.extractLeadingSessionId(from: " s2 完了"))
     XCTAssertNil(HarnessMessages.extractLeadingSessionId(from: "s 完了"))
 
-    // 2. 既知セッション照合時のみ openSessionId が付き、要素単位で作業サマリと構造行へ分類される。
     let context = makeMapperContext(
       sessions: [
         makeSummary(id: "s1", seq: 1, parentId: nil, state: .working),
@@ -106,8 +98,6 @@ extension HarnessStreamStateAndMappingTests {
 
     XCTAssertEqual(try unwrapLog(items[6]).dot, .warning)
   }
-
-  // MARK: - Helpers
 
   private func buildAll25SampleEntries() -> [HarnessEntry] {
     let baseConnected = HarnessConnectedEntry(

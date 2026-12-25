@@ -5,13 +5,8 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の俯瞰の操作——ミニマップの帯のドラッグ・帯の外の押下、縦横のスクロールバーのつまみとトラック、ホバーで
-/// 現れる帯とつまみ、俯瞰の上のポインタ（VS Code と同じ規則）。壊れると帯を掴めない・押した行が中央に来ない・
-/// トラックを押しても飛ばない・横に動かない・俯瞰の上で文字が選ばれる。
 @MainActor
 final class SurfaceOverviewTests: EngineTestCase {
-  /// ミニマップの帯の外を押すとその行の上端が本文の中央に来て、横位置は動かない。押したままドラッグしても本文は動かない
-  /// （帯を掴んだのではない）。
   func testPressingTheMinimapOutsideTheSliderCentersThatLine() throws {
     let opened = try hosted(rows(2000, width: 400), wraps: false)
     opened.surface.scroll(toX: 300)
@@ -32,7 +27,6 @@ final class SurfaceOverviewTests: EngineTestCase {
     XCTAssertEqual(opened.surface.selectedRange, NSRange(location: 0, length: 0), "選択は動かない")
   }
 
-  /// 帯を掴んでドラッグすると、押したときの配置の式で本文がそのまま追従する。
   func testDraggingTheSliderMovesTheText() throws {
     let opened = try hosted(rows(2000))
     let area = opened.surface.surfaceLayout.minimap
@@ -47,7 +41,6 @@ final class SurfaceOverviewTests: EngineTestCase {
     XCTAssertNil(opened.surface.drawn.overview.drag)
   }
 
-  /// トラックを押すとつまみの中央がそこへ飛び、同じ押下のままドラッグへ移る。
   func testTheVerticalTrackJumpsAndDragsOn() throws {
     let opened = try hosted(rows(2000))
     let bar = opened.surface.surfaceLayout.verticalScrollbar
@@ -68,8 +61,6 @@ final class SurfaceOverviewTests: EngineTestCase {
     XCTAssertEqual(opened.surface.selectedRange, NSRange(location: 0, length: 0), "俯瞰の上では選ばない")
   }
 
-  /// 横に続く本文があるときだけ横スクロールバーがあり、トラックを押すとつまみの中央がそこへ飛び、そのままドラッグで横に
-  /// 動く（縦は動かない）。
   func testTheHorizontalScrollbarMovesSideways() throws {
     let opened = try hosted(rows(10, width: 400), wraps: false)
     let bar = opened.surface.surfaceLayout.horizontalScrollbar
@@ -97,8 +88,6 @@ final class SurfaceOverviewTests: EngineTestCase {
       "横に続かなければ横スクロールバーは無い（本文として押せる）")
   }
 
-  /// 落とすドラッグは、本文に重なる下端の横スクロールバーの上でも帯の中なら自動でスクロールし、右列の上では送らず、右列
-  /// から帯へ戻った最初の出来事は時刻を取るだけ（右列の上にいた時間ぶん跳ばない）。
   func testDropAutoscrollRunsOverTheHorizontalBarButNotOverTheRightColumn() throws {
     let opened = try hosted(rows(400, width: 400), wraps: false)
     let view = opened.surface.placed.view
@@ -115,7 +104,6 @@ final class SurfaceOverviewTests: EngineTestCase {
     _ = view.draggingEntered(drag, now: now)
     now += 0.05
     _ = view.draggingUpdated(drag, now: now)
-    // 「右列の上では送らない」「戻った最初の出来事は時刻を取るだけ」の対。同じ時点で、起きる場合を待たずに確かめる。
     XCTAssertGreaterThan(opened.surface.scrollPosition.y, 0, "横スクロールバーの上でも送る")
 
     drag.draggingLocation = view.convert(
@@ -130,13 +118,10 @@ final class SurfaceOverviewTests: EngineTestCase {
     XCTAssertEqual(opened.surface.scrollPosition.y, before, "戻った最初の出来事は時刻を取るだけ")
     now += 0.05
     _ = view.draggingUpdated(drag, now: now)
-    // 「戻った最初の出来事は時刻を取るだけ」の対。同じ時点で、起きる場合を待たずに確かめる。
     XCTAssertGreaterThan(opened.surface.scrollPosition.y, before, "端の範囲の中で続く出来事は送る")
     view.draggingExited(drag)
   }
 
-  /// 端を越えた位置（弾性で引っ張っている間）のコマでも、俯瞰（ミニマップの配置・帯・縦横のスクロールバーとつまみ・影）は
-  /// 端の位置のコマと同じで、本文だけが動く——どのコマも俯瞰は同じコマの位置から出て、端を越える間は端を表す。
   func testTheOverviewStaysAtTheEdgeWhileTheTextIsPastIt() throws {
     let opened = try hosted(String(rows(400, width: 400).dropLast()), wraps: false)
     let minimap = opened.surface.surfaceLayout.minimap
@@ -158,8 +143,6 @@ final class SurfaceOverviewTests: EngineTestCase {
     }
   }
 
-  /// 引っ張った途中のコマ（指を離す前）を撮ると、俯瞰の列（ミニマップ・縦スクロールバー）は先頭のコマと同じ画素で、本文
-  /// だけが下へずれている。
   func testAFramePulledPastTheTopShowsTheOverviewAtTheTop() throws {
     let opened = try hosted(rows(400, width: 400))
     let layout = opened.surface.surfaceLayout
@@ -191,20 +174,17 @@ final class SurfaceOverviewTests: EngineTestCase {
       ScrollInput(timestamp: now + 0.02, delta: SIMD2(0, 0), precise: true, phase: .ended))
   }
 
-  /// 組んだコマの俯瞰の図形と配置。
   private struct BuiltOverview: Equatable {
     var placement: MinimapLayout?
     var shapes: [SIMD4<Float>]
     var colors: [UInt32]
   }
 
-  /// 組んだコマの俯瞰と、本文の字の位置（比べるため）。
   private struct Built: Equatable {
     var overview: BuiltOverview
     var text: [SIMD2<Float>]
   }
 
-  /// 面の今の材料で、位置 `position` のコマを別の組み立て役で組む（描かない。面の刻みの状態に触れない）。
   private func built(_ opened: Opened, at position: SIMD2<Double>) throws -> Built {
     let id = opened.surface.id
     let placeID = opened.surface.placed.id
@@ -236,9 +216,6 @@ final class SurfaceOverviewTests: EngineTestCase {
       })
   }
 
-  /// 俯瞰の区画の上で当たるのは焦点を取らない子 view で（押しても窓は焦点を面へ移さない）、押下とドラッグは面の俯瞰へ
-  /// 届く。本文の上は並びの view が当たる。ポインタの形とホバーは並びの view の見張り（俯瞰の上も覆う）が決める
-  /// ——子 view は見張りを持たず、俯瞰の上の当たりは矢印の区画。
   func testTheOverviewIsPressedWithoutTakingTheFocus() throws {
     let opened = try hosted(rows(400, width: 400), wraps: false)
     let view = opened.surface.placed.view
@@ -276,7 +253,6 @@ final class SurfaceOverviewTests: EngineTestCase {
     target.mouseUp(with: event)
   }
 
-  /// 本体の上にポインタがあるとつまみが見え、ミニマップの上なら帯が見える。俯瞰の上のポインタは矢印。
   func testHoveringShowsTheThumbAndTheSlider() throws {
     let opened = try hosted(rows(2000))
     let layout = opened.surface.surfaceLayout
@@ -304,7 +280,6 @@ final class SurfaceOverviewTests: EngineTestCase {
   }
 }
 
-/// 帯とつまみの濃さの時間の動き（VS Code の既定: 100ms で現れ、スクロールが止まって 500ms 後に 800ms で消える）。
 @MainActor
 final class OverviewMotionTests: XCTestCase {
   private let motion = SurfaceConfig.Overview(EngineTestCase.overviewStyle())
@@ -343,8 +318,6 @@ final class OverviewMotionTests: XCTestCase {
     XCTAssertNil(m.wakeAt, "消え終われば起きない")
   }
 
-  /// 横の範囲の基準を取り直した測定（初めて測った・測り直した）による範囲の変化はつまみを出さず、それ以外の範囲の変化
-  /// （打鍵で行が伸びた）は出す。
   func testARebasedRangeDoesNotShowTheThumb() {
     let m = OverviewMotion()
     let idle = OverviewInput()
@@ -376,8 +349,6 @@ final class OverviewMotionTests: XCTestCase {
   }
 }
 
-/// スクロールバーの印の元——検索の一致を行へ写した結果は、本文の編集でずらして使い回し、写し直すのは区間の列が本当に
-/// 変わったときだけ（打鍵のたびに 19999 件を写し直さない）。
 final class RulerRowsTests: XCTestCase {
   func testTheRowsAreShiftedByEditsAndRemappedOnlyWhenTheRangesChange() {
     let rows = RulerRows()

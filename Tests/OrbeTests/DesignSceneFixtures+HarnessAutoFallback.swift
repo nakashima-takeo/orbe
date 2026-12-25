@@ -2,14 +2,10 @@ import Foundation
 
 @testable import Orbe
 
-/// 自動引き継ぎ・全候補枯渇の表示（境界線の契機と理由・同一 CLI の切替注記・枯渇ログ・回復待ちと停止のバナー）。
 extension DesignSceneFixtures {
   enum HarnessAutoFallbackScene {
-    /// 親が回復待ち（上端に回復待ちバナー、末尾に待機中の枯渇ログ）。
     case rootWaiting
-    /// 子 `s2` が回復待ちで、親は待機していない。
     case childWaiting
-    /// 親が全候補枯渇で即停止した直後（停止バナーと停止ログ）。
     case rootStopped
   }
 
@@ -30,7 +26,6 @@ extension DesignSceneFixtures {
       .init(kind: .agy, model: "gemini-4-neon", reason: .poolReserved),
     ])
 
-  /// 即停止は回復を待てる候補が無いときだけ起きるため、最短回復時刻を持たない。
   static let harnessAutoFallbackStoppedDetail = HarnessFallbackExhaustedDetail(
     earliestRecoveryAtMs: nil,
     candidates: [
@@ -66,7 +61,6 @@ extension DesignSceneFixtures {
         recoveredFromWait: false, candidateRank: candidateRank))
   }
 
-  /// 場面の末尾に置く枯渇ログと、それを記録したセッション。
   private static func autoFallbackExhaustedLog(
     _ scene: HarnessAutoFallbackScene
   ) -> (sessionId: String, entry: HarnessEntry) {
@@ -88,7 +82,6 @@ extension DesignSceneFixtures {
     }
   }
 
-  /// 親 `s1` が `claude` の上限で `codex` へ自動引き継ぎし、子 `s2`（implementer）も役割の第 2 候補へ移った会話。
   static func harnessAutoFallbackStreamModel(_ scene: HarnessAutoFallbackScene)
     -> HarnessStreamModel
   {

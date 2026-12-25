@@ -3,11 +3,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 git 層: 一時リポジトリで「作業ツリーの clean 判定」「worktree の削除」を確かめる。
-/// 取り込み判定（3 段構え）は `+Containment` が持つ。
 final class GitWorktreeCleanIntegrationTests: OrbeTestCase {
   var dir: URL!
-  /// 分冊（`+Containment`）も読む。
   var repo: GitRepo!
 
   override func setUpWithError() throws {
@@ -16,11 +13,6 @@ final class GitWorktreeCleanIntegrationTests: OrbeTestCase {
     repo = try open()
   }
 
-  // MARK: - 作業ツリーの clean 判定
-
-  /// **ユーザー設定で clean 判定を無力化できない**。`status.showUntrackedFiles=no` は巨大リポジトリの
-  /// 高速化として広く使われるが、これが効くと未追跡ファイルだけの worktree が空出力＝clean に見え、
-  /// `--force` 削除でそのファイルが復旧不能に消える。引数で明示して事実を固定していることを固定する。
   func testWorktreeIsCleanIgnoresShowUntrackedFilesSetting() throws {
     let path = dir.appendingPathComponent("wt").path
     XCTAssertTrue(git(["worktree", "add", "-q", path, "-b", "feat/wt"]).isSuccess)
@@ -36,14 +28,11 @@ final class GitWorktreeCleanIntegrationTests: OrbeTestCase {
     XCTAssertFalse(try isClean(path), "設定に関わらず未追跡ファイルは dirty と出る")
   }
 
-  /// **git が失敗したら「確認できなかった」＝clean でない側に倒す**（0 と nil、true と false を混ぜない）。
   func testUnknownStateFallsToUnsafeSide() throws {
     XCTAssertFalse(
       try isClean(dir.appendingPathComponent("nowhere").path), "存在しないパスは clean と名乗らない")
     XCTAssertNil(try containment("no-such-branch"), "判定できなければ nil（取り込み済みの証明とは別）")
   }
-
-  // MARK: - 削除
 
   func testRemoveWorktreeDropsAdministrativeDirectory() throws {
     let path = dir.appendingPathComponent("wt").path
@@ -56,9 +45,6 @@ final class GitWorktreeCleanIntegrationTests: OrbeTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: admin), "管理ディレクトリごと消える")
   }
 
-  /// **`--force` の根拠**。submodule を初期化した worktree は、作業ツリーが完全に clean でも
-  /// 素の `git worktree remove` に拒否される。Orbe が扱うリポジトリは submodule を持ちうるため、
-  /// clean と unlocked を直前に検証したうえで `--force` を呼ぶのが唯一の道になる。
   func testSubmoduleWorktreeNeedsForce() throws {
     try addSubmodule()
     let path = dir.appendingPathComponent("wt").path
@@ -89,8 +75,6 @@ final class GitWorktreeCleanIntegrationTests: OrbeTestCase {
     XCTAssertFalse(git(["branch"]).stdoutText.contains("feat/gone"), "未取り込みでも到達性を問わず消える")
   }
 
-  // MARK: - ヘルパ
-
   @discardableResult
   func git(_ args: [String]) -> GitRunner.Output {
     GitRunner.shared.runSync(args, cwd: dir.path)
@@ -113,7 +97,6 @@ final class GitWorktreeCleanIntegrationTests: OrbeTestCase {
     return try XCTUnwrap(opened)
   }
 
-  /// main に 2 コミットのブランチを squash マージした状態を作る。
   func makeSquashMergedBranch() throws {
     XCTAssertTrue(git(["checkout", "-q", "-b", "feat/squash"]).isSuccess)
     try write("b.txt", "1")
@@ -127,17 +110,10 @@ final class GitWorktreeCleanIntegrationTests: OrbeTestCase {
     XCTAssertTrue(git(["commit", "-qm", "squash"]).isSuccess)
   }
 
-  /// bare の origin を据えて指定ブランチを push し、`refs/remotes/origin/*` を作る
-  /// （push は remote-tracking ref も更新するが、fetch で明示的に確定させる）。
-  ///
-  /// **origin は被検リポジトリの作業ツリーの外に置く。** bare リポジトリは `.git` を持たないので git は
-  /// 入れ子リポジトリと認識せず、作業ツリーの中に置くと後続の `add -A` が hooks・objects まで丸ごと
-  /// コミットし、`checkout` が origin の実体をディスクから削ってしまう。
   func addOrigin(pushing branches: [String]) throws {
     try addRemote(named: "origin", pushing: branches)
   }
 
-  /// 任意の名前の bare remote を据えて push し、`refs/remotes/<name>/*` を作る。
   func addRemote(named name: String, pushing branches: [String]) throws {
     let remote = try remoteDir(named: name)
     XCTAssertTrue(
@@ -147,14 +123,12 @@ final class GitWorktreeCleanIntegrationTests: OrbeTestCase {
     XCTAssertTrue(git(["fetch", "-q", name]).isSuccess)
   }
 
-  /// remote の置き場（`dir` の兄弟）。
   private func remoteDir(named name: String) throws -> URL {
     let url = TestScratch.caseDir.appendingPathComponent("\(name).git")
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
   }
 
-  /// ローカルの別リポジトリを submodule として取り込む（`file://` は既定で禁止なので明示的に許す）。
   private func addSubmodule() throws {
     let sub = dir.appendingPathComponent("subrepo")
     try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)

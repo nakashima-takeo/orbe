@@ -1,6 +1,5 @@
 import AppKit
 
-/// アプリ終了・タブ閉鎖・workspace 削除時の確認アラート組立。
 enum HarnessCloseGate {
   enum Scope {
     case tab
@@ -65,7 +64,6 @@ enum HarnessCloseGate {
     return alert
   }
 
-  /// 保存されていない Stash を失う操作（タブ閉鎖・workspace 削除・終了で共通）の確認。
   @MainActor
   static func stashAlert(count: Int, language: Language) -> NSAlert {
     let alert = NSAlert()

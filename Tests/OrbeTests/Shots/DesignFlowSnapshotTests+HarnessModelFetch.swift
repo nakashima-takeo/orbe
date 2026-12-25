@@ -5,8 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `⌘M` のモデル候補取得（取得中・失敗・取得後）と、利用枠ごとのサブ見出し・積評価の減光・超過枠表示・
-/// ブロック理由併存および狭幅での見出し自動縮退。
 extension DesignFlowSnapshotTests {
   func testHarnessModelFetchFlow() throws {
     let scene = HarnessModelFetchScene()

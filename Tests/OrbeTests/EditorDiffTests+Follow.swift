@@ -6,11 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// diff の追従——index・HEAD・作業ツリーの姿・文書の本体での編集が変わっても、並びは今の本文と古い側に付き、面は今の
-/// 本文を描き、見えている行と焦点を保つ。
 extension EditorDiffTests {
-  /// diff を開いたまま git add すれば作業ツリー diff は変化なしになり、外のツールが書けば追従する。並びの差し込みは古い側の
-  /// 本文とずれない（底と並びを一緒に入れ替える）。
   func testAWorkingTreeDiffFollowsTheIndexAndExternalWrites() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
@@ -25,8 +21,6 @@ extension EditorDiffTests {
     XCTAssertEqual(old.text.lineCount, 5, "古い側はステージした本文")
   }
 
-  /// Files の画面で文書を編集してから Changes の diff へ戻ると、戻ったその時から削除行は編集で動いた本文の行に付いていて（離れていた
-  /// 間の古い並びを置かない）、編集は diff に出る。
   func testEditsInTheFileTabShowInTheDiffOnComingBack() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
@@ -46,8 +40,6 @@ extension EditorDiffTests {
     waitRows(diff, "足した行が追加に出る") { $0.style(ofLine: 0) == DiffStyle.added }
   }
 
-  /// index の版が変わって底を置き直し、その行差分が届く前に外の書き換えで本文が縮んでも、並びは今の本文の外を指さない。
-  /// 届けば新しい底との差分に置き直す。
   func testTheRowsStayOnTheTextWhenItShrinksBeforeTheNewBaseArrives() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\nfive\nsix\nseven\n")
     let (tab, _) = tab()
@@ -66,7 +58,6 @@ extension EditorDiffTests {
     XCTAssertEqual(removedLines(try engine(diff.newSurface).rows), [0])
   }
 
-  /// 見せている diff が表示できなくなれば（index の版がバイナリになった）、面は区画の中身から外れ、理由の一文が見える。
   func testADiffThatBecomesUnavailableShowsTheReasonInsteadOfTheSurface() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
@@ -81,8 +72,6 @@ extension EditorDiffTests {
     XCTAssertNil(diff.newSurface, "面は区画の中身から外れる")
   }
 
-  /// index が変わってステージ済み diff の新しい側が替わっても（並びの形は同じでも）、面は新しい index の本文を、同じ diff
-  /// を開き直したのと同じ絵で描き、見えていた先頭の行を先頭に保つ（末尾が見えている位置でも。開いた畳みも保つ）。
   func testAStagedDiffFollowsTheIndexAndKeepsTheTopLine() throws {
     var lines = (0..<200).map { "line \($0)" }
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
@@ -101,7 +90,7 @@ extension EditorDiffTests {
     before.scroll(toFirstLine: CGFloat(top))
     before.flush()
     XCTAssertEqual(before.viewport.top.line, top, "前提: 開いた畳みの中の行を先頭に見る")
-    let stale = try textPixels(before)  // 前の本文を一度描かせる（描いた行は面が持ち続ける）
+    let stale = try textPixels(before)
 
     lines[195] = "again 195, now a longer line"
     let staged = lines.joined(separator: "\n") + "\n"
@@ -126,8 +115,6 @@ extension EditorDiffTests {
     XCTAssertTrue(try textPixels(after) == expected, "開き直した diff と同じ絵")
   }
 
-  /// 先頭の行の前の削除行を見ている間に index が変わってステージ済み diff の新しい側が替わっても、新しい面は削除行の頭から
-  /// 見せる（先頭の行へ送り直して、削除行を上へ外さない）。インラインでも並列でも同じ。
   func testAStagedDiffFollowingTheIndexKeepsTheDeletionBeforeTheFirstLineInView() throws {
     let lines = (0..<200).map { "line \($0)" }
     try repo.write("head.txt", lines.joined(separator: "\n") + "\n")
@@ -163,7 +150,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// 面の載っている置き場の絵の画素（右端のつまみの列を除く——つまみの見え方は時間で変わる）。
   private func textPixels(_ surface: MetalTextSurface) throws -> [UInt8] {
     surface.flush()
     let image = try XCTUnwrap(surface.snapshot())
@@ -174,7 +160,6 @@ extension EditorDiffTests {
         bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-    // 並びのつまみ（右端に重ねて描く。スクロールで現れる）の列を除く。
     let view = surface.placed.view.bounds.width
     let width = Int((view - 16) * CGFloat(image.width) / view)
     return (0..<image.height).flatMap { row in
@@ -182,8 +167,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// 並列のまま、外の書き換えがずらしたハンクの形を崩す 2 通り（行の数を変えながら 2 区間をまたぐ・行の途中から末尾まで
-  /// 消す）を受けても、並びは今の本文の中に収まり、左右の高さが揃う（落ちない）。
   func testSideBySideSurvivesExternalWritesAcrossHunks() throws {
     let cases = [
       ("a\nb\nc\nd\ne\nf\ng\nh\n", "a\nb\nC\nd\nE\nf\ng\nh\n", "a\nX\nC\nd\nE\nf\nY\nY2\nh\n"),
@@ -214,7 +197,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// 並列のまま作業ツリーのファイルが消えて新しい側の面が替わっても、左右の面は互いの相手のまま（行の高さを揃え続ける）。
   func testSideBySideKeepsSharingTheScrollWhenTheFileIsRemoved() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab(width: Self.sideWidth)
@@ -225,8 +207,6 @@ extension EditorDiffTests {
     XCTAssertTrue(try engine(diff.oldSurface).partner === diff.newSurface as? MetalTextSurface)
   }
 
-  /// 並列で左の面がキーの行き先のまま index が変わって左の面を作り直しても、キーの行き先は作り直した左の面に残り（右へ
-  /// 移らない）、焦点は差分の面の並びに残る（窓へ落ちない）。
   func testTheFocusStaysInTheDiffWhenTheLeftSurfaceIsRebuilt() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab(width: Self.sideWidth)
@@ -245,10 +225,7 @@ extension EditorDiffTests {
     XCTAssertTrue(stack.keySurface === diff.oldSurface, "キーの行き先は作り直した左の面")
   }
 
-  /// ステージ済み diff の行差分を裏で取っている間に、それを取り終えるより短い間隔で status が変わり続けても（エージェントが
-  /// ほかのファイルを次々に書く間）、両側の本文が変わらなければ中身は届く。
   func testAStagedDiffArrivesWhileTheStatusKeepsChanging() throws {
-    // 1 行おきに書き換えた数千行——下で status を変える間隔より、裏の行差分のほうが十分長くかかる大きさ。
     let lines = (0..<3000).map { "line \($0)" }
     try repo.write("big.txt", lines.joined(separator: "\n") + "\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)

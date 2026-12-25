@@ -5,15 +5,11 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面のドラッグの自動スクロール——本文の上下左右の外へ出ると、ポインタが止まっていても VS Code の速さの式で送り、
-/// 選択が伸び続け、スクロールできる範囲の端・本文へ戻る・離す・窓から外れるで止まる。壊れると、端での送りが速すぎる・
-/// 遅すぎる、先頭や末尾まで選べない、隠れた文書のスクロールと選択を書き換え続ける。
 extension SurfaceMouseTests {
   func pointer(_ opened: Opened) throws -> MouseSelection {
     try XCTUnwrap((opened.surface.placed.view as? MetalTextView)?.pointer)
   }
 
-  /// 自動スクロールのコマを `count` 回、0.1 秒ごとに進める（窓は画面に出ないので display link は回らない）。
   func frames(_ pointer: MouseSelection, _ count: Int, clock: inout CFTimeInterval) {
     for _ in 0..<count {
       clock += 0.1
@@ -25,10 +21,6 @@ extension SurfaceMouseTests {
     opened.surface.placed.scroll.peek(at: 0).position
   }
 
-  /// ドラッグが本文の下へ出ると、ポインタが止まっていても外れた距離と見えている行数で決まる速さ（VS Code: 1.5 行以内なら
-  /// max(30, 見えている行数 × (1 + 外れた行数)) 行/秒、3 行より外なら max(200, 見えている行数 × (7 + 外れた行数)) 行/秒）
-  /// で自動スクロールし、選択が見えている下端の行のポインタの桁（行より右なら行末）まで伸び続ける。本文の上へ戻るか離せば
-  /// 止まる。
   func testDraggingBelowTheTextAutoscrollsAndExtends() throws {
     let opened = try open((0..<500).map { "row \($0)" }.joined(separator: "\n"))
     _ = host(opened, size: CGSize(width: 600, height: 400))
@@ -65,7 +57,6 @@ extension SurfaceMouseTests {
     XCTAssertEqual(position(opened), stopped, "離した後のコマは何もしない")
   }
 
-  /// 上の外へ出ると、下の外と同じ速さの式で上へ送る（1.5 行以内なら max(30, 見えている行数 × (1 + 外れた行数)) 行/秒）。
   func testDraggingAboveTheTextAutoscrollsAtTheSameSpeed() throws {
     let opened = try open((0..<500).map { "row \($0)" }.joined(separator: "\n"))
     _ = host(opened, size: CGSize(width: 600, height: 400))
@@ -85,8 +76,6 @@ extension SurfaceMouseTests {
     try mouse(opened, .leftMouseUp, at: CGPoint(x: 200, y: config.topInset - config.lineHeight))
   }
 
-  /// 下の外へ出ると、最終行が見えるまでは見えている下端の行のポインタの桁まで伸び（VS Code の `TopBottomDragScrolling`）、
-  /// 最終行が見えればその行末まで伸びる。
   func testDraggingBelowFollowsThePointerColumnUntilTheLastLine() throws {
     let opened = try open(
       (0..<40).map { "row \($0) " + String(repeating: "x", count: 40) }.joined(separator: "\n"))
@@ -114,7 +103,6 @@ extension SurfaceMouseTests {
     try mouse(opened, .leftMouseUp, at: CGPoint(x: x, y: 400 + config.lineHeight))
   }
 
-  /// 下の外へ出したままでも、スクロールできる範囲の端（最終行が最上段）で止まり、本文の終わりまで選ぶ。
   func testAutoscrollStopsAtTheBottomEndAndSelectsToTheEnd() throws {
     let opened = try open((0..<30).map { "row \($0) text" }.joined(separator: "\n"))
     _ = host(opened, size: CGSize(width: 600, height: 400))
@@ -131,7 +119,6 @@ extension SurfaceMouseTests {
     try mouse(opened, .leftMouseUp, at: CGPoint(x: 200, y: 400 + 4 * config.lineHeight))
   }
 
-  /// 行番号の列から始めたドラッグも、本文の下の外へ出れば自動スクロールし、行の単位のまま見えている下端の行まで伸びる。
   func testGutterDragBelowTheTextAutoscrollsByLines() throws {
     let opened = try open((0..<500).map { "row \($0)" }.joined(separator: "\n"))
     _ = host(opened, size: CGSize(width: 600, height: 400))
@@ -153,8 +140,6 @@ extension SurfaceMouseTests {
     try mouse(opened, .leftMouseUp, at: CGPoint(x: 8, y: 400 + config.lineHeight))
   }
 
-  /// 上の外へ出ると上へ送り、見えている上端の行の行頭（ポインタの x に依らず）まで伸びる。スクロールできる範囲の端で止まり、
-  /// 文書の先頭まで選ぶ。
   func testDraggingAboveTheTextReachesTheLineStart() throws {
     let opened = try open((0..<500).map { "row \($0) text" }.joined(separator: "\n"))
     _ = host(opened, size: CGSize(width: 600, height: 400))
@@ -169,7 +154,6 @@ extension SurfaceMouseTests {
     try mouse(opened, .leftMouseUp, at: CGPoint(x: 300, y: -20))
   }
 
-  /// 左右の外（行番号の列の上・面の右の外）へ出ると横に送り、左はポインタの行の行頭、右は行末まで伸びる。
   func testDraggingSidewaysAutoscrollsHorizontally() throws {
     let long = String(repeating: "x", count: 400)
     let opened = try open((0..<20).map { _ in long }.joined(separator: "\n"), wraps: false)
@@ -193,8 +177,6 @@ extension SurfaceMouseTests {
     try mouse(opened, .leftMouseUp, at: CGPoint(x: 8, y: point(opened, row: 1, column: 0).y))
   }
 
-  /// 左右の外の速さは縦と同じ式を全角 1 字（半角 2 桁）の単位で数え、その半分ずつ送る（1.5 字以内なら max(30, 見えている
-  /// 全角の字数 × (1 + 外れた字数)) 字/秒 × 0.5）。左右の端で止まり、本文の上へ戻れば止まってポインタの位置まで選ぶ。
   func testSidewaysAutoscrollSpeedAndEdges() throws {
     let long = String(repeating: "x", count: 400)
     let opened = try open((0..<20).map { _ in long }.joined(separator: "\n"), wraps: false)
@@ -229,7 +211,6 @@ extension SurfaceMouseTests {
     try mouse(opened, .leftMouseUp, at: point(opened, row: 3, column: 5))
   }
 
-  /// 押したまま面が窓から外れると（文書の切り替え）、mouse-up は届かないので、そこで自動スクロールと選択の操作を終える。
   func testLeavingTheWindowStopsTheAutoscroll() throws {
     let opened = try open((0..<500).map { "row \($0)" }.joined(separator: "\n"))
     let window = host(opened, size: CGSize(width: 600, height: 400))

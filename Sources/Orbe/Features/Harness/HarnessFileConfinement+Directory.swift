@@ -25,7 +25,6 @@ extension HarnessFileConfinement {
     + MemoryLayout<UInt64>.size + MemoryLayout<UInt32>.size * 2
   private static let exactAttrBufferWordCount = (exactAttrFixedMaxBytes + Int(MAXPATHLEN) + 7) / 4
 
-  /// `f_offset` を共有しない独立したディレクトリ FD を複製する。
   static func cloneDirectoryFd(_ dirFd: Int32) throws -> Int32 {
     let fd = HarnessPOSIXConfinement.cloneDirectoryFD(dirFd)
     guard fd >= 0 else { throw mapErrno(errno, whenSymlink: false) }
@@ -44,8 +43,6 @@ extension HarnessFileConfinement {
     }
   }
 
-  /// `openat` 済みのディレクトリ FD が期待する生バイト名のままか `fgetattrlist` で再確認する。
-  /// 不一致・エラー時は FD を閉じて対応する結果を返し、一致・非対応時は `.opened(fd)` を返す。
   static func finalizeOpenedRepositoryDirectory(
     fd: Int32, expectedName: String
   ) -> DirectoryOpenOutcome {
@@ -92,8 +89,6 @@ extension HarnessFileConfinement {
     }
   }
 
-  /// `getattrlistat` で実名・`HarnessPOSIXFileID`・リンク数／マウント状態を同時取得し、オンディスク生バイト名を返す。
-  /// 非ディレクトリのハードリンク、マウントポイント、非 APFS ボリュームでは `.fallback` を返す。
   private static func exactEntryNameBytes(
     dirFd: Int32, name: String, stat st: stat
   ) throws -> EntryNameLookup {
@@ -140,7 +135,6 @@ extension HarnessFileConfinement {
     return words.withUnsafeBytes { decodeOpenedEntryName($0) }
   }
 
-  /// VFS namecache 合成や要求名保持 FS を避けるため、`va_name` がオンディスク実名を返す APFS のみ許可する。
   private static func volumeSupportsNativeCommonName(fd: Int32) -> Bool {
     var sfs = statfs()
     guard fstatfs(fd, &sfs) == 0 else { return false }

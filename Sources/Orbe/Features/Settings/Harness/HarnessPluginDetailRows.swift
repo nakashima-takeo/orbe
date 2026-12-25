@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// プラグイン詳細の上段（未信頼の誘導・有効設定・役割のモデル優先順）。
 extension HarnessPluginRows {
   enum DetailRowKind: Equatable {
     case errorBanner

@@ -5,7 +5,6 @@ private typealias Size = Theme.Layout
 private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
-/// 見出しのアイコンボタンの見た目種別。
 enum DiffHeaderIconKind {
   case neutral(DiffHeaderGlyphs.Set)
   case stage
@@ -13,7 +12,6 @@ enum DiffHeaderIconKind {
   case stagedToggle
 }
 
-/// 見出しの右側の部品列——幅の見積もりと配置の両方を 1 つの列から導く。
 struct DiffHeaderTrailing {
   enum Item {
     case divider(inset: CGFloat)

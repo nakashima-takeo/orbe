@@ -3,14 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスの統一カタログと設定 DB の 8 動詞の params のキー・プロトコル層の検証（必須・語彙・識別子・優先順の入れ子・絶対パスの
-/// 字句）と、型の決まった値の target への配線を固定する。
-///
-/// 壊れると何が起きるか: `scope` の綴り違いや `global` に添えた `workspaceId` が既定へフォールバックし、指定と違う層の設定が書き換わる。
-/// 相対パスの `dir` が実行時の作業ディレクトリから解かれ、別のリポジトリを検査する。優先順の重複や知らない CLI が保存まで届く。
-/// `null`（解除）と空配列（空の上書き）が取り違えられ、workspace の優先順が継承へ戻る。
 extension ControlWireTests {
-  /// 8 動詞の正しい params 一式（`validRequests` の一部）。書込の 2 動詞は全引数が検証の対象になるよう workspace スコープで送る。
   var harnessRequests: [(method: String, params: [String: Any])] {
     let ws = Self.workspace
     let read: [String: Any] = ["workspaceId": ws, "dir": "/tmp"]
@@ -40,8 +33,6 @@ extension ControlWireTests {
     return (error?["code"] as? Int, error?["message"] as? String)
   }
 
-  /// 読取 4 動詞は `workspaceId` と `dir` を独立に target へ渡し、省略は `nil`（既定の解決は target）。相対パス・`~`・
-  /// 制御文字を含む `dir` はファイルシステムに触れる前に拒否する。
   func testHarnessReadVerbsPassBothAxesAndRejectNonAbsoluteDir() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -73,8 +64,6 @@ extension ControlWireTests {
     XCTAssertEqual(fake.harnessCalls.count, 4, "拒否した要求は target へ届かない")
   }
 
-  /// `harness_plugin_set` は `enabled` の `null` を解除として渡し、`scope` の語彙・`global` と `workspaceId` の併用・
-  /// プラグイン名の字句を target より前に拒否する。
   func testHarnessPluginSetPassesTypedScopeAndRejectsInvalidArguments() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -121,7 +110,6 @@ extension ControlWireTests {
     XCTAssertEqual(fake.harnessCalls.count, 3, "拒否した要求は target へ届かない")
   }
 
-  /// `harness_priority_set` は `chain` の `null`（解除）と `[]`（空の上書き）を区別して渡す。全体の既定は `role` を省く。
   func testHarnessPrioritySetDistinguishesClearFromEmptyChain() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -152,7 +140,6 @@ extension ControlWireTests {
       ])
   }
 
-  /// 候補列の上限・入れ子のフィールド・CLI の語彙・モデル名・重複と、役割名の字句は、場所付きの -32602 で拒否する。
   func testHarnessPrioritySetRejectsInvalidChainsAndRoles() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -189,8 +176,6 @@ extension ControlWireTests {
     XCTAssertTrue(fake.harnessCalls.isEmpty, "拒否した要求は target へ届かない")
   }
 
-  /// `harness_trust_revoke` は絶対パスの字句と `kind` の語彙だけを検証し、削除済みのパスもそのまま target へ渡す。
-  /// 信頼を付与する動詞は表に無い。
   func testHarnessTrustRevokeChecksPathAndKindAndNoVerbGrantsTrust() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)

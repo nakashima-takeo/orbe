@@ -1,8 +1,5 @@
 import Foundation
 
-/// ハーネスの 8 動詞の domain 側。読取は明示の `dir` の実在 → workspace → 設定 DB の順に検証してから統一カタログを静的に読み、
-/// 書込は workspace → 終了中 → 設定 DB の順に検証して `HarnessConfigStore` の書き込み口へ渡す（永続化・変更通知・実行経路への
-/// 反映はストアが行う）。リポジトリを探すパスが実在ディレクトリでなければ、親ディレクトリの `.git` へ遡上させずに未解決として読む。
 extension WindowController {
   func controlHarnessStatus(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError> {
     harnessInspection(workspaceId: workspaceId, dir: dir, requiresConfig: false)
@@ -120,8 +117,6 @@ extension WindowController {
     }
   }
 
-  // MARK: - 共通
-
   private func harnessWorkspace(_ id: UUID?) -> Workspace? {
     guard let id else { return current }
     return workspaces.first { $0.id == id }
@@ -160,8 +155,6 @@ extension WindowController {
     }
   }
 
-  /// 書込の共通の検証（workspace → 終了中 → 設定 DB）。`body` は対象 workspace（グローバルは `nil`）を受けて書き、
-  /// 応答に足すキーを返す。
   private func harnessWrite(
     _ scope: HarnessControlScope,
     _ body: @MainActor (HarnessConfigStore, UUID?) throws -> [String: Any]

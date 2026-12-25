@@ -1,6 +1,5 @@
 import AppKit
 
-/// ホバーチップの配置隅・許容幅を決める純ロジック（AppKit 非 flipped 座標系: 左下原点）。
 enum LinkHoverPlacement {
   enum Corner: Equatable { case bottomLeft, bottomRight, topLeft }
 
@@ -16,11 +15,9 @@ enum LinkHoverPlacement {
   static let avoidanceMarginX: CGFloat = 12
   static let avoidanceBandHeight: CGFloat = 44
   static let minReadableWidth: CGFloat = 280
-  /// チップ本体の想定高（`codeSmall` 1 行＋上下余白＋枠線に安全余裕を加えた値）。上端帯の非モーダル札との重なり判定に使う。
   static let estimatedChipHeight: CGFloat = 32
   static let horizontalChrome: CGFloat = paddingHorizontal * 2 + Theme.Stroke.hairline * 2 + 2
 
-  /// ポインタ座標・ビューポート寸法・推定チップ幅・下端右側占有幅・上端右側占有幅から配置隅と許容幅を決める。
   static func resolve(
     pointer: NSPoint,
     viewportSize: CGSize,

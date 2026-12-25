@@ -5,7 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// コミット差分のファイル見出し（`.review` スタイル・`<shortSha> 一覧` 戻りボタン・削除ファイルの「開く」無効化）。
 extension DiffHeaderPictureTests {
   func testCommitHeaderDrawsCommitBackButtonAndReviewTrailing() throws {
     let commit = EditorDiff.CommitDiff(
@@ -79,7 +78,6 @@ extension DiffHeaderPictureTests {
     XCTAssertNil(headerButtons(in: picture)[.openFile], "削除ファイルは「開く」を押せない")
   }
 
-  /// コミット見出しの行数（`DiffFileHeader.Subject.lineCounts`）はテキストファイルでは数値を返し、バイナリ・未取得では nil を返す。
   func testCommitSubjectLineCountsOmitsBinaryAndReturnsTextCounts() throws {
     let repo = try TempGitRepo()
     let parentOid = repo.head()

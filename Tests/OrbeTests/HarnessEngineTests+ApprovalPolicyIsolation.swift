@@ -4,15 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス実行エンジンのマルチエージェント承認ポリシー整合境界——
-/// 親失敗時の子ロールバック＆復帰失敗子隔離、親成功・子失敗時の `cancelGrace` 超過強制切断順序
-/// （`.outcome(.failed)` → `.released(exited: false)`）と隔離サブツリー配下の孫許可保護、
-/// ターン開始前収束の失敗隔離・動的切替との並行排他、待機中新規 `.ready` 子収束を守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// 親の動的切替失敗時は会話ポリシーを戻し、先行成功子へ旧ポリシーへのロールバック RPC を送信する。
-  /// ロールバック成功子は稼働継続し、ロールバック失敗子は隔離される。
   func testParentFailureRollsBackChildrenAndIsolatesRollbackFailure() throws {
     let rootCmd = try makeApprovalStubCommand(
       named: "rb_root", config: ApprovalStubConfig(rejectModes: ["bypassPermissions"]))
@@ -21,7 +15,6 @@ extension HarnessEngineTests {
       config: ApprovalStubConfig(
         modes: ["workspace-write", "agent", "agent-full-access"],
         initialMode: "workspace-write"))
-    // badChild は初回 workspace-write(起動時省略)→agent-full-access(成功)→復帰 workspace-write(1 回目)で拒否。
     let badChildCmd = try makeApprovalStubCommand(
       named: "rb_bad",
       config: ApprovalStubConfig(
@@ -50,7 +43,6 @@ extension HarnessEngineTests {
     defer { Support.shutdown(hub) }
     Support.assignRoles(hub, ["good": Support.fake(.codex), "bad": Support.fake(.agy)])
 
-    // 2 子を同時に質問待ちにして接続維持させた状態で .never 切替を実行する。
     hub.submitHuman("spawn:good:ask:g-q\nspawn:bad:ask:b-q")
     pumpMain(until: { hub.inquiries.count == 2 }, timeout: Support.timeout)
 
@@ -69,9 +61,6 @@ extension HarnessEngineTests {
       })
   }
 
-  /// 親成功・子失敗時の `.never` 昇格では、`session/cancel` に応答しない失敗子 `s2` が `cancelGrace` 超過で
-  /// 強制切断されても `.outcome(.failed)`（元の適用失敗理由保持）→ `.released(exited: false)` の順で確定し、
-  /// 親へ `.childFailed` を配信しつつ、配下の孫 `s3` の保留許可は自動許可せず取消にする。
   func testParentSuccessIsolatesFailedChildWithOutcomeBeforeReleaseAndProtectsDescendant() throws {
     let permLog = TestScratch.caseDir.appendingPathComponent("iso-desc-perm.log").path
     let neverFlag = TestScratch.caseDir.appendingPathComponent("iso-never-set.flag").path
@@ -111,7 +100,6 @@ extension HarnessEngineTests {
       Support.shutdown(hub)
     }
 
-    // s1 → s2（cancel 無応答の wait-flag で cancelGrace 超過強制切断経路を通す）→ s3（保留許可待ち）。
     Support.assignRoles(hub, ["mid": Support.fake(.codex), "leaf": Support.fake(.agy)])
     hub.submitHuman("spawn:mid:spawn:leaf:perm:grand-perm:allow_once|wait-flag:\(neverFlag)")
     _ = try Support.waitForPermission(in: hub, title: "grand-perm", sessionId: "s3")
@@ -121,8 +109,6 @@ extension HarnessEngineTests {
     assertForceIsolatedChildOrderAndDescendantProtection(hub: hub, permLog: permLog)
   }
 
-  /// 旧世代のまま接続完了した子がターン開始直前の承認ポリシー収束 RPC を拒否された場合、
-  /// 旧モードでプロンプトを実行せず `.approvalPolicy(.rejected)` を記録して切断・親へ `.childFailed` を配信する。
   func testPreTurnApprovalSyncFailureIsolatesChildWithoutRunningTurn() throws {
     let connectIn = TestScratch.caseDir.appendingPathComponent("sync-fail-conn.in").path
     let connectGo = TestScratch.caseDir.appendingPathComponent("sync-fail-conn.go").path
@@ -157,7 +143,6 @@ extension HarnessEngineTests {
     pumpMain(until: { FileManager.default.fileExists(atPath: connectIn) }, timeout: Support.timeout)
     XCTAssertEqual(try Support.awaitMain { await hub.setApprovalPolicy(.never) }, .switched(.never))
 
-    // 接続完了後のターン開始前収束で agent-full-access が拒否され、プロンプト未実行のまま隔離される。
     try touchFlag(atPath: connectGo)
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
     pumpMain(
@@ -183,15 +168,10 @@ extension HarnessEngineTests {
       }, "収束失敗後に親へ .childFailed が配信され待ちが解ける")
   }
 
-  /// 待機中に新規接続完了した未同期子が排他区間内で最新世代へ収束されること、および
-  /// ターン開始前収束（`syncApprovalPolicyBeforeTurnIfNeeded`）実行中に動的切替が重なっても
-  /// 並行 RPC にならず直列完了し旧モード巻き戻りも誤隔離も起きないことを検証する。
   func testDynamicSwitchConvergesNewlyReadyChildAndSerializesWithPreTurnSync() throws {
     try verifyNewlyReadyChildConvergesInsideCriticalSection()
     try verifyPreTurnSyncSerializesWithDynamicSwitch()
   }
-
-  // MARK: - Helpers
 
   private func assertForceIsolatedChildOrderAndDescendantProtection(
     hub: HarnessHub, permLog: String
@@ -205,7 +185,6 @@ extension HarnessEngineTests {
         return false
       }, "隔離されるサブツリーの孫へ .autoApproved を記録してはならない")
 
-    // 強制切断経由でも .outcome(.failed(元の拒否理由)) → .released(exited: false) の順序と親への報告を保つ。
     let s2Entries = hub.entries(forSession: "s2")
     let failedIdx = s2Entries.firstIndex {
       if case .outcome(.failed(reason: let reason, waits: _, fallbackExhausted: _)) = $0 {
@@ -264,7 +243,6 @@ extension HarnessEngineTests {
       Support.shutdown(hub)
     }
 
-    // 子 s2 の接続開始（旧 .ask スナップショット）で止めた状態で、親の .never 切替を開始する。
     Support.assignRoles(hub, ["delayed": Support.fake(.codex)])
     hub.submitHuman("spawn:delayed:info")
     pumpMain(
@@ -275,13 +253,11 @@ extension HarnessEngineTests {
     pumpMain(
       until: { FileManager.default.fileExists(atPath: rootEntered) }, timeout: Support.timeout)
 
-    // 切替待機中に s2 の接続を完了させる（旧世代のまま .ready になるが runPump はゲートされる）。
     try touchFlag(atPath: childConnectGo)
     pumpMain(
       until: { hub.sessionSnapshot(id: "s2")?.isConnected == true }, timeout: Support.timeout)
     XCTAssertTrue(readLinesIfPresent(atPath: childPromptLog).isEmpty, "切替中は新規 .ready 子もターン開始しない")
 
-    // 親 RPC を解放 → 同一排他区間内で s2 も agent-full-access へ収束してからターン開始する。
     try touchFlag(atPath: rootRelease)
     pumpMain(until: { switchRes == .switched(.never) }, timeout: Support.timeout)
     Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 1)
@@ -323,17 +299,14 @@ extension HarnessEngineTests {
       Support.shutdown(hub)
     }
 
-    // 1. 子が .ask(rev 0) スナップショットで接続中（未 .ready）の間に、親を .auto(rev 1) へ進める。
     Support.assignRoles(hub, ["sync-child": Support.fake(.codex)])
     hub.submitHuman("spawn:sync-child:info")
     pumpMain(until: { FileManager.default.fileExists(atPath: connectIn) }, timeout: Support.timeout)
     XCTAssertEqual(try Support.awaitMain { await hub.setApprovalPolicy(.auto) }, .switched(.auto))
 
-    // 2. 子の接続を完了させると appliedApprovalRevision(0) != rev(1) のためターン前収束（agent）で停止する。
     try touchFlag(atPath: connectGo)
     pumpMain(until: { FileManager.default.fileExists(atPath: syncIn) }, timeout: Support.timeout)
 
-    // 3. ターン前収束 RPC の最中に .never(rev 2) 切替を呼んでも、子へ並行 RPC を飛ばさず完了を待つ。
     var switchRes: HarnessSetApprovalPolicyResult?
     Task { @MainActor in switchRes = await hub.setApprovalPolicy(.never) }
     pumpMain(until: { hub.isApprovalPolicySwitching }, timeout: Support.timeout)
@@ -343,7 +316,6 @@ extension HarnessEngineTests {
       },
       "ターン前収束の完了前に動的切替の 2 本目 RPC を並行送信しない")
 
-    // 4. ターン前収束を解放 → 直列で .never 適用され、旧モード巻き戻りも誤隔離も起きず最新モードで完走する。
     try touchFlag(atPath: syncGo)
     pumpMain(until: { switchRes == .switched(.never) }, timeout: Support.timeout)
     Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 1)

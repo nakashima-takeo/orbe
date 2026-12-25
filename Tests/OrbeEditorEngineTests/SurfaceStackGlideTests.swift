@@ -4,9 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の並びを、なめらかにスクロールする。並びは、高さ 100 の先頭の絵・高さ 2000 の空き・高さ 100 の途中の絵（見えている
-/// 先頭の区画より下で、目的地より上）・40 行の面（上端 2200）で、見えている高さは 600。壊れると、スレッドへ移る途中で
-/// 上の区画の高さが変わったときに着く位置がずれたり、指で触れても動きが止まらなかったりする。
 @MainActor
 final class SurfaceStackGlideTests: EngineTestCase {
   let glide = ScrollGlide(
@@ -44,7 +41,6 @@ final class SurfaceStackGlideTests: EngineTestCase {
     return Glided(stack: stack, lead: lead, mid: mid, b: b)
   }
 
-  /// 区画の頭へなめらかにスクロールすると、遠ければ手前 1 画面まで寄せてからスクロールし、時間が経てば区画の頭に着く。
   func testSmoothScrollToSectionGlidesToItsTop() throws {
     let stack = try makeStack().stack
     let before = CACurrentMediaTime()
@@ -58,7 +54,6 @@ final class SurfaceStackGlideTests: EngineTestCase {
     XCTAssertEqual(stack.place.scroll.peek(at: now + 1).position.y, 2200, accuracy: 0.001)
   }
 
-  /// 利用者のスクロールで動きは止まり、その後に目的地より上の区画が伸びても目的地へ動き直さない。
   func testUserScrollStopsTheGlide() throws {
     let glided = try makeStack()
     let (stack, lead, mid) = (glided.stack, glided.lead, glided.mid)
@@ -83,7 +78,6 @@ final class SurfaceStackGlideTests: EngineTestCase {
       accuracy: 0.001, "見えている先頭を保つずらしだけ動く")
   }
 
-  /// 載っている面の範囲をなめらかに見せると、面の区画の中の目的地へスクロールし、途中の区画の高さが変わっても同じ行へ着く。
   func testSmoothRevealOnAStackedSurfaceKeepsItsRow() throws {
     let glided = try makeStack()
     let (stack, mid, b) = (glided.stack, glided.mid, glided.b)
@@ -108,7 +102,6 @@ final class SurfaceStackGlideTests: EngineTestCase {
       accuracy: 0.001)
   }
 
-  /// 載っている面の絵の差し込みの中の範囲をなめらかに見せても、一瞬で見せたときと同じ位置に着き、上の区画の変化へ追従する。
   func testSmoothRevealOfAnInlineZoneOnAStackedSurfaceKeepsItsSpan() throws {
     let instant = try makeStack()
     let instantZone = BoxZone(height: 180)
@@ -138,7 +131,6 @@ final class SurfaceStackGlideTests: EngineTestCase {
       accuracy: 0.001)
   }
 
-  /// 一瞬の位置を置けば、動きは止まってそれに従い、後続の高さ変化でも元の目的地へ戻らない。
   func testInstantPositionOverridesTheGlide() throws {
     let glided = try makeStack()
     let (stack, mid) = (glided.stack, glided.mid)
@@ -155,7 +147,6 @@ final class SurfaceStackGlideTests: EngineTestCase {
       stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y, 100, accuracy: 0.001)
   }
 
-  /// 上向きのなめらかな送りの途中で目的地自身の高さが変わっても、目的地の上端に着く（anchorShift で押し下げられない）。
   func testUpwardGlideKeepsTheTargetWhenTheTargetSectionGrows() throws {
     let glided = try makeStack()
     let (stack, lead) = (glided.stack, glided.lead)
@@ -171,7 +162,6 @@ final class SurfaceStackGlideTests: EngineTestCase {
       "lead の上端 0 に着く")
   }
 
-  /// なめらかな送りの途中で横の寄せが入った後に上の区画の高さが変わっても、横の位置が元へ戻らない。
   func testRetargetingAGlideKeepsAHorizontalReveal() throws {
     let glided = try makeStack(longLine: true)
     let (stack, mid) = (glided.stack, glided.mid)

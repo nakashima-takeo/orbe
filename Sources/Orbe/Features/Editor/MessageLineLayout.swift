@@ -1,10 +1,7 @@
 import AppKit
 
-/// 行の高さを決めた欄の行の組み方。字の在るどの行の断片も決めた高さにし、主の字体の字（上端から下端まで）を行の上下の中央に
-/// 置く。段落の行の高さの上限は、代わりの字体の字（タイ文字など）が伸ばす行の高さを止めないので、断片をここで決める。
 final class MessageLineLayout: NSObject, NSLayoutManagerDelegate {
   let lineHeight: CGFloat
-  /// 行の上端から baseline までの距離。
   let baseline: CGFloat
 
   init(lineHeight: CGFloat, font: NSFont) {

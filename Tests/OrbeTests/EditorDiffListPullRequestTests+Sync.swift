@@ -5,14 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// PR 概要の一覧の他画面復帰同期・一覧外パスへの保留 reveal と版揃え待機・キャッシュ済み PR 切替時の左列選択同期。
-///
-/// 壊れると何が起きるか。他画面にいる間に変更ファイルが変わったあと PR 画面へ戻ると古い一覧のまま残る。
-/// 版揃え中に一覧外パスのスレッドを押すと個別 diff へ飛ぶ・保留されず到達しない・揃える読みをやめても保留が残る。
-/// 一覧内区画で旧版の `.unavailable(.nowhere)` 解決が起きると版揃え中なのに頼みが破棄される。
-/// キャッシュ済み別 PR へ切り替わった自動表示で左列が未選択のままになる。
 extension EditorDiffListPullRequestTests {
-  /// 他画面にいる間に変更ファイル一覧の内容が変わってから PR 画面へ戻ると、保持中の概要一覧のファイル列が同期される。
   func testReturningFromAnotherScreenSyncsHeldOverviewListChangedFiles() throws {
     let env = try makeTwoPullRequestHost()
     defer { env.cleanup() }
@@ -27,7 +20,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertEqual(held.files.map(\.path), ["first.swift"], "前提: 初期の変更ファイルは 1 件")
 
     let state = try XCTUnwrap(pane.pullRequest.state)
-    // 別の面が同じ PR 状態を見続けている間に変更ファイルが増えた想定（復帰時に再読込が走らない条件）。
     state.beginWatching()
     defer { state.endWatching() }
     editor.selectScreen(.files)
@@ -45,8 +37,6 @@ extension EditorDiffListPullRequestTests {
       "他画面からの復帰時に変更ファイル一覧が同期される")
   }
 
-  /// `alignHeads` 中に一覧外パスのスレッドへ reveal すると個別 diff へ飛ばず概要の一覧のまま保留され、版揃え完了後の
-  /// `setFiles` で対象スレッドへ到達・強調される。
   func testRevealDefersMissingPathInOverviewListUntilAlignmentCompletes() throws {
     let env = try makeTwoPullRequestHost()
     defer { env.cleanup() }
@@ -113,7 +103,6 @@ extension EditorDiffListPullRequestTests {
       }, "版揃え完了後の setFiles で対象スレッドへ到達し強調される")
   }
 
-  /// 版一致で変更ファイル外と確定している場合や、揃える読みをやめた（`stoppedAligning`）場合は保留 reveal が破棄される。
   func testPendingRevealIsPrunedWhenAlignmentStopsOrPathIsAbsentAtMatchedHead() throws {
     let env = try makeTwoPullRequestHost()
     defer { env.cleanup() }
@@ -156,13 +145,10 @@ extension EditorDiffListPullRequestTests {
     XCTAssertNil(held.pendingReveal, "揃える読みをやめたら保留 reveal が破棄される")
   }
 
-  /// 一覧内区画で旧版両端による `.unavailable(.nowhere)` 解決が返っても、版揃え進行中は `revealRequest` を破棄せず、
-  /// 版が揃った後にスレッドへ到達・強調する。
   func testUnavailableNowhereDuringHeadAlignmentKeepsRevealRequestUntilHeadsMatch() throws {
     let env = try makeTwoPullRequestHost()
     defer { env.cleanup() }
     let pane = env.pane
-    // 旧版 H1 のコミットには存在しない later.swift を一覧に含めた状態で開く。
     try Data("let later = 1\n".utf8).write(to: env.repo.dir.appendingPathComponent("later.swift"))
     XCTAssertTrue(env.repo.git(["add", "later.swift"]).isSuccess)
     XCTAssertTrue(env.repo.git(["commit", "-qm", "add later.swift"]).isSuccess)
@@ -220,7 +206,6 @@ extension EditorDiffListPullRequestTests {
       }, "版が揃った後に later.swift のスレッドへ到達し強調される")
   }
 
-  /// 同一ブランチ上で個別 diff 表示中にキャッシュ済みの別 PR へ切り替わった自動表示でも、左列で「概要」の行が選ばれる。
   func testSwitchingToCachedPullRequestSelectsOverviewRowAutomatically() throws {
     let env = try makeTwoPullRequestHost()
     defer { env.cleanup() }

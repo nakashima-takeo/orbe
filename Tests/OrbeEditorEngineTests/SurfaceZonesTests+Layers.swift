@@ -5,13 +5,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 絵の層——描き直した絵が前の絵と同じ層（同じ参照）を持ち、外観が同じなら、面はその層を写し直さず、原点が変わっても材料と
-/// 当たりの表を使い回す。点は層の原点を引いた層の座標で引く。壊れると、ホバーの描き直しのたびに長い本文を写し直して main が
-/// 止まる・上のコメントの高さが変わると下のコメントの字・押せる場所・選択の地がずれる・外観を変えても前の色が残る。
 extension SurfaceZonesTests {
-  /// 描き直しのたびに作る頭の層と本文の層を重ねた絵を、本文の層をそのまま・原点だけ動かして・同じ中身の別の参照に替えて・
-  /// 文を替えて描き直すか、外観を変えると、描く材料と当たりの表は、何も覚えていない写しで描いたものと一致する。本文の層を
-  /// 写し直さないのは、同じ参照で外観が同じとき（そのままと、原点だけ動かしたとき）だけ。
   func testRedrawingReusesTheSameLayerAndDrawsTheSameAsPaintingAfresh() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -55,8 +49,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(wrong.prefix(5), [])
   }
 
-  /// 点は層の原点を引いた層の座標で引く——どの層の押せる場所・選べる文にも、その層の原点からの位置で当たり、層の間の空きは
-  /// ほかに当たらない所になる。選択の地も、選べる文の層の原点だけずれた所に塗る。
   func testPointsHitEachLayerAtItsOrigin() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -104,12 +96,10 @@ extension SurfaceZonesTests {
       rect.minY, 94 - CTFontGetAscent(ThreadZone.bodyFont), accuracy: 1e-4, "行の帯の上端から")
   }
 
-  /// 配列の中身の置き場所（同じなら、写し直さずに使い回した材料）。
   static func storage<Element>(_ array: [Element]) -> UInt? {
     array.withUnsafeBufferPointer { $0.baseAddress.map { UInt(bitPattern: $0) } }
   }
 
-  /// 頭の層——帯の箱・字の行・押せる場所（描き直しのたびに作る）。
   static func headLayer() -> ZoneLayer {
     ZoneLayer(elements: [
       .box(ZoneBox(frame: CGRect(x: 0, y: 0, width: 300, height: 26), fill: .systemPurple)),
@@ -121,7 +111,6 @@ extension SurfaceZonesTests {
     ])
   }
 
-  /// 本文の層——地の箱・字の行・押せる場所と、文 `content` を幅 `width` で組んだ選べる文。
   static func bodyLayer(_ content: ZoneStyledText, width: CGFloat) -> ZoneLayer {
     ZoneLayer(
       elements: [
@@ -134,7 +123,6 @@ extension SurfaceZonesTests {
       texts: [ZoneText.laid("body", content, width: width, origin: CGPoint(x: 8, y: 14))])
   }
 
-  /// 本文の字とインラインコードを乱択で混ぜた見え方つきの文（長さ 0 の見え方も混ぜる）。
   static func randomText(_ random: inout SplitMix) -> ZoneStyledText {
     let words = ["see ", "the ", "שלום ", "漢字", "merges(event)", "กำ", "abc", " ", "、", "x", "\n"]
     var content = ZoneStyledText()
@@ -157,8 +145,6 @@ extension SurfaceZonesTests {
   static let mono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
   static let big = NSFont.systemFont(ofSize: 15)
 
-  /// 描く材料（箱・字の連なり）と当たりの表（字の行・押せる場所）の、最初の食い違い（無ければ nil）。座標は絵の差し込みの
-  /// 座標で比べる。
   static func difference(
     _ material: ZoneMaterial, _ hits: ZoneHits, _ expected: ZoneMaterial, _ expectedHits: ZoneHits
   ) -> String? {

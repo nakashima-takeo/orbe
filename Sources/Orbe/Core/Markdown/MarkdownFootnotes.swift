@@ -1,14 +1,9 @@
 import Foundation
 import cmark_gfm
 
-/// 脚注拡張を使わない（cmark の脚注の処理に未修正の脆弱性がある）Markdown 変換の前処理。コードブロック・HTML・表・複数行の
-/// インラインコードと HTML の外にある行頭の脚注定義（`[^label]:`）が、cmark-gfm にリンク参照定義として消費されないよう、`[` の
-/// 直前へ `\` を挿入して原文を保つ。原文を行で引く索引と、リスト・タスクの印の読み取りも持つ。
 enum MarkdownFootnotes {
   typealias Node = UnsafeMutablePointer<cmark_node>
 
-  /// 1 パス目 AST から非エスケープ構文の行範囲を保護し、保護外の行頭脚注定義の `[` をエスケープする。
-  /// 書き換え対象が 0 件のときは `nil` を返し 1 パス目 AST の再利用を許可する。
   static func escapeDefinitions(in source: String, document: Node) -> String? {
     let protected = protectedLines(in: document)
     var lines = source.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
@@ -40,12 +35,10 @@ enum MarkdownFootnotes {
       guard start >= 1 else { continue }
       switch type {
       case CMARK_NODE_CODE_BLOCK:
-        // 未閉鎖フェンスのコンテナ脱出時に end_line が脱出行まで進むため literal 行数から算出する。
         let bodyLines = lineCount(of: literal(node))
         let end = isFencedCodeBlock(node) ? start + bodyLines : start + max(1, bodyLines) - 1
         protected.insert(integersIn: start...end)
       case CMARK_NODE_HTML_BLOCK:
-        // 複数行 HTML ブロックの終端行で end_line が 1 行欠けるため literal 行数から算出する。
         let htmlLines = max(1, lineCount(of: literal(node)))
         protected.insert(integersIn: start...(start + htmlLines - 1))
       case CMARK_NODE_CODE, CMARK_NODE_HTML_INLINE:
@@ -64,7 +57,6 @@ enum MarkdownFootnotes {
     return protected
   }
 
-  /// 正規化済み原文の UTF-8 バイト列と行先頭オフセット索引（表超過時の原文復元・タスク判定で共用）。
   struct SourceIndex {
     let utf8: [UInt8]
     let lineStarts: [Int]
@@ -86,7 +78,6 @@ enum MarkdownFootnotes {
       return utf8[start..<max(start, end)]
     }
 
-    /// ブロックノードが占めるソース行範囲の原文を切り出す（外側の引用・字下げ接頭辞を除き、末尾の空白行を落とす）。
     func writtenText(of node: Node) -> String {
       let start = Int(cmark_node_get_start_line(node))
       let last = Int(cmark_node_get_end_line(node))
@@ -170,7 +161,6 @@ enum MarkdownFootnotes {
       }
       if let afterList = consumeListMarker(in: slice, from: cursor) {
         cursor = afterList
-        // タスクリスト接頭辞（`[ ] ` / `[x] ` / `[X] `）もスキップして脚注定義を検出する。
         if let parsed = parseTaskListMarker(in: slice, from: cursor) {
           cursor = parsed.nextOffset
         }
@@ -232,18 +222,18 @@ enum MarkdownFootnotes {
 
   private static func definitionBracketOffset(in bytes: [UInt8], from start: Int) -> Int? {
     guard start + 3 < bytes.count,
-      bytes[start] == 0x5B, bytes[start + 1] == 0x5E  // "[^"
+      bytes[start] == 0x5B, bytes[start + 1] == 0x5E
     else { return nil }
     var scan = start + 2
     while scan < bytes.count {
       let byte = bytes[scan]
-      if byte == 0x5C, scan + 1 < bytes.count {  // '\\'
+      if byte == 0x5C, scan + 1 < bytes.count {
         scan += 2
         continue
       }
-      if byte == 0x5B { return nil }  // '['
-      if byte == 0x5D {  // ']'
-        guard scan + 1 < bytes.count, bytes[scan + 1] == 0x3A else { return nil }  // ':'
+      if byte == 0x5B { return nil }
+      if byte == 0x5D {
+        guard scan + 1 < bytes.count, bytes[scan + 1] == 0x3A else { return nil }
         return start
       }
       scan += 1

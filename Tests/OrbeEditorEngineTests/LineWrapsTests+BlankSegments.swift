@@ -3,16 +3,12 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 字の無い段を持つ折り返し——行の高さは段の数と字の無い段の数の和で、どの口も、行ごとに数えた高さと同じ答えを返す。
-/// 壊れると、並列の差分で、短い行の下の空きの段の数がずれる・押した所や先頭に見える行が、別の行になる。
 extension LineWrapsTests {
-  /// 行ごとの段の数と字の無い段の数。
   private struct Line {
     var segments: Int
     var blank = 0
   }
 
-  /// 折り返しと、その行ごとの値に、同じ操作を乱数で当てる。
   private struct BlankEdits {
     var generator: SplitMix
     var model: [Line] = []
@@ -28,11 +24,8 @@ extension LineWrapsTests {
       Int.random(in: 0..<max(1, bound), using: &generator)
     }
 
-    /// 段の数——多くは 1 段。
     mutating func segments() -> Int { random(4) == 0 ? 2 + random(4) : 1 }
 
-    /// 続いた区間を、字の無い段の数が同じ行の続き 1〜3 個に置き換える。前と違う行が在ったか（行ごとの値と、折り返しの答え）
-    /// を返す。
     mutating func writeBlanks() -> (expected: Bool, found: Bool) {
       let low = random(model.count + 1)
       var runs: [BlankRun] = []
@@ -51,7 +44,6 @@ extension LineWrapsTests {
       return (changed, wraps.setBlankSegments(low..<line, runs))
     }
 
-    /// 行の区間を置き換える。行の数が変われば、置き換えた行の字の無い段は 0。同じなら前の数のまま。
     mutating func replaceOne() {
       let low = random(model.count + 1)
       let high = min(model.count, low + random(5))
@@ -61,7 +53,6 @@ extension LineWrapsTests {
       wraps.replace(low..<high, with: lines.map { LineWrapsTests.line($0.segments) })
     }
 
-    /// 離れた複数の区間をまとめて置き換える（行の数は、増えも減りもする）。
     mutating func replaceMany() {
       var edits: [(lines: Range<Int>, with: [WrappedLine?])] = []
       var next: [Line] = []
@@ -87,7 +78,6 @@ extension LineWrapsTests {
       wraps.resetHeights()
     }
 
-    /// 区間 `lines` を置き換える `count` 行（行の数が同じなら、字の無い段の数は前の行のもの）。
     private mutating func replacement(_ count: Int, for lines: Range<Int>) -> [Line] {
       var result: [Line] = []
       for index in 0..<count {
@@ -100,8 +90,6 @@ extension LineWrapsTests {
     }
   }
 
-  /// 置き換え・字の無い段の数の書き込み・高さを戻す操作を乱数の順で当てても、行の数・高さ・高さから引く行・前から読む口が、
-  /// 行ごとに数えた値と同じ。
   func testRandomEditsOfBlankSegmentsMatchCountingLineByLine() {
     runBlankEdits(seeds: [0x14d], steps: 400)
   }
@@ -132,12 +120,10 @@ extension LineWrapsTests {
     }
   }
 
-  /// 段の数 `segments` の行の折り返し（1 段なら nil）。
   fileprivate static func line(_ segments: Int) -> WrappedLine? {
     segments > 1 ? wrapped(segments) : nil
   }
 
-  /// 折り返し `wraps` の口の答えが、行ごとの値 `model` から数えた値と同じ。
   private func assertMatches(_ wraps: LineWraps, _ model: [Line], _ label: String) {
     let heights = model.map { $0.segments + $0.blank }
     var before = [0]

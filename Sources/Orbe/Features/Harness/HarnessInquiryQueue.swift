@@ -57,7 +57,6 @@ enum HarnessInquiryAnswer: Equatable, Sendable {
   case question(answers: [String])
 }
 
-/// 許可要求（ブロッキング RPC）と質問（ノンブロッキング同期再開）を単一 FIFO で管理する。
 @MainActor
 final class HarnessInquiryQueue {
   private enum Resolver {
@@ -110,7 +109,6 @@ final class HarnessInquiryQueue {
     let resolvedHistoryTitle = historyTitle ?? permission.title
     return await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
-        // 登録直前のキャンセル競合で永久待機になるのを防ぐためボディ内で再確認する。
         if Task.isCancelled {
           continuation.resume(returning: .cancelled)
           return
@@ -149,7 +147,6 @@ final class HarnessInquiryQueue {
     return id
   }
 
-  /// 回答の種別・選択肢 ID・問数を除去前に検証し、不正ならキューを保持したまま送出する。
   func answer(id: String, with answer: HarnessInquiryAnswer) throws {
     guard let index = entries.firstIndex(where: { $0.inquiry.id == id }) else {
       throw HarnessHubError.inquiryNotFound(id)
@@ -190,7 +187,6 @@ final class HarnessInquiryQueue {
     return true
   }
 
-  /// 質問型と除外対象セッションを除き、自動許可できる保留許可要求だけをキューから回収する（継続の再開は呼び出し元が DB 同期後に行う）。
   func drainResolvablePermissions(
     excludingSessionIds: Set<String> = [],
     selectOption: ([HarnessACPPermissionOption]) -> String?

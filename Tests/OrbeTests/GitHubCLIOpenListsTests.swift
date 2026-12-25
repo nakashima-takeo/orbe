@@ -3,12 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// open な Issue・PR の一覧の問い合わせ（`GitHubCLI+OpenLists`）: 基点のディレクトリで gh が既定とするリポジトリ、
-/// 自分の login とレビュー依頼。PATH に偽の `gh` を置き、本物の子プロセスで測る。
-///
-/// 壊れると何が起きるか: fork の形で、gh が選ぶ本体ではなく別のリポジトリの一覧が出る。gh が無い・未認証が
-/// 「見つからない」と言われ、直し方が分からない。「レビュー依頼」の札に、自分宛でない PR が入る・チーム宛が
-/// 入らない。
 final class GitHubCLIOpenListsTests: OrbeTestCase {
   private var dir: URL!
   private let repo = GitHubRepoName(nameWithOwner: "o/n")
@@ -17,13 +11,10 @@ final class GitHubCLIOpenListsTests: OrbeTestCase {
     dir = TestScratch.caseDir
       .appendingPathComponent("orbe-gh-open-lists-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    // 戻さない——`OrbeTestCase` が毎テスト `ShellPATH.shared` を張り直す。
     let path = dir.path
     ShellPATH.shared = ShellPATH(probe: { path })
   }
 
-  /// 偽 `gh`。`auth token` は `authExit` で終わり、それ以外は `stdout` を出して `exit` で終わる。受けた
-  /// 呼び出しの作業ディレクトリを `cwd.log` に残す。
   private func stageGh(stdout: String = "", exit: Int32 = 0, authExit: Int32 = 0) throws {
     let body = dir.appendingPathComponent("body.json").path
     try stdout.write(toFile: body, atomically: true, encoding: .utf8)
@@ -53,9 +44,6 @@ final class GitHubCLIOpenListsTests: OrbeTestCase {
     return answer
   }
 
-  // MARK: - 既定のリポジトリ
-
-  /// root で gh に既定のリポジトリを訊き、その正式名を返す（gh は作業ディレクトリの checkout から選ぶ）。
   func testDefaultRepositoryIsTheNameGhReportsInTheRoot() throws {
     try stageGh(
       stdout: #"{"nameWithOwner":"Upstream/Orbe","url":"https://github.com/Upstream/Orbe"}"#)
@@ -69,9 +57,6 @@ final class GitHubCLIOpenListsTests: OrbeTestCase {
       cwd.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(root.path), "root で訊く: \(cwd)")
   }
 
-  /// github.com 以外のホスト（GitHub Enterprise）のリポジトリは「見つからない」——以後の問い合わせと書き込みは
-  /// github.com を名指しするので、同じ owner/name の別のリポジトリを読み書きしないため。ホストを確かめられない
-  /// 答え（url が無い）も同じ。
   func testRepositoryOutsideGitHubDotComIsNotFound() throws {
     try stageGh(stdout: #"{"nameWithOwner":"o/n","url":"https://ghe.example.com/o/n"}"#)
     XCTAssertEqual(defaultRepository(root: dir.path), .failure(.notFound))
@@ -80,8 +65,6 @@ final class GitHubCLIOpenListsTests: OrbeTestCase {
     XCTAssertEqual(defaultRepository(root: dir.path), .failure(.notFound))
   }
 
-  /// 使えない理由を分ける: 未認証・gh が既定のリポジトリを返さない（GitHub のリポジトリが無い・
-  /// オフライン）。gh が無い場合は、PATH の既知の設置場所に本物の gh が居る手元では作れないので測らない。
   func testDefaultRepositoryTellsWhyItIsUnavailable() throws {
     try stageGh(stdout: #"{"nameWithOwner":"o/n","url":"https://github.com/o/n"}"#, authExit: 1)
     XCTAssertEqual(defaultRepository(root: dir.path), .failure(.ghUnauthed))
@@ -90,10 +73,6 @@ final class GitHubCLIOpenListsTests: OrbeTestCase {
     XCTAssertEqual(defaultRepository(root: dir.path), .failure(.notFound))
   }
 
-  // MARK: - 自分とレビュー依頼
-
-  /// 自分（所属チームを含む）にレビューを頼んでいる open な PR を、github.com の検索 `review-requested:@me` で
-  /// 先頭 100 件まで取る。
   func testReviewRequestQueryAsksGitHubDotComToSearchTheReviewRequests() throws {
     let arguments = GitHubCLI.reviewRequestsArguments(repo)
 
@@ -105,7 +84,6 @@ final class GitHubCLIOpenListsTests: OrbeTestCase {
     XCTAssertTrue(try XCTUnwrap(arguments.first { $0.hasPrefix("query=") }).contains("first:100"))
   }
 
-  /// PR でない検索結果（`{}`）は番号に入れない。失敗は nil。
   func testReviewRequestsAreReadFromTheResponse() throws {
     try stageGh(
       stdout: #"""

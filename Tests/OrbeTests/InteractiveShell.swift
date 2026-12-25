@@ -1,12 +1,8 @@
 import Foundation
 
-/// 端末で使われる対話シェル。入力の行に置かれた文字列を、実物が引数としてどう読むかを観測する（テストクラスではない
-/// 支援ファイル）。pipe で起動した対話シェルは、履歴の展開も端末と同じく行う。
 enum InteractiveShell: String, CaseIterable {
   case zsh, bash
 
-  /// コマンドの引数の位置に `text` を打って ↵ を押したとき、コマンドが受け取る引数の列。環境は引き継がず、設定ファイルを
-  /// 読ませない。`home` には使い捨てのフォルダを渡す（シェルが履歴を書き込む）。
   func arguments(typed text: String, home: URL) throws -> [String] {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/\(rawValue)")

@@ -2,12 +2,8 @@ import XCTest
 
 @testable import Orbe
 
-/// workspace 設定上書き層（`settingsOverride`）の永続検証（libghostty 非依存）。
-/// 1 キーの異常で層ごと失わないことを固定する。往復は `WorkspacePersistenceTests`、旧 camelCase 移行は
-/// `SettingsMigrationTests` が持つ。
 final class WorkspaceOverridePersistenceTests: OrbeTestCase {
 
-  /// workspaces.json に 1 workspace ＋ 生の settingsOverride を書く（異常キー混在の fixture 用）。
   private func writeOverrideJSON(_ override: String) throws {
     let file = """
       {"version":\(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[\
@@ -17,9 +13,6 @@ final class WorkspaceOverridePersistenceTests: OrbeTestCase {
     try Data(file.utf8).write(to: workspacesFile())
   }
 
-  /// 新形式 override に型不一致の既知キーや未知キー（新しい版で足され、古い版へ戻った時に残っている項目）が
-  /// 混ざっても、健全な他項目は生き残る。層ごと失うと `isEmpty` 畳み込みで nil になり、次の save で
-  /// ディスクからも上書き消滅する——1 キーの異常やロールバックだけで workspace の見た目設定が丸ごと消える。
   func testOverrideWithTypeMismatchOrUnknownKeyKeepsOtherKeys() throws {
     try writeOverrideJSON(
       #"{"font-size":"oops","future-setting":1,"theme":"dark","default-agent":"codex"}"#)
@@ -30,8 +23,6 @@ final class WorkspaceOverridePersistenceTests: OrbeTestCase {
     XCTAssertEqual(override[SettingKeys.defaultAgent], "codex", "健全な他項目は生存する")
   }
 
-  /// workspace 上書き層の `agent-command-*` は不正な 1 キーだけ脱落し健全な他エージェントは残る。
-  /// 不正キーだけの層は空になり `nil`（継承）へ畳まれる。
   func testWorkspaceAgentLaunchCommandOverrideDropsOnlyInvalidKeyAndCollapsesEmptyLayer() throws {
     try writeOverrideJSON(
       #"{"agent-command-claude":"  ENV=1 claude  ","agent-command-codex":"codex 'unclosed"}"#)

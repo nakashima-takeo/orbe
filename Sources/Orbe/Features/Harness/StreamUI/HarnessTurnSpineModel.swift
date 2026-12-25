@@ -1,18 +1,14 @@
 import Foundation
 
-/// 発言ジャンプバーの独立観測モデル。スクロール同期・着地ハイライトの更新で、ストリーム全体ではなく
-/// バーと発話カード末端だけが再評価されるよう `HarnessStreamModel` から分離して所有する。
 @MainActor
 @Observable
 final class HarnessTurnSpineModel {
-  /// 着地ハイライトの点灯保持時間（スクロール時間 `Theme.Motion.base` を上回る）。
   static let landingHoldDuration: TimeInterval = 0.25
 
   private(set) var sessionId: String?
   private(set) var items: [HarnessTurnSpineItem] = []
   private(set) var activeTurnIndex: Int?
   private(set) var landingHighlight: HarnessTurnLandingHighlight?
-  /// 静的プレビューとテストで、特定ターンのホバー状態（強調とプレビューカード）を固定する。
   var forcedPreviewTurnId: String?
 
   @ObservationIgnored private var highlightSerial: UInt64 = 0
@@ -38,7 +34,6 @@ final class HarnessTurnSpineModel {
     }
   }
 
-  /// 発話カードを点灯し、保持 → フェード → 消灯を単一タスクで直列に進める。静的プレビューは点灯のまま止める。
   func triggerLandingHighlight(anchorId: String, isStaticPreview: Bool) {
     highlightTask?.cancel()
     highlightTask = nil
@@ -68,7 +63,6 @@ final class HarnessTurnSpineModel {
     }
   }
 
-  /// 非ストリーム遷移時に全状態を消す。
   func clear() {
     clearHighlight()
     if sessionId != nil {

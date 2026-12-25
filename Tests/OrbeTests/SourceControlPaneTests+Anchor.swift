@@ -5,8 +5,6 @@ import XCTest
 @testable import Orbe
 
 extension SourceControlPaneTests {
-  /// 行の ＋ をポインタを動かさずに同じ位置で続けて押すと、押すたびに同じ区分の次の行（最後なら前の行）がポインタの下に
-  /// 来て、次々にステージされる——上の「ステージ済み」の注記の行が行に替わって行が下がっても、短い列で送れなくても。
   func testPressingTheSameSpotStagesTheFollowingRowsOneAfterAnother() throws {
     let repo = try TempGitRepo()
     for name in ["x1.txt", "x2.txt", "x3.txt", "x4.txt"] { try repo.write(name, "x\n") }
@@ -37,10 +35,6 @@ extension SourceControlPaneTests {
     }
   }
 
-  /// 「ステージ済み」2 行の末尾の − を同じ位置で続けて押すと、1 回目で解除されて「変更」見出しの「すべて破棄」
-  /// （`.discardAll`）が元の − の中心直下へ滑り込むが、押し続けの守りが 2 回目の押下を止めて誤破棄を防ぐ。
-  /// ポインタを枠の外へ動かしてから戻って押せば `.discardAll` が普通に効く。押下はアプリの配送の口から送り、
-  /// 窓の段の守りも本物と同じく通す。
   func testPressingOnAfterUnstagingLastOfTwoStagedRowsBlocksSlidingDiscardAll() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")

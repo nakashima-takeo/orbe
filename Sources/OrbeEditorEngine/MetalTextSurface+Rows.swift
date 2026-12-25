@@ -1,9 +1,6 @@
 import AppKit
 import OrbeEditorCore
 
-/// 縦の並びの差し込みと文書の行の見え方と表示の構成（契約）。並びを変えるのは取引の中だけで、確定するときに見えている先頭の
-/// 行を画面の同じ位置に保ち（→ `keepFirstVisibleLine`）、出すときに材料へ書く。表示の構成と並びは一緒に置き、1 つの
-/// 取引で確定する。
 extension MetalTextSurface {
   func setPresentation(_ presentation: SurfacePresentation, rows: SurfaceRows) {
     precondition(
@@ -33,7 +30,6 @@ extension MetalTextSurface {
     }
   }
 
-  /// 並びを置く（取引の中で）。
   private func placeRows(_ rows: SurfaceRows) {
     let insertions = rows.insertions
     let lineCount = bodySite.sourceContent?.text.lineCount ?? 1
@@ -77,7 +73,6 @@ extension MetalTextSurface {
     }
   }
 
-  /// 並びの契約を検査し、絵の差し込みの一覧を返す。
   private func validateRows(_ rows: SurfaceRows, lineCount: Int, sourceLines: [Int])
     -> [SurfaceZone]
   {
@@ -90,7 +85,6 @@ extension MetalTextSurface {
     }
   }
 
-  /// 出どころごとの写し・折り返しメモ・バイト計を、添字ごとの一致結果（`sameSources`）に従って引き継ぐ。
   private func syncInsertedSources(
     insertions: [RowInsertion], contents: [SurfaceContent], sameSources: [Bool], keepsLines: Bool
   ) {
@@ -109,9 +103,6 @@ extension MetalTextSurface {
     inserted = next
   }
 
-  /// 取引の確定の最初に、畳みの添字を畳みの知らせの受け手へ渡す——選択が変わってキャレット（空の選択）が在る畳みと、本文の
-  /// 区間を見せる取引で区間が掛かる畳み（取引の中で 1 度だけ。受け手が置き直した並びは同じ取引に入り、見せるスクロールは
-  /// 置き直した並びで決まる）。
   func settleFoldEntry() {
     guard rows.hasFolds, transaction?.foldsSettled == false, let target = foldTarget,
       let text = currentContent?.text
@@ -134,8 +125,6 @@ extension MetalTextSurface {
     target.surface(self, didEnterFolds: folds)
   }
 
-  /// 取引が見せる本文の区間（本文の場の見せ方で、区間か主のキャレット）。見せない取引と、縦の並びの中の位置か絵の差し込みの
-  /// 中の範囲で頼んだ見せ方では nil。
   private var revealedRange: NSRange? {
     guard let transaction, transaction.reveal != .none, transaction.revealSite === bodySite,
       transaction.revealingRows == nil, transaction.revealingZone == nil
@@ -144,7 +133,6 @@ extension MetalTextSurface {
       ?? NSRange(location: editor.state.cursors.primary.position, length: 0)
   }
 
-  /// 差し込みの列 `insertions` の塊（絵の差し込みと空きは、今の高さで）。
   private func blocks(_ insertions: [RowInsertion]) -> [RowLayout.Block] {
     insertions.map { insertion in
       switch insertion.content {
@@ -166,7 +154,6 @@ extension MetalTextSurface {
     }
   }
 
-  /// 出どころの役割が変わった。生きている全出どころの写しを引き直して材料に置く（解放済みの要素は直前の写しを維持する）。
   func rowSourceRolesDidChange(_ ranges: IndexSet) {
     guard !rowSources.isEmpty else { return }
     var updated = false
@@ -180,7 +167,6 @@ extension MetalTextSurface {
     write { $0.rowSourceContents = contents }
   }
 
-  /// 表示の構成を置く（取引の中で）。
   private func placePresentation(_ presentation: SurfacePresentation, willReplaceRows: Bool) {
     let restyles =
       presentation.lineStyles != self.presentation.lineStyles
@@ -218,11 +204,6 @@ extension MetalTextSurface {
     }
   }
 
-  /// 今の並びが `rows` と同じ中身か。比べるのは 4 つ——差し込み、区間の見え方、畳み、出どころの配列。受け手
-  /// （→ `retarget`）と、字の範囲（→ `setCharacters`）と、行の中へ差し込む字（→ `setInsertedCharacters`）は比べない。
-  /// 数・末尾の区間の始まり・差し込みの境と形（中身の種類・差し込んだ行の数・絵の差し込みと空きの同一性・飾り帯の番号）・
-  /// 畳みを先に比べ、区間と差し込んだ行の中身は最後に比べる。中身の違う並びを軽い比較で早く見分けるため、末尾の区間の
-  /// 始まりを先に確かめる。一致する並びは最後まで比べるので、判定は順に依らない。
   private func holds(_ rows: SurfaceRows) -> Bool {
     let spans = rows.spans
     let laidSpans = self.rows.spans
@@ -240,13 +221,10 @@ extension MetalTextSurface {
       && sources.indices.allSatisfy { holdsSource(sources[$0], at: $0) }
   }
 
-  /// 今の並びの `index` 番目の出どころが `source` か。
   private func holdsSource(_ source: any SurfaceRowSource, at index: Int) -> Bool {
     index < rowSources.count && rowSources[index].value === source
   }
 
-  /// 中身が今の並びと同じ `rows` については、受け手だけを `rows` のものに付け替える。受け手は知らせるときに引くだけ
-  /// なので、並びは置き直さない（別の diff が同じ並びを載せ直しても、縦の並びを作り直さない）。
   private func retarget(_ rows: SurfaceRows) {
     leadingMarkTarget = rows.leadingMarkTarget
     foldTarget = rows.foldTarget
@@ -254,8 +232,6 @@ extension MetalTextSurface {
     numberSelectTarget = rows.numberSelectTarget
   }
 
-  /// 今の並びと、同じ数の差し込み `insertions` の境と形（中身の種類・差し込んだ行の数・絵の差し込みと空きの同一性・飾り帯の
-  /// 番号）が同じか。差し込んだ行の中身は比べない（→ `holdsInsertedLines`）。
   private func holdsShapes(_ insertions: [RowInsertion]) -> Bool {
     let boundaries = rows.boundaries
     let contents = rows.contents
@@ -275,7 +251,6 @@ extension MetalTextSurface {
     return true
   }
 
-  /// 境と形が今の並びと同じ差し込み `insertions`（→ `holdsShapes`）の、差し込んだ行の中身が同じか。
   private func holdsInsertedLines(_ insertions: [RowInsertion]) -> Bool {
     let contents = rows.contents
     for i in 0..<insertions.count {
@@ -286,15 +261,6 @@ extension MetalTextSurface {
     return true
   }
 
-  /// 並びが `before` から今の並びに変わった——`before` で見えていた先頭の所（文書の行か差し込んだ行の段。絵の差し込みか
-  /// 空きの上なら、その下の差し込んだ行か文書の行）が画面の同じ位置に残るよう、縦の位置を差の分だけずらす（まだ
-  /// 出していない並びの絶対位置があればそれを、無ければ箱の位置をずらす）。塊の中の行は差し込んだ行だけを数えた座標で引き当てる
-  /// ——読んでいる行と次の文書の行の間の絵の差し込みの高さが変わっても、読んでいる行が動かない。文書の行と差し込んだ行の段は、
-  /// 段の頭の字（行の中へ差し込んだ字なら、その差し込みの同じ字）を含む今の段で引き当てる——折り返しが変わっても、読んでいた
-  /// 字が動かない（段が減っていれば最後の段）。見えている高さが無いか、文書の先頭（位置 0）にいれば何もしない——先頭では、
-  /// 文書の先頭に置いた塊をそのまま見せる。先頭の段が、項目の高さのうち段の数を超える所（字の無い段）なら、その段の字は、
-  /// 相手の面（`partner`）の、同じ順番の項目に在る——相手の面の、取引の前の折り返しでその段の頭の字を引き、今の折り返しで
-  /// その字を含む段を引く（引けなければ、同じ段の番号）。
   func keepFirstVisibleLine(
     from before: RowLayout, lineCount: Int, partner: PartnerRows?, shown: StackShownCache
   ) {
@@ -312,7 +278,6 @@ extension MetalTextSurface {
     }
   }
 
-  /// 並びが `before` から今の並びに変わったとき、`before` で縦位置 `top` にあった行（段）の移動量（pt）。
   func rowShift(at top: Double, from before: RowLayout, lineCount: Int, partner: PartnerRows?)
     -> Double
   {
@@ -338,13 +303,10 @@ extension MetalTextSurface {
     return (now - before.unit(ofLineRow: row)) * rows.lineHeight
   }
 
-  /// 相手と同じ高さの空きの高さ——相手の面に置いた絵の差し込み `zone` の絵の高さ（無ければ 0）。
   func gapHeight(_ zone: ObjectIdentifier) -> Double {
     Double(max(0, partner?.zones[zone]?.picture.height ?? 0))
   }
 
-  /// 相手と同じ高さの空きを、相手の今の絵の高さに揃える（相手の絵の差し込みの出入りと高さの変化・相手が付いた・外れた）。
-  /// 変われば取引の中で並びを組み直し、見えている先頭の行を確定で保つ。
   func settleGaps() {
     guard rows.hasGaps else { return }
     var changed: [Int: Double] = [:]

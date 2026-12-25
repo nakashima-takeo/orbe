@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 設定パレット「合成プレビュー」の本文ビュー。
 struct HarnessPromptPreviewView: View {
   @Bindable var model: HarnessPromptPreviewModel
   @Environment(\.localization) private var l10n

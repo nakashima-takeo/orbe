@@ -4,10 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 差し込みのある行に重ねる印と、打鍵や置き直しの後のコマ。壊れると、未確定の下線が消えた字に掛かる・キャレットが打つ所と
-/// 反対の側に出る・打鍵でずれた差し込みが前の位置に残り、替わった差し込みが前の字のまま残る。
 extension SurfaceInsertedCharactersTests {
-  /// 重ねた図形の左右の端の桁（半角。いちばん近い桁へ丸める）——字の下の地と、字の上の下線・キャレット・落とす位置の印。
   private func overlays(_ opened: Opened) throws -> (under: [[Float]], over: [[Float]]) {
     _ = try pixelShot(opened)
     let id = opened.surface.id
@@ -24,7 +21,6 @@ extension SurfaceInsertedCharactersTests {
     }
   }
 
-  /// 途中に差し込みのある未確定の地と文節の下線は、差し込んだ字に掛からない。
   func testMarkedTextSkipsTheInsertion() throws {
     let opened = try opened(
       "abcdef\n", source: ["XYZXYZ"], inserting(0..<6, ofLine: 0, at: 3..<3, line: 0))
@@ -38,7 +34,6 @@ extension SurfaceInsertedCharactersTests {
     XCTAssertEqual(try overlays(opened).over, [[1, 3], [9, 10]], "下線")
   }
 
-  /// キャレットは、差し込みの前と後ろのうち立っている側に描く。落とす位置の印は、落とした字が入る側（後ろ）に描く。
   func testCaretsAndTheDropIndicatorAreDrawnOnTheirSide() throws {
     let opened = try opened(
       "abcdef\n", source: ["XYZXYZ"], inserting(0..<6, ofLine: 0, at: 3..<3, line: 0))
@@ -54,7 +49,6 @@ extension SurfaceInsertedCharactersTests {
     }
   }
 
-  /// 本文 `body` の行 0 に、出どころ `source` の行 `line` の先頭の 3 字を列 `column` で差し込んだ面。
   private func inserted(
     _ body: String, source: InsertedText, line: Int = 0, at column: Int, wraps: Bool = true
   ) throws -> Opened {
@@ -81,7 +75,6 @@ extension SurfaceInsertedCharactersTests {
     XCTAssertTrue(try pixelShot(opened).bytes == pixelShot(expected).bytes, label)
   }
 
-  /// 差し込みの前に字を打つと、次のコマで、差し込みは打った字の分だけ後ろに描かれる。
   func testTypingBeforeAnInsertionMovesItInTheNextFrame() throws {
     for wraps in [true, false] {
       let opened = try inserted("abcdef\n", source: source(["XYZ"]), at: 3, wraps: wraps)
@@ -93,7 +86,6 @@ extension SurfaceInsertedCharactersTests {
     }
   }
 
-  /// 字を取る範囲が同じでも、出どころか、出どころの行が替われば、次のコマは新しい字を描く。
   func testAnInsertionTakenFromElsewhereIsRedrawn() throws {
     let opened = try inserted("abcdef\n", source: source(["XYZ", "JKL"]), at: 3)
     _ = try pixelShot(opened)

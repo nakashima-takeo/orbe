@@ -6,12 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 範囲のコメント——行の頭の印で引いた範囲に欄が開き、範囲の行が書いている範囲の地になり、送ると始まりの行つきのスレッドを
-/// 書く。読んだ範囲のスレッドは、範囲の全部の行がスレッドの地になる。壊れると、範囲のコメントが 1 行のコメントとして積まれる・
-/// 別のまとまりにまたがる範囲の欄が開く・範囲のスレッドの行の地が変わらない。
 extension EditorDiffTests {
-  /// インラインで削除行（古い側の行 3）から追加の行（新しい側の行 3）まで引くと、その範囲の欄が開き、両方の行が書いている
-  /// 範囲の地になる。送ると、始まりの行と側を持つスレッドを 1 回書く。
   func testARangeFromARemovedLineToAnAddedLineWritesARangeThread() throws {
     let remote = Remote()
     let (diff, surface) = try commentedDiff(remote)
@@ -41,7 +36,6 @@ extension EditorDiffTests {
       ])
   }
 
-  /// まとまった行の消えた字の上を右クリックしてからキー c を押すと、行の頭の印を押したときと同じ、新しい側のその行の欄が開く。
   func testCAfterRightClickingARemovedCharacterCommentsOnTheMergedLine() throws {
     try repo.write("a.txt", "one\nlet limit = 4096\nreturn limit\n")
     XCTAssertTrue(repo.git(["commit", "-qam", "limit"]).isSuccess)
@@ -69,8 +63,6 @@ extension EditorDiffTests {
     XCTAssertNotNil(layer.draft(at: .at(.new, 2)))
   }
 
-  /// インラインでまとまった行から、同じ変更区間の下の削除行まで引くと、対の古い側の行から始まる範囲になる——GitHub の diff は、
-  /// 変更区間の古い側の行を、新しい側の行より先に並べる。欄・地の替わる行・書く範囲はどれもこの範囲で、まとまった行の地も替わる。
   func testARangeFromAMergedLineToARemovedLineStartsAtTheOldLine() throws {
     try repo.write("a.txt", "one\nlet limit = 128\nlet unused = makeUnusedValue()\nreturn limit\n")
     XCTAssertTrue(repo.git(["commit", "-qam", "limit"]).isSuccess)
@@ -108,7 +100,6 @@ extension EditorDiffTests {
       ])
   }
 
-  /// 範囲のスレッドは、範囲の全部の行がスレッドの地になり、絵は終わりの行の下に置く。
   func testARangeThreadGroundsAllItsRows() throws {
     let remote = Remote()
     remote.threads = [
@@ -132,8 +123,6 @@ extension EditorDiffTests {
       "終わりの行の下")
   }
 
-  /// 欄は、両端がコメントできる行であり、かつ同じまとまりに入るときだけ開く——コメントできない行と、まとまりをまたぐ範囲には
-  /// 開かない（キー c は、選択の行の範囲をそのまま、欄を開くこの口へ渡す）。
   func testADraftOpensOnlyOnARangeInsideOneHunk() throws {
     let lines = (0..<20).map { "line \($0)" }
     try repo.write("a.txt", lines.joined(separator: "\n") + "\n")

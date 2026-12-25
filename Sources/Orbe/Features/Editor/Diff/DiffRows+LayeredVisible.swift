@@ -1,9 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// 3 層差分の可視行（`HEAD`・`index` の構文色付け優先範囲）。
 extension DiffRows {
-  /// 3 層インラインで、新しい側の面に見えている `HEAD` の行の範囲の列。
   static func layeredOldLines(
     from top: LineRow, runs: [ClosedRange<Int>], count: Int, _ layers: LayeredCorrespondence
   ) -> [ClosedRange<Int>] {
@@ -21,7 +19,6 @@ extension DiffRows {
     }
   }
 
-  /// 3 層表示（並列・インライン共通）で、新しい側の面に見えている重なりブロックの `index` 行の範囲の列。
   static func layeredIndexLines(
     from top: LineRow, runs: [ClosedRange<Int>], count: Int, _ layers: LayeredCorrespondence,
     side: Bool
@@ -50,8 +47,6 @@ extension DiffRows.LayeredMap {
     return ranges
   }
 
-  /// 差し込み行だけが見えている境（`runs.isEmpty && top.offset < 0`）から、上段・下段それぞれの実 `index` 行範囲を写す。
-  /// インラインの上段の対の行（`HEAD` の行）にも、`index` の行の増えた字が差し込まれている。
   private func visibleIndexLinesAtBoundary(_ top: LineRow, limit: Int) -> [ClosedRange<Int>] {
     let boundary = top.line
     let total = boundaryInsertedTotal(at: boundary)

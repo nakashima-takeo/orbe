@@ -3,18 +3,8 @@ import XCTest
 
 @testable import Orbe
 
-/// WindowController の workspace ライフサイクル（host 側）の観測可能な契約を固定する。
-///
-/// 重要: TerminalTabTests と異なり、WindowController の構築は実 NSWindow に
-/// SurfaceView を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
-/// ヘッドレスな純ロジック検証ではない。GhosttyKit が同梱された本環境でのみ走る。
-///
-/// 観測は主に window.title（= 現アクティブ workspace 名）で行う——切替・作成・改名・削除の結果として
-/// 「どれがアクティブか」が、このライフサイクルの契約そのものだから。title で表せないもの
-/// （MRU 並び・休眠 rollup）はパレットの render を読む。
 final class WindowControllerWorkspaceTests: OrbeTestCase {
 
-  /// 改名はアクティブ workspace の title に反映される（条件6 の改名・host 側）。
   func testRenameActiveWorkspaceUpdatesTitle() {
     let wc = WindowController()
     wc.createWorkspace(name: "old", rootPath: "/tmp/ws-old")
@@ -22,32 +12,25 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
     XCTAssertEqual(wc.window.title, "new", "アクティブ workspace の改名は title に反映")
   }
 
-  /// 非アクティブ workspace を改名しても、改名後にそこへ切り替えると新名が見える（条件6・観測）。
   func testRenameInactiveWorkspaceIsRetained() {
     let wc = WindowController()
     wc.createWorkspace(name: "tmp", rootPath: "/tmp/ws-tmp")
     let tmp = wc.activeWorkspace
-    wc.switchWorkspace(to: 0)  // default をアクティブに
-    wc.renameWorkspace(tmp, to: "renamed")  // 非アクティブを改名
+    wc.switchWorkspace(to: 0)
+    wc.renameWorkspace(tmp, to: "renamed")
     XCTAssertEqual(wc.window.title, "default", "非アクティブの改名はアクティブ title を変えない")
     wc.switchWorkspace(to: tmp)
     XCTAssertEqual(wc.window.title, "renamed", "切替後に改名後の名前が見える")
   }
 
-  /// アクティブ workspace を削除すると別 workspace に切り替わる（条件6 の削除・active ケース）。
   func testCloseActiveWorkspaceSwitchesToAnother() {
     let wc = WindowController()
     wc.createWorkspace(name: "second", rootPath: "/tmp/ws-second")
     XCTAssertEqual(wc.window.title, "second")
-    wc.closeWorkspace(wc.activeWorkspace, origin: .gesture)  // アクティブ自身を削除
+    wc.closeWorkspace(wc.activeWorkspace, origin: .gesture)
     XCTAssertEqual(wc.window.title, "default", "アクティブ削除後は残った workspace がアクティブ")
   }
 
-  // MARK: - パレットの並びと、行の詳細メニュー
-
-  /// Home が最上段、起源 workspace（配列で最初の通常 workspace）が 2 段目に MRU より優先して固定される。
-  /// Home が配列先頭にあっても起源にはならず、起源を最近使わず（最古）、他を新しく使っても 2 段目のまま。
-  /// 残りは MRU（`lastUsedAt` の降順）で、`lastUsedAt` の無いものが最後。
   func testPalettePinsHomeThenOriginWorkspace() throws {
     let t1 = Date(timeIntervalSinceReferenceDate: 1_000)
     let t2 = Date(timeIntervalSinceReferenceDate: 2_000)
@@ -58,7 +41,6 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
         tabs: [TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)],
         lastUsedAt: stamp)
     }
-    // activeWorkspace=4（newer）が復元時に now で再刻印されて最新。origin は最古 t1 だが固定で 2 段目。
     let home = WorkspaceState(name: "Home", rootPath: "/", activeTab: 0, tabs: [])
     WorkspacePersistence.save(
       WorkspacesFile(
@@ -67,7 +49,7 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
           home, state("origin", t1), state("never", nil), state("older", t2), state("newer", t3),
         ], homeWorkspaceId: home.id))
 
-    let wc = WindowController()  // 上記をディスクから復元
+    let wc = WindowController()
     wc.showWorkspacePalette()
     let rows = try XCTUnwrap(wc.model.workspacePalette?.render.rows)
     let names = rows.dropLast().map(\.label)
@@ -76,8 +58,6 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
       "Home → 最初の通常 workspace（最古でも固定）→ 残りは MRU（now 再刻印の newer → older → 日時の無い never）")
   }
 
-  /// 新規の state では default（active・タブ 1 枚）と Home（0 タブ）の 2 つで起動し、パレットの行は
-  /// SessionStore の判断どおりに詳細メニューを出し分ける——Home の行は改名だけ、通常が 1 つだけの default は削除なし。
   func testFreshLaunchHasDefaultAndHomeWithPaletteActionsFromTheStore() throws {
     let wc = WindowController()
     XCTAssertEqual(wc.workspaces.map(\.name), ["default", "Home"])

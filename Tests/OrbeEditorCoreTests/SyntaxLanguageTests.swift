@@ -4,7 +4,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 拡張子・ファイル名からの言語の決定と、16 文法すべての queries が `.build` の資源バンドルから解けること。
 final class SyntaxLanguageTests: XCTestCase {
   func testDetectByExtensionAndName() {
     func lang(_ name: String) -> SyntaxLanguage? {
@@ -17,7 +16,6 @@ final class SyntaxLanguageTests: XCTestCase {
     XCTAssertNil(lang("a.txt"))
   }
 
-  /// 16 文法の queries（highlights・injections）が全部読めて Query に組める。
   func testEveryGrammarResolvesFromBuildProducts() {
     let registry = LanguageRegistry(queriesRoot: Queries.root)
     for grammar in Grammar.allCases {
@@ -38,12 +36,9 @@ final class SyntaxLanguageTests: XCTestCase {
     XCTAssertNil(LanguageRegistry(queriesRoot: empty).rules(for: SyntaxLanguage.swift))
   }
 
-  /// 単発ハイライト（同期・非同期）が fenced code の新規エイリアス・複数トークン `infoString`・
-  /// マルチバイト／絵文字後の UTF-16 座標・`maxBytes` 厳密境界・フォールバック（空／未知言語／root 不在）を守る。
   func testOneshotHighlightResolvesFencedAliasesUTF16AndSizeLimits() async {
     let registry = LanguageRegistry(queriesRoot: Queries.root)
 
-    // 新規追加エイリアス（mts / cts / mjs / cjs / htm）が正規言語と同じ構文彩色へ解決される。
     struct AliasSample {
       let alias: String
       let canonical: String
@@ -65,7 +60,6 @@ final class SyntaxLanguageTests: XCTestCase {
       XCTAssertEqual(asyncSpans, expected, "\(sample.alias) の非同期結果が同期結果と一致する")
     }
 
-    // 複数トークン・大文字小文字 infoString と絵文字（サロゲートペア）・日本語後の UTF-16 座標整合。
     let multiByteCode = "let 絵文字 = \"🚀日本語\"\nfunc run() { _ = 絵文字 }"
     let utf16 = multiByteCode as NSString
     let spans = await registry.highlight(code: multiByteCode, language: "Swift title=main.swift")
@@ -84,8 +78,7 @@ final class SyntaxLanguageTests: XCTestCase {
     XCTAssertTrue(
       spans.contains { $0.role == .string && utf16.substring(with: $0.range).contains("🚀日本語") })
 
-    // maxBytes の厳密境界（ちょうど上限は彩色、+1 で空）およびフォールバック。
-    let boundaryCode = "let x = 1"  // 9 bytes
+    let boundaryCode = "let x = 1"
     XCTAssertFalse(
       registry.highlightSync(code: boundaryCode, language: "swift", maxBytes: 9).isEmpty)
     XCTAssertTrue(
@@ -104,13 +97,10 @@ final class SyntaxLanguageTests: XCTestCase {
         .isEmpty)
   }
 
-  /// 単発非同期ハイライトは事前キャンセルおよび解析中のキャンセルのいずれでも中断し空配列を返す。
   func testOneshotHighlightStopsWhenTaskIsCancelled() async {
     let registry = LanguageRegistry(queriesRoot: Queries.root)
-    // 初回の文法ロード時間を取り除き、解析本体のキャンセルを確実に踏ませる。
     XCTAssertFalse(registry.highlightSync(code: "let x = 1", language: "swift").isEmpty)
 
-    // 事前キャンセル済みタスクは解析せずに空を返す。
     let preCancelled = Task { () -> [HighlightSpan] in
       withUnsafeCurrentTask { $0?.cancel() }
       return await registry.highlight(code: "let x = 1", language: "swift")
@@ -118,7 +108,6 @@ final class SyntaxLanguageTests: XCTestCase {
     let preResult = await preCancelled.value
     XCTAssertTrue(preResult.isEmpty, "事前キャンセル済みタスクは空配列を返す")
 
-    // 大規模 Swift 解析を起動して協調スレッドへ譲り、キュー投入・解析中にキャンセルする。
     let largeSwift = String(repeating: "let a = f(b, c) + 1 // note\n", count: 40_000)
     for round in 1...3 {
       let (entered, continuation) = AsyncStream<Void>.makeStream()

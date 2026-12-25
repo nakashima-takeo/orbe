@@ -3,9 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 FSEvents: 根の下の変化がパス集合として、git dir の中の変化は「git が変わった」だけとして、根の綴りで届く。
-/// 壊れると外部変更が一つも拾えない（temp dir は `/var` が symlink で、実パスのまま比べると根に当たらない）、
-/// `.git/objects` の churn で status を取り直し続ける。
 final class RepoWatcherTests: OrbeTestCase {
   private var repo: TempGitRepo!
   private var batches: [RepoWatcher.Batch] = []
@@ -19,9 +16,6 @@ final class RepoWatcherTests: OrbeTestCase {
       self?.batches.append(batch)
     }
     XCTAssertNotNil(watcher)
-    // fixture の初期 commit が残した変化が、監視を始めた後の最初の配達に混ざって届くことがある（FSEvents
-    // の「今から」の境界は厳密ではない）。目印を 1 つ書いてその配達を待ち、以後のテストが自分の起こした
-    // 変化だけを見るようにする——配達は起きた順なので、目印より前の変化はここで出尽くす。
     try repo.write(".orbe-watch-marker", "")
     pumpMain(until: { batches.contains { $0.paths.contains(repo.root + "/.orbe-watch-marker") } })
     batches.removeAll()
@@ -40,12 +34,7 @@ final class RepoWatcherTests: OrbeTestCase {
     XCTAssertFalse(batch.scanAll)
   }
 
-  /// git の操作は「git が変わった」だけを立て、パス集合には `.git` の中を入れない。objects（loose・
-  /// multi-pack-index）・reflog・他の worktree の私有状態・submodule の objects や reflog・`.lock` の出入りだけでは
-  /// 「git が変わった」にも「入れ子の git dir が変わった」にもならない——それだけではバッチが生まれないので、作業ツリーの
-  /// 変化を 1 つ起こしてそのバッチ（畳まれる）で見る。
   func testGitOperationsRaiseGitChangedWithoutPaths() throws {
-    // サブモジュールの git dir そのものの出入りは入れ子の変化なので、先に作って配達を済ませる。
     for dir in ["objects/ab", "logs", "fsmonitor--daemon/cookies"] {
       try FileManager.default.createDirectory(
         atPath: repo.root + "/.git/modules/sub/" + dir, withIntermediateDirectories: true)
@@ -94,8 +83,6 @@ final class RepoWatcherTests: OrbeTestCase {
     pumpMain(until: { batches.contains { $0.gitChanged } }, "packed な tag の削除は packed-refs だけが変わる")
   }
 
-  /// git dir の中の判定を実時間ゼロで押さえる。とくに fsmonitor の cookie は git が status のたびに作って
-  /// 消すので、拾うと自分の status が自分を呼び戻す閉路になる。
   func testGitDirFilterIgnoresGitsOwnReadSideEffects() {
     for ignored in [
       "/fsmonitor--daemon/cookies/93678-1", "/fsmonitor--daemon.ipc",
@@ -136,9 +123,6 @@ final class RepoWatcherTests: OrbeTestCase {
     }
   }
 
-  /// 根より深い `<dir>/.git/` の下（作業ツリーの中に git dir を持つサブモジュール・入れ子のリポジトリ）の状態の変化は、
-  /// パスにも親の git の変化にも出ず、「入れ子の git dir が変わった」として届く。その objects・`.lock` では届かない。根
-  /// 自身の `.git/` は根だけを見る監視では捨てる（git dir の監視が受け持つ）。
   func testANestedGitDirInTheWorkingTreeArrivesAsItsOwnChange() throws {
     try repo.write("inner/x.txt", "x\n")
     for args in [
@@ -173,8 +157,6 @@ final class RepoWatcherTests: OrbeTestCase {
     withExtendedLifetime(rootOnly) {}
   }
 
-  /// linked worktree の根は、自分の gitDir（commonDir の中）の変化は拾い、隣の worktree の私有状態では
-  /// 取り直さない。
   func testLinkedWorktreeIgnoresSiblingWorktreeState() throws {
     let linked = repo.addWorktree("wt", branch: "feat/wt")
     let sibling = repo.addWorktree("other", branch: "feat/other")

@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// ハーネスタブ内の 5 焦点域（ホスト・下部入力欄・確認ドック選択域・ドック「その他」入力欄・検索欄）を
-/// AppKit の実 `firstResponder` を単一真実源として調停する。
 @MainActor
 @Observable
 final class HarnessFocusCoordinator {
@@ -28,7 +26,6 @@ final class HarnessFocusCoordinator {
     case other
   }
 
-  /// `.other` テキスト選択ビューの所在を判別する 4 画面領域。
   enum ContentRegion: Equatable, Hashable, CaseIterable {
     case stream
     case dock
@@ -36,7 +33,6 @@ final class HarnessFocusCoordinator {
     case statePanel
   }
 
-  /// 焦点先解決・遅延着地直前ガードに必要な画面状態の束。
   struct FocusResolutionContext {
     let canCompose: Bool
     let hasActiveInquiry: Bool
@@ -53,11 +49,8 @@ final class HarnessFocusCoordinator {
   @ObservationIgnored var onActiveFocusChange: ((ActiveFocus, ActiveFocus) -> Void)?
   @ObservationIgnored var allowsActiveFocus: () -> Bool = { true }
   @ObservationIgnored var prefersOtherInput = false
-  /// 未マウントの入力欄（問い合わせ解消直後）へ、マウント時に着地させる要求。
   @ObservationIgnored private(set) var pendingComposerFocus = false
-  /// 問い合わせ 0→1 到着時の未確定な自動着地要求（着地直前の第 2 ガードを通過して初めて確定する）。
   @ObservationIgnored private(set) var pendingAutoDockLanding = false
-  /// 開いた検索欄への着地要求。着地するか検索を閉じるまで保つ。
   @ObservationIgnored var pendingSearchFocus = false
   @ObservationIgnored private var composerViews = WeakViewList<MessageTextView>()
   @ObservationIgnored private var dockFocusViews = WeakViewList<HarnessInquiryFocusView>()
@@ -73,8 +66,6 @@ final class HarnessFocusCoordinator {
     activeFocus == .dock || activeFocus == .dockOther
   }
 
-  /// `WindowController.syncActiveHarnessFocus`・同期退避・ビュー登録／解除から呼ばれる唯一の同期口。
-  /// `allowsActiveFocus()` が偽（オーバーレイ表示中・ウィンドウ非 key・非前面タブ）の間は `nil` 扱いで `.none` へ正規化する。
   func sync(firstResponder: NSResponder?) {
     let effectiveResponder = allowsActiveFocus() ? firstResponder : nil
     let nextFocus: ActiveFocus
@@ -91,7 +82,6 @@ final class HarnessFocusCoordinator {
       preferredRegion = .inquiryDock
       prefersOtherInput = false
     } else if let responder = effectiveResponder, searchViews.contains(responder) {
-      // 検索欄に焦点を置いた後は、確認カードが組み直されても焦点を奪わせない。
       nextFocus = .search
       preferredRegion = .composer
       prefersOtherInput = false
@@ -176,14 +166,11 @@ final class HarnessFocusCoordinator {
     pendingAutoDockLanding = false
   }
 
-  /// 入力欄へ焦点を移す直前に、編集可能への切替を描画更新より先に反映する（同じ入力欄が
-  /// 入力不可から入力可へ変わった直後でも、キャレットと変換入力が効く状態で着地させる）。
   func prepareComposerForFocus(_ composer: MessageTextView) -> MessageTextView {
     if !composer.isEditable { composer.isEditable = true }
     return composer
   }
 
-  /// 他面・オーバーレイ表示中の焦点強奪を防ぐため `ownsKeyRouting` 成立時のみ移譲する。
   func applyFocusIfOwned(_ target: NSResponder?, in hostView: HarnessTabHostView?) {
     guard let hostView, hostView.ownsKeyRouting, let window = hostView.window, let target else {
       return
@@ -193,8 +180,6 @@ final class HarnessFocusCoordinator {
     }
   }
 
-  /// 入力欄への着地要求。マウント済みなら即移し、未マウントなら現在焦点をホストへ同期移譲してから
-  /// マウント時の遅延着地（`applyPendingComposerFocusIfOwned`）を待つ（確認カード側との競合を断つ）。
   func requestComposerFocus(in hostView: HarnessTabHostView?) {
     preferComposer()
     if let composer = composerTextView, composer.window != nil {
@@ -206,9 +191,6 @@ final class HarnessFocusCoordinator {
     applyFocusIfOwned(hostView, in: hostView)
   }
 
-  /// 打鍵・貼り付けを受けさせるため入力欄へ焦点を移し、移した入力欄を返す。移すのはホスト面と読み取り専用の選択ビューに
-  /// 焦点があるときだけで、編集可能な欄からは奪わない。未回答の問い合わせがある間と検索欄への着地を待つ間は、確認カードへの答えや
-  /// 検索語のつもりの打鍵が下書きへ入って誤って送信されるのを防ぐため移さない。続けて同じイベントを配送できるよう、入力コンテキストも同期的に切り替える。
   @discardableResult
   func returnFocusToComposerForInput(
     in hostView: HarnessTabHostView?,
@@ -246,7 +228,6 @@ final class HarnessFocusCoordinator {
     return false
   }
 
-  /// マウントされた入力欄へ待機中の着地要求を反映する。
   func applyPendingComposerFocusIfOwned(
     in hostView: HarnessTabHostView?,
     canCompose: Bool,
@@ -259,7 +240,6 @@ final class HarnessFocusCoordinator {
     pendingComposerFocus = false
   }
 
-  /// 遅延着地要求を待機状態にする（問い合わせ全解消でホストへ退避した直後など）。
   func markPendingComposerFocus() {
     pendingComposerFocus = true
   }
@@ -268,7 +248,6 @@ final class HarnessFocusCoordinator {
     pendingComposerFocus = false
   }
 
-  /// キー裁定時の実 `firstResponder` 判定（ウィンドウ不在の単体テスト時のみ `activeFocus` を参照）。
   func responderKind(for event: NSEvent, in hostView: HarnessTabHostView?) -> ResponderKind {
     guard let window = event.window ?? hostView?.window else {
       switch activeFocus {
@@ -282,7 +261,6 @@ final class HarnessFocusCoordinator {
     return classifyResponder(window.firstResponder, in: hostView)
   }
 
-  /// 単体テストおよびプレビュー用に `activeFocus` を明示設定する。
   func setSimulatedFocus(_ focus: ActiveFocus) {
     let previous = activeFocus
     let changed = previous != focus

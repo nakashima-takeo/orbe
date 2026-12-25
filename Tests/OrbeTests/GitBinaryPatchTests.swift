@@ -3,9 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `GitBinaryPatch` の実 git 契約テスト——SHA-1 / SHA-256 両リポジトリでの create・modify・delete、
-/// 特殊文字パス（空白・引用符・バックスラッシュ・タブ・改行・非 ASCII）の C-quoting、
-/// 複数行 base85 `literal`、および 3 種の CAS 不一致 stderr の `.contentMismatch` 分類。
 final class GitBinaryPatchTests: OrbeTestCase {
   func testCreateModifyAndDeleteApplyOnSHA1AndSHA256Repositories() throws {
     for objectFormat in ["sha1", "sha256"] {
@@ -36,7 +33,6 @@ final class GitBinaryPatchTests: OrbeTestCase {
         "C-quoting 済みパスと mode・OID がそのまま index へ入る")
       XCTAssertEqual(run(["cat-file", "blob", ":" + path], nil).stdout, longPayload)
 
-      // 既に存在するパスへの create は CAS 不一致（.contentMismatch）
       let dup = run(["apply", "--cached", "-p1", "--whitespace=nowarn"], create)
       XCTAssertEqual(GitBinaryPatch.classifyApplyFailure(dup), .contentMismatch)
 
@@ -46,7 +42,6 @@ final class GitBinaryPatchTests: OrbeTestCase {
       XCTAssertTrue(run(["apply", "--cached", "-p1", "--whitespace=nowarn"], modify).isSuccess)
       XCTAssertEqual(run(["cat-file", "blob", ":" + path], nil).stdout, Data())
 
-      // oldOid 不一致の modify は CAS 不一致（.contentMismatch）
       let stale = run(["apply", "--cached", "-p1", "--whitespace=nowarn"], modify)
       XCTAssertEqual(GitBinaryPatch.classifyApplyFailure(stale), .contentMismatch)
 
@@ -55,11 +50,9 @@ final class GitBinaryPatchTests: OrbeTestCase {
       XCTAssertTrue(run(["apply", "--cached", "-p1", "--whitespace=nowarn"], delete).isSuccess)
       XCTAssertTrue(run(["ls-files", "-s", "-z"], nil).stdout.isEmpty)
 
-      // 不在パスへの delete は CAS 不一致（.contentMismatch）
       let missing = run(["apply", "--cached", "-p1", "--whitespace=nowarn"], delete)
       XCTAssertEqual(GitBinaryPatch.classifyApplyFailure(missing), .contentMismatch)
 
-      // index が symlink（120000）へ変わった状態への通常ファイル modify（": wrong type"）も .contentMismatch。
       let symOid = run(["hash-object", "-w", "--stdin"], Data("target".utf8)).stdoutText
         .trimmingCharacters(in: .whitespacesAndNewlines)
       XCTAssertTrue(

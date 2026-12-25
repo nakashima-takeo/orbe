@@ -1,25 +1,11 @@
 import Foundation
 
-// MARK: - 変更の書き込み（ステージ・解除・破棄。コミット・取り消しは `GitRepo+Commit`）
-
-/// 押した時点に見えていた破棄（パネルが渡す）。破棄は、各パスの行き先（ゴミ箱か、index の版へ戻すか）がこれと違えば書かない
-/// （→ `discard`）。
 struct GitDiscardContent: Equatable {
-  /// 破棄する行。
   let rows: [GitStatus.Row]
-  /// 行のパスのうち、見えていた status でゴミ箱へ移るもの（`GitStatus.Entry.discardMovesToTrash`。rename の元パスは戻す側）。
   let trashed: Set<String>
 }
 
-/// 利用者が起こす index・作業ツリー・HEAD への書き込み。前段の読みも含めてどの段も `handle` の下で走り、打ち切るかは
-/// その手が決める（`GitRunner.Handle.isAttended`）。順番は呼び出し側（根のサービス）が作る——同じ worktree の index へ
-/// 同時に書けば、git は index.lock で待たずに落ちる。completion は main で返る。
-///
-/// パスはファイル名そのもの（ユーザーのデータ）なので、NUL 区切りの標準入力で渡し、その呼び出しだけ pathspec を
-/// literal にする（`*` `:` を含む名前で別のファイルに当たらない。引数の長さの上限も越えない）。
 extension GitRepo {
-  /// 行をステージする（変更・削除・未追跡のどれでも、作業ツリーの姿を index へ）。含めるパスは呼んだ時点の index と
-  /// 作業ツリーで選び直す（`select`）。
   func stage(
     rows: [GitStatus.Row], handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
@@ -34,8 +20,6 @@ extension GitRepo {
     }
   }
 
-  /// 行のステージを解く（index を HEAD の版へ。初回コミット前なら index から外す）。rename の行は元パスも常に含める
-  /// ——index 側で rename の両側を揃えて戻すため。`restore --staged` は HEAD が無いと落ちるので `reset` を使う。
   func unstage(
     rows: [GitStatus.Row], handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
@@ -44,20 +28,6 @@ extension GitRepo {
       ["reset", "-q"], paths: rows.flatMap(\.paths), handle: handle, completion: completion)
   }
 
-  /// 行の変更を捨てる。含めるパスは呼んだ時点の index と作業ツリーで選び直す（`select`）。
-  /// - 追跡中のパスは作業ツリーを index の版へ戻す（ステージ済みの分は残る）。サブモジュールの中は、利用者の
-  ///   `submodule.recurse` に依らず触れない（従うと中の未コミットの作業を消し、中で作ったコミットから HEAD を戻す）。
-  /// - 未追跡のパスはゴミ箱へ移す（元に戻せる）。戻す前に、戻す場所を塞いでいる未追跡のもの（`blockers`。git の restore
-  ///   はそれを黙って消す）と同じ段で移す——戻した後では、戻したディレクトリが未追跡のパスに当たりうる（塞いでいた親の行・
-  ///   大文字小文字だけ違う名前）。restore が落ちても、それまでに移した分はゴミ箱に在る。
-  /// - intent-to-add（`git add -N`）のパスは、作業ツリーに在れば最初に index から外し、未追跡のパスと同じ段でゴミ箱へ
-  ///   ——index の版は空なので、戻すと中身を失う。作業ツリーから消えたものは index の版（空）へ戻る。
-  ///
-  /// 行き先は観測の status でなく呼んだ時点の index で決め、押した時点に見えていた行き先（`content.trashed`）と照らす——選んだ
-  /// パスのどれかで違えば（監視が届く前に外で `git add`・`git rm --cached` された）、何も書かずに `contentMismatch` で返す。
-  /// 確認を出すか・確認の文の件数は見えていた行き先で決めているので、どちらの向きの食い違いも利用者の判断の外になる。
-  /// ゴミ箱へは裏のスレッドで 1 件ずつ移し、その都度止められたかを見る（件数が多いと main を止めるため）。移せなければ
-  /// 失敗で返し、消さない。
   func discard(
     _ content: GitDiscardContent, handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
@@ -82,7 +52,6 @@ extension GitRepo {
       case .success(let found): intended = found
       }
       let restore = selection.indexed.subtracting(intended)
-      // 塞いでいるもの（`blockers`）はもともとゴミ箱へしか行かないので照らさない。
       guard selection.paths.allSatisfy({ restore.contains($0) != trashed.contains($0) }) else {
         return completion(.contentMismatch)
       }
@@ -102,8 +71,6 @@ extension GitRepo {
     }
   }
 
-  /// ステージ・破棄に含めるパスと、そのうち呼んだ時点の index に載っているもの・サブモジュールとして載っているもの。
-  /// `unmerged` は、その index に競合（stage が 0 でないエントリ）が残っているか。
   struct Selection {
     let paths: [String]
     let indexed: Set<String>
@@ -111,14 +78,6 @@ extension GitRepo {
     let unmerged: Bool
   }
 
-  /// 行から、ステージ・破棄に含めるパスを呼んだ時点の index と作業ツリーで選び直す。
-  /// - 行のパスは、index に在るか作業ツリーに在るときだけ（status を読んだ後に消えた未追跡は含めない——add の pathspec が
-  ///   一致しないと、git は全体を止める）。
-  /// - rename の元パスは、index に在るときだけ。作業ツリー側の rename（`.R`）では元パスは index に在り、その削除が含まれる。
-  ///   ステージ済みの rename（`R.`・`RM`）では元パスは index に無く、そこへ置き直された別の未追跡ファイルを巻き込まない。
-  ///
-  /// index は丸ごと読む——`ls-files` はパスを標準入力で受けられず、引数では長さの上限を越えうる。読みと作業ツリーの
-  /// 確かめは裏のスレッドで済ませる。stage の番号つきで読み、競合が残っているかも同じ読みで答える（コミットが使う）。
   func select(
     _ rows: [GitStatus.Row], handle: GitRunner.Handle,
     completion: @escaping (Result<Selection, GitWriteFailure>) -> Void
@@ -131,7 +90,6 @@ extension GitRepo {
         var indexed = Set<String>()
         var submodules = Set<String>()
         var unmerged = false
-        // `<mode> <object> <stage>\t<path>`
         for entry in listed.stdout.split(separator: 0) {
           guard let tab = entry.firstIndex(of: 0x09) else { continue }
           if tab > entry.startIndex, entry[entry.index(before: tab)] != 0x30 { unmerged = true }
@@ -154,7 +112,6 @@ extension GitRepo {
       }, completion: completion)
   }
 
-  /// `paths` のうち intent-to-add のもの（index の版は空の blob で、作業ツリーとの差は「追加」として出る）。
   private func intentToAdd(
     among paths: Set<String>, handle: GitRunner.Handle,
     completion: @escaping (Result<Set<String>, GitWriteFailure>) -> Void
@@ -173,11 +130,8 @@ extension GitRepo {
       }, completion: completion)
   }
 
-  /// index でサブモジュール（gitlink）のエントリの mode。
   private static let gitlinkMode = Data("160000 ".utf8)
 
-  /// 戻すパス `paths` の場所を塞いでいる未追跡のもの——パスの場所にあるディレクトリ（サブモジュールの場所を除く。同じ名前の
-  /// ディレクトリ・入れ子のリポジトリ）と、ディレクトリでない親の階層（ファイル・symlink に置き換えた親）。裏のスレッドで呼ぶ。
   private func blockers(of paths: Set<String>, submodules: Set<String>) -> [String] {
     var found: [String] = []
     var clear = Set<String>()
@@ -203,14 +157,12 @@ extension GitRepo {
     return found
   }
 
-  /// 裏のスレッドで `paths` を引き、1 件ずつゴミ箱へ移し、その都度止められたかを見る。completion は main で返る。
   func moveToTrash(
     _ paths: @escaping () -> [String], handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
   ) {
     DispatchQueue.global(qos: .userInitiated).async {
       var failure: GitWriteFailure?
-      // 無いパスは、捨てるものが無いので飛ばす——選んだ後に消えたもの・同じ段で先に移したもの（同じパス・その中・大文字小文字だけ違う名前）。
       for url in paths().map(self.url(of:)) where Self.exists(url) {
         guard !handle.isCancelled else {
           failure = .cancelled
@@ -227,7 +179,6 @@ extension GitRepo {
     }
   }
 
-  /// パスの操作。空なら git を起こさずに成功で返す——パスの無い `add -A`・`reset`・`restore`・`rm` は全体に効く。
   func runOnPaths(
     _ args: [String], paths: [String], handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
@@ -244,12 +195,10 @@ extension GitRepo {
     URL(fileURLWithPath: root).appendingPathComponent(relativePath)
   }
 
-  /// symlink を辿らずに在るか（壊れた symlink も在る）。
   private static func exists(_ url: URL) -> Bool {
     (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
   }
 
-  /// symlink を辿らない種類（無ければ nil）。
   private static func fileType(at url: URL) -> FileAttributeType? {
     (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
   }

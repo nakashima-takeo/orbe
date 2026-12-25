@@ -1,6 +1,5 @@
 import Foundation
 
-/// ハーネスの Markdown 変換が、共通の脚注の前処理（`MarkdownFootnotes`）を使う口。
 extension HarnessMarkdown {
   typealias SourceIndex = MarkdownFootnotes.SourceIndex
 

@@ -1,16 +1,7 @@
 import AppKit
 
-/// PR のパネルの変更ファイルの列の源——`PrPanel` の行の組を行の列（`RowList`）へ渡し、列の操作をパネルの操作へ届ける。行の
-/// 確認済みは、描くたびに PR ごとの状態から読む。「概要」の行はツリーの行の高さに下の空きを足した高さ、ほかの行はツリーの
-/// 行の高さ。
-///
-/// キーと焦点はソース管理の変更の列と同じ型: ↑↓ は「概要」・フォルダ・ファイル行を渡って、ファイル行なら PR の diff を、
-/// 「概要」なら概要を本体に出し（押している間は出さず、離したら出す）、← → はフォルダの開閉と親・子への移動、Enter は
-/// ファイル行を開いて本文へ（フォルダは開閉、「概要」は概要を出す）、Esc は選択を外す。ファイル行のシングルクリックは選んで
-/// 開き、ダブルクリックは開いて本文へ。フォルダのクリックは開閉。
 final class PrListSource: RowListSource {
   let panel: PrPanel
-  /// 行の文言の言語（列を載せる view が環境から写す）。
   var language = Language.systemDefault
 
   init(panel: PrPanel) {
@@ -73,7 +64,6 @@ final class PrListSource: RowListSource {
     panel.select(layout.id(at: row))
   }
 
-  /// ファイルの行だけに出す。
   func menu(for row: Int, in layout: PrLayout) -> RowListMenu<PrLayout>? {
     guard case .file(let path, _, _) = layout.items[row] else { return nil }
     let state = panel.state
@@ -84,9 +74,6 @@ final class PrListSource: RowListSource {
     }
   }
 
-  // MARK: - 行の中身
-
-  /// 行 `item` を描くのに要る、行の組の外の事実（確認済みの数・ツリーで見せているか・ファイルのコメントの数）。
   private func facts(of item: PrLayout.Item) -> PrRowView.Facts {
     let state = panel.state
     let viewed =
