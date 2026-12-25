@@ -74,6 +74,9 @@ extension JobDefinitionTests {
       (Fixture.command("b", ["resources": ["a b"]]), ".resources[0]"),
       (Fixture.command(String(repeating: "x", count: 65)), ".id"),
       (Fixture.program("b", "npm test", []), ".command"),
+      (Fixture.program("b", "~/bin/check", []), ".command"),
+      (Fixture.command("b", ["cwd": "~"]), ".cwd"),
+      (Fixture.command("b", ["cwd": "~/repo"]), ".cwd"),
       (["id": "b", "kind": "command"], ""),
       (Fixture.command("b", ["command": "ls"]), ""),
       (["id": "b", "kind": "harness"], ".prompt"),
@@ -100,6 +103,10 @@ extension JobDefinitionTests {
         ".intervalSeconds"
       ),
       (
+        ["kind": "watchCommand", "command": "~/bin/x", "intervalSeconds": 60, "on": "succeeded"],
+        ".command"
+      ),
+      (
         [
           "kind": "schedule", "cooldownSeconds": 60,
           "rule": ["kind": "cron", "expression": "0 9 * * *"],
@@ -115,7 +122,7 @@ extension JobDefinitionTests {
       try Fixture.places(
         Fixture.job(steps: [
           Fixture.command(String(repeating: "x", count: 64)),
-          Fixture.program("b", "/Applications/My Tool.app/run", []),
+          Fixture.program("b", "/Applications/My Tool.app/run", ["~/x"], ["cwd": "./~"]),
         ])), [])
   }
 
