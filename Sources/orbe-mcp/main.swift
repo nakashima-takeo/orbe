@@ -57,7 +57,7 @@ let output = NSLock()
 let callsInBackground = DispatchGroup()
 
 func send(_ obj: [String: Any]) {
-  guard let data = try? JSONSerialization.data(withJSONObject: obj),
+  guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]),
     let line = String(data: data, encoding: .utf8)
   else { return }
   output.withLock {

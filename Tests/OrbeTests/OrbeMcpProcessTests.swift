@@ -68,6 +68,18 @@ final class OrbeMcpProcessTests: OrbeTestCase {
     }
   }
 
+  func testEveryLaunchListsTheToolsInTheSameText() {
+    let request = #"{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}"#
+    let lists = (1...2).map { _ in
+      ControlProcess.run(
+        ControlProcess.executable("orbe-mcp"), [], env: ControlProcess.childEnv(),
+        stdin: request + "\n"
+      ).stdout
+    }
+    XCTAssertTrue(lists[0].contains("job_guide"), lists[0])
+    XCTAssertTrue(lists[0] == lists[1], "起動のたびに、並びが変わる")
+  }
+
   /// `tools/list` の description が写す既定・上限は control の正本（`WaitTimeout` / `SessionLogLimits`）と
   /// 同じ値。AI が timeoutMs・limit・一度に戻す件数を決める唯一の情報源なので、写しが古いと省略時の
   /// 待ち時間を誤って見積もり、上限を超えた要求を組む。数字の直後の区切りまで含めて比べる——部分一致だと
