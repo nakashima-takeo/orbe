@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// ハーネスストリーム Assistant 本文の Markdown 専用トークン（色・タイポ・寸法・SwiftUI ミラー）。
+/// ハーネスストリーム Assistant 本文の Markdown 専用トークン（色と SwiftUI ミラー・タイポ・寸法）。
 extension Theme.Color {
   /// インラインコードの淡紫地と 1px 枠。
   static let harnessMdInlineCodeBg = harnessDynAB(
@@ -152,12 +152,4 @@ extension ThemeColors {
   var harnessMdLinkUnderline: Color { Color(nsColor: Theme.Color.harnessMdLinkUnderline) }
   var harnessMdCheckEmptyBg: Color { Color(nsColor: Theme.Color.harnessMdCheckEmptyBg) }
   var harnessMdCheckEmptyBorder: Color { Color(nsColor: Theme.Color.harnessMdCheckEmptyBorder) }
-}
-
-extension ThemeFonts {
-  var harnessMdInlineCode: Font { Font(Theme.Typography.harnessMdInlineCode as CTFont) }
-  var harnessMdCode: Font { Font(Theme.Typography.harnessMdCode as CTFont) }
-  var harnessMdCodeHeader: Font { Font(Theme.Typography.harnessMdCodeHeader as CTFont) }
-  var harnessMdCopyButton: Font { Font(Theme.Typography.harnessMdCopyButton as CTFont) }
-  var harnessMdListNumber: Font { Font(Theme.Typography.harnessMdListNumber as CTFont) }
 }

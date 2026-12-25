@@ -10,7 +10,7 @@ final class LineShaperTests: XCTestCase {
   private let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular) as CTFont
 
   private func source(_ string: String) -> LineShaper.Source {
-    LineShaper.source(row: 0, in: TextRope(string)).source
+    LineShaper.source(fieldRow: 0, in: TextRope(string)).source
   }
 
   private var cell: CGFloat {
@@ -20,8 +20,9 @@ final class LineShaperTests: XCTestCase {
   /// 行は `\n` で割り、行末の `\r` は描かない（途中の `\r` は記号で見せる）。
   func testTrailingCarriageReturnIsNotDrawn() {
     let text = TextRope("ab\r\ncd\r\n")
-    XCTAssertEqual(LineShaper.source(row: 0, in: text).source.length, 2)
-    XCTAssertEqual(LineShaper.display(LineShaper.source(row: 1, in: text).source).units.count, 2)
+    XCTAssertEqual(LineShaper.source(fieldRow: 0, in: text).source.length, 2)
+    XCTAssertEqual(
+      LineShaper.display(LineShaper.source(fieldRow: 1, in: text).source).units.count, 2)
     XCTAssertEqual(
       Array(LineShaper.display(source("a\rb")).units), [0x61, 0x240D, 0x62], "途中の CR は ␍")
   }
@@ -32,7 +33,7 @@ final class LineShaperTests: XCTestCase {
     let long = String(repeating: "x", count: LineShaper.headLimit + 5)
     let text = TextRope(long + "\r\n" + long + "\n" + long + "\r")
     for row in 0..<3 {
-      let line = LineShaper.source(row: row, in: text).source
+      let line = LineShaper.source(fieldRow: row, in: text).source
       XCTAssertEqual(line.length, LineShaper.headLimit + 5, "行 \(row) の長さ")
       XCTAssertEqual(line.head.count, LineShaper.headLimit, "行 \(row) の読む先頭")
     }
@@ -83,7 +84,8 @@ final class LineShaperTests: XCTestCase {
   }
 
   private func x(_ column: Int, _ string: String, tab: CGFloat) -> CGFloat {
-    LineShaper.shape(source(string), font: font, tabWidth: tab).carets.x(column)
+    LineShaper.shape(source(string), font: font, tabWidth: tab).carets.x(
+      at: ShownOffset(column))
   }
 
   /// タブはインデント単位の桁まで空ける（次のタブ位置へ）。
@@ -135,7 +137,8 @@ final class LineShaperTests: XCTestCase {
       let map = CaretMap(line, width: width)
       for offset in 0...(string as NSString).length {
         let primary = CTLineGetOffsetForStringIndex(line, offset, nil)
-        XCTAssertEqual(map.x(offset), primary, accuracy: 0.01, "\(string) の位置 \(offset)")
+        XCTAssertEqual(
+          map.x(at: ShownOffset(offset)), primary, accuracy: 0.01, "\(string) の位置 \(offset)")
       }
     }
   }
@@ -154,13 +157,16 @@ final class LineShaperTests: XCTestCase {
       let fast = shaped.carets
       let reference = CaretMap(shaped.line, width: shaped.width)
       XCTAssertEqual(fast.count, reference.count)
-      for offset in 0...fast.count {
-        XCTAssertEqual(fast.x(offset), reference.x(offset), "\(string.prefix(20)) の位置 \(offset)")
-      }
-      for (from, to) in [(0, fast.count), (1, 3), (2, 2), (fast.count / 2, fast.count)] {
+      let count = ShownOffset(fast.count)
+      for offset in 0...count {
         XCTAssertEqual(
-          fast.segments(from: from, to: to), reference.segments(from: from, to: to),
-          "\(string.prefix(20)) の \(from)..<\(to)")
+          fast.x(at: offset), reference.x(at: offset), "\(string.prefix(20)) の位置 \(offset)")
+      }
+      let middle = ShownOffset(fast.count / 2)
+      for range in [0..<count, 1..<3, 2..<2, middle..<count] {
+        XCTAssertEqual(
+          fast.segments(in: range), reference.segments(in: range),
+          "\(string.prefix(20)) の \(range)")
       }
     }
     for string in ["é", "a😀", "ab שלום"] {
@@ -177,15 +183,15 @@ final class LineShaperTests: XCTestCase {
   /// 並び全体は 1 つの区間、左から右の字だけなら 1 つの区間。
   func testSelectionSegmentsSplitAroundRightToLeftRuns() {
     let map = LineShaper.shape(source("ab שלום cd"), font: font, tabWidth: 0).carets
-    XCTAssertGreaterThan(map.x(4), map.x(5), "右から左の並びの中は位置が進むと左へ")
-    let hebrew = map.segments(from: 3, to: 5)
+    XCTAssertGreaterThan(map.x(at: 4), map.x(at: 5), "右から左の並びの中は位置が進むと左へ")
+    let hebrew = map.segments(in: 3..<5)
     XCTAssertEqual(hebrew.count, 1)
-    XCTAssertEqual(hebrew.first?.lowerBound ?? -1, map.x(5), accuracy: 0.01)
-    XCTAssertGreaterThan(hebrew.first?.upperBound ?? 0, map.x(4))
-    let crossing = map.segments(from: 1, to: 5)
+    XCTAssertEqual(hebrew.first?.lowerBound ?? -1, map.x(at: 5), accuracy: 0.01)
+    XCTAssertGreaterThan(hebrew.first?.upperBound ?? 0, map.x(at: 4))
+    let crossing = map.segments(in: 1..<5)
     XCTAssertEqual(crossing.count, 2, "b と空白、ש ל は離れた 2 つの区間")
-    XCTAssertEqual(map.segments(from: 0, to: 2).count, 1)
-    XCTAssertEqual(map.segments(from: 0, to: 10).count, 1, "行全体は 1 つ")
+    XCTAssertEqual(map.segments(in: 0..<2).count, 1)
+    XCTAssertEqual(map.segments(in: 0..<10).count, 1, "行全体は 1 つ")
   }
 
   /// 和文の約物を詰めず、和文と英数字の間も空けない——約物が続く所と、和文と英数字の境を含む行で、どの字の左端の x も、
@@ -197,7 +203,7 @@ final class LineShaperTests: XCTestCase {
     let stops = shaped.stops
     var expected: CGFloat = 0
     for (offset, character) in string.enumerated() {
-      let x = try? XCTUnwrap(stops.offsets.firstIndex(of: offset).map { stops.xs[$0] })
+      let x = try? XCTUnwrap(stops.offsets.firstIndex(of: ShownOffset(offset)).map { stops.xs[$0] })
       XCTAssertEqual(x ?? -1, expected, accuracy: 0.01, "\(character)（位置 \(offset)）の x")
       expected += LineShaper.shape(String(character), font: font).width
     }
@@ -243,11 +249,13 @@ final class LineShaperTests: XCTestCase {
   private func placed(_ character: String, after before: String) -> (
     fonts: [CTFont], width: CGFloat
   ) {
-    let range = (before as NSString).length..<(before + character as NSString).length
+    let range =
+      ShownOffset(
+        (before as NSString).length)..<ShownOffset((before + character as NSString).length)
     let shaped = LineShaper.shape(source(before + character), font: font, tabWidth: 0)
     let fonts = shaped.runs.filter { $0.offsets.contains(where: range.contains) }.map(\.font)
     let carets = shaped.carets
-    return (fonts, carets.x(range.upperBound) - carets.x(range.lowerBound))
+    return (fonts, carets.x(at: range.upperBound) - carets.x(at: range.lowerBound))
   }
 
   /// 返信の欄の字（行の組版の規則）と、投稿されたコメントの字（絵の差し込みの字の組版）は、同じ字体で同じ文を組むと、
@@ -261,14 +269,15 @@ final class LineShaperTests: XCTestCase {
     let field = LineShaper.shape(source(string), font: sans as CTFont, tabWidth: 0).carets
     let posted = ZoneTextLayout.line([ZoneTextRun(string, font: sans, color: .black)])
     for offset in 0...(string as NSString).length {
-      XCTAssertEqual(field.x(offset), posted.x(of: offset), accuracy: 0.01, "位置 \(offset) の x")
+      XCTAssertEqual(
+        field.x(at: ShownOffset(offset)), posted.x(of: offset), accuracy: 0.01, "位置 \(offset) の x")
     }
   }
 
   /// 1 行で描くのは 10000 単位まで（書記素の境で切る）。残りは描かず、その数を返す。行の中身は先頭しか読まない。
   func testLongLinesStopAtTheLimitOnAGraphemeBoundary() {
     let long = String(repeating: "a", count: 9_999) + "👍🏽" + String(repeating: "b", count: 500_000)
-    let line = LineShaper.source(row: 0, in: TextRope(long)).source
+    let line = LineShaper.source(fieldRow: 0, in: TextRope(long)).source
     XCTAssertLessThan(line.head.count, 10_100, "先頭しか読まない")
     let units = LineShaper.display(line).units
     let omitted = LineShaper.display(line).omitted
@@ -277,7 +286,7 @@ final class LineShaperTests: XCTestCase {
     let shaped = LineShaper.shape(line, font: font, tabWidth: cell * 4)
     XCTAssertEqual(shaped.omitted, omitted)
     let thai = String(repeating: "a", count: 9_999) + "กำ" + String(repeating: "b", count: 100)
-    let thaiLine = LineShaper.source(row: 0, in: TextRope(thai)).source
+    let thaiLine = LineShaper.source(fieldRow: 0, in: TextRope(thai)).source
     XCTAssertEqual(LineShaper.display(thaiLine).units.count, 9_999, "タイ語の SARA AM も書記素ごと")
   }
 }

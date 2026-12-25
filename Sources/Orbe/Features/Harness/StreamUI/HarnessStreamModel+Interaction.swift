@@ -7,6 +7,7 @@ extension HarnessStreamModel {
     focusCoordinator.onActiveFocusChange = { [weak self] previous, next in
       guard let self else { return }
       self.composer.setComposerFocused(next == .composer)
+      self.search.bar.focused = next == .search
       if next == .dock, previous != .dock, self.hasActiveInquiry {
         self.inquiryDock.armConfirmGuard()
       }
@@ -23,7 +24,10 @@ extension HarnessStreamModel {
   func cancelBackgroundWork() {
     composer.cancelBackgroundWork()
     turnSpine.cancelBackgroundWork()
+    search.cancelBackgroundWork()
     codeHighlightStore.cancelAll()
+    fileReferenceStore.cancelAll()
+    disposeScrollLatches()
   }
 
   func resolvedCwdPath() -> String {
@@ -149,14 +153,16 @@ extension HarnessStreamModel {
     }
   }
 
-  /// 問い合わせ 0→1 到着時の第 1 ガード。下書き・変換中は最小入力欄を維持し、テキスト選択中は選択を保護し、
-  /// 空・非変換・非選択のときだけ確認カード単体へ畳んで自動着地（未マウント／オーバーレイ中は遅延着地）する。
+  /// 問い合わせ 0→1 到着時の第 1 ガード。下書き・変換中は最小入力欄を維持し、テキスト選択中は選択を、検索欄に焦点がある間は焦点を保護し、
+  /// それ以外のときだけ確認カード単体へ畳んで自動着地（未マウント／オーバーレイ中は遅延着地）する。
   private func handleInquiryArrival(in hostView: HarnessTabHostView?) {
     if !composer.draft.isEmpty || composer.isComposing {
       updateComposerExpandedDuringInquiry(true)
       return
     }
-    if HarnessFocusCoordinator.hasActiveHarnessTextSelection(in: hostView) {
+    if HarnessFocusCoordinator.hasActiveHarnessTextSelection(in: hostView)
+      || focusCoordinator.holdsSearchFocus(in: hostView)
+    {
       focusCoordinator.clearPendingAutoDockLanding()
       updateComposerExpandedDuringInquiry(false)
       return
@@ -191,8 +197,8 @@ extension HarnessStreamModel {
       showsComposerInput: showsComposerInput,
       isComposerDraftEmpty: composer.draft.isEmpty,
       isComposerComposing: composer.isComposing,
-      hasActiveHarnessTextSelection: HarnessFocusCoordinator.hasActiveHarnessTextSelection(
-        in: boundBody?.hostView)
+      hasActiveHarnessTextSelection: !focusCoordinator.holdsSearchFocus(in: boundBody?.hostView)
+        && HarnessFocusCoordinator.hasActiveHarnessTextSelection(in: boundBody?.hostView)
     )
   }
 
@@ -208,6 +214,11 @@ extension HarnessStreamModel {
   func focusComposer() {
     guard canCompose, showsComposerInput else { return }
     focusCoordinator.requestComposerFocus(in: boundBody?.hostView)
+  }
+
+  /// 落とされたファイルのパスを入力欄へ入れられるか（入力欄が編集でき、`window` に表示されている）。
+  func canReceiveFileDrop(in window: NSWindow) -> Bool {
+    canCompose && showsComposerInput && focusCoordinator.composerTextView?.window === window
   }
 
   func focusInquiryDock() {

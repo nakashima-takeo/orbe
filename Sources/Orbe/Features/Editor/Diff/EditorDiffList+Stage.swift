@@ -28,6 +28,11 @@ extension EditorDiffList {
         color: Theme.Color.accentPrimary, width: Theme.Layout.editorResizeHighlight))
   }
 
+  /// 面 `surface` を見せている、用意している区画の差分 1 つ。
+  func diff(on surface: any TextSurface) -> EditorDiff? {
+    prepared.values.first { $0.newSurface === surface || $0.oldSurface === surface }
+  }
+
   /// 変更行の番号列で選択操作があった。
   func numberSelectDidOccur(
     _ event: NumberSelectEvent, key: EditorDiff.Key, surface: any TextSurface
@@ -92,11 +97,19 @@ extension EditorDiffList {
     onLineSelectionChange?(.cleared(compensateScroll: true))
   }
 
+  /// 変更行選択と起点を、載っている並びの対の両側へ広げる（選んだ行の数は変わらない）。
+  func joinSelectedPairs() {
+    guard let selection = lineSelection, let plan = prepared[selection.key]?.applied?.plan else {
+      return
+    }
+    lineSelection = selection.joiningPairs(in: plan.lines(for: selection.bucket))
+  }
+
   /// 選択バナーのボタンから選択行全体に対する操作を発行する。
   func performSelectedAction(_ operation: DiffStageAction.Operation) {
     guard let selection = lineSelection, !selection.isEmpty else { return }
     let action = DiffStageAction(
-      bucket: selection.bucket, operation: operation, selection: selection.patchSelection)
+      bucket: selection.bucket, operation: operation, selection: selection)
     onStageAction?(selection.key, action)
   }
 

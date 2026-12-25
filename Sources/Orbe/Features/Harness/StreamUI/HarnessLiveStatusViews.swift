@@ -98,11 +98,12 @@ struct HarnessLiveShimmerText: View {
   let isStatic: Bool
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.harnessTextMetrics) private var textMetrics
 
   var body: some View {
     if reduceMotion || isStatic {
       Text(verbatim: text)
-        .font(Font.theme.harnessLivePhase)
+        .font(textMetrics.font(Theme.Typography.harnessLivePhase))
         .foregroundStyle(Color.theme.textSecondary)
     } else {
       TimelineView(.animation) { context in
@@ -115,7 +116,7 @@ struct HarnessLiveShimmerText: View {
         let base = Color.theme.textSecondary
         let peak = Color.theme.textPrimary
         Text(verbatim: text)
-          .font(Font.theme.harnessLivePhase)
+          .font(textMetrics.font(Theme.Typography.harnessLivePhase))
           .foregroundStyle(
             LinearGradient(
               stops: [
@@ -139,6 +140,8 @@ struct HarnessElapsedTimeText: View {
   let startedAt: Date
   let fixedNow: Date?
 
+  @Environment(\.harnessTextMetrics) private var textMetrics
+
   var body: some View {
     if let fixedNow {
       label(now: fixedNow)
@@ -151,7 +154,7 @@ struct HarnessElapsedTimeText: View {
 
   private func label(now: Date) -> some View {
     Text(verbatim: Self.format(since: startedAt, now: now))
-      .font(Font.theme.harnessLiveElapsed)
+      .font(textMetrics.font(Theme.Typography.harnessLiveElapsed))
       .foregroundStyle(Color.theme.harnessTextSubtle)
   }
 
@@ -175,6 +178,7 @@ struct HarnessStreamLiveInlineView: View {
   let onShowsInlineChange: (Bool) -> Void
 
   @Environment(\.localization) private var localization
+  @Environment(\.harnessTextMetrics) private var textMetrics
 
   var body: some View {
     let activity = stream.liveActivity
@@ -198,8 +202,10 @@ struct HarnessStreamLiveInlineView: View {
 
   private func row(_ presentation: HarnessLiveStatusPresentation) -> some View {
     HStack(spacing: Theme.Layout.harnessLiveInlineGap) {
-      StatusGlyphView(kind: .working, size: Theme.Layout.harnessLiveInlineGlyphSize)
-        .fixedSize()
+      StatusGlyphView(
+        kind: .working, size: textMetrics.length(Theme.Layout.harnessLiveInlineGlyphSize)
+      )
+      .fixedSize()
       HarnessLiveShimmerText(
         text: localization.string(presentation.phaseKey),
         isStatic: stream.previewNow != nil
@@ -210,7 +216,8 @@ struct HarnessStreamLiveInlineView: View {
         Text(verbatim: detail)
           .font(
             presentation.detailIsMono
-              ? Font.theme.harnessLiveDetailCode : Font.theme.harnessLiveDetailProse
+              ? textMetrics.font(Theme.Typography.harnessLiveDetailCode)
+              : textMetrics.font(Theme.Typography.harnessLiveDetailProse)
           )
           .foregroundStyle(Color.theme.textMuted)
           .lineLimit(1)

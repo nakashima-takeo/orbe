@@ -133,8 +133,10 @@ extension EditorDiffList {
   /// 中断時に決め直す）。
   /// 1. キーの行き先の区画の差分で、主（キーを受ける）入力欄がある面——主の入力欄の部品が前に寄せたときと替わったか、行き先が
   ///    並びから外れたときだけ（見せ方を替えれば、替わったものとして扱う）。最後に押した側が、置き直すたびに欄の側へ戻されない。
-  /// 2. 行き先が並びから外れていれば、最後に行き先だった区画の同じ側の面（並列でなくなれば新しい側）。
-  /// 3. それも無ければ、見えている中で先頭の、面を持てる区画の新しい側の面（→ `firstVisibleKeySurface`）。
+  /// 2. 行き先が並びから外れていれば、最後に行き先だった区画の同じ側の面（並列でなくなれば新しい側）。その区画の差分が揃うのを
+  ///    待っている間は決めない（→ `awaitsDiff`）——編集していたファイルへの打鍵が、先に揃った別のファイルに入らない。
+  /// 3. その区画が面を持てなければ（行き先だった区画が無いときも）、見えている中で先頭の、面を持てる区画の新しい側の面
+  ///    （→ `firstVisibleKeySurface`）。
   func settleKey() {
     let current = stack.keySurface
     let field = keyDiff?.comments?.primaryField
@@ -153,6 +155,7 @@ extension EditorDiffList {
         return
       }
     }
+    if let keySection, awaitsDiff(of: keySection) { return }
     if let surface = firstVisibleKeySurface() { stack.keySurface = surface }
   }
 
@@ -160,19 +163,21 @@ extension EditorDiffList {
   /// 揃うまでは nil——行き先が、差分の揃う順に依らない。
   private func firstVisibleKeySurface() -> (any TextSurface)? {
     for id in stack.visibleSections {
-      guard let key = id.base as? EditorDiff.Key, !isCollapsed(key), !failed.contains(key) else {
+      guard let key = id.base as? EditorDiff.Key, !isCollapsed(key) else { continue }
+      if awaitsDiff(of: key) { return nil }
+      guard let diff = prepared[key], diff.content == .ready, let surface = diff.newSurface else {
         continue
       }
-      guard let diff = prepared[key] else { return nil }
-      switch diff.content {
-      case .loading: return nil
-      case .unavailable: continue
-      case .ready:
-        guard let surface = diff.newSurface else { continue }
-        return isMounted(surface) ? surface : nil
-      }
+      return isMounted(surface) ? surface : nil
     }
     return nil
+  }
+
+  /// 区画 `key` の差分が揃うのを待っている——これから用意するか、読み込み中（畳んだ・作れなかった・表示できない区画は、待っても
+  /// 面を持たないので false）。
+  private func awaitsDiff(of key: EditorDiff.Key) -> Bool {
+    guard !isCollapsed(key), !failed.contains(key) else { return false }
+    return prepared[key].map { $0.content == .loading } ?? true
   }
 
   /// 面 `surface` が見せている区画の中身に載っている。
@@ -185,7 +190,7 @@ extension EditorDiffList {
   }
 
   /// 利用者の操作により、未完了の見せる頼みを捨てる（強調は時間まで残す）。
-  func cancelPendingReveal() {
+  private func cancelPendingReveal() {
     revealing = nil
     pendingReveal = nil
     for diff in prepared.values { diff.userDidInput() }

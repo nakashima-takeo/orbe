@@ -202,6 +202,7 @@ final class HarnessTabBody {
     hostView.streamModel?.cancelBackgroundWork()
     hostView.focusTarget = nil
     hostView.onHarnessKeyEquivalent = nil
+    hostView.onHarnessFaceAction = nil
     hostView.onHarnessKeyDown = nil
   }
 

@@ -210,7 +210,11 @@ extension EditorDiffList {
   /// 差分 1 つ `diff` を区画 `key` の中身にする——区画の軽い状態を渡し、知らせを結び、見ていれば見させ、見せていれば見せる。
   func attach(_ diff: EditorDiff, _ key: EditorDiff.Key) {
     diff.isListed = shape == .files
-    diff.isAtTop = { [weak self] in self?.stack.visibleSections.first == AnyHashable(key) }
+    diff.holdsTop = { [weak self] in
+      guard let stack = self?.stack else { return false }
+      return stack.visibleSections.first == AnyHashable(key)
+        && stack.anchorSection == AnyHashable(key)
+    }
     if let folding = foldings[key] { diff.folding = folding }
     diff.onFoldsOpen = { [weak self] folding in self?.foldings[key] = folding }
     diff.onPresentationChange = { [weak self] in self?.diffDidChange() }
@@ -233,6 +237,7 @@ extension EditorDiffList {
     if let comments = diff.comments {
       comments.stack = stack
       comments.writes = commentWrites(of: key)
+      comments.onCommentMenu = { [weak self] target in self?.onCommentMenu?(target) }
     }
     prepared[key] = diff
     if watching { diff.beginWatching() }
@@ -263,6 +268,7 @@ extension EditorDiffList {
     diff.onRevealFail = nil
     diff.onRevealSurface = nil
     diff.comments?.stack = nil
+    diff.comments?.onCommentMenu = nil
     onRelease?(diff)
   }
 

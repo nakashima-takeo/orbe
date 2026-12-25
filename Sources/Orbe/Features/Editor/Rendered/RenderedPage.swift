@@ -22,7 +22,9 @@ struct RenderedPage {
     func read(_ name: String) -> String? {
       try? String(contentsOf: directory.appendingPathComponent(name), encoding: .utf8)
     }
-    let scripts = ["rebuild.js", "view.js", "position.js", "find.js"].map(read)
+    let scripts = [
+      "rebuild.js", "remote.js", "view.js", "position.js", "find.js", "picture.js",
+    ].map(read)
     guard let html = read("index.html"), let css = read("rendered.css"),
       !scripts.contains(nil)
     else { return nil }
@@ -38,14 +40,16 @@ struct RenderedPage {
 
   // MARK: - 読み込みの規則
 
-  /// すべての読み込みを止め、殻のページとその CSS・手元の画像・`https` の画像だけを、それぞれの種別に限って通す。`https` の
-  /// 要求には Cookie を付けない。
+  /// すべての読み込みを止め、殻のページとその CSS・文書の絵・手元の画像・`https` の画像だけを、それぞれの種別に限って通す。
+  /// `https` の要求には Cookie を付けない。
   static let rules = """
     [{"trigger": {"url-filter": ".*"}, "action": {"type": "block"}},
      {"trigger": {"url-filter": "^\(scheme)://rendered/$", "resource-type": ["document"]},
       "action": {"type": "ignore-previous-rules"}},
      {"trigger": {"url-filter": "^\(scheme)://rendered/[a-z]+[.]css$",
                   "resource-type": ["style-sheet"]},
+      "action": {"type": "ignore-previous-rules"}},
+     {"trigger": {"url-filter": "^\(scheme)://rendered/picture/", "resource-type": ["image"]},
       "action": {"type": "ignore-previous-rules"}},
      {"trigger": {"url-filter": "^\(scheme)://rendered/image/", "resource-type": ["image"]},
       "action": {"type": "ignore-previous-rules"}},
@@ -84,7 +88,11 @@ struct RenderedPage {
     --body-size: \(Theme.Typography.editorRenderedBody.pointSize)px; \
     --body-leading: \(Theme.Typography.editorRenderedBodyLineHeight); \
     --code-size: \(Theme.Typography.editorCode.pointSize)px; \
-    --code-leading: \(Theme.Typography.editorLineHeight)px;
+    --code-leading: \(Theme.Typography.editorLineHeight)px; \
+    --picture-pad: \(Theme.Layout.editorRenderedPicturePad)px; \
+    --check: \(Theme.Layout.editorRenderedCheck)px; \
+    --message-title-size: \(Theme.Typography.editorEmptyTitle.pointSize)px; \
+    --message-lead-size: \(Theme.Typography.editorEmptyText.pointSize)px;
     """
   }
 
@@ -94,6 +102,7 @@ struct RenderedPage {
         ("ground", Theme.Color.bgBase),
         ("text", Theme.Color.editorText),
         ("strong", Theme.Color.textPrimary),
+        ("secondary", Theme.Color.textSecondary),
         ("muted", Theme.Color.editorMuted),
         ("link", Theme.Color.accentBright),
         ("line", Theme.Color.surface1),
@@ -103,6 +112,8 @@ struct RenderedPage {
         ("selection", Theme.Color.editorSelection),
         ("find", Theme.Color.editorFindMatch),
         ("find-current", Theme.Color.editorFindMatchCurrent),
+        ("check-dark", Theme.Color.editorRenderedCheckDark),
+        ("check-light", Theme.Color.editorRenderedCheckLight),
       ]
       + SyntaxRole.allCases.map {
         ("role-\($0.rawValue)", Theme.Color.syntaxRoleColors[$0] ?? Theme.Color.editorText)

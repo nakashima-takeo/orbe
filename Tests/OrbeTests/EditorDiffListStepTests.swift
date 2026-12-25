@@ -130,6 +130,8 @@ private final class StackRecorder: SurfaceStack {
 
   var visibleSections: [AnyHashable] { inner.visibleSections }
   var nearbySections: [AnyHashable] { inner.nearbySections }
+  var anchorSection: AnyHashable? { inner.anchorSection }
+  func userDidInput() { inner.userDidInput() }
   func scroll(toSection id: AnyHashable, motion: ScrollMotion) {
     inner.scroll(toSection: id, motion: motion)
   }

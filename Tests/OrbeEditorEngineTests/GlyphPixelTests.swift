@@ -154,7 +154,7 @@ final class GlyphPixelTests: EngineTestCase {
 
   /// 行 `row` を役割の色で塗った文字列。
   private func line(_ row: Int, _ content: SurfaceContent, _ r: Reference) -> NSAttributedString {
-    let (source, start) = LineShaper.source(row: row, in: content.text)
+    let (source, start) = LineShaper.source(fieldRow: row, in: content.text)
     let attributed = NSMutableAttributedString(
       string: content.text.substring(NSRange(location: start, length: source.length)),
       attributes: [

@@ -6,8 +6,9 @@ import simd
 /// スクロール——main の操作（区間を見せる・俯瞰の操作で決めた位置）と、取引の終わりに当てる見せ方（指の出来事とスクロールだけのキーは並びが受ける）。
 /// 位置は載っている並びのもので、載っていない面への位置の操作は何もしない。
 extension MetalTextSurface {
-  /// 利用者が面を操作した（スクロール・押下・打鍵）ことを載せる側へ知らせる。
+  /// 利用者が面を操作したことを、載っている並びと、面の受け手へ知らせる。
   func userDidInput() {
+    stack?.userDidInput()
     delegate?.surfaceDidReceiveUserInput(self)
   }
 
@@ -132,8 +133,9 @@ extension MetalTextSurface {
     let current = p.y / lineHeight
     let first = policy.firstLine(
       showing: span, first: current, visible: view.limits.viewport.y / lineHeight)
-    // 方針が動かさないときは今の先頭をそのまま返すので、置き直さない（行高との往復で 1ulp ずれた位置を置くと、端を越えて
-    // 見せている間の位置が端へ収められる）。ただし進行中のなめらかな送りは、一瞬の指示でその位置に止める。
+    // 方針が動かさないときは今の先頭をそのまま返すので、範囲を見せる取引（→ `Transaction.revealsRange`）のほかは置き直さない
+    // （行高との往復で 1ulp ずれた位置を置くと、端を越えて見せている間の位置が端へ収められる）。ただし進行中のなめらかな送りは、
+    // 一瞬の指示でその位置に止める。
     if first != current { p.y = first * lineHeight }
     return p == now && !stopsGlide ? nil : p
   }

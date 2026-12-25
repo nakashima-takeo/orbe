@@ -1,5 +1,6 @@
-// 整形した文書を描く側。中身の差し替え・コードの色・見出しへの移動・リンクのクリックとホバー・選択の知らせ・読めない画像の代替・
-// 変わった画像の読み直しを行う（位置は position.js、検索は find.js）。リンクを開くかなどの判断は Swift 側に置く。
+// 整形した文書を描く側。中身の差し替え・コードの色・見出しへの移動・リンクと枠のクリックとホバー・選択の知らせ・読めない画像の
+// 代替・変わった画像の読み直しを行う（外部の画像は remote.js、位置は position.js、検索は find.js）。リンクを開くか、外部の画像を
+// 取得してよいかなどの判断は、Swift 側に置く。
 const OrbeView = (() => {
   "use strict";
 
@@ -35,12 +36,21 @@ const OrbeView = (() => {
   }
 
   // 見えている要素 `old` を `next` に替える。
-  function swap(old, next) {
-    for (const block of shown.blocks) {
-      block.nodes = block.nodes.map((node) => (node === old ? next : node));
+  function exchange(old, next) {
+    if (old.parentNode === main) {
+      for (const block of shown.blocks) {
+        block.nodes = block.nodes.map((node) => (node === old ? next : node));
+      }
     }
     old.replaceWith(next);
-    textDidChange();
+  }
+
+  // 読めなかった画像 `image` の代わりに置く、代替テキスト。
+  function alternative(image) {
+    const { alt, dataset } = image.localName === "img" ? image : image.querySelector("img");
+    const made = OrbeRebuild.alternative(alt, dataset.label);
+    failed.set(made, image);
+    return made;
   }
 
   // 先頭と末尾で中身が同じブロックを残し、間だけを差し替える。残したブロックには、新しい行番号だけをコピーする。
@@ -109,23 +119,59 @@ const OrbeView = (() => {
     }
   }
 
-  // 描いた内容が画面に載るまで待つ。窓が画面に無いとフレームが来ないので、上限を付ける。
-  function painted() {
-    const frames = new Promise((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    return Promise.race([frames, new Promise((resolve) => setTimeout(resolve, 100))]);
+  // `watch` に渡した関数が呼ばれるか、見えているかが変わるまで待つ。
+  const untilVisibilityChangesOr = (watch) =>
+    new Promise((resolve) => {
+      const finish = () => {
+        document.removeEventListener("visibilitychange", finish);
+        resolve();
+      };
+      document.addEventListener("visibilitychange", finish);
+      watch(finish);
+    });
+
+  // 描いた内容が画面に載るまで待つ。見えていない面にはフレームが来ないので、待たない。
+  async function painted() {
+    if (document.hidden) return;
+    await untilVisibilityChangesOr((finish) =>
+      requestAnimationFrame(() => requestAnimationFrame(finish)));
   }
 
-  // Swift が呼ぶ口。番号が今と違う呼び出しは、前に見せた文書へのものなので捨てる。
-
-  // 中身を入れ、位置と検索の強調を合わせる。番号が替わっていれば、前の中身を残さない。
-  async function show({ number, version, html, lines, colors, place, heading, text, maximum }) {
+  // 見せる文書の番号と、本文の版を替える。番号が替われば、前の中身を残さず、true を返す。
+  function begin(number, version) {
     const isFresh = number !== shown.number;
     if (isFresh) clear();
     shown.number = number;
     shown.version = version;
+    return isFresh;
+  }
+
+  // Swift が呼ぶ口。番号が今と違う呼び出しは、前に見せた文書へのものなので捨てる。
+
+  // 空の状態が画面に載るまで待つ。面が本体に載った直後は、見えたことがまだ伝わっていないことがあるので、少し待つ。
+  async function prepare() {
+    if (document.hidden) await untilVisibilityChangesOr((finish) => setTimeout(finish, 100));
+    await painted();
+  }
+
+  // 中身を入れ、位置と検索の強調を合わせる。`allowed` は、取得してよい外部の画像（→ remote.js）。`opened` は、文書を開いたときの
+  // 本文の HTML（今の本文と同じなら true、開いたものとして数える前と、画像を読み取った後は null）。その本文に書かれた外部の画像も
+  // 取得してよいものとし、Swift に知らせる。
+  async function show({
+    number, version, html, opened, allowed, action, lines, colors, place, heading, text, maximum,
+  }) {
+    const isFresh = begin(number, version);
     shown.lines = lines;
-    replace(OrbeRebuild.blocks(html, number));
+    const next = OrbeRebuild.blocks(html, number);
+    OrbeRemote.request(allowed);
+    if (opened !== null) {
+      const images = OrbeRemote.count(opened === true ? next : OrbeRebuild.blocks(opened, number));
+      OrbeRemote.request(images);
+      send("opened", { images });
+    }
+    OrbeRemote.hold(next, action);
+    replace(next);
+    OrbeRemote.fill();
     paint(colors);
     if (heading === null || !goTo(heading)) OrbePosition.place(place, isFresh);
     OrbeFind.refresh(text, maximum);
@@ -133,11 +179,14 @@ const OrbeView = (() => {
   }
 
   function clear() {
+    // 要素を外しても画像の読み込みは続き、後から届いた SVG は、見せていなくても解析とレイアウトが走る。
+    window.stop();
     getSelection().removeAllRanges();
     OrbeFind.clear();
-    for (const block of shown.blocks) {
-      for (const node of block.nodes) node.remove();
-    }
+    OrbeRemote.clear();
+    main.replaceChildren();
+    main.className = "";
+    shown.number = 0;
     shown.blocks = [];
     revisions.clear();
     OrbePosition.reset();
@@ -151,9 +200,21 @@ const OrbeView = (() => {
     }
     for (const alternative of main.querySelectorAll(".alternative")) {
       const image = failed.get(alternative);
-      if (image && renew(image)) swap(alternative, image);
+      if (!image || !renew(image)) continue;
+      exchange(alternative, image);
+      textDidChange();
     }
     renew(main);
+  }
+
+  // 取得してよい外部の画像が増えた。枠を画像に替え、枠の行き先のプレビューを消す。
+  function allow({ number, allowed }) {
+    if (number !== shown.number) return;
+    OrbeRemote.request(allowed);
+    OrbeRemote.fill();
+    textDidChange();
+    isHovering = false;
+    send("hover", { destination: null });
   }
 
   function color({ number, colors }) {
@@ -209,14 +270,19 @@ const OrbeView = (() => {
     return true;
   }
 
-  const link = (event) =>
-    event.target instanceof Element ? event.target.closest("a[data-link]") : null;
+  // 押せる所——リンクか、読み込んでいない外部の画像の枠。
+  const pressable = (event) =>
+    event.target instanceof Element ? event.target.closest("a[data-link], .held") : null;
 
   document.addEventListener("click", (event) => {
-    const found = link(event);
+    const found = pressable(event);
     if (!found) return;
     event.preventDefault();
     if (!getSelection().isCollapsed) return;
+    if (found.matches(".held")) {
+      send("image", { images: OrbeRemote.pressed(found) });
+      return;
+    }
     const destination = found.dataset.link.trim();
     if (destination.startsWith("#")) {
       goTo(destination.slice(1));
@@ -227,11 +293,11 @@ const OrbeView = (() => {
 
   let isHovering = false;
   function hover(event) {
-    const found = link(event);
+    const found = pressable(event);
     if (!found && !isHovering) return;
     isHovering = Boolean(found);
     send("hover", {
-      destination: found ? found.dataset.link.trim() : null,
+      destination: found && (found.dataset.link?.trim() ?? OrbeRemote.destination(found)),
       x: event.clientX,
       y: event.clientY,
     });
@@ -266,11 +332,13 @@ const OrbeView = (() => {
     ({ target }) => {
       if (target.localName !== "img") return;
       const image = target.closest("picture") ?? target;
-      const alternative = OrbeRebuild.alternative(target.alt, target.dataset.label);
-      failed.set(alternative, image);
-      swap(image, alternative);
+      exchange(image, alternative(image));
+      textDidChange();
     },
     true);
 
-  return { main, scroller, shown, send, show, clear, color, reload, goTo };
+  return {
+    main, scroller, shown, failed, send, begin, painted, prepare, show, clear, allow, color, reload,
+    exchange, alternative, goTo,
+  };
 })();

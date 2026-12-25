@@ -29,6 +29,8 @@ final class HarnessMCPServer {
   static let serverName = "orbeharness"
 
   let mcpServerSpec: HarnessACPMCPServer
+  /// 実在を確かめた `orbe-mcp` の絶対パス。
+  let bridgeBinaryPath: String
   var socketPath: String { allocation.socketPath }
   var exposedToolNames: [String] { registry.toolNames }
   var exposedToolNameSet: Set<String> { registry.toolNameSet }
@@ -62,6 +64,7 @@ final class HarnessMCPServer {
     self.allocation = allocation
     self.registry = HarnessMCPToolRegistry(exposure: exposure)
     self.listenFD = fd
+    self.bridgeBinaryPath = resolvedRelay
     self.mcpServerSpec = HarnessACPMCPServer(
       name: Self.serverName,
       command: resolvedRelay,

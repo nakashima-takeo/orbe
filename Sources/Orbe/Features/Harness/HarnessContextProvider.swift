@@ -86,7 +86,7 @@ enum HarnessStartRoleResolution: Equatable, Sendable {
   case skillUnavailable(reason: String)
 }
 
-/// 接続に加える外部 MCP サーバーと、送信前に除外したサーバー。
+/// 接続へ送る MCP サーバーと、送信前に除外した外部 MCP サーバー。
 struct HarnessResolvedMCPServers: Equatable, Sendable {
   static let empty = HarnessResolvedMCPServers(servers: [], excluded: [])
 

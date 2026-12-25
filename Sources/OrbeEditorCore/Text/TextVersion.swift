@@ -12,24 +12,21 @@ public struct TextPoint: Equatable, Sendable {
 }
 
 /// 編集が中身を変えた行の範囲（0 始まり、半開）。編集の前の本文では `start..<oldEnd`、後の本文では `start..<newEnd`
-/// で、範囲の外の行は両側で中身が同じ（前は `oldEnd` 以降が、後は `newEnd` 以降に 1 対 1 で並ぶ）。
+/// で、範囲の外の行は両側で中身が同じ（前の `oldEnd` 以降の行と、後の `newEnd` 以降の行が 1 対 1 で並ぶ）。
 public struct EditedRows: Equatable, Sendable {
   public let start: Int
   public let oldEnd: Int
   public let newEnd: Int
 
-  /// 編集の始まり・前の終わり・後の終わりの位置から。行頭から行頭への編集は行ごとの挿入・削除で、終わりの行は変わらない。
-  /// `keepsStartRow`（始まりの行の中身を変えないと、編集の前の本文から分かる）なら、始まりの行も範囲に入れない。
-  public init(start: TextPoint, oldEnd: TextPoint, newEnd: TextPoint, keepsStartRow: Bool) {
-    if start.column == 0, oldEnd.column == 0, newEnd.column == 0 {
-      self.start = start.row
-      self.oldEnd = oldEnd.row
-      self.newEnd = newEnd.row
+  /// 編集の位置 `span` から。終わりの行は `isRowwise` なら、始まりの行は `keepsStartRow` なら、範囲に入れない。
+  init(_ span: EditSpan) {
+    guard !span.isRowwise else {
+      (start, oldEnd, newEnd) = (span.start.row, span.oldEnd.row, span.newEnd.row)
       return
     }
-    self.start = keepsStartRow ? start.row + 1 : start.row
-    self.oldEnd = oldEnd.row + 1
-    self.newEnd = newEnd.row + 1
+    start = span.keepsStartRow ? span.start.row + 1 : span.start.row
+    oldEnd = span.oldEnd.row + 1
+    newEnd = span.newEnd.row + 1
   }
 }
 
@@ -39,13 +36,16 @@ public struct VersionedEdit: Sendable {
   /// この編集の後の版。
   public let version: Int
   public let edit: TextEdit
-  public let start: TextPoint
+  /// 編集の位置と、掛かる行の付き先。
+  let span: EditSpan
+
+  public var start: TextPoint { span.start }
   /// 置き換える前の区間の終わり（編集の前の本文）。
-  public let oldEnd: TextPoint
+  public var oldEnd: TextPoint { span.oldEnd }
   /// 置き換えた区間の終わり（編集の後の本文）。
-  public let newEnd: TextPoint
+  public var newEnd: TextPoint { span.newEnd }
   /// 中身を変えた行。
-  public let rows: EditedRows
+  public var rows: EditedRows { EditedRows(span) }
 
   /// 行の数を変える編集か。行の数を変えない編集はハンクを変えない（→ `track`）。
   var shiftsLines: Bool { rows.newEnd != rows.oldEnd }
@@ -55,14 +55,20 @@ public struct VersionedEdit: Sendable {
   /// 区間と 1 つにつなぎ（最小とは限らない）、後ろの区間を行の増減ぶんずらす。行の数を変えない編集は区間を変えない（区間の
   /// 外の行の中身は、裏の結果が届くまで底と違いうる）。
   ///
+  /// `entered` は、編集の始まりか終わりの行として新しく区間に入った行の、古い側の行との対（新しい側は、その編集の直前の本文の
+  /// 行）と、その編集の `edits` の中の順番。当てた順の、行の昇順に並ぶ。編集の後に中身が残りうるのは、この 2 行だけ。
+  ///
   /// 区間の列を「今の編集より前」と「掛かる・後ろ」に分けて持ち、後ろのずれはまとめて足すので、手間は編集の数と、続く編集の
   /// 間にある区間の数の和に比例する（束は後ろから当てた並びなので、カーソルが多い打鍵でも区間を 1 回なめるだけ）。
-  static func track(_ hunks: [LineHunk], through edits: some Sequence<Self>) -> [LineHunk] {
+  static func track(
+    _ hunks: [LineHunk], through edits: some Sequence<Self>
+  ) -> (hunks: [LineHunk], entered: [(edit: Int, row: LinePair)]) {
     var front = hunks
-    // 逆順（末尾が最も前）。新しい側は `shift` を足した位置。
+    var entered: [(edit: Int, row: LinePair)] = []
+    // 逆順（配列の末尾が、本文の中で最も前の区間）。新しい側は `shift` を足した位置。
     var back: [LineHunk] = []
     var shift = 0
-    for edit in edits {
+    for (index, edit) in edits.enumerated() {
       guard edit.shiftsLines else { continue }
       let rows = edit.rows
       let delta = rows.newEnd - rows.oldEnd
@@ -76,6 +82,12 @@ public struct VersionedEdit: Sendable {
       }
       // 区間の外の行の、古い側の行 − 新しい側の行。
       let offset = front.last.map { $0.oldLines.upperBound - $0.newLines.upperBound } ?? 0
+      let (start, end) = (edit.start.row, edit.oldEnd.row)
+      for row in start == end ? [start] : [start, end] where rows.start..<rows.oldEnd ~= row {
+        let following = back.reversed().lazy.map { $0.shifted(by: shift) }
+        guard let old = oldLine(of: row, offset: offset, following) else { continue }
+        entered.append((index, LinePair(old: old, new: row)))
+      }
       var new = rows.start..<rows.oldEnd
       var old = (rows.start + offset)..<(rows.oldEnd + offset)
       if let top = back.last, top.newLines.lowerBound + shift <= rows.oldEnd {
@@ -99,8 +111,21 @@ public struct VersionedEdit: Sendable {
         back.append(LineHunk(old: old, new: edited).shifted(by: -shift))
       }
     }
-    guard !back.isEmpty else { return front }
-    return front + back.reversed().map { $0.shifted(by: shift) }
+    return (front + back.reversed().map { $0.shifted(by: shift) }, entered)
+  }
+
+  /// 新しい側の行 `row` と同じ中身の、古い側の行（区間に入っている行なら nil）。`hunks` は `row` の前に在りうる区間からの昇順の
+  /// 列で、`offset` はその列より前の、区間の外の行の（古い側 − 新しい側）。
+  private static func oldLine(
+    of row: Int, offset: Int, _ hunks: some Sequence<LineHunk>
+  ) -> Int? {
+    var offset = offset
+    for hunk in hunks {
+      guard hunk.newLines.lowerBound <= row else { break }
+      if hunk.newLines.contains(row) { return nil }
+      offset = hunk.oldLines.upperBound - hunk.newLines.upperBound
+    }
+    return row + offset
   }
 }
 
@@ -110,39 +135,31 @@ extension LineHunk {
   }
 }
 
-/// 本文の版と、まだ届いていない裏の結果を今の版まで写すための編集の記録。記録は、結果を待っている版のうち最も古いもの
-/// より後ろだけを持つ。
-public struct EditLog: Sendable {
+/// 本文の版と、裏の結果を今の版まで写すための編集の記録。どの版までの記録を捨てるかは、持つ側が決める
+/// （→ `discard(through:)`）。
+struct EditLog: Sendable {
   /// 今の版（編集 1 回で 1 進む）。
-  public private(set) var version = 0
+  private(set) var version = 0
   /// 版 `version - edits.count + 1 ... version` の編集。
   private var edits: [VersionedEdit] = []
 
-  public init() {}
-
-  /// `keepsStartRow` は `EditedRows` のとおり。
-  public mutating func append(
-    _ edit: TextEdit, start: TextPoint, oldEnd: TextPoint, newEnd: TextPoint, keepsStartRow: Bool
-  )
-    -> VersionedEdit
-  {
+  /// 本文の `span` に当てる編集を、次の版として足す。
+  mutating func append(_ edit: TextEdit, at span: EditSpan) -> VersionedEdit {
     version += 1
-    let record = VersionedEdit(
-      version: version, edit: edit, start: start, oldEnd: oldEnd, newEnd: newEnd,
-      rows: EditedRows(start: start, oldEnd: oldEnd, newEnd: newEnd, keepsStartRow: keepsStartRow))
+    let record = VersionedEdit(version: version, edit: edit, span: span)
     edits.append(record)
     return record
   }
 
   /// 版 `version` より後ろの編集。記録を既に捨てた版なら nil（その版の結果は写せない）。
-  public func edits(since version: Int) -> ArraySlice<VersionedEdit>? {
+  func edits(since version: Int) -> ArraySlice<VersionedEdit>? {
     let oldest = self.version - edits.count
     guard version >= oldest, version <= self.version else { return nil }
     return edits[(version - oldest)...]
   }
 
   /// 版 `version` までの編集を捨てる（その版より古い結果をもう待たない）。
-  public mutating func discard(through version: Int) {
+  mutating func discard(through version: Int) {
     let oldest = self.version - edits.count
     let count = min(max(0, version - oldest), edits.count)
     edits.removeFirst(count)

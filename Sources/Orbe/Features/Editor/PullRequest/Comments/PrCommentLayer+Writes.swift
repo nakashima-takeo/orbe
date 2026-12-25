@@ -122,7 +122,7 @@ extension PrCommentLayer {
   /// 通し番号 `serial` の新しいコメントの書きかけを、欄 `draft` が導いた行に新しいスレッドとして頼む。欄が行を導いた両端が、
   /// PR の今の両端でない間（diff が古い両端を見せたままのときと、PR ごとの状態がベースの付け替えを読んでから、diff が新しい
   /// 両端の本文を読み終えるまで）は、状態が受け付けず、最新の内容を読み込んでからやり直すよう告げる。書いている間は、どの層の
-  /// 欄も押せない姿になる（→ `PrCommentLayer.notes(shown:)`）。
+  /// 欄も押せない姿になる（→ `PrCommentLayer.notes(shown:lines:)`）。
   private func send(_ serial: Int, _ draft: PrCommentPlacement) {
     let target = PullRequestState.ReviewTarget.comment(serial)
     guard isCurrentPullRequest else {

@@ -68,6 +68,17 @@ extension HarnessTabHostView {
     }
   }
 
+  func updateLinkHoverTopTrailingReserved() {
+    linkHover?.updateTopTrailingReserved(linkHoverTopTrailingReserved)
+  }
+
+  /// 検索バーがストリーム本文の上端右側を占める幅。
+  private var linkHoverTopTrailingReserved: CGFloat {
+    guard streamModel?.search.isPresented == true else { return 0 }
+    return SearchBar.barWidth + Theme.Layout.harnessSearchBarTrailingInset
+      + LinkHoverPlacement.inset
+  }
+
   func updateLinkHoverWindowObservers() {
     let center = NotificationCenter.default
     for token in windowObservers {
@@ -110,6 +121,7 @@ extension HarnessTabHostView {
     if overlay.frame != viewport {
       overlay.frame = viewport
     }
+    overlay.updateTopTrailingReserved(linkHoverTopTrailingReserved)
     overlay.update(url: url, windowPoint: windowPoint)
     if overlay.isHidden {
       overlay.isHidden = false

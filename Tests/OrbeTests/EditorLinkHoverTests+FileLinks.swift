@@ -219,11 +219,6 @@ extension EditorLinkHoverTests {
     let pane: EditorPaneView
   }
 
-  struct AlertSheetContent {
-    let labels: [String]
-    let targetText: String?
-  }
-
   fileprivate struct UnsafeClickCase {
     let row: Int
     let raw: String
@@ -299,33 +294,5 @@ extension EditorLinkHoverTests {
     XCTAssertLessThanOrEqual(
       abs(mid - row), 2, "\(context): 可視範囲 \(first)...\(last) の中央付近へ送られる",
       file: file, line: line)
-  }
-
-  func dismissAlertSheet(
-    on window: OrbeWindowFake, context: String,
-    returnCode: NSApplication.ModalResponse = .alertFirstButtonReturn
-  ) throws -> AlertSheetContent {
-    let sheet = try XCTUnwrap(window.attachedSheet, "シートが提示される: \(context)")
-    var labels: [String] = []
-    var targetText: String?
-    if let content = sheet.contentView {
-      collectAlertContent(in: content, labels: &labels, targetText: &targetText)
-    }
-    window.endSheet(sheet, returnCode: returnCode)
-    XCTAssertNil(window.attachedSheet)
-    return AlertSheetContent(labels: labels, targetText: targetText)
-  }
-
-  private func collectAlertContent(
-    in view: NSView, labels: inout [String], targetText: inout String?
-  ) {
-    if let field = view as? NSTextField, !field.stringValue.isEmpty {
-      labels.append(field.stringValue)
-    } else if let textView = view as? NSTextView, !textView.string.isEmpty {
-      targetText = textView.string
-    }
-    for sub in view.subviews {
-      collectAlertContent(in: sub, labels: &labels, targetText: &targetText)
-    }
   }
 }

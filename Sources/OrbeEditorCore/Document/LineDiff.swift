@@ -43,7 +43,8 @@ public struct LineHunk: Equatable, Sendable {
 ///
 /// 区間の列の形: 昇順・重ならない（区間の間に文脈の行を挟む）・両側とも本文の中（件数 0 の側の境は `0...行数`）・区間の
 /// 外の行は両側で 1 対 1。編集でずらしたハンク（`VersionedEdit.track`）も同じ形を保つ。差分の出力では、さらに区間の外で
-/// 対応する行が同じ中身で、最小とは限らない（上限を越えた残りは 1 区間）。
+/// 対応する行が同じ中身で、最小とは限らない（上限を越えた残りは 1 区間）。追加だけ・削除だけの区間は、足した・消した
+/// 塊の切れ目に寄せてある。
 public enum LineDiff {
   /// 差分を取る手間の上限。超えれば、共通の先頭・末尾を落とした残り全体を 1 つの変更区間にする（時間を有界にする）。
   public enum Limit: Equatable, Sendable {
@@ -57,26 +58,43 @@ public enum LineDiff {
   /// ガターの上限（残りの行数）。
   public static let maximumComparedLines = 1_000
   public static let gutter = Limit.lines(maximumComparedLines)
+  /// diff の上限。編集の数で切るので、大きなファイルの離れた変更も行ごとに取り、1MB 級でも 1 秒未満に収まる。
+  public static let diff = Limit.edits(10_000)
 
-  /// 本文の写しは、差分を取る間だけ連続した UTF-16 の列に写す（Myers が行を任意の順に引くため。取り終えたら手放す）。
+  /// 底の本文と写しの行差分。
   public static func hunks(base: String, current: TextRope, limit: Limit = gutter) -> [LineHunk] {
-    if base.isEmpty { return againstEmpty(Ends(current), isNew: true) }
-    if current.length == 0 { return againstEmpty(Ends(base), isNew: false) }
-    return hunks(ContiguousArray(base.utf16), current.contiguousUnits(), limit: limit)
+    compared(base: base, current: current, limit: limit).hunks
   }
 
   /// 2 つの写しの行差分（`old` が底）。
   public static func hunks(old: TextRope, new: TextRope, limit: Limit) -> [LineHunk] {
-    if old.length == 0 { return againstEmpty(Ends(new), isNew: true) }
-    if new.length == 0 { return againstEmpty(Ends(old), isNew: false) }
-    return hunks(old.contiguousUnits(), new.contiguousUnits(), limit: limit)
+    compared(old: old, new: new, limit: limit).hunks
   }
 
   /// 2 つの本文の行差分（`old` が底）。
   public static func hunks(old: String, new: String, limit: Limit = gutter) -> [LineHunk] {
-    if old.isEmpty { return againstEmpty(Ends(new), isNew: true) }
-    if new.isEmpty { return againstEmpty(Ends(old), isNew: false) }
-    return hunks(ContiguousArray(old.utf16), ContiguousArray(new.utf16), limit: limit)
+    if old.isEmpty { return againstEmpty(Ends(new), isNew: true).hunks }
+    if new.isEmpty { return againstEmpty(Ends(old), isNew: false).hunks }
+    return compared(ContiguousArray(old.utf16), ContiguousArray(new.utf16), limit: limit).hunks
+  }
+
+  /// 行差分と、それを取るために割った両側の行（片側が空の本文なら、行を割らないので nil）。
+  struct Compared {
+    let hunks: [LineHunk]
+    var lines: (old: [Line], new: [Line])?
+  }
+
+  /// 本文の写しは、差分を取る間だけ連続した UTF-16 の列に写す（Myers が行を任意の順に引くため。取り終えたら手放す）。
+  static func compared(base: String, current: TextRope, limit: Limit) -> Compared {
+    if base.isEmpty { return againstEmpty(Ends(current), isNew: true) }
+    if current.length == 0 { return againstEmpty(Ends(base), isNew: false) }
+    return compared(ContiguousArray(base.utf16), current.contiguousUnits(), limit: limit)
+  }
+
+  static func compared(old: TextRope, new: TextRope, limit: Limit) -> Compared {
+    if old.length == 0 { return againstEmpty(Ends(new), isNew: true) }
+    if new.length == 0 { return againstEmpty(Ends(old), isNew: false) }
+    return compared(old.contiguousUnits(), new.contiguousUnits(), limit: limit)
   }
 
   /// 本文の端——先頭と末尾の単位と、行の数（空の本文には無い）。
@@ -105,41 +123,47 @@ public enum LineDiff {
 
   /// 空の本文と空でない本文の行差分を、行を割らずに端の行だけで決める（本文が写しなら、空の本文との diff を本文の
   /// 大きさに依らない手間で出す）。空の本文の 1 行は、本文の先頭か末尾の空の行とだけ対応させる（途中の空の行には
-  /// 結ばない）。`isNew` なら本文が新しい側（両側とも空なら区間は無い）。
-  private static func againstEmpty(_ text: Ends?, isNew: Bool) -> [LineHunk] {
-    guard let text else { return [] }
+  /// 結ばない）。区間は初めから塊の切れ目にある。`isNew` なら本文が新しい側（両側とも空なら区間は無い）。
+  private static func againstEmpty(_ text: Ends?, isNew: Bool) -> Compared {
+    guard let text else { return Compared(hunks: []) }
     let firstIsEmpty = text.first == newline
     let shared = firstIsEmpty || text.last == newline ? 1 : 0
     let start = firstIsEmpty ? 1 : 0
     let emptyRest = 1 - shared
     let textRest = text.lineCount - shared
-    return [
+    return Compared(hunks: [
       isNew
         ? hunk(oldStart: start, oldCount: emptyRest, newStart: start, newCount: textRest)
         : hunk(oldStart: start, oldCount: textRest, newStart: start, newCount: emptyRest)
-    ]
+    ])
   }
 
-  private static func hunks(
+  private static func compared(
     _ baseUnits: ContiguousArray<UInt16>, _ currentUnits: ContiguousArray<UInt16>, limit: Limit
-  ) -> [LineHunk] {
+  ) -> Compared {
     let old = lines(of: baseUnits)
     let new = lines(of: currentUnits)
-    let bothEndInNewline = baseUnits.last == newline && currentUnits.last == newline
-    let (prefix, suffix) = commonEnds(old, new, tail: bothEndInNewline ? 1 : 0)
-    let oldRest = old[prefix..<(old.count - suffix)]
-    let newRest = new[prefix..<(new.count - suffix)]
-    guard !oldRest.isEmpty || !newRest.isEmpty else { return [] }
-    let whole = [
-      hunk(oldStart: prefix, oldCount: oldRest.count, newStart: prefix, newCount: newRest.count)
-    ]
-    if case .lines(let maximum) = limit, oldRest.count + newRest.count > maximum { return whole }
-    let (oldIDs, newIDs) = identities(oldRest, newRest)
+    let tail = baseUnits.last == newline && currentUnits.last == newline ? 1 : 0
+    let (prefix, suffix) = commonEnds(old, new, tail: tail)
+    let rest = restHunks(
+      old[prefix..<(old.count - suffix)], new[prefix..<(new.count - suffix)], prefix: prefix,
+      limit: limit)
+    return Compared(hunks: alignedToBlocks(rest, old, new, tail: tail), lines: (old, new))
+  }
+
+  /// 共通の先頭 `prefix` 行と共通の末尾を落とした残りの行差分。
+  private static func restHunks(
+    _ old: ArraySlice<Line>, _ new: ArraySlice<Line>, prefix: Int, limit: Limit
+  ) -> [LineHunk] {
+    guard !old.isEmpty || !new.isEmpty else { return [] }
+    let whole = [hunk(oldStart: prefix, oldCount: old.count, newStart: prefix, newCount: new.count)]
+    if case .lines(let maximum) = limit, old.count + new.count > maximum { return whole }
+    let (oldIDs, newIDs) = identities(old, new)
     if case .edits(let maximum) = limit, !withinEdits(oldIDs, newIDs, maximum) { return whole }
     let difference = newIDs.difference(from: oldIDs)
-    var removed = [Bool](repeating: false, count: oldRest.count)
+    var removed = [Bool](repeating: false, count: old.count)
     for case .remove(let offset, _, _) in difference.removals { removed[offset] = true }
-    var inserted = [Bool](repeating: false, count: newRest.count)
+    var inserted = [Bool](repeating: false, count: new.count)
     for case .insert(let offset, _, _) in difference.insertions { inserted[offset] = true }
     return collect(removed: removed, inserted: inserted, offset: prefix)
   }
@@ -232,7 +256,7 @@ public enum LineDiff {
 
   /// 行の中身（改行を含まない）。行の同一性は UTF-16 の単位の列——`String ==` の正準等価（NFC と NFD を同じとみなす）では
   /// なく、git が違うと言う行をここも違うと言う。
-  private typealias Line = ArraySlice<UInt16>
+  typealias Line = ArraySlice<UInt16>
 
   private static func lines(of units: ContiguousArray<UInt16>) -> [Line] {
     var result: [Line] = []

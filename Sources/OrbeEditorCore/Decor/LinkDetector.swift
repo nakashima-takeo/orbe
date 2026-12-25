@@ -51,8 +51,7 @@ public enum LinkDetector {
         index = line.index(after: index)
         continue
       }
-      var candidate = line[index..<end]
-      trim(&candidate)
+      let candidate = trimmingTrailingPunctuation(line[index..<end])
       if candidate.endIndex > matched.body,
         !matched.isFile || hasFilePathStart(candidate[matched.body...])
       {
@@ -110,7 +109,8 @@ public enum LinkDetector {
   private static let closers: [Character: Character] = [")": "(", "]": "[", "}": "{"]
 
   /// 末尾を、句読点でも対応の無い閉じ括弧でもなくなるまで刈る。
-  private static func trim(_ candidate: inout Substring) {
+  public static func trimmingTrailingPunctuation(_ text: Substring) -> Substring {
+    var candidate = text
     var unmatched: [Character: Int] = [:]
     for (closer, opener) in closers {
       unmatched[closer] = candidate.reduce(0) { $0 + ($1 == closer ? 1 : $1 == opener ? -1 : 0) }
@@ -122,8 +122,9 @@ public enum LinkDetector {
         unmatched[last] = count - 1
         candidate.removeLast()
       } else {
-        return
+        break
       }
     }
+    return candidate
   }
 }

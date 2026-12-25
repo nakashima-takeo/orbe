@@ -103,7 +103,7 @@ extension EditorPaneView {
   /// パネルは隠れたことにする（一覧は画面の間は行を組み続けるが、待っている開き・焦点の要求・欄の変換中の字は捨てる）。
   private func sidebarDidChange(held: EditorShellModel.Panel?) {
     needsLayout = true
-    if !sidebar.isOpen || shell.panel != .files { tree.cancelNew() }
+    if !sidebar.isOpen || shell.panel != .files { tree.cancelInput() }
     if let held, !sidebar.isOpen || shell.panel != held { reclaimSidebarFocus() }
     if !sidebar.isOpen {
       scm.panelDidHide()

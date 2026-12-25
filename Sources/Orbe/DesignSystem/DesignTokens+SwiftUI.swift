@@ -91,6 +91,10 @@ struct ThemeColors {
   let inputWash = Color(nsColor: Theme.Color.inputWash)
   let inputBorder = Color(nsColor: Theme.Color.inputBorder)
   let tintAccent = Color(nsColor: Theme.Color.tintAccent)
+  // 最前面固定中の窓の縁
+  let windowPinBorder = Color(nsColor: Theme.Color.windowPinBorder)
+  let windowPinBorderInactive = Color(nsColor: Theme.Color.windowPinBorderInactive)
+  let windowPinFlashBorder = Color(nsColor: Theme.Color.windowPinFlashBorder)
   // エディター面（空状態）
   let editorGhost = Color(nsColor: Theme.Color.editorGhost)
   let editorListSelection = Color(nsColor: Theme.Color.editorListSelection)

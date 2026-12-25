@@ -91,7 +91,7 @@ extension HarnessEngineTests {
     XCTAssertFalse(coalescedDone, "前提: 解放前は hub1.shutdown() も同じ停止タスクへ合流して待機")
     try Data("1".utf8).write(to: URL(fileURLWithPath: allowExit))
     pumpMain(until: { coalescedDone && shutdownAllDone }, timeout: Support.timeout)
-    XCTAssertTrue(HarnessTestSupport.isProcessGone(grandchildPid), "合流後に孫プロセスも回収済み")
+    XCTAssertTrue(HarnessTestSupport.waitForProcessExit(grandchildPid), "孫プロセスも回収される")
     hub1StopTask.cancel()
     allTask.cancel()
 

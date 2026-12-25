@@ -1,12 +1,12 @@
 import Foundation
 
-/// Changes の画面を出している間の読み——グラフ・未 push のコミット・HEAD の push 済み・ステージ済みの行数。
+/// Changes の画面を出している間の読み——グラフ・未 push のコミット・HEAD の push 済み・remote・ステージ済みの行数。
 extension ScmPanel {
   // MARK: - グラフと HEAD
 
   /// グラフと未 push のコミットと HEAD の push 済みを読み直す（パネルを出している間だけ）。`remoteRefsMayHaveMoved` なら、HEAD の push 済みは読み
-  /// 終わるまで分からないとする（パネルを出した・再読込・remote 追跡 ref の変化・自分のネット操作の終わり）。git 管理下と
-  /// 分かっていなければ（判定の前・管理外）、HEAD の push 済みを分からないにして返る（判定の後に管理下と分かれば、読みは
+  /// 終わるまで分からないとし、remote も読み直す（パネルを出した・再読込・remote 追跡 ref の変化・自分のネット操作の終わり）。
+  /// git 管理下と分かっていなければ（判定の前・管理外）、HEAD の push 済みを分からないにして返る（判定の後に管理下と分かれば、読みは
   /// 判定が済んだ知らせで始まる）。
   func readGraphAndHead(remoteRefsMayHaveMoved: Bool) {
     guard isShown else { return }
@@ -17,6 +17,7 @@ extension ScmPanel {
     readGraph()
     readUnpushed()
     readHead(remoteRefsMayHaveMoved: remoteRefsMayHaveMoved)
+    if remoteRefsMayHaveMoved { readRemotes() }
   }
 
   /// グラフをいつも先頭から今の件数で読む（続きを継ぎ足さない——読みの間に HEAD が動くと重複・欠落する）。読めなければ
@@ -98,6 +99,49 @@ extension ScmPanel {
     }
   }
 
+  /// remote の名前と URL を読む（1 本ずつ）。読めなければ前の値を保つ。
+  private func readRemotes() {
+    guard isShown, let repo = liveFiles?.repo else { return }
+    if remotesJob.isRunning {
+      remotesJob.again = true
+      return
+    }
+    remotesJob.isRunning = true
+    repo.remotes { [weak self] read in
+      guard let self else { return }
+      remotesJob.isRunning = false
+      if let read { remotes = read }
+      if remotesJob.again {
+        remotesJob.again = false
+        readRemotes()
+      }
+    }
+  }
+
+  /// GitHub の remote（`origin` が先、ほかは名前順）。
+  var gitHubRemotes: [(name: String, repo: GitHubRepoName)] {
+    remotes.compactMap { name, url in
+      GitHubRepoName(remoteURL: url).map { (name: name, repo: $0) }
+    }
+    .sorted { a, b in
+      (a.name == "origin") != (b.name == "origin") ? a.name == "origin" : a.name < b.name
+    }
+  }
+
+  /// push 済みのコミット `oid` のページがある GitHub のリポジトリ（無い・読めなければ nil）。remote が 2 つ以上なら、この
+  /// コミットに届く追跡ブランチを持つ最初の GitHub の remote。
+  func gitHubRepository(of oid: String, completion: @escaping (GitHubRepoName?) -> Void) {
+    let candidates = gitHubRemotes
+    guard remotes.count > 1 else { return completion(candidates.first?.repo) }
+    guard let repo = liveFiles?.repo else { return completion(nil) }
+    repo.remoteTrackingRefs(containing: oid) { refs in
+      let remote = candidates.first { candidate in
+        refs?.contains { $0.hasPrefix("refs/remotes/\(candidate.name)/") } == true
+      }
+      completion(remote?.repo)
+    }
+  }
+
   /// グラフの列（`commitTree`）のコミット一覧を今のグラフから差し替える。
   private func updateGraphRows() {
     let summaries = (graph?.commits ?? []).map(CommitSummary.init)
@@ -110,7 +154,7 @@ extension ScmPanel {
     readGraph()
   }
 
-  /// 再読込: status・グラフ・未 push のコミット・HEAD の push 済みと、追跡中の未完了コミット詳細を読み直す。
+  /// 再読込: status・グラフ・未 push のコミット・HEAD の push 済み・remote と、追跡中の未完了コミット詳細を読み直す。
   func refresh() {
     liveFiles?.requestStatusRefresh()
     readGraphAndHead(remoteRefsMayHaveMoved: true)

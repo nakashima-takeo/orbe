@@ -5,9 +5,10 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// 行番号の列の操作の細部を VS Code の既定に照らす——押せば焦点が本文へ移り、⇧クリックは選択の動かない側の端
-/// （元の区間）から伸ばし、選んだ後は動く側の端を最小限に見せる。ポインタの形は列と本文で分かれる。壊れると、行番号を
-/// 押しても打鍵が本文に入らない、⇧クリックがキャレットの側から伸びて選んだ行や語が外れる、押した行の次の行頭が画面の外に
-/// 残る、行番号の上で I ビームが出る。
+/// （元の区間）から伸ばし、選んだ後は動く側の端を最小限のスクロールで見せる。右クリックは押した行をメニューの対象にする。
+/// ポインタの形は列と本文で分かれる。壊れると、行番号を押しても打鍵が本文に入らない、⇧クリックがキャレットの側から伸びて選んだ行や
+/// 語が外れる、押した行の次の行頭が画面の外に残る、右クリックのメニューが押した所と違う行に効く、行番号の上で I ビームが
+/// 出る。
 extension SurfaceMouseTests {
   private var twenty: String { (0..<20).map { "line \($0) text" }.joined(separator: "\n") + "\n" }
 
@@ -111,6 +112,39 @@ extension SurfaceMouseTests {
     XCTAssertEqual(position.x, 0, "行頭が見えるところまで左へ")
     XCTAssertGreaterThan(position.y, 0, "次の行頭が見えるところまで下へ")
     XCTAssertLessThanOrEqual(position.y, 2 * lineHeight, "最小限")
+  }
+
+  /// 行番号の列と git の印の列の右クリックは、押した行が選んだ行の中なら選択を保ち、それ以外はその行を改行まで選ぶ。キャレットが
+  /// あるだけの行は選んだ行ではなく、選択を終える改行の次の行も選んだ行に入らない。
+  func testRightPressingANumberKeepsTheSelectedLinesOrSelectsTheLine() throws {
+    let opened = try open(twenty)
+    let window = host(opened)
+    let hostSide = RecordingHost()
+    opened.surface.host = hostSide
+    let view = opened.surface.placed.view
+    let marks = opened.surface.config.columnWidth(lineCount: opened.document.text.lineCount) - 3
+    for x in [gutter(opened, 0).x, marks] {
+      func rightPress(_ row: Int) throws {
+        let event = try XCTUnwrap(
+          NSEvent.mouseEvent(
+            with: .rightMouseDown,
+            location: view.convert(CGPoint(x: x, y: gutter(opened, row).y), to: nil),
+            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 1))
+        XCTAssertNotNil(view.menu(for: event), "x \(x): 行 \(row) でメニューが出る")
+      }
+      opened.surface.selectedRange = NSRange(location: line(3, opened).location + 2, length: 0)
+      try rightPress(3)
+      XCTAssertEqual(opened.surface.selectedRange, line(3, opened), "x \(x): キャレットのある行")
+
+      let start = line(5, opened).location + 2
+      let selected = NSRange(location: start, length: NSMaxRange(line(7, opened)) - start)
+      opened.surface.selectedRange = selected
+      try rightPress(7)
+      XCTAssertEqual(opened.surface.selectedRange, selected, "x \(x): 選んだ行の中")
+      try rightPress(8)
+      XCTAssertEqual(opened.surface.selectedRange, line(8, opened), "x \(x): 選んだ行の次の行")
+    }
   }
 
   /// ポインタは、行番号と印の列では矢印、本文と最終行の下の空き地では I ビーム、⌘ を押した URL の上では指（焦点があるとき）。

@@ -298,6 +298,45 @@ img[width][height] {
   height: auto;
 }
 
+/* SVG の絵。本体に収まる大きさで中央に置き、透明な所には市松模様を敷く。 */
+main.picture {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  box-sizing: border-box;
+  max-width: none;
+  height: 100vh;
+  padding: var(--picture-pad);
+  -webkit-user-select: none;
+}
+
+main.picture img {
+  max-height: 100%;
+  background:
+    repeating-conic-gradient(var(--check-dark) 0 25%, var(--check-light) 0 50%)
+    0 0 / calc(var(--check) * 2) calc(var(--check) * 2);
+}
+
+.message {
+  padding-bottom: 60px;
+  color: var(--muted);
+  font-size: var(--message-lead-size);
+  line-height: normal;
+  text-align: center;
+  cursor: default;
+}
+
+.message p {
+  margin: 0;
+}
+
+.message p:first-child {
+  margin-bottom: 6px;
+  color: var(--secondary);
+  font-size: var(--message-title-size);
+  font-weight: 500;
+}
+
 .alternative {
   padding: 1px 6px;
   border: 1px dashed var(--muted);
@@ -308,6 +347,24 @@ img[width][height] {
 
 .alternative:empty {
   display: none;
+}
+
+/* 読み込んでいない外部の画像の枠。文言は、代替テキストに書かれた字の向きの指定で並びが変わらないよう、向きを固定する。 */
+.held {
+  cursor: pointer;
+}
+
+.held::after {
+  margin-left: 8px;
+  color: var(--link);
+  content: attr(data-action);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.held:hover::after {
+  text-decoration: underline;
+  text-underline-offset: 2.5px;
 }
 
 summary {

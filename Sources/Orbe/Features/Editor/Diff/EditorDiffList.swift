@@ -129,6 +129,10 @@ final class EditorDiffList {
   var onConfirm: ((EditorConfirmContent, @escaping () -> Void) -> Void)?
   /// 見出しの、並びの外へ渡す部品が押された（→ `DiffHeaderControl`）。
   var onHeaderPress: ((EditorDiff.Key, DiffHeaderControl) -> Void)?
+  /// 見出しの右クリックのメニューを問う（nil なら出さない）。
+  var onHeaderMenu: ((EditorDiff.Key) -> NSMenu?)?
+  /// PR のコメントの右クリックのメニューを問う（nil なら出さない）。
+  var onCommentMenu: ((PrCommentMenuTarget) -> NSMenu?)?
   /// 操作ガターまたは選択バナーから部分操作が要求された。
   var onStageAction: ((EditorDiff.Key, DiffStageAction) -> Void)?
   /// 変更行選択が変わった。
@@ -196,19 +200,14 @@ final class EditorDiffList {
   /// 用意している区画の新しい側の文書。
   var documents: [EditorDocument] { prepared.values.compactMap(\.document) }
 
-  /// 並びの上端にファイルの見出しが留まっている（先頭の絵の区画が上端を覆って見えている間は false）。
-  var hasStickyHeaderAtTop: Bool {
-    guard lead?.coversTop == true else { return true }
-    guard let first = stack.visibleSections.first else { return false }
-    return first.base is EditorDiff.Key
-  }
-
   // MARK: - 見せる
 
-  /// 見せ方 `mode` と左右の面の幅 `widths` で見せる——用意している差分 1 つを見せ、近くの区画を用意し直す。
+  /// 見せ方 `mode` と左右の面の幅 `widths` で見せる——用意している差分を見せ、近くの区画を用意し直す。インラインに替わる
+  /// ときは、先に変更行選択を対の両側へ広げる（インラインでは対が 1 行になる）。
   func present(_ mode: EditorDiff.Mode, widths: DiffSideSplit.Widths) {
     perform {
       if presented != mode { keyComposer = nil }
+      if mode == .inline { joinSelectedPairs() }
       presented = mode
       (layout.leftWidth, layout.rightWidth) = (widths.left, widths.right)
       for diff in prepared.values { diff.present(mode) }
@@ -248,6 +247,8 @@ final class EditorDiffList {
     onFocusChange = nil
     onConfirm = nil
     onHeaderPress = nil
+    onHeaderMenu = nil
+    onCommentMenu = nil
     onStageAction = nil
     onLineSelectionChange = nil
     onDividerDrag = nil
@@ -296,9 +297,9 @@ final class EditorDiffList {
   }
 
   /// ファイルの列を `next`（重ならない）に替える（一覧だけ）。残る区画は区画ごとの状態と用意した差分 1 つを保ち、抜けた区画は
-  /// 手放す。位置は面の並びが保つ——見えている先頭の区画が残っていればその区画を基準に、抜けていれば隣の区画へ寄せる。
-  /// 列の長さに比例する置き直しを 1 回行う。見せていない間にも呼べる（出し直す直前に合わせる）。今の列とは列の順に照らし
-  /// （順が外れた所でだけ識別の表を引く）、残るファイルの状態をそのまま引き継ぐ。
+  /// 手放す。位置は面の並びが、見せた区画か、無ければ見えている先頭の区画を基準に保ち、先頭の区画が抜けていれば隣の区画へ
+  /// 寄せる。列の長さに比例する置き直しを 1 回行う。見せていない間にも呼べる（出し直す直前に合わせる）。今の列とは列の順に
+  /// 照らし（順が外れた所でだけ識別の表を引く）、残るファイルの状態をそのまま引き継ぐ。
   func setFiles(_ next: [EditorDiff.Key]) {
     guard shape == .files, next != files else { return }
     var clearedSelection = false
@@ -396,5 +397,4 @@ final class EditorDiffList {
     guard let firstShow else { return }
     for key in firstShow.keys { prepared[key]?.prepareToShow(until: firstShow.deadline) }
   }
-
 }

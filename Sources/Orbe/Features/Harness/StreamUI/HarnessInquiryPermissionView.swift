@@ -151,7 +151,6 @@ struct HarnessInquiryPermissionView: View {
       HarnessDiffBlockView(
         path: path,
         result: result,
-        allowsEditorInspect: false,
         isTruncatedSource: permission.contentTruncated,
         showsPathHeader: false
       )

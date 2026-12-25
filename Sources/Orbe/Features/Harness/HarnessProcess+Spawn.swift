@@ -46,6 +46,8 @@ extension HarnessProcess {
     let timing: Timing
     /// 一時停止した状態で起動する。`resume` を呼ぶまで動かない。
     var isSuspended = false
+    /// 子プロセスの環境に足す環境変数。
+    var addedEnvironment: [String: String] = [:]
   }
 
   struct SpawnedChild {

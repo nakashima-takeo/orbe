@@ -68,21 +68,24 @@ extension JobRunnerTests {
     XCTAssertFalse(harness.hubRegistry.isHeldByJob(conversationId: conversation.uuidString))
   }
 
-  /// AI が実行する `orb` は、別のチャネルの `orb` が PATH にあっても、同梱のものになる。利用者が始めた会話の PATH は変えない。
-  func testAnAgentFindsTheBundledOrbFirst() throws {
+  /// AI が実行する `orb` は、ジョブを動かしている Orbe につながる。Orbe を別の Orbe のタブから起動していても、そのタブのマーカーと、中の
+  /// エージェントのマーカーは渡らない。
+  func testAnAgentIsGivenOnlyTheConnectionToItsOwnOrbe() throws {
     try Support.stageBundledOrbeMcp()
+    let markers = OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers
+    TestEnvironment.set(Dictionary(uniqueKeysWithValues: markers.map { ($0, "parent") }))
     openRunner()
     try register("job", steps: [Self.agent("a", "!say x")])
 
     XCTAssertEqual(try ended(start("job")).status, .succeeded)
 
+    let environment = try XCTUnwrap(
+      HarnessTestSupport.readJSON(atPath: path("agent-env.json")).objectValue)
+    XCTAssertEqual(environment.keys.filter(markers.contains), ["ORBE_SOCK"])
+    XCTAssertEqual(environment["ORBE_SOCK"], .string(ControlServer.shared.socketPath))
     let bundled = try XCTUnwrap(OrbeRuntimeEnv.bundledBinDir)
-    let settings = harness.effectiveSettingsForWorkspace(Self.workspace)
-    let manual = try harness.adapterResolver.makeLauncher { settings }(.claude)
-    let path = try XCTUnwrap(manual.environment?["PATH"])
-    XCTAssertFalse(path.contains(bundled))
-    let environment = try HarnessTestSupport.readJSON(atPath: self.path("agent-env.json"))
-    XCTAssertEqual(environment["PATH"], .string("\(bundled):\(path)"))
+    let login = ShellPATH.shared.value(wait: .settled)
+    XCTAssertEqual(environment["PATH"], .string("\(bundled):\(login)"))
   }
 
   /// ロールの CLI の優先順とスキルの本文を使う。指示文の先頭の `/` は、スキルの呼び出しにならない。

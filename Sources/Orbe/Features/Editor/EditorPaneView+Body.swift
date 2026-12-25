@@ -9,8 +9,11 @@ extension EditorPaneView {
     return nil
   }
 
-  /// ファイル内検索の欄の相手（文書の本体でなければ nil）。
-  var finder: (any EditorFinder)? { rendered ?? (document == nil ? nil : search) }
+  /// ファイル内検索の欄の相手（文書の本体でないか、検索できない整形表示なら nil）。
+  var finder: (any EditorFinder)? {
+    if let rendered { return rendered.finder }
+    return document == nil ? nil : search
+  }
 
   /// 本体で編集する文書——文書の本体（コード表示・整形表示）ならその文書、差分の本体ならキーの行き先の区画の新しい側の文書（無ければ nil）。
   var editedDocument: EditorDocument? {
@@ -39,7 +42,7 @@ extension EditorPaneView {
         shown.document.surface.host = self
         installBody(shown.view)
       case .rendered(let shown):
-        wire(shown)
+        shown.host = self
       case .diff(let list):
         showDiff(list)
       case .pullRequestNotice, .empty: break

@@ -151,17 +151,9 @@ final class JobConversations {
     if !unused.isEmpty { try runtime.conversationStore.deleteJobConversations(unused) }
   }
 
-  /// AI が実行する `orb` を、コマンドのステップと同じく、同梱のものにする。別のチャネルの `orb` は、別の Orbe につながる。
   private func launcher(for workspace: UUID) -> HarnessAdapterLauncher {
-    let launch = runtime.adapterResolver.makeLauncher { [self] in
+    runtime.adapterResolver.makeLauncher { [self] in
       MainActor.assumeIsolated { settings(of: workspace) }
-    }
-    return { kind in
-      let command = try launch(kind)
-      var environment = command.environment ?? ProcessInfo.processInfo.environment
-      OrbeRuntimeEnv.prependBundledBin(to: &environment)
-      return HarnessAdapterCommand(
-        executable: command.executable, arguments: command.arguments, environment: environment)
     }
   }
 

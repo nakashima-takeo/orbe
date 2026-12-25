@@ -83,7 +83,7 @@ extension HarnessSession {
       kind: targetKind,
       session: .forSession(isRoot: isRoot, role: roleDef, canSpawnAgent: canSpawnChildByDepth))
     let systemPrompt = Self.systemPrompt(basePrompt, handoffBlock: request.handoffBlock)
-    let externalMCP = Self.resolveExternalMCPServers(host: host, command: command)
+    let mcp = Self.resolveMCPServers(host: host, harnessServer: server, command: command)
     let approvalPolicy = host.approvalPolicy
     let options = HarnessACPStartOptions(
       kind: targetKind,
@@ -92,7 +92,7 @@ extension HarnessSession {
       cwd: host.cwd,
       environment: command.environment,
       systemPrompt: systemPrompt,
-      mcpServers: [server.mcpServerSpec] + externalMCP.servers,
+      mcpServers: mcp.servers,
       initialModel: request.initialModel,
       initialModelMode: request.initialModelMode,
       preferredApprovalModes: targetKind.preferredACPModes(for: approvalPolicy),
@@ -107,7 +107,7 @@ extension HarnessSession {
     let prepared = PreparedHandoff(
       kind: targetKind, token: token, server: server, task: task,
       approvalPolicy: approvalPolicy, approvalPolicyRevision: host.approvalPolicyRevision,
-      excludedMCPServers: externalMCP.excluded)
+      excludedMCPServers: mcp.excluded)
     inFlightHandoff = InFlightHandoff(prepared: prepared)
     return prepared
   }

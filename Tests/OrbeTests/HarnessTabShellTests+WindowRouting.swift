@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスタブのキー配送（単一降下・IME 変換中保護・`harnessRouting` 3 択・overlay ガード）と
+/// ハーネスタブのキー配送（単一降下・IME 変換中保護・`ChromeAction.scope` による振り分け・overlay ガード）と
 /// 実窓のハーネスだけの連で `⌘E` がエディターを開くことを守る。
 extension HarnessTabShellTests {
   private func makeHarnessWindow(
@@ -21,14 +21,20 @@ extension HarnessTabShellTests {
     return (wc, window)
   }
 
-  /// 正常配線された `HarnessTabHostView` は IME 変換中保護・3 択（window / block / passthrough）・overlay ガードを行う。
+  /// 正常配線された `HarnessTabHostView` は IME 変換中保護・window コマンドの転送・面ローカル操作の振り分け・overlay ガードを行う。
   func testHarnessTabHostViewKeyRoutingIMEProtectionAndOverlayGuard() {
     var overlayOpen = false
     var commands: [WindowCommand] = []
+    var faceActions: [HarnessFaceChromeAction] = []
+    var showsStream = false
     let host = HarnessTabHostView()
     host.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
     host.isHostOverlayPresented = { overlayOpen }
     host.onWindowCommand = { commands.append($0) }
+    host.onHarnessFaceAction = { action in
+      if showsStream { faceActions.append(action) }
+      return showsStream
+    }
 
     let editor = NSTextView(frame: host.bounds)
     host.setContent(editor)
@@ -44,7 +50,7 @@ extension HarnessTabShellTests {
     host.focus(in: window)
     XCTAssertTrue(host.ownsKeyRouting)
 
-    // 1. IME 変換中は window / block を含め素通しする。
+    // 1. IME 変換中は window コマンドも面ローカル操作も素通しする。
     editor.setMarkedText(
       "へんかん", selectedRange: NSRange(location: 4, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -55,15 +61,19 @@ extension HarnessTabShellTests {
     XCTAssertTrue(commands.isEmpty)
     editor.unmarkText()
 
-    // 2. 非変換中: passthrough（⌘↑ / ⌘↓）は素通し、block は消費無動作、window は転送。
-    let up = String(UnicodeScalar(NSEvent.SpecialKey.upArrow.rawValue)!)
-    let down = String(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!)
-    XCTAssertFalse(host.performKeyEquivalent(with: .key(up)), "⌘↑ は素通し")
-    XCTAssertFalse(host.performKeyEquivalent(with: .key(down)), "⌘↓ は素通し")
-    for event in [
-      NSEvent.key("f"), NSEvent.key("s"), NSEvent.key("b"), NSEvent.key("="),
-    ] {
-      XCTAssertTrue(host.performKeyEquivalent(with: event), "block キーは消費する")
+    // 2. 非変換中: ⌘↑ / ⌘↓ は会話ストリームの表示中だけ処理し、それ以外は素通しする。
+    XCTAssertFalse(host.performKeyEquivalent(with: .specialKey(.upArrow, .command)))
+    XCTAssertFalse(host.performKeyEquivalent(with: .specialKey(.downArrow, .command)))
+    for key in ["+", "=", "-", "0"] {
+      XCTAssertTrue(host.performKeyEquivalent(with: .key(key)), "⌘\(key) は面が受けなくても消費する")
+    }
+    showsStream = true
+    XCTAssertTrue(host.performKeyEquivalent(with: .specialKey(.upArrow, .command)))
+    XCTAssertTrue(host.performKeyEquivalent(with: .specialKey(.downArrow, .command)))
+    XCTAssertEqual(faceActions, [.scrollToTop, .scrollToBottom])
+    // ハーネスで働かない面ローカル操作は無動作で消費し、window コマンドは転送する。
+    for event in [NSEvent.key("s"), NSEvent.key("b")] {
+      XCTAssertTrue(host.performKeyEquivalent(with: event), "ハーネスで働かないキーは消費する")
     }
     XCTAssertTrue(commands.isEmpty)
 
@@ -84,7 +94,7 @@ extension HarnessTabShellTests {
   }
 
   /// 実窓 `WindowController` で前面ハーネス焦点時に `ownsKeyRouting` が成立し、
-  /// overlay ガード・単一降下ゲート（変換中抑止と非変換時肯定の対）・`⌘E` / `.block` 裁定、
+  /// overlay ガード・単一降下ゲート（変換中抑止と非変換時肯定の対）・`⌘E` と無動作消費の裁定、
   /// およびエディター面表示中の非奪取が機能する。
   func testWindowKeyRoutingSingleDescentIMEProtectionAndOverlayGuard() throws {
     let dir = TestScratch.caseDir.path
@@ -127,8 +137,8 @@ extension HarnessTabShellTests {
     nextTurn()
     host.focus(in: window)
 
-    XCTAssertTrue(window.performKeyEquivalent(with: .key("f")), "⌘F は block 消費する")
-    XCTAssertTrue(window.performKeyEquivalent(with: .key("b")), "⌘B は block 消費する")
+    XCTAssertTrue(window.performKeyEquivalent(with: .key("f")), "⌘F はドラフトでも消費する")
+    XCTAssertTrue(window.performKeyEquivalent(with: .key("b")), "⌘B は無動作で消費する")
     XCTAssertTrue(window.performKeyEquivalent(with: .key("e")), "⌘E でエディターが開く")
     XCTAssertTrue(tab.group.view.isEditorOpen)
     XCTAssertFalse(wc.activeHarnessOwnsKeyRouting, "エディター面表示中はハーネスがキー所有権を手放す")

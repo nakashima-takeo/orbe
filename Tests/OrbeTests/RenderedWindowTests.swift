@@ -14,11 +14,7 @@ final class RenderedWindowTests: OrbeTestCase {
   override func setUpWithError() throws {
     // 言語を選び終えた状態にし、焦点を握る初回の画面を出さない。
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
-    let root = URL(fileURLWithPath: #filePath)
-      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    try FileManager.default.createSymbolicLink(
-      at: try XCTUnwrap(BundledResources.root).appendingPathComponent("rendered-view"),
-      withDestinationURL: root.appendingPathComponent("app/rendered-view", isDirectory: true))
+    try bundleRenderedPage()
   }
 
   /// フォルダ `names` ごとに、`<名前>.md` と、それを根に持つタブを 1 つずつ置いた窓。最初のタブをエディターで見せている。

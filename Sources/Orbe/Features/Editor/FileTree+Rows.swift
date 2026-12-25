@@ -7,19 +7,19 @@ extension FileTree {
     case directory(isExpanded: Bool)
     /// `url` はそのファイル（開く・閉じるの宛先）。`mark` は開いている文書の印（開いていなければ nil）。
     case file(url: URL, badge: GitStatus.Badge?, mark: EditorItemListRow.Mark?)
-    /// 新規作成の行内入力（ほかの行と同じくシェブロンの枠とアイコンの枠を空け、ディレクトリならシェブロンを描く）。
-    /// 世代は `NewEntry.generation`。
-    case input(isDirectory: Bool, generation: Int)
+    /// 行内入力。`isExpanded` と `badge` は、入れ替わった元の行の開閉と git の状態の字（新しく作る行では、閉じていて字が無い）。
+    /// 世代は `InlineInput.generation`。
+    case input(isDirectory: Bool, isExpanded: Bool, badge: GitStatus.Badge?, generation: Int)
   }
 
   struct Row: Identifiable, Equatable {
     /// 行の同一性。フォルダの行は連なりの先頭のフォルダのパス（先読みの結果が届いても、途中に子が増えても替わらない）。
     let id: String
     let depth: Int
-    /// 名前の最後の段。
+    /// 名前の最後の段（行内入力の行では、アイコンを決める元の行の名前。新しく作る行は空）。
     let name: String
-    /// 連なりの名前の前の段（`docs/spec/`。連なりでなければ空）。
-    let prefix: String
+    /// 連なりの段のパス（先頭からいちばん深いフォルダまで。連なりでなければ空）。
+    let chain: [String]
     let kind: RowKind
     /// 選択がこの行（連なりなら、そのどれか）。
     let isSelected: Bool
@@ -32,6 +32,15 @@ extension FileTree {
     var path = head
     while let child = onlyChild[path] { path = Self.join(path, child) }
     return path
+  }
+
+  /// 入力行の `Row.id`。NUL はファイル名に入らないので実ファイルの行と衝突しない。
+  static func inputRowID(_ input: InlineInput) -> String { "\0input:\(input.generation)" }
+
+  /// 選択のあるフォルダ——選択がフォルダなら、その連なりのいちばん深いフォルダ。ファイルならその親。無ければ根。
+  var selectedDirectory: String {
+    guard let selection else { return "" }
+    return selection.isDirectory ? deepest(from: selection.path) : Self.parent(of: selection.path)
   }
 
   /// 選択を含む行の同一性（選択が連なりの途中か、いちばん深いフォルダなら、その連なりの先頭）。選択が無ければ nil。
@@ -52,7 +61,13 @@ extension FileTree {
     let children: [String: [RootFiles.Entry]]
     let onlyChild: [String: String]
     let isExpanded: (String) -> Bool
-    let newEntry: NewEntry?
+    let input: InlineInput?
+
+    /// 新しく作る入力行の挿し先。
+    var insertion: String? {
+      if case .create(let directory) = input?.purpose { return directory }
+      return nil
+    }
   }
 
   var rows: [Row] {
@@ -62,12 +77,11 @@ extension FileTree {
       let collapsed = filter.collapsed
       source = RowSource(
         children: result.children, onlyChild: result.onlyChild,
-        isExpanded: { !collapsed.contains($0) }, newEntry: nil)
+        isExpanded: { !collapsed.contains($0) }, input: nil)
     } else {
       let expanded = self.expanded
       source = RowSource(
-        children: entries, onlyChild: onlyChild, isExpanded: expanded.contains,
-        newEntry: newEntry)
+        children: entries, onlyChild: onlyChild, isExpanded: expanded.contains, input: input)
     }
     append(directory: "", depth: 0, source: source, into: &out)
     return out
@@ -81,20 +95,23 @@ extension FileTree {
   private func append(
     directory: String, depth: Int, source: RowSource, into out: inout [Row]
   ) {
-    if let newEntry = source.newEntry, newEntry.directory == directory {
-      out.append(
-        Row(
-          id: Self.inputRowID(newEntry), depth: depth, name: "", prefix: "",
-          kind: .input(isDirectory: newEntry.isDirectory, generation: newEntry.generation),
-          isSelected: false, isOnSelectionPath: false))
+    if let input = source.input, source.insertion == directory {
+      out.append(Self.row(input, depth: depth, name: "", isExpanded: false, badge: nil))
     }
     for entry in Self.directoriesFirst(source.children[directory] ?? []) {
       let path = Self.join(directory, entry.name)
       let onPath = isOnSelectionPath(path)
       guard entry.isDirectory else {
+        if let input = source.input, input.renamedPath == path {
+          out.append(
+            Self.row(
+              input, depth: depth, name: entry.name, isExpanded: false,
+              badge: status?.badge(of: path)))
+          continue
+        }
         out.append(
           Row(
-            id: path, depth: depth, name: entry.name, prefix: "",
+            id: path, depth: depth, name: entry.name, chain: [],
             kind: .file(url: entry.url, badge: status?.badge(of: path), mark: openMarks[path]),
             isSelected: selected == path,
             isOnSelectionPath: onPath))
@@ -104,24 +121,41 @@ extension FileTree {
       let chain = chain(from: path, source)
       let deepest = chain.last ?? path
       let isExpanded = source.isExpanded(deepest)
-      out.append(
-        Row(
-          id: path, depth: depth, name: chain.isEmpty ? entry.name : Self.name(of: deepest),
-          prefix: chain.dropLast().map { Self.name(of: $0) + "/" }.joined(),
-          kind: .directory(isExpanded: isExpanded),
-          isSelected: selected.map { chain.isEmpty ? $0 == path : chain.contains($0) } ?? false,
-          isOnSelectionPath: onPath))
+      let name = chain.isEmpty ? entry.name : Self.name(of: deepest)
+      let holds = { (target: String) in chain.isEmpty ? target == path : chain.contains(target) }
+      if let input = source.input, input.renamedPath.map(holds) == true {
+        out.append(
+          Self.row(input, depth: depth, name: name, isExpanded: isExpanded, badge: nil))
+      } else {
+        out.append(
+          Row(
+            id: path, depth: depth, name: name, chain: chain,
+            kind: .directory(isExpanded: isExpanded),
+            isSelected: selected.map(holds) ?? false, isOnSelectionPath: onPath))
+      }
       if isExpanded { append(directory: deepest, depth: depth + 1, source: source, into: &out) }
     }
+  }
+
+  /// 行内入力の行。
+  private static func row(
+    _ input: InlineInput, depth: Int, name: String, isExpanded: Bool, badge: GitStatus.Badge?
+  ) -> Row {
+    Row(
+      id: inputRowID(input), depth: depth, name: name, chain: [],
+      kind: .input(
+        isDirectory: input.isDirectory, isExpanded: isExpanded, badge: badge,
+        generation: input.generation),
+      isSelected: false, isOnSelectionPath: false)
   }
 
   /// `head` から覚えをたどった連なり（先頭からいちばん深いフォルダまで）。連なりでなければ空。行内入力の挿し先で止める（入力行
   /// はその中身）。
   private func chain(from head: String, _ source: RowSource) -> [String] {
-    guard head != source.newEntry?.directory, source.onlyChild[head] != nil else { return [] }
+    guard head != source.insertion, source.onlyChild[head] != nil else { return [] }
     var chain = [head]
     var path = head
-    while path != source.newEntry?.directory, let child = source.onlyChild[path] {
+    while path != source.insertion, let child = source.onlyChild[path] {
       path = Self.join(path, child)
       chain.append(path)
     }

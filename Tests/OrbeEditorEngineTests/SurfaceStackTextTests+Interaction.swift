@@ -139,7 +139,7 @@ extension SurfaceStackTextTests {
     XCTAssertFalse(copyString(h)?.isEmpty ?? true, "ドラッグした範囲がコピーできる")
   }
 
-  /// 並びの絵の選べる文の上での右クリックは、`stack.host` のメニューからコピー項目だけを返し（Writing Tools 抑止）、
+  /// 並びの絵の選べる文の上での右クリックは、`stack.host` が選べる文に組むメニューを返し（Writing Tools 抑止）、
   /// 変換確定・焦点取得・選択内の維持・選択外や別まとまりでの選択解除を行う（押せる場所・余白では nil）。
   func testRightClickOnPictureTextReturnsCopyOnlyMenuAndTakesFocus() throws {
     let h = try hosted()
@@ -196,7 +196,7 @@ extension SurfaceStackTextTests {
     XCTAssertNil(try rightClick(h, at: CGPoint(x: 700, y: 90)), "余白の上はメニューを出さない")
   }
 
-  /// `keySurface == nil`（0 件 PR 等）でも `stack.host` からコピー項目だけのメニューを返し、`host == nil` では `nil` を返す。
+  /// `keySurface == nil`（0 件 PR 等）でも `stack.host` が選べる文に組むメニューを返し、`host == nil` では `nil` を返す。
   func testRightClickOnPictureTextUsesStackHostWithoutKeySurfaceAndReturnsNilWithoutHost() throws {
     let empty = try hosted(withSurface: false)
     try drag(empty, TitleZone.title, from: 0, to: 5)
@@ -225,6 +225,7 @@ extension SurfaceStackTextTests {
   }
 }
 
+/// 選べる文にはコピーだけ、ほかにはカット・コピー・ペーストを返す、面を載せる側の偽物。
 @MainActor
 private final class CutCopyPasteHost: TextSurfaceHost {
   func openFiles(_ urls: [URL]) {}
@@ -232,10 +233,12 @@ private final class CutCopyPasteHost: TextSurfaceHost {
   func openLink(_ raw: String) {}
   func consumeEscape() -> Bool { false }
 
-  func contextMenu() -> NSMenu {
+  func contextMenu(for target: SurfaceMenuTarget, on surface: (any TextSurface)?) -> NSMenu {
     let menu = NSMenu()
-    menu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "")
     menu.addItem(withTitle: "CopyFromHost", action: #selector(NSText.copy(_:)), keyEquivalent: "")
+    guard target != .zoneText else { return menu }
+    menu.insertItem(
+      withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "", at: 0)
     menu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "")
     return menu
   }

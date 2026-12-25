@@ -287,7 +287,7 @@ extension FrameBuilder {
         row: row,
         source: { LineShaper.source(start: start, next: row < lastRow ? end : nil, in: text) },
         tabColumns: tabColumns, config: c.config, fonts: c.fonts, carets: overlay.needsCarets)
-      layer.overlays.draw(overlay, laid, rowTop: rowTop, pen)
+      layer.overlays.draw(overlay.segment(.whole, .identity), laid, rowTop: rowTop, pen)
       let baseline = rowTop + pen.baseline
       for i in laid.glyphs.indices {
         let y = laid.ys.isEmpty ? baseline : baseline - Double(laid.ys[i]) * s
@@ -325,7 +325,7 @@ extension FrameBuilder {
           start: start, next: row + 1 < text.lineCount ? text.lineStart(row + 1) : nil, in: text)
       }, tabColumns: material.tabColumns, config: c.config, fonts: c.fonts, carets: true)
     guard let carets = laid.carets else { return }
-    let x = Double(carets.x(location - start))
+    let x = Double(carets.x(at: ShownMap.identity.shown(ofColumn: location - start)))
     let caret = x...(x + Double(c.config.caretSize.width))
     if material.scroll.reveal(serial: reveal.serial, caret: caret, width: width) {
       fieldRevealed = true

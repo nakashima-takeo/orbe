@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 /// ハーネスの 8 動詞の domain 側。読取は明示の `dir` の実在 → workspace → 設定 DB の順に検証してから統一カタログを静的に読み、
@@ -137,10 +136,7 @@ extension WindowController {
   private func harnessInspection(workspaceId: UUID?, dir: String?, requiresConfig: Bool)
     -> Result<HarnessControlInspection, ControlError>
   {
-    if let dir, !Self.isExistingDirectory(dir) {
-      return .failure(
-        ControlError(code: -32602, message: "invalid dir: not an existing directory: \(dir)"))
-    }
+    if let rejection = ControlDirectory.rejection("dir", dir) { return .failure(rejection) }
     guard let workspace = harnessWorkspace(workspaceId) else {
       return .failure(ControlError(code: -32004, message: "workspace not found"))
     }
@@ -152,7 +148,7 @@ extension WindowController {
       let config = store.snapshot()
       let path = dir ?? workspace.rootPath
       let target =
-        dir != nil || Self.isExistingDirectory(path)
+        dir != nil || ControlDirectory.exists(path)
         ? HarnessRepositoryTarget.resolve(path: path) : nil
       let policy = config.extensionCatalogPolicy(target: target, workspaceId: workspace.id)
       let userRoot = HomeFolder.url
@@ -213,11 +209,5 @@ extension WindowController {
   {
     guard store.isAvailable else { return harnessConfigUnavailable(store) }
     return ControlError(code: -32000, message: "harness config update failed: \(error)")
-  }
-
-  /// シンボリックリンクを辿った先が実在するディレクトリか。
-  private static func isExistingDirectory(_ path: String) -> Bool {
-    var st = stat()
-    return stat(path, &st) == 0 && st.st_mode & S_IFMT == S_IFDIR
   }
 }

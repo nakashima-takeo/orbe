@@ -5,7 +5,7 @@ import Foundation
 /// 辞書はドメイン分冊（本体＋`L10nTable+Settings.swift`＋`L10nTable+Help.swift`＋
 /// `L10nTable+Attention.swift`＋`L10nTable+WorktreePalette.swift`＋`L10nTable+ClosedAgents.swift`＋
 /// `L10nTable+PullRequest.swift`＋`L10nTable+SourceControl.swift`＋`L10nTable+ItemList.swift`＋
-/// `L10nTable+Explorer.swift`＋`L10nTable+TabAddMenu.swift`＋`L10nTable+Diff.swift`＋
+/// `L10nTable+Explorer.swift`＋`L10nTable+EditorMenu.swift`＋`L10nTable+TabAddMenu.swift`＋`L10nTable+Diff.swift`＋
 /// `L10nTable+Harness.swift`＋`L10nTable+HarnessInteraction.swift`＋`L10nTable+HarnessSettings.swift`＋
 /// `L10nTable+HarnessAdapters.swift`＋
 /// `L10nTable+HarnessAdapterErrors.swift`＋`L10nTable+HarnessFallbackRecovery.swift`＋
@@ -22,6 +22,7 @@ enum L10n {
     .merging(itemListTable) { a, _ in a }
     .merging(sourceControlTable) { a, _ in a }
     .merging(explorerTable) { a, _ in a }
+    .merging(editorMenuTable) { a, _ in a }
     .merging(tabAddMenuTable) { a, _ in a }
     .merging(diffTable) { a, _ in a }
     .merging(harnessTable) { a, _ in a }
@@ -235,6 +236,7 @@ enum L10n {
     // MARK: Link
     .linkConfirmTitle: ("端末出力のリンクを開きますか？", "Open Link from Terminal Output?"),
     .linkConfirmTitleEditor: ("エディターのリンクを開きますか？", "Open Link from Editor?"),
+    .linkConfirmTitleHarness: ("ハーネスのリンクを開きますか？", "Open Link from Harness?"),
     .linkConfirmMessage: (
       "このリンクは「%@」で開かれます。宛先に心当たりがあり、信頼できる場合だけ開いてください。",
       "This link will open in “%@”. Open it only if you recognize and trust the destination."
@@ -248,10 +250,22 @@ enum L10n {
       "This file belongs to a git repository outside the current worktree. "
         + "Opening it in Orbe runs git with that repository’s configuration."
     ),
+    .linkConfirmMessageOutside: (
+      "会話の作業場所の外にある項目です。「%@」で開かれます。宛先に心当たりがあり、信頼できる場合だけ開いてください。",
+      "This item is outside the conversation’s working location. It will open in “%@”. "
+        + "Open it only if you recognize and trust the destination."
+    ),
+    .linkConfirmMessageOutsideDefaultApp: (
+      "会話の作業場所の外にある項目です。既定のアプリで開かれます。宛先に心当たりがあり、信頼できる場合だけ開いてください。",
+      "This item is outside the conversation’s working location. "
+        + "It will open in the default application. "
+        + "Open it only if you recognize and trust the destination."
+    ),
     .linkConfirmOpen: ("開く", "Open Link"),
+    .linkOpen: ("リンクを開く", "Open Link"),
+    .linkCopy: ("リンクをコピー", "Copy Link"),
     .linkBlockedTitle: ("Orbe はこのリンクを開きませんでした", "Orbe Blocked This Link"),
     .linkBlockedOK: ("OK", "OK"),
-    .linkBlockedCopy: ("リンクをコピー", "Copy Link"),
     .linkBlockedMalformed: (
       "対象が Orbe の開ける形のリンクではありません（scheme や宛先が無い、ファイルに query や fragment が付いている等）。",
       "The target is not a link Orbe can open (no scheme, no recipient, or a file link with a query or fragment)."

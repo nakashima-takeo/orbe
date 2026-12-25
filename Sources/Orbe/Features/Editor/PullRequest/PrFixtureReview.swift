@@ -67,11 +67,11 @@
           "T_coalesce", lines: Self.at(12),
           [
             .init(
-              id: "C_1", author: "you",
+              id: "C_1", url: Self.url("C_1"), author: "you",
               body: "tail だけ見ると、間に別種のイベントが挟まったときに畳み損ねない？ `merges(event)` の前に種別チェックが要る気がする。",
               createdAt: ago(5), isPending: true, canEdit: true, canDelete: true),
             .init(
-              id: "C_2", author: "claude",
+              id: "C_2", url: Self.url("C_2"), author: "claude",
               body:
                 "意図的に tail のみです。tail 以外を畳むとキュー順序が崩れます。挟まった場合は畳まず append する分岐を `merges` 側に足し、テストを追加しました。",
               createdAt: ago(3), isPending: false),
@@ -82,14 +82,15 @@
             start: GitHubLine(side: .new, line: 14), end: GitHubLine(side: .new, line: 16)),
           [
             .init(
-              id: "C_7", author: "octocat", body: "else の側も tail を更新しなくてよいですか？",
+              id: "C_7", url: Self.url("C_7"), author: "octocat",
+              body: "else の側も tail を更新しなくてよいですか？",
               createdAt: ago(20), isPending: false)
           ]),
         Self.thread(
           "T_legacy", lines: Self.at(10, side: .old),
           [
             .init(
-              id: "C_3", author: "octocat",
+              id: "C_3", url: Self.url("C_3"), author: "octocat",
               body: legacyBody,
               createdAt: ago(180), isPending: false)
           ]),
@@ -97,22 +98,22 @@
           "T_count", lines: Self.at(22), resolved: true,
           [
             .init(
-              id: "C_4", author: "claude", body: "数は描画の負荷の目安として残します。", createdAt: ago(60 * 26),
-              isPending: false)
+              id: "C_4", url: Self.url("C_4"), author: "claude", body: "数は描画の負荷の目安として残します。",
+              createdAt: ago(60 * 26), isPending: false)
           ]),
         Self.thread(
           "T_outdated", lines: nil,
           [
             .init(
-              id: "C_5", author: "octocat", body: "前の版の行のコメント", createdAt: ago(60 * 50),
-              isPending: false)
+              id: "C_5", url: Self.url("C_5"), author: "octocat", body: "前の版の行のコメント",
+              createdAt: ago(60 * 50), isPending: false)
           ]),
         Self.thread(
           "T_readme", path: "README.md", lines: Self.at(3),
           [
             .init(
-              id: "C_6", author: "octocat", body: "「畳んでから」の意味を補ってください。", createdAt: ago(90),
-              isPending: false)
+              id: "C_6", url: Self.url("C_6"), author: "octocat", body: "「畳んでから」の意味を補ってください。",
+              createdAt: ago(90), isPending: false)
           ]),
       ]
     }
@@ -123,8 +124,8 @@
       let ago = { (minutes: Double) in now.addingTimeInterval(-minutes * 60) }
       let own = { (id: String, body: String, minutes: Double, pending: Bool) in
         GitHubPullRequestReview.Comment(
-          id: id, author: "you", body: body, createdAt: ago(minutes), isPending: pending,
-          canEdit: true, canDelete: true)
+          id: id, url: Self.url(id), author: "you", body: body, createdAt: ago(minutes),
+          isPending: pending, canEdit: true, canDelete: true)
       }
       return [
         Self.thread(
@@ -138,7 +139,7 @@
           "T_suggest", lines: Self.at(15),
           [
             .init(
-              id: "C_12", author: "octocat",
+              id: "C_12", url: Self.url("C_12"), author: "octocat",
               body: "append の前に、上限を渡しておきませんか。\n\n```suggestion\n"
                 + "        self.buffer.append(event, limit: 64)\n```",
               createdAt: ago(40), isPending: false)
@@ -154,8 +155,8 @@
                 + "      DispatchQueue.main.async {\n        self.renderer.notify(.hooksDidEmit)\n"
                 + "      }\n```", 30, false),
             .init(
-              id: "C_14", author: "claude", body: "main へ寄せる形に直します。", createdAt: ago(25),
-              isPending: false),
+              id: "C_14", url: Self.url("C_14"), author: "claude", body: "main へ寄せる形に直します。",
+              createdAt: ago(25), isPending: false),
           ]),
       ]
     }
@@ -166,7 +167,8 @@
       let ago = { (minutes: Double) in now.addingTimeInterval(-minutes * 60) }
       let one = { (id: String, author: String, body: String, minutes: Double) in
         GitHubPullRequestReview.Comment(
-          id: id, author: author, body: body, createdAt: ago(minutes), isPending: false)
+          id: id, url: Self.url(id), author: author, body: body, createdAt: ago(minutes),
+          isPending: false)
       }
       return [
         Self.thread(
@@ -225,6 +227,11 @@
       GitHubPullRequestReview.Thread(
         id: id, path: path, lines: lines, isResolved: resolved, canReply: true,
         canResolve: !resolved, canUnresolve: resolved, comments: comments)
+    }
+
+    /// コメント `id` の URL。
+    private static func url(_ id: String) -> String {
+      "https://github.com/orbe/orbe/pull/131#discussion_\(id)"
     }
 
     /// 側 `side` の行 `line`（1 始まり）だけの範囲。
@@ -334,14 +341,15 @@
       _ comment: GitHubPullRequestReview.Comment, body: String? = nil, isPending: Bool? = nil
     ) -> GitHubPullRequestReview.Comment {
       .init(
-        id: comment.id, author: comment.author, body: body ?? comment.body,
+        id: comment.id, url: comment.url, author: comment.author, body: body ?? comment.body,
         createdAt: comment.createdAt, isPending: isPending ?? comment.isPending,
         canEdit: comment.canEdit, canDelete: comment.canDelete)
     }
 
     private func comment(_ body: String) -> GitHubPullRequestReview.Comment {
-      .init(
-        id: "C_written_\(serial)", author: "you", body: body, createdAt: Date(), isPending: true,
+      let id = "C_written_\(serial)"
+      return .init(
+        id: id, url: Self.url(id), author: "you", body: body, createdAt: Date(), isPending: true,
         canEdit: true, canDelete: true)
     }
 

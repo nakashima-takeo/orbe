@@ -8,15 +8,16 @@ protocol ControlTarget: ControlHarnessTarget {
   /// 指定 workspace（省略時はアクティブ WS）で利用可能なエージェントを列挙する（読み取り専用）。未知 id は -32004。
   func controlListAgents(workspaceId: UUID?) -> Result<[[String: Any]], ControlError>
   func controlResolveTab(_ id: Int) -> WorkspaceTab?
-  /// 新タブをアクティブ（または指定の）workspace に開き、新タブ ID を返す。`selects` が偽なら選ばずに起こす。未知 id は -32004。
+  /// 新タブをアクティブ（または指定の）workspace に開き、新タブ ID を返す。`selects` が偽なら選ばずに起こす。
+  /// 実在しない cwd は -32602・未知 id は -32004。
   func controlSpawn(workspaceId: UUID?, cwd: String?, command: String?, selects: Bool)
     -> Result<Int, ControlError>
   /// 検出済みエージェントを新タブで起こす（spawn_agent）。command 省略時は対象 workspace の実効 default-agent を解く。
   /// `prompt` は会話の最初の入力（空文字は無いのと同じ）。
-  /// 未知 workspaceId は -32004・未検出 command は -32602・検出ゼロは -32000。
+  /// 実在しない cwd は -32602・未知 workspaceId は -32004・未検出 command は -32602・検出ゼロは -32000。
   func controlSpawnAgent(command: String?, workspaceId: UUID?, cwd: String?, prompt: String?)
     -> Result<AgentLaunch, ControlError>
-  /// 既存セッションを resume してエージェントを新タブで起こす（resume_agent）。安全文字集合の外の sessionId は -32602。
+  /// 既存セッションを resume してエージェントを新タブで起こす（resume_agent）。実在しない cwd と、安全文字集合の外の sessionId は -32602。
   func controlResumeAgent(command: String, sessionId: String, workspaceId: UUID?, cwd: String?)
     -> Result<AgentLaunch, ControlError>
   /// タブのエージェントへ text を送って Enter を押す（prompt_agent）。入力欄が空いている状態
@@ -45,11 +46,11 @@ protocol ControlTarget: ControlHarnessTarget {
   /// workspaceId 指定で対象 WS（未指定はアクティブ WS）の上書きへ書く。未知 id は -32004、global に添えると -32602。
   func controlConfigSet(key: String, value: Any, scope: String, workspaceId: UUID?)
     -> Result<Any, ControlError>
-  /// workspace を新規作成しアクティブ化する。戻り値は新 workspace の id・name・rootPath。
+  /// workspace を新規作成しアクティブ化する。戻り値は新 workspace の id・name・rootPath。実在しない rootPath は -32602。
   func controlCreateWorkspace(name: String, rootPath: String?) -> Result<Any, ControlError>
   /// workspace を改名する（id 未発見 -32004・name 空 -32602）。
   func controlRenameWorkspace(workspaceId: UUID, name: String) -> Result<Any, ControlError>
-  /// workspace の rootPath を変更する（id 未発見 -32004・Home -32000）。
+  /// workspace の rootPath を変更する（実在しない rootPath -32602・id 未発見 -32004・Home -32000）。
   func controlSetWorkspaceRoot(workspaceId: UUID, rootPath: String) -> Result<Any, ControlError>
   /// workspace を削除する（id 未発見 -32004・Home と最後の通常 workspace は削除不可 -32000）。
   func controlRemoveWorkspace(workspaceId: UUID) -> Result<Any, ControlError>

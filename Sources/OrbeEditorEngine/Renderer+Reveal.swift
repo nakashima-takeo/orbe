@@ -31,11 +31,17 @@ extension Renderer {
     let row = text.row(containing: location)
     let start = text.lineStart(row)
     let line = slot.lines.line(
-      row: row, source: { LineShaper.source(row: row, in: text).source },
+      row: row, insertions: material.rows.insertedCharacters.insertions(into: row),
+      source: { material.rows.source(row: row, in: text).source },
       tabColumns: material.tabColumns, config: slot.config, fonts: fonts, carets: true)
     guard let carets = line.carets else { return nil }
-    let x0 = Double(carets.x(location - start))
-    let x1 = text.row(containing: end) == row ? Double(carets.x(end - start)) : x0
+    let map = material.rows.map(ofLine: row)
+    let isEmpty = end == location
+    let x0 = Double(
+      carets.x(at: map.shown(ofColumn: location - start, upstream: isEmpty && reveal.upstream)))
+    let x1 =
+      !isEmpty && text.row(containing: end) == row
+      ? Double(carets.x(at: map.shown(ofColumn: end - start, upstream: true))) : x0
     let layout = slot.config.layout(
       size: material.size, lineCount: text.lineCount, rows: material.rows,
       arrangement: material.arrangement)

@@ -145,42 +145,53 @@
     @MainActor static func scene(queriesRoot: URL, in place: URL) throws -> Scene {
       let dir = place.appendingPathComponent(
         "orbe-editor-diff-\(UUID().uuidString)", isDirectory: true)
-      let write = { (path: String, text: String) in
-        let url = dir.appendingPathComponent(path)
-        try FileManager.default.createDirectory(
-          at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(text.utf8).write(to: url)
+      try write("Sources/HookBuffer.swift", original, in: dir)
+      try write("Sources/Legacy.swift", "enum Legacy {\n\(legacy)\n}\n", in: dir)
+      try write("docs/notes.md", "# メモ\n\n- 知らせは描画の前に畳む\n", in: dir)
+      try write("docs/design.md", design, in: dir)
+      try write("Sources/RetiredHooks.swift", retired, in: dir)
+      try write("Sources/RetiredTable.swift", "enum RetiredTable {\n\(legacy)\n}\n", in: dir)
+      let git = try commitAll(in: dir)
+      try write("Sources/HookBuffer.swift", edited, in: dir)
+      try write("docs/design.md", designEdited, in: dir)
+      let kept = legacy.split(separator: "\n", omittingEmptySubsequences: false)
+      try write(
+        "Sources/Legacy.swift",
+        "enum Legacy {\n\((kept[..<10] + kept[28...]).joined(separator: "\n"))\n}\n", in: dir)
+      try git(["mv", "docs/notes.md", "docs/guide.md"])
+      try write("docs/guide.md", "# メモ\n\n- 知らせは描画の前に畳む\n- 古い知らせは捨てる\n", in: dir)
+      try git(["add", "docs/guide.md"])
+      try Data([0x89, 0x50, 0x4E, 0x47, 0xFF, 0xFE, 0x00]).write(
+        to: dir.appendingPathComponent("icon.bin"))
+      try git(["add", "icon.bin"])
+      try write("Sources/HookClock.swift", added, in: dir)
+      for retiredPath in ["Sources/RetiredHooks.swift", "Sources/RetiredTable.swift"] {
+        try FileManager.default.removeItem(at: dir.appendingPathComponent(retiredPath))
       }
-      try write("Sources/HookBuffer.swift", original)
-      try write("Sources/Legacy.swift", "enum Legacy {\n\(legacy)\n}\n")
-      try write("docs/notes.md", "# メモ\n\n- 知らせは描画の前に畳む\n")
-      try write("docs/design.md", design)
-      try write("Sources/RetiredHooks.swift", retired)
-      try write("Sources/RetiredTable.swift", "enum RetiredTable {\n\(legacy)\n}\n")
+      try write("docs/todo.md", "# やること\n\n- 知らせの間隔を設定にする\n", in: dir)
+      try git(["add", "docs/todo.md"])
+      return open(dir, queriesRoot: queriesRoot)
+    }
+
+    static func write(_ path: String, _ text: String, in dir: URL) throws {
+      let url = dir.appendingPathComponent(path)
+      try FileManager.default.createDirectory(
+        at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data(text.utf8).write(to: url)
+    }
+
+    /// `dir` を git のリポジトリにし、今の中身を全部コミットする。
+    static func commitAll(in dir: URL) throws -> FixtureGit {
       let git = FixtureGit(directory: dir)
       try git(["init", "-q", "-b", "main"])
       try git(["config", "user.email", "gallery@orbe.dev"])
       try git(["config", "user.name", "gallery"])
       try git(["add", "-A"])
       try git(["commit", "-qm", "gallery"])
-      try write("Sources/HookBuffer.swift", edited)
-      try write("docs/design.md", designEdited)
-      let kept = legacy.split(separator: "\n", omittingEmptySubsequences: false)
-      try write(
-        "Sources/Legacy.swift",
-        "enum Legacy {\n\((kept[..<10] + kept[28...]).joined(separator: "\n"))\n}\n")
-      try git(["mv", "docs/notes.md", "docs/guide.md"])
-      try write("docs/guide.md", "# メモ\n\n- 知らせは描画の前に畳む\n- 古い知らせは捨てる\n")
-      try git(["add", "docs/guide.md"])
-      try Data([0x89, 0x50, 0x4E, 0x47, 0xFF, 0xFE, 0x00]).write(
-        to: dir.appendingPathComponent("icon.bin"))
-      try git(["add", "icon.bin"])
-      try write("Sources/HookClock.swift", added)
-      for retiredPath in ["Sources/RetiredHooks.swift", "Sources/RetiredTable.swift"] {
-        try FileManager.default.removeItem(at: dir.appendingPathComponent(retiredPath))
-      }
-      try write("docs/todo.md", "# やること\n\n- 知らせの間隔を設定にする\n")
-      try git(["add", "docs/todo.md"])
+      return git
+    }
+
+    @MainActor static func open(_ dir: URL, queriesRoot: URL) -> Scene {
       let group = TabGroup(
         key: GitWorktreeRoot.root(of: dir.path),
         editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))

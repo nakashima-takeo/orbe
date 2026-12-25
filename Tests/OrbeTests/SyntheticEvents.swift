@@ -21,6 +21,10 @@ extension NSEvent {
       characters: chars, charactersIgnoringModifiers: chars, isARepeat: isRepeat, keyCode: 0)!
   }
 
+  static func specialKey(_ key: SpecialKey, _ flags: ModifierFlags = []) -> NSEvent {
+    .key(String(UnicodeScalar(key.rawValue)!), flags)
+  }
+
   /// キーを離した出来事。
   static func keyRelease(_ chars: String) -> NSEvent {
     NSEvent.keyEvent(
@@ -32,9 +36,11 @@ extension NSEvent {
 
 extension NSView {
   /// この view の座標の点で起きたマウスのイベント（窓に載っていなければ窓番号 0）。
-  func mouseEvent(_ type: NSEvent.EventType, at point: NSPoint) -> NSEvent {
+  func mouseEvent(
+    _ type: NSEvent.EventType, at point: NSPoint, modifierFlags: NSEvent.ModifierFlags = []
+  ) -> NSEvent {
     NSEvent.mouseEvent(
-      with: type, location: convert(point, to: nil), modifierFlags: [], timestamp: 0,
+      with: type, location: convert(point, to: nil), modifierFlags: modifierFlags, timestamp: 0,
       windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1,
       pressure: 1)!
   }

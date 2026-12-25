@@ -75,8 +75,8 @@ extension EditorDiffTests {
     let (tab, _) = tab()
     let am = try tab.group.editor.openDiff(id("am.txt", .allChanges))
     waitRows(am, "AM の重なりが届く") { $0.hasRowBands }
-    if case .layered(let segs, _)? = am.appliedPlan {
-      XCTAssertEqual(segs.count, 3, "純粋追加分割で .staged / .overlap / .staged")
+    if case .layered(let layers, _)? = am.applied?.plan {
+      XCTAssertEqual(layers.segments.count, 3, "純粋追加分割で .staged / .overlap / .staged")
     } else {
       XCTFail("AM は .layered")
     }
@@ -96,7 +96,7 @@ extension EditorDiffTests {
     XCTAssertNil(du.middle, "DU は index 不在なので middle を作らない")
     try XCTUnwrap(du.document).surface.replaceAll(with: "w0\nw1\nw2\nw3\nw4\n")
     pumpMain(
-      until: { du.appliedPlan?.newSide.lines == 6 }, "DU は底が無いが本文編集で並びが即追従する")
+      until: { du.applied?.plan.newSide.lines == 6 }, "DU は底が無いが本文編集で並びが即追従する")
 
     let md = try tab.group.editor.openDiff(id("a.txt", .allChanges))
     waitRows(md, "MD の 2 ステップが届く") { $0.hasRowBands }
@@ -128,7 +128,7 @@ extension EditorDiffTests {
   }
 
   /// 2 層（未ステージのみ）→ 3 層（ステージ済み）→ 3 層（重なり）→ 2 層（ステージ解除）の往復で、
-  /// `middle` の生成・破棄と `appliedPlan`・`ScmPanel.lineCounts` が破綻せず整合する。
+  /// `middle` の生成・破棄と `applied.plan`・`ScmPanel.lineCounts` が破綻せず整合する。
   func testAllChangesRoundTripsBetweenTwoWayAndLayeredWithoutStaleState() throws {
     try repo.write("a.txt", "one\nEDIT1\nthree\nfour\n")
     let (tab, _) = tab()
@@ -143,8 +143,8 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     pumpMain(
       until: {
-        if case .layered(let segs, _)? = diff.appliedPlan, diff.isCaughtUp {
-          return segs.count == 1 && segs[0].kind == .staged
+        if case .layered(let layers, _)? = diff.applied?.plan, diff.isCaughtUp {
+          return layers.segments.count == 1 && layers.segments[0].kind == .staged
         }
         return false
       }, "ステージで 3 層の .staged へ遷移")
@@ -154,7 +154,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nEDIT2\nthree\nfour\nfive\n")
     waitRows(diff, "再編集で重なり 2 ステップへ遷移") { $0.hasRowBands }
     XCTAssertNotNil(diff.middle)
-    XCTAssertNotNil(diff.stagedHunksCache, "3 層文書経路で stagedHunksCache が充填されている")
+    XCTAssertNotNil(diff.stagedComparisonCache, "3 層文書経路で stagedComparisonCache が充填されている")
     pumpMain(
       until: { pane.scm.lineCounts(of: diff.id) == GitLineCounts(added: 2, deleted: 1) },
       "見出し行数が HEAD ↔ 作業ツリーの実測値に一致")
@@ -163,11 +163,11 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["restore", "--staged", "a.txt"]).isSuccess)
     pumpMain(
       until: {
-        if case .twoWay? = diff.appliedPlan, diff.isCaughtUp { return true }
+        if case .twoWay? = diff.applied?.plan, diff.isCaughtUp { return true }
         return false
       }, "ステージ解除で 2 層へ復帰")
     XCTAssertNil(diff.middle, "2 層へ戻れば middle を破棄する")
-    XCTAssertNil(diff.stagedHunksCache, "2 層へ戻れば stagedHunksCache も解放する")
+    XCTAssertNil(diff.stagedComparisonCache, "2 層へ戻れば stagedComparisonCache も解放する")
     XCTAssertFalse(try engine(diff.newSurface).rows.hasRowBands)
   }
 

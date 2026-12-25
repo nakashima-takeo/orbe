@@ -835,6 +835,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorDiffStageSelectedOther
   case editorDiffUnstageSelectedOne
   case editorDiffUnstageSelectedOther
+  case editorDiffDiscardSelectedOne
+  case editorDiffDiscardSelectedOther
   case editorDiffClearSelection
 
   // MARK: - Editor 面（PR）
@@ -969,6 +971,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorBarChangedFiles
   case editorBarShowCode
   case editorBarShowRendered
+  case editorBarOpenInBrowser
+  case editorBarSaveAndOpenInBrowser
+  case editorSvgUnavailableTitle
+  case editorSvgUnavailableLead
+  case editorRenderedLoadRemoteImage
   case editorItemUnsaved
   case editorItemDiskChanged
 
@@ -1139,16 +1146,42 @@ enum L10nKey: String, CaseIterable, Sendable {
   // MARK: - Editor 面（コード）
   case editorOmittedCharacters
 
+  // MARK: - Editor 面（右クリックのメニュー。L10nTable+EditorMenu）
+  case editorMenuFindInFile
+  case editorMenuFindInProject
+  case editorMenuSelectAllOccurrences
+  case editorMenuEnterReferenceInTerminal
+  case editorMenuCopyPathWithLine
+  case editorMenuOpenDiff
+  case editorMenuRevealInFinder
+  case editorMenuOpenInNewTab
+  case editorMenuCopyPath
+  case editorMenuCopyRelativePath
+  case editorMenuCloseOthers
+  case editorMenuCloseAll
+  case editorMenuCopyMatchedLine
+  case editorMenuRename
+  case editorMenuMoveToTrash
+  case editorMenuOpenFile
+  case editorMenuAddToGitignore
+  case editorMenuCopyHash
+  case editorMenuCopyMessage
+  case editorMenuCopyBranchName
+
   // MARK: - Link（リンクの確認・ブロック）
   case linkConfirmTitle
   case linkConfirmTitleEditor
+  case linkConfirmTitleHarness
   case linkConfirmMessage
   case linkConfirmMessageDefaultApp
   case linkConfirmMessageExternalGitRepo
+  case linkConfirmMessageOutside
+  case linkConfirmMessageOutsideDefaultApp
   case linkConfirmOpen
+  case linkOpen
+  case linkCopy
   case linkBlockedTitle
   case linkBlockedOK
-  case linkBlockedCopy
   case linkBlockedMalformed
   case linkBlockedUnsafeCharacters
   case linkBlockedInvalidWeb
@@ -1348,7 +1381,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpCatGeneral
   case helpCatWorkspaceTabs
   case helpCatAgents
-  case helpCatTerminal
+  case helpCatViewEdit
   case helpTopSubtitle
   case helpLegendTitle
   case helpLegendWorking
@@ -1361,9 +1394,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpFooterEscClose
   case helpShortcutHelp
   case helpShortcutSettings
+  case helpShortcutToggleWindowPin
   case helpShortcutOpenEditor
   case helpShortcutToggleEditorFace
-  case helpShortcutPeekTerminal
+  case helpShortcutPeekTabFace
   case helpShortcutSaveDocument
   case helpShortcutToggleEditorSidebar
   case helpShortcutToggleEditorItemList
@@ -1383,6 +1417,12 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutCloseTab
   case helpShortcutLaunchDefaultAgent
   case helpShortcutAgentPalette
+  case helpShortcutHarnessPrevTurn
+  case helpShortcutHarnessNextTurn
+  case helpShortcutHarnessPrevSession
+  case helpShortcutHarnessNextSession
+  case helpShortcutHarnessToggleLogs
+  case helpShortcutHarnessInterrupt
   case helpShortcutAttentionPalette
   case helpShortcutFind
   case helpShortcutScrollTop
@@ -1429,7 +1469,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessActionSelectModel
   case harnessActionOpenUsage
   case harnessActionReturnToDraftHelp
-  case harnessActionOpenSession
+  case harnessActionOpen
+  case harnessOpenFileHelp
+  case harnessLinkOpenInEditor
+  case harnessLinkCopyPath
   case harnessBannerResuming
   case harnessBannerSavedDisconnected
   case harnessBannerAwaitingJob
@@ -1450,6 +1493,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessStreamEmpty
   case harnessMarkdownCopy
   case harnessMarkdownCopied
+  case harnessCopyResponse
   case harnessMarkdownTaskChecked
   case harnessMarkdownTaskUnchecked
   case harnessLogVerbDelegate
