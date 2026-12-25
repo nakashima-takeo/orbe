@@ -180,7 +180,7 @@ extension WindowController {
 
   @MainActor
   private func resumeConversationsAwaitingJobs() {
-    for body in workspaces.flatMap(\.tabs).compactMap(\.harnessBody)
+    for body in store.allTabs().compactMap(\.tab.harnessBody)
     where body.isAwaitingJob && !isUsedByJobRun(body.conversationId) {
       rebindConversation(body.conversationId)
     }
