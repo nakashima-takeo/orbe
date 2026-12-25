@@ -4,12 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 差し込みの端の場合——ページより高い塊をまたぐページ送り・文書の先頭に置く塊・見せた直後に置く並び・塊をまたぐ git の
-/// 印。壊れると、高い塊の直下から上へページ送りできない、ファイルを開いた直後に先頭の削除行が画面の上へ隠れる、見せた行が
-/// 並びを置いた後にずれる、git の印のバーが差し込んだ行の上まで伸びる。
 extension SurfaceRowsTests {
-  /// ページより高い差し込みの直下から上へページ送りすると、差し込みを飛び越えて上の文書の行へ動く（差し込みの下の行に
-  /// 留まらない）。
   func testPagingUpJumpsOverABlockTallerThanThePage() throws {
     let opened = try openRows()
     let surface = opened.surface
@@ -22,7 +17,6 @@ extension SurfaceRowsTests {
     XCTAssertEqual(text.row(containing: surface.caretLocation), 9, "差し込みの上の文書の行")
   }
 
-  /// 文書の先頭（位置 0）で境 0 に塊を置いても伸ばしても、位置 0 のまま（塊が画面の上に隠れない）。
   func testABlockAtTheTopOfTheDocumentStaysInViewAtPositionZero() throws {
     let opened = try openRows()
     let surface = opened.surface
@@ -37,7 +31,6 @@ extension SurfaceRowsTests {
     XCTAssertEqual(surface.scrollPosition.y, 0, "伸ばしても")
   }
 
-  /// 見せた直後に、同じ回で上へ差し込みを置いても、見せた行は見せた位置に残る（まだ出していない置く位置をずらす）。
   func testRowsPlacedRightAfterARevealKeepTheRevealedLine() throws {
     let opened = try openRows()
     let surface = opened.surface
@@ -52,7 +45,6 @@ extension SurfaceRowsTests {
       "行 40 は見せた位置のまま")
   }
 
-  /// 変更行が差し込みをまたぐと、git の印のバーは差し込みの境で切れ、差し込んだ行の印の列には描かれない。
   func testTheGitBarBreaksAtTheBlockItSpans() throws {
     let opened = try openRows(20)
     var baseline = text(opened.document).components(separatedBy: "\n")
@@ -71,8 +63,6 @@ extension SurfaceRowsTests {
     XCTAssertTrue(inked(5.5 * config.lineHeight), "差し込みの下へ下がった行 3 の印")
   }
 
-  /// 差し込みの下の行で変換すると、未確定の矩形と点の下の字は差し込みの高さを数えた行の位置で答える（候補窓が描いた行に
-  /// 出る）。
   func testInputMethodGeometryBelowABlockCountsTheBlock() throws {
     let opened = try openRows(20)
     let window = host(opened, size: size)

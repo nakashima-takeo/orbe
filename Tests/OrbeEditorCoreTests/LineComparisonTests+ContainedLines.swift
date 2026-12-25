@@ -2,8 +2,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 残る字の少ない、字を足しただけ・消しただけの行の例。壊れると、引数を足しただけの短い行の全体が書き換えに見えたり、
-/// 打ち直す途中の行や無関係な行に、変わった字の地が付いたりする。
 extension LineComparisonTests {
   static let containedCases = [
     Case(

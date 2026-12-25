@@ -2,7 +2,6 @@ import AppKit
 import OrbeEditorCore
 import UniformTypeIdentifiers
 
-/// ハーネスのログと回答の本文が指すファイルを開く。開けないときは面を切り替えない。
 extension WindowController {
   @MainActor
   func openHarnessFile(_ request: HarnessFileOpenRequest, cwd: String, from tab: WorkspaceTab) {
@@ -49,24 +48,30 @@ extension WindowController {
         NSSound.beep()
         return
       }
-      let lines = harnessLines(at: position, in: document.text)
+      let documentTarget = harnessDocumentTarget(at: position, in: document.text)
       showInEditor(tab)
-      tab.group.view.editor.revealOpened(document, lines: lines)
+      tab.group.view.editor.revealOpened(document, at: documentTarget)
     }
   }
 
-  private func harnessLines(
+  private func harnessDocumentTarget(
     at position: HarnessFileOpenRequest.Position?, in text: TextRope
-  ) -> UntrustedLink.LineTarget? {
-    switch position {
+  ) -> DocumentTarget? {
+    func lines(of line: HarnessFileOpenRequest.Line) -> UntrustedLink.LineTarget? {
+      switch line {
+      case .file(let lines): lines
+      case .diff(let number, let newText):
+        HarnessDiffLineLocator.line(for: number, in: newText, document: text).map { .line($0) }
+      }
+    }
+    return switch position {
+    case .pointed(let line): lines(of: line).map(DocumentTarget.pointed)
+    case .suggested(let line): lines(of: line).map(DocumentTarget.suggested)
+    case .heading(let heading): .heading(heading)
     case nil: nil
-    case .lines(let lines): lines
-    case .diffLine(let number, let newText):
-      HarnessDiffLineLocator.line(for: number, in: newText, document: text).map { .line($0) }
     }
   }
 
-  /// 確認シートの説明文。`nil` は、開くアプリ名を示す共通の文言。
   private func harnessConfirmMessage(for confirmation: HarnessFileConfirmation) -> String? {
     let language = localization.language
     switch confirmation.reason {
@@ -82,7 +87,6 @@ extension WindowController {
     }
   }
 
-  /// 開くアプリの名前。`UntrustedLink.Target.open` の開き先に合わせる。
   private func harnessHandlerName(for subject: HarnessFileConfirmation.Subject) -> String? {
     let workspace = NSWorkspace.shared
     let app: URL?

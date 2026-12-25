@@ -2,10 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// open 一覧の置き場・合流点（`GitHubOpenLists`）の検証。gh は叩かず、ページや終わりを手で着地させて判定する。
-///
-/// 壊れると何が起きるか: 開き直すたびに取得が積み上がり、遅れた取得が新しい結果を上書きする。取り直しの間に
-/// 前回の一覧が縮んでまた伸びる。
 @MainActor
 final class GitHubOpenListsTests: OrbeTestCase {
   private let repo = GitHubRepoName(nameWithOwner: "o/r")
@@ -28,11 +24,8 @@ final class GitHubOpenListsTests: OrbeTestCase {
         headRepository: nil, baseRefName: "main", additions: 0, deletions: 0))
   }
 
-  /// gh を叩く代わりに、root は `roots` の名前へすぐ解決し、撃たれた取得のページ口と終わり口を溜めておき、
-  /// テストが好きな時に着地させる。
   private final class PendingFetches {
     var roots: [String: GitHubRepoName] = [:]
-    /// 解決できない root と、その理由（`roots` に無い root は「見つからない」）。
     var unavailable: [String: GitHubRepositoryUnavailable] = [:]
     private(set) var fetches: [PendingOpenListFetch] = []
     private(set) var reviewRequests: [(GitHubReviewRequests?) -> Void] = []
@@ -60,7 +53,6 @@ final class GitHubOpenListsTests: OrbeTestCase {
     lists.repositories[repo]?.issues
   }
 
-  /// root が `repo` に解決する置き場。`previous` は前回の Issue の一覧。
   private func lists(_ fetches: PendingFetches, previous: [GitHubOpenItem]? = nil)
     -> GitHubOpenLists
   {
@@ -72,8 +64,6 @@ final class GitHubOpenListsTests: OrbeTestCase {
       viewer: GitHubViewer())
   }
 
-  /// root を解決したら、その名前で Issue・PR の一覧を取りに行き、解決できた名前を覚える。前回の一覧は
-  /// 取り直しの間も読める（最初のフレームから前回の一覧が出る）。
   func testOpenResolvesTheRootAndFetchesBothListsKeepingThePreviousOne() {
     let fetches = PendingFetches()
     let lists = lists(fetches, previous: issues(2, 1))
@@ -87,7 +77,6 @@ final class GitHubOpenListsTests: OrbeTestCase {
     XCTAssertEqual(issueList(lists, repo)?.growing, true)
   }
 
-  /// 取り終えたら今回届いた分だけに置き換わる（前回の残りにいた、その後に閉じた issue が消える）。
   func testCompletionReplacesWithTheFetchedListOnly() {
     let fetches = PendingFetches()
     let lists = lists(fetches, previous: issues(5, 4, 3, 2, 1))
@@ -103,7 +92,6 @@ final class GitHubOpenListsTests: OrbeTestCase {
     XCTAssertEqual(issueList(lists, repo)?.failed, false)
   }
 
-  /// 途中で失敗・打ち切りになっても、届いた範囲と前回の残りはそのまま残り、次の取り直しの前回になる。
   func testFailureKeepsTheFetchedRangeAndThePreviousRest() {
     let fetches = PendingFetches()
     let lists = lists(fetches, previous: issues(5, 4, 3, 2, 1))
@@ -117,8 +105,6 @@ final class GitHubOpenListsTests: OrbeTestCase {
     XCTAssertEqual(issueList(lists, repo)?.failed, true)
   }
 
-  /// 取得中に開き直しても取り直さず合流する。ここが崩れると、開き直すたびに取得が積み上がり、遅れた取得が
-  /// 新しい結果を上書きする。取り終えた後の取り直しは新しい取得として始まる。
   func testOpenWhileFetchingJoinsAndOpenAfterFinishStartsANewFetch() {
     let fetches = PendingFetches()
     let lists = lists(fetches)
@@ -137,8 +123,6 @@ final class GitHubOpenListsTests: OrbeTestCase {
     XCTAssertEqual(fetches.started(.issue, repo).count, 2, "取り終えた後の取り直しは新しく撃つ")
   }
 
-  /// 合流と保存はリポジトリ単位・種別単位に閉じる。issue の取得中でも PR は撃ち、別リポジトリも撃つ——
-  /// 巻き込むと PR の表示が issue の取得を待ち、別リポジトリの一覧に他所の行が届く。
   func testRefreshIsScopedToRepositoryAndKind() {
     let fetches = PendingFetches()
     let lists = lists(fetches)
@@ -157,7 +141,6 @@ final class GitHubOpenListsTests: OrbeTestCase {
     XCTAssertEqual(issueList(lists, other)?.items, [issue(1)])
   }
 
-  /// 取っている間に項目が動いて同じ番号が 2 度届いても、一覧には 1 行だけ（先に届いたもの）。
   func testTheSameNumberArrivingTwiceKeepsTheFirst() {
     let fetches = PendingFetches()
     let lists = lists(fetches)
@@ -176,9 +159,6 @@ final class GitHubOpenListsTests: OrbeTestCase {
     XCTAssertEqual(issueList(lists, repo)?.items, issues(3, 2))
   }
 
-  // MARK: - root の解決
-
-  /// 解決できなければ理由を持ち、前回解決できたリポジトリは残す——前回の一覧を描いたまま理由を出せる。
   func testUnresolvableRootKeepsTheReasonAndTheLastRepository() {
     let fetches = PendingFetches()
     let lists = lists(fetches)
@@ -191,7 +171,6 @@ final class GitHubOpenListsTests: OrbeTestCase {
     XCTAssertEqual(lists.roots["/root"]?.repo, repo, "先描きに使う前回のリポジトリ")
   }
 
-  /// gh の既定が前回と違うリポジトリになれば、新しい名前の一覧に切り替える。
   func testRootResolvingToAnotherRepositorySwitchesToItsLists() {
     let fetches = PendingFetches()
     let lists = lists(fetches)
@@ -204,9 +183,6 @@ final class GitHubOpenListsTests: OrbeTestCase {
     XCTAssertEqual(fetches.started(.issue, other).count, 1)
   }
 
-  // MARK: - 自分とレビュー依頼
-
-  /// 自分の login はアプリで 1 つの置き場へ、レビュー依頼の番号はリポジトリへ書く。失敗は何も変えない。
   func testReviewRequestsRecordTheLoginAndTheRequestedNumbers() throws {
     let fetches = PendingFetches()
     let viewer = GitHubViewer()
@@ -223,17 +199,12 @@ final class GitHubOpenListsTests: OrbeTestCase {
     XCTAssertEqual(lists.repositories[repo]?.reviewRequests, [7], "失敗は前回の答えを残す")
   }
 
-  // MARK: - 取り直し途中の埋め方（merge）
-
-  /// 境目は前回の並び順で決める——今回分に含まれる要素のうち、前回の並びで一番後ろにあるものの後ろを
-  /// つなぐ。番号の大小で決めると、移されてきた issue（古い番号が上位に並ぶ）で前回の行が重複・欠落する。
   func testMergeBoundaryFollowsThePreviousOrderNotNumbers() {
     XCTAssertEqual(
       GitHubOpenLists.merge(fresh: issues(11, 10, 3), previous: issues(10, 3, 9, 8)),
       issues(11, 10, 3, 9, 8))
   }
 
-  /// 今回分が前回と 1 件も重ならなければ（全部が新規・まだ何も届いていない）、前回を全部つなぐ。
   func testMergeWithoutOverlapKeepsTheWholePreviousList() {
     XCTAssertEqual(
       GitHubOpenLists.merge(fresh: issues(7, 6), previous: issues(3, 2)), issues(7, 6, 3, 2))
@@ -241,7 +212,6 @@ final class GitHubOpenListsTests: OrbeTestCase {
   }
 }
 
-/// 撃たれた open 一覧の取得 1 本（ページ口と終わり口）。
 private struct PendingOpenListFetch {
   let repo: GitHubRepoName
   let kind: GitHubItemKind

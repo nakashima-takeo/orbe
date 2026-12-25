@@ -4,10 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 差し込みのある行のキャレットの位置——x から求めた位置と、↑↓ が止まる段。壊れると、差し込みの頭が段の頭に来た行で ↓ が同じ
-/// 段から進まない・差し込んだ字だけの段で、見えないキャレットが止まる・クリックした所と離れた字にキャレットが立つ。
 extension SurfaceInsertedCharactersTests {
-  /// キャレットの立つ所 1 つ。
   private struct Place: Equatable {
     var row: Int
     var segment: Int
@@ -15,7 +12,6 @@ extension SurfaceInsertedCharactersTests {
     var cursor: Cursor
   }
 
-  /// 乱数の本文と差し込みの、左から右へ並ぶ字だけの面。
   private func random(_ generator: inout SplitMix) throws -> Opened {
     let body = (0..<6).map { _ in line(&generator, of: Self.leftToRight) }.joined(separator: "\n")
     let source = InsertedText()
@@ -29,7 +25,6 @@ extension SurfaceInsertedCharactersTests {
     return opened
   }
 
-  /// 行 `row` で、書記素の境と付きのすべての組について、キャレットの立つ所。
   private func places(_ opened: Opened, row: Int) throws -> [Place] {
     let env = try XCTUnwrap(opened.surface.bodySite.editingEnvironment())
     let content = env.text.contentRange(ofRow: row)
@@ -47,7 +42,6 @@ extension SurfaceInsertedCharactersTests {
     }
   }
 
-  /// ある段の x から求めた位置は、その段にキャレットの立つ所があれば、その段の、x にいちばん近い所に立つ。
   func testThePositionFoundByXIsTheNearestPlaceInTheSegment() throws {
     var generator = SplitMix(seed: 0x61)
     var checked = 0
@@ -77,8 +71,6 @@ extension SurfaceInsertedCharactersTests {
     XCTAssertGreaterThan(checked, 5000, "前提: 差し込みのある段を多く確かめる")
   }
 
-  /// 上下の移動が止まる段——本文の字のある段と、字の無い行ではキャレットの立つ段——ごとの、乱数で選んだキャレットの立つ所と、
-  /// 差し込んだ字だけの段の数。
   private func stops(
     _ opened: Opened, _ generator: inout SplitMix
   ) throws -> (places: [Place], skipped: Int) {
@@ -101,7 +93,6 @@ extension SurfaceInsertedCharactersTests {
     return (stops, skipped)
   }
 
-  /// `place` から `command` を送った後の、カーソルごとの行と段。
   private func moved(
     _ opened: Opened, from place: Place, _ command: EditCommand
   ) throws -> [[Int]] {
@@ -117,7 +108,6 @@ extension SurfaceInsertedCharactersTests {
     }
   }
 
-  /// ↑↓ は、本文の字のある段（字の無い行ではキャレットの立つ段）を 1 つずつ進み、差し込んだ字だけの段を飛ばす。
   func testVerticalMovesStopAtEverySegmentWithText() throws {
     var generator = SplitMix(seed: 0x62)
     var skipped = 0
@@ -144,7 +134,6 @@ extension SurfaceInsertedCharactersTests {
     XCTAssertGreaterThan(skipped, 10, "前提: 差し込んだ字だけの段がある")
   }
 
-  /// ⌥⌘↑↓ は、↑↓ を繰り返して本文の位置が初めて変わる段へカーソルを足す——差し込みの前と後ろは、本文では同じ位置。
   func testAddingACursorPassesThePlacesAtTheSamePosition() throws {
     var generator = SplitMix(seed: 0x64)
     var passed = 0
@@ -172,7 +161,6 @@ extension SurfaceInsertedCharactersTests {
     XCTAssertGreaterThan(passed, 3, "前提: 1 段動いても、本文の位置が変わらない所がある")
   }
 
-  /// ページ送りは、差し込んだ字だけの段に着けば、進む向きの次の、本文の字のある段へ進む——1 ページより長い差し込みも越える。
   func testPagingPassesAnInsertionLongerThanThePage() throws {
     let removed = long("old", words: 200)
     let body = "head\nabcdef\n" + (0..<40).map { "line \($0)" }.joined(separator: "\n")
@@ -194,7 +182,6 @@ extension SurfaceInsertedCharactersTests {
     XCTAssertEqual([surface.caretLocation, segment()], [5, 0], "差し込みのある行の頭")
   }
 
-  /// 折り返す差し込み（行 0 の列 3 の前）を置いた面。
   private func longInsertion(_ body: String) throws -> Opened {
     let removed = long("old", words: 40)
     let opened = try opened(
@@ -203,8 +190,6 @@ extension SurfaceInsertedCharactersTests {
     return opened
   }
 
-  /// ⌘→ は、段の途中から始まって折り返す差し込みの前で止まり、もう一度で行末へ。⌘← は、差し込みの終わる段の最初の本文の字の前で
-  /// 止まり、もう一度で行頭へ。
   func testCommandArrowsStopAroundAnInsertion() throws {
     let opened = try longInsertion("abcdef\n")
     let editor = opened.surface.editor
@@ -224,7 +209,6 @@ extension SurfaceInsertedCharactersTests {
     XCTAssertEqual(text(opened.document), "\n")
   }
 
-  /// 段の端までの削除は、⌘→ / ⌘← と同じく、差し込みの前と後ろまで。
   func testDeletingToTheSegmentEndsStopsAroundAnInsertion() throws {
     for (caret, command, expected) in [
       (1, EditCommand.deleteToLineEnd, "adef\n"), (5, .deleteToLineStart, "abcf\n"),
@@ -236,7 +220,6 @@ extension SurfaceInsertedCharactersTests {
     }
   }
 
-  /// 行の終わりの差し込みの前では、⌘→ は 1 回で行末——差し込みの後ろ——へ。そこからの ⌘← は行頭へ、⌘⌫ は行頭まで。
   func testCommandArrowsPassATrailingInsertion() throws {
     let opened = try longInsertion("abc\nnext\n")
     let editor = opened.surface.editor
@@ -254,7 +237,6 @@ extension SurfaceInsertedCharactersTests {
     XCTAssertEqual(text(opened.document), "\nnext\n")
   }
 
-  /// → は差し込みを 1 回で越え、差し込みの列で打った字は、差し込みの前に立っていても後ろに入る。
   func testTypingAtAnInsertionGoesBehindIt() throws {
     let opened = try opened(
       "abcdef\n", source: ["XYZ"], inserting(0..<3, ofLine: 0, at: 3..<3, line: 0))
@@ -274,7 +256,6 @@ extension SurfaceInsertedCharactersTests {
       inserting(0..<3, ofLine: 0, at: 3..<4, line: 0), "差し込みは打った字の前のまま")
   }
 
-  /// 折り返さない面では、キャレットの立つ側が見えるところまで横に送る。
   func testRevealingACaretShowsTheSideItStandsOn() throws {
     let removed = long("old", words: 40)
     let opened = try open("abcdef\n", name: "a.txt", size: size, wraps: false)

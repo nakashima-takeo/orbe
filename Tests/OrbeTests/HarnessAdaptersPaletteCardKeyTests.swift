@@ -6,14 +6,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `OrbeWindow` + `PaletteCard` 上で、ACP アダプタ詳細面（`⇥`/`←`/無修飾 `⌫` 誤削除抑止・
-/// 削除行 `↵` 実行・`↑`/`↓`/`⌘↑`/`⌘↓` 端到達スクロール要求）および 3 段目カスタムコマンド編集
-/// （`CommandTextField` の `←`/`⌫`/`↵`/`⇥`/`Esc`）がカード器と衝突せず配送されることを守る。
-///
-/// 壊れると何が起きるか: 詳細面の無修飾 `⌫` で管理導入アダプタが誤削除される、
-/// 詳細面で上下・`⌘↑`/`⌘↓` の端到達スクロールが動かない、カスタムコマンド編集欄で `←`/`⌫` が
-/// カード器に奪われてキャレット移動・文字削除できない、`⇥` でスコープ切替が起きない、
-/// または `Esc` が 1 段戻りではなくパレット全体を閉じてしまう。
 @MainActor
 final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
   private let kReturn: UInt16 = 36
@@ -62,9 +54,6 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
       store: store, resolver: resolver, coordinator: coord, settings: settings, window: window)
   }
 
-  /// 実 `NSEvent` で詳細面の `⇥`/`←`/無修飾 `⌫` 非破壊＋削除行 `↵`、および 3 段目
-  /// `CommandTextField`（`MessageTextView`）での文字削除・キャレット移動・スコープ切替・
-  /// 確定保存・`Esc` 1 段戻りがカード器と衝突しないことを検証する。
   func testDetailAndEditorKeyRoutingOnCard() throws {
     let fx = try makeCardFixture(seedKind: .codex)
     defer { fx.store.close() }
@@ -79,7 +68,6 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
 
     let ctrl = try XCTUnwrap(settings.activeSubpalette as? HarnessAdaptersSubpaletteController)
 
-    // 1. 詳細面: 実 Tab で .codex へ切替し、無修飾 ⌫ で uninstall が誤発火しないことを検証。
     send(kTab, "\t", to: window)
     XCTAssertEqual(ctrl.page, .detail(.codex))
     send(kBackspace, "\u{7F}", to: window)
@@ -87,10 +75,11 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertFalse(coord.isOperationActive(for: .codex), "詳細面の無修飾 ⌫ で削除を発火しない")
     XCTAssertNil(coord.noticeByKind[.codex])
     XCTAssertNotEqual(
-      fx.resolver.inspect(for: .codex, settings: EffectiveSettings(.init())).managedState,
+      fx.resolver.inspect(
+        for: .codex, settings: EffectiveSettings(.init()), installingKinds: []
+      ).managedState,
       .notInstalled, "詳細面の無修飾 ⌫ で管理導入バイナリが消えない")
 
-    // 2. 3 段目カスタムコマンド編集: MessageTextView で ⌫ 文字削除・← キャレット・Tab 切替・↵ 保存・Esc 1 段戻り。
     settings.render.selected = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .editCustomCommand))
     send(kReturn, "\r", to: window)
     flush(window)
@@ -118,7 +107,6 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertEqual(ctrl.page, .detail(.codex), "Esc で詳細へ 1 段戻る")
     XCTAssertFalse(dismissed, "3 段目 Esc でパレット全体を閉じない")
 
-    // 3. 対の検証: 詳細面の「管理導入を削除」行での実 Enter でのみ uninstall が実行され、← で一覧へ戻る。
     settings.render.selected = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .uninstall))
     send(kReturn, "\r", to: window)
     pumpMain(
@@ -128,15 +116,15 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
       },
       "削除行 Enter で管理導入が削除される")
     XCTAssertEqual(
-      fx.resolver.inspect(for: .codex, settings: EffectiveSettings(.init())).managedState,
+      fx.resolver.inspect(
+        for: .codex, settings: EffectiveSettings(.init()), installingKinds: []
+      ).managedState,
       .notInstalled)
 
     send(kLeft, "\u{F702}", to: window)
     XCTAssertEqual(ctrl.page, .list)
   }
 
-  /// CLI 詳細面（`rows`＋`customBody` 併存・`isCustomBodyOnly == false`）で、
-  /// 実 `NSEvent` の `↑`/`↓` 段階端到達と `⌘↑`/`⌘↓` が `scrollEdgeRequest` を発火することを守る。
   func testDetailPageArrowsAndCommandArrowsFireScrollEdgeRequests() throws {
     let fx = try makeCardFixture(seedKind: .claude)
     defer { fx.store.close() }
@@ -155,14 +143,12 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertEqual(settings.render.selected, first)
     XCTAssertEqual(settings.render.scrollEdgeRequest?.edge, .top, "詳細遷移直後は上端復帰要求")
 
-    // 先頭有効行から実 ↑ でラップせず上端到達スクロール要求が更新される。
     let initialTopToken = settings.render.scrollEdgeRequest?.token
     send(kUp, "\u{F700}", to: window)
     XCTAssertEqual(settings.render.selected, first)
     XCTAssertEqual(settings.render.scrollEdgeRequest?.edge, .top)
     XCTAssertNotEqual(settings.render.scrollEdgeRequest?.token, initialTopToken)
 
-    // 末尾有効行へ移動後、実 ↓ で customBodyTop → bottom、実 ↑ で customBodyTop → クリアへ段階遷移する。
     settings.render.selected = last
     flush(window)
     XCTAssertNil(settings.render.scrollEdgeRequest)
@@ -187,7 +173,6 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertEqual(settings.render.selected, last)
     XCTAssertNil(settings.render.scrollEdgeRequest)
 
-    // 実 ⌘↓ / ⌘↑ で末尾・先頭有効行へジャンプし下端・上端到達スクロール要求が発火。
     send(kDown, "\u{F701}", [.command], to: window)
     XCTAssertEqual(settings.render.selected, last)
     XCTAssertEqual(settings.render.scrollEdgeRequest?.edge, .bottom)
@@ -197,8 +182,6 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertEqual(settings.render.scrollEdgeRequest?.edge, .top)
   }
 
-  /// `PaletteCard` 併存面（`rows` 非空＋`customBody` 非 nil）は手動 `customBodyFocusesCard = true` なしでも
-  /// カード器フォーカスと `↵`/`←`/`→`/`↑`/`↓` 捕捉が機能し、全行無効時も `↑`/`↓`/`⌘↑`/`⌘↓` で段階スクロールできる。
   func testCombinedCardWithoutManualFocusFlagRoutesKeysAndAllDisabledScroll() throws {
     let model = PaletteModel()
     model.fieldVisible = false
@@ -238,7 +221,6 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
     send(kUp, "\u{F700}", to: window)
     XCTAssertEqual(model.selected, 0)
 
-    // 全行無効へ差し替えても ↑/↓/⌘↑/⌘↓ で段階スクロール要求が機能する。
     model.rows = [
       .init(label: "err-banner", enabled: false, failure: true),
       .init(label: "info-only", enabled: false),

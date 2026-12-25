@@ -3,11 +3,7 @@ import OrbeEditorCore
 import QuartzCore
 import simd
 
-/// ドラッグの自動スクロール——ドラッグが本文の上下左右の外へ出ている間、ポインタが止まっていても VS Code の速さの式で
-/// 刻みごとに送り、選択を伸ばし続ける（刻みは view の display link）。絵の差し込みの文の選択と、行の頭の印を引いて作る範囲は
-/// 上下にだけ送る。
 extension MouseSelection {
-  /// ドラッグが出ている本文の外の側と、外へ出た距離（pt）。
   enum Edge {
     case above(CGFloat)
     case below(CGFloat)
@@ -39,9 +35,6 @@ extension MouseSelection {
     frame(now: CACurrentMediaTime())
   }
 
-  /// 前のコマからの経過時間ぶんスクロールし、上なら見えている上端の段の頭（折り返さない行では行頭）、下なら見えている下端の
-  /// 行のポインタの桁（最終行の最後の段が見えればその行末）、横ならポインタの行（左は行頭、右は行末）まで伸ばす。スクロールと
-  /// 選択は 1 つの取引で置く。
   func frame(now: CFTimeInterval) {
     guard let edge, let surface, let view, surface.place?.viewIfLoaded === view, !surface.isClosed
     else {
@@ -102,8 +95,6 @@ extension MouseSelection {
     }
   }
 
-  /// 縦にだけ送るドラッグ（絵の差し込みの文の選択・行の頭の印の範囲）を、位置 `p` へ送り、見えている上端か下端まで伸ばす。
-  /// スクロールと伸ばすのは 1 つの取引で置く。
   private func extendVertically(_ edge: Edge, at p: SIMD2<Double>, in view: NSView) {
     guard let surface else { return }
     let y = edge.isAbove ? surface.topInset : view.bounds.height - 0.5
@@ -113,7 +104,6 @@ extension MouseSelection {
     }
   }
 
-  /// 縦にだけ伸ばすドラッグを、点 `point`（面の座標）まで伸ばす。`position` はスクロールの位置（省けば今の位置）。
   func extendVerticalDrag(to point: CGPoint, position: SIMD2<Double>? = nil) {
     switch drag {
     case .leadingMark:
@@ -125,7 +115,6 @@ extension MouseSelection {
     }
   }
 
-  /// 当たり `hit` が、最終行の最後の段か（当たりが無いか、本文が無ければ真）。
   static func isLastSegment(_ hit: PointerHit?, _ text: TextRope?, _ rows: RowLayout) -> Bool {
     guard let hit, let text else { return true }
     guard hit.row >= text.lineCount - 1 else { return false }
@@ -134,7 +123,6 @@ extension MouseSelection {
       == rows.segments(ofLine: hit.row) - 1
   }
 
-  /// 当たり `hit` を、その行の行末（`lineEnd`）か、その段の頭（折り返さない行では行頭）にしたもの。
   static func edge(of hit: PointerHit, lineEnd: Bool, _ text: TextRope, _ rows: RowLayout)
     -> PointerHit
   {

@@ -2,10 +2,7 @@ import AppKit
 import OrbeEditorCore
 import simd
 
-/// 編集の場の幾何（面の座標、pt）と見せ方——点 ↔ 位置、範囲の矩形、キャレットの矩形、見せる縦の範囲。本文の場は
-/// 面の縦の並びと横の送りで、入力欄の場は絵の差し込みの中の矩形と並びの y と場の横の送りで答える。
 extension EditingSite {
-  /// 文の字体と行の高さ、行の上端から基線まで。
   var font: NSFont { field?.style.font ?? surface.config.font as NSFont }
   var lineHeight: CGFloat { field?.style.lineHeight ?? surface.config.lineHeight }
   var baseline: CGFloat {
@@ -14,8 +11,6 @@ extension EditingSite {
     return (field.style.lineHeight - (font.ascender - font.descender)) / 2 + font.ascender
   }
 
-  /// 入力欄の 1 行目の左上（行頭の x。横の送りを引いた位置。縦の位置 `position` で）。絵の差し込みが並びに無ければ
-  /// nil。
   func fieldOrigin(position: SIMD2<Double>? = nil) -> CGPoint? {
     guard let zone, let block = surface.rows.block(ofZone: zone) else { return nil }
     let p = position ?? surface.scrollPosition
@@ -25,7 +20,6 @@ extension EditingSite {
       y: surface.topInset + CGFloat(surface.rows.top(ofBlock: block) - p.y) + frame.minY)
   }
 
-  /// 点の場所と、いちばん近い書記素の境（→ `MetalTextSurface.hit`）。入力欄では行を入力欄の行に収める。
   func hit(_ point: CGPoint, position: SIMD2<Double>? = nil) -> PointerHit? {
     guard let field else { return surface.hit(point, position: position) }
     guard let origin = fieldOrigin(position: position), let env = editingEnvironment() else {
@@ -40,7 +34,6 @@ extension EditingSite {
         + env.geometry.column(atX: point.x - origin.x, row: row, segment: 0).column)
   }
 
-  /// 点を含む書記素（→ `MetalTextSurface.character(at:)`）。入力欄では入力欄の矩形の中の字だけ。
   func character(at point: CGPoint, position: SIMD2<Double>? = nil) -> NSRange? {
     guard let field else { return surface.character(at: point, position: position) }
     guard let origin = fieldOrigin(position: position), let text = currentContent?.text,
@@ -55,7 +48,6 @@ extension EditingSite {
     return text.grapheme(containing: start + ShownMap.identity.column(at: stops.offsets[glyph]))
   }
 
-  /// 文の見えている区画（本文は上端の余白の下、入力欄は入力欄の矩形——どちらも本文の区画に収める）。
   var textArea: NSRect {
     let area = surface.surfaceLayout.text
     let top = surface.topInset
@@ -67,7 +59,6 @@ extension EditingSite {
     return rect.intersection(visible)
   }
 
-  /// 見えている行の範囲（文の行）。入力欄はどの行も見えている。
   var visibleRows: ClosedRange<Int> {
     guard isBody else { return 0...max(0, (currentContent?.text.lineCount ?? 1) - 1) }
     let y = surface.scrollPosition.y
@@ -76,7 +67,6 @@ extension EditingSite {
     return top...max(top, bottom)
   }
 
-  /// 1 行の中の範囲を、範囲の先頭の段の終わりで切った範囲（折り返さない行は、そのまま）。
   func segmentRange(_ range: NSRange, row: Int, _ env: EditingEnvironment) -> NSRange {
     let start = env.text.lineStart(row)
     let segment = env.rows.segment(ofColumn: range.location - start, line: row)
@@ -86,8 +76,6 @@ extension EditingSite {
       length: max(0, min(NSMaxRange(range), start + tail) - range.location))
   }
 
-  /// 1 行の 1 段の中の範囲の矩形（行の高さいっぱい）。段は範囲の始まりで決め、空の範囲が段の境なら付き `upstream` で
-  /// 決める。未確定の行の未確定の中の端は、未確定の先頭と同じ段なら `marked` で出す（段の頭から始まる文節は下の段に出る）。
   func textRect(
     _ range: NSRange, row: Int, _ env: EditingEnvironment, marked: MarkedLineGeometry?,
     upstream: Bool = false
@@ -118,7 +106,6 @@ extension EditingSite {
       width: x1 - x0, height: config.lineHeight)
   }
 
-  /// 1 行の中の範囲の、段ごとの矩形（折り返さない行は 1 つ）。空の範囲が段の境なら付き `upstream` で段を決める。
   func textRects(
     _ range: NSRange, row: Int, _ env: EditingEnvironment, marked: MarkedLineGeometry?,
     upstream: Bool = false
@@ -136,14 +123,12 @@ extension EditingSite {
     return rects
   }
 
-  /// 変換中の未確定の横位置（変換中でなければ nil）。
   var markedLine: MarkedLineGeometry? {
     guard let composition = editor.composition, let env = editingEnvironment() else { return nil }
     return MarkedLineGeometry(
       composition, text: env.text, rows: env.rows, cache: lineStops, tabWidth: tabWidth)
   }
 
-  /// 点を含む未確定の字の位置（点が未確定の字の上でなければ nil）。
   func markedCharacter(at point: CGPoint) -> Int? {
     guard let marked = markedLine, let text = currentContent?.text,
       let place = row(at: point), place.row == marked.row, place.segment == marked.segment,
@@ -152,7 +137,6 @@ extension EditingSite {
     return text.grapheme(containing: offset).location
   }
 
-  /// 点のある文の行と段（文の行の上でなければ nil）。
   private func row(at point: CGPoint) -> (row: Int, segment: Int)? {
     guard isBody else {
       guard let origin = fieldOrigin() else { return nil }
@@ -167,18 +151,11 @@ extension EditingSite {
     return (row, segment)
   }
 
-  /// 行頭からの点の x。
   func lineX(of point: CGPoint) -> CGFloat {
     guard isBody else { return point.x - (fieldOrigin()?.x ?? 0) }
     return point.x - surface.surfaceLayout.column + CGFloat(surface.scrollPosition.x)
   }
 
-  // MARK: - 見せ方
-
-  /// 区間 `range`（nil なら主のキャレット。空の区間が折り返した行の段の境なら、付き `upstream` で段を決める）の行の縦の
-  /// 範囲（表示の単位——面の行高を 1 とする縦の並びの位置）。本文の場で `zone`（絵の差し込みの中の縦の範囲。絵の座標、pt）
-  /// があれば、その差し込みの上端からの範囲（差し込みが並びに無ければ nil）。そうでなく `rows`（縦の並びの中の 2 つの位置）
-  /// があれば、その上端から上端まで。
   func revealSpan(
     _ range: NSRange?, upstream: Bool = false,
     rows positions: (from: RowPosition, to: RowPosition)?,

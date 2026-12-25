@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// 幅が 0 より大きい子どうしの間だけ `spacing` を置く 1 行レイアウト。
-/// 全子の最小幅を先に確保してから `layoutPriority` の高い子へ順に残り幅を配り、
-/// `TruncatingSlot` や中央案内が幅 0 に畳まれた位置に二重余白を残さない。
-/// 配分後に余白が残る場合は、最初の `layoutPriority > 0` の非空子の直前へ入れて右端群を右寄せする。
 struct WorktreePaletteFooterLayout: Layout {
   let spacing: CGFloat
 

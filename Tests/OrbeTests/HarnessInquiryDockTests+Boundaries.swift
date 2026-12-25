@@ -6,12 +6,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 確認・許可ドックのキー境界・空 `options`・非先頭 `selectInquiry`・複数選択「その他」遅延着地・
-/// `prefersOtherInput` 維持・許可初回出現時の 350ms クリック保護＆`inquiryId` 照合・
-/// IME 変換中のタブ／ページャ切替確定と束縛 `updateOtherText` を守る。
 extension HarnessInquiryDockTests {
-  /// ドックキー境界（`handleOtherTextMoveUp` 1/2 行目、質問型 `←→`/単一 `↑↓`/`Space`/`.space` リピート抑止、
-  /// 許可型 `←→↑↓`/`Space`/空 `options`、複数問い合わせ時の非先頭 `selectInquiry(forSession:)`）を守る。
   func testDockKeyBoundariesMoveUpEmptyOptionsAndNonHeadSessionSelect() throws {
     let qTwo = HarnessInquiry(
       id: "q-two", sessionId: "s1",
@@ -47,7 +42,6 @@ extension HarnessInquiryDockTests {
     let dock = stream.inquiryDock
     dock.monotonicNow = { 1_000 }
 
-    // 1. 質問型: 初期選択 0 から単一 ↑/↓ 循環・Space 維持・←→ 問タブ切替・複数 .space リピート抑止。
     XCTAssertEqual(dock.questionDraft(for: "q-two", count: 2).items[0].selectedOptionIndex, 0)
     dock.handleDockKey(.up, isRepeat: false)
     XCTAssertEqual(dock.questionDraft(for: "q-two", count: 2).items[0].selectedOptionIndex, 2)
@@ -69,10 +63,8 @@ extension HarnessInquiryDockTests {
     dock.handleDockKey(.left, isRepeat: false)
     XCTAssertEqual(dock.questionDraft(for: "q-two", count: 2).currentQuestionIndex, 0)
 
-    // 2. 非先頭セッション指定の selectInquiry(forSession:) と許可型 ←→↑↓ / Space / 空 options。
     assertPermissionDockKeysAndEmptyOptions(dock: dock)
 
-    // 3. handleOtherTextMoveUp: 2 行目では false、1 行目では true。
     try verifyHandleOtherTextMoveUpLineBoundary()
   }
 
@@ -98,8 +90,6 @@ extension HarnessInquiryDockTests {
     XCTAssertEqual(dock.permissionDraft(for: "p-three").selectedButtonIndex, 0)
   }
 
-  /// 複数選択の未チェック「その他」行 `Enter` で遅延マウント着地が成立し、
-  /// 未マウント中・マウント中ともに `prefersOtherInput` が `dockFocusView` に上書きされない。
   func testMultiSelectOtherEnterDelayedMountLandingAndPrefersOtherInput() throws {
     let env = try makeLiveStream(launcher: nil)
     let (hub, body, stream) = (env.hub, env.body, env.stream)
@@ -128,7 +118,6 @@ extension HarnessInquiryDockTests {
       window.contentView = nil
     }
 
-    // カーソルを「その他」(index 1) へ移動し、350ms 経過後の未チェック状態から Enter → チェック＋遅延マウント着地。
     XCTAssertNil(stream.focusCoordinator.dockOtherTextView)
     let inquiryId = try XCTUnwrap(dock.activeInquiryId)
     XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 1).items[0].cursorIndex, 0)
@@ -154,8 +143,6 @@ extension HarnessInquiryDockTests {
       "マウント後は resolveFocusTarget も prefersOtherInput に従い dockOtherTextView を返す")
   }
 
-  /// 許可ドック初回出現時の 350ms 単調時計クリック保護、`inquiryId` 不一致拒否、および
-  /// 保護経過後の押し直し成功を守る。
   func testPermissionInitialClickGuardInquiryIdMismatchAndRetryAfterInterval() throws {
     let env = try makeLiveStream(launcher: nil)
     let (hub, body, stream) = (env.hub, env.body, env.stream)
@@ -171,7 +158,6 @@ extension HarnessInquiryDockTests {
     let perm = try Support.waitForPermission(in: hub, title: "perm-guard", sessionId: "s1")
     pumpMain(until: { dock.activeInquiry?.id == perm.id }, timeout: Support.timeout)
 
-    // 1. 出現直後（< 350ms）のクリックは保護されて送信されず、350ms 経過直後の押し直しで成功する。
     clock += 0.34
     dock.submitPermissionFromClick(inquiryId: perm.id, optionId: "allow")
     XCTAssertEqual(hub.inquiries.count, 1, "350ms 未満のクリックは誤承認しない")
@@ -184,8 +170,6 @@ extension HarnessInquiryDockTests {
     XCTAssertTrue(hub.inquiries.isEmpty, "保護期間内のクリック直後でも 350ms 経過後の押し直しは成功する")
   }
 
-  /// 質問カードの主ボタン（`triggerPrimaryQuestionButton`）およびカード内「中断」ボタン（`interruptFromClick`）が
-  /// 350ms ガードと `inquiryId` 一致を強制し、複数問「次へ」の 350ms 内連打で未閲覧問の初期選択を誤送信しないことを守る。
   func testQuestionPrimaryAndInterruptClickRespect350msGuardAndInquiryId() throws {
     let env = try makeLiveStream(launcher: nil)
     let (hub, body, stream) = (env.hub, env.body, env.stream)
@@ -215,21 +199,18 @@ extension HarnessInquiryDockTests {
     pumpMain(until: { dock.activeInquiry != nil }, timeout: Support.timeout)
     let inquiryId = try XCTUnwrap(dock.activeInquiryId)
 
-    // 1. 出現直後 350ms 未満は主ボタン・中断ボタンともに抑止する。
     clock += 0.34
     dock.triggerPrimaryQuestionButton(inquiryId: inquiryId)
     dock.interruptFromClick(inquiryId: inquiryId)
     XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 2).currentQuestionIndex, 0)
     XCTAssertEqual(hub.inquiries.count, 1, "出現直後 350ms 未満は質問主ボタン・中断ボタンを抑止する")
 
-    // 2. 350ms 経過後も inquiryId 不一致は抑止する。
     clock += 0.01
     dock.triggerPrimaryQuestionButton(inquiryId: "stale-id")
     dock.interruptFromClick(inquiryId: "stale-id")
     XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 2).currentQuestionIndex, 0)
     XCTAssertEqual(hub.inquiries.count, 1, "inquiryId 不一致では主ボタン・中断ボタンを実行しない")
 
-    // 3. 一致 ID で「次へ」→ 2 問目へ移動し初期選択 0 が立つが、直後 350ms 未満の連打・中断は抑止する。
     dock.triggerPrimaryQuestionButton(inquiryId: inquiryId)
     XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 2).currentQuestionIndex, 1)
     XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 2).items[1].selectedOptionIndex, 0)
@@ -238,14 +219,11 @@ extension HarnessInquiryDockTests {
     dock.interruptFromClick(inquiryId: inquiryId)
     XCTAssertEqual(hub.inquiries.count, 1, "「次へ」直後 350ms 未満の連打で未閲覧問を即送信・中断しない")
 
-    // 4. 350ms 経過後の「中断」クリックで会話が一括中断される（対の検証）。
     clock += 0.30
     dock.interruptFromClick(inquiryId: inquiryId)
     pumpMain(until: { hub.inquiries.isEmpty }, timeout: Support.timeout, "350ms 経過後の中断クリックで中断する")
   }
 
-  /// 「その他」欄で IME 変換中に問タブ／ページャを切り替えても確定文字列が切替先の下書きを汚染せず、
-  /// `updateOtherText` は明示束縛した `(inquiryId, questionIndex)` のみを更新する。
   func testIMECompositionConfirmOnTabAndPagerSwitchDoesNotCorruptTargetDraft() throws {
     let q1 = HarnessInquiry(
       id: "q1", sessionId: "s1",
@@ -277,20 +255,17 @@ extension HarnessInquiryDockTests {
     window.contentView = body.hostView
     defer { window.contentView = nil }
 
-    // 問 0 の「その他」欄を開き、IME 変換未確定のまま問タブ 1 へ切替 → 問 0 に確定され問 1 は空のまま。
     try setMarkedOtherText("にほんご", dock: dock, stream: stream, window: window)
     dock.selectQuestionTab(1)
     XCTAssertEqual(dock.questionDraft(for: "q1", count: 2).items[0].otherText, "にほんご")
     XCTAssertEqual(dock.questionDraft(for: "q1", count: 2).items[1].otherText, "")
 
-    // 問 1 で IME 変換未確定のままページャで q2 へ切替 → q1[1] に確定され q2[0] は空のまま。
     try setMarkedOtherText("へんかん", dock: dock, stream: stream, window: window)
     dock.cycleInquiry(delta: 1)
     XCTAssertEqual(dock.activeInquiryId, "q2")
     XCTAssertEqual(dock.questionDraft(for: "q1", count: 2).items[1].otherText, "へんかん")
     XCTAssertEqual(dock.questionDraft(for: "q2", count: 1).items[0].otherText, "")
 
-    // 束縛 updateOtherText は非アクティブ ID を指定しても指定先のみ更新する。
     dock.updateOtherText("bound-q1", inquiryId: "q1", questionIndex: 0)
     XCTAssertEqual(dock.questionDraft(for: "q1", count: 2).items[0].otherText, "bound-q1")
     XCTAssertEqual(dock.questionDraft(for: "q2", count: 1).items[0].otherText, "")

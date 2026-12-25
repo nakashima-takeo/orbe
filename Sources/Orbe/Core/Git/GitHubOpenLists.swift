@@ -1,26 +1,15 @@
 import Foundation
 import Observation
 
-/// リポジトリの open な Issue・PR の一覧の置き場（@Observable・main のみ・アプリで 1 つ）で
-/// あり、取得の合流点。値は保存せずメモリにだけ持ち、次に開いたときは前回の答えで先に描く。画面は一覧を
-/// 写さずここを読む。
-///
-/// - **root → リポジトリ**: root（リポジトリを探す基点のディレクトリ）で gh が既定とするリポジトリを解決し、
-///   root ごとに最後の答えを覚える（先描き用）。新しい答えが前回と違えば、新しい名前の一覧に切り替わる。
-/// - **リポジトリ → 一覧**: Issue・PR の一覧と、自分にレビューを頼んでいる PR の番号。一覧はページが届くたびに
-///   伸び、上限まで取り終えるのに数十秒かかりうるので、取得は画面より長生きする。取得の持ち主をリポジトリ・
-///   種別ごとにここへ置くことで、同じ一覧の取得は常に 1 本になり、画面を閉じても上限まで続く。
 @Observable final class GitHubOpenLists {
   static let shared = GitHubOpenLists(source: .gh(.shared), viewer: .shared)
 
-  /// GitHub への問い合わせ。どれもメインで返る。
   struct Source {
     var defaultRepository:
       (
         _ root: String,
         _ completion: @escaping (Result<GitHubRepoName, GitHubRepositoryUnavailable>) -> Void
       ) -> Void
-    /// ページを `page` へ、終わりを `finished`（`true` = 取り終えた／`false` = 途中で失敗した）へ渡す。
     var openItems:
       (
         _ repo: GitHubRepoName, _ kind: GitHubItemKind,
@@ -42,7 +31,6 @@ import Observation
     }
   }
 
-  /// root の解決の状態。
   enum Resolution: Equatable {
     case resolving
     case unavailable(GitHubRepositoryUnavailable)
@@ -51,24 +39,18 @@ import Observation
 
   struct Root: Equatable {
     var resolution: Resolution
-    /// 最後に解決できたリポジトリ（解決中・使えない間も、先描きに使う）。
     var repo: GitHubRepoName?
   }
 
-  /// 1 つの一覧の状態。
   struct List: Equatable {
-    /// 作成の新しい順。nil = まだ取れていない（`[]` は 0 件）。
     var items: [GitHubOpenItem]?
-    /// 取得中（伸びている途中）か。
     var growing = false
-    /// 最後の取得が失敗したか。
     var failed = false
   }
 
   struct Repository: Equatable {
     var issues = List()
     var pullRequests = List()
-    /// 自分（所属チームを含む）にレビューを頼んでいる PR の番号。nil = まだ取れていない。
     var reviewRequests: Set<Int>?
 
     func list(_ kind: GitHubItemKind) -> List { kind == .issue ? issues : pullRequests }
@@ -87,11 +69,8 @@ import Observation
     let kind: GitHubItemKind
   }
 
-  /// 1 本の取り直しの状態。
   private struct Refresh {
-    /// 開始時点の一覧。まだ届いていない古い範囲をこれで埋める。
     let previous: [GitHubOpenItem]?
-    /// 今回届いた分。
     var fresh: [GitHubOpenItem] = []
   }
 
@@ -105,8 +84,6 @@ import Observation
     self.viewer = viewer
   }
 
-  /// root のリポジトリを解決し直し、その一覧 2 本と自分へのレビュー依頼を取り直す。進行中の解決・取得には
-  /// 合流する。
   func open(root: String) {
     guard resolvingRoots.insert(root).inserted else { return }
     roots[root, default: Root(resolution: .resolving)].resolution = .resolving
@@ -124,10 +101,6 @@ import Observation
     }
   }
 
-  /// 規則:
-  /// - ページ: 今回分に足し（今回分に既にある番号は先のものを残す）、前回の残りとつないだ一覧を書く。
-  /// - 完了: 今回分で置き換える。
-  /// - 失敗: それまでに書いたまま（届いた範囲＋前回の残り）。
   private func refresh(_ repo: GitHubRepoName, _ kind: GitHubItemKind) {
     let key = RefreshKey(repo: repo, kind: kind)
     guard refreshes[key] == nil else { return }
@@ -177,9 +150,6 @@ import Observation
     }
   }
 
-  /// 取り直し途中の一覧。今回届いた分の後ろに、前回の一覧のうち「今回分に含まれる要素で前回の並びの
-  /// 一番後ろにあるもの」より後ろをつなぐ（重ならなければ前回を全部つなぐ）。境目は前回の並び順だけで
-  /// 決める——番号が作成順に振られている前提を置くと、移された issue で崩れる。
   static func merge(fresh: [GitHubOpenItem], previous: [GitHubOpenItem]?) -> [GitHubOpenItem] {
     guard let previous else { return fresh }
     let numbers = Set(fresh.map(\.number))

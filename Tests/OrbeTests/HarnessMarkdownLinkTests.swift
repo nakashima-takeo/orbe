@@ -2,9 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 回答の本文から、どの文字列をリンクの候補にするかの規則を守る。
-///
-/// 壊れると何が起きるか。書かれたものと違うファイルやフォルダが開く。時刻や比率が実在確認に回る。本文のパスがリンクにならない。
 @MainActor
 final class HarnessMarkdownLinkTests: OrbeTestCase {
   func testPlainTextPaths() {
@@ -44,10 +41,11 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
       ("[一時](/tmp)", ["一時 → /tmp"]),
       ("[許諾](LICENSE)", ["許諾 → LICENSE"]),
       ("[設計](docs/%E8%A8%AD%E8%A8%88.md#L5)", ["設計 → docs/設計.md L5"]),
-      ("[節](docs/a.md#表示)", ["節 → docs/a.md"]),
+      ("[節](docs/a.md#表示)", ["節 → docs/a.md #表示"]),
       ("[節](docs/C%23.md)", ["節 → docs/C#.md"]),
       ("[型](/repo/C#/Program.cs)", ["型 → /repo/C#/Program.cs"]),
-      ("[節](C#/a.md#表示)", ["節 → C#/a.md"]),
+      ("[節](C#/a.md#表示)", ["節 → C#/a.md #表示"]),
+      ("[実装](Sources/a.swift#load)", ["実装 → Sources/a.swift"]),
       ("[言語](docs/C#)", ["言語 → docs/C#"]),
       ("[節](#表示)", []),
       ("[外部](vscode://file/a.md)", []),
@@ -60,13 +58,18 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
     }
   }
 
-  /// 候補を「本文の文字列 → パス 行指定」で並べる。
   private func localPaths(in markdown: String) -> [String] {
     guard case .paragraph(let runs)? = HarnessMarkdown.blocks(markdown).first else { return [] }
     return runs.compactMap { run in
       guard case .localPath(let reference)? = run.link else { return nil }
-      let lines = reference.lines.map { " \($0.fragment)" } ?? ""
-      return "\(run.text) → \(reference.path)\(lines)"
+      let position =
+        switch reference.position {
+        case .pointed(.file(let lines)): " \(lines.fragment)"
+        case .heading(let heading): " #\(heading)"
+        case nil: ""
+        case let other?: " \(other)"
+        }
+      return "\(run.text) → \(reference.path)\(position)"
     }
   }
 }

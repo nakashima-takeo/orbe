@@ -2,16 +2,12 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// `LinkHoverCanvas` が購読する確定済みの描画状態。生ポインタは含めない（差分ゲート越しの実変化時のみ更新）。
 @MainActor @Observable final class LinkHoverModel {
   var display: LinkHoverDisplay?
   var corner: LinkHoverPlacement.Corner = .bottomLeft
   var maxWidth: CGFloat = 0
 }
 
-/// 端末・エディター・ハーネス共通のリンクホバー URL プレビューを載せる全面非対話オーバーレイ（非 flipped 座標系）。
-/// AppKit 側で `hitTest` を `nil` に遮断し、内部 `NSVisualEffectView` によるポインタ・クリック干渉を構造的に防ぐ。
-/// 外部入力は窓座標（`windowPoint`）に統一し、`recomputeLayout` のたびに最新のローカル座標・幅・トースト重複を導出する。
 @MainActor final class LinkHoverOverlay: NSView {
   let model = LinkHoverModel()
   private let host: NSHostingView<LinkHoverCanvas>
@@ -147,7 +143,6 @@ import SwiftUI
   }
 }
 
-/// 対象ビューポート全面の中で確定済みの隅へチップを 0ms 即時配置するキャンバス。
 struct LinkHoverCanvas: View {
   var model: LinkHoverModel
   var translucency = ChromeTranslucency()
@@ -179,7 +174,6 @@ struct LinkHoverCanvas: View {
   }
 }
 
-/// 浮遊フロストガラス・チップ。`GlassPanel(.popup)`・2 トーン・`\u{XXXX}` 強調・LTR 固定。
 struct LinkHoverChip: View {
   let display: LinkHoverDisplay
   let maxWidth: CGFloat
@@ -203,8 +197,6 @@ struct LinkHoverChip: View {
     }
   }
 
-  /// 先頭 LRM（`\u{200E}`）で段落方向を LTR に固定し、通常ランは URL 構文区切りおよび省略記号ごとに
-  /// LRI（`\u{2066}`）…PDI（`\u{2069}`）＋直後 LRM で隔離して強 RTL 文字混在時のコンポーネント逆転を防ぐ。
   static func attributedText(for display: LinkHoverDisplay) -> AttributedString {
     var result = AttributedString("\u{200E}")
     result.font = Font.theme.codeSmall
@@ -232,7 +224,6 @@ struct LinkHoverChip: View {
   }
 }
 
-/// 子の自然幅を維持しつつ、提案幅の上限だけ `maxWidth` で頭打ちにするレイアウト。
 private struct MaxWidthLayout: Layout {
   let maxWidth: CGFloat
 

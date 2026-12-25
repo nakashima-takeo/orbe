@@ -5,8 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `WindowController` 上のカード直結ポップオーバーの寿命——過去ログ閲覧・非ライブ化をまたぐ Usage ポップオーバーの
-/// 継続と一時エラーの消去——と、モデルポップオーバーの `⌘R` の変換中保護を守る。
 extension HarnessPalettesTests {
   struct LivePaletteWindow {
     let wc: WindowController
@@ -18,7 +16,6 @@ extension HarnessPalettesTests {
     let dir: String
   }
 
-  /// 端末タブ 1 枚の workspace に、稼働中ハブへ接続したハーネスタブを開いて前面に置く。
   func makeLivePaletteWindow(
     _ name: String,
     contextProvider: StubHarnessContextProvider? = nil
@@ -55,8 +52,6 @@ extension HarnessPalettesTests {
       wc: wc, window: window, tab: tab, body: body, stream: stream, hub: hub, dir: dir.path)
   }
 
-  /// Usage ポップオーバーは会話の非ライブ化をまたいで開いたままで、過去ログ閲覧中も開ける。
-  /// 非ライブ化は閉じたあとの切替失敗の一時エラーを消し、別オーバーレイへの差し替えは Usage のモデルを解放する。
   func testUsagePopoverSurvivesNonLiveAndSavedLogWhileTransientErrorClears() throws {
     let env = try makeLivePaletteWindow("ws-usage")
     let (wc, tab, body, stream) = (env.wc, env.tab, env.body, env.stream)
@@ -95,9 +90,6 @@ extension HarnessPalettesTests {
     XCTAssertNil(state.contextUsage, "過去ログ閲覧ではコンテキスト使用量を出さない")
   }
 
-  /// 実窓の `performKeyEquivalent` 経由の `⌘R` は、通常画面ではタブ改名を発火させ、別オーバーレイと
-  /// モデルポップオーバー検索欄の IME 変換中は素通ししてどちらも発火させず、非変換時のみ候補取得を起動する。
-  /// リピートと対象 0 件時もモデルポップオーバー表示中は消費し、背面タブ改名は一切発火させない。
   func testCommandRFetchesInModelPopoverRespectsIMEAndRepeatAndConsumesNoOp() throws {
     let probeProvider = StubHarnessModelProbeProvider()
     let gate = AsyncGate()
@@ -121,7 +113,6 @@ extension HarnessPalettesTests {
     let commandR = try makeCommandREvent(isRepeat: false)
     let commandRRepeat = try makeCommandREvent(isRepeat: true)
 
-    // 1. 通常画面の ⌘R は背面タブ改名を発火させ、別オーバーレイ表示中はどちらも発火させない。
     XCTAssertTrue(window.performKeyEquivalent(with: commandR), "通常画面の ⌘R はタブ改名へ届く")
     XCTAssertNotNil(wc.statusModel.editingIndex, "通常画面の ⌘R でタブ改名が発火する")
     XCTAssertTrue(probeProvider.calls.get().isEmpty, "通常画面の ⌘R では候補取得を起動しない")
@@ -133,7 +124,6 @@ extension HarnessPalettesTests {
     XCTAssertNil(wc.statusModel.editingIndex, "別オーバーレイ表示中は背面タブ改名が発火しない")
     wc.dismissPalette()
 
-    // 2. モデルポップオーバー表示中、検索欄 IME 変換中は素通しし、候補取得もタブ改名も発火しない。
     let field = try openModelPopoverSearchField(in: env, excluding: composer)
     field.setMarkedText(
       "あ", selectedRange: NSRange(location: 1, length: 0),
@@ -144,7 +134,6 @@ extension HarnessPalettesTests {
     XCTAssertEqual(wc.harnessRuntime.modelProbeStore.status(for: .codex), .idle)
     XCTAssertTrue(probeProvider.calls.get().isEmpty)
 
-    // 3. 非変換時: リピートは消費して実行せず、通常打鍵で未取得 codex の取得を起動しタブ改名は発火しない。
     field.unmarkText()
     XCTAssertTrue(window.performKeyEquivalent(with: commandRRepeat), "リピートは窓境界で消費する")
     nextTurn()
@@ -158,7 +147,6 @@ extension HarnessPalettesTests {
       until: { probeProvider.calls.get().map(\.kind) == [.codex] },
       "未取得 codex のプローブが起動する")
 
-    // 4. 対象 0 件でもポップオーバー表示中は消費し、背面タブ改名も追加取得も起こさない。
     wc.model.harnessModelPalette?.sync()
     XCTAssertTrue(window.performKeyEquivalent(with: commandR), "対象 0 件でもポップオーバー表示中は消費する")
     nextTurn()

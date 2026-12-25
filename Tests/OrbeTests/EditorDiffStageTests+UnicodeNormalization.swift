@@ -4,9 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// NFC ⇄ NFD 変更時の `RootFiles` 通知・3 層表示維持・部分操作非固着の回帰テスト。
 extension EditorDiffStageTests {
-  /// NFC から NFD への index 更新で `RootFiles.versionDidChange` が発火し、版スナップショットが新バイト列へ追従する。
   func testRootFilesNotifiesVersionChangeOnNFCAndNFDTransition() throws {
     let nfc = "caf\u{E9}\nkeep\n"
     let nfd = "cafe\u{301}\nkeep\n"
@@ -36,8 +34,6 @@ extension EditorDiffStageTests {
     }
   }
 
-  /// NFC → NFD の変更ハンクを部分ステージしても 3 層表示・進捗リング・解除ガターが消失せず、
-  /// 続く別行の部分ステージおよび NFC → NFD ハンクの部分解除が `.contentMismatch` で固着しない。
   func testNFCAndNFDPartialStageKeepsLayeredDiffAndDoesNotStickSubsequentOperations() throws {
     let headText = "caf\u{E9}\nkeep\nline3\n"
     let worktreeText = "cafe\u{301}\nkeep\nLINE3\n"
@@ -52,7 +48,6 @@ extension EditorDiffStageTests {
     let diff = opened.diff
     let leftSurface = try XCTUnwrap(diff.oldSurface)
 
-    // 1. 行 0（NFC → NFD）の未ステージハンクを部分ステージ → 3 層・進捗 1/2・解除ガターが出現する。
     let firstStageID = try XCTUnwrap(
       diff.gutterActions.firstIndex { $0.operation == .stage && $0.selection.newLines.contains(0) })
     diff.surface(leftSurface, didPressGutterButton: firstStageID)
@@ -66,7 +61,6 @@ extension EditorDiffStageTests {
     XCTAssertEqual(
       repo.git(["cat-file", "blob", ":norm.txt"]).stdout, Data("cafe\u{301}\nkeep\nline3\n".utf8))
 
-    // 2. 続けて別行（行 2）を部分ステージ → contentMismatch で固着せず成功する。
     let secondStageID = try XCTUnwrap(
       diff.gutterActions.firstIndex { $0.operation == .stage && $0.selection.newLines.contains(2) })
     diff.surface(leftSurface, didPressGutterButton: secondStageID)
@@ -81,7 +75,6 @@ extension EditorDiffStageTests {
     XCTAssertNil(pane.scm.control.failure)
     XCTAssertEqual(repo.git(["cat-file", "blob", ":norm.txt"]).stdout, Data(worktreeText.utf8))
 
-    // 3. 行 0（NFC → NFD）をステージ済み解除ガターから部分解除 → 成功して行 0 だけ NFC へ戻る。
     let unstageFirstID = try XCTUnwrap(
       diff.gutterActions.firstIndex {
         $0.operation == .unstage && $0.selection.oldLines.contains(0)

@@ -5,17 +5,13 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 畳みの帯——帯の有無と高さ、押下、ホバー、描く色と、畳んだ高さの累計を変わった畳みの分だけ読み直すこと。壊れると、帯が
-/// 空の畳みに出る・帯を押しても開かない・並列の片側だけが強調される・帯の下の行の位置が打鍵の後にずれる。
 extension SurfaceFoldsTests {
-  /// 帯の上端から 5pt 下の、本文の点（view の座標。先頭が見えている前提）。
   private func bandPoint(_ surface: MetalTextSurface, _ index: Int) -> CGPoint {
     CGPoint(
       x: surface.surfaceLayout.text.minX + 20,
       y: surface.topInset + CGFloat(surface.rows.top(ofBand: index) + 5))
   }
 
-  /// 表示の構成が帯を持たなければ、畳んだ行は高さ 0 で帯は出ない。空の畳みは帯を持たない。
   func testBandsNeedTheBandPresentationAndANonEmptyFold() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -33,7 +29,6 @@ extension SurfaceFoldsTests {
     XCTAssertFalse(surface.rows.hasBands)
   }
 
-  /// 帯を押して同じ帯の上で離せば、受け手へ畳みの添字を知らせる（選択は変えない）。別の所で離せば知らせない。
   func testPressingABandTellsTheTarget() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -51,8 +46,6 @@ extension SurfaceFoldsTests {
     XCTAssertEqual(target.pressed, [1], "帯の外で離せば知らせない")
   }
 
-  /// 中身が今と同じ並びを別の受け手で置くと、並びは作り直さず、帯の押下は新しい受け手だけへ届く（同じファイルの diff を
-  /// 開き直すたびに、そのファイルの文書の面の並びを作り直さない）。
   func testPlacingTheSameRowsWithAnotherTargetOnlyRetargets() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -70,8 +63,6 @@ extension SurfaceFoldsTests {
     XCTAssertEqual(second.pressed, [1])
   }
 
-  /// ポインタが乗った帯は、自分と相手の面（並びの左右の面の区画）の両方で強調し、ホバーの地で描く。並びを置き直してもポインタ
-  /// の下に同じ帯が在れば保ち、帯が動けば消える。
   func testHoveringABandHighlightsItOnBothSurfaces() throws {
     let left = try open(rows(200, width: 10), size: size)
     let right = try open(rows(200, width: 10), size: size)
@@ -110,8 +101,6 @@ extension SurfaceFoldsTests {
     XCTAssertNil(right.surface.drawn.foldHover)
   }
 
-  /// 打鍵で畳みに接する行の段の数が変わっても、読み直した累計は、全部の畳みを読み直したものと同じ。並びを置き直して先頭
-  /// と末尾の畳みを引き継いでも（間の畳みが減っても）同じ。
   func testFoldHeightsSettledPartlyMatchAFullSettle() throws {
     let opened = try hostedRows(wraps: true, width: 10)
     let surface = opened.surface

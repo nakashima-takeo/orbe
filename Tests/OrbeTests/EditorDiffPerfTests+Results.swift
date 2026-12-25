@@ -5,12 +5,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 裏の結果を受け取る計測。
 extension EditorDiffPerfTests {
-  /// 作業ツリー diff に 1 字打った後、裏の結果（行の比べと構文）を受け取り、面へ渡し終えるまでの main のスレッドの CPU
-  /// 時間。本文は 1MB の Swift。diff は、変更が数十か所のものと、編集の数が上限に近いもの。変えた行に打てば変わった字だけが
-  /// 替わり、インラインの変えていない行に打てば、打つたびに 1 行がまとまった行になって並びを置き直す。打鍵の関門はキーを
-  /// 受けてから戻るまでを測るので、この仕事を含まない。記録して、基準と比べる。
   func testReceivingResultsInADiff() throws {
     let source = EditorTypingPerfTests.swiftSource(bytes: 1_000_000)
     let lines = source.components(separatedBy: "\n")

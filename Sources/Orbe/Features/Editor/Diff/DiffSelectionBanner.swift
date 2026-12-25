@@ -2,7 +2,6 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// 本体上端（高さ 32pt）に出す行選択バナーの監視対象状態。
 @Observable
 @MainActor
 final class DiffSelectionBannerState {
@@ -10,7 +9,6 @@ final class DiffSelectionBannerState {
   var count = 0
 }
 
-/// 差分の変更行を選択中だけ本体上端へ差し込む操作帯（高さ 32pt・非フォーカス）。
 struct DiffSelectionBanner: View {
   let state: DiffSelectionBannerState
   let localization: LocalizationStore
@@ -31,7 +29,6 @@ struct DiffSelectionBanner: View {
       .environment(\.chromeFontResolver, fontResolver)
   }
 
-  /// 提案幅に応じて「件数＋全ボタン → 件数省略＋全ボタン → 件数省略＋主ボタン末尾省略」へ縮退する中身。
   var content: some View {
     ViewThatFits(in: .horizontal) {
       bannerRow(showsSummary: true, truncatesPrimary: false)
@@ -87,7 +84,6 @@ struct DiffSelectionBanner: View {
   }
 }
 
-/// 選択バナーの紫塗り主ボタン（高さ 22・角丸 6・semibold・非フォーカス）。
 private struct DiffSelectionPrimaryButton: View {
   let title: String
   let truncates: Bool
@@ -116,7 +112,6 @@ private struct DiffSelectionPrimaryButton: View {
   }
 }
 
-/// 行選択バナーの host。押してもフォーカスを奪わない。
 final class DiffSelectionBannerHost: NSHostingView<DiffSelectionBanner> {
   override var acceptsFirstResponder: Bool { false }
 }

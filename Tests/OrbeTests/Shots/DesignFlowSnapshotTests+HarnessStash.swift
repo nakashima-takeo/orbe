@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 0 ターン目ドラフトの Stash の流れ（入力欄の文を保存 → 開く → 編集 → 追加 → 削除 → 送信 → 接続中に開き直す）。
 extension DesignFlowSnapshotTests {
   func testHarnessStashFlow() throws {
     for dark in [true, false] {
@@ -21,7 +20,6 @@ extension DesignFlowSnapshotTests {
     }
   }
 
-  /// 既定の大きさ（800×500）のウィンドウから上端のバーを除いた高さのドラフトで、追加欄に長い文を書いたとき。
   func testHarnessStashLongAdditionFlow() throws {
     for dark in [true, false] {
       let driver = HarnessStashFlowDriver()
@@ -89,7 +87,6 @@ extension DesignFlowSnapshotTests {
   }
 }
 
-/// 撮影用の `WindowController` 役。Stash ポップオーバーを開閉し、初回送信で接続中の画面へ進める。
 @MainActor
 @Observable
 private final class HarnessStashFlowDriver {
@@ -137,7 +134,6 @@ private final class HarnessStashFlowDriver {
   }
 }
 
-/// ハーネス画面の上に Stash ポップオーバーを本番と同じ層で重ねる（画面側の同一性を保ち焦点を失わない）。
 private struct HarnessStashFlowStage: View {
   let stream: HarnessStreamModel
   let driver: HarnessStashFlowDriver

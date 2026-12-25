@@ -1,17 +1,13 @@
 import Foundation
 
-/// 外部 MCP サーバーの合成。サーバー名はプラグイン修飾を持たない単一の名前空間のため、単発の 2 層上書きと
-/// プラグインの丸ごと置換の後に、異なる供給源（単発・各プラグイン）間の同名を衝突として双方とも除外する。
 extension HarnessExtensionCatalogResolver {
   struct MCPResolution: Equatable, Sendable {
-    /// サーバー名の生 UTF-8 昇順。
     let servers: [HarnessExtensionRuntimeMCPServer]
     let collisions: [HarnessExtensionMCPCollision]
 
     var collidedNames: Set<String> { Set(collisions.map(\.serverName)) }
   }
 
-  /// 第 1 フェーズの読込結果だけから求める（実行用ビューと全件ビューが同じ結果を共有する）。
   static func resolveMCP(_ layers: LoadedLayers) -> MCPResolution {
     var candidates = standaloneMCPServers(
       user: layers.user.standalone, repository: layers.repository?.standalone)
@@ -32,7 +28,6 @@ extension HarnessExtensionCatalogResolver {
     return MCPResolution(servers: servers, collisions: collisions)
   }
 
-  /// 単発の設定確認用要素。2 層関係は単発スキル・役割と同じ規則で、衝突した実行対象は `isConflicted` になる。
   static func standaloneMCPEntries(
     _ package: HarnessExtensionPackage, counterpart: HarnessExtensionPackage?, isTrusted: Bool,
     collided: Set<String>
@@ -49,7 +44,6 @@ extension HarnessExtensionCatalogResolver {
     }
   }
 
-  /// プラグインの設定確認用要素。2 層関係はプラグインのものを引き継ぐ。
   static func pluginMCPEntries(
     _ plugin: HarnessExtensionPlugin, isActive: Bool,
     overrideStatus: HarnessExtensionOverrideStatus, collided: Set<String>
@@ -63,7 +57,6 @@ extension HarnessExtensionCatalogResolver {
     }
   }
 
-  /// 信頼済みリポジトリ層の有効な単発定義だけが同名のユーザー層定義を上書きする（破損時はユーザー層を残す）。
   private static func standaloneMCPServers(
     user: HarnessExtensionPackage, repository: HarnessExtensionPackage?
   ) -> [HarnessExtensionRuntimeMCPServer] {
@@ -111,9 +104,6 @@ extension HarnessExtensionCatalogResolver {
 extension HarnessExtensionRuntimeView {
   private static let pluginRootEnvironmentName = "PLUGIN_ROOT"
 
-  /// 裸コマンドを `searchPATH`（子プロセスの実行環境の `PATH`）で絶対パスへ解決し、ACP へ送る定義を組み立てる。
-  /// 解決できない裸コマンドは送らず除外として返す。stdio の `env` は定義中の `PLUGIN_ROOT` を除き、
-  /// 末尾へパッケージの正準ルートを値とする `PLUGIN_ROOT` を加える。
   func resolveMCPServers(searchPATH: String?) -> HarnessResolvedMCPServers {
     var servers: [HarnessACPMCPServer] = []
     var excluded: [HarnessExcludedMCPServer] = []

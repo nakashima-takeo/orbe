@@ -5,7 +5,6 @@ import OrbeTestSupport
 
 @testable import Orbe
 
-/// ACP アダプタ関連テストの共有足場（スタブ HTTP/NPX seam・管理導入物/パッケージ生成・実行ファイル生成）。
 enum HarnessAdapterTestSupport {
   static func sha256Hex(_ data: Data) -> String {
     SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
@@ -270,7 +269,6 @@ enum HarnessAdapterTestSupport {
   }
 }
 
-/// テスト用の `HarnessAdapterHTTPTransport` スタブ。
 final class StubHarnessAdapterHTTPTransport: HarnessAdapterHTTPTransport, @unchecked Sendable {
   typealias FetchHandler = @Sendable (URL, Int64) async throws -> Data
   typealias DownloadHandler =
@@ -304,7 +302,6 @@ final class StubHarnessAdapterHTTPTransport: HarnessAdapterHTTPTransport, @unche
   }
 }
 
-/// テスト用の `HarnessAdapterNPXRunner` スタブ。
 final class StubHarnessAdapterNPXRunner: HarnessAdapterNPXRunner, @unchecked Sendable {
   struct Invocation: Sendable {
     let pinnedPackage: String

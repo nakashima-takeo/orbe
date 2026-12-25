@@ -6,13 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// `EditorPaneView` の行選択バナー配置と同一取引スクロール補正の統合テスト。
-///
-/// 壊れると何が起きるか。選択バナーが張り付き見出しや失敗札と重なる、スクロール補正でクリック行が見出し裏に潜る、
-/// 並びを離れて戻ったときにバナーの高さだけ位置がずれる。
 extension EditorDiffStageTests {
-  /// `scrollY == 0` での選択バナー出現は `stack.view.frame` を 32pt 押し下げ、`shell.bodyBandHeight` に加算し、
-  /// 非フォーカス性を保ちつつスクロール補正を 0 に抑える。
   func testSelectionBannerLayoutAndZeroScrollPosition() throws {
     let fixture = try makeLongScrollDiff()
     let stack = fixture.stack
@@ -51,15 +45,12 @@ extension EditorDiffStageTests {
     XCTAssertEqual(stack.verticalPosition, 0, accuracy: 0.5)
   }
 
-  /// `scrollY > 0` での選択バナー出現・消失のスクロール補正不変条件（十分下は +32 戻り、2 行目追加は二重補正しない、
-  /// 張り付き見出し直下では補正後 `viewY >= 36`・`clickedY <= 36` は逆スクロールしない、別差分切替で補正記憶を忘れる）。
   func testSelectionBannerCompensatesScrollWithHeaderCapAndForgetsOnSwitch() throws {
     let fixture = try makeLongScrollDiff()
     let stack = fixture.stack
     let row22ContentY = try XCTUnwrap(
       fixture.surface.contentTop(of: .document(22), group: DiffStageBucket.unstaged.rawValue))
 
-    // 1. 十分下の行: +32 補正、2 行目追加で二重補正しない、解除で元の scrollY へ戻る
     stack.placePosition(SIMD2(0, max(60, row22ContentY - 100)))
     stack.place.flush()
     let beforeScrollY = stack.verticalPosition
@@ -77,7 +68,6 @@ extension EditorDiffStageTests {
     fixture.list.clearLineSelection()
     XCTAssertEqual(stack.verticalPosition, beforeScrollY, accuracy: 1.0, "解除時は元の位置へ戻る")
 
-    // 2. 張り付き見出し直下（36 < viewY < 68）: 補正後も行 22 が見出し裏（y < 36）へ潜らない
     stack.placePosition(SIMD2(0, max(40, row22ContentY - 16)))
     stack.place.flush()
     let beforeNear = stack.verticalPosition
@@ -94,7 +84,6 @@ extension EditorDiffStageTests {
       "32pt まるごと引かずに上限で抑える")
     fixture.list.clearLineSelection()
 
-    // 3. clickedY <= 36（すでに見出し境界上）では逆スクロールせず補正 0
     stack.placePosition(SIMD2(0, max(40, row22ContentY + 6)))
     stack.place.flush()
     let beforeAtHeader = stack.verticalPosition
@@ -105,7 +94,6 @@ extension EditorDiffStageTests {
     XCTAssertEqual(fixture.list.selectionScroll, 0)
     fixture.list.clearLineSelection()
 
-    // 4. +32pt 補正が掛かった状態から別差分へ切り替えると、離れた並びは補正を忘れ、次の並びは補正を引き継がない
     stack.placePosition(SIMD2(0, max(60, row22ContentY - 100)))
     stack.place.flush()
     fixture.diff.surface(
@@ -123,8 +111,6 @@ extension EditorDiffStageTests {
     XCTAssertNil(fixture.pane.diffList?.selectionScroll, "次の並びは前の並びの補正を引き継がない")
   }
 
-  /// 行選択のバナーの分の補正が掛かった状態（`scrollY > 0`）で別の画面へ移って戻ると、保持していた並びは、バナーが出る前の
-  /// 位置に戻る。壊れると、離れる直前に見ていた行が、戻ったときにバナーの高さだけ上にずれる。
   func testLeavingForAnotherScreenDuringLineSelectionKeepsThePositionBeforeTheBanner() throws {
     let fixture = try makeLongScrollDiff()
     let stack = fixture.stack
@@ -132,7 +118,6 @@ extension EditorDiffStageTests {
       fixture.surface.contentTop(of: .document(22), group: DiffStageBucket.unstaged.rawValue))
     stack.placePosition(SIMD2(0, max(60, row22ContentY - 100)))
     stack.place.flush()
-    // 個別の差分は、離れるときに先頭の行を文書の並びへ返し、戻るとその行を上端に置く。バナーの無い往復で、その行に揃えておく。
     leaveForFilesAndReturn(fixture)
     let before = stack.verticalPosition
     fixture.diff.surface(
@@ -149,7 +134,6 @@ extension EditorDiffStageTests {
     XCTAssertEqual(stack.verticalPosition, before, accuracy: 1.0, "バナーが出る前の位置に戻る")
   }
 
-  /// Files の画面へ移り、Changes の画面へ戻る。
   private func leaveForFilesAndReturn(_ fixture: LongScrollDiffFixture) {
     fixture.tab.group.editor.selectScreen(.files)
     fixture.pane.layoutSubtreeIfNeeded()

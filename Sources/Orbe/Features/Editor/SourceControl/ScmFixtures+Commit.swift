@@ -1,11 +1,6 @@
 #if DEBUG
   import Foundation
 
-  /// コミット差分・グラフタブ・変更タブ下部の未 push コミットの flow 用 fixture。
-  /// 本物の git リポジトリ（bare `origin.git` からの深さ 3 浅いクローン）に、未 push の通常コミット（ローカルブランチ札・
-  /// 2 ファイル変更）・未 push のマージコミット（1 つ目の親との差分 2 ファイル・本文あり）・push 済みの通常コミット
-  /// （リモートブランチ札・3 ファイル変更）・空コミット・浅いクローン境界の取得不可コミット（`git fetch --unshallow` と
-  /// 「再読込」で復帰可能）と、作業ツリーのステージ済み 3 件・変更 3 件を用意する。
   extension ScmFixtures {
     struct CommitScene {
       let scene: Scene
@@ -77,7 +72,6 @@
         empty: seedOIDs.empty, shallow: seedOIDs.shallow)
     }
 
-    /// `origin` へ push する履歴（浅い境界の外の親 → 浅い境界 → 空コミット → `main` と `feat/editor-overlay` の分岐）を作る。
     private static func buildSeedHistory(seed: URL, origin: URL, now: Int) throws -> SeedOIDs {
       let git = FixtureGit(directory: seed)
       try git(["init", "-q", "-b", "main"])
@@ -85,7 +79,6 @@
       try git(["config", "user.name", "mio"])
       try git(["remote", "add", "origin", origin.path])
 
-      // 浅いクローンの境界より前に残る親コミット（--depth=3 のクローンでは手元に落ちない）。
       try writeCommitFile("README.md", "# orbe\n\n端末とエディターを 1 つの窓で扱う。\n", in: seed)
       try writeCommitFile(
         "Sources/Orbe/App/Layout/AppShell.swift", appShellText(stage: 0), in: seed)
@@ -97,7 +90,6 @@
         git, message: "init: エディター面の土台", author: "sora <sora@orbe.dev>",
         timestamp: now - 5 * 86_400)
 
-      // 浅い境界になるコミット（親欠落で取得不可。unshallow＋再読込で README.md の差分へ復帰する）。
       try writeCommitFile(
         "README.md", "# orbe\n\n端末とエディターを 1 つの窓で扱う。\n\n## 特徴\n\n- ⌘E でエディター面を重ねる。\n",
         in: seed)
@@ -107,13 +99,11 @@
         author: "sora <sora@orbe.dev>", timestamp: now - 3 * 86_400)
       let shallowOid = try revParseHead(in: seed)
 
-      // 空コミット。
       try commit(
         git, message: "空コミット（CI 再実行用）", author: "mio <mio@orbe.dev>",
         timestamp: now - 86_400, allowEmpty: true)
       let emptyOid = try revParseHead(in: seed)
 
-      // main 側の変更（マージコミットの 2 つ目の親・1 つ目の親との差分として 2 ファイルが入る）。
       try writeCommitFile(
         "Sources/Orbe/Features/Editor/ChangesStream.swift", changesStreamText(stage: 1), in: seed)
       try writeCommitFile(
@@ -124,7 +114,6 @@
         timestamp: now - 3 * 3600)
       try git(["push", "-q", "-u", "origin", "main"])
 
-      // feat/editor-overlay 側の push 済み通常コミット（リモートブランチ札つき・3 ファイル変更）。
       try git(["switch", "-q", "-c", commitBranch, emptyOid])
       try writeCommitFile(
         "Sources/Orbe/App/Layout/AppShell.swift", appShellText(stage: 1), in: seed)
@@ -143,7 +132,6 @@
       return SeedOIDs(pushed: pushedOid, empty: emptyOid, shallow: shallowOid)
     }
 
-    /// クローンした作業リポジトリに未 push のマージコミットと通常コミットを積む。
     private static func buildLocalCommits(repo: URL, now: Int) throws -> (
       latest: String, merge: String
     ) {
@@ -151,7 +139,6 @@
       try git(["config", "user.email", "mio@orbe.dev"])
       try git(["config", "user.name", "mio"])
 
-      // 未 push のマージコミット（1 つ目の親との差分 2 ファイル・本文あり）。
       try git(["merge", "--no-ff", "--no-commit", "origin/main"])
       try commit(
         git,
@@ -159,7 +146,6 @@
         author: "mio <mio@orbe.dev>", timestamp: now - 40 * 60)
       let mergeOid = try revParseHead(in: repo)
 
-      // 未 push の通常コミット（ローカルブランチ札つき・2 ファイル変更）。
       try writeCommitFile(
         "Sources/Orbe/App/Layout/AppShell.swift", appShellText(stage: 2), in: repo)
       try writeCommitFile("docs/spec/editor/faces.md", facesDocText(stage: 2), in: repo)
@@ -172,7 +158,6 @@
       return (latestOid, mergeOid)
     }
 
-    /// 変更タブと下部「未 push のコミット」を見本と照合できる状態にする（ステージ済み 3 件・変更 3 件）。
     private static func applyCommitWorktreeChanges(in repo: URL) throws {
       let git = FixtureGit(directory: repo)
       try writeCommitFile(
@@ -219,8 +204,6 @@
         at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
       try Data(text.utf8).write(to: url)
     }
-
-    // MARK: - fixture ソース本文
 
     private static func appShellText(stage: Int) -> String {
       let body: String =

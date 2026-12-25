@@ -2,10 +2,7 @@ import CryptoKit
 import Darwin
 import Foundation
 
-// MARK: - 部分操作のパス検証・作業ツリー検査・原子的置換
-
 extension GitRepo {
-  /// 部分操作が受け付ける worktree 相対パスを UTF-8 バイト `/` 単位の成分へ分解する（空・NUL・`.`・`..`・`.git`（大小無視）を拒否）。
   static func splitValidPartialPath(_ relativePath: String) -> [String]? {
     guard !relativePath.isEmpty, !relativePath.utf8.contains(0) else { return nil }
     let slices = relativePath.utf8.split(

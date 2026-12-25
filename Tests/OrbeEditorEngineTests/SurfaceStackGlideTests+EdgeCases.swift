@@ -5,10 +5,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// なめらかな送りの境界条件——Reduce Motion・未 flush の別区画／並列区画リサイズ・単一面の内部高さ変化追従・
-/// キー／つまみ／通過点一致の停止・`scroll(toX:)`・`NSWorkspace` オブザーバ解除。
 extension SurfaceStackGlideTests {
-  /// `reduceMotion == true` のときは `.smooth(glide)` でも動きを始めず一瞬で目的地へ着く。
   func testReduceMotionLandsSmoothScrollImmediately() throws {
     let glided = try makeStack()
     let (stack, b) = (glided.stack, glided.b)
@@ -27,7 +24,6 @@ extension SurfaceStackGlideTests {
     XCTAssertGreaterThan(stack.position.y, 2200)
   }
 
-  /// 未 flush のなめらかな送りの間に上の区画や並列区画の高さが変わっても、目的地の offset が二重加算されない。
   func testPendingGlideDoesNotDoubleCountResizeFromUpperOrPairedSections() throws {
     let text = (0..<40).map { "let line\($0) = \($0)" }.joined(separator: "\n")
     let upper = try openForStack(text)
@@ -66,7 +62,6 @@ extension SurfaceStackGlideTests {
       stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y, initialPairTop + 200,
       accuracy: 0.001, "上の区画の伸び +200 が 1 回だけ反映される")
 
-    // 並列区画の内部へなめらかに送る未 flush 中に、同区画の差し込みを +100 伸ばす。
     stack.scroll(toSection: "upper")
     stack.flush()
     right.surface.reveal(
@@ -82,7 +77,6 @@ extension SurfaceStackGlideTests {
       accuracy: 0.001, "並列区画の内部伸び +100 が左右で二重加算されない")
   }
 
-  /// 単一面（`overview == .document`）のなめらかな送り中に内部の高さが変わっても、目的地より上の変化だけ追従する。
   func testSingleSurfaceGlideFollowsInternalHeightChanges() throws {
     let lines = (0..<80).map { "let r\($0) = \($0)" }.joined(separator: "\n")
     let opened = try open(lines, size: CGSize(width: 800, height: 400))
@@ -100,7 +94,6 @@ extension SurfaceStackGlideTests {
       ]))
     stack.flush()
 
-    // 見えている先頭（行 10）より上（行 5）と、先頭と目的地（行 50）の間（行 20）の変化に追従し、下（行 70）は無視する。
     surface.scroll(toFirstLine: 10)
     stack.flush()
     surface.reveal(
@@ -132,7 +125,6 @@ extension SurfaceStackGlideTests {
       accuracy: 0.001, "目的地より下の変化では動かない")
   }
 
-  /// 上向きのなめらかな送り中に、目的地と現在位置の間の差し込みが伸びても目的地は押し下げられない。
   func testUpwardSingleSurfaceGlideIsNotPushedDownByGrowthBelowTarget() throws {
     let lines = (0..<80).map { "let r\($0) = \($0)" }.joined(separator: "\n")
     let opened = try open(lines, size: CGSize(width: 800, height: 400))
@@ -159,7 +151,6 @@ extension SurfaceStackGlideTests {
       "目的地より下の伸びで上向き目的地が押し下げられない")
   }
 
-  /// `reveal` を起こさない打鍵（`keySurface == nil` と読むだけ面の文字キー）で `keyDown` の `stopGlide()` が途中位置に止める。
   func testKeyDownWithoutRevealStopsGlideWithAndWithoutKeySurface() throws {
     let glided = try makeStack()
     let (stack, b) = (glided.stack, glided.b)
@@ -201,7 +192,6 @@ extension SurfaceStackGlideTests {
     XCTAssertLessThan(stack.position.y, 2200, "着地せず途中位置で止まる")
   }
 
-  /// つまみ押下・通過点と一致する一瞬の `reveal` は進行中の送りを止め、なめらかな再 `reveal` は止めない。
   func testThumbPressAndInstantRevealStopGlideWithoutStoppingSmoothReReveal() throws {
     let glided = try makeStack()
     let stack = glided.stack
@@ -214,7 +204,6 @@ extension SurfaceStackGlideTests {
     stack.place.reduceMotion = false
     addTeardownBlock { @MainActor in window.contentView = nil }
 
-    // 1. つまみ押下で止まる。
     stack.scroll(toSection: "b", motion: .smooth(glide))
     stack.flush()
     let thumbRect = try XCTUnwrap(stack.thumb(.vertical)?.rect)
@@ -228,7 +217,6 @@ extension SurfaceStackGlideTests {
     XCTAssertFalse(stack.place.scroll.isGliding(at: CACurrentMediaTime()), "つまみ押下で送りが止まる")
     stack.cancelPress()
 
-    // 2. 通過中の画面内への一瞬の reveal は止まり、なめらかな再 reveal は止まらない。
     let opened = try open(
       (0..<120).map { "let s\($0) = \($0)" }.joined(separator: "\n"),
       size: CGSize(width: 800, height: 400))
@@ -253,7 +241,6 @@ extension SurfaceStackGlideTests {
       "通過点と一致する一瞬の reveal でその位置に止まる")
   }
 
-  /// 文書の形の縦スクロールバーつまみ押下でも進行中の送りが止まる。
   func testDocumentScrollbarThumbPressStopsGlide() throws {
     let opened = try open(
       (0..<120).map { "let d\($0) = \($0)" }.joined(separator: "\n"),
@@ -275,7 +262,6 @@ extension SurfaceStackGlideTests {
     XCTAssertFalse(stack.place.scroll.isGliding(at: CACurrentMediaTime()))
   }
 
-  /// `scroll(toX:)` は `placePosition` 経由で未 flush のなめらかな送りを消す。
   func testScrollToXClearsPendingGlide() throws {
     let glided = try makeStack(longLine: true)
     let (stack, mid) = (glided.stack, glided.mid)
@@ -290,7 +276,6 @@ extension SurfaceStackGlideTests {
       stack.position.y, 2200, accuracy: 0.001, "横スクロール時に確定した縦位置が保持される")
   }
 
-  /// `MetalTextView` を窓から外すと `NSWorkspace.shared.notificationCenter` のオブザーバも解除される。
   func testRemovingViewFromWindowDetachesWorkspaceObserver() throws {
     let stack = try makeStack().stack
     let window = NSWindow(

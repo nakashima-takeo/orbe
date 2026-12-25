@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// 優先順の検索ピッカー（追加・置換）の開閉・描画・確定と、モデル候補の取得。
 @MainActor
 extension HarnessFallbackChainEditor {
-  /// ピッカーを開いていて、その編集先（設定 DB・この保存先の優先順・置換する候補）が今もあるか。
   var isPickerOpen: Bool {
     guard let pickerMode, context.configStore.isAvailable,
       let chain = storedChain(in: context.configStore.snapshot())
@@ -12,8 +10,6 @@ extension HarnessFallbackChainEditor {
     return true
   }
 
-  /// 描画の最初に呼ぶ。外部の変更で編集先を失ったピッカーを閉じて一覧へ焦点を戻し、検索欄の消去要求を処理する。
-  /// ピッカーを描くなら `true`。
   func beginRender(into palette: PaletteModel) -> Bool {
     if pickerMode != nil, !isPickerOpen {
       dismissPicker()
@@ -35,14 +31,12 @@ extension HarnessFallbackChainEditor {
     host.requestRebuild(refocus: true)
   }
 
-  /// ピッカーを閉じて一覧へ戻る（`Esc`・現在値の確定）。
   func closePicker() {
     guard pickerMode != nil else { return }
     dismissPicker()
     host.requestRebuild(refocus: true)
   }
 
-  /// 開いていた候補の位置（無くなっていれば最寄りの行）を次の一覧の描画で選ぶ。
   private func dismissPicker() {
     guard let mode = pickerMode else { return }
     pickerMode = nil
@@ -146,7 +140,7 @@ extension HarnessFallbackChainEditor {
     guard let probeStore = context.modelProbeStore, fetchTasks[kind] == nil else { return }
     let command = host.effectiveWorkspaceSettings[SettingKeys.harnessAdapterCommand(for: kind)]
     fetchTasks[kind] = Task { [weak self] in
-      _ = await probeStore.fetchModels(
+      _ = await probeStore.fetchModelsAfterInstall(
         for: kind, customAdapterCommand: .some(command), force: false)
       guard let self else { return }
       self.fetchTasks[kind] = nil

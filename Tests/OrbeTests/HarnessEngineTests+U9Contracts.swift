@@ -5,25 +5,14 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessHub` の u9 モデル切替契約——`setModel(_:)` 開始時の `isModelSwitching == true` 通知と
-/// 成功・RPC 拒否（失敗理由無害化）・明示終了・切替中異常終了での解除先行順序と
-/// 偽の `.model(.rejected)` 非記録を守る。
-///
-/// 壊れると何が起きるか。ツールバーとモデルパレットが「切替中…」のまま永久ロックされる、
-/// 切替中クラッシュで偽の拒否履歴が DB へ残る、外部 ACP の生 ANSI/Bidi 失敗理由が履歴・UI へ流入する。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// `setModel(_:)` は開始通知で `isModelSwitching == true` と `.switching` を出し、
-  /// 成功・RPC 拒否・明示終了・切替中プロセス異常終了のいずれでも最終 `.sessionsChanged` 時点で
-  /// `isModelSwitching == false` が確定している。切替中の待機入力は完了後に自動実行される。
   func testSetModelEmitsSwitchingTrueAndClearsBeforeFinalSessionsChangedAcrossOutcomes() throws {
     try verifySetModelSuccessAndRejectNotificationOrder()
     try verifySetModelClearsSwitchingOnDisconnect()
     try verifySetModelProcessExitedBeforeOnExitDoesNotRecordRejected()
   }
-
-  // MARK: - Helpers
 
   private struct SessionNotificationSnapshot: Equatable {
     let isModelSwitching: Bool
@@ -68,7 +57,6 @@ extension HarnessEngineTests {
         ))
     }
 
-    // 成功・RPC 拒否（理由無害化含む）・切替中 prepareShutdown の通知順序を検証する。
     try verifySetModelSuccessStep(
       hub: hub, reqPath: req1, decPath: dec1,
       readObserved: { observed }, clearObserved: { observed.removeAll() })
@@ -217,7 +205,6 @@ extension HarnessEngineTests {
     XCTAssertTrue(hub.isModelSwitching)
     XCTAssertTrue(observed.contains { $0.isModelSwitching && $0.blocker == .switching })
 
-    // 切替中の親プロセス異常終了では偽の .model(.rejected) を記録せず最終通知で切替中解除・closing となる。
     observed.removeAll()
     try Self.writeDecisionStrict("exit", to: dec)
     pumpMain(until: { result != nil && hub.closing }, timeout: Support.timeout)
@@ -232,8 +219,6 @@ extension HarnessEngineTests {
     XCTAssertFalse(hasRejectedEntry, "切替中の異常終了で偽の .model(.rejected) を記録しない")
   }
 
-  /// `onExit` 配送より先に `finishModelSwitch` が `processExited` を受け取る競合順でも、
-  /// 致命終了経路へ合流して偽の `.model(.rejected)` を履歴へ記録しない。
   private func verifySetModelProcessExitedBeforeOnExitDoesNotRecordRejected() throws {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions())

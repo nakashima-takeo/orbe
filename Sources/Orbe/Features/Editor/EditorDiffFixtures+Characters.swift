@@ -1,11 +1,7 @@
 #if DEBUG
   import Foundation
 
-  /// 変わった字の範囲を確かめる flow fixture。作業ツリーだけで書き換えたファイル・ステージした後にもう一度書き換えたファイル・
-  /// 長い行の Markdown を持つリポジトリ。
   extension EditorDiffFixtures {
-    /// 対になる行の書き換え（数の書き換え・語の追加・語の書き換え・コメント・字下げだけ・行の分割・残る字の少ない語の削除・
-    /// 記号だけの行への引数の追加）と、対にならない書き換えと、対の行の上と間で行を足したり消したりした区間を持つ断片。
     static let characters = """
       final class HookBuffer {
         private var buffer = EventRing(capacity: 64)
@@ -72,12 +68,9 @@
 
       """
 
-    /// `design` の段落を、折り返しの境をまたいで書き換えたもの。
     private static let designRewritten = design.replacingOccurrences(
       of: "間に挟まったら畳まずに積む", with: "間に入って途切れたら、そこで畳むのをやめて新しく積み始める")
 
-    /// 3 層の断片。`limits`（上限の行の列）は index と作業ツリーの両方、`interval` は index だけ、`accepts` は作業ツリーだけで
-    /// 書き換える。
     private static func policy(limits: [String], interval: Int, accepts: String) -> String {
       """
       /// 知らせを束ねる決まり。
@@ -94,7 +87,6 @@
       """
     }
 
-    /// リポジトリは `place` の下に作る。git が失敗すれば投げる（→ `FixtureGit`）。
     @MainActor static func charactersScene(queriesRoot: URL, in place: URL) throws -> Scene {
       let dir = place.appendingPathComponent(
         "orbe-editor-diff-characters-\(UUID().uuidString)", isDirectory: true)

@@ -1,6 +1,5 @@
 import Foundation
 
-/// 確定履歴（25 種）および進行中回答をストリーム表示アイテムへ変換し、連続する作業ステップを作業グループへ畳む純関数群。
 enum HarnessStreamEntryMapper {
   static let maxBodyBlocks = 16
   static let maxBodyTextBytes = 64 * 1024
@@ -14,21 +13,17 @@ enum HarnessStreamEntryMapper {
     let markdownBlocks: (String) -> [HarnessMarkdownBlock]
     let diffResult: (String?, String) -> HarnessDiffResult
     var sessionKind: HarnessAgentKind?
-    /// 表示中セッションの役割（役割なしの子・親は `nil`）。
     var sessionRole: String?
-    /// 表示中セッションが利用枠の回復を待っている。
     var isWaitingRecovery = false
   }
 
   struct CommittedProjection {
     let items: [HarnessStreamItem]
     let turnAnchorIDs: [String]
-    /// ターンごとの確定メタ（`turnAnchorIDs` と同数・同順）。
     let turnRecords: [CommittedTurnRecord]
 
     static let empty = CommittedProjection(items: [], turnAnchorIDs: [], turnRecords: [])
 
-    /// 進行中由来のアイテムへ付ける所属ターン番号（確定末尾の最終ターン）。
     var lastTurnIndex: Int? { turnAnchorIDs.isEmpty ? nil : turnAnchorIDs.count - 1 }
   }
 
@@ -48,13 +43,11 @@ enum HarnessStreamEntryMapper {
     }
   }
 
-  /// 要素単位の写像結果（作業サマリへ集約するステップ、または構造行として露出する表示片）。
   enum MappedElement {
     case workStep(RawWorkStep)
     case piece(MappedPiece)
   }
 
-  /// 確定エントリ 1 件の写像結果。要素列（空ならアイテムを出さない区間境界）または透過（分断しない非表示）。
   enum CommittedMapping {
     case elements([MappedElement])
     case transparent
@@ -237,7 +230,6 @@ enum HarnessStreamEntryMapper {
 }
 
 extension HarnessStreamEntryMapper {
-  /// 表示片を所属ターン番号付きの表示アイテムへ積む。ターン起点の表示片でターン番号を進める。
   fileprivate struct CommittedItemsBuilder {
     var items: [HarnessStreamItem] = []
     var turnAnchorIDs: [String] = []

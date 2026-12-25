@@ -1,6 +1,5 @@
 import Foundation
 
-/// 親の同一 CLI 内の手動モデル切替。
 extension HarnessHub {
   func setModel(_ value: String, origin: HarnessModelSwitchOrigin) async -> HarnessSetModelResult {
     guard !closing else { return .rejected("会話は終了しています。") }

@@ -4,14 +4,11 @@ import XCTest
 
 @testable import Orbe
 
-/// `DiffStage` の両側実在片側空ファイル境界と大規模非交差ハンクの O(1) 境界畳み・遅延展開テスト。
 extension DiffStageTests {
-  /// 両側実在で片側が空ファイル（`""`）のとき、空側のダミー 0 行目を除外し `LinePatch.apply` と整合する。
   func testBothPresentEmptySideExcludesDummyZeroLine() throws {
     let emptyRope = TextRope("")
     let contentRope = TextRope("a\nb")
 
-    // old = "", new = "a\nb"（両側実在）: old のダミー 0 行目は選択不可・破棄件数に含めない
     let validAdd = DiffStage.ValidLines(old: emptyRope, new: contentRope)
     XCTAssertEqual(validAdd, DiffStage.ValidLines(oldLimit: 0, newLimit: nil))
     let addHunks = DiffRows.hunks(old: emptyRope, new: contentRope, limit: LineDiff.diff)
@@ -37,7 +34,6 @@ extension DiffStageTests {
     XCTAssertEqual(
       addSide.actions[1].selection, LinePatch.Selection(oldLines: [], newLines: [0, 1]))
 
-    // old = "a\nb", new = ""（両側実在）: new のダミー 0 行目は選択不可
     let validDel = DiffStage.ValidLines(old: contentRope, new: emptyRope)
     XCTAssertEqual(validDel, DiffStage.ValidLines(oldLimit: nil, newLimit: 0))
     let delHunks = DiffRows.hunks(old: contentRope, new: emptyRope, limit: LineDiff.diff)
@@ -58,7 +54,6 @@ extension DiffStageTests {
     XCTAssertEqual(
       delSide.actions[1].selection, LinePatch.Selection(oldLines: [0, 1], newLines: []))
 
-    // 3 層（String 版 index）でも両側実在の空側上限 0 が一致する
     XCTAssertEqual(
       DiffStage.ValidLines(old: DiffStage.SideText(""), new: DiffStage.SideText("a\nb")),
       DiffStage.ValidLines(oldLimit: 0, newLimit: nil))
@@ -67,7 +62,6 @@ extension DiffStageTests {
       DiffStage.ValidLines(oldLimit: nil, newLimit: 0))
   }
 
-  /// 大規模非交差ハンクでも文書行 `spans` は境界点のみに畳まれ、`DiffStageAction` は範囲を O(1) 保持して遅延展開する。
   func testLargeNonIntersectingHunkFoldsSpansAndDefersSelection() {
     let lineCount = 10_000
     let text = String(repeating: "x\n", count: lineCount)
@@ -89,7 +83,6 @@ extension DiffStageTests {
     XCTAssertEqual(inlineBuilt.actions[1].lineCount, lineCount)
     XCTAssertEqual(inlineBuilt.actions[1].selection.newLines.count, lineCount)
 
-    // 大規模ハンクに対する少数選択の交差判定（小側走査）
     let smallSel = DiffLineSelection(
       key: key, bucket: .unstaged, oldLines: [], newLines: [lineCount - 1],
       anchor: .new(lineCount - 1), in: LineCorrespondence())
@@ -105,7 +98,6 @@ extension DiffStageTests {
         valid: valid))
   }
 
-  /// 大規模非交差ハンクの並列左右も境界点のみに O(1) 畳みされ、削除側・追加側ともにセンチネル境界で属性が正しく切り替わる。
   func testLargeNonIntersectingSideHunkFoldsSpansAtBoundaries() {
     let lineCount = 10_000
     let rope = TextRope(String(repeating: "x\n", count: lineCount))

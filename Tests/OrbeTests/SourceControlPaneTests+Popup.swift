@@ -4,26 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// コミットのポップアップの開閉（エディター面に結んだもの）——変更の列の ⌘↑ は、どの行を選んでいても開いてメッセージ欄へ
-/// フォーカスを入れる。コミットが通れば閉じてフォーカスは開く前の場所へ戻り、最後のコミットの取り消しと、コミットの失敗では
-/// 開いたまま。
-/// 閉じても失敗は消えない（赤い行に出していたコミットの操作の失敗も残る）。▾ のメニューは開くとフォーカスを行の列へ移し、
-/// 何も選ばずに始まり、esc はメニューだけを閉じて欄へ戻す。欄の esc はポップアップを閉じる。
-///
-/// 壊れると何が起きるか。列の途中の行で ⌘↑ を押しても開かない。コミットの後もポップアップが残る。フォーカスが窓へ落ちて
-/// キーがどこにも届かない。取り消した直後に書き直そうとすると閉じている。閉じると、hook の
-/// 失敗の理由やプルの失敗が消え、理由を見られない。▾ を開いた直後の ↵ で思わず amend する。メニューの esc でポップアップごと閉じて
-/// 打ちかけを見失う。欄の esc でポップアップが閉じない。
 extension SourceControlPaneTests {
-  /// 上向きの矢印のキーの字。
   private static let upArrow = String(UnicodeScalar(NSEvent.SpecialKey.upArrow.rawValue)!)
 
-  /// 変更の列のファイル行（先頭の見出しでない行）を選んで ⌘↑ を押すとポップアップが開き、メッセージ欄にフォーカスが入る。
-  /// ↵ のコミットが通ると閉じ、フォーカスは変更の列へ戻る（コミットの後も列に行が残る場合）。
-  ///
-  /// 閉じたことは、操作の列が空になるのを待った直後に確かめ、閉じることを条件にして待たない。コミットのように段が 1 つの
-  /// 操作では、`SourceControl.finish` が、操作を列から外すのと同じ呼び出しの中でポップアップを閉じるため。取り消しでは
-  /// 閉じないこと（`testUndoingTheLastCommitKeepsThePopupOpen`）は、同じ時点で確かめている。
   func testCommandUpInTheListOpensThePopupAndACommitClosesItBackToTheList() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -52,7 +35,6 @@ extension SourceControlPaneTests {
     pumpMain(until: { hosted.window.firstResponder === list }, "フォーカスは変更の列へ戻る")
   }
 
-  /// ▾ の「最後のコミットを取り消す」が通っても、ポップアップは開いたまま（続けて書き直せる）。
   func testUndoingTheLastCommitKeepsThePopupOpen() throws {
     let repo = try TempGitRepo()
     let first = repo.head()
@@ -71,8 +53,6 @@ extension SourceControlPaneTests {
     XCTAssertTrue(popup.isOpen, "取り消しでは閉じない")
   }
 
-  /// コミットが失敗しても開いたまま。閉じても、コミットの操作の失敗は残る（閉じている間は置き場の失敗の札に出る）。ポップアップの
-  /// 外（置き場の失敗の札）に出す失敗（プルの失敗）も、閉じても残る。
   func testClosingThePopupKeepsTheFailure() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -100,8 +80,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(control.failure?.kind, .pull, "プルの失敗は閉じても残る")
   }
 
-  /// ▾ を開くとフォーカスはメニューの行の列へ移り、ポップアップは開いたまま。何も選ばずに始まるので、開いた直後の ↵ は何もしない
-  /// （amend を選べるときでも）。esc はメニューだけを閉じ、フォーカスはメッセージ欄へ戻る。欄の esc はポップアップを閉じる。
   func testTheMenuStartsWithNothingChosenAndEscapeClosesOnlyTheMenu() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")

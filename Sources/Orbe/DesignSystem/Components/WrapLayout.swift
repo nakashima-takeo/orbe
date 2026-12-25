@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 子を本来の大きさで左から並べ、提案された幅を超える子は折り返す。行の中は縦の中央で揃える。
 struct WrapLayout: Layout {
   let spacing: CGFloat
   let lineSpacing: CGFloat

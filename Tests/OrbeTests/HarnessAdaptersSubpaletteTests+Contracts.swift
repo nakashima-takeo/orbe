@@ -4,16 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 「ACP アダプタ」サブパレットの詳細面セグメント同期・再タップ非リセット、
-/// エラー優先順位と完了通知抑止、離脱消費・利用可能復帰による自動失効、
-/// および Registry 取得済み個別失敗時の再確認行・未確認注記非混入を守る。
-///
-/// 壊れると何が起きるか: 詳細面タブのインジケータやクリック切替が壊れる、同一タブ再タップでコピー済み表示と選択が
-/// 消える、過去の操作エラーや完了通知が実解決エラーを覆い隠す／解決後も永久に残る、
-/// または個別失敗時に「未確認」と矛盾する案内が出る。
 extension HarnessAdaptersSubpaletteTests {
-  /// 詳細面の `segments` インジケータ（`.saved`/`.dirty`/`.none`）・`onTapSegment`（範囲外含む）、
-  /// および同一アクティブ CLI 再タップ時のコピー済み表示・選択位置非リセットを守る。
   func testDetailSegmentsIndicatorsTapAndSameKindRetapPreservesState() throws {
     let env = try makeEnv()
     defer { env.configStore.close() }
@@ -32,13 +23,11 @@ extension HarnessAdaptersSubpaletteTests {
       palette.render.segments.map(\.indicator), [.saved, .dirty, .none],
       "利用可能=.saved、操作進行中=.dirty、未利用可能=.none")
 
-    // 利用可能かつ進行中なら .dirty が .saved より優先される。
     env.coordinator.applyPreviewState(
       registrySnapshot: makeSnapshot(), activeOperationKinds: [.claude])
     XCTAssertEqual(palette.render.segments.map(\.indicator), [.dirty, .none, .none])
     env.coordinator.applyPreviewState(registrySnapshot: makeSnapshot())
 
-    // onTapSegment の正常切替と範囲外ガード。
     palette.render.onTapSegment(-1)
     palette.render.onTapSegment(99)
     XCTAssertEqual(ctrl.page, .detail(.claude), "範囲外セグメントタップは無視")
@@ -47,7 +36,6 @@ extension HarnessAdaptersSubpaletteTests {
     XCTAssertEqual(ctrl.page, .detail(.codex))
     XCTAssertEqual(palette.render.segments.map(\.active), [false, true, false])
 
-    // 同一アクティブ CLI セグメント再タップでコピー済み表示と選択位置がリセットされない。
     let copyIdx = try XCTUnwrap(
       ctrl.detailRows.firstIndex {
         if case .copyManualGuide = $0 { return true }
@@ -64,14 +52,11 @@ extension HarnessAdaptersSubpaletteTests {
       "同一 CLI 再タップでコピー済み表示をリセットしない")
     XCTAssertEqual(palette.render.selected, copyIdx, "同一 CLI 再タップで選択位置をリセットしない")
 
-    // 対の検証: 別 CLI セグメントをタップするとコピー済み表示はリセットされる。
     palette.render.onTapSegment(2)
     XCTAssertEqual(ctrl.page, .detail(.agy))
     XCTAssertNil(ctrl.copiedGuideText)
   }
 
-  /// 詳細面のエラー優先順位（実解決エラー → 操作エラー → Registry 全体エラー → 個別 Registry エラー）と、
-  /// 実解決エラー顕在時の完了通知抑止を守る。
   func testDetailErrorPriorityAndNoticeSuppression() throws {
     let env = try makeEnv()
     defer { env.configStore.close() }
@@ -86,7 +71,6 @@ extension HarnessAdaptersSubpaletteTests {
       errorByKind: [.claude: .httpError(statusCode: 503)],
       noticeByKind: [.claude: .installed(installedV1, autoRetried: false)])
 
-    // 1. 実解決エラー 3 種と直近の操作エラーが異なる場合は 2 軸併記し、完了通知は抑止する。
     let realErrors: [(HarnessManagedAdapterState, HarnessAdapterError)] = [
       (
         .corrupt(.corruptManagedAdapter(.claude, "broken")),
@@ -107,11 +91,9 @@ extension HarnessAdaptersSubpaletteTests {
       XCTAssertFalse(built.kinds.contains(.noticeBanner), "実解決エラー顕在時は完了通知を抑止: \(err)")
     }
 
-    // 1b. 実解決エラー＋registryError（操作エラー不在時）は 2 行併記、同一値重複時は 1 行へ重複排除。
     verifyDualAxisRegistryAndDeduplication(
       failedEntrySnap: failedEntrySnap, coordinator: env.coordinator, l10n: l10n)
 
-    // 2. 未導入 (.adapterNotInstalled) 時は操作エラー → Registry 全体エラー → 個別失敗の順で表示し、通知も残る。
     env.coordinator.applyPreviewState(
       registrySnapshot: failedEntrySnap, registryError: .networkError("offline"),
       errorByKind: [.claude: .httpError(statusCode: 503)],
@@ -182,8 +164,7 @@ extension HarnessAdaptersSubpaletteTests {
   ) -> HarnessAdapterRows.DetailBuildResult {
     let status = HarnessAdapterStatus(
       kind: .claude, customCommand: nil, managedState: managed, detectedPath: nil,
-      nodeToolchain: .init(node: nil, npm: nil), activeSource: nil, updateState: nil,
-      resolutionError: error)
+      nodeToolchain: .init(node: nil, npm: nil), resolution: .failed(error), updateState: nil)
     return HarnessAdapterRows.buildDetail(
       .init(
         kind: .claude, status: status, globalSettings: SettingsLayer(),
@@ -191,9 +172,6 @@ extension HarnessAdaptersSubpaletteTests {
         copiedGuideText: nil, l10n: l10n))
   }
 
-  /// 詳細面からの離脱（`.list`・別 CLI タブ・`willLeave()`）で `noticeByKind`/`errorByKind` が消費され、
-  /// 3 段目 `.customCommand(kind)` 遷移時は保持されること、および未利用可能時 `install` 失敗が
-  /// `status.isAvailable == true` 復帰で自動失効することを守る。
   func testResultConsumptionOnLeaveAndAutoExpiryOnAvailability() throws {
     let gateBox = LockedBox<AsyncGate?>(nil)
     let failTransport = StubHarnessAdapterHTTPTransport(download: { _, _, _, _ in
@@ -210,7 +188,6 @@ extension HarnessAdaptersSubpaletteTests {
     let palette = env.palette
     let v1 = HarnessSemVer(major: 1, minor: 0, patch: 0)
 
-    // 1. .customCommand(kind) 往復では保持、別 CLI タブ・.list・willLeave() 離脱では消費。
     env.coordinator.applyPreviewState(
       errorByKind: [.claude: .httpError(statusCode: 502), .codex: .httpError(statusCode: 503)],
       noticeByKind: [
@@ -243,8 +220,6 @@ extension HarnessAdaptersSubpaletteTests {
     palette.dismissFromSubpalette()
     XCTAssertNil(env.coordinator.noticeByKind[.agy], "willLeave() 離脱で詳細面の完了通知を消費")
 
-    // 2. 未利用可能時 install 失敗は status.isAvailable == true 復帰で自動失効し、
-    //    利用可能済みからの install 失敗は自動失効しない。
     try verifyInstallErrorAutoExpiryVsAvailableFailure(env: env, gateBox: gateBox)
   }
 
@@ -264,7 +239,6 @@ extension HarnessAdaptersSubpaletteTests {
   ) throws {
     env.coordinator.applyPreviewState(registrySnapshot: makeSnapshot(claudeVer: "2.0.0"))
 
-    // 未利用可能状態で詳細面から install 開始 → パレット閉鎖（モデル破棄）中に失敗着地。
     let gate1 = AsyncGate()
     gateBox.set(gate1)
     defer { gate1.release() }
@@ -279,20 +253,17 @@ extension HarnessAdaptersSubpaletteTests {
     pumpMain(until: { !env.coordinator.isOperationActive(for: .claude) }, "閉鎖中 install 失敗完了")
     XCTAssertEqual(env.coordinator.errorByKind[.claude], .httpError(statusCode: 500))
 
-    // まだ未利用可能なので再オープンして一覧を開いてもエラーは自動失効せず保持される。
     let reopened1 = makeReopenedPalette(env: env)
     reopened1.openHarnessAdapters(focusing: nil)
     XCTAssertEqual(env.coordinator.errorByKind[.claude], .httpError(statusCode: 500))
     reopened1.dismissFromSubpalette()
 
-    // PATH 手動導入で status.isAvailable == true に復帰すると再オープン時の描画で自動失効する。
     _ = try Support.makeExecutable(in: env.pathDir, name: "claude-agent-acp")
     let reopened2 = makeReopenedPalette(env: env)
     reopened2.openHarnessAdapters(focusing: nil)
     XCTAssertNil(env.coordinator.errorByKind[.claude], "利用可能復帰で未利用可能時 install 失敗が自動失効")
     reopened2.dismissFromSubpalette()
 
-    // 対の検証: すでに利用可能（wasUnavailable == false）な状態からの再導入失敗は自動失効しない。
     let gate2 = AsyncGate()
     gateBox.set(gate2)
     defer { gate2.release() }
@@ -313,15 +284,12 @@ extension HarnessAdaptersSubpaletteTests {
       "対の検証: 利用可能済み時の操作失敗は自動失効させない")
   }
 
-  /// Registry 取得済み個別失敗（`.missingRegistryEntry` / `.unsupportedPlatform`）の詳細面では、
-  /// 未確認文言ではなく最終確認時刻付きの再確認行を出し、`manualNotes` に未確認注記を混ぜない。
   func testFetchedRegistryPerEntryFailureShowsRecheckAndOmitsUncheckedNote() throws {
     let env = try makeEnv()
     defer { env.configStore.close() }
     let palette = env.palette
     let l10n = LocalizationStore(language: .ja)
 
-    // 対の検証: Registry 未確認（snapshot == nil）では未確認確認行＋未確認注記が出る。
     palette.openHarnessAdapters(focusing: .claude)
     let ctrl = try XCTUnwrap(palette.activeSubpalette as? HarnessAdaptersSubpaletteController)
     let uncheckedRowIdx = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .fetchRegistry))
@@ -332,7 +300,6 @@ extension HarnessAdaptersSubpaletteTests {
       ctrl.detailInfo?.manualNotes.contains(l10n.string(.harnessAdapterManualUncheckedNote)) == true
     )
 
-    // Registry 取得済み個別失敗 2 種では再確認行（最終確認時刻付き）になり未確認注記が消える。
     let fetchedAt = Date(timeIntervalSinceNow: -120)
     let failedSnap = HarnessRegistrySnapshot(
       schemaVersion: "1", fetchedAt: fetchedAt,
@@ -362,8 +329,6 @@ extension HarnessAdaptersSubpaletteTests {
     }
   }
 
-  /// 運転中に `canMutateAdapters` が `false` へ転落した後、詳細面で変更行（更新・削除・導入）を押下すると
-  /// 操作を起動せず即座に再描画して理由バナー表示と変更行非活性へ収束することを守る。
   func testRuntimeMutationFalloffRebuildsDetailWithBannerAndDisabledRows() throws {
     let canMutate = LockedBox(true)
     let env = try makeEnv(canMutateAdapters: { canMutate.get() })

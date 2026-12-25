@@ -1,6 +1,5 @@
 import Foundation
 
-/// 厳密な `X.Y.Z` 形式のセマンティックバージョン（先頭ゼロは `0` のみ許可）。
 struct HarnessSemVer: Equatable, Hashable, Comparable, Codable, CustomStringConvertible, Sendable {
   let major: Int
   let minor: Int
@@ -60,7 +59,6 @@ struct HarnessSemVer: Equatable, Hashable, Comparable, Codable, CustomStringConv
   }
 }
 
-/// `binary` 配布でサポートするアーカイブ形式。
 enum HarnessArchiveFormat: Equatable, Sendable {
   case zip
   case tarGz
@@ -73,13 +71,11 @@ enum HarnessArchiveFormat: Equatable, Sendable {
   }
 }
 
-/// `npx` 配布アダプタの起動ランタイム種別。
 enum HarnessNPXRuntime: String, Equatable, Codable, Sendable {
   case node
   case direct
 }
 
-/// 公式 ACP Registry から解析した配布仕様。
 enum HarnessAdapterDistribution: Equatable, Sendable {
   struct Binary: Equatable, Sendable {
     let platform: String
@@ -103,7 +99,6 @@ enum HarnessAdapterDistribution: Equatable, Sendable {
   case npx(NPX)
 }
 
-/// 公式 ACP Registry の対象 CLI エントリ。
 struct HarnessRegistryEntry: Equatable, Sendable {
   let kind: HarnessAgentKind
   let id: String
@@ -117,7 +112,6 @@ struct HarnessRegistryEntry: Equatable, Sendable {
   let distribution: HarnessAdapterDistribution
 }
 
-/// 公式 ACP Registry の取得スナップショット。対象 3 CLI を個別に隔離保持する。
 struct HarnessRegistrySnapshot: Equatable, Sendable {
   let schemaVersion: String?
   let fetchedAt: Date
@@ -133,13 +127,11 @@ struct HarnessRegistrySnapshot: Equatable, Sendable {
   }
 }
 
-/// 管理導入マニフェスト内の配布記録。
 enum HarnessManagedDistribution: Equatable, Codable, Sendable {
   struct Binary: Equatable, Codable, Sendable {
     let platform: String
     let archiveURL: String
     let sha256: String
-    /// `payload/` からの正規化相対パス。
     let cmd: String
     let args: [String]
     let env: [String: String]
@@ -147,7 +139,6 @@ enum HarnessManagedDistribution: Equatable, Codable, Sendable {
 
   struct NPX: Equatable, Codable, Sendable {
     let packageName: String
-    /// `payload/` からの正規化相対パス（`node_modules/<packageName>/` 配下）。
     let entryRelativePath: String
     let runtime: HarnessNPXRuntime
     let args: [String]
@@ -214,7 +205,6 @@ enum HarnessManagedDistribution: Equatable, Codable, Sendable {
   }
 }
 
-/// `harness/adapters/<kind>/current.json` の永続形式（`schemaVersion = 1`）。
 struct HarnessAdapterCurrentPointer: Equatable, Codable, Sendable {
   static let currentSchemaVersion = 1
 
@@ -235,7 +225,6 @@ struct HarnessAdapterCurrentPointer: Equatable, Codable, Sendable {
   }
 }
 
-/// `harness/adapters/<kind>/versions/<UUID>/manifest.json` の永続形式（`schemaVersion = 1`）。
 struct HarnessManagedAdapterManifest: Equatable, Codable, Sendable {
   typealias Distribution = HarnessManagedDistribution
 
@@ -249,7 +238,6 @@ struct HarnessManagedAdapterManifest: Equatable, Codable, Sendable {
   let distribution: Distribution
 }
 
-/// 導入済み版と Registry 最新版の比較結果。
 enum HarnessAdapterUpdateState: Equatable, Sendable {
   case updateAvailable(installed: HarnessSemVer, latest: HarnessSemVer)
   case upToDate(version: HarnessSemVer)
@@ -265,7 +253,6 @@ enum HarnessAdapterUpdateState: Equatable, Sendable {
   }
 }
 
-/// `ShellPATH` 上の Node.js ツールチェーン検出結果。
 struct HarnessNodeToolchain: Equatable, Sendable {
   let node: String?
   let npm: String?
@@ -285,41 +272,51 @@ struct HarnessNodeToolchain: Equatable, Sendable {
   }
 }
 
-/// 管理導入先 `harness/adapters/<kind>/` の検査状態。
 enum HarnessManagedAdapterState: Equatable, Sendable {
   case notInstalled
   case installed(HarnessManagedAdapterManifest)
   case corrupt(HarnessAdapterError)
 }
 
-/// 解決器が採用した起動元。
 enum HarnessAdapterSource: Equatable, Sendable {
   case custom(command: String)
   case managed(HarnessManagedAdapterManifest)
   case shellPATH(executable: String, arguments: [String])
 }
 
-/// アダプタ 1 種別の診断結果スナップショット。
+enum HarnessAdapterResolution: Equatable, Sendable {
+  case launchable(HarnessAdapterSource)
+  case installing
+  case failed(HarnessAdapterError)
+}
+
 struct HarnessAdapterStatus: Equatable, Sendable {
   let kind: HarnessAgentKind
   let customCommand: String?
   let managedState: HarnessManagedAdapterState
   let detectedPath: String?
   let nodeToolchain: HarnessNodeToolchain
-  let activeSource: HarnessAdapterSource?
+  let resolution: HarnessAdapterResolution
   let updateState: HarnessAdapterUpdateState?
-  let resolutionError: HarnessAdapterError?
 
-  var isAvailable: Bool { activeSource != nil && resolutionError == nil }
+  var activeSource: HarnessAdapterSource? {
+    if case .launchable(let source) = resolution { return source }
+    return nil
+  }
+
+  var resolutionError: HarnessAdapterError? {
+    if case .failed(let error) = resolution { return error }
+    return nil
+  }
+
+  var isAvailable: Bool { resolutionError == nil }
 }
 
-/// HTTP ダウンロードの転送進捗。
 struct HarnessAdapterTransferProgress: Equatable, Sendable {
   let bytesReceived: Int64
   let totalBytes: Int64?
 }
 
-/// アダプタ導入・更新・削除の進捗通知。
 struct HarnessAdapterProgress: Equatable, Sendable {
   enum Phase: Equatable, Sendable {
     case downloading(bytesReceived: Int64, totalBytes: Int64?)

@@ -4,17 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 骨の窓側の結線——サイドバーの記憶は app-state から起きて全連の面へ配られ、どの連で変えても書き戻る。
-/// 隠れた連と端末だけの連の面は mount の瞬間にも根のサービスを握らない。開いていた文書は復元で戻り、
-/// 未消費の背景の連の分も含めて再保存で同じ形に戻る。見えている面が裏の fetch を欲しがるかは、面の workspace の
-/// 実効設定で決まる。ツリーから開くタブは、押したフォルダを作業場所にして前面の workspace に入る。
-///
-/// 壊れると何が起きるか。再起動でサイドバーの幅と開閉が戻らない。起動時の復元で背景の連ぶんの readdir・
-/// FSEvents・git が余計に走る。再起動を重ねると一度も見なかった連の文書が消える。自動 fetch をオフにしても
-/// 裏の fetch が続き、ssh-agent の承認を毎回求める人に 180 秒ごとに承認の窓が出る。ツリーのフォルダから開いたタブが、
-/// 別の workspace か別のフォルダで始まる。
-///
-/// 重要: 実 NSWindow に WindowController を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 @MainActor
 final class WindowControllerEditorShellTests: OrbeTestCase {
   override func setUp() {
@@ -71,8 +60,6 @@ final class WindowControllerEditorShellTests: OrbeTestCase {
     XCTAssertEqual(AppStatePersistence.load()?.preferredLanguage, "ja", "他の項目は巻き込まない")
   }
 
-  /// 起動時の mount で、隠れタブも端末だけの可視タブも、面（エクスプローラー）は根のサービスを握らない。
-  /// 握れば一覧が取られる（`entries` が埋まる）ので、握っていないことは一覧が空のままであることで見る。
   func testMountingTabsDoesNotLetHiddenOrTerminalOnlyPanesHoldTheRootService() throws {
     let one = try caseDirectory("one")
     let two = try caseDirectory("two")
@@ -96,8 +83,6 @@ final class WindowControllerEditorShellTests: OrbeTestCase {
     XCTAssertTrue(hidden.group.view.editor.tree.entries.isEmpty, "隠れた連は変わらず握らない")
   }
 
-  /// 文書を開く・閉じるは構成の変化なので保存が予約され、デバウンスの締切の後にディスクへ書かれる（予約
-  /// されなければ再起動で開いていた文書が戻らない）。締切の到来は、取っておいた予約をテストが実行して起こす。
   func testOpeningADocumentSchedulesASave() throws {
     let dir = try caseDirectory("w")
     let a = try caseFile("w/a.txt", "a").resolvingSymlinksInPath()
@@ -121,9 +106,6 @@ final class WindowControllerEditorShellTests: OrbeTestCase {
       ], "open_file は Files の画面を選ぶ")
   }
 
-  /// 保存 → 復元 → 再保存。前面の連の文書は開かれて焦点の文書が面に載り、一度も起きない背景 workspace の
-  /// 連の文書は未消費のまま同じ形で書き戻る。今の文書が列の先頭でない保存の状態からも、今の文書が先頭で戻り、最近使った
-  /// 順で書き戻る。
   func testOpenDocumentsRoundTripThroughRestoreAndSave() throws {
     let dir = try caseDirectory("repo")
     let a = try caseFile("repo/a.txt", "a").resolvingSymlinksInPath()
@@ -154,7 +136,6 @@ final class WindowControllerEditorShellTests: OrbeTestCase {
     XCTAssertEqual(saved.workspaces[1].groups, [group(dir, editor: dormant)], "未消費の状態を同じ形で書き戻す")
   }
 
-  /// ツリーのフォルダの「新しいタブで開く」は、そのフォルダを作業場所にした端末のタブを、前面の workspace に開いて選ぶ。
   func testOpenInNewTabOpensATerminalInTheFolderOfTheTree() throws {
     let dir = try caseDirectory("w")
     _ = try caseDirectory("w/sub")
@@ -176,8 +157,6 @@ final class WindowControllerEditorShellTests: OrbeTestCase {
     XCTAssertEqual(opened.terminalBody?.cwd, pane.tree.root + "/sub")
   }
 
-  /// 見えているエディター面は、既定（オン）なら裏の fetch を欲しがり、面の workspace で自動 fetch をオフにするとその場で
-  /// 欲しがらなくなる。
   func testTheBackgroundFetchFollowsTheWorkspacesAutoFetchSetting() throws {
     let repo = try TempGitRepo()
     let wc = launch([

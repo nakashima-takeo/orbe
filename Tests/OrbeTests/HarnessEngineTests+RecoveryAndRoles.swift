@@ -4,15 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 一括中断・再起動復元・異常終了補完、および削除・無効化・層変更された役割を持つ過去子の扱いの検証。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  // MARK: - 一括中断・再起動復元・異常終了補完
-
-  /// `interrupt()` が未配信入力を回収して待ちを中断し、`shutdown()` 後の再起動復元で
-  /// ID 採番と `undelivered → notice → 次回入力` 順が維持され、`SIGKILL` 相当の DB からは
-  /// 親接続成功後にのみ `cancelled(exit)` 補完と閉鎖解除が反映される。
   func testInterruptAndShutdownRestartRecoveryIncludingAbruptCrash() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -28,7 +22,6 @@ extension HarnessEngineTests {
     let id = try runInterruptAndShutdownWithHeldGroup(
       registry: registry, provider: provider, askLine: ask)
 
-    // 親接続失敗時は閉鎖解除も補完書込も行われない。
     XCTAssertThrowsError(
       try Support.awaitMain {
         try await registry.openResumed(
@@ -40,7 +33,6 @@ extension HarnessEngineTests {
       })
     XCTAssertNotNil(try store.loadConversation(id: id).closure, "親接続失敗で閉鎖解除しない")
 
-    // 親接続成功後に復元され、採番衝突なく s4 / q2 が振られ、配信順が保たれる。
     let resumed = try Support.awaitMain {
       try await registry.openResumed(
         conversationId: id, options: Support.makeResumeOptions(contextProvider: provider))
@@ -66,10 +58,6 @@ extension HarnessEngineTests {
     try assertAbruptCrashRecovery(store: store, registry: registry)
   }
 
-  // MARK: - 削除・無効化・層変更された役割の過去子
-
-  /// 削除・層変更された役割を持つ過去子を含む会話でも親の再開と過去ログ閲覧は成功し、
-  /// 同名別層（`.user`）へのすり替え `Agent(resume:)` と休止子の自動再接続を拒否する。
   func testResumedConversationAllowsRemovedRolePastChildButBlocksResumeAndSourceSwap() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -83,7 +71,6 @@ extension HarnessEngineTests {
 
     let id = try seedPastChildAndAssertStartRejects(registry: registry, provider: provider)
 
-    // リポジトリ層役割を削除し、同名のユーザー層役割だけを有効化して再開する。
     provider.removeRole(repoWorker)
     provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
 
@@ -208,7 +195,7 @@ extension HarnessEngineTests {
             kind == .codex
               ? HarnessAdapterCommand(
                 executable: waiterScript, arguments: ["--cli-style", "codex"])
-              : try Support.fakeLauncher()(kind)
+              : try await Support.fakeLauncher()(kind)
           },
           contextProvider: provider
         ))

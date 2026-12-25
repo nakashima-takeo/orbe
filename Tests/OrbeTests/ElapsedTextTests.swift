@@ -2,10 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// agent の札の経過（「12分」「3時間」「2日」）の単位の切り替わりを固定する。
-///
-/// 壊れると何が起きるか: 半日動き続けている agent が「720分」と出て、どれだけ放っているか一目で分からない。
-/// 単位の境で 1 つ下の単位に戻ると、経過が縮んだように見える。
 final class ElapsedTextTests: OrbeTestCase {
   private let since = Date(timeIntervalSince1970: 1_800_000_000)
 

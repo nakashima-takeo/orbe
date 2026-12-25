@@ -1,15 +1,9 @@
-/// 行の中の字の差分。語を単位に比べ、変わった字の範囲を、読める大きさに整えて返す。
-/// 字下げは字下げと、本文（字下げの後）は本文と比べる。1 つの列として比べると、字下げの空白が本文の語の間の空白と一致し、
-/// 変わっていない語の対応が外れる。
 struct CharacterDiff {
   private let old: LineTokens
   private let new: LineTokens
-  /// 字下げの変更（変わらなければ空）。
   private let indentation: Change
-  /// 本文の変更。
   private var changes: [Change] = []
 
-  /// 書き換え前の行 `old` と後の行 `new` の差分。字下げと本文の編集の数の和が `SequenceDiff.maximumEdits` を越えれば nil。
   init?(_ old: LineTokens, _ new: LineTokens, _ difference: inout SequenceDiff) {
     (self.old, self.new) = (old, new)
     indentation = Self.indentationChange(old, new)
@@ -26,11 +20,9 @@ struct CharacterDiff {
     }
   }
 
-  /// 変更——変わった語の範囲の組。
   private struct Change {
     var old: Range<Int>
     var new: Range<Int>
-    /// 範囲の最初の語の先頭と最後の語の末尾に、変わらずに残る字の数（字を足しただけの語でなければ 0）。
     var prefix = 0
     var suffix = 0
 
@@ -38,7 +30,6 @@ struct CharacterDiff {
     var keepsCharacters: Bool { prefix + suffix > 0 }
   }
 
-  /// 両側の字下げの、前後に同じ空白を残した変更。前後のどちらに寄せても同じ変更になる範囲は、字下げの終わりへ寄せる。
   private static func indentationChange(_ old: LineTokens, _ new: LineTokens) -> Change {
     let (before, after) = (old.ids.prefix(old.indentation), new.ids.prefix(new.indentation))
     let prefix = zip(before, after).prefix { $0 == $1 }.count
@@ -48,8 +39,6 @@ struct CharacterDiff {
       old: prefix..<(before.count - suffix), new: prefix..<(after.count - suffix))
   }
 
-  /// 一致する語の間に残った語 `rest` を、字を足しただけの語の組と、その間の残りに分けて足す。組は、順序を保って、残る字の数の
-  /// 合計が最大になるように選ぶ。
   private mutating func append(_ rest: Change) {
     let oldWords = rest.old.filter { old.kinds[$0] == .letters }
     let newWords = rest.new.filter { new.kinds[$0] == .letters }
@@ -75,16 +64,12 @@ struct CharacterDiff {
     if !change.isEmpty { changes.append(change) }
   }
 
-  /// 両側に残る字の数（空白を除く）。一致する語の字と、字を足しただけの語の、足す前からある字。
   var commonLength: Int {
     changes.reduce(old.visibleLength) {
       $0 - old.visibleLength(of: $1.old) + $1.prefix + $1.suffix
     }
   }
 
-  /// 字を足しただけか、行末の語を残して字を消しただけか（空白は数えない。両側に残る字が無ければ偽）。
-  /// 行を消して打ち直す途中の行は、字を消しただけの形になりやすい。行末の語を見ないと、打つうちに対が何度も付いたり
-  /// 外れたりする。
   var isAdditionOrInnerRemoval: Bool {
     let common = commonLength
     guard common > 0 else { return false }
@@ -92,7 +77,6 @@ struct CharacterDiff {
       || common == new.visibleLength && old.lastVisibleID == new.lastVisibleID
   }
 
-  /// 変わった字の範囲。
   func characterChanges() -> [CharacterChange] {
     var changes = joined()
     shift(&changes)
@@ -110,12 +94,10 @@ struct CharacterDiff {
     return result
   }
 
-  /// 変更に挟まれた短い一致を変更に含めて、色の断片を減らす。
   private func joined() -> [Change] {
     var result: [Change] = []
     for change in changes {
       if let last = result.last, isJoined(last, change) {
-        // 残った字の片側を変更に含めた語は、もう片側も変更に含める（語の一部だけを、変わらない字に見せない）。
         result[result.count - 1] = Change(
           old: last.old.lowerBound..<change.old.upperBound,
           new: last.new.lowerBound..<change.new.upperBound,
@@ -128,9 +110,6 @@ struct CharacterDiff {
     return result
   }
 
-  /// 続く 2 つの変更を、間の一致ごと 1 つにするか。片方でも書き換えで、一致がどちらの変更より長くなく、3 字以上の英字の語を
-  /// 含まないときだけ。字を足しただけの語は、足した字だけに色を付けるので、一致する語を挟んだ隣とは 1 つにしない（語の中に残る
-  /// 字だけが隣との間にあるなら、偶然の一致でありうるので、ほかの一致と同じに扱う）。
   private func isJoined(_ last: Change, _ next: Change) -> Bool {
     let words = last.old.upperBound..<next.old.lowerBound
     guard words.isEmpty || (!last.keepsCharacters && !next.keepsCharacters) else { return false }
@@ -144,8 +123,6 @@ struct CharacterDiff {
       && !words.contains { old.kinds[$0] == .letters && old.length($0..<($0 + 1)) >= 3 }
   }
 
-  /// 追加だけ・削除だけの範囲は、前後に同じ語がある分だけずらしても、同じ変更になる。前の変更とつながる位置が
-  /// あればそこに置き（1 つの範囲になる）、無ければひとまとまりに見える位置を選ぶ（→ `RangePlacement`）。
   private func shift(_ changes: inout [Change]) {
     lazy var oldPlacement = RangePlacement(old)
     lazy var newPlacement = RangePlacement(new)
@@ -177,7 +154,6 @@ struct CharacterDiff {
     }
   }
 
-  /// 変更の、変わった字の範囲。
   private func characters(_ change: Change) -> CharacterChange {
     let changed = { (columns: Range<Int>) in
       (columns.lowerBound + change.prefix)..<(columns.upperBound - change.suffix)
@@ -187,7 +163,6 @@ struct CharacterDiff {
   }
 }
 
-/// ずらしても同じ変更になる範囲の、位置の選び方。
 private struct RangePlacement {
   private static let openingBrackets = ids("([{「（『【")
   private static let closingBrackets = ids(")]}」）』】")
@@ -195,9 +170,7 @@ private struct RangePlacement {
   private static let periods = ids("。")
 
   private let tokens: LineTokens
-  /// 各語の直前と行の終わりが、引用符（`"` か `` ` ``）の中かどうか。
   private var isQuoted = [false]
-  /// 各語の直前と行の終わりの、括弧の深さ。
   private var depths: [Int32] = [0]
 
   init(_ tokens: LineTokens) {
@@ -215,16 +188,11 @@ private struct RangePlacement {
     }
   }
 
-  /// 記号 `characters` の語の番号（1 字の語は字がそのまま番号になる → `TokenTable`）。
   private static func ids(_ characters: String) -> Set<Int32> {
     Set(characters.utf16.map(Int32.init))
   }
 
-  /// `count` 語の範囲を置く、始まりの語。`starts` のどこから始めても同じ変更になるので、足した・消した要素がひとまとまりに
-  /// 見える位置を選ぶ。まず、引用符の外から始まり、中で括弧が閉じる位置に絞る（無ければ絞らない）。その中で、(1) 句点の直後から
-  /// 句点まで、(2) カンマか読点から始まる、(3) 最も前、の順に、最初に当てはまる位置を採る。
   func start(in starts: ClosedRange<Int>, count: Int) -> Int {
-    // 範囲の中の語はずらしても巡回シフトするだけなので、始まりと終わりの深さが同じなら、中の最も浅い深さはどの位置でも同じ。
     let shallowest = depths[starts.lowerBound...(starts.lowerBound + count)].min()
     let whole = starts.filter {
       !isQuoted[$0] && depths[$0] == shallowest && depths[$0 + count] == shallowest

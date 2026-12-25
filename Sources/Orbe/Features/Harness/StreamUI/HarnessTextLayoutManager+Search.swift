@@ -1,8 +1,6 @@
 import AppKit
 
-/// 検索の一致の矩形と地の描画。
 extension HarnessTextLayoutManager {
-  /// 文字範囲の、行ごとの矩形。
   func searchMatchRects(
     for characterRange: NSRange, in container: NSTextContainer, origin: NSPoint
   ) -> [NSRect] {
@@ -23,7 +21,6 @@ extension HarnessTextLayoutManager {
     return rects
   }
 
-  /// 現在の一致の文字を、地の上で読める色にする（リンクやコードの色は一致の地に沈む）。
   func updateCurrentSearchTextColor() {
     guard let length = textStorage?.length, length > 0 else { return }
     removeTemporaryAttribute(

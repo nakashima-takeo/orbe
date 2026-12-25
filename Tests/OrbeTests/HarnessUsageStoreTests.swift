@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 未接続時取得の結果を順に返し、指定回の取得をゲートで止める差し替えプロバイダ。
 final class StubHarnessUsageProvider: HarnessUsageProvider, @unchecked Sendable {
   let outcomes = LockedBox<[HarnessAgentKind: HarnessUsageFetchOutcome]>([:])
   let calls = LockedBox<[(kind: HarnessAgentKind, command: String?)]>([])
@@ -28,10 +27,6 @@ final class StubHarnessUsageProvider: HarnessUsageProvider, @unchecked Sendable 
   }
 }
 
-/// プラン使用量ストアの同期前処理・更新間隔・重複抑止・取消・終了回収・通知適用を守る。
-///
-/// 壊れると何が起きるか: タブを開くたびに CLI を起動し続ける。未接続の `claude` や回収中のアダプタで
-/// 読み込み表示が出たまま消えない。設定変更前の古い結果が後から書き戻される。終了時に取得プロセスが残る。
 @MainActor
 final class HarnessUsageStoreTests: OrbeTestCase {
   var uptime: TimeInterval = 1_000
@@ -63,7 +58,6 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     HarnessEngineTestSupport.awaitMainVoid(file: file, line: line) { await task.value }
   }
 
-  /// 手動更新は取得し、確定結果は TTL 内の自動更新で再取得しない。TTL 経過で再取得する。
   func testManualRefreshLoadsAndStaleAutoRespectsTTL() {
     let provider = StubHarnessUsageProvider()
     provider.outcomes.set([.agy: .loaded(pools: [pool("gemini")], overage: nil)])
@@ -84,7 +78,6 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertEqual(provider.callCount, 2, "TTL 経過後は自動更新で再取得する")
   }
 
-  /// 失効した枠を含む `.loaded` は TTL 内でも自動更新で再取得する。
   func testExpiredWindowTriggersAutoRefreshWithinTTL() {
     let provider = StubHarnessUsageProvider()
     provider.outcomes.set([
@@ -99,7 +92,6 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertEqual(provider.callCount, 2)
   }
 
-  /// 確定した `.unavailable` は TTL の間キャッシュし、一時失敗は 30 秒後に再試行する。失敗しても既存の使用量は残す。
   func testUnavailableIsCachedAndFailureRetriesAfterCooldown() {
     let provider = StubHarnessUsageProvider()
     provider.outcomes.set([.codex: .unavailable])
@@ -126,7 +118,6 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertEqual(provider.callCount, 4)
   }
 
-  /// 取得中の再要求は同じ取得に合流し、プロセスを重ねて起動しない。取得中は `.loading` と `isRefreshing` を示す。
   func testConcurrentRefreshCoalescesIntoOneProbe() {
     let provider = StubHarnessUsageProvider()
     let gate = AsyncGate()
@@ -149,7 +140,6 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertFalse(store.isAnyRefreshing)
   }
 
-  /// 未接続の `claude` は非同期取得を起こさず同期で確定し、`.loading` を経由しない。
   func testDisconnectedClaudeSettlesSynchronouslyWithoutProbe() {
     let provider = StubHarnessUsageProvider()
     let store = makeStore(provider)
@@ -172,7 +162,6 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertEqual(provider.callCount, 0)
   }
 
-  /// アダプタの導入・削除中は取得を起こさず、`.loading` にも遷移しない。
   func testAdapterMutationSkipsProbeWithoutLoadingState() {
     let provider = StubHarnessUsageProvider()
     let store = makeStore(provider)
@@ -188,7 +177,6 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertEqual(provider.callCount, 0, "変更中は無効化後の再取得も起こさない")
   }
 
-  /// 構成変更の無効化は進行中の取得を取り消して結果を捨て、新しい構成で取得し直す。
   func testInvalidateCancelsRunningProbeAndRefetchesWithNewCommand() {
     let provider = StubHarnessUsageProvider()
     let stale = AsyncGate()
@@ -213,15 +201,12 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertEqual(store.quota(for: .codex).state, .loaded)
   }
 
-  /// 呼び出し元が CLI ごとのカスタムコマンドを指定した取得はそのコマンド（未設定の指定を含む）を使い、
-  /// 指定のない CLI は前面 workspace のカスタムコマンドを使う。
   func testRefreshPrefersGivenCustomCommandsOverFrontWorkspace() {
     let provider = StubHarnessUsageProvider()
     let store = makeStore(provider)
     store.customAdapterCommandProvider = { _ in "front-adapter" }
 
     finish(store.refresh(kinds: [.codex, .agy], customAdapterCommands: [.codex: "caller-adapter"]))
-    // CLI ごとの取得は並行に起動するため、起動の順は決まらない。
     XCTAssertEqual(
       provider.calls.get().map { "\($0.kind.rawValue):\($0.command ?? "nil")" }.sorted(),
       ["agy:front-adapter", "codex:caller-adapter"])
@@ -233,7 +218,6 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertEqual(staleProvider.calls.get().map(\.command), [nil])
   }
 
-  /// 取得中は `isKindInUse` が真になり、終了時は全取得を取り消して回収を待てる。終了後は取得も通知も受け付けない。
   func testProbeMarksKindInUseAndTerminationCancelsIt() {
     let provider = StubHarnessUsageProvider()
     let gate = AsyncGate()
@@ -259,7 +243,6 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertEqual(provider.stopAllCount.get(), 1)
   }
 
-  /// `quota/status` 通知と `_claude/rateLimit` を即時に反映し、両者は同じ基本枠へ合流する。
   func testLiveSignalsApplyQuotaStatusAndClaudePatch() {
     let provider = StubHarnessUsageProvider()
     let store = makeStore(provider)
@@ -289,8 +272,6 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertEqual(provider.callCount, 0)
   }
 
-  /// ターン完了は、`agy` ではルート会話のときだけ間隔を空けて未接続時取得を起こし、
-  /// `claude`・`codex` ではライブ接続が無ければ何もしない。
   func testTurnCompletedSignalsFollowPerCLIRules() {
     let provider = StubHarnessUsageProvider()
     provider.outcomes.set([.agy: .loaded(pools: [pool("gemini")], overage: nil)])
@@ -313,8 +294,6 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertEqual(provider.callCount, 1)
   }
 
-  /// ライブ接続の取得は、確定（枠なし）の後もターン完了・接続のたびには取り直さず（取得中へ戻して点滅させない）、
-  /// 間隔の経過後だけ取り直す。未接続の `claude` の同期確定は取得として数えず、直後の接続でライブ取得する。
   func testLiveOnlyKeepsCooldownAfterConfirmedEmptyQuota() throws {
     let conn = try HarnessTestSupport.awaitResult {
       try await HarnessACPConnection.start(

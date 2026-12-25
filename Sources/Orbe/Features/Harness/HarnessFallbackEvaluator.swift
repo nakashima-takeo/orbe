@@ -1,21 +1,17 @@
 import Foundation
 
-/// 1 回の判定に使う材料（実効の切替条件・温存・3 CLI の利用枠とアダプタ診断・時刻）。
 struct HarnessFallbackPolicyContext: Equatable, Sendable {
   let threshold: HarnessFallbackThreshold
   let overagePolicy: HarnessOveragePolicy
   let reservedPools: Set<HarnessQuotaPoolKey>
   let quotasByKind: [HarnessAgentKind: HarnessCLIQuota]
-  /// `nil` はアダプタの可否を判定に含めない（使用量・温存だけの表示判定）。
   let adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]?
   let now: Date
 }
 
-/// 候補を定額枠の範囲で利用できない理由（アダプタ可否 → 温存 → しきい値の順に 1 つ）。
 enum HarnessCandidateUnavailability: Equatable, Sendable {
   case adapterUnavailable(HarnessAdapterError)
   case reserved(poolIds: [String])
-  /// `limitingSlot` は回復を決める窓（従量課金枠の実行時拒否だけで止まっているなら `nil`）。
   case quotaReached(
     reachedPools: [HarnessQuotaPool],
     isHardLimit: Bool,
@@ -25,15 +21,11 @@ enum HarnessCandidateUnavailability: Equatable, Sendable {
   )
 }
 
-/// しきい値へ到達した窓から見た回復。評価器・優先順の表示・`⌘M`・子起動の拒否文が同じ規則で使う。
 struct HarnessQuotaThresholdRecovery: Equatable, Sendable {
-  /// 回復を決める窓（解除が最も遅い到達窓。解除時刻が不明な窓を最も遅いとみなし、同順位は `7d` を優先）。
   let slot: HarnessQuotaPool.Slot
   let window: HarnessQuotaWindow
-  /// 到達した全窓が解ける時刻（1 つでも不明なら `nil`）。
   var recoveryAt: Date? { window.resetsAt }
 
-  /// 到達した窓が無ければ `nil`。
   init?(reachedIn pools: [HarnessQuotaPool], threshold: HarnessFallbackThreshold) {
     let reached = pools.flatMap { pool in
       [(HarnessQuotaPool.Slot.fiveHour, pool.fiveHour), (.weekly, pool.weekly)]
@@ -50,14 +42,12 @@ struct HarnessQuotaThresholdRecovery: Equatable, Sendable {
   }
 }
 
-/// 子の起動・自動引き継ぎで使う、呼び出し元 workspace の設定 DB のスナップショットと判定材料。
 struct HarnessFallbackLaunchContext {
   let config: HarnessConfigSnapshot
   let workspaceId: UUID
   let policy: HarnessFallbackPolicyContext
 }
 
-/// 1 候補の評価。各軸の事実を早期リターンせずすべて持ち、そこから利用可否を導く。
 struct HarnessCandidateEvaluation: Equatable, Sendable {
   let kind: HarnessAgentKind
   let model: String?
@@ -68,25 +58,17 @@ struct HarnessCandidateEvaluation: Equatable, Sendable {
   let reachedPools: [HarnessQuotaPool]
   let exhaustedPools: [HarnessQuotaPool]
   let runtimeOverageRejected: Bool
-  /// 定額枠はしきい値へ到達しているが、アダプタ可・非温存・`定額後に使う`・従量課金枠が利用可能なため、
-  /// 全候補の定額枠が使えないときの第 2 パスでだけ選べる。
   let canFallbackToOverage: Bool
-  /// 第 2 パスで選んだとき、定額枠の上限へ到達済みで従量課金枠を使って継続する。
   let usingOverage: Bool
-  /// 定額枠の範囲で利用できない理由。
   let unavailability: HarnessCandidateUnavailability?
 
-  /// 定額枠の範囲で利用できる（第 1 パスの対象）。
   var isUsable: Bool { unavailability == nil }
-  /// 定額枠か、全候補の定額枠が使えないときの従量課金枠で利用できる。
   var isLaunchable: Bool { isUsable || canFallbackToOverage }
   var isReserved: Bool { !reservedPoolIds.isEmpty }
   var isThresholdReached: Bool { !reachedPools.isEmpty || runtimeOverageRejected }
   var isHardExhausted: Bool { !exhaustedPools.isEmpty || runtimeOverageRejected }
 }
 
-/// 優先順リスト全体の評価と、2 パスで選んだ起動先（定額枠で利用できる最初の候補、無ければ従量課金枠で
-/// 利用できる最初の候補）。
 struct HarnessChainResolution: Equatable, Sendable {
   let chain: [HarnessFallbackCandidate]
   let evaluations: [HarnessCandidateEvaluation]
@@ -94,7 +76,6 @@ struct HarnessChainResolution: Equatable, Sendable {
 
   var selected: HarnessFallbackCandidate? { selectedIndex.map { chain[$0] } }
 
-  /// しきい値到達で使えない候補のうち、最も早く回復する時刻。
   var earliestRecoveryAt: Date? {
     evaluations.compactMap { evaluation -> Date? in
       if case .quotaReached(_, _, _, let recoveryAt?, _) = evaluation.unavailability {
@@ -111,7 +92,6 @@ struct HarnessChainResolution: Equatable, Sendable {
     }
   }
 
-  /// 全候補がアダプタの未導入・設定エラーだけで使えない。
   var hasAdapterProblemOnly: Bool {
     guard selectedIndex == nil, !evaluations.isEmpty else { return false }
     return evaluations.allSatisfy { evaluation in
@@ -121,8 +101,6 @@ struct HarnessChainResolution: Equatable, Sendable {
   }
 }
 
-/// 利用枠・退避しきい値・温存・従量課金枠方針・アダプタ可否を一貫評価する単一の純関数群。起動時解決・優先順リスト・
-/// Usage・フッター帯・`⌘M`・`ListModels` が同じ結果を使う。
 enum HarnessFallbackEvaluator {
   static func evaluate(
     kind: HarnessAgentKind, model: String?, policy: HarnessFallbackPolicyContext
@@ -173,8 +151,6 @@ enum HarnessFallbackEvaluator {
       usingOverage: canFallbackToOverage && !exhausted.isEmpty, unavailability: unavailability)
   }
 
-  /// 第 1 パスで定額枠の範囲で利用できる最初の候補を、無ければ第 2 パスで従量課金枠で利用できる最初の
-  /// 候補を選ぶ（従量課金枠は全候補の定額枠が使えないときだけ使う）。
   static func resolve(
     chain: [HarnessFallbackCandidate], policy: HarnessFallbackPolicyContext
   ) -> HarnessChainResolution {
@@ -185,7 +161,6 @@ enum HarnessFallbackEvaluator {
         ?? evaluations.firstIndex(where: \.canFallbackToOverage))
   }
 
-  /// 従量課金枠の実行時拒否だけで止まっているときの回復時刻（関係する枠の未来の解除時刻の最短）。
   private static func runtimeRejectionRecoveryAt(
     applicable: [HarnessQuotaPool], quota: HarnessCLIQuota?, now: Date
   ) -> Date? {
@@ -196,21 +171,15 @@ enum HarnessFallbackEvaluator {
   }
 }
 
-/// 親の初回送信の解決結果。
 enum HarnessRootLaunchResolution: Equatable, Sendable {
   case launch(
     kind: HarnessAgentKind, model: String?, initialModelMode: HarnessACPInitialModelMode,
     didFallback: Bool)
-  /// 優先順が空で、選択中 CLI のアダプタが使えない。
   case adapterError(HarnessAdapterError)
-  /// 優先順が 1 件以上あり、すべて使えない。
   case allCandidatesUnavailable(HarnessChainResolution)
 }
 
-/// 起動時のフォールバック解決。
 enum HarnessFallbackResolver {
-  /// 2 パスで解決する。第 1 パスは選択中のモデル → 全体の優先順の順に定額枠の範囲で利用できる候補、
-  /// 第 2 パス（全候補の定額枠が使えないとき）は選択中のモデル → 全体の優先順の順に従量課金枠で利用できる候補。
   static func resolveRootLaunch(
     kind: HarnessAgentKind?,
     model: String?,

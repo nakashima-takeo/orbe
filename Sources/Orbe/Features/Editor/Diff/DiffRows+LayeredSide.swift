@@ -1,12 +1,10 @@
 import Foundation
 import OrbeEditorCore
 
-/// 3 層並列差分の統一ビルダー。
 extension DiffRows {
   struct LayeredSideBuilder {
     private let layers: LayeredCorrespondence
     private let stage: LayeredStage
-    /// 重なりの外の、ステージ済みの行の型（操作の無い並びでは、未ステージの行と分けない）。
     private let stagedStyles: RowStyles
     private var builder: StageGutterBuilder
     private var left: SideWriter

@@ -3,12 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 3 層で、対の行を 1 行にまとめるインラインの並びと、変わった字と、対の行を真横に並べる並列。壊れると、重なりの上段が作業ツリーの
-/// 字を出す・下段の消えた字が HEAD の字になる・1 度目の書き換えがどこにも出ない・並列で見比べる相手の行が真横に来ない・読んで
-/// いた位置が別の行へ跳ぶ。
 extension DiffRowsTests {
-  /// ステージ済みだけの対と未ステージだけの対は、旧番号を持つ文書の行 1 行になる。重なりは、上段が HEAD の行（旧番号だけ）、
-  /// 下段が文書の行（新番号だけ）で、どちらの段にも index の行を別に出さない。
   func testLayeredPairsTakeOneRowInEachStep() {
     let sample = LayeredVersions(
       head: ["a", "let b = 1", "c", "let d = 1", "e", "let f = 1", "g"],
@@ -48,8 +43,6 @@ extension DiffRowsTests {
     XCTAssertEqual(staged.actions.map(\.lineCount).max(), 1)
   }
 
-  /// 乱数の版で、どの行も過不足なく並び、位置が錨を経て元に戻り、変わった字から前の版と次の版の行を組み直せる。操作のある並びも同じ行に
-  /// なり、選べる行は並びの順と一致する。
   func testRandomLayeredPairsKeepRowsPositionsAndCharacters() {
     var versions = PairedVersions(seed: 0x43)
     var modified: [Int?: Int] = [:]
@@ -128,23 +121,18 @@ extension DiffRowsTests {
     }
   }
 
-  /// まとまった行に差し込む字も、その行が見えていれば先に色が付く——色を先に作る行に、消えた字の行（2 層では古い側の行）と、
-  /// 重なりの上段で増えた字がある index の行が入る。
   func testTheLinesInsertedIntoVisibleRowsAreColoredFirst() {
     let version = { (value: Int) in (0..<100).map { "let line\($0) = \(value)" } }
     let sample = LayeredVersions(head: version(1), index: version(2), work: version(3))
     XCTAssertEqual(
       DiffRows.oldLines(
         from: LineRow(line: 40), runs: [40...49], count: 10, sample.lines.unstaged), [40...50])
-    // 上段の 100 行のうち、40 行目から下が見えている。
     XCTAssertEqual(
       DiffRows.layeredIndexLines(
         from: LineRow(line: 0, offset: -60), runs: [], count: 10, sample.lines, side: false),
       [40...50])
   }
 
-  /// HEAD の行は、上段の行か旧番号を持つ文書の行として、上から順に 1 度ずつ並ぶ。重なりの index の行は、上段と下段に、1 度ずつ
-  /// 並ぶ（対の行は、まとまった行の中）。
   private func assertEveryLineAppearsOnce(
     _ rows: [InlineRow], _ sample: LayeredVersions, _ label: String
   ) {
@@ -227,7 +215,6 @@ extension DiffRowsTests {
   }
 }
 
-/// HEAD・index・作業ツリーの 3 つの版と、その行の対応。
 private struct LayeredVersions {
   let head: [String]
   let index: [String]

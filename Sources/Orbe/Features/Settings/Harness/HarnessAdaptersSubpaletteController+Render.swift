@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 「ACP アダプタ」サブパレットの各面描画・状態検査補助。
 @MainActor
 extension HarnessAdaptersSubpaletteController {
   func renderList(into palette: PaletteModel) -> Int? {
@@ -113,7 +112,9 @@ extension HarnessAdaptersSubpaletteController {
       kind: kind,
       globalSaved: host.globalSettings[key],
       workspaceSaved: host.workspaceOverrideSettings[key],
-      adapterResolver: context.adapterResolver)
+      adapterResolver: context.adapterResolver,
+      installingKinds: { [coordinator = context.adapterCoordinator] in coordinator.installingKinds }
+    )
     editor.onApply = { [weak self] change, scope in
       self?.host.applySetting(change, scope: scope)
     }
@@ -144,7 +145,8 @@ extension HarnessAdaptersSubpaletteController {
     var result: [HarnessAgentKind: HarnessAdapterStatus] = [:]
     for kind in HarnessAgentKind.allCases {
       result[kind] = context.adapterResolver.inspect(
-        for: kind, settings: settings, path: path, registry: registry)
+        for: kind, settings: settings,
+        installingKinds: context.adapterCoordinator.installingKinds, path: path, registry: registry)
     }
     return result
   }
@@ -153,6 +155,7 @@ extension HarnessAdaptersSubpaletteController {
     context.adapterResolver.inspect(
       for: kind,
       settings: host.effectiveWorkspaceSettings,
+      installingKinds: context.adapterCoordinator.installingKinds,
       registry: context.adapterCoordinator.registrySnapshot)
   }
 

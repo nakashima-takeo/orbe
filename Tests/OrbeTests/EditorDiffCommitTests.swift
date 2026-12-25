@@ -5,14 +5,8 @@ import XCTest
 
 @testable import Orbe
 
-/// コミット差分の出どころ（`EditorDiffCommit`）と `EditorDiffList.prepareToShow()` のファイル区画基準ガード。
-///
-/// 壊れると何が起きるか。初回コミットで親が無いのに失敗扱いになる、rename されたファイルの古い側が元パスではなく空になる、
-/// バイナリ・不在パス・サブモジュールで誤った解決やクラッシュが起きる、未キャッシュコミット展開時（`files: []`＋`lead` →
-/// 非同期 `setFiles`）に初回ファイル区画の色待ちが発火しない。
 @MainActor
 final class EditorDiffCommitTests: OrbeTestCase {
-  /// 通常コミット（変更・追加・削除・rename）と初回コミット（`parent == nil`）の解決を実 git で検証する。
   func testCommitDiffResolvesInitialRenameAndDeletion() throws {
     let repo = try TempGitRepo()
     let initialOid = repo.head()
@@ -62,7 +56,6 @@ final class EditorDiffCommitTests: OrbeTestCase {
     XCTAssertNil(delTexts.new)
   }
 
-  /// バイナリと両側不在パスはそれぞれ `.notText` / `.nowhere`（文言 `.editorDiffNowhereCommit`）になる。
   func testCommitDiffReportsBinaryAndNowhereUnavailable() throws {
     let repo = try TempGitRepo()
     let parentOid = repo.head()
@@ -90,7 +83,6 @@ final class EditorDiffCommitTests: OrbeTestCase {
       EditorDiff.Unavailable.nowhere.notice(.commit(commit)), .editorDiffNowhereCommit)
   }
 
-  /// コミット差分の純関数 `EditorDiff.resolution(old:new:)` はサブモジュールと置換を正しく扱う。
   func testSharedResolutionHandlesSubmoduleAndReplacement() {
     let subOld = GitVersionText.submodule("1111111")
     let subNew = GitVersionText.submodule("2222222")
@@ -114,7 +106,6 @@ final class EditorDiffCommitTests: OrbeTestCase {
     }
   }
 
-  /// `RootFiles` の git 判定が未完了のまま要求されても `.wait` で待ち、解決後に自動で読み込みまたは失敗へ確定する。
   func testCommitDiffWaitsForRootFilesResolutionAndFailsOutsideGit() throws {
     let repo = try TempGitRepo()
     let oid = repo.head()
@@ -140,7 +131,6 @@ final class EditorDiffCommitTests: OrbeTestCase {
     XCTAssertNil(texts.old)
     XCTAssertEqual(texts.new, "one\n")
 
-    // 壊れた .git ファイルでは非同期の GitRepo.open が nil を返し、rootFilesDidResolve で失敗へ確定する。
     let brokenGitDir = TestScratch.caseDir.appendingPathComponent(
       "commit-broken-git-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: brokenGitDir, withIntermediateDirectories: true)
@@ -162,7 +152,6 @@ final class EditorDiffCommitTests: OrbeTestCase {
       return XCTFail("GitRepo.open 失敗後は .unavailable(.failed) になる")
     }
 
-    // 非 git ディレクトリは同期に解決済みとなり、初回 resolve() で即座に .unavailable(.failed) になる。
     let nonGitDir = TestScratch.caseDir.appendingPathComponent("commit-nongit-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: nonGitDir, withIntermediateDirectories: true)
     let nonGitFiles = RootFiles(root: nonGitDir.path)
@@ -176,8 +165,6 @@ final class EditorDiffCommitTests: OrbeTestCase {
     XCTAssertTrue(nonGitSource.isCaughtUp)
   }
 
-  /// 解決済みの `EditorDiffCommit` および `endWatching()` 後の未解決 `EditorDiffCommit` は `RootFiles` を強参照・観測せず、
-  /// `beginWatching()` で未解決待機を再開できる。
   func testCommitDiffReleasesRootFilesWhenResolvedOrStoppedWatching() throws {
     let repo = try TempGitRepo()
     let oid = repo.head()
@@ -185,7 +172,6 @@ final class EditorDiffCommitTests: OrbeTestCase {
     let source = EditorDiffCommit(
       id: EditorDiff.Key(root: repo.root, path: "a.txt", kind: .commit(commit)), commit: commit)
 
-    // init 直後は RootFiles を保持しない。
     weak var initialService: RootFiles?
     autoreleasepool {
       let strong = RootFiles.shared(for: repo.root)
@@ -194,7 +180,6 @@ final class EditorDiffCommitTests: OrbeTestCase {
     }
     XCTAssertNil(initialService, "init 直後の EditorDiffCommit は RootFiles を保持しない")
 
-    // 未解決待ち中に endWatching() すると即座に RootFiles を手放す。
     weak var waitingService: RootFiles?
     autoreleasepool {
       source.beginWatching()
@@ -208,7 +193,6 @@ final class EditorDiffCommitTests: OrbeTestCase {
     XCTAssertNil(waitingService, "endWatching() で未解決待ちの RootFiles を同期的に即手放す")
     XCTAssertFalse(source.isCaughtUp)
 
-    // beginWatching() で待機を再開して解決でき、解決後は RootFiles を保持しない。
     source.beginWatching()
     pumpMain(until: { source.isCaughtUp }, "beginWatching() で待機再開しコミット版を解決する")
     guard case .revisions(let texts, _) = source.resolve() else {
@@ -225,8 +209,6 @@ final class EditorDiffCommitTests: OrbeTestCase {
     XCTAssertNil(resolvedService, "解決済みの EditorDiffCommit は RootFiles を保持し続けない")
   }
 
-  /// 未キャッシュコミット展開時（`files: []`＋先頭 `lead` → 非同期 `setFiles`）に、`prepareToShow()` が
-  /// 先頭 `lead` だけの間は `firstShow` を確定せず、ファイル区画が入った初回に一括用意と色待ちを確定する。
   func testPrepareToShowWaitsUntilFileSectionIsVisible() throws {
     let repo = try TempGitRepo()
     let store = CommitDetailStore(root: repo.root)

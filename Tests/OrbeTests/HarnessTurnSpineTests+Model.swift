@@ -4,9 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 発言ジャンプバーのモデル統合（単一ジャンプ経路・実測双方向同期・着地ハイライトの単一状態機械・解放）を守る。
 extension HarnessTurnSpineTests {
-  /// バーのクリックと `⌥↓` は同じ経路で、下端ピンを外して先頭へ滑らかにスクロールし、現在ターンと着地ハイライトを揃える。
   func testJumpToTurnAndOptionArrowShareSingleContract() throws {
     let model = multiTurnModel(turns: 4, previewNow: Date(timeIntervalSince1970: 0))
     XCTAssertEqual(model.turnSpine.items.count, 4)
@@ -31,7 +29,6 @@ extension HarnessTurnSpineTests {
     XCTAssertEqual(model.turnSpine.activeTurnIndex, 2, "範囲外は無視する")
   }
 
-  /// 手動スクロールの可視アイテムと実測下端到達から現在ターンが決まり、追従方針（既定ピン）には引きずられない。
   func testActiveTurnFollowsMeasuredScrollPosition() throws {
     let model = multiTurnModel(turns: 4, isLive: false)
     XCTAssertEqual(model.turnSpine.activeTurnIndex, 0, "未計測の過去ログは先頭")
@@ -51,7 +48,6 @@ extension HarnessTurnSpineTests {
     XCTAssertEqual(model.turnSpine.activeTurnIndex, 3, "手動スクロールで実測位置へ戻る")
   }
 
-  /// セッション切替でハイライトを消し、戻ってきたセッションは古い実測（下端到達）を捨てて保持していた可視位置から現在ターンを決める。
   func testSessionSwitchResetsMeasurementAndHighlight() throws {
     let entries = (0..<3).flatMap { [human("t\($0)"), HarnessEntry.message(text: "a\($0)")] }
     let model = HarnessStreamModel.preview(
@@ -76,7 +72,6 @@ extension HarnessTurnSpineTests {
     XCTAssertEqual(model.turnSpine.activeTurnIndex, 1, "再訪時は切替前の下端到達やジャンプ先に引きずられない")
   }
 
-  /// 着地ハイライトは単一タスクで点灯保持 → フェード → 消灯と進み、同一ターンの連打は点灯からやり直す。
   func testLandingHighlightSingleStateMachine() throws {
     let model = multiTurnModel(turns: 3)
     model.jumpToTurn(index: 0)
@@ -94,7 +89,6 @@ extension HarnessTurnSpineTests {
     XCTAssertNil(model.turnSpine.landingHighlight, "合計 1.1 秒で消える")
   }
 
-  /// セッション切替・タブ閉鎖・タブ本体が無い状態での再読込のどれで消しても、点灯中だったハイライトが保持時間後に復活しない。
   func testReleasedHighlightIsNotRevivedAfterHoldDuration() {
     let switched = multiTurnModel(
       turns: 3, extraSessions: [session("s2", parent: "s1", state: .idle)])

@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// Changes の実行中の札・失敗の札・破棄の確認・変更なしの flow（fixture は `ScmFixtures`——本物の git の場。窓に付けた面の
-/// 中で、dark と light で撮る）: 返らない pre-commit hook のコミットで実行中の札 → コミットのポップアップを開く（札は
-/// ポップアップの下）→ 止める → upstream の無いブランチのプルで失敗の札 → × で消す → 追跡中のファイルの「変更を破棄」で
-/// 面の中の確認 → esc でキャンセル → 未追跡のファイルを足して「すべての変更を破棄」の確認（件数とゴミ箱の一文）→ 端末で
-/// すべてコミットして変更なし。
 extension DesignFlowSnapshotTests {
   func testEditorScmActions() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -21,7 +16,6 @@ extension DesignFlowSnapshotTests {
       steps: runningSteps(scene) + failureSteps(scene) + discardSteps(scene))
   }
 
-  /// 実行中の札（ポップアップを開いた姿を含む）と止める。
   private func runningSteps(_ scene: ScmFixtures.Scene) -> [(label: String, action: () -> Void)] {
     let panel = scene.panel
     let control = panel.control
@@ -50,7 +44,6 @@ extension DesignFlowSnapshotTests {
     ]
   }
 
-  /// upstream の無いブランチのプルで失敗の札を出し、× で消す。
   private func failureSteps(_ scene: ScmFixtures.Scene) -> [(label: String, action: () -> Void)] {
     let panel = scene.panel
     let control = panel.control
@@ -76,7 +69,6 @@ extension DesignFlowSnapshotTests {
     ]
   }
 
-  /// 破棄の確認（1 件・すべて）と、すべてコミットした後の変更なし。
   private func discardSteps(_ scene: ScmFixtures.Scene) -> [(label: String, action: () -> Void)] {
     let panel = scene.panel
     let pane = scene.pane
@@ -113,7 +105,6 @@ extension DesignFlowSnapshotTests {
     ]
   }
 
-  /// 返らない pre-commit hook（止めるまで待つ。60 秒で自分から抜ける）。
   private static func stallingHook(in directory: URL) throws {
     let hook = directory.appendingPathComponent(".git/hooks/pre-commit")
     try Data("#!/bin/sh\nsleep 60\n".utf8).write(to: hook)

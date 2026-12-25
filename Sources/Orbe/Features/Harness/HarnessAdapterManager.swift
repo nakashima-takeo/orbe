@@ -1,8 +1,5 @@
 import Foundation
 
-/// 公式 ACP Registry 取得と管理導入アダプタの導入・更新・削除を統括する `@MainActor` マネージャ。
-/// 種別単位に排他制御し（同一種別の重複操作は拒否し）、異なる種別は並行実行できる。
-/// 構造化キャンセル合流（後片付け完了後に復帰）・単調進捗通知・未使用世代の遅延回収を担う。
 @MainActor
 final class HarnessAdapterManager {
   struct Dependencies: Sendable {
@@ -16,13 +13,6 @@ final class HarnessAdapterManager {
     let maxRegistryBytes: Int64
     let maxDownloadBytes: Int64
     let archiveLimits: HarnessArchiveLimits
-    /// 世代切替・`uninstall`・`pruneUnusedGenerations` で旧世代回収可否を判定するコールバック。
-    /// 必須契約:
-    /// 1. `resolveCommand` と同一 `@MainActor` ターン内で `await` を挟まず `true` へ遷移する。
-    /// 2. `.ready` に加え、起動中（`.connecting`）および終了処理中（`.closing`、プロセスグループ `killpg` と
-    ///    リーダー `waitpid` 回収完了まで。`.starting` / `.stopping` / `stoppingSessions` /
-    ///    `cancelReconnecting` 待ちを含む）も `true` を返す。
-    /// 3. 親セッションだけでなく、同一会話内で別 CLI 種別を使う子・孫セッションも含める。
     let isKindInUse: @MainActor @Sendable (HarnessAgentKind) -> Bool
     let canMutateAdapters: @MainActor @Sendable () -> Bool
     let now: @Sendable () -> Date
@@ -58,11 +48,8 @@ final class HarnessAdapterManager {
   private var activeRegistryFetches: [UInt64: ActiveRegistryFetch] = [:]
   private var latestProgressByKind: [HarnessAgentKind: HarnessAdapterProgress] = [:]
 
-  /// 開始・進捗更新・完了・失敗・取消のすべてで発火する単一の観察口。
   var onStateChange: (@MainActor (HarnessAgentKind) -> Void)?
 
-  /// - Parameter isKindInUse: 種別ごとの稼働判定。`Dependencies.isKindInUse` の 3 条件
-  ///   （`resolveCommand` と同一 `@MainActor` ターン内遷移、起動中・終了処理中を含む、子・孫セッションを含む）を満たすこと。
   init(
     adaptersFolder: (@Sendable () -> URL?)? = nil,
     transport: (any HarnessAdapterHTTPTransport)? = nil,
@@ -197,8 +184,6 @@ final class HarnessAdapterManager {
     }
   }
 
-  /// 非稼働・非操作中の種別について、現行ポインタ以外の旧世代と孤立 `.staging` を回収する。
-  /// 公開操作スロット（`isOperationInProgress` / `latestProgress` / `onStateChange`）には影響しない。
   func pruneUnusedGenerations(for kinds: [HarnessAgentKind] = HarnessAgentKind.allCases) async {
     guard canMutateAdapters, !Task.isCancelled,
       let root = HarnessAdapterPersistence.resolveRootLocation(
@@ -359,7 +344,6 @@ final class HarnessAdapterManager {
 }
 
 extension HarnessAdapterManager {
-  /// 導入・更新・削除、または未使用世代の回収が進行中か（使用量プローブの起動可否判定に使う）。
   func isMutating(kind: HarnessAgentKind) -> Bool {
     activeOperations[kind] != nil || activePrunes[kind] != nil
   }

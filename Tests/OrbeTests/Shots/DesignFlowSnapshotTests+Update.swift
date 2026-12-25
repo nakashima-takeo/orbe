@@ -3,9 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// アップデートの flow（ファイル分割の拡張）。設定›アップデートの状態カードが
-/// 最新 → 確認中 → DL中(進捗) → 適用待ち → 失敗 と遷移する過程を、本物の UpdateState 遷移メソッドで
-/// 駆動して撮る（visual-check の前提＝Sparkle 実体なし）。
 extension DesignFlowSnapshotTests {
   func testUpdateStates() throws {
     let state = DesignSceneFixtures.updateUpToDateState()

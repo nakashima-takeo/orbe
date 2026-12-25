@@ -4,7 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 差し込んだ行の複数出どころ・番号表示有無・弱参照保持・添字ごとの折り返し引き継ぎ。
 @MainActor
 final class SurfaceMultiSourceTests: EngineTestCase {
   private let size = CGSize(width: 480, height: 300)
@@ -23,8 +22,6 @@ final class SurfaceMultiSourceTests: EngineTestCase {
     (0..<words).map { "\(tag)\($0)" }.joined(separator: " ")
   }
 
-  /// 2 つの出どころを同時に差し込むと、それぞれの本文・役割の色で描かれ、`rowSourceRolesDidChange` で全出どころの
-  /// 役割が反映される。`showsNumber: false` の行には左列の番号を描かない。
   func testMultipleSourcesDrawTheirOwnTextRolesAndNumberVisibility() throws {
     let opened = try open(rows(10), size: size)
     let surface = opened.surface
@@ -67,7 +64,6 @@ final class SurfaceMultiSourceTests: EngineTestCase {
     XCTAssertTrue(inked(after, textRange, middleY(3), isKeyword), "出どころ 1 の役割更新が反映される")
   }
 
-  /// `showsNumber: false` の差し込んだ行は、2 列の左列の最大桁幅を広げない。
   func testHiddenNumberLinesDoNotWidenTheOtherNumberColumn() throws {
     let opened = try open(rows(5), size: size)
     let surface = opened.surface
@@ -97,8 +93,6 @@ final class SurfaceMultiSourceTests: EngineTestCase {
       "showsNumber: true の 4 桁行は左列の幅を広げる")
   }
 
-  /// 面は出どころを弱参照で保持し、呼び手が手放せば解放される。解放済みの要素があっても `rowSourceRolesDidChange` や
-  /// 幅変更による折り返し再計算は安全に動き、生きている出どころの役割が反映される。
   func testRowSourcesAreHeldWeaklyAndDeallocatedEntriesDoNotBreakRoleUpdates() throws {
     let opened = try open(rows(5), size: size)
     let surface = opened.surface
@@ -135,7 +129,6 @@ final class SurfaceMultiSourceTests: EngineTestCase {
       }, "出どころ 0 解放後も、生きている出どころ 1 の役割が更新される")
   }
 
-  /// 複数出どころの増減・差し替えで添字ごとの折り返しメモが引き継がれ、同じ行番号でも出どころ添字を取り違えない。
   func testMultipleSourcesDistinguishSameLineNumbersAndPreserveFirstSourceWraps() throws {
     let opened = try open("a\nb\nc\n", name: "a.txt", size: size)
     _ = host(opened, size: size)
@@ -160,7 +153,6 @@ final class SurfaceMultiSourceTests: EngineTestCase {
     XCTAssertGreaterThanOrEqual(oldWrap0.segments, 2, "前提: 出どころ 0 の行 0 は折り返す")
     XCTAssertNotNil(surface.inserted[0].wraps?.wrap(ofLine: 1), "前提: 出どころ 0 の行 1 も覚えている")
 
-    // [old] → [old, middle] で添字 0 のメモを保持したまま添字 1 を折り返す。
     surface.setRows(
       SurfaceRows(
         insertions: [
@@ -174,7 +166,6 @@ final class SurfaceMultiSourceTests: EngineTestCase {
     let midWrap1 = try XCTUnwrap(surface.rows.wrap(ofInserted: 0, inBlock: 1))
     XCTAssertGreaterThanOrEqual(midWrap1.segments, 2, "出どころ 1 の長い行も折り返す")
 
-    // 同じ行番号 0 でも source 0（長行）から source 1（短行）へ替えると 1 段になる。
     surface.setRows(
       SurfaceRows(
         insertions: [
@@ -183,7 +174,6 @@ final class SurfaceMultiSourceTests: EngineTestCase {
     XCTAssertNil(surface.rows.wrap(ofInserted: 0, inBlock: 0), "source 1 の行 0 は短いので 1 段")
     XCTAssertEqual(surface.rows.y(ofLine: 0), lineHeight)
 
-    // 添字 1 だけ別インスタンスへ差し替えても添字 0 のメモは引き継ぎ、添字 1 は新しい内容で折り返す。
     surface.setRows(
       SurfaceRows(
         insertions: [
@@ -195,7 +185,6 @@ final class SurfaceMultiSourceTests: EngineTestCase {
       try XCTUnwrap(surface.rows.wrap(ofInserted: 0, inBlock: 0)).segments, 2,
       "差し替えた添字 1 の長い行が折り返す")
 
-    // [old, middle2] → [old] へ縮小しても添字 0 はそのまま維持される。
     surface.setRows(
       SurfaceRows(
         insertions: [
@@ -204,7 +193,6 @@ final class SurfaceMultiSourceTests: EngineTestCase {
     XCTAssertEqual(surface.rows.wrap(ofInserted: 0, inBlock: 0), oldWrap0)
   }
 
-  /// 折り返し上限の判定は、本文と全出どころの参照行 UTF-8 バイト数の合計で行う。
   func testWrapLimitSumsInsertedBytesAcrossAllSources() throws {
     let opened = try open("a\nb\nc\n", name: "a.txt", size: size)
     _ = host(opened, size: size)

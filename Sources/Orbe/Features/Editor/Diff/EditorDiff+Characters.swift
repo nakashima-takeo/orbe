@@ -1,7 +1,5 @@
 import OrbeEditorCore
 
-/// 面の変わった字の範囲と、行の中へ差し込む字——並びと一緒に置き、裏の結果で字の位置だけが変われば、並びを置き直さずにそれだけを
-/// 面へ渡す（対の組が変われば、並びごと置き直す）。
 extension EditorDiff {
   func hunksDidChange(_ change: EditorDocument.HunksChange) {
     switch change {
@@ -16,8 +14,6 @@ extension EditorDiff {
     }
   }
 
-  /// 届いた比べの結果を面へ渡す——計画が、載っている並びと同じなら変わった字だけを、違えば並びを置き直す。材料が揃わず計画を
-  /// 組めない間（底が替わり、並びの置き直しを待つ間）は何もしない。
   private func placeComparison(on surface: any TextSurface) {
     guard let applied, let plan = buildRowPlan() else { return }
     guard applied.plan == plan else {
@@ -41,7 +37,6 @@ extension EditorDiff {
     }
   }
 
-  /// 今の材料から組んだ計画 `plan` のインラインの並びの、変わった字。
   func inlineCharacters(for plan: RowPlan) -> DiffRows.InlineCharacters {
     switch plan {
     case .twoWay: DiffRows.inlineCharacters(twoWayPairs)
@@ -50,7 +45,6 @@ extension EditorDiff {
     }
   }
 
-  /// 今の材料から組んだ計画 `plan` の並びの、左右の面の範囲。
   func sideCharacters(for plan: RowPlan) -> DiffRows.SideCharacters {
     switch plan {
     case .twoWay: DiffRows.sideCharacters(twoWayPairs)

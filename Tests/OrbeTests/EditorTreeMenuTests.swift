@@ -4,13 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// エクスプローラーの右クリックのメニュー——項目は押した所で決まる。対象は押した行で、連なりの行なら押した段のフォルダ、行の
-/// 無い所なら根。項目を選ぶまでに対象が無くなるか根が変われば、何もしない。押す点は、行と文字の寸法から求める。名前の変更は
-/// `EditorTreeMenuTests+Rename`。
-///
-/// 壊れると何が起きるか。連なりの途中のフォルダを押したのに、いちばん深いフォルダにファイルができる。一覧をスクロールした後に、
-/// 押した行と違うファイルのパスをコピーする。cd した後に選ぶと、別のリポジトリの同じ名前のフォルダに入力の行が出るか、前の
-/// リポジトリのフォルダがゴミ箱に入る。
 @MainActor
 final class EditorTreeMenuTests: OrbeTestCase {
   @MainActor
@@ -25,12 +18,10 @@ final class EditorTreeMenuTests: OrbeTestCase {
     }
   }
 
-  /// `files` を足したリポジトリ（`a.txt` だけがコミット済み）を根にし、行が `rows` に揃った面。
   func host(_ files: [String], rows: [String], height: CGFloat = 400) throws -> Hosted {
     let repo = try TempGitRepo()
     for file in files { try repo.write(file, "x\n") }
     let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    // 変更があると既定の画面は Changes になる。
     tab.group.editor.selectScreen(.files)
     let window = hostEditor(tab, width: 900, height: height)
     let hosted = Hosted(repo: repo, tab: tab, window: window)
@@ -39,7 +30,6 @@ final class EditorTreeMenuTests: OrbeTestCase {
     return hosted
   }
 
-  /// 左の列の点 `point` を右クリックして出るメニュー（出なければ nil）。
   private func menu(_ hosted: Hosted, at point: NSPoint) -> NSMenu? {
     flush(hosted.window)
     return rightClick(hosted.pane.sideHost, at: point)
@@ -52,13 +42,11 @@ final class EditorTreeMenuTests: OrbeTestCase {
       menu(hosted, at: treeRowPoint(row, x: x)), "メニューが出る", file: file, line: line)
   }
 
-  /// メニューの対象（根からの相対パス）。
   private func target(_ menu: NSMenu) throws -> String? {
     try choose(.editorMenuCopyRelativePath, in: menu)
     return AppPasteboard.current.string(forType: .string)
   }
 
-  /// 行内入力に `name` を打って ↵ を押す。
   private func enter(_ name: String, _ hosted: Hosted) throws {
     let field = try inputField(hosted.pane, in: hosted.window)
     field.insertText(name, replacementRange: NSRange(location: 0, length: 0))
@@ -70,15 +58,10 @@ final class EditorTreeMenuTests: OrbeTestCase {
     FileManager.default.fileExists(atPath: hosted.repo.root + "/" + path)
   }
 
-  /// 絞り込みの欄の中ほど（ツリーより上の行）。
   private var topRow: NSPoint {
     NSPoint(x: 80, y: Theme.Layout.editorTreeTopPad + Theme.Layout.editorTreeField / 2)
   }
 
-  // MARK: - 並ぶ項目
-
-  /// 変更のあるファイルにだけ「差分を開く」が、直下が端末のときだけ「端末に参照を入力」が、開いたフォルダがあるときだけ
-  /// 「すべて折りたたむ」が出る。
   func testTheItemsDependOnWhatIsPressed() throws {
     let hosted = try host(["docs/a.md", "new.txt"], rows: ["docs", "a.txt", "new.txt"])
     pumpMain(until: { hosted.tree.status?.entries["new.txt"] != nil }, "git の状態が届く")
@@ -106,7 +89,6 @@ final class EditorTreeMenuTests: OrbeTestCase {
       groups(try menu(hosted, row: 6)), [folder, [title(.editorCollapseAll)]], "開いたフォルダがある")
   }
 
-  /// 新規作成の入力の行・絞り込みの欄の行・ツリーの代わりに出した検索パネルでは、ツリーのメニューを出さない。
   func testNoMenuOutsideTheRowsOfTheTree() throws {
     let hosted = try host(["docs/a.md"], rows: ["docs", "a.txt"])
     XCTAssertNil(menu(hosted, at: topRow), "絞り込みの欄の行")
@@ -120,10 +102,6 @@ final class EditorTreeMenuTests: OrbeTestCase {
     XCTAssertNil(menu(hosted, at: treeRowPoint(1)), "検索パネル")
   }
 
-  // MARK: - 対象
-
-  /// 連なりの行では、押した段のフォルダが対象になり、メニューを開いている間だけその段に枠が付く。名前の並びの左右を押すと、
-  /// 対象はいちばん深いフォルダ。選択は動かない。
   func testEachSegmentOfAChainIsATarget() throws {
     let hosted = try host(["guide/spec/editor/shell.md"], rows: ["guide/spec/editor", "a.txt"])
     hosted.pane.shell.open(hosted.repo.url("a.txt"), .pinned)
@@ -151,7 +129,6 @@ final class EditorTreeMenuTests: OrbeTestCase {
     XCTAssertEqual(hosted.tree.selected, "a.txt")
   }
 
-  /// 幅が足りず頭を省いた連なりでも、見えている段がそれぞれ対象になる。「…」は、見えている最初の段に入る。
   func testTheVisibleSegmentsOfAShortenedChainAreTargets() throws {
     let names = ["application", "components", "navigation", "sidebar-sections"]
     let path = names.joined(separator: "/")
@@ -177,8 +154,6 @@ final class EditorTreeMenuTests: OrbeTestCase {
     }
   }
 
-  /// 一覧をスクロールした後も、押した所に見えている行が対象になる。一覧の上へ隠れた行を、絞り込みの欄の行の位置で押すことは
-  /// できない。
   func testTheTargetFollowsTheScrolledRows() throws {
     let files = (0..<30).map { String(format: "f%02d.txt", $0) }
     let hosted = try host(files, rows: ["a.txt"] + files, height: 240)
@@ -189,14 +164,10 @@ final class EditorTreeMenuTests: OrbeTestCase {
     flush(hosted.window)
     XCTAssertEqual(scroll.documentVisibleRect.minY, offset, "前提: スクロールできた")
 
-    // 一覧の上端から 1.5 行の点に見えているのは、番号 8（7.25 + 1.5）の行。
     XCTAssertEqual(try target(menu(hosted, row: 1)), "f07.txt")
     XCTAssertNil(menu(hosted, at: topRow))
   }
 
-  // MARK: - 選んだ結果
-
-  /// 新規作成は、押したフォルダの直下に入る——連なりの途中の段なら行がそこで分かれ、行の無い所なら選択に依らず根。
   func testNewEntriesAreCreatedDirectlyInThePressedFolder() throws {
     let hosted = try host(["guide/spec/editor/shell.md"], rows: ["guide/spec/editor", "a.txt"])
     let chain = ChainMetrics(["guide", "spec", "editor"])
@@ -212,7 +183,6 @@ final class EditorTreeMenuTests: OrbeTestCase {
     XCTAssertTrue(isFile("top", hosted))
   }
 
-  /// 絞り込みの結果の、選択から離れたフォルダに作っても、絞り込みを解いた一覧で入力の行が見えて、打鍵が入る。
   func testTheInputRowIsShownWhenTheNewEntryClearsTheFilter() throws {
     let folders = (0..<20).map { String(format: "d%02d", $0) }
     let hosted = try host(
@@ -233,7 +203,6 @@ final class EditorTreeMenuTests: OrbeTestCase {
     XCTAssertTrue(isFile("d00/new.txt", hosted))
   }
 
-  /// 選ぶまでにフォルダが消えていれば、コピー以外の項目は何もしない。
   func testItemsDoNothingOnceTheirFolderIsGone() throws {
     let hosted = try host(["docs/a.md"], rows: ["docs", "a.txt"])
     let docs = hosted.repo.root + "/docs"
@@ -262,8 +231,6 @@ final class EditorTreeMenuTests: OrbeTestCase {
     XCTAssertEqual(TestIsolation.revealedInFinder.count, 1)
   }
 
-  /// 選ぶまでに cd で根が変わっていれば、新しい根に同じ名前のフォルダがあっても、新規作成・「差分を開く」・名前の
-  /// 変更・ゴミ箱は何もしない。
   func testItemsDoNothingOnceTheRootHasChanged() throws {
     let hosted = try host(["docs/a.md", "new.txt"], rows: ["docs", "a.txt", "new.txt"])
     pumpMain(until: { hosted.tree.status?.entries["new.txt"] != nil }, "git の状態が届く")
@@ -293,7 +260,6 @@ final class EditorTreeMenuTests: OrbeTestCase {
   }
 }
 
-/// 連なりの行の文字の寸法。`left` は、根の直下の行の名前の左端（左の列の host の座標）。
 struct ChainMetrics {
   let names: [String]
 
@@ -306,7 +272,6 @@ struct ChainMetrics {
 
   var slash: CGFloat { Self.width("/", Theme.Typography.editorTreeRow) }
 
-  /// 段 `index` の名前の幅。
   func width(_ index: Int) -> CGFloat {
     Self.width(
       names[index],

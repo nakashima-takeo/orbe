@@ -4,11 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// GitHub が返すコミット列は新しい側から上限までで、総数がそれを超えると古い側が列から外れる。表示中の PR コミットが
-/// 列から外れたとき、PR の範囲（マージ基点から先頭まで）に残っていれば開いたままにし、範囲から外れたと確かめたときだけ閉じる。
 extension PullRequestCommitsPaneTests {
-  /// 総数が列を超える PR で、列から押し出されただけの表示中コミットは開いたまま、履歴の書き換えで範囲から外れたら閉じて
-  /// 新しい先頭を開く。その間も概要の一覧は作り直さない。コミットが 0 件になれば、開いていたコミットを閉じて空表示へ移る。
   func testPushedOutPullRequestCommitStaysOpenAndOutOfRangeCommitCloses() throws {
     let repo = try TempGitRepo()
     let base = repo.head()
@@ -36,7 +32,6 @@ extension PullRequestCommitsPaneTests {
       }, "前提: c1 が開いている")
     let overview = try XCTUnwrap(editor.heldDiffList(in: .pullRequest)?.list)
 
-    // c1 が列から押し出されるが、PR の範囲には残る。
     let c3 = try commitFile(repo, path: "c.txt", content: "3\n", message: "c3")
     gitHub.head = c3
     gitHub.files = ["a.txt", "b.txt", "c.txt"]
@@ -52,7 +47,6 @@ extension PullRequestCommitsPaneTests {
     XCTAssertEqual(editor.commitOid(in: .pullRequestCommit), c1, "範囲に残るコミットは列から外れても閉じない")
     XCTAssertEqual(pane.diffList?.files.map(\.path), ["a.txt"])
 
-    // 履歴を書き換え、c1 が PR の範囲から外れる。
     XCTAssertTrue(repo.git(["reset", "-q", "--hard", base]).isSuccess)
     _ = try commitFile(repo, path: "d.txt", content: "4\n", message: "d1")
     let d2 = try commitFile(repo, path: "e.txt", content: "5\n", message: "d2")
@@ -69,7 +63,6 @@ extension PullRequestCommitsPaneTests {
     XCTAssertEqual(editor.commitOid(in: .pullRequestCommit), d2)
     XCTAssertTrue(editor.heldDiffList(in: .pullRequest)?.list === overview, "概要の一覧は作り直さない")
 
-    // コミットが 0 件になる。総数も 0 なので、PR の範囲を git に問わずに閉じる。
     (gitHub.commits, gitHub.commitCount) = ([], nil)
     state.reload()
     pumpMain(
@@ -79,7 +72,6 @@ extension PullRequestCommitsPaneTests {
       }, "0 件になれば d2 を閉じて案内を出す")
   }
 
-  /// pane が始めた PR の範囲の確認より後に、同じ確認を 2 回続けて問い、その答えが届くまで待つ（pane の答えが先に届く）。
   private func waitForRangeChecks(_ state: PullRequestState, _ oid: String, expected: Bool) throws {
     let ends = try XCTUnwrap(state.diffEnds)
     let repo = try XCTUnwrap(state.repo)

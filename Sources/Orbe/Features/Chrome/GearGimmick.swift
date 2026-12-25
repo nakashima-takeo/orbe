@@ -1,11 +1,8 @@
 import Foundation
 import SwiftUI
 
-/// TopBar 設定歯車の長時間ホバー隠しギミックの種別。
 enum GearGimmickKind: String, Equatable, Sendable {
-  /// TopBar 下辺に沿って左外へ転がり消える（99%）。
   case topBarRoll = "topbar"
-  /// ウィンドウ右枠→下枠に沿って左下外へ転がり消える（1%）。
   case windowPerimeter = "perimeter"
 
   static let perimeterProbability: Double = 0.01
@@ -17,13 +14,11 @@ enum GearGimmickKind: String, Equatable, Sendable {
     }
   }
 
-  /// `[0, 1)` の乱数値からギミック種別を決める。
   static func pick(roll: Double) -> GearGimmickKind {
     roll < perimeterProbability ? .windowPerimeter : .topBarRoll
   }
 }
 
-/// 実行中のギミック 1 件分の不変スナップショット。
 struct GearGimmickRun: Equatable {
   let id: UUID
   let kind: GearGimmickKind
@@ -32,8 +27,6 @@ struct GearGimmickRun: Equatable {
   var duration: TimeInterval { kind.duration }
 }
 
-/// 待機秒数と抽選上書きの解決結果。
-/// 常用インスタンスでは環境変数を一切読まず既定値（5 秒・99%/1%）のみを返す。
 struct GearGimmickPolicy: Equatable, Sendable {
   static let defaultDwellSeconds: TimeInterval = 5.0
 
@@ -66,7 +59,6 @@ struct GearGimmickPolicy: Equatable, Sendable {
   }
 }
 
-/// 発動中ギミック 1 件だけの状態を保持するウィンドウ単位コントローラ（`AppShell` 所有）。
 @Observable final class GearGimmickController {
   private(set) var activeRun: GearGimmickRun?
 
@@ -91,7 +83,6 @@ struct GearGimmickPolicy: Equatable, Sendable {
   }
 }
 
-/// TopBar 設定歯車ボタンの矩形を `AppShell` オーバーレイ層へ運ぶアンカーキー。
 struct TopBarSettingsAnchor: PreferenceKey {
   static let defaultValue: Anchor<CGRect>? = nil
 
@@ -114,14 +105,12 @@ extension EnvironmentValues {
     set { self[GearGimmickControllerKey.self] = newValue }
   }
 
-  /// パレット・モーダル・メニュー等の前面オーバーレイが表示中か。
   var hasActiveOverlay: Bool {
     get { self[HasActiveOverlayKey.self] }
     set { self[HasActiveOverlayKey.self] = newValue }
   }
 }
 
-/// `AppShell` のオーバーレイ層。待機中（`activeRun == nil`）は何もマウントせず、発動中のみ描画と中断監視を行う。
 struct GearGimmickOverlay: View {
   let controller: GearGimmickController
   let anchor: Anchor<CGRect>?
@@ -141,7 +130,6 @@ struct GearGimmickOverlay: View {
   }
 }
 
-/// 走行中のみ存在するステージ。純粋描画の `TimelineView`・単発終了タイマー・外部変化による中断監視を一元管理する。
 private struct GearGimmickStage: View {
   let controller: GearGimmickController
   let run: GearGimmickRun

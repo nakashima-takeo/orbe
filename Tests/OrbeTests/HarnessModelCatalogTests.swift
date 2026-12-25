@@ -4,15 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessModelCatalog` の候補の無害化・アダプタ可否と候補の直交・ライブ優先候補解決・
-/// 1 回 `pathProvider()` 制約・現在タブ親隔離を守る。
-///
-/// 壊れると何が起きるか: 長いモデル ID が切り詰められて別モデルを指す、アダプタ未導入時にキャッシュ候補が隠れる、
-/// 現在タブ親の非 ready / 空候補で他ハブや古いキャッシュが誤表示される、
-/// または 3 CLI ごとに `ShellPATH` 解決が多重実行される。
 @MainActor
 final class HarnessModelCatalogTests: OrbeTestCase {
-  /// 121〜256 スカラーの有効 ID は原本を保持し、表示名・表示値だけを 120 スカラーへ切り詰める。
   func testSanitizeOptionsKeepsOriginalValueAndTruncatesDisplay() {
     let longValid = String(repeating: "a", count: 140)
     let sanitized = HarnessModelCatalog.sanitizeOptions(
@@ -28,8 +21,6 @@ final class HarnessModelCatalogTests: OrbeTestCase {
     XCTAssertEqual(sanitized[0].displayName.unicodeScalars.count, 120)
   }
 
-  /// `HarnessModelCatalogResolvedOptions` の不変条件と `snapshot` の 1 回 `pathProvider()`・
-  /// 固定順・直交（現在タブ親・未導入キャッシュ併存）を検証する。
   func testSnapshotPathProviderOnceAndOrthogonalAxes() throws {
     XCTAssertEqual(
       HarnessModelCatalogResolvedOptions(source: .live, options: []), .empty,
@@ -51,6 +42,7 @@ final class HarnessModelCatalogTests: OrbeTestCase {
     let snap = HarnessModelCatalog.snapshot(
       settings: EffectiveSettings(layer),
       adapterResolver: resolver,
+      installingKinds: [],
       resolveOptions: { kind in
         switch kind {
         case .claude: HarnessModelCatalogResolvedOptions(source: .cached, options: [claudeOpt])
@@ -64,7 +56,6 @@ final class HarnessModelCatalogTests: OrbeTestCase {
     XCTAssertEqual(callBox.count, 1, "3 CLI 全体で pathProvider() は 1 回だけ呼ぶ")
     XCTAssertEqual(snap.entries.map(\.kind), [.claude, .codex, .agy], "claude/codex/agy 固定順")
 
-    // 未導入 CLI でもキャッシュ候補を隠さず直交保持する。
     let claude = snap.entry(for: .claude)
     XCTAssertFalse(claude.isAdapterAvailable)
     XCTAssertTrue(claude.requiresAdapterSetup)
@@ -105,18 +96,16 @@ final class HarnessModelCatalogTests: OrbeTestCase {
   }
 
   private func verifyCurrentRootIsolation(layer: SettingsLayer, resolver: HarnessAdapterResolver) {
-    // 現在タブ親が agy（導入済み・候補空）のときは isUncachedAvailable == false になる。
     let rootAgySnap = HarnessModelCatalog.snapshot(
       settings: EffectiveSettings(layer),
       adapterResolver: resolver,
+      installingKinds: [],
       resolveOptions: { _ in .empty },
       currentRootKind: .agy)
     XCTAssertTrue(rootAgySnap.entry(for: .agy).isCurrentRoot)
     XCTAssertFalse(rootAgySnap.entry(for: .agy).isUncachedAvailable, "現在タブ親は uncached 対象外")
   }
 
-  /// `resolveOptions` が現在タブ親の隔離（非 ready / 空候補で他ハブ・キャッシュへ落とさない）と
-  /// ライブ優先・キャッシュ補完を守ることを検証する。
   func testResolveOptionsPrioritizesLiveAndIsolatesCurrentRoot() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -132,12 +121,10 @@ final class HarnessModelCatalogTests: OrbeTestCase {
     registry.commitModelCache(kind: .claude, choice: cachedClaude, origin: .acp)
     registry.commitModelCache(kind: .codex, choice: cachedCodex, origin: .acp)
 
-    // 稼働中ハブなし: キャッシュ候補が返る。
     let beforeLive = HarnessModelCatalog.resolveOptions(for: .claude, hubRegistry: registry)
     XCTAssertEqual(beforeLive.source, .cached)
     XCTAssertEqual(beforeLive.options.map(\.value), ["cached-c"])
 
-    // 実プロセスで claude ハブを起動するとライブ候補がキャッシュより優先される。
     let hub = try HarnessEngineTestSupport.awaitMain {
       try await registry.openNew(HarnessEngineTestSupport.makeOptions(kind: .claude))
     }
@@ -146,22 +133,18 @@ final class HarnessModelCatalogTests: OrbeTestCase {
     XCTAssertEqual(live.source, .live)
     XCTAssertEqual(live.options.map(\.value), ["fake-small", "fake-large"])
 
-    // 現在タブ親が非 .ready の間は他ハブや model_caches へすり抜けさせず .empty を返す。
     let notReadyHub = try HarnessHub.makeNew(HarnessEngineTestSupport.makeOptions(kind: .claude))
     XCTAssertEqual(notReadyHub.rootSession.process, .none)
     let isolated = HarnessModelCatalog.resolveOptions(
       for: .claude, hubRegistry: registry, currentHub: notReadyHub)
     XCTAssertEqual(isolated, .empty)
 
-    // 非現在親の codex はキャッシュへフォールバックする。
     let codexCached = HarnessModelCatalog.resolveOptions(
       for: .codex, hubRegistry: registry, currentHub: hub)
     XCTAssertEqual(codexCached.source, .cached)
     XCTAssertEqual(codexCached.options.map(\.value), ["cached-x"])
   }
 
-  /// `resolveAgentOptions` が呼び出し元のライブ候補をキャッシュより優先し、稼働中の接続が無い CLI では
-  /// キャッシュ候補を返すことを検証する。
   func testResolveAgentOptionsPrefersCallerLiveAndFallsBackToCache() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }

@@ -4,14 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 回復待ちの予約と解除の契約（判定材料の変更で予約を後ろへずらさないこと・取り直し中の新しい入力・親の手動の
-/// モデル切替・上限到達の候補が無くなったときの即停止・サブツリーの停止・子の未配信の即停止）を守る。
-///
-/// 壊れると何が起きるか: 判定材料の変更が続くと再確認がいつまでも来ない、取り直しの完了まで新しい入力が
-/// 始まらない、手動切替の成否で待機が壊れる・残る、回復しない候補を待ち続ける、止めた子の待機が残って
-/// 勝手に再開する、子が再開できないまま親が子待ちで止まる。
 extension HarnessAutoFallbackEngineTests {
-  /// 判定材料の変更で予約を計算し直しても、予約済みの再確認を後ろへずらさない。
   func testPolicyChangeDoesNotPostponeScheduledProbe() throws {
     let (hub, world) = try startHub(chain: [Support.fake(.claude)])
     defer { Support.shutdown(hub) }
@@ -27,7 +20,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(hub.rootSession.recoveryWait?.nextProbeAt, scheduled.first)
   }
 
-  /// 再確認の取り直しの途中で新しい入力が届いたら、取り直しの完了を待たずに待機を解いて新しいターンを始める。
   func testNewInputDuringRefreshStartsTurnWithoutWaitingForRefresh() throws {
     let (hub, world) = try startHub(chain: [Support.fake(.claude)])
     defer { Support.shutdown(hub) }
@@ -49,8 +41,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("新しい入力"))
   }
 
-  /// 回復待ちの親で手動のモデル切替が失敗したら、待機と予約を無傷で戻す。切替の実行中に送る文は
-  /// 予約入力に入る。
   func testFailedManualModelSwitchRestoresRecoveryWait() throws {
     let (hub, world) = try startHub(
       chain: [Support.fake(.claude)],
@@ -81,7 +71,6 @@ extension HarnessAutoFallbackEngineTests {
       }, "未完のターンを閉じない")
   }
 
-  /// 回復待ちの親で手動のモデル切替が成功したら、待機を解いて未完のターンを中断として閉じ、次の入力は通常どおり始まる。
   func testSucceededManualModelSwitchReleasesRecoveryWait() throws {
     let (hub, world) = try startHub(chain: [Support.fake(.claude)])
     defer { Support.shutdown(hub) }
@@ -104,8 +93,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(Probe.deliveredCount(hub), 2)
   }
 
-  /// 判定材料の変更で上限到達の候補が無くなったら（温存中・アダプタ不可だけ）、回復を待たずに配信済みのターンを
-  /// 全候補枯渇の失敗で止める。
   func testPolicyChangeWithoutLimitCandidatesStopsRecoveryWait() throws {
     let (hub, world) = try startHub(chain: [Support.fake(.claude)])
     defer { Support.shutdown(hub) }
@@ -126,7 +113,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertNotNil(hub.rootExhaustedStopBanner)
   }
 
-  /// サブツリーを止めると、子孫の回復待ちを解いて予約を取り消し、配信済みの未完ターンを中断として閉じる。
   func testSubtreeQuiesceReleasesDescendantRecoveryWait() throws {
     let hub = try startHubWithWorkerRole()
     defer { Support.shutdown(hub) }
@@ -150,8 +136,6 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 
-  /// 休止中の子を再開する前に、上限到達の候補が無く温存中・アダプタ不可だけなら、ターンを始めずに子を全候補枯渇の
-  /// 失敗で閉じて親へ報告する。
   func testDormantChildWithoutLimitCandidatesFailsWithoutTurn() throws {
     let hub = try startHubWithWorkerRole()
     defer { Support.shutdown(hub) }

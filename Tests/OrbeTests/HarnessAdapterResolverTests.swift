@@ -5,17 +5,9 @@ import XCTest
 
 @testable import Orbe
 
-/// ACP アダプタの 3 段階解決優先順・fail-closed・環境変数合成・動的設定評価・状態診断と
-/// `ORBE_STATE_DIR` 隔離境界を守る。
-///
-/// 壊れると何が起きるか: カスタム設定や管理導入物が無視されて別版が暗黙起動する、
-/// 破損した導入物や構文不正設定が黙って PATH へ落ちる、`.codex` で MCP フィルタ除外が欠落する、
-/// 会話中の設定変更が子セッションへ反映されない、または `ORBE_STATE_DIR` 隔離が外れる。
 final class HarnessAdapterResolverTests: OrbeTestCase {
   private typealias Support = HarnessAdapterTestSupport
 
-  /// カスタム（WS 上書き→global 継承）→管理導入（`binary`/`npx .node`/`npx .direct`）→`ShellPATH` の順で解決し、
-  /// 未検出をキャッシュせず後続配置を検出する。`agy` はローカル `agy acp` と管理導入の両方を解決できる。
   func testResolutionPriorityAndAllThreeCLIDefaults() throws {
     let binDir = TestScratch.caseDir.appendingPathComponent("path-bin", isDirectory: true)
     try FileManager.default.createDirectory(at: binDir, withIntermediateDirectories: true)
@@ -76,8 +68,6 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
     XCTAssertEqual(fromWS.arguments, ["-c", "--", "WS=1 agy-ws \"$@\"", "_"])
   }
 
-  /// カスタム構文不正・管理導入先 symlink・破損マニフェスト・実行権限欠落・`node` 欠落は
-  /// 下位段階（管理導入や `ShellPATH`）へ黙ってフォールバックせず明示エラーを返す。
   func testFailClosedDoesNotFallbackToLowerTier() throws {
     let binDir = TestScratch.caseDir.appendingPathComponent("path-bin", isDirectory: true)
     try Support.makeExecutable(in: binDir, name: "claude-agent-acp")
@@ -95,7 +85,6 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
       return false
     }
 
-    // 実行権限欠落 → PATH へ落とさない
     let claudeGen = try Support.currentGenerationDir(for: .claude, in: adaptersDir)
     let claudeTarget = claudeGen.appendingPathComponent("payload/bin/adapter")
     try FileManager.default.setAttributes(
@@ -105,7 +94,6 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
       return false
     }
 
-    // manifest.json が symlink → 拒否（直前の 0o644 状態を持ち越さないよう 0o755 へ戻す）
     try FileManager.default.setAttributes(
       [.posixPermissions: 0o755], ofItemAtPath: claudeTarget.path)
     _ = try resolver.resolveCommand(for: .claude, settings: empty)
@@ -121,7 +109,6 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
       return false
     }
 
-    // adapters/<kind> 自体が symlink → .unsafeManagedPath
     let externalDir = TestScratch.caseDir.appendingPathComponent("ext-agy/agy", isDirectory: true)
     try FileManager.default.createDirectory(at: externalDir, withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(
@@ -131,17 +118,13 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
       return false
     }
 
-    // npx .node で node 未検出 → PATH の codex-acp へ落とさない
     try Support.seedManagedNPX(in: adaptersDir, seed: .init(kind: .codex, runtime: .node))
     XCTAssertThrowsError(try resolver.resolveCommand(for: .codex, settings: empty)) { error in
       XCTAssertEqual(error as? HarnessAdapterError, .missingNodeRuntime(.codex))
     }
   }
 
-  /// 環境変数は Orbe/継承マーカーを除去したベースへ `manifest.env` を重ね、`PATH` と `.codex` の
-  /// `DISABLE_MCP_CONFIG_FILTERING=true` を最後勝ちで確定し、この Orbe の同梱 `bin/` を `PATH` の先頭に、制御 socket を
-  /// `ORBE_SOCK` に入れる。`makeLauncher` は毎回最新設定を評価する。
-  func testEnvironmentCompositionAndDynamicLauncher() throws {
+  func testEnvironmentComposition() throws {
     let binDir = TestScratch.caseDir.appendingPathComponent("path-bin", isDirectory: true)
     try Support.makeExecutable(in: binDir, name: "claude-agent-acp")
     let adaptersDir = try harnessAdaptersFolder()
@@ -172,17 +155,24 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
 
     let claudeCmd = try resolver.resolveCommand(for: .claude, settings: EffectiveSettings(.init()))
     XCTAssertNil(claudeCmd.environment?["DISABLE_MCP_CONFIG_FILTERING"])
-
-    var current = SettingsLayer()
-    let launcher = resolver.makeLauncher { EffectiveSettings(current) }
-    XCTAssertTrue(try launcher(.claude).executable.hasSuffix("/claude-agent-acp"))
-    current[SettingKeys.harnessAdapterCommandClaude] = "dynamic-claude --acp"
-    let updated = try launcher(.claude)
-    XCTAssertEqual(updated.executable, "/bin/sh")
-    XCTAssertEqual(updated.arguments, ["-c", "--", "dynamic-claude --acp \"$@\"", "_"])
   }
 
-  /// `inspect` はカスタム設定有効時でも管理導入・PATH・Node・更新判定（更新あり/最新/先行）を一貫して返す。
+  @MainActor
+  func testLauncherFollowsSettingsChangedAfterCreation() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { runtime.finalizeForTermination() }
+    var current = SettingsLayer()
+    current[SettingKeys.harnessAdapterCommandClaude] = "old-claude --acp"
+    let launcher = runtime.makeAdapterLauncher { EffectiveSettings(current) }
+    let arguments = {
+      try HarnessEngineTestSupport.awaitMain { try await launcher(.claude) }.arguments
+    }
+    XCTAssertEqual(try arguments(), ["-c", "--", "old-claude --acp \"$@\"", "_"])
+
+    current[SettingKeys.harnessAdapterCommandClaude] = "new-claude --acp"
+    XCTAssertEqual(try arguments(), ["-c", "--", "new-claude --acp \"$@\"", "_"])
+  }
+
   func testInspectReportsCompleteStatusAndUpdateState() throws {
     let binDir = TestScratch.caseDir.appendingPathComponent("path-bin", isDirectory: true)
     let claudeBin = try Support.makeExecutable(in: binDir, name: "claude-agent-acp")
@@ -196,7 +186,8 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
     layer[SettingKeys.harnessAdapterCommandClaude] = "  my-claude  "
     let snapshotNewer = makeSnapshot(version: "1.10.0")
     let status = resolver.inspect(
-      for: .claude, settings: EffectiveSettings(layer), registry: snapshotNewer)
+      for: .claude, settings: EffectiveSettings(layer), installingKinds: [],
+      registry: snapshotNewer)
     XCTAssertTrue(status.isAvailable)
     XCTAssertEqual(status.activeSource, .custom(command: "my-claude"))
     XCTAssertEqual(status.managedState, .installed(manifest))
@@ -209,11 +200,13 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
         latest: HarnessSemVer(major: 1, minor: 10, patch: 0)))
 
     let same = resolver.inspect(
-      for: .claude, settings: EffectiveSettings(.init()), registry: makeSnapshot(version: "1.2.0"))
+      for: .claude, settings: EffectiveSettings(.init()), installingKinds: [],
+      registry: makeSnapshot(version: "1.2.0"))
     XCTAssertEqual(
       same.updateState, .upToDate(version: HarnessSemVer(major: 1, minor: 2, patch: 0)))
     let older = resolver.inspect(
-      for: .claude, settings: EffectiveSettings(.init()), registry: makeSnapshot(version: "1.1.9"))
+      for: .claude, settings: EffectiveSettings(.init()), installingKinds: [],
+      registry: makeSnapshot(version: "1.1.9"))
     XCTAssertEqual(
       older.updateState,
       .aheadOfRegistry(
@@ -221,8 +214,6 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
         latest: HarnessSemVer(major: 1, minor: 1, patch: 9)))
   }
 
-  /// `folderOverride == nil` の本番経路は `ORBE_STATE_DIR/harness/adapters` を指し親 `harness` の symlink を拒否する。
-  /// DI 注入経路では親が symlink（`/tmp -> /private/tmp` 相当）でも誤拒否しない。
   func testDefaultStateDirIsolationAndParentHarnessSymlinkBoundary() throws {
     let savedOverride = HarnessAdapterPersistence.folderOverride
     defer { HarnessAdapterPersistence.folderOverride = savedOverride }

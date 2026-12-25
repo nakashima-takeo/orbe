@@ -3,11 +3,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 検索結果の 1 行に見せる切り出し——一致の前は先頭の空白を削り、長ければ単語の境で切って `…` を前に付ける。一致と
-/// その後ろは前と合わせて 250 字まで。サロゲートの対は割らない。行が長くても一致の周りだけを見る。
-///
-/// 壊れると何が起きるか。インデントで一致が行の右へ押し出される。長い行の一致で一致の字そのものが消える、見えない。
-/// 絵文字の途中で切れて化けた字が出る。
 final class SearchPreviewTests: XCTestCase {
   private func preview(_ line: String, _ needle: String) -> SearchPreview {
     let line = line as NSString
@@ -29,7 +24,6 @@ final class SearchPreviewTests: XCTestCase {
       "…" + String(repeating: "x", count: 26), "単語の境が無ければ末尾 26 字")
   }
 
-  /// 行の頭がどれだけ長くても一致とその後ろは消えない（前は一致の直前だけを見る）。
   func testTheMatchSurvivesAnArbitrarilyLongLead() {
     let shown = preview(String(repeating: "ab ", count: 5000) + "NEEDLE tail", "NEEDLE")
     XCTAssertEqual(shown.match, "NEEDLE")

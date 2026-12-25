@@ -5,9 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// キャッシュ `cwd` と DB 正本 `saved.cwd` が乖離した休眠ハーネスタブ宛の `open_file` / `open_diff`
-/// （相対/絶対パスの正本連収束・兄弟連非汚染・既存連への合流切替・旧 worktree 拒否・失敗時無副作用・
-/// DB 未発見時のキャッシュ `cwd` フォールバック）を守る。
 extension WindowControllerHarnessControlTests {
   private struct DormantExpectation {
     let tab: WorkspaceTab
@@ -52,8 +49,6 @@ extension WindowControllerHarnessControlTests {
     XCTAssertFalse(connectorCalled.get(), "失敗時は再開接続を起動しない", file: file, line: line)
   }
 
-  /// 乖離した休眠ハーネス宛 `open_file` は相対パス・絶対パスとも旧兄弟連を汚染せず正本連で開き、
-  /// 単独連から既存正本連へ合流したときも `activeDocument` を切り替える。
   func testOpenFileOnDormantHarnessWithDivergedCwdOpensInCanonicalGroup() throws {
     let repoA = try TempGitRepo()
     let repoB = try TempGitRepo()
@@ -80,7 +75,6 @@ extension WindowControllerHarnessControlTests {
       ])
     defer { wc.finalizeHarnessForTermination() }
 
-    // 1. 相対パス: 正本 repoB 基準で開き、兄弟 repoA 連は空のまま。
     let relTerm = wc.workspaces[0].tabs[0]
     let relHarness = wc.workspaces[0].tabs[1]
     guard case .success = wc.controlOpenFile(tabId: relHarness.id, path: "target.txt") else {
@@ -92,7 +86,6 @@ extension WindowControllerHarnessControlTests {
       repoB.url("target.txt").resolvingSymlinksInPath())
     XCTAssertTrue(relTerm.group.editor.documents.isEmpty, "旧兄弟連を汚染しない")
 
-    // 2. 絶対パス: 旧 repoA 配下の絶対パスでも正本 repoB 連へ収束して開き、旧兄弟連を汚染しない。
     let absTerm = wc.workspaces[1].tabs[0]
     let absHarness = wc.workspaces[1].tabs[1]
     guard case .success = wc.controlOpenFile(tabId: absHarness.id, path: repoA.url("in-a.txt").path)
@@ -104,7 +97,6 @@ extension WindowControllerHarnessControlTests {
       absHarness.group.editor.activeDocument?.url, repoA.url("in-a.txt").resolvingSymlinksInPath())
     XCTAssertTrue(absTerm.group.editor.documents.isEmpty, "絶対パスでも旧兄弟連を汚染しない")
 
-    // 3. 単独連 → 既存 repoB 連への合流でも activeDocument が切り替わる。
     let adoptTerm = wc.workspaces[2].tabs[0]
     let adoptHarness = wc.workspaces[2].tabs[1]
     _ = try adoptTerm.group.editor.open(repoB.url("other.txt"), as: .pinned)
@@ -118,7 +110,6 @@ extension WindowControllerHarnessControlTests {
       adoptTerm.group.editor.activeDocument?.url, repoB.url("target.txt").resolvingSymlinksInPath())
   }
 
-  /// 乖離した休眠ハーネス宛 `open_diff` は旧 worktree を無副作用で `-32000` 拒否し、正本 worktree を受理する。
   func testOpenDiffOnDormantHarnessWithDivergedCwdAcceptsCanonicalAndRejectsStaleWorktree() throws {
     let repoA = try TempGitRepo()
     let repoB = try TempGitRepo()
@@ -172,8 +163,6 @@ extension WindowControllerHarnessControlTests {
     XCTAssertNil(termTab.group.view.editor.diff, "旧兄弟連へ diff を開かない")
   }
 
-  /// 乖離した休眠ハーネス宛 `open_file` の失敗（不在・非 UTF-8）は無副作用で、
-  /// DB 未発見の休眠ハーネスはキャッシュ `cwd` へフォールバックする。
   func testOpenFileFailureOnDormantHarnessHasNoSideEffectsAndMissingFallsBackToCache() throws {
     let repoA = try TempGitRepo()
     let repoB = try TempGitRepo()
@@ -208,19 +197,16 @@ extension WindowControllerHarnessControlTests {
 
     let expectation = DormantExpectation(
       tab: divergedTab, cwd: repoA.root, group: termTab.group, selected: termTab)
-    // repoA にはあるが正本 repoB には無い相対パスは cannot read かつ無副作用。
     assertControlError(
       wc.controlOpenFile(tabId: divergedTab.id, path: "only-in-a.txt"), code: -32000)
     assertDormantUnchanged(
       expectation, in: wc, scheduledSave: scheduledSave, connectorCalled: connectorCalled)
 
-    // 非 UTF-8 ファイルも not UTF-8 かつ無副作用。
     scheduledSave = false
     assertControlError(wc.controlOpenFile(tabId: divergedTab.id, path: "bad.bin"), code: -32000)
     assertDormantUnchanged(
       expectation, in: wc, scheduledSave: scheduledSave, connectorCalled: connectorCalled)
 
-    // DB 未発見の休眠ハーネスはキャッシュ cwd（repoA）基準で開く。
     guard case .success = wc.controlOpenFile(tabId: missingTab.id, path: "only-in-a.txt") else {
       return XCTFail("DB 未発見時はキャッシュ cwd へフォールバックする")
     }
@@ -229,8 +215,6 @@ extension WindowControllerHarnessControlTests {
       repoA.url("only-in-a.txt").resolvingSymlinksInPath())
   }
 
-  /// 単独連の休眠ハーネスで `diffDocuments` のみに保持されたファイルが読込不能な場合、
-  /// `open_file` は事前検証で `-32000` を返し無副作用を保つ。`documents` に開いている文書は収束後も開ける。
   func testOpenFileOnAloneDormantHarnessRejectsUnreadableDiffOnlyDocumentWithoutSideEffects() throws
   {
     let (repoA, repoB) = (try TempGitRepo(), try TempGitRepo())
@@ -286,7 +270,6 @@ extension WindowControllerHarnessControlTests {
       .init(tab: diffHarness, cwd: repoA.root, group: diffHarness.group, selected: keepTab),
       in: wc, scheduledSave: scheduledSave, connectorCalled: connectorCalled)
 
-    // 対照: 単独連の documents に保持された文書は、収束後も引き継がれるため削除済みでも開ける。
     let docHarness = wc.workspaces[1].tabs[1]
     _ = try docHarness.group.editor.open(repoA.url("opened.txt"), as: .pinned)
     try FileManager.default.removeItem(at: repoA.url("opened.txt"))

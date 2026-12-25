@@ -5,16 +5,12 @@ import XCTest
 
 @testable import Orbe
 
-/// ヘルプを 1 枚の窓に載せ、検索欄に焦点を入れて、本物と同じ並びの打鍵で試し押しする土台。
 @MainActor
 final class HelpOverlayStage {
-  /// 試し押しする組み合わせ。文字・修飾フラグ・キーコードは、実際の打鍵の値と揃える。
   struct Stroke {
     let characters: String
     let charactersIgnoringModifiers: String
-    /// 修飾キーを押したときのフラグ（左右の別を表すビットつき）。
     let held: NSEvent.ModifierFlags
-    /// キー自体が打鍵に付けるフラグ。
     var ownFlags: NSEvent.ModifierFlags = []
     let keyCode: UInt16
 
@@ -65,18 +61,15 @@ final class HelpOverlayStage {
     nextTurn()
   }
 
-  /// 検索欄を編集中の NSTextView。
   func field() throws -> NSTextView {
     try XCTUnwrap(window.firstResponder as? NSTextView, "検索欄に焦点がある")
   }
 
-  /// 修飾キー → キーの順に押し、押したままにする。
   func press(_ stroke: Stroke) {
     send(.flagsChanged, stroke)
     send(.keyDown, stroke)
   }
 
-  /// キー → 修飾キーの順に離す。
   func release(_ stroke: Stroke) {
     send(.keyUp, stroke)
     deliver(event(.flagsChanged, flags: [], characters: "", ignoring: "", keyCode: 0))
@@ -91,7 +84,6 @@ final class HelpOverlayStage {
       ignoring: stroke.charactersIgnoringModifiers, keyCode: stroke.keyCode)
   }
 
-  /// main のキューに積まれた処理と、それに続く画面の更新を済ませる。
   func settle() {
     for _ in 0..<3 {
       nextTurn()
@@ -103,8 +95,6 @@ final class HelpOverlayStage {
     deliver(event(type, stroke))
   }
 
-  /// ヘルプが既定の経路へ渡すと判定したイベントだけを、窓へ届ける。`NSApp.sendEvent` は、key になれない窓へ打鍵を
-  /// 届けないので、それで送ると、消費しなくても検索欄が変わらない。
   private func deliver(_ event: NSEvent) {
     if let passed = HelpKeyMonitor.handle(event, model: model) { window.sendEvent(passed) }
     settle()

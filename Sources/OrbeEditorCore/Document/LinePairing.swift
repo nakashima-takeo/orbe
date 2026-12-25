@@ -1,13 +1,7 @@
-/// 書き換えの区間の中で、書き換え前の行と後の行を対にする純関数。本文だけで決まり、機械の速さや前の結果に依らない。
-///
-/// 上限はどれも、比べる量の数で切る。時間で切ると、機械の負荷で画面の色が付いたり消えたりする。
 enum LinePairing {
-  /// 変わった行の字数（両側の和、UTF-16）の上限。越えれば対を求めない。
   static let maximumUnits = 500_000
-  /// 変わった行の数（両側の和）の上限。越えれば対を求めない。
   static let maximumLines = 10_000
 
-  /// 行差分の区間 `hunks` の中の行の対。`old`・`new` は、行差分が割った両側の行。
   static func pairs(
     _ hunks: [LineHunk], old: [LineDiff.Line], new: [LineDiff.Line]
   ) -> LinePairs {
@@ -41,15 +35,12 @@ enum LinePairing {
     return units <= maximumUnits
   }
 
-  /// 行の対（区間の中の行の添字）と、その変わった字の範囲。
   private struct Match {
     let old: Int
     let new: Int
     let changes: [CharacterChange]
   }
 
-  /// 空白を除けば同じ行、似ている行、字を足しただけ・消しただけの行の順に対にする。後の段階は、前の段階で決まった対の間に
-  /// 残った行を対にする。
   private static func matches(
     _ old: [LineTokens], _ new: [LineTokens], _ difference: inout SequenceDiff,
     _ similarity: inout LineSimilarity
@@ -65,12 +56,10 @@ enum LinePairing {
         return Match(old: row.old, new: row.new, changes: changes.characterChanges())
       }
     }
-    // 残った行が両側とも 1 行だけなら、上下の行の対応から、似ていなくても同じ行の書き換えとみなせる。
     return filling(similar, old, new) { oldRest, newRest in
       guard oldRest.count == 1, newRest.count == 1 else { return [] }
       let (row, newRow) = (oldRest.startIndex, newRest.startIndex)
       let (before, after) = (old[row], new[newRow])
-      // 語の差分は手間が掛かるので、足しただけ・消しただけになりえない行では取らない。
       guard before.isContained(in: after) || after.isContained(in: before),
         let changes = CharacterDiff(before, after, &difference), changes.isAdditionOrInnerRemoval
       else { return [] }
@@ -78,7 +67,6 @@ enum LinePairing {
     }
   }
 
-  /// 対 `matches` に、その間と区間の両端のそれぞれで残った行から `rest` が返す対を加えた、昇順の列。
   private static func filling(
     _ matches: [Match], _ old: [LineTokens], _ new: [LineTokens],
     with rest: (ArraySlice<LineTokens>, ArraySlice<LineTokens>) -> [Match]
@@ -93,7 +81,6 @@ enum LinePairing {
     return result + rest(old[next.old...], new[next.new...])
   }
 
-  /// 空白を除けば同じ行の組（空白だけの行は除く）。差分の編集の数が上限を越える区間では、組を作らない。
   private static func sameExceptSpaces(
     _ old: [LineTokens], _ new: [LineTokens], _ difference: inout SequenceDiff
   ) -> [Match] {
@@ -120,8 +107,6 @@ enum LinePairing {
     }
   }
 
-  /// 空白を除けば同じ 2 行の、増減した空白の範囲。前後のどちらに寄せても同じ変更になる範囲は、字下げの中なら字下げの終わりへ、
-  /// それ以外は前へ寄せる。
   private static func spaceChanges(_ old: LineTokens, _ new: LineTokens) -> [CharacterChange] {
     var result: [CharacterChange] = []
     var next = (old: 0, new: 0)

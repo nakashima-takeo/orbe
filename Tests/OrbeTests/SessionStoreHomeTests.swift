@@ -2,13 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// SessionStore が持つ「Home」の契約を固定する。起動時の保証が Home をちょうど 1 つにそろえる
-/// こと、Home と最後の通常 workspace は消せず、Home はディレクトリも変えられないこと。タブの巡回。
-///
-/// 壊れると何が起きるか: 起動のたびに Home が増える、または既存利用者の active がずれる。
-/// Home が消えたり root が専用フォルダから外れたりすると、リポジトリに属さない作業の置き場が無くなる。
-/// 通常の workspace を全部消せると、⌘T 等で起こすタブがリポジトリに属さない Home の root で起きる。
-/// 巡回の環が切れると、⌘⇧] / ⌘⇧[ が端のタブで止まる。
 final class SessionStoreHomeTests: OrbeTestCase {
   private let root = "/state/home"
 
@@ -30,7 +23,6 @@ final class SessionStoreHomeTests: OrbeTestCase {
     XCTAssertTrue(store.current === b, "active は動かない")
   }
 
-  /// 指している workspace があれば足さず、root だけを専用フォルダへそろえる（名前・位置は保つ）。
   func testEnsureKeepsThePointedWorkspaceAndRealignsItsRoot() {
     let home = Workspace(name: "notes", rootPath: "/old/state/home")
     let store = SessionStore()
@@ -47,7 +39,6 @@ final class SessionStoreHomeTests: OrbeTestCase {
     XCTAssertEqual(store.originWorkspaceIndex, 1, "起源は配列で最初の通常 workspace")
   }
 
-  /// 指す先が一覧に無ければ新しく足す。同じフォルダを root に持つ既存の workspace は通常のまま残す。
   func testEnsureAppendsWhenThePointedWorkspaceIsMissing() {
     let sameRoot = Workspace(name: "same-root", rootPath: root)
     let store = SessionStore()
@@ -76,7 +67,6 @@ final class SessionStoreHomeTests: OrbeTestCase {
     XCTAssertTrue(store.canChangeDir(0))
   }
 
-  /// 通常の workspace は 2 つ以上あれば消せ、1 つだけなら消せない（Home は数に入れない）。
   func testLastRegularWorkspaceCannotBeRemoved() {
     let store = SessionStore()
     store.load(
@@ -93,9 +83,6 @@ final class SessionStoreHomeTests: OrbeTestCase {
     XCTAssertEqual(store.originWorkspaceIndex, 0)
   }
 
-  // MARK: - タブの巡回
-
-  /// ⌘⇧] / ⌘⇧[ は「タブ 1 … タブ n」を 1 つの環として回る。
   func testCycleRunsThroughEveryTabAsOneRing() {
     let store = SessionStore()
     store.load(workspaces: [Workspace(name: "a", rootPath: "/a")], activeWorkspace: 0)
@@ -113,7 +100,6 @@ final class SessionStoreHomeTests: OrbeTestCase {
     XCTAssertEqual(store.prevSelection(), .tab(second), "先頭の前は末尾のタブ")
   }
 
-  /// タブが 0 枚なら巡回先は無い。
   func testCycleWithoutTabsHasNoDestination() {
     let store = SessionStore()
     store.load(workspaces: [Workspace(name: "a", rootPath: "/a")], activeWorkspace: 0)

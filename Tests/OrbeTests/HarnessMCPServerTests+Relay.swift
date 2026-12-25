@@ -5,10 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `orbe-mcp --relay` の CLI 境界（既存経路非評価・終了コード・`stdout` `EPIPE`・上流エラー伝播）を守る。
 extension HarnessMCPServerTests {
-  /// `--relay` は `ORBE_TAB`/無効 `ORBE_STATE_DIR` や detached 状態に影響されず中継し、
-  /// 引数不正は終了コード `2`、パス長超過・接続失敗は終了コード `1` を返す。
   func testRelayBypassesControlEnvAndReportsArgumentAndConnectExitCodes() throws {
     let server = try HarnessMCPServer(
       exposure: HarnessTestSupport.makeRootExposure(),
@@ -58,7 +55,6 @@ extension HarnessMCPServerTests {
     XCTAssertFalse(over.stderr.isEmpty)
   }
 
-  /// `stdout` の `EPIPE` は無出力かつ終了コード `0` で終了する。
   func testRelayExitsZeroOnStdoutEpipe() throws {
     let sock = TestScratch.root.appendingPathComponent("he.sock").path
     let listener = try bindTemporaryUnixListener(at: sock)
@@ -104,7 +100,6 @@ extension HarnessMCPServerTests {
     XCTAssertEqual(String(bytes: capturedErr.get() ?? Data(), encoding: .utf8), "")
   }
 
-  /// `stdin` の `read` 失敗（ディレクトリ入力による `EISDIR`）は stderr 出力と終了コード `1` で終了する。
   func testRelayExitsOneOnStdinReadError() throws {
     let sock = TestScratch.root.appendingPathComponent("hr.sock").path
     let listener = try bindTemporaryUnixListener(at: sock)

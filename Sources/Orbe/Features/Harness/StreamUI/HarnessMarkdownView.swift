@@ -1,9 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// ハーネス単一ストリームの Assistant 本文を、専用構造化ツリー（`[HarnessMarkdownBlock]`）から描画する SwiftUI ビュー。
-/// 見出し H1〜H6・非対称縦リズム・電紫インラインコード・非同期彩色コードブロック・ネイティブ表・ネストリスト＆タスクリスト・
-/// 淡面引用・水平線・常時下線リンク・全バリアント末尾キャレットを担う。
 struct HarnessMarkdownView: View {
   let blocks: [HarnessMarkdownBlock]
   let highlightStore: HarnessCodeHighlightStore
@@ -26,7 +23,6 @@ struct HarnessMarkdownView: View {
   }
 }
 
-/// ブロック列を CSS マージン相殺準拠の非対称縦リズムで縦積みする再帰ビュー。
 private struct HarnessMarkdownBlockListView: View {
   let blocks: [HarnessMarkdownBlock]
   let highlightStore: HarnessCodeHighlightStore
@@ -170,7 +166,6 @@ private struct HarnessMarkdownBlockListView: View {
   }
 }
 
-/// 箇条書き（3 段マーカー変化）・番号付き（等幅右揃え）・タスクリスト（自作チェックボックス）ビュー。
 private struct HarnessMarkdownListView: View {
   let list: HarnessMarkdownList
   let highlightStore: HarnessCodeHighlightStore

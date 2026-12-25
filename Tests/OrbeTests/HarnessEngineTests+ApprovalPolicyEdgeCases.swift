@@ -5,23 +5,14 @@ import XCTest
 
 @testable import Orbe
 
-/// 2 周目レビュー採択修正の実行層境界——
-/// `invalidResponse` / `mode` 欠落応答からのロールバックと復帰不能時致命終了（#1）、
-/// 親 RPC 成功後・子 RPC 待機中の親終了による切替非確定と致命終了合流（#2）、
-/// および実 ACP モード基準の次ターン反映・未反映警告判定マトリクス（#9/#14/#16）を守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// 親が `invalidResponse` や `configOptions: []`（`mode` 欠落応答）で切替失敗したときも
-  /// キャッシュ誤認や候補喪失を起こさずロールバック RPC を実送信して復帰でき、
-  /// 親が復帰不能な場合は致命終了へ合流する（#1）。
   func testParentInvalidAndMissingModeResponsesTriggerRollbackAndFatalWhenUnrecoverable() throws {
     try verifyInvalidResponseTriggersRollbackAndFatalWhenRootUnrecoverable()
     try verifyEmptyOptionsMissingModeStillRollsBackRootAndChild()
   }
 
-  /// 親 RPC 成功後に子 RPC 待機中で親プロセスが終了した場合、切替を確定せず
-  /// DB 更新も子許可の自動承認も行わずに致命終了へ合流する（#2）。
   func testRootExitingWhileWaitingForChildRPCDoesNotCommitSwitchAndTriggersFatal() throws {
     let dir = TestScratch.caseDir
     let rootPidPath = dir.appendingPathComponent("r2-exit-root.pid").path
@@ -67,8 +58,6 @@ extension HarnessEngineTests {
     Task { @MainActor in switchRes = await hub.setApprovalPolicy(.never) }
     pumpMain(until: { FileManager.default.fileExists(atPath: childIn) }, timeout: Support.timeout)
 
-    // 親 RPC 成功後・子 RPC 待機中に親を SIGKILL し、onExit 未到達の競合窓で
-    // rejectIfRootExitedDuringSwitch の直接挙動と E2E 非確定の双方を検証する。
     _ = kill(rootPid, SIGKILL)
     let deadline = Date().addingTimeInterval(3.0)
     while !rootConn.hasExited, Date() < deadline {
@@ -93,17 +82,11 @@ extension HarnessEngineTests {
     XCTAssertFalse(hasAutoApprovedEntry(in: hub, sessionId: "s2"), "子の保留許可を自動承認しない")
   }
 
-  /// 実 ACP モード基準の判定マトリクス（#16）:
-  /// `agy` の `.never`→`.auto` や `default` フォールバック時 `.never`→`.ask`、誤昇格回復（`.ask`→`.never`→`.ask`）では
-  /// 虚偽の `appliesOnNextTurn` / `hasUnappliedStrictApprovalDowngrade` を立てず、
-  /// `agy` の `auto`→`.ask` や `codex` の各モード遷移でも実効権限と候補一致どおりに判定・解除される。
   func testRealACPModeBasedNextTurnAndUnappliedDowngradeMatrix() throws {
     try verifyAgyRealACPModeNextTurnAndNoFalseDowngrade()
     try verifyAccidentalElevationRecoveryHasNoNextTurnWarning()
     try verifyCodexRealACPModeDowngradeAndStrictVsUpgradeCases()
   }
-
-  // MARK: - #1 Helpers
 
   private func verifyInvalidResponseTriggersRollbackAndFatalWhenRootUnrecoverable() throws {
     let rootLog = TestScratch.caseDir.appendingPathComponent("r2-inv-root.log").path
@@ -124,7 +107,6 @@ extension HarnessEngineTests {
       readLinesIfPresent(atPath: rootLog), ["bypassPermissions", "default"],
       "invalidResponse 後はキャッシュ省略せず旧 default へのロールバック RPC を実送信する")
 
-    // ロールバック RPC も拒否されて復帰不能なら安全のため致命終了へ合流する。
     let fatalCmd = try makeApprovalStubCommand(
       named: "r2_inv_fatal",
       config: ApprovalStubConfig(
@@ -177,8 +159,6 @@ extension HarnessEngineTests {
     XCTAssertTrue(try XCTUnwrap(hub.sessionSnapshot(id: "s2")).isConnected, "子も復帰成功し継続する")
   }
 
-  // MARK: - #16 Helpers
-
   private func verifyAgyRealACPModeNextTurnAndNoFalseDowngrade() throws {
     let dir = TestScratch.caseDir
     let ready1 = dir.appendingPathComponent("m16-agy1-ready.flag").path
@@ -197,12 +177,10 @@ extension HarnessEngineTests {
     hub1.submitHuman("signal-flag:\(ready1)\nwait-flag:\(done1)")
     pumpMain(until: { FileManager.default.fileExists(atPath: ready1) }, timeout: Support.timeout)
 
-    // 1. agy .never（実モード auto）→ .auto: 同一モードのため虚偽の次ターン履歴も警告も出ない。
     XCTAssertEqual(try Support.awaitMain { await hub1.setApprovalPolicy(.auto) }, .switched(.auto))
     XCTAssertFalse(hub1.hasUnappliedStrictApprovalDowngrade)
     XCTAssertEqual(latestSwitchedEntry(in: hub1)?.appliesOnNextTurn, false)
 
-    // 2. agy .never（実モード auto）→ .ask: auto は .ask 候補外のため次ターン反映だが「Allow all で継続」警告は偽。
     XCTAssertEqual(
       try Support.awaitMain { await hub1.setApprovalPolicy(.never) }, .switched(.never))
     XCTAssertEqual(try Support.awaitMain { await hub1.setApprovalPolicy(.ask) }, .switched(.ask))
@@ -211,7 +189,6 @@ extension HarnessEngineTests {
     try touchFlag(atPath: done1)
     Support.waitForOutcomes(in: hub1, atLeast: 1)
 
-    // 3. agy default フォールバック時の .never（実モード default）→ .ask: 虚偽の次ターン履歴・警告なし。
     let ready2 = dir.appendingPathComponent("m16-agy2-ready.flag").path
     let done2 = dir.appendingPathComponent("m16-agy2-done.flag").path
     let agyDef = try makeApprovalStubCommand(
@@ -251,7 +228,6 @@ extension HarnessEngineTests {
       hub.submitHuman("signal-flag:\(ready)\nwait-flag:\(done)")
       pumpMain(until: { FileManager.default.fileExists(atPath: ready) }, timeout: Support.timeout)
 
-      // .ask 開始 → .never 誤昇格 → .ask 回復: 開始時モードが .ask 候補内のため次ターン履歴も警告も偽。
       XCTAssertEqual(
         try Support.awaitMain { await hub.setApprovalPolicy(.never) }, .switched(.never))
       XCTAssertEqual(latestSwitchedEntry(in: hub)?.appliesOnNextTurn, false)
@@ -276,7 +252,6 @@ extension HarnessEngineTests {
       Support.shutdown(hub)
     }
 
-    // 1. agent-full-access 開始 → .auto / .ask 引き下げ → 完了で自動解除。
     hub.submitHuman("signal-flag:\(ready)\nwait-flag:\(done)")
     pumpMain(until: { FileManager.default.fileExists(atPath: ready) }, timeout: Support.timeout)
     XCTAssertEqual(try Support.awaitMain { await hub.setApprovalPolicy(.auto) }, .switched(.auto))
@@ -289,7 +264,6 @@ extension HarnessEngineTests {
     Support.waitForOutcomes(in: hub, atLeast: 1)
     XCTAssertFalse(hub.hasUnappliedStrictApprovalDowngrade)
 
-    // 2. .ask（workspace-write）開始 → .auto 切替（次ターン true・警告 false）→ .never 昇格（両方 false）。
     try? FileManager.default.removeItem(atPath: ready)
     try? FileManager.default.removeItem(atPath: done)
     hub.submitHuman("signal-flag:\(ready)\nwait-flag:\(done)")
@@ -303,7 +277,6 @@ extension HarnessEngineTests {
     try touchFlag(atPath: done)
     Support.waitForOutcomes(in: hub, atLeast: 2)
 
-    // 3. agent-full-access 開始 → .ask 引き下げ → interrupt() で同期的に自動解除。
     try? FileManager.default.removeItem(atPath: ready)
     hub.submitHuman("signal-flag:\(ready)\nwait-cancel")
     pumpMain(until: { FileManager.default.fileExists(atPath: ready) }, timeout: Support.timeout)

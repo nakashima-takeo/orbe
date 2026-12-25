@@ -2,7 +2,6 @@ import Foundation
 
 extension HarnessTabBody {
   enum Change {
-    /// 結合状態の変化。初回接続の失敗・中断で出どころへ戻す未送信の初回入力を同じ通知で運ぶ。
     case bodyChanged(recoveredUnsentFirstInput: HarnessHumanInput? = nil)
     case hubEvent(HarnessHubEvent)
   }
@@ -19,33 +18,35 @@ enum HarnessTabUnavailableReason: Equatable {
   case loadFailed(String)
 }
 
-/// 0 ターン目ドラフトで選ぶ接続構成（CLI・モデル・承認ポリシー）。
-/// 不変条件: `kind == nil` ⇒ `model == nil`。`model` は空文字を持たない。
 struct HarnessDraftConfig: Equatable, Sendable {
-  /// 選択中の CLI 種別。`nil` は全 CLI が未導入の未解決状態。
   private(set) var kind: HarnessAgentKind?
-  /// 選択中のモデル ID。`nil` は CLI の既定モデル。
   private(set) var model: String?
+  private(set) var selectionIsFixed: Bool
   private(set) var approvalPolicy: HarnessApprovalPolicy
-  /// 利用者が承認ポリシーを明示的に変更したか。
   private(set) var approvalPolicyIsExplicit: Bool
 
   init(
     kind: HarnessAgentKind? = nil,
     model: String? = nil,
+    selectionIsFixed: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
     approvalPolicyIsExplicit: Bool = false
   ) {
     self.kind = kind
     self.model = kind != nil ? Self.normalized(model) : nil
+    self.selectionIsFixed = kind != nil && selectionIsFixed
     self.approvalPolicy = approvalPolicy
     self.approvalPolicyIsExplicit = approvalPolicyIsExplicit
   }
 
-  /// CLI とモデルを選ぶ（`model` が `nil` か空文字なら CLI の既定モデル）。
   mutating func select(kind nextKind: HarnessAgentKind, model nextModel: String?) {
     kind = nextKind
     model = Self.normalized(nextModel)
+    selectionIsFixed = true
+  }
+
+  mutating func fixSelection() {
+    selectionIsFixed = kind != nil
   }
 
   mutating func selectApprovalPolicy(_ policy: HarnessApprovalPolicy) {
@@ -53,16 +54,21 @@ struct HarnessDraftConfig: Equatable, Sendable {
     approvalPolicyIsExplicit = true
   }
 
-  /// 未解決の CLI を補う（解決済みなら何もしない）。戻り値は CLI を補ったか。
   @discardableResult
-  mutating func fillUnresolvedKind(_ candidate: HarnessAgentKind?) -> Bool {
-    guard kind == nil, let candidate else { return false }
-    kind = candidate
-    model = nil
-    return true
+  mutating func reselect(from initial: HarnessDraftConfig) -> Bool {
+    guard !selectionIsFixed else { return false }
+    let kindChanged = kind != initial.kind
+    kind = initial.kind
+    model = initial.model
+    selectionIsFixed = initial.selectionIsFixed
+    return kindChanged
   }
 
-  /// 利用者が明示していない承認ポリシーを設定値へ追従させる。
+  @discardableResult
+  mutating func fillUnresolvedKind(from initial: HarnessDraftConfig) -> Bool {
+    kind == nil && reselect(from: initial)
+  }
+
   mutating func applyImplicitApprovalPolicy(_ policy: HarnessApprovalPolicy) {
     guard !approvalPolicyIsExplicit else { return }
     approvalPolicy = policy
@@ -75,13 +81,11 @@ struct HarnessDraftConfig: Equatable, Sendable {
   }
 }
 
-/// 初回接続で実際に起動する CLI とモデル（起動時解決でフォールバックした先を含む。ドラフトの選択とは独立に持つ）。
 struct HarnessConnectTarget: Equatable, Sendable {
   let kind: HarnessAgentKind
   let model: String?
 }
 
-/// ドラフトが参照する環境のコピー（3 CLI のアダプタ診断）。
 struct HarnessDraftEnvironment: Equatable, Sendable {
   let adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]
 
@@ -91,11 +95,9 @@ struct HarnessDraftEnvironment: Equatable, Sendable {
 enum HarnessConnectFailure: Equatable, Sendable {
   case adapterNotInstalled(HarnessAgentKind?)
   case adapterSetupRequired(HarnessAdapterError)
-  /// 全体の優先順が 1 件以上あり、すべての候補が使えない（接続を開始せずドラフトを保つ）。
   case allFallbackCandidatesUnavailable(earliestRecoveryAt: Date?, hasAdapterProblemOnly: Bool)
   case other(String)
 
-  /// 「ACP アダプタを設定」遷移時のフォーカス先 CLI。
   var focusKind: HarnessAgentKind? {
     switch self {
     case .adapterNotInstalled(let kind): kind
@@ -104,7 +106,6 @@ enum HarnessConnectFailure: Equatable, Sendable {
     }
   }
 
-  /// アダプタ起因の失敗を構造化エラーとして返す（`.other` は `nil`）。
   var adapterError: HarnessAdapterError? {
     switch self {
     case .adapterNotInstalled(let kind):
@@ -130,7 +131,6 @@ enum HarnessConnectFailure: Equatable, Sendable {
     }
   }
 
-  /// 全候補不可の失敗を、起動時解決の結果から組み立てる。
   static func allFallbackCandidatesUnavailable(_ resolution: HarnessChainResolution) -> Self {
     .allFallbackCandidatesUnavailable(
       earliestRecoveryAt: resolution.earliestRecoveryAt,
@@ -161,7 +161,6 @@ enum HarnessConnectFailure: Equatable, Sendable {
 enum HarnessTabBinding {
   case dormant
   case saved(HarnessSavedConversation, failure: HarnessConnectFailure? = nil)
-  /// 未保存の新規会話。0 ターン目ドラフトの構成・環境と、初回接続の失敗を持つ。
   case fresh(
     draft: HarnessDraftConfig = HarnessDraftConfig(),
     environment: HarnessDraftEnvironment = .empty,
@@ -172,7 +171,6 @@ enum HarnessTabBinding {
   case unavailable(HarnessTabUnavailableReason)
 }
 
-/// 致命終了直前に切り離し対象ハブから採取する読み取り専用の確定履歴スナップショット。
 struct HarnessConversationSnapshot: Equatable, Sendable {
   let cwd: String
   let approvalPolicy: HarnessApprovalPolicy

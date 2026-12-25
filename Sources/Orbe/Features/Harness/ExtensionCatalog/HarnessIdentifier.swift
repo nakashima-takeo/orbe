@@ -1,7 +1,5 @@
 import Foundation
 
-/// プラグイン名・スキル名・役割名・MCP サーバー名・モデル名の字句規約。プラグイン・スキル・役割は単一セグメントと
-/// 修飾名 `<plugin>:<name>` を 1 つの規則で扱う。MCP サーバー名はプラグイン修飾を持たない単一の名前空間。
 enum HarnessIdentifier {
   static let maxSegmentBytes = 64
   static let maxQualifiedNameBytes = 129
@@ -12,7 +10,6 @@ enum HarnessIdentifier {
     HarnessMCPServer.serverName, HarnessControlMCPServer.serverName,
   ]
 
-  /// 修飾名の構造化値。`plugin` が `nil` のときは単発（接頭辞なし）。順序は `rawValue` の生 UTF-8 昇順。
   struct QualifiedName: Hashable, Comparable, Sendable {
     let plugin: String?
     let localName: String
@@ -24,7 +21,6 @@ enum HarnessIdentifier {
     }
   }
 
-  /// `^[a-z0-9][a-z0-9_-]*$` かつ 1〜64 バイト。
   static func isValidSegment(_ text: String) -> Bool {
     let bytes = text.utf8
     guard let first = bytes.first, bytes.count <= maxSegmentBytes, isLowerAlphaOrDigit(first)
@@ -38,7 +34,6 @@ enum HarnessIdentifier {
     isValidSegment(name)
   }
 
-  /// 予約語 `model` は単発スキルだけに適用する（`<plugin>:model`・単発役割 `model`・プラグイン名 `model` は許容）。
   static func isReservedStandaloneSkillName(_ name: String) -> Bool {
     name == reservedStandaloneSkillName
   }
@@ -65,7 +60,6 @@ enum HarnessIdentifier {
     parseRoleName(name) != nil
   }
 
-  /// `^[a-zA-Z0-9_-]+$` かつ 1〜128 バイト。
   static func isValidMCPServerName(_ name: String) -> Bool {
     let bytes = name.utf8
     guard !bytes.isEmpty, bytes.count <= maxMCPServerNameBytes else { return false }
@@ -75,14 +69,12 @@ enum HarnessIdentifier {
     }
   }
 
-  /// Orbe 自身の MCP サーバー名（ASCII 大文字小文字を区別しない）。
   static func isReservedMCPServerName(_ name: String) -> Bool {
     reservedMCPServerNames.contains {
       name.utf8.count == $0.utf8.count && name.lowercased() == $0
     }
   }
 
-  /// 1〜256 スカラー、前後に空白なし、不可視・なりすまし文字なし。
   static func isValidModelName(_ model: String) -> Bool {
     let scalars = model.unicodeScalars
     guard !scalars.isEmpty, scalars.count <= maxModelScalars else { return false }
@@ -92,7 +84,6 @@ enum HarnessIdentifier {
     }
   }
 
-  /// 禁止文字検査（NUL・DEL・`\t`/`\n` 以外の制御文字・Bidi 制御・行/段落区切り）。
   static func containsForbiddenScalarCharacter(_ text: String) -> Bool {
     containsForbiddenScalarCharacter(text[...].unicodeScalars)
   }

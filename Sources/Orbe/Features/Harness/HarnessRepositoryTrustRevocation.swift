@@ -1,16 +1,10 @@
 import Darwin
 import Foundation
 
-/// リポジトリ信頼を取り消す対象スコープの解決。登録済みスコープへの生 UTF-8 一致を最優先し、実在ディレクトリに限り
-/// 3 点所有検証で解決し（リポジトリ内のサブディレクトリは worktree ルートのスコープになる）、不在パスに限り削除済みルートの
-/// `<path>/.git` を 1 段だけ補う。直接一致・非ディレクトリ・不在パスは親ディレクトリの `.git` へ遡上しないため、指定と別の
-/// リポジトリの信頼を取り消さない。
 enum HarnessRepositoryTrustRevocation {
   enum Resolution: Equatable {
     case matched(HarnessRepositoryScope)
-    /// 種別を省いた指定が複数の登録済みスコープに一致した。
     case ambiguous
-    /// 取り消す信頼が無い。実在ディレクトリを解決できた場合だけ、そのスコープを添える。
     case notTrusted(resolvedScope: HarnessRepositoryScope?)
   }
 
@@ -40,7 +34,6 @@ enum HarnessRepositoryTrustRevocation {
     return matches(gitScopes, in: trusted) ?? .notTrusted(resolvedScope: nil)
   }
 
-  /// `revoked` を取り消したあとも `path` に効く信頼。`path` が実在ディレクトリで、解決したスコープが `revoked` と別かつなお信頼済みのときだけ返す。
   static func stillTrustedScope(
     forPath path: String, revoked: HarnessRepositoryScope,
     remainingTrusted: Set<HarnessRepositoryScope>
@@ -53,7 +46,6 @@ enum HarnessRepositoryTrustRevocation {
     return scope
   }
 
-  /// `/` で終わる（ルート）でも `/.git` で終わるでもないパス。`/` と `.` は結合文字に吸収されないようバイトで見る。
   private static func isWorktreeRootCandidate(_ path: String) -> Bool {
     path.utf8.last != 0x2F && !path.utf8.reversed().starts(with: "/.git".utf8.reversed())
   }
@@ -66,7 +58,6 @@ enum HarnessRepositoryTrustRevocation {
     return found.count == 1 ? .matched(first) : .ambiguous
   }
 
-  /// 字句どおりのパス（末尾の `/` を除く）と、シンボリックリンクを展開した正準パス。重複は除く。
   private static func canonicalCandidates(_ path: String) -> [String] {
     var trimmed = Substring(path)
     while trimmed.utf8.count > 1, trimmed.utf8.last == 0x2F { trimmed = trimmed.dropLast() }

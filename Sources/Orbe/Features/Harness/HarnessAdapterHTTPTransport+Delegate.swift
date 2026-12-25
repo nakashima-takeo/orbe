@@ -156,7 +156,6 @@ final class HarnessAdapterHTTPTransferDelegate: NSObject, URLSessionDataDelegate
       completionHandler(nil)
       return
     }
-    // クロスオリジン遷移時に Authorization / Cookie 等を引き継がないよう GET 要求を作り直す。
     completionHandler(makeGETRequest(url: nextURL))
   }
 

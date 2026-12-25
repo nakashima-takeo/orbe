@@ -6,15 +6,8 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 差分の右クリックのメニュー——項目は押した行と差分の種類で決まり、コピー・行番号・ステージ・破棄は、右クリックした行か、
-/// 番号で選んだ行に効く。右クリックの後に中身が変わっていれば、何も書かない。
-///
-/// 壊れると何が起きるか。見えている行と違う行がステージされるか、破棄されて戻せない。選んだ 3 行だけのつもりで、かたまり
-/// 全部を破棄する。フォーカスのある別のファイルの変更が消える。エージェントに渡した行番号が、隣の行を指す。
 extension EditorDiffStageTests {
-  // MARK: - 並ぶ項目
 
-  /// ステージと破棄は変更した行だけに、カットとペーストは編集できる差分の今の本文の行だけに出る。
   func testMenuItemsDependOnThePressedLineAndTheDiff() throws {
     try write("a.txt") { $0[3] = "EDIT 3" }
     let (tab, _) = makeTab()
@@ -53,8 +46,6 @@ extension EditorDiffStageTests {
       groups(try menu(committed, "a.txt", .document(3))), [reading, opening], "コミットの差分")
   }
 
-  /// 見出しのメニューは、ファイルのステージ状態に合う項目を出し、押した見出しのファイルに効く。焦点も、差分の中の
-  /// キー入力の行き先（別のファイル）も動かない。
   func testTheHeaderMenuActsOnItsFileWithoutMovingTheFocus() throws {
     try commitSecondFile()
     try write("a.txt") { $0[3] = "EDIT 3" }
@@ -94,9 +85,6 @@ extension EditorDiffStageTests {
     XCTAssertEqual(work("a.txt", 3), "EDIT 3", "キー入力の行き先の a.txt は変わらない")
   }
 
-  // MARK: - 対象
-
-  /// 焦点が別のファイルにあっても、押したファイルの、押した行を含むかたまりだけを破棄する。
   func testTheMenuActsOnThePressedFileWhileAnotherHasTheFocus() throws {
     try commitSecondFile()
     try write("a.txt") { $0[3] = "EDIT 3" }
@@ -119,7 +107,6 @@ extension EditorDiffStageTests {
     XCTAssertEqual(work("a.txt", 3), "EDIT 3", "焦点のある a.txt は変わらない")
   }
 
-  /// 左右の差分では、押した側の行が対象になる。左の消した行の行番号は、その次に並ぶ今の行の番号。
   func testBothSidesOfASplitDiffActOnThePressedLine() throws {
     try write("a.txt") {
       $0.insert("NEW", at: 9)
@@ -141,7 +128,6 @@ extension EditorDiffStageTests {
     XCTAssertFalse(index("a.txt").contains("NEW"), "右の足した行はステージされない")
   }
 
-  /// ステージ済みの削除と同じ所に、まだステージしていない行を足した差分でも、消した行の行番号は次に並ぶ今の行（足した行）の番号。
   func testARemovedLineIsNumberedByTheNextLineEvenWhereLinesWereAdded() throws {
     try write("a.txt") { $0.remove(at: 3) }
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
@@ -153,8 +139,6 @@ extension EditorDiffStageTests {
     XCTAssertEqual(try reference(removed), "a.txt:4")
   }
 
-  /// 番号で選んだ行の中を押すと、本文の選択が重なっていても、番号で選んだ行だけに効く。外を押すと、押した行を含むかたまりに
-  /// 効く。どちらでも番号の選択は残る。
   func testTheLinesSelectedByNumberTakePrecedence() throws {
     try write("a.txt") {
       for line in 2...6 { $0[line] = "EDIT \(line)" }
@@ -205,9 +189,6 @@ extension EditorDiffStageTests {
       "ステージされるのは選んだ行だけ")
   }
 
-  // MARK: - 右クリックの後の変化
-
-  /// 右クリックの後に同じ行の中身が変わると、ステージも破棄も拒否して失敗を知らせる。右クリックし直せば、今の中身に効く。
   func testPartialItemsAreRefusedOnceTheLinesHaveChanged() throws {
     try write("a.txt") { $0[3] = "SEEN" }
     let (tab, _) = makeTab()
@@ -238,7 +219,6 @@ extension EditorDiffStageTests {
     pumpMain(until: { self.index("a.txt").dropFirst(3).first == "UNSEEN" }, "右クリックし直すとステージできる")
   }
 
-  /// 未追跡のファイルの本文からの破棄は、確かめてから、ファイルごとゴミ箱へ移す。確かめている間に外で中身が変われば拒否する。
   func testDiscardingAnUntrackedFileIsRefusedOnceItHasChanged() throws {
     try repo.write("new.txt", "SEEN\n")
     let (tab, _) = makeTab()
@@ -263,23 +243,18 @@ extension EditorDiffStageTests {
       "右クリックし直すとゴミ箱へ移る")
   }
 
-  // MARK: - 足場
-
-  /// 12 行（"line 0"〜"line 11"）を `change` で変えて、`path` に書く。
   private func write(_ path: String, _ change: (inout [String]) -> Void) throws {
     var lines = (0..<12).map { "line \($0)" }
     change(&lines)
     try repo.write(path, lines.joined(separator: "\n") + "\n")
   }
 
-  /// a.txt と同じ 12 行の b.txt をコミットする。
   private func commitSecondFile() throws {
     try write("b.txt") { _ in }
     XCTAssertTrue(repo.git(["add", "b.txt"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "b"]).isSuccess)
   }
 
-  /// 作業ツリーの `path` の行 `line`（書き直しの途中などで、まだ無ければ nil）。
   func work(_ path: String, _ line: Int) -> String? {
     let text = try? String(contentsOf: repo.url(path), encoding: .utf8)
     return text?.components(separatedBy: "\n").dropFirst(line).first
@@ -289,7 +264,6 @@ extension EditorDiffStageTests {
     repo.git(["show", ":" + path]).stdoutText.components(separatedBy: "\n")
   }
 
-  /// 「すべての変更」の一覧に、a.txt と b.txt の差分が揃うまで待つ。
   private func openTwoFiles(_ pane: EditorPaneView) throws -> EditorDiffList {
     let list = try openAllChangesPane(pane, path: "a.txt").list
     pumpMain(
@@ -297,15 +271,12 @@ extension EditorDiffStageTests {
     return list
   }
 
-  /// `key` の個別の差分を開く。
   func open(_ key: EditorDiff.Key, in tab: WorkspaceTab) throws -> EditorDiffList {
     let diff = try tab.group.editor.openDiff(key)
     pumpMain(until: { diff.isCaughtUp && diff.applied != nil }, "\(key.kind) の差分")
     return try XCTUnwrap(tab.group.view.editor.diffList)
   }
 
-  /// `path` の差分の行 `row`（`onOldSide` なら左右の差分の左。差し込んだ行なら区分 `bucket` のもの）の、面の横の位置 `x`
-  /// （無ければ本文の行頭）、上から `segment` 段目を右クリックして出るメニュー。
   func menu(
     _ list: EditorDiffList, _ path: String, _ row: NumberSelectRow, onOldSide: Bool = false,
     bucket: DiffStageBucket = .unstaged, segment: Int = 0,
@@ -337,7 +308,6 @@ extension EditorDiffStageTests {
       rightClick(stack.place.view, at: point), "メニューが出る", file: file, line: line)
   }
 
-  /// `path` の見出しを右クリックして出るメニュー。
   private func headerMenu(_ list: EditorDiffList, _ path: String) throws -> NSMenu {
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
     stack.place.flush()

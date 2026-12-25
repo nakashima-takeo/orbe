@@ -1,17 +1,7 @@
 import Foundation
 
-/// 裏の 1 回。子を専用のプロセスグループで起こし、経過時間・出力量の上限で打ち切り、グループごと片付けてから返る。
-///
-/// 実行の寿命＝グループの寿命。リーダーの終了は回収せずに観測し（`waitid` の `WNOWAIT`）、グループへ SIGTERM を送って
-/// 背景に残った孫を片付けてから、最後にリーダーを回収する。回収してから `killpg` すると、空いた pgid が再利用されたときに
-/// 無関係なグループへシグナルが届くため、この順序は崩さない。打ち切り・停止は SIGTERM → 猶予 → SIGKILL。
-///
-/// 出力の EOF は無期限には待たない。グループから逃げた孫が pipe の書き込み端を握っていても、リーダーの終了から
-/// `drainGrace` で返る。
 final class BackgroundProcess {
-  /// SIGTERM から SIGKILL までの猶予。
   static let killGrace: TimeInterval = 1
-  /// リーダーの終了後、pipe に残った出力を汲み出す猶予。
   static let drainGrace: TimeInterval = 1
 
   private let spec: Spec
@@ -40,7 +30,6 @@ final class BackgroundProcess {
     self.clock = clock
   }
 
-  /// 実行して終わりまで待つ。呼び出し元スレッドを塞ぐので、裏のスレッドから呼ぶ。1 インスタンスにつき 1 回だけ。
   func run() -> Outcome {
     let started = queue.sync { () -> Bool in
       if stopRequested {
@@ -59,7 +48,6 @@ final class BackgroundProcess {
     }
   }
 
-  /// 止める（SIGTERM → 猶予 → SIGKILL）。どのスレッドからでも、何度呼んでもよい。起こす前なら起こさない。
   func stop() {
     queue.async { [self] in
       guard launched else {
@@ -70,8 +58,6 @@ final class BackgroundProcess {
     }
   }
 
-  /// 止める（`stop()` と同じ）が、SIGTERM を送り終えてから返る。終了処理の同期の安全網から呼ぶ。猶予後の SIGKILL と
-  /// 回収は待たない。どのスレッドからでも呼べる。起こす前なら起こさない。
   func stopSignalSync() {
     queue.sync {
       guard launched else {
@@ -82,9 +68,6 @@ final class BackgroundProcess {
     }
   }
 
-  // MARK: - 起こす
-
-  /// 子を起こし、観測を仕掛ける。失敗したら errno を返す。`queue` の上で呼ぶ。
   private func launch() -> Int32? {
     guard let out = Self.makePipe() else { return errno }
     guard let err = Self.makePipe() else {
@@ -144,21 +127,17 @@ final class BackgroundProcess {
     return nil
   }
 
-  /// 子は専用のグループで起こし、fd を漏らさず、Orbe から継ぐシグナルの扱いを素に戻す。
   private static func configure(_ attr: inout posix_spawnattr_t?) {
-    // CLOEXEC_DEFAULT: Orbe が持つソケット・pty・他の実行の pipe を子に漏らさない（file actions で dup2 した 0〜2 だけが渡る）。
     posix_spawnattr_setflags(
       &attr,
       Int16(
         POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF
           | POSIX_SPAWN_SETSIGMASK))
     posix_spawnattr_setpgroup(&attr, 0)
-    // Orbe は SIGPIPE を無視している。無視は exec を越えて継がれるので、子では既定に戻す。
     var defaults = sigset_t()
     sigemptyset(&defaults)
     sigaddset(&defaults, SIGPIPE)
     posix_spawnattr_setsigdefault(&attr, &defaults)
-    // シグナルマスクも exec を越えて継がれる。起こすのは GCD のワーカーで、そのマスクを継ぐと SIGTERM が届かない。
     var unblocked = sigset_t()
     sigemptyset(&unblocked)
     posix_spawnattr_setsigmask(&attr, &unblocked)
@@ -167,7 +146,6 @@ final class BackgroundProcess {
   private static func makePipe() -> (read: Int32, write: Int32)? {
     var fds: [Int32] = [0, 0]
     guard pipe(&fds) == 0 else { return nil }
-    // 他の起こし口（CLOEXEC_DEFAULT を付けないもの）が同時に起こした子へ継がれると、EOF が来なくなる。
     for fd in fds { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
     return (fds[0], fds[1])
   }
@@ -179,7 +157,6 @@ final class BackgroundProcess {
     }
   }
 
-  /// リーダーの終了を、回収せずに待つ。
   private func watchExit() {
     let child = pid
     DispatchQueue.global(qos: .utility).async { [self] in
@@ -235,8 +212,6 @@ final class BackgroundProcess {
     source.resume()
   }
 
-  // MARK: - 出力
-
   private func receive(_ data: Data, isStdout: Bool) {
     if isStdout {
       capture(data, into: &stdoutCaptured, spec.stdout)
@@ -253,8 +228,6 @@ final class BackgroundProcess {
     }
     if leaderExited, stdoutEOF, stderrEOF { finish() }
   }
-
-  // MARK: - 上限と停止
 
   private func armLimit() {
     cancelLimit = clock.schedule(clock.now() + spec.elapsedLimit, queue) { [unowned self] in
@@ -275,7 +248,6 @@ final class BackgroundProcess {
   private func noteLeaderExit() {
     leaderExited = true
     cancelLimit?()
-    // 背景に残った孫を片付ける。リーダーは未回収なので、pgid は他へ渡っていない。
     if stopReason == nil { killpg(pid, SIGTERM) }
     if stdoutEOF, stderrEOF {
       finish()

@@ -1,39 +1,22 @@
 import Foundation
 import OrbeSound
 
-// orbe-sound board — 聴き比べ用のブラウザフロントエンド。全音（カタログ 24 + scratch）を WAV に
-// 書き出し、自己完結の index.html（外部リソースなし・CSS/JS インライン）を同じディレクトリへ生成する。
-// 制作ループの人間側はこのボードが担う: 生成 → ブラウザで開く → 以降はリロードだけで最新になる。
-
-/// board の 1 エントリ（生成時に解析値を埋め込む）。
 struct BoardEntry {
-  let section: String  // "catalog" / "scratch"
-  let name: String  // 表示名（glass/done, demo-signal）
-  let file: String  // WAV ファイル名
+  let section: String
+  let name: String
+  let file: String
   let duration: Double
-  let loudDB: Double  // 最大短時間 RMS（dBFS）。ラウドネス整合の基準値
-  let wavePoints: String  // 波形見取り図（SVG polygon の点列）
+  let loudDB: Double
+  let wavePoints: String
 }
 
-/// 波形見取り図の座標系。bucket 数の上限・SVG の viewBox・中心線・CSS の寸法はすべてここから出る。
-/// **1 単位 = 1px に固定する**のが要点——`.wave` をカード幅に追従させると 1 単位の物理幅が
-/// セクションごとに変わり、時間軸が board 全体で共通という性質がレンダリング時点で崩れる。
 private enum WaveBox {
-  /// 最長の音がちょうどこの幅になる（= bucket 数の上限）。
   static let width = 160
   static let height = 32
-  /// 中心線。ポリゴンはここを軸に上下対称。
   static let mid = Double(height) / 2
-  /// 中心線からの最大振幅——上下に 1 だけ余白を残す。
   static let amp = mid - 1
 }
 
-/// 波形の見取り図。|サンプル| を `buckets` 区間の最大値に間引き、中心線対称のポリゴン点列にする。
-/// 時間軸は board 全体で共通——最長の音を全幅とし、各音は実時間比の幅だけ描く
-/// （短い音が引き伸ばされて長く見えると、長さの比較がピンとこない）。
-/// 高さは各音自身のピークで正規化する——図の仕事は音量でなく「形」（立ち上がり・リズム・余韻）を
-/// 見せること。音量の比較は loud の数値が担う。
-/// テストが直接叩くので internal（`generateBoard` と同じ扱い）。
 func wavePoints(_ samples: [Float], buckets: Int) -> String {
   let mid = WaveBox.mid
   let amp = WaveBox.amp
@@ -60,7 +43,6 @@ func runBoard(_ rawArgs: [String]) {
   let volume = takeVolume(&args)
   rejectLeftovers(args)
 
-  // --out 省略時は毎回同じ既定ディレクトリへ上書きする——ブラウザはリロードだけで最新になる。
   let dir =
     out.map { URL(fileURLWithPath: $0, isDirectory: true) }
     ?? FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -73,11 +55,9 @@ func runBoard(_ rawArgs: [String]) {
   }
 }
 
-/// board の生成本体（テストから直接呼ぶ）。WAV 群と index.html を書き、index.html の URL を返す。
 func generateBoard(to dir: URL, rate: Double, volume: Int) throws -> URL {
   try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
-  // 波形の時間軸を全音で揃えるため、まず全音を描画して最長サンプル数を知ってから entry を組む。
   struct Rendered {
     let section: String
     let name: String
@@ -134,8 +114,6 @@ private func cardHTML(_ entry: BoardEntry, showName: Bool = true) -> String {
     """
 }
 
-/// カタログの面。1 行 = 1 案で、done / waiting を左右に並べる——縦の視線が案同士の比較、
-/// 横の視線がその案のペア（同じ音色の 2 つの音形）になる。
 private func pairedSectionHTML(_ title: String, _ entries: [BoardEntry]) -> String {
   var rows: [String] = []
   for pair in stride(from: 0, to: entries.count - 1, by: 2) {

@@ -1,11 +1,9 @@
 import Darwin
 
-/// OS のプロセス表から読む、1 つのプロセスの事実。
 public struct ProcessEntry {
   public let parent: pid_t
   public let hasControllingTerminal: Bool
 
-  /// `pid` の行を読む。いない・読めなければ nil。
   public init?(pid: pid_t) {
     var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
     var info = kinfo_proc()

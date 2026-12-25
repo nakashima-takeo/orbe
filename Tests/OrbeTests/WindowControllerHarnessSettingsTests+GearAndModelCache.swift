@@ -6,8 +6,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `WindowController` における設定パレットを開いた後の TopBar 歯車の固定ツールチップ不変と、
-/// hubRegistry のモデルキャッシュが設定パレットの共通ピッカーへ配線されることを守る。
 extension WindowControllerHarnessSettingsTests {
   private func readAXValue(from object: NSObject, forKey key: String) -> Any? {
     guard object.responds(to: NSSelectorFromString(key)) else { return nil }
@@ -54,8 +52,6 @@ extension WindowControllerHarnessSettingsTests {
     return nil
   }
 
-  /// `showSettingsPalette()` 後も TopBar 歯車の固定ツールチップ `設定 (⌘,)` は不変であり、
-  /// hubRegistry のモデルキャッシュがフォールバックの共通ピッカーへ配線される。
   func testShowSettingsPaletteKeepsFixedGearTooltipAndWiresModelCache() throws {
     let repo = try TempGitRepo(name: "wc-gear-model-cache")
     try JSONEncoder().encode(
@@ -81,7 +77,6 @@ extension WindowControllerHarnessSettingsTests {
     wc.showSettingsPalette()
     let palette = try XCTUnwrap(wc.model.settingsPalette)
 
-    // TopBar 歯車ツールチップは設定パレットを開いた後も固定文言「設定 (⌘,)」のまま変わらない。
     let l10n = LocalizationStore(language: .ja)
     let statusView = StatusRowView(model: wc.model.statusModel)
       .frame(width: 600, height: Chrome.barHeight)
@@ -95,7 +90,6 @@ extension WindowControllerHarnessSettingsTests {
       try findGearButtonLabel(in: statusWindow), "設定 (⌘,)",
       "TopBar 歯車ツールチップは固定文言のまま不変")
 
-    // hubRegistry のモデルキャッシュが設定パレットの共通ピッカーへ配線されている。
     palette.openHarnessFallback()
     palette.render.selected = try XCTUnwrap(
       palette.render.rows.firstIndex { $0.label.hasPrefix("候補を追加") })

@@ -6,18 +6,12 @@ import XCTest
 
 @testable import Orbe
 
-/// 下端追従の保留中割り込み・離脱中送信のチラつき防止・`allowsAutoScrollOnAppear: false` 非バイパス・
-/// セッション切替初回下端外およびログ展開ピン解除の境界を守る。
 extension HarnessStreamNavigationAndKeyTests {
-  /// 下端追従の保留中に手動スクロール開始・終了、または非 `bottomAnchorId` スクロール要求（ターンジャンプ）が
-  /// 割り込んでも `isNearBottom` が `true` に張り付かず `showsComposerLiveStatus` が正しく同期することを守る。
   func testPendingBottomFollowSyncsNearBottomOnManualScrollAndNonBottomScrollRequest() throws {
     try assertPendingBottomFollowInterruptedByManualScrollSyncsNearBottom()
     try assertPendingBottomFollowInterruptedByTurnJumpSyncsNearBottom()
   }
 
-  /// 待機中の離脱状態（古い `isNearBottom == false`）から `submitComposer()` を呼んでも、
-  /// 同期 `sessionsChanged` で `showsComposerLiveStatus` が 1 フレーム `true` にチラつかないことを守る。
   func testSubmitComposerFromOffBottomDoesNotFlickerComposerLiveStatus() throws {
     let hub = try Support.awaitMain { try await HarnessHub.start(Support.makeOptions()) }
     defer { Support.shutdown(hub) }
@@ -54,8 +48,6 @@ extension HarnessStreamNavigationAndKeyTests {
       model.sessionStates["s1"]?.scrollRequest?.targetId, HarnessSessionStreamView.bottomAnchorId)
   }
 
-  /// 同一セッション再投影等で `allowsAutoScrollOnAppear: false` が指定されたとき、
-  /// ビュー側が末尾進行中行の出現を契機に自動スクロールをバイパスしないことを守る。
   func testAllowsAutoScrollOnAppearFalseIsNotBypassedByStreamView() throws {
     let idle = liveScrollSummary(state: .idle)
     let model = HarnessStreamModel.preview(
@@ -70,7 +62,6 @@ extension HarnessStreamNavigationAndKeyTests {
         return model.scrollTracker(for: "s1").isNearBottom == false
       },
       timeout: Support.timeout, "先頭付近（下端外）で初期マウントされる")
-    // 過去ログから未手動スクロールのまま再投影されるケースを再現するため、ピン有効のまま非表示→表示へ移す。
     model.updateBottomPin(true, in: "s1")
     XCTAssertFalse(model.liveActivity.showsInline)
 
@@ -91,17 +82,12 @@ extension HarnessStreamNavigationAndKeyTests {
       "allowsAutoScrollOnAppear: false の出現遷移でビュー側が最下端へ自動スクロールしない")
   }
 
-  /// 長い稼働セッション切替の初回下端外・一括展開（`⌃O`）による下端外では下端ピンを解除して後続追記から
-  /// 閲覧位置と `↓ 最新へ` を守り、対照として短いログ展開で下端内に収まる場合は下端ピンを維持することを守る。
   func testSessionSwitchExpandAllUnpinAndShortExpandPreservesBottomPin() throws {
     try assertSessionSwitchOffBottomUnpinsAndBlocksFollow()
     try assertShortLogExpandKeepsBottomPin()
     try assertExpandAllLogsUnpinsAndBlocksFollow()
   }
 
-  /// 展開レイアウト精算前の窓では確定追記・進行中伸長による自動追従を抑止すること、および
-  /// 下端追従の保留窓で既に下端外だった状態から展開しても `completeLayoutSettle(atBottom: false)` で
-  /// ピン解除と離脱表示が同期することを守る。
   func testExpandSettleWindowBlocksAppendFollowAndSyncsSuppressedOffBottom() throws {
     try assertExpandSettleWindowBlocksAppendAndPendingFollow()
     try assertSuppressedOffBottomExpandUnpinsViaLayoutSettle()
@@ -169,8 +155,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertFalse(tracker.isPinnedToBottom)
   }
 
-  /// 最下部ピン状態から非アニメーション下端追従の保留窓へ入り、同一ターン内で非下端ジオメトリ変化を
-  /// 抑止させた状態（実位置は下端外・SwiftUI 前回値は false・モデル `isNearBottom` は true）を作る。
   private func enterSuppressedOffBottomStateDuringBottomFollow(
     model: HarnessStreamModel, session: HarnessStreamSessionSummary, baseEntries: [HarnessEntry],
     scrollView: NSScrollView, window: NSWindow
@@ -206,7 +190,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertEqual(tracker.isNearBottom, true, "前提: 保留抑止によりモデル側の isNearBottom は true のまま")
   }
 
-  /// RunLoop を回さずに SwiftUI のトランザクションとレイアウトを同期反映する。
   private func flushSyncLayout(_ window: NSWindow) {
     CATransaction.flush()
     window.contentView?.needsLayout = true
@@ -337,7 +320,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertTrue(model.scrollTracker(for: "s1").isPinnedToBottom, "前提: レイアウト確定前はピン有効")
     XCTAssertEqual(model.sessionStates["s1"]?.layoutSettleRequest?.kind, .expand)
 
-    // 展開精算前の窓で確定追記・進行中回答伸長が届いても自動追従要求を発行しない。
     model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "展開精算中の確定追記で自動追従しない")
     model.previewSource = HarnessStreamModel.PreviewSource(
@@ -376,8 +358,6 @@ extension HarnessStreamNavigationAndKeyTests {
       model: model, session: working, baseEntries: baseEntries, scrollView: scrollView,
       window: window)
 
-    // 実位置は下端外かつ SwiftUI 前回値も false のため onScrollGeometryChange が再発火せず、
-    // completeLayoutSettle(atBottom: false) のみがピン解除と離脱表示同期を担う。
     let groupId = try XCTUnwrap(model.displayedItems.workGroups.last?.id)
     model.toggleLogExpanded(groupId)
     pumpMain(

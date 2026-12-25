@@ -1,9 +1,7 @@
 import Foundation
 
-/// ACP アダプタ管理サブパレットの日英辞書。
 extension L10n {
   static let harnessAdaptersTable: [L10nKey: (ja: String, en: String)] = [
-    // MARK: ACP アダプタ 共通・見出し・ヒント
     .harnessAdapterLabel: ("ACP アダプタ", "ACP Adapters"),
     .harnessAdapterBreadcrumb: ("‹ ACP アダプタ", "‹ ACP Adapters"),
     .harnessAdapterDetailBreadcrumb: ("‹ %@ — ACP アダプタ", "‹ %@ — ACP Adapter"),
@@ -22,7 +20,6 @@ extension L10n {
       "↵ Save (empty resets)   ⇥ Switch scope   esc Back"
     ),
 
-    // MARK: 状態バッジ・要約
     .harnessAdapterBadgeUpdate: ("更新 v%@", "Update v%@"),
     .harnessAdapterBadgeUpToDate: ("最新", "Up to date"),
     .harnessAdapterBadgeCheck: ("要確認", "Attention"),
@@ -42,7 +39,6 @@ extension L10n {
     .harnessAdapterRegSummaryAvail: ("Registry v%@", "Registry v%@"),
     .harnessAdapterRegCachedRecheckFail: ("前回取得・再確認失敗", "cached, recheck failed"),
 
-    // MARK: 公式 Registry 確認行
     .harnessAdapterRegCheck: ("公式 Registry を確認", "Check Official Registry"),
     .harnessAdapterRegCheckDetail: (
       "最新版・ワンクリック導入を確認", "Check latest versions & one-click install"
@@ -56,7 +52,6 @@ extension L10n {
     ),
     .harnessAdapterCancelling: ("キャンセル中…", "Cancelling…"),
 
-    // MARK: CLI 詳細 操作・通知
     .harnessAdapterSectionActions: ("操作", "Actions"),
     .harnessAdapterSectionBreakdown: ("検出と版の内訳", "Detection & Versions"),
     .harnessAdapterSectionManual: ("手動導入の案内", "Manual Installation"),
@@ -103,7 +98,6 @@ extension L10n {
     ),
     .harnessAdapterNoticeCancelled: ("操作をキャンセルしました", "Operation cancelled"),
 
-    // MARK: 進捗フェーズ
     .harnessAdapterProgPreparing: ("準備中…", "Preparing…"),
     .harnessAdapterProgDlDet: ("ダウンロード中… %@ / %@ (%lld%%)", "Downloading… %@ / %@ (%lld%%)"),
     .harnessAdapterProgDlIndet: ("ダウンロード中… %@", "Downloading… %@"),
@@ -115,7 +109,6 @@ extension L10n {
     .harnessAdapterProgActivating: ("配置を切り替え中…", "Activating installation…"),
     .harnessAdapterProgRemoving: ("管理導入を削除中…", "Removing managed adapter…"),
 
-    // MARK: 検出と版の内訳・手動導入案内
     .harnessAdapterRowCustom: ("優先 1 · カスタム", "1. Custom"),
     .harnessAdapterRowManaged: ("優先 2 · 管理導入", "2. Managed"),
     .harnessAdapterRowPath: ("優先 3 · PATH", "3. PATH"),
@@ -155,7 +148,6 @@ extension L10n {
     ),
     .harnessAdapterManualURLNote: ("公式ページ: %@", "Official page: %@"),
 
-    // MARK: カスタムコマンド編集
     .harnessAdapterCmdHeading: ("%@ の ACP アダプタコマンド", "%@ ACP adapter command"),
     .harnessAdapterCmdResetGlobal: ("設定を解除", "Clear command"),
     .harnessAdapterCmdBadgeCleared: ("解除しました", "Cleared"),

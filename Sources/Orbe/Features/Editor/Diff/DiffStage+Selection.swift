@@ -1,9 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// `DiffStage` の座標写像・区分のかたまりの列・表示順選択可能行リスト・行選択イベント更新の純関数群。
 extension DiffStage {
-  /// 表示行（`NumberSelectRow`）と `group` を、対象区分と版行番号へ写像する。
   static func mapRow(_ row: NumberSelectRow, group: Int, in layout: Layout)
     -> (bucket: DiffStageBucket, target: DiffLineSelection.SelectableRow)?
   {
@@ -15,7 +13,6 @@ extension DiffStage {
       .map { (bucket, $0) }
   }
 
-  /// 表示行を、区分 `bucket` の片側の版行番号へ写像する。
   private static func mapSingleRow(
     _ row: NumberSelectRow, bucket: DiffStageBucket, in layout: Layout
   ) -> DiffLineSelection.SelectableRow? {
@@ -32,27 +29,22 @@ extension DiffStage {
     }
   }
 
-  /// 変更のかたまり 1 つの、操作できる行の範囲（ガターのボタンの対象と同じ）。
   struct Block: Equatable {
     let old: Range<Int>
     let new: Range<Int>
-    /// 行の数（両側とも入る対は 1 行）。
     let lineCount: Int
 
-    /// 変更区間 `blocks` のうち、有効行範囲 `valid` に入る行。
     init(_ blocks: LineCorrespondence.Blocks, valid: ValidLines) {
       old = valid.validOld(blocks.hunk.oldLines)
       new = valid.validNew(blocks.hunk.newLines)
       lineCount = old.count + new.count - blocks.pairCount(in: LineHunk(old: old, new: new))
     }
 
-    /// `row` の行を（対なら両側とも）含むか。
     func contains(_ row: DiffLineSelection.SelectableRow) -> Bool {
       (row.old.map(old.contains) ?? true) && (row.new.map(new.contains) ?? true)
     }
   }
 
-  /// 区分 `bucket` のかたまりを上から並べた列を返す。
   static func blocks(for bucket: DiffStageBucket, in layout: Layout) -> [Block] {
     let lines = layout.lines(for: bucket)
     let valid = layout.valid(for: bucket)
@@ -65,7 +57,6 @@ extension DiffStage {
     return hunks.map { Block(lines.blocks(in: $0), valid: valid) }
   }
 
-  /// 3 層の区間の列から、区分 `bucket` の行差分（`staged`: HEAD → index、`unstaged`: index → 作業ツリー）を取り出す。
   static func hunks(for bucket: DiffStageBucket, in segments: [DiffLayers.Segment]) -> [LineHunk] {
     segments.flatMap { segment -> [LineHunk] in
       switch (bucket, segment.kind) {
@@ -78,8 +69,6 @@ extension DiffStage {
     }
   }
 
-  /// 同一区分の選択可能な全変更行の列を返す。インラインは表示順（→ `LineCorrespondence.Blocks`）で、並列は、範囲選択とドラッグ選択が
-  /// 押した面だけを対象にするので、その面の側の行だけを昇順に並べる。
   static func selectableRows(
     for bucket: DiffStageBucket, in layout: Layout
   ) -> [DiffLineSelection.SelectableRow] {
@@ -103,7 +92,6 @@ extension DiffStage {
     return rows.compactMap { $0.valid(in: valid) }
   }
 
-  /// 行番号選択イベントを現在の選択状態へ適用した次の選択状態を返す。
   static func applyEvent(
     _ event: NumberSelectEvent, to current: DiffLineSelection?, key: EditorDiff.Key,
     in layout: Layout
@@ -151,7 +139,6 @@ extension DiffStage {
     let lines = layout.lines(for: bucket)
     var next = baseSelection(current, key: key, bucket: bucket)
     let ordered = selectableRows(for: bucket, in: layout)
-    // 並列の列は片側の行だけなので、インラインで選んだ対の起点は、押した面の側の行で探す。
     if let anchor = next.anchor?.part(layout.sideFilter), let i = ordered.firstIndex(of: anchor),
       let j = ordered.firstIndex(of: target)
     {
@@ -169,8 +156,6 @@ extension DiffStage {
     if let current, current.key == key, current.bucket == bucket { return current }
     return DiffLineSelection(key: key, bucket: bucket, in: LineCorrespondence())
   }
-
-  // MARK: - 2 層・3 層写像
 
   private static func mapTwoWay(
     _ row: NumberSelectRow, hunks: [LineHunk], valid: ValidLines, layout: Layout
@@ -329,7 +314,6 @@ extension DiffStage {
 }
 
 extension EditorDiff.RowPlan {
-  /// 区分 `bucket` の行の対応（区分の版行番号）。
   func lines(for bucket: DiffStageBucket) -> LineCorrespondence {
     switch self {
     case .twoWay(let lines, _): lines
@@ -339,7 +323,6 @@ extension EditorDiff.RowPlan {
 }
 
 private extension DiffStage.Layout {
-  /// 選ぶ行を決める行の対応（区分の版行番号）。
   func lines(for bucket: DiffStageBucket) -> LineCorrespondence {
     switch (mode, plan) {
     case (.twoWay(let own, _), .twoWay(let lines, _)):
@@ -349,7 +332,6 @@ private extension DiffStage.Layout {
     }
   }
 
-  /// 区分 `bucket` の有効行範囲。
   func valid(for bucket: DiffStageBucket) -> DiffStage.ValidLines {
     switch mode {
     case .twoWay(_, let valid): valid
@@ -357,7 +339,6 @@ private extension DiffStage.Layout {
     }
   }
 
-  /// 並列表示では押した側の面だけを対象にし、インライン表示では両側を含める。
   var sideFilter: DiffLineSide? {
     isSide ? (isLeft ? .old : .new) : nil
   }

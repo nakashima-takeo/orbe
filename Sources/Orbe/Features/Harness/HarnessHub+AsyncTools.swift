@@ -1,9 +1,6 @@
 import Foundation
 
 extension HarnessHub {
-  /// `await` を挟むツールの実行口。DB の一括書き込みを開かず、開始前と復帰後の双方で接続世代・中断・終了を
-  /// 検証する。中断・停止・接続世代交代では実行中の処理を即座に打ち切る。通常のツール履歴へ記録されるため、
-  /// 拒否時に `.toolRejected` を残さない。
   func makeAsyncToolHandler<Input: Sendable>(
     session: HarnessSession,
     token: UInt64,

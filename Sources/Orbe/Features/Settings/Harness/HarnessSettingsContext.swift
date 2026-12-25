@@ -1,6 +1,5 @@
 import Foundation
 
-/// ハーネス系設定サブパレットが共有する依存コンテキスト。
 @MainActor
 struct HarnessSettingsContext {
   let configStore: HarnessConfigStore
@@ -10,17 +9,11 @@ struct HarnessSettingsContext {
   let adapterResolver: HarnessAdapterResolver
   let adapterCoordinator: HarnessAdapterCoordinator
   let userRoot: URL
-  /// デバウンス予約 seam（返り値のクロージャでキャンセル可能）。既定は DispatchWorkItem(main)。
   let scheduleDebounce: (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void
-  /// クリップボード書込 seam。既定は `AppPasteboard.current`（本番は `NSPasteboard.general`）。
   let copyToClipboard: (String) -> Void
-  /// CLI 別モデル候補の軽量解決 seam（ライブ優先・キャッシュ補完、I/O ゼロ）。
   let resolveModelOptions: (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions
-  /// 優先順の評価に使う利用枠（nil は利用枠を未取得として扱う）。
   let usageStore: HarnessUsageStore?
-  /// 共通ピッカーのモデル候補取得（nil は取得行を出さない）。
   let modelProbeStore: HarnessModelProbeStore?
-  /// 優先順・温存・利用枠・切替条件の変更リビジョン。開いている面の再描画契機。
   let policySignals: HarnessFallbackPolicySignals
 
   init(
@@ -59,21 +52,19 @@ struct HarnessSettingsContext {
     self.policySignals = policySignals ?? HarnessFallbackPolicySignals()
   }
 
-  /// パレット 1 開封ごとのセッション（入口配列）を生成する。
   func makeSession() -> HarnessSettingsSession {
     HarnessSettingsSession(context: self)
   }
 
-  /// このコンテキストが所有する `adapterResolver` と `resolveModelOptions` を結合して統合カタログを返す。
   func modelCatalog(settings: EffectiveSettings) -> HarnessModelCatalogSnapshot {
     HarnessModelCatalog.snapshot(
       settings: settings,
       adapterResolver: adapterResolver,
+      installingKinds: adapterCoordinator.installingKinds,
       resolveOptions: resolveModelOptions
     )
   }
 
-  /// 優先順の評価材料。切替条件は `conditions`（編集中スコープの実効設定）から、温存は設定 DB から読む。
   func fallbackPolicy(
     conditions: EffectiveSettings,
     adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]?
@@ -87,8 +78,6 @@ struct HarnessSettingsContext {
       now: usageStore?.now() ?? Date())
   }
 
-  /// 合成プレビューで使用する実行用カタログ読込（開封時に解決済みの `repositoryTarget` へ固定し、
-  /// 対象未解決のときはユーザー層だけを読む）。
   func loadRuntimeCatalog(config: HarnessConfigSnapshot) -> HarnessExtensionRuntimeLoadResult {
     if let repositoryTarget {
       return HarnessExtensionCatalogLoader.loadRuntime(
@@ -102,14 +91,12 @@ struct HarnessSettingsContext {
       policyForTarget: { config.extensionCatalogPolicy(target: $0, workspaceId: workspaceId) })
   }
 
-  /// 設定確認用の全件読込の入力（開封時に解決済みの `repositoryTarget` へ固定する）。
   func extensionScanRequest(config: HarnessConfigSnapshot) -> HarnessExtensionScanRequest {
     HarnessExtensionScanRequest(
       userRoot: userRoot, repositoryTarget: repositoryTarget, workspaceId: workspaceId,
       config: config)
   }
 
-  /// サブパレット共通のヘッダ右端ピル（解決済み対象名、または未解決ラベル）。
   func targetHeaderPill(l10n: LocalizationStore) -> PaletteModel.HeaderPill {
     guard let name = sanitizedTargetName else {
       return PaletteModel.HeaderPill(label: l10n.string(.settingsHarnessTargetUnresolved))
@@ -161,7 +148,6 @@ struct HarnessSettingsContext {
   }
 }
 
-/// 設定パレット 1 インスタンスごとのハーネスの入口配列と拡張カタログ要約を所有する。
 @MainActor
 final class HarnessSettingsSession {
   let context: HarnessSettingsContext
@@ -209,7 +195,6 @@ final class HarnessSettingsSession {
     ]
   }
 
-  /// `.orbe/` とユーザー層の拡張（リポジトリの信頼・プラグイン・ローカル単発）。補足は開封時の非同期要約から出す。
   private func makeExtensionEntries() -> [SettingsSubpaletteEntry] {
     let ctx = context
     let summary = extensionSummary

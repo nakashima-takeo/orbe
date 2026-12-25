@@ -4,14 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// エディター面が直下のタブ種別（端末／ハーネス）に追従する契約を守る。
-///
-/// 壊れると何が起きるか。ハーネスタブの上のエディターが端末向けの文言（「端末を表示」「ターミナルへ戻る」）を
-/// 出し、⌥ と ⌘E の行き先を取り違えて案内する。
 @MainActor
 extension WindowControllerFacesTests {
-  /// エディター面の `EditorBarRoot`（`EditorPeekHint`）と `EditorEmptyView` が直下タブ種別と日英 L10n で
-  /// 実ウィンドウ AX ツリー上に正しい文言を描画し分けることを守る。
   func testEditorBarPeekHintAndEmptyViewRenderLocalizedUnderlayLabelsInWindow() throws {
     enableSwiftUIAccessibility()
     let root = TestScratch.caseDir.path

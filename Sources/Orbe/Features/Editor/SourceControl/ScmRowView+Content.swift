@@ -1,6 +1,5 @@
 import AppKit
 
-/// 行の中身（字組みした文字とボタン）を組む。中身の同一性（`key`）が変わったときだけ呼ぶ。
 extension ScmRowView {
   static func key(_ item: ScmLayout.Item, _ language: Language) -> String {
     switch item {
@@ -13,7 +12,6 @@ extension ScmRowView {
     }
   }
 
-  /// VoiceOver に渡す中身の文字列。
   static func label(_ item: ScmLayout.Item, _ language: Language) -> String {
     switch item {
     case .allChanges(let count): "\(L10n.string(.editorScmAllChanges, language)), \(count)"
@@ -53,8 +51,6 @@ extension ScmRowView {
     }
   }
 
-  /// 区分の見出し: 「ステージ済み」はすべて解除、「変更」はすべて破棄・すべてステージ。入るファイルが無い一括操作は押せない
-  /// 姿で置く。
   private static func header(
     _ section: ScmSection, count: Int, bulk: ScmLayout.Bulk, _ language: Language
   ) -> Header {
@@ -77,8 +73,6 @@ extension ScmRowView {
       buttons: buttons)
   }
 
-  /// ファイルの行: ステージ済みは解除、変更は破棄（ホバーか選択のときだけ見せる）・ステージ。git が何も変えない破棄と
-  /// ステージは押せない姿で置く（ボタンの位置は行どうしで揃う）。
   private static func file(
     _ section: ScmSection, _ file: ScmChanges.File, _ language: Language, _ emoji: NSFont?
   ) -> File {
@@ -104,7 +98,6 @@ extension ScmRowView {
 }
 
 extension GitStatus.Divergence {
-  /// `↑N ↓M`（0 の側は出さない）。
   var arrows: String {
     [ahead > 0 ? "↑\(ahead)" : nil, behind > 0 ? "↓\(behind)" : nil].compactMap { $0 }
       .joined(separator: " ")

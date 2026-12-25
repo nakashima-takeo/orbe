@@ -5,13 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 差分のファイルの見出しの絵（`DiffHeaderPicture`）と進捗リング（`DiffHeaderGlyphs`）——
-/// PR 見出しの戻りボタン「概要」・右側部品列（未解決数・確認済み・開く）の右端寄せ・狭幅時のフォルダ先頭省略と非退行、
-/// Changes 見出しの 3 状態（全ステージ済み紫面＋ホバー切替・一部ステージ済み進捗リングと 0 件/境界保護・未ステージの
-/// `canStage`/`canDiscard` 反映・`canOpenFile == false` 非クリック）を検証する。
-///
-/// 壊れると何が起きるか。PR の見出しへステージ操作や区切り線が混入する・未解決数が押せる誤認や色違いになる・狭幅で
-/// 部品が重なる。Changes の見出しで進捗リングが 0 件や全件で誤表示・クラッシュする・操作不能ファイルにボタンが出る。
 @MainActor
 final class DiffHeaderPictureTests: OrbeTestCase {
   func headerKey(_ path: String) -> EditorDiff.Key {
@@ -30,8 +23,6 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     headerFile(path, badge, opens: opens)
   }
 
-  /// PR の見出しの絵は、個別なら左端に「概要」を置き（パスは押せない）、右側に未解決の数（押せず editorWaiting 色、0 なら出さない）・
-  /// 確認済み（変更ファイル外なら出さない）・「開く」を右端へ寄せて並べる。一覧ではパスを押せ、`rulesTop` のときだけ上端罫線を引く。
   func testPullRequestHeaderDrawsBackOverviewAndRightAlignedTrailing() throws {
     let header = DiffFileHeader(
       key("Sources/a.swift"), facts: .pullRequest(.modified, isViewed: false), mark: .none)
@@ -105,8 +96,6 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     XCTAssertNil(headerButtons(in: unlisted)[.viewed], "変更ファイルに無い PR ファイルは確認済みボタンを出さない")
   }
 
-  /// Changes の見出しは戻りボタン「一覧」、右端寄せのアイコンボタン列（未ステージ・`canStage`/`canDiscard` 制御・
-  /// 一部ステージ済み＋進捗リング・0 件/片側 0 件/境界外進捗でのリング省略）を構成する。
   func testChangesHeaderShowsUnstagedAndPartialWithProgressRing() throws {
     let header = DiffFileHeader(
       key("Sources/a.swift"),
@@ -141,7 +130,6 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     XCTAssertLessThan(discard.maxX, stage.minX)
     XCTAssertLessThan(stage.maxX, open.minX)
 
-    // サブモジュール相当: canStage/canDiscard の各組合せでボタンと区切り線が出し分けられる
     let stageOnly = DiffHeaderPicture.compose(
       DiffHeaderValue(
         header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
@@ -181,7 +169,6 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     let ringImage = try XCTUnwrap(DiffHeaderGlyphs.progressRing(for: .init(staged: 1, total: 2)))
     XCTAssertTrue(containsImage(ringImage, in: partial), "有効進捗比ありなら進捗リングを置く")
 
-    // progress == nil および境界外（0/0・全件完了）ではリング画像を置かない
     let ringless: [DiffStageProgress?] = [
       nil, .init(staged: 0, total: 0), .init(staged: 2, total: 2),
     ]
@@ -200,8 +187,6 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     }
   }
 
-  /// 全ステージ済みは紫見出し面＋紫上下罫線＋ホバー時 `✓→−` 切替、
-  /// `stageState == nil` は区切り線なしで開くアイコンのみ、`canOpenFile == false` は開く非クリックになる。
   func testChangesHeaderShowsStagedSurfaceHoverAndOmitsActionsWhenNoStageState() throws {
     let header = DiffFileHeader(
       key("Sources/a.swift"),
@@ -249,7 +234,6 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     XCTAssertEqual(trailingDividers(in: noStage, minX: width / 2), 0, "ステージ系部品が無ければ右側区切り線を省略する")
   }
 
-  /// 進捗リングの 60 段階量子化・0 件／片側 0 件境界保護・同一バケット `NSImage` キャッシュ参照同一性を検証する。
   func testProgressRingQuantizationAndCaching() throws {
     XCTAssertNil(DiffHeaderGlyphs.progressRingBucket(for: .init(staged: 0, total: 0)))
     XCTAssertNil(DiffHeaderGlyphs.progressRingBucket(for: .init(staged: 0, total: 3)))
@@ -264,7 +248,6 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     XCTAssertNil(DiffHeaderGlyphs.progressRing(for: .init(staged: 0, total: 2)))
   }
 
-  /// 狭い幅の PR 見出しではフォルダが頭から省略されてファイル名は残り、右側部品列と重ならず幅内に収まる。
   func testNarrowPullRequestHeaderTruncatesFolderWithoutOverlappingTrailing() throws {
     let header = DiffFileHeader(
       key("Sources/Orbe/Features/Editor/PullRequest/VeryLongDirectoryName/StateHooks.swift"),

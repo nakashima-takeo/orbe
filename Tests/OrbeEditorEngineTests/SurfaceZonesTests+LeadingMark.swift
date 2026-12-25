@@ -5,11 +5,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 行の頭の印——印の組を持つ行の頭の列に線をいつも描き、ポインタが乗った行に絵を出し、絵を押して離すと押した行を、引いて
-/// 離すと同じ組の範囲を、並びの順で最初と最後の行にして 1 回だけ並びの受け手へ知らせる。壊れると、コメントできない行に
-/// 入口が出る・別の行の欄が開く・ハンクをまたぐ範囲ができる・並びを置き直した後に古い受け手へ届く。
 extension SurfaceZonesTests {
-  /// 知らせを残す受け手。
   final class MarkRecorder: SurfaceLeadingMarkTarget {
     var lines: [(LeadingMarkLine, LeadingMarkLine)] = []
 
@@ -20,7 +16,6 @@ extension SurfaceZonesTests {
     }
   }
 
-  /// 塗りつぶした 16×16 の絵（外観が暗ければ緑、明るければ紫）。
   static let markImage = NSImage(size: NSSize(width: 16, height: 16), flipped: true) { rect in
     let isDark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     (isDark
@@ -34,7 +29,6 @@ extension SurfaceZonesTests {
     width: 24, lineWidth: 3, lineColor: NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1),
     size: CGSize(width: 16, height: 16), image: markImage, dragOverride: 0)
 
-  /// 引いている範囲の上書き（地は青・線は白）。
   static let presentation = SurfacePresentation(
     showsMinimap: false,
     lineOverrides: [
@@ -43,8 +37,6 @@ extension SurfaceZonesTests {
         markColor: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
     ], leadingMark: mark)
 
-  /// 行 3〜7 が組 0（行 5 の前に、組 0 の削除行 2 つ・組 0 の詰め物 1 つ・組を持たない削除行 1 つ、行 6 の前にスレッド）、
-  /// 行 8 が組を持たず、行 9〜11 が組 1、行 12 から先は組を持たない面。
   struct Marked {
     let opened: Opened
     let target: MarkRecorder
@@ -75,7 +67,6 @@ extension SurfaceZonesTests {
     return Marked(opened: opened, target: target, thread: thread)
   }
 
-  /// 文書の行 `row` の中ほどの点（`x` は view の座標）。
   func rowPoint(_ surface: MetalTextSurface, row: Int, x: CGFloat = 200) -> CGPoint {
     CGPoint(
       x: x,
@@ -83,7 +74,6 @@ extension SurfaceZonesTests {
         + surface.config.lineHeight / 2)
   }
 
-  /// 塊 0 の中の `line` 行目の中ほどの点。
   func insertedPoint(_ surface: MetalTextSurface, line: Int, x: CGFloat = 200) -> CGPoint {
     CGPoint(
       x: x,
@@ -92,9 +82,6 @@ extension SurfaceZonesTests {
         + (CGFloat(line) + 0.5) * surface.config.lineHeight)
   }
 
-  /// ポインタが印を出せる行に乗った間だけ、その行（文書の行か、差し込んだ行）に絵が出る。組を持たない行、何も指さない
-  /// 差し込んだ行、出どころの行を指すが組を持たない差し込んだ行、絵の差し込み、のいずれの上でも出ない。頭の列・行番号・
-  /// 本文のどこに乗っても同じ行。行から行へ動かしても、絵の差し込みは描き直さない。
   func testTheMarkShowsOnlyOnMarkableRowsUnderThePointer() throws {
     let setup = try marked()
     let surface = setup.opened.surface
@@ -116,8 +103,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(setup.thread.widths.count, asked, "絵の差し込みを描き直さない")
   }
 
-  /// 頭の列は行番号の列の左端にあり、印を出せる行には線がいつも描かれ、組を持たない行（文書の行・差し込んだ行）には描かれ
-  /// ない。ポインタの下の行には、頭の列に絵が出る。外観が変われば、絵もその外観で描き直す。
   func testTheLineIsDrawnOnMarkableRowsAndTheImageOnTheHoveredRow() throws {
     let setup = try marked()
     let surface = setup.opened.surface
@@ -138,9 +123,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(shot.rgb(12, rowPoint(surface, row: 4).y), [255, 0, 255], "明るい外観の絵")
   }
 
-  /// 頭の列の印を押して離すと、押した行だけを 1 回知らせ、選択と主は変えない。差し込んだ行は出どころの行。並びを置き直した
-  /// 後は、置き直した並びの受け手だけが知らせを受ける（形の同じ並びで受け手だけを替えても）。頭の列の、組を持たない行の所を
-  /// 押すと、行番号を押したのと同じく行の選択になる。印を出せる行でも、頭の列の右にある行番号の列を押せば行の選択になる。
   func testPressingTheMarkTellsTheTargetOfTheCurrentRows() throws {
     let setup = try marked()
     let (opened, target) = (setup.opened, setup.target)
@@ -188,8 +170,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(latest.lines.map(\.0), [.document(3)])
   }
 
-  /// 引くと、押した行から、ポインタの下の同じ組の行までが範囲になり、離すと並びの順で最初と最後の行を知らせる。組を持たない
-  /// 行と絵の差し込みは飛び越し、別の組の行の手前で止まる。上へ引いても、知らせは並びの順。
   func testDraggingTheMarkMakesARangeInTheSameGroup() throws {
     let setup = try marked()
     let (opened, target) = (setup.opened, setup.target)
@@ -216,8 +196,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(target.lines.last?.1, .document(7))
   }
 
-  /// 最終行の後の塊に組を持つ差し込んだ行がある面で、内容の下の空白へ引いても、範囲は下向きのまま——差し込んだ行から
-  /// 引けばその塊の最後の行まで、上の同じ組の文書の行から引けば、下の差し込んだ行まで入る。
   func testDraggingIntoTheBlankBelowTheContentKeepsTheRangeDownward() throws {
     let opened = try hostedRows(8)
     let surface = opened.surface
@@ -247,7 +225,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(target.lines.map(\.1), [.source(1), .source(1)], "下の空白へ引けば、最後の差し込んだ行まで")
   }
 
-  /// 引いている間に並びを置き直すと、引く操作を終え、離すまでは ＋ も出さず、離しても知らせない。離した後は ＋ が出る。
   func testNewRowsWhileDraggingEndTheDrag() throws {
     let setup = try marked()
     let (opened, target) = (setup.opened, setup.target)
@@ -265,8 +242,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(surface.drawn.leadingMark?.hover, .document(6), "離した後は ＋ が出る")
   }
 
-  /// スクロールの後と並びを置き直した後は、今のポインタの位置で絵を引き直す——ポインタの下へ来た行に移り、置き直した並びで
-  /// 出せなくなった行からは消える。
   func testTheMarkIsPickedAgainUnderThePointerAfterScrollingAndNewRows() throws {
     let opened = try open(rows(80), size: CGSize(width: 600, height: 400))
     let surface = opened.surface
@@ -290,8 +265,6 @@ extension SurfaceZonesTests {
     XCTAssertNil(surface.drawn.leadingMark?.hover, "置き直した並びで出せなくなった行からは消える")
   }
 
-  /// 引いている間に本文がスクロールすると、範囲の端はポインタの下に来た同じ組の行まで伸びる——ポインタを置いたままの
-  /// スクロールでも、面の下端の外へ引いた間の自動スクロールでも。
   func testScrollingWhileDraggingExtendsTheRangeToTheRowUnderThePointer() throws {
     let size = CGSize(width: 600, height: 400)
     let opened = try open(rows(80), size: size)
@@ -334,8 +307,6 @@ extension SurfaceZonesTests {
     XCTAssertGreaterThan(extended, shown, "自動スクロールで送った分だけ伸びる")
   }
 
-  /// 引いている範囲の行と、並びで行の上書きを持つ行は、地を行の型の地の代わりに上書きの地で描き、頭の線を上書きの線の色で
-  /// 描く（引いている範囲の行には、表示の構成が範囲に当てる上書きを使う）。範囲の外の行は、元の地と線のまま。
   func testOverriddenRowsAreDrawnWithTheOverrideGroundAndLine() throws {
     let setup = try marked()
     let opened = setup.opened

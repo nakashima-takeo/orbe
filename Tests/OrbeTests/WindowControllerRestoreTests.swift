@@ -3,21 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 保存ファイルからの起動時復元（`WindowController.restore(from:)`）と、その裏返しである
-/// デバウンス保存の契約を、実 `WindowController` で固定する。
-///
-/// 壊れると何が起きるか。復元が 1 フィールドでも落とすと、次の保存がその欠けた姿でディスクを
-/// 上書きする——分割比・cwd・エージェントセッション・明示タイトル・workspace
-/// 上書き設定・最終使用時刻のどれかが、再起動 1 回で永久に消える。index のクランプが外れれば
-/// 範囲外 index で配列を引いて起動時に crash する。ウィンドウサイズの記憶に表示クランプ値が
-/// 回り込めば、小さい画面で一度開いただけで大画面用のサイズが失われ二度と戻らない。デバウンスが
-/// 早発すれば cwd 報告のたびディスクへ書き、遅発を取り消せなければ終了時の確定保存が後から
-/// 古い値で上書きされる。
-///
-/// 重要: 実 NSWindow に WindowController を接続するため **libghostty ランタイムを起動する**
-/// （GhosttyKit 必須）。ただし surface（＝実シェル）が起きるのはアクティブ workspace に
-/// タブがある fixture だけ——非アクティブ workspace の `WorkspaceTab` はオブジェクトとして
-/// 生きるが window に載らないので surface は生まれない。等値で見たい検証はこの休眠側に寄せる。
 final class WindowControllerRestoreTests: OrbeTestCase {
 
   private let stampBackground = Date(timeIntervalSinceReferenceDate: 700_000_000)
@@ -25,15 +10,10 @@ final class WindowControllerRestoreTests: OrbeTestCase {
 
   override func setUp() {
     super.setUp()
-    // 言語確定済み（returning user）として起動する（未選択だと初回言語選択 overlay が前に出る）。
-    // PATH キャッシュも張る——無ければ resume 解決がログインシェルを同期 spawn して数秒待つ。
     AppStatePersistence.save(
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
   }
 
-  // MARK: - fixture 組み立て
-
-  /// タブ `count` 枚の workspace state（タブは素の葉・区別できる明示タイトル付き）。
   private func state(_ name: String, activeTab: Int, tabs count: Int) -> WorkspaceState {
     WorkspaceState(
       name: name, rootPath: "/tmp", activeTab: activeTab,
@@ -42,7 +22,6 @@ final class WindowControllerRestoreTests: OrbeTestCase {
       })
   }
 
-  /// 上書き設定層（型の異なる 3 項目で、1 項目だけ運ぶ実装と区別する）。
   private func overrideLayer() -> SettingsLayer {
     var layer = SettingsLayer()
     layer[SettingKeys.fontSize] = 18
@@ -51,15 +30,12 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     return layer
   }
 
-  /// 保存済みの Home（root は起動時にそろえる先と同じ・タブ 1 枚）。ラウンドトリップを等値で見る
-  /// fixture に入れておくと、起動時の保証が何も足さない。
   private func homeWorkspace() -> WorkspaceState {
     WorkspaceState(
       name: "Home", rootPath: HomeFolder.url.path, activeTab: 0,
       tabs: [TabState(cwd: "/work/home", agent: nil, explicitTitle: "home")])
   }
 
-  /// ディスクへ書いてから復元済み `WindowController` を返す。
   private func launch(
     activeWorkspace: Int, _ workspaces: [WorkspaceState], windowSize: WindowSize? = nil
   ) -> WindowController {
@@ -70,14 +46,6 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     return WindowController()
   }
 
-  // MARK: - 保存 → 復元 → 再保存のラウンドトリップ
-
-  /// アクティブが 0 タブ（休眠）なら surface が 1 つも起きず、`WorkspacesFile` が**完全に等値**で戻る。
-  /// 分割比・cwd・エージェントセッション・明示タイトル・上書き設定・最終使用時刻・前回のベース・
-  /// ウィンドウサイズ・Home を 1 本で通す——どれか 1 つを復元が落とせばここで落ちる。
-  ///
-  /// 0 タブでも前面 workspace として利用した時刻は進む。一方、タブの起床状態は
-  /// 永続化しないため、再保存で変わるのはアクティブ側の `lastUsedAt` だけ。
   func testRoundTripForEmptyActiveWorkspaceAdvancesOnlyLastUsedAt() throws {
     let home = homeWorkspace()
     let original = WorkspacesFile(
@@ -92,8 +60,6 @@ final class WindowControllerRestoreTests: OrbeTestCase {
             TabState(cwd: "/work/api", agent: nil, explicitTitle: "api"),
             TabState(
               cwd: "/work/web",
-              // resume 対応 CLI ＋ 安全文字集合の sessionId。解決できないと素のシェルへ
-              // 落ちて agent が消える（＝ここが等値にならない）。
               agent: AgentSession(command: "claude", sessionId: "web-1"), explicitTitle: nil),
             TabState(cwd: "/work/docs", agent: nil, explicitTitle: nil),
           ],
@@ -118,9 +84,6 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     XCTAssertEqual(saved, expected, "起床状態は永続化せず、進むのは前面利用の lastUsedAt だけ")
   }
 
-  /// タブを mount する通常形でも、動くのはアクティブ workspace の `lastUsedAt` だけ。
-  /// 刻印は MRU の仕様（アクティブ化＝「使った」時刻）なので名指しで assert し、それ以外は
-  /// 背景 workspace も含めて保存値のまま等値で見る。
   func testRoundTripWithMountedTabOnlyAdvancesActiveLastUsedAt() throws {
     let userHome = FileManager.default.homeDirectoryForCurrentUser.path
     let home = homeWorkspace()
@@ -155,9 +118,6 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     XCTAssertEqual(saved, expected, "進むのは lastUsedAt だけ——mount してもモデルは他に 1 つも動かない")
   }
 
-  /// 旧バージョン（v2＝タブが素の分割ツリー）のファイルからの起動は、タブ構成を失わずに
-  /// 現行バージョンで書き直す。壊れると v4 導入後に一度も起動していないユーザーが、起動 1 回で
-  /// 全タブを失う（次の保存が空の姿でディスクを上書きする）。
   func testLaunchFromLegacyV2FileRewritesToCurrentVersion() throws {
     try Data(
       """
@@ -175,10 +135,6 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     XCTAssertEqual(wc.current.tabs.count, 1)
   }
 
-  // MARK: - workspace の ID
-
-  /// 保存に同じ ID の workspace が 2 つあっても、復元の後は ID が互いに違い、どちらも ID で指せる（先の方が元の ID を保つ）。
-  /// 重なったままだと、後ろの workspace に制御から届かない。
   func testDuplicatedIdsAreSeparatedOnRestore() throws {
     let shared = UUID()
     let file = WorkspacesFile(
@@ -198,9 +154,6 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     XCTAssertTrue(wc.current === second, "後ろの workspace も ID で指せる")
   }
 
-  // MARK: - index のクランプ（範囲外の保存値で起動しても配列を踏み外さない）
-
-  /// 保存 activeWorkspace が workspace 数を超えていたら最終 index へ丸める。
   func testActiveWorkspaceIndexClampsToLast() {
     let wc = launch(
       activeWorkspace: 7, [state("a", activeTab: 0, tabs: 0), state("b", activeTab: 0, tabs: 0)])
@@ -208,7 +161,6 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     XCTAssertEqual(wc.window.title, "b", "丸めた先の workspace が実際にアクティブになる")
   }
 
-  /// 保存 activeWorkspace が負値なら 0 へ丸める。
   func testNegativeActiveWorkspaceIndexClampsToZero() {
     let wc = launch(
       activeWorkspace: -3, [state("a", activeTab: 0, tabs: 0), state("b", activeTab: 0, tabs: 0)])
@@ -216,8 +168,6 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     XCTAssertEqual(wc.window.title, "a", "丸めた先の workspace が実際にアクティブになる")
   }
 
-  /// 各 workspace の activeTab は自分のタブ数へ丸める（0 タブなら選ぶタブが無く空）。
-  /// アクティブを 0 タブ（休眠）にして、丸めそのものは surface を起こさずに観測する。
   func testActiveTabIndexClampsWithinEachWorkspace() {
     let wc = launch(
       activeWorkspace: 0,
@@ -231,10 +181,6 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     XCTAssertEqual(wc.workspaces[2].selectedTabIndex, 0, "負値の activeTab は 0 へ丸める")
   }
 
-  // MARK: - ウィンドウサイズ（記憶はクランプ前・表示はクランプ後）
-
-  /// 記憶するのはユーザー意図サイズ（クランプ前）。表示クランプが記憶へ回り込むと、
-  /// 小さい画面で一度開いただけで大画面用のサイズが消える。画面の有無に関わらず成立する。
   func testOversizedWindowSizeIsRememberedUnclamped() throws {
     let huge = WindowSize(width: 99_999, height: 99_999)
     let wc = launch(activeWorkspace: 0, [state("dormant", activeTab: 0, tabs: 0)], windowSize: huge)
@@ -245,7 +191,6 @@ final class WindowControllerRestoreTests: OrbeTestCase {
       WorkspacePersistence.load()?.windowSize, huge, "記憶はユーザー意図サイズのまま（表示クランプで削られない）")
   }
 
-  /// 表示は起動時画面の visibleFrame へ収める（画面からはみ出した状態で開かない）。
   func testRestoredWindowFitsVisibleFrame() throws {
     let wc = launch(
       activeWorkspace: 0, [state("dormant", activeTab: 0, tabs: 0)],
@@ -258,13 +203,9 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     XCTAssertLessThanOrEqual(wc.window.frame.height, visible.height, "復元高さは画面の可視領域に収まる")
   }
 
-  // MARK: - 保存のデバウンス
-
-  /// `scheduleSave` は即書かず、締切を過ぎてから 1 回書く（高頻度な cwd 報告をまとめるため）。
-  /// アクティブを 0 タブにするのは、タブ由来の予期しない保存予約を混ぜないため。
   @MainActor func testScheduleSaveWritesOnlyAfterDebounce() throws {
     let wc = launch(activeWorkspace: 0, [state("dormant", activeTab: 0, tabs: 0)])
-    wc.flushSave()  // 起動由来の予約を確定させて場を空にする
+    wc.flushSave()
     var deadline: (@MainActor () -> Void)?
     wc.saveDelay.schedule = { _, fire in deadline = fire }
     let saved = try workspacesFile()
@@ -278,8 +219,6 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: saved.path), "締切を過ぎたら書く")
   }
 
-  /// `flushSave` は待ち中の予約を取り消す。取り消せないと、終了時に確定保存した後から
-  /// 古いスナップショットが遅れて上書きする。
   @MainActor func testFlushSaveCancelsPendingDebounce() throws {
     let wc = launch(activeWorkspace: 0, [state("dormant", activeTab: 0, tabs: 0)])
     var deadline: (@MainActor () -> Void)?

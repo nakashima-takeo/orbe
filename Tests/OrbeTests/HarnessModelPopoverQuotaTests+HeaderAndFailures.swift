@@ -3,14 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// モデルポップオーバー見出しの `HeaderFetchAction` 判定（送信中・ライブ親・他タブライブ借用・`agy` 正本キャッシュ・
-/// 未導入・救済節）と、取得失敗行の配置・非露出契約（一覧時は既定行直下、絞り込み・救済節・キャッシュ済みは末尾、
-/// 0 件セクションや取得不可セクションには露出しない）を守る。
-///
-/// 壊れると何が起きるか。送信中や取得不可 CLI に無効な取得ボタンが出る、または取得失敗行が絞り込み中の中間へ挟まる。
-/// 無関係な検索語で失敗行だけの幽霊セクションが現れる、あるいは別 workspace 失敗がライブ親や `agy` 正本へ漏れ出す。
 extension HarnessModelPopoverQuotaTests {
-  /// `HeaderFetchAction` の全条件と、取得失敗行の配置・非露出（送信中の維持・取得不可セクション除外を含む）を守る。
   func testHeaderFetchActionConditionsAndFailureRowPlacement() throws {
     verifyUnavailableEntrySections()
     verifyAvailableAndFallbackHeaderActions()
@@ -111,7 +104,6 @@ extension HarnessModelPopoverQuotaTests {
       currentRootKind: nil)
     let failed: [HarnessAgentKind: HarnessModelProbeStatus] = [.codex: .failed("取得失敗")]
 
-    // 1. 未取得一覧表示時（ドラフト現在行あり）: 既定行の直下に失敗行を置き、減光しない。
     let draftListed = buildPopoverContent(
       catalog: catalog, query: "", isDraft: true, isSubmitting: false, probeStatuses: failed,
       currentKind: .codex, currentModel: "codex-draft-1")
@@ -123,7 +115,6 @@ extension HarnessModelPopoverQuotaTests {
     XCTAssertEqual(errorRow?.isEnabled, false)
     XCTAssertEqual(errorRow?.dimsAsDisabled, false)
 
-    // 2. 絞り込み中に既定モデル名と一致する有効 ID を入力しても、失敗行は中間へ挟まらず常に末尾。
     let scopedJa = buildPopoverContent(
       catalog: catalog, query: "codex 既定", isDraft: false, isSubmitting: false,
       probeStatuses: failed, language: .ja)
@@ -138,7 +129,6 @@ extension HarnessModelPopoverQuotaTests {
       section(scopedEn, .codex)?.rows.map(\.id),
       ["codex/default", "codex/custom/Default", "codex/fetch-error"])
 
-    // 3. 既定行が隠れる絞り込みでも、現在モデル行・任意 ID 行があれば末尾に失敗行を出す。
     let filteredDraft = buildPopoverContent(
       catalog: catalog, query: "draft-1", isDraft: true, isSubmitting: false,
       probeStatuses: failed, currentKind: .codex, currentModel: "codex-draft-1")
@@ -175,7 +165,6 @@ extension HarnessModelPopoverQuotaTests {
       ])
     let failed: [HarnessAgentKind: HarnessModelProbeStatus] = [.agy: .failed("再取得失敗")]
 
-    // 1. agy 複数プール分割で候補一致あり: 末尾グループの末尾に失敗行を置く。
     let matched = buildPopoverContent(
       catalog: catalog, query: "sonnet", isDraft: false, isSubmitting: false,
       probeStatuses: failed, quotas: [agyQuota])
@@ -183,7 +172,6 @@ extension HarnessModelPopoverQuotaTests {
       section(matched, .agy)?.rows.map(\.id),
       ["agy/option/claude-sonnet-4-6", "agy/fetch-error"])
 
-    // 2. 無関係な検索語で本体行 0 件のキャッシュ済み CLI は、失敗行のみのセクションを出さない。
     let unmatched = buildPopoverContent(
       catalog: catalog, query: "zzzz-no-hit", isDraft: false, isSubmitting: false,
       probeStatuses: failed, quotas: [agyQuota])

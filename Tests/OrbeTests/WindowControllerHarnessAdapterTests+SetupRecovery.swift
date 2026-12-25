@@ -4,18 +4,11 @@ import XCTest
 
 @testable import Orbe
 
-/// 非未導入アダプタ解決エラー（`.adapterSetupRequired`）に対する設定パレット経由の回復トリガ
-/// （管理導入修復 `.adapterAvailable`・`.saved` の `failedKind == nil` → `s1.kind` フォールバック・
-/// `uninstall` 後の `ShellPATH` 回復）を実 `WindowController` で結合検証する。
 extension WindowControllerHarnessAdapterTests {
-  /// 管理導入物破損で `.adapterSetupRequired` 停止した `.fresh`（遷移元）と、`failedKind == nil` を経由する
-  /// `.saved`（前面、`s1.kind` フォールバック）が、管理導入修復完了（`.adapterAvailable`）で自動再接続することを守る。
   func testAdapterSetupRequiredManagedInstallRepairAndSavedNilKindFallbackAutoRetry() throws {
-    let codexDir = try harnessAdaptersFolder().appendingPathComponent("codex", isDirectory: true)
-    try FileManager.default.createDirectory(at: codexDir, withIntermediateDirectories: true)
-    try Data("{broken".utf8).write(to: codexDir.appendingPathComponent("current.json"))
+    try breakManagedCodexAdapter()
 
-    let transport = makeCodexFakeACPTransport()
+    let transport = try makeCodexFakeACPTransport()
     let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
     HarnessAdapterHTTPTransportFactory.makeOverride = { transport }
     defer { HarnessAdapterHTTPTransportFactory.makeOverride = prevFactory }
@@ -45,7 +38,6 @@ extension WindowControllerHarnessAdapterTests {
     let savedBody = try XCTUnwrap(wc.current.tabs[1].harnessBody)
     waitForAdapterSetupRequired(body: savedBody, kind: .codex, ".saved タブが管理導入破損停止")
 
-    // .saved の failedKind == nil（.unsafeManagedPath 経由）でも s1.kind == .codex へフォールバックする。
     guard case .saved(let savedConv, _) = savedBody.binding else {
       return XCTFail(".saved 状態を期待: \(savedBody.binding)")
     }
@@ -60,15 +52,13 @@ extension WindowControllerHarnessAdapterTests {
     wc.harnessAdapterCoordinator.install(kind: .codex)
     pumpMain(until: { !wc.harnessAdapterCoordinator.hasActiveOperations }, "codex 管理導入修復完了")
 
-    waitForDeliveredLive(body: freshBody, contains: "修復完了後送信", ".fresh が .adapterAvailable で再接続")
+    waitForDeliveredLive(body: freshBody, contains: "修復完了後送信", ".fresh が再接続")
     pumpMain(
       until: {
         if case .live = savedBody.binding { true } else { false }
       }, "failedKind == nil の .saved も s1.kind フォールバックで自動再接続する")
   }
 
-  /// 破損管理導入物を `uninstall` で削除して `ShellPATH` 解決へ回復すると自動再接続と
-  /// `Notice.uninstalled(autoRetried: true)` が発火し、未解決のままなら再接続せず `autoRetried: false` を立てる。
   func testUninstallRecoveryAutoRetriesWhenShellPATHResolvesAndSkipsWhenUnresolved() throws {
     let pathDir = TestScratch.caseDir.appendingPathComponent("uninstall-path", isDirectory: true)
     try FileManager.default.createDirectory(at: pathDir, withIntermediateDirectories: true)
@@ -77,8 +67,7 @@ extension WindowControllerHarnessAdapterTests {
     _ = try AdapterSupport.makeExecutable(
       in: pathDir, name: HarnessAgentKind.claude.pathExecutable, body: claudeBody)
     let testPath = "\(pathDir.path):/usr/bin:/bin"
-    AppStatePersistence.save(AppStateFile(cachedShellPath: testPath, preferredLanguage: "ja"))
-    ShellPATH.shared = ShellPATH(probe: { testPath })
+    AdapterSupport.useShellPath(testPath)
 
     for kind: HarnessAgentKind in [.claude, .codex] {
       let dir = try harnessAdaptersFolder().appendingPathComponent(kind.rawValue, isDirectory: true)
@@ -94,7 +83,6 @@ extension WindowControllerHarnessAdapterTests {
       wc.finalizeHarnessForTermination()
     }
 
-    // 1. claude: 破損管理導入を削除して ShellPATH 解決へ回復 → 自動再接続・初回入力送信・autoRetried == true。
     let claudeOpened = try XCTUnwrap(
       wc.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say uninstall-recovered", selects: true))
@@ -110,7 +98,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(
       wc.harnessAdapterCoordinator.noticeByKind[.claude], .uninstalled(autoRetried: true))
 
-    // 2. codex: ShellPATH に実行体が無く未解決のまま → 再接続せず autoRetried == false・未導入として停止を維持。
     wc.dismissPalette()
     try wc.harnessConfigStore.recordManualSelection(kind: .codex, model: nil)
     let codexOpened = try XCTUnwrap(
@@ -134,7 +121,13 @@ extension WindowControllerHarnessAdapterTests {
       codexBodyState.hostView.streamModel?.composer.draft, "!say still-broken", "入力欄の初回入力は送らずに残す")
   }
 
-  private func waitForAdapterSetupRequired(
+  func breakManagedCodexAdapter() throws {
+    let codexDir = try harnessAdaptersFolder().appendingPathComponent("codex", isDirectory: true)
+    try FileManager.default.createDirectory(at: codexDir, withIntermediateDirectories: true)
+    try Data("{broken".utf8).write(to: codexDir.appendingPathComponent("current.json"))
+  }
+
+  func waitForAdapterSetupRequired(
     body: HarnessTabBody, kind: HarnessAgentKind, _ message: String
   ) {
     pumpMain(

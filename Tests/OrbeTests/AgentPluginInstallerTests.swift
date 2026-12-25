@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// パッケージのプラグイン名の導出規則（`AgentPluginInstaller.pluginName(in:)`）、中身の指紋、
-/// `run` の完了順序を固定する（同梱の install.sh の規則と時限は `AgentPluginInstallerTests+BundledScript.swift` が固定する）。
-/// 名前はビルド時にチャネルから導出されるため Swift には焼けず、`plugins/` 直下の唯一の
-/// サブディレクトリ名として読む。この 1 つの名前を marketplace 登録と channel の置き場所が
-/// 共有するので、曖昧なパッケージでは nil を返す（誤った名前で登録しない）。
 final class AgentPluginInstallerTests: OrbeTestCase {
   var pkg: URL!
 
@@ -26,38 +21,29 @@ final class AgentPluginInstallerTests: OrbeTestCase {
     }
   }
 
-  /// `plugins/` が無い・空なら名前は決まらない。
   func testMissingOrEmptyPluginsDirectoryIsNil() throws {
     XCTAssertNil(AgentPluginInstaller.pluginName(in: pkg), "plugins/ が無い")
     try makePluginsDir()
     XCTAssertNil(AgentPluginInstaller.pluginName(in: pkg), "plugins/ が空")
   }
 
-  /// 2 つ在ればどちらが自分の名前か決まらない。
   func testMultipleSubdirectoriesAreNil() throws {
     try makePluginsDir(subdirectories: ["orbe-agent", "orbe-agent-dev"])
     XCTAssertNil(AgentPluginInstaller.pluginName(in: pkg))
   }
 
-  /// ディレクトリでない唯一のエントリはプラグインではない。
   func testSoleFileIsNil() throws {
     try makePluginsDir()
     try Data().write(to: pkg.appendingPathComponent("plugins/README"))
     XCTAssertNil(AgentPluginInstaller.pluginName(in: pkg))
   }
 
-  /// 隠しファイルは数に入れない。`build-app.sh` はワーキングツリーをそのままコピーするので、
-  /// Finder が置いた `.DS_Store` がパッケージに載りうる。数えると名前が引けなくなり導入が丸ごと死ぬ。
   func testHiddenFilesAreIgnored() throws {
     try makePluginsDir(subdirectories: ["orbe-agent-dev"])
     try Data().write(to: pkg.appendingPathComponent("plugins/.DS_Store"))
     XCTAssertEqual(AgentPluginInstaller.pluginName(in: pkg), "orbe-agent-dev")
   }
 
-  // MARK: - 中身の指紋
-
-  /// 指紋は「CLI に登録するもの」が変われば変わり、変わらなければ同じ。起動時の入れ直しはこれだけで
-  /// 決まるので、変化を見逃すと codex / agy に古いコピーが残り、変化の無い起動で拾うと毎回入れ直す。
   func testDigestTracksContentsPathsAndHiddenFiles() throws {
     try write("codex/orbe-agent-dev/.codex-plugin/plugin.json", "{}")
     try write("plugins/orbe-agent-dev/channel", "dev.orbe.app.dev\n")
@@ -85,11 +71,6 @@ final class AgentPluginInstallerTests: OrbeTestCase {
     try Data(text.utf8).write(to: url)
   }
 
-  // MARK: - run の完了順序
-
-  /// `pkg` を install.sh の置き場にして `run` を回し、届いた Event と完了を届いた順に記録する。
-  /// 完了は "complete" として同じ列に積むので、取りこぼしと順序を 1 本の列で検証できる。
-  /// `whileRunning` は、プロセスを起動した後、完了を待つ前に、そのプロセスを引数に受けて実行される。
   func runInstaller(
     script: String?, shellPATH: String = "/usr/bin:/bin",
     limits: AgentPluginInstaller.TimeLimits = .init(),
@@ -119,10 +100,6 @@ final class AgentPluginInstallerTests: OrbeTestCase {
     return log
   }
 
-  /// stdout に出した行が 1 つ残らず `onEvent` に届いてから `onComplete` が来る。
-  /// 呼び出し側は完了時点で失敗の有無を判定するので、最後の行（＝最後の CLI の成否）を
-  /// 落とすと失敗を見逃す。パイプのバッファを超える量を一気に吐かせ、読み取りのチャンク境界
-  /// （行の途中で切れる）を跨いで 1 行も欠けないことを見る。
   func testAllLinesArriveBeforeCompletion() throws {
     let count = 5000
     let log = try runInstaller(
@@ -139,8 +116,6 @@ final class AgentPluginInstallerTests: OrbeTestCase {
     XCTAssertEqual(log.last, "complete")
   }
 
-  /// 完了の起点はプロセスの終了ではなく stdout の読み切り。プロセスが先に終わっても、
-  /// stdout を持ったままの子が出した行は届き、その後で完了が来る（終了で打ち切ると落ちる行）。
   func testLineWrittenAfterExitStillArrivesBeforeCompletion() throws {
     let gate = pkg.appendingPathComponent("gate")
     let log = try runInstaller(
@@ -159,7 +134,6 @@ final class AgentPluginInstallerTests: OrbeTestCase {
     XCTAssertEqual(log, ["start agy", "ng agy", "complete"])
   }
 
-  /// 改行で終わらない最後の行も 1 行として届く（EOF が行の終わり）。
   func testTrailingLineWithoutNewlineArrives() throws {
     let log = try runInstaller(
       script: """
@@ -169,7 +143,6 @@ final class AgentPluginInstallerTests: OrbeTestCase {
     XCTAssertEqual(log, ["start agy", "ng agy", "complete"])
   }
 
-  /// 1 行も出さずに終わっても完了は届く（呼び出し側の「導入中」が残らない）。
   func testMissingScriptStillCompletes() throws {
     XCTAssertEqual(try runInstaller(script: nil), ["complete"])
   }

@@ -3,15 +3,8 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree パレットの入力欄のキーの入口 `WorktreePaletteFieldKeys.handle` に、キーストローク 1 回分の値を直接渡して、一覧の画面・
-/// 左レール・ベースを選ぶ画面のキーが意図した操作になり、入力欄から焦点を逃がさないよう握ることを固定する。
-///
-/// 壊れると何が起きるか: ⇧⇥ が起動先を回す・⇥ がベースを回す。⇥・⇧⇥ で焦点が入力欄から外へ逃げて、↑↓ と打鍵が効かなくなる。
-/// 文字を打っている途中の ← が文字カーソルでなく左レールへ移る、左レールで行が動く、`[` が打てない。ベースを選ぶ画面の esc で
-/// ベースが変わる、または一覧へ戻った後に入力欄が一覧のキーを受けない。
 @MainActor
 final class WorktreePaletteFieldKeyTests: OrbeTestCase {
-  /// キー 1 打を入口へ渡し、握る（入力欄へ届けない）ことを確かめる。
   private func send(
     _ key: KeyEquivalent, _ modifiers: EventModifiers = [], to model: WorktreePaletteModel,
     file: StaticString = #filePath, line: UInt = #line
@@ -21,7 +14,6 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
       "握る（入力欄へ届けない）", file: file, line: line)
   }
 
-  /// 作成行の選択中、⇧⇥ はベースだけを回し、⇥ は起動先だけを回す。
   func testShiftTabCyclesTheBaseAndTabCyclesTheTarget() {
     let model = DesignSceneFixtures.worktreePaletteNewBranchModel()
     XCTAssertEqual(model.selectedBaseChoice?.role, .previous, "前提: 作成行・初めは前回")
@@ -38,7 +30,6 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
     XCTAssertEqual(model.selectedBaseChoice?.role, .current, "焦点は入力欄に残り、続けて効く")
   }
 
-  /// ベースを選ぶ画面の esc は選ばずに一覧へ戻り、ベースは変わらない。入力欄は一覧のキーを受け直す。
   func testEscapeFromTheBasePickerKeepsTheBaseAndTheFieldStillWorks() {
     let model = DesignSceneFixtures.worktreePaletteBasePickerModel()
     XCTAssertEqual(model.mode, .basePicker, "前提: ベースを選ぶ画面")
@@ -52,7 +43,6 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
     XCTAssertEqual(model.selectedBaseChoice?.role, .defaultBranch, "⇧⇥ が効く")
   }
 
-  /// ベースを選ぶ画面の ⇥・⇧⇥ は何もせずに握る（焦点を入力欄から逃がさない）。
   func testTabAndShiftTabInTheBasePickerKeepTheFocusInTheField() {
     let model = DesignSceneFixtures.worktreePaletteBasePickerModel()
     XCTAssertEqual(model.mode, .basePicker, "前提: ベースを選ぶ画面")
@@ -63,9 +53,6 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
     XCTAssertEqual(model.mode, .basePicker, "ベースを選ぶ画面に留まる")
   }
 
-  // MARK: - 左レール
-
-  /// 検索欄が空の `←` で左レールへ移り、`↑↓` がカテゴリを替え（行は動かない）、`→` で一覧へ戻る。
   func testLeftArrowOnAnEmptyFieldMovesToTheRail() {
     let model = DesignSceneFixtures.worktreePaletteModel()
 
@@ -84,7 +71,6 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
     XCTAssertEqual(model.activePane, .list)
   }
 
-  /// 文字を打っている間の `←` `→` は文字カーソルの移動に使う（入力欄へ通す）。
   func testArrowsMoveTheTextCursorWhileTheFieldHasText() {
     let model = DesignSceneFixtures.worktreePaletteFilteredModel()
     XCTAssertEqual(
@@ -94,8 +80,6 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
     XCTAssertEqual(model.activePane, .list)
   }
 
-  /// 左レールの間は行に作用する操作が効かない（⇧⇥ でベースが回らない・← で文字カーソルも動かない）。`↵` は
-  /// 一覧へ移るだけで、文字は入力欄へ通して一覧へ戻る。
   func testTheRailIgnoresRowOperations() {
     let model = DesignSceneFixtures.worktreePaletteModel()
     var executed = 0
@@ -128,7 +112,6 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
     XCTAssertEqual(model.activePane, .list, "打つと一覧へ戻る")
   }
 
-  /// `⌘[` / `⌘]` はペインに依らず前／次のカテゴリへ。修飾の無い `[` `]` は文字として入力欄へ通す。
   func testCommandBracketsSwitchTheCategory() {
     let model = DesignSceneFixtures.worktreePaletteModel()
     send(KeyEquivalent("]"), .command, to: model)
@@ -144,10 +127,6 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
     XCTAssertEqual(typing.category, .all)
   }
 
-  // MARK: - 上部フィルター
-
-  /// フィルター操作中は検索欄に文字があっても `←`/`→` でチップ移動（先頭 `←` で左レール・末尾 `→` は停止）し、
-  /// `↑` は停止、`Space` で切り替えて留まる（リピートは無視）。`↓` / `⌘↓` / `⌘]` で一覧へ戻る。
   func testFilterKeysMoveToggleAndReturnToListEvenWithQuery() {
     let model = DesignSceneFixtures.worktreePaletteIssuesModel()
     model.query = "2"
@@ -191,8 +170,6 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
     XCTAssertEqual(model.activePane, .list, "⌘] でカテゴリを替えると一覧へ戻る")
   }
 
-  /// フィルター操作中の修飾付き矢印・修飾付き `↵`・`⇧⇥`・`⌘I` は消費して無反応。`⇥` は起動先を巡回し、
-  /// 無修飾 `↵` はチップを切り替えて消費（リピートは無視）、`esc` は閉じる。修飾付き `Space`・通常文字は透過する。
   func testFilterKeysConsumeBlockedKeysAndPassThroughTextAndModifiedSpace() {
     let model = DesignSceneFixtures.worktreePaletteIssuesFilterFocusModel()
     var dismissed = 0

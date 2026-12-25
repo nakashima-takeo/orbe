@@ -5,13 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 浮遊コンポーザーカードを支えるモデル層・ビュー層の契約（完了メタ行の生成条件と所要時間の繰り上がり、
-/// 表示内容の消去でのライブ表示の畳み、確認待ち到着時の入力欄折りたたみ、確認待ち中のツールバー非表示と
-/// 予約入力行の表示条件、経過秒・状態表示の整形）を守る。
-///
-/// 壊れると何が起きるか。完了メタが途中完了や子待ちの区切りにも出る、`60.0s` のような繰り上がり表記が出る。
-/// 進行中表示や生成中キャレットが消えない。確認要求の到着で、入力中の下書きや IME 変換中の文字が
-/// 入力欄ごと畳まれて画面から消える。子セッション閲覧中の入力欄で送信先がメイン会話だと分からない。
 @MainActor
 final class HarnessComposerCardTests: OrbeTestCase {
   override func setUpWithError() throws {
@@ -20,8 +13,6 @@ final class HarnessComposerCardTests: OrbeTestCase {
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
   }
 
-  /// 所要時間は 1 分未満を 0.1 秒単位、1 時間未満を分秒、それ以上を時分で表し、丸めの繰り上がりで
-  /// `60.0s` や `60m` を出さない。
   func testTurnDurationFormatCarriesRoundingIntoNextUnit() {
     let cases: [(Int, String)] = [
       (-5, "0.0s"),
@@ -37,8 +28,6 @@ final class HarnessComposerCardTests: OrbeTestCase {
     }
   }
 
-  /// 完了メタ行は待ち条件なし・報告保留なしの着地完了だけに出し、途中待ち完了は作業区間を分断しない透過、
-  /// メタ未記録の通常着地完了は区間境界にする。
   func testTurnMetaAppearsOnlyForLandedCompletionWithRecordedMeta() {
     let meta = HarnessTurnMeta(kind: .claude, model: "claude-opus-4-6", durationMs: 14_240)
     let landed = HarnessStreamEntryMapper.mapOutcomeEntry(
@@ -88,8 +77,6 @@ final class HarnessComposerCardTests: OrbeTestCase {
     }
   }
 
-  /// 生成中のライブ接続が表示不能へ切り替わり表示内容を消去するとき、進行中表示と生成中キャレットの
-  /// 粗い真偽も畳む。
   func testUnavailableSwitchFromLiveStreamingClearsLiveCoarseFlags() throws {
     typealias Support = HarnessEngineTestSupport
     let hub = try Support.awaitMain { try await HarnessHub.start(Support.makeOptions()) }
@@ -120,8 +107,6 @@ final class HarnessComposerCardTests: OrbeTestCase {
     XCTAssertFalse(stream.isDisplayedStreaming, "表示不能への切替で生成中キャレットを消す")
   }
 
-  /// 問い合わせ 0→1 到着時、空の下書きかつ非変換なら確認カード単体へ畳み、下書きがあるか IME 変換中なら最小入力欄を保つ。
-  /// 下書きがある間は確認カードへ移っても畳まず、空かつ非変換で離脱すると再び畳まれ、全解消で通常入力欄へ戻る。
   func testInquiryArrivalCollapsesEmptyComposerButKeepsDraftOrCompositionExpanded() {
     let collapsing = Self.liveModel()
     collapsing.inquiries = [Self.permissionInquiry()]
@@ -155,7 +140,6 @@ final class HarnessComposerCardTests: OrbeTestCase {
     XCTAssertTrue(composing.showsComposerInput, "IME 変換中の到着では展開を保つ")
   }
 
-  /// 確認待ち中のコンポーザーカードはツールバーを描画せず、予約入力行は入力欄の有無によらず表示する。
   func testComposerCardViewHidesToolbarAndKeepsQueuedRowDuringInquiry() throws {
     enableSwiftUIAccessibility()
     let model = Self.liveModel()
@@ -177,7 +161,6 @@ final class HarnessComposerCardTests: OrbeTestCase {
     window.contentView = hosting
     defer { window.contentView = nil }
 
-    // 1. 通常時: ツールバー（承認ポリシーボタン）と予約入力行、入力欄が表示される。
     let normalNodes = try accessibilityNodes(in: window)
     let normalTexts = try accessibilityStaticTexts(in: window)
     XCTAssertNotNil(
@@ -185,7 +168,6 @@ final class HarnessComposerCardTests: OrbeTestCase {
     XCTAssertTrue(normalTexts.contains(queuedHeader), "通常時は予約入力行を表示する")
     XCTAssertNotNil(model.focusCoordinator.composerTextView?.window, "通常時は入力欄をマウントする")
 
-    // 2. 確認待ち・入力欄なし: 予約入力行だけを残し、ツールバーと入力欄は非表示。
     model.inquiries = [Self.permissionInquiry()]
     model.syncRuntimeSnapshot()
     let inquiryOnlyNodes = try accessibilityNodes(in: window)
@@ -195,7 +177,6 @@ final class HarnessComposerCardTests: OrbeTestCase {
     XCTAssertTrue(inquiryOnlyTexts.contains(queuedHeader), "入力欄が無くても予約入力行を表示する")
     XCTAssertNil(model.focusCoordinator.composerTextView?.window, "入力欄をマウントしない")
 
-    // 3. 確認待ち・最小入力欄展開中: 予約入力行と入力欄は表示されるが、ツールバーは引き続き非表示。
     model.inquiries = []
     model.syncRuntimeSnapshot()
     model.composer.updateDraftFromUser("/plan ")
@@ -209,7 +190,6 @@ final class HarnessComposerCardTests: OrbeTestCase {
     XCTAssertNotNil(model.focusCoordinator.composerTextView?.window, "最小入力欄展開中は入力欄をマウントする")
   }
 
-  /// 経過秒は 1 時間未満を `m:ss`、以上を `h:mm:ss` で表し、開始時刻より前の時刻は 0 に丸める。
   func testElapsedTimeFormat() {
     let start = Date(timeIntervalSinceReferenceDate: 0)
     XCTAssertEqual(HarnessElapsedTimeText.format(since: start, now: start), "0:00")
@@ -221,7 +201,6 @@ final class HarnessComposerCardTests: OrbeTestCase {
       HarnessElapsedTimeText.format(since: start, now: start.addingTimeInterval(-3)), "0:00")
   }
 
-  /// セッション短縮名は親を「メイン」（英語 `"Main"`）、子を無害化済みの役割名、役割が無ければ ID とする。
   func testSessionPresentationShortName() {
     let ja = LocalizationStore(language: .ja)
     let en = LocalizationStore(language: .en)
@@ -239,8 +218,6 @@ final class HarnessComposerCardTests: OrbeTestCase {
         id: "s3", isRoot: false, role: nil, localization: ja), "s3")
   }
 
-  /// 入力欄プレースホルダは、ライブ会話中の子・孫閲覧時は他セッションの稼働や確認待ちより優先して「メイン会話へ送信…」とし、
-  /// 非ライブ時は「接続後に入力できます」、親閲覧時は、送った文が予約になる間だけ予約入力用の案内にする。
   func testSubagentComposerPlaceholderPriority() throws {
     let ja = LocalizationStore(language: .ja)
     let sessions = [
@@ -280,7 +257,6 @@ final class HarnessComposerCardTests: OrbeTestCase {
       currentPlaceholder(), ja.string(.harnessComposerPlaceholderSubagent),
       "ライブ会話中の子閲覧時は他セッション稼働中でも「メイン会話へ送信…」を優先表示する")
 
-    // 確認待ち中（下書きありで最小入力欄展開時）も子閲覧時は「メイン会話へ送信…」が予約入力より優先される。
     model.composer.updateDraftFromUser("確認後の指示")
     model.inquiries = [Self.permissionInquiry()]
     model.syncRuntimeSnapshot()

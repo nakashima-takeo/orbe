@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// カード直結の統合モデルポップオーバー。全 3 CLI の候補を 1 つの検索欄で絞り込み、同一 CLI はモデル切替、
-/// 別 CLI は親ハンドオフとして `HarnessModelPaletteTarget` へ確定する。
 @MainActor
 @Observable
 final class HarnessModelPaletteModel {
@@ -33,16 +31,12 @@ final class HarnessModelPaletteModel {
   private var policyRevision: UInt64
 
   var onDismiss: (() -> Void)?
-  /// 前面に居るあいだ `true`。閉じたあとに届いた切替結果は確定時に作った受け口へ回す。
   var isFront: () -> Bool = { true }
-  /// 確定の時点で、閉じたあとに完了した切替の結果の受け口を作る（その時点の状態を受け口が覚える）。
   var makeDetachedResultRoute: (() -> (HarnessModelTargetResult) -> Void)?
 
   @ObservationIgnored private let localization: LocalizationStore
-  /// 同期の適用中か（適用が起こす投影の更新から `sync()` へ再入させない）。
   @ObservationIgnored private var isApplyingSync = false
 
-  /// 対象が既に消えている（`readState() == nil`）ときは `nil`。
   init?(
     workspaceId: UUID,
     tabId: Int,
@@ -82,7 +76,6 @@ final class HarnessModelPaletteModel {
 
   func focus() { focusToken &+= 1 }
 
-  /// 対象の状態・カタログ（候補・現在の CLI）・利用枠・判定材料・モデル候補の取得状態へ追従する。
   func sync() {
     guard !isApplyingSync else { return }
     guard let next = target.readState() else {
@@ -105,15 +98,11 @@ final class HarnessModelPaletteModel {
     rebuild(.preserve)
   }
 
-  /// モデル候補を取得する（結果は取得状態とキャッシュの変化を受けた `sync()` で一覧へ反映する）。
   func fetchModels(for kind: HarnessAgentKind, force: Bool) {
     guard let store = target.modelProbeStore else { return }
-    Task { @MainActor in _ = await store.fetchModels(for: kind, force: force) }
+    Task { @MainActor in _ = await store.fetchModelsAfterInstall(for: kind, force: force) }
   }
 
-  /// モデルポップオーバー表示中の `⌘R` による候補取得・再取得。
-  /// 選択行の CLI が取得／再取得対象ならその CLI のみ（取得中なら何もしない）、それ以外は表示中の未取得 CLI を優先し、
-  /// 未取得が無く未選択のときだけ表示中の再取得可能 CLI を再取得する。
   @discardableResult
   func fetchModelsFromKeyboard() -> [HarnessAgentKind] {
     guard !isSubmitting else { return [] }
@@ -141,8 +130,6 @@ final class HarnessModelPaletteModel {
     for kind in refetchTargets { fetchModels(for: kind, force: true) }
     return refetchTargets
   }
-
-  // MARK: - 選択
 
   private var selectableIds: [String] {
     content.rows.filter { $0.isEnabled && $0.action != nil }.map(\.id)
@@ -174,8 +161,6 @@ final class HarnessModelPaletteModel {
     selection.value = id
     activate()
   }
-
-  // MARK: - 確定
 
   func activate() {
     guard !isSubmitting, let id = selection.value,
@@ -225,7 +210,6 @@ final class HarnessModelPaletteModel {
     }
   }
 
-  /// 切替結果を反映する（閉じたあとに完了した切替を、開き直した前面のポップオーバーが受けるときも通る）。
   func applyExternalResult(_ result: HarnessModelTargetResult) {
     switch result {
     case .switched:
@@ -237,8 +221,6 @@ final class HarnessModelPaletteModel {
       rebuild(.preserve)
     }
   }
-
-  // MARK: - 組み立て
 
   private func rebuild(_ mode: PlacementMode) {
     let anchor = selection.value
@@ -252,7 +234,6 @@ final class HarnessModelPaletteModel {
     let rows = content.rows
     let enabled = rows.filter { $0.isEnabled && $0.action != nil }
     let firstAuto = enabled.first(where: \.isAutoSelectable)?.id
-    // ドラフトで現在行が無い（未導入の CLI を選択中）ときは選択なしで開き、他の CLI へ誤って確定させない。
     let restingSelection =
       enabled.first(where: \.isCurrent)?.id ?? (target.isDraft ? nil : firstAuto)
     switch mode {
@@ -261,7 +242,6 @@ final class HarnessModelPaletteModel {
     case .queryChange:
       selection.value = query.isEmpty ? restingSelection : firstAuto
     case .preserve:
-      // 切替中は全行が止まるが、拒否されたら同じ候補を再送信できるよう確定した行に選択を残す。
       let keepsAnchor = isSubmitting ? rows : enabled
       if let anchor, keepsAnchor.contains(where: { $0.id == anchor }) {
         selection.restore(anchor)

@@ -3,7 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 写像テスト群が共有するセッション要約・写像コンテキスト・ログ取り出しの補助。
 extension HarnessStreamStateAndMappingTests {
   func makeSummary(
     id: String,

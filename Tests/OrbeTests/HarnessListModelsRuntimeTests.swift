@@ -4,17 +4,10 @@ import XCTest
 
 @testable import Orbe
 
-/// `ListModels` の応答（CLI ごとの利用可否・モデル候補・モデルに効く枠と上限到達・温存・退避しきい値・利用枠）と、
-/// フォールバックの判定材料の変更を 1 つの口へ集める配信を、本物のランタイムの結線と呼び出し元 workspace の設定で守る。
-///
-/// 壊れると何が起きるか: エージェントが別 workspace のアダプタ設定で一覧を受け取る、未取得の CLI の候補が空のまま
-/// 返る、上限に達したモデルや温存中のモデルを使える扱いで子エージェントに選ぶ。温存や使用量が変わっても
-/// フッター帯・`⌘M`・全候補不可バナーが古い判定のまま残る。
 @MainActor
 final class HarnessListModelsRuntimeTests: OrbeTestCase {
   private let workspace = UUID()
 
-  /// 呼び出し元 workspace のカスタムコマンドで未取得の CLI の候補を取得し、各モデルに効く枠と上限到達を添えて返す。
   func testListModelsFetchesWithCallerWorkspaceSettingsAndMarksExhaustedModels() throws {
     let provider = StubHarnessModelProbeProvider()
     HarnessModelProbeProviderFactory.makeOverride = { provider }
@@ -66,7 +59,6 @@ final class HarnessListModelsRuntimeTests: OrbeTestCase {
     XCTAssertEqual(codex["quota"]?["state"], .string("loaded"))
   }
 
-  /// 各モデルに温存・退避しきい値への到達・利用可否を添え、CLI ごとに温存中のプール、応答全体に切替条件を返す。
   func testListModelsReportsReservationThresholdAndAvailabilityPerModel() throws {
     let provider = StubHarnessModelProbeProvider()
     HarnessModelProbeProviderFactory.makeOverride = { provider }
@@ -122,8 +114,6 @@ final class HarnessListModelsRuntimeTests: OrbeTestCase {
     XCTAssertEqual(pools.map { $0["thresholdReached"] }, [.bool(true), .bool(false)])
   }
 
-  /// 優先順・温存・使用量・切替条件・アダプタ構成の変更は 1 つの口で購読リビジョンを進めて理由を伝え、
-  /// 判定に効かない直近の手動選択の記録では進めない。
   func testFallbackPolicyChangesAreDeliveredThroughSingleSignal() throws {
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
     defer { runtime.finalizeForTermination() }
@@ -159,7 +149,6 @@ final class HarnessListModelsRuntimeTests: OrbeTestCase {
         }
       ),
       (.settings, { runtime.notifyFallbackSettingsChanged() }),
-      (.adapterConfiguration(.agy), { runtime.invalidateAdapterConfiguration(for: .agy) }),
     ]
     for (expected, change) in changes {
       let before = reasons.count
@@ -169,8 +158,6 @@ final class HarnessListModelsRuntimeTests: OrbeTestCase {
     XCTAssertEqual(runtime.policySignals.revision, start + UInt64(reasons.count))
   }
 
-  /// 前面 workspace と異なるカスタムコマンドを持つ workspace から呼んでも、モデル候補と利用枠の取得はどちらも
-  /// 呼び出し元 workspace の実効コマンドで、利用できる CLI だけを対象に行う。
   func testListModelsFetchesModelsAndQuotaOnlyForAvailableCLIsWithCallerCommand() throws {
     let modelProvider = StubHarnessModelProbeProvider()
     let usageProvider = StubHarnessUsageProvider()

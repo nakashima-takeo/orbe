@@ -5,14 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessRuntime` の弱参照失効時 fail-closed・起動時 1 回限りの旧世代回収、
-/// `HarnessAdapterManager.hasActiveTasks` を含む `AppDelegate` の遅延終了ゲート・両 DB ロック解放、
-/// およびハーネスタブ 0 枚の workspace 削除での `harnessConfigStore` 孤立設定回収を守る。
-///
-/// 壊れると何が起きるか。`hubRegistry` 解放後に `prune` が使用中世代を誤削除する。
-/// 起動時回収が外部通信や空ディレクトリ作成を起こすか多重起動する。
-/// アダプタ管理タスク実行中の終了が早抜けして破損導入物を残す。
-/// ハーネスタブを閉じた後に workspace を消すと孤立設定行が DB に永久残留し、DB 不達で workspace 削除まで詰まる。
 @MainActor
 final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -36,12 +28,9 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     return WindowController(window: OrbeWindowFake())
   }
 
-  /// 起動時 `pruneUnusedAdaptersOnLaunch()` が `adapters/` 不在時は無作成・無通信で終え、
-  /// 旧世代回収を最大 1 回だけ実行すること、および `hubRegistry` 弱参照失効時の fail-closed（`true`）を守る。
   func testLaunchPruneRunsOnceWithoutNetworkAndWeakRegistryFailsClosed() throws {
     let adaptersDir = try harnessAdaptersFolder()
 
-    // 1. adapters/ 不在時はディレクトリを作らず外部通信ゼロで完了。
     let emptyRuntime = HarnessRuntime.open(for: .absentOrEmpty)
     let emptyTask = try XCTUnwrap(emptyRuntime.pruneUnusedAdaptersOnLaunch())
     Support.awaitMainVoid { await emptyTask.value }
@@ -50,7 +39,6 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
       FileManager.default.fileExists(atPath: adaptersDir.path),
       "adapters/ 不在時は起動時 prune でディレクトリを作成しない")
 
-    // 2. 初回のみ旧世代を回収し、2 回目の呼出は nil を返して追加回収しない。
     try AdapterSupport.seedManagedBinary(
       in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
     let firstStale = adaptersDir.appendingPathComponent(
@@ -75,7 +63,6 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
       FileManager.default.fileExists(atPath: secondStale.path),
       "2 回目の呼出では追加回収しない")
 
-    // 3. hubRegistry 弱参照失効後は isKindInUse が安全側（true）に倒れ旧世代を削除しない。
     onceRuntime.finalizeForTermination()
     var ownedRuntime: HarnessRuntime? = HarnessRuntime.open(for: .absentOrEmpty)
     let leakedManager = try XCTUnwrap(ownedRuntime).adapterManager
@@ -91,7 +78,6 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
       FileManager.default.fileExists(atPath: secondStale.path),
       "hubRegistry 失効時は fail-closed（true）で旧世代を保護する")
 
-    // 対の検証: 生存中 hubRegistry なら未使用 false となり同じ stale 世代を回収できる。
     let liveRuntime = HarnessRuntime.open(for: .absentOrEmpty)
     defer { liveRuntime.finalizeForTermination() }
     XCTAssertFalse(liveRuntime.adapterManager.isKindInUse(.claude))
@@ -103,8 +89,6 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
       "対の検証: 生存中 hubRegistry では同じ旧世代が回収される")
   }
 
-  /// 生存ハブ 0 件でも `HarnessAdapterManager.hasActiveTasks` が真なら `AppDelegate` が確認なしで
-  /// `.terminateLater` に移行し、タスク回収後に `reply(true)` を 1 回だけ返し、終了時に両 DB ロックを解放する。
   func testAppDelegateDefersQuitForActiveAdapterTaskAndReleasesBothDBLocks() throws {
     let gate = AsyncGate()
     let previousFactory = HarnessAdapterHTTPTransportFactory.makeOverride
@@ -165,8 +149,6 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     XCTAssertTrue(reopenedConfig.isAvailable, "終了時に設定 DB の排他ロックが解放される")
   }
 
-  /// ハーネスタブ 0 枚の workspace 削除でも `harnessConfigStore` の当該 workspace 設定行が回収され、
-  /// 他 workspace と global は維持され、削除拒否時は消えず、DB 利用不可でも workspace 削除自体は完走する。
   func testCloseWorkspaceDeletesHarnessConfigWithoutHarnessTabsAndSurvivesUnavailableDB() throws {
     let dirA = TestScratch.caseDir.appendingPathComponent("ws-a", isDirectory: true)
     let dirB = TestScratch.caseDir.appendingPathComponent("ws-b", isDirectory: true)
@@ -192,7 +174,6 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     try wc.harnessConfigStore.setInstruction("drop-rule", scope: .workspace(dropId))
     try wc.harnessConfigStore.setInstruction("keep-rule", scope: .workspace(keepId))
 
-    // ハーネスタブ 0 枚の workspace 削除で当該 workspace 設定だけ回収される。
     wc.closeWorkspace(1, origin: .controlAPI)
     XCTAssertNil(wc.harnessConfigStore.snapshot().fallback.workspaceRoleChains[dropId]?["reviewer"])
     XCTAssertNil(wc.harnessConfigStore.instruction(scope: .workspace(dropId)))
@@ -204,10 +185,8 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
       wc.harnessConfigStore.snapshot().fallback.globalRoleChains["reviewer"], assignment)
     XCTAssertEqual(wc.harnessConfigStore.instruction(scope: .global), "global-rule")
 
-    // 削除が拒否される場合（範囲外・Home workspace・最後の通常 workspace）は設定が誤回収されない。
     try assertRemovalBlockerPreservesWorkspaceConfig(in: wc, assignment: assignment)
 
-    // DB 利用不可でも workspace 削除自体は失敗しない。
     _ = wc.createWorkspace(name: "extra", rootPath: dirB.path)
     wc.harnessConfigStore.close()
     XCTAssertFalse(wc.harnessConfigStore.isAvailable)
@@ -218,8 +197,6 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
 }
 
 extension HarnessRuntimeAndTerminationTests {
-  /// 会話 DB または設定 DB の排他ロックを取得できない後発 `HarnessRuntime` では、
-  /// `pruneUnusedAdaptersOnLaunch()` が `nil` を返して旧世代・`.staging` に一切触れない。
   func testLaunchPruneFailsClosedWhenEitherDatabaseLockIsUnavailable() throws {
     let adaptersDir = try harnessAdaptersFolder()
     try AdapterSupport.seedManagedBinary(
@@ -231,7 +208,6 @@ extension HarnessRuntimeAndTerminationTests {
     try FileManager.default.createDirectory(at: staleGen, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: stagingEntry, withIntermediateDirectories: true)
 
-    // 1. 会話 DB ロック競合時は nil を返し、旧世代・.staging に触れない。
     do {
       let convBlocker = HarnessConversationStore.open(pruneOnOpen: false)
       defer { convBlocker.close() }
@@ -243,7 +219,6 @@ extension HarnessRuntimeAndTerminationTests {
       XCTAssertTrue(FileManager.default.fileExists(atPath: stagingEntry.path))
     }
 
-    // 2. 設定 DB ロック競合時も nil を返し、旧世代・.staging に触れない。
     do {
       let configBlocker = HarnessConfigStore.open()
       defer { configBlocker.close() }
@@ -255,7 +230,6 @@ extension HarnessRuntimeAndTerminationTests {
       XCTAssertTrue(FileManager.default.fileExists(atPath: stagingEntry.path))
     }
 
-    // 対の検証: 両 DB ロック取得可能なら起動時 prune が完走し旧世代・.staging とも回収される。
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
     defer { runtime.finalizeForTermination() }
     let task = try XCTUnwrap(runtime.pruneUnusedAdaptersOnLaunch())
@@ -264,8 +238,6 @@ extension HarnessRuntimeAndTerminationTests {
     XCTAssertFalse(FileManager.default.fileExists(atPath: stagingEntry.path))
   }
 
-  /// `.terminateLater` を経ない `finalizeForTermination()` でも、`adapterManager` の進行中タスクへ
-  /// 同期キャンセルが伝播する。
   func testFinalizeForTerminationCancelsActiveAdapterManagerTasksSynchronously() throws {
     let gate = AsyncGate()
     let previousFactory = HarnessAdapterHTTPTransportFactory.makeOverride
@@ -297,9 +269,6 @@ extension HarnessRuntimeAndTerminationTests {
     pumpMain(until: { finished }, "キャンセルされた fetch タスクが回収完了する")
   }
 
-  /// 会話 DB または設定 DB の排他ロックを取得できない後発 `HarnessRuntime` では、
-  /// `canMutateAdapters == false` となり `install`・`update`・`uninstall`・`pruneUnusedGenerations`
-  /// がすべて `.mutationUnavailable` / スキップで fail-closed され既存世代・`.staging` を破壊しない。
   func testAdapterMutationsFailClosedWhenEitherDatabaseLockIsUnavailable() throws {
     let adaptersDir = try harnessAdaptersFolder()
     try AdapterSupport.seedManagedBinary(
@@ -347,7 +316,6 @@ extension HarnessRuntimeAndTerminationTests {
         FileManager.default.fileExists(atPath: stagingEntry.path), "進行中 .staging を破壊しない")
     }
 
-    // 対の検証: 両 DB ロック取得可能なら canMutateAdapters == true。
     let liveRuntime = HarnessRuntime.open(for: .absentOrEmpty)
     defer { liveRuntime.finalizeForTermination() }
     XCTAssertTrue(liveRuntime.adapterManager.canMutateAdapters)

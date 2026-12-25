@@ -3,14 +3,9 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree パレットの行（`WorktreePaletteRow`）の幅の契約。
-///
-/// リストは行を個別に測るので、行が割り当て幅を越えると、その行だけがカードからはみ出して右端の印の
-/// 位置がそろわなくなる。縮みきった文字が 1 文字だけの欠片で残ると、「…」の無い読めない字が出る。
 @MainActor
 final class WorktreePaletteRowTests: OrbeTestCase {
 
-  /// 提案幅 `width` を与えたときにレイアウトが取る幅。
   private func renderedWidth<V: View>(_ view: V, width: CGFloat) -> CGFloat {
     NSHostingController(rootView: view).sizeThatFits(in: NSSize(width: width, height: 40)).width
   }
@@ -21,7 +16,6 @@ final class WorktreePaletteRowTests: OrbeTestCase {
       sections.flatMap(\.items).first { $0.label == "origin/feat/session-restore" })
   }
 
-  /// 名前と補足の合計にも満たない幅でも、行は割り当て幅を越えない（狭い窓でカードからはみ出さない）。
   func testRowNeverExceedsTheAllottedWidth() throws {
     let row = WorktreePaletteRow(
       item: try remoteBranchRow(), selected: false, listFocused: true, baseName: nil,
@@ -31,7 +25,6 @@ final class WorktreePaletteRowTests: OrbeTestCase {
     XCTAssertLessThanOrEqual(renderedWidth(row, width: allotted), allotted)
   }
 
-  /// 縮みうる文字は、「先頭 1 文字＋…」で読める幅があれば出し、無ければまったく出さない。
   func testTruncatingTextDrawsNothingRatherThanAFragment() {
     let slot = TruncatingSlot("feat: session restore") { Text($0) }
     let natural = renderedWidth(slot, width: 1000)

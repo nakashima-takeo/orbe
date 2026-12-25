@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ブランチの PR を引く段（`GitHubBranchPullRequestLookup`）。ブランチごとに GitHub 上の同一性と、
-/// PR の一覧（head がその同一性と等しいものだけ）または引けない理由を答え、リポジトリの台帳も返す。
-///
-/// 壊れると何が起きるか: 他人の fork の同名ブランチに立った PR がブランチに付く。引けない理由を取り違える
-/// （GitHub でないリポジトリを「確かめられない」と答える・gh の失敗を「PR が無い」と答える）。
 extension WorktreePaletteRemoteLedgerProviderTests {
   private func lookup(_ branches: Set<String>, cache: GitHubCache = GitHubCache()) throws
     -> GitHubBranchPullRequests
@@ -28,8 +23,6 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     return try XCTUnwrap(repo)
   }
 
-  /// 同一性が GitHub のブランチと決まれば、head がリポジトリまで含めてその同一性と等しい PR だけを返す。PR は、
-  /// 同一性のリポジトリを名指しして引き、fork でなければ問い合わせは 1 回。
   func testTheBranchAnswersItsIdentityAndOnlyItsOwnPullRequests() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r")
@@ -54,7 +47,6 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     XCTAssertEqual(calls("P"), ["me/r feat"])
   }
 
-  /// GitHub でないリポジトリは gh に問い合わせず、台帳も同一性も持たない。
   func testANonGitHubRepositoryIsNotGitHub() throws {
     XCTAssertTrue(git(["remote", "add", "origin", "https://gitlab.com/me/r.git"]).isSuccess)
     XCTAssertTrue(git(["branch", "feat"]).isSuccess)
@@ -67,8 +59,6 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     XCTAssertTrue(calls("H").isEmpty, "PR は問い合わせない")
   }
 
-  /// push 先の remote の正式名を確かめられないブランチは「確かめられない」で、PR を問い合わせない（「GitHub でない」と
-  /// 読まない）。
   func testABranchPushedToAnUnverifiedRemoteIsUnverified() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r")
@@ -84,7 +74,6 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     XCTAssertTrue(calls("H").isEmpty, "PR は問い合わせない")
   }
 
-  /// 問い合わせの失敗は、失敗の種類つきで、そのブランチだけに限られる。
   func testAFailedQueryCarriesTheFailureForThatBranchOnly() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r")
@@ -105,8 +94,6 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       .gitHub(GitHubBranchRef(repo: mine, branch: "other"), pullRequests: .success([])))
   }
 
-  /// push 先が fork なら、fork と親の両方を名指しして引き、作成日時の新しい順にまとめる——fork から親へ出した PR も、
-  /// fork の中の PR も、そのブランチの PR になる。
   func testAForkBranchAlsoAsksTheParentAndMergesByCreation() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r", parent: "up/r")
@@ -138,8 +125,6 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     XCTAssertEqual(pullRequests.map(\.number), [5, 9, 3])
   }
 
-  /// ブランチの PR を引く段は、worktree パレットの掃除が持つブランチの PR のキャッシュを書き換えない——掃除は gh の既定の
-  /// リポジトリから取った値で先に判定するので、問い合わせ先の違う（push 先と親の）値が混ざると、判定が描いた後に変わる。
   func testTheLookupLeavesTheCleansCachedPullRequestsAlone() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r", parent: "up/r")
@@ -160,8 +145,6 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     XCTAssertEqual(cache.entry(for: commonDir)?.branchPullRequests, ["feat": cleans])
   }
 
-  /// fork と親のどちらかの問い合わせが失敗すれば、そのブランチの答えは失敗——引けた側の PR だけで「無い」とも
-  /// 「これだけ」とも読ませない。
   func testAFailedQueryOnEitherSideFailsTheForkBranch() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r", parent: "up/r")
@@ -191,7 +174,6 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     }
   }
 
-  /// 作成ページの URL は push の後に GitHub が案内するもの。ブランチ名の `/` は残し、URL で意味を持つ文字はエンコードする。
   func testThePullRequestCreationURL() {
     XCTAssertEqual(
       GitHubBranchRef(repo: mine, branch: "feat/a#1").pullRequestCreationURL?.absoluteString,

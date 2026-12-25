@@ -5,12 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 下端ピン追従スクロール・ワンショット `scrollRequest` クリア・`animated` 分離・
-/// 送信時 `lastJumpedTurnIndex` 解除、および `localControlKey` / `dockKey` 全分類を守る。
 extension HarnessStreamNavigationAndKeyTests {
-  /// 下端ピン追従（既定ピン→即時追従、`jumpTurn` / `updateBottomPin(false)` で停止、
-  /// `updateBottomPin(true)` / 送信で再開・`lastJumpedTurnIndex` クリア）と
-  /// ワンショット `scrollRequest` 消費・セッション切替クリアを守る。
   func testBottomPinAutoScrollOneShotScrollRequestAndJumpCursorReset() throws {
     let sessions = [
       HarnessStreamSessionSummary(
@@ -33,7 +28,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertTrue(model.scrollTracker(for: "s1").isPinnedToBottom, "既定は下端ピン有効")
     model.updateNearBottom(true, in: "s1")
 
-    // 1. ピン中の追記は animated: false のワンショット要求を末尾固定アンカーへ発行し、consumeScrollRequest で消える。
     model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
     let autoReq = try XCTUnwrap(model.sessionStates["s1"]?.scrollRequest)
     XCTAssertEqual(autoReq.targetId, HarnessSessionStreamView.bottomAnchorId)
@@ -44,7 +38,6 @@ extension HarnessStreamNavigationAndKeyTests {
     model.consumeScrollRequest(serial: autoReq.serial, in: "s1")
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "一致 serial の消費でワンショットクリアされる")
 
-    // 2. jumpTurn は animated: true でピンを解除し、以後の追記では自動追従しない。
     model.jumpTurn(.previous)
     let jumpReq = try XCTUnwrap(model.sessionStates["s1"]?.scrollRequest)
     XCTAssertTrue(jumpReq.animated, "ターンジャンプは animated: true")
@@ -55,13 +48,11 @@ extension HarnessStreamNavigationAndKeyTests {
     model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "ピン解除中は追記で自動追従しない")
 
-    // 3. updateBottomPin(true) で追従再開し、自動追従時に lastJumpedTurnIndex もクリアされる。
     model.updateBottomPin(true, in: "s1")
     model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
     XCTAssertNotNil(model.sessionStates["s1"]?.scrollRequest)
     XCTAssertNil(model.scrollTracker(for: "s1").lastJumpedTurnIndex, "自動追従でジャンプカーソル解除")
 
-    // 4. セッション切替・手動スクロール開始で未消費 scrollRequest をクリアする。
     model.inspectSession("s2")
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "セッション切替で元セッションの要求をクリア")
     model.inspectSession("s1")
@@ -70,7 +61,6 @@ extension HarnessStreamNavigationAndKeyTests {
     model.markUserScrollStarted(in: "s1")
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "手動スクロール開始で要求をクリア")
 
-    // 5. jumpToBottom() は animated: true で末尾固定アンカーへ移動し下端ピンへ復帰する。
     model.jumpTurn(.previous)
     XCTAssertFalse(model.scrollTracker(for: "s1").isPinnedToBottom)
     model.jumpToBottom()
@@ -82,8 +72,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertNil(model.scrollTracker(for: "s1").lastJumpedTurnIndex)
   }
 
-  /// 実 `HarnessHub` への `submitComposer()`（`scrollToBottom`）で下端ピン復帰と
-  /// `lastJumpedTurnIndex` クリアが行われ、実 `HarnessSessionStreamView` マウントで要求が消費される。
   func testSubmitComposerScrollToBottomClearsLastJumpedTurnIndexAndViewConsumesRequest() throws {
     let hub = try Support.awaitMain { try await HarnessHub.start(Support.makeOptions()) }
     defer { Support.shutdown(hub) }
@@ -111,7 +99,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertFalse(submitReq.animated)
     XCTAssertEqual(submitReq.origin, .userJump, "送信直後の自動追従が明示移動の起点を消さない")
 
-    // 実 HarnessSessionStreamView の初期 onChange がワンショット要求を消費して nil に戻す。
     let window = OrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: 640, height: 320),
       styleMask: [.borderless], backing: .buffered, defer: false)
@@ -131,8 +118,6 @@ extension HarnessStreamNavigationAndKeyTests {
       timeout: Support.timeout, "ビューの onChange でワンショット scrollRequest が消費される")
   }
 
-  /// 実 `NSHostingView` で「下端ピン成立 → 非ユーザー成長でピン維持 → 手動スクロールでピン解除 →
-  /// 手動スクロールで下端復帰（`wasUser && newPhase == .idle`）」の一貫経路を守る。
   func testBottomPinNonUserGrowthPreservesPinThenManualScrollUnpins() throws {
     let sessions = [
       HarnessStreamSessionSummary(
@@ -148,17 +133,14 @@ extension HarnessStreamNavigationAndKeyTests {
     let (window, scrollView) = try mountStreamScrollWindow(model: model)
     defer { window.contentView = nil }
 
-    // 1. 下端ピンを成立させる（scrollManuallyToBottom で下端到達 → isAtBottom == true）。
     pinStreamToBottom(model: model, scrollView: scrollView, window: window)
     XCTAssertTrue(tracker.isPinnedToBottom)
 
-    // 2. 非ユーザー成長で contentSize が伸長し非下端へ移っても下端ピンを維持する。
     growStreamEntriesNonUser(
       model: model, sessions: sessions, initialEntries: initialEntries,
       scrollView: scrollView, window: window)
     XCTAssertTrue(tracker.isPinnedToBottom, "非ユーザー成長だけでは下端ピンを解除しない")
 
-    // 3. 非ユーザー成長直後の手動スクロール開始（.interacting 突入時点）で下端ピンが即座に解除される。
     tracker.lastJumpedTurnIndex = 0
     sendTrackpadScroll(to: scrollView, dy: 40, phase: .began)
     pumpMain(
@@ -172,7 +154,6 @@ extension HarnessStreamNavigationAndKeyTests {
     flush(window)
     XCTAssertFalse(tracker.isPinnedToBottom)
 
-    // 4. ピン解除後に下端方向へ手動スクロールして終了すると wasUser && newPhase == .idle で再ピンする。
     scrollManuallyToBottom(scrollView: scrollView, window: window)
     pumpMain(
       until: { tracker.isPinnedToBottom }, timeout: Support.timeout,
@@ -277,7 +258,6 @@ extension HarnessStreamNavigationAndKeyTests {
     }
   }
 
-  /// `localControlKey(for:)` の全分類＋余分修飾拒否、および `dockKey(for:)` の全分類＋修飾・範囲外拒否を守る。
   func testLocalControlKeyAndDockKeyClassificationAndModifierRejection() {
     XCTAssertEqual(HarnessStreamKeyAction.localControlKey(for: .key("\u{1b}", [])), .escape)
     XCTAssertEqual(HarnessStreamKeyAction.localControlKey(for: .key("\t", [])), .tab)

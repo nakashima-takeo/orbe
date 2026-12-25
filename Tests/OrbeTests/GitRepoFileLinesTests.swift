@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 1 つのファイルの差分の、追加と削除の行数（`GitRepo.lineCounts(of:in:)`）。実 git の一時リポジトリで数える。
-///
-/// 壊れると何が起きるか: 差分の見出しの `+6 −2` が git の数と食い違う——改行で終わる最後の行の後を 1 行に数える（未追跡の
-/// ファイルが毎回 1 多い）、未追跡のファイルに数が出ない、rename して直したファイルを全行の追加に数える、ステージ済みの
-/// 差分に作業ツリーだけの変更まで数える。
 @MainActor
 final class GitRepoFileLinesTests: OrbeTestCase {
   private func counts(_ temp: TempGitRepo, _ path: String, _ diff: GitFileDiff) -> GitLineCounts? {
@@ -20,8 +15,6 @@ final class GitRepoFileLinesTests: OrbeTestCase {
     return result ?? nil
   }
 
-  /// 作業ツリーの差分は index と比べ、未追跡のファイルは全行を追加に数える。どちらも改行で終わる最後の行の後は数えない。
-  /// 差分の無いファイルとバイナリのファイルは 0 行。
   func testTheWorkingTreeAndAnUntrackedFileCountAsGitDoes() throws {
     let temp = try TempGitRepo()
     try temp.write("a.txt", "one\ntwo\n")
@@ -38,8 +31,6 @@ final class GitRepoFileLinesTests: OrbeTestCase {
     XCTAssertEqual(counts(temp, "same.txt", .workingTree), GitLineCounts(added: 0, deleted: 0))
   }
 
-  /// 観測は index を書き換えない。stat だけ変わったファイル（同じ内容で mtime が違う）の作業ツリーの差分を数えても、
-  /// キャッシュの更新で index を書き直さないので、利用者の git が index.lock で落ちない。
   func testCountingTheWorkingTreeDoesNotRewriteTheIndex() throws {
     let temp = try TempGitRepo()
     let index = temp.root + "/.git/index"
@@ -51,7 +42,6 @@ final class GitRepoFileLinesTests: OrbeTestCase {
     XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: index)), before)
   }
 
-  /// ステージ済みの差分は HEAD と index の差だけを数え、rename したファイルは元のパスの版と比べる。
   func testAStagedRenameCountsAgainstTheOriginalPath() throws {
     let temp = try TempGitRepo()
     try temp.write("old.txt", "1\n2\n3\n4\n")
@@ -67,7 +57,6 @@ final class GitRepoFileLinesTests: OrbeTestCase {
       GitLineCounts(added: 1, deleted: 0))
   }
 
-  /// HEAD ↔ 作業ツリーの象限 1・2（`AD`・`U`/`A`/`AM`/`git add -N`・新規バイナリ）が実 git の行数と一致する。
   func testHeadToWorkingTreeCountsNewAndAbsentFilesAccurately() throws {
     let temp = try TempGitRepo()
     try temp.write("ad.txt", "ad1\nad2\n")
@@ -96,7 +85,6 @@ final class GitRepoFileLinesTests: OrbeTestCase {
       ])
   }
 
-  /// HEAD ↔ 作業ツリーの象限 3・4（`D`/`MD`/`RD`・`MM`・打ち消し・重編集 `RM`・`DU`）が実 git の行数と一致する。
   func testHeadToWorkingTreeCountsTrackedDeletionsEditsRenamesAndDUAccurately() throws {
     let temp = try TempGitRepo()
     try temp.write("m.txt", "1\n2\n3\n")
@@ -144,7 +132,6 @@ final class GitRepoFileLinesTests: OrbeTestCase {
       ])
   }
 
-  /// HEAD ↔ 作業ツリーの計測は index を書き換えず、変更なし既存ファイル・初回コミット前・ハイフン始まりパスでも正確に数える。
   func testHeadToWorkingTreeKeepsIndexUnchangedAndHandlesInitialCommitAndDashPaths() throws {
     let temp = try TempGitRepo()
     try temp.write("-orig.txt", "a\nb\n")
@@ -175,7 +162,6 @@ final class GitRepoFileLinesTests: OrbeTestCase {
         "-new.txt": GitLineCounts(added: 2, deleted: 0),
       ])
 
-    // 初回コミット前（HEAD 不在）のリポジトリでも A. / AM / AD / ? が実 git と一致する。
     let initial = try TempGitRepo(initialCommit: false)
     try initial.write("added.txt", "1\n2\n")
     XCTAssertTrue(initial.git(["add", "added.txt"]).isSuccess)
@@ -196,8 +182,6 @@ final class GitRepoFileLinesTests: OrbeTestCase {
       ])
   }
 
-  /// サブモジュールの通常ファイル置換（`DU`・テキスト/バイナリ）、rename（無変更・コミット移動・跡地配下ファイル共存）、
-  /// 新規ステージ済み追加（`A.`）が `GitStatus`・`RootFiles.fileDiff` 経由で実 git の行数と一致する。
   func testHeadToWorkingTreeCountsSubmoduleDUAndRenameAccurately() throws {
     let temp = try TempGitRepo()
     func addSubmodule(_ name: String) throws {
@@ -216,10 +200,8 @@ final class GitRepoFileLinesTests: OrbeTestCase {
     try addSubmodule("sub_move_old")
     XCTAssertTrue(temp.git(["commit", "-qm", "subs"]).isSuccess)
 
-    // 新規ステージ済みサブモジュール（HEAD=.absent, workingTree=.submodule → +1 -0）
     try addSubmodule("sub_added")
 
-    // サブモジュールを index から外して通常ファイルへ置換（DU: テキスト 2 行 → +2 -1、バイナリ → 0/0）
     XCTAssertTrue(temp.git(["rm", "--cached", "-q", "sub_du"]).isSuccess)
     try FileManager.default.removeItem(at: temp.url("sub_du"))
     try temp.write("sub_du", "line1\nline2\n")
@@ -227,7 +209,6 @@ final class GitRepoFileLinesTests: OrbeTestCase {
     try FileManager.default.removeItem(at: temp.url("sub_du_bin"))
     try Data([0x00, 0x01, 0x02, 0x00]).write(to: temp.url("sub_du_bin"))
 
-    // サブモジュールの無変更 rename（0/0）とコミット移動付き rename（+1 -1）
     XCTAssertTrue(temp.git(["mv", "sub_old", "sub_new"]).isSuccess)
     XCTAssertTrue(temp.git(["mv", "sub_move_old", "sub_move_new"]).isSuccess)
     try temp.write("sub_move_new/f.txt", "f2\n")
@@ -238,7 +219,6 @@ final class GitRepoFileLinesTests: OrbeTestCase {
       XCTAssertTrue(temp.git(args).isSuccess, "\(args)")
     }
 
-    // サブモジュール rename 跡地ディレクトリ配下に別ファイルがあっても合算されない。
     try FileManager.default.createDirectory(
       at: temp.url("sub_old"), withIntermediateDirectories: true)
     try temp.write("sub_old/Wrapper.swift", "1\n2\n3\n4\n5\n")
@@ -255,8 +235,6 @@ final class GitRepoFileLinesTests: OrbeTestCase {
       ])
   }
 
-  /// リビジョン範囲風パス（`..HEAD`）の `RM`/`DU`、ファイル名 `"-"`、ディレクトリ/FIFO 向け symlink、
-  /// 空ファイル・不在/ディレクトリの `--no-index`、`.gitignore` 対象の `git rm --cached` を安全かつ正確に数える。
   func testLineCountsHandlesSpecialPathsSymlinksAndIgnoredCachedRemoval() throws {
     let temp = try TempGitRepo()
     try temp.write("..HEAD", "h1\nh2\n")
@@ -265,21 +243,16 @@ final class GitRepoFileLinesTests: OrbeTestCase {
     XCTAssertTrue(temp.git(["add", "-f", "--", "..HEAD", "ign.txt", ".gitignore"]).isSuccess)
     XCTAssertTrue(temp.git(["commit", "-qm", "special"]).isSuccess)
 
-    // RM で元パスが "..HEAD" でもリビジョン範囲インジェクションを起こさず blob OID で比べる。
     XCTAssertTrue(temp.git(["mv", "--", "..HEAD", "renamed.txt"]).isSuccess)
     try temp.write("renamed.txt", "h1\nH2\nh3\n")
-    // ファイル名 "-" が標準入力扱いにならず実ファイルの行数を返す。
     try temp.write("-", "d1\nd2\n")
-    // 0 バイト空ファイルは 0/0、不在・ディレクトリは nil。
     try temp.write("empty.txt", "")
     try FileManager.default.createDirectory(at: temp.url("adir"), withIntermediateDirectories: true)
-    // ディレクトリ・FIFO 向け symlink はリンク先を辿らず readlink 文字列から 1 行を返す。
     try FileManager.default.createSymbolicLink(
       atPath: temp.root + "/sym_dir", withDestinationPath: "/tmp")
     XCTAssertEqual(mkfifo(temp.root + "/pipe", 0o600), 0)
     try FileManager.default.createSymbolicLink(
       atPath: temp.root + "/sym_fifo", withDestinationPath: "pipe")
-    // .gitignore 対象の git rm --cached は作業ツリーに実ファイルが残っていても全行削除を返す。
     XCTAssertTrue(temp.git(["rm", "--cached", "-q", "ign.txt"]).isSuccess)
 
     assertAllChangesCounts(

@@ -5,11 +5,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// IME が問う座標——文字の矩形・点の下の字・範囲の文字列は NSTextView と同じ約束で答え、変換中の未確定は描く行と揃い、
-/// スクロールすれば候補窓が追従する。壊れると候補窓がずれる・未確定の中のクリックが 1 字ずれる。
 extension SurfaceInputMethodTests {
-  /// 変換中にスクロールすれば IME に文字の座標が変わったと知らせる（候補窓が追従する）。変換中でなければ、スクロール
-  /// だけでは知らせない。
   func testScrollingWhileComposingMovesTheCandidateWindow() throws {
     let opened = try open((0..<200).map { "row \($0)" }.joined(separator: "\n"))
     _ = host(opened)
@@ -23,8 +19,6 @@ extension SurfaceInputMethodTests {
     XCTAssertGreaterThan(context.invalidations, composing)
   }
 
-  /// 変換中に描画スレッドだけが進める動き（なめらかな送り・端への戻り）の知らせを 1 回受けると、IME へ文字の座標が
-  /// 変わったと 1 回だけ知らせる（知らせ 1 回で、位置が変わった後の道を 1 回だけ通す）。
   func testOneAdvanceFromTheRenderThreadMovesTheCandidateWindowOnce() throws {
     let opened = try open((0..<200).map { "row \($0)" }.joined(separator: "\n"))
     _ = host(opened)
@@ -57,8 +51,6 @@ extension SurfaceInputMethodTests {
     XCTAssertEqual(context.invalidations, before + 1, "端への戻りの知らせ 1 回で 1 回")
   }
 
-  /// 変換中に本文が横だけに動いても知らせる——描画スレッドがキャレットへ横に寄せたとき（main の取引の後に動く）と、
-  /// 横のホイール。どちらも先頭の行も行数も変えない。
   func testHorizontalOnlyScrollingWhileComposingMovesTheCandidateWindow() throws {
     let opened = try open(String(repeating: "x", count: 300) + "\n", wraps: false)
     _ = host(opened, size: CGSize(width: 400, height: 120))
@@ -77,7 +69,6 @@ extension SurfaceInputMethodTests {
     XCTAssertGreaterThan(context.invalidations, revealed, "横のホイールでも知らせる")
   }
 
-  /// 読む呼び出しは NSTextView と同じく、はみ出しを切り、範囲外は nil・NSNotFound を返す。
   func testQueriesClipAndAnswerNotFound() throws {
     let opened = try open("abc\ndef\n")
     let window = host(opened)
@@ -122,7 +113,6 @@ extension SurfaceInputMethodTests {
       NSNotFound, "本文の外")
   }
 
-  /// 文字の矩形と点はスクリーンの座標——窓が画面のどこにあっても、候補窓は字の位置に出る。
   func testRectsAndPointsAreInScreenCoordinates() throws {
     let opened = try open("abc\n")
     let window = host(opened)
@@ -141,8 +131,6 @@ extension SurfaceInputMethodTests {
     XCTAssertEqual(client.characterIndex(for: screen(point(opened, row: 0, column: 1))), 1)
   }
 
-  /// 変換中の未確定の矩形と点の下の字は、描く行と同じ組版の位置で答える（未確定の先頭は変換の前の行から、中は未確定の
-  /// 文字列から出しても、普通の字の並びでは描画と揃う）。
   func testMarkedRectsLineUpWithTheDrawnLine() throws {
     let opened = try open("let a = \n")
     let window = host(opened)

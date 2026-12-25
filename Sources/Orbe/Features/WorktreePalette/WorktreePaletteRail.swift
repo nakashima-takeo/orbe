@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// 2 ペインのカードの左レール（すべて / Branches / Issues / PRs / 掃除）。選んでいる項目は、左レールを操作して
-/// いれば選択の塗りと accent の内枠で、一覧・フィルターを操作していれば無彩の淡塗りで示す。ホバー時は無彩の淡塗りと
-/// 枠・文字強調で押せる反応だけを出し、カテゴリとフォーカスはクリックで切り替える。切り替えをロックしている間は減光し、
-/// クリックを受けない。
 struct WorktreePaletteRail: View {
   @Bindable var model: WorktreePaletteModel
   @Environment(\.localization) private var l10n
@@ -71,9 +67,6 @@ struct WorktreePaletteRail: View {
     }
   }
 
-  /// Branches は検索で残った本体の行とブランチの行の数、Issues・PRs は検索で残った項目の数（絞り込みの札の前。一覧が
-  /// まだ届いていなければ出さない）、すべてはその和。掃除は安全群（消しても失うものが無い worktree）の件数（分類の
-  /// 完了前は出さない）。
   private func count(_ category: WorktreePaletteCategory) -> Int? {
     switch category {
     case .all: model.listSummary.allCount

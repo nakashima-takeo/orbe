@@ -1,10 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// ハーネス Markdown のインラインラン列を描画するビュー（AppKit TextKit 1 選択コピー・リンクホバー・電紫コードチップ・キャレット対応）。
 struct HarnessMarkdownInlineTextView: View {
   let runs: [HarnessMarkdownInlineRun]
-  /// 倍率を掛けた後の書体。
   let baseFont: NSFont
   let lineHeight: CGFloat
   var tracking: CGFloat = 0
@@ -30,7 +28,6 @@ struct HarnessMarkdownInlineTextView: View {
     }
   }
 
-  /// 続きが届くと伸びうる末尾の候補を平文にする。`Sources/Orbe` まで届いた時点でフォルダのリンクになり、続きで消えるのを防ぐ。
   private static func withoutGrowingPath(
     _ runs: [HarnessMarkdownInlineRun]
   ) -> [HarnessMarkdownInlineRun] {
@@ -122,7 +119,6 @@ struct HarnessMarkdownInlineTextView: View {
       ofSize: baseFont.pointSize, weight: Self.fontWeight(of: baseFont))
   }
 
-  /// フォント実測メトリクスからチップ・リンク下線・キャレットのはみ出しを厳密算出する。
   static func computeBleed(
     baseFont: NSFont,
     targetLineHeight: CGFloat,

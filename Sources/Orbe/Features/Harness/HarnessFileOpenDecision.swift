@@ -1,30 +1,29 @@
 import Foundation
 
-/// ハーネスのログと回答の本文から、ファイルを開く要求。
 struct HarnessFileOpenRequest: Equatable, Sendable {
   enum Position: Equatable, Sendable {
-    /// ファイル内の行。
-    case lines(UntrustedLink.LineTarget)
-    /// diff の新しい側の行番号（断片の中の番号）と、断片の本文。
-    case diffLine(number: Int, newText: String)
+    case pointed(Line)
+    case suggested(Line)
+    case heading(String)
   }
 
-  /// 記録済みのパス、または実在確認が返した絶対パス。相対パスの基準は会話の `cwd`。
+  enum Line: Equatable, Sendable {
+    case file(UntrustedLink.LineTarget)
+    case diff(number: Int, newText: String)
+  }
+
   let path: String
   let position: Position?
 }
 
-/// 開く前に人へ見せる確認。
 struct HarnessFileConfirmation: Equatable {
   enum Subject: Equatable {
     case target(UntrustedLink.Target)
-    /// 安全判定が開き先を決めなかったファイル。
     case unclassified(URL)
   }
 
   enum Reason: Equatable {
     case unclassified
-    /// 作業場所の外の git リポジトリ・worktree にあるテキスト。
     case externalGitRepository
     case outsideWorkingLocation
   }
@@ -34,7 +33,6 @@ struct HarnessFileConfirmation: Equatable {
   let reason: Reason
 }
 
-/// 会話の作業場所を信頼境界とする、開く前の判定。安全判定の後ろに置き、安全判定が開かないものは境界の内でも開かない。
 enum HarnessFileOpenDecision: Equatable {
   case open(UntrustedLink.Target)
   case confirm(HarnessFileConfirmation)
@@ -70,14 +68,11 @@ enum HarnessFileOpenDecision: Equatable {
     case outside
   }
 
-  /// 内は、`cwd` の worktree の根（git の外なら `cwd`）の配下で、かつ同じ worktree に属する場所。配下にある別の
-  /// リポジトリや worktree は外。`cwd` が分からない、またはもう無ければ、すべて外。
   private static func place(of url: URL, cwd: String) -> Place {
     let path = GitWorktreeRoot.normalizedPath(url.path)
     let directory = url.hasDirectoryPath ? path : (path as NSString).deletingLastPathComponent
     let repository = GitWorktreeRoot.locate(cwd: directory)
     let ownRepository = GitWorktreeRoot.locate(cwd: cwd)
-    // 消えたフォルダから求めた worktree の根は祖先にある別の checkout なので、一致しても内とみなさない。
     guard FileManager.default.fileExists(atPath: cwd), repository == ownRepository else {
       return repository == nil ? .outside : .externalRepository
     }

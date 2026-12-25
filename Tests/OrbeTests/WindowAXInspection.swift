@@ -1,7 +1,6 @@
 import AppKit
 import XCTest
 
-/// 実 `NSWindow` 上の SwiftUI ビューを AX ツリーで検査する共有補助（`OrbeTestCase` 拡張）。
 @MainActor
 extension OrbeTestCase {
   struct AXNode {
@@ -72,7 +71,6 @@ extension OrbeTestCase {
     nodes.first { $0.role == .button && ($0.label == title || $0.title == title) }
   }
 
-  /// 入力欄（`AXTextArea` / `NSTextView` 等）を除外し、`AXStaticText` の表示文字列だけを収集する。
   func accessibilityStaticTexts(in window: NSWindow) throws -> [String] {
     try accessibilityNodes(in: window).compactMap { node in
       guard node.role == .staticText, !(node.raw is NSTextView) else { return nil }
@@ -82,7 +80,6 @@ extension OrbeTestCase {
     }
   }
 
-  /// 編集可能な入力欄だけを除外し、`AXStaticText` と読み取り専用 `NSTextView` の本文文字列を収集する。
   func accessibilityReadableTexts(in window: NSWindow) throws -> [String] {
     try accessibilityNodes(in: window).compactMap { node in
       if let textView = node.raw as? NSTextView {

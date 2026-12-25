@@ -1,14 +1,11 @@
 import Foundation
 
-/// 検索結果の 1 つの一致。`line` は 0 始まりの行、`column` は行の中の区間（UTF-16。行末の `\r` を外す前の行で）。
 public struct SearchMatch: Equatable, Sendable {
   public var line: Int
   public var column: NSRange
   public var preview: SearchPreview
-  /// 検索した時点の行の全文（行末の `\r` を外す）。`maxLineText` を超える行では nil。
   public var lineText: String?
 
-  /// 全文を持つ行の長さの上限（UTF-16）。結果は次の検索まで残るので、1 行が巨大なファイルの全文を溜めない。
   public static let maxLineText = 4_096
 
   public init(line: Int, column: NSRange, preview: SearchPreview, lineText: String?) {
@@ -18,7 +15,6 @@ public struct SearchMatch: Equatable, Sendable {
     self.lineText = lineText
   }
 
-  /// 本文 `text` の区間 `range` の字が、探した字（プレビューの一致。長い一致は頭だけを持つ）と同じか。
   func agrees(with text: TextRope, at range: NSRange) -> Bool {
     let searched = preview.match.utf16
     guard searched.count <= range.length, NSMaxRange(range) <= text.length else { return false }
@@ -27,9 +23,6 @@ public struct SearchMatch: Equatable, Sendable {
   }
 }
 
-/// 1 ファイルの一致のまとまり。`path` は根からの相対パス。出どころがディスク（git）なら `document` は nil、開いている
-/// 文書なら文書の区間（`matches` と同じ順）と、それを探した文書の版を持つ。パスの順序の鍵は作ったときに割っておく（まとまりは
-/// 裏で作るので、main で並べるときに割らない）。
 public struct SearchFileMatches: Equatable, Sendable {
   public let path: String
   public let pathKey: FileNameOrder.PathKey
@@ -55,13 +48,10 @@ public struct SearchFileMatches: Equatable, Sendable {
 
   public var count: Int { matches.count }
 
-  /// 同じ一致を、パスだけ替えたまとまり。
   func moved(to path: String) -> SearchFileMatches {
     SearchFileMatches(path: path, matches: matches, document: document)
   }
 
-  /// 開いている文書の編集（束の列）に合わせて区間をずらし、区間の版を編集の後の版 `version` にする（編集に掛かる一致は
-  /// 落とす——`EditSweep.track` の規則）。行・行の中の位置・プレビュー・行の全文は取り直すまで前のまま。
   public mutating func track(_ batches: [EditSweep], version: Int) {
     guard var document else { return }
     var ranges = document.ranges
@@ -83,8 +73,6 @@ public struct SearchFileMatches: Equatable, Sendable {
     self.document = document
   }
 
-  /// ディスクのまとまりを、開いた文書の区間に直す（行頭のオフセット ＋ 行の中の位置）。本文の外へ出る一致と、区間の字が
-  /// 探した字と違う一致（探した後にファイルが変わった）は落とす。落とした一致があれば true。
   public mutating func attach(to text: TextRope, version: Int) -> Bool {
     var ranges: [NSRange] = []
     var kept: [SearchMatch] = []
@@ -103,8 +91,6 @@ public struct SearchFileMatches: Equatable, Sendable {
     return dropped
   }
 
-  /// 開いている文書の区間のうち、字が探した字と違う一致を落とす（区間の版が同じでも本文が違いうる——閉じて開き直した文書は
-  /// 版を 0 から数え直す）。落とした一致があれば true。
   public mutating func dropDisagreeing(with text: TextRope) -> Bool {
     guard var document else { return false }
     var ranges: [NSRange] = []
@@ -126,15 +112,11 @@ public struct SearchFileMatches: Equatable, Sendable {
   }
 }
 
-/// 検索結果——ファイルごとのまとまりをパスの順（`FileNameOrder.comparePaths`）に並べ、一致の総数を `limit` で打ち切る。
-/// 同じパスのまとまりは 1 つ（置き直せば置き換わる）。まとまりの列を置くときはパスの順に並べて渡す（並べるのは裏の仕事）。
 public struct ProjectSearchResults: Equatable, Sendable {
-  /// 一致の総数の上限（VS Code の検索ビューの maxResults）。
   public static let limit = 20_000
 
   public private(set) var files: [SearchFileMatches] = []
   public private(set) var total = 0
-  /// 上限で打ち切った（ちょうど上限に達したときも——その先を探していない）。
   public private(set) var isLimited = false
 
   public init() {}
@@ -150,8 +132,6 @@ public struct ProjectSearchResults: Equatable, Sendable {
     index(of: path).map { files[$0] }
   }
 
-  /// まとまりを置く（同じパスがあれば置き換える）。一致が 0 ならそのパスを除く。総数が上限を超えるぶんは捨てて打ち切りを
-  /// 立てる。
   public mutating func set(_ file: SearchFileMatches) {
     var file = file
     let index = Self.position(of: file.pathKey, in: files, from: 0)
@@ -164,8 +144,6 @@ public struct ProjectSearchResults: Equatable, Sendable {
     }
   }
 
-  /// パスの順に並んだまとまりの列を置く（1 つずつ `set` するのと同じ結果）。比べるのは置く数 × log(今の数) 回だけで、
-  /// 列は 1 度だけ組み直す。
   public mutating func set(sorted batch: [SearchFileMatches]) {
     guard !batch.isEmpty else { return }
     var merged: [SearchFileMatches] = []
@@ -186,8 +164,6 @@ public struct ProjectSearchResults: Equatable, Sendable {
     files = merged
   }
 
-  /// ファイルが移ったまとまりのパスを、`destination`（移っていなければ nil）で書き換える。新しいパスにまとまりが在れば
-  /// 置き換え、新しいパスが `isExcluded` ならそのまとまりを除く。
   public mutating func move(
     to destination: (String) -> String?, unless isExcluded: (String) -> Bool
   ) {
@@ -208,7 +184,6 @@ public struct ProjectSearchResults: Equatable, Sendable {
       })
   }
 
-  /// 上限の中へ入れる（入らないぶんを捨て、打ち切りを立てる）。置くものが残らなければ false。
   private mutating func admit(_ file: inout SearchFileMatches) -> Bool {
     guard file.count > 0 else { return false }
     let room = Self.limit - total
@@ -222,7 +197,6 @@ public struct ProjectSearchResults: Equatable, Sendable {
     return true
   }
 
-  /// 開いている文書のまとまりを編集（束の列）に合わせてずらす（`version` は編集の後の版）。
   public mutating func track(_ path: String, _ batches: [EditSweep], version: Int) {
     guard let index = index(of: path) else { return }
     total -= files[index].count
@@ -231,19 +205,15 @@ public struct ProjectSearchResults: Equatable, Sendable {
     if files[index].count == 0 { files.remove(at: index) }
   }
 
-  /// ディスクのまとまりを、開いた文書の区間に直す（→ `SearchFileMatches.attach`）。落とした一致があれば true。
   @discardableResult
   public mutating func attach(_ path: String, to text: TextRope, version: Int) -> Bool {
     update(path) { $0.attach(to: text, version: version) }
   }
 
-  /// 開いている文書のまとまりから、字が本文と違う一致を落とす（→ `SearchFileMatches.dropDisagreeing`）。落とした一致が
-  /// あれば true。
   public mutating func dropDisagreeing(_ path: String, with text: TextRope) -> Bool {
     update(path) { $0.dropDisagreeing(with: text) }
   }
 
-  /// まとまり 1 つを変え、総数を合わせる（一致が無くなれば消す）。
   private mutating func update(_ path: String, _ change: (inout SearchFileMatches) -> Bool) -> Bool
   {
     guard let index = index(of: path) else { return false }
@@ -254,7 +224,6 @@ public struct ProjectSearchResults: Equatable, Sendable {
     return changed
   }
 
-  /// パスの順に並んだ `files` の `from` 以降で、`key` のパスが並ぶ位置（二分探索）。
   public static func position(
     of key: FileNameOrder.PathKey, in files: [SearchFileMatches], from start: Int
   ) -> Int {

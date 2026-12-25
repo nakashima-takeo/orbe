@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 
-/// `HarnessMCPServer` の 1 クライアント接続。half-close 時の進行中応答 drain と即時切断を管理する。
 final class HarnessMCPConnection: Hashable, @unchecked Sendable {
   static let maxLineBytes = 16 << 20
   static let maxOutBytes = 16 << 20
@@ -45,7 +44,6 @@ final class HarnessMCPConnection: Hashable, @unchecked Sendable {
     dispatchPrecondition(condition: .onQueue(queue))
     let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
     source.setEventHandler { [weak self] in self?.readAvailable() }
-    // fd の close は readSource の cancelHandler のみで行う（writeSource との二重 close を防ぐ）。
     source.setCancelHandler { [fd] in Darwin.close(fd) }
     readSource = source
     readSourceActive = true

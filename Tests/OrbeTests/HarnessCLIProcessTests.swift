@@ -4,15 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `orb harness`（`orbe-cli`）を子プロセスで起動し、実 `WindowController` の設定 DB を読み書きできること、構文の誤りが
-/// socket に触れず exit 2 になること、人向けの出力の無害化と不完全の警告、`orbe-mcp` がハーネスの動詞を一切出さないことを固定する。
-///
-/// 壊れると何が起きるか: CLI が組み立てる method 名・params のキーと値（`scope`・`enabled: null`・`chain`）はここでしか検証できない。
-/// `unset` が `enabled: false` を送ると exit 0 のまま無効化が書かれる。未信頼のリポジトリの説明が表に偽の行や列を差し込む。
-/// プラグインの一覧を読めなかったとき、使用中かもしれない設定が警告なく並び、掃除のつもりで消される。ハーネスの動詞が MCP に漏れると、AI が設定や信頼を
-/// 書き換えられる。
-///
-/// 重要: 実 `NSWindow` に `SurfaceView` を接続する（GhosttyKit 必須）。純ロジック検証ではない。
 final class HarnessCLIProcessTests: OrbeTestCase {
   private func run(
     _ control: ControlProcess, _ args: [String], file: StaticString = #filePath, line: UInt = #line
@@ -80,8 +71,6 @@ final class HarnessCLIProcessTests: OrbeTestCase {
     XCTAssertTrue(invalidKind.stderr.contains("invalid kind"), invalidKind.stderr)
   }
 
-  /// 同じリポジトリに `directory` と `git` の信頼が併存するとき、`trust list` のパスで取り消すと、なお効いている `git` の
-  /// 信頼とそれを取り消すコマンドを案内する。
   func testTrustRevokeReportsTheTrustStillInEffect() throws {
     let repo = try TempGitRepo(name: "coexist")
     let control = try startControlProcess()
@@ -105,7 +94,6 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       "revoked: git \(gitScope.path)\n", "残る信頼が無ければ案内しない")
   }
 
-  /// `--workspace <id>` は読取も書込もその WS を対象にし、アクティブ WS の上書きと混ざらない。
   func testWorkspaceFlagTargetsTheNamedBackgroundWorkspace() throws {
     let control = try startControlProcess()
     let background = try XCTUnwrap(
@@ -124,7 +112,6 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       "unset: kit [workspace:\(background)] (effective: enabled)")
   }
 
-  /// 構文の誤りは Orbe が起動していなくても usage エラー（exit 2）になり、`--help` は exit 0。
   func testSyntaxErrorsExitTwoWithoutTheServer() {
     let refused: [[String]] = [
       ["status", "--workspace", "main"],
@@ -148,7 +135,6 @@ final class HarnessCLIProcessTests: OrbeTestCase {
     XCTAssertTrue(help.stdout.contains("orb harness trust revoke"), help.stdout)
   }
 
-  /// 未信頼のリポジトリの `.orbe/` から読んだ説明に改行やタブがあっても、人向けの表は 1 要素 1 行の列のまま。
   func testHumanOutputKeepsRowsAndColumnsAgainstUntrustedText() throws {
     let repo = TestScratch.caseDir.appendingPathComponent("repo")
     try ExtensionCatalogFixture.roles(
@@ -167,8 +153,6 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       cells.last?.hasPrefix("a review orphaned forged") == true, String(cells.last ?? ""))
   }
 
-  /// プラグインの一覧が読めないと、DB に残る設定は `orphaned` ではなく `unknown` と出て、stderr に 1 行警告する
-  /// （`--json` では警告しない）。
   func testIncompleteCatalogShowsUnknownAndWarnsOnStderr() throws {
     let repo = TestScratch.caseDir.appendingPathComponent("repo")
     try ExtensionCatalogFixture.write("x", to: repo.appendingPathComponent(".orbe/plugins"))
@@ -189,7 +173,6 @@ final class HarnessCLIProcessTests: OrbeTestCase {
     XCTAssertEqual(json.stderr, "")
   }
 
-  /// `orbe-mcp` の `tools/list` にハーネスの動詞は無く、`tools/call` で名指ししても `-32602 unknown tool` で拒否する。
   func testHarnessVerbsAreNotExposedThroughOrbeMcp() throws {
     let harnessVerbs = ControlServer.verbs.keys.filter { $0.hasPrefix("harness_") }
     XCTAssertEqual(harnessVerbs.count, 8)

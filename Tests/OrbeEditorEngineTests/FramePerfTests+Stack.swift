@@ -5,14 +5,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の並びの計測（`FramePerfTests` と同じ場で、`ORBE_EDITOR_PERF=1` のときだけ走る）。並びは区画 5,000（うち面を載せた区画
-/// 16、ほかは空き）で、差分の一覧と同じく全部の区画が見出しを持ち、区画の id は文字列を含む複合の値。面は 200KB の Swift を
-/// 分けた本文に、16 行ごとに 10 行を畳んだ差分の構成。場面は、スクロールのコマ・ポインタを載せたままのスクロール・並びの中の
-/// 面への打鍵・区画 1 つの置き直し・列を丸ごと置く 1 回・画面の外の面の高さが変わるコマ・面を作る時間。関門はスクロールと打鍵の
-/// 場面と同じで、区画 1 つを id で置き直して出す 1 回は main の CPU 時間の p99 が 1ms 以下、列を丸ごと置いて出す 1 回は中央値が
-/// 4ms 以下（p99 は記録だけ）。ポインタを載せたままのスクロールと面を作る時間は記録だけ。
 extension FramePerfTests {
-  /// 区画の数と、面を載せた区画の数。
   private static let stackSections = 5_000
   private static let stackSurfaces = 16
 
@@ -44,8 +37,6 @@ extension FramePerfTests {
     withExtendedLifetime(scene) {}
   }
 
-  /// ポインタを並びの上に載せたまま、`testStackScrolling` と同じ指の出来事を流す（ポインタの下の押せる場所を引き直す仕事が
-  /// 出来事ごとに乗る場面。記録だけ）。
   func testStackScrollingUnderThePointer() throws {
     let scene = try makeStackScene(pointer: CGPoint(x: 400, y: 300))
     let surface = scene.surfaces[0].surface
@@ -60,9 +51,6 @@ extension FramePerfTests {
     withExtendedLifetime(scene) {}
   }
 
-  /// スクロールの間に繰り返す道——空きの区画 1 つを面に替える・面の区画 1 つを空きに替える、を id で置き直して出す 1 回と、
-  /// ファイルの集合が変わる道——区画 1 つを抜いた列と元の列を交互に丸ごと置いて出す 1 回の、main の CPU 時間を測る。面を
-  /// 初めて載せる仕事（並びの幅で行を組む）は繰り返す置き直しの仕事でないので、1 往復を測る前に済ませる。
   func testReplacingStackSections() throws {
     let scene = try makeStackScene()
     let spare = try openForStack(Self.swiftSource(bytes: 20_000))
@@ -97,8 +85,6 @@ extension FramePerfTests {
     withExtendedLifetime((scene, spare)) {}
   }
 
-  /// `change` で並びを置き直して出す 1 回（`k` は回の番号）の main の CPU 時間（秒）を 60 回測り、昇順に返す。回の間は描画
-  /// スレッドがコマを描き終えるまで main を回す。
   private func measureStackChanges(_ scene: StackScene, _ change: (Int) -> Void) -> [Double] {
     var durations: [Double] = []
     for k in 0..<60 {
@@ -113,7 +99,6 @@ extension FramePerfTests {
     return durations.sorted()
   }
 
-  /// スクロールの間に、載っているが見えていない面の畳みを 100ms ごとに開く・畳む。
   func testOffscreenSurfaceHeightChangeWhileScrolling() throws {
     let scene = try makeStackScene()
     let surface = scene.surfaces[0].surface
@@ -135,7 +120,6 @@ extension FramePerfTests {
     withExtendedLifetime(scene) {}
   }
 
-  /// 面を作る時間（view を作らない面。記録だけ）。
   func testCreatingSurfaces() throws {
     var durations: [Double] = []
     var surfaces: [MetalTextSurface] = []
@@ -151,21 +135,16 @@ extension FramePerfTests {
     withExtendedLifetime(surfaces) {}
   }
 
-  /// 16 行ごとに 10 行の畳み。
   private static func stackFolds(lineCount: Int) -> [Range<Int>] {
     stride(from: 3, to: lineCount - 13, by: 16).map { $0..<($0 + 10) }
   }
 
-  /// 並びの場面——並びと、載せた面と、置いた区画の列。
   struct StackScene {
     let stack: MetalSurfaceStack
     let surfaces: [Opened]
     let sections: [StackSection]
   }
 
-  /// 区画 5,000 の並びを作り、描画スレッドを計測の刻みに結ぶ。面の区画は列に等しい間隔で置き、先頭の区画は面にする。
-  /// 区画はどれも見出しを持ち、id は差分の一覧のファイルの識別と同じ形（根・相対パス・種類）。`pointer` を渡せば、並びの
-  /// view を画面に出さない窓に載せ、窓のポインタをその点（並びの view の座標）に置く。
   private func makeStackScene(pointer: CGPoint? = nil) throws -> StackScene {
     let size = CGSize(width: 800, height: 600)
     let lines = Self.swiftSource(bytes: 200_000).components(separatedBy: "\n")
@@ -212,8 +191,6 @@ extension FramePerfTests {
   }
 }
 
-/// 並びの場面の区画の id——差分の一覧のファイルの識別（`EditorDiff.Key`）と同じく、根・根からの相対パス・種類から成り、
-/// 根とパスを連続した UTF-8 の Swift の文字列で持つ。
 private struct StackSceneKey: Hashable {
   let root: String
   let path: String
@@ -230,7 +207,6 @@ private struct StackSceneKey: Hashable {
   }
 }
 
-/// 並びの場面の見出し——差分の一覧の見出しと同じく、地の箱・押せる場所・パスの文を持つ絵（高さ 32）。
 @MainActor
 private final class StackHeaderZone: SurfaceZone {
   let index: Int

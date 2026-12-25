@@ -4,13 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 変更の列の行・区分の見出し・ブランチ名の札の右クリックのメニュー——項目はファイルの状態で決まる。対象は右クリックした時点の
-/// ファイルで、選ぶまでに変更の種類か根が変わっていれば何もしない。
-///
-/// 壊れると何が起きるか。追跡から外れたファイルが、確認なしにゴミ箱へ移る。競合マーカーが残ったまま、解決済みになる。右クリックの後に
-/// できたファイルまでステージや破棄に入る。cd した後に選ぶと、別の worktree の同じ名前のファイルが破棄される。
 extension SourceControlPaneTests {
-  /// 右クリックしても、開いている差分と選択は動かない。
   func testRowMenusDependOnTheStateOfTheFile() throws {
     let repo = try TempGitRepo()
     try commitFile(repo, path: "gone.txt", content: "x\n", message: "gone")
@@ -52,7 +46,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(hosted.scm.selection, .file(.changes, "a.txt"), "選択は動かない")
   }
 
-  /// 「.gitignore に追加」の後は、そのファイルだけが列から消える。
   func testAddingToGitignoreHidesOnlyThatFile() throws {
     let repo = try TempGitRepo()
     for path in ["*.log", "b.log"] { try repo.write(path, "x\n") }
@@ -63,10 +56,6 @@ extension SourceControlPaneTests {
       until: { hosted.scm.changes.changes.map(\.path) == [".gitignore", "b.log"] }, "列が追いつく")
   }
 
-  // MARK: - 右クリックの後の変化
-
-  /// 変更したファイルの破棄は確かめてから行う。右クリックの後に追跡から外れたファイルは、確認なしにゴミ箱へ移る対象に
-  /// 変わっているので、拒否する。
   func testDiscardIsRefusedOnceTheFileChangesDifferently() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -93,8 +82,6 @@ extension SourceControlPaneTests {
       "右クリックし直すとゴミ箱へ移る")
   }
 
-  /// 未追跡のファイルは、確認なしにゴミ箱へ移る。右クリックの後に外でステージかコミットされ、中身も変わっていれば、一覧が
-  /// 追いつく前に選んでも拒否する。
   func testDiscardingAFileTrackedMeanwhileIsRefusedBeforeTheListCatchesUp() throws {
     let repo = try TempGitRepo()
     let hosted = hostRows(repo)
@@ -116,7 +103,6 @@ extension SourceControlPaneTests {
     }
   }
 
-  /// 右クリックの後に競合したファイルはステージしない。右クリックし直せば、解決済みにできる。
   func testStagingIsRefusedOnceTheFileConflicts() throws {
     let repo = try TempGitRepo()
     XCTAssertTrue(repo.git(["switch", "-qc", "theirs"]).isSuccess)
@@ -138,7 +124,6 @@ extension SourceControlPaneTests {
     pumpMain(until: { hosted.scm.changes.staged.map(\.path) == ["a.txt"] }, "解決済みになる")
   }
 
-  /// 「すべて…」に入るのは、右クリックした時点に在ったファイルだけ。破棄では、変更の種類が変わったファイルも除く。
   func testBulkItemsTakeOnlyTheFilesSeenAtTheRightClick() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -165,8 +150,6 @@ extension SourceControlPaneTests {
     XCTAssertNil(scm.changes.file(in: .staged, path: "later.txt"), "後からできたファイルは入らない")
   }
 
-  /// 同じ相対パスのファイルにも変更がある別の worktree に根が替わった後は、前の根で出したメニューのどの項目も、どちらの
-  /// worktree にも触らない。
   func testRowMenusDoNothingOnceTheRootHasChanged() throws {
     let repo = try TempGitRepo()
     let other = repo.addWorktree("other", branch: "other")
@@ -200,9 +183,6 @@ extension SourceControlPaneTests {
     }
   }
 
-  // MARK: - ブランチ名の札
-
-  /// 札のメニューは今のブランチの名前をコピーする。ブランチに居なければ出ない。
   func testTheBranchChipCopiesTheBranchName() throws {
     let repo = try TempGitRepo()
     XCTAssertTrue(repo.git(["switch", "-qc", "feat/menu"]).isSuccess)
@@ -224,9 +204,6 @@ extension SourceControlPaneTests {
     XCTAssertNil(rightClick(pane.barHost, at: point))
   }
 
-  // MARK: - 足場
-
-  /// Changes の画面を出した、日本語の面。
   private func hostRows(_ repo: TempGitRepo) -> Hosted {
     let hosted = host(repo, showsPanel: false)
     showInJapanese(hosted.pane)
@@ -234,7 +211,6 @@ extension SourceControlPaneTests {
     return hosted
   }
 
-  /// 変更の列の行 `id` を右クリックして出るメニュー。
   private func menu(
     _ hosted: Hosted, _ id: ScmRowID, file: StaticString = #filePath, line: UInt = #line
   ) throws -> NSMenu {

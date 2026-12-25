@@ -5,13 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `WindowController` + `AppShellModel.Overlay` 上での `model` / `sessions` ポップオーバー統合——
-/// 現在の親は親接続のライブ候補だけを出す表示契約、`.saved` での可否、モーダル保護、
-/// タブ／workspace／エディター遷移時の `dismissHarnessPalettesIfDetached()` 自動閉鎖、
-/// 非ライブ化時のライブ同期閉鎖、および閉鎖後の次 tick フォーカス返却を守る。
 extension HarnessPalettesTests {
-  /// 親ライブ候補未取得時の候補なし表示・タブ/workspace/エディター離脱時の自動閉鎖・
-  /// モーダル保護・非ライブ化自動閉鎖・閉鎖後次 tick フォーカス返却を実 `WindowController` で検証する。
   func testWindowControllerPalettesLiveChoiceOnlyDetachedDismissLiveSyncAndNextTickFocus() throws {
     let dirA = TestScratch.caseDir.appendingPathComponent("ws-a", isDirectory: true)
     let dirB = TestScratch.caseDir.appendingPathComponent("ws-b", isDirectory: true)
@@ -35,7 +29,6 @@ extension HarnessPalettesTests {
       wc.finalizeHarnessForTermination()
     }
 
-    // 1. レジストリに別会話のキャッシュがあっても、親接続の候補が空なら候補なしとして表示する。
     wc.harnessHubRegistry.commitModelCache(
       kind: .claude,
       choice: HarnessModelChoice(
@@ -72,8 +65,6 @@ extension HarnessPalettesTests {
       wc: wc, window: window, tab: tab, body: body, dir: dirA.path)
   }
 
-  // MARK: - Helpers
-
   private func verifyLiveChoiceOnlyCandidates(wc: WindowController, tab: WorkspaceTab) throws {
     wc.showHarnessModelPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .harnessModelPalette)
@@ -92,12 +83,10 @@ extension HarnessPalettesTests {
     tab: WorkspaceTab,
     stream: HarnessStreamModel
   ) throws {
-    // 1. タブ切替で自動閉鎖。
     wc.select(.tab(wc.current.tabs[0]))
     XCTAssertEqual(wc.model.overlay, .none, "別タブ切替で model ポップオーバーが自動閉鎖される")
     XCTAssertNil(wc.model.harnessModelPalette)
 
-    // 2. エディター面遷移（presentation 変化）で自動閉鎖。
     wc.select(.tab(tab))
     wc.showHarnessSessionsPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .harnessSessionsPalette)
@@ -106,14 +95,12 @@ extension HarnessPalettesTests {
     XCTAssertNil(wc.model.harnessSessionsPalette)
     wc.toggleEditorFace()
 
-    // 3. workspace 切替で自動閉鎖。
     wc.showHarnessModelPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .harnessModelPalette)
     wc.switchWorkspace(to: 1)
     XCTAssertEqual(wc.model.overlay, .none, "別 workspace 切替で自動閉鎖される")
     wc.switchWorkspace(to: 0)
 
-    // 4. ポップオーバー表示で入力欄から検索欄へ焦点が移り、閉鎖後の次 tick で入力欄へ復帰する。
     let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
     wc.focusSelection()
     flush(window)
@@ -136,7 +123,6 @@ extension HarnessPalettesTests {
       window.firstResponder === composer,
       "ポップオーバー閉鎖後の次 tick でハーネス入力欄へフォーカスが返る")
 
-    // 5. 真のモーダル表示中はどちらも開けない。
     wc.model.overlay = .languageSelect
     wc.showHarnessModelPalette(for: tab)
     wc.showHarnessSessionsPalette(for: tab)
@@ -151,14 +137,12 @@ extension HarnessPalettesTests {
     body: HarnessTabBody,
     dir: String
   ) throws {
-    // 1. model ポップオーバー表示中に対象タブが非ライブ化（.failed）するとライブ同期で自動閉鎖する。
     wc.showHarnessModelPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .harnessModelPalette)
     body.binding = .failed("process exited")
     XCTAssertEqual(wc.model.overlay, .none, "非ライブ化で model ポップオーバーが自動閉鎖される")
     XCTAssertNil(wc.model.harnessModelPalette)
 
-    // 2. .saved（過去ログ閲覧）では sessions は開けるが model は開けない。
     let stamp = Date(timeIntervalSince1970: 1_000)
     body.applySavedConversation(
       HarnessSavedConversation(

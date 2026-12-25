@@ -4,14 +4,11 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 未保存の状態——立てるのは即時、下ろすのは今の版の比較が同じと答えてから。壊れると、編集の後に届いた古い比較の結果で
-/// 未保存が誤って下り、閉じる確認が出ずに編集が消え、外部変更が未保存の本文を上書きする。
 final class DiskSyncTests: XCTestCase {
   private func synced(_ text: String) -> DiskSync {
     DiskSync(.init(text: TextRope(text), digest: SHA256.hash(data: Data(text.utf8)), hasBOM: false))
   }
 
-  /// 確かめ中でも、古い版の結果は当てない——その後の編集で同じかは変わる。
   func testAnOutcomeOfAnOlderVersionIsIgnored() {
     var sync = synced("abc")
     XCTAssertTrue(sync.textDidChange(length: 3), "前提: 長さが同じなら確かめ中")
@@ -21,7 +18,6 @@ final class DiskSyncTests: XCTestCase {
     XCTAssertFalse(sync.isDirty)
   }
 
-  /// 確かめ中でなければ、今の版の結果でも当てない——長さが違うと分かった後や、姿を置き直した後に届いた結果。
   func testAnOutcomeIsIgnoredUnlessChecking() {
     var sync = synced("abc")
     XCTAssertTrue(sync.textDidChange(length: 3))

@@ -1,24 +1,23 @@
 import AppKit
 
-/// 押せるリンクの開く先。
 enum HarnessInlineLinkTarget: Sendable, Equatable {
   case web(URL)
-  /// 実在を確かめた絶対パス。
-  case file(path: String, lines: UntrustedLink.LineTarget?)
+  case file(path: String, position: HarnessFileOpenRequest.Position?)
 
-  /// ホバーに出す正規化した URL。
   var previewURL: String {
     switch self {
     case .web(let url): return url.absoluteString
-    case .file(let path, let lines):
+    case .file(let path, let position):
       let url = URL(filePath: path, directoryHint: .notDirectory).absoluteString
-      return lines.map { "\(url)#\($0.fragment)" } ?? url
+      switch position {
+      case .pointed(.file(let lines)): return "\(url)#\(lines.fragment)"
+      case .heading(let heading): return "\(url)#\(heading.removingPercentEncoding ?? heading)"
+      case .pointed(.diff), .suggested, nil: return url
+      }
     }
   }
 }
 
-/// `NSAttributedString` 上でリンク 1 インスタンスを一意に表す不変ペイロード。
-/// `NSObject` 準拠で値等価を実装し、TextKit の属性ラン統合と等価比較を正常に機能させる。
 final class HarnessInlineLinkPayload: NSObject, Sendable {
   let id: Int
   let target: HarnessInlineLinkTarget
@@ -38,19 +37,14 @@ final class HarnessInlineLinkPayload: NSObject, Sendable {
 }
 
 extension NSAttributedString.Key {
-  /// インラインコードチップ 1 単位の識別子（`Int`）。
   static let harnessInlineCodeChipId = NSAttributedString.Key(
     "dev.orbe.harness.inlineCodeChipId")
-  /// 自前リンク属性（`HarnessInlineLinkPayload`）。AppKit 標準 `.link` を使わずに制御する。
   static let harnessLinkInstance = NSAttributedString.Key(
     "dev.orbe.harness.linkInstance")
-  /// インラインコード境界に付与した `.kern` 値（`CGFloat`）。実適用分だけ右端から控除する。
   static let harnessBoundaryKern = NSAttributedString.Key(
     "dev.orbe.harness.boundaryKern")
 }
 
-/// 全行の行高を一定に固定し、主フォントの字面を行の上下中央へ配置する TextKit 1 デリゲート。
-/// 段落前の余白（`paragraphSpacingBefore`）は行高に含めず、行の上に空ける。
 final class HarnessLineLayoutDelegate: NSObject, NSLayoutManagerDelegate {
   private(set) var lineHeight: CGFloat
   private(set) var baseline: CGFloat
@@ -88,8 +82,6 @@ final class HarnessLineLayoutDelegate: NSObject, NSLayoutManagerDelegate {
   }
 }
 
-/// ハーネス Assistant 本文・コードブロック・diff 本文共用の TextKit 1 レイアウトマネージャ。
-/// インラインコードチップ・常時／ホバー強調リンク下線・生成中キャレットの描画と当たり矩形を単一計算源で共有する。
 final class HarnessTextLayoutManager: NSLayoutManager {
   struct LinkHitRect {
     let payload: HarnessInlineLinkPayload
@@ -109,7 +101,6 @@ final class HarnessTextLayoutManager: NSLayoutManager {
   var hoveredLinkId: Int?
   var showsCaret = false
   var isCaretVisible = false
-  /// 検索の一致（文字範囲、昇順）と、その中の現在の一致。
   var searchRanges: [NSRange] = []
   var currentSearchIndex: Int?
 
@@ -129,7 +120,6 @@ final class HarnessTextLayoutManager: NSLayoutManager {
   var chipPadY: CGFloat { textMetrics.length(Theme.Layout.harnessMdInlineCodePadY) }
   var chipRadius: CGFloat { textMetrics.length(Theme.Layout.harnessMdInlineCodeRadius) }
 
-  /// `baseFont` と `lineHeight` は倍率を掛けた後の値で受ける。
   func configureTypography(
     baseFont: NSFont, lineHeight: CGFloat, textMetrics: HarnessTextMetrics
   ) {
@@ -155,7 +145,6 @@ final class HarnessTextLayoutManager: NSLayoutManager {
     drawLinkUnderlines(forGlyphRange: glyphsToShow, in: container, at: origin)
   }
 
-  /// `NSTextView.draw(_:)` の `super.draw` 直後に呼び、グリフ外側のブリード帯や末尾空行でも確実にキャレットを描く。
   func drawCaretIfNeeded(in container: NSTextContainer, at origin: NSPoint, dirtyRect: NSRect) {
     guard showsCaret, isCaretVisible, let rect = caretRect(in: container, origin: origin) else {
       return
@@ -168,7 +157,6 @@ final class HarnessTextLayoutManager: NSLayoutManager {
     NSGraphicsContext.restoreGraphicsState()
   }
 
-  /// 表示用・共有計測器共通の寸法算出。全行の `lineFragmentUsedRect.width` 最大値と全行高を返す。
   static func measureLayout(
     layoutManager: NSLayoutManager,
     in container: NSTextContainer,

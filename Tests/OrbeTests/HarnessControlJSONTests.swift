@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 読取 4 動詞の応答の組み立て（`HarnessControlJSON`）を、実際に読み込んだ統一カタログで固定する。設定 DB にだけ残る役割の
-/// 優先順とプラグインの有効化の分類（`active` / `inactive` / `unknown` / `orphaned`）、`null`（継承）と `[]`（空の上書き）の
-/// 区別、秘匿値と本文を出さないこと。
-///
-/// 壊れると何が起きるか: 一時的に壊れた `plugin.json` や未解決のリポジトリのせいで見えなかった使用中の設定が `orphaned` と出て、
-/// 利用者が掃除のつもりで消す。`mcp.json` の環境変数の値や HTTP ヘッダーの値・`SKILL.md` の本文が socket の出力に載る。
 final class HarnessControlJSONTests: OrbeTestCase {
   typealias Fixture = ExtensionCatalogFixture
 
@@ -39,8 +33,6 @@ final class HarnessControlJSONTests: OrbeTestCase {
     return Dictionary(uniqueKeysWithValues: list.map { ($0["role"] as? String ?? "", $0) })
   }
 
-  /// 実行中の役割は `active`、読めたが使われない役割は `inactive`、読込が欠けて不在を証明できない役割は `unknown`、
-  /// 完全に読めたうえで見当たらない役割だけが `orphaned`。並びは生 UTF-8 昇順。
   func testPriorityListClassifiesStoredRolesByWhatTheCatalogCanProve() throws {
     try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
     try Fixture.roles(in: home, #"{"writer": {"description": "w"}}"#)
@@ -97,7 +89,6 @@ final class HarnessControlJSONTests: OrbeTestCase {
       brokenRoles["lost:x"]?["catalogStatus"] as? String, "orphaned", "プラグインのロールは単発の欠けに左右されない")
   }
 
-  /// 設定 DB に有効／無効が残るがカタログに無いプラグインは、全層の一覧が完全なときだけ `orphaned`。
   func testUnmatchedPluginOverridesAreOrphanedOnlyWhenEveryListIsComplete() throws {
     try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
     try Fixture.skill(in: home.appendingPathComponent("plugins/kit"), "a")
@@ -143,7 +134,6 @@ final class HarnessControlJSONTests: OrbeTestCase {
       unknown.map { $0["catalogStatus"] as? String }, ["unknown", "unknown", "unknown"])
   }
 
-  /// 環境変数と HTTP ヘッダーは鍵名だけ、スキルの本文と役割の指示は出さない。応答はそのまま JSON にできる。
   func testStatusOmitsSecretValuesAndBodies() throws {
     try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
     try Fixture.skill(in: home, "notes", body: "SKILL-BODY-TEXT")

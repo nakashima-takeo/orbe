@@ -4,17 +4,10 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定パレットと他オーバーレイ・`.updateChanges` シート間の寿命契約を守る。
-///
-/// 壊れると何が起きるか: 別オーバーレイ差し替え後に裏で完了・失敗したアダプタ結果が閉鎖時の二重 `willLeave()`
-/// で消失し、`.updateChanges` を閉じた際に旧設定パレットへ誤復帰する。また設定パレットから `.updateChanges`
-/// を往復すると背面設定パレットのライブ更新や `pendingAdapterRetryTab` が破壊される。
 extension WindowControllerHarnessAdapterTests {
-  /// 別オーバーレイ差し替えで設定パレットを即時解放し、裏で着地した未確認結果の保持と
-  /// その後の `.updateChanges` 閉鎖での誤復帰防止を守る。
   func testOverlaySwapReleasesSettingsAndProtectsBackgroundResult() throws {
     let dlGate = AsyncGate()
-    let transport = makeCodexFakeACPTransport(downloadGate: dlGate)
+    let transport = try makeCodexFakeACPTransport(downloadGate: dlGate)
     let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
     HarnessAdapterHTTPTransportFactory.makeOverride = { transport }
     defer {
@@ -38,12 +31,10 @@ extension WindowControllerHarnessAdapterTests {
     pumpMain(
       until: { dlGate.hasEntered && wc.harnessAdapterCoordinator.hasActiveOperations }, "導入進行中")
 
-    // 別オーバーレイ差し替えで設定パレットを即時解放する。
     wc.showWorkspacePalette()
     XCTAssertEqual(wc.presentedOverlay, .workspacePalette)
     XCTAssertNil(wc.model.settingsPalette, "別オーバーレイ差し替えで settingsPalette を即時解放")
 
-    // 裏で導入が完了して未確認結果が着地した後、別オーバーレイを閉じても未確認結果は消えない。
     dlGate.release()
     pumpMain(until: { !wc.harnessAdapterCoordinator.hasActiveOperations }, "裏導入完了")
     let expectedNotice = HarnessAdapterCoordinator.Notice.installed(
@@ -55,7 +46,6 @@ extension WindowControllerHarnessAdapterTests {
       wc.harnessAdapterCoordinator.noticeByKind[.codex], expectedNotice,
       "別オーバーレイ閉鎖で裏完了の未確認結果を誤消去しない")
 
-    // 別オーバーレイ差し替え後に dismissPalette() を挟まず直接 .updateChanges を開閉しても旧設定パレットへ誤復帰しない。
     wc.openHarnessAdapterSettings(focusing: .codex)
     wc.showWorkspacePalette()
     XCTAssertNil(wc.model.settingsPalette)
@@ -66,11 +56,10 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(wc.presentedOverlay, .none, "解放済み設定パレットへ誤復帰しない")
   }
 
-  /// 設定パレットから `.updateChanges` シートを往復しても、背面設定パレット・サブパレット・
-  /// ライブ更新購読・`pendingAdapterRetryTab`（操作終了時含む）が保持されることを守る。
   func testUpdateChangesRoundTripPreservesSettingsSubpaletteAndPendingRetry() throws {
+    try breakManagedCodexAdapter()
     let dlGate = AsyncGate()
-    let transport = makeCodexFakeACPTransport(downloadGate: dlGate, shouldFailDownload: true)
+    let transport = try makeCodexFakeACPTransport(downloadGate: dlGate, shouldFailDownload: true)
     let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
     HarnessAdapterHTTPTransportFactory.makeOverride = { transport }
     defer {
@@ -91,10 +80,7 @@ extension WindowControllerHarnessAdapterTests {
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say update", selects: true))
     let sourceTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let sourceBody = try XCTUnwrap(sourceTab.harnessBody)
-    pumpMain(
-      until: {
-        !sourceBody.isConnecting && sourceBody.connectFailure == .adapterNotInstalled(.codex)
-      }, "codex 未導入停止")
+    waitForAdapterSetupRequired(body: sourceBody, kind: .codex, "導入物の破損で停止")
 
     wc.harnessAdapterCoordinator.fetchRegistry()
     pumpMain(until: { wc.harnessAdapterCoordinator.registrySnapshot != nil }, "registry 取得")
@@ -113,7 +99,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(palette.activeSubpalette === ctrl, ".updateChanges 中はサブパレットを解放しない")
     XCTAssertNotNil(wc.harnessAdapterCoordinator.onMilestoneChange, "ライブ更新購読を保持")
 
-    // .updateChanges 滞在中に操作が失敗終了しても settingsPalette != nil のため pendingAdapterRetryTab を保持。
     dlGate.release()
     pumpMain(until: { !wc.harnessAdapterCoordinator.hasActiveOperations }, "背面失敗終了")
     XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab, ".updateChanges 中の操作終了で遷移元タブを保持")
@@ -125,9 +110,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab)
   }
 
-  /// 設定パレット開封後にアクティブ workspace が別 WS へ切り替わっても、workspace スコープの
-  /// `onApply` は開封時 WS へ適用され、切替先 WS への誤書込・誤自動再接続が起きないこと、
-  /// および開封時 WS が削除済みなら無視されることを守る。
   func testSettingsPalettePinsOpeningWorkspaceOnWorkspaceApplyAndIgnoresDeleted() throws {
     let dirB = TestScratch.caseDir.appendingPathComponent("ws-pin-b", isDirectory: true)
     try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
@@ -153,7 +135,6 @@ extension WindowControllerHarnessAdapterTests {
       until: { !bodyB.isConnecting && bodyB.connectFailure == .adapterNotInstalled(.codex) },
       "WS-B のハーネスタブが codex 未導入で停止")
 
-    // WS-A で設定パレットを開き、表示中にアクティブ WS を WS-B へ切り替える。
     wc.switchWorkspace(to: 0)
     wc.showSettingsPalette()
     let palette = try XCTUnwrap(wc.model.settingsPalette)
@@ -161,7 +142,6 @@ extension WindowControllerHarnessAdapterTests {
     wc.switchWorkspace(to: 1)
     XCTAssertTrue(wc.current === wsB)
 
-    // clearError の基準もパレット表示中は開封時 WS-A に固定される（WS-B 変更では消えず WS-A 変更で消える）。
     let coord = wc.harnessAdapterCoordinator
     let cmd = fakeACPCommand(cliStyle: "codex")
     coord.applyPreviewState(errorByKind: [.codex: .httpError(statusCode: 500)])
@@ -169,7 +149,6 @@ extension WindowControllerHarnessAdapterTests {
       SettingChange(SettingKeys.harnessAdapterCommandCodex, nil), scope: .workspace, target: wsB)
     XCTAssertEqual(coord.errorByKind[.codex], .httpError(statusCode: 500))
 
-    // パレットの workspace スコープ適用は WS-A へ保存され、WS-B へ誤適用・自動再接続しない。
     palette.onApply(SettingChange(SettingKeys.harnessAdapterCommandCodex, cmd), .workspace)
     nextTurn()
     XCTAssertNil(coord.errorByKind[.codex], "開封時 WS-A への保存でパレット表示中の操作エラーが消える")
@@ -177,12 +156,10 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertNil(wsB.settingsOverride?[SettingKeys.harnessAdapterCommandCodex])
     XCTAssertEqual(bodyB.connectFailure, .adapterNotInstalled(.codex), "WS-B へ誤自動再接続しない")
 
-    // WS-A 上書きあり・WS-B 上書きなしの状態でグローバル変更しても、基準は開封時 WS-A のためエラーは消えない。
     coord.applyPreviewState(errorByKind: [.codex: .httpError(statusCode: 502)])
     wc.applySetting(SettingChange(SettingKeys.harnessAdapterCommandCodex, cmd), scope: .global)
     XCTAssertEqual(coord.errorByKind[.codex], .httpError(statusCode: 502))
 
-    // 開封時 WS-A 削除後は同じ onApply を呼んでも無視され、削除済み WS-A も WS-B も汚さない。
     wc.closeWorkspace(0, origin: .controlAPI)
     palette.onApply(SettingChange(SettingKeys.harnessAdapterCommandClaude, cmd), .workspace)
     XCTAssertNil(
@@ -190,9 +167,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertNil(wsB.settingsOverride?[SettingKeys.harnessAdapterCommandClaude])
   }
 
-  /// `performCloseWorkspace` で削除対象 workspace に紐づく設定パレットが、前面表示中は閉鎖され、
-  /// `.updateChanges` 背面保持中は前面シートを維持したまま解放され、いずれも未フラッシュ下書きが
-  /// `deleteWorkspaceData` 後に孤児行として書き戻されないことを守る。
   func testCloseWorkspaceSettlesFrontAndBackgroundSettingsPaletteBeforeDeletingConfig() throws {
     let dirB = TestScratch.caseDir.appendingPathComponent("ws-close-b", isDirectory: true)
     let dirC = TestScratch.caseDir.appendingPathComponent("ws-close-c", isDirectory: true)
@@ -211,7 +185,6 @@ extension WindowControllerHarnessAdapterTests {
       wc.finalizeHarnessForTermination()
     }
 
-    // 1. 無関係な別 WS の削除では前面設定パレットを維持し、紐づく WS 削除時のみ清算・閉鎖する。
     let wsAId = wc.workspaces[0].id
     wc.showSettingsPalette()
     let pA = try XCTUnwrap(wc.model.settingsPalette)
@@ -228,7 +201,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(wc.presentedOverlay, .none, "削除対象 WS に紐づく前面設定パレットを閉じる")
     XCTAssertNil(wc.model.settingsPalette)
 
-    // 2. .updateChanges 背面保持中に制御 API で削除 → 前面シートは維持、背面設定パレットのみ解放。
     let wsBIndex = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "ws-b" })
     let wsBId = wc.workspaces[wsBIndex].id
     wc.switchWorkspace(to: wsBIndex)
@@ -247,7 +219,6 @@ extension WindowControllerHarnessAdapterTests {
     wc.dismissUpdateChanges()
     XCTAssertEqual(wc.presentedOverlay, .none, "解放済み設定パレットへ誤復帰しない")
 
-    // デバウンス経過後も削除済み WS 2 件の孤児行が書き戻されていないことを確認する。
     XCTAssertTrue(
       holds(for: HarnessInstructionsEditorModel.debounceDelay + 0.1) {
         wc.harnessConfigStore.instruction(scope: .workspace(wsAId)) == nil

@@ -4,8 +4,6 @@ import XCTest
 @testable import Orbe
 
 extension DesignFlowSnapshotTests {
-  /// 窓の main の得失: 製品の根（`AppShell`）が `windowIsMain` を配り、上段・タブ行・グローが前面 → 退いた姿 → 前面へ
-  /// 切り替わる過程を撮る。
   func testWindowMain() throws {
     let size = NSSize(width: 640, height: 240)
     let status = StatusRowModel()

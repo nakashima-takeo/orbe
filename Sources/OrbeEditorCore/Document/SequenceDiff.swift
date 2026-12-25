@@ -1,23 +1,15 @@
-/// 番号の列の差分（Myers）。編集の数ごとに届いた位置を覚え、1 回の前進と 1 回の後戻りで、一致する並びを求める。覚える量は
-/// 編集の数の 2 乗で増えるので、短い列か、変更の少ない列に使う（行差分は `LineDiff`）。
 struct SequenceDiff {
-  /// 両側で続けて一致する並び。
   struct Run {
     let old: Int
     let new: Int
     let count: Int
   }
 
-  /// 編集の数（消えた番号と増えた番号の数の和）の上限。
   static let maximumEdits = 1_000
 
-  /// 対角線ごとの、届いた最も遠い位置（`maximumEdits + 1` 番目が対角線 0）。
   private var reach = [Int32](repeating: 0, count: 2 * maximumEdits + 3)
-  /// 編集の数ごとの、届いた位置（d のときは、対角線 −d から d まで 1 つおきに d + 1 個。d の昇順）。
   private var trace: [Int32] = []
 
-  /// 一致する並び（昇順。間に挟まる番号が、消えた番号と増えた番号）。位置は元の列の添字で返す。編集の数が `limit`
-  /// （`maximumEdits` 以下）を越えれば nil。
   mutating func runs(
     _ old: ArraySlice<Int32>, _ new: ArraySlice<Int32>, limit: Int = maximumEdits
   ) -> [Run]? {
@@ -45,7 +37,6 @@ struct SequenceDiff {
     return runs
   }
 
-  /// 両側とも空でない残りの、一致する並び。
   private mutating func middleRuns(
     _ old: ArraySlice<Int32>, _ new: ArraySlice<Int32>, limit: Int
   ) -> [Run]? {
@@ -74,12 +65,10 @@ struct SequenceDiff {
     return runs.reversed()
   }
 
-  /// 編集の数が `edits` のときに、対角線 `diagonal` で届いた最も遠い位置。
   private func reached(_ diagonal: Int, after edits: Int) -> Int {
     Int(trace[edits * (edits + 1) / 2 + (diagonal + edits) / 2])
   }
 
-  /// 編集の数を 1 ずつ増やしながら両方の列の終わりまで進め、届いたときの編集の数を返す。`limit` までに届かなければ nil。
   private static func advance(
     _ old: ArraySlice<Int32>, _ new: ArraySlice<Int32>, limit: Int, reach: inout [Int32],
     trace: inout [Int32]

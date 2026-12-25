@@ -3,8 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 数字を書き換えた行（書き換えの前後で対になる）と、足した行・消した行が混ざる版を作る。行はどれも違う中身で、対にならない行の
-/// 書き換えも混ざる。
 struct PairedVersions {
   private var generator: SplitMix
   private var serial = 0
@@ -13,7 +11,6 @@ struct PairedVersions {
 
   mutating func lines(_ count: Int) -> [String] { (0..<count).map { _ in line() } }
 
-  /// 行 `lines` を書き換えた版。
   mutating func edited(_ lines: [String]) -> [String] {
     lines.flatMap { line -> [String] in
       switch generator.next(below: 10) {
@@ -52,26 +49,18 @@ extension DiffRows.Side {
   init(_ lines: [String]) { self.init(TextRope(lines.joined(separator: "\n"))) }
 }
 
-/// インラインの並びの行を、上から順にたどったもの。
 struct InlineRow: Equatable {
-  /// 面の中の位置（文書の行か、その前に差し込んだ行）。
   let position: LineRow
-  /// 行を取る出どころの番号（文書の行なら nil）。
   let source: Int?
   let line: Int
   let style: Int?
-  /// 旧番号（0 始まり。文書の行だけ）。
   let otherLine: Int?
   let selectGroup: Int?
-  /// 行の上書きの番号。
   let override: Int?
 
-  /// 並びの行を指す diff の行（削除行は古い側、ほかは新しい側）。
   var diffLine: DiffLine { DiffLine(version: source == nil ? .new : .old, line: line) }
-  /// 古い側の行（追加の行なら nil）。
   var oldLine: Int? { source == nil ? otherLine : line }
 
-  /// 行番号の列で選ぶときの行。
   var number: NumberSelectRow {
     source.map { .inserted(source: $0, line: line) } ?? .document(line)
   }
@@ -148,12 +137,10 @@ enum SideItem: Equatable, CustomStringConvertible {
   }
 }
 
-/// まとまった行の、書き換えの前の行と後の行。
 struct RewrittenLine: Equatable {
   let before: String
   let after: String
 
-  /// 中身が `text` の行から、消えた字を除けば後の行に、増えた字を除けば前の行になる——見え方の範囲と差し込みから両方を組み直す。
   init(
     _ text: String, _ spans: ArraySlice<SurfaceCharacters.Span>,
     _ inserted: InsertedCharacters.Line?, source: (InsertedCharacters.Row) -> String

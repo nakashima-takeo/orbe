@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `WindowController` における TopBar 設定歯車配線・モーダル保護・複数リポジトリ/休眠ハーネスタブ/
-/// タブ 0 枚からの対象リポジトリおよび WS 実効の全体の優先順の解決・3 経路離脱フラッシュを守る。
-///
-/// 壊れると何が起きるか: TopBar 歯車で設定パレットが開かない、言語選択やオンボーディング等のモーダルを
-/// 歯車クリックで上書きしてしまう、複数リポジトリ環境や休眠ハーネスタブで誤ったリポジトリ設定を編集する、
-/// またはパレット閉鎖・別パレット切替・アプリ終了時にローカル指示の未フラッシュ下書きが消失する。
 @MainActor
 final class WindowControllerHarnessSettingsTests: OrbeTestCase {
   private func writeWorkspaces(_ file: WorkspacesFile) throws {
@@ -40,8 +34,6 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     XCTAssertTrue(ok, "前提: 休眠会話シードの保存に成功する")
   }
 
-  /// TopBar 歯車（`statusModel.onOpenSettings`）が `⌘,` と同一パレットを開き、既に開いていれば
-  /// 再フォーカスのみ、モーダル表示中は上書きしない（対: 非モーダルオーバーレイからは差し替え可）。
   func testTopBarGearOpensSameSettingsPaletteAndRespectsModalOverlays() throws {
     let repo = try TempGitRepo(name: "wc-gear")
     try writeWorkspaces(
@@ -66,14 +58,12 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     XCTAssertTrue(wc.model.settingsPalette === opened, "既に開いているときは同一インスタンスを再フォーカスのみ")
     XCTAssertGreaterThan(opened.render.focusToken, tokenBefore)
 
-    // 閉じた後に ⌘, 経由でも同一の設定パレット（ハーネス入口付き）が開く。
     wc.dismissPalette()
     XCTAssertTrue(wc.handleWindowKeyCommand(.showSettings))
     XCTAssertEqual(wc.presentedOverlay, .settingsPalette)
     XCTAssertNotNil(
       wc.model.settingsPalette?.rootRowIndex(for: .subpalette(.harnessInstructions)))
 
-    // モーダル 3 種表示中は歯車・showSettingsPalette()・showUpdateCheck() ともに上書きしない。
     wc.dismissPalette()
     var updateChecks = 0
     wc.updateState.onCheckNow = { updateChecks += 1 }
@@ -99,7 +89,6 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
       }
     }
 
-    // 対: 非モーダルの Attention パレット表示中は歯車から設定パレットへ差し替えられ、通常時は showUpdateCheck も動く。
     wc.model.overlay = .none
     wc.dismissPalette()
     wc.toggleAttentionPalette()
@@ -161,14 +150,11 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
       wsRootRepo: wsRootRepo, repoAlpha: repoAlpha, repoBeta: repoBeta, plainDir: plainDir)
   }
 
-  /// 端末タブ・休眠ハーネスタブ（DB 正本 `cwd` 優先）・タブ 0 枚（`workspace.rootPath` フォールバック）・
-  /// 非 git フォルダタブで対象リポジトリとヘッダピル、および workspace の実効の全体優先順から合成プレビューの初期 CLI を正しく解決する。
   func testShowSettingsPaletteResolvesTargetAcrossTabsAndWorkspaceFallbackPriority() throws {
     let fx = try makeMultiRepoFixture()
     let wc = fx.wc
     defer { wc.finalizeHarnessForTermination() }
 
-    // 1. 端末タブ（repo-alpha）: ヘッダピルは repo-alpha、合成プレビュー初期 CLI は WS の上書きの先頭 codex。
     wc.showSettingsPalette()
     let p1 = try XCTUnwrap(wc.model.settingsPalette)
     XCTAssertEqual(p1.values.scope, .global, "前提: パレット root は常に global スコープで開く")
@@ -178,7 +164,6 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     XCTAssertEqual(preview1.previewModel.activeAgent, .codex, "root スコープ非依存で WS の実効の優先順を使う")
     wc.dismissPalette()
 
-    // 2. 休眠ハーネスタブ（binding == .dormant・キャッシュ cwd は ws-root・DB 正本は repo-beta）:
     let dormantTab = wc.current.tabs[1]
     guard case .dormant = dormantTab.harnessBody?.binding else {
       return XCTFail("前提: 未選択ハーネスタブは休眠状態")
@@ -192,7 +177,6 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
       "休眠ハーネスタブはキャッシュではなく DB 正本 cwd からリポジトリを解決")
     wc.dismissPalette()
 
-    // 3. 非 git フォルダの端末タブ: directory スコープ解決、ローカル指示は workspace 初期層、チーム共有は「このフォルダ」。
     wc.select(2)
     wc.showSettingsPalette()
     let p3 = try XCTUnwrap(wc.model.settingsPalette)
@@ -204,7 +188,6 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     XCTAssertEqual(p3.render.segments[1].label, "このフォルダ")
     wc.dismissPalette()
 
-    // 4. タブ 0 枚の空 workspace: workspace.rootPath の git リポジトリへフォールバックし、グローバルの優先順の先頭 claude を採用。
     wc.select(.empty, inWorkspaceAt: 1)
     wc.showSettingsPalette()
     let p4 = try XCTUnwrap(wc.model.settingsPalette)
@@ -214,9 +197,6 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     XCTAssertEqual(preview4.previewModel.activeAgent, .claude)
   }
 
-  /// 外部離脱（`dismissPalette`）・別オーバーレイ差し替え（`overlayDidChange`）・アプリ終了経路
-  /// （`settleSettingsPaletteEditing` → `finalizeHarnessForTermination`）の 3 経路すべてで、
-  /// デバウンス中のローカル指示下書きが SQLite DB に同期永続化される。
   func testExternalDismissOverlaySwapAndTerminationFlushLocalInstructions() throws {
     let repo = try TempGitRepo(name: "wc-flush")
     try writeWorkspaces(
@@ -236,7 +216,6 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     var finalized = false
     defer { if !finalized { wc.finalizeHarnessForTermination() } }
 
-    // 経路 1: 外部 dismissPalette() → overlayDidChange() で同期保存。
     wc.showSettingsPalette()
     let p1 = try XCTUnwrap(wc.model.settingsPalette)
     p1.openSubpalette(.harnessInstructions)
@@ -249,7 +228,6 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     XCTAssertEqual(
       wc.harnessRuntime.configStore.instruction(scope: .repository(commonDir)), "経路1-外部閉鎖")
 
-    // 経路 2: 別オーバーレイ差し替え（Attention パレット）→ overlayDidChange() で同期保存。
     wc.showSettingsPalette()
     let p2 = try XCTUnwrap(wc.model.settingsPalette)
     p2.openSubpalette(.harnessInstructions)
@@ -261,8 +239,6 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
       wc.harnessRuntime.configStore.instruction(scope: .repository(commonDir)),
       "経路2-別オーバーレイ差し替え")
 
-    // 経路 3: アプリ終了（settleSettingsPaletteEditing → finalizeHarnessForTermination）後に
-    // ディスク SQLite を再オープンして永続化を検証。
     wc.showSettingsPalette()
     let p3 = try XCTUnwrap(wc.model.settingsPalette)
     p3.openSubpalette(.harnessInstructions)

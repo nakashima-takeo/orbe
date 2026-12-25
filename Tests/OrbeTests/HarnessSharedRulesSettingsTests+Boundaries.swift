@@ -5,9 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// チーム共有ルールと未信頼表示保護の追加境界——詳細面での運転中 DB 破損復帰、
-/// `HarnessSharedRuleDetailModel` の fail-closed 防御、単一スナップショット一貫性、
-/// `formatForUntrustedDisplay` の不可視・偽装文字エスケープと後半検知、単一行サニタイズを守る。
 extension HarnessSharedRulesSettingsTests {
   struct CorruptibleStoreFixture {
     let store: HarnessConfigStore
@@ -39,10 +36,7 @@ extension HarnessSharedRulesSettingsTests {
     try raw.exec("PRAGMA shrink_memory;")
   }
 
-  /// 詳細確認面での信頼付与・信頼取消中に DB 破損が起きたとき、スナップショットを再同期して
-  /// 一覧面へ自動復帰し、DB 利用不可行の表示と全行操作抑止へ切り替わる。
   func testDetailDbCorruptionReturnsToOverviewOnTrustAndRevoke() throws {
-    // 1. 信頼付与（trustFile）中の DB 破損で一覧面へ自動復帰・DB 利用不可へ切り替わる。
     let fx1 = try openCorruptibleStore(subdir: "shared-detail-trust-corrupt")
     defer { fx1.store.close() }
     let repoDir1 = try makeDir("detail-corrupt-1", git: true)
@@ -73,7 +67,6 @@ extension HarnessSharedRulesSettingsTests {
     let disabledCliIdx = try rowIndex(of: .cliPolicy(file: .claudeMd, agent: .claude), in: ctrl1)
     XCTAssertFalse(palette1.render.rows[disabledCliIdx].enabled)
 
-    // 2. 信頼取消（revokeSharedInstructionTrust）中の DB 破損でも同様に一覧面へ自動復帰する。
     let fx2 = try openCorruptibleStore(subdir: "shared-detail-revoke-corrupt")
     defer { fx2.store.close() }
     let repoDir2 = try makeDir("detail-corrupt-2", git: true)
@@ -102,8 +95,6 @@ extension HarnessSharedRulesSettingsTests {
     XCTAssertNil(ctrl2.detailError)
   }
 
-  /// `HarnessSharedRuleDetailModel(isConfigAvailable: false)` は、読込済みエントリや既存信頼記録が
-  /// 渡されてもダイジェスト・本文プレビュー・信頼／取消操作をすべて fail-closed で遮断する。
   func testDetailModelFailsClosedWhenConfigUnavailable() {
     let digest = String(repeating: "a", count: 64)
     let loadedEntry = HarnessSharedInstructionEntry(
@@ -130,8 +121,6 @@ extension HarnessSharedRulesSettingsTests {
     XCTAssertTrue(openModel.canRevoke)
   }
 
-  /// 一覧面を開いた後に外部経路で `configStore` の方針・信頼記録が変更されても、再読込前の
-  /// タブ切替・詳細表示・方針反転は単一スナップショット基準が一貫し split-brain 表示にならない。
   func testOverviewProjectionUsesSingleSnapshotConsistentlyWithoutSplitBrain() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -159,7 +148,6 @@ extension HarnessSharedRulesSettingsTests {
     XCTAssertEqual(ctrl.snapshot.entries.first { $0.file == .agentsMd }?.status, .skippedCliNative)
     XCTAssertTrue(palette.render.rows[agentsStatusIdx].enabled, "前提: 過去信頼あり不在 AGENTS.md は活性")
 
-    // 外部経路から live configStore を書き換えた直後にタブ往復（再描画のみ）を実行する。
     try store.setSharedInstructionPolicy(
       .cliNative, file: .claudeMd, agent: .claude, scope: .global)
     try store.revokeSharedInstructionTrust(scope: scope, file: .claudeMd)
@@ -177,7 +165,6 @@ extension HarnessSharedRulesSettingsTests {
       palette.render.rows[refreshedAgentsIdx].enabled,
       "不在 AGENTS.md（.skippedCliNative）の過去信頼による活性状態も単一スナップショットを維持する")
 
-    // CLAUDE.md 詳細面でも単一スナップショットの信頼記録を参照し、取消可能ヒントを維持する。
     palette.render.selected = try rowIndex(of: .fileStatus(.claudeMd), in: ctrl)
     palette.render.onActivate()
     XCTAssertEqual(ctrl.page, .fileDetail(.claudeMd))
@@ -187,7 +174,6 @@ extension HarnessSharedRulesSettingsTests {
       "詳細面の信頼記録参照も単一スナップショットを使い取消可能ヒントを維持する")
     palette.render.onLeft()
 
-    // 一覧グローバルタブの onActivate() はスナップショット基準の反転値（.cliNative）を保存する。
     palette.render.selected = try rowIndex(
       of: .cliPolicy(file: .claudeMd, agent: .claude), in: ctrl)
     palette.render.onActivate()
@@ -198,9 +184,6 @@ extension HarnessSharedRulesSettingsTests {
     XCTAssertTrue(palette.render.rows[toggledIdx].label.contains("CLI 標準"))
   }
 
-  /// `formatForUntrustedDisplay` の不可視・偽装文字エスケープ（`Default_Ignorable`・Bidi・
-  /// 注釈書式・制御文字・単独 `\r`・行/段落区切り）、正常文字（`\n`/`\t`/CRLF/ZWJ/VS15/VS16）の
-  /// 非誤検知、上限境界と 32,768 超後半検知、および実ファイル SHA-256 の生原本一致を検証する。
   func testUntrustedDisplayEscapesHiddenCharactersAndDetectsTrailingSpoofing() throws {
     let spoofingScalars: [(UnicodeScalar, String)] = [
       ("\u{202E}", "\\u{202E}"), ("\u{2066}", "\\u{2066}"), ("\u{061C}", "\\u{061C}"),
@@ -266,9 +249,6 @@ extension HarnessSharedRulesSettingsTests {
     XCTAssertEqual(entry.content, trailingHidden, "保持される原本内容も無加工のまま")
   }
 
-  /// `sanitizedWorkspaceName` の空落ち `"-"` 固定（`Default_Ignorable`/`U+FFF9` 含む）と、
-  /// 信頼承認対象識別子（`targetHeaderPill`・`sanitizedTargetName`・`abbreviateHomePath`）の
-  /// `.singleLineCommand` 可視化契約を守る。
   func testSingleLineContextSanitizersFallbackAndStripControlCharacters() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }

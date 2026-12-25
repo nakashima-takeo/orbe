@@ -2,16 +2,9 @@ import XCTest
 
 @testable import Orbe
 
-/// Issues・PRs の上部フィルターペイン（`.filter`）の遷移・キーボード切替と、ペイン移動時の入力モダリティ復帰。
-///
-/// 壊れると何が起きるか: 先頭行や 0 件の状態から `↑` でフィルターへ入れず（または 0 件絞り込み後に解除へ戻れず）、
-/// フィルター上で `↵` を押すと作成行の答え待ちに吸い込まれて操作不能や誤作成が起きる。キーボードでペインを移した
-/// 直後に静止しているカーソルへ選択とペインを奪われる。
 @MainActor
 extension WorktreePaletteTests {
 
-  /// Issues・PRs の先頭行または 0 件からの `↑` は先頭チップへ移り、左右移動で先頭から左レール・末尾で停止する。
-  /// フィルターからのカテゴリ切替は一覧へ戻り、ロック中は一覧として扱う。
   func testUpFromTopOrEmptyEntersFilterAndNavigatesToRail() {
     let issues = DesignSceneFixtures.worktreePaletteIssuesModel()
     issues.move(1)
@@ -54,8 +47,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(emptyPRs.activePane, .filter(.reviewRequested), "0 件でも ↑ で先頭チップへ入れる")
   }
 
-  /// キーボードによるチップ切替はフィルターに留まって実行を走らせず、作成行の名前確認待ち中でも保留に入らない。
-  /// クリック相当の `toggleFilter` は一覧へ戻る。
   func testKeyboardFilterToggleStaysFocusedEvenWhileCreateRowIsUndecided() {
     let p = DesignSceneFixtures.worktreePaletteIssuesModel()
     var executed = 0
@@ -69,7 +60,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.activePane, .filter(.assigned), "キーボード切替後はフィルターに留まる")
     XCTAssertEqual(p.selected, 0, "一覧の選択は入力の規則へ戻る")
 
-    // 一致する Issue が無く有効性の答え待ち（isSettled == false）の状態で ↵（activate）を撃つ。
     p.query = "zznew"
     p.onQueryChanged()
     XCTAssertFalse(p.isSettled, "前提: 作成行の有効性が未回答")
@@ -86,8 +76,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.activePane, .list, "クリック相当の切替は一覧へ戻る")
   }
 
-  /// ペイン移動（一覧先頭の ↑・左レール・一覧復帰）は入力モダリティを keyboard へ戻し、静止カーソルの `hoverSelect` に
-  /// ペインも選択も奪われない。
   func testPaneMovesRestoreKeyboardModalityAgainstHover() {
     let p = DesignSceneFixtures.worktreePaletteIssuesModel()
     p.inputModality = .pointer

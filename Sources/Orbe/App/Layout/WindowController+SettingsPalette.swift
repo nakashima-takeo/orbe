@@ -1,10 +1,7 @@
 import AppKit
 import UniformTypeIdentifiers
 
-/// 設定パレット（Cmd+,）の提示と、単一代入の適用・生成 conf 再反映の配線。
-/// overlay 提示一般（WindowController+Palette）から、設定を適用するという別の関心を分離する。
 extension WindowController {
-  /// Cmd+,。設定パレットを開く（既に開いていれば再フォーカス）。
   func showSettingsPalette() {
     presentSettingsPalette(preservePendingAdapterRetry: false)
   }
@@ -33,10 +30,10 @@ extension WindowController {
     let p = SettingsPaletteModel(
       values: values,
       fontNames: FontCatalog.names(),
-      allFontNames: FontCatalog.allNames(),  // タブタイトルフォント用（等幅制限なし）
-      agents: agentLauncher.detectedCommands,  // PATH 検出済み（カスタム設定分はパレット内 values から動的合成）
+      allFontNames: FontCatalog.allNames(),
+      agents: agentLauncher.detectedCommands,
       localization: localization,
-      update: updateState,  // アップデートセクション（状態カード・トグル・今すぐ確認）
+      update: updateState,
       cmdTapPermissionGranted: { CmdDoubleTapMonitor.globalMonitoringPermitted },
       hasResolvedCatalog: agentLauncher.hasResolvedCatalog,
       harnessContext: harnessContext,
@@ -46,7 +43,7 @@ extension WindowController {
     model.overlay = .settingsPalette
     p.startHarnessExtensionScan()
     p.focus()
-    reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
+    reconfirmFocusNextTick()
   }
 
   private func wireSettingsPaletteCallbacks(
@@ -64,7 +61,6 @@ extension WindowController {
         self.applySetting(change, scope: .workspace, target: openingWorkspace)
       }
     }
-    // グローバル ⌘⌘ の権限状態行 → System Settings（プライバシーとセキュリティ › アクセシビリティ）。
     p.onOpenAccessibilitySettings = {
       guard
         let url = URL(
@@ -72,7 +68,6 @@ extension WindowController {
       else { return }
       NSWorkspace.shared.open(url)
     }
-    // 言語行（descriptor 非経由）: ストア更新→メインメニュー再構築→preferredLanguage 永続化を束ねる。
     p.onSelectLanguage = { [weak self] language in
       guard let self else { return }
       self.localization.language = language
@@ -80,10 +75,6 @@ extension WindowController {
       self.refreshChrome()
       AppStatePersistence.update { $0.preferredLanguage = language.rawValue }
     }
-    // 通知音の試聴（サブパレットの行移動と root の音量行が共有する 1 経路）。nil は「なし」行だけで、
-    // 鳴っている音を止めるだけ。案・音量ともパレットが見せているスコープの実効値で届くので、
-    // ここは再生層へ渡すだけ（別の解決を持ち込まない）。
-    // 「通知音のオン/オフ」が off でも鳴らす——off のまま案も音量も決め直せないと詰む。
     p.onPreviewSound = { [weak self] source, event, volume in
       guard let self else { return }
       guard let source else {
@@ -92,8 +83,6 @@ extension WindowController {
       }
       self.soundPlayer.play(source, event: event, volume: volume)
     }
-    // 手持ちの音声ファイルを選ばせる。パネルは modal なのでパレットは焦点を失う——閉じた後に
-    // 必ず取り戻す（`focus()` だけでは去りゆくパネルの teardown に負けることがある）。
     p.pickSoundFile = { [weak self] in
       let panel = NSOpenPanel()
       panel.allowsMultipleSelection = false
@@ -104,12 +93,10 @@ extension WindowController {
       self?.reconfirmFocusNextTick()
       return chosen
     }
-    // 取り込み（デコード→10 秒打ち切り→正規化→`sounds/` へ保存）。値の保存と GC は `onApply` 側。
     p.importSoundFile = { SoundFileImporter.importFile(at: $0) }
     p.onDismiss = { [weak self] in self?.dismissPalette() }
   }
 
-  /// ハーネスタブの未導入空状態・バナーから「ACP アダプタ」サブパレットへ直接遷移する。
   func openHarnessAdapterSettings(
     focusing kind: HarnessAgentKind?,
     sourceTab: WorkspaceTab? = nil
@@ -120,8 +107,6 @@ extension WindowController {
     model.settingsPalette?.openHarnessAdapters(focusing: kind)
   }
 
-  /// Usage の歯車から「ハーネスのフォールバック」面へ直接開く。タブの workspace が優先順か切替条件 2 項目を
-  /// 上書きしていれば、その workspace のスコープで開く。
   func openHarnessFallbackSettings(for tab: WorkspaceTab) {
     guard !model.overlay.isModal else { return }
     let workspace = store.workspaceIndex(of: tab).map { workspaces[$0] } ?? current
@@ -139,12 +124,10 @@ extension WindowController {
     model.settingsPalette?.openHarnessFallback()
   }
 
-  /// 設定パレット内の委譲サブ画面で編集中の未フラッシュ内容を同期確定する（終了時・離脱時の保護）。
   func settleSettingsPaletteEditing() {
     model.settingsPalette?.settleSubpalette()
   }
 
-  /// 設定パレット開封時点のアクティブタブ・workspace 基準でハーネス設定コンテキストを組み立てる。
   private func makeHarnessSettingsContext(for openingWorkspace: Workspace) -> HarnessSettingsContext
   {
     let activeCwd = activeTab.map { resolveControlLocation(for: $0).cwd }
@@ -169,30 +152,20 @@ extension WindowController {
     }
   }
 
-  /// 単一代入を、スコープに応じ global（settings.json）か workspace 上書き層へ保存し、実効設定で生成 conf を
-  /// 再生成してライブ反映する（reload は applyActiveWorkspaceConfig が畳み込む）。設定パレット（onApply）・
-  /// control `config_set`・AgentLauncher の default 設定が共用する（全設定が同じ 1 経路）。
-  ///
-  /// `target` は workspace スコープの書込先（省略時はアクティブ WS）。`Workspace` は参照型のため
-  /// 非アクティブ WS でも `settingsOverride` を in-place で書ける。永続（scheduleSave）は常に、
-  /// ライブ反映（applyActiveWorkspaceConfig）は global か対象がアクティブ WS の時だけ——非アクティブ
-  /// WS の上書きは次回 activate 時に `current.settingsOverride` を読んで効く。
   func applySetting(
     _ change: SettingChange, scope: SettingsScope, target: Workspace? = nil
   ) {
     let target = target ?? current
     switch scope {
     case .global:
-      settingsStore.applyGlobal(change)  // in-memory SSOT 変異＋即 save（書込 gate）
+      settingsStore.applyGlobal(change)
     case .workspace:
       var override = target.settingsOverride ?? SettingsLayer()
       override.apply(change)
-      target.settingsOverride = override.isEmpty ? nil : override  // 空は上書き無しへ畳む
-      scheduleSave()  // workspaces.json へ永続化（再起動越し復元）
+      target.settingsOverride = override.isEmpty ? nil : override
+      scheduleSave()
     }
     if scope == .global || target === current { applyActiveWorkspaceConfig() }
-    // カスタム音源の参照集合が変わったので、参照されなくなったファイルを回収する
-    // （順序は「新ファイルを書く → ここで設定値を保存 → GC」。パレット・`orb config`・control が共有）。
     if SettingsRegistry.customSoundSourceIDs.contains(change.id) { collectCustomSoundGarbage() }
     if let trigger = HarnessSettingsOrAdapterChangeTrigger.from(
       settingID: change.id, scope: scope, workspaceId: target.id)
@@ -211,12 +184,12 @@ extension WindowController {
         if affectsReference {
           harnessRuntime.adapterCoordinator.clearError(for: kind)
         }
-        // 自動再接続の裁定を、判定材料の変更通知が全候補不可を解除するより先に済ませる。
         reconcileHarnessTabsAfterChange(trigger)
+        harnessRuntime.notifyFallbackPolicyChanged(.adapterConfiguration([kind]))
         if scope == .global || target === current {
           harnessRuntime.invalidateAdapterConfiguration(for: kind)
         } else {
-          harnessRuntime.invalidateBackgroundWorkspaceAdapterConfiguration(for: kind)
+          harnessRuntime.modelProbeStore.invalidateAdapterConfiguration(for: kind)
         }
       }
     }
@@ -232,13 +205,8 @@ extension WindowController {
     return current
   }
 
-  /// ドメインA のライブ反映（hard reload）を trailing debounce で 1 回へ畳む。reloadConfig は
-  /// 現在の gui.conf を読み直すだけで状態を持たないため、連続変更を最後の 1 回に集約して安全。
   func scheduleConfigReload() {
     pendingConfigReload?.cancel()
-    // surface アルファ更新（reloadConfig）・NSWindow 透過再適用（syncWindowOpacity）・背景ブラー再適用
-    // （syncWindowBlur）を同一 tick で揃える。syncWindowBlur は libghostty が更新後の config を読むため
-    // 必ず reloadConfig の後に呼ぶ。
     let work = DispatchWorkItem { [weak self] in
       Ghostty.shared.reloadConfig()
       self?.syncWindowOpacity()

@@ -2,8 +2,6 @@ import Foundation
 
 @testable import Orbe
 
-/// ハーネスのカード直結ポップオーバー（モデル・承認ポリシー・セッション・詳細 Usage）と常時 Usage フッター帯、
-/// 親ハンドオフ境界線の撮影・契約テスト用 fixture。
 @MainActor
 extension DesignSceneFixtures {
   nonisolated static func harnessAdapterStatus(_ kind: HarnessAgentKind, available: Bool)
@@ -13,10 +11,12 @@ extension DesignSceneFixtures {
       kind: kind, customCommand: nil, managedState: .notInstalled,
       detectedPath: available ? "/usr/bin/\(kind.pathExecutable)" : nil,
       nodeToolchain: HarnessNodeToolchain(node: "/usr/bin/node", npm: "/usr/bin/npm"),
-      activeSource: available
-        ? .shellPATH(executable: "/usr/bin/\(kind.pathExecutable)", arguments: kind.pathArguments)
-        : nil,
-      updateState: nil, resolutionError: available ? nil : .adapterNotInstalled(kind))
+      resolution: available
+        ? .launchable(
+          .shellPATH(
+            executable: "/usr/bin/\(kind.pathExecutable)", arguments: kind.pathArguments))
+        : .failed(.adapterNotInstalled(kind)),
+      updateState: nil)
   }
 
   nonisolated static func harnessCatalogOptions(_ values: [String])
@@ -29,7 +29,6 @@ extension DesignSceneFixtures {
       })
   }
 
-  /// `claude`（現在の親・候補 3 件）、`codex`（キャッシュ 2 件）、`agy`（導入済み・未キャッシュ）のカタログ。
   nonisolated static func harnessPreviewCatalog(
     agyAvailable: Bool = true
   ) -> HarnessModelCatalogSnapshot {
@@ -51,7 +50,6 @@ extension DesignSceneFixtures {
     return HarnessModelCatalogSnapshot(entries: entries)
   }
 
-  /// 見本用のモデルポップオーバー接続口（切替は `onApply` へ渡し、結果は既定で成功）。
   static func harnessPreviewModelTarget(
     state: HarnessModelTargetState = harnessModelTargetState(),
     catalog: HarnessModelCatalogSnapshot = harnessPreviewCatalog(),
@@ -99,7 +97,6 @@ extension DesignSceneFixtures {
     return model
   }
 
-  /// 見本の作業場所（`~/github/orbe` の `main`）。`long` は linked worktree と長いブランチ名。
   nonisolated static func harnessWorkingLocation(long: Bool = false) -> HarnessWorkingLocation {
     let path =
       long ? "/Users/demo/github/orbe-worktrees/harness-redesign-u6b" : "/Users/demo/github/orbe"
@@ -109,7 +106,6 @@ extension DesignSceneFixtures {
       home: "/Users/demo")
   }
 
-  /// 0 ターン目ドラフトのモデルポップオーバー（現在値は `stream` のドラフトの CLI と実効モデル）。
   static func harnessDraftModelPopoverModel(
     stream: HarnessStreamModel, usageStore: HarnessUsageStore? = nil,
     onApply: @escaping (HarnessModelTargetSelection) -> HarnessModelTargetResult = {
@@ -176,8 +172,6 @@ extension DesignSceneFixtures {
         sessions: sessions, inquiries: [], activeSessionId: activeSessionId))
   }
 
-  // MARK: - Usage
-
   static func quotaWindow(_ percent: Double, resetIn seconds: TimeInterval)
     -> HarnessQuotaWindow?
   {
@@ -186,8 +180,6 @@ extension DesignSceneFixtures {
       status: nil)
   }
 
-  /// 3 CLI の使用率（`agy` は Gemini 枠と Claude 枠の 2 プール）。`tight` は閾値を越えた状態
-  /// （`claude` の 5h が警告、`agy` の Gemini 7d が危険）。
   static func harnessPreviewQuotaPools(tight: Bool) -> [HarnessAgentKind: [HarnessQuotaPool]] {
     let minute: TimeInterval = 60
     let hour: TimeInterval = 3_600
@@ -219,7 +211,6 @@ extension DesignSceneFixtures {
     ]
   }
 
-  /// フォールバック見本の使用率（`claude` は 5h 上限、`codex` は余裕、`agy` の Gemini 枠は 7d 88%）。
   static func harnessFallbackPreviewQuotaPools() -> [HarnessAgentKind: [HarnessQuotaPool]] {
     let minute: TimeInterval = 60
     let hour: TimeInterval = 3_600
@@ -249,8 +240,6 @@ extension DesignSceneFixtures {
     ]
   }
 
-  /// 使用率を取得済みの Usage ストア。`codex` / `agy` は未接続時取得（スタブ）、`claude` はライブ接続の
-  /// レート上限通知で確定させる（本番と同じく `claude` は未接続時取得をしない）。
   static func harnessPreviewUsageStore(tight: Bool = false) -> HarnessUsageStore {
     harnessPreviewUsageStore(pools: harnessPreviewQuotaPools(tight: tight))
   }
@@ -284,7 +273,6 @@ extension DesignSceneFixtures {
       cost: HarnessContextCost(amount: tight ? 2.14 : 0.42, currency: "USD"))
   }
 
-  /// 常時 Usage フッター帯を持つライブ会話（親 `claude · opus-4-7`）。
   static func harnessUsageStreamModel(
     tight: Bool = false,
     longBranch: Bool = false,
@@ -330,9 +318,6 @@ extension DesignSceneFixtures {
     HarnessUsagePopoverModel(workspaceId: UUID(), tabId: 1, target: stream.usageTarget)
   }
 
-  // MARK: - 親ハンドオフ
-
-  /// `claude · opus-4-7` から `codex · gpt-5.4` へ親を切り替えた会話。
   static func harnessHandoffStreamModel(expanded: Bool = false) -> HarnessStreamModel {
     let sessions = [
       HarnessStreamSessionSummary(

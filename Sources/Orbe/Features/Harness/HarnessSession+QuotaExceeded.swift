@@ -1,6 +1,5 @@
 import Foundation
 
-/// ターン中の利用枠上限到達の判定（`claude` / `codex` の `-32003`、`agy` の警告文言と裏取り）。
 extension HarnessSession {
   static func quotaExceededFailure(from error: Error) -> HarnessTurnFailure? {
     guard case HarnessACPError.rpcError(_, let code, _, let data) = error,
@@ -27,8 +26,6 @@ extension HarnessSession {
           source: .agyWarningVerified)))
   }
 
-  /// `agy` は上限到達を本文の警告と正常終了で返すため、警告を受けたターンだけ利用枠を取り直して裏を取る。
-  /// 中断・停止・接続の切り替わりで待機を打ち切り、判定できなければ `nil`（通常の完了）とする。
   func verifyAgyQuotaWarningIfNeeded(
     stopReason: HarnessACPStopReason,
     turnState: HarnessTurnState,
@@ -54,7 +51,6 @@ extension HarnessSession {
     return verification
   }
 
-  /// 本文へ反映する前のチャンクで警告（改行直後の `⚠ `）を検知する。
   func trackAgyQuotaWarning(_ chunk: String) {
     guard kind == .agy, let turnState = turn, !turnState.agyQuotaWarningDetected else { return }
     let window = turnState.agyTrailingChars + chunk
@@ -64,7 +60,6 @@ extension HarnessSession {
     turnState.agyTrailingChars = String(window.suffix(2))
   }
 
-  /// 裏取りで上限到達が確定した警告を、進行中の応答本文から切り落とす（確定履歴・DB・ライブ表示へ残さない）。
   func trimAgyQuotaWarning() {
     emitEffect(transcript.trimActiveAgyQuotaWarning())
   }

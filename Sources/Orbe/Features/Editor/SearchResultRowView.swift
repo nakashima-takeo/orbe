@@ -1,11 +1,8 @@
 import AppKit
 import OrbeEditorCore
 
-/// 結果の 1 行（見出しか一致）の中身を描く。文字は CoreText の行で持ち、中身が変わったときだけ組み直して描き直す。
-/// VoiceOver には中身の文字列を渡す。
 final class SearchResultRowView: ListRowView {
 
-  /// 描いている中身の同一性（同じなら組み直さない）。
   private enum Key: Equatable {
     case file(ProjectSearch.RowID, count: Int, isCollapsed: Bool)
     case match(ProjectSearch.RowID, SearchPreview)
@@ -25,7 +22,6 @@ final class SearchResultRowView: ListRowView {
   }
 
   private struct MatchContent {
-    /// 前（行末の空白を除く）と、その空白の幅。行末の空白は省略の計算で幅に入らないので、間として別に取っておく。
     let before: TextLine
     let beforeGap: CGFloat
     let match: TextLine
@@ -41,8 +37,6 @@ final class SearchResultRowView: ListRowView {
   private static let matchEllipsisWidth = TextLine.ellipsisWidth(
     Theme.Typography.editorSearchMatch)
 
-  /// 最初の行を描く前に 1 度だけ要る準備——字体の読み込みと初回の字組み・アイコンの初回の読み込みと描画・色の解決・
-  /// 線の形。空の列へ最初の結果が入る更新にこれらの初回の費用が重ならないよう、結果の列が出たときに済ませる。
   static func prepare(for appearance: NSAppearance) {
     FileIcons.prepare(for: appearance)
     _ = RowColors.of(appearance)
@@ -107,8 +101,6 @@ final class SearchResultRowView: ListRowView {
     }
   }
 
-  /// 見出し: シェブロン（畳むと右向き）・アイコン 13・ファイル名 12・ディレクトリ 10.5 tertiary・右端の件数。間は 6。
-  /// 列が狭いときはファイル名を先に取り、ディレクトリは頭を省略して残りに詰める。
   private func draw(
     _ file: FileContent, _ colors: RowColors, _ search: SearchRowColors, in context: CGContext
   ) {
@@ -132,7 +124,6 @@ final class SearchResultRowView: ListRowView {
       at: snap(badge.midX - file.count.width / 2), top: snap(badge.midY - file.count.height / 2),
       colors.secondary, context)
 
-    // 名前とディレクトリの間、ディレクトリと件数の間（伸びる余白の両側）にも間を置く。
     let limit = badge.minX - gap * 2
     let nameWidth = min(snap(file.name.width, .up), max(0, limit - x))
     file.name.draw(
@@ -144,8 +135,6 @@ final class SearchResultRowView: ListRowView {
       colors.tertiary, context)
   }
 
-  /// 一致の行（左 40・mono 11）: 前 tertiary、ヒット（地 tint(modified, .30) 角 2・文字 primary）、後ろ muted。
-  /// 列が狭いときは、前と後ろに省略記号 1 つぶんを残して、後ろ → 前（頭を省略）→ ヒットの順に詰める。
   private func draw(
     _ match: MatchContent, _ colors: RowColors, _ search: SearchRowColors, in context: CGContext
   ) {
@@ -163,7 +152,6 @@ final class SearchResultRowView: ListRowView {
     var beforeUsed = beforeWidth
     if let body = match.before.fitted(beforeWidth - match.beforeGap) {
       match.before.draw(body, at: x, top: top, colors.tertiary, context)
-      // 頭を省いた前は省いた後の幅だけを取り、余りは後ろへ回す（SwiftUI の Text と同じ）。
       beforeUsed = snap(TextLine.width(of: body) + match.beforeGap, .up)
     }
     let afterWidth = min(after, room - beforeUsed - matchWidth)

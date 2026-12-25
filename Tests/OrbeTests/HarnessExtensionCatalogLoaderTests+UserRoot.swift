@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ユーザー層ルートとして受理する URL（付帯要素・非ローカルホスト・`%2F`・NUL を含まない絶対 `file://`）と、
-/// 受理できないときにユーザー層だけを読込失敗にしてリポジトリ層を残すことを守る。
 extension HarnessExtensionCatalogLoaderTests {
   func testUserRootAcceptsOnlyPlainLocalFileURLAndKeepsLiteralPercents() throws {
     let rejected = [

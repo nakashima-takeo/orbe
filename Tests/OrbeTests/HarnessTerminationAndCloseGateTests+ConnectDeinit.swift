@@ -5,15 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 新規接続（`startFreshHarnessConnect`）および再開接続（`startHarnessResumeIfNeeded`）の `await` 待機中に
-/// `WindowController` への外部強参照を手放しても強参照循環せず `deinit` が発火し、
-/// 同期 `SIGTERM`・両 SQLite `EXCLUSIVE` ロック解放の安全網が機能することを守る。
-///
-/// 壊れると何が起きるか。接続待機タスクが `WindowController`（`self`）を強参照し続け、
-/// 外部解放後も `deinit` が呼ばれず子プロセスと SQLite 排他ロックが永久に残留する。
 extension HarnessTerminationAndCloseGateTests {
-  /// 新規接続・再開接続それぞれのハンドシェイク待機中に `WindowController` を手放すと
-  /// 強参照循環せず `deinit` が発火し、両 DB 排他ロック解放と同期 `SIGTERM` 安全網が働く。
   func testWindowControllerDeinitFiresDuringNewAndResumeConnectAwait() throws {
     try Support.stageBundledOrbeMcp()
     try verifyDeinitDuringConnect(mode: .new)

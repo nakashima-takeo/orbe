@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 「合成プレビュー」の合成構成カード（指示の各層・チーム共有補完・`.orbe/` の信頼状態・カタログの件数）。
 struct HarnessPromptPreviewSummaryCard: View {
   let model: HarnessPromptPreviewModel
   @Environment(\.localization) private var l10n
@@ -123,7 +122,6 @@ struct HarnessPromptPreviewSummaryCard: View {
       count, one: .settingsHarnessPreviewAppliedOne, other: .settingsHarnessPreviewAppliedOther)
   }
 
-  /// 未信頼の `.orbe/` は実行時と同じく読まないため、件数は出さず読まない理由だけを示す。
   private var repositoryExtensionsStatus: String {
     switch model.repositoryExtensionsState {
     case .unresolved: l10n.string(.settingsHarnessPreviewUnresolved)

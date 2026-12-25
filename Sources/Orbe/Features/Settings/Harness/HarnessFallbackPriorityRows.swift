@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 優先順 1 本（全体・役割共通）の行構築。並べ替え・削除はホバー操作と `⌥↑↓` / `⌫` の両方から呼ぶ。
 enum HarnessFallbackPriorityRows {
   enum RowKind: Equatable {
     case info
@@ -11,14 +10,10 @@ enum HarnessFallbackPriorityRows {
   }
 
   struct Input {
-    /// この保存先の優先順。`nil` は workspace スコープでの未上書き（グローバルを継承）。
     let chain: [HarnessFallbackCandidate]?
     let isWorkspaceScope: Bool
-    /// 未上書き時に右端へ出す、継承元の要約。
     let inheritedSummary: String
-    /// 候補 0 件時の情報行。
     let emptyLabel: String
-    /// 候補 0 件時に右端へ出す要約（役割では実効の全体順）。
     let emptySummary: String?
     let policy: HarnessFallbackPolicyContext
     let l10n: LocalizationStore
@@ -68,7 +63,6 @@ enum HarnessFallbackPriorityRows {
     return result
   }
 
-  /// 優先順の CLI 列の要約（`claude › codex › agy`。空は `なし`）。
   static func summary(_ chain: [HarnessFallbackCandidate], l10n: LocalizationStore) -> String {
     chain.isEmpty
       ? l10n.string(.settingsHarnessFallbackNone)
@@ -122,12 +116,9 @@ extension HarnessFallbackPriorityRows.BuildResult {
   }
 }
 
-/// 優先順の候補 1 行（番号・起動先の印・`model (cli)`・評価結果）。ホバー中は評価結果を隠し、操作は
-/// `SelectableRow` の行末スロットへ譲る。
 struct HarnessPriorityRowView: View {
   let number: Int
   let candidate: HarnessFallbackCandidate
-  /// 今起動すると選ばれる候補（先頭から見た最初の利用可能候補）。
   let isLive: Bool
   let isUsable: Bool
   let status: HarnessFallbackStatusText
@@ -166,7 +157,6 @@ struct HarnessPriorityRowView: View {
   }
 }
 
-/// 優先順の候補行のホバー操作（上へ・下へ・削除）。
 struct HarnessPriorityRowActions: View {
   let canMoveUp: Bool
   let canMoveDown: Bool
@@ -230,7 +220,6 @@ private struct HarnessPriorityIconButton: View {
   }
 }
 
-/// 優先順の操作行（`+ 候補を追加` など）。
 struct HarnessPriorityActionRowView: View {
   let title: String
   let showsPlus: Bool
@@ -250,7 +239,6 @@ struct HarnessPriorityActionRowView: View {
   }
 }
 
-/// 候補・プールの評価結果を 1 行に要約した文言と色。
 struct HarnessFallbackStatusText: Equatable {
   enum Tone: Equatable {
     case subtle
@@ -271,8 +259,6 @@ struct HarnessFallbackStatusText: Equatable {
 
   static let empty = HarnessFallbackStatusText(text: "", tone: .subtle)
 
-  /// 優先順の候補行の評価結果（未導入 → 設定エラー → 温存中 → 従量枠 → しきい値・上限 → 使用率）。
-  /// 全候補の定額枠が使えないときに従量課金枠で使える候補のしきい値・上限は、待ち色で示す。
   static func candidate(
     _ evaluation: HarnessCandidateEvaluation,
     policy: HarnessFallbackPolicyContext,
@@ -298,7 +284,6 @@ struct HarnessFallbackStatusText: Equatable {
     }
   }
 
-  /// プール 1 つ分の状態（ピッカーの見出し）。温存中 → しきい値到達 → 使用率。
   static func pool(
     _ pool: HarnessQuotaPool,
     kind: HarnessAgentKind,
@@ -317,7 +302,6 @@ struct HarnessFallbackStatusText: Equatable {
     return usage([pool], policy: policy)
   }
 
-  /// `上限 (2h 05m)` / `≥90% (2h 05m)`（回復時刻が不明なら括弧ごと省く）。
   private static func reached(
     isHardLimit: Bool,
     recoveryAt: Date?,
@@ -333,7 +317,6 @@ struct HarnessFallbackStatusText: Equatable {
     return Self(text: reset.map { "\(head) (\($0))" } ?? head, tone: tone)
   }
 
-  /// `5h 12%`（5h が無ければ `7d 28%`、未取得は空）。80% 以上または警告状態なら待ち色。
   private static func usage(
     _ pools: [HarnessQuotaPool], policy: HarnessFallbackPolicyContext
   ) -> Self {

@@ -1,6 +1,5 @@
 import Foundation
 
-/// 1 会話の全セッション・問い合わせ待ち行列・組トラッカー・未読完了フラグ・DB 増分同期を統括する。
 @MainActor
 final class HarnessHub: HarnessSessionHost {
   nonisolated static let defaultCancelGrace: TimeInterval = 0.5
@@ -47,34 +46,23 @@ final class HarnessHub: HarnessSessionHost {
   var onFatal: ((String) -> Void)?
   var onUsageSignal: ((HarnessUsageSignal) -> Void)?
   var onFatalShutdownStarted: ((Task<Void, Never>) -> Void)?
-  /// `agy` の警告文言を受けたターンの利用枠裏取り口（会話レジストリが結線する）。
   var agyQuotaVerifier: (@MainActor (String?) async -> HarnessAgyExhaustionVerification)?
-  /// `ListModels` の応答生成口（会話レジストリが呼び出し元 workspace の設定で結線する）。
   var listModelsProvider: (@MainActor (HarnessListModelsInput) async throws -> String)?
-  /// 子の新規起動・自動引き継ぎで優先順と判定材料を引く口（会話レジストリが呼び出し元 workspace で結線する）。
   var fallbackLaunchContextProvider: (@MainActor () -> HarnessFallbackLaunchContext?)?
-  /// `Agent` の明示モデルの照合に使う候補の読取口（会話レジストリが他の会話とキャッシュまで含めて結線する）。
   var agentModelOptionsProvider:
     (@MainActor (HarnessAgentKind, HarnessSession) -> [HarnessModelCatalogOption])?
-  /// 未取得の CLI のモデル候補を取得する口（会話レジストリが呼び出し元 workspace のカスタムコマンドで結線する）。
   var agentModelOptionsProbe:
     (@MainActor (HarnessAgentKind) async -> HarnessAgentModelProbeOutcome)?
-  /// 手動のモデル切替・親ハンドオフの成功を直近手動選択として記録する口（`model == nil` は CLI 既定）。
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
   var now: () -> Date = { Date() }
   var monotonicNow: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
-  /// 回復待ちの再確認に使うタイマー・利用枠の取り直し（会話レジストリが結線し、テストは差し替える）。
   var recoveryServices = HarnessRecoveryServices.standalone
-  /// 親が全候補枯渇で即停止したときの上端バナー（閉じる・送信・回復で消える）。
   var rootExhaustedStopBanner: HarnessFallbackExhaustedDetail?
   var lastRecoveryWaitGeneration: UInt64 = 0
   var approvalPolicySwitchWaiters: [CheckedContinuation<Void, Never>] = []
-  /// `Allow all` から厳しい承認ポリシーへの切替が終わるのを待つ許可要求（取消で個別に起こす）。
   var stricteningPermissionWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
-  /// 実行中の `PermissionRequest` フックの取消口。
   var activePermissionHooks: [UUID: ActivePermissionHook] = [:]
   var didEmitSessionEnd = false
-  /// アプリ全体で 1 つのフック実行器（会話レジストリが結線する。`nil` はフックを発火しない）。
   var hookRunner: HarnessHookRunner?
 
   private(set) var title: String

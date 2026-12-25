@@ -1,12 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// 会話ストリームの縦スクロールの座標計算。矩形は `NSClipView.bounds` とその `contentInsets` で受ける。
 enum HarnessStreamScrollMath {
-  /// ページ移動で前のページと重ねて残す高さ。
   static let pageOverlap: CGFloat = 32
 
-  /// 先頭・末尾を表示する `clipBounds.origin.y`。
   static func verticalBounds(
     documentBounds: NSRect, clipBounds: NSRect, contentInsets: NSEdgeInsets, isFlipped: Bool
   ) -> (topY: CGFloat, bottomY: CGFloat) {
@@ -18,7 +15,6 @@ enum HarnessStreamScrollMath {
     return (max(bottomY, documentBounds.maxY + contentInsets.top - clipBounds.height), bottomY)
   }
 
-  /// `pages` ページ進んだ `clipBounds.origin.y`。`shownRect` を渡すと、その `direction` の側の端が表示範囲の中央に届くまで進む。
   static func pageTargetY(
     direction: HarnessTurnDirection, pages: Int = 1, passing shownRect: NSRect? = nil,
     documentBounds: NSRect, clipBounds: NSRect, contentInsets: NSEdgeInsets, isFlipped: Bool
@@ -39,8 +35,6 @@ enum HarnessStreamScrollMath {
     return min(max(target, min(limits.topY, limits.bottomY)), max(limits.topY, limits.bottomY))
   }
 
-  /// 検索の一致を見せる `clipBounds.origin.y`。検索バーに隠れずに見えているか、端に着いていてそれ以上動けなければ今の位置、
-  /// 見えていなければ一致の行を中央へ寄せる位置。
   static func searchTargetY(
     matchRect: NSRect, documentBounds: NSRect, clipBounds: NSRect, contentInsets: NSEdgeInsets,
     isFlipped: Bool
@@ -56,7 +50,6 @@ enum HarnessStreamScrollMath {
     return min(max(target, min(limits.topY, limits.bottomY)), max(limits.topY, limits.bottomY))
   }
 
-  /// 検索の一致が横の表示範囲に収まる `clipBounds.origin.x`。収まっていれば今の位置。
   static func searchTargetX(
     matchRect: NSRect, documentBounds: NSRect, clipBounds: NSRect
   ) -> CGFloat {
@@ -91,8 +84,6 @@ enum HarnessStreamScrollMath {
   }
 }
 
-/// ストリームの縦スクロールの監視値。高さは端数の揺れを変化とみなさないよう量子化する。文字の倍率は、その変更による
-/// 高さの変化を最初の通知で見分けるために含める。
 struct HarnessStreamScrollMetrics: Equatable {
   let atBottom: Bool
   let viewportHeight: CGFloat
@@ -107,8 +98,6 @@ struct HarnessStreamScrollMetrics: Equatable {
   }
 }
 
-/// ストリームの縦 `ScrollView` の実体（`NSScrollView`）を `latch` へ渡す不可視ビュー。
-/// 最上段の余白に置き、内側にあるコードブロックや表の横スクロール領域を捕捉しないようにする。
 struct HarnessStreamScrollViewBridge: NSViewRepresentable {
   let latch: BottomReachLatch
 

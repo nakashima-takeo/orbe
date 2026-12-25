@@ -5,8 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス確認シートのキャンセル解放、`closeWorkspace` の 2 段シートおよび未確認文書・版番号照合、
-/// 終了確定後の閉鎖遮断（入口・シート再評価）、閉鎖時 `workspace_root_path` の一致限定更新を守る。
 extension HarnessTerminationAndCloseGateTests {
   private func seedConversationRow(
     id: UUID,
@@ -31,7 +29,6 @@ extension HarnessTerminationAndCloseGateTests {
           ])))
   }
 
-  /// タブ閉鎖・workspace 削除のハーネス確認シートをキャンセルすると状態が保たれ、`isConfirmingClose` が解放され再閉鎖できる。
   func testCancelBusyHarnessSheetPreservesTabAndWorkspaceAndAllowsRetry() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(
@@ -76,7 +73,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertFalse(wc.workspaces.contains { $0 === ws2 }, "再削除できる")
   }
 
-  /// `closeWorkspace`（`.gesture`）の 2 段シートで、破棄済み文書 A を上書き保存せず文書 B のみ保存して閉じる。
   func testGestureCloseWorkspaceTwoStageDoesNotSaveDiscardedDocumentAndSavesSecond() throws {
     try repo.write("b.txt", "orig-b\n")
     let wc = try restoreWorkspaces([
@@ -97,9 +93,7 @@ extension HarnessTerminationAndCloseGateTests {
     edit(docA, "DISCARD-")
 
     wc.closeWorkspace(1, origin: .gesture)
-    // 1 枚目: 未保存シートで「保存しない」。
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
-    // 2 枚目: ハーネス確認シート待機中に文書 B が汚れる。
     let busySheet = try XCTUnwrap(wc.window.attachedSheet, "WS 削除でも 2 枚目ハーネス確認が出る")
     let docB = try tab.group.editor.open(repo.url("b.txt"), as: .pinned)
     edit(docB, "SAVE-")
@@ -113,7 +107,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertFalse(wc.workspaces.contains { $0 === target })
   }
 
-  /// `closeWorkspace`（`.gesture`）でも、保存後再編集と破棄後追加編集の双方で再確認シートが出る。
   func testGestureCloseWorkspaceReconfirmsAfterSaveAndAfterDiscardEdits() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "keep", rootPath: repo.root, activeTab: 0, tabs: []),
@@ -129,7 +122,6 @@ extension HarnessTerminationAndCloseGateTests {
       wc.finalizeHarnessForTermination()
     }
 
-    // 1. 保存後の再編集。
     let saveWs = wc.workspaces[1]
     _ = try attachBusyHub(to: saveWs.tabs[0], in: wc, workspace: saveWs, permissionTitle: "ws-s")
     let docS = try saveWs.tabs[0].group.editor.open(repo.url("a.txt"), as: .pinned)
@@ -143,7 +135,6 @@ extension HarnessTerminationAndCloseGateTests {
     wc.window.endSheet(reconfirmS, returnCode: .alertSecondButtonReturn)
     XCTAssertFalse(wc.workspaces.contains { $0 === saveWs })
 
-    // 2. 破棄後の追加編集。
     let discardWs = try XCTUnwrap(wc.workspaces.first { $0.name == "discard-ws" })
     let discardIdx = try XCTUnwrap(wc.workspaces.firstIndex { $0 === discardWs })
     _ = try attachBusyHub(
@@ -160,7 +151,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertFalse(wc.workspaces.contains { $0 === discardWs })
   }
 
-  /// 終了確定後は `closeTab` / `closeWorkspace` を入口およびシート待機後再評価で遮断し、閉鎖マークを付けない。
   func testTerminationGuardBlocksCloseTabAndWorkspaceAtEntryAndDuringSheet() throws {
     let (tabId, wsConvId) = (UUID(), UUID())
     let wc = try restoreWorkspaces([
@@ -181,7 +171,6 @@ extension HarnessTerminationAndCloseGateTests {
     _ = try attachBusyHub(to: ws1.tabs[0], in: wc, workspace: ws1, permissionTitle: "t-term")
     _ = try attachBusyHub(to: ws2.tabs[0], in: wc, workspace: ws2, permissionTitle: "w-term")
 
-    // シート待機中に終了確定 → 応答しても中止されフラグ解放・閉鎖マーク無し。
     wc.closeTab(ws1.tabs[0], origin: .gesture)
     let tabSheet = try XCTUnwrap(wc.window.attachedSheet)
     wc.beginTerminationGuard()
@@ -190,7 +179,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(ws1.tabs.count, 1, "シート中終了確定でタブを閉じない")
     XCTAssertNil(try wc.harnessConversationStore.loadConversation(id: tabId.uuidString).closure)
 
-    // 終了確定後の入口遮断（.gesture / .controlAPI とも）。
     wc.closeTab(ws1.tabs[0], origin: .gesture)
     wc.closeTab(ws1.tabs[0], origin: .controlAPI)
     XCTAssertNil(wc.window.attachedSheet)
@@ -225,8 +213,6 @@ extension HarnessTerminationAndCloseGateTests {
     }
   }
 
-  /// 異 `workspace_id` の休眠タブ・`.unavailable` タブ・`.live` ハブ閉鎖、および休眠タブを含む WS 削除で
-  /// DB 側 `workspace_id` 一致時のみ `workspace_root_path` を更新し、全件に閉鎖記録を残す。
   func testClosureWorkspaceRootPathForDormantForeignUnavailableAndLiveTabs() throws {
     let (ws1Id, ws2Id, foreignId) = (UUID(), UUID(), UUID())
     let cases: [ClosureRootCase] = [

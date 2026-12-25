@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 会話内検索の視覚 flow（Dark / Light）。`⌘F` で開く → 語を打つ → `Enter` で、畳まれたログ・差分の右端・長いコード・表の右端・
-/// 長い発話・省略されたコマンドの一致へ順に移る → 回答が伸びる → リンクの URL 表示が検索バーを避ける → `Esc` で閉じる、を撮る。
 extension DesignFlowSnapshotTests {
   func testHarnessSearch() throws {
     let dir = previewDir("flows")
@@ -68,7 +66,6 @@ extension HarnessSearchStage {
     pause(0.4)
   }
 
-  /// 下端の左右どちらにも URL が収まらない幅へ窓を狭め、会話の下端の中央にポインタを置いて、リンクの URL を左上へ退避させる。
   fileprivate func hoverLinkAtBottomInNarrowWindow() throws {
     resize(width: 560)
     try hoverLinkAtBottom()
@@ -85,7 +82,6 @@ extension HarnessSearchStage {
     resize(width: 920)
   }
 
-  /// 表示のアニメーションが収まるまで待つ。
   private func pause(_ seconds: TimeInterval) {
     RunLoop.current.run(until: Date().addingTimeInterval(seconds))
     settle()

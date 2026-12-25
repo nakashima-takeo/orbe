@@ -3,10 +3,7 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 書き換えた行の、変わった字の範囲（diff が濃い地を付ける字）。壊れると、変わった字に地が付かない・変わっていない字に付く・
-/// 地が細かく途切れて変更が読み取れない・範囲の順が崩れて面が契約の違反で止まる（アプリが落ちる）。
 final class LineComparisonTests: XCTestCase {
-  /// 書き換えの例。`«` と `»` で囲んだ字に地が付き、囲みを除いた行が比べる本文になる。
   struct Case {
     let name: String
     let old: [String]
@@ -126,8 +123,6 @@ final class LineComparisonTests: XCTestCase {
     }
   }
 
-  /// 前後の字と同じ字で始まるか終わる変更は、範囲を前後にずらしても同じ変更になる。それでも、足した・消した字だけに地が付く——1 字ずつ
-  /// 打つ間も、打っていない閉じ引用符・閉じ括弧・前の文へ、地が動かない。
   func testTheMarkStaysOnTheInsertedCharacters() {
     let cases = [
       (before: "[\"foo\", \"bar\"", inserted: ", \"baz\", \"qux\"", after: "]"),
@@ -150,8 +145,6 @@ final class LineComparisonTests: XCTestCase {
     }
   }
 
-  /// 乱数の書き換えでも、対にした 2 行は、地の付いた字を除けば同じ字になり（変わった字の付け漏れが無い）、地は画面の 1 字
-  /// （書記素）の途中で始まりも終わりもしない。途中で切れた範囲は、幅が無く描かれない。
   func testNoChangedCharacterOfAPairIsLeftUnmarked() {
     var random = SeededGenerator(seed: 0x623)
     let pieces = [
@@ -206,8 +199,6 @@ final class LineComparisonTests: XCTestCase {
     XCTAssertGreaterThan(marked, 300, "前提: 変わった字のある対が数多く出る")
   }
 
-  /// 乱数の書き換えでも、両側の字下げをどう変えても、本文の地は動かない。字下げの変更に引かれて地が広がると、変わっていない語が
-  /// 消えた字と増えた字の両方に見える。
   func testTheMarksInTheBodyDoNotDependOnTheIndentation() {
     var random = SeededGenerator(seed: 0x623)
     let pieces = [
@@ -244,11 +235,9 @@ final class LineComparisonTests: XCTestCase {
     }
   }
 
-  /// 書き換えの前に字下げ `before` を、後に `after` を付けたときの、書き換えごとの、両側の本文の地（字下げを除いた桁）。
   private func bodyMarks(
     _ rewrites: [(old: String, new: String)], _ before: String, _ after: String
   ) -> [[[Range<Int>]]] {
-    // 書き換えごとに別の区間になるように、変わらない行を挟む。
     let text = { (indentation: String, bodies: [String]) in
       TextRope(
         bodies.enumerated().map { "\(indentation)\($1)\n// \($0)" }.joined(separator: "\n"))
@@ -270,7 +259,6 @@ final class LineComparisonTests: XCTestCase {
     return result
   }
 
-  /// 行 `line` の書記素の境の桁。
   private func graphemeBoundaries(_ line: [UInt16]) -> Set<Int> {
     var column = 0
     let ends = String(decoding: line, as: UTF16.self).map { character in
@@ -280,7 +268,6 @@ final class LineComparisonTests: XCTestCase {
     return Set(ends + [0])
   }
 
-  /// 地の付かない字（行末の CR は画面に出ない字なので除く）。
   private func unmarked(_ line: [UInt16], _ marked: [Range<Int>]) -> [UInt16] {
     var rest = line
     if rest.last == 0x0D { rest.removeLast() }
@@ -288,9 +275,6 @@ final class LineComparisonTests: XCTestCase {
     return rest
   }
 
-  /// 比べる量が上限を越える書き換えには、行の区間だけを出す（裏の計算が終わらず、検索や diff の更新が待たされるのと、行の対を
-  /// 選ぶ計算が桁あふれでアプリを止めるのを防ぐ）。
-  /// 打ち切りは時間ではなく量で決めるので、同じ本文ならいつでも同じ結果になる。
   func testRewritesBeyondTheLimitsKeepTheHunksWithoutMarks() {
     let word = String(repeating: "a", count: LinePairing.maximumUnits / 2 - 2)
     let characters = (0..<2 * SequenceDiff.maximumEdits).map { UInt16(0x4E00 + $0) }
@@ -332,7 +316,6 @@ final class LineComparisonTests: XCTestCase {
 }
 
 extension LinePairs {
-  /// 側 `side` の本文 `text` の行を返す。変わった字は `«` と `»` で囲む（空の範囲と本文の外の行は画面に出ないので囲まない）。
   func marked(_ side: LinePair.Side, in text: String) -> [String] {
     var lines = units(text)
     for entry in entries {
@@ -349,12 +332,10 @@ extension LinePairs {
   }
 }
 
-/// 本文の行ごとの UTF-16 の列。
 private func units(_ text: String) -> [[UInt16]] {
   text.utf16.split(separator: 0x0A, omittingEmptySubsequences: false).map(Array.init)
 }
 
-/// 対と範囲が、面に置ける形か——対は両側とも昇順で、両側の行が同じ区間に入り、範囲は昇順で交わらず、行の中に収まる。
 func assertPlaceable(
   _ comparison: LineComparison, old: String, new: String, _ context: String,
   file: StaticString = #filePath, line: UInt = #line

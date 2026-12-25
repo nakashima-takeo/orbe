@@ -1,43 +1,33 @@
 import Foundation
 
-/// `RowRanges` の行。`line` は、編集でずらす本文の行。
 public protocol RangedRow: Equatable, Sendable {
   var line: Int { get set }
 }
 
-/// `RowRanges` の範囲。`columns` は、編集でずらす本文の行の中の範囲（UTF-16）。
 public protocol ColumnSpan: Equatable, Sendable {
   var columns: Range<Int> { get set }
-  /// 自分から、同じ行の後ろの範囲 `last` までを 1 つにまとめる。
   mutating func extend(through last: Self)
 }
 
-/// 行の中の範囲の列——行の昇順に、行ごとの範囲（昇順で交わらない）を持つ。範囲を持たない行と、長さ 0 の範囲も残す
-/// （そこで打った字に範囲を広げるため）。
 public struct RowRanges<Row: RangedRow, Span: ColumnSpan>: Equatable, Sendable {
   public struct Entry: Equatable, Sendable {
     public var row: Row
-    /// この行の範囲の、`spans` の添字。
     public var spans: Range<Int>
   }
 
   public private(set) var entries: [Entry] = []
-  /// 全部の行の範囲（行の順に、隙間なく並べる）。
   public private(set) var spans: [Span] = []
 
   public init() {}
 
   public var isEmpty: Bool { entries.isEmpty }
 
-  /// 最後の行の後ろに足す。
   public mutating func append(_ row: Row, _ added: some Sequence<Span>) {
     let start = spans.count
     spans.append(contentsOf: added)
     entries.append(Entry(row: row, spans: start..<spans.count))
   }
 
-  /// 別の列 `other` の、`reaches` が真になる最初の行（→ `firstEntry(where:)`）から、`isTaken` が真の間の行を、行と範囲を写して、
-  /// 最後の行の後ろに足す。
   mutating func append<OtherRow, OtherSpan>(
     _ other: RowRanges<OtherRow, OtherSpan>, from reaches: (OtherRow) -> Bool,
     while isTaken: (OtherRow) -> Bool, row: @escaping (OtherRow) -> Row,
@@ -56,7 +46,6 @@ public struct RowRanges<Row: RangedRow, Span: ColumnSpan>: Equatable, Sendable {
     spans.append(contentsOf: other.spans[source].lazy.map(span))
   }
 
-  /// 行 `line` の範囲（行が無ければ空）。
   public func spans(of line: Int) -> ArraySlice<Span> {
     let index = firstEntry(atOrAfter: line)
     guard index < entries.count, entries[index].row.line == line else { return [] }
@@ -65,7 +54,6 @@ public struct RowRanges<Row: RangedRow, Span: ColumnSpan>: Equatable, Sendable {
 
   func firstEntry(atOrAfter line: Int) -> Int { firstEntry { $0.line >= line } }
 
-  /// `reaches` が真になる最初の行の、`entries` の添字（行の昇順に偽から真へ 1 度だけ変わる条件で引く）。
   func firstEntry(where reaches: (Row) -> Bool) -> Int {
     var (low, high) = (0, entries.count)
     while low < high {
@@ -75,8 +63,6 @@ public struct RowRanges<Row: RangedRow, Span: ColumnSpan>: Equatable, Sendable {
     return low
   }
 
-  /// 行 `line` の範囲のそれぞれを `update` で書き換える（始まりの順は変えない）。変われば true——変わらなければ配列に
-  /// 書かない。
   mutating func updateSpans(of line: Int, _ update: (inout Span) -> Void) -> Bool {
     let index = firstEntry(atOrAfter: line)
     guard index < entries.count, entries[index].row.line == line else { return false }
@@ -91,7 +77,6 @@ public struct RowRanges<Row: RangedRow, Span: ColumnSpan>: Equatable, Sendable {
     return changed
   }
 
-  /// 前の列 `old` と違う行（昇順）——片方にしか無い行と、行か範囲の違う行と、`isStale` が真になる行。
   func changedLines(from old: RowRanges, isStale: (Row) -> Bool) -> [Int] {
     var changed: [Int] = []
     var before = old.entries.startIndex
@@ -110,16 +95,7 @@ public struct RowRanges<Row: RangedRow, Span: ColumnSpan>: Equatable, Sendable {
   }
 }
 
-/// 編集でのずらし。
 extension RowRanges {
-  /// 当てた順の編集の列（どれもその直前の本文の座標）で、最初の編集の前の本文に対する範囲を、最後の編集の後の本文へ写す。
-  /// 行は、編集の後に残った字の付く行へ付け替え（→ `EditSpan.placement(of:)`）、置き換えた区間に掛かる・接する範囲は、置換後の
-  /// 区間まで広げて 1 つにまとめる。新しい範囲は作らない。`added` は、`edits` の中の順番が `edit` の編集の直前に、範囲を持たない
-  /// 行として加える、まだ無い行（当てた順の、行の昇順）——加えた行は、その編集から動かす。
-  ///
-  /// 行の列を「今の編集より前」（`front` の手前）と「掛かる・後ろ」（`back` 以降。行に `shift` を足して読む）に分けて持つ
-  /// ので、後ろから当てた束の手間は、編集の数と行の数の和に比例する。変わる所が無ければ配列に書かず（描く材料と共有して
-  /// いる配列は、書くと全体がコピーされる）、false を返す。
   @discardableResult
   mutating func track(
     through edits: some Sequence<EditSpan>, adding added: [(edit: Int, row: Row)] = []
@@ -128,7 +104,6 @@ extension RowRanges {
     var shift = 0
     var (changed, hasGaps) = (false, false)
     if !added.isEmpty {
-      // 加える行の分だけ、`front` と `back` の間を空ける。
       entries.append(contentsOf: added.map { Entry(row: $0.row, spans: 0..<0) })
       back = entries.count
       hasGaps = true
@@ -165,8 +140,6 @@ extension RowRanges {
     return changed || hasGaps
   }
 
-  /// 編集 `edit` に掛かる行（`back` 以降の先頭）を、付き先の行へ移して `front` の後ろに置く。外した行かまとめた範囲が
-  /// あれば true。行か範囲が動けば `changed` を true にする。
   private mutating func replaceTouched(
     by edit: EditSpan, shift: Int, front: inout Int, back: inout Int, changed: inout Bool
   ) -> Bool {
@@ -191,7 +164,6 @@ extension RowRanges {
     return hasGaps
   }
 
-  /// 行 `rows` を、`back` 以降の行の昇順の位置に、範囲を持たない行として入れる（`back` の手前の空きを使う）。
   private mutating func insert(_ rows: [Row], before back: inout Int, shift: Int) {
     var (source, target) = (back, back - rows.count)
     back = target
@@ -212,8 +184,6 @@ extension RowRanges {
     entries[target] = entry
   }
 
-  /// 行の中の置換 `edit` で、その行の範囲（`spans` の `indices`）をずらす。変われば `changed` を true にする。
-  /// 範囲をまとめて数が減った分は、`indices` の後ろを空ける。
   private mutating func replace(
     _ edit: ColumnEdit, in indices: Range<Int>, changed: inout Bool
   ) -> Range<Int> {
@@ -252,7 +222,6 @@ extension RowRanges {
     return indices.lowerBound..<next
   }
 
-  /// 外した行と、まとめた範囲の空きを詰める。
   private mutating func pack() {
     var packed: [Span] = []
     packed.reserveCapacity(spans.count)

@@ -2,11 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// Issue・PR の行（見本の #221・#219・#207 の Issue と #218・#215・#211 の PR。自分は `me`）。
-///
-/// 壊れると何が起きるか: 一覧に Issue・PR が出ないか、別のカテゴリに混ざる。札や件数が検索と食い違う。新しい
-/// ブランチを作るつもりの ↵ がタイトルの一致した Issue で起動する。一覧のページが届いた瞬間に選択が別の項目へ移り、
-/// 押した ↵ が別の Issue で起動する。`⌘I` を切っても最初の入力が渡る。開けない PR の ↵ で何かが作られる。
 extension WorktreePaletteTests {
   private func gitHubModel(
     planner: ((WorktreePaletteRepository) -> WorktreeBranchPlanner)? = nil,
@@ -29,7 +24,6 @@ extension WorktreePaletteTests {
     return sample.withDesignGitHub(now: Date(timeIntervalSince1970: 1_780_000_000), edit)
   }
 
-  /// 後から届く Issue。
   private var newIssue: GitHubOpenItem {
     GitHubOpenItem(
       number: 222, title: "new", updatedAt: Date(timeIntervalSince1970: 1_780_000_000),
@@ -45,9 +39,6 @@ extension WorktreePaletteTests {
     p.visibleSections.map(\.title)
   }
 
-  // MARK: - 一覧
-
-  /// すべては Branches の後に Issues と Pull requests の欄を出す。Issues・PRs は見出しの無いその種別の項目だけを出す。
   func testCategoriesShowTheirOwnItems() {
     let p = gitHubModel()
     XCTAssertEqual(
@@ -60,8 +51,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.labels, ["#218", "#215", "#211"])
   }
 
-  /// `#` の後が数字だけの入力は番号の前方一致になる（ブランチの行も、その行に出す PR の番号で一致する）。日本語の語は
-  /// タイトルの部分一致で探す。
   func testSearchMatchesNumberPrefixesAndTitles() {
     let p = gitHubModel()
     type(p, "#21")
@@ -75,8 +64,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.labels, ["#219"])
   }
 
-  /// 番号の入力では、どのカテゴリでも番号がぴったりの項目を選ぶ（その PR 番号を持つブランチの行や、前方一致で先に
-  /// 並ぶ項目より上）。
   func testANumberSelectsTheItemWithExactlyThatNumber() {
     let p = gitHubModel()
     type(p, "#218")
@@ -88,7 +75,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.selectedItem?.label, "#218", "ぴったりの項目が無ければ一致した項目の先頭")
   }
 
-  /// 番号がぴったりの項目が後から届いたら、選択を動かしていない間に限ってその項目を選び直す。
   func testAnItemWithExactlyTheTypedNumberArrivingLaterIsSelected() {
     let exact = GitHubOpenItem(
       number: 21, title: "old", updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
@@ -110,7 +96,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(moved.selectedItem?.label, chosen, "動かした選択は保つ")
   }
 
-  /// 札は検索で絞った後の数を数え、オンの札のどれかに当たる項目を出す。自分が分からなければ数えない。
   func testChipsCountAfterTheSearchAndCombineWithOr() throws {
     let p = gitHubModel()
     p.selectCategory(.issues)
@@ -133,7 +118,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(try XCTUnwrap(unknown.listSummary.chipBar).chips.map(\.count), [nil, nil])
   }
 
-  /// 「レビュー依頼」の札は、自分にレビューを頼んでいる PR だけを数えて出す。レビュー依頼の PR 番号がまだ届いていなければ数えない。
   func testReviewRequestedChipShowsOnlyThePullRequestsAskingForMyReview() throws {
     let count = { (p: WorktreePaletteModel) in
       try XCTUnwrap(p.listSummary.chipBar?.chips.first { $0.filter == .reviewRequested }).count
@@ -151,7 +135,6 @@ extension WorktreePaletteTests {
     XCTAssertNil(try count(unknown))
   }
 
-  /// 今のカテゴリに一致が無く、すべてには一致があるときだけ、すべての件数を案内する。
   func testCrossCategoryHintAppearsOnlyWhenThisCategoryHasNoMatch() {
     let p = gitHubModel()
     p.selectCategory(.issues)
@@ -161,10 +144,6 @@ extension WorktreePaletteTests {
     XCTAssertNil(p.listSummary.crossCategoryCount)
   }
 
-  // MARK: - 選択の規則
-
-  /// すべてで新しいブランチの名前を打つと、タイトルやラベルが一致した Issue より作成行が選ばれる。番号を打つと、
-  /// 番号の一致した項目が選ばれる。Issues では一致した項目が作成行より先に選ばれる。
   func testTypingANewBranchNameSelectsTheCreateRowOutsideIssues() throws {
     let p = gitHubModel()
     type(p, "chrome")
@@ -181,8 +160,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.selectedItem?.label, "#221")
   }
 
-  /// すべてで名前を打った直後、作成行を出すかが決まる前の ↵ は、タイトルの一致で選んだ Issue で起動せず、答えを
-  /// 待つ。有効な名前なら作成行で決着する。
   func testEnterBeforeTheNameIsAnsweredWaitsInsteadOfStartingATitleMatch() {
     let p = gitHubModel()
     var executed: [WorktreeDestination] = []
@@ -196,8 +173,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(executed.first?.isNewBranch(named: "chrome"), true)
   }
 
-  /// GitHub だけの差し替えで保った Issue は、続く git の着地（提示時の fetch の着地）で入力の規則を当て直しても、
-  /// 届いた別の Issue へ移らない。
   func testAGitRebuildAfterAGitHubOnlyRebuildKeepsTheSelectedItem() {
     let fetching: (WorktreePaletteRepository) -> WorktreeBranchPlanner = {
       $0.planner.with(remoteFetchLanded: false)
@@ -215,7 +190,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.selectedItem?.label, "#221")
   }
 
-  /// GitHub だけの差し替えで保った作成行も、続く git の着地で、届いた Issue へ移らない。
   func testAGitRebuildAfterAGitHubOnlyRebuildKeepsTheCreateRow() {
     let fetching: (WorktreePaletteRepository) -> WorktreeBranchPlanner = {
       $0.planner.with(remoteFetchLanded: false)
@@ -238,8 +212,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.selectedItem?.isCreate, true)
   }
 
-  /// GitHub の一覧を使えなくなっても（オフラインなど）、前回の一覧があれば出して「更新に失敗」を添える。前回の一覧も
-  /// 無ければ、使えない理由を出す。
   func testUnavailableGitHubKeepsThePreviousListOrSaysWhy() throws {
     var offline = gitHubRepository()
     offline.gitHub.resolution = .unavailable(.notFound)
@@ -255,10 +227,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.listSummary.gitHubNote, .unavailable(.notFound))
   }
 
-  // MARK: - 決定
-
-  /// Issue の ↵ は、手元に無ければ選んでいるベースから `issue/<N>` を作り、番号と URL を最初の入力の元として渡す。
-  /// `⌘I` で切ると渡さない。
   func testIssueCreatesItsBranchAndPassesTheFirstInputUnlessTurnedOff() throws {
     let p = gitHubModel()
     var executed: [(WorktreeDestination, WorktreePaletteFirstInput.Subject?)] = []
@@ -277,7 +245,6 @@ extension WorktreePaletteTests {
     XCTAssertNil(executed.last?.1)
   }
 
-  /// PR の ↵ は head のブランチを開く。手元の remote に無い fork の PR は、↵ も `⌘I` も何も起こさない。
   func testPullRequestOpensItsHeadAndAnUnopenableOneDoesNothing() {
     let p = gitHubModel { _, pullRequests in
       pullRequests.append(
@@ -307,7 +274,6 @@ extension WorktreePaletteTests {
     XCTAssertTrue(p.passesFirstInput, "開けない PR では ⌘I も効かない")
   }
 
-  /// 行き先がまだ決まらない Issue の ↵ は預かり、提示時の fetch が着地した組み直しで、押した項目で起動する。
   func testAPendingIssueIsHeldAndSettledWithTheSameItem() throws {
     let p = gitHubModel { $0.planner.with(remoteFetchLanded: false) }
     var executed: [WorktreeDestination] = []
@@ -319,7 +285,6 @@ extension WorktreePaletteTests {
     XCTAssertTrue(p.isAwaitingItemBranch)
     XCTAssertTrue(executed.isEmpty)
 
-    // fetch の着地と同じ組み直しで、押した #221 が一覧から消え、#222 が先頭に入る。
     p.setSource(
       .repository(
         gitHubRepository { issues, _ in
@@ -331,7 +296,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(executed.first?.isNewBranch(named: "issue/221"), true)
   }
 
-  /// `⌘I` は一覧で Issue・PR の行を選び、起動先が agent のときだけ効く。
   func testFirstInputToggleWorksOnlyOnItemRowsWithAnAgent() {
     let p = gitHubModel()
     p.toggleFirstInput()

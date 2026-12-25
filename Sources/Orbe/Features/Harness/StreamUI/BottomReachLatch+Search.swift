@@ -1,16 +1,12 @@
 import AppKit
 
-/// 会話に出ている検索の一致の位置と、そこへのスクロール。
 extension BottomReachLatch {
-  /// 一致を描くビューと、その中の矩形。
   struct MatchLocation {
     let view: any HarnessSearchTextLocating
     let rect: NSRect
-    /// 「…」に省略されて見えていないか。
     var isTruncated = false
   }
 
-  /// 現在の一致の位置。表示項目が画面に出ていないか、折りたたみの中にあれば `nil`。
   func currentMatchLocation(of search: HarnessStreamSearchModel) -> MatchLocation? {
     guard let match = search.current, let view = searchTextViews()[match.fragment] else {
       return nil
@@ -25,7 +21,6 @@ extension BottomReachLatch {
       isTruncated: view.isSearchMatchTruncated(ranges[match.ordinal]))
   }
 
-  /// 未反映の描画更新を確定させたうえで、現在の一致が見えているか。
   func showsCurrentMatch(of search: HarnessStreamSearchModel) -> Bool {
     scrollView?.window?.contentView?.layoutSubtreeIfNeeded()
     guard let location = currentMatchLocation(of: search), !location.isTruncated else {
@@ -45,7 +40,6 @@ extension BottomReachLatch {
     }
   }
 
-  /// 会話に出ている項目から `itemID` の項目までの隔たり。
   func distanceFromShownItems(
     to itemID: String, in itemIDs: [String]
   ) -> HarnessSearchItemApproach.Distance {
@@ -59,7 +53,6 @@ extension BottomReachLatch {
     return .shown
   }
 
-  /// 会話に出ている項目の端を表示範囲の中央へ寄せ、隣の項目を出す。
   func scrollToNeighbor(_ direction: HarnessTurnDirection) {
     guard let scrollView, let document = scrollView.documentView else { return }
     let shown = searchTextViews().values
@@ -75,7 +68,6 @@ extension BottomReachLatch {
         isFlipped: document.isFlipped))
   }
 
-  /// 会話の先頭の側へ `pages` ページ戻る。
   func scrollBack(pages: Int) {
     guard let scrollView, let document = scrollView.documentView else { return }
     let clipView = scrollView.contentView
@@ -87,8 +79,6 @@ extension BottomReachLatch {
         isFlipped: document.isFlipped))
   }
 
-  /// 会話の順に並ぶ `matches` のうち、見えている位置以降の最初の一致の添字。折りたたみの中の一致は、畳まれた行の位置にあるとみなす。
-  /// `itemIDs` は表示項目の並び。画面に出ているビューが無い項目のうち、出ている項目より前のものは上に外れている。
   func firstMatchIndexInView(
     of matches: [HarnessSearchMatch], itemIDs: [String], needle: String
   ) -> Int? {
@@ -115,7 +105,6 @@ extension BottomReachLatch {
     return nil
   }
 
-  /// 1 つの文字列の一致は上から順に並ぶので、二分探索で求める。すべて上に外れていれば `endIndex`。
   private func firstIndexInView(
     of matches: ArraySlice<HarnessSearchMatch>, needle: String,
     in view: any HarnessSearchTextLocating
@@ -137,7 +126,6 @@ extension BottomReachLatch {
     return low
   }
 
-  /// 見せるには上へ戻る必要があるか。会話の先頭で検索バーに隠れる一致は、それ以上動かせないので当てはまらない。
   private func isAboveView(_ location: MatchLocation) -> Bool {
     guard let scrollView, let document = scrollView.documentView,
       let target = scrollTargets(for: location).first?.target
@@ -146,8 +134,6 @@ extension BottomReachLatch {
     return document.isFlipped ? offset < -0.5 : offset > 0.5
   }
 
-  /// 会話に出ている、検索対象の文字列のビュー。`LazyVStack` は画面外の項目のビューを隠して保持し、その間は位置を更新しないので、
-  /// 隠れているビューは含めない。
   private func searchTextViews() -> [HarnessSearchFragmentID: any HarnessSearchTextLocating] {
     guard let document = scrollView?.documentView, document.window != nil,
       !document.isHiddenOrHasHiddenAncestor
@@ -165,7 +151,6 @@ extension BottomReachLatch {
     return views
   }
 
-  /// 一致を見せるための、縦（会話）と横（コード・表・diff の内側）のスクロールの行き先。
   private func scrollTargets(
     for location: MatchLocation
   ) -> [(scrollView: NSScrollView, target: NSPoint)] {

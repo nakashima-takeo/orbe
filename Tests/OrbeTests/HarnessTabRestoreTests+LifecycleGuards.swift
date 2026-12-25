@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 破損 `workspaces.json` 起動時の会話 DB 回収抑止、遅着・不一致・未登録ハブの参照同一性照合付き回収、
-/// 早期復帰時の `resumeTask` 解放、および終了確定後の `rebindHarnessTab` 抑止を守る。
 extension HarnessTabRestoreTests {
   private func seedTitles(_ pairs: [(UUID, String)], cwd: String) {
     let store = HarnessConversationStore.open(pruneOnOpen: false)
@@ -15,8 +13,6 @@ extension HarnessTabRestoreTests {
     }
   }
 
-  /// 破損 `workspaces.json`（`.unusable`）の起動回は 101 件目以降の閉鎖済み会話を保持し、
-  /// 空構成（`.absentOrEmpty`）の起動回は通常どおり回収する。
   func testUnusableWorkspacesSkipsPruneOnOpenWhileEmptyWorkspacesPrunes() throws {
     let dir = try makeDir("unusable-prune")
     let oldId = UUID()
@@ -40,7 +36,6 @@ extension HarnessTabRestoreTests {
         ".unusable 起動回は 101 件目以降の閉鎖済み会話を削除しない")
     }
 
-    // 対の確認: 空構成（.absentOrEmpty）の起動回は 101 件目以降を回収する。
     let emptyJSON =
       #"{"version":\#(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[]}"#
     try Data(emptyJSON.utf8).write(to: workspacesFile())
@@ -53,7 +48,6 @@ extension HarnessTabRestoreTests {
     }
   }
 
-  /// 旧タブ T1 の遅着 `hub1` が復帰しても、同一会話で再オープン済みの T2 の稼働中 `hub2` を巻き添え停止しない。
   func testLateResumeHubDoesNotShutDownReopenedHubForSameConversation() throws {
     let dir = try makeDir("reopen-race")
     let convId = UUID()
@@ -110,8 +104,6 @@ extension HarnessTabRestoreTests {
     XCTAssertTrue(currentHub === liveHub2)
   }
 
-  /// 異 `conversationId`・未登録孤立 `hub` を返した `connector` のハブはアタッチせず回収し、
-  /// 既存の正規ハブは維持したまま `resumeTask` を解放する。
   func testResumeConnectorShutsDownMismatchedAndUnregisteredHubs() throws {
     let dir = try makeDir("hub-mismatch")
     let (convA, otherId, convB) = (UUID(), UUID(), UUID())
@@ -169,7 +161,6 @@ extension HarnessTabRestoreTests {
     if case .live = tabB.harnessBody?.binding { XCTFail("未登録 hub はアタッチしない") }
   }
 
-  /// 開始前にキャンセルされた `resumeTask` は `connector` を呼ばず `nil` 解放される。
   func testResumeTaskClearedOnEarlyCancellation() throws {
     let dir = try makeDir("resume-early-cancel")
     let convId = UUID()
@@ -193,7 +184,6 @@ extension HarnessTabRestoreTests {
     XCTAssertFalse(called, "開始前キャンセル時は connector を呼ばない")
   }
 
-  /// 終了確定後に休眠ハーネスタブを選択しても DB 再結合・`cwd` 収束・再開接続を抑止する。
   func testSelectingDormantHarnessAfterTerminationSuppressesRebind() throws {
     let cachedDir = try makeDir("term-cached")
     let canonicalDir = try makeDir("term-canonical")

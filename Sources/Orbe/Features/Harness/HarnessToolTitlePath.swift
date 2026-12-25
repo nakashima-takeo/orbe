@@ -1,26 +1,23 @@
 import Foundation
 
-/// 読み取り・編集ツールの題名（`Read <パス> (10 - 50)`・`Read file '<パス>'` など）が指すパスと行指定。
 enum HarnessToolTitlePath {
   private static let verbs = ["Read ", "Write ", "Edit ", "View Image "]
-  /// Codex のフォルダ一覧の題名。`'…'` は末尾の 1 要素へ縮めた表示名で、場所が決まらない。
   private static let folderListPrefix = "List files in "
 
   static func reference(kind: String?, title: String) -> HarnessLocalPathReference? {
     guard let kind = kind?.lowercased(), kind == "read" || kind == "edit",
       !title.hasPrefix(folderListPrefix)
     else { return nil }
-    let (rest, lines) = splitLineSuffix(title)
-    let path = quotedTail(of: rest) ?? withoutVerb(rest)
-    guard let lines else { return .parse(path) }
-    return path.isEmpty ? nil : HarnessLocalPathReference(path: path, lines: lines)
+    let (rest, firstLine) = splitReadRange(title)
+    var (path, lines) = (quotedTail(of: rest) ?? withoutVerb(rest), firstLine)
+    guard !path.isEmpty else { return nil }
+    if lines == nil { (path, lines) = HarnessLocalPathReference.split(path) }
+    return HarnessLocalPathReference(path: path, position: lines.map { .suggested(.file($0)) })
   }
 
-  /// 末尾の ` (10 - 50)`・` (from line 10)` を外す。範囲はエージェントが一度に読んだ量で、箇所を示すものではないので、
-  /// 先頭の行だけを指す。
-  private static func splitLineSuffix(
+  private static func splitReadRange(
     _ title: String
-  ) -> (rest: String, lines: UntrustedLink.LineTarget?) {
+  ) -> (rest: String, firstLine: UntrustedLink.LineTarget?) {
     guard title.last == ")", let open = title.lastIndex(of: "("), open > title.startIndex else {
       return (title, nil)
     }
@@ -43,7 +40,6 @@ enum HarnessToolTitlePath {
     return (String(title[..<space]), line)
   }
 
-  /// 末尾が `'…'` か `` `…` `` のとき、その中身。開き引用符は、先頭か空白の直後にある最初の同じ引用符。
   private static func quotedTail(of text: String) -> String? {
     guard let quote = text.last, quote == "'" || quote == "`" else { return nil }
     let end = text.index(before: text.endIndex)

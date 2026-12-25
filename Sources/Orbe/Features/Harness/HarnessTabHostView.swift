@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// ハーネス面が実行する面ローカルの chrome 操作。
 enum HarnessFaceChromeAction: Equatable {
   case scrollToTop
   case scrollToBottom
@@ -9,8 +8,6 @@ enum HarnessFaceChromeAction: Equatable {
   case adjustTextZoom(HarnessTextZoom.Adjustment)
 }
 
-/// Z=0 層（`GroupFacesView.tabFace`）に載るハーネスタブ専用 `NSView` ホスト。
-/// 透過ウィンドウで背景を塞がないよう自身と子ビューの両方を非不透明レイヤとする。
 final class HarnessTabHostView: NSView {
   let translucency: ChromeTranslucency
   let linkHoverController = HarnessLinkHoverController()
@@ -25,7 +22,6 @@ final class HarnessTabHostView: NSView {
   var isHostOverlayPresented: () -> Bool = { false }
   var onWindowCommand: (WindowCommand) -> Void = { _ in }
   var onHarnessKeyEquivalent: ((NSEvent) -> Bool)?
-  /// 処理したら `true`。会話ストリームを表示していないときは `false` で入力欄へ素通しする。
   var onHarnessFaceAction: ((HarnessFaceChromeAction) -> Bool)?
   var onHarnessKeyDown: ((NSEvent) -> Bool)?
   weak var streamModel: HarnessStreamModel?
@@ -53,7 +49,6 @@ final class HarnessTabHostView: NSView {
     }
   }
 
-  /// 最小プレースホルダを実 UI ビューへ差し替える。
   func setContent(_ view: NSView) {
     contentView.removeFromSuperview()
     install(view)
@@ -83,7 +78,6 @@ final class HarnessTabHostView: NSView {
     updateLinkHoverWindowObservers()
   }
 
-  /// タブ選択・クリックでの焦点の着地。作業場所（フォルダ・ブランチ）もこの契機で読み直す。
   func focus(in window: NSWindow) {
     streamModel?.refreshWorkingLocation()
     window.makeFirstResponder(focusTarget?() ?? self)
@@ -98,7 +92,6 @@ final class HarnessTabHostView: NSView {
     !isHiddenOrHasHiddenAncestor && !isHostOverlayPresented() && focusIsInside
   }
 
-  /// プレースホルダ表示中はクリックを自身へ回収し、焦点復帰を保証する。
   override func hitTest(_ point: NSPoint) -> NSView? {
     guard !isHidden, frame.contains(point) else { return nil }
     if !hasInstalledContent { return self }
@@ -149,13 +142,11 @@ final class HarnessTabHostView: NSView {
     }
   }
 
-  /// 倍率が変わらないとき（範囲の端・状態パネルの表示中）も、キーは消費する。
   private func adjustTextZoom(_ adjustment: HarnessTextZoom.Adjustment) -> Bool {
     _ = onHarnessFaceAction?(.adjustTextZoom(adjustment))
     return true
   }
 
-  /// `OrbeWindow.sendEvent` の非変換時 `.keyDown` から呼ばれるハーネス単一関門キー裁定入口。
   func handleLocalKeyDown(_ event: NSEvent) -> Bool {
     guard ownsKeyRouting else { return false }
     if let composing = IMEComposition.composingTextView(in: window),
@@ -168,7 +159,6 @@ final class HarnessTabHostView: NSView {
 
   override func keyDown(with event: NSEvent) {}
 
-  /// 中身は常に最背面へ入れ、ファイルドロップの受け口とリンクホバーのチップを手前に保つ。
   private func install(_ view: NSView) {
     view.wantsLayer = true
     view.layer?.isOpaque = false

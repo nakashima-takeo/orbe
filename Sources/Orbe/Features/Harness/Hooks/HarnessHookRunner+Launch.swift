@@ -1,11 +1,8 @@
 import Foundation
 
-/// 起動の準備とアプリログの文面。ログには外部由来の文字列を無害化して 1 行で書き、標準入力と環境変数は書かない。
 extension HarnessHookRunner {
   private static let maxReasonLength = 200
 
-  /// カタログの解決・裸コマンドの `PATH` 解決・環境変数と標準入力の構築をバックグラウンドスレッドで行う。起動できない
-  /// ハンドラ（裸コマンドが見つからない）は記録して除く。
   nonisolated static func prepare(
     _ source: HarnessHookResolutionSource, event: HarnessHookEvent,
     pathProvider: @escaping @Sendable () -> String, logSink: @escaping @Sendable (String) -> Void,
@@ -57,7 +54,6 @@ extension HarnessHookRunner {
     }
   }
 
-  /// 失敗として記録する終わり方の説明。正常終了と、Orbe が止めた（取消・終了処理）ものは `nil`。
   nonisolated static func describe(_ ending: BackgroundProcess.Ending) -> String? {
     switch ending {
     case .exited(0), .stopped: nil

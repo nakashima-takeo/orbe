@@ -4,12 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// スレッドの絵の強調表示——ジャンプ先の強調の間だけ外側の輪・強調枠・強調影が付き、解除で通常枠へ戻る。
-///
-/// 壊れると何が起きるか。未解決スレッドや未送信コメントから飛んだ直後に、どのスレッドが対象か視認できない・時間が経っても
-/// 強調の輪が残る。
 extension PrCommentPictureTests {
-  /// スレッドを強調している間は外側の輪・内側の強調枠・強調の影が付き、強調を下ろすと通常枠へ戻る。
   func testHighlightedThreadAddsOuterRingAndAccentBorder() throws {
     let thread = zone([comment("c1", pending: false)])
     thread.language = .ja

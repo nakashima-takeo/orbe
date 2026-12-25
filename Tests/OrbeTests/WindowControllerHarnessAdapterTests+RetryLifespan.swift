@@ -4,17 +4,11 @@ import XCTest
 
 @testable import Orbe
 
-/// `WindowController` の遷移元タブ（`pendingAdapterRetryTab`）の寿命（進行中閉鎖後の別タブ移動時再接続・
-/// 進行中に通常の `⌘,` で開いた時の保持・閉鎖中失敗時の `onOperationsBecameIdle` クリア）を守る。
-///
-/// 壊れると何が起きるか: 閉鎖中の失敗後も古い遷移元タブが残り続け、後刻の別の設定変更で背景タブが
-/// 勝手に接続・初回入力送信される、または進行中閉鎖後の遷移元タブ再接続が取りこぼされる。
 extension WindowControllerHarnessAdapterTests {
-  /// 進行中導入がある状態でパレットを閉じて別タブへ移動しても遷移元タブが保持され、
-  /// 導入完了時に遷移元タブ（`pendingAdapterRetryTab !== activeTab`）のみ自動再接続され消費クリアされる。
   func testBackgroundInstallCompletionRetriesPendingSourceTabOnly() throws {
+    try breakManagedCodexAdapter()
     let dlGate = AsyncGate()
-    let transport = makeCodexFakeACPTransport(downloadGate: dlGate)
+    let transport = try makeCodexFakeACPTransport(downloadGate: dlGate)
     let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
     HarnessAdapterHTTPTransportFactory.makeOverride = { transport }
     defer {
@@ -44,16 +38,11 @@ extension WindowControllerHarnessAdapterTests {
     let sourceTab = try XCTUnwrap(wc.controlResolveTab(source.tabId))
     let unrelatedBody = try XCTUnwrap(unrelatedTab.harnessBody)
     let sourceBody = try XCTUnwrap(sourceTab.harnessBody)
-    pumpMain(
-      until: {
-        !unrelatedBody.isConnecting && !sourceBody.isConnecting
-          && unrelatedBody.connectFailure == .adapterNotInstalled(.codex)
-          && sourceBody.connectFailure == .adapterNotInstalled(.codex)
-      }, "両ハーネスタブとも codex 未導入で停止")
+    waitForAdapterSetupRequired(body: unrelatedBody, kind: .codex, "無関係なタブが導入物の破損で停止")
+    waitForAdapterSetupRequired(body: sourceBody, kind: .codex, "遷移元タブが導入物の破損で停止")
 
     startCodexInstallFromSettings(wc, sourceTab: sourceTab, downloadGate: dlGate)
 
-    // 進行中にパレットを閉じて別タブ（端末）へ移動しても pendingAdapterRetryTab は保持される。
     wc.dismissPalette()
     XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab, "進行中操作ありの閉鎖では遷移元タブを保持")
     wc.select(.tab(termTab))
@@ -64,7 +53,7 @@ extension WindowControllerHarnessAdapterTests {
       until: {
         guard case .live(let hub) = sourceBody.binding else { return false }
         return Support.outcomeCount(in: hub) >= 1
-      }, "導入完了で背景の遷移元タブのみ自動再接続し初回入力を送信")
+      }, "修復の完了で背景の遷移元タブのみ自動再接続し初回入力を送信")
     guard case .live(let hub) = sourceBody.binding else { return XCTFail(".live でない") }
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("pending-tab"))
     XCTAssertNil(wc.pendingAdapterRetryTab, "自動再接続後に pendingAdapterRetryTab を消費クリア")
@@ -75,11 +64,10 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(wc.activeTab === termTab)
   }
 
-  /// 閉鎖中継続の操作が失敗で 0 件になった時点で `onOperationsBecameIdle` が
-  /// `pendingAdapterRetryTab` をクリアし、後続の設定変更で背景タブが誤再接続されないことを守る。
   func testClosedOperationFailureClearsPendingRetry() throws {
+    try breakManagedCodexAdapter()
     let dlGate = AsyncGate()
-    let transport = makeCodexFakeACPTransport(downloadGate: dlGate, shouldFailDownload: true)
+    let transport = try makeCodexFakeACPTransport(downloadGate: dlGate, shouldFailDownload: true)
     let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
     HarnessAdapterHTTPTransportFactory.makeOverride = { transport }
     defer {
@@ -104,11 +92,7 @@ extension WindowControllerHarnessAdapterTests {
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say stale", selects: true))
     let sourceTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let sourceBody = try XCTUnwrap(sourceTab.harnessBody)
-    pumpMain(
-      until: {
-        !sourceBody.isConnecting && sourceBody.connectFailure == .adapterNotInstalled(.codex)
-      },
-      "codex 未導入停止")
+    waitForAdapterSetupRequired(body: sourceBody, kind: .codex, "導入物の破損で停止")
 
     wc.harnessAdapterCoordinator.fetchRegistry()
     pumpMain(until: { wc.harnessAdapterCoordinator.registrySnapshot != nil }, "registry 取得")
@@ -121,7 +105,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab)
     wc.select(.tab(termTab))
 
-    // 進行中に通常 ⌘, で開き直しても操作中は保持され、閉じたまま失敗で 0 件になるとクリア。
     wc.showSettingsPalette()
     XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab, "進行中操作ありなら ⌘, でも保持")
     wc.dismissPalette()
@@ -140,7 +123,6 @@ extension WindowControllerHarnessAdapterTests {
       sourceBody.hostView.streamModel?.composer.draft, "!say stale", "背景タブの初回入力が誤送信されない")
   }
 
-  /// 遷移元タブからアダプタ設定を開き、codex の導入をダウンロード待ちの進行中状態まで進める。
   private func startCodexInstallFromSettings(
     _ wc: WindowController, sourceTab: WorkspaceTab, downloadGate: AsyncGate
   ) {

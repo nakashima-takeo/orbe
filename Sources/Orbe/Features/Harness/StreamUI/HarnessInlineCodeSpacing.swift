@@ -1,6 +1,5 @@
 import AppKit
 
-/// 境界 `kern` 計算済みの 1 インライン描画片。
 struct HarnessInlineSegment: Equatable {
   let text: String
   let style: HarnessMarkdownInlineStyle
@@ -10,15 +9,12 @@ struct HarnessInlineSegment: Equatable {
   let trailingKern: CGFloat
 }
 
-/// フォント実測空白幅から 6 種のインラインコード隣接パターンの境界 `kern` を解く純関数群。
 enum HarnessInlineCodeSpacing {
-  /// コードチップと隣の字の間に要る幅。
   static func singleGap(_ textMetrics: HarnessTextMetrics) -> CGFloat {
     textMetrics.length(
       Theme.Layout.harnessMdInlineCodePadX + Theme.Layout.harnessMdInlineCodeOuterGap)
   }
 
-  /// 隣り合うコードチップの字の間に要る幅。
   static func doubleGap(_ textMetrics: HarnessTextMetrics) -> CGFloat {
     textMetrics.length(
       Theme.Layout.harnessMdInlineCodePadX * 2 + Theme.Layout.harnessMdInlineCodeOuterGap)
@@ -28,10 +24,6 @@ enum HarnessInlineCodeSpacing {
     (String(character) as NSString).size(withAttributes: [.font: font]).width
   }
 
-  /// `[HarnessMarkdownInlineRun]` を境界 `kern` 付きの描画セグメント列へ展開する。
-  /// `\n` 境界には `kern` を付与しない。`run.linkId` が与えられていればそれを引き継ぎ、
-  /// 単体テスト等で未採番のリンクランには衝突しない決定論的 ID を補う。
-  /// `resolvedPaths` は、書かれたパスのうち実在したものの絶対パス。無いパスの候補はリンクにしない。
   static func buildSegments(
     from rawRuns: [HarnessMarkdownInlineRun],
     baseFont: NSFont,
@@ -93,7 +85,7 @@ enum HarnessInlineCodeSpacing {
     switch link {
     case .web(let url): .web(url)
     case .localPath(let reference):
-      resolvedPaths[reference.path].map { .file(path: $0, lines: reference.lines) }
+      resolvedPaths[reference.path].map { .file(path: $0, position: reference.position) }
     }
   }
 

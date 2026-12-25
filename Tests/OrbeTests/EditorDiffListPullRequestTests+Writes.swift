@@ -6,15 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 概要の一覧での、区画をまたぐコメントの欄の焦点と、書き込みの結果の出し方。
-///
-/// 壊れると何が起きるか。キーの行き先でない区画に新しいコメントの欄を開くと、欄は焦点の姿で描かれるのに、打った字と ⌘↵ が
-/// 別のファイルの区画へ届く。返信が通らなかったとき、送信中に利用者が移った別の区画からキーの行き先を奪う。返信の結果を
-/// 待つ間にその区画を畳む（確認済みにする）と、「返信して解決」の解決だけの失敗が伝わらない。畳んで開き直すと、送信中の返信の
-/// ボタンが送信中の姿でなくなる。
 extension EditorDiffListPullRequestTests {
-  /// キーの行き先が README.md の区画のまま、StateHooks.swift の行の頭の印から新しいコメントの欄を開くと、StateHooks.swift の
-  /// 区画がキーの行き先になり、打った字と ⌘↵ がその欄へ届く。
   func testOpeningADraftInASectionThatIsNotTheKeyMovesTheKeyToIt() throws {
     let hooks = try key(PrFixtureReview.path)
     let readme = try key("README.md")
@@ -41,8 +33,6 @@ extension EditorDiffListPullRequestTests {
       try XCTUnwrap(scene.panel.state).isWritingReview(.comment(serial)), "⌘↵ は開いた欄を送る")
   }
 
-  /// 見せ方を替えて欄が別の面へ移っても、キーの行き先の区画の欄だけが、移った面で焦点とキーの行き先を保つ。キーの行き先で
-  /// ない区画の欄は、移ってもキーの行き先を奪わない。
   func testSwitchingTheModeKeepsTheKeyOnlyWithTheFieldThatHadIt() throws {
     let readme = try key("README.md")
     let hooks = try key(PrFixtureReview.path)
@@ -59,14 +49,12 @@ extension EditorDiffListPullRequestTests {
       until: { readmeSurface.primary == .field(draft.composer.field.id) }, "前提: 欄に焦点が入る")
     stack.place.view.insertText("書きかけ")
 
-    // キーの行き先を移した後に見せ方を替えると、欄は古い側の面へ移るが、キーの行き先は移した区画のまま。
     scene.pane.focusDiff(hooksSurface)
     list.present(.side, widths: widths)
     let oldSurface = try XCTUnwrap(readmeDiff.oldSurface as? MetalTextSurface)
     pumpMain(until: { draft.surface === oldSurface }, "前提: 欄が古い側の面へ移る")
     XCTAssertIdentical(stack.keySurface, hooksSurface, "キーの行き先でない区画の欄は、キーの行き先を奪わない")
 
-    // 欄に焦点を戻してから見せ方を替えると、欄は新しい側の面へ移り、キーの行き先も付いてくる。
     oldSurface.focus(draft.composer.field)
     XCTAssertIdentical(stack.keySurface, oldSurface, "前提: 欄の面がキーの行き先")
     list.present(.inline, widths: widths)
@@ -77,8 +65,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertTrue(draft.composer.text.contains("続き"), "打った字は移った欄に届く")
   }
 
-  /// 返信を送っている間に利用者が別の区画（README.md）の本文へ移っていれば、返信が通らなくても、キーの行き先と焦点を返信欄へ
-  /// 戻さない。
   func testAFailedReplyDoesNotTakeTheKeyFromTheSectionTheUserMovedTo() throws {
     scene.review.dropPendingReview()
     let hooks = try sendReplyAndHoldTheAnswer(.reply(.published, resolve: false))
@@ -95,8 +81,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertNotEqual(hooksSurface.primary, .field(zone.composer.field.id), "返信欄を主に戻さない")
   }
 
-  /// 「返信して解決」の結果を待つ間にその区画を畳み、返信だけが通って解決が通らなければ、区画が開き、作り直した層が解決できな
-  /// かったことを帯で知らせる（確認済みの印は変えない）。
   func testAResolveFailureArrivingWhileTheSectionIsFoldedOpensItAndShowsTheBand() throws {
     scene.review.dropPendingReview()
     scene.review.resolveFailure = .unreachable
@@ -111,7 +95,6 @@ extension EditorDiffListPullRequestTests {
           PrPanelText.writeFailure(.unreachable, language))))
   }
 
-  /// 返信の結果を待つ間に区画を畳んで開き直すと、作り直した層の押したボタンが送信中の姿のまま。結果が届けば外れる。
   func testReopeningASectionWhileAReplyIsSendingKeepsTheSendingButton() throws {
     scene.review.dropPendingReview()
     let control = PrCommentControl.reply(.published, resolve: false)
@@ -131,9 +114,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertNil(zone()?.band)
   }
 
-  // MARK: - 補助
-
-  /// 区画 `key` の差分とコメント層が揃うのを待ち、差分と新しい側の面を返す。
   private func preparedSection(_ key: EditorDiff.Key) throws -> (EditorDiff, MetalTextSurface) {
     let list = list!
     pumpMain(
@@ -145,7 +125,6 @@ extension EditorDiffListPullRequestTests {
     return (diff, try XCTUnwrap(diff.newSurface as? MetalTextSurface))
   }
 
-  /// StateHooks.swift の区画の T_sora の返信欄に「返信」を打ち、答えを保留して `control` を押す（送信中にする）。区画の識別を返す。
   private func sendReplyAndHoldTheAnswer(_ control: PrCommentControl) throws -> EditorDiff.Key {
     let hooks = try key(PrFixtureReview.path)
     let (diff, surface) = try preparedSection(hooks)
@@ -161,7 +140,6 @@ extension EditorDiffListPullRequestTests {
     return hooks
   }
 
-  /// 区画 `key` を確認済みの印に合わせて畳み、区画の差分とコメントの層が手放されたことを確かめる。
   private func foldReleasingTheLayer(_ key: EditorDiff.Key) throws {
     weak var layer = list.diff(of: key)?.comments
     XCTAssertNotNil(layer, "前提: コメントの層がある")
@@ -171,8 +149,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertNil(layer, "前提: コメントの層も手放す")
   }
 
-  /// StateHooks.swift の T_sora へ `control` で返信し、結果を待つ間に区画を畳んでから、答え方 `answer` で結果を返す。区画が
-  /// 開き、作り直した層のスレッドに出た帯を返す。
   private func bandAfterFolding(
     _ control: PrCommentControl, answer: PrFixtureReview.Writes
   ) throws -> PrCommentBand? {

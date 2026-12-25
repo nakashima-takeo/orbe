@@ -4,13 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 行の折り返しの時間の計測（main の CPU 時間）。`ORBE_EDITOR_PERF=1` のときだけ走る（時間はマシンで変わる）。release で
-/// `scripts/perf-editor-frames.sh` が回し、`PERF-WRAP` の行を出す。関門: 1 万字の行 1 本の折り返し 0.2ms 以下、上限
-/// （UTF-8 のバイト数）の前後の文書と、上限の前後のインラインの diff で幅を変えた 1 回の main の仕事（全部の行の折り返しを
-/// 含む）16ms 以下（書式文字の密度を上限に置いた本文は 33ms 以下）、左右の合計が上限のすぐ下の並列の diff で幅を変えた
-/// 1 回の main の仕事が 16ms 以下（左の行が 1 段・右の行が 2 段の ASCII `one-and-two-segments` を除く）、かつ同じ 2 面を
-/// 相手どうしにせずに変えた 1 回との差が 1ms 以下（対を揃える分。すぐ上の並列は折り返さない）、字ごとの字体と幅の表が
-/// 空のときに、字の種類が 1,000 前後の日本語の Markdown の全部の行を折り返す 50ms 以下。
 @MainActor
 final class LineWrapPerfTests: EngineTestCase {
   private let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular) as CTFont
@@ -26,8 +19,6 @@ final class LineWrapPerfTests: EngineTestCase {
     return LineWrap.Metrics(font: font, width: width, tabWidth: 4 * cell) { _ in 8 * cell }
   }
 
-  /// 全部の行の折り返しを、字の量を変えた文書で測る（上限を決める値）。本文は ASCII の Swift と、日本語の Markdown（spec の
-  /// 写し）。5 回測った CPU 時間の中央値。
   func testWrappingTheWholeDocument() throws {
     let metrics = metrics(font)
     let markdown = try FramePerfTests.copies(of: "docs/spec/editor/code.md", bytes: 12_000_000)
@@ -46,7 +37,6 @@ final class LineWrapPerfTests: EngineTestCase {
     }
   }
 
-  /// 1 万字の行 1 本（打鍵のたびに走る計算）。ASCII と日本語。
   func testWrappingALongLine() {
     let metrics = metrics(font)
     for (label, line) in [
@@ -63,7 +53,6 @@ final class LineWrapPerfTests: EngineTestCase {
     }
   }
 
-  /// 字ごとの字体と幅の表が空のとき（この計測でしか使わない大きさの字体）に、日本語の Markdown の全部の行を折り返す。
   func testWrappingWithAnEmptyTable() throws {
     let fresh = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular) as CTFont
     let text = TextRope(try FramePerfTests.copies(of: "docs/spec/editor/code.md", bytes: 200_000))
@@ -75,11 +64,6 @@ final class LineWrapPerfTests: EngineTestCase {
     XCTAssertLessThanOrEqual(ms, 50, "表が空のときの全部の行の折り返し")
   }
 
-  /// 上限（UTF-8 のバイト数）の前後の大きさの文書で、窓の幅を変えた 1 回の main の仕事（取引の確定で全部の行を折り返し
-  /// 直す）。本文は日本語の Markdown（spec の写し。字の量あたりの手間がいちばん重い）と、ASCII の Swift と、書式文字（箱で
-  /// 見せる U+200E）が字の 3 つに 1 つを占める本文で、上限の半分・すぐ下・すぐ上の大きさ。すぐ上の文書は折り返さない。
-  /// 関門は 16ms。書式文字の本文だけは 33ms（2 コマ）——今の作りで、上限のすぐ下が 1 コマをわずかに越える。守るのは、
-  /// 箱の幅を組まずに ASCII の字の幅の和で引き、箱と ASCII だけの行で字ごとの字体と幅の表を引かないこと。
   func testResizingDocumentsAroundTheLimit() throws {
     let limit = Self.wrapLimit
     let scenes = [
@@ -121,10 +105,6 @@ final class LineWrapPerfTests: EngineTestCase {
     }
   }
 
-  /// 折り返すインラインの diff で、本文と削除行の UTF-8 のバイト数の合計が上限の半分・すぐ下・すぐ上の大きさのとき、窓の
-  /// 幅を変えた 1 回の main の仕事（取引の確定で、本文と削除行の全部の行を折り返し直す）。形は 2 つ——本文と古い側が半分ずつで、
-  /// 古い側の全部の行を削除行として本文の行の間に 1 行ずつ差し込んだ diff と、消したファイル（本文は空で、古い側の全部の行が
-  /// 削除行）。本文は日本語の Markdown（spec の写し）と ASCII の Swift。関門は 16ms。
   func testResizingInlineDiffsAroundTheLimit() throws {
     let limit = Self.wrapLimit
     let sources = [
@@ -173,16 +153,6 @@ final class LineWrapPerfTests: EngineTestCase {
     }
   }
 
-  /// 並列の diff で、左右の本文の UTF-8 のバイト数の合計が上限のすぐ下・すぐ上の大きさのとき、窓の幅を変えた 1 回の main の
-  /// 仕事——相手どうしの 2 面（並びの左右の面の区画）の枠を続けて変える 1 回（窓 1400 と 1360 の並列の片側の幅）。本文は、日本語の Markdown
-  /// （spec の写し）と ASCII の Swift の、周期ごとに書き換え・削除・追加のある diff（→ `FramePerfTests.periodicDiff`）と、
-  /// 全部の行を書き換えた 1 つの区間で、左の行はどれも 1 段、右の行はどれも 2 段になる ASCII（全部の対で高さが違う、
-  /// 揃える計算の最悪）。構成は製品の並列と同じ。関門は場面で分かれる。すぐ下では、2 面とも折り返し、幅を変えた 1 回が
-  /// 16ms 以下（左の行が 1 段・右の行が 2 段の ASCII `one-and-two-segments` は、折り返しそのものが重く、この場面で 16ms
-  /// を超えたので外す）であり、相手どうしにすることで増える分（対を揃える計算）——同じ 2 面を、相手どうしにせずに
-  /// 変えた 1 回との差——が 1ms 以下。
-  /// すぐ上では、2 面とも折り返さない（対を揃える仕事が無い。折り返さない面の幅を変える手間は、
-  /// `testResizingDocumentsAroundTheLimit` の上限のすぐ上の文書が守る）。
   func testResizingSideBySideDiffsAroundTheLimit() throws {
     let limit = Self.wrapLimit
     let sources = [
@@ -217,10 +187,6 @@ final class LineWrapPerfTests: EngineTestCase {
     }
   }
 
-  /// 並列の diff `diff` を、窓 1400 の並列の片側の幅の 2 面に開き、2 面の枠を 1360 の窓の幅と交互に、1 つの取引で変えた
-  /// 1 回の main の仕事を測って関門にかける（製品は、左右の面の枠を 1 つの取引で変える）。比べる相手は、同じ本文と並びの
-  /// 2 面を、相手どうしにせずに、同じように変えた 1 回。`over`（左右の合計が上限を超える大きさ）なら、2 面が折り返さない
-  /// ことだけを確かめ、測らない。
   private func measureSideResize(_ label: String, _ diff: FramePerfTests.SideDiff, over: Bool)
     throws
   {
@@ -245,7 +211,6 @@ final class LineWrapPerfTests: EngineTestCase {
           [expected], "前提: \(label): 片側の行はどれも \(expected) 段")
       }
     }
-    // 相手どうしの 2 面とそうでない 2 面を、1 回ずつ交互に変える（機械の負荷の揺れを、差に乗せない）。
     var together: [Double] = []
     var separate: [Double] = []
     for step in 0..<11 {
@@ -273,8 +238,6 @@ final class LineWrapPerfTests: EngineTestCase {
       extra, 1, "\(label) \(total) バイト: 幅を変えた 1 回の main の仕事の、相手どうしでない 2 面との差")
   }
 
-  /// 並列の diff `diff` の古い側と新しい側を、窓 1400 の並列の片側の幅の 2 面に開き、並列の構成と縦の並びを載せる
-  /// （`paired` なら、2 面を 1 つの面の並びの左右の面の区画に載せて相手どうしにし、その面の並びも返す）。
   private func sideSurfaces(_ diff: FramePerfTests.SideDiff, paired: Bool) throws -> Sides {
     let size = FramePerfTests.sideSize
     let left = try open(diff.old ?? "", name: "old.txt", size: size)
@@ -287,16 +250,12 @@ final class LineWrapPerfTests: EngineTestCase {
     return Sides(left: left, right: right, pair: pair)
   }
 
-  /// 並列の diff の 2 面と、相手どうしにしたなら 2 面を載せた面の並び。
   private struct Sides {
     let left: Opened
     let right: Opened
     let pair: MetalSurfaceStack?
   }
 
-  /// 面 `surfaces` の枠を、1 つの取引で、`step` 回めの幅へ変えた 1 回の main の CPU 時間（ms）。幅は、窓 1400 と
-  /// 1360 の並列の片側の幅を交互にとる。2 面を左右の面の区画に載せた面の並び `pair` があれば、製品と同じく、その並びの
-  /// 幅（左右の幅と境の和）と左の幅を変える。無ければ、面ごとに、その面だけを載せた文書の形の並びの幅を変える。
   private static func resize(_ surfaces: [Opened], on pair: MetalSurfaceStack?, step: Int) -> Double
   {
     let size = FramePerfTests.sideSize
@@ -318,8 +277,6 @@ final class LineWrapPerfTests: EngineTestCase {
     return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6
   }
 
-  /// 古い側の全部の行を削除行にした並び——`deletedFile` なら先頭の境に塊 1 つ、そうでなければ本文の行 `k` の前に古い側の
-  /// 行 `k` を 1 行ずつ（本文の行より多い古い側の行は、最終行の後にまとめる）。
   private static func interleavedRows(
     bodyLines: Int, source: DocumentRowSource, deletedFile: Bool
   ) -> SurfaceRows {
@@ -337,14 +294,12 @@ final class LineWrapPerfTests: EngineTestCase {
     return SurfaceRows(insertions: insertions, sources: [source])
   }
 
-  /// `text` の先頭から、UTF-8 で `bytes` バイトを超えない最も長い部分。
   private static func prefix(_ text: String, bytes: Int) -> String {
     var end = text.utf8.index(text.utf8.startIndex, offsetBy: min(bytes, text.utf8.count))
     while end.samePosition(in: text.unicodeScalars) == nil { end = text.utf8.index(before: end) }
     return String(text[..<end])
   }
 
-  /// `body` を `count` 回走らせた CPU 時間（ms）の中央値。
   static func median(_ count: Int, _ body: () -> Void) -> Double {
     var samples: [Double] = []
     for _ in 0..<count {

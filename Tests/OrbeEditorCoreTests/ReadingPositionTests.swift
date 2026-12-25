@@ -1,11 +1,7 @@
 import OrbeEditorCore
 import XCTest
 
-/// 読んでいた所の対応付け——本文が変わった後も、同じ字を指す。
-///
-/// 壊れると何が起きるか。エージェントが文書を書き換えるたびに、読んでいた所が別の行へ飛ぶ。
 final class ReadingPositionTests: XCTestCase {
-  /// 3 行目の「this」を読んでいる間に、その行か、上の行が変わる。
   func testThePlaceStaysOnTheTextBeingRead() {
     let old = "a\nb\nread this\nd\n"
     let place = ReadingPosition(offset: 9, rows: 1)
@@ -21,7 +17,6 @@ final class ReadingPositionTests: XCTestCase {
     }
   }
 
-  /// 読んでいる所の前と後ろの、遠く離れた行が一緒に変わっても、同じ行を指す。
   func testThePlaceStaysBetweenChangesFarApart() {
     let lines = (0..<2_000).map { "line \($0)" }
     var changed = lines
@@ -35,7 +30,6 @@ final class ReadingPositionTests: XCTestCase {
       ReadingPosition(offset: new.lineStart(1_003)))
   }
 
-  /// 最終行の後の差し込みの中を読んでいれば、本文が変わっても最終行の後に留まる。
   func testThePlaceAfterTheLastLineStaysAfterTheLastLine() {
     let (old, new) = (TextRope("a\nb"), TextRope("x\na\nb"))
     XCTAssertEqual(

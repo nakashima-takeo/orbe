@@ -6,11 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 見ている文書の本文と、手元の画像のファイルが書き換わったときの、外部の画像の要求と見え方。
 extension RenderedRemoteImagesTests {
-  /// 押さずに出る要求は、文書を開いたときの本文と、人が押した画像だけで決まる。その後に得た内容を、どの画像を本文に残すかという
-  /// 選び方に載せて外へ送ることはできない。同じ画像は、開いたときに書かれていた枚数だけ出て、後から足した分は枠になる。押した後に
-  /// 足したものも同じ。
   func testRewritingTheTextDoesNotChangeWhichImagesAreRequested() throws {
     let hosted = try hostRendered()
     hosted.window.appearance = NSAppearance(named: .darkAqua)
@@ -56,8 +52,6 @@ extension RenderedRemoteImagesTests {
     try waitHeld([light.name, kept.name], in: hosted)
   }
 
-  /// 外部の画像と手元の画像を混ぜて書いた `picture` には、`img` と同じ側の画像だけが残る。手元のファイルが書き換わっても、外部の画像
-  /// は要求しない。
   func testRewritingALocalImageDoesNotRequestARemoteImage() throws {
     let hosted = try hostRendered()
     hosted.window.appearance = NSAppearance(named: .darkAqua)
@@ -88,10 +82,6 @@ extension RenderedRemoteImagesTests {
     XCTAssertEqual(reloaded, [])
   }
 
-  /// 読み込めた画像は、元の大きさが 0 でも、段落が書き換わったときに代替テキストにならない。幅を画面の単位で書いた SVG の元の大きさは、
-  /// WebKit の版によって 0 になる。
-  ///
-  /// テストでは外部の画像を読み込めないので、失敗したところで手元の SVG に替える。
   func testALoadedImageWithoutANaturalSizeStaysWhenItsParagraphChanges() throws {
     let hosted = try hostRendered()
     _ = try caseFile(

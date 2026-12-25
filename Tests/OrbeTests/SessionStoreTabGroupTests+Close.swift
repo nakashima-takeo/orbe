@@ -2,11 +2,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 閉じたときのフォーカス先——セグメント内の右隣、無ければ左隣（Q4）。単独セグメントは現行どおり
-/// （index 据え置き＝右隣、末尾は左へクランプ）。
 extension SessionStoreTabGroupTests {
 
-  /// 2 枚以上の連の右端（アクティブ）を閉じると、配列上の右隣（別の連）ではなく同じ連の左隣へ。
   func testClosingRightEndOfSegmentFocusesLeftNeighborInSameSegment() {
     let store = makeStore(["a", "a", "b"], active: 1)
     let left = store.current.tabs[0]
@@ -19,7 +16,6 @@ extension SessionStoreTabGroupTests {
     XCTAssertTrue(activeTab(store.current) === left)
   }
 
-  /// 連の中（右端でない）を閉じると右隣（同じ連）へ。
   func testClosingMiddleOfSegmentFocusesRightNeighbor() {
     let store = makeStore(["a", "a", "a", "b"], active: 1)
     let right = store.current.tabs[2]
@@ -32,7 +28,6 @@ extension SessionStoreTabGroupTests {
     XCTAssertTrue(activeTab(store.current) === right)
   }
 
-  /// 単独セグメントは現行どおり右隣（別の連でも）へ。
   func testClosingSingletonFocusesRightNeighborAcrossSegments() {
     let store = makeStore(["a", "b", "c", "c"], active: 1)
     let right = store.current.tabs[2]

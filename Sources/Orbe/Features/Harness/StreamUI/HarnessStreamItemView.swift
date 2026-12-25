@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 表示項目 1 件。
 struct HarnessStreamItemView: View {
   let item: HarnessStreamItem
   let isFirst: Bool
@@ -55,7 +54,6 @@ struct HarnessStreamItemView: View {
     }
   }
 
-  /// ターン完了の着地メタ（モデル・CLI・所要時間）。等幅・控えめな色で本文と分ける。
   private func turnMetaView(_ display: HarnessTurnMetaDisplay) -> some View {
     let color = Color.theme.harnessTextSubtle.opacity(Theme.Opacity.harnessTurnMeta)
     return HStack(spacing: Theme.Space.note) {

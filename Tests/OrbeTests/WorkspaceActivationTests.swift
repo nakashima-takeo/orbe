@@ -2,13 +2,10 @@ import XCTest
 
 @testable import Orbe
 
-/// workspace / tab の起床状態が履歴フラグに戻ると、背景 spawn 後の休眠タブが勝手に
-/// live 集計され、最後の live タブを閉じても workspace が起床済みと誤報する。
 @MainActor
 final class WorkspaceActivationTests: OrbeTestCase {
   private let noResume: WorkspaceTab.ResumeSpawn = { _ in nil }
 
-  /// resume 未対応 agent の復元タブ（消費時に素シェル化するが休眠チケットには数える）。
   private func restoredTab(agentId: String) -> WorkspaceTab {
     WorkspaceTab.alone(
       restoring: TabState(
@@ -96,7 +93,6 @@ final class WorkspaceActivationTests: OrbeTestCase {
     XCTAssertEqual(ws.dormantAgentCount(), 1)
   }
 
-  /// 同じ state のタブは 1 枚ずつ数え（多重度）、横断集計は正準順に並ぶ。
   func testLiveRollupCountsEachTabAndUsesCanonicalOrder() {
     let ws = Workspace(name: "live", rootPath: "/tmp")
     for state in ["idle", "done", "working", "waiting", "working"] {

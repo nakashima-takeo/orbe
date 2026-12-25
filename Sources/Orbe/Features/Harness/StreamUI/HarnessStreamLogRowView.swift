@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 枠なしの静かな 1 行折りたたみログ行と展開ボディ（モデル・中断・失敗・通知）。
 struct HarnessStreamLogRowView: View {
   let item: HarnessStreamLogItem
   let isExpanded: Bool
@@ -114,7 +113,6 @@ struct HarnessStreamLogRowView: View {
   }
 }
 
-/// 1 行ログ・作業まとめ行・展開作業ステップ行で共用する、子セッションやファイルを開くボタン（`開く ›`）。
 struct HarnessLogOpenButton: View {
   let action: () -> Void
 
@@ -143,7 +141,6 @@ struct HarnessLogOpenButton: View {
   }
 }
 
-/// 1 行ログ・作業ステップ行の先頭グリフ（開閉シェブロン・待ち・完了・休止・失敗・警告）。
 struct HarnessLogDotGlyph: View {
   let dot: HarnessStreamLogItem.DotKind
   let isExpandable: Bool
@@ -195,7 +192,6 @@ struct HarnessLogDotGlyph: View {
   }
 }
 
-/// 追加・削除行数（`+A −D`）。0 の側は出さない。
 struct HarnessDiffStatsView: View {
   let stats: HarnessDiffStats
 
@@ -218,7 +214,6 @@ struct HarnessDiffStatsView: View {
   }
 }
 
-/// 展開ボディ（プローズ・コード・diff・詳細行・セッションリンク）。1 行ログと作業ステップで共有する。
 struct HarnessStreamLogBodyView: View {
   let blocks: [HarnessStreamLogItem.BodyBlock]
   let fileLinks: HarnessFileLinkContext
@@ -290,7 +285,6 @@ struct HarnessStreamLogBodyView: View {
 }
 
 extension View {
-  /// 左端 1px のガイド線付きで字下げする（展開ボディ・作業ステップツリーの階層表示）。
   func harnessGuideRail(indent: CGFloat, padLeading: CGFloat) -> some View {
     padding(.leading, padLeading)
       .overlay(alignment: .leading) {

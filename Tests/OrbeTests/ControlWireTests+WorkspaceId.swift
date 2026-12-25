@@ -4,10 +4,6 @@ import XCTest
 @testable import Orbe
 
 extension ControlWireTests {
-  /// workspaceId を読む動詞は、どれも同じ読み口を通る。整数・真偽値・UUID でない文字列は、省略できる動詞でも省略と同じに
-  /// せず -32602。小文字で書いた ID も同じ ID として届く。
-  ///
-  /// 壊れると何が起きるか: 型違いの値が省略と読まれ、アクティブな workspace に黙ってタブが開き、設定が書き換わる。
   func testEveryVerbReadsWorkspaceIdTheSameWay() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)

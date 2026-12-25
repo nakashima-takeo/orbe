@@ -6,10 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 表示不可区画や未用意区画への見せる頼みが失敗したときのキーの行き先の復帰と、なめらかな送り中の自動選定抑止。
 extension EditorDiffListPullRequestTests {
-  /// 未用意区画への置けないスレッド reveal 失敗で、非同期の面確定後の `settlePlacing()` 経由で宛先面へ `keySurface`・
-  /// `keySection`・本文主が移り、`revealing` が解消される。見えていなかった宛先の区画の頭へ送る。
   func testUnpreparedSectionRevealFailureSettlesKeySurfaceViaSettlePlacing() throws {
     let hooks = try key("src/agent/StateHooks.swift")
     let readme = try key("README.md")
@@ -25,7 +22,6 @@ extension EditorDiffListPullRequestTests {
     stack.keySurface = hooksSurface
     XCTAssertEqual(list.keySection, hooks, "前提: 元区画 StateHooks.swift がキー行き先")
 
-    // README.md を畳んで未用意（prepared[readme] == nil）にする。
     list.setCollapsed(true, of: readme)
     XCTAssertNil(list.diff(of: readme), "前提: README.md は未用意")
     XCTAssertFalse(
@@ -50,9 +46,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertNil(list.revealing)
   }
 
-  /// `reduceMotion == false` で 1 画面以内の元区画から表示不可区画へ `.editorSmooth` 失敗着地するとき、送り中は元区画を
-  /// 拾わず `keySurface`/`keySection` を空に保ち、途中で止めれば止まった位置の先頭面区画へ、着地すれば着地先の先頭面区画へ
-  /// 揃う。
   func testRevealDidFailOnUnavailableSectionClearsPreviousKeySurfaceAndSection() throws {
     let emit = try key("src/agent/EmitBuffer.swift")
     let registry = try key("src/agent/HookRegistry.swift")
@@ -100,8 +93,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertEqual(list.keySection, hooks)
   }
 
-  /// 着地先に見えている区画に面を持てるものが無ければ行き先無しのままになり、`.instant` の表示不可区画失敗でも画面外の
-  /// 元区画は残らない。
   func testUnavailableRevealFailLeavesKeyNilWhenNoFaceVisibleAndClearsOnInstant() throws {
     let docs = try key("docs/spec/hooks.md")
     let emit = try key("src/agent/EmitBuffer.swift")

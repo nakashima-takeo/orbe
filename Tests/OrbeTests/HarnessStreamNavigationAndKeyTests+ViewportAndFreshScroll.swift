@@ -37,11 +37,7 @@ private final class ResizableStreamLayout {
   }
 }
 
-/// 長文初回入力の下端追従・ドラフト復帰時のスクロール状態初期化、および
-/// 下端ピン中の非ユーザービューポート縮小（ウィンドウ縮小・バナー出現・入力欄伸長）への追従と非追従ガードを守る。
 extension HarnessStreamNavigationAndKeyTests {
-  /// 長文初回入力でのストリーム移行は下端ピン・末尾追従で始まり 1 ターン目が追従すること、
-  /// およびドラフト復帰時の `clearStreamContent()` でピン・ジャンプカーソル・未精算要求が初期化されることを守る。
   func testFreshLongFirstInputFollowsBottomAndReturnToDraftResetsScrollState() throws {
     let presentation = DesignSceneFixtures.harnessDraftPresentation(
       kind: .claude, available: Set(HarnessAgentKind.allCases))
@@ -57,9 +53,6 @@ extension HarnessStreamNavigationAndKeyTests {
     assertReturnToDraftResetsScrollTrackersAndRequests(model: model, presentation: presentation)
   }
 
-  /// 下端ピン有効・非手動スクロール・非展開精算中・初回実測済みでビューポート高さが縮んだ場合
-  /// （ウィンドウ縦縮小・上端バナー出現・入力欄伸長）は末尾アンカーへ追従し `↓ 最新へ` を誤表示せず、
-  /// ピン解除済み・展開精算中では追従しないことを守る。
   func testBottomPinFollowsNonUserViewportShrinkWithoutFlickerAndGuardsUnpinned() throws {
     try assertViewportShrinkFollowsBottomWithoutFlicker()
     try assertUnpinnedViewportShrinkPreservesReadingPosition()
@@ -272,7 +265,6 @@ extension HarnessStreamNavigationAndKeyTests {
       },
       timeout: Support.timeout, "最下部ピンを確立する")
 
-    // 展開精算中に同時にビューポートが縮んでも、強制的に末尾へ引き戻さずピン解除する。
     let groupId = try XCTUnwrap(model.displayedItems.workGroups.last?.id)
     model.toggleLogExpanded(groupId)
     XCTAssertFalse(model.canAutoFollowBottom(in: "s1"), "展開精算中は自動追従をブロックする")

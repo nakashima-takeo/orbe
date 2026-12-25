@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// カード直結ポップオーバーで共通のキー受け口（器を常設の focus 先にして ↑↓・⌘↑↓・↵・→・esc・⇥ を受ける）。
-/// 検索欄を持つ面では ↵ を入力欄の確定（IME 変換確定では発火しない `onSubmit`）へ委ね、←→ は欄のカーソル移動に残す。
-/// 祖先のキー受けには内側の欄より先にキーが届くため、複数行の欄で編集している間は ⇥ 以外をすべて欄へ通す。
 struct HarnessPopoverKeyCapture: ViewModifier {
   let hasField: Bool
   let isEditing: Bool
@@ -37,7 +34,6 @@ struct HarnessPopoverKeyCapture: ViewModifier {
         onActivate()
         return .handled
       }
-      // 焦点がポップオーバーの外へ抜けないよう ⇥ / ⇧⇥ は何もせず消費する。
       .onKeyPress(keys: [.tab]) { _ in .handled }
       .onKeyPress(.backtab) { .handled }
       .onKeyPress(.escape) {
@@ -48,7 +44,6 @@ struct HarnessPopoverKeyCapture: ViewModifier {
   }
 }
 
-/// 行の地（選択中は `selectionFill`、無効行は薄く）。
 struct HarnessPopoverRowBackground: ViewModifier {
   let isSelected: Bool
   let isEnabled: Bool
@@ -64,7 +59,6 @@ struct HarnessPopoverRowBackground: ViewModifier {
   }
 }
 
-/// 行頭のチェック印の枠（現在選択中のときだけ印を描き、無いときも幅を保つ）。
 struct HarnessPopoverCheckSlot: View {
   let isChecked: Bool
 
@@ -80,14 +74,12 @@ struct HarnessPopoverCheckSlot: View {
   }
 }
 
-/// 一覧の上に出す 1 行の状態（優先順: 失敗 ＞ 切替中 ＞ 切替不可）。
 enum HarnessPopoverStatus: Equatable {
   case failure(String)
   case submitting(String)
   case blocked(String)
 }
 
-/// 一覧の上に出す 1 行の状態帯（失敗は赤、切替中はスピナー、切替不可は黄）。
 struct HarnessPopoverStatusBand: View {
   let status: HarnessPopoverStatus
 

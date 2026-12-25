@@ -4,12 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// `SurfaceStackDelegate.stack(_:didInteractWithBodyOf:)` の発火・非発火条件、
-/// `SurfaceStack.adjustScroll(by:)` の同一取引フレーム変更＋相対スクロール補正・上下端クランプ、
-/// および `SurfaceStack.viewY(of:group:in:)` の座標契約を確かめる。
-///
-/// 壊れると何が起きるか。本文を触っても行選択が解除されずモードが混在する、ガター操作やスクロールで選択が誤解除される、
-/// バナー表示時にスクロール位置が跳んだり二重に引かれたりする、見出し直下での補正上限計算が狂う。
 @MainActor
 final class SurfaceBodyInteractAndScrollTests: EngineTestCase {
   let size = CGSize(width: 420, height: 280)
@@ -25,8 +19,6 @@ final class SurfaceBodyInteractAndScrollTests: EngineTestCase {
       ])
   }
 
-  /// 本文操作通知が発火すべき全経路（本文クリック・同位置再クリック・未変更行番号クリック・
-  /// キーボード編集/移動/selectAll・IME 変換）で発火すること。
   func testBodyInteractFiresOnBodyClicksKeyboardAndIME() throws {
     let opened = try open("alpha\nbeta\ngamma\n", name: "a.txt", size: size)
     let surface = opened.surface
@@ -48,22 +40,18 @@ final class SurfaceBodyInteractAndScrollTests: EngineTestCase {
     let unchangedNumPt = CGPoint(
       x: surface.surfaceLayout.gutter.numbersStart + 10, y: surface.topInset + lineH * 0.5)
 
-    // 1. 本文クリック
     try mouse(opened, .leftMouseDown, at: bodyPt)
     try mouse(opened, .leftMouseUp, at: bodyPt)
     XCTAssertEqual(recorder.count, 1, "本文クリックで発火")
 
-    // 2. 同位置再クリック（選択が変わらなくても発火）
     try mouse(opened, .leftMouseDown, at: bodyPt)
     try mouse(opened, .leftMouseUp, at: bodyPt)
     XCTAssertEqual(recorder.count, 2, "同位置再クリックでも発火")
 
-    // 3. 未変更行の番号列クリック
     try mouse(opened, .leftMouseDown, at: unchangedNumPt)
     try mouse(opened, .leftMouseUp, at: unchangedNumPt)
     XCTAssertEqual(recorder.count, 3, "未変更行番号クリックで発火")
 
-    // 4. キーボード移動・編集・selectAll
     view.doCommand(by: #selector(NSResponder.moveRight(_:)))
     XCTAssertEqual(recorder.count, 4, "キャレット移動で発火")
     view.insertText("X", replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -71,7 +59,6 @@ final class SurfaceBodyInteractAndScrollTests: EngineTestCase {
     view.doCommand(by: #selector(NSResponder.selectAll(_:)))
     XCTAssertEqual(recorder.count, 6, "selectAll で発火")
 
-    // 5. IME 変換（setMarkedText・unmarkText）
     view.setMarkedText(
       "か", selectedRange: NSRange(location: 1, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -80,8 +67,6 @@ final class SurfaceBodyInteractAndScrollTests: EngineTestCase {
     XCTAssertEqual(recorder.count, 8, "IME unmarkText で発火")
   }
 
-  /// ガター・番号選択・畳み帯・飾り帯・入力欄（ZoneTextField）・スクロール・プログラム更新では
-  /// `didInteractWithBodyOf` が一切発火しないこと。
   func testBodyInteractDoesNotFireOnGutterNumberSelectBandsFieldScrollOrProgrammaticUpdates() throws
   {
     let (opened, recorder) = try makeNonBodyInteractionSurface()
@@ -154,8 +139,6 @@ final class SurfaceBodyInteractAndScrollTests: EngineTestCase {
     return (opened, recorder)
   }
 
-  /// 並列 `.pair` で左右面の本文クリックはそれぞれの面を識別して通知し、中央 52pt ガターの 4 種
-  /// （FoldBand・RowBand・ボタン・余白）では通知しない。
   func testBodyInteractInPairIdentifiesSurfacesAndIgnoresCentralGutter() throws {
     let pairSize = CGSize(width: 200, height: 240)
     let env = try makePairBodyInteractEnv(pairSize: pairSize)

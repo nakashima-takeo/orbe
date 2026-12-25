@@ -1,11 +1,8 @@
 import Foundation
 
-/// `agy usage --json` の解析結果。
 enum HarnessAgyUsageParse: Equatable, Sendable {
   case pools([HarnessQuotaPool])
-  /// 未認証・利用不可などの明示ステータス。
   case unavailable
-  /// JSON として解釈できない、または必須構造を欠く。
   case malformed
 
   private static let unavailableStatusMarkers = [
@@ -57,7 +54,6 @@ enum HarnessAgyUsageParse: Equatable, Sendable {
     return pool.hasAnyWindow ? pool : nil
   }
 
-  /// バケット ID の共通接頭辞（`gemini-5h` → `gemini`、`3p-weekly` → `3p`）をグループ ID とする。
   private static func groupId(bucketIds: [String], label: String?) -> String? {
     if let first = bucketIds.first, let dash = first.lastIndex(of: "-") {
       let prefix = String(first[..<dash])

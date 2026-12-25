@@ -2,7 +2,6 @@ import Foundation
 
 @testable import Orbe
 
-/// ハーネス単一ストリーム UI の gallery / flow 撮影用 fixture（本物のドメイン型のみで構成する）。
 @MainActor
 extension DesignSceneFixtures {
   private static let sampleOldDiff = """
@@ -24,7 +23,6 @@ extension DesignSceneFixtures {
     }
     """
 
-  /// 撮影の固定時刻に対するターン開始時刻（経過秒を `0:14` で静止描画する）。
   static let harnessPreviewTurnStartedAt = designOpenedAt.addingTimeInterval(-14)
 
   static func harnessSampleSessions() -> [HarnessStreamSessionSummary] {
@@ -137,7 +135,6 @@ extension DesignSceneFixtures {
     )
   }
 
-  /// 0 ターン目ドラフトの環境（`available` の CLI だけ導入済み）。
   static func harnessDraftEnvironment(available: Set<HarnessAgentKind>)
     -> HarnessDraftEnvironment
   {
@@ -148,7 +145,6 @@ extension DesignSceneFixtures {
         }))
   }
 
-  /// 0 ターン目ドラフトの表示内容（環境は `harnessDraftEnvironment(available:)`）。
   static func harnessDraftPresentation(
     kind: HarnessAgentKind?,
     model: String? = nil,
@@ -159,7 +155,6 @@ extension DesignSceneFixtures {
       environment: harnessDraftEnvironment(available: available))
   }
 
-  /// 0 ターン目ドラフト画面（中央の見出し・カード・Usage フッター帯）。
   static func harnessDraftModel(
     kind: HarnessAgentKind? = .claude,
     available: Set<HarnessAgentKind> = Set(HarnessAgentKind.allCases),
@@ -175,14 +170,12 @@ extension DesignSceneFixtures {
       stashItems: stashItems, actions: actions)
   }
 
-  /// 未導入の CLI を選択中の 0 ターン目ドラフト（フッター帯の下に 1 行案内）。
   static func harnessDraftUninstalledCLIModel(_ kind: HarnessAgentKind = .codex)
     -> HarnessStreamModel
   {
     harnessDraftModel(kind: kind, available: Set(HarnessAgentKind.allCases).subtracting([kind]))
   }
 
-  /// 全 CLI 未導入で初回送信に失敗した画面（3 操作の失敗バナーと、入力欄へ戻した未送信の初回入力）。
   static func harnessFreshConnectFailedModel() -> HarnessStreamModel {
     let banner = HarnessStreamBanner(
       tone: .warning, isConnecting: false, message: .adapterError(.noAdapterInstalled),
@@ -199,7 +192,6 @@ extension DesignSceneFixtures {
     )
   }
 
-  /// 初回送信直後の接続中（仮の発話カード・末尾進行中 1 行・停止ボタン）。
   static func harnessFreshConnectingModel() -> HarnessStreamModel {
     HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), cwd: "/Users/demo/github/orbe",

@@ -3,14 +3,11 @@ import Foundation
 
 extension HarnessExtensionPackageReader {
   enum ExecutableResolution: Equatable, Sendable {
-    /// 最終成分自身のシンボリックリンク名を保持した起動パス。
     case resolved(String)
     case absent
     case notExecutable
   }
 
-  /// 直下の `name` が存在しうるか。`ENOENT` と表記（大文字小文字）の不一致だけを不在とみなし、それ以外の失敗は
-  /// 後段の読込で診断させるため存在扱いにする。
   func hasOptionalChild(_ name: String) -> Bool {
     var st = stat()
     guard fstatat(fd, name, &st, AT_SYMLINK_NOFOLLOW) == 0 else { return errno != ENOENT }
@@ -18,10 +15,6 @@ extension HarnessExtensionPackageReader {
       ?? true
   }
 
-  /// 境界配下の実行ファイルを層の境界規則で解決する。実体は通常ファイルかつ実行可能であることを確かめ、起動パスには
-  /// 最終親ディレクトリの実体パスと最終成分名を返す（`argv[0]` で自身の配置を判定する Python venv などを壊さない）。
-  ///
-  /// - Throws: `HarnessFileConfinement.Failure` または `HarnessFileConfinement.LayerBudgetExceeded`。
   func resolveExecutablePath(
     _ relativePath: String, budget: inout LayerBudget
   ) throws -> ExecutableResolution {
@@ -65,7 +58,6 @@ extension HarnessExtensionPackageReader {
     }
   }
 
-  /// 開いた実体ファイルのパスに対する実行権限。
   private static func isExecutable(fileFd: Int32) throws -> Bool {
     guard let target = HarnessPOSIXConfinement.resolvedPath(forFD: fileFd) else {
       throw HarnessFileConfinement.Failure.unreadable

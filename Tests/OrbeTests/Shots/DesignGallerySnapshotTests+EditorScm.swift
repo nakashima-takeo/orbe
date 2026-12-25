@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ソース管理パネルの gallery。fixture は本物の git の場で、
-/// 変更の行（StateHooks.swift）を選んだ姿と、git 管理外のフォルダ・変更が無い作業ツリーの Changes の画面を dark / light で撮る。
-/// 置き場の Changes の札（実行中の札 2 枚と失敗の札。`editor_scm_cards`）と、破棄の確認（1 件の `editor_scm_discard`・
-/// ゴミ箱へ移す行を含む 3 件の `editor_scm_discard_many`）も撮る。
 extension DesignGallerySnapshotTests {
   func renderEditorScmSnapshots(dir: URL) throws {
     try writePNG(

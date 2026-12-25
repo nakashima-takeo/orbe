@@ -4,8 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 斜線の模様の行の型——線の画素と塗らない画素が並び、線は右上がりに上下の行へつながり、スクロールすると本文と一緒に動く。
-/// 壊れると、並列の diff の詰め物が何も無い行に見える・行の境で線が食い違う・スクロールしても模様だけが止まって見える。
 extension SurfaceDiffGearTests {
   func testHatchedLinesDrawDiagonalLinesThatScrollWithTheText() throws {
     let opened = try open(rows(40), size: CGSize(width: 600, height: 300))

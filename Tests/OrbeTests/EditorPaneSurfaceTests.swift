@@ -6,8 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// pane に載せたテキスト面——ホイールの量と、面が束で渡す編集に検索の一致が付いていくこと。壊れるとホイールで送る量が
-/// NSScrollView と違う・字下げや ⌘Z の後に一致の地が本文とずれる。
 @MainActor
 final class EditorPaneSurfaceTests: OrbeTestCase {
   private var surfaces: EditorSurfaces { EditorSurfaces(queriesRoot: nil) }
@@ -16,8 +14,6 @@ final class EditorPaneSurfaceTests: OrbeTestCase {
     (0..<count).map { "let value\($0) = \($0)" }.joined(separator: "\n") + "\n"
   }
 
-  /// マウスのホイールの 1 目盛りで送る量が、NSScrollView の行送りと同じ。NSScrollView はアニメーションで送り、窓を
-  /// 画面に出さないテストでは進み方が定まらないので、行送りの値で見る。
   func testWheelNotchMatchesNSScrollView() throws {
     let tab = WorkspaceTab.alone(cwd: TestScratch.caseDir.path, editorSurfaces: surfaces)
     let window = hostEditor(tab, width: 900, height: 500)
@@ -40,9 +36,6 @@ final class EditorPaneSurfaceTests: OrbeTestCase {
     }
   }
 
-  /// 面は 1 回の操作の編集を束で文書へ渡す。検索の一致は、その束（複数行の字下げ）とその undo を編集ごとに反映して、
-  /// 再検索を待たずに本文の一致の位置に付いていき、ずれた一致は面へ渡し直される。壊れると、字下げや ⌘Z の後に一致の地が
-  /// 本文とずれて見える。
   func testSearchMatchesFollowTheBatchesOfTheSurface() throws {
     let tab = WorkspaceTab.alone(cwd: TestScratch.caseDir.path, editorSurfaces: surfaces)
     let window = hostEditor(tab, width: 900, height: 500)

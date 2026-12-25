@@ -5,11 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `⌘M` のモデル候補の取得・再取得の導線と、利用枠に沿った候補の並べ方（`agy` の枠ごとのサブ見出し・上限到達の減光・
-/// 見出しに出ていない超過枠の表示）を、本物の使用量ストアとモデル候補ストア越しに守る。
-///
-/// 壊れると何が起きるか: 未接続の CLI の候補を `⌘M` から取れない、取得中に何度も押せる、失敗が見えない。押しても
-/// 何も起きない再取得ボタンが出る。上限に達したモデルが使える見た目のまま選ばれる、使用量が見出しから消える。
 @MainActor
 final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
   func row(_ palette: HarnessModelPaletteModel, _ id: String) -> HarnessModelPopoverRow? {
@@ -22,8 +17,6 @@ final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
     content.sections.first { $0.kind == kind }
   }
 
-  /// 未取得の CLI は見出しの取得操作から候補を取得し、取得中は取得中状態になり、失敗は既定行直下に示し、
-  /// 取得できたら候補を並べる。
   func testUncachedCLIFetchHeaderActionFetchesAndListsCandidates() throws {
     let scene = HarnessModelFetchScene()
     let palette = try XCTUnwrap(scene.palette)
@@ -56,7 +49,6 @@ final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
     XCTAssertEqual(section(palette.content, .codex)?.headerFetchAction, .refetch)
   }
 
-  /// `agy` の候補は効く枠ごとのサブ見出しへ振り分け、候補が未取得のときは見出しの使用量を残す。
   func testAgyCandidatesSplitByPoolAndUncachedKeepsHeaderUsage() throws {
     let scene = HarnessModelFetchScene()
     let agy = try XCTUnwrap(section(try XCTUnwrap(scene.palette).content, .agy))
@@ -82,7 +74,6 @@ final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
     XCTAssertEqual(section(uncached, .agy)?.headerPool?.id, "gemini")
   }
 
-  /// どの CLI にも一致しない語の救済節でも、未取得 CLI の見出しの代表枠が温存中なら使用率でなく `温存中` を示す。
   func testFallbackSectionHeaderShowsReservedPoolOfUncachedCLI() {
     let catalog = HarnessModelCatalogSnapshot(
       entries: HarnessAgentKind.allCases.map { kind in
@@ -113,8 +104,6 @@ final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
     XCTAssertEqual(section(content, .agy)?.isHeaderPoolReserved, false)
   }
 
-  /// モデルに効く枠のどれかが上限ならその候補を減光し、見出しに出ていない超過枠を危険色で添える。利用枠が変われば
-  /// 開いているポップオーバーへ反映する。
   func testUnavailableModelsAreDimmedAndFollowQuotaChanges() throws {
     let scene = HarnessModelFetchScene()
     let palette = try XCTUnwrap(scene.palette)
@@ -135,7 +124,6 @@ final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
     XCTAssertEqual(row(palette, "agy/option/gemini-3-pro")?.isUnavailable, false)
   }
 
-  /// 開いているポップオーバーは、手で同期しなくても利用枠と取得状態の変化に追従する。
   func testOpenPopoverFollowsStoreChangesWithoutManualSync() throws {
     let scene = HarnessModelFetchScene()
     let palette = try XCTUnwrap(scene.palette)

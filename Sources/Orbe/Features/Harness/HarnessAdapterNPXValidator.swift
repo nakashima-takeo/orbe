@@ -1,10 +1,8 @@
 import Darwin
 import Foundation
 
-/// 本番・スタブ共通で実行する `npx` 導入後検証。
 enum HarnessAdapterNPXValidator {
   private static let maxPackageJSONBytes = 2 * 1024 * 1024
-  /// XNU `IMG_SHSIZE` に合わせた `#!` 検査上限バイト数。
   private static let shebangProbeBytes = 512
   private static let nodeExtensions: Set<String> = ["js", "mjs", "cjs"]
 
@@ -189,7 +187,6 @@ enum HarnessAdapterNPXValidator {
     return .direct
   }
 
-  /// オプション・`KEY=VAL`・追加引数を持たない単純な `node` shebang 行（`#!` 以降）のみ `true` を返す。
   static func isNodeShebangLine(_ line: String) -> Bool {
     var bytes = Array(line.utf8)[...]
     guard !bytes.contains(0x0A), !bytes.contains(0x00) else { return false }

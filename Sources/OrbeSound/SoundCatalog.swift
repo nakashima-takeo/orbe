@@ -1,14 +1,8 @@
 import Foundation
 
-/// 12 案 × 2 イベント（完了 / 入力待ち）の合成定義。ここは「何をどう鳴らすか」の宣言だけで、
-/// 部品の語彙は `SoundComponent`、波形の作り方は `SoundSynth`、実際の合成は `SoundRenderer` が担う。
 public enum SoundCatalog {
-  /// ラウドネス整合の目標（最大短時間 RMS・dBFS）。測る条件は「既定音量・48 kHz・300 ms 窓」。
-  /// 12 案のトリム表も、取り込むカスタム音源の正規化（`SoundImport`）もこの 1 点へ揃える
-  /// ——揃える先が 2 箇所に分かれると、案とカスタムの切り替えで鳴りの強さが変わる。
   public static let loudnessTargetDB = -24.0
 
-  /// 案 × イベントの完全な定義（部品列 + エフェクト列 + 全長 + ラウドネストリム）。
   public static func program(_ family: NotificationSound, _ event: AgentSoundEvent) -> SoundProgram
   {
     var program = definition(family, event)
@@ -18,13 +12,6 @@ public enum SoundCatalog {
     return program
   }
 
-  /// ラウドネス整合の実測トリム（dB）。基準は最大短時間 RMS（300 ms 窓・既定音量 90・48 kHz。
-  /// 300 ms に満たない音は全長で測るので、長さを変えると読みが動く）で、全 24 音を
-  /// カタログ中央値 `loudnessTargetDB` へ合わせた値。音の定義を変えたらその音だけ測り直す
-  /// （`orbe-sound board` で WAV を出し、300 ms 窓の最大 RMS と目標の差分を足し引きする）。
-  /// 測るのは必ず既定音量で——音量はコンプレッサの手前なので圧縮の深さが音ごとに違い、測定点を
-  /// 動かすと読みは平行移動せず整合もわずかに崩れる（24 音のばらつき幅は実測で音量 70 が 0.38 dB、
-  /// 90 が 0.46 dB、100 が 0.84 dB と上端ほど広がる）。
   private static let trims: [NotificationSound: (done: Double, waiting: Double)] = [
     .glass: (done: -1.7, waiting: 1.6),
     .pulse: (done: 7.8, waiting: 9.0),
@@ -59,14 +46,10 @@ public enum SoundCatalog {
     }
   }
 
-  /// 音の全長（テール込み。試聴 EQ の消灯タイミングが読む）。
   public static func duration(_ family: NotificationSound, _ event: AgentSoundEvent) -> Double {
     program(family, event).duration
   }
 
-  // MARK: - 硝子 / 電紫 / 木肌 / 気配
-
-  /// 澄んだガラスの倍音。完了は五度上行の二音、入力待ちは同音の控えめな二打。
   private static func glass(_ event: AgentSoundEvent) -> SoundProgram {
     switch event {
     case .done:
@@ -80,7 +63,6 @@ public enum SoundCatalog {
     }
   }
 
-  /// 端末らしい電子パルス。完了は上行の二連、入力待ちは同音の三連（1 打ごとに 0.01 ずつ減衰）。
   private static func pulse(_ event: AgentSoundEvent) -> SoundProgram {
     switch event {
     case .done:
@@ -100,7 +82,6 @@ public enum SoundCatalog {
     }
   }
 
-  /// マリンバ調の柔らかい打音。完了は五度上行の二打、入力待ちは静かな同音の二打。
   private static func wood(_ event: AgentSoundEvent) -> SoundProgram {
     switch event {
     case .done:
@@ -114,7 +95,6 @@ public enum SoundCatalog {
     }
   }
 
-  /// 息づかいのようなノイズと淡い和音。完了は和音がふわりと灯り、入力待ちは息に澄んだ音が二度乗る。
   private static func air(_ event: AgentSoundEvent) -> SoundProgram {
     switch event {
     case .done:
@@ -150,9 +130,6 @@ public enum SoundCatalog {
     }
   }
 
-  // MARK: - 紋章 / 返事 / 弾み / 遊技
-
-  /// 「オー・ベ」の二拍を模した和音 → 鐘のモチーフ。入力待ちはその前半だけを静かに。
   private static func emblem(_ event: AgentSoundEvent) -> SoundProgram {
     switch event {
     case .done:
@@ -182,7 +159,6 @@ public enum SoundCatalog {
     }
   }
 
-  /// 声のような抑揚。完了は弾んで上がる「できた！」、入力待ちは語尾が上がる「ん〜？」。
   private static func reply(_ event: AgentSoundEvent) -> SoundProgram {
     switch event {
     case .done:
@@ -203,7 +179,6 @@ public enum SoundCatalog {
     }
   }
 
-  /// ゴムまりの跳ね。完了はぐっと沈んでから跳び上がり、入力待ちは小さく二度はずむ。
   private static func bounce(_ event: AgentSoundEvent) -> SoundProgram {
     switch event {
     case .done:
@@ -228,7 +203,6 @@ public enum SoundCatalog {
     }
   }
 
-  /// レトロゲームの矩形波。完了は駆け上がるコイン音、入力待ちは高めの二連ブリップ ×2 回。
   private static func arcade(_ event: AgentSoundEvent) -> SoundProgram {
     func blip(_ f: Double, _ t: Double, _ d: Double, _ g: Double, _ lowpass: Double)
       -> SoundComponent
@@ -252,9 +226,6 @@ public enum SoundCatalog {
     }
   }
 
-  // MARK: - 鋼 / 洋琴 / 口笛 / 深層
-
-  /// FM 合成の金属打音。完了は金属の二打が響き合い、入力待ちはまろやかな鉄琴を二度。
   private static func steel(_ event: AgentSoundEvent) -> SoundProgram {
     switch event {
     case .done:
@@ -279,7 +250,6 @@ public enum SoundCatalog {
     }
   }
 
-  /// ピアノの打鍵。完了は長三和音を駆け上がる三音、入力待ちは同じ鍵を静かに二度。
   private static func piano(_ event: AgentSoundEvent) -> SoundProgram {
     switch event {
     case .done:
@@ -294,7 +264,6 @@ public enum SoundCatalog {
     }
   }
 
-  /// 人の口笛。完了は「ピュイ・ピュウ」の二声、入力待ちは語尾が上がる呼びかけ。
   private static func whistle(_ event: AgentSoundEvent) -> SoundProgram {
     switch event {
     case .done:
@@ -318,7 +287,6 @@ public enum SoundCatalog {
     }
   }
 
-  /// 柔らかいパッドの和音がゆっくり灯って消える。入力待ちはパッドの上で鐘が二度呼ぶ。
   private static func deep(_ event: AgentSoundEvent) -> SoundProgram {
     switch event {
     case .done:

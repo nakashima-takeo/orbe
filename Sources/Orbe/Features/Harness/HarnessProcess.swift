@@ -1,8 +1,6 @@
 import Darwin
 import Foundation
 
-/// 独立プロセスグループで動作する双方向 NDJSON 子プロセス。
-/// リーダーは `Finished` の `waitpid` まで回収せず、`pgid` 再利用による誤シグナルを防ぐ。
 final class HarnessProcess: @unchecked Sendable {
   private enum State {
     case running
@@ -59,8 +57,6 @@ final class HarnessProcess: @unchecked Sendable {
     self.clock = clock
   }
 
-  /// `spec.environment` は子プロセスへそのまま渡す。`nil` なら、Orbe とエージェントセッションのマーカーを外した自プロセスの
-  /// 環境を使う。
   static func launch(
     _ spec: LaunchSpec,
     queue: DispatchQueue,
@@ -113,7 +109,6 @@ final class HarnessProcess: @unchecked Sendable {
     return !stdinClosed
   }
 
-  /// 終了安全網用の同期 `SIGTERM`。`queue` 内で状態検査してから `killpg` する。
   func terminateSignalSync(cause: TerminationCause) {
     queue.sync { [self] in beginTerminate(cause: cause) }
   }

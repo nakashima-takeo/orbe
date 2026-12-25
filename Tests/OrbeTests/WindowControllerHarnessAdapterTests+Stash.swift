@@ -4,14 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 0 ターン目ドラフトの Stash の契約——初回送信に使った項目だけが会話へ渡り残りは会話と同時に保存されること、
-/// 接続に失敗した項目は元の位置に残り、再試行と自動再接続がその項目だけをやり直すこと——を守る。
-///
-/// 壊れると何が起きるか: 接続に失敗した Stash が失われる、再試行が書きかけの入力欄を送る、書き換え中の Stash が
-/// アダプタの導入で勝手に送られる、再起動で残りの Stash が消える。
 extension WindowControllerHarnessAdapterTests {
-  /// 未発言の間は DB にレコードを作らず、Stash からの初回送信で会話と残りの Stash が同時に保存され、休眠からの
-  /// 復元で読み戻される。
   func testFirstSendFromStashSavesRemainingItemsWithConversation() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
@@ -56,7 +49,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(restored.stash.items.map(\.text), ["残る文"])
   }
 
-  /// 接続中の中断は、送っていた Stash を元の位置に表示し直し、入力欄の書きかけには触れない。
   func testInterruptedStashSendReappearsInPlace() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
@@ -77,7 +69,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(stream.composer.draft, "書きかけ")
   }
 
-  /// 接続に失敗した Stash は元の位置に残り、再試行は入力欄ではなくその項目の今の本文を送る。
   func testFailedStashSendStaysInPlaceAndRetrySendsOnlyThatItem() throws {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
@@ -108,7 +99,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(stream.composer.draft, "書きかけ")
   }
 
-  /// 自動再接続は、失敗した Stash が原文のままなら送り、編集中・書き換えた後・取り除いた後は送らずドラフトへ戻す。
   func testReconcileResendsFailedStashOnlyWhileUnchanged() throws {
     struct Case {
       let name: String
@@ -154,7 +144,7 @@ extension WindowControllerHarnessAdapterTests {
       XCTAssertEqual(
         wc.reconcileHarnessTabsAfterChange(
           .adapterCommandChanged(kind: .claude, scope: .global, workspaceId: wc.current.id)),
-        sends, name)
+        sends ? [.claude] : [], name)
       XCTAssertEqual(body.isConnecting, sends, name)
       XCTAssertEqual(body.stash.items, itemsBefore, "\(name): 送り終えるまで一覧の正本に残る")
       XCTAssertEqual(stream.composer.draft, "書きかけ", name)
@@ -171,7 +161,6 @@ extension WindowControllerHarnessAdapterTests {
     return (body, try XCTUnwrap(body.hostView.streamModel))
   }
 
-  /// 送る Stash を真ん中に置いた 3 件と、入力欄の書きかけ。
   private func addThreeStashesAndDraft(
     body: HarnessTabBody, stream: HarnessStreamModel
   ) throws -> HarnessStashItem {

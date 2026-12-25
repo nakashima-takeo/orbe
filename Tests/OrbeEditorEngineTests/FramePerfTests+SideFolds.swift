@@ -4,12 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 畳みが数千ある並列の diff でのスクロールの計測（`FramePerfTests` と同じ場で、`ORBE_EDITOR_PERF=1` のときだけ走る）。本文と
-/// 並びの作り方は `FramePerfTests+Side.swift` のとおりで、そこに製品の diff と同じ規則（変更に接する側の 3 行を残し、3 行
-/// 以上を畳む。ファイルの端に接する側は残さない）の畳みと、帯の見え方（字とアイコンは左の面だけ）を載せる。測り方と関門は
-/// `testDiffSideBySide` と同じ。壊れると、畳みの多い並列の diff でスクロールのコマが落ちる・2 面の位置がずれる。
 extension FramePerfTests {
-  /// 1MB の Swift ソースの、16 行ごとに 1 行を書き換え、2 行を消し、1 行を足した diff（周期の間の 10 行のうち 4 行を畳む）。
   func testFoldsSideBySide() throws {
     let lines = Self.swiftSource(bytes: 1_000_000).components(separatedBy: "\n")
     let diff = Self.periodicDiff(
@@ -34,7 +29,6 @@ extension FramePerfTests {
     scrollSideBySide("1MB diff with thousands of folds side", left: left, right: right)
   }
 
-  /// 行差分の区間 `hunks` と、古い側の行の数 `old`・新しい側の行の数 `new` から作る、左右で同じ数・同じ順の畳み。
   static func sideFolds(_ hunks: [LineHunk], old: Int, new: Int) -> (
     old: [Range<Int>], new: [Range<Int>]
   ) {
@@ -54,7 +48,6 @@ extension FramePerfTests {
     return folds
   }
 
-  /// 製品の diff と同じ大きさの帯（`labeled` なら字とアイコンを出す）。
   static func foldBand(labeled: Bool) -> FoldBand {
     let image = NSImage(systemSymbolName: "chevron.up.chevron.down", accessibilityDescription: nil)
     let label = image.map {

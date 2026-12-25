@@ -1,25 +1,21 @@
 import Foundation
 import OrbeEditorCore
 
-/// 差分のステージ区分（`numberSelectGroup` の値も兼ねる）。
 enum DiffStageBucket: Int, Equatable, Hashable, Sendable {
   case staged = 0
   case unstaged = 1
 }
 
-/// 並列で行を選ぶ側（左の面が古い側、右の面が新しい側）。
 enum DiffLineSide: Equatable, Hashable, Sendable {
   case old
   case new
 }
 
-/// 見出しの進捗リングへ渡すハンク進捗比（`0 < staged < total` のときだけ作る）。
 struct DiffStageProgress: Equatable, Sendable {
   let staged: Int
   let total: Int
 }
 
-/// ガターボタン・選択バナー・右クリックのメニューから発行される部分操作。
 struct DiffStageAction: Equatable, Sendable {
   enum Operation: Equatable, Sendable {
     case stage
@@ -27,7 +23,6 @@ struct DiffStageAction: Equatable, Sendable {
     case discard
   }
 
-  /// ハンク操作は範囲のまま O(1) で保持し、実行時だけ `LinePatch.Selection` へ展開する。
   enum Target: Equatable, Sendable {
     case hunk(old: Range<Int>, new: Range<Int>)
     case lines(LinePatch.Selection)
@@ -36,7 +31,6 @@ struct DiffStageAction: Equatable, Sendable {
   let bucket: DiffStageBucket
   let operation: Operation
   let target: Target
-  /// 操作する行の数（両側とも入る対は 1 行）。
   let lineCount: Int
 
   init(bucket: DiffStageBucket, operation: Operation, target: Target, lineCount: Int) {
@@ -77,9 +71,7 @@ struct DiffStageAction: Equatable, Sendable {
   }
 }
 
-/// 差分のステージ操作・片側不在の末尾改行センチネル除外・3 層座標写像の純関数群。
 enum DiffStage {
-  /// 片側本文の在否と、片側不在時に使う有効行上限（末尾 `\n` センチネル行を除いた行数）。
   enum SideText: Equatable, Sendable {
     case absent
     case empty
@@ -112,7 +104,6 @@ enum DiffStage {
       self = .nonEmpty(oneSidedLimit: text.utf8.last == 0x0A ? count - 1 : count)
     }
 
-    /// 相手側が不在のときに実在側へ課す有効行上限（自身が不在なら `nil`）。
     var oneSidedLimit: Int? {
       switch self {
       case .absent: nil
@@ -122,16 +113,11 @@ enum DiffStage {
     }
   }
 
-  /// 1 区分（`old ↔ new`）の有効な変更行上限。
-  /// 片側不在時は実在側の末尾 `\n` センチネル行を除外し、両側実在で片側が空ファイル（`""`）のときは空側の上限を 0 とする。
   struct ValidLines: Equatable, Sendable {
-    /// 古い側の有効行上限（`nil` は制限なし、数値 `n` は `0..<n` が有効）。
     let oldLimit: Int?
-    /// 新しい側の有効行上限（`nil` は制限なし、数値 `n` は `0..<n` が有効）。
     let newLimit: Int?
 
     static let unrestricted = ValidLines(oldLimit: nil, newLimit: nil)
-    /// 操作できる行が無い。
     static let unavailable = ValidLines(oldLimit: 0, newLimit: 0)
 
     init(oldLimit: Int? = nil, newLimit: Int? = nil) {
@@ -194,23 +180,19 @@ enum DiffStage {
     }
   }
 
-  /// 2 層または 3 層のステージ構成と有効行範囲。
   enum Mode: Equatable {
     case twoWay(bucket: DiffStageBucket, valid: ValidLines)
     case layered(stagedValid: ValidLines, unstagedValid: ValidLines)
   }
 
-  /// ガターと行番号選択の構築へ渡す文脈。
   struct Context: Equatable {
     let mode: Mode
     let selection: DiffLineSelection?
 
-    /// 操作できる行が無い 2 層。
     static let unavailable = Context(
       mode: .twoWay(bucket: .unstaged, valid: .unavailable), selection: nil)
   }
 
-  /// 座標写像と行選択計算の入力（並び計画・ステージ構成・表示形態）。
   struct Layout: Equatable {
     let plan: EditorDiff.RowPlan
     let mode: Mode
@@ -225,12 +207,10 @@ enum DiffStage {
     }
   }
 
-  /// ハンク範囲に操作可能な有効行が 1 行以上含まれるか（O(1)）。
   static func hasValidLines(old: Range<Int>, new: Range<Int>, valid: ValidLines) -> Bool {
     !valid.validOld(old).isEmpty || !valid.validNew(new).isEmpty
   }
 
-  /// 3 層差分の有効ハンク数から進捗比を算出する（`staged > 0 && unstaged > 0` のときだけ返す）。
   static func stageProgress(
     segments: [DiffLayers.Segment], stagedValid: ValidLines, unstagedValid: ValidLines
   ) -> DiffStageProgress? {
@@ -244,7 +224,6 @@ enum DiffStage {
     return DiffStageProgress(staged: staged, total: staged + unstaged)
   }
 
-  /// ハンク有効範囲と現在の選択が 1 行以上交差するか（要素数の少ない側を走査）。
   static func intersects(
     selection: DiffLineSelection?, bucket: DiffStageBucket, old: Range<Int>, new: Range<Int>,
     valid: ValidLines

@@ -1,6 +1,5 @@
 import Foundation
 
-/// ACP アダプタ画面の表示整形・全 34 エラー日英ローカライズ・回復案内・手動導入案内。
 enum HarnessAdapterPresentation {
   struct CopyGuide: Equatable {
     let title: String
@@ -32,7 +31,8 @@ enum HarnessAdapterPresentation {
     workspaceHasOverride: Bool,
     l10n: LocalizationStore
   ) -> String {
-    if let source = status.activeSource, status.resolutionError == nil {
+    switch status.resolution {
+    case .launchable(let source):
       switch source {
       case .custom:
         return l10n.string(
@@ -44,12 +44,12 @@ enum HarnessAdapterPresentation {
       case .shellPATH:
         return l10n.format(.harnessAdapterSourcePath, status.kind.defaultAdapterCommand)
       }
-    }
-    if let error = status.resolutionError {
+    case .installing:
+      return l10n.string(.harnessAdapterSourceMissing)
+    case .failed(let error):
       return l10n.string(
         error.isMissingAdapter ? .harnessAdapterSourceMissing : .harnessAdapterSourceError)
     }
-    return l10n.string(.harnessAdapterSourceMissing)
   }
 
   @MainActor

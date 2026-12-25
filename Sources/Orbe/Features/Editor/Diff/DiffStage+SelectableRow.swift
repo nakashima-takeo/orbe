@@ -1,15 +1,12 @@
 import Foundation
 import OrbeEditorCore
 
-/// 1 ファイル内の変更行選択状態。
 struct DiffLineSelection: Equatable {
-  /// 行番号の列で選ぶ単位——片側の行か、インラインで 1 行に出す対（両側の行）。
   enum SelectableRow: Equatable, Hashable, Sendable {
     case old(Int)
     case new(Int)
     case pair(old: Int, new: Int)
 
-    /// 古い側の行 `old` と新しい側の行 `new` のうち、在る側（どちらも無ければ nil）。
     init?(old: Int?, new: Int?) {
       switch (old, new) {
       case (let old?, let new?): self = .pair(old: old, new: new)
@@ -36,15 +33,11 @@ struct DiffLineSelection: Equatable {
 
   let key: EditorDiff.Key
   let bucket: DiffStageBucket
-  /// 0 始まり（`staged`: HEAD、`unstaged`: index）。
   private(set) var oldLines: Set<Int>
-  /// 0 始まり（`staged`: index、`unstaged`: 作業ツリー）。
   private(set) var newLines: Set<Int>
-  /// 選んだ行の数。両側とも選んだ対は 1 行。
   private(set) var count: Int
   var anchor: SelectableRow?
 
-  /// `lines` は、区分の行の対応。
   init(
     key: EditorDiff.Key, bucket: DiffStageBucket, oldLines: Set<Int> = [],
     newLines: Set<Int> = [], anchor: SelectableRow? = nil, in lines: LineCorrespondence
@@ -62,7 +55,6 @@ struct DiffLineSelection: Equatable {
     LinePatch.Selection(oldLines: oldLines, newLines: newLines)
   }
 
-  /// `row` の行を（対なら両側とも）選んでいるか。
   func contains(_ row: SelectableRow) -> Bool {
     (row.old.map(oldLines.contains) ?? true) && (row.new.map(newLines.contains) ?? true)
   }
@@ -83,7 +75,6 @@ struct DiffLineSelection: Equatable {
     count = Self.count(oldLines, newLines, in: lines)
   }
 
-  /// 選んだ行と起点を、対の両側へ広げたもの。
   func joiningPairs(in lines: LineCorrespondence) -> DiffLineSelection {
     DiffLineSelection(
       key: key, bucket: bucket,
@@ -102,7 +93,6 @@ struct DiffLineSelection: Equatable {
 }
 
 extension DiffLineSelection.SelectableRow {
-  /// 片側の行が対の行なら、対の両側。
   func joined(in lines: LineCorrespondence) -> Self {
     switch self {
     case .old(let old):
@@ -113,7 +103,6 @@ extension DiffLineSelection.SelectableRow {
     }
   }
 
-  /// 側 `side` の行（その側が無ければ nil。`side` が nil なら、この行のまま）。
   func part(_ side: DiffLineSide?) -> Self? {
     switch side {
     case .old: old.map { .old($0) }
@@ -122,7 +111,6 @@ extension DiffLineSelection.SelectableRow {
     }
   }
 
-  /// 有効な側（どちらも無効なら nil）。
   func valid(in valid: DiffStage.ValidLines) -> Self? {
     Self(
       old: old.flatMap { valid.isValidOld($0) ? $0 : nil },
@@ -131,7 +119,6 @@ extension DiffLineSelection.SelectableRow {
 }
 
 extension DiffRows.StageHunkMap {
-  /// 古い側の行 `old` と新しい側の行 `new`（版行番号。対なら両方）で選べるもの。有効な行が無ければ nil。
   func row(old: Int? = nil, new: Int? = nil) -> DiffLineSelection.SelectableRow? {
     DiffLineSelection.SelectableRow(old: old, new: new)?.valid(in: valid)
   }
