@@ -14,6 +14,8 @@ enum HarnessHubError: Error, LocalizedError, Equatable {
   case invalidQuestionAnswerCount(inquiryId: String, expected: Int, actual: Int)
   case toolRejected(message: String, reason: HarnessToolRejectReason?)
   case roleUnavailable(String)
+  /// 会話を動かすフォルダが無い。
+  case folderMissing(String)
 
   var errorDescription: String? {
     switch self {
@@ -43,6 +45,8 @@ enum HarnessHubError: Error, LocalizedError, Equatable {
       message
     case .roleUnavailable(let reason):
       reason
+    case .folderMissing(let folder):
+      "フォルダが存在しません: \(folder)"
     }
   }
 }

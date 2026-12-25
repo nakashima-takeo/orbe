@@ -93,6 +93,7 @@ enum HarnessConnectFailure: Equatable, Sendable {
   case adapterSetupRequired(HarnessAdapterError)
   /// 全体の優先順が 1 件以上あり、すべての候補が使えない（接続を開始せずドラフトを保つ）。
   case allFallbackCandidatesUnavailable(earliestRecoveryAt: Date?, hasAdapterProblemOnly: Bool)
+  case folderMissing(String)
   case other(String)
 
   /// 「ACP アダプタを設定」遷移時のフォーカス先 CLI。
@@ -100,18 +101,18 @@ enum HarnessConnectFailure: Equatable, Sendable {
     switch self {
     case .adapterNotInstalled(let kind): kind
     case .adapterSetupRequired(let error): error.focusKind
-    case .allFallbackCandidatesUnavailable, .other: nil
+    case .allFallbackCandidatesUnavailable, .folderMissing, .other: nil
     }
   }
 
-  /// アダプタ起因の失敗を構造化エラーとして返す（`.other` は `nil`）。
+  /// アダプタ起因の失敗を構造化エラーとして返す（それ以外は `nil`）。
   var adapterError: HarnessAdapterError? {
     switch self {
     case .adapterNotInstalled(let kind):
       kind.map(HarnessAdapterError.adapterNotInstalled) ?? .noAdapterInstalled
     case .adapterSetupRequired(let error):
       error
-    case .allFallbackCandidatesUnavailable, .other:
+    case .allFallbackCandidatesUnavailable, .folderMissing, .other:
       nil
     }
   }
@@ -123,6 +124,8 @@ enum HarnessConnectFailure: Equatable, Sendable {
       return L10n.string(
         hasAdapterProblemOnly ? .harnessBannerFallbackAdapterOnly : .harnessBannerFallbackExhausted,
         language)
+    case .folderMissing(let folder):
+      return HarnessHubError.folderMissing(folder).localizedDescription
     case .other(let message):
       return message
     case .adapterNotInstalled, .adapterSetupRequired:
@@ -152,6 +155,7 @@ enum HarnessConnectFailure: Equatable, Sendable {
         break
       }
     }
+    if case HarnessHubError.folderMissing(let folder) = error { return .folderMissing(folder) }
     let detail = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
     return .other(
       HarnessTextSanitizer.sanitizeErrorMessage(detail, fallback: "接続に失敗しました。"))

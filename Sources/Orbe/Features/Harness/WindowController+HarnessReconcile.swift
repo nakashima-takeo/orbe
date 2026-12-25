@@ -216,7 +216,7 @@ extension WindowController {
     switch failure {
     case .adapterNotInstalled, .adapterSetupRequired: true
     case .allFallbackCandidatesUnavailable(_, let hasAdapterProblemOnly): hasAdapterProblemOnly
-    case .other: false
+    case .folderMissing, .other: false
     }
   }
 
