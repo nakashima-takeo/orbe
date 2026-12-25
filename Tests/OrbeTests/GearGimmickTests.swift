@@ -6,24 +6,12 @@ import XCTest
 
 @testable import Orbe
 
-/// TopBar 設定歯車の長時間ホバー隠しギミックの境界契約（隔離限定ポリシー・軌道不変条件・
-/// 発動中オーバーレイのクリック透過・外部変化による即中止・ホバー待機と消費規則）を守る。
-///
-/// 壊れると何が起きるか。非隔離の常用 Orbe で環境変数を読むと意図しない挙動変更が起きる。
-/// 軌道のクランプや不可視ワープが壊れると初回フレームのチラつきや画面横断が起きる。
-/// オーバーレイのクリック透過が外れると走行中に端末やタブが操作不能になる。
-/// 外部変化（非アクティブ化・オーバーレイ表示・リサイズ）で中止されないと背面窓やパレット裏に
-/// 演出が残り空間ワープする。ホバー消費が壊れると設定パレットを閉じた直後や完了直後に連続再発動する。
 @MainActor
 final class GearGimmickTests: OrbeTestCase {
   private let sampleGeometry = GearGimmickGeometry(
     windowSize: CGSize(width: 960, height: 640),
     originRect: CGRect(x: 932, y: 4, width: 22, height: 20))
 
-  // MARK: - 隔離限定ポリシー
-
-  /// 常用インスタンスでは環境変数を一切適用せず既定値を守り、隔離インスタンスでのみ有効な上書きを受け付け、
-  /// 0・負数・非有限値・未知種別は既定値へ退避する。
   func testPolicyAppliesOverridesOnlyWhenIsolatedAndRejectsInvalidValues() {
     XCTAssertEqual(GearGimmickPolicy.defaultDwellSeconds, 5.0, accuracy: 1e-9)
 
@@ -52,10 +40,6 @@ final class GearGimmickTests: OrbeTestCase {
     }
   }
 
-  // MARK: - 軌道不変条件
-
-  /// TopBar 下辺転がり・ウィンドウ外周転がりとも始端/終端と範囲外時刻でホーム姿勢へ一致し、左端外へ出て右端外から復帰する間、
-  /// 不可視状態のまま画面外で折り返して画面内を横断しない。
   func testTracksClampEndpointsAndNeverCrossScreenVisiblyDuringReturn() {
     let geo = sampleGeometry
     let radius = GearGimmickTrack.rollRadius
@@ -116,10 +100,6 @@ final class GearGimmickTests: OrbeTestCase {
     }
   }
 
-  // MARK: - 実ウィンドウ境界（透過・中止・ホバー消費）
-
-  /// 発動中のオーバーレイは下層コンテンツへのクリックを阻害せず、設定ボタンのクリックで
-  /// ギミックを即中止しつつ設定起動アクションを届ける。
   func testActiveOverlayPassesClicksThroughAndButtonTapCancelsGimmick() throws {
     try XCTSkipIf(
       NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
@@ -144,8 +124,6 @@ final class GearGimmickTests: OrbeTestCase {
     XCTAssertFalse(harness.controller.isActive, "設定ボタン押下で走行中ギミックが即中止される")
   }
 
-  /// 走行中にウィンドウ非アクティブ化・前面オーバーレイ表示・ウィンドウリサイズのいずれかが起きると、
-  /// 即座に中止して定位置へ戻る。
   func testActiveGimmickCancelsOnWindowDeactivationOverlayAndResize() throws {
     try XCTSkipIf(
       NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
@@ -180,10 +158,6 @@ final class GearGimmickTests: OrbeTestCase {
     XCTAssertFalse(harness.controller.isActive, "ウィンドウリサイズで即中止する")
   }
 
-  /// ホバー待機で 1 回だけ発動し、ホバー継続中は完了後も再発動しない。
-  /// クリックしたホバーも消費済みとなり、オーバーレイ閉鎖後にポインタが残っていても再点火しない。
-  /// （SwiftUI `.task` 内の `Task.sleep` 完了は外部時計で進められないため、短い待機秒数に対して
-  /// `holds(for:)` で再発動しないことを確認し、直後にホバー解除→再進入で再発動する対を置く）
   func testHoverDwellTriggersOncePerHoverAndClickConsumesHover() throws {
     try XCTSkipIf(
       NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
@@ -195,7 +169,6 @@ final class GearGimmickTests: OrbeTestCase {
     let harness = makeHarness(placeWindowOffscreen: true)
     let buttonPoint = try settingsButtonWindowPoint(in: harness)
 
-    // 1. ホバー維持で発動し、完了後にホバーを維持したままでも再発動しない。
     hoverEnter(at: buttonPoint, in: harness.window)
     pumpMain(until: { harness.controller.isActive }, "待機秒数到達でギミックが発動する")
     let firstRun = try XCTUnwrap(harness.controller.activeRun)
@@ -205,7 +178,6 @@ final class GearGimmickTests: OrbeTestCase {
       holds(for: dwell * 3) { !harness.controller.isActive },
       "1 回のホバーで完了後もホバー維持のまま連続再発動しない")
 
-    // 2. ホバー解除→再進入で消費が解けて再発動する（対の肯定）。
     hoverExit(in: harness.window)
     flush(harness.window)
     hoverEnter(at: buttonPoint, in: harness.window)
@@ -214,8 +186,6 @@ final class GearGimmickTests: OrbeTestCase {
     hoverExit(in: harness.window)
     flush(harness.window)
 
-    // 3. 待機中（未発動・未消費）にクリックするとホバーが消費され、オーバーレイ遮蔽中に hoverExit が挟まっても
-    // 消費状態は維持され、パレット閉鎖後にポインタが残っても再点火しない。
     hoverEnter(at: buttonPoint, in: harness.window)
     XCTAssertFalse(harness.controller.isActive, "前提: 待機到達前のクリック")
     deliverClick(at: buttonPoint, in: harness.window)
@@ -233,14 +203,11 @@ final class GearGimmickTests: OrbeTestCase {
       holds(for: dwell * 3) { !harness.controller.isActive },
       "待機中にクリックしたホバーでは遮蔽中 hoverExit を挟んでもパレット閉鎖後に再点火しない")
 
-    // 4. ホバー解除→再進入でクリック消費も解ける（対の肯定）。
     hoverExit(in: harness.window)
     flush(harness.window)
     hoverEnter(at: buttonPoint, in: harness.window)
     pumpMain(until: { harness.controller.isActive }, "クリック後もホバーし直せば再び発動する")
   }
-
-  // MARK: - テスト足場
 
   private func makeHarness(placeWindowOffscreen: Bool) -> GearGimmickTestHarness {
     let state = GearGimmickStageState()

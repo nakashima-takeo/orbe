@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// workspace 1 つ分の起動判定（`HarnessWorkspaceInspection`）の契約——新規タブの初期選択の順序、環境が変わった
-/// あとの初回接続失敗の裁定（`resolveFreshFailure`）、未解決項目の追従を伴う再裁定（`refreshFreshDraft`）——を守る。
-///
-/// 壊れると何が起きるか。直近に手動で選んだ CLI とモデルが新規タブで復元されない。ACP の起動失敗が理由を示さずに
-/// 消える、または原因が解消したのに失敗バナーが残る。対象 CLI が依然使えないのに古い診断のまま失敗を示し、
-/// 「ACP アダプタを設定」の遷移先がずれる。全候補不可のバナーが、候補が使えるようになっても消えない。
 @MainActor
 final class HarnessWorkspaceInspectionTests: OrbeTestCase {
   private typealias Inspection = HarnessWorkspaceInspection
@@ -52,7 +46,6 @@ final class HarnessWorkspaceInspectionTests: OrbeTestCase {
       updateState: nil)
   }
 
-  /// 新規タブの初期選択は、直近の手動選択 → 全体の優先順の最初の利用可能候補 → 使える先頭の CLI の順。
   func testInitialDraftPrefersManualSelectionThenChainThenFirstAvailable() {
     let statuses = Fixture.statuses(available: [.codex, .agy])
     let chain = [
@@ -82,7 +75,6 @@ final class HarnessWorkspaceInspectionTests: OrbeTestCase {
       .ask)
   }
 
-  /// `.other` の失敗は CLI の選択が変わったときだけ解除し、変わらなければ保つ。
   func testOtherFailureClearsOnlyWhenSelectedCLIChanges() {
     let failure = HarnessConnectFailure.other("ACP プロセスが終了しました。")
     let inspection = Self.inspection(statuses: Fixture.statuses())
@@ -97,9 +89,6 @@ final class HarnessWorkspaceInspectionTests: OrbeTestCase {
     }
   }
 
-  /// アダプタ起因の失敗は、対象 CLI が利用可能なら解除し、依然使えなければ最新の診断へ差し替えて保つ。対象は失敗した
-  /// CLI で、優先順の別の CLI へ退避して失敗したときは、選択中の CLI が使えても解除しない。
-  /// CLI が未解決なら代表エラーを示す。
   func testAdapterFailureFollowsLatestDiagnosisOfTargetCLI() {
     let failure = HarnessConnectFailure.adapterNotInstalled(.codex)
     let codexDraft = HarnessDraftConfig(kind: .codex)
@@ -128,7 +117,6 @@ final class HarnessWorkspaceInspectionTests: OrbeTestCase {
       "失敗していなければ失敗を作らない")
   }
 
-  /// 全候補不可は起動時解決をやり直し、起動できるようになれば解除し、依然不可なら最新の評価へ差し替える。
   func testAllCandidatesUnavailableIsReresolved() {
     let chain = [Fixture.candidate(.claude, "claude-opus-4-6")]
     let draft = HarnessDraftConfig(kind: .claude, model: "claude-opus-4-6")
@@ -147,8 +135,6 @@ final class HarnessWorkspaceInspectionTests: OrbeTestCase {
       "利用枠が回復したら解除する")
   }
 
-  /// 再裁定は未解決の CLI を新規タブの初期選択と同じ規則で補い、未明示の承認ポリシーを設定値へ追従させる。
-  /// 解決済みの CLI と明示した承認ポリシーは上書きしない。
   func testRefreshFreshDraftFillsUnresolvedKindAndImplicitApprovalPolicy() {
     var layer = SettingsLayer()
     layer[SettingKeys.harnessApprovalPolicy] = .ask
@@ -171,8 +157,6 @@ final class HarnessWorkspaceInspectionTests: OrbeTestCase {
     XCTAssertEqual(resolved.approvalPolicy, .never, "明示した承認ポリシーは上書きしない")
   }
 
-  /// 使える CLI が変わったとき、自動で決まった初期選択だけを新しいタブと同じ規則で選び直す。利用者が選んだもの、
-  /// 直近の手動選択から決まったもの、送信を始めたものは変えない。
   func testAvailabilityChangeReselectsOnlyAutomaticSelection() {
     let agyOnly = Self.inspection(statuses: Fixture.statuses(available: [.agy]))
     let claudeAdded = Self.inspection(statuses: Fixture.statuses(available: [.claude, .agy]))

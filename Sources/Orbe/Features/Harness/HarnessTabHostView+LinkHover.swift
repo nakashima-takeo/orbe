@@ -1,14 +1,10 @@
 import AppKit
 
-/// ハーネスタブホストのリンクホバー URL プレビュー制御（`LinkHoverOverlay` 遅延マウント・
-/// 単一表示ゲート・ストリーム本文ビューポート矩形追従・窓／アプリ非アクティブ監視・破棄）。
 extension HarnessTabHostView {
-  /// 所属ウィンドウのアップデート状態（`UpdateToastView` の表示有無参照用）。
   var updateState: UpdateState? {
     (window?.delegate as? WindowController)?.updateState
   }
 
-  /// ハーネス面がリンクホバープレビューを表示してよいかの単一ゲート。
   var canShowLinkHover: Bool {
     guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor,
       !isHostOverlayPresented(),
@@ -18,8 +14,6 @@ extension HarnessTabHostView {
     return streamModel?.screenMode.isStream == true
   }
 
-  /// ホバーチップの配置基準となるストリーム本文ビューポート矩形（非 flipped `HarnessTabHostView` 座標系）。
-  /// 上端バナー・パンくず・下部コンポーザーを除いた `.stream` アンカー領域へ合わせる。
   var linkHoverViewportRect: NSRect {
     guard let anchor = streamModel?.focusCoordinator.anchorView(for: .stream),
       anchor.window === window,
@@ -72,7 +66,6 @@ extension HarnessTabHostView {
     linkHover?.updateTopTrailingReserved(linkHoverTopTrailingReserved)
   }
 
-  /// 検索バーがストリーム本文の上端右側を占める幅。
   private var linkHoverTopTrailingReserved: CGFloat {
     guard streamModel?.search.isPresented == true else { return 0 }
     return SearchBar.barWidth + Theme.Layout.harnessSearchBarTrailingInset

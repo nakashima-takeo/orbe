@@ -1,7 +1,5 @@
 import Foundation
 
-/// 外部 ACP v1 エージェント子プロセスへの NDJSON JSON-RPC 2.0 接続。
-/// 内部 I/O と台帳操作は `ioQueue` に閉じ、利用者への全配送は `deliveryQueue` へ FIFO で積む。
 final class HarnessACPConnection: @unchecked Sendable {
   struct PendingRPC {
     let method: String
@@ -105,7 +103,6 @@ final class HarnessACPConnection: @unchecked Sendable {
     ioQueue.sync { Self.resolveModelChoice(from: configOptions) }
   }
 
-  /// 呼び出し元の実行文脈のまま `session/prompt` の書き込みを予約する（後から呼んだ `cancel()` に追い越されない）。
   nonisolated(nonsending) func prompt(_ text: String) async throws -> HarnessACPStopReason {
     let result = try await sendRequest(
       method: "session/prompt",
@@ -149,7 +146,6 @@ final class HarnessACPConnection: @unchecked Sendable {
     }
   }
 
-  /// `process.queue === ioQueue` のため、二重 `sync` を避けて `process` へ直接委譲する。
   func terminateSignalSync() {
     process.terminateSignalSync(cause: .requested)
   }

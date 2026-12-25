@@ -2,21 +2,8 @@ import XCTest
 
 @testable import orbe_report
 
-/// hook payload からの文言抽出（`agentMessage` / `truncateMessage`）の契約を固定する。
-/// 出所（`source`）は**どのフィールドから取ったか**そのもので、Orbe 側の上書き可否
-/// （ツール由来を通知由来から守る）が依る唯一の軸。語（`"tool"` / `"notification"`）は
-/// モジュールを跨ぐ文字列契約なので、ここと Orbe 側の両方で固定する。
-/// フィールド形は実 payload 採取（2026-07・claude / codex 実機）に基づく:
-/// - claude Notification: `{"message": "Claude needs your permission", "notification_type": ...}`
-/// - claude PreToolUse(AskUserQuestion): `{"tool_input": {"questions": [{"question": ..., ...}]}}`
-/// - claude PreToolUse(ExitPlanMode): `{"tool_input": {"plan": "..."}}`（questions を持たない）
-/// - claude / codex Stop: `{"last_assistant_message": "...", "stop_hook_active": false, ...}`
-/// - agy PreToolUse(ask_question): `{"toolCall": {"name": "ask_question", "args": {"questions": [{"question": ...}]}}}`
-///   （agy 1.5.13 実機）
 final class MessageExtractTests: XCTestCase {
-  // MARK: waiting
 
-  /// agy の質問ツールの待ちは、`toolCall.args` の先頭の質問文を使う（出所はツール）。
   func testWaitingUsesFirstQuestionOfAgyToolCall() {
     let obj: [String: Any] = [
       "hookEventName": "PreToolUse",
@@ -36,7 +23,6 @@ final class MessageExtractTests: XCTestCase {
     XCTAssertEqual(agentMessage(state: "waiting", stdin: obj)?.source, "tool")
   }
 
-  /// ExitPlanMode の待ちは質問文を持たないので文言なし（計画本文は載せない）。
   func testWaitingForExitPlanModeHasNoMessage() {
     let obj: [String: Any] = [
       "hook_event_name": "PreToolUse",
@@ -46,7 +32,6 @@ final class MessageExtractTests: XCTestCase {
     XCTAssertNil(agentMessage(state: "waiting", stdin: obj))
   }
 
-  /// message（空でない）が質問文より優先され、出所も通知になる。
   func testWaitingPrefersMessageOverQuestions() {
     let obj: [String: Any] = [
       "message": "notify",
@@ -56,8 +41,6 @@ final class MessageExtractTests: XCTestCase {
     XCTAssertEqual(agentMessage(state: "waiting", stdin: obj)?.source, "notification")
   }
 
-  /// どちらも無い waiting（codex PermissionRequest 等）・questions の構造崩れ（配列でない・
-  /// question 欠落）は nil＝文言なし。
   func testWaitingWithoutUsableFieldsIsNil() {
     XCTAssertNil(agentMessage(state: "waiting", stdin: ["tool_name": "Bash"]))
     XCTAssertNil(agentMessage(state: "waiting", stdin: nil))
@@ -66,10 +49,6 @@ final class MessageExtractTests: XCTestCase {
       agentMessage(state: "waiting", stdin: ["tool_input": ["questions": [[String: Any]()]]]))
   }
 
-  // MARK: done
-
-  /// Stop payload の last_assistant_message を done の文言に使う（claude / codex 共通のフィールド名。
-  /// エージェント自身が語った応答なので出所はツール）。
   func testDoneUsesLastAssistantMessage() {
     let obj: [String: Any] = [
       "hook_event_name": "Stop",
@@ -81,15 +60,11 @@ final class MessageExtractTests: XCTestCase {
     XCTAssertEqual(agentMessage(state: "done", stdin: obj)?.source, "tool")
   }
 
-  /// last_assistant_message を持たない Stop（agy 等）は nil＝文言なしで乱れない。
   func testDoneWithoutLastAssistantMessageIsNil() {
     XCTAssertNil(agentMessage(state: "done", stdin: ["session_id": "s1"]))
     XCTAssertNil(agentMessage(state: "done", stdin: nil))
   }
 
-  // MARK: それ以外の状態
-
-  /// working（done→working 読み替え後を含む）・idle・clear は文言を持たない。
   func testOtherStatesHaveNoMessage() {
     let obj: [String: Any] = ["message": "m", "last_assistant_message": "l"]
     XCTAssertNil(agentMessage(state: "working", stdin: obj))
@@ -97,25 +72,18 @@ final class MessageExtractTests: XCTestCase {
     XCTAssertNil(agentMessage(state: "clear", stdin: obj))
   }
 
-  // MARK: truncateMessage
-
-  /// C0 制御文字（改行・タブ以外）は落とす——文言は `orb agent prompt` の stdout として操作者の
-  /// 端末へ生で流れるので、ESC 列や `\r` が端末に解釈される形（行の上書き・OSC）を入口で断つ。
   func testTruncateDropsC0ControlCharactersExceptNewlineAndTab() {
     XCTAssertEqual(
       truncateMessage("ok\u{1B}[1A\u{1B}[2K\rdone\n\ttab\u{07}\u{00}"), "ok[1A[2Kdone\n\ttab")
     XCTAssertNil(truncateMessage("\u{1B}\u{1B}"), "制御文字だけの文言は空扱い")
   }
 
-  /// 1000 文字で切る（制御ソケット 1 行上限への防御。表示は 3 行 clamp なので切っても足りる）。
   func testTruncateCapsAt1000Characters() {
     let long = String(repeating: "あ", count: 1500)
     XCTAssertEqual(truncateMessage(long)?.count, 1000)
     XCTAssertEqual(truncateMessage(String(repeating: "x", count: 1000))?.count, 1000)
   }
 
-  /// waiting/done 経路でも truncate が効く（空 message は質問文へフォールバック）。
-  /// 出所はフォールバック先に従ってツール——文言と出所がずれない。
   func testExtractionAppliesTruncation() {
     let obj: [String: Any] = [
       "message": "   ",

@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// 浮遊コンポーザーカード内へ静かに収まる確認カード（質問・権限申請の上段 1 行と純粋フォーカサー）。
-/// カードの外枠・背景はコンポーザーカードが持つ。
 struct HarnessInquiryDockView: View {
   let model: HarnessInquiryDockModel
   let stream: HarnessStreamModel
@@ -325,8 +323,6 @@ private struct HarnessInquiryFocusHost: NSViewRepresentable {
   }
 }
 
-/// 確認カードの非テキスト操作域に配置する純粋フォーカサー。
-/// キー裁定は主窓 `OrbeWindow.sendEvent` 単一関門に集約するため自身ではキー処理を行わない。
 final class HarnessInquiryFocusView: NSView {
   var onWindow: (() -> Void)?
 

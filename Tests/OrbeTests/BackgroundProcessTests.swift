@@ -3,17 +3,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 裏の 1 回——終わり方を見分け、経過時間と出力量の上限で打ち切り、止めればグループごと止まり、正常に終わっても
-/// 背景に残した孫ごと片付き、pipe を握ったまま逃げた孫がいても返る。
-///
-/// 壊れると何が起きるか。返らない子を待つ処理が永久に止まる。打ち切ったはずの実行の孫プロセスが生き残る。正常に終わった
-/// 実行が背景に残したプロセスが、Orbe を終えるまで積み上がる。出力の上限が効かず、暴走した出力でメモリを使い切る。
 final class BackgroundProcessTests: OrbeTestCase {
-  /// 上限と猶予を見るテストは、手で進める時計を渡した実行（`timed`）で駆動する。上限と猶予は、時計を進めたときにだけ来る。
   let clock = ManualClock()
-  /// `timed` の実行へ渡す予約の時計。テストは、この時計に張られた予約だけを見る。
   lazy var runTimers = clock.makeTimers()
-  /// 経過の上限の既定。
   static let elapsedLimit: TimeInterval = 30
   func spec(
     _ script: String, elapsed: TimeInterval = elapsedLimit,
@@ -31,12 +23,10 @@ final class BackgroundProcessTests: OrbeTestCase {
     BackgroundProcess(spec, clock: runTimers.clock)
   }
 
-  /// 裏で走らせた `run` の結果。main で届く。
   final class Pending {
     var outcome: BackgroundProcess.Outcome?
   }
 
-  /// `run` は終わりまで返らないので、裏で走らせる（時計を進める間、テストのスレッドを止めさせない）。
   func start(_ process: BackgroundProcess) -> Pending {
     let pending = Pending()
     DispatchQueue.global().async {
@@ -46,7 +36,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     return pending
   }
 
-  /// 裏で走らせた `run` の結果を、期限つきで受ける（返らない実装でテストプロセスを固めない）。
   func outcome(
     of pending: Pending, timeout: TimeInterval = 20, file: StaticString = #filePath,
     line: UInt = #line
@@ -80,10 +69,8 @@ final class BackgroundProcessTests: OrbeTestCase {
 
   var pidFile: String { scratch("pid") }
 
-  /// 直前に背景へ回した子の pid を、`pidFile` に置く。書き終えてからリネームするので、現れた時点で中身を読める。
   var recordPID: String { "echo $! > '\(pidFile).tmp'; mv '\(pidFile).tmp' '\(pidFile)'" }
 
-  /// テストが子へ出す合図のファイルを作る。
   func touch(_ path: String) {
     FileManager.default.createFile(atPath: path, contents: nil)
   }
@@ -104,7 +91,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     kill(try pid(in: path), 0) == 0
   }
 
-  /// 書かれた pid のプロセスが消えるまで待つ（launchd の回収までの遅れを吸う）。
   private func isGone(pidIn path: String, within timeout: TimeInterval = 3) throws -> Bool {
     let pid = try pid(in: path)
     if sleepUntil(timeout, { kill(pid, 0) == -1 && errno == ESRCH }) { return true }
@@ -116,8 +102,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     guard let pid = try? pid(in: path) else { return }
     kill(pid, SIGKILL)
   }
-
-  // MARK: - 終わり方
 
   func testExitCodeAndBothOutputsAreReturned() throws {
     let result = try run(spec("printf out; printf err >&2; exit 3"))
@@ -145,7 +129,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertEqual(text(result.outcome.stdout), "依頼文")
   }
 
-  /// 渡すデータが無ければ標準入力は空。読もうとする子が入力待ちで固まらない。
   func testStdinWithoutDataIsEmpty() throws {
     let result = try run(spec("cat; echo end", elapsed: 5))
 
@@ -153,22 +136,17 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertEqual(text(result.outcome.stdout), "end\n")
   }
 
-  /// Orbe のソケット・pty・他の実行の pipe を子に漏らさない。漏れると、子が握っている間は相手の EOF が来ない。
   func testOnlyStandardDescriptorsAreInherited() throws {
     var fds: [Int32] = [0, 0]
     XCTAssertEqual(pipe(&fds), 0, "前提: CLOEXEC の付いていない fd をこのプロセスが持っている")
     defer { fds.forEach { close($0) } }
 
-    // 末尾の `true` は sh に lsof を exec させず、sh 自身の fd を見るため。
     let result = try run(spec("/usr/sbin/lsof -a -p $$ -d 0-1023 -F f; true"))
 
     let open = text(result.outcome.stdout).split(separator: "\n").filter { $0.hasPrefix("f") }
     XCTAssertEqual(open, ["f0", "f1", "f2"])
   }
 
-  // MARK: - 上限
-
-  /// 貯める出力が上限を超えたら打ち切る。黙って捨てて走らせ続けると、切れた出力を完全なものとして読ませてしまう。
   func testStdoutOverflowStopsTheRun() throws {
     let result = try run(
       spec(
@@ -192,8 +170,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertEqual(text(result.outcome.stdout), "done\n")
   }
 
-  // MARK: - 停止と片付け
-
   func testStopBeforeRunNeverLaunches() throws {
     let process = BackgroundProcess(spec("echo launched > \(pidFile)"))
     process.stop()
@@ -202,7 +178,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: pidFile))
   }
 
-  /// 止めると、子は SIGTERM を受けて後始末できる。GCD のワーカーから起こしても、そのスレッドのシグナルマスクを継がない。
   func testStoppedChildReceivesTerm() throws {
     let marker = scratch("term")
     let ready = scratch("ready")
@@ -217,7 +192,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: marker), "SIGKILL を待たずに trap が走る")
   }
 
-  /// Orbe は SIGPIPE を無視しているが、子では既定に戻す。無視を継ぐと、読み手の消えた pipe へ書き続ける。
   func testChildDoesNotInheritIgnoredSigpipe() throws {
     let previous = signal(SIGPIPE, SIG_IGN)
     defer { signal(SIGPIPE, previous) }
@@ -225,7 +199,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertEqual(try run(spec("kill -PIPE $$; exit 0")).outcome.ending, .signaled(SIGPIPE))
   }
 
-  /// SIGTERM を無視する子も、猶予の後に SIGKILL で止まる。
   func testChildIgnoringTermIsKilled() throws {
     let ready = scratch("ready")
     let process = timed(spec("trap '' TERM; : > '\(ready)'; sleep 30"))
@@ -240,7 +213,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertEqual(try outcome(of: pending).ending, .stopped)
   }
 
-  /// 打ち切ると、グループにいる孫まで止まる。
   func testLimitStopsGrandchildren() throws {
     let pending = start(timed(spec("sleep 30 & \(recordPID); wait")))
     awaitFile(pidFile, "前提: 孫が起動している")
@@ -250,7 +222,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertTrue(try isGone(pidIn: pidFile))
   }
 
-  /// 正常に終わった実行が背景に残した孫も片付く（実行の寿命＝グループの寿命）。
   func testNormalExitCleansUpBackgroundGrandchildren() throws {
     let result = try run(spec("sleep 30 >/dev/null 2>&1 & echo $! > \(pidFile); exit 0"))
 
@@ -258,8 +229,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertTrue(try isGone(pidIn: pidFile))
   }
 
-  /// 孫が pipe を握ったまま子が終わる実行で、汲み出しの猶予の予約が張られるのを待つ。孫は、準備を終えた印を `ready` に置く。
-  /// 子は、テストの合図で終わる（子が終わると上限の予約は取り消されるので、その前に受け取るため）。
   private func awaitDrainGrace(
     ready: String, file: StaticString = #filePath, line: UInt = #line
   ) throws -> ManualClock.Reservation {
@@ -275,7 +244,6 @@ final class BackgroundProcessTests: OrbeTestCase {
       + " exit 0"
   }
 
-  /// SIGTERM を無視して pipe を握る孫がいても、汲み出しの猶予で返り、孫は SIGKILL で止まる。
   func testGrandchildIgnoringTermAndHoldingPipeIsKilled() throws {
     let ready = scratch("ready")
     let pending = start(
@@ -295,7 +263,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertTrue(try isGone(pidIn: pidFile))
   }
 
-  /// 子の出力を受け取って書き出す孫（`tee` へのプロセス置換など）は、子より後に書き終える。
   func testOutputWrittenAfterTheLeaderExitsIsReturned() throws {
     let result = try outcome(of: start(timed(spec("(sleep 0.2; echo late) & exit 0"))))
 
@@ -303,7 +270,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertEqual(text(result.stdout), "late\n")
   }
 
-  /// 子が先に終わり、孫の出力が pipe に向いていなくても、孫は SIGTERM の後始末を終えられる。
   func testStoppedGrandchildWithRedirectedOutputFinishesItsCleanup() throws {
     let (ready, cleaned) = (scratch("ready"), scratch("cleaned"))
     let process = timed(
@@ -319,7 +285,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: cleaned))
   }
 
-  /// 子が自分で終わった後に止めても、子の終わり方を返す。止めたことにすると、成功したコマンドが、やり直しでもう一度動く。
   func testStopAfterTheLeaderExitsKeepsItsEnding() throws {
     let ready = scratch("ready")
     let process = timed(spec("(: > '\(ready)'; exec sleep 30) & \(recordPID); \(exitOnSignal)"))
@@ -332,7 +297,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertTrue(try isGone(pidIn: pidFile))
   }
 
-  /// グループから逃げた孫（setsid）が pipe を握っていても、EOF を無期限に待たずに返る。
   func testEscapedGrandchildHoldingPipeDoesNotBlockReturn() throws {
     let ready = scratch("ready")
     let pending = start(timed(spec("\(escapedChild(ready)); \(exitOnSignal)")))
@@ -346,10 +310,8 @@ final class BackgroundProcessTests: OrbeTestCase {
       try isAlive(pidIn: pidFile), "前提: 逃げた孫が pipe を握っていて EOF は来ていない（猶予で返った）")
   }
 
-  /// グループから逃げた孫が回収しない、その孫の子は、SIGKILL でも消えない。消えるのを無期限に待たずに返る。
   func testMemberThatCannotBeKilledDoesNotBlockReturn() throws {
     let ready = scratch("ready")
-    // 出力は先に閉じておく。汲み出しの猶予が挟まらず、張られる予約が、SIGKILL までと、諦めるまでの 2 つに決まる。
     let pending = start(
       timed(
         spec("exec > /dev/null 2>&1; \(escapedParentOfUnkillable(ready)); \(exitOnSignal)")))

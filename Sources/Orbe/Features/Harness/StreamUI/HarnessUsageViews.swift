@@ -1,7 +1,6 @@
 import SwiftUI
 
 extension HarnessUsageTone {
-  /// 閾値を越えたときだけ色を付ける。
   func color(normal: Color) -> Color {
     switch self {
     case .normal: normal
@@ -11,7 +10,6 @@ extension HarnessUsageTone {
   }
 }
 
-/// 角丸の横棒（Usage の各バー共通）。
 struct HarnessUsageBar: View {
   let fraction: Double
   let tone: HarnessUsageTone
@@ -32,7 +30,6 @@ struct HarnessUsageBar: View {
   }
 }
 
-/// コンテキスト使用率の円弧。
 struct HarnessContextRingView: View {
   let fraction: Double
   let tone: HarnessUsageTone
@@ -53,7 +50,6 @@ struct HarnessContextRingView: View {
   }
 }
 
-/// Usage の指標同士を区切る 1px の縦線（フッター帯の `ctx | 5h | 7d`・モデルポップオーバー見出し右の `5h | 7d`）。
 struct HarnessUsageDivider: View {
   var body: some View {
     Rectangle()
@@ -62,8 +58,6 @@ struct HarnessUsageDivider: View {
   }
 }
 
-/// プールの使用率を `5h 14% | 7d 88%` の 1 行で示す（モデルポップオーバーの見出し右端）。上限到達した枠は
-/// リセットまでの残り時間を `5h 100% (42m)` のように添える。
 struct HarnessQuotaInlineText: View {
   let pool: HarnessQuotaPool
   let now: Date
@@ -108,7 +102,6 @@ struct HarnessQuotaInlineText: View {
   }
 }
 
-/// 利用枠の温存トグル。ON（右寄せ）は自動選択の対象、OFF（左寄せ・枠線）は温存中で、左に `温存` を添える。
 struct HarnessMiniReserveToggle: View {
   let isReserved: Bool
   let isEnabled: Bool

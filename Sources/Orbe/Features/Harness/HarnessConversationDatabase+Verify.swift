@@ -6,8 +6,6 @@ extension HarnessConversationDatabase {
     let sessionId: String
   }
 
-  /// `StateDatabase.open` の `read` 内で呼ばれる読み取り専用構造検査とモデルキャッシュ読込。
-  /// 構造違反は `SQLITE_CORRUPT` でフォルダ退避へ委ね、`model_caches` 不正行は該当 CLI のみ無視する。
   static func verifyAndLoadInitial(
     _ db: SQLiteDatabase
   ) throws -> [HarnessAgentKind: HarnessModelCacheRecord] {
@@ -59,7 +57,6 @@ extension HarnessConversationDatabase {
     return ids
   }
 
-  /// 検査する `sessions` の 1 行（DB の値そのまま）。
   struct SessionTreeRow {
     let id: String
     let seq: Int64

@@ -5,11 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス Assistant 本文 Markdown リンクの通常ホバー（修飾キー不要）の視覚 flow（Dark / Light 両外観）。
-/// 実 `WindowController` + 実 `HarnessTabHostView` + 実 `HarnessTabScreenView` + 実 `LinkHoverOverlay` +
-/// 実 `UpdateToastView` 上で、通常ホバー（本文ビューポート左下・コンポーザー上・下線強調）→
-/// 同一 URL 隣接リンク単体強調 → 下端帯＋更新トースト共存時の左上退避 → `userinfo@` 偽装 URL 強調 →
-/// リンク外移動で即消去、を撮影する。
 extension DesignFlowSnapshotTests {
   func testHarnessLinkHover() throws {
     let dir = previewDir("flows")

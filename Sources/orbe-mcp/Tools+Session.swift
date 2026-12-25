@@ -1,6 +1,5 @@
 import Foundation
 
-/// 端末エージェントセッションの寿命ログ照会・一括復元ツール定義（`session_log` / `restore_sessions`）。
 let sessionTools: [[String: Any]] = [
   obj([
     ("name", "session_log"),

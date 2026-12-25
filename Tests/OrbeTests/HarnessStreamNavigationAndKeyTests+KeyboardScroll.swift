@@ -4,13 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 会話ストリームのキーボード移動（`⌘↑` / `⌘↓`・`PageUp` / `PageDown`・`Home` / `End`）を守る。
-///
-/// 壊れると何が起きるか。長い会話の末尾へ飛んでも下端の手前で止まる。手動スクロール中の `⌘↓` が効かない。
-/// 下端から離れたのに追記のたび末尾へ引き戻される。コードブロックの横スクロールを動かしてしまう。
 extension HarnessStreamNavigationAndKeyTests {
-  /// 行の高さが揃わない 300 ターンの会話で、先頭・末尾へ確実に着地し、ページ移動による下端からの離脱と下端への到達が
-  /// 下端ピンとコンポーザー上段の表示へ反映される。
   func testKeyboardScrollReachesBothEndsOfLongStreamAndSyncsBottomPin() throws {
     let model = makeKeyboardScrollModel(turnCount: 300)
     let tracker = model.scrollTracker(for: "s1")
@@ -63,7 +57,6 @@ extension HarnessStreamNavigationAndKeyTests {
     }
   }
 
-  /// `PageDown` の後、遅延生成の行が推定高のままで下端に見えただけのときは、下端ピンへ戻さず追記でも引き戻さない。
   func testPageDownDoesNotPinWhenRowsGrowPastProvisionalBottom() {
     let model = makeKeyboardScrollModel(turnCount: 1)
     let tracker = model.scrollTracker(for: "s1")
@@ -85,7 +78,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest)
   }
 
-  /// 手動スクロールの途中でも、利用者の `⌘↓` は末尾へ着地して下端ピンを保つ。
   func testJumpToBottomLandsDuringManualScrolling() throws {
     let model = makeKeyboardScrollModel(turnCount: 20)
     let tracker = model.scrollTracker(for: "s1")
@@ -108,7 +100,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertFalse(model.showsComposerLiveStatus)
   }
 
-  /// 可視高を大きく超える長い回答が末尾に続く会話でも、先頭からの 1 回の `⌘↓` で最新回答の末尾へ着地する。
   func testJumpToBottomLandsWhenLastAnswersExceedViewport() throws {
     let model = makeKeyboardScrollModel(turnCount: 60, longTailCount: 4)
     let tracker = model.scrollTracker(for: "s1")
@@ -125,7 +116,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertEqual(tracker.isNearBottom, true)
   }
 
-  /// 長大会話の先頭付近で手動スクロールしている途中でも、`⌘↓` は末尾へ着地して下端ピンを保つ。
   func testJumpToBottomLandsDuringManualScrollingNearTopOfLongStream() throws {
     let model = makeKeyboardScrollModel(turnCount: 300)
     let tracker = model.scrollTracker(for: "s1")
@@ -150,7 +140,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertEqual(tracker.isNearBottom, true)
   }
 
-  /// 末尾への収束は、手動スクロール中でも下端が安定するまで続き、新しい操作で止まり、届かなければ有限回で終わる。
   func testBottomConvergenceContinuesWhileScrollingAndStopsOnNewIntentOrLimit() {
     let document = FlippedDocumentView(frame: NSRect(x: 0, y: 0, width: 100, height: 1_000))
     let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 100, height: 400))
@@ -194,7 +183,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertEqual(settled, [false], "届かないまま有限回で終わる")
   }
 
-  /// `⌘↓` の直後に同じターンで `⌘↑` を押しても、先行の末尾移動で引き戻されず先頭に留まる。
   func testJumpToTopSupersedesJumpToBottomInSameTurn() throws {
     let model = makeKeyboardScrollModel(turnCount: 200)
     let tracker = model.scrollTracker(for: "s1")
@@ -217,7 +205,6 @@ extension HarnessStreamNavigationAndKeyTests {
     }
   }
 
-  /// `⌘↓` の移動が始まった直後のターンジャンプも、末尾へ引き戻されず対象の発話へ着地する。
   func testTurnJumpSupersedesJumpToBottomInSameTurn() throws {
     let model = makeKeyboardScrollModel(turnCount: 200)
     let tracker = model.scrollTracker(for: "s1")
@@ -240,7 +227,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertFalse(tracker.isPinnedToBottom)
   }
 
-  /// 1 画面に収まる会話の `Home` は下端ピンだけを外し、`↓ 最新へ` は出さない。続く `PageUp` でもピンは戻らない。
   func testJumpToTopUnpinsShortStreamWithoutShowingLiveStatus() throws {
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: [liveScrollSummary(state: .working)],
@@ -272,7 +258,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertTrue(tracker.isPinnedToBottom)
   }
 
-  /// ストリームを表示していない画面では、移動キーに介入せず入力欄へ渡す。
   func testScrollKeysPassThroughOutsideStream() {
     let draft = HarnessStreamModel.preview(screenMode: .draft(banner: nil))
     XCTAssertFalse(draft.handleFaceAction(.scrollToTop))
@@ -280,7 +265,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertFalse(draft.handleLocalKeyDown(.specialKey(.pageUp)))
   }
 
-  /// 反転・非反転の座標系で、余白を含む端の計算・ページ移動の端での打ち切り・下端判定が揃う。
   func testScrollMathRespectsInsetsAndFlippedness() {
     let document = NSRect(x: 0, y: 0, width: 100, height: 1_000)
     let insets = NSEdgeInsets(top: 10, left: 0, bottom: 20, right: 0)
@@ -312,7 +296,6 @@ extension HarnessStreamNavigationAndKeyTests {
     }
   }
 
-  /// ページ／端移動キーの分類と、修飾付きの除外。
   func testScrollKeyClassification() {
     let scrollKeys: [(NSEvent.SpecialKey, HarnessStreamScrollKey)] = [
       (.pageUp, .pageUp), (.pageDown, .pageDown), (.home, .home), (.end, .end),
@@ -328,9 +311,6 @@ extension HarnessStreamNavigationAndKeyTests {
     }
   }
 
-  // MARK: - Helpers
-
-  /// `longTailCount` は、末尾に続ける可視高より長い回答の件数。
   func makeKeyboardScrollModel(
     turnCount: Int, longTailCount: Int = 0
   ) -> HarnessStreamModel {
@@ -366,7 +346,6 @@ extension HarnessStreamNavigationAndKeyTests {
       }, timeout: Support.timeout, message)
   }
 
-  /// 末尾への明示移動の要求が消費され、行の高さの確定に伴う移動のし直しが終わるまで待つ。
   func awaitBottomConvergence(_ window: NSWindow, _ model: HarnessStreamModel) {
     awaitKeyboardScroll(window, "末尾への収束が終わる") {
       model.sessionStates["s1"]?.scrollRequest == nil

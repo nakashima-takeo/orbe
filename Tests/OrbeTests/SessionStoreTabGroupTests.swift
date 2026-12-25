@@ -2,29 +2,14 @@ import XCTest
 
 @testable import Orbe
 
-/// タブ配列の隣接不変条件「同じ `groupKey` のタブは配列上で必ず隣接する」を `SessionStore` が
-/// 唯一の保証者として守る契約を、純ドメインで固定する。
-///
-/// 壊れると何が起きるか。セグメント（隣接する同キーの連）は配列から導出するだけなので、不変条件が
-/// 1 経路でも破れると、同じ worktree のタブが 2 本のセグメントに割れて色バーが二重に立ち、
-/// セグメント内に閉じているはずの並び替えが別 worktree のタブを巻き込む。挿入位置が「同キー連の
-/// 右端」からずれると、⌘T で開いたタブが隣の worktree の連に紛れ込む。active の参照追従が外れれば
-/// 挿入・並び替えの直後に別のタブへフォーカスが飛ぶ。
-///
-/// WorkspaceTab は window 未接続なら libghostty surface を生成しないため、所属の連（`TabGroup(key:)`）を直接与えた
-/// タブで配列ロジックだけを検証する（キーの導出そのものは `GitWorktreeRootTests`・`WindowControllerTabGroupTests` が持つ）。
 final class SessionStoreTabGroupTests: OrbeTestCase {
 
-  // MARK: - fixture
-
-  /// 所属キー `key` のタブ。タイトルにもキーを置き、失敗メッセージで並びを読めるようにする。
   func tab(_ key: String) -> WorkspaceTab {
     let tab = WorkspaceTab(cwd: "/tmp", group: TabGroup(key: key))
     tab.explicitTitle = key
     return tab
   }
 
-  /// キー列どおりのタブを持つ workspace。
   func workspace(_ keys: [String], active: Int = 0) -> Workspace {
     let ws = Workspace(name: "ws", rootPath: "/tmp")
     ws.tabs = keys.map(tab)
@@ -32,7 +17,6 @@ final class SessionStoreTabGroupTests: OrbeTestCase {
     return ws
   }
 
-  /// キー列どおりのタブを持つアクティブ workspace 1 つだけの store。
   func makeStore(_ keys: [String], active: Int = 0) -> SessionStore {
     SessionStore(workspaces: [workspace(keys, active: active)], activeWorkspace: 0)
   }
@@ -41,9 +25,6 @@ final class SessionStoreTabGroupTests: OrbeTestCase {
 
   func activeTab(_ ws: Workspace) -> WorkspaceTab { ws.selectedTab! }
 
-  // MARK: - 導出（セグメント）
-
-  /// 隣接する同キーの連が 1 本のセグメントになり、キーが変わる境界で切れる。同キーでも離れていれば別の連。
   func testSegmentsSplitAtKeyBoundaries() {
     let tabs = ["a", "a", "b", "a", "c", "c", "c"].map(tab)
     XCTAssertEqual(
@@ -52,9 +33,6 @@ final class SessionStoreTabGroupTests: OrbeTestCase {
     XCTAssertEqual(SessionStore.segments(of: []), [], "0 タブは連なし")
   }
 
-  // MARK: - 復元時の正規化（load）
-
-  /// 非隣接の同キー（旧ファイルからの復元）は初出順で連へ寄せられ、active は同じタブを指し続ける。
   func testLoadGroupsNonAdjacentTabsStablyAndKeepsActiveTab() {
     let ws = workspace(["a", "b", "a", "c", "b"], active: 2)
     let viewed = activeTab(ws)
@@ -67,7 +45,6 @@ final class SessionStoreTabGroupTests: OrbeTestCase {
     XCTAssertEqual(ws.selectedTabIndex, 1, "そのタブの新しい index")
   }
 
-  /// 既に隣接している配列は順序を変えない（正規化は不変条件が破れているときだけ効く）。
   func testLoadLeavesAlreadyGroupedOrderUntouched() {
     let ws = workspace(["b", "b", "a", "c"])
     let before = ws.tabs
@@ -78,9 +55,6 @@ final class SessionStoreTabGroupTests: OrbeTestCase {
     XCTAssertTrue(ws.tabs.elementsEqual(before, by: ===), "隣接済みならそのまま")
   }
 
-  // MARK: - 新規タブ（insertTab）
-
-  /// 同キーの連があればその右端へ挿さり（配列末尾ではない）、実挿入 index が返る。
   func testInsertTabLandsAtRightEndOfItsSegment() {
     let store = makeStore(["a", "a", "b"])
     let new = tab("a")
@@ -90,20 +64,16 @@ final class SessionStoreTabGroupTests: OrbeTestCase {
     XCTAssertTrue(store.current.tabs[2] === new)
   }
 
-  /// アクティブ workspace では、挿入で index がずれても active は挿入前と同じタブを指し続ける
-  /// （呼び出し側が直後に select する前提に寄りかからない）。
   func testInsertTabIntoActiveWorkspaceKeepsActiveOnSameTab() {
     let store = makeStore(["a", "b", "b"], active: 1)
     let viewed = activeTab(store.current)
 
-    _ = store.insertTab(tab("a"), intoWorkspaceAt: 0)  // active(1) より前へ挿さる
+    _ = store.insertTab(tab("a"), intoWorkspaceAt: 0)
 
     XCTAssertTrue(activeTab(store.current) === viewed, "active は挿入前と同じタブ")
     XCTAssertEqual(store.current.selectedTabIndex, 2, "index は 1 つ繰り下がる")
   }
 
-  /// 背景 workspace では挿したタブが active になる（制御 API の spawn がそのタブを見せる準備）。
-  /// 初期 active は挿入先（index 1）と別にしておく——同じだと active を触らない実装でも緑になる。
   func testInsertTabIntoBackgroundWorkspaceActivatesInsertedTab() {
     let background = workspace(["a", "b"], active: 0)
     let store = SessionStore(
@@ -114,10 +84,6 @@ final class SessionStoreTabGroupTests: OrbeTestCase {
     XCTAssertTrue(activeTab(background) === new, "背景 workspace の active は挿したタブ")
   }
 
-  // MARK: - 復元（insertTabUnselected）
-
-  /// 復元した休眠チケットは同キーの連の右端へ入り、選択は挿す前と同じタブを指し続ける。
-  /// 背景 workspace でも active を挿したタブへ動かさない（復元は見せる先を変えない）。
   func testRestoredTabJoinsItsSegmentWithoutMovingSelection() {
     let store = makeStore(["a", "b", "b"], active: 1)
     let before = activeTab(store.current)

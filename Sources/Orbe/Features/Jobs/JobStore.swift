@@ -1,8 +1,6 @@
 import Foundation
 import OrbeJobCore
 
-/// ジョブ DB（`jobs/db.sqlite`）と成果物のフォルダ（`jobs/runs/`）の唯一の窓口。
-/// 起動時の検査は DB の全体を読むので、裏で開く。ウィンドウを出すのに、ジョブ DB は要らない。
 @MainActor
 final class JobStore {
   private enum State {
@@ -11,12 +9,10 @@ final class JobStore {
     case unavailable(String)
   }
 
-  /// 裏で開いた結果。`DispatchWorkItem` が終わってから取り出す。
   private final class OpenedDatabase: @unchecked Sendable {
     var state: State?
   }
 
-  /// テスト専用 seam。`TestIsolation.beginCase()` が `caseDir/jobs` へ無条件設定する。
   nonisolated(unsafe) static var folderOverride: URL?
 
   nonisolated static var folder: URL? {
@@ -24,10 +20,8 @@ final class JobStore {
   }
 
   private var state: State
-  /// 運転中に DB の破損を見つけたときに、1 回だけ呼ぶ。
   private let onFault: ((String) -> Void)?
   private var waiters: [@MainActor () -> Void] = []
-  /// 開き終わるまでに削除された workspace と、その時刻。
   private var removedWorkspaces: [(id: UUID, at: Date)] = []
 
   private init(state: State, onFault: ((String) -> Void)?) {
@@ -35,7 +29,6 @@ final class JobStore {
     self.onFault = onFault
   }
 
-  /// すぐに返り、裏で開く。
   static func open(
     folder: URL? = nil, now: Date, onFault: ((String) -> Void)? = nil
   ) -> JobStore {
@@ -53,12 +46,10 @@ final class JobStore {
         store.notifyWaiters()
       }
     }
-    // `.utility` ではディスクの読み込みが後回しにされ、ジョブを使えるまでの時間が大きく延びる。
     DispatchQueue.global(qos: .default).async(execute: work)
     return store
   }
 
-  /// 履歴の回収と、消し残したフォルダを探すことまで行う。フォルダを探すのは、新しい実行のフォルダができる前に済ませる。
   private nonisolated static func openDatabase(folder: URL, now: Date) -> State {
     switch StateDatabase.open(
       folder: folder, version: JobDatabase.version, schema: JobDatabase.schema, read: { _ in })
@@ -69,8 +60,6 @@ final class JobStore {
       let folders = JobRunFolders(base: folder.appendingPathComponent("runs", isDirectory: true))
       let database = JobDatabase(db: opened.database, folders: folders)
       do {
-        // ほかの DB が使う `NORMAL` では、確定した保存が macOS の異常終了で巻き戻りうる。ジョブでは、起動した記録だけが失われ、やり直しの
-        // 効かないコマンドがもう一度動くので、確定のたびに書き出しを待つ。
         try opened.database.exec("PRAGMA synchronous = FULL")
         let used = try database.transaction {
           _ = try database.pruneRuns(now: now)
@@ -111,7 +100,6 @@ final class JobStore {
     for body in ready { body() }
   }
 
-  /// 使えるか使えないかが決まったら呼ぶ。決まっていれば、その場で呼ぶ。
   func whenSettled(_ body: @escaping @MainActor () -> Void) {
     if isOpening { waiters.append(body) } else { body() }
   }
@@ -130,8 +118,6 @@ final class JobStore {
     if case .opening = state { true } else { false }
   }
 
-  /// 開いている途中で閉じるときは、workspace の削除が残っているときだけ、開き終わるのを待って消す。待たないと、workspace の無い
-  /// ジョブが残り続ける。
   func close() {
     if case .opening(let work, _) = state, !removedWorkspaces.isEmpty {
       work.wait()
@@ -146,7 +132,6 @@ final class JobStore {
     throw JobStoreError.unavailable(unavailableReason ?? "")
   }
 
-  /// 読み書きを 1 つのトランザクションで行う。DB の破損を見つけたら接続を手放し、退避は次の起動の検査に任せる。
   func perform<T>(_ body: (JobDatabase) throws -> T) throws -> T {
     let database = try requireDatabase()
     do { return try database.transaction { try body(database) } } catch {
@@ -161,7 +146,6 @@ final class JobStore {
     }
   }
 
-  /// `body` が返した実行の成果物を、確定した後に消す。先に消すと、確定に失敗したときに、履歴だけが残る。
   func performRemovingRuns<T>(
     _ body: (JobDatabase) throws -> (result: T, removed: [UUID])
   ) throws -> T {
@@ -171,22 +155,18 @@ final class JobStore {
     return result
   }
 
-  /// 実行か、監視コマンドの 1 回の確認の、成果物のフォルダ。作るのは、使う側。
   func artifacts(of run: UUID) throws -> URL { try requireDatabase().folders.artifacts(of: run) }
 
-  /// `run` のコマンドのプロセスグループの、番号ごとの記録。
   func groupRecords(of run: UUID) throws -> @Sendable (pid_t) -> ProcessGroupRecord {
     let folders = try requireDatabase().folders
     return { folders.groupRecord($0, of: run) }
   }
 
-  /// コマンドが JSON の結果を書くファイル。呼ぶたびに、違う名前になる。
   func newOutputFile(of run: UUID) throws -> URL {
     try requireDatabase().folders.newOutputFile(of: run)
   }
 }
 
-/// 書き換えは、`basedOn` が今の版と同じときだけ受け付け、新しい版を返す。`basedOn` が nil なら、新しく作る。
 extension JobStore {
   func calendars() throws -> [StoredCalendar] { try perform { try $0.calendars() } }
 
@@ -220,7 +200,6 @@ extension JobStore {
     try perform { try $0.setJob(definition, in: workspace, basedOn: version, now: now) }
   }
 
-  /// まとめて新しく作る。1 つでも作れなければ、何も変えない。
   func add(
     calendars: [JobCalendarDefinition], resources: [JobResource], jobs: [JobBundle.Job],
     to workspace: UUID, now: Date
@@ -251,14 +230,12 @@ extension JobStore {
     try perform { try $0.setEnabled(isEnabled, job, now: now) }
   }
 
-  /// 終わっていない実行は残り、終わったときに消える。
   func deleteJob(_ job: JobKey, now: Date) throws -> Bool {
     try performRemovingRuns { database in
       (try database.deleteJob(job), try database.pruneRuns(now: now))
     }
   }
 
-  /// 開いている途中なら、開き終わった直後に消す。
   func deleteJobs(in workspace: UUID, now: Date) throws {
     if isOpening { return removedWorkspaces.append((workspace, now)) }
     try performRemovingRuns { database in
@@ -266,17 +243,14 @@ extension JobStore {
     }
   }
 
-  /// きっかけの ID ごとの、評価を終えた時刻。
   func evaluations(of job: JobKey) throws -> [String: Date] {
     try perform { try $0.evaluations(of: job) }
   }
 
-  /// きっかけの ID ごとの、できごとの状態。
   func eventStates(of job: JobKey) throws -> [String: EventTriggerState] {
     try perform { try $0.eventStates(of: job) }
   }
 
-  /// 計算で求めた予定から変わっている回だけを返す。
   func plannedRuns(of job: JobKey) throws -> [PlannedRunKey: PlannedRun] {
     try perform { try $0.plannedRuns(of: job) }
   }

@@ -6,10 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// ツリーで改名したファイルの diff。壊れると、改名した後も前のパスの diff が、もう無いファイルの変更を見せ続け、名前の
-/// 大文字と小文字だけを変えると、変更が「全部の行を消した」に化ける。
 extension EditorDiffTests {
-  /// 前のパスの diff は、文書が未保存でも、全部の行の削除になる。文書は未保存のまま新しい名前に付いていく。
   func testRenamingAFileShowsItsFormerPathAsRemoved() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
@@ -25,7 +22,6 @@ extension EditorDiffTests {
     XCTAssertTrue(document.isDirty)
   }
 
-  /// ステージ済みの diff は、そのファイルを改名しても同じ diff のまま——比べるのは HEAD と index で、改名はどちらも変えない。
   func testRenamingAFileLeavesItsStagedDiff() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
@@ -42,8 +38,6 @@ extension EditorDiffTests {
     XCTAssertEqual(removedLines(try engine(diff.newSurface).rows), [1])
   }
 
-  /// フォルダの名前の大文字と小文字だけを変えても、中のファイルの diff は同じ文書との差分のまま、その後の書き換えと削除に付いて
-  /// いく。
   func testRenamingOnlyTheCaseOfAFolderKeepsTheDiffsInIt() throws {
     try requireCaseInsensitiveVolume()
     try repo.write("dir/f.txt", "one\ntwo\n")

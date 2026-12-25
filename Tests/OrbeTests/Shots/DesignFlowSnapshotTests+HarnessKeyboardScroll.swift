@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 稼働中の長大会話をキーボードで移動したときの振る舞いスナップショット（末尾ピン → `⌘↑` → `PageDown` → `⌘↓` →
-/// `PageUp`）。スクロール位置・コンポーザー上段の `↓ 最新へ`・発言ジャンプバーの現在位置の整合を Dark / Light の対で撮る。
 extension DesignFlowSnapshotTests {
   func testHarnessKeyboardScroll() throws {
     let model = DesignSceneFixtures.harnessKeyboardScrollModel()
@@ -44,7 +42,6 @@ extension DesignFlowSnapshotTests {
   }
 }
 
-/// スクロール位置を保つため、1 枚の host を保ったまま外観だけを切り替えて撮る。
 @MainActor
 private final class KeyboardScrollStage {
   private let model: HarnessStreamModel

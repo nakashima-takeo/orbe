@@ -4,9 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 行の中へ差し込む字のある面の main の仕事。場面はどれも、1 万行のどの行にも 5 か所に分けて 50 字ずつ（全体で 50 万字）
-/// 差し込んだ文書で、差し込みの無い同じ本文の面と並べる。関門: 1 行だけが変わる置き直し 1 回 1ms 以下、打鍵 1 回の p99 1ms
-/// 以下。全部の行が変わる置き直しと、幅を変えた 1 回は記録だけ。
 extension LineWrapPerfTests {
   private static let lineCount = 10_000
 
@@ -16,7 +13,6 @@ extension LineWrapPerfTests {
     }
   }
 
-  /// 差し込む字。行 `renewed` だけは、ほかの行と 1 字ずれた範囲を差し込む。
   private static func inserted(renewed: Range<Int>) -> InsertedCharacters {
     var inserted = InsertedCharacters()
     for line in 0..<lineCount {
@@ -31,7 +27,6 @@ extension LineWrapPerfTests {
     return inserted
   }
 
-  /// 差し込んだ字と同じ行の、本文の字の範囲。行 `renewed` だけは、ほかの行と 1 字ずれた範囲。
   private static func characters(renewed: Range<Int>) -> SurfaceCharacters {
     var characters = SurfaceCharacters()
     for line in 0..<lineCount {
@@ -77,7 +72,6 @@ extension LineWrapPerfTests {
 
   private static func time(_ body: () -> Void) -> Double { median(1, body) }
 
-  /// 差し込みだけの置き直し 1 回。1 行だけが変わるときは、字の範囲だけの置き直しと並べる。
   func testReplacingInsertedCharacters() throws {
     let opened = try openScene(isInserted: true)
     let surface = opened.surface
@@ -103,7 +97,6 @@ extension LineWrapPerfTests {
       Self.percentile(one.sorted(), 0.5), 1, "1 行だけが変わる置き直し 1 回の main の仕事")
   }
 
-  /// 差し込みを持つ行の途中での打鍵 1 回（p99 が最大値と分かれる数だけ打つ）。
   func testTypingOnALineWithInsertedCharacters() throws {
     for isInserted in [false, true] {
       let opened = try openScene(isInserted: isInserted)
@@ -125,7 +118,6 @@ extension LineWrapPerfTests {
     }
   }
 
-  /// 幅を変えた 1 回（全部の行を折り返し直す）。
   func testResizingWithInsertedCharacters() throws {
     for isInserted in [false, true] {
       let opened = try openScene(isInserted: isInserted)

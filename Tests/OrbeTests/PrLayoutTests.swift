@@ -2,12 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// PR のパネルの変更ファイルの列の行の組（`PrLayout.build`）——先頭の「概要」の行、変更ファイルのツリーとリストの並び、
-/// フォルダの連なり、フォルダの配下のファイル、絞り込みと残すファイル。
-///
-/// 壊れると何が起きるか: ツリーでフォルダとファイルが混ざって並ぶ・深いファイルがフォルダの外に出る。1 つしか子の無い
-/// フォルダが 1 段ずつ並んで列が長くなる・連なりの途中の段の開閉や選択が別の行に当たる。フォルダのチェックと「確認済みの
-/// 数」が孫のファイルを数えず、まとめて付けても孫が残る。絞り込みで本体のファイルの行が消える。
 final class PrLayoutTests: OrbeTestCase {
   private let paths = [
     "src/b.swift", "README.md", "src/a/x.swift", "docs/z.md", "Z.txt", "src/a/y.swift",
@@ -17,7 +11,6 @@ final class PrLayoutTests: OrbeTestCase {
     paths.map { .init(path: $0, change: .modified, isViewed: false) }
   }
 
-  /// `paths` の行の組（並びは PR ごとの状態と同じく `PrChangedFiles` から作る）。
   private func build(
     _ paths: [String], asTree: Bool = true, closed: Set<String> = [],
     matches: @escaping (String) -> Bool = { _ in true }, keep: String? = nil
@@ -27,7 +20,6 @@ final class PrLayoutTests: OrbeTestCase {
       matches: { matches($0.path) }, keep: keep, isClosed: closed.contains)
   }
 
-  /// 行を「種類 字下げ 名前」の字にする（フォルダは連なりの段と開閉も）。
   private func rows(_ layout: PrLayout) -> [String] {
     layout.items.map {
       switch $0 {
@@ -46,8 +38,6 @@ final class PrLayoutTests: OrbeTestCase {
     return nil
   }
 
-  /// 先頭は「概要」の行。ツリーはどの段でもフォルダが先・名前順で、フォルダは配下のすべてのファイル（孫を含む）を持つ。
-  /// 畳んだフォルダは子の行を出さないが、配下のファイルは持ったまま。
   func testTheTreePutsFoldersFirstAndEachFolderHoldsAllItsFiles() throws {
     let open = build(paths)
     XCTAssertEqual(
@@ -74,8 +64,6 @@ final class PrLayoutTests: OrbeTestCase {
       descendants(of: "src", in: closed), ["src/b.swift", "src/a/x.swift", "src/a/y.swift"])
   }
 
-  /// 1 つしか子の無いフォルダが続く所は 1 行にまとめ、どの段のパスからもその行を引ける。どの段を畳んでも、その行が畳まれる。
-  /// 親の行は、連なりの段を飛ばした祖先の行。
   func testAChainOfSingleChildFoldersIsOneRow() {
     let paths = [
       "Sources/Orbe/App/Layout/AppShell.swift", "Sources/Orbe/Features/Editor/Bar.swift",
@@ -96,13 +84,11 @@ final class PrLayoutTests: OrbeTestCase {
     XCTAssertEqual(rows(build(paths, closed: ["Sources"]))[1], "folder 0 Sources/Orbe 畳")
   }
 
-  /// 連なりは置くファイルで決まる——絞り込みで子が 1 つになれば、まとまる。
   func testFilteringReshapesTheChains() {
     let layout = build(paths, matches: { $0.hasSuffix("x.swift") })
     XCTAssertEqual(rows(layout), ["overview", "folder 0 src/a", "file 1 src/a/x.swift"])
   }
 
-  /// 絞り込みに合わないファイルは置かないが、残すファイル（本体のファイル）は合わなくても置く。「概要」の行はいつも置く。
   func testAKeptFileStaysEvenIfFilteredOut() {
     let none = build(paths, matches: { _ in false })
     XCTAssertEqual(rows(none), ["overview"])
@@ -112,7 +98,6 @@ final class PrLayoutTests: OrbeTestCase {
     XCTAssertEqual(rows(kept), ["overview", "file 0 Z.txt"])
   }
 
-  /// リストはフォルダの行を持たず、すべてのファイルを字下げ無しにパス順（同じ階層ではファイルが先）で並べる。
   func testTheListIsFlatInPathOrder() {
     XCTAssertEqual(
       rows(build(paths, asTree: false)),

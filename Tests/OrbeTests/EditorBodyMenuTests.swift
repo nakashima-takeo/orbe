@@ -6,11 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// Files の本文の右クリックのメニュー——押した所と選択に合う項目だけが決まった組と順で並び、選んだ項目は、押した行・語・リンクに
-/// 効く。「端末に参照を入力」は、直下の端末の入力の行へ貼るだけで、実行しない。
-///
-/// 壊れると何が起きるか。対象と違う行の参照が、端末やクリップボードを通してエージェントに渡る。参照を入れただけで、端末の
-/// 中のプログラムが動く。変更のあるファイルで「差分を開く」が出ないか、変化の無い側の空の差分が開く。
 @MainActor
 final class EditorBodyMenuTests: OrbeTestCase {
   @MainActor
@@ -21,7 +16,6 @@ final class EditorBodyMenuTests: OrbeTestCase {
     var pane: EditorPaneView { tab.group.view.editor }
   }
 
-  /// `file` を Files の本文に開く。貼れるものがあるクリップボードを、このテスト専用に持たせる。
   private func open(_ file: URL, in tab: WorkspaceTab) throws -> Hosted {
     tab.group.editor.selectScreen(.files)
     let document = try tab.group.editor.open(file, as: .pinned)
@@ -35,7 +29,6 @@ final class EditorBodyMenuTests: OrbeTestCase {
     return Hosted(tab: tab, document: document, surface: surface)
   }
 
-  /// `root` を根にした、日本語のエディター。
   private func editor(at root: String) -> WorkspaceTab {
     let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     hostEditor(tab, width: 900)
@@ -43,12 +36,10 @@ final class EditorBodyMenuTests: OrbeTestCase {
     return tab
   }
 
-  /// `text` のファイルを、テストのフォルダを根にしたエディターで開く。
   private func host(_ text: String) throws -> Hosted {
     try open(try caseFile("a.txt", text), in: editor(at: TestScratch.caseDir.path))
   }
 
-  /// 本文の行 `row`・桁 `column`（どちらも 0 始まり。桁が nil なら行番号の上）を右クリックして、出たメニューを返す。
   private func rightClick(
     _ hosted: Hosted, row: Int, column: CGFloat?,
     file: StaticString = #filePath, line: UInt = #line
@@ -76,9 +67,6 @@ final class EditorBodyMenuTests: OrbeTestCase {
     [.editorMenuEnterReferenceInTerminal, .editorMenuCopyPathWithLine].map(title)
   }
 
-  // MARK: - 並ぶ項目
-
-  /// 検索の組は、語でも 1 行以内の選択でも出る。選択が無ければカットとコピー、貼れるものが無ければペーストが無効になる。
   func testSearchItemsFollowTheWordAndTheSelection() throws {
     let hosted = try host("let value = 1\n\nlet other = 2\n")
 
@@ -113,7 +101,6 @@ final class EditorBodyMenuTests: OrbeTestCase {
     XCTAssertEqual(disabled(blank), editing)
   }
 
-  /// リンクの上では、検索の組の代わりにリンクの組が先頭に出る。行番号の上では、選ばれた行が 1 行でも検索の組は出ない。
   func testLinksAndLineNumbersReplaceTheSearchItems() throws {
     let hosted = try host("value https://a.b/c")
     XCTAssertEqual(
@@ -124,7 +111,6 @@ final class EditorBodyMenuTests: OrbeTestCase {
     XCTAssertEqual(disabled(number), [], "押した行が選ばれている")
   }
 
-  /// 直下のタブがハーネスなら、「端末に参照を入力」は出ない。
   func testTheTerminalReferenceIsNotOfferedOverAHarness() throws {
     let hosted = try host("value\n")
     hosted.pane.underlayKind = .harness
@@ -133,9 +119,6 @@ final class EditorBodyMenuTests: OrbeTestCase {
       [editing, [title(.editorMenuCopyPathWithLine)]])
   }
 
-  // MARK: - 選んだ結果
-
-  /// 参照の行は、押した行か、選択の行（選択を終える改行の次の行は入らない）。パスは根から、根の外のファイルは絶対パス。
   func testTheCopiedReferenceNamesThePressedOrSelectedLines() throws {
     let repo = try TempGitRepo()
     try repo.write("src/a b.txt", "1\n2\n3\n4\n")
@@ -157,8 +140,6 @@ final class EditorBodyMenuTests: OrbeTestCase {
       try copied(outside, row: 0, column: 0), outside.document.url.path + ":1", "根の外")
   }
 
-  /// 「リンクを開く」は、⌘クリックと同じ安全判定を通り、不可視の文字で偽装したリンクを開かない。「リンクをコピー」は、本文に
-  /// 書かれた文字列をホスト名と行の指定も含めてコピーし、不可視の文字だけを見える表記にする。
   func testADisguisedLinkIsNotOpenedAndIsCopiedVisibly() throws {
     let hosted = try host("file://other/missing/a\u{200B}b#L10-L20\n")
     try choose(.linkOpen, in: try rightClick(hosted, row: 0, column: 3))
@@ -171,7 +152,6 @@ final class EditorBodyMenuTests: OrbeTestCase {
       AppPasteboard.current.string(forType: .string), "file://other/missing/a\\u{200B}b#L10-L20")
   }
 
-  /// 「ファイル内を検索」は、「同じ文字列をすべて選択」と同じ語を探す。空白の無い日本語の行でも、押した語だけが検索語になる。
   func testFindInFileSearchesThePressedWord() throws {
     let hosted = try host("この関数は設定ファイルを読み込んでから、端末へ渡す。\n")
     let menu = try rightClick(hosted, row: 0, column: 16)
@@ -182,7 +162,6 @@ final class EditorBodyMenuTests: OrbeTestCase {
     XCTAssertEqual(hosted.document.text.substring(hosted.surface.selectedRange), "ファイル")
   }
 
-  /// 「差分を開く」は変化のあるファイルでだけ出て、作業ツリー側に変化があればその差分を、無ければステージ済みの差分を開く。
   func testOpenDiffShowsTheSideThatHoldsTheChange() throws {
     let repo = try TempGitRepo()
     try repo.write("staged.txt", "s\n")
@@ -210,8 +189,6 @@ final class EditorBodyMenuTests: OrbeTestCase {
     XCTAssertEqual(groups(try rightClick(unchanged, row: 0, column: nil)), [editing, references])
   }
 
-  /// 「端末に参照を入力」は、エディターを閉じて直下の端末へ焦点を移し、端末の作業フォルダからのパスを貼り付けとして入れる。
-  /// 打鍵で入れると、承認を待つプログラムが参照の数字を選択肢の番号と取り違える。↵ は送らない。
   func testEnteringTheReferencePastesItIntoTheTerminalBelow() throws {
     let repo = try TempGitRepo()
     try repo.write("src/a.txt", "1\n2\n3\n4\n")

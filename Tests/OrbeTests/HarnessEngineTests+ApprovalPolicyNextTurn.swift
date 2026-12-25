@@ -4,15 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// `codex`/`agy` 進行中ターン途中の承認ポリシー切替が次ターンから効く状態（#34 実行層）を守る。
-///
-/// 壊れると何が起きるか: 切替が今のターンに効いたと誤表示する、旧ターンが終わっても「次ターンから適用」が消えない。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// `codex`/`agy` の進行中ターン途中切替で `hasRunningNextTurnApprovalSession`・
-  /// `hasUnappliedStrictApprovalDowngrade`・`appliesOnNextTurn` が立ち、旧ターン完了・中断で自動解除され、
-  /// `claude` 単独および隔離対象のみの `codex` 子では立たないことを検証する。
   func testNextTurnApprovalStateAndHistoryForCodexAndAgyClearsOnTurnEndAndInterrupt() throws {
     try verifyCodexNextTurnStateClearsOnTurnCompletion()
     try verifyAgyNextTurnStateClearsOnInterrupt()
@@ -108,7 +102,6 @@ extension HarnessEngineTests {
     hub.submitHuman("spawn:iso-codex:signal-flag:\(readyFlag)|wait-cancel\nwait-flag:\(doneFlag)")
     pumpMain(until: { FileManager.default.fileExists(atPath: readyFlag) }, timeout: Support.timeout)
 
-    // codex 子は .ask 適用失敗で隔離対象となり除外されるため、appliesOnNextTurn == false。
     XCTAssertEqual(try Support.awaitMain { await hub.setApprovalPolicy(.ask) }, .switched(.ask))
     XCTAssertFalse(hub.hasRunningNextTurnApprovalSession)
     XCTAssertFalse(hub.hasUnappliedStrictApprovalDowngrade)

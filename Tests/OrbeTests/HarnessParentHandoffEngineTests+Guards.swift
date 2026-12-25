@@ -4,14 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 親ハンドオフの 2 段ブロック・実行中の相互排他・失敗と中断の無傷ロールバックを守る。
-///
-/// 壊れると何が起きるか: 稼働中の子や未回答の問い合わせを置き去りにして親が入れ替わる、切替中にモデル・承認ポリシーの
-/// 変更やターン開始が割り込む、新 CLI の起動失敗や中断で旧親・履歴・DB が壊れる、終了後に新 CLI のプロセスが残る。
 extension HarnessParentHandoffEngineTests {
-  /// 新 CLI の接続待ち中は `.connecting` として扱い、モデル・承認ポリシー・別の切替・ターン開始を止めて入力を待機させる。
-  /// `interrupt()` は新 CLI の起動だけを止め、旧親はそのまま次のターンを受け付ける。
-  /// 起動コマンドの解決（導入の完了待ちを含む）が終わる前でも同じ。
   func testInFlightHandoffExcludesOtherSwitchesAndInterruptKeepsOldParent() throws {
     try verifyInFlightHandoffIsExclusiveAndInterruptible(
       launcher: Support.fakeLauncher(argsByKind: [.codex: ["--no-connect"]]))
@@ -66,8 +59,6 @@ extension HarnessParentHandoffEngineTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("旧親で続行"))
   }
 
-  /// 同一 CLI・親ターン進行中・未回答の問い合わせ・稼働中の子を拒否し、休止した子だけが残る状態では切り替えられる。
-  /// 切替後の新親は旧親時代の子を `Agent(resume:)` で再開でき、境界ログは再開可能な子として列挙する。
   func testBlockersRejectBusyStatesAndSleepingChildrenStayResumableAfterHandoff() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
@@ -78,7 +69,6 @@ extension HarnessParentHandoffEngineTests {
     XCTAssertEqual(
       try handoff(hub, to: .claude), .rejected("親セッションはすでに claude で接続しています。"))
 
-    // 偽 CLI はプロンプト処理の開始時に取消を初期化するため、処理開始の証拠（先行発話）を待ってから中断する。
     hub.submitHuman("!say 親の開始\n!hang")
     pumpMain(
       until: { hub.pendingEntries(forSession: "s1").contains(.message(text: "親の開始")) },
@@ -125,8 +115,6 @@ extension HarnessParentHandoffEngineTests {
     XCTAssertEqual(hub.sessionSnapshot(id: "s2")?.kind, .claude, "子の CLI は親の切替に追従しない")
   }
 
-  /// 新 CLI の起動が失敗する 4 経路（不明なモデル・不正な形式・プロセス異常終了・ランチャー例外）はすべて拒否で終わり、
-  /// 旧親の CLI・接続・履歴・DB を一切変えない。
   func testFailedHandoffLeavesParentHistoryAndDatabaseUntouched() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -168,8 +156,6 @@ extension HarnessParentHandoffEngineTests {
     Support.waitForOutcomes(in: hub, atLeast: 2)
   }
 
-  /// 呼び出し元のタスク取消は新 CLI の起動を即座に止めて旧親を残し、終了と競合した切替は終了を理由に拒否して
-  /// 新 CLI のプロセスを残さない。
   func testCallerCancellationAndShutdownAbandonHandoffWithoutLeftoverProcess() throws {
     let launcher = Support.fakeLauncher(argsByKind: [.codex: ["--no-connect"]])
     let hub = try Support.awaitMain {
@@ -193,7 +179,6 @@ extension HarnessParentHandoffEngineTests {
     XCTAssertFalse(hub.hasAnyAdapterInUse, "終了後に新旧どちらの CLI も残さない")
   }
 
-  /// 新 CLI の起動中に旧親が計画外に終了したら、切替を待たずに致命終了へ合流し、起動中の新 CLI も残さない。
   func testOldParentCrashDuringHandoffTriggersFatalShutdown() throws {
     let pidFile = TestScratch.caseDir.appendingPathComponent("old-parent.pid").path
     let wrapper = try HarnessEngineTests.makePidWrapperScript(pidFile: pidFile)

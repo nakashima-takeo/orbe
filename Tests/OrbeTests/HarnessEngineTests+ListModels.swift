@@ -6,10 +6,6 @@ import XCTest
 
 private typealias Support = HarnessEngineTestSupport
 
-/// `ListModels` の自動許可と通常のツール履歴の両立、実行中の中断。
-///
-/// 壊れると何が起きるか: `ListModels` を呼ぶたびに許可の問い合わせで会話が止まる、または呼び出しが履歴に残らず
-/// 何を調べたか追えない。中断しても一覧の取得を待ち続け、会話が止まったままになる。
 extension HarnessEngineTests {
   private func toolTitles(_ hub: HarnessHub) -> [String] {
     let committed = hub.entries(forSession: "s1").compactMap { entry -> String? in
@@ -23,8 +19,6 @@ extension HarnessEngineTests {
     return committed + pending
   }
 
-  /// 3 CLI で `ListModels` の許可要求は自動で許可しつつ、呼び出しを通常のツールとして履歴に残す。
-  /// 専用の表示を持つ自前ツール（`Skill`）は通常のツール履歴に出さない。
   func testListModelsIsAutoApprovedAndKeptInToolHistory() throws {
     for kind in [HarnessAgentKind.claude, .codex, .agy] {
       let hub = try Support.awaitMain {
@@ -42,7 +36,6 @@ extension HarnessEngineTests {
     }
   }
 
-  /// エージェントの `ListModels` 呼び出しは、引数と会話が属する workspace を添えて一覧のプロバイダへ届き、結果をそのまま返す。
   func testListModelsCallReachesProviderWithConversationWorkspace() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -67,7 +60,6 @@ extension HarnessEngineTests {
       Support.messages(in: hub, sessionId: "s1").contains(#"tool ListModels ok: {"clis":[]}"#))
   }
 
-  /// `ListModels` の実行中に中断すると、一覧の取得の待機を取り消してターンを中断として確定する。
   func testInterruptDuringListModelsCancelsListing() throws {
     let hub = try Support.awaitMain { try await HarnessHub.start(Support.makeOptions()) }
     defer { Support.shutdown(hub) }

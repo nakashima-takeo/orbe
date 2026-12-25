@@ -4,13 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessAdapterCoordinator` と `HarnessRuntime` の 2 段終了プロトコル合流
-/// （`fetchRegistry` 同一ターン窓・`install` の `operations` 合流・解放前未完了確認・`finalizeForTermination`）、
-/// `isKindInUse` 単一 SSOT 委譲、および `markTerminating()` 後の `uninstall` 結果書込抑止を守る。
 extension HarnessAdapterCoordinatorTests {
-  /// `HarnessRuntime` の `needsDeferredShutdown` / `beginShutdownAll()` / `finalizeForTermination()`
-  /// が `adapterCoordinator` の進行中タスク（`fetchRegistry` 同一ターン窓・`install` の `operations`）を
-  /// 検知し、解放前の早抜けを防いで並列・同期キャンセル回収する。
   func testRuntimeShutdownMergesCoordinatorWork() throws {
     let adaptersDir = try harnessAdaptersFolder()
     let (tar, sha) = makeBinaryTarGz()
@@ -18,7 +12,6 @@ extension HarnessAdapterCoordinatorTests {
     let gate1 = AsyncGate()
     let gate2 = AsyncGate()
 
-    // 1. fetchRegistry: 同一ターン窓で coordinator.hasPendingWork 単独寄与 + gate 解放前未完了確認。
     let rt1 = makeRuntime(adaptersDir: adaptersDir, fetchGate: gate1, regData: regData)
     defer { gate1.release() }
     rt1.adapterCoordinator.fetchRegistry()
@@ -43,10 +36,8 @@ extension HarnessAdapterCoordinatorTests {
     XCTAssertFalse(rt1.adapterCoordinator.hasPendingWork)
     rt1.finalizeForTermination()
 
-    // 2. install(kind:) の operations 合流（同一ターン窓・解放前未完了・回収完了）。
     verifyRuntimeShutdownMergesOperationTask(adaptersDir: adaptersDir, regData: regData, tar: tar)
 
-    // 3. finalizeForTermination でも同期キャンセルが伝播する。
     let rt2 = makeRuntime(adaptersDir: adaptersDir, fetchGate: gate2, regData: regData)
     defer {
       gate2.release()
@@ -60,8 +51,6 @@ extension HarnessAdapterCoordinatorTests {
     pumpMain(until: { !rt2.adapterCoordinator.hasPendingWork }, "rt2 回収完了")
   }
 
-  /// `isKindInUse` が `manager.isKindInUse` と単一 SSOT で一致し、
-  /// `markTerminating()` 後に完了・失敗した `uninstall` でも `noticeByKind` / `errorByKind` を書き込まない。
   func testIsKindInUseMatchesManagerSSOTAndTerminatingSuppressesUninstallResults() throws {
     let adaptersDir = try harnessAdaptersFolder()
     try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
@@ -71,7 +60,6 @@ extension HarnessAdapterCoordinatorTests {
       isKindInUse: { kind in activeKinds.get().contains(kind) })
     let coord = HarnessAdapterCoordinator(manager: manager)
 
-    // 1. isKindInUse は manager.isKindInUse の単一 SSOT へ委譲し動的に一致する。
     XCTAssertFalse(coord.isKindInUse(.claude))
     XCTAssertEqual(coord.isKindInUse(.claude), manager.isKindInUse(.claude))
     activeKinds.set([.claude])
@@ -80,7 +68,6 @@ extension HarnessAdapterCoordinatorTests {
     activeKinds.set([])
     XCTAssertFalse(coord.isKindInUse(.claude))
 
-    // 2. markTerminating() 後に完了した uninstall 成功は noticeByKind を書き込まない。
     coord.uninstall(kind: .claude)
     XCTAssertTrue(coord.isOperationActive(for: .claude), "前提: 同一ターンで uninstall 実行中")
     coord.markTerminating()
@@ -88,7 +75,6 @@ extension HarnessAdapterCoordinatorTests {
     XCTAssertNil(coord.noticeByKind[.claude], "終了確定後の uninstall 完了で noticeByKind を書かない")
     XCTAssertNil(coord.errorByKind[.claude])
 
-    // 3. markTerminating() 後に失敗した uninstall も errorByKind / noticeByKind を書き込まない。
     let failingManager = HarnessAdapterManager(
       adaptersFolder: { nil }, pathProvider: { "/usr/bin:/bin" }, isKindInUse: { _ in false })
     let failingCoord = HarnessAdapterCoordinator(manager: failingManager)
@@ -99,7 +85,6 @@ extension HarnessAdapterCoordinatorTests {
     XCTAssertNil(failingCoord.errorByKind[.codex], "終了確定後の uninstall 失敗で errorByKind を書かない")
     XCTAssertNil(failingCoord.noticeByKind[.codex])
 
-    // 対の検証: 終了ガード前なら同じ uninstall 失敗が errorByKind へ記録される。
     let normalFailCoord = HarnessAdapterCoordinator(manager: failingManager)
     normalFailCoord.uninstall(kind: .agy)
     pumpMain(until: { !normalFailCoord.isOperationActive(for: .agy) }, "通常 uninstall 失敗")

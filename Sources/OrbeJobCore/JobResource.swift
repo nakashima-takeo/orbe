@@ -1,9 +1,7 @@
 import Foundation
 
-/// 排他リソース。
 public struct JobResource: Equatable, Sendable {
   public let name: String
-  /// 同時に使える数。
   public let capacity: Int
 }
 

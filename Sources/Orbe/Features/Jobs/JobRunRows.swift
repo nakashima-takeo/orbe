@@ -1,7 +1,6 @@
 import Foundation
 import OrbeJobCore
 
-/// `runs` の 1 行。
 struct RunRow {
   let id: UUID
   let job: JobKey
@@ -40,7 +39,6 @@ struct RunRow {
   }
 }
 
-/// `step_runs` の 1 行と、結果の指す `step_attempts` の値。
 struct StepRow {
   let id: String
   let state: String
@@ -71,7 +69,6 @@ struct StepRow {
   }
 }
 
-/// `StepRun.State` を、列に分けたもの。
 struct StepRunColumns {
   let name: String
   var queuedSince: Date?
@@ -135,8 +132,6 @@ extension JSONValue {
 }
 
 extension JobDatabase {
-  /// パラメータの値は、1 つずつ JSON の文字列にして入れる。値そのものを 1 つのオブジェクトに入れると、入れ子が 1 段増え、
-  /// 上限まで入れ子にした値を読み戻せない。
   static func encode(params: [String: JSONValue]) throws -> String {
     try json(params.mapValues(json))
   }

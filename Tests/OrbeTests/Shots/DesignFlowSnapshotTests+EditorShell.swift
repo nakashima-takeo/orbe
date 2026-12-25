@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 骨込みのエディター面の flow（fixture は gallery と同じ `EditorShellFixtures`。状態は本物の操作が生む）。
-/// design-system §5 の Editor bar / Explorer が名指しする状態——左の列を閉じた姿（本体が全幅）・行内入力（新規作成は続けて
-/// 押しても 1 行、改名は拡張子を除いて選ばれる）・文書 0 の骨込み空状態——と、右クリックのメニューの対象の枠（行と、連なりの段）、左の列の境にポインタを
-/// 載せて境を強調した姿、狭い面の切り詰め中のドラッグ、深い行の可視位置への送りを撮る。
 extension DesignFlowSnapshotTests {
   private func editorScene() throws -> EditorShellFixtures.Scene {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -37,26 +33,26 @@ extension DesignFlowSnapshotTests {
           "sidebar_handle_hover",
           {
             pane.tree.menuTarget = nil
-            pane.sidebarHandle.hover(true)  // 境が accent の色で太く出る
+            pane.sidebarHandle.hover(true)
           }
         ),
         (
           "sidebar_closed",
           {
             pane.sidebarHandle.hover(false)
-            pane.toggleSidebar()  // 本体が全幅になる
+            pane.toggleSidebar()
           }
         ),
         ("sidebar_open", { pane.toggleSidebar() }),
-        ("new_file_input", { pane.shell.createFile() }),  // 選択（FileTree.swift）の親の子の先頭
-        ("new_folder_input", { pane.shell.createDirectory() }),  // 続けて押す → 入力行は 1 つだけ
+        ("new_file_input", { pane.shell.createFile() }),
+        ("new_folder_input", { pane.shell.createDirectory() }),
         (
           "input_cancelled",
           { pane.tree.cancelInput() }
         ),
         (
           "rename_input",
-          { pane.beginRename("README.md", isDirectory: false) }  // git の状態の字は右端に残る
+          { pane.beginRename("README.md", isDirectory: false) }
         ),
         ("rename_cancelled", { pane.tree.cancelInput() }),
         (
@@ -66,8 +62,6 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 幅 360 の面: 左の列は 199 に切り詰まり、境を引くと描かれている境から追従する（上限へ押し付けても
-  /// 記憶 264 は変わらず、左へ引けば 197 になる）。
   func testEditorShellNarrow() throws {
     let scene = try editorScene()
     defer { scene.cleanup() }
@@ -81,9 +75,6 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 上のバーの 3 つの画面の姿を、幅 1100 から 560 まで狭めていく。部品は譲る順のとおりに譲る——Changes は案内 →
-  /// コミットの添え書き → ブランチ名の省略 → ブランチ名の札、PR は案内 →「→ ベース」→ ブランチ名の省略 → PR の札、
-  /// Files は案内 → 検索の欄の幅 → 親のパス → 名前の省略。
   func testEditorBarNarrowing() throws {
     var width: CGFloat = 1100
     let steps = [1100, 1000, 900, 800, 700, 640, 600, 560].map { next in
@@ -104,9 +95,6 @@ extension DesignFlowSnapshotTests {
       }, steps: steps)
   }
 
-  /// 低い窓: 浅い文書から深い文書へ切り替えるとツリーがその行まで送り、新規入力の行も可視位置に生まれる。
-  /// 撮り直しのたびに面を別の窓へ載せ替えると ScrollView の位置が戻るので、この flow だけは面を付けた窓の
-  /// 中でそのまま描く（操作 → 描画の順は `flow` と同じ）。
   func testEditorShellReveal() throws {
     let scene = try editorScene()
     defer { scene.cleanup() }
@@ -120,8 +108,8 @@ extension DesignFlowSnapshotTests {
     pane.window?.appearance = NSAppearance(named: .darkAqua)
     let steps: [(label: String, action: () -> Void)] = [
       ("shallow_active", { group.editor.activate(shallow) }),
-      ("deep_active", { group.editor.activate(deep) }),  // 選択行（深さ 4）が可視位置へ
-      ("new_file_input", { pane.shell.createFile() }),  // 入力行が可視位置に生まれる
+      ("deep_active", { group.editor.activate(deep) }),
+      ("new_file_input", { pane.shell.createFile() }),
     ]
     for (idx, step) in steps.enumerated() {
       step.action()
@@ -137,8 +125,6 @@ extension DesignFlowSnapshotTests {
   }
 }
 
-/// 開いているファイルの一覧の flow と gallery。一覧の器は面が窓に付いている間だけ開いているので（窓から外れると閉じる）、
-/// 面を付けた窓の中でそのまま描く。操作は製品と同じ入口（ボタンの閉包・行の列へのキーと押下・面の ⌘P）から入れる。
 extension ShotTestCase {
   func openFilesScene(size: NSSize) throws -> EditorShellFixtures.Scene {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -150,7 +136,6 @@ extension ShotTestCase {
     return scene
   }
 
-  /// 窓に付けた面 `pane` の中で、手順ごとに描いて `<name>_<NN>_<label>[_light].png` を書く。
   func renderInPlace(
     _ pane: EditorPaneView, name: String, dir: URL, appearances: [Bool],
     steps: [(label: String, action: () -> Void)]
@@ -170,14 +155,12 @@ extension ShotTestCase {
     }
   }
 
-  /// 行の列へキーを 1 つ送る（`chars` は NSEvent の文字）。
   func listKey(_ pane: EditorPaneView, _ chars: String) {
     pane.itemList.list.list.keyDown(with: .key(chars, []))
   }
 
   static func arrow(_ key: NSEvent.SpecialKey) -> String { String(UnicodeScalar(key.rawValue)!) }
 
-  /// 列の行 `row` の右クリックのメニューを開いた姿にする（OS のメニューは開かない）。戻り値を呼ぶと閉じた姿に戻る。
   func openMenu<Source>(_ list: RowListView<Source>, row: Int) -> () -> Void {
     let rect = list.rect(ofRow: row)
     let event = list.mouseEvent(.rightMouseDown, at: NSPoint(x: rect.midX, y: rect.midY))
@@ -189,7 +172,6 @@ extension ShotTestCase {
     return { menu.delegate?.menuDidClose?(menu) }
   }
 
-  /// 行の列の行 `index` の × を押す。
   func pressMark(_ pane: EditorPaneView, row index: Int) {
     let list = pane.itemList.list.list
     guard
@@ -202,9 +184,6 @@ extension ShotTestCase {
 }
 
 extension DesignFlowSnapshotTests {
-  /// 置き場のポップアップ（仮の中身）を本物の面で開閉する: 右端のボタンに当たる開閉で開く → 打つ → esc で閉じる → 開く →
-  /// ⌘P で一覧を開く（ポップアップは閉じる）→ esc → 開く → 地の外にメニューを並べる → ⌘↵ で閉じる。面を付けた窓の中で
-  /// 描く（窓から外れると閉じる）。
   func testEditorDock() throws {
     let size = NSSize(width: 1100, height: 640)
     let scene = try openFilesScene(size: size)
@@ -232,8 +211,6 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// ボタンを押す → ↓ → ↵ で切り替わる → ⌘P で開く → 選んでいない行のメニュー → → で詳細 → ← → × で閉じる → esc。
-  /// 左の列を閉じた姿でも開く。
   func testEditorShellOpenFiles() throws {
     let size = NSSize(width: 1100, height: 640)
     let scene = try openFilesScene(size: size)
@@ -266,8 +243,6 @@ extension DesignFlowSnapshotTests {
 }
 
 extension DesignFlowSnapshotTests {
-  /// ツリーの絞り込み: 打つ → 結果（合ったファイルと親のフォルダだけが全部開いた形で残る）→ フォルダを畳む → 字を変える
-  /// （全部開いた形に戻る）→ 0 件 → 字を消す（絞り込む前のツリーに戻る）。開いている文書の印も、結果の行に出る。
   func testEditorShellFilter() throws {
     let size = NSSize(width: 1100, height: 640)
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -294,7 +269,6 @@ extension DesignFlowSnapshotTests {
 }
 
 extension ColumnResizeHandle {
-  /// 当たりにポインタを載せる・離す。
   func hover(_ hovered: Bool) {
     let event = mouseEvent(.mouseMoved, at: .zero)
     if hovered { mouseEntered(with: event) } else { mouseExited(with: event) }

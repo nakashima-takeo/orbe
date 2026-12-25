@@ -2,11 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// すぐ公開する返信（`GitHubCLI.reply` の届け方 `.published`）。偽 `gh` の応答は、本物の GitHub で確かめた応答の形。
-///
-/// 壊れると何が起きるか: すぐ公開したつもりの返信が、別のコメントに付く・本文が argv に出る。未送信のレビューが在るのに
-/// 通ったと答える、または競合を「通らなかった」と答えて、利用者を「レビューに追加」へ誘導できない。解決だけの失敗を返信の
-/// 失敗と取り違え、同じ返信を二重に書かせる。問い合わせが失敗すると未送信のレビューを忘れ、次の書き込みがそのレビューを名指しできない。
 extension GitHubCLIReviewTests {
   func publish(
     _ thread: String = "T1", _ body: String = "b", resolve: Bool = false,
@@ -25,7 +20,6 @@ extension GitHubCLIReviewTests {
     return result
   }
 
-  /// 書く直前の問い合わせの応答（スレッドの最初のコメント・PR の番号・自分の未送信のレビュー・リポジトリの正式名）。
   func replyTarget(pendingReview: String? = nil) -> String {
     let reviews = pendingReview.map { #"{"id":"\#($0)"}"# } ?? ""
     return #"{"data":{"node":{"comments":{"nodes":[{"fullDatabaseId":"4766772541"}]},"#
@@ -33,11 +27,8 @@ extension GitHubCLIReviewTests {
       + #""repository":{"nameWithOwner":"owner/repo"}}}}"#
   }
 
-  /// REST の返信が通ったときの応答（作ったコメント）。
   static let createdReply = #"{"id":4766775254,"in_reply_to_id":4766772541,"body":"b"}"#
 
-  /// 宛先を書く直前に問い合わせ、REST でそのスレッドの最初のコメントへ返信する。本文は argv に載せず標準入力の JSON で渡し、
-  /// 未送信のレビューを作らない。
   func testAPublishedReplyGoesToTheThreadsFirstCommentThroughREST() throws {
     try serve("target", replyTarget())
     try serve("rest", Self.createdReply)
@@ -58,7 +49,6 @@ extension GitHubCLIReviewTests {
       try JSONSerialization.jsonObject(with: input) as? [String: String], ["body": body])
   }
 
-  /// 問い合わせで自分の未送信のレビューが在ると分かれば、何も書かずに競合を返し、そのレビューを答える。
   func testAPendingReviewFoundBeforeWritingIsAConflictWithNothingWritten() throws {
     try serve("target", replyTarget(pendingReview: "PRR_9"))
 
@@ -68,8 +58,6 @@ extension GitHubCLIReviewTests {
     XCTAssertEqual(calls(), ["target"])
   }
 
-  /// 問い合わせの後に作られた未送信のレビューを理由に GitHub が返信を拒否したら、競合。ほかの理由の拒否は、同じ HTTP 422
-  /// でも gh のエラー文の要点を持つ「通らなかった」。どちらも解決を送らない。
   func testOnlyARejectionForAPendingReviewIsAConflict() throws {
     try serve("target", replyTarget())
     try serve(
@@ -94,7 +82,6 @@ extension GitHubCLIReviewTests {
     XCTAssertEqual(calls(), ["target", "rest", "target", "rest"])
   }
 
-  /// 解決を伴う返信は、返信が通った後にそのスレッドを解決する。解決だけが通らなければ「返信は通り、解決だけ通らなかった」。
   func testAPublishedReplyThenResolveTellsAResolveOnlyFailure() throws {
     try serve("target", replyTarget())
     try serve("rest", Self.createdReply)
@@ -109,8 +96,6 @@ extension GitHubCLIReviewTests {
     }
   }
 
-  /// 書く直前の問い合わせが通らなければ、何も書かずに「通らなかった」を返す。未送信のレビューは、頼まれたときに渡された
-  /// ものをそのまま答える（忘れない）。
   func testAFailedLookupWritesNothing() throws {
     try serve("target.stderr", "error connecting to api.github.com\n")
     try serve("target.exit", "1")

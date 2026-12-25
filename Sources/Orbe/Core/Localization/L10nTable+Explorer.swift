@@ -1,6 +1,5 @@
 import Foundation
 
-/// エディター面の左の列のエクスプローラー（上の行のツール・絞り込みの欄と文の行）の文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let explorerTable: [L10nKey: (ja: String, en: String)] = [
     .editorNewFile: ("新規ファイル", "New File"),

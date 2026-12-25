@@ -6,13 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 概要の一覧（fixture の PR #131 の全変更ファイルの一覧。先頭に概要の絵の区画）の働き——確認済みの印への畳みの追従、
-/// スレッドをなめらかに見せて強調する見せ方、個別との往復、キー操作、ツリー・リスト順追従、上端帯の高さ。
-///
-/// 壊れると何が起きるか。確認済みにしたファイルが畳まれない・確認済みを外しても開かない。手で開き直したファイルが、ほかの
-/// ファイルの印を変えただけで畳まれ直す。印を変えるたびに区画の列を何度も置き直す。「表示」でスレッドへ移るとき、区画の頭へ
-/// 一瞬で飛んでから送られる・スレッドが強調されない・強調が消えない。置けないスレッドへ移ろうとすると、画面がどこへも
-/// 動かない。
 @MainActor
 final class EditorDiffListPullRequestTests: OrbeTestCase {
   var scene: PrFixtures.Scene!
@@ -57,8 +50,6 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
     try XCTUnwrap(list.files.first { $0.path == path }, "前提: \(path) の区画がある")
   }
 
-  /// 印の付いたファイルは畳み、外れたファイルは開く。合わせた後に手で開き直した区画は、ほかのファイルの印が変わっても
-  /// 開いたままで、次に自分の印が変わったときだけ合わせ直す。区画の列を並びへ置き直すのは、印に合わせるたびに 1 回だけ。
   func testSectionsFollowMarksOnlyWhenTheirOwnMarkChanges() throws {
     list.followMarks { _ in false }
     let readme = try key("README.md")
@@ -90,8 +81,6 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
     XCTAssertTrue(list.isCollapsed(readme), "自分の印が変われば合わせ直す")
   }
 
-  /// 畳んであったファイルのスレッドをなめらかに見せると、区画の頭へ一瞬で飛ばずに開き、そのスレッドが見える位置に来て強調され、
-  /// 決まった時間で強調が消える。
   func testSmoothRevealOpensTheSectionAndHighlightsTheThreadForAWhile() throws {
     let readme = try key("README.md")
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
@@ -117,7 +106,6 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
       timeout: Theme.Motion.editorPrThreadHighlight + 3, "決まった時間で強調が消える")
   }
 
-  /// 概要の一覧は確認済みのファイルを最初から畳んで開き、一覧表示中の確認済みの変化にも追従する（手で開き直したファイルは畳まない）。
   func testOverviewListOpensWithViewedCollapsedAndFollowsViewedChanges() throws {
     let state = try XCTUnwrap(scene.panel.state)
     let emit = try key("src/agent/EmitBuffer.swift")
@@ -136,7 +124,6 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
     pumpMain(until: { !self.list.isCollapsed(hooks) }, "確認済みを外したファイルは自動で開く")
   }
 
-  /// 一覧の見出しのパスで個別へ入り、個別の見出しの「概要」で同じ概要の一覧へ戻ると、区画の状態とスクロール位置が残る。
   func testHeaderPathOpensSingleAndBackReturnsToSameOverviewListKeepingState() throws {
     let pane = scene.pane
     let emit = try key("src/agent/EmitBuffer.swift")
@@ -160,8 +147,6 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
     XCTAssertEqual(scene.panel.selection, .overview, "左の列も概要に戻る")
   }
 
-  /// 概要の絵の未解決スレッド押下とレビューポップアップの未送信コメント行は、確認済みで畳んだファイルも開いて概要の一覧で
-  /// 強調し（別ファイルの確認済み変化で畳まれ直さない）、左列を概要・焦点を本文へ移す。
   func testThreadShowAndPendingCommentRevealInOverviewList() throws {
     let pane = scene.pane
     let state = try XCTUnwrap(scene.panel.state)
@@ -208,7 +193,6 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
       }, "未送信コメントのスレッドが見えて強調される")
   }
 
-  /// キー v は PR の個別の差分だけで働き、概要の一覧では働かない。
   func testViewedKeyWorksOnlyInSingle() throws {
     let pane = scene.pane
     let state = try XCTUnwrap(scene.panel.state)
@@ -222,7 +206,6 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
     XCTAssertTrue(state.isViewed("src/agent/StateHooks.swift"))
   }
 
-  /// 左列のツリー・リスト表示の切替に、概要の一覧のファイル順が追従する。
   func testOverviewListOrderFollowsTreeMode() throws {
     let state = try XCTUnwrap(scene.panel.state)
     let treeOrder = state.changedFiles.order(asTree: true).files.map(\.path)
@@ -233,7 +216,6 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
     XCTAssertEqual(list.files.map(\.path), listOrder, "リスト表示へ切り替えると一覧の並びが追従する")
   }
 
-  /// 本体の上端の帯の高さは、概要の絵が見えている間は 0、下へスクロールして概要の絵が画面外へ出ると見出しの高さになる。
   func testBodyBandHeightTracksWhetherOverviewIsVisibleAtTop() throws {
     let pane = scene.pane
     pane.layoutSubtreeIfNeeded()

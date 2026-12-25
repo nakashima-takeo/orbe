@@ -3,8 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 浮遊コンポーザーカードのライブ表示の移り変わり（待機 → 思考 → ツール実行 → 生成 → 子待ち →
-/// 確認待ちの折りたたみ・予約入力展開 → 裏稼働 → 完了）を 1 枚の host と実焦点で撮る。
 extension DesignFlowSnapshotTests {
   private typealias Fixtures = DesignSceneFixtures
 
@@ -26,7 +24,6 @@ extension DesignFlowSnapshotTests {
     )
   }
 
-  /// 待機からターン実行中の各フェーズ（思考・ツール実行・生成・子待ち）までの段。
   private func harnessLiveRunSteps(
     model: HarnessStreamModel, apply: @escaping (HarnessStreamModel) -> Void
   ) -> [InteractiveFlowStep] {
@@ -93,7 +90,6 @@ extension DesignFlowSnapshotTests {
       hasRunningTurn: true)
   }
 
-  /// 確認待ちの折りたたみと予約入力の展開、裏稼働、完了までの段。
   private func harnessLiveSettleSteps(
     model: HarnessStreamModel, apply: @escaping (HarnessStreamModel) -> Void
   ) -> [InteractiveFlowStep] {
@@ -139,7 +135,6 @@ extension DesignFlowSnapshotTests {
     ]
   }
 
-  /// 親ハンドオフ境界線の折りたたみ → クリック展開 → `⌃O` 全折りたたみ。
   func testHarnessHandoffDividerFlow() throws {
     let model = DesignSceneFixtures.harnessHandoffStreamModel()
     let handoffId = try XCTUnwrap(

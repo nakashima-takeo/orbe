@@ -1,6 +1,5 @@
 import Foundation
 
-/// 作業まとめ行の 1 ステップ。実作業と付随記録（自動許可）を区別する。
 struct HarnessWorkStep: Identifiable, Equatable {
   enum Category: Equatable {
     case read
@@ -18,7 +17,6 @@ struct HarnessWorkStep: Identifiable, Equatable {
     case answer
     case autoApproved
 
-    /// 内訳・ステップ行の動詞。ツール系と組は等幅の識別子、日本語カテゴリはローカライズ語。
     var label: HarnessDisplayText {
       switch self {
       case .read: .raw("Read")
@@ -38,7 +36,6 @@ struct HarnessWorkStep: Identifiable, Equatable {
       }
     }
 
-    /// まとめ行のカテゴリ名・単一ステップ要約をサンセリフで描くか（英語識別子のツール・スキル・組は等幅）。
     var usesProseLabel: Bool {
       switch self {
       case .thought, .delegate, .report, .question, .answer, .autoApproved:
@@ -48,7 +45,6 @@ struct HarnessWorkStep: Identifiable, Equatable {
       }
     }
 
-    /// ステップ行の動詞（`step.log.verb`）をサンセリフで描くか（`AskParent` / `AskUser` を含む英語識別子は等幅）。
     var usesProseVerb: Bool {
       switch self {
       case .thought, .delegate, .report, .answer, .autoApproved:
@@ -58,7 +54,6 @@ struct HarnessWorkStep: Identifiable, Equatable {
       }
     }
 
-    /// ステップ行の主表示（`step.log.main`）をサンセリフで描くか。
     var usesProseMain: Bool {
       switch self {
       case .thought, .delegate, .report, .question, .answer:
@@ -76,7 +71,6 @@ struct HarnessWorkStep: Identifiable, Equatable {
   let isFailed: Bool
 }
 
-/// 発話と回答本文の間に連続する完了済み作業ステップを 1 行へ畳む作業グループ。集計は実作業ステップのみを対象とする。
 struct HarnessWorkGroup: Identifiable, Equatable {
   struct BreakdownEntry: Equatable {
     let category: HarnessWorkStep.Category
@@ -87,7 +81,6 @@ struct HarnessWorkGroup: Identifiable, Equatable {
   let steps: [HarnessWorkStep]
   let workStepCount: Int
   let breakdown: [BreakdownEntry]
-  /// 作業サマリ見出しへ併記する重複排除済みロール／子名一覧（初出順）。
   let delegatedRoles: [String]
   let totalDiffStats: HarnessDiffStats?
   let failedCount: Int
@@ -122,7 +115,6 @@ struct HarnessWorkGroup: Identifiable, Equatable {
     isThoughtOnly = !entries.isEmpty && entries.allSatisfy { $0.category == .thought }
   }
 
-  /// 要約に示す最後の実作業ステップ。
   var activeSummaryStep: HarnessWorkStep? {
     steps.last { !$0.isAuxiliary }
   }
@@ -137,22 +129,17 @@ struct HarnessWorkGroup: Identifiable, Equatable {
       || (steps.first?.log.openSessionId != nil)
   }
 
-  /// まとめ行から直に開けるファイル（単一ステップのときだけ）。
   var singleStepFileReference: HarnessLocalPathReference? {
     steps.count == 1 ? steps.first?.log.fileReference : nil
   }
 
-  /// 単一ステップの詳細ボディをまとめ行の直下へ直接出すか（モデル名や子セッション遷移口を持つステップはステップ行を経由する）。
   var usesSingleStepDirectBody: Bool {
     guard steps.count == 1, let first = steps.first else { return false }
     return first.log.isExpandable && first.log.openSessionId == nil && first.log.modelPair == nil
   }
 }
 
-// MARK: - 文言
-
 extension HarnessWorkGroup {
-  /// 見出し。通常は「N 件の作業」、思考だけのときは「思考」／「思考 N 件」。
   func headline(_ localization: LocalizationStore) -> String {
     guard isThoughtOnly else {
       return localization.plural(
@@ -162,7 +149,6 @@ extension HarnessWorkGroup {
     return localization.format(.harnessWorkThoughtCount, workStepCount)
   }
 
-  /// 見出しに添える要約（思考抜粋・単一ステップ要約・複数ステップの委譲ロール併記・カテゴリ内訳）。
   func summary(
     _ localization: LocalizationStore, now: Date = Date()
   ) -> (text: String, isMono: Bool)? {

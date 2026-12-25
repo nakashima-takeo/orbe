@@ -6,8 +6,6 @@ import XCTest
 @testable import Orbe
 
 extension PrOverviewZoneTests {
-  /// 説明を開いたまま本文が書き換わっても、新しい本文を組み終えるまで前の説明の層と本文を出したままにし、組み終えたら新しい
-  /// 層と本文へ差し替える。
   func testEditingDescriptionKeepsPreviousBodyUntilNewBodyIsTypeset() throws {
     let f = try makeFixture(body: "最初の説明文")
     var redraws = 0
@@ -45,7 +43,6 @@ extension PrOverviewZoneTests {
     XCTAssertTrue(f.zone.isDescriptionSettled)
   }
 
-  /// `setWatching(false)` の間は、状態の変化でも説明の組版完了でも再描画を発火しない。
   func testNotWatchingSuppressesObservationAndBodyTypesetRedraws() throws {
     let f = try makeFixture(body: "非表示中に組版される説明文")
     var redraws = 0
@@ -76,7 +73,6 @@ extension PrOverviewZoneTests {
     XCTAssertEqual(redraws, 1, "観測再開後は状態変化で再び再描画する")
   }
 
-  /// 見せている状態のまま解放されても、1 分ごとのタイマーが RunLoop に残留しない。
   func testDeinitializingWhileWatchingInvalidatesTheMinuteTimer() throws {
     let f = try makeFixture(body: "")
     var leaked: Timer?

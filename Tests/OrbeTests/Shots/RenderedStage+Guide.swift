@@ -1,5 +1,4 @@
 extension RenderedStage {
-  /// 整形表示の見本の本文。
   static let guide = ##"""
     ---
     title: 整形表示の見本
@@ -90,7 +89,6 @@ extension RenderedStage {
     [^1]: 脚注の本文。
     """##
 
-  /// 読み込んでいない外部の画像の枠の見本の本文。
   static let remote = """
     # 外部の画像
 

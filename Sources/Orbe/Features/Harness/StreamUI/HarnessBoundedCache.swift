@@ -1,6 +1,5 @@
 import Foundation
 
-/// 上限付き挿入順キャッシュ。
 struct HarnessBoundedCache<Key: Hashable, Value> {
   private let limit: Int
   private var storage: [Key: Value] = [:]
@@ -21,7 +20,6 @@ struct HarnessBoundedCache<Key: Hashable, Value> {
     return created
   }
 
-  /// 既存のキーは値だけを替え、挿入順を変えない。
   mutating func setValue(_ value: Value, for key: Key) {
     if storage[key] == nil {
       if storage.count >= limit, !order.isEmpty {

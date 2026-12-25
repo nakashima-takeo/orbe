@@ -1,6 +1,5 @@
 import Foundation
 
-/// ジョブを区別するキー。ID が重ならないのは、同じワークスペースの中だけ。
 public struct JobKey: Hashable, Sendable {
   public let workspace: UUID
   public let id: String
@@ -11,29 +10,21 @@ public struct JobKey: Hashable, Sendable {
   }
 }
 
-/// 登録済みのもの全体。ジョブどうしのつながり（`subjob` の呼び出しと、完了での起動）と、ジョブが使うものの有無を調べる。
 public struct JobGraph: Sendable {
-  /// 登録したものを使っているジョブ。
   public struct User: Equatable, Sendable {
     public let job: JobKey
-    /// 定義の中の場所。
     public let place: String
   }
 
-  /// `subjob` の入れ子の上限。
   public static let longestNest = 10
 
   private let jobs: [JobKey: JobDefinition]
   private let calendars: Set<String>
   private let resources: Set<String>
   private let workspaces: Set<UUID>
-  /// そのジョブを `subjob` で呼ぶジョブ。
   private let callers: [JobKey: [JobKey]]
-  /// そのジョブの完了をきっかけにするジョブ。
   private let followers: [JobKey: [JobKey]]
 
-  /// `calendars` と `resources` は、登録済みのカレンダーの ID とリソースの名前。`workspaces` は、`JobDefinition.watchedWorkspaces`
-  /// のうち、今あるもの。
   public init(
     _ jobs: [JobKey: JobDefinition], calendars: Set<String>, resources: Set<String>,
     workspaces: Set<UUID>
@@ -62,7 +53,6 @@ public struct JobGraph: Sendable {
     }
   }
 
-  /// `key` の定義が、登録済みのものとの間に持つ誤り。`key` を登録した後の全体から作ったグラフに対して呼ぶ。
   public func issues(of key: JobKey) -> [JobDefinitionIssue] {
     guard let job = jobs[key] else {
       preconditionFailure("調べるジョブは、全体に含めて渡す")
@@ -98,7 +88,6 @@ public struct JobGraph: Sendable {
     return log.issues
   }
 
-  /// `key` の定義で、登録は妨げないが、書き誤りかもしれないもの。
   public func warnings(of key: JobKey) -> [JobDefinitionIssue] {
     guard let job = jobs[key] else { return [] }
     let unregistered = job.resourceUses.flatMap { use in
@@ -110,7 +99,6 @@ public struct JobGraph: Sendable {
     return unregistered + job.missedChanges
   }
 
-  /// `key` のジョブを呼び出しているか、その完了をきっかけにしているジョブ。
   public func users(of key: JobKey) -> [User] {
     Self.sorted(jobs).flatMap { user, job in
       (job.calls(from: user.workspace) + job.watches(from: user.workspace))
@@ -128,7 +116,6 @@ public struct JobGraph: Sendable {
     jobs[key]?.calls(from: key.workspace).map(\.target) ?? []
   }
 
-  /// 呼ばれる側の変更で合わなくなった呼び出しは、呼ばれる側の誤りにはしない。誤りにすると、両方を直すときに、どちらも先に登録できなくなる。
   private func checkParams(
     of step: JobStep, for target: JobDefinition, _ place: String, _ log: IssueLog
   ) {
@@ -160,7 +147,6 @@ public struct JobGraph: Sendable {
       place, "subjobs nest more than \(Self.longestNest) levels: \(route(path, from: key))")
   }
 
-  /// `key` から `next` をたどる最も長い経路。上限を超えたところで打ち切る。
   private func longestPath(from key: JobKey, next: (JobKey) -> [JobKey]) -> [JobKey] {
     var longest = [key]
     var paths = [longest]
@@ -174,7 +160,6 @@ public struct JobGraph: Sendable {
     return longest
   }
 
-  /// 呼ぶ側がリソースを確保したまま、呼び出したジョブが別のリソースを待つ組み合わせ。2 つの実行が、互いの確保したリソースを待って止まる。
   private func checkHeldResources(around key: JobKey, _ log: IssueLog) {
     for call in jobs[key]?.calls(from: key.workspace) ?? [] {
       if let wait = wait(of: call.target, under: call, of: key) {
@@ -192,7 +177,6 @@ public struct JobGraph: Sendable {
     }
   }
 
-  /// `requester` が求めるのに、`holder` が `call` の間に確保していないリソース。
   private func wait(
     of requester: JobKey, under call: JobDefinition.Link, of holder: JobKey
   ) -> (missing: Set<String>, reason: String)? {
@@ -211,7 +195,6 @@ public struct JobGraph: Sendable {
     )
   }
 
-  /// `key` のジョブと、その先で呼ばれるジョブが求めるリソース。
   private func requested(by key: JobKey) -> Set<String> {
     let called = Reachability(from: key, next: calls).nodes
     return ([key] + called).compactMap { jobs[$0] }.reduce(into: []) {
@@ -230,7 +213,6 @@ public struct JobGraph: Sendable {
     return call?.place ?? "id"
   }
 
-  /// つながりを書いた場所。次へのつながりも前からのつながりも相手の定義に書かれていれば、相手が指している `id`。
   private func placeOfLink(
     in job: JobDefinition, _ key: JobKey, next: JobKey, previous: JobKey?
   ) -> String {
@@ -252,15 +234,12 @@ public struct JobGraph: Sendable {
 }
 
 extension JobDefinition {
-  /// ほかのジョブへのつながり 1 つ。
   fileprivate struct Link {
     let target: JobKey
-    /// `steps` か `triggers` の中の番号。
     let index: Int
     let place: String
   }
 
-  /// `subjob` の呼び出し。呼べるのは、同じワークスペースのジョブだけ。
   fileprivate func calls(from workspace: UUID) -> [Link] {
     steps.enumerated().compactMap { index, step in
       guard case .subjob(let id, _) = step.action else { return nil }
@@ -269,7 +248,6 @@ extension JobDefinition {
     }
   }
 
-  /// このジョブがきっかけにしている、ほかのジョブの完了。
   fileprivate func watches(from workspace: UUID) -> [Link] {
     triggers.enumerated().compactMap { index, trigger in
       guard case .event(.jobCompleted(let id, let other, _), _) = trigger.source else { return nil }
@@ -279,7 +257,6 @@ extension JobDefinition {
     }
   }
 
-  /// きっかけに指定したカレンダー。
   fileprivate var calendarUses: [(calendar: String, place: String)] {
     triggers.enumerated().compactMap { index, trigger in
       let calendar =
@@ -296,7 +273,6 @@ extension JobDefinition {
       + steps.enumerated().map { ($1.resources, "steps[\($0)].resources") }
   }
 
-  /// 実行の間の変化で起動しない監視コマンド。
   fileprivate var missedChanges: [JobDefinitionIssue] {
     guard concurrency == .skip else { return [] }
     return triggers.enumerated().filter { $1.kind == .watchCommand }.map { index, _ in
@@ -308,10 +284,8 @@ extension JobDefinition {
     }
   }
 
-  /// きっかけに指定したカレンダーの ID。
   public var calendars: Set<String> { Set(calendarUses.map(\.calendar)) }
 
-  /// ジョブの完了をきっかけにするときに、明示したワークスペース。
   public var watchedWorkspaces: Set<UUID> {
     Set(
       triggers.compactMap { trigger in

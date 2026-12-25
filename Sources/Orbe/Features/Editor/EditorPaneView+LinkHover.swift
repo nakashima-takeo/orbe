@@ -1,24 +1,18 @@
 import AppKit
 
-/// エディター面のリンクホバー URL プレビュー制御（`dockHost` 直下への遅延マウント・表示可否ゲート・
-/// 非モーダル `dockHost` 札の上端右側控除・破棄）。
 extension EditorPaneView {
-  /// 所属ウィンドウのアップデート状態（`UpdateToastView` の表示有無参照用）。
   var updateState: UpdateState? {
     (window?.delegate as? WindowController)?.updateState
   }
 
-  /// ウィンドウ前面のホストオーバーレイ（パレット・ヘルプ・タブ追加メニュー等）が表示中か。
   var isHostOverlayPresented: Bool {
     ((window?.delegate as? WindowController)?.model.overlay ?? .none) != .none
   }
 
-  /// ホバーチップの配置基準となる本文ビューポート矩形（`belowBar` の flipped 座標系）。
   var linkHoverViewportRect: NSRect {
     diffList != nil ? diffStackRect : bodyRect
   }
 
-  /// エディター面がリンクホバープレビューを表示してよいかの単一ゲート。
   var canShowLinkHover: Bool {
     isFaceVisible && !isPeeking && !popup.isOpen && !itemList.isOpen && !confirm.isShown
       && !isHostOverlayPresented
@@ -61,7 +55,6 @@ extension EditorPaneView {
     linkHover?.updateTopTrailingReserved(linkHoverTopTrailingReserved())
   }
 
-  /// `!popup.isOpen` 中に本体上端帯へ掛かる非モーダル `dockHost` 札の右側占有幅を算出する。
   func linkHoverTopTrailingReserved() -> CGFloat {
     guard !popup.isOpen, !dockHost.itemFrames.isEmpty else { return 0 }
     let viewport = linkHoverViewportRect
@@ -80,8 +73,6 @@ extension EditorPaneView {
     return reserved
   }
 
-  /// `belowBar` の `dockHost` 直下（`sidebarHandle` より上、`dockHost`・`itemListHost`・`barHost`・
-  /// `confirmHost` より下）へ遅延配置し、本体差し替え（`installBody`）でも Z 順を維持する。
   private func ensureLinkHoverOverlay() -> LinkHoverOverlay {
     if let existing = linkHover { return existing }
     let overlay = LinkHoverOverlay(

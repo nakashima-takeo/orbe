@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessAdapterPersistenceVerifyTests` 用の破損・改竄ケース定義。
 extension HarnessAdapterPersistenceVerifyTests {
   func pointerCorruptionCases() -> [Mutator] {
     func writePtr(_ body: String) -> (URL) throws -> Void {

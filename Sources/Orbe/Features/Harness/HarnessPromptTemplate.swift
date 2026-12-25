@@ -1,8 +1,6 @@
 import Foundation
 
-/// ハーネスセッションへ注入するベーステンプレート。
 enum HarnessPromptTemplate {
-  /// セッションの立場。`unavailableRole` は利用できない役割の合成プレビューで、ツールの節を出力しない。
   enum RoleMode: Equatable, Sendable {
     case root
     case rolelessChild
@@ -10,7 +8,6 @@ enum HarnessPromptTemplate {
     case unavailableRole
   }
 
-  /// `workspaceId` は会話の workspace。
   static func render(
     mode: RoleMode, hasAgentTool: Bool, hasControlServer: Bool, workspaceId: UUID?
   ) -> String {
@@ -39,7 +36,6 @@ enum HarnessPromptTemplate {
     return sections.joined(separator: "\n\n")
   }
 
-  /// CLI 自身のツールとの使い分けは、このセッションで使えるツールの分だけを書く。
   private static func introSection(
     describesSkill: Bool, describesAgent: Bool, controlRule: String?
   ) -> String {
@@ -78,7 +74,6 @@ enum HarnessPromptTemplate {
       """
   }
 
-  /// 場所を省略した `spawn` などは利用者が表示している場所を対象にし、会話の場所は CLI の環境からは分からない。
   private static func controlRule(workspaceId: UUID?) -> String {
     let workspace = workspaceId.map { "この会話の workspace の ID は `\($0.uuidString)` です。" } ?? ""
     return """

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// `bgSunken` の地と `surface1` の枠のカード（チーム共有ルール詳細面と同じ器）。
 struct HarnessExtensionCard<Content: View>: View {
   let title: String?
   @ViewBuilder let content: Content
@@ -29,7 +28,6 @@ struct HarnessExtensionCard<Content: View>: View {
   }
 }
 
-/// 状態を示す小さなピル。色だけに意味を載せず、必ず文字を伴う。
 struct HarnessExtensionPill: View {
   enum Tone {
     case success
@@ -71,7 +69,6 @@ struct HarnessExtensionPill: View {
   }
 }
 
-/// 機械項目（コマンド・URL・パス）の 1 行表示。折り返して全体を読めるようにする。
 struct HarnessExtensionCodeText: View {
   let text: HarnessExtensionText
 
@@ -120,7 +117,6 @@ struct HarnessExtensionDiagnosticRow: View {
   }
 }
 
-/// 要素 1 件の見出し行（名前・補足ピル）。実行対象でない要素は名前を弱めて示す。
 struct HarnessExtensionItemHeader: View {
   let name: String
   var detail: String?
@@ -205,7 +201,6 @@ struct HarnessExtensionHookRow: View {
   }
 }
 
-/// 役割（任意指示）とスキル（本文）。長い本文は既定で折りたたみ、展開と原文コピーを置く。
 struct HarnessExtensionDocumentRow: View {
   enum Kind {
     case role
@@ -303,7 +298,6 @@ struct HarnessExtensionDiagnosticList: View {
   }
 }
 
-/// 表示しなかった件数の注記。
 struct HarnessExtensionOmittedNote: View {
   let count: Int
   @Environment(\.localization) private var l10n
@@ -332,7 +326,6 @@ struct HarnessExtensionMetaFieldsView: View {
   }
 }
 
-/// 「ラベル  値」の 1 行。値は折り返して全体を読めるようにする。
 struct HarnessExtensionLabeledValue: View {
   let label: String
   let value: String

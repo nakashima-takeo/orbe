@@ -4,17 +4,10 @@ import XCTest
 
 @testable import Orbe
 
-/// 「ローカル単発」サブパレットの 1 面構成・未信頼リポジトリからの信頼付与・単発役割の優先順編集と、
-/// 外部変更・DB 破損からの安全な復帰を守る。
-///
-/// 壊れると何が起きるか: 単発が無い面で `←` / `Esc` が効かなくなる、未信頼や上書き済みの役割の優先順を
-/// 編集できてしまう、優先順の保存が一覧の要約に出ない、編集中に信頼を取り消されても古い面に留まる。
 @MainActor
 final class HarnessStandaloneSubpaletteTests: OrbeTestCase {
   typealias Fixture = ExtensionCatalogFixture
 
-  /// ユーザー層に役割 `reviewer`・`writer`、未信頼の `.orbe/` に同名で上書きする `reviewer`・リポジトリ層だけの
-  /// `triage`・フックを置く。
   private func makeEnv(corruptible: Bool = false) throws -> HarnessPluginsTestEnv {
     try HarnessPluginsTestEnv.make(corruptible: corruptible) { userRoot, orbe in
       try Fixture.roles(
@@ -42,8 +35,6 @@ final class HarnessStandaloneSubpaletteTests: OrbeTestCase {
     env.palette.render.selected = try XCTUnwrap(ctrl.rows.firstIndex(of: row))
   }
 
-  /// 上段に未信頼の誘導と実行対象の役割だけを並べ、下段に配置と定義を出す。信頼確認面で付与して戻ると
-  /// リポジトリ層の役割へ置き換わり、誘導が消える。
   func testUntrustedGuideTrustRoundTripReplacesRoleRows() throws {
     let env = try makeEnv()
     defer { env.store.close() }
@@ -73,7 +64,6 @@ final class HarnessStandaloneSubpaletteTests: OrbeTestCase {
     XCTAssertNil(env.palette.activeSubpalette)
   }
 
-  /// 単発が 1 件も無い面は下段だけになり、カードがキーを受けて `←` で root へ戻れる。
   func testEmptyStandaloneFocusesCardAndReturnsWithLeft() throws {
     let env = try HarnessPluginsTestEnv.make()
     defer { env.store.close() }
@@ -86,7 +76,6 @@ final class HarnessStandaloneSubpaletteTests: OrbeTestCase {
     XCTAssertNil(env.palette.activeSubpalette)
   }
 
-  /// 役割の優先順編集はスコープを切り替えられ、保存した優先順は戻った一覧の要約に出る。
   func testRolePriorityEditAndReturnReflectsSummary() throws {
     let env = try makeEnv()
     defer { env.store.close() }
@@ -108,8 +97,6 @@ final class HarnessStandaloneSubpaletteTests: OrbeTestCase {
     XCTAssertEqual(env.palette.render.rows[index].label, "writer  codex")
   }
 
-  /// 役割の workspace 上書きへ候補を追加するピッカーを開いている間に外部から上書きを解除されたら、ピッカーを
-  /// 閉じて検索欄を空にし、同じ役割の一覧の `この workspace で上書き` へ焦点を戻す。
   func testExternalRoleOverrideRemovalClosesPicker() throws {
     let env = try makeEnv()
     defer { env.store.close() }
@@ -140,8 +127,6 @@ final class HarnessStandaloneSubpaletteTests: OrbeTestCase {
       "上書きが無くなったので `この workspace で上書き` を選ぶ")
   }
 
-  /// リポジトリ層だけの役割を編集中に信頼が取り消されたら一覧へ戻り、選択を先頭の選択可能行へ置き直す。
-  /// ユーザー層にも同名の役割があれば、取り消し後はその役割が実行対象になる。優先順は役割名単位のため、編集は続く。
   func testRevokedTrustWhileEditingFallsBackToOverview() throws {
     let env = try makeEnv()
     defer { env.store.close() }
@@ -169,7 +154,6 @@ final class HarnessStandaloneSubpaletteTests: OrbeTestCase {
     XCTAssertEqual(env.palette.render.selected, 0, "消えた役割の代わりに先頭の選択可能行を選ぶ")
   }
 
-  /// 編集中の書込で DB の破損が分かったら一覧へ戻り、先頭に失敗の理由を出して役割を選べなくする。
   func testDatabaseFaultWhileEditingFallsBackWithBanner() throws {
     let env = try makeEnv(corruptible: true)
     defer { env.store.close() }
@@ -195,7 +179,6 @@ final class HarnessStandaloneSubpaletteTests: OrbeTestCase {
     XCTAssertFalse(env.palette.render.rows[index].enabled)
   }
 
-  /// 有効な単発役割が無く、定義エラーの役割だけがあるときは編集できない理由を 1 行で示す。
   func testInvalidRolesOnlyShowUnavailableNote() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, _ in
       try Fixture.roles(in: userRoot, #"{"Bad Name": {"description": "不正な名前"}}"#)

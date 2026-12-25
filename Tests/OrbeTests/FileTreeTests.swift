@@ -3,12 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// エクスプローラーのツリー（実ファイル・実 git・実 FSEvents）: 見えている間だけ根のサービスを握り、展開した
-/// ディレクトリだけを取り、変化を追い、status を最後に成功したもので保ち、祖先を開いて選択し、行内の新規作成が
-/// ファイルを作って開く。
-///
-/// 壊れると何が起きるか。隠れた連のツリーが監視を握り続けると全連の根を常時監視する。握り直しで status を
-/// 写すとバッジが毎回消えて戻る。消えたディレクトリを畳まないと無いものが展開されたまま残る。
 @MainActor
 final class FileTreeTests: OrbeTestCase {
   var repo: TempGitRepo!
@@ -22,13 +16,11 @@ final class FileTreeTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["commit", "-qm", "tree"]).isSuccess)
   }
 
-  /// 名前を打って Enter。
   private func commit(_ tree: FileTree, _ name: String) -> Bool {
     tree.setInputName(name)
     return tree.commitInput()
   }
 
-  /// 行の名前（深さぶんの字下げと、連なりの名前の前の段を付けた形）。
   func names(_ tree: FileTree) -> [String] {
     tree.rows.map { String(repeating: "  ", count: $0.depth) + $0.shownName }
   }
@@ -105,7 +97,6 @@ final class FileTreeTests: OrbeTestCase {
     XCTAssertNil(tree.entries["docs"], "展開していないディレクトリは取り直さない")
   }
 
-  /// 離せば根のサービスは解放され（強参照は `files` だけ）、以後の変化は届かない。
   func testReleasingTheServiceFreesItAndStopsDelivery() throws {
     let tree = FileTree(root: repo.root)
     tree.isLive = true
@@ -116,7 +107,7 @@ final class FileTreeTests: OrbeTestCase {
     tree.isLive = false
     pumpMain(until: { service == nil }, "離せば解放される（握り続けると全連の根を常時監視する）")
 
-    let witness = FileTree(root: repo.root)  // 配達の目印を待つ立会人（同じ根を握り直す）
+    let witness = FileTree(root: repo.root)
     witness.isLive = true
     witness.toggle("src")
     try repo.write("src/after.txt", "a\n")
@@ -125,7 +116,6 @@ final class FileTreeTests: OrbeTestCase {
     XCTAssertEqual(names(tree), ["docs", "src", "  sub", "  main.swift", "a.txt"], "キャッシュは保つ")
   }
 
-  /// 読めないディレクトリは空として扱い、展開しようとしても畳んだまま。
   func testUnreadableDirectoryStaysCollapsed() throws {
     let locked = repo.root + "/docs"
     try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked)
@@ -157,7 +147,6 @@ final class FileTreeTests: OrbeTestCase {
     XCTAssertEqual(names(tree), ["docs", "src", "a.txt"], "根は開いたまま全部畳む")
   }
 
-  /// 挿し先（かその祖先）を畳めば入力行は画面から消えるので、入力も終わる（他のディレクトリを畳んでも残る）。
   func testCollapsingTheTargetDirectoryEndsTheInput() {
     let tree = FileTree(root: repo.root)
     tree.isLive = true
@@ -178,7 +167,6 @@ final class FileTreeTests: OrbeTestCase {
     XCTAssertEqual(ended, 1, "終わりは 1 回")
   }
 
-  /// 選択の種別は選ばせた側が持つ——すべて畳んで親の一覧が無くなっても、深いディレクトリの選択はそこへ挿す。
   func testNewEntryGoesIntoTheSelectedDirectoryEvenAfterCollapsingAll() {
     let tree = FileTree(root: repo.root)
     tree.isLive = true
@@ -243,7 +231,6 @@ final class FileTreeTests: OrbeTestCase {
 }
 
 extension FileTree.Row {
-  /// 行に出る名前（連なりは段を `/` でつないだ形）。
   @MainActor var shownName: String {
     chain.dropLast().map { FileTree.name(of: $0) + "/" }.joined() + name
   }

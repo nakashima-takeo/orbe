@@ -85,7 +85,6 @@ final class EventTriggerStateTests: XCTestCase {
     XCTAssertEqual(state.launchPending(at: morning, by: rules, isBlocked: false), .launched(.null))
   }
 
-  /// まとめた後に確かめると、条件に合ったできごとが、後から来た合わないものに置き換わる。
   func testTheConditionIsCheckedPerEvent() throws {
     let rules = try rules("customEvent", ["when": "trigger.payload > 1", "debounceSeconds": 5])
     var state = EventTriggerState()
@@ -98,7 +97,6 @@ final class EventTriggerStateTests: XCTestCase {
     }
   }
 
-  /// `interval` 秒おきのできごとで起動し続ける。止まるまでの起動の回数と、止まった理由を返す。
   private func launches(
     _ rules: EventRules, every interval: TimeInterval, isDuringRun: Bool = false,
     mayBeOwnChange: Bool = false, limit: Int = 300
@@ -134,7 +132,6 @@ final class EventTriggerStateTests: XCTestCase {
     XCTAssertEqual(slow.1, repeated(12))
     XCTAssertEqual(launches(watch, every: 10, mayBeOwnChange: true).1, repeated(100))
     XCTAssertEqual(launches(watch, every: 300).0, 300)
-    // `cooldownSeconds` の明けを待って続くのは、利用者が決めた頻度。
     XCTAssertEqual(launches(cooled, every: 300, mayBeOwnChange: true).0, 300)
   }
 
@@ -153,7 +150,6 @@ final class EventTriggerStateTests: XCTestCase {
       [true, false, false, false, true])
   }
 
-  /// 入れ子が 64 段を超える付帯情報で起動すると、その実行を履歴から読み戻せない。
   func testAWatchPayloadNestedToTheLimitCanBeReadBack() throws {
     func payload(_ levels: Int) throws -> JSONValue? {
       let json = String(repeating: "[", count: levels) + String(repeating: "]", count: levels)

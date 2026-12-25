@@ -4,8 +4,6 @@ import XCTest
 @testable import Orbe
 
 extension RootFilesWritesTests {
-  /// 競合が残っている間は、どの中身のコミットも何も書かずに「競合が残っている」で断る——先にステージする行を渡しても
-  /// ステージしない（merge のコミットに関係の無い変更が混ざらない）。
   func testCommitsRefuseWhileConflictsRemainAndWriteNothing() throws {
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "side"]).isSuccess)
     try repo.write("a.txt", "side\n")

@@ -1,6 +1,5 @@
 import Foundation
 
-/// 設定パレット「リポジトリの信頼」「プラグイン」「ローカル単発」サブパレットと root 要約の日英辞書。
 extension L10n {
   static let harnessExtensionsTable: [L10nKey: (ja: String, en: String)] =
     commonTable.merging(repositoryTrustTable) { a, _ in a }.merging(pluginsTable) { a, _ in a }

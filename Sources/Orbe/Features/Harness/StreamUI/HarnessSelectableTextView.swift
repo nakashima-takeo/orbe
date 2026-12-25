@@ -1,9 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// ハーネス Assistant 本文・コードブロック・diff 本文共用の読み取り専用 TextKit 1 `NSTextView` 基盤。
-/// ビューあたり `NSLayoutManager` 1 本・2 スロット計測キャッシュ・ブリード透過 `hitTest`・
-/// プレーンテキスト限定コピー・キャレット最小再描画・外観追従・非アクティブ選択クリアを担う。
 class HarnessSelectableTextView: NSTextView {
   enum WrapMode: Equatable {
     case wrapped
@@ -19,7 +16,6 @@ class HarnessSelectableTextView: NSTextView {
     static let zero = Bleed()
   }
 
-  /// `attributedString`・`baseFont`・`lineHeight` は倍率を掛けた後の値。
   struct ContentConfiguration {
     let attributedString: NSAttributedString
     let baseFont: NSFont
@@ -31,10 +27,8 @@ class HarnessSelectableTextView: NSTextView {
     let endsWithCodeChip: Bool
   }
 
-  /// CoreText / TextKit 1 の `greatestFiniteMagnitude` 座標溢れを避ける無限幅の代替値。
   static let unconstrainedWidth: CGFloat = 10_000_000
 
-  /// 右クリックメニューの「回答をコピー」。確定した回答の外では `nil`。
   var responseCopy: HarnessResponseCopy?
   var localization = LocalizationStore(language: .systemDefault)
 
@@ -55,12 +49,9 @@ class HarnessSelectableTextView: NSTextView {
     let size: CGSize
   }
 
-  /// 最後に反映した入力。`NSTextStorage` は字形の無い文字の `.font` を代替フォントへ補正して
-  /// 入力と一致しなくなるため、同一内容の判定にはこちらを使う。
   private var appliedSource: NSAttributedString?
   private var unspecifiedCache: (revision: UInt64, size: CGSize)?
   private var constrainedCache: ConstrainedSizeCache?
-  /// 最後に検索の一致を求めたときの語と内容。
   private var searched: (needle: String, revision: UInt64) = ("", 0)
   var searchFragment: HarnessSearchFragmentID?
 
@@ -101,8 +92,6 @@ class HarnessSelectableTextView: NSTextView {
     focusRingType = .none
   }
 
-  /// 内容・書式・レイアウト設定に実差分があるときだけストレージを更新する（点滅では触らない）。
-  /// 実差分を適用した場合に `true` を返す。
   @discardableResult
   func applyContentIfNeeded(_ config: ContentConfiguration) -> Bool {
     let same =
@@ -180,8 +169,6 @@ class HarnessSelectableTextView: NSTextView {
       container.size = NSSize(width: targetWidth, height: .greatestFiniteMagnitude)
     }
   }
-
-  // MARK: - Sizing
 
   func fittingSize(for proposal: ProposedViewSize) -> CGSize {
     if wrapMode == .unwrapped {
@@ -273,8 +260,6 @@ class HarnessSelectableTextView: NSTextView {
     return size
   }
 
-  // MARK: - Drawing & Appearance
-
   override func draw(_ dirtyRect: NSRect) {
     super.draw(dirtyRect)
     if let container = textContainer {
@@ -288,8 +273,6 @@ class HarnessSelectableTextView: NSTextView {
     needsDisplay = true
   }
 
-  // MARK: - Bleed Hit-Test Passthrough
-
   override func hitTest(_ point: NSPoint) -> NSView? {
     guard !isHidden, frame.contains(point) else { return nil }
     let localPoint = convert(point, from: superview)
@@ -300,10 +283,7 @@ class HarnessSelectableTextView: NSTextView {
     logicalBounds.contains(localPoint)
   }
 
-  /// 点の下のリンクに対する右クリックメニューの項目。
   func linkMenuItems(at localPoint: NSPoint) -> [ActionMenu.Item] { [] }
-
-  // MARK: - Plain-Text Copy & Selection Lifecycle
 
   override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
     [.string]
@@ -358,7 +338,6 @@ class HarnessSelectableTextView: NSTextView {
 }
 
 extension HarnessSelectableTextView {
-  /// 検索の一致を塗り直す。内容の反映の後に呼ぶ。文字の属性・寸法・選択には触れず、現在の一致の文字色だけを表示の上で替える。
   func applySearchHighlight(_ highlight: HarnessSearchHighlight?) {
     let needle = highlight?.needle ?? ""
     let isStale = searched != (needle, contentRevision)

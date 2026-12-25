@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-/// 起動時に優先順の次候補へフォールバックする使用率のしきい値（`100` は上限到達時のみ）。
 enum HarnessFallbackThreshold: Int, CaseIterable, Equatable, Sendable {
   case limitOnly = 100
   case percent95 = 95
@@ -10,7 +9,6 @@ enum HarnessFallbackThreshold: Int, CaseIterable, Equatable, Sendable {
 
   static let defaultValue: Self = .limitOnly
 
-  /// 設定パレットでの循環順（100% → 95% → 90% → 85% → 100%）。
   var nextCycled: Self {
     let all = Self.allCases
     let index = all.firstIndex(of: self) ?? 0
@@ -34,7 +32,6 @@ extension HarnessFallbackThreshold: SettingConvertible {
   var settingValue: SettingValue { .int(rawValue) }
 }
 
-/// 定額枠の上限到達後に従量課金枠を使うかの方針。
 enum HarnessOveragePolicy: String, CaseIterable, Equatable, Sendable {
   case never
   case afterPlan = "after-plan"
@@ -62,7 +59,6 @@ extension HarnessOveragePolicy: SettingConvertible {
   var settingValue: SettingValue { .string(rawValue) }
 }
 
-/// フォールバック優先順の 1 要素（具体的な CLI とモデルの組。モデルは非空必須）。
 struct HarnessFallbackCandidate: Equatable, Hashable, Sendable {
   let kind: HarnessAgentKind
   let model: String
@@ -70,42 +66,34 @@ struct HarnessFallbackCandidate: Equatable, Hashable, Sendable {
   static let maxChainCount = 64
 }
 
-/// フォールバック優先順・役割優先順の保存先。
 enum HarnessFallbackScope: Equatable, Hashable, Sendable {
   case global
   case workspace(UUID)
 }
 
-/// 優先順の由来。
 enum HarnessFallbackPrioritySource: Equatable, Sendable {
   case workspaceOverride(UUID)
   case global
-  /// 役割専用の優先順が無く、全体のフォールバック優先順を使う。
   case inheritedGlobalFallback
   case unset
 }
 
-/// 全体のフォールバック優先順の解決結果。
 struct HarnessResolvedFallbackPriority: Equatable, Sendable {
   let effective: [HarnessFallbackCandidate]
   let source: HarnessFallbackPrioritySource
   let globalChain: [HarnessFallbackCandidate]
-  /// `nil` はグローバル継承、空配列は空の上書き。
   let workspaceOverride: [HarnessFallbackCandidate]?
 
   static let unset = HarnessResolvedFallbackPriority(
     effective: [], source: .unset, globalChain: [], workspaceOverride: nil)
 }
 
-/// 役割のフォールバック優先順の解決結果。
 struct HarnessResolvedRoleFallbackPriority: Equatable, Sendable {
   let effectiveChain: [HarnessFallbackCandidate]
   let source: HarnessFallbackPrioritySource
   let globalRoleChain: [HarnessFallbackCandidate]
-  /// `nil` は未上書き、空配列は空の上書き（全体のフォールバック優先順を使う）。
   let workspaceRoleOverride: [HarnessFallbackCandidate]?
 
-  /// 役割専用の優先順から解決したか（空なら全体順の継承または呼び出し元の継承）。
   var isRoleSpecific: Bool {
     switch source {
     case .workspaceOverride, .global: true
@@ -114,8 +102,6 @@ struct HarnessResolvedRoleFallbackPriority: Equatable, Sendable {
   }
 }
 
-/// 定額プール単位の温存状態の主キー。SQLite の `BINARY` 主キー照合と一致させるため、等価性とハッシュを
-/// 生 UTF-8 バイト列で定義する。
 struct HarnessQuotaPoolKey: Equatable, Hashable, Sendable {
   let kind: HarnessAgentKind
   let poolId: String
@@ -134,7 +120,6 @@ struct HarnessQuotaPoolKey: Equatable, Hashable, Sendable {
 
   static let maxPoolIdScalars = 128
 
-  /// 非空・前後空白なし・最大 128 スカラー・制御文字や不可視文字なし・従量課金枠 ID ではない。
   static func isValidPoolId(_ value: String) -> Bool {
     let scalars = value.unicodeScalars
     guard !scalars.isEmpty, scalars.count <= maxPoolIdScalars,
@@ -150,22 +135,18 @@ struct HarnessQuotaPoolKey: Equatable, Hashable, Sendable {
   }
 }
 
-/// 直近に手動で選んだ CLI とモデル（`model == nil` は CLI 既定）。
 struct HarnessManualSelection: Equatable, Sendable {
   let kind: HarnessAgentKind
   let model: String?
 }
 
-/// フォールバックの判定材料が変わった理由。
 enum HarnessFallbackPolicyChangeReason: Equatable, Sendable {
   case config(HarnessConfigChangeKind)
   case usage(HarnessAgentKind)
   case settings
-  /// アダプタが使えるかどうか、または起動するアダプタが変わった CLI。
   case adapterConfiguration(Set<HarnessAgentKind>)
 }
 
-/// フッター帯・Usage・`⌘M`・設定パレットが 1 つだけ購読する、フォールバック判定材料の変更リビジョン。
 @MainActor
 @Observable
 final class HarnessFallbackPolicySignals {

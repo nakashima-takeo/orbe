@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// CompletionLegacyCleanup（旧 managed block の除去）と accept 系純ロジック
-/// （applyChoice・insertText・isRedundantSoleChoice）を検証する。ユーザ資産編集の安全性
-/// （block 外不可侵・除去）とトークン置換の契約を担保する。
-/// shim（ZDOTDIR interposition）の契約は CompletionShimTests が持つ。
-/// エンジン（prebuilt JS バンドル）の契約は CompletionEngineTests が持つ。
 final class CompletionTests: OrbeTestCase {
   private var dir: URL!
   private var zshrc: URL!
@@ -21,11 +16,7 @@ final class CompletionTests: OrbeTestCase {
 
   private func read() -> String { (try? String(contentsOf: zshrc, encoding: .utf8)) ?? "" }
 
-  // MARK: - CompletionLegacyCleanup
-
   func testZshrcURLResolvesUserZdotdirBehindShim() throws {
-    // 起動処理が shim を据えた後の GUI プロセス env: ZDOTDIR は Orbe の shim dir を指すので除去先にせず、
-    // ORBE_USER_ZDOTDIR が指すユーザーの dir の .zshrc を除去先にする（旧 install が書いた場所）。
     let shim = dir.appendingPathComponent("shim")
     try FileManager.default.createDirectory(at: shim, withIntermediateDirectories: true)
     try Data().write(to: shim.appendingPathComponent("orbe-completion.zsh"))
@@ -35,7 +26,6 @@ final class CompletionTests: OrbeTestCase {
       CompletionLegacyCleanup.zshrcURL.path, user.appendingPathComponent(".zshrc").path)
   }
 
-  /// 旧 install が書いていた形（前置空行 1 つ＋マーカー対）を再現する。
   private let legacyBlock = """
 
     # >>> orbe completion >>>
@@ -57,10 +47,7 @@ final class CompletionTests: OrbeTestCase {
     XCTAssertEqual(read(), original, "block 外は一切触らない")
   }
 
-  // MARK: - accept（現在トークン置換の純ロジック）
-
   func testApplyReplacesCurrentToken() {
-    // "git st" の現在トークン st（4..<6）を status へ置換し、素の候補なので末尾へ空白を補う。
     let r = SurfaceView.applyChoice(
       buffer: "git st", replaceStart: 4, replaceEnd: 6, insert: "status", appendSpace: true)
     XCTAssertEqual(r.buffer, "git status ")
@@ -68,9 +55,6 @@ final class CompletionTests: OrbeTestCase {
   }
 
   func testApplyUsesScalarOffsetsWithCombiningMarks() {
-    // "café x"（café は NFD: e + U+0301）はコードポイント 7・書記素 6。zsh/engine は scalar 単位で
-    // 末尾トークン "x"（replaceStart=6, replaceEnd=7）を渡す。書記素配列だと end が 6 に潰れて
-    // "x" を置換できず "café xyy" になる。scalar 単位なら正しく "café yy"・cursor=8。
     let r = SurfaceView.applyChoice(
       buffer: "cafe\u{0301} x", replaceStart: 6, replaceEnd: 7, insert: "yy", appendSpace: false)
     XCTAssertEqual(r.buffer, "cafe\u{0301} yy")
@@ -78,31 +62,23 @@ final class CompletionTests: OrbeTestCase {
   }
 
   func testApplyKeepsSuffixAfterCursor() {
-    // カーソルは "git co" 直後（範囲 4..<6）。後続 " -m x" が既に空白始まりなので空白は足さない。
     let r = SurfaceView.applyChoice(
       buffer: "git co -m x", replaceStart: 4, replaceEnd: 6, insert: "commit", appendSpace: true)
     XCTAssertEqual(r.buffer, "git commit -m x")
     XCTAssertEqual(r.cursor, 10)
   }
 
-  // MARK: - insertText（Enter 確定で末尾 / を落とす純ロジック）
-
   func testInsertTextDropsTrailingSlashOnEnter() {
-    // Enter（advance=false）は folder の末尾 / を落とし `src` の形で確定する。
     XCTAssertEqual(SurfaceView.insertText("src/", advance: false), "src")
   }
 
   func testInsertTextKeepsTrailingSlashOnTab() {
-    // Tab（advance=true）は次階層へ潜れるよう末尾 / を保つ。
     XCTAssertEqual(SurfaceView.insertText("src/", advance: true), "src/")
   }
 
   func testInsertTextKeepsBareRootSlash() {
-    // 単独 /（ルート）は落とさず空文字化しない（安全弁）。
     XCTAssertEqual(SurfaceView.insertText("/", advance: false), "/")
   }
-
-  // MARK: - isRedundantSoleChoice（一択かつ完全一致で popup を閉じる純ロジック）
 
   private func choice(_ value: String, insertValue: String? = nil, type: String? = nil)
     -> CompletionChoice
@@ -111,28 +87,21 @@ final class CompletionTests: OrbeTestCase {
   }
 
   func testRedundantSoleChoiceExactMatch() {
-    // 一択 value=="pull" × token=="pull" → 冗長（打ち切り済み）なので閉じる。
     XCTAssertTrue(SurfaceView.isRedundantSoleChoice([choice("pull")], tokenText: "pull"))
   }
 
   func testRedundantSoleChoiceMultipleStaysOpen() {
-    // 複数候補はいずれか完全一致でも閉じない（選ぶ余地が残る）。
     XCTAssertFalse(
       SurfaceView.isRedundantSoleChoice([choice("pull"), choice("push")], tokenText: "pull"))
   }
 
   func testRedundantSoleChoiceFolderUsesInsertText() {
-    // folder は insertValue=="src/" を insertText で "src" に均してから比較 → token=="src" で閉じる。
     XCTAssertTrue(
       SurfaceView.isRedundantSoleChoice(
         [choice("src", insertValue: "src/", type: "folder")], tokenText: "src"))
   }
 
   func testRedundantSoleChoicePathPrefixComparesFullInsertValue() {
-    // パス途中の一択候補（value=="main.swift" / insertValue=="sub/main.swift"）は、比較相手が
-    // ディレクトリ接頭辞込みの完全形。生バッファのトークン全域なら「打ち切り済み」と判定され、
-    // basename だけの照合トークンでは判定されない——これは「accept してもバッファが変わらないか」の
-    // 判定であって照合ではない、という分界を式として固定する。
     let sole = [choice("main.swift", insertValue: "sub/main.swift", type: "file")]
     XCTAssertTrue(
       SurfaceView.isRedundantSoleChoice(sole, tokenText: "sub/main.swift"),
@@ -143,7 +112,6 @@ final class CompletionTests: OrbeTestCase {
   }
 
   func testRedundantSoleChoiceIsCaseSensitive() {
-    // value は spec の正規名。大小違いの入力は不一致＝閉じない（engine の大小無視とは別契約・安全側）。
     XCTAssertFalse(SurfaceView.isRedundantSoleChoice([choice("pull")], tokenText: "PULL"))
   }
 }

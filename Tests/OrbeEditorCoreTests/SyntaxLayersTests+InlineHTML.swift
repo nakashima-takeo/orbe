@@ -3,12 +3,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// Markdown の段落の中の HTML のタグは、段落ごとに 1 本の構文木——閉じタグも開きタグと対になって色が付き、別の段落の
-/// タグとは対にならない。
-///
-/// 壊れると何が起きるか。`<kbd>⌘</kbd>` の閉じタグの名前が色無しになる（閉じタグだけの断片は HTML として解けない）。
-/// 段落をまたいでタグが対になり、別の段落の閉じタグに色が付く。どちらも編集を追う側と新しく解く側が同じ誤りを持つので、
-/// 乱択は緑のまま。
 extension SyntaxLayersTests {
   func testEveryInlineTagOfAParagraphIsColored() throws {
     let source = "a <kbd>⌘</kbd> + <kbd>K</kbd> and\n<b>x</b> end\n"
@@ -25,8 +19,6 @@ extension SyntaxLayersTests {
     XCTAssertNil(role(of: "b> z", in: source, layers), "別の段落の閉じタグは対にならない")
   }
 
-  /// 段落の中と前を編集しても（タグの間・段落の頭・前の段落・タグを足す・閉じタグの貼り直し）、閉じタグの色は追った
-  /// 役割の並びに残り、新しく開いた色と揃う。
   func testInlineTagsKeepTheirColorThroughEdits() throws {
     let rules = try XCTUnwrap(registry.rules(for: SyntaxLanguage.markdown))
     let source = "# T\n\n押すキーは <kbd>⌘</kbd> です\n\nnext\n"
@@ -55,8 +47,6 @@ extension SyntaxLayersTests {
     }
   }
 
-  /// 開きタグと閉じタグが格子の切れ目をはさむ段落。束ねた層の部分は格子の目ごとに問い直すので、切れ目の両側で問い直しても層を
-  /// 作り直し続けず、作り直しは止まる。
   func testAParagraphWhoseTagsStraddleABlockSettles() throws {
     let rules = try XCTUnwrap(registry.rules(for: SyntaxLanguage.markdown))
     let filler = String(repeating: "x", count: SyntaxLayers.block * 2)

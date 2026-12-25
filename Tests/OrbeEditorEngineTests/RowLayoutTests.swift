@@ -3,12 +3,9 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 縦の並びの式——文書の行と差し込みの塊の y、y にある項目、縦の端。壊れると、差し込みのある面で本文・行番号・キャレット・
-/// 当たりが別の行の位置に出る、差し込みの無い面の位置が 1 画素でもずれる。
 final class RowLayoutTests: XCTestCase {
   private let lineHeight = 18.0
 
-  /// 境 2 に 2 行、境 5 に絵の差し込み（30pt）、最終行（10 行）の後に 1 行。
   private func layout() -> RowLayout {
     var rows = RowLayout(lineHeight: lineHeight)
     rows.replace(
@@ -20,7 +17,6 @@ final class RowLayoutTests: XCTestCase {
     return rows
   }
 
-  /// 差し込みが無ければ、どの式も `行 × 行高` と同じ浮動小数の値を返す（差し込みの無い面の位置と画素は変わらない）。
   func testWithoutInsertionsEveryFormulaIsRowTimesLineHeight() {
     let rows = RowLayout(lineHeight: lineHeight)
     for row in [0, 1, 7, 999] {
@@ -54,8 +50,6 @@ final class RowLayoutTests: XCTestCase {
     XCTAssertEqual(rows.blocks(from: 2 * 18 + 36, to: rows.y(ofLine: 5)), 1..<2)
   }
 
-  /// 位置の上端に面を置いて読み直すと同じ位置に戻る——最終行の後の塊の中でも、行高の整数倍でない絵の差し込みの頭とその
-  /// 下の行で表示の単位から y へ丸めても（化けると、面を作り直すたびに見えている位置が上へずれる）。
   func testAPositionSurvivesTheRoundTripThroughY() {
     let rows = layout()
     let positions =
@@ -70,8 +64,6 @@ final class RowLayoutTests: XCTestCase {
     }
   }
 
-  /// 読んでいた所に変換して戻すと、同じ位置に戻る（壊れると、差分の削除行の途中を読んでほかの画面へ移り、戻ったときに行の頭へ
-  /// 飛ぶ）。
   func testAPositionSurvivesTheRoundTripThroughTheReadingPosition() {
     let text = TextRope(
       Array(repeating: String(repeating: "x", count: 30), count: 10).joined(separator: "\n"))
@@ -101,8 +93,6 @@ final class RowLayoutTests: XCTestCase {
     }
   }
 
-  /// 行の途中に本文でない字を差し込んだ行の段を読んでいても、読んでいた所は本文の字を指し、戻すと同じ段に戻る（壊れると、
-  /// インラインの diff からほかの画面へ移ったとき、消えた字の数だけ後ろの字が上端に来る）。
   func testTheReadingPositionSkipsTheInsertedCharacters() {
     let text = TextRope(
       Array(repeating: String(repeating: "x", count: 30), count: 3).joined(separator: "\n"))
@@ -130,9 +120,6 @@ final class RowLayoutTests: XCTestCase {
     XCTAssertEqual(rows.position(ofReading: reading, in: text), position, "同じ段に戻る")
   }
 
-  /// 差し込んだ行だけを数えた座標は、同じ境の絵の差し込みの高さに依らず同じ差し込んだ行を指し、位置との行き来で戻る。絵の
-  /// 差し込みの中の位置は、その下の差し込んだ行の頭になる（壊れると、スレッドを置いた削除行の塊の中で面を作り直したとき、
-  /// 先頭が絵の高さの段数だけ前の削除行へずれる）。
   func testALineRowCountsOnlyTheInsertedLinesOfTheBlock() {
     var rows = RowLayout(lineHeight: lineHeight)
     rows.replace(
@@ -158,7 +145,6 @@ final class RowLayoutTests: XCTestCase {
       rows.position(ofLineRow: LineRow(line: 4, offset: -1)), RowPosition(line: 4, offset: -1))
   }
 
-  /// 行高で割り切れない高さの絵の差し込みがあっても、差し込んだ行だけを数えた座標は浮動小数の誤差で隣の行に化けない。
   func testALineRowSurvivesFractionalZoneHeights() {
     for heights in [[40.0], [96, 125.4]] {
       var rows = RowLayout(lineHeight: lineHeight)
@@ -178,7 +164,6 @@ final class RowLayoutTests: XCTestCase {
     }
   }
 
-  /// 縦の端は最後の項目の上端——最終行の後の塊があれば、その最後の行。
   func testTheEndIsTheTopOfTheLastItem() {
     let rows = layout()
     XCTAssertEqual(rows.lastTop(lineCount: 10), 10 * 18 + 36 + 30)
@@ -189,7 +174,6 @@ final class RowLayoutTests: XCTestCase {
       rows.item(atY: rows.totalHeight(lineCount: 10)), .line(10, segment: 0), "最後の項目より下")
   }
 
-  /// 最終行の後の絵の差し込みが行より高ければ、端はその下端の 1 行が最上段に来る所——絵の差し込みの下側まで送れる。
   func testTheEndReachesTheBottomOfATallTrailingZone() {
     var rows = RowLayout(lineHeight: lineHeight)
     rows.replace(
@@ -200,8 +184,6 @@ final class RowLayoutTests: XCTestCase {
     XCTAssertEqual(rows.lastTop(lineCount: 10) + lineHeight, rows.totalHeight(lineCount: 10))
   }
 
-  /// 文書の行の区間は始まりの行から次の区間の前までを指し、もう一方の番号は区間の始まりからの差で数える。番号の最大は、
-  /// 差し込んだ行・途中の区間の終わり・最後の区間の最終行のどれからでも取る（2 列の面の左の列の幅になる）。
   func testLineSpansIndexTheLinesAndTheLargestOtherNumber() {
     var rows = RowLayout(lineHeight: lineHeight)
     let inserted = RowLayout.Block(line: 4, content: .lines([InsertedLine(line: 99)]))
@@ -224,10 +206,6 @@ final class RowLayoutTests: XCTestCase {
     XCTAssertEqual(rows.otherNumberMax(lineCount: 9), 100, "最後の区間に行が無い")
   }
 
-  /// 折り返す並びでは、差し込んだ行も段を持ち、塊の高さは段の合計 × 行高（何も指さない差し込んだ行は 1 段）。y にある行と
-  /// 段・印の行の上端と下端・差し込んだ行だけを数えた座標との行き来は、段で数える。折り返しを外せば、塊の高さは行の数 ×
-  /// 行高に戻り、絵の差し込みの高さだけを置き直しても、差し込んだ行の段は引き継ぐ（壊れると、折り返した削除行の下の行が
-  /// 重なる・ポインタの下と違う削除行に印が出る・面を作り直すと削除行の途中の段を読んでいた位置が飛ぶ）。
   func testInsertedLinesOfAWrappingLayoutHaveSegments() {
     let threeSegments = WrappedLine(starts: [10, 20], indent: 0, ends: [11, 21])
     var rows = RowLayout(lineHeight: lineHeight)

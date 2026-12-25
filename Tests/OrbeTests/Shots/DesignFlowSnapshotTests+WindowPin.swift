@@ -5,9 +5,6 @@ import XCTest
 @testable import Orbe
 
 extension DesignFlowSnapshotTests {
-  /// 主窓の最前面固定: 実 `WindowController` の ⌘⇧P のコマンドで、縁・外側の光・固定した瞬間のフラッシュが現れる過程を撮る
-  /// （dark / light × 前面 / 退いた姿）。光は別の窓に出るので、実際に描画する光の画像を主窓の画像の背後に重ねる。macOS の標準の影は
-  /// 写らない。
   func testWindowPin() throws {
     for dark in [true, false] {
       let stage = try WindowPinFlowStage(size: NSSize(width: 760, height: 460), dark: dark)
@@ -57,7 +54,6 @@ private final class WindowPinFlowStage {
       ])
     try JSONEncoder().encode(state).write(to: try XCTUnwrap(WorkspacePersistence.fileURL))
 
-    // 窓の角丸に沿う縁を実物どおりに描かせるため、主窓と同じスタイルの窓に載せる。
     window = OrbeWindowFake(
       contentRect: NSRect(origin: .zero, size: size),
       styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
@@ -86,7 +82,6 @@ private final class WindowPinFlowStage {
   }
 
   func capture(_ index: Int, _ label: String, dir: URL) throws {
-    // 信号機と角丸の切り抜きは、中身のビューではなく窓のフレームビューが持つ。
     let frame = try XCTUnwrap(window.contentView?.superview)
     let shot = try XCTUnwrap(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
     frame.cacheDisplay(in: frame.bounds, to: shot)

@@ -1,8 +1,6 @@
 import Foundation
 
-/// 権限申請カードの見出し・補足タイトル・確認材料ラベルを導く純関数群。
 enum HarnessPermissionPresentation {
-  /// プレビュー面へ表示する確認材料（空の `.text` を除く）。
   static func visibleContent(for permission: HarnessPermissionInquiry) -> [HarnessACPToolContent] {
     permission.content.filter { block in
       switch block {
@@ -12,7 +10,6 @@ enum HarnessPermissionPresentation {
     }
   }
 
-  /// 種別と確認材料から導く自然文見出しキー。未知文字列は汎用見出しへ丸める。
   static func headingKey(kind: String?, hasDiff: Bool) -> L10nKey {
     let normalized = kind?.lowercased()
     if hasDiff && normalized == "execute" { return .harnessPermissionHeadingEditAndExecute }
@@ -28,8 +25,6 @@ enum HarnessPermissionPresentation {
     }
   }
 
-  /// `headingKey(kind:hasDiff:)` が実際に専用見出しへ反映した `kind` のみ返す（見出しへ丸められた未知種別や
-  /// `hasDiff == true` 時の `"delete"` 等は `nil` とし、補足タイトルの誤隠蔽を防ぐ）。
   private static func reflectedHeadingKind(kind: String?, hasDiff: Bool) -> String? {
     guard let normalized = kind?.lowercased() else { return nil }
     if hasDiff {
@@ -50,7 +45,6 @@ enum HarnessPermissionPresentation {
     return headingKey(kind: permission.kind, hasDiff: hasDiff)
   }
 
-  /// 確認材料と厳密重複しない `permission.title`（無害化・全文保持）。確認材料が無い場合は常に返す。
   static func supplementaryTitle(
     for permission: HarnessPermissionInquiry,
     visibleContent: [HarnessACPToolContent]

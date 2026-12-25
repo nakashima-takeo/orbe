@@ -5,10 +5,8 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の並び——区画を上から隙間なく積み、1 本のスクロールで一緒に動かし、1 枚に描く。
 @MainActor
 final class SurfaceStackTests: EngineTestCase {
-  /// 行の高さ（見本の見え方）。
   private let line = 18.0
 
   func testSectionsStackInOrderWithoutGaps() throws {
@@ -40,7 +38,6 @@ final class SurfaceStackTests: EngineTestCase {
     XCTAssertEqual(b.surface.scrollPosition.y, 30 - (3 * line + 50), accuracy: 0.001)
   }
 
-  /// 並びから外した面は、どの置き場にも載らず（描かれず）、見えている範囲が空になる。
   func testRemovedSurfaceIsPlacedNowhere() throws {
     let stacked = try makeStack()
     let (stack, a) = (stacked.stack, stacked.a)
@@ -50,8 +47,6 @@ final class SurfaceStackTests: EngineTestCase {
     XCTAssertEqual(a.surface.viewport, .empty)
   }
 
-  /// 並びから外している間に並びの外観が変われば、載せ直した面は今の外観の色で描かれる（載ったまま外観の変化を受けた同じ本文の
-  /// 面と同じ絵になる）。
   func testASurfaceMountedAgainDrawsInTheStacksCurrentAppearance() throws {
     let text = "value value value"
     var style = Self.style()
@@ -82,8 +77,6 @@ final class SurfaceStackTests: EngineTestCase {
     XCTAssertEqual(firstLine(shot, 0), firstLine(shot, bTop))
   }
 
-  /// 載ったままの並びの倍率が変われば、区画の上端を今の倍率の画素で数え直す——画素の数への丸めが倍率で変わる高さの絵の区画を
-  /// 並べて描いた後に倍率を変えても、最初からその倍率で作った並びと同じ絵になる。
   func testAStackDrawnAgainAtANewScaleMatchesOneBuiltAtThatScale() throws {
     let size = CGSize(width: 200, height: 200)
     let colors = [
@@ -112,9 +105,6 @@ final class SurfaceStackTests: EngineTestCase {
     XCTAssertEqual(shot.bytes, fresh.bytes)
   }
 
-  // MARK: - 足場
-
-  /// 撮った絵の、縦の範囲 `y`（pt）の左半分の画素。
   private static func leftHalf(of shot: PixelShot, y: Range<Double>) -> [UInt8] {
     let rowBytes = shot.width * 4
     let rows = Int(y.lowerBound * 2)..<Int(y.upperBound * 2)
@@ -128,7 +118,6 @@ final class SurfaceStackTests: EngineTestCase {
   }
 }
 
-/// 並びと、区画 0 と区画 2 に載せた面（区画 1 は高さ 50 の空き）。
 struct Stacked {
   let stack: MetalSurfaceStack
   let a: EngineTestCase.Opened
@@ -137,8 +126,6 @@ struct Stacked {
 
 @MainActor
 extension EngineTestCase {
-  /// 本文 `a` の面・高さ 50 の空き・本文 `b` の面を、幅 800・高さ `height` の並びに積む（面は `wraps` なら折り返し、
-  /// `style` を渡せばその見た目で描く）。
   func makeStack(
     a: String, b: String, height: Double, wraps: Bool = true, style: TextSurfaceStyle? = nil
   ) throws -> Stacked {
@@ -159,8 +146,6 @@ extension EngineTestCase {
     return Stacked(stack: stack, a: a, b: b)
   }
 
-  /// 面 `left` と `right` を、左右の面の区画 1 つの並び（左右の面とも幅 `size.width`、高さ `size.height`）に載せる——2 面は
-  /// 互いの相手になり（左が先に結んだ面）、キーの行き先は右の面。並びはテストの終わりまで持つ。
   @discardableResult
   func stackPair(_ left: MetalTextSurface, _ right: MetalTextSurface, size: CGSize)
     -> MetalSurfaceStack
@@ -181,7 +166,6 @@ extension EngineTestCase {
     return stack
   }
 
-  /// 本文 `text` の面を、並びに載せられる構成（ミニマップを出さない）で、並びに載せずに開く。
   func openForStack(_ text: String, wraps: Bool = true, style: TextSurfaceStyle? = nil) throws
     -> Opened
   {
@@ -192,10 +176,8 @@ extension EngineTestCase {
 }
 
 extension MetalSurfaceStack {
-  /// 出す前の状態を出す。
   func flush() { place.flush() }
 
-  /// 出す前の状態を出し、黒い地に今のコマを描いて撮る。
   func pixelShot() throws -> PixelShot {
     let id = place.id
     flush()
@@ -210,12 +192,10 @@ extension MetalSurfaceStack {
     return PixelShot(bytes: GlyphPixelTests.pixels(image), width: image.width, height: image.height)
   }
 
-  /// 並びの今の位置。
   var position: SIMD2<Double> { place.scroll.peek(at: CACurrentMediaTime()).position }
 }
 
 extension PixelShot {
-  /// 縦の位置 `y`（pt）の横 1 列のどこかに地から離れた色があるか。
   func rowHasInk(_ y: Double) -> Bool {
     stride(from: 0.0, to: Double(width) / 2, by: 0.5).contains { hasInk(CGFloat($0), CGFloat(y)) }
   }

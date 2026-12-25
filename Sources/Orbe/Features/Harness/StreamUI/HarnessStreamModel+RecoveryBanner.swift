@@ -1,7 +1,5 @@
 import Foundation
 
-/// 回復待ち・全候補枯渇の停止の上端バナー。親の回復待ち、子の回復待ち（最も早く回復する子を代表に示す）、
-/// 親の停止の順に 1 つだけ出す。
 extension HarnessStreamModel {
   var liveFallbackBanner: HarnessStreamBanner? {
     if let root = sessions.first(where: { $0.id == rootSessionId }), let wait = root.recoveryWait {
@@ -20,13 +18,11 @@ extension HarnessStreamModel {
     return rootExhaustedStop.map(exhaustedStopBanner)
   }
 
-  /// 表示中の上端バナー。ストリームでは接続のバナー、回復待ち・停止、一時エラーの順に 1 つだけ出す。
   var displayedBanner: HarnessStreamBanner? {
     guard case .stream(let connectionBanner) = screenMode else { return screenMode.banner }
     return connectionBanner ?? liveFallbackBanner ?? transientHandoffBanner
   }
 
-  /// 停止の通知を閉じる。バナーが消えれば、投影の調停がバナー内の焦点を退避する。
   func dismissExhaustedStopBanner() {
     guard rootExhaustedStop != nil else { return }
     let before = captureRuntimeSyncBefore()
@@ -96,7 +92,6 @@ extension HarnessStreamModel {
       dismissAction: .dismissExhaustedStopBanner)
   }
 
-  /// `（最短 42m・回復後に自動再開）`。回復時刻を過ぎていれば `（まもなく再確認）`。
   private func autoResumeSuffix(_ wait: HarnessRecoveryWaitSnapshot) -> HarnessDisplayText {
     guard let at = wait.earliestRecoveryAt else {
       return .key(.harnessBannerRecoveryAutoResumeUnknown)
@@ -106,7 +101,6 @@ extension HarnessStreamModel {
       elapsed: .key(.harnessBannerRecoverySoon))
   }
 
-  /// `（最短 42m）`。回復時刻を過ぎていれば `（まもなく再確認）`。
   private func earliestSuffix(_ wait: HarnessRecoveryWaitSnapshot) -> HarnessDisplayText {
     guard let at = wait.earliestRecoveryAt else { return .raw("") }
     return .remaining(

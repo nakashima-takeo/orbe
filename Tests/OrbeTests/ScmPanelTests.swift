@@ -3,13 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 面ごとのソース管理パネル（実 git）: git 管理外の根の判定・HEAD が push 済みかの追従（隠れていた間の push を含む）・選んだ
-/// 行が区分から抜けたときに選択を外すこと・大きな worktree での行の追従・一括操作と競合。
-///
-/// 壊れると何が起きるか。git 管理外の根で、押しても何も起きないタブの行のツール（再読込・…）と空の変更の列が、説明なしに
-/// 出続ける。端末で push したコミットを amend・取り消しで書き換えられる（force push を持たないので Orbe の中では戻せない）。
-/// ステージした行の選択が区分に無い行を指したまま残る・選択が隣の行へ移って diff が勝手に開く。「すべてステージ」が競合の印の
-/// 残ったファイルを解決済みにする・「すべて破棄」が競合中のファイルを捨てる。
 @MainActor
 final class ScmPanelTests: OrbeTestCase {
   var repo: TempGitRepo!
@@ -25,7 +18,6 @@ final class ScmPanelTests: OrbeTestCase {
     super.tearDown()
   }
 
-  /// パネルを出し、`ready` が成り立つまで待つ。
   func show(until ready: @escaping (ScmPanel) -> Bool, _ message: String) {
     panel = ScmPanel(root: repo.root)
     panel.isLive = true
@@ -37,7 +29,6 @@ final class ScmPanelTests: OrbeTestCase {
     pumpMain(until: { self.panel.control.operations.isEmpty }, timeout: 20, message)
   }
 
-  /// 前の場面のパネルを閉じ、新しい repo にする（最初の場面は setUp の repo のまま）。
   func freshRepo(addingOrigin: Bool) throws {
     if panel != nil {
       panel.isShown = false
@@ -47,8 +38,6 @@ final class ScmPanelTests: OrbeTestCase {
     if addingOrigin { repo.addOrigin() }
   }
 
-  /// git 管理外の根では、根の下のファイルが変わるのを待たずにパネルが管理外と決まる（左の列には「表示できません」の一言だけが出る）。
-  /// `.git` が無い根でも、`.git` はあるが git が解決できない根（指す先が消えた worktree のリンク）でも。
   func testAnUnmanagedRootIsKnownWithoutAnyFileChange() throws {
     let plain = TestScratch.caseDir.appendingPathComponent("plain", isDirectory: true)
     let broken = TestScratch.caseDir.appendingPathComponent("broken", isDirectory: true)
@@ -69,11 +58,7 @@ final class ScmPanelTests: OrbeTestCase {
     }
   }
 
-  /// ステージ（index だけの変化）の間とその後の読み直しの間も、同じ HEAD なら push 済みかを前の値のまま使う——▾ が押せない
-  /// 姿へ点滅しない。
   func testStagingKeepsKnowingWhetherTheHeadIsPushed() throws {
-    // remote の無いリポジトリで確かめる。準備で push すると、remote 追跡 ref の変化が監視を始めた後にも届くことがあり、
-    // 届くと、push 済みかは、読み直すまで「分からない」に戻る。
     try repo.write("c.txt", "c\n")
     show(until: { $0.isHeadPushed == false && $0.changes.changes.count == 1 }, "未 push の HEAD と変更")
 
@@ -85,15 +70,12 @@ final class ScmPanelTests: OrbeTestCase {
         return self.panel.control.operations.isEmpty
       }, timeout: 20, "ステージが終わる")
     XCTAssertTrue(knewWhileStaging, "ステージの間")
-    // index の変化の知らせは、ステージが終わった後に届き、それに続く読み直しもその後になる。
     XCTAssertTrue(
       holds(for: BatchDebounce.maximumDelay + 0.5) { self.panel.isHeadPushed != nil },
       "index の変化の後の読み直し")
     pumpMain(until: { self.panel.changes.staged.map(\.path) == ["c.txt"] }, "c.txt がステージ済みへ")
   }
 
-  /// 自分のコミットの後、新しい HEAD を読み終えたら、その後に届くコミットの ref の変化（HEAD・ローカルのブランチ）では
-  /// push 済みかを分からないに戻さない——remote 追跡 ref が動いていなければ、同じ HEAD の push 済みは変わらない。
   func testOwnCommitDoesNotMakeThePushStateUnknownAgain() throws {
     repo.addOrigin()
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
@@ -116,8 +98,6 @@ final class ScmPanelTests: OrbeTestCase {
     XCTAssertFalse(panel.commitState.canAmend)
   }
 
-  /// 自分の push が終わったその時点から、読み直し終わるまで amend と取り消しは押せない（push は HEAD を動かさないので、前の
-  /// 「未 push」を残すと push したコミットを書き換えられる）。
   func testRightAfterItsOwnPushTheHeadCannotBeRewritten() throws {
     repo.addOrigin()
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
@@ -133,8 +113,6 @@ final class ScmPanelTests: OrbeTestCase {
     pumpMain(until: { self.panel.isHeadPushed == true }, "push 済みと読む")
   }
 
-  /// 隠れている間に根のサービスが離され、その間に端末で push していても、出し直した直後（握り直したサービスが git 管理下と
-  /// 分かる前）から amend と取り消しは押せない。
   func testAHeadPushedWhileThePanelWasHiddenCannotBeRewrittenRightAfterItReappears() throws {
     repo.addOrigin()
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
@@ -153,8 +131,6 @@ final class ScmPanelTests: OrbeTestCase {
     XCTAssertFalse(panel.commitState.canUndo)
   }
 
-  /// 選んだ行がステージで区分から抜けたら、選択を外し、diff は開かない（隣の行へ選択を移さない）。区分を移った行を追うのは
-  /// pane の働き。
   func testStagingTheSelectedRowClearsTheSelectionWithoutOpening() throws {
     for name in ["x1.txt", "x2.txt"] { try repo.write(name, "x\n") }
     show(until: { $0.changes.changes.count == 2 }, "変更の行")
@@ -173,7 +149,6 @@ final class ScmPanelTests: OrbeTestCase {
     XCTAssertEqual(panel.selection, .allChanges, "「すべての変更」行は区分の中身が替わっても選択が外れない")
   }
 
-  /// 大きな変更（数千件）のある worktree でも、行と件数は最新の status に追いつく。
   func testRowsCatchUpWithTheLatestStatusOnALargeWorktree() throws {
     let untracked = 5000
     for index in 0..<untracked { try repo.write("u/\(index).txt", "u\n") }
@@ -194,7 +169,6 @@ final class ScmPanelTests: OrbeTestCase {
     settle(changes: untracked - 2, "パネルでコミットした後")
   }
 
-  /// HEAD のコミットをグラフが読み終え、行と件数がステージ済み 0・変更 `changes` 件に揃うまで待つ。
   private func settle(changes: Int, _ message: String) {
     pumpMain(
       until: {
@@ -204,7 +178,6 @@ final class ScmPanelTests: OrbeTestCase {
       }, timeout: 20, message)
   }
 
-  /// 「すべて破棄」「すべてステージ」は競合中のファイルを含めない（競合の行は 1 行ずつステージで解決済みにする）。
   func testBulkActionsLeaveConflictedFilesAlone() throws {
     try repo.write("b.txt", "b\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)

@@ -1,20 +1,16 @@
 import AppKit
 import OrbeEditorCore
 
-/// Changes 差分の操作ガター（幅 52pt）の見た目構成とアイコン `NSImage` キャッシュ。
 @MainActor
 enum DiffActionGutter {
-  /// ガター塗りの添字（`ActionGutter.fills`）。
   nonisolated static let stagedFill = 0
   nonisolated static let selectedFill = 1
 
-  /// ガターボタンスタイルの添字（`ActionGutter.buttons`）。
   nonisolated static let discard = 0
   nonisolated static let stage = 1
   nonisolated static let stageSelected = 2
   nonisolated static let unstage = 3
 
-  /// 操作ガター構成。アイコン参照を固定するため 1 度だけ生成する。
   static let gutter = ActionGutter(
     width: Theme.Layout.editorDiffActionGutter,
     lineColor: Theme.Color.editorDiffGutterLine,

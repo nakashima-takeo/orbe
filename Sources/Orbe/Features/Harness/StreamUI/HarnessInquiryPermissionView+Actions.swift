@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 許可型確認カードの下端応答行（動的 3 段ボタン＋外側キーボード選択輪郭・右端自動許可リンク・選択肢 0 件時中断ボタン）。
 struct HarnessInquiryPermissionActionsView: View {
   let inquiryId: String
   let options: [HarnessACPPermissionOption]

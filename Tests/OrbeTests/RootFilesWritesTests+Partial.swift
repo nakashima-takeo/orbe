@@ -5,8 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `RootFiles` 経由の部分ステージ・解除・破棄（実 git）——直列キュー（FIFO）・キャンセル手段・
-/// 完了時点での最新 status・版スナップショット連携。
 extension RootFilesWritesTests {
   func testPartialStageUnstageAndDiscardFlowThroughRootFiles() throws {
     try repo.write("p.txt", "1\n2\n3\n4\n5\n")
@@ -29,7 +27,6 @@ extension RootFilesWritesTests {
     else { return XCTFail("版スナップショットは .text を期待") }
     let digest = Data(SHA256.hash(data: try Data(contentsOf: repo.url("p.txt"))))
 
-    // 部分ステージ: 完了時点で status は MM（ステージ済み＋未ステージ）へ追いついている。
     let staged = finish(files) {
       files.stagePartial(
         GitPartialStage(
@@ -42,7 +39,6 @@ extension RootFilesWritesTests {
       staged.statusAtCompletion?.entries["p.txt"],
       GitStatus.Entry(staged: .modified, unstaged: .modified))
 
-    // 版の取り直しを待って、部分破棄（2 つ目のハンク）→ 完了時点で status は M. になる。
     pumpMain(
       until: {
         if case .text("1\nTWO\n3\n4\n5\n", _) = files.versionSnapshot(of: indexVer) { return true }
@@ -63,7 +59,6 @@ extension RootFilesWritesTests {
       discarded.statusAtCompletion?.entries["p.txt"],
       GitStatus.Entry(staged: .modified, unstaged: nil))
 
-    // 部分解除 → 完了時点で status は .M になる。
     let unstaged = finish(files) {
       files.unstagePartial(
         GitPartialUnstage(
@@ -77,8 +72,6 @@ extension RootFilesWritesTests {
       GitStatus.Entry(staged: nil, unstaged: .modified))
   }
 
-  /// 複数書き込みが投げた順に直列化（FIFO）され、順番待ちのキャンセルは前段を待たずに返り、
-  /// 実行中のキャンセルも `index.lock` を残さず後続へ進む。
   func testPartialWritesSerializeFIFOAndRespectQueuedAndRunningCancel() throws {
     let slow = try makeSlowPartialFixture()
     defer { slow.fixture.release() }
@@ -105,14 +98,12 @@ extension RootFilesWritesTests {
     }
     secondWrite.whenStarted { events.append("second-start") }
 
-    // 順番待ちをキャンセルすると 1 件目の完了を待たず即座に .cancelled で返り、2 件目はまだ開始しない。
     queuedToCancel.cancel()
     pumpMain(until: { cancelled.finished }, "順番待ちキャンセル")
     XCTAssertEqual(cancelled.failure, .cancelled)
     XCTAssertFalse(first.finished)
     XCTAssertFalse(events.contains("second-start"), "1 件目の実行中は 2 件目が開始しない")
 
-    // 1 件目を完走させると、1 件目の後で 2 件目が FIFO 順で開始・完了する。
     slow.fixture.release()
     pumpMain(until: { first.finished && second.finished }, timeout: 20, "1・2 件目の FIFO 完了")
     XCTAssertNil(first.failure)
@@ -125,7 +116,6 @@ extension RootFilesWritesTests {
     XCTAssertFalse(FileManager.default.fileExists(atPath: files.root + "/.git/index.lock"))
   }
 
-  /// 実行中の部分ステージを止めると `.cancelled` で返り、後続の書き込みが `index.lock` に阻まれず完了する。
   func testCancellingRunningPartialWriteUnblocksQueuedWriteWithoutIndexLock() throws {
     let slow = try makeSlowPartialFixture()
     defer { slow.fixture.release() }
@@ -145,8 +135,6 @@ extension RootFilesWritesTests {
     XCTAssertFalse(FileManager.default.fileExists(atPath: slow.files.root + "/.git/index.lock"))
   }
 
-  /// 書き込み（`enqueue`）の完了は版取得（smudge）の完了を待たずに返り、status 公開直後に版取得を非同期起動する一方、
-  /// `fetch`（`start`）の完了では版取得を起動しない（対の検証。FSEvents に頼らず確認）。
   func testWriteTriggersNonBlockingVersionRefreshWhileFetchDoesNot() throws {
     let fixture = try GitHangFixture()
     defer { fixture.release() }
@@ -173,7 +161,6 @@ extension RootFilesWritesTests {
       },
       "初回 smudge 失敗で .failed 確定")
 
-    // リポジトリ外に allow を置く（FSEvents 非発火）。fetch（refreshesVersions: false）では版取得を起動しない。
     try Data().write(to: URL(fileURLWithPath: allow))
     let fetched = finish(files) {
       files.fetch(attended: false, onProgress: { _ in }, completion: $0)
@@ -186,8 +173,6 @@ extension RootFilesWritesTests {
       },
       "fetch 完了後も版取得（smudge）を起動せず .failed のまま維持する")
 
-    // 対の陽性確認: enqueue 経由の書き込み（index/作業ツリー不変で FSEvents ゼロ）は smudge 完了を待たずに返り、
-    // 直後に版取得を起動する。
     let staged = finish(files) { files.stage([], completion: $0) }
     XCTAssertNil(staged.failure)
     XCTAssertTrue(fixture.pumpUntilHung(), "enqueue 完了の fire-and-forget 版起動が smudge を走らせる")
@@ -195,8 +180,6 @@ extension RootFilesWritesTests {
     pumpMain(until: { files.state(of: indexVer) == .text("one\n") }, "版が回復する")
   }
 
-  /// `discardPartial` は成功時に正規化フルパスのみの `.paths([fullPath])` を完了前に即時通知し、
-  /// 失敗時（`.contentMismatch` 等）には `filesDidChange` を発火しない（対の検証）。
   func testDiscardPartialEmitsExactImmediateFilesDidChangeOnlyOnSuccess() throws {
     try repo.write("p.txt", "1\n2\n")
     XCTAssertTrue(repo.git(["add", "p.txt"]).isSuccess)
@@ -214,7 +197,6 @@ extension RootFilesWritesTests {
     let expected = RootFiles.Change.paths(
       RootFiles.ChangedPaths([expectedFullPath], spelling: files.spelling))
 
-    // 1. 失敗（古い expectedIndex で contentMismatch）→ filesDidChange を一切発火しない
     recorder.changes = []
     var failedChangesAtCompletion: [RootFiles.Change] = []
     let failed = finish(files) { done in
@@ -232,7 +214,6 @@ extension RootFilesWritesTests {
       failedChangesAtCompletion.contains(expected),
       "discardPartial 失敗時は即時 filesDidChange を発火しない（対の確認: 下の成功ケースで完了時点に発火済み）")
 
-    // 2. 成功 → 完了時点で、このパス 1 件だけの変化が届いている
     recorder.changes = []
     var succeededChangesAtCompletion: [RootFiles.Change] = []
     let succeeded = finish(files) { done in
@@ -269,7 +250,6 @@ extension RootFilesWritesTests {
     XCTAssertTrue(fixture.git(["commit", "-qm", "init"]).isSuccess)
     XCTAssertTrue(fixture.git(["config", "filter.slow.clean", clean]).isSuccess)
 
-    // 未追跡の x.slow は `git status` が clean フィルタを踏まず、`stagePartial` の `hash-object` だけが踏む。
     let bOid = fixture.git(["rev-parse", ":b.txt"]).stdoutText
       .trimmingCharacters(in: .whitespacesAndNewlines)
     let xBytes = Data("X\ny\n".utf8)

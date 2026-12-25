@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ジョブの定義・予定の回への変更・実行の履歴とログが、開き直しても同じ内容で戻り、履歴を残す範囲のものだけが残ること。
-///
-/// 壊れると何が起きるか: 再起動の後に、登録したジョブや保留が消え、動いていた実行の続きが分からなくなる。過ぎた予定が、
-/// 書き換えた直後に起動するか、起動しないまま失われる。残すはずの履歴が消えるか、消えるはずの履歴と成果物が残り続ける。
-/// 1 件の読めない定義のために、すべてのジョブを失う。
 @MainActor
 final class JobStoreTests: OrbeTestCase {
   nonisolated static let base = Date(timeIntervalSince1970: 1_800_000_000)
@@ -18,7 +13,6 @@ final class JobStoreTests: OrbeTestCase {
 
   static func key(_ job: String) -> JobKey { JobKey(workspace: workspace, id: job) }
 
-  /// 開き終わるまで待って返す。
   func openStore(now: Date = base, onFault: ((String) -> Void)? = nil) -> JobStore {
     let store = JobStore.open(now: now, onFault: onFault)
     var isSettled = false
@@ -27,7 +21,6 @@ final class JobStoreTests: OrbeTestCase {
     return store
   }
 
-  /// 新しいジョブとして登録する。
   @discardableResult
   func register(
     _ job: JobDefinition, in store: JobStore, at now: Date = base
@@ -36,12 +29,9 @@ final class JobStoreTests: OrbeTestCase {
     return Self.key(job.id)
   }
 
-  /// 閉じている DB の中身を、直に書き換える。
   func rewriteDatabase(_ sql: String) throws {
     try SQLiteDatabase(url: jobsFolder().appendingPathComponent("db.sqlite")).exec(sql)
   }
-
-  // MARK: - 開き直し
 
   func testDefinitionsAndPlannedRunChangesComeBackAfterReopening() throws {
     let store = openStore()
@@ -77,7 +67,6 @@ final class JobStoreTests: OrbeTestCase {
       try reopened.evaluations(of: key), ["night": Self.hours(1), "pushed": Self.base])
   }
 
-  /// 動いている途中のどの状態も、動かしていたときと同じ値で戻る。
   func testActiveRunsAndTheirLogsComeBackAfterReopening() throws {
     let store = openStore()
     let build = try Self.define(
@@ -95,7 +84,6 @@ final class JobStoreTests: OrbeTestCase {
     let caller = try Self.define("caller", steps: [["id": "call", "kind": "subjob", "job": "ask"]])
     let ask = try Self.define(
       "ask", steps: [Self.command("asking"), Self.command("never", ["dependsOn": ["asking"]])])
-    // 定義の書式が許す上限まで入れ子にした値、桁の多い数、NUL を含む文字列。
     var deep = JSONValue.number(try XCTUnwrap(Decimal(string: "12345678901234567890.123456789")))
     for _ in 0..<64 { deep = .array([deep]) }
     let payload = try JSONValue(json: Data(#"{"n":1e100,"s":"a\u0000b/é"}"#.utf8))
@@ -137,10 +125,6 @@ final class JobStoreTests: OrbeTestCase {
       [StepAttempt(number: 1, startedAt: Self.base, endedAt: Self.hours(1), end: end)])
   }
 
-  // MARK: - 登録と版
-
-  /// ジョブ・カレンダー・リソースのどれも、元にした版が今の版と違えば拒否し、何も変えない。同じ ID で登録し直したものは、
-  /// 削除する前の版では書き換えられない。
   func testOverwritingRequiresTheCurrentVersion() throws {
     let store = openStore()
     let job = try Self.define("job")
@@ -191,7 +175,6 @@ final class JobStoreTests: OrbeTestCase {
       stored: { try store.resources().map(\.capacity) })
   }
 
-  /// 止めたジョブを書き換えても、意図せず動き出さない。
   func testADisabledJobStaysDisabledWhenRewritten() throws {
     let store = openStore()
     let key = try register(Self.define("job"), in: store)
@@ -206,9 +189,6 @@ final class JobStoreTests: OrbeTestCase {
     XCTAssertEqual(try store.jobs().map(\.isEnabled), [false])
   }
 
-  // MARK: - 運転中の失敗
-
-  /// 動かした記録の終わりが無い結果は、出力の失われた履歴になるので、状態を 1 度進める間の変化を丸ごと拒否する。
   func testAResultWithoutTheEndOfItsLogIsRefusedAndNothingIsWritten() throws {
     let store = openStore()
     let job = try Self.define("job")
@@ -228,13 +208,11 @@ final class JobStoreTests: OrbeTestCase {
     XCTAssertNil(try store.run(run.id))
   }
 
-  /// 破損を見つけたら接続を手放し、1 回だけ知らせる。書けなかっただけなら、使い続ける。
   func testCorruptionWhileRunningStopsAllUseButARejectedWriteDoesNot() throws {
     var faults: [String] = []
     var store = openStore()
     let job = try Self.define("job")
     try register(job, in: store)
-    // SQLite の既定のキャッシュの大きさ（2 MB）を超えて書き、壊した所をファイルから読ませる。
     let output = StepOutput(String(repeating: "x", count: 200_000))
     var runner = StoredJobRunner(store, now: Self.base)
     let runs = try (0..<20).map { _ in

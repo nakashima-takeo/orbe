@@ -1,7 +1,5 @@
 import AppKit
 
-/// 表示幅と異なる試し計測（表セルの `.unspecified` 自然幅など）をアプリ全体で単一処理する TextKit 1 計測器。
-/// 大きな表でも各セルへ計測専用 `NSLayoutManager` を常設せず、表示用 `NSLayoutManager` 1 本の軽量構成を保つ。
 @MainActor
 final class HarnessTextMeasurer {
   static let shared = HarnessTextMeasurer()

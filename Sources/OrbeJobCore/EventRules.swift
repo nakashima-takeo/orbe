@@ -1,12 +1,9 @@
 import Foundation
 
-/// きっかけに届いたできごと。
 public struct TriggerEvent: Equatable, Sendable {
   public let at: Date
   public let payload: JSONValue
-  /// ジョブの前の実行が終わる前に起きた。
   public let isDuringRun: Bool
-  /// 監視コマンドが見つけた変化で、ジョブ自身によるものかもしれない。
   public let mayBeOwnChange: Bool
 
   public init(at: Date, payload: JSONValue, isDuringRun: Bool, mayBeOwnChange: Bool = false) {
@@ -17,16 +14,13 @@ public struct TriggerEvent: Equatable, Sendable {
   }
 }
 
-/// できごとで起動するきっかけの、起動を絞る決まり。
 public struct EventRules: Equatable, Sendable {
   public let trigger: JobTrigger
   public let source: EventSource
   let gate: EventGate
   let hours: EventHours
-  /// 前の実行の間に起きたできごとでは、起動しない。
   public let skipsDuringRun: Bool
 
-  /// 予定のきっかけと、カレンダーが `calendars` に無いきっかけでは nil。
   public init?(
     _ trigger: JobTrigger, of definition: JobDefinition, calendars: [String: JobCalendar],
     localTimeZone: TimeZone
@@ -54,7 +48,6 @@ public struct EventRules: Equatable, Sendable {
 }
 
 extension EventSource {
-  /// `workspace` のジョブのきっかけとして、`run` の終わりで起動するか。中断と見送りでは起動しない。
   public func isCompleted(by run: JobRun, in workspace: UUID) -> Bool {
     guard case .jobCompleted(let job, let watched, let condition) = self,
       run.job == JobKey(workspace: watched ?? workspace, id: job)
@@ -68,7 +61,6 @@ extension EventSource {
 }
 
 extension JobRun {
-  /// 完了で起動する実行へ渡す付帯情報。
   public var completionPayload: JSONValue {
     .object([
       "job": .string(definition.id), "workspaceId": .string(workspace.uuidString),

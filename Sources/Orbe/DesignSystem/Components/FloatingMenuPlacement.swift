@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 浮くメニューを置く Layout。子を本来の大きさで `origin` に置き、器の端から余白 8 を保てなければ収まるまで内側へずらす。
-/// 器はメニューを重ねる層の全面。
 struct FloatingMenuPlacement: Layout {
   let origin: CGPoint
 

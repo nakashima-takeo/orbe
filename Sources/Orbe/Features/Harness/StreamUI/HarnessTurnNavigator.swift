@@ -5,7 +5,6 @@ enum HarnessTurnDirection: Equatable, Sendable {
   case next
 }
 
-/// 画面外で陳腐化する座標辞書を持たず、最上可視アイテムの所属ターン番号だけで次ターゲットを決める純関数。
 enum HarnessTurnNavigator {
   struct VisibleItem: Equatable, Sendable {
     let turnIndex: Int?

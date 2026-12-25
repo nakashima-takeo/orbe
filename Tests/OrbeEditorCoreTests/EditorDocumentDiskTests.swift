@@ -5,8 +5,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 文書とディスク——外で書き換えられたファイルの差し替えと印、⌘S の失敗と force。
-/// 壊れると外部の編集が反映されず古い内容が見える、⌘S がエージェントの編集を黙って上書きする。
 @MainActor
 final class EditorDocumentDiskTests: XCTestCase {
   private let registry = LanguageRegistry(queriesRoot: Queries.root)
@@ -24,10 +22,6 @@ final class EditorDocumentDiskTests: XCTestCase {
     )
   }
 
-  // MARK: - 外部変更
-
-  /// 未保存でない文書は、外で書き換えられた内容に本文が差し替わる——未保存にならず（途中でも立たない。立てば仮の文書が
-  /// 普通になる）、⌘Z で戻せる区切りになり、差し替えた本文が保存時の本文になる。
   func testExternalChangeReplacesACleanDocument() throws {
     let url = try temp("a.txt", "old\n")
     let (document, surface) = try open(url)
@@ -59,7 +53,6 @@ final class EditorDocumentDiskTests: XCTestCase {
     XCTAssertFalse(document.isDirty, "差し替えた本文に戻れば解ける")
   }
 
-  /// 未保存の文書は本文を保って印を立て、⌘S は失敗してディスクに触れない。force だけが上書きする。
   func testExternalChangeMarksADirtyDocumentAndBlocksSave() throws {
     let url = try temp("b.txt", "old\n")
     let (document, surface) = try open(url)
@@ -86,8 +79,6 @@ final class EditorDocumentDiskTests: XCTestCase {
     XCTAssertEqual(diskChanges, [true, false])
   }
 
-  /// 印が立った未保存の文書を保存時の本文まで戻すと、未保存が解けた時点で照合し直し、外の内容に差し替わる——印が立って
-  /// いれば失うと困る未保存がある。
   func testRevertingAMarkedDocumentTakesTheExternalChange() throws {
     let url = try temp("h.txt", "old\n")
     let (document, surface) = try open(url)
@@ -104,8 +95,6 @@ final class EditorDocumentDiskTests: XCTestCase {
     XCTAssertFalse(document.isDirty)
   }
 
-  /// 外のツールが未保存の本文と同じ内容を書いたら、衝突にせずそれを読んだ内容として受け入れる——本文も undo も触らず、
-  /// 未保存も印も消え、次の照合は同じ内容として扱う。
   func testAnExternalWriteOfTheEditedTextIsAccepted() throws {
     let url = try temp("i.txt", "old\n")
     let (document, surface) = try open(url)
@@ -127,8 +116,6 @@ final class EditorDocumentDiskTests: XCTestCase {
     XCTAssertTrue(document.isDiskChanged, "受け入れた内容が比べる底になる")
   }
 
-  /// 監視が届く前の ⌘S でも同じ判定——未編集の文書は差し替えてから書き（外の編集は失われない）、
-  /// 未保存の文書は失敗する。外のツールが元に戻せば印は消える。
   func testSaveChecksTheDiskWithoutWaitingForAWatcherAndTheMarkClearsWhenRestored() throws {
     let url = try temp("c.txt", "old\n")
     let (document, surface) = try open(url)
@@ -156,7 +143,6 @@ final class EditorDocumentDiskTests: XCTestCase {
     XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "xold\n")
   }
 
-  /// 同じ内容の書き直しと自分の保存は外部変更にならない。ファイルが消えていれば印は立たず ⌘S で作り直す。
   func testSameContentOwnSaveAndDeletionAreNotExternalChanges() throws {
     let url = try temp("d.txt", "same\n")
     let (document, surface) = try open(url)
@@ -179,9 +165,6 @@ final class EditorDocumentDiskTests: XCTestCase {
     XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "basame\n", "作り直す")
   }
 
-  /// 外のツールが UTF-8 でない内容（別の符号化・バイナリ）を書いたら、一致を証明できないので印が立ち、
-  /// ⌘S は失敗する——未編集でも差し替えられない。UTF-8 なら拒否されるのにバイナリなら通る、という
-  /// 非対称を作らない。消えたファイルはこれまでどおり印を立てない。
   func testNonUTF8ExternalWriteMarksTheDocumentAndBlocksSave() throws {
     let url = try temp("f.txt", "text\n")
     let (document, surface) = try open(url)
@@ -203,9 +186,6 @@ final class EditorDocumentDiskTests: XCTestCase {
     XCTAssertFalse(document.isDiskChanged)
   }
 
-  /// UTF-8 BOM で始まるファイルは、開いたときの有無を保存で保つ——一文字も触らない ⌘S で先頭 3 バイトが
-  /// 消えない。本文には含めず、ディスクの姿はバイト列で取るので、自分の保存は外部変更にならず、外のツールが
-  /// BOM だけを足せば変化として拾って以後はそれに倣う。
   func testUTF8BOMIsPreservedAcrossSave() throws {
     let bom = Data([0xEF, 0xBB, 0xBF])
     let url = try temp("bom.txt", "")
@@ -213,8 +193,6 @@ final class EditorDocumentDiskTests: XCTestCase {
     let (document, surface) = try open(url)
     XCTAssertEqual(surface.text, "hello\n", "本文に BOM は含めない")
 
-    // 未保存の状態で照合する——未編集だと本文が同じなので受け入れで黙って自己修復し、ダイジェストの出どころが
-    // 本文に戻る退行を捕まえられない。
     surface.replace(NSRange(location: 0, length: 0), with: "x")
     document.reconcileWithDisk()
     XCTAssertFalse(document.isDiskChanged, "開いた直後: ディスクの姿は BOM を含むバイト列で取る")
@@ -238,8 +216,6 @@ final class EditorDocumentDiskTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: plain), bom + Data("hi\n".utf8), "外のツールが足した BOM に倣う")
   }
 
-  /// 外部変更の差し替えは全体の置換として届くが、文書は本文が実際に変わった区間だけを編集として扱う——変わっていない字の
-  /// 役割は差し替えの直後（裏を待たずに）も残る。
   func testReplacingFromDiskKeepsTheRolesOfTheUnchangedText() throws {
     let source = (1...50).map { "let value\($0) = \($0)\n" }.joined()
     let url = try temp("r.swift", source)
@@ -263,8 +239,6 @@ final class EditorDocumentDiskTests: XCTestCase {
       source.replacingOccurrences(of: "value25 = 25", with: "value25 = 99"))
   }
 
-  /// 差し替えの区間を絞っても、サロゲートの対は割らない——絵文字が、対の上位だけ同じもの（😀 → 😃）や下位だけ同じもの
-  /// （😀 → 🈀）に替わっても、文書の写し（保存する中身）は面の本文と同じ。割れば、その字は U+FFFD で保存される。
   func testReplacingFromDiskKeepsSurrogatePairsWholeInTheCopy() throws {
     let url = try temp("s.txt", "a😀b\n")
     let (document, surface) = try open(url)
@@ -276,8 +250,6 @@ final class EditorDocumentDiskTests: XCTestCase {
     }
   }
 
-  /// `diskDigest` は最後にディスクと揃えた BOM 込み生バイト列の SHA-256 を返し、未保存の編集では動かず、
-  /// 保存や外部変更の取り込みで追従する。
   func testDiskDigestMatchesSyncedRawBytesIncludingBOM() throws {
     let bom = Data([0xEF, 0xBB, 0xBF])
     let initial = bom + Data("hello\n".utf8)

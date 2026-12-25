@@ -2,9 +2,6 @@ import AppKit
 import CoreText
 import OrbeEditorCore
 
-/// 載せる側が描いた絵を材料と当たりの表に写す（main）。写す単位は絵の層で、前の写しと同じ層（同じ参照）は、外観が同じで
-/// 入力欄を持たなければ写し直さずに使い回す——写しの仕事は、使い回す層では層の数に比例し、層の中身の大きさに依らない。
-/// 画像は倍率と色空間で描いて覚える（同じ画像・大きさなら描き直さない）。
 @MainActor
 final class ZonePainter {
   private struct ImageKey: Hashable {
@@ -14,15 +11,12 @@ final class ZonePainter {
     let appearance: NSAppearance.Name
   }
 
-  /// 描いた画像（鍵の画像を持って、同一性の使い回しを防ぐ）。鍵はプロセス内で一意にし、面と面の並びの `ImageAtlas` 間で衝突させない。
   private var images: [ImageKey: (image: NSImage, pixels: ZonePixels)] = [:]
   private static var nextImage = 0
   private var imageScale: CGFloat = 0
   private var imageSpace: CGColorSpace?
-  /// 組んだ字のフォントを名前と大きさで 1 つの値に揃える（描画スレッドがフォントを値の同一性で引けるように）。
   private var fonts: [String: CTFont] = [:]
 
-  /// 色と画像を解く外観・色空間・倍率。
   struct Look {
     var appearance: NSAppearance
     var space: CGColorSpace
@@ -31,14 +25,12 @@ final class ZonePainter {
     var key: LookKey { LookKey(appearance: appearance.name, space: space, scale: scale) }
   }
 
-  /// 層の写しを使い回せる外観の鍵。
   struct LookKey: Equatable {
     let appearance: NSAppearance.Name
     let space: CGColorSpace
     let scale: CGFloat
   }
 
-  /// 外観に依らない形のグリフの連なり（フォントは面の中で揃えたもの）。
   struct Glyphs {
     let style: Int
     let font: CTFont
@@ -47,17 +39,12 @@ final class ZonePainter {
     let ys: [Float]
   }
 
-  /// 写したもの——材料と当たりの表と、材料の画像が前の写しから変わったか（使い回さずに写した層と、外した層の画像の鍵で
-  /// 比べる）。
   struct Painted {
     var material: ZoneMaterial
     var hits: ZoneHits
     var imagesChanged: Bool
   }
 
-  /// 絵 `picture` を外観 `look` で材料に、入力欄を `serial` で場の通し番号に写す。前の写し `previous` と同じ層は、外観が
-  /// 同じで入力欄を持たなければ、その材料と当たりの表を使い回す。字の行は、字と字体が同じものを組んだものがあれば使い回す
-  /// （色は鍵に入れず、写すたびに今の外観で解く）。
   func paint(
     _ picture: ZonePicture, _ look: Look,
     reusing previous: (material: ZoneMaterial, hits: ZoneHits) = (ZoneMaterial(), ZoneHits()),
@@ -101,7 +88,6 @@ final class ZonePainter {
       material: material, hits: hits, imagesChanged: dropped.sorted() != painted.sorted())
   }
 
-  /// 層 `layer` を材料と当たりの表に写す。
   private func paint(
     _ layer: ZoneLayer, _ look: Look, inks: inout Inks, copy: inout Copy,
     serial: (ZoneTextField) -> Int
@@ -148,7 +134,6 @@ final class ZonePainter {
     return (material, hits)
   }
 
-  /// 選べる文のまとまり `text` の文を当たりの表に、その組んだ行を材料と当たりの表の行に写す。
   private func paint(
     _ text: ZoneText, inks: inout Inks, into material: inout ZoneMaterial.Layer,
     hits: inout ZoneHits.Layer
@@ -169,8 +154,6 @@ final class ZonePainter {
     hits.texts[text.id] = ZoneHits.Text(rope: typeset.rope, lines: start..<hits.lines.count)
   }
 
-  /// 外観に依らない形のグリフの連なりを、字の連なり（フォントと色ごと）に写す。色は連なりの見え方の色 `colors` から引き、
-  /// `inks` で解く。
   private static func runs(
     _ glyphRuns: [Glyphs], colors: [NSColor], origin: CGPoint, inks: inout Inks
   ) -> [ZoneMaterial.Run] {
@@ -182,7 +165,6 @@ final class ZonePainter {
     }
   }
 
-  /// 組んだ行のグリフの連なりを、外観に依らない形（面の中で揃えたフォント）にする。
   private func prepared(_ runs: [ZoneTextLayout.GlyphRun], inks: inout Inks) -> [Glyphs] {
     runs.map { run in
       Glyphs(
@@ -198,17 +180,14 @@ final class ZonePainter {
     return font
   }
 
-  /// 鍵 `keys` の画素の覚えだけを残す（どの絵の差し込みの材料も指さなくなった画像と画素を手放す）。
   func keep(images keys: Set<Int>) {
     images = images.filter { keys.contains($0.value.pixels.key) }
   }
 
-  /// 画像 `image` を大きさ `size`（pt）・外観 `look` で画素に描く（覚えていれば使い回す）。
   func pixels(_ image: NSImage, size: CGSize, _ look: Look) -> ZonePixels? {
     pixels(ZoneImage(frame: CGRect(origin: .zero, size: size), image: image), look)
   }
 
-  /// 倍率または色空間が変わっていれば、旧条件で描いた画素キャッシュを破棄して揃える。
   private func syncImageCache(for look: Look) {
     guard look.scale != imageScale || look.space != imageSpace else { return }
     images.removeAll()
@@ -216,7 +195,6 @@ final class ZonePainter {
     imageSpace = look.space
   }
 
-  /// 画像を矩形の大きさ × 倍率の画素に、外観で描く（覚えていれば使い回す。辺が地図に置ける上限を超えれば描かない）。
   private func pixels(_ image: ZoneImage, _ look: Look) -> ZonePixels? {
     syncImageCache(for: look)
     let (appearance, space, scale) = (look.appearance, look.space, look.scale)
@@ -252,8 +230,6 @@ final class ZonePainter {
   }
 }
 
-/// 1 回の写しの中の字の行の覚え——前の写しで組んだものと、この写しで組んだもの（次の写しへ渡すのは、この写しで写した層の
-/// 字の行の分だけ）。
 private struct Copy {
   let previous: [ZoneLabelKey: [ZonePainter.Glyphs]]
   var labels: [ZoneLabelKey: [ZonePainter.Glyphs]] = [:]
@@ -262,7 +238,6 @@ private struct Copy {
     self.previous = previous
   }
 
-  /// 字の連なり `runs` を組んだもの（覚えに無ければ `make` で組む）。
   mutating func label(
     _ runs: [ZoneTextRun], make: ([ZoneTextRun]) -> [ZonePainter.Glyphs]
   ) -> [ZonePainter.Glyphs] {
@@ -273,9 +248,6 @@ private struct Copy {
   }
 }
 
-/// 1 回の写しの中で、外観で解いた字の色と箱の色、面の中で揃えたフォントの覚え（同じ参照を解き直さない）。鍵は参照の
-/// 同一性——色は写している間は絵が持ち続け、フォントは覚えが鍵のフォントを持つ（字の行をその場で組んだ代替フォントは絵が
-/// 持たない）ので、同じ鍵が別の値を指すことは無い。覚えは写しをまたがない。
 @MainActor
 private struct Inks {
   let look: ZonePainter.Look
@@ -290,7 +262,6 @@ private struct Inks {
     return ink
   }
 
-  /// 箱の色（無ければ透明）。
   mutating func frame(_ color: NSColor?) -> FrameColor {
     guard let color else { return .clear }
     if let frame = frames[ObjectIdentifier(color)] { return frame }
@@ -299,7 +270,6 @@ private struct Inks {
     return frame
   }
 
-  /// フォント `font` を面の中で揃えたもの（覚えに無ければ `canonical` で引く）。
   mutating func font(_ font: CTFont, canonical: (CTFont) -> CTFont) -> CTFont {
     if let known = fonts[ObjectIdentifier(font)] { return known.resolved }
     let resolved = canonical(font)

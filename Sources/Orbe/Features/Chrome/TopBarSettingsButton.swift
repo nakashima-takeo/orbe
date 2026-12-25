@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// TopBar 右端に常設する設定歯車ボタン（22×20・角丸 5・14pt 建築的 6 歯・フォーカス非奪取・固定ツールチップ）。
 struct TopBarSettingsButton: View {
   let tooltip: String
   let windowIsMain: Bool

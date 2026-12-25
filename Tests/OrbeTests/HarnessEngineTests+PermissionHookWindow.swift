@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `Allow all` から厳しいポリシーへの切替中に届いた許可要求は、切替が終わるまで `PermissionRequest` フックを評価しない。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 

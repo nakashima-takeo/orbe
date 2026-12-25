@@ -1,8 +1,6 @@
 import Foundation
 import OrbeJobCore
 
-// 実行の一覧・詳細・完了待ち・ログ。
-
 func jobRuns(_ args: [String]) -> Never {
   var rest = args
   let workspace = takeWorkspaceToken(&rest)
@@ -34,7 +32,6 @@ private func runCells(_ run: JSONValue) -> [String?] {
   ]
 }
 
-/// `[<ステップ>:]previousRun`、または `[<ステップ>:]<リソース>+<リソース>`。
 private func waitText(_ wait: JSONValue) -> String {
   let step = wait["stepId"]?.text.map { "\($0):" } ?? ""
   let resources = (wait["resources"]?.elements ?? []).compactMap(\.text)
@@ -69,7 +66,6 @@ func jobShow(_ args: [String]) -> Never {
   }
 }
 
-/// `waitingRuns` は、同じジョブの、まだ始まっていない実行の数。
 private func printRunFields(_ run: JSONValue, waitingRuns: Int?) {
   let caller = run["caller"].map { "\($0["runId"]?.text ?? "") \($0["stepId"]?.text ?? "")" }
   let waits = (run["waits"]?.elements ?? []).map(waitText)
@@ -91,7 +87,6 @@ private func printRunFields(_ run: JSONValue, waitingRuns: Int?) {
   for case (let name, let value?) in fields { print("\(name): \(tsvCell(value))") }
 }
 
-/// 状態を出力し、終わり方を終了コードで伝える。
 func jobWait(_ args: [String]) -> Never {
   var rest = args
   let timeoutMs = takeIntOption(&rest, "--timeout-ms", requires: "a positive <milliseconds>")
@@ -136,7 +131,6 @@ func jobLog(_ args: [String]) -> Never {
   respond(result) { $0["attempts"]?.elements.forEach(printAttempt) }
 }
 
-/// 見出しの行に続けて、出力をそのまま出す。
 private func printAttempt(_ attempt: JSONValue) {
   let outcome = attempt["succeeded"]?.flag.map { $0 ? "succeeded" : "failed" } ?? "running"
   print("== ", terminator: "")

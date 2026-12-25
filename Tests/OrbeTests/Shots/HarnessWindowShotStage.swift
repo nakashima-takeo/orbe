@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `WindowController` と実 `HarnessTabHostView` の上に会話を出し、ポインタの操作を届けて撮る舞台。
 @MainActor
 class HarnessWindowShotStage {
   let window: OrbeWindowFake
@@ -76,7 +75,6 @@ class HarnessWindowShotStage {
     .delivered(items: [HarnessDeliveredItem(kind: .human, summary: text, shown: text)])
   }
 
-  /// SwiftUI の onHover は、本物と同じく SwiftUI のホスティングビューが受けるポインタイベントで動く。
   func movePointer(to windowPoint: NSPoint) {
     window.pointer = windowPoint
     guard let content = window.contentView, let event = pointerEvent(at: windowPoint) else {

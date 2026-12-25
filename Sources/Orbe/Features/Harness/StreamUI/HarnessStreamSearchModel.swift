@@ -1,10 +1,8 @@
 import Foundation
 
-/// 会話内検索の状態（語・件数・一致の列・現在の一致）と、裏での照合の間引き。画面を動かす操作は持たない。
 @MainActor
 @Observable
 final class HarnessStreamSearchModel {
-  /// 照合のクエリ。届いた結果が今の画面に当てはまるかは、この組が等しいかで見分ける（表示項目の ID はセッション間で重複する）。
   private struct Query: Equatable, Sendable {
     let needle: String
     let sessionId: String
@@ -26,37 +24,28 @@ final class HarnessStreamSearchModel {
 
   let bar = SearchBarModel()
   private(set) var isPresented = false
-  /// 画面が塗っている語（照合の結果が届いた語）。
   private(set) var highlightedNeedle = ""
   private(set) var current: HarnessSearchMatch?
-  /// 省略せずに折り返して見せる文字列。語を打つだけで行の高さが変わらないよう、一致へ移動したときだけ替える。
   private(set) var unfoldedFragment: HarnessSearchFragmentID?
 
   @ObservationIgnored private(set) var matches: [HarnessSearchMatch] = []
-  /// 語かセッションが変わってから、まだ一致へ移動していないか。
   @ObservationIgnored private(set) var awaitsFirstMove = false
-  /// 結果が届く前、または最初の移動先が決まる前に求められた移動（最後の 1 回だけ）。
   @ObservationIgnored private(set) var pendingStep: HarnessTurnDirection?
   @ObservationIgnored private weak var stream: HarnessStreamModel?
   @ObservationIgnored private var currentIndex: Int?
-  /// `matches` を求めたクエリ。
   @ObservationIgnored private var answered: Query?
   @ObservationIgnored private var itemMatches: [String: ItemMatches] = [:]
   @ObservationIgnored private var needsSearch = false
   @ObservationIgnored private var searchLoop: Task<Void, Never>?
   @ObservationIgnored private var running: (query: Query, task: Task<Answer?, Never>)?
 
-  /// 今のクエリの結果が揃っているか（会話の追記による照合し直しの間も真）。
   var hasAnswer: Bool { answered != nil && answered == query }
 
-  /// 表示項目の並び。
   var itemIDs: [String] { stream?.displayedItems.map(\.id) ?? [] }
 
   func attach(stream: HarnessStreamModel) {
     self.stream = stream
   }
-
-  // MARK: - 開閉と語
 
   func present() {
     isPresented = true
@@ -80,7 +69,6 @@ final class HarnessStreamSearchModel {
     }
   }
 
-  /// 表示するセッションが替わった。件数の表示は、新しい結果が届くまで残す。
   func sessionDidSwitch() {
     clearMatches()
     unfold(nil)
@@ -111,8 +99,6 @@ final class HarnessStreamSearchModel {
     awaitsFirstMove = false
   }
 
-  // MARK: - 照合
-
   private var query: Query? {
     guard isPresented, !bar.needle.isEmpty, let stream else { return nil }
     return Query(
@@ -120,7 +106,6 @@ final class HarnessStreamSearchModel {
       language: stream.localization.language)
   }
 
-  /// 照合を予約する。予約済みなら重ねず、照合中に変化があれば、終わった後にもう一度だけ照合する。
   func setNeedsSearch() {
     guard let query else { return }
     needsSearch = true
@@ -192,7 +177,6 @@ final class HarnessStreamSearchModel {
       awaitsFirstMove = current != nil
     } else {
       select(sameMatchIndex())
-      // 応答の確定などで所在の ID が変わっても、移動した先を折り返したままにする。
       if !awaitsFirstMove { unfold(current?.fragment) }
     }
     bar.updateCount(
@@ -200,9 +184,6 @@ final class HarnessStreamSearchModel {
     if pendingStep != nil { stream?.resolvePendingSearchStep() }
   }
 
-  // MARK: - 現在の一致
-
-  /// 見えている位置以降の最初の一致。無ければ会話の先頭の一致。
   private func firstVisibleIndex() -> Int? {
     guard !matches.isEmpty else { return nil }
     guard let stream,
@@ -212,7 +193,6 @@ final class HarnessStreamSearchModel {
       of: matches, itemIDs: itemIDs, needle: highlightedNeedle) ?? 0
   }
 
-  /// 同じ所在で、文字列内の順番も同じ一致。無ければ一致の列で同じ番号の一致（履歴は末尾に足されるだけなので、確定で ID が変わった回答でも同じ箇所を指す）。
   private func sameMatchIndex() -> Int? {
     guard let current, let currentIndex, !matches.isEmpty else { return nil }
     return matches.firstIndex { $0.isSameLocation(as: current) }
@@ -231,7 +211,6 @@ final class HarnessStreamSearchModel {
     unfoldedFragment = fragment
   }
 
-  /// 次 / 前の一致を現在の一致にする。端で循環する。
   func step(_ direction: HarnessTurnDirection) {
     guard let currentIndex else { return }
     let delta = direction == .next ? 1 : -1
@@ -240,7 +219,6 @@ final class HarnessStreamSearchModel {
     bar.matchSelected = next + 1
   }
 
-  /// 現在の一致への移動を始める。
   func beginMove() {
     awaitsFirstMove = false
     unfold(current?.fragment)
@@ -259,9 +237,6 @@ final class HarnessStreamSearchModel {
     pendingStep = nil
   }
 
-  // MARK: - 画面の末端
-
-  /// `fragment` の文字列に付ける検索の表示。
   func highlight(for fragment: HarnessSearchFragmentID) -> HarnessSearchHighlight? {
     guard !highlightedNeedle.isEmpty else { return nil }
     let ordinal = current.flatMap { $0.fragment == fragment ? $0.ordinal : nil }

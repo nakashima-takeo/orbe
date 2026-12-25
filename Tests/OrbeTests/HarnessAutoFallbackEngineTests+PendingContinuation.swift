@@ -4,13 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 継続ターン待ち（`hasPendingTurnContinuation`）の `process` 状態境界契約を守る。
-///
-/// 壊れると何が起きるか: 接続解放待機窓（`.closing`）で状態フリッカー・中断遮断・偽の膠着記録が起きる、
-/// または未準備状態（`.none` / `.connecting`）で誤って稼働中扱いになる。
 extension HarnessAutoFallbackEngineTests {
-  /// 継続ターン待ちの `process` 境界契約を守る: 接続解放待機窓（`.closing`）中は稼働・中断・連続稼働・
-  /// 非膠着を維持し、未準備状態（`.none` / `.connecting`）では継続ターン待ちとして扱わない。
   func testPendingTurnContinuationSurvivesClosingWindowAndExcludesUnreadyStates() throws {
     let dir = TestScratch.caseDir
     let termFlag = dir.appendingPathComponent("cont-close.term").path
@@ -27,7 +21,6 @@ extension HarnessAutoFallbackEngineTests {
       Support.shutdown(hub)
     }
 
-    // 先に子 s2（AskParent で親待ち）を起動して静止させ、次に子 s3（gated・自動休止で .closing 停止）を起動する。
     let askParent = try Support.toolLine("AskParent", ["question": "確認"])
     hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": askParent]))
     pumpMain(
@@ -48,7 +41,6 @@ extension HarnessAutoFallbackEngineTests {
     let budget = makeContinuationBudget()
     XCTAssertEqual(hub.deadlockedChildIds, ["s2"], "前提: 継続ターン待ちが無ければ親待ち子 s2 が膠着対象")
 
-    // 1. .closing 待機窓中は稼働・中断・連続稼働・非膠着をすべて維持する。
     closingChild.pendingTurnContinuation = (budget, "切断待機中の続行")
     XCTAssertTrue(closingChild.hasPendingTurnContinuation, ".closing 中も継続ターン待ちとして扱う")
     XCTAssertEqual(hub.sessionSnapshot(id: "s3")?.state, .working, ".closing 中も .working を維持する")
@@ -56,7 +48,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(closingChild.hasContinuousActivity, ".closing 中も連続稼働を途切れさせない")
     XCTAssertTrue(hub.deadlockedChildIds.isEmpty, ".closing 中に親待ち子を膠着へ誤判定しない")
 
-    // 2. 切断完了後の .none（未準備）では継続ターン待ちを除外する。
     FileManager.default.createFile(atPath: allowExit, contents: Data())
     pumpMain(
       until: { closingChild.process == .none && closingChild.pendingTurnContinuation == nil },
@@ -69,7 +60,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(hub.deadlockedChildIds, ["s2"])
     closingChild.pendingTurnContinuation = nil
 
-    // 3. 再接続ハンドシェイク中の .connecting（未準備）でも継続ターン待ちを除外する。
     try? FileManager.default.removeItem(atPath: holdInit)
     hub.submitHuman(try Support.toolLine("Agent", ["resume": "s3", "prompt": "再開"]))
     pumpMain(

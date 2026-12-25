@@ -1,6 +1,5 @@
 import AppKit
 
-/// ハーネス Assistant Markdown の見出し仕様と CSS マージン相殺準拠の縦リズム規則。
 enum HarnessMarkdownSpacing {
   struct HeadingSpec {
     let font: NSFont
@@ -33,7 +32,6 @@ enum HarnessMarkdownSpacing {
       ruleBottomPad: textMetrics.length(ruleBottomPad))
   }
 
-  /// 隣接する 2 ブロック間の縦余白（CSS の `max(previous.bottom, next.top)` に準拠）。
   static func gap(
     after previous: HarnessMarkdownBlock,
     before next: HarnessMarkdownBlock,

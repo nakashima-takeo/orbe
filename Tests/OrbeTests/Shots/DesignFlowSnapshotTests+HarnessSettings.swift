@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス設定 3 サブパレット（ローカル指示・チーム共有ルール・合成プレビュー）の flow。
 extension DesignFlowSnapshotTests {
   func testSettingsPaletteHarnessInstructions() throws {
     let rootDir = TestScratch.caseDir.appendingPathComponent(

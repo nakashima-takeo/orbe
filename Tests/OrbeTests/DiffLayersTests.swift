@@ -4,13 +4,11 @@ import XCTest
 
 @testable import Orbe
 
-/// 3 層分解（`DiffLayers.merge`）——隣接分離・純粋追加ハンク分割・複数行部分重なり・①〜④・`AM`/`AD`/`DU`/`MD`。
 final class DiffLayersTests: OrbeTestCase {
   private func hunk(_ old: Range<Int>, _ new: Range<Int>) -> LineHunk {
     LineHunk(old: old, new: new)
   }
 
-  /// 離れた変更・片側のみ・空入力で累積ずれが正しく伝播する。
   func testDisjointAndSingleSidedChangesPreserveOffsets() {
     XCTAssertEqual(DiffLayers.merge(staged: [], unstaged: []), [])
 
@@ -25,9 +23,7 @@ final class DiffLayersTests: OrbeTestCase {
       ])
   }
 
-  /// 端が接するだけの隣接ハンクは重なり扱いにせず分離し、開始位置が同じなら空区間が先に来る。
   func testAdjacentHunksStaySeparateInBoundaryOrder() {
-    // 10 行目ステージ変更・11 行目未ステージ変更
     let adjacentMods = DiffLayers.merge(
       staged: [hunk(9..<10, 9..<10)], unstaged: [hunk(10..<11, 10..<11)])
     XCTAssertEqual(
@@ -37,7 +33,6 @@ final class DiffLayersTests: OrbeTestCase {
         DiffLayers.Segment(head: 10..<11, index: 10..<11, worktree: 10..<11, kind: .unstaged),
       ])
 
-    // 10 行目ステージ削除（I[9..<9]）直後の I[9..<10] 未ステージ変更 → 空区間が先
     let delThenMod = DiffLayers.merge(
       staged: [hunk(9..<10, 9..<9)], unstaged: [hunk(9..<10, 9..<10)])
     XCTAssertEqual(
@@ -47,7 +42,6 @@ final class DiffLayersTests: OrbeTestCase {
         DiffLayers.Segment(head: 10..<11, index: 9..<10, worktree: 9..<10, kind: .unstaged),
       ])
 
-    // 10 行目ステージ追加（I[9..<10]）の直前（I[9..<9]）と直後（I[10..<10]）に未ステージ追加
     let addBefore = DiffLayers.merge(
       staged: [hunk(9..<9, 9..<10)], unstaged: [hunk(9..<9, 9..<11)])
     XCTAssertEqual(
@@ -67,9 +61,7 @@ final class DiffLayersTests: OrbeTestCase {
       ])
   }
 
-  /// 重なりの代表 4 パターン（① 再編集・② 元に戻す・③ 足して消す・④ 消して戻す）。
   func testFourCoreOverlapPatterns() {
-    // ① 再編集 1→2→3 / ② 元に戻す 10→20→10
     let s1 = hunk(11..<12, 11..<12)
     let u1 = hunk(11..<12, 11..<12)
     XCTAssertEqual(
@@ -80,7 +72,6 @@ final class DiffLayersTests: OrbeTestCase {
           kind: .overlap(staged: [s1], unstaged: [u1]))
       ])
 
-    // ③ 足して消す なし→print→なし
     let s3 = hunk(35..<35, 35..<36)
     let u3 = hunk(35..<36, 35..<35)
     XCTAssertEqual(
@@ -91,7 +82,6 @@ final class DiffLayersTests: OrbeTestCase {
           kind: .overlap(staged: [s3], unstaged: [u3]))
       ])
 
-    // ④ 消して戻す a→なし→a
     let s4 = hunk(10..<11, 10..<10)
     let u4 = hunk(10..<10, 10..<11)
     XCTAssertEqual(
@@ -103,9 +93,7 @@ final class DiffLayersTests: OrbeTestCase {
       ])
   }
 
-  /// 純粋追加ハンク分割（`AM` で一部編集・途中に挿入・境界をまたぐ編集）。
   func testPureAdditionSplitting() {
-    // AM: 10 行追加ステージ、5 行目だけ再編集
     let am = DiffLayers.merge(
       staged: [hunk(0..<0, 0..<10)], unstaged: [hunk(4..<5, 4..<5)])
     XCTAssertEqual(
@@ -118,7 +106,6 @@ final class DiffLayersTests: OrbeTestCase {
         DiffLayers.Segment(head: 0..<0, index: 5..<10, worktree: 5..<10, kind: .staged),
       ])
 
-    // AM: 10 行追加ステージ、4 行目の前に 2 行挿入 → 重なりにならず .staged / .unstaged / .staged に分割
     let inserted = DiffLayers.merge(
       staged: [hunk(0..<0, 0..<10)], unstaged: [hunk(4..<4, 4..<6)])
     XCTAssertEqual(
@@ -129,7 +116,6 @@ final class DiffLayersTests: OrbeTestCase {
         DiffLayers.Segment(head: 0..<0, index: 4..<10, worktree: 6..<12, kind: .staged),
       ])
 
-    // 純粋追加ブロック末尾と後続既存行をまたぐ編集
     let straddlingTail = DiffLayers.merge(
       staged: [hunk(5..<5, 5..<10)], unstaged: [hunk(8..<12, 8..<11)])
     XCTAssertEqual(
@@ -141,7 +127,6 @@ final class DiffLayersTests: OrbeTestCase {
           kind: .overlap(staged: [hunk(5..<5, 8..<10)], unstaged: [hunk(8..<12, 8..<11)])),
       ])
 
-    // 手前既存行と純粋追加ブロック先頭をまたぐ編集
     let straddlingHead = DiffLayers.merge(
       staged: [hunk(5..<5, 5..<10)], unstaged: [hunk(3..<7, 3..<6)])
     XCTAssertEqual(
@@ -154,9 +139,7 @@ final class DiffLayersTests: OrbeTestCase {
       ])
   }
 
-  /// 複数行の部分重なり・連鎖する推移閉包・ファイル単位の重なり（`AD`・`DU`・`MD`）。
   func testPartialMultiLineAndFileLevelOverlaps() {
-    // 複数行の部分重なり（間に文脈行が残る 2 ハンク）
     let s = hunk(2..<6, 2..<6)
     let u1 = hunk(2..<3, 2..<3)
     let u2 = hunk(5..<6, 5..<6)
@@ -168,7 +151,6 @@ final class DiffLayersTests: OrbeTestCase {
           kind: .overlap(staged: [s], unstaged: [u1, u2]))
       ])
 
-    // 連鎖する推移閉包（s1 ↔ u1 ↔ s2 ↔ u2）
     let chainS = [hunk(0..<3, 0..<3), hunk(4..<7, 4..<7)]
     let chainU = [hunk(2..<5, 2..<5), hunk(6..<9, 6..<8)]
     XCTAssertEqual(
@@ -179,7 +161,6 @@ final class DiffLayersTests: OrbeTestCase {
           kind: .overlap(staged: chainS, unstaged: chainU))
       ])
 
-    // AD: 新規 5 行ステージ、手元削除
     XCTAssertEqual(
       DiffLayers.merge(staged: [hunk(0..<0, 0..<5)], unstaged: [hunk(0..<5, 0..<0)]),
       [
@@ -188,7 +169,6 @@ final class DiffLayersTests: OrbeTestCase {
           kind: .overlap(staged: [hunk(0..<0, 0..<5)], unstaged: [hunk(0..<5, 0..<0)]))
       ])
 
-    // DU: 4 行削除ステージ、手元で 6 行再作成
     XCTAssertEqual(
       DiffLayers.merge(staged: [hunk(0..<4, 0..<0)], unstaged: [hunk(0..<0, 0..<6)]),
       [
@@ -197,7 +177,6 @@ final class DiffLayersTests: OrbeTestCase {
           kind: .overlap(staged: [hunk(0..<4, 0..<0)], unstaged: [hunk(0..<0, 0..<6)]))
       ])
 
-    // MD: 4 行中 2 行目を変更ステージ、手元で全行削除
     XCTAssertEqual(
       DiffLayers.merge(staged: [hunk(1..<2, 1..<2)], unstaged: [hunk(0..<4, 0..<0)]),
       [
@@ -207,8 +186,6 @@ final class DiffLayersTests: OrbeTestCase {
       ])
   }
 
-  /// 置換（非純粋追加）の厳密内部への純粋挿入は分割されず `.overlap` になり、複数純粋追加を 1 つの大未ステージハンクが跨ぐときは
-  /// 内側を 1 つの `.overlap` へまとめて外側だけ `.staged` として残す。
   func testReplacementInnerInsertionAndMultiPureAddOverlap() {
     let rep = hunk(1..<3, 1..<4)
     let innerIns = hunk(2..<2, 2..<3)
@@ -234,8 +211,6 @@ final class DiffLayersTests: OrbeTestCase {
       ])
   }
 
-  /// ランダムな 3 版（HEAD・index・作業ツリー）の実 `LineDiff` 出力に対して、昇順・非重複・隙間整合・
-  /// セグメント外テキスト一致・元ハンク完全保存の不変条件を検証する。
   func testRandomThreeWayDiffsSatisfyInvariants() {
     var rng = SplitMix(seed: 42)
     let vocab = ["a", "b", "c", "d", "e", "f"]

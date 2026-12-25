@@ -3,8 +3,6 @@ import CoreText
 import OrbeEditorCore
 
 extension ShapeInstance {
-  /// 水平破線——画素の横位置 x（矩形の左端から）が線になるのは、`(x + offset)` を周期 `period` で割った余りが
-  /// 線の幅 `onWidth` より小さいとき。`pattern` の並びは `hatch` と同じ。
   static func dash(
     rect: SIMD4<Float>, color: UInt32, period: Int, onWidth: Int, offset: Int = 0
   ) -> ShapeInstance {
@@ -17,7 +15,6 @@ extension ShapeInstance {
   }
 }
 
-/// 行の境の飾り帯のラベル組版キャッシュの鍵（描画スレッド専用）。
 struct RowBandLabelKey: Hashable {
   let text: String
   let font: CTFont
@@ -32,14 +29,12 @@ struct RowBandLabelKey: Hashable {
   }
 }
 
-/// 行の境の飾り帯の 1 ラベルを組んだ結果（幅 pt とグリフ列）。
 struct RowBandTypeset {
   let width: CGFloat
   let runs: [ZoneTextLayout.GlyphRun]
 }
 
 extension ZoneResources {
-  /// 飾り帯のラベル `text` を書体 `font` で 1 行に組んだ結果（描画スレッド側キャッシュ）。
   func rowBandLabel(_ text: String, font: CTFont) -> RowBandTypeset {
     let key = RowBandLabelKey(text: text, font: font)
     if let cached = rowBandLabels[key] { return cached }
@@ -55,10 +50,7 @@ extension ZoneResources {
   private static let rowBandLabelLimit = 256
 }
 
-/// 行の境の飾り帯（`RowBand`）を描く共通構造——単一面（`FrameBuilder.wide`）と並列（`StackDecor.Piece.layers`）の
-/// 両方が同じ層順（`boxes → shapes → images → text → color`）で共有する。
 struct RowBandPainter {
-  /// 左見出しの右端と右注記の左端の間に保つ最小間隔（pt）。これを下回ると右注記を省略する。
   static let trailingGap: Double = 8
 
   struct Context {
@@ -85,7 +77,6 @@ struct RowBandPainter {
   let rect: Rect
   let context: Context
 
-  /// 帯 1 本を `layers` へ積む。
   func paint(into layers: inout WideFrame) {
     let heightPx = rect.bottomPx - rect.topPx
     let widthPx = (rect.widthPt * context.scale).rounded()

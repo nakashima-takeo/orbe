@@ -6,19 +6,13 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 整形表示のファイル内検索——見えている字だけを数え、読んでいる所から探し、次と前で回り、見えていない一致を画面に入れる。
-///
-/// 壊れると何が起きるか。見えている語が「一致なし」になる。件数に見えない一致が混ざり、Enter を押しても何も動かない。途中まで
-/// 読んで探すと先頭へ飛ばされる。選んだ字で探せない。
 @MainActor
 final class RenderedFindTests: OrbeTestCase {
-  /// 欄 `field` に検索語 `needle` を打つ。
   private func type(_ needle: String, into field: SearchBarModel) {
     field.needle = needle
     field.onNeedleChange?(needle)
   }
 
-  /// 欄 `field` の件数が、`total` 件のうちの `selected` 件目になるまで待つ。
   private func wait(
     _ field: SearchBarModel, for selected: Int?, of total: Int, _ message: String,
     file: StaticString = #filePath, line: UInt = #line
@@ -29,7 +23,6 @@ final class RenderedFindTests: OrbeTestCase {
       file: file, line: line)
   }
 
-  /// 整形表示の `index` 番目の文字列 `word` を、人の選択と同じく字の上で選び、届くまで待つ。
   private func select(_ word: String, at index: Int = 0, in hosted: HostedRendered) throws {
     XCTAssertTrue(hosted.window.makeFirstResponder(hosted.view.responder))
     try hosted.view.run(
@@ -95,7 +88,6 @@ final class RenderedFindTests: OrbeTestCase {
     wait(field, for: 4, of: 4, "開いた折りたたみの中は数える")
   }
 
-  /// 読めない画像の代わりに出た字も、見えている字として数える。
   func testFindCountsTheAlternativeTextOfAnUnreadableImage() throws {
     let hosted = try hostRendered()
     try hosted.show(try caseFile("a.md", "本文\n"))
@@ -107,7 +99,6 @@ final class RenderedFindTests: OrbeTestCase {
     wait(field, for: nil, of: 1, "画像の代わりに出た字を数える")
   }
 
-  /// 現在の一致は、最後に次・前で移った一致か、選んで ⌘F を押した一致。折りたたみを開いて数え直しても、ほかの一致へ移らない。
   func testTheCurrentMatchIsTheOneLastSteppedToOrSelected() throws {
     let hosted = try hostRendered()
     let (pane, view) = (hosted.pane, hosted.view)
@@ -144,10 +135,6 @@ final class RenderedFindTests: OrbeTestCase {
     wait(field, for: 3, of: 4, "選び直した字の一致")
   }
 
-  // MARK: - 読んでいる所と検索
-
-  /// `needle` を 3 つの段落と、整形表示では見えないリンクの行き先に置いた文書。最初の一致を先頭の近くに置くのは、画面の外の
-  /// 一致へのスクロールの通知が、続く `scroll(to:)` の待ちに混ざらないようにするため。
   private static let scattered = (1...120).map { number -> String in
     let word = String(format: "語%04d", number)
     switch number {
@@ -167,7 +154,6 @@ final class RenderedFindTests: OrbeTestCase {
     wait(field, for: 2, of: 3, "画面の上端以降の最初の一致")
   }
 
-  /// 欄を出したまま見せ方を替えると、欄は残り、替わった先の一致を数え直す。画面は動かない。
   func testChangingTheFormKeepsTheFieldAndCountsAgainWithoutMoving() throws {
     let hosted = try hostRendered()
     let (pane, view) = (hosted.pane, hosted.view)
@@ -194,8 +180,6 @@ final class RenderedFindTests: OrbeTestCase {
     XCTAssertEqual(top / (try view.lineHeight()), 0, accuracy: 2, "整形表示へ戻しても画面は動かない")
   }
 
-  /// 選んだ字は、⌘⇧F と ⌘F の検索語になる。空白は全角・半角・改行を区別しないので、元の本文で行が分かれている同じ字も見つかる。
-  /// ⌘⇧F を先に見るのは、⌘F で焦点が欄へ移ると、検索語の出どころが欄に替わるため。
   func testTheSelectedTextBecomesTheNeedle() throws {
     let hosted = try hostRendered()
     let pane = hosted.pane

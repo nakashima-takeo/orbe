@@ -1,8 +1,6 @@
 import AppKit
 import OrbeEditorCore
 
-/// 絵の差し込み 1 つの main の持ち物——載せる側の絵の差し込み（面が保持する）・絵を問うた幅・最後に返った絵と、それを
-/// 写した描く材料と当たりの表。
 @MainActor
 final class ZoneEntry {
   let zone: SurfaceZone
@@ -18,20 +16,14 @@ final class ZoneEntry {
   }
 }
 
-/// ポインタの下の押せる場所。
 struct HoveredButton: Equatable {
   var zone: ObjectIdentifier
   var id: AnyHashable
 }
 
-/// 絵の差し込み（絵を問い・材料に写し・幅に合わせ・描き直す）と、入力欄の場（作る・使い回す・閉じる）と、押せる場所の
-/// ホバー。絵を問うのも写すのも main の取引の中で、描く材料は並びと同じ書き込みで材料の箱に載る（描画スレッドは引き
-/// 取った版の並びと材料で描く）。
 extension MetalTextSurface {
-  /// 今の、絵の差し込みに絵を問う幅（本文の区画の幅）。
   var zoneWidth: CGFloat { surfaceLayout.text.width }
 
-  /// 置く絵の差し込みを `list` にする（取引の中）——新しいものは今の幅で絵を問うて写し、外れたものは手放す。
   func syncZones(_ list: [SurfaceZone]) {
     let ids = Set(list.map(ObjectIdentifier.init))
     for (id, entry) in zones where !ids.contains(id) {
@@ -45,7 +37,6 @@ extension MetalTextSurface {
     }
     let width = zoneWidth
     for zone in list where zones[ObjectIdentifier(zone)] == nil {
-      // 合わせた幅と違う幅で問うた絵の差し込みがあれば、取引の終わりに幅を合わせ直す。
       if width != settledZoneWidth { settledZoneWidth = nil }
       let entry = ZoneEntry(zone: zone, width: width, picture: zone.picture(width: width))
       zones[ObjectIdentifier(zone)] = entry
@@ -62,9 +53,6 @@ extension MetalTextSurface {
     }
   }
 
-  /// 絵を描く材料と当たりの表に写して書く（取引の中）。前の写しと同じ層は使い回す（→ `ZonePainter`）。入力欄の場を作り・
-  /// 使い回し、描き直した絵から消えた入力欄の場は取引の終わりに閉じる。絵の差し込みの文の選択を確かめ直す。高さが変われば
-  /// 取引の終わりに並びを組み直す。
   func paint(_ entry: ZoneEntry) {
     let id = ObjectIdentifier(entry.zone)
     let previous = entry.hits
@@ -98,8 +86,6 @@ extension MetalTextSurface {
     if zoneSelection?.zone == id { validateZoneSelection(entry, previous: previous) }
   }
 
-  /// 絵の差し込み `entry` が描いていた入力欄のうち、`keeping` に無いものを、どの絵の差し込みも描いていない場にする
-  /// （取引の終わりに閉じる）。
   private func orphanFields(of entry: ZoneEntry, keeping: Set<AnyHashable>) {
     let id = ObjectIdentifier(entry.zone)
     for field in entry.hits.fields where !keeping.contains(field.field.id) {
@@ -110,7 +96,6 @@ extension MetalTextSurface {
     }
   }
 
-  /// 入力欄 `field` の場（無ければ作る）。同じ id には同じ型の参照が来る。
   func fieldSite(for field: ZoneTextField) -> EditingSite {
     if let site = fields[field.id] {
       precondition(site.field === field, "同じ id の入力欄には、同じ ZoneTextField を渡す")
@@ -123,19 +108,11 @@ extension MetalTextSurface {
     return site
   }
 
-  /// 絵の差し込みを合わせ直す仕事が残っている（→ `settleZones`）。
   var zonesNeedSettling: Bool {
     zoneHeightsChanged || zonesResized || zoneImagesChanged || !unplacedFields.isEmpty
       || (!zones.isEmpty && settledZoneWidth != zoneWidth)
   }
 
-  /// 取引の確定の最初に、絵の差し込みを今に合わせる（取引の中）——絵を問う幅（本文の区画の幅）が前に合わせた幅から
-  /// 変わっていれば、その幅の絵を問い直し、どの絵の差し込みも描いていない入力欄の場を閉じ（主なら本文が主になる）、高さが
-  /// 変わった絵の差し込みで並びを組み直す（閉じた場の知らせの中で描き直した高さも同じ取引に入る）。絵の差し込みを置いたか、
-  /// 外したか、高さが変わったなら、相手の面の空きを揃え（相手の取引も同じ確定に入り、2 面は一緒に出す
-  /// ので同じコマに揃う）、写した材料の画像が前から変わったか画像を持つ材料を外したなら、どの材料も指さない画像の覚えを
-  /// 手放す。どれも、幅が変わらず、描き直した絵の高さと画像が変わらない取引（スクロール・打鍵・ホバー）では、置いている
-  /// 絵の差し込みと入力欄の数に比例する仕事をしない。
   func settleZones() {
     guard zonesNeedSettling else { return }
     let width = zoneWidth
@@ -163,7 +140,6 @@ extension MetalTextSurface {
     if zoneImagesChanged { pruneZoneImages() }
   }
 
-  /// どの絵の差し込み・帯・操作ガターも指さない画像の覚えを手放す。
   private func pruneZoneImages() {
     zoneImagesChanged = false
     let marks = [leadingMarkLook].compactMap { $0 }
@@ -178,7 +154,6 @@ extension MetalTextSurface {
     painter.keep(images: keys)
   }
 
-  /// 載せる側が描いた絵の高さで並びの高さを置き直す（差し込んだ行の列と折り返しは引き継ぎ、見えている先頭の行は確定で保つ）。
   private func applyZoneHeights() {
     zoneHeightsChanged = false
     var changed: [Int: Double] = [:]
@@ -192,12 +167,10 @@ extension MetalTextSurface {
     rows.setHeights(changed)
   }
 
-  /// 取引の中で並びが変わる（取引の前の並びを、見えている先頭の行を保つ起点として覚える）。
   func noteRowsChange() {
     if transaction?.anchor == nil { transaction?.anchor = rows }
   }
 
-  /// 外観・色空間・倍率が変わった——絵の差し込みの色と画像を写し直し（絵は問い直さない）、入力欄の色を解き直す。
   func zonesAppearanceDidChange() {
     guard !zones.isEmpty || !fields.isEmpty else { return }
     transact {
@@ -209,24 +182,17 @@ extension MetalTextSurface {
     }
   }
 
-  // MARK: - 入力欄（契約）
-
   func replaceText(of field: ZoneTextField, with text: String) {
     let site = fieldSite(for: field)
     site.editor.replaceAll(with: text)
   }
 
-  /// 並びに載った面なら、入力欄を押したときと同じく、先にキーの行き先をこの面へ移す。
   func focus(_ field: ZoneTextField) {
     _ = fieldSite(for: field)
     if let stack, stack.keySurfaceIfMounted !== self { stack.makeKey(self) }
     setPrimary(.field(field.id))
   }
 
-  // MARK: - 押せる場所のホバー
-
-  /// ポインタ（面の座標。面の外なら nil）の下へ、行の頭の印と、帯と押せる場所のホバーを移し、押せる場所の出入りを
-  /// 載せる側へ知らせる。
   func hover(at point: CGPoint?) {
     hoverLeadingMark(at: point)
     hoverNumberSelect(at: point)
@@ -248,7 +214,6 @@ extension MetalTextSurface {
     if let next { zones[next.zone]?.zone.zone(.entered(next.id)) }
   }
 
-  /// ポインタの位置でホバーやカーソル形が変わる要素を持っている、またはホバー中か。
   var hasInteractivePointerTargets: Bool {
     rows.hasZones || hoveredButton != nil || linkPointer != nil || showsLeadingMarks
       || leadingMarkHover != nil || rows.hasBands || foldBandHover != nil || rows.hasRowBands

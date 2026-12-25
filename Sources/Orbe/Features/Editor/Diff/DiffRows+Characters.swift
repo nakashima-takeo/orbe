@@ -1,21 +1,14 @@
 import OrbeEditorCore
 
-/// 並列の左右の面で地を濃くする、変わった字の範囲を、行の対と区間から作る純関数。左の面には対の古い側を「消えた字」、右の面
-/// には新しい側を「増えた字」として置く。並びには依らず、範囲は文書の行と、差し込んだ行が指す index の行で引く。
 extension DiffRows {
-  /// 並列の左右の面の範囲。
   struct SideCharacters {
     var left = SurfaceCharacters()
     var right = SurfaceCharacters()
   }
 
-  /// 3 層の 2 つの比べの対。
   struct LayeredPairs {
-    /// HEAD → index。
     var staged = LinePairs()
-    /// index → 作業ツリー。
     var unstaged = LinePairs()
-    /// `staged` の新しい側を、作業ツリーの行へ移したもの（未ステージの変更が掛かる行の対は無い）。
     var stagedInWorktree = LinePairs()
   }
 
@@ -26,8 +19,6 @@ extension DiffRows {
     return made
   }
 
-  /// 3 層の並列——左の面の文書は HEAD、右の面の文書は作業ツリーで、重なりの上段の右と下段の左は、index の行を指す
-  /// 差し込んだ行。
   static func layeredSideCharacters(
     _ segments: [DiffLayers.Segment], _ pairs: LayeredPairs
   ) -> SideCharacters {

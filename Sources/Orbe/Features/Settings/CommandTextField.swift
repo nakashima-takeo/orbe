@@ -1,9 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// 1 行コマンド編集用の自動折り返し入力欄（`MessageTextView` ベース）。
-/// 最大 4 行まで伸長し、それを超えると内部スクロールへ移る。`allowsNewlines = false`・自動置換無効で、
-/// `focusToken` と `activeTabKey` を監視してフォーカス維持とタブ切替時のキャレット末尾配置を担う。
 struct CommandTextField: NSViewRepresentable {
   @Binding var text: String
   let placeholder: String
@@ -94,8 +91,6 @@ struct CommandTextField: NSViewRepresentable {
         let neededFocus = window.firstResponder !== textView
         coordinator.focusTextView(moveCaretToEnd: moveCaretToEnd)
         if neededFocus {
-          // 直前に PaletteCard が @FocusState を nil へ落とした反映が同一フレーム末尾で走る場合に備え、
-          // 次 tick でも外れていれば first responder のみ取り戻す。
           DispatchQueue.main.async { [weak coordinator] in
             coordinator?.focusTextView(moveCaretToEnd: false)
           }
@@ -147,8 +142,6 @@ struct CommandTextField: NSViewRepresentable {
       }
     }
 
-    /// モデル側の文字列で入力欄を置き換える。同期中は `textDidChange` からの書き戻しを遮断し、
-    /// IME 変換中であっても変換中テキストを破棄して新タブ・リセット後の文字列へ確実に揃える。
     func syncFromModel(_ text: String, in textView: MessageTextView) {
       isSyncing = true
       defer { isSyncing = false }

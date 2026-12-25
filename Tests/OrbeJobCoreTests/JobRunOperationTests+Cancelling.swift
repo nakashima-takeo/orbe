@@ -1,7 +1,6 @@
 import OrbeJobCore
 import XCTest
 
-/// 実行の中断と、中断した実行の一部だけのやり直し。
 extension JobRunOperationTests {
   func testACancelledRunEndsWhenItsRunningStepsStop() throws {
     var runner = FakeJobRunner()
@@ -43,7 +42,6 @@ extension JobRunOperationTests {
       runner.statuses(run), ["bad": .succeeded, "a": .succeeded, "b": .running, "next": .running])
   }
 
-  /// 固まった処理を止めた後も、原因を調べたり、後続が参照したりできる。
   func testAStepStoppedByCancellationKeepsItsOutput() throws {
     var runner = FakeJobRunner()
     let run = try runner.start(
@@ -61,7 +59,6 @@ extension JobRunOperationTests {
     XCTAssertEqual(runner.statuses(run), ["a": .succeeded, "b": .running])
   }
 
-  /// 中断のままの先行ステップを待ち続けると、実行が終わらない。
   func testAStepAfterAStepLeftCancelledStaysCancelled() throws {
     var runner = FakeJobRunner()
     let run = try runner.start(

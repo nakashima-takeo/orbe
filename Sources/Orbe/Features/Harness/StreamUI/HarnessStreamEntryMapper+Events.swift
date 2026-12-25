@@ -1,6 +1,5 @@
 import Foundation
 
-/// `HarnessStreamEntryMapper` の質問・組・モデル・膠着・中断・未配信ログ写像。
 extension HarnessStreamEntryMapper {
   static func mapAskParentAccepted(
     id: String,

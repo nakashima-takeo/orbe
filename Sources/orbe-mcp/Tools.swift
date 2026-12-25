@@ -1,10 +1,5 @@
 import Foundation
 
-// MCP に露出するツール定義（名前＝control のメソッド名）。description は AI が読む唯一の説明なので、
-// 使い分け（prompt_agent と send_text）・意味（ready:false・truncated）・導出手順（session_log →
-// restore_sessions）をここに持つ。main.swift（stdio ループ・control 転送）から分離し、ツールを足す
-// ときに触るのはこのファイルと `Tools+*.swift` だけにする。
-
 func obj(_ pairs: [(String, Any)]) -> [String: Any] { Dictionary(uniqueKeysWithValues: pairs) }
 func strProp(_ desc: String) -> [String: Any] { ["type": "string", "description": desc] }
 func intProp(_ desc: String) -> [String: Any] { ["type": "integer", "description": desc] }
@@ -17,11 +12,6 @@ func schema(_ props: [String: Any], required: [String] = []) -> [String: Any] {
   ["type": "object", "properties": props, "required": required]
 }
 
-/// ツールのうち、状態を変えず（Orbe の状態もファイルも書かず、プロセスも起こさない）、待たずに返り、タブの画面の
-/// 中身を返さないものに付ける MCP の注釈。注釈で承認の要否を決めるクライアント（codex）は、これを持つツールの呼び出しに承認を
-/// 求めない。codex・claude はこれを持つツールを並べて呼ぶが、本ブリッジは 1 件ずつ応えるので、長く待つツールに付けると後ろの
-/// 呼び出しが時間切れになる。状態を変えるツールには注釈を何も付けない——事実どおりの `destructiveHint: false`・`openWorldHint: false` でも
-/// codex は承認を省き、状態を変える呼び出しへの承認が消えるため。
 let readOnlyAnnotation: (String, Any) = ("annotations", ["readOnlyHint": true])
 
 let tools: [[String: Any]] =

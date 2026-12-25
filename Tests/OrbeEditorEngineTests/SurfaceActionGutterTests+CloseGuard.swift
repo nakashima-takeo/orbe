@@ -4,11 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 並列中央の操作ガターボタン・跨ぎ畳み帯を押下中に左面が `close()` またはアンマウントされた場合、
-/// 押下状態が即解除され、続く `mouseUp` で閉じた面へ誤発火しないことを検証する。
 extension SurfaceActionGutterTests {
-  /// 並列中央の操作ガターボタン押下中に `left.close()` が走ると `stack.press` が解除され、
-  /// 続く `mouseUp` でも `didPressGutterButton` が発火しないこと。
   func testClosingLeftSurfaceDuringPairGutterButtonPressCancelsAndDoesNotFire() throws {
     let pairSize = CGSize(width: 200, height: 180)
     let left = try open("a0\na1\na2\n", name: "a.txt", size: pairSize, placed: false)
@@ -39,8 +35,6 @@ extension SurfaceActionGutterTests {
     XCTAssertTrue(target.pressed.isEmpty, "閉じた面へボタン押下が誤発火しない")
   }
 
-  /// 並列中央の跨ぎ畳み帯押下中に左面を閉じる・または区画から外すと `stack.press` が解除され、
-  /// 続く `mouseUp` で `didPressFold` が発火しないこと。
   func testClosingOrUnmountingLeftSurfaceDuringPairFoldPressCancelsAndDoesNotFire() throws {
     let pairSize = CGSize(width: 200, height: 180)
     let text = (0..<10).map { "line \($0)" }.joined(separator: "\n") + "\n"
@@ -49,7 +43,6 @@ extension SurfaceActionGutterTests {
       label: nil)
     let divider = StackLayout.Divider(width: 52, color: yellow, hitWidth: 52, style: .gutter)
 
-    // 1. close() による解除と誤発火抑止
     let left1 = try open(text, name: "a1.txt", size: pairSize, placed: false)
     let right1 = try open(text, name: "b1.txt", size: pairSize, placed: false)
     let foldTarget1 = FoldRecorder()
@@ -72,7 +65,6 @@ extension SurfaceActionGutterTests {
       view: setup1.stack.place.view, window: setup1.window, type: .leftMouseUp, at: foldPt1)
     XCTAssertTrue(foldTarget1.pressed.isEmpty)
 
-    // 2. アンマウント（setSections([])）による解除
     let left2 = try open(text, name: "a2.txt", size: pairSize, placed: false)
     let right2 = try open(text, name: "b2.txt", size: pairSize, placed: false)
     let foldTarget2 = FoldRecorder()

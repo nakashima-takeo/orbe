@@ -4,13 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 層予算（64 MiB・パス解決 65,536 成分）の打切りでリポジトリ層プラグインがユーザー層へ切り替わらないことと、
-/// 設定確認用だけが読む対象の予算が実行対象の予算・不完全フラグへ干渉しないことを守る。
 extension HarnessExtensionCatalogLoaderTests {
   func testInspectionOnlyPluginsUseSeparateBudgetFromRuntimeTargets() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    // 名前順で実行対象より先に来る無効プラグインが予算を使い切っても、実行対象の読込は打ち切られない。
-    // 同じ予算を使う後続の無効プラグインは読まずに打切りとして計上する。
     try Fixture.budgetExhaustingSkills(in: home.appendingPathComponent("plugins/a-disabled"))
     try Fixture.skill(in: home.appendingPathComponent("plugins/b-disabled"), "b")
     try Fixture.skill(in: home.appendingPathComponent("plugins/kit"), "a")
@@ -28,7 +24,6 @@ extension HarnessExtensionCatalogLoaderTests {
       [.layerReadLimitExceeded], "読込バイト数の予算が尽きた後のプラグインは打切りとして計上する")
   }
 
-  /// 小さなファイルでも、`.` を約 500 成分並べたパスを指すリンクを `instructionsFile` に繰り返し指定すると、解決の成分数で打ち切る。
   func testResolutionStepBudgetCutsRepositoryLayerWithoutFallingBackToUserPlugin() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     let repo = TestScratch.caseDir.appendingPathComponent("repo")

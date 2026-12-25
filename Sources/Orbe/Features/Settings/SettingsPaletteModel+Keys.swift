@@ -1,9 +1,5 @@
 import Foundation
 
-/// キー意図の分岐（↵ / ← / → / ⌫ / esc / 入力欄の編集）。本体（状態・配線・モード遷移）から分離する。
-///
-/// `PaletteModel` の `on*` クロージャとテストの両方がここを駆動する。値を書く操作（スコープ反転・
-/// stepper・toggle）は必ず `assign` の漏斗を通り、面ごとの確定は各サブパレットのファイルが持つ。
 extension SettingsPaletteModel {
   func activate() {
     switch mode {
@@ -37,7 +33,6 @@ extension SettingsPaletteModel {
       drillIntoState(AgentStateIcon.Kind.allCases[render.selected])
     case .agentIcon(let kind):
       let symbols = AgentStateIcon.curatedSymbols[kind] ?? []
-      // 行 0＝Glass（既定・nil）、以降は curated symbol。範囲外は no-op。
       guard (0...symbols.count).contains(render.selected) else { return }
       let symbol = render.selected == 0 ? nil : symbols[render.selected - 1]
       assign(values.agentStateIconChange(kind: kind, symbol: symbol))
@@ -48,8 +43,8 @@ extension SettingsPaletteModel {
       confirmWorktreeDir()
     case .language:
       guard Language.allCases.indices.contains(render.selected) else { return }
-      onSelectLanguage(Language.allCases[render.selected])  // ストア更新はここで反映される
-      returnToRoot()  // 新言語で root を組み直す
+      onSelectLanguage(Language.allCases[render.selected])
+      returnToRoot()
     case .update:
       activateUpdateRow()
     case .notificationSound:
@@ -61,7 +56,6 @@ extension SettingsPaletteModel {
     }
   }
 
-  /// root 行の ↵。スコープ行は反転、toggle 行は反転、drillIn 行は潜る、stepper 行は no-op。
   private func activateRootRow() {
     guard visibleRootRows.indices.contains(render.selected) else { return }
     switch visibleRootRows[render.selected] {
@@ -69,7 +63,7 @@ extension SettingsPaletteModel {
     case .sectionHeader: break
     case .setting(let d):
       switch d.activation {
-      case .stepper: break  // stepper 行の Enter は no-op（現状維持）
+      case .stepper: break
       case .toggle: toggleValue(d)
       case .drillIn: drillIn(d.id)
       }
@@ -78,27 +72,24 @@ extension SettingsPaletteModel {
     case .subpalette(let entry): openSubpalette(entry.id)
     case .language: drillIntoLanguage()
     case .update: drillIntoUpdate()
-    case .cmdTapPermission: onOpenAccessibilitySettings()  // 権限あり時も System Settings を開くだけ
+    case .cmdTapPermission: onOpenAccessibilitySettings()
     }
   }
 
-  /// filter モード（font）の ↵ 確定。先頭の既定行は nil 代入（＝既定チェーンへ戻す）、名前行はその値を
-  /// 代入し root へ戻る。空状態の情報行では何もしない。`change` は選択値（or nil）を単一代入へ橋渡す。
   private func confirmFilter(
     rows: [String], defaultRowVisible: Bool, change: (String?) -> SettingChange
   ) {
-    if defaultRowVisible && render.selected == 0 {  // 既定行 → 上書き/global を解除し既定チェーンへ
+    if defaultRowVisible && render.selected == 0 {
       assign(change(nil))
       returnToRoot()
       return
     }
     let i = render.selected - (defaultRowVisible ? 1 : 0)
-    guard rows.indices.contains(i) else { return }  // 空状態の情報行では何もしない
+    guard rows.indices.contains(i) else { return }
     assign(change(rows[i]))
     returnToRoot()
   }
 
-  /// ← ＝戻る/減算/反転。root のスコープ行/toggle 行は反転、stepper 行は減算、サブモードでは root へ戻る。
   func leftArrow() {
     switch mode {
     case .root:
@@ -119,39 +110,36 @@ extension SettingsPaletteModel {
       .worktreeDirPresets, .language, .update, .notificationSound:
       returnToRoot()
     case .worktreeDirCustom, .agentLaunchCommands:
-      break  // editor 入力欄の ← はカーソル移動（ここへは届かない）。戻るは esc
-    case .agentIcon: returnToStates()  // 1 段ずつ浅く（アイコン候補→状態一覧）
-    case .notificationSoundCustom: returnToNotificationSound()  // 同上（カスタム設定→通知音一覧）
+      break
+    case .agentIcon: returnToStates()
+    case .notificationSoundCustom: returnToNotificationSound()
     case .subpalette:
       leftArrowSubpalette()
     }
   }
 
-  /// → の意味。true を返すとキーを消費。root のスコープ行/toggle 行は反転、stepper 行は増算、drillIn 行は潜る。
   func rightArrow() -> Bool {
     if case .subpalette = mode {
       return rightArrowSubpalette()
     }
     if case .agentStates = mode {
-      activate()  // → は状態一覧からアイコン候補へ潜る（↵ と同義）
+      activate()
       return true
     }
     if case .update = mode {
-      rightArrowUpdateRow()  // トグル行は反転、他は no-op（↵ と同じ意味の部分集合）
+      rightArrowUpdateRow()
       return true
     }
     if case .notificationSound = mode {
-      // → は「潜る」意味だけを持つ。1 段深いのは chevron のある「カスタム」行だけ。
       guard render.selected == notificationSoundCustomRow else { return false }
       drillIntoNotificationSoundCustom()
       return true
     }
     if case .notificationSoundCustom = mode {
-      activate()  // → は ↵ と同義（音源行は選び直し、トグル行は反転）
+      activate()
       return true
     }
     if case .worktreeDirPresets = mode {
-      // → は「潜る」意味だけを持つ。1 段深いのは chevron のある「カスタム…」行だけ。
       guard render.selected == worktreeDirCustomRow else { return false }
       drillIntoWorktreeDirCustom()
       return true
@@ -176,8 +164,6 @@ extension SettingsPaletteModel {
     return true
   }
 
-  /// ⌫＝workspace スコープの上書き行を解除して global 継承へ戻す（root）、または委譲サブパレットの削除操作。
-  /// 「エージェントの起動コマンド」行では、その workspace で上書き中の全エージェントを一括解除する。
   func deleteKey() {
     if case .subpalette = mode {
       deleteKeySubpalette()
@@ -208,13 +194,11 @@ extension SettingsPaletteModel {
     }
   }
 
-  /// `⌥↑` / `⌥↓`。委譲サブパレットだけが消費し、それ以外は通常の 1 行移動として処理する。
   func optionArrow(up: Bool) -> Bool {
     guard case .subpalette = mode else { return false }
     return optionArrowSubpalette(up: up)
   }
 
-  /// ⇥ / ⇧⇥ の分岐（通知音サブの試聴対象反転・エージェント起動コマンド編集・委譲サブパレット）。
   func handleTab(forward: Bool) -> Bool {
     switch mode {
     case .notificationSound:
@@ -229,13 +213,11 @@ extension SettingsPaletteModel {
     }
   }
 
-  /// スコープを反転して root を再構築する。
   private func toggleScope() {
     values.toggleScope()
     rebuild()
   }
 
-  /// Esc。root では閉じ、サブモードでは 1 段ずつ浅くなる。worktreeDir のカスタム入力は保存せず一覧へ戻る。
   func escape() {
     switch mode {
     case .root:
@@ -247,9 +229,9 @@ extension SettingsPaletteModel {
     case .agentLaunchCommands:
       agentLaunchCommandEditor = nil
       returnToRoot()
-    case .agentIcon: returnToStates()  // 1 段ずつ浅く
-    case .worktreeDirCustom: returnToWorktreeDirPresets()  // 同上（カスタム入力→プリセット一覧）
-    case .notificationSoundCustom: returnToNotificationSound()  // 同上（カスタム設定→通知音一覧）
+    case .agentIcon: returnToStates()
+    case .worktreeDirCustom: returnToWorktreeDirPresets()
+    case .notificationSoundCustom: returnToNotificationSound()
     case .subpalette:
       if !escapeSubpalette() {
         leaveSubpaletteToRoot()
@@ -259,10 +241,8 @@ extension SettingsPaletteModel {
 
   func queryChanged() {
     switch mode {
-    case .root, .font, .tabTitleFont: break  // フィルタ入力を持つモードのみ再構築
+    case .root, .font, .tabTitleFont: break
     case .worktreeDirCustom:
-      // 編集は不正確定のエラー表示を下げ（エラーは確定時にだけ評価する）、repo を区別しない旨の警告を
-      // 入力へ追従させる。行はすべて選択不可の情報行なので選択は動かさない。
       worktreeDirError = nil
       rebuild()
       return
@@ -271,26 +251,22 @@ extension SettingsPaletteModel {
       return
     default: return
     }
-    // 絞り込みで行集合が入れ替わると行 index の意味が変わるので EQ は畳む（EQ は行に紐づく）。
-    // 鳴っている音は止めない——音は行に紐づいていない。
     cancelPreviewIndicator()
-    render.place(0)  // 行集合が入れ替わるため選択は先頭へ戻す
+    render.place(0)
     rebuild()
   }
 
-  /// direction は ±1。範囲・刻みは descriptor の domain から読む。現在値は実効値（スコープ依存）。
   private func adjustStepper(_ d: SettingDescriptor, _ direction: Int) {
     guard case .intRange(let range, let step, _) = d.domain,
       case .int(let current) = values.effectiveValue(d.id)
     else { return }
     let clamped = min(range.upperBound, max(range.lowerBound, current + direction * step))
-    guard clamped != current else { return }  // 範囲端ではクランプして適用しない
+    guard clamped != current else { return }
     assign(SettingChange(id: d.id, value: .int(clamped)))
     rebuild()
-    previewVolumeChange(d)  // 値が動いたときだけ鳴らす（音量行以外は素通し）
+    previewVolumeChange(d)
   }
 
-  /// toggle 行の値を反転して適用する。←/→/↵ すべてこれを呼び、毎回反転を適用する（端クランプは無い）。
   private func toggleValue(_ d: SettingDescriptor) {
     guard case .toggle = d.activation, case .bool(let current) = values.effectiveValue(d.id) else {
       return

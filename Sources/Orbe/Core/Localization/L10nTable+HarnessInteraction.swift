@@ -1,7 +1,5 @@
 import Foundation
 
-/// ハーネスの確認カード、浮遊コンポーザーカード（入力欄・ツールバー・進行中表示）、`/` 補完、カード直結ポップオーバー・
-/// 常時 Usage フッター帯の文言分冊。
 extension L10n {
   static let harnessInteractionTable: [L10nKey: (ja: String, en: String)] = [
     .harnessInquiryDefaultTitle: ("確認", "Confirmation"),

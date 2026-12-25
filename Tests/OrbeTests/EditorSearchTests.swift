@@ -6,12 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// ファイル内検索——⌘F で上のバーにファイル内検索の欄が出て焦点が入り、needle で全一致に地・キャレット以降の一致を選んで
-/// 見せ、Enter / ⇧Enter で循環、本文の編集で一致は追従して選択は動かず、文書の切替は同じ needle で敷き直し、
-/// Esc で閉じて焦点がテキスト面へ戻り選択は残る。
-///
-/// 壊れると何が起きるか。⌘F が端末のスクロールバック検索の意味のまま何も起きない。Enter で同じ一致に留まる。打鍵で
-/// 選択が最初の一致へ飛んで打ち込みが乱れる。Esc の後に焦点が窓に落ちて打鍵が消える。
 @MainActor
 final class EditorSearchTests: OrbeTestCase {
   let style = EditorStyle.make()
@@ -23,7 +17,6 @@ final class EditorSearchTests: OrbeTestCase {
     let window: NSWindow
   }
 
-  /// `wraps` が false なら、折り返す字の量の上限が 0 の見え方の面（横にスクロールする）で開く。
   func host(_ text: String, name: String = "s.txt", wraps: Bool = true) throws -> Hosted {
     let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path,
@@ -39,7 +32,6 @@ final class EditorSearchTests: OrbeTestCase {
     return Hosted(tab: tab, pane: pane, document: document, window: window)
   }
 
-  /// 件数の観測（pane が欄の状態へ写す closure に割り込む）。
   func counts(_ pane: EditorPaneView) -> () -> [(Int?, Int)] {
     var seen: [(Int?, Int)] = []
     let forward = pane.search.onCountChange
@@ -54,7 +46,6 @@ final class EditorSearchTests: OrbeTestCase {
     hosted.document.text.row(containing: offset)
   }
 
-  /// 本文の `line` 行目（1 始まり）・`column` 桁目（0 始まり）のセルの中心（pane の座標）。地の有無は字の無いセルで読む。
   func cellCenter(_ hosted: Hosted, line: Int, column: Int) -> NSPoint {
     let surface = hosted.document.surface.placeView
     let origin = hosted.pane.convert(surface.bounds, from: surface).origin
@@ -64,7 +55,6 @@ final class EditorSearchTests: OrbeTestCase {
       y: origin.y + style.topInset + (CGFloat(line) - 0.5) * style.lineHeight)
   }
 
-  /// 上のバーのファイル内検索の欄（バーの host の配下の入力。バーの入力はこれだけ）。
   func findFieldView(_ pane: EditorPaneView) -> NSTextField? {
     func field(in view: NSView) -> NSTextField? {
       if let field = view as? NSTextField, field.isEditable { return field }
@@ -73,12 +63,10 @@ final class EditorSearchTests: OrbeTestCase {
     return field(in: pane.barHost)
   }
 
-  /// フォーカスがファイル内検索の欄にあるか（first responder が上のバーの host の配下）。
   func focusIsInFindField(_ hosted: Hosted) -> Bool {
     (hosted.window.firstResponder as? NSView)?.isDescendant(of: hosted.pane.barHost) == true
   }
 
-  /// needle で全一致に地が敷かれ、キャレット以降で最初の一致が選ばれる。件数は selected/total。
   func testNeedleHighlightsEveryMatchAndSelectsTheFirstMatchAfterTheCaret() throws {
     let hosted = try host("foo bar\nfoo baz\nFOO\n")
     let pane = hosted.pane
@@ -101,7 +89,6 @@ final class EditorSearchTests: OrbeTestCase {
       hosted.document.surface.selectedRange, NSRange(location: 8, length: 3), "一致が無ければ選択は残る")
   }
 
-  /// 欄の Enter / ⇧Enter は次・前へ循環し、見えていない一致は中央へスクロールして見せる。
   func testNextAndPreviousCycleAndRevealOffscreenMatches() throws {
     var lines = (1...100).map { "line \($0)" }
     for n in [10, 60, 90] { lines[n - 1] += " needle" }
@@ -134,15 +121,12 @@ final class EditorSearchTests: OrbeTestCase {
     XCTAssertEqual(row(hosted, document.surface.selectedRange.location), 59)
   }
 
-  /// 折り返さない面で、縦に見えていても横に隠れている一致は、横だけ寄せて見せる（縦は動かない）。左端へ戻る一致では
-  /// 横も戻る。
   func testAMatchHiddenToTheRightIsRevealedByScrollingSideways() throws {
     let hosted = try host(
       "x" + String(repeating: " ", count: 200) + "needle\nneedle\n", wraps: false)
     let pane = hosted.pane
     let document = hosted.document
     let surface = try engine(document)
-    // 横は描画スレッドが区間の行を組んで寄せる——撮影はその場で出してコマを組む。
     let x = { () -> Double in
       _ = surface.snapshot()
       return surface.scrollPosition.x
@@ -162,7 +146,6 @@ final class EditorSearchTests: OrbeTestCase {
     XCTAssertEqual(x(), 0, "左端の一致で横が戻る")
   }
 
-  /// 本文を編集すると一致と件数は追従し、選択（キャレット）は動かない。
   func testEditingRefreshesMatchesWithoutMovingTheSelection() throws {
     let hosted = try host("ab ab\n")
     let pane = hosted.pane
@@ -192,7 +175,6 @@ final class EditorSearchTests: OrbeTestCase {
     pumpMain(until: { seen().last?.1 == 3 }, "件数が追従する")
   }
 
-  /// 一致は上限（19999）で打ち切り、件数には打ち切ったことが届く（欄は「19999+」と出す）。
   func testMatchesStopAtTheLimitAndTheCountSaysSo() throws {
     let hosted = try host(String(repeating: "a", count: 20_500) + "\n")
     let pane = hosted.pane
@@ -214,7 +196,6 @@ final class EditorSearchTests: OrbeTestCase {
     XCTAssertEqual(limited.last, false)
   }
 
-  /// ⌘F を押したとき 1 行以内の非空の選択があれば needle に入って即検索される。改行を含む選択は入らない。
   func testSelectionSeedsTheNeedle() throws {
     let hosted = try host("alpha beta\nalpha\n")
     let pane = hosted.pane
@@ -233,8 +214,6 @@ final class EditorSearchTests: OrbeTestCase {
     XCTAssertEqual(pane.search.needle, "", "改行をまたぐ選択は種にならない")
   }
 
-  /// 選択が空なら、キャレットの語が種になる（VS Code の seedSearchStringFromSelection の既定）。キャレットは動かず、
-  /// 現在の一致は無い（件数の位置は「?」）。語の外なら空のまま。
   func testTheWordAtTheCaretSeedsTheNeedleWhenNothingIsSelected() throws {
     let hosted = try host("alpha beta\nbeta  \n")
     let pane = hosted.pane
@@ -254,8 +233,6 @@ final class EditorSearchTests: OrbeTestCase {
     XCTAssertEqual(pane.search.needle, "", "語の外（行末の空白）では種が無い")
   }
 
-  /// Esc で閉じると一致の地は消え、選択は残り、焦点はテキスト面へ戻る。閉じた後は、残った選択の文字列の他の出現に
-  /// 選択文字列の出現の地が付く（ファイル内検索が同じ文字列を探している間は出ない）。
   func testClosingKeepsTheSelectionAndReturnsFocusToTheText() throws {
     let hosted = try host("x a b y\nx a b y\n")
     let pane = hosted.pane
@@ -266,7 +243,6 @@ final class EditorSearchTests: OrbeTestCase {
     catchUp(pane)
     let bar = try XCTUnwrap(pane.findField.model)
     pumpMain(until: { self.focusIsInFindField(hosted) }, "欄に焦点")
-    // 地は現在でない一致（選択の地に覆われない）の空白のセルで見る。
     let match = cellCenter(hosted, line: 2, column: 3)
     let ground = try PaneProbe(pane).rgb(match.x, y: cellCenter(hosted, line: 6, column: 3).y)
     let found = try probe(pane) { try !PaneProbe.same($0.rgb(match.x, y: match.y), ground) }
@@ -283,7 +259,6 @@ final class EditorSearchTests: OrbeTestCase {
     _ = try probe(pane) { try !PaneProbe.same($0.rgb(match.x, y: match.y), findGround) }
   }
 
-  /// 文書を切り替えると同じ needle で新しい文書に敷き直す（ジャンプしない）。文書が無くなれば欄は閉じる。
   func testSwitchingDocumentsReappliesTheNeedleAndClosingTheLastDocumentClosesTheField() throws {
     let hosted = try host("one two one\n")
     let pane = hosted.pane

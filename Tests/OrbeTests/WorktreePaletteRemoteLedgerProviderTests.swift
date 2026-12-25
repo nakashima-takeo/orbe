@@ -3,18 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// remote の台帳を provider の中で育てる経路（正式名の問い合わせ・キャッシュ・着地後の描き直し）と、
-/// clean の PR の事実をその台帳で絞る経路。実 git の一時リポジトリと偽の `gh` で、本物の着地経路を通す。
-///
-/// 壊れると、次のどれかが黙って起きる。
-/// - 問い合わせが揃う前に撃たれて失敗し、clean の PR の事実が取得中のまま固まる。
-/// - 同じ名前を何度も問い合わせる。
-/// - open な Issue・PR の一覧を、アプリで 1 つの置き場を通さずに自分で取りに行き、gh の往復と API の枠を
-///   二重に使う。
-/// - gh の確認が最後に着地した回に描き直さず、clean が「確認中」のまま固まる。
-/// - 確かめられない答えが焼かれ、開き直しても直らない。
-/// - clean が他人の fork の PR で行を塞ぐ、または自分の PR（base を追跡する行・fork の運用）を
-///   見落として、レビュー中の worktree を安全群に入れる。
 @MainActor
 final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
   var dir: URL!
@@ -30,15 +18,10 @@ final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
     dir = URL(fileURLWithPath: String(cString: realpath(created.path, nil)))
     root = dir.appendingPathComponent("repo").path
     try TempGitRepo.place(at: URL(fileURLWithPath: root))
-    // origin を github.com の URL にしても、提示時の fetch がネットへ出ないようにする（即失敗する）。
     XCTAssertTrue(git(["config", "protocol.https.allow", "never"]).isSuccess)
     try stageGh()
   }
 
-  // MARK: - 正式名の問い合わせ
-
-  /// 正式名が分かるまでは行の同一性が決まらないので、clean の PR の事実は取得中のまま。答えが着地したら
-  /// 事実が揃う。origin の URL が改名前の名前でも、正式名で PR の head と同じと分かる。
   func testCleanFactsWaitForTheCanonicalNameThenLinkRows() throws {
     addRemote("origin", "me/old-name")
     try answer("me/old-name", found: "me/r")
@@ -64,8 +47,6 @@ final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
       waitUntil(20) { provider.branchPRStates["feat"] == .loaded([open]) }, "答えの着地で自分の PR が事実になる")
   }
 
-  /// 撃つのは remote の一覧と認証確認の両方が揃ってから。GitHub の remote ごとに 1 回だけで、着地前に
-  /// git の一覧が引き直されても二重に撃たない。GitHub でない remote は問い合わせない。
   func testLookupFiresOnceEachGitHubRemoteAfterBothLanesLand() throws {
     addRemote("origin", "me/r")
     addRemote("upstream", "base/r")
@@ -94,8 +75,6 @@ final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
     XCTAssertEqual(calls("R").sorted(), ["base/r", "me/r"])
   }
 
-  /// 問い合わせが失敗したら origin は「確かめられない」になり（clean は取得失敗）、その回は問い合わせ
-  /// 直さない。開き直せば裏で問い直して直る。
   func testUnverifiedLookupIsAskedAgainOnReopen() throws {
     addRemote("origin", "me/r")
     _ = try addWorktree("wt-feat", branch: "feat")
@@ -128,8 +107,6 @@ final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
     XCTAssertEqual(calls("R"), ["me/r", "me/r"], "確かめられない答えは開き直すと問い直す")
   }
 
-  /// 答え（正式名・確かめられない）はプロセス内に残るので、2 回目に開いたときは gh を待たずに最初の描画
-  /// から台帳が確定している。問い直すのは確かめられない答えだけ。
   func testSecondOpenSettlesTheLedgerFromTheFirstFrameAndAsksAgainOnlyForUnverified() throws {
     addRemote("origin", "me/r")
     addRemote("upstream", "base/r")
@@ -155,11 +132,6 @@ final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
     XCTAssertEqual(calls("R").sorted(), ["base/r", "base/r", "me/r"], "正式名の答えは問い合わせ直さない")
   }
 
-  // MARK: - clean の PR の事実
-
-  /// clean の PR は worktree のローカルブランチ名で問い合わせ、head がその worktree の ref と等しいものだけを
-  /// 事実にする。base（`origin/main`）を追跡する行でも自分の PR が残り、他人の fork の同名ブランチの
-  /// レビュー中 PR は行を塞がない。open な Issue・PR の一覧は置き場（`GitHubOpenLists`）が取り、パレットは問い合わせない。
   func testCleanPullRequestFactsFollowTheLocalBranchAndDropOtherForks() throws {
     addRemote("origin", "me/r")
     addRemote("upstream", "base/r")
@@ -197,8 +169,6 @@ final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
     XCTAssertEqual(calls("U"), [], "open な Issue・PR の一覧を問い合わせない")
   }
 
-  /// gh が使えると分かったのが最後（fetch も分類も済んだ後）で、続けて問い合わせるものが何も無い回でも、
-  /// clean は待機をやめる。GitHub でない remote へ push する worktree は、PR の事実を「確かめて 0 件」とする。
   func testCleanStopsWaitingWhenGitHubTurnsOutReadyLast() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r")
@@ -227,8 +197,6 @@ final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
     XCTAssertEqual(provider.branchPRStates["side"], .loaded([]), "取得の失敗にしない")
   }
 
-  /// origin が GitHub でないリポジトリは gh を使わないので、GitHub の remote が別にあって台帳が確定
-  /// しなくても、clean はそれを待たない（確認対象が無いので git の事実だけで判定する）。
   func testNonGitHubRepositoryDoesNotWaitForTheLedger() throws {
     XCTAssertTrue(git(["remote", "add", "origin", "/srv/origin.git"]).isSuccess)
     addRemote("upstream", "base/r")

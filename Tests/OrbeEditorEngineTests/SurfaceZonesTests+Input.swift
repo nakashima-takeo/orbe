@@ -5,12 +5,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 絵の差し込みの入力欄と文の選択——主（キーと IME の行き先）の遷移と、入力欄の場の打鍵・IME・undo、絵の差し込みの文の
-/// 選択とコピー、絵の差し込みの文が主の間に効くコマンド。壊れると、返信の打鍵がソースへ入る・返信の undo が本文を
-/// 戻す・コメントを選んでいる間のキーで本文が変わる・入力欄が伸びるコマに字が遅れる・どこにも描かれない入力欄が主のまま
-/// 残って打鍵が見えない欄に入る。
 extension SurfaceZonesTests {
-  /// 返信の入力欄つきのスレッドを行 4 の前に置いた面。
   struct Threaded {
     let opened: Opened
     let thread: ThreadZone
@@ -31,8 +26,6 @@ extension SurfaceZonesTests {
     return viewPoint(opened.surface, thread, center(hits.fields[0].frame))
   }
 
-  /// 入力欄を押すと主が入力欄になり、打鍵・削除・undo は入力欄の文に入って本文は変わらない。Esc で本文が主に戻り、続きの
-  /// 打鍵は本文に入る。
   func testTypingIntoAFieldGoesToTheField() throws {
     let setup = try threaded()
     let (opened, thread, field) = (setup.opened, setup.thread, setup.field)
@@ -59,9 +52,6 @@ extension SurfaceZonesTests {
     XCTAssertNotEqual(text(opened.document), body, "続きは本文に入る")
   }
 
-  /// 入力欄が主の間の ⌘↵（テンキーの Enter も）は、載せる側に 1 回だけ「送る」を知らせ、文を変えない。押し続けた繰り返しでは
-  /// 知らせない。変換中なら、変換を確定してから 1 回知らせる（知らせを受けた時には、見えていた字が入力欄の文に入っている）。
-  /// 本文が主の間の ⌘↵ は入力欄に知らせない。
   func testCommandReturnInAFieldSubmitsOnce() throws {
     let setup = try threaded()
     let (opened, field) = (setup.opened, setup.field)
@@ -99,7 +89,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(composing, [false, false, false], "変換を確定してから知らせる")
   }
 
-  /// 本文が読むだけでも、入力欄は打て（IME の文脈もある）、undo できる。本文は変わらない。
   func testAFieldTakesTypingOnAReadOnlySurface() throws {
     let setup = try threaded()
     let (opened, thread, field) = (setup.opened, setup.thread, setup.field)
@@ -122,8 +111,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(text(opened.document), body, "本文は変わらない")
   }
 
-  /// 改行で入力欄が伸びるとき、伸びた絵の差し込み（並びの高さ）と打った字は同じ書き込みで材料に入る。入力欄の
-  /// キャレットは主の間だけ描き、本文のキャレットは描かない。
   func testAFieldGrowsInTheSameWriteAsTheKeystroke() throws {
     let setup = try threaded()
     let (opened, thread, field) = (setup.opened, setup.thread, setup.field)
@@ -145,7 +132,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(thread.field?.lineCount, 2)
   }
 
-  /// 入力欄の幅を越える行を打つと、描いたコマで入力欄の横の送りがキャレットの見えるところまで寄り、行頭へ戻れば戻る。
   func testALongLineInAFieldScrollsToTheCaret() throws {
     let setup = try threaded()
     let (surface, field) = (setup.opened.surface, setup.field)
@@ -168,8 +154,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(site.scrollX, 0, "行頭へ戻れば送りも戻る")
   }
 
-  /// 入力欄で変換すると未確定は入力欄の文に入り（本文は変わらない）、view の入力の文脈は入力欄の場のもの。確定の後の undo は
-  /// 変換の正味を 1 回で戻す。
   func testComposingInAField() throws {
     let setup = try threaded()
     let (opened, field) = (setup.opened, setup.field)
@@ -191,8 +175,6 @@ extension SurfaceZonesTests {
     XCTAssertFalse(surface.placed.view.inputContext === context, "本文が主なら本文の文脈")
   }
 
-  /// 入力欄で変換している間、IME の文字の矩形は入力欄のキャレットの位置で、面をスクロールしても主と変換は保たれ、
-  /// 矩形はスクロールに付いて動く。
   func testTheInputMethodRectFollowsTheFieldCaretAcrossScrolling() throws {
     let setup = try threaded()
     let (opened, thread, field) = (setup.opened, setup.thread, setup.field)
@@ -220,9 +202,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(shown.minY, origin.y - 36, accuracy: 0.5, "スクロールに付いて動く")
   }
 
-  /// 絵の差し込みの文をドラッグで選ぶと主が絵の差し込みの文になり、⌘C で選んだまとまりの文の部分が写る。
-  /// 絵の差し込みの文が主の間は ⌘C・⌘A・Esc だけが効き、打鍵や貼るは本文にも入力欄にも効かない（メニューも無効）。
-  /// Esc で本文へ戻り、選択は解ける。
   func testSelectingZoneTextAndCopying() throws {
     let setup = try threaded()
     let (opened, thread, field) = (setup.opened, setup.thread, setup.field)
@@ -261,7 +240,6 @@ extension SurfaceZonesTests {
     XCTAssertNil(surface.drawn.zoneSelection, "選択の地も消える")
   }
 
-  /// 契約の選択の口は（同じ値でも）主を本文に戻す。本文の丸ごとの置き換えは主を変えず、続きの打鍵は入力欄に入る。
   func testContractSelectionReturnsToTheBodyButReplaceAllDoesNot() throws {
     let setup = try threaded()
     let (opened, field) = (setup.opened, setup.field)
@@ -276,8 +254,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(surface.primary, .body)
   }
 
-  /// 入力欄を外から置き換える口は場の丸ごとの置き換え（undo の区切りを通る）で、主にする口は主を入力欄にする。絵から
-  /// 入力欄が消えれば場を閉じ、主は本文に戻る。
   func testReplacingFocusingAndClosingAField() throws {
     let setup = try threaded()
     let (opened, thread, field) = (setup.opened, setup.thread, setup.field)
@@ -295,8 +271,6 @@ extension SurfaceZonesTests {
     XCTAssertTrue(surface.drawn.fields.isEmpty)
   }
 
-  /// どの絵も描いていない入力欄は、主にしようとしても、文を置き換えても、場が即座に閉じて主は本文のまま（見えない欄に
-  /// 打鍵が入らない）。
   func testAFieldNoPictureDrawsCannotTakeFocusOrKeepASite() throws {
     let surface = try threaded().opened.surface
     let absent = ZoneTextField(id: "absent", style: ThreadZone.fieldStyle())
@@ -307,7 +281,6 @@ extension SurfaceZonesTests {
     XCTAssertNil(surface.fields["absent"])
   }
 
-  /// 入力欄の下端の近くで改行して入力欄が伸び、キャレットが面の下端を越えれば、面がキャレットの見えるところまで送る。
   func testANewlineBelowTheViewportScrollsTheFieldCaretIntoView() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -331,8 +304,6 @@ extension SurfaceZonesTests {
     XCTAssertLessThanOrEqual(shown.maxY, view.bounds.height, "キャレットが面の中に見える")
   }
 
-  /// 絵の差し込みの中で字を落とせるのは入力欄だけで、落とせば入力欄に入って主が入力欄になる。絵の差し込みの文・押せる
-  /// 場所・ほかに当たらない所へは落とせず、本文も入力欄も変わらない。
   func testDroppingTextGoesIntoAFieldButNotElsewhereInAZone() throws {
     let setup = try threaded()
     let (opened, thread, field) = (setup.opened, setup.thread, setup.field)

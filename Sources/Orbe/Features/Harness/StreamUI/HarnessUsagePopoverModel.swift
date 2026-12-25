@@ -1,7 +1,5 @@
 import Foundation
 
-/// 詳細 Usage ポップオーバー（コンテキストと全 3 CLI の使用量）。中身は `HarnessUsagePopoverCard` が
-/// `target` から末端で読む。
 @MainActor
 @Observable
 final class HarnessUsagePopoverModel {
@@ -19,13 +17,11 @@ final class HarnessUsagePopoverModel {
 
   func focus() { focusToken &+= 1 }
 
-  /// ポップオーバーを閉じて `エージェント › ハーネスのフォールバック` を開く。
   func openFallbackSettings() {
     onDismiss?()
     target.policy.openSettings()
   }
 
-  /// 全 3 CLI の使用量を間隔判定なしで取り直す。
   func refresh() {
     target.usageStore?.refresh(force: true)
   }

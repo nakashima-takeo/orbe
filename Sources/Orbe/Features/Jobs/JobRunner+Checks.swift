@@ -2,21 +2,17 @@ import CryptoKit
 import Foundation
 import OrbeJobCore
 
-/// 動かしている監視コマンド。
 @MainActor
 final class RunningCheck {
   enum State {
-    /// 裏で、起動の内容を決めている。
     case preparing
     case running(BackgroundProcess)
   }
 
   let id = UUID()
-  /// 動かし始めたときの内容。
   let trigger: EventTrigger
   let startedAt: Date
   var state = State.preparing
-  /// 停止を求めた。結果は使わない。
   var isStopRequested = false
 
   init(_ trigger: EventTrigger, at startedAt: Date) {
@@ -25,32 +21,22 @@ final class RunningCheck {
   }
 }
 
-/// 監視コマンドを 1 回動かした結果。
 private struct CheckEnd: Sendable {
   var exitCode: Int?
-  /// 失敗した理由。
   var failure: String?
-  /// 失敗したときの、標準エラーの末尾。出力は保存しないので、理由に添えて原因を追えるようにする。
   var errorOutput: String?
-  /// 何度動かしても同じ失敗になる。
   var isPersistent = false
-  /// 標準出力のハッシュ値。
   var outputDigest: String?
-  /// 起動する実行へ渡す付帯情報。
   var payload: JSONValue?
 
-  /// 記録に出す理由。
   var reason: String? {
     failure.map { failure in errorOutput.map { "\(failure); stderr: \($0)" } ?? failure }
   }
 }
 
-/// 監視コマンド。起動・記録・後始末の手順は、`command` のステップと同じ。
 extension JobRunner {
-  /// 失敗が何回続いたら知らせるか。失敗が続いているのを、変化が無いのと取り違えないようにするため。
   private static let failuresToReport = 3
 
-  /// 監視を、きっかけの表と、終わっていない実行に合わせる。
   func syncWatching() {
     for address in eventTriggers.keys where runs.hasRun(of: address.job) {
       eventTriggers[address]?.noteRun()
@@ -63,8 +49,6 @@ extension JobRunner {
     }
   }
 
-  /// `runs` の実行があることを、監視の状態に加える。実行の保存と分けて書くと、間で Orbe が終了したときに、次に見つける変化が、
-  /// ジョブ自身によるものかもしれない、という情報が失われる。
   func noteRuns(_ runs: ActiveJobRuns, in changes: inout JobStateChanges) {
     for (address, trigger) in eventTriggers where runs.hasRun(of: address.job) {
       var state = changes.triggers[address] ?? trigger.state
@@ -73,14 +57,11 @@ extension JobRunner {
     }
   }
 
-  /// 監視コマンドを次に動かす時刻。動いている間と、ジョブの実行が始まるか終わるのを待つ間は nil。
   func nextCheck(of trigger: EventTrigger, after time: Date) -> Date? {
     let job = trigger.address.job
     let hasRun = runs.hasRun(of: job)
     guard checks[trigger.address] == nil,
-      // 前に起動した実行がまだ始まっていなければ、それまでの変化は、その実行が扱う。
       !runs.hasWaitingRun(of: job, trigger: trigger.address.trigger),
-      // 実行の間の変化では起動しないので、確かめても使わない。
       !(trigger.rules.skipsDuringRun && hasRun),
       let next = trigger.state.nextCheck(
         by: trigger.rules, now: time, isAfterRun: trigger.needsCheckAfterRun && !hasRun)
@@ -104,7 +85,6 @@ extension JobRunner {
         do {
           try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
         } catch {
-          // エラーメッセージは、確認ごとのフォルダの名前を含み、毎回変わる。
           throw JobCommand.Unlaunchable(reason: "could not create a folder for the command")
         }
         let command = try JobCommand(
@@ -117,7 +97,6 @@ extension JobRunner {
     }
   }
 
-  /// 一時停止した状態で起動する。
   private func launch(
     _ check: RunningCheck, _ prepared: Result<(JobCommand, BackgroundProcess.Spec), Error>,
     outputFile: URL
@@ -144,7 +123,6 @@ extension JobRunner {
       })
   }
 
-  /// 起動したプロセスグループの番号を保存してから動かす。
   private func resume(_ check: RunningCheck, _ process: BackgroundProcess, _ group: pid_t) {
     guard phase == .ready, !check.isStopRequested else { return process.stop() }
     let launched = JobStateChanges(checks: [.launched(check.id, group: group)])
@@ -178,7 +156,6 @@ extension JobRunner {
     }
   }
 
-  /// 保存できなければ、結果を捨てて、確かめ直す。前回の結果が変わらないので、同じ変化をもう一度見つける。
   private func retry(_ check: RunningCheck, after error: Error) {
     guard phase == .ready else { return }
     let address = check.trigger.address
@@ -187,7 +164,6 @@ extension JobRunner {
     eventTriggers[address]?.repeatCheck(startedAs: check.trigger)
   }
 
-  /// 戻り値は、この結果が次の確認と比べる元になるか。
   private func receive(
     _ end: CheckEnd, of check: RunningCheck, _ trigger: EventTrigger,
     in runs: inout ActiveJobRuns, _ changes: inout JobStateChanges
@@ -205,7 +181,6 @@ extension JobRunner {
         condition == .outputChanged
         && state.lastCheck.map { $0.failures >= Self.failuresToReport } == true
       if end.isPersistent || isLasting {
-        // 標準エラーは、認証の情報や、時刻などの毎回変わる値を含むことがあるので、知らせに出さない。
         report(.check, failure, of: trigger.address)
       }
     } else {
@@ -215,9 +190,7 @@ extension JobRunner {
       let hasRun = runs.hasRun(of: trigger.address.job)
       let previous = trigger.state.lastCheck
       let event = TriggerEvent(
-        // 動いている間に時計が戻ると、始めた時刻が今より先になり、そのまま使うと起動がその分だけ遅れる。
         at: min(check.startedAt, time), payload: payload,
-        // 最初の結果は変化ではないので、前の実行によるものかを問わない。
         isDuringRun: previous != nil && trigger.hadRun || hasRun,
         mayBeOwnChange: previous?.isFollowedByRun == true || hasRun)
       _ = try accept(event, at: trigger.address, asOf: time, in: &runs, &changes)
@@ -225,7 +198,6 @@ extension JobRunner {
     return condition.isBasis(result)
   }
 
-  /// 止まったか、内容が変わったか、無くなったきっかけの監視コマンドを止める。
   private func stopOutdatedChecks() {
     for (address, check) in checks {
       let trigger = eventTriggers[address]
@@ -269,7 +241,6 @@ extension JobCommand {
     return CheckEnd(exitCode: exitCode, outputDigest: digest.joined(), payload: payload)
   }
 
-  /// 末尾の 1,000 文字まで。改行と制御文字は空白にし、続く空白は 1 つにまとめる。空なら nil。
   private static func tail(of text: String) -> String? {
     let words = text.components(separatedBy: .whitespacesAndNewlines.union(.controlCharacters))
     let shown = words.filter { !$0.isEmpty }.joined(separator: " ").suffix(1000)

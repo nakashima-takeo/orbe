@@ -3,10 +3,8 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree の占有（`WorktreeCleanClassifier.occupancies`）。
 extension WorktreeCleanClassifierTests {
 
-  /// 子ディレクトリにいるタブも占有。判定はパス構成要素単位で、文字列 prefix ではない。
   func testOccupancyMatchesChildDirectoryButNotSiblingPrefix() {
     let map = WorktreeCleanClassifier.occupancies(
       worktreePaths: ["/a/foo"],
@@ -18,8 +16,6 @@ extension WorktreeCleanClassifierTests {
     XCTAssertTrue(sibling.isEmpty, "接頭辞が一致するだけの兄弟は占有ではない")
   }
 
-  /// 入れ子の worktree では、内側にあるものが外側も占有する（外側を消すと内側もディレクトリごと消える）。外側にある
-  /// ものは内側を占有しない。
   func testOccupancyOfANestedWorktreeAlsoOccupiesTheOuterOne() {
     let paths = ["/a/outer", "/a/outer/wt/inner"]
     let inside = WorktreeCleanClassifier.occupancies(
@@ -31,8 +27,6 @@ extension WorktreeCleanClassifierTests {
     XCTAssertEqual(Set(outside.keys), ["/a/outer"])
   }
 
-  /// symlink（macOS の `/var` → `/private/var`）を解決してから突き合わせる。
-  /// OSC 7 が報告する pwd と `git worktree list` のパスは素では一致しないことがある。
   func testOccupancyResolvesSymlinks() throws {
     let dir = TestScratch.caseDir.appendingPathComponent("wt")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -45,7 +39,6 @@ extension WorktreeCleanClassifierTests {
     XCTAssertNotNil(map[path])
   }
 
-  /// 同じ worktree に複数タブが居たら waiting > working > done で 1 つに畳む。
   func testOccupancyFoldsByAgentPriority() {
     let map = WorktreeCleanClassifier.occupancies(
       worktreePaths: ["/wt/x"],

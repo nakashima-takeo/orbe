@@ -3,13 +3,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定レジストリ（SSOT）の宣言的契約と不変条件の検証。App 層・純ロジック。
-/// key の安定と一意・`rootOrder`（表示順）・domain と activation の整合を固定する。
 final class SettingsRegistryTests: OrbeTestCase {
 
-  // MARK: - key（canonical・SSOT）
-
-  /// key は全項目で固定文字列（config CLI・control config_* が依存する安定 key のリグレッション防止）。
   func testKeyIsStableForAllSettings() {
     let expected: [(SettingID, String)] = [
       (.fontSize, "font-size"),
@@ -49,9 +44,6 @@ final class SettingsRegistryTests: OrbeTestCase {
     XCTAssertEqual(Set(keys).count, SettingsRegistry.all.count, "key は全項目で一意")
   }
 
-  // MARK: - domain と activation の整合
-
-  /// fontSize/backgroundOpacity は stepper＋intRange、値域は宣言 1 箇所が持つ。
   func testStepperItemsHaveIntRangeDomain() {
     let fs = SettingsRegistry.stepperDomain(.fontSize)
     XCTAssertEqual(fs.range, 6...72)
@@ -68,8 +60,6 @@ final class SettingsRegistryTests: OrbeTestCase {
     XCTAssertEqual(volume.range, 5...100, "下限 5%——無音は音量でなくオン/オフが担う")
     XCTAssertEqual(volume.step, 5)
     XCTAssertEqual(volume.unit, "%")
-    // 音量の値域は `SoundRenderer` の dB 等間隔マッピングの錨でもある（別モジュールなので型では繋がらない）。
-    // 下限を動かすと最小音量の実効ゲインが、刻みを動かすと 1 押しの効きが、どちらも黙って変わる。
     XCTAssertEqual(
       SoundRenderer.level(forVolume: volume.range.lowerBound), 0.05, accuracy: 1e-12,
       "値域の下限で合成ゲインが 0.05（-26.02 dB）に落ちる")
@@ -87,7 +77,6 @@ final class SettingsRegistryTests: OrbeTestCase {
     }
   }
 
-  /// domain の typeName は control config_list の type 提示と一致。
   func testDomainTypeNames() {
     XCTAssertEqual(SettingsRegistry.descriptor(.fontSize).domain.typeName, "int")
     XCTAssertEqual(SettingsRegistry.descriptor(.backgroundBlur).domain.typeName, "bool")
@@ -104,7 +93,6 @@ final class SettingsRegistryTests: OrbeTestCase {
       SettingsRegistry.descriptor(.notificationSoundCustomDone).domain.typeName, "map")
   }
 
-  /// 通知音の選択は 12 案 ＋ `custom` の閉じた値域（control config_set の membership 検証もここを読む）。
   func testNotificationSoundDomainIncludesCustom() {
     guard case .enumeration(let values, _) = SettingsRegistry.descriptor(.notificationSound).domain
     else { return XCTFail("notification-sound の domain は enumeration") }
@@ -116,9 +104,6 @@ final class SettingsRegistryTests: OrbeTestCase {
       SettingsRegistry.descriptor(.notificationSound).domain.validate("custom"), .string("custom"))
   }
 
-  /// activation と domain の整合を `all` 走査で固定する（項目追加時の誤宣言を test 時に捕捉する不変条件）。
-  /// stepper→intRange / toggle→toggle / drillIn→enumeration|stringMap|pathTemplate|launchCommand。
-  /// ここが緑でないと runtime で stepperDomain の preconditionFailure・toggle の bool 変換失敗を招く。
   func testActivationAndDomainAgreeForEverySetting() {
     for d in SettingsRegistry.all {
       switch d.activation {

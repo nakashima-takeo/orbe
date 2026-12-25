@@ -1,6 +1,5 @@
 import Foundation
 
-/// ACP アダプタエラー全 34 種と回復案内の日英辞書。
 extension L10n {
   static let harnessAdapterErrorsTable: [L10nKey: (ja: String, en: String)] = [
     .harnessAdapterErrStateDir: (
@@ -99,7 +98,6 @@ extension L10n {
     ),
     .harnessAdapterErrIO: ("ファイル操作に失敗しました: %@", "File operation failed: %@"),
 
-    // MARK: 回復案内
     .harnessAdapterRecDistSwitch: (
       "binary 配布から npx 配布への自動更新には対応していません。一度管理導入を削除してから再導入するか、手動導入・カスタムコマンドを利用してください。",
       "Automatic updates from binary to npx are not supported. "

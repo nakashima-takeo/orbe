@@ -1,6 +1,5 @@
 import Foundation
 
-/// ワークスペースの削除と、その前の確認を、ジョブへつなぐ。
 extension WindowController {
   @MainActor
   func connectJobs(_ runner: JobRunner) {

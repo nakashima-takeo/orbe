@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 「ローカル単発」上段の行（エラー・未信頼リポジトリの誘導・単発役割のモデル優先順）。
 enum HarnessStandaloneRows {
   enum RowKind: Equatable {
     case errorBanner
@@ -40,7 +39,6 @@ enum HarnessStandaloneRows {
     return built
   }
 
-  /// 優先順を編集できる単発役割（実行対象で定義が正常なもの）。名前の生 UTF-8 昇順。
   static func editableRoles(in view: HarnessExtensionCatalogView) -> [HarnessExtensionRoleEntry] {
     allRoles(in: view)
       .filter { $0.isActive && $0.role.validity == .valid }
@@ -52,7 +50,6 @@ enum HarnessStandaloneRows {
     view.userStandalone.roles + (view.repositoryStandalone?.roles ?? [])
   }
 
-  /// 未信頼の `.orbe/` に単発の定義・診断があるか、読み込みが不完全なときの誘導文。
   private static func untrustedGuideLabel(
     _ view: HarnessExtensionCatalogView, l10n: LocalizationStore
   ) -> String? {

@@ -1,8 +1,6 @@
 import Darwin
 import Foundation
 
-/// `npm install` の外部起動のみを担う純 I/O プロトコル。
-/// 導入後の `package.json` 版一致・`bin` 解決・symlink 検査・ランタイム判定は `HarnessAdapterNPXValidator` で実行する。
 protocol HarnessAdapterNPXRunner: Sendable {
   func installPackage(
     pinnedPackage: String,
@@ -13,7 +11,6 @@ protocol HarnessAdapterNPXRunner: Sendable {
   ) async throws
 }
 
-/// テスト隔離用の `npx` 導入ランナー生成点。
 enum HarnessAdapterNPXRunnerFactory {
   nonisolated(unsafe) static var makeOverride: (() -> any HarnessAdapterNPXRunner)?
 
@@ -22,7 +19,6 @@ enum HarnessAdapterNPXRunnerFactory {
   }
 }
 
-/// テスト環境で `npm` 起動と外部通信を遮断するランナー実装。
 struct BlockedHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
   func installPackage(
     pinnedPackage: String,
@@ -35,7 +31,6 @@ struct BlockedHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
   }
 }
 
-/// `BackgroundProcess` を用いて `--ignore-scripts` 固定版 `npm install` を実行する本番ランナー。
 struct BackgroundProcessHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
   static let elapsedLimit: TimeInterval = 3_600
   static let captureLimit = 65_536
@@ -75,17 +70,6 @@ struct BackgroundProcessHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
     ]
   }
 
-  /// 親環境の `npm_config_*`（大小非区別）を除去し、キャッシュ隔離・デバッグログ生成抑止
-  /// （`npm_config_logs_max=0`）・タイムアウト・無色出力および `npm_config_git` /
-  /// `npm_config_script_shell` を設定する。
-  /// `npm_config_allow_{git,remote,file,directory}=none` は best-effort の多層防御であり、
-  /// 通常レジストリは `npm >= 11.15.0`、`replace-registry-host` ミラー／プロキシは
-  /// `npm >= 11.18.0` で全 4 変数が有効、`11.9.0..11.13.x` は `allow-git` のみ有効、
-  /// それ以前の版（`10.9.x` 等）では未知変数として無視される。
-  /// `npm 11.14.0` / `11.14.1` の Arborist 不具合で `EALLOWREMOTE` が発生し得るほか、
-  /// `npm_config_allow_remote=none` の環境変数強制により `~/.npmrc` の `allow-remote` は
-  /// 上書きできないため、メタデータと tarball のオリジン／パスが真に分離された
-  /// プライベートレジストリは管理導入対象外（カスタムコマンド設定または `ShellPATH` 手動導入を利用）。
   static func buildEnvironment(
     base: [String: String]?,
     shellPATH: String,

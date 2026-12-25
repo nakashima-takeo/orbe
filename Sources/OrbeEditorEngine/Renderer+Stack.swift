@@ -3,14 +3,7 @@ import Metal
 import OrbeEditorCore
 import QuartzCore
 
-/// 面の並びの置き場の 1 コマ。置き場の鍵の中で、置き場の材料を読んで区画の列の変化を引き取り、このコマの位置を読み、面を持つ
-/// 区画の面の材料から区画の高さを読み、見えている区画の面の材料を引き取る——1 コマが読む高さと材料の組は、main の 1 回の
-/// 出す前か後のどちらかに揃う。面はそれぞれの描く矩形（左右の面は区画の左右）に置いて区画の中身の縦の範囲に切り取り、
-/// 絵だけの区画・境の線・見出し（上端に留まっていないもの → 留まっているものと影）・つまみをその上に、同じ符号化に積んで
-/// 1 回で出す。
 extension Renderer {
-  /// 面の並びの置き場の刻み。置き場の材料・スクロールの状態・最後に描いた面の材料・点滅・つまみと面の俯瞰の濃さのどれも
-  /// 変わらなければ描かない。文書の形の面の本文か配色がまだ無い間も描かない。
   func tickStack(_ tick: Tick) {
     let place = tick.place
     let clock = tick.clock
@@ -51,7 +44,6 @@ extension Renderer {
     }
   }
 
-  /// 文書の形の並びに載っている面の本文と配色が在るか（つまみの並びと、面が載っていない文書の形の並びは true）。
   func documentReady(_ place: PlaceSlot, _ material: PlaceMaterial) -> Bool {
     guard material.overview == .document, case .surface(let id)? = place.sections.first?.body,
       let slot = slot(id)
@@ -59,7 +51,6 @@ extension Renderer {
     return slot.material.read { $0.content != nil && $0.palette != nil }
   }
 
-  /// 次につまみか面の俯瞰が消え始める時刻（最後に描いた面のうち俯瞰を描く面と、並びのつまみのうち、最も早いもの）。
   func stackFading(_ place: PlaceSlot) -> Double? {
     let surfaces = place.drawnSurfaces.map { id -> Double? in
       guard let slot = slot(id), drawsOverview(slot) else { return nil }
@@ -68,13 +59,10 @@ extension Renderer {
     return ([place.motion.wakeAt] + surfaces).compactMap { $0 }.min()
   }
 
-  /// 面 `slot` が俯瞰を描くか——面の俯瞰の濃さの時間の動きは、俯瞰を描く面だけが進める（→ `FrameBuilder.drawOverview`）。
-  /// 俯瞰を描かない並びへ移った面の動きは止まったまま残るので、刻みと起きる時刻はこれで面を選んで読む。
   private func drawsOverview(_ slot: SurfaceSlot) -> Bool {
     slot.material.read().arrangement.placing.drawsOverview
   }
 
-  /// 面の並びの描くと決めたコマを組み立てて出す。
   private func drawStack(
     _ place: PlaceSlot, into acquired: AcquiredFrame, at target: Double,
     _ pass: Pass
@@ -117,14 +105,11 @@ extension Renderer {
     for surface in assembled.surfaces { surface.slot.prefetchMinimap(surface.material) }
   }
 
-  /// 点滅の位相を決めるキャレット——最後に描いた面のうち、キャレットを見せている最初の面の、主のキャレット。
   func stackCaret(_ place: PlaceSlot) -> CaretMaterial? {
     place.drawnSurfaces.lazy.compactMap { self.slot($0)?.material.read().primaryCaret }
       .first(where: \.showsCaret)
   }
 
-  /// 時刻 `t` のコマで描くものが変わったか——置き場の材料の版・スクロールの状態・最後に描いた面の材料の版・つまみと面の
-  /// 俯瞰の濃さ（俯瞰を描く面だけ）。
   func stackChanged(_ place: PlaceSlot, at t: Double) -> Bool {
     place.box.revision != place.drawnPlace || place.scroll.revision != place.drawnScroll
       || place.advancing || place.atlasDirty || place.motion.due(at: t)
@@ -135,9 +120,6 @@ extension Renderer {
       }
   }
 
-  /// 面ごとに組版のキャッシュのコマを始め、取引が頼んだ横の「見えるところまで」を並びの横の位置で解く——折り返さない面の
-  /// 区間の x が、その面の本文の列の幅に見えるところまで並びの横の位置を寄せ、範囲をその行まで伸ばす（行の幅の範囲の横の量への
-  /// 直し方は `stackLongestLine` と同じ）。寄せたら、このコマの位置と範囲を寄せた後のものにして true。
   func beginStack(_ place: PlaceSlot, _ frame: inout StackFrame, at t: Double) -> Bool {
     let viewport = frame.scroll.limits.viewport.x
     var revealed = false
@@ -158,10 +140,6 @@ extension Renderer {
     return true
   }
 
-  /// 面ごとにコマを組み（組版のキャッシュのコマは `beginStack` が始めてある。面の中の縦の位置は、並びの位置から区画の上端を
-  /// 引いたもの。折り返す面は横に送らない。描く先の大きさは面の大きさ。俯瞰を描く面には、範囲を面の本文の区画の言葉に
-  /// 直して渡す）、並びが面の上に描くものを組む。`moment` はコマの時刻と、
-  /// キャレットを点滅の位相に依らず描くか（撮影）、`target` は描く先の大きさ（px）とアトラス。
   func buildStack(
     _ place: PlaceSlot, _ frame: StackFrame, moment: (time: Double, steady: Bool),
     target: (pixels: (width: Int, height: Int), atlas: GlyphAtlas)
@@ -198,8 +176,6 @@ extension Renderer {
     return built
   }
 
-  /// 俯瞰を描く面へ渡す範囲——並びの範囲 `limits` の見えている大きさを、面の本文の区画（本文の幅 × 高さから上端の余白を
-  /// 除いた高さ）にし、最も長い行の幅を、横の範囲の端が変わらない幅に直したもの。
   static func overviewLimits(
     _ limits: ScrollPhysics.Limits, _ slot: SurfaceSlot, _ material: FrameMaterial
   ) -> ScrollPhysics.Limits {
@@ -214,16 +190,12 @@ extension Renderer {
     return converted
   }
 
-  /// 並びの横の範囲に測った幅。折り返さない面ごとに、組んだ最も長い行の幅から、その面の本文の列の幅を引く。その最大に、
-  /// 並びの見えている幅を足す——範囲の横の端で、どの面の最も長い行も右端まで見える。折り返さない面を描いていなければ nil。
   func stackLongestLine(_ surfaces: [StackedSurface], viewport: Double) -> Double? {
     surfaces.lazy.filter { $0.material.rows.wrapping == nil }
       .map { Double($0.slot.builder.longestLine) - Double($0.slot.builder.textWidth) + viewport }
       .max()
   }
 
-  /// 面ごとに組んだコマを、それぞれの描く矩形に置いて区画の中身の縦の範囲に切り取り、並びが面の上に描くものと 1 つの
-  /// 符号化に積む（面のミニマップの装飾は、その前に画面外の 1 枚へ描く）。
   func encodeStack(
     _ place: PlaceSlot, _ frame: StackFrame, into texture: MTLTexture, _ pass: Pass,
     _ commands: MTLCommandBuffer
@@ -269,7 +241,6 @@ extension Renderer {
     return index
   }
 
-  /// 面の並びの置き場の時刻 `time` のコマを画面外に描いた絵（→ `snapshot`）。
   func snapshotStack(
     _ place: PlaceSlot, at time: Double, pipelines: PipelineGate.Pipelines,
     background: MTLClearColor?

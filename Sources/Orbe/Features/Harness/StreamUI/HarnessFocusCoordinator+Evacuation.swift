@@ -1,13 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// 領域所在判定専用の透明・非イベント介入アンカー。
 final class HarnessFocusRegionAnchorView: NSView {
   override var acceptsFirstResponder: Bool { false }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-/// 各画面領域の背景へ配置し、`HarnessFocusCoordinator` へ座標アンカーを登録する軽量ホスト。
 struct HarnessFocusRegionAnchor: NSViewRepresentable {
   let region: HarnessFocusCoordinator.ContentRegion
   let focusCoordinator: HarnessFocusCoordinator
@@ -55,9 +53,7 @@ struct HarnessFocusRegionAnchor: NSViewRepresentable {
   }
 }
 
-/// 領域アンカーを用いた `.other` 所在判定と、除去契機別の同期フォーカス退避。
 extension HarnessFocusCoordinator {
-  /// `.other` レスポンダーが属する画面領域を返す。アンカー未配置・非表示・非交差時は `nil`。
   func otherResponderRegion(
     _ responder: NSResponder?,
     in hostView: HarnessTabHostView
@@ -71,7 +67,6 @@ extension HarnessFocusCoordinator {
         return region
       }
     }
-    // macOS 14+ は clipsToBounds == false のビューで visibleRect が親側へ拡張されるため bounds と交差を取る。
     let clipped = view.bounds.intersection(view.visibleRect)
     let sampleBounds = (!clipped.isNull && !clipped.isEmpty) ? clipped : view.bounds
     let responderRect = view.convert(sampleBounds, to: hostView)
@@ -96,8 +91,6 @@ extension HarnessFocusCoordinator {
     return bestRegion
   }
 
-  /// 問い合わせ全解消時、確認カード領域の焦点（または確認待ちでホストへ退避していた焦点）を入力欄へ戻す
-  /// （ストリーム選択は壊さない）。入力欄が畳まれていて未マウントなら、ホストに留めて再マウント時に着地させる。
   func handleInquiriesEmptied(in hostView: HarnessTabHostView?, canCompose: Bool) {
     clearPendingAutoDockLanding()
     let wasInDock =
@@ -117,7 +110,6 @@ extension HarnessFocusCoordinator {
       needsEvacuation = shouldEvacuateOtherResponder(
         window.firstResponder, in: hostView, for: .dock)
     case .host:
-      // 確認カードからの退避先、または 0→1 到着で入力欄から安全退避した先。どちらも入力欄へ戻す。
       needsEvacuation = true
     case .composer, .search:
       needsEvacuation = false
@@ -131,7 +123,6 @@ extension HarnessFocusCoordinator {
     }
   }
 
-  /// 問い合わせ 0→1 到着で入力欄を畳む前に、入力欄の焦点をホストへ同期退避してアンマウント中の `ownsKeyRouting` を保つ。
   func evacuateComposerToHostOnInquiryArrival(in hostView: HarnessTabHostView?) {
     guard let hostView, hostView.ownsKeyRouting, let window = hostView.window,
       classifyResponder(window.firstResponder, in: hostView) == .composer
@@ -140,8 +131,6 @@ extension HarnessFocusCoordinator {
     evacuateResponder(to: hostView, fallback: hostView, in: window)
   }
 
-  /// 確認待ち中の空の最小入力欄を畳む前に、入力欄の焦点を遷移先（未マウントなら `dockFocusView ?? hostView`）へ
-  /// 同期退避して `ownsKeyRouting` を保つ。
   func evacuateComposerForInquiryCollapse(
     movingToOther: Bool,
     in hostView: HarnessTabHostView?
@@ -159,8 +148,6 @@ extension HarnessFocusCoordinator {
     evacuateResponder(to: primary ?? fallbackDock ?? hostView, fallback: hostView, in: window)
   }
 
-  /// 問い合わせ交代または「その他」欄非表示時に、確認ドック内の焦点（`.dockOther` / ドック領域 `.other`）を
-  /// ドック本体へ退避する。
   func handleInquirySubtreeChanged(in hostView: HarnessTabHostView?) {
     let isDockSubtreeFocus: Bool
     if let hostView, hostView.ownsKeyRouting, let window = hostView.window {
@@ -181,7 +168,6 @@ extension HarnessFocusCoordinator {
     evacuateResponder(to: target, fallback: hostView, in: window)
   }
 
-  /// セッション切替・ログ折りたたみ・表示列の差し替えで選択可能サブツリーが消滅するときに、ストリーム領域の `.other` を同期退避する。
   func evacuateOtherInStream(
     in hostView: HarnessTabHostView?,
     canCompose: Bool,
@@ -198,7 +184,6 @@ extension HarnessFocusCoordinator {
     evacuateResponder(to: target, fallback: hostView, in: window)
   }
 
-  /// 許可ドックの `rawInput` 折りたたみ時に、確認ドック領域の `.other` をドック本体へ同期退避する。
   func evacuateOtherInDock(in hostView: HarnessTabHostView?) {
     guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
     guard shouldEvacuateOtherResponder(window.firstResponder, in: hostView, for: .dock) else {
@@ -209,7 +194,6 @@ extension HarnessFocusCoordinator {
     evacuateResponder(to: target, fallback: hostView, in: window)
   }
 
-  /// バナーが消えるときに、バナー領域の `.other` を同期退避する。
   func evacuateOtherInBanner(
     in hostView: HarnessTabHostView?,
     canCompose: Bool,
@@ -226,7 +210,6 @@ extension HarnessFocusCoordinator {
     evacuateResponder(to: target, fallback: hostView, in: window)
   }
 
-  /// 状態パネルを離れるときに、状態パネル領域の `.other` を `hostView` へ同期退避する。
   func evacuateOtherInStatePanel(in hostView: HarnessTabHostView?) {
     guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
     guard shouldEvacuateOtherResponder(window.firstResponder, in: hostView, for: .statePanel)
@@ -234,7 +217,6 @@ extension HarnessFocusCoordinator {
     evacuateResponder(to: hostView, fallback: hostView, in: window)
   }
 
-  /// 入力できなくなったときに、`hostView` と検索欄以外の任意焦点を同期的に `hostView` へ退避する。
   func evacuateToHostIfNeeded(in hostView: HarnessTabHostView?) {
     clearPendingComposerFocus()
     clearPendingAutoDockLanding()
@@ -253,11 +235,9 @@ extension HarnessFocusCoordinator {
     if let resolved = otherResponderRegion(responder, in: hostView) {
       return resolved == targetRegion
     }
-    // アンカー未配置・空サイズ・領域外（単体テスト用未登録ビュー等）は安全側へフォールバックする。
     return true
   }
 
-  /// 入力欄表示中なら入力欄、確認カード単体表示中または確認操作優先中なら確認カード本体、それ以外はホストを返す。
   private func composeFocusTargetOrHost(
     in hostView: HarnessTabHostView,
     canCompose: Bool,

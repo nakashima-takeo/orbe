@@ -1,17 +1,14 @@
 import SwiftUI
 
-/// Stash の 2 つの印（viewBox 16×16）。面の淡い塗りと線を重ねる。
 extension MarkGlyphKind {
   static let stashFillOpacity: Double = 0.14
 
-  /// 重なった控えの最前の 1 枚。
   static func stashCardPath(scale k: CGFloat) -> Path {
     Path(
       roundedRect: CGRect(x: 2.2 * k, y: 2.4 * k, width: 11.6 * k, height: 6.8 * k),
       cornerRadius: 2 * k, style: .circular)
   }
 
-  /// 後ろに重なる 2 枚の縁（奥ほど短く薄い）。
   static func stashEdges(scale k: CGFloat) -> [(path: Path, opacity: Double)] {
     [(y: 11.4, from: 3.6, to: 12.4, opacity: 0.72), (y: 13.7, from: 5.2, to: 10.8, opacity: 0.46)]
       .map { edge in
@@ -22,7 +19,6 @@ extension MarkGlyphKind {
       }
   }
 
-  /// しおりの輪郭。
   static func stashBookmarkPath(scale k: CGFloat) -> Path {
     func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
     var path = Path()
@@ -37,7 +33,6 @@ extension MarkGlyphKind {
     return path
   }
 
-  /// しおりの中の十字。
   static func stashPlusPath(scale k: CGFloat) -> Path {
     var path = Path()
     path.move(to: CGPoint(x: 8 * k, y: 4.8 * k))
@@ -58,7 +53,6 @@ extension MarkGlyphKind {
   }
 }
 
-/// Stash（重なった控え）の印。
 struct StashGlyph: View {
   let size: CGFloat
   let color: Color
@@ -80,7 +74,6 @@ struct StashGlyph: View {
   }
 }
 
-/// Stash へ保存（しおりに十字）の印。
 struct StashSaveGlyph: View {
   let size: CGFloat
   let color: Color

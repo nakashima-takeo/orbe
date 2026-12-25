@@ -2,13 +2,9 @@ import XCTest
 
 @testable import Orbe
 
-/// Attention snapshot builder（`AttentionSnapshot`）の契約を固定する。
-/// 対象は activated タブのライブタブのみ・waiting/done/working のみ・stateChangedAt 降順。
-/// あわせて `Workspace.agentCounts()` / `AgentRollup.grandTotal(of:)` が同じ母集合を数えることも固定する。
 @MainActor
 final class AttentionSnapshotTests: OrbeTestCase {
 
-  /// 1 タブの workspace を組む。live はタブの正規遷移で作る。
   private func workspace(name: String, activated: Bool = true) -> Workspace {
     let ws = Workspace(name: name, rootPath: "/tmp/\(name)")
     let tab = WorkspaceTab.alone(cwd: "/tmp/\(name)")
@@ -17,7 +13,6 @@ final class AttentionSnapshotTests: OrbeTestCase {
     return ws
   }
 
-  /// workspace のタブへ状態を立てる（nil は報告なしへ戻す）。
   private func setState(
     _ ws: Workspace, tab: Int = 0, state: String?, message: String? = nil, at: Date? = nil
   ) {
@@ -29,10 +24,6 @@ final class AttentionSnapshotTests: OrbeTestCase {
     setReportedState(tab, state, at: at ?? Date(), message: message.map { AgentMessage(text: $0) })
   }
 
-  // MARK: builder
-
-  /// workspace 内がlive/dormant混在でも、workspace全体の activated ではなく
-  /// 発信元タブの現在状態で母集合を決める。
   func testMixedWorkspaceIncludesOnlyActivatedTab() {
     let ws = workspace(name: "mixed")
     let dormant = WorkspaceTab.alone(cwd: "/tmp/mixed")
@@ -47,7 +38,6 @@ final class AttentionSnapshotTests: OrbeTestCase {
     XCTAssertEqual(AgentRollup.grandTotal(of: [ws]), ["waiting": 1])
   }
 
-  /// idle・nil（状態なし）・未知の状態は出ない。waiting/done/working だけが出て、ロールアップも同じ状態名で数える。
   func testIdleAndNilExcluded() {
     let idle = workspace(name: "idle")
     setState(idle, state: "idle", at: Date())
@@ -69,7 +59,6 @@ final class AttentionSnapshotTests: OrbeTestCase {
       ["idle": 1, "waiting": 1, "done": 1, "working": 1], "idle は live 集計だけ、nil/unknown は両面から除外")
   }
 
-  /// stateChangedAt 降順で並び、同時刻は tabId 降順で安定化する。
   func testSortNewestFirstWithTabIdTieBreak() throws {
     let base = Date()
     let old = workspace(name: "old")
@@ -82,13 +71,11 @@ final class AttentionSnapshotTests: OrbeTestCase {
     setState(tieB, state: "working", at: base.addingTimeInterval(-50))
     let rows = AttentionSnapshot.rows(of: [old, tieA, tieB, newer])
     XCTAssertEqual(rows.map(\.workspaceName), ["newer", "tieB", "tieA", "old"])
-    // 同時刻の 2 枚は tabId 降順（tieB のタブが後に採番され id が大きい）。
     let tieBRow = try XCTUnwrap(rows.first { $0.workspaceName == "tieB" })
     let tieARow = try XCTUnwrap(rows.first { $0.workspaceName == "tieA" })
     XCTAssertGreaterThan(tieBRow.tabId, tieARow.tabId)
   }
 
-  /// working 行は message を持たない（ライブ進行は配管しない＝builder が nil に落とす）。
   func testWorkingMessageSuppressed() throws {
     let ws = workspace(name: "w")
     setState(ws, state: "working", message: "stale な文言", at: Date())
@@ -96,7 +83,6 @@ final class AttentionSnapshotTests: OrbeTestCase {
     XCTAssertNil(row.message)
   }
 
-  /// waiting / done は message を保つ。
   func testWaitingAndDoneKeepMessage() {
     let w = workspace(name: "w")
     setState(w, state: "waiting", message: "質問文", at: Date())
@@ -106,9 +92,6 @@ final class AttentionSnapshotTests: OrbeTestCase {
     XCTAssertEqual(rows.map(\.message), ["質問文", "最終応答"])
   }
 
-  // MARK: メニューバー派生
-
-  /// 一覧行・件数は waiting+done のみ（working は数えない）。
   func testListRowsAndCountExcludeWorking() {
     let base = Date()
     let w = workspace(name: "w")
@@ -122,9 +105,6 @@ final class AttentionSnapshotTests: OrbeTestCase {
     XCTAssertEqual(AttentionSnapshot.listRows(rows).count, 2)
   }
 
-  /// working 集約の素材は件数（タブ数）＋WS 名（重複排除・**出現順**）。working 0 件は nil。
-  /// 名は辞書順と出現順が食い違う組（zeta が先・alpha が後）で採る——`ws1, ws2` のように
-  /// 両者が一致する組だと、実装が誤って sort しても通ってしまう。
   func testWorkingSummaryDeduplicatesWorkspacesInAppearanceOrder() {
     let base = Date()
     let a = Workspace(name: "zeta", rootPath: "/tmp/zeta")
@@ -145,9 +125,6 @@ final class AttentionSnapshotTests: OrbeTestCase {
     XCTAssertNil(AttentionSnapshot.workingSummary(AttentionSnapshot.rows(of: [waitingOnly])))
   }
 
-  // MARK: elapsedLabel
-
-  /// 表示単位の境界（s → m → h → d）。負は 0s に丸める。
   func testElapsedLabelBoundaries() {
     let now = Date()
     func label(_ seconds: TimeInterval) -> String {

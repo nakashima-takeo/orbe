@@ -1,7 +1,6 @@
 import Foundation
 import OrbeSessionLog
 
-/// ⇧⌘T 一覧の 1 件（値型 snapshot）。端末セッションとハーネス会話を直和 `Kind` で統合する。
 struct ClosedAgentItem: Equatable {
   enum Kind: Equatable {
     case terminal(sessionId: String, command: String)
@@ -10,14 +9,11 @@ struct ClosedAgentItem: Equatable {
 
   let kind: Kind
   let cwd: String
-  /// 閉じた時点の workspace の rootPath（行の cwd を root 相対で出す基点）。
   let rootPath: String
-  /// 閉じた時点の表示タイトル。無ければ行はタブバーの空タイトルと同じ既定語で出す。
   let title: String?
   let closedAt: Date
   let origin: SessionEvent.CloseOrigin
 
-  /// パレット再読込時の選択追跡錨。
   var anchorKey: String {
     switch kind {
     case .terminal(let sessionId, _): "terminal:\(sessionId)"
@@ -35,7 +31,6 @@ struct ClosedAgentItem: Equatable {
   }
 }
 
-/// 端末セッションログ＋ハーネス会話 DB → ⇧⌘T 一覧の導出（pure）。
 enum ClosedAgentsSnapshot {
   static func items(
     events: [SessionEvent],

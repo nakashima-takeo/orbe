@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスのライブ進捗導出・完了メタ互換・非表示子差分配信・確認待ち中の進行中表示非表示・接続中状態投影を守る。
-///
-/// 壊れると何が起きるか。完了メタが空メタ化や負値で DB 往復を壊し、既存 v2 会話が読めなくなる。
-/// ライブフェーズやツール詳細・思考抜粋がログ行と食い違う。非表示子の無変化チャンクで不要更新が連発する。
-/// 確認待ち中に進行中表示が誤って表示される。接続中タブの稼働投影が欠落またはフリッカーする。
 @MainActor
 final class HarnessLiveStateTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -20,8 +15,6 @@ final class HarnessLiveStateTests: OrbeTestCase {
     try Support.stageBundledOrbeMcp()
   }
 
-  /// `HarnessTurnMeta` の非空不変条件・負値クランプ・フラット JSON 書出・既存 v2 欠落互換・
-  /// 部分欠落・`durationMs == 0` 境界の往復を守る。
   func testTurnMetaNonEmptyInvariantFlatJSONAndV2BackwardCompatibility() throws {
     XCTAssertNil(
       HarnessTurnMeta(kind: nil, model: nil, durationMs: nil),
@@ -43,7 +36,6 @@ final class HarnessLiveStateTests: OrbeTestCase {
     XCTAssertEqual(fullJSON["durationMs"] as? Int, 11_400)
     XCTAssertEqual(try JSONDecoder().decode(HarnessEntry.self, from: fullData), fullEntry)
 
-    // 既存 v2 JSON（3 項目欠落）は meta == nil で復号し、再エンコードでも 3 キーを出さない。
     let legacyJSON = #"{"held":false,"outcome":"completed","type":"outcome","waits":[]}"#
     let decodedLegacy = try JSONDecoder().decode(HarnessEntry.self, from: Data(legacyJSON.utf8))
     XCTAssertEqual(
@@ -54,7 +46,6 @@ final class HarnessLiveStateTests: OrbeTestCase {
     XCTAssertNil(reencoded["model"])
     XCTAssertNil(reencoded["durationMs"])
 
-    // 部分欠落（model 未取得）と下限境界 durationMs == 0 も正常復号・往復する。
     let zeroPartialJSON =
       #"{"durationMs":0,"held":false,"kind":"codex","outcome":"completed","type":"outcome","waits":[]}"#
     let decodedPartial = try JSONDecoder().decode(
@@ -65,8 +56,6 @@ final class HarnessLiveStateTests: OrbeTestCase {
       .outcome(.completed(waits: [], reportedTo: nil, held: false, meta: expectedPartial)))
   }
 
-  /// 会話 DB の版を上げずに完了メタあり・既存 v2 欠落・部分欠落が往復し、負の `durationMs` と型不一致は
-  /// 該当会話のみ `corruptConversation` へ隔離して他会話を壊さない。
   func testConversationStoreMetaRoundTripAndCorruptDurationIsolation() throws {
     let idOk = UUID().uuidString
     let idNeg = UUID().uuidString
@@ -104,8 +93,6 @@ final class HarnessLiveStateTests: OrbeTestCase {
     }
   }
 
-  /// `HarnessToolEntry.liveDetail`（進行中 1 行の詳細）の表示動詞・単一 diff パス補完・無害化が
-  /// `HarnessStreamEntryMapper.mapToolLog`（ログ行）と一致することを守る。
   func testToolLiveDetailMatchesLogMappingVerbAndDiffSummary() {
     struct ToolCase {
       let title: String
@@ -155,8 +142,6 @@ final class HarnessLiveStateTests: OrbeTestCase {
     }
   }
 
-  /// `HarnessTranscript` の思考抜粋（空行・制御文字スキップ、分割到着、上限 120）と
-  /// `activeWorkingPhase`・並列実行中ツール切替・完了後遅延更新での非復帰を守る。
   func testThoughtExcerptAndActiveWorkingPhaseWithParallelToolsAndDelayedUpdates() {
     XCTAssertEqual(
       HarnessTranscript.extractThoughtExcerpt(from: "\n   \n\u{0007}\n  最初の思考行  \n2 行目"),
@@ -170,7 +155,6 @@ final class HarnessLiveStateTests: OrbeTestCase {
     transcript.startTurn()
     XCTAssertEqual(transcript.activeWorkingPhase, .waitingResponse)
 
-    // 空行のみの先頭思考チャンク → 本文 1 行目到着 → 2 行目追加でも 1 行目を維持。
     transcript.apply(.agentThoughtChunk("\n  \n"), kind: .claude, excludedTools: [])
     XCTAssertEqual(transcript.activeWorkingPhase, .thinking)
     XCTAssertNil(transcript.activeThoughtExcerpt)
@@ -194,7 +178,6 @@ final class HarnessLiveStateTests: OrbeTestCase {
       transcript.activeToolDetail, HarnessLiveToolDetail(verb: "Read", summary: "README.md"))
     XCTAssertNil(transcript.activeThoughtExcerpt)
 
-    // 2 本目のツール並列開始で最後発へ切り替わり、message 到着時は streaming が最優先。
     transcript.apply(
       .toolCall(
         HarnessACPToolCallInfo(
@@ -206,7 +189,6 @@ final class HarnessLiveStateTests: OrbeTestCase {
     transcript.apply(.agentMessageChunk("回答本文"), kind: .claude, excludedTools: [])
     XCTAssertEqual(transcript.activeWorkingPhase, .streaming, "実行中ツール併存でも message が最優先")
 
-    // 後発 t2 完了で進行中発話が確定し、残存ツール t1 へ戻る。t1 完了で応答待ちへ戻る。
     transcript.apply(
       .toolCallUpdate(
         HarnessACPToolCallInfo(
@@ -225,7 +207,6 @@ final class HarnessLiveStateTests: OrbeTestCase {
     XCTAssertEqual(transcript.activeWorkingPhase, .waitingResponse, "全ツール完了直後は応答待ちへ戻る")
     XCTAssertNil(transcript.activeToolDetail)
 
-    // 完了済みツールへの遅延 content 到着で runningTool へ戻らない。
     transcript.apply(
       .toolCallUpdate(
         HarnessACPToolCallInfo(

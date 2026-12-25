@@ -4,8 +4,6 @@ import XCTest
 @testable import Orbe
 
 extension RootFilesWritesTests {
-  /// 利用者の設定が `submodule.recurse=true` でも、サブモジュールの行の破棄はサブモジュールの中に触れない——中で作った
-  /// コミットから中の HEAD を戻さず、中の未コミットの変更も残る。中でコミットした行はステージできる。
   func testDiscardingASubmoduleLeavesItsInsideAloneEvenWhenTheUserRecursesIntoSubmodules() throws {
     try repo.addSubmodule("sub")
     XCTAssertTrue(repo.git(["config", "submodule.recurse", "true"]).isSuccess)

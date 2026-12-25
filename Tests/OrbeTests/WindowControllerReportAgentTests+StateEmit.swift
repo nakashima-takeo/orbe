@@ -2,21 +2,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 報告経路（`report_agent`）が `agent_state` 制御イベントを **導出 `agentState` の実変化でだけ**
-/// 流すことを、実 `WindowController` 駆動 ＋ wire 観測で固定する。消費・`consumeDoneState` 側の
-/// 同じ契約は `AgentStateEmitTests`（ヘッドレス）が持つ。
-///
-/// 壊れると `orb wait` / MCP の待機系が「起きるべきでない報告で起きる」か「起きるべき遷移で
-/// 永遠に起きない」のどちらかに倒れ、どちらも呼び出し側からは正常動作と区別がつかない。
-/// 既存の `ControlWireTests+WaitForEvent` は `emit` を直叩きするので、slot の didSet が emit を
-/// 駆動するというこの一元化そのものは、ここでしか測られない。
-///
-/// 「流れない」は実時間で待たず barrier で決定論的に示す——`emit` は control queue へ先に積まれ、
-/// barrier の行はその後に書かれるので、イベントが起きていれば barrier より先に待機の応答が届く。
 extension WindowControllerReportAgentTests {
 
-  /// `agent_state` だけを、指定タブに絞って待つ。登録完了は barrier で確定させる
-  /// （後続の報告が登録前に走らないことをここで決める）。
   private func armAgentStateWait(_ wire: ControlWire, id: Int, tabId: Int) {
     wire.send([
       "jsonrpc": "2.0", "id": id, "method": "wait_for_event",
@@ -25,13 +12,10 @@ extension WindowControllerReportAgentTests {
     wire.barrier()
   }
 
-  /// 応答から `event` オブジェクトを取り出す。
   private func stateEvent(_ response: [String: Any]?) -> [String: Any]? {
     (response?["result"] as? [String: Any])?["event"] as? [String: Any]
   }
 
-  /// 同値の連続報告では流れず、次の実変化で流れる。sessionId の新値を載せた同値報告で
-  /// 「slot は変わるが導出 state は変わらない」境界も同時に踏む。
   func testSameStateReportIsSilentAndTheNextRealChangeEmits() throws {
     let (wc, tab) = try makeControllerAndTab()
     let wire = ControlWire(target: nil)
@@ -42,15 +26,13 @@ extension WindowControllerReportAgentTests {
 
     wc.controlReportAgent(
       tab: tab, report: AgentHookReport(agent: "claude", state: "working", sessionId: "s-2"))
-    wire.barrier()  // barrier が先に返る＝同値報告はイベントを出していない
+    wire.barrier()
 
     wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "waiting"))
     XCTAssertEqual(
       stateEvent(wire.nextResponse())?["value"] as? String, "waiting", "実変化では張った待機が起きる")
   }
 
-  /// clear は「状態なし」を `report_agent` の入力と同じ語 `clear` で伝える——`orb wait --value clear`
-  /// と `orb agent prompt` の `state clear` が同じ語で一致する。
   func testClearEmitsAnEventWithTheClearValue() throws {
     let (wc, tab) = try makeControllerAndTab()
     let wire = ControlWire(target: nil)
@@ -66,9 +48,6 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(event["value"] as? String, "clear", "報告の消滅は value に clear を載せる")
   }
 
-  /// 見ているタブへの done 報告は、フォーカス消費で即 idle へ戻るが、履歴には done → idle の順で
-  /// 両方が並ぶ。`orb wait --value done` は消費より先に done を掴める（消費が先に走ると done は
-  /// 履歴に現れず、待つ側はタイムアウトまで気づけない）。
   func testDoneOnTheVisibleTabIsEmittedBeforeItsConsumptionToIdle() throws {
     let window = OrbeWindowFake()
     let (wc, tab) = try makeControllerAndTab(window: window)

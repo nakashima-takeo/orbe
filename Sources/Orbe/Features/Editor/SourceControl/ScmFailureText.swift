@@ -1,10 +1,6 @@
 import Foundation
 
-/// 失敗の分類 → 文（理由と次の一手）の写しの 1 か所。サーバーが断った push（hook・保護ブランチ）と分類できない失敗は
-/// git の理由の行そのまま。止めた・管理外は文にしない（管理外はパネル全体が理由の一文になる）。ブランチに居ない断りは、
-/// 断った操作（プル・プッシュか、初回コミットの取り消しか）を言う。
 enum ScmFailureText {
-  /// 失敗の札の文——頭に操作の名前（今あるメニューとボタンの文言）を置き、札だけで何の操作の失敗かが分かるようにする。
   static func card(_ failure: SourceControl.Failure, _ language: Language) -> String? {
     text(failure, language).map {
       L10n.format(.editorScmFailureCard, language, L10n.string(failure.kind.title, language), $0)
@@ -50,7 +46,6 @@ enum ScmFailureText {
 }
 
 extension SourceControl.Kind {
-  /// 操作の名前。
   var title: L10nKey {
     switch self {
     case .stage: .editorScmStage

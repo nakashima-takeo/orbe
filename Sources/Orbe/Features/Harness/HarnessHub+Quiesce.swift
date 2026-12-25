@@ -1,7 +1,6 @@
 import Foundation
 
 extension HarnessHub {
-  /// 全セッションの進行中ターン・待機・問い合わせを一括中断し、未配信の `human`/`skill` 入力を返す。
   @discardableResult
   func interrupt() -> [HarnessDelivery] {
     guard !closing else { return [] }
@@ -33,7 +32,6 @@ extension HarnessHub {
     return recoveredHumans
   }
 
-  /// 終了時の同期整理を行い、1 トランザクションで DB を確定した直後にレコーダーをデタッチする（冪等）。
   func prepareShutdown() {
     guard !closing else { return }
     closing = true
@@ -113,8 +111,6 @@ extension HarnessHub {
     notify(.fatal(message))
   }
 
-  /// 子失敗時の単一報告不変条件を守るため、配下サブツリーを局所停止する。
-  /// `root` 自身の `heldReports` は直後の `childFailed` へ連結するため移送しない。
   func quiesceSubtree(root: HarnessSession) {
     let descendants = collectDescendants(of: root.id)
     let descendantIds = Set(descendants.map(\.id))
@@ -193,7 +189,6 @@ extension HarnessHub {
     return recovered
   }
 
-  /// 回復待ちおよび継続ターン待ちを解き、配信済みの未完ターンで待っていたセッションを返す（中断・終了として記録する対象）。
   private func releaseRecoveryWaits(in targets: [HarnessSession]) -> Set<String> {
     var ids = Set<String>()
     for session in targets {

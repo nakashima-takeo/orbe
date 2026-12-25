@@ -4,14 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// CLI の検出から始まるアダプタの自動導入と、導入中のタブの動き——待っているあいだも普段どおり選んで送れること、
-/// 送った文が導入の完了で届くこと、導入の失敗と停止で送った文を失わないこと——を守る。
-///
-/// 壊れると何が起きるか: CLI を入れただけの利用者が、設定画面を開いて導入するまで始められない。導入中に送った文が
-/// 失敗のバナーで返る、または消える。使いたい CLI の導入が始まっても、先に使えた CLI で会話が始まる。
 extension WindowControllerHarnessAdapterTests {
-  /// 起動直後に `agy` が選ばれていたドラフトのタブは、CLI の検出で始まった codex の導入とともに codex へ替わり、
-  /// 導入中に送った文は、接続中のまま待って導入の完了後に届く。
   func testMessageSentDuringAutoInstallIsDeliveredWhenInstallCompletes() throws {
     let gate = AsyncGate()
     let wc = try openWithDetectedCLIs(
@@ -43,7 +36,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("sent-while-installing"))
   }
 
-  /// CLI の検出より前に送って失敗した前面のタブは、導入が始まると、送った文を保ったまま優先順の先頭の CLI で接続し直す。
   func testMessageSentBeforeDetectionIsResentWithPreferredCLI() throws {
     let wc = try openWithDetectedCLIs(
       [.claude, .codex],
@@ -74,8 +66,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("sent-too-early"))
   }
 
-  /// 待っていた導入が失敗すると、ほかに使える CLI があっても切り替えずに未導入の失敗を示し、送った文を入力欄へ戻す。
-  /// 送信を始めた CLI の選択は、後からほかの CLI が使えるようになっても変わらない。
   func testInstallFailureReportsMissingAdapterAndKeepsMessageAndSelection() throws {
     let gate = AsyncGate()
     let wc = try openWithDetectedCLIs(
@@ -102,7 +92,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex))
   }
 
-  /// 優先順で退避した先の導入が失敗すると、選んでいる CLI が使えても待ち続けず、退避先の未導入を示して文を戻す。
   func testInstallFailureOfFallbackCLIIsReportedEvenIfSelectedCLIIsAvailable() throws {
     let gate = AsyncGate()
     let wc = try openWithDetectedCLIs(
@@ -131,8 +120,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(stream.composer.draft, "!say undelivered")
   }
 
-  /// 待っていた導入が失敗しても、接続の失敗が確定する前に導入がやり直されれば、送った文を入力欄へ戻さずに待ち続け、
-  /// 完了後に 1 回だけ届ける。
   func testMessageStaysInFlightWhenInstallRestartsBeforeFailureSettles() throws {
     let gates = [AsyncGate(), AsyncGate()]
     let wc = try openWithDetectedCLIs(
@@ -163,7 +150,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(stream.composer.draft, "")
   }
 
-  /// 保存済みの会話の再開も、接続の失敗が確定する前に導入がやり直されれば、失敗を示さずに待ち続け、完了後に再開する。
   func testResumeKeepsWaitingWhenInstallRestartsBeforeFailureSettles() throws {
     let gates = [AsyncGate(), AsyncGate()]
     let savedId = UUID()
@@ -191,7 +177,6 @@ extension WindowControllerHarnessAdapterTests {
       until: { if case .live = body.binding { true } else { false } }, "やり直した導入の完了で再開する")
   }
 
-  /// 導入を待つあいだに停止すると、送信だけを取り消して文を入力欄へ戻す。導入は続き、終わっても送り直さない。
   func testStopWhileWaitingForInstallCancelsOnlyTheMessage() throws {
     let gate = AsyncGate()
     let wc = try openWithDetectedCLIs(
@@ -219,8 +204,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(stream.composer.draft, "!say stopped")
   }
 
-  /// モデルポップオーバーで導入中の CLI のモデル候補の取得を始めると、取得中のまま待ち、導入の完了後に取得する。待つあいだに
-  /// エージェントの `ListModels` が同じ CLI の取得を拒否されても、取得中の表示を保つ。
   func testModelFetchFromPopoverWaitsForInstall() throws {
     let provider = StubHarnessModelProbeProvider()
     HarnessModelProbeProviderFactory.makeOverride = { provider }
@@ -259,9 +242,6 @@ extension WindowControllerHarnessAdapterTests {
     pumpMain(until: { store.status(for: .codex) == .idle }, "取得が終わる")
   }
 
-  // MARK: - Helpers
-
-  /// 検出できる CLI を PATH に置き、自動導入を有効にして開く。起動時の検出は、メインキューが回るまで終わらない。
   private func openWithDetectedCLIs(
     _ kinds: [HarnessAgentKind], transport: StubHarnessAdapterHTTPTransport,
     tabs: [TabState] = []
@@ -283,7 +263,6 @@ extension WindowControllerHarnessAdapterTests {
     return (body, try XCTUnwrap(body.hostView.streamModel))
   }
 
-  /// 入力欄の文を送り、codex の起動コマンドの解決が導入の完了を待ち始めるまで進める。
   private func submitAndWaitForInstall(_ stream: HarnessStreamModel, in wc: WindowController) {
     stream.submitComposer()
     waitForConnectionAwaitingInstall(in: wc)
@@ -302,7 +281,6 @@ extension WindowControllerHarnessAdapterTests {
     nextTurn()
   }
 
-  /// codex の配布物の取得を、`gates` の順に待たせ、1 回目だけ失敗させる。
   private func makeTransportFailingFirstDownload(
     gates: [AsyncGate]
   ) throws -> StubHarnessAdapterHTTPTransport {
@@ -319,8 +297,6 @@ extension WindowControllerHarnessAdapterTests {
       })
   }
 
-  /// 接続が待っている導入を失敗させ、起動コマンドの解決が失敗してからタブの失敗が確定するまでの間に、導入をやり直す。
-  /// やり直した導入を待つ接続が始まったら戻る。
   private func restartInstallBeforeFailureSettles(
     releasing gate: AsyncGate, in wc: WindowController
   ) {

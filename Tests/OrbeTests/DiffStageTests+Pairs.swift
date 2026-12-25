@@ -3,10 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// まとまった行（対の行）の行番号選択。壊れると、まとまった行を選んでも片側しかステージされず、古い行が消えて新しい行が入らない
-/// ・見えている行数と合わない件数が出る・狭い窓へ移った時に見えない側の行だけが選ばれたまま残る。
 extension DiffStageTests {
-  /// 古い側 1〜4 と新しい側 1〜5 の区間に、対が 3 組（2↔1・3↔2・4↔4）。
   private var lines: LineCorrespondence {
     LineCorrespondence(
       hunks: [LineHunk(old: 1..<5, new: 1..<6)],
@@ -22,7 +19,6 @@ extension DiffStageTests {
 
   private var group: Int { DiffStageBucket.unstaged.rawValue }
 
-  /// まとまった行は 1 行として選べ、両側の行が選ばれる。もう一度押すと、両側とも外れる。
   func testTogglingAPairedLineSelectsBothSidesAsOneLine() {
     let inline = layout(isSide: false)
     let picked = DiffStage.applyEvent(
@@ -35,7 +31,6 @@ extension DiffStageTests {
       DiffStage.applyEvent(.toggle(.document(2), group: group), to: picked, key: key, in: inline))
   }
 
-  /// 選べる行は、並びと同じ順（余りの削除行・まとまった行・追加の行）。⇧クリックとドラッグは、その間の行を選ぶ。
   func testRangesFollowTheOrderOfTheRows() {
     let inline = layout(isSide: false)
     XCTAssertEqual(
@@ -58,7 +53,6 @@ extension DiffStageTests {
     XCTAssertEqual(dragged?.newLines, [1])
   }
 
-  /// 並列は片側ずつ選ぶ。片側だけの行も両側を選んだ対も 1 行と数え、インラインへ移ると対の両側へ広がる。
   func testASideBySideSelectionWidensToWholePairsInline() {
     let left = DiffStage.applyEvent(
       .toggle(.document(2), group: group), to: nil, key: key,
@@ -77,8 +71,6 @@ extension DiffStageTests {
     XCTAssertEqual(widened?.anchor, .pair(old: 3, new: 2))
   }
 
-  /// インラインで選んだまとまった行を起点に、並列で ⇧クリックすると、押した面の側で起点の行から押した行までを選ぶ。起点に
-  /// その側の行が無ければ、押した行だけを足す。
   func testAnInlineAnchorExtendsOnThePressedSide() {
     let inline = layout(isSide: false)
     let paired = DiffStage.applyEvent(
@@ -103,7 +95,6 @@ extension DiffStageTests {
     XCTAssertEqual(other?.newLines, [3])
   }
 
-  /// ハンク操作の行数は、対を 1 行と数えた行数で、見せ方に依らない。ボタンはハンクの先頭の行に出る。
   func testTheLineCountOfAHunkCountsAPairOnce() throws {
     let context = DiffStage.Context(
       mode: .twoWay(bucket: .unstaged, valid: .unrestricted), selection: nil)
@@ -120,7 +111,6 @@ extension DiffStageTests {
     XCTAssertTrue(inline.rows.spans.allSatisfy { $0.gutterButtons == nil })
   }
 
-  /// 先頭がまとまった行のハンクは、その行にボタンが出る。選んだまとまった行は、選択の色になって選択の操作を持つ。
   func testAPairedLineCarriesTheButtonsAndTheSelectionFill() throws {
     let lines = LineCorrespondence(
       hunks: [LineHunk(old: 1..<3, new: 1..<3)],
@@ -151,8 +141,6 @@ extension DiffStageTests {
     XCTAssertEqual(action.lineCount, 1)
   }
 
-  /// 乱数の版で、ステージできるインラインの並びは、見るだけの並びと同じ行・同じ型・同じ番号になり、選べる行は、行番号の列で選べる
-  /// 行を上から写したものと一致する。
   func testRandomPairsKeepTheRowsAndTheSelectableRowsTogether() {
     var versions = PairedVersions(seed: 0x42)
     for round in 0..<100 {
@@ -178,8 +166,6 @@ extension DiffStageTests {
     }
   }
 
-  /// 乱数の 3 つの版で、右クリックのメニューが使うかたまりは、ガターのボタンの対象・行数と一致し、選べる行はどれも、ちょうど 1 つの
-  /// かたまりに（対なら両側とも）入る。
   func testRandomBlocksMatchTheGutterButtonsAndHoldEverySelectableRow() {
     var versions = PairedVersions(seed: 0x17)
     for round in 0..<100 {

@@ -3,18 +3,9 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree パレットのフッター（`WorktreePaletteFooterLayout`・`WorktreePaletteFooter`）の幅配分・狭幅畳み・
-/// 1 行自然高の契約。
-///
-/// 壊れると何が起きるか: 狭い窓で幅 0 に畳まれた子の両側に二重余白が入ってカード幅を超過・伸縮する。
-/// 確認ダイアログの無い削除・再試行ボタンがキー表記だけの無説明ボタンとして残る。
-/// 固定高を持たないフッターが提案高を返すと、高い窓や git 外カードで縦に膨張し、低い窓で圧潰して
-/// `chromeHeight` 経由で本体一覧高まで縮んだまま戻らなくなる。
 @MainActor
 final class WorktreePaletteFooterTests: OrbeTestCase {
 
-  /// `WorktreePaletteFooterLayout` は幅 0 超の子どうしの間だけ `spacing` を置き、`layoutPriority` の高い子へ先に
-  /// 幅を配って右端群を右寄せする。予算を超える要求は採用せず、残りの幅を後続へ回す。
   func testLayoutOmitsGapsForZeroWidthChildrenAndAllocatesByPriority() {
     let wide = layoutFrames(width: 260, actionMin: 50, overflowsWhenVisible: false)
     XCTAssertEqual(wide.declared, 260, accuracy: 0.5)
@@ -44,8 +35,6 @@ final class WorktreePaletteFooterTests: OrbeTestCase {
     XCTAssertEqual(rejected.frames[1].width, 40, accuracy: 0.5, "不採用にした幅を center へ回す")
   }
 
-  /// 極狭幅では掃除の削除・再試行ボタンがキー表記（`⌘↵` / `↵`）の有無を問わず枠ごと幅 0 に畳まれ、
-  /// ボタンを持たない一覧モードと同一の最小幅に収まる。
   func testNarrowFooterCollapsesKeyedCleanActionButtonsWithoutExtraGap() {
     let list = DesignSceneFixtures.worktreePaletteModel()
     let cleanList = DesignSceneFixtures.worktreeCleanModel()
@@ -68,8 +57,6 @@ final class WorktreePaletteFooterTests: OrbeTestCase {
       "前提: 十分な幅では削除ボタンが幅を持って表示される")
   }
 
-  /// 固定高を持たないフッターは、大きい提案高や `0` を渡されても子の 1 行自然高を返し、縦膨張も圧潰も
-  /// 起こさない（幅未指定の提案や、提案高に応じて伸縮する子の計測でも自然高を保つ）。
   func testFooterKeepsNaturalSingleLineHeightAcrossProposedHeights() {
     for model in [
       DesignSceneFixtures.worktreePaletteModel(),
@@ -164,8 +151,6 @@ private struct FrameProbe: Layout {
   }
 }
 
-/// 提案幅 0 で幅 0 を返す子。`overflowsWhenVisible` が真のときは非ゼロ提案で常に `minVisible` を返し、
-/// 予算超過の棄却経路を踏む。
 private struct CollapsibleProbe: Layout {
   let minVisible: CGFloat
   let overflowsWhenVisible: Bool

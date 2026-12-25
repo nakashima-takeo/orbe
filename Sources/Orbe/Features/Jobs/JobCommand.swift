@@ -1,9 +1,7 @@
 import Foundation
 import OrbeJobCore
 
-/// `command` のステップか、監視コマンドのきっかけで動かすコマンド。`{{...}}` を展開した内容を持ち、起動の内容の組み立てと、結果の読み取りを受け持つ。
 struct JobCommand: Sendable {
-  /// 起動できない。何度試しても同じ結果になるので、再試行しない。
   struct Unlaunchable: Error, Equatable {
     let reason: String
   }
@@ -13,22 +11,17 @@ struct JobCommand: Sendable {
     case shell(String)
   }
 
-  /// Orbe が値を決める環境変数。別の Orbe から継いだ値は、起動時に外す（`main.swift`）。
   enum Variable: String, CaseIterable {
     case output = "ORBE_JOB_OUTPUT"
     case artifacts = "ORBE_JOB_ARTIFACTS"
-    /// `orb` が、`--workspace` を省いたときの宛先にする。
     case workspace = "ORBE_JOB_WORKSPACE"
   }
 
   static var variableNames: [String] { Variable.allCases.map(\.rawValue) }
 
-  /// 終わるのが遅れるより、出力が失われたり後始末が途中で止められたりする方が困るので、長く待つ。アプリの終了は、プロセスが止まるのを最長 10 秒待つ。
-  /// `kill` は、SIGKILL の後の猶予と合わせても、それに収まる長さにする。
   static let grace = BackgroundProcess.Grace(drain: 10, kill: 5)
 
   private let program: Program
-  /// 定義に書いた環境変数。
   private let env: [String: String]
   private let folder: String
   private let artifacts: String
@@ -36,7 +29,6 @@ struct JobCommand: Sendable {
   private let timeLimitSeconds: Int
   private let idleTimeoutSeconds: Int?
 
-  /// `folder` は、定義に `cwd` が無いときに動かすフォルダ。
   init(
     _ line: CommandLineSpec, timeLimitSeconds: Int, idleTimeoutSeconds: Int?, values: JobValues,
     folder: String, artifacts: String, workspace: UUID
@@ -71,7 +63,6 @@ struct JobCommand: Sendable {
     return try checked(text, place)
   }
 
-  /// 引数と環境変数は NUL で区切られるので、NUL より後ろは渡らない。
   private static func checked(_ text: String, _ place: String) throws(Unlaunchable) -> String {
     guard !text.utf8.contains(0) else {
       throw Unlaunchable(reason: "\(place): a NUL character cannot be passed to a command")
@@ -85,12 +76,10 @@ struct JobCommand: Sendable {
 }
 
 extension JobCommand {
-  /// 起動したコマンドの環境変数（`名前=値`）のうち、その実行のほかに使われないもの。
   static func marker(artifacts: String) -> String {
     "\(Variable.artifacts.rawValue)=\(artifacts)"
   }
 
-  /// 起動の内容。ログインシェルの PATH が決まるのを待つことがあるので、裏のスレッドから呼ぶ。
   func spec(outputFile: URL) throws(Unlaunchable) -> BackgroundProcess.Spec {
     var isDirectory: ObjCBool = false
     guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory),
@@ -100,7 +89,6 @@ extension JobCommand {
     environment["PATH"] = ShellPATH.shared.value(wait: .settled)
     OrbeRuntimeEnv.prependBundledBin(to: &environment)
     environment.merge(env) { $1 }
-    // 結果の受け取り・残ったプロセスの見分け・`orb` の宛先に使うので、定義の指定より優先する。
     environment[Variable.output.rawValue] = outputFile.path
     environment[Variable.artifacts.rawValue] = artifacts
     environment[Variable.workspace.rawValue] = workspace.uuidString
@@ -116,7 +104,6 @@ extension JobCommand {
 
   private func resolve(path: String) throws(Unlaunchable) -> (String, [String]) {
     switch program {
-    // `/bin/sh` の中身は利用者が切り替えられ、`pipefail` を受け付けないものがある。
     case .shell(let text): return ("/bin/bash", ["-o", "pipefail", "-c", text])
     case .executable(let name, let args):
       let found =
@@ -131,7 +118,6 @@ extension JobCommand {
 }
 
 extension JobCommand {
-  /// 1 回の試行の結果。`outputFile` を読むので、裏のスレッドから呼ぶ。
   func end(_ outcome: BackgroundProcess.Outcome, outputFile: URL) -> StepAttemptEnd {
     var end = StepAttemptEnd(
       succeeded: outcome.ending == .exited(0), reason: reason(for: outcome.ending))
@@ -168,7 +154,6 @@ extension JobCommand {
     switch ending {
     case .exited(0): return nil
     case .exited(141):
-      // 128 + SIGPIPE。
       guard case .shell = program else { return "exited with 141" }
       return "exited with 141. A later command in the pipe may have stopped reading first; "
         + "start the command with \"set +o pipefail;\" to allow that"
@@ -185,9 +170,7 @@ extension JobCommand {
     }
   }
 
-  /// ステップが書いた JSON。書いていなければ nil。
   private static func json(at file: URL) throws(UnreadableContent) -> JSONValue? {
-    // 名前付きパイプを開いて止まらないように、読み手を待たずに開き、通常のファイルだけを読む。
     let descriptor = open(file.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
     guard descriptor >= 0 else {
       if errno == ENOENT { return nil }

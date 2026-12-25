@@ -2,12 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// タブ追加メニューの行の並びと、キー・ポインタでの選択・起動および「会話を再開」行の有効・無効の意味（`TabAddMenuModel`）。
-///
-/// 壊れると何が起きるか。既定が先頭に来ないと ↵ がいつもの agent を開かない。選択が端で回らないと ↑ で末尾の有効行へ届かない。
-/// 履歴 0 件の「会話を再開」行が選ばれたり起動したりすると、空のパレットが開くか無効行がハイライトされる。
-/// 履歴が 0 件になったときに選択が退避しないと、無効行を指したままになる。
-/// ↵ が選んでいる行と別の行を開くと、見えている行と違うタブが開く。
 @MainActor
 final class TabAddMenuTests: OrbeTestCase {
 
@@ -22,7 +16,6 @@ final class TabAddMenuTests: OrbeTestCase {
     return menu
   }
 
-  /// 既定の agent が先頭、ほかは検出順、続けて shell、最後に会話を再開。既定を替えて入れ直すと選択は先頭へ戻る。
   func testRowsPutTheDefaultFirstThenTheRestThenShell() {
     let menu = menu(defaultCommand: "codex")
     XCTAssertEqual(
@@ -34,7 +27,6 @@ final class TabAddMenuTests: OrbeTestCase {
     XCTAssertEqual(menu.selected, 0, "入れ直すと選択は先頭")
   }
 
-  /// ↵ は選んでいる行を開く。agent の行はその agent、shell の行は shell。
   func testEnterOpensTheSelectedRow() {
     let menu = menu(defaultCommand: "claude")
     var launched: [String] = []
@@ -51,8 +43,6 @@ final class TabAddMenuTests: OrbeTestCase {
     XCTAssertEqual(shells, 1)
   }
 
-  /// `.harness` を含む候補では、`defaultCommand == "harness"` で先頭配置され、
-  /// 初回検出待ち（`defaultCommand == nil`）では先頭入替・既定印を付けない。
   func testHarnessOptionDefaultOrderingAndPendingSuppression() {
     let all = agents + [.harness]
     let pending = TabAddMenuModel(workspaceId: UUID(), tabId: 1)
@@ -76,7 +66,6 @@ final class TabAddMenuTests: OrbeTestCase {
     XCTAssertEqual(launched, [.harness])
   }
 
-  /// 履歴 0 件の「会話を再開」行は、指定選択でも指定起動でも選ばれず起動しない。agent が 0 個でも ↑↓ で shell に留まる。
   func testDisabledResumeRowCannotBeSelectedOrActivated() throws {
     let menu = menu(defaultCommand: "claude")
     var resumed = 0
@@ -98,7 +87,6 @@ final class TabAddMenuTests: OrbeTestCase {
     XCTAssertEqual(menu.selected, 0, "有効行が shell のみなら ↑ でも shell に留まる")
   }
 
-  /// 履歴があるとき、「会話を再開」行は ↑↓ の循環に含まれ、↵ で再開コールバックを呼ぶ。
   func testEnabledResumeRowWrapsAndActivates() {
     let menu = menu(defaultCommand: "claude")
     var resumed = 0
@@ -118,7 +106,6 @@ final class TabAddMenuTests: OrbeTestCase {
     XCTAssertEqual(menu.selected, 0, "会話を再開から ↓ で先頭へ戻る")
   }
 
-  /// 履歴が 0 件になったとき、「会話を再開」を選択中なら shell へ退避し、他行を選択中なら維持する。
   func testDisablingResumeRowRetreatsOnlyWhenSelected() throws {
     let menu = menu(defaultCommand: "claude")
     menu.setCanResumeSession(true)

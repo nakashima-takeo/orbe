@@ -1,7 +1,6 @@
 import AppKit
 import OrbeSessionLog
 
-/// タブ 1 枚が外部（chrome・Attention・通知・制御 API）へ投影するエージェント状態スナップショット。
 struct TabAgentStatus: Equatable {
   enum Message: Equatable {
     case text(String)
@@ -36,41 +35,30 @@ struct TabAgentStatus: Equatable {
   }
 }
 
-/// workspace に属するタブ 1 枚の共通殻（宛先 ID・所属連・明示タイトル・活性化状態）と、
-/// 排他直和 `Body`（端末／ハーネス）。エディターは連（`TabGroup`）が持つ。
-///
-/// 各形態の NSView は作り直さず連の器（`GroupFacesView`）へ差す／隠す／外すだけを行い、
-/// 参照同一性と非アクティブ workspace の keep-alive を保つ。
 final class WorkspaceTab {
   enum Body {
     case terminal(TerminalTabBody)
     case harness(HarnessTabBody)
   }
 
-  /// 同一性（command + sessionId）の寿命の遷移。上位が所属 workspace を引いてセッションログへ記録する。
   enum IdentityTransition: Equatable {
     case opened(SessionEvent.Agent)
     case closed(SessionEvent.Agent, origin: SessionEvent.CloseOrigin, reason: String?)
   }
 
-  /// 休眠端末タブの agent セッションを resume 起動の `(command, env)` に解決する。
   typealias ResumeSpawn = (AgentSession) -> (command: String, env: [String: String])?
 
-  /// 制御チャネルの宛先 ID（外部からこのタブを一意に指す）。
   let id = IdGen.next()
   let body: Body
 
-  /// 所属の連。付け替えるのは `WindowController` の cd / ハーネス `cwd` 収束のみ。
   var group: TabGroup
 
-  /// materialize 済み側にある現在状態。永続化せず、attach 開始時に true とする。
   private(set) var activated = false
 
   var onClose: ((TabCloseOrigin) -> Void)?
   var onTitleChange: (() -> Void)?
   var onWindowCommand: ((WindowCommand) -> Void)?
 
-  /// Cmd+R で付けた明示タイトル（sticky・tab 単位）。非 nil・非空なら最優先。空入力で nil へ戻す。
   var explicitTitle: String?
 
   var kind: TabState.Kind {
@@ -92,7 +80,6 @@ final class WorkspaceTab {
     return nil
   }
 
-  /// 端末・ハーネス両形態のエージェント状態スナップショット（単一読み口）。
   var agentStatus: TabAgentStatus? {
     switch body {
     case .terminal(let b):
@@ -106,10 +93,8 @@ final class WorkspaceTab {
     }
   }
 
-  /// 報告中の状態文字列（タブのインジケータ・ロールアップ・制御 API が読む共通読み口）。
   var agentState: String? { agentStatus?.state }
 
-  /// 未消費の復元チケット（休眠エージェント）を保持しているか。
   var isDormantAgent: Bool {
     switch body {
     case .terminal(let b): b.isDormant
@@ -131,7 +116,6 @@ final class WorkspaceTab {
     }
   }
 
-  /// 報告タイトル（`list_tabs.title` と `ControlEvent.title` の単一ソース）。
   var reportedTitle: String {
     switch body {
     case .terminal(let b): b.surface.title
@@ -141,13 +125,11 @@ final class WorkspaceTab {
 
   var groupKey: String { group.key }
 
-  /// 表示タイトル。① `explicitTitle` → ② アプリ／会話タイトル → ③ `TabTitle.derive(pwd:root:)`。
   func displayTitle(workspaceRoot: String?) -> String {
     if let e = explicitTitle, !e.isEmpty { return e }
     return derivedTitle(workspaceRoot: workspaceRoot)
   }
 
-  /// `explicitTitle` を除いた派生タイトル（②③）。インライン改名のプレースホルダにも使う。
   func derivedTitle(workspaceRoot: String?) -> String {
     switch body {
     case .terminal(let b):
@@ -160,7 +142,6 @@ final class WorkspaceTab {
     }
   }
 
-  /// 端末タブ（通常・エージェント起動）。
   init(cwd: String, group: TabGroup, command: String? = nil, env: [String: String] = [:]) {
     let terminalBody = TerminalTabBody(tabId: id, cwd: cwd, command: command, env: env)
     self.body = .terminal(terminalBody)
@@ -168,7 +149,6 @@ final class WorkspaceTab {
     terminalBody.surface.tab = self
   }
 
-  /// 端末タブの永続復元。`agent` 付きは `.dormant` のまま起こし、materialize 時に resume 解決する。
   init(
     restoringTerminalCwd cwd: String,
     agent: AgentSession?,
@@ -184,7 +164,6 @@ final class WorkspaceTab {
     terminalBody.surface.tab = self
   }
 
-  /// ハーネスタブ（新規・休眠復元）。
   init(
     harnessConversationId conversationId: UUID,
     cwd: String,
@@ -220,7 +199,6 @@ final class WorkspaceTab {
     }
   }
 
-  /// 前面復帰時に、ハーネスタブの作業場所（フォルダ・ブランチ）を読み直す（端末タブは何もしない）。
   @MainActor
   func refreshHarnessWorkingLocation() {
     harnessBody?.hostView.streamModel?.refreshWorkingLocation()
@@ -237,7 +215,6 @@ final class WorkspaceTab {
     }
   }
 
-  /// 端末タブのみ `agent-sessions.jsonl` 向け寿命終了を記録する。ハーネスは `HarnessHubRegistry.beginShutdown` が担う。
   func recordDetached(origin: TabCloseOrigin) {
     switch body {
     case .terminal(let b):
@@ -251,13 +228,11 @@ final class WorkspaceTab {
     onWindowCommand?(command)
   }
 
-  /// 報告タイトルの実変化時に呼ぶ（両形態共通）。
   func titleChanged() {
     ControlServer.shared.emit(.title(tabId: id, title: reportedTitle))
     onTitleChange?()
   }
 
-  /// コールバック・keyDown 最中の解放を避けるため main-queue 1 tick 後に上位へ渡す。
   func close(origin: TabCloseOrigin) {
     DispatchQueue.main.async { [weak self] in self?.onClose?(origin) }
   }
@@ -275,7 +250,6 @@ final class WorkspaceTab {
     ControlServer.shared.emit(.tabClosed(tabId: id))
   }
 
-  /// chrome の現在地（事実。表現は chrome が持つ）。
   enum Location: Equatable {
     case cwd(String)
     case root(String)

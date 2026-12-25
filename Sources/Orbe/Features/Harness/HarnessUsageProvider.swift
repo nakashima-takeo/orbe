@@ -1,17 +1,14 @@
 import Foundation
 
-/// 未接続時のプラン使用量取得口。
 protocol HarnessUsageProvider: Sendable {
   func fetchStandaloneQuota(
     for kind: HarnessAgentKind,
     customAdapterCommand: String?
   ) async -> HarnessUsageFetchOutcome
 
-  /// 起動中の全プローブへ同期で停止を要求する（アプリ終了の安全網）。
   func signalImmediateStopAll()
 }
 
-/// テスト隔離用のプラン使用量プロバイダ生成点。
 enum HarnessUsageProviderFactory {
   nonisolated(unsafe) static var makeOverride: (() -> any HarnessUsageProvider)?
 
@@ -29,7 +26,6 @@ enum HarnessUsageProviderFactory {
   }
 }
 
-/// テスト環境で外部 CLI の起動を遮断するプロバイダ。
 struct BlockedHarnessUsageProvider: HarnessUsageProvider {
   func fetchStandaloneQuota(
     for kind: HarnessAgentKind,

@@ -2,10 +2,6 @@
   import AppKit
   import Foundation
 
-  /// PR のコミットタブの flow 用 fixture。
-  /// 本物の git リポジトリ（作業リポジトリと bare `origin.git`）の上に、通常コミット（2 ファイル変更）・
-  /// マージコミット（本文あり・2 ファイル変更・`isMerge: true`）・空コミット・手元に無いコミット
-  /// （`fetchMissing()` と「再読込」で復帰可能）・250 件超過の先頭注記を含む PR #214 を組む。
   extension PrFixtures {
     static let commitBranch = "feat/editor-overlay"
     private static let missingRef = "pr-remote-tip"
@@ -34,12 +30,10 @@
         pane.layoutSubtreeIfNeeded()
       }
 
-      /// 手元に無いコミットを `origin` から fetch して手元リポジトリへ揃える。
       func fetchMissing() throws {
         try git(["fetch", "-q", "origin", PrFixtures.missingRef])
       }
 
-      /// 250 件超過時の非表示件数を差し替えて PR の中身を読み直す（0 で注記なしへ戻す）。
       func setHiddenOlderCommits(_ count: Int) {
         stateBox.hiddenOlderCommits = max(0, count)
         panel.state?.reload()
@@ -224,8 +218,6 @@
       return GitHubPullRequestReview(
         viewerIsAuthor: false, headCommit: head, pendingReview: nil, threads: threads)
     }
-
-    // MARK: - git リポジトリ構築
 
     private static func makeCommitRepository(
       origin: URL, seed: URL, repo: URL, now: Int

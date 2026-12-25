@@ -5,14 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 確認要求 0→1 到着時の自動フォーカス（空・非変換・非選択）と統一 350ms ガード
-/// （到着・進入で起動し、`.dock` 滞在中の選択肢クリックでは再起動しない）、空選択残留の非阻害、
-/// ツールバー由来 3 種ポップオーバーの確認到着時自動閉鎖と開封抑止（`⌘M` 実 `performKeyEquivalent` 含む）、
-/// および Usage ポップオーバーの確認到着時維持・開閉許可・閉鎖後 350ms ガードを守る。
 extension HarnessWindowFocusAndRoutingTests {
-  /// 空の入力欄に焦点がある状態で許可要求が届くと、入力欄を畳んで確認カードへ自動着地し、
-  /// 直後 350ms 以内の `Enter` / `Esc` は抑止、350ms 経過後の `Enter` で即承認・解消後に再マウント入力欄へ戻る。
-  /// 空選択残留の非入力レスポンダーは自動着地を阻害せず、`.dock` 滞在中の選択肢クリック直後は 350ms 再起動しない。
   func testInquiryArrivalAutoFocusesDockWith350msGuardAndDockStayOptionClick() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, _, _, _, stream, _) = (
@@ -33,9 +26,6 @@ extension HarnessWindowFocusAndRoutingTests {
       env: env, advanceClock: { clock += $0 })
   }
 
-  /// ツールバー由来 3 種ポップオーバー（承認ポリシー・モデル・セッション）は確認到着で自動閉鎖され確認待ち中は
-  /// 開封抑止（実 `window.performKeyEquivalent` の `⌘M` 含む）される一方、Usage ポップオーバーは確認到着時も維持され
-  /// 確認待ち中も開閉でき、パレット／Usage 閉鎖・別タブ復帰での `.none → .dock` 進入で 350ms ガードが再起動する。
   func testFocusRestoreAfterOverlayOrTabSwitchArms350msGuardAndToolbarPopoversAutoDismiss() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, harnessTab, _, stream, hub) = (
@@ -48,7 +38,6 @@ extension HarnessWindowFocusAndRoutingTests {
     var clock: TimeInterval = 6_000
     stream.inquiryDock.monotonicNow = { clock }
 
-    // 1. 承認ポリシーポップオーバー開中の確認到着 → 自動閉鎖＋確認カード自動着地。
     window.makeFirstResponder(try awaitMountedComposer(stream: stream, window: window))
     wc.showHarnessApprovalPolicyPalette(for: harnessTab)
     XCTAssertEqual(wc.model.overlay, .harnessApprovalPolicyPalette)
@@ -61,12 +50,9 @@ extension HarnessWindowFocusAndRoutingTests {
       timeout: Support.timeout, "確認到着で承認ポリシーポップオーバーが閉じて確認カードへ自動着地する")
     XCTAssertFalse(stream.showsComposerInput)
 
-    // 2. パレット閉鎖・別タブ復帰・Usage ポップオーバー開閉での確認カード復帰と 350ms ガード、
-    //    および確認待ち中の ⌘M（実 performKeyEquivalent）・ツールバー系 3 種開封抑止。
     verifyOverlayTabAndUsageFocusRestoreAndSuppression(
       env: env, inquiryId: inquiry.id, dock: dock, advanceClock: { clock += $0 })
 
-    // 3. 350ms 経過後の Enter で承認 → 非確認待ちでの ⌘M 対照、モデル／セッション自動閉鎖、Usage 維持。
     clock += 0.50
     deliverKeyDown(NSEvent.key("\r", []), to: window)
     pumpMain(
@@ -74,8 +60,6 @@ extension HarnessWindowFocusAndRoutingTests {
       timeout: Support.timeout, "350ms 経過後の Enter で承認する")
     try verifyToolbarPopoversAutoDismissAndUsagePreservedOnArrival(env: env)
   }
-
-  // MARK: - Helpers
 
   private func verifyFirstArrivalGuardConfirmAndComposerReturn(
     env: LiveHarnessWindow,
@@ -139,7 +123,6 @@ extension HarnessWindowFocusAndRoutingTests {
       until: { window.firstResponder === dock },
       timeout: Support.timeout, "空選択の非入力レスポンダー残留は自動フォーカスを阻害しない")
 
-    // 350ms 経過後、既に .dock に焦点がある状態で選択肢をクリックしても 350ms ガードが再起動せず直後の Enter が効く。
     advanceClock(0.50)
     stream.inquiryDock.selectSingleOption(at: 1, focusOtherIfSelected: false)
     XCTAssertTrue(window.firstResponder === dock)
@@ -153,8 +136,6 @@ extension HarnessWindowFocusAndRoutingTests {
       "クリック選択した 2 番目の選択肢がそのまま送信される")
   }
 
-  /// `.dock` 着地直後の 350ms ガード有効中でも `⌃C` は即座に会話を一括中断し、
-  /// 非確認待ちの `.host`/`.other` → `Tab` で入力欄へ、確認待ち中の選択保護 `.other`/`.host` → `Tab` で確認カードへ移る。
   private func verifyDockGuardCtrlCAndHostOtherTabTransitions(
     env: LiveHarnessWindow,
     advanceClock: (TimeInterval) -> Void
@@ -166,7 +147,6 @@ extension HarnessWindowFocusAndRoutingTests {
     body.hostView.addSubview(otherView)
     defer { otherView.removeFromSuperview() }
 
-    // 1. 非確認待ちの .host / .other から Tab 1 打で入力欄へ移る。
     window.makeFirstResponder(body.hostView)
     deliverKeyDown(NSEvent.key("\t", []), to: window)
     XCTAssertTrue(window.firstResponder === composer, "非確認待ちの .host から Tab 1 打で入力欄へ移る")
@@ -176,7 +156,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(
       stream.handleLocalKeyDown(NSEvent.key("o", .control)), "入力欄に焦点がある間も ⌃O を処理し、入力欄へ渡さない")
 
-    // 2. 選択保護中の .other（確認待ち）および .host から Tab 1 打で確認カード本体へ移る。
     otherView.string = "keep selection"
     otherView.setSelectedRange(NSRange(location: 0, length: 4))
     window.makeFirstResponder(otherView)
@@ -193,7 +172,6 @@ extension HarnessWindowFocusAndRoutingTests {
     deliverKeyDown(NSEvent.key("\t", []), to: window)
     XCTAssertTrue(window.firstResponder === dock, "確認待ち中の .host から Tab 1 打で確認カード本体へ移る")
 
-    // 3. .dock 着地直後の 350ms ガード有効中（Enter/Esc 抑止中）でも ⌃C は即座に会話を一括中断する。
     advanceClock(0.10)
     deliverKeyDown(NSEvent.key("\r", []), to: window)
     deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
@@ -213,7 +191,6 @@ extension HarnessWindowFocusAndRoutingTests {
   ) {
     let (wc, window, harnessTab, hub) = (env.wc, env.window, env.tab, env.hub)
 
-    // パレット閉鎖で .none → .dock 進入し 350ms ガードが再起動する。
     advanceClock(1.0)
     wc.showAttentionPalette()
     XCTAssertEqual(wc.model.overlay, .attentionPalette)
@@ -225,7 +202,6 @@ extension HarnessWindowFocusAndRoutingTests {
       hub.inquiries.contains { $0.id == inquiryId },
       "パレット閉鎖直後の Enter は .none → .dock 進入の 350ms ガードで抑止される")
 
-    // 別タブ復帰でも .none → .dock 進入し 350ms ガードが再起動する。
     advanceClock(1.0)
     wc.select(.tab(wc.current.tabs[0]))
     wc.select(.tab(harnessTab))
@@ -236,7 +212,6 @@ extension HarnessWindowFocusAndRoutingTests {
       hub.inquiries.contains { $0.id == inquiryId },
       "別タブ復帰直後の Enter は .none → .dock 進入の 350ms ガードで抑止される")
 
-    // 確認待ち中は実 performKeyEquivalent の ⌘M・ツールバー系 3 種を抑止する。
     XCTAssertTrue(
       window.performKeyEquivalent(with: NSEvent.key("m", .command)),
       "確認待ち中も実 performKeyEquivalent 経由の ⌘M を消費する")
@@ -246,7 +221,6 @@ extension HarnessWindowFocusAndRoutingTests {
     wc.showHarnessSessionsPalette(for: harnessTab)
     XCTAssertEqual(wc.model.overlay, .none, "確認待ち中はツールバー由来 3 種ポップオーバーを開かない")
 
-    // フッター帯の Usage ポップオーバーは確認待ち中も開閉でき、閉鎖復帰で 350ms ガードが再起動する。
     advanceClock(1.0)
     wc.showHarnessUsagePopover(for: harnessTab)
     XCTAssertEqual(wc.model.overlay, .harnessUsagePopover, "確認待ち中も Usage ポップオーバーは開ける")
@@ -268,13 +242,11 @@ extension HarnessWindowFocusAndRoutingTests {
     _ = try awaitComposerLanding(
       stream: stream, window: window, "対照前に入力欄へ復帰し ownsKeyRouting を満たす")
 
-    // 対照: 非確認待ちで同じ window.performKeyEquivalent(⌘M) を送るとモデルポップオーバーが開く。
     XCTAssertTrue(
       window.performKeyEquivalent(with: NSEvent.key("m", .command)),
       "対照: 非確認待ちでは実 performKeyEquivalent(⌘M) がモデルポップオーバーを開く")
     XCTAssertEqual(wc.model.overlay, .harnessModelPalette)
 
-    // モデルポップオーバー開中の確認到着 → 自動閉鎖。
     hub.submitHuman("!permission dismiss-model")
     let modelPerm = try Support.waitForPermission(in: hub, title: "dismiss-model", sessionId: "s1")
     pumpMain(
@@ -283,7 +255,6 @@ extension HarnessWindowFocusAndRoutingTests {
     try hub.answer(inquiryId: modelPerm.id, with: .permission(optionId: "allow"))
     pumpMain(until: { stream.inquiries.isEmpty }, timeout: Support.timeout)
 
-    // セッションポップオーバー開中の確認到着 → 自動閉鎖。
     wc.showHarnessSessionsPalette(for: harnessTab)
     XCTAssertEqual(wc.model.overlay, .harnessSessionsPalette)
     hub.submitHuman("!permission dismiss-sessions")
@@ -295,7 +266,6 @@ extension HarnessWindowFocusAndRoutingTests {
     try hub.answer(inquiryId: sessionsPerm.id, with: .permission(optionId: "allow"))
     pumpMain(until: { stream.inquiries.isEmpty }, timeout: Support.timeout)
 
-    // Usage ポップオーバー開中の確認到着 → 閉じずに維持される。
     wc.showHarnessUsagePopover(for: harnessTab)
     XCTAssertEqual(wc.model.overlay, .harnessUsagePopover)
     hub.submitHuman("!permission keep-usage")

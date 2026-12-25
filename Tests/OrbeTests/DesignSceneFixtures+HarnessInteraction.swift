@@ -2,7 +2,6 @@ import Foundation
 
 @testable import Orbe
 
-/// ハーネス確認カード、入力欄、`/` 補完、ツールバー撮影用 fixture。
 @MainActor
 extension DesignSceneFixtures {
   static func harnessSampleInquiries() -> [HarnessInquiry] {

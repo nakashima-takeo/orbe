@@ -6,18 +6,10 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 並列の作業ツリー diff の中の打鍵 1 回の main の仕事（`testTypingInAWorkingTreeDiff` と同じ測り方。最初の 1 打鍵は参考）。
-/// 窓 1400（並列）の右の面で、折り返した行の多い本文の真ん中か先頭に、字と Enter と行の削除（行頭の Backspace）を打つ。
-/// 関門は p99 1ms 以下。変更区間の中の打鍵と、1,000 本のカーソルの打鍵は記録する（関門にかけない）。壊れると、並列の diff
-/// の中で打った字が遅れて出る。
 extension EditorDiffPerfTests {
-  /// 並列の場面のキー——字と、Enter と、行の削除（行頭の Backspace で、Enter で割った行をつなぎ直す）。
   static let sideKeys =
     Array("let value = compute(offset) ok").map(String.init) + ["\r", "x", "\u{7f}", "\u{7f}"]
 
-  /// 並列の diff の、関門にかける打鍵の場面——1 行が数千字の日本語の段落の、折り返した追加の行の途中・左右 1MB ずつの
-  /// 日本語の段落と、片側の幅でどの行も 2 段になる ASCII の、変更区間に接しない文脈の行・上限に近い大きさの新しいファイルの
-  /// 先頭・詰め物の塊が数千の diff の、相手が詰め物の追加の行（打って段の数を増減させる）・離れた 2 本のカーソル。
   func testTypingInASideBySideDiff() throws {
     let warm = try openEditor("warm\n")
     warm.document.surface.placeView.keyDown(with: .key("/", []))
@@ -44,7 +36,6 @@ extension EditorDiffPerfTests {
     try repo.write("new.md", Self.paragraphs(length: 500, bytes: 2_300_000))
     for item in sideTypingCases() {
       let name = "\(item.label) side"
-      // どの場面も、Enter で割った行を行頭の Backspace でつなぎ直すので、打ち終えたときの行の数は打つ前と同じ。
       var strokes = item.strokes
       strokes.lineChange = 0
       let cpu = try typeInWorkingTreeDiff(repo, file: item.file, mode: .side, strokes, name)
@@ -52,7 +43,6 @@ extension EditorDiffPerfTests {
     }
   }
 
-  /// 並列の打鍵の場面 1 つ——名前・ファイル・打つ所とキー。
   struct SideTypingCase {
     let label: String
     let file: String
@@ -65,7 +55,6 @@ extension EditorDiffPerfTests {
     }
   }
 
-  /// `testTypingInASideBySideDiff` の場面。
   private func sideTypingCases() -> [SideTypingCase] {
     let context = Strokes(
       place: { Self.contextCaret(in: $0, from: $0.text.lineCount / 2) }, keys: Self.sideKeys)
@@ -81,7 +70,6 @@ extension EditorDiffPerfTests {
           "前提: 片側の幅でどの行も 2 段")
       }
     }
-    // 追加の行の終わりで 8 字打って 2 段にし、8 字消して 1 段に戻す、を 2 回。
     let toggle = "abcdefgh".map(String.init) + Array(repeating: "\u{7f}", count: 8)
     var opposite = Strokes(
       place: { Self.endOfAddedLine(in: $0) }, keys: toggle + toggle + ["\r", "\u{7f}"])
@@ -112,9 +100,6 @@ extension EditorDiffPerfTests {
     ]
   }
 
-  /// 変更区間の中の打鍵（記録する）——左右 1MB ずつの、1 行が 150 字級の日本語の段落の、続く行を書き換えた diff（両側に
-  /// 行が在る 1 つの区間）の中で Enter。区間の長さを変えて並べる——真ん中の 20 行と 200 行の区間の 1 行目、全部の行を
-  /// 書き換えた区間の先頭と真ん中。
   func testTypingInsideAChangedRegionOfASideBySideDiff() throws {
     let warm = try openEditor("warm\n")
     warm.document.surface.placeView.keyDown(with: .key("/", []))
@@ -165,9 +150,6 @@ extension EditorDiffPerfTests {
     }
   }
 
-  /// 並列の右の面で、折り返した行（1 行が約 400 字の段落）に置いたカーソル 1,000 本（⌘⇧L）で打つ（記録する）。本文は
-  /// `testMultiCursorKeystrokeMainTimeOnWrappedLines` の 1,000 本の場面と同じで、10 行に 1 行を書き換えた diff。打鍵の
-  /// 間隔と数え方も同じ。
   func testMultiCursorTypingInASideBySideDiff() throws {
     let warm = try openEditor("warm\n")
     warm.document.surface.placeView.keyDown(with: .key("/", []))
@@ -194,13 +176,11 @@ extension EditorDiffPerfTests {
     reportPerf("side wrapped cursors 1000", "multi-cursor keystroke-main", cpu, digits: 2)
   }
 
-  /// 文書 `document` の中の、`needle` の最初の出現。
   static func range(of needle: String, in document: EditorDocument) -> NSRange {
     (document.text.substring(NSRange(location: 0, length: document.text.length)) as NSString)
       .range(of: needle)
   }
 
-  /// 文書 `document` の真ん中から下で、最初の追加だけの区間（反対側が詰め物）の行の終わり。
   static func endOfAddedLine(in document: EditorDocument) -> NSRange {
     let text = document.text
     let middle = text.lineCount / 2
@@ -210,7 +190,6 @@ extension EditorDiffPerfTests {
     return NSRange(location: text.lineStart(row) + text.contentRange(ofRow: row).length, length: 0)
   }
 
-  /// 追加の行 `k`——片側の幅に収まる、63 字の ASCII の注釈。
   static func addedLine(_ k: Int) -> String {
     String(("// added line \(k) " + String(repeating: "word ", count: 20)).prefix(63))
   }

@@ -1,10 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// 字下げの桁の計算（VS Code の `CursorColumns` と `normalizeIndentation`）。見た目の桁は書記素ごとに進み、タブは次の
-/// タブ位置まで、全角と絵文字は 2 桁（VS Code と同じ等幅の数え方）。タブの幅は字下げの単位。
 enum Indenting {
-  /// 行頭から `column` までの見た目の桁。
   static func visibleColumn(_ units: some Collection<UInt16>, upTo column: Int, tabSize: Int)
     -> Int
   {
@@ -15,7 +12,6 @@ enum Indenting {
     return visible
   }
 
-  /// 見た目の桁 `visible` にいちばん近い位置（VS Code の `columnFromVisibleColumn`）。
   static func column(_ units: some Collection<UInt16>, atVisible visible: Int, tabSize: Int)
     -> Int
   {
@@ -31,7 +27,6 @@ enum Indenting {
     return units.count
   }
 
-  /// 書記素ごとの単位の数と最初の符号位置。
   private static func graphemes(_ units: some Collection<UInt16>) -> [(
     length: Int, codePoint: UInt32
   )] {
@@ -45,7 +40,6 @@ enum Indenting {
       ? visible + tabSize - visible % tabSize : visible + CharacterWidth.columns(codePoint)
   }
 
-  /// ⌫ が字下げの空白の中（最初の空白でない字まで）で消す先——前のタブ位置の位置。字下げの外や行頭なら nil。
   static func previousTabStop(in line: ContiguousArray<UInt16>, column: Int, size: Int) -> Int? {
     let indentEnd = line.firstIndex { $0 != 0x20 && $0 != 0x09 } ?? line.count
     guard column > 0, column <= indentEnd else { return nil }
@@ -54,8 +48,6 @@ enum Indenting {
     return Self.column(line, atVisible: to, tabSize: size)
   }
 
-  /// 字下げの空白を文書の作法に揃える（VS Code の `normalizeIndentation`）——見た目の桁を数え、タブの文書ならタブと端数の
-  /// 空白、空白の文書なら空白で書き直す。
   static func normalize(_ whitespace: [UInt16], _ indentation: Indentation) -> String {
     let size = indentation.unit
     var columns = 0
@@ -67,7 +59,6 @@ enum Indenting {
       + String(repeating: " ", count: columns % size)
   }
 
-  /// 見た目の桁 `columns` ぶんの字下げ（文書の作法で）。
   static func indent(columns: Int, _ indentation: Indentation) -> String {
     indentation.usesTabs
       ? String(repeating: "\t", count: columns / indentation.unit)
@@ -75,10 +66,7 @@ enum Indenting {
   }
 }
 
-/// Tab・⇧Tab・字下げの規則。
 extension EditCommands {
-  /// Tab（VS Code の `TabOperation`）——カーソルごとに、行をまたぐか行全体を選んでいれば、その行を字下げする。そうでなければ
-  /// （選択が無いか 1 行の中の一部なら）、選択を次のタブ位置までの空白（タブの文書ならタブ文字）に置き換える。
   static func tab(_ state: EditState, _ env: EditingEnvironment) -> CommandResult {
     let jumps = state.cursors.all.map { cursor in
       indentsLines(cursor.selection, env.text) ? nil : jump(at: cursor.selection, env)
@@ -91,7 +79,6 @@ extension EditCommands {
     return shift(outdent: false, state, env, jumps: jumps)
   }
 
-  /// Tab が選択の行を字下げするか——選択が行をまたぐか、行全体を選んでいる。
   private static func indentsLines(_ selection: NSRange, _ text: TextRope) -> Bool {
     guard selection.length > 0 else { return false }
     let rows = text.rows(of: selection)
@@ -100,7 +87,6 @@ extension EditCommands {
       || (selection.location == content.location && NSMaxRange(selection) >= NSMaxRange(content))
   }
 
-  /// 選択を置き換える、次のタブ位置までの空白（タブの文書ならタブ文字）。
   private static func jump(at selection: NSRange, _ env: EditingEnvironment) -> String {
     guard !env.indentation.usesTabs else { return "\t" }
     let text = env.text
@@ -112,11 +98,6 @@ extension EditCommands {
     return String(repeating: " ", count: size - visible % size)
   }
 
-  /// 字下げ・字下げを戻す（VS Code の `ShiftCommand`、`useTabStops`）——選択の行（終わりが行頭なら、その行は含めない）の
-  /// 行頭の空白を、次（前）の字下げの位置までの空白に書き直す。字下げでは空行を飛ばし（1 行だけなら空行も）、戻すでは空白の
-  /// 無い行を飛ばす。選択は書き直した行に付いていき、始まりが字下げの中なら始まりは動かない。`jumps` の i 番目があれば、
-  /// i 番目のカーソルは行を書き直さず、選択をその文字列に置き換えてキャレットを末尾に置く（Tab の行の中のカーソル。書き直す
-  /// 行の空白に重なれば置き換えない）。
   static func shift(
     outdent: Bool, _ state: EditState, _ env: EditingEnvironment, jumps: [String?] = []
   ) -> CommandResult {
@@ -165,8 +146,6 @@ extension EditCommands {
       undo: .other)
   }
 
-  /// 字下げの束と、選択を置き換えたカーソルの番号 → 置き換えた後のキャレット。同じ行の書き直しは 1 回で、書き直す行の空白に
-  /// 重なる（同じ位置から始まるものを含む）置き換えは捨てる。
   private static func shiftBatch(
     _ cursors: [Cursor], outdent: Bool, jumps: [String?], _ env: EditingEnvironment
   ) -> (EditBatch, jumped: [Int: Int]) {

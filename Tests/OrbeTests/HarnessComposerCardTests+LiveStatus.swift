@@ -6,10 +6,6 @@ import XCTest
 @testable import Orbe
 
 extension HarnessComposerCardTests {
-  /// `HarnessLiveStatusPresentation` の表示導出規則（ツール等幅要約・`tool == nil`・思考抜粋有無・
-  /// 子待ち/裏稼働の名前連結と空配列・`backgroundTarget` の 28 字無害化上限・`.hidden`）と、
-  /// `showsComposerLiveStatus` のエッジ契約（離脱・裏稼働常時・`.hidden`・確認カード排他・
-  /// 非アクティブセッション隔離・セッション切替再同期）を守る。
   func testLiveStatusPresentationAndComposerLiveStatusEdgeContract() {
     let ja = LocalizationStore(language: .ja)
     let startedAt = Date(timeIntervalSinceReferenceDate: 100)
@@ -155,8 +151,6 @@ extension HarnessComposerCardTests {
     XCTAssertFalse(model.showsComposerLiveStatus, "非アクティブセッションの離脱通知は表示中セッションへ影響しない")
     model.updateNearBottom(true, in: "s1")
     XCTAssertFalse(model.showsComposerLiveStatus, "最下部閲覧中はコンポーザー上段 1 行を出さない")
-    // 下端ピン有効のまま確認カードでスクロール領域が縮小し isNearBottom == false になっていた場合、
-    // 確認カード解消時は非アニメーション下端追従前に古い false をリセットして途中 1 フレームもチラつかせない。
     model.updateNearBottom(false, in: "s1")
     model.inquiries = [Self.permissionInquiry()]
     model.syncRuntimeSnapshot()
@@ -174,7 +168,6 @@ extension HarnessComposerCardTests {
     XCTAssertEqual(
       model.sessionStates["s1"]?.scrollRequest?.targetId, HarnessSessionStreamView.bottomAnchorId)
 
-    // 手動離脱（isPinnedToBottom == false）中に確認カードが挟まった場合は、解消後に離脱表示へ復帰する。
     model.updateBottomPin(false, in: "s1")
     model.updateNearBottom(false, in: "s1")
     XCTAssertTrue(model.showsComposerLiveStatus, "稼働中の上スクロール離脱でコンポーザー上段 1 行が出る")
@@ -191,7 +184,6 @@ extension HarnessComposerCardTests {
   }
 
   private func assertBackgroundAndHiddenLiveStatusVisibility(on model: HarnessStreamModel) {
-    // 非稼働子 s2 を閲覧中に親 s1 が裏稼働: スクロール位置（未計測/最下部/離脱）を問わず常時表示、確認カード展開中のみ非表示。
     model.inspectSession("s2")
     XCTAssertTrue(model.liveActivity.isBackgroundWorking)
     XCTAssertTrue(model.showsComposerLiveStatus, "裏稼働はスクロール未計測でもコンポーザー上段へ常時表示")
@@ -206,20 +198,15 @@ extension HarnessComposerCardTests {
     model.syncRuntimeSnapshot()
     XCTAssertTrue(model.showsComposerLiveStatus)
 
-    // 稼働中親 s1 へ戻すと未計測リセットによりコンポーザー上段は消える。
     model.inspectSession(nil)
     XCTAssertTrue(model.liveActivity.showsInline)
     XCTAssertFalse(model.showsComposerLiveStatus, "セッション切替で新しい表示中セッションの条件へ再同期する")
 
-    // .hidden 時は離脱中でもコンポーザー上段を出さない。
     model.applyLiveActivity(.hidden, allowsAutoScrollOnAppear: false)
     model.updateNearBottom(false, in: "s1")
     XCTAssertFalse(model.showsComposerLiveStatus, ".hidden 時は離脱していても非表示")
   }
 
-  /// 実 `HarnessComposerCardView` 上の上段進行中 1 行が、離脱時は `最新へ` ボタンで `jumpToBottom()` を、
-  /// 裏稼働時は `<短縮名>へ` ボタンで該当セッション切替（親は `nil`・子は ID）を実行し、
-  /// 確認カード展開中は上段から消えて排他切替することを守る。
   func testComposerLiveStatusViewButtonsJumpToBottomSwitchSessionAndYieldToInquiry() throws {
     enableSwiftUIAccessibility()
     let model = HarnessStreamModel.preview(
@@ -314,8 +301,6 @@ extension HarnessComposerCardTests {
       state: state)
   }
 
-  /// 初回接続時に起動時フォールバックで退避先が決まったとき、ツールバーのモデル表示が退避先
-  /// （`activeKind` / `activeModel`、モデル未設定時は CLI 名）を映し、接続解除で元の選択へ戻ることを守る。
   func testComposerToolbarDisplaysFallbackConnectingTargetDuringFreshConnect() throws {
     enableSwiftUIAccessibility()
     let env = HarnessDraftEnvironment(

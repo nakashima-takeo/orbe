@@ -1,41 +1,30 @@
 import Foundation
 
-/// スコープ非依存の均一レイヤ（SettingID→型付き値のマップ）。global 層も workspace 上書き層もこの 1 型で、
-/// 「重ねる・照会する・1 項目書く・1 項目消す」が全項目に対し generic に成立する。
-/// 型消去（`SettingValue`）はこの内部に閉じ、表面は `SettingKey<V>`/`DefaultedSettingKey<V>` で型付けする。
-///
-/// ディスク表現は canonical key（kebab）の値マップ（`SettingsRegistry` の key/domain を SSOT に codec する）。
 struct SettingsLayer: Equatable {
   private var values: [SettingID: SettingValue]
 
   init(_ values: [SettingID: SettingValue] = [:]) { self.values = values }
 
-  /// typed 読み書き（未設定/解除は nil）。unset が意味を持つ項目用。
   subscript<V>(key: SettingKey<V>) -> V? {
     get { values[key.id].flatMap(V.init(settingValue:)) }
     set { values[key.id] = newValue?.settingValue }
   }
 
-  /// typed 読み書き（layer 上は raw = 未設定は nil）。既定への解決は `EffectiveSettings` が担う。
   subscript<V>(key: DefaultedSettingKey<V>) -> V? {
     get { values[key.id].flatMap(V.init(settingValue:)) }
     set { values[key.id] = newValue?.settingValue }
   }
 
-  /// 型消去のまま 1 項目を読む（control の generic 経路・表示が使う）。未設定は nil。
   func value(_ id: SettingID) -> SettingValue? { values[id] }
 
-  /// 単一代入（値 or nil＝解除して継承へ）。書き＝1 実装。
   mutating func apply(_ change: SettingChange) { values[change.id] = change.value }
 
-  /// この層に override 層を重ねる（override の非 nil 項目が勝つ）。重ね＝1 実装。
   func overlaid(with override: SettingsLayer) -> SettingsLayer {
     var out = values
     for (id, v) in override.values { out[id] = v }
     return SettingsLayer(out)
   }
 
-  /// 1 項目も持たないか（空上書きの nil 畳み込みに使う）。
   var isEmpty: Bool { values.isEmpty }
 }
 
@@ -62,16 +51,12 @@ extension SettingsLayer: Codable {
     }
   }
 
-  /// canonical key マップから読む。値の型は registry の domain を SSOT に決める。
-  /// 読めない 1 キーだけを落として残りを活かす——1 項目の異常で層全体を失い、上書きが丸ごと
-  /// 消える（あるいは破壊的な空 save に落ちる）のを防ぐ。global 層も workspace 上書き層も同じ寛容さ。
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: DynamicKey.self)
     var out: [SettingID: SettingValue] = [:]
     for key in c.allKeys {
       guard let descriptor = SettingsRegistry.all.first(where: { $0.key == key.stringValue })
-      else { continue }  // 未知キー（将来の項目・撤去済みの項目）は無視する
-      // 読めない既知キー（型不一致）も同様に skip する。
+      else { continue }
       if let v = try? descriptor.domain.decodeValue(from: c, forKey: key) { out[descriptor.id] = v }
     }
     self.init(out)

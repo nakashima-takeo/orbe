@@ -5,19 +5,10 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessSession.stop(cancelGrace:)` の正猶予タイムアウト回収（`session/cancel` 無応答子のデッドロック防止）と、
-/// 休眠済み子セッション（`agentSessionId != nil`）の `cancelReconnecting()` 中断時における
-/// `activeConnectCount` 経由のアダプタ旧世代保護を守る。
-///
-/// 壊れると何が起きるか。`session/cancel` に応答しない ACP 子プロセスを停止すると猶予経過後も
-/// `closeConnection` に進めずタブ閉鎖やアプリ終了が永久ハングする。休眠子の再接続中断直後に
-/// 子プロセス回収完了より早く旧アダプタ世代が削除される。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
   private typealias AdapterSupport = HarnessAdapterTestSupport
 
-  /// `cancelGrace > 0` で `session/cancel` に応答しない子プロセスを停止してもデッドロックせず、
-  /// 猶予経過後に `SIGTERM` で回収完了して復帰する。
   func testStopWithPositiveCancelGraceReapsUnresponsiveChildWithoutDeadlock() throws {
     let dir = TestScratch.caseDir
     let promptFlag = dir.appendingPathComponent("grace-prompt").path
@@ -65,8 +56,6 @@ extension HarnessEngineTests {
     XCTAssertFalse(registry.hasAnyLiveEntries)
   }
 
-  /// 休眠済み子セッション（`agentSessionId != nil`）の再接続を `hub.interrupt()` で `cancelReconnecting()`
-  /// したあとも、子プロセス回収完了までは `activeConnectCount` で `isKindInUse == true` と旧世代保護が維持される。
   func testDormantChildCancelReconnectingProtectsAdapterUntilProcessReaped() throws {
     let adaptersDir = try harnessAdaptersFolder()
     let dir = TestScratch.caseDir
@@ -95,7 +84,6 @@ extension HarnessEngineTests {
     let hub = try openHubWithDormantCodexChild(
       registry: registry, gateCodex: gateCodex, childGateScript: childGateScript)
 
-    // 1. まず子 s2（.codex）を 1 ターン完了・自動休眠させ agentSessionId != nil を確定する。
     hub.submitHuman(try Support.toolLine("Agent", ["role": "helper", "prompt": "!say warm-up"]))
     pumpMain(
       until: {
@@ -108,7 +96,6 @@ extension HarnessEngineTests {
 
     let codexStale = try seedCodexStaleGeneration(in: adaptersDir)
 
-    // 2. 休眠子 s2 の再接続をハンドシェイクで止め、hub.interrupt() → cancelReconnecting() を発火する。
     gateCodex.set(true)
     hub.submitHuman(
       try Support.toolLine("Agent", ["resume": "s2", "prompt": "!say stalled-reconnect"]))
@@ -122,8 +109,6 @@ extension HarnessEngineTests {
     try assertCancelReconnectingProtectsStaleUntilReaped(
       hub: hub, registry: registry, manager: manager, gate: gate)
   }
-
-  // MARK: - Helpers
 
   private struct ReconnectGate {
     let termFlag: String
@@ -153,7 +138,6 @@ extension HarnessEngineTests {
       "cancelReconnecting() により同期で process == .none へ離脱する")
     pumpMain(until: { FileManager.default.fileExists(atPath: gate.termFlag) }, "再接続子へ SIGTERM 到達")
 
-    // process == .none かつ connectTask == nil だが、回収完了前は activeConnectCount > 0 で保護される。
     XCTAssertTrue(
       registry.isKindInUse(.codex),
       "cancelReconnecting 後もプロセス回収完了まで activeConnectCount により isKindInUse == true")
@@ -162,7 +146,6 @@ extension HarnessEngineTests {
       FileManager.default.fileExists(atPath: gate.staleGeneration.path),
       "再接続中断の回収待ち中も codex 旧世代を保護する")
 
-    // 3. 回収完了後は未使用へ戻り、同じ codex 旧世代を回収できる。
     FileManager.default.createFile(atPath: gate.allowExit, contents: Data())
     pumpMain(until: { !registry.isKindInUse(.codex) }, "再接続子回収完了で codex 未使用へ復帰")
     XCTAssertTrue(HarnessTestSupport.waitForProcessExit(gate.pid))

@@ -5,18 +5,9 @@ import XCTest
 
 @testable import Orbe
 
-/// `BackgroundProcessHarnessAdapterNPXRunner` の実プロセス境界（隔離フラグ・`npm_config_*` 除去・
-/// 推移的依存遮断・タイムアウト設定・`stderr` 末尾抽出・キャンセル統一と孫プロセス回収）と
-/// `HarnessAdapterNPXValidator` の共通検証・shebang 判定を守る。
-///
-/// 壊れると何が起きるか: `~/.npmrc` や親環境 `npm_config_*` で依存欠落や推移的 Git 実行が起きる、
-/// 失敗時の `stderr` 末尾原因行が欠落する、キャンセル後に孫プロセスが孤児化する、
-/// 版/名前不一致・`node_modules` 境界外 symlink・誤 shebang 判定のパッケージが起動対象に通る。
 final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
   typealias Support = HarnessAdapterTestSupport
 
-  /// 偽 `npm` 実プロセス越しに必須隔離フラグ・`cwd`・環境変数隔離/依存遮断・非 0 終了の末尾 `stderr`・
-  /// 事前キャンセル例外統一・実行中キャンセル時の孫プロセス回収を検証する。
   func testBackgroundProcessRunnerIsolatesFlagsEnvAndCancelsCleanly() throws {
     let payloadDir = TestScratch.caseDir.appendingPathComponent("payload", isDirectory: true)
     let cacheDir = TestScratch.caseDir.appendingPathComponent("npm-cache", isDirectory: true)
@@ -103,7 +94,6 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
     runner: BackgroundProcessHarnessAdapterNPXRunner,
     payloadDir: URL, cacheDir: URL, env: [String: String]
   ) throws {
-    // 64 KiB 超の stderr でも末尾保持で原因行を抽出し、ANSI 残骸（[31m/[0m）・Bidi を除去する。
     let failingNpm = try HarnessTestSupport.makePythonScript(
       named: "fail-npm.py",
       body: """
@@ -140,8 +130,6 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
     runner: BackgroundProcessHarnessAdapterNPXRunner,
     payloadDir: URL, cacheDir: URL, env: [String: String]
   ) throws {
-    // EALLOWREMOTE の後に 4 KiB 超（かつ 64 KiB 未満）のログが続き detail（末尾 300 スカラ）から
-    // 押し出されていても、切り詰め前 stderr から判定して npm 11.18.0 以上・代替案内を付与する。
     let allowRemoteNpm = try HarnessTestSupport.makePythonScript(
       named: "allow-remote-npm.py",
       body: """
@@ -173,8 +161,6 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
         "errorDescription 上限（500 スカラ）で案内が欠落しない")
     }
 
-    // 4 KiB 境界が 4B 文字（F0 9F 98 80）の継続バイト 0x9F に当たり、
-    // 空白畳み込み後も末尾 300 スカラ内に残る入力で U+FFFD 非混入を検証する。
     let multiByte =
       Data("😀".utf8) + Data(repeating: 0x20, count: 4_087) + Data("END_MB".utf8)
     XCTAssertEqual(multiByte.count, 4_097)
@@ -183,7 +169,6 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
     XCTAssertEqual(formatted, "END_MB")
     XCTAssertFalse(formatted.contains("\u{FFFD}"))
 
-    // 4 KiB 未満かつ 300 スカラ超のマルチバイト入力で末尾 300 スカラ上限切り詰めを検証する。
     let overScalarLimit = Data((String(repeating: "😀", count: 350) + " END_MB").utf8)
     XCTAssertEqual(overScalarLimit.count, 1_407)
     let truncated = BackgroundProcessHarnessAdapterNPXRunner.formatStderrTail(overScalarLimit)

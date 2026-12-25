@@ -2,33 +2,23 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定パレットの「worktree の作成場所」（root index 11）の検証。
-/// 潜るとまずプリセット一覧（現在値に ●・最終行「カスタム…」）が出て、テキスト入力は「カスタム…」から
-/// 1 段深く潜ったときだけ現れる。カスタム入力は実効テンプレートをプリフィルして入場し（注意行はその値から
-/// 組む）、↵ 確定（空＝解除・不正＝先頭の注意行へ理由を出して留まる・妥当＝保存して root へ）、
-/// Esc は保存せず一覧へ戻る。
-/// `SettingsPaletteTests` の拡張として helper（`model`/`captureApply`）を共有する。
 @MainActor
 extension SettingsPaletteTests {
   private var worktreeDirRow: Int { rootRow(.worktreeDir) }
 
-  /// worktreeDir 行からプリセット一覧へ潜る。
   private func drillIntoWorktreeDir(_ p: SettingsPaletteModel) {
     p.render.selected = worktreeDirRow
     p.render.onActivate()
   }
 
-  /// プリセット一覧の最終行「カスタム…」からテキスト入力へ潜る。
   private func drillIntoCustom(_ p: SettingsPaletteModel) {
     drillIntoWorktreeDir(p)
     p.render.selected = customRow
     p.render.onActivate()
   }
 
-  /// 「カスタム…」行の index（プリセットの次）。
   private var customRow: Int { WorktreePathTemplate.presets.count }
 
-  /// 語彙の説明行（語ごとに 1 行）。注意の有無によらず常に出たままであること。
   private var vocabularyLabels: [String] {
     let l = LocalizationStore(language: .ja)
     return [
@@ -38,12 +28,10 @@ extension SettingsPaletteTests {
     ]
   }
 
-  /// 説明行の先頭に差し込まれた注意（エラー理由 or 警告。無ければ nil）。
   private func notice(_ p: SettingsPaletteModel) -> String? {
     p.render.rows.count == vocabularyLabels.count ? nil : p.render.rows[0].label
   }
 
-  /// 注意の有無にかかわらず説明行が末尾に揃っていること。
   private func assertVocabularyShown(_ p: SettingsPaletteModel, line: UInt = #line) {
     XCTAssertEqual(
       p.render.rows.suffix(vocabularyLabels.count).map(\.label), vocabularyLabels,
@@ -51,9 +39,6 @@ extension SettingsPaletteTests {
     XCTAssertTrue(p.render.rows.allSatisfy { !$0.enabled }, "情報行は選択・実行の対象にしない", line: line)
   }
 
-  // MARK: - プリセット一覧
-
-  /// 潜るとプリセット＋「カスタム…」の一覧が出る（入力欄なし）。各行はラベル＋テンプレートの補足。
   func testWorktreeDirDrillInShowsPresetList() {
     let p = model()
     drillIntoWorktreeDir(p)
@@ -66,7 +51,6 @@ extension SettingsPaletteTests {
     XCTAssertTrue(p.render.rows[customRow].chevron, "カスタム…だけが 1 段深い")
   }
 
-  /// 既定以外のプリセットを設定していれば、その行に ● と初期選択が乗る。
   func testWorktreeDirPresetMarkerOnConfiguredPreset() {
     let p = model(worktreeDir: WorktreePathTemplate.presets[2].template)
     drillIntoWorktreeDir(p)
@@ -74,7 +58,6 @@ extension SettingsPaletteTests {
     XCTAssertTrue(p.render.rows[2].label.hasPrefix("● "))
   }
 
-  /// どのプリセットとも一致しない値は「カスタム…」行に ● が付き、その行の補足に現在値が出る。
   func testWorktreeDirCustomRowMarkedWhenNoPresetMatches() {
     let p = model(worktreeDir: "~/wt/{repo}/{slug}")
     drillIntoWorktreeDir(p)
@@ -83,8 +66,6 @@ extension SettingsPaletteTests {
     XCTAssertEqual(p.render.rows[customRow].detail, "~/wt/{repo}/{slug}", "一致しない現在値を補足に出す")
   }
 
-  /// 未設定は既定のプリセットと一致し、● と初期選択がその行に乗る。一致するプリセットがあるときの「カスタム…」行は
-  /// 補足を持たない（現在値の在処が二重に出ない）。
   func testWorktreeDirCustomRowHasNoDetailWhenPresetMatches() {
     let p = model()
     drillIntoWorktreeDir(p)
@@ -93,7 +74,6 @@ extension SettingsPaletteTests {
     XCTAssertNil(p.render.rows[customRow].detail)
   }
 
-  /// プリセット行の ↵ はそのテンプレートを保存して root へ戻る（1 打で決まる）。
   func testWorktreeDirPresetConfirmAppliesAndReturnsToRoot() {
     let p = model()
     drillIntoWorktreeDir(p)
@@ -106,7 +86,6 @@ extension SettingsPaletteTests {
     XCTAssertEqual(p.render.selected, worktreeDirRow, "潜った行へ選択を復元")
   }
 
-  /// → は「カスタム…」行だけで潜る（プリセット行の → は潜らない）。
   func testWorktreeDirRightArrowDrillsInOnlyFromCustomRow() {
     let p = model()
     drillIntoWorktreeDir(p)
@@ -118,10 +97,6 @@ extension SettingsPaletteTests {
     XCTAssertEqual(p.render.breadcrumb, "‹ カスタム…", "カスタム入力へ潜る")
   }
 
-  // MARK: - カスタム入力: editor 入力欄とプリフィル
-
-  /// 「カスタム…」で潜ると editor 入力欄（← はカーソル移動）が出て、実効テンプレートがプリフィルされ、
-  /// 行は語ごとに 1 行の説明（選択・実行の対象にしない）だけが並ぶ。
   func testWorktreeDirCustomPrefillsEffectiveTemplate() {
     let p = model()
     drillIntoCustom(p)
@@ -139,9 +114,6 @@ extension SettingsPaletteTests {
       ], "各行はトークンとその意味")
   }
 
-  /// 語彙の正（`WorktreePathTemplate.placeholders`）に語を足したら説明行も足さないと落ちる。上の完全一致は
-  /// 逆向き（説明行を足して期待値を忘れる）しか止めないため、ユーザーが存在を知れない語が生まれる側を縛る。
-  /// `~` はトークンでなく提示側だけの概念なので、正の側からの片方向だけを見る。
   func testWorktreeDirCustomDescribesEveryPlaceholder() {
     let p = model()
     drillIntoCustom(p)
@@ -151,9 +123,6 @@ extension SettingsPaletteTests {
     }
   }
 
-  // MARK: - カスタム入力: ↵ 確定
-
-  /// 妥当なテンプレートの ↵ は保存して root へ戻り、行表示が追従する。
   func testWorktreeDirValidConfirmAppliesAndReturnsToRoot() {
     let p = model()
     drillIntoCustom(p)
@@ -167,7 +136,6 @@ extension SettingsPaletteTests {
     XCTAssertTrue(p.render.rows[worktreeDirRow].label.contains("~/wt/{repo}/{slug}"), "行表示が更新される")
   }
 
-  /// 全消し＋↵＝意図的な解除（nil 代入）。global は既定へ戻り root 表示も既定テンプレートになる。
   func testWorktreeDirEmptyConfirmClearsSetting() {
     let p = model(worktreeDir: "~/wt/{repo}/{slug}")
     drillIntoCustom(p)
@@ -187,7 +155,6 @@ extension SettingsPaletteTests {
       p.render.rows[worktreeDirRow].label.contains(WorktreePathTemplate.defaultTemplate), "既定へ戻る")
   }
 
-  /// 不正テンプレートの ↵ は適用せず入力モードに留まり、説明行の先頭に検証エラー理由が差し込まれる。
   func testWorktreeDirInvalidConfirmShowsErrorAndStays() {
     let p = model()
     drillIntoCustom(p)
@@ -201,23 +168,18 @@ extension SettingsPaletteTests {
     assertVocabularyShown(p)
   }
 
-  /// 不正確定後に編集すると、エラー行は消えて説明行だけに戻る（エラーは確定時にだけ評価する）。
   func testWorktreeDirErrorClearsOnEdit() {
     let p = model()
     drillIntoCustom(p)
     p.render.query = "~/wt/{repo}"
-    p.render.onActivate()  // 不正確定 → エラー表示
+    p.render.onActivate()
     XCTAssertNotNil(notice(p))
     p.render.query = "~/wt/{repo}/{slug}"
-    p.render.onQueryChange()  // 編集 → エラーを下げる
+    p.render.onQueryChange()
     XCTAssertNil(notice(p))
     assertVocabularyShown(p)
   }
 
-  // MARK: - カスタム入力: repo を区別しないテンプレートの警告（保存は通す）
-
-  /// 現在値が repo を区別しないなら、打鍵を待たず入場した時点で警告が出る
-  /// （どのプリセットにも一致しない値＝「カスタム…」行に ● が乗る値なので、↵ 一発でここに着く）。
   func testWorktreeDirMissingRepoWarnsOnEntry() {
     let p = model(worktreeDir: "~/wt/{slug}")
     drillIntoCustom(p)
@@ -228,7 +190,6 @@ extension SettingsPaletteTests {
     assertVocabularyShown(p)
   }
 
-  /// repo を区別しない妥当なテンプレートは警告するだけ——確定は通り root へ戻る。
   func testWorktreeDirMissingRepoWarnsButSaves() {
     let p = model()
     drillIntoCustom(p)
@@ -242,7 +203,6 @@ extension SettingsPaletteTests {
     XCTAssertNil(p.render.breadcrumb, "root へ戻る")
   }
 
-  /// 警告は妥当なテンプレートにだけ出す（打鍵途中の不完全な入力では説明行のみ）。
   func testWorktreeDirMissingRepoWarningOnlyForValidTemplate() {
     let p = model()
     drillIntoCustom(p)
@@ -255,9 +215,6 @@ extension SettingsPaletteTests {
     assertVocabularyShown(p)
   }
 
-  // MARK: - カスタム入力: Esc
-
-  /// Esc は保存せずプリセット一覧へ 1 段戻る（潜った「カスタム…」行に選択が復元される）。
   func testWorktreeDirEscReturnsToPresetsWithoutApply() {
     let p = model()
     drillIntoCustom(p)

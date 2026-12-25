@@ -4,20 +4,15 @@ import XCTest
 
 @testable import Orbe
 
-/// 休眠（未消費の復元チケット）を含む workspace が、制御 API の一覧へどう写るかを固定する。
-/// 本体が `controlActivateWorkspace` ほかメソッド単位の契約を測るのに対し、ここは
-/// 「live と休眠が混在した状態を各軸が独立に報告する」という横断の契約を測る。
-/// ハーネス（`restore` / `tabbed` / `agentTab` / `row`）は本体ファイルが持つ。
 extension WindowControllerControlTests {
 
-  /// 全タブ materialize 完了後は復元 agent 由来が live 側へ移り、休眠数は 0 に収束する。
   func testListWorkspacesFullyMaterializedWorkspaceReportsZeroDormantAgentCount() throws {
     let sleepers = [agentTab("a"), agentTab("b")]
     let wc = try restore(
       activeWorkspace: 0,
       [
-        tabbed("active", tabs: sleepers),  // 活性かつ復元 agent 2（永続 agent は在る）
-        tabbed("dormant", tabs: sleepers),  // 非活性で復元 agent 2
+        tabbed("active", tabs: sleepers),
+        tabbed("dormant", tabs: sleepers),
       ])
     let active = try XCTUnwrap(wc.workspaces.first { $0.name == "active" })
     XCTAssertTrue(
@@ -31,7 +26,6 @@ extension WindowControllerControlTests {
       "非活性 WS は永続 agent タブ 2 を保持")
   }
 
-  /// 背景 workspace へ 1 タブだけ生やすと、live と休眠復元タブが同時に存在する。
   func testListWorkspacesRepresentsBackgroundMixedWorkspaceOnIndependentAxes() throws {
     let wc = try restore(
       activeWorkspace: 0,
@@ -49,7 +43,6 @@ extension WindowControllerControlTests {
     XCTAssertEqual(owner.tabs.filter(\.activated).count, 1)
   }
 
-  /// 休眠 workspace のタブも列挙対象で、必須フィールドを live と同じだけ揃える。
   func testListTabsKeepsRequiredFieldsForDormantAndLiveTabs() throws {
     let wc = try restore(
       activeWorkspace: 0,

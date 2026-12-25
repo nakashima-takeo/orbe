@@ -6,11 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 差分が文書の面を借りている間に、その文書を保存せずに閉じても、捨てた文書の面はどの並びにも残らず、開き直した差分は
-/// 新しい文書の面を自分の並びに載せ、その面で打てる。
-///
-/// 壊れると何が起きるか: Files と Changes で同じファイルを開き、Files で打った未保存の本文を「保存しない」で閉じると、
-/// Changes の差分が、捨てた文書の面を見せ続けるか、開き直した差分が何も見せず、打てなくなる。
 extension EditorDiffTests {
   func testDiscardingADocumentTheDiffBorrowsLeavesItsSurfaceOnNoStack() throws {
     try repo.write("a.txt", "changed\n")

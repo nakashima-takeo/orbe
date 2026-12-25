@@ -2,7 +2,6 @@ import Foundation
 
 @testable import Orbe
 
-/// フォールバック判定のテストで使う利用枠・アダプタ診断・判定文脈。
 enum HarnessFallbackFixtures {
   static let now = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -15,7 +14,6 @@ enum HarnessFallbackFixtures {
       })
   }
 
-  /// `resetsIn` が `nil` なら解除時刻不明の窓。
   static func window(
     _ percent: Int, resetsIn: TimeInterval? = 3_600, exceeded: Bool = false
   ) -> HarnessQuotaWindow? {
@@ -62,7 +60,6 @@ enum HarnessFallbackFixtures {
       overage: overage)
   }
 
-  /// `available` が `nil` ならアダプタの可否を判定に含めない。
   static func policy(
     threshold: HarnessFallbackThreshold = .limitOnly,
     overage: HarnessOveragePolicy = .never,

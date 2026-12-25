@@ -6,11 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 「すべての変更」の非同期・動的遷移（時点整合・intent-to-add の `2 .R`/`1 .D`・無視削除の動的遷移とコミット・`dismiss()` 裏計算抑止・
-/// 見せ直しと見せ方の切り替えで、diff の見え方が載る前の面を出さないこと）。
 extension EditorDiffTests {
-  /// 3 層で `index` が差し替わったとき、ステージ済みの比べの裏計算が終わっても `document.hunksBase` が新しい `index` に
-  /// 追いつくまでは `pending == true` のまま古い `HEAD`・`index`・並び計画を混ぜずに待ち、追いついた時点で適用する。
   func testAllChangesWaitsForMatchingIndexBeforeApplyingLayeredRows() throws {
     let head1 = "one\ntwo\nthree\nfour\n"
     let index1 = "one\nSTAGE1\nthree\nfour\n"
@@ -36,7 +32,6 @@ extension EditorDiffTests {
       "初期の 3 層が揃う")
     let planBefore = diff.applied?.plan
 
-    // 新しい HEAD/index へ切り替えてステージ済みの比べの裏計算だけ先に完了させ、doc.hunksBase != index2 の途中状態を検証する。
     source.resolution = .layeredDocument(EditorDiff.LayeredDocument(head: head2, index: index2))
     source.onChange?(.material)
     pumpMain(
@@ -47,7 +42,6 @@ extension EditorDiffTests {
     XCTAssertEqual(diff.middleSource, index1, "追いつく前に新しい index へ差し替えない")
     XCTAssertEqual(diff.applied?.plan, planBefore, "追いつく前に並び計画を差し替えない")
 
-    // doc.baseline を新しい index2 へ揃えると、hunksBase 一致で新しい 3 層へ切り替わる。
     doc.baseline = index2
     pumpMain(
       until: {
@@ -59,8 +53,6 @@ extension EditorDiffTests {
     XCTAssertTrue(try engine(diff.newSurface).rows.hasRowBands)
   }
 
-  /// intent-to-add の未ステージ rename（`2 .R`。元ファイルがテキストでもバイナリでも）は元パスの `HEAD` を誤参照せず
-  /// 2 層未ステージ追加として開き、作成後に作業ツリーから削除された intent-to-add（`1 .D`）は `.unavailable(.nowhere)` になる。
   func testAllChangesHandlesIntentToAddRenameAndDeletedIntentToAdd() throws {
     let sharedBody = (0..<10).map { "shared-line-\($0)-padding-for-git-rename-detection\n" }
       .joined()
@@ -70,16 +62,13 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["add", "origin.txt", "origin.bin"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "origins"]).isSuccess)
 
-    // 1. テキストの mv + git add -N（porcelain v2: `2 .R`）
     try FileManager.default.moveItem(at: repo.url("origin.txt"), to: repo.url("moved.txt"))
     XCTAssertTrue(repo.git(["add", "-N", "moved.txt"]).isSuccess)
 
-    // 2. バイナリ元ファイルと高類似なテキストへの mv + git add -N（porcelain v2: `2 .R`）
     try FileManager.default.removeItem(at: repo.url("origin.bin"))
     try repo.write("moved_from_bin.txt", "header\n" + sharedBody)
     XCTAssertTrue(repo.git(["add", "-N", "moved_from_bin.txt"]).isSuccess)
 
-    // 3. git add -N の後に作業ツリーから削除（porcelain v2: `1 .D`、実 HEAD 不在）
     try repo.write("gone_ita.txt", "temp\n")
     XCTAssertTrue(repo.git(["add", "-N", "gone_ita.txt"]).isSuccess)
     try FileManager.default.removeItem(at: repo.url("gone_ita.txt"))
@@ -112,8 +101,6 @@ extension EditorDiffTests {
     XCTAssertNil(gone.middle)
   }
 
-  /// `.gitignore` 対象ファイルを追跡編集状態で開いたまま `git rm --cached`（`false → true`）→ `.gitignore` 解除で `DU` 復帰
-  /// （`true → false`）→ 再び無視削除してから `git commit` しても、コミット後の非同期撤去前に無視ファイル実体が開かれない。
   func testAllChangesDynamicallyTransitionsIgnoredRemovalAndNeverOpensIgnoredFileOnCommit() throws {
     try repo.write("ign.txt", "secret-0\nsecret-1\n")
     try repo.write(".gitignore", "ign.txt\n")
@@ -127,7 +114,6 @@ extension EditorDiffTests {
     waitRows(diff, "追跡編集中は文書を開いて 2 層差分を出す") { $0.style(ofLine: 1) != nil }
     XCTAssertNotNil(diff.document, "前提: 初期は wasIgnoredRemoval == false で文書を持つ")
 
-    // 1. false → true: 開いたまま git rm --cached すると文書を手放して作業ツリー不在の 3 層ステージ済み削除へ遷移する。
     XCTAssertTrue(repo.git(["rm", "--cached", "-q", "ign.txt"]).isSuccess)
     pumpMain(
       until: {
@@ -138,14 +124,12 @@ extension EditorDiffTests {
       }, "git rm --cached で無視削除へ動的遷移して文書を閉じる")
     XCTAssertNil(diff.middle)
 
-    // 2. true → false: .gitignore から外すと DU エントリが立ち、文書を開き直して 3 層 DU へ復帰する。
     try repo.write(".gitignore", "")
     pumpMain(
       until: { diff.document != nil && diff.content == .ready && diff.isCaughtUp },
       ".gitignore 解除で DU へ復帰し文書を開き直す")
     XCTAssertTrue(try engine(diff.newSurface).rows.hasRowBands, "DU は 3 層 2 ステップ")
 
-    // 3. 再び無視削除（document == nil）に戻してからコミットしても、entries[path] == nil で文書が開かれない。
     try repo.write(".gitignore", "ign.txt\n")
     pumpMain(
       until: { diff.document == nil && diff.newRevisionSide.isAbsent && diff.isCaughtUp },
@@ -161,8 +145,6 @@ extension EditorDiffTests {
       "セッションにも無視ファイルの文書が開かれない")
   }
 
-  /// 3 層版の行差分を裏計算中に `dismiss()` すると、裏計算完了後に非表示のまま面生成・`carried` 破損・
-  /// `onPresentationChange` 誤発火が起きず、再 `present(.side)` で新しい 3 層差分へ正常に到達する。
   func testDismissClearsInFlightLayeredRevisionComputationWithoutStalePresentation() throws {
     let surfaces = EditorSurfaces(queriesRoot: nil)
     let baseLines = (0..<20).map { "line \($0)" }
@@ -183,7 +165,6 @@ extension EditorDiffTests {
           && diff.newRevisionSurface != nil
       }, "並列の 3 層版 diff が既配置まで揃う")
 
-    // HEAD を保ったまま次の 3 層版へ切り替えて裏計算を走らせ、完了前に同一ターンで dismiss() する。
     let nextIndex =
       baseLines.enumerated().map { $0.offset.isMultiple(of: 2) ? "idx \($0.offset)" : $0.element }
       .joined(separator: "\n") + "\n"
@@ -200,7 +181,6 @@ extension EditorDiffTests {
     XCTAssertNil(diff.layeredRevisionsComputing, "dismiss で裏計算の受け取りを止める")
     presentationChanges = 0
 
-    // 同じ規模の裏計算が確実に完了するまで待ち、非表示中の副作用が無いことを確かめる。
     var done = false
     Task.detached(priority: .userInitiated) {
       _ = DiffRows.comparison(old: TextRope(headText), new: TextRope(nextIndex))
@@ -214,7 +194,6 @@ extension EditorDiffTests {
     XCTAssertTrue(diff.newRevisionSurface === surfaceBeforeDismiss, "非表示のまま新しい側の面を作り直さない")
     XCTAssertNil(diff.carried, "非表示のまま carriedAnchor を誤変換しない")
 
-    // 再表示すれば永久 .loading にならず新しい 3 層版へ追いつく。
     diff.present(.side)
     pumpMain(
       until: {
@@ -223,8 +202,6 @@ extension EditorDiffTests {
       }, "再表示で新しい 3 層版が正常に揃う")
   }
 
-  /// Files の画面で同じ文書を見ている間に index が替わると、戻った時点では HEAD と新しい index の比べが無く、並びを組めない。
-  /// 並びが載るまで面を渡さない——面には Files の見え方（ミニマップを出す構成）が載ったままで、並びの区画はミニマップの無い面だけを受ける。
   func testReturningFromFilesShowsNothingUntilTheRowsOfTheNewIndexArePlaced() throws {
     let head = "one\ntwo\nthree\nfour\n"
     let index1 = "one\nSTAGE1\nthree\nfour\n"
@@ -258,8 +235,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// Files の画面から戻った時点では、行の印のための比べしか無い。diff のための比べが届くまで並びを出さず、届けば、変更の無い
-  /// 文書でも並びが出る。
   func testReturningFromFilesWaitsForTheComparisonOfTheDiff() throws {
     for base in ["one\ntwo\nthree\nfour\n", "one\nWORK\nthree\nfour\n"] {
       let scene = try layeredScene(index: base, .document(base: base))
@@ -275,7 +250,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// 並びを組めない間に見せ方を替えたら、前の見せ方の並びが載った面は渡さず、新しい見せ方の並びが載ってから渡す。
   func testSwitchingTheModeWithoutRowsShowsNothingUntilTheyArePlaced() throws {
     let head = "one\ntwo\nthree\nfour\n"
     let index1 = "one\nSTAGE1\nthree\nfour\n"
@@ -300,7 +274,6 @@ extension EditorDiffTests {
     XCTAssertNotNil(diff.oldSurface, "並列の並びが載っている")
   }
 
-  /// 出どころが材料を待っている間でも、手元の材料で並びを組めれば、見せ方はその場で替わる（空きを挟まない）。
   func testSwitchingTheModeWhileTheSourceWaitsPlacesTheRowsAtOnce() throws {
     let head = "one\ntwo\nthree\nfour\n"
     let index = "one\nSTAGE1\nthree\nfour\n"
@@ -320,7 +293,6 @@ extension EditorDiffTests {
     XCTAssertNotNil(diff.oldSurface, "並列の並びが載っている")
   }
 
-  /// `index` を底にした文書を、出どころの答え `resolution` でインラインに見せ、並びが揃った diff。
   private func layeredScene(index: String, _ resolution: EditorDiff.Resolution) throws -> (
     diff: EditorDiff, source: StubLayeredSource
   ) {
@@ -340,7 +312,6 @@ extension EditorDiffTests {
   }
 }
 
-/// 時点整合・裏計算テスト用の切替可能な 3 層出どころ（本物の `EditorDocument` とも組み合わせ可能）。
 @MainActor
 private final class StubLayeredSource: EditorDiffSource {
   var onChange: ((EditorDiff.SourceChange) -> Void)?

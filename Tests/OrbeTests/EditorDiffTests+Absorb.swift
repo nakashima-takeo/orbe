@@ -6,11 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// cd で連が畳まれるとき（`TabGroup.absorb`）の diff——元の連の diff は行き先へ移らず、元の連が消えた後に作業ツリーが変わって
-/// も落ちない。同じファイルの文書は、開いている文書と行き先の Changes の diff の両側で 1 つに揃う。壊れると、元の連の解放後に
-/// 作業ツリーが変わると落ちる・開いている文書と diff が別の文書を編集して未保存の印と確認が割れる。
 extension EditorDiffTests {
-  /// 窓に載せない連（畳まれる元の連）。
   private func bareGroup() -> TabGroup {
     TabGroup(key: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
   }
@@ -39,8 +35,6 @@ extension EditorDiffTests {
     pumpMain(until: { files.status?.badge(of: "a.txt") == .modified }, "元の連の解放後の書き換え")
   }
 
-  /// 元の連で見せていた diff は畳みで見せるのをやめる——同じファイルを行き先の文書の本体で見せていれば、その面は
-  /// コードの見え方のまま（diff の見え方が載らない）。
   func testAbsorbDoesNotCarryTheShownDiffsLookOntoTheDestinationsFileTab() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (dest, _) = tab()
@@ -57,8 +51,6 @@ extension EditorDiffTests {
     XCTAssertTrue(surface.rows.isEmpty)
   }
 
-  /// 元の連の仮の文書のファイルを、行き先の Changes の diff が既に使っていれば、diff の文書が仮の文書になる——次に仮で開いた
-  /// ファイルと入れ替わる。
   func testAbsorbKeepsAFileTemporaryWhenTheDiffAlreadyHasItsDocument() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     try repo.write("b.txt", "b\n")
@@ -74,7 +66,6 @@ extension EditorDiffTests {
     XCTAssertEqual(dest.group.editor.documents.map(\.url), [repo.url("b.txt")])
   }
 
-  /// 勝つのは片側だけが未保存ならその側の文書（→ `EditorSession.adopt`）。行き先の Changes の diff も勝った文書を使う。
   func testAbsorbLeavesOneDocumentPerFileAcrossTheDocumentsAndTheDiff() throws {
     try repo.write("b.txt", "b\n")
     let (dest, _) = tab()

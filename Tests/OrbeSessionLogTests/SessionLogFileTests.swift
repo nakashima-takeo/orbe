@@ -3,8 +3,6 @@ import XCTest
 
 @testable import OrbeSessionLog
 
-/// 書き手（追記・原子的書き直し）と読み手（改行で終わらない末尾行の読み飛ばし・絞り込み・truncated）の契約。
-/// 壊れると、改行の着地前の行を読んで壊れた 1 件が混ざるか、`--since` が効かずに全件が返る。
 final class SessionLogFileTests: XCTestCase {
   func testAppendWritesOneLinePerEventWithOwnerOnlyPermissions() throws {
     let url = try tempLogFile()

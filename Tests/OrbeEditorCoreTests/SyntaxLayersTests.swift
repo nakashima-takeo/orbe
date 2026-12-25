@@ -4,19 +4,9 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 注入を持つ文書の構文の層の増分——編集を重ねた層の役割と注入の層の集合（深さ・言語・範囲）は、同じ本文を新しく解いた
-/// ものと毎手一致し、作り直しは必ず止まる。ただし誤りを含む構文木の差分解析は、tree-sitter の誤りの回復が使い回す節に
-/// 左右され、新しく解いた木と一致するとは限らない（上流の性質）。その間は役割と層の集合を比べない。誤りを直せば揃う——本文
-/// が誤りを含まない層の構文木は毎手一致し、元の本文に戻せば全体が一致する。
-///
-/// 壊れると何が起きるか。Markdown のコードブロック・HTML の script・JS のタグ付きテンプレートを編集した後、開き直すまで
-/// 誤った色が残る。フェンスに言語名を書き足しても中身に色が付かない。裏の仕事が止まらず 1 コアを使い続ける。
 final class SyntaxLayersTests: XCTestCase {
   let registry = LanguageRegistry(queriesRoot: Queries.root)
 
-  // MARK: - 決まった編集
-
-  /// 注入の出入りと、言語だけ変わる編集。1 回の編集の後に文書全体を作り、新しく解いたものと比べる。
   func testInjectionsFollowEachEdit() throws {
     let markdown =
       "# T\n\ntext `code` and <kbd>K</kbd> here\n\n```js\nconst Foo = 1; // c\n```\n\n"
@@ -67,9 +57,6 @@ final class SyntaxLayersTests: XCTestCase {
     }
   }
 
-  /// 束ねた層の節は部分の隙間をまたげる——1 つ目のタグ付きテンプレートで開いた style が、格子の目をまるごと覆う JS を
-  /// 挟んだ 2 つ目のテンプレートで閉じる。その style の子の層は、束ねた層の部分が無い格子の目にもマッチが掛かる。そこでも
-  /// 子を戻せないと、外しては隣の格子の目で作り直すのを繰り返し、作り直しが止まらない。
   func testAChildSpanningAGapOfItsCombinedParentSettles() throws {
     let rules = try XCTUnwrap(registry.rules(for: SyntaxLanguage.javascript))
     let gap = "const s = \"" + String(repeating: "x", count: SyntaxLayers.block * 2) + "\";\n"
@@ -85,9 +72,6 @@ final class SyntaxLayersTests: XCTestCase {
     XCTAssertEqual(tracker.compare(with: fresh), .same)
   }
 
-  // MARK: - 補助
-
-  /// 本文を新しく解いた構文の層。
   func parsed(_ source: String, _ language: SyntaxLanguage) throws -> SyntaxLayers {
     let layers = SyntaxLayers(
       rules: try XCTUnwrap(registry.rules(for: language)), registry: registry,
@@ -97,7 +81,6 @@ final class SyntaxLayersTests: XCTestCase {
   }
 }
 
-/// 決まった編集 1 つ——本文の `anchor` の位置から `removed` 字を `inserted` に置き換える。
 private struct EditCase {
   let name: String
   let language: SyntaxLanguage
@@ -119,12 +102,9 @@ private struct EditCase {
   }
 }
 
-/// 構文の裏の仕事（`SyntaxWorker`）と同じ手順で構文の層を同期で追う。作り直す範囲は、編集の後に根の変化と編集の区間を
-/// 行に広げたものと注入の層の変化を足し、格子で切った区間ずつ（見えている範囲を先に）作り直す。
 final class Tracker {
   enum Comparison: Equatable {
     case same
-    /// 誤りを含む構文木が、新しく解いた木と食い違った（上流の性質で、比べられない）。
     case diverged
     case different(String)
   }
@@ -143,7 +123,6 @@ final class Tracker {
     stale = IndexSet(integersIn: 0..<text.length)
   }
 
-  /// 編集を当て、取り消す編集を返す。
   @discardableResult
   func apply(_ edit: TextEdit) -> TextEdit {
     let removed = text.substring(edit.range)
@@ -163,7 +142,6 @@ final class Tracker {
     return TextEdit(range: edit.newRange, replacement: removed)
   }
 
-  /// 作り直していない範囲を作り直す（`shown` があれば、そこに掛かる部分だけ）。止まらなければ失敗にする。
   func settle(shown: Range<Int>? = nil) {
     for _ in 0..<10_000 {
       let part =
@@ -180,13 +158,10 @@ final class Tracker {
     XCTFail("作り直しが止まらない")
   }
 
-  /// 追って作った役割の並びの、`offset` 字目の役割。
   func role(at offset: Int) -> SyntaxRole? {
     roles.roles(in: NSRange(location: offset, length: 1)).first?.role
   }
 
-  /// 役割と層の集合を `fresh`（同じ本文を新しく解いたもの）と比べる。両方にある層の構文木は、新しく解いた木が誤りを含まな
-  /// ければ一致する（誤りを直せば揃う）。新しく解いた木が誤りを含み、木が食い違ったときは、役割と層の集合は比べられない。
   func compare(with fresh: Tracker) -> Comparison {
     let mine = Dictionary(grouping: layers.allLayers.map(Self.describe), by: \.layer)
     let theirs = Dictionary(grouping: fresh.layers.allLayers.map(Self.describe), by: \.layer)
@@ -227,7 +202,6 @@ final class Tracker {
     return result
   }
 
-  /// 層（深さ・言語・束ねるか・注入の範囲を本文の上で）と、その構文木。
   private struct LayerTree {
     let layer: String
     let tree: String

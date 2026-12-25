@@ -5,7 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `.tar.gz` の PAX スパース拒否・Trie 総ノード数上限・UTF-8 BOM 非剥離を守る。
 extension HarnessTarGzExtractorTests {
   func assertNormalExtractionResults(
     in dest: URL, longName: String, longLinkTarget: String, events: [(Int, Int?)]
@@ -50,7 +49,6 @@ extension HarnessTarGzExtractorTests {
       atPath: root.appendingPathComponent(relative).path)
   }
 
-  /// PAX `x` / `g` の `GNU.sparse` および `GNU.sparse.*` スパース指定を `.invalidArchive` で拒否する。
   func testRejectsPAXGNUSparseHeaders() throws {
     let tar = HarnessAdapterTarGzBuilder.self
     let cases: [(String, Data)] = [
@@ -99,7 +97,6 @@ extension HarnessTarGzExtractorTests {
     }
   }
 
-  /// `maxEntries: 1` では `a/b`（2 ノード）を受理し、`maxTotalNodes: 1` では `.invalidArchive` で拒否する。
   func testTarGzEnforcesMaxTotalNodesAndAllowsNestedSingleEntry() throws {
     let data = HarnessAdapterTarGzBuilder.buildTarGz([
       HarnessAdapterTarGzBuilder.file("a/b", content: Data("ok".utf8))
@@ -126,7 +123,6 @@ extension HarnessTarGzExtractorTests {
     }
   }
 
-  /// ustar・PAX・GNU 拡張ヘッダの先頭 UTF-8 BOM（`0xEF 0xBB 0xBF`）が剥離されず展開される。
   func testTarGzPreservesLeadingUTF8BOMAcrossUstarPAXAndGNUHeaders() throws {
     let tar = HarnessAdapterTarGzBuilder.self
     let ustarName = "\u{FEFF}ustar.txt"

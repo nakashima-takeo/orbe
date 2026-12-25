@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス設定 DB ストア（`HarnessConfigStore` / `HarnessConfigPersistence` / `HarnessConfigDatabase`）
-/// の永続往復・名前空間分離・入力検証・`ORBE_STATE_DIR` 隔離を守る。
-///
-/// 壊れると何が起きるか: 再起動後にチーム共有ファイルの信頼記録が失われる、不正な優先順や温存が保存されて次回起動で
-/// DB ごと退避される、退避時に会話 DB まで巻き込まれる、または運転中破損時に旧信頼キャッシュが残留して
-/// 信頼取消ができなくなる。
 @MainActor
 final class HarnessConfigStoreTests: OrbeTestCase {
   nonisolated static let baseTime = Date(timeIntervalSince1970: 1_800_000_000.1234)
@@ -19,7 +13,6 @@ final class HarnessConfigStoreTests: OrbeTestCase {
   nonisolated static let digest1 = String(repeating: "a", count: 64)
   nonisolated static let digest2 = String(repeating: "b", count: 64)
 
-  /// チーム共有ファイルの信頼記録の upsert・ミリ秒丸め・取消・`(kind, path)` 分離・ソート・再オープン復元を守る。
   func testSharedInstructionTrustRoundTripUpdateRevokeAndIsolateScopeKinds() throws {
     let gitScope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/repo"))
     let dirScope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/repo"))
@@ -52,8 +45,6 @@ final class HarnessConfigStoreTests: OrbeTestCase {
     XCTAssertNil(reopened.trustedSharedInstructionDigest(scope: dirScope, file: .claudeMd))
   }
 
-  /// `shared_instruction_trust` は NFC・NFD スコープを生 UTF-8 で共存させ、再オープンで誤退避せず、
-  /// 片方の取消が他方へ波及せず、一覧を生 UTF-8 バイト昇順で返す。
   func testSharedInstructionTrustIsolatesAndSortsNfcNfdScopesByRawUtf8() throws {
     let nfc = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{304C}/.git"))
     let nfd = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{304B}\u{3099}/.git"))
@@ -67,7 +58,6 @@ final class HarnessConfigStoreTests: OrbeTestCase {
       scope: nfd, file: .claudeMd, digestSHA256: Self.digest2, at: Self.baseTime)
     XCTAssertEqual(store.trustedSharedInstructionDigest(scope: nfc, file: .claudeMd), Self.digest1)
     XCTAssertEqual(store.trustedSharedInstructionDigest(scope: nfd, file: .claudeMd), Self.digest2)
-    // U+304B (E3 81 8B) < U+304C (E3 81 8C) のため生 UTF-8 昇順は NFD が先。
     XCTAssertEqual(
       store.sharedInstructionTrustRecords().map { Array($0.scope.path.utf8) },
       [Array(nfd.path.utf8), Array(nfc.path.utf8)],
@@ -93,8 +83,6 @@ final class HarnessConfigStoreTests: OrbeTestCase {
       afterRevoke.trustedSharedInstructionDigest(scope: nfc, file: .claudeMd), Self.digest1)
   }
 
-  /// 書込時バリデーションが不正なプラグイン名・不正 SHA-256・不正な優先順・不正なプール ID を拒否し、
-  /// 状態を変えない。
   func testWriteValidationRejectsInvalidInputsWithoutMutatingState() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -152,7 +140,6 @@ final class HarnessConfigStoreTests: OrbeTestCase {
     XCTAssertTrue(store.snapshot().fallback.reservedPools.isEmpty)
   }
 
-  /// `folderOverride` 未設定時は `ORBE_STATE_DIR/harness/config` を指し、会話 DB と分離される。
   func testFolderRespectsOrbeStateDirIsolation() {
     let savedOverride = HarnessConfigPersistence.folderOverride
     let customState = TestScratch.caseDir.appendingPathComponent("custom-state", isDirectory: true)

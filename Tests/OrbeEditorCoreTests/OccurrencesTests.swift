@@ -3,11 +3,7 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 出現の強調の規則（VS Code の `SelectionHighlighter` と `WordHighlighter` の textual provider）。壊れると、選択した
-/// 文字列の他の出現が出ない・選択自身に地が被る・空白の選択で全体が光る、キャレットの語が区切りを越えて広がる・
-/// 部分一致まで光る、検索バーの一致と二重に出る。
 final class OccurrencesTests: XCTestCase {
-  /// 選択 1 つから決めた問いの出現（1 本のカーソルの強調）。
   private static func selectionOccurrences(
     of selection: NSRange, in text: TextRope, findNeedle: String?, findFieldFocused: Bool
   ) -> [NSRange] {
@@ -104,7 +100,6 @@ final class OccurrencesTests: XCTestCase {
     XCTAssertNil(word(6, 9), "語をはみ出す選択")
   }
 
-  /// 数の語の `\d`・`\w` は JS（VS Code）と同じく ASCII だけ——全角数字や漢字に接しても語の切れ目は VS Code と同じ。
   func testNumberWordsUseAsciiClassesLikeJavaScript() {
     func words(_ text: String) -> [String] {
       let string = text as NSString
@@ -124,8 +119,6 @@ final class OccurrencesTests: XCTestCase {
     XCTAssertEqual(words("１.５"), ["１", "５"], "全角数字は数の語にならない")
   }
 
-  /// 長い行は [キャレット − 499, キャレット + 501) の窓で語を探す（VS Code の maxLen 1000 を 1 始まりの桁の前後に
-  /// 取る。窓の端の語は窓で切れる）。
   func testLongLinesAreSearchedInAWindowAroundTheCaret() {
     let line = NSRange(location: 10, length: 3000)
     XCTAssertEqual(
@@ -149,8 +142,6 @@ final class OccurrencesTests: XCTestCase {
       ])
   }
 
-  /// 選択が複数でも、どの選択とも同じ区間の出現と、選択より前に始まって選択に重なる出現は除く（VS Code の
-  /// `SelectionHighlighter`）。
   func testSelectionOccurrencesExcludeEverySelection() {
     let text = TextRope("ab ab ab ab")
     let selections = [NSRange(location: 3, length: 2), NSRange(location: 9, length: 2)]
@@ -162,8 +153,6 @@ final class OccurrencesTests: XCTestCase {
       [NSRange(location: 0, length: 2), NSRange(location: 6, length: 2)])
   }
 
-  /// 語の規則の問い（⌘D が語から続いている間）は、検索バーが同じ文字列を探していても出す（検索の一致は ⌘F の規則なので
-  /// 二重にならない——VS Code と同じ）。選択の列は文書の順でなくてもよい（⌘D が回り込んだ後）。
   func testWordQuestionsShowBesideTheFindBarAndSelectionsMayComeInAnyOrder() {
     let text = TextRope("ab ab ab ab")
     let selections = [NSRange(location: 9, length: 2), NSRange(location: 0, length: 2)]
@@ -174,7 +163,6 @@ final class OccurrencesTests: XCTestCase {
       [NSRange(location: 3, length: 2), NSRange(location: 6, length: 2)])
   }
 
-  /// 問いは、続きがあればそれ。無ければ、どの選択も空でなく文字列が大小を無視して同じときだけ、主の文字列を ⌘F の規則で。
   func testQuestionNeedsTheSameTextInEverySelection() {
     let text = TextRope("Foo foo bar")
     let foo = NSRange(location: 0, length: 3)
@@ -194,7 +182,6 @@ final class OccurrencesTests: XCTestCase {
       "続きがあればそれ")
   }
 
-  /// 語の規則の問いは、大小を区別し語の境で切れる一致だけを出す（⌘D が語から続いている間）。
   func testWordQuestionHighlightsWholeWordsOnly() {
     let text = TextRope("foo Foo foobar foo")
     let selections = [NSRange(location: 0, length: 3)]
@@ -205,7 +192,6 @@ final class OccurrencesTests: XCTestCase {
       [NSRange(location: 15, length: 3)])
   }
 
-  /// 語の規則の境は、⌘D・⌥←→ と同じ語の分類——日本語の並びの中でも、OS の語の分割の境で切れる一致は語の一致。
   func testWordRuleSplitsJapaneseRunsLikeWordMotion() {
     let text = TextRope("東京都に行く。東京タワー。京都")
     XCTAssertEqual(
@@ -215,8 +201,6 @@ final class OccurrencesTests: XCTestCase {
       TextSearch.matches(of: "京", in: text, rule: .word), [], "語の途中の一致は語の一致でない")
   }
 
-  /// 区切りでも CJK でもない約物（「」、。（））や英字と数字の境に接する語も、その位置を含む並びに CJK があれば、⌘D の語と
-  /// 同じ OS の語の分割で切れる。英字だけの並びは分割しない。
   func testWordRuleSplitsRunsThatContainJapaneseAnywhere() {
     func count(_ needle: String, _ text: String) -> Int {
       TextSearch.matches(of: needle, in: TextRope(text), rule: .word).count

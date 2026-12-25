@@ -2,7 +2,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// `LinePatch` の代数的不変条件（固定シードのランダム検証）——空選択の恒等性・全選択の到達性・未変更行/範囲外混入の不変性・forward/reverse 補集合双対性・ハンク逐次収束・裸 CR 非生成。
 extension LinePatchTests {
   func testRandomPairsSatisfyPatchInvariantsAcrossAllQuadrants() {
     var rng = SeededGenerator(seed: 0x7071)
@@ -18,8 +17,6 @@ extension LinePatchTests {
       }
     }
   }
-
-  // MARK: - 不変条件アサーション
 
   private func assertIdentityAndFullSelection(
     old: LinePatch.Content, new: LinePatch.Content, label: String
@@ -62,7 +59,6 @@ extension LinePatchTests {
     XCTAssertTrue(Self.bytesEqual(fwd.content, rev.content), "補集合双対性 \(label)")
     XCTAssertFalse(Self.containsBareCR(fwd.content), "裸 CR 非生成 \(label)")
 
-    // 未変更行と範囲外の行番号を混ぜても結果は 1 バイトも変わらない。
     let noisyOld = subOld.union(Self.unchangedAndOutOfRange(changed: allOld, count: 16))
     let noisyNew = subNew.union(Self.unchangedAndOutOfRange(changed: allNew, count: 16))
     let noisy = LinePatch.apply(
@@ -111,9 +107,6 @@ extension LinePatchTests {
     XCTAssertTrue(curRev.utf8.elementsEqual(old.utf8), "reverse 逐次収束到達 \(label)")
   }
 
-  // MARK: - テストデータ生成・補助
-
-  /// 対になる行（`let a = 1` と `let a = 2` など）と、ならない行の両方が出る。
   private static let alphabet = [
     "a", "b", "", "caf\u{E9}", "cafe\u{301}", "let a = 1", "let a = 2", "let b = 1",
   ]

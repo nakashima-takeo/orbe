@@ -4,17 +4,6 @@ import OrbeEditorCore
 import QuartzCore
 import os
 
-/// 1 コマを組み立てて Metal へ符号化し、画面（または画面外）へ出す。描画スレッドだけが触る。
-///
-/// キャレットの点滅は時刻から決める。描くものが変わらなければ刻みを止め、焦点のある面は、次に表示が切り替わった後の最初の
-/// 刻みの半刻み前にだけ run loop のタイマーで自分を起こし、その場でその刻みへ描いてすぐ止める（点滅 1 回で 1 回だけ起きる）。
-///
-/// コマは置き場ごとに描く（→ `PlaceSlot`）。どの置き場のためにも待たない——置き場ごとに「画面に出ていないコマ」を数え、上限の
-/// 置き場はそのコマを飛ばす（`nextDrawable` は
-/// 実際には待たない）。GPU の空きも待たずに数える。飛ばしたコマは、画面に出た知らせを受けた時点で次の刻みを待たずに描く。
-/// 位置は描く直前にコマの予定時刻で読む（指の出来事をできるだけ新しく入れる）。描くものが変わらないコマが続いたら、
-/// その置き場の刻みを止め、箱に書かれて起こされたら、その場で 1 コマ描いてから刻みに戻る。コマを出した後、ミニマップが
-/// 動いていれば次のコマが要りそうなまとまりを作っておく（`MinimapCells.prefetch`）。
 final class Renderer {
   let device: MTLDevice
   let queue: MTLCommandQueue
@@ -23,19 +12,12 @@ final class Renderer {
   private var atlases: [AtlasKey: GlyphAtlas] = [:]
   private var slots: [Int: SurfaceSlot] = [:]
   private var places: [Int: PlaceSlot] = [:]
-  /// 命令の列ごとの instance の buffer（使用中の印つき）。使用中の数が GPU に出して終わっていない命令の列の数。
   var buffers: [(buffer: MTLBuffer, busy: Bool)] = []
   private var frameCounter = 0
-  /// 描画スレッドの時間制約に申告した表示の刻み（秒）。
   private var framePeriod: Double?
-  /// GPU に出して終わっていない命令の列の上限。
   static let gpuLimit = 3
-  /// 描くものが変わらないコマがこれだけ続いたら刻みを止める。
   static let idleTicksBeforePause = 2
-  /// 起こされてその場で描くのに要る、次に画面に出る刻みまでの残り（命令を出し終える余裕 1ms と、1 コマの CPU の上限
-  /// 1ms）。足りなければ次の刻みで描く。
   static let wakeBudget = 0.002
-  /// 止めてから、ジェスチャーの要約を締めるまで（OS の momentum が続くか・main の詰まりが明けるかを見届ける）。
   static let gestureSettle = 0.3
 
   init(device: MTLDevice) {
@@ -46,26 +28,21 @@ final class Renderer {
     }
   }
 
-  // MARK: - 面と置き場の出入り
-
   func attach(id: Int, boxes: SurfaceBoxes, config: SurfaceConfig) {
     slots[id] = SurfaceSlot(id: id, boxes: boxes, config: config, device: device)
   }
 
-  /// 面が閉じた。組版のキャッシュと写しの最後の参照をここ（描画スレッド）で手放す。
   func detach(_ id: Int) {
     guard let slot = slots.removeValue(forKey: id) else { return }
     _ = slot.material.clear()
   }
 
-  /// 置き場を足す。`box` は置き場の箱。
   func attachPlace(
     id: Int, scroll: ScrollBox, box: PlaceBox, notify: @escaping @Sendable () -> Void
   ) {
     places[id] = PlaceSlot(id: id, scroll: scroll, box: box, notify: notify)
   }
 
-  /// 置き場が閉じた。刻みを外す。
   func detachPlace(_ id: Int) {
     guard let place = places.removeValue(forKey: id) else { return }
     place.blinkTimer.map { CFRunLoopTimerInvalidate($0) }
@@ -85,9 +62,6 @@ final class Renderer {
     clock.isPaused = false
   }
 
-  /// 箱に何かが書かれた（または点滅が切り替わる）。止めていた刻みを再開し、次に画面に出る刻みまでに描き終えられるなら、
-  /// 刻みを待たずにその場で 1 コマ描く（止まっていた置き場の最初の変化が、次の刻みまでの待ちのぶん遅れない）。刻みが
-  /// 走っている間は次の刻みに任せる。
   func wake(_ id: Int) {
     guard let place = places[id] else { return }
     place.blinkTimer.map { CFRunLoopTimerInvalidate($0) }
@@ -122,9 +96,6 @@ final class Renderer {
     return atlas
   }
 
-  // MARK: - 1 コマ
-
-  /// 置き場 `id` の刻みごとに呼ばれる。`target` はこのコマが画面に出る予定の時刻。
   func tick(_ id: Int, target: Double) {
     guard let place = places[id], let clock = place.clock, let frameTarget = place.target else {
       return
@@ -133,7 +104,6 @@ final class Renderer {
       pause(place, clock)
       return
     }
-    // 刻みの長さは最初の呼び出しまで分からず、画面を移れば変わる。
     place.recorder.period = clock.period
     adoptFramePeriod()
     let tick = Tick(
@@ -141,7 +111,6 @@ final class Renderer {
     tickStack(tick)
   }
 
-  /// 刻み 1 つ——置き場・刻み・描画先・このコマが画面に出る予定の時刻・描く準備の済んだパイプライン。
   struct Tick {
     let place: PlaceSlot
     let clock: FrameClock
@@ -150,8 +119,6 @@ final class Renderer {
     let pipelines: PipelineGate.Pipelines
   }
 
-  /// 符号化したコマ 1 つ（→ `present`）。`moved` は描画スレッドがスクロールの状態を動かした（横の寄せ・範囲の伸び）、
-  /// `fieldRevealed` は入力欄の横の送りが動いた。
   struct Drawn {
     let frame: ScrollBox.Frame
     let target: Double
@@ -164,8 +131,6 @@ final class Renderer {
     let fieldRevealed: Bool
   }
 
-  /// 符号化したコマを画面へ出し、置き場の覚え（描いた位置・点滅・打鍵）を進め、コマを記録する。描画スレッドが位置を
-  /// 動かしたら main へ知らせる。
   func present(
     _ place: PlaceSlot, _ drawn: Drawn, _ commands: MTLCommandBuffer, _ acquired: AcquiredFrame,
     bufferIndex: Int
@@ -203,7 +168,6 @@ final class Renderer {
     if let last = keystrokes.max() { scheduleTypingFlush(place.id, after: last) }
   }
 
-  /// 打鍵の塊の区切りの長さだけ次の打鍵が無ければ、塊を締める。
   private func scheduleTypingFlush(_ id: Int, after keystroke: Double) {
     DispatchQueue.global().asyncAfter(deadline: .now() + FrameRecorder.burstGap + 0.1) {
       RenderThread.shared.perform { renderer in
@@ -217,7 +181,6 @@ final class Renderer {
 
   var gpuInflight: Int { buffers.filter(\.busy).count }
 
-  /// 描画スレッドの時間制約を、結ばれた置き場の最も短い刻みに合わせる（変わったときだけ申告し直す）。
   private func adoptFramePeriod() {
     guard let period = places.values.compactMap({ $0.clock?.period }).min(), period != framePeriod
     else { return }
@@ -225,11 +188,6 @@ final class Renderer {
     RenderThread.adopt(framePeriod: period)
   }
 
-  /// 刻みを止める。`blinking` のキャレットが点滅していれば `drawn`（最後に描いた、または描かないと決めたコマの予定時刻）の
-  /// 後で表示が切り替わる時刻と、`fading`（つまみが消え始める時刻）の早い方から最初の刻みの、半刻み前に起きるタイマーを
-  /// 置く——起きたその場で、その刻みへ切り替わった表示を描ける（刻みを再開して、タイマーと刻みの 2 回起きることがない）。
-  /// 両方を渡すのは見えていて描き終えた面だけ（`fading` はコマを組むときにしか進まないので、描かない面へ渡すと過ぎた
-  /// 時刻で起き続ける）。
   func pause(
     _ place: PlaceSlot, _ clock: FrameClock, blinking caret: CaretMaterial? = nil,
     after drawn: Double = 0, fading: Double? = nil
@@ -256,13 +214,11 @@ final class Renderer {
     }
   }
 
-  /// 止めてから次のコマを描いていなければ、ジェスチャーを締める（main が詰まって刻みが止まっただけなら締めない）。
   private func flushGesture(_ id: Int, ifNothingDrawnSince drawn: Int) {
     guard let place = places[id], place.recorder.drawnCount == drawn else { return }
     place.recorder.flush()
   }
 
-  /// コマが画面に出た（捨てられた）。飛ばしたコマがあれば、次の刻みを待たずに描く。
   private func presented(_ id: Int, frame: Int, time: Double?) {
     guard let place = places[id] else { return }
     place.unpresented -= 1

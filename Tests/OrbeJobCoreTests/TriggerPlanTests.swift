@@ -1,12 +1,7 @@
 import OrbeJobCore
 import XCTest
 
-/// 予定のきっかけ 1 つ分の予定——規則から計算した回に、保存してある変更を重ね、先の予定と、今起動する回を答える。
-///
-/// 壊れると何が起きるか。保留した回が起動する。時刻を変えた回か、それと同じ日時に重なった回が、起動しないまま消える。
-/// 一覧に出ている予定が起動しない。
 final class TriggerPlanTests: XCTestCase {
-  /// 毎時 0 分のきっかけの予定。
   private func hourly(
     misfire: String = "coalesceLatest", changes: [PlannedRun] = [], evaluatedAt: String,
     timeZone: TimeZone? = Fixture.tokyo, localTimeZone: TimeZone = Fixture.newYork
@@ -25,7 +20,6 @@ final class TriggerPlanTests: XCTestCase {
       localTimeZone: localTimeZone, changes: changes, evaluatedAt: Self.at(evaluatedAt))
   }
 
-  /// "HH:mm"。
   private static func at(_ time: String) -> Date { Fixture.date("2026-06-19 \(time)") }
 
   private static func run(
@@ -34,7 +28,6 @@ final class TriggerPlanTests: XCTestCase {
     PlannedRun(scheduledAt: at(time), status: status, movedTo: movedTo.map(at))
   }
 
-  /// 補完の種類は、変更の無い回にはまとめて、時刻を変えた回には 1 件ずつ効く。
   func testDueOccurrencesStartAsTheirChangesAndThePolicySay() throws {
     let skipped = Self.run("08:00", .skipped)
     let late = Self.run("14:00", movedTo: "11:30")
@@ -57,7 +50,6 @@ final class TriggerPlanTests: XCTestCase {
     }
   }
 
-  /// 規則を変えた後に残った、新しい予定に無い回への変更は、効かない。
   func testThePlanShowsEveryRemainingOccurrenceWithItsChange() throws {
     let overdue = Self.run("09:00", .held)
     let gone = Self.run("10:30", .held)
@@ -78,14 +70,12 @@ final class TriggerPlanTests: XCTestCase {
     XCTAssertEqual(plan.run(scheduledAt: Self.at("23:00")), Self.run("23:00"))
   }
 
-  /// 操作で指す元の予定日時は、外から届く。紀元をまたぐ日時でも、予定に無いと答える。
   func testAskingForAnOccurrenceAtTheStartOfTheCommonEraIsAnswered() throws {
     let plan = try hourly(evaluatedAt: "08:00", timeZone: .gmt)
 
     XCTAssertNil(plan.run(scheduledAt: .distantPast))
   }
 
-  /// 評価し終えた回は、もう起動しない。一覧に出すと、起動しない回を保留したり、時刻を変えたりできてしまう。
   func testWhenTheClockGoesBackTheEvaluatedOccurrencesStayInThePast() throws {
     let held = Self.run("11:00", .held)
     let plan = try hourly(misfire: "catchUpAll", changes: [held], evaluatedAt: "12:00")
@@ -96,7 +86,6 @@ final class TriggerPlanTests: XCTestCase {
     XCTAssertEqual(plan.overdue(at: now), [held])
   }
 
-  /// 定義の中から参照されるので、形を変えると、登録済みの定義が動かなくなる。
   func testThePayloadNamesTheOriginalTimeInTheTimeZoneOfTheSchedule() throws {
     let cases: [(TimeZone?, String)] = [
       (Fixture.tokyo, "2026-06-19T09:00:00+09:00"),

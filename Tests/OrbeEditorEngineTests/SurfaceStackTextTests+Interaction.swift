@@ -4,9 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 並びの絵の操作契約（主の切替・選択矩形キャッシュ・余白クリック・重なりボタン・右クリックメニュー）。
 extension SurfaceStackTextTests {
-  /// `stackTextDidTakePrimary()` はキーの行き先の面の IME 変換を確定し、⌘D の続きを終え、面側 `zoneText` 選択を解除する。
   func testStackTextTakingPrimaryCommitsCompositionEndsFindNextAndClearsZoneText() throws {
     let h = try hosted()
     let thread = ThreadZone(comment: "inline comment")
@@ -18,7 +16,6 @@ extension SurfaceStackTextTests {
     h.stack.flush()
     let view = h.stack.place.view
 
-    // 1. IME 変換中に並びの絵の文を選ぶと変換が確定される。
     view.setMarkedText(
       "か", selectedRange: NSRange(location: 1, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -27,7 +24,6 @@ extension SurfaceStackTextTests {
     XCTAssertFalse(h.a.surface.editor.isComposing, "変換が確定される")
     XCTAssertTrue(text(h.a.document).hasPrefix("かlet a0"))
 
-    // 2. ⌘D の続き中に並びの絵の文を選ぶと `focusDidLeave()` で続きが終わる。
     h.stack.focusBody(of: h.a.surface)
     h.a.surface.selectedRange = NSRange(location: 0, length: 0)
     view.addSelectionToNextFindMatch(nil)
@@ -35,7 +31,6 @@ extension SurfaceStackTextTests {
     try drag(h, TitleZone.title, from: 0, to: 4)
     XCTAssertNil(h.a.surface.searchContinuation, "並びの絵の文が主を取ると ⌘D の続きが終わる")
 
-    // 3. 面側の絵の差し込みの文（.zoneText）を選択中に並びの絵の文を選ぶと面側選択が解ける。
     h.stack.focusBody(of: h.a.surface)
     let entry = try XCTUnwrap(h.a.surface.zones[ObjectIdentifier(thread)])
     h.a.surface.beginZoneSelection(
@@ -49,8 +44,6 @@ extension SurfaceStackTextTests {
     XCTAssertEqual(copyString(h), "Spel")
   }
 
-  /// 選んだまとまりの層と原点が変わらない描き直し（`.unchanged`）では選択矩形キャッシュを再計算せず、原点が動いた
-  /// `.moved` のみ再計算して選択解除で空にする。
   func testSelectionRectsCacheSkipsUnchangedRepaintAndRecomputesWhenMoved() throws {
     let h = try hosted()
     let layered = LayeredTextZone()
@@ -89,7 +82,6 @@ extension SurfaceStackTextTests {
     XCTAssertTrue(h.stack.textSelectionRects.isEmpty, "選択解除でキャッシュを空にする")
   }
 
-  /// 絵の余白クリックで既に選択があれば解除し、焦点非移動は維持する（`keySurface == nil` でも解除する）。
   func testClickingPictureSpaceClearsSelectionWithoutTakingFocus() throws {
     let h = try hosted()
     h.stack.keySurface = h.a.surface
@@ -113,7 +105,6 @@ extension SurfaceStackTextTests {
     XCTAssertNil(empty.stack.textSelection)
   }
 
-  /// 選べる文に重なる押せる場所は 4pt 以内の動きなら押下のまま、4pt を越えるドラッグで選択へ切り替わり焦点を取る。
   func testOverlappingButtonPressesWithinSlopAndSelectsPastFourPoints() throws {
     let h = try hosted()
     let other = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 24))
@@ -139,8 +130,6 @@ extension SurfaceStackTextTests {
     XCTAssertFalse(copyString(h)?.isEmpty ?? true, "ドラッグした範囲がコピーできる")
   }
 
-  /// 並びの絵の選べる文の上での右クリックは、`stack.host` が選べる文に組むメニューを返し（Writing Tools 抑止）、
-  /// 変換確定・焦点取得・選択内の維持・選択外や別まとまりでの選択解除を行う（押せる場所・余白では nil）。
   func testRightClickOnPictureTextReturnsCopyOnlyMenuAndTakesFocus() throws {
     let h = try hosted()
     let host = CutCopyPasteHost()
@@ -149,7 +138,6 @@ extension SurfaceStackTextTests {
     let view = h.stack.place.view
     let window = try XCTUnwrap(view.window)
 
-    // 変換中に題を右クリックすると確定し、コピーだけのメニューを返す（未選択のため無効）。
     view.setMarkedText(
       "き", selectedRange: NSRange(location: 1, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -161,7 +149,6 @@ extension SurfaceStackTextTests {
     XCTAssertFalse(view.validateMenuItem(emptyMenu.items[0]), "空選択ではコピーは無効")
     XCTAssertEqual(h.stack.place.primary, .stackText)
 
-    // 焦点が外にある状態から右クリックすると並びの view に焦点を取る。
     let other = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 24))
     window.contentView?.addSubview(other)
     window.makeFirstResponder(other)
@@ -170,7 +157,6 @@ extension SurfaceStackTextTests {
     XCTAssertTrue(window.firstResponder === view, "右クリックで並びの view に焦点を取る")
     XCTAssertFalse(refocused.automaticallyInsertsWritingToolsItems)
 
-    // 選択内を右クリックすると選択を保ちコピーが有効になる。
     try drag(h, TitleZone.title, from: 0, to: 5)
     let insideMenu = try XCTUnwrap(rightClick(h, at: point(h, TitleZone.title, 2)))
     XCTAssertEqual(insideMenu.items.map(\.action), [#selector(MetalTextView.copy(_:))])
@@ -178,25 +164,21 @@ extension SurfaceStackTextTests {
     XCTAssertTrue(view.validateMenuItem(insideMenu.items[0]))
     XCTAssertEqual(copyString(h), "Spell", "選択内の右クリックは選択を保つ")
 
-    // 同じまとまりの選択外を右クリックすると既存選択が解けて空選択になる。
     let outsideMenu = try XCTUnwrap(rightClick(h, at: point(h, TitleZone.title, 10)))
     XCTAssertFalse(outsideMenu.automaticallyInsertsWritingToolsItems)
     XCTAssertFalse(view.validateMenuItem(outsideMenu.items[0]), "選択外の右クリックで空選択に戻る")
     XCTAssertNil(copyString(h))
 
-    // 別まとまりを右クリックしても既存選択が解けて空選択になる。
     try drag(h, TitleZone.title, from: 0, to: 5)
     let otherTextMenu = try XCTUnwrap(rightClick(h, at: point(h, TitleZone.body, 2)))
     XCTAssertFalse(otherTextMenu.automaticallyInsertsWritingToolsItems)
     XCTAssertFalse(view.validateMenuItem(otherTextMenu.items[0]), "別まとまりの右クリックで空選択に戻る")
     XCTAssertNil(copyString(h))
 
-    // 押せる場所と余白ではメニューを出さない。
     XCTAssertNil(try rightClick(h, at: TitleZone.overlapPoint), "押せる場所の上はメニューを出さない")
     XCTAssertNil(try rightClick(h, at: CGPoint(x: 700, y: 90)), "余白の上はメニューを出さない")
   }
 
-  /// `keySurface == nil`（0 件 PR 等）でも `stack.host` が選べる文に組むメニューを返し、`host == nil` では `nil` を返す。
   func testRightClickOnPictureTextUsesStackHostWithoutKeySurfaceAndReturnsNilWithoutHost() throws {
     let empty = try hosted(withSurface: false)
     try drag(empty, TitleZone.title, from: 0, to: 5)
@@ -225,7 +207,6 @@ extension SurfaceStackTextTests {
   }
 }
 
-/// 選べる文にはコピーだけ、ほかにはカット・コピー・ペーストを返す、面を載せる側の偽物。
 @MainActor
 private final class CutCopyPasteHost: TextSurfaceHost {
   func openFiles(_ urls: [URL]) {}
@@ -244,7 +225,6 @@ private final class CutCopyPasteHost: TextSurfaceHost {
   }
 }
 
-/// 選べる文の層を不変のまま使い回し、ホバー箱の層だけを作り直す絵（`textOrigin` 変更で `.moved` を起こせる）。
 @MainActor
 private final class LayeredTextZone: SurfaceZone {
   static let id: AnyHashable = "layered"

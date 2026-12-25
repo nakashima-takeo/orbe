@@ -1,9 +1,7 @@
 import Foundation
 
-/// 条件式と `{{...}}` が指す値。
 enum JobReference: Hashable, Sendable {
   case step(String, StepField)
-  /// 並びは、値の中をたどるキー。
   case param(String, [Key])
   case triggerID
   case triggerKind
@@ -22,7 +20,6 @@ enum JobReference: Hashable, Sendable {
 }
 
 extension JobReference {
-  /// 式に書く形。
   var text: String {
     switch self {
     case .step(let id, .status): "steps.\(id).status"
@@ -47,19 +44,15 @@ extension JobReference {
   }
 }
 
-/// ステップの終わり方。
 public enum StepOutcome: String, CaseIterable, Sendable {
   case succeeded, failed, skipped
 }
 
-/// 実行を始めたもの。
 public enum TriggerKind: String, CaseIterable, Sendable {
   case schedule, watchCommand, customEvent, jobCompleted
-  /// きっかけによらない起動。
   case manual, subjob
 }
 
-/// 参照が指す値の一式。始めるステップごとに、その時点の値を渡す。
 public struct JobValues: Equatable, Sendable {
   public struct StepResult: Equatable, Sendable {
     public var status: StepOutcome
@@ -78,13 +71,10 @@ public struct JobValues: Equatable, Sendable {
   }
 
   public var params: [String: JSONValue]
-  /// 終わったステップの結果。
   public var steps: [String: StepResult]
-  /// 手動と `subjob` の起動では空文字。
   public var triggerID: String
   public var triggerKind: TriggerKind
   public var payload: JSONValue?
-  /// 実行ごとの成果物フォルダのパス。
   public var artifacts: String?
 
   public init(
@@ -99,7 +89,6 @@ public struct JobValues: Equatable, Sendable {
     self.artifacts = artifacts
   }
 
-  /// 指す先が無いものと、JSON の `null` は、どちらも nil。
   func value(_ reference: JobReference) -> JSONValue? {
     let value: JSONValue? =
       switch reference {

@@ -1,14 +1,11 @@
 import Foundation
 
-/// ハーネス会話 DB の `@MainActor` 窓口。運転中破損時は接続を手放して `onFault` を 1 回だけ通知し、
-/// 退避を次回起動の構造検査へ委ねる。
 @MainActor
 final class HarnessConversationStore {
   private(set) var database: HarnessConversationDatabase?
   private(set) var unavailableReason: String?
   let retention: HarnessConversationPersistence.Retention
   private(set) var modelCaches: [HarnessAgentKind: HarnessModelCacheRecord]
-  /// DB に書けていない Stash の最新の一覧（会話 ID ごと）。
   var unsavedStashes: [String: [HarnessStashItem]] = [:]
   var onFault: ((String) -> Void)?
   private var didNotifyFault = false
@@ -49,7 +46,6 @@ final class HarnessConversationStore {
     return store
   }
 
-  /// 接続を解放して排他ロック解除と WAL 書き戻しを明示実行する。
   func close() {
     guard database != nil else { return }
     database = nil
@@ -180,8 +176,6 @@ final class HarnessConversationStore {
     }
   }
 
-  /// 休眠ハーネスタブの占有判定向けに、エントリ復号や `faultIfBroken` 副作用を伴わず
-  /// 会話 DB の正本 `cwd` のみを読み取り専用で軽量参照する。DB 不可・未存在・エラー時は `nil`。
   func readOnlyCanonicalCwd(for conversationId: String) -> String? {
     guard let database,
       let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId)

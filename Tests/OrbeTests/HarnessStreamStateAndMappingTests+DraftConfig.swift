@@ -4,14 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 0 ターン目ドラフトの構成 `HarnessDraftConfig` の不変条件と、`HarnessTabBody` のドラフト・初回接続操作が
-/// 未送信の初回入力を 1 回の `.bodyChanged` で入力欄へ戻す（または終了用の取消では捨てる）契約を守る。
-///
-/// 壊れると何が起きるか。空のモデル ID が指定モデルとして残り接続に失敗する。CLI 未解決のドラフトに
-/// モデルだけが残る。接続の失敗・中断で書いた依頼が消える、または接続中のドラフト変更が接続内容と食い違う。
 extension HarnessStreamStateAndMappingTests {
-  /// CLI とモデルの選択はモデル ID の前後空白を除き、空文字を CLI 既定へ正規化する。CLI 未解決ではモデルを持たず、
-  /// 未解決の CLI だけを補える。承認ポリシーは利用者が明示していない間だけ設定値へ追従する。
   func testDraftConfigInvariants() {
     var draft = HarnessDraftConfig(kind: .claude)
     draft.select(kind: .claude, model: "  claude-sonnet-4-6 ")
@@ -41,8 +34,6 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(policy.approvalPolicy, .auto, "明示選択した承認ポリシーは上書きしない")
   }
 
-  /// 初回接続の失敗・中断・早期終了は未送信の初回入力を 1 回の `.bodyChanged` で出どころへ戻し、終了・閉鎖用の
-  /// 取消は戻さずに捨てる。接続中はドラフトの変更を受け付けない。
   func testFreshConnectOperationsRecoverUnsentFirstInputInSingleChange() {
     let body = HarnessTabBody(
       conversationId: UUID(), cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(),

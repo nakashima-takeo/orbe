@@ -5,20 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessFocusCoordinator.allowsActiveFocus` による内部直接 `sync(firstResponder:)`（`evacuateResponder`・
-/// `registerView` 経路）の `.none` 正規化、`WindowController.syncExposedHarnessConfirmGuard()` による
-/// オーバーレイ閉鎖・タブ／面切替での非 `.dock` 復帰（`.composer`・`.dockOther`・選択保護 `.other`）時の
-/// 350ms ガード起動と露出継続中の非再起動、および `showLanguageSelect` 確定後（非オンボーディング経路）の
-/// `focusSelection()` ＋ `syncActiveHarnessFocus` を守る。
-///
-/// 壊れると何が起きるか: 非 key ウィンドウやオーバーレイ表示中の背面退避・ビュー登録で `activeFocus` が誤昇格し、
-/// 非アクティブ窓のフォーカス枠誤点灯や再進入時 350ms ガード不発を招く。オーバーレイ閉鎖やタブ／エディター／
-/// workspace 切替で `.composer`・`.dockOther`・選択保護へ戻る際に 350ms ガードが効かず許可・自動許可昇格への
-/// クリック透過が起きる。オンボーディングへ進まない言語選択確定後に前面ハーネスタブの焦点が戻らない。
 extension HarnessWindowFocusAndRoutingTests {
-  /// 非 key ウィンドウ・オーバーレイ表示中・非前面タブ時に、`HarnessFocusCoordinator` 内部の直接
-  /// `sync(firstResponder:)`（`evacuateResponder` / `registerView` 経路）が走っても `allowsActiveFocus` に
-  /// より `.none` へ正規化され、前面・key・オーバーレイなしのときのみ昇格する。
   func testDirectCoordinatorSyncRespectsAllowsActiveFocusDuringNonKeyAndOverlay() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: true)
     let (wc, _, _, _, _, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
@@ -31,9 +18,6 @@ extension HarnessWindowFocusAndRoutingTests {
     verifyRegisterViewAndInactiveTabRespectAllowsActiveFocus(env: env, composer: composer)
   }
 
-  /// オーバーレイ閉鎖・タブ切替（端末タブ／別ハーネスタブ直接切替）・エディターの開閉（`⌘E`）・workspace 切替で
-  /// `.composer`・選択保護 `.other`・`.dockOther` へ復帰する非露出→露出遷移でも `syncExposedHarnessConfirmGuard()` が
-  /// 350ms ガードを起動し、露出状態のまま継続する再選択・再描画ではガードを再起動しない。
   func testExposedHarnessConfirmGuardArmsOnNonDockReturnsAndDoesNotRestartWhileExposed() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, _, _, _, stream, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
@@ -54,8 +38,6 @@ extension HarnessWindowFocusAndRoutingTests {
       env: env, otherHarnessTab: otherHarnessTab, advanceClock: { clock += $0 })
   }
 
-  /// `showLanguageSelect(then:)` 確定後にオンボーディングへ進まない経路（`overlay == .none` のまま）で
-  /// `focusSelection()` と `syncActiveHarnessFocus` が実行され、オンボーディングへ進む経路では焦点を奪わない。
   func testLanguageSelectConfirmFocusesHarnessTabWhenNotEnteringOnboarding() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, _, _, stream, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
@@ -67,7 +49,6 @@ extension HarnessWindowFocusAndRoutingTests {
     window.makeFirstResponder(composer)
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .composer)
 
-    // 1. オンボーディングへ進まない経路: 確定直後に focusSelection() と syncActiveHarnessFocus が走る。
     wc.showLanguageSelect {}
     XCTAssertEqual(wc.model.overlay, .languageSelect)
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .none)
@@ -86,7 +67,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === composer, "次 tick 再確定後も入力欄の焦点を維持する")
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .composer)
 
-    // 2. 対照（オンボーディングへ進む経路）: 新オーバーレイから焦点を奪わず activeFocus は .none を保つ。
     wc.showLanguageSelect { wc.model.overlay = .onboarding }
     window.makeFirstResponder(window.contentView)
     try XCTUnwrap(wc.model.languageSelect).activate()
@@ -98,8 +78,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .none)
     wc.model.overlay = .none
   }
-
-  // MARK: - Direct Sync Gate Helpers
 
   private func verifyNonKeyEvacuateResponderStaysNoneUntilBecomeKey(
     env: LiveHarnessWindow
@@ -127,8 +105,6 @@ extension HarnessWindowFocusAndRoutingTests {
     window.makeFirstResponder(dockOther)
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .dockOther)
 
-    // 1. 非 key 中に ownsKeyRouting == true のまま質問解消で次問い合わせへ交代 →
-    //    handleInquirySubtreeChanged の evacuateResponder(to: dock)。
     window.isKey = false
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .none)
     XCTAssertTrue(body.hostView.ownsKeyRouting, "前提: 非 key 化後も面内焦点で ownsKeyRouting は真")
@@ -142,7 +118,6 @@ extension HarnessWindowFocusAndRoutingTests {
       stream.focusCoordinator.activeFocus, .none,
       "handleInquirySubtreeChanged の直接 sync でも非 key 中は allowsActiveFocus により .none を保つ")
 
-    // 2. 非 key 中の問い合わせ全解消 → handleInquiriesEmptied の evacuateResponder(to: composer)。
     try hub.answer(inquiryId: permissionInquiry.id, with: .permission(optionId: "allow"))
     pumpMain(until: { stream.inquiries.isEmpty && !hub.hasRunningTurn }, timeout: Support.timeout)
     XCTAssertTrue(window.firstResponder === composer, "非 key 中の全解消でも実焦点は入力欄へ退避する")
@@ -150,7 +125,6 @@ extension HarnessWindowFocusAndRoutingTests {
       stream.focusCoordinator.activeFocus, .none,
       "handleInquiriesEmptied の直接 sync でも非 key 中は allowsActiveFocus により .none を保つ")
 
-    // 対照: key 復帰で初めて .composer へ昇格する。
     window.isKey = true
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .composer)
     stream.composer.updateDraftFromUser("")
@@ -164,7 +138,6 @@ extension HarnessWindowFocusAndRoutingTests {
   ) {
     let (wc, window, harnessTab, stream) = (env.wc, env.window, env.tab, env.stream)
 
-    // 1. 非 key 中の registerView 非同期 sync は .none を保つ。
     window.makeFirstResponder(composer)
     window.isKey = false
     stream.focusCoordinator.unregisterComposer(composer)
@@ -174,7 +147,6 @@ extension HarnessWindowFocusAndRoutingTests {
       stream.focusCoordinator.activeFocus, .none,
       "非 key 中の registerView 非同期 sync は allowsActiveFocus により .none を保つ")
 
-    // 2. 非テキスト系オーバーレイ表示中の registerView 非同期 sync も .none を保つ。
     window.isKey = true
     wc.showHarnessUsagePopover(for: harnessTab)
     XCTAssertTrue(window.firstResponder === composer, "前提: Usage 開中は旧 composer が残る")
@@ -186,7 +158,6 @@ extension HarnessWindowFocusAndRoutingTests {
       stream.focusCoordinator.activeFocus, .none,
       "オーバーレイ表示中の registerView 非同期 sync も allowsActiveFocus により .none を保つ")
 
-    // 3. 対照: key・オーバーレイなし・前面タブで同じ registerView 経路を通すと同期的に .composer へ戻る。
     wc.dismissPalette()
     window.makeFirstResponder(composer)
     stream.focusCoordinator.unregisterComposer(composer)
@@ -197,7 +168,6 @@ extension HarnessWindowFocusAndRoutingTests {
       stream.focusCoordinator.activeFocus, .composer,
       "対照: 許可条件下の registerView 非同期経路は .composer へ同期する（これが落ちれば上の非昇格検証も無効）")
 
-    // 4. 非前面タブ（別タブ選択中）での直接 sync も .none へ正規化される。
     wc.select(.tab(wc.current.tabs[0]))
     stream.focusCoordinator.sync(firstResponder: composer)
     XCTAssertEqual(
@@ -205,8 +175,6 @@ extension HarnessWindowFocusAndRoutingTests {
       "非前面タブでは直接 sync(firstResponder:) も allowsActiveFocus により .none を保つ")
     wc.select(.tab(harnessTab))
   }
-
-  // MARK: - Exposure Confirm Guard Helpers
 
   private func verifyExposedGuardOnComposerReturnsAndSteadyExposure(
     env: LiveHarnessWindow,
@@ -237,7 +205,6 @@ extension HarnessWindowFocusAndRoutingTests {
         stream: stream, hub: hub, inquiryId: perm.id, label: "\(label) (.composer 復帰)")
     }
 
-    // 露出継続中の同一タブ再選択・renderSelection では 350ms ガードを再起動しない。
     advanceClock(0.30)
     wc.select(.tab(harnessTab))
     wc.renderSelection()
@@ -336,7 +303,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === streamOther, "前提: ハーネス面内選択で .other 保護中")
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .none)
 
-    // オーバーレイ閉鎖で選択保護により .dock 進入せず .none のままでも 350ms ガードが起動する。
     advanceClock(1.0)
     wc.showHarnessUsagePopover(for: harnessTab)
     wc.dismissPalette()

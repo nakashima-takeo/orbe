@@ -1,6 +1,5 @@
 import Foundation
 
-/// ハーネス下部入力欄の独立状態モデル（下書き・`cwd` 別履歴・`/` 非同期補完・`Esc` 2 回中断アーム）。
 @MainActor
 @Observable
 final class HarnessComposerModel {
@@ -20,7 +19,6 @@ final class HarnessComposerModel {
       if hasSubmittableText != submittable { hasSubmittableText = submittable }
     }
   }
-  /// 送信できる文字を含むか（`draft` から導く粗い真偽）。
   private(set) var hasSubmittableText = false
   private(set) var programmaticTextSerial: UInt64 = 0
   private(set) var programmaticDiscardUndo = false
@@ -38,7 +36,6 @@ final class HarnessComposerModel {
   @ObservationIgnored fileprivate var historyEntries: [String] = []
   @ObservationIgnored fileprivate var stashedDraft: String?
   @ObservationIgnored fileprivate var isSlashSessionActive = false
-  /// 余白不足で `/` 補完を描いていないか（画面ルートが書き込み、キー操作の判定だけが読む）。
   @ObservationIgnored private(set) var isSlashPopupDisplaySuppressed = false
   @ObservationIgnored fileprivate var loadedSlashSkills: [HarnessSlashCandidate] = []
   @ObservationIgnored fileprivate var dismissedSlashToken: String?
@@ -57,10 +54,8 @@ final class HarnessComposerModel {
     self.stream = stream
   }
 
-  /// `/` 補完の候補があるか（描画とアンカー記録の判定）。
   var hasSlashCandidates: Bool { !slashCandidates.isEmpty }
 
-  /// `/` 補完が画面に出ていてキー操作（Enter・↑↓・Tab・Esc）を受けるか。
   var isSlashPopupOpen: Bool { hasSlashCandidates && !isSlashPopupDisplaySuppressed }
 
   func setSlashPopupDisplaySuppressed(_ suppressed: Bool) {
@@ -138,7 +133,6 @@ final class HarnessComposerModel {
     replaceDraftProgrammatically("", discardUndo: true)
   }
 
-  /// 入力欄が空かつ非変換なら文を入れて `true` を返す（書きかけは上書きしない）。
   func restoreRecoveredInput(_ recovered: String) -> Bool {
     guard !isComposing, !hasSubmittableText else { return false }
     historyIndex = nil
@@ -148,8 +142,6 @@ final class HarnessComposerModel {
     return true
   }
 
-  /// 接続の失敗・中断で戻った未送信の初回入力を、入力中の内容に関わらず入力欄へ戻す。
-  /// 同じ文が残っていればキャレットと取り消し履歴を保ち、`/` 1 語の復元では補完を開かない。
   func forceRestoreUnsentFirstInput(_ recovered: String) {
     historyIndex = nil
     historyEntries = []
@@ -161,8 +153,6 @@ final class HarnessComposerModel {
       replaceDraftProgrammatically(recovered, discardUndo: true)
     }
   }
-
-  // MARK: - `/` 補完
 
   func dismissSlashPopup() {
     guard isSlashPopupOpen else { return }
@@ -201,8 +191,6 @@ final class HarnessComposerModel {
     replaceDraftProgrammatically("/\(candidate.name) ", discardUndo: false)
   }
 
-  // MARK: - 入力欄 `↑` / `↓`（補完選択または `cwd` 別履歴ナビゲーション）
-
   func handleMoveCommand(
     _ command: MessageTextView.KeyCommand,
     hasSelection: Bool,
@@ -222,9 +210,6 @@ final class HarnessComposerModel {
     }
   }
 
-  // MARK: - `Esc` 2 回連打中断アーム
-
-  /// 1 打目は 1.5 秒アームして `false`、期限内 2 打目はアームを解除して `true` を返す。
   func handleInterruptEscape() -> Bool {
     if isInterruptArmed {
       disarmInterrupt()

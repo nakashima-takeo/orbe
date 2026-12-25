@@ -4,14 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 差し込みの多い面の計測（`FramePerfTests` と同じ場で、`ORBE_EDITOR_PERF=1` のときだけ走る）。ミニマップを出さない
-/// 1MB・200KB に、10 行ごとに差し込み（文書に無い行 2 行と、スレッドの形の絵の差し込み——影と枠線の付いた
-/// 枠・頭・アバター・画像・折り返す本文・押せる場所——を交互に。1MB で約 4,300）を置き、指のドラッグ・はじき・端への
-/// 引っ張りを流す。絵の差し込みの高さは本文の行の 5 倍ほどで、絵の差し込みが画面の多くを占めるコマを含む。関門は
-/// 本文だけのときと同じ（1 コマの CPU の p99 2ms 未満・描画スレッド自身が落とすコマ 0・main に負荷を入れても・1MB の
-/// 中央値が 200KB の 2 倍以内）。行の増える打鍵 1 回の main の仕事（面の編集係と文書と、差し込みの境のずらし。main の
-/// スレッドの CPU 時間）は p99 1ms 以下。壊れると、diff や PR のスレッドの多い文書でスクロールのコマが落ち、打鍵が
-/// 重くなる。
 extension FramePerfTests {
   func testManyRows() throws {
     let small = try measure(
@@ -39,9 +31,6 @@ extension FramePerfTests {
     XCTAssertLessThanOrEqual(Self.quantile(main.cpu, 0.99), 1, "行の増える打鍵 1 回の main の仕事")
   }
 
-  /// 絵の差し込みの入力欄に打つ——差し込みの多い 1MB の中ほどのスレッドの返信の入力欄で、打鍵の間隔 100ms と 33ms。
-  /// 関門は本文の打鍵と同じ（打鍵→present の中央値 12.5ms・p95 17ms、打鍵 1 回の main の仕事 p99 1ms）。絵を
-  /// 問い直して材料に写す main の仕事（絵の差し込み 1 つと、幅を変えたときの全部の絵の差し込み）は記録して示す。
   func testTypingIntoAZoneField() throws {
     let opened = try attach(Self.swiftSource(bytes: 1_000_000))
     let surface = opened.surface
@@ -75,8 +64,6 @@ extension FramePerfTests {
       surface.zones.count, "zones", Self.ms(all * 1000))
   }
 
-  /// 面 `surface` の主の入力欄に、打鍵の間隔 100ms と 33ms で 60 字ずつ打って関門（打鍵→present の中央値 12.5ms・p95
-  /// 17ms、打鍵 1 回の main の仕事 p99 1ms）にかける。
   func gateFieldStrokes(_ surface: MetalTextSurface, label: String) {
     waitUntilIdle(surface)
     for interval in [0.1, 1.0 / 30] {
@@ -99,10 +86,6 @@ extension FramePerfTests {
     }
   }
 
-  /// 長い 1 段落の本文を持つスレッドを材料と当たりの表に写す main の仕事は、段落の長さに比例する——本文が 2,000 字と
-  /// 8,000 字の 1 段落のスレッドで、写す時間の中央値の比が 6 倍以内（比例なら 4 倍、段落の長さの 2 乗なら 16 倍）。
-  /// インラインコード（余白つき）が文ごとに入る段落でも同じ。壊れると、長いコメントのスレッドを置いたときや幅の変化の
-  /// たびに main が長く止まる。
   func testPaintingALongParagraphGrowsLinearly() throws {
     let look = ZonePainter.Look(
       appearance: try XCTUnwrap(NSAppearance(named: .darkAqua)),
@@ -127,9 +110,6 @@ extension FramePerfTests {
     }
   }
 
-  /// 載せる側が長い 1 段落の本文を幅で折り返して組む時間は、段落の長さに比例する——2,000 字と 8,000 字の 1 段落で、組む時間の
-  /// 中央値の比が 6 倍以内。インラインコード（余白つき）が 20 字ごとに入る段落でも比例する。比例しなくなると、長いコメントのスレッドで幅を
-  /// 変えるたびに、組み終えるまで待たされる。
   func testTypesettingALongParagraphGrowsLinearly() {
     for coded in [false, true] {
       let costs = [2_000, 8_000].map { length -> Double in
@@ -150,8 +130,6 @@ extension FramePerfTests {
     }
   }
 
-  /// 区切り（4,096 字）をまたぐ長いインラインコード 1 つの段落を組む時間も、段落の長さに比例する——8,000 字と 32,000 字で、
-  /// 組む時間の中央値の比が 6 倍以内。区切りで切れたコードの向きを区切りごとにコード全体から求め直すと、比例しなくなる。
   func testTypesettingALongCodeAcrossWindowsGrowsLinearly() {
     let mono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
     let costs = [8_000, 32_000].map { length -> Double in
@@ -175,8 +153,6 @@ extension FramePerfTests {
     XCTAssertLessThanOrEqual(costs[1], costs[0] * 6, "区切りをまたぐコードを組む時間は段落の長さに比例する")
   }
 
-  /// 長さ `length` の 1 段落の本文と、その見え方つきの文（`coded` なら 20 字ごとに本文の字とインラインコードを交互に
-  /// 並べたもの、でなければ nil でスレッドの既定の見え方）。
   static func longParagraph(_ length: Int, coded: Bool) -> (String, ZoneStyledText?) {
     let sentence = "tail だけ見ると、間に別種のイベントが挟まったときに畳み損ねない？"
     let mono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -197,7 +173,6 @@ extension FramePerfTests {
     return (comment, content)
   }
 
-  /// ミニマップを出さない構成にし、差し込みの列（→ `rowInsertions`）を置く。
   static func insertRows(_ opened: Opened) {
     let surface = opened.surface
     surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
@@ -209,8 +184,6 @@ extension FramePerfTests {
     surface.flush()
   }
 
-  /// `lineCount` 行の文書に、10 行ごとに文書に無い行 2 行（字は `source` に足す）とスレッドの形の絵の差し込みを交互に
-  /// 差し込む列。
   static func rowInsertions(lineCount: Int, source: InsertedText) -> [RowInsertion] {
     stride(from: 10, to: lineCount, by: 10).enumerated().map { k, line in
       k % 2 == 0

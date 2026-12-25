@@ -1,36 +1,25 @@
 import Foundation
 
-/// 本文の幅ごとに組んだコメントの本文を覚え、無ければ裏で組む（→ code.md の「載せる側の作り方」）。絵を問われた幅の覚えが
-/// 無い間は、ほかの幅で組んだ同じ本文（仮の層）で絵を組ませ、組み終えたら `done` で描き直させる。覚える幅は最近使った数個だけ。
 @MainActor
 final class PrCommentBodies {
-  /// コメントの id と本文。
   typealias Comment = (id: String, body: String)
 
   private var byWidth: [CGFloat: [String: PrCommentBody]] = [:]
-  /// 覚えた幅（使った時が古い順）。
   private var widths: [CGFloat] = []
-  /// 裏で組んでいる幅と、組み終えた後に組みたい幅。
   private var typesetting: CGFloat?
   private var wanted: Request?
-  /// 組み終えた（覚えから絵を組めるようになった）。
   var done: () -> Void = {}
 
   private static let keptWidths = 3
 
-  /// 組む頼み——本文の幅・コメント・提案の段の材料。
   private struct Request {
     let width: CGFloat
     let comments: [Comment]
     let suggestion: PrCommentBody.Suggestion?
   }
 
-  /// 裏で組んでいる。
   var isTypesetting: Bool { typesetting != nil }
 
-  /// 本文の幅 `width` と提案の段の材料 `suggestion`（無ければ、提案の段をコードブロックとして組む）で組んだコメント
-  /// `comments` の本文。覚えに無いコメントは裏で組み始め、その間はほかの幅で組んだ同じ本文を返す（どの幅でも組んでいなければ
-  /// 返さない）。返した本文の幅が `width` と違うことがある。
   func bodies(
     _ comments: [Comment], suggestion: PrCommentBody.Suggestion?, width: CGFloat
   ) -> [String: PrCommentBody] {

@@ -1,12 +1,6 @@
 import Foundation
 
-/// open な Issue・PR の一覧の問い合わせ（既定のリポジトリ・open 一覧・レビュー依頼）。
 extension GitHubCLI {
-  /// `root` で gh が既定とするリポジトリ（set-default → upstream → github → origin の順に gh が選ぶ）の
-  /// 正式名。gh の有無と認証を先に確かめて理由を分け、`gh repo view` が失敗した・読めないときは
-  /// 「見つからない」（オフラインと区別しない）。github.com 以外のホスト（GitHub Enterprise）のリポジトリも
-  /// 「見つからない」——以後の問い合わせは github.com を名指しするので、同じ owner/name の別の
-  /// リポジトリを読まないため。メインスレッドで返る。
   func defaultRepository(
     root: String,
     completion: @escaping (Result<GitHubRepoName, GitHubRepositoryUnavailable>) -> Void
@@ -33,22 +27,11 @@ extension GitHubCLI {
 
   static let defaultRepositoryArguments = ["repo", "view", "--json", "nameWithOwner,url"]
 
-  /// open 一覧の上限。開くたびに裏で取り続ける総量の安全弁で、問い合わせの回数（＝レート消費）と、
-  /// 裏で gh が動き続ける時間を抑える。issue は 10 回・PR は 25 回まで。
   static let openIssueLimit = 1000
   static let openPullRequestLimit = 500
-  /// issue の 1 ページの件数（GitHub GraphQL の上限）。
   static let openIssuePageSize = 100
-  /// PR の 1 ページの件数。PR はレビュー状態・CI・head・差分の行数と本文の平文の算出で重く、GitHub が
-  /// サーバ側で打ち切る 10 秒を 1 ページが越えると、そのページから先が取れない。PR の多い 5 リポジトリ（kubernetes・
-  /// rust・flutter・vscode・cli）で 5 ページずつ取る実測を繰り返すと、1 ページの所要の最大は 25 件で 8.3 秒、
-  /// 22 件で 8.7 秒、20 件で 6.4 秒（20 件は計 92 ページ）。20 件で 7 秒以内に収める。
   static let openPullRequestPageSize = 20
 
-  /// `repo` の open issue 一覧を作成の新しい順に `openIssueLimit` まで、ページが届くたびに `page` へ渡す。
-  /// `finished` は最後に 1 回だけ呼ぶ: `true` = 次のページが無い／上限に達した、`false` = 途中で失敗した
-  /// （gh 未解決・非 0 終了・1 ページの打ち切り・デコード失敗）。失敗までに渡したページは有効なまま。
-  /// 問い合わせ先はリポジトリ名で決まるので、作業ディレクトリはリポジトリに依らない。
   func openIssues(
     repo: GitHubRepoName, page: @escaping ([GitHubOpenItem]) -> Void,
     finished: @escaping (Bool) -> Void
@@ -59,7 +42,6 @@ extension GitHubCLI {
       finished: finished)
   }
 
-  /// open PR 一覧。ページの渡し方と終わり方は `openIssues` と同じ。
   func openPullRequests(
     repo: GitHubRepoName, page: @escaping ([GitHubOpenItem]) -> Void,
     finished: @escaping (Bool) -> Void
@@ -70,11 +52,9 @@ extension GitHubCLI {
       page: page, finished: finished)
   }
 
-  /// Issue・PR に共通する欄。
   private static let openItemFields =
     "__typename number title updatedAt author{login} bodyText assignees(first:10){nodes{login}}"
 
-  /// open issue 一覧の 1 ページの問い合わせ引数。`after` は前のページの `endCursor`（初回は nil）。
   static func openIssuesPageArguments(repo: GitHubRepoName, first: Int, after: String?)
     -> [String]
   {
@@ -83,7 +63,6 @@ extension GitHubCLI {
       first: first, after: after)
   }
 
-  /// open PR 一覧の 1 ページの問い合わせ引数。
   static func openPullRequestsPageArguments(repo: GitHubRepoName, first: Int, after: String?)
     -> [String]
   {
@@ -95,11 +74,6 @@ extension GitHubCLI {
       first: first, after: after)
   }
 
-  /// ページの位置（カーソル）はアプリが持ち、1 ページ＝1 回の gh 呼び出しにする——`--paginate` に
-  /// 任せると 1 回の呼び出しが上限までの全ページになり、時間上限がページ単位で効かなくなる。
-  /// owner と name は `-f`（文字列のまま）で渡す（`resolveRepositoryArguments` と同じく、数字だけの名前を
-  /// 整数に変えないため）。並びは作成の新しい順——更新の順では、取っている間に更新された項目がページを
-  /// またいで動き、重複や取りこぼしが出る（更新の順への並べ直しは表示がする）。
   private static func openListPageArguments(
     repo: GitHubRepoName, connection: String, fields: String, first: Int, after: String?
   ) -> [String] {
@@ -118,12 +92,8 @@ extension GitHubCLI {
     return args + ["--jq", ".data.repository.\(connection) | {nodes, pageInfo}"]
   }
 
-  /// レビュー依頼の検索で取る上限（ページ送りしない）。
   static let reviewRequestLimit = 100
 
-  /// 自分の login と、`repo` の open な PR のうち自分（自分の所属チームを含む）にレビューを頼んでいるものの
-  /// 番号を、1 回の問い合わせで取る。チームの所属（入れ子を含む）の判定は GitHub の検索
-  /// `review-requested:@me` に任せる。失敗は nil。メインで返る。
   func reviewRequests(
     repo: GitHubRepoName, completion: @escaping (GitHubReviewRequests?) -> Void
   ) {
@@ -148,8 +118,6 @@ extension GitHubCLI {
     ]
   }
 
-  /// ページの列を回す。次のページがあり、件数が上限未満の間だけ続け、最後のページは残り件数だけ頼む。
-  /// `page` と `finished` はメインへ届いた順に載せる（メインキューへの async は順序を保つ）。
   private func fetchPages<T: Decodable>(
     limit: Int, pageSize: Int, arguments: @escaping (Int, String?) -> [String],
     page: @escaping ([T]) -> Void, finished: @escaping (Bool) -> Void
@@ -182,14 +150,11 @@ extension GitHubCLI {
   }
 }
 
-/// `gh repo view --json nameWithOwner,url` の出力。
 private struct DefaultRepositoryResponse: Decodable {
   let nameWithOwner: String
-  /// リポジトリのページ。ホストを確かめる。
   let url: String
 }
 
-/// 自分の login とレビュー依頼の検索の出力。
 private struct ReviewRequestsResponse: Decodable {
   let data: ReviewRequestsData?
 }
@@ -200,7 +165,6 @@ private struct ReviewRequestsData: Decodable {
   let search: Search
 }
 
-/// PR でない結果は `{}` で届くので、番号は無いことがある。
 private struct SearchNode: Decodable {
   let number: Int?
 }
@@ -209,14 +173,11 @@ private struct UserLogin: Decodable {
   let login: String
 }
 
-/// 一覧を取るリポジトリ（gh が既定とするもの）を決められない理由。
 enum GitHubRepositoryUnavailable: Error, Equatable {
   case ghMissing, ghUnauthed
-  /// gh が既定のリポジトリを返さなかった（GitHub のリポジトリが無い・オフライン）。
   case notFound
 }
 
-/// 自分の login と、自分（所属チームを含む）にレビューを頼んでいる open な PR の番号。
 struct GitHubReviewRequests: Equatable {
   let login: String
   let numbers: Set<Int>

@@ -4,15 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree パレットがリポジトリを探す基点（`WorktreePaletteDataProvider` に渡す cwd）と、0 タブの workspace で
-/// Enter したときに開くタブを固定する。基点は「この workspace で新タブを開くならどこから始まるか」——
-/// アクティブタブの cwd、0 タブならその workspace の root path。
-///
-/// 壊れると何が起きるか: 0 タブの workspace で worktree パレットを開くと非 git のホームを探しに行き、全セクションが
-/// 空のまま Enter も効かない（パレットが袋小路になる）。逆に root path を常に基点にすると、タブで別の
-/// リポジトリへ cd して使っている人に、居る場所と無関係なリポジトリの行が並ぶ。
-///
-/// 重要: 実 NSWindow に SurfaceView を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 @MainActor
 final class WindowControllerWorktreePaletteBaseTests: OrbeTestCase {
 
@@ -64,7 +55,6 @@ final class WindowControllerWorktreePaletteBaseTests: OrbeTestCase {
       waitUntil(20) { wc.window.firstResponder === opened.surface }, "キー入力はその新タブの surface へ入る")
   }
 
-  /// 開いた後に（制御 API 等で）アクティブな workspace が替わっても、タブは開いた workspace に開く。
   func testEnterOpensTheTabInTheWorkspaceThePaletteWasOpenedIn() throws {
     let repo = try makeRepository()
     let file = WorkspacesFile(
@@ -95,12 +85,6 @@ final class WindowControllerWorktreePaletteBaseTests: OrbeTestCase {
   }
 }
 
-/// パレットは開いた時点の workspace に結び付く。前回のベースはその workspace から読み、作成に成功したら
-/// その workspace へ書く。
-///
-/// 壊れると何が起きるか: 作成の待ち（fetch の着地で数秒かかりうる）の間に workspace が切り替わると、
-/// 別の workspace にタブが開き、その workspace の「前回」が書き換わる。作成に成功しても前回が残らず、
-/// 次の作成行のベースが毎回既定に戻る。
 @MainActor
 final class WorktreePaletteWorkspaceBindingTests: OrbeTestCase {
 
@@ -111,7 +95,6 @@ final class WorktreePaletteWorkspaceBindingTests: OrbeTestCase {
     return WindowController()
   }
 
-  /// 前回のベースは、開いた workspace の値を provider に渡す（再起動後も読み戻る）。
   func testPreviousBaseIsReadFromTheOpeningWorkspace() throws {
     let wc = try restore([
       WorkspaceState(
@@ -128,8 +111,6 @@ final class WorktreePaletteWorkspaceBindingTests: OrbeTestCase {
     XCTAssertNil(wc.model.worktreePaletteProvider?.previousBase, "別の workspace の前回は読まない")
   }
 
-  /// 作成行の ↵ で新しいブランチを作れたら、作成の途中で別の workspace へ切り替わっていても、タブと
-  /// 「前回」は開いた workspace に入る。前回は既定ブランチの意図ではなく、実際に使ったベースの名前で残る。
   func testCreatingANewBranchOpensAndRemembersTheBaseInTheOpeningWorkspace() throws {
     let repo = try makeRepository()
     let wc = try restore([
@@ -161,7 +142,6 @@ final class WorktreePaletteWorkspaceBindingTests: OrbeTestCase {
 
 @MainActor
 private extension OrbeTestCase {
-  /// root path に置く 1 コミットのリポジトリ（origin 無し＝gh へは問い合わせない）。
   func makeRepository() throws -> String {
     let dir = TestScratch.caseDir.appendingPathComponent("repo")
     try TempGitRepo.place(at: dir)

@@ -1,7 +1,5 @@
 import Foundation
 
-/// `SKILL.md` パーサ。frontmatter のトップレベルから `name`・`description` だけを読み、
-/// 他ツール向けの任意キー（`license`・入れ子マップの `metadata`・`argument-hint` 等）は値ごと読み飛ばす。
 enum HarnessSkillDocumentParser {
   typealias ScalarSlice = Substring.UnicodeScalarView
 
@@ -28,7 +26,6 @@ enum HarnessSkillDocumentParser {
     let line: Int
   }
 
-  /// frontmatter の 1 行目（`---` の次の行）の行番号。
   static let firstFrontmatterLine = 2
 
   static func parse(data: Data, expectedLocalName: String, isPluginScoped: Bool) -> Outcome {
@@ -103,7 +100,6 @@ enum HarnessSkillDocumentParser {
     throw failure(.unterminatedFrontmatter, "frontmatter の終端 `---` がありません。")
   }
 
-  /// 改行（LF・CRLF）を除いた 1 行の範囲を返し、`cursor` を次の行頭へ進める。単独の CR は拒否する。
   private static func nextLine(
     _ utf8: String.UTF8View, cursor: inout String.Index, lineNumber: Int
   ) throws -> Range<String.Index>? {
@@ -197,7 +193,6 @@ enum HarnessSkillDocumentParser {
     }
   }
 
-  /// `:` より前の非空の印字可能 ASCII をキーとする（ドットを含む拡張キーも許容する）。
   private static func parseKey(
     _ line: ScalarSlice, lineNumber: Int
   ) throws -> (String, ScalarSlice) {
@@ -213,7 +208,6 @@ enum HarnessSkillDocumentParser {
     return (String(line[..<colon]), afterColon)
   }
 
-  /// 未知キーの値（インデント 1 以上の行、値が空のときはインデント 0 の `- ` 配列行も）を読み飛ばす。
   private static func skipIgnoredValue(rest: ScalarSlice, lines: [ScalarSlice], from start: Int)
     -> Int
   {

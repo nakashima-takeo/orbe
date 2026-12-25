@@ -1,10 +1,7 @@
 import AppKit
 
-/// 右クリックのメニューの対象に、メニューを開いている間だけ印を付ける。`NSMenu` は delegate を弱く持つので、メニューを
-/// 返す側が持ち続ける。
 @MainActor
 final class MenuTargetMark<Target>: NSObject, NSMenuDelegate {
-  /// 印を付ける（nil なら外す）。
   private let mark: (Target?) -> Void
   private var attached: (menu: NSMenu, target: Target)?
   private weak var opened: NSMenu?
@@ -13,7 +10,6 @@ final class MenuTargetMark<Target>: NSObject, NSMenuDelegate {
     self.mark = mark
   }
 
-  /// `menu` を開いている間、`target` に印を付ける。
   func attach(_ target: Target, to menu: NSMenu) {
     menu.delegate = self
     attached = (menu, target)

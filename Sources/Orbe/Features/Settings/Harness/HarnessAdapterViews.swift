@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// ACP アダプタ一覧の CLI 行。進行中は `@Observable` コーディネータからライブ進捗を直読みする。
 struct HarnessAdapterListRowView: View {
   let kind: HarnessAgentKind
   let status: HarnessAdapterStatus
@@ -107,7 +106,6 @@ struct HarnessAdapterListRowView: View {
   }
 }
 
-/// 一覧面の「公式 Registry を確認 / 再確認 / 確認中…」行（`UpdateCheckNowRow` 同型）。
 struct HarnessAdapterRegistryCheckRow: View {
   let coordinator: HarnessAdapterCoordinator
   @Environment(\.localization) private var l10n
@@ -158,7 +156,6 @@ struct HarnessAdapterRegistryCheckRow: View {
   }
 }
 
-/// CLI 詳細面の進行中進捗＆キャンセル行（`@Observable` コーディネータから 50ms 進捗を直読み）。
 struct HarnessAdapterProgressCancelRow: View {
   let coordinator: HarnessAdapterCoordinator
   let kind: HarnessAgentKind
@@ -203,7 +200,6 @@ struct HarnessAdapterProgressCancelRow: View {
   }
 }
 
-/// 確定進捗（0...1）と不定進捗（`nil`、`.tar.gz` 展開中や `npm install` 等）を出し分ける 4pt バー。
 struct HarnessAdapterProgressBar: View {
   let fraction: Double?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -250,7 +246,6 @@ struct HarnessAdapterProgressBar: View {
   }
 }
 
-/// CLI 詳細面の手動導入コピー行（タイトル・コピー対象・右端コピー済みインジケータ）。
 struct HarnessAdapterCopyGuideRow: View {
   let title: String
   let subtitle: String

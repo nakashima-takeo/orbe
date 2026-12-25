@@ -1,7 +1,6 @@
 import Foundation
 import SQLite3
 
-/// ハーネス設定 DB の同期 CRUD と起動時全列検査。更新はすべて `ON CONFLICT ... DO UPDATE` を用いる。
 final class HarnessConfigDatabase {
   struct LoadedState {
     let sharedInstructionTrust:
@@ -26,8 +25,6 @@ final class HarnessConfigDatabase {
     try db.transaction(body)
   }
 
-  /// `StateDatabase.open` の `read` 内で呼ばれるファイルシステム非依存の全行・全列検証。
-  /// 違反時は `SQLITE_CORRUPT` を投げ、`StateDatabase` の `config-broken-<日時>` 退避へ委ねる。
   static func verifyAndLoadInitial(_ db: SQLiteDatabase) throws -> LoadedState {
     let database = HarnessConfigDatabase(db)
     return LoadedState(

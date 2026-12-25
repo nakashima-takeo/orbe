@@ -1,6 +1,5 @@
 import Foundation
 
-/// 非同期取得の実行と、取得・受信した使用量の反映。
 extension HarnessUsageStore {
   func run(route: Route, kind: HarnessAgentKind, policy: RefreshPolicy, serial: UInt64)
     async
@@ -32,8 +31,6 @@ extension HarnessUsageStore {
     }
   }
 
-  /// `beginProbe` 済みの未接続時取得を 1 回実行し、取り消されていなければ結果を適用する。
-  /// 利用枠を取得して反映できたときだけ `true`。
   @discardableResult
   func runStandalone(kind: HarnessAgentKind, customAdapterCommand: String?) async -> Bool {
     let outcome = await provider.fetchStandaloneQuota(
@@ -100,7 +97,6 @@ extension HarnessUsageStore {
     schedule.recordUpdated(.claude, at: monotonicNow())
   }
 
-  /// ターン実行中の上限到達を、次の取得を待たずに反映する。適用先の枠を特定できず反映しなかったときは `false`。
   func applyRuntimeQuotaExceeded(
     kind: HarnessAgentKind,
     model: String?,

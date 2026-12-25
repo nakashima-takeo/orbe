@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 0 ターン目ドラフトのフッター帯下に、選択中の CLI が未導入または設定エラーのときだけ示す 1 行案内。
 struct HarnessDraftAdapterNoticeView: View {
   let model: HarnessStreamModel
 

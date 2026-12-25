@@ -76,7 +76,6 @@ struct HarnessDiffCacheKey: Hashable {
   }
 }
 
-/// `OrbeEditorCore.LineDiff` からハーネスログ展開用の行差分モデルを生成する純関数。
 enum HarnessDiffBuilder {
   static let defaultContextLines = 2
   static let defaultMaxDisplayRows = 400

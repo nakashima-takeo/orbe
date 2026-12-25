@@ -3,27 +3,14 @@ import XCTest
 
 @testable import Orbe
 
-/// 読めなかった `workspaces.json` の退避と、退避できなかったときの保存停止を固定する。
-///
-/// 壊れると何が起きるか——原本を退避しないまま既定 workspace で起動すると、`newTab()` が打つ
-/// `scheduleSave()` の `.atomic` write が約 1 秒後に原本を完全に潰す。ユーザーは workspace 構成
-/// （タブ・cwd・エージェントセッション・上書き設定）を、気づく機会が一度も無いまま
-/// 復元不能に失う。退避に失敗したときに保存を止める assert が落ちれば、保全できていない原本を
-/// 既定構成で潰す＝#85 が直した破壊がそのまま戻る。不在時に退避しない assert が落ちれば、
-/// 初回起動のたびに意味のない退避物が積み上がる。
-///
-/// `WorkspacePersistence` 単体で固定し、実害は host でも出るので最後の 1 本だけ実
-/// `WindowController` を起こす。
 final class WorkspaceQuarantineTests: OrbeTestCase {
 
-  /// ユーザー構成が入った、壊れた JSON（末尾で切れている）。
   private let corruptJSON = """
     {"version":\(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[\
     {"name":"alpha","rootPath":"/tmp/alpha","activeTab":0,"tabs":[{"cwd":"/tmp/alpha"}]},\
     {"name":"bravo","rootPath":"/tmp/bravo","activeTab":0,"tabs":[{"cwd":
     """
 
-  /// state dir に残っている退避物（ハーネスが配る workspaces.json の隣）。
   private func quarantineFiles() throws -> [URL] {
     let dir = try workspacesFile().deletingLastPathComponent()
     let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
@@ -31,7 +18,6 @@ final class WorkspaceQuarantineTests: OrbeTestCase {
       .sorted().map { dir.appendingPathComponent($0) }
   }
 
-  /// 保存できることを見るための健全な構成。
   private func healthyFile() -> WorkspacesFile {
     WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -42,9 +28,6 @@ final class WorkspaceQuarantineTests: OrbeTestCase {
       ])
   }
 
-  // MARK: - persistence 単体（実ファイル）
-
-  /// 構造破損の原本は、退避物としてバイト単位でそのまま残る（原位置からは消える）。
   func testCorruptFileIsQuarantinedWithOriginalBytes() throws {
     let url = try workspacesFile()
     try Data(corruptJSON.utf8).write(to: url)
@@ -61,7 +44,6 @@ final class WorkspaceQuarantineTests: OrbeTestCase {
       "原位置は空く（直後の save が新しい既定ファイルを作る＝二重に同じ内容を持たない）")
   }
 
-  /// ファイル不在（初回起動）は退避しない——毎起動でゴミが積み上がらない。
   func testMissingFileIsNotQuarantined() throws {
     XCTAssertFalse(
       FileManager.default.fileExists(atPath: try workspacesFile().path), "前提: 原本は不在")
@@ -69,15 +51,12 @@ final class WorkspaceQuarantineTests: OrbeTestCase {
     XCTAssertNil(WorkspacePersistence.load(), "不在なら load は nil（初回起動の正常系）")
 
     XCTAssertEqual(try quarantineFiles().count, 0, "失う構成が無いので退避物を 1 件も作らない")
-    // 不在を退避経路へ流すと、存在しない原本の move が失敗して退避ガードが立ち、
-    // 初回起動のセッションが丸ごと保存されなくなる（退避物が出ないので気づけない）。
     let healthy = healthyFile()
     WorkspacePersistence.save(healthy)
     XCTAssertEqual(
       WorkspacePersistence.load(), healthy, "初回起動の保存は通常どおりディスクへ届く")
   }
 
-  /// 退避が走ると古い退避物は消え、残る 1 件は必ず今回の原本になる。
   func testQuarantineKeepsOnlyTheNewest() throws {
     let url = try workspacesFile()
     let dir = url.deletingLastPathComponent()
@@ -94,14 +73,11 @@ final class WorkspaceQuarantineTests: OrbeTestCase {
       "残るのは今回の原本（消えるのは常により古く価値の低い控え）")
   }
 
-  /// 退避に失敗したセッションは `workspaces.json` へ一切書かない（保全できていない原本を潰さない）。
   func testSaveIsBlockedWhenQuarantineFails() throws {
     let url = try workspacesFile()
     let dir = url.deletingLastPathComponent()
     try Data(corruptJSON.utf8).write(to: url)
 
-    // 退避（＝ディレクトリへの新しいエントリ作成）だけを失敗させる。
-    // root で走ると権限が効かないので、プローブして効かない環境は skip する。
     let fm = FileManager.default
     try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
     let probe = dir.appendingPathComponent("probe")
@@ -112,8 +88,6 @@ final class WorkspaceQuarantineTests: OrbeTestCase {
 
     XCTAssertNil(WorkspacePersistence.load(), "退避に失敗しても load は nil を返す（起動は続く）")
 
-    // 権限を戻す＝「保存は物理的に可能」な状態にしてから、それでも書かないことを見る。
-    // 戻さずに assert すると「書けないから残った」だけになり、ガードの有無を区別できない。
     try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
     WorkspacePersistence.save(healthyFile())
 
@@ -122,18 +96,11 @@ final class WorkspaceQuarantineTests: OrbeTestCase {
       "退避できなかった原本は既定構成で潰さない（保全に失敗したら書かない）")
   }
 
-  /// 一度退避に失敗して立ったガードは、次の `load()` が退避に成功した時点で解ける。
-  ///
-  /// ガードの**解除条件**を測る唯一のテスト。1 テスト内で `load()` を 2 回通すのは、解除を見るには
-  /// 先にガードが立った状態が要るのに、保存先はテストごとに変わる（＝ガードはテストを跨げない）から。
-  /// `load()` 冒頭のリセットが消えると、一度退避に失敗したプロセスは以後の退避成功後も永久に
-  /// 保存しなくなる。
   func testGuardClearsWhenTheNextLoadQuarantinesSuccessfully() throws {
     let url = try workspacesFile()
     let dir = url.deletingLastPathComponent()
     try Data(corruptJSON.utf8).write(to: url)
 
-    // 1 回目: 退避（＝ディレクトリへの新しいエントリ作成）だけを失敗させ、ガードを立てる。
     let fm = FileManager.default
     try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
     let probe = dir.appendingPathComponent("probe")
@@ -145,8 +112,6 @@ final class WorkspaceQuarantineTests: OrbeTestCase {
     }
     XCTAssertNil(WorkspacePersistence.load(), "1 回目: 退避に失敗しても load は nil")
 
-    // 2 回目: 権限を戻すと退避できる。原本は move に失敗して原位置に残っているので置き直さない
-    // ——残っていること自体が「退避に失敗したら原本を守る」の証拠なので、前提として測る。
     try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
     XCTAssertEqual(
       try Data(contentsOf: url), Data(corruptJSON.utf8), "前提: 退避に失敗した原本は原位置に残る")
@@ -161,12 +126,7 @@ final class WorkspaceQuarantineTests: OrbeTestCase {
       "退避に成功した load がガードを解く（一度失敗したプロセスが永久に保存しなくならない）")
   }
 
-  // MARK: - 実 WindowController 起動
-
-  /// 壊れた原本で起動すると、原本は退避物として残り、`workspaces.json` は既定構成で書き直される。
-  /// これが #85 の実害そのもの——`flushSave()` で 1 秒のデバウンスを待たずに起動直後の保存を再現する。
   func testLaunchWithCorruptFileKeepsOriginalInQuarantine() throws {
-    // 言語確定済み（初回言語選択 overlay を出さない）＋ PATH キャッシュ（ログインシェル同期 spawn を避ける）。
     AppStatePersistence.save(
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
     try Data(corruptJSON.utf8).write(to: workspacesFile())

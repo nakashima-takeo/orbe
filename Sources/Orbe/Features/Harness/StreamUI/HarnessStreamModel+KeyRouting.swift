@@ -1,6 +1,5 @@
 import AppKit
 
-/// ハーネス画面のキー等価・ストリーム操作キーと単一関門キー裁定（`Esc`・`Ctrl+C`・`Tab`・確認カードの数字キー）。
 extension HarnessStreamModel {
   func handleKeyEquivalent(_ event: NSEvent) -> Bool {
     if let action = HarnessStreamKeyAction.keyEquivalent(for: event) {
@@ -60,7 +59,6 @@ extension HarnessStreamModel {
     inspectSession(nextId == rootSessionId ? nil : nextId)
   }
 
-  /// 主窓 `OrbeWindow.sendEvent` 単一関門から届く非変換時 `.keyDown` を優先順に一元裁定する。
   func handleLocalKeyDown(_ event: NSEvent) -> Bool {
     if let streamAction = HarnessStreamKeyAction.localKeyDown(for: event) {
       composer.disarmInterrupt()
@@ -106,7 +104,6 @@ extension HarnessStreamModel {
     if composer.isInterruptArmed {
       composer.disarmInterrupt()
     }
-    // 消費せず、焦点を移した入力欄へ同じ打鍵を配送させる（変換入力の 1 文字目を失わない）。
     if HarnessStreamKeyAction.isTypingTrigger(event) {
       returnFocusToComposer()
     }
@@ -128,7 +125,6 @@ extension HarnessStreamModel {
     }
   }
 
-  /// 中身が溢れて自身が縦にスクロールできる入力欄に焦点があるか。
   private func isScrollableTextInput(_ responder: HarnessFocusCoordinator.ResponderKind) -> Bool {
     switch responder {
     case .composer: focusCoordinator.composerTextView?.canScrollVertically == true

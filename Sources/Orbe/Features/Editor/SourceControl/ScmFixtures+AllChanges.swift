@@ -1,10 +1,6 @@
 #if DEBUG
   import Foundation
 
-  /// 「すべての変更」と重なり箇所の 2 ステップ連結の flow 用 fixture。
-  /// 1 つの一時リポジトリに、`Settings.swift`（ステージ済みのみ・①再編集・②元に戻す・③足して消す・
-  /// 未ステージのみ）に加え、④消して戻す・複数行部分重なり（折り返し含む）・隣接分離・離れた両方・`AM`・`AD`・`DU`・
-  /// ステージ済みのみ・未ステージのみ・重編集 `RM`・`git add -N`・未追跡・削除を用意する。
   extension ScmFixtures {
     @MainActor static func allChangesScene(queriesRoot: URL, in place: URL) throws -> Scene {
       let dir = place.appendingPathComponent(
@@ -107,7 +103,6 @@
 
     private enum Stage { case head, staged, worktree }
 
-    /// ステージ済みのみ・①再編集・②元に戻す・③足して消す・未ステージのみの 5 ハンク構成を持つ `Settings.swift`。
     private static func settingsText(stage: Stage) -> String {
       let retries = stage == .head ? 3 : 5
       let aVal = stage == .head ? 1 : (stage == .staged ? 2 : 3)
@@ -171,7 +166,6 @@
       return lines.joined(separator: "\n") + "\n"
     }
 
-    /// ④消して戻す・複数行部分重なり（折り返し行含む）・隣接分離・離れた両方。
     private static func restorePartialText(stage: Stage) -> String {
       var lines: [String] = ["struct OverlapCases {"]
       if stage != .staged { lines.append("  let keep = \"a\"") }
@@ -230,7 +224,6 @@
   }
 
   extension ScmFixtures.Scene {
-    /// `allChangesScene` の 11 ファイルが揃った。
     var isAllChangesReady: Bool { panel.changes.all.count == 11 }
   }
 #endif

@@ -1,7 +1,6 @@
 import SwiftUI
 
 #if DEBUG
-  /// cap＋内部スクロール＋行を狭めた見た目の検証用。18 行・チップ付き・選択は下方（onAppear の scrollTo 追従）。
   private func capPreviewModel(fieldVisible: Bool) -> PaletteModel {
     let model = PaletteModel()
     model.fieldVisible = fieldVisible
@@ -24,7 +23,6 @@ import SwiftUI
   }
 
   #Preview("PaletteCard — cap / scroll / slim") {
-    // ステージ 560 − 上下 padding 24×2 ＝ カードが使える高さ（呼び出し側が窓を見る契約）。
     HStack(alignment: .top, spacing: Theme.Space.phrase) {
       PaletteCard(model: capPreviewModel(fieldVisible: true), maxHeight: 512)
       PaletteCard(model: capPreviewModel(fieldVisible: false), maxHeight: 512)

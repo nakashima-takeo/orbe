@@ -1,8 +1,6 @@
 import Foundation
 
 extension HarnessTranscript {
-  /// 同一配列内の元 `.tool(id:)` の `content` を `.toolContent` で後勝ち置換し、適用済み行を除去する。
-  /// `.parentHandoff` より前の `.tool` は照合対象から外す（CLI の世代を跨いだ `toolCallId` の再利用で旧ツールを上書きしない）。
   static func applyToolContents(_ entries: [HarnessEntry]) -> [HarnessEntry] {
     var result: [HarnessEntry] = []
     result.reserveCapacity(entries.count)
@@ -122,7 +120,6 @@ extension HarnessTranscript {
       ?? "tool"
   }
 
-  /// ツール実行承認 UI 用のタイトル解決。制御・不可視文字を除去せず `\u{XXXX}` 形式で可視化する。
   static func resolvedApprovalTitle(
     merged: HarnessACPToolCallInfo,
     fallbackTitle: String? = nil
