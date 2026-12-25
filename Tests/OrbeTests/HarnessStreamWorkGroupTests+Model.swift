@@ -65,6 +65,72 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertTrue(model.isLogExpanded("wg-1"), "後続ツールの確定をまたいでも手動展開が閉じない")
   }
 
+  func testParallelToolCompletionAndPolicySwitchPreserveExpansionAndSingleSpeech() throws {
+    let transcript = HarnessTranscript(restored: [human("依頼")])
+    let model = makeModel(entries: transcript.committed, pending: transcript.pending)
+    drive(
+      model, transcript,
+      transcript.apply(.toolCall(call("t1", status: .completed)), kind: .claude, excludedTools: []))
+    try assertGroup(model, id: "wg-1", stepIds: ["wg-1-tool-t1"])
+    model.toggleLogExpanded("wg-1")
+
+    drive(
+      model, transcript,
+      transcript.apply(.toolCall(call("t2", status: .inProgress)), kind: .claude, excludedTools: [])
+    )
+    drive(
+      model, transcript,
+      transcript.apply(.agentMessageChunk("前半、"), kind: .claude, excludedTools: []))
+    XCTAssertEqual(model.displayedItems.map(\.id), ["c-0-0", "wg-1", "p-message-0"])
+
+    drive(
+      model, transcript,
+      transcript.apply(
+        .toolCallUpdate(call("t2", status: .completed)), kind: .claude, excludedTools: []))
+    XCTAssertEqual(model.displayedItems.map(\.id), ["c-0-0", "wg-1", "p-message-0"])
+    XCTAssertEqual(
+      try unwrapWorkGroup(model.displayedItems[1]).steps.map(\.id),
+      ["wg-1-tool-t1", "wg-1-tool-t2"])
+    XCTAssertTrue(model.isLogExpanded("wg-1"), "回答生成中の並行ツール完了でも手動展開が閉じない")
+
+    drive(
+      model, transcript,
+      transcript.add(
+        .approvalPolicy(
+          .init(
+            result: .switched, policy: .never, requestedMode: "bypassPermissions",
+            appliedMode: "bypassPermissions", error: nil))))
+    drive(
+      model, transcript,
+      transcript.apply(.agentMessageChunk("後半。"), kind: .claude, excludedTools: []))
+    drive(model, transcript, transcript.endTurn(closeRunningTools: false))
+
+    XCTAssertEqual(model.displayedItems.map(\.id), ["c-0-0", "wg-1", "c-3", "c-4"])
+    XCTAssertTrue(model.isLogExpanded("wg-1"))
+    guard case .assistantMessage(_, let copySource) = model.displayedItems.last?.kind else {
+      return XCTFail("末尾が 1 本の確定回答ではない")
+    }
+    XCTAssertEqual(copySource, "前半、後半。")
+
+    let fresh = HarnessTranscript(restored: [human("依頼")])
+    let freshModel = makeModel(entries: fresh.committed, pending: fresh.pending)
+    drive(
+      freshModel, fresh,
+      fresh.apply(.toolCall(call("solo", status: .inProgress)), kind: .claude, excludedTools: []))
+    drive(
+      freshModel, fresh,
+      fresh.apply(.agentMessageChunk("A"), kind: .claude, excludedTools: []))
+    drive(
+      freshModel, fresh,
+      fresh.apply(
+        .toolCallUpdate(call("solo", status: .completed)), kind: .claude, excludedTools: []))
+    drive(
+      freshModel, fresh,
+      fresh.apply(.agentMessageChunk("B"), kind: .claude, excludedTools: []))
+    drive(freshModel, fresh, fresh.endTurn(closeRunningTools: false))
+    XCTAssertEqual(freshModel.displayedItems.map(\.id), ["c-0-0", "wg-1", "c-2"])
+  }
+
   func testPendingEmptyFlipSyncsTurnSpineWithoutRebuildingDisplayedItems() {
     let idleSession = HarnessStreamSessionSummary(
       id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,

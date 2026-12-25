@@ -66,6 +66,22 @@ extension HarnessTranscript {
   }
 
   @discardableResult
+  func preparePermission(
+    forToolCallId id: String,
+    merged: HarnessACPToolCallInfo,
+    isExcludedSelfTool: Bool
+  ) -> Effect {
+    var effect = Effect()
+    if isExcludedSelfTool {
+      markHarnessCall(id, merged: merged, into: &effect)
+    }
+    if runningById[id] == nil && finishedToolTitles[id] == nil {
+      flushSpeech(into: &effect)
+    }
+    return effect
+  }
+
+  @discardableResult
   func markHarnessCall(_ id: String, merged: HarnessACPToolCallInfo) -> Effect {
     var effect = Effect()
     markHarnessCall(id, merged: merged, into: &effect)
@@ -206,7 +222,6 @@ extension HarnessTranscript {
   }
 
   private func finishTool(id: String, into effect: inout Effect) {
-    flushSpeech(into: &effect)
     guard let entry = runningById.removeValue(forKey: id) else { return }
     runningOrder.removeAll { $0 == id }
     finishedToolTitles[id] = entry.title

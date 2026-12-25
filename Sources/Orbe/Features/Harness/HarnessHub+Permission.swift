@@ -42,13 +42,20 @@ extension HarnessHub {
       request: request, merged: merged, fallbackTitle: fallbackTitle,
       historyTitle: HarnessTranscript.resolvedToolTitle(
         merged: merged, fallbackTitle: fallbackTitle))
-    if isExcludedSelfTool {
+    let autoOption = isSelfTool ? request.options.first(where: { $0.kind == .allowOnce }) : nil
+    withDatabaseBatch {
       session.emitEffect(
-        session.transcript.markHarnessCall(request.toolCall.toolCallId, merged: merged)
+        session.transcript.preparePermission(
+          forToolCallId: request.toolCall.toolCallId,
+          merged: merged,
+          isExcludedSelfTool: isExcludedSelfTool
+        )
       )
+      if autoOption != nil {
+        session.appendCommitted(.autoApproved(title: subject.historyTitle))
+      }
     }
-    if isSelfTool, let autoOption = request.options.first(where: { $0.kind == .allowOnce }) {
-      session.appendCommitted(.autoApproved(title: subject.historyTitle))
+    if let autoOption {
       return .selected(optionId: autoOption.optionId)
     }
     let origin = PermissionOrigin(turn: session.turn, connectionToken: session.connectionToken)
