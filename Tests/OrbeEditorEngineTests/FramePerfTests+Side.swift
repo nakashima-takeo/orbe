@@ -14,7 +14,7 @@ extension FramePerfTests {
       lines, period: 20, change: Self.changingMiddle,
       added: { [Self.changingMiddle(lines[($0 * 20 + 8) % lines.count]), ""] })
     let (_, right) = try attachSide(diff)
-    let changed = diff.hunks.filter { $0.oldLines.count == 1 && $0.newLines.count == 1 }
+    let changed = diff.lines.hunks.filter { $0.oldLines.count == 1 && $0.newLines.count == 1 }
     let row = changed[changed.count / 2].newLines.lowerBound
     let text = right.document.text
     _ = gateStrokes(
@@ -46,12 +46,29 @@ extension FramePerfTests {
         }
       }
       let text = right.document.text
-      let row = Self.contextRow(diff.hunks, in: text, from: text.lineCount / 2)
-      let hunks = diff.hunks
+      let lines = diff.lines
+      let row = Self.contextRow(lines.hunks, in: text, from: text.lineCount / 2)
       _ = gateStrokes(
         right, scenario: "typing", label: label, caret: text.lineStart(row) + 4,
-        stroke: lineBreaks(left: left, right: right) { Self.breaking(hunks, row: row, by: $0) })
+        stroke: lineBreaks(left: left, right: right) { Self.breaking(lines, row: row, by: $0) })
     }
+  }
+
+  func testTypingInASideBySideDiffAlternatingPairsAndPads() throws {
+    let diff = Self.alternatingDiff()
+    let (left, right) = try attachSide(diff)
+    let hunk = try XCTUnwrap(diff.lines.hunks.first)
+    let row = hunk.newLines.count / 2 / 3 * 3 + 1
+    _ = gateStrokes(
+      right, scenario: "typing", label: "alternating pairs and pads diff side added line",
+      caret: right.document.text.lineStart(row) + 4,
+      stroke: lineBreaks(left: left, right: right) { count in
+        LineCorrespondence(
+          hunks: [LineHunk(old: hunk.oldLines, new: 0..<hunk.newLines.count + count)],
+          pairs: diff.lines.pairs.map {
+            $0.new > row ? LinePair(old: $0.old, new: $0.new + count) : $0
+          })
+      })
   }
 
   func testTypingAtTheHeadOfASideBySideNewFileDiff() throws {
@@ -59,20 +76,22 @@ extension FramePerfTests {
     XCTAssertLessThan(text.utf8.count, Self.wrapLimit, "前提: 上限より小さい")
     let lines = TextRope(text).lineCount
     let (left, right) = try attachSide(
-      SideDiff(old: nil, new: text, hunks: [LineHunk(old: 0..<0, new: 0..<lines)]))
+      SideDiff(
+        old: nil, new: text,
+        lines: LineCorrespondence(hunks: [LineHunk(old: 0..<0, new: 0..<lines)])))
     _ = gateStrokes(
       right, scenario: "typing", label: "near-limit new file diff side head", caret: 0,
       stroke: lineBreaks(left: left, right: right, absentOld: true) {
-        [LineHunk(old: 0..<0, new: 0..<lines + $0)]
+        LineCorrespondence(hunks: [LineHunk(old: 0..<0, new: 0..<lines + $0)])
       })
   }
 
   func lineBreaks(
-    left: Opened, right: Opened, absentOld: Bool = false, hunks: (Int) -> [LineHunk]
+    left: Opened, right: Opened, absentOld: Bool = false, lines: (Int) -> LineCorrespondence
   ) -> @MainActor (MetalTextSurface, Int) -> Void {
     let old = absentOld ? 0 : left.document.text.lineCount
     let new = right.document.text.lineCount
-    let placed = (1...120).map { Self.sideRows(hunks($0), old: old, new: new + $0) }
+    let placed = (1...120).map { Self.sideRows(lines($0), old: old, new: new + $0) }
     var typed = 0
     return { surface, _ in
       surface.editor.perform(.insert("\n"))
@@ -82,7 +101,8 @@ extension FramePerfTests {
     }
   }
 
-  static func breaking(_ hunks: [LineHunk], row: Int, by count: Int) -> [LineHunk] {
+  static func breaking(_ lines: LineCorrespondence, row: Int, by count: Int) -> LineCorrespondence {
+    let hunks = lines.hunks
     let above = hunks.filter { $0.newLines.upperBound <= row }
     let old = row - above.reduce(0) { $0 + $1.newLines.count - $1.oldLines.count }
     let below = hunks.dropFirst(above.count).map { hunk in
@@ -90,13 +110,16 @@ extension FramePerfTests {
         old: hunk.oldLines,
         new: (hunk.newLines.lowerBound + count)..<(hunk.newLines.upperBound + count))
     }
-    return above + [LineHunk(old: old..<old + 1, new: row..<row + 1 + count)] + below
+    return LineCorrespondence(
+      hunks: above + [LineHunk(old: old..<old + 1, new: row..<row + 1 + count)] + below,
+      pairs: lines.pairs.filter { $0.new < row } + [LinePair(old: old, new: row + count)]
+        + lines.pairs.filter { $0.new > row }.map { LinePair(old: $0.old, new: $0.new + count) })
   }
 
   struct SideDiff {
     var old: String?
     var new: String?
-    var hunks: [LineHunk]
+    var lines: LineCorrespondence
   }
 
   static func sidePresentation(absent: Bool = false) -> SurfacePresentation {
@@ -105,14 +128,18 @@ extension FramePerfTests {
     return presentation
   }
 
-  static func sideRows(_ hunks: [LineHunk], old: Int, new: Int) -> (
+  static func sideRows(_ lines: LineCorrespondence, old: Int, new: Int) -> (
     left: SurfaceRows, right: SurfaceRows
   ) {
     var left = SideRowsBuilder(limit: old, style: 1)
     var right = SideRowsBuilder(limit: new, style: 0)
-    for hunk in hunks {
-      left.add(hunk.oldLines, pads: hunk.newLines.count - hunk.oldLines.count)
-      right.add(hunk.newLines, pads: hunk.oldLines.count - hunk.newLines.count)
+    for blocks in lines.changes {
+      for block in blocks.map(\.lines) {
+        left.add(block.oldLines, pads: block.newLines.count - block.oldLines.count)
+        right.add(block.newLines, pads: block.oldLines.count - block.newLines.count)
+      }
+      left.end(at: blocks.hunk.oldLines.upperBound)
+      right.end(at: blocks.hunk.newLines.upperBound)
     }
     return (left.rows, right.rows)
   }
@@ -123,7 +150,7 @@ extension FramePerfTests {
     let left = try open(diff.old ?? "", size: size, placed: false)
     let right = try open(diff.new ?? "", size: size, placed: false)
     let rows = Self.sideRows(
-      diff.hunks, old: diff.old == nil ? 0 : left.document.text.lineCount,
+      diff.lines, old: diff.old == nil ? 0 : left.document.text.lineCount,
       new: diff.new == nil ? 0 : right.document.text.lineCount)
     left.surface.setPresentation(Self.sidePresentation(absent: diff.old == nil), rows: rows.left)
     right.surface.setPresentation(Self.sidePresentation(absent: diff.new == nil), rows: rows.right)
@@ -168,6 +195,7 @@ extension FramePerfTests {
     var old: [String] = []
     var new: [String] = []
     var hunks: [LineHunk] = []
+    var pairs: [LinePair] = []
     var total = 0
     for (k, start) in stride(from: 0, through: lines.count - period, by: period).enumerated() {
       let unit = Array(lines[start..<start + period])
@@ -183,12 +211,27 @@ extension FramePerfTests {
         LineHunk(old: o + 2..<o + 4, new: n + 2..<n + 2),
         LineHunk(old: o + 6..<o + 6, new: n + 4..<n + 4 + more.count),
       ]
+      pairs.append(LinePair(old: o, new: n))
       old += unit
       new += next
     }
     return SideDiff(
       old: old.joined(separator: "\n") + "\n", new: new.joined(separator: "\n") + "\n",
-      hunks: hunks)
+      lines: LineCorrespondence(hunks: hunks, pairs: pairs))
+  }
+
+  static func alternatingDiff() -> SideDiff {
+    let old = asciiLines(count: 4_800, length: 45)
+    var new: [String] = []
+    var pairs: [LinePair] = []
+    for start in stride(from: 0, to: old.count, by: 3) {
+      pairs += [LinePair(old: start, new: start), LinePair(old: start + 1, new: start + 2)]
+      new += [old[start] + " // changed", "let added\(start) = 0", old[start + 1] + " // changed"]
+    }
+    return SideDiff(
+      old: old.joined(separator: "\n"), new: new.joined(separator: "\n"),
+      lines: LineCorrespondence(
+        hunks: [LineHunk(old: 0..<old.count, new: 0..<new.count)], pairs: pairs))
   }
 
   static func changingMiddle(_ line: String) -> String {
@@ -246,16 +289,14 @@ private struct SideRowsBuilder {
           line: lines.upperBound,
           content: .lines(Array(repeating: InsertedLine(style: 2), count: pads))))
     }
-    span(lines.upperBound, style: nil)
   }
+
+  mutating func end(at line: Int) { span(line, style: nil) }
 
   private mutating func span(_ line: Int, style: Int?) {
     guard line < limit else { return }
-    let span = LineSpan(line: line, style: style)
-    if spans.last?.line == line {
-      spans[spans.count - 1] = span
-    } else {
-      spans.append(span)
-    }
+    if spans.last?.line == line { spans.removeLast() }
+    if let last = spans.last, last.style == style { return }
+    spans.append(LineSpan(line: line, style: style))
   }
 }

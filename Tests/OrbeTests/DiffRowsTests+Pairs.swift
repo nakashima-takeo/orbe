@@ -27,12 +27,6 @@ extension DiffRowsTests {
         LineSpan(line: 4, style: DiffStyle.modified, otherNumber: 5),
         LineSpan(line: 5, style: DiffStyle.added), LineSpan(line: 6, otherNumber: 6),
       ])
-    let old = DiffRows.Side(TextRope("0\n1\n2\n3\n4\n5"))
-    let side = DiffRows.side(sample, old: old, new: new)
-    let unpaired = DiffRows.side(sample.hunks, old: old, new: new)
-    XCTAssertEqual(side.left.insertions, unpaired.left.insertions)
-    XCTAssertEqual(side.left.spans, unpaired.left.spans)
-    XCTAssertEqual(side.right.spans, unpaired.right.spans)
   }
 
   func testNotesTreatAPairedLineAsOneRow() {
@@ -163,6 +157,69 @@ extension DiffRowsTests {
       }
     }
     XCTAssertGreaterThan(modifiedCount, 200, "前提: まとまった行がある")
+  }
+
+  func testRandomPairsFaceEachOtherSideBySide() {
+    var versions = PairedVersions(seed: 0x44)
+    var pairsUnderPads = 0
+    for round in 0..<200 {
+      let old = versions.lines(12)
+      let new = versions.edited(old)
+      let lines = LineCorrespondence(from: old, to: new)
+      let side = DiffRows.side(lines, old: DiffRows.Side(old), new: DiffRows.Side(new))
+      let left = SideItem.all(side.left, document: old)
+      let right = SideItem.all(side.right, document: new)
+      XCTAssertEqual(left.count, right.count, "回 \(round)")
+      let rows = zip(left, right).map { [$0.text, $1.text] }
+      let pairs: [[String?]] = lines.pairs.map { [old[$0.old], new[$0.new]] }
+      let unchanged: [[String?]] = old.filter(new.contains).map { [$0, $0] }
+      for facing in pairs + unchanged {
+        XCTAssertTrue(rows.contains(facing), "回 \(round) \(facing)")
+      }
+      XCTAssertFalse(rows.contains([nil, nil]), "回 \(round)")
+      for (above, row) in zip(rows, rows.dropFirst()) where above.contains(nil) {
+        if pairs.contains(row) { pairsUnderPads += 1 }
+        guard !pairs.contains(row), !unchanged.contains(row) else { continue }
+        XCTAssertTrue(
+          zip(above, row).allSatisfy { $0 != nil || $1 == nil },
+          "余りの行は、詰め物より上に並ぶ: 回 \(round) \(row)")
+      }
+      let styles = { (items: [SideItem], changed: Int) in
+        zip(rows, items).allSatisfy { row, item in
+          let style = item.isPad ? DiffStyle.pad : row[0] == row[1] ? nil : changed
+          return item.row?.style == style
+        }
+      }
+      XCTAssertTrue(styles(left, DiffStyle.removed), "回 \(round)")
+      XCTAssertTrue(styles(right, DiffStyle.added), "回 \(round)")
+    }
+    XCTAssertGreaterThan(pairsUnderPads, 100, "前提: 詰め物のすぐ下に対の行が来る")
+  }
+
+  func testRandomPairsKeepPositionsSideBySide() {
+    var versions = PairedVersions(seed: 0x45)
+    for round in 0..<200 {
+      let old = versions.lines(12)
+      let new = versions.edited(old)
+      let lines = LineCorrespondence(from: old, to: new)
+      let side = DiffRows.side(lines, old: DiffRows.Side(old), new: DiffRows.Side(new))
+      assertPositionsFollowTheLeftLines(
+        left: SideItem.all(side.left, document: old),
+        right: SideItem.all(side.right, document: new), "回 \(round)",
+        anchor: { DiffRows.anchor(at: $0, lines, side: true) },
+        lineRow: { DiffRows.lineRow(of: $0, lines, side: true) })
+    }
+  }
+
+  func assertPositionsFollowTheLeftLines(
+    left: [SideItem], right: [SideItem], _ label: String, anchor: (LineRow) -> DiffRows.Anchor,
+    lineRow: (DiffRows.Anchor) -> LineRow
+  ) {
+    assertPositionsRoundTrip(right.compactMap(\.row), label, anchor: anchor, lineRow: lineRow)
+    for case (.row(let old, _), .row(let new, _)) in zip(left, right) where old.source == nil {
+      XCTAssertEqual(
+        anchor(new.position), DiffRows.Anchor(line: old.line, added: 0), "\(label) \(new)")
+    }
   }
 
   func assertPositionsRoundTrip(

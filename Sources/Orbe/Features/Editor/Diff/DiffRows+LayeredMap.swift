@@ -7,7 +7,7 @@ extension DiffRows {
     let side: Bool
 
     init(_ layers: LayeredCorrespondence, side: Bool) {
-      segments = side ? layers.segments : layers.remainders
+      segments = layers.remainders
       self.side = side
     }
 

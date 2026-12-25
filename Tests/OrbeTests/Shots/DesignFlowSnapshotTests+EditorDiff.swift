@@ -97,7 +97,8 @@ extension DesignFlowSnapshotTests {
 
   func testEditorDiffCharacters() throws {
     let stage = try DiffStage(
-      queries: queriesRoot, scene: EditorDiffFixtures.charactersScene(queriesRoot:in:))
+      queries: queriesRoot, scene: EditorDiffFixtures.charactersScene(queriesRoot:in:),
+      height: 720)
     defer { stage.close() }
     let dark = { stage.window.appearance = NSAppearance(named: .darkAqua) }
     let light = { stage.window.appearance = NSAppearance(named: .aqua) }
@@ -133,7 +134,8 @@ extension DesignFlowSnapshotTests {
 
   func testEditorDiffSingleLine() throws {
     let stage = try DiffStage(
-      queries: queriesRoot, scene: EditorDiffFixtures.charactersScene(queriesRoot:in:))
+      queries: queriesRoot, scene: EditorDiffFixtures.charactersScene(queriesRoot:in:),
+      height: 720)
     defer { stage.close() }
     let dark = { stage.window.appearance = NSAppearance(named: .darkAqua) }
     let light = { stage.window.appearance = NSAppearance(named: .aqua) }
@@ -183,12 +185,13 @@ private final class DiffStage {
   init(
     queries: URL,
     scene make: @MainActor (URL, URL) throws -> EditorDiffFixtures.Scene =
-      EditorDiffFixtures.scene(queriesRoot:in:)
+      EditorDiffFixtures.scene(queriesRoot:in:),
+    height: CGFloat = 520
   ) throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     scene = try make(queries, TestScratch.caseDir)
     window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 1100, height: 520), styleMask: [.borderless],
+      contentRect: NSRect(x: 0, y: 0, width: 1100, height: height), styleMask: [.borderless],
       backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: .darkAqua)
     window.contentView = scene.pane
