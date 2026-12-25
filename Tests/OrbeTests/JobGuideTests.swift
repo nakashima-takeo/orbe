@@ -148,18 +148,14 @@ final class JobGuideTests: OrbeTestCase {
   private static func jobIssues(_ fields: JobFields) throws -> [JobDefinitionIssue] {
     let job: JobFields = ["id": "job", "steps": [JobStoreTests.command("a")]]
     let json = try JSONSerialization.data(withJSONObject: job.merging(fields) { $1 })
-    do { _ = try JobDefinition(json: json) } catch let error as JobDefinitionError {
-      return error.issues
-    }
+    do { _ = try JobDefinition(json: json) } catch { return error.issues }
     return []
   }
 
   private static func calendarIssues(_ fields: JobFields) throws -> [JobDefinitionIssue] {
     let calendar: JobFields = ["id": "calendar"]
     let json = try JSONSerialization.data(withJSONObject: calendar.merging(fields) { $1 })
-    do { _ = try JobCalendarDefinition(json: json) } catch let error as JobDefinitionError {
-      return error.issues
-    }
+    do { _ = try JobCalendarDefinition(json: json) } catch { return error.issues }
     return []
   }
 
