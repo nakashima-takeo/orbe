@@ -1,3 +1,4 @@
+import Darwin
 import OrbeSessionLog
 import OrbeTestSupport
 import XCTest
@@ -220,5 +221,37 @@ final class OrbeMcpProcessTests: OrbeTestCase {
     XCTAssertTrue(full.contains("\n1\n"), "scrollback:true は画面外へ流れた行を含む")
     XCTAssertGreaterThan(
       full.count, visible.count, "scrollback:true の方が長い（両者が同じなら真偽が効いていない）")
+  }
+
+  func testACutConnectionIsReportedAndTheBridgeKeepsAnswering() throws {
+    let path = TestIsolation.stateDir.appendingPathComponent("control.sock").path
+    let listener = try bindTemporaryUnixListener(at: path)
+    let isDone = LockedBox(false)
+    let hasStopped = DispatchSemaphore(value: 0)
+    Thread.detachNewThread {
+      while !isDone.get() {
+        var arrival = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+        if poll(&arrival, 1, 20) > 0 { Darwin.close(accept(listener, nil, nil)) }
+      }
+      hasStopped.signal()
+    }
+    defer {
+      isDone.set(true)
+      hasStopped.wait()
+      Darwin.close(listener)
+      unlink(path)
+    }
+    let bridge = try startMcpSession()
+
+    for size in [10, 2_000_000] {
+      let reply = try bridge.call(
+        "send_text",
+        ["tabId": .number(1), "text": .string(String(repeating: "x", count: size))])
+      XCTAssertTrue(reply.isError)
+      XCTAssertTrue(reply.text.hasPrefix("connection closed "), "\(size): \(reply.text)")
+      XCTAssertTrue(reply.text.contains("Orbe may have quit"), "\(size): \(reply.text)")
+    }
+
+    _ = try bridge.awaitResult(of: bridge.send("ping"))
   }
 }
