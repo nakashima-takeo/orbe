@@ -4,19 +4,14 @@ import SwiftUI
 enum WorktreePaletteFieldKeys {
   static func handle(_ press: KeyInput, model: WorktreePaletteModel) -> KeyPress.Result {
     switch model.mode {
-    case .clean, .refresh:
-      return .ignored
-    case .list where press.key == .escape, .basePicker where press.key == .escape:
-      if !press.isRepeat { model.escape() }
-      return .handled
     case .list:
-      return switch model.activePane {
+      switch model.activePane {
       case .rail: rail(press, model)
       case .filter: filter(press, model)
       case .list: list(press, model)
       }
-    case .basePicker:
-      return basePicker(press, model)
+    case .basePicker: basePicker(press, model)
+    case .clean, .refresh: .ignored
     }
   }
 

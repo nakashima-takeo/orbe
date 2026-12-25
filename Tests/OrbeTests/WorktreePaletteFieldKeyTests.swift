@@ -6,14 +6,21 @@ import XCTest
 @MainActor
 final class WorktreePaletteFieldKeyTests: OrbeTestCase {
   private func send(
-    _ key: KeyEquivalent, _ modifiers: EventModifiers = [], repeating: Bool = false,
-    to model: WorktreePaletteModel,
+    _ key: KeyEquivalent, _ modifiers: EventModifiers = [], to model: WorktreePaletteModel,
     file: StaticString = #filePath, line: UInt = #line
   ) {
     XCTAssertEqual(
-      WorktreePaletteFieldKeys.handle(
-        KeyInput(key, modifiers: modifiers, isRepeat: repeating), model: model), .handled,
+      WorktreePaletteFieldKeys.handle(KeyInput(key, modifiers: modifiers), model: model), .handled,
       "握る（入力欄へ届けない）", file: file, line: line)
+  }
+
+  private func sendEscape(
+    repeating: Bool = false, to model: WorktreePaletteModel,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertEqual(
+      WorktreePaletteCardKeys.handle(KeyInput(.escape, isRepeat: repeating), model: model),
+      .handled, "カード側で esc を握る", file: file, line: line)
   }
 
   func testShiftTabCyclesTheBaseAndTabCyclesTheTarget() {
@@ -38,23 +45,23 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
     model.onDismiss = { dismissed += 1 }
 
     model.isPreparing = true
-    send(.escape, to: model)
+    sendEscape(to: model)
     XCTAssertEqual(dismissed, 0, "作成中は esc で閉じない")
 
     model.isPreparing = false
-    send(.escape, repeating: true, to: model)
+    sendEscape(repeating: true, to: model)
     XCTAssertEqual(dismissed, 0, "ロック解除直後の esc リピートでは閉じない")
 
     model.pendingActivation = .selection
-    send(.escape, to: model)
+    sendEscape(to: model)
     XCTAssertEqual(dismissed, 0, "預かり中も esc で閉じない")
 
     model.pendingActivation = nil
     model.focusRail()
-    send(.escape, repeating: true, to: model)
+    sendEscape(repeating: true, to: model)
     XCTAssertEqual(dismissed, 0, "左レールでも esc リピートでは閉じない")
 
-    send(.escape, to: model)
+    sendEscape(to: model)
     XCTAssertEqual(dismissed, 1, "左レールでの押し始め esc で閉じる")
   }
 
@@ -220,9 +227,9 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
       WorktreePaletteFieldKeys.handle(KeyInput(KeyEquivalent("a")), model: model), .ignored,
       "通常文字は入力欄へ通す")
 
-    send(.escape, repeating: true, to: model)
+    sendEscape(repeating: true, to: model)
     XCTAssertEqual(dismissed, 0, "絞り込みの札でも esc のリピートでは閉じない")
-    send(.escape, to: model)
+    sendEscape(to: model)
     XCTAssertEqual(dismissed, 1)
   }
 }
