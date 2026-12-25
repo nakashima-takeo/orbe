@@ -1,10 +1,6 @@
 import OrbeJobCore
 import XCTest
 
-/// カレンダーの定義の書式と検証。
-///
-/// 壊れると何が起きるか。書いた休業日・営業日・1 日の境界と違う日にジョブが動く。書き誤ったカレンダーが登録され、すべての
-/// workspace のジョブに影響する。
 final class JobCalendarDefinitionTests: XCTestCase {
   private func define(_ fields: Fields) throws -> JobCalendarDefinition {
     try JobCalendarDefinition(json: JSONSerialization.data(withJSONObject: fields))
@@ -34,7 +30,6 @@ final class JobCalendarDefinitionTests: XCTestCase {
     XCTAssertEqual(try define(["id": "always"]).calendar, JobCalendar())
   }
 
-  /// `TimeZone` の名前の一覧に無い名前も、指すタイムゾーンが決まれば書ける。
   func testTimeZoneNamesThatPointToOneZoneAreAccepted() throws {
     for name in ["Asia/Kolkata", "Etc/UTC", "US/Pacific", "UTC", "GMT"] {
       XCTAssertEqual(

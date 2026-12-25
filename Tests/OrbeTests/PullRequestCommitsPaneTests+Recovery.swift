@@ -5,10 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 共有 `CommitDetailStore`・タブ復帰の `showDiff` 直前同期・進行中 `.loading` の `bounds` 回復・`setRoot` の `lastReadyBounds` リセット。
 extension PullRequestCommitsPaneTests {
-  /// Changes のグラフと PR のコミットが同一 `CommitDetailStore` を共有し、Changes で読んだコミットを PR で再読込せず即利用でき、
-  /// Changes 側での再読込結果が PR のツリーと復帰後の保持一覧へ反映される。
   func testChangesGraphAndPullRequestCommitsShareCommitDetailStore() throws {
     let shallow = try makeShallowCloneWithLocalCommit()
     gitHub.base = shallow.base
@@ -24,7 +21,6 @@ extension PullRequestCommitsPaneTests {
     XCTAssertTrue(pane.scm.commitTree.details === pane.pullRequest.commitTree.details)
     XCTAssertTrue(pane.pullRequest.commitTree.details === pane.commitDetails)
 
-    // Changes グラフで localOid を先に読み込む。
     pane.switchScreen(.changes)
     pane.selectScmTab(.graph)
     pumpMain(
@@ -34,7 +30,6 @@ extension PullRequestCommitsPaneTests {
       "前提: Changes グラフで localOid が読み込まれる")
     let versionAfterChanges = pane.commitDetails.version
 
-    // PR コミットタブへ移ると、同じ localOid を再読込（version 増加）せずに即利用する。
     pane.switchScreen(.pullRequest)
     pane.selectPullRequestTab(.commits)
     pumpMain(
@@ -45,7 +40,6 @@ extension PullRequestCommitsPaneTests {
       }, "PR コミットタブが共有キャッシュから即表示する")
     XCTAssertEqual(pane.commitDetails.version, versionAfterChanges, "共有キャッシュ再利用で再読込しない")
 
-    // PR 側で浅い境界コミット boundaryOid を失敗させた後、unshallow して Changes 側から再読込する。
     let boundaryRow = try XCTUnwrap(
       hosted.panel.commitTree.layout.index[.commit(oid: shallow.boundaryOid)])
     hosted.panel.commitTree.click(boundaryRow, in: hosted.panel.commitTree.layout)
@@ -73,8 +67,6 @@ extension PullRequestCommitsPaneTests {
       pane.diffList?.files.map(\.path), ["second.txt"], "PR へ戻った直前の同期で保持一覧のファイル列が更新される")
   }
 
-  /// 裏タブ滞在中に更新された PR 概要一覧（ファイル追加・確認済み）と PR コミット一覧（失敗回復）は、
-  /// 隠れている間は同期を遅延し、タブ復帰時の `showDiff` 直前同期で最新化される。
   func testTabReturnSyncsBackgroundUpdatedOverviewAndCommitListsBeforePresent() throws {
     let shallow = try makeShallowCloneWithLocalCommit()
     gitHub.base = shallow.base
@@ -88,7 +80,6 @@ extension PullRequestCommitsPaneTests {
     pumpMain(until: { pane.diffList?.files.map(\.path) == ["second.txt"] }, "前提: PR 概要一覧が出る")
     let overviewList = try XCTUnwrap(pane.diffList)
 
-    // コミットタブへ移り、失敗状態の保持コミット一覧を作っておく。
     pane.selectPullRequestTab(.commits)
     pumpMain(
       until: {
@@ -98,21 +89,18 @@ extension PullRequestCommitsPaneTests {
     let commitList = try XCTUnwrap(pane.diffList)
     XCTAssertEqual(commitList.files, [])
 
-    // コミットタブ滞在中に PR のファイル追加と確認済み変更を起こす。
     gitHub.files = ["second.txt", "local.txt"]
     state.reload()
     pumpMain(until: { state.content?.files.count == 2 }, "裏で PR ファイルが 2 件へ増える")
     state.setViewed(true, paths: ["second.txt"])
     XCTAssertEqual(overviewList.files.map(\.path), ["second.txt"], "裏の PR 概要一覧は復帰まで同期しない")
 
-    // 変更ファイルタブへ戻ると、showDiff 直前同期でファイル列と確認済み折りたたみが最新化される。
     pane.selectPullRequestTab(.files)
     XCTAssertTrue(pane.diffList === overviewList)
     XCTAssertEqual(overviewList.files.map(\.path), ["local.txt", "second.txt"])
     let secondKey = try XCTUnwrap(overviewList.files.first { $0.path == "second.txt" })
     XCTAssertTrue(overviewList.isCollapsed(secondKey), "確認済みファイルが畳まれる")
 
-    // 変更ファイルタブ滞在中に unshallow + refresh で裏の失敗コミットを回復させる。
     XCTAssertTrue(
       GitRunner.shared.runSync(["fetch", "-q", "--unshallow"], cwd: shallow.path).isSuccess)
     hosted.panel.refresh()
@@ -127,8 +115,6 @@ extension PullRequestCommitsPaneTests {
     XCTAssertEqual(commitList.files.map(\.path), ["second.txt"], "タブ復帰直前の同期でファイル列が揃う")
   }
 
-  /// `bounds` が新たな `(state, ends)` で `.ready` へ遷移したとき、進行中（`.loading`）の PR コミットも新世代で自動再起動し、
-  /// 読み終えたファイル列がコミット一覧へ反映される。
   func testBoundsReadyRestartsInFlightLoadingCommit() throws {
     let gate = try makeGatedPartialPullRequestClone()
     addTeardownBlock { gate.release() }
@@ -142,7 +128,6 @@ extension PullRequestCommitsPaneTests {
     let state = try XCTUnwrap(hosted.panel.state)
     pumpMain(until: { state.diffEnds != nil }, "前提: 初期 bounds が (base, base) で ready")
 
-    // コミットタブを開いて第 1 世代を .loading のまま upload-pack ゲートで止める。
     pane.selectPullRequestTab(.commits)
     pumpMain(
       until: {
@@ -150,7 +135,6 @@ extension PullRequestCommitsPaneTests {
           && FileManager.default.fileExists(atPath: gate.started)
       }, "前提: 第 1 世代が .loading で待機に入る")
 
-    // 本物の upload-pack を有効化し、head 更新による新 (state, ends) の .ready 遷移で新世代を再起動させる。
     FileManager.default.createFile(atPath: gate.useReal, contents: Data())
     gitHub.head = gate.commitOid
     state.reload()
@@ -161,8 +145,6 @@ extension PullRequestCommitsPaneTests {
       }, "新 bounds .ready 遷移で進行中 .loading が再起動して成功する")
   }
 
-  /// `setRoot` で `lastReadyBounds` がリセットされ、別ルートを経由して同一 PR・同一両端へ戻った新 `commitDetails` でも
-  /// 未完了コミットの自動再読込が 1 回だけ再発火する（2 回目の同一両端通知では重複発火しない）。
   func testSetRootResetsLastReadyBoundsSoSamePullRequestReloadsIncomplete() throws {
     let repoA = try TempGitRepo()
     let baseA = repoA.head()
@@ -190,7 +172,6 @@ extension PullRequestCommitsPaneTests {
     let pane = hosted.pane
     let state = try XCTUnwrap(hosted.panel.state)
     pumpMain(until: { state.diffEnds != nil }, "前提: rootA で bounds ready が記録される")
-    // rootA 復帰時の beginWatching による同期 startReading() を抑止し、明示通知で再発火を観察する。
     state.beginWatching()
     addTeardownBlock { MainActor.assumeIsolated { state.endWatching() } }
 
@@ -219,8 +200,6 @@ extension PullRequestCommitsPaneTests {
     XCTAssertEqual(
       pane.commitDetails.version, versionBeforeSecond, "記録済みとなった同一 (state, ends) では重複再発火しない")
   }
-
-  // MARK: - 補助
 
   private struct ShallowRepo {
     let path: String

@@ -1,7 +1,6 @@
 import OrbeJobCore
 import XCTest
 
-/// 1 つの定義の検証——受け付ける綴りと、拒否する書き誤りの場所。
 extension JobDefinitionTests {
   func testAllMistakesAreReturnedAtOnce() throws {
     let issues = try Fixture.issues(
@@ -14,10 +13,8 @@ extension JobDefinitionTests {
           ],
         ],
         steps: [
-          // `kind` が分からなければ、`run` を受け付けるかどうかも分からない。
           ["id": "a", "kind": "script", "run": "npm test"],
           Fixture.command("b", ["timeoutSeconds": "60", "when": "1 +"]),
-          // 読めなかったステップへの参照は、誤りに数えない。
           Fixture.command("c", ["dependsOn": ["a"], "dependson": ["a"]]),
         ]))
     XCTAssertEqual(
@@ -30,7 +27,6 @@ extension JobDefinitionTests {
     XCTAssertTrue(unknown.reason.contains("dependsOn"), unknown.reason)
   }
 
-  /// 登録済みの定義が読めなくならないよう、綴りは変えない。
   func testEveryDocumentedSpellingIsAccepted() throws {
     func after(_ fields: Fields) -> Fields {
       Fixture.job(steps: [
@@ -103,7 +99,6 @@ extension JobDefinitionTests {
         ["kind": "watchCommand", "shell": "ls", "intervalSeconds": 9, "on": "succeeded"],
         ".intervalSeconds"
       ),
-      // 予定の起動は、規則そのもので絞る。
       (
         [
           "kind": "schedule", "cooldownSeconds": 60,
@@ -124,7 +119,6 @@ extension JobDefinitionTests {
         ])), [])
   }
 
-  /// `Date` の読み取りは、2 月 30 日を 3 月 2 日へ繰り越すので、書いた人が気づかないまま、違う日時に起動する。
   func testATimeThatDoesNotExistIsNotReadAsAnotherTime() throws {
     try assertTriggersRejected(
       ["2026-02-30T09:00:00+09:00", "2026-12-23T25:00:00+09:00", "2026-12-23T09:00:00+09:60"].map {
@@ -135,7 +129,6 @@ extension JobDefinitionTests {
       })
   }
 
-  /// `default` の配列は、外側のオブジェクト 3 つの中にある。深い入れ子を読むと、スタックがあふれて Orbe ごと終了する。
   func testJSONNestedDeeperThan64LevelsIsRejected() throws {
     func define(_ levels: Int) throws -> JobDefinition {
       let list = String(repeating: "[", count: levels) + String(repeating: "]", count: levels)
@@ -148,10 +141,8 @@ extension JobDefinitionTests {
     }
     XCTAssertNoThrow(try define(61))
     XCTAssertThrowsError(try define(62))
-    // 513 段目を開く括弧で終わる JSON を渡すと、`JSONDecoder` が異常終了する。
     let unclosed = String(repeating: "[", count: 513)
     XCTAssertThrowsError(try JobDefinition(json: Data(unclosed.utf8)))
-    // 文字列の中の括弧は数えない。文字列の中の閉じる括弧まで数えると、同じ 513 段目を見逃す。
     let closing = String(repeating: "]", count: 513)
     XCTAssertThrowsError(
       try JobDefinition(json: Data("[\"\(closing)\",\(unclosed.dropFirst())".utf8)))
@@ -178,7 +169,6 @@ extension JobDefinitionTests {
     ])
     XCTAssertEqual(
       try Fixture.places(Fixture.job(["harness": ["approvalPolicy": "auto"]])), ["harness"])
-    // 空の配列は、省略と同じ。
     XCTAssertEqual(
       try Fixture.places(
         Fixture.job(steps: [Fixture.command("a", ["args": [], "dependsOn": []])])), [])
@@ -198,7 +188,6 @@ extension JobDefinitionTests {
     ])
   }
 
-  /// 前の実行もリソースも待たないジョブでは、待つ時間の上限が効かない。
   func testAWaitTimeoutNeedsSomethingToWaitFor() throws {
     func places(_ fields: Fields, step: Fields = [:]) throws -> [String] {
       try Fixture.places(
@@ -231,7 +220,6 @@ extension JobDefinitionTests {
       ["triggers[1].id", "steps[2].id"])
   }
 
-  /// きっかけは、パラメータの値を渡せない。
   func testParamsOfATriggeredJobNeedDefaults() throws {
     let params: Fields = ["branch": ["description": "対象のブランチ"], "limit": ["default": "5"]]
     XCTAssertEqual(try Fixture.places(Fixture.job(["params": params])), [])

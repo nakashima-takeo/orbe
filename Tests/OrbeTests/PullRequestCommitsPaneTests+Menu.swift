@@ -5,9 +5,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// PR のコミットの行と、PR の画面の差分の右クリックのメニュー。
 extension PullRequestCommitsPaneTests {
-  /// PR のコミットは PR のリポジトリのページを開ける。手元で未 push の最新のコミットでも、取り消しは出ない。
   func testPullRequestCommitsOpenTheirPageAndAreNeverUndone() throws {
     let repo = try TempGitRepo()
     gitHub.base = repo.head()
@@ -39,7 +37,6 @@ extension PullRequestCommitsPaneTests {
     XCTAssertEqual(opened.map(\.absoluteString), ["https://github.com/me/r/commit/\(commit)"])
   }
 
-  /// 「変更ファイル」タブでも「コミット」タブでも、差分の本文では編集の項目だけが出て、ファイルの見出しでは何も出ない。
   func testDiffsInBothTabsOfferOnlyTheEditingItems() throws {
     let repo = try TempGitRepo()
     gitHub.base = repo.head()
@@ -66,7 +63,6 @@ extension PullRequestCommitsPaneTests {
     }
   }
 
-  /// 先頭のファイルの差分の、本文の 1 行目を右クリックして出るメニュー（出なければ nil）。
   private func rightClickFirstLine(_ list: EditorDiffList) throws -> NSMenu? {
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
     stack.place.view.pasteboard = AppPasteboard.current
@@ -82,7 +78,6 @@ extension PullRequestCommitsPaneTests {
     return rightClick(stack.place.view, at: point)
   }
 
-  /// 先頭のファイルの見出しのパスを右クリックして出るメニュー（出なければ nil）。
   private func rightClickHeader(_ list: EditorDiffList) throws -> NSMenu? {
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
     let header = try XCTUnwrap(list.header(of: try XCTUnwrap(list.files.first)))

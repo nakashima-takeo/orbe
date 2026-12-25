@@ -1,8 +1,6 @@
 import Foundation
 
 extension String {
-  /// Unicode 正準等価（`String.==`）ではなく UTF-8 バイト列の厳密一致（NFC と NFD を区別）。
-  /// 連続 UTF-8 ストレージ同士はポインタ一致の O(1) 短絡と `memcmp` で比較する。
   public func utf8Equals(_ other: String) -> Bool {
     let fast: Bool?? = utf8.withContiguousStorageIfAvailable { lhs in
       other.utf8.withContiguousStorageIfAvailable { rhs in
@@ -19,7 +17,6 @@ extension String {
   }
 }
 
-/// Optional 文字列の UTF-8 バイト列厳密一致。
 public func utf8Equal(_ lhs: String?, _ rhs: String?) -> Bool {
   switch (lhs, rhs) {
   case (nil, nil): true
@@ -28,7 +25,6 @@ public func utf8Equal(_ lhs: String?, _ rhs: String?) -> Bool {
   }
 }
 
-/// 二重 Optional 文字列（未取得 `nil` と版不在 `.some(nil)` の区別）の UTF-8 バイト列厳密一致。
 public func utf8Equal(_ lhs: String??, _ rhs: String??) -> Bool {
   switch (lhs, rhs) {
   case (nil, nil): true

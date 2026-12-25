@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスの 0 ターン目ドラフト・初回接続中・初回接続失敗の静止画（Dark / Light ペア）。
 extension DesignGallerySnapshotTests {
   func renderHarnessDraftSnapshots(size: NSSize, dir: URL) throws {
     try writePNG(

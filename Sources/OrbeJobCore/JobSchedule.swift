@@ -1,21 +1,15 @@
 import Foundation
 
-/// ジョブの予定（規則 1 つ）。検査を通った規則からしか作れない。
 public struct JobSchedule: Equatable, Sendable {
   public enum Rule: Equatable, Sendable {
-    /// 運用日で数える。
     case businessDays(BusinessDays, at: Set<TimeOfDay>)
-    /// 暦の日付で照合する。
     case dates(DateRule, onClosedDay: ClosedDayPolicy)
-    /// `from` を最初の刻みとして、一定の経過時間で数える。
     case interval(minutes: Int, from: Date, onClosedDay: ClosedDayPolicy)
   }
 
   public enum BusinessDays: Equatable, Sendable {
     case every
-    /// 月初から数えて N 番目の営業日。無い月には起動しない。
     case nth(Int)
-    /// 月の最後の営業日。
     case last
   }
 
@@ -25,12 +19,10 @@ public struct JobSchedule: Equatable, Sendable {
     case cron(CronExpression)
   }
 
-  /// 休業日に当たった回の扱い。
   public enum ClosedDayPolicy: String, CaseIterable, Sendable {
     case skip, nextBusinessDay, previousBusinessDay, runAnyway
   }
 
-  /// 間隔の起点は、秒を切り捨てて持つ。
   public let rule: Rule
 
   public init(_ rule: Rule) throws(ScheduleError) {
@@ -87,6 +79,5 @@ public enum ScheduleError: Error, Equatable, Sendable {
   case dayOfMonthOutOfRange(Int)
   case businessDayOutOfRange(Int)
   case intervalOutOfRange(minutes: Int)
-  /// 翌営業日・前営業日へ振り替える間隔が、1 日の整数倍でない。
   case shiftedIntervalNotWholeDays(minutes: Int)
 }

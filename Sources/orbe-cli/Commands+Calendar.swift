@@ -1,8 +1,6 @@
 import Foundation
 import OrbeJobCore
 
-// `orb calendar <操作>`。ジョブの予定が使う、営業日と休業日のカレンダー。
-
 let calendarUsageLines = [
   "orb calendar list [--json]",
   "orb calendar get <calendar> [--json]",

@@ -9,9 +9,6 @@ private struct MixedBackgroundFixture {
   let live: WorkspaceTab
 }
 
-/// 背景 workspace が live / dormant タブ混在になったときの投影。注意喚起と常時集計が workspace 全体
-/// ではなく発信元タブの現在状態に従うこと、および表示中の workspace パレット行が chrome ストリップと
-/// 同じ契機で実状態へ追随することを固定する。
 extension WindowControllerReportAgentTests {
   private func makeControllerAndMixedBackground() throws -> MixedBackgroundFixture {
     let dormantAgent = TabState(
@@ -103,8 +100,6 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(item.live.rollup.map(\.count), [1])
   }
 
-  /// 素シェルの背景 materialize は `agentSlot` を動かさないため、materialize 自身が chrome 更新を
-  /// 要求しないと表示中パレットの減光が解けない（契機の穴）。
   func testBackgroundPlainShellSpawnLiftsRowDimmingWhilePaletteIsOpen() throws {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -129,7 +124,7 @@ extension WindowControllerReportAgentTests {
       try XCTUnwrap(wc.model.workspacePalette?.items.first { $0.index == index }).live
     }
     XCTAssertTrue(try live().dormant, "前提: 配下のタブを一度も起こしていない")
-    wc.flushChrome()  // 以降の追随が spawn 自身の chrome 要求だけで起きることを見るため dirty を落とす
+    wc.flushChrome()
 
     _ = try wc.controlSpawn(workspaceId: sleeping.id, cwd: nil, command: nil).get()
     wc.flushChrome()
@@ -138,15 +133,13 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(try live().rollup.map(\.state), ["dormant"], "未消費チケットは残る")
   }
 
-  /// 表示中の追随は現在値だけの差し替えで、構造の再読込ではない。詳細メニューへ潜っている間に
-  /// 報告が届いても一覧へ引き戻さず（＝選んだ対象と打ちかけの操作を奪わず）、戻ると最新のチップが出る。
   func testOpenWorkspacePaletteSubmenuSurvivesAgentStateChange() throws {
     let fixture = try makeControllerAndMixedBackground()
     let wc = fixture.wc
     wc.showWorkspacePalette()
     let palette = try XCTUnwrap(wc.model.workspacePalette)
     let index = try XCTUnwrap(wc.workspaces.firstIndex { $0 === fixture.workspace })
-    palette.render.onDown()  // 起源 "main" の次＝背景の "mixed" 行
+    palette.render.onDown()
     XCTAssertTrue(palette.render.onRight(), "詳細メニューへ潜る")
     XCTAssertEqual(palette.render.breadcrumb, "‹ mixed")
 
@@ -156,7 +149,7 @@ extension WindowControllerReportAgentTests {
 
     XCTAssertEqual(palette.render.breadcrumb, "‹ mixed", "追随は詳細メニューから引き戻さない")
 
-    palette.goBack()  // ← で一覧へ
+    palette.goBack()
     let item = try XCTUnwrap(palette.items.first { $0.index == index })
     XCTAssertEqual(
       item.live.rollup.map(\.state), ["working", "dormant"], "戻った一覧に最新のチップが出る")

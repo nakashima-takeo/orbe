@@ -3,19 +3,10 @@ import XCTest
 
 @testable import Orbe
 
-/// PR の中身の読み取り（`GitHubCLI.pullRequestContent`）と確認済みの書き込み（`GitHubCLI.setViewed`）。PATH に偽の `gh` を
-/// 置いて本物の子プロセスで測る。
-///
-/// 壊れると何が起きるか: コミットや変更ファイルが 100 件で切れ、欠けた一覧が全件として返る。読んでいる間に push が
-/// あると、古い一覧と新しい一覧が混ざった中身が出る。途中のページの失敗で半分の一覧が出る。確認済みの書き込みが一部だけ
-/// 通ったとき、どのパスが通らなかったかを呼び出し側が知れず、元に戻せない。
 final class GitHubCLIPullRequestTests: OrbeTestCase {
   private var dir: URL!
   private let id = GitHubItemID(repo: "o/2048", number: 7)!
 
-  /// 偽 `gh`。問い合わせを種類（`first`・`commits-<カーソル>`・`files-<カーソル>`・`viewed`）に分けて `calls.log` に残し、
-  /// 中身は種類ごとのファイル（n 回目の呼び出しは `<種類>.<n>` があればそれ）から返す。`<種類>.exit` があればその終了コード
-  /// で終わり、`<種類>.stderr` を標準エラーへ出す。`viewed` はパスごとの別名に答え、`reject` に書かれたパスだけ失敗にする。
   override func setUpWithError() throws {
     dir = TestScratch.caseDir.appendingPathComponent("orbe-gh-pr-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -103,7 +94,6 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
       + #""additions":\#(lines.0),"deletions":\#(lines.1)}"#
   }
 
-  /// 1 ページ目。コミットの列には総数（`commitCount`）を足す。
   private func firstPage(
     head: String = "h1", commits: String, files: String, author: String = #"{"login":"me"}"#,
     commitCount: Int = 1
@@ -132,9 +122,6 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
     return result
   }
 
-  /// 続きのページを最後まで読むと、PR の値と全件のコミット・変更ファイルが揃う。確認済みは「確認済み」だけが真で、後の push で
-  /// 外れたもの（DISMISSED）は偽。Orbe が知らない変化の種類は「変更」として読み、一覧ごと読めなくしない。変更ファイルごとの
-  /// 追加と削除の行数は、GitHub が数えた値のまま。
   func testEveryPageIsReadIntoOneContent() throws {
     try serve(
       "first",
@@ -178,9 +165,6 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
       ])
   }
 
-  /// owner・name・カーソル・PR の ID・パスは文字列のまま（`-f`）渡す——`-F` は数字だけの名前を整数に変えて PR を読めなく
-  /// し、`@` で始まるパスをファイルの中身に置き換える。ホストは認証確認と同じ github.com を名指しする。この渡し方は、中身の読みとレビューの
-  /// やりとりの読みと、レビューとチェックの結果の読みで同じ。
   func testValuesArePassedAsStringsToGitHubDotCom() throws {
     let read = GitHubPullRequestQuery.firstPageArguments(id)
     let write = GitHubViewedMutation.arguments(true, paths: ["@a", "2048"], pullRequest: "PR_1")
@@ -201,7 +185,6 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
     }
   }
 
-  /// ページの間に push があれば（続きのページが答える PR の先頭のコミット `headRefOid` が 1 ページ目と違えば）、最初から読み直して新しい時点の中身だけを返す。
   func testAPushBetweenPagesRereadsFromTheStart() throws {
     try serve(
       "first.1",
@@ -220,7 +203,6 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
     XCTAssertEqual(calls("first"), 2)
   }
 
-  /// 読み直しても動き続けるなら、混ざった中身を返さずに失敗する（読み直しは 1 回まで）。
   func testAPullRequestThatKeepsMovingFails() throws {
     try serve(
       "first",
@@ -231,7 +213,6 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
     XCTAssertEqual(calls("first"), 2)
   }
 
-  /// 途中のページの失敗は全体の失敗（半分の一覧を返さない）で、失敗の種類つき。
   func testAFailedPageFailsTheWholeRead() throws {
     try serve(
       "first",
@@ -242,7 +223,6 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
     XCTAssertEqual(read(), .failure(.unreachable))
   }
 
-  /// クエリはコミットの `parents{totalCount}` を要求し、親が 2 つ以上なら `isMerge == true`、1 つや欠落 JSON では `false` になる。
   func testCommitParentsDetermineIsMergeAndMissingParentsDefaultsFalse() throws {
     let firstQuery = GitHubPullRequestQuery.firstPageArguments(id).joined(separator: " ")
     let nextQuery = GitHubPullRequestQuery.nextPageArguments(
@@ -281,7 +261,6 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
     return result
   }
 
-  /// 1 回の問い合わせで一部だけ通ったら、通ったパスと失敗の種類を返す。確認済みを外すときは、外す書き込み（`unmarkFileAsViewed`）を送る。
   func testAPartlyFailedWriteTellsWhichPathsPassed() throws {
     try serve("reject", "b\n")
 
@@ -294,7 +273,6 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
     XCTAssertFalse(log.contains(" markFileAsViewed") || log.contains(":markFileAsViewed"))
   }
 
-  /// 件数が多ければ 50 件ごとに分けて順に送り、失敗した回より後の回は送らない。
   func testManyPathsAreSplitAndStopAtTheFirstFailedQuery() throws {
     let paths = Set((0..<120).map { "p\($0)" })
     XCTAssertEqual(setViewed(true, paths), GitHubViewedWrite(written: paths, failure: nil))

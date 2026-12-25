@@ -1,6 +1,5 @@
 import Foundation
 
-/// JSON の値。数は 10 進で持つ（`Double` では、外部サービスの ID のような大きな整数の桁が落ちる）。
 public enum JSONValue: Hashable, Sendable {
   case null
   case bool(Bool)
@@ -24,13 +23,11 @@ extension JSONValue: Encodable {
   }
 }
 
-/// `JSONDecoder` に読ませる形。`JSONValue` を `Decodable` にすると、深さを調べない読み方が、どこからでもできるようになる。
 private struct DecodedValue: Decodable {
   let value: JSONValue
 
   init(from decoder: Decoder) throws {
     let container = try decoder.singleValueContainer()
-    /// 種類が違えば nil。種類は合うのに読めない値の誤りは、そのまま投げる。
     func decode<T: Decodable>(_ type: T.Type) throws -> T? {
       do { return try container.decode(type) } catch DecodingError.typeMismatch { return nil }
     }
@@ -53,10 +50,8 @@ private struct DecodedValue: Decodable {
   }
 }
 
-/// JSON の数を `Decimal` にできない。
 private struct UnreadableNumber: Error {}
 
-/// JSON を読めない理由。
 public enum JSONReadError: Error {
   case malformed, nestedTooDeep, numberOutOfRange
 
@@ -70,18 +65,11 @@ public enum JSONReadError: Error {
 }
 
 extension JSONValue {
-  /// 配列とオブジェクトの入れ子の上限。読むときも書き出すときも、1 段ごとに呼び出しが重なり、深い値では、メイン以外のスレッドの
-  /// スタックがあふれる。
   static let longestNest = 64
 
-  /// 制御 API の要求と応答が、値の外側に加える入れ子の段数の上限。書き出し（`JobBundle`）に入れた定義が、いちばん深い
-  /// （`{"params":{"bundle":…}}`）。
   public static let messageNest = 2 + JobBundle.nest
 
-  /// 外から届いた JSON を読む。`JSONDecoder` には、512 段を超える入れ子で異常終了する入力があるので、先に深さを調べる。
-  /// `outerNest` は、値を包む封筒の段数。その分だけ、入れ子の上限を増やす。
   public init(json: Data, outerNest: Int = 0) throws(JSONReadError) {
-    // UTF-16 と UTF-32 の JSON は、必ず 0 のバイトを含む。`JSONDecoder` はどちらも読むので、除かないと、次の走査と読み方がずれる。
     guard !json.contains(0) else { throw .malformed }
     let structure = Self.outsideStrings(json)
     var nest = 0
@@ -94,13 +82,11 @@ extension JSONValue {
       guard nest <= Self.longestNest + outerNest else { throw .nestedTooDeep }
     }
     do { self = try JSONDecoder().decode(DecodedValue.self, from: json).value } catch {
-      // `01` のような書き誤りも、範囲外の数と同じ誤りで届く。
       throw error is UnreadableNumber && Self.hasOnlyWellFormedNumbers(structure)
         ? .numberOutOfRange : .malformed
     }
   }
 
-  /// 文字列を除いた残り。入れ子の括弧と数は、ここにだけある。
   private static func outsideStrings(_ json: Data) -> [UInt8] {
     var rest: [UInt8] = []
     var isInString = false
@@ -127,7 +113,6 @@ extension JSONValue {
     }
   }
 
-  /// 配列とオブジェクトの入れ子が、`levels` 段に収まるか。
   func fits(_ levels: Int = longestNest) -> Bool {
     switch self {
     case .null, .bool, .number, .string: true
@@ -136,14 +121,12 @@ extension JSONValue {
     }
   }
 
-  /// 入れ子が上限を超え、保存しても読み戻せない。
   public var isNestedTooDeep: Bool { !fits() }
 
   public subscript(_ key: String) -> JSONValue? {
     if case .object(let fields) = self { fields[key] } else { nil }
   }
 
-  /// 1 行の JSON。
   public var compactText: String { text(formatted: []) }
 
   public var indentedText: String { text(formatted: .prettyPrinted) }
@@ -156,7 +139,6 @@ extension JSONValue {
     return text
   }
 
-  /// 文字列へ埋め込む形。
   var embeddedText: String {
     if case .string(let text) = self { return text }
     return compactText

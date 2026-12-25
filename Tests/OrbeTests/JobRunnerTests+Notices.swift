@@ -4,12 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 利用者への知らせと、開く会話の選び方。
 extension JobRunnerTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// 知らせるかどうかは、最初に起動したジョブの `notify` で決まる。
-  /// 呼ばれたジョブの `notify` では、増えも減りもしない。
   func testNoticesFollowTheNotifySettingOfTheOutermostJob() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()
@@ -47,8 +44,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 確認待ちになるたびに、1 回ずつ知らせる。
-  /// 確認待ちも結果も、保存できるまで知らせず、保存し直しても 1 回だけ知らせる。
   func testEveryWaitAndTheSavedResultAreNoticedOnce() throws {
     try Support.stageBundledOrbeMcp()
     openRunner(isTimed: true)
@@ -88,8 +83,6 @@ extension JobRunnerTests {
     XCTAssertEqual(noticed.take(), ["完了 job"])
   }
 
-  /// Orbe を開き直しても、前に知らせたことは繰り返さず、閉じたために中断になった実行も知らせない。
-  /// 開き直した後に動き出した実行のことは知らせる。
   func testReopeningNoticesOnlyWhatHappensAfterward() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()
@@ -114,7 +107,6 @@ extension JobRunnerTests {
     XCTAssertEqual(before.notices + after.notices, ["確認待ち asking"])
   }
 
-  /// 呼んだ先も含めて、確認待ち・失敗したステップ・最後に終わったものの順に選ぶ。
   func testTheConversationThatNeedsTheUserMostComesFirst() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()
@@ -144,7 +136,6 @@ extension JobRunnerTests {
     XCTAssertThrowsError(try steps("none"))
   }
 
-  /// 確認待ちが 2 つあるときは、受け付けた順ではなく、待ち始めた順に並べる。
   func testTheLongestWaitComesFirst() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()
@@ -174,7 +165,6 @@ extension JobRunnerTests {
       })
   }
 
-  /// 成功で完了した実行では、許した失敗の会話を先に開かない。失敗した実行と、ステップを指定したときは先に開く。
   func testAnAllowedFailureDoesNotComeFirstInACompletedRun() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()

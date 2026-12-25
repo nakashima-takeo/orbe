@@ -4,32 +4,20 @@ import XCTest
 
 @testable import Orbe
 
-/// 登録したジョブのコマンドが本当に動き、結果が後のステップへ渡り、決めたとおりに止まること。製品の `JobRunner`・ジョブ DB・シェルで
-/// 動かし、保存された実行と、コマンドが残したものを見る。
-///
-/// 壊れると何が起きるか: 失敗したコマンドが成功と記録される。止めたはずのコマンドが、画面のどこにも出ないまま動き続ける。同時に動いては
-/// いけないジョブが同時に動く。アプリの終了や強制終了の後に、待っていたジョブが失われるか、リソースを塞いだまま二度と動かなくなる。
-/// 無関係なプロセスを止める。
 @MainActor
 final class JobRunnerTests: OrbeTestCase {
   nonisolated static let workspace = JobStoreTests.workspace
 
   let clock = ManualClock()
   lazy var timers = clock.makeTimers()
-  /// ワークスペースのフォルダ。
   lazy var folders = [Self.workspace: TestScratch.caseDir.path]
-  /// 開いているタブと、未保存の文書。
   var windowUsage = WorktreeUsage()
-  /// Mac のタイムゾーン。
   var localTimeZone = TimeZone.gmt
   lazy var harness = Self.fakeHarness()
-  /// macOS が Orbe の動きを抑えるのを、止めている間だけある。
   weak var activity: NSObject?
-  /// 開いた順。閉じたものも含む。
   var runners: [JobRunner] = []
   var runner: JobRunner { runners[runners.count - 1] }
 
-  /// テストの成否によらず、起動したコマンドと会話を残さない。
   override func tearDown() {
     for runner in runners { runner.closeAndStop() }
     pumpMain(
@@ -40,8 +28,6 @@ final class JobRunnerTests: OrbeTestCase {
     harness.finalizeForTermination()
     super.tearDown()
   }
-
-  // MARK: - 結果の受け渡し
 
   func testResultsAndArtifactsReachLaterStepsAndCalledJobs() throws {
     openRunner()
@@ -81,7 +67,6 @@ final class JobRunnerTests: OrbeTestCase {
     XCTAssertEqual(called.result("c")?.output, "[1,2]|art")
   }
 
-  /// 実行の場所は、最初のステップが始まるときに決まる。場所を書かないジョブは、呼ばれると、呼んだ側の場所で動く。
   func testACalledJobRunsWhereItsCallerRunsUnlessItNamesAPlace() throws {
     openRunner()
     let gate = try CommandGate()
@@ -113,9 +98,6 @@ final class JobRunnerTests: OrbeTestCase {
     return try XCTUnwrap(realpath(path(name), nil).map { String(cString: $0) })
   }
 
-  // MARK: - 同時に動かさない
-
-  /// リソースは、登録した容量まで同時に使える。中断した実行の分は、プロセスが止まるまで空かない。
   func testAResourceIsFreedOnlyAfterTheCancelledProcessEnds() throws {
     openRunner()
     let gate = try CommandGate()
@@ -137,7 +119,6 @@ final class JobRunnerTests: OrbeTestCase {
     XCTAssertEqual(try [y, z].map { try ended($0).status }, [.succeeded, .succeeded])
   }
 
-  /// 順番待ちとリソースの空き待ちは、ほかに何も起きなくても、上限の時間で失敗になる。
   func testWaitingPastTheLimitFailsWithoutAnyOtherEvent() throws {
     openRunner()
     let gate = try CommandGate()
@@ -155,9 +136,6 @@ final class JobRunnerTests: OrbeTestCase {
     XCTAssertEqual(try stored(holder).status, .running)
   }
 
-  // MARK: - やり直し
-
-  /// 成功したステップは、呼んだ実行の中のものも含めて動かし直さず、その出力と成果物を使う。
   func testARerunContinuesFromTheFailedStep() throws {
     openRunner()
     let log = path("log")
@@ -192,7 +170,6 @@ final class JobRunnerTests: OrbeTestCase {
     XCTAssertEqual(try String(contentsOfFile: log, encoding: .utf8), "a\nc1\nc2\nc2\n")
   }
 
-  /// 終わった実行にも使える。続きがあれば動かし、無ければ、結果だけを改める。
   func testForcingAFailedStepToSucceedContinuesOrSettlesTheEndedRun() throws {
     openRunner()
     try register(
@@ -212,9 +189,6 @@ final class JobRunnerTests: OrbeTestCase {
     XCTAssertEqual(try attempts(id, "b").count, 1, "動かし直さない")
   }
 
-  // MARK: - 削除
-
-  /// 削除した workspace の実行を止め、ジョブと履歴を消す。ほかの workspace の、同じ ID のジョブには触らない。
   func testRemovingAWorkspaceStopsItsRunsAndDeletesItsJobs() throws {
     openRunner()
     let gate = try CommandGate()
@@ -239,7 +213,6 @@ final class JobRunnerTests: OrbeTestCase {
     XCTAssertEqual(try ended(other).status, .succeeded)
   }
 
-  /// ほかのジョブから呼ばれた実行は、呼んだ側の一部なので続ける。
   func testDeletingAJobStopsOnlyTheRunsStartedOnTheirOwn() throws {
     openRunner()
     let gate = try CommandGate()
@@ -261,9 +234,6 @@ final class JobRunnerTests: OrbeTestCase {
     XCTAssertEqual(try ended(caller).status, .succeeded)
   }
 
-  // MARK: - 多くのコマンド
-
-  /// 終わりを待つコマンドの数だけスレッドを塞ぐと、GCD のスレッドが尽きて、アプリのほかの裏の処理が始まらなくなる。
   func testManyRunningCommandsDoNotBlockOtherBackgroundWork() throws {
     openRunner()
     let gate = try CommandGate()

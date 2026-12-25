@@ -3,10 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 発言ジャンプバーの縦レイアウト（自然配置・比例圧縮・ヒステリシス付きウィンドウ）と単一ヒット写像、
-/// 現在ターン解決の優先順を守る。
 extension HarnessTurnSpineTests {
-  /// 収まるときは自然高さと親切替の追加ギャップで並べ、収まらないときは最小 10pt を保って高さ内へ圧縮する。
   func testNaturalPlacementThenProportionalCompression() {
     let items = spineItems(count: 6, handoffAt: [3])
     let natural = HarnessTurnSpineLayout.compute(
@@ -23,7 +20,6 @@ extension HarnessTurnSpineTests {
     XCTAssertEqual(compressed.slots[3].minY - compressed.slots[2].maxY, 7, "圧縮時は 3pt＋4pt")
   }
 
-  /// 長大会話は末尾側のウィンドウで始まり、ウィンドウ内のターゲット移動では区間を維持する。
   func testLongConversationWindowKeepsRangeWhileTargetStaysInside() {
     let items = spineItems(count: 100, handoffAt: [40])
     let bottom = HarnessTurnSpineLayout.compute(
@@ -43,10 +39,7 @@ extension HarnessTurnSpineTests {
     XCTAssertEqual(kept.slot(forTurn: inside), bottom.slot(forTurn: inside), "クリック先がポインタ下から逃げない")
   }
 
-  /// 件数・高さ・現在ターン・前回ウィンドウ・固定プレビューのどの組み合わせでも、レールは高さ内に収まり、
-  /// 各スロットは最小 10pt を保ち、優先ターゲット（固定プレビュー、無ければ現在ターン）は必ずレール上にある。
   func testRailFitsHeightKeepsMinimumSlotAndShowsTarget() {
-    // ビューがバーを出す最小の面（高さ 140pt）から上下余白を引いた高さが、レールに渡る最小値。
     let smallestRail =
       Theme.Layout.harnessTurnSpineMinContainerHeight
       - 2 * Theme.Layout.harnessTurnSpineVerticalMargin
@@ -72,7 +65,6 @@ extension HarnessTurnSpineTests {
     }
   }
 
-  /// 上下端インジケータを押し続けると、毎回半ウィンドウ分ずつ進んで先頭・末尾の両方へ到達できる。
   func testOverflowStepsReachBothEnds() {
     let items = spineItems(count: 100, handoffAt: [])
     func pressEdgeRepeatedly(from first: Int, upward: Bool) -> (HarnessTurnSpineLayout, Int) {
@@ -99,7 +91,6 @@ extension HarnessTurnSpineTests {
     XCTAssertLessThan(downPresses, 10)
   }
 
-  /// ホバーとタップが共有するヒット写像は、ギャップを隣接スロット間の中央で分け、帯の外側も端のスロットへ寄せる。
   func testHitTargetSplitsGapsAtMidpoint() throws {
     let layout = HarnessTurnSpineLayout.compute(
       items: spineItems(count: 3, handoffAt: []), activeIndex: nil, previousWindowStart: nil,
@@ -113,7 +104,6 @@ extension HarnessTurnSpineTests {
     XCTAssertEqual(layout.hitTarget(atLocalY: 10_000), .turn(2))
   }
 
-  /// 現在ターンはジャンプ直後 → 実測下端到達 → 最上可視 → 未計測時のフォールバックの順で決まる。
   func testResolveActiveTurnIndexOrder() {
     func resolve(
       jumped: Int? = nil, nearBottom: Bool? = nil, top: Int? = nil, fallbackToBottom: Bool = false

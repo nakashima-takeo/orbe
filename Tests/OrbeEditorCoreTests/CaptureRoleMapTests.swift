@@ -2,7 +2,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// capture 名の正規化——最長一致・数値と定数と強調は素の文字色・表に無い名前は plain。
 final class CaptureRoleMapTests: XCTestCase {
   func testLongestPrefixWinsAndUnmappedNamesArePlain() {
     XCTAssertEqual(

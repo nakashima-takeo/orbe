@@ -1,24 +1,20 @@
 import Foundation
 
-/// 会話セッションの累積コスト。
 struct HarnessContextCost: Equatable, Sendable {
   let amount: Double
   let currency: String
 }
 
-/// 会話セッション 1 つ分の現在のコンテキスト使用量（非永続）。
 struct HarnessContextUsage: Equatable, Sendable {
   let usedTokens: Int64
   let contextWindowSize: Int64
   let cost: HarnessContextCost?
 
-  /// コンテキスト使用率（0.0...1.0 へクランプ、`contextWindowSize <= 0` は 0.0）。
   var usageFraction: Double {
     guard contextWindowSize > 0 else { return 0 }
     return min(max(Double(usedTokens) / Double(contextWindowSize), 0), 1)
   }
 
-  /// 表示用パーセント整数（0...100 の四捨五入）。
   var usagePercent: Int {
     Int((usageFraction * 100).rounded())
   }
@@ -30,8 +26,6 @@ enum HarnessQuotaWindowStatus: Equatable, Sendable {
   case exceeded
 }
 
-/// 5 時間枠または週間枠 1 つ分の使用率計測値（0.0 は未使用、1.0 は上限到達）。
-/// 不変条件: `usedFraction != nil || status == .exceeded` を満たすときのみ生成する。
 struct HarnessQuotaWindow: Equatable, Sendable {
   let usedFraction: Double?
   let resetsAt: Date?
@@ -51,7 +45,6 @@ struct HarnessQuotaWindow: Equatable, Sendable {
     self.status = status
   }
 
-  /// 使用率の整数パーセント（0...100 の四捨五入。計測値が無ければ `nil`）。
   var usedPercent: Int? {
     usedFraction.map { Int(($0 * 100).rounded()) }
   }
@@ -63,26 +56,21 @@ struct HarnessQuotaWindow: Equatable, Sendable {
 
   var isExhausted: Bool { status == .exceeded || (usedFraction ?? 0) >= 1.0 }
 
-  /// 退避しきい値へ到達したか（`100%` は上限到達のみ）。
   func reaches(threshold: HarnessFallbackThreshold) -> Bool {
     if threshold == .limitOnly { return isExhausted }
     return status == .exceeded || (usedPercent ?? 0) >= threshold.rawValue
   }
 }
 
-/// 1 つの枠グループ（例: `claude` の基本枠 `plan`、モデル別週間枠、`agy` の Gemini 系・他社系）。
 struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
-  /// 表示上の枠。
   enum Slot: Equatable, Sendable {
     case fiveHour
     case weekly
   }
 
-  /// 正規化と合流の単位になる計測値の種別。
   enum Meter: Hashable, Sendable {
     case fiveHour
     case weekly
-    /// `claude` の超過分込み週間枠（`seven_day_overage_included`）。
     case weeklyOverageIncluded
   }
 
@@ -90,10 +78,8 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
   let label: String?
   let fiveHour: HarnessQuotaWindow?
   private let standardWeekly: HarnessQuotaWindow?
-  /// 超過分込み週間枠。通常の週間枠が無いときだけ `weekly` の代表値になる。
   let weeklyOverageIncluded: HarnessQuotaWindow?
 
-  /// 週間枠の代表値（通常の週間枠を優先し、無ければ超過分込み週間枠）。
   var weekly: HarnessQuotaWindow? { standardWeekly ?? weeklyOverageIncluded }
 
   init(
@@ -145,7 +131,6 @@ enum HarnessOverageAvailability: Equatable, Sendable {
   case unavailable
 }
 
-/// 従量課金枠の計測値 1 つ（`claude` の `monthly_cap`、`codex` の `balance` / `spend_cap` 等）。
 struct HarnessOverageMeter: Equatable, Sendable {
   let id: String
   let label: String?
@@ -158,19 +143,14 @@ struct HarnessOverageMeter: Equatable, Sendable {
   let status: HarnessQuotaWindowStatus?
 }
 
-/// 従量課金枠の実行時拒否（`-32003`）から、その後に始めた `quota/status` の取得が完了するまでの過渡的な証跡。
 struct HarnessOverageRuntimeRejection: Equatable, Sendable {
-  /// 失効の上限時刻を決められないときの安全側の有効期間。
   static let fallbackTTL: TimeInterval = 300
 
   let rejectedAt: Date
-  /// 拒否を受けたモデルに効くプール ID（期限切れも含む）。空なら CLI の全モデルへ効く。
   let scopedPoolIds: Set<String>
-  /// 失効の上限時刻（関係する枠の未来の解除時刻のうち最短。無ければ `rejectedAt + fallbackTTL`）。
   let expiresAt: Date
 }
 
-/// 定額枠とは別に持つ従量課金枠（`claude` の `extra_usage`、`codex` の `credits`）。
 struct HarnessOverageQuota: Equatable, Sendable {
   let poolId: String
   let label: String?
@@ -181,11 +161,9 @@ struct HarnessOverageQuota: Equatable, Sendable {
   var runtimeRejection: HarnessOverageRuntimeRejection?
 }
 
-/// 1 モデルに効く全プールの積で見た上限到達の評価。
 struct HarnessQuotaExhaustionSummary: Equatable, Sendable {
   let applicablePools: [HarnessQuotaPool]
   let exhaustedPools: [HarnessQuotaPool]
-  /// 超過中の全ウィンドウが解ける時刻（1 つでも解除時刻が不明なら `nil`）。
   let recoveryAt: Date?
 
   var isExhausted: Bool { !exhaustedPools.isEmpty }
@@ -210,7 +188,6 @@ enum HarnessQuotaLoadState: Equatable, Sendable {
   case unavailable
 }
 
-/// 1 CLI 分のプラン使用量（アプリ全体で共有）。
 struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
   let kind: HarnessAgentKind
   let state: HarnessQuotaLoadState
@@ -245,14 +222,12 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
     pools.compactMap { $0.pruningExpired(at: now) }
   }
 
-  /// 指定モデルの代表プール（`applicablePools` の先頭。モデル未指定時だけ候補の先頭で補う）。
   func primaryPool(forModel modelId: String? = nil, at now: Date? = nil) -> HarnessQuotaPool? {
     if let first = applicablePools(forModel: modelId, at: now).first { return first }
     guard modelId == nil else { return nil }
     return candidatePools(at: now).first
   }
 
-  /// 指定モデルに効く全プール（3 CLI のモデルとプールの対応はここだけが持つ）。
   func applicablePools(forModel modelId: String?, at now: Date? = nil) -> [HarnessQuotaPool] {
     let candidates = candidatePools(at: now)
     guard !candidates.isEmpty else { return [] }
@@ -292,8 +267,6 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
     }
   }
 
-  /// 直前の従量課金枠の実行時拒否が、まだ失効しておらずこのモデルに効くか。拒否を受けたモデルのプール集合が
-  /// このモデルのプール集合に含まれるときだけ効く（`Opus` 専用枠の拒否で `Sonnet` を巻き込まない）。
   func isRuntimeOverageRejectionActive(forModel modelId: String?, at now: Date) -> Bool {
     guard let overage, overage.availability == .exhausted,
       let rejection = overage.runtimeRejection, now < rejection.expiresAt
@@ -322,7 +295,6 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
     now.map { activePools(at: $0) } ?? pools.filter(\.hasAnyWindow)
   }
 
-  /// `agy` のモデル ID が Gemini 以外（Anthropic・OpenAI 系）か。
   static func isAgyThirdPartyModel(_ model: String) -> Bool {
     if ["claude", "gpt", "openai", "anthropic"].contains(where: { model.contains($0) }) {
       return true
@@ -332,22 +304,16 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
   }
 }
 
-/// ハーネス実行層からプラン使用量ストアへ届く通知。
 enum HarnessUsageSignal: Equatable, Sendable {
   case quotaStatusUpdated(kind: HarnessAgentKind, status: HarnessACPQuotaStatus)
   case claudeRateLimitReceived(HarnessACPClaudeRateLimit)
   case quotaCapableSessionConnected(kind: HarnessAgentKind)
   case turnCompleted(kind: HarnessAgentKind, isRoot: Bool)
-  /// ターン実行中の上限到達（`claude` / `codex` の `-32003`）。
   case quotaExceeded(kind: HarnessAgentKind, model: String?, detail: HarnessTurnQuotaExceeded)
 }
 
-/// 未接続時のプラン使用量取得 1 回分の結果。
 enum HarnessUsageFetchOutcome: Equatable, Sendable {
-  /// 定額枠または従量課金枠を取得した。
   case loaded(pools: [HarnessQuotaPool], overage: HarnessOverageQuota?)
-  /// 未導入・未認証・API キー課金等で枠が無いことが確定した。
   case unavailable
-  /// 通信異常・タイムアウト・取消などの一時的な失敗。
   case failed
 }

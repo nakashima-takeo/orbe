@@ -4,25 +4,15 @@ import XCTest
 
 @testable import Orbe
 
-/// 結果の列の操作——↑↓ で一致へ動けば仮の文書として開き（見出しでは開かない）、押している間は開かず離した後に開く、← → で畳む・開く・
-/// 親へ・最初の一致へ、Enter は一致なら普通の文書として開いて本文へ（見出しならそのファイルの最後の一致）、⌘↓ / ⌘↑ で入力欄と
-/// 行き来、F4 / ⇧F4 は次・前の一致を仮の文書として開いて端で回り畳んだまとまりは開く。
-///
-/// 壊れると何が起きるか。↑↓ でたどっても中身が見えない、押し続けると 1 件ごとにファイルを読んで選択の移動が遅れる。
-/// Enter の後に前の選択が遅れて開いて、Enter で開いたファイルを入れ替える。← → で選択が消える、畳んだまとまりの中へ
-/// F4 が入れない。最後の一致の次で F4 が止まる。Enter が見出しを開閉するだけで開けない。
 extension ProjectSearchTests {
   typealias RowID = ProjectSearch.RowID
 
   struct RowsFixture {
     let search: ProjectSearch
-    /// 開いた行と開き方。
     let opened: () -> [(RowID, ProjectSearch.Opening)]
-    /// キーの開きの窓を閉じる（最後の押下から窓の長さが過ぎた）。
     let closeWindow: () -> Void
   }
 
-  /// `a.txt` に 2 件、`b.txt` に 1 件の結果。開いた行と開き方を記録する。キーの開きの窓は手で閉じる。
   func rowsFixture() throws -> RowsFixture {
     let f = try fixture()
     try f.repo.write("a.txt", "needle\nneedle\n")
@@ -38,13 +28,10 @@ extension ProjectSearchTests {
   func match(_ path: String, _ index: Int) -> RowID { RowID(path: path, match: index) }
   func header(_ path: String) -> RowID { RowID(path: path, match: nil) }
 
-  /// 平らな行の同一性を番号の順に。
   func rowIDs(_ search: ProjectSearch) -> [RowID] {
     (0..<search.rowCount).map { search.row(at: $0).id }
   }
 
-  /// ↑↓ は選択を動かし、一致へ動けば仮の文書として開いて焦点に触らない。見出しへ動いた・端で動かなかったときは開かない。
-  /// 窓の外の押下はそのつどすぐ開く。
   func testArrowsOpenTheMatchTheyMoveToAsAPreview() throws {
     let f = try rowsFixture()
     let search = f.search
@@ -76,15 +63,13 @@ extension ProjectSearchTests {
     XCTAssertEqual(opened().count, 2, "見出しへ動いても開かない")
   }
 
-  /// 押し続けると、押し始めの 1 件はすぐ開き、押している間（キーリピート）は窓が閉じても開かず、離してから窓が閉じたら最後の
-  /// 選択だけを開く。窓の中の押下も待ち、離してから窓が閉じたら最後の選択だけを開く。
   func testHoldingAnArrowOpensOnlyTheFirstAndTheLastMatch() throws {
     let f = try rowsFixture()
     f.search.select(match("a.txt", 0))
 
     f.search.moveSelection(by: 1, isRepeat: false)
     XCTAssertEqual(f.opened().map(\.0), [match("a.txt", 1)], "押し始めはすぐ開く")
-    f.closeWindow()  // リピートが始まるまでの初期遅延で窓が閉じる
+    f.closeWindow()
     f.search.moveSelection(by: 1, isRepeat: true)
     f.search.moveSelection(by: 1, isRepeat: true)
     f.closeWindow()
@@ -107,8 +92,6 @@ extension ProjectSearchTests {
     XCTAssertEqual(f.opened().count, 4)
   }
 
-  /// 離したことが届かないまま（押したまま焦点が移る等）でも、次のリピートでない押下とすぐ開く操作で押し続けは解ける。結果の
-  /// 列から焦点が外れたら、待っている開きは捨てる（人の注意が結果から移った）。
   func testAMissedReleaseIsResolved() throws {
     let holding = { (f: RowsFixture) in
       f.search.select(self.match("a.txt", 0))
@@ -138,7 +121,6 @@ extension ProjectSearchTests {
     XCTAssertEqual(committed.opened().count, 3, "すぐ開く操作の後の押下はすぐ開く")
   }
 
-  /// 窓が閉じたとき、その時点の選択が一致でなければ開かない（見出しへ動いた・選択を外した・結果が差し替わった）。
   func testAPendingOpenSkipsWhatIsNoLongerAMatch() throws {
     let f = try rowsFixture()
     f.search.select(match("a.txt", 0))
@@ -157,7 +139,6 @@ extension ProjectSearchTests {
     XCTAssertEqual(f.opened().count, 1, "選択を外していれば開かない")
   }
 
-  /// すぐ開く操作（クリック・ダブルクリック・Enter・F4）は待っているキーの開きを捨てる——後から前の選択が開かない。
   func testOpeningAtOnceDropsAPendingArrowOpen() throws {
     let cases: [(String, (ProjectSearch) -> Void)] = [
       ("クリック", { $0.click(RowID(path: "b.txt", match: 0)) }),
@@ -178,7 +159,6 @@ extension ProjectSearchTests {
     }
   }
 
-  /// → で開いた見出しから最初の一致へ動けば仮の文書として開く。畳んだ見出しを開くだけなら開かない。
   func testRightToTheFirstMatchOpensIt() throws {
     let f = try rowsFixture()
     let search = f.search
@@ -225,7 +205,6 @@ extension ProjectSearchTests {
     XCTAssertEqual(search.selection, match("a.txt", 1))
   }
 
-  /// F4 / ⇧F4 は選択の次・前の一致を開き、端では先頭・末尾へ回り、畳んだまとまりの中へは開いて入る。
   func testStepWrapsAroundAndOpensCollapsedFiles() throws {
     let f = try rowsFixture()
     let search = f.search

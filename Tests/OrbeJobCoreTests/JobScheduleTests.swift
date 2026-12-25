@@ -1,12 +1,7 @@
 import OrbeJobCore
 import XCTest
 
-/// 予定の規則から求める予定日時——日の数え方、期間の境目、タイムゾーン、拒否する規則。
-///
-/// 壊れると何が起きるか。ジョブが違う日や違う時刻に起動する。隣り合う期間を続けて求めると同じ回が 2 度出る、または抜ける。
-/// 一度も起動しない規則や、指定の組み合わせが不正な規則が登録される。
 final class JobScheduleTests: XCTestCase {
-  /// 1 日の境界が 04:00 なら、02:00 の回は、暦の前日が営業日のときに起動する。日付ごとの指定も同じ数え方をする。
   func testTimesBeforeTheDayBoundaryFollowThePreviousDay() throws {
     var calendar = Fixture.office
     calendar.dayBoundary = TimeOfDay("04:00")
@@ -28,8 +23,6 @@ final class JobScheduleTests: XCTestCase {
     }
   }
 
-  /// 毎月の規則は暦の 1 日に起動し、営業日かどうかだけを前日の運用日で判定する（6 月 1 日は月曜で、前日は休業日）。
-  /// 営業日の規則は、第 1 営業日の深夜、つまり暦の翌日に起動する。
   func testTheDayBoundaryMovesBusinessDayRulesButNotCivilDates() throws {
     var calendar = Fixture.office
     calendar.dayBoundary = TimeOfDay("04:00")
@@ -47,7 +40,6 @@ final class JobScheduleTests: XCTestCase {
       ["2026-06-02 02:00", "2026-07-02 02:00", "2026-08-04 02:00"])
   }
 
-  /// 5 月は 18 営業日なので、第 20 営業日は無い。
   func testNthAndLastBusinessDaysCountOnlyBusinessDays() throws {
     func starts(_ day: JobSchedule.BusinessDays) throws -> [String] {
       try Fixture.starts(
@@ -59,7 +51,6 @@ final class JobScheduleTests: XCTestCase {
     XCTAssertEqual(try starts(.last), ["2026-05-29 09:00", "2026-06-30 09:00"])
   }
 
-  /// 起点が最初の回（秒は切り捨て）。休業日の回を飛ばしても、刻みは起点から数え続ける。
   func testIntervalsKeepCountingFromTheirOrigin() throws {
     let origin = Fixture.date("2026-06-19 09:10")
     let rule = JobSchedule.Rule.interval(
@@ -78,7 +69,6 @@ final class JobScheduleTests: XCTestCase {
       [origin])
   }
 
-  /// 期間は開始を含まず終了を含む。前の回の直後からの期間でも、直前 1 分だけの期間でも、その回がちょうど 1 度出る。
   func testAdjacentPeriodsNeitherRepeatNorLoseAnOccurrence() throws {
     let nine: Set = [TimeOfDay("09:00")]
     let rules: [JobSchedule.Rule] = [
@@ -105,7 +95,6 @@ final class JobScheduleTests: XCTestCase {
     }
   }
 
-  /// カレンダーのタイムゾーンを優先し、無ければ渡された Mac のタイムゾーンを使う。
   func testTheCalendarTimeZoneWinsOverTheLocalOne() throws {
     let schedule = try JobSchedule(.businessDays(.every, at: [TimeOfDay("09:00")]))
     func occurrences(_ zone: TimeZone?) -> [Date] {

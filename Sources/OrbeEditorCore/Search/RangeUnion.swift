@@ -1,7 +1,5 @@
 import Foundation
 
-/// 昇順で重ならない区間の列の和（昇順。重なる区間は 1 つにまとめる）。面の「一致の地」の口は 1 つなので、⌘F と
-/// プロジェクト検索の 2 つの出どころを和にして押す。
 public enum RangeUnion {
   public static func union(_ a: [NSRange], _ b: [NSRange]) -> [NSRange] {
     guard !a.isEmpty else { return b }

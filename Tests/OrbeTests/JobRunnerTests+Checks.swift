@@ -6,10 +6,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 監視コマンドによる起動。監視コマンドは、ファイル `value` の中身を見る。
-///
-/// 壊れると何が起きるか: 監視している対象が変わってもジョブが動かないか、変わっていないのに動く。ジョブ自身の変更で起動が際限なく続く。Orbe を
-/// 終了した後も、監視コマンドのプロセスが残る。
 extension JobRunnerTests {
   static let watched = TriggerAddress(job: JobStoreTests.key("job"), trigger: "w")
 
@@ -25,7 +21,6 @@ extension JobRunnerTests {
     try value.write(toFile: path(name), atomically: true, encoding: .utf8)
   }
 
-  /// `now` を決めた後に、その時刻の確認が終わるまで待つ。
   func check(
     _ job: String = "job", trigger: String = "w", file: StaticString = #filePath,
     line: UInt = #line
@@ -38,9 +33,6 @@ extension JobRunnerTests {
       "監視コマンドの結果が出ない", file: file, line: line)
   }
 
-  // MARK: - 変化による起動
-
-  /// 初回は、比べるものが無いので起動しない。Orbe を起動し直しても、前回の結果と比べる。
   func testAChangeOfTheOutputStartsTheJob() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -105,7 +97,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try settledRuns(of: "job").count, 1)
   }
 
-  /// 時計が戻っても、戻った分だけ長く待つことは無い。
   func testTheCommandRunsAtEachIntervalWithoutAnyOtherEvent() throws {
     var shift: TimeInterval = 0
     openRunner { Date() + shift }
@@ -138,7 +129,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try settledRuns(of: "job").count, 1)
   }
 
-  /// 時間帯の間に動かし始めれば、終わったのが時間帯の外でも、見つけた変化を捨てない。
   func testTheCommandRunsOnlyInTheHoursAndItsLastChangeIsKept() throws {
     var now = Self.at("17:00")
     openRunner { now }
@@ -165,7 +155,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try settledRuns(of: "job").map { $0.result("a")?.output }, ["2"])
   }
 
-  /// 応答しなくなったコマンドのために、監視が止まったままにならない。
   func testAHungCommandIsStoppedAndRunsAgain() throws {
     var now = Self.at("08:00")
     openRunner(isTimed: true) { now }
@@ -184,7 +173,6 @@ extension JobRunnerTests {
     XCTAssertFalse(runner.checks.isEmpty)
   }
 
-  /// 途中までの出力を比べると、残らなかった部分の変化を見落とす。
   func testAnOutputTooLongToCompareIsAFailure() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -199,7 +187,6 @@ extension JobRunnerTests {
     XCTAssertNotNil(last?.reason)
   }
 
-  /// 監視コマンドの出力はどこにも残らないので、理由に無いと、打ち間違いの原因を追えない。
   func testTheReasonOfAFailedCheckShowsTheEndOfItsErrorOutput() throws {
     let long = String(repeating: "x", count: 1000)
     let cases = [
@@ -234,9 +221,6 @@ extension JobRunnerTests {
       "could not create the artifacts folder: Not a directory")
   }
 
-  // MARK: - 保存とプロセス
-
-  /// 結果を保存できなければ、起動もしない。保存できるようになってから、同じ変化で 1 回だけ起動する。
   func testAResultThatCannotBeSavedIsCheckedAgain() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -259,7 +243,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try settledRuns(of: "job").count, 1)
   }
 
-  /// プロセスの記録が無いコマンドが動くと、Orbe が強制終了した後に、残ったプロセスを見つけられない。
   func testAWatchCommandWhoseProcessCannotBeRecordedNeverRuns() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -299,7 +282,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try runner.store.openChecks(), [])
   }
 
-  /// SIGTERM を無視する監視コマンドを動かしたまま、Orbe が強制終了した状態にして、その確認を返す。
   private func leaveCommand(holding gate: CommandGate) throws -> OpenWatchCheck {
     openRunner(isTimed: true)
     let script =
@@ -323,7 +305,6 @@ extension JobRunnerTests {
     assertGone(command)
   }
 
-  /// 片付け終えた監視コマンドの番号は、無関係なプロセスが使っていることがある。
   func testAProcessUsingTheNumberOfAFinishedCommandIsLeftRunning() throws {
     let gate = try CommandGate()
     let check = try leaveCommand(holding: gate)
@@ -338,7 +319,6 @@ extension JobRunnerTests {
     XCTAssertEqual(kill(check.processGroup, 0), 0, "無関係かもしれないプロセスを止めている")
   }
 
-  /// 使わなくなったきっかけのコマンドが動き続けても、画面に出ないので気づけない。
   func testTheCommandStopsWhenItsTriggerIsNoLongerUsed() throws {
     openRunner()
     let gate = try CommandGate()

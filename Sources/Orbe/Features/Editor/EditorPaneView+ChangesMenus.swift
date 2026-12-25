@@ -1,11 +1,7 @@
 import AppKit
 
-/// 変更の列の行・コミットの行（PR のコミットも）・ブランチ名の札の右クリックのメニュー。変更したファイルの対象は区分とパスで持ち、
-/// 選んだ時点の一覧から引き直す。無くなっているか、その操作ができなくなっていれば拒否する。
 extension EditorPaneView {
-  // MARK: - 変更の列
 
-  /// 変更の列の行 `id` のメニュー（「すべての変更」の行と、出せる項目の無い区分の見出しでは nil）。
   func changesRowMenu(_ id: ScmRowID) -> NSMenu? {
     switch id {
     case .allChanges:
@@ -45,7 +41,6 @@ extension EditorPaneView {
     }
   }
 
-  /// 変わり方が右クリックした時点と違うファイルは、戻し方も違いうるので除く。
   private func discardAllItems() -> [ActionMenu.Item] {
     let seen = scm.changes.discardable
     return bulkItems(.editorScmDiscardAll, \.discardable) { pane, files in
@@ -56,7 +51,6 @@ extension EditorPaneView {
     }
   }
 
-  /// 区分の一括操作の項目（入るファイル `files` があるとき）。効くのは、右クリックした時点に在って、今も在るファイルだけ。
   private func bulkItems(
     _ title: L10nKey, _ files: KeyPath<ScmChanges, [ScmChanges.File]>,
     _ action: @escaping (EditorPaneView, [ScmChanges.File]) -> Void
@@ -73,7 +67,6 @@ extension EditorPaneView {
     ]
   }
 
-  /// .gitignore に追加（未追跡で、1 行で書ける名前のとき）。
   private func gitIgnoreItems(_ file: ScmChanges.File) -> [ActionMenu.Item] {
     guard file.badge == .untracked, let line = GitIgnoreFile.line(for: file.path) else {
       return []
@@ -88,9 +81,6 @@ extension EditorPaneView {
     ]
   }
 
-  // MARK: - コミットとブランチ
-
-  /// コミットの行のメニュー（`origin` はどの一覧のコミットか）。
   func commitMenu(_ commit: CommitSummary, origin: CommitOrigin) -> NSMenu {
     let oid = commit.oid
     let repo =
@@ -113,7 +103,6 @@ extension EditorPaneView {
     ])
   }
 
-  /// 左の列の host の点にある「未 push のコミット」の行のメニュー（グラフのコミットの行と同じ。行の上でなければ nil）。
   func unpushedCommitMenu(at point: NSPoint) -> NSMenu? {
     let commits = scm.unpushedCommits
     guard scm.tab == .changes, let index = scm.unpushedRows.index(at: point),
@@ -125,7 +114,6 @@ extension EditorPaneView {
     return menu
   }
 
-  /// GitHub で開く（PR のコミットか、push 済みで GitHub の remote があるとき）。
   private func openCommitItems(_ commit: CommitSummary, origin: CommitOrigin)
     -> [ActionMenu.Item]
   {
@@ -147,8 +135,6 @@ extension EditorPaneView {
     }
   }
 
-  /// 最後のコミットを取り消す（Changes の未 push のコミットで、コミットのポップアップの ▾ から取り消せて、見えている HEAD の
-  /// とき）。
   private func undoCommitItems(_ commit: CommitSummary, origin: CommitOrigin)
     -> [ActionMenu.Item]
   {
@@ -162,7 +148,6 @@ extension EditorPaneView {
     ]
   }
 
-  /// ブランチ名の札のメニュー（ブランチに居なければ nil）。
   func branchMenu() -> NSMenu? {
     guard let name = scm.branch?.name else { return nil }
     return ActionMenu.make([
@@ -170,10 +155,6 @@ extension EditorPaneView {
     ])
   }
 
-  // MARK: - ファイルのステージ・解除・破棄
-
-  /// 変更をステージ（「変更」のファイル `path` をステージできるとき）。競合の有無が右クリックした時点と違えば、競合の印が
-  /// 残ったまま解決済みにしうるので拒否する。
   func stageFileItems(_ path: String) -> [ActionMenu.Item] {
     guard let file = scm.changes.file(in: .changes, path: path), file.canStage else { return [] }
     let applies: (ScmChanges.File) -> Bool = {
@@ -182,14 +163,11 @@ extension EditorPaneView {
     return [fileItem(.stage, path, in: .changes, where: applies) { $0.scm.stage([$1.row]) }]
   }
 
-  /// ステージを解除（`path` が「ステージ済み」に在るとき）。
   func unstageFileItems(_ path: String) -> [ActionMenu.Item] {
     guard scm.changes.file(in: .staged, path: path) != nil else { return [] }
     return [fileItem(.unstage, path, in: .staged) { $0.scm.unstage([$1.row]) }]
   }
 
-  /// 変更を破棄（「変更」のファイル `path` を破棄できるとき）。変わり方が右クリックした時点と違えば、戻し方も違いうるので
-  /// 拒否する。
   func discardFileItems(_ path: String) -> [ActionMenu.Item] {
     guard let file = scm.changes.file(in: .changes, path: path), file.canDiscard else { return [] }
     let isUnchanged: (ScmChanges.File) -> Bool = { $0 == file }

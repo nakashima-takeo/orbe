@@ -4,16 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// PR のパネルが今の PR を追う段と中身を読む段——面が見えていれば PR の画面を出していなくても今の PR を引き、中身は PR の画面を
-/// 出してから読む。PR の画面へ切り替えたとき、答えか中身を読んでいる間は面が焦点を預かり、行が出た時点で焦点が列へ入る。PR が
-/// 無いと分かれば預かりは終わる。
-///
-/// 壊れると何が起きるか: PR の画面を一度出すまで、上のバーに PR の番号が出ない。見ているだけの面のために PR の中身とスレッドを
-/// GitHub から読む。初めて PR の画面を出した直後・中身の読みに失敗した後の出し直しで、行が出ても ↑↓ が列に効かない。PR が
-/// 無いと分かった後も預かりが残り、ブラウザで PR を作って戻ると、何も押していないのに列が焦点を奪う。
 extension PullRequestPaneTests {
-  /// 面が見えていれば、PR の画面を一度も出していなくても今のブランチの PR を引く（上のバーの番号が出る）。中身は PR の画面を
-  /// 出すまで読まない。
   func testAShownPaneTracksThePullRequestWithoutReadingItsContentUntilThePullRequestScreen() throws
   {
     let hosted = host(try registeredRoot())
@@ -27,8 +18,6 @@ extension PullRequestPaneTests {
     XCTAssertTrue(state.isWatched, "PR の画面を出せば中身を読む")
   }
 
-  /// PR の画面へ切り替えたとき、今の PR の答えか中身をまだ読んでいる間は面が焦点を預かり、読めて行が出た時点で列に焦点が
-  /// 入る（本体は概要で、焦点を取らない）。中身の読みに失敗した後で出し直したときも、読み直している間は預かる。
   func testSwitchingToThePullRequestWhileItIsReadFocusesTheListOnceItsRowsArrive() throws {
     func listGetsTheFocus(_ hosted: Hosted, _ message: String) {
       gitHub.release()
@@ -62,8 +51,6 @@ extension PullRequestPaneTests {
     listGetsTheFocus(again, "失敗の後の出し直しでも、読めて行が出たら列に焦点が入る")
   }
 
-  /// 今の PR の答えを読んでいる間に PR の画面へ切り替え、PR が無いと分かれば預かりは終わる——後で PR が現れて行が出ても
-  /// （ブラウザで作って戻る）、列は焦点を取らない。
   func testFindingNoPullRequestWhileWaitingKeepsALaterPullRequestFromTakingTheFocus() throws {
     gitHub.holdsLookups = true
     gitHub.open = false

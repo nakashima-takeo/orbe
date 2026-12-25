@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスの承認方針と ACP アダプタ管理（未導入→詳細遷移→Registry 確認→導入→カスタムコマンド編集）の flow。
 extension DesignFlowSnapshotTests {
   func testSettingsPaletteHarnessApprovalPolicy() throws {
     var global = SettingsLayer()

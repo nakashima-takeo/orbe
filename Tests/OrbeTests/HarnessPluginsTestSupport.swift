@@ -4,14 +4,12 @@ import XCTest
 
 @testable import Orbe
 
-/// 「リポジトリの信頼」「プラグイン」「ローカル単発」サブパレットのテスト環境（ユーザー層・git リポジトリ・設定 DB・パレット）。
 @MainActor
 struct HarnessPluginsTestEnv {
   let userRoot: URL
   let store: HarnessConfigStore
   let context: HarnessSettingsContext
   let palette: SettingsPaletteModel
-  /// 実行中の DB 破損を再現できる接続（`make(corruptible: true)` のときだけ持つ）。
   private var corruptible: (database: SQLiteDatabase, file: URL)?
 
   var target: HarnessRepositoryTarget { context.repositoryTarget! }
@@ -20,9 +18,6 @@ struct HarnessPluginsTestEnv {
     userRoot.appendingPathComponent("plugins/\(name)", isDirectory: true)
   }
 
-  /// `setUp` で配置を書き、パレットはその後に生成する（`make(prepare:)`）。
-  /// `resolvesTarget: false` は対象リポジトリを解決できなかった開封を再現する。
-  /// `corruptible: true` は `corruptDatabase()` で実行中の DB 破損を起こせる接続で開く。
   static func make(
     resolvesTarget: Bool = true, corruptible: Bool = false,
     prepare: (_ userRoot: URL, _ orbe: URL) throws -> Void = { _, _ in }
@@ -65,7 +60,6 @@ struct HarnessPluginsTestEnv {
       corruptible: corruptibleDatabase)
   }
 
-  /// DB ファイルを壊す。次の書込で破損が見つかり、ストアは利用不可になる。
   func corruptDatabase() throws {
     let (database, file) = try XCTUnwrap(corruptible, "make(corruptible: true) で開く")
     let size = (try FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 4096

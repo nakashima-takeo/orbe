@@ -1,6 +1,5 @@
 import Foundation
 
-/// 会話へ送る利用者の 1 発話。送れなかったときの戻し先と、やり直す対象は出どころで決まる。
 struct HarnessHumanInput: Equatable, Sendable {
   enum Origin: Equatable, Sendable {
     case composer

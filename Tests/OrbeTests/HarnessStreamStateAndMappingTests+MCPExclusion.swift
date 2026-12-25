@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 外部 MCP サーバーの除外の表示（初回接続ログは除外があるときだけ警告として出る・ハンドオフ境界の注記と展開行）と、
-/// 除外記録を持たない過去の会話記録の読込を守る。
-///
-/// 壊れると何が起きるか: 初回接続で外したサーバーに気づけない、除外の無い初回接続が毎回ログに出て履歴が騒がしくなる、
-/// 過去の会話を開けなくなる。
 extension HarnessStreamStateAndMappingTests {
   private static let excluded: [HarnessExcludedMCPServer] = [
     .init(name: "ext-http", reason: .httpUnsupported),
@@ -62,7 +57,6 @@ extension HarnessStreamStateAndMappingTests {
     )
   }
 
-  /// 除外記録は空なら書かず、欠落した過去の記録は空として読み、空のサーバー名は破損として拒否する。
   func testExclusionRecordsStayBackwardCompatible() throws {
     let connected = HarnessEntry.connected(
       HarnessConnectedEntry(

@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// コミットのポップアップの中身。ポップアップの地の中に、行（記号「❯」・メッセージ欄・分割ボタン）と、コミットの操作の失敗が
-/// 在れば赤い行。▾ のメニューが開いていれば、地のすぐ下（間 6）に右寄せで、一覧の地と行の列を置く。地の何も無い所を押すと、
-/// メニューを閉じる。
 struct ScmCommitPopupView: View {
   let owner: ScmCommitPopup
   @Environment(\.localization) private var l10n
@@ -39,7 +36,6 @@ struct ScmCommitPopupView: View {
     .padding([.top, .bottom, .trailing], Theme.Layout.editorCommitRowPad)
   }
 
-  /// 赤い行に出す失敗の文（コミットの操作の失敗だけ）。
   private var failure: String? {
     let failure = owner.panel.control.failure
     guard ScmFailurePlace(failure, isCommitPopupOpen: true) == .popup, let failure else {
@@ -48,7 +44,6 @@ struct ScmCommitPopupView: View {
     return ScmFailureText.text(failure, l10n.language)
   }
 
-  /// ▾ のメニュー（一覧の地・余白 5・行の列。下の案内は出さない）。
   private var menu: some View {
     GlassPanel(level: .popup, cornerRadius: Theme.Layout.editorCommitMenuRadius) {
       EditorItemListRowListHost(itemList: owner.menu)
@@ -59,16 +54,12 @@ struct ScmCommitPopupView: View {
     .editorDockItem()
   }
 
-  /// 「コミット」（押した時点の写しで押せるときだけ）。
   private func commit() {
     let snapshot = owner.panel.commitSnapshot()
     if snapshot.state.canCommit { snapshot.commit() }
   }
 }
 
-/// 分割ボタン（高さ 30・角丸 8）。左「コミット」＋キーの札 ↵、区切り線、右 ▾（説明「その他のコミット操作」）。押せる姿は地
-/// accent・字 onAccent・区切り 黒 .22・キーの札の地 黒 .16。左が押せない姿は、地を中立（ink .09）・区切りを ink .12 にし、
-/// 左の字を disabled に薄める。▾ はいつも押せる。押してもフォーカスを取らない。
 private struct ScmCommitSplitButton: View {
   let canCommit: Bool
   let commit: () -> Void
@@ -146,8 +137,6 @@ private struct ScmCommitSplitButton: View {
   }
 }
 
-/// 赤い行: 上に線 danger .3、地 danger .1（下の角だけポップアップと同じ丸み）、警告の印（上 2）と失敗の文（sans 12・行の高さ
-/// 1.55・danger。選択できる）。
 private struct ScmCommitFailureRow: View {
   let text: String
 

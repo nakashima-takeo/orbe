@@ -1,10 +1,7 @@
 import SwiftUI
 
-/// 承認ポリシーポップオーバーの中身（任意の状態帯・固定 3 行・次ターン反映の案内）。器（`GlassPanel`）と位置は
-/// `HarnessAnchoredPopoverOverlay` が与える。
 struct HarnessApprovalPolicyPopoverCard: View {
   let model: HarnessApprovalPolicyPaletteModel
-  /// 器に許す最大の高さ。状態帯は上端に固定し、選択肢と案内は残りの高さと `310pt` の小さい方で内部スクロールする。
   let maxHeight: CGFloat
   @FocusState private var focused: Bool
   @State private var listHeight: CGFloat = 0
@@ -69,7 +66,6 @@ struct HarnessApprovalPolicyPopoverCard: View {
     }
   }
 
-  /// 状態帯の実測高さ（状態帯が消えたあとに古い実測値を引かない）。
   private var effectiveChromeHeight: CGFloat {
     model.statusBand == nil ? 0 : chromeHeight
   }

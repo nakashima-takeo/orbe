@@ -1,10 +1,7 @@
 import AppKit
 
-/// コミット一覧パネルの UI 状態（複数展開・選択・焦点・キー操作・クリック規則）を担う共有モデル。
-/// Changes のグラフタブと PR のコミットタブで共通に使う。
 @MainActor @Observable
 final class CommitTreeModel {
-  /// 本体で現在表示しているコミットとその粒度（一覧か個別か）。
   enum ActiveDisplay: Equatable {
     case list(oid: String)
     case single(oid: String)
@@ -36,7 +33,6 @@ final class CommitTreeModel {
   @ObservationIgnored var onOpenCommit: (String, ScmPanel.Opening) -> Void = { _, _ in }
   @ObservationIgnored var onOpenFile: FileOpener = { _, _, _ in }
   @ObservationIgnored var onShowMore: () -> Void = {}
-  /// コミットの行の右クリックのメニュー（nil なら出さない）。
   @ObservationIgnored var menu: (CommitSummary) -> NSMenu? = { _ in nil }
 
   init(details: CommitDetailStore) {
@@ -49,7 +45,6 @@ final class CommitTreeModel {
 
   var hasSelectableRows: Bool { !commits.isEmpty }
 
-  /// 展開中の OID と `activeOid` の重複排除和集合。
   var trackedOids: [String] {
     var result: [String] = []
     var seen: Set<String> = []
@@ -65,7 +60,6 @@ final class CommitTreeModel {
     return result
   }
 
-  /// コミット一覧を差し替える。一覧から消えた OID は展開・選択・表示中状態から除く。
   func setCommits(
     _ commits: [CommitSummary], leadingNote: CommitListLayout.LeadingNote? = nil, hasMore: Bool
   ) {
@@ -88,7 +82,6 @@ final class CommitTreeModel {
     rebuildLayout()
   }
 
-  /// データと間引きだけを初期化する（焦点状態には触れない）。
   func reset() {
     navigation.drop()
     commits = []
@@ -100,7 +93,6 @@ final class CommitTreeModel {
     rebuildLayout()
   }
 
-  /// 本体で現在表示しているコミットと粒度を同期する。
   func setActive(_ oid: String?, showingList: Bool) {
     let next: ActiveDisplay? = oid.map { showingList ? .list(oid: $0) : .single(oid: $0) }
     guard next != activeDisplay else { return }
@@ -108,7 +100,6 @@ final class CommitTreeModel {
     rebuildLayout()
   }
 
-  /// コミット `oid` を展開して詳細読み込みを始める（他コミットの展開は維持する）。
   func expand(_ oid: String) {
     guard commits.contains(where: { $0.oid == oid }) else { return }
     let inserted = expanded.insert(oid).inserted
@@ -116,7 +107,6 @@ final class CommitTreeModel {
     if inserted { rebuildLayout() }
   }
 
-  /// コミット `oid` の子行を畳む。子ファイルを選択していた場合は親コミットへ移す。
   func collapse(_ oid: String) {
     guard expanded.remove(oid) != nil else { return }
     if case .file(oid, _)? = selection { selection = .commit(oid: oid) }
@@ -132,7 +122,6 @@ final class CommitTreeModel {
     if reveals, id != nil { revealVersion &+= 1 }
   }
 
-  /// 行 `id` が一覧に存在すれば選ぶ。`.file` で親コミットが閉じていれば展開する。
   @discardableResult
   func reveal(_ id: CommitRowID, reveals: Bool = true) -> Bool {
     switch id {
@@ -152,8 +141,6 @@ final class CommitTreeModel {
   func reloadIncomplete() {
     details.reloadIncomplete(trackedOids)
   }
-
-  // MARK: - 焦点と非表示
 
   func requestFocus() {
     wantsFocus = true
@@ -178,8 +165,6 @@ final class CommitTreeModel {
     if isFocused { isFocused = false }
     cancelFocusRequest()
   }
-
-  // MARK: - クリック・キー操作
 
   func click(_ row: Int, in layout: CommitListLayout) {
     guard layout.items.indices.contains(row) else { return }
@@ -216,7 +201,6 @@ final class CommitTreeModel {
     onOpenFile(oid, file, .commit)
   }
 
-  /// ↑↓: 見える選択可能行を移動して間引きの後に本体を開く（未展開コミットを自動展開しない）。
   func moveSelection(by delta: Int, isRepeat: Bool, in layout: CommitListLayout) {
     let rows = layout.items.indices
     guard !rows.isEmpty else { return }
@@ -231,7 +215,6 @@ final class CommitTreeModel {
     if selection != before { navigation.didNavigate(isRepeat: isRepeat) }
   }
 
-  /// →: 未展開コミットなら展開＋読み込み（選択はコミット行のまま）。展開済みで子ファイルがあれば最初の子へ移動。
   func moveRight(isRepeat: Bool, in layout: CommitListLayout) {
     guard case .commit(let oid)? = selection else { return }
     if !expanded.contains(oid) {
@@ -246,7 +229,6 @@ final class CommitTreeModel {
     navigation.didNavigate(isRepeat: isRepeat)
   }
 
-  /// ←: 展開済みコミットなら畳む。子ファイルなら親コミットへ移動して一覧を開く。
   func moveLeft(isRepeat: Bool) {
     switch selection {
     case .commit(let oid)?:
@@ -259,12 +241,10 @@ final class CommitTreeModel {
     }
   }
 
-  /// Enter: 選択中のコミット一覧または子ファイル個別を開いて本文へ焦点を移す。
   func activateSelection() {
     openSelection(.commit)
   }
 
-  /// Esc: 選択を解除する（キーリピートは無視）。
   func escape(isRepeat: Bool) {
     guard !isRepeat else { return }
     navigation.drop()
@@ -284,8 +264,6 @@ final class CommitTreeModel {
       break
     }
   }
-
-  // MARK: - 内部
 
   private func rebuildLayout() {
     let next = CommitListLayout.build(

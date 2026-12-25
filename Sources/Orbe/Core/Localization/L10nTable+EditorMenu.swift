@@ -1,6 +1,5 @@
 import Foundation
 
-/// エディター面の右クリックのメニューの文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let editorMenuTable: [L10nKey: (ja: String, en: String)] = [
     .editorMenuFindInFile: ("ファイル内を検索", "Find in File"),

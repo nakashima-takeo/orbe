@@ -2,7 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `tools/list` のツールが添える MCP の注釈。
 extension OrbeMcpProcessTests {
   func testOnlyToolsThatChangeNothingAndReturnNoCapturedContentDeclareReadOnly() {
     let readOnly: Set = [

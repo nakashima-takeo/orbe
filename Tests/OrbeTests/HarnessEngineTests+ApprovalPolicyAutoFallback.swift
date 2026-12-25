@@ -4,15 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 実行中ターンの自動引き継ぎと、承認ポリシー切替による同じ子の隔離が重なったときの終わり方を守る。
-///
-/// 壊れると何が起きるか: 自動引き継ぎは切替区間の終了を、切替側は隔離した子のループの終了を待ち合って止まり、
-/// 会話内の全セッションが新しいターン・モデル切替・承認ポリシーの再切替を受け付けなくなる。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// 子のターンが上限に達して自動引き継ぎが切替区間の終了を待っている間に、その子が新しいポリシーに非対応で
-  /// 隔離されても、引き継ぎを打ち切って子を隔離の理由で失敗させ、切替を終える。
   func testApprovalIsolationOfChildWaitingForAutoFallbackDoesNotDeadlock() throws {
     let dir = TestScratch.caseDir
     let childReady = dir.appendingPathComponent("af-child-ready.flag").path

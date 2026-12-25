@@ -4,12 +4,8 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面が自分の編集でずらした字の範囲が、文書が同じ編集でずらした対から作る範囲と一致すること。編集は本物の入力の経路
-/// （IME の呼び出し・コマンド・undo・丸ごとの差し替え）で送る。壊れると、日本語の変換の途中で変わった字の地が未確定の全体へ
-/// 広がり、裏の結果が届くと戻る（ちらつく）。
 @MainActor
 final class SurfaceCharactersTests: EngineTestCase {
-  /// 複数カーソルの変換の更新・確定・取り消しと、打鍵・改行・削除・丸ごとの差し替え・undo・redo。
   func testEditsMoveTheRangesLikeTheDocumentsPairs() throws {
     let opened = try openDiff(
       "挨拶 = 1\n挨拶 = 2\nlet a = 4\n", base: "挨拶かな = 1\n挨拶かな = 2\nlet a = 3\n")
@@ -49,7 +45,6 @@ final class SurfaceCharactersTests: EngineTestCase {
     }
   }
 
-  /// `base` と比べる文書を開き、字の範囲の見え方を持つ構成で面を置く。
   private func openDiff(_ text: String, base: String) throws -> Opened {
     let opened = try open(text, name: "a.txt")
     _ = host(opened)
@@ -62,7 +57,6 @@ final class SurfaceCharactersTests: EngineTestCase {
     return opened
   }
 
-  /// 裏の結果を待ち、載せる側と同じように、対から作った範囲を面に置く。
   private func settle(_ opened: Opened) {
     XCTAssertTrue(opened.document.waitUntilCaughtUp(timeout: 30))
     opened.surface.setCharacters(ranges(of: opened.document))

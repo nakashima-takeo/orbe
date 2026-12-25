@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 差分ブロックに出る文字列。
 enum HarnessDiffText {
   static func displayPath(_ path: String, isApplied: Bool) -> String {
     isApplied
@@ -9,18 +8,15 @@ enum HarnessDiffText {
         path, limit: HarnessTextSanitizer.maxToolTitleLimit)
   }
 
-  /// 本文 1 枚に出る文字列（省略行を除く）。本文を出さない差分では空。
   static func body(of result: HarnessDiffResult) -> String {
     guard !result.isInputTooLarge else { return "" }
     return result.rows.compactMap(\.lineText).joined(separator: "\n")
   }
 }
 
-/// ハーネスログ展開時の行差分ブロック（追加=青・削除=橙、コード本文は等幅 `textPrimary`）。
 struct HarnessDiffBlockView: View {
   let path: String
   let result: HarnessDiffResult
-  /// 適用済みの差分を開く口。`nil` は未適用で、どこも押せない。
   var link: HarnessDiffLink?
   var isTruncatedSource = false
   var showsPathHeader = true
@@ -82,7 +78,6 @@ struct HarnessDiffBlockView: View {
     }
   }
 
-  /// 会話の文字列ではないので、検索の一致を塗らない。
   @ViewBuilder
   private func notice(_ text: String, line: Int?) -> some View {
     Group {
@@ -98,15 +93,12 @@ struct HarnessDiffBlockView: View {
 }
 
 extension HarnessDiffResult {
-  /// 最初の追加行、無ければ最初の文脈行の、新しい側の行番号。
   fileprivate var firstChangedLineNumber: Int? {
     let added = rows.first { if case .added = $0 { true } else { false } }
     return (added ?? rows.first { $0.newLineNumber != nil })?.newLineNumber
   }
 }
 
-/// 動かない下地（行番号・記号・背景・省略行）に、横スクロールする本文 1 枚を重ねた行一覧。
-/// 両者は同じ行高 `harnessDiffRowHeight` から縦位置を決め、本文は省略行の分だけ段落前を空ける。
 private struct HarnessDiffRowsView: View {
   let rows: [HarnessDiffRow]
   let link: HarnessDiffLink?
@@ -211,8 +203,6 @@ private struct HarnessDiffRowsView: View {
   }
 }
 
-/// 1 行分の下地（行番号・記号・全幅の背景）。行番号と記号の幅だけが押せる。ホバーの状態を 1 行に閉じ、ポインタの移動で
-/// 行一覧と本文を作り直さない。
 private struct HarnessDiffBaseRowView: View {
   let line: HarnessDiffRow.Line
   let lineNumberWidth: CGFloat
@@ -267,7 +257,6 @@ private struct HarnessDiffBaseRowView: View {
   }
 }
 
-/// 押せる行だけを、行全体で 1 つのボタンとして読み上げる。
 private struct HarnessDiffRowAccessibility: ViewModifier {
   let open: (() -> Void)?
 
@@ -283,7 +272,6 @@ private struct HarnessDiffRowAccessibility: ViewModifier {
 }
 
 extension HarnessDiffRow {
-  /// 新しい側の行番号。削除行と省略行では `nil`。
   fileprivate var newLineNumber: Int? {
     switch self {
     case .added(let number, _), .context(let number, _): number
@@ -291,7 +279,6 @@ extension HarnessDiffRow {
     }
   }
 
-  /// 省略行では `nil`。
   fileprivate var lineText: String? {
     switch self {
     case .added(_, let text), .removed(_, let text), .context(_, let text): text
@@ -307,7 +294,6 @@ extension HarnessDiffRow {
     let background: Color
   }
 
-  /// 省略行では `nil`。
   fileprivate var line: Line? {
     switch self {
     case .added(let number, let text):

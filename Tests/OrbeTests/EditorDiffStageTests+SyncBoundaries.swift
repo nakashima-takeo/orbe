@@ -6,11 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 3 層 `documentDidSwitch` の選択解除・画面外区画解放と、両側実在空ファイル ⇄ 非空 1 行遷移の
-/// `applied.stage` 追従・部分操作・同期再入ガードの回帰テスト。
 extension EditorDiffStageTests {
-  /// 3 層差分で `documentDidSwitch` が走っても `setResolved(.none)` で `planChanged` が落ちず、
-  /// `.loading` / `.unavailable` のまま選択バナー・画面外区画が幽霊残存しない。
   func testThreeWayDocumentSwitchClearsSelectionBannerAndReleasesOffscreenSection() throws {
     let keys = (0..<40).map {
       EditorDiff.Key(root: repo.root, path: "l\($0).txt", kind: .allChanges)
@@ -47,7 +43,6 @@ extension EditorDiffStageTests {
     pumpMain(until: { !list.stack.nearbySections.contains(AnyHashable(keys[1])) }, "keys[1] 画面外")
     XCTAssertNotNil(list.prepared[keys[1]], "前提: 選択保持で画面外生存")
 
-    // 作業ツリー削除で 3 層 documentDidSwitch → 裏計算待ち（.loading）の時点で即時に選択解除＆画面外区画解放
     var releasedContent: EditorDiff.Content?
     list.onRelease = { diff in
       if diff === diff1 { releasedContent = diff.content }
@@ -91,8 +86,6 @@ extension EditorDiffStageTests {
     XCTAssertTrue(pane.selectionBannerHost.isHidden, "3 層 .unavailable 遷移で幽霊バナーを残さない")
   }
 
-  /// 両側実在の空ファイル `""` ⇄ 非空 1 行（末尾改行なし）遷移で `applied.stage` が追従し、
-  /// 部分操作・行番号選択が正常動作し、同期再入時のスクロール補正暴発も起きない。
   func testBothPresentEmptyAndSingleLineTransitionUpdatesStageModeAndAllowsPartialOps() throws {
     try repo.write("no_nl.txt", "old")
     XCTAssertTrue(repo.git(["add", "no_nl.txt"]).isSuccess)
@@ -114,7 +107,6 @@ extension EditorDiffStageTests {
       .twoWay(bucket: .unstaged, valid: .init(oldLimit: nil, newLimit: 0)))
     XCTAssertNil(surface.rows.lineSpan(ofLine: 0)?.numberSelectGroup)
 
-    // "" → "a"（行数・ハンク範囲不変）: applied.stage が追従し、行選択と部分ステージが成功する
     try repo.write("no_nl.txt", "a")
     document.reconcileWithDisk()
     XCTAssertTrue(document.waitUntilCaughtUp())
@@ -144,7 +136,6 @@ extension EditorDiffStageTests {
   private func verifyReverseSingleLineToEmptyAndNumberSelectReentryGuard(
     tab: WorkspaceTab, pane: EditorPaneView
   ) throws {
-    // 非空 1 行（"b"）→ 空ファイル（""）の逆遷移でも applied.stage 追従＋選択解除
     try repo.write("no_nl_rev.txt", "old")
     XCTAssertTrue(repo.git(["add", "no_nl_rev.txt"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "no newline rev"]).isSuccess)
@@ -169,7 +160,6 @@ extension EditorDiffStageTests {
     XCTAssertTrue(pane.selectionBannerHost.isHidden)
     XCTAssertNil(surface.rows.lineSpan(ofLine: 0)?.numberSelectGroup)
 
-    // 行番号クリック中の同期再入で lineSelection が解除された場合、.appeared スクロール補正が暴発しない
     try repo.write("no_nl_rev.txt", "c")
     document.reconcileWithDisk()
     XCTAssertTrue(document.waitUntilCaughtUp())

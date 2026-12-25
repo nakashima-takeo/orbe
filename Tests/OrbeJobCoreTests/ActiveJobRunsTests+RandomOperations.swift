@@ -2,7 +2,6 @@ import Foundation
 import OrbeJobCore
 import XCTest
 
-/// 起動・終わり・運用操作を無作為な順に重ねても、実行が互いを待って止まらず、上限を超えない。
 extension ActiveJobRunsTests {
   func testRunsNeitherBlockEachOtherNorExceedLimitsWhateverHappens() throws {
     for seed in 0..<10 {
@@ -17,7 +16,6 @@ extension ActiveJobRunsTests {
 }
 
 private struct RandomJobs {
-  /// 同じリソースを、ジョブとステップの両方で、違う組み合わせで使い、`subjob` で 2 段まで呼ぶ。
   private static let jobs: [String: Fields] = [
     "leaf": Fixture.job(
       ["id": "leaf", "concurrency": ["kind": "queue"], "waitTimeoutSeconds": 60],
@@ -53,8 +51,6 @@ private struct RandomJobs {
 
   init(seed: UInt64) { random = SeededRandom(state: seed) }
 
-  // MARK: できごと
-
   mutating func act() throws {
     switch Int.random(in: 0..<10, using: &random) {
     case 0, 1:
@@ -77,7 +73,6 @@ private struct RandomJobs {
     try callJobs()
   }
 
-  /// 保留をすべて外し、動いているものを終わらせていく。すべての実行が終われば true。
   mutating func finishAll() throws -> Bool {
     for _ in 0..<1000 where !runner.active.runs.isEmpty {
       while let step = held.first {
@@ -95,7 +90,6 @@ private struct RandomJobs {
     runner.finish(step.run, step.step, Bool.random(using: &random) ? .succeeded : .failed)
   }
 
-  /// 終わった実行も含めた、どれかの実行への操作。できない操作もある。
   private mutating func operate() {
     guard let id = known.randomElement(using: &random) else { return }
     let step = runner[id].definition.steps.randomElement(using: &random)!.id
@@ -114,7 +108,6 @@ private struct RandomJobs {
     }
   }
 
-  /// 始まった `subjob` のステップから、ジョブを呼ぶ。
   private mutating func callJobs() throws {
     var calls = runner.started
     while let step = calls.popLast() {
@@ -131,8 +124,6 @@ private struct RandomJobs {
     }
   }
 
-  // MARK: 満たすべきこと
-
   var problem: String? {
     let runs = runner.active.runs
     var begun: [String: Int] = [:]
@@ -148,7 +139,6 @@ private struct RandomJobs {
     return nil
   }
 
-  /// 全体の容量から確保しているリソース。外側の実行が確保していれば、その分から使うので数えない。
   private func takenFromAll(by run: JobRun) -> [String] {
     var caller = run.caller
     while let step = caller {
@@ -165,7 +155,6 @@ private struct RandomJobs {
     [.running, .waitingInput].contains(run.steps[step.id]?.status)
   }
 
-  /// 動いているステップ。呼ばれた実行の終わりを待つだけのステップは含まない。
   private var working: [StepAddress] {
     steps { run, step in
       if case .subjob = step.action { return false }
@@ -182,7 +171,6 @@ private struct RandomJobs {
     }
   }
 
-  /// 保存する値から作り直した実行。
   private static func rebuilt(_ run: JobRun) -> JobRun {
     JobRun(
       id: run.id, workspace: run.workspace, definition: run.definition, caller: run.caller,
@@ -195,7 +183,6 @@ private struct RandomJobs {
   }
 }
 
-/// シードから決まる乱数（SplitMix64）。失敗を再現できる。
 private struct SeededRandom: RandomNumberGenerator {
   var state: UInt64
 

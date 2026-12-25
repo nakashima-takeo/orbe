@@ -5,9 +5,7 @@ private typealias Size = Theme.Layout
 private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
-/// 概要の未解決のスレッド。
 extension PrOverviewPicture {
-  /// 「未解決のスレッド」の区分: 見出し（数と、右端に「解決済み N」）と、未解決のスレッドの一覧（`.todo`。上 8・行の間 4）。
   static func threads(
     _ threads: PrOverviewValue.Threads, hovered: PrOverviewControl?, width: CGFloat,
     language: Language
@@ -31,10 +29,6 @@ extension PrOverviewPicture {
   }
 }
 
-/// 未解決のスレッドの行（`.td`。高さ 48・左右 10・角丸 10・地 ink .045・間 8）: 頭文字の丸（26・地 editorGhost・sans 11
-/// semibold）、1 行目に、書いた人（semibold）と本文の先頭の 1 行（sans 13・primary。入らなければ末尾を省く）、2 行目に場所
-/// （`PrPanelText.place`。accentBright。ホバーで下線）と相対の時刻（mono 11・muted）、右に「表示」（地つき）。場所と「表示」は
-/// 同じ操作。今の diff に置けない行は弱い色で、場所は押せない（「表示」は GitHub を開く）。
 @MainActor
 private struct ThreadRow {
   let thread: PullRequestState.UnresolvedThread
@@ -54,7 +48,6 @@ private struct ThreadRow {
     right - showWidth - Size.editorPrTodoRowGap - Size.editorPrTodoBodyTrailing
   }
 
-  /// 上端 `top` に置いた行の要素。
   func elements(top: CGFloat) -> [ZoneElement] {
     let height = Size.editorPrTodoRow
     var elements: [ZoneElement] = [
@@ -78,7 +71,6 @@ private struct ThreadRow {
     return elements + button.elements
   }
 
-  /// 1 行目——書いた人と本文の先頭の 1 行。
   private func firstLine(top: CGFloat) -> [ZoneElement] {
     var strip = Strip(top: top, height: Size.editorPrTodoTextLine, right: bodyRight, x: bodyLeft)
     let ink = thread.isPlaceable ? Ink.textPrimary : Ink.editorMuted
@@ -90,7 +82,6 @@ private struct ThreadRow {
     return strip.elements
   }
 
-  /// 2 行目——場所（置ける行なら押せて、ホバーで下線）と相対の時刻。
   private func place(top: CGFloat) -> [ZoneElement] {
     var strip = Strip(top: top, height: Size.editorPrTodoPlaceLine, right: bodyRight, x: bodyLeft)
     let font = Fonts.editorPrTodoPlace

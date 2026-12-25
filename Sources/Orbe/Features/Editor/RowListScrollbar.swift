@@ -1,17 +1,12 @@
 import AppKit
 import OrbeEditorCore
 
-/// 行の列（`RowList`）のつまみ。列の子 view として clip view の上に重なり、frame がそのままつまみの矩形になる（トラックは
-/// 描かない）。見せる規則と幾何は `SidebarScrollbar` が持ち、ここは列の出来事を渡して濃さの変化に写すだけ。当たりは
-/// 見えている間のつまみだけで、つまみの上のホイールは responder の連鎖で列へ流れる。
 final class RowListScrollbar: NSView {
-  /// つまみのドラッグが求める位置（列が文書を送る）。
   var onScroll: ((CGFloat) -> Void)?
   private var visibility = SidebarScrollbar.Visibility()
   private var metrics = SidebarScrollbar.Metrics(position: 0, total: 0, visible: 0)
   private var shown = false
   private var pointerOver = false
-  /// 押したときのポインタ（窓の座標）と幾何（ドラッグの起点）。
   private var grab: (y: CGFloat, geometry: ScrollbarGeometry)?
   private var pendingHide: DispatchWorkItem?
 
@@ -30,8 +25,6 @@ final class RowListScrollbar: NSView {
     bounds.fill()
   }
 
-  /// 列の量が変わった（並べ直した・送った）。列の右端・全高をトラックにして、つまみを置き直す（列 NSScrollView は上が
-  /// 原点）。
   func reflect(_ metrics: SidebarScrollbar.Metrics) {
     self.metrics = metrics
     visibility.scroll(to: metrics.position, at: SidebarScrollbar.now)
@@ -45,7 +38,6 @@ final class RowListScrollbar: NSView {
     refresh()
   }
 
-  /// ポインタが列に入った・出た。
   func hover(_ inside: Bool) {
     visibility.hover(inside, at: SidebarScrollbar.now)
     refresh()

@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 承認ポリシー実行エンジンテスト用の宣言的 Python ACP アダプタ生成と共通観測ヘルパ。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
@@ -12,13 +11,9 @@ extension HarnessEngineTests {
     var modes: [String] = ["default", "auto", "acceptEdits", "bypassPermissions"]
     var initialMode: String = "default"
     var rejectModes: [String] = []
-    /// 指定モードの N 回目（1 始まり）の `set_config_option` のみ拒否する（ロールバック失敗用）。
     var rejectModeOnCall: [String: Int] = [:]
-    /// 指定モード要求時に実モードを別値へサイレントクランプして返す（`valueMismatch` 用）。
     var clampModes: [String: String] = [:]
-    /// 指定モード要求時に非配列 `configOptions` 応答を返す（`invalidResponse` 用）。
     var invalidResponseModes: [String] = []
-    /// 指定モード要求時に `configOptions: []`（`mode` 項目欠落応答）を返す。
     var emptyOptionsModes: [String] = []
     var gateMode: String?
     var gateEnteredPath: String?

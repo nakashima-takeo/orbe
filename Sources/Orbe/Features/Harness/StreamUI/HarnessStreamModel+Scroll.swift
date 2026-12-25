@@ -1,16 +1,11 @@
 import SwiftUI
 
-/// スクロール中の `@Observable` 再描画を避けるためのセッション別スクロール追跡器。
 final class HarnessSessionScrollTracker {
   var visibleItemIDs: Set<String> = []
   var lastJumpedTurnIndex: Int?
-  /// 自動追従ポリシー（既定 `true`）。下端ピン中の追記・進行中回答伸長・ビューポート縮小で末尾へ追従する。
   var isPinnedToBottom = true
-  /// 実測の下端到達状態。未計測は `nil`。
   var isNearBottom: Bool?
-  /// 表示開始・セッション切替後の初回下端実測待ち。初回描画が下端外なら閲覧位置を保つためピンを解く。
   var awaitsInitialBottomMeasurement = true
-  /// 表示中のストリームビューが所有するスクロール調停。
   weak var scrollLatch: BottomReachLatch?
 
   func resetForSessionSwitch() {
@@ -27,13 +22,11 @@ final class HarnessSessionScrollTracker {
   }
 }
 
-/// セッション別のスクロール追跡・ターンジャンプ・スクロール要求・発言ジャンプバーの現在ターン同期。
 extension HarnessStreamModel {
   func isAwaitingExpandLayout(in sessionId: String) -> Bool {
     sessionStates[sessionId]?.layoutSettleRequest?.kind == .expand
   }
 
-  /// 下端ピン有効・初回実測済み・非展開精算中で、非ユーザーの追記やビューポート縮小へ自動追従してよいか。
   func canAutoFollowBottom(in sessionId: String) -> Bool {
     guard screenMode.isStream else { return false }
     let tracker = scrollTracker(for: sessionId)
@@ -60,8 +53,6 @@ extension HarnessStreamModel {
     jumpToTurn(index: target.index)
   }
 
-  /// 発言ジャンプバーのクリックと `⌥↑` / `⌥↓` が共有する単一のターンジャンプ。下端ピンを外して対象ターン先頭へ
-  /// スクロールし、現在ターンを即時同期して発話カードを着地ハイライトする。
   func jumpToTurn(index: Int, highlight: Bool = true) {
     guard case .stream = screenMode, displayedTurnAnchorIDs.indices.contains(index) else { return }
     let sid = activeDisplayedSessionId
@@ -79,7 +70,6 @@ extension HarnessStreamModel {
     }
   }
 
-  /// 検索の一致が見える位置へ移動し、下端ピンを外す。一致を隠している折りたたみは開き、そのままにする。
   func jumpToSearchMatch(_ match: HarnessSearchMatch) {
     let sid = activeDisplayedSessionId
     prepareExplicitScrollNavigation(.jumpToTarget, in: sid)
@@ -92,7 +82,6 @@ extension HarnessStreamModel {
     syncActiveTurnIndex()
   }
 
-  /// 検索の一致への移動だけを止める。
   func cancelSearchMove() {
     let sid = activeDisplayedSessionId
     search.discardPendingStep()
@@ -102,7 +91,6 @@ extension HarnessStreamModel {
     scrollTracker(for: sid).scrollLatch?.cancelSearchMatchConvergence()
   }
 
-  /// 会話の先頭へ移動し、下端ピンを外す。1 画面に収まる会話でも外す。
   func jumpToTop() {
     guard screenMode.isStream else { return }
     let sid = activeDisplayedSessionId
@@ -114,7 +102,6 @@ extension HarnessStreamModel {
     syncActiveTurnIndex()
   }
 
-  /// 会話の末尾へ移動し、下端ピンを再有効化する。
   func jumpToBottom(animated: Bool = true) {
     guard screenMode.isStream else { return }
     let sid = activeDisplayedSessionId
@@ -123,8 +110,6 @@ extension HarnessStreamModel {
     requestBottomScroll(animated: animated, origin: .userJump, in: sid)
   }
 
-  /// 可視高より少し短い距離（前のページと少し重なる）を移動する。下端から離れたらピンを外し、`PageDown` による下端到達だけを、行の高さが確定した実測でピンへ反映する
-  /// （推定高のままの一時的な下端到達で自動追従を始めないため）。
   func scrollPage(_ direction: HarnessTurnDirection) {
     guard screenMode.isStream else { return }
     let sid = activeDisplayedSessionId
@@ -162,7 +147,6 @@ extension HarnessStreamModel {
     }
   }
 
-  /// 送信・初回接続で会話の末尾へ移動する。
   func scrollToBottom(in sessionId: String) {
     search.discardPendingStep()
     let tracker = scrollTracker(for: sessionId)
@@ -211,8 +195,6 @@ extension HarnessStreamModel {
     _ = applyNearBottom(atBottom, in: sessionId)
   }
 
-  /// 明示的なログ・作業まとめの展開・折りたたみ直後のレイアウト確定処理。
-  /// 展開で下端外へ出た場合はピンを解き、折りたたみで下端へ戻った場合は（ジャンプ直後でなければ）ピンへ復帰する。
   func completeLayoutSettle(serial: UInt64, atBottom: Bool?, in sessionId: String) {
     guard let request = sessionStates[sessionId]?.layoutSettleRequest,
       request.serial == serial
@@ -243,7 +225,6 @@ extension HarnessStreamModel {
     }
   }
 
-  /// 実測位置（ジャンプ直後・下端到達・最上可視アイテム）から現在ターンを解決して発言ジャンプバーへ渡す。
   func syncActiveTurnIndex() {
     let tracker = scrollTracker(for: activeDisplayedSessionId)
     let visible = tracker.visibleItemIDs
@@ -328,7 +309,6 @@ extension HarnessStreamModel {
     return false
   }
 
-  /// キーボードと `↓ 最新へ` による移動の共通前処理。描画更新より先に走りうる先行の移動の収束・追従待機もここで取り消す。
   private func prepareExplicitScrollNavigation(
     _ intent: BottomReachLatch.ScrollIntent, in sessionId: String
   ) {
@@ -351,7 +331,6 @@ extension HarnessStreamModel {
     }
   }
 
-  /// 未消費の要求が利用者の明示操作による末尾移動なら、自動追従で置き換えてもその起点を引き継ぐ。
   private func requestBottomScroll(
     animated: Bool, origin: HarnessScrollRequest.Origin, in sessionId: String
   ) {

@@ -1,10 +1,6 @@
 import OrbeJobCore
 import XCTest
 
-/// `{{…}}` の埋め込み——値を文字列にする規則と、書いてよい場所。
-///
-/// 壊れると何が起きるか。値の中の記号をシェルが解釈し、意図しないコマンドが実行される。`git push` の宛先のような引数が
-/// 空や別の値のまま、コマンドが実行される。書いた `{{…}}` が展開されずに、そのまま渡される。
 final class JobTemplateTests: XCTestCase {
   private let values = JobValues(
     params: ["branch": .string("main"), "count": .number(3)],
@@ -56,7 +52,6 @@ final class JobTemplateTests: XCTestCase {
     }
   }
 
-  /// 全体が 1 つの `{{…}}` なら、値の種類を保つ。
   func testSubjobParamsKeepTheKindOfTheValue() throws {
     let step = Fixture.subjob(
       "b", "other",
@@ -80,7 +75,6 @@ final class JobTemplateTests: XCTestCase {
       ])
   }
 
-  /// 受け取った値を包んで渡し直す `subjob` では、値の入れ子が呼び出しのたびに深くなる。
   func testAValueThatGrewDeeperThan64LevelsIsNotPassedOn() throws {
     var deepest = JSONValue.array([])
     for _ in 1..<64 { deepest = .array([deepest]) }
@@ -104,9 +98,7 @@ final class JobTemplateTests: XCTestCase {
       (Fixture.command("b", ["shell": script]), ".shell"),
       (Fixture.program("b", "bash", ["-c", script]), ".args[1]"),
       (Fixture.program("b", "/bin/zsh", ["-lc", script]), ".args[1]"),
-      // macOS では、大文字で書いてもシェルが動く。
       (Fixture.program("b", "/bin/BASH", ["-c", script]), ".args[1]"),
-      // 直前の文字と結合して 1 文字になる `{{` も、展開される。
       (Fixture.command("b", ["shell": "echo \u{600}\(value)"]), ".shell"),
       (Fixture.program("b", "bash", ["-c", "echo \u{600}\(value)"]), ".args[1]"),
       (Fixture.program("b", "sh", ["-e", "-c", script]), ".args[2]"),
@@ -116,16 +108,13 @@ final class JobTemplateTests: XCTestCase {
       (Fixture.program("b", "zsh", ["--emulate", "sh", "-c", script]), ".args[3]"),
       (Fixture.program("b", "fish", ["--command", script]), ".args[1]"),
       (Fixture.program("b", "bash", ["-c", script, "_", value]), ".args[1]"),
-      // スクリプトの直後の引数は、シェルによってはオプションとして読まれる。
       (Fixture.program("b", "fish", ["-c", "echo $argv", value]), ".args[2]"),
       (Fixture.program("b", "bash", [value]), ".args[0]"),
     ])
-    // `-c` の位置は正しいので、原因のオプションを示さないと直せない。
     let strict = Fixture.program("b", "bash", ["-euo", "pipefail", "-c", "echo", "_", value])
     let issue = try XCTUnwrap(Fixture.issues(Fixture.jobEnding(with: strict)).first)
     XCTAssertEqual(issue.place, "steps[3].args[5]")
     XCTAssertTrue(issue.reason.contains("-euo"), issue.reason)
-    // スクリプトのファイルの後、`-c` のスクリプトと名前の後、`env` の値には書ける。
     for step in [
       Fixture.program("b", "bash", ["-c", "echo \"$1\"", "_", value]),
       Fixture.program("b", "bash", ["-e", "deploy.sh", "-c", value]),
@@ -144,7 +133,6 @@ final class JobTemplateTests: XCTestCase {
       (Fixture.harness("b", ["role": value]), ".role"),
       (Fixture.harness("b", ["cli": "claude", "model": value]), ".model"),
       (Fixture.subjob("b", "other", ["params": [value: "x"]]), ".params[\"\(value)\"]"),
-      // 埋め込めるのは値だけで、条件は書けない。
       (Fixture.harness("b", ["prompt": "{{params.count > 1}}"]), ".prompt"),
       (Fixture.harness("b", ["prompt": "{{params.text"]), ".prompt"),
     ])

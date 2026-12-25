@@ -3,15 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// cwd が属する git worktree ルートの同期探索（`GitWorktreeRoot`）。タブグループの所属キーの土台。
-///
-/// 壊れると何が起きるか。ルートを取り違えると同じリポジトリのタブが別々のセグメントに割れ
-/// （色バーが 2 色になる）、逆に別 worktree が 1 本に連なる。linked worktree（`.git` が file）を
-/// 見落とすと、worktree 群がすべて main リポジトリのキーへ潰れて Orbe の worktree ワークフローで
-/// 区別がつかなくなる。正準形に揃えないと `/tmp` と `/private/tmp` で同じ場所が 2 キーになる。長いパスの計算量が増えると、
-/// 長い行き先の画像を書いた文書を開いただけで、アプリ全体が固まる。
-///
-/// 探索は `.git` の存在しか見ないので、`git init` は要らず `.git` を置くだけの実ファイルシステムで回す。
 final class GitWorktreeRootTests: OrbeTestCase {
   private var dir: URL!
 
@@ -21,7 +12,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
   }
 
-  /// `dir` 配下の相対パス（正準形＝symlink を解いて先頭の `/private` を畳んだ比較用の形）。
   private func canonical(_ rel: String) -> String {
     GitWorktreeRoot.normalizedPath(dir.appendingPathComponent(rel).path)
   }
@@ -35,9 +25,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
     try body.write(to: dir.appendingPathComponent(rel), atomically: true, encoding: .utf8)
   }
 
-  // MARK: - locate
-
-  /// `.git` ディレクトリを持つ最初の祖先がルート。cwd がルート自身でも、深い子でも同じ。
   func testLocateFindsNearestAncestorHoldingGitDirectory() throws {
     try mkdir("repo/.git")
     try mkdir("repo/src/deep")
@@ -47,7 +34,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
     XCTAssertEqual(GitWorktreeRoot.locate(cwd: canonical("repo")), canonical("repo"), "ルート自身も自分を返す")
   }
 
-  /// linked worktree は `.git` が file。file でもルートと認め、外側のリポジトリより近い方が勝つ。
   func testLocateAcceptsGitFileOfLinkedWorktree() throws {
     try mkdir("repo/.git")
     try mkdir("repo/wt/pkg")
@@ -57,14 +43,12 @@ final class GitWorktreeRootTests: OrbeTestCase {
       GitWorktreeRoot.locate(cwd: canonical("repo/wt/pkg")), canonical("repo/wt"), "近い .git file")
   }
 
-  /// git 管理外は nil（`/` まで辿って何も無い）。
   func testLocateReturnsNilOutsideGit() throws {
     try mkdir("plain/sub")
 
     XCTAssertNil(GitWorktreeRoot.locate(cwd: canonical("plain/sub")))
   }
 
-  /// 根の規則: git 管理外のパスの根は、そのパス自身の正準形。同じ場所なら書き方が違っても同じ根。
   func testRootOfAPathOutsideGitIsThePathItself() throws {
     try mkdir("plain/sub")
     try FileManager.default.createSymbolicLink(
@@ -76,8 +60,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
       "symlink 越しでも正準形")
   }
 
-  /// cwd が不在だと入口の正規化は効かない（symlink が残る）。それでも見つけたルートは正準形で返る——
-  /// symlink 経由の置き場で消えた worktree のタブが、同じ repo の他のタブと別キーに割れない。
   func testLocateReturnsCanonicalRootEvenWhenCwdIsMissingBehindSymlink() throws {
     try mkdir("repo/.git")
     try FileManager.default.createSymbolicLink(
@@ -89,10 +71,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
       "不在の cwd を symlink 越しに渡してもルートは正準形")
   }
 
-  // MARK: - branch
-
-  /// ルートが checkout しているブランチを読む。linked worktree（`.git` が file）は指す先の HEAD を読む。
-  /// detached と git の外は nil。
   func testBranchIsTheHeadOfTheRootIncludingALinkedWorktree() throws {
     let repo = canonical("repo")
     let linked = canonical("wt")
@@ -117,8 +95,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
     XCTAssertNil(GitWorktreeRoot.branch(at: canonical("plain")), "git の外")
   }
 
-  /// reftable のリポジトリの HEAD は互換の置き物（`refs/heads/.invalid`）で、ブランチはファイルから読めない。
-  /// その名前をブランチとして返さず、分からない（nil）とする。
   func testBranchIsUnknownInAReftableRepository() throws {
     let repo = canonical("repo")
     try mkdir("repo")
@@ -132,9 +108,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
     XCTAssertNil(GitWorktreeRoot.branch(at: repo))
   }
 
-  // MARK: - normalizedPath
-
-  /// symlink と `..` を解いた正準形を返す。symlink 越しの cwd でもルートは正準形で出る。
   func testNormalizedPathResolvesSymlinksAndRelativeComponents() throws {
     try mkdir("repo/.git")
     try mkdir("repo/src")
@@ -153,9 +126,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
       "macOS の /tmp と /private/tmp は同じ正準形")
   }
 
-  /// 無い末尾は、実在する祖先の symlink を解いた先にそのまま足す。末尾がどれだけ長くても、計算量は長さに比例する。
-  ///
-  /// 上限は、手元で測った時間（1 万段で 0.003 秒）の 100 倍を超える。1 段ずつ削って確かめる実装では、同じ長さで 8 秒かかる。
   func testNormalizedPathOfAMissingPathIsLinear() throws {
     try mkdir("real")
     try FileManager.default.createSymbolicLink(

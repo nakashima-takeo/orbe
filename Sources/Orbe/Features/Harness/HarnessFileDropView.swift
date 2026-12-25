@@ -1,7 +1,5 @@
 import AppKit
 
-/// ハーネス面の全面でファイルのドロップを受ける最前面の非対話ビュー。受けられる間だけ枠を出す。
-/// クリックと文字列のドラッグは下のビューへ通す。
 final class HarnessFileDropView: NSView {
   var canReceive: () -> Bool = { false }
   var onDrop: ([URL]) -> Bool = { _ in false }

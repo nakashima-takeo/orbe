@@ -5,19 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `orbe-mcp` を子プロセスで起こし、MCP の `tools/call` → control.sock → 実 `WindowController`
-/// までの導通と、`ControlWireTests` が固定できなかった `get_tab_text` の `scrollback` を測る。
-///
-/// 壊れると何が起きるか: MCP ブリッジがツール名を control のメソッドへ載せ替えられなくなっても、
-/// `isError` の畳み込みが消えても、実タブへの注入・読み取りが no-op に倒れても、どのテストも
-/// 落ちなくなる。AI から Orbe を駆動する MCP の口が黙って死に、気づくのは人が手で触ったときになる。
-///
-/// 重要: 実 `NSWindow` に `SurfaceView` を接続し、実タブでシェルを走らせる（GhosttyKit 必須）。
-/// ヘッドレスな純ロジック検証ではない。
 final class OrbeMcpProcessTests: OrbeTestCase {
-  /// 前面 workspace のタブ id。`active` は workspace ごとに 1 枚立つので `list_tabs` の応答から
-  /// 前面を選り分けられない——期待は in-process から取り、MCP 越しの `list_tabs` がそのタブを
-  /// `active` で返すことの導通だけをここで確かめる。
   private func liveTabId(_ control: ControlProcess) throws -> Int {
     let expected = try XCTUnwrap(control.target.current.tabs.first, "タブが 1 つも無い").id
     let tabs = try XCTUnwrap(
@@ -27,7 +15,6 @@ final class OrbeMcpProcessTests: OrbeTestCase {
     return expected
   }
 
-  /// タブへ 1 行流して実行させる（`send_text` はペースト相当で自己実行しないため enter を別送する）。
   private func runInTab(_ control: ControlProcess, tab: Int, command: String) {
     XCTAssertFalse(
       control.mcpCall("send_text", ["tabId": tab, "text": command]).isError, "send_text が失敗した")
@@ -40,24 +27,17 @@ final class OrbeMcpProcessTests: OrbeTestCase {
       ?? ""
   }
 
-  /// 「シェルが実際に実行した」ことの証拠になるコマンドと目印。目印はコマンド行の中では 2 つの
-  /// 文字列リテラルに割れているため、**連結された形はシェルが引用符除去を評価した出力にしか
-  /// 現れない**。入力行がそのまま描き返されても目印にはならないので、判定はプロンプトのテーマや
-  /// rc の描画挙動に依らない。
   private func executionProbe() -> (command: String, marker: String) {
     let id = String(format: "%08x", UInt32.random(in: 0...UInt32.max))
     return ("echo L4D\"\"ONE_\(id)", "L4DONE_\(id)")
   }
 
-  /// 実行済みになるまで待つ。可視範囲は長い出力で流れるため scrollback 側で見る。
   private func waitForExecution(_ control: ControlProcess, tab: Int, marker: String) -> Bool {
     waitUntil(ControlProcess.tabSettleTimeout) {
       tabText(control, tab: tab, scrollback: true).contains(marker)
     }
   }
 
-  /// `tools/list` のどのツールの説明も、claude がツールを探して読み込むときに説明を切る長さ（16,384 字）に収まる。超えると説明の
-  /// 末尾が AI に届かない。
   func testEveryToolDescriptionFitsWhereClaudeCutsIt() {
     let claudeDescriptionLimit = 16_384
     for tool in ControlProcess.mcpToolsList() {
@@ -80,10 +60,6 @@ final class OrbeMcpProcessTests: OrbeTestCase {
     XCTAssertTrue(lists[0] == lists[1], "起動のたびに、並びが変わる")
   }
 
-  /// `tools/list` の description が写す既定・上限は control の正本（`WaitTimeout` / `SessionLogLimits`）と
-  /// 同じ値。AI が timeoutMs・limit・一度に戻す件数を決める唯一の情報源なので、写しが古いと省略時の
-  /// 待ち時間を誤って見積もり、上限を超えた要求を組む。数字の直後の区切りまで含めて比べる——部分一致だと
-  /// 10000 → 1000 のような下げ方向のドリフトを取り逃す。
   func testToolsListDescriptionsMatchTheControlLimits() throws {
     let tools = ControlProcess.mcpToolsList()
     func tool(_ name: String) throws -> [String: Any] {
@@ -121,8 +97,6 @@ final class OrbeMcpProcessTests: OrbeTestCase {
       "sessionIds の上限を写す")
   }
 
-  /// workspaceId を取るツールは、どれも workspace の ID を文字列で受けると説明する。整数と説明すると、AI が送る値は
-  /// どれも control に断られる。
   func testEveryWorkspaceIdIsDescribedAsAString() throws {
     var described: [String] = []
     for tool in ControlProcess.mcpToolsList() {
@@ -136,9 +110,6 @@ final class OrbeMcpProcessTests: OrbeTestCase {
     XCTAssertFalse(described.isEmpty, "workspaceId を取るツールが無い")
   }
 
-  /// どのツールの `inputSchema` の欄も、その動詞が受ける鍵（動詞の表の行）とちょうど一致する。orbe-mcp は本体に依れない
-  /// 別ターゲットなので、片側だけ鍵を足すと、AI が書いたその鍵は control に知らない鍵として断られ、control だけに足した
-  /// 鍵は AI に見えない。
   func testEveryToolListsExactlyTheKeysItsVerbTakes() throws {
     for tool in ControlProcess.mcpToolsList() {
       let name = try XCTUnwrap(tool["name"] as? String)
@@ -191,8 +162,6 @@ final class OrbeMcpProcessTests: OrbeTestCase {
     }
   }
 
-  /// 背景 workspace を `activate_workspace` すると、返る `tabIds` の先頭が実際に読めるタブになる
-  /// （mount まで届いている）。fixture が背景 WS を必ず作るので、この検証は環境次第で省略されない。
   func testActivateBackgroundWorkspaceYieldsReadableTab() throws {
     let control = try startControlProcess()
     let workspaces = try XCTUnwrap(
@@ -212,16 +181,11 @@ final class OrbeMcpProcessTests: OrbeTestCase {
       "activate したタブ \(tab) の画面が空のまま（surface が生成されていない）")
   }
 
-  /// `get_tab_text` の `scrollback` が効く。可視範囲を溢れる出力を流すと、`true` の結果は
-  /// `false` の結果を真に含む（`false` で消えた古い行が `true` にだけ残る）。
-  /// Fake target では `controlReadText` が surface 不在で nil を返すため、実 surface でしか測れない。
   func testGetTabTextScrollbackIncludesHistoryBeyondViewport() throws {
     let control = try startControlProcess()
     let tab = try liveTabId(control)
 
     let probe = executionProbe()
-    // 先頭の `echo` は、`1` を必ず行頭から出すため。入力がプロンプトより先に届くと、行編集をしない dash では、最初の
-    // 出力がプロンプトと同じ行に続く。
     runInTab(control, tab: tab, command: "echo; seq 1 200; \(probe.command)")
     XCTAssertTrue(
       waitForExecution(control, tab: tab, marker: probe.marker), "seq の出力が出切らない")

@@ -6,13 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 閉じる——文書を閉じても焦点を動かさず、連が消えれば（最後のタブが閉じれば）面・ツリー・文書は解放され、
-/// 同じ根を握る別の連（別の workspace の同じ worktree）の監視は続く。面が窓に残っても、本体に見せていた diff は連と一緒に
-/// 終わる。
-///
-/// 壊れると何が起きるか。端末で打っている最中に隣の × を押すと打鍵がエディターへ移る。消えた連の面が根の
-/// サービスを握り続けて、閉じたはずのリポジトリを監視し続ける（連の数に比例して常時監視が増える）。根のファイルが変わると、
-/// 消えた連の diff がそれを受けて解放済みのセッションを読み、落ちる。消えた連の PR の diff のために GitHub を読み続ける。
 @MainActor
 final class EditorPaneViewCloseTests: OrbeTestCase {
   func testFileTabCloseDoesNotMoveTheFocus() throws {
@@ -65,8 +58,6 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
     pumpMain(until: { service == nil }, "最後の握り手が消えれば根のサービスも解放される")
   }
 
-  /// 連が消えると、面が窓に残っていても、本体に見せていた Changes の差分の並びはセッションと一緒に解放され、面の本体は空に
-  /// なる（消えたセッションの差分が根のファイルの変化を受け続けない）。
   func testTheChangesDiffGoesWithTheGroupEvenIfThePaneStaysInAWindow() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let repo = try TempGitRepo()
@@ -87,12 +78,9 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
     guard case .empty = shown.body else { return XCTFail("面の本体は空") }
   }
 
-  /// 連が消えると、面が窓に残っていても、本体に見せていた PR の diff は PR ごとの状態を見るのをやめる（GitHub を読み続けない）。
   func testThePullRequestDiffStopsWatchingWithTheGroupEvenIfThePaneStaysInAWindow() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let repo = try TempGitRepo()
-    // worktree の今の PR の問い合わせには答えない（答えが出ると、それと違う PR の diff は閉じられる）。既定のブランチに居ると
-    // 問い合わせずに答えが出るので、既定のブランチの名前を別にしておく。
     XCTAssertTrue(
       repo.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"]).isSuccess)
     let silent = PullRequestSource(
@@ -118,8 +106,6 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
     XCTAssertFalse(state.isWatched, "PR ごとの状態を見ている者は残らない")
   }
 
-  /// `PrPanel` へ `CommitDetailStore` を共有注入して PR のコミットタブを開いた後でも、連を手放せば
-  /// `EditorPaneView`・`PrPanel`・`CommitDetailStore`・`EditorDiffList`・`RootFiles` のいずれもリークしない。
   func testReleasingGroupAfterPullRequestCommitsFreesPaneStoreAndRootFiles() throws {
     let repo = try TempGitRepo()
     let base = repo.head()
@@ -203,7 +189,6 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
       reply: { _, _, _, _, _ in }, results: { _, _ in })
   }
 
-  /// 面だけを載せる窓（テストの終わりまで持ち、テストの終わりに面を外す）。
   private func paneWindow() -> NSWindow {
     let window = holdUntilTestEnds(
       OrbeWindowFake(

@@ -5,9 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// エディター面の pane は焦点の文書の面を載せる側——面が問う「開く・パスの文字列・右クリックのメニュー・URL」に答え、
-/// chrome キーを走らせる前に変換を確定する。Finder のファイルは pane が開き、アプリメニューにサービスがある。壊れると
-/// ⇧ドロップや Finder のコピーで絶対パスしか入らない、右クリックの文言が英語のまま、変換中の ⌘S で IME が未確定を持ち続ける。
 @MainActor
 final class EditorSurfaceHostTests: OrbeTestCase {
   func testThePaneAnswersTheSurface() throws {
@@ -46,10 +43,6 @@ final class EditorSurfaceHostTests: OrbeTestCase {
     XCTAssertNil(tab.group.editor.preview, "ドロップは普通の文書")
   }
 
-  /// 変換中に pane が解く chrome キーを押すと、走らせる前に変換を確定する。⌘R（タブの名前。タブに依らない window
-  /// コマンドではないので、窓の根でなく pane が解く）は確定する道が pane の 1 か所だけ（⌘S は保存の後の undo の区切りでも
-  /// 確定するので、それだけでは区別にならない）。⌘S は見えている本文を保存する——未確定の
-  /// 文字は既に本文にある。
   func testChromeKeysCommitTheCompositionFirst() throws {
     let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path,
@@ -76,7 +69,6 @@ final class EditorSurfaceHostTests: OrbeTestCase {
     XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "あlet a = 1\n", "見えている本文を保存する")
   }
 
-  /// アプリメニューに「サービス」があり、その中身を macOS に渡す。
   func testTheAppMenuHasServices() throws {
     let main = MainMenu.build(appName: "Orbe", language: .ja)
     let services = try XCTUnwrap(MainMenu.servicesMenu(of: main))

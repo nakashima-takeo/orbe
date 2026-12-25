@@ -1,12 +1,6 @@
 import Foundation
 
-/// アイコンテーマの対応表（VS Code のアイコンテーマの形式の `theme.json`）。ファイルとフォルダの名前からアイコンの名前を引く。
-/// ファイルは、名前の完全一致（`fileNames`）→ 拡張子（`fileExtensions`。長い拡張子が先）→ 汎用のファイル（`file`）の順に
-/// 引く。フォルダは、開閉ごとに名前の完全一致（`folderNames`・`folderNamesExpanded`）→ 汎用のフォルダ（`folder`・
-/// `folderExpanded`）の順に引く。大文字と小文字は区別しない。言語による対応（`languageIds`）は Orbe に言語の判定が無いので
-/// 読まない。ルートフォルダの対応（`rootFolder`）は、ツリーがルートの直下から始まるので読まない。
 struct FileIconTheme {
-  /// 汎用のファイルのアイコンの名前。
   let file: String
   private let fileNames: [String: String]
   private let fileExtensions: [String: String]
@@ -42,7 +36,6 @@ struct FileIconTheme {
     folderNamesExpanded = lowercased(definition.folderNamesExpanded)
   }
 
-  /// ファイルの名前（パスを含まない）に当たるアイコンの名前。
   func icon(forFile name: String) -> String {
     let name = name.lowercased()
     if let icon = fileNames[name] { return icon }
@@ -54,7 +47,6 @@ struct FileIconTheme {
     return file
   }
 
-  /// フォルダの名前（パスを含まない）と開閉に当たるアイコンの名前。
   func icon(forFolder name: String, isOpen: Bool) -> String {
     let name = name.lowercased()
     return isOpen

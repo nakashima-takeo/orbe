@@ -3,10 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessGroupTracker.GroupSnapshot` の不変条件と `HarnessStreamEntryMapper` の組進捗 3 規則を守る。
 extension HarnessStreamStateAndMappingTests {
-  /// `activeGroups(forParent:)` は親ごとの登録順・メンバー参加順を保ち、`reopenPendingIfGrouped` による
-  /// 既報子の未報告戻しでも `reportedMemberCount / members.count` 不変条件を破らず、一括配送後に消去される。
   func testGroupTrackerSnapshotsPreserveOrderReportedCountAndReopenInvariant() {
     let tracker = HarnessGroupTracker()
     tracker.join(parentId: "s1", name: "g-alpha", childId: "s2")
@@ -52,8 +49,6 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(reused?.reportedMemberCount, 0)
   }
 
-  /// 組進捗規則 4.1 の 3 分岐（後続 `.groupDelivered` 完了済み／最新参加行×ライブ `GroupSnapshot` の
-  /// 進捗 `X/Y`・保留・再オープン／過去ログまたは古い参加行の静的表示）を厳密に区別する。
   func testMapperGroupProgressDistinguishesDeliveredLivePendingHeldReopenAndHistorical() throws {
     let sessions = [
       makeSummary(id: "s1", seq: 1, parentId: nil, state: .working),
@@ -113,7 +108,6 @@ extension HarnessStreamStateAndMappingTests {
     entries: [HarnessEntry],
     sessions: [HarnessStreamSessionSummary]
   ) throws {
-    // 実ランタイムどおり再オープン時に group: nil の .agentResumed が追記されても group != nil ガードで進捗を保つ。
     let reopenedEntries = entries + [.agentResumed(child: "s2", childKind: .claude, group: nil)]
     let reopenedSnapshot = HarnessGroupTracker.GroupSnapshot(
       parentId: "s1", name: "reviewers", isOpen: false,

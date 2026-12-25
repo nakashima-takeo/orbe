@@ -1,22 +1,17 @@
 import AppKit
 
-/// 構成変化のデバウンス保存・終了時 flush と、保存ファイル／休眠チケットからの復元。
-/// WindowController 本体から永続化の読み書き両面を分離する。
 extension WindowController {
-  /// 保存ファイルから workspaces/タブ/ウィンドウサイズを起こす（起動時に init から 1 回）。
   func restore(from file: WorkspacesFile) {
     restoreWindowSize(file.windowSize)
     var restored: [Workspace] = []
     var seenIds = Set<UUID>()
     var seenConversationIds = Set<UUID>()
     for state in file.workspaces {
-      // ID は制御の宛先なので一意でなければならない。重なった 2 個目以降には新しく振る（先の方が元の ID を保つ）。
       let id = seenIds.insert(state.id).inserted ? state.id : UUID()
       let ws = Workspace(name: state.name, rootPath: state.rootPath, id: id)
       ws.lastUsedAt = state.lastUsedAt
       ws.settingsOverride = state.settingsOverride
       ws.lastWorktreeBase = state.lastWorktreeBase
-      // 全 workspace 横断でハーネス conversationId の重複（2 個目以降）を除去し、activeTab を写像する。
       let (filteredTabs, activeIndex) = Self.deduplicateHarnessTabs(
         state.tabs, activeTab: state.activeTab, seen: &seenConversationIds)
       let keys = filteredTabs.map { GitWorktreeRoot.root(of: $0.cwd) }
@@ -31,12 +26,11 @@ extension WindowController {
       }
       restored.append(ws)
     }
-    // workspaces 非空は load() が保証する（空 workspaces のファイルは load が nil を返す）。
     store.load(
       workspaces: restored,
       activeWorkspace: min(max(0, file.activeWorkspace), restored.count - 1),
       homeWorkspaceId: file.homeWorkspaceId)
-    activateCurrent()  // 復元アクティブが0タブ（休眠保存）なら空表示（シェルは起こさない）
+    activateCurrent()
   }
 
   private static func deduplicateHarnessTabs(
@@ -58,7 +52,6 @@ extension WindowController {
     return (filtered, min(max(0, target), filtered.count - 1))
   }
 
-  /// TabState 1 枚から所属の連 `group` のタブを起こして配線する。
   func makeTab(from state: TabState, group: TabGroup, in workspace: Workspace) -> WorkspaceTab {
     switch state.payload {
     case .terminal(let agent):
@@ -79,12 +72,6 @@ extension WindowController {
     }
   }
 
-  /// 休眠チケット 1 枚を workspace へ足す。`restore_sessions` と ⇧⌘T が共有する復元単位。
-  /// 起動時復元と `makeTab` を共有するが、閉じたセッションの復元が持ち込むのは cwd と同一性だけ
-  /// （明示タイトルは付かない）。位置は新規タブと同じ規則——同じ worktree の連の右端、無ければ末尾。
-  /// 選択・mount はしない（起床は既存の mount 規律に従う）。ただし前面の workspace の選択がそのタブになったら
-  /// （空表示だった workspace に足したタブ）、隠すと「選んでいるタブが見えない」状態になるので、`wakeUnselected` と
-  /// 同じく描いて見せる。
   @discardableResult
   func restoreDormantTab(_ state: TabState, intoWorkspaceAt index: Int) -> TabRef? {
     guard !isTerminatingHarness, workspaces.indices.contains(index) else { return nil }
@@ -100,8 +87,6 @@ extension WindowController {
     return TabRef(workspaceIndex: index, tab: tab)
   }
 
-  // ユーザーのリサイズ確定で意図サイズを記憶し、保存を予約する（高頻度なドラッグはデバウンスでまとまる）。
-  // 復元時の programmatic な setFrame による発火はフラグで弾く（クランプ縮小値を拾わない）。
   func windowDidResize(_ notification: Notification) {
     pinAuraController?.syncFrame()
     DispatchQueue.main.async { [weak self] in self?.refreshHarnessPopoverAnchor() }
@@ -111,9 +96,6 @@ extension WindowController {
     scheduleSave()
   }
 
-  /// 記憶サイズ（クランプ前の意図サイズ）を保持しつつ、起動時画面（visibleFrame）にクランプして
-  /// 適用する。位置は触らない（init 末尾の center() が毎回中央化する）。保存値が無ければ init 生成の
-  /// 800×500 を残す。クランプは表示用で記憶は元サイズのまま——小画面で開いても次回大画面で元に戻せる。
   func restoreWindowSize(_ size: WindowSize?) {
     guard let size else { return }
     rememberedWindowSize = size
@@ -127,23 +109,18 @@ extension WindowController {
     isApplyingRestoredSize = false
   }
 
-  /// worktree パレットで新しいブランチを作れたときのベースを、その workspace の「前回」として覚える
-  /// （実行時にこの値を書く唯一の窓口。パレットとデータ供給には触らせない）。workspace が既に
-  /// 閉じられていたら書かない。
   func rememberWorktreeBase(_ base: String, in workspace: Workspace) {
     guard workspaces.contains(where: { $0 === workspace }) else { return }
     workspace.lastWorktreeBase = base
     scheduleSave()
   }
 
-  /// 構成が変わったら 1 秒のデバウンス後に 1 回保存する（高頻度な cwd 報告をまとめる）。
   func scheduleSave() {
     MainActor.assumeIsolated {
       saveDelay.run(after: 1.0) { [weak self] in self?.saveNow() }
     }
   }
 
-  /// 終了時などにデバウンス待ちを取りこぼさず確定保存する。
   func flushSave() {
     MainActor.assumeIsolated { saveDelay.cancel() }
     saveNow()

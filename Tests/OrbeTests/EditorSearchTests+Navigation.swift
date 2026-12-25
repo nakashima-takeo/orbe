@@ -5,15 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ファイル内検索の起点——表示中の ⌘F の取り直し、Enter・⇧Enter と検索語を打つたびの行き先、本文の Esc。基準は
-/// VS Code の既定（`FindController` / `FindModel`）。
-///
-/// 壊れると何が起きるか。表示中に ⌘F を押しても検索語が今の選択に変わらず、入力欄を打ち直せない。キャレットが一致の中に
-/// あるとき ⇧Enter が同じ一致に留まる。検索語を消して打ち直すと、開いたときの位置でなく検索が選んだ位置から探す。本文で
-/// Esc を押しても欄が閉じない。
 extension EditorSearchTests {
-  /// ⌘F で出た欄は、種を全選択した姿で焦点が入る。欄が出ている間の ⌘F は、押すたびに種で needle を取り直して入力欄を
-  /// 全選択する（選択は動かさない）。種が無い（改行をまたぐ選択・語の外）なら前の needle のまま全選択する。VS Code と同じ。
   func testCommandFWhileTheFieldIsShownReseedsAndSelectsTheField() throws {
     let hosted = try host("alpha beta\ngamma\nalpha\n")
     let pane = hosted.pane
@@ -52,8 +44,6 @@ extension EditorSearchTests {
       until: { field()?.selectedRange() == NSRange(location: 0, length: 5) }, "焦点のある入力欄も全選択")
   }
 
-  /// Enter は選択の終わりから、⇧Enter は選択の先頭から次・前の一致へ（キャレットが一致の中ならその一致を飛ばす）。
-  /// VS Code `moveToNextMatch` / `moveToPrevMatch` と同じ起点。
   func testEnterStartsFromTheSelectionEndAndShiftEnterFromItsStart() throws {
     let hosted = try host("foo foo foo\n")
     let pane = hosted.pane
@@ -70,8 +60,6 @@ extension EditorSearchTests {
     XCTAssertEqual(document.surface.selectedRange, NSRange(location: 8, length: 3), "選択の終わりから次へ")
   }
 
-  /// 検索語を打つたびに選ぶ一致は、検索が選んだのではない最後のキャレットから探す——打ち直して短くしても、開いた
-  /// ときのキャレットから選び直す（VS Code の start position）。本文でキャレットを動かせば、そこが起点になる。
   func testRetypingTheNeedleSearchesFromTheCaretBeforeTheSearchMovedIt() throws {
     let hosted = try host("- a ab a\n")
     let pane = hosted.pane
@@ -100,8 +88,6 @@ extension EditorSearchTests {
       document.surface.selectedRange, NSRange(location: 7, length: 1), "本文で動かしたキャレットから")
   }
 
-  /// 本文の Esc は VS Code の順——ファイル内検索の欄が出ていれば閉じ、次にカーソルを主の 1 本に戻し（主の選択は残す）、次に
-  /// 選択を解く。
   func testEscapeInTheTextClosesTheFieldBeforeCollapsingCursors() throws {
     let hosted = try host("one one one\n")
     let pane = hosted.pane
@@ -127,9 +113,6 @@ extension EditorSearchTests {
     XCTAssertEqual(surface.cursorSelections, [NSRange(location: 3, length: 0)], "選択を解く")
   }
 
-  /// 検索語を打ち換えた直後（新しい一致が届く前）は前の地と件数が出たままで、その間に押された Enter は、新しい検索語の
-  /// 一致が届いてから、起点以降の最初の一致を選んだうえでその次へ行う（同期で探したときと同じ行き先）——前の検索語の一致へ
-  /// 飛ばず、届く速さで行き先が変わらない。
   func testEnterRightAfterRetypingSelectsTheFirstMatchThenStepsFromIt() throws {
     let hosted = try host(" a x ab ab\n")
     let pane = hosted.pane
@@ -151,7 +134,6 @@ extension EditorSearchTests {
       "最初の一致（5）の次の一致へ（前の選択 1 から進む 5 ではない）")
   }
 
-  /// 一致を待っている間に Enter と ⇧Enter を続けて押すと、届いてから当てるのは最後に押した 1 回ぶんだけ。
   func testOnlyTheLastStepPressedWhileWaitingIsApplied() throws {
     let hosted = try host("x ab ab ab\n")
     let pane = hosted.pane
@@ -171,7 +153,6 @@ extension EditorSearchTests {
       "最初の一致（2）の前へ循環（Enter も当てれば 2 に戻り、先に押した Enter だけなら 5）")
   }
 
-  /// 本文を編集して一致を取り直している間（問いは同じ）は待たない——Enter は、ずらした一致に対してその場で進む。
   func testEnterWhileRefreshingAfterAnEditStepsAtOnceOverTheShiftedMatches() throws {
     let hosted = try host("ab ab ab\n")
     let pane = hosted.pane
@@ -193,7 +174,6 @@ extension EditorSearchTests {
       document.surface.selectedRange, NSRange(location: 1, length: 2), "取り直しの結果を待たずに、ずらした一致へ")
   }
 
-  /// 一致を待っている間に人が選択を動かせば、届いた一致はその選択を覆さない（後回しの選択と一歩は取り消す）。
   func testMovingTheSelectionWhileWaitingCancelsTheDeferredSelection() throws {
     let hosted = try host("x ab ab\n")
     let pane = hosted.pane
@@ -208,8 +188,6 @@ extension EditorSearchTests {
     XCTAssertEqual(document.surface.selectedRange, NSRange(location: 1, length: 0), "人の選択はそのまま")
   }
 
-  /// ファイル内検索の欄を出したまま文書を切り替えると、新しい文書の一致が届くまで件数は前のまま（「一致なし」を出さない）。その間に
-  /// 選択が動いても同じ。
   func testSwitchingDocumentsKeepsTheCountUntilTheNewMatchesArrive() throws {
     let hosted = try host("one two one\n")
     let pane = hosted.pane
@@ -226,7 +204,6 @@ extension EditorSearchTests {
     XCTAssertEqual(seen().last?.1, 1, "新しい文書の件数")
   }
 
-  /// 検索語を打った後、一致が届く前に欄を閉じれば、届いた一致は出さない（閉じた検索の地が戻らない）。
   func testMatchesAnsweredAfterClosingDoNotShow() throws {
     let hosted = try host(" ab ab\n")
     let pane = hosted.pane

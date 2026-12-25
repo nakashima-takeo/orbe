@@ -4,7 +4,6 @@ import OrbeEditorCore
 @testable import OrbeEditorEngine
 
 extension ZonePicture {
-  /// 層 1 つ（原点は絵の差し込みの左上）の絵（テストで絵を組む）。
   static func single(height: CGFloat, elements: [ZoneElement] = [], texts: [ZoneText] = [])
     -> ZonePicture
   {
@@ -13,7 +12,6 @@ extension ZonePicture {
 }
 
 extension ZoneText {
-  /// 文 `content` を幅 `width` で組み、行の基線の左端を `origin` から `lineHeight` ずつ下へ並べたまとまり（テストで絵を組む）。
   static func laid(
     _ id: AnyHashable, _ content: ZoneStyledText, width: CGFloat = 100_000, origin: CGPoint,
     lineHeight: CGFloat = 16
@@ -28,12 +26,10 @@ extension ZoneText {
 }
 
 extension ZoneHits {
-  /// 字の行（原点は絵の差し込みの座標。絵の層の順）。
   var lines: [Line] {
     layers.flatMap { placed in placed.hits.lines.map { $0.moved(by: placed.origin) } }
   }
 
-  /// 押せる場所（矩形は絵の差し込みの座標。絵の層の順）。
   var buttons: [Button] {
     layers.flatMap { placed in
       placed.hits.buttons.map {
@@ -46,7 +42,6 @@ extension ZoneHits {
 }
 
 extension ZoneMaterial {
-  /// 字の連なり（基線の左端は絵の差し込みの座標。絵の層の順）。
   var runs: [Run] {
     layers.flatMap { placed in
       placed.layer.runs.map {
@@ -57,11 +52,9 @@ extension ZoneMaterial {
     }
   }
 
-  /// 画像（絵の層の順）。
   var images: [Image] { layers.flatMap(\.layer.images) }
 }
 
-/// 高さの決まった絵の差し込み——絵の差し込みいっぱいの箱 1 つ（色 `color`）。
 @MainActor
 final class BoxZone: SurfaceZone {
   var height: CGFloat
@@ -85,7 +78,6 @@ final class BoxZone: SurfaceZone {
   func zone(_ event: ZoneEvent) {}
 }
 
-/// 渡された関数で絵を組む絵の差し込み（要素を直に並べて確かめる）。
 @MainActor
 final class PictureZone: SurfaceZone {
   var draw: (CGFloat) -> ZonePicture
@@ -99,9 +91,6 @@ final class PictureZone: SurfaceZone {
   func zone(_ event: ZoneEvent) {}
 }
 
-/// スレッドの形の絵の差し込み（テストと性能の場面で使う）——影と枠線の付いた角丸の枠・頭の帯と字・アバターの円と
-/// 頭文字と画像・幅で折り返す選べる本文・押せる場所 2 つ・入力欄（`field` があれば。行の数だけ高くなる）。押せる場所は
-/// ホバーで地の色を変え、押下を `events` に残す。
 @MainActor
 final class ThreadZone: SurfaceZone {
   static let bodyFont = NSFont.systemFont(ofSize: 12)
@@ -117,20 +106,16 @@ final class ThreadZone: SurfaceZone {
     return image
   }()
 
-  /// 本文の区画の外側の余白・枠の中の余白・本文の行の高さ。
   static let margin = CGSize(width: 40, height: 4)
   static let inset: CGFloat = 12
   static let lineHeight: CGFloat = 19
 
   var comment: String
-  /// 本文の見え方つきの文（省けば `comment` の全体を本文の字体で）。
   var content: ZoneStyledText?
   let field: ZoneTextField?
-  /// 入力欄の行の数が変われば描き直させる面（載せた後に置く。打鍵ごとには描き直さない）。
   weak var surface: (any TextSurface)?
   private(set) var hovered: AnyHashable?
   private(set) var events: [ZoneEvent] = []
-  /// 絵を問われた幅（問われた順）。
   private(set) var widths: [CGFloat] = []
   private var fieldLines = 0
 
@@ -146,7 +131,6 @@ final class ThreadZone: SurfaceZone {
     }
   }
 
-  /// 本文の文のまとまりの id と、押せる場所の id。
   static let commentText: AnyHashable = "comment"
   static let resolve: AnyHashable = "resolve"
   static let collapse: AnyHashable = "collapse"
@@ -167,10 +151,8 @@ final class ThreadZone: SurfaceZone {
       texts: text.map { [$0] } ?? [])
   }
 
-  /// 頭の帯の高さ。
   private static let head: CGFloat = 26
 
-  /// 枠（影・枠線つき）と頭（帯・字・押せる場所 2 つ）。
   private func chrome(_ frame: CGRect) -> [ZoneElement] {
     var elements: [ZoneElement] = [
       .box(
@@ -207,7 +189,6 @@ final class ThreadZone: SurfaceZone {
     return elements
   }
 
-  /// アバター（円・頭文字・画像）・折り返す本文・入力欄を積み（本文のまとまりは `text` へ）、下端の y を返す。
   private func layOutComment(
     in frame: CGRect, into body: inout [ZoneElement], text: inout ZoneText?
   ) -> CGFloat {
@@ -256,12 +237,10 @@ final class ThreadZone: SurfaceZone {
     }
   }
 
-  /// 全体を本文の字体にした見え方つきの文。
   static func content(_ string: String) -> ZoneStyledText {
     ZoneStyledText([(string, ZoneTextStyle(font: bodyFont, color: ink))])
   }
 
-  /// 入力欄の見え方。
   static func fieldStyle() -> ZoneTextField.Style {
     ZoneTextField.Style(
       font: .systemFont(ofSize: 12), lineHeight: 18, textColor: ink, caretColor: .white,

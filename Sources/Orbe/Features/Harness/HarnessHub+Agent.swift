@@ -1,17 +1,13 @@
 import Foundation
 
-/// 未取得の CLI のモデル候補を取得した結果。
 enum HarnessAgentModelProbeOutcome: Equatable, Sendable {
   case available
   case failed(String)
 }
 
-/// `Agent` の新規起動・継続。新規起動は同期の 1 バッチで子の作成と記録を確定する。未取得の CLI の明示モデルだけは、
-/// DB の一括書き込みの外で候補を取得してから、起動元のターンが続いているときに限り最新の設定で解決し直して確定する。
 extension HarnessHub {
   enum AgentExecution {
     case accepted(String)
-    /// 明示モデルを照合する候補が未取得（記録せずに戻る）。
     case needsModelProbe(HarnessAgentKind)
   }
 
@@ -38,7 +34,6 @@ extension HarnessHub {
     }
     let outcome = await hub.probeAgentModelOptions(kind, session: session)
     guard !hub.closing else { throw HarnessHubError.hubClosed }
-    // 取得中にターンが終わった・切り替わった・接続世代が変わったときは、起動も記録もしない。
     guard !Task.isCancelled, session.isActiveConnection(token: token), let originTurn,
       session.turn === originTurn
     else { throw CancellationError() }
@@ -54,7 +49,6 @@ extension HarnessHub {
     }
   }
 
-  /// 候補の取得を待つ（ターンの終了・中断・停止・接続世代交代で待機を打ち切る）。
   private func probeAgentModelOptions(
     _ kind: HarnessAgentKind, session: HarnessSession
   ) async -> HarnessAgentModelProbeOutcome {
@@ -72,7 +66,6 @@ extension HarnessHub {
     }
   }
 
-  /// `probe` は候補の取得を済ませた結果（取得前は `nil`）。
   private func executeAgent(
     _ input: HarnessAgentInput,
     session parent: HarnessSession,
@@ -132,8 +125,6 @@ extension HarnessHub {
     case needsModelProbe(HarnessAgentKind)
   }
 
-  /// 役割ありなら役割の実効優先順、役割なしなら全体の優先順を使う。判定材料が無ければ呼び出し元を継承し、
-  /// 明示指定は利用枠を評価せずに候補の照合だけを行う。
   private func resolveAgentTarget(
     _ input: HarnessAgentInput,
     role: HarnessRoleDefinition?,
@@ -188,7 +179,6 @@ extension HarnessHub {
     }
   }
 
-  /// 明示モデルの照合に使う候補（未結線ならこの会話の稼働中セッションだけを見る）。
   private func agentModelOptions(
     for kind: HarnessAgentKind, caller: HarnessSession
   ) -> [HarnessModelCatalogOption] {
@@ -276,7 +266,6 @@ extension HarnessHub {
     return HarnessMessages.agentResumedResult(childId: child.id, group: input.group)
   }
 
-  /// 役割ありの子は起動時の所属層に固定した現時点の定義で検証する。役割なしの子は常に継続できる。
   private func verifyResumableRole(of child: HarnessSession) throws {
     guard let roleIdentity = child.roleIdentity else { return }
     switch contextProvider.resolveRoleForResume(roleIdentity) {

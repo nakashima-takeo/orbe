@@ -1,8 +1,6 @@
 import AppKit
 
-/// responder へ直接届ける合成イベント（窓の `sendEvent` は通さない）。
 extension NSEvent {
-  /// `point` は窓座標。`clickCount` は何回目の押下か（2 ならダブルクリックの 2 回目）。
   static func mouse(
     _ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow, clickCount: Int = 1
   ) -> NSEvent {
@@ -25,7 +23,6 @@ extension NSEvent {
     .key(String(UnicodeScalar(key.rawValue)!), flags)
   }
 
-  /// キーを離した出来事。
   static func keyRelease(_ chars: String) -> NSEvent {
     NSEvent.keyEvent(
       with: .keyUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
@@ -35,7 +32,6 @@ extension NSEvent {
 }
 
 extension NSView {
-  /// この view の座標の点で起きたマウスのイベント（窓に載っていなければ窓番号 0）。
   func mouseEvent(
     _ type: NSEvent.EventType, at point: NSPoint, modifierFlags: NSEvent.ModifierFlags = []
   ) -> NSEvent {
@@ -45,7 +41,6 @@ extension NSView {
       pressure: 1)!
   }
 
-  /// 窓座標で見た中心点。
   var centerInWindow: NSPoint {
     convert(NSPoint(x: bounds.midX, y: bounds.midY), to: nil)
   }

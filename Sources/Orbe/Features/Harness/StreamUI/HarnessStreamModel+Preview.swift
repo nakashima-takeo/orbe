@@ -1,6 +1,5 @@
 import Foundation
 
-/// 見本系（ギャラリー・フロー・プレビュー）が使う、ハブを持たない静止ストリーム画面の組み立て。
 extension HarnessStreamModel {
   struct PreviewSource {
     let screenMode: HarnessStreamScreenMode
@@ -18,13 +17,10 @@ extension HarnessStreamModel {
     var isApprovalPolicySwitching = false
     var hasUnappliedStrictApprovalDowngrade = false
     var queuedHumanInputs: [String] = []
-    /// 固定時刻。非 `nil` のとき経過秒・光沢シマー・生成中キャレットを時間変化させず静止描画する。
     var previewNow: Date?
-    /// プレビューセッションのターン開始時刻（経過秒の決定論的描画用）。
     var previewTurnStartedAt: Date?
     var contextUsageBySession: [String: HarnessContextUsage] = [:]
     var workingLocation: HarnessWorkingLocation?
-    /// 会話に書かれたパスの実在確認。見本の表示が実行したマシンのファイルに左右されないよう、既定では何も実在しない。
     var fileReferenceStore = HarnessFileReferenceStore(fileExists: { _ in false })
     var draftPresentation: HarnessDraftPresentation?
     var isFreshConnecting = false
@@ -107,14 +103,12 @@ extension HarnessStreamModel {
     return model
   }
 
-  /// 見本の 0 ターン目（ドラフト・初回接続中・初回失敗）の状態。
   struct PreviewFreshState {
     var presentation: HarnessDraftPresentation
     var isConnecting = false
     var isFailure = false
     var pendingFirstInput: HarnessHumanInput?
     var connectingStartedAt: Date?
-    /// 入力欄に入れておく文。
     var composerDraft: String?
   }
 }

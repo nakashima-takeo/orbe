@@ -1,6 +1,5 @@
 import Foundation
 
-/// セッション内ハンドオフ 1 回の指定（親・子共通。手動の親ハンドオフと自動引き継ぎが同じ実行器を使う）。
 struct SessionHandoffSpec {
   let session: HarnessSession
   let targetKind: HarnessAgentKind
@@ -8,26 +7,18 @@ struct SessionHandoffSpec {
   let initialModelMode: HarnessACPInitialModelMode
   let trigger: HarnessHandoffTrigger
   let reasonMeta: HarnessHandoffReasonMeta?
-  /// 引き継ぎ文脈に使う確定履歴の件数上限（冒頭で上限到達した未完ターンを除き、元の指示の再投入と重複させない）。
   let contextEntryLimit: Int?
-  /// 途中で上限到達した未完ターンを `[途中引き継ぎ]` として要約する。
   let inProgressTurnHint: Bool
-  /// 回復待ちの再確認による引き継ぎなら、その待機の世代（待機が解かれていれば確定しない）。
   let recoveryGeneration: UInt64?
-  /// 確定前の利用枠の裏取り（未接続の `claude` を回復待ちから再開するとき）。
   let verifyQuota: HarnessQuotaVerifier?
 }
 
 enum SessionHandoffOutcome: Equatable {
   case switched(kind: HarnessAgentKind, model: String?)
-  /// 確定前の裏取りで、まだ使えないと分かった（何も変えずに破棄した）。
   case quotaStillExhausted
   case rejected(String)
 }
 
-/// セッションの同一性を保ったまま、担当 CLI とモデルを別 CLI へ世代交代させる（make-before-break）。
-/// 新しい CLI の接続・モデル適用・承認ポリシー適用がすべて通ってから元の接続を計画切断し、失敗・中断時は
-/// 元の接続・履歴・DB を変えない。休止中の子は元の接続を持たず、確定で稼働状態へ移る。
 extension HarnessHub {
   private struct HandoffAttempt {
     let spec: SessionHandoffSpec
@@ -45,7 +36,6 @@ extension HarnessHub {
     "\(cliLabel(session)) の切り替えを中断しました。"
   }
 
-  /// 親の手動ハンドオフ。親が回復待ちなら待機を一時停止して実行し、確定と同時に解き、失敗なら元へ戻す。
   func handoffRoot(
     to targetKind: HarnessAgentKind,
     model selection: HarnessHandoffModelSelection,
@@ -133,7 +123,6 @@ extension HarnessHub {
     return await finishHandoff(attempt, outcome: outcome)
   }
 
-  /// 引き継ぎ文脈。未実体化の親は引き継ぐ履歴を持たないので `nil`（`withConnectionContext` 内で呼ぶ）。
   private func extractHandoffContext(for spec: SessionHandoffSpec) -> HarnessHandoffContext? {
     let session = spec.session
     guard !session.isRoot || isMaterialized || writtenCounts[session.id] != nil else { return nil }
@@ -152,7 +141,6 @@ extension HarnessHub {
       cwd: cwd, contextProvider: contextProvider, fromKind: fromKind, fromModel: fromModel)
   }
 
-  /// 最後の引き継ぎで渡した文脈を、履歴から作り直す。引き継いだことが無ければ nil。
   func lastHandoffBlock(for session: HarnessSession) -> String? {
     let entries = session.transcript.committed
     for (index, entry) in entries.enumerated().reversed() {
@@ -217,8 +205,6 @@ extension HarnessHub {
       && attempt.spec.recoveryGeneration.map { session.recoveryWait?.generation == $0 } ?? true
   }
 
-  /// 主接続を同一ターン内で差し替え、実体化済み（子は常に）なら境界ログを、未実体化の親なら新しい CLI の初期接続記録を
-  /// 積んで 1 回で DB へ同期する。手動の親ハンドオフなら同じ同期で親の回復待ちを解く。
   private func commitHandoff(
     _ attempt: HandoffAttempt,
     established: HarnessSession.EstablishedHandoff
@@ -266,8 +252,6 @@ extension HarnessHub {
     return .switched(kind: session.kind, model: session.currentModel)
   }
 
-  /// 終了・停止と競合したときは終了を理由に返す。親の元の接続が計画外に終了していたときだけ致命終了へ合流し、
-  /// 子は元の接続の解放をループへ任せる。それ以外は元の CLI のまま続行させる。
   private func settleRejectedHandoff(
     _ attempt: HandoffAttempt,
     reason: String

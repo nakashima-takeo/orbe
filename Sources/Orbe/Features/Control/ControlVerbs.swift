@@ -1,6 +1,5 @@
 import Foundation
 
-/// 制御 API の動詞 1 つ。受ける引数の鍵と型と、応え方を持つ。
 struct ControlVerb {
   typealias WindowHandler = (ControlTarget, ControlParams) throws(ControlError) -> Result<
     Any, ControlError
@@ -10,14 +9,9 @@ struct ControlVerb {
   typealias JobsHandler = @MainActor (JobRunner, ControlParams) throws -> [String: Any]
 
   enum Reply {
-    /// ウィンドウ（target）を要する。main で実行し、無ければ -32000 no window。
     case window(WindowHandler)
-    /// 接続ごとに自分で応える（待つ・ファイルを読む）。
     case connection(ConnectionHandler)
-    /// ジョブ基盤が応える。使えるようになるのを待って、main で実行する。`missing` は、宛先が無いときの
-    /// メッセージの主語（`job not found`）。
     case jobs(missing: String, JobsHandler)
-    /// 応答を書かない（シェルの補完の打鍵ごとの通知）。断るべき要求は何もしない。
     case silent(SilentHandler)
   }
 
@@ -29,13 +23,10 @@ struct ControlVerb {
     self.reply = reply
   }
 
-  /// 引数を受けない動詞。
   init(_ reply: Reply) { self.init([:], reply) }
 }
 
 extension ControlServer {
-  /// 動詞の表。受け口はここだけを引き、無い method は -32601（method 名だけで決まる）。行の鍵はハンドラが読む鍵と
-  /// ちょうど同じで、MCP に出す道具の `inputSchema` の欄とも一致する（テストで縛る）。
   static let verbs = [jobDefinitionVerbs, jobRunVerbs].reduce(coreVerbs) { verbs, more in
     verbs.merging(more) { _, _ in preconditionFailure("動詞が 2 つの表にある") }
   }

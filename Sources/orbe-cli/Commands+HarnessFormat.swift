@@ -1,10 +1,5 @@
 import Foundation
 
-// `orb harness` の人向け出力。外部由来の文字列（未信頼のリポジトリの `.orbe/` から読んだ名前・説明・診断を含む）は
-// すべて `tsvCell` に通す。一覧の読込が不完全なときは、表を崩さないよう stderr に 1 行だけ警告する。
-
-// MARK: - 値
-
 private func text(_ value: Any?) -> String {
   guard let value, !(value is NSNull) else { return "-" }
   let rendered = tsvCell(display(value))
@@ -15,13 +10,11 @@ private func objects(_ value: Any?) -> [[String: Any]] { value as? [[String: Any
 
 private func flag(_ value: Any?) -> Bool { value as? Bool == true }
 
-/// `claude:opus,codex:gpt-5`。空は `-`。
 private func chainText(_ value: Any?) -> String {
   let chain = objects(value).map { "\(text($0["cli"])):\(text($0["model"]))" }
   return chain.isEmpty ? "-" : chain.joined(separator: ",")
 }
 
-/// workspace の上書き。継承は `-`、空の上書きは `(empty)`。
 private func overrideChainText(_ value: Any?) -> String {
   guard let chain = value as? [[String: Any]] else { return "-" }
   return chain.isEmpty ? "(empty)" : chainText(chain)
@@ -51,9 +44,6 @@ private func scopeLabel(_ result: [String: Any]) -> String {
 
 private func row(_ cells: [String]) -> String { cells.joined(separator: "\t") }
 
-// MARK: - 不完全の警告
-
-/// 欠落した読込の名前（`incomplete` で `true` のキーと、リポジトリが未解決なら `repository unresolved`）。
 private func incompleteReasons(_ result: [String: Any]) -> [String] {
   let incomplete = result["incomplete"] as? [String: Any] ?? [:]
   var reasons = ["userRuntime", "repositoryRuntime", "userInspection", "repositoryInspection"]
@@ -70,8 +60,6 @@ private func warnIfIncomplete(_ result: [String: Any]) {
   stderrLine(
     "warning: catalog is incomplete (\(reasons.joined(separator: ", "))); results may be partial")
 }
-
-// MARK: - status
 
 func printHarnessStatus(_ result: [String: Any]) {
   let workspace = result["workspace"] as? [String: Any] ?? [:]
@@ -170,7 +158,6 @@ private func elementRows(_ package: [String: Any], indent: String) -> [String] {
   return (skills + roles + servers + hooks).map { indent + $0 }
 }
 
-/// 層・パッケージ・要素の全診断。要素の診断は message の前に要素名を置く。
 private func diagnosticRows(_ result: [String: Any]) -> [String] {
   var rows: [String] = []
   func add(_ diagnostic: Any?, source: Any?, plugin: Any?, section: String, name: Any? = nil) {
@@ -218,8 +205,6 @@ private func diagnosticRows(_ result: [String: Any]) -> [String] {
   }
   return rows
 }
-
-// MARK: - 一覧
 
 func printHarnessPluginList(_ result: [String: Any]) {
   warnIfIncomplete(result)
@@ -273,8 +258,6 @@ func printHarnessTrustList(_ result: [String: Any]) {
   }
 }
 
-// MARK: - 変更
-
 func printHarnessPluginChange(_ result: [String: Any], action: String) {
   let plugin = text(result["plugin"])
   let scope = scopeLabel(result)
@@ -287,7 +270,6 @@ func printHarnessPluginChange(_ result: [String: Any], action: String) {
   }
 }
 
-/// `chain` は送った候補列（`nil` は解除）。
 func printHarnessPriorityChange(_ result: [String: Any], chain: [[String: Any]]?) {
   let target = result["role"].map { "role \(text($0))" } ?? "default"
   let scope = scopeLabel(result)

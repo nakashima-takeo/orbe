@@ -1,11 +1,5 @@
 import Foundation
 
-// `orb harness <グループ> <操作>` の実装と usage。各操作は control の `harness_*` 動詞 1 つへ対応する。引数は
-// フラグの抽出 → --help → 残余の検査 → socket に触れない構文の検証（違反は exit 2）→ `current` の解決、の順に扱う。
-// CLI 名・モデル名・識別子・ディレクトリの実在・workspace の実在は control が検証する。ORBE_TAB は読まない。
-
-// MARK: - usage
-
 let harnessUsageLines = [
   "orb harness status [--workspace <id|current>] [--dir <absPath>] [--json]",
   "orb harness plugin list [--workspace <id|current>] [--dir <absPath>] [--json]",
@@ -48,8 +42,6 @@ let harnessUsage = """
   settings palette of Orbe; this command cannot grant it.
   When a listed catalog is incomplete, stderr says so.
   """
-
-// MARK: - サブコマンド
 
 func runHarness(_ args: [String]) -> Never {
   commandGroup(
@@ -96,13 +88,10 @@ private func runHarnessTrust(_ args: [String]) -> Never {
     args, "harness trust", ["list": harnessTrustList, "revoke": harnessTrustRevoke], harnessUsage)
 }
 
-// MARK: - 引数
-
 private func requireAbsolutePath(_ path: String, _ label: String) {
   guard path.hasPrefix("/") else { usageDie("\(label) requires an absolute path: \(path)") }
 }
 
-/// 書込の `scope` と `workspaceId`。`--workspace` が無ければグローバル。
 private func harnessScopeParams(_ workspace: String?) -> [String: Any] {
   guard let workspace else { return ["scope": "global"] }
   return ["scope": "workspace", "workspaceId": resolveWorkspaceId(workspace)]
@@ -116,8 +105,6 @@ private func harnessRespond(_ result: Any, _ render: ([String: Any]) -> Void) ->
   }
   exit(0)
 }
-
-// MARK: - 操作
 
 private func harnessRead(
   _ args: [String], method: String, render: ([String: Any]) -> Void

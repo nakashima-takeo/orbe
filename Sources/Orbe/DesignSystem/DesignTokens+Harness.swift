@@ -1,34 +1,25 @@
 import AppKit
 import SwiftUI
 
-/// ハーネスストリーム UI のトークン。
 extension Theme.Color {
-  /// 確認カードのコマンド面の淡地。
   static let harnessCodeBg = harnessDynAB(
     light: (0x3a3151, 0.055), dark: (0xffffff, 0.048))
-  /// diff 追加行の淡地（`diff.added` 基調）。
   static let harnessDiffAddedBg = harnessDynAB(
     light: (0x0969da, 0.09), dark: (0x5ea8ff, 0.10))
-  /// diff 削除行の淡地（`diff.removed` 基調）。
   static let harnessDiffRemovedBg = harnessDynAB(
     light: (0xbc4c00, 0.09), dark: (0xf0883e, 0.10))
-  /// 展開ログ左端の縦ガイド線・強めの区切り線。
   static let harnessLogGuide = harnessDynAB(
     light: (0x6e5aaa, 0.22), dark: (0xc7b9eb, 0.15))
-  /// 接続バナー下端の 1px 線。
   static let harnessBannerBorder = harnessDynAB(
     light: (0x6e5aaa, 0.16), dark: (0xc7b9eb, 0.12))
-  /// 上部バナーの淡地（通常・注意・失敗）。
   static let harnessBannerNeutralBg = harnessDynAB(
     light: (0x3a3151, 0.04), dark: (0xffffff, 0.035))
   static let harnessBannerWarningBg = harnessDynAB(
     light: (0xb17b00, 0.08), dark: (0xeec25a, 0.08))
   static let harnessBannerDangerBg = harnessDynAB(
     light: (0xb4144a, 0.09), dark: (0xd16969, 0.11))
-  /// 完了メタ行・ログ補足・作業まとめ行の内訳・diff 行番号の静かな文字色。
   static let harnessTextSubtle = harnessDynAB(
     light: (0x827a98, 1), dark: (0x7d758c, 1))
-  /// ユーザー発話カードの電紫 tint 地・極細枠・上端インナーシマー・本文色。
   static let harnessUserSurface = harnessDynAB(
     light: (0x6d43d8, 0.07), dark: (0x9068f0, 0.09))
   static let harnessUserSurfaceBorder = harnessDynAB(
@@ -37,7 +28,6 @@ extension Theme.Color {
     light: (0xffffff, 0.75), dark: (0xffffff, 0.05))
   static let harnessUserTextStrong = harnessDynAB(
     light: (0x271e3f, 1), dark: (0xf2eefc, 1))
-  /// 浮遊コンポーザーカードの面・通常枠・フォーカス枠・上端インナーシマー・フォーカスハロー・影。
   static let harnessComposerBg = harnessDynAB(
     light: (0xffffff, 0.94), dark: (0x1f1b2c, 0.86))
   static let harnessComposerBorder = harnessDynAB(
@@ -50,13 +40,11 @@ extension Theme.Color {
     light: (0x6d43d8, 0.12), dark: (0x9068f0, 0.14))
   static let harnessComposerShadow = harnessDynAB(
     light: (0x463278, 0.11), dark: (0x000000, 0.42))
-  /// 空入力・待機時の送信ボタンの地と前景色。
   static let harnessSendIdleBg = harnessDynAB(
     light: (0x6d43d8, 0.14), dark: (0x9068f0, 0.20))
   static let harnessSendIdleFg = harnessDynAB(
     light: (0x6d43d8, 1), dark: (0xb996ff, 1))
 
-  /// ハーネストークンの dark / light 動的色（`DesignTokens+HarnessTurnSpine.swift` も共用）。
   static func harnessDynAB(
     light: (Int, CGFloat), dark: (Int, CGFloat)
   ) -> NSColor {
@@ -71,40 +59,27 @@ extension Theme.Color {
 }
 
 extension Theme.Typography {
-  /// 完了メタ行・ログ補足・diff 省略行（mono 10.5）。
   static let harnessMeta = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
-  /// `gpt-5.4 (codex)` 表記の `(cli)` をモデル名の何倍の大きさで添えるか。
   static let harnessModelPairCliScale: CGFloat = 0.92
-  /// パンくずバーのラベル（sans 11.5）と現在ノード名（sans 11.5 medium）。
   static let harnessBreadcrumb = NSFont.systemFont(ofSize: 11.5, weight: .regular)
   static let harnessBreadcrumbCurrent = NSFont.systemFont(ofSize: 11.5, weight: .medium)
-  /// 利用者・親依頼の発話本文（sans 12.5 medium、行高 1.50）。
   static let harnessUserBody = NSFont.systemFont(ofSize: 12.5, weight: .medium)
   static let harnessUserBodyLineHeight: CGFloat = 1.50
-  /// 発話先頭のプロンプト記号 `❯`（mono 12.5 semibold）。
   static let harnessUserPrompt = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .semibold)
-  /// 発話先頭の `/skill` タグ（mono 11.5 medium）。
   static let harnessUserSkill = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .medium)
-  /// 1 行折りたたみログ（mono 11.5）とインライン操作語（sans 10.5）。
   static let harnessLogRow = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
   static let harnessLogAction = NSFont.systemFont(ofSize: 10.5, weight: .regular)
-  /// 作業まとめ行の見出し（sans 11.5 medium）・内訳と要約（sans 11／mono 11）・失敗件数バッジ（sans 10.5 medium）。
   static let harnessWorkSummary = NSFont.systemFont(ofSize: 11.5, weight: .medium)
   static let harnessWorkDetail = NSFont.systemFont(ofSize: 11, weight: .regular)
   static let harnessWorkDetailMono = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
   static let harnessWorkBadge = NSFont.systemFont(ofSize: 10.5, weight: .medium)
-  /// 展開ログボディ（コード・差分・出力は mono 11、プローズは sans 12）。
   static let harnessLogBodyCode = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
   static let harnessLogBodyProse = NSFont.systemFont(ofSize: 12, weight: .regular)
-  /// diff 行の `+` / `-` 記号（mono 11 semibold）。
   static let harnessDiffSign = NSFont.monospacedSystemFont(ofSize: 11, weight: .semibold)
-  /// 空状態・接続中・エラーパネルの見出し（sans 14 semibold）と本文（sans 12.5）。
   static let harnessStateTitle = NSFont.systemFont(ofSize: 14, weight: .semibold)
   static let harnessStateBody = NSFont.systemFont(ofSize: 12.5, weight: .regular)
-  /// 状態パネル・バナーのボタン（sans 11.5 regular / semibold）。
   static let harnessButton = NSFont.systemFont(ofSize: 11.5, weight: .regular)
   static let harnessButtonPrimary = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
-  /// 入力欄・確認カード・`/` 補完のタイポ。
   static let harnessComposerInput = NSFont.systemFont(ofSize: 12.5, weight: .regular)
   static let harnessInquiryHeader = NSFont.systemFont(ofSize: 12, weight: .semibold)
   static let harnessInquiryBody = NSFont.systemFont(ofSize: 12.5, weight: .medium)
@@ -115,13 +90,10 @@ extension Theme.Typography {
   static let harnessInquiryOtherInput = NSFont.systemFont(ofSize: 11.5, weight: .regular)
   static let harnessInquiryCommand = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
   static let harnessSlashCommand = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .medium)
-  /// カード下部ツールバー（日本語ラベルは sans 11、モデル表示・承認ポリシーは mono 11、`Allow all` の強調文字と
-  /// 次ターン反映のアンバーピルは mono 11 medium、停止は sans 10.5 medium）。
   static let harnessToolbar = NSFont.systemFont(ofSize: 11, weight: .regular)
   static let harnessToolbarMono = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
   static let harnessToolbarBadge = NSFont.systemFont(ofSize: 10.5, weight: .medium)
   static let harnessToolbarPill = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
-  /// 進行中表示のフェーズ語・詳細（散文 sans／ツール詳細 mono）・経過秒・ジャンプボタン。
   static let harnessLivePhase = NSFont.systemFont(ofSize: 11.5, weight: .medium)
   static let harnessLiveDetailProse = NSFont.systemFont(ofSize: 11, weight: .regular)
   static let harnessLiveDetailCode = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -130,13 +102,11 @@ extension Theme.Typography {
 }
 
 extension Theme.Layout {
-  /// ストリームカラム最大幅と余白。
   static let harnessStreamMaxWidth: CGFloat = 740
   static let harnessStreamPadX: CGFloat = 24
   static let harnessStreamPadTop: CGFloat = 24
   static let harnessStreamPadBottom: CGFloat = 18
   static let harnessAssistantGapY: CGFloat = 10
-  /// ユーザー発話カードとキャンバス直書き本文・完了メタ行の幾何。
   static let harnessUserCardRadius: CGFloat = 9
   static let harnessUserCardPadX: CGFloat = 12
   static let harnessUserCardPadY: CGFloat = 8
@@ -145,12 +115,10 @@ extension Theme.Layout {
   static let harnessTurnTopGap: CGFloat = 22
   static let harnessTurnBottomGap: CGFloat = 11
   static let harnessTurnMetaTopGap: CGFloat = 8
-  /// 生成中キャレット（回答末尾の点滅バー）の幾何。
   static let harnessStreamCaretWidth: CGFloat = 1.5
   static let harnessStreamCaretHeight: CGFloat = 14
   static let harnessStreamCaretRadius: CGFloat = 1
   static let harnessStreamCaretLeadingGap: CGFloat = 3
-  /// 1 行ログと展開ボディの幾何。
   static let harnessLogRowPadX: CGFloat = 6
   static let harnessLogRowPadY: CGFloat = 3
   static let harnessLogRowRadius: CGFloat = 5
@@ -162,7 +130,6 @@ extension Theme.Layout {
   static let harnessLogBodyIndent: CGFloat = 18
   static let harnessLogBodyPadLeading: CGFloat = 12
   static let harnessLogBodyPadY: CGFloat = 4
-  /// 作業まとめ行とステップツリー・失敗件数バッジの幾何。
   static let harnessWorkGroupGapY: CGFloat = 2
   static let harnessWorkSummaryPadX: CGFloat = 7
   static let harnessWorkSummaryPadY: CGFloat = 3
@@ -174,15 +141,11 @@ extension Theme.Layout {
   static let harnessWorkBadgeRadius: CGFloat = 4
   static let harnessWorkBadgePadX: CGFloat = 6
   static let harnessWorkBadgePadY: CGFloat = 1.5
-  /// コードブロックと diff 本文のタブの間隔。
   static let harnessCodeTabInterval: CGFloat = 28
-  /// diff ブロックの幾何。
   static let harnessDiffLineNumberWidth: CGFloat = 32
   static let harnessDiffSignWidth: CGFloat = 14
   static let harnessDiffRowHeight: CGFloat = 18
-  /// `gpt-5.4 (codex)` 表記のモデル名と `(cli)` の間。
   static let harnessModelPairGap: CGFloat = 5
-  /// パンくず・バナー・状態パネル・ボタン。
   static let harnessBreadcrumbPadY: CGFloat = 7
   static let harnessBreadcrumbBackArrowSize: CGFloat = 9
   static let harnessBannerPadY: CGFloat = 8
@@ -191,7 +154,6 @@ extension Theme.Layout {
   static let harnessButtonPadX: CGFloat = 11
   static let harnessButtonRadius: CGFloat = 6
   static let harnessScrollBottomPinThreshold: CGFloat = 32
-  /// 浮遊コンポーザーカードの幾何。
   static let harnessComposerCardRadius: CGFloat = 12
   static let harnessComposerOuterPadTop: CGFloat = 4
   static let harnessComposerOuterPadBottom: CGFloat = 16
@@ -220,7 +182,6 @@ extension Theme.Layout {
   static let harnessComposerStopSquareRadius: CGFloat = 1.5
   static let harnessComposerQueuedPadX: CGFloat = 14
   static let harnessComposerQueuedPadY: CGFloat = 6
-  /// ストリーム末尾とコンポーザー上段の進行中表示の幾何。
   static let harnessLiveInlinePadTop: CGFloat = 9
   static let harnessLiveInlinePadBottom: CGFloat = 4
   static let harnessLiveInlineGap: CGFloat = 7
@@ -231,7 +192,6 @@ extension Theme.Layout {
   static let harnessLiveJumpPadY: CGFloat = 2
   static let harnessLiveJumpRadius: CGFloat = 5
   static let harnessLiveJumpGlyphSize: CGFloat = 9
-  /// 確認カード（許可・質問）の幾何。
   static let harnessInquiryCardPadX: CGFloat = 15
   static let harnessInquiryCardPadTop: CGFloat = 12
   static let harnessInquiryCardPadBottom: CGFloat = 11
@@ -257,7 +217,6 @@ extension Theme.Layout {
   static let harnessInquiryMaterialMaxHeight: CGFloat = 220
   static let harnessInquiryOtherLineHeight: CGFloat = 18
   static let harnessInquiryOtherHeight: CGFloat = 26
-  /// `/` 補完ポップアップの幾何。
   static let harnessSlashMaxHeight: CGFloat = 230
   static let harnessSlashRowPadX: CGFloat = 9
   static let harnessSlashRowPadY: CGFloat = 5
@@ -267,7 +226,6 @@ extension Theme.Layout {
 }
 
 extension Theme.Opacity {
-  /// ハーネスのゴーストボタン・第 2 アクション・停止ボタン・完了メタの強弱（`surfaceInk` 等の基色へ乗じる）。
   static let harnessLogRowHover: CGFloat = 0.04
   static let harnessGhostHover: CGFloat = 0.07
   static let harnessGhostOpen: CGFloat = 0.10
@@ -282,7 +240,6 @@ extension Theme.Opacity {
 }
 
 extension Theme.Motion {
-  /// 進行中フェーズ語の穏やかな光沢シマー周期（Reduce Motion・静止プレビュー時は停止）。
   static let harnessLiveShimmer: Double = 2.4
 }
 

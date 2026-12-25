@@ -4,14 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `WindowController` の遷移元タブ（`pendingAdapterRetryTab`）の寿命（進行中閉鎖後の別タブ移動時再接続・
-/// 進行中に通常の `⌘,` で開いた時の保持・閉鎖中失敗時の `onOperationsBecameIdle` クリア）を守る。
-///
-/// 壊れると何が起きるか: 閉鎖中の失敗後も古い遷移元タブが残り続け、後刻の別の設定変更で背景タブが
-/// 勝手に接続・初回入力送信される、または進行中閉鎖後の遷移元タブ再接続が取りこぼされる。
 extension WindowControllerHarnessAdapterTests {
-  /// 破損した導入物の修復中にパレットを閉じて別タブへ移動しても遷移元タブが保持され、
-  /// 修復の完了時に遷移元タブ（`pendingAdapterRetryTab !== activeTab`）のみ自動再接続され消費クリアされる。
   func testBackgroundInstallCompletionRetriesPendingSourceTabOnly() throws {
     try breakManagedCodexAdapter()
     let dlGate = AsyncGate()
@@ -50,7 +43,6 @@ extension WindowControllerHarnessAdapterTests {
 
     startCodexInstallFromSettings(wc, sourceTab: sourceTab, downloadGate: dlGate)
 
-    // 進行中にパレットを閉じて別タブ（端末）へ移動しても pendingAdapterRetryTab は保持される。
     wc.dismissPalette()
     XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab, "進行中操作ありの閉鎖では遷移元タブを保持")
     wc.select(.tab(termTab))
@@ -72,8 +64,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(wc.activeTab === termTab)
   }
 
-  /// 閉鎖中継続の修復が失敗し、操作が 0 件になった時点で `onOperationsBecameIdle` が
-  /// `pendingAdapterRetryTab` をクリアし、後続の設定変更で背景タブが誤再接続されないことを守る。
   func testClosedOperationFailureClearsPendingRetry() throws {
     try breakManagedCodexAdapter()
     let dlGate = AsyncGate()
@@ -115,7 +105,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab)
     wc.select(.tab(termTab))
 
-    // 進行中に通常 ⌘, で開き直しても操作中は保持され、閉じたまま失敗で 0 件になるとクリア。
     wc.showSettingsPalette()
     XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab, "進行中操作ありなら ⌘, でも保持")
     wc.dismissPalette()
@@ -134,7 +123,6 @@ extension WindowControllerHarnessAdapterTests {
       sourceBody.hostView.streamModel?.composer.draft, "!say stale", "背景タブの初回入力が誤送信されない")
   }
 
-  /// 遷移元タブからアダプタ設定を開き、codex の導入をダウンロード待ちの進行中状態まで進める。
   private func startCodexInstallFromSettings(
     _ wc: WindowController, sourceTab: WorkspaceTab, downloadGate: AsyncGate
   ) {

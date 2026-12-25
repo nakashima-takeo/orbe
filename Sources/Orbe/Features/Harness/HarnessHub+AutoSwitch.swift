@@ -1,19 +1,14 @@
 import Foundation
 
-/// 自動引き継ぎで切り替える 1 候補と、境界ログ・モデル切替ログへ残す契機。
 struct HarnessAutoSwitchTarget {
   let candidate: HarnessFallbackCandidate
   let trigger: HarnessHandoffTrigger
   let meta: HarnessHandoffReasonMeta
-  /// 配信済みの未完ターン（引き継ぎ文脈の抽出範囲を決める。未配信なら `nil`）。
   let budget: ActiveTurnBudget?
-  /// 回復待ちの再確認による切替なら、その待機の世代。
   let recoveryGeneration: UInt64?
   let verifyQuota: HarnessQuotaVerifier?
 }
 
-/// 自動引き継ぎの 1 候補への切替（稼働中の同一 CLI はモデル切替、休止中の同一 CLI は 2 段階の再開、別 CLI は
-/// セッション内ハンドオフ）。手動選択の記録は残さない。
 extension HarnessHub {
   typealias AutoSwitchTarget = HarnessAutoSwitchTarget
 
@@ -61,7 +56,6 @@ extension HarnessHub {
     return result
   }
 
-  /// 稼働中の同一 CLI のモデルを切り替える（親・子共通）。
   func executeAutoModelSwitch(
     _ session: HarnessSession, model: String, trigger: HarnessHandoffTrigger
   ) async -> HarnessAutoSwitchResult {
@@ -113,8 +107,6 @@ extension HarnessHub {
     }
   }
 
-  /// 確定前に新しい接続で利用枠を取り直し、最新の判定材料で候補がまだ選べるかを確かめる裏取り。
-  /// `requiresPlan` は定額枠で選んだ候補（従量課金枠だけで使える状態へ落ちたら選べないとみなす）。
   func makeQuotaVerifier(
     _ candidate: HarnessFallbackCandidate, requiresPlan: Bool
   ) -> HarnessQuotaVerifier {
@@ -141,9 +133,7 @@ extension HarnessHub {
 
   enum QuotaFetchOutcome: Sendable {
     case fetched(HarnessACPQuotaStatus)
-    /// `quota/status` を持たない（裏取りできないので確認済みとみなす）。
     case unsupported
-    /// 時間切れ・通信エラー。
     case failed
   }
 

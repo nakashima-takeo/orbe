@@ -4,16 +4,10 @@ import XCTest
 
 @testable import Orbe
 
-/// 実行の一覧とログの参照。
-///
-/// 壊れると何が起きるか: 一覧をたどっても、失敗した実行が出てこない。登録し直したジョブの一覧に、前のジョブの失敗が混ざる。途中から始まる
-/// 出力を、全体だと思って読む。
 extension JobStoreTests {
-  /// ページごとの、実行の ID。
   private func pages(of store: JobStore, limit: Int) throws -> [[UUID]] {
     var pages: [[UUID]] = []
     var before: Int?
-    // 続きがあると返し続けても、止まるようにする。
     while pages.count < 10 {
       let page = try store.history(in: .all, before: before, limit: limit)
       pages.append(page.runs.map(\.id))
@@ -23,7 +17,6 @@ extension JobStoreTests {
     return pages
   }
 
-  /// 進め直した実行は、受け付けからやり直すので、先頭に戻る。
   func testPagesOfTheHistoryShowEveryRunOnceFromTheNewest() throws {
     let store = openStore()
     let job = try Self.define("job")
@@ -42,8 +35,6 @@ extension JobStoreTests {
     XCTAssertEqual(try pages(of: store, limit: 3), [[runs[1], runs[3], runs[2]], [runs[0]]])
   }
 
-  /// 削除する前に動き出した実行は、同じ ID で登録し直したジョブの一覧に出ない。ほかのジョブから呼ばれた実行は、どの一覧にも出ず、呼んだ
-  /// 実行の詳細からたどれる。
   func testTheHistoryOfAJobHasOnlyRunsStartedOnTheirOwnSinceItWasRegistered() throws {
     let store = openStore()
     let job = try Self.define("job", ["concurrency": ["kind": "queue"]])
@@ -72,7 +63,6 @@ extension JobStoreTests {
     XCTAssertEqual(try store.detail(of: called).caller, call)
   }
 
-  /// 文字の途中では切らない。先頭が欠けていれば、保存するときに捨てたのか、参照で省いたのかによらず、そのことが分かる。
   func testALogShowsTheEndOfEachOutputAndWhetherItIsWhole() throws {
     let store = openStore()
     let job = try Self.define("job")
@@ -105,7 +95,6 @@ extension JobStoreTests {
     XCTAssertEqual(whole.json, json)
   }
 
-  /// 空の出力と、強制終了などで残らなかった出力を区別できる。
   func testAnEmptyOutputIsNotReportedAsMissing() throws {
     let store = openStore()
     let job = try Self.define("job")
@@ -124,7 +113,6 @@ extension JobStoreTests {
     XCTAssertNil(attempt.errorOutput)
   }
 
-  /// 番号の打ち間違いと、残す範囲を過ぎて消えた記録を、出力の無い記録と区別できる。
   func testAskingForAnAttemptThatIsNotKeptIsRefusedWithTheReason() throws {
     let store = openStore()
     let job = try Self.define(

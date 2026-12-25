@@ -3,21 +3,16 @@ import Metal
 import OrbeEditorCore
 import QuartzCore
 
-/// 符号化の決まりごと（パイプライン・アトラスの頁・消す色・ミニマップの字形の表と装飾の 1 枚と色の表）。
 struct Pass {
   let pipelines: PipelineGate.Pipelines
   let atlas: GlyphAtlas
-  /// 絵の差し込みの画像の地図の頁。
   var images: [MTLTexture] = []
-  /// 消す色。nil は透明（下の地を透かす）。
   var clear: MTLClearColor?
   var minimapSheet: MTLTexture?
   var minimapLayer: MTLTexture?
-  /// ミニマップの字の色（0 は素の文字色、1… は役割）。
   var minimapColors: [UInt32] = []
 }
 
-/// 命令の列 1 つの instance の buffer に、描く層の順に詰めていく（層ごとに 256 バイトに揃える）。
 final class InstanceWriter {
   let buffer: MTLBuffer
   private var offset = 0
@@ -90,7 +85,6 @@ extension Renderer {
     return buffers.count - 1
   }
 
-  /// ミニマップの装飾を、画面外の 1 枚に描く命令を積む（装飾が無ければ何もしない）。積めなければ false。
   func encodeMinimapLayer(
     _ built: FrameBuilder, _ instances: InstanceWriter, _ pass: Pass, _ commands: MTLCommandBuffer
   ) -> Bool {
@@ -109,7 +103,6 @@ extension Renderer {
     return true
   }
 
-  /// 描く先 `texture` を消す色で消して、描く命令を積み始める。
   func beginPass(into texture: MTLTexture, _ pass: Pass, _ commands: MTLCommandBuffer)
     -> MTLRenderCommandEncoder?
   {
@@ -126,7 +119,6 @@ extension Renderer {
     return encoder
   }
 
-  /// 頂点の段に、描く先の大きさ（px）と、図形と字の座標に足す左上 `origin`（px）を渡す（シェーダの `Target`）。
   static func setTarget(
     _ encoder: MTLRenderCommandEncoder, size: (width: Int, height: Int),
     origin: SIMD2<Float> = .zero
@@ -135,21 +127,6 @@ extension Renderer {
     encoder.setVertexBytes(&target, length: MemoryLayout<SIMD4<Float>>.size, index: 1)
   }
 
-  /// 組んだ面 1 枚の層を重ねる順に積む。面は描く先の左上 `origin`（px）から描き（切り取りに足す。組んだ座標に足すのは頂点の
-  /// 段で、呼び手が `setTarget` で同じ左上を置いておく）、切り取りはどれも `clip`（描く先の px）の中に収める。
-  ///
-  /// 面 1 コマの重ねる順（ここが唯一の置き場）。下から、上端の余白の下に切り取って 行の型の地 → 面の幅の層（畳みの帯と
-  /// 行の境の飾り帯）の箱 → 図形 → 画像 → 字 → 色付きの字、本文の列に切り取って 字の
-  /// 範囲の地 → 選択の地・未確定の文字の地 → 強調の地 → 行の装備（空白の丸点・URL の下線）、行番号の列と本文の列に切り取って
-  /// 絵の差し込みの箱（影 → 塗り → 枠線。影は行番号の列にも落ち、行番号と印がその上に出る）、本文の列に切り取って
-  /// 絵の差し込みの画像 → 絵の差し込みの文の選択の地 → 本文の字と長い行の「ほか N 字」と絵の差し込みの字 → 色付きの
-  /// 字（絵文字など）→ 字の範囲の取り消し線、絵の差し込みの入力欄ごとにその矩形と本文の列の交わりに切り取って 入力欄の選択と未確定の
-  /// 地 → 字 → 色付きの字 → 下線とキャレット、行番号の列に切り取って 行番号 → git の印・行の頭の線・行の左端の縦バー →
-  /// 操作ガターのボタン箱 → 操作ガターのボタンアイコン → 行の頭の印の絵、
-  /// 本文の列に切り取って 未確定の文字の下線・キャレット・落とす位置の印、面の全体で 影（上端・ミニマップの左）→
-  /// ミニマップ（字 → 装飾）→ 俯瞰の図形（縦スクロールバーの印 → 縁 → ミニマップの帯・縦横のつまみ）。面は地を描かない
-  /// （地は、並びが描く先を消す色——画面のコマでは透明で下の地を透かし、撮影では頼まれた地の色）。ミニマップの装飾は先に
-  /// 画面外の 1 枚に描き、組として不透明度 .9 で重ねる（重なる装飾が組として 1 回だけ透ける）。
   func encodeLayers(
     _ built: FrameBuilder, _ instances: InstanceWriter, _ encoder: MTLRenderCommandEncoder,
     _ pass: Pass, clip: MTLScissorRect, origin: (x: Int, y: Int) = (0, 0)
@@ -202,7 +179,6 @@ extension Renderer {
     instances.shapes(built.overviewShapes, encoder, pass)
   }
 
-  /// 切り取り `rect` を `clip` との交わりにする。
   static func clipped(_ rect: MTLScissorRect, _ clip: MTLScissorRect) -> MTLScissorRect {
     let left = max(rect.x, clip.x)
     let top = max(rect.y, clip.y)
@@ -212,7 +188,6 @@ extension Renderer {
       x: left, y: top, width: max(0, right - left), height: max(0, bottom - top))
   }
 
-  /// ミニマップの字（チャンクごとに上端を入れて描く）と、装飾の 1 枚。
   private func encodeMinimap(
     _ minimap: MinimapFrame, _ instances: InstanceWriter, _ encoder: MTLRenderCommandEncoder,
     _ pass: Pass, _ clip: MTLScissorRect
@@ -250,8 +225,6 @@ extension Renderer {
     }
   }
 
-  /// 組んだコマを描く決まりごとを足す——絵の差し込みの画像の地図の頁と、ミニマップの字形の表
-  /// （倍率ごとに 1 回作る）・装飾の 1 枚（ミニマップの大きさ。変われば作り直す）・字の色の表。
   func framePass(_ slot: SurfaceSlot, _ material: FrameMaterial, _ pass: Pass) -> Pass {
     var pass = pass
     pass.images = slot.zones.images.pages
@@ -282,7 +255,6 @@ extension Renderer {
     return pass
   }
 
-  /// 字形の表を 1 枚の texture に並べる（字形 `g` の (x, y) は texel (g × 幅 + x, y)）。
   private func makeSheet(scale: Int, font: CTFont) -> MTLTexture? {
     let sheet = MinimapCharSheet(scale: scale, font: font)
     let width = MinimapLine.glyphCount * sheet.glyphWidth
@@ -305,17 +277,11 @@ extension Renderer {
     return texture
   }
 
-  // MARK: - 撮影
-
-  /// 置き場 `id` の時刻 `time` のコマを画面外に描いた絵（面が描く色空間の絵）。スクロールの位置と、ミニマップの見えている範囲の枠・
-  /// スクロールバーのつまみの濃さは、この時刻で決まる。キャレットは点滅の位相に依らず、焦点があれば描く。`background` を
-  /// 与えればその不透明な地に描く（無ければ透明な地）。シェーダのコンパイルが済むまで待つ。
   func snapshot(_ id: Int, at time: Double, background: MTLClearColor? = nil) -> CGImage? {
     guard let place = place(id), let pipelines = gate.wait() else { return nil }
     return snapshotStack(place, at: time, pipelines: pipelines, background: background)
   }
 
-  /// 撮影の描く先（画面外・CPU から読める）。
   func snapshotTexture(width: Int, height: Int) -> MTLTexture? {
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
@@ -324,7 +290,6 @@ extension Renderer {
     return device.makeTexture(descriptor: descriptor)
   }
 
-  /// 描き終えた撮影の描く先を、色空間 `space` の絵にする。
   static func image(_ texture: MTLTexture, space: CGColorSpace) -> CGImage? {
     let (width, height) = (texture.width, texture.height)
     var bytes = [UInt8](repeating: 0, count: width * height * 4)

@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 発言ジャンプバーの振る舞いスナップショット（最下端の現在位置 → ホバー 2 行プレビュー → クリックジャンプと着地ハイライト →
-/// `⌥↓` 同期 → 長大会話のウィンドウ内クリックと上端インジケータによる遡り）。Dark / Light の対で撮る。
 extension DesignFlowSnapshotTests {
   func testHarnessTurnSpineFlow() throws {
     let size = NSSize(width: 920, height: 680)
@@ -44,7 +42,6 @@ extension DesignFlowSnapshotTests {
   }
 }
 
-/// 1 枚の host を保ったまま（スクロール位置とバーのウィンドウ状態を維持して）Dark / Light を撮り分ける撮影台。
 @MainActor
 private final class SpineFlowStage {
   let model: HarnessStreamModel
@@ -72,12 +69,10 @@ private final class SpineFlowStage {
     model.cancelBackgroundWork()
   }
 
-  /// 追記イベントで下端ピンの自動追従を起こす（本番の確定追記と同じ経路）。
   func appendToBottom() {
     model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
   }
 
-  /// 描画中のストリーム高からバーのウィンドウ開始位置を求める（ビューと同じ純関数・同じ入力）。
   func currentWindowStart(activeIndex: Int, previousWindowStart: Int?) throws -> Int {
     let scrollViews = host.descendants(of: NSScrollView.self)
     let streamHeight = try XCTUnwrap(scrollViews.map(\.frame.height).max())

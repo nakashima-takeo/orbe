@@ -1,8 +1,6 @@
 import Foundation
 import OrbeJobCore
 
-/// ジョブとステップのどちらにも指定が無いときの、AI のステップのポリシー（`job-default-*`）。
-/// 設定画面には行を持たない。
 extension SettingsRegistry {
   static let jobDefaults: [SettingDescriptor] = [
     SettingDescriptor(

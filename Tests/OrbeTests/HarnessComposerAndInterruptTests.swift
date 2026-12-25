@@ -5,14 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 入力欄（`HarnessComposerModel` と `HarnessStreamModel+Interaction`）の `cwd` 別入力履歴、
-/// `/` スラッシュ補完（`/model` 同期即表示・実カタログ信頼フィルタ・確定分離・`Esc` 再非表示・
-/// 世代逆転防止・引数なし `/model` パレット一本化）、および会話中断（`Esc` 2 回連打タイムアウト・
-/// 確認待ち最小入力欄の `Esc` 無動作・非選択 `⌃C`・未配信 `shown` の空欄限定自動復元）を守る。
-///
-/// 壊れると何が起きるか。複数行編集中に `↑` で下書きが消え、別リポジトリの履歴が混ざる。
-/// 未信頼リポジトリスキルが `/` 補完へ漏れるか遅着ロードで候補が先祖返りする。
-/// テキスト選択中や確認待ち最小入力欄の `Esc` で会話が誤中断され、中断時に未配信入力が消失または上書きされる。
 @MainActor
 final class HarnessComposerAndInterruptTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -23,8 +15,6 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
   }
 
-  /// `cwd` 別入力履歴は先頭視覚行端かつ非選択でのみ起動し、編集中下書きの退避／復元・
-  /// 1 文字編集での履歴モード解除・`cwd` 切替リセットが実 DB と一貫して動作する。
   func testCwdScopedInputHistoryRequiresFirstVisualLineStashesDraftAndResetsOnEditOrCwdChange()
     throws
   {
@@ -45,14 +35,12 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
     let composer = stream.composer
     composer.updateDraftFromUser("editing-now")
 
-    // 先頭視覚行でない、またはテキスト選択ありでは履歴ブラウズへ入らない。
     XCTAssertFalse(
       composer.handleMoveCommand(.moveUp, hasSelection: false, isAtFirstVisualLine: false))
     XCTAssertFalse(
       composer.handleMoveCommand(.moveUp, hasSelection: true, isAtFirstVisualLine: true))
     XCTAssertEqual(composer.draft, "editing-now")
 
-    // 先頭視覚行・非選択の ↑ で最新 → 最古（クランプ）→ ↓ で退避下書き復元。
     XCTAssertTrue(
       composer.handleMoveCommand(.moveUp, hasSelection: false, isAtFirstVisualLine: true))
     XCTAssertEqual(composer.draft, "newer-a")
@@ -74,7 +62,6 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
     XCTAssertFalse(
       composer.handleMoveCommand(.moveDown, hasSelection: false, isAtFirstVisualLine: true))
 
-    // 履歴ブラウズ中に 1 文字編集すると履歴モード解除。
     XCTAssertTrue(
       composer.handleMoveCommand(.moveUp, hasSelection: false, isAtFirstVisualLine: true))
     composer.updateDraftFromUser("newer-a!")
@@ -82,22 +69,17 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
     XCTAssertFalse(
       composer.handleMoveCommand(.moveDown, hasSelection: false, isAtFirstVisualLine: true))
 
-    // 別タブ送信で DB に追加された同一 cwd の最新履歴が次回の履歴ブラウズ開始時に即反映される。
     store.appendInputHistory(cwd: cwdA, text: "from-other-tab")
     XCTAssertTrue(
       composer.handleMoveCommand(.moveUp, hasSelection: false, isAtFirstVisualLine: true))
     XCTAssertEqual(composer.draft, "from-other-tab", "履歴開始時に最新 DB 履歴を再読込する")
 
-    // cwd 切替で別リポジトリの履歴のみが読まれる。
     composer.sync(cwd: cwdB, canCompose: true, canInterrupt: false, hasInquiries: false)
     XCTAssertTrue(
       composer.handleMoveCommand(.moveUp, hasSelection: false, isAtFirstVisualLine: true))
     XCTAssertEqual(composer.draft, "only-b")
   }
 
-  /// `/` 補完は `/model` を同期即表示し、実 `HarnessExtensionCatalogLoader.loadRuntime` 経由で
-  /// 信頼済みリポジトリとユーザー層の有効スキル（層・上書き印付き）のみを載せて不正スキルを除外する。
-  /// `/model` とスキルの確定分離、`Esc` 同一トークン再非表示、世代逆転防止も守る。
   func testSlashCompletionFiltersTrustedSkillsSplitsTriggersKeepsEscDismissAndGuardsGeneration()
     throws
   {
@@ -123,16 +105,13 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
     stream.focusCoordinator.setSimulatedFocus(.composer)
     let composer = stream.composer
 
-    // 同期即表示: "/" 入力直後に /model が即時表示される。
     composer.updateDraftFromUser("/")
     XCTAssertEqual(composer.slashCandidates.first?.name, "model")
     XCTAssertEqual(composer.slashCandidates.first?.kind, .command)
 
-    // 非同期読込完了: 有効スキルのみ（不正スキルは除外、上書き印付き）。
     pumpMain(
       until: { composer.slashCandidates.count == 4 }, timeout: Support.timeout,
       "信頼済みスキル 3 件＋/model が揃う")
-    // 確認待ち中は /model だけを補完候補から除外し、信頼済みスキルはそのまま維持する。
     composer.sync(cwd: env.repoRoot.path, canCompose: true, canInterrupt: false, hasInquiries: true)
     XCTAssertEqual(
       Set(composer.slashCandidates.map(\.name)), ["shared", "repo-trusted", "user-only"],
@@ -155,8 +134,6 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
       composer: composer, cwd: env.repoRoot.path, modelPaletteOpened: { modelPaletteOpened })
     verifySlashAsyncGenerationGuard()
   }
-
-  // MARK: - Shared Helpers
 
   struct LiveStreamFixture {
     let hub: HarnessHub
@@ -230,14 +207,12 @@ extension HarnessComposerAndInterruptTests {
     cwd: String,
     modelPaletteOpened: () -> Int
   ) {
-    // 絞り込み: 先頭一致優先 → 部分一致（大小非区別）+ クエリ変化時の先頭 0 リセット。
     composer.updateDraftFromUser("/S")
     XCTAssertEqual(
       composer.slashCandidates.map(\.name), ["shared", "repo-trusted", "user-only"],
       "大文字 /S でも先頭一致 shared を部分一致 repo-trusted / user-only より先頭に並べる")
     XCTAssertEqual(composer.slashSelectedIndex, 0)
 
-    // ↑/↓ 循環移動と履歴より補完優先、at: nil による非 0 選択確定。
     XCTAssertTrue(
       composer.handleMoveCommand(.moveDown, hasSelection: false, isAtFirstVisualLine: true))
     XCTAssertEqual(composer.slashSelectedIndex, 1)
@@ -253,7 +228,6 @@ extension HarnessComposerAndInterruptTests {
     composer.completeSlashSelection(at: nil, via: .enter)
     XCTAssertEqual(composer.draft, "/user-only ", "at: nil は現在選択中の非 0 候補を確定する")
 
-    // "/" 初期選択 (/model) から "/r" 絞り込みでも先頭一致 repo-trusted が 0 番目に選ばれる。
     composer.updateDraftFromUser("/")
     pumpMain(until: { composer.slashCandidates.count == 4 }, timeout: Support.timeout)
     XCTAssertEqual(composer.slashCandidates.first?.name, "model")
@@ -266,7 +240,6 @@ extension HarnessComposerAndInterruptTests {
     composer.updateDraftFromUser("/zzz-no-match")
     XCTAssertFalse(composer.isSlashPopupOpen)
 
-    // Esc で閉じた同一文字列は再同期で再表示されないが、文字変更で再表示される。
     composer.updateDraftFromUser("/mo")
     XCTAssertTrue(composer.isSlashPopupOpen)
     composer.dismissSlashPopup()
@@ -276,13 +249,11 @@ extension HarnessComposerAndInterruptTests {
     composer.updateDraftFromUser("/mod")
     XCTAssertTrue(composer.isSlashPopupOpen, "トークン変更で補完が再活性化する")
 
-    // IME 変換中は補完を閉じる。
     composer.setComposing(true)
     XCTAssertFalse(composer.isSlashPopupOpen, "IME 変換中は `/` 補完を表示しない")
     composer.setComposing(false)
     XCTAssertTrue(composer.isSlashPopupOpen)
 
-    // 確定分離: /model は Tab で "/model "、Enter/Click で空＋パレット。スキルは全経路で "/<name> "。
     composer.completeSlashSelection(at: 0, via: .tab)
     XCTAssertEqual(composer.draft, "/model ")
     XCTAssertEqual(modelPaletteOpened(), 0)
@@ -327,7 +298,6 @@ extension HarnessComposerAndInterruptTests {
       callCount += 1
       let idx = callCount
       if idx == 1 {
-        // 本番の Task.detached ファイル走査と同様に cancel 直後には戻らず遅着する状況を再現する。
         _ = await firstGate.wait(resumeOnCancel: false)
         firstReturned = true
         return [staleSkill]

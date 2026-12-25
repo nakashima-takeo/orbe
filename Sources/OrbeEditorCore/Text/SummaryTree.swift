@@ -1,6 +1,3 @@
-/// 要約付きの B 木。葉は要素の列、節は子の列と要約の和を持つ。値として写すのは O(1) で、変更は根から葉までの経路だけを
-/// 写す——写しは変わらないので、要素が Sendable なら別のスレッドへ渡してロックなしで読める。すべての葉は同じ深さにあり、
-/// 根を除く節の子（葉の要素）の数は `minimumFanout...maximumFanout`。
 public struct SummaryTree<Element: TreeElement> {
   public typealias Summary = Element.Summary
 
@@ -14,11 +11,9 @@ public struct SummaryTree<Element: TreeElement> {
   }
 
   public var summary: Summary { root.summary }
-  /// 要素の数。
   public var count: Int { root.count }
   public var isEmpty: Bool { root.count == 0 }
 
-  /// `index` 番目の要素（O(log n)）。
   public subscript(index: Int) -> Element {
     precondition(index >= 0 && index < count, "番号が木の外")
     var node = root
@@ -35,23 +30,18 @@ public struct SummaryTree<Element: TreeElement> {
     return node.elements[index]
   }
 
-  /// 成分 `metric` で `position` を含む要素——`metric` の累積が初めて `position` を超える要素の番号と、その前の要素の
-  /// 要約の和。`position` が全体の和以上なら（`count`、全体の和）。`metric` は要約の単調な成分であること。
   public func locate(_ position: Int, by metric: (Summary) -> Int) -> (index: Int, before: Summary)
   {
     let found = locateElement(position, by: metric)
     return (found.index, found.before)
   }
 
-  /// `locate` と同じ探索で見つけた要素——番号と、その前の要素の要約の和と、要素の要約（`position` が全体の和以上なら
-  /// ゼロの要約）。
   public struct Located {
     public let index: Int
     public let before: Summary
     public let summary: Summary
   }
 
-  /// `locate` と同じ探索で、見つけた要素の要約も返す。
   public func locateElement(_ position: Int, by metric: (Summary) -> Int) -> Located {
     guard position < metric(root.summary) else {
       return Located(index: root.count, before: root.summary, summary: .zero)
@@ -61,7 +51,6 @@ public struct SummaryTree<Element: TreeElement> {
     var before = Summary.zero
     while true {
       let parts = node.parts
-      // 節の最後の子には、比べずに入る（節の和は `position` を超えるので、答えはその子の中に在る）。
       let last = node.height > 0 ? parts.count - 1 : parts.count
       var child = 0
       while child < last {
@@ -78,7 +67,6 @@ public struct SummaryTree<Element: TreeElement> {
     }
   }
 
-  /// `index` 番目より前の要素の要約の和。
   public func prefix(upTo index: Int) -> Summary {
     guard index < root.count else { return root.summary }
     var node = root
@@ -97,8 +85,6 @@ public struct SummaryTree<Element: TreeElement> {
     }
   }
 
-  /// 要素の区間を置き換える。区間が 1 つの葉の中に収まり、置き換えた葉の要素の数が範囲に収まるときは、その葉までの経路を
-  /// 写すだけで済む（打鍵の多く）。それ以外は切り分けて繋ぎ直す（O(log n + k)）。
   public mutating func replaceSubrange(_ range: Range<Int>, with elements: some Collection<Element>)
   {
     precondition(range.lowerBound >= 0 && range.upperBound <= root.count, "区間が木の外")
@@ -113,26 +99,12 @@ public struct SummaryTree<Element: TreeElement> {
     root = Self.normalized(result)
   }
 
-  // MARK: - 節
-
-  /// 節の子（葉なら要素）1 つの、要素の数と要約。
   struct Part {
     let count: Int
     let summary: Summary
   }
 
-  /// 木の節。不変条件: 共有されている節（参照が 2 つ以上）は変更しない——変更は `isKnownUniquelyReferenced` で一意と
-  /// 確かめた節か、作ったばかりの節にだけ行う。これで、値として写した木（別のスレッドへ渡した写しを含む）から見える節は
-  /// 決して変わらず、ロックなしで読める。コンパイラはこの規律を見られないので `@unchecked Sendable` とする。
-  ///
-  /// 子ごとの数と要約を、子とは別に 1 つの列（`parts`）に持つ——探索は、降りる子の節以外には触れず、この列を
-  /// 読む（子の節を読むたびに、参照カウントが掛かる）。
-  ///
-  /// 変わるプロパティは、読み書きのたびに行う動的な排他性の検査を外す（`@exclusivity(unchecked)`）。上の不変条件により、
-  /// 変える節を持っているのはそれを変えている呼び手だけなので、同じ節への読み書きは重ならない。この不変条件は `splice` が
-  /// 確かめる（debug）。
   final class Node: @unchecked Sendable {
-    /// 葉は 0。
     let height: Int
     @exclusivity(unchecked) private(set) var count: Int
     @exclusivity(unchecked) private(set) var summary: Summary
@@ -169,13 +141,10 @@ public struct SummaryTree<Element: TreeElement> {
 
     func copy() -> Node { Node(copying: self) }
 
-    /// 子（葉なら要素）の数。
     var fanout: Int { height == 0 ? elements.count : children.count }
 
-    /// 根でない位置に置いてよい大きさか。
     var isValidChild: Bool { fanout >= SummaryTree.minimumFanout }
 
-    /// 子（要素）を変えた後に、子ごとの数と要約、節自身の数と要約を出し直す。
     func recompute() {
       parts =
         height == 0
@@ -186,9 +155,6 @@ public struct SummaryTree<Element: TreeElement> {
     }
   }
 
-  // MARK: - 経路を写す変更
-
-  /// 区間（空なら挿入位置）が 1 つの葉に収まり、置き換えた葉の要素の数が範囲に収まるか。
   private static func fitsInLeaf(_ node: Node, _ range: Range<Int>, adding: Int, isRoot: Bool)
     -> Bool
   {
@@ -212,7 +178,6 @@ public struct SummaryTree<Element: TreeElement> {
     node.recompute()
   }
 
-  /// 区間を丸ごと含む子の番号と、子の中での区間。空の区間は、その位置で終わる子より始まる子を選ぶ（末尾なら最後の子）。
   private static func child(of node: Node, containing range: Range<Int>) -> (Int, Range<Int>)? {
     var start = 0
     for (index, child) in node.children.enumerated() {
@@ -227,9 +192,6 @@ public struct SummaryTree<Element: TreeElement> {
     return nil
   }
 
-  // MARK: - 切り分けと連結
-
-  /// 要素の列から釣り合った木を組む。
   private static func build(_ elements: [Element]) -> Node {
     var level = split(elements).map { Node(elements: Array($0)) }
     while level.count > 1 {
@@ -238,7 +200,6 @@ public struct SummaryTree<Element: TreeElement> {
     return level.first ?? Node(elements: [])
   }
 
-  /// 列を `maximumFanout` 以下の塊に、大きさを揃えて分ける（2 つ以上に分けるなら、どれも `minimumFanout` 以上）。
   private static func split<T>(_ items: [T]) -> [ArraySlice<T>] {
     guard items.count > maximumFanout else { return [items[...]] }
     let parts = (items.count + maximumFanout - 1) / maximumFanout
@@ -247,7 +208,6 @@ public struct SummaryTree<Element: TreeElement> {
     }
   }
 
-  /// 要素の区間の部分木（区間を丸ごと覆う節はそのまま共有する）。
   private static func slice(_ node: Node, _ range: Range<Int>) -> Node {
     if range.isEmpty { return Node(elements: []) }
     if range.lowerBound == 0 && range.upperBound == node.count { return node }
@@ -266,7 +226,6 @@ public struct SummaryTree<Element: TreeElement> {
     return result ?? Node(elements: [])
   }
 
-  /// 2 つの木を繋ぐ（高さの差に比例する）。xi-rope の `Node::concat` と同じ手順。
   private static func concat(_ left: Node, _ right: Node) -> Node {
     if left.count == 0 { return right }
     if right.count == 0 { return left }
@@ -294,7 +253,6 @@ public struct SummaryTree<Element: TreeElement> {
     return merge(Array(left.children), Array(right.children))
   }
 
-  /// 同じ高さの子の列を 1 つ（収まらなければ 2 つに分けて親を立てた）節にする。
   private static func merge(_ left: [Node], _ right: [Node]) -> Node {
     let children = left + right
     guard children.count > maximumFanout else { return Node(children: children) }
@@ -312,7 +270,6 @@ public struct SummaryTree<Element: TreeElement> {
     ])
   }
 
-  /// 子が 1 つだけの根を畳む。
   private static func normalized(_ node: Node) -> Node {
     var node = node
     while node.height > 0 && node.children.count == 1 { node = node.children[0] }

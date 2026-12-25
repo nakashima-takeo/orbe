@@ -4,12 +4,8 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// ポインタの引き直し——ポインタは当たりが動きうるときだけ、出す 1 か所で 1 回引き直し、引く処理の中で並びが動けば動いた
-/// 並びで引く。
 @MainActor
 final class SurfaceStackPointerRefreshTests: EngineTestCase {
-  /// 見出しの押せる場所の上にポインタがある並びでは、位置が動いた出す 1 回ごとにポインタを 1 回だけ引き、位置も区画も動かない
-  /// 出す 1 回では引かない。
   func testHeaderStackRefreshesThePointerOncePerMove() throws {
     let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     let zones = (0..<12).map { _ in ButtonHeader() }
@@ -38,7 +34,6 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
     XCTAssertEqual(window.reads, 1, "動いた出す 1 回で 1 回だけ引く")
   }
 
-  /// ホバー中の見出しが近くの区画から外れて描かれなくなっても、その見出しの絵へ出たことを知らせる。
   func testAHeaderThatStopsBeingDrawnHearsThePointerLeave() throws {
     let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     let zones = (0..<200).map { _ in ButtonHeader() }
@@ -64,9 +59,6 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
     XCTAssertEqual(zones[150].events, [.entered("btn")])
   }
 
-  /// なめらかな送りを始める出す 1 回は、ポインタを送りの目的地ではなく送りの始まりの位置で引く——目的地の見出しへ入った
-  /// 知らせもポインタの形の変化も出さず、ポインタの下の見出しのホバーは保つ。目的地は 1 画面の内で、送りは今の位置から
-  /// 始まる。
   func testStartingAGlideRefreshesThePointerWhereTheGlideStarts() throws {
     let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     let zones = (0..<12).map { $0 == 2 ? ButtonHeader(cursor: .crosshair) : ButtonHeader() }
@@ -98,7 +90,6 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
     XCTAssertEqual(NSCursor.current, NSCursor.pointingHand, "目的地の見出しの形にしない")
   }
 
-  /// 見出しも絵も持たず、ポインタの下で当たりの変わる面も無い文書の並びは、スクロールしてもポインタを引かない。
   func testDocumentStackDoesNotRefreshThePointerWhileScrolling() throws {
     let opened = try open(Self.lines("x", 200), size: CGSize(width: 400, height: 150))
     let stack = opened.stack
@@ -113,9 +104,6 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
     XCTAssertEqual(window.reads, 0)
   }
 
-  /// 窓の hit-test は、焦点を取らない所の上では焦点を取らない子に解ける（押下で焦点を移さない）。手前の view に遮られて
-  /// いないかを見る引き方（→ `frontmostView(at:)`）だけは、焦点を取らない所の判定を省いて並びの view に解け、引き終われば
-  /// 押下の振る舞いに戻る。
   func testTheFrontmostViewSkipsTheFocuslessHitOnlyWhileItIsAsked() throws {
     let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     let window = CountingPointerWindow(stack.view, width: 400, height: 150)
@@ -136,8 +124,6 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
     XCTAssertTrue(window.contentView?.hitTest(point) is FocuslessHitView, "押下の振る舞いは変わらない")
   }
 
-  /// ホバーを移す処理の中で、押せる場所に入った知らせを受けた側が並びの位置を置けば、同じ処理の後の当たりは置いた位置で引く
-  /// （共有していた見せ方を使わない）。
   func testAHoverCallbackThatMovesTheStackIsSeenByTheRestOfThePointerScope() throws {
     let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     let zones = (0..<12).map { _ in ButtonHeader() }
@@ -171,7 +157,6 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
   }
 }
 
-/// 押せる場所 1 つの見出しの絵（出入りを覚える）。
 @MainActor
 private final class ButtonHeader: SurfaceZone {
   let cursor: NSCursor
@@ -192,7 +177,6 @@ private final class ButtonHeader: SurfaceZone {
   }
 }
 
-/// key の窓として振る舞い、置いたポインタの位置を返し、その位置を読んだ回数を数える窓。
 private final class CountingPointerWindow: NSWindow {
   var pointer = NSPoint.zero
   var reads = 0

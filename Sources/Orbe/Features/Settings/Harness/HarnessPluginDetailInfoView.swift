@@ -1,13 +1,10 @@
 import SwiftUI
 
-/// プラグイン詳細の下段の表示データ。同梱要素・診断・衝突は代表（`primary`）だけを対象にし、
-/// もう一方の層は 2 層関係の 1 行に層・パスだけを示す。
 struct HarnessPluginDetailInfoModel: Equatable {
   let layer: String
   let location: String
   let meta: [HarnessExtensionMetaField]
   let relation: String?
-  /// `nil` は定義エラーで配下を読み込んでいない（空のプラグインと区別する）。
   let items: HarnessExtensionPackageItems?
   let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   let collisions: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
@@ -33,7 +30,6 @@ struct HarnessPluginDetailInfoModel: Equatable {
   }
 }
 
-/// プラグイン詳細の下段（プラグイン情報・同梱要素・診断と衝突のカード）。
 struct HarnessPluginDetailInfoView: View {
   let model: HarnessPluginDetailInfoModel
   let onCopyRaw: (String) -> Void

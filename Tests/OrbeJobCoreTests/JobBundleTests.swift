@@ -1,10 +1,6 @@
 import OrbeJobCore
 import XCTest
 
-/// 書き出しの JSON の検証。
-///
-/// 壊れると何が起きるか。何十件ものジョブを入れた JSON の、どこを直せばよいかが分からない。同じ ID が 2 つある JSON を読み込むと、
-/// アプリが異常終了する。
 final class JobBundleTests: XCTestCase {
   func testEveryErrorIsReportedAtItsPlaceInTheBundle() throws {
     let bundle: Fields = [

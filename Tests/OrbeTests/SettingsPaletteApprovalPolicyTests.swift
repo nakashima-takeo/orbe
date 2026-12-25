@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `harness-approval-policy` の設定パレット（エージェント節配置・固定 3 択サブパレット・
-/// スコープ継承と `⌫` 上書き解除・グローバル上書き注記・絞り込み経由の `←`/`Esc` 戻り選択復元）を守る。
-///
-/// 壊れると何が起きるか: 設定パレットから承認ポリシーの既定値や workspace 上書きを変更・解除できず、
-/// 現在の実効値や上書き状態も分からなくなる。
 @MainActor
 final class SettingsPaletteApprovalPolicyTests: OrbeTestCase {
   private func makePalette(
@@ -24,8 +19,6 @@ final class SettingsPaletteApprovalPolicyTests: OrbeTestCase {
     )
   }
 
-  /// 固定 3 行サブパレットと `●` 一致・global/workspace 確定と `⌫` 解除・
-  /// グローバル上書き注記・絞り込み経由の `←`/`Esc` 戻り選択復元を守る。
   func testRootSubpaletteScopesOverrideClearAndReturnSelection() throws {
     let palette = makePalette()
     var applied: [(SettingChange, SettingsScope)] = []
@@ -34,14 +27,12 @@ final class SettingsPaletteApprovalPolicyTests: OrbeTestCase {
     let rowIdx = try XCTUnwrap(palette.rootRowIndex(for: .harnessApprovalPolicy))
     XCTAssertTrue(palette.render.rows[rowIdx].label.contains("Auto"), "未設定時の既定表示は Auto")
 
-    // global で 3 行サブパレットを開き、現在値 .auto に ● と初期ハイライトが一致することを確認。
     palette.render.selected = rowIdx
     palette.render.onActivate()
     XCTAssertFalse(palette.render.fieldVisible, "固定 3 行サブパレットに検索欄は出さない")
     XCTAssertEqual(palette.render.rows.map(\.label), ["  Ask", "● Auto", "  Allow all"])
     XCTAssertEqual(palette.render.selected, 1)
 
-    // Ask（.ask）へ確定すると root の該当行へ戻り表示が更新される。
     palette.render.selected = 0
     palette.render.onActivate()
     XCTAssertEqual(applied.last?.0, SettingChange(SettingKeys.harnessApprovalPolicy, .ask))
@@ -59,7 +50,7 @@ final class SettingsPaletteApprovalPolicyTests: OrbeTestCase {
     lastApplied: () -> (SettingChange, SettingsScope)?
   ) {
     palette.render.selected = 0
-    palette.render.onActivate()  // workspace スコープへ
+    palette.render.onActivate()
     XCTAssertTrue(palette.render.rows[rowIdx].inherited, "WS 未上書きは global を継承する")
 
     palette.render.selected = rowIdx
@@ -67,20 +58,18 @@ final class SettingsPaletteApprovalPolicyTests: OrbeTestCase {
     XCTAssertEqual(palette.render.rows.map(\.label), ["● Ask", "  Auto", "  Allow all"])
     XCTAssertEqual(palette.render.selected, 0)
 
-    palette.render.selected = 2  // Allow all（.never）で WS 上書き
+    palette.render.selected = 2
     palette.render.onActivate()
     XCTAssertEqual(lastApplied()?.0, SettingChange(SettingKeys.harnessApprovalPolicy, .never))
     XCTAssertEqual(lastApplied()?.1, .workspace)
     XCTAssertFalse(palette.render.rows[rowIdx].inherited)
     XCTAssertTrue(palette.render.rows[rowIdx].label.contains("Allow all"))
 
-    // global スコープ表示で WS 上書き注記が出る。
     palette.render.selected = 0
     palette.render.onActivate()
     XCTAssertEqual(palette.render.rows[rowIdx].detail, "（この WS では Allow all）")
-    palette.render.onActivate()  // workspace へ戻す
+    palette.render.onActivate()
 
-    // ⌫ で WS 上書きを解除して global 値（Ask）の継承へ戻る。
     palette.render.selected = rowIdx
     palette.render.onDelete()
     XCTAssertEqual(lastApplied()?.0, SettingChange(SettingKeys.harnessApprovalPolicy, nil))
@@ -91,7 +80,7 @@ final class SettingsPaletteApprovalPolicyTests: OrbeTestCase {
 
   private func verifyFilterDrillAndBackNavigation(palette: SettingsPaletteModel, rowIdx: Int) {
     palette.render.selected = 0
-    palette.render.onActivate()  // global へ戻す
+    palette.render.onActivate()
     palette.render.query = "承認ポリシー"
     palette.render.onQueryChange()
     palette.render.onActivate()

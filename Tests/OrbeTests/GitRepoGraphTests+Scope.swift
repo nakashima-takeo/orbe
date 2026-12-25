@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 未 push コミットの独立取得と、コミットの履歴範囲確認（`isCommitInGraphScope` / `isCommitInRange`）。
 extension GitRepoGraphTests {
   private func unpushedCommits(_ git: GitRepo, limit: Int = 50) -> GitUnpushedCommits? {
     var result: GitUnpushedCommits?
@@ -41,10 +40,7 @@ extension GitRepoGraphTests {
     return result
   }
 
-  /// 未 push コミットはグラフ窓から独立して取得でき、upstream が先行してグラフ窓を占めても漏れず、
-  /// リモート 0 件・初回コミット前・`limit` 境界・読み取り失敗を正しく区別する。
   func testUnpushedCommitsIndependentOfGraphWindowAndLimits() throws {
-    // リモート 0 件では全件が未 push として返る。
     let git = try repo.open()
     commit("local-1")
     commit("local-2")
@@ -55,8 +51,6 @@ extension GitRepoGraphTests {
     XCTAssertEqual(noRemoteTruncated.commits.map(\.subject), ["local-2", "local-1"])
     XCTAssertTrue(noRemoteTruncated.hasMore, "limit + 1 件以上あれば hasMore == true")
 
-    // push 後に過去の committer 日時でローカルへ u1・u2 を積み、upstream が 2 件先行してグラフ先頭 2 件窓を
-    // 占めても、未 push コミットはグラフ窓から独立して全件取得できる。
     repo.addOrigin()
     XCTAssertTrue(repo.git(["push", "-q"]).isSuccess)
     func commitAt(_ subject: String, epoch: Int) throws {
@@ -96,19 +90,16 @@ extension GitRepoGraphTests {
     XCTAssertEqual(unpushedOne.commits.map(\.oid), [u2])
     XCTAssertTrue(unpushedOne.hasMore, "未 push が limit 超なら hasMore == true")
 
-    // 初回コミット前は空（読み取り失敗 nil と区別）。
     let fresh = try TempGitRepo(initialCommit: false)
     XCTAssertEqual(
       unpushedCommits(try fresh.open(), limit: 10),
       GitUnpushedCommits(commits: [], hasMore: false))
 
-    // HEAD 破損時は nil を返す。
     let headFile = (git.gitDir as NSString).appendingPathComponent("HEAD")
     try Data("not-a-valid-head-entry\n".utf8).write(to: URL(fileURLWithPath: headFile))
     XCTAssertNil(unpushedCommits(git, limit: 10))
   }
 
-  /// `isCommitInGraphScope` は HEAD または upstream の祖先を `true`、到達不能な実在コミットを `false`、判定不能を `nil` で返す。
   func testIsCommitInGraphScopeDistinguishesAncestorsUnreachableAndUnknown() throws {
     let git = try repo.open()
     let initial = repo.head()
@@ -116,11 +107,9 @@ extension GitRepoGraphTests {
     let dropped = repo.head()
     XCTAssertTrue(repo.git(["reset", "-q", "--hard", initial]).isSuccess)
 
-    // upstream 未設定: HEAD の祖先は true、reset で外れたコミットは false。
     XCTAssertEqual(isInGraphScope(git, oid: initial), true)
     XCTAssertEqual(isInGraphScope(git, oid: dropped), false)
 
-    // upstream 設定後に upstream 側のみ先行した場合、upstream の祖先も true。
     repo.addOrigin()
     try repo.advanceOrigin(writing: "up.txt", "up\n")
     XCTAssertTrue(repo.git(["fetch", "-q"]).isSuccess)
@@ -134,11 +123,9 @@ extension GitRepoGraphTests {
     XCTAssertEqual(isInGraphScope(git, oid: upstreamHead), true, "HEAD 外でも upstream の祖先なら true")
     XCTAssertEqual(isInGraphScope(git, oid: dropped), false, "HEAD にも upstream にも届かない実在コミットは false")
 
-    // 存在しない OID は判定不能として nil。
     XCTAssertNil(isInGraphScope(git, oid: String(repeating: "9", count: 40)))
   }
 
-  /// `isCommitInRange` は `base..head` の範囲内を `true`、`base` 以前・範囲外を `false`、判定不能を `nil` で返す。
   func testIsCommitInRangeChecksBaseToHeadMembership() throws {
     let git = try repo.open()
     let beforeBase = repo.head()

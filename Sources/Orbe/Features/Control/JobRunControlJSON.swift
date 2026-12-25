@@ -2,7 +2,6 @@ import Foundation
 import OrbeJobCore
 import OrbeSessionLog
 
-/// 予定の回・実行・できごとで起動するきっかけの、応答に載せる形。予定の日時はカレンダーのタイムゾーン、ほかの日時は UTC で書く。
 enum JobRunControlJSON {
   static func plan(_ entry: ListedPlannedRun) -> [String: Any] {
     let trigger = entry.schedule.address
@@ -15,7 +14,6 @@ enum JobRunControlJSON {
     ]
   }
 
-  /// `startsAt` は、待っているできごとで起動する時刻。
   static func eventTrigger(
     _ trigger: JobTrigger, _ state: EventTriggerState, startsAt: Date?
   ) -> [String: Any] {
@@ -88,7 +86,6 @@ enum JobRunControlJSON {
     return fields
   }
 
-  /// `quotaWaits` は、ステップが利用枠の回復を待っていることの説明。ステップの ID で引く。
   static func detail(
     _ run: RunDetail, waits: [JobWait], quotaWaits: [String: String], isFull: Bool
   ) -> [String: Any] {

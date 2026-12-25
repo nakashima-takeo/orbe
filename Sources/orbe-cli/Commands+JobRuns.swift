@@ -1,8 +1,6 @@
 import Foundation
 import OrbeJobCore
 
-// ジョブの起動と、予定の回・実行・ステップの操作。実行の参照は `Commands+JobHistory.swift` が持つ。
-
 let jobRunUsageLines = [
   "orb job run <job> [--param <name>=<value>]... [--workspace <id|current>] [--json]",
   "orb job emit <event> [--payload <json> | --file <path> | --stdin] "
@@ -71,8 +69,6 @@ let jobRunActions: [String: ([String]) -> Never] = [
   "show": jobShow, "wait": jobWait, "log": jobLog, "open-conversation": jobOpenConversation,
 ]
 
-// MARK: - 引数
-
 private func jobArgument(_ args: [String], _ action: String) -> String {
   guard let job = args.first else { usageDie("job \(action) requires <job>") }
   return job
@@ -92,7 +88,6 @@ private func takeTime(_ args: inout [String], _ name: String) -> String? {
   return time
 }
 
-/// 予定の回の指定。
 private struct PlannedRunOptions {
   let trigger: String?
   let at: String?
@@ -104,7 +99,6 @@ private struct PlannedRunOptions {
     workspace = takeWorkspaceToken(&args)
   }
 
-  /// 予定の回を指す引数。
   func params(_ args: [String], _ action: String) -> [String: JSONValue] {
     let job = jobArgument(args, action)
     guard let trigger, let at else {
@@ -116,8 +110,6 @@ private struct PlannedRunOptions {
     ]
   }
 }
-
-// MARK: - 起動と予定の回
 
 private func jobRun(_ args: [String]) -> Never {
   var rest = args
@@ -163,12 +155,10 @@ private func jobEmit(_ args: [String]) -> Never {
       printRow(["jobId", "triggerId", "result", "runId", "reason"].map { trigger[$0]?.text })
     }
   }
-  // 起動するはずのきっかけが、起動していない。
   let isRefused = triggers.contains { ["stopped", "failed"].contains($0["result"]?.text) }
   exit(isRefused ? 1 : 0)
 }
 
-/// 付帯情報を省いたら nil。
 private func emittedPayload(_ text: String?, _ source: DocumentSource) -> JSONValue? {
   if source.file != nil || source.useStdin {
     guard text == nil else { usageDie("pass only one of --payload / --file / --stdin") }
@@ -180,7 +170,6 @@ private func emittedPayload(_ text: String?, _ source: DocumentSource) -> JSONVa
   }
 }
 
-/// `<job>` を省いた一覧は、`--workspace` が無ければ、すべてのワークスペースを対象にする。
 func scopeParams(_ job: String?, _ workspace: String?) -> [String: JSONValue] {
   guard let job else {
     return workspace.map { ["workspaceId": .string(resolveWorkspaceId($0))] } ?? [:]
@@ -209,7 +198,6 @@ private func jobPlans(_ args: [String]) -> Never {
   }
 }
 
-/// `--step` があれば実行のステップを、無ければ予定の回を操作する。
 private func jobMark(_ action: String, _ args: [String]) -> Never {
   var rest = args
   let step = takeOption(&rest, "--step", requires: "an <id>")
@@ -260,8 +248,6 @@ private func jobReschedule(_ args: [String]) -> Never {
   }
 }
 
-// MARK: - 実行とステップ
-
 private func operateStep(
   _ run: JSONValue, _ step: String, _ action: String, verb: String
 ) -> Never {
@@ -271,7 +257,6 @@ private func operateStep(
   }
 }
 
-/// 未着手に戻したステップ。
 private func resetText(_ result: [String: JSONValue]) -> String {
   let steps = (result["resetStepIds"]?.elements ?? []).compactMap(\.text)
   return steps.isEmpty ? "" : " (reset: \(steps.map(tsvCell).joined(separator: ", ")))"

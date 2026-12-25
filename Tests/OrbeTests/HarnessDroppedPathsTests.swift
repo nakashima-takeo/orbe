@@ -4,9 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 落とされたファイルのパスの整形。
-///
-/// 壊れると何が起きるか。エージェントが作業フォルダから辿れないパスが入る。空白入りのパスが 2 つに割れて読まれる。
 final class HarnessDroppedPathsTests: OrbeTestCase {
   func testPathsAreRelativeToCwdInsideWorktreeAndAbsoluteOutside() throws {
     let base = TestScratch.caseDir

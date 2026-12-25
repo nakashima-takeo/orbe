@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 「リポジトリの信頼」確認面。初期表示域に対象・権限境界の警告・プレビューの警告・操作ボタンを置き、
-/// その下に `.orbe/` の静的プレビューを並べる。
 struct HarnessRepositoryTrustView: View {
   let model: HarnessRepositoryTrustModel
   let onTrust: () -> Void
@@ -143,7 +141,6 @@ struct HarnessRepositoryTrustView: View {
   }
 }
 
-/// `.orbe/` の静的プレビュー（構成 → プラグイン → 単発 → 層の診断）。
 struct HarnessRepositoryTrustPreview: View {
   let model: HarnessRepositoryTrustModel
   let onCopyRaw: (String) -> Void

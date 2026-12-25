@@ -4,13 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// エディターを開いている間の「見ているタブ」——端末が覆われていて結果が見えないので、前面の窓で選んでいるタブでも見ている
-/// タブに数えない。⌥ で透かしている間は端末が見えているので数える。別の workspace のタブへ移るとき（`focus_tab`・`open_file`）は、
-/// 移り先ではないタブを途中で見ているタブにしない。
-///
-/// 壊れると何が起きるか。エディターで文書を読んでいる間に終わったエージェントの音も知らせも出ず、done の印も消えて、終わった
-/// ことに気づけない。透かして結果を見たのに done の印が残る、あるいは目の前に結果が出ているのに音と知らせが出る。Attention
-/// パレットやエージェントの `open_file` で別の workspace のタブへ移るだけで、そこで選んでいた別のタブの done が消える。
 extension WindowControllerReportAgentTests {
   private func done(_ wc: WindowController, _ tab: WorkspaceTab) {
     wc.controlReportAgent(
@@ -19,7 +12,6 @@ extension WindowControllerReportAgentTests {
         agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
   }
 
-  /// エディターを開いている間に終わると、音と知らせが出て done の印が残る。閉じて端末が出たら消える。
   func testDoneWhileTheEditorCoversTheTerminalIsNotifiedAndKeptUntilClosed() throws {
     let window = OrbeWindowFake()
     let (wc, tab) = try makeControllerAndTab(window: window)
@@ -38,8 +30,6 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(tab.agentState, "idle", "端末が出たら消える")
   }
 
-  /// 前面の窓で透かしているタブは見ているタブ——エディターを開いている間に付いた done の印が消え、透かしている最中に終わっても
-  /// 音も知らせも出ない。
   func testPeekingCountsAsLookingAtTheTab() throws {
     let window = OrbeWindowFake()
     let wc = try launchWithoutFirstRun(window: window)
@@ -67,14 +57,12 @@ extension WindowControllerReportAgentTests {
     XCTAssertNil(wc.visibleTab, "離すとエディターに戻り、見ているタブでなくなる")
   }
 
-  /// 背景の workspace の、選んでいるタブ A ともう 1 つのタブ C。
   private struct Background {
     let wc: WindowController
     let a: WorkspaceTab
     let c: WorkspaceTab
   }
 
-  /// 背景の workspace の A と C に done を付けて、前面の workspace から返す。
   private func doneInTheBackgroundWorkspace() throws -> Background {
     let tab = TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)
     let file = WorkspacesFile(
@@ -98,7 +86,6 @@ extension WindowControllerReportAgentTests {
     return Background(wc: wc, a: a, c: c)
   }
 
-  /// `focus_tab`（Attention パレットの移動も通る）で C へ移ると、C の done は消え、A の done は残る。
   func testMovingToATabInAnotherWorkspaceKeepsTheDoneOfItsSelectedTab() throws {
     let bg = try doneInTheBackgroundWorkspace()
     let (wc, a, c) = (bg.wc, bg.a, bg.c)
@@ -110,7 +97,6 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(a.agentState, "done", "移り先ではないタブを途中で見ているタブにしない")
   }
 
-  /// `open_file` で C のエディターを開いて移ると、エディターが端末を覆うので C の done も残り、A の done も残る。
   func testOpeningAFileInAnotherWorkspaceKeepsTheDoneOfBothTabs() throws {
     let bg = try doneInTheBackgroundWorkspace()
     let (wc, a, c) = (bg.wc, bg.a, bg.c)

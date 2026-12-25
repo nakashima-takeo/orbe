@@ -5,7 +5,6 @@ struct HarnessExtensionCatalog: Equatable, Sendable {
   let runtime: HarnessExtensionRuntimeView
 }
 
-/// 読込結果からプラグイン有効化フィルタと 2 層合成を行い、設定確認用の全件ビューと実行用ビューを構築する。
 enum HarnessExtensionCatalogResolver {
   typealias LoadedLayers = HarnessExtensionCatalogLoader.LoadedLayers
 
@@ -13,7 +12,6 @@ enum HarnessExtensionCatalogResolver {
     HarnessExtensionCatalog(full: fullView(layers), runtime: runtimeView(layers))
   }
 
-  /// 信頼済みリポジトリ層の同名要素がある場合の 2 層関係。`overrides` は上書きが成立しているか。
   static func overrideStatuses(
     repositoryExists: Bool, userExists: Bool, isTrusted: Bool, overrides: Bool
   ) -> (repository: HarnessExtensionOverrideStatus, user: HarnessExtensionOverrideStatus) {
@@ -22,7 +20,6 @@ enum HarnessExtensionCatalogResolver {
     return overrides ? (.overridesUser, .overriddenByRepository) : (.none, .none)
   }
 
-  /// 実行時に読み込んだリポジトリ層が信頼済みとして合成対象になるか（パス解決失敗の層は内容を持たない）。
   static func isRepositoryTrusted(_ layers: LoadedLayers) -> Bool {
     layers.repositoryTarget != nil && layers.policy.isRepositoryTrusted
   }
@@ -109,7 +106,6 @@ enum HarnessExtensionCatalogResolver {
     }
   }
 
-  /// 単発の 2 層関係。リポジトリ層の定義は有効な場合だけ同名のユーザー層定義を上書きする。
   private static func standaloneView(
     _ package: HarnessExtensionPackage, counterpart: HarnessExtensionPackage?, isTrusted: Bool,
     collided: Set<String>

@@ -4,13 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 0 ターン目ドラフトのモデルポップオーバー——CLI 既定と指定モデルの現在行、キャッシュ済み CLI の仮想行なし、
-/// 候補外の指定モデルの現在行、実候補の明示指定、現在行が無いときの選択なし初期カーソル、同期確定——を守る。
-///
-/// 壊れると何が起きるか。ドラフトで CLI 既定に従っているのに指定モデルへ化ける、または候補外の指定モデルが
-/// 一覧から消える。モデル未指定の CLI を選んで開いた直後の `Enter` で別 CLI のモデルへ誤って確定する。
 extension HarnessPalettesTests {
-  /// 未キャッシュ CLI は、モデル未指定なら既定行を現在とし、指定モデルなら指定行を現在として既定行は選び直せる。
   func testDraftUncachedCLIMarksDefaultOrSpecifiedCurrentRow() throws {
     let loc = LocalizationStore(language: .ja)
     let unspecified = draftStub(kind: .agy, model: nil).makePalette()
@@ -35,8 +29,6 @@ extension HarnessPalettesTests {
     XCTAssertEqual(specified.selectedId, "agy/current")
   }
 
-  /// キャッシュ済み CLI の実候補は、ライブと同じく明示指定として確定する。モデル未指定のキャッシュ済み CLI を
-  /// 開いても仮想行は出さず、初期カーソルを置かない（`Enter` で何も確定しない）。
   func testDraftCachedCLIWithoutModelOpensWithoutInitialSelection() throws {
     let stub = draftStub(kind: .codex, model: nil)
     let palette = stub.makePalette()
@@ -61,7 +53,6 @@ extension HarnessPalettesTests {
     XCTAssertNotNil(live.makePalette().selectedId, "ライブは先頭候補へ初期カーソルを置く")
   }
 
-  /// 候補外の指定モデルは現在行として 1 行だけ出し、候補にあるモデルの指定はその候補行を現在とする。
   func testDraftSpecifiedModelOutsideOptionsGetsSingleCurrentRow() throws {
     let custom = draftStub(kind: .claude, model: "claude-custom-1").makePalette()
     XCTAssertEqual(row(custom, "claude/current")?.isCurrent, true)
@@ -73,7 +64,6 @@ extension HarnessPalettesTests {
     XCTAssertEqual(row(listed, "claude/option/claude-sonnet-4-6")?.isCurrent, true)
   }
 
-  /// ドラフトの確定は同期で完結し、切替中表示を挟まず同じターンで閉じる。
   func testDraftSelectionAppliesSynchronouslyAndDismisses() throws {
     let stub = draftStub(kind: .agy, model: nil)
     let palette = stub.makePalette()
@@ -86,8 +76,6 @@ extension HarnessPalettesTests {
     XCTAssertEqual(dismissed, 1, "確定と同じターンで閉じる")
   }
 
-  // MARK: - Helpers
-
   private func draftStub(kind: HarnessAgentKind?, model: String?) -> HarnessModelTargetStub {
     let stub = HarnessModelTargetStub(
       state: HarnessModelTargetState(
@@ -97,7 +85,6 @@ extension HarnessPalettesTests {
     return stub
   }
 
-  /// ドラフト用カタログ（親セッションが無いので現在の親 CLI は無し）。
   private func draftCatalog() -> HarnessModelCatalogSnapshot {
     HarnessModelCatalogSnapshot(
       entries: DesignSceneFixtures.harnessPreviewCatalog().entries.map {

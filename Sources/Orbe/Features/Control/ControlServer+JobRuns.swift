@@ -1,11 +1,9 @@
 import Foundation
 import OrbeJobCore
 
-/// ジョブの起動と、予定の回の動詞。
 extension ControlServer {
   private static let longestPlanList = 1000
 
-  /// `jobId` は、`workspaceId` と一緒にだけ渡せる。
   private static func jobScope(_ p: ControlParams) throws(ControlError) -> JobScope {
     let workspace = try p.optionalWorkspaceId()
     guard let job = try p.optionalString("jobId") else {
@@ -84,7 +82,6 @@ extension ControlServer {
   }
 }
 
-/// 実行の動詞。
 extension ControlServer {
   @MainActor
   static func listJobRuns(_ jobs: JobRunner, _ p: ControlParams) throws -> [String: Any] {
@@ -129,7 +126,6 @@ extension ControlServer {
       return conn.respond(id: id, result: .failure(error))
     }
     withJobs(id: id, conn: conn, missing: "run") { [conn] jobs in
-      // 待つ間に切れた接続を、時間切れまで残さない。
       try jobs.wait(for: run, seconds: TimeInterval(timeoutMs) / 1000) { [weak conn] timedOut in
         let result: Result<Any, ControlError>
         do {

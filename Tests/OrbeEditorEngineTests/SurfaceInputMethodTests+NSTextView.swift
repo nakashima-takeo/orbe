@@ -5,12 +5,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 窓を出さない NSTextView と同じ IME の呼び出し列を流して突き合わせる——undo のまとまりと、範囲を指した確定の後の選択。
-/// 壊れると IME の取り消しや長押しのアクセントの後で、⌘Z の戻り方やキャレットの行き先が macOS の他のアプリと食い違う。
 extension SurfaceInputMethodTests {
-  /// undo のまとまりは NSTextView と同じ——IME 自身の取り消しで本文が元に戻れば何も載らず、打鍵のまとまりも切れない（後の
-  /// 打鍵は前の打鍵と 1 回で戻る）。確定は前後の打鍵とまとまる。選択の上の変換は選択の上の打鍵と同じく、選択の前の打鍵とは
-  /// 別で、確定でも取り消しでも後の打鍵とまとまる。
   func testUndoAroundTheInputMethodMatchesNSTextView() throws {
     let ab: [NativeStep] = [.type("a"), .type("b")]
     let all = NSRange.span(0, 2)
@@ -58,8 +53,6 @@ extension SurfaceInputMethodTests {
     }
   }
 
-  /// 範囲を指した確定の後の選択は NSTextView と同じ——置き換えが選択より前なら選択をずらし、後ろなら保ち、重なれば入れた
-  /// 文字の終わりのキャレット。本文に収まらない範囲は、指していないものとして無視する（打鍵と同じ）。
   func testReplacingInsertTextSelectsLikeNSTextView() throws {
     let cases: [(selection: NSRange, calls: [IMECall])] = [
       (.caret(5), [.insert("Q", replacement: .span(1, 2))]),
@@ -93,8 +86,6 @@ extension SurfaceInputMethodTests {
     for (selection, calls) in cases { try assertMatchesNSTextView(selection, calls) }
   }
 
-  /// 変換中に範囲を指した確定も NSTextView と同じ——選択の規則を IME の選択（未確定の中）に当て、未確定の文字は確定として
-  /// 残る。本文（未確定を含む）に収まらない範囲は、指していないものとして未確定を置き換える。
   func testReplacingInsertTextWhileComposingSelectsLikeNSTextView() throws {
     let cases: [(selection: NSRange, calls: [IMECall])] = [
       (
@@ -126,7 +117,6 @@ extension SurfaceInputMethodTests {
     for (selection, calls) in cases { try assertMatchesNSTextView(selection, calls) }
   }
 
-  /// `0123456789` に `selection` を置いて `calls` を流した本文・選択・未確定が、NSTextView と同じ。
   private func assertMatchesNSTextView(
     _ selection: NSRange, _ calls: [IMECall], file: StaticString = #filePath, line: UInt = #line
   ) throws {
@@ -152,7 +142,6 @@ extension SurfaceInputMethodTests {
     }
   }
 
-  /// 窓を出さない NSTextView（窓は前に出さず、焦点だけを与える。undo は出来事ごとの組）。
   private func nativeTextView(_ string: String) -> (NSTextView, NSWindow) {
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.borderless],
@@ -166,8 +155,6 @@ extension SurfaceInputMethodTests {
     return (view, window)
   }
 
-  /// NSTextView に手順を 1 つずつ別の出来事として流し（手順の間に run loop を回して undo の組を閉じる——実際の打鍵と同じ
-  /// 組み方）、undo を尽くすまでの本文の列を返す。
   private func nativeUndoTrail(_ steps: [NativeStep]) -> [String] {
     let (view, window) = nativeTextView("")
     defer { window.contentView = nil }
@@ -190,14 +177,12 @@ extension SurfaceInputMethodTests {
   }
 }
 
-/// NSTextView と突き合わせる手順 1 つ。
 private enum NativeStep {
   case type(String)
   case select(NSRange)
   case ime(IMECall)
 }
 
-/// NSTextView と突き合わせる undo の列 1 つ——手順と、undo を尽くすまでの本文の列。
 private struct UndoCase {
   let label: String
   let steps: [NativeStep]

@@ -38,7 +38,6 @@ public struct JobTrigger: Equatable, Sendable {
 }
 
 public struct ScheduleTrigger: Equatable, Sendable {
-  /// カレンダーの ID。nil なら毎日が営業日。
   public let calendar: String?
   public let schedule: JobSchedule
   public let misfire: MisfirePolicy
@@ -142,21 +141,16 @@ extension JobSchedule {
   }
 }
 
-/// 予定以外のきっかけ。
 public enum EventSource: Equatable, Sendable {
   case watchCommand(CommandLineSpec, intervalSeconds: Int, timeoutSeconds: Int, on: WatchCondition)
   case customEvent(String)
-  /// `workspace` が nil なら、このジョブと同じワークスペース。
   case jobCompleted(job: String, workspace: UUID?, on: CompletionCondition)
 
   public enum WatchCondition: String, CaseIterable, Sendable {
-    /// 成功したときの出力が、前回成功したときの出力と違う。
     case outputChanged
-    /// 前回が失敗か今回が初回で、成功した。
     case succeeded
   }
 
-  /// 監視コマンドを動かす間隔の下限。
   public static let shortestWatchInterval = 10
   public static let defaultWatchTimeoutSeconds = 10 * 60
 
@@ -171,7 +165,6 @@ public enum EventSource: Equatable, Sendable {
   fileprivate static func readWatchCommand(_ fields: FieldReader) -> EventSource? {
     let line = CommandLineSpec.read(fields)
     let interval = fields.required("intervalSeconds")?.seconds(from: shortestWatchInterval)
-    // 応答しなくなったコマンドで、監視が止まったままにならないようにする。
     let timeout = fields.optional("timeoutSeconds")?.seconds() ?? defaultWatchTimeoutSeconds
     let on = fields.required("on")?.choice(WatchCondition.self)
     guard let line, let interval, let on else { return nil }
@@ -184,8 +177,6 @@ public enum EventSource: Equatable, Sendable {
     return .customEvent(event)
   }
 
-  /// イベントの名前に使えなければ、使える文字の説明。
-  /// 使えない名前で送ると、受け取るきっかけが無いだけに見えて、誤りに気づけない。
   public static func eventNameIssue(_ event: String) -> String? { identifierIssue(event) }
 
   fileprivate static func readJobCompleted(_ fields: FieldReader) -> EventSource? {
@@ -196,17 +187,13 @@ public enum EventSource: Equatable, Sendable {
   }
 }
 
-/// 予定以外のきっかけに共通の、起動を絞る条件。
 public struct EventGate: Equatable, Sendable {
-  /// カレンダーの ID。休業日には起動しない。
   public let calendar: String?
   public let activeHours: ActiveHours?
   public let debounceSeconds: Int?
   public let cooldownSeconds: Int?
-  /// 参照できるのは `trigger` の値だけ。
   public let when: JobExpression?
 
-  /// `from` 以後、`to` より前。`from` が `to` より遅ければ、日をまたぐ。
   public struct ActiveHours: Equatable, Sendable {
     public let from: TimeOfDay
     public let to: TimeOfDay

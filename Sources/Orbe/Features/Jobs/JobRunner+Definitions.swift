@@ -1,50 +1,35 @@
 import Foundation
 import OrbeJobCore
 
-/// 参照するジョブの範囲。
 enum JobScope: Equatable {
   case all
   case workspace(UUID)
   case job(JobKey)
 }
 
-/// 指定したワークスペースが無い。
 struct JobWorkspaceMissing: Error, Equatable {}
 
-/// ジョブを登録した結果。
 struct JobRegistration: Equatable {
   let version: Int
-  /// 無効のジョブは、書き換えても無効のまま。
   let isEnabled: Bool
-  /// 止めたままのきっかけの ID。
   let stoppedTriggers: [String]
   let warnings: [JobDefinitionIssue]
 }
 
-/// ジョブを登録せずに確かめた結果。
 struct JobDryRun {
-  /// 定義を読めなければ nil。
   let definition: JobDefinition?
-  /// 同じ ID のジョブの、今の版。
   let currentVersion: Int?
-  /// 登録した後に有効か。定義を読めなければ nil。
   let isEnabled: Bool?
-  /// 登録した後も止めたままになる、きっかけの ID。
   let stoppedTriggers: [String]
   let check: JobDefinitionCheck
-  /// 誤りがあれば空。
   let plannedRuns: PlannedRunList
 }
 
-/// 定義と、登録済みのものとの照らし合わせ。
 struct JobDefinitionCheck: Equatable {
-  /// 1 つでもあれば、登録できない。
   let issues: [JobDefinitionIssue]
-  /// 登録は妨げない。
   let warnings: [JobDefinitionIssue]
 }
 
-/// 登録したものの参照。
 extension JobRunner {
   func hasWorkspace(_ id: UUID) -> Bool { workspaceFolder(id) != nil }
 
@@ -62,7 +47,6 @@ extension JobRunner {
     return try store.resources()
   }
 
-  /// 無くなったワークスペースも、ジョブが残っていれば指定できる。
   func jobs(in scope: JobScope) throws -> [StoredJob] {
     try requireReady()
     switch scope {
@@ -78,9 +62,7 @@ extension JobRunner {
   }
 }
 
-/// 登録の検査。
 extension JobRunner {
-  /// `definitions` を、ほかの `calendars`・`resources` とともに登録した後の全体と照らし合わせる。結果は、渡した順に並ぶ。
   func check(
     _ definitions: [JobDefinition], in workspace: UUID, with calendars: [String] = [],
     _ resources: [String] = []
@@ -95,8 +77,6 @@ extension JobRunner {
     }
   }
 
-  /// `jobs`・`calendars`・`resources` を登録した後の全体。
-  /// 読めない定義は含めない。読めないジョブは起動せず、直すときの登録で改めて調べる。
   func graph(
     adding jobs: [JobKey: JobDefinition] = [:], calendars: [String] = [], resources: [String] = []
   ) throws -> JobGraph {
@@ -110,13 +90,10 @@ extension JobRunner {
       workspaces: Set(all.values.flatMap(\.watchedWorkspaces).filter(hasWorkspace)))
   }
 
-  /// 見つからないロールとスキルを、定義ごとに返す。フォルダの中身で変わり、誤りにすると同じ定義がブランチの切り替えで登録できなく
-  /// なるので、誤りにはしない。
   private func missingExtensions(
     of definitions: [JobDefinition], in workspace: UUID
   ) -> [[JobDefinitionIssue]] {
     let uses = definitions.map(\.extensionUses)
-    // フォルダを読むので、使う定義があるときだけ求める。
     guard uses.contains(where: { !$0.isEmpty }), let catalog = extensionCatalog(workspace) else {
       return definitions.map { _ in [] }
     }
@@ -132,7 +109,6 @@ extension JobRunner {
     }
   }
 
-  /// 消すと、使っていたジョブは、次の登録も通らなくなる。
   func requireUnused(_ kind: String, by users: [JobGraph.User]) throws {
     guard !users.isEmpty else { return }
     let lines = users.map {
@@ -141,7 +117,6 @@ extension JobRunner {
     throw JobOperationError(reason: (["the \(kind) is in use"] + lines).joined(separator: "\n"))
   }
 
-  /// `current` を `definition` に書き換えても、止めたままのきっかけ。内容を変えたきっかけは、登録で始め直す。
   func stoppedTriggers(
     of definition: JobDefinition, replacing current: StoredJob?
   ) throws -> [String] {
@@ -152,7 +127,6 @@ extension JobRunner {
     }.map(\.id)
   }
 
-  /// `document` は、検査を通っていない定義。
   func dryRun(
     _ document: JSONValue, in workspace: UUID, within period: TimeInterval, limit: Int
   ) throws -> JobDryRun {
@@ -178,7 +152,6 @@ extension JobRunner {
   }
 }
 
-/// 排他リソースの登録。
 extension JobRunner {
   func setResource(_ resource: JobResource, basedOn version: Int?) throws -> Int {
     try changeCapacities {
@@ -190,7 +163,6 @@ extension JobRunner {
     try changeCapacities { try store.deleteResource(name) }
   }
 
-  /// 容量が増えると、空きを待っているステップを始められることがある。
   private func changeCapacities<T>(_ write: () throws -> T) throws -> T {
     try prepareForOperation(at: currentTime())
     let result = try write()
@@ -200,7 +172,6 @@ extension JobRunner {
 }
 
 extension JobDefinition {
-  /// ロールかスキルを指定したステップ。
   fileprivate var extensionUses: [(place: String, harness: HarnessStep)] {
     steps.enumerated().compactMap { index, step in
       guard case .harness(let harness) = step.action, harness.role != nil || harness.skill != nil

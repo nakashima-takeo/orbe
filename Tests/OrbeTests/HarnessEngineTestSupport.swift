@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// テスト中にスキル・役割カタログを動的に差し替えられる `HarnessContextProvider` 実装。
 final class StubHarnessContextProvider: HarnessContextProvider {
   var skills: [String: HarnessSkillDefinition] = [:]
   var rolesByIdentity: [HarnessRoleIdentity: HarnessRoleDefinition] = [:]
@@ -12,9 +11,7 @@ final class StubHarnessContextProvider: HarnessContextProvider {
   var systemPromptPrefix = ""
   var mcpServers = HarnessResolvedMCPServers.empty
   var hookSource = HarnessHookResolutionSource.none
-  /// 合成を求められたセッションの立場（接続・ハンドオフの順）。
   private(set) var composedSessions: [HarnessPromptSessionContext] = []
-  /// 外部 MCP サーバーの解決に渡された探索 `PATH`（接続・ハンドオフの順）。
   private(set) var mcpSearchPaths: [String?] = []
 
   func registerRole(_ role: HarnessRoleDefinition, asPreferredStart: Bool = true) {
@@ -75,7 +72,6 @@ final class StubHarnessContextProvider: HarnessContextProvider {
   }
 }
 
-/// `HarnessEngineTests` 共通の同期ブリッジ・`orbe-fake-acp` ランチャー・待機ヘルパ。
 @MainActor
 enum HarnessEngineTestSupport {
   nonisolated static let timeout: TimeInterval = 15
@@ -207,13 +203,11 @@ enum HarnessEngineTestSupport {
     )
   }
 
-  /// 役割の優先順を与える。アダプタの可否と利用枠は判定に含めない。
   static func assignRoles(_ hub: HarnessHub, _ chains: [String: HarnessFallbackCandidate]) {
     let context = roleLaunchContext(chains)
     hub.fallbackLaunchContextProvider = { context }
   }
 
-  /// レジストリが開くすべてのハブへ役割の優先順を与える。
   static func assignRoles(
     _ registry: HarnessHubRegistry, _ chains: [String: HarnessFallbackCandidate]
   ) {
@@ -235,7 +229,6 @@ enum HarnessEngineTestSupport {
         adapterStatuses: nil, now: Date()))
   }
 
-  /// fake ACP が持つモデルの候補。
   nonisolated static func fake(
     _ kind: HarnessAgentKind, _ model: String = "fake-small"
   ) -> HarnessFallbackCandidate {
@@ -338,7 +331,6 @@ enum HarnessEngineTestSupport {
 }
 
 extension HarnessHub {
-  /// CLI 既定のモデルで別 CLI へ親を手動で引き継ぐ。
   func handoffRoot(to targetKind: HarnessAgentKind) async -> HarnessParentHandoffResult {
     await handoffRoot(to: targetKind, model: .cliDefault, origin: .manual)
   }

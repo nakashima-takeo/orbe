@@ -1,12 +1,9 @@
 import Foundation
 
 extension HarnessModelPopoverRows {
-  /// 検索語の解釈。`<cli> <語>` は 1 CLI への絞り込み。
   struct Query: Equatable {
     let scopedKind: HarnessAgentKind?
-    /// 小文字化した照合語。
     let term: String
-    /// 照合語の原文（任意モデル ID の指定に使う）。
     let rawTerm: String
 
     init(_ text: String) {
@@ -26,7 +23,6 @@ extension HarnessModelPopoverRows {
 
     var isEmpty: Bool { scopedKind == nil && term.isEmpty }
 
-    /// CLI 名そのもの（前方一致）を検索しているか。
     func namesKind(_ kind: HarnessAgentKind) -> Bool {
       scopedKind == nil && !term.isEmpty && kind.rawValue.hasPrefix(term)
     }
@@ -39,7 +35,6 @@ extension HarnessModelPopoverRows {
       isEmpty || namesKind(kind) || (scopedKind == kind && term.isEmpty)
     }
 
-    /// 原本 ID・接頭辞除去後の表示名・`displayName` のいずれかで絞り込み、前方一致を先頭へ並べる。
     func filterOptions(
       _ options: [HarnessModelCatalogOption],
       kind: HarnessAgentKind

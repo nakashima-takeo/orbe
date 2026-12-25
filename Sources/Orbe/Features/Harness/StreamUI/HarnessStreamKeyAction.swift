@@ -1,12 +1,9 @@
 import AppKit
 
-/// ハーネスストリーム画面の局所ショートカット分類。
-/// `⌘⌥↑↓`・`⌘M`・`⌘V` は `performKeyEquivalent`、`⌥↑↓`・`⌃O`・`⌃S`・ページ／端移動キー・通常文字は `OrbeWindow.sendEvent`（非変換時）へ排他分離する。
 enum HarnessStreamKeyAction: Equatable {
   case jumpPreviousTurn
   case jumpNextTurn
   case toggleExpandAllLogs
-  /// 入力欄の文の保存、または Stash ポップオーバーの開閉。
   case stash
   case cyclePreviousSession
   case cycleNextSession
@@ -34,8 +31,6 @@ enum HarnessStreamKeyAction: Equatable {
   private static let keyCodeDownArrow: UInt16 = 125
   private static let keyCodeUpArrow: UInt16 = 126
 
-  /// `HarnessTabHostView.performKeyEquivalent` が受理するアクション（`⌘⌥↑↓` と `⌘M`）。
-  /// `⌘M` の物理キー判定は文字が空のときに限る（`⌘` 併用で別文字を返す配列の誤判定を防ぐ）。
   static func keyEquivalent(for event: NSEvent) -> HarnessStreamKeyAction? {
     let modifiers = event.modifierFlags.intersection(relevantModifiers)
     if modifiers == .command {
@@ -53,7 +48,6 @@ enum HarnessStreamKeyAction: Equatable {
     }
   }
 
-  /// `OrbeWindow.sendEvent` の非変換時 `.keyDown` が受理するアクション（`⌥↑↓`・`⌃O`・`⌃S` のみ）。
   static func localKeyDown(for event: NSEvent) -> HarnessStreamKeyAction? {
     let modifiers = event.modifierFlags.intersection(relevantModifiers)
     if modifiers == .option {
@@ -75,7 +69,6 @@ enum HarnessStreamKeyAction: Equatable {
     return nil
   }
 
-  /// 両経路の和集合判定（テストおよび入力欄統合の直接呼び出し用）。
   static func action(for event: NSEvent) -> HarnessStreamKeyAction? {
     keyEquivalent(for: event) ?? localKeyDown(for: event)
   }
@@ -94,7 +87,6 @@ enum HarnessStreamKeyAction: Equatable {
     return nil
   }
 
-  /// 無修飾のページ／端移動キー（`Fn+↑↓←→` を含む）。
   static func scrollKey(for event: NSEvent) -> HarnessStreamScrollKey? {
     guard event.modifierFlags.isDisjoint(with: relevantModifiers) else { return nil }
     if let special = event.specialKey {
@@ -122,7 +114,6 @@ enum HarnessStreamKeyAction: Equatable {
     return char == "v" || (char.isEmpty && event.keyCode == keyCodeV)
   }
 
-  /// 文字入力を始める打鍵か。文字が空のキーは、`⌥` を併用するアクセント合成だけを含め、`英数`・`かな` などは除く。
   static func isTypingTrigger(_ event: NSEvent) -> Bool {
     guard event.type == .keyDown, event.modifierFlags.isDisjoint(with: [.command, .control]) else {
       return false
@@ -134,14 +125,12 @@ enum HarnessStreamKeyAction: Equatable {
       && containsPrintableCharacter(event.charactersIgnoringModifiers ?? "")
   }
 
-  /// 制御文字と、AppKit が機能キーに割り当てる私用領域を除いた文字を含むか。
   private static func containsPrintableCharacter(_ text: String) -> Bool {
     text.unicodeScalars.contains { scalar in
       scalar.value >= 0x20 && scalar.value != 0x7F && !(0xF700...0xF8FF).contains(scalar.value)
     }
   }
 
-  /// 主窓 `onKeyDown` 単一関門で裁定する制御キー（`Esc`・`⌃C`・`Tab`・`⇧Tab`）。
   static func localControlKey(for event: NSEvent) -> HarnessLocalControlKey? {
     let modifiers = event.modifierFlags.intersection(relevantModifiers)
     let raw = event.charactersIgnoringModifiers ?? ""
@@ -171,7 +160,6 @@ enum HarnessStreamKeyAction: Equatable {
     return nil
   }
 
-  /// 検索欄の `Enter`（次）と `⇧Enter`（前）。
   static func searchStep(for event: NSEvent) -> HarnessTurnDirection? {
     let modifiers = event.modifierFlags.intersection(relevantModifiers)
     guard modifiers.isEmpty || modifiers == .shift else { return nil }
@@ -183,7 +171,6 @@ enum HarnessStreamKeyAction: Equatable {
     return modifiers == .shift ? .previous : .next
   }
 
-  /// 確認・許可ドック非テキスト域（`firstResponder === dockFocusView`）で受理する操作キー。
   static func dockKey(for event: NSEvent) -> HarnessDockKey? {
     let modifiers = event.modifierFlags.intersection(relevantModifiers)
     guard modifiers.isEmpty else { return nil }
@@ -232,7 +219,6 @@ enum HarnessLocalControlKey: Equatable {
   case backtab
 }
 
-/// モデルポップオーバー表示中のみ `ChromeHostingView.performKeyEquivalent` が受理するキー。
 enum HarnessModelPopoverKeyAction: Equatable {
   case dismiss
   case fetchModels

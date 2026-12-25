@@ -5,13 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// sheet は非同期に確定する——応答が返るまでにセッション・タブ・workspace が動いても、効くのは確認を出した
-/// 対象だけで、消えていれば何もしない。書けない先への上書きは印を残す。
-///
-/// 壊れると何が起きるか。エージェントが `open_file` した別の文書が代わりに閉じられる／上書きされる。
-/// 制御 API が別の workspace を畳んだ直後の応答で、指していない workspace が丸ごと消える。
 extension UnsavedGateTests {
-  /// 文書を閉じる確認は、応答までに焦点が別の文書へ移っても、閉じるのは確認を出した文書。
   func testFileTabCloseSheetClosesTheDocumentItAskedAboutEvenIfTheFocusMoved() throws {
     let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     tab.group.editor.selectScreen(.files)
@@ -21,7 +15,7 @@ extension UnsavedGateTests {
 
     tab.group.view.editor.requestClose([a.url])
     try repo.write("b.txt", "b\n")
-    let b = try tab.group.editor.open(repo.url("b.txt"), as: .pinned)  // sheet の間にエージェントが別の文書を開く
+    let b = try tab.group.editor.open(repo.url("b.txt"), as: .pinned)
     window.endSheet(try XCTUnwrap(window.attachedSheet), returnCode: .alertSecondButtonReturn)
 
     XCTAssertEqual(
@@ -29,7 +23,6 @@ extension UnsavedGateTests {
     XCTAssertTrue(tab.group.editor.activeDocument === b)
   }
 
-  /// 上書き確認の応答までにその文書が閉じられていれば何もしない（ディスクを触らない）。
   func testOverwriteDoesNothingWhenTheDocumentWasClosedMeanwhile() throws {
     let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     tab.group.editor.selectScreen(.files)
@@ -48,7 +41,6 @@ extension UnsavedGateTests {
     XCTAssertEqual(try String(contentsOf: repo.url("a.txt"), encoding: .utf8), "outside\n")
   }
 
-  /// 上書きも書けない先（親ディレクトリが書けない）では失敗し、印は立ったまま残る。
   func testOverwriteThatCannotWriteKeepsTheMarks() throws {
     let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     tab.group.editor.selectScreen(.files)
@@ -70,7 +62,6 @@ extension UnsavedGateTests {
     XCTAssertTrue(a.isDiskChanged, "印は立ったまま")
   }
 
-  /// タブを閉じる確認の応答までにそのタブがシェル終了で消えていれば何もしない。
   func testGestureCloseSheetDoesNothingWhenTheTabIsAlreadyGone() throws {
     let wc = try restore([
       TabState(cwd: repo.root, agent: nil, explicitTitle: nil),
@@ -90,8 +81,6 @@ extension UnsavedGateTests {
     XCTAssertTrue(wc.current.tabs[0] === second, "残っているタブには触れない")
   }
 
-  /// workspace を閉じる確認の応答までに制御 API が別の workspace を畳んで位置がずれても、消えるのは確認を
-  /// 出した workspace。
   func testCloseWorkspaceSheetTargetsTheWorkspaceItAskedAboutAfterAnotherIsRemoved() throws {
     let wc = try restore([TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])
     wc.createWorkspace(name: "other", rootPath: repo.root)

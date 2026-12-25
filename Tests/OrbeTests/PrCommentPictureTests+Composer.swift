@@ -4,12 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// スレッドの返信欄の、狭い幅での操作の段（入力欄の下の、案内とボタンの行）。壊れると、返信のボタンがスレッドの箱の外へはみ出して
-/// 押せない。ボタンどうしや案内の字に重なり、重なった所を押すと、思ったのと違うボタンの返信（すぐ公開か、未送信のレビューに積むか）
-/// が送られる。
 extension PrCommentPictureTests {
-  /// 返信欄の操作の段のボタンは、箱の最小の幅（240）でも、左右に並ぶ差分の片側の幅（420）でも、英語の文言でも、どちらの届け先
-  /// （すぐ公開・未送信のレビューへ積む）でも、箱の中に収まり、互いに重ならず、ボタンに案内の字も掛からない。
   func testReplyButtonsStayInsideTheBoxAtNarrowWidths() throws {
     for pending in [nil, PullRequestState.KnownPendingReview(comments: 12)] {
       for language in [Language.ja, .en] {

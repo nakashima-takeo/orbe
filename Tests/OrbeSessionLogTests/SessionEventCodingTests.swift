@@ -3,8 +3,6 @@ import XCTest
 
 @testable import OrbeSessionLog
 
-/// wire 形（1 行の JSON）の契約。壊れると Orbe が書いた行を `orb` が読めなくなるか、opened に
-/// 終わり方やタイトルが付いた嘘の行が通る。
 final class SessionEventCodingTests: XCTestCase {
   private func json(_ event: SessionEvent) throws -> [String: Any] {
     let data = try SessionLogWriter.encodeLine(event)

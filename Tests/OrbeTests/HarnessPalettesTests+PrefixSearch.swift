@@ -3,14 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// モデルポップオーバーの `<cli>-` 接頭辞除去と共有検索（原本 ID・除去後名称・`displayName` の部分一致と
-/// 前方一致優先の安定分割）および任意 ID 指定行・送信・比較での原本モデル ID 保全を守る。
-///
-/// 壊れると何が起きるか。モデル名に冗長な CLI 接頭辞が残る、または他 CLI 接頭辞まで誤って削られる。
-/// 除去後の短縮名で絞り込めない、あるいは送信値まで接頭辞除去されて ACP がモデル未発見エラーになる。
 extension HarnessPalettesTests {
-  /// モデルポップオーバーは自 CLI の `<cli>-` 接頭辞のみ表示から除き、原本 ID・除去後名称・`displayName` の
-  /// いずれでも検索および前方一致優先（安定分割）する。任意 ID 指定行・送信値・比較は原本モデル ID を保つ。
   func testModelPopoverPrefixStrippingSharedSearchAndOriginalIdPreservation() throws {
     let claudeOptions = [
       HarnessModelCatalogOption(

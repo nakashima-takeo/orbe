@@ -5,18 +5,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 連の永続状態とエディター——開いている文書と仮の文書はそのまま書き、復元した状態は器が初めて載るとき（`materialize`）に
-/// 消費して開き（仮の文書は仮のまま）、未消費のまま保存すれば同じ形で書き戻す。検索の問いは復元で入力欄に戻り（探さない）、
-/// 変えれば書き戻す。復元した連は選んでいた画面で開き、選んでいない連は根で決まる画面で開く。制御 API の `open_file` は
-/// 普通の文書として開く。cd で連が畳まれるときは、文書を行き先へ移す（`absorb`）か根を付け替える（`rekey`。前の根の diff は
-/// 残さない）。
-///
-/// 壊れると何が起きるか。一度も見なかった連の文書が終了で失われる。復元で読めないファイルが復元を止める。再起動で
-/// 仮の文書が普通の文書として積もる。エージェントが見せたファイルを人の次のクリックが黙って入れ替える。再起動で
-/// 連の検索語と切替が消える、復元のたびに根の全体を探す。cd で連を移ったタブの文書が消える、未保存の編集が黙って上書きされる、
-/// 移った文書が外の書き換えを見失って ⌘S がエージェントの編集を潰す。再起動で選んでいた画面が戻らない。diff が自動で開いた
-/// だけで Changes を選んだことになり、git 管理外へ cd しても Changes の空の本体で開く。cd した後も前の worktree の diff が
-/// 本体に出る。
 @MainActor
 final class TabGroupTests: OrbeTestCase {
   private func file(_ name: String) throws -> URL {
@@ -44,7 +32,6 @@ final class TabGroupTests: OrbeTestCase {
       ))
   }
 
-  /// `open_file` は普通の文書として開き、仮の文書として開いているファイルなら普通の文書に変える。
   func testOpenFileOpensAPinnedTab() throws {
     let group = group()
     try group.openFile(try file("a.txt"))
@@ -98,8 +85,6 @@ final class TabGroupTests: OrbeTestCase {
       SearchQuery(pattern: "needle", matchCase: true, wholeWord: true))
   }
 
-  /// 復元した連は選んでいた画面で開く。画面を選んでいない連は、根が git の worktree の根なら Changes、そうでなければ Files で
-  /// 開く。
   func testARestoredGroupOpensOnTheChosenScreenOrOnTheOneItsRootDecides() throws {
     let root = GitWorktreeRoot.root(of: try TempGitRepo().root)
     let surfaces = EditorSurfaces(queriesRoot: nil)
@@ -110,10 +95,6 @@ final class TabGroupTests: OrbeTestCase {
     XCTAssertEqual(restored.editor.screen, .files)
   }
 
-  // MARK: - cd で連が畳まれる
-
-  /// Changes の一覧が自動で出ただけの連は画面を選んだことにならない——最後のタブが git 管理外のフォルダへ cd して根が
-  /// 付け替わると、Files で開き、前の根の Changes の差分の表示は残らない。
   func testAGroupWhoseChangesDiffOnlyOpenedByItselfOpensOnFilesOutsideGit() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let repo = try TempGitRepo()
@@ -130,7 +111,6 @@ final class TabGroupTests: OrbeTestCase {
     XCTAssertNil(pane.diffList, "前の根の差分の表示は残らない")
   }
 
-  /// 連の最後のタブが行き先の無い根へ移ると、連ごとキーとエディター面の根が付け替わる（文書はそのまま）。
   func testRekeyMovesTheKeyAndTheEditorRoot() throws {
     let group = group()
     let a = try group.editor.open(try file("a.txt"), as: .pinned)
@@ -142,9 +122,6 @@ final class TabGroupTests: OrbeTestCase {
     XCTAssertTrue(group.editor.activeDocument === a)
   }
 
-  /// 畳まれる連の文書は行き先の列の末尾へ移り、行き先の焦点（列の先頭）は保たれる。同じ実ファイルの文書は行き先の 1 つに
-  /// まとまる——元の文書だけが未保存なら元の文書がその位置に入り、行き先の焦点がその文書だったなら焦点も入れ替わる。元の連は
-  /// 空になる。
   func testAbsorbAppendsDocumentsAndKeepsTheDestinationsActive() throws {
     let dest = group()
     let from = group()
@@ -168,7 +145,6 @@ final class TabGroupTests: OrbeTestCase {
     XCTAssertNil(from.view.editor.document, "元の面は文書を手放す")
   }
 
-  /// 両方で未保存なら行き先の文書が残る。
   func testAbsorbKeepsTheDestinationWhenBothAreDirty() throws {
     let dest = group()
     let from = group()
@@ -184,7 +160,6 @@ final class TabGroupTests: OrbeTestCase {
     XCTAssertTrue(dest.editor.documents[0] === mine)
   }
 
-  /// 行き先が空なら元の焦点を引き継ぐ。仮の文書は、行き先に仮が無ければ仮のまま移る。
   func testAbsorbIntoAnEmptyGroupTakesTheActiveAndThePreview() throws {
     let dest = group()
     let from = group()
@@ -198,7 +173,6 @@ final class TabGroupTests: OrbeTestCase {
     XCTAssertTrue(dest.editor.preview === p)
   }
 
-  /// 行き先の仮の文書の文書が元の未保存の文書に替われば、仮でなくなる——次に仮で開いたファイルが入れ替えで黙って捨てない。
   func testAbsorbPinsTheTemporaryTabThatTakesOverAnUnsavedDocument() throws {
     let dest = group()
     let from = group()
@@ -213,8 +187,6 @@ final class TabGroupTests: OrbeTestCase {
     XCTAssertTrue(dest.editor.documents.contains { $0 === edited })
   }
 
-  /// 移った文書は外のファイルに付いていき続ける——未保存のまま外で書き換えられれば印が立ち、その変化は行き先の連の
-  /// 通知に載る。
   func testAbsorbedDocumentKeepsFollowingItsFile() throws {
     let dest = group()
     let from = group()
@@ -231,7 +203,6 @@ final class TabGroupTests: OrbeTestCase {
     XCTAssertEqual(changes, 1, "印の変化は行き先の連の通知に載る")
   }
 
-  /// 一度も載らなかった元の連の復元待ちは、行き先が載っていれば開き、まだなら行き先の復元待ちの末尾へ合わさる。
   func testAbsorbCarriesThePendingDocuments() throws {
     let a = try file("a.txt")
     let b = try file("b.txt")
@@ -251,8 +222,6 @@ final class TabGroupTests: OrbeTestCase {
     XCTAssertEqual(shown.editor.documents.map(\.url), [b], "載っている行き先はその場で開く")
   }
 
-  /// まだ一度も載っていない連へ cd で文書が移ってきても、その連の復元待ちは保存から消えない——開いている文書が先で、
-  /// 復元待ちにしか無い文書を末尾へ合わせて書く。
   func testAbsorbIntoAGroupNotYetShownKeepsItsPendingDocumentsInTheState() throws {
     let a = try file("a.txt")
     let waiting = group(

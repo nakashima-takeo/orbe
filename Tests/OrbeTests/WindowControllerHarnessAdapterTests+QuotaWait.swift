@@ -4,11 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 上限の回復を待つ会話が、優先順の別の CLI が使えるようになった時点で、その CLI へ引き継いで続けることを守る。
-///
-/// 壊れると何が起きるか: 上限で止まった会話を進めるために別の CLI を用意しても、次の再確認の時刻まで会話が止まったままになる。
 extension WindowControllerHarnessAdapterTests {
-  /// 導入の完了を待たず、開始した時点で引き継ぎを始める。
   func testConversationWaitingForQuotaHandsOffWhenInstallStarts() throws {
     let gate = AsyncGate()
     let transport = try makeCodexFakeACPTransport(downloadGate: gate)
@@ -30,7 +26,6 @@ extension WindowControllerHarnessAdapterTests {
     pumpMain(until: { hub.rootSession.kind == .codex }, "導入の完了で codex へ引き継ぐ")
   }
 
-  /// 前面でない workspace の会話も、その workspace にアダプタのコマンドを設定した時点で引き継ぐ。
   func testConversationWaitingForQuotaHandsOffWhenCommandIsSetInBackgroundWorkspace() throws {
     let wc = try openWorkspacesPreferringClaudeThenCodex()
     defer {
@@ -45,7 +40,6 @@ extension WindowControllerHarnessAdapterTests {
     pumpMain(until: { hub.rootSession.kind == .codex }, "codex へ引き継ぐ")
   }
 
-  /// 前面と背面の 2 つの workspace を開く。優先順は claude → codex で、codex のアダプタは使えない。
   private func openWorkspacesPreferringClaudeThenCodex() throws -> WindowController {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()

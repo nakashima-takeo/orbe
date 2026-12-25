@@ -5,28 +5,18 @@ import OrbeJobCore
 import OrbePaths
 import OrbeProcess
 
-// Orbe 制御チャネルの MCP ブリッジ。MCP(stdio・改行区切り JSON-RPC 2.0) を喋り、
-// tools/call を Orbe.app の control.sock（同じく JSON-RPC）へ転送する薄い層。
-// ツール定義をここに置くことで、Orbe 本体を再ビルド/再起動せずツールを反復できる。
-
 if CommandLine.arguments.dropFirst().first == "--relay" {
   runRelay(arguments: Array(CommandLine.arguments.dropFirst()))
 }
 
-// control.sock の解決は OrbePaths.controlSocketPath() に一本化（GUI 本体・cli と同一実装）。
-// ORBE_STATE_DIR 直下・最優先 → ORBE_SOCK → Apple 規定の既定パス。
 let socketPath: String = OrbePaths.controlSocketPath() ?? ""
 
-// codex の MCP 定義は第 1 引数に CLI 名を渡す（claude・agy の定義は渡さない）。デーモン経由の codex が起動した
-// ブリッジは、受け継いだ環境変数（`ORBE_SOCK` など）が別のタブ（または Orbe の外）のものなので、ツールを公開しない。
 let servesTools =
   CommandLine.arguments.dropFirst().first.map {
     InvokerGate.admitsCaller(agent: $0, as: .mcpServer)
   } ?? true
 let servedTools: [[String: Any]] = servesTools ? tools : []
 let servedToolNames = Set(servedTools.compactMap { $0["name"] as? String })
-
-// MARK: - control.sock クライアント（1 リクエスト 1 接続・同期）
 
 enum ControlResult {
   case ok(JSONValue)
@@ -50,8 +40,6 @@ func controlRequest(method: String, params: JSONValue) -> ControlResult {
   }
   return .ok(response["result"] ?? .object([:]))
 }
-
-// MARK: - MCP メッセージ処理
 
 let output = NSLock()
 let callsInBackground = DispatchGroup()
@@ -82,7 +70,7 @@ func reply(id: Any, text: String, isError: Bool) {
 
 func handle(_ message: [String: Any], line: Data) {
   let method = message["method"] as? String ?? ""
-  let id = message["id"]  // 通知（id 無し）には応答しない
+  let id = message["id"]
 
   switch method {
   case "initialize":
@@ -126,7 +114,6 @@ func handle(_ message: [String: Any], line: Data) {
     if let id { reply(id: id, result: [:]) }
 
   default:
-    // notifications/initialized 等は通知なので無視。未知の request にはエラーを返す。
     if let id { replyError(id: id, code: -32601, message: "method not found: \(method)") }
   }
 }
@@ -146,7 +133,6 @@ func callArguments(_ line: Data) throws(JSONReadError) -> JSONValue {
   return arguments
 }
 
-// stdin を 1 行ずつ読んで処理する。
 while let line = readLine(strippingNewline: true) {
   if line.isEmpty { continue }
   guard let data = line.data(using: .utf8),

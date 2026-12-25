@@ -5,19 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// エディターの開閉を実窓で固定する——⌘E の往復と焦点、選んでいるタブが無いときの ⌘E、開閉で端末の寸法が変わらないこと、タブを選ぶ操作でエディターが
-/// 閉じること（選んでいないタブの増減では閉じない）、`focus_tab`・workspace の切替、開閉を保存しないこと、⌘W の
-/// 発火源、chrome への投影（現在地）。
-///
-/// 壊れると何が起きるか。⌘E が見せている面へ first responder を運ばないとキーが隠れた面へ届く。タブが無いときの ⌘E が
-/// 効かないと、空の workspace でエディターを開くのに ⌘T を挟む手間が戻る。開閉で端末が resize されると
-/// scrollback が折り返し直される。タブを選んでもエディターが閉じないと、選んだタブの端末が見えない。裏のタブが閉じただけで
-/// エディターが閉じると、読んでいた文書が消える。裏のタブが閉じてフォーカスが動くと、打っている文字の続きが別の面へ届く。
-/// 閉じて開き直したときに文書が戻らないと、⌘E のたびに開き直す手間が生じる。
-/// ⌘W の発火源が `.gesture` でなくなると寿命ログが人の操作を「落ちた」と記録し、⇧⌘T のバッジと `orb session closed` の
-/// グループ分けが狂う。chrome が、見せているものを映さないと現在地が実態と別の面を指す。
-///
-/// 重要: 実 NSWindow に WindowController を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 final class WindowControllerFacesTests: OrbeTestCase {
   override func setUp() {
     super.setUp()
@@ -45,14 +32,10 @@ final class WindowControllerFacesTests: OrbeTestCase {
     wc.window.contentView?.layoutSubtreeIfNeeded()
   }
 
-  /// 器の開閉の動きが終わるまで待つ。
   private func settle(_ tab: WorkspaceTab) {
     pumpMain(until: { !tab.group.view.isFading }, timeout: 2, "開閉の動きが終わる")
   }
 
-  // MARK: - ⌘E
-
-  /// ⌘E で選んでいるタブのエディターが開き、もう一度で閉じる。first responder も見せている面へ移る。
   func testToggleEditorFaceOpensAndClosesTheEditorAndMovesFocus() throws {
     let wc = WindowController()
     let tab = try XCTUnwrap(wc.activeTab)
@@ -71,7 +54,6 @@ final class WindowControllerFacesTests: OrbeTestCase {
     XCTAssertTrue(tab.group.view.editor.isHiddenOrHasHiddenAncestor)
   }
 
-  /// 開閉で端末の寸法は変わらず、開いている間の窓の resize には覆われた端末も追従する。
   func testOpeningAndClosingNeverResizesTheTerminal() throws {
     let wc = WindowController()
     let tab = try XCTUnwrap(wc.activeTab)
@@ -95,9 +77,6 @@ final class WindowControllerFacesTests: OrbeTestCase {
     XCTAssertEqual(tab.surface!.bounds.size, content, "閉じても変わらない")
   }
 
-  /// タブが 0 枚の workspace で ⌘E を押すと、root で新しいタブが開き、選ばれてエディターで表示される。
-  /// 表示するタブが替わるときはアニメーションを付けない決まりなので、新しいタブの端末を一度も表示せずにエディターが即時に
-  /// 表示され、フォーカスはエディターへ移る。
   func testCommandEInAWorkspaceWithoutTabsOpensANewTabAtTheRootInTheEditor() throws {
     let root = TestScratch.caseDir.path
     let wc = try restore([], rootPath: root)
@@ -114,10 +93,6 @@ final class WindowControllerFacesTests: OrbeTestCase {
       wc.window.firstResponder === tab.group.view.editor.focusTarget, "フォーカスはエディターへ移る")
   }
 
-  // MARK: - タブを選ぶとエディターは閉じる
-
-  /// タブ行のクリック（今のタブを含む）・巡回のキー・新しいタブ・`focus_tab`（Attention・メニューバーもこれを通る。今のタブを
-  /// 含む）は、エディターを閉じてそのタブの端末を出す。閉じても文書は連に残り、⌘E で開き直せば元の文書が出る。
   @MainActor
   func testSelectingATabClosesTheEditorAndKeepsItsDocuments() throws {
     let wc = WindowController()
@@ -153,8 +128,6 @@ final class WindowControllerFacesTests: OrbeTestCase {
     XCTAssertTrue(wc.window.firstResponder === tab.surface)
   }
 
-  /// 見ているタブを閉じれば隣のタブの端末が出る。選んでいないタブが閉じても・裏で増えても、エディターのまま。選んでいないタブが
-  /// 閉じても、フォーカスは打っている欄から動かない。
   func testOnlyClosingTheShownTabClosesTheEditor() throws {
     let wc = try restore([Self.plain, Self.plain, Self.plain])
     let (a, b, c) = (wc.current.tabs[0], wc.current.tabs[1], wc.current.tabs[2])
@@ -175,7 +148,6 @@ final class WindowControllerFacesTests: OrbeTestCase {
     XCTAssertTrue(wc.window.firstResponder === b.surface)
   }
 
-  /// workspace を切り替えると、その workspace で選んでいるタブの端末が出る。戻っても端末で出る。
   func testSwitchingWorkspacesShowsTheTerminal() throws {
     let wc = try restore([
       WorkspaceState(name: "a", rootPath: "/tmp", activeTab: 0, tabs: [Self.plain]),
@@ -195,8 +167,6 @@ final class WindowControllerFacesTests: OrbeTestCase {
     XCTAssertTrue(wc.window.firstResponder === a.surface)
   }
 
-  /// ヘルプを閉じると見せている面（エディター pane）へ戻り、エディターは開いたまま。ヘルプの入力欄が first responder を
-  /// 取るのは SwiftUI の focus 経由で同期には決まらないので、奪われた状態は明示的に作る。
   func testHelpDismissReturnsFocusToTheEditorPane() throws {
     let wc = WindowController()
     let tab = try XCTUnwrap(wc.activeTab)
@@ -212,9 +182,6 @@ final class WindowControllerFacesTests: OrbeTestCase {
     XCTAssertTrue(wc.window.firstResponder === tab.group.view.editor)
   }
 
-  // MARK: - 開閉は保存しない
-
-  /// 分割の割合を保存していた旧い記録から起動しても、連は端末で起き、開いていた文書は ⌘E で戻る。
   @MainActor
   func testAnOldRecordWithFacesWakesClosedWithItsDocuments() throws {
     let file = try caseFile("a.txt", "a")
@@ -238,9 +205,6 @@ final class WindowControllerFacesTests: OrbeTestCase {
       "開いていた文書が戻る")
   }
 
-  // MARK: - ⌘W
-
-  /// ⌘W はアクティブタブを人のジェスチャとして閉じる（寿命ログの closed に `.gesture` が載る）。
   func testCloseTabCommandClosesTheActiveTabAsAGesture() throws {
     let wc = try restore([TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)])
     let tab = try XCTUnwrap(wc.activeTab)
@@ -255,10 +219,6 @@ final class WindowControllerFacesTests: OrbeTestCase {
     XCTAssertEqual(events.last?.closeOrigin, .gesture, "⌘W は人のジェスチャとして記録される")
   }
 
-  // MARK: - chrome
-
-  /// 上段の現在地は見せているものに追従する——端末は cwd、エディターは画面から導く（Files は worktree ルートの下の文書の位置、
-  /// Changes は根だけ）。
   func testLocationFollowsWhatIsShown() throws {
     let root = TestScratch.caseDir
       .appendingPathComponent("orbe-faces-\(UUID().uuidString)")
@@ -299,7 +259,6 @@ final class WindowControllerFacesTests: OrbeTestCase {
     XCTAssertEqual(wc.statusModel.location, [.dim(normalizedRoot)], "Changes の画面は根だけ")
   }
 
-  /// 事実 → 表現の写し: `~` 短縮は純粋なパス片にかけてから区切りを足す（短縮が末尾の `/` を落とすため）。
   func testLocationPartsAbbreviateBeforeAddingTheSeparator() {
     let home = NSHomeDirectory()
     XCTAssertEqual(
@@ -312,7 +271,6 @@ final class WindowControllerFacesTests: OrbeTestCase {
       "根の外の文書だけ強く")
   }
 
-  /// 事実 → 表現の写し: PR の画面は `PR #N`（強く）と根（弱く。`~` 短縮）。
   func testPullRequestLocationPartsAreTheNumberAndTheRoot() {
     XCTAssertEqual(
       StatusRowModel.parts(of: .pullRequest(number: 9, root: NSHomeDirectory() + "/dev")),

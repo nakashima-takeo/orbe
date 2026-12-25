@@ -1,6 +1,5 @@
 import Foundation
 
-/// 承認プレビューの diff 切り詰め（共通先頭・末尾行の文脈保持トリム＋予算折半・UTF-8 スカラ境界切り詰め）。
 extension HarnessTextSanitizer {
   private static let permissionDiffContextLines = 2
 
@@ -242,7 +241,6 @@ extension HarnessTextSanitizer {
     )
   }
 
-  /// diff 本文は Trojan Source 等の可視化を `HarnessDiffBuilder` へ委ねるため文字を削らず UTF-8 スカラ境界で切り詰める。
   private static func truncateUTF8Scalars(
     _ raw: String,
     maxBytes: Int

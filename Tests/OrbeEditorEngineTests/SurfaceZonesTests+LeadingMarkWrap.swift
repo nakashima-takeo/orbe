@@ -5,11 +5,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 折り返す面の行の頭の印——印を出せる行の線は、折り返した行（文書の行と差し込んだ行）の全部の段に通り、絵は行の 1 段目に
-/// 出る。ポインタが行のどの段にあっても、その行。引いて作る範囲は行で数える。壊れると、折り返した行の続きの段で入口が
-/// 消える・別の行の入口が出る・段の途中で離した範囲が 1 行ずれる。
 extension SurfaceZonesTests {
-  /// 行 2 の前に、組 0 の削除行 1 つ（折り返す）。行 0〜5 が組 0 で、行 2 は折り返す長い行の面。
   func wrappedMarked() throws -> Marked {
     let words = (0..<60).map { "w\($0)" }.joined(separator: " ")
     let body = ["a", "b", words, "c", "d", "e"].joined(separator: "\n")
@@ -28,13 +24,11 @@ extension SurfaceZonesTests {
     return Marked(opened: opened, target: target, thread: ThreadZone(comment: ""))
   }
 
-  /// 塊 0 の差し込んだ行 0 の段 `segment` の中ほどの点。
   func insertedSegmentPoint(_ surface: MetalTextSurface, segment: Int, x: CGFloat = 200) -> CGPoint
   {
     insertedPoint(surface, line: segment, x: x)
   }
 
-  /// 文書の行 `row` の段 `segment` の中ほどの点。
   func segmentPoint(_ surface: MetalTextSurface, row: Int, segment: Int, x: CGFloat = 200)
     -> CGPoint
   {
@@ -43,7 +37,6 @@ extension SurfaceZonesTests {
     return point
   }
 
-  /// ポインタが折り返した行のどの段にあっても、その行に絵が出て、絵は行の 1 段目に描かれる。線は行の全部の段に通る。
   func testTheMarkOfAWrappedRowFollowsTheRowNotTheSegment() throws {
     let setup = try wrappedMarked()
     let surface = setup.opened.surface
@@ -69,7 +62,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(shot.rgb(1, last.y), [255, 0, 0], "文書の行の最後の段の線")
   }
 
-  /// 引いて作る範囲は行で数える——折り返した行の途中の段で離しても、その行までが範囲。
   func testDraggingTheMarkOverAWrappedRowCountsRows() throws {
     let setup = try wrappedMarked()
     let (opened, target) = (setup.opened, setup.target)

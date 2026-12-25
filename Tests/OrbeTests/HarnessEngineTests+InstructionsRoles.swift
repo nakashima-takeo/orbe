@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `HarnessHubRegistry(configStore:)` + `HarnessLiveContextProvider` 経路で、
-/// リポジトリ層役割の未信頼拒否→リポジトリ信頼付与後の起動（`roleSource == .repository` 永続化）→
-/// 信頼取消後の新規起動および休止子 `Agent(resume:)` 拒否
-/// （同名のユーザー層の役割が併置されても差し替わらないことを含む）と、
-/// 役割とスキルを同時に指定した起動での拒否理由の順序を守る。
 extension HarnessEngineTests {
   private typealias RoleSupport = HarnessEngineTestSupport
 
@@ -26,7 +21,6 @@ extension HarnessEngineTests {
     let hub = try openLiveHub(
       registry: registry, cwd: fx.repo.path, workspaceId: RoleSupport.defaultWorkspaceId)
 
-    // 1. リポジトリ専有役割: 未信頼時は起動拒否 → 信頼付与直後に roleSource == .repository で起動。
     hub.submitHuman(
       try RoleSupport.toolLine("Agent", ["role": "repo-only", "prompt": "!session-info"]))
     RoleSupport.waitForOutcomes(in: hub, atLeast: 1)
@@ -46,13 +40,10 @@ extension HarnessEngineTests {
         role: "shared", childId: "s3", expectedBody: "repo-shared-v1",
         forbiddenBody: "user-shared-body", targetOutcomes: 5))
 
-    // 2. 信頼取消直後（再接続なし）: 新規 repo-only・休止子 s2/s3 の resume とも拒否（ユーザー層非すり替え）。
     XCTAssertTrue(try configStore.revokeRepositoryTrust(scope: scope))
     try assertRepoRolesBlockedAfterRevoke(hub: hub, startTurn: 5)
   }
 
-  /// 役割とスキルを同時に指定した起動では、役割の不在をスキル名の不正より先に返し、役割が有効なときに限り
-  /// スキルを評価する。
   func testLiveProviderReportsMissingRoleBeforeInvalidSkillName() throws {
     let userRoot = TestScratch.caseDir.appendingPathComponent("order/home", isDirectory: true)
     let repo = TestScratch.caseDir.appendingPathComponent("order/repo", isDirectory: true)

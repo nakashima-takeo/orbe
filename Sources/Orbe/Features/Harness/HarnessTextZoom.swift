@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// ハーネスの会話と入力欄の文字の倍率。アプリ全体で 1 つ（タブ・会話・workspace をまたいで同じ）で、app-state に永続化する。
 @MainActor @Observable
 final class HarnessTextZoom {
   enum Adjustment: Equatable {
@@ -12,7 +11,6 @@ final class HarnessTextZoom {
   private static let range = 80...200
   private static let step = 10
 
-  /// 倍率（%）。範囲内の刻みの値だけを取る。
   private(set) var percent: Int
   @ObservationIgnored private let persists: Bool
 
@@ -21,7 +19,6 @@ final class HarnessTextZoom {
     self.persists = persists
   }
 
-  /// app-state から復元する（以後の変更は書き戻す）。読めない値は 100%、範囲外は近い方の端、刻みの間の値は最も近い刻み。
   static func loaded() -> HarnessTextZoom {
     HarnessTextZoom(
       percent: AppStatePersistence.load()?.harnessTextZoom?.percent
@@ -55,7 +52,6 @@ private struct HarnessTextZoomKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-  /// 未注入（preview など）は 100% として扱う。
   var harnessTextZoom: HarnessTextZoom? {
     get { self[HarnessTextZoomKey.self] }
     set { self[HarnessTextZoomKey.self] = newValue }

@@ -41,7 +41,6 @@ final class FakeACPServer {
     ])
   }
 
-  /// 応答を待つ。`onSent` は要求の送信直後に要求 ID を受け取る（`$/cancel_request` の送信に使う）。
   func sendClientRequest(
     method: String, params: [String: Any], onSent: ((Int) -> Void)? = nil
   ) -> [String: Any]? {

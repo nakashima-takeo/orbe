@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// diff の本文選択・回答の原文コピー・右クリックメニューの契約を守る。
-///
-/// 壊れると何が起きるか。行番号や省略行の文言がコピーに混ざる、本文が別の行の行番号や記号の横に並ぶ、生成中の
-/// 回答が完成した回答としてコピーされる、右クリックで別の場所の選択が残る。
 @MainActor
 final class HarnessSelectionAndCopyTests: OrbeTestCase {
   private static let rowHeight = Theme.Layout.harnessDiffRowHeight
@@ -23,10 +19,6 @@ final class HarnessSelectionAndCopyTests: OrbeTestCase {
   ]
   private static let bodyText = "\nlet 旧 = \"🚀\"\n\(longLine)\n\nend"
 
-  // MARK: - diff
-
-  /// 本文の各行は、文字サイズを変えても、省略行の前後でも、自分の記号・行番号の行と同じ高さに並ぶ。
-  /// 記号・行番号・本文は 1 行ずつまとめて読み上げられる。
   func testDiffBodyLinesAlignWithTheirLineNumbersAcrossSeparators() throws {
     enableSwiftUIAccessibility()
     for percent in [100, 130] {
@@ -49,7 +41,6 @@ final class HarnessSelectionAndCopyTests: OrbeTestCase {
     }
   }
 
-  /// 全選択のコピーは本文の行だけを改行でつないだプレーンテキストになる。
   func testDiffSelectAllCopiesOnlyBodyText() throws {
     let window = mount(diffBlock(rows: Self.rows), size: NSSize(width: 400, height: 200))
     let body = try XCTUnwrap(views(HarnessSelectableTextView.self, in: window).first)
@@ -59,7 +50,6 @@ final class HarnessSelectionAndCopyTests: OrbeTestCase {
     XCTAssertEqual(AppPasteboard.current.string(forType: .string), Self.bodyText)
   }
 
-  /// 行のどこにあるタブも、省略行の直後の行でも、前後の文字を離して見せる。
   func testDiffTabsKeepSeparatingTextFarFromLineStart() throws {
     let comment = "\t// c"
     let window = mount(
@@ -80,10 +70,6 @@ final class HarnessSelectionAndCopyTests: OrbeTestCase {
     }
   }
 
-  // MARK: - 回答コピー
-
-  /// 確定した回答は、ポインタを載せなくてもアクセシビリティから無加工の原文をコピーでき、完了がラベルに出る。
-  /// 生成中の回答は、ボタンにも右クリックメニューにも原文のコピーを出さない。
   func testOnlyCommittedResponseOffersRawMarkdownCopy() throws {
     enableSwiftUIAccessibility()
     let raw = "# 見出し\n\n- `code`\r\n\n  末尾  \n"
@@ -113,9 +99,6 @@ final class HarnessSelectionAndCopyTests: OrbeTestCase {
     XCTAssertEqual(menu.items.map(\.title), ["コピー"])
   }
 
-  // MARK: - 右クリックメニュー
-
-  /// 文字の上では語を選んでフォーカスを取り、前の場所の選択を解除する。選択の中では選択を保つ。
   func testContextMenuSelectsWordOnlyOutsideSelection() throws {
     let raw = "alpha beta gamma\n\n```\nlet code\n```"
     let window = mount(message(raw), size: NSSize(width: 400, height: 160))
@@ -137,7 +120,6 @@ final class HarnessSelectionAndCopyTests: OrbeTestCase {
     XCTAssertEqual(paragraph.selectedPlainText(), "alpha beta gamma", "選択の中では保つ")
   }
 
-  /// メニューの「コピー」は開いた時点の選択を、「回答をコピー」はコードブロックの上でも回答全体の原文をコピーする。
   func testContextMenuCopiesSelectionAtOpenAndWholeResponse() throws {
     let raw = "段落\n\n```\nlet code\n```"
     let window = mount(message(raw), size: NSSize(width: 400, height: 160))
@@ -152,7 +134,6 @@ final class HarnessSelectionAndCopyTests: OrbeTestCase {
     XCTAssertEqual(AppPasteboard.current.string(forType: .string), raw)
   }
 
-  /// リンクの上では選択もフォーカスも動かさず、「リンクを開く」「リンクをコピー」を先頭に出す。
   func testContextMenuOnLinkOffersOpenAndCopyWithoutMovingFocus() throws {
     let raw = "前文 [リンク](https://example.com/a) 後文"
     let window = mount(message(raw), size: NSSize(width: 400, height: 120))
@@ -176,7 +157,6 @@ final class HarnessSelectionAndCopyTests: OrbeTestCase {
     XCTAssertEqual(opened.map(\.absoluteString), ["https://example.com/a"])
   }
 
-  /// diff では「コピー」だけを出し、行末より右や省略行の帯の上では選択を動かさずメニューも出さない。
   func testContextMenuInDiffIgnoresBlankAreas() throws {
     let window = mount(diffBlock(rows: Self.rows), size: NSSize(width: 400, height: 200))
     let body = try XCTUnwrap(views(HarnessSelectableTextView.self, in: window).first)
@@ -191,8 +171,6 @@ final class HarnessSelectionAndCopyTests: OrbeTestCase {
     XCTAssertEqual(menu.items.map(\.title), ["コピー"])
     XCTAssertEqual(body.selectedPlainText(), "end")
   }
-
-  // MARK: - Helpers
 
   private func diffBlock(rows: [HarnessDiffRow]) -> some View {
     HarnessDiffBlockView(

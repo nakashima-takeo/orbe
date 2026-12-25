@@ -5,14 +5,12 @@ private struct HarnessDisplayNowKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-  /// 残り時間の表示に使う固定時刻（静止画のプレビューだけが注入し、通常は描画時刻を使う）。
   var harnessDisplayNow: Date? {
     get { self[HarnessDisplayNowKey.self] }
     set { self[HarnessDisplayNowKey.self] = newValue }
   }
 }
 
-/// 表示文言を描画時刻で解決する `Text`（検索の一致も塗る）。残り時間を含む文言は、固定時刻の注入が無ければ 30 秒ごとに描き直す。
 struct HarnessDisplayTextView: View {
   let text: HarnessDisplayText
 

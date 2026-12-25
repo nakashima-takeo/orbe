@@ -4,13 +4,8 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の IME——変換中の文字は打鍵と同じ道で文書に入り、IME が読み返す値は呼ぶたびに本文と一致し、undo には変換の
-/// 終わりに正味の変化だけが 1 回載る。IME 以外の入口は先に変換を確定し、⌘Z は変換を取り消すだけ。壊れると字が重なる・
-/// 消える・候補窓がずれる・⌘Z で読みが残る・履歴が本文とずれる。
 @MainActor
 final class SurfaceInputMethodTests: EngineTestCase {
-  /// ライブ変換——未確定が 1 打鍵ごとに伸びて全体が置き換わり、変換して確定する。呼ぶたびに IME から見える状態が本文と
-  /// 一致し、確定は 1 つの undo で戻る。
   func testLiveConversionStaysInStepWithTheText() throws {
     let opened = try open("let a = \n")
     _ = host(opened)
@@ -31,8 +26,6 @@ final class SurfaceInputMethodTests: EngineTestCase {
     XCTAssertEqual(text(opened.document), "let a = 仮名\n")
   }
 
-  /// 確定した文字は前後の打鍵と同じまとまりに入り、打鍵 1 回で「確定 → 次の未確定」が来ても呼んだ順に反映され（IME が
-  /// 呼び出しの間に読み返す値も最新）、描く材料は打鍵の後の 1 回だけ置かれる。
   func testCommitJoinsTheTypingAndTheNextCompositionFollowsInOneFrame() throws {
     let opened = try open("")
     _ = host(opened)
@@ -60,8 +53,6 @@ final class SurfaceInputMethodTests: EngineTestCase {
     assertUndoRoundTrip(opened, first: "", last: "abか木")
   }
 
-  /// IME が入れる文字列の改行（音声入力の改行など）は文書の作法（CRLF）に揃い、未確定の中の選択は揃えた後の同じ字の位置を
-  /// 指す。
   func testInputMethodLineBreaksFollowTheDocument() throws {
     let opened = try open("a\r\n")
     _ = host(opened)
@@ -76,7 +67,6 @@ final class SurfaceInputMethodTests: EngineTestCase {
     XCTAssertEqual(text(opened.document), "ap\r\nq\r\n")
   }
 
-  /// 変換の外で範囲を指した確定（長押しのアクセント）はその範囲を置き換え、前後で区切る。
   func testAccentReplacesTheTypedLetter() throws {
     let opened = try open("")
     _ = host(opened)
@@ -89,7 +79,6 @@ final class SurfaceInputMethodTests: EngineTestCase {
     XCTAssertEqual(text(opened.document), "cafe")
   }
 
-  /// IME の文節の選択は、配り先には選択として届かない（契約の選択と選択の知らせは未確定の末尾のキャレット）。
   func testTheInputMethodSelectionStaysInsideTheComposition() throws {
     let opened = try open("")
     _ = host(opened)
@@ -105,8 +94,6 @@ final class SurfaceInputMethodTests: EngineTestCase {
     XCTAssertEqual(opened.surface.drawn.caret.carets, [1], "IME の注目位置のキャレット")
   }
 
-  /// 変換中の ⌘ キーはまず IME へ渡る。渡している間にキー割り当てのコマンドが届けば IME は使わなかった（コマンドは実行
-  /// しない）。IME が先に確定してからコマンドを返せば、確定した文字が入る。変換中でなければ IME へ渡さない。
   func testKeyEquivalentsGoToTheInputMethodFirst() throws {
     let opened = try open("ab\n")
     _ = host(opened)
@@ -142,7 +129,6 @@ final class SurfaceInputMethodTests: EngineTestCase {
     XCTAssertFalse(view.hasMarkedText())
   }
 
-  /// 自動修正・置換・予測入力・Writing Tools は働かない。
   func testSubstitutionsAndPredictionsAreOff() throws {
     let opened = try open("")
     let view = opened.surface.placed.view
@@ -159,8 +145,6 @@ final class SurfaceInputMethodTests: EngineTestCase {
     XCTAssertEqual(view.mathExpressionCompletionType, .no)
   }
 
-  /// 変換中の文字は本文と同じ 1 コマに描く——文節の下線（選んでいる文節は本文の色。透明な下線の色は指定が無いものとする）と、
-  /// 属性の無い文字列の地。
   func testMarkedTextIsDrawnInTheSameFrame() throws {
     let opened = try open("\n")
     _ = host(opened, size: CGSize(width: 400, height: 80))

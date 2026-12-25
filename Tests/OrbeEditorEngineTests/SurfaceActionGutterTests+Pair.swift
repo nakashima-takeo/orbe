@@ -5,15 +5,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 並列区画（`.pair`）の中央 52pt 当たり優先順・`FoldBand` 跨ぎ描画と `FrameMaterial` 1 系統ホバー連続性・
-/// `PlaceMaterial.dividerHighlighted` 集約（`.gutter` 強調線の `holes` 除外）・不動ポインタの `refreshPointer()` 再評価、
-/// および PR 1px `.line` 並列畳み帯の非退行を確かめる。
-///
-/// 壊れると何が起きるか。並列で畳み帯や飾り帯の上にリサイズ線や中央ガター線が貫通する、ステージ直後の不動解除で
-/// ホバーが切り替わらない、ボタン外離しで誤発火する、PR の 1px 境の畳み帯展開が壊れる。
 extension SurfaceActionGutterTests {
-  /// 並列（`.gutter` 52pt）で `FoldBand` が全幅 1 本で描かれ、左面・中央 52pt・右面を横断して
-  /// `left.drawn.foldHover` が 1 系統で連続維持され、中央 52pt クリックで左面の `foldTarget` が発火する。
   func testPairedFoldBandSpansWholeWidthWithContinuousHoverAndCenterClick() throws {
     let pairSize = CGSize(width: 200, height: 240)
     let text = (0..<20).map { "line \($0)" }.joined(separator: "\n") + "\n"
@@ -48,7 +40,6 @@ extension SurfaceActionGutterTests {
     let rightX = pairSize.width + 52 + 100
     let iconMidX: CGFloat = 13
 
-    // 通常状態: 左・中央・右すべて青（帯背景）、アイコン（赤）とラベル文字（白）が描かれる。
     let normal = try setup.stack.pixelShot()
     XCTAssertEqual(normal.rgb(leftX, bandMidY), [0, 0, 255])
     XCTAssertEqual(normal.rgb(pairSize.width + 0.5, bandMidY), [0, 0, 255], "中央左線が畳み帯を貫通しない")
@@ -60,7 +51,6 @@ extension SurfaceActionGutterTests {
       hasBandInk(normal, x: 24..<100, y: labelY) { $0[0] > 180 && $0[1] > 180 && $0[2] > 180 },
       "通常時の畳み帯ラベル文字（白）が描かれる")
 
-    // 左面 → 中央 52pt → 右面へ横断しても `left.drawn.foldHover == 0` が途切れず、全幅とアイコン・ラベルがホバー色に変わる。
     for (label, x) in [("左面", leftX), ("中央 52pt", centerX), ("右面", rightX)] {
       setup.window.pointer = view.convert(CGPoint(x: x, y: bandMidY), to: nil)
       view.refreshPointer()
@@ -76,7 +66,6 @@ extension SurfaceActionGutterTests {
         "\(label) ホバーでラベル文字がマゼンタへ切替")
     }
 
-    // 中央 52pt の畳み帯クリックは焦点を奪わず `foldTarget` を呼ぶ。
     let centerPt = CGPoint(x: centerX, y: bandMidY)
     XCTAssertTrue(view.takesNoFocus(at: centerPt))
     try dispatchMouse(view: view, window: setup.window, type: .leftMouseDown, at: centerPt)
@@ -92,7 +81,6 @@ extension SurfaceActionGutterTests {
     }
   }
 
-  /// PR の 1px `.line` 並列畳み帯に退行がないこと（跨ぎ描画・左/中央/右ホバー連続・クリック展開）。
   func testPRLineDividerPairedFoldBandHasNoRegression() throws {
     let pairSize = CGSize(width: 200, height: 220)
     let text = (0..<15).map { "line \($0)" }.joined(separator: "\n") + "\n"
@@ -135,8 +123,6 @@ extension SurfaceActionGutterTests {
     XCTAssertEqual(foldTarget.pressed, [0])
   }
 
-  /// 中央 52pt 当たり優先順（FoldBand > RowBand 非インタラクティブ > .pairGutterButton > 余白 .divider）、
-  /// `PlaceMaterial.dividerHighlighted` の集約、`.gutter` 強調線の `holes` 除外を検証する。
   func testCentralGutterHitPriorityDividerHighlightAndHolesExclusion() throws {
     let pairSize = CGSize(width: 200, height: 260)
     let gutterTarget = ActionGutterRecorder()
@@ -151,7 +137,6 @@ extension SurfaceActionGutterTests {
     let foldBandPt = CGPoint(x: splitLeft + 26, y: CGFloat(left.surface.rows.top(ofBand: 0)) + 11)
     let belowFoldY = CGFloat(left.surface.rows.y(ofLine: 12)) + lineH * 0.5
 
-    // 1. RowBand 上: .pairRowBand（非インタラクティブ、矢印、焦点非奪取、リサイズ・強調なし）。
     XCTAssertTrue(view.takesNoFocus(at: rowBandPt))
     XCTAssertEqual(stack.cursor(at: rowBandPt), NSCursor.arrow)
     movePointer(setup, to: rowBandPt)
@@ -161,7 +146,6 @@ extension SurfaceActionGutterTests {
       to: CGPoint(x: rowBandPt.x + 20, y: rowBandPt.y))
     XCTAssertTrue(setup.delegate.draggedTo.isEmpty, "RowBand 上のドラッグはリサイズを起こさない")
 
-    // 2. ボタン上: .pairGutterButton（指、焦点非奪取、強調なし、同一ボタン離しのみ通知・外離し不発）。
     XCTAssertTrue(view.takesNoFocus(at: buttonPt))
     XCTAssertEqual(stack.cursor(at: buttonPt), NSCursor.pointingHand)
     movePointer(setup, to: buttonPt)
@@ -172,7 +156,6 @@ extension SurfaceActionGutterTests {
     try dragMouse(view: view, window: setup.window, from: buttonPt, to: marginPt)
     XCTAssertEqual(gutterTarget.pressed, [31], "ボタン上で押して外で離せば発火しない")
 
-    // 3. 余白上: .divider（左右矢印、強調あり、左右 1px 強調線が holes を除いて描かれる）。
     XCTAssertEqual(stack.cursor(at: marginPt), NSCursor.resizeLeftRight)
     movePointer(setup, to: marginPt)
     XCTAssertNil(left.surface.drawn.gutterButtonHover)
@@ -261,8 +244,6 @@ extension SurfaceActionGutterTests {
     try dispatchMouse(view: view, window: window, type: .leftMouseUp, at: end)
   }
 
-  /// ポインタを動かさずに `setPresentation` や `setSections` でボタン構成・区画を差し替えると、
-  /// 取引の確定か出す 1 か所の引き直しでホバーと `dividerHighlighted` が再評価される（不動解除保証）。
   func testStationaryPointerReevaluatesHoverAfterPresentationAndSectionReplacement() throws {
     let pairSize = CGSize(width: 200, height: 220)
     let left = try open("line0\nline1\n", name: "a.txt", size: pairSize, placed: false)
@@ -293,7 +274,6 @@ extension SurfaceActionGutterTests {
     view.refreshPointer()
     XCTAssertEqual(left.surface.drawn.gutterButtonHover, 100, "初期ホバー: ＋ボタン (id=100)")
 
-    // ポインタを動かさずに `+`(id=100) → `✓(−)`(id=200) へ差し替える。
     left.surface.setPresentation(
       leftPres,
       rows: SurfaceRows(
@@ -308,12 +288,10 @@ extension SurfaceActionGutterTests {
       left.surface.drawn.gutterButtonHover, 200, "マウス不動のまま新ボタン (id=200) へホバーが移る")
     XCTAssertFalse(setup.stack.place.box.read { $0.dividerHighlighted })
 
-    // 同じ位置のままクリックすれば新ボタン id=200 が発火する。
     try dispatchMouse(view: view, window: setup.window, type: .leftMouseDown, at: trailingPt)
     try dispatchMouse(view: view, window: setup.window, type: .leftMouseUp, at: trailingPt)
     XCTAssertEqual(gutterTarget.pressed, [200])
 
-    // ポインタ不動のまま `setSections` でボタンの無い別の左面へ差し替えると、クリックは不発になり余白の強調線が描かれる。
     let left2 = try open("line0\nline1\n", name: "c.txt", size: pairSize, placed: false)
     left2.surface.setPresentation(leftPres, rows: SurfaceRows())
     setup.stack.setSections(
@@ -328,8 +306,6 @@ extension SurfaceActionGutterTests {
     XCTAssertEqual(gutterTarget.pressed, [200], "差し替え後の旧ボタン座標クリックは発火しない")
   }
 
-  /// 並列中央ガターボタンへのホバーは、非 key 窓で窓のポインタが別の点にあっても、ホバーを移した後に続く出す 1 回で
-  /// 解かれない（mouseMoved 経由と `stack.hover(at:)` の直接経路）。
   func testPairGutterHoverDoesNotReenterRefreshPointer() throws {
     let pairSize = CGSize(width: 240, height: 120)
     let left = try open("line0\nline1\n", name: "a.txt", size: pairSize, placed: false)
@@ -353,7 +329,6 @@ extension SurfaceActionGutterTests {
         highlight: StackLayout.DividerHighlight(color: red, width: 1), style: .gutter))
     let view = setup.stack.place.view
     let trailingPt = CGPoint(x: pairSize.width + 38, y: left.surface.config.lineHeight * 0.5)
-    // 非 key 窓かつ窓の外部ポインタが別点にある状態で mouseMoved を送っても再入で消されない。
     setup.window.answersAsKey = false
     setup.window.pointer = NSPoint(x: -100, y: -100)
     let moveEvent = try XCTUnwrap(
@@ -368,7 +343,6 @@ extension SurfaceActionGutterTests {
       movedShot.rgb(pairSize.width + 30, trailingPt.y), [0, 255, 0],
       "mouseMoved 経由のホバーが非 key 窓の再入で消えずホバー色（緑）で描かれる")
 
-    // stack.hover(at:) 直接経路でも、移したホバーは、後に続く出す 1 回（非 key 窓）で解かれない。
     setup.stack.hover(at: nil)
     left.surface.hover(at: nil)
     setup.stack.flush()

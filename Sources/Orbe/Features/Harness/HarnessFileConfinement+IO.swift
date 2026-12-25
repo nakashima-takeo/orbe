@@ -86,7 +86,6 @@ extension HarnessFileConfinement {
     return .opened(fd)
   }
 
-  /// 境界ディレクトリ配下の単一通常ファイルを `RESOLVE_BENEATH` 相当の逐次検証で 1 回読みし、生バイト SHA-256 を返す。
   static func readConfinedFile(
     boundaryPath: String,
     relativePath: String,

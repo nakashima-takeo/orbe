@@ -1,7 +1,6 @@
 import Foundation
 import SwiftUI
 
-/// ハーネス画面内でポップオーバーの位置決めに使う矩形の置き場。
 enum HarnessPopoverAnchorSlot: Hashable, CaseIterable {
   case card
   case model
@@ -11,7 +10,6 @@ enum HarnessPopoverAnchorSlot: Hashable, CaseIterable {
   case usageFooter
 }
 
-/// カード直結ポップオーバーの種別。
 enum HarnessPopoverAnchorKind: Equatable, Sendable {
   case model
   case approvalPolicy
@@ -39,25 +37,21 @@ enum HarnessPopoverAnchorKind: Equatable, Sendable {
     }
   }
 
-  /// カードの上の余白が足りないときも保つ器の高さ。
   var minHeight: CGFloat {
     self == .stash ? Theme.Layout.harnessPopoverStashMinHeight : 0
   }
 }
 
-/// ポップオーバーをカードの上下どちらへ出すか。通常のストリームは上、0 ターン目の中央カードは下。
 enum HarnessPopoverPlacement: Equatable, Sendable {
   case above
   case below
 }
 
-/// カード外枠の矩形と、そのカードに対するポップオーバーの配置（同じレイアウトパスで組で記録する）。
 struct HarnessPopoverCardGeometry: Equatable {
   let rect: CGRect
   let placement: HarnessPopoverPlacement
 }
 
-/// ウィンドウ座標（左上原点）でのカード外枠とトリガーの矩形。
 struct HarnessPopoverAnchorGeometry: Equatable, Sendable {
   let card: CGRect
   let trigger: CGRect?
@@ -71,17 +65,13 @@ struct HarnessPopoverAnchorGeometry: Equatable, Sendable {
   }
 }
 
-/// ハーネス画面の座標空間（`HarnessTabScreenView` のルート）の名前。
 extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
   static var harnessScreen: NamedCoordinateSpace { .named("harnessScreen") }
 }
 
-/// ハーネス画面内の矩形を記録し、ポップオーバー表示中だけ変化を通知する。
-/// 記録は SwiftUI の再評価を起こさない（観測対象外のプレーンなクラス）。通知は main キューで 1 回へ畳む。
 @MainActor
 final class HarnessPopoverAnchorHost {
   private(set) var rects: [HarnessPopoverAnchorSlot: CGRect] = [:]
-  /// カードに対する配置（ドラフトの中央カードは `.below`）。カード矩形と組で更新する。
   private(set) var placement: HarnessPopoverPlacement = .above
   private(set) var trackedKind: HarnessPopoverAnchorKind?
   private var onTrackedChange: (() -> Void)?
@@ -96,7 +86,6 @@ final class HarnessPopoverAnchorHost {
     scheduleNotify()
   }
 
-  /// カード外枠と配置を同時に記録する（矩形と配置の世代を食い違わせない）。
   func recordCard(rect: CGRect, placement: HarnessPopoverPlacement) {
     guard rects[.card] != rect || self.placement != placement else { return }
     rects[.card] = rect
@@ -115,7 +104,6 @@ final class HarnessPopoverAnchorHost {
     onTrackedChange = nil
   }
 
-  /// 画面座標でのアンカー。カード外枠が未記録なら `nil`。
   func geometry(for kind: HarnessPopoverAnchorKind) -> HarnessPopoverAnchorGeometry? {
     guard let card = rects[.card] else { return nil }
     return HarnessPopoverAnchorGeometry(
@@ -134,7 +122,6 @@ final class HarnessPopoverAnchorHost {
 }
 
 extension View {
-  /// ハーネス画面の座標空間でのカード外枠の矩形と配置を `host` へ記録する。
   func harnessPopoverCardAnchor(
     placement: HarnessPopoverPlacement,
     in host: HarnessPopoverAnchorHost
@@ -146,7 +133,6 @@ extension View {
     }
   }
 
-  /// ハーネス画面の座標空間での自身の矩形を `host` へ記録する。
   func harnessPopoverAnchor(
     _ slot: HarnessPopoverAnchorSlot,
     in host: HarnessPopoverAnchorHost
@@ -159,7 +145,6 @@ extension View {
   }
 }
 
-/// ポップオーバーの配置結果（ウィンドウ座標）。`edgeY` は `.above` なら下端、`.below` なら上端。
 struct HarnessPopoverFrame: Equatable {
   let x: CGFloat
   let width: CGFloat
@@ -167,11 +152,9 @@ struct HarnessPopoverFrame: Equatable {
   let maxHeight: CGFloat
   let placement: HarnessPopoverPlacement
 
-  /// 高さ `maxHeight` の配置枠の上端。
   var frameMinY: CGFloat { placement == .above ? edgeY - maxHeight : edgeY }
 }
 
-/// カード直結ポップオーバーの純粋な配置計算。
 enum HarnessPopoverLayout {
   static func compute(
     kind: HarnessPopoverAnchorKind,
@@ -207,7 +190,6 @@ enum HarnessPopoverLayout {
     case .above:
       let top = windowSize.height < 140 ? Theme.Space.step : topSafeInset
       let above = reference.minY - gap
-      // 最小の高さに足りない分だけ、下端をカードへ重ねる（窓の外へは出さない）。
       let edge =
         kind.minHeight > 0
         ? max(above, min(top + kind.minHeight, windowSize.height - windowInset)) : above
@@ -221,7 +203,6 @@ enum HarnessPopoverLayout {
     }
   }
 
-  /// アンカー未取得時の安全な仮置き（下部中央の 740pt カード）。透明幕だけが残る状態を防ぐ。
   static func fallbackAnchor(
     windowSize: CGSize,
     placement: HarnessPopoverPlacement

@@ -3,20 +3,16 @@ import XCTest
 @testable import OrbeEditorCore
 @testable import OrbeEditorEngine
 
-/// 行ごとの折り返しの木と、縦の並びの段の式。壊れると、折り返した面で行・キャレット・当たりが別の段の位置に出る、打鍵で
-/// 段の数が変わった後の行の位置がずれる。
 final class LineWrapsTests: XCTestCase {
   static func wrapped(_ segments: Int) -> WrappedLine {
     let starts = (1..<segments).map { ShownOffset($0 * 10) }
     return WrappedLine(starts: starts, indent: 0, ends: starts.map { $0 + 1 })
   }
 
-  /// 行ごとの段の数 `counts` の折り返し。
   private static func wraps(_ counts: [Int]) -> LineWraps {
     LineWraps(lines: counts.map { $0 > 1 ? wrapped($0) : nil })
   }
 
-  /// 行ごとの段の数 `counts` の、本文の版 0 の折り返しの状態。
   private static func wrapping(_ counts: [Int]) -> RowLayout.Wrapping {
     RowLayout.Wrapping(
       width: 100, tabWidth: 28, version: 0, lines: wraps(counts), inserted: LineWraps(lines: []))
@@ -42,7 +38,6 @@ final class LineWrapsTests: XCTestCase {
     XCTAssertEqual(wraps.line(atHeight: -2).line, -2)
   }
 
-  /// 置き換えは前後の 1 段の行の続きとまとめ、行の数が変わってよい。
   func testReplaceKeepsTheTreeAndMergesPlainRuns() {
     var wraps = Self.wraps([1, 1, 1, 3, 1, 1])
     wraps.replace(1..<2, with: [nil, nil])
@@ -65,8 +60,6 @@ final class LineWrapsTests: XCTestCase {
     XCTAssertEqual(many.height, reference.reduce(0, +))
   }
 
-  /// 置き換えの列をまとめて当てると、区間ごとに後ろから当てたのと同じ木になる——区間が多いときの組み直しも、少ないときの
-  /// 区間ごとの置き換えも。
   func testReplacingManyRangesAtOnceMatchesReplacingThemOneByOne() {
     let counts = (0..<300).map { $0 % 7 == 0 ? 3 : $0 % 11 == 0 ? 2 : 1 }
     for step in [3, 300] {
@@ -84,7 +77,6 @@ final class LineWrapsTests: XCTestCase {
     }
   }
 
-  /// 折り返した行の段は表示の単位の 1 段で、行の上端・段の上端・y にある段・位置が段の単位になる。
   func testRowLayoutCountsSegments() {
     var rows = RowLayout(lineHeight: 10)
     rows.setWrapping(Self.wrapping([1, 3, 1]))
@@ -98,7 +90,6 @@ final class LineWrapsTests: XCTestCase {
     XCTAssertEqual(rows.position(atY: 999, lineCount: 3), RowPosition(line: 2, offset: 0))
   }
 
-  /// 面自身の編集は、掛かった行を折り返しを待つ行にし、計算し直す。段の数が変われば版が進む。
   func testShiftUnwrapsTheEditedLines() throws {
     let before = TextRope("a\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nc")
     var rows = RowLayout(lineHeight: 10)
@@ -115,7 +106,6 @@ final class LineWrapsTests: XCTestCase {
     XCTAssertEqual(rows.wrapping?.version, 1, "折り返しは計算した本文の版を持つ")
   }
 
-  /// 折り返していた行が、行の数を変えない編集で 1 段に戻れば、その行の折り返しは外れ、版が進む。
   func testAWrappedLineThatAnEditFitsOnOneSegmentLosesItsWrap() throws {
     let before = TextRope("a\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nc")
     var rows = RowLayout(lineHeight: 10)

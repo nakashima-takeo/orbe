@@ -6,9 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// エディター面のリンクホバー URL プレビュー flow（Dark / Light 両外観）。
-/// コード本文 ⌘ ホバー（通常 URL・危険文字 `\u{202E}` 入り日本語元記述・下端帯右下退避）と、
-/// PR 概要／PR コメント Markdown リンク通常ホバー・非モーダル失敗札共存時の左上退避控除を実画面で撮影する。
 extension DesignFlowSnapshotTests {
   func testEditorLinkHover() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
@@ -263,7 +260,6 @@ private final class EditorPrLinkHoverStage {
     settle()
   }
 
-  /// 概要の一覧へ戻し、本物の非モーダル失敗札を右上へ出した上で狭幅かつ説明リンクを下端 44pt 帯へ配置する。
   func prepareDockCardTopLeftReserve() throws {
     if let key = pane.diff?.id {
       pane.headerDidPress(key, .back)

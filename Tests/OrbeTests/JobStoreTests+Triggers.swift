@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 予定を評価し終えた時刻と、予定の回への変更と、できごとの状態。
 extension JobStoreTests {
   private func rewrite(
     _ store: JobStore, _ job: JobDefinition, at now: Date, _ line: UInt = #line
@@ -13,14 +12,11 @@ extension JobStoreTests {
     _ = try store.setJob(job, in: Self.workspace, basedOn: version, now: now)
   }
 
-  // MARK: - できごとの状態
-
   private static let watched: JobFields = [
     "id": "watched", "kind": "watchCommand", "shell": "date", "intervalSeconds": 60,
     "on": "outputChanged",
   ]
 
-  /// 63 段の入れ子。オブジェクトに入れると、付帯情報として受け付ける上限の 64 段になる。
   private static let nested = (1..<63).reduce(JSONValue.array([.null])) { value, _ in
     .array([value])
   }
@@ -54,7 +50,6 @@ extension JobStoreTests {
     XCTAssertEqual(try store.eventStates(of: key), ["e": Self.busy, "watched": Self.busy])
   }
 
-  /// 内容を変えたきっかけだけを始め直す。起動の間隔は守り、同じコマンドなら前回の結果と比べ続ける。
   func testChangingATriggerRestartsIt() throws {
     let store = openStore()
     let key = try registerEvents(in: store)
@@ -75,7 +70,6 @@ extension JobStoreTests {
       try store.eventStates(of: key)["watched"], EventTriggerState(launchedAt: Self.hours(1)))
   }
 
-  /// 有効なジョブを有効にする操作は、止まったきっかけだけを始め直す。無効だった間のできごとでは起動しない。
   func testEnablingRestartsStoppedTriggers() throws {
     let store = openStore()
     let key = try registerEvents(in: store)
@@ -94,9 +88,6 @@ extension JobStoreTests {
       try store.eventStates(of: key), ["e": EventTriggerState(), "watched": restarted])
   }
 
-  // MARK: - 評価し終えた時刻
-
-  /// 加えたきっかけと内容を変えたきっかけは、過ぎた予定を補完しない。変えていないきっかけの、起動できなかった回は失わない。
   func testOnlyAddedOrChangedTriggersSkipThePastTimes() throws {
     let store = openStore()
     let key = try register(
@@ -120,7 +111,6 @@ extension JobStoreTests {
       ["same": Self.base, "changed": Self.hours(1), "added": Self.hours(1)])
   }
 
-  /// 止めていた間の予定は補完しない。既に有効なジョブを有効にしても、起動できなかった回は失わない。
   func testOnlyReenablingAJobSkipsThePastTimes() throws {
     let store = openStore()
     let key = try register(Self.define("job", ["triggers": [Self.schedule("night")]]), in: store)
@@ -133,7 +123,6 @@ extension JobStoreTests {
     XCTAssertEqual(try store.evaluations(of: key), ["night": Self.hours(3)])
   }
 
-  /// カレンダーを変えると、それを参照するきっかけだけが、過ぎた予定を補完しない。定義を読めないジョブは、参照しているものとして扱う。
   func testChangingACalendarSkipsThePastTimesOfTheTriggersThatUseIt() throws {
     var store = openStore()
     let triggers = [Self.schedule("jp", calendar: "jp"), Self.schedule("local"), Self.event("e")]
@@ -152,7 +141,6 @@ extension JobStoreTests {
       ["jp": Self.hours(1), "local": Self.hours(1), "e": Self.base])
   }
 
-  /// Mac の時計が戻っても、評価し終えた予定を、もう一度起動しない。
   func testTheEvaluatedTimeNeverGoesBack() throws {
     let store = openStore()
     let key = try register(Self.define("job", ["triggers": [Self.schedule("night")]]), in: store)
@@ -164,9 +152,6 @@ extension JobStoreTests {
     XCTAssertEqual(try store.evaluations(of: key), ["night": Self.hours(2)])
   }
 
-  // MARK: - 予定の回への変更
-
-  /// 元の日時と変更後の日時がどちらも過ぎるまでは残る。早く消すと、変更した回が起動しないか、2 度起動する。
   func testAPlannedRunChangeLastsUntilItNoLongerMatters() throws {
     let store = openStore()
     let key = try register(Self.define("job", ["triggers": [Self.schedule("night")]]), in: store)
@@ -196,7 +181,6 @@ extension JobStoreTests {
     XCTAssertEqual(try store.plannedRuns(of: key), planned([held]), "保留は、解除するまで残る")
   }
 
-  /// きっかけの内容を変えても残り、種類が変わるか、きっかけが無くなると消える。無くなった後に届いた変更は、誤りにせず捨てる。
   func testPlannedRunChangesLastAsLongAsTheirTrigger() throws {
     let store = openStore()
     let key = try register(

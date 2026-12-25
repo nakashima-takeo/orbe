@@ -1,33 +1,23 @@
 import AppKit
 import OrbeEditorCore
 
-/// 差分のファイルの見出しの見た目（変更タブのステージ操作列付きか、PR・コミット共通の右寄せ型か）。
 enum DiffHeaderStyle: Equatable {
   case changes
   case review
 }
 
-/// 差分のファイルの見出しの値——絵に組むものの全部。左の列の一覧の持ち主が持つ事実と、文書の印と、並びの中の置き方から導く
-/// （見出しのための状態は持たない）。
 struct DiffHeaderValue: Equatable {
   let header: DiffFileHeader
-  /// 追加と削除の行数（出さないなら nil）。
   let lineCounts: GitLineCounts?
-  /// 一覧と個別を行き来する部品（出さないなら nil）。
   let navigation: DiffHeaderNavigation?
-  /// PR のそのファイルの未解決のスレッドの数（PR 以外は 0）。
   let unresolvedCount: Int
-  /// Changes 見出しのステージ状態（PR・コミット・競合・変更なしは nil）。
   var stageState: DiffHeaderStageState?
   let style: DiffHeaderStyle
-  /// 一覧の折りたたみのトグル（畳んでいれば true。個別の差分はトグルを出さないので nil）。
   let collapsed: Bool?
-  /// 上の罫線を引く（一覧の先頭でない区画、または概要の絵の直後の先頭区画）。
   let rulesTop: Bool
   let language: Language
 }
 
-/// 見出しの値のうち、pane がソース管理・PR のパネルの状態と、本体の表示の形（一覧か個別か）から導くもの。
 struct DiffHeaderFacts: Equatable {
   let header: DiffFileHeader
   let lineCounts: GitLineCounts?
@@ -36,8 +26,6 @@ struct DiffHeaderFacts: Equatable {
   var stageState: DiffHeaderStageState?
 }
 
-/// 一覧と個別を行き来する部品——個別の差分の左端の戻りボタン（「一覧」「概要」「`<sha>` 一覧」）と、一覧の見出しのパス
-/// （そのファイルの個別を開く）。
 enum DiffHeaderNavigation: Equatable {
   enum Back: Equatable {
     case list
@@ -49,7 +37,6 @@ enum DiffHeaderNavigation: Equatable {
   case path
 }
 
-/// 見出しの押せる場所（確認済みのチェックと「確認済みにする」は、同じ操作の別の場所）。
 enum DiffHeaderControl: Hashable {
   case toggle
   case back
@@ -62,38 +49,27 @@ enum DiffHeaderControl: Hashable {
   case discardFile
 }
 
-/// 差分のファイルの見出し——面の並びが区画の上端に描く絵（→ `DiffHeaderPicture`）。値は持ち主（差分の並び）が置き、押せる
-/// 場所のホバーは見出しが持って持ち主に描き直させ、押下は持ち主へ知らせる。
 @MainActor
 final class DiffHeaderZone: SurfaceZone {
-  /// 誤破棄防止の監視先（載せている窓・view・対象ボタンの view 座標矩形）。
   struct GuardHost {
     let window: NSWindow
     let view: NSView
     let viewFrame: CGRect
   }
 
-  /// `−`（`.unstageFile`）押下直後に同一スロットへ出現する `↶`（`.discardFile`）の連続押下誤破棄を防ぐ守り。
-  /// `.armed`: `.unstageFile` を押した直後（まだ `.discardFile` へ差し替わっていない）。
-  /// `.awaitingSyncEnter`: 同一スロットの `.discardFile` へ差し替えた直後の描き直しの中で同期 `.entered(.discardFile)` を待っている間。
-  /// `.blocking`: 同期 `.entered(.discardFile)` で確定した抑止中（解除条件までホバー強調・押下を抑止しポインタ形を `.arrow` にする）。
   private enum DiscardGuard: Equatable {
     case armed(slot: Int)
     case awaitingSyncEnter(slot: Int)
     case blocking(slot: Int)
   }
 
-  /// 見出しのファイルの識別と、値・描き直し・押下・誤破棄防止の監視先を委ねる持ち主。
   let key: EditorDiff.Key
   weak var owner: (any DiffHeaderZoneOwner)?
-  /// 見出しの値（まだ導いていなければ nil。並びが絵を問うたときに持ち主に導かせる）。
   private(set) var value: DiffHeaderValue?
   private(set) var hovered: DiffHeaderControl?
-  /// ポインタが現在乗っている押せる場所（抑止中でも `.discardFile` 在枠を追跡し、キー・ホイール解除時にホバーを復帰させる）。
   private var pointerControl: DiffHeaderControl?
   private var discardGuard: DiscardGuard?
   private(set) var guardWatcher: DiscardGuardWatcher?
-  /// 並びが絵を問うた（並びが絵を持っている。値を導けず空の絵を返したときも）。
   private var asked = false
 
   init(key: EditorDiff.Key, owner: any DiffHeaderZoneOwner) {
@@ -101,7 +77,6 @@ final class DiffHeaderZone: SurfaceZone {
     self.owner = owner
   }
 
-  /// 値を `next` にする。並びが絵を問うたことのある見出しで値が変われば描き直させる。
   func update(_ next: DiffHeaderValue?) {
     guard next != value else { return }
     let waitingSyncEnter = advanceDiscardGuard(for: next?.stageState)
@@ -113,7 +88,6 @@ final class DiffHeaderZone: SurfaceZone {
     }
   }
 
-  /// 値を忘れる（近くの区画から外れた。次に絵を問われたときに導き直す）。
   func forget() {
     clearDiscardGuard()
     value = nil
@@ -122,7 +96,6 @@ final class DiffHeaderZone: SurfaceZone {
     pointerControl = nil
   }
 
-  /// 並びが本体から外れる・非表示になるときに誤破棄防止の監視を終了する。
   func cancelDiscardGuard() {
     guard discardGuard != nil else { return }
     releaseDiscardGuard(restoreHover: false)
@@ -197,7 +170,6 @@ final class DiffHeaderZone: SurfaceZone {
     if pointerControl == control { pointerControl = nil }
     switch discardGuard {
     case .awaitingSyncEnter:
-      // 描き直しの中の同期遷移中 `.exited(.unstageFile)` は直後の `.entered(.discardFile)` を待つ。
       if control != .unstageFile { clearDiscardGuard() }
     case .blocking:
       releaseDiscardGuard(restoreHover: false)
@@ -269,7 +241,6 @@ final class DiffHeaderZone: SurfaceZone {
     if needsRedraw, asked { redraw() }
   }
 
-  /// 右端区切り線の手前で `.unstageFile` が占めるスロット番号（右から 0 始まり）。
   private static func unstageSlot(for state: DiffHeaderStageState?) -> Int? {
     switch state {
     case .staged: 0
@@ -278,7 +249,6 @@ final class DiffHeaderZone: SurfaceZone {
     }
   }
 
-  /// 右端区切り線の手前で `.discardFile` が占めるスロット番号（右から 0 始まり）。
   private static func discardSlot(for state: DiffHeaderStageState?) -> Int? {
     if case .unstaged(let canStage, canDiscard: true) = state {
       return canStage ? 1 : 0
@@ -301,8 +271,6 @@ final class DiffHeaderZone: SurfaceZone {
   }
 }
 
-/// 見出し誤破棄防止の窓イベント監視——左列 `RowListPressGuard` と同じく、枠外離脱・枠外押下・キー・ホイール・窓非アクティブで解除し、
-/// 抑止中の枠内押下は消費して下層への通り抜けを防ぐ。
 @MainActor
 final class DiscardGuardWatcher {
   static let monitoredEvents: NSEvent.EventTypeMask = [
@@ -362,7 +330,6 @@ final class DiscardGuardWatcher {
     return handleInWindow(event)
   }
 
-  /// 監視対象の窓に届いたイベントを処理し、消費する場合は nil を返す。
   @discardableResult
   func handleInWindow(_ event: NSEvent) -> NSEvent? {
     switch event.type {

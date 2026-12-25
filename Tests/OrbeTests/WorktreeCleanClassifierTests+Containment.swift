@@ -2,14 +2,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 取り込み判定（`GitBranchContainment`）由来の語彙の出し分け。**証明の種類でラベルが変わる**——
-/// patch 等価と「tip を含む比較先のある到達性」は「merged → \<実マージ先\>」が真の主張、
-/// 到達性のみは `リモート反映済み` だけを主張する（偽になり得る語は言わない）。
 extension WorktreeCleanClassifierTests {
 
-  /// 到達性だけで安全が立った行（統合先が既定ブランチでない git-flow 等）は safe に入り、
-  /// `リモート反映済み` を名乗る。**merged は名乗らない**——第0段は「単に完全 push 済みで未マージ」
-  /// でも立つため、「取り込み済み」は主張として偽になり得る。
   func testReachableRowIsSafeAndClaimsOnRemoteNotMerged() {
     let r = row(
       WorktreeCleanFacts(
@@ -26,7 +20,6 @@ extension WorktreeCleanClassifierTests {
     XCTAssertFalse(r.vocabulary.contains(.unpushed), "コミットは remote に残るので完全喪失の警告も出さない")
   }
 
-  /// 既定ブランチが tip を含む行は、到達性の証明でも「merged → main」が真の主張なので従来どおり名乗る。
   func testReachableAncestorStillClaimsMergedInto() {
     let r = row(
       WorktreeCleanFacts(
@@ -38,9 +31,6 @@ extension WorktreeCleanClassifierTests {
     XCTAssertEqual(r.chips, [.mergedInto("main"), .gone])
   }
 
-  /// merged PR チップのマージ先と同じ相手の `merged → <X>` は PR チップが含意するので名乗らず、下部プレビューにも
-  /// 出ない。違う相手の `merged → <X>` は別の事実なので名乗るが、ピル枠は争わず下部プレビューへ降りる——枠に
-  /// 「merged」を 2 枚並べない。どちらでも空いた枠は次の事実（`[gone]`）が埋める。
   func testMergedPRDropsTheSameTargetAndDemotesAnotherTarget() {
     let facts = { (target: String) in
       WorktreeCleanFacts(
@@ -60,9 +50,6 @@ extension WorktreeCleanClassifierTests {
     XCTAssertEqual(other.overflowNotes, [.mergedInto("main")], "違う相手は下部プレビューに出る")
   }
 
-  /// `リモート反映済み` が立つのは「remote 上にコミットが存在する」という 1 つの事実で、
-  /// 到達性の証明（`.reachable(mergedInto: nil)`）と upstream 一致（track が空）のどちらからでも立つ。
-  /// **マージ済みの行では立たない**——マージされていれば remote に在ることは含意される。
   func testOnRemoteStandsOnEitherProofAndYieldsToMerged() {
     let synced = row(
       WorktreeCleanFacts(
@@ -87,8 +74,6 @@ extension WorktreeCleanClassifierTests {
         unreferencedCommits: 0))
     XCTAssertFalse(mergedPR.vocabulary.contains(.onRemote), "PR merged の行でも重ねない")
   }
-
-  // MARK: - HEAD だけが指すコミット
 
   func testCommitsOnlyTheHeadHoldsAreNamedAsOwnCommits() {
     func detached(_ count: Int?) -> CleanRow {
@@ -115,10 +100,6 @@ extension WorktreeCleanClassifierTests {
     XCTAssertEqual(detachedAfterListing(.unmerged(count: 3)).lossNotes, [.ownCommits(5)])
   }
 
-  // MARK: - 判定不能チップ
-
-  /// 安全確認に使う事実（status／停止中の git 操作／取り込み判定）のどれかを確かめられなかった行は
-  /// safe に入らず（分からないものを安全と名乗らない）、確認行に判定不能チップが立つ。
   func testUnverifiedChipRaisesWhenAnySafetyFactIsMissing() {
     let status = row(
       WorktreeCleanFacts(
@@ -161,8 +142,6 @@ extension WorktreeCleanClassifierTests {
       containment.chips, [.gone, .unverified], "件数を名乗れないので独自コミットの語は出さない")
   }
 
-  /// prunable は status / 操作を意図的に問わない（作業ツリーがもう無い）。
-  /// 取り込み判定は問う。
   func testUnverifiedDoesNotCountTheWorkingTreeOnPrunableRows() {
     let verified = row(
       WorktreeCleanFacts(

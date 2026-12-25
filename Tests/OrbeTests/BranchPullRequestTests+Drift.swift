@@ -3,13 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree の今の PR の、手元とのずれ——手元の HEAD と PR の先頭の間で数え、diff の両端には依らない。
-///
-/// 壊れると何が起きるか: PR のベースブランチが動いたり両端が取れなくなったりすると、ずれの帯が消えるか「違う」に化ける。
-/// 見直した後に PR の中身が変わっても、ずれが数え直されない。浅いクローンで、浅い境界までの誤った数が出る。共通の
-/// 祖先が無い PR で、数が出ない。
 extension BranchPullRequestTests {
-  /// PR のベースブランチだけが進んで両端が変わっても、両端を求め直している間も揃った後も、手元とのずれは一致のまま。
   func testTheDriftStaysCountedWhenOnlyTheBaseMoves() throws {
     let pullRequest = try watchAnOpenPullRequest()
     pumpMain(until: { pullRequest.drift == .inSync }, "一致")
@@ -29,7 +23,6 @@ extension BranchPullRequestTests {
     XCTAssertEqual(pullRequest.drift, .inSync)
   }
 
-  /// 両端が取れなくなっても（PR のベース側のコミットが手元に無い）、数えたずれのまま。
   func testTheDriftStaysCountedWhenTheBoundsCannotBeResolved() throws {
     let pullRequest = try watchAnOpenPullRequest(head: "main")
     pumpMain(until: { pullRequest.drift == .diverged(ahead: 1, behind: 0) }, "手元が 1 つ先行")
@@ -42,7 +35,6 @@ extension BranchPullRequestTests {
     XCTAssertEqual(pullRequest.drift, .diverged(ahead: 1, behind: 0))
   }
 
-  /// 見ている者が去って戻った後も、PR の中身が変われば手元とのずれを数え直す。
   func testTheDriftFollowsThePullRequestAfterWatchingAgain() throws {
     let pullRequest = try watchAnOpenPullRequest()
     let root = RootFiles.shared(for: repo.root)
@@ -58,8 +50,6 @@ extension BranchPullRequestTests {
     XCTAssertTrue(root.isResolved, "前提: 根のサービスは持ったまま")
   }
 
-  /// 浅いクローンでは、手元の HEAD と PR の先頭のマージベースが手元で求まっても、ずれを数にせず、違うとだけ持つ。浅く
-  /// なくなれば、次に PR の中身を読み直したときに数える。
   func testADriftInAShallowCloneIsOnlyADifferenceUntilItIsUnshallowed() throws {
     let bare = repo.addOrigin()
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
@@ -84,7 +74,6 @@ extension BranchPullRequestTests {
     pumpMain(until: { pullRequest.drift == .diverged(ahead: 1, behind: 0) }, "浅くなくなれば数える")
   }
 
-  /// 浅くないリポジトリでは、PR の先頭が手元の HEAD と共通の祖先を持たなくても、それぞれにしか無いコミットの数を出す。
   func testADriftWithoutACommonAncestorIsCounted() throws {
     XCTAssertTrue(repo.git(["switch", "-q", "--orphan", "unrelated"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-q", "--allow-empty", "-m", "unrelated"]).isSuccess)
@@ -96,7 +85,6 @@ extension BranchPullRequestTests {
       "手元の 2 つと PR の 1 つ")
   }
 
-  /// `revision` のコミット。
   private func commit(_ revision: String) throws -> String {
     let output = repo.git(["rev-parse", revision])
     XCTAssertTrue(output.isSuccess)

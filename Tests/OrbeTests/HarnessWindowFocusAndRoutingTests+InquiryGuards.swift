@@ -6,13 +6,7 @@ import XCTest
 
 @testable import Orbe
 
-/// SwiftUI `.textSelection(.enabled)`（`NSTextView` 非準拠の `NSView`）に相当する公開 `NSAccessibility`
-/// 選択判定・0→1 遅延着地の第 2 ガード中止（待機中のテキスト選択開始・問い合わせ解消）・および確認カード側
-/// ボタン操作（許可クリック・質問主ボタン・`JSON` トグル・自動許可・発生元遷移）での空・非変換最小入力欄の
-/// 同期退避折りたたみを守る。
 extension HarnessWindowFocusAndRoutingTests {
-  /// `NSTextView` 非準拠の `NSView` が `NSAccessibility` で非空選択を返すときは 0→1 自動フォーカスと
-  /// `⌃C` 中断を抑止して選択を保護し、選択解除後の空選択残留時は自動フォーカスと `⌃C` 中断を阻害しない。
   func testNonTextViewAccessibleSelectionBlocksArrivalAndCtrlCWhileEmptyResidualPasses() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, _, body, stream, hub) = (
@@ -27,7 +21,6 @@ extension HarnessWindowFocusAndRoutingTests {
     body.hostView.addSubview(axView)
     defer { axView.removeFromSuperview() }
 
-    // 1. accessibilitySelectedTextRanges() が非空 → 0→1 自動フォーカスで選択を奪わない。
     axView.reportedRanges = [NSValue(range: NSRange(location: 2, length: 5))]
     window.makeFirstResponder(axView)
     hub.submitHuman("!permission ax-ranges")
@@ -42,7 +35,6 @@ extension HarnessWindowFocusAndRoutingTests {
     pumpMain(until: { stream.inquiries.isEmpty && !hub.hasRunningTurn }, timeout: Support.timeout)
     _ = try awaitComposerLanding(stream: stream, window: window, "1 件目解消後に入力欄再マウントを完了")
 
-    // 2. ranges == nil かつ accessibilitySelectedTextRange() 非空 → 選択保護。
     axView.reportedRanges = nil
     axView.reportedRange = NSRange(location: 0, length: 4)
     window.makeFirstResponder(axView)
@@ -58,7 +50,6 @@ extension HarnessWindowFocusAndRoutingTests {
     pumpMain(until: { stream.inquiries.isEmpty && !hub.hasRunningTurn }, timeout: Support.timeout)
     _ = try awaitComposerLanding(stream: stream, window: window, "2 件目解消後に入力欄再マウントを完了")
 
-    // 3. 選択解除後の空選択残留 → 0→1 自動フォーカスが通り、通常稼働中の ⌃C も非選択なら中断する。
     axView.reportedRanges = []
     axView.reportedRange = NSRange(location: 0, length: 0)
     window.makeFirstResponder(axView)
@@ -74,16 +65,11 @@ extension HarnessWindowFocusAndRoutingTests {
     try verifyAccessibleSelectionCtrlC(env: env, axView: axView)
   }
 
-  /// 0→1 到着時に自動着地が保留されたあと、マウント／オーバーレイ閉鎖までの間にテキスト選択が開始された場合、
-  /// または問い合わせが解消した場合は、着地直前の第 2 ガードで自動着地が中止される。
   func testDelayedAutoDockLandingSecondGuardAbortsOnSelectionOrResolution() throws {
     try verifyPendingDockMountSecondGuardAbortsOnSelection()
     try verifyOverlayPendingSecondGuardAbortsOnResolution()
   }
 
-  /// 空かつ非変換の最小入力欄が開いている状態で確認カード側の各ボタン操作（`JSON` トグル・発生元遷移・
-  /// 許可クリック・質問主ボタン最終送信・自動許可リンク）を行うと最小入力欄が同期退避して畳まれ、
-  /// 下書きがある間は畳まれない。
   func testCardButtonActionsCollapseEmptyMinimalComposerAndPreserveNonEmptyDraft() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: true)
     let (wc, _, _, _, stream, _) = (
@@ -102,8 +88,6 @@ extension HarnessWindowFocusAndRoutingTests {
       env: env, advanceClock: { clock += $0 })
   }
 
-  /// 展開済みの「その他（自由入力）」欄へ直接フォーカスが移った場合（マウスクリック相当）も、
-  /// 空かつ非変換の最小入力欄を自動で畳み、下書きあり・IME 変換中は畳まない。
   func testDirectDockOtherFocusCollapsesEmptyMinimalComposerAndKeepsDraftOrComposition() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, _, body, stream, hub) = (
@@ -134,20 +118,17 @@ extension HarnessWindowFocusAndRoutingTests {
       timeout: Support.timeout)
     let dockOther = try XCTUnwrap(stream.focusCoordinator.dockOtherTextView)
 
-    // 対照 1: 下書きあり最小入力欄から展開済みその他欄へ直接移っても畳まない。
     try expandMinimalComposer(text: "残す下書き", stream: stream, window: window)
     window.makeFirstResponder(dockOther)
     XCTAssertTrue(stream.showsComposerInput, "下書きありでは直接 .dockOther 遷移でも畳まない")
     XCTAssertEqual(stream.composer.draft, "残す下書き")
 
-    // 対照 2: IME 変換中の空最小入力欄から直接移っても畳まない。
     try expandMinimalComposer(text: "", stream: stream, window: window)
     stream.composer.setComposing(true)
     window.makeFirstResponder(dockOther)
     XCTAssertTrue(stream.showsComposerInput, "IME 変換中は直接 .dockOther 遷移でも畳まない")
     stream.composer.setComposing(false)
 
-    // 空かつ非変換の最小入力欄から展開済みその他欄へ直接移ると自動で畳まれ、焦点と ownsKeyRouting を保つ。
     try expandMinimalComposer(text: "", stream: stream, window: window)
     window.makeFirstResponder(dockOther)
     XCTAssertFalse(stream.showsComposerInput, "展開済みその他欄への直接遷移で空の最小入力欄を畳む")
@@ -156,8 +137,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === dockOther, "アンマウント後もその他欄の焦点を保つ")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
   }
-
-  // MARK: - Helpers
 
   private func verifyPendingDockMountSecondGuardAbortsOnSelection() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
@@ -173,7 +152,6 @@ extension HarnessWindowFocusAndRoutingTests {
     body.hostView.addSubview(axView)
     defer { axView.removeFromSuperview() }
 
-    // 確認ドック未マウントの同期ターンで 0→1 到着（保留）→ レイアウト前にテキスト選択開始 → マウント後第 2 ガードで中止。
     window.makeFirstResponder(composer)
     let perm = HarnessInquiry(
       id: "delayed-sel", sessionId: "s1",
@@ -206,7 +184,6 @@ extension HarnessWindowFocusAndRoutingTests {
     }
     _ = try awaitMountedComposer(stream: stream, window: window)
 
-    // オーバーレイ開中に 0→1 到着（保留）→ 待機中に問い合わせが解消 → 閉鎖時は自動着地を中止し入力欄へ着地。
     wc.showSettingsPalette()
     XCTAssertEqual(wc.model.overlay, .settingsPalette)
     hub.submitHuman("!permission delayed-resolve-abort")
@@ -268,7 +245,6 @@ extension HarnessWindowFocusAndRoutingTests {
       until: { stream.inquiries.count == 3 && stream.sessions.contains { $0.id == p1.sessionId } },
       timeout: Support.timeout)
 
-    // 1. 対照: 下書きあり最小入力欄では JSON トグル・発生元遷移しても畳まない。
     let dock = try awaitMountedDockFocus(stream: stream, window: window)
     stream.inquiryDock.selectInquiry(forSession: p1.sessionId)
     let p1Id = try XCTUnwrap(stream.inquiryDock.activeInquiryId)
@@ -278,7 +254,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(stream.showsComposerInput, "下書きがある間は確認カード操作で最小入力欄を畳まない")
     XCTAssertEqual(stream.composer.draft, "残す下書き")
 
-    // 2. 空・非変換の最小入力欄: JSON トグル・発生元遷移・許可クリック・質問主ボタンで同期退避しつつ畳まれる。
     try expandMinimalComposer(text: "", stream: stream, window: window)
     stream.inquiryDock.togglePermissionRawInput()
     assertSynchronouslyEvacuatedToDock(
@@ -301,7 +276,6 @@ extension HarnessWindowFocusAndRoutingTests {
       "許可ボタンクリック送信で空の最小入力欄を同期退避して畳む")
     pumpMain(until: { stream.inquiries.count == 2 }, timeout: Support.timeout)
 
-    // 質問主ボタンの最終送信でも空の最小入力欄を同期退避して畳み、残る 2 件目で確認カード単体を保つ。
     stream.inquiryDock.selectInquiry(forSession: "s1")
     let qId = try XCTUnwrap(stream.inquiryDock.activeInquiryId)
     XCTAssertTrue(stream.inquiryDock.activeInquiry?.isPermission == false)
@@ -364,8 +338,6 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 }
 
-/// SwiftUI `.textSelection(.enabled)`（`AppKitTextInteractionView`）と同様に `NSTextView` 非準拠で
-/// 公開 `NSAccessibility` 選択範囲 API を実装するテスト用ビュー。
 private final class AccessibleSelectionViewFake: NSView {
   var reportedRanges: [NSValue]? = []
   var reportedRange = NSRange(location: 0, length: 0)

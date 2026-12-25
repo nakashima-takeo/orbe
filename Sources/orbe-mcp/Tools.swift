@@ -1,10 +1,5 @@
 import Foundation
 
-// MCP に露出するツール定義（名前＝control のメソッド名）。description は AI が読む唯一の説明なので、
-// 使い分け（prompt_agent と send_text）・意味（ready:false・truncated）・導出手順（session_log →
-// restore_sessions）をここに持つ。main.swift（stdio ループ・control 転送）から分離し、ツールを足す
-// ときに触るのはこのファイルと `Tools+*.swift` だけにする。
-
 func obj(_ pairs: [(String, Any)]) -> [String: Any] { Dictionary(uniqueKeysWithValues: pairs) }
 func strProp(_ desc: String) -> [String: Any] { ["type": "string", "description": desc] }
 func intProp(_ desc: String) -> [String: Any] { ["type": "integer", "description": desc] }

@@ -2,19 +2,15 @@ import AppKit
 import OrbeEditorCore
 import WebKit
 
-/// 整形表示の殻のページ——同梱の資源（`rendered-view/`）・配色・読み込みの規則。中身の差し替えは、文書のスクリプトが触れない
-/// 領域（`world`）で動く Orbe のスクリプトが行う。
 @MainActor
 struct RenderedPage {
   static let scheme = "orbe-rendered"
   static let url = URL(string: "\(scheme)://rendered/")!
   static let world = WKContentWorld.world(name: "orbe-rendered")
 
-  /// Orbe のスクリプト（読み込む順）。
   let script: String
   private let resources: [String: (data: Data, type: String)]
 
-  /// 同梱物の根 `root` から読む。資源が 1 つでも無ければ nil。
   init?(root: URL?) {
     guard let directory = root?.appendingPathComponent("rendered-view", isDirectory: true) else {
       return nil
@@ -38,10 +34,6 @@ struct RenderedPage {
 
   func resource(at path: String) -> (data: Data, type: String)? { resources[path] }
 
-  // MARK: - 読み込みの規則
-
-  /// すべての読み込みを止め、殻のページとその CSS・文書の絵・手元の画像・`https` の画像だけを、それぞれの種別に限って通す。
-  /// `https` の要求には Cookie を付けない。
   static let rules = """
     [{"trigger": {"url-filter": ".*"}, "action": {"type": "block"}},
      {"trigger": {"url-filter": "^\(scheme)://rendered/$", "resource-type": ["document"]},
@@ -58,7 +50,6 @@ struct RenderedPage {
      {"trigger": {"url-filter": "^https://"}, "action": {"type": "block-cookies"}}]
     """
 
-  /// コンパイルした読み込みの規則。WebKit がコンパイルの結果をファイルに書くので、置き場を state ディレクトリに作る。
   static func compiledRules() async throws -> WKContentRuleList {
     guard
       let directory = StateDir.base()?
@@ -72,9 +63,6 @@ struct RenderedPage {
     return list
   }
 
-  // MARK: - 配色と寸法
-
-  /// 配色と寸法の CSS の変数（明暗の両方）。
   private static var theme: String {
     """
     :root { \(metrics) \(colors(.aqua)) }

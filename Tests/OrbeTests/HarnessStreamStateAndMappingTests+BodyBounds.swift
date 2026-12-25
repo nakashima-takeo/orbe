@@ -3,11 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `BodyBuilder` のテキスト予算・累積走査上限・`appendJoinedTitles`・巨大質問／ツール内容の
-/// 早期打ち切り、`fallback` 孤立矢印防止、および `HarnessStreamSessionSummary.model` 無害化を守る。
 extension HarnessStreamStateAndMappingTests {
-  /// `BodyBuilder` のテキスト予算枯渇・累積走査上限、および巨大配列
-  /// （`options`/`tools`/`questions`/`tool.content`）の早期打ち切りを守る。
   func testBodyBuilderTruncatedExhaustionHugeArrayCutoffAndFallbackArrow() throws {
     let sessions = [makeSummary(id: "s1", seq: 1, parentId: nil, state: .working)]
     let ctx = makeMapperContext(sessions: sessions)
@@ -19,8 +15,6 @@ extension HarnessStreamStateAndMappingTests {
     try assertToolContentCutoffAndDiffPathContinuation(sessions: sessions)
   }
 
-  /// `HarnessStreamSessionSummary.model` は初期化時に一元無害化され、空落ち時は `nil` となり、
-  /// パンくずメタへ危険文字や孤立スラッシュを流さない。
   func testSessionSummaryModelSanitizesAtInitAndDropsBlankToNil() throws {
     let dirty = HarnessStreamSessionSummary(
       id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
@@ -54,7 +48,6 @@ extension HarnessStreamStateAndMappingTests {
     context ctx: HarnessStreamEntryMapper.Context
   ) throws {
     let maxBytes = HarnessStreamEntryMapper.maxBodyTextBytes
-    // 1. マルチバイト切り詰め後に 1B の端数が残っても後続テキストブロックを混入させない。
     let multiOver = String(repeating: "あ", count: maxBytes / 3 + 1)
     let multiTool = HarnessToolEntry(
       id: "tm", title: "multi", kind: nil, status: .completed,
@@ -65,7 +58,6 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(multiLog.bodyBlocks.count, 2, "マルチバイト切り詰め後は後続テキストを受け入れない")
     XCTAssertEqual(multiLog.bodyBlocks.last, .detailLine(.key(.harnessLogBodyTruncated)))
 
-    // 2. 末尾 \n 除去でバイト・行の両予算に余白が残っても、切り詰め後の後続テキストを混入させない。
     let newlineEdge = String(repeating: "a", count: maxBytes - 1) + "\nZ"
     let nlTool = HarnessToolEntry(
       id: "tn", title: "nl", kind: nil, status: .completed,
@@ -79,7 +71,6 @@ extension HarnessStreamStateAndMappingTests {
 
   private func assertBodyBuilderCumulativeScanCapAndExactBoundary() {
     let scanCap = HarnessStreamEntryMapper.maxBodyScanScalars
-    // 1. 60 ブロック分割の U+007F 連打で累積走査上限に到達したら後続を O(1) 遮断する。
     var noisyBuilder = HarnessStreamEntryMapper.BodyBuilder()
     let chunk = String(repeating: "\u{007F}", count: 10_000)
     for _ in 0..<60 {
@@ -90,7 +81,6 @@ extension HarnessStreamStateAndMappingTests {
       noisyBuilder.build(), [.detailLine(.key(.harnessLogBodyTruncated))],
       "60 ブロック分割の無視スカラ連打でも累積走査上限到達後は後続を遮断し省略通知のみ残す")
 
-    // 2. ちょうど上限を使い切った時点では truncated を立てず、次非空ブロックでのみ truncated にする。
     let half = String(repeating: "\u{007F}", count: scanCap / 2)
     var exactBuilder = HarnessStreamEntryMapper.BodyBuilder()
     exactBuilder.appendCode(half)
@@ -109,7 +99,6 @@ extension HarnessStreamStateAndMappingTests {
   }
 
   private func assertAppendJoinedTitlesEarlyCutoffWithCountingSequence() {
-    // 1. limit 打ち切り: 累積スカラが limit に達した時点で Sequence 読出を止める。
     let limitSeq = CountingStringSequence(count: 500) { "item-\($0)" }
     var limitBuilder = HarnessStreamEntryMapper.BodyBuilder()
     limitBuilder.appendJoinedTitles(limitSeq, key: .harnessLogDetailTools, limit: 20)
@@ -118,14 +107,12 @@ extension HarnessStreamStateAndMappingTests {
       limitBuilder.build(),
       [.detailLine(.formatString(.harnessLogDetailTools, "item-0, item-1, item"))])
 
-    // 2. maxItems 打ち切り: 空文字連打で文字数が増えなくても max(limit * 2, 64) で打ち切る。
     let maxItemsSeq = CountingStringSequence(count: 500) { _ in "\u{0007}" }
     var maxItemsBuilder = HarnessStreamEntryMapper.BodyBuilder()
     maxItemsBuilder.appendJoinedTitles(
       maxItemsSeq, key: .harnessLogDetailTools, separator: "", limit: 20)
     XCTAssertEqual(maxItemsSeq.counter.reads, 65, "maxItems (64) 超の読出で早期打ち切りする")
 
-    // 3. !canAcceptBlock 打ち切り: ブロック上限到達後は 1 要素も読まずに省略通知を立てる。
     let fullSeq = CountingStringSequence(count: 500) { "tool-\($0)" }
     var fullBuilder = HarnessStreamEntryMapper.BodyBuilder()
     for idx in 0..<HarnessStreamEntryMapper.maxBodyBlocks {
@@ -184,7 +171,6 @@ extension HarnessStreamStateAndMappingTests {
   private func assertHugeQuestionsBoundariesAndPreJoinCutoff(
     context ctx: HarnessStreamEntryMapper.Context
   ) throws {
-    // 1. 単一質問 600 選択肢: 400 行上限で打ち切り、省略通知を付ける。
     let opts600 = (0..<600).map { HarnessUserQuestionOption(label: "O\($0)", description: "d") }
     let singleHuge = HarnessUserQuestion(
       question: "Q0", header: "H0", options: opts600, multiSelect: false)
@@ -202,7 +188,6 @@ extension HarnessStreamStateAndMappingTests {
       XCTFail("先頭は prose ブロックが期待される")
     }
 
-    // 2. 400 行ちょうど＋末尾空質問では偽省略通知を出さず、末尾非空質問でのみ省略通知を付ける。
     let exactOpts = (0..<(HarnessStreamEntryMapper.maxBodyTextLines - 2)).map {
       HarnessUserQuestionOption(label: "E\($0)", description: "")
     }
@@ -228,7 +213,6 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(withNonEmptyTail.bodyBlocks.count, 2)
     XCTAssertEqual(withNonEmptyTail.bodyBlocks.last, .detailLine(.key(.harnessLogBodyTruncated)))
 
-    // 3. 巨大 options の結合前バイト上限・走査上限打ち切り（#3）。
     try assertAskUserLargeOptionsPreJoinCutoff(context: ctx)
   }
 

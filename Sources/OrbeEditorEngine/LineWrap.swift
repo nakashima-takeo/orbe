@@ -2,26 +2,12 @@ import CoreText
 import Foundation
 import OrbeEditorCore
 
-/// 行の折り返しの規則（純関数）。行の描く単位の列（`LineShaper.display` の後）を、字ごとの幅の足し算で段に分ける。字の幅は
-/// 字ごとの字体と幅の表（`GlyphFonts`）の幅で、タブは段の頭から数えた次のタブ位置まで、書式文字の箱は箱の幅、打ち切った行の
-/// 末尾の印は途中で分けない 1 字として数える。計算するのは main だけで、結果は縦の並びに載る。
-///
-/// 段を分けてよい位置は VS Code の既定（`wordWrapBreakBeforeCharacters`・`wordWrapBreakAfterCharacters` と、和文の字の
-/// 前後）と同じ決め方で、空白の前では分けない。違いは 2 つ。前後で分けてよい字の表を和文の字の範囲より先に引くこと——小書きの
-/// かなと長音は、その後ろでだけ分けてよい字なので、行頭に来ない。和文として扱う範囲を広げたこと（→ `kinds`）。分けてよい
-/// 位置が無いまま幅を越えたら、書記素の境で分ける。
-/// どの段にも書記素が 1 つは入る。
 enum LineWrap {
-  /// 折り返しの寸法。
   struct Metrics {
     let font: CTFont
-    /// 折り返しの幅（pt）。
     let width: CGFloat
-    /// タブの刻み（pt）。
     let tabWidth: CGFloat
-    /// ASCII の字の幅（`GlyphFonts.asciiWidths`）。
     let ascii: [CGFloat]
-    /// 打ち切った行の末尾の印の幅（打ち切った単位の数から。印の前の空きを含む）。
     let omittedWidth: (Int) -> CGFloat
 
     init(
@@ -36,25 +22,17 @@ enum LineWrap {
     }
   }
 
-  /// 字の種類（VS Code の `CharacterClass`）。
   enum Kind {
     case none
-    /// その前で分けてよい字（開き括弧など）。
     case before
-    /// その後ろで分けてよい字（空白・閉じ括弧・句読点・小書きのかななど）。
     case after
-    /// 和文の字（漢字・かな・全角の字）。
     case ideographic
   }
 
-  /// 前の折り返しを引き継ぐ手がかり——編集の前の折り返し `old` と、編集の始まり（その前の単位は編集で変わらない）。段を頭から
-  /// 決めるとき、結果は段の始まりの位置とその後ろの単位だけで決まる。そのため、終わりを決めるのに編集の始まりより前だけを
-  /// 読んだ段は、そのまま引き継げる。
   struct Resume: Sendable {
     let old: WrappedLine
     let edited: ShownOffset
 
-    /// 引き継ぐ頭の段（行の頭から続く、終わりを決めるのに編集の始まりより前だけを読んだ段）。字下げが変われば引き継がない。
     func kept(indent: Float) -> WrappedLine {
       guard old.indent == indent else { return WrappedLine(starts: [], indent: indent, ends: []) }
       let kept = old.ends.firstIndex { $0 >= edited } ?? old.ends.count
@@ -63,8 +41,6 @@ enum LineWrap {
     }
   }
 
-  /// 行を折り返す。1 段に収まれば nil。`resuming` があれば、編集の前の折り返しから変わらない頭の段を引き継ぎ、その後ろ
-  /// だけを決め直す（長い行の行末で打つとき、行の全部を読み直さない）。
   static func wrap(
     _ shown: LineShaper.Displayed, _ metrics: Metrics, resuming: Resume? = nil
   ) -> WrappedLine? {
@@ -77,8 +53,6 @@ enum LineWrap {
       isASCII(units, besides: boxes.count) ? nil : GlyphFonts.glyphs(units, font: metrics.font)
     let tab = metrics.tabWidth
     var nextBox = 0
-    /// 単位 `index` で始まる字の幅（字の続きの単位なら nil）。`x` は段の頭からの位置（タブの幅を決める）。箱の位置の
-    /// 単位は U+FFFC なので、箱を引くのはその単位だけ。
     func advance(_ index: Int, at x: CGFloat) -> CGFloat? {
       let unit = units[index]
       if unit == 0x09 { return tabAdvance(at: x, tab) }
@@ -112,8 +86,6 @@ enum LineWrap {
       if index > segment, x + w > limit {
         let cut = opportunity ?? index
         result.starts.append(ShownOffset(cut))
-        // 読んだのは、幅を越えた字（書記素）まで。打ち切った行の末尾の印で越えたら、印の幅は打ち切った単位の数で決まり、
-        // 行のどこを編集しても変わりうるので、行の終わり（打ち切った単位を含む）まで読んだ。
         var end = index + 1
         while end < count, advance(end, at: 0) == nil { end += 1 }
         result.ends.append(ShownOffset(isMark ? count + shown.omitted : end))
@@ -131,8 +103,6 @@ enum LineWrap {
     return result.starts.isEmpty ? nil : result
   }
 
-  /// 位置 `index` の箱の幅（箱が無ければ nil）。`next` は次に引くはずの箱の番号——位置は前から順に読むので、多くは
-  /// 探さずに当たる。
   private static func boxWidth(
     at index: Int, _ boxes: [LineShaper.Box], next: inout Int, _ ascii: [CGFloat]
   ) -> CGFloat? {
@@ -143,8 +113,6 @@ enum LineWrap {
     return LineShaper.boxWidth(boxes[found].unit, ascii: ascii)
   }
 
-  /// 箱（`boxes` 個）のほかは ASCII の字とタブだけの列か——箱の位置の単位は U+FFFC で、列の U+FFFC がどれも箱なら、
-  /// 字ごとの字体と幅の表を引かずに幅が決まる。
   static func isASCII(_ units: ContiguousArray<UInt16>, besides boxes: Int) -> Bool {
     var marks = 0
     for unit in units {
@@ -157,12 +125,10 @@ enum LineWrap {
     return marks == boxes
   }
 
-  /// 段の頭から `x` の所のタブの幅——次のタブ位置（刻み `tab` の倍数で、`x` より右）まで。
   static func tabAdvance(at x: CGFloat, _ tab: CGFloat) -> CGFloat {
     tab > 0 ? (floor(x / tab + 1e-6) + 1) * tab - x : 0
   }
 
-  /// ASCII の字とタブだけの行で、1 段に収まる。
   static func fitsASCII(_ units: some Collection<UInt16>, _ metrics: Metrics) -> Bool {
     var x: CGFloat = 0
     let tab = metrics.tabWidth
@@ -179,7 +145,6 @@ enum LineWrap {
     return true
   }
 
-  /// 続きの段の字下げ——行頭の空白（空白とタブ）の幅。空白でない字が無い行と、折り返しの幅の半分を超える字下げは 0。
   private static func indentWidth(
     _ units: ContiguousArray<UInt16>, advance: (Int, CGFloat) -> CGFloat?, width: CGFloat
   ) -> Float {
@@ -193,7 +158,6 @@ enum LineWrap {
     return 0
   }
 
-  /// `previous` の字の後ろ、`unit`（種類 `kind`）の字の前で分けてよいか（VS Code の `canBreak`。`wordBreak` は `normal`）。
   static func canBreak(after previous: Kind, before unit: UInt16, _ kind: Kind) -> Bool {
     guard unit != 0x20 else { return false }
     return (previous == .after && kind != .after) || (previous != .before && kind == .before)
@@ -201,7 +165,6 @@ enum LineWrap {
       || (kind == .ideographic && previous != .before)
   }
 
-  /// 単位 `index` で始まる字の種類（字の最初の符号点で決める）。
   static func kind(_ units: ContiguousArray<UInt16>, at index: Int) -> Kind {
     let unit = units[index]
     if UTF16.isLeadSurrogate(unit), index + 1 < units.count,
@@ -213,10 +176,8 @@ enum LineWrap {
     return kind(of: unit)
   }
 
-  /// BMP の字 `unit` の種類。
   static func kind(of unit: UInt16) -> Kind { kinds[Int(unit)] }
 
-  /// BMP の字の種類の表。前後で分けてよい字の表を、和文の字の範囲より先に引く。
   private static let kinds: [Kind] = {
     var table = [Kind](repeating: .none, count: 0x10000)
     for range in [
@@ -230,17 +191,13 @@ enum LineWrap {
     return table
   }()
 
-  /// その後ろで分けてよい字（VS Code 1.148 の `wordWrapBreakAfterCharacters` の既定）。
   static let breakAfter =
     " \t})]?|/&.,;¢°′″‰℃、。｡､￠，．：；？！％・･ゝゞヽヾーァィゥェォッャュョヮヵヶぁぃぅぇぉっゃゅょゎゕゖㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ々〻ｧｨｩｪｫｬｭｮｯｰ”〉》」』】〕）］｝｣"
 
-  /// その前で分けてよい字（VS Code 1.148 の `wordWrapBreakBeforeCharacters` の既定）。
   static let breakBefore = "([{‘“〈《「『【〔（［｛｢£¥＄￡￥+＋"
 }
 
 extension LineWrap {
-  /// 本文 `text` の連続する行 `rows` の折り返し（1 段に収まる行は nil）。行の頭を 1 度にまとめて読み、ASCII の字とタブだけで
-  /// 1 段に収まる行は、描く単位の列を作らずに決める。`resuming` は、行 1 つを折り返し直すときの、前の折り返しの手がかり。
   static func wrap(
     rows: Range<Int>, in text: TextRope, _ metrics: Metrics, resuming: Resume? = nil
   ) -> [WrappedLine?] {

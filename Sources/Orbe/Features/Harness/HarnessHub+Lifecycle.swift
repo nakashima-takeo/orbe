@@ -16,7 +16,6 @@ extension HarnessHub {
     return hub
   }
 
-  /// 指定 ID は正規大文字 UUID へ正規化し、未指定なら新規採番する。
   static func newConversationId(_ raw: String?) throws -> String {
     guard let raw else { return UUID().uuidString }
     guard let canonical = HarnessConversationPersistence.canonicalUUIDString(raw) else {
@@ -40,7 +39,6 @@ extension HarnessHub {
       title: "",
       createdAt: now,
       updatedAt: now,
-      // ジョブの会話は、指示文を配信する前にもタブに開けるので、接続した時点で保存する。
       isMaterialized: options.origin == .job,
       recorderAttached: options.store != nil,
       sessionSeq: 1,
@@ -83,7 +81,6 @@ extension HarnessHub {
     return hub
   }
 
-  /// 構造のみを検証し、役割の存在・有効性は検証しない（親の役割は接続時に解決する）。
   static func makeResumed(
     saved: HarnessSavedConversation,
     options: HarnessHubResumeOptions
@@ -167,7 +164,6 @@ extension HarnessHub {
     notify(.sessionsChanged)
   }
 
-  /// 親の今の CLI が、まだ指示を受け取っていないか。受け取るまでは CLI に記録が無く、再開できない。
   private static func isUnprompted(_ session: HarnessSavedSession) -> Bool {
     guard session.parentId == nil else { return false }
     var hasHandedOff = false

@@ -1,10 +1,7 @@
 import SwiftUI
 
-/// 1 セッション分の履歴と進行中出力を独立描画するビュー（パンくず・バナー・入力欄に非依存）。
 struct HarnessSessionStreamView: View {
-  /// 先頭の余白の ID。`⌘↑` / `Home` のターゲット。
   static let topAnchorId = "__harness_stream_top_anchor__"
-  /// 末尾固定アンカーの ID。すべての下端追従・`↓ 最新へ` ジャンプの共通ターゲット。
   static let bottomAnchorId = "__harness_stream_bottom_anchor__"
 
   let data: HarnessSessionStreamData
@@ -26,7 +23,6 @@ private struct HarnessSessionScrollContentView: View {
   @Environment(\.localization) private var localization
   @Environment(\.harnessTextMetrics) private var textMetrics
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  /// 下端到達の最新実測値と、明示的な下端追従・レイアウト確定・手動スクロールの調停。
   @State private var bottomReach = BottomReachLatch()
 
   var body: some View {
@@ -128,7 +124,6 @@ private struct HarnessSessionScrollContentView: View {
       data.onUserScrollStart()
       data.onNearBottomChange(atBottom)
     }
-    // 収束中の下端外は行の高さの確定によるもので、利用者の離脱ではない。
     guard !bottomReach.isConvergingToBottom else { return }
     if isUser, !atBottom {
       data.onBottomPinChange(false)
@@ -293,9 +288,6 @@ private struct HarnessSessionScrollContentView: View {
     }
   }
 
-  /// レイアウト更新（`onScrollGeometryChange`）の最中にビューポート縮小を検知したときの追従。
-  /// 進行中のレイアウトパス内では `scrollTo` の反映が次フレームへ回るため、先に保留を立てて
-  /// 一時的な離脱誤報告を抑止しつつ、次のメインターンで `followBottomAnchor` を確定実行する。
   private func followBottomAnchorAfterViewportShrink(_ proxy: ScrollViewProxy) {
     bottomReach.isSettlingBottomFollow = true
     bottomReach.settleGeneration &+= 1
@@ -317,9 +309,6 @@ private struct HarnessSessionScrollContentView: View {
     }
   }
 
-  /// 明示的な非アニメーション下端追従。レイアウト伸長による一時的な `atBottom = false` を
-  /// 次ランループ描画後まで保留し、最下部へ追従済みなら離脱誤判定（チラつき）を出さない。
-  /// 末尾進行中行の高さがまだ 0 のときは高さ確定後にもう一度追従する。
   private func followBottomAnchor(_ proxy: ScrollViewProxy) {
     if liveStream.liveActivity.showsInline, bottomReach.liveInlineHeight <= 0 {
       bottomReach.awaitsLiveInlineAppear = true
@@ -342,7 +331,6 @@ private struct HarnessSessionScrollContentView: View {
 }
 
 extension HarnessSessionScrollContentView {
-  /// 親ハンドオフの境界線の直後に来る項目（境界線が上の余白を持つので、直後のユーザー発話は上の余白を詰める）。
   fileprivate static func idsFollowingHandoff(_ items: [HarnessStreamItem]) -> Set<String> {
     Set(
       zip(items, items.dropFirst()).compactMap { previous, next in

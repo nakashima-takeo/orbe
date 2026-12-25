@@ -4,9 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 未 `flush` なめらか送りの実効位置・`stopGlide` 後の `viewport` 復帰・クランプ後の再拡大回復・出発点保持・Reduce Motion 一本化。
 extension SurfaceStackGlideTests {
-  /// 未 `flush` のなめらかな送り中に上の区画や内部の高さが変わっても、`flush()` 前の `shownPosition` と `scroll(toX:)` が最新位置を読む。
   func testPendingGlideShownPositionAndScrollToXReflectResizesBeforeFlush() throws {
     let glided = try makeStack(longLine: true)
     let (stack, mid, b) = (glided.stack, glided.mid, glided.b)
@@ -17,7 +15,6 @@ extension SurfaceStackGlideTests {
     stack.flush()
     XCTAssertTrue(stack.place.scroll.measured(longestLine: 2000, version: nil))
 
-    // 1. 区画の頭への未 flush glide 中に上の区画が伸びたら、flush 前の shownPosition と scroll(toX:) が新位置を見る。
     stack.scroll(toSection: "b", motion: .smooth(glide))
     mid.height = 400
     stack.redrawZone(mid)
@@ -29,7 +26,6 @@ extension SurfaceStackGlideTests {
     XCTAssertEqual(stack.position.y, 2500, accuracy: 0.001, "scroll(toX:) が最新の上端で固定する")
     XCTAssertEqual(stack.position.x, 40, accuracy: 0.001)
 
-    // 2. 区画内部への未 flush glide 中に区画内部の差し込みが伸びても、flush 前の shownPosition が最新位置を返す。
     stack.scroll(toSection: "lead")
     stack.flush()
     b.surface.reveal(
@@ -43,7 +39,6 @@ extension SurfaceStackGlideTests {
       "flush 前でも内部伸び +100 を反映した shownPosition を返す")
   }
 
-  /// 静止状態から未 `flush` の glide だけを `stopGlide()` で破棄したとき、先行更新された面の `viewport` と見えている区画が現在位置へ戻る。
   func testStopGlideOnPendingOnlyGlideRefreshesSurfaceViewportAndSections() throws {
     let glided = try makeStack()
     let (stack, b) = (glided.stack, glided.b)
@@ -66,7 +61,6 @@ extension SurfaceStackGlideTests {
     XCTAssertEqual(b.surface.viewport, .empty)
   }
 
-  /// なめらかな送り中に下方区画の一時縮小で目的地がクランプされた後、再拡大で元の目的地へ回復する。
   func testRetargetGlideRecoversAfterLimitsShrinkAndExpand() throws {
     let glided = try makeStack()
     let (stack, lead, mid, b) = (glided.stack, glided.lead, glided.mid, glided.b)
@@ -81,14 +75,12 @@ extension SurfaceStackGlideTests {
       ], layout: StackLayout())
     stack.flush()
 
-    // b の上端 2200 を目的地にする（末尾に 600pt の tail があり初期 lastTop >= 2200）。
     stack.scroll(toSection: "b", motion: .smooth(glide))
     stack.flush()
     XCTAssertEqual(
       stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y, 2200, accuracy: 0.001,
       "前提: 初期はクランプされず 2200 が目的地")
 
-    // tail を縮めて lastTop を 2200 未満にする（ScrollPhysics の to.y がクランプされる）。
     let shortTail = BoxZone(height: 0)
     stack.updateSections(
       [
@@ -99,7 +91,6 @@ extension SurfaceStackGlideTests {
     let clamped = stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y
     XCTAssertLessThan(clamped, 2200, "前提: 縮小中は目的地が上限へクランプされる")
 
-    // まだ送り中に tail が再拡大すれば、committedY のクランプ値との差分から 2200 へ回復する。
     shortTail.height = 600
     stack.redrawZone(shortTail)
     stack.flush()
@@ -108,7 +99,6 @@ extension SurfaceStackGlideTests {
       "再拡大で元の目的地 2200 へ回復する")
   }
 
-  /// 末尾の未用意区画（`.space`）で初期クランプされた後に末尾が実体化して伸びると、本来の目的地へ回復する。
   func testRetargetGlideRecoversWhenTrailingSpaceExpandsAfterInitialClamp() throws {
     let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     stack.place.reduceMotion = false
@@ -125,14 +115,12 @@ extension SurfaceStackGlideTests {
       ], layout: StackLayout())
     stack.flush()
 
-    // target の上端は 1100 だが、全体 1400・見えている高さ 600 のため初期 lastTop = 800 でクランプされる。
     stack.scroll(toSection: "target", motion: .smooth(glide))
     stack.flush()
     XCTAssertEqual(
       stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y, 800, accuracy: 0.001,
       "前提: 末尾 .space が短いため初期目的地は 800 にクランプされる")
 
-    // 末尾区画が実体化して高さ 800 になれば lastTop = 1500 >= 1100 となり 1100 へ追従する。
     stack.updateSections(
       [StackSection(id: "tail", body: .picture(BoxZone(height: 800)))], layout: StackLayout())
     stack.flush()
@@ -141,7 +129,6 @@ extension SurfaceStackGlideTests {
       "末尾拡大で本来の目的地 1100 へ回復する")
   }
 
-  /// 未 `flush` のなめらかな送り中に現在表示中区画の先頭より上が伸びても、`pending.shift` が積まれて出発点がワープしない。
   func testKeepFirstVisibleLineShiftsOriginDuringPendingGlide() throws {
     let lines = (0..<80).map { "let r\($0) = \($0)" }.joined(separator: "\n")
     let opened = try open(lines, size: CGSize(width: 800, height: 400))
@@ -156,7 +143,6 @@ extension SurfaceStackGlideTests {
     let startY = stack.position.y
     XCTAssertGreaterThan(startY, 0, "前提: 先頭は 0 より下")
 
-    // 1 画面以内の行へなめらかに送る（未 flush）。
     surface.reveal(
       from: RowPosition(line: 25), to: RowPosition(line: 26), policy: .center,
       motion: .smooth(glide))
@@ -164,7 +150,6 @@ extension SurfaceStackGlideTests {
     XCTAssertLessThan(
       abs(targetBefore - startY), 400, "前提: 1 画面以内なので現在位置そのものが出発点になる")
 
-    // flush 前に現在見えている先頭（行 10）より上の差し込みを +100 伸ばす。
     topZone.height = 140
     surface.redrawZone(topZone)
     let beforeFlush = CACurrentMediaTime()
@@ -177,8 +162,6 @@ extension SurfaceStackGlideTests {
       accuracy: 0.001, "目的地も +100 追従する")
   }
 
-  /// `SurfacePlace.reduceMotion` が `PlaceMaterial` を通じて文書の形の俯瞰描画へ単一の源として届く——
-  /// `view` 未ロードの初期載置・`view` ロード後の別面差し替え・`true -> false` 載せ戻しの全経路で整合する。
   func testPlaceReduceMotionIsSingleSourceForDocumentOverview() throws {
     let size = CGSize(width: 800, height: 400)
     let first = try open(rows(200), size: size, placed: false)
@@ -187,7 +170,6 @@ extension SurfaceStackGlideTests {
     docStack.viewStateDidChange(
       size: size, scale: 2, space: FrameMaterial.defaultSpace, visible: false)
 
-    // (1) view 未ロードのまま reduceMotion = true → setSections で PlaceMaterial と描画結果へ反映される。
     docStack.place.reduceMotion = true
     docStack.setSections(
       [StackSection(id: 0, body: .surface(first.surface))], layout: StackLayout())
@@ -200,7 +182,6 @@ extension SurfaceStackGlideTests {
       thumbColor(try stackShot(docStack, at: 11), of: first.surface), [0, 0, 0],
       "view 未ロード経路でも reduceMotion == true で変化直後のコマにつまみが即描画される")
 
-    // (2) view ロード後に別面へ差し替えても reduceMotion == true が反映される。
     let view = docStack.place.view
     view.appearance = NSAppearance(named: .darkAqua)
     docStack.setSections(
@@ -214,8 +195,6 @@ extension SurfaceStackGlideTests {
       thumbColor(try stackShot(docStack, at: 21), of: second.surface), [0, 0, 0],
       "別面差し替え後も reduceMotion == true で変化直後のコマにつまみが即描画される")
 
-    // (3) true -> false へ戻して最初の面を載せ戻すと false が反映され、fadeIn により変化直後のコマは濃さ 0 になる。
-    // また面切替初回で OverviewPointer.written が初期化され、既定値の OverviewInput でも古い hovering を上書きできる。
     first.surface.write { $0.overview.hovering = true }
     first.surface.flush()
     docStack.place.reduceMotion = false
@@ -229,7 +208,6 @@ extension SurfaceStackGlideTests {
       first.surface.drawn.overview.hovering,
       "面切替初回の write が既定値でも抑止されず古い hovering を上書きする")
     _ = try stackShot(docStack, at: 30)
-    // t=30 の載せ戻しで位置変化が記録され、hideDelay（0.5s）後の t=31 でフェードアウト開始、fadeOut（0.8s）後の t=32 で消える。
     _ = try stackShot(docStack, at: 31)
     XCTAssertEqual(
       thumbColor(try stackShot(docStack, at: 32), of: first.surface), [0, 0, 0],
@@ -265,8 +243,6 @@ extension SurfaceStackGlideTests {
     return shot.rgb(bar.midX, bar.minY + geometry.sliderPosition + geometry.sliderLength / 2)
   }
 
-  /// 進行中の `.glide` がある状態で別区画への `.glide` を積んだ直後に後者区画が列から消えても、
-  /// 進行中の目的地へのリターゲット・保持と相対縦補正の合成が落ちないこと。
   func testRemovedPendingGlideSectionPreservesRunningGlideTargetAndDelta() throws {
     let glided = try makeStack()
     let (stack, lead, mid, b) = (glided.stack, glided.lead, glided.mid, glided.b)
@@ -281,12 +257,10 @@ extension SurfaceStackGlideTests {
       ], layout: StackLayout())
     stack.flush()
 
-    // b への .glide を開始。
     stack.scroll(toSection: "b", motion: .smooth(glide))
     stack.flush()
     XCTAssertTrue(stack.place.scroll.isGliding(at: CACurrentMediaTime()))
 
-    // 同一ターンで extra への .glide を積んでから extra を削除し、mid を +300 伸ばす（delta == 0）。
     stack.scroll(toSection: "extra", motion: .smooth(glide))
     mid.height = 400
     stack.redrawZone(mid)
@@ -304,7 +278,6 @@ extension SurfaceStackGlideTests {
       stack.place.scroll.peek(at: t1 + 1).position.y, 2500, accuracy: 0.001,
       "b の新しい上端 2500 へリターゲットされ glideTarget も保持される")
 
-    // 続けて同じ条件に adjustScroll(+32) が重なっても即時ワープへ落ちずアニメーション継続＋+32 合成。
     stack.setSections(
       [
         StackSection(id: "lead", body: .picture(lead)),

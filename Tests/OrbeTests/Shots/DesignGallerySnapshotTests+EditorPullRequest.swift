@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// PR のパネルの gallery。fixture は本物の git の場と、PR #131 を答える差し替えの出どころで、本体が概要の姿（デザインの見本と
-/// 同じ状態とスレッドの数。幅 1100 と、上のバーが PR の札を譲る幅 760）、左の列を閉じた姿、コミットの切り替え、
-/// StateHooks.swift を選んだ姿、その PR の diff のスレッド、自分のコメント（未送信のコメントのスレッドの
-/// 開いた姿と「編集」「削除」・畳んだ姿）と提案の枠のスレッド（幅 1100 と、畳んだ頭の要約が字を譲り、コメントの行の
-/// 左の並びが「編集」「削除」に譲る幅 660）、PR が無いとき・表示できないとき（gh が認証されていない）・問い合わせが失敗したときの本体と
-/// 左の列を dark / light で撮る。
 extension DesignGallerySnapshotTests {
   func renderEditorPullRequestSnapshots(dir: URL) throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -21,8 +15,6 @@ extension DesignGallerySnapshotTests {
     own.warmUp()
     pumpMain(until: { own.isReady }, "PR の中身と手元とのずれが揃う")
     own.openDiff()
-    // 範囲のスレッドは畳んで、畳んだ姿も撮る（1 行のスレッドは、開いた既定の姿のまま）。スレッドは、レビューの
-    // やりとりが届いてから置かれるので、絵の差し込みが出来るまで待つ。
     let range = { own.pane.diff?.comments?.zone(thread: "T_own_range") }
     pumpMain(
       until: { range() != nil && own.isDiffReady }, "PR の diff と、自分のコメントのスレッドが揃う")
@@ -53,7 +45,6 @@ extension DesignGallerySnapshotTests {
     }
   }
 
-  /// 本体が概要の姿（概要のスレッド）・左の列を閉じた姿・コミットの切り替えと、PR の diff とそのスレッド（既定のスレッド）。
   private func renderEditorPullRequestPanelSnapshots(dir: URL, queriesRoot: URL) throws {
     let size = NSSize(width: 1100, height: 640)
     let overview = try PrFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)

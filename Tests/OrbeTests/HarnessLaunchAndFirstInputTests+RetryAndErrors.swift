@@ -4,16 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 非選択新規ハーネス起動の即時起床、`HarnessTabBody.materialize()` の `.dormant` 専用化と `rebind` 消去、
-/// `retryHarnessConnect(for:)` の全分岐（`.dormant` ガード・`.saved`・`.failed`）と `.conversationNotFound` のドラフト待機、
-/// および `HarnessConnectFailure` の全種未導入分離・エラー詳細無害化契約を守る。
-///
-/// 壊れると何が起きるか。非選択起動タブが休眠のまま接続開始されない。遷移済みタブの `materialize()` で
-/// 未消費 `rebind` が再発火して稼働中ハブを壊す。接続失敗や `.fatal` からの再試行が動かない。
-/// 外部 ACP の制御文字・ANSI・過大エラーが UI 境界へ素通りし、全種未導入が `claude` 固定誤案内になる。
 extension HarnessLaunchAndFirstInputTests {
-  /// 非選択新規起動（`selects: false`）が選択を変えずに即起床・接続・`firstInput` 送信し、
-  /// `HarnessTabBody.materialize()` は `.dormant` 専用で遷移後は未消費 `rebind` を再発火させない。
   func testUnselectedFreshLaunchStartsImmediatelyAndMaterializeIsDormantOnly() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
@@ -58,8 +49,6 @@ extension HarnessLaunchAndFirstInputTests {
     assertMaterializeDormantOnlyAndClearsRebind(liveHub: hub)
   }
 
-  /// `retryHarnessConnect(for:)` の `.dormant` 抑止・`.saved` 失敗再試行・`.failed` 再試行、
-  /// および `loadAndBindConversation` の `.conversationNotFound` が接続せずドラフト待機になることを検証する。
   func testRetryHarnessConnectCoversDormantGuardSavedFailedAndMissingWaitsInDraft() throws {
     let savedId = UUID()
     let missingId = UUID()
@@ -86,7 +75,6 @@ extension HarnessLaunchAndFirstInputTests {
     let missingTab = wc.current.tabs[2]
     let missingBody = try XCTUnwrap(missingTab.harnessBody)
 
-    // 1. 未起床タブへの retryHarnessConnect は tab.activated ガードで no-op（.fresh でも開始しない）。
     XCTAssertFalse(savedTab.activated)
     wc.retryHarnessConnect(for: savedTab)
     nextTurn()
@@ -100,10 +88,8 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertFalse(savedBody.isConnecting, "tab.activated ガード単独で接続開始を抑止する")
     savedBody.binding = .dormant
 
-    // 2. .saved 失敗 → アダプタ設定後に retryHarnessConnect で .live 復帰。
     try verifySavedAndFatalRetry(tab: savedTab, body: savedBody, in: wc)
 
-    // 3. DB 未発見（.conversationNotFound）の休眠タブ選択 → 接続せず 0 ターン目ドラフトで待機する。
     wc.select(.tab(missingTab))
     pumpMain(until: { missingBody.draftConfig != nil }, ".conversationNotFound 後にドラフトへ着地する")
     XCTAssertEqual(missingBody.draftConfig?.kind, .claude, "直近の手動選択の CLI を初期値に使う")
@@ -117,8 +103,6 @@ extension HarnessLaunchAndFirstInputTests {
     let errorDescription: String?
   }
 
-  /// `HarnessConnectFailure.from(_:)` は全種未導入（`nil`）と特定種別未導入を区別し、
-  /// `.other` の ANSI・制御文字・Bidi・過大文字列を無害化＋上限化し、空落ち時は汎用文言へ落とす。
   func testHarnessConnectFailureDistinguishesNoAdapterAndSanitizesOtherErrors() {
     let noAdapter = HarnessConnectFailure.from(HarnessAdapterError.noAdapterInstalled)
     let claudeMissing = HarnessConnectFailure.from(HarnessAdapterError.adapterNotInstalled(.claude))
@@ -150,8 +134,6 @@ extension HarnessLaunchAndFirstInputTests {
       "無害化後に空文字へ落ちたら汎用失敗文言へフォールバックする")
   }
 
-  /// 外部 ACP の異常終了 `stderrTail`（`onTopSessionExited`）および `HarnessTabBody` への直接 `.fatal` 理由が、
-  /// 単一行・ANSI/OSC/制御文字/Bidi 除去・500 スカラー上限・空落ちフォールバック契約を統一して満たす。
   func testFatalExitAndTabBodySanitizeReasonAndFallbackWhenEmpty() throws {
     let registry = HarnessHubRegistry()
     defer { Support.shutdownAll(registry) }
@@ -186,7 +168,6 @@ extension HarnessLaunchAndFirstInputTests {
       assertSanitizedError(msg, forbiddenTokens: ["osc-fatal"], expectedTokens: ["赤異常", "bidi"])
     }
 
-    // HarnessTabBody 自身の .fatal 経路でも生テキスト無害化と空落ちフォールバックが独立して機能する。
     let directHub = try Support.awaitMain { try await registry.openNew(Support.makeOptions()) }
     let directId = try XCTUnwrap(UUID(uuidString: directHub.conversationId))
     let dirtyBody = HarnessTabBody(
@@ -213,8 +194,6 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertEqual(fallbackMessage, "ACP プロセスが終了しました。", "空落ち時は汎用文言へフォールバック")
   }
 
-  /// `WindowController.showSettingsPalette()` は初回 CLI 検出完了前の `hasResolvedCatalog == false` で
-  /// 検出中表示・確定抑止を維持し、開いたまま初回検出が完了すると候補一覧と `●` へ自動追随する。
   func testShowSettingsPalettePreservesPendingInitialDetectionUntilCatalogResolves() throws {
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
     let entered = DispatchSemaphore(value: 0)
@@ -254,7 +233,6 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertNil(wc.settingsStore.global[SettingKeys.defaultAgent], "検出待ち中は Enter 確定不可")
     XCTAssertEqual(palette.render.rows.map(\.enabled), [false])
 
-    // 設定パレット（.agent 面）を開いたまま初回検出完了 → 閉じ直さず自動追随する。
     release.signal()
     pumpMain(
       until: {
@@ -271,8 +249,6 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertTrue(palette.render.rows[agentRow].label.contains("harness"))
     wc.dismissPalette()
   }
-
-  // MARK: - Helpers
 
   private func assertSanitizedError(
     _ message: String,
@@ -337,7 +313,6 @@ extension HarnessLaunchAndFirstInputTests {
       id: UUID().uuidString, cwd: repo.root, workspaceId: UUID(), workspaceRootPath: repo.root,
       title: "saved", createdAt: now, updatedAt: now, closure: nil, sessions: [])
 
-    // 対の検証: 素の .dormant は materialize() で 1 回だけ発火する。
     var dormantCalls = 0
     let dormant = HarnessTabBody(
       conversationId: UUID(), cwd: repo.root, hostView: HarnessTabHostView(), binding: .dormant,
@@ -347,7 +322,6 @@ extension HarnessLaunchAndFirstInputTests {
     dormant.materialize()
     XCTAssertEqual(dormantCalls, 1, "対の検証: 素の .dormant は materialize() で 1 回だけ発火")
 
-    // .fresh に rebind を渡しても materialize() は発火しない。
     var nonDormantCalls = 0
     let fresh = HarnessTabBody(
       conversationId: UUID(), cwd: repo.root, hostView: HarnessTabHostView(), binding: .fresh(),
@@ -356,7 +330,6 @@ extension HarnessLaunchAndFirstInputTests {
     fresh.materialize()
     XCTAssertEqual(nonDormantCalls, 0, ".fresh は materialize() 対象外")
 
-    // beginConnectTask / applySavedConversation / attachHub / detachForClose は未消費 rebind を消去する。
     let actions: [(HarnessTabBody) -> Void] = [
       { $0.beginConnectTask { _ in Task { @MainActor in } } },
       { $0.applySavedConversation(saved) },

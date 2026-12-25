@@ -4,10 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 折り返した行の段の端へのキーと削除。壊れると、⌘← / ⌘→ を繰り返しても段の端から先へ進めない、⌘⌫ が上の段の字まで消す、
-/// 段の終わりまで選んだ後の ↓ が 1 段飛ぶ。
 extension SurfaceWrapTests {
-  /// ⌘← / ⌘→ は段の端へ動き、既に段の端に居れば文書の行の端へ進む。
   func testCommandArrowsGoOnToTheLineEndsFromTheSegmentEnds() throws {
     let opened = try opened()
     let wrap = try wrap(opened)
@@ -28,8 +25,6 @@ extension SurfaceWrapTests {
       "⇧ つきも文書の行末へ")
   }
 
-  /// ⌘⌫ と行末までの削除は、それぞれ ⌘⇧← / ⌘⇧→ と同じ範囲を消す——続きの段では段の頭まで、最後でない段では段の終わりまで。既に段の
-  /// 端に居れば文書の行の端まで。段の端は付きで決まり、続きの段の頭から始まる選択の ⌘⌫ は選択だけを消す。
   func testCommandDeletesStopAtTheSegmentEnds() throws {
     let original = sample as NSString
     let wrap = try wrap(try opened())
@@ -72,8 +67,6 @@ extension SurfaceWrapTests {
     }
   }
 
-  /// 段の終わりで終わる選択を ↓ で畳むと、上の段の終わりから 1 段下へ動く（2 段下へ飛ばない）——前へ伸ばした選択でも、
-  /// 後ろへ伸ばした選択でも、Esc で畳んだキャレットからでも。
   func testCollapsingASelectionThatEndsAtASegmentEndMovesFromTheUpperSegment() throws {
     let opened = try opened()
     let wrap = try wrap(opened)
@@ -107,7 +100,6 @@ extension SurfaceWrapTests {
       1, "Esc で畳んだキャレットからも 1 段下")
   }
 
-  /// 段の終わりまで選んだ選択を → で畳むと、動く端の付きを保ち、キャレットは選択の地が終わる上の段の終わりに残る。
   func testCollapsingRightKeepsTheMovingEndOnTheUpperSegment() throws {
     let opened = try opened()
     let wrap = try wrap(opened)
@@ -119,7 +111,6 @@ extension SurfaceWrapTests {
     XCTAssertTrue(editor.state.cursors.primary.upstream, "上の段の終わり")
   }
 
-  /// 続きの段からのページ送りは、送った段の数だけ離れた段へキャレットを動かす（文書の行の単位で飛ばない）。
   func testPagingMovesTheCaretByTheScrolledSegments() throws {
     let opened = try opened((0..<600).map { "w\($0)" }.joined(separator: " ") + "\n")
     let surface = opened.surface
@@ -139,8 +130,6 @@ extension SurfaceWrapTests {
     XCTAssertEqual(segment(), 2, "戻すと元の段")
   }
 
-  /// ⌥⌘↓ は、キャレットの 1 段下——折り返した行では、同じ文書の行の次の段——にカーソルを足す（段の終わり（付き）の
-  /// キャレットからは、次の段にキャレットを足す）。
   func testInsertingACursorBelowAddsItOnTheNextSegment() throws {
     let opened = try opened()
     let wrap = try wrap(opened)
@@ -166,7 +155,6 @@ extension SurfaceWrapTests {
       .sorted(), [0, 1], "上の段の終わりと、次の段")
   }
 
-  /// 段の終わりより右を右クリックすると、キャレットは段の終わり（付き）に入り、続く ↓ はその段から 1 段下へ動く。
   func testRightClickingPastASegmentEndPlacesTheCaretAtItsEnd() throws {
     let opened = try opened()
     let wrap = try wrap(opened)

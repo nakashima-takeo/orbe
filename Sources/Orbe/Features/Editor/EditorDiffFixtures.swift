@@ -3,15 +3,7 @@
   import OrbeEditorCore
   import SwiftUI
 
-  /// diff の flow fixture。凍結したコードの断片を渡された置き場の git リポジトリにコミットし、作業ツリー・index で
-  /// 書き換え（同じ 2 行・削除 2 行と追加 8 行の区間・同じ 1 行・追加 1 行・同じ 1 行）と、削除の多い区間・長い行の段落を
-  /// 書き換えた Markdown・ステージした rename・ステージしたバイナリ・新しいファイル（未追跡の改行で終わらない本文と、
-  /// ステージした改行で終わる本文）・作業ツリーで消したファイル（短いものと、見えている高さより長いもの）を起こす。
-  /// 開くのは撮る側（`open_diff` と同じ連の口 `TabGroup.openDiff`——開いた行を左の列で選び、Changes の画面を選ぶ）。
-  /// 版の本文は git の子プロセス後に、色とハンクは裏の仕事の後に届くので、撮る側は diff の中身が揃うのを待つ。
   enum EditorDiffFixtures {
-    /// コミットする断片（構文色の 8 つの役割——鍵語・制御・型・関数・文字列・コメント・変数・約物——が削除と追加の行に
-    /// 乗る）。
     static let original = """
       import Foundation
 
@@ -37,7 +29,6 @@
 
       """
 
-    /// 作業ツリーの書き換え（同じ 2 行・削除 2 行と追加 8 行の区間・同じ 1 行・追加 1 行・同じ 1 行）。
     static var edited: String {
       original.replacingOccurrences(
         of: """
@@ -63,7 +54,6 @@
           """)
     }
 
-    /// 未追跡の新しいファイル（改行で終わらない）。
     static let added = """
       import Foundation
 
@@ -73,7 +63,6 @@
       }
       """
 
-    /// 作業ツリーで消すファイル（改行で終わる）。
     static let retired = """
       /// 旧い経路の知らせ（HookBuffer に置き換えた）。
       enum RetiredHooks {
@@ -82,8 +71,6 @@
 
       """
 
-    /// 長い行の段落と、字下げした長い箇条を持つ Markdown（作業ツリーで 2 つ目の段落と箇条を書き換え、1 つ目の段落の後に
-    /// 長い段落を足す）。
     static let design = """
       # 知らせの畳み方
 
@@ -99,7 +86,6 @@
 
       """
 
-    /// `design` の作業ツリーの書き換え（2 つ目の段落と箇条を書き換え、1 つ目の段落の後に長い段落を足す）。
     static var designEdited: String {
       design.replacingOccurrences(
         of: "種類の違う知らせが間に挟まったら畳まずに積む——順序を入れ替えると、",
@@ -112,7 +98,6 @@
           + "描画の直前に、届いた時刻の順に並べ直してから渡す。\n")
     }
 
-    /// 削除の多い区間を持つ断片（作業ツリーで中ほどの 18 行を消す）。
     static let legacy = (0..<40).map { index in
       index % 5 == 0
         ? "  // 区画 \(index / 5): 旧い経路の互換（\"v\(index)\" の鍵で引く）"
@@ -121,7 +106,6 @@
 
     @MainActor final class Scene {
       let group: TabGroup
-      /// fixture のリポジトリ（置き場の下。消すのは置き場の持ち主）。
       let directory: URL
       var pane: EditorPaneView { group.view.editor }
       var root: String { GitWorktreeRoot.normalizedPath(directory.path) }
@@ -131,7 +115,6 @@
         self.directory = directory
       }
 
-      /// diff の識別。
       func key(_ path: String, _ kind: EditorDiff.Kind) -> EditorDiff.Key {
         EditorDiff.Key(root: root, path: path, kind: kind)
       }
@@ -141,7 +124,6 @@
       }
     }
 
-    /// リポジトリは `place` の下に作る。git が失敗すれば投げる（→ `FixtureGit`）。
     @MainActor static func scene(queriesRoot: URL, in place: URL) throws -> Scene {
       let dir = place.appendingPathComponent(
         "orbe-editor-diff-\(UUID().uuidString)", isDirectory: true)
@@ -180,7 +162,6 @@
       try Data(text.utf8).write(to: url)
     }
 
-    /// `dir` を git のリポジトリにし、今の中身を全部コミットする。
     static func commitAll(in dir: URL) throws -> FixtureGit {
       let git = FixtureGit(directory: dir)
       try git(["init", "-q", "-b", "main"])

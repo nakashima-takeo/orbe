@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// ブリード領域（インラインコードチップ・下線・キャレット）を親の論理寸法へ漏らさず
-/// 子ビューの `bounds` 内へ収容する SwiftUI `Layout`。
 struct HarnessBleedLayout: Layout {
   let bleed: HarnessSelectableTextView.Bleed
 
@@ -36,8 +34,6 @@ struct HarnessBleedLayout: Layout {
   }
 }
 
-/// インライン本文用の読み取り専用 `NSTextView`。
-/// リンクあり段落のみ `NSTrackingArea` を登録し、通常ホバー強調・指カーソル・4pt スロップクリック＆ドラッグ選択を担う。
 final class HarnessInlineLinkTextView: HarnessSelectableTextView {
   private struct PendingLinkPress {
     let link: HarnessInlineLinkPayload
@@ -56,8 +52,6 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
   private var pendingLinkPress: PendingLinkPress?
   private var linkDragAnchor: Int?
 
-  /// 通常単発のリンク押下配送中だけ AppKit による自動 `makeFirstResponder` を抑止し、
-  /// コンポーザー入力欄などの焦点を奪わずに 4pt スロップ判定へ渡す。
   override var acceptsFirstResponder: Bool {
     if let event = (window as? OrbeWindow)?.dispatchingEvent,
       window?.firstResponder !== self,
@@ -112,8 +106,6 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
     return false
   }
 
-  // MARK: - Tracking Areas & Cursor
-
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
     if let existing = linkTrackingArea {
@@ -161,8 +153,6 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
   override func mouseExited(with event: NSEvent) {
     linkHoverController?.clearHover(owner: self)
   }
-
-  // MARK: - Click / Drag Slop & Interruptions
 
   override func mouseDown(with event: NSEvent) {
     cancelPendingLinkInteraction()
@@ -279,8 +269,6 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
     }
     super.viewWillMove(toWindow: newWindow)
   }
-
-  // MARK: - Private Helpers
 
   private func openLink(_ target: HarnessInlineLinkTarget) {
     switch target {

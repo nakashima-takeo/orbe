@@ -5,20 +5,11 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessAdapterManager` の `binary`/`npx` 導入・`0o555` 旧版からの原子的更新・失敗時ロールバック・
-/// 安全削除境界・排他制御・構造化キャンセル合流・単調進捗・通信隔離を守る。
-///
-/// 壊れると何が起きるか: 導入/更新失敗で既存の稼働中アダプタが破壊される、
-/// `0o555` ディレクトリを含む旧版の更新で交換済みなのに失敗扱いになる、
-/// 削除が他種別や会話 DB（`harness/conversations/`）へ波及する、
-/// キャンセル直後の再試行が排他エラーで弾かれる、またはテスト中に外部通信が発生する。
 @MainActor
 final class HarnessAdapterManagerTests: OrbeTestCase {
   typealias Support = HarnessAdapterTestSupport
   typealias Zip = HarnessTestZipBuilder
 
-  /// `binary` の新規導入（`0o100` 補完・一時物削除）・`0o555` 旧版からの原子的更新・
-  /// 検証失敗（SHA-256 不一致/zip-slip/`cmd` 不在/同版/旧版）での既存導入物非破壊を守る。
   func testBinaryInstallUpdateWithReadOnlyOldVersionAndFailureRollback() throws {
     let v1Zip = Zip.build([
       .file("bin/adapter", content: Data("#!/bin/sh\necho v1\n".utf8), mode: 0o644)
@@ -40,7 +31,6 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
     let e1 = Support.makeBinaryEntry(
       kind: .claude, version: "1.0.0", archiveURL: "https://example.com/v1.zip",
       sha256: Support.sha256Hex(v1Zip))
-    // 未導入時の update は拒否
     XCTAssertThrowsError(
       try HarnessEngineTestSupport.awaitMain { try await manager.update(using: e1) }
     ) {
@@ -54,7 +44,6 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
     XCTAssertEqual(access(cmd1.executable, X_OK), 0, "0o644 の cmd に 0o100 が補完される")
     XCTAssertEqual(try stagingEntries(in: adaptersDir), [], ".staging に残骸なし")
 
-    // 旧版配下に 0o555 読取専用ディレクトリを置いて更新（replaceItemAt 破綻ケース）
     let roDir = try currentPayloadURL(for: .claude, in: adaptersDir, relative: "ro")
     try FileManager.default.createDirectory(at: roDir, withIntermediateDirectories: true)
     try Data("old".utf8).write(to: roDir.appendingPathComponent("locked"))
@@ -76,8 +65,6 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
     XCTAssertEqual(try stagingEntries(in: adaptersDir), [])
   }
 
-  /// `npx` のバージョン固定導入・更新失敗時の直前版維持・背景スレッドでの `pathProvider` 評価・
-  /// `node`/`npm` 欠落時の `.missingNodeToolchain` を守る。
   func testNPXInstallUpdateRollbackAndMissingToolchain() throws {
     let missingDir = try Support.makeToolchainDir(
       named: "no-npm", includeNode: true, includeNpm: false)
@@ -125,8 +112,6 @@ final class HarnessAdapterManagerTests: OrbeTestCase {
     XCTAssertEqual(try stagingEntries(in: adaptersDir), [])
   }
 
-  /// `uninstall` は未導入で冪等 `false`、導入済みで対象種別（`0o555` 含む）と同一種別の孤立 `.staging` のみ削除し、
-  /// 他種別・兄弟 `harness/conversations/` に触れない。symlink は `.unsafeManagedPath` で拒否しリンク先も保護する。
   func testUninstallScopeIdempotencyAndSymlinkSafety() throws {
     let manager = Support.makeTestAdapterManager()
     let removedEmpty = try HarnessEngineTestSupport.awaitMain {

@@ -3,11 +3,9 @@ import CoreText
 import Metal
 import OrbeEditorCore
 
-/// 絵の差し込みの箱 1 つ（px）。シェーダの `Box` と同じ並び。`quad` は影の広がりを含む描く矩形、`box` は箱。
 struct BoxInstance {
   var quad: SIMD4<Float>
   var box: SIMD4<Float>
-  /// 角ごとの半径（左上・右上・右下・左下。px）。
   var radius: SIMD4<Float>
   var strokeWidth: Float
   var sigma: Float
@@ -18,7 +16,6 @@ struct BoxInstance {
   var pad: UInt32 = 0
 }
 
-/// 入力欄 1 つの層——入力欄の矩形と本文の区画の交わりで切り取る、選択と未確定の文字の地・字・下線とキャレット。
 struct FieldLayer {
   var scissor: MTLScissorRect
   var overlays = OverlayShapes()
@@ -26,22 +23,17 @@ struct FieldLayer {
   var color: [[GlyphInstance]] = []
 }
 
-/// 絵の差し込みを描く描画スレッドの持ち物（面ごと）——画像の地図と、入力欄の場ごとの組版のキャッシュ（場の版と行を、
-/// 本文や他の入力欄と取り違えない）と、帯の字を組んだもの。
 final class ZoneResources {
   let images: ImageAtlas
   private var fieldLines: [Int: LineLayoutCache] = [:]
-  /// 帯の字を組んだもの（畳んだ行の数ごと）と、組んだ字の置き場。置き場が変われば捨てる。
   private var bandLabels: [Int: [ZoneTextLayout.GlyphRun]] = [:]
   private var bandLabel: FoldBandArrangement.Label?
-  /// 行の境の飾り帯（`RowBand`）のラベル組版キャッシュ。
   var rowBandLabels: [RowBandLabelKey: RowBandTypeset] = [:]
 
   init(device: MTLDevice) {
     images = ImageAtlas(device: device)
   }
 
-  /// 入力欄の場 `serial` の組版のキャッシュ（場の字体と刻みは場ごとに変わらない）。
   func lines(field serial: Int, _ material: FieldMaterial) -> LineLayoutCache {
     if let cache = fieldLines[serial] { return cache }
     let cache = LineLayoutCache(font: material.font, tabWidth: material.tabWidth)
@@ -49,8 +41,6 @@ final class ZoneResources {
     return cache
   }
 
-  /// 畳んだ行の数 `count` の帯の字を、置き場 `label` の書体と文言で 1 行に組んだグリフの連なり（絵の差し込みの字と同じ
-  /// 組み方）。
   func bandLabel(_ count: Int, _ label: FoldBandArrangement.Label) -> [ZoneTextLayout.GlyphRun] {
     if bandLabel != label || bandLabels.count >= Self.bandLabelLimit {
       bandLabel = label
@@ -64,21 +54,15 @@ final class ZoneResources {
     return runs
   }
 
-  /// 覚えておく帯の字の数（畳んだ行の数が違う帯の数）。
   private static let bandLabelLimit = 1_024
 
-  /// 材料に無くなった入力欄の場のキャッシュを手放す。
   func keep(fields: Dictionary<Int, FieldMaterial>.Keys) {
     guard fieldLines.count > fields.count else { return }
     fieldLines = fieldLines.filter { fields.contains($0.key) }
   }
 }
 
-/// 絵の差し込み——並びの塊の y に、絵の差し込みを描く材料（箱・画像・選んだ文の地・字・入力欄の中身）を本文と
-/// 同じ 1 コマに置く。絵の差し込みは横に送らない。左端は本文の区画の左端に揃う。影は
-/// 絵の差し込みの外へ落ちるので、見えている範囲の少し外の絵の差し込みも描く。
 extension FrameBuilder {
-  /// 影が絵の差し込みの外へ落ちうる幅（pt）。
   static let zoneOverhang = 48.0
 
   func drawZones(_ source: Source, _ c: Context) {
@@ -95,8 +79,6 @@ extension FrameBuilder {
     }
   }
 
-  /// 行の頭の印の絵——ポインタの下の、印を出せる行の頭の列の左右の中央、行の上端から行 1 つ分の高さの縦の中央に描く。
-  /// 絵の画像は行番号の列の切り取りの中の層（`markImages`）に積む。
   func drawLeadingMark(_ source: Source, _ c: Context) {
     guard let mark = source.material.leadingMark, let row = mark.hover, let look = mark.look,
       let lead = c.arrangement.leadingMark?.width
@@ -146,13 +128,10 @@ extension FrameBuilder {
     }
   }
 
-  /// 絵を積む層——絵の差し込み（本文の区画の切り取りの中）か、行の頭の印の絵（行番号の列の切り取りの中）。
   enum PictureLayer {
     case zone, mark
   }
 
-  /// 絵の箱・画像・字を、左上 `origin`（px）に置く（層ごとに、層の原点の分ずらす）。画像は層 `layer` の画像の列（画像の地図の
-  /// 頁ごと）に積み、その層の切り取りの横の範囲の外の画像は積まない。
   func drawPicture(
     _ zone: ZoneMaterial, at origin: (left: Double, top: Double), layer: PictureLayer,
     _ source: Source, _ c: Context
@@ -166,7 +145,6 @@ extension FrameBuilder {
     }
   }
 
-  /// 層 1 つの箱・画像・字を、層の原点 `origin`（px）に置く。
   private func drawLayer(
     _ layer: ZoneMaterial.Layer, at origin: (left: Double, top: Double), into target: PictureLayer,
     _ source: Source, _ c: Context
@@ -180,7 +158,6 @@ extension FrameBuilder {
     for image in layer.images {
       let x = (left + Double(image.frame.minX) * s).rounded()
       let y = (top + Double(image.frame.minY) * s).rounded()
-      // 画像は層の切り取りの中に描く。その外の画像は地図に入れない（見えている画像の場所を取らない）。
       let columns: Range<Double>
       switch target {
       case .zone: columns = g.column..<g.textRight
@@ -201,8 +178,6 @@ extension FrameBuilder {
     }
     for run in layer.runs {
       let baseline = top + Double(run.origin.y) * s
-      // 見えている範囲の外の字の行は置かない（長い本文の絵の差し込みの一部だけが見えている間も、字のアトラスに見えない字を
-      // 入れない）。行の上下は字の大きさの 2 倍まで見る。
       let reach = Double(CTFontGetSize(run.font)) * 2 * s
       guard baseline + reach > g.top, baseline - reach < g.height else { continue }
       let font = c.fonts.id(instance: run.font)
@@ -217,8 +192,6 @@ extension FrameBuilder {
     }
   }
 
-  /// 箱を px へ写す（箱の縁は装置の画素に揃える）。影は縦に `shadowOffset` ずれ、ぼかし（CSS の blur radius）の半分を σ
-  /// とするガウスで、σ の 3 倍まで広がる。
   static func instance(_ box: ZoneMaterial.Box, left: Double, top: Double, scale: Double)
     -> BoxInstance
   {
@@ -241,8 +214,6 @@ extension FrameBuilder {
       stroke: box.stroke.packed, shadow: box.shadow.packed)
   }
 
-  /// 入力欄の場の文を、入力欄の矩形に描く（入力欄の矩形と本文の区画の交わりで切り取る。横は場の送りの分だけ
-  /// 左へずらす）。選択・キャレット・未確定の文字は本文と同じ描き方で、場の色で描く。`origin` は入力欄の層の原点（px）。
   private func drawField(
     _ field: ZoneMaterial.Field, _ material: FieldMaterial, origin: (x: Double, y: Double),
     _ source: Source, _ c: Context
@@ -308,8 +279,6 @@ extension FrameBuilder {
     fieldLayers.append(layer)
   }
 
-  /// 取引が頼んだ「キャレットが見えるところまで」を、キャレットの行を組んだ x で入力欄の横の送りに解く（まだ解いていない
-  /// 頼みだけ。送りが動けば、このコマの後で main へ知らせる）。
   private func revealField(
     _ reveal: HorizontalReveal, _ material: FieldMaterial, width: Double, cache: LineLayoutCache,
     _ c: Context
@@ -332,8 +301,6 @@ extension FrameBuilder {
     }
   }
 
-  /// 入力欄の横の送りを、最も広い行（全行。組むのは本文の版ごとに 1 回）とキャレットが幅 `width` に収まる所までに収める
-  /// （動けば、このコマの後で main へ知らせる）。
   private func limitFieldScroll(
     _ material: FieldMaterial, width: Double, cache: LineLayoutCache, _ c: Context
   ) {
@@ -352,8 +319,6 @@ extension FrameBuilder {
     if material.scroll.clamp(to: limit) { fieldRevealed = true }
   }
 
-  /// 入力欄の行に重ねるものの筆——行頭の x が `originX`（px）、行の高さと基線は入力欄の見え方、色は入力欄の色（未確定の
-  /// 文字の見た目は本文と同じ）。
   private static func pen(_ material: FieldMaterial, originX: Double, _ c: Context) -> OverlayPen {
     let s = c.g.scale
     let lineHeight = Double(material.lineHeight)
@@ -370,7 +335,6 @@ extension FrameBuilder {
   }
 }
 
-/// 面の幅の層（畳みの帯・飾り帯・並びの切れ端）の 1 コマの材料——箱 → 図形 → 画像 → 字 → 色付きの字。
 struct WideFrame {
   var boxes: [BoxInstance] = []
   var shapes: [ShapeInstance] = []
@@ -378,7 +342,6 @@ struct WideFrame {
   var text: [[GlyphInstance]] = []
   var color: [[GlyphInstance]] = []
 
-  /// 空にする（配列の容量は残す）。
   mutating func removeAll() {
     boxes.removeAll(keepingCapacity: true)
     shapes.removeAll(keepingCapacity: true)

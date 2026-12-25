@@ -4,23 +4,12 @@ import XCTest
 
 @testable import Orbe
 
-/// 結果の列で ↓ を押し続けると、押している間は窓が閉じても開かず、列でキーを離して窓が閉じたら最後の一致だけが開き、焦点は
-/// 列のまま。押している間（か離した直後、窓が閉じる前）に、人が結果の外——本文——を押したら、待っていた一致は開かない。
-/// 本文は押す前の文書のまま、焦点も押した先のまま。
-///
-/// 窓の時計は手で進める——押下の座標を測る・描くのに掛かる時間は機械で変わり、遅い機械では本物の時計の窓が押す前に閉じて
-/// しまう（「離した直後」を作れない）。押した後に窓を閉じて、待ちが捨てられていることを見る。
-///
-/// 壊れると何が起きるか。押し続けても離しても最後の一致が開かない、遅れて開いた一致が焦点を本文へ奪う。↓ でたどった直後に
-/// 本文を押すと、押した文書が待っていた一致に入れ替わる。
 extension ProjectSearchPaneTests {
   struct Held {
     let hosted: Hosted
-    /// キーの開きの窓を閉じる（離してから窓の長さが過ぎた）。
     let closeWindow: () -> Void
   }
 
-  /// a.txt・b.txt に一致。結果の列で ↓ を押し続け、b.txt の一致を待たせた状態で返す（`released` なら離して、窓が閉じる前）。
   private func holding(released: Bool) throws -> Held {
     let hosted = try host(["a.txt": "needle\n", "b.txt": "needle\n"])
     searchAll(hosted, "needle")
@@ -32,7 +21,7 @@ extension ProjectSearchPaneTests {
     hosted.search.select(RowID(path: "a.txt", match: nil))
     list.keyDown(with: .key(arrow, []))
     XCTAssertEqual(hosted.pane.document?.url, hosted.repo.url("a.txt"), "前提: 押し始めは開く")
-    window?()  // リピートが始まるまでの初期遅延
+    window?()
     list.keyDown(with: .key(arrow, [], isRepeat: true))
     list.keyDown(with: .key(arrow, [], isRepeat: true))
     XCTAssertEqual(hosted.search.selection, RowID(path: "b.txt", match: 0), "前提: b.txt を待っている")
@@ -41,7 +30,6 @@ extension ProjectSearchPaneTests {
     return Held(hosted: hosted, closeWindow: { window?() })
   }
 
-  /// 押したものが見え、窓が閉じても待っていた一致に入れ替わらず、焦点も動かない。
   private func assertTheWaitingMatchStaysClosed(
     _ held: Held, shows url: URL, _ message: String, line: UInt = #line
   ) {
@@ -59,12 +47,11 @@ extension ProjectSearchPaneTests {
       "\(message): 待っていた一致は開かない", line: line)
   }
 
-  /// リピートの間隔が窓より長くても（macOS の既定 約 90ms）押している間は開かず、列で離して窓が閉じたら最後の一致を開く。
   func testReleasingAfterHoldingDownOpensOnlyTheLastMatch() throws {
     let held = try holding(released: false)
     let hosted = held.hosted
     let list = try list(hosted)
-    held.closeWindow()  // 次のリピートまでに窓が閉じる
+    held.closeWindow()
     XCTAssertEqual(hosted.pane.document?.url, hosted.repo.url("a.txt"), "押している間は開かない")
 
     list.keyUp(with: .keyRelease(String(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!)))

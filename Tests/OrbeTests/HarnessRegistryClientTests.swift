@@ -3,18 +3,10 @@ import XCTest
 
 @testable import Orbe
 
-/// 公式 ACP Registry クライアントの個別隔離解析・`binary` 優先（`npx` 無断フォールバック禁止）・
-/// `npx` バージョン固定検証・非 `arm64` 拒否・事前 HTTPS 検証を守る。
-///
-/// 壊れると何が起きるか: 他エージェントの不備で 3 CLI 全体が取得不能になる、
-/// `sha256` 欠落や非 HTTPS の `binary` 配布が黙って `npx` へすり替わる、
-/// 禁止環境変数や不正パッケージ指定が導入経路へ流入する。
 final class HarnessRegistryClientTests: OrbeTestCase {
   private let validSHA = String(repeating: "A1", count: 32)
   private let lowerSHA = String(repeating: "a1", count: 32)
 
-  /// 対象 3 ID を個別 `Result` で隔離し、未知エージェントの不備・`preview` を無視、
-  /// メタデータを無害化し、重複・未掲載・不正 SemVer を該当種別のみ失敗にする。
   func testParseIsolatesThreeAgentsIgnoresPreviewAndSanitizesMetadata() throws {
     let snapshot = try HarnessRegistryClient.parse(
       data: Data(sampleMixedRegistryJSON().utf8), targetPlatform: "darwin-aarch64")
@@ -51,7 +43,6 @@ final class HarnessRegistryClientTests: OrbeTestCase {
       dupSnap.result(for: .agy), .failure(.duplicateRegistryEntry("antigravity-acp")))
   }
 
-  /// `binary` キー存在時は型不正・検証失敗・対象プラットフォーム不在のいずれでも `npx` へフォールバックせず拒否する。
   func testBinaryValidationRejectsWithoutFallbackToNPX() throws {
     for (label, binaryField) in invalidBinarySnippets() {
       let json = """
@@ -107,7 +98,6 @@ final class HarnessRegistryClientTests: OrbeTestCase {
     XCTAssertEqual(uvxSnap.result(for: .agy), .failure(.unsupportedDistribution(.agy)))
   }
 
-  /// `.tar.gz` 受理・末尾 `/` および拡張子のみ URL の拒否（クエリ剥離）・`env` 非文字列キー名の無害化を守る。
   func testArchiveURLFormatAndEnvKeySanitization() throws {
     let tarGzBin = binaryObject(
       archive: "https://e.com/agy.TAR.GZ?v=1", sha: lowerSHA, cmd: "bin/agy")
@@ -164,8 +154,6 @@ final class HarnessRegistryClientTests: OrbeTestCase {
     }
   }
 
-  /// `binary` なしの `npx` 単独配布の正常解析（`@version` 省略時ピン留め・明示一致・`args`/`env` 保持）、
-  /// 不正指定拒否、および非 `arm64`（`targetPlatform == nil`）の `.unsupportedPlatform` 拒否を守る。
   func testNPXPackageSpecValidationAndUnsupportedPlatform() throws {
     try assertValidStandaloneNPXEntries()
 
@@ -204,7 +192,6 @@ final class HarnessRegistryClientTests: OrbeTestCase {
     }
   }
 
-  /// `fetch()` は `transport` へ渡す前に非 HTTPS / 資格情報付きの `registryURL` を `.insecureURL` で拒否する。
   func testFetchRejectsInsecureRegistryURLBeforeTransport() throws {
     let called = LockedBox(false)
     let transport = StubHarnessAdapterHTTPTransport(fetch: { _, _ in

@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Issues・PRs の一覧の上の、絞り込みのチップの並び。右に取得の状態と一覧のリポジトリ名。クリックで切り替わり
-/// （一覧へ戻る）、一覧先頭または 0 件時の `↑` でキーボードフォーカスを受け取る。狭い窓ではチップの名前が縮む（件数は縮めない）。
 struct WorktreePaletteChipBarView: View {
   let bar: WorktreePaletteChipBar
   var focusedFilter: GitHubItemFilter?
@@ -57,7 +55,6 @@ struct WorktreePaletteChipBarView: View {
   }
 }
 
-/// 絞り込みのチップ 1 つ。オンは accent、オフのホバーは無彩、キーボードフォーカスは `accentFocus` 枠で弁別する。
 private struct WorktreePaletteFilterChip: View {
   let title: String
   let count: Int?
@@ -123,8 +120,6 @@ private struct WorktreePaletteFilterChip: View {
   }
 }
 
-/// 左レールの今のカテゴリ（Branches・Issues・PRs）に一致する行が無く、カテゴリ「すべて」には一致があるときの案内。
-/// クリックで「すべて」へ移る。
 struct WorktreePaletteCrossCategoryHint: View {
   let count: Int
   let action: () -> Void
@@ -155,7 +150,6 @@ struct WorktreePaletteCrossCategoryHint: View {
 }
 
 extension WorktreePaletteGitHubNote {
-  /// Issues・PRs の一覧の欄（行の代わり）と、行が無いときの下部プレビューに出す言葉。
   func text(_ l10n: LocalizationStore) -> String {
     switch self {
     case .loading: l10n.string(.worktreePaletteGitHubLoading)

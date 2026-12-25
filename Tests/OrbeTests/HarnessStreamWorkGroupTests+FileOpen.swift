@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 作業ログの行・適用済み diff・変更ファイル行からファイルを開く操作を、実ビューの読み上げ要素で守る。
-///
-/// 壊れると何が起きるか。詳細の開閉とファイルを開く操作が混ざる。実在しないファイルに「開く ›」が出る。未適用の diff
-/// や削除行から、その内容を持たないファイルが開く。
 extension HarnessStreamWorkGroupTests {
   private final class Recorder {
     var requests: [HarnessFileOpenRequest] = []
@@ -21,7 +17,6 @@ extension HarnessStreamWorkGroupTests {
     let position: HarnessFileOpenRequest.Position?
   }
 
-  /// `existing` だけが実在する会話（`cwd` は `/w`）。
   private func makeLinks(
     existing: Set<String> = [], recorder: Recorder, entries: [HarnessEntry] = []
   ) -> HarnessFileLinkContext {
@@ -39,7 +34,6 @@ extension HarnessStreamWorkGroupTests {
     return HarnessFileLinkContext(model: model, scope: model.fileReferenceScope)
   }
 
-  /// `view` を実ウィンドウに載せ、読み上げ要素を渡す。
   private func withNodes(of view: some View, _ body: ([AXNode]) throws -> Void) throws {
     enableSwiftUIAccessibility()
     let window = OrbeWindowFake(
@@ -101,7 +95,6 @@ extension HarnessStreamWorkGroupTests {
     }
   }
 
-  /// 単一ステップのまとめ行は、題名の行指定つきで開く。詳細があれば行のクリックは開閉、無ければ行のクリックで開く。
   func testSingleStepSummaryOpensWithLinesFromTitle() throws {
     let request = HarnessFileOpenRequest(
       path: "/w/src/a.swift", position: .suggested(.file(.line(10))))
@@ -153,8 +146,6 @@ extension HarnessStreamWorkGroupTests {
       })
   }
 
-  /// 見出しと案内を押した人は、行を選んでいない。見出しでは最初に変わった行を、省略の案内では表示している最後の行を補う。対応する
-  /// 行が無ければ行を指定しない。
   func testDiffHeaderAndNoticesChooseLine() throws {
     let removedOnly = HarnessDiffResult(
       rows: [.removed(lineNumber: 4, text: "x"), .context(lineNumber: 4, text: "a")],

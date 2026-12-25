@@ -2,18 +2,11 @@
   import AppKit
   import SwiftUI
 
-  /// ソース管理パネルの gallery / flow の fixture。渡された置き場に本物の git の場を作る——bare の origin に 2 件、upstream を
-  /// origin/main にしたブランチ `feature/agent-hooks` に未 push の 3 件、ステージ済みの追加 1 件（EmitBuffer.swift）と変更 3 件
-  /// （StateHooks.swift・HookRegistry.swift・README.md）。面はソース管理のパネルを出して窓に載せる。status・グラフ・HEAD の
-  /// push 済みは git の子プロセス後に届くので、撮る側は `warmUp()` の後 `isReady` を待つ。実行中の札・失敗の札・破棄の確認・
-  /// 同期・公開・変更なしの状態は、撮る側が本物の git の操作で作る。ローカルの main も origin/main と同じコミットを指すので、グラフの
-  /// 4 行目には札が 2 つ並ぶ（複数の札が並ぶ姿を撮る場を兼ねる）。
   enum ScmFixtures {
     static let branch = "feature/agent-hooks"
 
     @MainActor final class Scene {
       private let tab: WorkspaceTab
-      /// fixture のリポジトリ（git 管理外の場ならただのフォルダ）と bare の origin（置き場の下。消すのは置き場の持ち主）。
       let directory: URL
       let origin: URL?
       var group: TabGroup { tab.group }
@@ -27,7 +20,6 @@
         self.origin = origin
       }
 
-      /// fixture のリポジトリで git を回す。
       var git: FixtureGit { FixtureGit(directory: directory) }
 
       func cleanup() {
@@ -35,7 +27,6 @@
         pane.removeFromSuperview()
       }
 
-      /// 面を窓に付けてパネルに根のサービスを握らせる（status とグラフの読みが始まる）。
       func warmUp(size: NSSize = NSSize(width: 1100, height: 640)) {
         let window = NSWindow(
           contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
@@ -45,24 +36,19 @@
         warmWindow = window
       }
 
-      /// 行・グラフ・HEAD の push 済みが揃った。
       var isReady: Bool {
         panel.changes.staged.count == 1 && panel.changes.changes.count == 3
           && panel.graph?.commits.count == 5 && panel.isHeadPushed == false
           && panel.layout.items.count == 7 && panel.commitTree.commits.count == 5
       }
 
-      /// 見本の区分の中身の場（`sectionsScene`）の区分の中身が揃った。
       var isSectionsReady: Bool {
         panel.changes.staged.count == 3 && panel.changes.changes.count == 3
       }
 
-      /// 撮る view（pane をそのまま載せる）。
       var view: some View { ScmPane(pane: pane) }
     }
 
-    /// 置き場の Changes の札——進捗の行つきの実行中の札（同期）・進捗の行の無い実行中の札（コミット）・失敗の札（同期の
-    /// 認証の失敗）を、幅 620 の置き場に並べる。下に本体の代わりの地を敷く。
     @MainActor static func cards() -> some View {
       let failure = SourceControl.Failure(kind: .sync, cause: .git(.authentication))
       return EditorDockStack {
@@ -80,7 +66,6 @@
       .environment(\.localization, LocalizationStore(language: .ja))
     }
 
-    /// 破棄の確認——1 件（題に名前）か、ゴミ箱へ移す行を含む 3 件（題と本文に件数）の確認を、本体の代わりの地の上に幕ごと描く。
     @MainActor static func discardConfirmation(many: Bool) -> some View {
       let file = { (path: String, trash: Bool) in
         ScmChanges.File(
@@ -103,7 +88,6 @@
       .background(Color.theme.bgBase)
     }
 
-    /// リポジトリは `place` の下に作る。git が失敗すれば投げる（→ `FixtureGit`）。
     @MainActor static func scene(queriesRoot: URL, in place: URL) throws -> Scene {
       let base = place.appendingPathComponent("orbe-scm-\(UUID().uuidString)", isDirectory: true)
       let dir = base.appendingPathComponent("repo", isDirectory: true)
@@ -112,11 +96,6 @@
       return changesScene(dir, origin: origin, queriesRoot: queriesRoot)
     }
 
-    /// 見本の左の列に近い区分の中身の場（origin は無い）——ステージ済み 3（`Sources/Orbe/App/Layout/AppShell.swift` の変更・
-    /// `EditorOverlay.swift` の追加・`ChangesStream.swift` の変更）と変更 3（`ChangesStream.swift` のさらに変更・未追跡の
-    /// `EditorBar.swift`・削除した `docs/spec/editor/faces.md`）。`README.md` は変更の無い追跡中のファイル。撮る側は
-    /// `warmUp()` の後 `isSectionsReady` を待つ。
-    /// リポジトリは `place` の下に作る。git が失敗すれば投げる（→ `FixtureGit`）。
     @MainActor static func sectionsScene(queriesRoot: URL, in place: URL) throws -> Scene {
       let dir = place.appendingPathComponent(
         "orbe-scm-sections-\(UUID().uuidString)", isDirectory: true)
@@ -124,14 +103,12 @@
       return changesScene(dir, origin: nil, queriesRoot: queriesRoot)
     }
 
-    /// 根 `dir` の連を Changes の画面で開く。
     @MainActor static func changesScene(
       _ dir: URL, origin: URL?, queriesRoot: URL
     ) -> Scene {
       let group = TabGroup(
         key: GitWorktreeRoot.root(of: dir.path),
         editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-      // 撮る姿が裏の fetch で動かないように止める。
       var settings = SettingsLayer()
       settings[SettingKeys.scmAutoFetch] = false
       group.view.editor.settings = { EffectiveSettings(settings) }
@@ -142,7 +119,6 @@
       return Scene(tab: tab, directory: dir, origin: origin)
     }
 
-    /// 見本の区分の中身——ステージ済み 3・変更 3（うち `ChangesStream.swift` は両方）。
     private static func makeSectionsRepository(_ dir: URL) throws {
       let write = { (path: String, text: String) in
         let url = dir.appendingPathComponent(path)
@@ -189,8 +165,6 @@
         at: dir.appendingPathComponent("docs/spec/editor/faces.md"))
     }
 
-    /// git 管理外のフォルダの連を Changes の画面で開く（左の列と本体が「表示できない」姿になる）。撮る側は `warmUp()` の後
-    /// `panel.isManaged == false` を待つ。
     @MainActor static func unmanagedScene(queriesRoot: URL, in place: URL) throws -> Scene {
       let dir = place.appendingPathComponent(
         "orbe-scm-plain-\(UUID().uuidString)", isDirectory: true)
@@ -205,7 +179,6 @@
       return Scene(tab: tab, directory: dir, origin: nil)
     }
 
-    /// origin に 2 件、`branch` に未 push の 3 件、ステージ済みの追加 1 件と変更 3 件。
     private static func makeRepository(_ dir: URL, origin: URL) throws {
       let write = { (path: String, text: String) in
         let url = dir.appendingPathComponent(path)

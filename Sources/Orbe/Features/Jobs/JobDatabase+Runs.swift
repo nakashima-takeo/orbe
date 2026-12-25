@@ -2,12 +2,10 @@ import Foundation
 import OrbeJobCore
 
 extension JobDatabase {
-  /// ステップごとに残す、動かした記録の数。
   private static let keptAttempts = 10
   private static let retentionDays = 7
   private static let keptRuns = 100
 
-  /// 受け付けた順の番号は、初めて書くときと、終わっていた実行が進み直すときに振る。
   func saveRun(_ run: JobRun, now: Date) throws {
     var waitingSince: Date?
     if case .waiting(let since) = run.stage { waitingSince = since }
@@ -44,7 +42,6 @@ extension JobDatabase {
       ])
   }
 
-  /// 今動かしている記録に絞る条件。`?1` を実行の ID、`?2` をステップの ID とする文に埋め込む。
   private static let isOpenAttempt = """
     run_id = ?1 AND step_id = ?2 AND ended_at IS NULL
       AND number = (SELECT max(number) FROM step_attempts WHERE run_id = ?1 AND step_id = ?2)
@@ -102,7 +99,6 @@ extension JobDatabase {
     }
   }
 
-  /// 終わっていない実行の、終わりの記録が無いもの。読めない実行のものも含む。
   func openAttempts() throws -> [OpenStepAttempt] {
     var attempts: [OpenStepAttempt] = []
     for row in try db.select(
@@ -156,7 +152,6 @@ extension JobDatabase {
     }
   }
 
-  /// 状態以外の値は、ステップを動かしたときにしか生まれない。あれば、最も新しい記録のものになる。
   private func resultAttempt(
     of step: StepAddress, _ result: JobValues.StepResult?
   ) throws -> Int? {
@@ -187,11 +182,6 @@ extension JobDatabase {
     [.uuid(step.run), .text(step.step)]
   }
 
-  /// 残す範囲を過ぎた実行を、呼ばれた実行ごと消し、消した実行の ID を返す。範囲は、一度も始まらなかった実行と、始まった実行で、
-  /// 別々に数える。ジョブの無い実行は、範囲に関係なく消す。片付けの済んでいない作業場のある実行と、それを呼んだ実行は残す。記録が
-  /// 先に消えると、作業場を片付ける手がかりが無くなる。
-  /// `CROSS JOIN` で結合の順を固定しないと、`runs` を全件読む。`(started_at IS NULL)` は、索引と同じ式で書く。回数の範囲と
-  /// 日数の範囲は、1 つの上限にまとめる。分けて書くと、SQLite が、回数の範囲の端を、実行を 1 件調べるたびに求め直す。
   func pruneRuns(now: Date) throws -> [UUID] {
     let limit = now.addingTimeInterval(-Double(Self.retentionDays * 24 * 60 * 60))
     let expired = try db.select(
@@ -226,7 +216,6 @@ extension JobDatabase {
     return expired
   }
 
-  /// フォルダを使っている実行と、監視コマンドの確認。終わりの記録が無い確認のフォルダには、残ったプロセスを止めるときに使う記録がある。
   func folderIDs() throws -> Set<UUID> {
     Set(
       try db.select(
@@ -249,7 +238,6 @@ extension JobDatabase {
       unreadable: unreadable)
   }
 
-  /// `run` と、そこから呼ばれた実行のうち、終わっていないもの。
   private func activeRuns(calledFrom run: UUID) throws -> [UUID] {
     try db.select(
       """
@@ -261,7 +249,6 @@ extension JobDatabase {
     ) { try $0.requiredUUID(at: 0) }
   }
 
-  /// 定義を読まずに、実行を中断で終わらせる。
   func cancelUnreadableRun(_ run: UUID, reason: String, now: Date) throws {
     let values: [SQLiteValue] = [.uuid(run), .date(now), .text(reason)]
     try db.run(
@@ -351,7 +338,6 @@ extension JobDatabase {
         definition: try row.requiredText(at: 17), directory: row.text(at: 18),
         isCarriedOver: row.int(at: 19) == 1)
     }
-    // 順番を待つ実行が数千件あっても、同じジョブの実行の定義は、ほとんどが同じ内容になる。
     var definitions: [String: Result<JobDefinition, UnreadableContent>] = [:]
     func definition(_ json: String) -> Result<JobDefinition, UnreadableContent> {
       if let parsed = definitions[json] { return parsed }

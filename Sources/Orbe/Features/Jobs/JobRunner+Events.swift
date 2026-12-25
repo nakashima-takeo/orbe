@@ -1,67 +1,48 @@
 import Foundation
 import OrbeJobCore
 
-/// できごとで起動するきっかけ。
 struct EventTrigger {
   let address: TriggerAddress
   let definition: JobDefinition
   let rules: EventRules
   var state: EventTriggerState
-  /// Orbe を起動してから、比べる元の結果より後に、ジョブの実行があった。次に見つかる変化は、その実行によるものかもしれない。
-  /// 前の Orbe が動いていた間の実行は含めない。含めると、`skip` のジョブが、Orbe を終了していた間のほかの人の変更まで見送る。
   var hadRun = false
-  /// 監視コマンドを前に動かし始めてから、ジョブの実行があった。終わった直後に、もう一度動かす。真なら `hadRun` も真。
   var needsCheckAfterRun = false
-  /// 監視コマンドの結果を保存できなかったので、やり直す時刻。
   var checkRetryAt: Date?
 
-  /// ジョブの実行がある。
   mutating func noteRun() {
     hadRun = true
     needsCheckAfterRun = true
   }
 
-  /// 監視コマンドの結果が、比べる元になった。動かし始めた後の実行だけが、比べる元より後になる。
   mutating func renewBasis() { hadRun = needsCheckAfterRun }
 
-  /// `started` で始めた監視コマンドの結果を使えなかった。終わった直後の 1 回だったなら、もう一度動かす。
   mutating func repeatCheck(startedAs started: EventTrigger) {
     if hadRun, started.needsCheckAfterRun { needsCheckAfterRun = true }
   }
 
-  /// 実行があったことを、`previous` から引き継ぐ。
   mutating func inheritRun(from previous: EventTrigger) {
     hadRun = previous.hadRun
     needsCheckAfterRun = previous.needsCheckAfterRun
   }
 }
 
-/// できごとを受け付けた結果。
 enum EventOutcome: Equatable {
-  /// 起動した。値は実行の ID。順番待ちを含む。
   case accepted(UUID)
-  /// まとめて起動するために待っている。
   case pending
-  /// 多重起動の指定で見送った。値は、見送りを残した実行の ID。
   case skipped(UUID)
-  /// 時間帯の外か、休業日。
   case closed
   case notMatched
-  /// 起動を繰り返しすぎたので、止めてある。
   case stopped(reason: String)
-  /// `when` の誤り。`run` は、見送りを残した実行の ID。
   case failed(run: UUID, reason: String)
 }
 
-/// イベントを受け取ったきっかけと、その結果。
 struct EmittedEvent: Equatable {
   let trigger: TriggerAddress
   let outcome: EventOutcome
 }
 
-/// できごとによる起動。絞り方・間引き・停止の判断は、`EventTriggerState` が持つ。
 extension JobRunner {
-  /// ワークスペースのジョブへイベントを送り、受け取ったきっかけごとの結果を返す。
   func emit(_ event: String, payload: JSONValue, in workspace: UUID) throws -> [EmittedEvent] {
     try requireReady()
     try requireWorkspace(workspace)
@@ -78,11 +59,9 @@ extension JobRunner {
     }
   }
 
-  /// 終わった実行を取り出し、その完了で起動する実行を受け付ける。
   func takeEndedRuns(
     from runs: inout ActiveJobRuns, _ changes: inout JobStateChanges
   ) throws -> [JobRun] {
-    // 終わった後に強制正常で成功に変わった実行は、`changes.runs` にだけある。
     var completed = try changes.runs.filter {
       try $0.isEnded && store.run($0.id)?.status != $0.status
     }
@@ -107,7 +86,6 @@ extension JobRunner {
     }
   }
 
-  /// 今起きたイベントか、ほかのジョブの完了を受け付ける。
   private func accept(
     _ payload: JSONValue, at address: TriggerAddress, asOf time: Date,
     in runs: inout ActiveJobRuns, _ changes: inout JobStateChanges
@@ -117,7 +95,6 @@ extension JobRunner {
     return try accept(event, at: address, asOf: time, in: &runs, &changes)
   }
 
-  /// できごとを受け付け、起動する時刻が来ていれば起動する。
   func accept(
     _ event: TriggerEvent, at address: TriggerAddress, asOf time: Date,
     in runs: inout ActiveJobRuns, _ changes: inout JobStateChanges
@@ -137,7 +114,6 @@ extension JobRunner {
       return try refuse(trigger, event.payload, reason, in: &runs, &changes)
     case .missed:
       let run = try run(of: trigger, event.payload)
-      // 監視コマンドの変化は、実行が終わった後に起きたものも、ジョブ自身によるものと見分けられない。
       let reason =
         trigger.rules.trigger.kind == .watchCommand
         ? "the change may have been made by the job's own run"
@@ -148,7 +124,6 @@ extension JobRunner {
     }
   }
 
-  /// 待っているできごとで起動する。起動する時刻が来ていなければ nil。
   private func launchPending(
     _ address: TriggerAddress, at time: Date, in runs: inout ActiveJobRuns,
     _ changes: inout JobStateChanges
@@ -170,7 +145,6 @@ extension JobRunner {
     }
   }
 
-  /// `when` の誤りで起動しなかったことを、付帯情報とともに残す。
   private func refuse(
     _ trigger: EventTrigger, _ payload: JSONValue, _ reason: String,
     in runs: inout ActiveJobRuns, _ changes: inout JobStateChanges
@@ -195,7 +169,6 @@ extension JobRunner {
 }
 
 extension JobRunner {
-  /// 起動する時刻の来た、待っているできごとで起動する。保存できなければ、何も変えない。
   func launchDueEvents(at time: Date) throws {
     let due = eventTriggers.values.compactMap { trigger in
       trigger.state.nextLaunch(by: trigger.rules, now: time).map { ($0, trigger.address) }
@@ -207,23 +180,19 @@ extension JobRunner {
     follow(try startAndSave(next, adding: changes))
   }
 
-  /// 待っているできごとで、次に起動する時刻。
   func nextEventLaunch(after time: Date) -> Date? {
     eventTriggers.values.compactMap { $0.state.nextLaunch(by: $0.rules, now: time) }.min()
   }
 
-  /// ジョブの、できごとで起動するきっかけの ID ごとの状態。
   func eventStates(of job: JobKey) throws -> [String: EventTriggerState] {
     try requireReady()
     return try store.eventStates(of: job)
   }
 
-  /// 待っているできごとで起動する時刻。
   func nextLaunch(of address: TriggerAddress) -> Date? {
     eventTriggers[address].flatMap { $0.state.nextLaunch(by: $0.rules, now: currentTime()) }
   }
 
-  /// きっかけの表を、DB から作り直す。状態を捨てる決まりを DB の書き換えだけに持たせるため、変わった所だけを直すことはしない。
   func loadEventTriggers() throws {
     let calendars = try readableCalendars()
     let time = currentTime()

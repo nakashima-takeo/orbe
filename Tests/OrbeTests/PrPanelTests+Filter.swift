@@ -3,17 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// PR のパネルの「概要」の行・切り替え・絞り込み——最初の「概要」の選択、コミットへの切り替えで消える列の焦点、字と
-/// 「未確認だけ」の絞り込みと、本体のファイルの行を残すこと。PR が替わったら、左の列の見せ方（切り替え・絞り込み・
-/// 開閉）を既定に戻し、押し続けて待っていた開きを捨てること。
-///
-/// 壊れると何が起きるか: PR の画面を出しても左の列で何も選ばれていない。コミットへ切り替えても、消えた列に焦点が残る。
-/// 絞り込みがディレクトリの名前にも掛かる。合うファイルがあるのに「一致するファイルがありません。」が出る。「未確認だけ」の
-/// 間に `v` を押すと、見ているファイルの行が足元から消え、続けて押したチェックが別の行に当たる。ブランチを切り替えて別の
-/// PR になっても、前の PR の絞り込みやコミットの切り替えが残り、次の PR の変更ファイルが一部しか見えない。PR が替わった
-/// 直後に、前の PR の列で待っていた開きが走る。
 extension PrPanelTests {
-  /// 行の組が初めてできたとき、本体に PR の diff が無く、何も選んでいなければ「概要」の行を選ぶ。本体に diff があれば選ばない。
   func testTheOverviewRowIsSelectedWhenTheRowsFirstAppear() throws {
     _ = try shown()
     XCTAssertEqual(panel.layout.id(at: 0), .overview, "先頭は「概要」の行")
@@ -27,8 +17,6 @@ extension PrPanelTests {
     hide(other)
   }
 
-  /// タブ切替直前の `willChangeTab()` で両タブの焦点と要求を落とし、`applyTab(.commits)` 後は
-  /// `listState` と焦点口が `commitTree` へ委譲される。「変更ファイル」に戻すと、選択が残っている。
   func testSwitchingToCommitsClearsFocusAndDelegatesToCommitTree() throws {
     _ = try shown()
     panel.select(.file("src/b.swift"))
@@ -56,7 +44,6 @@ extension PrPanelTests {
     XCTAssertEqual(panel.selection, .file("src/b.swift"))
   }
 
-  /// 字は名前（パスの最後の段）に大小を区別せずに掛かり、残ったファイルと親のフォルダだけが残る。条件を外すと戻る。
   func testTheFilterTextKeepsMatchingNamesAndTheirFolders() throws {
     _ = try shown()
     panel.setFilterText("X.SW")
@@ -70,8 +57,6 @@ extension PrPanelTests {
     XCTAssertNotNil(panel.layout.index[.file("README.md")])
   }
 
-  /// 「未確認だけ」の間に確認済みにしたファイルは消えるが、本体に出しているファイルの行は残り、本体がほかへ移ると消える。
-  /// 押した行が消えても、押した行と後継の行を錨として返す。
   func testUnviewedOnlyKeepsTheShownFileUntilTheBodyMovesOn() throws {
     _ = try shown()
     panel.toggleUnviewedOnly()
@@ -89,8 +74,6 @@ extension PrPanelTests {
     XCTAssertNil(panel.layout.index[.file("src/b.swift")], "本体がほかへ移ると消える")
   }
 
-  /// 「一致するファイルがありません。」は、条件に合うファイルの有無で決まる——合うファイルを本体に出していても、合う
-  /// ファイルのフォルダを畳んでも出さず、本体のファイルを残しているだけの間は出す。
   func testNoMatchesFollowsTheMatchingFilesNotTheShownRows() throws {
     _ = try shown()
     panel.setFilterText("x.swift")
@@ -105,8 +88,6 @@ extension PrPanelTests {
     XCTAssertTrue(panel.matchesNothing, "本体のファイルを残しているだけ")
   }
 
-  /// worktree の今の PR が替わると、絞り込み・フォルダの開閉・説明の開閉・チェックの一覧の開閉・コミットツリーの展開が
-  /// 既定に戻り、確定済み PR の切替検知が立つ（タブの復帰はセッション側が行う）。
   func testAnotherPullRequestStartsFromTheDefaultView() throws {
     let previous = try shown()
     panel.toggleFolder(at: try row(.folder("src")), in: panel.layout)
@@ -137,8 +118,6 @@ extension PrPanelTests {
     XCTAssertFalse(panel.isChecksOpen)
   }
 
-  /// 押し続けて待っている開きは、読み済みの別 PR へ直接替わったとき・PR が無くなって列が消えたときに捨てる
-  /// （離しても前の PR の行の開きが走らない）。
   func testAPendingOpenIsDroppedWhenThePullRequestSwitchesOrGoesAway() throws {
     _ = try shown()
     number = 12

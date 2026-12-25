@@ -2,16 +2,12 @@ import Foundation
 
 public struct JobStep: Equatable, Sendable {
   public let id: String
-  /// 空なら、実行の始まりに始める。
   public let dependsOn: Set<String>
   public let join: Join
-  /// 先行ステップがどの終わり方をしたら続けるか。`join` が `allSettled` のときは使わない。
   public let on: CompletionCondition
   public let when: JobExpression?
   public let resources: Set<String>
-  /// 定義に書いた、1 回の試行を打ち切るまでの時間。省いたときに効く値は `timeLimitSeconds`。`subjob` では、呼ばれた実行がリソースなどを待つ時間も含めて、終わるまでの全体を数える。
   public let timeoutSeconds: Int?
-  /// 失敗しても、実行全体の失敗に数えない。
   public let allowFailure: Bool
   public let action: Action
 
@@ -20,16 +16,13 @@ public struct JobStep: Equatable, Sendable {
   public enum Action: Equatable, Sendable {
     case command(CommandStep)
     case harness(HarnessStep)
-    /// `params` は、呼び出すジョブへ渡す値。
     case subjob(job: String, params: [String: ParameterTemplate])
   }
 
-  /// 1 回の試行を打ち切るまでの時間。nil なら打ち切らない。
   public var timeLimitSeconds: Int? {
     if case .subjob = action { timeoutSeconds } else { attemptTimeLimitSeconds }
   }
 
-  /// `command` と `harness` のステップの、1 回の試行を打ち切るまでの時間。
   public var attemptTimeLimitSeconds: Int { timeoutSeconds ?? Self.defaultTimeLimitSeconds }
 
   public static let defaultTimeLimitSeconds = 24 * 60 * 60
@@ -69,10 +62,8 @@ public struct JobStep: Equatable, Sendable {
   }
 }
 
-/// ステップやジョブがどの終わり方をしたら続きを始めるか。
 public enum CompletionCondition: String, CaseIterable, Sendable {
   case succeeded, failed
-  /// 成功か失敗。スキップは含まない。
   case any
 }
 
@@ -82,7 +73,6 @@ public struct CommandStep: Equatable, Sendable {
   public let retry: Retry?
 
   public struct Retry: Equatable, Sendable {
-    /// 最初の 1 回に加えて試す回数。
     public let count: Int
     public let delaySeconds: Int
 
@@ -101,7 +91,6 @@ public struct CommandStep: Equatable, Sendable {
   }
 }
 
-/// 外部プログラムの起動。`command` のステップと監視コマンドで共通。
 public struct CommandLineSpec: Equatable, Sendable {
   public enum Program: Equatable, Sendable {
     case executable(String, args: [JobTemplate])
@@ -110,7 +99,6 @@ public struct CommandLineSpec: Equatable, Sendable {
 
   public let program: Program
   public let env: [String: JobTemplate]
-  /// nil は、ステップなら実行場所、監視コマンドならワークスペースのフォルダ。相対パスも、そこを起点に解決する。
   public let cwd: String?
 
   static func read(_ fields: FieldReader) -> CommandLineSpec? {
@@ -146,7 +134,6 @@ public struct CommandLineSpec: Equatable, Sendable {
     return program.map { CommandLineSpec(program: $0, env: env, cwd: cwd) }
   }
 
-  /// 参照と、それを書いた項目。
   var references: [(field: String, reference: JobReference)] {
     var result: [(String, JobReference)] = []
     if case .executable(_, let args) = program {
@@ -161,23 +148,17 @@ public struct CommandLineSpec: Equatable, Sendable {
   }
 }
 
-/// シェルに渡す引数のうち、シェルがコマンドとして実行しうるもの。オプションの書き方はシェルごとに違い、列挙しきれない（ksh と fish の
-/// `-C` は、次の引数を実行する）。どのシェルでも意味の決まる形だけを読み、それ以外の形では、すべての引数を疑う。
 private struct ShellArguments {
   private static let names: Set = ["sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish"]
 
-  /// スクリプトのファイル。`-c` があれば、スクリプトと `$0` の名前。fish は、スクリプトの後もオプションの解釈を続けるので、名前も含める。
   private let script: Range<Int>
-  /// `script` の位置に書かれた、読み方の決まらないオプション。
   private let option: (index: Int, text: String)?
 
-  /// `command` がシェルでなければ nil。
   init?(of command: String, _ args: [JSONCursor]) {
     guard Self.isShell(command) else { return nil }
     let texts = args.map { argument in
       if case .string(let text) = argument.value { text } else { "" }
     }
-    // どのシェルでも値を取らない文字だけから成るオプションの並び。
     let options = texts.prefix { $0.wholeMatch(of: /-[ceilux]+/) != nil }
     let leading = texts.dropFirst(options.count).prefix(
       options.contains { $0.contains("c") } ? 2 : 1)
@@ -186,13 +167,11 @@ private struct ShellArguments {
       .map { (index: $0, text: $1) }
   }
 
-  /// macOS のファイルシステムは、既定で大文字と小文字を区別しない。`/bin/BASH` も、`s` の異体字を使った `/bin/ſh` も、シェルが動く。
   private static func isShell(_ command: String) -> Bool {
     guard let name = command.unicodeScalars.split(separator: "/").last else { return false }
     return names.contains(String(name).folding(options: .caseInsensitive, locale: nil))
   }
 
-  /// `index` 番目の引数に `{{...}}` を書けない理由。書けるなら nil。
   func problem(ofEmbeddingAt index: Int) -> String? {
     if let option, option.index < index {
       return "cannot tell whether the shell runs {{...}} here as a command, because of "
@@ -216,7 +195,6 @@ public struct HarnessStep: Equatable, Sendable {
   public let cli: CLI?
   public let model: String?
   public let policies: HarnessPolicies
-  /// 会話を引き継ぐ先行ステップ。
   public let continueFrom: String?
 
   static func read(_ fields: FieldReader) -> HarnessStep? {
@@ -244,7 +222,6 @@ public struct HarnessStep: Equatable, Sendable {
   }
 }
 
-/// 呼び出すジョブへ渡す値。文字列は、配列とオブジェクトの中のものも展開する。
 public enum ParameterTemplate: Equatable, Sendable {
   case constant(JSONValue)
   case template(JobTemplate)
@@ -301,7 +278,6 @@ public enum ParameterTemplate: Equatable, Sendable {
 }
 
 extension JSONCursor {
-  /// プログラムの名前かパス。`/` の無い名前に空白があれば、シェルへ渡すつもりの文字列とみなす。
   fileprivate func executable() -> String? {
     guard let text = text() else { return nil }
     if !text.unicodeScalars.contains("/"), text.contains(where: \.isWhitespace) {
@@ -317,7 +293,6 @@ extension JSONCursor {
     return JobTemplate.isEmbedded(in: text)
   }
 
-  /// シェルが解釈する文字列。値を埋め込むと、値の中の記号もシェルが解釈するので、`{{...}}` を受け付けない。
   fileprivate func shellText() -> String? {
     guard let text = nonEmpty()?.string() else { return nil }
     guard !JobTemplate.isEmbedded(in: text) else {

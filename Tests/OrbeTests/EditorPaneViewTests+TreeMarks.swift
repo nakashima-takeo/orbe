@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ツリーの開いている文書の行の印と ×: 開いている文書の行に × が出て、未保存なら丸に替わり、× で文書を閉じる（未保存なら
-/// 確認が出て、キャンセルなら閉じない）。× で閉じた後に続けた押下（ダブルクリックの 2 回目）は、× が消えて行だけが残った所に届いても、
-/// 行を開き直さない。
-///
-/// 壊れると何が起きるか。ツリーの印が、開いている文書・未保存の状態とずれる。未保存の文書が × で確認なしに閉じて、編集が
-/// 消える。× をダブルクリックすると、閉じた文書が普通の文書として開き直る。
 @MainActor
 final class EditorPaneViewTreeMarksTests: OrbeTestCase {
   private struct Hosted {
@@ -19,7 +13,6 @@ final class EditorPaneViewTreeMarksTests: OrbeTestCase {
     @MainActor var session: EditorSession { tab.group.editor }
   }
 
-  /// 根に a.txt・b.txt を置いた幅 900 の面（エクスプローラーを出す）。窓は並べない。
   private func host() throws -> Hosted {
     for name in ["a.txt", "b.txt"] { _ = try caseFile(name, name) }
     let tab = WorkspaceTab.alone(
@@ -41,7 +34,6 @@ final class EditorPaneViewTreeMarksTests: OrbeTestCase {
     hosted.session.documents.map(\.url.lastPathComponent)
   }
 
-  /// ツリーの `name` の行の、印の枠の中ほど（面の座標。git 管理外なので行の右端に git の字は無い）。
   private func markPoint(_ hosted: Hosted, _ name: String) throws -> NSPoint {
     let index = try XCTUnwrap(hosted.pane.tree.rows.firstIndex { $0.name == name })
     return NSPoint(
@@ -74,9 +66,6 @@ final class EditorPaneViewTreeMarksTests: OrbeTestCase {
     pumpMain(until: { self.mark(hosted, "a.txt") == nil }, "閉じれば印が消える")
   }
 
-  /// × を押して閉じた後に続けた押下（ダブルクリックの 2 回目）は、× が消えて行だけが残った所に届いても、閉じた文書を開き
-  /// 直さない。対: × の無い行の同じ位置を同じように押せば、押した後に確かめる同じ時点で、もう開いている（確かめる時点が、
-  /// 押下が行に届いた後であること）。
   func testTheSecondPressOfADoubleClickOnTheMarkDoesNotReopenTheClosedFile() throws {
     let hosted = try host()
     placeOffscreen(hosted.window)

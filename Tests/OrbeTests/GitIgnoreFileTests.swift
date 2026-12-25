@@ -4,17 +4,11 @@ import XCTest
 
 @testable import Orbe
 
-/// `.gitignore` への 1 行の追記——足した行は、本物の git で、そのファイルだけに当たる。元の中身は 1 バイトも変わらない。
-///
-/// 壊れると何が起きるか。`*` を含む名前のファイルを無視させると、ほかのファイルまで git から見えなくなり、コミットから
-/// 漏れたことに気づけない。利用者の書いた指定が、行のつながりや文字コードの読み違いで効かなくなる。`.gitignore` がリンクの
-/// とき、リンク先にある別のリポジトリのファイルを書き換える。
 final class GitIgnoreFileTests: OrbeTestCase {
   private func gitIgnore(_ repo: TempGitRepo) -> URL {
     repo.dir.appendingPathComponent(".gitignore")
   }
 
-  /// git が未追跡として数えるファイル（`.gitignore` を除く）。
   private func untracked(_ repo: TempGitRepo) -> Set<String> {
     let output = repo.git(["status", "--porcelain", "-z", "-uall"])
     XCTAssertTrue(output.isSuccess)
@@ -22,7 +16,6 @@ final class GitIgnoreFileTests: OrbeTestCase {
       .subtracting([".gitignore"])
   }
 
-  /// パターンの記号・前後の空白・先頭の `#` と `!` を含む名前でも、当たるのはそのパスの 1 ファイルだけ。
   func testTheAddedLineMatchesOnlyItsFile() throws {
     let names = [
       "*.txt", "a?c", "[ab]", "back\\slash", "#hash", "!bang", " lead", "tail  ", "mid\rdle",
@@ -45,7 +38,6 @@ final class GitIgnoreFileTests: OrbeTestCase {
     }
   }
 
-  /// 1 行で書けない名前——改行を含む名前と、行末の一部として捨てられる CR で終わる名前。
   func testNamesThatDoNotFitInOneLineAreRefused() {
     XCTAssertNil(GitIgnoreFile.line(for: "a\nb"))
     XCTAssertNil(GitIgnoreFile.line(for: "a\r"))
@@ -57,7 +49,6 @@ final class GitIgnoreFileTests: OrbeTestCase {
     let added: String
   }
 
-  /// 元の中身の後ろに、最後の改行に合わせた 1 行だけが付く。元の指定も足した行も効く。
   func testAppendingKeepsTheExistingBytes() throws {
     let repo = try TempGitRepo()
     for path in ["old.log", "new.txt", "seen.txt"] { try repo.write(path, "x\n") }
@@ -85,7 +76,6 @@ final class GitIgnoreFileTests: OrbeTestCase {
     XCTAssertEqual(try Data(contentsOf: gitIgnore(repo)), Data("/new.txt\n".utf8), "ファイルが無い")
   }
 
-  /// リンク・git が行として読めない文字コードのファイル・書き込めないファイルには足さず、何も変えない。
   func testFilesThatCannotBeAppendedToAreLeftUntouched() throws {
     let files = FileManager.default
     let file = TestScratch.caseDir.appendingPathComponent("gitignore")

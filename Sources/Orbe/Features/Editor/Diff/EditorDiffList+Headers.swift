@@ -1,30 +1,25 @@
 import AppKit
 import OrbeEditorCore
 
-/// 差分の並びのファイルの見出し——区画ごとの見出しの値を導き、値の元が変われば導き直し、押下と右クリックを受ける。
 extension EditorDiffList {
-  /// 並びの上端にファイルの見出しが留まっている（先頭の絵の区画が上端を覆って見えている間は false）。
   var hasStickyHeaderAtTop: Bool {
     guard lead?.coversTop == true else { return true }
     guard let first = stack.visibleSections.first else { return false }
     return first.base is EditorDiff.Key
   }
 
-  /// ファイル `key` の見出し（列に無ければ nil）。
   func header(of key: EditorDiff.Key) -> DiffHeaderZone? { index[key].map { entries[$0].header } }
 
   func makeHeader(_ key: EditorDiff.Key) -> DiffHeaderZone {
     DiffHeaderZone(key: key, owner: self)
   }
 
-  /// 区画 `key` の見出しの値を、絵を問われて導く。
   fileprivate func deriveHeader(_ key: EditorDiff.Key) -> DiffHeaderValue? {
     let value = headerValue(key)
     if value != nil { derivedHeaders.insert(key) }
     return value
   }
 
-  /// 区画 `key` の見出しの値（値の元が無ければ nil）。
   func headerValue(_ key: EditorDiff.Key) -> DiffHeaderValue? {
     guard let facts = headerFacts?(key, prepared[key], shape) ?? nil else { return nil }
     return DiffHeaderValue(
@@ -36,8 +31,6 @@ extension EditorDiffList {
       language: surfaces.language())
   }
 
-  /// 一覧の「ファイルを開く」は、`onHeaderPress` へ渡す前に、その区画の文書を、返すときに一覧の中で見せていた所を添える文書に
-  /// する（Files でも同じ行から出る）。
   func headerDidPress(_ key: EditorDiff.Key, _ control: DiffHeaderControl) {
     switch control {
     case .toggle: setCollapsed(!isCollapsed(key), of: key)
@@ -56,8 +49,6 @@ extension EditorDiffList {
     }
   }
 
-  /// 近くの区画と、値を導いた区画の見出しの値を導き直し、値が変わった見出しだけ描き直させる。値の元（ソース管理パネルの
-  /// 状態・PR ごとの状態）の観測が変わったら、runloop の次の 1 周に導き直す。値の元が無い間（本体に出ていない）は導かない。
   func refreshHeaders() {
     guard headerFacts != nil else { return }
     headerTracking += 1

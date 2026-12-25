@@ -3,12 +3,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 端末の入力の行へ入れる参照（`パス:行 `）のパスの起点。壊れると、端末の中のプログラムが違うファイルを読むか、ファイルが
-/// 見つからない。
 final class FileReferenceTests: OrbeTestCase {
   private var dir: URL { TestScratch.caseDir }
 
-  /// 端末の作業フォルダと同じ worktree の中のファイルは、作業フォルダからの相対パス（上の階層は `..`）、外は絶対パス。
   func testThePathStartsFromTheTerminalsFolderWithinItsWorktree() throws {
     for folder in ["repo/.git", "repo/Sources", "repo/docs/spec"] {
       try FileManager.default.createDirectory(
@@ -31,7 +28,6 @@ final class FileReferenceTests: OrbeTestCase {
     XCTAssertEqual(input(outside, 1...1, from: "repo"), outside.path + ":1 ", "worktree の外")
   }
 
-  /// 相対パスの先頭が、シェルやコマンドに特別な意味を持つ字でも、ファイルを指す引数のまま渡る。
   func testAHeadWithASpecialMeaningStaysAPath() throws {
     let files = ["-n.txt", "+a.txt", "~/a.txt", "=ls"]
     let line = files.map {

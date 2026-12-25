@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 前のステップの会話を続ける（`continueFrom`）ステップ。
 extension JobRunnerTests {
   private typealias Support = HarnessEngineTestSupport
 
@@ -14,13 +13,11 @@ extension JobRunnerTests {
     agent(id, prompt, ["continueFrom": "a", "dependsOn": ["a"]].merging(fields) { $1 })
   }
 
-  /// 会話に残っている、AI の発言。
   private func messages(in conversation: UUID) throws -> [String] {
     try harness.conversationStore.loadConversation(id: conversation.uuidString)
       .sessions[0].entries.compactMap { if case .message(let text) = $0 { text } else { nil } }
   }
 
-  /// 前のやり取りが残った会話に、このステップの承認ポリシーで指示文を送る。やり直しでも、同じ会話に送る。
   func testAContinuingStepAddsToTheConversationOfItsSource() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()
@@ -86,7 +83,6 @@ extension JobRunnerTests {
       "終わったステップを、中断されたものとして続けている")
   }
 
-  /// 同じ会話を続けるステップは、受け付けた順に 1 つずつ動く。待っている間は、時間の上限に数えない。
   func testStepsContinuingOneConversationTakeTurns() throws {
     try Support.stageBundledOrbeMcp()
     openRunner(isTimed: true)
@@ -119,7 +115,6 @@ extension JobRunnerTests {
     XCTAssertTrue(runner.isIdle)
   }
 
-  /// 会話を動かしていたフォルダが無くなると、順番を待っていたステップも、やり直したステップも、同じ理由で失敗する。
   func testAContinuingStepFailsWithoutItsFolder() throws {
     try Support.stageBundledOrbeMcp()
     let folder = TestScratch.caseDir.appendingPathComponent("worktree", isDirectory: true)
@@ -148,7 +143,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try ended(id).steps["c"]?.reason, reason)
   }
 
-  /// 続ける会話が無いときと、指定したモデルが使えなくなったときは、別の会話や別のモデルで始めずに失敗する。
   func testAContinuingStepFailsRatherThanStartingOver() throws {
     try Support.stageBundledOrbeMcp()
     let models = StubHarnessModelProbeProvider()

@@ -1,8 +1,5 @@
 // swiftlint:disable file_length type_body_length
 
-/// VS Code の編集の規則の正解——monaco-editor 0.57.0 の `WordOperations` と
-/// `MoveOperations` を動かした結果（scripts/gen-vscode-edit-cases.sh が生成する。手で直さない）。位置はどれも本文の
-/// オフセット。範囲は [始まり, 終わり]（消さないなら空）。
 enum VSCodeEditCases {
   struct Case {
     let text: String

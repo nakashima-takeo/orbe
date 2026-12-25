@@ -1,11 +1,5 @@
 import Foundation
 
-/// worktree パレットの文言。一覧・左レール・下部プレビュー・ベースを選ぶ画面・掃除の 3 画面・最新化・3 軸の
-/// 状態語彙をまとめて持つ。
-///
-/// **git / gh の語は訳さない**（`[gone]` / `locked` / `PR #N merged` / `merged → <実マージ先>` /
-/// `remote +N` / `main worktree`）——訳すと出力と対応が取れなくなる技術語なので、
-/// `origin/…` と同じくそのまま出す。ここに無い語はその判断の結果であって、抜けではない。
 extension L10n {
   static let worktreePaletteTable: [L10nKey: (ja: String, en: String)] = [
     .worktreePaletteLaunchSuffix: ("を新しいタブで起動", "· new tab"),

@@ -5,11 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ジョブの実行の間に監視コマンドが見つける変化。ジョブ自身によるものかを見分けられない。
-///
-/// 壊れると何が起きるか: ジョブが、自分の変更でもう一度起動する。ほかの人の変更を、自分によるものとみなして見落とす。
 extension JobRunnerTests {
-  /// 始まるのを待つ実行がある間の変化は、その実行が扱う。1 つの実行が長いジョブで、待つ実行を増やし続けない。
   func testTheCommandDoesNotRunWhileARunWaitsToStart() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -37,7 +33,6 @@ extension JobRunnerTests {
     pumpMain(until: { (try? self.runs(of: "job").count) == 3 }, "待っていた実行が始まっても、変化を見つけない")
   }
 
-  /// 見送ったことは、実行 1 つにつき 1 回だけ履歴に残す。
   func testTheJobsOwnChangeDoesNotStartItAgain() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -60,7 +55,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try runs(of: "job").count, 2)
   }
 
-  /// 監視コマンドが対象を読んだ後に実行が加えた変化は、その実行がコマンドより先に終わっていても、次の確認で見つかる。
   func testAChangeByARunThatEndsDuringACheckDoesNotStartTheJobAgain() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -81,8 +75,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try runs(of: "job").map(\.status), [.succeeded, .skipped])
   }
 
-  /// `skip` のジョブでも、Orbe が終了していた間のほかの人の変更を見落とさないように、開き直した後の変化では起動する。ジョブ自身による
-  /// ものかもしれないので、続いた回数に数える。
   func testAChangeFoundAfterReopeningStartsTheJobAndIsCountedAsARepeat() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -104,8 +96,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 前回の結果と比べ続ける書き換えでは、次に見つける変化がジョブ自身によるものかもしれないことも残る。
-  /// 終わった直後の確認が動いている間に書き換えても同じ。
   func testTheJobsOwnChangeDoesNotStartItAgainAfterTheIntervalIsChanged() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -135,8 +125,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 終わった直後の確認が失敗すると、比べる元は、実行の前の出力のまま残る。後で見つけたジョブ自身の変化を、
-  /// 別の変化とみなすと、起動が際限なく続く。失敗は長く続くことがあるので、終わった直後のように急いで繰り返さない。
   func testTheJobsOwnChangeIsNotMistakenAfterTheCheckFollowingTheRunFails() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -169,8 +157,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 起動したジョブが目印のファイルを消し、次に置かれるのを待つ使い方。`succeeded` は失敗した回とも比べるので、
-  /// 消した後の確認が、次の比べる元になる。
   func testAFileConsumedByTheJobStartsItAgainWhenItReappears() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -189,7 +175,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// コマンドを変えると、前回の結果は残らない。実行の直後でも、新しいコマンドの最初の成功で起動する。
   func testTheFirstSuccessOfAChangedCommandStartsTheJobRightAfterARun() throws {
     openRunner { Self.at("08:00") }
     for (count, command) in ["true", "true; true"].enumerated() {
@@ -202,7 +187,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 前回の結果が無い間に終わった実行は、最初の成功での起動を妨げない。最初の結果は変化ではないので、実行によるものかを問わない。
   func testARunDuringTheFirstCheckDoesNotUseUpTheFirstSuccess() throws {
     openRunner { Self.at("08:00") }
     for job in ["kept", "fixed"] {
@@ -236,7 +220,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try settledRuns(of: "job").map(\.status), [.succeeded, .succeeded])
   }
 
-  /// 時間帯の外で確かめると、最初の成功が、起動しないまま前回の結果になる。
   func testARunOutsideTheHoursDoesNotUseUpTheFirstSuccess() throws {
     var now = Self.at("20:00")
     openRunner { now }
@@ -251,8 +234,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try settledRuns(of: "job").map(\.status), [.succeeded, .succeeded])
   }
 
-  /// `skip` のジョブで、終わった直後の確認が翌朝になると、夜の間のほかの変化も、ジョブ自身によるものとして見送る。ほかの指定で夜に
-  /// 確認すると、実行の間の変化が、時間帯の外のものとして捨てられ、翌朝に起動しない。
   func testAChangeAroundARunThatEndsAfterTheHoursStartsTheJobTheNextMorning() throws {
     var now = Self.at("17:00")
     openRunner { now }
@@ -294,12 +275,10 @@ extension JobRunnerTests {
     try repeatUntilStopped()
   }
 
-  /// 0 から数え直すと、Orbe を起動し直すたびに、止まるまでの起動が増える。
   func testRepeatedStartsAreCountedAcrossReopening() throws {
     try repeatUntilStopped(reopeningAt: 4)
   }
 
-  /// 監視している対象を自分で変えるジョブが止まるまで進める。`reopeningAt` 回目に起動した実行が終わった所で、開き直す。
   private func repeatUntilStopped(
     reopeningAt reopened: Int? = nil, file: StaticString = #filePath, line: UInt = #line
   ) throws {

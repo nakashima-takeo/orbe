@@ -1,7 +1,6 @@
 import OrbeJobCore
 import XCTest
 
-/// ステップのつながりと、条件式と埋め込みが参照するものの検証。
 extension JobDefinitionTests {
   func testAStepUsesOnlyTheResultsItWaitsFor() throws {
     let value = "{{steps.a.status}}"
@@ -28,7 +27,6 @@ extension JobDefinitionTests {
     try assertStepsRejected([
       (Fixture.command("b", ["when": "steps.b.status == 'failed'"]), ".when"),
       (Fixture.command("b", ["when": "steps.missing.status == 'failed'"]), ".when"),
-      // 式のどこに書いた参照も調べる。`a` だけを待っている。
       (after("steps.a.exitCode == 0 && steps.h.status == 'failed'"), ".when"),
       (after("!(steps.h.status == 'failed')"), ".when"),
       (after("'failed' == steps.h.status"), ".when"),
@@ -54,7 +52,6 @@ extension JobDefinitionTests {
       "steps.h.exitCode == 0", "steps.s.output == ''", "steps.s.json.ok == true",
       "params.missing == 'v'", "params.text.name == 'v'",
     ])
-    // 起動する前なので、きっかけの条件式には `trigger` の値しか無い。監視コマンドには、それも無い。
     func places(_ kind: String, _ fields: Fields) throws -> [String] {
       try Fixture.places(Fixture.job(["triggers": [Fixture.trigger("t", kind, fields)]]))
     }
@@ -81,7 +78,6 @@ extension JobDefinitionTests {
     ])
   }
 
-  /// 決して真にならない `when` を書いたステップは、スキップされ続ける。成り立つことのある条件まで拒否すると、正しいジョブを登録できない。
   func testConditionsThatAreNeverTrueAreRejected() throws {
     func issues(_ condition: String, _ fields: Fields = [:]) throws -> [JobDefinitionIssue] {
       let step = ["dependsOn": ["a"], "when": condition].merging(fields) { $1 }
@@ -114,7 +110,6 @@ extension JobDefinitionTests {
     for (condition, fields) in possible {
       XCTAssertEqual(try issues(condition, fields), [], "\(condition) \(fields)")
     }
-    // `on` で決まるのは、直接の先行ステップの状態だけ。
     let between = Fixture.command("between", ["dependsOn": ["a"], "on": "failed"])
     let last = Fixture.command("b", ["dependsOn": ["between"], "when": failed])
     XCTAssertEqual(
@@ -128,7 +123,6 @@ extension JobDefinitionTests {
     ])
   }
 
-  /// リソースを確保したまま別のリソースを待つと、2 つの実行が互いを待って止まる。
   func testAStepRequestsOnlyResourcesItsJobHolds() throws {
     func places(job: [String], step: [String]) throws -> [String] {
       try Fixture.places(

@@ -1,9 +1,7 @@
 import OrbeJobCore
 import XCTest
 
-/// `subjob` で呼ばれた実行——呼んだ実行との連動・やり直し・リソース。
 extension ActiveJobRunsTests {
-  /// `job` を呼び、成功したら `end`、失敗したら `fix` へ進むジョブ。
   private func caller(
     _ id: String, calling job: String, _ fields: Fields = [:], step: Fields = [:]
   ) -> Fields {
@@ -15,7 +13,6 @@ extension ActiveJobRunsTests {
       ])
   }
 
-  /// テストが成功したら公開するジョブ。
   private static let inner = Fixture.job(
     ["id": "inner"],
     steps: [Fixture.command("test"), Fixture.command("deploy", ["dependsOn": ["test"]])])
@@ -55,8 +52,6 @@ extension ActiveJobRunsTests {
     }
   }
 
-  /// 始めた直後に Orbe が強制終了すると、ジョブを呼んでいないステップが残る。止める対象から漏れると、実行が終わらず、以後の
-  /// 回も起動しない。
   func testAStepThatHasNotCalledItsJobYetIsStoppedToo() throws {
     var runner = FakeJobRunner()
     let outer = try runner.start(caller("outer", calling: "inner"))
@@ -66,7 +61,6 @@ extension ActiveJobRunsTests {
     XCTAssertEqual(runner[outer].status, .cancelled)
   }
 
-  /// 1 つずつ中断すると、呼んだ実行と一緒に終わった実行を、もう一度中断しようとして異常終了する。
   func testCancellingAllRunsTogetherEndsCallersAndTheRunsTheyCalled() throws {
     var runner = FakeJobRunner()
     let port = try runner.start(Self.port)
@@ -79,7 +73,6 @@ extension ActiveJobRunsTests {
     XCTAssertEqual(runner.active.runs.map(\.id), [port])
   }
 
-  /// `subjob` のステップの時間切れに使う。
   func testCancellingOnlyTheCalledRunFailsTheCallingStep() throws {
     var runner = FakeJobRunner()
     let outer = try runner.start(caller("outer", calling: "inner"))
@@ -91,7 +84,6 @@ extension ActiveJobRunsTests {
     XCTAssertEqual(runner[outer].steps["call"]?.reason, "timed out")
   }
 
-  /// 上限は、呼ばれたジョブの定義の値で数える。
   func testACalledRunThatWaitsPastItsLimitFailsTheCallingStep() throws {
     var runner = FakeJobRunner()
     _ = try runner.start(Self.port)
@@ -105,8 +97,6 @@ extension ActiveJobRunsTests {
     let reason = try XCTUnwrap(runner[outer].steps["call"]?.reason)
     XCTAssertTrue(reason.contains("port"), reason)
   }
-
-  // MARK: やり直し
 
   func testRerunningTheFailuresResumesTheCalledRunWhereItFailed() throws {
     var runner = FakeJobRunner()
@@ -128,7 +118,6 @@ extension ActiveJobRunsTests {
       runner.statuses(outer), ["call": .succeeded, "end": .running, "fix": .skipped])
   }
 
-  /// 前の実行の途中から続けると、直した内容が、呼ばれたジョブの先頭のステップに届かない。
   func testRerunningTheCallOrAStepBeforeItCallsTheJobFromTheBeginning() throws {
     let reruns: [(JobRun) -> Set<String>?] = [
       { _ in ["call"] }, { _ in ["prepare"] }, { _ in nil },
@@ -151,7 +140,6 @@ extension ActiveJobRunsTests {
     }
   }
 
-  /// 呼んだ実行は、呼ばれた実行の結果を使って、先へ進んでいる。
   func testAnEndedCalledRunCannotBeResumedOnItsOwn() throws {
     var runner = FakeJobRunner()
     let outer = try runner.start(caller("outer", calling: "inner"))
@@ -160,8 +148,6 @@ extension ActiveJobRunsTests {
     assertRefused(runner[inner]) { try $0.rerun() }
     assertRefused(runner[inner]) { try $0.forceSucceed("test") }
   }
-
-  // MARK: 多重起動とリソース
 
   func testCalledRunsAreNotCountedInConcurrency() throws {
     var runner = FakeJobRunner()
@@ -176,7 +162,6 @@ extension ActiveJobRunsTests {
     XCTAssertEqual(runner[again].status, .running)
   }
 
-  /// 全体の容量から確保しようとすると、呼んだ実行が確保した分を待ち続ける。
   func testACalledRunUsesTheResourcesItsCallerHolds() throws {
     let port: Fields = ["resources": ["port"]]
     let cases: [(Fields, Fields)] = [(port, [:]), ([:], port), (port, port)]
@@ -194,7 +179,6 @@ extension ActiveJobRunsTests {
     }
   }
 
-  /// 呼ぶ側が始まった後に、呼ばれるジョブの定義が変わると起こる。待たせると、空くことが無い。
   func testACallForAResourceTheCallerDoesNotHoldIsRefused() throws {
     var runner = FakeJobRunner()
     let outer = try runner.start(caller("outer", calling: "inner", ["resources": ["port"]]))
@@ -204,7 +188,6 @@ extension ActiveJobRunsTests {
     assertRefused(runner.active) { try $0.call(inner) }
   }
 
-  /// 呼ばれた実行を後回しにすると、先に始まった実行が、後から来た実行を待つ。
   func testACalledRunTakesResourcesInTheOrderOfItsOutermostRun() throws {
     var runner = FakeJobRunner()
     let port = try runner.start(Fixture.job(["id": "port", "resources": ["port"]]))

@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 単発・プラグイン同梱の `mcp.json` の読込（閉じたスキーマ・`${PLUGIN_ROOT}` 展開・2 層境界の実行ファイル解決）を守る。
-///
-/// 壊れると何が起きるか: `sse` や `cwd` 指定・未知キーを黙って無視して意図しないサーバーを起動する、
-/// `${PLUGIN_ROOT}/../..` で `.orbe/` の外を実行する、venv の `python` がシンボリックリンクを剥がされて
-/// 自身の環境を見失う、秘匿ヘッダーに改行を混ぜたインジェクションを通す、Orbe 自身のサーバーと同名の定義も送ってしまう
-/// （会話を始められないか、Orbe のサーバーが利用者の定義に置き換わる）。
 final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
   typealias Fixture = ExtensionCatalogFixture
 
@@ -123,7 +117,6 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
       catalog.full.userStandalone.mcpServers.filter(\.isActive).map(\.server.name), ["ok"])
   }
 
-  /// `/` の直後に結合文字が続いても `/` として分類し、裸コマンド扱いや `..` 成分の見落としを起こさない。
   func testSlashFollowedByCombiningMarkIsClassifiedByBytes() throws {
     try Fixture.mcp(
       in: home,
@@ -146,7 +139,6 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     XCTAssertEqual(codes["absolute"], [.invalidMCPCommand], "絶対パスの `..` 成分を拒否する")
   }
 
-  /// リポジトリ層は境界外へ出る `..` を拒否し、境界内のシンボリックリンクは最終成分の名前を保ったまま起動パスにする。
   func testRepositoryExecutableStaysConfinedAndKeepsFinalSymlinkName() throws {
     let orbe = repo.appendingPathComponent(".orbe")
     let tool = orbe.appendingPathComponent("plugins/tool")
@@ -190,8 +182,6 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     XCTAssertEqual(codes["missing"], [.notFound])
   }
 
-  /// ユーザー層は dotfiles と venv のシンボリックリンクを境界外まで追従しつつ最終成分の名前を起動パスに残し、
-  /// 論理ルート外への `..`・ディレクトリを指すパス・実行権の無いファイルを拒否する。
   func testUserExecutableFollowsSymlinksKeepsFinalNameAndRejectsInvalidPaths() throws {
     let dotfiles = TestScratch.caseDir.appendingPathComponent("dotfiles/kit")
     try Fixture.executable(at: dotfiles.appendingPathComponent("bin/run"))
@@ -239,7 +229,6 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     XCTAssertEqual(codes["escape"], [.symlinkEscape])
   }
 
-  /// `roles.json` で層予算が尽きた後の `mcp.json` は本文を読まず、セクションを読込不完全として打ち切る。
   func testManifestAfterRolesExhaustBudgetIsIncomplete() throws {
     try Fixture.write("指示", to: home.appendingPathComponent("r.md"))
     let instructionsFile = Self.dotPrefixedPath("r.md")
@@ -263,7 +252,6 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
       [.layerReadLimitExceeded])
   }
 
-  /// サーバーのコマンド解決の途中で層予算が尽きたら、手前の有効なサーバーを残して以降を打ち切る。
   func testBudgetExhaustedMidManifestKeepsEarlierServers() throws {
     try Fixture.executable(at: home.appendingPathComponent("bin/tool"))
     let command = "${PLUGIN_ROOT}/" + Self.dotPrefixedPath("bin/tool")
@@ -304,14 +292,12 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
       catalog.full.userStandalone.diagnostics.map(\.diagnostic.code), [.entryLimitExceeded])
   }
 
-  /// ユーザー層は相対パスの成分数で解決成分予算を消費する（`.` 成分も数える）。
   private static let dotComponents = 2_000
 
   private static func dotPrefixedPath(_ file: String) -> String {
     String(repeating: "./", count: dotComponents) + file
   }
 
-  /// 1 件あたり `componentsPerPath` 成分を消費するとき、解決成分予算を必ず使い切る件数。
   private static func countExhaustingBudget(componentsPerPath: Int) -> Int {
     HarnessExtensionPackageReader.LayerBudget.maxResolutionSteps / componentsPerPath + 1
   }

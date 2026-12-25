@@ -6,16 +6,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 権限申請プレゼンテーション純関数（自然文見出し・非重複 `permission.title`・確認材料フィルタ・空パスフォールバック）、
-/// 許可確認カード `.dock` の `Esc` 3 段解決順（`rejectOnce` → `rejectAlways` → 一括中断）、
-/// および許可確認カード UI 境界（diff 統計・`JSON` トグル開閉 vs 材料なし常時展開・0 件時「中断」ボタン）を守る。
-///
-/// 壊れると何が起きるか。生の種別タグが露出したり、確認材料に無いコマンド情報が欠落したりする。
-/// 許可カードの `Esc` で誤った拒否種別が送られるか、拒否選択肢のない要求をキーボードで中断できなくなる。
-/// 引数 JSON を確認できない、または選択肢 0 件の許可要求から中断できなくなる。
 extension HarnessInquiryDockTests {
-  /// `HarnessPermissionPresentation` の自然文見出し 9 種・`visibleContent` 空白除外・
-  /// `supplementaryTitle` の重複抑止 5 条件と fail-open 保持・空パスフォールバック・実行種別判定を守る。
   func testPermissionPresentationHeadingsSupplementaryTitleAndContentBounds() {
     assertPermissionHeadingMappings()
     assertPermissionSupplementaryTitleDedupAndFailOpen()
@@ -42,8 +33,6 @@ extension HarnessInquiryDockTests {
       HarnessPermissionPresentation.diffSectionPath(for: "Sources/Foo.swift"), "Sources/Foo.swift")
   }
 
-  /// 許可確認カード `.dock` の `Esc` は 350ms 経過後に `rejectOnce` → `rejectAlways` → 一括中断の
-  /// 優先順で解決することを実 `HarnessHub` と Python ACP スタブの送信 `optionId` で検証する。
   func testPermissionDockEscapePriorityRejectOnceThenRejectAlwaysThenInterrupt() throws {
     let answerLog = TestScratch.caseDir.appendingPathComponent("perm-esc-priority.log").path
     let script = try HarnessTestSupport.makePythonScript(
@@ -59,7 +48,6 @@ extension HarnessInquiryDockTests {
     var clock: TimeInterval = 3_000
     dock.monotonicNow = { clock }
 
-    // 1. rejectAlways が先・rejectOnce が後に並んでも Esc は rejectOnce を優先送信する。
     hub.submitHuman("start-esc-priority")
     pumpMain(
       until: { dock.activeInquiry?.permissionTitle == "case-both" },
@@ -67,14 +55,12 @@ extension HarnessInquiryDockTests {
     clock += 0.5
     dock.handleDockEscape()
 
-    // 2. rejectOnce 無し・rejectAlways あり → Esc は rejectAlways を送信する。
     pumpMain(
       until: { dock.activeInquiry?.permissionTitle == "case-always-only" },
       timeout: Support.timeout, "2 件目（rejectAlways のみ）到着")
     clock += 0.5
     dock.handleDockEscape()
 
-    // 3. 拒否選択肢なし（allowOnce のみ）→ Esc は会話の一括中断へフォールバックする。
     pumpMain(
       until: { dock.activeInquiry?.permissionTitle == "case-no-reject" },
       timeout: Support.timeout, "3 件目（拒否なし）到着")
@@ -96,16 +82,12 @@ extension HarnessInquiryDockTests {
       "1 件目は rejectOnce、2 件目は rejectAlways を送り、3 件目は許可回答せず一括中断する")
   }
 
-  /// 許可確認カード UI で、確認材料あり時は diff 統計 `+N −M` と `JSON` トグルによる `rawInput` 開閉、
-  /// 確認材料なし時は `rawInput` の常時展開、選択肢 0 件時は「中断」ボタン押下での会話中断を守る。
   func testPermissionDockPreviewJsonToggleDiffStatsAndEmptyOptionsInterrupt() throws {
     enableSwiftUIAccessibility()
     try verifyPermissionPreviewDiffStatsAndJsonToggle()
     try verifyPermissionPreviewNoMaterialAlwaysShowsRawInput()
     try verifyEmptyPermissionOptionsInterruptButtonCancelsRealHub()
   }
-
-  // MARK: - Helpers
 
   private func assertPermissionHeadingMappings() {
     struct HeadingCase {
@@ -147,7 +129,6 @@ extension HarnessInquiryDockTests {
     let diff = HarnessACPToolContent.diff(path: "Sources/Sub/Foo.swift", oldText: "a", newText: "b")
     let text = HarnessACPToolContent.text("  ls -la  ")
 
-    // 確認材料なし（または空白 .text のみ）では無害化したタイトルを常に保持し、ASCII 空白のみは nil。
     let emptyPerm = HarnessPermissionInquiry(toolCallId: "t", title: "   ", options: [])
     XCTAssertNil(
       HarnessPermissionPresentation.supplementaryTitle(for: emptyPerm, visibleContent: []))
@@ -157,7 +138,6 @@ extension HarnessInquiryDockTests {
       HarnessPermissionPresentation.supplementaryTitle(for: noMat, visibleContent: []),
       "echo\\u{001B}]0;x\\u{0007}ok")
 
-    // 重複抑止 5 条件: "tool"・見出し反映 kind・displayVerb・.text 一致・.diff パス／末尾ファイル名一致。
     let dedupCases: [DedupCase] = [
       .init(title: "Tool", kind: "execute", blocks: [text]),
       .init(title: "Execute", kind: "execute", blocks: [text]),
@@ -182,7 +162,6 @@ extension HarnessInquiryDockTests {
         "重複タイトル '\(item.title)' はプレビュー先頭へ重複表示しない")
     }
 
-    // fail-open 保持: 見出しへ反映されない未知 kind・hasDiff 時の delete/fetch/read/search・部分パス・固有説明・別コマンド。
     for (title, kind, blocks) in [
       ("switch_mode", "switch_mode", [text]), ("Delete", "delete", [diff]),
       ("Fetch", "fetch", [diff]), ("Read", "read", [diff]), ("Search", "search", [diff]),
@@ -251,7 +230,6 @@ extension HarnessInquiryDockTests {
     XCTAssertFalse(
       try accessibilityStaticTexts(in: window).contains(rawJSON), "再押下で rawInput を折りたたむ")
 
-    // 対照: 切り詰め済み非空 diff では不正確な部分統計 (+2 / −1) を表示せず省略注記のみ出す。
     let truncWindow = mountPreviewDockWindow(inquiries: [makeInquiry("p-ui-diff-trunc", true)])
     defer { truncWindow.contentView = nil }
     let truncTexts = try accessibilityStaticTexts(in: truncWindow)

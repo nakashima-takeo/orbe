@@ -1,6 +1,5 @@
 import Foundation
 
-/// 外部 ACP アダプタの起動コマンド定義。
 struct HarnessAdapterCommand: Equatable, Sendable {
   let executable: String
   let arguments: [String]
@@ -17,17 +16,14 @@ struct HarnessAdapterCommand: Equatable, Sendable {
   }
 }
 
-/// 起動コマンドの解決口。導入中の CLI は、導入の完了を待ってから解決する。
 typealias HarnessAdapterLauncher =
   @MainActor (HarnessAgentKind) async throws -> HarnessAdapterCommand
 
-/// 役割定義の所属層。再開時の同名すり替えを防ぐためセッションと DB に固定する。
 enum HarnessRoleSource: String, Codable, Equatable, Hashable, Sendable {
   case user
   case repository
 }
 
-/// 役割名と所属層の組。
 struct HarnessRoleIdentity: Hashable, Codable, Equatable, Sendable {
   let name: String
   let source: HarnessRoleSource
@@ -41,7 +37,6 @@ struct HarnessSkillDefinition: Equatable, Sendable {
 
 struct HarnessRoleDefinition: Equatable, Sendable {
   let identity: HarnessRoleIdentity
-  /// `nil` は指示なし（システムプロンプトへ役割の指示を追記しない）。
   let instructions: String?
 
   var name: String { identity.name }
@@ -53,8 +48,6 @@ struct HarnessRoleDefinition: Equatable, Sendable {
   }
 }
 
-/// システムプロンプトを合成するセッションの立場（親か子か）と役割。`canSpawnAgent` はネスト深さの上限に
-/// 達していないか。
 enum HarnessPromptSessionContext: Equatable, Sendable {
   case root(role: HarnessRoleDefinition?)
   case child(role: HarnessRoleDefinition?, canSpawnAgent: Bool)
@@ -88,7 +81,6 @@ enum HarnessStartRoleResolution: Equatable, Sendable {
   case skillUnavailable(reason: String)
 }
 
-/// 接続へ送る MCP サーバーと、送信前に除外した外部 MCP サーバー。
 struct HarnessResolvedMCPServers: Equatable, Sendable {
   static let empty = HarnessResolvedMCPServers(servers: [], excluded: [])
 
@@ -96,18 +88,14 @@ struct HarnessResolvedMCPServers: Equatable, Sendable {
   let excluded: [HarnessExcludedMCPServer]
 }
 
-/// スキル・役割カタログ・外部 MCP サーバーおよびシステムプロンプト合成の動的評価境界。
-/// `resolveRoleForResume` が `.available(definition)` を返す場合は `definition.identity == role` を満たす。
 @MainActor
 protocol HarnessContextProvider {
   func resolveSkill(name: String) -> HarnessSkillResolution
   func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution
   func resolveRoleForResume(_ role: HarnessRoleIdentity) -> HarnessRoleResolution
   func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String
-  /// 裸コマンドは `searchPATH`（子プロセスの実行環境の `PATH`）で解決する。
   func resolveMCPServers(searchPATH: String?) -> HarnessResolvedMCPServers
   func withConnectionContext<T>(_ body: () throws -> T) rethrows -> T
-  /// フックの解決元を I/O なしで捕捉する（カタログの読込は発火後に裏のスレッドで行う）。
   func captureHookResolutionSource() -> HarnessHookResolutionSource
 }
 
@@ -125,7 +113,6 @@ extension HarnessContextProvider {
   }
 }
 
-/// カタログ未接続時の既定実装。すべてのスキル・役割を未利用可能として返す。
 struct HarnessEmptyContextProvider: HarnessContextProvider, Sendable {
   // swiftlint:disable:next unneeded_synthesized_initializer
   nonisolated init() {}

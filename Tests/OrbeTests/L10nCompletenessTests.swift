@@ -2,8 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 辞書がキーとともに腐らないことを機械検出する関門。`L10nKey`（`CaseIterable`）の全 case が
-/// `L10n.table` に載り、日英とも非空であることを保証する（欠落キー・空訳を CI で弾く）。
 final class L10nCompletenessTests: OrbeTestCase {
   func testEveryKeyHasNonEmptyJapaneseAndEnglish() {
     for key in L10nKey.allCases {

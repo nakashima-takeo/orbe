@@ -1,15 +1,11 @@
 import AppKit
 
-/// 変更の列の 1 行（区分の見出し・ファイルの行・注記の行）を描く。文字は CoreText の行で持ち、中身が変わったときだけ組み直す。
-/// 行の中のボタンは位置を `control(at:)` で答え、ポインタが乗ったボタンに地を付ける。区分の見出しの行は上下の間隔を含む高さを
-/// 持ち、地と中身は間隔を除いた帯（`band`）に描く。
 final class ScmRowView: ListRowView {
   struct Button {
     let control: ScmControl
     let glyph: RowGlyphShape
     let isEnabled: Bool
     let help: String
-    /// ポインタが行に乗っているときと、行を選んでいるときだけ見せる（見せない間も場所は取る）。
     var hoverOnly = false
   }
 
@@ -42,10 +38,8 @@ final class ScmRowView: ListRowView {
   }
 
   private(set) var content: Content?
-  /// 描いている中身の同一性（同じなら組み直さない）。
   private var key: String?
 
-  /// 最初の行を描く前に 1 度だけ要る準備（色の解決・字体の初回の字組み・アイコンの初回の読み込みと描画）。
   static func prepare(for appearance: NSAppearance) {
     FileIcons.prepare(for: appearance)
     _ = RowColors.of(appearance)
@@ -66,10 +60,6 @@ final class ScmRowView: ListRowView {
     needsDisplay = true
   }
 
-  // MARK: - 寸法
-
-  /// 地と中身を描く帯——左右に `editorScmListInset`（6）の余白を取り、「すべての変更」は下の間隔を除いた高さ 20、
-  /// 区分の見出しは上下の間隔を除いた高さ 22、ほかは行の全高。
   var band: NSRect {
     let inset = Theme.Layout.editorScmListInset
     let width = max(0, bounds.width - inset * 2)
@@ -85,8 +75,6 @@ final class ScmRowView: ListRowView {
     }
   }
 
-  /// ボタンの枠（左から並べた順）。見出しは右の余白 4 の内側に右から、ファイルの行は状態の字の列とその前の間 4 の左に右から
-  /// 並べる。
   func buttonRects() -> [(Button, NSRect)] {
     let band = self.band
     let buttons: [Button]
@@ -117,7 +105,6 @@ final class ScmRowView: ListRowView {
     return rects.reversed()
   }
 
-  /// 見せているボタン（ホバーか選択のときだけ見せるボタンは、その間だけ）。
   private func shownButtonRects() -> [(Button, NSRect)] {
     let lit = isHovered || isSelected
     return buttonRects().filter { lit || !$0.0.hoverOnly }
@@ -133,7 +120,6 @@ final class ScmRowView: ListRowView {
     shownButtonRects().first { $0.1.contains(point) }?.0.help
   }
 
-  /// ポインタが乗っている部分が変わったときだけ描き直す（帯の地・ボタンの地）。
   override func pointerDidChange(from old: NSPoint?) {
     let hovered = { (point: NSPoint?) -> (row: Bool, button: Int?) in
       guard let point else { return (false, nil) }
@@ -142,13 +128,10 @@ final class ScmRowView: ListRowView {
     if hovered(old) != hovered(pointer) { needsDisplay = true }
   }
 
-  /// ポインタが帯に乗っている。
   var isHovered: Bool {
     guard let pointer else { return false }
     return band.contains(pointer)
   }
-
-  // MARK: - 描画
 
   override var ground: (rect: NSRect, radius: CGFloat) {
     (band, Theme.Layout.editorTreeRowRadius)

@@ -3,13 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// PR ごとの状態（`PullRequestState`）——中身の読み直し、確認済みの先行反映と書き込みの順序、diff の両端。GitHub は差し替えの
-/// 構造体が答え、git は一時リポジトリで実際に問う。
-///
-/// 壊れると何が起きるか: 読み直しの失敗で前の中身が消える。押した直後の読み直しでチェックが外れる・2 回続けて押したのに
-/// 最初の値に戻る・書き込みの失敗でチェックが付いたまま残る・時間切れの書き込みを GitHub が受けていたのに、人が再読込する
-/// までチェックが外れて見える。PR に push があっても diff が古い両端のまま、コミットが
-/// 手元に無いと diff が出ないまま止まる。
 @MainActor
 final class PullRequestStateTests: OrbeTestCase {
   var gitHub: PullRequestFakeGitHub!
@@ -39,9 +32,6 @@ final class PullRequestStateTests: OrbeTestCase {
     return state
   }
 
-  // MARK: - 中身
-
-  /// 見ている者がいる間だけ読み、読み直しの失敗は失敗の文になって、前に読めた中身は残る。
   func testAFailedReloadKeepsTheLastContent() {
     let state = PullRequestState.shared(for: key, source: gitHub.source)
     gitHub.content = .success(content())
@@ -57,7 +47,6 @@ final class PullRequestStateTests: OrbeTestCase {
     XCTAssertEqual(state.contentFailure, .unreachable)
   }
 
-  /// 読んでいる間に来た読み直しは、終わった後に 1 回だけ読む。
   func testReloadsWhileReadingCollapseIntoOne() {
     let state = watchedState()
     gitHub.answersAtOnce = false
@@ -72,9 +61,6 @@ final class PullRequestStateTests: OrbeTestCase {
     XCTAssertEqual(gitHub.contentRequests.count, 0, "それより多くは読まない")
   }
 
-  // MARK: - 確認済み
-
-  /// 押した瞬間に付き、通れば GitHub の値として残る。通らなければ元に戻り、失敗の文が出る。
   func testViewedIsShownAtOnceAndRevertsOnFailure() {
     let state = watchedState()
     gitHub.content = .success(content())
@@ -89,7 +75,6 @@ final class PullRequestStateTests: OrbeTestCase {
     XCTAssertEqual(state.viewedFailure, .rateLimited)
   }
 
-  /// 確認済みの書き込みが時間切れになると、GitHub が受けていることがあるので、中身を読み直して GitHub の今の値を表示する。
   func testATimedOutViewedWriteShowsGitHubsValueByReadingAgain() {
     let state = watchedState()
     gitHub.content = .success(content())
@@ -103,7 +88,6 @@ final class PullRequestStateTests: OrbeTestCase {
     XCTAssertTrue(state.isViewed("a"), "GitHub が受けていた値を表示する")
   }
 
-  /// 書き込みより前に出して後から届いた読み直しは、通ったチェックを外さない。書いている途中のパスも上書きしない。
   func testAReloadIssuedBeforeAWriteDoesNotUndoIt() {
     let state = watchedState()
     gitHub.content = .success(content())
@@ -129,7 +113,6 @@ final class PullRequestStateTests: OrbeTestCase {
     XCTAssertFalse(state.isViewed("a"), "書き込みの後に出した読み直しは、GitHub の値（外れた）で上書きする")
   }
 
-  /// 書き込みは 1 つずつ順に送り、続けて押したら最後の値になる。
   func testWritesGoOneAtATimeAndTheLastValueWins() {
     let state = watchedState()
     gitHub.content = .success(content())
@@ -145,8 +128,6 @@ final class PullRequestStateTests: OrbeTestCase {
     XCTAssertFalse(state.isViewed("a"))
   }
 
-  /// 押した後、書き込みが通る前に出した読み直しの答え（GitHub がまだ書き込みを受けていない時点の値）は、通ったチェックを
-  /// 外さない。
   func testAReloadIssuedWhileAWriteIsInFlightDoesNotUndoIt() {
     let state = watchedState()
     gitHub.content = .success(content())
@@ -159,7 +140,6 @@ final class PullRequestStateTests: OrbeTestCase {
     XCTAssertTrue(state.isViewed("a"), "最後に押した値が残る")
   }
 
-  /// 順に並んだ書き込みの途中の 1 つが失敗しても、後に押した書き込みは送られ、押した値のまま通る。
   func testAFailedWriteInTheQueueDoesNotDropTheLaterPress() {
     let state = watchedState()
     gitHub.content = .success(content())
@@ -174,7 +154,6 @@ final class PullRequestStateTests: OrbeTestCase {
     XCTAssertTrue(state.isViewed("b"))
   }
 
-  /// 書き込みは、見ている者がいなくなっても順に最後まで送られ、結果は状態に入る。
   func testWritesKeepGoingAfterTheWatchersLeave() {
     let state = watchedState()
     gitHub.content = .success(content())
@@ -188,7 +167,6 @@ final class PullRequestStateTests: OrbeTestCase {
     XCTAssertTrue(state.isViewed("a") && state.isViewed("b"))
   }
 
-  /// 書き込みが失敗した後に、その間に出した読み直しの答えが届けば、GitHub の値で見せる。
   func testAReloadAnsweredAfterAFailedWriteShowsGitHubsValue() {
     let state = watchedState()
     gitHub.content = .success(content())
@@ -203,10 +181,6 @@ final class PullRequestStateTests: OrbeTestCase {
     XCTAssertTrue(state.isViewed("a"), "GitHub の値（ほかで付いた）")
   }
 
-  // MARK: - diff の両端
-
-  /// 両端はマージベースと PR の先頭で、間の rename の対応も持つ。手元に無いコミットは、PR が置かれたリポジトリを指す
-  /// remote から取ってきて求め直す。
   func testBoundsFetchMissingCommitsAndCarryRenames() throws {
     let repo = try TempGitRepo()
     let bare = repo.addOrigin()
@@ -237,11 +211,6 @@ final class PullRequestStateTests: OrbeTestCase {
       "取ってきても ref は書かない")
   }
 
-  /// 両端を求めている間に見ている者が去れば、手元に無いコミットを取りに行かない。戻れば、読み直しを頼まなくても求め直して
-  /// 両端が揃う。
-  ///
-  /// 取りに行ったかは、origin の upload-pack が呼ばれたかで知る。取りに行く fetch は非同期で、実行しなかったことを観測する口が
-  /// 無いので、両端が「求めていない」（`.none`）に戻った後、呼ばれないことを 1 秒見張る。
   func testBoundsAreNotFetchedAfterTheWatchersLeaveAndAreResolvedOnReturn() throws {
     let repo = try TempGitRepo()
     let bare = repo.addOrigin()
@@ -276,7 +245,6 @@ final class PullRequestStateTests: OrbeTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: fetched), "前提: 取りに行くと upload-pack が呼ばれる")
   }
 
-  /// 中身を読む間に見ている者が去って両端を求めなかったときも、戻れば、読み直しを頼まなくても求めて揃う。
   func testBoundsAreResolvedOnReturnAfterLeavingWhileTheContentIsRead() throws {
     let repo = try TempGitRepo()
     let base = repo.head()
@@ -297,7 +265,6 @@ final class PullRequestStateTests: OrbeTestCase {
       until: { if case .ready = state.bounds { true } else { false } }, "戻ったら求めて揃う")
   }
 
-  /// 浅いクローンで、取ってある範囲より古い所で分かれた PR は、共通のコミットが無いとは言わず、取得できなかったとする。
   func testBoundsBeyondAShallowBoundaryAreCommitsMissingNotUnrelated() throws {
     let repo = try TempGitRepo()
     let bare = repo.addOrigin()
@@ -321,7 +288,6 @@ final class PullRequestStateTests: OrbeTestCase {
     guard case .failed(_, .commitsMissing) = state.bounds else { return XCTFail("\(state.bounds)") }
   }
 
-  /// 取りに行っても手元に揃わないコミットは、取りに行き続けず、取得できなかったとして理由を持つ。読み直しで求め直す。
   func testBoundsThatStayMissingAfterAFetchFailAndAReloadRetries() throws {
     let repo = try TempGitRepo()
     repo.addOrigin()

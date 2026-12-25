@@ -1,12 +1,10 @@
 import Foundation
 
-/// チーム共有補完の対象ファイル。`CaseIterable` 順が追記順・表示順の正本。
 enum HarnessSharedInstructionFile: String, CaseIterable, Codable, Equatable, Hashable, Sendable {
   case claudeMd = "CLAUDE.md"
   case agentsMd = "AGENTS.md"
 }
 
-/// チーム共有ファイルの CLI 別読込方針。
 enum HarnessSharedInstructionMode: String, Codable, Equatable, Hashable, Sendable {
   case cliNative = "cli-native"
   case orbeAppend = "orbe-append"
@@ -103,7 +101,6 @@ struct HarnessConfigInstructionState: Equatable, Sendable {
   }
 }
 
-/// UTF-8 バイト列および `unicodeScalars` 基準の指示テキスト検証・正規化。
 enum HarnessInstructionText {
   enum SharedFileDecodeResult: Equatable, Sendable {
     case success(String)
@@ -112,7 +109,6 @@ enum HarnessInstructionText {
 
   static let maxBytes = HarnessFileConfinement.Limits.maxMarkdownBytes
 
-  /// OS の Unicode 版更新による DB 検証揺れを避けるため、Unicode `White_Space` 固定 25 スカラーで判定する。
   static func isWhitespaceOrNewline(_ scalar: UnicodeScalar) -> Bool {
     switch scalar.value {
     case 0x0009...0x000D, 0x0020, 0x0085, 0x00A0, 0x1680,

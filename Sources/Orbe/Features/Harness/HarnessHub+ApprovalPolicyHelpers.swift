@@ -150,9 +150,6 @@ extension HarnessHub {
     await finishChildIsolationAsync(pending)
   }
 
-  /// 失敗子の同期封鎖フェーズ（`await` なし）。
-  /// 最上位の失敗子へ `forcedFailureReason` を設定し `quiesceSubtree` を同期実行することで、
-  /// 失敗子と配下子孫の問い合わせ閉鎖・稼働中ターン取消・接続解放準備を 1 ターンで完結させる。
   func prepareChildIsolationSync(
     _ failed: [(HarnessSession, String)]
   ) -> [PendingChildIsolation] {
@@ -174,7 +171,6 @@ extension HarnessHub {
       snapshots.compactMap { ($0.hadTurn || $0.hadStarting) ? $0.session.id : nil })
     sealActiveTurnSubtrees(in: snapshots, quiescingFailedIds: quiescingFailedIds)
     sealStartingInboxChildren(in: snapshots, quiescingFailedIds: quiescingFailedIds)
-    // 隔離する子の自動引き継ぎが切替区間の終了を待っていれば起こす（強制失敗を見て抜け、隔離が待つポンプを終える）。
     resumeApprovalPolicySwitchWaiters()
 
     return snapshots.map {

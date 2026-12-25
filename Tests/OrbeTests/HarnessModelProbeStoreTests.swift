@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 未接続の CLI からのモデル候補取得の書き戻し・合流・アダプタ管理との排他・構成変更での破棄・`agy` の正本の保護を、
-/// 本物のランタイムの結線と候補キャッシュ越しに守る。
-///
-/// 壊れると何が起きるか: 取得した候補が `⌘M` に出ない、失敗が見えないまま取得中に戻る。同じ取得で CLI を何度も
-/// 起動する、別 workspace のカスタムコマンドの結果を取り違える。取得中のアダプタが旧世代回収で消える。設定変更前の
-/// 古い候補が書き戻される。実接続で得た `agy` の現在モデルと候補が近似の一覧で上書きされる。
 @MainActor
 final class HarnessModelProbeStoreTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
@@ -45,7 +39,6 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     try Support.awaitMain { await task.value }
   }
 
-  /// 取得した候補は候補キャッシュへ書き戻し、取得の失敗は CLI ごとの失敗として残す。
   func testFetchedCandidatesAreCachedAndFailureStaysPerKind() throws {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
@@ -63,7 +56,6 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     XCTAssertNil(runtime.hubRegistry.cachedModelChoice(for: .claude))
   }
 
-  /// 取得の失敗は、稼働中の会話から候補が届いたとき、候補があるため取得を見送ったときに解く。
   func testFailureClearsWhenCandidatesArriveOtherwise() throws {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
@@ -85,7 +77,6 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     XCTAssertEqual(runtime.modelProbeStore.status(for: .agy), .idle)
   }
 
-  /// アダプタの更新中は取得を起動せず、その理由を CLI ごとの失敗として残す。
   func testAdapterMutationRecordsFailureWithoutProbing() throws {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
@@ -99,7 +90,6 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     XCTAssertTrue(provider.calls.get().isEmpty)
   }
 
-  /// 同じ CLI・同じカスタムコマンドの取得は 1 回の起動へ合流し、別の workspace のカスタムコマンドは別に取得する。
   func testConcurrentFetchesShareOneProbePerAdapterCommand() throws {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
@@ -114,12 +104,10 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     gates.forEach { $0.release() }
     _ = try [first, joined, otherWorkspace].map(value)
 
-    // 2 つの取得は並行に起動するため、起動の順は決まらない。
     let commands = provider.calls.get().map { $0.command ?? "" }
     XCTAssertEqual(commands.sorted(), ["", "ws-codex-acp"])
   }
 
-  /// 取得の起動から回収までは、その CLI のアダプタを使用中としてアダプタ管理の回収・削除を止める。
   func testProbingKindIsAdapterInUseUntilReclaimed() throws {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
@@ -136,7 +124,6 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     XCTAssertFalse(runtime.adapterManager.isKindInUse(.codex))
   }
 
-  /// 取得中にアダプタの構成が変わったら、その取得の結果を書き戻さず、取得前の状態へ戻す。
   func testAdapterConfigurationChangeDiscardsInFlightResult() throws {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
@@ -154,8 +141,6 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     XCTAssertEqual(runtime.modelProbeStore.status(for: .codex), .idle)
   }
 
-  /// `agy models` の近似の候補は近似のキャッシュを更新するが、実接続で得た正本（現在モデルあり）は上書きしない。
-  /// 正本があれば `agy models` を起動せず、起動中に正本が届いた後の書き戻しも正本を残す。
   func testAgyAuthoritativeCacheIsNotReplacedByCLIModels() throws {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }

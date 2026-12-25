@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 中央状態パネル（休眠・履歴なしの致命終了・利用不可）。
 struct HarnessTabStateView: View {
   let kind: HarnessStatePanelKind
   let actions: HarnessStreamActions
@@ -81,9 +80,6 @@ struct HarnessTabStateView: View {
   }
 }
 
-/// ストリーム・ドラフト上端のバナー（過去ログ閲覧中・再開中・致命終了後・初回接続の失敗・全候補不可・回復待ち・
-/// 全候補枯渇の停止・一時エラー）。
-/// 主・副のボタンと、右端の閉じるボタンを持つ。再試行できるかは再試行ボタンの末端だけが読む。
 struct HarnessStreamBannerView: View {
   let banner: HarnessStreamBanner
   let actions: HarnessStreamActions
@@ -196,7 +192,6 @@ struct HarnessStreamBannerView: View {
   }
 }
 
-/// 初回失敗の再試行ボタン。やり直す対象があるときだけ押せる（入力欄・Stash の購読をこの末端に閉じる）。
 private struct HarnessBannerFreshRetryButton: View {
   let canRetry: () -> Bool
   let isPrimary: Bool
@@ -214,7 +209,6 @@ private struct HarnessBannerFreshRetryButton: View {
   }
 }
 
-/// バナー右端の閉じるボタン。
 private struct HarnessBannerDismissButton: View {
   let action: HarnessStreamBanner.DismissAction
   let onDismiss: (HarnessStreamBanner.DismissAction) -> Void
@@ -255,7 +249,6 @@ private struct HarnessBannerDismissButton: View {
 private struct HarnessActionButton: View {
   let title: String
   let isPrimary: Bool
-  /// 会話を止める操作（危険色の文字で示す）。
   var isDestructive = false
   let action: () -> Void
 

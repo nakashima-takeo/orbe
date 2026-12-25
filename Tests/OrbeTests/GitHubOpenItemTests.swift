@@ -2,10 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// open 一覧の 1 項目（`GitHubOpenItem`）を GraphQL の `issues` / `pullRequests` のノードから読む規則。
-///
-/// 壊れると何が起きるか: PR が Issue の区分に出る。PR の CI・レビューの判定・head のブランチが違う値で出る。
-/// 作成者のアカウントが消えた項目が 1 件混じっただけで、そのページの項目がまるごと出なくなる。
 final class GitHubOpenItemTests: OrbeTestCase {
   private func decode(_ json: String) throws -> GitHubOpenItem {
     try JSONDecoder().decode(GitHubOpenItem.self, from: Data(json.utf8))
@@ -38,7 +34,6 @@ final class GitHubOpenItemTests: OrbeTestCase {
       GitHubBranchRef(repo: GitHubRepoName(nameWithOwner: "alice/r"), branch: "fix/x"))
   }
 
-  /// CI の結果は、GitHub の集約の状態を成功・失敗・実行中に分類して読む。チェックの無い PR は結果を持たず、一覧に残る。
   func testPullRequestNodeReadsTheCheckRollup() throws {
     let checks = { (rollup: String) in
       try self.decode(
@@ -57,7 +52,6 @@ final class GitHubOpenItemTests: OrbeTestCase {
     XCTAssertNil(try checks("null"))
   }
 
-  /// head のリポジトリが消えた PR も一覧に入る。head のブランチ名は残り、照合に使う head は無い。
   func testPullRequestWhoseHeadRepositoryIsGoneKeepsItsBranchName() throws {
     let item = try decode(
       #"""
@@ -72,7 +66,6 @@ final class GitHubOpenItemTests: OrbeTestCase {
     XCTAssertNil(item.pullRequest?.head)
   }
 
-  /// Issue は PR の値を持たない。作成者が消えたアカウント（null）でも読める。
   func testIssueNodeHasNoPullRequestValuesAndToleratesAGhostAuthor() throws {
     let item = try decode(
       #"""
@@ -99,7 +92,6 @@ final class GitHubOpenItemTests: OrbeTestCase {
     XCTAssertEqual(item.labels, ["bug", "good first issue"])
   }
 
-  /// 並べ直しの鍵（更新日時）が読めない項目は壊れた応答として扱う。
   func testUnreadableUpdatedAtIsRejected() {
     XCTAssertThrowsError(
       try decode(#"{"__typename":"Issue","number":1,"title":"t","updatedAt":"yesterday"}"#))

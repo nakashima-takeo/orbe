@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 一時停止した状態で起動した子の、グループの記録。起動した側が途中で消えても、記録した時刻までに始まったプロセスから、グループを証明できる。
 extension BackgroundProcessTests {
   private struct Recorded {
     let process: BackgroundProcess
@@ -12,7 +11,6 @@ extension BackgroundProcessTests {
     let pending: Pending
   }
 
-  /// 起動して動かし、`ready` ができるまで待つ。
   private func startRecorded(_ script: String, ready: String) -> Recorded {
     let run = Recorded(
       process: timed(spec(script)),
@@ -25,7 +23,6 @@ extension BackgroundProcessTests {
     return run
   }
 
-  /// 更新が 1 つでも欠けると、その間に始まったプロセスだけが残ったときに、証明できない。
   func testTheRecordAdvancesUntilTheCommandEndsAndIsThenRemoved() throws {
     let ready = scratch("ready")
     let run = startRecorded(
@@ -46,7 +43,6 @@ extension BackgroundProcessTests {
     XCTAssertFalse(FileManager.default.fileExists(atPath: run.record.file.path))
   }
 
-  /// 子を残してすぐに終わるコマンドでは、定期の更新が一度も来ないうちに、先頭のプロセスが終わる。
   func testTheRecordAdvancesAfterTheLeaderExits() throws {
     let (ready, go) = (scratch("ready"), scratch("go"))
     let run = startRecorded(
@@ -66,7 +62,6 @@ extension BackgroundProcessTests {
     XCTAssertEqual(try outcome(of: run.pending).ending, .exited(0))
   }
 
-  /// 記録の無いコマンドが動くと、起動した側が消えた後に、残ったプロセスを止められない。
   func testACommandWhoseRecordCannotBeCreatedNeverRuns() throws {
     let ran = scratch("ran")
     let process = timed(spec(": > '\(ran)'"))

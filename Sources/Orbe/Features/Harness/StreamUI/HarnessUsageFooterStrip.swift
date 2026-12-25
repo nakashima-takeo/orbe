@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// カード直下に常設する 1 行のフッター帯。左は作業場所（フォルダ・ブランチ。クリック不可）、右は消費指標
-/// （コンテキスト使用率・閲覧中 CLI の `5h`・`7d` 使用率とリセットまでの残り時間）で、右の塊だけがクリックで
-/// 詳細 Usage ポップオーバーを開閉する。幅が足りないときはブランチ名、次いでフォルダ名だけが末尾から省略される。
-/// コンテキスト使用量と使用量の購読はこのビューの `body` に閉じる（カードや入力欄を再評価させない）。
 struct HarnessUsageFooterStrip: View {
   let target: HarnessUsageTarget
   let isOpen: Bool
@@ -37,7 +33,6 @@ struct HarnessUsageFooterStrip: View {
   }
 }
 
-/// フッター帯左の作業場所。フォルダを優先して残し、ブランチ名から省略する。
 private struct HarnessWorkingLocationLabel: View {
   let location: HarnessWorkingLocation?
 
@@ -61,7 +56,6 @@ private struct HarnessWorkingLocationLabel: View {
       MarkGlyph(
         kind: glyph, width: Theme.Layout.harnessUsageFooterGlyph,
         color: Color.theme.harnessTextSubtle)
-      // 見えない最短表記が最小幅を決め、省略しても先頭と省略記号が読める幅を残す。
       ZStack(alignment: .leading) {
         Text(verbatim: Self.shortestForm(of: text))
           .fixedSize()
@@ -75,7 +69,6 @@ private struct HarnessWorkingLocationLabel: View {
     }
   }
 
-  /// 省略時にも残す先頭の文字数。これに省略記号を足した長さ以下の名前は省略しない。
   private static let keptPrefixLength = 2
 
   static func shortestForm(of text: String) -> String {
@@ -83,8 +76,6 @@ private struct HarnessWorkingLocationLabel: View {
   }
 }
 
-/// フッター帯右の消費指標。`ctx | 5h | 7d` を 1px の縦線で区切り、ホバー・開状態だけ薄い面を敷く。
-/// 閲覧中のモデルに効くプールが温存中なら `温存` を差し込み、`5h`・`7d` を減光する。
 private struct HarnessUsageFooterTrigger: View {
   let target: HarnessUsageTarget
   let state: HarnessUsageTargetState
@@ -169,7 +160,6 @@ private struct HarnessUsageFooterTrigger: View {
     }
   }
 
-  /// 閲覧中のモデルに効く枠が温存中か（起動時の判定と同じ評価）。
   private func isReserved(_ quota: HarnessCLIQuota?) -> Bool {
     guard let kind = state.activeKind else { return false }
     let policy = target.policy.context(quotasByKind: quota.map { [kind: $0] } ?? [:], now: now)

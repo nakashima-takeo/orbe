@@ -1,7 +1,6 @@
 import Foundation
 import OrbeEditorCore
 
-/// コードブロック構文ハイライトのキャッシュキー（NFC / NFD 等を混同しない UTF-8 生等価）。
 struct HarnessCodeHighlightKey: Hashable, Sendable {
   let language: String
   let code: String
@@ -19,8 +18,6 @@ struct HarnessCodeHighlightKey: Hashable, Sendable {
   }
 }
 
-/// ハーネスコードブロック専用の非観測ハイライトキャッシュ・インフライト重複排除・キャンセル管理。
-/// 非 `@Observable` とすることで、1 ブロックの解析完了が他ブロックの一斉再評価を引き起こさない。
 @MainActor
 final class HarnessCodeHighlightStore {
   nonisolated static let defaultCacheLimit = 256
@@ -68,13 +65,11 @@ final class HarnessCodeHighlightStore {
     self.registryProvider = registryProvider
   }
 
-  /// 確定キャッシュに結果があれば即座に返す。
   func cachedSpans(language: String, code: String) -> [HighlightSpan]? {
     let key = HarnessCodeHighlightKey(language: language, code: code)
     return committedCache.existingValue(for: key)
   }
 
-  /// 直近のストリーミング解析結果が UTF-8 生一致または生プレフィックス一致すれば返す（確定キャッシュとは独立）。
   func streamingFallbackSpans(language: String, code: String) -> [HighlightSpan]? {
     guard let snapshot = latestStreaming,
       !snapshot.code.isEmpty,
@@ -84,7 +79,6 @@ final class HarnessCodeHighlightStore {
     return snapshot.spans
   }
 
-  /// 静止プレビュー・テスト用の同期解決。確定キャッシュへも格納する。
   func highlightSync(language: String, code: String) -> [HighlightSpan] {
     let key = HarnessCodeHighlightKey(language: language, code: code)
     let registry = registryProvider()
@@ -93,7 +87,6 @@ final class HarnessCodeHighlightStore {
     }
   }
 
-  /// 確定済みコードブロックを非同期解析して確定キャッシュへ格納する（同一キーはインフライト合流）。
   func highlightCommitted(language: String, code: String) async -> [HighlightSpan] {
     guard !Task.isCancelled else { return [] }
     let key = HarnessCodeHighlightKey(language: language, code: code)
@@ -166,7 +159,6 @@ final class HarnessCodeHighlightStore {
     }
   }
 
-  /// ストリーミング中の末尾コードブロックを非同期解析する（確定キャッシュへは書き込まず、単一スロットだけ更新する）。
   func highlightStreaming(language: String, code: String) async -> [HighlightSpan] {
     guard !Task.isCancelled else { return [] }
     let id = UUID()
@@ -189,7 +181,6 @@ final class HarnessCodeHighlightStore {
     }
   }
 
-  /// タブ閉鎖・モデル破棄時に進行中の全解析タスクをキャンセルして Tree-sitter C 層まで即時停止する。
   func cancelAll() {
     let entries = Array(inFlightCommitted.values)
     inFlightCommitted.removeAll()

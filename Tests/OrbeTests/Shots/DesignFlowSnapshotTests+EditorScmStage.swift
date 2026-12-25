@@ -6,10 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// Changes のガターと見出しによるステージ操作の flow（fixture は `ScmFixtures.sectionsScene`、Dark / Light 両方）。
-/// 並列 3 状態（全ステージ済み・一部ステージ済み進捗リング・未ステージ）→ 左右分割リサイズ → ガターの `✓` ホバー（`−` 切替）→
-/// 並列未ステージ行選択バナー → 並列ステージ済み行選択バナー → 1080px インライン未ステージ行選択バナー →
-/// 部分破棄確認ダイアログ（通常ファイル／未追跡全行のゴミ箱移動）→ ハンク部分ステージ実行後の即時反映を連番で撮る。
 extension DesignFlowSnapshotTests {
   func testEditorScmStage() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()

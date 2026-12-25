@@ -1,9 +1,6 @@
 import Foundation
 
-/// `HarnessStreamModel` の状態投影・確定／進行中分離更新・分離キャッシュ・パンくず算出。
 extension HarnessStreamModel {
-  /// 全状態を投影し直す。`recoveredUnsentFirstInput` は接続の失敗・中断で戻った未送信の初回入力で、
-  /// 同じ投影の中で出どころへ戻す（画面モードの切替と入力の内容を同一ターンで揃える）。
   func reloadAll(recoveredUnsentFirstInput: HarnessHumanInput? = nil) {
     let before = captureRuntimeSyncBefore()
     let wasFreshConnecting = isFreshConnecting
@@ -112,8 +109,6 @@ extension HarnessStreamModel {
     syncDisplayedContextUsage()
   }
 
-  /// 確定投影を作り直す。確定と進行中は 2 段で通知されるため、生の進行中配列が前回投影から変わっていれば
-  /// ここで同期して投影し、確定（新）と進行中（旧）の異世代を合成しない。
   func rebuildCommittedForDisplayedSession() {
     let sid = activeDisplayedSessionId
     let rawEntries = committedEntries(for: sid)
@@ -133,8 +128,6 @@ extension HarnessStreamModel {
     rebuildDisplayedItems()
   }
 
-  /// 進行中投影だけを作り直す（確定キャッシュは参照しない）。進行中回答に変化が無いツール／思考チャンク更新では
-  /// 表示列差し替えもスクロール要求も行わず、生の進行中配列の空／非空が反転したときだけ発言ジャンプバーを同期する。
   @discardableResult
   func rebuildPendingForDisplayedSession() -> Bool {
     let sid = activeDisplayedSessionId
@@ -153,9 +146,6 @@ extension HarnessStreamModel {
     return false
   }
 
-  /// 確定末尾と進行中先頭を合成して単一表示列を差し替える。除去・置換される選択可能サブツリーがあれば
-  /// 差し替え直前にストリーム内の焦点を退避し、可視追跡は残存するアイテム ID だけに絞る。
-  /// 初回接続中から本物の発話が届くまでは、送った初回入力を仮の発話カードとして末尾へ合成する。
   func rebuildDisplayedItems() {
     let sid = activeDisplayedSessionId
     let composed = HarnessStreamEntryMapper.composeDisplayedItems(
@@ -189,7 +179,6 @@ extension HarnessStreamModel {
     syncTurnSpine()
   }
 
-  /// 確定ターンメタ・表示列・ライブ状態から発言ジャンプバーのターン一覧と現在ターンを同期する。
   func syncTurnSpine() {
     let sid = activeDisplayedSessionId
     let items = HarnessTurnSpineBuilder.build(

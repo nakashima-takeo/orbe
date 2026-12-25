@@ -2,7 +2,6 @@ import Darwin
 import Foundation
 import zlib
 
-/// テスト用のローカル ZIP / ZIP64 合成ビルダー（正常系・ヘッダ改竄・zip-bomb・symlink 検証用）。
 enum HarnessTestZipBuilder {
   struct Item {
     var nameBytes: Data

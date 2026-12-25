@@ -5,15 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessRepositoryTarget` 拡張（`effectivePath` / `displayName` / `HarnessGitCommonDir`）と
-/// `HarnessSharedInstructionLoader` の 4 段評価順・FD 閉じ込め・BOM/改行・生バイト SHA-256 信頼共有を守る。
-///
-/// 壊れると何が起きるか: `cli-native` 既定のファイルが勝手に読まれて二重注入・FIFO ブロックが起きる、
-/// worktree 外 symlink や 1 MiB 超過ファイルが読み込まれる、BOM/改行改変が見逃される、
-/// または linked worktree 間で方針上書き・信頼状態が共有されなくなる。
 final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
-  /// `effectivePath` の非空不正 `tabCwd` 非フォールバック、`HarnessGitCommonDir` の `.directory` 拒否と
-  /// NFC/NFD 生 UTF-8 分離、および `displayName` の各境界（linked worktree / bare / `/.git` / 非 git / `/`）を守る。
   func testEffectivePathDisplayNameAndGitCommonDirRawUtf8Equality() throws {
     XCTAssertEqual(
       HarnessRepositoryTarget.effectivePath(tabCwd: nil, workspaceRootPath: "/ws"), "/ws")
@@ -51,8 +43,6 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
     try checkName("/tmp/w", .git, "/tmp/\u{0301}/.git", "\u{0301}")
   }
 
-  /// 4 段評価順（DB 利用不可 → `target == nil` → `orbe-append` 不在 → 読込）と、
-  /// `loadForCLI` / `loadAll` の評価スコープ分離および未読込保証（FIFO・壊れ symlink を開かない）を守る。
   func testFourStageEvaluationOrderAndSkipsOpeningWhenNotOrbeAppend() throws {
     let dir = TestScratch.caseDir.appendingPathComponent("eval-order", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -63,7 +53,6 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
       withDestinationPath: "missing-target.md")
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: dir.path))
 
-    // ① !config.isAvailable は target == nil や汚染 snapshot より優先し、全方針 default・未読込。
     let poisonedState = HarnessConfigInstructionState(
       globalSharedPolicies: [.init(file: .claudeMd, agent: .claude): .orbeAppend])
     let unavailable = HarnessConfigSnapshot(
@@ -79,7 +68,6 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
       .claude, target: target, config: unavailable)
     XCTAssertEqual(unavailTarget.entries.map(\.status), [.skippedCliNative, .skippedCliNative])
 
-    // ② target == nil はグローバル未設定（cli-native）でも .repositoryUnresolved を返す。
     let unresolved = HarnessSharedInstructionLoader.loadAll(
       tabCwd: "relative/bad", workspaceRootPath: dir.path, config: .emptyAvailable)
     XCTAssertNil(unresolved.repositoryTarget)
@@ -88,7 +76,6 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
       unresolved.entries.map(\.status), [.repositoryUnresolved, .repositoryUnresolved])
     XCTAssertTrue(unresolved.entries.allSatisfy { !$0.canTrust && $0.filePath == nil })
 
-    // ③ 対象 CLI のみ cli-native なら loadForCLI は未読込、loadAll は他 CLI の orbe-append で読込。
     let codexOnly = HarnessConfigSnapshot(
       isAvailable: true, unavailableReason: nil,
       instructions: .init(
@@ -112,13 +99,10 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
     XCTAssertEqual(rootSnap.entries.map(\.filePath), ["/CLAUDE.md", "/AGENTS.md"])
   }
 
-  /// 直下限定・生バイト名完全一致・境界内相対 symlink 許可・脱出/循環/壊れリンク/非通常ファイル/
-  /// サイズ超過/NUL/不正 UTF-8 拒否・不在 `worktreeRoot` の `.absent` を守る。
   func testConfinementAndContentValidationRules() throws {
     let base = TestScratch.caseDir.appendingPathComponent("confine", isDirectory: true)
     let config = makeOrbeAppendConfig(agent: .claude, files: [.claudeMd, .agentsMd])
 
-    // 1. git サブディレクトリ配下の CLAUDE.md は読まない。
     let repo = base.appendingPathComponent("repo", isDirectory: true)
     try TempGitRepo.place(at: repo)
     let sub = repo.appendingPathComponent("sub", isDirectory: true)
@@ -128,22 +112,17 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
       tabCwd: sub.path, workspaceRootPath: repo.path, config: config)
     XCTAssertEqual(subSnap.entries[0].status, .absent, "worktree ルート直下のみ対象")
 
-    // 2. 不在 worktreeRoot は .absent。
     let missingTarget = try XCTUnwrap(
       HarnessRepositoryTarget.resolve(path: base.appendingPathComponent("no-such-dir").path))
     let missingSnap = HarnessSharedInstructionLoader.loadForCLI(
       .claude, target: missingTarget, config: config)
     XCTAssertEqual(missingSnap.entries[0].status, .absent)
 
-    // 3. 境界内相対 symlink 許可 + 直下エントリのみ生バイト完全一致（展開後は OS 規則）。
     try assertCaseMatchingAndRelativeSymlink(base: base, config: config)
 
-    // 4. 脱出・絶対リンク・循環・壊れ・ディレクトリ・`.`・chmod 000・サイズ・NUL・不正 UTF-8。
     try assertInvalidSharedFilesRejected(base: base, config: config)
   }
 
-  /// BOM 除去・改行正規化と生バイト SHA-256 照合、CLI 非依存信頼共有・記録非削除、
-  /// 空/空白ファイルの信頼対象化と非出力、および linked worktree 共有・非 git 分離を守る。
   @MainActor
   func testBomLineEndingsSharedTrustAcrossClisAndLinkedWorktrees() throws {
     let base = TestScratch.caseDir.appendingPathComponent("trust-wt", isDirectory: true)
@@ -191,7 +170,6 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
     try store.setSharedInstructionTrust(
       scope: mainTarget.scope, file: .agentsMd, digestSHA256: blankDigest)
 
-    // CLI 非依存共有 + linked worktree 共有 + 空白ファイルは includedContent nil。
     let codexLinked = HarnessSharedInstructionLoader.loadForCLI(
       .codex,
       target: HarnessRepositoryTarget.resolve(path: linkedWt.path),
@@ -202,7 +180,6 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
       .claude, target: mainTarget, config: store.snapshot())
     XCTAssertNil(claudeMain.entries[1].includedContent, "空白のみは信頼後も出力しない")
 
-    // linked 側だけ改行を LF へ変更 → 生バイト SHA-256 不一致で .digestChanged、信頼記録は非削除。
     try assertTamperCliNativeAndNonGitIsolation(
       linkedWt: linkedWt, plainDir: plainDir, mainTarget: mainTarget,
       originalDigest: digest, store: store)

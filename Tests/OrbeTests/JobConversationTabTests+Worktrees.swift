@@ -4,14 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 専用の git worktree（作業場）で動くジョブの会話を、タブで開いたとき。
-///
-/// 壊れると何が起きるか: 開いている会話の足元から、作業場が消える。会話が、作業場ではないフォルダで続く。
-/// 会話のタブを開いていないのに、作業場が残り続ける。
 extension JobConversationTabTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// 開いたまま実行が終わると、必ず消す設定でも作業場を残し、同じ場所で会話を続けられる。
   func testAConversationLeftOpenKeepsItsWorktree() throws {
     let id = try startInWorktree([
       JobRunnerTests.agent("a", "!permission first"),
@@ -37,7 +32,6 @@ extension JobConversationTabTests {
     Support.waitForOutcomes(in: hub, atLeast: outcomes + 1)
   }
 
-  /// 再起動の後の、まだ選んでいないタブも、開いているタブと同じに扱う。
   func testADormantTabKeepsTheWorktreeOfItsConversation() throws {
     let id = try startInWorktree([
       JobRunnerTests.agent("a", "!say 1"),
@@ -61,8 +55,6 @@ extension JobConversationTabTests {
     XCTAssertEqual(tab.harnessBody?.isDormant, true)
   }
 
-  /// 実行が終わる前にタブを閉じると、作業場は消える。その会話を後から開くと、CLI を起動せずに、履歴と続けられない理由を見せる。
-  /// フォルダが戻れば続けられる。
   func testAConversationOfARemovedWorktreeIsReadableAndContinuesOnceItReturns() throws {
     let gate = try CommandGate()
     let id = try startInWorktree([
@@ -105,7 +97,6 @@ extension JobConversationTabTests {
     XCTAssertTrue(stream.canCompose)
   }
 
-  /// ワークスペースのフォルダをリポジトリにして、`steps` を、必ず消す設定の作業場で動かす。
   private func startInWorktree(_ steps: [JobFields]) throws -> UUID {
     folder = try TempGitRepo().root
     return try start(JobRunnerTests.location("removeAlways"), steps: steps)
@@ -115,7 +106,6 @@ extension JobConversationTabTests {
     try XCTUnwrap(runner.store.worktree(of: run), "作業場の記録が無い")
   }
 
-  /// 実行が終わり、作業場の片付けが済むまで待って返す。
   private func settledWorktree(of run: UUID) throws -> JobWorktree {
     try awaitRun(run)
     pumpMain(

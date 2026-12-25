@@ -3,8 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 「鳴らすか・何を鳴らすか」の判断（純関数）。選択 × イベント × 同一化トグル ×
-/// カスタム音源の有無 × オンオフ × 音量の全組み合わせを固定する。
 final class AgentSoundDecisionTests: OrbeTestCase {
 
   private func source(_ file: String) -> CustomSoundSource {
@@ -26,7 +24,6 @@ final class AgentSoundDecisionTests: OrbeTestCase {
     return EffectiveSettings(layer)
   }
 
-  /// 知らせは waiting / done だけが鳴る。working / idle / clear・未知の状態は鳴らさない。
   func testNotificationSoundsOnlyOnWaitingAndDone() {
     func notification(_ state: String) -> WindowController.ChromeNotification {
       let row = AttentionRow(
@@ -41,7 +38,6 @@ final class AgentSoundDecisionTests: OrbeTestCase {
     }
   }
 
-  /// 通知音オフは、状態にかかわらず鳴らさない。
   func testDisabledNeverSounds() {
     for event in AgentSoundEvent.allCases {
       XCTAssertNil(
@@ -49,7 +45,6 @@ final class AgentSoundDecisionTests: OrbeTestCase {
     }
   }
 
-  /// 音量は「鳴らすか」を左右しない——下限 5% でも鳴り、黙らせるのはオン/オフだけ。
   func testVolumeNeverSuppressesSound() {
     for volume in [5, 100] {
       XCTAssertEqual(
@@ -57,7 +52,6 @@ final class AgentSoundDecisionTests: OrbeTestCase {
     }
   }
 
-  /// 設定した案と音量がそのまま計画に載る。
   func testPlanCarriesConfiguredFamilyAndVolume() {
     let plan = AgentSoundDecision.plan(
       event: .waiting, settings: settings(sound: .preset(.steel), volume: 35, enabled: true))
@@ -65,10 +59,6 @@ final class AgentSoundDecisionTests: OrbeTestCase {
       plan, AgentSoundDecision.Plan(source: .synth(.steel), event: .waiting, volume: 35))
   }
 
-  // MARK: - カスタム音源の解決マトリクス
-
-  /// `custom` × event × 同一化トグル × 設定の有無の総当たり。
-  /// トグルが左右するのは**どのファイルを引くか**だけで、未設定時の落とし先は常に同 event。
   func testCustomSourceMatrix() {
     let done = source("done.wav")
     let waiting = source("waiting.wav")

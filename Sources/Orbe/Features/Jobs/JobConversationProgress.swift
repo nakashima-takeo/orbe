@@ -1,16 +1,12 @@
 import Foundation
 
-/// 指示文を送った会話の状態から求めた、ステップの進み具合。
 enum JobConversationProgress: Equatable {
   case working
-  /// 許可か質問の答えを待っている。
   case waitingAnswer
-  /// 利用者が AI を止めて、結果がまだ無い。
   case interrupted
   case succeeded
   case failed(String)
 
-  /// `start` は、指示文を送る前の、親の記録の数。それより前は、この会話を前に使ったステップの記録。
   @MainActor
   init(of hub: HarnessHub, since start: Int) {
     let root = hub.rootSession

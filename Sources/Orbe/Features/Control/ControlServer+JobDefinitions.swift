@@ -1,9 +1,7 @@
 import Foundation
 import OrbeJobCore
 
-/// ジョブ・カレンダー・リソースの登録と確認の動詞。
 extension ControlServer {
-  /// ドライランが返す予定の、件数の上限。
   private static let longestPlan = 1000
 
   func explainDefinitions(id: Any?, params _: ControlParams, conn: Connection) {

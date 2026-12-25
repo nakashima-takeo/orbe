@@ -1,6 +1,5 @@
 import Foundation
 
-/// ジョブが作った会話。残すかどうかは、ジョブの履歴が決める。
 extension HarnessConversationStore {
   struct JobConversation: Equatable {
     let id: UUID
@@ -14,12 +13,10 @@ extension HarnessConversationStore {
     }
   }
 
-  /// 保存されていない会話と、読めない会話は false。
   func isJobConversation(_ id: UUID) -> Bool {
     (try? read(id.uuidString) { try $0.isJobConversation(id) }) ?? false
   }
 
-  /// 手動の会話の ID が混ざっていても、ジョブの会話だけを消す。
   func deleteJobConversations(_ ids: [UUID]) throws {
     do {
       try save(ids.map(\.uuidString)) { for id in ids { try $0.deleteJobConversation(id) } }

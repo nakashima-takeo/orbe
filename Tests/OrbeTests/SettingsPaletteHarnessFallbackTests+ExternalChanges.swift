@@ -4,19 +4,15 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定パレットを開いている間に、別の画面や `orb harness` から優先順が変わったときの追従——root の
-/// `ハーネスのフォールバック` 行の要約と、編集先を失った検索ピッカーの自動クローズ——を守る。
 extension SettingsPaletteHarnessFallbackTests {
   private var pickerPlaceholder: String {
     L10n.string(.settingsHarnessFallbackPickerPlaceholder, .ja)
   }
 
-  /// 本番の `HarnessRuntime` と同じく、設定 DB の変更を判定材料の変更リビジョンへ伝える。
   private func wirePolicySignals(_ store: HarnessConfigStore, _ context: HarnessSettingsContext) {
     _ = store.addChangeObserver { [signals = context.policySignals] _ in signals.bump() }
   }
 
-  /// root 表示中に外部から優先順が変わると、`ハーネスのフォールバック` 行の要約が即座に追従する。
   func testRootRowFollowsExternalPriorityChanges() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -45,8 +41,6 @@ extension SettingsPaletteHarnessFallbackTests {
     XCTAssertEqual(label(), "ハーネスのフォールバック  claude › codex")
   }
 
-  /// workspace の上書きへ候補を追加するピッカーを開いている間に外部から上書きを解除されたら、ピッカーを閉じて
-  /// 検索欄を空にし、一覧の `この workspace で上書き` へ焦点を戻す。
   func testExternalOverrideRemovalClosesAddPicker() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -74,8 +68,6 @@ extension SettingsPaletteHarnessFallbackTests {
       store.snapshot().fallback.workspaceChains[workspaceId], [opus], "戻った一覧の行がそのまま操作できる")
   }
 
-  /// 候補の置換ピッカーを開いている間に外部から優先順が縮み、置換する位置が無くなったら、ピッカーを閉じて
-  /// 検索欄を空にし、残った末尾の候補へ焦点を戻す。
   func testExternalChainShrinkClosesReplacePicker() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }

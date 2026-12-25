@@ -6,14 +6,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `SurfaceView+Mouse` の前面ビュー遮蔽・ホバー解除・静止 `⌘+左クリック` のリンク再評価と、
-/// `SurfaceView+Keyboard` の `flagsChanged` による修飾通知・前面ビューホバー解除を、実 libghostty + PTY で守る。
-///
-/// 壊れると何が起きるか。`⌥` 透かし中や検索バー・前面オーバーレイに覆われた領域上で背面端末へ
-/// マウス移動レポートが貫通しホバーが張り付く一方、リンク上で静止したまま `⌘クリック` しても反応しない。
 final class SurfacePointerTests: OrbeTestCase {
-  /// 前面ビュー（`⌥` 透かしの器）に覆われた座標での `mouseEntered` / `mouseMoved` は libghostty へ
-  /// 送出されず、露出している座標では SGR マウス移動レポートが届く（対の確認）。
   @MainActor
   func testPointerEnterAndMoveAreBlockedWhenCoveredByAFrontView() throws {
     let window = OrbeWindowFake()
@@ -31,14 +24,11 @@ final class SurfacePointerTests: OrbeTestCase {
     let p3 = surface.convert(NSPoint(x: 360, y: surface.bounds.midY), to: nil)
     XCTAssertTrue(window.contentView?.hitTest(p1) === surface, "前提: 露出領域は端末がポインタを持つ")
 
-    // 1. 対の肯定（露出時）: mouseEntered / mouseMoved が SGR マウス移動レポートとして PTY へ届く。
     surface.mouseEntered(with: try makeEnterEvent(at: p1, in: window))
     assertSGRMouseMove(try XCTUnwrap(dump.next()), label: "露出時の mouseEntered")
     surface.mouseMoved(with: try makeMoveEvent(at: p2, in: window))
     assertSGRMouseMove(try XCTUnwrap(dump.next()), label: "露出時の mouseMoved")
 
-    // 2. 否定（前面ビュー遮蔽時）: ⌥ 透かし中は端末が見えていても前面の器が hitTest を遮り、
-    //    直前と別セルの p3 への mouseMoved を含めマウスレポートを送出しない。
     dump.controller.toggleEditorFace()
     dump.tab.group.view.show(.peek, animated: false)
     window.contentView?.layoutSubtreeIfNeeded()
@@ -53,7 +43,6 @@ final class SurfacePointerTests: OrbeTestCase {
       dump.next(), TtyDumpTab.hex("a"),
       "前面ビュー遮蔽中の mouseEntered / mouseMoved はマウスレポートを送出しない")
 
-    // 3. 遮蔽解除後は再び露出領域の mouseMoved が届く。
     dump.tab.group.view.show(.tab, animated: false)
     window.contentView?.layoutSubtreeIfNeeded()
     XCTAssertTrue(window.contentView?.hitTest(p1) === surface, "前提: 遮蔽解除後は端末がポインタを持つ")
@@ -61,9 +50,6 @@ final class SurfacePointerTests: OrbeTestCase {
     assertSGRMouseMove(try XCTUnwrap(dump.next()), label: "遮蔽解除後の mouseMoved")
   }
 
-  /// 変換中・非キー窓・非 firstResponder 中の `flagsChanged` は送出されず、露出リンク上で条件を満たす
-  /// 静止 `flagsChanged(.command)` はホバーを成立させる。非 firstResponder でも露出リンク上の静止
-  /// `⌘+左クリック` は押下時にリンクを再評価して `OPEN_URL` を発火する。
   @MainActor
   func testStaticCommandClickOpensLinkAndGuardsFlagsChanged() throws {
     let fixture = try makeLinkSurface()
@@ -72,8 +58,6 @@ final class SurfacePointerTests: OrbeTestCase {
     let cmdDown = try makeFlagsChanged(keyCode: UInt16(kVK_Command), flags: [.command], in: window)
     let cmdUp = try makeFlagsChanged(keyCode: UInt16(kVK_Command), flags: [], in: window)
 
-    // 1. 変換中・非キー窓・非 firstResponder では flagsChanged を送らず、ホバーが成立しない。
-    //    各ケースで異なるセルを使い、連続クリックによるダブルクリック判定を避ける。
     let pComposing = cellCenter(in: surface, col: 0, row: 0)
     window.pointer = pComposing
     surface.mouseMoved(with: try makeMoveEvent(at: pComposing, in: window))
@@ -106,7 +90,6 @@ final class SurfacePointerTests: OrbeTestCase {
     nextTurn()
     assertNoSheet(in: window, "非 firstResponder の flagsChanged は送出しない")
 
-    // 2. 対の陽性: キー窓・firstResponder・非変換中で静止したまま flagsChanged(.command) でホバーが成立する。
     let pStatic = cellCenter(in: surface, col: 6, row: 0)
     window.pointer = pStatic
     surface.mouseMoved(with: try makeMoveEvent(at: pStatic, in: window))
@@ -116,7 +99,6 @@ final class SurfacePointerTests: OrbeTestCase {
     try assertSheetAndDismiss(in: window, "静止 flagsChanged(.command) で OPEN_URL が発火する")
     surface.flagsChanged(with: cmdUp)
 
-    // 3. 非 firstResponder でも露出リンク上の静止 ⌘+左クリックは押下時にリンクを再評価して起動する。
     let pMouseDown = cellCenter(in: surface, col: 8, row: 0)
     window.pointer = pMouseDown
     XCTAssertTrue(window.makeFirstResponder(nil))
@@ -128,8 +110,6 @@ final class SurfacePointerTests: OrbeTestCase {
       in: window, "非 firstResponder でも露出リンク上の静止 ⌘+左クリックで OPEN_URL が発火する")
   }
 
-  /// 前面ビュー上への非押下 `mouseMoved`、および静止ポインタ上へ前面ビューが重なった後の
-  /// `flagsChanged(.command)` のいずれでもホバー状態が解除され、背面リンクへ誤ホバー・起動しない。
   @MainActor
   func testFrontViewClearsLinkHoverOnMouseMoveAndFlagsChanged() throws {
     let fixture = try makeLinkSurface()
@@ -139,7 +119,6 @@ final class SurfacePointerTests: OrbeTestCase {
     let cmdUp = try makeFlagsChanged(keyCode: UInt16(kVK_Command), flags: [], in: window)
     let faces = fixture.tab.group.view
 
-    // 1. 露出リンク上で ⌘ ホバーした直後、前面ビュー上へ非押下 mouseMoved するとホバー状態が解除される。
     let pMoved = cellCenter(in: surface, col: 0, row: 0)
     window.pointer = pMoved
     surface.mouseMoved(with: try makeMoveEvent(at: pMoved, flags: [.command], in: window))
@@ -158,8 +137,6 @@ final class SurfacePointerTests: OrbeTestCase {
     assertNoSheet(in: window, "前面ビュー進入後の非押下 mouseMoved でホバー状態が解除される")
     rightFrontView.removeFromSuperview()
 
-    // 2. 露出リンク上で無修飾 mouseMoved 後、mouseMoved を送らず前面ビューが静止ポインタ上へ重なった状態で
-    //    flagsChanged(.command) を送ってもホバーが解除され背面リンクへ誤ホバー・起動しない。
     let pCoveredStatic = cellCenter(in: surface, col: 2, row: 0)
     window.pointer = pCoveredStatic
     XCTAssertTrue(window.contentView?.hitTest(pCoveredStatic) === surface, "前提: 重なる前は端末がポインタを持つ")
@@ -178,7 +155,6 @@ final class SurfacePointerTests: OrbeTestCase {
     surface.flagsChanged(with: cmdUp)
     overlayView.removeFromSuperview()
 
-    // 3. 対の陽性: 前面ビューが無ければ露出リンク上の静止 flagsChanged(.command) は同じ経路で起動する。
     let pExposed = cellCenter(in: surface, col: 4, row: 0)
     window.pointer = pExposed
     XCTAssertTrue(window.contentView?.hitTest(pExposed) === surface, "前提: 前面ビュー除去後は端末がポインタを持つ")
@@ -189,7 +165,6 @@ final class SurfacePointerTests: OrbeTestCase {
     try assertSheetAndDismiss(in: window, "露出リンク復帰後は同じ経路で起動する")
   }
 
-  /// `modifierAction(keyCode:flags:)` が左右修飾の押下／解放と対象外 keyCode を判定する。
   func testModifierActionDistinguishesLeftRightPressAndRelease() {
     let leftCases: [(Int, NSEvent.ModifierFlags)] = [
       (kVK_CapsLock, .capsLock),
@@ -228,8 +203,6 @@ final class SurfacePointerTests: OrbeTestCase {
   }
 }
 
-// MARK: - 補助
-
 extension SurfacePointerTests {
   private struct LinkFixture {
     let window: OrbeWindowFake
@@ -258,7 +231,6 @@ extension SurfacePointerTests {
     holdUntilTestEnds(window)
     addTeardownBlock {
       MainActor.assumeIsolated {
-        // 失敗時に保留中の非同期 OPEN_URL が window == nil の runModal() へ落ちないよう窓を生かして回収する。
         nextTurn()
         while let sheet = window.attachedSheet {
           window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
@@ -311,8 +283,6 @@ extension SurfacePointerTests {
       with: try makeMouseEvent(.leftMouseUp, at: point, flags: [.command], in: window))
   }
 
-  /// `SurfaceView.mouseDown` の `mousePos` で libghostty 内の `cursor_pos` を上書きせず、
-  /// 直前のホバー状態のまま左クリックだけを流す観測プローブ。
   private func sendGhosttyCommandClick(_ ptr: ghostty_surface_t) {
     _ = ghostty_surface_mouse_button(
       ptr, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, GHOSTTY_MODS_SUPER)

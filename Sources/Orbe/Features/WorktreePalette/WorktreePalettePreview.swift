@@ -1,21 +1,14 @@
 import SwiftUI
 
-/// 下部プレビューの中身。行の種別と事実（git の列挙・作業ツリーの汚れ・upstream との差）から組む値で、View は
-/// 描くだけにする。事実から言えないことは書かない。
 struct WorktreePalettePreviewContent: Equatable {
   var title: String
-  /// 見出しに続けて淡く出す語（パス）。
   var titleDetail: String?
-  /// 右の補足（行の種別を言う語）。
   var badge: String?
-  /// 右の補足（`badge`）を accent の札で出すか（false なら淡い文字で出す）。
   var badgeIsTag = false
   var body: String?
   var bodyMuted = false
-  /// ベースの選択肢の並びを出す（作成・クイック作成の行）。
   var showsBases = false
 
-  /// 行が無ければ「一致する項目がありません」。
   static func make(_ item: WorktreePaletteItem?, l10n: LocalizationStore) -> Self {
     guard let item else {
       return Self(
@@ -42,7 +35,6 @@ struct WorktreePalettePreviewContent: Equatable {
     case .branch(let branch):
       return make(branch, l10n: l10n)
     case .issue(let item), .pullRequest(let item, _):
-      // 描くのは `WorktreePaletteItemPreview`。ここでは見出しだけを持つ。
       return Self(title: "#\(item.number) \(item.title)")
     }
   }
@@ -91,9 +83,6 @@ struct WorktreePalettePreviewContent: Equatable {
   }
 }
 
-/// 一覧の下部プレビュー。選んでいる行に連動し、作成・クイック作成の行ではベースの選択肢の並びと `⇧⇥` を出す。
-/// Issue・PR の行は `WorktreePaletteItemPreview` が描く。一覧側では表示だけで、クリックを受けない（ベースをマウスで
-/// 選ぶ入口は行の「<ベース> から」）。
 struct WorktreePalettePreview: View {
   @Bindable var model: WorktreePaletteModel
   @Environment(\.localization) private var l10n
@@ -101,7 +90,6 @@ struct WorktreePalettePreview: View {
 
   var body: some View {
     if !model.hasLoadedOnce {
-      // 一覧が届く前は中身を描かない。高さは、届いた直後に選ばれる本体の行（見出しと 1 行の説明）にそろえる。
       WorktreePalettePreviewFrame {
         Text(verbatim: " ").font(Font.theme.chrome).hidden()
         Text(verbatim: " ").font(Font.theme.meta).hidden()
@@ -109,8 +97,6 @@ struct WorktreePalettePreview: View {
     } else if let item = model.selectedItem?.gitHubItem {
       WorktreePaletteItemPreview(model: model, item: item)
     } else if model.selectedItem == nil, let note = model.listSummary.gitHubNote {
-      // 一覧の場所の状態（読み込み中・使えない・0 件）をそのまま言う。検索の結果ではないので「一致する項目が
-      // ありません」とは言わない。
       WorktreePalettePreviewFrame {
         Text(note.text(l10n))
           .font(Font.theme.chrome)
@@ -177,7 +163,6 @@ struct WorktreePalettePreview: View {
 
 }
 
-/// ベースの選択肢の並び（前回 / 既定 / 現在 / ほかで選んだ名前 / ほか…）と `⇧⇥`。選んでいるものを強調する。
 struct WorktreePaletteBaseChoices: View {
   @Bindable var model: WorktreePaletteModel
   @Environment(\.localization) private var l10n
@@ -211,7 +196,6 @@ struct WorktreePaletteBaseChoices: View {
   }
 }
 
-/// 下部プレビューの枠（上の罫線・沈んだ背景・余白）。一覧と掃除の画面が共有する。
 struct WorktreePalettePreviewFrame<Content: View>: View {
   @ViewBuilder let content: () -> Content
 
@@ -229,8 +213,6 @@ struct WorktreePalettePreviewFrame<Content: View>: View {
   }
 }
 
-/// ベースの選択肢 1 つ（表示だけ）。選んでいるものは accent の淡塗りと枠。タグ（「既定」等）は accent。ウィンドウが狭くて
-/// 並びきらないときは名前の中ほどが省略される（タグは省略しない）。
 struct WorktreePaletteBaseChip: View {
   let title: String
   let tag: String?

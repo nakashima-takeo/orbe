@@ -5,7 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 記録する方法を渡した接続では、AI のプロセスが、記録された後にだけ動き出し、記録が、リーダーを回収するまで更新され続けること。
 extension HarnessACPConnectionTests {
   private static let drainGrace: TimeInterval = 10
 
@@ -53,7 +52,6 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(try HarnessTestSupport.readJSON(atPath: environment)["MARK"]?.stringValue, "run")
   }
 
-  /// 一時停止したまま残ると、自分では終わらず、記録も無いので、誰も止められない。
   func testAProcessThatCannotBeRecordedIsStoppedWithoutRunning() throws {
     struct Full: Error {}
     let environment = path("env.json")
@@ -88,7 +86,6 @@ extension HarnessACPConnectionTests {
     }
   }
 
-  /// シェルの文 `script` を、記録して動かし、`ready` ができるまで待つ。
   private func startRecorded(_ script: String) throws -> Recorded {
     let clock = ManualClock()
     let run = Recorded(
@@ -105,7 +102,6 @@ extension HarnessACPConnectionTests {
     return run
   }
 
-  /// `act` の後に記録が更新されるのを待つ。
   private func assertAdvances(
     _ run: Recorded, _ message: String, line: UInt = #line, after act: () -> Void
   ) {
@@ -115,7 +111,6 @@ extension HarnessACPConnectionTests {
       until: { run.record.time.map { $0 > before } == true }, "\(message)更新していない", line: line)
   }
 
-  /// 更新が 1 つでも欠けると、その間に始まったプロセスだけが残ったときに、証明できない。
   func testTheRecordAdvancesUntilTheLeaderIsReapedAndIsThenRemoved() throws {
     let run = try startRecorded(
       """
@@ -138,7 +133,6 @@ extension HarnessACPConnectionTests {
     XCTAssertFalse(run.record.exists)
   }
 
-  /// CLI が、子を残して自分で終わる。
   func testTheRecordAdvancesAfterTheLeaderExitsByItself() throws {
     let run = try startRecorded(
       """

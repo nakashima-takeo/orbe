@@ -1,9 +1,7 @@
 import Foundation
 
-/// 新規・再開の非同期接続の単一骨格と、接続確立・失敗の確定。
 extension WindowController {
   enum HarnessConnectMode {
-    /// 初回接続。接続前の同期解決で確定した構成・起動先・環境を持つ。
     case fresh(
       draft: HarnessDraftConfig, target: HarnessConnectTarget, environment: HarnessDraftEnvironment)
     case resume(saved: HarnessSavedConversation, customConnector: HarnessResumeConnector?)
@@ -27,10 +25,6 @@ extension WindowController {
     case resume(HarnessSavedConversation, HarnessHubResumeOptions)
   }
 
-  /// 新規・再開の非同期接続を単一骨格で実行する。開始・確立・失敗はそれぞれ 1 回の `.bodyChanged` で確定する。
-  /// アダプタ起因の失敗が確定までの間に解消したときは、失敗を確定せず、接続中のままやり直す。
-  /// `WindowController.deinit` 解放を妨げないよう、`await` を跨いで `self` を強参照保持せず
-  /// `[weak self]` と `static` 待機関数に分離する。
   @MainActor
   func startHarnessConnect(
     mode: HarnessConnectMode,
@@ -96,8 +90,6 @@ extension WindowController {
     }
   }
 
-  /// アダプタ起因の失敗が、起動コマンドの解決から失敗の確定までの間に解消した（導入が始まった場合を含む）か。
-  /// 使えるかどうかの変化による自動再接続は接続中のタブを対象にしないので、間に起きた変化はここで拾う。
   @MainActor
   private func isAdapterFailureResolved(
     _ error: Error, mode: HarnessConnectMode, workspace: Workspace?
@@ -114,8 +106,6 @@ extension WindowController {
       .isAvailable == true
   }
 
-  /// 非同期接続の失敗を確定する。初回接続は最新の設定・環境を引き取ったうえで失敗を裁定し、
-  /// 未送信の初回入力を出どころへ戻す。
   @MainActor
   private func recordHarnessConnectFailure(
     _ error: Error,

@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// セッション一覧ポップオーバーの 1 行（深さインデント・状態グリフ・短縮名・重複時 ID・現在閲覧中チェック印・待ち件数・短縮モデル名）。
 struct HarnessSessionPaletteRowView: View {
-  /// 深い階層でも役割名とモデルの表示幅を残すため、インデントはこの段数で頭打ちにする。
   static let maxVisualIndentDepth = 4
 
   let row: HarnessSessionsPaletteModel.Row
@@ -28,7 +26,6 @@ struct HarnessSessionPaletteRowView: View {
       kind: row.summary.kind, model: row.summary.model
     ).shortDisplayLabel
 
-    // 固定部品をフラット 1 層で先に差し引き、残りの可変幅を主表示名と短縮モデル名の 2 者だけで分け合う。
     HStack(spacing: 0) {
       HarnessSessionStateGlyph(
         state: row.summary.state,

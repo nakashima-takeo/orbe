@@ -1,14 +1,11 @@
 import Foundation
 
-/// 定義ファイル由来の表示文字列（不可視文字は `\u{XXXX}` で可視化済み）。
 struct HarnessExtensionText: Equatable {
   let text: String
   let containsHiddenCharacters: Bool
   let truncated: Bool
 }
 
-/// 表示件数の上限で切り詰めた一覧。`omitted` は表示しなかった件数。
-/// `displayCount` は見出しに出す件数（同名の定義を 1 件と数える一覧で、表示行数と異なるときだけ持つ）。
 struct HarnessExtensionPreviewSection<Item: Equatable>: Equatable {
   var items: [Item] = []
   var omitted = 0
@@ -25,7 +22,6 @@ struct HarnessExtensionDiagnosticItem: Equatable {
   let line: Int?
 }
 
-/// 要素に添える補助ピル（2 層の関係など）。
 struct HarnessExtensionBadge: Equatable {
   let text: String
   let tone: HarnessExtensionPill.Tone
@@ -38,18 +34,14 @@ struct HarnessExtensionPair: Equatable {
 
 struct HarnessExtensionMCPItem: Equatable {
   let name: HarnessExtensionText
-  /// `stdio` / `HTTP`（不正な定義は `nil`）。
   let transport: String?
-  /// stdio はコマンドと引数、HTTP は URL。
   let target: HarnessExtensionText?
-  /// stdio は環境変数、HTTP はヘッダー。
   let pairs: HarnessExtensionPreviewSection<HarnessExtensionPair>
   let pairsAreHeaders: Bool
   let isInvalid: Bool
   let isConflicted: Bool
   let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   var badges: [HarnessExtensionBadge] = []
-  /// 実行対象ではない（上書き済み・未信頼・定義エラー）。
   var isInactive = false
 }
 
@@ -62,7 +54,6 @@ struct HarnessExtensionHookItem: Equatable {
   var isInactive = false
 }
 
-/// 役割とスキルに共通する表示項目。`body` は役割の任意指示、またはスキル本文。
 struct HarnessExtensionDocumentItem: Equatable {
   let name: HarnessExtensionText
   let description: HarnessExtensionText?
@@ -81,7 +72,6 @@ struct HarnessExtensionPackageItems: Equatable {
   var hooks = HarnessExtensionPreviewSection<HarnessExtensionHookItem>()
   var diagnostics = HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>()
   var incomplete = false
-  /// フックの見出し直下の注記。
   var hooksNote: String?
 
   var isEmpty: Bool {
@@ -94,10 +84,6 @@ struct HarnessExtensionMetaField: Equatable {
   let value: HarnessExtensionText
 }
 
-/// 未信頼の定義を表示用へ整形する。実行・識別子系は厳格な単一行、自然文は複数行（絵文字合成を許容）で
-/// 不可視文字を可視化し、件数上限で表示しなかった定義も含めて不可視文字の有無を全件走査する。
-/// 一覧の件数上限に加え、プレビュー全体で共有する描画行の予算（要素・環境変数とヘッダーの各組・診断を
-/// 各 1 行と数える）を持ち、入れ子の一覧が掛け算で描画量を増やさないようにする。
 struct HarnessExtensionPreviewBuilder {
   static let identifierScalars = 512
   static let commandScalars = 4_096
@@ -132,7 +118,6 @@ struct HarnessExtensionPreviewBuilder {
 
   private(set) var containsHiddenCharacters = false
   private(set) var hasTruncatedContent = false
-  /// 件数上限または描画行の予算を超えた定義の走査中（出力は捨て、不可視文字の検出だけ行う）。
   private var isDiscarding = false
   private var remainingLines: Int
 
@@ -154,7 +139,6 @@ struct HarnessExtensionPreviewBuilder {
     raw.map { text($0, kind) }
   }
 
-  /// 先頭 `limit` 件を描画行の予算の範囲で表示用に整形し、残りは不可視文字の検出だけ行う。
   mutating func section<Element, Item>(
     _ elements: [Element], limit: Int = Self.maxItemsPerSection,
     _ build: (inout Self, Element) -> Item
@@ -162,9 +146,6 @@ struct HarnessExtensionPreviewBuilder {
     groupedSection(elements.map { [$0] }, limit: limit, build)
   }
 
-  /// 同名の定義の組（グループ）単位で先頭 `limit` 組を描画行の予算の範囲で展開し（組を分断しない）、
-  /// 残りの組は不可視文字の検出だけ行う。予算に収まらない組が出た時点で予算を使い切ったものとし、以降の
-  /// 組と一覧も展開しない。`omitted` と見出しの件数は組の数で数える。
   mutating func groupedSection<Element, Item>(
     _ groups: [[Element]], limit: Int = Self.maxItemsPerSection,
     _ build: (inout Self, Element) -> Item
@@ -266,7 +247,6 @@ struct HarnessExtensionPreviewBuilder {
       isInvalid: skill.validity == .invalid, diagnostics: diagnostics(skill.diagnostics))
   }
 
-  /// `conflictedServers` は異なる供給源と同名のため接続しない MCP サーバー名。
   mutating func package(
     _ package: HarnessExtensionPackage, conflictedServers: Set<String>
   ) -> HarnessExtensionPackageItems {
@@ -281,7 +261,6 @@ struct HarnessExtensionPreviewBuilder {
       incomplete: package.incomplete)
   }
 
-  /// `plugin.json` の存在する項目。機械項目は単一行、人向けの自然文は複数行で可視化する。
   mutating func manifest(_ manifest: HarnessPluginManifest?) -> [HarnessExtensionMetaField] {
     guard let manifest else { return [] }
     var fields: [HarnessExtensionMetaField] = []
@@ -333,7 +312,6 @@ struct HarnessExtensionPreviewBuilder {
     }
   }
 
-  /// 記述どおりのコマンドと引数。空白を含む引数と空の引数は二重引用符で囲み、区切りを読めるようにする。
   static func commandLine(_ command: HarnessExtensionCommand, args: [String]) -> String {
     let head: String
     switch command {

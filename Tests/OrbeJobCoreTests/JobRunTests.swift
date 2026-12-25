@@ -1,12 +1,7 @@
 import OrbeJobCore
 import XCTest
 
-/// 1 回の実行の進み方——先行ステップの終わり方から、次に始めるステップと、実行全体の状態を決める。
-///
-/// 壊れると何が起きるか。テストが失敗したのに、公開のステップが動く。失敗を直すステップが動かない。
-/// 終わらない実行が残り、次の回が起動しない。失敗した実行が、成功したと伝わる。
 final class JobRunTests: XCTestCase {
-  /// 先行ステップの `a` と `b` が、渡した終わり方をした実行。
   private func play(
     _ steps: [Fields], ending outcomes: [String: StepOutcome]
   ) throws -> (FakeJobRunner, UUID) {
@@ -65,7 +60,6 @@ final class JobRunTests: XCTestCase {
       [StepAddress(run: run, step: "all"), StepAddress(run: run, step: "allSettled")])
   }
 
-  /// 後続を先に書いた定義でも、同じように進む。
   func testASkippedStepSkipsItsFollowersExceptAllSettled() throws {
     let steps = [
       Fixture.command("cleanup", ["dependsOn": ["report"], "join": "allSettled"]),
@@ -88,7 +82,6 @@ final class JobRunTests: XCTestCase {
       ["test": .succeeded, "deploy": .skipped, "report": .skipped, "cleanup": .running])
   }
 
-  /// これから決まる状態を「無い」とみなすと、先行ステップを後に書いた定義だけ、後続が動かない。
   func testAConditionSeesHowPrecedingStepsEndedWhateverOrderTheyAreWrittenIn() throws {
     let steps = [
       Fixture.command("test"), Fixture.command("fix", ["dependsOn": ["test"], "on": "failed"]),
@@ -105,7 +98,6 @@ final class JobRunTests: XCTestCase {
     }
   }
 
-  /// 誤りをスキップにすると、動かなかった原因が残らない。
   func testAConditionThatCannotBeEvaluatedFailsTheStep() throws {
     var runner = FakeJobRunner()
     let run = try runner.start(

@@ -1,6 +1,5 @@
 import Foundation
 
-/// 対象セッションの優先順と判定材料。
 struct HarnessSessionFallbackPlan {
   let launch: HarnessFallbackLaunchContext
   let chain: [HarnessFallbackCandidate]
@@ -8,48 +7,34 @@ struct HarnessSessionFallbackPlan {
   var policy: HarnessFallbackPolicyContext { launch.policy }
 }
 
-/// 未試行の候補から選んだ次の行き先。
 enum HarnessFallbackSelection: Equatable {
-  /// 現在の CLI・モデルのまま進める。
   case stayCurrent
   case candidate(HarnessFallbackCandidate, rank: Int)
   case exhausted
 }
 
-/// 1 待機サイクルの自動引き継ぎの結果。
 enum HarnessAutoFallbackRun: Equatable {
   case switched(HarnessMessages.AutoFallbackContinuation)
   case stayCurrent
   case exhausted(HarnessFallbackExhaustedDetail)
-  /// 優先順が空になった・判定材料を取れない（自動引き継ぎの対象外）。
   case unavailable
   case aborted
 }
 
-/// 自動引き継ぎ 1 周の条件。
 struct HarnessAutoFallbackCycle {
   let reason: HarnessAutoFallbackReason
-  /// 途中で引き継ぐ配信済みのターン（ターン開始前は `nil`）。
   let budget: ActiveTurnBudget?
-  /// 現在の候補が使えるならそのまま続けてよいか（ターン開始前の評価だけ）。
   let allowCurrent: Bool
-  /// 回復待ちからの再開（回復待ち以外は `nil`）。
   var recovery: Recovery?
 
   struct Recovery {
-    /// 再確認した回復待ちの世代（引き継ぎの確定時に、待機が続いているかを照合する）。
     let generation: UInt64
-    /// 直前の待機の全候補枯渇の詳細（理由の引き継ぎに使う）。
     let previous: HarnessFallbackExhaustedDetail?
-    /// `claude` の実回復を利用枠の再取得で確かめ済みか。
     let claudeVerified: Bool
   }
 }
 
-/// 途中・次ターン前・休止中の子の再開前の自動引き継ぎ。候補は u2 の 2 パス解決（`HarnessFallbackEvaluator.resolve`）を
-/// 未試行の候補へ絞った優先順へそのまま適用して選び、1 待機サイクルで優先順を最大 1 周までに抑える。
 extension HarnessHub {
-  /// 役割があれば役割の実効優先順、無ければ全体の優先順。自動引き継ぎを抑止したセッションか、優先順が空なら `nil`。
   func fallbackPlan(for session: HarnessSession) -> HarnessSessionFallbackPlan? {
     guard !session.autoFallbackDisabled, let launch = fallbackLaunchContextProvider?() else {
       return nil
@@ -72,8 +57,6 @@ extension HarnessHub {
       kind: session.kind, model: session.currentModel, policy: policy)
   }
 
-  /// 定額枠で使える未試行の候補を優先順に選び、無ければ（`allowCurrent` なら現在の従量課金枠、次に）従量課金枠で
-  /// 使える未試行の候補を選ぶ。
   func selectFallbackCandidate(
     _ session: HarnessSession, plan: HarnessSessionFallbackPlan, allowCurrent: Bool
   ) -> HarnessFallbackSelection {
@@ -99,7 +82,6 @@ extension HarnessHub {
     return .exhausted
   }
 
-  /// 次ターン前・休止中の子の再開前の事前評価。受信箱は取り出さずに置いたまま切り替える。
   func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnFallbackOutcome {
     guard !closing, !session.stopped, let launch = fallbackLaunchContextProvider?() else {
       return .proceed
@@ -140,7 +122,6 @@ extension HarnessHub {
     }
   }
 
-  /// 配信済みターンの上限到達。切り替えたら同じ論理ターンを続け、全候補が使えなければ回復待ちか即停止へ移す。
   func handleTurnQuotaExceeded(
     _ session: HarnessSession, failure: HarnessTurnFailure, budget: ActiveTurnBudget
   ) async -> HarnessTurnQuotaHandling {
@@ -183,7 +164,6 @@ extension HarnessHub {
       : HarnessMessages.formatTurnPrompt(budget.originalDeliveries)
   }
 
-  /// 未試行の候補へ順に切り替える（失敗・未回復なら次の候補へ）。`isValid` が偽になったら打ち切る。
   func runAutoFallbackCycle(
     _ session: HarnessSession,
     _ cycle: HarnessAutoFallbackCycle,
@@ -237,7 +217,6 @@ extension HarnessHub {
     }
   }
 
-  /// 全候補枯渇の各候補の理由（切替失敗 → 評価器の理由 → 実行時の上限到達 → 直前の待機の理由の順）。
   static func exhaustedDetail(
     chain: [HarnessFallbackCandidate],
     policy: HarnessFallbackPolicyContext,
@@ -272,7 +251,6 @@ extension HarnessHub {
 }
 
 extension HarnessAutoFallbackReason {
-  /// 現在の CLI・モデルが使えない理由から契機を決める（評価器へ反映されていない実行時の上限到達は上限切替）。
   init(
     evaluation: HarnessCandidateEvaluation,
     threshold: HarnessFallbackThreshold,

@@ -2,8 +2,6 @@ import XCTest
 
 @testable import OrbeSound
 
-/// 後段エフェクトの性質検証。純ロジック・決定論。
-/// ここが崩れると、エフェクトを使う音の空間表現が案の定義と食い違ったまま鳴る。
 final class SoundEffectTests: XCTestCase {
   private let sampleRate = 48000.0
 
@@ -18,7 +16,6 @@ final class SoundEffectTests: XCTestCase {
     return buffer[range].map(abs).max() ?? 0
   }
 
-  /// インパルスの繰り返しが delay 時間ごとに現れ、feedback 比で減衰する。原音は素通し。
   func testDelayEchoesDecayByFeedback() {
     var buffer = impulse(length: Int(sampleRate))
     SoundEffect.delay(time: 0.1, feedback: 0.5, damping: 20000, mix: 1)
@@ -32,7 +29,6 @@ final class SoundEffectTests: XCTestCase {
     XCTAssertEqual(echo3 / echo2, 0.5, accuracy: 0.1)
   }
 
-  /// mix 0 は素通し（ウェットが混ざらない）。
   func testDelayWithZeroMixIsTransparent() {
     var buffer = impulse(length: 24000)
     let original = buffer
@@ -41,7 +37,6 @@ final class SoundEffectTests: XCTestCase {
     XCTAssertEqual(buffer, original)
   }
 
-  /// damping を下げるほど繰り返しの高域が削れ、レベルも下がる（遠ざかる反響ほどこもる）。
   func testLowerDampingDarkensEchoes() {
     var bright = impulse(length: 24000)
     SoundEffect.delay(time: 0.1, feedback: 0.5, damping: 20000, mix: 1)

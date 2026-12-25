@@ -4,14 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 別 CLI への自動引き継ぎで同じ論理ターンを続ける契約（元の依頼の本文を添えること・親と子で同じであること・
-/// 中断した引き継ぎの試行記録を残さないこと・休止中の子の再開前の切替）を守る。
-///
-/// 壊れると何が起きるか: 引き継いだ先の CLI が何を続ければよいか分からず作業が止まる、子が上限に達すると親の
-/// 子待ちが解けない、中断した引き継ぎの候補を次のターンで飛ばして回復待ちに入る、休止中の子が上限の
-/// モデルで再開して即座に失敗する。
 extension HarnessAutoFallbackEngineTests {
-  /// 進捗のあるターンが上限に達して別 CLI へ引き継いだら、続行指示に元の依頼の本文を添えて同じ論理ターンを続ける。
   func testMidTurnHandoffWithProgressAttachesOriginalRequest() throws {
     let (hub, _) = try startHub(chain: [Support.fake(.claude), Support.fake(.codex)])
     defer { Support.shutdown(hub) }
@@ -30,7 +23,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(echoed.contains("中断した作業の元の依頼は次のとおりです。\n\n!say 前半"))
   }
 
-  /// ターン開始前の引き継ぎを中断しても試行記録を残さず、次の入力では同じ候補へ引き継ぎ直す。
   func testInterruptedPreTurnHandoffDoesNotSkipCandidateOnNextInput() throws {
     let holdsCodex = LockedBox(true)
     let launcher: HarnessAdapterLauncher = { kind in
@@ -67,9 +59,7 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("再送"))
   }
 
-  /// 子の進捗のあるターンが上限に達したら、役割の優先順の次の CLI へ引き継いで同じ論理ターンを完了し、親へ報告する。
   func testChildMidTurnHandoffCompletesSameLogicalTurnAndReports() throws {
-    // 子の報告本文に上限到達の指示行が入るので、親は別のモデルで動かす（親が同じ行で上限に達しないように）。
     let hub = try startHubWithWorkerRole(model: "fake-large")
     defer { Support.shutdown(hub) }
     let world = HarnessFallbackWorld(chain: [Support.fake(.claude, "fake-large")])
@@ -104,7 +94,6 @@ extension HarnessAutoFallbackEngineTests {
       }, "親へ完了を報告する")
   }
 
-  /// 休止中の子は、再開の前に現在のモデルが上限に達していれば、同じ CLI の次の候補のモデルで再開する。
   func testDormantChildSwitchesModelBeforeResume() throws {
     let hub = try startHubWithWorkerRole()
     defer { Support.shutdown(hub) }
@@ -142,9 +131,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s2").contains("再開後"))
   }
 
-  /// 回復待ちから配信済みターンへ再開する直前（`pendingTurnContinuation != nil`）でも稼働状態・
-  /// 連続稼働・`setModel` 拒否・予約入力・切替ブロッカー・中断回収が一貫して保たれ、
-  /// 停止済みでは継続ターン待ちとみなされないことを守る。
   func testPendingTurnContinuationPreservesWorkingInvariantsAndInterruptClearsIt() throws {
     let (hub, _) = try startHub(chain: [Support.fake(.claude), Support.fake(.codex)])
     defer { Support.shutdown(hub) }
@@ -182,20 +168,16 @@ extension HarnessAutoFallbackEngineTests {
         return false
       }, "配信済み未完ターンの中断記録が残る")
 
-    // 停止済みでは pendingTurnContinuation があっても稼働とみなさない。
     root.pendingTurnContinuation = (budget, "停止後")
     root.markStopped()
     XCTAssertFalse(root.hasPendingTurnContinuation)
     XCTAssertNotEqual(root.state(hasPermission: false), .working)
   }
 
-  /// 子・孫の継続ターン待ちが `hasRunningTurn` と `deadlockedChildIds`（膠着誤判定防止）へ反映され、
-  /// `quiesceSubtree` で対象と配下子孫を回収・中断記録し、`prepareShutdown` で終了記録することを守る。
   func testPendingTurnContinuationInChildBlocksDeadlockAndClearsOnQuiesceAndShutdown() throws {
     let hub = try startHubWithWorkerRole()
     defer { Support.shutdown(hub) }
 
-    // 親 s1 → 子 s2 → 孫 s3 の 3 階層を作り、s2（子待ち）・s3（親待ち）の双方が process == .ready・turn == nil で静止させる。
     let askGrand = try Support.toolLine("AskParent", ["question": "孫確認"])
     let spawnGrand = try Support.toolLine("Agent", ["role": "worker", "prompt": askGrand])
     hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": spawnGrand]))
@@ -217,7 +199,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(hub.hasRunningTurn, "子の継続ターン待ちでも hub.hasRunningTurn が立つ")
     XCTAssertTrue(hub.deadlockedChildIds.isEmpty, "継続ターン待ち中は親待ち子を膠着へ誤判定しない")
 
-    // 膠着検証後に waits を空にして、pendingTurnContinuation 由来の中断・終了記録（waits: []）だけを厳密検証する。
     _ = grand.closeWaits()
     XCTAssertTrue(grand.waits.isEmpty, "前提: 孫の待ちが空の状態で継続ターン中断記録を検証する")
     grand.pendingTurnContinuation = (budget, "孫の続行")
@@ -242,8 +223,6 @@ extension HarnessAutoFallbackEngineTests {
       }, "prepareShutdown で配信済み未完ターンの waits 空終了記録が残る")
   }
 
-  /// 継続ターン待ちを保持した子セッションの接続が解放されても、`pendingTurnContinuation` が残留せず
-  /// 接続喪失の失敗として閉じられ、以降の `Agent(resume:)` で再接続・ターン実行を塞がないことを守る。
   func testPendingTurnContinuationClearsOnConnectionReleaseAndAllowsSubsequentResume() throws {
     let hub = try startHubWithWorkerRole()
     defer { Support.shutdown(hub) }
@@ -281,7 +260,6 @@ extension HarnessAutoFallbackEngineTests {
       },
       timeout: Support.timeout, "子の継続ターン失敗が親へ報告される")
 
-    // 接続解放後もポンプが詰まらず、同じ子を再開して完了できる。
     let outcomesBefore = Support.outcomeCount(in: hub, sessionId: "s2")
     hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "!say 復帰完了"]))
     pumpMain(

@@ -1,23 +1,18 @@
 import Foundation
 
-/// 1 つのジョブの内容。検査を通った JSON からしか作れない。所属するワークスペース・有効と無効・版は、登録のしかたに属するので持たない。
 public struct JobDefinition: Equatable, Sendable {
   public let id: String
   public let name: String?
   public let description: String?
   public let params: [String: JobParameter]
   public let triggers: [JobTrigger]
-  /// nil は、`subjob` で呼ばれたときは呼ぶ側と同じ場所、それ以外はワークスペースのフォルダ。
   public let location: JobLocation?
   public let concurrency: JobConcurrency
   public let resources: Set<String>
-  /// 始められずに待つ時間の上限。始まる前の実行が待つ時間（前の実行の終わりとリソースの空き）は通して数え、ステップがリソースの空きを
-  /// 待つ時間は、待つたびに数える。
   public let waitTimeoutSeconds: Int?
   public let notify: JobNotify
   public let harness: HarnessPolicies
   public let steps: [JobStep]
-  /// 先行ステップが必ず前に来るように並べた `steps`。
   let stepsInDependencyOrder: [JobStep]
   private let document: JSONValue
 }
@@ -32,10 +27,8 @@ extension JobDefinition {
     try log.throwIfAny()
   }
 
-  /// 受け取った JSON を 1 行にしたもの。項目から組み立て直さないのは、そうすると省いた項目が既定値で埋まるため。
   public var json: Data { Data(document.compactText.utf8) }
 
-  /// ジョブとステップが使うリソース。
   public var allResources: Set<String> {
     steps.reduce(into: resources) { $0.formUnion($1.resources) }
   }
@@ -63,7 +56,6 @@ extension JobDefinition {
       stepsInDependencyOrder: inDependencyOrder(readSteps), document: document)
   }
 
-  /// 循環しているステップと、無いステップを待つステップは含まない。どちらも、後の検査で誤りになる。
   private static func inDependencyOrder(_ steps: [JobStep]) -> [JobStep] {
     var followers: [String: [Int]] = [:]
     for (index, step) in steps.enumerated() {
@@ -89,7 +81,6 @@ extension JobDefinition {
     return step
   }
 
-  /// 起動する側が渡した値に既定値を補い、宣言した型に揃える。
   public func resolveParams(
     _ given: [String: JSONValue]
   ) throws(JobDefinitionError) -> [String: JSONValue] {
@@ -118,7 +109,6 @@ public struct JobParameter: Equatable, Sendable {
   }
 
   public let type: ValueType
-  /// nil なら、起動する側が必ず渡す。
   public let defaultValue: JSONValue?
   public let description: String?
 
@@ -150,7 +140,6 @@ public struct JobParameter: Equatable, Sendable {
     }
   }
 
-  /// 渡された値を、宣言した型にしたもの。変換するのは文字列との間だけ（コマンドラインは、値を文字列で渡す）。
   func accept(_ value: JSONValue) throws(ExpressionValueError) -> JSONValue {
     guard value.fits() else { throw .nestedTooDeep }
     switch value {
@@ -185,10 +174,8 @@ extension JSONValue {
   }
 }
 
-/// 実行場所。
 public enum JobLocation: Equatable, Sendable {
   case workspace
-  /// `base` が nil なら、リポジトリの既定のブランチ。
   case worktree(base: String?, cleanup: Cleanup)
 
   public enum Cleanup: String, CaseIterable, Sendable {
@@ -207,7 +194,6 @@ public enum JobLocation: Equatable, Sendable {
   }
 }
 
-/// 前の実行が終わらないうちに、次の起動が来たときの扱い。
 public enum JobConcurrency: Equatable, Sendable {
   case skip, queue, cancelPrevious
   case parallel(limit: Int)
@@ -222,13 +208,9 @@ public enum JobConcurrency: Equatable, Sendable {
   }
 }
 
-/// 何を知らせるか。中断は、どの値でも知らせない。起動を繰り返しすぎて止めたきっかけは、どの値でも知らせる。
 public enum JobNotify: String, CaseIterable, Sendable {
-  /// 失敗と確認待ち。
   case onFailure
-  /// 確認待ちだけ。
   case waitingOnly
-  /// 失敗・確認待ち・完了。
   case always
   case none
 
@@ -246,7 +228,6 @@ public enum JobNotify: String, CaseIterable, Sendable {
   }
 }
 
-/// ハーネスの許可要求と質問の扱い。nil は、外側の指定を引き継ぐ。
 public struct HarnessPolicies: Equatable, Sendable {
   public let approval: Approval?
   public let interaction: Interaction?

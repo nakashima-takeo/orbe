@@ -6,8 +6,6 @@ import XCTest
 
 @testable import Orbe
 
-/// パンくずの経路構築（深さ 4・役割なし子・孤立ノードのルート復帰前置）、幅に応じた 3 段階 `…` 畳み、
-/// 極狭幅での非 0pt 消失・クリック遷移・未設定モデル表示を守る。
 extension HarnessStreamNavigationAndKeyTests {
   struct BreadcrumbRenderSnapshot {
     let labels: [String]
@@ -30,8 +28,6 @@ extension HarnessStreamNavigationAndKeyTests {
     }
   }
 
-  /// パンくずは深さ 4 の 5 ノード連鎖や役割なし子・孤立ノード（親 ID 不在・非 `s1` で `parentId == nil`）でも、
-  /// 先頭が常に非現在のルート復帰（`← メイン`・`targetSessionId == nil`）になり、役割なし子は ID、末尾のみモデル対を持つ。
   func testBreadcrumbsDeepChainRolelessAndOrphanRootInvariant() {
     func session(
       _ id: String, seq: Int, parentId: String?, role: String? = nil, model: String? = nil
@@ -84,8 +80,6 @@ extension HarnessStreamNavigationAndKeyTests {
       "非 s1 ノードはメインへ化けさせず自身の役割名を保つ")
   }
 
-  /// 5 ノードのパンくずバーは十分な幅で全ノードを出し、収まらない幅ではモデル名が実際に省略されるより先に
-  /// 直前親を残した `…` 畳みを発動し、さらに狭い幅では直前親も畳む。
   func testBreadcrumbBarCollapsesProgressivelyAcrossWidths() throws {
     enableSwiftUIAccessibility()
     let crumbs: [HarnessBreadcrumbCrumb] = [
@@ -125,8 +119,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertGreaterThan(narrow.width(of: "test-writer"), 0, "狭幅でも現在ノード名が 0pt 消失しない")
   }
 
-  /// 直前親まで畳んでも収まらない極狭幅でも `← メイン`・`/`・`…`・`(<CLI>)` を欠かさず現在名・モデル名とも
-  /// 0pt 消失させないこと、祖先クリック遷移、およびモデル未設定時の CLI 単独表記を守る。
   func testBreadcrumbBarExtremeNarrowPreservesAllPartsClickAndUnsetModel() throws {
     enableSwiftUIAccessibility()
     let longCurrent = "very-long-subagent-role-name"
@@ -166,7 +158,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertLessThan(extremeModelWidth, wide.width(of: longModel), "極狭幅では長いモデル名が縮んで収まる")
     XCTAssertLessThanOrEqual(extreme.maxRightEdge, extremeWidth + 1, "極狭幅でもバー右端をはみ出さない")
 
-    // クリック遷移とモデル未設定時の括弧なし CLI 単独表記。
     var selected: [String?] = []
     let unsetCrumbs: [HarnessBreadcrumbCrumb] = [
       .init(

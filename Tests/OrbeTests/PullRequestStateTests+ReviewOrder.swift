@@ -3,19 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// PR ごとの状態が持つレビューへの書き込みを、書き込み・中身とレビューのやりとりの読み直し・それぞれの答え（出した順と関係なく
-/// 届く）・見ている者の出入り・PR への push が入り乱れる順序で、種を決めた乱数により実行する。どの順序でも、書き込みの規則と、
-/// 先頭のコミットを揃える規則（pull-request.md の「レビューのやりとり」）が保たれる。種の半分は、GitHub の答えが一貫していて
-/// 読みが失敗しない場合で、そのときは読みが出尽くすたびに中身とレビューのやりとりの先頭が揃っている。書き込みはスレッドへの
-/// ものだけで、レビューの送信の規則は diff の両端（本物の git）が要るので `PullRequestStateTests+Review` の決まった手順が守る。
-///
-/// 壊れると何が起きるか: 書き込みの結果が返らないままになり、そのスレッドへの返信が、アプリを再起動するまでできなくなる。
-/// 書き込みの応答が届くより前に問い合わせた読みの応答を取り込む結果、書いたコメントが消えて見えたり、失敗の文が残ったりする。
-/// 2 回押した返信が 2 回送られる。push の後に先頭が食い違ったまま読むのをやめ、diff にスレッドを置けず、新しいスレッドも
-/// 書けなくなる。GitHub への問い合わせが止まらない。
-/// 失敗した種と手順はメッセージに出る（同じ種で回せば同じ手順になる）。
-///
-/// 小さい段も、答えが一貫している種と一貫していない種（奇数と偶数）を同じ数だけ実行する。
 extension PullRequestStateTests {
   private static let reviewOrderSeeds = Array(UInt64(1)...400)
 
@@ -28,7 +15,6 @@ extension PullRequestStateTests {
     try playReviewWrites(seeds: Self.reviewOrderSeeds, steps: 150)
   }
 
-  /// 種ごとに `steps` 手を実行する。最初に規則が破れた種で止める。
   private func playReviewWrites(seeds: some Sequence<UInt64>, steps: Int) throws {
     for seed in seeds {
       gitHub = PullRequestFakeGitHub()
@@ -56,14 +42,11 @@ extension PullRequestStateTests {
   }
 }
 
-/// 1 つの種の手順を実行し、規則が破れたら最初の 1 つを `violation` に残す。
 @MainActor
 private final class ReviewWriteRun {
   struct Accepted {
     let request: FakeReviewRequest
-    /// 受け付けた時点に状態が持っていたレビューのやりとりの先頭のコミット（利用者が見ていたもの）。
     let reviewedCommit: String
-    /// 届いた書き込みの応答の何番目がこの書き込みの応答か。
     var answeredAt: Int?
     var answer: GitHubFailure?
     var results = 0
@@ -72,25 +55,19 @@ private final class ReviewWriteRun {
   private let state: PullRequestState
   private let gitHub: PullRequestFakeGitHub
   private let content: (String) -> GitHubPullRequestContent
-  /// GitHub の答えが一貫していて（読んだ時点の今の先頭を返す）、読みが失敗しない。
   private let consistent: Bool
   private var random: SplitMix
   private var accepted: [Accepted] = []
   private var sent = 0
-  /// 届いた書き込みの応答の数。
   private var writeAnswers = 0
-  /// 走っているレビューのやりとりの読みを出した時点の `writeAnswers`。
   private var readIssuedAt: Int?
   private var reads: Int
   private var contentReads: Int
   private var watching = true
-  /// GitHub 上の PR の先頭のコミットと、その 1 つ前（一貫していない答えが返す）。
   private var head = "h0"
   private var previousHead: String?
   private var pushes = 0
-  /// 次に送る書き込みが名指しすべき未送信のレビュー（最後に取り込んだ読みか、その後の書き込みの応答で分かったもの）。
   private var pendingReview: String?
-  /// 今の操作で届いた読みを出した時点の `writeAnswers`（読みの応答を返す操作の間だけ）。
   private var answeringReadIssuedAt: Int?
   private var tag = 0
   private(set) var log: [String] = []
@@ -126,12 +103,8 @@ private final class ReviewWriteRun {
     }
   }
 
-  /// 答えが一貫していない種のとき、4 回に 1 回真を返す。
   private func odd() -> Bool { !consistent && random.next(below: 4) == 0 }
 
-  /// 見ている者を戻し、走っている読みと書き込みに、応答が尽きるまで一貫した成功を返す（問い合わせが止まらなければ違反）。
-  /// その後に読み直しを頼んで同じように答える。受け付けた書き込みは、どれも 1 回だけ結果を返し、中身とレビューのやりとりは
-  /// GitHub の今の先頭で揃う。
   func drain() {
     if !watching { toggleWatching() }
     check()
@@ -165,8 +138,6 @@ private final class ReviewWriteRun {
     }
     if violation == nil { violation = "GitHub の答えが変わらないのに、問い合わせが止まらない" }
   }
-
-  // MARK: - 操作
 
   private func write() {
     let seen = state.review?.headCommit ?? ""
@@ -209,7 +180,6 @@ private final class ReviewWriteRun {
     if taken { accepted.append(Accepted(request: request, reviewedCommit: seen)) }
   }
 
-  /// 答えを返す時点の GitHub の先頭（一貫していない答えは 1 つ前）。
   private func answeredHead(_ inconsistent: Bool) -> String {
     inconsistent ? previousHead ?? head : head
   }
@@ -218,7 +188,6 @@ private final class ReviewWriteRun {
     guard let issuedAt = readIssuedAt else { return }
     tag += 1
     let pending = random.next(below: 2) == 0 ? "P\(tag)" : nil
-    // スレッドの id で読みの答えを 1 つずつ見分ける（書き込みはスレッドの有無を見ない）。
     let read = GitHubPullRequestReview(
       viewerIsAuthor: false, headCommit: answeredHead(inconsistent),
       pendingReview: pending.map { .init(id: $0, commentCount: 1) },
@@ -299,7 +268,6 @@ private final class ReviewWriteRun {
     log.append(watching ? "beginWatching" : "endWatching")
   }
 
-  /// GitHub 上の PR に push が入る（Orbe はまだ知らない）。
   private func push() {
     pushes += 1
     previousHead = head
@@ -307,12 +275,8 @@ private final class ReviewWriteRun {
     log.append("push(\(head))")
   }
 
-  // MARK: - 規則
-
   private var unfinished: [Accepted] { accepted.filter { $0.results == 0 } }
 
-  /// 書き込み `index` の結果は、応答の後に出した読み直しが届いてから（見ている者がいなければ応答の後すぐ）、受け付けた順に 1 回だけ、
-  /// 応答の失敗の種類として返る。
   private func finish(_ index: Int, _ failure: GitHubFailure?) {
     guard violation == nil else { return }
     let first = accepted.firstIndex { $0.results == 0 }
@@ -332,9 +296,6 @@ private final class ReviewWriteRun {
     }
   }
 
-  /// 操作の後の状態。読みは見ている者がいる間だけ出て、中身とレビューのやりとりはそれぞれ 1 本ずつ。答えが一貫している種では、
-  /// 読みが出尽くしたら先頭が揃っている。書き込みは 1 本ずつ受け付けた順に送られ、未送信のレビューと、受け付けた時点の先頭の
-  /// コミットを正しく名指しする。走っている対象は、結果を返していない書き込みの対象。
   private func check() {
     guard violation == nil else { return }
     violation = checkReads() ?? checkAligned() ?? checkSending() ?? checkTargets()

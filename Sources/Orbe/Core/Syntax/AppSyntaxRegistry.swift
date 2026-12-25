@@ -1,8 +1,6 @@
 import Foundation
 import OrbeEditorCore
 
-/// アプリ全体で `BundledResources.root` に追従する単一の `LanguageRegistry` 供給口。
-/// エディター面とハーネスストリームで 16 文法のクエリキャッシュを共用する。
 @MainActor
 enum AppSyntaxRegistry {
   private static var cachedRoot: URL?

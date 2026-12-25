@@ -4,11 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// きっかけの問題の知らせ。
-///
-/// 壊れると何が起きるか: ジョブがもう起動しないのに、利用者が気づかない。通信の途切れのたびに知らせが出て、本当の問題が埋もれる。
 extension JobRunnerTests {
-  /// すぐに直る失敗は知らせない。続いた失敗は、Orbe を開き直しても 1 回だけ知らせ、直ってからまた続けば、もう一度知らせる。
   func testOnlyALastingFailureOfTheWatchCommandIsNoticedOnce() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -39,8 +35,6 @@ extension JobRunnerTests {
     XCTAssertEqual(noticed.take(), ["監視失敗 job"])
   }
 
-  /// `when` の誤りは、同じ内容のできごとなら必ずまた起きるので、1 回目で知らせる。同じ理由では、`when` を計算できるできごとが間に
-  /// 無い限り繰り返さない。保存できなければ、起きなかったことになるので知らせない。
   func testAConditionErrorIsNoticedOncePerReason() throws {
     openRunner()
     let noticed = recordNotices()
@@ -80,7 +74,6 @@ extension JobRunnerTests {
     XCTAssertEqual(runner.triggerProblemNotices.count, 2)
   }
 
-  /// 止めたときに、`notify` によらず 1 回だけ知らせる。再開すれば、問題ではなくなる。
   func testAStoppedTriggerIsNoticedWhateverNotifySays() throws {
     let now = Self.at("08:00")
     openRunner { now }

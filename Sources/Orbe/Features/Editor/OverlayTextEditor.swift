@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// オーバーレイの中の複数行テキストエディタ（`MessageTextView` ベース）。最小の高さから最大の行数まで伸縮し、
-/// `textDidChange` と `onComposition("")` の二重経路で IME 確定を捕捉する。
 struct OverlayTextEditor: NSViewRepresentable {
   @Binding var text: String
   let placeholder: String
@@ -12,10 +10,8 @@ struct OverlayTextEditor: NSViewRepresentable {
   let maxLines: Int
   let placeholderColor: NSColor
   let focusToken: Int
-  /// 編集対象の識別子。替わったら中身を入れ替え、キャレットを末尾へ置く。
   var documentKey = ""
   var syncRevision = 0
-  /// 変換の確定を外から求めるための、内側のテキスト面の受け渡し。
   var onTextView: (MessageTextView) -> Void = { _ in }
   var onFocusChange: (Bool) -> Void = { _ in }
   let onEscape: () -> Void
@@ -106,7 +102,6 @@ struct OverlayTextEditor: NSViewRepresentable {
     textView.onEscape = { [weak coordinator] in
       coordinator?.editor.onEscape()
     }
-    // 変換なし確定・フォーカス移動確定など `textDidChange` が発火しない `unmarkText()` 経路を補完する。
     textView.onComposition = { [weak coordinator, weak textView] composition in
       guard let coordinator, let textView,
         composition.isEmpty,
@@ -156,7 +151,6 @@ struct OverlayTextEditor: NSViewRepresentable {
       }
     }
 
-    /// モデル側の文字列で入力欄を置き換える。同期中は書き戻しを遮断し、変換中文字も破棄する。
     func syncFromModel(_ text: String, in textView: MessageTextView) {
       isSyncing = true
       defer { isSyncing = false }
@@ -174,8 +168,6 @@ struct OverlayTextEditor: NSViewRepresentable {
         let neededFocus = window.firstResponder !== textView
         focusTextView(moveCaretToEnd: moveCaretToEnd)
         if neededFocus {
-          // 直前に PaletteCard が @FocusState を nil へ落とした反映が同一フレーム末尾で走る場合に備え、
-          // 次 tick でも外れていれば first responder のみ取り戻す。
           DispatchQueue.main.async { [weak self] in
             self?.focusTextView(moveCaretToEnd: false)
           }

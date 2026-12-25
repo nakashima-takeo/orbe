@@ -40,17 +40,11 @@ struct FakeACPConfig {
   var exitCode: Int32?
   var startupStderr: String?
   var cliStyle: CLIStyle = .claude
-  /// `quota/status` の応答本体（JSON 文字列）。指定時は `agentCapabilities.quota` を広告する。
   var quotaJSON: String?
-  /// `quota/status` に応答しない（取消・時間切れの検証用）。
   var quotaHangs = false
-  /// `quota/status` へこのコードの JSON-RPC エラーで応答する。指定時は `agentCapabilities.quota` を広告する。
   var quotaErrorCode: Int?
-  /// `quota/status` への応答を `!quota-release` まで保留し、受信を `quota/status_update` 通知で知らせる（遅延応答の検証用）。
   var quotaDefers = false
-  /// このモデルへの切替（`session/set_config_option`）を JSON-RPC エラーで拒否する（切替失敗の検証用）。
   var rejectedModel: String?
-  /// `agentCapabilities.mcpCapabilities` として広告するオブジェクト（JSON 文字列）。未指定なら広告しない。
   var mcpCapabilitiesJSON: String?
   var scriptsByMention: [String: String] = [:]
 
@@ -119,9 +113,7 @@ final class FakeSession {
   let cwd: String
   let systemPrompt: Any?
   let meta: Any?
-  /// 受信した `mcpServers` 配列そのもの（`!session-info` で返す）。
   let mcpServers: [Any]
-  /// Orbe の `orbeharness` サーバー（ツール呼び出しの中継先）。
   let mcpServer: MCPServerConfig?
   var model: String
   var mode: String

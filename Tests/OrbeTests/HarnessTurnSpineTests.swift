@@ -4,14 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 発言ジャンプバーのターン一覧（確定 1 パス収集・表示列との結合・ライブ状態分類）を守る。
-///
-/// 壊れると何が起きるか。親の切替境界にギャップが出ない、別 CLI へ切り替えた後のターンが旧 CLI 名で表示される、
-/// 再接続やモデル切替が反映されない、ハンドオフ中の過去ターンが稼働中の青に化ける、関係のない子の問い合わせで
-/// 最新ターンが確認待ちの黄になる、作業ステップ数や diff がプレビューカードとまとめ行で食い違う。
 @MainActor
 final class HarnessTurnSpineTests: OrbeTestCase {
-  /// ターン起点ごとに 1 件の確定メタが作られ、抜粋は無害化・有界化され、スキル名を前置する。
   func testRecordsFollowTurnAnchorsWithSanitizedBoundedExcerpt() throws {
     let projection = map([
       human("1 件目\u{1B}[31m の依頼"),
@@ -28,7 +22,6 @@ final class HarnessTurnSpineTests: OrbeTestCase {
     XCTAssertLessThanOrEqual(projection.turnRecords[2].promptExcerpt.count, 201, "200 字へ有界化する")
   }
 
-  /// 親ハンドオフ直後のターンだけが境界付きになり、CLI／モデルは境界・再接続・モデル切替・完了メタで前方へ伝わる。
   func testHandoffBoundaryAndForwardPropagatedCliAndModel() throws {
     let projection = map(
       [
@@ -58,7 +51,6 @@ final class HarnessTurnSpineTests: OrbeTestCase {
     XCTAssertEqual(records[0].completionMeta?.durationMs, 1_200)
   }
 
-  /// 報告先送り（`held`）の完了も完了として集め、失敗・中断の終了状態を末尾ターンへ付ける。子は親依頼が起点。
   func testTerminalStatesIncludingHeldCompletionInChildSession() throws {
     let entries: [HarnessEntry] = [
       .delivered(items: [HarnessDeliveredItem(kind: .fromParent, summary: "依頼", shown: "依頼 1")]),
@@ -79,8 +71,6 @@ final class HarnessTurnSpineTests: OrbeTestCase {
     XCTAssertEqual(records[3].inferredKind, .codex, "境界が無ければ表示中セッションの CLI を使う")
   }
 
-  /// 子・孫セッションの再開接続はストリーム上で透過（ログ非表示・作業グループ非分断）になっても、
-  /// ターンジャンプ用のモデル前方伝播（`inferredModel` 更新および `model == nil` 時の直前モデル維持）を保つ。
   func testChildTransparentResumedConnectedPropagatesInferredModel() throws {
     let entries: [HarnessEntry] = [
       .connected(connected(resumed: false, model: "gpt-5.4")),
@@ -117,7 +107,6 @@ final class HarnessTurnSpineTests: OrbeTestCase {
       ["gpt-5.4 (codex)", "gpt-5.5 (codex)", "gpt-5.5 (codex)"])
   }
 
-  /// 作業まとめ行の統計を合算し、重みは段階値だけで決まり、自然高さは見本の範囲（27〜45pt）に収まる。
   func testBuildAggregatesWorkGroupStatsAndDiscreteWeight() throws {
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: [session("s1", state: .idle)],
@@ -142,8 +131,6 @@ final class HarnessTurnSpineTests: OrbeTestCase {
     XCTAssertEqual(items[0].modelPair?.plainText, "m (claude)")
   }
 
-  /// 作業サマリへ静的集約される委譲・子報告・子質問・質問回答・組操作が発言ジャンプバーの
-  /// `workStepCount` へ作業まとめ行と一致して計上され、付随の自動許可を含めないことを守る。
   func testBuildMatchesWorkGroupStepCountForDelegationReportQuestionAndGroup() throws {
     let entries: [HarnessEntry] = [
       human("t0"), .message(text: "完了"), completed(kind: .claude, model: "m"),
@@ -185,7 +172,6 @@ final class HarnessTurnSpineTests: OrbeTestCase {
       "構造ログへの二重計上が無く 9 作業ステップ＋短回答の重み（2.4）になる")
   }
 
-  /// リストや引用で構造化された Assistant 回答でも内部ブロック数を再帰合算し、単一段落より重みが縮まない。
   func testStructuredListAndQuoteBlocksAggregateRecursiveWeight() {
     let listMarkdown = """
       - 項目 1
@@ -217,7 +203,6 @@ final class HarnessTurnSpineTests: OrbeTestCase {
     XCTAssertGreaterThan(items[2].weight, items[0].weight, "4 段落引用は 1 コンテナでも重みが大きい")
   }
 
-  /// 現在セッションのモデル（実行中の切替を反映した値）は未完了の最終ターンだけに使い、完了済みターンは実際に使ったモデルを保つ。
   func testCurrentSessionModelAppliesOnlyToOpenLastTurn() throws {
     let past: [HarnessEntry] = [
       human("t0"), completed(kind: .claude, model: "claude-opus-4-6"), human("t1"),
@@ -237,7 +222,6 @@ final class HarnessTurnSpineTests: OrbeTestCase {
       "opus-4-6 (claude)", "完了後の切替は完了済みターンへ遡らない")
   }
 
-  /// ライブ最終ターンの状態は確認待ち＞稼働中の順で、配下の問い合わせだけを数え、ハンドオフ中の接続では過去ターンを青にしない。
   func testLiveStatusPriorityScopedInquiriesAndConnectingGuard() throws {
     let sessions = [
       session("s1", state: .working), session("s2", parent: "s1", state: .permission),

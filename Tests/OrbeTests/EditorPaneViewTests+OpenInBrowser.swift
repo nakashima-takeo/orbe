@@ -5,13 +5,8 @@ import XCTest
 
 @testable import Orbe
 
-/// HTML の文書を既定のブラウザで開くボタン——未保存なら保存してから開き、保存しなかったときは開かない。
-///
-/// 壊れると何が起きるか。ブラウザに編集前の内容が出る。上書きを取り消したのにブラウザが前に出る。上書きの確認の間に別の文書が
-/// 本体に出ると、そちらのファイルが開く。ツリーで名前を変えた後に押すと、前のパスを探して何も開かない。
 @MainActor
 final class EditorPaneViewOpenInBrowserTests: OrbeTestCase {
-  /// `url` を開いて 1 字打った面。タブは戻り値が持つ。
   private func hostUnsaved(_ url: URL) throws -> (tab: WorkspaceTab, page: EditorDocument) {
     let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
@@ -22,7 +17,6 @@ final class EditorPaneViewOpenInBrowserTests: OrbeTestCase {
     return (tab, page)
   }
 
-  /// 確認のシートに応答する。
   private func answer(_ response: NSApplication.ModalResponse, in tab: WorkspaceTab) throws {
     let window = try XCTUnwrap(tab.group.view.window)
     window.endSheet(try XCTUnwrap(window.attachedSheet, "上書きの確認"), returnCode: response)
@@ -43,7 +37,6 @@ final class EditorPaneViewOpenInBrowserTests: OrbeTestCase {
     XCTAssertEqual(pane.fileAction, .openInBrowser(saves: false))
   }
 
-  /// 開くのは押したときの文書。確認の間に、エージェントの `open_file` が本体を別の文書に替えても変わらない。
   func testNothingOpensUnlessTheOverwriteIsChosen() throws {
     let url = try caseFile("a.html", "<p>本文</p>\n")
     let (tab, page) = try hostUnsaved(url)
@@ -61,7 +54,6 @@ final class EditorPaneViewOpenInBrowserTests: OrbeTestCase {
     XCTAssertEqual(TestIsolation.openedInBrowser, [page.url], "上書きすれば、押したときの文書が開く")
   }
 
-  /// ツリーで名前を変えた後は、新しいパスのファイルが開く。上書きの確認を出した後に場所が替わっても、答えた時点のパスを開く。
   func testARenamedPageOpensAtItsNewPath() throws {
     let (tab, page) = try hostUnsaved(try caseFile("a.html", "<p>本文</p>\n"))
     let pane = tab.group.view.editor

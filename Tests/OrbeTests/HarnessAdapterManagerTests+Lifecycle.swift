@@ -5,9 +5,6 @@ import XCTest
 @testable import Orbe
 
 extension HarnessAdapterManagerTests {
-  /// 同一 `kind` の並行操作は `.operationInProgress` で拒否し、異種別は並行実行できる。
-  /// キャンセルは内部後片付け・`.staging` 削除・slot 解放の完了後に `.cancelled` を返し、直後の再試行が成功する。
-  /// `cancelAllAndWait()` は実行中 `fetchRegistry()` も停止・待機する。
   func testPerKindExclusivityCrossKindConcurrencyAndStructuredCancellation() throws {
     let zipData = Zip.build([
       .file("bin/adapter", content: Data("#!/bin/sh\nexit 0\n".utf8), mode: 0o755)
@@ -45,7 +42,6 @@ extension HarnessAdapterManagerTests {
     pumpMain(until: { claudeGate.hasEntered }, "claude ダウンロードが開始している")
     XCTAssertTrue(manager.isOperationInProgress(for: .claude))
 
-    // 同一 kind は拒否、異種別 codex は並行完了
     XCTAssertThrowsError(
       try HarnessEngineTestSupport.awaitMain { try await manager.install(claudeEntry) }
     ) { XCTAssertEqual($0 as? HarnessAdapterError, .operationInProgress(.claude)) }
@@ -55,9 +51,6 @@ extension HarnessAdapterManagerTests {
     }
     XCTAssertEqual(codexManifest.kind, .codex)
 
-    // 呼び出し側 Task をキャンセルしても、内部後片付け（gate release）完了まで復帰しない。
-    // 前提: `firstTask` は `@MainActor` で結果を書くため、同期 `onCancel` 到達後に `nextTurn()` で
-    // main キューを 1 周させてから `firstOutcome == nil` を確認する（待機経路変更時は再確認）。
     firstTask.cancel()
     pumpMain(until: { claudeGate.wasCancelled }, "内部 worker へキャンセルが伝播した")
     nextTurn()
@@ -72,7 +65,6 @@ extension HarnessAdapterManagerTests {
     XCTAssertFalse(manager.isOperationInProgress(for: .claude))
     XCTAssertEqual(try stagingEntries(in: try harnessAdaptersFolder()), [])
 
-    // 直後の同一 kind 再試行が operationInProgress にならず成功
     blockClaude.set(false)
     let retried = try HarnessEngineTestSupport.awaitMain { try await manager.install(claudeEntry) }
     XCTAssertEqual(retried.kind, .claude)
@@ -96,8 +88,6 @@ extension HarnessAdapterManagerTests {
       cancelAllDone = true
     }
     pumpMain(until: { fetchGate.wasCancelled }, "cancelAllAndWait が fetchRegistry へキャンセル伝播")
-    // 前提: `fetchGate` は `resumeOnCancel: false` のため、`release()` 前は `await fetch.finished.value`
-    // で待機し続ける。`@MainActor` 復帰の否定条件を `nextTurn()` 越しに確認する。
     nextTurn()
     XCTAssertFalse(cancelAllDone, "fetchRegistry 後片付け完了前に cancelAllAndWait は戻らない")
     XCTAssertNil(fetchOutcome, "fetchRegistry も未復帰")
@@ -111,8 +101,6 @@ extension HarnessAdapterManagerTests {
     }
   }
 
-  /// 境界通知（`uninstall` の `.removing`、`install` の `.downloading(0, nil)`）のコールバック内で
-  /// キャンセルすると、削除やダウンロード本体を実行せず `.cancelled` で終了する。
   func testCancellationInsideBoundaryNotificationAbortsBeforeMutation() throws {
     let adaptersDir = try harnessAdaptersFolder()
     try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude))
@@ -175,18 +163,14 @@ extension HarnessAdapterManagerTests {
     XCTAssertEqual(try stagingEntries(in: adaptersDir), [])
   }
 
-  /// 進捗通知は逆行チャンクを破棄して単調に進み、`onStateChange` を途中で差し替えても
-  /// `latestProgress(for:)` と後続通知で進行中状態を引き継げる。
   func testMonotonicProgressAndResubscribableStateChange() throws {
     let body = "#!/bin/sh\n# " + String(repeating: "x", count: 200) + "\nexit 0\n"
     let zipData = Zip.build([.file("bin/adapter", content: Data(body.utf8), mode: 0o755)])
     let midGate = AsyncGate()
     let transport = StubHarnessAdapterHTTPTransport(download: { _, dest, _, onProgress in
-      // 先頭 0/100 を送った直後でも進捗率 50/100 がスロットルで落ちないことを検証する。
       onProgress(.init(bytesReceived: 0, totalBytes: 100))
       onProgress(.init(bytesReceived: 50, totalBytes: 100))
       _ = await midGate.wait(resumeOnCancel: true)
-      // current == 0 は ProgressThrottle を通過するため @MainActor の単調性ガードへ直接到達する。
       onProgress(.init(bytesReceived: 0, totalBytes: 100))
       await MainActor.run {}
       try zipData.write(to: dest)
@@ -216,7 +200,6 @@ extension HarnessAdapterManagerTests {
       }, "先頭 0/100 直後の 50/100 進捗が latestProgress に反映された")
     XCTAssertGreaterThan(firstSubscriberCalls, 0)
 
-    // 購読者差し替え（SettingsPaletteModel 再生成相当）
     manager.onStateChange = { _ in secondSubscriberCalls += 1 }
     XCTAssertEqual(
       manager.latestProgress(for: .claude)?.phase,
@@ -239,7 +222,6 @@ extension HarnessAdapterManagerTests {
     XCTAssertTrue(phases.contains(.activating))
   }
 
-  /// `extracting` の同一件数では `totalEntries: nil → some` のみ単調増加とみなす。
   func testExtractingPhaseMonotonicityForOptionalTotal() {
     let indeterminate = HarnessAdapterProgress.Phase.extracting(
       entriesProcessed: 3, totalEntries: nil)

@@ -5,16 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 初回接続からライブへの移行と、入力欄の補助判定の契約——`.live` 昇格から親の確定発話が届くまでの仮の発話カードの
-/// 連続表示と消滅時の焦点退避、自動再接続で送り直す原文の条件、`/` 補完の配置と
-/// 余白不足で描かない間のキー操作——を守る。
-///
-/// 壊れると何が起きるか。接続完了の瞬間に送った依頼のカードが一瞬消えてちらつく、または消えたカードに焦点が残る。
-/// 変換中・空・`/model` の入力欄が自動再接続で勝手に送信される。
-/// 背の低い窓で見えない `/` 補完が Enter・↑↓・Tab・Esc を奪い、送信できない。
 extension HarnessComposerAndInterruptTests {
-  /// 初回接続中 → `.live` 昇格（確定発話の到着前）→ 確定発話の到着の各段で、仮の発話カードを途切れず示し、
-  /// 確定発話の到着で外す。外れるときは焦点退避の対象になる。
   func testInFlightFirstInputCardPersistsAcrossLivePromotionUntilCommittedTurn() throws {
     let presentation = DesignSceneFixtures.harnessDraftPresentation(
       kind: .claude, available: Set(HarnessAgentKind.allCases))
@@ -60,7 +51,6 @@ extension HarnessComposerAndInterruptTests {
       "カードが外れるときは焦点退避の対象になる")
   }
 
-  /// 自動再接続で送り直すのは、初回失敗の入力欄が戻した原文のままで、変換中でも空でも `/model` でもないときだけ。
   func testAutoRetryFreshInputRejectsComposingEmptyAndModelCommand() {
     func failedStream(recovered raw: String) -> HarnessStreamModel {
       let stream = HarnessStreamModel.preview(
@@ -88,8 +78,6 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertNil(resent("/model gpt-5.4"), "`/model <id>` はモデル指定")
   }
 
-  /// ドラフトはカード直下へ下向き、ストリームは入力欄の直上へ上向きに置き、残りの高さで縮める。
-  /// 残りの高さが最小値に満たなければ配置しない。
   func testSlashPopupPlacementClampsToRemainingHeightAndSkipsBelowMinimum() throws {
     let gap = Theme.Space.note
     let maxHeight = Theme.Layout.harnessSlashMaxHeight
@@ -129,7 +117,6 @@ extension HarnessComposerAndInterruptTests {
       HarnessSlashPopupPlacement.make(input: lowInput, screenHeight: 800, opensBelow: false))
   }
 
-  /// 余白不足で `/` 補完を描いていない間は、Enter・↑↓・Tab・Esc を補完へ渡さない。描ける高さへ戻れば再び受ける。
   func testSuppressedSlashPopupDoesNotStealComposerKeys() {
     var submitted: [String] = []
     var actions = HarnessStreamActions()

@@ -4,13 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// PR の画面の本体——diff が無ければ概要を出す。
-///
-/// 壊れると何が起きるか: 変更ファイルが 0 件の PR を開くと本体が空白のままで、読み込み中か壊れているかの見分けが付かない。
 @MainActor
 final class EditorEmptyViewTests: OrbeTestCase {
-  /// 中身が読めて変更ファイルが無い PR の画面も、本体を空白のままにせず、概要を出す（姿は flow `editor_pr` の `no_files` が
-  /// 撮る）。
   func testAPullRequestWithoutChangedFilesShowsTheOverview() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
     let scene = try PrFixtures.scene(.noFiles, queriesRoot: queriesRoot, in: TestScratch.caseDir)

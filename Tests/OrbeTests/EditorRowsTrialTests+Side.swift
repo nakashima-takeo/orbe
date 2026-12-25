@@ -6,9 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 試しの場の並列の型（→ `EditorRowsTrialTests`）。
 extension EditorRowsTrialTests {
-  // MARK: - 並列の型
 
   func sideBySide() throws {
     let shown = try showSide()
@@ -16,10 +14,6 @@ extension EditorRowsTrialTests {
     runShownWindow(for: Double(environment["ORBE_EDITOR_ROWS_SECONDS"] ?? "") ?? 180)
   }
 
-  /// 並列の合成の型: 並びの view の左右の面の上へ、窓の出来事の配り（`NSWindow.sendEvent`。点の下の view を引いて
-  /// 配る——人の操作と同じ道）でマウスのホイールとトラックパッドの指のドラッグとはじきを流し（はじきの momentum は
-  /// 始まりを受けた view へ直接渡す）、並びの描画スレッドが最後に描いた位置が下へ動くかを確かめる。左右の面は並びの
-  /// 1 本のスクロールで動くので、どちらの上で動かしても並びが動く。`ORBE_EDITOR_ROWS_SCREEN` で窓を出す画面を選べる。
   func sideSynthetic() throws {
     let shown = try showSide()
     let (window, stack) = (shown.window, shown.stack)
@@ -65,8 +59,6 @@ extension EditorRowsTrialTests {
     }
   }
 
-  /// マウスのホイール（行単位・段なし）を `times` 回、30ms おきに、窓の座標の点 `point`（省けば `view` の中央）で
-  /// 窓の出来事の配りへ通す。
   func wheel(_ view: NSView, at point: NSPoint? = nil, lines: Int32, times: Int) {
     guard let window = view.window else { return }
     let point = point ?? view.centerInWindow
@@ -83,7 +75,6 @@ extension EditorRowsTrialTests {
     }
   }
 
-  /// 窓の座標の点 `point` を押して離す。
   private func click(_ window: NSWindow, at point: NSPoint) {
     for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
       if let event = NSEvent.mouseEvent(
@@ -95,13 +86,11 @@ extension EditorRowsTrialTests {
     }
   }
 
-  /// 並びの描画スレッドが最後に描いたコマの位置。
   private func drawnPosition(_ stack: MetalSurfaceStack) -> SIMD2<Double> {
     let id = stack.place.id
     return RenderThread.shared.performAndWait { $0.place(id)?.drawnPosition ?? SIMD2(-1, -1) }
   }
 
-  /// 並列の 2 面を、面の並びの、左右の面の区画（差分の並びと同じ載せ方）に載せた窓を前面に出す。
   private func showSide() throws -> ShownSide {
     let (old, new) = Self.sideSample()
     let registry = LanguageRegistry(
@@ -152,7 +141,6 @@ extension EditorRowsTrialTests {
     return ShownSide(window: window, stack: stack)
   }
 
-  /// 200KB の Swift の 2 版——17 行ごとに 1 行を 2 行に書き換え、29 行ごとに 1 行を消し、23 行ごとに 3 行を足したもの。
   fileprivate static func sideSample() -> (old: String, new: String) {
     let lines = swiftSource().components(separatedBy: "\n").dropLast()
     var old: [String] = []
@@ -172,22 +160,17 @@ extension EditorRowsTrialTests {
   }
 }
 
-/// 並列の合成の型の手順 1 つ——名前と、流す操作。
 private struct SideStep {
   let name: String
   let run: () -> Void
 }
 
-/// 前面に出した並列の窓と、その面の並び。
 @MainActor
 private struct ShownSide {
   let window: NSWindow
   let stack: MetalSurfaceStack
 }
 
-/// 並列の型の窓の中身——左右の面の区画 1 つの面の並びを上に、下に「並びを置き直す」を置く。境は差分の並びと同じ線・
-/// 当たり・強調で、引けば左の幅が並びの幅の 20〜80% で変わり、ダブルクリックで
-/// 等分に戻る。
 @MainActor
 private final class SideTrialView: NSView, SurfaceStackDelegate {
   private let stack: MetalSurfaceStack
@@ -195,7 +178,6 @@ private final class SideTrialView: NSView, SurfaceStackDelegate {
   private let right: MetalTextSurface
   private let button: NSButton
   private let toggle: SideRowsToggle
-  /// 左の面の幅の、並びの幅に対する比。
   private var ratio: CGFloat = 0.5
   private static let strip: CGFloat = 36
 
@@ -217,7 +199,6 @@ private final class SideTrialView: NSView, SurfaceStackDelegate {
 
   required init?(coder: NSCoder) { fatalError("not supported") }
 
-  /// 「並びを置き直す」を押す。
   func press() { button.performClick(nil) }
 
   override var isFlipped: Bool { true }
@@ -262,7 +243,6 @@ private final class SideTrialView: NSView, SurfaceStackDelegate {
   }
 }
 
-/// 両面の 1 行目の後（境 1）に詰め物の行を 6 行、同じ周で足す・外す。
 @MainActor
 private final class SideRowsToggle: NSObject {
   private let surfaces: [MetalTextSurface]

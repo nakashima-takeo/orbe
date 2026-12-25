@@ -3,19 +3,16 @@ import OrbeEditorCore
 
 @testable import Orbe
 
-/// 開いている文書の操作の略記（テスト）。製品は文書の実体の URL で操作する。
 @MainActor
 extension EditorSession {
   func activate(_ document: EditorDocument) { activate(document.url) }
   func pin(_ document: EditorDocument) { pin(document.url) }
   func close(_ document: EditorDocument) { close([document.url]) }
 
-  /// 文書を今の文書にして Files の画面を選ぶ（開いている文書を人が選んだのと同じ）。
   func show(_ document: EditorDocument) {
     activate(document.url)
     selectScreen(.files)
   }
 
-  /// 仮の文書。
   var preview: EditorDocument? { previewURL.flatMap(document(at:)) }
 }

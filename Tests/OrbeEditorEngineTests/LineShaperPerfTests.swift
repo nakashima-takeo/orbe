@@ -3,11 +3,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 行の組版（`LineShaper.shape`）の時間の計測。本文は次の 4 つ。(1) ASCII の字だけの Swift。(2) 和文と英数字が混ざる
-/// 日本語の Markdown。(3) (2) のどの行にも、和文の字の後ろに本体の字体に無い記号（`※`）を 1 つ足した文。(4) 和文の字の
-/// 後ろに本体の字体に無い記号（`※★◐` など）が平均 8〜9 字ごとに来る文。本文を 1 度ずつ組んだ後（初めて出た字を表に覚え、
-/// 代替フォントを読み込ませる）、交互に 15 回組み、本文ごとの CPU 時間（ms）の中央値を出す。`ORBE_EDITOR_PERF=1` の
-/// ときだけ走る（時間はマシンで変わる）。release で回し、`PERF-SHAPE` の行を出す。関門は持たず、値を変更の前後で比べる。
 @MainActor
 final class LineShaperPerfTests: XCTestCase {
   private let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular) as CTFont
@@ -49,7 +44,6 @@ final class LineShaperPerfTests: XCTestCase {
     }
   }
 
-  /// 和文と英数字・コードの字が混ざる、`lines` 行の日本語の Markdown（本体の字体に無い記号を、和文の字の後ろに置かない）。
   static func japaneseMarkdown(lines: Int) -> String {
     let words = [
       "テキスト面は", "`RowLayout` の", "行の高さを", "縦の並びに載せ、", "描画スレッドが", "引き取った版の",
@@ -68,13 +62,11 @@ final class LineShaperPerfTests: XCTestCase {
     }.joined(separator: "\n")
   }
 
-  /// `japaneseMarkdown(lines:)` が作る文のどの行にも、和文の字の後ろに `※` を 1 つ足した文。
   static func symbolOnceAfterJapanese(lines: Int) -> String {
     japaneseMarkdown(lines: lines).split(separator: "\n", omittingEmptySubsequences: false)
       .map { $0 + "（注意※を参照）" }.joined(separator: "\n")
   }
 
-  /// どの行も、和文の字の後ろに本体の字体に無い記号が平均 8〜9 字ごとに来る `lines` 行の文。
   static func symbolsAfterJapanese(lines: Int) -> String {
     let words = [
       "注意※", "設定★", "状態◐", "切替⇄", "記号◆", "結論⇒", "温度℃", "行の型の地を敷く。",

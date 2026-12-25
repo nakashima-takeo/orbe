@@ -3,9 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree の作成と削除の順番待ち。
 final class GitWorktreeQueueTests: OrbeTestCase {
-  /// 番の来た順と、番を終える閉包。
   private final class Turns {
     private(set) var begun: [String] = []
     private var leaves: [String: () -> Void] = [:]
@@ -37,7 +35,6 @@ final class GitWorktreeQueueTests: OrbeTestCase {
     turns.leave("later")
   }
 
-  /// 止めたものは待たずに抜け、列の順番を崩さない。
   func testACancelledTurnLeavesTheLineWithoutWaiting() {
     let turns = Turns()
     let handle = GitRunner.Handle()
@@ -57,7 +54,6 @@ final class GitWorktreeQueueTests: OrbeTestCase {
     turns.leave("b")
   }
 
-  /// 番が来た後に止めても、番は `body` が終えるまで続く。
   func testCancellingTheCurrentTurnDoesNotStartTheNext() {
     let turns = Turns()
     let handle = GitRunner.Handle()
@@ -72,9 +68,7 @@ final class GitWorktreeQueueTests: OrbeTestCase {
   }
 }
 
-/// 作成と削除を、実際の git で順番に行う。
 final class GitWorktreeQueueingTests: OrbeTestCase {
-  /// 削除の確認は、前の作成が終わってから行う。
   @MainActor
   func testARemovalIsCheckedAfterTheCreationBeforeItEnds() throws {
     let fixture = try GitHangFixture()
@@ -103,7 +97,6 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: removed))
   }
 
-  /// 止めると、git を最後まで待たずに返り、作りかけを消せる。
   @MainActor
   func testACancelledCreationLeavesNothingAfterDiscarding() throws {
     let fixture = try GitHangFixture()

@@ -7,7 +7,6 @@ extension JobDatabase {
     worktree_commit, worktree_fetch_failure, worktree_reason
     """
 
-  /// nil なら、記録を消す。作業場ができていれば、実行の作業フォルダも決める。
   func setWorktree(_ worktree: JobWorktree?, of run: UUID) throws {
     let hasFolder = worktree?.state == .ready || worktree?.state == .kept
     try db.run(
@@ -28,12 +27,10 @@ extension JobDatabase {
     try worktrees("id = ?1 AND worktree_state IS NOT NULL", [.uuid(run)])[run]
   }
 
-  /// 片付けの済んでいない作業場。キーは、作った実行。
   func unsettledWorktrees() throws -> [UUID: JobWorktree] {
     try worktrees(Self.isUnsettled, [])
   }
 
-  /// 部分索引 `idx_runs_unsettled_worktree` の条件にも使う。索引と違う式で絞ると、`runs` を全件読む。
   static let isUnsettled = """
     (worktree_state = 'creating' OR worktree_state = 'ready' OR worktree_state = 'removing')
     """
@@ -57,7 +54,6 @@ extension JobDatabase {
     return Dictionary(uniqueKeysWithValues: rows)
   }
 
-  /// 実行を呼んだ、いちばん外側の実行のジョブ。呼ばれた実行でなければ、その実行のジョブ。
   func outermostJob(of run: UUID) throws -> JobKey? {
     try db.select(
       """

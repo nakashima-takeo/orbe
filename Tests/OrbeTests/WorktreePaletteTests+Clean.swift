@@ -2,13 +2,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 左レールの `掃除` の契約（選択状態はパレットを開いている間保つ・削除中は切り替えを止める）と、掃除の 3 画面
-/// （選択中・削除中・一部失敗）で意味の変わるキーの扱い。`WorktreeCleanModel` の中身は `WorktreeCleanModelTests` で検証する。
 @MainActor
 extension WorktreePaletteTests {
 
-  /// `掃除` を選ぶと、右ペインに最新の分類で掃除の一覧が出る。掃除の中の ↵ では行を開かない（キーが届く先は
-  /// `WorktreePaletteCardKeyTests` が実ウィンドウで検証する）。
   func testCleanCategoryShowsTheLatestClassificationWithoutOpeningRows() {
     let p = makeModel()
     p.classification = cleanRows()
@@ -24,7 +20,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.cleanCandidateCount, 1, "左レールの件数は安全群の数")
   }
 
-  /// **分類が未着地でも即座に開く**（着地を待たない）。0 行の間はスケルトンが埋め、件数は出さない。
   func testCleanOpensImmediatelyEvenBeforeClassificationLands() {
     let p = makeModel()
     p.classificationPending = true
@@ -37,8 +32,6 @@ extension WorktreePaletteTests {
     XCTAssertNil(p.cleanCandidateCount)
   }
 
-  /// チェックの状態はパレットを開いている間ずっと保つ——外した安全行は、ほかのカテゴリへ移って戻っても外れた
-  /// まま。
   func testCleanSelectionSurvivesLeavingAndReturning() {
     let p = makeModel()
     p.classification = cleanRows()
@@ -53,7 +46,6 @@ extension WorktreePaletteTests {
     XCTAssertFalse(p.clean.isChecked(p.clean.rows[0]), "戻っても外したまま")
   }
 
-  /// 左レールを操作している間は、行に作用する操作（チェック・削除）が効かない。
   func testRowOperationsDoNothingWhileTheRailIsFocused() {
     let p = makeModel()
     p.classification = cleanRows()
@@ -69,7 +61,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(handed, 0)
   }
 
-  /// 削除中と一部失敗の間は左レールの切り替えを止め、ペインは一覧として扱う。
   func testCategoryIsLockedWhileDeletingOrFailed() {
     let p = makeModel()
     p.classification = cleanRows()
@@ -92,7 +83,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.category, .clean, "一部失敗の間も切り替わらない")
   }
 
-  /// ⌘↵ は、依頼と、中断のトークンを実行側へ渡し、削除中の esc はそのトークンで残りを止める。
   func testExecuteCleanBeginsRunAndHandsOverTheToken() {
     let p = makeModel()
     p.classification = cleanRows()
@@ -109,7 +99,6 @@ extension WorktreePaletteTests {
     XCTAssertTrue(handed.first?.token.isCancelled == true, "esc の中断が実行側に届く")
   }
 
-  /// esc は画面ごとに意味が変わる: 削除中は中断、選択画面と一部失敗画面はパレットを閉じる。
   func testEscapeFoldsPerPhase() {
     let p = makeModel()
     p.classification = cleanRows()
@@ -132,7 +121,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(dismissed, 2, "一部失敗画面の esc は閉じる")
   }
 
-  /// 行指定の `retryClean(at:)` はその失敗行だけを新しいトークンで実行側へ渡し、非失敗パスや削除中は発火しない。
   func testRetryCleanAtPathHandsOnlyThatRowToExecutor() {
     let p = makeModel()
     p.classification = cleanRows()
@@ -164,8 +152,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(handed.count, 1, "削除中は受け付けない")
   }
 
-  /// 行指定の `openCleanFailure(at:)` は指定の失敗行へカーソルを移して開く。非失敗パス・不在パスではカーソルを
-  /// 動かさず既存のカーソル行も開かない。worktree 削除済みの `.branch` 失敗行や削除中も開かない。
   func testOpenCleanFailureAtPathMovesCursorAndIgnoresNonFailures() {
     let p = makeModel()
     p.classification = cleanRows()
@@ -204,8 +190,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(opened, ["/wt/b"], "削除中は開かない")
   }
 
-  /// 削除後の列挙の着地までは削除中の画面に留まり、**失敗が 1 件も無ければ選択画面へ戻り、掃除に留まる**（中断も
-  /// 同じ終端を通る）。
   func testSettleReturnsToSelectionAndStaysInCleanWhenNothingFailed() {
     let p = makeModel()
     p.classification = cleanRows()

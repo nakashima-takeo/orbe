@@ -1,6 +1,5 @@
 import Foundation
 
-/// Web URL の構造保護中央省略（`userinfo@` 有無・空 `userinfo`・長サブドメイン偽装を統一処理）。
 struct WebFitter {
   let units: [LinkHoverFormatter.Unit]
   let scheme: [LinkHoverFormatter.Unit]
@@ -44,11 +43,6 @@ struct WebFitter {
     return injectUnsafe(budget: budget, fallback: materialized)
   }
 
-  /// 4 段統一フォールバック:
-  /// 0. 全先頭（scheme + userinfo + hostPort）保持＋rest 中央省略
-  /// 1. userinfo 省略（scheme + … + @hostPort）＋rest 末尾
-  /// 2. scheme 省略（… + atHost）＋rest 末尾
-  /// 3. サブドメイン先頭側省略（登録ドメイン・TLD・ポート末尾優先）＋非空 rest の末尾 …
   private func fitPrimary(budget: CGFloat) -> LinkHoverPieceBuilder {
     let prefix = units[0..<authorityEnd]
     let prefixWidth = LinkHoverFormatter.totalWidth(prefix)
@@ -117,8 +111,6 @@ struct WebFitter {
     return b
   }
 
-  /// ホスト自体が収まらないとき、サブドメイン先頭側を省いて登録ドメイン・TLD・ポート側（末尾）を保護する。
-  /// ホスト文字を 1 文字も収められない極小幅では空配列を返し、無意味な単独 `…` を作らない。
   fileprivate func fitHostTailPriority(
     hasTrailingRest: Bool, budget: CGFloat
   ) -> [LinkHoverPiece] {
@@ -140,7 +132,6 @@ struct WebFitter {
         return leading.pieces
       }
     }
-    // 末尾 `…` を優先してホストが 0 文字になる極狭幅ではホスト末尾 1 文字以上を優先する。
     let fallbackBudget = budget - leadWidth
     if fallbackBudget > 0 {
       let count = LinkHoverFormatter.takeCount(
@@ -153,8 +144,6 @@ struct WebFitter {
     return []
   }
 }
-
-// MARK: - 省略区間へ落ちた危険文字の単方向露出（循環なし）
 
 extension WebFitter {
   fileprivate func injectUnsafe(
@@ -265,7 +254,6 @@ extension WebFitter {
     let after = Array(rest[(idx + 1)...])
     let afterMin: CGFloat = after.isEmpty ? 0 : ellipsis.width
 
-    // 段 0: 全先頭（scheme + userinfo + hostPort）を完全保護しつつ u と前後を配分。
     let prefix = units[0..<authorityEnd]
     var fullBase = LinkHoverPieceBuilder()
     fullBase.append(prefix)
@@ -277,7 +265,6 @@ extension WebFitter {
         prefix: prefix, beforeU: beforeU, unsafeUnit: u, after: after, budget: budget)
     }
 
-    // 段 1: userinfo を畳んで scheme + … + @hostPort + … + u + after。
     if !userinfoBody.isEmpty {
       var withScheme = LinkHoverPieceBuilder()
       withScheme.append(scheme)
@@ -292,7 +279,6 @@ extension WebFitter {
       }
     }
 
-    // 段 2: scheme を畳んで … + atHost + … + u + after。
     var noScheme = LinkHoverPieceBuilder()
     noScheme.appendEllipsis()
     noScheme.append(atHost)
@@ -303,7 +289,6 @@ extension WebFitter {
       return built
     }
 
-    // 段 3: ホスト末尾優先 + … + u + (after 非空なら …)。
     var uSuffix = LinkHoverPieceBuilder()
     uSuffix.appendEllipsis()
     uSuffix.append(u)
@@ -350,7 +335,6 @@ extension WebFitter {
     return b.materialize(ellipsis: ellipsis)
   }
 
-  /// `base` + 非空 `tail` の最小 `…` が `budget` に収まれば `tail` を添えて確定し、超過なら nil。
   private func appendRestIfFits(
     base: LinkHoverPieceBuilder,
     tail: [LinkHoverFormatter.Unit],

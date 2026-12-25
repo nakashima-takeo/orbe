@@ -5,20 +5,10 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス実行基盤の 3 契約——`isKindInUse` の 3 条件（起動コマンドの解決前からの使用中・停止/キャンセル待機・異種 CLI 子・孤立ハブ）
-/// と実 `HarnessAdapterManager` の旧世代保護、`HarnessSession.stop()` の単一タスク合流、
-/// および `waitForStoppingIfNeeded` の `.stopping` 待機・キャンセル即応を守る。
-///
-/// 壊れると何が起きるか。稼働中または終了処理中の ACP アダプタ世代が `prune` / `update` で削除されて
-/// 子プロセスや再開が壊れる。二重 `stop()` がプロセス回収完了前に抜けて子プロセスと世代削除が競合する。
-/// 閉鎖直後の `⌘⇧T` 復元が `.stopping` 衝突で失敗するか、待機キャンセルで裏の停止処理まで壊れる。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
   private typealias AdapterSupport = HarnessAdapterTestSupport
 
-  /// 起動コマンドの解決前からの使用中・未接続子中断後の `stoppingSessions` 待機・異種 CLI 子セッション・孤立ハブの
-  /// 全区間で `isKindInUse` が `true` を保ち、実 `HarnessAdapterManager.pruneUnusedGenerations()` から
-  /// 旧世代を保護し、回収完了後にのみ削除可能へ戻ることを検証する。
   func testIsKindInUseProtectsAdaptersAcrossStartCancelChildAndOrphanedHubs() throws {
     let adaptersDir = try harnessAdaptersFolder()
     let registry = HarnessHubRegistry()
@@ -34,7 +24,6 @@ extension HarnessEngineTests {
     try verifyOrphanedStoppingHubTrackedInIsKindInUseAndShutdownAll(registry: registry)
   }
 
-  /// 同一セッションへの並行 `stop()` が単一 `stopTask` へ合流し、後発呼び出しも子プロセス回収完了まで待機する。
   func testConcurrentSessionStopCoalescesUntilProcessReaped() throws {
     let dir = TestScratch.caseDir
     let termFlag = dir.appendingPathComponent("stop-term").path
@@ -87,8 +76,6 @@ extension HarnessEngineTests {
     XCTAssertFalse(session.isAdapterInUse, "回収完了後に isAdapterInUse == false へ戻る")
   }
 
-  /// `.stopping` 窓での `waitForStoppingIfNeeded` が停止完了まで待機し、キャンセル時は裏の停止を壊さず
-  /// `CancellationError` で即復帰し、`openResumed`/`openNew` 自体の即時 `.conversationAlreadyOpen` 契約を維持する。
   func testWaitForStoppingIfNeededWaitsAndRespectsCancellationWhileKeepingRejectContract() throws {
     let dir = TestScratch.caseDir
     let termFlag = dir.appendingPathComponent("wait-term").path
@@ -120,14 +107,10 @@ extension HarnessEngineTests {
       closure: HarnessConversationClosure(origin: .gesture, title: "停止中"))
     pumpMain(until: { FileManager.default.fileExists(atPath: termFlag) }, ".stopping 移行")
 
-    // 直接 openNew / openResumed の即時拒否契約は維持される。
     assertStoppingRejectsDirectOpen(registry: registry, conversationId: convId, store: store)
 
-    // 待機タスクが .stopping 待機（StoppingWaiter 登録）へ入った後にキャンセルすると、
-    // onCancel 経由で CancellationError 即復帰し、裏の停止タスクは壊さない。
     try assertWaitForStoppingCancelsDuringWait(registry: registry, conversationId: convId)
 
-    // 別の待機タスクは回収完了まで待ち、復帰直後の openResumed が成功する。
     let resumedResult = LockedBox<Result<HarnessHub, Error>?>(nil)
     let resumeTask = Task { @MainActor in
       do {
@@ -148,8 +131,6 @@ extension HarnessEngineTests {
     let reopened = try XCTUnwrap(resumedResult.get()).get()
     XCTAssertEqual(reopened.conversationId, convId)
   }
-
-  // MARK: - Helpers
 
   private func seedStaleGeneration(for kind: HarnessAgentKind, in adaptersDir: URL) throws -> URL {
     try AdapterSupport.seedManagedBinary(in: adaptersDir, seed: .init(kind: kind, version: "1.0.0"))
@@ -263,7 +244,6 @@ extension HarnessEngineTests {
     XCTAssertTrue(registry.isKindInUse(.codex), "子種別（.connecting）が使用中")
     XCTAssertFalse(registry.isKindInUse(.agy), "無関係な種別は未使用")
 
-    // interrupt() は初回未接続の子を detachPendingUnconnectedChildren → stoppingSessions へ移す。
     _ = hub.interrupt()
     pumpMain(until: { FileManager.default.fileExists(atPath: childTerm) }, "子への SIGTERM 到達")
     XCTAssertTrue(
@@ -303,7 +283,6 @@ extension HarnessEngineTests {
         processTiming: longKill, cancelGrace: 0))
     try Support.awaitMain { try await orphan.startRootSession() }
 
-    // レジストリ未登録ハブの beginShutdown(hub:) は orphanedStoppingHubs で回収完了まで追跡する。
     let orphanWait = registry.beginShutdown(hub: orphan)
     XCTAssertNotNil(orphanWait)
     pumpMain(until: { FileManager.default.fileExists(atPath: orphanTerm) }, "孤立ハブへ SIGTERM")
@@ -324,7 +303,6 @@ extension HarnessEngineTests {
     XCTAssertFalse(registry.hasAnyLiveEntries)
     XCTAssertFalse(registry.isKindInUse(.agy))
 
-    // 停止完了済みハブへの beginShutdown(hub:) 再呼出は orphanedStoppingHubs へ再登録しない。
     XCTAssertTrue(orphan.isShutdownComplete)
     XCTAssertNil(registry.beginShutdown(hub: orphan), "停止完了済みハブは nil を返す")
     XCTAssertFalse(registry.hasAnyLiveEntries, "停止完了済みハブを孤立停止追跡へ再登録しない")

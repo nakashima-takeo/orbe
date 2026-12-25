@@ -1,6 +1,5 @@
 import AppKit
 
-/// 確認ドック（選択域と「その他」自由入力欄）への着地および 0→1 自動着地の第 2 ガード解決。
 extension HarnessFocusCoordinator {
   enum PendingAutoDockResult {
     case notPending
@@ -19,8 +18,6 @@ extension HarnessFocusCoordinator {
     applyFocusIfOwned(dockOtherTextView, in: hostView)
   }
 
-  /// 0→1 自動着地要求を着地直前に再検査する単一解決関数。
-  /// 条件を満たしドックがマウント済みなら `preferredRegion = .inquiryDock` を確定して返す。
   func resolvePendingAutoDockLanding(context: FocusResolutionContext) -> PendingAutoDockResult {
     guard pendingAutoDockLanding else { return .notPending }
     let canLand =
@@ -40,7 +37,6 @@ extension HarnessFocusCoordinator {
     return .land(dock)
   }
 
-  /// 遅延マウントした確認ドックへ待機中の自動着地要求または明示着地要求を反映する。
   func applyPendingDockFocusIfOwned(
     in hostView: HarnessTabHostView?,
     context: FocusResolutionContext
@@ -66,7 +62,6 @@ extension HarnessFocusCoordinator {
     applyFocusIfOwned(target, in: hostView)
   }
 
-  /// 遅延マウントした「その他（自由入力）」欄へ待機中の着地要求を反映する。
   func applyPendingDockOtherFocusIfOwned(
     in hostView: HarnessTabHostView?,
     hasActiveInquiry: Bool,
@@ -79,9 +74,6 @@ extension HarnessFocusCoordinator {
     applyFocusIfOwned(other, in: hostView)
   }
 
-  /// 公開 AppKit API で `responder` 上に非空のテキスト選択が存在するか判定する。
-  /// SwiftUI `.textSelection(.enabled)`（`AppKitTextInteractionView`）は `NSTextView` 非準拠かつ
-  /// 選択解除後も空選択のまま `firstResponder` に残留し得るため、`NSAccessibility` の選択範囲長で判別する。
   static func hasActiveTextSelection(_ responder: NSResponder?) -> Bool {
     if let textView = responder as? NSTextView {
       return textView.selectedRanges.contains { $0.rangeValue.length > 0 }
@@ -97,13 +89,11 @@ extension HarnessFocusCoordinator {
     return false
   }
 
-  /// ハーネス面内に非空のテキスト選択が存在するか判定する（面外の改名欄・ポップオーバー・エディター等の選択を除外する）。
   static func hasActiveHarnessTextSelection(in hostView: HarnessTabHostView?) -> Bool {
     guard let hostView, hostView.focusIsInside else { return false }
     return hasActiveTextSelection(hostView.window?.firstResponder)
   }
 
-  /// イベント起点のテキスト選択判定（ウィンドウ不在の単体テスト経路では登録済み入力欄へフォールバックする）。
   func hasActiveTextSelection(
     for event: NSEvent?,
     responderKind: ResponderKind,
@@ -124,9 +114,6 @@ extension HarnessFocusCoordinator {
     }
   }
 
-  /// `HarnessTabHostView.focusTarget` から呼ばれる焦点先解決。
-  /// 開いた検索欄への着地待ちを最優先し、未確定の 0→1 自動着地要求があるときは第 2 ガードを通して判定し、通常時は
-  /// 優先域・最小入力欄・確認カード単体（非選択時）の順に解決する。
   func resolveFocusTarget(context: FocusResolutionContext) -> NSResponder? {
     if pendingSearchFocus, let field = searchTextView, field.window != nil {
       return field
@@ -156,7 +143,6 @@ extension HarnessFocusCoordinator {
     return nil
   }
 
-  /// 入力可能になったとき（ドラフト表示・初回失敗・接続完了）の着地。ホスト自身が焦点を握る場合のみ移す。
   func applyComposeLandingIfOwned(
     in hostView: HarnessTabHostView?,
     context: FocusResolutionContext

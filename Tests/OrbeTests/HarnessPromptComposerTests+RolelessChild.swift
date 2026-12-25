@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 役割なしの子・役割ありの子・深さ上限の子に合成するプロンプトの節構成を守る。
-///
-/// 壊れると何が起きるか: 役割なしの子が `Agent` の新しい引数や `ListModels` を知らずに起動先を指定できない、
-/// 役割ありの子へ役割なしの子を起動できることを案内しない、深さ上限の子へ使えないツールを案内する。
 extension HarnessPromptComposerTests {
   func testRolelessChildComposesChildGuidanceAndAgentToolsUntilDepthLimit() throws {
     let base = TestScratch.caseDir.appendingPathComponent("roleless-child", isDirectory: true)
