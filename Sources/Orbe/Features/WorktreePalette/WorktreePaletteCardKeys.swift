@@ -15,11 +15,12 @@ struct WorktreePaletteCardKeyCapture: ViewModifier {
 
 enum WorktreePaletteCardKeys {
   static func handle(_ press: KeyInput, model: WorktreePaletteModel) -> KeyPress.Result {
+    if press.key == .escape, press.isRepeat { return .handled }
     switch model.mode {
     case .list, .basePicker:
       return .ignored
     case .clean where press.key == .escape, .refresh where press.key == .escape:
-      if !press.isRepeat { model.escape() }
+      model.escape()
       return .handled
     case .clean:
       return switch model.activePane {

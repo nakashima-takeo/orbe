@@ -106,18 +106,11 @@ extension WorktreePaletteCardKeyTests {
     XCTAssertEqual(model.query, "release")
     XCTAssertEqual(model.selectedItem?.label, "release/0.9")
     XCTAssertEqual(dismissed, 0)
-    XCTExpectFailure(
-      "最新化確認から esc 押し始めで一覧へ戻った直後の esc リピートが "
-        + "WorktreePaletteCardKeys の .list/.basePicker 向け .ignored で未消費になり "
-        + "cancelOperation(_:) へ漏れる"
-    ) {
-      XCTAssertEqual(window.leakedEscapes, 0, "入力欄へ戻った後の esc リピートも応答連鎖へ漏れない")
-    }
+    XCTAssertEqual(window.leakedEscapes, 0, "入力欄へ戻った後の esc リピートも応答連鎖へ漏れない")
 
-    let leakedBeforeFresh = window.leakedEscapes
     sendEscape(to: window)
     XCTAssertEqual(dismissed, 1, "押し直した esc で閉じる")
-    XCTAssertEqual(window.leakedEscapes, leakedBeforeFresh, "押し直した esc は応答連鎖へ漏れない")
+    XCTAssertEqual(window.leakedEscapes, 0)
   }
 
   func testEscapeHoldDuringCleanDeletionCancelsWithoutDismissingAfterSettle() throws {
