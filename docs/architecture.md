@@ -1,7 +1,7 @@
 ---
 title: 全体構成
 description: 実行体と制御チャネル・state dir・Sources/ モジュール構成の一望図
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # 全体構成
@@ -43,6 +43,7 @@ GUI 本体・`orb`・`orbe-mcp` は `OrbePaths`（`Sources/OrbePaths/`）を共�
 | ファイル | 中身 | spec |
 |---|---|---|
 | `workspaces.json` | workspace・タブ・cwd・エージェントセッション・ウィンドウサイズ | [platform/persistence](spec/platform/persistence.md) |
+| `tab-ids.json` | 最後に使ったタブの番号 | 同上 |
 | `settings.json` | ユーザー設定（global 層） | 同上 |
 | `app-state.json` | アプリの内部簿記（PATH キャッシュ・UI 言語など） | 同上 |
 | `gui.conf` | 設定パレットが再生成する ghostty conf の最終層 | [platform/config](spec/platform/config.md) |

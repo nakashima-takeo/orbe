@@ -1,20 +1,29 @@
 ---
 title: workspace
-description: 名前付きコンテナの保持・切替・keep-alive、リポジトリに依らない常設の Home とその専用フォルダ、workspace 毎の設定上書き。切替・作成の UI は palette/workspace が持つ
-updated: 2026-12-24
+description: 名前付きコンテナの保持・切替・keep-alive、workspace の ID とタブの番号、リポジトリに依らない常設の Home とその専用フォルダ、workspace 毎の設定上書き。切替・作成の UI は palette/workspace が持つ
+updated: 2026-12-26
 ---
 
 # workspace
 
 プロジェクトごとにタブ・作業ディレクトリ・設定を分けて持つ、名前付きコンテナ。1 ウィンドウが複数の workspace を束ね、画面に載るのは常にアクティブな 1 つだけ。切替・作成・改名などの UI は [workspace パレット](../palette/workspace.md) が持ち、この文書はコンテナとしての意味論を持つ。
 
-host 所有。ドメイン状態（workspace 配列とアクティブ index と Home を指す値）の実体は Foundation 純粋型 `SessionStore` が所有し、配列 CRUD・選択の規則・MRU 退避先選定はその純メソッド経由で行う。`WindowController` は store を持つ薄いコーディネータで、ビュー mount/reparent・focus・chrome 投影・永続・制御チャネルを担う。タブ閉鎖・選択のような危険な操作は store が「決定（outcome）」を返し、controller がビュー副作用を実行する——判断と副作用を分けてテスト可能に保つ形。
+host 所有。ドメイン状態（workspace 配列とアクティブ index と Home を指す値）の実体は Foundation 純粋型 `SessionStore` が所有し、配列 CRUD・選択の規則・MRU 退避先選定はその純メソッド経由で行う。`WindowController` は store を持つ薄いコーディネータで、ビュー mount/reparent・focus・chrome 投影・タブの番号の採番・永続・制御チャネルを担う。タブ閉鎖・選択のような危険な操作は store が「決定（outcome）」を返し、controller がビュー副作用を実行する——判断と副作用を分けてテスト可能に保つ形。
 
 起動時は default（root はホームディレクトリ）と [Home](#home) の 2 つ、または永続からの復元に Home を保証したもの（→ [persistence](persistence.md)）。workspace は root path を持つ。worktree パレットで新しいブランチを作れたときのベースを「前回」として workspace ごとに覚え、次の作成で最初に選ぶ（→ [worktree](../palette/worktree.md)）。書くのはウィンドウだけで、パレットは読むだけ。
 
 ## workspace の ID
 
 workspace は ID を 1 つだけ持つ。UUID で、workspace の間で一意、起動をまたいで変わらず、改名・root の変更でも変わらず、使い回さない。[制御 API](../control/api.md#宛先-id)・MCP・`orb` の宛先も、保存データが workspace を指すのに使うのも（Home・ハーネスの会話・workspace 固有の設定）、この ID——種類が 1 つなので、外で書き留めた ID と保存データが指す ID が食い違わず、再起動の後に古い ID が別の workspace に当たることが無い。保存（[persistence](persistence.md)）から復元するとき、同じ ID を持つ workspace が 2 つ以上あれば、先の 1 つが元の ID を保ち、後ろには新しい ID を振る（制御から後ろの workspace に届かなくなることを防ぐ）。
+
+## タブの番号
+
+タブは番号を 1 つだけ持つ。端末タブとハーネスタブを 1 つの列で数える正の整数で、state ディレクトリの中で一意、起動をまたいで変わらず、使い回さない。[制御 API](../control/api.md#宛先-id)・MCP・`orb` の宛先も、タブのシェルに渡す `ORBE_TAB` も、この番号。閉じたタブの番号も、強制終了の直前に作ったタブの番号も、ほかのタブには付かないので、外で書き留めた番号やシェルが覚えている番号が、別のタブに当たることが無い。
+
+- 番号は `orb tab send 12 …` のように手で打つので、UUID でなく整数にし、番号を飛ばさずに 1 ずつ進める。再起動しても 1 に戻らないので、桁は作ったタブの数に応じて増える。
+- 起動時に復元したタブは、保存した番号を保つ。同じ番号のタブが 2 つ以上あれば、workspace の ID と同じく、先の 1 つが元の番号を保ち、後ろには新しい番号を振る。
+- 新しく開いたタブのほか、閉じたセッションを復元したタブ（[closed-agents](../palette/closed-agents.md)・`restore_sessions`）と、会話を再開したタブにも、新しい番号を振る。
+- 使い回さないために、最後に使った番号を[専用のファイル](persistence.md#tab-idsjson--最後に使ったタブの番号)に記録する。この記録が失われたか書けなかったときだけは、閉じたタブの番号をもう一度使うことがある。
 
 ## 保持・切替
 
