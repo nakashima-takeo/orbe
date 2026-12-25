@@ -15,14 +15,20 @@ struct WorktreePaletteCardKeyCapture: ViewModifier {
 
 enum WorktreePaletteCardKeys {
   static func handle(_ press: KeyInput, model: WorktreePaletteModel) -> KeyPress.Result {
+    if press.key == .escape {
+      if !press.isRepeat { model.escape() }
+      return .handled
+    }
     switch model.mode {
-    case .list, .basePicker: .ignored
+    case .list, .basePicker:
+      return .ignored
     case .clean:
-      switch model.activePane {
+      return switch model.activePane {
       case .rail: rail(press, model)
       case .list, .filter: clean(press, model)
       }
-    case .refresh: refresh(press, model)
+    case .refresh:
+      return refresh(press, model)
     }
   }
 
@@ -37,7 +43,6 @@ enum WorktreePaletteCardKeys {
     case .rightArrow: model.focusList()
     case .return where press.modifiers.isEmpty: model.focusList()
     case .tab: model.cycleTarget()
-    case .escape: model.onDismiss()
     default: break
     }
     return .handled
@@ -46,7 +51,7 @@ enum WorktreePaletteCardKeys {
   private static func clean(_ press: KeyInput, _ model: WorktreePaletteModel) -> KeyPress.Result {
     switch model.clean.phase {
     case .selecting: selecting(press, model)
-    case .deleting: deleting(press, model)
+    case .deleting: .handled
     case .failed: failed(press, model)
     }
   }
@@ -70,17 +75,9 @@ enum WorktreePaletteCardKeys {
       if !press.isRepeat { model.confirmClean() }
     case .backtab: model.cycleCleanBranch()
     case .tab: model.cycleTarget()
-    case .escape: model.exitOrCancelClean()
     case .rightArrow, KeyEquivalent("o"): break
     default: return .ignored
     }
-    return .handled
-  }
-
-  private static func deleting(_ press: KeyInput, _ model: WorktreePaletteModel)
-    -> KeyPress.Result
-  {
-    if press.key == .escape { model.exitOrCancelClean() }
     return .handled
   }
 
@@ -92,7 +89,6 @@ enum WorktreePaletteCardKeys {
       if !press.isRepeat { model.confirmClean() }
     case .tab: model.cycleTarget()
     case KeyEquivalent("o"): model.openCleanFailure()
-    case .escape: model.exitOrCancelClean()
     default: break
     }
     return .handled
@@ -105,7 +101,6 @@ enum WorktreePaletteCardKeys {
     case .return:
       if !press.isRepeat { model.confirmRefresh() }
     case KeyEquivalent("r"): model.retryRefresh()
-    case .escape: model.exitRefresh()
     case .tab, .backtab: break
     default: return .ignored
     }

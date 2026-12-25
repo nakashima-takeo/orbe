@@ -29,6 +29,19 @@ extension WorktreePaletteModel {
     activate(at: selected)
   }
 
+  func escape() {
+    switch mode {
+    case .list:
+      if !isLocked { onDismiss() }
+    case .basePicker:
+      exitBasePicker()
+    case .clean:
+      exitOrCancelClean()
+    case .refresh:
+      exitRefresh()
+    }
+  }
+
   var isSettled: Bool {
     guard hasLoadedOnce else { return false }
     guard isCreateRowUndecided else { return true }
