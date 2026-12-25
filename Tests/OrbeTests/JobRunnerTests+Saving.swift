@@ -46,14 +46,14 @@ extension JobRunnerTests {
     try register(
       "job",
       steps: [
-        Self.shell("a", "\(gate.wait); echo out"),
+        Self.shell("a", "touch '\(path("a"))'; \(gate.wait); echo out"),
         Self.shell(
           "b", "touch '\(path("b"))'; echo \"$A\"",
           ["dependsOn": ["a"], "env": ["A": "{{steps.a.output}}"]]),
       ])
     try register("hog", steps: [Self.shell("a", "\(record("$$", in: "pid")); \(hang.wait)")])
     let (job, hog) = (try start("job"), try start("hog"))
-    awaitFile("pid")
+    for name in ["a", "pid"] { awaitFile(name) }
     try blockSaving()
 
     try runner.cancel(hog)
