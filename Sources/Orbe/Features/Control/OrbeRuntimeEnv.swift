@@ -4,9 +4,9 @@ import Foundation
 /// 同梱 CLI（bare `orb`）・エージェント hook（シム → orbe-report）・MCP シム（→ orbe-mcp）・zsh 補完が読む。
 /// hook はこれらが無ければ no-op。
 ///
-/// このうち ORBE_SOCK と PATH は「どの Orbe に繋ぐか」を表す接続情報で、タブに属さない。ハーネスの CLI へは
-/// 接続情報だけを渡す（`injectConnection`）。会話の状態は Orbe が CLI との接続から直接受け取り、ハーネスタブ宛ての
-/// hook の報告（`report_agent`）は拒否するので、残りは要らない。
+/// このうち ORBE_SOCK と PATH は「どの Orbe に繋ぐか」を表す接続情報で、タブに属さない。ハーネスの CLI とジョブの
+/// コマンドへは、接続情報だけを渡す（`injectConnection`）。会話の状態は Orbe が CLI との接続から直接受け取り、
+/// ハーネスタブ宛ての hook の報告（`report_agent`）は拒否するので、残りは要らない。
 ///
 /// - ORBE_TAB: 報告元のタブ。
 /// - ORBE_BUNDLE_ID: このビルドのチャネル identity。シムが他チャネルの plugin から来た

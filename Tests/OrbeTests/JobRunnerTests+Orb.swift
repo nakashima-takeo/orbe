@@ -41,6 +41,27 @@ extension JobRunnerTests {
     text.split(separator: "\n").map { $0.split(separator: "\t").map(String.init) }
   }
 
+  /// コマンドの中の `orb` は、ジョブを動かしている Orbe につながる。
+  ///
+  /// 保存先を指定していない Orbe と同じ条件にするため、テストの環境が持つ `ORBE_STATE_DIR` を外す。接続先が渡らないと、利用者が使っている
+  /// Orbe につながるので、`orb` を実行する前に確かめる。
+  func testOrbInACommandReachesTheOrbeThatRunsTheJob() throws {
+    try ControlProcess.stageBundle()
+    openRunner()
+    serveOrb()
+    let script = """
+      [ "$ORBE_SOCK" = '\(ControlServer.shared.socketPath)' ] || exit 9
+      unset ORBE_STATE_DIR
+      orb job list
+      """
+    try register("job", steps: [Self.shell("a", script)])
+
+    let result = try XCTUnwrap(ended(start("job")).steps["a"]?.state.result)
+
+    XCTAssertEqual(result.exitCode, 0, "\(result)")
+    XCTAssertEqual(rows(result.output ?? "").map { $0[1] }, ["job"])
+  }
+
   // MARK: - 起動・完了待ち・参照
 
   /// 時間切れでは、途中の状態を、終わり方として標準出力に出さない。

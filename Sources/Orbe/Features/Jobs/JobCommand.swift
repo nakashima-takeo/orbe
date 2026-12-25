@@ -103,7 +103,7 @@ extension JobCommand {
     try Self.requireFolder(folder)
     var environment = ProcessInfo.processInfo.environment
     environment["PATH"] = ShellPATH.shared.value(wait: .settled)
-    OrbeRuntimeEnv.prependBundledBin(to: &environment)
+    OrbeRuntimeEnv.injectConnection(into: &environment)
     environment.merge(env) { $1 }
     // 結果の受け取り・残ったプロセスの見分け・`orb` の宛先に使うので、定義の指定より優先する。
     environment[Variable.output.rawValue] = outputFile.path
