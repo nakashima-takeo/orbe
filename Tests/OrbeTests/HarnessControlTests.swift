@@ -6,14 +6,15 @@ import XCTest
 
 @MainActor
 final class HarnessControlTests: OrbeTestCase {
-  private func makeController(rootPath: String) throws -> WindowController {
+  private func makeController(
+    rootPath: String, background: [String] = []
+  ) throws -> WindowController {
     try JSONEncoder().encode(
       WorkspacesFile(
         version: WorkspacePersistence.version, activeWorkspace: 0,
-        workspaces: [
-          WorkspaceState(
-            name: "main", rootPath: rootPath, activeTab: 0, tabs: [.terminal(cwd: rootPath)])
-        ])
+        workspaces: ([rootPath] + background).map {
+          WorkspaceState(name: "main", rootPath: $0, activeTab: 0, tabs: [.terminal(cwd: $0)])
+        })
     ).write(to: workspacesFile())
     return WindowController(window: OrbeWindowFake())
   }
@@ -229,7 +230,33 @@ final class HarnessControlTests: OrbeTestCase {
       XCTAssertEqual(still?["trustedBy"] as? String, "workspace", "\(revoked)")
       XCTAssertNil(still?["trustedAt"])
     }
+    XCTAssertNil(
+      success(wc.controlHarnessTrustRevoke(path: repo.root + "/gone", kind: nil))[
+        "stillTrustedScope"], "実在しないパスから親のリポジトリへ遡らない")
     XCTAssertEqual(
       success(wc.controlHarnessTrustList())["repositories"] as? [[String: String]], [])
+  }
+
+  func testEveryListedWorkspaceIsTrustedOnlyWhileItIsThere() throws {
+    let repo = try TempGitRepo(name: "workspace")
+    let background = try TempGitRepo(name: "background")
+    let moved = try TempGitRepo(name: "moved")
+    let wc = try makeController(rootPath: repo.root, background: [background.root])
+    defer { wc.finalizeHarnessForTermination() }
+    func trusted() -> [String] {
+      [HomeFolder.url.path, repo.root, background.root, moved.root].filter {
+        let status = success(wc.controlHarnessStatus(workspaceId: nil, dir: $0))
+        return (status["repository"] as? [String: Any])?["trusted"] as? Bool == true
+      }
+    }
+    let id = wc.workspaces[1].id
+
+    XCTAssertEqual(trusted(), [HomeFolder.url.path, repo.root, background.root])
+    _ = success(wc.controlSetWorkspaceRoot(workspaceId: id, rootPath: moved.root))
+    XCTAssertEqual(trusted(), [HomeFolder.url.path, repo.root, moved.root])
+    _ = success(wc.controlRemoveWorkspace(workspaceId: id))
+    XCTAssertEqual(trusted(), [HomeFolder.url.path, repo.root])
+    wc.harnessConfigStore.close()
+    XCTAssertEqual(trusted(), [HomeFolder.url.path, repo.root], "設定 DB を使えなくても続く")
   }
 }

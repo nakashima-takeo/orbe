@@ -124,24 +124,18 @@ final class HarnessTrustBasisTests: OrbeTestCase {
       workspaces: [workspace], recorded: [recorded], isAvailable: false)
     XCTAssertEqual(try basis(of: workspace, in: lost), .workspace)
     XCTAssertEqual(try basis(of: recorded, in: lost), .none)
-    guard
-      case .unavailable = lost.extensionCatalogPolicy(
-        target: try target(workspace), workspaceId: nil)
-    else { return XCTFail("設定 DB を使えないときは .orbe/ を読まない") }
   }
 
-  func testTheStoreAsksForTheWorkspaceRootsEachTime() throws {
-    let repo = try repository("app")
-    let store = HarnessConfigStore.open()
-    var roots: [String] = []
-    store.workspaceRoots = { roots }
-    XCTAssertEqual(try basis(of: repo, in: store.snapshot()), .none)
+  func testAWorkspaceUsesItsOrbeDefinitionsWithoutARecordWhileTheDatabaseIsAvailable() throws {
+    let workspace = try repository("app")
 
-    roots = [repo]
-    XCTAssertEqual(try basis(of: repo, in: store.snapshot()), .workspace)
-    XCTAssertEqual(store.trustedRepositories(), [])
-
-    store.close()
-    XCTAssertEqual(try basis(of: repo, in: store.snapshot()), .workspace)
+    XCTAssertEqual(
+      try snapshot(workspaces: [workspace]).extensionCatalogPolicy(
+        target: try target(workspace), workspaceId: nil),
+      .available(isRepositoryTrusted: true, disabledPlugins: []))
+    guard
+      case .unavailable = try snapshot(workspaces: [workspace], isAvailable: false)
+        .extensionCatalogPolicy(target: try target(workspace), workspaceId: nil)
+    else { return XCTFail("プラグインの無効化を読めないときは .orbe/ を読まない") }
   }
 }

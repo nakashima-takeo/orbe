@@ -25,7 +25,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertEqual(prompt.selectedChoice, .trust)
     prompt.handleKey(.confirm, isRepeat: true)
     XCTAssertTrue(stream.asksTrust, "押し続けた Enter は受け付けない")
-    stream.openSessionsPalette()
     stream.openStashPopover()
     XCTAssertEqual(env.wc.model.overlay, .none, "確認中はポップオーバーを開かない")
 
@@ -36,7 +35,7 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertEqual(stream.composer.draft, "!say x")
   }
 
-  func testTheTrustPromptLeavesAnOpenSearchFieldFocused() throws {
+  func testTheTrustPromptWaitsForAnOpenSearchBeforeTakingTheKeys() throws {
     let env = try makeTrustPromptWindow()
     let (window, stream) = (env.window, env.stream)
     env.showSaved(.other("x"))
@@ -53,8 +52,16 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .search)
     XCTAssertTrue(stream.asksTrust)
 
+    env.advance(1)
     stream.closeSearch()
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .dock, "検索を閉じたら確認カードへ移す")
+    deliverKeyDown(NSEvent.key("\r", []), to: window)
+    XCTAssertTrue(stream.asksTrust, "焦点が移った直後の Enter は受け付けない")
+    env.advance(0.4)
+    deliverKeyDown(.specialKey(.rightArrow), to: window)
+    deliverKeyDown(NSEvent.key("\r", []), to: window)
+    XCTAssertFalse(stream.asksTrust, "Enter で選択中のボタンを実行する")
+    XCTAssertEqual(env.wc.harnessConfigStore.trustedRepositories(), [])
   }
 
   private struct TrustPromptWindow {

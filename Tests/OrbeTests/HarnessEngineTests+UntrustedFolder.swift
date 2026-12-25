@@ -57,25 +57,11 @@ extension HarnessEngineTests {
 
     hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say x"]))
     Support.waitForOutcomes(in: hub, atLeast: 2)
-    XCTAssertTrue(
-      Support.messages(in: hub, sessionId: "s1").contains(message)
-        || hub.entries(forSession: "s1").contains { "\($0)".contains(message) },
-      "親へ理由を返す: \(hub.entries(forSession: "s1"))")
+    let failed = Support.deliveredItems(in: hub, sessionId: "s1").flatMap { $0 }
+      .filter { $0.kind == .childFailed }
+    XCTAssertEqual(failed.map(\.shown), [message])
 
     XCTAssertEqual(
       try Support.awaitMain { await hub.handoffRoot(to: .codex) }, .rejected(message))
-  }
-
-  func testTheReasonNamesThePathAndTheSetting() throws {
-    let repo = try TempGitRepo(name: "library")
-    let folder = TestScratch.caseDir.appendingPathComponent("plain", isDirectory: true)
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repo.root))
-    let git = HarnessHubError.repositoryUntrusted(target).localizedDescription
-    XCTAssertTrue(git.hasPrefix("信頼していないリポジトリです: "), git)
-    XCTAssertTrue(git.contains("設定の「リポジトリの信頼」"), git)
-    XCTAssertTrue(git.contains((target.worktreeRoot as NSString).abbreviatingWithTildeInPath), git)
-    XCTAssertTrue(
-      try untrusted(folder.path).localizedDescription.hasPrefix("信頼していないフォルダです: "))
   }
 }

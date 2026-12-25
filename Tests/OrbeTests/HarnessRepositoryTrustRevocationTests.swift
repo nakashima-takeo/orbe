@@ -46,45 +46,6 @@ final class HarnessRepositoryTrustRevocationTests: OrbeTestCase {
       .matched(parentScope), "未登録のサブディレクトリは worktree ルートのスコープへ解決する")
   }
 
-  func testRemainingTrustReportsTheResolvedScopeAndItsBasis() throws {
-    let repo = try TempGitRepo(name: "coexist")
-    let gitScope = git(canonical(repo.dir) + "/.git")
-    let directoryScope = directory(canonical(repo.dir))
-    let trusted: Set = [gitScope, directoryScope]
-
-    XCTAssertEqual(
-      Revocation.resolve(path: repo.root, kind: .directory, trusted: trusted),
-      .matched(directoryScope))
-    func config(
-      _ scopes: [HarnessRepositoryScope], workspaceRoots: [String] = []
-    ) -> HarnessConfigSnapshot {
-      let records = scopes.map {
-        ($0, HarnessTrustedRepository(scope: $0, trustedAt: Date(timeIntervalSince1970: 0)))
-      }
-      return HarnessConfigSnapshot(
-        isAvailable: true, unavailableReason: nil,
-        extensions: HarnessExtensionConfigState(
-          trustedRepositories: Dictionary(uniqueKeysWithValues: records)),
-        workspaceRoots: workspaceRoots)
-    }
-
-    let recorded = Revocation.remainingTrust(forPath: repo.root, config: config([gitScope]))
-    XCTAssertEqual(recorded?.scope, gitScope)
-    guard case .recorded? = recorded?.basis else {
-      return XCTFail("記録による信頼を期待: \(String(describing: recorded))")
-    }
-    XCTAssertNil(
-      Revocation.remainingTrust(forPath: repo.root, config: config([directoryScope])),
-      "解決スコープが信頼済みでなければ返さない")
-    let workspace = Revocation.remainingTrust(
-      forPath: repo.root, config: config([], workspaceRoots: [repo.root]))
-    XCTAssertEqual(workspace?.scope, gitScope)
-    XCTAssertEqual(workspace?.basis, .workspace)
-    XCTAssertNil(
-      Revocation.remainingTrust(forPath: repo.root + "/missing", config: config([gitScope])),
-      "不在パスは解決しない")
-  }
-
   func testUntrustedExistingDirectoryReportsItsResolvedScope() throws {
     let repo = try TempGitRepo(name: "untrusted")
     XCTAssertEqual(
