@@ -1,7 +1,7 @@
 ---
 title: libghostty の外部契約
 description: 固定 SHA で焼いて取り込む ghostty のターミナルライブラリ（MIT）。Orbe の実装が乗る、変えられない境界
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # libghostty の外部契約
@@ -19,7 +19,8 @@ ghostty のターミナル描画ライブラリ。MIT ライセンスで、Orbe 
 - **リソース自動検出。** shell-integration / themes / terminfo を実行体からの相対で検出する（`Contents/Resources/terminfo/78/xterm-ghostty` をセンチネルに climb）。これが在れば `GHOSTTY_RESOURCES_DIR` は不要で、`.app` は自己完結する。
 - **`ghostty_init` の時点の環境変数の配列（`environ`）を、コピーを取らずに参照し続ける。** 設定の読み込み・テーマの探索・タブの起動は、この配列を読む。host は、`ghostty_init` の後に環境変数を変えない——libc が配列を再確保するか要素を詰めるので、libghostty が解放された領域や配列の外を読み、クラッシュしうる。典拠は pin した ghostty の `src/main_c.zig`・`src/global.zig`。
 - macOS では `login`（setuid root）経由で shell を起動する。
-- cwd はシェルが OSC 7 で報告した値（`terminal.getPwd()`）に依存する。
+- cwd はシェルが OSC 7 で報告した値（`terminal.getPwd()`）に依存する。ホスト名がこのマシンのもの（`localhost` か `gethostname` の値）でない報告は捨てられ、cwd は更新されない。`:` はポート番号の区切りと読まれるので、ホスト名に `:` を含む Mac（MAC アドレスがホスト名になっている場合など）では、シェル統合の報告も捨てられ、cwd はタブを開いたときのフォルダのままになる。典拠は pin した ghostty の `src/termio/stream_handler.zig`・`src/os/uri.zig`。
+- **surface の破棄は main で行う。** 破棄は画面の同期（CVDisplayLink）を止める。CoreVideo 自身も、ディスプレイのスリープ復帰や構成の変更のときに、main で同期を止めて再開する。ほかのスレッドでの停止がこれと重なると、停止が終わらず、アプリごと固まりうる。典拠は pin した ghostty の `src/renderer/DisplayLink.zig`。
 - **タブの環境は、host プロセスの環境を土台に決まった順で組み立てる。** 典拠は pin した ghostty の `src/termio/Exec.zig`・`src/termio/shell_integration.zig`。
   1. 実行体のディレクトリを `GHOSTTY_BIN_DIR` に入れ、PATH の末尾にも足す。
   2. 有効なシェル統合の機能（config `shell-integration-features`）を `GHOSTTY_SHELL_FEATURES` に入れる。有効な機能が 1 つも無ければ設定しないので、host プロセスの環境に値があれば、それがそのままタブへ渡る。同梱の nushell 統合は、この変数が無いと `ssh` と `sudo` をエラーにする（空なら動く）。
@@ -30,8 +31,8 @@ ghostty のターミナル描画ライブラリ。MIT ライセンスで、Orbe 
 
 surface の出力ストリーム由来のイベントは `action_cb`（`ghostty_action_tag_e`, `include/ghostty.h`）経由でのみ host に届く。何が出て何が出ないかの境界は固定されている。
 
-- **host に露出する OSC・リンク由来 action**: `SET_TITLE`/`SET_TAB_TITLE`（OSC 0/2）, `PWD`（OSC 7）, `DESKTOP_NOTIFICATION`（OSC 9 / 777）, `PROGRESS_REPORT`（OSC 9;4）, `MOUSE_OVER_LINK`（正規表現リンク・OSC 8 ハイパーリンク双方のホバー URL 通知。`OPEN_URL` と異なり由来の `kind` を持たず、離脱時は空文字列で通知される。送出有無は config `link-previews`〔`true`／`false`／`osc8`、既定 `true`〕に従い、`link-previews = osc8` 指定時に OSC 8 リンクから隣接する正規表現リンクへ直接移動した場合は空のクリア通知が送出されない）, `MOUSE_SHAPE`（通常テキストの I ビーム・`⌘` ホバーリンクの指カーソル・マウス対応 TUI の矢印・OSC 22 指定形状などのポインタ形状通知。通知は由来を持たず、`POINTER` は OSC 22 でも届き同値は再送されない。リンク上での `POINTER` は `MOUSE_OVER_LINK` より先に届き、`link-previews` 設定により `MOUSE_OVER_LINK` が送出されない場合がある。また `⌘` ホバー中にフォーカスを喪失した際はリセット通知が送出されないため、host 側で解除時に非リンク形状へ戻す必要がある）, `COLOR_CHANGE`（OSC 4/10/11）。
-- **`OPEN_URL` は文字列の由来を `kind` で区別する**: 画面の文字列から正規表現で検出したリンク（`UNKNOWN`）、OSC 8 ハイパーリンク（`OSC8`）、libghostty 自身が画面の内容を書き出したファイル（`TEXT`／`HTML`。常に絶対パス）。前の 2 つは端末のプログラムが書いた入力なので、host が信頼できない入力向けの経路に通す（→ [links](links.md)）。`UNKNOWN` の相対パスは、libghostty が端末の作業フォルダー（OSC 7）を基準に解決し、実在すれば絶対パスにして渡す。解決できなければ、画面の文字列のまま渡す。libghostty は macOS で OSC 8 のフォールバックオープンを持たず、host が未処理を返しても開かれない。OSC 8 の検出自体は config `link-osc8` が制御する。
+- **host に露出する OSC・CSI・リンク由来 action**: `SET_TITLE`/`SET_TAB_TITLE`（OSC 0/2）, `PWD`（OSC 7）, `DESKTOP_NOTIFICATION`（OSC 9 / 777）, `PROGRESS_REPORT`（OSC 9;4）, `MOUSE_OVER_LINK`（正規表現リンク・OSC 8 ハイパーリンク双方のホバー URL 通知。`OPEN_URL` と異なり由来の `kind` を持たず、離脱時は空文字列で通知される。送出有無は config `link-previews`〔`true`／`false`／`osc8`、既定 `true`〕に従い、`link-previews = osc8` 指定時に OSC 8 リンクから隣接する正規表現リンクへ直接移動した場合は空のクリア通知が送出されない）, `MOUSE_SHAPE`（通常テキストの I ビーム・`⌘` ホバーリンクの指カーソル・マウス対応 TUI の矢印・OSC 22 指定形状などのポインタ形状通知。通知は由来を持たず、`POINTER` は OSC 22 でも届き同値は再送されない。リンク上での `POINTER` は `MOUSE_OVER_LINK` より先に届き、`link-previews` 設定により `MOUSE_OVER_LINK` が送出されない場合がある。また `⌘` ホバー中にフォーカスを喪失した際はリセット通知が送出されないため、host 側で解除時に非リンク形状へ戻す必要がある。形状の指定が空の OSC 22 では、既定の形——マウスレポート中は矢印、それ以外は I ビーム——に戻す通知が届く）, `COLOR_CHANGE`（OSC 4/10/11）, `RESIZE_WINDOW`（CSI 8 t。端末のプログラムが、ウィンドウのサイズ変更を求める。config `vt-window-resize-allowed`〔既定 `false`〕が有効なときだけ届く。Orbe は応じない → [core](core.md#面の中の端末)）。
+- **`OPEN_URL` は文字列の由来を `kind` で区別する**: 画面の文字列から正規表現で検出したリンク（`UNKNOWN`）、OSC 8 ハイパーリンク（`OSC8`）、libghostty 自身が画面の内容を書き出したファイル（`TEXT`／`HTML`。常に絶対パス）。前の 2 つは端末のプログラムが書いた入力なので、host が信頼できない入力向けの経路に通す（→ [links](links.md)）。`UNKNOWN` の相対パスは、libghostty が端末の作業フォルダー（OSC 7）を基準に解決し、実在すれば絶対パスにして渡す。解決できなければ、画面の文字列のまま渡す。画面の文字列から見つけたリンクも OSC 8 も、host が未処理を返せば開かれない。libghostty 自身が書き出したファイルだけは、host が未処理を返すと libghostty が開く。OSC 8 の検出自体は config `link-osc8` が制御する。
 - **OSC 52 clipboard と Kitty clipboard（OSC 5522）は action_cb を経ず、専用のクリップボードコールバックで host に渡る**（`read_clipboard_cb`／`confirm_read_clipboard_cb`／`write_clipboard_cb`、`include/ghostty.h`）。拒否は config（`clipboard-read`／`clipboard-write`）と `ghostty_surface_deny_clipboard_request` で表す。`clipboard-read = deny` は Kitty の paste event（mode 5522）に伴うパスワード付き read も、パスワードによる許可を見る前に拒否する。`ask` では確認が要る読み取り（OSC 52 read、パスワード許可の無い Kitty read）が `confirm_read_clipboard_cb` に回り、host が拒否しても応答は `deny` と異なる（OSC 52: 中身あり→空の応答、空→無応答。データだけを求める Kitty read: 中身あり→EPERM、空→成功。型一覧も併せて求める Kitty read は空でも EPERM）。paste event のパスワード付き read は許可済みとして確認を経ず、型一覧だけの Kitty read も確認免除で応答される。Orbe は端末アプリ発の読み取りを config で断っている（→ [core](core.md)）。
 - **内部完結で host に来ない**: OSC 66/21 kitty・OSC 133 semantic prompt など。
 - **独自/未知の OSC 番号は受け取れない**: OSC パーサ（`src/terminal/osc.zig`）はホワイトリスト方式で、未知番号は `.invalid` に遷移して全バイトを破棄する。
