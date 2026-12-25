@@ -299,6 +299,14 @@ enum HarnessAdapterSource: Equatable, Sendable {
   case shellPATH(executable: String, arguments: [String])
 }
 
+/// アダプタの解決結果。
+enum HarnessAdapterResolution: Equatable, Sendable {
+  case launchable(HarnessAdapterSource)
+  /// どの起動元でも解決できず、導入の操作が進行中。起動コマンドの解決は導入の完了を待つ。
+  case installing
+  case failed(HarnessAdapterError)
+}
+
 /// アダプタ 1 種別の診断結果スナップショット。
 struct HarnessAdapterStatus: Equatable, Sendable {
   let kind: HarnessAgentKind
@@ -306,11 +314,21 @@ struct HarnessAdapterStatus: Equatable, Sendable {
   let managedState: HarnessManagedAdapterState
   let detectedPath: String?
   let nodeToolchain: HarnessNodeToolchain
-  let activeSource: HarnessAdapterSource?
+  let resolution: HarnessAdapterResolution
   let updateState: HarnessAdapterUpdateState?
-  let resolutionError: HarnessAdapterError?
 
-  var isAvailable: Bool { activeSource != nil && resolutionError == nil }
+  var activeSource: HarnessAdapterSource? {
+    if case .launchable(let source) = resolution { return source }
+    return nil
+  }
+
+  var resolutionError: HarnessAdapterError? {
+    if case .failed(let error) = resolution { return error }
+    return nil
+  }
+
+  /// 使えるか（起動できる、または導入中）。
+  var isAvailable: Bool { resolutionError == nil }
 }
 
 /// HTTP ダウンロードの転送進捗。

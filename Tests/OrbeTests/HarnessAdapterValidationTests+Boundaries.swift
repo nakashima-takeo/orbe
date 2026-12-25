@@ -250,8 +250,9 @@ extension HarnessAdapterValidationTests {
       _ = await gate.wait(resumeOnCancel: true)
       lookupBox.set(HarnessAdapterPersistence.loadManagedAdapter(for: .claude, in: root))
       inspectBox.set(
-        resolver.inspect(for: .claude, settings: EffectiveSettings(.init()), registry: nil)
-          .managedState)
+        resolver.inspect(
+          for: .claude, settings: EffectiveSettings(.init()), installingKinds: [], registry: nil
+        ).managedState)
       do {
         let cmd = try resolver.resolveCommand(for: .claude, settings: EffectiveSettings(.init()))
         resolveBox.set(.success(cmd.executable))

@@ -41,18 +41,11 @@ struct HarnessAdapterResolver: Sendable {
       .first { !$0.isMissingAdapter } ?? .noAdapterInstalled
   }
 
-  /// 子・孫の起動や休眠子の `session/resume` 再接続のたびに最新 `EffectiveSettings` を動的評価する。
-  func makeLauncher(
-    settingsProvider: @escaping () -> EffectiveSettings
-  ) -> HarnessAdapterLauncher {
-    { kind in
-      try self.resolveCommand(for: kind, settings: settingsProvider())
-    }
-  }
-
+  /// `installingKinds` は導入の操作が進行中の CLI。
   func inspect(
     for kind: HarnessAgentKind,
     settings: EffectiveSettings,
+    installingKinds: Set<HarnessAgentKind>,
     path: String? = nil,
     registry: HarnessRegistrySnapshot? = nil
   ) -> HarnessAdapterStatus {
@@ -79,13 +72,16 @@ struct HarnessAdapterResolver: Sendable {
       updateState = nil
     }
 
-    let resolution = evaluateActiveSource(
+    var resolution = evaluateResolution(
       kind: kind,
       customRaw: customRaw,
       managedLookup: lookup,
       detectedPath: detectedPath,
       nodeAvailable: toolchain.node != nil
     )
+    if resolution == .failed(.adapterNotInstalled(kind)), installingKinds.contains(kind) {
+      resolution = .installing
+    }
 
     return HarnessAdapterStatus(
       kind: kind,
@@ -93,21 +89,25 @@ struct HarnessAdapterResolver: Sendable {
       managedState: managedState,
       detectedPath: detectedPath,
       nodeToolchain: toolchain,
-      activeSource: resolution.source,
-      updateState: updateState,
-      resolutionError: resolution.error
+      resolution: resolution,
+      updateState: updateState
     )
   }
 
   /// 3 CLI のアダプタを 1 回の `ShellPATH` で診断する。
   func inspectAll(
     settings: EffectiveSettings,
+    installingKinds: Set<HarnessAgentKind>,
     path: String? = nil
   ) -> [HarnessAgentKind: HarnessAdapterStatus] {
     let shellPATH = path ?? pathProvider()
     return Dictionary(
       uniqueKeysWithValues: HarnessAgentKind.allCases.map {
-        ($0, inspect(for: $0, settings: settings, path: shellPATH))
+        (
+          $0,
+          inspect(
+            for: $0, settings: settings, installingKinds: installingKinds, path: shellPATH)
+        )
       })
   }
 
@@ -228,34 +228,34 @@ struct HarnessAdapterResolver: Sendable {
     return env
   }
 
-  private func evaluateActiveSource(
+  private func evaluateResolution(
     kind: HarnessAgentKind,
     customRaw: String?,
     managedLookup: HarnessAdapterPersistence.ManagedLookup,
     detectedPath: String?,
     nodeAvailable: Bool
-  ) -> (source: HarnessAdapterSource?, error: HarnessAdapterError?) {
+  ) -> HarnessAdapterResolution {
     if let customRaw {
       switch AgentLaunchCommand.normalizeAndCheckSyntax(customRaw) {
       case .success(let normalized):
-        return (.custom(command: normalized), nil)
+        return .launchable(.custom(command: normalized))
       case .failure(let error):
-        return (nil, .invalidCustomCommand(kind, String(describing: error)))
+        return .failed(.invalidCustomCommand(kind, String(describing: error)))
       }
     }
     switch managedLookup {
     case .installed(let verified):
       if case .npx(let npx) = verified.manifest.distribution, npx.runtime == .node, !nodeAvailable {
-        return (nil, .missingNodeRuntime(kind))
+        return .failed(.missingNodeRuntime(kind))
       }
-      return (.managed(verified.manifest), nil)
+      return .launchable(.managed(verified.manifest))
     case .corrupt(let error):
-      return (nil, error)
+      return .failed(error)
     case .notInstalled:
       if let detectedPath {
-        return (.shellPATH(executable: detectedPath, arguments: kind.pathArguments), nil)
+        return .launchable(.shellPATH(executable: detectedPath, arguments: kind.pathArguments))
       }
-      return (nil, .adapterNotInstalled(kind))
+      return .failed(.adapterNotInstalled(kind))
     }
   }
 }

@@ -9,8 +9,8 @@ const OrbeView = (() => {
   const send = (kind, body) =>
     window.webkit.messageHandlers.orbe.postMessage({ kind, number: shown.number, ...body });
 
-  // 見せている中身。
-  const shown = { number: 0, version: 0, blocks: [], lines: [0] };
+  // 見せている中身。`version` は、絵にした本文の版。`serial` は、Swift が Markdown の本文と位置を渡した回。
+  const shown = { number: 0, version: 0, serial: 0, blocks: [], lines: [0] };
 
   // 代替テキストに替えた画像の、元の要素。
   const failed = new WeakMap();
@@ -137,12 +137,11 @@ const OrbeView = (() => {
       requestAnimationFrame(() => requestAnimationFrame(finish)));
   }
 
-  // 見せる文書の番号と、本文の版を替える。番号が替われば、前の中身を残さず、true を返す。
-  function begin(number, version) {
+  // 見せる文書の番号を替える。番号が替われば、前の中身を残さず、true を返す。
+  function begin(number) {
     const isFresh = number !== shown.number;
     if (isFresh) clear();
     shown.number = number;
-    shown.version = version;
     return isFresh;
   }
 
@@ -156,11 +155,13 @@ const OrbeView = (() => {
 
   // 中身を入れ、位置と検索の強調を合わせる。`allowed` は、取得してよい外部の画像（→ remote.js）。`opened` は、文書を開いたときの
   // 本文の HTML（今の本文と同じなら true、開いたものとして数える前と、画像を読み取った後は null）。その本文に書かれた外部の画像も
-  // 取得してよいものとし、Swift に知らせる。
+  // 取得してよいものとし、Swift に知らせる。`place` が閉じた折りたたみの中なら、初めて見せるときと `unfolds` のときは開いて見せる。
   async function show({
-    number, version, html, opened, allowed, action, lines, colors, place, heading, text, maximum,
+    number, serial, html, opened, allowed, action, lines, colors, place, unfolds, heading, text,
+    maximum,
   }) {
-    const isFresh = begin(number, version);
+    const isFresh = begin(number);
+    shown.serial = serial;
     shown.lines = lines;
     const next = OrbeRebuild.blocks(html, number);
     OrbeRemote.request(allowed);
@@ -173,7 +174,7 @@ const OrbeView = (() => {
     replace(next);
     OrbeRemote.fill();
     paint(colors);
-    if (heading === null || !goTo(heading)) OrbePosition.place(place, isFresh);
+    if (heading === null || !goTo(heading)) OrbePosition.place(place, isFresh || unfolds);
     OrbeFind.refresh(text, maximum);
     await painted();
   }

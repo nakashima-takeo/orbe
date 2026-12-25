@@ -182,8 +182,7 @@ extension HarnessAdaptersSubpaletteTests {
   ) -> HarnessAdapterRows.DetailBuildResult {
     let status = HarnessAdapterStatus(
       kind: .claude, customCommand: nil, managedState: managed, detectedPath: nil,
-      nodeToolchain: .init(node: nil, npm: nil), activeSource: nil, updateState: nil,
-      resolutionError: error)
+      nodeToolchain: .init(node: nil, npm: nil), resolution: .failed(error), updateState: nil)
     return HarnessAdapterRows.buildDetail(
       .init(
         kind: .claude, status: status, globalSettings: SettingsLayer(),

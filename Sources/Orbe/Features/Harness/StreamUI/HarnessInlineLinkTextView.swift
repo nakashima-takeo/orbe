@@ -290,8 +290,8 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
       } else {
         NSWorkspace.shared.open(url)
       }
-    case .file(let path, let lines):
-      fileLinks?.open(HarnessFileOpenRequest(path: path, position: lines.map { .lines($0) }))
+    case .file(let path, let position):
+      fileLinks?.open(HarnessFileOpenRequest(path: path, position: position))
     }
   }
 

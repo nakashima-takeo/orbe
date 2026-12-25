@@ -93,7 +93,7 @@ enum HarnessInlineCodeSpacing {
     switch link {
     case .web(let url): .web(url)
     case .localPath(let reference):
-      resolvedPaths[reference.path].map { .file(path: $0, lines: reference.lines) }
+      resolvedPaths[reference.path].map { .file(path: $0, position: reference.position) }
     }
   }
 

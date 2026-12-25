@@ -145,7 +145,8 @@ final class HarnessSession {
   var inFlightHandoff: InFlightHandoff?
   var handoffSettleWaiters: [CheckedContinuation<Void, Never>] = []
   var activeConnectCount = 0
-  var connectTask: Task<HarnessACPConnection, Error>?
+  /// 主接続を確立するタスク。起動コマンドの解決（導入の完了待ちを含む）から接続の確立までを含む。
+  var connectTask: Task<EstablishedConnection, Error>?
   var pumpTask: Task<Void, Never>?
   var stopTask: Task<Void, Never>?
   var openContinuation: CheckedContinuation<Void, Error>?
@@ -350,7 +351,7 @@ final class HarnessSession {
 
   func cancelConnectTask() {
     connectTask?.cancel()
-    inFlightHandoff?.prepared.task.cancel()
+    inFlightHandoff?.task.cancel()
   }
 
   func cancelReconnecting() {

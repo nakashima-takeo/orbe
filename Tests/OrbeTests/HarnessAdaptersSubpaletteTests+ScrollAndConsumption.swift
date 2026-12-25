@@ -183,8 +183,8 @@ extension HarnessAdaptersSubpaletteTests {
     let snap = makeSnapshot(claudeVer: "1.0.0")
     let status = HarnessAdapterStatus(
       kind: .claude, customCommand: nil, managedState: .notInstalled, detectedPath: nil,
-      nodeToolchain: .init(node: nil, npm: nil), activeSource: nil, updateState: nil,
-      resolutionError: .adapterNotInstalled(.claude))
+      nodeToolchain: .init(node: nil, npm: nil),
+      resolution: .failed(.adapterNotInstalled(.claude)), updateState: nil)
 
     for lang: Language in [.ja, .en] {
       let l10n = LocalizationStore(language: lang)
