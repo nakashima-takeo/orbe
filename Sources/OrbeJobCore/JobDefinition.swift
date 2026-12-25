@@ -222,7 +222,7 @@ public enum JobConcurrency: Equatable, Sendable {
   }
 }
 
-/// 何を知らせるか。中断は、どの値でも知らせない。
+/// 何を知らせるか。中断は、どの値でも知らせない。起動を繰り返しすぎて止めたきっかけは、どの値でも知らせる。
 public enum JobNotify: String, CaseIterable, Sendable {
   /// 失敗と確認待ち。
   case onFailure
@@ -233,12 +233,12 @@ public enum JobNotify: String, CaseIterable, Sendable {
   case none
 
   public enum Event: Sendable {
-    case waitingInput, failed, succeeded
+    case waitingInput, failed, succeeded, triggerStopped
   }
 
   public func includes(_ event: Event) -> Bool {
     switch (self, event) {
-    case (.always, _), (.onFailure, .waitingInput), (.onFailure, .failed),
+    case (_, .triggerStopped), (.always, _), (.onFailure, .waitingInput), (.onFailure, .failed),
       (.waitingOnly, .waitingInput):
       true
     case (.onFailure, .succeeded), (.waitingOnly, _), (.none, _): false

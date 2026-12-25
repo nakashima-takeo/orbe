@@ -65,8 +65,23 @@ extension JobRunnerTests {
     XCTAssertEqual(noticed.take(), ["条件の誤り job"])
   }
 
-  /// `notify` では実行の失敗と同じ扱いで、止めたときに 1 回だけ知らせる。再開すれば、問題ではなくなる。
-  func testAStoppedTriggerIsNoticedLikeAFailedRun() throws {
+  func testAConditionErrorIsNoticedLikeAFailedRun() throws {
+    openRunner()
+    let noticed = recordNotices()
+    for notify in ["none", "waitingOnly", "onFailure", "always"] {
+      try register(
+        notify, ["triggers": [Self.event(["when": "trigger.payload.n > 1"])], "notify": notify],
+        steps: [Self.shell("a", "true")])
+    }
+
+    _ = try emit()
+
+    XCTAssertEqual(noticed.take(), ["条件の誤り always", "条件の誤り onFailure"])
+    XCTAssertEqual(runner.triggerProblemNotices.count, 2)
+  }
+
+  /// 止めたときに、`notify` によらず 1 回だけ知らせる。再開すれば、問題ではなくなる。
+  func testAStoppedTriggerIsNoticedWhateverNotifySays() throws {
     let now = Self.at("08:00")
     openRunner { now }
     let noticed = recordNotices()
@@ -81,9 +96,11 @@ extension JobRunnerTests {
 
     for _ in 0..<2 { _ = try emit() }
 
-    XCTAssertEqual(noticed.take(), ["起動停止 always", "起動停止 onFailure"])
-    XCTAssertEqual(runner.triggerProblemNotices.count, 2)
+    XCTAssertEqual(
+      noticed.take(), ["起動停止 always", "起動停止 none", "起動停止 onFailure", "起動停止 waitingOnly"])
+    XCTAssertEqual(runner.triggerProblemNotices.count, 4)
     try runner.setEnabled(true, JobStoreTests.key("always"))
-    XCTAssertEqual(runner.triggerProblemNotices.map(\.name), ["onFailure"])
+    XCTAssertEqual(
+      runner.triggerProblemNotices.map(\.name).sorted(), ["none", "onFailure", "waitingOnly"])
   }
 }
