@@ -80,8 +80,8 @@ extension WindowController {
     DispatchQueue.main.async { [weak self] in self?.refreshHomeDraft() }
   }
 
-  /// 固定のタブのドラフトを、導入の診断の今の結果にそろえる。書きかけの文も失敗の知らせも無ければ、CLI とモデルも新しい
-  /// ドラフトと同じ規則で選び直す。
+  /// 固定のタブのドラフトを、導入の診断の今の結果にそろえる。書きかけの文も失敗の知らせも無ければ、新しく開いたのと同じに、
+  /// CLI とモデルを初期選択へ戻す。
   @MainActor
   private func refreshHomeDraft() {
     guard !isTerminatingHarness, let index = store.homeIndex,
@@ -91,10 +91,11 @@ extension WindowController {
     let inspection = inspectHarnessWorkspace(workspaces[index])
     let selectsAnew =
       body.connectFailure == nil && composer.draft.isEmpty && !composer.isComposing
+    let availabilityChanged = inspection.environment != body.draftEnvironment
     body.updateDraftEnvironment(inspection.environment) { draft, failure in
-      let initial = inspection.makeInitialDraft()
-      if selectsAnew, let kind = initial.kind { draft.select(kind: kind, model: initial.model) }
-      return inspection.refreshFreshDraft(&draft, failure: failure)
+      if selectsAnew { draft.adoptSelection(of: inspection.makeInitialDraft()) }
+      return inspection.refreshFreshDraft(
+        &draft, failure: failure, availabilityChanged: availabilityChanged)
     }
   }
 }
