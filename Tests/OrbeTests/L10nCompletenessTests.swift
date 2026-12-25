@@ -28,6 +28,54 @@ final class L10nCompletenessTests: OrbeTestCase {
       }
     }
   }
+
+  func testFormatSpecifierValidatorAcceptsValidAndRejectsInvalidCases() {
+    struct Case {
+      let label: String
+      let ja: String
+      let en: String
+    }
+
+    let validCases: [Case] = [
+      Case(label: "位置指定の語順入替", ja: "%1$@ の %2$lld 行を破棄", en: "Discard %2$lld lines in %1$@"),
+      Case(label: "位置指定の重複参照", ja: "%1$@ と %2$@ (%1$@)", en: "%2$@ and %1$@ (%1$@)"),
+      Case(label: "エスケープ %%", ja: "%lld%% 到達", en: "At %lld%%"),
+      Case(label: "素文言のリテラル %", ja: "100%（上限のみ）", en: "100% (limit only)"),
+      Case(label: "動的幅 *", ja: "%*d", en: "%*d"),
+      Case(label: "位置指定の動的幅", ja: "%2$*1$@", en: "%1$d %2$@"),
+      Case(label: "同値な指定子", ja: "%d %lld %.1f", en: "%i %qd %05.2lf"),
+    ]
+    for c in validCases {
+      let failures = FormatSpecifierValidator.validate([(.ja, c.ja), (.en, c.en)])
+      XCTAssertTrue(failures.isEmpty, "\(c.label) を誤って拒否した: \(failures)")
+    }
+
+    let invalidCases: [Case] = [
+      Case(label: "個数不足", ja: "%@を隠す", en: "Hide"),
+      Case(label: "個数過剰", ja: "%@を隠す", en: "Hide %@ %@"),
+      Case(label: "型不一致", ja: "%@ 件", en: "%lld items"),
+      Case(label: "変換種別不一致 (%u vs %x)", ja: "%u", en: "%x"),
+      Case(label: "変換種別不一致 (%f vs %e)", ja: "%f", en: "%e"),
+      Case(label: "長さ修飾子不一致 (%d vs %lld)", ja: "%d", en: "%lld"),
+      Case(label: "長さ修飾子不一致 (%ld vs %lld)", ja: "%ld", en: "%lld"),
+      Case(label: "文字型不一致 (%lc vs %C)", ja: "%lc", en: "%C"),
+      Case(label: "文字列型不一致 (%ls vs %S)", ja: "%ls", en: "%S"),
+      Case(label: "位置指定の型入替", ja: "%1$@ の %2$lld 行", en: "%1$lld lines in %2$@"),
+      Case(label: "位置指定の欠番", ja: "%1$@ %2$@", en: "%1$@ %3$@"),
+      Case(label: "位置指定と非位置指定の混在", ja: "%1$@ %2$@", en: "%1$@ %@"),
+      Case(label: "位置指定 0$", ja: "%1$@", en: "%0$@"),
+      Case(label: "同一位置の型矛盾", ja: "%1$@ %2$lld", en: "%1$@ %1$lld %2$lld"),
+      Case(label: "未エスケープ %", ja: "%lld%% 到達", en: "At %lld%"),
+      Case(label: "%% と未エスケープ %", ja: "100%%", en: "100%"),
+      Case(label: "動的幅の欠落", ja: "%*d", en: "%d"),
+      Case(label: "Foundation 非対応の ' フラグ (片側)", ja: "%d", en: "%'d"),
+      Case(label: "Foundation 非対応の ' フラグ (両側)", ja: "%'d %@", en: "%'d %@"),
+    ]
+    for c in invalidCases {
+      let failures = FormatSpecifierValidator.validate([(.ja, c.ja), (.en, c.en)])
+      XCTAssertFalse(failures.isEmpty, "\(c.label) を検知できなかった")
+    }
+  }
 }
 
 private enum FormatLength: String {
@@ -163,7 +211,7 @@ private enum FormatSpecifierValidator {
   }
 
   private static func consumeFlags(in s: String, from cursor: inout String.Index) {
-    while cursor < s.endIndex && "-+ #0'".contains(s[cursor]) {
+    while cursor < s.endIndex && "-+ #0".contains(s[cursor]) {
       cursor = s.index(after: cursor)
     }
   }
