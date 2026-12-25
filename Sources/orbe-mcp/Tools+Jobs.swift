@@ -52,7 +52,7 @@ private let jobDefinitionTools: [[String: Any]] = [
     readOnlyAnnotation,
     (
       "description",
-      "ジョブの定義を、登録せずに検証する。誤り（issues）と注意（warnings）を {place, reason} ですべて返し、誤りが無ければ、"
+      "ジョブの定義を、登録せずに検証する。誤り（issues）と注意（warnings）を {place, reason} でまとめて返し、誤りが無ければ、"
         + "ステップごとの打ち切り時間と、これから起動する日時（plans）も返す。"
         + "何度も起動する予定では、days を小さくする。job_set の前に使う。書き方は job_guide。"
     ),
@@ -70,7 +70,7 @@ private let jobDefinitionTools: [[String: Any]] = [
     (
       "description",
       "ジョブを登録するか、書き換える。登録すると有効になり、予定やできごとで自動で起動する。"
-        + "誤りがあれば何も変えず、「場所: 理由」ですべて返す。書き方は job_guide。"
+        + "誤りがあれば何も変えず、「場所: 理由」でまとめて返す。書き方は job_guide。"
     ),
     (
       "inputSchema",
@@ -85,7 +85,7 @@ private let jobDefinitionTools: [[String: Any]] = [
     (
       "description",
       "登録したジョブ 1 つを操作する。enable=自動の起動を有効にする（止まったきっかけも再開する）、"
-        + "disable=自動の起動を止める（job_start では動く）、delete=履歴ごと削除する、"
+        + "disable=自動の起動を止める（job_start では動く）、delete=終わっていない実行を中断し、履歴ごと削除する、"
         + "cancelWaiting=まだ始まっていない実行をまとめて中断する。"
     ),
     (
@@ -118,7 +118,10 @@ private let jobDefinitionTools: [[String: Any]] = [
     (
       "description",
       "名前付きのイベントを workspace へ送り、それを待つジョブ（きっかけ customEvent）を起動する。"
-        + "きっかけごとの結果（起動した・待つ・見送った・条件に合わない・誤り）を返す。triggers が空なら、待つジョブが無い。"
+        + "きっかけごとの result を返す。accepted=起動した（順番待ちを含む）、pending=まとめて起動するために待つ、"
+        + "skipped=前の実行が終わっていないので見送った、closed=時間帯の外か休業日なので捨てた、"
+        + "notMatched=when に合わない、stopped=起動を繰り返しすぎて止めてある、failed=when の計算の誤り。"
+        + "triggers が空なら、待つジョブが無い。"
     ),
     (
       "inputSchema",
@@ -188,7 +191,8 @@ private let jobRunTools: [[String: Any]] = [
     (
       "description",
       "ジョブの実行の履歴と動作中の実行を、新しい順に列挙する。状態・理由・起動したきっかけ・日時・"
-        + "何を待っているか（waits）を返す。"
+        + "何を待っているか（waits）を返す。ほかのジョブから呼ばれた実行は含まないので、"
+        + "呼んだ実行の job_run_get にある calledRunId でたどる。"
     ),
     (
       "inputSchema",
@@ -203,7 +207,8 @@ private let jobRunTools: [[String: Any]] = [
     ("name", "job_run_get"),
     (
       "description",
-      "実行 1 つの詳細を返す。ステップごとの状態・理由・終了コード・付いている操作（mark）と、作業フォルダ・"
+      "実行 1 つの詳細を返す。ステップごとの状態・理由・終了コード・付いている操作（mark）・"
+        + "subjob が呼んだ実行（calledRunId）と、作業フォルダ・"
         + "専用の worktree・成果物のフォルダ・起動の内容。出力は job_run_log で読む。"
         + "終わった実行の worktree のフォルダを使えるのは、state が kept のときだけ。"
         + "ready と removing は片付けの途中で、フォルダはこの後に消えることがある。"
@@ -223,7 +228,10 @@ private let jobRunTools: [[String: Any]] = [
       "description",
       "実行が、終わるか、人の答えを待つ状態（waitingInput）になるまで待ち、job_run_get と同じ内容を返す。"
         + "時間が過ぎると timedOut: true を付けて今の状態を返す（実行は続く）。"
-        + "呼び出し側がツールを待つ上限（codex は 5 分）より短い timeoutMs（240000 など）を渡し、timedOut なら繰り返す。"
+        + "timeoutMs は省かず、呼び出し側がツールを待つ上限（既定で agy は 3 分、codex は 5 分、claude は 30 分）"
+        + "より短い値（150000 など）を渡し、timedOut なら繰り返す。その上限で呼び出しが失敗しても、実行は続く。"
+        + "waitingInput ではすぐに返るので、待ち直さず、メニューバーの知らせか "
+        + "orb job open-conversation <runId> で会話を開いて答えるよう、利用者に伝える。"
     ),
     (
       "inputSchema",
@@ -258,7 +266,8 @@ private let jobRunTools: [[String: Any]] = [
       "description",
       "実行の中のステップ 1 つを操作する。hold=始まる前に保留、release=付けた操作の解除、"
         + "skip=動かさずにスキップ（後続もスキップになる）、"
-        + "forceSucceed=成功として先へ進める（始まる前か、失敗・スキップ・中断の後）。"
+        + "forceSucceed=成功として先へ進める（始まる前か、失敗・スキップ・中断の後。"
+        + "済んでいた後続も、もう一度動く）。"
     ),
     (
       "inputSchema",
@@ -273,9 +282,10 @@ private let jobRunTools: [[String: Any]] = [
     ("name", "job_rerun"),
     (
       "description",
-      "終わった実行を途中からやり直す。stepIds を省くと、失敗か中断で終わったすべてのステップから。"
+      "終わった実行を途中からやり直す。stepIds を省くと、失敗（allowFailure のステップを除く）か中断で終わった"
+        + "すべてのステップから。"
         + "後続のうち済んでいたステップも、もう一度動く。起動したときの定義で動くので、"
-        + "直した定義を使うには job_start で起動する。"
+        + "直した定義を使うには job_start で起動する（前の params と payload は引き継がない）。"
     ),
     (
       "inputSchema",
