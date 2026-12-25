@@ -117,6 +117,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanFailedInnerWorktreesOne
   case worktreeCleanFailedInnerWorktreesOther
   case worktreeCleanFailedInnerUnverified
+  case worktreeCleanFailedInnerDirty
   case worktreeCleanFailedTabOpen
   case worktreeCleanFailedUnsavedDocument
   case worktreeCleanFailedUsedByJob
