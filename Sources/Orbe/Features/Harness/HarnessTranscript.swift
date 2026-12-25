@@ -101,11 +101,9 @@ final class HarnessTranscript {
   @discardableResult
   func add(_ entry: HarnessEntry) -> Effect {
     var effect = Effect()
-    if case .toolContent = entry {
-      appendEntry(entry, into: &effect)
-      return effect
+    if entry.flushesActiveSpeech {
+      flushSpeech(into: &effect)
     }
-    flushSpeech(into: &effect)
     appendEntry(entry, into: &effect)
     if entry.advancesToolEpoch {
       toolEpoch += 1
@@ -139,18 +137,18 @@ final class HarnessTranscript {
   @discardableResult
   func endTurn(closeRunningTools: Bool) -> Effect {
     var effect = Effect()
-    flushSpeech(into: &effect)
     if closeRunningTools {
       closeRunningToolsOnly(into: &effect)
     }
+    flushSpeech(into: &effect)
     return effect
   }
 
   @discardableResult
   func closeRunning() -> Effect {
     var effect = Effect()
-    flushSpeech(into: &effect)
     closeRunningToolsOnly(into: &effect)
+    flushSpeech(into: &effect)
     return effect
   }
 

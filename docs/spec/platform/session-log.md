@@ -1,14 +1,14 @@
 ---
 title: エージェントセッションの寿命ログ
 description: 同一性（CLI 名 + session_id）の始まりと終わりを追記型の agent-sessions.jsonl に記録し、消えたタブを休眠チケットとして戻せるようにする
-updated: 2026-11-30
+updated: 2026-12-26
 ---
 
 # エージェントセッションの寿命ログ
 
 エージェントタブが外部要因——子プロセスの死・kill・クラッシュ——で閉じても、resume に要る同一性（CLI 名・session_id・どの workspace の・どの cwd で）を失わないための記録。Orbe は「プロセスが死んだタブ」を「人が exit したタブ」と区別なく即座に消し、直後の保存で [workspaces.json](persistence.md) からも消す。この挙動は変えず、**同一性の寿命**を別の追記型ログに記録して、そこから戻せるようにする。
 
-守るのは同一性だけで、素のシェルタブ・明示タイトル・タブの並び・ウィンドウサイズは対象外。session_id を報告しない CLI のタブは同一性を持たないので記録されない。
+守るのは同一性だけで、素のシェルタブ・明示タイトル・タブの並び・ウィンドウサイズは対象外。同一性として扱う `session_id` は[再開できるセッション ID の規則](../agent/launch.md#会話の再開の組み立て)（非空・先頭が `-` でない・文字/数字/`-`/`_`/`.` のみ）を満たす値に限られ、`session_id` を報告しない CLI のタブや有効な `session_id` を持たないタブは同一性を持たないので記録されない。
 
 ## 記録するもの
 
@@ -18,7 +18,7 @@ updated: 2026-11-30
 - `closed` … その同一性が**終わった時**。終わり方（`origin`）は 5 値。
   - `agent` — エージェント自身が終えた。hook の `clear` 報告、または同一タブ内での session_id の切替（旧 id に `closed(agent)`、新 id に `opened`）。hook が終了理由を渡す CLI では `reason`（claude の SessionEnd が渡す `clear` / `logout` / `prompt_input_exit` / `other` 等）を添える。
   - `gesture` / `process` / `controlAPI` — 同一性を持ったままタブが外れた。人のジェスチャ（⌘W・タブ行の中クリック・workspace パレットからの workspace 削除）／プロセス終了（シェル exit・kill・クラッシュ）／制御 API（`close_tab`・`remove_workspace`）。休眠チケットのまま外れた場合も同じ。
-  - `unresolved` — 休眠チケットの起床で resume を組み立てられず（CLI 未検出かつカスタム起動コマンド未設定・不正な id）、Orbe が素のシェルとして起こした。
+  - `unresolved` — 休眠チケットの起床で resume を組み立てられず（未対応の CLI 名、または CLI 未検出かつカスタム起動コマンド未設定）、Orbe が素のシェルとして起こした。
 - `closed` だけが `title`（閉じた時点のタブ表示名。[chrome](../chrome/chrome.md) のタブバーと同じ導出）を持つ。人がセッションを見分ける手掛かりは閉じた時点の名前であり、`opened` の時点は既定名しか無いため。タイトルは同一性の属性ではなく閉じた時点の写しで、途中の変更履歴は持たない。
 
 1 つの `opened` に `closed` は高々 1 つ。`opened` があって `closed` が無い同一性が「今生きている」。例外は 1 つ——休眠チケットが起床できずに `unresolved`、または休眠のまま外れて `gesture` / `controlAPI` で終わる場合は、`opened` を挟まない `closed` が続く（復元して起こさずに閉じる、を繰り返せば何本でも。チケットは復元で戻った時点では起きておらず、`opened` は起床時にしか付かないため）。
@@ -33,7 +33,7 @@ updated: 2026-11-30
 
 ## ファイル
 
-state dir（[persistence](persistence.md) と同じ場所。チャネル別・`ORBE_STATE_DIR` 追従）の `agent-sessions.jsonl`。1 行 1 イベントの JSON を追記のみで書き、時刻は UTC・ミリ秒精度の ISO 8601。行の形は制御 API の [`session_log`](../control/api.md) が返す 1 要素と同一で、`origin` / `reason` / `title` は `closed` にだけ現れる（`opened` にこれらが付いた行は読めない行として扱う）。
+state dir（[persistence](persistence.md) と同じ場所。チャネル別・`ORBE_STATE_DIR` 追従）の `agent-sessions.jsonl`。1 行 1 イベントの JSON を追記のみで書き、時刻は UTC・ミリ秒精度の ISO 8601。行の形は制御 API の [`session_log`](../control/api.md) が返す 1 要素と同一で、`sessionId` は再開できるセッション ID の規則を満たす値に限られ、`origin` / `reason` / `title` は `closed` にだけ現れる（規則外の `sessionId` を持つ行や、`opened` にこれらが付いた行は読めない行として読み飛ばす）。
 
 保持は 30 日。起動時に古い行を落として原子的に書き直し、5MB を超える場合は古い側から落とす（変化が無ければ書き直さない）。書き込み失敗はタブ操作を止めない。Orbe プロセスが唯一の書き手で、起動時に読んだ結果に以後の追記を積んだものをメモリに保つ——⇧⌘T パレットと `restore_sessions` はメモリを読み、`session_log` はファイルを読む。同一プロセスが唯一の書き手なので両者は一致する。
 

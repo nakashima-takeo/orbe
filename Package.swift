@@ -130,7 +130,7 @@ let package = Package(
     ),
     .executableTarget(
       name: "orbe-report",
-      dependencies: ["OrbeControlClient", "OrbeProcess"],
+      dependencies: ["OrbeControlClient", "OrbeProcess", "OrbeSessionLog"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .executableTarget(

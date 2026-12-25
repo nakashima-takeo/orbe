@@ -337,6 +337,24 @@ enum HarnessEntry: Equatable, Sendable {
     }
   }
 
+  var flushesActiveSpeech: Bool {
+    switch self {
+    case .toolContent, .autoApproved, .approvalPolicy, .userAnswered, .groupHeld, .groupDelivered:
+      false
+    case .model(let entry):
+      switch entry.result {
+      case .switched, .fallback:
+        true
+      case .listed, .rejected:
+        false
+      }
+    case .skillAccepted, .agentStarted, .agentResumed, .askParentAccepted, .askUserAccepted,
+      .toolRejected, .parentHandoff, .fallbackExhausted, .message, .thought, .tool, .connected,
+      .released, .delivered, .undelivered, .deadlock, .outcome, .cancelled:
+      true
+    }
+  }
+
   var advancesToolEpoch: Bool {
     switch self {
     case .skillAccepted, .agentStarted, .agentResumed, .askParentAccepted, .askUserAccepted,

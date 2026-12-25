@@ -1,4 +1,5 @@
 import AppKit
+import OrbeSessionLog
 
 extension WindowController {
   func controlSpawnAgent(command: String?, workspaceId: UUID?, cwd: String?, prompt: String?)
@@ -17,7 +18,7 @@ extension WindowController {
     -> Result<AgentLaunch, ControlError>
   {
     if let rejection = ControlDirectory.rejection("cwd", cwd) { return .failure(rejection) }
-    guard AgentCatalog.isSafeSessionId(sessionId) else {
+    guard AgentSessionId.isSafe(sessionId) else {
       return .failure(ControlError(code: -32602, message: "invalid sessionId"))
     }
     guard AgentCatalog.profile(command) != nil else {

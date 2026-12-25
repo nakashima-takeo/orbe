@@ -157,6 +157,30 @@ final class HarnessHandoffContextTests: OrbeTestCase {
     XCTAssertEqual(context.recentTurnCount, 0)
     XCTAssertTrue(context.changedFiles.isEmpty && context.resumableChildren.isEmpty)
   }
+
+  func testFinalResponseMatchesTranscriptWhenParallelToolCompletesDuringSpeech() {
+    let transcript = HarnessTranscript()
+    transcript.add(Fixture.delivered(.human, "調べて"))
+    transcript.startTurn()
+    transcript.apply(
+      .toolCall(
+        HarnessACPToolCallInfo(
+          toolCallId: "t1", title: "read", name: nil, kind: "read", status: .inProgress,
+          content: nil, rawInput: nil, meta: nil)),
+      kind: .claude, excludedTools: [])
+    transcript.apply(.agentMessageChunk("前半、"), kind: .claude, excludedTools: [])
+    transcript.apply(
+      .toolCallUpdate(
+        HarnessACPToolCallInfo(
+          toolCallId: "t1", title: nil, name: nil, kind: nil, status: .completed,
+          content: nil, rawInput: nil, meta: nil)),
+      kind: .claude, excludedTools: [])
+    transcript.apply(.agentMessageChunk("後半。"), kind: .claude, excludedTools: [])
+    transcript.endTurn(closeRunningTools: false)
+
+    XCTAssertEqual(transcript.finalMessage(), "前半、後半。")
+    XCTAssertEqual(HarnessHandoffContext.finalResponse(of: transcript.committed), "前半、後半。")
+  }
 }
 
 @MainActor

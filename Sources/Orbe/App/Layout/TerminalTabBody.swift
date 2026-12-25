@@ -43,7 +43,7 @@ final class TerminalTabBody {
     self.tabId = tabId
     self.resumeSpawn = resumeSpawn
     terminal = SurfaceScrollView(surfaceView: SurfaceView(frame: .zero, cwd: cwd))
-    if let agent { agentSlot = .dormant(agent) }
+    if let agent, agent.sessionId != nil { agentSlot = .dormant(agent) }
   }
 
   func materialize() {

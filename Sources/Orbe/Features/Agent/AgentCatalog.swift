@@ -1,4 +1,5 @@
 import Foundation
+import OrbeSessionLog
 
 struct AgentCLI: Equatable {
   let command: String
@@ -104,11 +105,6 @@ final class AgentCatalog {
     }
   }
 
-  static func isSafeSessionId(_ sessionId: String) -> Bool {
-    !sessionId.isEmpty
-      && sessionId.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == "." }
-  }
-
   static func availableAgents(detected: [AgentCLI], settings: EffectiveSettings) -> [ResolvedAgent]
   {
     supported.compactMap { command in
@@ -125,7 +121,7 @@ final class AgentCatalog {
   }
 
   static func resumeCommand(_ agent: ResolvedAgent, sessionId: String) -> String? {
-    guard isSafeSessionId(sessionId), let profile = profile(agent.command) else { return nil }
+    guard AgentSessionId.isSafe(sessionId), let profile = profile(agent.command) else { return nil }
     return startCommand(agent, arguments: [profile.resumeFlag, sessionId])
   }
 

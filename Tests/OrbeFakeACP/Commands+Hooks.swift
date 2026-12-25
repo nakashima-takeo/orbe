@@ -10,6 +10,8 @@ func runHookScriptCommand(
     handleToolRawDelayed(server: server, sessionId: sessionId, rest: rest)
   case "!tool-output":
     handleToolOutput(server: server, sessionId: sessionId, rest: rest)
+  case "!permission-for":
+    handlePermissionFor(server: server, sessionId: sessionId, rest: rest)
   case "!permission-custom":
     handlePermissionCustom(server: server, sessionId: sessionId, rest: rest)
   case "!permission-cancel":
@@ -78,6 +80,13 @@ private func handleToolOutput(server: FakeACPServer, sessionId: String, rest: St
   ]
   done["rawOutput"] = decodeJSONValue(rawOutput)
   server.sendUpdate(sessionId: sessionId, update: done)
+}
+
+private func handlePermissionFor(server: FakeACPServer, sessionId: String, rest: String) {
+  let (id, rawTitle) = splitHeadAndTail(rest)
+  guard !id.isEmpty else { return }
+  let title = rawTitle.isEmpty ? "run command" : rawTitle
+  handlePermission(server: server, sessionId: sessionId, id: id, title: title)
 }
 
 private func handlePermissionCustom(server: FakeACPServer, sessionId: String, rest: String) {

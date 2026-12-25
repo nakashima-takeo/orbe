@@ -24,7 +24,20 @@ public struct SessionEvent: Codable, Equatable {
     public let command: String
     public let sessionId: String
 
-    public init(command: String, sessionId: String) {
+    public init?(command: String, sessionId: String) {
+      guard AgentSessionId.isSafe(sessionId) else { return nil }
+      self.command = command
+      self.sessionId = sessionId
+    }
+
+    public init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      let command = try c.decode(String.self, forKey: .command)
+      let sessionId = try c.decode(String.self, forKey: .sessionId)
+      guard AgentSessionId.isSafe(sessionId) else {
+        throw DecodingError.dataCorruptedError(
+          forKey: .sessionId, in: c, debugDescription: "unsafe sessionId: \(sessionId)")
+      }
       self.command = command
       self.sessionId = sessionId
     }
