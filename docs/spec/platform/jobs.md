@@ -596,13 +596,13 @@ cron 式は、`*`・数・範囲（`a-b`）・刻み（`/n`）・列挙（`,`）
 環境変数は次の順に重ね、後のものが優先する。
 
 1. Orbe 自身の環境変数。
-2. [ログインシェルの PATH](shell-path.md) の先頭に、同梱の `orb` の場所を足したもの。
+2. ジョブを動かしている Orbe への[接続情報](../agent/notify.md#tab-identityenv-で運ぶ)。[ログインシェルの PATH](shell-path.md) の先頭に同梱の `orb` の場所を足したものと、`ORBE_SOCK`。
 3. 定義の `env`。
 4. `ORBE_JOB_OUTPUT`・`ORBE_JOB_ARTIFACTS`・`ORBE_JOB_WORKSPACE`。
 
 `ORBE_JOB_WORKSPACE` は、実行の workspace の ID。コマンドの中の `orb` が、`--workspace` を省いたときに、同じ workspace のジョブを指すために使う（[cli](../control/cli.md#文脈解決)）。
 
-`ORBE_TAB` と `ORBE_SOCK` は渡さない。ジョブはタブではないため。シェルの設定ファイルで定義した環境変数も、PATH のほかは渡らない。
+`ORBE_TAB` は渡さない。ジョブはタブではないため。シェルの設定ファイルで定義した環境変数も、PATH のほかは渡らない。
 
 ### 結果の受け渡し
 
