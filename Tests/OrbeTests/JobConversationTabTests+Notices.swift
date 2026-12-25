@@ -132,6 +132,20 @@ extension JobConversationTabTests {
     XCTAssertNil(shown)
   }
 
+  func testARunThatFailsAgainAtOnceIsShownAgain() throws {
+    let id = try start(
+      ["params": ["blank": ["type": "string", "default": " "]]],
+      steps: [JobRunnerTests.agent("a", "{{params.blank}}")])
+    XCTAssertEqual(shown?.event, .failed(run: id), "前提")
+    _ = try runner.rerun(id)
+    XCTAssertNil(runner.runs[id], "前提: その場で失敗している")
+
+    wc.attentionStore.transient = nil
+    operate()
+
+    XCTAssertEqual(shown?.event, .failed(run: id))
+  }
+
   /// 見落としたきっかけの問題は、失敗より先に、1 回だけ知らせ直す。直った問題は出さない。
   func testMissedTriggerProblemsComeBeforeFailures() throws {
     try misfire("fixed")
