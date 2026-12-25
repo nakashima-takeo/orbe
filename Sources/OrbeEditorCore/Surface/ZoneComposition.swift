@@ -17,7 +17,9 @@ final class ZoneComposition {
     from first: StyleCursor = .init(), context: Context? = nil
   ) {
     self.range = range
-    var builder = Builder(range: range, source: source, styles: styles, from: first)
+    var builder = Builder(
+      range: range, source: source, styles: styles, from: first,
+      open: context?.open ?? OpenControls())
     for unit in context?.open.units ?? [] { builder.carry(unit) }
     var clusters: ClusterStarts?
     var offset = first.offset
@@ -143,6 +145,8 @@ extension ZoneComposition {
 }
 
 private struct Builder {
+  private static let inertFormat: UInt16 = 0x206F
+
   enum Kind {
     case text(Int)
     case control
@@ -160,12 +164,17 @@ private struct Builder {
   var placeholders: Set<Int> = []
   private(set) var next: Int
   private var style: StyleCursor
+  private var open: OpenControls
 
-  init(range: Range<Int>, source: [UInt16], styles: [ZoneTextStyle], from first: StyleCursor) {
+  init(
+    range: Range<Int>, source: [UInt16], styles: [ZoneTextStyle], from first: StyleCursor,
+    open: OpenControls
+  ) {
     self.range = range
     self.source = source
     self.styles = styles
     style = first
+    self.open = open
     next = range.lowerBound
     composed = [Int](repeating: 0, count: range.count + 1)
   }
@@ -174,7 +183,9 @@ private struct Builder {
     while next < end {
       style.advance(to: next, in: styles)
       composed[next - range.lowerBound] = units.count
-      append(source[next], original: next, owner: style.index, .text(style.index), font)
+      let raw = source[next]
+      let unit = open.read(raw) == .overflow ? Self.inertFormat : raw
+      append(unit, original: next, owner: style.index, .text(style.index), font)
       next += 1
     }
   }
@@ -195,17 +206,17 @@ private struct Builder {
       placeholders.insert(units.count)
       append(0xFFFC, original: start, owner: code, .placeholder(leading), codeFont)
     }
-    var open = OpenControls()
+    var inner = OpenControls()
     for offset in range {
       style.advance(to: offset, in: styles)
       if offset > start { composed[offset - self.range.lowerBound] = units.count }
-      let unit = open.read(source[offset]) ? source[offset] : 0x2060
-      append(
-        unit, original: offset, owner: code,
-        unit == source[offset] ? .text(style.index) : .control, font)
+      let raw = source[offset]
+      if isParagraphSeparator(raw) { open.read(raw) }
+      let unit = inner.read(raw) == .keep ? raw : Self.inertFormat
+      append(unit, original: offset, owner: code, .text(style.index), font)
     }
     next = end
-    for closer in open.closers {
+    for closer in inner.closers {
       append(closer, original: end, owner: code, .control, codeFont)
     }
     if trailing > 0 {

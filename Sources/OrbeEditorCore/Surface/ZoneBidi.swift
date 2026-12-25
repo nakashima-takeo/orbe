@@ -1,22 +1,81 @@
 import CoreText
 
+func isParagraphSeparator(_ unit: UInt16) -> Bool {
+  switch unit {
+  case 0x0D, 0x1C, 0x1D, 0x1E, 0x85, 0x2029: return true
+  default: return false
+  }
+}
+
 struct OpenControls {
+  static let maxDepth = 125
+
+  enum Disposition {
+    case keep
+    case unmatchedIsolateEnd
+    case overflow
+  }
+
   private(set) var units: [UInt16] = []
+  private(set) var overflowIsolates = 0
+  private(set) var overflowEmbeddings = 0
 
   @discardableResult
-  mutating func read(_ unit: UInt16) -> Bool {
+  mutating func read(_ unit: UInt16) -> Disposition {
     switch unit {
-    case 0x2066...0x2068, 0x202A, 0x202B, 0x202D, 0x202E: units.append(unit)
-    case 0x202C: if let last = units.last, !Self.isIsolate(last) { units.removeLast() }
+    case _ where isParagraphSeparator(unit):
+      self = Self()
+      return .keep
+    case 0x2066...0x2068:
+      return push(unit, isolate: true)
+    case 0x202A, 0x202B, 0x202D, 0x202E:
+      return push(unit, isolate: false)
+    case 0x202C:
+      return popEmbedding()
     case 0x2069:
-      guard let isolate = units.lastIndex(where: Self.isIsolate) else { return false }
-      units.removeSubrange(isolate...)
-    default: break
+      return popIsolate()
+    default:
+      return .keep
     }
-    return true
   }
 
   var closers: [UInt16] { units.reversed().map { Self.isIsolate($0) ? 0x2069 : 0x202C } }
+
+  private mutating func push(_ unit: UInt16, isolate: Bool) -> Disposition {
+    guard units.count < Self.maxDepth else {
+      if isolate {
+        overflowIsolates += 1
+      } else if overflowIsolates == 0 {
+        overflowEmbeddings += 1
+      }
+      return .overflow
+    }
+    units.append(unit)
+    return .keep
+  }
+
+  private mutating func popEmbedding() -> Disposition {
+    guard overflowIsolates == 0 else { return .overflow }
+    if overflowEmbeddings > 0 {
+      overflowEmbeddings -= 1
+      return .overflow
+    }
+    if let last = units.last, !Self.isIsolate(last) { units.removeLast() }
+    return .keep
+  }
+
+  private mutating func popIsolate() -> Disposition {
+    if overflowIsolates > 0 {
+      overflowIsolates -= 1
+      return .overflow
+    }
+    guard let isolate = units.lastIndex(where: Self.isIsolate) else {
+      return .unmatchedIsolateEnd
+    }
+    overflowEmbeddings = 0
+    units.removeSubrange(isolate...)
+    return .keep
+  }
 
   private static func isIsolate(_ unit: UInt16) -> Bool { (0x2066...0x2068).contains(unit) }
 }
@@ -42,8 +101,9 @@ struct CarriedControls {
       let padded =
         style.index < styles.count
         && (styles[style.index].leadingPadding > 0 || styles[style.index].trailingPadding > 0)
-      bare.read(source[offset])
-      if !padded { composed.read(source[offset]) }
+      let unit = source[offset]
+      bare.read(unit)
+      if !padded || isParagraphSeparator(unit) { composed.read(unit) }
       offset += 1
     }
     style.advance(to: offset, in: styles)
@@ -68,31 +128,66 @@ struct StyleCursor {
 }
 
 extension ZoneComposition {
+  private static let probeLimit = 4_096
+
   static func isRightToLeft(_ source: [UInt16], _ range: Range<Int>) -> Bool {
-    var open = OpenControls()
-    var lower = range.lowerBound
-    while lower < range.upperBound {
-      var upper = min(range.upperBound, lower + 4_096)
-      if upper < range.upperBound, UTF16.isLeadSurrogate(source[upper - 1]) { upper -= 1 }
-      let separator = source[lower..<upper].firstIndex(where: isParagraphSeparator)
-      if let separator { upper = separator }
-      var probe = open.units + source[lower..<upper]
-      for unit in source[lower..<upper] { open.read(unit) }
-      probe += open.closers
-      if isRightToLeft(probe) { return true }
-      guard upper < range.upperBound, isRightToLeft(probe + [0x200F]) else { return false }
-      if separator != nil {
-        lower = upper + 1
-        open = OpenControls()
+    var isolates = 0
+    var probe: [UInt16] = []
+    var index = range.lowerBound
+    while index < range.upperBound {
+      let unit = source[index]
+      if isParagraphSeparator(unit) {
+        if let resolved = resolve(&probe) { return resolved }
+        isolates = 0
+        index += 1
+      } else if stepIsolates(unit, &isolates) || isolates > 0 {
+        if let resolved = collapseSkipped(&probe) { return resolved }
+        index += 1
       } else {
-        lower = upper
+        let step = codePointStep(in: source, at: index, limit: range.upperBound)
+        if probe.count + step > probeLimit, let resolved = resolve(&probe) {
+          return resolved
+        }
+        probe.append(contentsOf: source[index..<index + step])
+        index += step
       }
     }
-    return false
+    return !probe.isEmpty && isRightToLeft(probe)
   }
 
-  private static func isParagraphSeparator(_ unit: UInt16) -> Bool {
-    [0x0D, 0x1C, 0x1D, 0x1E, 0x85, 0x2029].contains(unit)
+  private static func stepIsolates(_ unit: UInt16, _ isolates: inout Int) -> Bool {
+    switch unit {
+    case 0x2066...0x2068:
+      isolates += 1
+      return true
+    case 0x2069:
+      if isolates > 0 { isolates -= 1 }
+      return true
+    case 0x202A...0x202E:
+      return true
+    default:
+      return false
+    }
+  }
+
+  private static func collapseSkipped(_ probe: inout [UInt16]) -> Bool? {
+    guard let last = probe.last, last != 0x20 else { return nil }
+    if probe.count == probeLimit { return resolve(&probe) }
+    probe.append(0x20)
+    return nil
+  }
+
+  private static func codePointStep(in source: [UInt16], at index: Int, limit: Int) -> Int {
+    UTF16.isLeadSurrogate(source[index]) && index + 1 < limit
+      && UTF16.isTrailSurrogate(source[index + 1]) ? 2 : 1
+  }
+
+  private static func resolve(_ probe: inout [UInt16]) -> Bool? {
+    guard !probe.isEmpty else { return nil }
+    if isRightToLeft(probe) { return true }
+    if !isRightToLeft(probe + [0x200F]) { return false }
+    probe.removeAll(keepingCapacity: true)
+    return nil
   }
 
   private static func isRightToLeft(_ units: [UInt16]) -> Bool {
