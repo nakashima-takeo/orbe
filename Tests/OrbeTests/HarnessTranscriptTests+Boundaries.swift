@@ -196,7 +196,8 @@ extension HarnessTranscriptTests {
       .toolCall(makeCall(id: "p1", title: "Skill\n1", status: .inProgress)),
       kind: .codex, excludedTools: tools)
     let permMerged = t.mergedToolCall(for: makeCall(id: "p1"))
-    let markEffect = t.markHarnessCall("p1", merged: permMerged)
+    let markEffect = t.preparePermission(
+      forToolCallId: "p1", merged: permMerged, isExcludedSelfTool: true)
     XCTAssertTrue(markEffect.pendingChanged)
     XCTAssertEqual(t.harnessCallTitles["p1"], "Skill 1")
     XCTAssertEqual(

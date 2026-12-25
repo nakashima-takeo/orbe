@@ -81,13 +81,6 @@ extension HarnessTranscript {
     return effect
   }
 
-  @discardableResult
-  func markHarnessCall(_ id: String, merged: HarnessACPToolCallInfo) -> Effect {
-    var effect = Effect()
-    markHarnessCall(id, merged: merged, into: &effect)
-    return effect
-  }
-
   private func markHarnessCall(
     _ id: String,
     merged: HarnessACPToolCallInfo,
