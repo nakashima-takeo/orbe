@@ -170,8 +170,9 @@ private func handleDelayedDiff(server: FakeACPServer, sessionId: String, rest: S
   )
 }
 
-private func handlePermission(server: FakeACPServer, sessionId: String, title: String) {
-  let id = UUID().uuidString
+func handlePermission(
+  server: FakeACPServer, sessionId: String, id: String = UUID().uuidString, title: String
+) {
   let response = server.sendClientRequest(
     method: "session/request_permission",
     params: [

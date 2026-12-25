@@ -149,7 +149,8 @@ extension HarnessWindowFocusAndRoutingTests {
     pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
     XCTAssertEqual(stream.inquiryDock.activeInquiryId, keepDockPermId)
 
-    hub.submitHuman("!say pending-1\n!permission hold-p1")
+    hub.submitHuman(
+      "!running hold-p1-id hold-p1\n!say pending-1\n!permission-for hold-p1-id hold-p1")
     let p1 = try Support.waitForPermission(in: hub, title: "hold-p1", sessionId: "s1")
     pumpMain(until: { !stream.pendingProjection.messageBlocks.isEmpty }, timeout: Support.timeout)
     XCTAssertEqual(stream.inquiryDock.activeInquiryId, keepDockPermId)
@@ -161,7 +162,8 @@ extension HarnessWindowFocusAndRoutingTests {
     expandMinimalComposerDuringInquiry("draft", stream: stream)
     let composer = try awaitMountedComposer(stream: stream, window: window)
     stream.composer.updateDraftFromUser("")
-    hub.submitHuman("!say pending-2\n!permission hold-p2")
+    hub.submitHuman(
+      "!running hold-p2-id hold-p2\n!say pending-2\n!permission-for hold-p2-id hold-p2")
     let p2 = try Support.waitForPermission(in: hub, title: "hold-p2", sessionId: "s1")
     pumpMain(until: { !stream.pendingProjection.messageBlocks.isEmpty }, timeout: Support.timeout)
     window.makeFirstResponder(streamOther)
