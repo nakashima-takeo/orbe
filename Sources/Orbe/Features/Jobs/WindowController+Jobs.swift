@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import OrbeJobCore
 
 /// ジョブの知らせと会話のタブ、ワークスペースの削除とその前の確認、worktree の掃除を、ジョブへつなぐ。
@@ -19,11 +19,13 @@ extension WindowController {
     jobConversations = { run in
       try MainActor.assumeIsolated { try runner.conversationsToOpen(of: run) }
     }
-    longestJobWait = { MainActor.assumeIsolated { runner.longestWaitNotice } }
+    jobWaitNotices = { MainActor.assumeIsolated { runner.waitNotices } }
     runner.onNotice = { [weak self] notice in
       guard let self, let notification = self.notification(for: notice) else { return }
       self.deliver(notification)
+      if case .failed = notice.event { self.missedJobNotices.notices.append(notice) }
     }
+    missedJobNotices.onOperation = { [weak self] in self?.userOperated(with: $0) }
     runner.onWaitEnded = { [weak attentionStore] in attentionStore?.waitEnded($0) }
     isUsedByJobRun = { conversation in MainActor.assumeIsolated { runner.isUsing(conversation) } }
     runner.harness.onHubChange = { [weak self] in
@@ -31,6 +33,10 @@ extension WindowController {
       self?.refreshChrome()
     }
     runner.onRunsEnded = { [weak self] in self?.resumeConversationsAwaitingJobs() }
+    runner.onRunResumed = { [weak self] run in
+      self?.missedJobNotices.notices.removeAll { $0.run == run }
+      self?.resumeConversationsAwaitingJobs()
+    }
     runner.whenReady { [weak self] in
       MainActor.assumeIsolated { self?.resumeConversationsAwaitingJobs() }
     }
@@ -41,7 +47,8 @@ extension WindowController {
 
 extension WindowController {
   /// 確認待ちの会話のタブを見ているか、ジョブのワークスペースが無ければ nil。
-  private func notification(for notice: JobNotice) -> ChromeNotification? {
+  /// `others` は、ほかに同じ知らせが何件あるか。
+  private func notification(for notice: JobNotice, others: Int = 0) -> ChromeNotification? {
     if let wait = notice.wait, visibleTab?.harnessBody?.conversationId == wait.conversation {
       return nil
     }
@@ -55,22 +62,50 @@ extension WindowController {
       case .succeeded: .menubarJobDone
       }
     return ChromeNotification(
-      content: .job(notice, status: localization.string(status)),
+      content: .job(
+        notice, status: localization.string(status),
+        others: others == 0 ? nil : localization.format(.menubarJobOthers, others)),
       settings: settingsStore.effective(override: workspace.settingsOverride))
   }
 
-  /// 確認待ちを見落としたままにしないように、いちばん長く待っている 1 件を、
-  /// 音を鳴らさずにもう一度知らせる。
-  func remindOfJobWait() {
-    guard let notice = longestJobWait?(), let notification = notification(for: notice) else {
-      return
+  /// 見落としたままにしないように、見落とした失敗か、いちばん長く待っている確認待ちを、音を鳴らさずにもう一度知らせる。
+  /// ほかの知らせのピルが出ている間は替えない。
+  ///
+  /// 失敗は 1 回だけ出し直すので、ロック画面の裏で消えないように、Orbe が前面のときだけ出す。確認待ちは何度でも出し直すので、失敗を先にする。
+  func remindOfJobs(isFrontmost: Bool) {
+    guard shownPill == nil, !(isFrontmost && remindOfMissedNotice()) else { return }
+    let waits = (jobWaitNotices?() ?? []).lazy.compactMap { self.notification(for: $0) }
+    waits.first.map(showTransient)
+  }
+
+  /// 利用者が前面のウィンドウを操作したら、出ているピルは見ていたとみなす。ピルが出ていなければ、席を外していて見落とした失敗を
+  /// 知らせる。
+  ///
+  /// メニューバーのアイコンのクリックでは知らせない。押した瞬間にピルが出ると、一覧の代わりにジョブの会話が開くため。
+  private func userOperated(with event: NSEvent) {
+    guard window.isKeyWindow, event.window === window else { return }
+    if let shownPill {
+      missedJobNotices.notices.removeAll { $0 == shownPill.jobNotice }
+    } else {
+      _ = remindOfMissedNotice()
     }
-    if let transient = attentionStore.transient, !transient.retracted,
-      transient.jobNotice == notice
-    {
-      return
-    }
-    showTransient(notification)
+  }
+
+  /// 見落とした失敗のうち、いちばん新しいものを、ほかの件数を添えて出す。出すものが無ければ false。
+  ///
+  /// 出し直すのは、利用者が戻ったときの 1 回だけ。見るまで繰り返すと、操作せずに読んでいる利用者に、同じピルが何度も出る。
+  private func remindOfMissedNotice() -> Bool {
+    let missed = missedJobNotices.notices.filter { notification(for: $0) != nil }
+    missedJobNotices.notices = []
+    guard let latest = missed.last,
+      let reminder = notification(for: latest, others: missed.count - 1)
+    else { return false }
+    showTransient(reminder)
+    return true
+  }
+
+  private var shownPill: AttentionStore.Transient? {
+    attentionStore.transient.flatMap { $0.isShowing ? $0 : nil }
   }
 }
 
@@ -79,6 +114,7 @@ extension WindowController {
 extension WindowController {
   /// 知らせのピルから、ジョブの会話へ移る。開ける会話が無ければ、ジョブのワークスペースへ移る。
   func openConversation(of notice: JobNotice) {
+    missedJobNotices.notices.removeAll { $0 == notice }
     guard !model.overlayMustStayOpen else { return }
     let conversations = (try? jobConversations?(notice.run)) ?? []
     if openFirst(of: conversations) == nil,

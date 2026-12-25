@@ -130,6 +130,7 @@ extension HarnessSession {
     token: UInt64,
     modelOverride: String? = nil
   ) throws -> PreparedConnection {
+    try Self.requireFolder(host.cwd)
     let roleDef = try resolveRoleForConnect(host: host, resumed: resumed)
     let command = try host.adapterLauncher(kind)
     let exposure = host.makeToolExposure(for: self, token: token)
@@ -137,9 +138,11 @@ extension HarnessSession {
       exposure: exposure,
       relayBinaryPath: host.relayBinaryPath
     )
-    let systemPrompt = host.contextProvider.composeSystemPrompt(
+    let basePrompt = host.contextProvider.composeSystemPrompt(
       kind: kind,
       session: .forSession(isRoot: isRoot, role: roleDef, canSpawnAgent: canSpawnChildByDepth))
+    let systemPrompt = Self.systemPrompt(
+      basePrompt, handoffBlock: resumed ? nil : host.lastHandoffBlock(for: self))
     let externalMCP = Self.resolveExternalMCPServers(host: host, command: command)
     let initialModel = modelOverride ?? (resumed ? currentModel : requestedInitialModel)
     let initialModelMode: HarnessACPInitialModelMode =
@@ -174,6 +177,14 @@ extension HarnessSession {
       approvalPolicy: approvalPolicy, approvalPolicyRevision: approvalPolicyRevision,
       excludedMCPServers: externalMCP.excluded
     )
+  }
+
+  /// フォルダが無いと、役割の解決にも CLI の起動にも別の理由で失敗するので、どちらよりも先に確かめる。
+  static func requireFolder(_ folder: String) throws(HarnessHubError) {
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory),
+      isDirectory.boolValue
+    else { throw .folderMissing(folder) }
   }
 
   /// 外部 MCP サーバーを接続用スナップショットから解決する。裸コマンドの探索には、アダプタの子プロセスが実際に

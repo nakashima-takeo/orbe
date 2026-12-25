@@ -68,7 +68,7 @@ extension JobRunnerTests {
     XCTAssertFalse(harness.hubRegistry.isHeldByJob(conversationId: conversation.uuidString))
   }
 
-  /// AI が実行する `orb` は、別のチャネルの `orb` が PATH にあっても、同梱のものになる。利用者が開いた会話の PATH は変えない。
+  /// AI が実行する `orb` は、別のチャネルの `orb` が PATH にあっても、同梱のものになる。利用者が始めた会話の PATH は変えない。
   func testAnAgentFindsTheBundledOrbFirst() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()
@@ -105,7 +105,9 @@ extension JobRunnerTests {
     XCTAssertEqual(session.role, "reviewer")
     XCTAssertEqual(session.kind, .codex)
     XCTAssertTrue(named.output?.contains("スキルの本文") == true, named.output ?? "")
-    XCTAssertEqual(try ended(start("plain")).result("a")?.output, "/check\n!echo")
+    let plain = try XCTUnwrap(ended(start("plain")).result("a")?.output)
+    XCTAssertTrue(plain.hasPrefix("<<<ORBE_DELIVERY kind=\"human\""), "CLI のコマンドになる: \(plain)")
+    XCTAssertTrue(plain.contains("\n/check\n!echo\n"), plain)
   }
 
   /// 始められない・途中で異常終了した・ターンが失敗した AI のステップは、理由を残して失敗する。
@@ -167,6 +169,7 @@ extension JobRunnerTests {
       "job", steps: [Self.agent("a", "!permission deploy\n!hang", ["timeoutSeconds": 60])])
     let id = try start("job")
     let hub = try conversation()
+    clock.advance(by: 20)
     awaitStatus(.waitingInput, id)
     clock.advance(by: 1000)
     XCTAssertTrue(holds(for: 0.3) { runner.runs[id]?.status == .waitingInput })
@@ -177,7 +180,7 @@ extension JobRunnerTests {
     awaitStatus(.running, id)
     pumpMain(
       until: { hub.rootSession.transcript.finalMessage() == "permission: allow" }, "前提: AI の発言が届く")
-    try pass(60, "残りの時間での打ち切り")
+    try pass(40, "残りの時間での打ち切り")
     let run = try ended(id)
     XCTAssertEqual(run.steps["a"]?.reason, "timed out after 60 s")
     XCTAssertEqual(run.steps["a"]?.state.result?.output, "permission: allow", "その回の発言は残る")
@@ -239,12 +242,12 @@ extension JobRunnerTests {
       runner.onWaitEnded = { endedWaits.append($0) }
       let id = try start("job")
       awaitStatus(.waitingInput, id)
-      let wait = try XCTUnwrap(runner.longestWaitNotice?.wait)
+      let wait = try XCTUnwrap(runner.waitNotices.first?.wait)
 
       try end(id)
       awaitStatus(.running, id)
       XCTAssertEqual(endedWaits, [wait])
-      XCTAssertNil(runner.longestWaitNotice)
+      XCTAssertNil(runner.waitNotices.first)
       var returned: JobRunStatus?
       try runner.wait(for: id, seconds: 3600) { _ in returned = try? self.stored(id).status }
 
@@ -253,20 +256,40 @@ extension JobRunnerTests {
     }
   }
 
-  /// 利用者が AI を止めても、結果が無いので失敗にせず、次の入力を待つ。
+  /// 利用者が AI を止めても、結果が無いので、ポリシーによらず失敗にせず、次の入力を待つ。
   func testAnInterruptedAgentWaitsForTheNextInput() throws {
     try Support.stageBundledOrbeMcp()
     openRunner()
-    try register("job", steps: [Self.agent("a", "!say 最初\n!hang")])
+    for policy in ["wait", "fail"] {
+      try register(
+        "job", steps: [Self.agent("a", "!say 最初\n!hang", ["interactionPolicy": policy])])
+      let id = try start("job")
+      let hub = try conversation()
+      pumpMain(until: { hub.rootSession.turn != nil }, "前提: AI が動いている")
+
+      _ = hub.interrupt()
+
+      awaitStatus(.waitingInput, id)
+      hub.submitHuman("!say 直した")
+      XCTAssertEqual(try ended(id).steps["a"]?.state.result?.output, "直した", policy)
+    }
+  }
+
+  /// 親のターンが終わっても、子エージェントが終わるまで、ステップは終わらない。子が許可を求めたときも、確認待ちになる。
+  func testAStepLastsUntilItsChildAgentsEnd() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    try register("job", steps: [Self.agent("a", #"!tool Agent {"prompt":"!permission deploy"}"#)])
     let id = try start("job")
     let hub = try conversation()
-    pumpMain(until: { hub.rootSession.turn != nil }, "前提: AI が動いている")
-
-    _ = hub.interrupt()
-
     awaitStatus(.waitingInput, id)
-    hub.submitHuman("!say 直した")
-    XCTAssertEqual(try ended(id).steps["a"]?.state.result?.output, "直した")
+    pumpMain(until: { hub.rootSession.turn == nil }, "前提: 親のターンが終わっている")
+    let inquiry = try XCTUnwrap(hub.currentInquiry)
+    XCTAssertNotEqual(inquiry.sessionId, hub.rootSession.id, "前提: 子が許可を求めている")
+
+    try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+
+    XCTAssertEqual(try ended(id).status, .succeeded)
   }
 
   // MARK: - 停止

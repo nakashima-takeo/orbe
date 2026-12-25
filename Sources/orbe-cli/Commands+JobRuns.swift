@@ -45,8 +45,8 @@ let jobRunUsageNotes = """
   far of a running step. --tail-bytes is per output (default 16384, max 262144).
   open-conversation selects the tab of an agent's conversation, opening the tab
   if needed. Without --step it picks the conversation that has waited for input
-  the longest, then one of a failed step, then the one that ended last. It
-  prints the tab id.
+  the longest, then one of a failed step unless the run succeeded, then the one
+  that ended last, then a running one. It prints the tab id.
   """
 
 let jobRunActions: [String: ([String]) -> Never] = [

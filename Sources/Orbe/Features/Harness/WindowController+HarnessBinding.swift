@@ -13,7 +13,8 @@ extension WindowController {
     let id = body.conversationId.uuidString
     showingLoadFailure(in: body) {
       if let hub = harnessHubRegistry.jobHub(for: id) {
-        try loadStashIfDormant(body)
+        // 会話 DB を使えなくても、答えられるようにつなぐ。DB はこの起動の間は使えないままなので、保存した Stash を空で上書きすることは無い。
+        do { try loadStashIfDormant(body) } catch HarnessStoreError.databaseUnavailable {}
         body.attachHub(hub)
         return
       }

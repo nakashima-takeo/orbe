@@ -40,8 +40,8 @@ extension HarnessACPConnectionTests {
           processRecorder: HarnessProcessRecorder(
             environment: ["MARK": "run"], record: { _ in record },
             save: { group in
-              usleep(300_000)
-              ranBeforeRecording.set(FileManager.default.fileExists(atPath: environment))
+              ranBeforeRecording.set(
+                !holds(for: 0.3) { !FileManager.default.fileExists(atPath: environment) })
               recorded.mutate { $0.append(group) }
             })),
         events: HarnessTestSupport.makeEvents())
@@ -53,7 +53,7 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(try HarnessTestSupport.readJSON(atPath: environment)["MARK"]?.stringValue, "run")
   }
 
-  /// 一時停止しているプロセスは SIGTERM では終わらないので、残ると誰も止められない。
+  /// 一時停止したまま残ると、自分では終わらず、記録も無いので、誰も止められない。
   func testAProcessThatCannotBeRecordedIsStoppedWithoutRunning() throws {
     struct Full: Error {}
     let environment = path("env.json")

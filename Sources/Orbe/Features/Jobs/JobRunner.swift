@@ -68,6 +68,8 @@ final class JobRunner {
   var onWaitEnded: ((ConversationWait) -> Void)?
   /// 実行の終わりを保存したか、記録できなくなってすべての実行を止めた。
   var onRunsEnded: (() -> Void)?
+  /// 人が、強制正常かやり直しで、実行を進め直した。
+  var onRunResumed: ((_ run: UUID) -> Void)?
   /// 起動の内容を決めるスレッド。ログインシェルの PATH を待つことがあるので、同時に始まったコマンドの数だけスレッドを塞がないように、
   /// 1 本にする。
   let launchQueue = DispatchQueue(label: "dev.orbe.jobs.launch", qos: .userInitiated)

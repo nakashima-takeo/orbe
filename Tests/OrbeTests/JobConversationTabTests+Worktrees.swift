@@ -61,8 +61,9 @@ extension JobConversationTabTests {
     XCTAssertEqual(tab.harnessBody?.isDormant, true)
   }
 
-  /// 実行が終わる前にタブを閉じると、作業場は消える。その会話も後から開けて、履歴を読める。つなげないことは、バナーで示す。
-  func testAConversationOfARemovedWorktreeCanStillBeRead() throws {
+  /// 実行が終わる前にタブを閉じると、作業場は消える。その会話を後から開くと、CLI を起動せずに、履歴と続けられない理由を見せる。
+  /// フォルダが戻れば続けられる。
+  func testAConversationOfARemovedWorktreeIsReadableAndContinuesOnceItReturns() throws {
     let gate = try CommandGate()
     let id = try startInWorktree([
       JobRunnerTests.agent("a", "!permission first"),
@@ -80,19 +81,28 @@ extension JobConversationTabTests {
     let worktree = try settledWorktree(of: id)
     XCTAssertEqual(worktree.state, .removed, worktree.note ?? "")
     XCTAssertFalse(FileManager.default.fileExists(atPath: worktree.path))
-    let body = try XCTUnwrap(
-      wc.openFirst(of: runner.conversationsToOpen(of: id))?.tab.harnessBody)
+    let reopened = try XCTUnwrap(wc.openFirst(of: runner.conversationsToOpen(of: id))?.tab)
+    let body = try XCTUnwrap(reopened.harnessBody)
     let stream = try XCTUnwrap(body.hostView.streamModel)
-    pumpMain(
-      until: {
-        if case .formatString(.harnessBannerResumeFailed, _) = stream.displayedBanner?.message {
-          true
-        } else {
-          false
-        }
-      }, timeout: 20, "つなげないことを示さない")
+    pumpMain(until: { body.connectFailure != nil }, timeout: 20, "続けられないことが分からない")
+    XCTAssertEqual(
+      stream.displayedBanner,
+      HarnessStreamBanner(
+        tone: .neutral, isConnecting: false,
+        message: .formatString(
+          .harnessBannerSavedFolderMissing,
+          HarnessSettingsContext.abbreviateHomePath(worktree.path)),
+        primaryAction: .reconnect, secondaryActions: []))
     XCTAssertFalse(stream.displayedItems.isEmpty, "履歴は読める")
     XCTAssertFalse(stream.canCompose)
+
+    try FileManager.default.createDirectory(
+      atPath: worktree.path, withIntermediateDirectories: true)
+    wc.retryHarnessConnect(for: reopened)
+
+    XCTAssertEqual(try tabHub(of: body).cwd, worktree.path)
+    XCTAssertNil(stream.displayedBanner)
+    XCTAssertTrue(stream.canCompose)
   }
 
   /// ワークスペースのフォルダをリポジトリにして、`steps` を、必ず消す設定の作業場で動かす。

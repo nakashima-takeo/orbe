@@ -30,7 +30,7 @@ extension JobRunnerTests {
       let id = try start("parent")
       let hub = try conversation()
       awaitStatus(.waitingInput, id)
-      XCTAssertEqual(runner.longestWaitNotice?.name, failed.isEmpty ? nil : "parent", notify)
+      XCTAssertEqual(runner.waitNotices.first?.name, failed.isEmpty ? nil : "parent", notify)
       try allow(hub)
       XCTAssertEqual(try ended(id).status, .failed)
       XCTAssertEqual(noticed.take(), failed, notify)
@@ -67,20 +67,20 @@ extension JobRunnerTests {
     try unblockSaving()
     try pass(10, "保存のやり直し")
     pumpMain(until: { noticed.notices.count == 1 }, "1 回目を知らせない")
-    let first = try XCTUnwrap(runner.longestWaitNotice?.wait)
+    let first = try XCTUnwrap(runner.waitNotices.first?.wait)
 
     try allow(hub)
 
     pumpMain(until: { noticed.notices.count == 2 }, "2 回目を知らせない")
     XCTAssertEqual(endedWaits, [first])
-    let second = try XCTUnwrap(runner.longestWaitNotice?.wait)
+    let second = try XCTUnwrap(runner.waitNotices.first?.wait)
     XCTAssertNotEqual(second, first)
 
     try blockSaving()
     try allow(hub)
     pumpMain(until: { runner.conversations.isEmpty }, timeout: 20, "会話が終わらない")
     XCTAssertEqual(endedWaits, [first, second])
-    XCTAssertNil(runner.longestWaitNotice)
+    XCTAssertNil(runner.waitNotices.first)
     XCTAssertEqual(noticed.take(), ["確認待ち job", "確認待ち job"], "保存できていない結果を知らせた")
     try unblockSaving()
     try pass(10, "保存のやり直し")
@@ -109,6 +109,8 @@ extension JobRunnerTests {
     awaitStatus(.waitingInput, queued)
 
     XCTAssertEqual(try stored(interrupted).status, .cancelled)
+    XCTAssertNotNil(
+      try stored(interrupted).steps["a"]?.state.result?.conversation, "中断したステップの会話が残らない")
     XCTAssertEqual(before.notices + after.notices, ["確認待ち asking"])
   }
 
@@ -129,7 +131,7 @@ extension JobRunnerTests {
     }
     let id = try start("job")
     pumpMain(
-      until: { runner.longestWaitNotice != nil && runner.runs[id]?.statuses["failed"] == .failed },
+      until: { runner.waitNotices.first != nil && runner.runs[id]?.statuses["failed"] == .failed },
       timeout: 20, "前提: 確認待ちと失敗がそろう")
 
     XCTAssertEqual(try steps(), ["waiting", "failed", "done"])
@@ -140,6 +142,64 @@ extension JobRunnerTests {
     XCTAssertEqual(try steps(), ["failed", "waiting", "done"])
     XCTAssertEqual(try steps("s"), ["waiting"])
     XCTAssertThrowsError(try steps("none"))
+  }
+
+  /// 確認待ちが 2 つあるときは、受け付けた順ではなく、待ち始めた順に並べる。
+  func testTheLongestWaitComesFirst() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    try register(
+      "job",
+      steps: [
+        Self.agent("again", "!permission first\n!permission second"),
+        Self.agent("longest", "!permission deploy"),
+      ])
+    let id = try start("job")
+    pumpMain(until: { runner.waitNotices.count == 2 }, timeout: 20, "前提: 確認待ちがそろう")
+    let again = try XCTUnwrap(runner.conversations.first)
+    XCTAssertEqual(again.address.step, "again", "前提: 先に受け付けている")
+    let first = again.wait
+
+    try allow(XCTUnwrap(again.hub))
+    pumpMain(
+      until: { again.wait != nil && again.wait != first && runner.waitNotices.count == 2 },
+      timeout: 20, "前提: もう一度確認待ちになる")
+
+    XCTAssertEqual(
+      try runner.conversationsToOpen(of: id).map(\.step.step), ["longest", "again"])
+    XCTAssertEqual(
+      runner.waitNotices.map(\.wait),
+      ["longest", "again"].map { step in
+        runner.conversations.first { $0.address.step == step }?.wait
+      })
+  }
+
+  /// 成功で完了した実行では、許した失敗の会話を先に開かない。失敗した実行と、ステップを指定したときは先に開く。
+  func testAnAllowedFailureDoesNotComeFirstInACompletedRun() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    let last = Self.agent("last", "!say x", ["dependsOn": ["allowed"], "on": "failed"])
+    let steps = [Self.agent("allowed", "!stop refusal", ["allowFailure": true]), last]
+    try register("child", steps: steps)
+    try register("completed", steps: steps)
+    try register(
+      "failed", steps: steps + [Self.shell("c", "false", ["dependsOn": ["last"]])])
+    try register(
+      "parent",
+      steps: [
+        Self.subjob("s", "failed", ["allowFailure": true]),
+        Self.subjob("t", "child", ["dependsOn": ["s"], "on": "failed"]),
+      ])
+    func opened(_ job: String, step: String? = nil) throws -> [String] {
+      let run = try ended(start(job))
+      XCTAssertEqual(run.status, job == "failed" ? .failed : .succeeded, job)
+      return try runner.conversationsToOpen(of: run.id, step: step).map(\.step.step)
+    }
+
+    XCTAssertEqual(try opened("completed"), ["last", "allowed"])
+    XCTAssertEqual(try opened("failed"), ["allowed", "last"])
+    XCTAssertEqual(try opened("parent"), ["last", "allowed", "last", "allowed"])
+    XCTAssertEqual(try opened("parent", step: "s"), ["allowed", "last"])
   }
 
   private func allow(_ hub: HarnessHub) throws {

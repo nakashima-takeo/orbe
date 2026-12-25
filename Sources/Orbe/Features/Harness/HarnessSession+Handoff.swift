@@ -73,6 +73,7 @@ extension HarnessSession {
     host: HarnessSessionHost,
     request: HandoffRequest
   ) throws -> PreparedHandoff {
+    try Self.requireFolder(host.cwd)
     let targetKind = request.targetKind
     let roleDef = try resolveRoleForConnect(host: host, resumed: true)
     let command = try host.adapterLauncher(targetKind)
@@ -82,8 +83,7 @@ extension HarnessSession {
     let basePrompt = host.contextProvider.composeSystemPrompt(
       kind: targetKind,
       session: .forSession(isRoot: isRoot, role: roleDef, canSpawnAgent: canSpawnChildByDepth))
-    let systemPrompt =
-      request.handoffBlock.map { basePrompt.isEmpty ? $0 : basePrompt + "\n\n" + $0 } ?? basePrompt
+    let systemPrompt = Self.systemPrompt(basePrompt, handoffBlock: request.handoffBlock)
     let externalMCP = Self.resolveExternalMCPServers(host: host, command: command)
     let approvalPolicy = host.approvalPolicy
     let options = HarnessACPStartOptions(
@@ -111,6 +111,11 @@ extension HarnessSession {
       excludedMCPServers: externalMCP.excluded)
     inFlightHandoff = InFlightHandoff(prepared: prepared)
     return prepared
+  }
+
+  static func systemPrompt(_ base: String, handoffBlock: String?) -> String {
+    guard let handoffBlock else { return base }
+    return base.isEmpty ? handoffBlock : base + "\n\n" + handoffBlock
   }
 
   /// 主接続を新接続へ同一ターン内で差し替え、旧世代のモデル・選択肢・進行中表示を掃き出して旧接続を裏で切断する。

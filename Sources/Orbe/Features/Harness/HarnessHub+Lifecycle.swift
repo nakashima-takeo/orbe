@@ -121,22 +121,22 @@ extension HarnessHub {
     hub.inquiryQueue.restoreQuestionSequence(maxQuestionSeq)
 
     for savedSession in saved.sessions {
-      let parent = savedSession.parentId.flatMap { hub.sessionById[$0] }
       let roleIdentity = makeRoleIdentity(role: savedSession.role, source: savedSession.roleSource)
       let restoredModel =
         savedSession.parentId == nil ? (options.model ?? savedSession.model) : savedSession.model
+      let modelMode = options.modelMode(of: savedSession)
       let session = HarnessSession(
         config: .init(
           id: savedSession.id,
           seq: savedSession.seq,
           kind: savedSession.kind,
-          parent: parent,
+          parent: savedSession.parentId.flatMap { hub.sessionById[$0] },
           roleIdentity: roleIdentity,
-          requestedInitialModel: nil,
-          requestedInitialModelMode: .fallbackToCurrent,
+          requestedInitialModel: restoredModel,
+          requestedInitialModelMode: modelMode,
           restoredModel: restoredModel,
-          resumedModelMode: options.modelMode(of: savedSession),
-          restoredAgentSessionId: savedSession.agentSessionId,
+          resumedModelMode: modelMode,
+          restoredAgentSessionId: isUnprompted(savedSession) ? nil : savedSession.agentSessionId,
           restoredEntries: savedSession.entries,
           initialRoleDefinition: nil,
           autoFallbackDisabled: savedSession.autoFallbackDisabled
@@ -165,6 +165,20 @@ extension HarnessHub {
     pendingClearClosure = true
     flushDatabaseIfReady()
     notify(.sessionsChanged)
+  }
+
+  /// 親の今の CLI が、まだ指示を受け取っていないか。受け取るまでは CLI に記録が無く、再開できない。
+  private static func isUnprompted(_ session: HarnessSavedSession) -> Bool {
+    guard session.parentId == nil else { return false }
+    for entry in session.entries.reversed() {
+      switch entry {
+      case .delivered: return false
+      // 自動の引き継ぎは、続けて新しい CLI へ指示を送る。
+      case .parentHandoff(let handoff): return handoff.trigger == .manual
+      default: continue
+      }
+    }
+    return true
   }
 
   private static func makeRoleIdentity(

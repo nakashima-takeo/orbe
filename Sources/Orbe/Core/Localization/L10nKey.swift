@@ -1322,6 +1322,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case menubarJobWaiting
   case menubarJobFailed
   case menubarJobDone
+  case menubarJobOthers
   case settingsGlobalCmdTapLabel
   case settingsGlobalCmdTapGranted
   case settingsGlobalCmdTapDenied
@@ -1434,9 +1435,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessBannerAwaitingJob
   case harnessBannerAdapterMissingAll
   case harnessBannerAdapterMissingKind
+  case harnessBannerSavedFolderMissing
   case harnessBannerResumeFailed
   case harnessBannerFatal
   case harnessBannerFreshConnectFailed
+  case harnessBannerFreshFolderMissing
   case harnessBannerFallbackExhausted
   case harnessBannerFallbackExhaustedRecovery
   case harnessBannerFallbackAdapterOnly

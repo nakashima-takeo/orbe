@@ -1,5 +1,4 @@
 import OrbeJobCore
-import OrbeSound
 import OrbeTestSupport
 import XCTest
 
@@ -64,6 +63,7 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertEqual(wc.current.tabs.count, others.count + 1, "同じ会話のタブは 1 枚")
     XCTAssertTrue(wc.visibleTab === tab)
     XCTAssertEqual(tab.agentState, "waiting", "タブ自身の印は出す")
+    wc.flushChrome()
     XCTAssertEqual(wc.attentionStore.rows, [])
     XCTAssertEqual(AgentRollup.grandTotal(of: wc.workspaces), [:])
     let (dock, inquiry) = try inquiryDock(of: tab)
@@ -233,7 +233,46 @@ final class JobConversationTabTests: OrbeTestCase {
 
     XCTAssertEqual(try runner.store.run(id)?.run.get().status, .failed)
     XCTAssertNil(body.draftConfig, "空の下書きになった")
+    let hub = try tabHub(of: body)
+    XCTAssertEqual(hub.owner, .tab)
+    let connections = hub.entries(forSession: "s1").compactMap { entry in
+      if case .connected(let info) = entry { info } else { nil }
+    }
+    XCTAssertEqual(connections.map(\.resumed), [false, false], "CLI に記録の無いセッションは再開できない")
+    XCTAssertEqual(connections.map(\.model), ["fake-small", "fake-small"])
+  }
+
+  /// 独立したステップが動いている間にやり直すと、前の会話のタブは、実行が終わるのを待たずに持ち主になる。
+  func testARerunReleasesThePreviousConversationWhileTheRunGoesOn() throws {
+    let gate = try CommandGate()
+    let id = try start(steps: [
+      JobRunnerTests.agent("a", "!say 1"), JobRunnerTests.shell("wait", gate.wait),
+    ])
+    pumpMain(
+      until: { runner.runs[id]?.steps["a"]?.status == .succeeded }, timeout: 20, "前のステップが終わらない")
+    let body = try XCTUnwrap(
+      wc.openFirst(of: runner.conversationsToOpen(of: id))?.tab.harnessBody)
+    XCTAssertTrue(body.isAwaitingJob, "\(body.binding)")
+
+    _ = try runner.rerun(id, from: ["a"])
+
     XCTAssertEqual(try tabHub(of: body).owner, .tab)
+    XCTAssertNotNil(runner.runs[id], "前提: 実行は続いている")
+    try gate.open()
+    try awaitRun(id)
+  }
+
+  /// 会話 DB が使えなくなっても、ジョブが動かしている会話は開けて、答えられる。
+  func testAWaitingConversationIsAnsweredWithoutTheConversationDatabase() throws {
+    let id = try start("!permission deploy")
+    let notice = try XCTUnwrap(awaitJobPill().jobNotice)
+    wc.harnessConversationStore.close()
+
+    wc.openConversation(of: notice)
+    try allow(in: XCTUnwrap(wc.visibleTab?.harnessBody))
+
+    try awaitRun(id)
+    XCTAssertEqual(try runner.store.run(id)?.run.get().status, .succeeded)
   }
 
   /// Orbe の起動の直後は、会話を使う実行が残っているかが分かるまで、タブからつながない。
@@ -295,45 +334,6 @@ final class JobConversationTabTests: OrbeTestCase {
     try awaitRun(id)
     pumpMain(until: { counts() == [2] }, "終わった実行の会話を数えない")
   }
-
-  /// 見落とした確認待ちは、その会話のタブを見ておらず、その知らせが出てもいないときだけ、音を鳴らさず再び知らせる。
-  func testAMissedWaitIsShownAgain() throws {
-    _ = try start("!permission deploy")
-    let transient = try awaitJobPill()
-    let notice = try XCTUnwrap(transient.jobNotice)
-
-    wc.remindOfJobWait()
-    XCTAssertEqual(wc.attentionStore.transient?.arrivedAt, transient.arrivedAt, "出ている間は替えない")
-
-    wc.attentionStore.transient = nil
-    wc.remindOfJobWait()
-    XCTAssertEqual(wc.attentionStore.transient?.jobNotice, notice)
-    XCTAssertEqual(try playedSounds(), [.waiting])
-
-    wc.openConversation(of: notice)
-    wc.attentionStore.transient = nil
-    wc.remindOfJobWait()
-    XCTAssertNil(wc.attentionStore.transient, "会話のタブを見ている")
-  }
-
-  /// 会話のタブを開いていても、知らせるのはジョブだけ。タブの状態の変化としては知らせず、確認待ちも結果も 1 回ずつになる。
-  func testAnOpenTabDoesNotRepeatTheNotices() throws {
-    let id = try start("!permission first\n!permission second\n!stop refusal")
-    let first = try XCTUnwrap(awaitJobPill().jobNotice)
-    wc.openConversation(of: first)
-    let body = try XCTUnwrap(wc.visibleTab?.harnessBody)
-    _ = wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: TestScratch.caseDir.path)
-    wc.attentionStore.transient = nil
-
-    try allow(in: body)
-    XCTAssertNotEqual(try awaitJobPill().jobNotice, first)
-    XCTAssertEqual(wc.attentionStore.rows, [])
-    try allow(in: body)
-    _ = try tabHub(of: body)
-
-    XCTAssertEqual(wc.attentionStore.transient?.jobNotice?.event, .failed(run: id))
-    XCTAssertEqual(try playedSounds(), [.waiting, .waiting, .done])
-  }
 }
 
 extension JobConversationTabTests {
@@ -348,15 +348,17 @@ extension JobConversationTabTests {
   /// 運転中のジョブ DB を直に書き換える。
   private func execute(_ sql: String) throws { try runner.store.perform { try $0.db.exec(sql) } }
 
-  private func start(_ prompt: String) throws -> UUID {
-    try start(steps: [JobRunnerTests.agent("a", prompt)])
+  func start(_ prompt: String, job: String = "job") throws -> UUID {
+    try start(steps: [JobRunnerTests.agent("a", prompt)], job: job)
   }
 
-  func start(_ fields: JobFields = [:], steps: [JobFields]) throws -> UUID {
+  func start(
+    _ fields: JobFields = [:], steps: [JobFields], job: String = "job"
+  ) throws -> UUID {
     let workspace = wc.current.id
-    let definition = try JobStoreTests.define("job", fields, steps: steps)
+    let definition = try JobStoreTests.define(job, fields, steps: steps)
     _ = try runner.setJob(definition, in: workspace, basedOn: nil)
-    return try runner.start(JobKey(workspace: workspace, id: "job"), params: [:])
+    return try runner.start(JobKey(workspace: workspace, id: job), params: [:])
   }
 
   func awaitRun(_ id: UUID) throws {
@@ -386,10 +388,6 @@ extension JobConversationTabTests {
     let dock = try XCTUnwrap(tab.harnessBody?.hostView.streamModel?.inquiryDock)
     pumpMain(until: { dock.activeInquiryId != nil }, "確認カードが出ない")
     return (dock, try XCTUnwrap(dock.activeInquiryId))
-  }
-
-  private func playedSounds() throws -> [AgentSoundEvent] {
-    try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake).played.map(\.event)
   }
 
   func awaitJobPill() throws -> AttentionStore.Transient {

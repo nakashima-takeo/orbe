@@ -78,17 +78,18 @@ extension DesignGallerySnapshotTests {
     .background(Color.theme.bgBase)
   }
 
-  /// ジョブの知らせ（確認待ち・失敗・完了）と、長いジョブ名。最後の 1 本は、見比べるためのエージェントの知らせ。
+  /// ジョブの知らせ（確認待ち・失敗・完了）と、長いジョブ名と、出し直した失敗。最後の 1 本は、見比べるためのエージェントの知らせ。
   private func menuBarJobStrip(_ language: Language) -> some View {
     let localization = LocalizationStore(language: language)
     let run = UUID()
     let wait = ConversationWait(conversation: UUID(), since: TimerClock.uptime.now())
     func job(
-      _ name: String, _ event: JobNotice.Event, _ status: L10nKey
+      _ name: String, _ event: JobNotice.Event, _ status: L10nKey, others: Int? = nil
     ) -> AttentionStore.TransientContent {
       .job(
         JobNotice(job: JobKey(workspace: UUID(), id: "job"), name: name, event: event),
-        status: localization.string(status))
+        status: localization.string(status),
+        others: others.map { localization.format(.menubarJobOthers, $0) })
     }
     let agent = AttentionRow(
       tabId: 9301, workspaceName: "orbe-core", tabTitle: "emit API 移行", state: "waiting",
@@ -100,6 +101,10 @@ extension DesignGallerySnapshotTests {
       job(
         "リリースノートの下書きと依存パッケージの更新確認と公開前の点検をまとめて行うジョブ",
         .waitingInput(run: run, wait), .menubarJobWaiting),
+      job("nightly-review", .failed(run: run), .menubarJobFailed, others: 2),
+      job(
+        "リリースノートの下書きと依存パッケージの更新確認と公開前の点検をまとめて行うジョブ", .failed(run: run),
+        .menubarJobFailed, others: 143),
       .tab(agent),
     ]
     let stores = contents.map { content -> AttentionStore in
@@ -139,7 +144,7 @@ extension DesignGallerySnapshotTests {
       name: "menubar_states.png", dir: dir)
     for language in [Language.ja, .en] {
       try writePNG(
-        menuBarJobStrip(language), size: NSSize(width: 420, height: 240),
+        menuBarJobStrip(language), size: NSSize(width: 420, height: 300),
         name: "menubar_jobs_\(language.rawValue).png", dir: dir)
     }
 

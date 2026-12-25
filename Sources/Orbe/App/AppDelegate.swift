@@ -59,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     installMainMenu()
     windowController.window.bringToFront()
     ControlServer.shared.start(target: windowController)  // 外部 → Orbe 制御チャネル
-    // メニューバー投影（Attention の件数・状態変化の一過性表示・ドロップダウン）。
+    // メニューバー投影（Attention の件数・状態変化とジョブの知らせの一過性表示・ドロップダウン）。
     menuBarController = MenuBarController(
       store: windowController.attentionStore, windowController: windowController,
       localization: windowController.localization)
@@ -78,8 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     syncGlobalCmdTapMonitor()
     NSWorkspace.shared.notificationCenter.addObserver(
-      self, selector: #selector(remindOfJobWait), name: NSWorkspace.didWakeNotification, object: nil
-    )
+      self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
     windowController.pruneUnusedHarnessAdaptersOnLaunch()
   }
 
@@ -105,13 +104,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// プロセス再起動まで効かないことがある——誘導文言に再起動の注記がある）。
   func applicationDidBecomeActive(_ notification: Notification) {
     syncGlobalCmdTapMonitor()
-    remindOfJobWait()
+    remindOfJobs(isFrontmost: true)
   }
+
+  @objc private func didWake() { remindOfJobs(isFrontmost: false) }
 
   /// ピルのクリックで前面になったときに、クリックで開いた会話を知らせ直さないように、
   /// クリックの処理が済んでから調べる。
-  @objc private func remindOfJobWait() {
-    DispatchQueue.main.async { [weak self] in self?.windowController?.remindOfJobWait() }
+  private func remindOfJobs(isFrontmost: Bool) {
+    DispatchQueue.main.async { [weak self] in
+      self?.windowController?.remindOfJobs(isFrontmost: isFrontmost)
+    }
   }
 
   private func syncGlobalCmdTapMonitor() {
