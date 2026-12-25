@@ -92,6 +92,7 @@ extension WindowController {
     let (draft, inspection) = makeInitialDraft(for: ws)
     let tab = wire(
       WorkspaceTab(
+        id: tabIds.next(),
         harnessConversationId: conversationId,
         cwd: initialCwd,
         group: group(for: initialCwd, in: ws),
@@ -115,6 +116,7 @@ extension WindowController {
     else { return nil }
     let ws = workspaces[index]
     let tab = makeDormantHarnessTab(
+      id: tabIds.next(),
       conversationId: conversationId,
       cwd: cwd,
       explicitTitle: explicitTitle,
@@ -131,7 +133,9 @@ extension WindowController {
     return TabRef(workspaceIndex: index, tab: tab)
   }
 
+  // swiftlint:disable:next function_parameter_count
   func makeDormantHarnessTab(
+    id: Int,
     conversationId: UUID,
     cwd: String,
     explicitTitle: String?,
@@ -140,6 +144,7 @@ extension WindowController {
   ) -> WorkspaceTab {
     weak var weakTab: WorkspaceTab?
     let tab = WorkspaceTab(
+      id: id,
       harnessConversationId: conversationId,
       cwd: cwd,
       group: group,

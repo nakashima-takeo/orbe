@@ -16,6 +16,7 @@ extension WindowController {
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
     let (draft, inspection) = makeInitialDraft(for: ws)
     let tab = WorkspaceTab(
+      id: tabIds.next(),
       harnessConversationId: conversationId,
       cwd: initialCwd,
       group: group(for: initialCwd, in: ws),

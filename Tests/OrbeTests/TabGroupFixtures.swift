@@ -29,7 +29,7 @@ extension WorkspaceTab {
 
   static func alone(cwd: String, editorSurfaces: EditorSurfaces = .shared) -> WorkspaceTab {
     let group = TabGroup(key: GitWorktreeRoot.root(of: cwd), editorSurfaces: editorSurfaces)
-    let tab = WorkspaceTab(cwd: cwd, group: group)
+    let tab = WorkspaceTab(id: TestTabIds.next(), cwd: cwd, group: group)
     group.view.add(face: tab.tabFace)
     group.view.show(face: tab.tabFace)
     return tab
@@ -45,6 +45,7 @@ extension WorkspaceTab {
   ) -> WorkspaceTab {
     let group = TabGroup(key: GitWorktreeRoot.root(of: cwd), editorSurfaces: editorSurfaces)
     let tab = WorkspaceTab(
+      id: TestTabIds.next(),
       harnessConversationId: conversationId,
       cwd: cwd,
       group: group,
@@ -59,6 +60,7 @@ extension WorkspaceTab {
 
   static func alone(restoring state: TabState, resumeSpawn: @escaping ResumeSpawn) -> WorkspaceTab {
     WorkspaceTab(
+      id: state.id ?? TestTabIds.next(),
       restoringTerminalCwd: state.cwd,
       agent: state.agent,
       explicitTitle: state.explicitTitle,

@@ -108,7 +108,7 @@
       let group = TabGroup(
         key: GitWorktreeRoot.root(of: dir.path),
         editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-      let tab = WorkspaceTab(cwd: dir.path, group: group)
+      let tab = WorkspaceTab(id: 1, cwd: dir.path, group: group)
       group.view.add(face: tab.tabFace)
       group.view.show(face: tab.tabFace)
       group.editor.selectScreen(.files)

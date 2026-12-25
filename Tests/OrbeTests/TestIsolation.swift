@@ -51,6 +51,27 @@ extension OrbeTestCase {
   func jobsFolder() throws -> URL { try XCTUnwrap(JobStore.folder) }
 }
 
+enum TestTabIds {
+  private static let idsPerCase = 10_000
+  private nonisolated(unsafe) static var lastStandalone = 1_000_000
+  private nonisolated(unsafe) static var lastReserved = 1_000_000_000
+
+  static func next() -> Int {
+    lastStandalone += 1
+    return lastStandalone
+  }
+
+  static func reserveCase(in dir: URL) {
+    do {
+      try Data(#"{"last":\#(lastReserved)}"#.utf8)
+        .write(to: dir.appendingPathComponent("tab-ids.json"))
+    } catch {
+      fatalError("タブ番号の開始値を書けない: \(error)")
+    }
+    lastReserved += idsPerCase
+  }
+}
+
 enum TestIsolation {
   private(set) nonisolated(unsafe) static var stateDir: URL!
 
@@ -149,6 +170,7 @@ enum TestIsolation {
     let dir = TestScratch.caseDir
 
     WorkspacePersistence.fileURLOverride = dir.appendingPathComponent("workspaces.json")
+    TestTabIds.reserveCase(in: dir)
     SettingsPersistence.fileURLOverride = dir.appendingPathComponent("settings.json")
     AppStatePersistence.fileURLOverride = dir.appendingPathComponent("app-state.json")
     GuiConfig.fileURLOverride = dir.appendingPathComponent("gui.conf")

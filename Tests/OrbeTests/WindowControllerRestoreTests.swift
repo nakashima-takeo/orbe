@@ -33,7 +33,7 @@ final class WindowControllerRestoreTests: OrbeTestCase {
   private func homeWorkspace() -> WorkspaceState {
     WorkspaceState(
       name: "Home", rootPath: HomeFolder.url.path, activeTab: 0,
-      tabs: [TabState(cwd: "/work/home", agent: nil, explicitTitle: "home")])
+      tabs: [.terminal(cwd: "/work/home", explicitTitle: "home", id: TestTabIds.next())])
   }
 
   private func launch(
@@ -57,11 +57,11 @@ final class WindowControllerRestoreTests: OrbeTestCase {
         WorkspaceState(
           name: "loaded", rootPath: "/tmp/loaded", activeTab: 1,
           tabs: [
-            TabState(cwd: "/work/api", agent: nil, explicitTitle: "api"),
-            TabState(
+            .terminal(cwd: "/work/api", explicitTitle: "api", id: TestTabIds.next()),
+            .terminal(
               cwd: "/work/web",
-              agent: AgentSession(command: "claude", sessionId: "web-1"), explicitTitle: nil),
-            TabState(cwd: "/work/docs", agent: nil, explicitTitle: nil),
+              agent: AgentSession(command: "claude", sessionId: "web-1"), id: TestTabIds.next()),
+            .terminal(cwd: "/work/docs", id: TestTabIds.next()),
           ],
           lastUsedAt: stampFront, settingsOverride: overrideLayer(),
           lastWorktreeBase: "origin/release/0.8"),
@@ -92,12 +92,12 @@ final class WindowControllerRestoreTests: OrbeTestCase {
       workspaces: [
         WorkspaceState(
           name: "background", rootPath: "/tmp/bg", activeTab: 0,
-          tabs: [TabState(cwd: "/work/bg", agent: nil, explicitTitle: "bg")],
+          tabs: [.terminal(cwd: "/work/bg", explicitTitle: "bg", id: TestTabIds.next())],
           lastUsedAt: stampBackground),
         WorkspaceState(
           name: "front", rootPath: userHome, activeTab: 0,
           tabs: [
-            TabState(cwd: userHome, agent: nil, explicitTitle: "front")
+            .terminal(cwd: userHome, explicitTitle: "front", id: TestTabIds.next())
           ],
           lastUsedAt: stampFront, settingsOverride: overrideLayer()),
         home,

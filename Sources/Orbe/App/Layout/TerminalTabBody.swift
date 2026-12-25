@@ -123,7 +123,8 @@ final class TerminalTabBody {
     .terminal(
       cwd: cwd,
       agent: agentSlot.session.flatMap { $0.sessionId != nil ? $0 : nil },
-      explicitTitle: explicitTitle)
+      explicitTitle: explicitTitle,
+      id: tabId)
   }
 
   private func identity(of slot: AgentSlot) -> SessionEvent.Agent? {

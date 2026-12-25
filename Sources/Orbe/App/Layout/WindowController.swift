@@ -8,6 +8,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   let model: AppShellModel
   private let hostingView: ChromeHostingView
   let store: SessionStore
+  let tabIds: TabIdSequence
   let harnessRuntime: HarnessRuntime
   let harnessResumeConnector: HarnessResumeConnector?
   weak var pendingAdapterRetryTab: WorkspaceTab?
@@ -68,6 +69,10 @@ final class WindowController: NSObject, NSWindowDelegate {
     self.window = window
     self.harnessResumeConnector = harnessResumeConnector
     let persistedOutcome = WorkspacePersistence.loadOutcome()
+    tabIds = TabIdSequence(
+      file: WorkspacePersistence.fileURL?.deletingLastPathComponent()
+        .appendingPathComponent("tab-ids.json"),
+      continuing: persistedOutcome.file)
     harnessRuntime = MainActor.assumeIsolated { HarnessRuntime.open(for: persistedOutcome) }
     let statusModel = StatusRowModel()
     self.statusModel = statusModel
@@ -94,7 +99,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     wireChromeCallbacks()
 
     HomeFolder.ensureDirectory()
-    if case .loaded(let file) = persistedOutcome {
+    if let file = persistedOutcome.file {
       restore(from: file)
     } else {
       let home = FileManager.default.homeDirectoryForCurrentUser.path

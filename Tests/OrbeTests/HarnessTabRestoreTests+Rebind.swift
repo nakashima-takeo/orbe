@@ -91,6 +91,8 @@ extension HarnessTabRestoreTests {
   func testSelectingDormantHarnessMapsMissingCorruptAndDatabaseUnavailable() throws {
     let dir = try makeDir("errors")
     let (missingId, corruptId, lockedId) = (UUID(), UUID(), UUID())
+    let corruptState = TabState.harness(
+      cwd: dir, conversationId: corruptId, explicitTitle: "keep-me", id: TestTabIds.next())
     do {
       let store = HarnessConversationStore.open(pruneOnOpen: false)
       defer { store.close() }
@@ -106,7 +108,7 @@ extension HarnessTabRestoreTests {
       tabs: [
         .terminal(cwd: dir),
         .harness(cwd: dir, conversationId: missingId),
-        .harness(cwd: dir, conversationId: corruptId, explicitTitle: "keep-me"),
+        corruptState,
       ])
 
     do {
@@ -127,8 +129,7 @@ extension HarnessTabRestoreTests {
       wc.flushSave()
       let saved = try XCTUnwrap(WorkspacePersistence.load())
       XCTAssertEqual(
-        saved.workspaces[0].tabs[2],
-        .harness(cwd: dir, conversationId: corruptId, explicitTitle: "keep-me"),
+        saved.workspaces[0].tabs[2], corruptState,
         ".unavailable でも保存時に TabState を失わない")
     }
 
