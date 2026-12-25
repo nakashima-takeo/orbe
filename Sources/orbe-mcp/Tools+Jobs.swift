@@ -7,7 +7,9 @@ private let jobFilterProp = strProp("このジョブに絞る（workspaceId も�
 private let runProp = strProp("実行の ID")
 private let triggerProp = strProp("予定のきっかけの ID")
 private let scheduledAtProp = strProp("元の予定日時（job_plan_list の scheduledAt）")
-private let versionProp = intProp("書き換えの元にした版。省くと新規登録")
+private let versionProp = intProp(
+  "書き換えの元にした版（version）。省くと新規登録になり、同じ ID か名前のものが既にあれば拒否する。"
+    + "今の版と違うときも拒否する")
 private let jobDefinitionProp = objectProp("ジョブの定義（JSON のオブジェクト。文字列にしない）")
 
 private let jobDefinitionTools: [[String: Any]] = [
@@ -68,8 +70,7 @@ private let jobDefinitionTools: [[String: Any]] = [
     (
       "description",
       "ジョブを登録するか、書き換える。登録すると有効になり、予定やできごとで自動で起動する。"
-        + "誤りがあれば何も変えず、「場所: 理由」ですべて返す。同じ ID があるのに version を省くか、"
-        + "version が今の版と違えば拒否する。書き方は job_guide。"
+        + "誤りがあれば何も変えず、「場所: 理由」ですべて返す。書き方は job_guide。"
     ),
     (
       "inputSchema",
@@ -137,7 +138,8 @@ private let plannedRunTools: [[String: Any]] = [
     (
       "description",
       "これから起動する予定の回を、起動日時の順に列挙する（workspaceId を省けば全 workspace）。"
-        + "状態は planned・held（保留）・skipped（スキップ）・started（先行起動した）。"
+        + "1 件ごとに workspaceId・jobId・triggerId・scheduledAt（元の予定日時）・startsAt（起動日時）・status を返す。"
+        + "status は planned・held（保留）・skipped（スキップ）・started（先行起動した）。"
     ),
     (
       "inputSchema",
@@ -305,7 +307,8 @@ private let jobResourceTools: [[String: Any]] = [
     ("name", "calendar_set"),
     (
       "description",
-      "カレンダーを登録するか、書き換える。使っているジョブの予定も変わる。書き方は job_guide。"
+      "カレンダーを登録するか、書き換える（calendar_list の version を渡す）。使っているジョブの予定も変わる。"
+        + "書き方は job_guide。"
     ),
     (
       "inputSchema",
@@ -337,7 +340,8 @@ private let jobResourceTools: [[String: Any]] = [
     ("name", "job_resource_set"),
     (
       "description",
-      "リソースの容量（同時に使える数）を登録するか、書き換える。登録しないリソースの容量は 1。"
+      "リソースの容量（同時に使える数）を登録するか、書き換える（job_resource_list の version を渡す）。"
+        + "登録しないリソースの容量は 1。"
     ),
     (
       "inputSchema",

@@ -56,14 +56,19 @@ enum JobGuide {
     で呼ばれたときは、呼ぶ側と同じ場所）。
     コードを変えるジョブは、location を {"kind":"worktree","base":"origin/main"} \#
     にする（専用の git worktree と新しいブランチで動き、人の作業中のファイルに触れない）。
-    base は origin/main ならリモートの最新、main ならローカルのブランチで、省くとリポジトリの既定のブランチ。
+    base は origin/main ならリモートの最新、main ならローカルのブランチ。fetch に失敗すると、\#
+    前に fetch した内容から作る。
+    base を省くと、origin/HEAD の指すリモートのブランチの最新。origin/HEAD が無ければローカルの main。
     cleanup は removeOnSuccess（省略時）・removeAlways・keep。
     worktree にあるのはコミット済みの内容だけなので、依存の取得は最初のステップで行う。
     concurrency は、前の実行が終わらないうちの起動の扱い。{"kind":"skip"}（省略時。\#
     見送る）・queue（順番を待つ）・cancelPrevious（前を中断する）・{"kind":"parallel","limit":3}。
     resources はリソース名の配列。同じ名前を使うものは、job_resource_set の容量（未登録なら 1）\#
     までしか同時に動かない。
+    resources は、ジョブに書くと実行の始まりから終わりまで、ステップに書くとそのステップの間だけ確保する。\#
+    両方に書くなら、ステップの分をジョブの分に含める。
     waitTimeoutSeconds は、順番かリソースの空きを待つ時間の上限。過ぎると失敗になる。省くと上限なし。
+    waitTimeoutSeconds は、ステップがリソースを待つ時間にも効く。過ぎるとそのステップの失敗になる。
     notify は onFailure（省略時）・waitingOnly・always・none。
     harness は、エージェントのステップの既定 {approvalPolicy, interactionPolicy, \#
     interactionTimeoutSeconds}。
@@ -77,15 +82,20 @@ enum JobGuide {
     dependsOn を書かないステップは、配列の順によらず同時に始まる。
     on は、先行ステップがどう終わったら始めるか。succeeded（省略時）・failed・any（成功か失敗）。\#
     合わなければ、そのステップと後続はスキップになる。
+    失敗したときに動かすステップには "on": "failed" と書く。先行ステップの allowFailure は要らない。
     join は all（省略時）・any・allSettled（スキップも含めて全部終わったら。on は書けない）。
     timeoutSeconds を省くと、command と harness は \#(JobStep.defaultTimeLimitSeconds / 3600) 時間で打ち切る。\#
     subjob は上限なし。
-    失敗したステップがあると、実行全体が失敗になり、利用者に知らせる。失敗を見て直すステップを続けるときは、\#
-    先行ステップに "allowFailure": true を書く。
+    ステップが失敗しても、その後続でないステップは最後まで動く。
+    失敗したステップがあると、実行全体が失敗になり、利用者に知らせる。"allowFailure": true \#
+    のステップの失敗だけは、これに数えない。後続で直せたら実行を成功にするときに書く。
     失敗が無ければ、スキップがあっても実行は成功になる。直せなかったときや判定が否のときは、\#
     0 以外の終了コードで終わるステップを置いて失敗にする。
     kind: command は、command（プログラム名かパス。引数は含めない）と args、または shell（シェルの文字列）\#
     のどちらか一方。ほかに env、cwd、idleTimeoutSeconds、retry {count, delaySeconds}。
+    command は、/ が無ければ PATH から探す。./check.sh のような相対パスは、cwd（無ければ作業フォルダ）\#
+    から見る。
+    cwd の相対パスは、作業フォルダから見る。
     idleTimeoutSeconds は、標準出力にも標準エラーにも何も出ないまま、打ち切るまでの時間。
     retry の count は、最初の 1 回の後に試す回数。0 以外の終了コードと打ち切りを対象にする。
     kind: harness は AI エージェント。prompt が必須。ほかに skill、role、cli（claude・codex・agy）、\#
@@ -107,6 +117,9 @@ enum JobGuide {
     grep や head のように途中で終わってよいパイプは、先頭に set +o pipefail; と書く（終了コード 141 \#
     は pipefail が原因）。
     ; や改行で並べると、前のコマンドが失敗しても止まらないので、止めるときは && でつなぐ。
+    0 以外の終了コードが正常な結果を表すこともあるコマンドは、shell の中で終了コードを受けて、JSON に書く。\#
+    例: git diff --quiet; c=$?; [ $c -le 1 ] && echo "{\"changed\": $c}" と書き、後続の when で \#
+    steps.diff.json.changed == 1 を調べる。
     ログインシェルの PATH は使えるが、シェルの設定ファイルで定義したほかの環境変数は渡らない。\#
     要る値は env に書くか、shell の中で読み込む。
     標準入力は空。
@@ -153,8 +166,9 @@ enum JobGuide {
     json の無いステップの json も、値の無い参照。
     スキップになったステップには status しか無い。無いことがある値には ?? \#
     で代わりを書く（steps.check.json.count ?? 0）。
-    失敗したときに動かすステップは "on": "failed" と書く。on を省いて when に steps.x.status == 'failed' \#
-    と書いた定義は、条件が決して真にならないので拒否する。
+    配列が空でないことは、steps.check.json.items != [] で調べる。
+    件数を数える関数は無い。件数や、オブジェクトが空かどうかで決めるときは、コマンドで数えて JSON に書く。
+    on を省いて when に steps.x.status == 'failed' と書いた定義は、条件が決して真にならないので拒否する。
     """#)
 
   private static let embedding = Section(
@@ -164,6 +178,10 @@ enum JobGuide {
     文字列はそのまま、ほかは 1 行の JSON になる。値の無い参照は、条件式と同じく、そのステップの失敗になる。
     shell と bash -c の文字列には書けない。env に "TITLE": "{{params.title}}" と書き、shell の中で "$TITLE" \#
     と読む。
+    args と env の値は、ほかの環境変数も含めた合計が約 1 MB を超えると、コマンドを起動できず失敗する。
+    prompt に入れられる長さは、エージェントが読める長さまで。
+    大きい出力は埋め込まず、ORBE_JOB_ARTIFACTS のフォルダに置いて、{{run.artifacts}}/test.log \#
+    のようにパスを渡す。
     波括弧そのものは、{{'…'}} の中に書く。docker ps --format の {{.Names}} {{.Status}} は、args に \#
     {{'{{.Names}} {{.Status}}'}} と書く。
     """#)
@@ -175,14 +193,15 @@ enum JobGuide {
     きっかけのあるジョブも、job_start と subjob で起動できる。そのときは trigger.payload が無いので、\#
     trigger.payload.env ?? params.env のように代わりを書く。
     trigger.payload: schedule は scheduledAt、watchCommand は output・exitCode・json、customEvent は送った \#
-    JSON、jobCompleted は job・workspaceId・runId・status。
+    JSON、jobCompleted は job・workspaceId・runId・status（succeeded か failed）。
     予定の時刻と activeHours は、calendar の timeZone に従う。calendar を省くと Mac のタイムゾーン。
     kind: schedule は rule と、calendar（カレンダーの ID）・misfire。
     rule は {"kind":"weekly","weekdays":["mon"],"at":["09:00"]}・monthly（days, at）・everyBusinessDay（at）・\#
     nthBusinessDay（nth, at）・lastBusinessDay（at）・cron（expression。5 欄）・interval（minutes, from）。\#
-    営業日の rule には calendar が要る。
+    営業日の rule と onClosedDay には calendar が要る。
     onClosedDay は、weekly・monthly・cron・interval の rule に書く、休業日に当たった回の扱い。\#
     skip（省略時）・nextBusinessDay・previousBusinessDay・runAnyway。
+    営業日へ振り替えた回は、その日の同じ時刻に起動し、scheduledAt も振替先の日時になる。
     misfire は、Mac のスリープや Orbe の終了で過ぎた回の扱い。{"kind":"coalesceLatest"}（省略時。\#
     最新の 1 回だけ動かす）・skip・within（seconds）・catchUpAll。
     kind: watchCommand は、intervalSeconds（\#(EventSource.shortestWatchInterval) 以上）おきに command＋args \#
@@ -199,6 +218,10 @@ enum JobGuide {
     中断と見送りでは、on が any でも起動しない。waitTimeoutSeconds を過ぎた実行は、failed に含む。
     schedule 以外には、起動を絞る calendar・activeHours {from, to}・debounceSeconds・cooldownSeconds・\#
     when（trigger の値だけ）を書ける。
+    debounceSeconds は、最後のできごとから数え、その間に次が無ければ起動する。できごとが続くときも、\#
+    最初のできごとから debounceSeconds の 10 倍の時間が過ぎれば起動する。
+    cooldownSeconds は、前の起動から数え、過ぎるまで次を起動しない。
+    どちらも、待つ間のできごとを 1 回の起動にまとめ、最後のできごとの trigger.payload を渡す。
     activeHours は、from を含み、to を含まない。22:00 から 06:00 のように、日をまたげる。
     activeHours の外か休業日に届いたイベントと完了は捨てる。後から起動することは無い。
     """#)
