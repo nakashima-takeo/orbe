@@ -32,27 +32,39 @@ extension WindowControllerRestoreTests {
     XCTAssertNotEqual(opened, unsaved, "保存されないままアプリが終了したタブの番号は使わない")
   }
 
-  @MainActor func testNumberingContinuesFromTheHighestSavedNumberWhenTheRecordIsLost() throws {
-    let (kept, closed, following) = (TestTabIds.next(), TestTabIds.next(), TestTabIds.next())
-    WorkspacePersistence.save(
-      WorkspacesFile(
-        version: WorkspacePersistence.version, activeWorkspace: 0,
-        workspaces: [
-          WorkspaceState(
-            name: "a", rootPath: "/tmp", activeTab: 0,
-            tabs: [.terminal(cwd: "/tmp", id: kept), .terminal(cwd: "/tmp", id: closed)])
-        ]))
-    try FileManager.default.removeItem(at: recordFile)
-    do {
+  @MainActor func testNumberingContinuesFromTheHighestSavedNumberWhenTheRecordIsLostOrBehind()
+    throws
+  {
+    for isLost in [true, false] {
+      let (kept, closed, following) = (TestTabIds.next(), TestTabIds.next(), TestTabIds.next())
+      WorkspacePersistence.save(
+        WorkspacesFile(
+          version: WorkspacePersistence.version, activeWorkspace: 0,
+          workspaces: [
+            WorkspaceState(
+              name: "a", rootPath: "/tmp", activeTab: 0,
+              tabs: [.terminal(cwd: "/tmp", id: kept), .terminal(cwd: "/tmp", id: closed)])
+          ]))
+      if isLost {
+        try FileManager.default.removeItem(at: recordFile)
+      } else {
+        try Data(#"{"last":\#(kept)}"#.utf8).write(to: recordFile)
+      }
+      do {
+        let wc = WindowController()
+        defer { wc.finalizeHarnessForTermination() }
+        wc.closeTab(wc.current.tabs.first { $0.id == closed }, origin: .controlAPI)
+        wc.flushSave()
+      }
+
       let wc = WindowController()
       defer { wc.finalizeHarnessForTermination() }
-      wc.closeTab(wc.current.tabs.first { $0.id == closed }, origin: .controlAPI)
-      wc.flushSave()
+      let opened = try openTab(wc).id
+
+      XCTAssertEqual(
+        opened, following,
+        "記録が\(isLost ? "失われた" : "遅れている")とき、残っているタブの番号も、その後に閉じたタブの番号も使わない")
     }
-
-    let opened = try openTab(WindowController()).id
-
-    XCTAssertEqual(opened, following, "残っているタブの番号も、記録が失われた後に閉じたタブの番号も使わない")
   }
 
   func testTabsWithoutAUsableNumberAreRestoredWithNumbersFollowingTheRecord() throws {
