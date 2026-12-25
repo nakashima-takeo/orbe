@@ -18,7 +18,7 @@ let jobRunUsageLines = [
   "orb job cancel <run> [--json]",
   "orb job cancel-waiting <job> [--workspace <id|current>] [--json]",
   "orb job runs [<job>] [--workspace <id|current>] [--before <cursor>] [--limit <n>] [--json]",
-  "orb job show <run> [--full-payload] [--json]",
+  "orb job show <run> [--full] [--json]",
   "orb job wait <run> [--timeout-ms <ms>] [--json]",
   "orb job log <run> [--step <id> [--attempt <n>]] [--tail-bytes <n>] [--json]",
   "orb job open-conversation <run> [--step <id>] [--json]",
@@ -49,8 +49,9 @@ let jobRunUsageNotes = """
   runs prints newest first, up to --limit runs (default 50, max 500). --before
   takes the cursor that the previous page printed on stderr. Runs called by
   another run are not listed.
-  show prints the payload of the trigger only when it is 16384 bytes or smaller,
-  and always its size as payloadBytes. --full-payload prints it whatever its size.
+  show prints the params and the payload of the trigger only when they are 16384
+  bytes or smaller each, and always their sizes as paramsBytes and payloadBytes.
+  --full prints them whatever their size.
   wait blocks until the run ends or waits for input (default 3600000 ms). Exit 0:
   succeeded, 3: waiting for input, 4: failed, cancelled or skipped, 124: timed
   out.

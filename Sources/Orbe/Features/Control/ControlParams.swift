@@ -116,6 +116,10 @@ struct ControlParams {
     return value
   }
 
+  func int(_ key: String, within limit: IntLimit) throws(ControlError) -> Int {
+    try optionalInt(key, in: limit.range) ?? limit.defaultValue
+  }
+
   func optionalBool(_ key: String) throws(ControlError) -> Bool? {
     try read(key, .bool, Self.asBool)
   }

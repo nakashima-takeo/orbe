@@ -88,27 +88,19 @@ enum JobRunControlJSON {
     return fields
   }
 
-  /// 詳細にそのまま載せる付帯情報の、JSON にしたときの長さの上限（バイト）。監視コマンドの出力などが入って大きくなると、状態を見るだけの
-  /// AI のコンテキストを使い切る。
-  private static let longestPayload = 16_384
-
   /// `quotaWaits` は、ステップが利用枠の回復を待っていることの説明。ステップの ID で引く。
-  /// `includesWholePayload` なら、付帯情報を大きさによらず載せる。
   static func detail(
-    _ run: RunDetail, waits: [JobWait], quotaWaits: [String: String], includesWholePayload: Bool
+    _ run: RunDetail, waits: [JobWait], quotaWaits: [String: String], isFull: Bool
   ) -> [String: Any] {
     var fields = summary(run.summary, waits: waits)
     fields["caller"] = run.caller.map { ["runId": $0.run.uuidString, "stepId": $0.step] }
     fields["directory"] = run.directory
     fields["artifacts"] = run.artifacts
-    fields["params"] = run.params.mapValues(\.controlValue)
-    if let payload = run.payload {
-      let bytes = payload.compactText.utf8.count
-      fields["payloadBytes"] = bytes
-      if includesWholePayload || bytes <= longestPayload {
-        fields["payload"] = payload.controlValue
-      }
-    }
+    let params = JSONValue.object(run.params)
+    fields["params"] = shown(params, isFull: isFull)
+    fields["paramsBytes"] = byteCount(params)
+    fields["payload"] = run.payload.flatMap { shown($0, isFull: isFull) }
+    fields["payloadBytes"] = run.payload.map(byteCount)
     fields["cancelRequested"] = run.cancelRequested
     switch run.content {
     case .success(let content):
@@ -123,6 +115,12 @@ enum JobRunControlJSON {
     }
     return fields
   }
+
+  private static func shown(_ value: JSONValue, isFull: Bool) -> Any? {
+    isFull || byteCount(value) <= JobLimits.shownValueBytes ? value.controlValue : nil
+  }
+
+  private static func byteCount(_ value: JSONValue) -> Int { value.compactText.utf8.count }
 
   private static func step(
     _ id: String, _ step: StepRun, quotaWait: String?, openConversation: UUID?

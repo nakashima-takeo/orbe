@@ -43,16 +43,17 @@ private func waitText(_ wait: JSONValue) -> String {
 
 func jobShow(_ args: [String]) -> Never {
   var rest = args
-  let isFull = takeFlag(&rest, "--full-payload")
+  let isFull = takeFlag(&rest, "--full")
   if hasHelp(rest) { usageExit(jobUsage, 0) }
   rejectLeftovers(rest, positionals: 1)
   var params = ["runId": runArgument(rest, "show")]
-  if isFull { params["fullPayload"] = .bool(true) }
+  if isFull { params["full"] = .bool(true) }
   respond(callJobOrExit("job_run_get", params)) { result in
     guard let run = result["run"] else { return }
     printRunFields(run, waitingRuns: result["waitingRuns"]?.integer)
-    if run["payload"] == nil, run["payloadBytes"] != nil {
-      stderrLine("payload omitted (pass --full-payload)")
+    for (name, size) in [("params", "paramsBytes"), ("payload", "payloadBytes")]
+    where run[name] == nil && run[size] != nil {
+      stderrLine("\(name) omitted (pass --full)")
     }
     if let error = run["error"]?.text { print("error: \(tsvCell(error))") }
     guard let steps = run["steps"]?.elements else { return }
@@ -85,7 +86,9 @@ private func printRunFields(_ run: JSONValue, waitingRuns: Int?) {
     ("startedAt", run["startedAt"]?.text), ("endedAt", run["endedAt"]?.text),
     ("carriedOver", run["carriedOver"]?.flag == true ? "true" : nil),
     ("directory", run["directory"]?.text), ("artifacts", run["artifacts"]?.text),
-    ("params", run["params"]?.compactText), ("payload", run["payload"]?.compactText),
+    ("params", run["params"]?.compactText),
+    ("paramsBytes", run["paramsBytes"]?.integer.map(String.init)),
+    ("payload", run["payload"]?.compactText),
     ("payloadBytes", run["payloadBytes"]?.integer.map(String.init)),
   ]
   for case (let name, let value?) in fields { print("\(name): \(tsvCell(value))") }
