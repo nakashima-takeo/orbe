@@ -202,7 +202,9 @@ private let jobRunTools: [[String: Any]] = [
     (
       "description",
       "実行 1 つの詳細を返す。ステップごとの状態・理由・終了コード・付いている操作（mark）と、作業フォルダ・"
-        + "成果物のフォルダ・起動の内容。出力は job_run_log で読む。"
+        + "専用の worktree・成果物のフォルダ・起動の内容。出力は job_run_log で読む。"
+        + "終わった実行の worktree のフォルダを使えるのは、state が kept のときだけ。"
+        + "ready と removing は片付けの途中で、フォルダはこの後に消えることがある。"
     ),
     (
       "inputSchema",
