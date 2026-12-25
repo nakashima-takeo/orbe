@@ -76,17 +76,36 @@ extension GitRepo {
     completion: @escaping (GitWorktreeDiscard) -> Void
   ) {
     let isOccupied = { (try? FileManager.default.attributesOfItem(atPath: path)) != nil }
-    GitWorktreeQueue.enter(commonDir, handle: .init()) { leave in
-      let finish = {
-        leave()
-        guard isOccupied() else { return completion(.discarded) }
-        completion(mark.isOn(folder: path) ? .failed : .foreign)
+    let discard = {
+      GitWorktreeQueue.enter(self.commonDir, handle: .init()) { leave in
+        let finish = {
+          leave()
+          guard isOccupied() else { return completion(.discarded) }
+          completion(mark.isOn(folder: path) ? .failed : .foreign)
+        }
+        guard mark.isOn(folder: path) || !isOccupied() else { return finish() }
+        self.removeUnlocking(path) {
+          guard mark.isOn(folder: path) else { return finish() }
+          self.removeDetachedFolder(at: path, gitHasWritten: gitHasWritten, completion: finish)
+        }
       }
-      guard mark.isOn(folder: path) || !isOccupied() else { return finish() }
-      self.removeUnlocking(path) {
-        guard mark.isOn(folder: path) else { return finish() }
-        self.removeDetachedFolder(at: path, gitHasWritten: gitHasWritten, completion: finish)
-      }
+    }
+    guard !mark.isOn(folder: path) else { return discard() }
+    isRegistered(path) { isRegistered in
+      guard isRegistered == false else { return discard() }
+      completion(isOccupied() ? .foreign : .discarded)
+    }
+  }
+
+  private func isRegistered(_ path: String, completion: @escaping (Bool?) -> Void) {
+    worktrees { worktrees in
+      let folder = GitWorktreeRoot.normalizedPath(evenIfMissing: path)
+      completion(
+        worktrees.isEmpty
+          ? nil
+          : worktrees.contains {
+            GitWorktreeRoot.normalizedPath(evenIfMissing: $0.path) == folder
+          })
     }
   }
 
@@ -100,13 +119,9 @@ extension GitRepo {
   private func removeDetachedFolder(
     at path: String, gitHasWritten: Bool, completion: @escaping () -> Void
   ) {
-    worktrees { worktrees in
-      let folder = GitWorktreeRoot.normalizedPath(path)
+    isRegistered(path) { isRegistered in
       // 作成の途中なら、git に登録が無い間は、git はまだ何も書いていない。中にあるのは、ほかの誰かが置いたもの。
-      guard
-        gitHasWritten
-          || worktrees.contains(where: { GitWorktreeRoot.normalizedPath($0.path) == folder })
-      else {
+      guard gitHasWritten || isRegistered == true else {
         rmdir(path)
         return completion()
       }

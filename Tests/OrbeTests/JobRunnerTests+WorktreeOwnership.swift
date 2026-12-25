@@ -82,6 +82,19 @@ extension JobRunnerTests {
     }
   }
 
+  func testCancellingWhileTheCreationWaitsEndsTheRunAtOnce() throws {
+    let repo = try openRepository()
+    let leave = try occupyQueue(of: repo)
+    try register("job", Self.location(), steps: [Self.shell("a", "true")])
+    let id = try start("job")
+    pumpMain(until: { (try? runner.store.worktree(of: id))?.state == .creating }, timeout: 20)
+    try runner.cancel(id)
+    XCTAssertEqual(try ended(id).status, .cancelled)
+    XCTAssertNil(try runner.store.worktree(of: id))
+    leave()
+    assertOnlyMain(in: repo.root)
+  }
+
   /// 作成と片付けのどの時点で強制終了しても、使用者が次の起動の前に作ったものは残す。
   func testThingsMadeBeforeTheNextLaunchAreNotTaken() throws {
     let repo = try openRepository()
