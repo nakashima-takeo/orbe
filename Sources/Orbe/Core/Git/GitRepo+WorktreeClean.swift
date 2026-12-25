@@ -189,7 +189,8 @@ extension GitRepo {
   /// `status --porcelain` の件数。判定できなかったら nil。
   ///
   /// **status の見え方を左右するユーザー設定をすべて引数で上書きして事実を固定する**。
-  /// `--ignore-submodules=none` は `diff.ignoreSubmodules` を、`--untracked-files=normal` は
+  /// `--ignore-submodules=none` と `diff.ignoreSubmodules=none`（サブモジュールの中の status に渡る）は
+  /// `diff.ignoreSubmodules` を、`--untracked-files=normal` は
   /// `status.showUntrackedFiles`（巨大リポの高速化として広く使われ、`no` だと未追跡ファイルだけの
   /// worktree が空出力＝clean に見える）を封じる。`--no-optional-locks` は観測でユーザーが作業中の
   /// worktree の index を書き換えないため。
@@ -199,8 +200,8 @@ extension GitRepo {
     // 実体が消えた worktree でも起動できるよう、cwd は main worktree に置いて `-C` で対象を指す。
     runner.run(
       [
-        "--no-optional-locks", "-c", "status.showUntrackedFiles=normal", "-C", path, "status",
-        "--porcelain",
+        "--no-optional-locks", "-c", "status.showUntrackedFiles=normal",
+        "-c", "diff.ignoreSubmodules=none", "-C", path, "status", "--porcelain",
         "--untracked-files=normal", "--ignore-submodules=none",
       ], cwd: root
     ) { output in

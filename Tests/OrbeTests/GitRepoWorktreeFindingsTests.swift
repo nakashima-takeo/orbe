@@ -155,15 +155,7 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
       XCTAssertTrue(repo.git(["clone", "-q", source, path + "/made here"]).isSuccess)
     }
     XCTAssertEqual(
-      try count("init") { path in
-        let made = path + "/made here"
-        try repo.write("t.txt", "t\n", in: made)
-        for args in [
-          ["init", "-q", "-b", "main"], ["add", "-A"], identity + ["commit", "-qm", "x"],
-        ] {
-          XCTAssertTrue(repo.git(args, in: made).isSuccess, "\(args)")
-        }
-      }, 1)
+      try count("init") { try makeRepository(at: $0 + "/made here", in: repo) }, 1)
     XCTAssertEqual(try count("clone", clone), 0)
     XCTAssertEqual(
       try count("commit") { path in
@@ -186,6 +178,34 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
     XCTAssertEqual(
       try gitResult { git.worktreeStatusCounts(at: repo.root, completion: $0) },
       GitWorktreeStatusCounts(modified: 1, untracked: 0))
+  }
+
+  func testChangesInNestedSubmodulesAreCountedWhateverTheSettings() throws {
+    let repo = try TempGitRepo()
+    try repo.addSubmodule("lib")
+    let git = try repo.open()
+    let lib = repo.root + "/lib"
+    try makeRepository(at: lib + "/made", in: repo)
+    for (args, cwd) in [
+      (["add", "made"], lib), (["commit", "-qm", "nested"], lib),
+      (["config", "diff.ignoreSubmodules", "dirty"], lib), (["commit", "-qam", "lib"], repo.root),
+    ] {
+      XCTAssertTrue(repo.git(args, in: cwd).isSuccess, "\(args)")
+    }
+    let counts = { try gitResult { git.worktreeStatusCounts(at: repo.root, completion: $0) } }
+    XCTAssertEqual(try counts(), GitWorktreeStatusCounts(modified: 0, untracked: 0))
+    try repo.write("made/t.txt", "changed\n", in: lib)
+    XCTAssertEqual(try counts(), GitWorktreeStatusCounts(modified: 1, untracked: 0))
+  }
+
+  private func makeRepository(at path: String, in repo: TempGitRepo) throws {
+    try repo.write("t.txt", "t\n", in: path)
+    for args in [
+      ["init", "-q", "-b", "main"], ["add", "-A"],
+      ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "x"],
+    ] {
+      XCTAssertTrue(repo.git(args, in: path).isSuccess, "\(args)")
+    }
   }
 }
 
