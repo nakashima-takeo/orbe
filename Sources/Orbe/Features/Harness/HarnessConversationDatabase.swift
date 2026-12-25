@@ -99,10 +99,10 @@ final class HarnessConversationDatabase {
         .text(input.id),
         .integer(Int64(input.seq)),
         .text(input.kind.rawValue),
-        Self.text(input.parentId),
-        Self.text(input.role),
-        Self.text(input.roleSource?.rawValue),
-        Self.text(input.model),
+        .optional(input.parentId),
+        .optional(input.role),
+        .optional(input.roleSource?.rawValue),
+        .optional(input.model),
         .text(input.agentSessionId),
         .integer(input.autoFallbackDisabled ? 1 : 0),
       ]
@@ -184,7 +184,7 @@ final class HarnessConversationDatabase {
     values.append(contentsOf: [
       .date(closure.closedAt),
       .text(closure.origin.rawValue),
-      Self.text(closure.title),
+      .optional(closure.title),
       .text(id),
     ])
     try db.run(
@@ -298,10 +298,6 @@ final class HarnessConversationDatabase {
       throw HarnessStoreError.operationFailed("JSON の UTF-8 変換に失敗しました。")
     }
     return json
-  }
-
-  static func text(_ value: String?) -> SQLiteValue {
-    value.map(SQLiteValue.text) ?? .null
   }
 
   static func corrupt(_ message: String) -> SQLiteError {
