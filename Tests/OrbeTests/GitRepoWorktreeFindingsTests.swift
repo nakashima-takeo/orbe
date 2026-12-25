@@ -116,6 +116,26 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
     XCTAssertEqual(try count(), stashed, "作業ツリーから外しても、コミットは残っている")
   }
 
+  func testCommitsOfASubmoduleTakenOutOfTheWorktreeAreCounted() throws {
+    let repo = try TempGitRepo()
+    try repo.addSubmodule("lib")
+    let path = repo.addWorktree("wt", branch: "topic")
+    let git = try repo.open()
+    let count = { try gitResult { git.unpushedSubmoduleCommitCount(at: path, completion: $0) } }
+    for (args, cwd) in [
+      (["-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q"], path),
+      (["config", "user.email", "t@example.com"], path + "/lib"),
+      (["config", "user.name", "t"], path + "/lib"),
+    ] {
+      XCTAssertTrue(repo.git(args, in: cwd).isSuccess, "\(args)")
+    }
+    commit(repo, at: path + "/lib")
+    XCTAssertEqual(try count(), 1)
+    XCTAssertTrue(repo.git(["rm", "-q", "-f", "lib"], in: path).isSuccess)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: path + "/lib"))
+    XCTAssertEqual(try count(), 1)
+  }
+
   func testCommitsOfRepositoriesMadeInsideAWorktreeAreCounted() throws {
     let repo = try TempGitRepo()
     try repo.addSubmodule("lib")

@@ -95,7 +95,7 @@ extension GitRepo {
         group.enter()
         self.countCommits(
           ["HEAD", "--branches", "--glob=refs/stas[h]", "--not", "--remotes"],
-          options: ["--git-dir=\(submodule)"]
+          options: ["--git-dir=\(submodule)", "--work-tree=\(submodule)"]
         ) { count in
           total = total.flatMap { total in count.map { total + $0 } }
           group.leave()
