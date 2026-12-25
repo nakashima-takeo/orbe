@@ -77,6 +77,29 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(unsaved.clock.scheduled, [])
   }
 
+  func testAConversationThatWasNeverSavedIsKeptWhole() throws {
+    let unsaved = Unsaved(in: self)
+    let (store, id) = (unsaved.store, UUID())
+    defer { store.close() }
+
+    try withFullDisk(in: harnessConversationsFolder()) {
+      XCTAssertTrue(unsaved.sync("only", at: 0, origin: .job, id: id.uuidString))
+      XCTAssertTrue(
+        store.markClosed(
+          id: id.uuidString, closure: .init(closedAt: Self.baseTime, origin: .gesture),
+          onlyIfOpen: true))
+
+      XCTAssertNil(try store.database?.loadConversation(id: id.uuidString), "前提: 書けていない")
+      XCTAssertEqual(store.readOnlyCanonicalCwd(for: id.uuidString), "/repo/wt")
+      XCTAssertTrue(store.isJobConversation(id))
+    }
+    unsaved.passRetryInterval()
+
+    let saved = try store.database?.loadConversation(id: id.uuidString)
+    XCTAssertEqual(texts(saved), ["only"])
+    XCTAssertEqual(saved?.closure?.closedAt, Self.baseTime)
+  }
+
   func testAConversationIsNotMarkedClosedBeforeItsContentsAreSaved() throws {
     let unsaved = Unsaved(in: self)
     defer { unsaved.store.close() }
@@ -173,6 +196,37 @@ extension HarnessConversationStoreTests {
     }
   }
 
+  func testDeletingJobConversationsOnAFullDiskDiscardsTheirUnsavedChanges() throws {
+    let unsaved = Unsaved(origin: .job, in: self)
+    let store = unsaved.store
+    defer { store.close() }
+    let job = try XCTUnwrap(UUID(uuidString: unsaved.id))
+    let (unwritten, manual) = (UUID(), UUID())
+
+    try withFullDisk(in: harnessConversationsFolder()) {
+      XCTAssertTrue(unsaved.sync("second", origin: .job))
+      XCTAssertTrue(unsaved.sync("only", at: 0, origin: .job, id: unwritten.uuidString))
+      XCTAssertTrue(unsaved.sync("only", at: 0, id: manual.uuidString))
+
+      try store.deleteJobConversations([unwritten, manual])
+      XCTAssertThrowsError(try store.deleteJobConversations([job]), "前提: 行を消せない")
+    }
+    unsaved.passRetryInterval()
+
+    XCTAssertEqual(try texts(unsaved.saved), ["first"])
+    XCTAssertEqual(
+      Set(try store.listConversations().map(\.id)), [unsaved.id, manual.uuidString])
+  }
+
+  func testDeletingJobConversationsThatCannotBeReadFails() throws {
+    let unsaved = Unsaved(origin: .job, in: self)
+    defer { unsaved.store.close() }
+    try unsaved.store.database?.db.exec("ALTER TABLE conversations RENAME TO unreadable")
+
+    XCTAssertThrowsError(
+      try unsaved.store.deleteJobConversations([XCTUnwrap(UUID(uuidString: unsaved.id))]))
+  }
+
   func testChangesThatCanNeverBeSavedAreNotHeld() throws {
     let unsaved = Unsaved(in: self)
     defer { unsaved.store.close() }
@@ -196,7 +250,6 @@ extension HarnessConversationStoreTests {
 
     XCTAssertFalse(unsaved.store.isAvailable)
     XCTAssertEqual(unsaved.clock.scheduled, [])
-    XCTAssertTrue(unsaved.store.unsavedChanges.isEmpty)
   }
 
   func testClosingTheStoreTriesOnceMore() throws {

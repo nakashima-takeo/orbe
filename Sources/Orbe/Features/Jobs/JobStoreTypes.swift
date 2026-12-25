@@ -19,8 +19,10 @@ extension JobStoreError: CustomStringConvertible {
   }
 }
 
-struct UnreadableContent: Error, Equatable {
+struct UnreadableContent: Error, Equatable, CustomStringConvertible {
   let reason: String
+
+  var description: String { reason }
 }
 
 struct StoredCalendar: Equatable {

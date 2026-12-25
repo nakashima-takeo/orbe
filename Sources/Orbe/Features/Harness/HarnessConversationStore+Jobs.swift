@@ -19,8 +19,13 @@ extension HarnessConversationStore {
 
   func deleteJobConversations(_ ids: [UUID]) throws {
     do {
-      try save(ids.map(\.uuidString)) { for id in ids { try $0.deleteJobConversation(id) } }
-    } catch { throw mapError(error) }
+      let jobs = try read { database in try ids.filter { try database.isJobConversation($0) } }
+      for id in jobs { unsavedChanges[id.uuidString] = nil }
+      try save(jobs.map(\.uuidString)) { for id in jobs { try $0.deleteJobConversation(id) } }
+    } catch {
+      faultIfBroken(error)
+      throw mapError(error)
+    }
   }
 }
 
