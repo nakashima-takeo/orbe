@@ -141,9 +141,10 @@ extension HarnessEngineTests {
     let beforeUpdatedAt = hub.updatedAt
     let beforeEntryCount = hub.entries(forSession: "s1").count
     XCTAssertEqual(try store.loadConversation(id: convId).updatedAt, beforeUpdatedAt)
-    while HarnessConversationPersistence.storedInstant(Date()) <= beforeUpdatedAt {
-      Thread.sleep(forTimeInterval: 0.002)
-    }
+    XCTAssertTrue(
+      sleepUntil(Support.timeout) {
+        HarnessConversationPersistence.storedInstant(Date()) > beforeUpdatedAt
+      })
 
     try touchFlag(atPath: sendPerm)
     pumpMain(until: { hub.inquiries.count == 1 }, timeout: Support.timeout)
