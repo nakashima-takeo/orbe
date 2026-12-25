@@ -5,11 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 自動引き継ぎ・全候補枯渇の表示（枯渇ログのドットと展開行・境界線のピル簡素化と展開理由・
-/// 変更ファイル差分の `+0`/`−0` 非表示・同一 CLI の切替注記・回復待ちと停止のバナー）を守る。
-///
-/// 壊れると何が起きるか: 解消した待機が過去ログで待機中のまま残る、どの候補がなぜ使えなかったかが読めない、
-/// 自動の切替が手動と区別できない、子の回復待ちに親画面から気づけず開けない、停止の理由が示されない。
 extension HarnessStreamStateAndMappingTests {
   private static let fallbackNow = Date(timeIntervalSince1970: 1_800_000_000)
   private static let ja = LocalizationStore(language: .ja)
@@ -46,8 +41,6 @@ extension HarnessStreamStateAndMappingTests {
     text?.resolve(with: Self.ja, now: Self.fallbackNow)
   }
 
-  /// 回復待ちの枯渇ログは、解消前の最新の待機ログで表示中セッションが待機中のときだけ待機中ドットを出し、
-  /// それ以外は待機済に落とす。展開行は候補ごとに番号・モデル対（`<cli>-` 接頭辞を除く）・理由・残り時間を並べる。
   func testFallbackExhaustedLogDotFollowsOpenWaitAndListsCandidates() throws {
     let waiting = HarnessEntry.fallbackExhausted(
       .init(mode: .waitingRecovery, detail: Self.exhaustedDetail))
@@ -84,7 +77,6 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(laterWait.map(\.dot), [.idle, .waiting], "待機中ドットは最新の待機ログだけ")
   }
 
-  /// 即停止の枯渇ログと、全候補枯渇で止めた配信済みターンの失敗は、同じ停止の 1 行ログで示す。
   func testExhaustedStopLogsShareStoppedPresentation() throws {
     let stopped = try mapLogs(
       [
@@ -97,8 +89,6 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(stopped.map(\.bodyBlocks.count), [3, 3])
   }
 
-  /// 境界線の展開先頭行は自動引き継ぎの理由を持ち（親は自動引き継ぎ、役割ありの子は役割の何番目の候補か）、
-  /// 手動の切替は理由を持たない。役割なしの子も続きを開ける子として示す。
   func testParentHandoffReasonForRootChildAndManual() throws {
     let meta = HarnessHandoffReasonMeta(
       poolLabel: "5h", thresholdPercent: nil, resetAtMs: Self.millis(after: 42),
@@ -133,8 +123,6 @@ extension HarnessStreamStateAndMappingTests {
       HarnessStreamEntryMapper.mapParentHandoff(id: "h", entry: entry, context: rootContext).reason)
   }
 
-  /// ハンドオフ境界のピル表記（通常は短縮モデル名同士・未設定は CLI 名・別 CLI で短縮表記が一致する境界のみ
-  /// `(<CLI>)` 併記）と、実 `HarnessParentHandoffRowView` のピル簡素化および変更ファイル差分の `+0`/`−0` 非表示を守る。
   func testParentHandoffPillLabelsAndExpandedDiffStatsHideZero() throws {
     assertParentHandoffPillLabelBoundaries()
     try assertParentHandoffExpandedViewHidesZeroStats()
@@ -229,7 +217,6 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertFalse(texts.contains("-0"), "削除 0 行は -0 を表示しない")
   }
 
-  /// プラグイン修飾の役割名（最大 129 B）は、続きを開ける子と引き継ぎ理由で途中を切らずに示す。
   func testParentHandoffKeepsLongestQualifiedRoleName() throws {
     let segment = String(repeating: "a", count: HarnessIdentifier.maxSegmentBytes)
     let longest = "\(segment):\(segment)"
@@ -254,7 +241,6 @@ extension HarnessStreamStateAndMappingTests {
       "引き継ぎ理由に役割名の全文を含む")
   }
 
-  /// 同一 CLI の自動のモデル切替は、静かな 1 行ログの注記に契機を添える。
   func testAutomaticModelSwitchNoteCarriesTrigger() throws {
     let logs = try mapLogs(
       [

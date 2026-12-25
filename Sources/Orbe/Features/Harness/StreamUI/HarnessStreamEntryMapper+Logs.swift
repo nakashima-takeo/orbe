@@ -1,6 +1,5 @@
 import Foundation
 
-/// `HarnessStreamEntryMapper` の配信・ツール・スキル・委譲ログ写像。
 extension HarnessStreamEntryMapper {
   static func mapDeliveredElement(
     entryIndex: Int,
@@ -252,7 +251,6 @@ extension HarnessStreamEntryMapper {
       note: .joined(separator: " · ", noteParts), openSessionId: openId, bodyBlocks: body.build())
   }
 
-  /// 子の現在のモデル。記録時と CLI が違えば（別の CLI へ引き継ぎ済み）、そのモデルを記録時の CLI と組まない。
   private static func currentModel(
     of summary: HarnessStreamSessionSummary?, ifKind kind: HarnessAgentKind
   ) -> String? {

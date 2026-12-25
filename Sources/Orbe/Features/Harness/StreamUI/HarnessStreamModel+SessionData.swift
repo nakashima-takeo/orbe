@@ -1,4 +1,3 @@
-/// 表示中セッションの描画ビューへ渡すデータ束の組み立て。
 extension HarnessStreamModel {
   func makeSessionStreamData() -> HarnessSessionStreamData {
     let sid = activeDisplayedSessionId

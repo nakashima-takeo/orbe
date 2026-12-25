@@ -1,6 +1,5 @@
 import Foundation
 
-/// 会話 DB への増分同期の入力（会話 1 件と、その全セッションの未書き込みエントリ）。
 extension HarnessConversationStore {
   struct SessionSyncItem {
     let id: String

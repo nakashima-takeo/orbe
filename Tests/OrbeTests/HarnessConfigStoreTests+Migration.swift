@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス設定 DB の v1 → v3・v2 → v3 移行——既存の表を無損失で保ち、旧信頼記録のうちチーム共有ファイルの
-/// 行だけを新しい表へ移し、リポジトリ信頼とプラグイン有効／無効の 3 表を空で作る——を守る。
-///
-/// 壊れると何が起きるか。更新後の初回起動でチーム共有ファイルの信頼・ローカル指示・フォールバック優先順が消える、
-/// 旧スキル・役割の信頼記録が新しい信頼として誤って引き継がれる、または移行後の DB が退避される。
 extension HarnessConfigStoreTests {
   private static let legacyTrustSchema = """
     CREATE TABLE repository_trust (
@@ -22,7 +17,6 @@ extension HarnessConfigStoreTests {
     ) STRICT;
     """
 
-  /// v2 の DB は既存の表を保ったまま v3 へ移り、チーム共有ファイルの信頼記録だけを引き継ぐ。
   func testV2DatabaseMigratesToV3CarryingOnlySharedInstructionTrust() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("migrate-v2/config", isDirectory: true)
     let scope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/migrate/.git"))
@@ -61,7 +55,6 @@ extension HarnessConfigStoreTests {
     try assertV3Tables(folder: folder)
   }
 
-  /// v1 の DB は v2 を経て v3 へ移り、単一の役割割り当て 2 表を撤去し、チーム共有ファイルの信頼記録を引き継ぐ。
   func testV1DatabaseMigratesToV3KeepingExistingTables() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("migrate-v1/config", isDirectory: true)
     let dirScope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/migrate"))
@@ -114,7 +107,6 @@ extension HarnessConfigStoreTests {
     XCTAssertEqual(try raw.select("PRAGMA user_version", []) { $0.int(at: 0) }, [3])
   }
 
-  /// 新しく作った v3 の DB を、v2 の構成（旧信頼記録の表あり・新 4 表なし）へ戻し、旧信頼記録の 4 種の行を入れる。
   private func downgradeToV2(folder: URL, scope: HarnessRepositoryScope) throws {
     let raw = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
     let kind = scope.kind.rawValue
@@ -135,7 +127,6 @@ extension HarnessConfigStoreTests {
       """)
   }
 
-  /// v2 の構成を v1 の構成（役割割り当て 2 表あり・フォールバック関連 7 表なし）へ戻して行を入れる。
   private func downgradeV2ToV1(folder: URL) throws {
     let raw = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
     try raw.exec(

@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 「合成プレビュー」サブパレットと `HarnessPromptComposer.previewRuntime(..., catalog:config:)` の
-/// スキル/役割件数正確性・入場時単一スナップショット保持と再入場での最新反映・
-/// 32,768 スカラー表示上限と完全原文コピーを守る。
-///
-/// 壊れると何が起きるか: 切替時に入場カタログと最新 DB 状態の 2 時点が混在する、再入場しても最新変更が反映されない、
-/// または 32,768 文字超のプロンプトでクリップボードコピーまで途中切断される。
 @MainActor
 final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
   private struct Fixture {
@@ -27,7 +21,6 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       .write(to: dir.appendingPathComponent("SKILL.md"))
   }
 
-  /// `<packageRoot>/roles.json` を書く。
   func writeRoles(in packageRoot: URL, _ json: String) throws {
     try FileManager.default.createDirectory(at: packageRoot, withIntermediateDirectories: true)
     try Data(json.utf8).write(to: packageRoot.appendingPathComponent("roles.json"))
@@ -69,8 +62,6 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       base: base, userRoot: userRoot, repo: repo, store: store, target: target, workspaceId: wsId)
   }
 
-  /// 入場後にディスク上のスキルや外部設定・信頼記録が変更されても、同一表示中の CLI 切替では
-  /// 入場時の単一スナップショットとカタログを一貫保持し、再入場で最新の変更を反映する。
   func testPreviewKeepsSingleEntranceSnapshotAndReflectsUpdatesOnReentry() throws {
     let fx = try makeFixture()
     defer { fx.store.close() }
@@ -91,14 +82,12 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
         .repositoryInstruction, .workspaceInstruction, .skills, .roles,
       ], "追記順: グローバル → チーム共有補完 → リポジトリ共通 → workspace 固有")
 
-    // 入場後にディスク上のスキル・ローカル指示・チーム共有方針・信頼記録を外部更新する。
     try writeSkill(at: fx.userRoot.appendingPathComponent("skills/gamma"), name: "gamma", desc: "g")
     try fx.store.setInstruction("global-updated", scope: .global)
     try fx.store.setSharedInstructionPolicy(
       .orbeAppend, file: .claudeMd, agent: .codex, scope: .global)
     try fx.store.revokeSharedInstructionTrust(scope: fx.target.scope, file: .claudeMd)
 
-    // 同一入場中の切替は、入場時の単一スナップショットとカタログを一貫保持する。
     model.selectAgent(.codex)
     XCTAssertEqual(model.preview.skillCount, 2, "入場時 1 回読込のカタログを保持しディスク再走査しない")
     XCTAssertTrue(model.preview.text.contains("global-inst"), "入場時スナップショットの指示を保持する")
@@ -110,7 +99,6 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     XCTAssertTrue(
       model.preview.text.contains("claude-shared-body"), "入場時スナップショットの信頼記録を維持する")
 
-    // 再入場すると、最新のカタログ・指示・チーム共有方針・信頼取消がすべて反映される。
     let reentered = HarnessPromptPreviewModel(context: ctx)
     XCTAssertEqual(reentered.preview.skillCount, 3, "再入場で新規スキルが反映される")
     XCTAssertTrue(reentered.preview.text.contains("global-updated"))
@@ -124,8 +112,6 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     XCTAssertNil(codexEntry.includedContent, "信頼取消済みのため補完されない")
   }
 
-  /// 初期 CLI タブ・役割×CLI 切替・`customBodyFocusesCard`・32,768 スカラー表示上限と
-  /// クリップボード全文コピー・`copiedFeedback` リセットを検証する。
   func testAgentRoleSwitchingDisplayTruncationAndFullTextClipboardCopy() throws {
     let fx = try makeFixture()
     defer { fx.store.close() }
@@ -155,7 +141,6 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     XCTAssertEqual(palette.render.segments.map(\.label), ["claude", "codex", "agy"])
     XCTAssertTrue(palette.render.segments[1].active)
 
-    // 32,768 スカラー表示上限と完全原文コピーの一致。
     XCTAssertTrue(ctrl.previewModel.isDisplayTruncated)
     XCTAssertEqual(ctrl.previewModel.displayText.unicodeScalars.count, 32_768)
     XCTAssertGreaterThan(ctrl.previewModel.preview.text.unicodeScalars.count, 35_000)
@@ -164,33 +149,26 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     XCTAssertTrue(ctrl.previewModel.copiedFeedback)
     XCTAssertEqual(copiedTexts, [ctrl.previewModel.preview.text], "コピーは切り詰め前の完全原文")
 
-    // Tab で CLI 切替すると copiedFeedback がリセットされセグメント同期する。
     XCTAssertTrue(palette.render.onTab())
     XCTAssertEqual(ctrl.previewModel.activeAgent, .agy)
     XCTAssertTrue(palette.render.segments[2].active)
     XCTAssertFalse(ctrl.previewModel.copiedFeedback)
 
-    // 役割切替で役割本文適用状態と本文が切り替わる。
     let workerId = HarnessRoleIdentity(name: "worker", source: .user)
     ctrl.previewModel.selectTarget(.role(workerId))
     XCTAssertTrue(ctrl.previewModel.hasAppliedRoleBody)
     XCTAssertTrue(ctrl.previewModel.preview.text.contains("worker-body"))
 
-    // ← で root へ戻り、合成プレビュー行に選択が復元される。
     palette.render.onLeft()
     XCTAssertNil(palette.activeSubpalette)
     XCTAssertEqual(
       palette.render.selected, palette.rootRowIndex(for: .subpalette(.harnessPromptPreview)))
   }
 
-  /// 未信頼リポジトリ資産（未信頼スキル・未信頼役割）があっても `HarnessPromptPreviewModel` は
-  /// `loadRuntime` 経由で未信頼資産を合成・候補へ混ぜず、未信頼役割指定の `previewRuntime` も
-  /// fail-closed で利用不可理由を返す。
   func testPreviewRuntimeExcludesUntrustedRepositoryAssetsAndFailsClosed() throws {
     let fx = try makeFixture()
     defer { fx.store.close() }
 
-    // 未信頼リポジトリ資産を配置する（未信頼スキル・未信頼役割）。
     try writeSkill(
       at: fx.repo.appendingPathComponent(".orbe/skills/evil-skill"),
       name: "evil-skill", desc: "UNTRUSTED_SKILL_SECRET")
@@ -228,13 +206,10 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     XCTAssertFalse(denied.text.contains("UNTRUSTED_ROLE_SECRET"))
   }
 
-  /// `HarnessPromptSection.body` 基準の文字数算出（複数段落 `\n\n` 含む）、空の指示の役割での
-  /// `hasAppliedRoleBody == false`、および不可視文字を含むプロンプトの可視エスケープと生原文コピーを検証する。
   func testSectionBodyCharCountEmptyRoleBodyAndHiddenCharacterPreview() throws {
     let fx = try makeFixture()
     defer { fx.store.close() }
 
-    // 指示が空白・改行のみの有効役割、U+200B のみの有効役割、および複数段落・1 文字の指示を設定する。
     try writeRoles(
       in: fx.userRoot,
       "{\(Self.fixtureRolesJSON), "
@@ -261,21 +236,18 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     XCTAssertEqual(model.instructionCharCount(for: .workspaceInstruction), 1)
     XCTAssertFalse(model.hasAppliedRoleBody, ".root 選択時は hasAppliedRoleBody == false")
 
-    // 不可視文字は表示プレビューで可視エスケープされる一方、全文コピーは生原本を保つ。
     XCTAssertTrue(model.containsHiddenCharacters)
     XCTAssertTrue(model.displayText.contains("\\u{202E}"))
     model.copyFullText()
     XCTAssertEqual(copied, [model.preview.text])
     XCTAssertTrue(copied[0].contains("\u{202E}"), "コピーはエスケープ前の生原本をそのまま渡す")
 
-    // 指示が空の有効役割を選択したとき、役割の節を出さず hasAppliedRoleBody == false。
     let emptyRoleId = HarnessRoleIdentity(name: "empty-body", source: .user)
     model.selectTarget(.role(emptyRoleId))
     XCTAssertNil(model.preview.roleUnavailableReason, "前提: 有効役割として解決される")
     XCTAssertFalse(model.preview.sections.contains { $0.kind == .roleBody(emptyRoleId) })
     XCTAssertFalse(model.hasAppliedRoleBody, "指示が空の有効役割は役割の指示なしと判定する")
 
-    // U+200B のみの本文は正規化後も空にならず出力されるため hasAppliedRoleBody == true。
     let zwspRoleId = HarnessRoleIdentity(name: "zwsp-body", source: .user)
     model.selectTarget(.role(zwspRoleId))
     let zwspSection = try XCTUnwrap(

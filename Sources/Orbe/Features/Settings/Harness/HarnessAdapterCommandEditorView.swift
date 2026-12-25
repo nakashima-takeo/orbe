@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// ACP アダプタのカスタムコマンド編集画面の本文ビュー（`CommandTextField`・`HarnessSettingsBanner` 共有）。
 struct HarnessAdapterCommandEditorView: View {
   @Bindable var editor: HarnessAdapterCommandEditorModel
   @Environment(\.localization) private var l10n

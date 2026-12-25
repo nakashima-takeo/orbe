@@ -5,11 +5,6 @@ import os
 
 @testable import OrbeEditorCore
 
-/// 文書と裏の仕事の結び目——裏の結果は届いた時機に依らず今の本文の上に置かれ、作り直しの途中で色が素へ戻らず、main が
-/// 色を待つのは初めて見せるときの上限までだけ。
-///
-/// 壊れると何が起きるか。打鍵の直後に色・git の印・検索の地が字からずれて見える。大きな変更の後に文書の広い範囲の色が
-/// 一度消えてから付き直す。復元で文書を開くたびに main が止まる、タブを切り替えるたびに固まる。
 @MainActor
 final class EditorDocumentBackgroundTests: XCTestCase {
   private let registry = LanguageRegistry(queriesRoot: Queries.root)
@@ -27,11 +22,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     )
   }
 
-  // MARK: - 古い版の結果
-
-  /// 何のために比べるかは文書が受け取る値で、変えると裏へ頼み直す。diff に変えれば、既定（行の印）では 1 区間に
-  /// 畳む大きな書き換えも行ごとの区間になる。戻せば畳んだ区間に戻る。ハンクの底は、底を置き直してから届くまで前の底の
-  /// まま。行の印のための結果しか無い間は、diff に使えるハンクの底は無い。
   func testTheComparisonPurposeIsTheDocumentsAndRequestsAgain() throws {
     let n = LineDiff.maximumComparedLines
     let old = (0..<n).map { "old \($0)\n" }.joined()
@@ -58,8 +48,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     XCTAssertEqual(document.hunks.count, 1)
   }
 
-  /// 同じ目的を置き直しても頼み直さない——見え方を載せ直すたびに目的を押す呼び手が、届いた結果の知らせでまた載せ直しても、
-  /// 裏の比べが回り続けない。
   func testSettingTheSameComparisonPurposeAgainRequestsNothing() throws {
     let (document, _) = try open("same.txt", "a\nb\n")
     document.baseline = "a\n"
@@ -72,8 +60,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     XCTAssertEqual(notified, 0, "同じ目的では結果が届かない")
   }
 
-  /// 問いを頼んでから結果が届くまでに本文が変われば、結果はその後の編集に合わせてずらして届く——編集より後ろの一致は
-  /// 動いた字に付いていき、編集に掛かった一致は落ちる。
   func testAnAnswerReachesTheTextAsEditedAfterItWasAsked() throws {
     let (document, surface) = try open("q.txt", "ab x ab x ab\n")
     var answers: [[NSRange]] = []
@@ -90,8 +76,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
       "頼んだときの一致（0・5・10）を 2 回の編集でずらし、消した字に掛かる一致は落とす")
   }
 
-  /// 裏が打鍵に遅れて、前の版の構文・行差分の結果が後から届いても、今の本文の上へずらして置く——届いた時機に依らず、
-  /// 役割の並びは本文と同じ長さで編集していない字は自分の役割を保ち、git の印は動いた行に付いていく。
   func testResultsOfAnOlderVersionAreShiftedOntoTheCurrentText() throws {
     let lines = (0..<3000).map { "const Foo\($0) = new Bar(\"x\"); // Baz\n" }
     let starts = lines.reduce(into: [0]) { $0.append($0.last! + $1.utf16.count) }
@@ -107,7 +91,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     let marker = "/**/\n"
     for inserted in 1...40 {
       surface.replace(NSRange(location: 0, length: 0), with: marker)
-      // 裏の結果を待ち切らずに次を打つ——前の版の結果が、後の編集が済んだ本文へ届く。
       _ = document.waitUntilCaughtUp(timeout: 0.001)
       let head = inserted * marker.utf16.count
       let misplaced = stride(from: 0, to: lines.count, by: 97).filter { row in
@@ -125,15 +108,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30))
   }
 
-  /// 大きな差分で、裏の行差分 1 回が打鍵の間隔より長くかかっても、打ち続けている間に届いた古い版の結果を今の本文へずらして
-  /// 置く——打つのを止める前から結果が置かれる。構文の結果は打鍵ごとに先に届き、そのたびに要らなくなった編集の
-  /// 記録が捨てられる。打つのは毎回別の変えていない行の頭で、行の数を変えないので、その行が区間に入るのは裏の結果が届いた
-  /// ときだけ。
-  ///
-  /// 打鍵は、前の打鍵の構文の結果が届いてから次を打つ。先に打った行が区間に入った時点で、後に打った行がまだ入っていなければ、
-  /// 走っていた行差分の結果が、後の打鍵が済んだ本文に置かれた（場面を 1 回作れた）。場面を 3 回確かめる。行差分の結果が
-  /// 後の打鍵より先に届いた回と、後の打鍵の行も同時に入った回（裏の仕事が先の依頼を取る前に、後の依頼に置き換わった）は
-  /// 数えず、試行は 40 回まで。
   func testHunkResultsArePlacedWhileTypingFasterThanTheDiff() throws {
     let base = (0..<2000).map { "let line\($0) = 0\n" }
     let current = base.enumerated().map {
@@ -144,8 +118,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     document.baseline = base.joined()
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30))
     var keystrokes = 0
-    // 次の変えていない行の頭に 1 字打ち、その打鍵の構文の結果が届くのを待って、打った行を返す。届かなければ失敗を記録して
-    // nil を返す。
     func type() -> Int? {
       let row = 1 + 2 * keystrokes
       keystrokes += 1
@@ -178,10 +150,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30))
   }
 
-  // MARK: - 作り直しの途中
-
-  /// 文書全体の構文が変わる編集の後、裏が見えている範囲から順に作り直している途中でも、編集の前も後も役割のある字が
-  /// 役割なし（素の色）で届くことはない——作り直すまでは前の役割のまま。
   func testColoredTextDoesNotTurnPlainWhileTheBackgroundRebuilds() throws {
     let body = String(repeating: "const Foo = new Bar(\"x\"); // Baz\n", count: 3000)
     let source = "x = `\n" + body + "`;\n"
@@ -207,10 +175,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     }
   }
 
-  // MARK: - 構文の層の出入り
-
-  /// 注入の層の出入り（フェンスに言語名を書き足す・替える、束ねた層の部分が消える）の後、裏の仕事は層の中身の行まで
-  /// 作り直す——作り直す範囲は編集の行だけでなく、出入りした層・構文の変わった層の範囲（編集から離れた行も）に及ぶ。
   func testInjectionLayersComingAndGoingAreRebuilt() throws {
     let markdown = "# T\n\n```\ndef f(x):\n    return 1\n```\n\n```js\nconst Foo = 1; // c\n```\n"
     let tagged =
@@ -235,8 +199,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     }
   }
 
-  /// 構文木が誤りを含まなくなれば、その構文木の範囲を丸ごと作り直す——誤りを含む間に枠で落ちた、余白を超える構文
-  /// （格子の目をいくつもまたぐコメント）の色が、誤りから遠い編集していない行にも戻る。
   func testFixingTheLastErrorRestoresColorsDroppedByTheFrame() throws {
     let comment = "/*\n" + String(repeating: "note\n", count: 30_000) + "*/\n"
     let source = "let = 1\n" + comment + "let b = 2\n"
@@ -251,7 +213,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
       document.roles.roles(in: NSRange(location: middle, length: 4)).map(\.role), [.comment])
   }
 
-  /// 字ごとの役割（本文全体）。
   private func perUnit(_ document: EditorDocument) -> [SyntaxRole?] {
     perUnit(document.roles)
   }
@@ -264,10 +225,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     return result
   }
 
-  // MARK: - 初めて見せるとき
-
-  /// 開くだけでは色を待たない（再起動の復元で見えていない文書を開いても main は止まらない）。初めて見せるときは、色が
-  /// 届くのを上限まで待つ——色が付いて出るか、上限まで待ったかのどちらか。2 回目に見せるときは待たない。
   func testOnlyTheFirstShowWaitsForColorsAndOnlyUpToTheLimit() throws {
     let (document, surface) = try open("p.swift", "let a = 1\n")
     let all = NSRange(location: 0, length: document.text.length)
@@ -288,18 +245,9 @@ final class EditorDocumentBackgroundTests: XCTestCase {
       "2 回目は待たない（裏の comment を受け取らず、ずらした前の色のまま）")
   }
 
-  // MARK: - 打鍵が止むまで
-
-  /// 開きのバッククォート（4 字目）を消すと、後ろの 3000 行がテンプレート文字列からコードに変わる JS。
   private static let template =
     "x = `\n" + String(repeating: "const Foo = new Bar(\"x\"); // Baz\n", count: 3000) + "`;\n"
 
-  /// 打鍵が続く間（待ちが明けるまで）は見えている行だけを作り直し、見えていない行は前の色をずらしたまま持つ。スクロール
-  /// で見えた行は待たずに作る。結果を同期で待つ口は、待つ間だけ急かす——待った後の打鍵の群れは急かされない。
-  ///
-  /// スクロールの後の「見えていない行は前の色のまま」には、対になる場合が無い。見えた行を作った走りの終わりで確かめ、それは
-  /// 作り直しの 1 回の走りが構文の裏の仕事の列を譲らないことに依る。本番が走りを分けたり、結果を届ける経路を変えたりしたら、
-  /// 見えている範囲を知らせ直したときに見えていない行まで作り直す欠陥を一時的に入れて、落ちることを確かめ直す。
   func testWhileTypingOnlyTheVisibleLinesAreRebuilt() throws {
     let (document, surface) = try open("typing.js", Self.template, quietDelay: .seconds(3600))
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30))
@@ -321,7 +269,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     XCTAssertEqual(role(ofRow: 1500, in: document), .keyword)
   }
 
-  /// 打鍵の止むのを待たない文書（待ちが 0 秒）では、見えていない行も、編集を取り込んだ走りの中で作り直す。
   func testWithoutTheQuietDelayTheHiddenLinesAreRebuiltInTheSameRun() throws {
     let (document, surface) = try open("eager.js", Self.template, quietDelay: .seconds(0))
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30))
@@ -340,8 +287,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
         + "これが待たずに成り立たなくなったら、そのテストが確かめる時点も成り立たない")
   }
 
-  /// 見えている行より上で、行の数を変えずに字の数が大きく変わる編集（上の行に長い文を足すなど）の後も、打鍵が続く間に
-  /// 見えている行を作り直す。見えている行の番号は変わらないので、面は見えている範囲を知らせ直さない。
   func testVisibleLinesAreRebuiltAfterAnEditAboveThemWithoutBeingToldAgain() throws {
     let (document, surface) = try open("above.js", Self.template, quietDelay: .seconds(3600))
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 30))
@@ -352,7 +297,6 @@ final class EditorDocumentBackgroundTests: XCTestCase {
       waitUntil { self.role(ofRow: 2500, in: document) == .keyword }, "見えている行を作り直した")
   }
 
-  /// 打鍵が止んで待ちが明ければ、急かさなくても文書全体を作り直す。
   func testTheRestIsRebuiltWithoutHurryingOnceTypingStops() throws {
     let (document, surface) = try open("quiet.js", Self.template, quietDelay: .milliseconds(10))
     XCTAssertTrue(waitUntil(30) { document.isCaughtUp })
@@ -362,16 +306,10 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     XCTAssertEqual(role(ofRow: 2500, in: document), .keyword)
   }
 
-  /// 行の先頭の字の役割。
   private func role(ofRow row: Int, in document: EditorDocument) -> SyntaxRole? {
     document.roles.roles(in: NSRange(location: document.text.lineStart(row), length: 1)).first?.role
   }
 
-  /// 閉じた文書の構文木（構文の裏の仕事が持つ）の最後の参照は、main では落とさない——裏へ渡した後の main に参照が残って
-  /// いれば、裏が先に済んだとき（コアが多いと起こりうる）、最後の解放が main で起き、大きな木の解放で main が止まる。裏へ
-  /// 渡した部品を裏で落とし切った後、main を文書の解放の途中で止めたまま、構文の裏の仕事が無くなるのを待つ。main に参照が
-  /// 残っていれば、止めている間は無くならない。待つのは、構文の裏の仕事が、最後の結果を置いた後も走り終えるまで自分への
-  /// 参照を持つため。
   func testClosingHandsTheLastReferenceOfTheSyntaxTreeToTheBackground() throws {
     let result = OSAllocatedUnfairLock<(sawWorker: Bool, released: Bool)?>(initialState: nil)
     do {

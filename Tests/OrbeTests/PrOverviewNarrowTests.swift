@@ -5,12 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// PR の概要の絵は、本体（エディターの右の、一覧を出す領域）がどれほど狭くても区分の幅で組み、1 行に収まらない行は、
-/// 区分の右端（ページの右の余白の手前）で切れる。同じ行に並ぶ部品どうしは重ならない。ブランチの名前は中ほどを省き、
-/// それでも入らなければ、手元とのずれを次の行へ送って折り返す。状態の表は狭ければ詳細が先に縮む。
-///
-/// 壊れると何が起きるか。頭の行・ブランチの行・説明・状態の表・未解決のスレッドのどれかの部品が区分の右端を越える・
-/// 見出しの注記やスレッドの本文が右端のボタンに重なる。ずれの文が次の行へ送られず、ブランチの札が読めない幅まで潰れる。
 @MainActor
 final class PrOverviewNarrowTests: OrbeTestCase {
   private let value = PrOverviewValue(
@@ -36,7 +30,6 @@ final class PrOverviewNarrowTests: OrbeTestCase {
       ], resolved: 4, now: Date(timeIntervalSince1970: 600)),
     language: .ja)
 
-  /// どの幅でも、説明を含む全区分の部品が区分の右端を越えず、スレッド行の本文と「表示」・見出しと注記も重ならない。
   func testEveryPartStaysInsideTheSectionWidthWithoutOverlap() throws {
     XCTAssertNotNil(value.status.results, "前提: 結果がある")
     let bodySource = "概要の長い説明文。リンク [詳細](https://example.com) と `inline_code` を含む段落。"
@@ -71,8 +64,6 @@ final class PrOverviewNarrowTests: OrbeTestCase {
     }
   }
 
-  /// ブランチの行は、広ければ省略なし 1 行、中間幅では名前を中ほどで省いて 1 行を維持し、さらに狭ければ下限を下回らずに
-  /// ずれを次の行へ送り、極狭幅ではずれの文を折り返して全文を保つ。
   func testNarrowBranchLineTruncatesNamesThenMovesAndWrapsDrift() {
     let head = PrOverviewValue.Head(
       number: 131, title: "題", author: nil, commitCount: 3, additions: 1, deletions: 1,
@@ -111,7 +102,6 @@ final class PrOverviewNarrowTests: OrbeTestCase {
     let joined = Self.texts(in: wrapped).joined()
     XCTAssertTrue(joined.contains(drift), "折り返したずれの文は欠けずに全文が残る")
 
-    // 幅 300pt 付近（見本が入らない狭幅）では先頭 2〜3 字の中略へ潰れず、下限（先頭 4 字＋「…」）になる。
     let baseFloor = ReadableName.floor(
       head.baseRef, prefix: Theme.Layout.editorBarChipReadablePrefix)
     let tight = PrOverviewPicture.head(
@@ -124,7 +114,6 @@ final class PrOverviewNarrowTests: OrbeTestCase {
       "先頭 2〜3 字の中略へ潰れない: \(tightTexts)")
   }
 
-  /// 全角・絵文字を含む不均等なブランチ名でも、1 行表示と判定した幅で合計幅が空きを超過せず、ずれの文と「説明を表示」ボタンが残る。
   func testUnevenWideBranchNamesKeepDriftAndToggleButtonOnOneLine() throws {
     let head = PrOverviewValue.Head(
       number: 131, title: "題", author: nil, commitCount: 3, additions: 1, deletions: 1,
@@ -140,7 +129,6 @@ final class PrOverviewNarrowTests: OrbeTestCase {
         guard case .button(let button) = element else { return nil }
         return button.id.base as? PrOverviewControl
       }
-      // 1 行に収まった幅（高さが 2 行に増えていない幅）で、ずれの文と説明開閉ボタンが欠けない。
       let wideHeight = PrOverviewPicture.head(
         head, hovered: nil, width: PrOverviewPicture.contentWidth(1100), language: .ja
       ).height
@@ -159,8 +147,6 @@ final class PrOverviewNarrowTests: OrbeTestCase {
     XCTAssertTrue(checkedOneLine, "前提: 1 行表示の境界幅を通過した")
   }
 
-  /// 状態の表が狭いときは詳細が先に縮み、チェック行の「ログを表示」「折りたたむ」・チェック一覧の「ログを表示」が右端に残って重ならない。
-  /// 行とチェック一覧それぞれの右端ボタン境界幅でもボタンが欠けず重ならない。
   func testStatusTableShrinksDetailBeforeButtonsAtNarrowWidths() throws {
     let viewLog = L10n.string(.editorPrViewLog, .ja)
     let collapseChecks = L10n.string(.editorPrCollapseChecks, .ja)
@@ -196,7 +182,6 @@ final class PrOverviewNarrowTests: OrbeTestCase {
         labels: (collapse: collapseChecks, viewLog: viewLog))
     }
 
-    // チェック一覧の行の右端ボタン境界幅（valueLeft + buttonWidth 付近）でも「ログを表示」が残存し他テキストと重ならない。
     let checkGap = Theme.Layout.editorPrStatusDetailGap
     let viewLogWidth = Strip.buttonWidth(viewLog, trailing: false)
     let checkListBoundaryWidth =
@@ -257,7 +242,6 @@ final class PrOverviewNarrowTests: OrbeTestCase {
     }
   }
 
-  /// スレッド行の本文・場所の字が右端の「表示」ボタンに重ならない。
   private func assertThreadRowsDoNotOverlapShowButton(
     _ section: PrOverviewPicture.Section, width: CGFloat
   ) {
@@ -281,7 +265,6 @@ final class PrOverviewNarrowTests: OrbeTestCase {
     }
   }
 
-  /// 区分の見出し（左）と右端の注記（「解決済み N」）が重ならない。
   private func assertSectionTitleAndNoteDoNotOverlap(
     _ section: PrOverviewPicture.Section, width: CGFloat
   ) {
@@ -312,7 +295,6 @@ final class PrOverviewNarrowTests: OrbeTestCase {
     }
   }
 
-  /// 要素の右端（字は組んだ幅で）。
   private static func right(of element: ZoneElement) -> CGFloat {
     switch element {
     case .box(let box): box.frame.maxX

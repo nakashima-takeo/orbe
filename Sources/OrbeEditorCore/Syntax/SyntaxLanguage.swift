@@ -16,12 +16,10 @@ import TreeSitterTSX
 import TreeSitterTypeScript
 import TreeSitterYAML
 
-/// ファイルとして開ける言語。拡張子／ファイル名から決まり、文法（`Grammar`）を 1 つ指す。
 public enum SyntaxLanguage: String, CaseIterable, Sendable {
   case swift, markdown, json, typescript, javascript, tsx, css, html, python, go, rust, yaml, toml
   case bash, dockerfile
 
-  /// 拡張子（小文字比較）とファイル名から言語を決める。決まらなければ nil＝色無し。
   public static func detect(url: URL) -> SyntaxLanguage? {
     let name = url.lastPathComponent
     if name == "Dockerfile" || name.hasPrefix("Dockerfile.") { return .dockerfile }
@@ -66,14 +64,10 @@ public enum SyntaxLanguage: String, CaseIterable, Sendable {
   }
 }
 
-/// tree-sitter の文法 1 つ。ファイルの言語 15 に、Markdown の inline（injection でしか現れない）を足した 16。
-/// queries の組み方（上流の `tree-sitter.json` が highlights を複数ファイルで重ねる言語がある）と
-/// バンドル名（規則外の 2 つ）をここが持つ。
 enum Grammar: String, CaseIterable, Sendable {
   case swift, markdown, markdownInline, json, typescript, javascript, tsx, css, html, python, go
   case rust, yaml, toml, bash, dockerfile
 
-  /// injections.scm が名乗る言語名（と fenced code の慣用名）から文法を引く。
   init?(injectionName: String) {
     switch injectionName.lowercased() {
     case "swift": self = .swift
@@ -117,12 +111,8 @@ enum Grammar: String, CaseIterable, Sendable {
     }
   }
 
-  /// 差分解析に前の木を使ってよいか。Markdown の inline は、前の木を使うと同じ本文を新しく解いた木と食い違う（上流の文法の
-  /// 性質で、乱択の編集の 1 割強）ので、毎回新しく解く——注入の層は段落ほどの大きさで、構文が変わった区間は前の木と比べて
-  /// 出す。
   var reusesTrees: Bool { self != .markdownInline }
 
-  /// SwiftPM が queries を写す資源バンドルの名前（`<パッケージ名>_<ターゲット名>`）。
   var bundleName: String {
     switch self {
     case .swift: return "TreeSitterSwift_TreeSitterSwift"
@@ -144,28 +134,21 @@ enum Grammar: String, CaseIterable, Sendable {
     }
   }
 
-  /// queries ファイル 1 つの所在——資源バンドルの名前と、その `queries/` の中のパス。
   struct QueryFile: Hashable {
     let bundle: String
     let path: String
 
-    /// 文法のパッケージが持つ上流の queries。
     init(grammar: Grammar, name: String) {
       bundle = grammar.bundleName
       path = name
     }
 
-    /// Orbe が上流の代わりに持つ queries（`<文法>/<ファイル>`）。
     init(orbe path: String) {
       bundle = LanguageRegistry.orbeBundleName
       self.path = path
     }
   }
 
-  /// highlights を組むファイルの列（上流の `tree-sitter.json` どおり）。JavaScript は本体・JSX・引数の
-  /// 3 本、TypeScript / TSX は TS 固有の差分の後に JavaScript のものを重ねる（単体の highlights.scm は
-  /// TS 固有の差分しか持たない）。前のファイルが先に塗られ、後のファイルほど優先される（同じ字に当たった
-  /// 後のパターンが勝つ tree-sitter の highlight 規則）ので、上流の並びをそのまま持つ。
   var highlightFiles: [QueryFile] {
     switch self {
     case .javascript:
@@ -190,8 +173,6 @@ enum Grammar: String, CaseIterable, Sendable {
     }
   }
 
-  /// injections を持つ文法はその所在。TypeScript / TSX は JavaScript のものを借りる（上流どおり）。Markdown の inline は
-  /// Orbe のもの（段落の中の HTML のタグを束ねる）。
   var injectionFile: QueryFile? {
     switch self {
     case .typescript, .tsx, .javascript:
@@ -205,7 +186,6 @@ enum Grammar: String, CaseIterable, Sendable {
   }
 }
 
-/// 文法の `TSLanguage` を指す値。文法の表は静的で書き換わらないので、どのスレッドから読んでもよい。
 struct LanguagePointer: @unchecked Sendable {
   let raw: OpaquePointer
 

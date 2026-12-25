@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 見え方の唯一の決定点——8 役割すべてに互いに違う色が付き、その色が外観（dark / light）で解き直されること。
-///
-/// 壊れると何が起きるか。役割の色が欠けるとその役割は素の文字色で描かれ（keyword と変数が同じ色になる）、
-/// 色が静的だと light に切り替えたときコードだけ dark の配色のまま残る。
 @MainActor
 final class EditorStyleTests: OrbeTestCase {
   private func resolved(_ color: NSColor, _ appearance: NSAppearance.Name) -> NSColor? {
@@ -18,7 +14,6 @@ final class EditorStyleTests: OrbeTestCase {
     return result
   }
 
-  /// 装備の色——印の 3 色は diff トークンの α .85、丸点は text.muted の .55——で、どれも外観で解き直される。
   func testMarkAndDecorationColorsCarryTheSampleAlphasAndFollowTheAppearance() throws {
     let style = EditorStyle.make()
     let marks = [
@@ -42,9 +37,6 @@ final class EditorStyleTests: OrbeTestCase {
       accuracy: 0.01)
   }
 
-  /// git の 3 色（追加・変更・削除）は、同じ外観の中で互いに違う。
-  ///
-  /// 壊れると何が起きるか。2 つが同じ色になると、ガター・印・バッジで変化の種類を色で見分けられなくなる。
   func testGitColorsAreDistinctFromEachOther() throws {
     let git = [Theme.Color.diffAdded, Theme.Color.diffModified, Theme.Color.diffRemoved]
     for appearance in [NSAppearance.Name.darkAqua, .aqua] {
@@ -53,7 +45,6 @@ final class EditorStyleTests: OrbeTestCase {
     }
   }
 
-  /// 8 役割すべてに色があり、同じ外観の中で互いに違い、dark と light で解が変わる。
   func testEveryRoleHasADistinctColorThatFollowsTheAppearance() throws {
     let style = EditorStyle.make()
     var darkValues: Set<String> = []
@@ -67,7 +58,6 @@ final class EditorStyleTests: OrbeTestCase {
     XCTAssertEqual(darkValues.count, SyntaxRole.allCases.count, "役割ごとに違う色（取り違えの検知）")
   }
 
-  /// 素の文字・キャレット・行番号も外観で解き直され、行番号だけは沈めた不透明度（α 0.55）を持つ。
   func testTextCaretAndLineNumberColorsFollowTheAppearance() throws {
     let style = EditorStyle.make()
     for color in [style.textColor, style.caretColor, style.gutterTextColor] {
@@ -80,7 +70,6 @@ final class EditorStyleTests: OrbeTestCase {
     XCTAssertEqual(try XCTUnwrap(resolved(style.textColor, .darkAqua)).alphaComponent, 1)
   }
 
-  /// 打ち切った行の末尾の印の略記——丸めて次の単位に届けば次の単位で出す（「1,000K」「10,000万」にしない）。
   func testOmittedLabelAbbreviatesAtTheUnitBoundaries() {
     let en = EditorStyle.OmittedLabel(language: .en, locale: Locale(identifier: "en_US"))
     let ja = EditorStyle.OmittedLabel(language: .ja, locale: Locale(identifier: "ja_JP"))
@@ -95,8 +84,6 @@ final class EditorStyleTests: OrbeTestCase {
     XCTAssertEqual(ja(99_999_999), "ほか 1億字")
   }
 
-  /// 打ち切った行の末尾の印の数は、地域の数の書式（Foundation）と同じ字で出る——数字・桁区切りの字と位置・小数点。位取りで
-  /// 書かない数字体系の地域（漢数字）と、桁区切りを使わない地域でも。
   func testOmittedLabelWritesNumbersAsTheRegionsNumberFormat() {
     func reference(_ count: Int, _ language: Language, _ locale: Locale) -> String {
       let ladder: [(unit: Double, suffix: String)] =

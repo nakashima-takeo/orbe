@@ -1,14 +1,11 @@
 import Foundation
 import OrbeJobCore
 
-/// 動かしているコマンドのステップ。再試行までの間も、同じものを使う。
 @MainActor
 final class RunningCommand {
   enum State {
-    /// 裏で、起動の内容を決めている。
     case preparing
     case running(BackgroundProcess)
-    /// 次の再試行までの間。`end` は、前の試行の結果。
     case delaying(end: StepAttemptEnd, cancel: () -> Void)
   }
 
@@ -17,7 +14,6 @@ final class RunningCommand {
   var retriesLeft: Int
   var state = State.preparing
   var isStopRequested = false
-  /// 起動したが、動かさずに止めた理由。
   var refusal: String?
 
   init(_ command: JobCommand, retry: CommandStep.Retry?) {
@@ -28,7 +24,6 @@ final class RunningCommand {
 }
 
 extension JobRunner {
-  /// 保存した後に、始まったステップを動かす。
   func begin(_ address: StepAddress) {
     guard let run = runs[address.run], run.steps[address.step]?.status == .running else { return }
     let step = run.definition.step(address.step)
@@ -65,7 +60,6 @@ extension JobRunner {
       recordsEnd: runs.recordsAttempts(of: address))
   }
 
-  /// `recordsEnd` は、終わりをまだ記録していない、動かした記録があるか。
   private func finish(_ address: StepAddress, _ end: StepAttemptEnd, recordsEnd: Bool) {
     advance(recording: recordsEnd ? [.ended(address, end)] : []) { runs in
       runs.update(address.run) { $0.finish(address.step, end.result, reason: end.reason) }
@@ -83,7 +77,6 @@ extension JobRunner {
     }
   }
 
-  /// 中断した実行のステップを止め、終わった `subjob` のステップの上限を取り消す。
   func stopCancelledSteps() {
     for step in runs.stepsToStop { stop(step) }
     for (step, cancel) in subjobTimeouts
@@ -95,8 +88,6 @@ extension JobRunner {
     }
   }
 }
-
-// MARK: - コマンド
 
 extension JobRunner {
   private func launch(_ address: StepAddress, _ running: RunningCommand) {
@@ -122,7 +113,6 @@ extension JobRunner {
     DispatchQueue.main.async { MainActor.assumeIsolated(body) }
   }
 
-  /// 一時停止した状態で起動する。
   private func start(
     _ address: StepAddress, _ running: RunningCommand,
     _ spec: Result<BackgroundProcess.Spec, Error>, outputFile: URL
@@ -146,7 +136,6 @@ extension JobRunner {
       { outcome in
         let end = command.end(outcome, outputFile: outputFile)
         try? FileManager.default.removeItem(at: outputFile)
-        // 終了コード 0 の後の失敗は、結果の JSON の誤り。コマンドの作業は済んでいるので、繰り返さない。
         let canRetry =
           switch outcome.ending {
           case .launchFailed, .exited(0): false
@@ -156,7 +145,6 @@ extension JobRunner {
       })
   }
 
-  /// 起動したプロセスグループの番号を保存してから動かす。どの時点で強制終了しても、記録の無いコマンドは動いていない。
   private func resume(
     _ address: StepAddress, _ running: RunningCommand, _ process: BackgroundProcess, _ group: pid_t
   ) {
@@ -170,7 +158,6 @@ extension JobRunner {
     }
   }
 
-  /// 1 回の試行が終わった。
   private func end(
     _ address: StepAddress, _ running: RunningCommand, _ end: StepAttemptEnd,
     canRetry: Bool = false
@@ -227,10 +214,7 @@ extension JobRunner {
   }
 }
 
-// MARK: - subjob
-
 extension JobRunner {
-  /// ステップが呼ぶ実行。やり直しで、前に呼んだ実行の続きから始めるときは、その実行。
   private func calledRun(
     _ address: StepAddress, of run: JobRun, job: String, params: [String: ParameterTemplate]
   ) throws -> JobRun {
@@ -281,7 +265,6 @@ extension JobRunner {
 }
 
 extension StepAttemptEnd {
-  /// 条件式と後続のステップが参照する結果。
   fileprivate var result: JobValues.StepResult {
     .init(
       status: succeeded ? .succeeded : .failed, exitCode: exitCode, output: output?.text,

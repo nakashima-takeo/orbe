@@ -5,11 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// プロジェクト検索の flow（fixture は骨の `EditorShellFixtures`。状態は本物の操作が生む）: ⌘⇧F が pane に頼む検索パネル → 打鍵
-/// （300ms 後に検索）→ 結果 → ⌘↓ で結果へ → ↓（ファイルが仮の文書として開いて一致が選ばれ中央に。橙の地と現在の一致）→
-/// 選んでいない一致の行のメニュー（行に枠）→ 結果の列の Esc でエクスプローラーへ（地が消え、開いたファイルの行が見える）→
-/// ⌘⇧F で同じ結果と選択のまま検索パネルへ → 見出しの「ツリーに戻る」→ F4 で次の一致（検索パネルが戻り、焦点は本文の
-/// まま——入力欄は焦点の枠を出さない）。
 extension DesignFlowSnapshotTests {
   func testEditorSearch() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -47,7 +42,6 @@ extension DesignFlowSnapshotTests {
         (
           "f4_next",
           {
-            // 撮るたびに pane は撮影用の窓へ載せ替わるので、本文の焦点を今の窓で置き直してから押す。
             pane.window?.makeFirstResponder(pane.focusTarget)
             let f4 = String(UnicodeScalar(NSEvent.SpecialKey.f4.rawValue)!)
             XCTAssertTrue(pane.handleStepKey(.key(f4, [])))

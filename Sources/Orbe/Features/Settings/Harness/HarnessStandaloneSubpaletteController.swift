@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 「ローカル単発」サブパレット。ユーザー層と `.orbe/` 直下の単発を 1 面（上段に未信頼の誘導と役割の優先順、
-/// 下段に配置・定義・診断）で示し、役割の優先順編集とリポジトリの信頼確認面へ 1 段だけ潜る。
 @MainActor
 final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController {
   let id: SettingsSubpaletteID = .harnessStandalone
@@ -46,10 +44,6 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
     HarnessRepositoryTrustActions(context: context, summary: summary, l10n: host.localization)
   }
 
-  // MARK: - 描画
-
-  /// 編集中の役割が編集できなくなったときはここで一覧へ戻し、焦点を置き直す（不可視の入力欄に焦点を
-  /// 残さない）。外部変更・DB の破損はこの描画に強制復帰を委ねる。
   func render(into palette: PaletteModel) -> Int? {
     let didFallBack = enforceInvariants()
     let selection = renderPage(into: palette)
@@ -80,7 +74,6 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
     }
   }
 
-  /// 上段が空のときは下段だけの面になり、カードがキーを受ける（`←` / `Esc` で戻れるようにする）。
   private func renderOverview(into palette: PaletteModel) -> Int? {
     let l10n = host.localization
     palette.fieldVisible = false
@@ -105,7 +98,6 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
       built.items.contains(where: \.enabled)
         ? .settingsHarnessStandaloneHint : .settingsHarnessStandaloneHintBack)
 
-    // 入場時と、バナーの出現・変化時だけ先頭へ戻す（同じ面での再描画は位置を保つ）。
     let signature = zip(built.kinds, built.items).compactMap { kind, item in
       kind == .errorBanner || kind == .untrustedGuide ? item.label : nil
     }
@@ -117,7 +109,6 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
     return takeSelection(kinds: built.kinds, items: built.items)
   }
 
-  /// 保留中の選択先があればその行、無ければ先頭の選択可能行を返す。
   private func takeSelection(
     kinds: [HarnessStandaloneRows.RowKind], items: [PaletteModel.RowItem]
   ) -> Int? {
@@ -128,8 +119,6 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
     }
     return items.firstIndex(where: \.enabled)
   }
-
-  // MARK: - 遷移
 
   func show(
     _ next: Page, selecting selection: PendingSelection = .firstEnabled,
@@ -152,8 +141,6 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
         role: role, context: context, host: host,
         onDatabaseBroken: { [weak self] message in self?.onDatabaseBroken(message) }))
   }
-
-  // MARK: - 書込
 
   private func reload() {
     (config, catalog) = summary.loadNow()
@@ -181,9 +168,6 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
     host.requestRebuild(refocus: true)
   }
 
-  // MARK: - 外部変更と安全な復帰
-
-  /// プラグインの有効化は単発の MCP サーバーとの衝突を変えるため、信頼・破損と同じく読み直す。
   private func handleExternalChange(_ kind: HarnessConfigChangeKind) {
     switch kind {
     case .databaseFault, .trust, .pluginEnablement:
@@ -198,14 +182,12 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
     }
   }
 
-  /// 優先順の書込で DB の破損が分かったときは、理由を保持したまま一覧へ戻す。
   private func onDatabaseBroken(_ message: String) {
     reload()
     errorMessage = message
     host.requestRebuild(refocus: true)
   }
 
-  /// 編集中の役割が実行対象でなくなった・DB を使えなくなったときは一覧へ戻す。戻したら `true`。
   private func enforceInvariants() -> Bool {
     guard case .rolePriority(let role) = page else { return false }
     let isEditable =

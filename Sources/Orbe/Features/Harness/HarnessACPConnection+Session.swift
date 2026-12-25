@@ -1,8 +1,6 @@
 import Foundation
 
-/// `session/new`・`session/resume` の要求組み立て（両者は同じ `mcpServers`・`systemPrompt` 契約を持つ）。
 extension HarnessACPConnection {
-  /// `mcpServers` はアダプタの能力で絞り込んだ送信対象（`session/new`・`session/resume` 共通）。
   func openSession(
     options: HarnessACPStartOptions,
     delivery: HarnessSystemPromptDelivery,

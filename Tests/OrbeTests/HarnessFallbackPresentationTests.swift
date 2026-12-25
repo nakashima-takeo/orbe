@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 優先順の行・ピッカー見出しの状態表示と、役割あり子の起動拒否文が示す窓と回復時刻。
-///
-/// 壊れると何が起きるか: 週間枠の上限で数日使えない候補に、到達していない 5 時間枠の解除までの残り時間を
-/// 表示する。子の起動拒否文が回復の決め手でない窓を上限として案内し、利用者が待つべき時間を誤る。
 @MainActor
 final class HarnessFallbackPresentationTests: OrbeTestCase {
   private typealias Fixture = HarnessFallbackFixtures
@@ -34,7 +30,6 @@ final class HarnessFallbackPresentationTests: OrbeTestCase {
     ]
   }
 
-  /// 優先順の行とピッカー見出しは、到達した窓のうち解除が最も遅い窓の残り時間を示し、それが不明なら括弧ごと省く。
   func testStatusTextShowsRecoveryOfLatestReachedWindowOnly() {
     XCTAssertEqual(
       statusTexts(plan(fiveHour: (10, 1_200), weekly: (100, 259_200))),
@@ -44,7 +39,6 @@ final class HarnessFallbackPresentationTests: OrbeTestCase {
       ["上限", "上限"], "解除時刻不明の到達窓があれば残り時間を示さない")
   }
 
-  /// 役割あり子の起動拒否文は、候補ごとに回復の決め手となる窓・温存・アダプタ未導入を示し、最短回復時刻を添える。
   func testChildErrorNamesLimitingWindowOfEachCandidate() {
     let chain = [
       Fixture.candidate(.claude, "claude-opus-4-6"), Fixture.candidate(.codex, "gpt-5.4"),

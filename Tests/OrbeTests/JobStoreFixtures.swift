@@ -4,10 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 定義の JSON の項目。
 typealias JobFields = [String: Any]
 
-/// 確かめる項目だけを書いて組み立てる、ジョブの定義。
 extension JobStoreTests {
   nonisolated static func define(
     _ id: String, _ fields: JobFields = [:], steps: [JobFields] = [command("a")]
@@ -20,7 +18,6 @@ extension JobStoreTests {
     ["id": id, "kind": "command", "shell": "true"].merging(fields) { $1 }
   }
 
-  /// 毎週月曜の `time`（"HH:mm"）に起動するきっかけ。
   nonisolated static func schedule(
     _ id: String, at time: String = "22:00", calendar: String? = nil
   ) -> JobFields {
@@ -41,7 +38,6 @@ extension JobStoreTests {
   }
 }
 
-/// ジョブを動かす側の代わり。できごとを伝えるたびに、始められるものをすべて始め、状態を 1 度進める間の変化をまとめて保存する。
 @MainActor
 struct StoredJobRunner {
   let store: JobStore
@@ -53,7 +49,6 @@ struct StoredJobRunner {
     self.now = now
   }
 
-  /// 起動した実行の ID を返す。
   @discardableResult
   mutating func start(
     _ job: JobDefinition, inputs: JobValues = JobValues(triggerKind: .manual),
@@ -80,7 +75,6 @@ struct StoredJobRunner {
     try save([.ended(StepAddress(run: run, step: step), end)])
   }
 
-  /// 終わった実行は、操作で進め直すことになれば、もう一度受け付ける。
   mutating func operate(_ id: UUID, _ change: (inout JobRun) throws -> Void) throws {
     if active[id] != nil {
       try active.update(id, change)

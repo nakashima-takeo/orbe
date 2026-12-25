@@ -5,26 +5,10 @@ import XCTest
 
 @testable import Orbe
 
-/// エクスプローラーのツリーの main の仕事を計る。`ORBE_EDITOR_PERF=1` のときだけ走る（時間はマシンと環境で変わるので通常の
-/// テストでは見ない）。結果は `PERF` で始まる行に出す。時間は壁時計。
-///
-/// P1: 名前の一覧 5 万件に対する、照合と木の組み立て 1 回（裏の仕事）。1 字（ほぼ全件が合い、1 万件で打ち切り）・3 字・一致
-/// なし。どれも中央値 100ms 以下。
-///
-/// P2: 結果を受け取ってから、ツリーの配置が終わるまでの main の時間。一致 1 万件の結果と、一致 200 件の結果（どちらも、行が
-/// 総入れ替えになる 2 つの結果を交互に受け取る）。1 万件は p95 33ms 以下、200 件は p95 16ms 以下。あわせて、材料（5 万件）を
-/// 持ったツリーで、欄への打鍵 1 回から次の runloop までの main の時間を記録する（照合は裏なので、一覧の大きさに比例しない）。
-///
-/// P3: 連なりの先読みと連なりの行を足しても、絞り込んでいないツリーの main の時間が増えないこと。子のフォルダ 2,000 個（3 つに
-/// 1 つは中身がフォルダ 1 つだけ）のフォルダを開く 1 回と、面が見え直したとき（⌘E で出し直す）の取り直し 1 回の main の時間を、
-/// 行の組み立て（SwiftUI が描くときに読む）まで含めて計る。同じ 1 回の実行の中で、git の作業ツリーの根（先読みが走り、連なりの
-/// 行が出る）と、git の外の根（どちらも無い）を 1 回ずつ交互に計り、同じ回の 2 つの差（git の根 − git の外の根）の中央値は
-/// 2ms 以内。どちらの根も、根のサービスはほかの持ち手が握ったまま（見え直しで判定を待たない）。
 @MainActor
 final class FileTreePerfTests: OrbeTestCase {
   private static let folders = 2_000
   private static let rounds = 21
-  /// git の根に許す、git の外の根からの増分（ms）。
   private static let allowance = 2.0
 
   override func setUpWithError() throws {
@@ -33,7 +17,6 @@ final class FileTreePerfTests: OrbeTestCase {
       ProcessInfo.processInfo.environment["ORBE_EDITOR_PERF"] == "1", "ORBE_EDITOR_PERF=1 で走る")
   }
 
-  /// ツリーの根のサービスの、ほかの持ち手。
   private var services: [RootFiles] = []
 
   override func tearDownWithError() throws {
@@ -41,7 +24,6 @@ final class FileTreePerfTests: OrbeTestCase {
     try super.tearDownWithError()
   }
 
-  /// 根の下に `big`（子のフォルダ 2,000 個）を置いたツリー（見えている）を、git の作業ツリーの根と git の外の根で 1 つずつ。
   private func bigTrees() throws -> (git: FileTree, plain: FileTree) {
     let repo = try TempGitRepo(name: "tree", initialCommit: false)
     let outside = TestScratch.caseDir.appendingPathComponent("plain-\(UUID().uuidString)")
@@ -62,7 +44,6 @@ final class FileTreePerfTests: OrbeTestCase {
     let (git, plain) = (trees[0], trees[1])
     pumpMain(until: { self.services[0].repo != nil }, "前提: 片方の根は git の作業ツリー")
     XCTAssertNil(services[1].repo, "前提: もう片方の根は git の外")
-    // git の根で `big` の子の連なりが先読みで出るまで待つ。以後の回は、開いた時点で覚えから連なりの行が出る。
     git.toggle("big")
     pumpMain(until: { self.chainRows(git) == Self.folders / 3 + 1 }, "前提: git の根では連なりの行が出る")
     git.toggle("big")
@@ -74,12 +55,10 @@ final class FileTreePerfTests: OrbeTestCase {
     return (git, plain)
   }
 
-  /// 連なりの行の数。
   private func chainRows(_ tree: FileTree) -> Int {
     tree.rows.filter { !$0.chain.isEmpty }.count
   }
 
-  /// 裏から届く仕事を捌き終えるまで main を回す（計る 1 回に、前の回の残りを混ぜない）。
   private func settle() {
     RunLoop.main.run(until: Date().addingTimeInterval(0.2))
   }
@@ -90,11 +69,8 @@ final class FileTreePerfTests: OrbeTestCase {
     return (CACurrentMediaTime() - began) * 1000
   }
 
-  // MARK: - P1・P2
-
   private static let names = 50_000
 
-  /// 5 万件の相対パス（100 フォルダ × 10 フォルダ × 50 ファイル。名前は `file<番号>.swift`）。ディスクには作らない。
   private static func paths() -> [String] {
     (0..<names).map { index in
       String(format: "dir%02d/sub%d/file%05d.swift", index / 500, (index / 50) % 10, index)
@@ -122,7 +98,6 @@ final class FileTreePerfTests: OrbeTestCase {
     }
   }
 
-  /// 根を握らないツリー（対象の一覧を取りに行かない）を、エクスプローラーとして 264×800 で配置する。
   private func hostedExplorer() -> (FileTree, NSHostingView<AnyView>) {
     let tree = FileTree(root: GitWorktreeRoot.normalizedPath(TestScratch.caseDir.path))
     let host = NSHostingView(
@@ -175,8 +150,6 @@ final class FileTreePerfTests: OrbeTestCase {
     reportPerf("P2", "keystroke", times, digits: 2)
   }
 
-  // MARK: - P3
-
   func testOpeningAFolderOfTwoThousandFolders() throws {
     let trees = try bigTrees()
     compare("open-2000-folders", trees) { tree in
@@ -208,8 +181,6 @@ final class FileTreePerfTests: OrbeTestCase {
     }
   }
 
-  /// 2 つの根で `measure` を 1 回ずつ、先に計る根を回ごとに入れ替えて `rounds` 回計り、時間を出す。同じ回の 2 つの差（git の
-  /// 根 − git の外の根）の中央値が `allowance` 以内かを確かめる——隣り合って計った 2 つを比べ、実行の中の負荷の揺れを差から除く。
   private func compare(
     _ name: String, _ trees: (git: FileTree, plain: FileTree), _ measure: (FileTree) -> Double
   ) {

@@ -5,11 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `NSWindow` 上の `PaletteCard` で、`⌥↑` / `⌥↓` の並べ替えの受け手を持つパレットは押し始めだけ並べ替えを試し、
-/// 押し続けのリピートを 1 行移動へ落とさずに捨て、受け手を持たないパレットは従来どおり 1 行移動することを守る。
-///
-/// 壊れると何が起きるか: 優先順の面で `⌥↓` を押し続けると、候補を 1 段下げて保存した後にカーソルだけが流れ、続く
-/// `⌥↓` で別の候補を並べ替えて即保存する（取り消し手段がない）。
 @MainActor
 final class PaletteCardOptionArrowTests: PaletteCardWindowTestCase {
   private let kDown: UInt16 = 125

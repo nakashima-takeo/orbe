@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 2 層シンボリックリンク境界（リポジトリ層の閉じ込め・ユーザー層の dotfiles 追従と論理ルート外 `..` の拒否）と、
-/// 両層で `/private` を外した実体パスの保持を守る。
 extension HarnessExtensionCatalogLoaderTests {
   func testRepositoryLayerRejectsSymlinkedSkillsAndFilesEscapingBoundary() throws {
     let repo = TestScratch.caseDir.appendingPathComponent("repo")

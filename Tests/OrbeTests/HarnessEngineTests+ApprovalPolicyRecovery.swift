@@ -5,34 +5,23 @@ import XCTest
 
 @testable import Orbe
 
-/// 失敗子隔離の非同期クローズ回収保証（#5）・`connectionToken`/`pumpTask` 世代保護（#6）・
-/// 親失敗時の `valueMismatch` 逸脱子ロールバックと親復帰不能フェイルセーフ（#8）・
-/// 事前候補検査の親限定化（#33）を守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// 失敗子隔離の非同期クローズ中に `hub.shutdown()` が重なってもプロセス回収完了まで待機し、
-  /// 旧トークン／旧 `pumpTask` の隔離解放は再接続中 `.connecting` や再接続済み `.ready` 接続を破壊しない。
   func testChildIsolationAsyncCloseBlocksShutdownAndTokenGuardProtectsNewConnection() throws {
     try verifyShutdownWaitsForChildIsolationAsyncClose()
     try verifyIsolateConnectionGuardsAgainstStaleTokenAndPump()
   }
 
-  /// 親の切替失敗時に `valueMismatch`（サイレントクランプ）で旧ポリシー外へ逸脱した子もロールバック対象となり、
-  /// 復帰成功子は継続・復帰失敗子は隔離され、親自身も逸脱後に旧ポリシー復帰不能なら致命終了する。
   func testParentFailureRollsBackValueMismatchChildrenAndFailsClosedWhenRootCannotRecover() throws {
     try verifyValueMismatchRollbackForRootAndChildren()
     try verifyUnrecoverableRootValueMismatchTriggersFatalShutdown()
   }
 
-  /// 事前候補検査は親に限定され、親対応＋稼働子候補不在（`agy` `default` のみ子の `.never` → `.auto`）では
-  /// 親が成功確定して非対応子のみ隔離され、親失敗時は候補不在の子も無傷で接続維持される。
   func testPreflightLimitedToRootIsolatesUnsupportedChildOnlyOnRootSuccess() throws {
     try verifyStricteningToAutoSucceedsOnRootAndIsolatesDefaultOnlyAgyChild()
     try verifyRootFailureKeepsUnsupportedChildIntact()
   }
-
-  // MARK: - #5 / #6 Helpers
 
   private func verifyShutdownWaitsForChildIsolationAsyncClose() throws {
     let dir = TestScratch.caseDir
@@ -73,7 +62,6 @@ extension HarnessEngineTests {
     childPid = try HarnessTestSupport.waitForPid(atPath: pidPath)
     let childSession = try XCTUnwrap(hub.sessionById["s2"])
 
-    // cancelGrace 超過後に closeConnection が allowExit 待ちへ入るのを待ってから hub.shutdown() を重ねる。
     Task { @MainActor in _ = await hub.setApprovalPolicy(.never) }
     pumpMain(
       until: {
@@ -136,7 +124,6 @@ extension HarnessEngineTests {
     let oldToken = child.connectionToken
     let oldPump = child.pumpTask
 
-    // 旧接続を終了させてから、2 回目の再接続を .connecting で止める。
     try touchFlag(atPath: exitFlag)
     pumpMain(until: { child.process == .none && child.connection == nil }, timeout: Support.timeout)
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
@@ -148,14 +135,12 @@ extension HarnessEngineTests {
       until: { FileManager.default.fileExists(atPath: connIn) && child.process == .connecting },
       timeout: Support.timeout, "子が新トークンで .connecting 状態に入る")
 
-    // 旧トークン・旧 pump に対する隔離解放が走っても .connecting を .none へ破壊しない。
     try Support.awaitMain {
       await child.isolateConnection(
         expectedToken: oldToken, expectedPump: oldPump, cancelGrace: 0.05)
     }
     XCTAssertEqual(child.process, .connecting, "旧トークンの隔離は .connecting を破壊しない")
 
-    // 再接続完了（新トークン .ready・進行中ターンあり）後も旧トークンの隔離で新接続を誤切断しない。
     try touchFlag(atPath: connGo)
     pumpMain(until: { child.process == .ready && child.turn != nil }, timeout: Support.timeout)
     let newToken = child.connectionToken
@@ -170,8 +155,6 @@ extension HarnessEngineTests {
     try touchFlag(atPath: holdFlag)
     Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 2)
   }
-
-  // MARK: - #8 Helpers
 
   private func verifyValueMismatchRollbackForRootAndChildren() throws {
     let dir = TestScratch.caseDir
@@ -188,7 +171,6 @@ extension HarnessEngineTests {
         modes: ["workspace-write", "agent", "agent-full-access"],
         initialMode: "workspace-write",
         clampModes: ["agent-full-access": "agent"], modeLogPath: goodLog))
-    // agy 子は auto 要求で候補外 plan へクランプされ、残候補と旧 default 復帰も拒否されて隔離対象になる。
     let badChildCmd = try makeApprovalStubCommand(
       named: "vm_bad",
       config: ApprovalStubConfig(
@@ -229,7 +211,6 @@ extension HarnessEngineTests {
   }
 
   private func verifyUnrecoverableRootValueMismatchTriggersFatalShutdown() throws {
-    // 親が bypassPermissions → acceptEdits へ逸脱し、旧 default 復帰も拒否されると致命終了へ合流する。
     let fatalRootCmd = try makeApprovalStubCommand(
       named: "vm_fatal_root",
       config: ApprovalStubConfig(
@@ -251,8 +232,6 @@ extension HarnessEngineTests {
       }, "親復帰不能時の拒否履歴が記録される")
   }
 
-  // MARK: - #33 Helpers
-
   private func verifyStricteningToAutoSucceedsOnRootAndIsolatesDefaultOnlyAgyChild() throws {
     let rootCmd = try makeApprovalStubCommand(named: "p33_root_ok", config: ApprovalStubConfig())
     let agyDefaultOnly = try makeApprovalStubCommand(
@@ -273,7 +252,6 @@ extension HarnessEngineTests {
     hub.submitHuman("spawn:agy-def:ask:q1")
     pumpMain(until: { hub.inquiries.count == 1 }, timeout: Support.timeout)
 
-    // .never → .auto 引き下げ時、agy 子が .auto 候補を持たなくても親が .auto へ成功確定し子のみ隔離。
     let res = try Support.awaitMain { await hub.setApprovalPolicy(.auto) }
     XCTAssertEqual(res, .switched(.auto))
     XCTAssertEqual(hub.approvalPolicy, .auto)
@@ -307,7 +285,6 @@ extension HarnessEngineTests {
     hub.submitHuman("spawn:agy-def:ask:q-keep")
     pumpMain(until: { hub.inquiries.count == 1 }, timeout: Support.timeout)
 
-    // 親の切替が失敗したときは、事前候補を持たない子も隔離されず無傷で接続維持する。
     let res = try Support.awaitMain { await hub.setApprovalPolicy(.auto) }
     guard case .rejected = res else { return XCTFail("親失敗時は rejected: \(res)") }
     XCTAssertEqual(hub.approvalPolicy, .never)

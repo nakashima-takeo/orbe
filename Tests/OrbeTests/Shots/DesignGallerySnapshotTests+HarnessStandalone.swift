@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 「ローカル単発」（概要・未信頼・空・役割の優先順）と合成プレビュー（役割切替・未信頼 `.orbe/`）の gallery。
-/// 統一カタログの本物の配置（`HarnessExtensionShotFixture`）を読み込んで描く。
 extension DesignGallerySnapshotTests {
   func renderHarnessStandaloneGallery(dir: URL) throws {
     let untrusted = try HarnessExtensionShotFixture.make(name: "standalone-gallery-untrusted")
@@ -62,7 +60,6 @@ extension DesignGallerySnapshotTests {
     palette.settleSubpalette()
   }
 
-  /// `role` が `nil` のときは CLI の既定（`claude`）のまま撮る。
   private func renderPromptPreview(
     _ context: HarnessSettingsContext, role: String?, name: String, dir: URL
   ) throws {

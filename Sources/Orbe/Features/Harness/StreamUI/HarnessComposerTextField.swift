@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// `MessageTextView` をハーネス下部入力欄・確認ドック「その他」自由入力欄・検索欄向けに包む共通ラッパ。
-/// 欄専用 `UndoManager`・IME 変換状態の通知・非変換時 `↑↓` フック・自動伸縮を提供する。
 struct HarnessComposerTextField: NSViewRepresentable {
   enum FocusSlot: Equatable {
     case composer
@@ -19,7 +17,6 @@ struct HarnessComposerTextField: NSViewRepresentable {
   let metrics: MessageTextView.Metrics
   let focusCoordinator: HarnessFocusCoordinator
   let focusSlot: FocusSlot
-  /// 改行を受けず、折り返さない 1 行の欄にする。
   var isSingleLine = false
   let onWindowAttached: (MessageTextView) -> Void
   let onUserTextChange: (String) -> Void
@@ -61,7 +58,6 @@ struct HarnessComposerTextField: NSViewRepresentable {
     textView.applyMetrics(metrics)
     textView.placeholder = placeholder
     textView.isEditable = isEditable
-    // 焦点の着地で先に編集可能へ切り替わっていても、描画側の切替を起点にキャレットの点滅を再開させる。
     let becameEditable = !coordinator.lastAppliedEditable && isEditable
     coordinator.lastAppliedEditable = isEditable
     if becameEditable, textView.window?.firstResponder === textView {
@@ -155,7 +151,6 @@ struct HarnessComposerTextField: NSViewRepresentable {
     var focusSlot: FocusSlot
     var lastProgrammaticSerial: UInt64
     var lastSyncedText: String
-    /// 描画側が最後に反映した編集可否（`MessageTextView.isEditable` とは独立に差分を取る）。
     var lastAppliedEditable: Bool
     var isSyncing = false
     private let undo = UndoManager()

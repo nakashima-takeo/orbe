@@ -5,11 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 制御 API（`control.sock`）のハーネスタブ宛契約——端末専用 6 動詞の `-32000 "tab is not a terminal"` 拒否・
-/// 副作用および待機 arm 非発生・引数検証順・`completion_accept` 未接続 `-32004`・無応答 2 動詞の破棄を守る。
-///
-/// 壊れると何が起きるか。ハーネスタブへの端末命令で状態破壊や `prompt_agent` のタイムアウト待ちが起きる。
-/// 引数不備（`-32602`）が能力不足（`-32000`）に化ける。無応答補完動詞がエラー行を積んで accept fd を詰まらせる。
 extension ControlWireTests {
   private func assertError(
     _ response: [String: Any]?,
@@ -27,7 +22,6 @@ extension ControlWireTests {
     }
   }
 
-  /// 端末専用（応答あり）6 動詞はハーネスタブを `-32000 "tab is not a terminal"` で拒否し、副作用も待機登録も起こさない。
   func testTerminalOnlyVerbsRejectHarnessTabWithNotATerminalWithoutSideEffects() {
     let fake = FakeControlTarget()
     let hid = fake.harnessTabId
@@ -47,13 +41,10 @@ extension ControlWireTests {
     }
     XCTAssertTrue(fake.reportedAgents.isEmpty, "report_agent は target を呼ばない")
     XCTAssertTrue(fake.prompts.isEmpty, "prompt_agent は送信しない")
-    // prompt_agent が待機を arm していないことを、.promptOutcome 一致イベント送信＋barrier で確定させる。
     ControlServer.shared.emit(.agentState(tabId: hid, state: "done", message: nil, sessionId: nil))
     w.barrier()
   }
 
-  /// 端末専用 6 動詞は型違い・残余必須/不正値（`-32602`）を `-32000 "tab is not a terminal"` より先に返す。
-  /// `completion_accept` はウィンドウ未接続時も `-32004` を返す。
   func testTerminalOnlyVerbsValidateTypesAndRequiredArgsBeforeNotATerminal() {
     let fake = FakeControlTarget()
     let hid = fake.harnessTabId
@@ -99,7 +90,6 @@ extension ControlWireTests {
     assertError(res, code: -32004, message: "tab not found", "completion_accept 未接続")
   }
 
-  /// `completion_update` / `completion_end` はハーネスタブ宛でも無応答で破棄する。
   func testSilentCompletionVerbsIgnoreHarnessTabWithoutResponse() {
     let fake = FakeControlTarget()
     let hid = fake.harnessTabId
@@ -113,11 +103,9 @@ extension ControlWireTests {
       "jsonrpc": "2.0", "id": 2, "method": "completion_end",
       "params": ["tabId": hid],
     ])
-    w.barrier()  // 無応答 2 件の後に barrier 応答がそのまま返る
+    w.barrier()
   }
 
-  /// `spawn` と制御キュー即応答の未知メソッドを 1 回の書込みで送り、main を回さずに後続応答を読んで
-  /// `spawn` の main hop が main キューへ積まれた状態を作る。
   private func enqueueInflightSpawn(target: FakeControlTarget) -> Int32 {
     ControlServer.shared.target = target
     var fds: [Int32] = [-1, -1]
@@ -145,7 +133,6 @@ extension ControlWireTests {
     return fds[0]
   }
 
-  /// `ControlServer.stop()` は `target` を同期解除し、main キュー滞留中のインフライト RPC を実行しない。
   func testControlServerStopClearsTargetAndDropsInflightMainQueueRPC() {
     defer { ControlServer.shared.target = nil }
 
@@ -157,7 +144,6 @@ extension ControlWireTests {
     nextTurn()
     XCTAssertTrue(stoppedFake.spawns.isEmpty, "stop() 前に main へ積まれた RPC は実行されない")
 
-    // 対の確認: stop() を呼ばずに同じ手順で nextTurn() すれば spawn が実行される。
     let runningFake = FakeControlTarget()
     let runningFD = enqueueInflightSpawn(target: runningFake)
     defer {
@@ -168,8 +154,6 @@ extension ControlWireTests {
     XCTAssertEqual(runningFake.spawns.count, 1, "対: stop() なしでは同じ時点で spawn が実行される")
   }
 
-  /// `ControlServer.stop()` は自身が `bind` した `(st_dev, st_ino)` かつ `S_ISSOCK` のソケットだけを
-  /// 1 回だけ `unlink` し、2 回目の `stop()` や別インスタンスが張り直したソケットを誤削除しないことを守る。
   func testControlServerStopUnlinksOnlyOwnedSocketIdentity() throws {
     let server = ControlServer.shared
     let path = server.socketPath
@@ -185,11 +169,9 @@ extension ControlWireTests {
     server.queue.sync {}
     XCTAssertTrue(FileManager.default.fileExists(atPath: path), "start 後にソケットが作られる")
 
-    // 1 回目の stop() は自身が bind したソケットを削除し所有権を消費する。
     server.stop()
     XCTAssertFalse(FileManager.default.fileExists(atPath: path), "初回 stop() で所有ソケットを削除")
 
-    // 待機中に後継インスタンスが同一パスへ別ソケットを bind した場合、2 回目の stop() は消さない。
     let otherFD = try bindUnixSocket(at: path)
     defer { Darwin.close(otherFD) }
     server.stop()
@@ -198,7 +180,6 @@ extension ControlWireTests {
       "所有権消費後の 2 回目 stop() は後継インスタンスのソケットを削除しない")
     unlink(path)
 
-    // 稼働中に同一パスが別ソケットへ差し替わった場合も、(st_dev, st_ino) 不一致のため削除しない。
     server.start(target: fake)
     server.queue.sync {}
     XCTAssertTrue(FileManager.default.fileExists(atPath: path))

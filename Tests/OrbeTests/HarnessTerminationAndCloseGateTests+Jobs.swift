@@ -5,9 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 動いているジョブか、登録したジョブがあるときの、終了と workspace の削除の前の確認。
 extension HarnessTerminationAndCloseGateTests {
-  /// 登録しただけで動いていないジョブも、履歴ごと消えるので確認する。
   func testRemovingAWorkspaceWithJobsAsksFirst() throws {
     for jobs in [
       HarnessCloseGate.WorkspaceJobs(running: 1), HarnessCloseGate.WorkspaceJobs(registered: 1),
@@ -35,7 +33,6 @@ extension HarnessTerminationAndCloseGateTests {
     }
   }
 
-  /// 起動の直後は、登録したジョブの数がまだ分からない。0 件とみなすと、確認しないまま、ジョブが履歴ごと消える。
   func testRemovingAWorkspaceRightAfterLaunchWaitsUntilItsJobsAreKnown() throws {
     let wc = try restoreWorkspaces(
       ["kept", "target"].map {
@@ -71,7 +68,6 @@ extension HarnessTerminationAndCloseGateTests {
     JobRunner(extensionCatalog: { _ in nil }, workspaceFolder: { [repo] _ in repo?.root })
   }
 
-  /// 確認は 1 回にまとめ、失われるものの説明を、どれも省かない。登録したジョブは、消える件数も示す。
   func testOneConfirmationExplainsEverythingThatWillBeInterrupted() {
     let kinds: [HarnessCloseGate.BusyKind] = [.terminal, .harness, .job]
     for language in [Language.ja, .en] {

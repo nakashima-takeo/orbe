@@ -4,9 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// コミットツリーの境界条件——`hasMore`・末尾 `isLast`・先頭注記・`reset()`・ref 札の幅予算打ち切り。
 extension CommitTreeModelTests {
-  /// `hasMore` の真偽で末尾 `.more` の有無と末尾コミットの `isLast` が切り替わる。
   func testHasMoreControlsMoreItemAndTailIsLast() throws {
     let f = try makeFixture()
 
@@ -29,7 +27,6 @@ extension CommitTreeModelTests {
     }
   }
 
-  /// 先頭注記（250 件超過の `.olderCommits`）は選択不可・高さ 24・直下コミット `isFirst == false`・言語別に描画される。
   func testLeadingNoteLayoutNavigationAndLocalizedDrawing() throws {
     let f = try makeFixture()
     f.model.navigation.delay.schedule = { _, fire in fire() }
@@ -55,7 +52,6 @@ extension CommitTreeModelTests {
       XCTFail("行 1 は先頭コミット")
     }
 
-    // 先頭注記クリックは無操作、↓ は注記を飛ばして先頭コミットを選び、↑ で注記へ移動しない。
     f.model.click(0, in: f.model.layout)
     XCTAssertNil(f.model.selection)
     XCTAssertTrue(opened.isEmpty)
@@ -66,7 +62,6 @@ extension CommitTreeModelTests {
     XCTAssertEqual(f.model.selection, .commit(oid: f.oid2), "先頭注記の上で止まる")
     XCTAssertEqual(opened.count, openedAfterDown)
 
-    // CommitRowView が言語ごとにローカライズ描画し、狭幅でも安全に描ける。
     let view = CommitRowView(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
     view.show(.leadingNote(.olderCommits(12)), language: .ja, emoji: nil, now: Date())
     XCTAssertEqual(view.accessibilityLabel(), L10n.format(.editorPrOlderCommitsHidden, .ja, 12))
@@ -87,7 +82,6 @@ extension CommitTreeModelTests {
     }
   }
 
-  /// `reset()` はデータと間引きだけをクリアし、焦点状態（`isFocused` / `wantsFocus`）には触れない。
   func testResetClearsDataAndNavigationWithoutDroppingFocusState() throws {
     let f = try makeFixture()
     var fireWindow: (() -> Void)?
@@ -96,7 +90,6 @@ extension CommitTreeModelTests {
     f.model.onOpenCommit = { oid, _ in opened.append(oid) }
     f.model.setCommits(f.commits, leadingNote: .olderCommits(12), hasMore: true)
 
-    // 陽性対照: reset() せずにリピート離上＋窓閉じすると遅延開きが発火する。
     f.model.moveSelection(by: 1, isRepeat: false, in: f.model.layout)
     fireWindow?()
     f.model.moveSelection(by: 1, isRepeat: true, in: f.model.layout)
@@ -122,7 +115,6 @@ extension CommitTreeModelTests {
     XCTAssertTrue(f.model.isFocused, "reset() は焦点状態を落とさない")
     XCTAssertTrue(f.model.wantsFocus, "reset() は焦点要求を落とさない")
 
-    // 再設定で新たな選択が入っても、reset() 前の未完了な間引きは破棄されており暴発しない。
     f.model.setCommits(f.commits, hasMore: false)
     f.model.select(.commit(oid: f.oid2))
     f.model.navigation.keyDidRelease()
@@ -130,8 +122,6 @@ extension CommitTreeModelTests {
     XCTAssertEqual(opened.count, openedBeforeReset, "reset() は待っていた間引きの開きを破棄する")
   }
 
-  /// 多数の ref を持つコミットでも `CommitRowView.makeContent` がサイドバー最大幅の予算で打ち切り、
-  /// 先頭 1 件は長大でも必ず残すことを検証する。
   func testRefBudgetTruncatesManyBranchesWhileKeepingFirst() {
     let local = (1...60).map { "feature/branch-\($0)" }
     let remote = (1...60).map { "origin/release-\($0)" }

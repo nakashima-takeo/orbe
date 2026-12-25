@@ -1,9 +1,6 @@
 import Foundation
 import OrbeEditorCore
 
-/// 「すべての変更」diff の出どころ——HEAD（rename なら元パス）・index・作業ツリーの 3 版を扱う。
-/// `HEAD == index` のファイル（`git add -N` の仮登録を含む）は 2 層経路を返し、
-/// `HEAD != index` のファイル（サブモジュール・ファイル⇄サブモジュール置換を含む）は 3 層経路を返す。
 @MainActor
 final class EditorDiffAllChanges: EditorDiffSource {
   let id: EditorDiff.Key
@@ -19,7 +16,6 @@ final class EditorDiffAllChanges: EditorDiffSource {
   private var catchUp: RootFilesCatchUp?
   private var cachedEqual: EqualCheck?
 
-  /// テキスト面を作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。
   init(id: EditorDiff.Key, documents: EditorDiff.Documents) throws {
     self.id = id
     files = RootFiles.shared(for: id.root)
@@ -43,7 +39,6 @@ final class EditorDiffAllChanges: EditorDiffSource {
     files.status?.entries[id.path]?.stagedOriginalPath ?? id.path
   }
 
-  /// `git add -N` の後に作業ツリーから削除された状態（`1 .D`・`HEAD` 不在）か。
   private func isDeletedIntentToAdd(head: ResolvedVersion) -> Bool {
     guard case .absent = head, let entry = files.status?.entries[id.path] else { return false }
     return entry.staged == nil && entry.unstaged == .deleted
@@ -144,10 +139,7 @@ final class EditorDiffAllChanges: EditorDiffSource {
     return document.hunksAreCurrent && utf8Equal(document.hunksBase(for: .diff), indexText)
   }
 
-  // MARK: - 作業ツリーの姿ごとの解決
-
   private func textsEqual(_ head: String, _ index: String) -> Bool {
-    // 同一 String ストレージの O(1) 一致で毎回の O(N) 比較を避けつつ、NFC/NFD を UTF-8 バイト列で区別する。
     if let cached = cachedEqual, cached.head.utf8Equals(head), cached.index.utf8Equals(index) {
       return cached.equal
     }

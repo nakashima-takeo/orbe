@@ -1,9 +1,6 @@
 import Foundation
 
-/// Stash の永続。会話の行がまだ無い・書き込めなかった一覧はメモリに控え、会話の同期と同じトランザクションで書く。
 extension HarnessConversationStore {
-  /// 会話の Stash を最新の一覧で置き換える。書けなかった空の一覧も「すべて取り除いた」内容として控える
-  /// （忘れると、取り除いた Stash が再起動後に現れる）。
   func saveStash(_ items: [HarnessStashItem], conversationId: String) {
     guard let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId) else {
       return
@@ -39,7 +36,6 @@ extension HarnessConversationStore {
     }
   }
 
-  /// DB に書けていない Stash の件数（全会話）。
   var unsavedStashCount: Int {
     unsavedStashes.values.reduce(0) { $0 + $1.count }
   }

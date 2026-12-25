@@ -1,6 +1,5 @@
 import AppKit
 
-/// コミット一覧の 1 行の文言・CoreText 行・アクセシビリティラベルの組み立て。
 extension CommitRowView {
   static func metaText(
     for item: CommitListLayout.Item, language: Language, now: Date
@@ -93,8 +92,6 @@ extension CommitRowView {
     }
   }
 
-  /// `localBranches` → `remoteBranches` の順に ref 札の `TextLine` を組む。先頭 1 件は必ず保持し、
-  /// 2 件目以降はサイドバー最大幅を超えた時点で打ち切って多数の ref による過剰な組版を防ぐ。
   private static func makeRefs(
     local: [String], remote: [String], emoji: NSFont?
   ) -> [(label: TextLine, isLocal: Bool)] {

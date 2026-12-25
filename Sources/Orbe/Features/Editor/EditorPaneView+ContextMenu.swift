@@ -1,8 +1,6 @@
 import AppKit
 import OrbeEditorCore
 
-/// 本文の面の右クリックのメニュー。面は押した所の事実だけを渡し、項目を決めるのはここだけ。サービスは AppKit が開くときに
-/// 足す。
 extension EditorPaneView {
   func contextMenu(for target: SurfaceMenuTarget, on surface: (any TextSurface)?) -> NSMenu {
     switch target {
@@ -21,7 +19,6 @@ extension EditorPaneView {
     }
   }
 
-  /// カット・コピー・ペースト。
   private var editingMenu: NSMenu {
     standardMenu([
       (.menuCut, #selector(NSText.cut(_:))), (.menuCopy, #selector(NSText.copy(_:))),
@@ -29,7 +26,6 @@ extension EditorPaneView {
     ])
   }
 
-  /// 標準の操作の項目だけのメニュー（target を持たず焦点の面へ届き、有効かは面が答える）。
   func standardMenu(_ items: [(title: L10nKey, action: Selector)]) -> NSMenu {
     let menu = NSMenu()
     for item in items {
@@ -40,8 +36,6 @@ extension EditorPaneView {
     return menu
   }
 
-  // MARK: - Files の本文
-
   private func linkItems(_ pressed: SurfaceMenuTarget.Body) -> [ActionMenu.Item] {
     guard let raw = pressed.link else { return [] }
     return [
@@ -50,7 +44,6 @@ extension EditorPaneView {
     ]
   }
 
-  /// 選択が空なら、⌘C・⌘X が行全体に効くのと違って、カットとコピーは無効。
   private func editItems(_ pressed: SurfaceMenuTarget.Body, in document: EditorDocument)
     -> [ActionMenu.Item]
   {
@@ -66,7 +59,6 @@ extension EditorPaneView {
     ]
   }
 
-  /// 検索する文字列は、1 行以内の選択か、「同じ文字列をすべて選択」が選ぶのと同じ語。
   private func searchItems(_ pressed: SurfaceMenuTarget.Body, in document: EditorDocument)
     -> [ActionMenu.Item]
   {
@@ -94,7 +86,6 @@ extension EditorPaneView {
       + [copyReferenceItem(reference, path: path ?? document.url.path)] + openDiffItems(path)
   }
 
-  /// 標準の操作 `action` を、窓の first responder から responder chain へ送る。
   func sendToFocus(_ action: Selector) {
     window?.firstResponder?.tryToPerform(action, with: nil)
   }

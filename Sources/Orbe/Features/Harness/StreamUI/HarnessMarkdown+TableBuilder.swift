@@ -2,7 +2,6 @@ import Foundation
 import cmark_gfm
 import cmark_gfm_extensions
 
-/// ハーネス Markdown 変換器の GFM 表構築と列数・セル総数上限による原文フォールバック。
 extension HarnessMarkdown {
   struct TableBuilder {
     let alignments: [HarnessMarkdownTableAlignment]

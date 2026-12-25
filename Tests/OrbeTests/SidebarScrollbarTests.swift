@@ -5,13 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// サイドバーの一覧のつまみの決まり——見せる規則（ホバー・ドラッグ・位置の変化と、止まってからの消え始め）と、弾みの間も
-/// つまみをトラックの中に置く位置の丸め。エクスプローラーのツリー（SwiftUI）に重ねたつまみの、ホイール・ドラッグ・クリック。
-///
-/// 壊れると何が起きるか。一覧を出しただけでつまみが点く。ポインタを外へ出しても、少し前の
-/// スクロールのせいで見え続ける。スクロールを止めても消えない。弾みの間につまみがトラックの外へはみ出す。ツリーのつまみの
-/// 上でホイールが効かない、ドラッグがポインタからずれる・末尾まで届かない、つまみを押すと下の行が開く、帯の右端に
-/// かかる行（git バッジの辺り）を押せない。
 @MainActor
 final class SidebarScrollbarTests: OrbeTestCase {
   private typealias Visibility = SidebarScrollbar.Visibility
@@ -56,9 +49,7 @@ final class SidebarScrollbarTests: OrbeTestCase {
       below.sliderPosition + below.sliderLength, 200, "下へ弾んでもつまみは下端")
   }
 
-  /// 溢れたツリー（41 行・見えている 192pt）を載せ、`placeOffscreen` で並べた窓。
   private struct Tree {
-    /// 連を生かしておく（面は連を弱く持つ）。
     let tab: WorkspaceTab
     let pane: EditorPaneView
     let window: NSWindow
@@ -84,9 +75,7 @@ final class SidebarScrollbarTests: OrbeTestCase {
     }
   }
 
-  /// `opening`（ツリーの根からの相対パス）を渡すと、そのファイルを作り、窓に載せる前に今の文書として開く。
   private func hostTree(opening: String? = nil) throws -> Tree {
-    // 作業ディレクトリそのものには、隔離のハーネスと本番が置くファイルが在り、ツリーの行になる。
     let dir = TestScratch.caseDir.appendingPathComponent("tree")
     for index in 0..<40 {
       try FileManager.default.createDirectory(
@@ -108,13 +97,11 @@ final class SidebarScrollbarTests: OrbeTestCase {
       tab: tab, pane: tab.group.view.editor, window: window, scroll: scroll, document: document)
   }
 
-  /// 今の位置のつまみの中央（窓の座標）。
   private func thumbCenter(_ tree: Tree) throws -> NSPoint {
     let frame = try XCTUnwrap(treeThumbFrame(tree.pane))
     return NSPoint(x: frame.midX, y: frame.midY)
   }
 
-  /// 位置 `position` へ送ったときの、つまみの枠（窓の座標）。
   private func thumbFrame(_ tree: Tree, at position: CGFloat) -> NSRect {
     let geometry = tree.geometry(at: position)
     let width = Theme.Layout.editorSidebarScrollbar
@@ -124,8 +111,6 @@ final class SidebarScrollbarTests: OrbeTestCase {
         height: geometry.sliderLength), to: nil)
   }
 
-  /// つまみが、いまのスクロール位置の枠に描かれているか。枠の両端の内側で、つまみの列の画素がすぐ左の画素と違い、
-  /// 両端の外側（一覧の中に在る側）では同じ。
   private func thumbIsDrawn(_ tree: Tree) -> Bool {
     guard let frame = treeThumbFrame(tree.pane), let probe = try? PaneProbe(tree.pane) else {
       return false
@@ -143,20 +128,16 @@ final class SidebarScrollbarTests: OrbeTestCase {
       && differs(frame.minY - 3) != true && differs(frame.maxY + 3) != true
   }
 
-  /// ポインタを `point`（窓の座標）へ動かし、つまみが現れるまで待つ。つまみが隠れているとき（位置を送る前）に呼ぶ——
-  /// 現れたことを、ホバーが届いた印として待つので、つまみが既に見えていると、待ちはホバーが届く前に成り立つ。
   private func hover(_ tree: Tree, _ point: NSPoint) {
     movePointer(tree.pane, to: tree.pane.convert(point, from: nil), over: tree.pane.sideHost)
     pumpMain(until: { thumbIsDrawn(tree) }, "ポインタを乗せると、つまみが現れる")
   }
 
-  /// 位置 `position` へ送り、つまみがその位置に描かれるまで待つ。
   private func move(_ tree: Tree, to position: CGFloat) {
     tree.move(to: position)
     pumpMain(until: { thumbIsDrawn(tree) }, "つまみが、送った位置に描かれる")
   }
 
-  /// ポインタを乗せたツリーのつまみの上でホイールを回すとツリーが送られる（つまみは当たりを持たない）。
   func testTheWheelOverTheTreeThumbScrollsTheTree() throws {
     let tree = try hostTree()
     let thumb = thumbFrame(tree, at: 100)
@@ -168,15 +149,12 @@ final class SidebarScrollbarTests: OrbeTestCase {
         wheel2: 0,
         wheel3: 0))
     let point = try thumbCenter(tree)
-    // CGEvent の座標は主ディスプレイの左上が原点。窓を持たない NSEvent の locationInWindow は、主ディスプレイの高さで
-    // 上下を反転した値になるので、窓の座標 `point` がそのまま出るように逆算する。
     let flip = NSScreen.screens.first?.frame.height ?? 0
     wheel.location = CGPoint(x: point.x, y: flip - point.y)
     tree.window.sendEvent(try XCTUnwrap(NSEvent(cgEvent: wheel)))
     pumpMain(until: { tree.scroll.documentVisibleRect.minY > 100 }, "ツリーが送られる")
   }
 
-  /// ツリーのつまみを掴んで引くと移動ぶんだけ連続に送られ、末尾まで引けば最後の行の下の 1 行分の空きまで届く。
   func testDraggingTheTreeThumbScrollsByTheDistance() throws {
     let tree = try hostTree()
     let start = try thumbCenter(tree)
@@ -202,7 +180,6 @@ final class SidebarScrollbarTests: OrbeTestCase {
     NSApp.sendEvent(tree.mouse(.leftMouseUp, end))
   }
 
-  /// 左の列の中身を替えて・左の列を閉じて戻すと、作り直したツリーは前のスクロール位置に戻る。
   func testTheTreeKeepsItsScrollPositionAcrossPanelChangesAndClosing() throws {
     let tree = try hostTree()
     tree.move(to: 100)
@@ -224,7 +201,6 @@ final class SidebarScrollbarTests: OrbeTestCase {
     }
   }
 
-  /// ツリーを初めて出すとき、今の文書が在ればその行を見せ、無ければ先頭から出す。
   func testTheFirstTreeShowsTheRowOfTheCurrentDocument() throws {
     let tree = try hostTree(opening: "d38/f.txt")
     XCTAssertEqual(tree.pane.tree.selected, "d38/f.txt", "前提: 今の文書の行が選ばれている")
@@ -240,13 +216,10 @@ final class SidebarScrollbarTests: OrbeTestCase {
 
     let bare = try hostTree()
     XCTAssertNil(bare.pane.tree.selected, "前提: 今の文書が無い")
-    // 行を見せる送りは、最初のレイアウトの後に main のキューへ積まれる。積まれていれば、ここで走り終える。
     nextTurn()
     XCTAssertEqual(bare.scroll.documentVisibleRect.minY, 0, "今の文書が無ければ先頭から出す")
   }
 
-  /// エクスプローラーが隠れている間に今の文書が替われば、作り直したツリーはその行を見せる。その後に送った位置は、今の文書が
-  /// 替わらないまま隠れて戻れば、そのまま戻る（選択の行を見せ直さない）。
   func testTheRebuiltTreeShowsTheRowOfADocumentOpenedWhileItWasHidden() throws {
     let tree = try hostTree()
     let pane = tree.pane
@@ -288,7 +261,6 @@ final class SidebarScrollbarTests: OrbeTestCase {
       }, "選択が替わらなければ、前の位置に戻る")
   }
 
-  /// 掴めるのは見えているつまみだけ——ポインタを乗せたつまみを押しても、下の行は選ばれない。
   func testPressingTheTreeThumbDoesNotSelectTheRowUnderIt() throws {
     let tree = try hostTree()
     let thumb = thumbFrame(tree, at: 100)
@@ -299,7 +271,6 @@ final class SidebarScrollbarTests: OrbeTestCase {
     XCTAssertNil(tree.pane.tree.selected, "つまみ")
   }
 
-  /// 帯のつまみの外を押せば、その行が選ばれる。押すのは帯のうち行の上に重なる所（一覧の右の内側 6 には行が無い）。
   func testPressingTheBandOutsideTheTreeThumbSelectsTheRow() throws {
     let tree = try hostTree()
     let position: CGFloat = 100

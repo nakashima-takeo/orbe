@@ -5,10 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// PR の変更ファイル↔コミットタブ往復・`v`/`c` 無効・レビューポップアップ復帰・左列閉時 ⌘P「PR の概要へ戻る」の結合検証。
 extension PullRequestCommitsPaneTests {
-  /// 「変更ファイル」↔「コミット」タブを往復しても双方のスクロール・折りたたみを独立に保持し、
-  /// コミットタブの個別差分が変更ファイルタブの `diffPath` を汚染しない。
   func testFilesAndCommitsTabsKeepIndependentScrollCollapseAndDiffPath() throws {
     let repo = try TempGitRepo()
     let base = repo.head()
@@ -63,8 +60,6 @@ extension PullRequestCommitsPaneTests {
     XCTAssertEqual(commitList.stack.verticalPosition, commitScroll, accuracy: 1)
   }
 
-  /// コミットタブでは `v`・`c` が無効で、コミット列から `⌘↑` でレビューポップアップを開け（Esc で列へ焦点復帰）、
-  /// 未送信コメント押下で「変更ファイル」タブの PR 概要一覧へ戻って該当スレッドへジャンプする。
   func testCommitTabDisablesVCAllowsCommandUpAndPopupRevealReturnsToOverview() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
     let scene = try PrFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
@@ -132,7 +127,6 @@ extension PullRequestCommitsPaneTests {
       }, "該当スレッドへジャンプして強調される")
   }
 
-  /// 左列閉時の今の項目（有ファイルの一覧・個別）と ⌘P「PR の概要へ戻る」＋コミット親・子ファイル行の動作を検証する。
   func testClosedSidebarCommandPWithFilesShowsBackToOverviewAndFileRows() throws {
     let repo = try TempGitRepo()
     let base = repo.head()
@@ -183,7 +177,6 @@ extension PullRequestCommitsPaneTests {
     XCTAssertNil(pane.diff, "コミット親行決定でコミット一覧へ戻る")
     XCTAssertEqual(pane.shownDiffList, listId)
 
-    // 有ファイル時でも行 0「PR の概要へ戻る」決定で変更ファイルタブの PR 概要一覧へ戻り保持状態を復元する。
     pane.toggleItemList()
     let backId = try XCTUnwrap(pane.itemList.content?.rows.id(at: 0))
     _ = pane.changedFilesList.itemListCommit(backId)
@@ -195,7 +188,6 @@ extension PullRequestCommitsPaneTests {
     XCTAssertTrue(hosted.window.firstResponder === pane.focusTarget)
   }
 
-  /// 0 件・取得不可・ブランチ切替の `.reading` 中でも左列閉時の ⌘P は「PR の概要へ戻る」1 行を開け、決定で概要一覧へ戻る。
   func testClosedSidebarCommandPWorksForEmptyFailedAndReadingCommit() throws {
     let repo = try TempGitRepo()
     let base = repo.head()
@@ -253,7 +245,6 @@ extension PullRequestCommitsPaneTests {
     XCTAssertEqual(pane.shownDiffList, .pullRequestOverview(state))
     XCTAssertTrue(hosted.window.firstResponder === pane.focusTarget)
 
-    // .reading のまま変更ファイルタブで ⌘P を開き直しても shownPullRequestState から PR の行を組む。
     pane.toggleItemList()
     XCTAssertEqual(
       pane.itemList.content?.rows.row(at: 0),
@@ -263,8 +254,6 @@ extension PullRequestCommitsPaneTests {
     gitHub.release()
   }
 
-  /// コミットタブ滞在中（`listState == .rows`）に `Tab` / `⇧Tab` で他画面から戻るとコミット列へ焦点が復帰し、
-  /// 0 コミット時（`listState == .none`）は本文へ焦点を置く。
   func testTabAndShiftTabReturnFocusToPullRequestCommitListViaListState() throws {
     let repo = try TempGitRepo()
     let base = repo.head()
@@ -304,7 +293,6 @@ extension PullRequestCommitsPaneTests {
       until: { hosted.window.firstResponder === hosted.commitList },
       "Changes からの Tab でも PR コミット列へ焦点が入る")
 
-    // 0 コミット（listState == .none）では ⇧Tab で戻ってもコミット列へ焦点を奪わず本文へ置く。
     gitHub.commits = []
     hosted.panel.state?.reload()
     pumpMain(until: { hosted.panel.listState == .none }, "前提: 0 コミットで listState == .none")
@@ -315,7 +303,6 @@ extension PullRequestCommitsPaneTests {
     XCTAssertTrue(hosted.window.firstResponder === pane.focusTarget)
   }
 
-  /// 250 件超過の先頭注記行は、表示中の `EditorPaneView` で言語を切り替えると即座に新しい言語で描き直される。
   func testLeadingNoteUpdatesLiveWhenLanguageChangesInPane() throws {
     let repo = try TempGitRepo()
     let base = repo.head()

@@ -1,4 +1,3 @@
-/// 国の休日。
 public enum NationalHolidays: String, CaseIterable, Sendable {
   case japan
 
@@ -9,14 +8,11 @@ public enum NationalHolidays: String, CaseIterable, Sendable {
   }
 }
 
-/// 現行の祝日法（国民の祝日に関する法律）第 3 条の休日。3 つの判定が 1〜3 項に対応する。
-/// 改正前の年と、2019〜2021 年の特例は再現しない。
 enum JapaneseHolidays {
   static func contains(_ day: CivilDate) -> Bool {
     isNationalHoliday(day) || isSubstituteHoliday(day) || isBetweenHolidays(day)
   }
 
-  /// 国民の祝日。
   private static func isNationalHoliday(_ date: CivilDate) -> Bool {
     let day = date.day
     func isMonday(_ nth: Int) -> Bool { date.weekday == .monday && (day - 1) / 7 + 1 == nth }
@@ -35,13 +31,11 @@ enum JapaneseHolidays {
     }
   }
 
-  /// 春分・秋分の日付の予測。正式な日付は前年の官報で決まる。天文計算と一致するのは 2099 年まで。
   private static func equinoxDay(_ year: Int, base: Double) -> Int {
     let elapsed = year - 1980
     return Int(base + 0.242194 * Double(elapsed)) - elapsed / 4
   }
 
-  /// 振替休日。日曜に当たった祝日の後の、最初の祝日でない日。
   private static func isSubstituteHoliday(_ day: CivilDate) -> Bool {
     guard !isNationalHoliday(day) else { return false }
     var previous = day.advanced(by: -1)
@@ -52,7 +46,6 @@ enum JapaneseHolidays {
     return false
   }
 
-  /// 国民の休日。前日と翌日が祝日の、祝日でない日。
   private static func isBetweenHolidays(_ day: CivilDate) -> Bool {
     !isNationalHoliday(day) && isNationalHoliday(day.advanced(by: -1))
       && isNationalHoliday(day.advanced(by: 1))

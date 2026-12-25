@@ -3,10 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 見せ方の決まり方と寿命——整形できる文書は開けば整形表示で、選んだ見せ方は開いているファイルの一覧に在る間だけ残る。
-///
-/// 壊れると何が起きるか。Markdown を開くたびにボタンを押す手間が戻る。コード表示で直している最中に、ほかの文書へ移って
-/// 戻ると整形表示に替わる。
 extension EditorSessionTests {
   private func renderingSession() throws -> EditorSession {
     EditorSession(
@@ -56,7 +52,6 @@ extension EditorSessionTests {
     XCTAssertEqual(session.form(of: again.url), .rendered)
   }
 
-  /// 名前を変えても見せ方は残る。整形できない種類の名前にしたときだけ、コード表示になる。
   func testRenamingKeepsTheFormUnlessTheNewNameCannotBeRendered() throws {
     let session = try renderingSession()
     let document = try session.open(try caseFile("a.md", "# 見出し\n"), as: .pinned)

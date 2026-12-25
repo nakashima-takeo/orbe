@@ -2,11 +2,8 @@ import XCTest
 
 @testable import Orbe
 
-/// cd 再判定（`regroup`）。`groupKey` が変わった後に呼ばれ、不変条件が破れているときだけタブを
-/// 動かす——「動かなくてよいものを動かさない」。
 extension SessionStoreTabGroupTests {
 
-  /// 連の中で別 worktree へ cd し、その worktree の連が他所にあれば、その連の右端へ移る。
   func testRegroupMovesStrayTabToEndOfItsPeersSegment() {
     let store = makeStore(["a", "a", "a", "b", "b"])
     let moved = store.current.tabs[1]
@@ -17,7 +14,6 @@ extension SessionStoreTabGroupTests {
     XCTAssertTrue(store.current.tabs[4] === moved)
   }
 
-  /// 連の中で、どこにも連の無い worktree（管理外含む）へ cd したときだけ、その連の直右へ出る（Q2）。
   func testRegroupEjectsSplittingTabToRightOfItsFormerSegment() {
     let store = makeStore(["a", "a", "a", "b"])
     let moved = store.current.tabs[1]
@@ -27,7 +23,6 @@ extension SessionStoreTabGroupTests {
     XCTAssertEqual(keys(store.current), ["a", "a", "z", "b"], "元の連の直右")
   }
 
-  /// 既に自分の連の中にいるタブは、キーの再計算が走っても動かない（同 worktree 内の `cd src` が最頻経路）。
   func testRegroupLeavesTabAttachedToItsOwnSegmentInPlace() {
     let store = makeStore(["a", "a", "a", "b"])
     let tab = store.current.tabs[0]
@@ -38,8 +33,6 @@ extension SessionStoreTabGroupTests {
     XCTAssertEqual(keys(store.current), ["a", "a", "a", "b"])
   }
 
-  /// 連を割らず（左右の隣が別キー）・他所に同キーが無ければ、キーが変わっても位置を変えない——単独
-  /// セグメントのタブも、連の端から抜けたタブも（Q2: その場に留まりキーだけ変わる）。
   func testRegroupLeavesTabInPlaceWhenItSplitsNoSegment() {
     let store = makeStore(["a", "a", "b"])
     let tab = store.current.tabs[1]
@@ -49,7 +42,6 @@ extension SessionStoreTabGroupTests {
     XCTAssertEqual(keys(store.current), ["a", "z", "b"])
   }
 
-  /// 他のタブが動いて index がずれても、active は同じタブを指し続ける。
   func testRegroupKeepsActiveOnSameTabWhenAnotherTabMoves() {
     let store = makeStore(["a", "a", "a", "b"], active: 2)
     let viewed = activeTab(store.current)
@@ -61,7 +53,6 @@ extension SessionStoreTabGroupTests {
     XCTAssertEqual(store.current.selectedTabIndex, 1)
   }
 
-  /// 動いたのが active 自身なら、active は移動後の自分を指す（cd したタブを見続ける）。
   func testRegroupFollowsActiveTabWhenItMoves() {
     let store = makeStore(["a", "a", "a", "b"], active: 0)
     let moved = activeTab(store.current)
@@ -72,7 +63,6 @@ extension SessionStoreTabGroupTests {
     XCTAssertEqual(store.current.selectedTabIndex, 3)
   }
 
-  /// 背景 workspace のタブでも扱い、その workspace index を返す（アクティブ側の chrome には触れない）。
   func testRegroupHandlesBackgroundWorkspaceAndReportsItsIndex() {
     let background = workspace(["a", "a", "a", "b"])
     let store = SessionStore(workspaces: [workspace(["x"]), background], activeWorkspace: 0)
@@ -83,7 +73,6 @@ extension SessionStoreTabGroupTests {
     XCTAssertEqual(keys(background), ["a", "a", "b", "b"])
   }
 
-  /// どの workspace にも無いタブ（閉鎖直後に届いた遅延 OSC 7）は nil で、配列に触れない。
   func testRegroupIgnoresUnknownTab() {
     let store = makeStore(["a", "b"])
     let before = store.current.tabs

@@ -3,8 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `BackgroundProcess.Capture.Retention`（`.head` / `.tail`）の上限超過時保持範囲・`truncated`・
-/// `limit == 0`・`overflowStops` 契約を守る。
 extension BackgroundProcessTests {
   func testCaptureTailRetainsTrailingBytesAcrossSingleAndMultipleReads() throws {
     let exact = try outcome(
@@ -17,7 +15,6 @@ extension BackgroundProcessTests {
     XCTAssertEqual(String(bytes: exact.stderr.data, encoding: .utf8), "TAIL_01234")
     XCTAssertFalse(exact.stderr.truncated, "上限ちょうどは truncated == false")
 
-    // 1 チャンクが limit を上回る経路（suffix(limit) 置換）
     let singleOver = try outcome(
       of: start(
         BackgroundProcess(
@@ -28,7 +25,6 @@ extension BackgroundProcessTests {
     XCTAssertEqual(String(bytes: singleOver.stderr.data, encoding: .utf8), "TAIL_END99")
     XCTAssertTrue(singleOver.stderr.truncated)
 
-    // 1 回の read 上限（64 KiB）より大きい limit に対して 140 KiB 超を書き、append + 先頭超過削除を確実に通す。
     let multiLimit = 90 * 1024
     let multiOver = try outcome(
       of: start(

@@ -3,23 +3,16 @@ import XCTest
 
 @testable import Orbe
 
-/// 巻き添えが無いことの検証。git は並ばずに走り、順番が付くのは同じ worktree の index への根のサービスの書き込みだけ。
-/// hook（ユーザーのコード＝所要時間に上限が無い）で止まった git が、その外の git を止めない。
-///
-/// ここが壊れると、1 本の返らない hook で worktree の掃除もワークスペース作成も別リポジトリのステージも返らなくなる
-/// ——UI が丸ごと固まったように見え、ユーザーには原因が一切見えない。
 @MainActor
 final class GitCollateralTests: OrbeTestCase {
   private var fixture: GitHangFixture!
   private var repo: GitRepo!
-  /// 止めた書き込みを投げたか／返ったか（どちらも main でのみ触る）。
   private var hangStarted = false
   private var hangReturned = false
 
   override func setUpWithError() throws {
     fixture = try GitHangFixture()
     repo = try open(fixture.root)
-    // 失敗経路でも必ず解放する（解放し損ねると止まった git が後続のテストまで残る）。
     addTeardownBlock { @MainActor [self] in
       fixture.release()
       if hangStarted {
@@ -27,8 +20,6 @@ final class GitCollateralTests: OrbeTestCase {
       }
     }
   }
-
-  // MARK: - ヘルパ
 
   private func open(_ cwd: String) throws -> GitRepo {
     var opened: GitRepo?
@@ -43,8 +34,6 @@ final class GitCollateralTests: OrbeTestCase {
 
   private var root: String { GitWorktreeRoot.normalizedPath(fixture.root) }
 
-  /// 根のサービスで、pre-commit hook の中で止まるコミットを投げ、**実際に hook へ入るまで**待つ。
-  /// 「本当に止まっている」状態から測らないと、後続が通ったのは単にまだ始まっていないからかもしれない。
   private func startHangingCommit(_ files: RootFiles) throws {
     try fixture.installHook("pre-commit", body: fixture.waitingBody)
     try "changed\n".write(toFile: root + "/a.txt", atomically: true, encoding: .utf8)
@@ -70,10 +59,6 @@ final class GitCollateralTests: OrbeTestCase {
     return outcome.failure
   }
 
-  // MARK: - 検証
-
-  /// ある worktree のコミットが hook で止まっている間も、その外の git は待たずに終わる——同じリポジトリの別の worktree・
-  /// 別のリポジトリへの書き込み、worktree パレットの操作、あらゆる読み取りと観測。
   func testAHangingCommitBlocksNothingOutsideItsWorktree() throws {
     let linkedPath = fixture.dir.appendingPathComponent("linked").path
     XCTAssertTrue(fixture.git(["worktree", "add", "-q", "-b", "linked", linkedPath]).isSuccess)
@@ -129,8 +114,6 @@ final class GitCollateralTests: OrbeTestCase {
     wait(for: [observed], timeout: 5)
   }
 
-  /// 同じ worktree への書き込みは投げた順に 1 つずつ走る——止まったコミットの後ろのステージは、コミットが終わるまで
-  /// 走らず（コミットに混ざらない）、終われば走る。
   func testWritesToOneWorktreeRunOneAtATimeInOrder() throws {
     let files = managed(root)
     try startHangingCommit(files)
@@ -151,7 +134,6 @@ final class GitCollateralTests: OrbeTestCase {
     XCTAssertEqual(fixture.git(["diff", "--cached", "--name-only"]).stdoutText, "b.txt\n")
   }
 
-  /// 書き込み中でない worktree への書き込みは、順番に入れたその場で走り始める（止まったコミットの後ろで待つステージとの対）。
   func testAWriteToAnIdleWorktreeStartsAtOnce() throws {
     let files = managed(root)
     try "b\n".write(toFile: root + "/b.txt", atomically: true, encoding: .utf8)

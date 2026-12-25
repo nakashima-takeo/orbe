@@ -5,11 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// コミット差分の状態遷移と周辺 UI の結合検証——空コミット、浅いクローン取得不可→再読込復帰、
-/// 初回コミット前 0 件、未 push 押下遷移・0 件非表示・push 後札自動消去、左列閉時の ⌘P と今の項目
-/// （未 push の読みと画面の選択は `+Unpushed`）。
 extension SourceControlPaneTests {
-  /// 浅いクローン境界コミットは取得不可理由と再読込ボタンを出し、unshallow 後の再読込でファイル一覧へ復帰する。
   func testShallowCommitShowsUnavailableStateAndRecoversOnReloadAfterUnshallow() throws {
     let origin = try TempGitRepo()
     let bare = origin.addOrigin()
@@ -51,8 +47,6 @@ extension SourceControlPaneTests {
     XCTAssertFalse(overviewControls(in: recoveredPicture).contains(.reload), "復帰後は再読込ボタンが消える")
   }
 
-  /// 初回コミット前（0 コミット）のリポジトリでグラフタブを開くと、列状態は `.none`・本体は空で、空の器に「コミットは
-  /// ありません」が出る（変更タブの「変更なし」は出ない）。
   func testInitialRepositoryBeforeFirstCommitShowsNoCommitsEmptyState() throws {
     enableSwiftUIAccessibility()
     let dir = TestScratch.caseDir.appendingPathComponent("pane-empty-git-\(UUID().uuidString)")
@@ -86,7 +80,6 @@ extension SourceControlPaneTests {
     XCTAssertFalse(texts.contains(noChanges), "グラフタブでは変更タブの「変更なし」を出さない")
   }
 
-  /// 未 push フッター押下で該当コミットだけ展開・表示してグラフタブへ移り、全 push 後は未 push 0 件かつ概要の「未 push」札が自動消去される。
   func testUnpushedFooterOpensTargetCommitHidesWhenZeroAndClearsBadgeAfterPush() throws {
     let repo = try TempGitRepo()
     repo.addOrigin()
@@ -137,7 +130,6 @@ extension SourceControlPaneTests {
       "push 後は概要の未 push 札が消える")
   }
 
-  /// 左列閉時の今の項目と ⌘P（一覧↔個別往復、空コミットでは開かない）を検証する。
   func testClosedSidebarCurrentItemAndCommandPPickerForCommitAndEmptyCommit() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "changed\n")
@@ -155,7 +147,6 @@ extension SourceControlPaneTests {
       until: { pane.commitDetails.detail(oid: emptyOid)?.files.isEmpty == true },
       "前提: 先頭の空コミット詳細が確定")
 
-    // 左列を閉じると空コミットが今の項目に出るが、変更ファイル 0 件のため ⌘P は開かない。
     pane.sidebar.setOpen(false)
     pumpMain(
       until: { pane.shell.currentItem == .list(.commit(oid: emptyOid, origin: .changes)) },
@@ -164,7 +155,6 @@ extension SourceControlPaneTests {
     pane.toggleItemList()
     XCTAssertFalse(pane.itemList.isOpen)
 
-    // 変更ファイルありのコミットへ切り替えると ⌘P で親行＋見出し＋子ファイル行が開き往復できる。
     pane.openCommitList(oid: twoFilesOid, origin: .changes, opening: .browse, revealsRow: true)
     pumpMain(until: { pane.shell.canOpenItemList }, "変更ファイルありで ⌘P が開ける")
     XCTAssertEqual(pane.shell.currentItem, .list(.commit(oid: twoFilesOid, origin: .changes)))
@@ -197,8 +187,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(hosted.scm.commitTree.selection, .commit(oid: twoFilesOid))
   }
 
-  /// 変更タブへ退避した裏の取得不可コミットが unshallow 後の `scm.refresh()` で再読込され、
-  /// グラフタブへ戻した瞬間の `showDiff` 同期でファイル一覧と ⌘P 可否が復帰する。
   func testBackgroundFailedCommitReloadsOnRefreshAndSyncsOnTabReturn() throws {
     let origin = try TempGitRepo()
     let bare = origin.addOrigin()
@@ -223,7 +211,6 @@ extension SourceControlPaneTests {
     let heldCommitList = try XCTUnwrap(editor.heldDiffList(in: .changesCommit)?.list)
     XCTAssertEqual(heldCommitList.files, [])
 
-    // 失敗コミット中は左列を閉じても ⌘P を開けない。
     pane.sidebar.setOpen(false)
     pumpMain(
       until: { pane.shell.currentItem == .list(.commit(oid: headOid, origin: .changes)) },
@@ -231,7 +218,6 @@ extension SourceControlPaneTests {
     XCTAssertFalse(pane.shell.canOpenItemList, "取得不可コミットでは ⌘P を開けない")
     pane.sidebar.setOpen(true)
 
-    // 変更タブへ移った裏で unshallow して scm.refresh() を走らせる。
     hosted.scm.onSelectTab(.changes)
     XCTAssertEqual(hosted.scm.tab, .changes)
     XCTAssertTrue(
@@ -243,15 +229,12 @@ extension SourceControlPaneTests {
     XCTAssertEqual(hosted.scm.tab, .changes, "裏の回復で勝手にグラフタブへ切り替わらない")
     XCTAssertEqual(heldCommitList.files, [], "隠れている一覧は復帰直前まで同期を遅延する")
 
-    // グラフタブへ戻した瞬間の showDiff 同期でファイル一覧が揃い、⌘P も開けるようになる。
     hosted.scm.onSelectTab(.graph)
     XCTAssertTrue(pane.diffList === heldCommitList)
     XCTAssertEqual(pane.diffList?.files.map(\.path), ["second.txt"], "タブ復帰直前にファイル列が同期される")
     pane.sidebar.setOpen(false)
     pumpMain(until: { pane.shell.canOpenItemList }, "復帰後は ⌘P が開ける")
   }
-
-  // MARK: - 補助
 
   private struct RootHosted {
     let tab: WorkspaceTab

@@ -4,10 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 字の範囲の描画。壊れると、diff の変わった字の地が別の字に付く・折り返した行や差し込んだ行（「すべての変更」の重なり）で
-/// 地がずれるか消える・濃い地の上の字が、構文の色のまま残って読みにくい。
 extension SurfaceCharactersTests {
-  /// 範囲を描くはずの所——左端の x、段の上端の y（本文の座標）、字数。
   private struct Place {
     let name: String
     let x: CGFloat
@@ -15,9 +12,6 @@ extension SurfaceCharactersTests {
     let length: Int
   }
 
-  /// 地は範囲の字の幅だけ、行の高さいっぱいに出て、見え方が色を置き換える役割の字は、範囲の中だけで色が替わる——1 行に範囲が
-  /// いくつあっても、折り返した行の段をまたいでも、後ろの段でも、出どころの行を指す差し込んだ行でも。並びを変えずに範囲だけを
-  /// 置き直しても出る。
   func testTheGroundAndTheInkCoverExactlyTheRange() throws {
     let long = "let b = \"" + (0..<200).map { "w\($0)" }.joined(separator: " ") + "\""
     let opened = try open("let a = \"one two\"\n\(long)\n", size: CGSize(width: 600, height: 600))
@@ -71,7 +65,6 @@ extension SurfaceCharactersTests {
     for place in places { assertDrawn(place, in: shot, config, left: left) }
   }
 
-  /// 地と字の色が、`place` の字の幅だけに出ている。
   private func assertDrawn(
     _ place: Place, in shot: PixelShot, _ config: SurfaceConfig, left: CGFloat
   ) {
@@ -101,7 +94,6 @@ extension SurfaceCharactersTests {
 }
 
 extension SurfaceCharacters.Rows {
-  /// 見え方 1 の範囲を行ごとに持つ、行の列。
   fileprivate static func of(_ ranges: KeyValuePairs<Int, [Range<Int>]>) -> Self {
     var rows = Self()
     for (line, columns) in ranges {

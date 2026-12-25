@@ -1,25 +1,19 @@
 import Foundation
 import OrbeEditorCore
 
-/// 差分の部分操作（ハンク・行単位のステージ・解除・破棄）の期待値構築・3 分類ガード・ゴミ箱判定。
 extension EditorDiff {
-  /// 実行準備が整った部分操作の要求。
   enum PartialRequest: Equatable {
     case stage(GitPartialStage)
     case unstage(GitPartialUnstage)
     case discard(GitPartialDiscard, trashesFile: Bool)
   }
 
-  /// 部分操作の実行前検査と期待値構築の結果。
   enum PartialPreparation: Equatable {
     case ready(PartialRequest)
-    /// まだ準備中または画面表示と版の整合が追いついていない。
     case notReady
-    /// 失敗の札へ流す拒否理由。
     case rejected(SourceControl.FailureCause)
   }
 
-  /// 操作 `action` に対する期待スナップショットを構築し、未保存・外部変更ガードとゴミ箱判定を行う。
   func preparePartial(_ action: DiffStageAction) -> PartialPreparation {
     guard usesStageGutter, !isSubmodule else {
       return .rejected(.git(.unsupportedForPartial))
@@ -137,7 +131,6 @@ extension EditorDiff {
           expectedIndex: expectedIndex, selection: action.selection)))
   }
 
-  /// 未ステージ操作の作業ツリー期待値を構築する（`isDiskChanged` を `isDirty` より先に判定）。
   private func resolveExpectedWorktree() -> WorktreeMatch {
     if let document {
       if document.isDiskChanged {
@@ -156,7 +149,6 @@ extension EditorDiff {
     return .failed(.rejected(.git(.unsupportedForPartial)))
   }
 
-  /// 画面表示中の index 本文を取得する。
   private func resolveShownIndex(forStaged: Bool) -> ShownIndexMatch {
     switch (forStaged, id.kind) {
     case (false, .workingTree):
@@ -182,7 +174,6 @@ extension EditorDiff {
     }
   }
 
-  /// 未追跡・`git add -N` の部分破棄がゴミ箱移動になるかを `LinePatch.apply` と同一判定で決める。
   private static func discardMovesToTrash(
     expectedIndex: GitPartialExpectedBlob, worktree: TextRope?, selection: LinePatch.Selection
   ) -> Bool {
@@ -219,7 +210,6 @@ extension EditorDiff {
 }
 
 extension DiffStageAction.Operation {
-  /// 対応するソース管理の操作の種別。
   var scmKind: SourceControl.Kind {
     switch self {
     case .stage: .stage

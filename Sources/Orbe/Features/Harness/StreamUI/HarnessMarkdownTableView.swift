@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// 表本体の再評価を避けるため、本体行のホバー状態だけを行背景ビュー末端へ購読させる独立モデル。
 @MainActor
 @Observable
 final class HarnessTableHoverState {
@@ -46,8 +45,6 @@ final class HarnessTableHoverState {
   }
 }
 
-/// 日本語最小許容幅・water-filling 配分・多列横スクロールを担うネイティブ表 `Layout`。
-/// 各セルはちょうど 1 サブビューであることを前提に添字で引く。
 struct HarnessMarkdownTableLayout: Layout {
   let columnCount: Int
   let bodyRowCount: Int
@@ -61,7 +58,6 @@ struct HarnessMarkdownTableLayout: Layout {
     var totalHeight: CGFloat
   }
 
-  /// 各列の自然幅・ヘッダー自然幅と利用可能幅から確定列幅を解く純関数。
   static func computeColumnWidths(
     headerNaturals: [CGFloat],
     columnNaturals: [CGFloat],
@@ -81,7 +77,6 @@ struct HarnessMarkdownTableLayout: Layout {
 
     let naturalSum = naturals.reduce(0, +)
     if naturalSum <= targetWidth {
-      // ① 自然幅の和が収まる: 余剰幅を比例配分して全幅へ広げる。
       let extra = targetWidth - naturalSum
       return naturals.map { width in
         width + extra * (width / naturalSum)
@@ -90,7 +85,6 @@ struct HarnessMarkdownTableLayout: Layout {
 
     let floorSum = floors.reduce(0, +)
     if floorSum <= targetWidth {
-      // ② 最小許容幅の和が収まる: 短い列から順に自然幅を満たす water-filling 配分。
       var widths = floors
       var remaining = targetWidth - floorSum
       var unfilled = (0..<count).filter { naturals[$0] - widths[$0] > 0.001 }
@@ -113,7 +107,6 @@ struct HarnessMarkdownTableLayout: Layout {
       return widths
     }
 
-    // ③ 最小許容幅の和が溢れる多列: 各列を上限幅で切り、横スクロールへ回す。
     let scrollColMax = textMetrics.length(Theme.Layout.harnessMdTableScrollColMax)
     return naturals.map { min($0, scrollColMax) }
   }
@@ -138,7 +131,6 @@ struct HarnessMarkdownTableLayout: Layout {
     let totalRows = 1 + bodyRowCount
     guard columnCount > 0, subviews.count >= totalRows + totalRows * columnCount else { return }
 
-    // 1. 行背景（ヘッダー 1 + 本体行）を各行の確定高さ・表全幅でセル背面へ配置する。
     var y = bounds.minY
     for row in 0..<totalRows {
       let height = cache.rowHeights[row]
@@ -149,7 +141,6 @@ struct HarnessMarkdownTableLayout: Layout {
       y += height
     }
 
-    // 2. セルを確定列幅・確定行高で前面へ配置する。
     let cellBase = totalRows
     y = bounds.minY
     for row in 0..<totalRows {
@@ -209,7 +200,6 @@ struct HarnessMarkdownTableLayout: Layout {
   }
 }
 
-/// ハーネス Assistant 本文のネイティブ GFM 表ビュー。
 struct HarnessMarkdownTableView: View {
   let table: HarnessMarkdownTable
   var baseTextColor: NSColor = Theme.Color.textPrimary
@@ -223,7 +213,6 @@ struct HarnessMarkdownTableView: View {
     viewportWidth > 0 ? viewportWidth : Theme.Layout.harnessMdFallbackViewportWidth
   }
 
-  /// 生成中キャレットの伝播先（最終行の最終非空セル、全空なら最終列セル）。
   private var caretCell: (row: Int, col: Int)? {
     guard caret != nil, table.columnCount > 0 else { return nil }
     if let lastRow = table.rows.last {
@@ -245,7 +234,6 @@ struct HarnessMarkdownTableView: View {
         availableWidth: effectiveViewportWidth,
         textMetrics: textMetrics
       ) {
-        // 行背景（ヘッダー + 本体行）
         headerRowBackground
         ForEach(table.rows.indices, id: \.self) { rowIndex in
           HarnessTableRowBackgroundView(
@@ -254,7 +242,6 @@ struct HarnessMarkdownTableView: View {
             hoverState: hoverState
           )
         }
-        // ヘッダーセル
         ForEach(0..<table.columnCount, id: \.self) { col in
           headerCellView(
             runs: table.headers[col],
@@ -263,7 +250,6 @@ struct HarnessMarkdownTableView: View {
           )
           .harnessSearchPart(.cell(row: 0, column: col))
         }
-        // 本体セル
         ForEach(table.rows.indices, id: \.self) { rowIndex in
           ForEach(0..<table.columnCount, id: \.self) { col in
             bodyCellView(
@@ -309,7 +295,6 @@ struct HarnessMarkdownTableView: View {
     alignment: HarnessMarkdownTableAlignment,
     caret: HarnessStreamingCaret?
   ) -> some View {
-    // 空セルでも HarnessMarkdownTableLayout へ 1 サブビューを渡すため包む。
     ZStack(alignment: frameAlignment(for: alignment)) {
       HarnessMarkdownInlineTextView(
         runs: runs,
@@ -333,7 +318,6 @@ struct HarnessMarkdownTableView: View {
     columnIndex: Int,
     caret: HarnessStreamingCaret?
   ) -> some View {
-    // 空セルでも HarnessMarkdownTableLayout へ 1 サブビューを渡すため包む。
     ZStack(alignment: frameAlignment(for: alignment)) {
       HarnessMarkdownInlineTextView(
         runs: runs,
@@ -374,7 +358,6 @@ struct HarnessMarkdownTableView: View {
   }
 }
 
-/// 本体行の背景と下端罫線。`HarnessTableHoverState` をこの末端ビューだけが購読する。
 private struct HarnessTableRowBackgroundView: View {
   let rowIndex: Int
   let isLastRow: Bool

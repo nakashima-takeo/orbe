@@ -4,16 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 従量課金枠を全候補の定額枠が尽きた後にだけ使う 2 パスの解決、回復の決め手となる窓、`codex` の専用プールと
-/// 基本プールの温存の関係を守る。
-///
-/// 壊れると何が起きるか: 定額枠に余力のある後続の候補を飛ばして従量課金が発生する。週間枠の上限で数日使えない
-/// 候補を 5 時間枠の解除で回復したとみなす。専用プールで動くモデルが基本プールの温存で使えなくなる。
 extension HarnessFallbackEvaluatorTests {
   private typealias Fixture = HarnessFallbackFixtures
 
-  /// 従量課金枠は全候補の定額枠が使えないときだけ使う。しきい値到達の候補を後回しにし、定額枠で使える後続の
-  /// 候補を先に選ぶ。全候補の定額枠が使えなければ、従量課金枠で継続できる最初の候補を選ぶ。
   func testOverageIsUsedOnlyAfterEveryCandidatePlanIsUnavailable() {
     let chain = [
       Fixture.candidate(.claude, "claude-opus-4-6"), Fixture.candidate(.codex, "gpt-5.4"),
@@ -77,7 +70,6 @@ extension HarnessFallbackEvaluatorTests {
       "選択中が従量課金枠で継続できなければ、継続できる候補へ退避する")
   }
 
-  /// 回復時刻は、到達した窓のうち解除が最も遅い窓で決まり、その窓の解除時刻が不明なら不明とする。
   func testRecoveryFollowsLatestReachedWindowAndIsUnknownWhenAnyIsUnknown() {
     func evaluate(fiveHour: HarnessQuotaWindow?, weekly: HarnessQuotaWindow?)
       -> HarnessCandidateEvaluation
@@ -121,7 +113,6 @@ extension HarnessFallbackEvaluatorTests {
       ).earliestRecoveryAt, "5 時間枠の解除で回復したと誤認しない")
   }
 
-  /// `codex` のモデル専用プールを取得済みのモデルには、基本プールの温存を効かせない（未取得なら基本プールの温存を保つ）。
   func testCodexDedicatedPoolExcludesBasePoolReservation() {
     let reserved: Set<HarnessQuotaPoolKey> = [HarnessQuotaPoolKey(kind: .codex, poolId: "codex")]
     let fetched = HarnessFallbackEvaluator.evaluate(

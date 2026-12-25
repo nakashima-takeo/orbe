@@ -1,10 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// キル・入れ替え・大小文字・マークの規則（macOS の NSTextView の意味。入れ替えは VS Code の `transposeLetters`）。
 extension EditCommands {
-  /// ⌃K（前へ：行末まで、行末なら改行）と行頭までのキル（後ろへ：1 列目なら前の改行）。選択があれば選択。消した文字列は
-  /// キルバッファへ入れ、キルが続けば前へは後ろに、後ろへは前に足す。消すものが無ければキルバッファはそのまま。
   static func kill(forward: Bool, _ state: EditState, _ env: EditingEnvironment) -> CommandResult {
     let text = env.text
     let range = { (cursor: Cursor) -> NSRange? in
@@ -21,7 +18,6 @@ extension EditCommands {
     return result
   }
 
-  /// ⌃T——キャレットの前後の書記素を入れ替える。行末なら前の 2 つ。選択があれば何もしない。
   static func transpose(_ state: EditState, _ env: EditingEnvironment) -> CommandResult {
     let text = env.text
     return edit(state, env, undo: .other) { cursor in
@@ -42,8 +38,6 @@ extension EditCommands {
     }
   }
 
-  /// 語の入れ替え（macOS の `transposeWords:`）——キャレットの前の語と後ろの語（同じ行の通常の字の語）を入れ替え、
-  /// キャレットは後ろの語の終わりへ。
   static func transposeWords(_ state: EditState, _ env: EditingEnvironment) -> CommandResult {
     let text = env.text
     return edit(state, env, undo: .other) { cursor in
@@ -67,8 +61,6 @@ extension EditCommands {
     }
   }
 
-  /// 大文字・小文字・先頭だけ大文字——選択があれば選択、無ければキャレットに接する通常の字の語。語が無ければ何もせず、
-  /// 選択も元のまま。変えた後は変えた範囲を選ぶ。
   static func changeCase(_ change: CaseChange, _ state: EditState, _ env: EditingEnvironment)
     -> CommandResult
   {
@@ -94,7 +86,6 @@ extension EditCommands {
     }
   }
 
-  /// マーク（macOS の `setMark:` / `selectToMark:` / `deleteToMark:` / `swapWithMark:`。面ごと）。
   static func mark(_ command: EditCommand, _ state: EditState, _ env: EditingEnvironment)
     -> CommandResult
   {

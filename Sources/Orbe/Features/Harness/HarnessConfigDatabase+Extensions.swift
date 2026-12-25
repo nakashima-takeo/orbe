@@ -1,6 +1,5 @@
 import Foundation
 
-/// リポジトリ信頼・プラグイン有効／無効の SQL と起動時全行検証。
 extension HarnessConfigDatabase {
   func upsertTrustedRepository(_ repository: HarnessTrustedRepository) throws {
     try db.run(

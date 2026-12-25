@@ -2,7 +2,6 @@ import Foundation
 import OrbeSessionLog
 import SQLite3
 
-/// ハーネス会話 DB の同期 CRUD。`ON DELETE CASCADE` の連鎖消失を防ぐため更新はすべて `ON CONFLICT ... DO UPDATE` を使う。
 final class HarnessConversationDatabase {
   struct Opened {
     let database: HarnessConversationDatabase

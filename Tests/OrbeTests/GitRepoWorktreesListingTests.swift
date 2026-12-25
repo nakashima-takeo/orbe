@@ -3,18 +3,8 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree パレットが読む git 一覧（`worktree list`・local / remote の `for-each-ref`）を、実 git の一時リポジトリで
-/// **値の中に区切りに使われがちな文字（`|`・改行）を含むとき**に測る。形式文字列と読む位置が食い違っても
-/// フィクスチャのテストは緑のままなので、実 git の出力を通して契約を見る。
-///
-/// ここが破れると、`|` や改行を含むパスの worktree が別のパスとして出る・そこで checkout 中のブランチの
-/// upstream と track が他の列の値にすり替わって clean の安全確認が事実と食い違う・author 名が途中で
-/// 切れる、が黙って起きる（エラーにはならない）。
-///
-/// remote 一覧は、読み違えると行が GitHub のどのリポジトリか決まらず、clean の PR の事実が黙って消える。
 final class GitRepoWorktreesListingTests: OrbeTestCase {
   private var dir: URL!
-  /// 本体 worktree。追加の worktree はその外（`dir` 直下）に並べる。
   private var root: String!
   private var repo: GitRepo!
 
@@ -22,14 +12,11 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
     let created = TestScratch.caseDir
       .appendingPathComponent("orbe-listing-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: created, withIntermediateDirectories: true)
-    // git は worktree のパスを realpath で報告する（`/var` → `/private/var`）。
     dir = URL(fileURLWithPath: String(cString: realpath(created.path, nil)))
     root = dir.appendingPathComponent("repo").path
     try TempGitRepo.place(at: URL(fileURLWithPath: root))
     repo = try open()
   }
-
-  // MARK: - worktree 一覧
 
   func testWorktreePathsContainingPipeOrNewlineAreReadWhole() throws {
     let piped = try addWorktree("wt|pipe", branch: "piped")
@@ -44,9 +31,6 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
       ])
   }
 
-  // MARK: - local ブランチ
-
-  /// 列がずれると、パスの後ろ半分が upstream として読まれる（clean がそれを事実として判定する）。
   func testBranchCheckedOutUnderPathContainingPipeKeepsItsOwnUpstreamAndTrack() throws {
     XCTAssertTrue(
       git(["remote", "add", "origin", dir.appendingPathComponent("origin.git").path]).isSuccess)
@@ -64,8 +48,6 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
         remoteRef: "refs/heads/side", track: .counts(ahead: 1, behind: 0)))
   }
 
-  // MARK: - remote ブランチ
-
   func testRemoteBranchAuthorContainingPipeIsShownWhole() throws {
     XCTAssertTrue(git(["config", "user.name", "Taro|Yamada"]).isSuccess)
     try commit("b", in: root)
@@ -77,9 +59,6 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
       feat.relativeDate.hasPrefix("Taro|Yamada · "), "author 名全体 · 相対日時: \(feat.relativeDate)")
   }
 
-  /// author 名のバイトのせいで、一覧のほかの行が消えてはいけない。UTF-8 でないバイトを厳密にデコードすると一覧が丸ごと空になり、
-  /// 末尾の `\r` が行末の LF と 1 文字にまとまると次の行が消える。
-  /// git CLI の commit は末尾の `\r` を落とすので、コミットオブジェクトを直接書いて作る。
   func testRemoteBranchesSurviveAuthorWithInvalidUTF8AndTrailingCarriageReturn() throws {
     let tree = git(["rev-parse", "HEAD^{tree}"]).stdoutText
       .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -97,10 +76,6 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
       first.relativeDate.hasPrefix("evil\u{FFFD}\r · "), "author 名全体 · 相対日時: \(first.relativeDate)")
   }
 
-  // MARK: - remote 一覧
-
-  /// remote の台帳の材料は、git が実際に取りに行く fetch の URL（`insteadOf` を展開した後）。push の
-  /// URL が別でもそちらは読まない。`/` を含む remote 名もそのまま名前になる。
   func testRemotesAreReadAsExpandedFetchURLs() throws {
     XCTAssertTrue(git(["remote", "add", "origin", "gh:me/r"]).isSuccess)
     XCTAssertTrue(git(["config", "url.https://github.com/.insteadOf", "gh:"]).isSuccess)
@@ -115,9 +90,6 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
       ["origin": "https://github.com/me/r", "team/me": "git@github.com:me/r2.git"])
   }
 
-  /// **部分クローンでも読める。** 人が読む表示（`remote -v`）は部分クローンの fetch 行の末尾にフィルタ名
-  /// （`[blob:none]`）を足すので、表示の行の形で読むと remote が 1 本も読めず、どの行も「GitHub の行で
-  /// ない」と確定して clean が PR の事実を「確かめて 0 件」と読む。
   func testRemotesOfAPartialCloneAreRead() throws {
     XCTAssertTrue(git(["config", "uploadpack.allowFilter", "true"]).isSuccess)
     let partial = dir.appendingPathComponent("partial").path
@@ -136,14 +108,11 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
     XCTAssertEqual(remotes, ["origin": "https://github.com/me/r.git"])
   }
 
-  /// remote を持たないリポジトリは「読めた、0 本」（読めなかったとは区別する）。
   func testRepositoryWithoutRemotesReadsAsEmpty() throws {
     let remotes = try collect { repo.remotes(completion: $0) }
 
     XCTAssertEqual(remotes, [:])
   }
-
-  // MARK: - ヘルパ
 
   private func listWorktrees() throws -> [GitWorktree] {
     try collect { repo.worktrees(completion: $0) }
@@ -187,7 +156,6 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
     XCTAssertTrue(gitIn(cwd, ["commit", "-qm", name]).isSuccess)
   }
 
-  /// author 名を git CLI の正規化を通さずに持つコミットを書き、その oid を返す。
   private func writeCommit(tree: String, author: Data, date: Int) throws -> String {
     let file = dir.appendingPathComponent("commit-\(UUID().uuidString)")
     var object = Data("tree \(tree)\nauthor ".utf8)

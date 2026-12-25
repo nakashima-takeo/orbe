@@ -6,17 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 差分のファイルの見出し——差分の並びの区画の上端に出て、diff の面と表示できない理由の一文はその下に置く。出すもの
-/// （パス・状態の字・未保存・「ファイルを開く」を押せるか・確認済み）は一覧の持ち主から導き、押すと左の列と同じ操作になる。
-///
-/// 壊れると何が起きるか: Files の文書の上に見出しが出る・見出しが本文の先頭の行を覆う。消したファイルで「ファイルを開く」が
-/// 押せる。コメントの欄で打っている間に見出しを押すと、欄から焦点が外れて空の欄が閉じる。PR のパネルの列で選んでいる間に
-/// 見出しを押すと、焦点が差分へ移り、続く ↑↓ が差分に届く。打って未保存になっても丸が出ない。
-/// 外のツールがファイルを書き換えても、見出しに「ディスクが変わった」の丸が出ない。
-/// 保存しても見出しの行数が前の数のまま残る。表示できない diff に行数が出る。未追跡の
-/// ファイルに行数が出ない。ステージ済みの rename が全行の追加に数えられる。
 extension EditorDiffTests {
-  // MARK: - 見出しの値
 
   private func key(_ path: String, _ kind: EditorDiff.Kind) -> EditorDiff.Key {
     EditorDiff.Key(root: "/r", path: path, kind: kind)
@@ -28,8 +18,6 @@ extension EditorDiffTests {
       discardMovesToTrash: false)
   }
 
-  /// パスは最後の `/` でフォルダとファイル名に分かれ、Changes の状態の字と「ファイルを開く」を押せるかは、その区分の行が決める。
-  /// 行が無ければ状態の字を出さず、新しい側に文書を使っていれば押せる。印の丸は作業ツリー diff と「すべての変更」だけ。
   func testTheChangesHeaderComesFromTheRow() {
     let header = DiffFileHeader(
       key("Sources/App/a.swift", .workingTree),
@@ -63,8 +51,6 @@ extension EditorDiffTests {
     XCTAssertTrue(rowless.canOpenFile)
   }
 
-  /// PR の状態の字は追加が A でほかは M、削除されたファイルは「ファイルを開く」を押せない。変更ファイルに無ければ確認済みの
-  /// 部品を出さない。
   func testThePullRequestHeaderComesFromTheChangedFiles() {
     let pr = key("a.txt", .workingTree)
     let added = DiffFileHeader(pr, facts: .pullRequest(.added, isViewed: true), mark: .unsaved)
@@ -80,8 +66,6 @@ extension EditorDiffTests {
     XCTAssertNil(unknown.badge)
   }
 
-  /// ソース管理の区分の列から、パスでファイルを引く（列はパス順——同じ階層ではファイルがフォルダより先。区分が違えば
-  /// 引かない）。
   func testTheChangesListFindsAFileByPath() {
     let entries = Dictionary(
       uniqueKeysWithValues: ["b.txt", "z.txt", "a/b.txt", "a/c/d.txt"].map {
@@ -96,9 +80,6 @@ extension EditorDiffTests {
     XCTAssertNil(changes.file(in: .staged, path: "b.txt"))
   }
 
-  // MARK: - 本体の上端
-
-  /// 見出しは差分の本体の間だけ出て、差分の面の並びは本体いっぱいに置く。Files の文書と空の本体には出ない。
   func testTheHeaderSitsAboveTheDiffOnly() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
@@ -119,8 +100,6 @@ extension EditorDiffTests {
     XCTAssertEqual(document.surface.placeView.frame.minY, pane.bodyRect.minY)
   }
 
-  /// 見出しの行数は、git がディスクと index について数えた値で、状態の字が変わらない書き換え（同じファイルの保存）にも
-  /// 付いてくる。
   func testTheHeaderLineCountsFollowTheDisk() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\nfive\n")
     let (tab, _) = tab()
@@ -138,7 +117,6 @@ extension EditorDiffTests {
       until: { counts() == GitLineCounts(added: 2, deleted: 0) }, "書き換えた後のディスクの数")
   }
 
-  /// 見出しの行数は、未追跡のファイルなら空と、ステージ済みの rename なら元のパスの版と、それぞれ比べた数。
   func testTheHeaderLineCountsOfAnUntrackedFileAndAStagedRename() throws {
     try repo.write("new.txt", "x\ny\n")
     XCTAssertTrue(repo.git(["mv", "a.txt", "b.txt"]).isSuccess)
@@ -161,7 +139,6 @@ extension EditorDiffTests {
       }, "rename は元のパスの版と比べる")
   }
 
-  /// 表示できない diff（UTF-8 として読めない）の見出しには、git が数を返しても行数を出さない。
   func testTheHeaderHidesTheLineCountsOfAnUnavailableDiff() throws {
     try Data([0xFF, 0x0A]).write(to: repo.dir.appendingPathComponent("latin.txt"))
     let (tab, _) = tab()
@@ -175,8 +152,6 @@ extension EditorDiffTests {
     XCTAssertNil(pane.diffHeader?.lineCounts)
   }
 
-  /// 未保存の文書のファイルを外のツールが書き換えると、見出しの丸は「ディスクが変わった」に替わる（未保存より優先）。上書きの
-  /// 保存で消える。
   func testTheHeaderShowsTheDiskChangedDot() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
@@ -200,7 +175,6 @@ extension EditorDiffTests {
       until: { pane.diffHeader?.header.mark == EditorItemListRow.Mark.none }, "上書きで消える")
   }
 
-  /// 「ファイルを開く」は、そのファイルを普通の文書として Files の画面で開き、本文に焦点を移す。
   func testOpenFileShowsTheDocumentInFiles() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
@@ -216,7 +190,6 @@ extension EditorDiffTests {
     pumpMain(until: { window.firstResponder === document.surface.placeView }, "本文に焦点")
   }
 
-  /// 新しいコメントの欄に焦点があるまま見出しのチェックを押すと、確認済みが付き、焦点は欄に残る（空の欄も閉じない）。
   func testPressingTheHeaderCheckKeepsTheFocusInTheCommentField() throws {
     let (diff, tab) = try commentedTab(Remote())
     let pane = tab.group.view.editor
@@ -240,7 +213,6 @@ extension EditorDiffTests {
     XCTAssertIdentical(layer.draft(at: .at(.new, 1)), draft, "空の欄は閉じない")
   }
 
-  /// PR のパネルの列に焦点があるまま見出しのチェックを押すと、確認済みが付き、焦点は列に残る。
   func testPressingTheHeaderCheckKeepsTheFocusInThePullRequestList() throws {
     let (diff, tab) = try commentedTab(Remote())
     let pane = tab.group.view.editor

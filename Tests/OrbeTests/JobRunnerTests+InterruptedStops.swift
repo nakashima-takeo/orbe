@@ -5,9 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// コマンドが動いている間や、止めている途中で Orbe が強制終了しても、次の起動で、残ったプロセスを止めてから次へ進むこと。
 extension JobRunnerTests {
-  /// 起動したシェルが先に終わり、環境変数を読めない macOS 付属のプログラムだけが残る。Orbe が止める経路ごとに確かめる。
   func testProcessesLeftByAnInterruptedStopAreStoppedBeforeTheNextRunStarts() throws {
     try leaveAProcess("cancel") { try runner.cancel($0) }
     try leaveAProcess("timeout", ["timeoutSeconds": 60]) { _ in try pass(60, "時間の上限") }
@@ -16,18 +14,15 @@ extension JobRunnerTests {
       let record = try groupRecord(try runningGroup(), of: holder)
       let exiting = mach_absolute_time()
       endShell("exit")
-      // シェルの終了は、テストと `BackgroundProcess` に別々に届く。記録が更新されてから、強制終了する。
       pumpMain(until: { record.time.map { $0 > exiting } == true }, "シェルが終わった後に更新していない")
     }
     try leaveAProcess("quit") { _ in _ = runner.beginShutdown() }
   }
 
-  /// 強制終了の後に、起動したシェルが自分で終わる。止める処理は一度も動かないので、動いている間の更新だけで証明する。
   func testProcessesLeftByACommandThatEndedAfterACrashAreStoppedBeforeTheNextRunStarts() throws {
     try leaveAProcess("crash", endsAfterCrash: true) { _ in clock.advance(by: 1) }
   }
 
-  /// 監視コマンドの記録がきっかけと一緒に消えると、止め始めてから強制終了したときに、残ったプロセスを見つけられない。
   func testAWatchCommandLeftAfterItsTriggerIsGoneIsStoppedAtTheNextStart() throws {
     let steps = [Self.shell("a", "true")]
     let changes: [(String, (JobKey) throws -> Void)] = [
@@ -58,7 +53,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 空き容量が無いまま起動しても、ジョブを使える。残った監視コマンドを止めた記録は、書けるようになってから保存する。
   func testALeftoverCommandWhoseEndCannotBeSavedDoesNotDisableJobs() throws {
     let left = try leaveAWatchCommand("left") { XCTAssertTrue(try runner.delete($0)) }
     defer { kill(left, SIGKILL) }
@@ -75,7 +69,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try runner.store.openChecks(), [])
   }
 
-  /// 空き容量が無く、残す範囲を外れた履歴を消せないまま起動しても、ジョブを使える。
   func testOldRunsThatCannotBeDeletedDoNotDisableJobs() throws {
     var old: UUID?
     let left = try leaveAWatchCommand("left") {
@@ -87,7 +80,6 @@ extension JobRunnerTests {
     defer { kill(left, SIGKILL) }
     let expired = try XCTUnwrap(old)
     try reopenStoppingLeftovers {
-      // ジョブを削除した後の、終わった実行と同じ形にする。
       try execute(
         """
         UPDATE runs SET job_number = NULL;
@@ -102,7 +94,6 @@ extension JobRunnerTests {
     XCTAssertNil(try runner.store.run(expired))
   }
 
-  /// 監視コマンドが動いている間に `change` を行い、起動したシェルだけが終わった所で強制終了する。戻り値は、残った子。
   private func leaveAWatchCommand(
     _ name: String, _ change: (JobKey) throws -> Void
   ) throws -> pid_t {
@@ -125,12 +116,10 @@ extension JobRunnerTests {
     return left
   }
 
-  /// `leaveAProcess` のシェルが自分で終わるようにする。
   private func endShell(_ name: String) {
     FileManager.default.createFile(atPath: path(name + ".go"), contents: nil)
   }
 
-  /// `act` の後、シェルが終わるのを待ってから強制終了する。`endsAfterCrash` なら、強制終了してから、シェルを終わらせる。
   private func leaveAProcess(
     _ name: String, _ fields: JobFields = [:], endsAfterCrash: Bool = false,
     _ act: (UUID) throws -> Void

@@ -5,8 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// コンテナ直下の有界走査（候補 512 件・生エントリ 4,096 件・ドットファイル無視・壊れたリンクの露出）と
-/// `roles.json` の役割数上限（512 件）を守る。
 extension HarnessExtensionCatalogLoaderTests {
   private var maxCandidates: Int { HarnessFileConfinement.Limits.maxLayerCandidates }
 

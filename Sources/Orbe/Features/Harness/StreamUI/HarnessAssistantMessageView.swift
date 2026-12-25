@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Assistant 回答 1 件。確定した回答では、ポインタを載せている間とコピー直後だけ右下にコピーボタンを出す。
 struct HarnessAssistantMessageView: View {
   let blocks: [HarnessMarkdownBlock]
   let copySource: String?
@@ -34,7 +33,6 @@ struct HarnessAssistantMessageView: View {
         )
         .opacity(isVisible ? 1 : 0)
         .allowsHitTesting(isVisible)
-        // 不透明度 0 の要素は SwiftUI が AX から外すため、VoiceOver から常時実行できるよう明示的に戻す。
         .accessibilityHidden(false)
       }
     }

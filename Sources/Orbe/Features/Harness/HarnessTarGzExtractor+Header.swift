@@ -67,7 +67,7 @@ extension HarnessTarGzExtractor {
     state: inout ExtractionState
   ) throws -> Bool {
     switch header.typeflag {
-    case 0x78:  // PAX 'x'
+    case 0x78:
       guard state.pending.pax == nil else {
         throw HarnessAdapterError.invalidArchive("PAX 拡張ヘッダが連続重複しています")
       }
@@ -77,7 +77,7 @@ extension HarnessTarGzExtractor {
       try parsePAXRecords(payload, isGlobal: false, into: &overrides, limits: limits)
       state.pending.pax = overrides
       return true
-    case 0x67:  // PAX 'g'
+    case 0x67:
       guard !state.pending.hasAny else {
         throw HarnessAdapterError.invalidArchive("未消費の拡張ヘッダの直後に PAX グローバルヘッダがあります")
       }
@@ -85,7 +85,7 @@ extension HarnessTarGzExtractor {
         size: header.size, limit: maxSingleExtendedHeaderBytes, reader: reader, state: &state)
       try parsePAXRecords(payload, isGlobal: true, into: &state.globalPAX, limits: limits)
       return true
-    case 0x4C:  // GNU 'L' (LongName)
+    case 0x4C:
       guard state.pending.longName == nil else {
         throw HarnessAdapterError.invalidArchive("GNU LongName ヘッダが連続重複しています")
       }
@@ -94,7 +94,7 @@ extension HarnessTarGzExtractor {
         size: header.size, limit: limit, reader: reader, state: &state)
       state.pending.longName = try decodeGNULongString(payload, maxBytes: limits.maxPathBytes)
       return true
-    case 0x4B:  // GNU 'K' (LongLink)
+    case 0x4B:
       guard state.pending.longLink == nil else {
         throw HarnessAdapterError.invalidArchive("GNU LongLink ヘッダが連続重複しています")
       }

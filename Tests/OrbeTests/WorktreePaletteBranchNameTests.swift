@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 同じ名前のタグを持つブランチが、worktree パレットに**ブランチの正確な名前**で出て、Enter がそのブランチの
-/// worktree を作ること（`WorktreePaletteDataProvider`）。実 git の一時リポジトリで git 列挙 → 行 → Enter まで通して測る。
-///
-/// ここが破れると、Enter でブランチではなく detached な worktree ができる——エラーにならず、違うものの上で
-/// エージェントが仕事を始める。
 @MainActor
 final class WorktreePaletteBranchNameTests: OrbeTestCase {
   func testEnterOnABranchSharingATagNameChecksOutTheBranchNotDetached() throws {

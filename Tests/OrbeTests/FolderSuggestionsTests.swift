@@ -3,8 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `FolderSuggestions`（純関数のディレクトリ補完）の検証。tmp dir に実 FS を組んで
-/// 前方一致・ディレクトリ限定・git 判定・隠し扱い・不在の各契約を固定する。
 final class FolderSuggestionsTests: OrbeTestCase {
   private var root: URL!
   private let fm = FileManager.default
@@ -34,7 +32,7 @@ final class FolderSuggestionsTests: OrbeTestCase {
     try mkdir("api")
     try mkdir("App")
     try mkdir("web")
-    try mkfile("apple.txt")  // ファイルは候補にしない
+    try mkfile("apple.txt")
     XCTAssertEqual(names(root.path + "/ap"), ["api", "App"], "末尾 'ap' の前方一致（大小無視）・名前昇順・dir のみ")
     XCTAssertEqual(names(root.path + "/"), ["api", "App", "web"], "末尾 / はキー空＝全子")
   }
@@ -43,7 +41,7 @@ final class FolderSuggestionsTests: OrbeTestCase {
     try mkdir("repo")
     try mkdir("repo/.git")
     try mkdir("wt")
-    try mkfile("wt/.git", "gitdir: /somewhere")  // worktree の .git はファイル
+    try mkfile("wt/.git", "gitdir: /somewhere")
     try mkdir("plain")
     let isRepo = Dictionary(
       uniqueKeysWithValues: compute(root.path + "/").map { ($0.name, $0.isRepo) })

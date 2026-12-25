@@ -1,9 +1,8 @@
 import OrbeEditorCore
+import XCTest
 
 @testable import Orbe
 
-/// 数字を書き換えた行（書き換えの前後で対になる）と、足した行・消した行が混ざる版を作る。行はどれも違う中身で、対にならない行の
-/// 書き換えも混ざる。
 struct PairedVersions {
   private var generator: SplitMix
   private var serial = 0
@@ -12,7 +11,6 @@ struct PairedVersions {
 
   mutating func lines(_ count: Int) -> [String] { (0..<count).map { _ in line() } }
 
-  /// 行 `lines` を書き換えた版。
   mutating func edited(_ lines: [String]) -> [String] {
     lines.flatMap { line -> [String] in
       switch generator.next(below: 10) {
@@ -47,26 +45,22 @@ extension LineComparison {
   }
 }
 
-/// インラインの並びの行を、上から順にたどったもの。
-struct InlineRow {
-  /// 面の中の位置（文書の行か、その前に差し込んだ行）。
+extension DiffRows.Side {
+  init(_ lines: [String]) { self.init(TextRope(lines.joined(separator: "\n"))) }
+}
+
+struct InlineRow: Equatable {
   let position: LineRow
-  /// 行を取る出どころの番号（文書の行なら nil）。
   let source: Int?
   let line: Int
   let style: Int?
-  /// 旧番号（0 始まり。文書の行だけ）。
   let otherLine: Int?
   let selectGroup: Int?
-  /// 行の上書きの番号。
   let override: Int?
 
-  /// 並びの行を指す diff の行（削除行は古い側、ほかは新しい側）。
   var diffLine: DiffLine { DiffLine(version: source == nil ? .new : .old, line: line) }
-  /// 古い側の行（追加の行なら nil）。
   var oldLine: Int? { source == nil ? otherLine : line }
 
-  /// 行番号の列で選ぶときの行。
   var number: NumberSelectRow {
     source.map { .inserted(source: $0, line: line) } ?? .document(line)
   }
@@ -86,9 +80,8 @@ struct InlineRow {
           line: row.line ?? -1, style: row.style, otherLine: nil,
           selectGroup: row.numberSelectGroup, override: row.override)
       }
-      guard line < count, let span = rows.spans.last(where: { $0.line <= line }) else {
-        return result
-      }
+      guard line < count else { return result }
+      let span = rows.spans.last { $0.line <= line } ?? LineSpan(line: 0)
       result.append(
         InlineRow(
           position: LineRow(line: line), source: nil, line: line, style: span.style,
@@ -99,12 +92,55 @@ struct InlineRow {
   }
 }
 
-/// まとまった行の、書き換えの前の行と後の行。
+enum SideItem: Equatable, CustomStringConvertible {
+  case row(InlineRow, text: String?)
+  case band(Int)
+  case zone(ObjectIdentifier)
+  case gap(ObjectIdentifier)
+
+  var row: InlineRow? { if case .row(let row, _) = self { row } else { nil } }
+  var text: String? { if case .row(_, let text) = self { text } else { nil } }
+  var isPad: Bool { row != nil && text == nil }
+  var description: String {
+    switch self {
+    case .row(_, let text): text ?? "詰め物"
+    case .band(let band): "帯 \(band)"
+    case .zone: "絵"
+    case .gap: "空き"
+    }
+  }
+
+  static func all(
+    _ rows: SurfaceRows, document: [String], middle: [String] = []
+  ) -> [SideItem] {
+    let boundaries = rows.insertions.map(\.line)
+    XCTAssertEqual(boundaries, boundaries.sorted(), "差し込みは境の昇順")
+    var rest = InlineRow.all(rows, lines: document.count).map { row in
+      let text = row.source == nil ? document[row.line] : row.line < 0 ? nil : middle[row.line]
+      return SideItem.row(row, text: text)
+    }[...]
+    var items: [SideItem] = []
+    for insertion in rows.insertions {
+      let above = rest.prefix { ($0.row?.position.line ?? 0) < insertion.line }
+      items += above
+      rest = rest.dropFirst(above.count)
+      switch insertion.content {
+      case .lines(let lines):
+        items += rest.prefix(lines.count)
+        rest = rest.dropFirst(lines.count)
+      case .rowBand(let band): items.append(.band(band))
+      case .zone(let zone): items.append(.zone(ObjectIdentifier(zone)))
+      case .gap(let zone): items.append(.gap(ObjectIdentifier(zone)))
+      }
+    }
+    return items + rest
+  }
+}
+
 struct RewrittenLine: Equatable {
   let before: String
   let after: String
 
-  /// 中身が `text` の行から、消えた字を除けば後の行に、増えた字を除けば前の行になる——見え方の範囲と差し込みから両方を組み直す。
   init(
     _ text: String, _ spans: ArraySlice<SurfaceCharacters.Span>,
     _ inserted: InsertedCharacters.Line?, source: (InsertedCharacters.Row) -> String

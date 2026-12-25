@@ -6,17 +6,12 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 行選択中の折りたたみ・一覧脱落スクロール維持、同ハンク範囲外部書き換え・末尾改行・3 層 index 変化での
-/// 選択解除、および画面外 `documentDidSwitch` 時の遅延 `onPlanChange` 非再入の回帰テスト。
 extension EditorDiffStageTests {
-  /// 複数ファイル一覧で行選択中に区画折りたたみ・一覧からのファイル脱落が起きても、
-  /// 同一取引内で `anchorShift` とバナー消失 `-remembered` が合成され、見えている残存区画の画面内位置が静止する。
   func testCollapseAndDropDuringLineSelectionKeepStableScroll() throws {
     let fixture = try makeThreeFileChangesList()
     let (pane, list, stack) = (fixture.pane, fixture.list, fixture.stack)
     let (keyA, keyB, keyC) = (fixture.keys[0], fixture.keys[1], fixture.keys[2])
 
-    // b.txt・c.txt を準備し、b.txt の行を選択した状態で c.txt の本文を閲覧する
     stack.scroll(toSection: AnyHashable(keyB))
     stack.place.flush()
     pumpMain(until: { list.prepared[keyB]?.isCaughtUp == true }, "b 準備")
@@ -31,7 +26,6 @@ extension EditorDiffStageTests {
     stack.place.flush()
     let beforeCollapsePaneTopC = paneY(of: keyC, in: pane, stack: stack)
 
-    // 1. 選択中区画 b.txt を折りたたむ → anchorShift とバナー消失 -32pt が合成され c.txt の画面内位置が静止する
     list.setCollapsed(true, of: keyB)
     stack.place.flush()
     XCTAssertNil(list.lineSelection)
@@ -41,7 +35,6 @@ extension EditorDiffStageTests {
       paneY(of: keyC, in: pane, stack: stack), beforeCollapsePaneTopC, accuracy: 1.5,
       "折りたたみで anchorShift とバナー消失補正が合成され c.txt の画面内位置が静止する")
 
-    // 2. b.txt を展開し再選択 → c.txt 閲覧中に setFiles で b.txt を脱落させても c.txt の画面内位置が静止する
     list.setCollapsed(false, of: keyB)
     stack.scroll(toSection: AnyHashable(keyB))
     stack.place.flush()
@@ -62,7 +55,6 @@ extension EditorDiffStageTests {
       "ファイル脱落でも anchorShift とバナー消失補正が合成され c.txt の画面内位置が静止する")
   }
 
-  /// 行選択のバナーの分の補正が掛かった状態で、一覧から個別へ入って一覧へ戻ると、一覧はバナーが出る前の位置に戻る。
   func testEnteringASingleDiffDuringLineSelectionAndReturningKeepsTheListPosition() throws {
     let fixture = try makeThreeFileChangesList()
     let (pane, list, stack) = (fixture.pane, fixture.list, fixture.stack)
@@ -85,7 +77,6 @@ extension EditorDiffStageTests {
     XCTAssertEqual(stack.verticalPosition, before, accuracy: 1.0, "バナーが出る前の位置に戻る")
   }
 
-  /// `remake` で選択解除されたときは補正記憶を破棄し逆スクロール補正しない。
   func testRemakeDuringLineSelectionResetsScrollMemoryWithoutReverseScroll() throws {
     let fixture = try makeThreeFileChangesList()
     let (pane, list, stack) = (fixture.pane, fixture.list, fixture.stack)
@@ -147,10 +138,7 @@ extension EditorDiffStageTests {
       surface, didSelectNumbers: .toggle(.document(line), group: DiffStageBucket.unstaged.rawValue))
   }
 
-  /// 同ハンク範囲の外部書き換え・末尾改行変化（`ValidLines`）・3 層 `index` の同位置外部更新で
-  /// 行選択とバナーが確実に解除され幽霊バナーや進捗リング陳腐化を残さない。
   func testSameRangeRewriteTrailingNewlineAndLayeredIndexChangeClearSelection() throws {
-    // 1. 末尾改行なし未追跡ファイル（"a\nb"）の行 1 を部分破棄 → "a\n" で行数・ハンク範囲不変でも選択解除
     try repo.write("untracked_no_nl.txt", "a\nb")
     let (tab, _) = makeTab(width: 900, height: 500)
     let pane = tab.group.view.editor
@@ -170,7 +158,6 @@ extension EditorDiffStageTests {
       }, "末尾改行変化で ValidLines が変わり幽霊バナーが消える")
     XCTAssertEqual(try String(contentsOf: repo.url("untracked_no_nl.txt"), encoding: .utf8), "a\n")
 
-    // 2. 作業ツリー diff で同ハンク範囲を外部書き換え（"AAA" -> "BBB"）→ 行選択とバナーが解除される
     try repo.write("a.txt", "AAA\nline 1\n")
     let wtDiff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
     pumpMain(until: { wtDiff.isCaughtUp }, "作業ツリー準備")
@@ -185,7 +172,6 @@ extension EditorDiffStageTests {
       until: { wtList.lineSelection == nil && pane.selectionBannerHost.isHidden }, "同範囲書き換えで解除")
     XCTAssertNil(wtSurf.rows.lineSpan(ofLine: 0)?.override, "面の選択ハイライトも消えている")
 
-    // 3. 3 層 index が同位置の別内容へ外部更新されたときも選択解除される
     try repo.write("a.txt", "IDX_1\nline 1\n")
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     try repo.write("a.txt", "WORK_1\nline 1\n")
@@ -209,8 +195,6 @@ extension EditorDiffStageTests {
       }, "3 層 index の同位置更新で選択解除")
   }
 
-  /// 画面外で選択保持中の作業ツリー区画が削除されて `resolve()` 中に `documentDidSwitch` が走っても、
-  /// 同期 `detach` で破棄済み `EditorDiff` へ再入せず、取引確定後に選択解除と区画解放が完了する。
   func testOffscreenDocumentSwitchDuringResolveDefersPlanChangeWithoutReentrancy() throws {
     let keys = (0..<40).map {
       EditorDiff.Key(root: repo.root, path: "f\($0).txt", kind: .workingTree)
@@ -252,7 +236,6 @@ extension EditorDiffStageTests {
         surfacesChanged: diff.surfacesChanged)
     }
 
-    // ファイル削除 → resolve() 中に documentDidSwitch が走るが同期 detach せず取引確定後に選択解除＆解放
     try FileManager.default.removeItem(at: repo.url("f1.txt"))
     RootFiles.shared(for: repo.root).requestStatusRefresh()
     diff1.sourcesDidChange()

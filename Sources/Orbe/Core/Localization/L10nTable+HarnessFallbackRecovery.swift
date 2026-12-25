@@ -1,6 +1,5 @@
 import Foundation
 
-/// 自動引き継ぎ・全候補枯渇・回復待ちの日英辞書（境界線の契機と理由・枯渇ログ・上端バナー）。
 extension L10n {
   static let harnessFallbackRecoveryTable: [L10nKey: (ja: String, en: String)] = [
     .harnessSessionStateWaitingRecovery: ("回復待ち", "Waiting for quota"),

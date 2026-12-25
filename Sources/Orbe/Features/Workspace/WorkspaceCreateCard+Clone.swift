@@ -1,12 +1,6 @@
 import SwiftUI
 
-// MARK: - カードの clone 関連 chrome（ソース切替タブ・inline エラー・clone 案内）
-
-/// ソース切替タブ・clone 失敗の inline エラー・clone のフッター案内。いずれも `model` のみを読み focus に触れない
-/// ため、focus（@FocusState private）を握る `WorkspaceCreateCard` 本体（別ファイル）から拡張として分離できる。
 extension WorkspaceCreateCard {
-  /// ヘッダ直後のソース切替（既存フォルダ / git clone）。選択中は accent 系・非選択は muted。
-  /// ピルはフルカプセル・ピル間 gap 6。
   var sourceTabs: some View {
     HStack(spacing: Theme.Space.note) {
       sourceTab(.folder, l10n.string(.wsSourceFolder))
@@ -21,7 +15,7 @@ extension WorkspaceCreateCard {
     let active = model.source == source
     return Button {
       guard model.source != source else { return }
-      model.setSource(source)  // 切替先ソースの主入力欄への focus 移動は setSource が focusToken を進めて担う
+      model.setSource(source)
     } label: {
       Text(label)
         .font(Font.theme.chrome)
@@ -39,11 +33,10 @@ extension WorkspaceCreateCard {
         )
     }
     .buttonStyle(.plain)
-    .focusable(false)  // ピルは focus 対象にしない（クリックで入力欄から focus を奪わない・常に欄が focus）
-    .disabled(model.isCloning)  // clone 待機中はソース切替も止める
+    .focusable(false)
+    .disabled(model.isCloning)
   }
 
-  /// clone 失敗理由を inline 表示（フッター直上・WorktreePaletteCard と同じ danger）。
   @ViewBuilder var cloneErrorBanner: some View {
     if let error = model.cloneError {
       Text(error)
@@ -55,8 +48,6 @@ extension WorkspaceCreateCard {
     }
   }
 
-  /// clone: canCreate 時は「作成すると {name}(done) ({clone先/名前})(idle) が clone されます」。
-  /// それ以外（URL 空・親不在）は muted の入力促し。
   @ViewBuilder var cloneGuide: some View {
     if model.canCreate {
       (Text(l10n.string(.wsCreateGuideLead)).foregroundColor(Color.theme.textMuted)
@@ -72,11 +63,6 @@ extension WorkspaceCreateCard {
   }
 }
 
-// MARK: - clone 本文（URL・clone 先＋/name）
-
-/// git clone ソースの本文。URL 欄（空欄＋muted placeholder）／clone 先欄（親ディレクトリ＋末尾に `/{名前}`）／
-/// 注記。clone 実行中は indeterminate スピナーの待機表示へ差し替える。キーは自前の `@FocusState` に集約する
-/// （カードの folder 用 focus とは独立。clone へ切替＝この subview が mount され URL 欄へ focus）。
 struct WorkspaceCreateCloneForm: View {
   @Bindable var model: WorkspaceCreateModel
   @Environment(\.localization) private var l10n
@@ -92,9 +78,6 @@ struct WorkspaceCreateCloneForm: View {
         form
       }
     }
-    // 代入は次 runloop tick へ回す——clone へ切替＝この subview が新規 mount された直後で field editor が
-    // 未準備／ソース切替タブのクリックが focus をさらった状態。同期代入だと URL 欄に focus が乗らず
-    // esc も死ぬため、次 tick で確実に当てる（表示中は常に入力欄 focus の不変）。
     .onChange(of: model.focusToken, initial: true) {
       DispatchQueue.main.async { place(.url) }
     }
@@ -110,7 +93,6 @@ struct WorkspaceCreateCloneForm: View {
     return .handled
   }
 
-  /// URL と clone 先は続きを打つ値なのでキャレットを末尾に、名前は打ち直すことが多い値なので宣言しない（全選択で入る）。
   private func caretAtEnd(_ field: Field) -> String? {
     switch field {
     case .url: model.cloneURL
@@ -142,8 +124,6 @@ struct WorkspaceCreateCloneForm: View {
       .foregroundStyle(Color.theme.textPrimary)
       .tint(Color.theme.accentPrimary)
       .focused($focus, equals: .url)
-      // 純正 placeholder は色を握れず IME 変換中も消えないため、共通モディファイアで muted の例を描きつつ
-      // marked text がある間は抑制する。String 引数はリテラルでなく markdown 解釈されない＝リンク化しない。
       .imePlaceholder(
         "https://github.com/you/repo.git", showWhenEmpty: model.cloneURL.isEmpty,
         focused: focus == .url, font: Font.theme.code, color: Color.theme.textMuted
@@ -158,8 +138,6 @@ struct WorkspaceCreateCloneForm: View {
       .onSubmit { model.submit() }
   }
 
-  /// clone 先（親ディレクトリ）＋末尾に `/{名前}`（`/`＝idle・名前＝done で編集可）。B 案: 名前は URL 追従／
-  /// 手入力でリンク解除・再リンク（folder と同じ 1 経路を共用）。注記「フォルダは作成時に作られます」。
   private var destSection: some View {
     VStack(alignment: .leading, spacing: Theme.Space.note) {
       HStack(spacing: Theme.Space.step) {
@@ -174,8 +152,6 @@ struct WorkspaceCreateCloneForm: View {
     }
   }
 
-  /// 箱（`FieldChrome`）は clone 先の親だけを囲い、末尾 `/{名前}` は箱の外・右隣に並べる
-  /// （gap 8・`/`＝idle・名前＝done で編集可）。箱と `/名前` は縦中央で揃える。
   private var destField: some View {
     HStack(spacing: Theme.Space.step) {
       TextField("", text: dirBinding, selection: $placement[selection: .dir])
@@ -197,14 +173,13 @@ struct WorkspaceCreateCloneForm: View {
         Text("/")
           .font(Font.theme.code)
           .foregroundStyle(Color.theme.stateIdle)
-        // folder と同じ curName/setName（1 経路共用）。
         TextField("", text: nameBinding)
           .textFieldStyle(.plain)
           .font(Font.theme.code)
           .foregroundStyle(Color.theme.stateDone)
           .tint(Color.theme.accentPrimary)
           .focused($focus, equals: .name)
-          .fixedSize()  // 名前部は内容幅にハグ（末尾に /name を並べる）
+          .fixedSize()
           .onKeyPress(.tab) { cycleFocus(forward: true) }
           .onKeyPress(.backtab) { cycleFocus(forward: false) }
           .onKeyPress(.escape) {
@@ -216,7 +191,6 @@ struct WorkspaceCreateCloneForm: View {
     }
   }
 
-  /// clone 実行中の待機表示（indeterminate スピナー・キャンセル不可）。Onboarding と同じスピナー流儀。
   private var waiting: some View {
     HStack(spacing: Theme.Space.beat) {
       ProgressView().controlSize(.small)
@@ -229,7 +203,6 @@ struct WorkspaceCreateCloneForm: View {
     .padding(.vertical, Theme.Space.bar)
   }
 
-  /// esc の畳み込み。clone 実行中は無視（待機表示中は入力欄が無いため実質到達しないが防御的に）。
   private func dismiss() {
     guard !model.isCloning else { return }
     model.onDismiss()
@@ -253,9 +226,6 @@ struct WorkspaceCreateCloneForm: View {
   }
 }
 
-// MARK: - 名前の追従/リンク解除の状態表示（folder=パス / clone=URL で共用）
-
-/// 追従中＝done(green)「⌁ {follow}に追従中」、解除中＝waiting(黄)・下線の単一ボタン（押下で再リンク）。
 struct WorkspaceNameLinkStatus: View {
   @Bindable var model: WorkspaceCreateModel
   let followLabel: String
@@ -267,7 +237,6 @@ struct WorkspaceNameLinkStatus: View {
         .font(Font.theme.chrome)
         .foregroundStyle(Color.theme.stateDone)
     } else {
-      // 解除中は下線付きの単一ボタン（押下で再リンク）。ラベル全体が 1 つのアクション。
       Button {
         model.relink()
       } label: {
@@ -277,7 +246,7 @@ struct WorkspaceNameLinkStatus: View {
           .underline()
       }
       .buttonStyle(.plain)
-      .focusable(false)  // 再リンク押下で名前欄から focus を奪わない（常に入力欄が focus の不変を保つ）
+      .focusable(false)
     }
   }
 }
@@ -295,11 +264,10 @@ struct WorkspaceNameLinkStatus: View {
   }
 
   #Preview("WorkspaceCreate — clone waiting") {
-    // 親=home（実在）で canCreate→待機へ。
     let model = WorkspaceCreateModel(path: "~")
     model.setSource(.clone)
     model.setCloneURL("https://github.com/you/repo.git")
-    model.onClone = { _, _, _ in }  // 完了を呼ばない＝running のまま
+    model.onClone = { _, _, _ in }
     model.submit()
     return ZStack {
       BackgroundGlow()

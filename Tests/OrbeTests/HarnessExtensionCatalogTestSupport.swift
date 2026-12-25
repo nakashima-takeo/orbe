@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 拡張カタログ（`plugins/`・`skills/`・`roles.json`・`mcp.json`・`hooks.json`）のファイル配置を組み立てる。
 enum ExtensionCatalogFixture {
   static func write(_ text: String, to url: URL) throws {
     try write(Data(text.utf8), to: url)
@@ -16,7 +15,6 @@ enum ExtensionCatalogFixture {
     try data.write(to: url)
   }
 
-  /// `<packageRoot>/skills/<name>/SKILL.md` を書く。
   static func skill(
     in packageRoot: URL, _ name: String, description: String = "説明", body: String = "本文"
   ) throws {
@@ -37,7 +35,6 @@ enum ExtensionCatalogFixture {
     try write(json, to: packageRoot.appendingPathComponent("hooks.json"))
   }
 
-  /// 実行権限付きのシェルスクリプトを書く。
   static func executable(at url: URL, _ body: String = "exit 0") throws {
     try write("#!/bin/sh\n\(body)\n", to: url)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
@@ -50,7 +47,6 @@ enum ExtensionCatalogFixture {
       atPath: link.path, withDestinationPath: destination.path)
   }
 
-  /// 中身を書かずに 1 MiB（単一ファイル上限ちょうど）のファイルを作る。層予算を消費させるために使う。
   static func sparseMaxSizeFile(at url: URL) throws {
     try FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -60,7 +56,6 @@ enum ExtensionCatalogFixture {
     try handle.truncate(atOffset: UInt64(HarnessFileConfinement.Limits.maxMarkdownBytes))
   }
 
-  /// 層予算（64 MiB）を単独で使い切る数の 1 MiB の `SKILL.md` を `<packageRoot>/skills/` に置く。
   static func budgetExhaustingSkills(in packageRoot: URL) throws {
     let count =
       HarnessExtensionPackageReader.LayerBudget.maxBytes
@@ -72,7 +67,6 @@ enum ExtensionCatalogFixture {
     }
   }
 
-  /// シンボリックリンクを解決し `/private` を外した実体パス（両層が保持するパスの形）。
   static func canonicalPath(_ url: URL) -> String {
     url.resolvingSymlinksInPath().path
   }
@@ -85,7 +79,6 @@ enum ExtensionCatalogFixture {
 }
 
 extension OrbeTestCase {
-  /// 両経路で読み込み、実行用ビューが一致すること（2 経路の等価性）を毎回確かめたうえで設定確認用の結果を返す。
   func loadExtensionCatalog(
     userRoot: URL, repository: URL?, policy: HarnessExtensionCatalogPolicy,
     file: StaticString = #filePath, line: UInt = #line

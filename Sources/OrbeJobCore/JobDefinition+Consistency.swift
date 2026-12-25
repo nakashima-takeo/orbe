@@ -1,5 +1,4 @@
 extension JobDefinition {
-  /// 項目どうしの食い違いを調べる。形の誤りが無い定義だけに使う。形の誤りがあると、読めなかったステップへの参照まで誤りになる。
   func checkConsistency(_ log: IssueLog) {
     reportDuplicates(triggers.map(\.id), "triggers", log)
     reportDuplicates(steps.map(\.id), "steps", log)
@@ -47,12 +46,10 @@ extension JobTrigger {
   }
 }
 
-/// ステップのつながりと、ステップから参照するものの検査。
 private struct StepCheck {
   private let job: JobDefinition
   private let log: IssueLog
   private let steps: [String: JobStep]
-  /// ステップごとの、`dependsOn` を直接か間接にたどった先。
   private let predecessors: [String: Reachability<String>]
 
   init(_ job: JobDefinition, _ log: IssueLog) {
@@ -149,7 +146,6 @@ private struct StepCheck {
     }
   }
 
-  /// 待っていないステップの結果は、実行のたびに、あったり無かったりする。
   private func orderProblem(of id: String, in step: JobStep) -> String? {
     if steps[id] == nil { return "unknown step \"\(id)\"" }
     if id == step.id { return "a step cannot use its own result" }
@@ -163,7 +159,6 @@ extension JobStep {
     if case .harness = action { true } else { false }
   }
 
-  /// 参照と、それを書いた項目。
   fileprivate var references: [(field: String, reference: JobReference)] {
     let conditions = (when?.references ?? []).map { (field: "when", reference: $0) }
     switch action {
@@ -182,15 +177,10 @@ extension Set<String> {
   var quoted: String { sorted().map { "\"\($0)\"" }.joined(separator: ", ") }
 }
 
-// MARK: - 条件式の、値の種類と範囲
-
-/// 条件式を書いた場所。
 private struct ConditionScope {
   let job: JobDefinition
-  /// nil なら、きっかけの `when`。
   let step: JobStep?
 
-  /// 参照の値の種類。実行するまで分からなければ nil。
   func kind(of reference: JobReference) -> JSONValue.Kind? {
     switch reference {
     case .step(_, .status), .step(_, .output), .triggerID, .triggerKind, .artifacts: .string
@@ -200,7 +190,6 @@ private struct ConditionScope {
     }
   }
 
-  /// 参照が取りうる値。決まっていなければ nil。
   func possibleValues(of reference: JobReference) -> Set<String>? {
     switch reference {
     case .step(_, .status): Set(StepOutcome.allCases.map(\.rawValue))
@@ -210,8 +199,6 @@ private struct ConditionScope {
     }
   }
 
-  /// 必ず終わっている先行ステップの、取りうる状態。まだ終わっていないことがある先行ステップ（間接のものと、`any` で 2 つ以上を待つときのもの）は
-  /// nil。
   func settledOutcomes(of id: String) -> [StepOutcome]? {
     guard let step, step.dependsOn.contains(id) else { return nil }
     switch (step.join, step.on) {
@@ -223,7 +210,6 @@ private struct ConditionScope {
     }
   }
 
-  /// 参照の値として、ありうるもの。絞り込むのは、先行ステップの状態だけ。
   func range(of reference: JobReference) -> PossibleValues {
     guard case .step(let id, .status) = reference else { return .anything }
     let settled = settledOutcomes(of: id)
@@ -233,13 +219,11 @@ private struct ConditionScope {
 }
 
 extension JobExpression {
-  /// 種類の合わない書き方と、成り立つことの無い条件。成り立たない条件を書いたステップは、スキップされ続ける。
   fileprivate func errors(in scope: ConditionScope) -> [String] {
     let errors = root.conditionErrors(in: scope)
     return errors.isEmpty && !canBeTrue(scope.range) ? [neverTrue(in: scope)] : errors
   }
 
-  /// 直し方は、書き手が何を待つつもりだったかで変わる。1 つに決めず、`on` と `join` で状態がどう変わるかを示す。
   private func neverTrue(in scope: ConditionScope) -> String {
     let ids = references.compactMap { reference -> String? in
       if case .step(let id, .status) = reference { id } else { nil }
@@ -271,7 +255,6 @@ extension JobExpression.Node {
     }
   }
 
-  /// 真か偽でなければならない場所に書いた式の誤り。
   fileprivate func conditionErrors(in scope: ConditionScope) -> [String] {
     var errors = errors(in: scope)
     if let kind = kind(in: scope), kind != .boolean {
@@ -339,7 +322,6 @@ extension JobExpression.Node {
     }
   }
 
-  /// 取りうる値に含まれない値との比較。`steps.a.status == 'success'` のような綴り違いは、誤りにしないと、成り立たない条件として残り続ける。
   private static func impossibleValues(
     _ node: Self, _ other: Self, _ scope: ConditionScope
   ) -> [String] {
@@ -353,7 +335,6 @@ extension JobExpression.Node {
     ]
   }
 
-  /// 式の値として、ありうる文字列。決まっていなければ nil。
   private func possibleTexts(in scope: ConditionScope) -> Set<String>? {
     switch self {
     case .literal(.string(let text)): return [text]

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// プレビューカード本体（1 段目: 発言 2 行抜粋、2 段目: 番号・CLI／モデル・状態・作業量のコンパクトメタ）。
 struct HarnessTurnSpinePreviewCard: View {
   let preview: HarnessTurnSpineOverlayView.Preview
   let width: CGFloat
@@ -41,7 +40,6 @@ struct HarnessTurnSpinePreviewCard: View {
   }
 }
 
-/// プレビューカード 2 段目。識別子・数値は等幅、状態語・ステップ数はサンセリフで、CLI／モデルだけを優先的に省略する。
 private struct HarnessTurnSpineMetaRow: View {
   let item: HarnessTurnSpineItem
 
@@ -119,7 +117,6 @@ private struct HarnessTurnSpineMetaRow: View {
     return parts
   }
 
-  /// 作業まとめ行の diff 表記と同じく、0 の側は出さない。
   private func diffText(_ diff: HarnessDiffStats) -> Text {
     let added = diff.added > 0 ? mono("+\(diff.added)", Color.theme.diffAdded) : nil
     let removed = diff.removed > 0 ? mono("−\(diff.removed)", Color.theme.diffRemoved) : nil

@@ -3,10 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 役割なしの子・明示指定の子・別の CLI へ引き継いだ子の起動ログの写像を守る。
-///
-/// 壊れると何が起きるか: 役割なしの子の行が空の役割名や余分な空白を含む、明示指定の子が優先順の割り当てと
-/// 区別できない、引き継ぎ後のモデルを記録時の CLI と組んで存在しない組み合わせを表示する。
 extension HarnessStreamStateAndMappingTests {
   private func summary(
     id: String, kind: HarnessAgentKind, role: String?, model: String?
@@ -71,9 +67,6 @@ extension HarnessStreamStateAndMappingTests {
     }
   }
 
-  /// 子委譲・継続ステップの展開詳細モデル行が `<モデル> (<CLI>)`（`<CLI>-` 接頭辞除去済み・未設定時は CLI 名）に
-  /// 統一されること、孤立した単一 `.agentResumed` でも展開可能でステップ行を経由すること、および
-  /// 役割なし子の `.childDone` / `.childQuestion` が `delegatedRoles` へ子 ID をフォールバックすることを守る。
   func testDelegationExpandedModelPairAndRolelessReportQuestionDelegatedRoles() throws {
     let context = makeMapperContext(
       sessions: [
@@ -81,7 +74,6 @@ extension HarnessStreamStateAndMappingTests {
         summary(id: "s3", kind: .codex, role: nil, model: "codex-gpt-5.4"),
       ])
 
-    // 1. agentStarted / agentResumed の 1 行目短縮モデル名と展開詳細 `<モデル> (<CLI>)`。
     let started = HarnessEntry.agentStarted(
       .init(
         child: "s2", childKind: .claude, role: "plan", roleSource: .user, skill: nil, group: nil,
@@ -98,7 +90,6 @@ extension HarnessStreamStateAndMappingTests {
       detailLines(logs[1]).contains(.formatString(.harnessLogDetailModel, "gpt-5.4 (codex)")),
       "agentResumed 展開詳細も `<モデル> (<CLI>)` を示す")
 
-    // 2. 孤立した単一 .agentResumed（未知子・モデル未設定）でも展開可能かつステップ行経由になる。
     let orphanItems = HarnessStreamEntryMapper.mapCommitted(
       [.agentResumed(child: "s9", childKind: .agy, group: nil)], context: context
     ).items
@@ -110,7 +101,6 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertTrue(orphanGroup.isExpandable, "孤立単一 agentResumed でもモデル行を持つため展開可能")
     XCTAssertFalse(orphanGroup.usesSingleStepDirectBody, "モデル名を持つためステップ行を経由する")
 
-    // 3. 役割なし子（s3）の .childDone / .childQuestion は delegatedRoles へ子 ID をフォールバックする。
     let reportGroup = try unwrapWorkGroup(
       HarnessStreamEntryMapper.mapCommitted(
         [.delivered(items: [.init(kind: .childDone, summary: "s3 完了", shown: "完了報告")])],

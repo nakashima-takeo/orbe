@@ -1,14 +1,11 @@
 import Foundation
 
-/// Attention（パレット・メニューバー投影・グローバル ⌘⌘ の権限）ドメインの文言分冊。
-/// 本体 `L10n.table` が結合する。
 extension L10n {
   static let attentionTable: [L10nKey: (ja: String, en: String)] = [
     .attentionHintJump: ("そのタブへ移動", "Jump to tab"),
     .attentionHintSelect: ("選択", "Select"),
     .attentionHintClose: ("閉じる", "Close"),
     .attentionEmpty: ("対応するものはありません", "Nothing needs your attention"),
-    // ④の working 減光集約 1 行。%lld＝件数・%@＝ワークスペース名の列挙（重複排除・出現順）。
     .menubarWorkingSummary: ("%lld 実行中 — %@", "%lld working — %@"),
     .menubarClickToTab: ("クリックでそのタブへ", "Click to jump to the tab"),
     .menubarOpenOrbe: ("orbe を開く", "Open orbe"),

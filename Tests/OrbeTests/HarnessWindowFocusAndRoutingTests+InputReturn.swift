@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 本文の選択中・選択解除後・ホスト面に焦点がある状態から、打鍵と `⌘V` で入力欄へ戻る契約を守る。
-///
-/// 壊れると何が起きるか。選択してコピーした後に打ち始めた文字が捨てられてビープが鳴る。確認カードや
-/// 別の入力欄で打った文字が下部の入力欄へ流れる。
 extension HarnessWindowFocusAndRoutingTests {
   func testTypingAndPasteReturnFocusToComposerFromHostAndReadOnlyText() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
@@ -59,7 +55,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertFalse(window.performKeyEquivalent(with: .key("v")))
   }
 
-  /// 入力欄を編集できない過去ログの閲覧中は、打鍵と `⌘V` で焦点を移さず入力欄も書き換えない。
   func testTypingAndPasteDoNotReturnToUneditableComposer() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
@@ -89,7 +84,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertEqual(composer.string, "")
   }
 
-  /// `PageUp` は入力欄が溢れているときだけ入力欄へ渡し、`⌘↑` は入力欄の編集中でも会話を動かす。
   func testComposerKeepsPageKeysOnlyWhileItOverflows() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
@@ -128,7 +122,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === composer)
   }
 
-  /// 確認カードの「その他」欄も、溢れているときだけページ／端移動キーを受ける。
   func testInquiryOtherFieldKeepsPageKeysOnlyWhileItOverflows() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
@@ -153,7 +146,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertFalse(stream.handleLocalKeyDown(.specialKey(.home)))
   }
 
-  /// 確認カードに焦点がある間、打鍵と `⌘V` は入力欄へ移らず、`⌘↑` と `PageUp` は焦点を動かさず会話だけを動かす。
   func testInquiryDockKeepsFocusForTypingPasteAndScrollKeys() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
@@ -187,8 +179,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === dock)
   }
 
-  /// 確認待ち中は、下書き入りの最小入力欄が見えていても、会話本文・確認カード内の選択した文字・ホスト面のどこからも
-  /// 打鍵と `⌘V` で焦点を移さない。確認カードへの回答のつもりの `1` → `Enter` で書きかけの下書きを送信しない。
   func testTypingAndPasteDoNotReturnToComposerWhileInquiryIsPending() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
@@ -227,7 +217,6 @@ extension HarnessWindowFocusAndRoutingTests {
     }
   }
 
-  /// 貼り付けと文字入力の開始の分類と、機能キー・制御文字・`⌘` / `⌃` 付きの除外。
   func testPasteAndTypingKeyClassification() throws {
     XCTAssertTrue(HarnessStreamKeyAction.isPasteKeyEquivalent(.key("v")))
     XCTAssertFalse(HarnessStreamKeyAction.isPasteKeyEquivalent(.key("v", [.command, .shift])))

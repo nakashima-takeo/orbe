@@ -1,6 +1,5 @@
 import Foundation
 
-/// ACP アダプタの解決・Registry 取得・検証・導入・削除エラー。
 enum HarnessAdapterError: Error, LocalizedError, Equatable, Sendable {
   case stateDirectoryUnavailable
   case mutationUnavailable
@@ -44,8 +43,6 @@ enum HarnessAdapterError: Error, LocalizedError, Equatable, Sendable {
     }
   }
 
-  /// エラーが指す CLI（全未導入・共通パス異常などは `nil`）。「ACP アダプタを設定」の遷移先と、失敗が解消したかの
-  /// 判定に使う。
   var focusKind: HarnessAgentKind? {
     switch self {
     case .adapterNotInstalled(let kind), .invalidCustomCommand(let kind, _),

@@ -1,6 +1,5 @@
 import Foundation
 
-/// YAML 1.2 のブロックスカラー（`|` リテラル・`>` 折り畳み、chomp 指定 `-`/`+`、インデント指定 1〜9）。
 extension HarnessSkillDocumentParser {
   private enum BlockStyle {
     case literal
@@ -24,7 +23,6 @@ extension HarnessSkillDocumentParser {
     let explicitIndent: Int?
   }
 
-  /// `lines[start...]` から本文を集め、復号した文字列と次に読む行の位置を返す。
   static func parseBlockScalar(
     header: ScalarSlice, lines: [ScalarSlice], from start: Int
   ) throws -> (String, Int) {
@@ -77,7 +75,6 @@ extension HarnessSkillDocumentParser {
     return BlockHeader(style: style, chomp: chomp ?? .clip, explicitIndent: explicitIndent)
   }
 
-  /// 最初の非空行のインデントを本文のインデントとする。先行する空行がそれより深い場合は拒否する。
   private static func detectBlockIndent(lines: [ScalarSlice], from start: Int) throws -> Int {
     var maxEmptySpaces = 0
     for index in start..<max(start, lines.count) {
@@ -148,7 +145,6 @@ extension HarnessSkillDocumentParser {
     }
   }
 
-  /// YAML 1.2 §8.1.3 に従い、通常行間の単一改行だけを空白へ折り畳み、空行と過剰インデント行の境界の改行を保持する。
   private static func foldBlockLines(_ core: ArraySlice<BlockLine>) -> String {
     var output = ""
     var previousMoreIndented: Bool?

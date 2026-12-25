@@ -5,17 +5,9 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessTarGzExtractor` の ustar / oldgnu / PAX (`x`・`g`) / GNU (`L`・`K`) / 連結 gzip 展開、
-/// 危険エントリ拒否、圧縮爆弾・終端検証、遅延 symlink 作成と境界検証を守る。
-///
-/// 壊れると何が起きるか: 次期 `.tar.gz` 配布アダプタが展開不能になる、ハードリンクや特殊ファイル・
-/// 祖先衝突・未検証 symlink がすり抜けて展開先外へ影響する、または破損 gzip で途中 symlink が残る。
 final class HarnessTarGzExtractorTests: OrbeTestCase {
   private typealias Tar = HarnessAdapterTarGzBuilder
 
-  /// ustar (`prefix/name`) / oldgnu / PAX `x`（未知キー・非 UTF-8 値無視、`./` 直前消費）/
-  /// PAX `g`（継承と空値解除）/ GNU `L`・`K` / base-256 / `0o7755` 権限剥離 / 重複ディレクトリ /
-  /// 連結 gzip / 終端ゼロパディング / `nil → 確定` 進捗遷移を正しく処理する。
   func testExtractsUstarOldGnuPAXGNULongConcatGzipAndStripsSpecialBits() throws {
     let longName = "deep/" + String(repeating: "a", count: 110) + ".txt"
     let longLinkTarget = String(repeating: "a", count: 110) + ".txt"
@@ -67,18 +59,14 @@ final class HarnessTarGzExtractorTests: OrbeTestCase {
       in: dest, longName: longName, longLinkTarget: longLinkTarget, events: progressLog.get())
   }
 
-  /// ハードリンク・特殊ファイル・ヘッダ不正・パス脱出（結合文字含む）・双方向祖先衝突・
-  /// EOF 欠損・各種上限超過を拒否する。
   func testRejectsHardlinksSpecialFilesConflictsAndBadTarHeaders() throws {
     try assertAllRejected(
       tarTypeAndHeaderCases() + tarConflictAndLimitCases(), prefix: "hdr")
   }
 
-  /// 不正な PAX / GNU 拡張ヘッダおよび破損・切り詰め・ゴミ連結・爆弾 gzip を `.invalidArchive` で拒否する。
   func testRejectsInvalidExtendedHeadersAndGzipStreams() throws {
     try assertAllRejected(extendedHeaderFailureCases() + gzipFailureCases(), prefix: "gz")
 
-    // 非通常ファイル（symlink）入力も拒否
     let realArchive = TestScratch.caseDir.appendingPathComponent("real.tar.gz")
     try Tar.buildTarGz([Tar.file("a", content: Data("1".utf8))]).write(to: realArchive)
     let linkArchive = TestScratch.caseDir.appendingPathComponent("link.tar.gz")
@@ -92,9 +80,7 @@ final class HarnessTarGzExtractorTests: OrbeTestCase {
     }
   }
 
-  /// symlink は tar EOF と gzip 終端検証の完了まで作成されず、正常 EOF 後も危険・循環 symlink を拒否する。
   func testDefersSymlinkCreationUntilEOFAndRejectsUnsafeSymlinks() throws {
-    // 1 ゼロブロックのみの壊れた EOF: 前半の symlink が作成されないことを直接確認する。
     let truncatedEOF = Tar.buildTarGz(
       [
         Tar.file("target.txt", content: Data("ok".utf8)), Tar.symlink("link", target: "target.txt"),
@@ -108,7 +94,6 @@ final class HarnessTarGzExtractorTests: OrbeTestCase {
       lstat(destTrunc.appendingPathComponent("link").path, &st), 0,
       "EOF 未確定の段階では symlink を作成してはならない")
 
-    // 64 KiB 超の終端ゼロを付けてブロック 0 以降を処理させてから CRC 破損を発火させる。
     var badCRC = Tar.buildTarGz(
       [
         Tar.file("target.txt", content: Data("ok".utf8)),
@@ -314,7 +299,6 @@ private extension HarnessTarGzExtractorTests {
     let valid = Tar.buildTarGz([Tar.file("a", content: Data("hello".utf8))])
     var badISIZE = valid
     badISIZE[badISIZE.count - 1] ^= 0x01
-    // 未知 PAX g (60 KiB × 75 ≒ 4.5 MiB) で header/entry/PAX 上限内から GzipReader.maxRawBytes を超過させる。
     let padRec = Tar.paxRecord(key: "comment", value: String(repeating: "z", count: 60 * 1024))
     let paxBlock = Tar.paxHeader(isGlobal: true, records: [padRec])
     let bombTar = Tar.buildTar(Array(repeating: paxBlock, count: 75))

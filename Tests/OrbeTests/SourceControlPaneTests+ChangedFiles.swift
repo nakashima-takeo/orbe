@@ -4,17 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// Changes の画面の上のバーにある、今の項目のボタンと変更ファイルの一覧——左の列を閉じている間だけ、本体の diff のファイル
-/// （状態の字と名前）か区分の一覧の名前のボタンが出て、押すか ⌘P で、2 区分（「ステージ済み」「変更」）の親の行とファイルの行の
-/// 一覧が出る。開いたときの選択は本体の diff か一覧の行。ファイルの行を決めるとその diff が、親の行を決めるとその区分の一覧が
-/// 本体に出て、一覧が閉じ、本文へフォーカスが移る。
-///
-/// 壊れると何が起きるか。左の列を閉じると、別のファイルの差分へ移る手段が無くなる。ボタンが本体と違うファイルを示す。
-/// 左の列を開いても一覧が残る。一覧から選んでも本文にフォーカスが来ない・左の列の選択が古いまま。status が変わっても開いた
-/// 一覧が古い行のまま。
 extension SourceControlPaneTests {
-  /// ステージ済みの追加 1 つ（src/new.swift）と、変更 2 つ（a.txt・b.txt）の場。左の列は開いていて、本体に左の列の先頭の
-  /// ファイル（src/new.swift）の個別が出ている。
   private func changedFilesHost() throws -> Hosted {
     let repo = try TempGitRepo()
     try repo.write("src/new.swift", "new\n")
@@ -39,7 +29,6 @@ extension SourceControlPaneTests {
     hosted.pane.itemList.list.list.keyDown(with: .key(chars, []))
   }
 
-  /// 行の列の行 `index` を押す（製品の押下と同じ入口）。
   private func click(_ hosted: Hosted, row index: Int) {
     let list = hosted.pane.itemList.list.list
     let point = NSPoint(x: 40, y: (CGFloat(index) + 0.5) * Theme.Layout.editorItemListRow)
@@ -53,7 +42,6 @@ extension SourceControlPaneTests {
     return file
   }
 
-  /// ボタンは、左の列を閉じている間だけ出て、本体の diff のファイルの状態の字と名前を示す。左の列を開くと消える。
   func testTheButtonShowsTheBodysDiffOnlyWhileTheSidebarIsClosed() throws {
     let hosted = try changedFilesHost()
     XCTAssertNil(hosted.pane.shell.currentItem, "左の列を開いている間は出ない")
@@ -71,8 +59,6 @@ extension SourceControlPaneTests {
     pumpMain(until: { hosted.pane.shell.currentItem == nil }, "左の列を開くと消える")
   }
 
-  /// 押すと「すべての変更」と 2 区分の一覧が出て、開いたときの選択は本体の diff の行。↓ は次の区分の親の行にも止まる。行を
-  /// 押すと、その diff が本体に出て、一覧が閉じ、本文へフォーカスが移り、左の列の一覧でもその行が選ばれる。
   func testTheListShowsBothSectionsAndOpensTheChosenDiff() throws {
     let hosted = try changedFilesHost()
     closeSidebar(hosted)
@@ -111,7 +97,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(subject.key, chosen, "ボタンも選んだファイルを示す")
   }
 
-  /// ⌘P はボタンを押すのと同じ。開いている間に status が変わると、一覧の行も替わる。左の列を開くと、一覧は閉じる。
   func testCommandPOpensTheListAndItFollowsTheStatus() throws {
     let hosted = try changedFilesHost()
     hosted.window.makeFirstResponder(hosted.pane.focusTarget)
@@ -131,8 +116,6 @@ extension SourceControlPaneTests {
     XCTAssertNil(hosted.pane.shell.currentItem)
   }
 
-  /// 親の行を押すと、その一覧（「すべての変更」または区分の一覧）が本体に出て、一覧が閉じ、本文へフォーカスが移り、左の列の一覧
-  /// でも対応する行が選ばれる。ボタンは一覧の名前を示し、もう一度開くと、選択はその親の行。
   func testAParentRowShowsItsSectionsList() throws {
     let hosted = try changedFilesHost()
     closeSidebar(hosted)
@@ -162,8 +145,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(itemList.selection, AnyHashable(DiffListID.allChanges))
   }
 
-  /// 区分の一覧を表示中に変更ファイルの一覧（⌘P）を開いている状態で別戻り先の個別 diff を開いても、破棄される旧一覧からの
-  /// 再入で変更ファイルの一覧が誤って閉じられない。
   func testOpeningADiffWithDifferentReturnListKeepsChangedFilesListOpen() throws {
     let hosted = try changedFilesHost()
     let stagedHeader = try XCTUnwrap(hosted.scm.layout.index[.section(.staged)])
@@ -181,8 +162,6 @@ extension SourceControlPaneTests {
     XCTAssertTrue(hosted.pane.focusIsInItemList, "焦点も一覧に残る")
   }
 
-  /// 変更 0 件時は区分見出しから空一覧を開けず、`open_diff` を開いて左の列を閉じても上のバーの項目ボタンは無効になり、
-  /// 押下や ⌘P で 0 行の空ポップオーバーが開かない。変更が増えれば有効に戻って一覧が開く。
   func testZeroChangesDisablesItemButtonAndBlocksEmptyPopover() throws {
     let repo = try TempGitRepo()
     try repo.write("clean.txt", "base\n")
@@ -191,7 +170,6 @@ extension SourceControlPaneTests {
     let hosted = host(repo)
     pumpMain(until: { hosted.scm.rowsVersion > 0 && !hosted.scm.changesArePending }, "0 件が揃う")
 
-    // 1. 0 件では区分見出しを押しても空の区分一覧は開かず、左の列を閉じてもボタン無し・⌘P 無反応。
     let stagedHeader = try XCTUnwrap(hosted.scm.layout.index[.section(.staged)])
     hosted.scm.click(stagedHeader, in: hosted.scm.layout)
     XCTAssertNil(hosted.pane.shownScmList, "0 件では空区分一覧を開けない")
@@ -201,7 +179,6 @@ extension SourceControlPaneTests {
     XCTAssertTrue(hosted.pane.performKeyEquivalent(with: .key("p")))
     XCTAssertFalse(hosted.pane.itemList.isOpen, "⌘P で 0 行ポップオーバーが開かない")
 
-    // 2. 0 件のまま open_diff で行なし個別を開くと項目ボタンは出るが無効になり、押下・⌘P とも開かない。
     let clean = EditorDiff.Key(root: repo.root, path: "clean.txt", kind: .workingTree)
     try hosted.tab.group.openDiff(clean)
     XCTAssertEqual(hosted.pane.diff?.id, clean, "open_diff 自体の表示は維持する")
@@ -213,7 +190,6 @@ extension SourceControlPaneTests {
     XCTAssertTrue(hosted.pane.performKeyEquivalent(with: .key("p")))
     XCTAssertFalse(hosted.pane.itemList.isOpen, "⌘P でも 0 行ポップオーバーが開かない")
 
-    // 3. 変更が増えればボタンが有効になり一覧が開く。
     try repo.write("new.txt", "hello\n")
     pumpMain(until: { hosted.pane.shell.canOpenItemList }, "変更が増えると開けるようになる")
     hosted.pane.shell.toggleItemList()

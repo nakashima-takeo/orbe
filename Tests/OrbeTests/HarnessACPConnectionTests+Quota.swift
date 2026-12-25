@@ -4,17 +4,11 @@ import XCTest
 
 @testable import Orbe
 
-/// `agentCapabilities.quota` の検出・`quota/status` 取得・`quota/status_update` 受信と、取消可能な要求が
-/// 接続を壊さないことを守る。
-///
-/// 壊れると何が起きるか: 使用量を出せる CLI で使用量が出ない、または出せない CLI へ要求して失敗し続ける。
-/// 応答しない `quota/status` の時間切れで接続ごと失われ、会話が続けられなくなる。
 extension HarnessACPConnectionTests {
   static let planQuotaJSON =
     #"{"pools":[{"poolId":"plan","state":"available","meters":["#
     + #"{"meterId":"five_hour","usedPercent":25,"window":"PT5H"}]}]}"#
 
-  /// `--quota-json` を広告した接続だけが `supportsQuota` となり、`quota/status` を復号して最新値として保持する。
   func testQuotaCapabilityAndStatusFetch() throws {
     let plain = try HarnessTestSupport.awaitResult {
       try await HarnessACPConnection.start(
@@ -39,7 +33,6 @@ extension HarnessACPConnectionTests {
     pumpMain(until: { conn.latestQuotaStatus == status })
   }
 
-  /// `quota/status_update` 通知は通知口へ届き、最新値として保持される。
   func testQuotaStatusUpdateNotificationIsDeliveredAndRetained() throws {
     let received = LockedBox<[HarnessACPQuotaStatus]>([])
     let conn = try HarnessTestSupport.awaitResult {
@@ -62,8 +55,6 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(conn.latestQuotaStatus, status)
   }
 
-  /// 応答しない `quota/status` を取り消すと `CancellationError` で戻り、接続は維持されて会話を続けられる。
-  /// 送信前の取消・送信後の取消のどちらでも同じ。
   func testCancelledQuotaRequestKeepsConnectionUsable() throws {
     let conn = try HarnessTestSupport.awaitResult {
       try await HarnessACPConnection.start(
@@ -97,7 +88,6 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(stop, .endTurn)
   }
 
-  /// 取り消した `quota/status` の応答が後から届いても破棄され、後続の要求の応答として扱われない。
   func testLateResponseToCancelledQuotaRequestDoesNotAnswerLaterRequest() throws {
     let received = LockedBox(0)
     let conn = try HarnessTestSupport.awaitResult {

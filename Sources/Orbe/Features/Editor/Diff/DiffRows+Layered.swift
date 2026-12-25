@@ -1,12 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// 3 層差分（HEAD・index・作業ツリー）の並びの純関数。
-/// 同一境に `.lines` と `.rowBand` が複数並ぶ順を厳密に保つため、ステージ有無を 1 本のビルダーで構築する。
 extension DiffRows {
-  /// 3 層インライン（操作ガターなし）——出どころは呼び手が `[old]`（重なりありなら `[old, middle]`）を添える。
-  /// 上段の `HEAD` 行（対の行を含む）は `source: 0, showsNumber: true`、`index` 行は `source: 1, showsNumber: false`。ほかの対の行は
-  /// 作業ツリーの文書行。
   static func layeredInline(
     _ layers: LayeredCorrespondence, new: Side, folds: [DiffFolds.Fold] = []
   ) -> SurfaceRows {
@@ -15,7 +10,6 @@ extension DiffRows {
     return builder.build(folds: folds).rows
   }
 
-  /// 3 層インライン（Changes 用——操作ガターと行番号選択属性を付与する）。
   static func stagedLayeredInline(
     _ layers: LayeredCorrespondence, new: Side, folds: [DiffFolds.Fold] = [],
     stage: DiffStage.Context
@@ -31,16 +25,15 @@ extension DiffRows {
     return builder.build(folds: folds)
   }
 
-  /// 3 層並列（操作ガターなし）——左面は `HEAD` 文書（重なりありなら出どころ `[middle]`）、右面は `作業ツリー` 文書（同 `[middle]`）。
-  /// 左右の実在行＋差し込み行の項目数と帯の位置は全ケースで 1 対 1 一致する。
   static func layeredSide(
     _ layers: LayeredCorrespondence, old: Side, new: Side, folds: [DiffFolds.Fold] = []
   ) -> (left: SurfaceRows, right: SurfaceRows) {
-    let built = buildLayeredSide(layers, old: old, new: new, folds: folds, stage: nil)
+    var builder = LayeredSideBuilder(
+      layers, old: old, new: new, stage: .unavailable, stagedStyles: .forTwoWay(.unstaged))
+    let built = builder.build(folds: folds)
     return (built.left, built.right)
   }
 
-  /// 3 層並列（Changes 用——操作ガター情報を左面へ転写し、左右へ選択属性を付与する）。
   static func stagedLayeredSide(
     _ layers: LayeredCorrespondence, old: Side, new: Side, folds: [DiffFolds.Fold] = [],
     stage: DiffStage.Context
@@ -49,10 +42,12 @@ extension DiffRows {
       let plain = layeredSide(layers, old: old, new: new, folds: folds)
       return StagedSide(left: plain.left, right: plain.right, actions: [])
     }
-    return buildLayeredSide(
-      layers, old: old, new: new, folds: folds,
+    var builder = LayeredSideBuilder(
+      layers, old: old, new: new,
       stage: LayeredStage(
-        stagedValid: stagedValid, unstagedValid: unstagedValid, selection: stage.selection))
+        stagedValid: stagedValid, unstagedValid: unstagedValid, selection: stage.selection),
+      stagedStyles: .forTwoWay(.staged))
+    return builder.build(folds: folds)
   }
 
   struct LayeredStage {
@@ -60,18 +55,13 @@ extension DiffRows {
     let unstagedValid: DiffStage.ValidLines
     let selection: DiffLineSelection?
 
-    /// 操作できる行が無い。
     static let unavailable = LayeredStage(
-      stagedValid: DiffStage.ValidLines(oldLimit: 0, newLimit: 0),
-      unstagedValid: DiffStage.ValidLines(oldLimit: 0, newLimit: 0), selection: nil)
+      stagedValid: .unavailable, unstagedValid: .unavailable, selection: nil)
   }
-
-  // MARK: - 3 層インライン統一ビルダー
 
   private struct LayeredInlineBuilder {
     let layers: LayeredCorrespondence
     let stage: LayeredStage
-    /// 重なりの外の、ステージ済みの行の型（操作の無い並びでは、未ステージの行と分けない）。
     let stagedStyles: RowStyles
     var builder: StageGutterBuilder
     var insertions = InsertionWriter()

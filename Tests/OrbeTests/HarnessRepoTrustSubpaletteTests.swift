@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 「リポジトリの信頼」サブパレットの静的プレビュー・キーでの付与と取消・外部変更と DB 破損への追従を守る。
-///
-/// 壊れると何が起きるか: 信頼前に `.orbe/` の実行要素や不可視文字が見えない、`Enter` の連打で信頼を
-/// 取り消す、別画面での信頼変更や DB 破損が表示に反映されず誤った操作を受け付ける。
 @MainActor
 final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
   typealias Fixture = ExtensionCatalogFixture
@@ -28,8 +24,6 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     return try XCTUnwrap(env.palette.activeSubpalette as? HarnessRepoTrustSubpaletteController)
   }
 
-  /// 未信頼の静的プレビューは `.orbe/` の全要素と不可視文字の検出を示し、`Enter` で付与、`⌫` で取消する。
-  /// 信頼済みでの `Enter` は取消しない。
   func testPreviewTrustAndRevokeWithKeys() throws {
     let env = try makeEnv()
     defer { env.store.close() }
@@ -61,7 +55,6 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertNil(env.palette.activeSubpalette)
   }
 
-  /// 別画面からの信頼付与と DB 破損は表示へ即時に反映し、破損後は操作を受け付けない。
   func testExternalTrustAndDatabaseFaultAreReflected() throws {
     let env = try makeEnv()
     let ctrl = try controller(env)
@@ -76,8 +69,6 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertNil(ctrl.errorMessage, "DB 利用不可では書込を試みない")
   }
 
-  /// 不可視文字は、識別子・URL などの機械項目では絵文字の結合子も検出し、表示名などの自然文では
-  /// 絵文字の結合子を誤検出しない。
   func testHiddenCharacterDetectionDependsOnFieldKind() throws {
     let family = "👨‍👩‍👧"
     let env = try HarnessPluginsTestEnv.make { _, orbe in
@@ -101,7 +92,6 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertTrue(model.containsHiddenCharacters)
   }
 
-  /// 1 セクションの表示は 50 件までで、省略した件数と切り詰めを示し、省略した定義の不可視文字も検出する。
   func testSectionShowsFiftyItemsAndStillScansOmittedOnes() throws {
     let env = try HarnessPluginsTestEnv.make { _, orbe in
       let roles = (0...50).map { index in
@@ -119,8 +109,6 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertTrue(model.containsHiddenCharacters, "表示しなかった 51 件目の不可視文字も警告する")
   }
 
-  /// プラグイン × MCP サーバー × 環境変数の入れ子でも、描画する行の合計はプレビュー全体の予算に収まり、
-  /// 予算を超えて表示しなかった定義の不可視文字も検出する。
   func testNestedPreviewStaysWithinRenderedLineBudget() throws {
     let env = try HarnessPluginsTestEnv.make { _, orbe in
       for plugin in 0..<4 {
@@ -151,7 +139,6 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertTrue(model.containsHiddenCharacters, "予算を超えて表示しなかった定義の不可視文字も警告する")
   }
 
-  /// 同名の組は予算の境目でも分断せず、収まらない組が出たら、以降の組も後続の一覧も展開しない。
   func testRenderedLineBudgetKeepsGroupsWholeAndStopsAfterOverflow() {
     var builder = HarnessExtensionPreviewBuilder(maxRenderedLines: 3)
     let grouped = builder.groupedSection([["a", "b"], ["c", "d"], ["e"]]) {
@@ -166,7 +153,6 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertTrue(builder.containsHiddenCharacters)
   }
 
-  /// 要素が 0 件でも診断だけある `.orbe/` は、構成に「定義はありません」と出さない。
   func testDiagnosticsOnlyRepositoryIsNotEmpty() throws {
     let env = try HarnessPluginsTestEnv.make { _, orbe in
       try Fixture.mcp(in: orbe, #"{"foo": 1, "mcpServers": {}}"#)
@@ -178,7 +164,6 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertFalse(model.isEmpty)
   }
 
-  /// 確認面からの信頼付与は自身の変更として扱い、変更通知を自分へ配らない（外部変更は配る）。
   func testOwnTrustWriteDoesNotNotifyListeners() throws {
     let env = try makeEnv()
     defer { env.store.close() }
@@ -196,7 +181,6 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertEqual(notified, 1)
   }
 
-  /// 描画する行の合計（プラグインと単発の要素・環境変数とヘッダーの各組・診断）。
   private static func renderedLines(_ model: HarnessRepositoryTrustModel) -> Int {
     func lines(_ diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>) -> Int
     {
@@ -218,8 +202,6 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     return plugins + lines(model.standalone) + lines(model.layerDiagnostics)
   }
 
-  /// 未信頼でも、ユーザー層と同名のプラグインには、信頼するとユーザー層を置き換えることを示し、
-  /// 同名の無いプラグインには示さない。
   func testUntrustedSameNamePluginShowsReplacesUser() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, orbe in
       try Fixture.write(
@@ -237,8 +219,6 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertEqual(replaces, ["kit": true, "lint": false])
   }
 
-  /// ユーザー層どうしの MCP サーバー名の衝突があっても、同名のサーバーを持つだけの未信頼リポジトリのプラグインには
-  /// 衝突中の印を付けない。
   func testUserLayerCollisionDoesNotMarkUntrustedRepositoryPlugin() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, orbe in
       for name in ["alpha", "beta"] {
@@ -259,7 +239,6 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertEqual(servers.map(\.isConflicted), [false])
   }
 
-  /// 対象リポジトリを解決できない開封では、信頼の付与も取消も受け付けない。
   func testUnresolvedTargetRejectsTrustOperations() throws {
     let env = try HarnessPluginsTestEnv.make(resolvesTarget: false)
     defer { env.store.close() }

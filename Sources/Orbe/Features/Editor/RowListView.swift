@@ -1,50 +1,20 @@
 import AppKit
 
-/// 行を並べる列（`RowList` の文書）。行は数万になりうるので、見えている行の数＋1 本の枠だけを持ち、行 r を枠
-/// r mod 本数 に割り当てて使い回す——送って描き直すのは新しく見えた行だけで、行の数が変わっても列の高さを変えるだけ
-/// （行ごとの仕事をしない）。行の高さは既定でどれも同じ（`rowHeight`）で、源が行ごとの高さを答えれば行ごとに違う。行の
-/// 位置と当たりは、組を読み直したときに作る寸法（`RowListMetrics`）から引き、枠の本数はいちばん低い行の高さで決める。
-/// 既定では最後の行の下に行 1 つ分（`rowHeight`）の空きを持つ——末尾まで
-/// 送っても最後の行が下端に付かない（VS Code の一覧と同じ）。空きは文書の内側なので、ホイール・つまみ・End のどれでも届き、
-/// 押しても行は無い。高さを行の数に合わせる列（浮く一覧）は空きを持たない（`trailingSpace`）。
-///
-/// キーは源の操作へ渡す（`RowListKey`）。Home / End・PageUp / PageDown は列が送るだけ。押すと焦点を取り
-/// （焦点を持たない源の列は取らない）、行の番号を源へ渡す——行の中の部品の上なら、行のクリックではなく部品の押下として渡す
-/// （押せない姿の部品なら何も渡さず、錨も守りも触らない）。
-/// 右クリックと ⌃クリックは、焦点も選択も動かさずに、その行のメニューを源に問うて出し、開いている間は対象の行に枠を付ける
-/// （→ `RowListMenu`）。⌃↩ と読み上げからのメニューは、選択の行に出す。
-/// ポインタの下の行には行の中の位置を写す（hover と、部品の説明のツールチップ）。VoiceOver には AX のリスト（行の総数と、
-/// 見えている行・選択の行）として見せる。
-///
-/// 部品の押下に源が錨を返せば、留める行の上端を押した行の窓の中の高さに合わせ続け、押し続けの守りを張る
-/// （→ `RowListAnchor`・`RowListPressGuard`）。上へは原点が 0 に着くまでしか送らず、下へ送りきれなければ文書の下に一時の
-/// 空きを足して収める。外せば空きを取り、原点を範囲に収める。
 final class RowListView<Source: RowListSource>: NSView, NSViewContentSelectionInfo {
   let source: Source
   let rowHeight: CGFloat
-  /// 最後の行の下に行 1 つ分の空きを持つか。
   let trailingSpace: Bool
   var emoji: NSFont?
-  /// 描いている行の組（`reloadRows` で源から写す）。問いと操作はすべてこれで渡す。
   private(set) var drawn: Source.Rows
-  /// 行の並びの寸法（`reloadRows` で源から作る）。
   private var metrics: RowListMetrics
-  /// 列の高さを決めた行の数（`reloadRows` で源から写す）。
   var rowCount: Int { metrics.count }
-  /// 留める行と、その上端を合わせる窓の中の高さ。
   var anchor: (rows: RowListAnchor<Source.Selection>, windowY: CGFloat)?
-  /// 錨のための一時の空き（文書の下）。
   var bottomSpace: CGFloat = 0
-  /// 押し続けの守り（錨を受け取った押下で張る）。
   var pressGuard: RowListPressGuard?
-  /// ポインタが列の中に居るか（入った・中で動いた・押したで立ち、出た・外で動いた・窓に載り直したで下りる）。
   private var pointerIsInside = false
-  /// 1 クリック目で当たった部品の番号（2 クリック目以降は同じ部品だけを通し、地や別部品からの誤発火を防ぐ）。
   private var multiClickControl: Int?
-  /// 1 クリック目で当たった行の番号（2 クリック目以降が別行へ落ちたときの `doubleClick` 誤発火を防ぐ）。
   private var multiClickRow: Int?
   private var slots: [Source.RowView] = []
-  /// 開いているメニューの対象の行を、組から引く口。
   private var menuTarget: ((Source.Rows) -> Int?)? {
     didSet { layoutRows() }
   }
@@ -52,7 +22,6 @@ final class RowListView<Source: RowListSource>: NSView, NSViewContentSelectionIn
     self?.menuTarget = $0
   }
 
-  /// 選んでいる行の番号（源の選択を写したもの）。
   var selectedRow: Int? {
     didSet {
       guard selectedRow != oldValue else { return }
@@ -81,17 +50,12 @@ final class RowListView<Source: RowListSource>: NSView, NSViewContentSelectionIn
     clearMultiClick()
     guard window != nil else { return }
     applyFocusRequest()
-    // 列が出た更新そのものには載せず、次の周回で済ませる。
     DispatchQueue.main.async { [weak self] in
       guard let self else { return }
       source.prepareRows(for: effectiveAppearance)
     }
   }
 
-  // MARK: - 行
-
-  /// 行の組を写し直し、行の数・高さ（行の並びの寸法）・中身を読み直す。見えている行の枠は捨てずに中身だけを差し替える。錨があれば、留める行を
-  /// 押した行の高さへ送る。前の写しは裏で手放す（列が最後の持ち主になりうるので、数万行の組の解放を main に載せない）。
   func reloadRows() {
     let previous = drawn
     drawn = source.rows
@@ -107,15 +71,12 @@ final class RowListView<Source: RowListSource>: NSView, NSViewContentSelectionIn
     updatePointer()
   }
 
-  /// 選択 `selection` の描いている組での行。
   func row(of selection: Source.Selection) -> Int? {
     source.row(of: selection, in: drawn)
   }
 
-  /// 行と最後の行の下の空きの高さの和（一時の空きを含まない）。
   var contentHeight: CGFloat { metrics.total + (trailingSpace ? rowHeight : 0) }
 
-  /// 文書の高さ（行・最後の行の下の空き・一時の空き）。
   func resizeDocument() {
     let height = contentHeight + bottomSpace
     guard frame.height != height else { return }
@@ -128,7 +89,6 @@ final class RowListView<Source: RowListSource>: NSView, NSViewContentSelectionIn
     for slot in slots { slot.setFrameSize(NSSize(width: width, height: slot.frame.height)) }
   }
 
-  /// 見えている行に枠を割り当てて描かせる（行が見えなくなった枠は隠す）。
   func layoutRows() {
     let visible = visibleRect
     let lowest = metrics.minHeight
@@ -167,8 +127,6 @@ final class RowListView<Source: RowListSource>: NSView, NSViewContentSelectionIn
     }
   }
 
-  /// 描ける行の数——読み直した時点の行の数と、源の今の行の数の小さい方（組がその場で変わる源は、読み直す前に行が
-  /// 減りうる）。
   private var shownCount: Int { min(rowCount, source.rowCount(in: drawn)) }
 
   func rect(ofRow row: Int) -> NSRect {
@@ -180,27 +138,21 @@ final class RowListView<Source: RowListSource>: NSView, NSViewContentSelectionIn
     metrics.row(at: point.y).flatMap { $0 < shownCount ? $0 : nil }
   }
 
-  /// 見えている行 `row` の枠。
   func slot(showing row: Int) -> Source.RowView? {
     slots.first { $0.row == row && !$0.isHidden }
   }
-
-  // MARK: - ポインタ
 
   private func clearMultiClick() {
     multiClickControl = nil
     multiClickRow = nil
   }
 
-  /// ポインタが列に入った・中で動いた（`inside`）、出た・外で動いた・列が窓に載り直した（`!inside`）。
   func pointerMoved(inside: Bool) {
     pointerIsInside = inside
     if !inside { clearMultiClick() }
     updatePointer()
   }
 
-  /// ポインタの下の行へ、行の中の位置を写す（ほかの行は外す）。部品の説明をツールチップにする。ポインタが列の中に居なければ
-  /// （アプリが背後にある間を含む）、どの行にも写さない。
   func updatePointer() {
     guard pointerIsInside, let window, let scroll = enclosingScrollView else {
       return pointerDidLeave()
@@ -227,16 +179,12 @@ final class RowListView<Source: RowListSource>: NSView, NSViewContentSelectionIn
     toolTip = nil
   }
 
-  // MARK: - 焦点
-
-  /// 列へ焦点を入れる要求を当てる（窓に載っていなければ、載ったときにもう一度呼ばれる）。
   func applyFocusRequest() {
     guard source.wantsFocus, let window else { return }
     window.makeFirstResponder(self)
     source.focusRequestDidApply()
   }
 
-  /// ⌃クリックを受けている間は、焦点を受けない——AppKit は、⌃クリックではメニューを問う前に焦点を移す。
   override var acceptsFirstResponder: Bool {
     source.acceptsFocus
       && (window as? OrbeWindow)?.dispatchingEvent.map(Self.isControlClick) != true
@@ -252,9 +200,6 @@ final class RowListView<Source: RowListSource>: NSView, NSViewContentSelectionIn
     return true
   }
 
-  // MARK: - マウス
-
-  /// 右クリックの代わりの ⌃クリックか。
   private static func isControlClick(_ event: NSEvent) -> Bool {
     event.type == .leftMouseDown && event.modifierFlags.contains(.control)
   }
@@ -284,8 +229,6 @@ final class RowListView<Source: RowListSource>: NSView, NSViewContentSelectionIn
     }
   }
 
-  // MARK: - 右クリックのメニュー
-
   override func menu(for event: NSEvent) -> NSMenu? {
     guard let row = row(at: convert(event.locationInWindow, from: nil)),
       let answer = source.menu(for: row, in: drawn)
@@ -294,16 +237,12 @@ final class RowListView<Source: RowListSource>: NSView, NSViewContentSelectionIn
     return answer.menu
   }
 
-  /// 選択の行の見えている部分（無ければ、この列にはメニューを出させない）。
   var selectionAnchorRect: NSRect {
     guard let selectedRow, selectedRow < shownCount else { return .null }
     let shown = rect(ofRow: selectedRow).intersection(visibleRect)
     return shown.isEmpty ? .null : shown
   }
 
-  // MARK: - キー
-
-  /// 解釈中の押下がキーリピートか（`interpretKeyEvents` が同期に呼ぶ操作へ添える）。
   private var keyIsRepeat = false
 
   override func keyDown(with event: NSEvent) {
@@ -343,8 +282,6 @@ final class RowListView<Source: RowListSource>: NSView, NSViewContentSelectionIn
   override func scrollPageDown(_ sender: Any?) { page(by: 1) }
   override func pageUp(_ sender: Any?) { page(by: -1) }
   override func pageDown(_ sender: Any?) { page(by: 1) }
-
-  // MARK: - アクセシビリティ
 
   override func accessibilityRows() -> [Any]? {
     slots.filter { $0.row != nil }.sorted { $0.row! < $1.row! }

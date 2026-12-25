@@ -2,14 +2,8 @@ import XCTest
 
 @testable import Orbe
 
-/// Branches の一覧の組み立て（`WorktreeBranchListBuilder`）。壊れると、一覧の並び（タブの居ない worktree →
-/// 未 checkout のブランチ → タブの居る worktree）が崩れるか、項目の ↵ が別の行き先を開くか、項目に別のブランチの
-/// 件数・PR・状態が載る。
 final class WorktreeBranchListBuilderTests: OrbeTestCase {
 
-  /// 本体は並びの外に置き、残りは段の順に、段の中はブランチの新しい順（detached は段の末尾）に並ぶ。実体の無い
-  /// worktree は項目にならず、そのブランチは未 checkout の段にも出ない。同名のローカルがあるリモートは出さない。
-  /// 入れ子の worktree に居るタブは、内側の worktree にだけ付く。
   func testItemsAreOrderedByTierWithMainApart() {
     let input = WorktreeBranchListBuilder.Input(
       worktrees: [
@@ -39,8 +33,6 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
       ])
   }
 
-  /// 項目は自分の worktree・ブランチの事実を載せる: 着地した汚れの件数、fetch の着地後の upstream との差、
-  /// 種別（ローカル／リモート）つきの名前で重ねた PR、居るタブを 1 つに畳んだ状態、アクティブなタブが居るか。
   func testItemCarriesTheFactsOfItsOwnWorktreeAndBranch() throws {
     let counts = GitWorktreeStatusCounts(modified: 2, untracked: 1)
     var input = WorktreeBranchListBuilder.Input(
@@ -81,8 +73,6 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
     XCTAssertFalse(main.isCurrent)
   }
 
-  /// 同期ピルは origin を追跡するブランチにだけ立つ。fork の remote を追跡するブランチと、upstream が消えた
-  /// （`[gone]`）ブランチには、遅れていても立たない（↵ で最新化の確認画面にも入らない）。
   func testSyncIsOnlyForBranchesTrackingAnExistingOriginBranch() {
     let fork = GitUpstream(
       short: "fork/feat/f", ref: "refs/remotes/fork/feat/f", remote: "fork",

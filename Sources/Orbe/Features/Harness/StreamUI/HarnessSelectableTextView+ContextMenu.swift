@@ -2,7 +2,6 @@ import AppKit
 import OrbeEditorCore
 import SwiftUI
 
-/// コピーとリンク操作だけの右クリックメニュー。項目は開いた時点の文字列と URL を持ち、開いている間の画面更新に影響されない。
 extension HarnessSelectableTextView {
   func applyMenuContext(from environment: EnvironmentValues) {
     responseCopy = environment.harnessResponseCopy
@@ -35,7 +34,6 @@ extension HarnessSelectableTextView {
     menu.removeAutoFillItems()
   }
 
-  /// 選択の外の文字の上なら、その語を選ぶ。別の場所の選択を残さないよう、フォーカスを取れたときだけ選ぶ。
   private func selectWordOutsideSelection(at localPoint: NSPoint) {
     guard let window, let container = textContainer,
       let character = harnessLayoutManager.characterIndex(

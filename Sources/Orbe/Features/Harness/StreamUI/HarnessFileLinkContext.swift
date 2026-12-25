@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// ファイルを開く操作と実在確認を、ストリームの行へ渡すコンテキスト。クロージャを持たないので、値が同じ間は受け取った子ビューが
-/// 作り直されない。
 struct HarnessFileLinkContext: Equatable {
   let model: HarnessStreamModel
   let scope: HarnessFileReferenceScope
@@ -16,18 +14,15 @@ struct HarnessFileLinkContext: Equatable {
   }
 }
 
-/// 適用済み diff の原本と、それを開くコンテキスト。
 struct HarnessDiffLink: Equatable {
   let source: HarnessDiffSource
   let files: HarnessFileLinkContext
 
-  /// 人が指した行で開く。`number` は diff の新しい側の行番号（`nil` は行指定なし）。
   @MainActor
   func open(line number: Int?) {
     open(at: number.map { .pointed(line($0)) })
   }
 
-  /// 人が行を指さずに開く。`number` は、Orbe が補う行の行番号（diff の新しい側。`nil` は行指定なし）。
   @MainActor
   func open(suggestedLine number: Int?) {
     open(at: number.map { .suggested(line($0)) })
@@ -48,14 +43,12 @@ private struct HarnessFileLinksKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-  /// 回答の本文のローカルパスを開くコンテキスト。`nil` の場所では、ローカルパスをリンクにしない。
   var harnessFileLinks: HarnessFileLinkContext? {
     get { self[HarnessFileLinksKey.self] }
     set { self[HarnessFileLinksKey.self] = newValue }
   }
 }
 
-/// 書かれたパスの実在を確かめ、実在したものを「書かれたパス → 絶対パス」で中身へ渡す。
 struct HarnessFileReferenceReader<Content: View>: View {
   let paths: [String]
   let links: HarnessFileLinkContext?
@@ -87,7 +80,6 @@ struct HarnessFileReferenceReader<Content: View>: View {
     var result: [String: String] = [:]
     for path in paths {
       let key = HarnessFileReferenceKey(path: path, scope: links.scope)
-      // `body` が読まなかった `@State` への書き込みは再評価を起こさないので、ストアより先に読む。
       let resolution =
         isStaticPreview ? store.resolveSync(key) : checked[key] ?? store.latest(key)
       result[path] = resolution?.path
@@ -95,7 +87,6 @@ struct HarnessFileReferenceReader<Content: View>: View {
     return result
   }
 
-  /// 結果は 1 回でまとめて反映する。パスごとに反映すると、同じ段落を何度も組み直す。
   private func check() async {
     guard let links, let checkID, links.model.previewNow == nil else { return }
     var next: [HarnessFileReferenceKey: HarnessFileReferenceResolution] = [:]
@@ -107,7 +98,6 @@ struct HarnessFileReferenceReader<Content: View>: View {
   }
 }
 
-/// 参照の実在を確かめ、実在したファイルを開く要求を中身へ渡す。`nil` は参照が無い・実在しない・確認前。
 struct HarnessFilePresenceView<Content: View>: View {
   let reference: HarnessLocalPathReference?
   let links: HarnessFileLinkContext
@@ -125,10 +115,8 @@ struct HarnessFilePresenceView<Content: View>: View {
   }
 }
 
-/// ファイルを開く文字列。ポインタを載せている間は強調し、指カーソルを出す。
 struct HarnessFileLinkText: View {
   let text: String
-  /// 右クリックの「コピー」でコピーする文字列。`nil` はメニューなし。
   var copyText: String?
   let action: () -> Void
 
@@ -158,11 +146,9 @@ struct HarnessFileLinkText: View {
   }
 }
 
-/// 実在を確かめたファイルを開く `開く ›`。どのファイルを開くかは、ツールチップの絶対パスで示す。
 struct HarnessFileOpenButton: View {
   let request: HarnessFileOpenRequest
   let links: HarnessFileLinkContext
-  /// 行のクリックも同じファイルを開く。読み上げの重複を避けて、ボタンを VoiceOver の対象から外す。
   let duplicatesRow: Bool
 
   @Environment(\.localization) private var localization
@@ -176,7 +162,6 @@ struct HarnessFileOpenButton: View {
   }
 }
 
-/// 展開できない行の全体を、実在を確かめたファイルを開くボタンにする。
 struct HarnessFileOpenRowButton<Label: View>: View {
   let request: HarnessFileOpenRequest
   let links: HarnessFileLinkContext

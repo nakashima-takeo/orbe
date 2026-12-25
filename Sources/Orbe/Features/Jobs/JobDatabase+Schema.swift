@@ -1,7 +1,6 @@
 extension JobDatabase {
   static let version: Int32 = 1
 
-  /// 3 つ以上の値を並べた `IN` を CHECK に書くと、SQLite が文を実行するたびに一時的な表を作り、保存が 2 倍以上遅くなる。`=` と `OR` で書く。
   static let schema = """
     CREATE TABLE last_version (
       id INTEGER PRIMARY KEY CHECK (id = 1),

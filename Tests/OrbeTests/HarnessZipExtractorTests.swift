@@ -5,25 +5,16 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessZipArchive` / `HarnessZipExtractor` の 3 パス検証・FD 相対展開・ZIP64・
-/// 共通ペイロード検証・シンボリックリンク境界および循環検査を守る。
-///
-/// 壊れると何が起きるか: zip-slip や symlink 経由書込で展開先外のファイルを上書きする、
-/// zip-bomb でディスクを使い切る、循環 symlink で後続走査や削除が無限ループに陥る、
-/// または正当なバンドル内相対リンク・ZIP64・DOS ZIP が展開不能になる。
 final class HarnessZipExtractorTests: OrbeTestCase {
   private typealias Zip = HarnessTestZipBuilder
   private typealias Item = HarnessTestZipBuilder.Item
 
-  /// STORE / raw DEFLATE / ZIP64 / bit 3 data descriptor / `./` ルート印 / Prepend 末尾 `/` /
-  /// `setuid+setgid+sticky` 剥ぎ / 正当な相対 symlink / DOS Host OS の POSIX モード非解釈を守る。
   func testExtractsStoreDeflateZip64RelativeSymlinkAndStripsSpecialBits() throws {
     var ddItem = Item.file("data/desc.txt", content: Data("descriptor-body".utf8), deflate: true)
     ddItem.flags = 0x0008
 
     var dosItem = Item.file("dos.txt", content: Data("dos-body".utf8))
     dosItem.hostOS = 0
-    // DOS Host OS では上位 16 bit に S_IFLNK 相当のゴミが入っていても通常ファイル 0o644 として扱う。
     dosItem.posixMode = UInt16(S_IFLNK) | 0o777
 
     var zip64Item = Item.file(
@@ -63,16 +54,12 @@ final class HarnessZipExtractorTests: OrbeTestCase {
     XCTAssertEqual(linkTarget, "tool")
   }
 
-  /// Pass 1 が不正ヘッダ・パス脱出（結合文字迂回含む）・APFS 大小文字衝突・双方向祖先衝突・
-  /// 宣言サイズ/件数/深さ上限超過を展開先へ一切書き込まずに拒否する。
   func testRejectsMalformedCentralDirectoryPathTraversalAndCaseCollisions() throws {
     try assertAllRejected(
       pass1HeaderAndPathCases() + pass1ConflictAndLimitCases(),
       options: .init(prefix: "p1", requireEmptyDest: true))
   }
 
-  /// Pass 2（通常ファイル）と Pass 3（symlink）の共通ペイロード検証が
-  /// Pass 1 を通過した LFH 改竄・CRC 不一致・宣言サイズ偽装 DEFLATE の zip-bomb を拒否する。
   func testRejectsPayloadTamperingAndZipBombAcrossRegularAndSymlink() throws {
     var badName = Item.file("a.txt", content: Data("hello".utf8))
     badName.lfhNameOverride = Data("b.txt".utf8)
@@ -83,7 +70,6 @@ final class HarnessZipExtractorTests: OrbeTestCase {
     var badSymCRC = Item.symlink("link", target: "a.txt", deflate: true)
     badSymCRC.crcOverride = 0x1234_5678
 
-    // Pass 1 を通過させるため deflate + declaredUncompressedOverride で宣言サイズを小さく偽装する。
     var spoofedSingle = Item.file(
       "bomb", content: Data(repeating: 0x41, count: 4096), deflate: true)
     spoofedSingle.declaredUncompressedOverride = 16
@@ -121,8 +107,6 @@ final class HarnessZipExtractorTests: OrbeTestCase {
     }
   }
 
-  /// Pass 3 が絶対パス・境界外脱出（中間 symlink 経由 `..` / bounce-back 含む）・ぶら下がり・
-  /// ホップ超過・ルート参照・自己/相互ディレクトリ循環を拒否する。
   func testRejectsUnsafeAndCyclicSymlinks() throws {
     let cases: [ZipCase] = [
       .init(label: "絶対パス", data: Zip.build([.symlink("abs", target: "/etc/passwd")])),
@@ -174,7 +158,6 @@ final class HarnessZipExtractorTests: OrbeTestCase {
     try assertAllRejected(cases, options: .init(prefix: "sym"))
   }
 
-  /// case-insensitive APFS 上で大小文字違いのディレクトリ symlink による相互・自己循環を拒否する。
   func testRejectsCaseVariantCyclicSymlinksOnCaseInsensitiveAPFS() throws {
     let probeA = TestScratch.caseDir.appendingPathComponent("case-probe")
     let probeB = TestScratch.caseDir.appendingPathComponent("CASE-PROBE")
@@ -197,7 +180,6 @@ final class HarnessZipExtractorTests: OrbeTestCase {
       options: .init(prefix: "sym-case"))
   }
 
-  /// 末尾 `/` 付き中間ディレクトリ symlink 経由の通常ファイルは受理し、通常ファイルへの末尾 `/` は拒否する。
   func testAllowsRegularFileThroughTrailingSlashDirectorySymlink() throws {
     let ok = Zip.build([
       .file("realdir/tool", content: Data("ok".utf8), mode: 0o755),

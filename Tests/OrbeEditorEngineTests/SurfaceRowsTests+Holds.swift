@@ -4,10 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 並びを置き直すかの判定と並びの契約。壊れると、表示の構成だけを置き直す打鍵のたびに縦の並びを作り直す、中身の違う並びを
-/// 置き直さずに古い差し込みを描き続ける、契約に背く並びを置いて行 ↔ y の式が壊れる。
 extension SurfaceRowsTests {
-  /// 中身が今と同じ並びを置いても、並びを作り直さない。区間・差し込み・畳み・出どころのどれかが違えば作り直す。
   func testPlacingRowsRebuildsOnlyWhenTheContentDiffers() throws {
     let opened = try openRows(40)
     let surface = opened.surface
@@ -56,7 +53,6 @@ extension SurfaceRowsTests {
     withExtendedLifetime(opened) {}
   }
 
-  /// 見本の並び（→ `testPlacingRowsRebuildsOnlyWhenTheContentDiffers`）を 1 か所ずつ変える書き換えと、その名前。
   private static func variants(
     lines: [InsertedLine], zone: BoxZone, partnerZone: BoxZone, otherSource: InsertedText
   ) -> [(String, (inout SurfaceRows) -> Void)] {
@@ -86,7 +82,6 @@ extension SurfaceRowsTests {
     ]
   }
 
-  /// 並びの契約を守る並びの検査は、絵の差し込みの絵を返す（空きが指す絵は返さない）。
   func testTheRowsContractReturnsTheZonesButNotTheGaps() throws {
     let first = BoxZone(height: 10)
     let second = BoxZone(height: 10)
@@ -107,7 +102,6 @@ extension SurfaceRowsTests {
     XCTAssertEqual(try Self.contractZones(SurfaceRows()).count, 0)
   }
 
-  /// 並びの契約の検査は、背いたところを名指しする。
   func testTheRowsContractNamesEachViolation() {
     let zone = BoxZone(height: 10)
     let cases: [(RowsViolation, SurfaceRows)] = [
@@ -152,7 +146,6 @@ extension SurfaceRowsTests {
     }
   }
 
-  /// 字の範囲だけを持つ並び——文書の行の字の範囲 `document` と、出どころの行の字の範囲 `source`。
   private static func marking(
     _ document: [(line: Int, columns: [Range<Int>])],
     source: [(line: Int, columns: [Range<Int>])] = [], style: Int = 0
@@ -168,12 +161,10 @@ extension SurfaceRowsTests {
       characters: SurfaceCharacters(document: ranges(document), sources: [ranges(source)]))
   }
 
-  /// 行数 10・出どころ 1 つ（3 行）・飾り帯 1 つの面に置く並び `rows` の、契約の検査の結果。
   private static func contractZones(_ rows: SurfaceRows) throws(RowsViolation) -> [SurfaceZone] {
     try MetalTextSurface.zones(validating: rows, lineCount: 10, sourceLines: [3], rowBands: 1)
   }
 
-  /// 字の範囲も検査する（字の範囲の見え方は 1 つとする）。
   private static func contractViolation(_ rows: SurfaceRows) -> RowsViolation? {
     do {
       _ = try contractZones(rows)
@@ -185,8 +176,6 @@ extension SurfaceRowsTests {
     }
   }
 
-  /// 区間・差し込んだ行・操作ガターのボタンの比べ方は、どの欄が違っても違う（欄を足したら、比べ方とここの書き換えの両方に
-  /// 足す）。
   func testSpansAndInsertedLinesDifferWhenAnyFieldDiffers() {
     let buttons = GutterButtons(
       leading: GutterButton(id: 1, style: 0), trailing: GutterButton(id: 2, style: 1))

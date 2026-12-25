@@ -5,9 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 終了と workspace の削除の前に、中断してよいかを確認する実行の数と、終了の確認から終了までの流れ。
 extension JobRunnerTests {
-  /// 終了で中断される実行だけを、いちばん外側の実行で数える。残る実行まで数えると、待っているだけのジョブで確認が出続ける。
   func testOnlyRunningOutermostRunsAreCountedForConfirmation() throws {
     openRunner()
     let gate = try CommandGate()
@@ -28,7 +26,6 @@ extension JobRunnerTests {
     XCTAssertEqual(runner.runsToConfirm(in: Self.workspace), 1)
   }
 
-  /// 取り消せば、ジョブは動き続ける。確定すれば、コマンドが止まってから終了する。
   func testQuittingAsksFirstAndWaitsForTheCommandToEnd() throws {
     openRunner()
     let gate = try CommandGate()
@@ -61,7 +58,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try stored(id).status, .cancelled)
   }
 
-  /// 空き容量が無いと、中断を保存できない。止めずに終了すると、空き容量を使い切っているコマンドが動き続ける。
   func testQuittingStopsTheCommandWithinTheLimitEvenIfItCannotBeSaved() throws {
     openRunner(isTimed: true)
     try register("job", steps: [Self.shell("a", "\(stubbornSleep(pidIn: "pid")); wait")])

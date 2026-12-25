@@ -3,18 +3,14 @@ import XCTest
 
 @testable import Orbe
 
-/// 最新化の確認（遅れたローカルブランチの 2 択）の遷移契約と、フェーズごとに意味の変わるキーの扱い。
-/// 「遅れている」の判定は provider（`WorktreeCreateBaseTests`）が持ち、ここは入った後だけを見る。
 @MainActor
 extension WorktreePaletteTests {
 
-  /// staleSample の遅れた `release/0.9` の行（`origin/release/0.9` より 12 遅れ）の同期。
   private func staleSync(_ p: WorktreePaletteModel) throws -> WorktreeBranchSync {
     let item = try XCTUnwrap(p.items.first { $0.label == "release/0.9" })
     return try XCTUnwrap(item.sync)
   }
 
-  /// 入ると mode が変わり、カーソルは既定の「最新化して作成」。esc で一覧へ戻り、選択は入った行のまま。
   func testEnterAndExitKeepTheListCursor() throws {
     let p = makeModel(.staleSample)
     let sync = try staleSync(p)
@@ -35,7 +31,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.selectedItem?.label, "release/0.9", "カーソルは入った行のまま")
   }
 
-  /// ↵ はカーソルの行を実行する。「最新化して作成」は最新化中へ、「そのまま作成」は作成中へ。
   func testConfirmDispatchesTheCursorChoice() throws {
     let p = makeModel(.staleSample)
     let sync = try staleSync(p)
@@ -57,7 +52,6 @@ extension WorktreePaletteTests {
     XCTAssertTrue(p.isBusy)
   }
 
-  /// 一覧の ↵ を押し続けて確認画面に入った直後のリピートでは決めず、押し直した ↵ で決める。
   func testEnterRepeatAfterEnteringDoesNotConfirm() throws {
     let p = makeModel(.staleSample)
     let sync = try staleSync(p)
@@ -73,7 +67,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(settled, [.refreshed])
   }
 
-  /// 行タップは決定。カーソルに関係なくその行へ選択を移してから実行する（一覧の行タップと同じ）。
   func testRowTapMovesTheCursorAndConfirms() throws {
     let p = makeModel(.staleSample)
     let sync = try staleSync(p)
@@ -94,8 +87,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.refresh?.phase, .updating)
   }
 
-  /// busy（最新化中・作成中）では ⏎・↑↓・esc・r のどれも効かない——fetch は中断できないので、
-  /// 中断できる顔をしない。
   func testBusyIgnoresEveryKey() throws {
     let p = makeModel(.staleSample)
     let sync = try staleSync(p)
@@ -115,8 +106,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.mode, .refresh, "esc でも抜けない")
   }
 
-  /// ホバー追従は一覧と同じ門（実マウス移動後の `.pointer`）で効き、決定は走らない。
-  /// キー移動で `.keyboard` へ戻ると、スクロールで行がカーソル下へ来ても選択を奪われない。
   func testHoverFollowsTheCursorThroughTheSharedModality() throws {
     let p = makeModel(.staleSample)
     let sync = try staleSync(p)
@@ -137,7 +126,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.refresh?.choice, .refreshed, "キー移動で .keyboard へ戻り、ホバーに奪われない")
   }
 
-  /// busy（最新化中・作成中）ではホバーでも選択が動かない。
   func testHoverIsIgnoredWhileBusy() throws {
     let p = makeModel(.staleSample)
     let sync = try staleSync(p)
@@ -152,7 +140,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.refresh?.choice, .refreshed, "作成中も動かない")
   }
 
-  /// 失敗すると同じ画面に戻り、カーソルは「そのまま作成」へ落ちる。`r` と行 0 の ⏎ で再試行できる。
   func testFailureFallsBackToAsIsAndCanRetry() throws {
     let p = makeModel(.staleSample)
     let sync = try staleSync(p)
@@ -179,8 +166,6 @@ extension WorktreePaletteTests {
     XCTAssertEqual(choices.count, 3, "失敗していなければ r は効かない")
   }
 
-  /// 最新化の後の作成が落ちたら、一覧へ戻って理由をフッタに出す（既存の失敗 UI）。
-  /// 一覧の Enter の失敗も同じ 1 本を通る。
   func testFailedPreparationReturnsToTheListWithTheReason() throws {
     let p = makeModel(.staleSample)
     let sync = try staleSync(p)

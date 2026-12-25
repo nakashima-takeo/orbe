@@ -1,15 +1,11 @@
 import Foundation
 import OrbeEditorCore
 
-/// グリフを置く層（本文の切り取りか、行番号の列の切り取りか）。
 enum FrameBuilderLayer {
   case text, gutter
 }
 
-/// 単一面の操作ガター描画・変更行の番号列背景・行の上書き決定（`LeadingMark`・`NumberSelect` ドラッグプレビュー）。
 extension FrameBuilder {
-  /// 単一面（`!isPaired`）の操作ガターを描く（塗り・右 1px 罫線は `lineBackgrounds`、ボタンは
-  /// `gutterBoxes`・`gutterImages`）。
   func drawActionGutter(_ source: Source, lineCount: Int, _ c: Context) {
     guard !c.arrangement.placing.isPaired, c.gutter.action > 0,
       let gutter = c.arrangement.actionGutter, let ink = c.palette.actionGutter
@@ -29,8 +25,6 @@ extension FrameBuilder {
     ).paint(backgrounds: &lineBackgrounds, boxes: &gutterBoxes, glyphs: &gutterImages)
   }
 
-  /// 変更行の番号列背景（選択上書き `numberBackground`、またはドラッグ外のホバー `numberSelectHover`）を
-  /// `lineBackgrounds` 層へ塗る。
   func drawNumberBackground(
     override: OverrideInk?, row: (key: LeadingMarkRow, group: Int?), y: Range<Double>,
     source: Source, _ c: Context
@@ -52,8 +46,6 @@ extension FrameBuilder {
         color: color.packed, radius: 0, kind: 0))
   }
 
-  /// 行の上書き——`LeadingMark` ドラッグ範囲・`NumberSelect` ドラッグ範囲のプレビューを優先し、
-  /// 該当しなければ行自身の上書き `override` を返す。
   func lineOverride(
     _ override: Int?, row: LeadingMarkRow, groups: (mark: Int?, number: Int?),
     source: Source, _ c: Context
@@ -75,8 +67,6 @@ extension FrameBuilder {
     return c.palette.lineOverride(override)
   }
 
-  /// 行の地を、`fromX`（既定は操作ガターの右端）から面の右端（縦スクロールバーの列の下）まで塗る（切り取りは上端の余白の下）。
-  /// 斜線の模様は、本文の縦の位置に付ける。
   func drawLineBackground(
     _ fill: LineFill?, fromX: Double? = nil, top: Double, bottom: Double, _ c: Context
   ) {
@@ -96,7 +86,6 @@ extension FrameBuilder {
     }
   }
 
-  /// 行の下地・地・重ね塗り・左端の縦バーを積む（下地は左端 0 から、行の地と重ね塗りは操作ガター右端から敷く）。
   func drawLineGround(
     _ style: LineInk?, override: OverrideInk?, top: Double, bottom: Double, _ c: Context
   ) {
@@ -111,7 +100,6 @@ extension FrameBuilder {
     if let bar = style?.leadingBar { drawLeadingBar(bar, top: top, bottom: bottom, c) }
   }
 
-  /// 行の左端に縦のバーを描く（行番号の列の幅は変えない）。
   func drawLeadingBar(_ bar: LeadingBarInk, top: Double, bottom: Double, _ c: Context) {
     let width = (Double(bar.width) * c.g.scale).rounded()
     guard width > 0, bottom > top else { return }
@@ -121,8 +109,6 @@ extension FrameBuilder {
         radius: 0, kind: 0))
   }
 
-  /// 印を出せる行の頭の線を、頭の列の左端に行の上端から下端まで描く（色は `color`、無ければ頭の印の色。続く行の線は 1 本に
-  /// 繋がる）。構成が頭の印を持たなければ描かない。
   func drawMarkLine(_ color: FrameColor?, top: Double, bottom: Double, _ c: Context) {
     guard let mark = c.arrangement.leadingMark, let ink = color ?? c.palette.leadingMark else {
       return

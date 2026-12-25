@@ -1,7 +1,5 @@
 import AppKit
 
-/// 既定のブラウザ（`https` を開くアプリ）でファイルを開く窓口。HTML ファイルの既定のアプリは、エディターのこともあるので使わない。
-/// テスト隔離では `TestIsolation.beginCase()` が、記録するだけの実装へ差し替える。
 enum DefaultBrowser {
   typealias Failure = @MainActor (any Error) -> Void
 
@@ -20,7 +18,6 @@ enum DefaultBrowser {
     }
   }
 
-  /// `file` を開く。ファイルが無い・ブラウザが無いなどで開けなければ、`onFailure` に理由を渡す。
   @MainActor
   static func open(_ file: URL, onFailure: @escaping Failure) {
     do {

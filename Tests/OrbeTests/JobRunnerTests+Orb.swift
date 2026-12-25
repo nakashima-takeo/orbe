@@ -5,12 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `orb job` で、ジョブを起動し、終わりを待ち、止まった所を読んで続きを進められること。制御 API を通して、製品の `JobRunner` を操作する。
-///
-/// 壊れると何が起きるか: 失敗したジョブを待っていたスクリプトが、成功とみなして次へ進む。`orb` と制御 API の間で名前が食い違い、止めたい
-/// 実行を止められない。長い出力を読もうとすると、接続が切れて何も読めない。
 extension JobRunnerTests {
-  /// ジョブ基盤を、`orb` から操作できるようにする。
   private func serveOrb() {
     let target = FakeControlTarget()
     let server = ControlServer.shared
@@ -18,12 +13,10 @@ extension JobRunnerTests {
     server.queue.sync {}
     server.jobs = runner
     addTeardownBlock {
-      // `ControlServer` は `target` を弱参照で持つ。
       withExtendedLifetime(target) { MainActor.assumeIsolated { server.stop() } }
     }
   }
 
-  /// `orb job` を実行し、終了コードが `status` であることを確かめる。
   @discardableResult
   private func orb(
     _ args: [String], status: Int32 = 0, file: StaticString = #filePath, line: UInt = #line
@@ -41,9 +34,6 @@ extension JobRunnerTests {
     text.split(separator: "\n").map { $0.split(separator: "\t").map(String.init) }
   }
 
-  // MARK: - 起動・完了待ち・参照
-
-  /// 時間切れでは、途中の状態を、終わり方として標準出力に出さない。
   func testTheExitCodeOfWaitTellsHowTheRunEnded() throws {
     openRunner()
     serveOrb()
@@ -94,7 +84,6 @@ extension JobRunnerTests {
     XCTAssertTrue(second.hasPrefix("== a\t2\tsucceeded\t0\t"), second)
   }
 
-  /// 状態を見るだけの呼び出しに、大きな付帯情報を返さない。
   func testALargePayloadIsShownOnlyOnRequest() throws {
     openRunner()
     serveOrb()
@@ -118,7 +107,6 @@ extension JobRunnerTests {
     XCTAssertTrue(whole.stdout.contains(large))
   }
 
-  /// 読み戻せない深さの付帯情報を受け付けると、起動した実行を開けない。
   func testAPayloadNestedToTheLimitCanBeReadBack() throws {
     openRunner()
     serveOrb()
@@ -132,7 +120,6 @@ extension JobRunnerTests {
     XCTAssertTrue(refused.stderr.contains("nested more than 64 levels"), refused.stderr)
   }
 
-  /// 起動を繰り返して止まったきっかけ `e` を持つ、`job` を登録する。
   private func registerWithAStoppedTrigger() throws {
     try register(
       "job", ["triggers": [Self.event()], "concurrency": ["kind": "queue"]],
@@ -140,7 +127,6 @@ extension JobRunnerTests {
     for _ in 0...100 { _ = try emit() }
   }
 
-  /// 定義を直しても、内容の同じきっかけは再開しない。知らせないと、直した AI が、動くようになったと判断する。
   func testRegisteringTellsWhichTriggersStayStopped() throws {
     openRunner()
     serveOrb()
@@ -178,7 +164,6 @@ extension JobRunnerTests {
     XCTAssertEqual(rows(orb(["emit", "pushed"]).stdout)[0][2], "accepted")
   }
 
-  /// 起動するはずのきっかけが起動しなかったときだけ、失敗で終わる。受け取るきっかけが無いことは、失敗にしない。
   func testEmitTellsWhatEachTriggerDid() throws {
     openRunner()
     serveOrb()
@@ -205,7 +190,6 @@ extension JobRunnerTests {
     XCTAssertTrue(orb(["show", failed[0][3]]).stdout.contains("skipped"), "\(failed)")
   }
 
-  /// 始まっていない実行の数は、1 ページの件数によらない。
   func testRunsShowsPageByPageWhatEachRunWaitsFor() throws {
     openRunner()
     serveOrb()
@@ -231,7 +215,6 @@ extension JobRunnerTests {
     XCTAssertTrue(shown.contains("\nwaits: a:port\nwaitingRuns: 2\n"), shown)
   }
 
-  /// 長く待つ間に、Orbe が終了することがある。
   func testAWaitCutOffByTheEndOfOrbeSaysSo() throws {
     openRunner()
     serveOrb()
@@ -255,7 +238,6 @@ extension JobRunnerTests {
     XCTAssertTrue(outcome.stderr.contains("Orbe may have quit"), outcome.stderr)
   }
 
-  /// 制御文字は、応答の中で 6 倍の長さになる。1 度に返せない分は、古い記録から省く。
   func testTheLongestOutputsAreReadableFromTheNewestAttempt() throws {
     openRunner()
     serveOrb()
@@ -281,8 +263,6 @@ extension JobRunnerTests {
     XCTAssertLessThan(attempts.count, 3)
     XCTAssertEqual(log?["truncated"] as? Bool, true)
   }
-
-  // MARK: - 操作
 
   func testPlannedRunsCanBeOperated() throws {
     openRunner { JobStoreTests.base }

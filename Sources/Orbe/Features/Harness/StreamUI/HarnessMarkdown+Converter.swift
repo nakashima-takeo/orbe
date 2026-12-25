@@ -2,7 +2,6 @@ import Foundation
 import cmark_gfm
 import cmark_gfm_extensions
 
-/// `cmark_iter` の非再帰走査で構造化ブロックツリー（`[HarnessMarkdownBlock]`）を構築する。
 extension HarnessMarkdown {
   typealias Node = UnsafeMutablePointer<cmark_node>
 
@@ -130,8 +129,6 @@ extension HarnessMarkdown {
       }
     }
 
-    // MARK: - Containers & Depth Bounding
-
     private mutating func enterBlockQuote() {
       if containerDepth < HarnessMarkdown.maxDepth {
         containers.append(.blockQuote([]))
@@ -151,7 +148,6 @@ extension HarnessMarkdown {
         if case .list = $0 { return true }
         return false
       }
-      // maxDepth 到達後は直近実リストへ兄弟展開し、全段引用直下のみ葉リスト 1 段を許容する。
       if containerDepth < HarnessMarkdown.maxDepth || !hasAncestorList {
         containers.append(.list(kind: kind, isTight: isTight, items: []))
         containerDepth += 1
@@ -357,7 +353,6 @@ extension HarnessMarkdown.Converter {
     var style: HarnessMarkdownInlineStyle = [.code]
     if strikeDepth > 0 { style.insert(.strikethrough) }
     let entry = links.last ?? linkEntry(forInlineCode: code)
-    // 隣接するインラインコードランはチップ境界を保持するためマージしない。
     inlineRuns.append(
       HarnessMarkdownInlineRun(code, style: style, link: entry?.link, linkId: entry?.id))
   }

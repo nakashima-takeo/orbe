@@ -11,9 +11,6 @@ private final class UnpushedBox {
   init(_ value: Bool) { self.value = value }
 }
 
-/// コミット概要の先頭の絵の区画（`CommitOverviewZone`・`CommitOverviewPicture`）——`EditorDiffLead` 契約、
-/// 選べる文（SHA・題・本文）、マージ注記、空/エラー/読み込み中カード、再読込ボタン、`isUnpushed` の自動観測、
-/// 監視停止後の観測解除と解放時のリーク不在。
 @MainActor
 final class CommitOverviewZoneTests: OrbeTestCase {
 
@@ -35,14 +32,12 @@ final class CommitOverviewZoneTests: OrbeTestCase {
     }
   }
 
-  /// 通常・マージ・空・失敗 4 種の各状態で正しい選べる文・注記・状態カード・再読込ボタンが組まれる。
   func testPictureRendersSelectableTextsMergeNoteEmptyAndFailureCards() {
     let l10n = LocalizationStore(language: .ja)
     let now = Date(timeIntervalSince1970: 1_700_003_600)
     let authored = Date(timeIntervalSince1970: 1_700_001_200)
     let ago = ElapsedText.ago(authored, now: now, language: .ja)
 
-    // 通常＋マージ＋本文あり。
     let mergeValue = CommitOverviewValue(
       shortSha: "bf999e1", subject: "Merge branch 'main'",
       body: "1 行目\n2 行目", author: "mio", authoredAgo: ago, isUnpushed: true,
@@ -64,7 +59,6 @@ final class CommitOverviewZoneTests: OrbeTestCase {
       "1 つ目の親 SHA を含むマージ注記が出る")
     XCTAssertTrue(controls(in: mergePic).isEmpty)
 
-    // 空コミット。
     let emptyValue = CommitOverviewValue(
       shortSha: "7be04d5", subject: "空コミット", body: "", author: "mio",
       authoredAgo: ago, isUnpushed: false, firstParentShortSha: nil,
@@ -74,7 +68,6 @@ final class CommitOverviewZoneTests: OrbeTestCase {
     XCTAssertTrue(lineStrings(in: emptyPic).contains(l10n.string(.editorCommitEmptyTitle)))
     XCTAssertTrue(controls(in: emptyPic).isEmpty)
 
-    // 失敗 4 種はいずれも固有の理由文と再読込ボタンを出す。
     let failures: [GitCommitDetailFailure] = [
       .commitMissing, .shallowParentMissing, .parentMissing, .failed,
     ]
@@ -97,7 +90,6 @@ final class CommitOverviewZoneTests: OrbeTestCase {
     }
   }
 
-  /// `CommitSummary` 優先・`isUnpushed` の読み込み後反映・ホバー・再読込ボタン押下を検証する。
   func testZoneObservationAndReload() throws {
     let repo = try TempGitRepo()
     let oid = repo.head()
@@ -121,7 +113,6 @@ final class CommitOverviewZoneTests: OrbeTestCase {
     zone.setWatching(true)
     XCTAssertEqual(redraws, 1, "監視開始で即時再描画を 1 回求める")
 
-    // 先に .loading にしてから picture(width:) で観測を張り、.loading → .loaded の確定通知を検証する。
     store.load(oid)
     XCTAssertEqual(store.entries[oid], .loading)
     let loadingPic = zone.picture(width: 900)
@@ -137,7 +128,6 @@ final class CommitOverviewZoneTests: OrbeTestCase {
         .string, "表示優先の題", "題は CommitSummary を優先する")
     XCTAssertTrue(lineStrings(in: loadedPic).contains("t"), "summary.author が nil なら detail で補完する")
 
-    // ホバーと再読込押下。
     let beforeHover = redraws
     zone.zone(.entered(CommitOverviewControl.reload))
     XCTAssertEqual(zone.hovered, .reload)
@@ -151,8 +141,6 @@ final class CommitOverviewZoneTests: OrbeTestCase {
     pumpMain(until: { store.detail(oid: oid) != nil }, "再読込完了")
   }
 
-  /// `setWatching(true)` 中は `isUnpushed` 変化で自動再描画し、`setWatching(false)` で停止する。
-  /// また監視中のままスコープを抜けてもタイマー・観測が強参照せず解放される。
   func testZoneStopWatchingStopsRedrawAndDeallocates() throws {
     let repo = try TempGitRepo()
     let oid = repo.head()
@@ -181,7 +169,6 @@ final class CommitOverviewZoneTests: OrbeTestCase {
       XCTAssertEqual(startedTimer?.isValid, true, "監視開始で 1 分タイマーが有効になる")
       _ = zone.picture(width: 900)
 
-      // 対: 監視中は isUnpushed 変化の次のターンで自動再描画が走る。
       let beforePushRedraws = redraws
       unpushed.value = false
       nextTurn()
@@ -192,7 +179,6 @@ final class CommitOverviewZoneTests: OrbeTestCase {
       let pushedPic = zone.picture(width: 900)
       XCTAssertFalse(lineStrings(in: pushedPic).contains(l10n.string(.editorCommitUnpushed)))
 
-      // setWatching(false) 後はタイマーが invalidate され、isUnpushed が変わっても自動再描画されない。
       zone.setWatching(false)
       XCTAssertEqual(startedTimer?.isValid, false, "監視停止でタイマーが invalidate される")
       let stoppedRedraws = redraws
@@ -200,7 +186,6 @@ final class CommitOverviewZoneTests: OrbeTestCase {
       nextTurn()
       XCTAssertEqual(redraws, stoppedRedraws, "監視停止後は isUnpushed 変化で再描画しない")
 
-      // 再度監視開始したままスコープを抜けてもタイマー・観測が強参照せず解放され、タイマーも invalidate される。
       zone.setWatching(true)
       let restartedTimer =
         Mirror(reflecting: zone).children.first { $0.label == "timer" }?.value
@@ -216,8 +201,6 @@ final class CommitOverviewZoneTests: OrbeTestCase {
 }
 
 extension CommitOverviewZoneTests {
-  /// 本文は裏スレッドで非同期組版され、完了で `redraw` が発火して `isBodySettled` が true になる。
-  /// ホバー・`isUnpushed` 更新や幅往復で本文層（`ZoneLayer`）が再組版されず再利用されることも検証する。
   func testAsyncBodyTypesettingWidthCacheAndLayerReuse() throws {
     let repo = try TempGitRepo()
     try repo.write("body.txt", "hello\n")
@@ -246,7 +229,6 @@ extension CommitOverviewZoneTests {
     zone.setWatching(true)
     XCTAssertFalse(zone.isBodySettled, "本文ありの初回描画前は未完了")
 
-    // 初回 picture(width: 900) で裏組版が始まり、完了すると redraw が発火する。
     let beforeTypeset = redraws
     let initialPic = zone.picture(width: 900)
     XCTAssertEqual(textIDs(in: initialPic), ["sha", "title"], "初回組版完了前は本文層なし")
@@ -258,7 +240,6 @@ extension CommitOverviewZoneTests {
     XCTAssertEqual(textIDs(in: settled900), ["sha", "title", "body"])
     let bodyLayer900 = settled900.layers[1].layer
 
-    // ホバーや isUnpushed 変化でヘッダ／フッタだけ更新されても本文 ZoneLayer は同一参照を再利用する。
     zone.zone(.entered(CommitOverviewControl.reload))
     let hoveredPic = zone.picture(width: 900)
     XCTAssertTrue(hoveredPic.layers[1].layer === bodyLayer900, "ホバー変化で本文層を再組版しない")
@@ -268,7 +249,6 @@ extension CommitOverviewZoneTests {
     XCTAssertTrue(pushedPic.layers[1].layer === bodyLayer900, "ヘッダ更新で本文層を再組版しない")
     XCTAssertFalse(pushedPic.layers[0].layer === settled900.layers[0].layer, "ヘッダ層は更新される")
 
-    // 幅を 420 に変えると仮層（幅 900 の層）を返しつつ裏で再組版し、完了後に新層へ切り替わる。
     let beforeResize = redraws
     let resizingPic = zone.picture(width: 420)
     XCTAssertFalse(zone.isBodySettled, "別幅の組版完了前は isBodySettled == false")
@@ -280,14 +260,11 @@ extension CommitOverviewZoneTests {
     XCTAssertFalse(settled420.layers[1].layer === bodyLayer900, "幅 420 の新層へ切り替わる")
     XCTAssertGreaterThan(settled420.height, settled900.height, "狭幅折り返しで高さが増える")
 
-    // 元の幅 900 へ戻すと幅キャッシュがヒットして即座に isBodySettled == true かつ元の層を再利用する。
     let backTo900 = zone.picture(width: 900)
     XCTAssertTrue(zone.isBodySettled, "直近 3 幅キャッシュから即座に復元される")
     XCTAssertTrue(backTo900.layers[1].layer === bodyLayer900)
   }
 
-  /// 本文の幅キャッシュは直近に使った 3 幅を保つ——900 → 420 → 900（使い直し）→ 600 → 700 と組むと、最も前に使った
-  /// 420 が追い出されて組み直しになり、使い直した 900 は組み直さず同じ層を返す。
   func testBodyWidthCacheKeepsTheThreeMostRecentlyUsedWidths() throws {
     let repo = try TempGitRepo()
     let longLine = String(repeating: "コミット本文の折り返し検証 ", count: 12)
@@ -314,7 +291,6 @@ extension CommitOverviewZoneTests {
       zone.picture(width: 900).layers[1].layer === bodyLayer900, "使い直した幅 900 は組み直さない")
   }
 
-  /// 並びが未配置（幅 0）の間は本文の組版を始めず本文層も出さない。幅が決まると組み始め、組み終えて本文層を出す。
   func testUnplacedZeroWidthDoesNotTypesetBody() throws {
     let repo = try TempGitRepo()
     let zone = try watchedBodyZone(in: repo, body: "body paragraph")
@@ -337,7 +313,6 @@ extension CommitOverviewZoneTests {
     XCTAssertEqual(textIDs(in: zone.picture(width: 900)), ["sha", "title", "body"])
   }
 
-  /// `repo` に本文 `body` を持つコミットを作って詳細を読み込み、それを描く監視中の区画を返す。
   private func watchedBodyZone(in repo: TempGitRepo, body: String) throws -> CommitOverviewZone {
     try repo.write("body.txt", "hello\n")
     XCTAssertTrue(repo.git(["add", "body.txt"]).isSuccess)

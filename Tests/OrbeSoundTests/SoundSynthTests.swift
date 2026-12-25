@@ -2,15 +2,8 @@ import XCTest
 
 @testable import OrbeSound
 
-/// 通知音の合成プリミティブ（`SoundSynth`）の数値検証。純ロジック・決定論。
-/// 音がおかしいときに疑う 4 箇所——エンベロープの減衰区間長・帯域制限・biquad の Q 解釈・
-/// コンプレッサの静特性——を、ここで数値として固定する。
 final class SoundSynthTests: XCTestCase {
 
-  // MARK: - AudioParam（指数ランプの起点は「直前のイベント」）
-
-  /// tone のゲイン（setValue → ramp(a) → ramp(d)）。端点は宣言どおり、**減衰は `d` でなく `d - a`**
-  /// の長さで進む——ここを取り違えると全案が一様に長く聞こえる。
   func testExponentialRampStartsAtPreviousEvent() {
     let attack = 0.004
     let duration = 0.5
@@ -24,7 +17,6 @@ final class SoundSynthTests: XCTestCase {
     XCTAssertEqual(param.value(at: duration), AudioParam.zero, accuracy: 1e-12, "減衰の端点")
     XCTAssertEqual(param.value(at: duration + 1), AudioParam.zero, accuracy: 1e-12, "以降は保持")
 
-    // 減衰の中点は幾何平均。区間は [a, d] なのでその中央は (a+d)/2。
     let middle = (attack + duration) / 2
     XCTAssertEqual(
       param.value(at: middle), (gain * AudioParam.zero).squareRoot(), accuracy: 1e-9,
@@ -34,9 +26,6 @@ final class SoundSynthTests: XCTestCase {
       "区間長を d と取り違えたときの中点とは一致しない")
   }
 
-  // MARK: - 帯域制限（Nyquist 超の倍音を足さない）
-
-  /// 3 倍音が Nyquist を超える高い音では基音だけになる（＝素の級数のエイリアスが乗らない）。
   func testBandLimitedWaveformsDropHarmonicsAboveNyquist() {
     let phase = 0.7
     let square = Waveform.square.sample(phase: phase, frequency: 9000, sampleRate: 48000)
@@ -45,8 +34,6 @@ final class SoundSynthTests: XCTestCase {
     XCTAssertEqual(triangle, 8 / (Double.pi * Double.pi) * sin(phase), accuracy: 1e-12)
   }
 
-  /// 境界は `k * f < Nyquist`（等号は足さない）。f=8000 は 3 倍音が丁度 Nyquist なので基音のみ、
-  /// f=7000 は 3 倍音が入る。
   func testHarmonicCountBoundaryIsStrictlyBelowNyquist() {
     let phase = 1.1
     XCTAssertEqual(
@@ -57,22 +44,16 @@ final class SoundSynthTests: XCTestCase {
       4 / Double.pi * (sin(phase) + sin(3 * phase) / 3), accuracy: 1e-12, "3f < Nyquist は足す")
   }
 
-  /// sawtooth は全倍音（偶数次も）を 1/k で持ち、やはり Nyquist で打ち切る。
   func testSawtoothHasAllHarmonicsBelowNyquist() {
     let phase = 0.9
-    // f=9000: 2 倍音（18000）までが Nyquist（24000）未満。
     XCTAssertEqual(
       Waveform.sawtooth.sample(phase: phase, frequency: 9000, sampleRate: 48000),
       2 / Double.pi * (sin(phase) + sin(2 * phase) / 2), accuracy: 1e-12, "偶数次も足す")
-    // f=13000: 基音のみ。
     XCTAssertEqual(
       Waveform.sawtooth.sample(phase: phase, frequency: 13000, sampleRate: 48000),
       2 / Double.pi * sin(phase), accuracy: 1e-12)
   }
 
-  // MARK: - Biquad（lowpass/highpass の Q は dB・bandpass は線形）
-
-  /// RBJ Cookbook のリファレンス値（f0=1000・Fs=48000）。取り違えを数値で固定する。
   func testBiquadReferenceCoefficients() {
     assertCoefficients(
       Biquad.coefficients(kind: .lowpass, frequency: 1000, q: 1, sampleRate: 48000),
@@ -85,21 +66,15 @@ final class SoundSynthTests: XCTestCase {
       [0.0612647677, 0, -0.0612647677, -1.8614084445, 0.8774704646])
   }
 
-  // MARK: - コンプレッサの静特性（ニーの内外 3 領域）
-
   func testCompressorStaticCurveRegions() {
-    // threshold（-24）までは素通し——ニーを threshold の中央に置くと -39 dB から潰れ始める。
     XCTAssertEqual(DynamicsCompressor.curve(inputDB: -60), -60, accuracy: 1e-12)
     XCTAssertEqual(DynamicsCompressor.curve(inputDB: -24), -24, accuracy: 1e-12)
-    // ニーの中（-24 〜 +6）は二次で滑らかに折れる。
     XCTAssertEqual(DynamicsCompressor.curve(inputDB: -9), -12.4375, accuracy: 1e-9)
-    // ニーの上（+6 超）は比 12:1。
     XCTAssertEqual(DynamicsCompressor.curve(inputDB: 18), -6.75, accuracy: 1e-9)
   }
 
-  /// 閾値以下の信号はメイクアップぶんだけ持ち上がり（圧縮はされない）、大きな信号は押さえ込む。
   func testCompressorLiftsQuietSignalAndTamesLoudOne() {
-    var quiet = [Double](repeating: 0.01, count: 4800)  // -40 dB＝threshold 以下
+    var quiet = [Double](repeating: 0.01, count: 4800)
     DynamicsCompressor.apply(to: &quiet, sampleRate: 48000)
     XCTAssertEqual(quiet.last!, 0.01 * DynamicsCompressor.makeupGain, accuracy: 1e-6)
     var loud = [Double](repeating: 0.9, count: 4800)
@@ -108,12 +83,6 @@ final class SoundSynthTests: XCTestCase {
       loud.last! / quiet.last!, 45, "入力の 90 倍差が半分以下へ詰まる＝実際に圧縮している")
   }
 
-  // MARK: - コンプレッサの動特性（attack で徐々に潰し・release で徐々に戻す）
-  // 入力は一定振幅の DC で与える——レベル検出は瞬時値 |sample| なので、正弦だと検出レベルが
-  // 波形の内側で往復して包絡が単調にならない（既存の静特性テストと同じ流儀）。
-
-  /// 一定の大信号は attack の時定数で徐々に潰れ、定常値へ落ち着く（トランジェントを残す契約。
-  /// この段は「ピーク ≤ 1」を保証しない——attack より速い立ち上がりは通り抜ける）。
   func testCompressorAttackDeepensGainReductionGradually() {
     var samples = [Double](repeating: 0.9, count: 4800)
     DynamicsCompressor.apply(to: &samples, sampleRate: 48000)
@@ -124,10 +93,8 @@ final class SoundSynthTests: XCTestCase {
     XCTAssertEqual(samples.last!, 0.647, accuracy: 5e-3, "定常値 = 静特性 × メイクアップ")
   }
 
-  /// 大→小の遷移後、残ったゲインリダクションは release の時定数（250 ms で 1/e）で戻り、
-  /// やがて小信号の素通し値（0.01 × makeup）へ収束していく。
   func testCompressorReleaseRecoversWithItsTimeConstant() {
-    let loudCount = 9600  // 0.2 s = attack 時定数の 66 倍。遷移前に定常へ達している。
+    let loudCount = 9600
     var samples =
       [Double](repeating: 0.9, count: loudCount) + [Double](repeating: 0.01, count: 24000)
     DynamicsCompressor.apply(to: &samples, sampleRate: 48000)
@@ -139,7 +106,6 @@ final class SoundSynthTests: XCTestCase {
     XCTAssertFalse(falls, "release 中は単調に戻る")
   }
 
-  /// 期待値は `[b0, b1, b2, a1, a2]`（a0 で正規化済み）。
   private func assertCoefficients(
     _ c: Biquad.Coefficients, _ expected: [Double],
     file: StaticString = #filePath, line: UInt = #line

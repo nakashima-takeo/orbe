@@ -5,14 +5,10 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の縦スクロールバーの印と縁と影（VS Code と同じ規則）。壊れると git の変更・検索の一致・語の出現・キャレットの
-/// 位置がスクロールバーに出ない・違うレーンに出る、前へ伸ばした選択でキャレットの印が動かない側の端に出る、縁が無い、
-/// 上に隠れた行や右に続く本文があるのに影が出ない（無いのに出る）、影がミニマップに掛かる。
 @MainActor
 final class SurfaceOverviewMarksTests: EngineTestCase {
   private static let white = MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1)
 
-  /// 印の種類ごとに見分けられる不透明な色の見え方。
   private var style: TextSurfaceStyle {
     var style = EngineTestCase.style()
     style.overview.scrollbar.added = NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
@@ -22,7 +18,6 @@ final class SurfaceOverviewMarksTests: EngineTestCase {
     return style
   }
 
-  /// git の印は左のレーン、検索の一致と語の出現は中央のレーン、キャレットは全幅に、その行の高さに出る。
   func testRulerMarksGitFindWordAndTheCaretInTheirLanes() throws {
     let lines = (0..<40).map { "line \($0)\n" }.joined()
     let opened = try open(
@@ -57,7 +52,6 @@ final class SurfaceOverviewMarksTests: EngineTestCase {
     XCTAssertEqual(at(.left, row(10)), [0, 0, 0], "印の無い行")
   }
 
-  /// 印の列を持たない構成の面は、スクロールバーにも git の印を出さない。
   func testASurfaceWithoutTheMarkColumnShowsNoGitMarksOnTheRuler() throws {
     let lines = (0..<40).map { "line \($0)\n" }.joined()
     let opened = try open(
@@ -80,7 +74,6 @@ final class SurfaceOverviewMarksTests: EngineTestCase {
       [0, 0, 0], "追加の行に印が出ない")
   }
 
-  /// 上端の影は先頭の行が隠れている間だけ、本文の上端に出る。
   func testTheTopShadowShowsOnlyWhileTheFirstLineIsHidden() throws {
     let opened = try open(
       (0..<200).map { "row \($0)\n" }.joined(), size: CGSize(width: 800, height: 400))
@@ -92,7 +85,6 @@ final class SurfaceOverviewMarksTests: EngineTestCase {
     XCTAssertLessThan(scrolled[0], 200, "先頭が隠れていれば出る: \(scrolled)")
   }
 
-  /// ミニマップの左の影は本文が右に続く間だけ、ミニマップの左 6pt の帯の外側（左）に、本文の上だけに出る。
   func testTheMinimapShadowShowsOnlyWhileTheTextContinuesToTheRight() throws {
     var style = EngineTestCase.style()
     style.overview.minimapShadow = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
@@ -115,7 +107,6 @@ final class SurfaceOverviewMarksTests: EngineTestCase {
       "右に続かなければ無い")
   }
 
-  /// キャレットの印は全カーソルぶん出る。
   func testEveryCursorGetsACaretMark() throws {
     let opened = try open(
       (0..<200).map { "line \($0)\n" }.joined(), size: CGSize(width: 800, height: 400),
@@ -142,7 +133,6 @@ final class SurfaceOverviewMarksTests: EngineTestCase {
     XCTAssertFalse(marked(100))
   }
 
-  /// 本文が丸ごと置き換わって行の数が変わらなくても、キャレットの印はキャレットの今の行に出る。
   func testTheCaretMarkFollowsTheTextAfterAReplacement() throws {
     let lines = Array(repeating: "xxxxxxxx", count: 200)
     let opened = try open(
@@ -170,7 +160,6 @@ final class SurfaceOverviewMarksTests: EngineTestCase {
     XCTAssertFalse(try marked(150), "前の行には残らない")
   }
 
-  /// キャレットの印は選択の動く側の端（キャレット）の行に出る——後ろへ伸ばせば終わりの行、前へ伸ばせば先頭の行。
   func testTheCaretMarkFollowsTheMovingEndOfTheSelection() throws {
     let opened = try open(
       (0..<200).map { "line \($0)\n" }.joined(), size: CGSize(width: 800, height: 400),
@@ -204,8 +193,6 @@ final class SurfaceOverviewMarksTests: EngineTestCase {
     XCTAssertFalse(try marked(140))
   }
 
-  /// 上に差し込みを置くと、印とキャレットの印は縦の並びの位置（差し込みの高さを数えた位置）へ描き直される——撮った後の
-  /// 差し込みでも、前の位置に残らない。
   func testMarksMoveDownWithTheRowsInsertedAboveThem() throws {
     let opened = try open(
       (0..<200).map { "line \($0)\n" }.joined(), size: CGSize(width: 800, height: 400),
@@ -251,7 +238,6 @@ final class SurfaceOverviewMarksTests: EngineTestCase {
     XCTAssertNotEqual(shot.rgb(before.caret.x, before.caret.y), [255, 255, 255], "前の位置には残らない")
   }
 
-  /// 縦スクロールバーの左端と上端に 1 デバイス px の縁が出る。
   func testTheRulerHasABorderOnItsLeftAndTopEdges() throws {
     var style = EngineTestCase.style()
     style.overview.scrollbar.border = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)
@@ -267,7 +253,6 @@ final class SurfaceOverviewMarksTests: EngineTestCase {
     XCTAssertEqual(shot.rgb(bar.midX, 0.75), [0, 0, 0])
   }
 
-  /// 折り返した行の後ろの段にある検索の一致は、スクロールバーの、その段の高さに出る（文書の行の頭の高さではない）。
   func testARulerMarkOnAWrappedLineSitsAtItsSegment() throws {
     let line = (0..<600).map { "w\($0)" }.joined(separator: " ")
     let opened = try open(

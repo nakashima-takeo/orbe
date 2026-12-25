@@ -1,11 +1,6 @@
 import AppKit
 import OrbeEditorCore
 
-/// コミットの概要・本文・空状態・エラー状態・読み込み中を描く、差分の並びの先頭の絵の区画（→ `CommitOverviewPicture`）。
-///
-/// 題・作者・時刻は左列と同じ `CommitSummary` を正とし、`GitCommitDetail` は本文・親 OID・変更ファイル数・合計行数
-/// （および `summary` 側が欠けたときの補完）に使う。ヘッダ・本文・フッタを独立した `ZoneLayer` に分け、本文は
-/// `CommitOverviewBodies` で裏スレッド非同期組版と直近 3 幅キャッシュを行うため、ホバーや相対時刻更新で本文を再組版しない。
 @MainActor
 final class CommitOverviewZone: EditorDiffLead {
   let summary: CommitSummary
@@ -30,7 +25,6 @@ final class CommitOverviewZone: EditorDiffLead {
   var coversTop: Bool { true }
   var rulesFirstHeader: Bool { true }
 
-  /// 本文の組版が今の詳細の本文と幅に追いついている（本文が空なら true、非空なら現在または直近要求した幅・本文の組版が完了して最新が載っていれば true）。
   var isBodySettled: Bool {
     let body = currentBody
     guard !body.isEmpty else { return true }
@@ -98,7 +92,6 @@ final class CommitOverviewZone: EditorDiffLead {
     ) { key in
       CommitOverviewPicture.head(key.head, width: key.width, language: key.language)
     }
-    // 並びが未配置（幅 0）の間は本文を組まない（幅が決まれば問い直される）。
     let bodySection = width > 0 ? resolveBody(value.body, width: contentWidth) : noBody()
     let footerSection: CommitOverviewPicture.Section?
     if let footer = value.footer {
@@ -142,7 +135,6 @@ final class CommitOverviewZone: EditorDiffLead {
     return CommitOverviewPicture.Section(layer: built.layer, height: built.height)
   }
 
-  /// 本文を出さない（最後に載せた本文を捨てる）。
   private func noBody() -> CommitOverviewPicture.Section? {
     lastBody = nil
     return nil
@@ -191,7 +183,6 @@ final class CommitOverviewZone: EditorDiffLead {
     redraw()
   }
 
-  /// 相対の時刻を進めて描き直させる。
   private func advance() {
     now = Date()
     redraw()

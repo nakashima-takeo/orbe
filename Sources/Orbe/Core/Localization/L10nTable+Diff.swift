@@ -1,6 +1,5 @@
 import Foundation
 
-/// エディター面の diff（表示できない理由・畳んだ未変更行の帯）の文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let diffTable: [L10nKey: (ja: String, en: String)] = [
     .editorDiffNotText: (

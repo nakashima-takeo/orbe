@@ -4,20 +4,12 @@ import XCTest
 
 @testable import Orbe
 
-/// フックの発火境界（会話の開始・終了は 1 回・入力は親だけ・ツール完了は 1 ツール 1 回・停止は正常完了だけ）、
-/// ツール完了の構造化結果と表示用の内容の受け渡し、
-/// `PermissionRequest` の裁定（自前ツールは対象外・`allow` は 1 回だけ許可・取消と `Allow all` への切替で評価を捨てる）を守る。
-///
-/// 壊れると何が起きるか。監査ログのフックが同じツールを二重に記録する、または取りこぼす。取り消された要求に古い許可が
-/// 適用される。`Allow all` へ切り替えても、フックの評価が終わるまで要求が止まる。codex の読み取り系コマンドで
-/// フックがファイル内容を受け取れない。
 @MainActor
 final class HarnessHookEngineTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
 
   var recordDir: URL { TestScratch.caseDir.appendingPathComponent("events") }
 
-  /// 受け取った標準入力を 1 件 1 ファイルで記録するハンドラ。
   func recordingHooks(_ events: [HarnessHookEvent]) throws -> [HarnessExtensionRuntimeHook] {
     try FileManager.default.createDirectory(at: recordDir, withIntermediateDirectories: true)
     let script = TestScratch.caseDir.appendingPathComponent("record")
@@ -51,7 +43,6 @@ final class HarnessHookEngineTests: OrbeTestCase {
     recorded().filter { $0["hook_event_name"] == .string(event.rawValue) }
   }
 
-  /// 起動済みの記録がそろうのを待ち、遅れて届く発火が無いことも確かめる。
   func awaitRecorded(count: Int, _ message: String) {
     pumpMain(
       until: { self.recorded().filter { !$0.isEmpty }.count >= count }, timeout: Support.timeout,
@@ -104,7 +95,6 @@ final class HarnessHookEngineTests: OrbeTestCase {
     XCTAssertEqual(recorded(.stop).count, 1)
   }
 
-  /// 履歴に残る自前ツールでは発火せず、ほかのツールでは構造化結果と表示用の内容を両方渡す。
   func testPostToolUseSkipsSelfToolsRecordedInHistory() throws {
     let provider = StubHarnessContextProvider()
     provider.hookSource = .fixed(try recordingHooks([.postToolUse]))

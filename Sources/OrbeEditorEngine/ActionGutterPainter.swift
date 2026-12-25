@@ -1,8 +1,6 @@
 import AppKit
 import OrbeEditorCore
 
-/// 操作ガター（`ActionGutter`）を描く共通構造——単一面（`FrameBuilder`）と並列（`StackDecor`）の
-/// 両方が共有し、塗り・左右 1px 罫線・2 スロット固定幾何のボタンを同じ式で積む。
 struct ActionGutterPainter {
   struct Spec {
     let gutter: ActionGutterArrangement
@@ -37,7 +35,6 @@ struct ActionGutterPainter {
   let layout: Layout
   let images: ImageAtlas
 
-  /// 背景塗り・罫線・ボタン箱・ボタンアイコンをそれぞれの層へ積む。
   func paint(
     backgrounds: inout [ShapeInstance], boxes: inout [BoxInstance],
     glyphs: inout [[GlyphInstance]]

@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `Agent` の入力スキーマ（`prompt` だけ必須、`role`・`cli`・`model`・`skill`・`group`・`resume` は任意）の検証。
-///
-/// 壊れると何が起きるか: 不正な `cli`・空の `model` を受け付けて子の起動処理まで進む、`cli`・`model` が子の
-/// 起動へ届かない。
 final class HarnessMCPToolRegistryTests: OrbeTestCase {
   private final class Recorder: @unchecked Sendable {
     var agentInputs: [HarnessAgentInput] = []
@@ -32,7 +28,6 @@ final class HarnessMCPToolRegistryTests: OrbeTestCase {
     .object(["name": .string("Agent"), "arguments": .object(arguments)])
   }
 
-  /// `prompt` だけの新規起動と、`cli`・`model` を含む全引数が子の起動処理へそのまま届く。
   func testAgentAcceptsPromptOnlyAndPassesCLIAndModel() async throws {
     let recorder = Recorder()
     let registry = makeRegistry(recorder: recorder)
@@ -59,7 +54,6 @@ final class HarnessMCPToolRegistryTests: OrbeTestCase {
       ])
   }
 
-  /// 不正な `cli`・空の `model`・未知のキー・`prompt` 欠落は子の起動処理へ届かずツールエラーになる。
   func testAgentRejectsInvalidCLIAndEmptyModel() {
     let recorder = Recorder()
     let registry = makeRegistry(recorder: recorder)

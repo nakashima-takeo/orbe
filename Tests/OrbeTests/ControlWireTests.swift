@@ -3,21 +3,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 制御プロトコル（`control.sock` 上の改行区切り JSON-RPC 2.0）の wire 契約を、socketpair 上の
-/// 実 `Connection` で固定する。ここが測るのはエンベロープの形と不正入力の扱い。
-///
-/// 壊れると、`orb` / MCP ブリッジ / `orbe-report` が読む応答の形が黙って変わる。とくに
-/// **不正入力への応答が消えると、1 行応答を待って読むクライアントはそのままハングする**
-/// （#62）。応答を出さない契約を持つのは `completion_update` / `completion_end` の 2 つだけで、
-/// これが崩れると打鍵ごとに zsh 補完の fd へ行が積み、accept 応答が締切内に読めなくなる。
-///
-/// エラーコードの語彙は `docs/spec/control/api.md` の「エラー」節と 1 対 1 に対応する。
-/// 片方だけ変えたらここが落ちる。
 final class ControlWireTests: OrbeTestCase {
-  /// params に書く workspace の ID（形の正しい 1 つ。Fake は解かない）。
   static let workspace = FakeControlTarget.workspaceId.uuidString
 
-  /// 駆動台。後始末は `tearDown` が持つ（各テストの `defer` に散らさない）。
   private var wire: ControlWire?
 
   override func tearDown() {
@@ -26,28 +14,22 @@ final class ControlWireTests: OrbeTestCase {
     super.tearDown()
   }
 
-  /// Fake target 付きの駆動台を立てる。
   func startWire(target: FakeControlTarget) -> ControlWire {
     let w = ControlWire(target: target)
     wire = w
     return w
   }
 
-  /// target 不在（ウィンドウ未接続）の駆動台を立てる。
   func startWireWithoutTarget() -> ControlWire {
     let w = ControlWire(target: nil)
     wire = w
     return w
   }
 
-  /// 応答のエラーコード。error を持たない応答なら nil。
   func errorCode(_ response: [String: Any]?) -> Int? {
     (response?["error"] as? [String: Any])?["code"] as? Int
   }
 
-  // MARK: - エンベロープ
-
-  /// 成功応答は jsonrpc / id / result の 3 キーで、error を持たない。
   func testSuccessEnvelopeCarriesResultAndNoError() {
     let fake = FakeControlTarget()
     fake.workspaces = [["id": 1, "name": "main"]]
@@ -64,7 +46,6 @@ final class ControlWireTests: OrbeTestCase {
     XCTAssertEqual((result?["workspaces"] as? [[String: Any]])?.count, 1, "result は target の戻りを包む")
   }
 
-  /// 失敗応答は error{code,message} を持ち、result を持たない。
   func testFailureEnvelopeCarriesErrorAndNoResult() {
     let wire = startWire(target: FakeControlTarget())
 
@@ -79,7 +60,6 @@ final class ControlWireTests: OrbeTestCase {
     XCTAssertNotNil(error?["message"] as? String, "error は message を持つ")
   }
 
-  /// id 省略（通知）でも応答は返り、id は null になる（黙殺しない）。
   func testMissingIdStillAnswersWithNullId() {
     let wire = startWire(target: FakeControlTarget())
 
@@ -90,10 +70,6 @@ final class ControlWireTests: OrbeTestCase {
     XCTAssertNotNil(response?["result"], "id が無くても応答は返す")
   }
 
-  // MARK: - method の解決
-
-  /// ウィンドウ未接続でも未知 method は -32601（spec の「未知の method」）。method の認識はウィンドウの
-  /// 有無を見ない。
   func testUnknownMethodIsMethodNotFoundEvenWithoutWindow() {
     let wire = startWireWithoutTarget()
 
@@ -103,9 +79,6 @@ final class ControlWireTests: OrbeTestCase {
     XCTAssertEqual(errorCode(response), -32601, "ウィンドウの有無で未知 method の語彙を変えない")
   }
 
-  // MARK: - target 不在
-
-  /// ウィンドウ未接続（target なし）は -32000 "no window"。
   func testWithoutTargetIsNoWindow() {
     let wire = startWireWithoutTarget()
 
@@ -118,8 +91,6 @@ final class ControlWireTests: OrbeTestCase {
       "message も契約の一部（クライアントが「Orbe 未起動」と区別する）")
   }
 
-  /// target 不在でも `completion_update` / `completion_end` は無応答のまま。応答を書くと
-  /// 打鍵ごとに zsh 補完の fd へ行が積み、accept 応答が 1 秒の締切内に読めなくなる。
   func testCompletionSilentMethodsStaySilentWithoutTarget() {
     let wire = startWireWithoutTarget()
 
@@ -129,13 +100,9 @@ final class ControlWireTests: OrbeTestCase {
     ])
     wire.send(["jsonrpc": "2.0", "id": 18, "method": "completion_end", "params": [:]])
 
-    // barrier の応答が 1 行目に来る＝上の 2 行は 1 バイトも書かせていない。
     wire.barrier()
   }
 
-  // MARK: - 不正入力（#62）
-
-  /// JSON として読めない行は -32700 で、id は null（要求から id を取れない）。
   func testBrokenJsonIsParseError() {
     let wire = startWire(target: FakeControlTarget())
 
@@ -145,14 +112,10 @@ final class ControlWireTests: OrbeTestCase {
     XCTAssertEqual(errorCode(response), -32700, "壊れた JSON は -32700。黙って捨てるとクライアントがハングする")
     XCTAssertTrue(response?["id"] is NSNull, "読めない行から id は取れないので null")
 
-    // 構文は JSON だが、文字列が UTF-8 として読めない。
     wire.sendRaw(Data([0x7B, 0x22, 0x61, 0x22, 0x3A, 0x22, 0xFF, 0xFE, 0x22, 0x7D, 0x0A]))
     XCTAssertEqual(errorCode(wire.nextResponse()), -32700, "不正 UTF-8 は -32700")
   }
 
-  /// 最上位スカラは -32700。`JSONSerialization` は `.fragmentsAllowed` 無しで最上位スカラを
-  /// 受け付けず throw するため、「JSON テキストとして読めない」側に落ちる（実測で確定した挙動）。
-  /// パーサを広げて -32600 に見せる方向へは直さない——受け入れる入力を増やす変更になる。
   func testTopLevelScalarIsParseError() {
     let wire = startWire(target: FakeControlTarget())
 
@@ -161,7 +124,6 @@ final class ControlWireTests: OrbeTestCase {
     XCTAssertEqual(errorCode(wire.nextResponse()), -32700, "最上位スカラは JSON テキストとして読めない扱い")
   }
 
-  /// JSON だがリクエストオブジェクトでない（配列）は -32600。parse error と呼ぶのは嘘になる。
   func testJsonArrayIsInvalidRequest() {
     let wire = startWire(target: FakeControlTarget())
 
@@ -172,7 +134,6 @@ final class ControlWireTests: OrbeTestCase {
     XCTAssertTrue(response?["id"] is NSNull, "配列に id は無いので null")
   }
 
-  /// method を持たないオブジェクトは -32600。id は取れるので返す。
   func testObjectWithoutMethodIsInvalidRequestAndKeepsId() {
     let wire = startWire(target: FakeControlTarget())
 
@@ -183,7 +144,6 @@ final class ControlWireTests: OrbeTestCase {
     XCTAssertEqual(response?["id"] as? Int, 19, "オブジェクトからは id が取れるので返す")
   }
 
-  /// 不正な行の後も接続は生きており、続く有効要求へ応答する（1 行の失敗で接続を畳まない）。
   func testConnectionSurvivesInvalidLine() {
     let wire = startWire(target: FakeControlTarget())
 

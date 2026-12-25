@@ -1,85 +1,55 @@
 import Foundation
 import OrbeJobCore
 
-/// ジョブの実行の、唯一の持ち主。状態（`ActiveJobRuns`）と保存（`JobStore`）を持ち、外からは変えられないようにする。別の所から
-/// 削除や書き換えができると、動いているコマンドを止めずに記録だけが消える。
-///
-/// 何かが起きるたびに、状態を 1 周進める。変わったものをまとめて保存してから、始まったステップを動かし、中断した実行のステップを止める。
 @MainActor
 final class JobRunner {
   enum Phase: Equatable {
-    /// ジョブ DB を開き、前の Orbe が残したプロセスを止めている。
     case preparing
     case ready
     case unavailable(String)
   }
 
-  /// 保存か、時刻の来た起動に失敗した後、やり直すまでの時間。
   static let saveRetryInterval: TimeInterval = 10
 
-  /// このファイルと拡張（`JobRunner+*.swift`）だけで使う。
   let store: JobStore
   let now: () -> Date
   let clock: TimerClock
-  /// 今の Mac のタイムゾーンを読む。
   let readTimeZone: () -> TimeZone
-  /// ワークスペースで使えるロールとスキル。ワークスペースが無ければ nil。
   let extensionCatalog: (UUID) -> HarnessExtensionRuntimeView?
-  /// ワークスペースのフォルダ。ワークスペースが無ければ nil。
   let workspaceFolder: (UUID) -> String?
 
   var phase = Phase.preparing
-  /// アプリの終了を始めた。新しいステップを始めない。
   var isQuitting = false
   var readyWaiters: [() -> Void] = []
   var idleWaiters: [() -> Void] = []
 
   private(set) var runs = ActiveJobRuns()
-  /// 終わっていない実行の、最後に保存した内容。変わった実行は、これと比べて求める。
   private(set) var savedRuns: [UUID: JobRun] = [:]
-  /// 保存できていない、ステップを動かした記録。状態からは求め直せない。
   private var unsavedAttempts: [StepAttemptEvent] = []
-  /// 保存できていない、監視コマンドを動かした記録。
   var unsavedChecks: [WatchCheckEvent] = []
-  /// できごとで起動するきっかけのうち、有効で、ワークスペースがあり、定義とカレンダーを読めるジョブのもの。
   var eventTriggers: [TriggerAddress: EventTrigger] = [:]
-  /// `eventTriggers` を作り直せていない。
   var areEventTriggersOutdated = false
-  /// 保存に失敗し、`runs` が DB より先に進んでいる。
   private(set) var isUnsaved = false
 
-  /// 動かしているコマンドのステップ。
   var commands: [StepAddress: RunningCommand] = [:]
-  /// 動かしている監視コマンド。
   var checks: [TriggerAddress: RunningCheck] = [:]
-  /// `subjob` のステップの時間の上限の予約を、取り消す閉包。
   var subjobTimeouts: [StepAddress: () -> Void] = [:]
-  /// 実行が落ち着くのを待つもの。
   var runWaiters: [UUID: RunWaiter] = [:]
-  /// 起動の内容を決めるスレッド。ログインシェルの PATH を待つことがあるので、同時に始まったコマンドの数だけスレッドを塞がないように、
-  /// 1 本にする。
   let launchQueue = DispatchQueue(label: "dev.orbe.jobs.launch", qos: .userInitiated)
 
-  /// 保存しながら受け付けた、まだ始めていない実行がある。
   private var hasRunsToStart = false
-  /// 保存した後に行うこと。行う間に次の 1 周が始まるので、順に取り出す。
   private var followUps: [() -> Void] = []
   private var isFollowingUp = false
   private var timer: DispatchSourceTimer?
   private var cancelSaveRetry: (() -> Void)?
 
-  /// 予定の計算に使う Mac のタイムゾーン。
   var localTimeZone: TimeZone
-  /// Mac のタイムゾーンが変わった。変わる前のタイムゾーンで今までの予定を評価してから、`localTimeZone` を入れ替える。
   var isTimeZoneOutdated = false
   var timeZoneObserver: NSObjectProtocol?
   var clockObserver: NSObjectProtocol?
-  /// 次に予定を評価する時刻。早すぎる分には、何も起動しないだけで済む。
   var nextEvaluation = Date.distantPast
-  /// 時刻の来た起動に失敗し、やり直しを予約している。
   var cancelLaunchRetry: (() -> Void)?
 
-  /// すぐに返る。操作できるようになるのは、`whenReady` で知らせる。
   init(
     folder: URL? = nil, now: @escaping () -> Date = { Date() }, clock: TimerClock = .uptime,
     localTimeZone: @escaping () -> TimeZone = { .current },
@@ -105,12 +75,7 @@ final class JobRunner {
   }
 }
 
-// MARK: - 1 周
-
 extension JobRunner {
-  /// 操作を 1 周進める。操作できないか、保存できなければ、何も変えずに誤りを投げる。
-  /// 操作の対象は、`change` の中で求める。始めに評価する予定が、実行と予定の回を変えることがある。`change` の 2 つ目の引数には、
-  /// 実行の状態からは求められない、保存するものを加える。
   func perform<T>(
     _ change: (inout ActiveJobRuns, inout JobStateChanges) throws -> T
   ) throws -> T {
@@ -126,21 +91,16 @@ extension JobRunner {
     return result
   }
 
-  /// 操作できる状態にする。保存できていない変化があると、DB の内容が古い。待つ時間の上限を過ぎた実行が残っていると、もう始まらない実行の
-  /// ために、次の起動を見送る。`time` までに時刻の来た起動は、操作より先に行う。後にすると、`cancelPrevious` のジョブで、操作で起動した
-  /// 実行を、それより古い予定が中断する。
   func prepareForOperation(at time: Date) throws {
     try requireReady()
     if isUnsaved || runs.nextWaitDeadline.map({ $0 <= time }) == true { try advanceOrThrow() }
     try launchDue(at: time)
   }
 
-  /// 状態を変えずに 1 周進める。保存できなければ、何も変えずに誤りを投げる。
   func advanceOrThrow() throws {
     follow(try startAndSave(runs, adding: JobStateChanges()))
   }
 
-  /// 起きたことを 1 周進める。保存できなくても状態には反映し、新しいステップを始めずに、時間をおいて保存し直す。
   func advance(
     recording attempts: [StepAttemptEvent] = [], checks: [WatchCheckEvent] = [],
     _ change: (inout ActiveJobRuns) -> Void = { _ in }
@@ -151,7 +111,6 @@ extension JobRunner {
     do {
       follow(try startAndSave(next, adding: JobStateChanges(attempts: attempts, checks: checks)))
     } catch {
-      // DB が使えなくなったときは、`abandon` がすべてを止めている。
       guard phase == .ready else { return }
       NSLog("%@", "[jobs] failed to save runs, retrying: \(error)")
       runs = next
@@ -169,7 +128,6 @@ extension JobRunner {
     }
   }
 
-  /// 始められるステップを始めた状態にして、保存する。`changes` は、`save` と同じ。
   func startAndSave(
     _ changed: ActiveJobRuns, adding changes: JobStateChanges
   ) throws -> [StepAddress] {
@@ -187,8 +145,6 @@ extension JobRunner {
     return started
   }
 
-  /// 実行の状態を変えずに、プロセスを動かした記録を書いてから、`body` を行う。保存できていなかった変化もここで書けたら、止めていた続きを
-  /// 進める。
   func record(_ changes: JobStateChanges, then body: () -> Void) throws {
     let hadUnsaved = isUnsaved
     try save(runs, adding: changes)
@@ -196,10 +152,6 @@ extension JobRunner {
     if hadUnsaved { advance() }
   }
 
-  /// `next` を保存し、今の状態にする。`changes` は、`next` からは求められないもの。その `runs` には、まとめて受け付けた実行と、`next` に
-  /// 入っていない、操作した後も終わったままの実行を渡す。受け付けた実行は、渡した順に番号が付き、`next` の内容で保存する。
-  /// 保存できていなかった変化も書くが、止めていた続きは進めない。終わった実行があれば、その完了で起動する実行も受け付ける。始めるのは、
-  /// 次の 1 周。
   private func save(_ next: ActiveJobRuns, adding changes: JobStateChanges) throws {
     var next = next
     var changes = changes
@@ -226,7 +178,6 @@ extension JobRunner {
     cancelSaveRetry = nil
   }
 
-  /// 呼んだ実行が、呼ばれた実行より先に来るように並べる。同じ実行が 2 つあれば、前の位置に、後の内容で置く。
   private static func callersFirst(_ runs: [JobRun]) -> [JobRun] {
     let latest = Dictionary(runs.map { ($0.id, $0) }) { $1 }
     var placed: Set<UUID> = []
@@ -240,7 +191,6 @@ extension JobRunner {
     return result
   }
 
-  /// 始まったステップを動かし、中断した実行のステップを止め、タイマーを張り直す。
   func follow(_ started: [StepAddress]) {
     followUps += started.map { step in { [weak self] in self?.begin(step) } }
     followUps.append { [weak self] in self?.stopCancelledSteps() }
@@ -258,8 +208,6 @@ extension JobRunner {
     wakeRunWaiters()
   }
 
-  /// 待つ時間の上限と、次に起動するか監視コマンドを動かす時刻の、早い方に合わせる。
-  /// どちらも Mac がスリープしていた間も進むので、壁時計に合わせる。
   func armTimer() {
     timer?.cancel()
     timer = nil
@@ -282,14 +230,12 @@ extension JobRunner {
     for body in waiters { body() }
   }
 
-  /// 記録できなくなったので、すべての実行を止める。記録できないまま動かすと、次の起動で、残ったプロセスを見つけられない。
   func abandon(_ reason: String) {
     discardRuns(reason)
     for step in commands.keys { stop(step) }
     for check in checks.values { stop(check) }
   }
 
-  /// 操作を受け付けず、実行を進めないようにする。動いているコマンドは止めない。
   func discardRuns(_ reason: String) {
     phase = .unavailable(reason)
     runs = ActiveJobRuns()
@@ -310,7 +256,6 @@ extension JobRunner {
 }
 
 extension JobRunner {
-  /// 始まったステップの実行の、動くフォルダを決める。決められない実行のステップは、始めるときに失敗にする。
   private func decideFolder(of id: UUID, in runs: inout ActiveJobRuns) {
     guard let run = runs[id], run.directory == nil else { return }
     let folder: String?
@@ -334,12 +279,10 @@ extension JobRunner {
     }
   }
 
-  /// 操作できるか、使えないかが決まったら呼ぶ。決まっていれば、その場で呼ぶ。
   func whenReady(_ body: @escaping () -> Void) {
     if phase == .preparing { readyWaiters.append(body) } else { body() }
   }
 
-  /// 回収を終えて操作を受け付けるときは、前に終わっていなかった実行を `restored` に渡す。
   func settle(_ settled: Phase, restored: [JobRun] = []) {
     phase = settled
     savedRuns = Dictionary(uniqueKeysWithValues: restored.map { ($0.id, $0) })
@@ -354,7 +297,6 @@ extension JobRunner {
 }
 
 extension ActiveJobRuns {
-  /// 動かした記録（`StepAttemptEvent`）を残すステップか。
   func recordsAttempts(of step: StepAddress) -> Bool {
     if case .command = self[step.run]?.definition.step(step.step).action { true } else { false }
   }

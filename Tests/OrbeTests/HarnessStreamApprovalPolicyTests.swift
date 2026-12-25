@@ -6,10 +6,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 承認ポリシーの次ターン反映（#34）に関する UI 投影境界——
-/// `HarnessStreamEntryMapper.mapApprovalPolicy` の `appliesOnNextTurn` 写像、
-/// `HarnessStreamModel` の `hasUnappliedStrictApprovalDowngrade`（`.live` / `.preview` / 非ライブ）、
-/// および `WindowController` 承認ポリシーポップオーバーへの `hasRunningNextTurnApprovalSession` 伝播を守る。
 @MainActor
 final class HarnessStreamApprovalPolicyTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
@@ -20,8 +16,6 @@ final class HarnessStreamApprovalPolicyTests: OrbeTestCase {
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
   }
 
-  /// `appliesOnNextTurn == true` の切替履歴は `.warning` ドット・次ターン反映注記・詳細案内行へ写像され、
-  /// 対照の `false` は通常 `.done` ドット・通常注記・詳細案内行なしへ写像される。
   func testMapApprovalPolicyAppliesOnNextTurnProjection() throws {
     let context = HarnessStreamEntryMapper.Context(
       isRootSession: true,
@@ -64,10 +58,6 @@ final class HarnessStreamApprovalPolicyTests: OrbeTestCase {
       "対照: appliesOnNextTurn == false では次ターン反映案内行を出さない")
   }
 
-  /// `codex` 進行中ターンでの `.never` → `.ask` 引き下げが `HarnessStreamModel` の
-  /// `hasUnappliedStrictApprovalDowngrade` と `WindowController` 開いているポップオーバーの次ターン反映案内へ投影され、
-  /// ライブ接続下での旧ターン完了による UI 投影解除・開いているポップオーバーのライブ同期、非ライブ化解除、
-  /// および `preview` 経路が一貫投影される。
   func testLiveAndPreviewNextTurnApprovalProjectionAndPaletteNoticePropagation() throws {
     let dir = TestScratch.caseDir
     let readyFlag = dir.appendingPathComponent("ui-nt-ready.flag").path
@@ -126,7 +116,6 @@ final class HarnessStreamApprovalPolicyTests: OrbeTestCase {
       until: { FileManager.default.fileExists(atPath: flags.ready) }, timeout: Support.timeout)
     XCTAssertFalse(stream.hasUnappliedStrictApprovalDowngrade)
 
-    // ポップオーバーを開いたまま .never → .ask 引き下げ → ライブ接続下で警告投影と次ターン反映案内を確認。
     wc.showHarnessApprovalPolicyPalette(for: tab)
     let palette = try XCTUnwrap(wc.model.harnessApprovalPolicyPalette)
     XCTAssertTrue(
@@ -139,7 +128,6 @@ final class HarnessStreamApprovalPolicyTests: OrbeTestCase {
     XCTAssertEqual(palette.state.currentPolicy, .ask, "開いているポップオーバーもライブ追従で現在値を更新する")
     XCTAssertTrue(palette.state.hasRunningNextTurnApprovalSession, "案内を維持する")
 
-    // ポップオーバーを開いたままかつライブ接続のまま旧ターン完了 → UI 投影解除と案内の消滅を検証。
     try Data("1".utf8).write(to: URL(fileURLWithPath: flags.done))
     Support.waitForOutcomes(in: hub, atLeast: 1)
     pumpMain(
@@ -158,7 +146,6 @@ final class HarnessStreamApprovalPolicyTests: OrbeTestCase {
     hub: HarnessHub,
     flags: TurnFlags
   ) throws {
-    // 2 ターン目で未反映警告を立てた状態から非ライブ化し、即 false へ落ちることを検証する。
     try? FileManager.default.removeItem(atPath: flags.ready)
     try? FileManager.default.removeItem(atPath: flags.done)
     let restored = try Support.awaitMain { await hub.setApprovalPolicy(.never) }

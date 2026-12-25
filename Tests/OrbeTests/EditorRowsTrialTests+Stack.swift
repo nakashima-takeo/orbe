@@ -6,9 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 試しの場の並びの型（→ `EditorRowsTrialTests`）。
 extension EditorRowsTrialTests {
-  // MARK: - 並びの型
 
   func stack() throws {
     let shown = try showStack()
@@ -16,8 +14,6 @@ extension EditorRowsTrialTests {
     runShownWindow(for: Double(environment["ORBE_EDITOR_ROWS_SECONDS"] ?? "") ?? 180)
   }
 
-  /// 並びの合成の型: 並びの view の上へ、窓の出来事の配り（`NSWindow.sendEvent`）でマウスのホイールとトラックパッドの
-  /// 指のドラッグとはじき・押下・打鍵を流し、並びが描いた位置・キーの行き先の面・面の文書の本文を確かめる。
   func stackSynthetic() throws {
     let shown = try showStack()
     let (window, stack) = (shown.window, shown.stack)
@@ -57,7 +53,6 @@ extension EditorRowsTrialTests {
     XCTAssertGreaterThan(pane.document.text.length, before, "打鍵はキーの行き先の面の文書に届く")
   }
 
-  /// 並びの描画スレッドが最後に描いたコマの位置。
   private func drawnPosition(_ stack: MetalSurfaceStack) -> SIMD2<Double> {
     let id = stack.place.id
     return RenderThread.shared.performAndWait { $0.place(id)?.drawnPosition ?? SIMD2(-1, -1) }
@@ -88,9 +83,6 @@ extension EditorRowsTrialTests {
     }
   }
 
-  /// 並びの窓を前面に出す。区画は、頭の絵、見出しを持つ面と空きの交互の列、試しの区画、左右の面。面は 200KB の Swift を 9 つに
-  /// 分けた本文で、偶数番目は編集でき、奇数番目は読むだけ。窓の下のボタンで、試しの区画を空きと面で行き来させ、見出しを持つ
-  /// 区画を畳み（見出しだけにする）、左右の面の左の幅を替える。見出しの「畳む」と、境のドラッグ・ダブルクリックも効く。
   private func showStack() throws -> ShownStack {
     let registry = LanguageRegistry(
       queriesRoot: Bundle(for: Self.self).bundleURL.deletingLastPathComponent())
@@ -128,7 +120,6 @@ extension EditorRowsTrialTests {
   }
 }
 
-/// 前面に出した並びの窓と、載せた面。
 @MainActor
 private struct ShownStack {
   let window: NSWindow
@@ -136,7 +127,6 @@ private struct ShownStack {
   let panes: [StackPane]
 }
 
-/// 並びに載せる面と、その文書。
 @MainActor
 private struct StackPane {
   let name: String
@@ -145,8 +135,6 @@ private struct StackPane {
   let editable: Bool
 }
 
-/// 並びの型の区画の列と配置——頭の絵、見出しを持つ 6 枚の面と空きの交互の列、試しの区画（空きか 7 枚目の面）、左右の面
-/// （8・9 枚目）。窓の下のボタンと、見出しの「畳む」と、境のドラッグ・ダブルクリックを受けて置き直す。
 @MainActor
 private final class StackSections: NSObject, SurfaceStackDelegate {
   private let stack: MetalSurfaceStack
@@ -154,7 +142,6 @@ private final class StackSections: NSObject, SurfaceStackDelegate {
   private var headers: [AnyHashable: StackTrialHeader] = [:]
   private var spareShown = false
   private var folded: Set<AnyHashable> = []
-  /// 左右の面の左の幅の、並びの幅に対する比。
   private var ratio: CGFloat = 0.5
   private let lead = StackTrialHeader(title: "並びの試しの場——見出し・絵・面・空き・左右の面", height: 56)
 
@@ -165,7 +152,6 @@ private final class StackSections: NSObject, SurfaceStackDelegate {
     stack.delegate = self
   }
 
-  /// 見出しを持つ区画の id（畳めるもの）。
   private var foldable: [AnyHashable] {
     (0..<6).map { "surface-\($0)" } + ["pair"]
   }
@@ -214,7 +200,6 @@ private final class StackSections: NSObject, SurfaceStackDelegate {
     apply()
   }
 
-  /// 見えている先頭の、見出しを持つ区画を畳む・開く（見出しだけにする）。
   @objc func toggleFirstFold() {
     let visible = Set(stack.visibleSections)
     guard let id = foldable.first(where: visible.contains) else { return }
@@ -227,7 +212,6 @@ private final class StackSections: NSObject, SurfaceStackDelegate {
     if let header = headers[id] { stack.redrawZone(header) }
   }
 
-  /// 左の幅を 30%・50%・70% で巡らせる。
   @objc func cycleLeftWidth() {
     ratio = ratio < 0.4 ? 0.5 : ratio < 0.6 ? 0.7 : 0.3
     apply()
@@ -236,7 +220,6 @@ private final class StackSections: NSObject, SurfaceStackDelegate {
   func stackDidChangeSections(_ stack: any SurfaceStack) {}
   func stackDidChangeKeySurface(_ stack: any SurfaceStack) {}
 
-  /// 境を引いた——並びの幅の 20〜80% に収めて左の幅を置き直す。
   func stackDidReceiveUserInput(_ stack: any SurfaceStack) {}
 
   func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat) {
@@ -251,7 +234,6 @@ private final class StackSections: NSObject, SurfaceStackDelegate {
   }
 }
 
-/// 試しの場の見出しと頭の絵——地の箱と題と、畳める見出しなら右端の押せる「畳む／開く」。
 @MainActor
 private final class StackTrialHeader: SurfaceZone {
   let title: String
@@ -297,8 +279,6 @@ private final class StackTrialHeader: SurfaceZone {
   }
 }
 
-/// 並びの型の窓の中身——並びの view を上に、下に「空きを面に替える」「区画を畳む（見出しだけにする）」「左の幅を替える」を
-/// 置く。並びの幅が変われば、左の幅を比で置き直す。
 @MainActor
 private final class StackTrialView: NSView {
   private let stack: MetalSurfaceStack

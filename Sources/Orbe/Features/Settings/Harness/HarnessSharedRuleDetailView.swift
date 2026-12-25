@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// チーム共有ルール詳細確認面の表示データ。
 struct HarnessSharedRuleDetailModel {
   let entry: HarnessSharedInstructionEntry
   let trustedDigest: String?
@@ -29,7 +28,6 @@ struct HarnessSharedRuleDetailModel {
   var canRevoke: Bool { isConfigAvailable && trustedDigest != nil }
 }
 
-/// チーム共有ルール（`CLAUDE.md` / `AGENTS.md`）の SHA-256 確認・本文プレビュー・信頼操作画面。
 struct HarnessSharedRuleDetailView: View {
   let model: HarnessSharedRuleDetailModel
   let onTrust: () -> Void

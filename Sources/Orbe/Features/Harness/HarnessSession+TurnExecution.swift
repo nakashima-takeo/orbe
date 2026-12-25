@@ -1,8 +1,6 @@
 import Foundation
 
-/// 配信済みターンの実行（上限到達時の自動引き継ぎで同じ論理ターンを続ける）。
 extension HarnessSession {
-  /// 受信箱を 1 回だけ配信して論理ターンを始める（`.delivered` はここでだけ記録する）。
   func runTurn() async {
     guard let host, let conn = connection, !stopped, !host.isClosing else { return }
     let batch = inbox
@@ -29,11 +27,9 @@ extension HarnessSession {
       startedAt: startedAt, startedUptime: turnState.startedUptime, hasProgress: false)
     await executeDeliveredTurn(
       budget, prompt: HarnessMessages.formatTurnPrompt(deliveries), turnState: turnState)
-    // ターンが終わった後に、そのターンのツール呼び出しの待機（モデル候補の取得など）を残さない。
     cancelPendingTurnWork()
   }
 
-  /// 利用者の入力（通常の入力・`/<スキル>`）だけを対象にする。
   private func emitUserPromptSubmitHooks(
     _ deliveries: [HarnessDelivery], host: HarnessSessionHost
   ) {
@@ -52,7 +48,6 @@ extension HarnessSession {
     }
   }
 
-  /// 回復待ちから再開した配信済みターンを、`.delivered` を記録し直さずに続ける。
   func resumeDeliveredTurn(_ budget: ActiveTurnBudget, prompt: String) async {
     guard let host, let conn = connection, !stopped, !host.isClosing else { return }
     let turnState = HarnessTurnState(
@@ -67,7 +62,6 @@ extension HarnessSession {
     cancelPendingTurnWork()
   }
 
-  /// 同じ論理ターンを引き継ぎ先で続けるターン状態（接続が使えなければ `nil`）。
   private func continuedTurnState(_ budget: ActiveTurnBudget) -> HarnessTurnState? {
     guard let conn = connection, process == .ready, !stopped else { return nil }
     return HarnessTurnState(
@@ -77,7 +71,6 @@ extension HarnessSession {
     )
   }
 
-  /// プロンプトを送り、上限到達なら自動引き継ぎの結果に従って同じ論理ターンを続けるか止める。
   private func executeDeliveredTurn(
     _ initialBudget: ActiveTurnBudget,
     prompt initialPrompt: String,
@@ -102,7 +95,6 @@ extension HarnessSession {
         finishTurn(result, host: host)
         return
       }
-      // `agy` の裏取り済み超過は取り直した利用枠が既に反映済み。
       if case .quotaExceeded(let detail) = failure.kind, detail.source == .acpError {
         host.onSessionUsageSignal(
           .quotaExceeded(kind: kind, model: currentModel, detail: detail))
@@ -135,7 +127,6 @@ extension HarnessSession {
     }
   }
 
-  /// 自動引き継ぎを待つ間に会話の終了・中断・隔離の強制失敗が起きていれば、ターンを閉じて `true` を返す。
   private func closeTurnStoppedDuringAutoFallback(
     _ turnState: HarnessTurnState, host: HarnessSessionHost
   ) -> Bool {
@@ -156,7 +147,6 @@ extension HarnessSession {
     return false
   }
 
-  /// 1 回のプロンプト送信。親の計画外終了で会話全体を閉じたときは `nil`。
   private func promptOnce(
     _ prompt: String,
     turnState: HarnessTurnState,
@@ -200,7 +190,6 @@ extension HarnessSession {
     if let forcedFailure = turnState.forcedFailureReason { return .failed(.general(forcedFailure)) }
     if case HarnessACPError.processExited(let reason) = error {
       if isRoot, token == connectionToken, !stopped, !host.isClosing, reason.cause != .requested {
-        // `turn != nil` のまま呼ぶことで同期整理が 1 件の `cancelled(exit)` を確定できる。
         host.onTopSessionExited(reason)
         return nil
       }

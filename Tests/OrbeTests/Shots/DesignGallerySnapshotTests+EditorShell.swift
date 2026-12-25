@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 骨込みのエディター面の gallery。広い幅（左の列 264）と狭い幅 360（左の列の表示幅が本体の最低幅 160 を残す 199 まで切り詰まり、
-/// 上のバーから「⌥ 端末を表示」が消える）。status は git の子プロセス後に届くので、撮る前に揃うまで待つ。
 extension DesignGallerySnapshotTests {
   func renderEditorShellSnapshots(dir: URL) throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -19,9 +17,6 @@ extension DesignGallerySnapshotTests {
       scene.view, size: NSSize(width: 360, height: 480), name: "editor_shell_narrow.png", dir: dir)
   }
 
-  /// 上のバーの部品の姿（`editor_bar_parts`）と、3 つの画面の姿の並びを幅 1100・820・600 で（`editor_bar_<画面>`）。Files の
-  /// 画面のファイル内検索の欄の姿（一致あり・仮の文書つき・一致なし・フォーカスなし・検索語が空）を幅 1100 で
-  /// （`editor_bar_files_find`）。今の文書への操作のボタンの 4 つの名前を、幅 1100 と 640 で（`editor_bar_files_action`）。
   func renderEditorBarSnapshots(dir: URL) throws {
     try writePNG(
       EditorShellFixtures.barParts(), size: NSSize(width: 900, height: 240),
@@ -42,9 +37,6 @@ extension DesignGallerySnapshotTests {
       name: "editor_bar_files_action.png", dir: dir)
   }
 
-  /// 上のバーの右下の置き場——ポップアップだけ（`editor_dock_popup`）・ポップアップと失敗の札 2 枚（`editor_dock_cards`）・
-  /// 色つきの縁（`editor_dock_tinted`）・札だけ（`editor_dock_cards_only`）・高さが足りず、ポップアップが縮む姿
-  /// （`editor_dock_short`。中身は 10 行）・中身が地の外にメニューを並べた姿（`editor_dock_menu`）。
   func renderEditorDockSnapshots(dir: URL) throws {
     let size = NSSize(width: 760, height: 420)
     let plain = EditorShellFixtures.DockPopupOwner(popup: nil)
@@ -73,9 +65,6 @@ extension DesignGallerySnapshotTests {
       name: "editor_dock_short.png", dir: dir)
   }
 
-  /// 開いているファイルの一覧（今の文書・仮の文書・未保存・ディスクが変わった・状態の字あり／なしの行）と、その詳細（仮の
-  /// 文書・普通の文書）、上のバーのボタン（仮の文書——キーの札 ↵ が無い姿（本文・検索の入力欄）とある姿（検索結果の列）・
-  /// 未保存・ディスクが変わった）。
   func renderEditorShellOpenFilesSnapshots(dir: URL) throws {
     let scene = try openFilesScene(size: NSSize(width: 1100, height: 640))
     defer { scene.cleanup() }

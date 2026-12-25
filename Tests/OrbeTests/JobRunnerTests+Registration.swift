@@ -4,14 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// ジョブ・カレンダー・リソースの登録と削除の検査と、ドライラン。
-///
-/// 壊れると何が起きるか: 使うものが無くて起動しないジョブが、登録できたように見える。使われているカレンダーを消すと、使っていたジョブが、
-/// 気づかれないまま起動しなくなる。
 extension JobRunnerTests {
-  // MARK: - 登録
 
-  /// 無いと起動できないものは誤りにする。登録の無いリソースは、容量 1 として動くので、注意にとどめる。
   func testAJobIsRegisteredOnlyWhenEverythingItNeedsExists() throws {
     openRunner()
     let other = UUID()
@@ -51,7 +45,6 @@ extension JobRunnerTests {
     XCTAssertEqual(second.warnings, [])
   }
 
-  /// 空きを待っている実行は、ほかに何も起きなくても始まる。
   func testRaisingACapacityStartsTheRunsWaitingForIt() throws {
     openRunner()
     let gate = try CommandGate()
@@ -74,9 +67,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try stored(XCTUnwrap(waiting["gpu"])).status, .running, "読み込みで加えた容量")
   }
 
-  // MARK: - ドライラン
-
-  /// 予定は、期間を区切って求めるので、区切りをまたいでも、抜けも重なりも無いこと。登録済みのジョブに加えた操作は反映しない。
   func testADryRunListsEveryStartOnceUpToTheLimitWithoutRegistering() throws {
     let now = JobStoreTests.hours(0)
     openRunner { now }
@@ -108,9 +98,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try listed().map(\.run), before.1)
   }
 
-  // MARK: - 削除
-
-  /// 拒否したときは、動いている実行も止めない。
   func testThingsInUseAreNotDeletedUntilNothingUsesThem() throws {
     openRunner()
     let gate = try CommandGate()
@@ -159,7 +146,6 @@ extension JobRunnerTests {
     for (_, delete) in deletions { XCTAssertTrue(try delete()) }
   }
 
-  /// 画面からワークスペースを削除する前の確認に出す件数。DB から求められないと 0 になり、確認が出ないまま、すべて消える。
   func testEveryJobThatRemovingAWorkspaceDeletesIsCounted() throws {
     openRunner()
     let other = UUID()

@@ -3,11 +3,6 @@
   import OrbeEditorCore
   import SwiftUI
 
-  /// コードビューの gallery / flow fixture。凍結したコードの断片（行頭オフセットの索引を書いた Swift）を渡された置き場の
-  /// git リポジトリにコミットし、作業ツリーで行の挿入・書き換え・削除・行末スペースを起こしてから開く——追加＝青・
-  /// 変更＝黄・削除＝オレンジの三角、丸点が 1 枚に写る。中身が動く生きたファイルは写さない
-  /// （絵が安定しない）。baseline は git の子プロセス後に、色とハンクは文書の裏の仕事の後に届くので、撮る側は `isReady`
-  /// を待つ。
   enum EditorCodeFixtures {
     static let sample = """
       import Foundation
@@ -52,7 +47,6 @@
 
       """
 
-    /// タブでインデントした断片（Go）。タブの幅と、長い行の続きの段が行頭のタブの幅だけ字下げされる姿を flow が撮る。
     static let tabbed = """
       package main
 
@@ -71,13 +65,10 @@
 
       """
 
-    /// 俯瞰がスライドする長さの文書（断片を型名を変えて 8 つ並べたもの。480px の列では 1 画面に収まらない）。
     static let long = (1...8).map {
       sample.replacingOccurrences(of: "LineIndex", with: "LineIndex\($0)")
     }.joined(separator: "\n")
 
-    /// 長い文書に作業ツリーで起こす変更: 4 つ目の型名を書き換える（変更）、各 `lineCount` の下に 1 行足す
-    /// （追加。文書全体に散る）。
     static var longEdited: String {
       long
         .replacingOccurrences(of: "struct LineIndex4:", with: "struct LineIndex4Modified:")
@@ -90,8 +81,6 @@
             """)
     }
 
-    /// コミット済みの断片に作業ツリーで起こす変更: `starts` の下の空行を消す（削除）、`lineCount` の下に 2 行
-    /// 足す（追加）、`point` の 2 行を書き換える（変更。1 行は行末にスペース 2 つ＝丸点）。
     static var edited: String {
       sample
         .replacingOccurrences(
@@ -118,7 +107,6 @@
     @MainActor final class Scene {
       let group: TabGroup
       let document: EditorDocument
-      /// fixture のリポジトリ（置き場の下。消すのは置き場の持ち主）。
       let directory: URL
       var pane: EditorPaneView { group.view.editor }
 
@@ -128,10 +116,8 @@
         self.directory = directory
       }
 
-      /// index 版が届き、裏の仕事（色・ハンク）が追いついて印が揃った。
       var isReady: Bool { document.baseline != nil && document.waitUntilCaughtUp(timeout: 0) }
 
-      /// 撮る view（pane をそのまま載せる）。
       var view: some View { CodePane(pane: pane) }
 
       func cleanup() {
@@ -139,7 +125,6 @@
       }
     }
 
-    /// リポジトリは `place` の下に作る。git が失敗すれば投げる（→ `FixtureGit`）。
     @MainActor static func scene(queriesRoot: URL, in place: URL) throws -> Scene {
       let dir = place.appendingPathComponent(
         "orbe-editor-code-\(UUID().uuidString)", isDirectory: true)
@@ -179,7 +164,6 @@
       queriesRoot: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().appendingPathComponent(".build/debug"),
-      // Xcode の preview はテストの外で走り、作業ディレクトリを配るハーネスが無い。
       // swiftlint:disable:next test_scratch_harness
       in: FileManager.default.temporaryDirectory
     ))?.view.frame(width: 1000, height: 480)

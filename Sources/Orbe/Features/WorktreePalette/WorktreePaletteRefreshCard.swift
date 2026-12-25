@@ -1,11 +1,5 @@
 import SwiftUI
 
-/// worktree パレットのカードの最新化の中身（ヘッダ中身・右ペインの 2 行・フッター）。コンテナは `WorktreePaletteCard` が持つ。
-///
-/// 選択・最新化中・作成中・失敗は**同じ 2 行の別の時点**で、失敗した「最新化して作成」だけが掃除の
-/// 一部失敗の行と同じ部品（✕・danger 面・再試行）を着る。git の生の出力は載せず理由だけを言う。
-
-/// 最新化のヘッダ中身。名前＋遅れ（失敗時は理由）の一文が説明を兼ねる（本文は 2 行しか無い）。
 struct WorktreePaletteRefreshHeader: View {
   @Bindable var model: WorktreePaletteRefreshModel
   @Environment(\.localization) private var l10n
@@ -64,7 +58,6 @@ struct WorktreePaletteRefreshHeader: View {
   }
 }
 
-/// 最新化の本文（右ペインに上詰め）。見出し 1 本＋ 2 行。
 struct WorktreePaletteRefreshList: View {
   @Bindable var model: WorktreePaletteRefreshModel
   let onConfirm: (WorktreePaletteStaleChoice) -> Void
@@ -90,13 +83,10 @@ struct WorktreePaletteRefreshList: View {
   }
 }
 
-/// 最新化の 1 行。レイアウトは一覧の行と同一（gap 8・padding 5×10・radius 8）。
 struct WorktreePaletteRefreshRow: View {
   @Bindable var model: WorktreePaletteRefreshModel
   let choice: WorktreePaletteStaleChoice
-  /// 行タップ＝決定（一覧の行と同じ）。
   let onTap: () -> Void
-  /// ホバー開始＝選択の追従（決定は走らない）。効くかどうかは入力モダリティが握る（→ `ModalSelection`）。
   let onHoverEnter: () -> Void
   @Environment(\.localization) private var l10n
   @Environment(\.chromeFontResolver) private var fontResolver
@@ -139,7 +129,6 @@ struct WorktreePaletteRefreshRow: View {
     return failure != nil ? CleanTone.danger.fill : .clear
   }
 
-  /// 行頭 14 幅: 行 0 は ↓（失敗時 ✕）、行 1 は Local branch のグリフ。
   @ViewBuilder private var glyph: some View {
     switch choice {
     case .refreshed where failure != nil:
@@ -166,7 +155,6 @@ struct WorktreePaletteRefreshRow: View {
     }
   }
 
-  /// 失敗した行 0 の右端: 同期ピル＋再試行。通常時の右端は空（既定行は初期選択で伝わる）。
   private var trailing: some View {
     HStack(spacing: Theme.Space.tick) {
       WorktreePaletteSyncPills(sync: model.sync)
@@ -177,11 +165,8 @@ struct WorktreePaletteRefreshRow: View {
   }
 }
 
-/// 最新化のフッター。相だけで分岐する——最新化中と作成中は一覧の作成中と同じ busy 部品で、
-/// 選択・失敗はカーソル行連動の実行説明（前置句だけが 2 択の側を言う）＋キーヒント。
 struct WorktreePaletteRefreshFooter: View {
   @Bindable var model: WorktreePaletteRefreshModel
-  /// 選択中の起動先名（⇥ は効かないので画面の間は変わらない）。
   let targetName: String
   @Environment(\.localization) private var l10n
 

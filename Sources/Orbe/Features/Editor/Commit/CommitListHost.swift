@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// コミット一覧の列を SwiftUI に載せる共通の器。1 分ごとに相対時刻を描き直し、言語変更も同期する。
-/// Changes のグラフタブと PR のコミットタブで共用する。
 struct CommitListHost: View {
   let list: RowList<CommitListSource>
   let model: CommitTreeModel

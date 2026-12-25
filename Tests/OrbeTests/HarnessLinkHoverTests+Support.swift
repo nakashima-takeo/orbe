@@ -11,7 +11,6 @@ extension HarnessMarkdownLink {
   }
 }
 
-/// `HarnessLinkHoverTests` 全体で共有するマウント・フィクスチャ・ヒット矩形・イベント補助。
 extension HarnessLinkHoverTests {
   struct HostedStreamFixture {
     let window: OrbeWindowFake

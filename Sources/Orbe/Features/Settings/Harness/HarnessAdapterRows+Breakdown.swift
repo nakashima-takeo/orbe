@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// ACP アダプタ CLI 詳細面の内訳・手動案内行とカスタムコマンド編集の chrome 構築補助。
 @MainActor
 extension HarnessAdapterRows {
   static func buildCommandEditorSegments(

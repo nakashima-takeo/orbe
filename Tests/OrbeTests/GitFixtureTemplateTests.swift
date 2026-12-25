@@ -3,16 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 git のリポジトリの足場（`GitFixtureTemplate` と、それを複製する `TempGitRepo`）の契約。
-///
-/// 壊れると何が起きるか: 複製が、index と作業ツリーの食い違ったまま始まり、git で組んだ直後とは違う状態でテストが走る。
-/// 素の `git status` が index を書き換えるかどうかがテストの実行の順序と時刻で変わり、ファイル監視に届く通知の数が揺れる。
-/// あるテストの書き込みがテンプレートに残り、後のテストが別の中身のリポジトリを受け取る。
 final class GitFixtureTemplateTests: OrbeTestCase {
-  /// 複製は、作られた時刻に依らず同じ状態で始まる: index が覚えているファイルの情報が複製の作業ツリーと一致し
-  /// （`git diff-files` は index を読み直さずに比べるので、食い違えば追跡ファイルを出力する）、素の `git status` が
-  /// `.git/index` を書き換えない。確かめるのは、racy git の窓がいちばん効く場合: テンプレートを作った直後の複製で、
-  /// 組み方がファイルの時刻を未来へずらした場合（index を書いた時刻より後に変わったファイルとして、git は毎回読み直す）。
   func testCopyStartsWithItsIndexMatchingTheWorkingTreeEvenRightAfterTheTemplateIsBuilt() throws {
     let template = GitFixtureTemplate(name: "orbe-racy-check") { url in
       try GitFixtureTemplate.git(["init", "-q", "-b", "main"], in: url.path)
@@ -36,7 +27,6 @@ final class GitFixtureTemplateTests: OrbeTestCase {
     XCTAssertEqual(try indexFile(index), before, "素の git status が index を書き換えた")
   }
 
-  /// 複製を書き換えても（コミットの追加・ファイルの削除・設定の変更）、後から作った複製は元の中身のまま。
   func testRewritingACopyLeavesLaterCopiesAsTheyWere() throws {
     let first = try TempGitRepo()
     let initial = first.head()
@@ -55,8 +45,6 @@ final class GitFixtureTemplateTests: OrbeTestCase {
     XCTAssertEqual(second.git(["config", "user.name"]).stdoutText, "t\n")
   }
 
-  /// テンプレートは書き換えられない: origin を向け直していない複製の clone からの push は、テンプレートの origin に
-  /// 書けずに失敗する（書ければ、後のテストの複製に黙って漏れる）。向け直した後は、複製の中の origin に届く。
   func testCloneInACopyCannotPushToTheTemplateButCanAfterRedirectingOrigin() throws {
     let template = GitFixtureTemplate(name: "orbe-template-check") { url in
       let origin = url.appendingPathComponent("origin.git").path
@@ -86,11 +74,8 @@ final class GitFixtureTemplateTests: OrbeTestCase {
       "複製の中の origin に届く")
   }
 
-  // MARK: - ヘルパ
-
   private static let identity = ["-c", "user.email=t@example.com", "-c", "user.name=t"]
 
-  /// index の中身と実体（git は書き換えるとき、別のファイルを作って置き換える）。
   private func indexFile(_ url: URL) throws -> IndexFile {
     let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
     return IndexFile(

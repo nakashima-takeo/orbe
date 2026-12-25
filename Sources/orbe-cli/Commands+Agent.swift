@@ -1,10 +1,5 @@
 import Foundation
 
-// `orb agent <サブコマンド>` の実装と usage。`runAgent` が argv[2] を手書きでディスパッチし、
-// 各サブコマンドは -> Never で終端して exit で終了コードを返す。
-
-// MARK: - usage
-
 let agentUsageLines = [
   "orb agent list [--workspace <id|current>] [--json]",
   "orb agent spawn [<agent>] [--text <text> | --stdin] [--workspace <id|current>] [--dir <path>]"
@@ -56,8 +51,6 @@ let agentUsage = """
   with -32000 and nothing is sent. --text / --stdin follow `orb tab send`.
   """
 
-// MARK: - サブコマンド
-
 func runAgent(_ args: [String]) -> Never {
   let rest = Array(args.dropFirst())
   switch args.first {
@@ -77,7 +70,6 @@ func runAgent(_ args: [String]) -> Never {
   }
 }
 
-/// 対象 workspace で利用可能なエージェントを列挙する。利用可能ゼロはエラーにしない（空配列を返す契約）。
 private func agentList(_ rest: [String]) -> Never {
   if hasHelp(rest) {
     print(agentUsage)
@@ -106,7 +98,6 @@ private func agentList(_ rest: [String]) -> Never {
   exit(0)
 }
 
-/// `--text` の値の席は help より先に抜き取る（`agent prompt` と同じ理由）。
 private func agentSpawn(_ rest: [String]) -> Never {
   var args = rest
   let text = takeOption(&args, "--text", requires: "a value (use --stdin for text starting with -)")
@@ -129,8 +120,6 @@ private func agentSpawn(_ rest: [String]) -> Never {
   report(callOrExit("spawn_agent", params), verb: "spawned")
 }
 
-/// 既存セッションを再開する。不正な session ID（`a;rm -rf /` 等）は control が -32602 で弾く
-/// ——CLI は文字集合を複製しない。
 private func agentResume(_ rest: [String]) -> Never {
   if hasHelp(rest) {
     print(agentUsage)
@@ -149,8 +138,6 @@ private func agentResume(_ rest: [String]) -> Never {
   report(callOrExit("resume_agent", params), verb: "resumed")
 }
 
-/// `spawn_agent` / `resume_agent` の共通応答（`{tabId, workspaceId, agent, ready, …}`）を出す。
-/// 時間切れでも spawn は成功しているので人間向けの行は出し、理由は stderr へ（exit 124）。
 private func report(_ result: Any, verb: String) -> Never {
   let d = result as? [String: Any]
   let timedOut = d?["timedOut"] as? Bool == true
@@ -170,8 +157,6 @@ private func report(_ result: Any, verb: String) -> Never {
   exit(timedOut ? 124 : 0)
 }
 
-/// エージェントへ問うて止まるまで待つ。`<tab>` は必須（自タブへ問う形は無意味なので `ORBE_TAB`
-/// に落ちない）。help は値の席を抜き取った後に見る（`tab send` と同じ理由）。
 private func agentPrompt(_ rest: [String]) -> Never {
   var args = rest
   let text = takeOption(&args, "--text", requires: "a value (use --stdin for text starting with -)")

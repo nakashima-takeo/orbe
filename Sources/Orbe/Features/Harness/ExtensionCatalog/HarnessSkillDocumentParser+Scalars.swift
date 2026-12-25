@@ -1,6 +1,5 @@
 import Foundation
 
-/// YAML 1.2 の単一行スカラー（平文・単一引用符・二重引用符）。平文はコアスキーマで null・真偽値・数値を判別する。
 extension HarnessSkillDocumentParser {
   private static let disallowedPlainStarts: Set<UnicodeScalar> = [
     "&", "*", "!", "{", "[", "@", "`", "%", "?", ",", "}", "]", "|", ">", "\"", "'",
@@ -25,7 +24,6 @@ extension HarnessSkillDocumentParser {
     return tail.isEmpty || tail.first == "#"
   }
 
-  /// 値の後ろには空白に続くコメントだけを許す。
   static func verifyTrailingComment(_ rest: ScalarSlice, lineNumber: Int) throws {
     var sawSpace = false
     for scalar in rest {

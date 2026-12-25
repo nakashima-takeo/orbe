@@ -1,14 +1,12 @@
 import Foundation
 
 extension JobSchedule {
-  /// `start` より後、`end` 以前の予定日時（昇順・重複なし）。`localTimeZone` は、カレンダーにタイムゾーンの指定が無いときに使う。
   public func occurrences(
     after start: Date, through end: Date, calendar: JobCalendar, localTimeZone: TimeZone
   ) -> [Date] {
     guard start < end else { return [] }
     let clock = OperatingClock(calendar, localTimeZone: localTimeZone)
     let planner = OccurrencePlanner(rule: rule, calendar: calendar, clock: clock)
-    // 存在しない時刻の回は次の運用日へずれ込むことがあるので、前後に 1 日広げて日時で絞る。
     let firstDay = clock.operatingDay(containing: start).advanced(by: -1)
     let lastDay = clock.operatingDay(containing: end).advanced(by: 1)
     let instants = (firstDay...lastDay).lazy.flatMap(planner.starts(on:))
@@ -17,20 +15,17 @@ extension JobSchedule {
   }
 }
 
-/// 運用日ごとに、そこで起動する回を求める。
 private struct OccurrencePlanner {
   let calendar: JobCalendar
   let clock: OperatingClock
   private let source: Source
 
-  /// 日付の規則は、月・日・曜日・時刻の「すべて一致」の形に揃える。
   private enum Source {
     case businessDays(JobSchedule.BusinessDays, [TimeOfDay])
     case pattern(DatePattern, JobSchedule.ClosedDayPolicy)
     case interval(TimeInterval, from: Date, JobSchedule.ClosedDayPolicy)
   }
 
-  /// 振替先を探す日数。
   private static let shiftLimit = 31
 
   init(rule: JobSchedule.Rule, calendar: JobCalendar, clock: OperatingClock) {
@@ -45,7 +40,6 @@ private struct OccurrencePlanner {
       }
   }
 
-  /// 運用日 `day` に起動する回。`day` 自身の回と、`day` へ振り替わる休業日の回。
   func starts(on day: CivilDate) -> [Date] {
     switch source {
     case .businessDays(let businessDays, let times):
@@ -58,14 +52,12 @@ private struct OccurrencePlanner {
     case .interval(let step, let origin, let policy):
       return originalDays(settlingOn: day, policy).flatMap { originalDay in
         let instants = instants(every: step, from: origin, on: originalDay)
-        // `day` 自身の回は時刻から組み立て直さない。夏時間で 2 度来る時刻の 2 度目が失われるため。
         return originalDay == day
           ? instants : instants.map { clock.instant(on: day, at: clock.timeOfDay(of: $0)) }
       }
     }
   }
 
-  /// `day` に起動する回の、元の運用日。
   private func originalDays(
     settlingOn day: CivilDate, _ policy: JobSchedule.ClosedDayPolicy
   ) -> [CivilDate] {
@@ -106,7 +98,6 @@ private struct OccurrencePlanner {
   }
 }
 
-/// 毎週・毎月・cron の規則を、暦の月・日・曜日と時刻の「すべて一致」に直したもの。
 private struct DatePattern {
   private var months = Set(1...12)
   private var days = Set(1...31)

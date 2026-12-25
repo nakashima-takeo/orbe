@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 従量課金枠の分離と、1 モデルに効く全枠の積で見た上限到達の判定。
 extension HarnessUsageDecodeTests {
   private func normalize(_ kind: HarnessAgentKind, _ text: String) throws
     -> HarnessQuotaNormalizationResult
@@ -13,7 +12,6 @@ extension HarnessUsageDecodeTests {
     return HarnessQuotaNormalizationResult(acpStatus: status, kind: kind)
   }
 
-  /// `claude` の `extra_usage` は定額枠に混ぜず従量課金枠として持ち、使用額が上限額に達したら使い切りとみなす。
   func testClaudeExtraUsageIsKeptAsOverageApartFromPlan() throws {
     let result = try normalize(
       .claude,
@@ -31,8 +29,6 @@ extension HarnessUsageDecodeTests {
     XCTAssertEqual(overage.meters.first?.unit, "USD")
   }
 
-  /// `codex` の `credits` は、メーターの無い利用可能を無制限として使える扱いにし、残高 0 は使い切りとみなす。
-  /// クレジットだけの応答も利用枠ありとして扱う。
   func testCodexCreditsUnlimitedAndZeroBalance() throws {
     let unlimited = try normalize(
       .codex, #"{"pools":[{"poolId":"credits","state":"available","meters":[]}]}"#)
@@ -49,8 +45,6 @@ extension HarnessUsageDecodeTests {
     XCTAssertEqual(empty.overage?.isUnlimited, false)
   }
 
-  /// `claude` のモデルには基本枠とそのモデル専用の週間枠の両方が効き、どちらかが上限なら上限到達とする。
-  /// 他モデル専用の枠は効かない。回復時刻は上限中の全ウィンドウが解ける時刻で、1 つでも不明なら不明とする。
   func testExhaustionSummaryCombinesAllPoolsOfTheModel() {
     let base = Date(timeIntervalSince1970: 1_800_000_000)
     func window(_ used: Double, resetsAt: Date?) -> HarnessQuotaWindow? {

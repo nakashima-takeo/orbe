@@ -1,21 +1,12 @@
 import Foundation
 
-/// エージェントセッションの同一性（command + sessionId）の寿命イベント。`agent-sessions.jsonl` の
-/// 1 行と同じ形で、Orbe 本体（書き手）と `orb` CLI（読み手）が共有する。
-///
-/// wire 形は平坦な JSON で `origin` / `reason` / `title` は closed のときだけ現れる。型では直和 `Kind` で
-/// 持ち、opened に origin や title が付いた値を作れないようにする（そういう行は復号エラー＝読み飛ばし対象）。
 public struct SessionEvent: Codable, Equatable {
-  /// 同一性の終わり方。`agent` / `unresolved` はタブの中で決まり、残る 3 値はタブが store から
-  /// 外れた経路（`TabCloseOrigin`）の写し。
   public enum CloseOrigin: String, Codable {
     case agent, gesture, process, controlAPI, unresolved
   }
 
   public enum Kind: Equatable {
     case opened
-    /// `title` は閉じた時点のタブの表示タイトル（タブバーに出ていたもの）。同一性の属性ではなく閉じた
-    /// 時点のスナップショットで、途中の変化は追わない。空なら nil。
     case closed(origin: CloseOrigin, reason: String?, title: String?)
   }
 
@@ -45,8 +36,6 @@ public struct SessionEvent: Codable, Equatable {
   public let cwd: String
   public let agent: Agent
 
-  /// `ts` は wire の精度（ミリ秒）に丸め、closed の空の `reason` / `title` は nil に正規化して持つ——
-  /// 書いた値と読み戻した値が等しいことを型の構築で保証する。
   public init(ts: Date, kind: Kind, workspace: Workspace, cwd: String, agent: Agent) {
     self.ts = Self.parseISO8601(Self.iso8601(ts)) ?? ts
     self.kind = Self.normalized(kind)
@@ -57,19 +46,16 @@ public struct SessionEvent: Codable, Equatable {
 
   public var sessionId: String { agent.sessionId }
 
-  /// closed のときだけ非 nil。
   public var closeOrigin: CloseOrigin? {
     if case .closed(let origin, _, _) = kind { return origin }
     return nil
   }
 
-  /// closed の `reason`（無ければ nil）。
   public var closeReason: String? {
     if case .closed(_, let reason, _) = kind { return reason }
     return nil
   }
 
-  /// closed の閉じた時点のタブタイトル（無ければ nil）。
   public var closeTitle: String? {
     if case .closed(_, _, let title) = kind { return title }
     return nil
@@ -87,8 +73,6 @@ public struct SessionEvent: Codable, Equatable {
   private static func nonEmpty(_ s: String?) -> String? {
     s.flatMap { $0.isEmpty ? nil : $0 }
   }
-
-  // MARK: - wire 形
 
   private enum CodingKeys: String, CodingKey {
     case ts, event, workspace, cwd, agent, origin, reason, title
@@ -141,8 +125,6 @@ public struct SessionEvent: Codable, Equatable {
     }
   }
 
-  // MARK: - 時刻（UTC ISO 8601・ミリ秒・Z）
-
   private static let fractional: ISO8601DateFormatter = {
     let f = ISO8601DateFormatter()
     f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -157,12 +139,10 @@ public struct SessionEvent: Codable, Equatable {
     return f
   }()
 
-  /// wire の時刻文字列（`2026-09-06T10:32:37.123Z`）。CLI の相対時刻の解決・群の `at` もこれで書く。
   public static func iso8601(_ date: Date) -> String {
     fractional.string(from: date)
   }
 
-  /// 小数秒あり・なしの両方を受理する。解けなければ nil。
   public static func parseISO8601(_ s: String) -> Date? {
     fractional.date(from: s) ?? whole.date(from: s)
   }

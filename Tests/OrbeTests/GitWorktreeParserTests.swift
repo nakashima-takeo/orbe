@@ -2,7 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// WorktreeParser（porcelain -z）と BranchParser（for-each-ref）のフィクスチャテスト。
 final class GitWorktreeParserTests: OrbeTestCase {
 
   func testWorktreePorcelain() {
@@ -32,7 +31,6 @@ final class GitWorktreeParserTests: OrbeTestCase {
     XCTAssertNil(worktrees[0].branch)
   }
 
-  /// worktree の掃除が読む 2 行（`prunable` は実体が消えている・`locked` は理由が付かないこともある）。
   func testWorktreePrunableAndLocked() {
     let input =
       "worktree /Users/x/github/orbe\0"
@@ -96,7 +94,6 @@ final class GitWorktreeParserTests: OrbeTestCase {
     XCTAssertEqual(branches[0].relativeDate, "taro · 3h前", "author · 相対日時")
   }
 
-  /// 除外するのは `<remote>/HEAD` だけ。`HEAD` で終わる実ブランチ（`origin/feat/HEAD`）は一覧に残る。
   func testRemoteBranchEndingInHEADBelowTheRemoteIsKept() {
     let input =
       "origin/HEAD\03h前\0taro\n"

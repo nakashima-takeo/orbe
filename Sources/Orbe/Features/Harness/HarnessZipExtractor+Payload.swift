@@ -9,7 +9,6 @@ extension HarnessZipExtractor {
     let produced: Int
   }
 
-  /// Pass 2・Pass 3 共用の Local File Header 検証＋展開＋CRC-32＋合算サイズ上限検証ヘルパ。
   static func readValidatedPayload(
     entry: HarnessZipArchive.Entry,
     context: Context,

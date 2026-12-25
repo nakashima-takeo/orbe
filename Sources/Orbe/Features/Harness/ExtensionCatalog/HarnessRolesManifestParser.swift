@@ -1,7 +1,5 @@
 import Foundation
 
-/// `roles.json`（`{ "<役割名>": { "description", "instructions" | "instructionsFile" } }`）パーサ。
-/// 役割ごとに隔離して検証し、不正な役割だけを除外する。`instructionsFile` はパッケージ境界内から読み込む。
 enum HarnessRolesManifestParser {
   struct Section: Equatable, Sendable {
     var roles: [HarnessExtensionRole] = []
@@ -39,7 +37,6 @@ enum HarnessRolesManifestParser {
     var hasError: Bool { diagnostics.contains { $0.severity == .error } }
   }
 
-  /// トップレベルが壊れている場合は役割 0 件の不完全セクションを返す。予算が尽きた役割以降は読み込まない。
   static func parse(
     data: Data, context: Context, budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> Section {
@@ -195,7 +192,6 @@ enum HarnessRolesManifestParser {
     return .success(normalized.isEmpty ? nil : normalized)
   }
 
-  /// 先頭 `/` を禁じ、最終成分が小文字 `.md` で終わる（`.md` 単体を除く）相対パスだけを受理する。
   private static func validateInstructionsFile(
     _ value: HarnessJSONValue
   ) -> Result<String, HarnessExtensionDiagnostic> {

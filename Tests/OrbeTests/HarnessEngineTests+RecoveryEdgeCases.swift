@@ -4,13 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 再接続失敗時の最終発言分離・再接続中キャンセルと非制御受信箱保持・
-/// 重複 `session/cancel` 抑止・`open()` キャンセル・保存会話構造検証・
-/// 役割 `identity` 一致検証・再開時 `clearClosure` 再試行を守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// 休止子の再接続失敗では前回ターンの `finalMessage()` が `childFailed` へ混入しない。
   func testReconnectFailureExcludesPreviousFinalMessage() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
@@ -52,10 +48,7 @@ extension HarnessEngineTests {
     XCTAssertFalse(failed.shown.contains("old-secret"), "前回ターンの最終発言が混入しない")
   }
 
-  /// `interrupt()` は再接続中の子をキャンセルして回収し、連続呼び出しで `session/cancel` を重複送信しない。
-  /// 既存子の再接続失敗時は非制御受信箱（`.userAnswer`）を保持する。
   func testInterruptCancelsReconnectingChildDedupsCancelAndPreservesUserAnswerOnFailure() throws {
-    // (1) 再接続中子の interrupt キャンセル（実プロセス起動を待って process == .connecting 到達を保証）。
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(identity: .init(name: "worker", source: .user)))
@@ -112,7 +105,6 @@ extension HarnessEngineTests {
         if case .connected(let info) = $0 { info.resumed } else { false }
       }, "キャンセルされた再接続で .connected(resumed: true) を残さない")
 
-    // (2) 待機中子のクラッシュ後、userAnswer 到着での再接続失敗でも非制御受信箱を保持する。
     try assertReconnectFailurePreservesUserAnswer(provider: provider, store: store)
     try assertConsecutiveInterruptsSendSingleCancel()
   }
@@ -180,8 +172,6 @@ extension HarnessEngineTests {
       }, "既存子の再接続失敗時は非制御受信箱 (.userAnswer) を保持する")
   }
 
-  /// `open()` 中の `Task.cancel()` はプロセス回収後に `CancellationError` で復帰して `.starting` を解除し、
-  /// `openResumed` は自己親・`seq` 非昇順・`resolveRoleForResume` の `identity` 不一致を拒否する。
   func testOpenCancellationReapsProcessAndRejectsInvalidSavedOrMismatchedRoleIdentity() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -245,8 +235,6 @@ extension HarnessEngineTests {
     }
   }
 
-  /// 再開直後の初回 `syncConversation` が失敗しても `pendingClearClosure` が残り、
-  /// 次回同期成功で `closed_at` が解除される。
   func testResumeClearClosureRetriesAfterInitialSyncFailure() throws {
     guard case .opened(let opened) = HarnessConversationPersistence.open() else {
       return XCTFail("初期オープンに失敗")
@@ -341,7 +329,6 @@ extension HarnessEngineTests {
       }, timeout: Support.timeout)
     try Data("1".utf8).write(to: URL(fileURLWithPath: allowDone))
     Support.waitForOutcomes(in: hub, atLeast: 1)
-    // session/cancel と後続 prompt は単一 ioQueue → stdin → 単一スレッド読込の FIFO（経路変更時に要再確認）。
     hub.submitHuman("barrier")
     Support.waitForOutcomes(in: hub, atLeast: 2)
     XCTAssertEqual(

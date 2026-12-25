@@ -6,11 +6,6 @@ import XCTest
 
 private typealias Support = HarnessEngineTestSupport
 
-/// ターン実行中の利用枠上限到達の検知。
-///
-/// 壊れると何が起きるか: `-32003` で止まった CLI が使える扱いのまま次の判定に選ばれ続ける。`agy` の警告を
-/// 見逃して上限到達を反映できない、または裏取りなしに通常の完了を上限到達と誤判定する。裏取りの待機が中断で
-/// 解けず、中断した会話が止まったままになる。
 extension HarnessUsageEngineTests {
   private func lastOutcome(_ hub: HarnessHub) -> HarnessTurnOutcome? {
     hub.entries(forSession: "s1").compactMap { entry -> HarnessTurnOutcome? in
@@ -27,8 +22,6 @@ extension HarnessUsageEngineTests {
     return hub
   }
 
-  /// `-32003` で終わったターンは失敗として確定し、`error.data` の枠・リセット時刻を添えて使用量ストアへ即時に通知する。
-  /// 他のエラーで終わったターンは上限到達として通知しない。
   func testQuotaExceededPromptErrorFailsTurnAndNotifiesUsageStore() throws {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(kind: .claude))
@@ -54,8 +47,6 @@ extension HarnessUsageEngineTests {
     XCTAssertEqual(detail.source, .acpError)
   }
 
-  /// `agy` の本文に改行直後の `⚠ ` が届き、裏取りで上限到達と確定したターンは上限到達の失敗で終わる。
-  /// 警告がチャンクの境界で分かれて届いても検知する。
   func testAgyWarningVerifiedAsExhaustedFailsTurn() throws {
     var verifiedModels: [String?] = []
     let hub = try startAgyHub { model in
@@ -77,7 +68,6 @@ extension HarnessUsageEngineTests {
     XCTAssertEqual(verifiedModels.count, 1)
   }
 
-  /// 警告を受けても裏取りで上限到達と確定しなければ通常どおり完了し、警告の無いターンでは裏取りしない。
   func testAgyTurnCompletesUnlessWarningIsVerified() throws {
     var verifyCount = 0
     let hub = try startAgyHub { _ in
@@ -99,7 +89,6 @@ extension HarnessUsageEngineTests {
     XCTAssertEqual(verifyCount, 1, "警告の無いターンでは裏取りしない")
   }
 
-  /// 裏取りの待機中に中断すると、待機を取り消してターンを中断として確定する。
   func testInterruptDuringAgyVerificationCancelsTurnAndVerification() throws {
     let gate = AsyncGate()
     let hub = try startAgyHub { _ in

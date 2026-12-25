@@ -1,6 +1,5 @@
 import Foundation
 
-/// 親セッション単位で組（`group`）の開閉・保留報告・一括配信を追跡する。
 @MainActor
 final class HarnessGroupTracker {
   struct PendingReport {
@@ -65,7 +64,6 @@ final class HarnessGroupTracker {
   private var groupOrder: [GroupKey] = []
   private var childToGroup: [String: GroupKey] = [:]
 
-  /// 開いている組・未フラッシュの組がひとつも無いか。
   var isEmpty: Bool { groups.isEmpty }
 
   func assertOpen(parentId: String, name: String) throws {
@@ -87,7 +85,6 @@ final class HarnessGroupTracker {
     childToGroup[childId] = key
   }
 
-  /// 未フラッシュ組内の報告済み子へ `group` なしで `resume` された場合、既報を保ったまま未報告へ戻す。
   func reopenPendingIfGrouped(childId: String) {
     guard let key = childToGroup[childId], var group = groups[key] else { return }
     group.pending.insert(childId)

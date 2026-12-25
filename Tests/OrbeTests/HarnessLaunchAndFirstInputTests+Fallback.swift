@@ -4,13 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 0 ターン目ドラフトの初回送信時のフォールバック解決の `WindowController` 結線——選択中のモデルが使えないときの
-/// 全体の優先順への退避、全候補不可のドラフト維持バナーと判定材料の変化による自動解除——を守る。
-///
-/// 壊れると何が起きるか: 退避先の接続で直近の手動選択が書き換わり、次のタブが利用者の選ばなかったモデルで始まる。
-/// 全候補不可で空のストリーム画面へ移り、書いた依頼と CLI の切替手段を失う。温存を解除しても失敗表示が残り続ける。
 extension HarnessLaunchAndFirstInputTests {
-  /// 温存中の CLI を選んだまま送ると全体の優先順の利用可能候補へ退避して接続し、直近の手動選択は書き換えない。
   func testFirstSubmitFallsBackToChainWithoutOverwritingManualSelection() throws {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
@@ -45,8 +39,6 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertNil(config.lastManualModel(for: .codex))
   }
 
-  /// 優先順の全候補が使えないときは接続せずドラフトのまま上端にバナーを出して入力を保ち、温存の解除で
-  /// 起動できるようになった時点でバナーを外す。
   func testAllCandidatesUnavailableKeepsDraftWithBannerUntilReservationIsReleased() throws {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
@@ -82,8 +74,6 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertEqual(body.draftConfig?.kind, .claude, "バナーの解除で選択中の CLI を変えない")
   }
 
-  /// 全候補不可のバナーは最短回復時刻までの残り時間を持ち、回復時刻の到来で判定材料の変更通知が無くても
-  /// 起動時解決を再評価してバナーを外す。
   func testAllCandidatesUnavailableBannerClearsAtRecoveryTime() throws {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
@@ -135,8 +125,6 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertFalse(wc.hasAnyLiveHarnessEntries, "回復しても利用者の送信なしに接続しない")
   }
 
-  /// Usage の温存トグルは設定 DB へ書いて判定材料の変更として配り、歯車はタブの workspace が優先順か切替条件を
-  /// 上書きしていれば workspace スコープで `ハーネスのフォールバック` を開く。
   func testUsageReserveToggleWritesDatabaseAndGearOpensFallbackSettings() throws {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],

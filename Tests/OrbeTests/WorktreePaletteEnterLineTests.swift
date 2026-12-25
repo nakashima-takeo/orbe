@@ -2,12 +2,8 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree パレットのフッターが言う「↵ で何が起きるか」の組み立て。語順は言語ごとの
-/// テンプレート（`%N$@`）が持ち、差し込む値は画面が渡す。壊れると、名前と起動先が入れ替わって出る・
-/// `%3$@` がそのまま画面に出る・ある言語でだけ値が欠ける、のどれかになり、↵ の説明が嘘になる。
 final class WorktreePaletteEnterLineTests: OrbeTestCase {
 
-  /// 差し込み位置はテンプレートに書かれた順に並び、間の語はそのまま残る。
   func testSegmentsFollowTheTemplateOrder() {
     XCTAssertEqual(
       PaletteActionLine.segments("%1$@ を %3$@ から作り、%2$@ で開く", count: 3),
@@ -16,14 +12,12 @@ final class WorktreePaletteEnterLineTests: OrbeTestCase {
       ])
   }
 
-  /// 渡した値より後ろの位置は、値を作らずに書かれたまま残す（落ちずに読める形で出る）。
   func testPositionBeyondTheValuesStaysAsWritten() {
     XCTAssertEqual(
       PaletteActionLine.segments("%1$@ と %2$@", count: 1),
       [.slot(0), .literal(" と "), .literal("%2$@")])
   }
 
-  /// ↵ の説明のテンプレートは、どの言語でも画面が渡す値をちょうど 1 回ずつ使う。
   func testEveryTemplateUsesEachValueOnceInEveryLanguage() {
     let valueCounts: [(L10nKey, Int)] = [
       (.worktreePaletteEnterOpen, 2),

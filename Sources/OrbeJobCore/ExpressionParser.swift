@@ -1,14 +1,11 @@
 import Foundation
 
-/// 条件式と `{{...}}` の中身の構文解析。
 struct ExpressionParser {
   private let text: [Unicode.Scalar]
   private(set) var index: Int
   private var depth = 0
-  /// 値と `??` だけを受け付ける。
   private var onlyValues = false
 
-  /// 入れ子の上限。深い入れ子で再帰が深くなり、スタックがあふれるのを防ぐ。
   private static let longestNest = 32
 
   init(_ text: String) { self.init(Array(text.unicodeScalars), at: 0) }
@@ -18,7 +15,6 @@ struct ExpressionParser {
     self.index = index
   }
 
-  /// 全体で 1 つの条件。
   mutating func parseCondition() throws(ExpressionSyntaxError) -> JobExpression.Node {
     let node = try parseOr()
     skipSpaces()
@@ -26,7 +22,6 @@ struct ExpressionParser {
     return node
   }
 
-  /// `{{` の直後から `}}` まで。
   mutating func parsePlaceholder() throws(ExpressionSyntaxError) -> JobExpression.Node {
     onlyValues = true
     let node = try parseOperand()
@@ -92,7 +87,6 @@ struct ExpressionParser {
     }
   }
 
-  /// `(…)` と `[…]`。
   private mutating func parseNest() throws(ExpressionSyntaxError) -> JobExpression.Node {
     try enterNest()
     defer { depth -= 1 }
@@ -151,7 +145,6 @@ struct ExpressionParser {
     }
   }
 
-  /// `.name`・`['name']`・`[0]`。
   private mutating func parseKey() throws(ExpressionSyntaxError) -> JobReference.Key? {
     if peek() == "." {
       index += 1
@@ -204,14 +197,11 @@ struct ExpressionParser {
     let start = index
     while let scalar = peek(), isNameScalar(scalar) || scalar == "." || scalar == "+" { index += 1 }
     let literal = string(from: start)
-    // JSON の数と同じ書き方だけを受け付ける。
     guard let number = try? JSONDecoder().decode(Decimal.self, from: Data(literal.utf8)) else {
       throw error("\"\(literal)\" is not a number", at: start)
     }
     return number
   }
-
-  // MARK: - 文字
 
   private func peek() -> Unicode.Scalar? { index < text.count ? text[index] : nil }
 

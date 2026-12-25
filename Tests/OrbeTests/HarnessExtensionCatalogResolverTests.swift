@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 2 層合成（同名プラグインの丸ごと置換と非フォールバック・単発の有効定義のみの上書き）・プラグイン無効の両層除外・
-/// 未信頼リポジトリのプレビュー限定・再開時の所属層固定・使えない理由の優先順を守る。
 final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
   typealias Fixture = ExtensionCatalogFixture
 
@@ -179,7 +177,6 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
         == true)
   }
 
-  /// 実行用ビューにない要素の理由は、定義の破損 → 読込不完全 → 不在の順に、要素の種類ごとに 1 つへ決める。
   func testRejectionReasonPrefersBrokenDefinitionThenIncompleteLayerThenAbsence() throws {
     try Fixture.write("---\nname: x\n---\n", to: orbe.appendingPathComponent("skills/x/SKILL.md"))
     try Fixture.roles(in: orbe, #"{"q": {"description": ""}}"#)

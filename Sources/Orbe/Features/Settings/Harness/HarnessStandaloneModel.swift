@@ -1,6 +1,5 @@
 import Foundation
 
-/// 単発の論理件数。スキル・役割・MCP サーバーは 2 層の同名を 1 件と数え、フックは 2 層を合算する。
 struct HarnessStandaloneCounts: Equatable {
   let skills: Int
   let roles: Int
@@ -25,11 +24,8 @@ struct HarnessStandaloneCounts: Equatable {
   }
 }
 
-/// 「ローカル単発」下段（配置と構成・単発の定義・診断）の表示データ。ユーザー層と `.orbe/` 直下の単発を、
-/// 同名の組ごとに 2 層合成の優先側から並べ、2 層の関係を補助ピルと減光で示す。
 struct HarnessStandaloneModel: Equatable {
   let userPath: String
-  /// `nil` は対象未解決。
   let repositoryPath: String?
   let repositoryState: HarnessRepositoryTrustModel.State
   let counts: HarnessStandaloneCounts
@@ -108,7 +104,6 @@ struct HarnessStandaloneModel: Equatable {
   }
 }
 
-/// 単発の要素。`isActive` は実行対象か（2 層合成・信頼・健全性・MCP サーバー名の衝突を解決済み）を示す。
 protocol HarnessStandaloneEntry {
   var isActive: Bool { get }
 }
@@ -118,7 +113,6 @@ extension HarnessExtensionRoleEntry: HarnessStandaloneEntry {}
 extension HarnessExtensionMCPServerEntry: HarnessStandaloneEntry {}
 extension HarnessExtensionHookEntry: HarnessStandaloneEntry {}
 
-/// 単発 1 件と、その 2 層の関係を示す補助ピル。実行対象でない要素は減光する。
 struct HarnessStandalonePlaced<Entry: HarnessStandaloneEntry> {
   let entry: Entry
   let badges: [HarnessExtensionBadge]
@@ -147,14 +141,10 @@ struct HarnessStandalonePlaced<Entry: HarnessStandaloneEntry> {
   }
 }
 
-/// 単発の 2 層合成の規則（信頼済みリポジトリ層の有効な定義だけが同名のユーザー層を上書きし、破損時は
-/// ユーザー層が残る。フックは上書きせず合算する）を、並び順と補助ピルへ反映する。
-/// 減光は要素の実行可否に従う。
 struct HarnessStandaloneRelation {
   let isTrusted: Bool
   let l10n: LocalizationStore
 
-  /// 名前の生 UTF-8 昇順の組。組の中は 2 層合成の優先側を先に置く。
   func arrange<Entry: HarnessStandaloneEntry>(
     user: [Entry], repository: [Entry], name: (Entry) -> String, isValid: (Entry) -> Bool
   ) -> [[HarnessStandalonePlaced<Entry>]] {
@@ -175,7 +165,6 @@ struct HarnessStandaloneRelation {
     }
   }
 
-  /// ユーザー層（定義順）→ リポジトリ層（定義順）。実行時の合算順と同じ。
   func hooks(
     user: [HarnessExtensionHookEntry], repository: [HarnessExtensionHookEntry]
   ) -> [HarnessStandalonePlaced<HarnessExtensionHookEntry>] {

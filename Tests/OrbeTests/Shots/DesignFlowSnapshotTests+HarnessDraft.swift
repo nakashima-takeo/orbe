@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 0 ターン目ドラフトの操作の流れ（直近選択の復元 → モデルポップオーバーで別 CLI 切替と Usage 同期 → `/` 補完 →
-/// 承認ポリシーポップオーバー → 初回送信 → 中断 → 失敗 → ドラフトへ戻る → 全候補不可のバナー）。
 extension DesignFlowSnapshotTests {
   func testHarnessDraftFlow() throws {
     for dark in [true, false] {
@@ -70,8 +68,6 @@ extension DesignFlowSnapshotTests {
   }
 }
 
-/// 撮影用の `WindowController` 役。ドラフト構成を持ち、操作のたびにプレビュー元を差し替えて投影し直す。
-/// ポップオーバーは本番と同じく開くたびにモデルを作り、閉じたら窓の焦点を入力欄へ戻す。
 @MainActor
 @Observable
 private final class HarnessDraftFlowDriver {
@@ -150,7 +146,6 @@ private final class HarnessDraftFlowDriver {
     }
   }
 
-  /// 初回接続が失敗した結果を投影する（未送信の初回入力は出どころへ戻る）。
   func failConnect(detail: String) {
     let recovered = pendingFirstInput
     pendingFirstInput = nil
@@ -162,12 +157,10 @@ private final class HarnessDraftFlowDriver {
     project(.stream(banner: banner), failure: true, recovered: recovered)
   }
 
-  /// 直近に手動で選んだ CLI とモデルでドラフトを開いた状態を投影する。
   func restoreLastSelection() {
     project(.draft(banner: nil))
   }
 
-  /// 優先順の全候補が使えず起動を止めた結果を投影する（ドラフトのまま上端にバナー）。
   func failAllCandidates() {
     guard let stream else { return }
     let banner = stream.fallbackUnavailableBanner(
@@ -215,7 +208,6 @@ private final class HarnessDraftFlowDriver {
   }
 }
 
-/// ハーネス画面の上に、開いているポップオーバーを本番と同じ層で重ねる（画面側の同一性を保ち焦点を失わない）。
 private struct HarnessDraftFlowStage: View {
   let stream: HarnessStreamModel
   let driver: HarnessDraftFlowDriver

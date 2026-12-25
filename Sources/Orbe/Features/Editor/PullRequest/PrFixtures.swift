@@ -2,45 +2,25 @@
   import AppKit
   import SwiftUI
 
-  /// PR のパネルの gallery / flow の fixture。渡された置き場に本物の git の場を作り、GitHub の代わりに差し替えの出どころが
-  /// PR #131 のレビュー用 fixture（pr・commits・files・確認済みファイル・スレッド）を答える——main に 1 件、main から切った
-  /// ブランチ `feature/agent-hooks` に 3 件（StateHooks.swift の変更・EmitBuffer.swift と docs/spec/hooks.md の追加・
-  /// HookRegistry.swift と README.md の変更）。変更ファイル 5・確認済み 3・コミット 3（デザインの見本と同じ数）。PR の先頭と
-  /// コミットの列は手元の HEAD のもの（`Scene.push` で進む）なので、手元とのずれは「この worktree でチェックアウト済み」になる。
-  /// 追加と削除の行数は、手元の git が数えた値を答える。
-  /// レビューのやりとりは `PrFixtureReview` が、レビューとチェックの結果は `PrFixtureResults` が答える。出どころは面より先に
-  /// 根へ結ぶ（worktree の今の PR は根ごとに 1 つで、最初に作った者の出どころを使う）。面は PR のパネルを出して窓に載せる。
   enum PrFixtures {
     static let branch = "feature/agent-hooks"
 
-    /// 出どころの答え方。
     enum Answer {
-      /// open の PR #131（標準の fixture）。
       case pullRequest
-      /// open の PR #131 だが、PR の先頭のコミットが手元に無い（数えない違いの帯）。
       case notFetched
-      /// open の PR #131 で、コミットの題とファイル名に絵文字がある。
       case emoji
-      /// open の PR #131 だが、変更ファイルが無い。
       case noFiles
-      /// worktree が既定のブランチ（main）に居る（GitHub に問い合わせない）。
       case defaultBranch
-      /// open の PR が無い（作成の入口）。`published` はブランチが GitHub に在るか。
       case noPullRequest(published: Bool)
-      /// GitHub のどのブランチかが決まらない（gh が無い・認証されていない など）。
       case unavailable(GitHubBranchPullRequestsUnavailable)
-      /// 今のブランチの PR の問い合わせが失敗する。
       case failed(GitHubFailure)
     }
 
     @MainActor final class Scene {
       private let tab: WorkspaceTab
       let directory: URL
-      /// 差し替えの GitHub のレビューのやりとり（書き込みの答え方を変えられる）。
       let review: PrFixtureReview
-      /// 差し替えの GitHub のレビューとチェックの結果（答える姿を変えられる）。
       let results: PrFixtureResults
-      /// 差し替えの GitHub が中身の読みと確認済みの書き込みに返す失敗（失敗の札を撮る）。
       let faults: Faults
       var group: TabGroup { tab.group }
       var pane: EditorPaneView { group.view.editor }
@@ -63,7 +43,6 @@
         pane.removeFromSuperview()
       }
 
-      /// 面を窓に付けてパネルを見せる（worktree の今の PR を引き始める）。
       func warmUp(size: NSSize = NSSize(width: 1100, height: 640)) {
         let window = NSWindow(
           contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
@@ -73,7 +52,6 @@
         warmWindow = window
       }
 
-      /// 答えが出た（PR なら中身と手元とのずれ、レビューのやりとりと結果の答えまで揃った）。
       var isReady: Bool {
         switch panel.pullRequest.answer {
         case .reading: false
@@ -88,22 +66,18 @@
 
       var view: some View { PrPane(pane: pane) }
 
-      /// PR に push する——`PrFixtureReview.path` の本文を `text` にしたコミットを PR のブランチに足し（差し替えの GitHub の
-      /// 先頭も進む）、PR の状態を読み直す。
-      func push(_ text: String, subject: String) throws {
-        try Data(text.utf8).write(to: directory.appendingPathComponent(PrFixtureReview.path))
+      func push(_ text: String, to path: String = PrFixtureReview.path, subject: String) throws {
+        try Data(text.utf8).write(to: directory.appendingPathComponent(path))
         try FixtureGit(directory: directory)(["commit", "-qam", subject])
         panel.state?.reload()
       }
 
-      /// 変更ファイル `path` の PR の diff を開く。
       func openDiff(_ path: String = PrFixtureReview.path) {
         panel.select(.file(path))
         panel.openSelection(.commit)
       }
     }
 
-    /// リポジトリは `place` の下に作る。git が失敗すれば投げる（→ `FixtureGit`）。
     @MainActor static func scene(
       _ answer: Answer = .pullRequest, queriesRoot: URL, in place: URL
     ) throws -> Scene {
@@ -132,8 +106,6 @@
 
     private static let me = GitHubRepoName(nameWithOwner: "orbe/orbe")
 
-    /// 差し替えの出どころ。確認済みの書き込みは覚えておき、読み直しの答えに載せる（GitHub と同じく、書いた値が次の読み直しに
-    /// 出る）。レビューのやりとりと、レビューとチェックの結果は `answers` が答える。
     private static func source(
       _ answer: Answer, base: String, dir: URL,
       answers: (review: PrFixtureReview, results: PrFixtureResults), faults: Faults
@@ -150,7 +122,6 @@
               number: 131, headRefName: branch, state: "OPEN", baseRefName: "main",
               headRepository: me, url: "https://github.com/orbe/orbe/pull/131")
           ]))
-      // 既定のブランチでは問い合わせないので、答えは使われない。
       case .noPullRequest, .defaultBranch: found = .gitHub(ref, pullRequests: .success([]))
       case .unavailable(let reason): found = .unavailable(reason)
       case .failed(let failure): found = .gitHub(ref, pullRequests: .failure(failure))
@@ -188,29 +159,22 @@
         results: { _, completion in completion(answers.results.read()) })
     }
 
-    /// PR の先頭のコミット（`notFetched` なら手元に無いコミット）。
     private static func headCommit(_ answer: Answer, dir: URL) -> String {
       if case .notFetched = answer { return String(repeating: "0", count: 40) }
       return revision("HEAD", in: dir)
     }
 
-    /// 差し替えの GitHub が返す失敗（nil なら通す）。
     final class Faults {
-      /// 中身の読みに返す失敗。
       var content: GitHubFailure?
-      /// 確認済みの書き込みに返す失敗。
       var viewed: GitHubFailure?
     }
 
-    /// 差し替えの GitHub の確認済みのパス（EmitBuffer.swift・HookRegistry.swift・hooks.md が確認済みから始まる）。
     private final class Viewed {
       var paths: Set<String> = [
         "src/agent/EmitBuffer.swift", "src/agent/HookRegistry.swift", "docs/spec/hooks.md",
       ]
     }
 
-    /// fixture の PR #131 の中身。答え方が `emoji` なら、コミットの題と README の名前に絵文字を混ぜ、`noFiles` なら、変更
-    /// ファイルを空にする。
     private static func content(base: String, dir: URL, viewed: Set<String>, answer: Answer)
       -> GitHubPullRequestContent
     {
@@ -247,7 +211,6 @@
         deletions: lines.values.reduce(0) { $0 + $1.deleted })
     }
 
-    /// fixture の PR #131 の説明（見出し・段落・インラインコード・太字・リンク・箇条書き・引用・コードブロックを持つ長文）。
     private static let description = """
       ## 概要
 
@@ -279,7 +242,6 @@
       | progress | する |
       """
 
-    /// main に 1 件、`branch` に 3 件。main のコミットを返す。
     private static func makeRepository(_ dir: URL) throws -> String {
       let write = { (path: String, text: String) in
         let url = dir.appendingPathComponent(path)
@@ -298,7 +260,6 @@
         try git(["commit", "-qm", subject])
       }
       let registry = "final class HookRegistry {\n  var hooks: [String] = []\n"
-      // README の段落は、インラインの diff で折り返す長さ。
       let readmeTail =
         "知らせは描画の 1 コマの間に何度も届くので、同じ種類の知らせが続けば最後の 1 つに畳み、種類の違う知らせが挟まったら順序を保ったまま積む。畳んだ数は、描画の負荷の目安として記録に残す。"
       try commit(
@@ -328,11 +289,8 @@
       return base
     }
 
-    /// コミットの時刻の基準（読み直しのたびに中身が変わらないよう、プロセスで 1 つ）。
     private static let epoch = Date()
 
-    /// `base` から手元の HEAD までのコミット（古い順）。作者は claude、時刻は見本と同じく、古い順に 3 日前・昨日・2 時間前
-    /// （4 件目からは今）。
     private static func commits(
       since base: String, in dir: URL
     ) -> [GitHubPullRequestContent.Commit] {
@@ -358,8 +316,6 @@
   }
 
   extension PrFixtures.Scene {
-    /// 開いた PR の個別または一覧の diff の中身・並び・最初の位置・スレッドの絵（本文の測り・印を出せる行）が揃った（表示
-    /// できない diff は、理由が決まった時点で揃った）。コミット一覧は、詳細と概要も揃うまで待つ。
     var isDiffReady: Bool {
       if let diff = pane.diff { return Self.isReady(diff) }
       guard let list = pane.diffList, list.presented != nil, !list.stack.visibleSections.isEmpty
@@ -379,7 +335,6 @@
   }
 
   extension PrFixtures {
-    /// `base` から手元の HEAD までの、ファイルごとの追加と削除の行数（git の数え方）。
     private static func lineCounts(since base: String, in dir: URL) -> [String: GitLineCounts] {
       let output = GitRunner.shared.runSync(["diff", "--numstat", base, "HEAD"], cwd: dir.path)
       var counts: [String: GitLineCounts] = [:]

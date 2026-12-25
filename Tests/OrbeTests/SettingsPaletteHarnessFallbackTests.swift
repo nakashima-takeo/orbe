@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定パレット「ハーネスのフォールバック」——全体の優先順の追加・並べ替え・削除と workspace の上書き、切替条件
-/// 2 項目の循環と上書き解除、設定 DB が使えないときに優先順だけを編集不可にする境界、root 検索での到達——を守る。
-///
-/// 壊れると何が起きるか: `⌥↑↓` / `⌫` が別の行や設定 DB に効かない、workspace の編集がグローバルの優先順を書き換える、
-/// 設定 DB の故障で `settings.json` 側の切替条件まで変えられなくなる、root の検索で切替条件に辿り着けない。
 @MainActor
 final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
   let workspaceId = UUID()
@@ -68,8 +63,6 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
     palette.render.onActivate()
   }
 
-  /// 追加は共通ピッカーから、並べ替えは `⌥↑↓`、削除は `⌫` で、どれも 1 操作ごとに設定 DB へ保存し選択が追従する。
-  /// workspace スコープの編集は上書きを作ってからで、グローバルの優先順を変えない。
   func testPriorityEditsSaveImmediatelyAndWorkspaceOverrideKeepsGlobal() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -103,7 +96,6 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
     XCTAssertEqual(global(), [gpt], "workspace の編集はグローバルを変えない")
   }
 
-  /// 切替条件は `Enter` / `→` で循環・反転して現在のスコープへ書き、workspace の上書きは `⌫` で解除する。
   func testConditionRowsCycleAndClearWorkspaceOverride() throws {
     let palette = open(context: nil, scope: .workspace)
     var applied: [(SettingChange, SettingsScope)] = []
@@ -127,7 +119,6 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
     XCTAssertTrue(palette.values.isOverriddenByWorkspace(.harnessFallbackOverage))
   }
 
-  /// 設定 DB が使えないときは優先順だけを失敗理由の行に置き換え、切替条件は編集できるまま残す。
   func testUnavailableDatabaseClosesOnlyPrioritySection() throws {
     let store = HarnessConfigStore.open()
     store.close()
@@ -143,7 +134,6 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
     XCTAssertEqual(applied.count, 1, "切替条件は設定 DB によらず書ける")
   }
 
-  /// 優先順の面の `→` は候補の置換ピッカーと追加にだけ潜り、workspace の上書きの作成・解除は `Enter` だけで実行する。
   func testRightArrowDoesNotCreateOrClearWorkspaceOverride() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -164,8 +154,6 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
     XCTAssertNil(workspaceChain())
   }
 
-  /// root の集約行は編集中スコープの実効優先順を要約する。global では workspace の上書き（優先順・切替条件）に注記を
-  /// 添えて `⌫` を効かせず、workspace では `⌫` 1 回で優先順と切替条件の上書きをまとめて解除して継承表示へ戻す。
   func testRootRowSummarizesNotesAndClearsWorkspaceOverridesAtOnce() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -213,7 +201,6 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
     XCTAssertEqual(store.snapshot().fallback.globalChain, [opus], "グローバルの優先順は変えない")
   }
 
-  /// root の検索は面の名前に加えて切替条件 2 項目のラベルでも集約行に当たり、Enter でその面へ入る。
   func testRootSearchFindsFallbackRowByConditionLabels() throws {
     for query in ["フォールバック", "退避しきい値", "従量課金枠"] {
       let palette = SettingsPaletteModel(
@@ -230,8 +217,6 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
     }
   }
 
-  /// フォールバック候補ピッカーはモデルポップオーバーと同じ `<cli>-` 接頭辞除去と共有検索（原本 ID・除去後名称・
-  /// `displayName`・前方一致優先、`agy` 複数プール分割含む）を用い、登録・比較・任意 ID 追加行では原本モデル ID を保つ。
   func testFallbackPickerSharesPrefixStrippingSearchAndPreservesOriginalModelIds() throws {
     let build = makePrefixSearchPickerBuilder()
 
@@ -322,14 +307,10 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
 }
 
 extension SettingsPaletteHarnessFallbackTests {
-  /// `<CLI> <除去後表示名>` 入力時は未登録でも既登録でも偽の任意 ID 追加行を出さず、既登録時の `firstEnabled`
-  /// 自動選択による誤登録を防ぐ。候補外のモデル名は従来通り任意 ID 追加行を出し、`agy` 配下の他 CLI 接頭辞モデルも
-  /// 原本 ID 一致で偽追加行を出さない。
   func testFallbackPickerSuppressesDuplicateCreateRowForStrippedDisplayName() throws {
     let opus47 = HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-7")
     let agySonnet = HarnessFallbackCandidate(kind: .agy, model: "claude-sonnet-4-6")
 
-    // 1. 未登録: 除去後表示名（大小違い含む）と agy 配下原本 ID のいずれも正規候補行のみで偽の任意 ID 追加行を出さない。
     let unregistered = makePrefixSearchPickerBuilder(chain: [], mode: .add)
     for query in ["claude opus-4-7", "claude OPUS-4-7"] {
       XCTAssertEqual(
@@ -346,7 +327,6 @@ extension SettingsPaletteHarnessFallbackTests {
       [.create(HarnessFallbackCandidate(kind: .claude, model: "opus-9-9"))],
       "対照: 候補に存在しないモデル名は任意 ID 追加行を出す")
 
-    // 2. 既登録: 除去後表示名入力で偽の任意 ID 追加行が出ず、実パレット経由でも firstEnabled 自動選択・誤登録が起きない。
     let registered = makePrefixSearchPickerBuilder(chain: [opus47], mode: .add)
     for query in ["claude opus-4-7", "claude OPUS-4-7"] {
       let result = registered(query)

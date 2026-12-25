@@ -6,15 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 概要の一覧の計測——fixture の PR（`PrFixtures`。未解決のスレッドの付いた概要の見本）の、先頭に概
-/// 要の絵の区画を置いた 50 区画と 5,000 区画の一覧（足りない分は、一覧の前の方にどれも同じ 60 行の本
-/// 文の偽のファイルを足す。PR の全変更ファイルは終わりの方）を、幅 1100 の窓の PR の画面に開く。記
-/// 録するのは main のスレッドの CPU 時間——開く 1 回（見えている区画が出るまで）、スクロールの 1 歩
-/// （区画 1 つぶん）の中央値、1 ファイルの確認済みの印を変えて畳みを追従させる 1 回の中央値、概要の
-/// 絵をホバーで描き直す 1 回の中央値、先頭から終わりのファイルのスレッドへなめらかに送って強調が出
-/// るまでの 1 回。初めて開くときだけの準備が記録に入らないよう、初めに 50 区画を 1 回、
-/// 慣らしとして測って捨てる。
-/// 5,000 と 50 の差を出すだけで、判定しない。
 extension EditorDiffPerfTests {
   func testOverviewListScaling() throws {
     let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -48,7 +39,6 @@ extension EditorDiffPerfTests {
       difference(\.glide), "ms")
   }
 
-  /// 概要の一覧の 1 つの大きさで測った main のスレッドの CPU 時間（ms）。
   private struct OverviewListTimes {
     var open = 0.0
     var step = 0.0
@@ -120,7 +110,6 @@ extension EditorDiffPerfTests {
     return times
   }
 
-  /// 概要の「説明を表示」にポインタを出し入れして、絵を描き直して出す 1 回の main のスレッドの CPU 時間（ms）の中央値。
   private func hoverTime(_ lead: PrOverviewZone, _ stack: MetalSurfaceStack) -> Double {
     let control = AnyHashable(PrOverviewControl.description)
     let times = (0..<10).map { index in
@@ -132,7 +121,6 @@ extension EditorDiffPerfTests {
     return Self.median(times)
   }
 
-  /// 見えている区画（絵の区画を除く）の差分が全部出ている。
   private static func overviewReady(_ list: EditorDiffList) -> Bool {
     let visible = list.stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }
       .filter { !list.isCollapsed($0) }

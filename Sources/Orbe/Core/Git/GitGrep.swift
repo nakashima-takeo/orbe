@@ -1,11 +1,6 @@
 import Foundation
 
-/// プロジェクト検索のディスク側——git grep の引数と、`-z -n` の出力を流しながら行へ割る解析。根が git 管理下でも管理外でも
-/// 同じ 1 つの形（`--no-index --exclude-standard`）で探す: どこでも `.gitignore`（入れ子も）・`.git/info/exclude`・
-/// `core.excludesFile` が効き、バイナリ（`-I`）と既定の除外（`DefaultExcludes`）は外れ、サブモジュールと入れ子のリポジトリの中も探す。
-/// 出力の形に効く設定（`grep.*`・`color.*`）は引数で明示して、ユーザーの git 設定に形を変えさせない。
 enum GitGrep {
-  /// grep だけに足す環境——UTF-8 のロケールが無いと PCRE2 の大小無視が ASCII に落ちる。
   static let environment = ["LC_ALL": "en_US.UTF-8"]
 
   static func arguments(pattern: String) -> [String] {
@@ -18,23 +13,18 @@ enum GitGrep {
       + DefaultExcludes.extensions.map { ":(exclude,glob)**/*.\($0)" }
   }
 
-  /// 一致した 1 行。`number` は 1 始まり、`text` は改行を除いた行（`\r` は残る。1 行目の先頭の BOM は外す——開いた文書と
-  /// 同じ本文にして、行の中の位置を揃える）。
   struct Line: Equatable {
     let path: String
     let number: Int
     let text: String
   }
 
-  /// `path\0number\0text\n` の列を、塊の境で割れた行を持ち越しながら行へ割る。パスは `-z` なので引用されず、`\n` を
-  /// 含みうる（区切りは NUL で読む）。本文の UTF-8 でないバイトは置換文字で読む。
   struct Parser {
     private var pending = Data()
     private static let bom = Data([0xEF, 0xBB, 0xBF])
 
     mutating func feed(_ data: Data) -> [Line] {
       pending.append(data)
-      // 持ち越した記録は、その終わりの `\n` が届くまで完結しない。長い 1 行の途中の塊で読み直さない。
       guard data.contains(0x0A) else { return [] }
       var lines: [Line] = []
       var start = pending.startIndex
@@ -57,15 +47,11 @@ enum GitGrep {
     }
   }
 
-  /// grep が断った理由。
   enum Failure: Equatable, Sendable {
-    /// git を起動できなかった（根が消えた等）。
     case couldNotStart
-    /// git が断った（stderr の最初の行。PCRE2 だけが断る書き方など）。
     case refused(String)
   }
 
-  /// 終わりの読み: 止めたなら無し。git が終わったなら 0 は一致あり、1 は一致なし、それ以外は stderr の最初の行。
   static func failure(of output: GitRunner.Output) -> Failure? {
     switch output.ending {
     case .cancelled: return nil

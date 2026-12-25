@@ -4,20 +4,12 @@ import XCTest
 
 @testable import Orbe
 
-/// `restore_sessions` の実体（`controlRestoreSessions`）を実 `WindowController` で固定する——ログの
-/// 復元先を rootPath で照合し、無ければ作り、休眠チケットを足し（同 worktree の連の右端、無ければ末尾）、
-/// 選択もアクティブ化もしない。ただし空表示の前面 workspace に足したタブは選んで見せる——壊れると、選んでいるのに
-/// 見えないタブが残り、⌘W がそれを閉じる。
-///
-/// 重要: 実 NSWindow に WindowController を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 final class WindowControllerRestoreSessionsTests: OrbeTestCase {
   override func setUp() {
     super.setUp()
-    // 言語確定済み（returning user）として起動し、初回言語選択 overlay を出さない（overlay は焦点を渡さない）。
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
   }
 
-  /// 前面の `main`（既定はタブ 1 枚）と背景の `bg`（タブ 1 枚）。
   private func restore(mainTabs: Int = 1) throws -> WindowController {
     let plain = TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)
     let file = WorkspacesFile(
@@ -35,7 +27,6 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
   private func closed(
     _ id: String, rootPath: String, name: String = "gone", cwd: String = "/tmp/x"
   ) -> SessionEvent {
-    // カタログに無い agent 名——戻したタブが起きても、本物の agent を起こさず素のシェルになる。
     SessionEvent(
       ts: Date(), kind: .closed(origin: .process, reason: nil, title: nil),
       workspace: .init(name: name, rootPath: rootPath), cwd: cwd,
@@ -66,7 +57,6 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
     XCTAssertEqual(wc.sessionLog.lastEvent(sessionId: "b-1")?.closeOrigin, .process, "復元では書かない")
   }
 
-  /// 空表示の前面 workspace に戻したタブは、選ばれるだけでなく見えて焦点を取る。
   func testRestoringIntoTheEmptyFrontWorkspaceShowsTheTab() throws {
     let wc = try restore(mainTabs: 0)
     XCTAssertTrue(wc.model.contentIsEmpty, "前提: 前面 WS は空表示")

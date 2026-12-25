@@ -6,14 +6,9 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 標準の編集操作（⌘A ⌘C ⌘X ⌘V ⌘Z ⌘⇧Z と右クリックのメニュー）が、アプリの経路——窓の view の階層が key equivalent を
-/// 取らずにメインメニューへ渡し、編集メニュー（`MainMenu`）の項目が first responder の連鎖へセレクタを配る——で、主
-/// （本文・絵の差し込みの文・返信の入力欄）に従って効く。壊れると、返信の入力欄で貼れない・全部を選べない、コメントを
-/// 選んでいる間の ⌘V や ⌘Z で本文が変わる。
 @MainActor
 final class EditorZoneEditingMenuTests: OrbeTestCase {
   private struct Scene {
-    /// 連を生かしておく（面は連を弱く持ち、連が終わると本体を返す）。
     let tab: WorkspaceTab
     let window: NSWindow
     let document: EditorDocument
@@ -42,8 +37,6 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     return Scene(tab: tab, window: window, document: document, surface: surface, thread: thread)
   }
 
-  /// 編集メニューの key equivalent を押す。窓の view の階層は取らず（取ればメニューへ届かない）、メニューの項目が有効
-  /// なら first responder の連鎖のセレクタを呼ぶ（AppKit の target=nil の配り方）。項目が有効だったかを返す。
   @discardableResult
   private func press(
     _ key: String, _ flags: NSEvent.ModifierFlags = .command, _ scene: Scene,
@@ -60,8 +53,6 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     return try send(item, scene, file: file, line: line)
   }
 
-  /// 右クリックのメニュー（点 `point` は絵の差し込みの中の座標、nil なら本文の行 0）を出し、文言が `title` の項目を選ぶ。
-  /// 項目が有効だったかを返す（項目が無ければ nil）。
   private func contextMenu(
     at point: CGPoint?, choose title: L10nKey, _ scene: Scene,
     file: StaticString = #filePath, line: UInt = #line
@@ -115,7 +106,6 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     try XCTUnwrap(scene.surface.zones[ObjectIdentifier(scene.thread)]?.hits)
   }
 
-  /// 文書の本文（主が入力欄でも本文を読む。入力の口は主の場を読むので使わない）。
   private func documentText(_ scene: Scene) -> String {
     let text = scene.document.text
     return text.substring(NSRange(location: 0, length: text.length))
@@ -125,7 +115,6 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     scene.surface.placed.view.pasteboard.string(forType: .string)
   }
 
-  /// 返信の入力欄が主の間、⌘A ⌘C ⌘X ⌘V ⌘Z ⌘⇧Z と右クリックの貼り付けは入力欄の文に効き、本文は変わらない。
   func testEditingKeysAndTheContextMenuWorkInTheReplyField() throws {
     let scene = try scene()
     let field = scene.thread.field
@@ -156,8 +145,6 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     XCTAssertEqual(documentText(scene), Self.source, "本文は変わらない")
   }
 
-  /// 絵の差し込みの文が主の間は、⌘A（まとまり全体）と ⌘C・右クリックのコピーだけが効き、⌘X ⌘V ⌘Z は無効で本文も入力欄も
-  /// 変わらない。
   func testOnlySelectAllAndCopyWorkOnZoneText() throws {
     let scene = try scene()
     let body = try XCTUnwrap(try hits(scene).lines(of: "body-0").first)
@@ -182,7 +169,6 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     XCTAssertEqual(scene.thread.field.string, reply, "入力欄も変わらない")
   }
 
-  /// 本文が主なら、同じキーと右クリックのカット・コピー・ペーストは本文に効く（入力欄は変わらない）。
   func testEditingKeysAndTheContextMenuWorkInTheBody() throws {
     let scene = try scene()
     let reply = scene.thread.field.string

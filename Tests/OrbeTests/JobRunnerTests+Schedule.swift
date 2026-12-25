@@ -4,16 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 予定による起動と、予定の回への操作。時刻は 2027-01-15（金）の UTC で書く。
-///
-/// 壊れると何が起きるか: 予定の時刻にジョブが起動しない。Orbe の終了やスリープをまたぐと、同じ回が 2 度起動するか、失われる。保留や
-/// スキップをした回が起動する。人が起動した実行を、それより古い予定が中断する。
 extension JobRunnerTests {
-  // MARK: - 予定の時刻
 
-  /// 登録した後も、時刻を変えた後も、ほかに何も起きなくても、時刻が来れば起動する。
   func testAJobStartsWhenItsTimeComesWithoutAnyOtherEvent() throws {
-    // 時刻が来る前に操作を終えられるように、操作の間は時計を止める。
     var (stopped, resumedAt): (Date, Date?) = (Self.at("09:00") - 1, nil)
     openRunner {
       resumedAt.map { stopped + Date().timeIntervalSince($0) } ?? stopped
@@ -32,7 +25,6 @@ extension JobRunnerTests {
       try settledHistory("job"), ["hourly 09:00Z succeeded", "hourly 10:00Z succeeded"])
   }
 
-  /// 終了を始めた後に時刻の来た回も、次の起動で扱う。すべて補完の回は、`concurrency` が `skip` でも、1 つも見送らない。
   func testTimesMissedWhileOrbeWasClosedAreMadeUpExactlyOnce() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -64,7 +56,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try history("catchUpAll"), all, "もう一度起動している")
   }
 
-  /// 起動した実行と、どこまで評価したかの、どちらか一方だけが残ると、同じ回が 2 度起動するか、失われる。
   func testATimeThatCannotBeSavedStartsOnceItCan() throws {
     for table in ["runs", "triggers"] {
       var now = Self.at("08:00")
@@ -93,13 +84,11 @@ extension JobRunnerTests {
     }
   }
 
-  /// 保存に失敗した後、やり直す前に届いた操作が拒否されても、次の予定は、ほかに何も起きなくても起動する。
   func testARefusedOperationWhileRetryingDoesNotStopTheTimer() throws {
     var (stopped, resumedAt): (Date, Date?) = (Self.at("08:00"), nil)
     openRunner(isTimed: true) {
       resumedAt.map { stopped + Date().timeIntervalSince($0) } ?? stopped
     }
-    // 実行が終わると、タイマーを張り直す。
     let gate = try CommandGate()
     try register("job", ["triggers": [Self.hourly()]], steps: [Self.shell("a", gate.wait)])
     try blockSaving()
@@ -115,10 +104,6 @@ extension JobRunnerTests {
     pumpMain(until: { (try? history("job").count) == 2 }, "次の予定の時刻に動かない")
   }
 
-  // MARK: - 評価の順序
-
-  /// 時刻の来ていた回を操作より後に起動すると、`cancelPrevious` のジョブで、人が起動したばかりの実行を中断する。
-  /// Orbe が開くのを待っていた操作は、過ぎた予定がまだ評価されていないうちに届く。
   func testADueTimeStartsBeforeAnOperationThatWaitedForOrbeToOpen() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -139,7 +124,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try history("job"), ["hourly 09:00Z cancelled"])
   }
 
-  /// 待つ時間の上限を過ぎた実行を片付けずに評価すると、もう始まらない実行のために、次の回を見送る。
   func testAWaitPastItsLimitDoesNotBlockTheNextTime() throws {
     for isOperated in [false, true] {
       var now = Self.at("08:00")
@@ -166,7 +150,6 @@ extension JobRunnerTests {
     }
   }
 
-  /// 書き換えより前の時刻の回は、起動しなくなる。先に起動しないと、ちょうど時刻の来ていた回が失われる。
   func testADueTimeStartsBeforeTheJobOrItsCalendarChanges() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -186,8 +169,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try settledHistory("job").last, "hourly 11:00Z succeeded")
   }
 
-  /// 同じ日時の 2 つの予定を 1 回にまとめると、`trigger.id` を見る条件が、片方の予定で働かない。
-  /// 前の実行が終わっていないので見送った回は、履歴に残す。
   func testTwoTriggersAtTheSameTimeStartSeparately() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -201,8 +182,6 @@ extension JobRunnerTests {
     XCTAssertEqual(
       try settledHistory("job"), ["first 09:00Z succeeded", "second 09:00Z skipped"])
   }
-
-  // MARK: - 起動しないジョブ
 
   func testJobsThatCannotStartAreNeitherListedNorOperable() throws {
     var now = Self.at("08:00")
@@ -241,9 +220,6 @@ extension JobRunnerTests {
     for id in ["disabled", "unreadable", "orphan"] { XCTAssertEqual(try history(id), [], id) }
   }
 
-  // MARK: - 予定の回への操作
-
-  /// 操作は、その回だけに、Orbe を起動し直した後も効く。スキップした回は、動かなかった理由を調べられるように、履歴に残る。
   func testOperationsChangeOnlyTheirOwnPlannedRunAcrossARestart() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -284,7 +260,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try settledHistory("job"), expected + ["hourly 09:00Z succeeded"])
   }
 
-  /// 起動した印だけが残ると、その回は、起動しないまま消える。人の操作は、「すべて補完」の回でも、順番を待たずに拒否する。
   func testAPlannedRunIsUnchangedWhenStartingItIsRefused() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -309,7 +284,6 @@ extension JobRunnerTests {
     XCTAssertEqual(try settledHistory("job"), ["hourly 09:00Z succeeded"])
   }
 
-  /// 評価し終えた回なので、次の評価では履歴に残せない。
   func testSkippingAnOverdueHeldRunIsRecordedOnce() throws {
     var now = Self.at("08:00")
     openRunner { now }
@@ -326,10 +300,6 @@ extension JobRunnerTests {
       try settledHistory("job"), ["hourly 09:00Z skipped", "hourly 10:00Z succeeded"])
   }
 
-  // MARK: - タイムゾーン
-
-  /// 変わる前のタイムゾーンで今までを評価してから、切り替える。先に切り替えると、前のタイムゾーンには無かった予定が過去に現れ、直後に
-  /// 起動する。
   func testATimeZoneChangeMovesOnlyTheTimesStillAhead() throws {
     var now = Self.at("02:30")
     localTimeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 9 * 3600))
@@ -340,7 +310,6 @@ extension JobRunnerTests {
       "rule": ["kind": "weekly", "weekdays": days, "at": ["09:00", "12:15"]],
     ]
     try register("job", ["triggers": [daily]], steps: [Self.shell("a", "true")])
-    // 前のタイムゾーンでは 12:15 が、新しいタイムゾーンでは 09:00 が、登録してから今までの間にある。
     now = Self.at("03:30")
     localTimeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 6 * 3600))
 

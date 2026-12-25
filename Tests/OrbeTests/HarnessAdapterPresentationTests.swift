@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessAdapterPresentation` の全 34 エラー日英ローカライズ・回復案内、URL クエリ/資格情報伏字・
-/// 制御文字無害化・ホームパス短縮、手動導入案内の実データ限定生成（非捏造）、および確定/不定進捗整形を守る。
-///
-/// 壊れると何が起きるか: 新規・既存エラーが汎用 `ioFailure` に落ちて回復手段が伝わらない、
-/// URL のトークンや制御文字・ユーザーホームパスが UI へ生露出する、未取得 Registry や `agy` に対して
-/// 架空の `npm install` コマンドを捏造する、または `.tar.gz` 展開の不定進捗が壊れる。
 @MainActor
 final class HarnessAdapterPresentationTests: OrbeTestCase {
   private let v1 = HarnessSemVer(major: 1, minor: 0, patch: 0)
@@ -54,8 +48,6 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
     ]
   }
 
-  /// 全 34 ケースが `errorDescription == localizedMessage(.ja)` で単一 SSOT 一致し、
-  /// 日英とも 34 件ユニークな固有メッセージを持ち、回復対象 18 種・非対象 16 種が過不足なく整合する。
   func testAllErrorsLocalizedAndRecovery() {
     let errors = allErrors()
     XCTAssertEqual(errors.count, 34, "HarnessAdapterError 全 34 ケースを網羅")
@@ -98,7 +90,6 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
     XCTAssertEqual(enMessages.count, 34, "全 34 ケースの英語文言が一意（ioFailure 落下なし）")
     XCTAssertEqual(recoverableCount, 18, "回復案内対象 18 種・非対象 16 種で全 34 ケース整合")
 
-    // .responseTooLarge は UpdateByteText と統一表記し、.unsupportedPlatform 回復案内は配布欠落とも矛盾しない。
     let byteText = UpdateByteText.string(1_048_576)
     XCTAssertTrue(
       HarnessAdapterPresentation.errorMessage(.responseTooLarge(limitBytes: 1_048_576), l10n: ja)
@@ -133,12 +124,9 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
     }
   }
 
-  /// 生 URL クエリ・資格情報・フラグメント伏字、制御文字/ANSI/Bidi 無害化、
-  /// およびホームパス短縮＋`agy acp` 引数付与を守る。
   func testSanitizesURLControlCharsAndHomePaths() {
     let ja = LocalizationStore(language: .ja)
 
-    // 1. insecureURL の資格情報・クエリ・フラグメントを伏字除去。
     let rawURL = "http://user:TOP_SECRET@evil.example/bin.zip?token=QUERY_SECRET#FRAG_SECRET"
     let urlMsg = HarnessAdapterPresentation.errorMessage(.insecureURL(rawURL), l10n: ja)
     for leaked in ["TOP_SECRET", "QUERY_SECRET", "FRAG_SECRET"] {
@@ -146,7 +134,6 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
     }
     XCTAssertTrue(urlMsg.contains("evil.example"))
 
-    // 2. エラー詳細は制御文字・ANSI・Bidi を除去し、短縮コマンドは .singleLineCommand で \u{XXXX} 可視化する。
     let dirty = "\u{1B}[31m赤エラー\u{1B}[0m\u{0007}\u{202E}bidi\n改行\u{200B}\u{00A0}"
     let cleanedErr = HarnessAdapterPresentation.errorMessage(.networkError(dirty), l10n: ja)
     let cleanedCmd = HarnessAdapterPresentation.shortCommand(dirty)
@@ -162,7 +149,6 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
     let shortInvisible = HarnessAdapterPresentation.shortCommand("a\u{200B}b\u{00A0}c")
     XCTAssertEqual(shortInvisible, "a\\u{200B}b\\u{00A0}c", "shortCommand は ZWSP/NBSP を可視化する")
 
-    // 3. formattedPath は実ホームディレクトリを `~` 短縮し、`agy` のみ `acp` 引数を付与。
     let home = NSHomeDirectory()
     let agyPath = "\(home)/bin/agy"
     let claudePath = "\(home)/bin/claude-agent-acp"
@@ -173,12 +159,9 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
     XCTAssertFalse(formattedAgy.contains(home), "実ホーム絶対パスを露出しない")
   }
 
-  /// 手動導入案内は Registry 取得済みの実値のみからコピー行を生成し、
-  /// 未取得時・取得エラー時・URL なし `.binary`・`agy` で架空コマンドを捏造しない。
   func testManualGuideUsesRegistryFactsOnly() {
     let ja = LocalizationStore(language: .ja)
 
-    // 1. Registry 未取得: 全 3 CLI で copyGuide == nil、未確認注記を含む CLI 固有の一次仕様注記のみ。
     for kind in HarnessAgentKind.allCases {
       let guide = HarnessAdapterPresentation.manualGuide(
         kind: kind, registrySnapshot: nil, l10n: ja)
@@ -197,8 +180,6 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
     ).notes.joined(separator: "\n")
     XCTAssertTrue(codexNotes.contains("DISABLE_MCP_CONFIG_FILTERING=true"))
 
-    // 2. Registry 取得済み: .npx → pinnedPackage、.binary URL あり → 伏字済み公式 URL、
-    //    .binary URL なし・失敗エントリ → copyGuide == nil。
     let snapshot = makeManualGuideSnapshot()
 
     let codexGuide = HarnessAdapterPresentation.manualGuide(
@@ -267,7 +248,6 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
       ])
   }
 
-  /// 確定進捗（0...1）と不定進捗（`nil`: `.tar.gz` 展開中 `totalEntries == nil` 等）の出し分けを守る。
   func testProgressTextAndFractionModes() {
     let ja = LocalizationStore(language: .ja)
     let en = LocalizationStore(language: .en)
@@ -293,7 +273,6 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
         for: .extracting(entriesProcessed: 5, totalEntries: 10), l10n: ja
       ).contains("5 / 10"))
 
-    // .tar.gz ストリーミング展開（totalEntries == nil）は不定扱い＋件数表示。
     XCTAssertNil(
       HarnessAdapterPresentation.progressFraction(
         for: .extracting(entriesProcessed: 18, totalEntries: nil)))
@@ -315,8 +294,6 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
     }
   }
 
-  /// `shortCommand` の 64 スカラー省略記号付与と、`formatCommandForPreview` の 64 文字超全文保持・
-  /// 4,096 スカラー上限 `…`・Bidi/Tag/制御文字の `\u{XXXX}` 可視化＋検出フラグを守る。
   func testShortCommandAndPreviewCommandFormattingBoundaries() {
     let exact64 = String(repeating: "a", count: 64)
     XCTAssertEqual(HarnessAdapterPresentation.shortCommand(exact64), exact64)

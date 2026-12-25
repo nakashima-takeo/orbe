@@ -2,12 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 名前からアイコンを引く規則——ファイルは名前の完全一致 → 拡張子（長い方が先）→ 汎用のファイル、フォルダは開閉ごとに名前の
-/// 完全一致 → 汎用のフォルダ。大文字と小文字は区別しない。
-///
-/// 壊れると何が起きるか。`foo.test.ts` が `.ts` のアイコンになる・`package.json` が `.json` のアイコンになる・大文字を含む名前が
-/// 汎用のアイコンへフォールバックする・フォルダを開いても閉じた姿のアイコンのまま残る。どれもエラーや警告は出ず、違うアイコンが
-/// 表示されるだけになる。
 final class FileIconThemeTests: OrbeTestCase {
   private let theme = FileIconTheme(
     json: Data(
@@ -29,7 +23,6 @@ final class FileIconThemeTests: OrbeTestCase {
     XCTAssertEqual(theme.icon(forFile: "tsconfig.json"), "json")
   }
 
-  /// 名前の中の `.` のうち、前のものから見る（`test.ts` が `ts` より先）。`.env` のような先頭の `.` も拡張子の区切り。
   func testLongestExtensionWins() throws {
     let theme = try XCTUnwrap(theme)
     XCTAssertEqual(theme.icon(forFile: "foo.test.ts"), "typescript-test")
@@ -37,7 +30,6 @@ final class FileIconThemeTests: OrbeTestCase {
     XCTAssertEqual(theme.icon(forFile: ".env"), "env")
   }
 
-  /// 上流の対応表には大文字を含むキーがある。
   func testLookupIgnoresCase() throws {
     let theme = try XCTUnwrap(theme)
     XCTAssertEqual(theme.icon(forFile: "readme.md"), "readme")

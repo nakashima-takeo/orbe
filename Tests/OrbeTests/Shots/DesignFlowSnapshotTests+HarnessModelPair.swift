@@ -5,7 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス画面でモデルと CLI を並べる箇所の `gpt-5.4 (codex)` 表記（標準幅と狭い窓）。
 extension DesignFlowSnapshotTests {
   func testHarnessModelPairFlow() throws {
     for (name, size) in [

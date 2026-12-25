@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 詳細 Usage ポップオーバーの中身。上段にコンテキスト、下段に全 3 CLI の使用率（複数プール対応・手動更新）。
-/// コンテキスト使用量と使用量の購読はこのビューの `body` に閉じる。
 struct HarnessUsagePopoverCard: View {
   let model: HarnessUsagePopoverModel
   let maxHeight: CGFloat
@@ -97,7 +95,6 @@ private struct HarnessUsagePopoverContent: View {
     .padding(.vertical, Theme.Layout.harnessUsageSectionPadY)
   }
 
-  /// 判定材料（温存・切替条件）の変更でも描き直すよう、購読リビジョンを読んでから状態を読む。
   private func observedState() -> HarnessUsageTargetState {
     _ = target.policy.revision
     return target.readState()
@@ -139,7 +136,6 @@ private struct HarnessUsagePopoverContent: View {
     .padding(.vertical, Theme.Layout.harnessUsageSectionPadY)
   }
 
-  /// `エージェント › ハーネスのフォールバック` への直行（ツールチップに実効のしきい値を添える）。
   private func settingsButton(threshold: HarnessFallbackThreshold) -> some View {
     let help = l10n.format(.harnessUsageFallbackSettingsHelp, threshold.rawValue)
     return Button(action: onOpenSettings) {
@@ -179,18 +175,14 @@ private struct HarnessUsagePopoverContent: View {
   }
 }
 
-/// Usage ポップオーバーの 1 CLI 分の枠グループの並び。基本の枠グループ（ID の規則で決まるもの）は CLI 名の行、
-/// それ以外の現在の枠グループと、現在の利用枠に無い温存中の枠グループは小見出しの行に置く。
 struct HarnessUsagePoolLayout: Equatable {
   struct Subhead: Equatable {
     let poolId: String
     let label: String
-    /// 現在の利用枠に無い温存中の枠グループは `nil`（ゲージを出さずトグルだけ残す）。
     let pool: HarnessQuotaPool?
   }
 
   let basePool: HarnessQuotaPool?
-  /// CLI 名の行の温存トグルが指す枠グループ。
   let baseToggleId: String?
   let subheads: [Subhead]
   let isEmpty: Bool
@@ -220,8 +212,6 @@ struct HarnessUsagePoolLayout: Equatable {
   }
 }
 
-/// 1 CLI 分の使用率（見出し・使用中タグ・プールごとの `5h`／`7d`）。基本プールは CLI 名の行、名前付きのプールは
-/// 小見出しの行の右端に温存トグルを置く。現在の利用枠に無いが温存中のプールも行を残し、いつでも解除できる。
 private struct HarnessUsageQuotaBlock: View {
   let quota: HarnessCLIQuota
   let isActive: Bool

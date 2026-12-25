@@ -4,12 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス面へのファイルドロップの受理・焦点・挿入の契約を守る。
-///
-/// 壊れると何が起きるか。落とした後の打鍵が入力欄へ届かない。書きかけの下書きが消える。見えていない入力欄へパスが入る。
-/// 受けられないのに枠が出る。面の一部で受けられない。直前の文字とつながり、実在しないパスになる。
 extension HarnessWindowFocusAndRoutingTests {
-  /// 別のアプリが前面で、焦点がハーネス面の外にあっても受け、落とした後はそのまま続きを打てる。
   func testFileDropInsertsPathsAtCaretAndLandsOnComposer() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (window, stream, host) = (env.window, env.stream, env.body.hostView)
@@ -47,7 +42,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertEqual(composer.string, "前後", "挿入した分だけを取り消す")
   }
 
-  /// 直前が空白・改行以外の文字のときだけ区切り、続けて落としても 1 本ずつのパスとして読める。
   func testFileDropSeparatesPathFromPrecedingText() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (window, stream, host) = (env.window, env.stream, env.body.hostView)
@@ -115,7 +109,6 @@ extension HarnessWindowFocusAndRoutingTests {
     assertFileDropRefused(drag, host: host, stream: stream, "初回接続中")
   }
 
-  /// 確認待ち中は、確認カード単体では受けず、最小入力欄が出ていれば確認カードに焦点があっても入力欄へ入れる。
   func testFileDropDuringInquiryIsAcceptedOnlyWithMinimalComposer() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (window, stream, host) = (env.window, env.stream, env.body.hostView)
@@ -139,7 +132,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === composer)
   }
 
-  /// 中身を差し替えても受け口が全面の最前面に残り、ファイル以外のドラッグとクリックは下へ通す。
   func testFileDropViewCoversFaceInFrontWithoutInterceptingOtherInput() throws {
     let host = HarnessTabHostView()
     host.frame = NSRect(x: 0, y: 0, width: 200, height: 100)

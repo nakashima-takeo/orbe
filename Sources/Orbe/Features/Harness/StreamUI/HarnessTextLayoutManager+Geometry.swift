@@ -1,7 +1,6 @@
 import AppKit
 import CoreText
 
-/// `HarnessTextLayoutManager` のインラインコードチップ・リンク下線・キャレット幾何算出と描画。
 extension HarnessTextLayoutManager {
   func linkHitRects(in container: NSTextContainer, origin: NSPoint) -> [LinkHitRect] {
     ensureLayout(for: container)
@@ -40,7 +39,6 @@ extension HarnessTextLayoutManager {
       .first { $0.rect.contains(localPoint) }?.payload
   }
 
-  /// 点が字形の矩形に載っているときだけ、その文字位置を返す（行末より右や行間の余白は `nil`）。
   func characterIndex(
     onGlyphAt localPoint: NSPoint, in container: NSTextContainer, origin: NSPoint
   ) -> Int? {
@@ -166,9 +164,6 @@ extension HarnessTextLayoutManager {
     }
   }
 
-  /// ラン末尾文字に境界 `.kern` が付いている場合、最終文字の開始 X 座標へ `.kern` 抜きの自然進み幅を加えた
-  /// 厳密な文字右端を返す。TextKit 1 が折り返し行末で `.kern` を全保持・部分クランプ・全破棄のいずれで
-  /// 処理しても、常に 0pt 誤差の文字右端を保つ。
   func exactTrailingX(
     of glyphRange: NSRange, runRect: NSRect, in container: NSTextContainer, origin: NSPoint
   ) -> CGFloat {

@@ -1,8 +1,6 @@
 import Foundation
 import OrbeEditorCore
 
-/// 畳みの帯（→ `FoldBand`）と行の境の飾り帯（→ `RowBand`）——単一面（`!isPaired`）で見えている帯を、面の幅の層
-/// （`wide`）へ描く。並列（`.pair`）では面自身の描画を抑え、`StackDecor` が左右の面と中央境を跨いで 1 本で描く。
 extension FrameBuilder {
   func drawBands(_ source: Source, _ c: Context) {
     let g = c.g
@@ -27,7 +25,6 @@ extension FrameBuilder {
     }
   }
 
-  /// 行の境の飾り帯（→ `RowBand`）——単一面（`!isPaired`）のときだけ見えている `.rowBand` ブロックを `wide` 層へ描く。
   func drawRowBands(_ source: Source, _ c: Context) {
     let g = c.g
     guard !c.arrangement.placing.isPaired, g.rows.hasRowBands, !c.arrangement.rowBands.isEmpty
@@ -57,7 +54,6 @@ extension FrameBuilder {
     }
   }
 
-  /// 見えている畳み帯と飾り帯の縦区間（px・昇順）。単一面の操作ガター右罫線から差し引く。
   func visibleBandHoles(_ c: Context) -> [Range<Double>] {
     let g = c.g
     guard g.rows.hasBands || g.rows.hasRowBands else { return [] }

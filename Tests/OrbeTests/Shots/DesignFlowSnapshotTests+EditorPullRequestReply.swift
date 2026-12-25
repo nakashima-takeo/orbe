@@ -6,10 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// PR のスレッドの返信欄の flow `editor_pr_reply`（面を付けた窓の中で dark と light。fixture は `PrFixtures` と
-/// `PrFixtureReview`。未送信のレビューが無い所から始める）。既定のスレッド（行 12）の返信欄の、待機 → フォーカスが入った
-/// 空の欄 → 入力中（未送信 0 件）→ 送信中（答えを止める）→ 通信の失敗 → 解決だけの失敗 → 競合（ほかの画面で未送信の
-/// レビューが作られていた）→ 入力中（未送信 1 件以上）→ 並列で右の面の幅 420 の入力中（未送信 1 件以上・未送信 0 件）。
 extension DesignFlowSnapshotTests {
   func testEditorPrReply() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
@@ -37,7 +33,6 @@ extension DesignFlowSnapshotTests {
   }
 }
 
-/// 返信欄の flow の各ステップ。
 @MainActor
 private struct ReplySteps {
   let scene: PrFixtures.Scene
@@ -54,7 +49,6 @@ private struct ReplySteps {
     }
   }
 
-  /// StateHooks.swift の diff を開き、既定のスレッドが見える所までスクロールする。
   func open() {
     scene.openDiff()
     settle()
@@ -62,14 +56,12 @@ private struct ReplySteps {
     settle()
   }
 
-  /// 既定のスレッドの返信欄にフォーカスだけを入れる（操作の段が開く。本文が空なので、案内は出ずボタンは押せない）。
   func focus() {
     guard let thread, let surface = thread.surface else { return XCTFail("前提: 既定のスレッド") }
     surface.focus(thread.composer.field)
     settle()
   }
 
-  /// 既定のスレッドの返信欄にフォーカスを入れ、`text` を打つ。
   func type(_ text: String) {
     guard let thread, let surface = thread.surface else { return XCTFail("前提: 既定のスレッド") }
     surface.focus(thread.composer.field)
@@ -77,14 +69,12 @@ private struct ReplySteps {
     settle()
   }
 
-  /// 答えを返さない出どころで、主ボタン（「返信」）を押す。
   func send() {
     scene.review.writes = .hold
     thread?.zone(.pressed(PrCommentControl.reply(.published, resolve: false)))
     settle()
   }
 
-  /// 止めた答えを失敗で返す（打った文が残り、赤い帯が出る）。
   func fail() {
     scene.review.writes = .fail(.unreachable)
     scene.review.release()
@@ -93,7 +83,6 @@ private struct ReplySteps {
     settle()
   }
 
-  /// 解決だけを失敗させる出どころで「返信して解決」を押す（返信は公開され、欄が空になり、赤い帯が出る）。
   func failResolve() {
     scene.review.writes = .succeed
     scene.review.resolveFailure = .unreachable
@@ -104,8 +93,6 @@ private struct ReplySteps {
     settle()
   }
 
-  /// ほかの画面で未送信のレビューが作られた後に、打った返信を「返信」で送る（黄の帯が出て、主ボタンが「レビューに追加」に
-  /// 替わる）。
   func conflict() {
     type("修正済みです。")
     scene.review.createPendingReviewElsewhere()
@@ -116,7 +103,6 @@ private struct ReplySteps {
     settle()
   }
 
-  /// 競合の後の返信を「レビューに追加」で積み、次の返信を打つ（案内に未送信のレビューの件数が出る）。
   func addToReview() {
     thread?.zone(.pressed(PrCommentControl.reply(.toPendingReview, resolve: false)))
     let thread = thread
@@ -126,7 +112,6 @@ private struct ReplySteps {
     type("こちらも同じ方針に揃えます。")
   }
 
-  /// 左の列を閉じて並列にし、右の面の幅を 420 にして、既定のスレッドの返信欄が見える所までスクロールする。
   func narrow() {
     let pane = scene.pane
     pane.sidebar.setOpen(false)
@@ -137,7 +122,6 @@ private struct ReplySteps {
     type("こちらも同じ方針に揃えます。")
   }
 
-  /// 未送信のレビューを無くして読み直す（主ボタンが「返信」に戻る）。
   func dropPendingReview() {
     scene.review.dropPendingReview()
     state?.reload()

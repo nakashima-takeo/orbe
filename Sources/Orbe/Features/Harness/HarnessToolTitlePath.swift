@@ -1,12 +1,9 @@
 import Foundation
 
-/// 読み取り・編集ツールの題名（`Read <パス> (10 - 50)`・`Read file '<パス>'` など）が指すパスと、そのファイルの中の見せる所。
 enum HarnessToolTitlePath {
   private static let verbs = ["Read ", "Write ", "Edit ", "View Image "]
-  /// Codex のフォルダ一覧の題名。`'…'` は末尾の 1 要素へ縮めた表示名で、場所が決まらない。
   private static let folderListPrefix = "List files in "
 
-  /// `開く ›` はファイルを開く操作で、人は行を選んでいないので、題名の行は Orbe が補った行にする。
   static func reference(kind: String?, title: String) -> HarnessLocalPathReference? {
     guard let kind = kind?.lowercased(), kind == "read" || kind == "edit",
       !title.hasPrefix(folderListPrefix)
@@ -18,8 +15,6 @@ enum HarnessToolTitlePath {
     return HarnessLocalPathReference(path: path, position: lines.map { .suggested(.file($0)) })
   }
 
-  /// 末尾の読み取り範囲 ` (10 - 50)`・` (from line 10)` を外し、先頭の行を返す。範囲はエージェントが一度に読んだ量で、
-  /// 箇所を示すものではない。
   private static func splitReadRange(
     _ title: String
   ) -> (rest: String, firstLine: UntrustedLink.LineTarget?) {
@@ -45,7 +40,6 @@ enum HarnessToolTitlePath {
     return (String(title[..<space]), line)
   }
 
-  /// 末尾が `'…'` か `` `…` `` のとき、その中身。開き引用符は、先頭か空白の直後にある最初の同じ引用符。
   private static func quotedTail(of text: String) -> String? {
     guard let quote = text.last, quote == "'" || quote == "`" else { return nil }
     let end = text.index(before: text.endIndex)

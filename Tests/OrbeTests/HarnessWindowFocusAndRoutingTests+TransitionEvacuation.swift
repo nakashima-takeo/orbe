@@ -5,11 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 状態遷移時の領域別フォーカス退避（#10 `.statePanel → .live`・#22 バナーあり `.saved`/`.failed` →
-/// バナーなし `.live`・一時エラーバナーの消去・#11 `reloadAll()` 子セッション消失＋非ライブ遷移でのピンポン抑止）を守る。
 extension HarnessWindowFocusAndRoutingTests {
-  /// `.statePanel → .stream(.live)`（#10）およびバナーあり `.stream`（`.saved` / スナップショット付き
-  /// `.failed`）→ バナーなし `.live`（#22）で除去領域の `.other` のみ同期退避し `ownsKeyRouting` を保つ。
   func testStatePanelAndBannerToLiveEvacuateOnlyRemovedRegion() throws {
     let dir = TestScratch.caseDir.path
     let (wc, window) = try makeWindowController(dir: dir)
@@ -18,7 +14,6 @@ extension HarnessWindowFocusAndRoutingTests {
       wc.finalizeHarnessForTermination()
     }
 
-    // 1. #10: .statePanel(.dormant) の .statePanel 領域 .other → .stream(.live) 遷移。
     let tab = try openUnconnectedHarnessTab(in: wc, dir: dir)
     let body = try XCTUnwrap(tab.harnessBody)
     let stream = try XCTUnwrap(body.hostView.streamModel)
@@ -44,14 +39,12 @@ extension HarnessWindowFocusAndRoutingTests {
       "状態パネル退避後のライブ着地で入力欄へ移る")
     panelOther.removeFromSuperview()
 
-    // 2. #22: .saved / スナップショット付き .failed バナーあり .stream → .live 遷移。
     let target = BannerTransitionTarget(
       wc: wc, window: window, body: body, stream: stream, hub: hub1, dir: dir)
     try verifySavedBannerToLiveEvacuation(target)
     try verifyFatalBannerToLiveEvacuation(target)
   }
 
-  /// 親 CLI 切替失敗の一時エラーバナーを閉じると、バナー内の `.other` を同期で入力欄へ退避する。
   func testTransientHandoffErrorDismissEvacuatesBannerFocusToComposer() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, body, stream) = (env.wc, env.window, env.body, env.stream)
@@ -72,7 +65,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === composer, "一時エラーを閉じると同期で入力欄へ退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
 
-    // 確認カード単体表示中（選択保護で preferredRegion == .composer のまま）のバナー消滅は確認カード本体へ退避する。
     let hub = env.hub
     let selectedBanner = makeRegionOtherView(
       matching: bannerAnchor, in: body.hostView, withSelection: true)
@@ -94,7 +86,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(body.hostView.ownsKeyRouting)
   }
 
-  /// 全候補枯渇の停止バナーが新しい入力で自動的に消えると、バナー内の `.other` を同期で入力欄へ退避する。
   func testExhaustedStopBannerAutoClearEvacuatesBannerFocusToComposer() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, body, stream, hub) = (env.wc, env.window, env.body, env.stream, env.hub)
@@ -122,8 +113,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(body.hostView.ownsKeyRouting)
   }
 
-  /// `reloadAll()` で子セッション消失を伴う非ライブ遷移が起きた際、`isLive` 確定後に退避するため
-  /// `composerTextView` への一時退避ピンポンを起こさず直接 `hostView` へ退避する（#11）。
   func testReloadAllChildSessionLossWithNonLiveTransitionAvoidsComposerPingPong() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: true)
     let (wc, window, _, body, stream, hub) = (
@@ -179,8 +168,6 @@ extension HarnessWindowFocusAndRoutingTests {
       "非ライブ遷移時の子セッション消失で破棄予定の composerTextView へ一時退避ピンポンしない")
   }
 
-  // MARK: - Banner Transition Helpers
-
   private struct BannerTransitionTarget {
     let wc: WindowController
     let window: OrbeWindowFake
@@ -195,7 +182,6 @@ extension HarnessWindowFocusAndRoutingTests {
       target.wc, target.window, target.body, target.stream, target.hub, target.dir
     )
     let now = Date()
-    // 再開後も同じ履歴を表示し続ける（ストリームの中身は除去されない）よう、保存履歴をライブ側の履歴とそろえる。
     let saved = HarnessSavedConversation(
       id: body.conversationId.uuidString, cwd: dir, workspaceId: wc.current.id,
       workspaceRootPath: dir, title: "saved", createdAt: now, updatedAt: now, closure: nil,
@@ -206,7 +192,6 @@ extension HarnessWindowFocusAndRoutingTests {
           entries: hub.entries(forSession: "s1", applyingToolContents: false))
       ])
 
-    // .saved バナーあり .stream で .banner .other → .live 遷移で同期退避＋ownsKeyRouting 維持。
     body.applySavedConversation(saved)
     XCTAssertTrue(stream.screenMode.hasBanner)
     let bannerAnchor = try awaitRegionAnchor(.banner, stream: stream, window: window)
@@ -221,8 +206,6 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(body.hostView.ownsKeyRouting)
     bannerOther.removeFromSuperview()
 
-    // 対照: .saved バナーあり .stream で .stream .other → .live 遷移では、バナーだけが消えストリームの中身は
-    // 除去されないため .stream .other を壊さない。
     body.applySavedConversation(saved)
     let streamAnchor = try awaitRegionAnchor(.stream, stream: stream, window: window)
     let streamOther = makeRegionOtherView(matching: streamAnchor, in: body.hostView)

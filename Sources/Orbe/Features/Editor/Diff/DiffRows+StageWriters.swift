@@ -1,9 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// `DiffRows` のステージ付き並び・3 層並びが共有する内部補助型群。
 extension DiffRows {
-  /// ハンク 1 つの行スタイル 4 種（追加・削除・1 行にまとめた書き換え・詰め物）。
   struct RowStyles {
     let added: Int
     let removed: Int
@@ -20,23 +18,24 @@ extension DiffRows {
           pad: DiffStyle.pad)
     }
 
+    static let overlapStaged = RowStyles(
+      added: DiffStyle.stepStagedAdded, removed: DiffStyle.stepStagedRemoved,
+      modified: DiffStyle.stepStagedModified, pad: DiffStyle.stepStagedPad)
+
     static let overlapUnstaged = RowStyles(
       added: DiffStyle.stepUnstagedAdded, removed: DiffStyle.stepUnstagedRemoved,
       modified: DiffStyle.stepUnstagedModified, pad: DiffStyle.stepUnstagedPad)
   }
 
-  /// ハンク 1 つの表示行範囲と版行範囲の対応。
   struct StageHunkMap {
     let bucket: DiffStageBucket
     let valid: DiffStage.ValidLines
-    /// ハンクの中の行のまとまり（版行番号）。
     let blocks: LineCorrespondence.Blocks
     let oldDisplay: Range<Int>
     let newDisplay: Range<Int>
     let oldModel: Range<Int>
     let newModel: Range<Int>
 
-    /// `display` を省けば、表示行は版行と同じ。
     init(
       bucket: DiffStageBucket, valid: DiffStage.ValidLines, blocks: LineCorrespondence.Blocks,
       display: (old: Range<Int>, new: Range<Int>)? = nil
@@ -50,25 +49,20 @@ extension DiffRows {
       newDisplay = display?.new ?? newModel
     }
 
-    /// 古い側の版行 `line` の表示行。
     func oldDisplay(of line: Int) -> Int { oldDisplay.lowerBound + line - oldModel.lowerBound }
 
-    /// 新しい側の版行 `line` の表示行。
     func newDisplay(of line: Int) -> Int { newDisplay.lowerBound + line - newModel.lowerBound }
   }
 
-  /// 1 行分のガター・番号選択属性の束。
   struct GutterAttrs {
     var fill: Int?
     var buttons: GutterButtons?
     var selectGroup: Int?
   }
 
-  /// ハンク 1 件の有効範囲とボタン配置済み状態。
   struct StageHunkState {
     let validOld: Range<Int>
     let validNew: Range<Int>
-    /// 有効範囲の行の数（両側とも入る対は 1 行）。
     let lineCount: Int
     let intersects: Bool
     var placedNormalButton = false
@@ -76,28 +70,15 @@ extension DiffRows {
     var hasValidLines: Bool { !validOld.isEmpty || !validNew.isEmpty }
   }
 
-  /// インライン 1 行の選択上書き・ガター属性。
-  struct StageInlineRow {
+  struct StageRow {
     let override: Int?
     let gutter: GutterAttrs
   }
 
-  /// 並列 1 段の左右上書き・選択グループ・中央ガター属性。
-  struct StageSideRow {
-    let leftOverride: Int?
-    let leftSelectGroup: Int?
-    let rightOverride: Int?
-    let rightSelectGroup: Int?
-    let gutterFill: Int?
-    let gutterButtons: GutterButtons?
-  }
-
-  /// 文書行の区間ビルダー。直前区間と属性が一致しボタン無しの行は区間を増やさずに引き継ぐ。
   struct SpanWriter {
     let limit: Int
     private(set) var items: [LineSpan] = []
 
-    /// `hunks` は、積むハンクの数の見込み（ハンクごとに、ハンクの行と、その後の文脈の行の区間を置く）。
     init(limit: Int, hunks: Int) {
       self.limit = limit
       items.reserveCapacity(hunks * 2 + 1)
@@ -128,7 +109,6 @@ extension DiffRows {
     }
   }
 
-  /// 境昇順に差し込み行・帯を積むビルダー。同じ境に連続する `.lines` だけ 1 ブロックへまとめる。
   struct InsertionWriter {
     private var items: [RowInsertion] = []
     private var pendingBoundary: Int?
@@ -145,15 +125,6 @@ extension DiffRows {
       if pendingBoundary != boundary { flush() }
       pendingBoundary = boundary
       pendingLines.append(line)
-    }
-
-    mutating func appendPads(at boundary: Int, count: Int, style: Int, gutterFill: Int? = nil) {
-      guard count > 0 else { return }
-      if pendingBoundary != boundary { flush() }
-      pendingBoundary = boundary
-      pendingLines.append(
-        contentsOf: repeatElement(
-          InsertedLine(style: style, gutterFill: gutterFill), count: count))
     }
 
     mutating func appendBand(at boundary: Int, _ band: Int) {
@@ -174,7 +145,6 @@ extension DiffRows {
     }
   }
 
-  /// 並列片側のビルダー。
   struct SideWriter {
     var insertions = InsertionWriter()
     var spans: SpanWriter

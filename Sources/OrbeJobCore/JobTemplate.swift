@@ -1,6 +1,5 @@
 import Foundation
 
-/// `{{...}}` を含む文字列。
 public struct JobTemplate: Equatable, Sendable {
   private enum Segment: Equatable, Sendable {
     case text(String)
@@ -30,8 +29,6 @@ public struct JobTemplate: Equatable, Sendable {
     self.segments = segments
   }
 
-  /// `text` に `{{...}}` があるか。書き誤って読めないものも、あるとみなす。展開しない場所と、値を書けない場所の検査に使う。文字列の
-  /// `contains` は書記素クラスタ単位で比べ、直前の文字と結合した `{{` を見つけないので、展開と同じ読み取りで調べる。
   static func isEmbedded(in text: String) -> Bool {
     guard let template = try? JobTemplate(text) else { return true }
     return template.segments.contains { segment in
@@ -39,7 +36,6 @@ public struct JobTemplate: Equatable, Sendable {
     }
   }
 
-  /// 展開した文字列。値の無い参照を空文字にすると、`git push` の宛先のように、別の意味の指定として動く。
   public func text(_ values: JobValues) throws(ExpressionValueError) -> String {
     var result = ""
     for segment in segments {
@@ -51,7 +47,6 @@ public struct JobTemplate: Equatable, Sendable {
     return result
   }
 
-  /// 全体が 1 つの `{{...}}` なら、その値を種類のまま返す。それ以外は展開した文字列。
   func value(_ values: JobValues) throws(ExpressionValueError) -> JSONValue {
     guard segments.count == 1, case .value(let node) = segments[0] else {
       return .string(try text(values))
@@ -59,7 +54,6 @@ public struct JobTemplate: Equatable, Sendable {
     return try Self.value(node, values)
   }
 
-  /// 並びの中に置いた値は、元より深くなる。
   private static func value(
     _ node: JobExpression.Node, _ values: JobValues
   ) throws(ExpressionValueError) -> JSONValue {

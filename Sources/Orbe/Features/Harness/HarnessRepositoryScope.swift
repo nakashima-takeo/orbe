@@ -1,14 +1,11 @@
 import Darwin
 import Foundation
 
-/// リポジトリ信頼スコープの種別。`git`（正規化 `commonDir`）と `directory`（正規化 root）を分離し衝突を防ぐ。
 enum HarnessRepositoryScopeKind: String, Codable, Equatable, Hashable, Sendable {
   case git
   case directory
 }
 
-/// 信頼記録のスコープキー。生成時にファイルシステム非依存の正準絶対パス不変条件を強制する。
-/// SQLite `BINARY` 主キー照合と一致させるため、等価性とハッシュを生 UTF-8 バイト列で定義する。
 struct HarnessRepositoryScope: Equatable, Hashable, Sendable {
   private static let forbiddenMacOSPrefixesBytes: [[UInt8]] = [
     Array("/private/tmp".utf8),
@@ -45,8 +42,6 @@ struct HarnessRepositoryScope: Equatable, Hashable, Sendable {
     HarnessRepositoryScope(kind: .directory, path: path)
   }
 
-  /// ファイルシステムに触れない純字句の正準絶対パス検査。
-  /// 書込側・起動時 DB 全列検査・スコープ生成の 3 か所で共有する。
   static func isCanonicalScopePath(_ path: String) -> Bool {
     let utf8 = path.utf8
     guard utf8.first == 0x2F, !utf8.contains(0x00) else { return false }
@@ -63,7 +58,6 @@ struct HarnessRepositoryScope: Equatable, Hashable, Sendable {
     return true
   }
 
-  /// `/private/{tmp,var,etc}` の実体パスを利用者が目にする `/tmp` 等の表記へそろえる。
   static func canonicalizeMacOSPrefix(_ path: String) -> String {
     let utf8 = path.utf8
     guard matchesMacOSPrefix(utf8) else { return path }
@@ -80,7 +74,6 @@ struct HarnessRepositoryScope: Equatable, Hashable, Sendable {
   }
 }
 
-/// ハーネス層共通の同期リポジトリ解決結果。linked worktree は 3 点所有検証を通過した場合のみ `git` 扱いとする。
 struct HarnessRepositoryTarget: Equatable, Hashable, Sendable {
   let worktreeRoot: String
   let scope: HarnessRepositoryScope

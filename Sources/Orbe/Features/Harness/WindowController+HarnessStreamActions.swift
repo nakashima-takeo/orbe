@@ -1,6 +1,5 @@
 import AppKit
 
-/// ハーネス画面から `WindowController` へ通知・照会する操作クロージャ束の組み立て。
 extension WindowController {
   func makeHarnessStreamActions(for tab: WorkspaceTab) -> HarnessStreamActions {
     var actions = HarnessStreamActions(
@@ -49,7 +48,6 @@ extension WindowController {
     return actions
   }
 
-  /// カード直結ポップオーバーを開く操作。
   private func bindPopoverActions(to actions: inout HarnessStreamActions, for tab: WorkspaceTab) {
     func opening(_ show: @escaping (WindowController, WorkspaceTab) -> Void) -> () -> Void {
       { [weak self, weak tab] in
@@ -64,7 +62,6 @@ extension WindowController {
     actions.onOpenStashPopover = opening { $0.showHarnessStashPopover(for: $1) }
   }
 
-  /// 0 ターン目（ドラフト・初回接続中・初回失敗）の操作。
   private func bindFreshDraftActions(to actions: inout HarnessStreamActions, for tab: WorkspaceTab)
   {
     actions.onSubmitFreshFirstInput = { [weak self, weak tab] input in
@@ -83,7 +80,6 @@ extension WindowController {
     }
   }
 
-  /// ドラフトのモデルの手動選択（`⌘M`・`/model <id>`）。直近の手動選択として記録する。
   @MainActor
   func selectDraftModel(kind: HarnessAgentKind, model: String?, for tab: WorkspaceTab?) {
     guard let body = tab?.harnessBody, body.draftConfig != nil else { return }

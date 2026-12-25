@@ -4,13 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 外部 MCP サーバーが親の新規接続・子の接続・別 CLI へのハンドオフのすべてで `orbeharness`・`orbecontrol` と並んで送られ、
-/// 送らなかったサーバーが接続ログと境界ログに名前と理由だけで残ること、カタログの設定変更が次の接続に反映される
-/// ことを、本物の `orbe-fake-acp` 越しに守る。
-///
-/// 壊れると何が起きるか: 経路によって外部ツールが使えたり使えなかったりする、HTTP 非対応の CLI へ送って
-/// セッション起動が失敗する、除外に気づけない、秘匿値が会話 DB へ残る、`mcp.json` を置いても接続されない、
-/// 信頼を取り消したリポジトリや無効化したプラグインのコマンドが起動し続ける。
 extension HarnessEngineTests {
   func testExternalMCPServersJoinEveryConnectionPathAndExclusionsAreLogged() throws {
     typealias Support = HarnessEngineTestSupport
@@ -76,8 +69,6 @@ extension HarnessEngineTests {
       persisted.contains("SECRET") || persisted.contains("example.com"), "秘匿値と URL は保存しない")
   }
 
-  /// 本物の `HarnessLiveContextProvider` がカタログの外部 MCP サーバーを接続へ渡し、リポジトリの信頼取消と
-  /// プラグインの無効化が、休止子の再接続を含む次の接続から反映される。
   func testLiveCatalogServersFollowTrustRevokeAndPluginDisableOnNextConnection() throws {
     typealias Support = HarnessEngineTestSupport
     let userRoot = TestScratch.caseDir.appendingPathComponent("home", isDirectory: true)
@@ -119,7 +110,6 @@ extension HarnessEngineTests {
       try sessionInfoServerNames(hub, "s2"), ["orbeharness", "orbecontrol", "home-tool"])
   }
 
-  /// `!session-info` の応答から、そのセッションが ACP で受け取った `mcpServers` の名前を取り出す。
   private func sessionInfoServerNames(_ hub: HarnessHub, _ sessionId: String) throws -> [String]? {
     let raw = lastMessage(in: hub, sessionId: sessionId)
     let json = try XCTUnwrap(HarnessJSONValue.parse(line: Data(raw.utf8)), "session-info: \(raw)")

@@ -1,9 +1,7 @@
 import Foundation
 import OrbeJobCore
 
-/// 人の操作。今の状態ではできないときは、`JobOperationError` を投げる。
 extension JobRunner {
-  /// ジョブを起動し、実行の ID を返す。無効にしたジョブも起動できる。
   func start(_ job: JobKey, params: [String: JSONValue] = [:]) throws -> UUID {
     try perform { runs, _ in
       guard let stored = try store.job(job) else { throw JobStoreError.notFound }
@@ -46,14 +44,12 @@ extension JobRunner {
     throw JobOperationError(reason: "the run has already ended")
   }
 
-  /// 保存できなくても中断する。保存できないときに拒否すると、ディスクを埋めているジョブを止められない。
   func cancel(_ run: UUID, reason: String? = nil) throws {
     try requireReady()
     try requireActive(run)
     advance { $0.update(run) { try? $0.cancel(reason: reason) } }
   }
 
-  /// まだ始まっていない回をすべて中断し、その件数を返す。
   func cancelWaitingRuns(of job: JobKey) throws -> Int {
     try perform { runs, _ in
       guard try store.job(job) != nil else { throw JobStoreError.notFound }
@@ -63,17 +59,14 @@ extension JobRunner {
     }
   }
 
-  /// 強制正常。戻り値は、未着手に戻したステップ。
   func forceSucceed(_ step: StepAddress) throws -> [String] {
     try resume(step.run) { try $0.forceSucceed(step.step) }
   }
 
-  /// 途中からのやり直し。戻り値は、未着手に戻したステップ。
   func rerun(_ run: UUID, from steps: Set<String>? = nil) throws -> [String] {
     try resume(run) { try $0.rerun(from: steps) }
   }
 
-  /// 終わった実行にもできる操作。終わっていた実行は、続きがあれば、受け付けからやり直す。
   private func resume(
     _ id: UUID, _ operation: (inout JobRun) throws -> [String]
   ) throws -> [String] {
@@ -91,9 +84,6 @@ extension JobRunner {
     }
   }
 
-  /// 単独で起動した実行を中断し、ジョブを履歴ごと消す。ほかのジョブから呼ばれた実行は、呼んだ実行の一部なので続ける。中断より先に消すと、
-  /// 中断を保存する前に強制終了したときに、消したジョブの待っていた実行が、次の起動で動く。中断を保存できなければ、消さない。
-  /// 使っているジョブがあれば消さない。ワークスペースの無いジョブは、残っても起動できないので、使われていても消せる。
   func delete(_ job: JobKey) throws -> Bool {
     try requireReady()
     if hasWorkspace(job.workspace) { try requireUnused("job", by: graph().users(of: job)) }
@@ -107,8 +97,6 @@ extension JobRunner {
   }
 }
 
-/// 予定の 1 回への操作。その回だけに効き、定義は変わらない。指せるのは、`schedules(of:)` が返すきっかけの回で、`plannedRuns` の期間より
-/// 先でもよい。
 extension JobRunner {
   func hold(_ key: PlannedRunKey) throws { try operate(on: key) { try $0.hold(now: $1) } }
 
@@ -118,13 +106,11 @@ extension JobRunner {
     try operate(on: key) { try $0.reschedule(to: date.truncatedToMillis, now: $1) }
   }
 
-  /// 保留かスキップを取り消す。起動日時を過ぎていて、すぐに起動したときは、実行の ID を返す。
   @discardableResult
   func release(_ key: PlannedRunKey) throws -> UUID? {
     try operate(on: key) { _ = try $0.release(now: $1) }
   }
 
-  /// 先行起動。実行の ID を返す。
   func start(_ key: PlannedRunKey) throws -> UUID {
     guard let run = try operate(on: key, { try $0.start(now: $1) }) else {
       preconditionFailure("先行起動した回は、必ず起動済みになる")
@@ -132,7 +118,6 @@ extension JobRunner {
     return run
   }
 
-  /// 起動済みになった回は、人の操作で起動した実行として受け付け、実行の ID を返す。受け付けられなければ、予定の回も変えない。
   @discardableResult
   private func operate(
     on key: PlannedRunKey, _ operation: (inout PlannedRun, _ now: Date) throws -> Void
@@ -149,7 +134,6 @@ extension JobRunner {
         let run = try run(for: planned, of: schedule)
         try submit(run, to: &runs)
         return run.id
-      // 起動日時が、評価し終えた時刻以前の回は、次の評価の対象に入らない。
       case .skipped where planned.startsAt <= schedule.plan.evaluatedAt:
         runs.dismiss(try run(for: planned, of: schedule), reason: Self.skipReason)
         return nil

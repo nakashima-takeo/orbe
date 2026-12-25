@@ -5,16 +5,13 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 利用者の操作が並びへ届く入口の一覧（数えるもの → `SurfaceStackDelegate.stackDidReceiveUserInput`）。
 extension SurfaceStackRevealedTests {
   struct Operation {
     let name: String
-    /// 変換中に届く。
     var composing = false
     let run: @MainActor (Scene) throws -> Void
   }
 
-  /// view が受ける出来事と、並びの外で受けた操作。
   var events: [Operation] {
     [
       Operation(name: "スクロール") {
@@ -67,7 +64,6 @@ extension SurfaceStackRevealedTests {
         keyCode: 0))
   }
 
-  /// `keyDown` を通らずに焦点の面へ届くコマンド——メインメニューの編集の項目（⌘X など、キーで選んでも同じ）・⌘.・サービス。
   var commands: [Operation] {
     let selectors: [(String, Selector)] = [
       ("カット", #selector(NSText.cut(_:))), ("コピー", #selector(NSText.copy(_:))),
@@ -92,7 +88,6 @@ extension SurfaceStackRevealedTests {
     ]
   }
 
-  /// ほかのアプリから運んだ物のドロップと、運ぶ間に端へ寄せた自動のスクロール。
   var drops: [Operation] {
     [
       Operation(name: "文字のドロップ") {
@@ -124,7 +119,6 @@ extension SurfaceStackRevealedTests {
       operations: .copy)
   }
 
-  /// 打鍵を通らない IME の入力（候補窓のクリック・絵文字の一覧など）。
   var inputMethodCalls: [Operation] {
     let calls: [(String, IMECall)] = [
       ("文字の入力", .insert("x")),
@@ -140,7 +134,6 @@ extension SurfaceStackRevealedTests {
     return calls.map { operation($0, $1, false) } + composingCalls.map { operation($0, $1, true) }
   }
 
-  /// 面 b で変換を始める。IME は、押下と ⌘ の付いたキーを使い、変換を終えさせられる間に文字を返す。
   func compose(_ scene: Scene) {
     let context = fakeInputMethod(scene.b)
     context.consumes = true
@@ -149,7 +142,6 @@ extension SurfaceStackRevealedTests {
   }
 }
 
-/// 並びの受け手へ届いた利用者の操作を数える。
 @MainActor
 final class UserInputRecorder: SurfaceStackDelegate {
   private(set) var count = 0
