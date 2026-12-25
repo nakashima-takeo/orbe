@@ -75,7 +75,7 @@ func runRelay(arguments: [String]) -> Never {
   }
   let targetPath = arguments[1]
   signal(SIGPIPE, SIG_IGN)
-  guard targetPath.utf8CString.count <= ControlClient.longestSocketPath else {
+  guard targetPath.utf8CString.count <= ControlClient.sunPathCapacity else {
     writeStderr("orbe-mcp --relay: socket path too long: \(targetPath)\n")
     Darwin.exit(1)
   }

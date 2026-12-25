@@ -6,11 +6,11 @@ public struct ControlConnectionError: Error {
 }
 
 public enum ControlClient {
-  public static let longestSocketPath = MemoryLayout.size(ofValue: sockaddr_un().sun_path)
+  public static let sunPathCapacity = MemoryLayout.size(ofValue: sockaddr_un().sun_path)
 
   public static func connect(to path: String) -> Int32? {
     let pathBytes = path.utf8CString
-    guard pathBytes.count <= longestSocketPath else {
+    guard pathBytes.count <= sunPathCapacity else {
       errno = ENAMETOOLONG
       return nil
     }
