@@ -31,6 +31,8 @@ final class JobRunner {
   /// 開いているタブと、未保存の文書。
   let windowUsage: () -> WorktreeUsage
   let git = JobWorktrees()
+  /// macOS が Orbe の動きを抑えるのを止める。返したものを解放すると、止めるのを終える。
+  let beginActivity: () -> AnyObject
 
   var phase = Phase.preparing
   /// アプリの終了を始めた。新しいステップを始めない。
@@ -41,7 +43,7 @@ final class JobRunner {
   private(set) var runs = ActiveJobRuns()
   /// 終わっていない実行の、最後に保存した内容。変わった実行は、これと比べて求める。
   private(set) var savedRuns: [UUID: JobRun] = [:]
-  /// 保存できていない、ステップと監視コマンドを動かした記録と、作業場の記録。状態からは求め直せない。
+  /// 保存できていない、ステップと監視コマンドを動かした記録と、作業場の記録と、読めない実行の中断。状態からは求め直せない。
   var unsaved = JobStateChanges()
   /// できごとで起動するきっかけのうち、有効で、ワークスペースがあり、定義とカレンダーを読めるジョブのもの。
   var eventTriggers: [TriggerAddress: EventTrigger] = [:]
@@ -93,6 +95,10 @@ final class JobRunner {
   var clockObserver: NSObjectProtocol?
   /// 次に予定を評価する時刻。早すぎる分には、何も起動しないだけで済む。
   var nextEvaluation = Date.distantPast
+  /// 次の起動日時。1 日の間に無ければ nil。
+  var nextPlannedStart: Date?
+  /// macOS が Orbe の動きを抑えるのを止めている。
+  var activity: AnyObject?
   /// 時刻の来た起動に失敗し、やり直しを予約している。
   var cancelLaunchRetry: (() -> Void)?
 
@@ -102,7 +108,8 @@ final class JobRunner {
     localTimeZone: @escaping () -> TimeZone = { .current },
     extensionCatalog: @escaping (UUID) -> HarnessExtensionRuntimeView?,
     workspaceFolder: @escaping (UUID) -> String?,
-    windowUsage: @escaping () -> WorktreeUsage, harness: JobConversations
+    windowUsage: @escaping () -> WorktreeUsage, harness: JobConversations,
+    beginActivity: @escaping () -> AnyObject = JobRunner.preventAppNap
   ) {
     self.now = now
     self.clock = clock
@@ -112,6 +119,7 @@ final class JobRunner {
     self.workspaceFolder = workspaceFolder
     self.windowUsage = windowUsage
     self.harness = harness
+    self.beginActivity = beginActivity
     var onFault: ((String) -> Void)?
     store = JobStore.open(folder: folder, now: now()) { onFault?($0) }
     onFault = { [weak self] in self?.abandon($0) }
@@ -142,6 +150,7 @@ extension JobRunner {
     let started = try startAndSave(next, adding: changes)
     for planned in changes.plannedRuns.values {
       nextEvaluation = min(nextEvaluation, planned.startsAt)
+      nextPlannedStart = min(nextPlannedStart ?? .distantFuture, planned.startsAt)
     }
     follow(started)
     return result
@@ -288,14 +297,17 @@ extension JobRunner {
     wakeRunWaiters()
   }
 
-  /// 待つ時間の上限と、次に起動するか監視コマンドを動かす時刻の、早い方に合わせる。
-  /// どちらも Mac がスリープしていた間も進むので、壁時計に合わせる。
+  /// 待つ時間の上限と、次に起動するか監視コマンドを動かす時刻と、次の予定に備える時刻の、最も早いものに合わせる。
+  /// どれも Mac がスリープしていた間も進むので、壁時計に合わせる。
   func armTimer() {
+    syncActivity()
     timer?.cancel()
     timer = nil
     guard phase == .ready, !isUnsaved, !isQuitting else { return }
-    let launch = cancelLaunchRetry == nil ? nextLaunch(after: currentTime()) : nil
-    guard let deadline = [runs.nextWaitDeadline, launch].compactMap(\.self).min() else { return }
+    let time = currentTime()
+    let launch = cancelLaunchRetry == nil ? nextLaunch(after: time) : nil
+    let deadlines = [runs.nextWaitDeadline, launch, activityStart(after: time)]
+    guard let deadline = deadlines.compactMap(\.self).min() else { return }
     let timer = DispatchSource.makeTimerSource(queue: .main)
     timer.setEventHandler { [weak self] in
       MainActor.assumeIsolated { self?.tick() }
@@ -310,7 +322,9 @@ extension JobRunner {
     commands.isEmpty && conversations.isEmpty && checks.isEmpty && creations.isEmpty
   }
 
+  /// 動かしているものが終わったら呼ぶ。
   func notifyIfIdle() {
+    syncActivity()
     guard isIdle else { return }
     let waiters = idleWaiters
     idleWaiters = []
@@ -333,8 +347,7 @@ extension JobRunner {
     savedRuns = [:]
     unsaved = JobStateChanges()
     worktrees = [:]
-    timer?.cancel()
-    timer = nil
+    armTimer()
     cancelSaveRetry?()
     cancelSaveRetry = nil
     cancelLaunchRetry?()
@@ -373,11 +386,6 @@ extension JobRunner {
     }
   }
 
-  /// 操作できるか、使えないかが決まったら呼ぶ。決まっていれば、その場で呼ぶ。
-  func whenReady(_ body: @escaping () -> Void) {
-    if phase == .preparing { readyWaiters.append(body) } else { body() }
-  }
-
   /// 回収を終えて操作を受け付けるときは、前に終わっていなかった実行を `restored` に、片付けの済んでいない作業場を `worktrees` に渡す。
   func settle(
     _ settled: Phase, restored: [JobRun] = [], worktrees unsettled: [UUID: JobWorktree] = [:]
@@ -386,11 +394,5 @@ extension JobRunner {
     worktrees = unsettled
     savedRuns = Dictionary(uniqueKeysWithValues: restored.map { ($0.id, $0) })
     runs = ActiveJobRuns(restored)
-  }
-
-  func notifyReady() {
-    let waiters = readyWaiters
-    readyWaiters = []
-    for body in waiters { body() }
   }
 }

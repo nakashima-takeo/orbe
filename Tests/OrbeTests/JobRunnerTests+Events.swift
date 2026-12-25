@@ -38,7 +38,7 @@ extension JobRunnerTests {
   }
 
   func settledRuns(of job: String) throws -> [JobRun] {
-    pumpMain(until: { (try? runner.store.activeRuns().isEmpty) == true }, "実行が終わらない")
+    pumpMain(until: { (try? runner.store.unfinishedRuns().readable.isEmpty) == true }, "実行が終わらない")
     return try runs(of: job)
   }
 

@@ -103,12 +103,7 @@ extension JobRunner {
     eventTriggers[address]?.checkRetryAt = nil
     launchQueue.async {
       let prepared = Result { () throws -> (JobCommand, BackgroundProcess.Spec) in
-        do {
-          try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
-        } catch {
-          // エラーメッセージは、確認ごとのフォルダの名前を含み、毎回変わる。
-          throw JobCommand.Unlaunchable(reason: "could not create a folder for the command")
-        }
+        try JobCommand.createArtifacts(artifacts)
         let command = try JobCommand(
           line, timeLimitSeconds: timeout, idleTimeoutSeconds: nil,
           values: JobValues(triggerKind: .watchCommand),

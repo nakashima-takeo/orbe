@@ -7,7 +7,7 @@ import XCTest
 /// 作業場の作成と片付けの途中で、中断・終了・強制終了・保存の失敗が起きたときと、同じリポジトリか作業場を、ほかのものも使うとき。
 extension JobRunnerTests {
   /// 作業場の作成が `post-checkout` で止まるリポジトリを、ワークスペースのフォルダにする。
-  private func openHangingRepository(isTimed: Bool = false) throws -> GitHangFixture {
+  func openHangingRepository(isTimed: Bool = false) throws -> GitHangFixture {
     let fixture = try GitHangFixture()
     try fixture.installHook("post-checkout", body: fixture.waitingBody)
     folders[Self.workspace] = fixture.root

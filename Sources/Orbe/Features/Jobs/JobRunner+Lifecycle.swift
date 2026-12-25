@@ -39,6 +39,17 @@ extension JobRunner {
     return numbers.map { LeftoverProcessGroup(number: $0, record: record($0), marker: marker) }
   }
 
+  /// 操作できるか、使えないかが決まったら呼ぶ。決まっていれば、その場で呼ぶ。
+  func whenReady(_ body: @escaping () -> Void) {
+    if phase == .preparing { readyWaiters.append(body) } else { body() }
+  }
+
+  private func notifyReady() {
+    let waiters = readyWaiters
+    readyWaiters = []
+    for body in waiters { body() }
+  }
+
   private func giveUp(_ reason: String) {
     if phase == .preparing { settle(.unavailable(reason)) }
     notifyReady()
@@ -65,21 +76,24 @@ extension JobRunner {
       notes[attempt.step.run] = notes[attempt.step.run].map { "\($0); \(note)" } ?? note
     }
     let reason = { (step: StepAddress) in reasons[step] ?? Self.interruption }
-    let restored: [JobRun]
+    let unfinished: UnfinishedRuns
     do {
-      try store.endUnreadableRuns(now: now(), notes: notes)
-      restored = try store.activeRuns().map { try $0.run.get() }
+      unfinished = try store.unfinishedRuns()
       leftoverProcesses = try notes.compactMap { run, note in
         try store.directory(of: run).map { LeftoverProcesses(directory: $0, note: note) }
       }
-      settle(.ready, restored: restored, worktrees: try store.unsettledWorktrees())
+      settle(
+        .ready, restored: unfinished.readable, worktrees: try store.unsettledWorktrees())
     } catch { return giveUp("the job database is unavailable: \(error)") }
+    for (run, reason) in unfinished.unreadable {
+      unsaved.unreadableRuns[run] = notes[run].map { "\(reason); \($0)" } ?? reason
+    }
     // 待つ時間の上限を過ぎていた実行が、すぐに失敗で終わるので、その完了で起動するきっかけを先に用意する。
     areEventTriggersOutdated = true
     do { try loadEventTriggers() } catch {
       NSLog("%@", "[jobs] failed to read triggers, retrying: \(error)")
     }
-    let ids = Set(restored.map(\.id))
+    let ids = Set(unfinished.readable.map(\.id))
     let ends = attempts.map(\.step).filter { ids.contains($0.run) }.map {
       StepAttemptEvent.ended($0, StepAttemptEnd(succeeded: false, reason: reason($0)))
     }

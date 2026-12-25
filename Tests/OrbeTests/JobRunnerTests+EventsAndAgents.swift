@@ -135,6 +135,7 @@ extension JobRunnerTests {
 
       if name != "crash" {
         pumpMain(until: { runner.isIdle }, timeout: 20, "\(name): 止まらない")
+        XCTAssertNil(activity, "\(name): 止まった後も、App Nap を止めている")
         runner.close()
       }
       openRunner()

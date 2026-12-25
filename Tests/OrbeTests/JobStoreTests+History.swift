@@ -271,7 +271,7 @@ extension JobStoreTests {
 
     try runner.operate(first) { try $0.rerun() }
 
-    XCTAssertEqual(try store.activeRuns().map(\.id), [second, first])
+    XCTAssertEqual(try store.unfinishedRuns().readable.map(\.id), [second, first])
   }
 
   /// 作業場の片付けが済むまで、その実行も、呼んだ実行も、ジョブを消しても残る。
