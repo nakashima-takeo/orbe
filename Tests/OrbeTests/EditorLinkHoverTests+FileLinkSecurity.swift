@@ -62,6 +62,7 @@ extension EditorLinkHoverTests {
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "init"]).isSuccess)
     let parent = repo.head()
+    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
     let webURL = "https://example.com/pr"
     let fileURL = "file://\(repo.root)/a.txt"
     try repo.write("a.txt", "see \(webURL)\nsee \(fileURL)\n")
@@ -69,26 +70,22 @@ extension EditorLinkHoverTests {
     XCTAssertTrue(repo.git(["commit", "-qm", "links"]).isSuccess)
     let commit = repo.head()
 
-    let silent = PullRequestSource(
-      branchPullRequests: { _, _, _ in }, branchExists: { _, _ in }, content: { _, _ in },
-      setViewed: { _, _, _, _ in }, review: { _, _ in }, writeReview: { _, _, _, _, _ in },
-      reply: { _, _, _, _, _ in }, results: { _, _ in })
-    let prState = PullRequestState.shared(
-      for: PullRequestState.Key(
-        commonDir: repo.root + "/.git", id: try XCTUnwrap(GitHubItemID(repo: "me/r", number: 7))),
-      source: silent)
+    let root = GitWorktreeRoot.root(of: repo.root)
+    _ = BranchPullRequest.shared(
+      for: root, source: Self.pullRequestDiffSource(base: parent, head: commit))
+
+    let fx = makeBareEditorPane(root: root)
+    pumpMain(until: { fx.pane.pullRequest.state != nil }, "worktree の今の PR が定まる")
+    let prState = try XCTUnwrap(fx.pane.pullRequest.state)
+    XCTAssertEqual(EditorDiff.Kind.pullRequest(prState).screen, .pullRequest)
     let prKey = EditorDiff.Key(
-      root: repo.root, path: "a.txt",
+      root: root, path: "a.txt",
       kind: .commit(
         EditorDiff.CommitDiff(
           oid: commit, parent: parent, originalPath: nil, origin: .pullRequest(prState))))
-    XCTAssertEqual(EditorDiff.Kind.pullRequest(prState).screen, .pullRequest)
-
-    let fx = makeBareEditorPane(root: repo.root)
     let diff = try fx.group.editor.openDiff(prKey)
     fx.group.editor.selectScreen(.pullRequest)
-    fx.group.editor.selectDiffMode(.commits, on: .pullRequest)
-    pumpMain(until: { diff.isCaughtUp }, "PR コミット差分が組まれる")
+    pumpMain(until: { fx.pane.diff === diff && diff.isCaughtUp }, "PR コミット差分が組まれる")
     flush(fx.window)
 
     let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
@@ -121,6 +118,35 @@ extension EditorLinkHoverTests {
 }
 
 extension EditorLinkHoverTests {
+  private static func pullRequestDiffSource(base: String, head: String) -> PullRequestSource {
+    let me = GitHubRepoName(nameWithOwner: "me/r")
+    let ref = GitHubBranchRef(repo: me, branch: "feat")
+    let pr = GitHubBranchPR(
+      number: 7, headRefName: "feat", state: "OPEN", baseRefName: "main",
+      headRepository: me, url: "https://github.com/me/r/pull/7")
+    let content = GitHubPullRequestContent(
+      nodeID: "PR_7", number: 7, title: "links", url: "https://github.com/me/r/pull/7",
+      isDraft: false, state: .open, body: "", author: "me", baseRefName: "main",
+      headRefName: "feat", baseCommit: base, headCommit: head, commitCount: 1,
+      commits: [.init(oid: head, headline: "links")],
+      files: [.init(path: "a.txt", change: .modified, isViewed: false)])
+    let review = GitHubPullRequestReview(
+      viewerIsAuthor: false, headCommit: head, pendingReview: nil, threads: [])
+    return PullRequestSource(
+      branchPullRequests: { [ref, pr] _, branch, completion in
+        let branches: [String: GitHubBranchPullRequests.Branch] =
+          branch == "feat" ? ["feat": .gitHub(ref, pullRequests: .success([pr]))] : [:]
+        completion(GitHubBranchPullRequests(ledger: nil, branches: branches))
+      },
+      branchExists: { _, _ in },
+      content: { [content] _, completion in completion(.success(content)) },
+      setViewed: { _, _, _, _ in },
+      review: { [review] _, completion in completion(.success(review)) },
+      writeReview: { _, _, _, _, _ in },
+      reply: { _, _, _, _, _ in },
+      results: { _, _ in })
+  }
+
   private func assertExternalGitConfirmation(
     _ target: URL, baseline: URL, on fx: BarePaneFixture,
     file: StaticString = #filePath, line: UInt = #line
