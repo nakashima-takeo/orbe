@@ -112,6 +112,60 @@ extension HarnessEngineTests {
     try assertReopenedEntriesMatch(conversationId: convId, expected: entries)
   }
 
+  func testTrackedPermissionRequestSkipsEmptyDatabaseWriteAndPreservesUpdatedAt() throws {
+    let dir = TestScratch.caseDir
+    let ready = dir.appendingPathComponent("perm-noop.ready").path
+    let sendPerm = dir.appendingPathComponent("perm-noop.send").path
+    let cmd = try makeStreamingSpeechStub(named: "stream_perm_noop")
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    let convId = UUID().uuidString
+    let hub = try openHub(
+      Support.makeOptions(
+        conversationId: convId, approvalPolicy: .ask, launcher: { _ in cmd }, store: store))
+    defer {
+      try? touchFlag(atPath: sendPerm)
+      Support.shutdown(hub)
+    }
+
+    hub.submitHuman(
+      "tool-start:t1:Bash\nsay:前半\nsignal:\(ready)\nwait:\(sendPerm)\n"
+        + "perm-bg:t1:Bash\nwait-perm:t1\ntool-done:t1\nsay:後半")
+    pumpMain(
+      until: {
+        FileManager.default.fileExists(atPath: ready)
+          && hub.pendingEntries(forSession: "s1").last == .message(text: "前半")
+      },
+      timeout: Support.timeout)
+
+    let beforeUpdatedAt = hub.updatedAt
+    let beforeEntryCount = hub.entries(forSession: "s1").count
+    XCTAssertEqual(try store.loadConversation(id: convId).updatedAt, beforeUpdatedAt)
+    while HarnessConversationPersistence.storedInstant(Date()) <= beforeUpdatedAt {
+      Thread.sleep(forTimeInterval: 0.002)
+    }
+
+    try touchFlag(atPath: sendPerm)
+    pumpMain(until: { hub.inquiries.count == 1 }, timeout: Support.timeout)
+
+    XCTAssertEqual(hub.updatedAt, beforeUpdatedAt)
+    XCTAssertEqual(try store.loadConversation(id: convId).updatedAt, beforeUpdatedAt)
+    XCTAssertEqual(hub.entries(forSession: "s1").count, beforeEntryCount)
+    XCTAssertEqual(hub.pendingEntries(forSession: "s1").last, .message(text: "前半"))
+
+    let inquiry = try XCTUnwrap(hub.inquiries.first)
+    try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow_once"))
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+
+    let messages = hub.entries(forSession: "s1").compactMap { entry -> String? in
+      if case .message(let text) = entry { return text }
+      return nil
+    }
+    XCTAssertEqual(messages, ["前半後半"])
+    XCTAssertGreaterThan(hub.updatedAt, beforeUpdatedAt)
+    XCTAssertGreaterThan(try store.loadConversation(id: convId).updatedAt, beforeUpdatedAt)
+  }
+
   func testForcedShutdownDuringParallelToolAndStreamingPersistsToolBeforeSpeechInDB() throws {
     let dir = TestScratch.caseDir
     let entered = dir.appendingPathComponent("stream-shutdown.in").path
