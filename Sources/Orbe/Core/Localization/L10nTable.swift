@@ -22,6 +22,7 @@ enum L10n {
     .merging(harnessAdapterErrorsTable) { a, _ in a }
     .merging(harnessFallbackRecoveryTable) { a, _ in a }
     .merging(harnessExtensionsTable) { a, _ in a }
+    .merging(homeTable) { a, _ in a }
 
   private static let baseTable: [L10nKey: (ja: String, en: String)] = [
     .menuServices: ("サービス", "Services"),

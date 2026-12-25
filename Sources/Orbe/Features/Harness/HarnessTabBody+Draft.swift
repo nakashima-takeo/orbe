@@ -100,9 +100,15 @@ extension HarnessTabBody {
   }
 
   @MainActor
-  func clearFreshConnectFailure() {
-    guard !isClosed, !isConnecting, case .fresh(let draft, let environment, .some) = binding
-    else { return }
-    binding = .fresh(draft: draft, environment: environment, failure: nil)
+  func clearConnectFailure() {
+    guard !isClosed, !isConnecting else { return }
+    switch binding {
+    case .fresh(let draft, let environment, .some):
+      binding = .fresh(draft: draft, environment: environment, failure: nil)
+    case .saved(let saved, .some):
+      binding = .saved(saved, failure: nil)
+    case .dormant, .fresh, .saved, .awaitingJob, .live, .failed, .unavailable:
+      break
+    }
   }
 }

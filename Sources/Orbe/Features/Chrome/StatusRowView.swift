@@ -123,7 +123,24 @@ struct StatusRowView: View {
   }
 
   private var bottomRow: some View {
-    tabStrip.tabRowShell()
+    HStack(spacing: Chrome.tabGap) {
+      if let home = model.home {
+        homeCell(home)
+        Rectangle().fill(Color.theme.tabDivider).frame(width: Theme.Stroke.hairline)
+      }
+      tabStrip
+    }
+    .tabRowShell()
+  }
+
+  private func homeCell(_ name: String) -> some View {
+    DSTabSegment {
+      DSTab(
+        title: name, active: model.selection == .home, mark: .home,
+        padX: Theme.Layout.homeCellPadX, action: model.onSelectHome, receded: !windowIsMain
+      )
+      .frame(width: homeCellWidth(name))
+    }
   }
 
   private var tabStrip: some View {
@@ -202,9 +219,22 @@ struct StatusRowView: View {
           if case .tab(let i) = model.selection { proxy.scrollTo(i, anchor: .center) }
         }
         .onChange(of: plusSegment) { _, _ in dragState.discard() }
+        .onChange(of: strip.tabIds) { _, ids in growArrival(in: ids) }
       }
     }
     .frame(maxWidth: .infinity, maxHeight: Chrome.tabHeight)
+  }
+
+  private func growArrival(in ids: [Int?]) {
+    guard let arrival = model.arrival, arrival.progress == 0, ids.contains(arrival.tabId) else {
+      return
+    }
+    let (p1, p2) = Theme.Motion.easing
+    withAnimation(
+      .timingCurve(p1.x, p1.y, p2.x, p2.y, duration: Theme.Motion.homeTabArrival)
+    ) {
+      model.arrival?.progress = 1
+    }
   }
 
   private func tabCell(_ cell: TabStrip.Cell, divided: Bool, width: CGFloat) -> some View {
@@ -212,6 +242,7 @@ struct StatusRowView: View {
     let tabId = cell.tabId
     let isEditing = model.editingIndex == i
     let grabbed = drag.flatMap { $0.source == .tab(i) ? $0 : nil }
+    let arrival = model.arrival.flatMap { $0.tabId == tabId ? $0 : nil }
     return DSTab(
       title: displayTitle(cell), active: model.selection == .tab(i), stateGlyph: cell.glyph,
       stateSymbol: cell.glyph.flatMap { iconResolver.symbol(for: $0) },
@@ -233,6 +264,9 @@ struct StatusRowView: View {
       .disabled(!cell.canResetAgentState || tabId == nil)
     }
     .frame(width: width)
+    .modifier(
+      TabArrivalGrowth(progress: arrival?.progress ?? 1, isArriving: arrival != nil, width: width)
+    )
     .offset(x: grabbed.map(Self.cellOffset) ?? 0)
     .zIndex(grabbed == nil ? 0 : 1)
     .opacity(grabbed == nil ? 1 : 0.85)

@@ -23,7 +23,7 @@ struct TabRef {
 final class SessionStore {
   private(set) var workspaces: [Workspace]
   private(set) var activeWorkspace: Int
-  private(set) var homeWorkspaceId: UUID?
+  private(set) var home: Home?
   var current: Workspace { workspaces[activeWorkspace] }
 
   init(workspaces: [Workspace] = [], activeWorkspace: Int = 0) {
@@ -31,10 +31,12 @@ final class SessionStore {
     self.activeWorkspace = activeWorkspace
   }
 
-  func load(workspaces: [Workspace], activeWorkspace: Int, homeWorkspaceId: UUID? = nil) {
+  func load(workspaces: [Workspace], activeWorkspace: Int, home: Home? = nil) {
     self.workspaces = workspaces
     self.activeWorkspace = activeWorkspace
-    self.homeWorkspaceId = homeWorkspaceId
+    self.home = home.flatMap { home in
+      workspaces.contains { $0.id == home.workspaceId } ? home : nil
+    }
     for ws in workspaces {
       ws.tabs = Self.grouped(ws.tabs)
       settle(ws)
@@ -48,46 +50,31 @@ final class SessionStore {
 
   private func isValid(_ selection: Workspace.Selection, in ws: Workspace) -> Bool {
     switch selection {
-    case .tab(let tab): return ws.tabs.contains { $0 === tab }
-    case .empty: return ws.tabs.isEmpty
+    case .tab(let tab): return allTabs(in: ws).contains { $0 === tab }
+    case .empty: return allTabs(in: ws).isEmpty
     }
   }
 
   private func restingSelection(of ws: Workspace) -> Workspace.Selection {
-    ws.tabs.first.map { .tab($0) } ?? .empty
+    allTabs(in: ws).first.map { .tab($0) } ?? .empty
   }
 
-  func ensureHome(rootPath: String) {
+  func ensureHome(rootPath: String, makeTab: (Workspace) -> WorkspaceTab) {
     if let i = homeIndex {
       workspaces[i].rootPath = rootPath
       return
     }
     let ws = Workspace(name: "Home", rootPath: rootPath)
     workspaces.append(ws)
-    homeWorkspaceId = ws.id
+    home = Home(workspaceId: ws.id, tab: makeTab(ws))
+    settle(ws)
   }
 
-  var homeIndex: Int? {
-    guard let homeWorkspaceId else { return nil }
-    return workspaces.firstIndex { $0.id == homeWorkspaceId }
+  func replaceHomeTab(with tab: WorkspaceTab) {
+    guard let home, let index = homeIndex else { return }
+    _ = insert(home.tab, intoWorkspaceAt: index)
+    self.home = Home(workspaceId: home.workspaceId, tab: tab)
   }
-
-  func isHome(_ index: Int) -> Bool { index == homeIndex }
-
-  var originWorkspaceIndex: Int? { workspaces.indices.first { !isHome($0) } }
-
-  enum RemovalBlocker {
-    case home
-    case lastRegularWorkspace
-  }
-
-  func removalBlocker(_ index: Int) -> RemovalBlocker? {
-    if isHome(index) { return .home }
-    let regularCount = workspaces.count - (homeIndex == nil ? 0 : 1)
-    return regularCount <= 1 ? .lastRegularWorkspace : nil
-  }
-
-  func canChangeDir(_ index: Int) -> Bool { !isHome(index) }
 
   private func tabCwd(inWorkspaceAt i: Int) -> String? {
     workspaces[i].selectedTab?.cwd
@@ -97,14 +84,8 @@ final class SessionStore {
     FileManager.default.homeDirectoryForCurrentUser.path
   }
 
-  func allTabs() -> [TabRef] {
-    workspaces.enumerated().flatMap { wi, ws in
-      ws.tabs.map { TabRef(workspaceIndex: wi, tab: $0) }
-    }
-  }
-
   func workspaceIndex(of tab: WorkspaceTab) -> Int? {
-    workspaces.firstIndex { ws in ws.tabs.contains { $0 === tab } }
+    workspaces.firstIndex { ws in allTabs(in: ws).contains { $0 === tab } }
   }
 
   var presentSessionIds: Set<String> {
@@ -119,7 +100,7 @@ final class SessionStore {
     -> Bool
   {
     guard workspaces.contains(where: { $0 === workspace }),
-      workspace.tabs.contains(where: { $0 === tab })
+      allTabs(in: workspace).contains(where: { $0 === tab })
     else { return false }
     tab.recordMaterializationStarted()
     return true
@@ -149,7 +130,7 @@ final class SessionStore {
 
   private func cycledSelection(by step: Int) -> Workspace.Selection? {
     let ws = current
-    let ring = ws.tabs.map { Workspace.Selection.tab($0) }
+    let ring = allTabs(in: ws).map { Workspace.Selection.tab($0) }
     guard let i = ring.firstIndex(of: ws.selection) else { return nil }
     return ring[(i + step + ring.count) % ring.count]
   }

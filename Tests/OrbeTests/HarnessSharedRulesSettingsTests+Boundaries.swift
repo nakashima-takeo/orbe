@@ -290,7 +290,8 @@ extension HarnessSharedRulesSettingsTests {
     ]
     for item in cases {
       let scope = try XCTUnwrap(HarnessRepositoryScope.directory(item.path))
-      let target = HarnessRepositoryTarget(worktreeRoot: item.path, scope: scope)
+      let target = HarnessRepositoryTarget(
+        folder: item.path, worktreeRoot: item.path, scope: scope)
       let ctx = HarnessSettingsContext(
         configStore: store, workspaceId: UUID(), workspaceName: "ws",
         repositoryTarget: target)

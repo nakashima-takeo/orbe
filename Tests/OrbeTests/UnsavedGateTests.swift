@@ -147,7 +147,10 @@ final class UnsavedGateTests: OrbeTestCase {
     wc.createWorkspace(name: "other", rootPath: repo.root)
     try repo.write("b.txt", "b\n")
     edit(try XCTUnwrap(wc.activeTab).group.editor.open(repo.url("b.txt"), as: .pinned))
-    XCTAssertEqual(wc.unsavedDocuments().map(\.url.lastPathComponent).sorted(), ["a.txt", "b.txt"])
+    try repo.write("c.txt", "c\n")
+    edit(try XCTUnwrap(wc.store.home).tab.group.editor.open(repo.url("c.txt"), as: .pinned))
+    XCTAssertEqual(
+      wc.unsavedDocuments().map(\.url.lastPathComponent).sorted(), ["a.txt", "b.txt", "c.txt"])
   }
 
   func testFileTabCloseAsksOnlyWhenDirty() throws {

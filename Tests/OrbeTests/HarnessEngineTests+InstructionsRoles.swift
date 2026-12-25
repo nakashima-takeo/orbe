@@ -18,16 +18,18 @@ extension HarnessEngineTests {
     let registry = HarnessHubRegistry(
       store: convStore, configStore: configStore, userRoot: { fx.userRoot })
     defer { RoleSupport.shutdownAll(registry) }
+    let scope = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: fx.repo.path)).scope
+    try configStore.setRepositoryTrust(scope: scope)
     let hub = try openLiveHub(
       registry: registry, cwd: fx.repo.path, workspaceId: RoleSupport.defaultWorkspaceId)
 
+    XCTAssertTrue(try configStore.revokeRepositoryTrust(scope: scope))
     hub.submitHuman(
       try RoleSupport.toolLine("Agent", ["role": "repo-only", "prompt": "!session-info"]))
     RoleSupport.waitForOutcomes(in: hub, atLeast: 1)
     XCTAssertEqual(countRejectedTools(in: hub, tool: "Agent", reason: .roleUnavailable), 1)
     XCTAssertNil(hub.sessionSnapshot(id: "s2"))
 
-    let scope = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: fx.repo.path)).scope
     try configStore.setRepositoryTrust(scope: scope)
     try startAndVerifyRepoRoleChild(
       hub: hub, convStore: convStore,

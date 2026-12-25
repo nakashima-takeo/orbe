@@ -13,6 +13,7 @@ struct HarnessPluginsTestEnv {
   private var corruptible: (database: SQLiteDatabase, file: URL)?
 
   var target: HarnessRepositoryTarget { context.repositoryTarget! }
+  var isTrusted: Bool { store.snapshot().trustBasis(of: target) != nil }
 
   func userPlugin(_ name: String) -> URL {
     userRoot.appendingPathComponent("plugins/\(name)", isDirectory: true)

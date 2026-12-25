@@ -31,6 +31,7 @@ enum MarkGlyphKind: Equatable {
   case copy
   case stash
   case stashSave
+  case home
   case job
 
   fileprivate var box: CGSize {
@@ -40,7 +41,7 @@ enum MarkGlyphKind: Equatable {
     case .arrowLeft, .arrowRight: CGSize(width: 10, height: 8)
     case .arrowUp, .arrowDown: CGSize(width: 8, height: 10)
     case .warning, .errorCircle, .plus, .chevronLeft, .chevronRight, .chevronDown, .search,
-      .refresh, .job:
+      .refresh, .home, .job:
       CGSize(width: 12, height: 12)
     case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository, .folder,
       .gear, .history, .copy, .stash, .stashSave:
@@ -55,7 +56,7 @@ enum MarkGlyphKind: Equatable {
     case .warning, .errorCircle, .gear, .job: 1.25
     case .stash: 1.35
     case .openOut, .arrowLeft, .arrowRight, .arrowUp, .arrowDown: 1.2
-    case .refresh: 1.1
+    case .refresh, .home: 1.1
     case .plus, .branch, .terminal, .issue: 1.5
     case .list, .remote, .pullRequest, .trash, .repository, .folder, .chevronLeft, .chevronRight,
       .chevronDown, .history, .copy, .stashSave:
@@ -100,6 +101,12 @@ enum MarkGlyphKind: Equatable {
       return [[p(4.5, 2.5), p(8, 6), p(4.5, 9.5)]]
     case .chevronDown:
       return [[p(2.5, 4.5), p(6, 8), p(9.5, 4.5)]]
+    case .home:
+      return [
+        [p(1, 6), p(6, 1.4), p(11, 6)],
+        [p(2.4, 5), p(2.4, 10.6), p(9.6, 10.6), p(9.6, 5)],
+        [p(4.9, 10.6), p(4.9, 7.4), p(7.1, 7.4), p(7.1, 10.6)],
+      ]
     case .warning, .errorCircle, .branch, .issue, .pullRequest, .folder, .gear, .history, .search,
       .refresh, .copy, .stash, .stashSave, .job:
       return []

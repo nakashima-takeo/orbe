@@ -7,7 +7,6 @@ struct HarnessInquiryPermissionView: View {
   let stream: HarnessStreamModel
 
   private static let previewSectionGap: CGFloat = 7
-  private static let commandLineHeight: CGFloat = 1.48
 
   @Environment(\.localization) private var localization
   @State private var isRawToggleHovered = false
@@ -81,11 +80,7 @@ struct HarnessInquiryPermissionView: View {
     }
     .frame(maxHeight: Theme.Layout.harnessInquiryMaterialMaxHeight)
     .fixedSize(horizontal: false, vertical: true)
-    .padding(.horizontal, Theme.Layout.harnessInquiryCmdPadX)
-    .padding(.vertical, Theme.Layout.harnessInquiryCmdPadY)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color.theme.harnessCodeBg)
-    .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessInquiryCmdRadius))
+    .harnessDockWell()
   }
 
   @ViewBuilder
@@ -179,23 +174,12 @@ struct HarnessInquiryPermissionView: View {
           Text(verbatim: "$")
             .font(Font.theme.harnessInquiryCommand)
             .foregroundStyle(Color.theme.harnessTextSubtle)
-          commandText(text)
+          HarnessDockCommandText(text: text)
         }
       } else {
-        commandText(text)
+        HarnessDockCommandText(text: text)
       }
     }
-  }
-
-  private func commandText(_ text: String) -> some View {
-    Text(verbatim: text)
-      .font(Font.theme.harnessInquiryCommand)
-      .lineSpacing(
-        Theme.Typography.harnessInquiryCommand.extraLeading(lineHeight: Self.commandLineHeight)
-      )
-      .foregroundStyle(Color.theme.textPrimary)
-      .textSelection(.enabled)
-      .fixedSize(horizontal: false, vertical: true)
   }
 
   private func rawInputToggleButton(expanded: Bool) -> some View {

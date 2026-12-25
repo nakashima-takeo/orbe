@@ -90,6 +90,7 @@ extension JobConversationTabTests {
 
     try FileManager.default.createDirectory(
       atPath: worktree.path, withIntermediateDirectories: true)
+    try Support.trust(worktree.path, in: wc.harnessConfigStore)
     wc.retryHarnessConnect(for: reopened)
 
     XCTAssertEqual(try tabHub(of: body).cwd, worktree.path)

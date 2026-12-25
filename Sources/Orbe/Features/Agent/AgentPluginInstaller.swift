@@ -88,16 +88,20 @@ enum AgentPluginInstaller {
   }
 
   @discardableResult
+  // swiftlint:disable:next function_parameter_count
   static func run(
-    pluginDir: URL, pluginName: String, shellPATH: String, limits: TimeLimits = TimeLimits(),
+    pluginDir: URL, pluginName: String, commands: [String], shellPATH: String,
+    limits: TimeLimits = TimeLimits(),
     onEvent: @escaping (Event) -> Void, onComplete: @escaping () -> Void
-  ) -> Process {
+  ) -> Process? {
+    precondition(!commands.isEmpty)
     let proc = Process()
     proc.executableURL = URL(fileURLWithPath: "/bin/sh")
-    proc.arguments = [
-      pluginDir.appendingPathComponent("install.sh").path, pluginDir.path, pluginName,
-      String(limits.register), String(limits.list), String(limits.install),
-    ]
+    proc.arguments =
+      [
+        pluginDir.appendingPathComponent("install.sh").path, pluginDir.path, pluginName,
+        String(limits.register), String(limits.list), String(limits.install),
+      ] + commands
     var env = ProcessInfo.processInfo.environment
     env["PATH"] = shellPATH
     proc.environment = env
@@ -127,11 +131,14 @@ enum AgentPluginInstaller {
         buffer.removeSubrange(buffer.startIndex...nl)
       }
     }
-    do { try proc.run() } catch {
+    do {
+      try proc.run()
+      return proc
+    } catch {
       pipe.fileHandleForReading.readabilityHandler = nil
       DispatchQueue.main.async { onComplete() }
+      return nil
     }
-    return proc
   }
 
   private static func parse(_ line: String) -> Event? {

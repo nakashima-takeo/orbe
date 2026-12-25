@@ -28,7 +28,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let otherHarnessTab = try openUnconnectedHarnessTab(in: wc, dir: TestScratch.caseDir.path)
     wc.select(.tab(env.tab))
     var clock: TimeInterval = 9_000
-    stream.inquiryDock.monotonicNow = { clock }
+    stream.inquiryDock.confirmGuard.monotonicNow = { clock }
 
     try verifyExposedGuardOnComposerReturnsAndSteadyExposure(
       env: env, otherHarnessTab: otherHarnessTab, advanceClock: { clock += $0 })

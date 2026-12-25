@@ -14,6 +14,19 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
       "握る（入力欄へ届けない）", file: file, line: line)
   }
 
+  private func sendEscape(
+    repeating: Bool = false, to model: WorktreePaletteModel,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let input = KeyInput(.escape, isRepeat: repeating)
+    XCTAssertEqual(
+      WorktreePaletteFieldKeys.handle(input, model: model), .ignored,
+      "入力欄側は esc を握らずカード側へ通す", file: file, line: line)
+    XCTAssertEqual(
+      WorktreePaletteCardKeys.handle(input, model: model), .handled,
+      "カード側で esc を握る", file: file, line: line)
+  }
+
   func testShiftTabCyclesTheBaseAndTabCyclesTheTarget() {
     let model = DesignSceneFixtures.worktreePaletteNewBranchModel()
     XCTAssertEqual(model.selectedBaseChoice?.role, .previous, "前提: 作成行・初めは前回")
@@ -30,17 +43,30 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
     XCTAssertEqual(model.selectedBaseChoice?.role, .current, "焦点は入力欄に残り、続けて効く")
   }
 
-  func testEscapeFromTheBasePickerKeepsTheBaseAndTheFieldStillWorks() {
-    let model = DesignSceneFixtures.worktreePaletteBasePickerModel()
-    XCTAssertEqual(model.mode, .basePicker, "前提: ベースを選ぶ画面")
+  func testEscapeRespectsLockAndIgnoresRepeatAcrossListPanes() {
+    let model = DesignSceneFixtures.worktreePaletteModel()
+    var dismissed = 0
+    model.onDismiss = { dismissed += 1 }
 
-    send(.escape, to: model)
+    model.isPreparing = true
+    sendEscape(to: model)
+    XCTAssertEqual(dismissed, 0, "作成中は esc で閉じない")
 
-    XCTAssertEqual(model.mode, .list)
-    XCTAssertEqual(model.selectedBaseChoice?.role, .previous)
-    XCTAssertNil(model.pickedBase)
-    send(.backtab, .shift, to: model)
-    XCTAssertEqual(model.selectedBaseChoice?.role, .defaultBranch, "⇧⇥ が効く")
+    model.isPreparing = false
+    sendEscape(repeating: true, to: model)
+    XCTAssertEqual(dismissed, 0, "ロック解除直後の esc リピートでは閉じない")
+
+    model.pendingActivation = .selection
+    sendEscape(to: model)
+    XCTAssertEqual(dismissed, 0, "預かり中も esc で閉じない")
+
+    model.pendingActivation = nil
+    model.focusRail()
+    sendEscape(repeating: true, to: model)
+    XCTAssertEqual(dismissed, 0, "左レールでも esc リピートでは閉じない")
+
+    sendEscape(to: model)
+    XCTAssertEqual(dismissed, 1, "左レールでの押し始め esc で閉じる")
   }
 
   func testTabAndShiftTabInTheBasePickerKeepTheFocusInTheField() {
@@ -205,7 +231,9 @@ final class WorktreePaletteFieldKeyTests: OrbeTestCase {
       WorktreePaletteFieldKeys.handle(KeyInput(KeyEquivalent("a")), model: model), .ignored,
       "通常文字は入力欄へ通す")
 
-    send(.escape, to: model)
+    sendEscape(repeating: true, to: model)
+    XCTAssertEqual(dismissed, 0, "絞り込みの札でも esc のリピートでは閉じない")
+    sendEscape(to: model)
     XCTAssertEqual(dismissed, 1)
   }
 }

@@ -2,7 +2,7 @@ import Foundation
 
 struct AppStateFile: Codable, Equatable {
   var agentPluginsInstalled: Bool?
-  var registeredAgentPluginDigest: String?
+  var registeredAgentPluginDigests: [String: String]?
   var completionInstalled: Bool?
   var cachedShellPath: String?
   var preferredLanguage: String?

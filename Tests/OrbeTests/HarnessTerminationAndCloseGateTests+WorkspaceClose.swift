@@ -244,6 +244,8 @@ extension HarnessTerminationAndCloseGateTests {
       wc.finalizeHarnessForTermination()
     }
 
+    try Support.trust(repo.root, in: wc.harnessConfigStore)
+
     let tabs = wc.workspaces[0].tabs
     wc.closeTab(tabs[1], origin: .controlAPI)
     for tab in [tabs[2], tabs[3]] {

@@ -7,7 +7,7 @@ let package = Package(
   dependencies: [
     .package(url: "https://github.com/apple/swift-markdown.git", from: "0.6.0"),
     .package(url: "https://github.com/swiftlang/swift-cmark.git", from: "0.8.0"),
-    .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.11.0"),
+    .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.11.1"),
     .package(url: "https://github.com/tree-sitter/tree-sitter", exact: "0.26.11"),
     .package(url: "https://github.com/tree-sitter/tree-sitter-json", from: "0.24.8"),
     .package(url: "https://github.com/tree-sitter/tree-sitter-typescript", from: "0.23.2"),

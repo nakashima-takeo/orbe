@@ -1,7 +1,7 @@
 import AppKit
 
 extension WindowController {
-  private var allGroups: [TabGroup] { workspaces.flatMap { $0.groups } }
+  private var allGroups: [TabGroup] { workspaces.flatMap(store.groups(in:)) }
 
   func rename(_ move: PathMove) -> Bool {
     var plans: [(group: TabGroup, plan: TabGroup.MovePlan)] = []

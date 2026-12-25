@@ -39,6 +39,11 @@ final class JobConversations {
     let context = runtime.hubRegistry.makeContextProvider(
       tabCwd: request.folder, workspaceRootPath: request.workspaceFolder,
       workspaceId: request.workspace)
+    if case .repositoryUntrusted(let target)? = HarnessSession.launchBlocker(
+      in: request.folder, isTrusted: context.isTrusted)
+    {
+      throw HarnessHubError.repositoryUntrusted(target)
+    }
     let (role, skill) = try Self.roleAndSkill(of: request.step, in: context)
     let message = Self.message(request.prompt, skill)
     guard request.step.continueFrom == nil else {
@@ -46,6 +51,12 @@ final class JobConversations {
     }
     let target = try await launchTarget(of: request.step, role: role, in: request.workspace)
     return Opening(message: message, request: request, start: (target, role), context: context)
+  }
+
+  static func untrusted(_ target: HarnessRepositoryTarget) -> String {
+    "the folder to run in is not trusted: \(target.worktreeRoot) "
+      + "(to trust it, start a harness conversation there and confirm, "
+      + "or use Settings > Harness > Repository Trust)"
   }
 
   func takeFromTab(_ id: UUID) async throws(Unavailable) {

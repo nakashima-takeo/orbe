@@ -32,7 +32,7 @@ extension WindowController {
 
   var chromeLocation: WorkspaceTab.Location? {
     switch presentation {
-    case .tab(let tab): .cwd(tab.cwd)
+    case .tab(let tab): store.isHomeTab(tab) ? nil : .cwd(tab.cwd)
     case .editor(let tab), .peek(let tab): tab.group.editorLocation
     case .empty: nil
     }

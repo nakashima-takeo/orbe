@@ -12,6 +12,7 @@ extension HarnessStreamModel {
       sessions = preview.sessions.sorted { $0.seq < $1.seq }
       rootExhaustedStop = preview.rootExhaustedStop
       inquiries = preview.inquiries
+      trustPrompt.sync(request: preview.trustRequest)
       applyRuntimeFlagsAndChildModels()
       applyRecoveredUnsentFirstInput(recoveredUnsentFirstInput)
       _ = resetInspectedSessionIfMissing()
@@ -32,6 +33,7 @@ extension HarnessStreamModel {
     guard let body = boundBody, !body.isClosed else {
       applyFreshState(
         presentation: nil, isConnecting: false, isFailure: false, pendingFirstInput: nil)
+      trustPrompt.sync(request: nil)
       applyRuntimeFlagsAndChildModels()
       clearStreamContent()
       finishRuntimeSync(from: before)
@@ -42,6 +44,7 @@ extension HarnessStreamModel {
     sessions = deriveSessions(from: body)
     rootExhaustedStop = liveHub?.rootExhaustedStopBanner
     inquiries = liveHub?.inquiries ?? []
+    trustPrompt.sync(request: deriveTrustRequest(from: body))
     applyRuntimeFlagsAndChildModels()
     applyRecoveredUnsentFirstInput(recoveredUnsentFirstInput)
     _ = resetInspectedSessionIfMissing()
@@ -57,6 +60,16 @@ extension HarnessStreamModel {
     }
     refreshWorkingLocation()
     finishRuntimeSync(from: before)
+  }
+
+  func handleBodyChange(_ change: HarnessTabBody.Change) {
+    switch change {
+    case .bodyChanged(let recoveredUnsentFirstInput):
+      reloadAll(recoveredUnsentFirstInput: recoveredUnsentFirstInput)
+      if isDraft { finishLeavingHome() }
+    case .hubEvent(let event):
+      handleHubEvent(event)
+    }
   }
 
   func handleHubEvent(_ event: HarnessHubEvent) {

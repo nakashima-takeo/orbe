@@ -33,7 +33,12 @@ final class WindowControllerRestoreTests: OrbeTestCase {
   private func homeWorkspace() -> WorkspaceState {
     WorkspaceState(
       name: "Home", rootPath: HomeFolder.url.path, activeTab: 0,
-      tabs: [.terminal(cwd: "/work/home", explicitTitle: "home", id: TestTabIds.next())])
+      tabs: [.terminal(cwd: "/work/home", explicitTitle: "home", id: TestTabIds.next())],
+      groups: [
+        GroupState(
+          root: GitWorktreeRoot.root(of: HomeFolder.url.path),
+          editor: EditorState(documents: .init(open: ["/work/notes.md"], active: "/work/notes.md")))
+      ])
   }
 
   private func launch(
@@ -67,7 +72,8 @@ final class WindowControllerRestoreTests: OrbeTestCase {
           lastWorktreeBase: "origin/release/0.8"),
         home,
       ],
-      windowSize: WindowSize(width: 700, height: 400), homeWorkspaceId: home.id)
+      windowSize: WindowSize(width: 700, height: 400), homeWorkspaceId: home.id,
+      homeSelected: true)
     WorkspacePersistence.save(original)
 
     let before = Date()

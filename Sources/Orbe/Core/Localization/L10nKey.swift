@@ -549,6 +549,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessRepoTrustWarnRepo
   case settingsHarnessRepoTrustWarnFolder
   case settingsHarnessRepoTrustTrustedNote
+  case settingsHarnessRepoTrustWorkspaceNote
   case settingsHarnessRepoTrustTruncatedWarn
   case settingsHarnessRepoTrustIncompleteWarn
   case settingsHarnessRepoTrustUnresolvedBody
@@ -1343,6 +1344,28 @@ enum L10nKey: String, CaseIterable, Sendable {
   case closedAgentsOriginControlAPI
   case closedAgentsOriginUnresolved
 
+  case homeTipLabel
+  case homeTipRareLabel
+  case homeTipCommandClick
+  case homeTipWaitingAgents
+  case homeTipReopenAgent
+  case homeTipStartIssue
+  case homeTipStash
+  case homeTipPeekTerminal
+  case homeTipPinWindow
+  case homeTipOpenPath
+  case homeTipCleanUpWorktrees
+  case homeTipPracticeShortcuts
+  case homeTipNotificationSound
+  case homeTipMenuBar
+  case homeTipResumeOnReopen
+  case homeTipRareGearPointer
+  case homeTipRareGearRoute
+  case homeTipRareSounds
+  case homeTipRareWorktreeColor
+  case homeTipRareAskAgent
+  case homeTipRareOdds
+
   case helpSearchPlaceholder
   case helpHitCountOne
   case helpHitCountOther
@@ -1593,6 +1616,13 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessPermissionHeadingSearch
   case harnessPermissionHeadingFetch
   case harnessPermissionHeadingGeneric
+  case harnessTrustPromptTitleRepo
+  case harnessTrustPromptTitleFolder
+  case harnessTrustPromptBodyRepo
+  case harnessTrustPromptBodyFolder
+  case harnessTrustPromptTrustAndSend
+  case harnessTrustPromptTrustAndResume
+  case harnessTrustPromptDecline
   case harnessComposerPlaceholderLive
   case harnessComposerPlaceholderQueued
   case harnessComposerPlaceholderOffline

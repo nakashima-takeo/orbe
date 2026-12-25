@@ -41,6 +41,8 @@ extension HarnessTabRestoreTests {
     let wc = WindowController(window: OrbeWindowFake())
     defer { wc.finalizeHarnessForTermination() }
 
+    try Support.trust(canonicalDir, in: wc.harnessConfigStore)
+
     var scheduledSave = false
     wc.saveDelay.schedule = { _, _ in scheduledSave = true }
 

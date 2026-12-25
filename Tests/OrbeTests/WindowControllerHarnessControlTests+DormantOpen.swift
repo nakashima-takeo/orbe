@@ -127,6 +127,7 @@ extension WindowControllerHarnessControlTests {
           tabs: [.terminal(cwd: repoA.root), .harness(cwd: repoA.root, conversationId: convId)])
       ],
       resumeConnector: recordingResumeConnector(connectorCalled))
+    try Support.trust(repoB.root, in: wc.harnessConfigStore)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
@@ -184,6 +185,7 @@ extension WindowControllerHarnessControlTests {
           ])
       ],
       resumeConnector: recordingResumeConnector(connectorCalled))
+    try Support.trust(repoB.root, in: wc.harnessConfigStore)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
@@ -241,6 +243,7 @@ extension WindowControllerHarnessControlTests {
           tabs: [.terminal(cwd: otherDir), .harness(cwd: repoA.root, conversationId: docHeldId)]),
       ],
       resumeConnector: recordingResumeConnector(connectorCalled))
+    try Support.trust(repoB.root, in: wc.harnessConfigStore)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()

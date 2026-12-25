@@ -29,7 +29,7 @@ final class ChromeTabRowMetricsTests: OrbeTestCase {
     let model = StatusRowModel()
     model.update(
       StatusRowModel.Snapshot(
-        workspace: "ws",
+        workspace: "ws", home: nil,
         strip: TabStrip(titles: ["a", "b"], tabIds: [0, 1], segments: [0..<2], colorIndices: [0]),
         selection: .tab(0), location: nil, rollup: []))
 

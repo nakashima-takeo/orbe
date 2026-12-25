@@ -92,6 +92,12 @@ final class HarnessCLIProcessTests: OrbeTestCase {
     XCTAssertEqual(
       control.orb(["harness", "trust", "revoke", gitScope.path, "--kind", "git"]).stdout,
       "revoked: git \(gitScope.path)\n", "残る信頼が無ければ案内しない")
+
+    let workspace = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: "/tmp")?.scope)
+    XCTAssertEqual(
+      control.orb(["harness", "trust", "revoke", "/tmp"]).stdout,
+      "still trusted: \(workspace.kind.rawValue) \(workspace.path) "
+        + "(it is the location of a workspace)\n", "取り消せない信頼に取消を案内しない")
   }
 
   func testWorkspaceFlagTargetsTheNamedBackgroundWorkspace() throws {

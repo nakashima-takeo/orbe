@@ -16,7 +16,7 @@ extension HarnessWindowFocusAndRoutingTests {
       wc.finalizeHarnessForTermination()
     }
     var clock: TimeInterval = 5_000
-    stream.inquiryDock.monotonicNow = { clock }
+    stream.inquiryDock.confirmGuard.monotonicNow = { clock }
 
     try verifyFirstArrivalGuardConfirmAndComposerReturn(
       env: env, advanceClock: { clock += $0 })
@@ -36,7 +36,7 @@ extension HarnessWindowFocusAndRoutingTests {
       wc.finalizeHarnessForTermination()
     }
     var clock: TimeInterval = 6_000
-    stream.inquiryDock.monotonicNow = { clock }
+    stream.inquiryDock.confirmGuard.monotonicNow = { clock }
 
     window.makeFirstResponder(try awaitMountedComposer(stream: stream, window: window))
     wc.showHarnessApprovalPolicyPalette(for: harnessTab)

@@ -35,8 +35,6 @@ extension HarnessConfigStoreTests {
           scope: gitScope, trustedAt: HarnessConfigPersistence.storedInstant(Self.baseTime)),
       ],
       "種別、パスの順に昇順")
-    XCTAssertTrue(reopened.isRepositoryTrusted(scope: gitScope))
-    XCTAssertFalse(reopened.isRepositoryTrusted(scope: otherScope))
   }
 
   func testPluginEnablementResolvesGlobalAndWorkspaceOverrides() throws {

@@ -77,11 +77,13 @@ extension AgentPluginInstallerTests {
   }
 
   private func runBundledScript(
+    commands: [String] = AgentCatalog.supported,
     limits: AgentPluginInstaller.TimeLimits = .init(),
     whileRunning: (Process) throws -> Void = { _ in }
   ) throws -> [String] {
     try runInstaller(
       script: String(contentsOf: Self.bundledInstallScript, encoding: .utf8),
+      commands: commands,
       shellPATH: "\(pkg.appendingPathComponent("bin").path):/usr/bin:/bin", limits: limits,
       whileRunning: whileRunning)
   }
@@ -192,5 +194,61 @@ extension AgentPluginInstallerTests {
     let log = try runBundledScript()
     XCTAssertTrue(log.contains("ok agy"), "\(log)")
     XCTAssertEqual(calls(of: "agy"), ["plugin install \(pkg.path)/plugins/orbe-agent"])
+  }
+
+  func testBundledScriptRunsOnlySpecifiedCLIsAndReportsUnknownCLIAsError() throws {
+    try placeFakeCLI(
+      "claude",
+      body: """
+        if [ "$1 $2" = "plugin list" ]; then
+          echo "No plugins installed."
+        fi
+        exit 0
+        """)
+    try placeFakeCLI(
+      "codex",
+      body: """
+        if [ "$1 $2" = "plugin list" ]; then
+          echo '{"installed":[{"pluginId":"orbe-agent@orbe-agent","enabled":true}]}'
+        fi
+        exit 0
+        """)
+    try placeFakeCLI("agy", body: "exit 0")
+
+    let log = try runBundledScript(commands: ["codex", "unknown", "agy"])
+
+    XCTAssertEqual(
+      log, ["start codex", "ok codex", "ng unknown", "start agy", "ok agy", "complete"])
+    XCTAssertEqual(calls(of: "claude"), [], "未指定の claude は実行されない")
+    XCTAssertTrue(calls(of: "codex").contains("plugin add orbe-agent@orbe-agent"))
+    XCTAssertEqual(calls(of: "agy"), ["plugin install \(pkg.path)/plugins/orbe-agent"])
+  }
+
+  func testBundledScriptFailsWithoutRunningAnyCLIWhenCommandsOmitted() throws {
+    try placeFakeCLI("claude", body: "exit 0")
+    try placeFakeCLI("codex", body: "exit 0")
+    try placeFakeCLI("agy", body: "exit 0")
+
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/sh")
+    process.arguments = [
+      Self.bundledInstallScript.path, pkg.path, "orbe-agent", "30", "15", "60",
+    ]
+    var env = ProcessInfo.processInfo.environment
+    env["PATH"] = "\(pkg.appendingPathComponent("bin").path):/usr/bin:/bin"
+    process.environment = env
+    process.standardInput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    let stdout = Pipe()
+    process.standardOutput = stdout
+
+    try process.run()
+    process.waitUntilExit()
+
+    XCTAssertNotEqual(process.terminationStatus, 0, "対象 CLI 省略はエラー終了する")
+    XCTAssertEqual(stdout.fileHandleForReading.readDataToEndOfFile(), Data())
+    XCTAssertEqual(calls(of: "claude"), [])
+    XCTAssertEqual(calls(of: "codex"), [])
+    XCTAssertEqual(calls(of: "agy"), [])
   }
 }

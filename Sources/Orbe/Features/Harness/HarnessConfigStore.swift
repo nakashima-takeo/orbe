@@ -24,6 +24,7 @@ final class HarnessConfigStore {
     didSet { reservedPools = fallbackState.reservedPools }
   }
   @ObservationIgnored var instructionState: HarnessConfigInstructionState
+  @ObservationIgnored var workspaceRoots: () -> [String] = { [] }
   @ObservationIgnored var onFault: ((String) -> Void)?
   @ObservationIgnored private var didNotifyFault = false
   @ObservationIgnored private var changeObservers: [UUID: (HarnessConfigChangeKind) -> Void] = [:]
@@ -181,7 +182,7 @@ final class HarnessConfigStore {
 
   func snapshot() -> HarnessConfigSnapshot {
     guard isAvailable else {
-      return .unavailable(reason: unavailableReason)
+      return .unavailable(reason: unavailableReason, workspaceRoots: workspaceRoots())
     }
     return HarnessConfigSnapshot(
       isAvailable: true,
@@ -189,7 +190,8 @@ final class HarnessConfigStore {
       sharedInstructionTrust: sharedInstructionTrust,
       extensions: extensionState,
       fallback: fallbackState,
-      instructions: instructionState
+      instructions: instructionState,
+      workspaceRoots: workspaceRoots()
     )
   }
 

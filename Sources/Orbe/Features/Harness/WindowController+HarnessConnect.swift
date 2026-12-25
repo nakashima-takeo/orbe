@@ -34,6 +34,11 @@ extension WindowController {
     pendingFirstInput: HarnessHumanInput? = nil
   ) {
     guard !body.isClosed, !harnessHubRegistry.isTerminating else { return }
+    if let target = untrustedTarget(of: mode, body: body) {
+      failUntrustedConnect(
+        target, mode: mode, body: body, pendingFirstInput: pendingFirstInput)
+      return
+    }
     let registry = harnessHubRegistry
     let conversationId = body.conversationId.uuidString
     body.beginConnectTask(
@@ -87,6 +92,38 @@ extension WindowController {
           }
         }
       }
+    }
+  }
+
+  @MainActor
+  private func untrustedTarget(
+    of mode: HarnessConnectMode, body: HarnessTabBody
+  ) -> HarnessRepositoryTarget? {
+    let folder =
+      switch mode {
+      case .fresh: body.cwd
+      case .resume(let saved, _): saved.cwd
+      }
+    let config = harnessConfigStore.snapshot()
+    let blocker = HarnessSession.launchBlocker(in: folder) { config.trustBasis(of: $0) != nil }
+    guard case .repositoryUntrusted(let target)? = blocker else { return nil }
+    return target
+  }
+
+  @MainActor
+  private func failUntrustedConnect(
+    _ target: HarnessRepositoryTarget,
+    mode: HarnessConnectMode,
+    body: HarnessTabBody,
+    pendingFirstInput: HarnessHumanInput?
+  ) {
+    switch mode {
+    case .fresh(let draft, _, let environment):
+      body.failFreshConnectImmediately(
+        draft: draft, environment: environment, failure: .repositoryUntrusted(target),
+        pendingFirstInput: pendingFirstInput)
+    case .resume(let saved, _):
+      body.failSavedConnectImmediately(saved, failure: .repositoryUntrusted(target))
     }
   }
 

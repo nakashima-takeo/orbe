@@ -9,8 +9,12 @@ extension HarnessStreamModel {
       if body.isConnecting { return .stream(banner: nil) }
       guard let failure else { return .draft(banner: nil) }
       let banner = freshFailureBanner(failure)
-      if case .allFallbackCandidatesUnavailable = failure { return .draft(banner: banner) }
-      return .stream(banner: banner)
+      if home?.isPresented == true { return .draft(banner: banner) }
+      switch failure {
+      case .allFallbackCandidatesUnavailable, .repositoryUntrusted: return .draft(banner: banner)
+      case .adapterNotInstalled, .adapterSetupRequired, .folderMissing, .other:
+        return .stream(banner: banner)
+      }
     case .saved(_, let failure):
       return .stream(banner: savedBanner(isConnecting: body.isConnecting, failure: failure))
     case .awaitingJob:
@@ -41,10 +45,22 @@ extension HarnessStreamModel {
     }
   }
 
+  func deriveTrustRequest(from body: HarnessTabBody) -> HarnessTrustRequest? {
+    guard !body.isConnecting else { return nil }
+    switch body.binding {
+    case .fresh(_, _, .repositoryUntrusted(let target)):
+      return HarnessTrustRequest(target: target, start: .fresh)
+    case .saved(_, .repositoryUntrusted(let target)):
+      return HarnessTrustRequest(target: target, start: .resume)
+    case .dormant, .fresh, .saved, .awaitingJob, .live, .failed, .unavailable:
+      return nil
+    }
+  }
+
   private func savedBanner(
     isConnecting: Bool,
     failure: HarnessConnectFailure?
-  ) -> HarnessStreamBanner {
+  ) -> HarnessStreamBanner? {
     if isConnecting {
       return HarnessStreamBanner(
         tone: .neutral, isConnecting: true, message: .key(.harnessBannerResuming),
@@ -72,6 +88,8 @@ extension HarnessStreamModel {
         message: .formatString(
           .harnessBannerSavedFolderMissing, HarnessSettingsContext.abbreviateHomePath(folder)),
         primaryAction: .reconnect, secondaryActions: [])
+    case .repositoryUntrusted:
+      return nil
     case .other(let detail):
       return HarnessStreamBanner(
         tone: .danger, isConnecting: false,
@@ -105,7 +123,7 @@ extension HarnessStreamModel {
       dismissAction: .returnToDraft)
   }
 
-  private func freshFailureBanner(_ failure: HarnessConnectFailure) -> HarnessStreamBanner {
+  private func freshFailureBanner(_ failure: HarnessConnectFailure) -> HarnessStreamBanner? {
     switch failure {
     case .adapterNotInstalled(let kind):
       return HarnessStreamBanner(
@@ -125,6 +143,8 @@ extension HarnessStreamModel {
         message: .formatString(
           .harnessBannerFreshFolderMissing, HarnessSettingsContext.abbreviateHomePath(folder)),
         primaryAction: .retryFreshSubmit, secondaryActions: [], dismissAction: .returnToDraft)
+    case .repositoryUntrusted:
+      return nil
     case .other(let detail):
       return HarnessStreamBanner(
         tone: .danger, isConnecting: false,

@@ -46,7 +46,7 @@ extension HarnessInquiryDockTests {
     }
     let dock = stream.inquiryDock
     var clock: TimeInterval = 3_000
-    dock.monotonicNow = { clock }
+    dock.confirmGuard.monotonicNow = { clock }
 
     hub.submitHuman("start-esc-priority")
     pumpMain(
@@ -271,7 +271,7 @@ extension HarnessInquiryDockTests {
       Support.shutdown(hub)
     }
     var clock: TimeInterval = 5_000
-    stream.inquiryDock.monotonicNow = { clock }
+    stream.inquiryDock.confirmGuard.monotonicNow = { clock }
     hub.submitHuman("start-empty-options")
     pumpMain(
       until: { stream.inquiryDock.activeInquiry?.isPermission == true }, timeout: Support.timeout)

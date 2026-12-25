@@ -237,6 +237,7 @@ extension Theme.Opacity {
   static let harnessDangerWarningBorder: CGFloat = 0.36
   static let harnessLiveJumpBg: CGFloat = 0.055
   static let harnessLiveJumpHoverBg: CGFloat = 0.105
+  static let harnessComposerAwaitingTrust: CGFloat = 0.55
 }
 
 extension Theme.Motion {

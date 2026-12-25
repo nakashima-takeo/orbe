@@ -69,34 +69,23 @@ extension HarnessEngineTests {
     defer { configStore.close() }
     let registry = HarnessHubRegistry(configStore: configStore, userRoot: { fx.userRoot })
     defer { Support.shutdownAll(registry) }
+    let (scope, expectedDir) = try trustRepoSkill(
+      name: "check", userRoot: fx.userRoot, repo: fx.repo, configStore: configStore)
     let hub = try openLiveHub(
       registry: registry, cwd: fx.repo.path, workspaceId: Support.defaultWorkspaceId)
 
-    hub.submitHuman("/check\n!echo")
-    Support.waitForOutcomes(in: hub, atLeast: 1)
-    XCTAssertEqual(lastMessage(in: hub, sessionId: "s1"), "/check\n!echo", "未信頼は展開しない")
-    let badCalls = [
-      try Support.toolLine("Skill", ["skill": "check"]),
-      try Support.toolLine("Agent", ["role": "worker", "skill": "check", "prompt": "!say no"]),
-    ].joined(separator: "\n")
-    hub.submitHuman(badCalls)
-    Support.waitForOutcomes(in: hub, atLeast: 2)
-    XCTAssertEqual(countRejectedTools(in: hub, tool: "Skill", reason: .skillUnavailable), 1)
-    XCTAssertEqual(countRejectedTools(in: hub, tool: "Agent", reason: .skillUnavailable), 1)
+    XCTAssertTrue(try configStore.revokeRepositoryTrust(scope: scope))
+    try assertSkillBlockedNow(hub: hub, startTurn: 0, label: "会話中の信頼取消")
 
-    let (scope, expectedDir) = try trustRepoSkill(
-      name: "check", userRoot: fx.userRoot, repo: fx.repo, configStore: configStore)
+    try configStore.setRepositoryTrust(scope: scope)
     try Data("v2\n".utf8).write(to: fx.refFile)
     try assertThreePathsDeliverSkillBody(hub: hub, expectedDir: expectedDir)
-
-    XCTAssertTrue(try configStore.revokeRepositoryTrust(scope: scope))
-    try assertSkillBlockedNow(hub: hub, startTurn: 5, label: "信頼取消")
 
     try configStore.setInstruction("child-resume-note", scope: .global)
     hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "!session-info"]))
     pumpMain(
       until: {
-        Support.outcomeCount(in: hub, sessionId: "s1") >= 9
+        Support.outcomeCount(in: hub, sessionId: "s1") >= 7
           && hub.sessionSnapshot(id: "s2")?.isConnected == false
       },
       timeout: Support.timeout, "s2 resume と再休止")
@@ -139,6 +128,7 @@ extension HarnessEngineTests {
     let wsB = UUID(uuidString: "55555555-5555-4555-8555-555555555555")!
     let convStore = HarnessConversationStore.open()
     let configStore = HarnessConfigStore.open()
+    configStore.workspaceRoots = { [mainRepo.path] }
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: mainRepo.path))
     let commonDir = try XCTUnwrap(target.gitCommonDir)
     try configStore.setInstruction("global-v1", scope: .global)
@@ -234,8 +224,14 @@ extension HarnessEngineTests {
 
     let plainRegistry = HarnessHubRegistry()
     defer { Support.shutdownAll(plainRegistry) }
-    let hubEmpty = try openLiveHub(registry: plainRegistry, cwd: cwd, workspaceId: workspaceId)
-    XCTAssertNil(try fetchSystemPromptText(in: hubEmpty, sessionId: "s1", turn: 1))
+    XCTAssertThrowsError(
+      try openLiveHub(registry: plainRegistry, cwd: cwd, workspaceId: workspaceId),
+      "設定 DB を持たない registry の文脈は、どの場所も信頼しない"
+    ) { error in
+      guard case HarnessHubError.repositoryUntrusted = error else {
+        return XCTFail("repositoryUntrusted を期待: \(error)")
+      }
+    }
   }
 
   private func trustRepoSkill(

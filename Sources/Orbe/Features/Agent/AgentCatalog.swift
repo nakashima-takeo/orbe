@@ -78,6 +78,7 @@ final class AgentCatalog {
   }
 
   private(set) var agents: [AgentCLI] = []
+  private(set) var resolvedPATH = ""
   private(set) var hasResolved = false
   var onChange: (() -> Void)?
   var onResolved: (() -> Void)?
@@ -87,10 +88,12 @@ final class AgentCatalog {
     guard !refreshing else { return }
     refreshing = true
     DispatchQueue.global(qos: .utility).async { [weak self] in
-      let found = Self.resolve(in: ShellPATH.shared.value(wait: .settled))
+      let path = ShellPATH.shared.value(wait: .settled)
+      let found = Self.resolve(in: path)
       DispatchQueue.main.async {
         guard let self else { return }
         self.refreshing = false
+        self.resolvedPATH = path
         if self.agents != found {
           self.agents = found
           self.onChange?()

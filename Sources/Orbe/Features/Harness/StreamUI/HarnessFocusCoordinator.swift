@@ -35,7 +35,7 @@ final class HarnessFocusCoordinator {
 
   struct FocusResolutionContext {
     let canCompose: Bool
-    let hasActiveInquiry: Bool
+    let hasDockPrompt: Bool
     let isOtherInputAvailable: Bool
     let showsComposerInput: Bool
     let isComposerDraftEmpty: Bool
@@ -195,9 +195,9 @@ final class HarnessFocusCoordinator {
   func returnFocusToComposerForInput(
     in hostView: HarnessTabHostView?,
     canCompose: Bool,
-    hasActiveInquiry: Bool
+    hasDockPrompt: Bool
   ) -> MessageTextView? {
-    guard canCompose, !hasActiveInquiry, !pendingSearchFocus, let hostView,
+    guard canCompose, !hasDockPrompt, !pendingSearchFocus, let hostView,
       hostView.ownsKeyRouting, let window = hostView.window
     else { return nil }
     guard canYieldFocusToComposer(window.firstResponder, in: hostView),

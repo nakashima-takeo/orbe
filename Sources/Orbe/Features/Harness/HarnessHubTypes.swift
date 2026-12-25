@@ -15,6 +15,7 @@ enum HarnessHubError: Error, LocalizedError, Equatable {
   case toolRejected(message: String, reason: HarnessToolRejectReason?)
   case roleUnavailable(String)
   case folderMissing(String)
+  case repositoryUntrusted(HarnessRepositoryTarget)
 
   var errorDescription: String? {
     switch self {
@@ -46,7 +47,15 @@ enum HarnessHubError: Error, LocalizedError, Equatable {
       reason
     case .folderMissing(let folder):
       "フォルダが存在しません: \(folder)"
+    case .repositoryUntrusted(let target):
+      Self.untrustedMessage(target)
     }
+  }
+
+  private static func untrustedMessage(_ target: HarnessRepositoryTarget) -> String {
+    let subject = target.scope.kind == .git ? "リポジトリ" : "フォルダ"
+    let path = HarnessSettingsContext.abbreviateHomePath(target.worktreeRoot)
+    return "信頼していない\(subject)です: \(path)。設定の「リポジトリの信頼」で信頼できます。"
   }
 }
 

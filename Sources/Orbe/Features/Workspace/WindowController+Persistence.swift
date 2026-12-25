@@ -4,6 +4,7 @@ extension WindowController {
   func restore(from file: WorkspacesFile) {
     restoreWindowSize(file.windowSize)
     var restored: [Workspace] = []
+    var home: SessionStore.Home?
     var seenIds = Set<UUID>()
     var seenConversationIds = Set<UUID>()
     var seenTabIds = Set<Int>()
@@ -16,7 +17,9 @@ extension WindowController {
       let (filteredTabs, activeIndex) = Self.deduplicateHarnessTabs(
         state.tabs, activeTab: state.activeTab, seen: &seenConversationIds)
       let keys = filteredTabs.map { GitWorktreeRoot.root(of: $0.cwd) }
-      let groupStates = state.groupStates(keys: keys)
+      let homeKey =
+        id == file.homeWorkspaceId ? GitWorktreeRoot.root(of: HomeFolder.url.path) : nil
+      let groupStates = state.groupStates(keys: keys + [homeKey].compactMap { $0 })
       for (tab, key) in zip(filteredTabs, keys) {
         let savedId = tab.id.flatMap { seenTabIds.insert($0).inserted ? $0 : nil }
         let group =
@@ -26,12 +29,20 @@ extension WindowController {
       if let activeIndex, ws.tabs.indices.contains(activeIndex) {
         ws.selection = .tab(ws.tabs[activeIndex])
       }
+      if let homeKey {
+        let group =
+          group(forKey: homeKey, in: ws)
+          ?? makeGroup(key: homeKey, state: groupStates[homeKey]?.editor)
+        let tab = makeHomeTab(in: ws, group: group)
+        if file.homeSelected == true { ws.selection = .tab(tab) }
+        home = SessionStore.Home(workspaceId: id, tab: tab)
+      }
       restored.append(ws)
     }
     store.load(
       workspaces: restored,
       activeWorkspace: min(max(0, file.activeWorkspace), restored.count - 1),
-      homeWorkspaceId: file.homeWorkspaceId)
+      home: home)
     activateCurrent()
   }
 
@@ -142,10 +153,12 @@ extension WindowController {
       workspaces: workspaces.map { ws in
         WorkspaceState(
           name: ws.name, rootPath: ws.rootPath, activeTab: ws.selectedTabIndex ?? 0,
-          tabs: ws.tabs.map { $0.tabState() }, groups: ws.groups.compactMap { $0.groupState() },
+          tabs: ws.tabs.map { $0.tabState() },
+          groups: store.groups(in: ws).compactMap { $0.groupState() },
           lastUsedAt: ws.lastUsedAt, settingsOverride: ws.settingsOverride,
           lastWorktreeBase: ws.lastWorktreeBase, id: ws.id)
       },
-      windowSize: rememberedWindowSize, homeWorkspaceId: store.homeWorkspaceId)
+      windowSize: rememberedWindowSize, homeWorkspaceId: store.home?.workspaceId,
+      homeSelected: store.isHomeTabSelected ? true : nil)
   }
 }

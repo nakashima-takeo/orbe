@@ -25,7 +25,8 @@ extension WindowController {
   func chromeSelection(of ws: Workspace) -> StatusRowModel.Selection {
     switch ws.selection {
     case .empty: return .empty
-    case .tab: return ws.selectedTabIndex.map { .tab($0) } ?? .empty
+    case .tab(let tab):
+      return store.isHomeTab(tab) ? .home : ws.selectedTabIndex.map { .tab($0) } ?? .empty
     }
   }
 }
