@@ -11,6 +11,10 @@ extension WindowControllerRestoreTests {
     return try XCTUnwrap(wc.current.tabs.first { $0.id == opened.tabId })
   }
 
+  private func homeTabId(_ wc: WindowController) throws -> Int {
+    try XCTUnwrap(wc.store.home).tab.id
+  }
+
   @MainActor func testNumbersOfClosedAndUnsavedTabsAreNotReusedAfterRelaunch() throws {
     let closed: Int
     let unsaved: Int
@@ -26,17 +30,37 @@ extension WindowControllerRestoreTests {
 
     let wc = WindowController()
     XCTAssertEqual(wc.current.tabs.count, 1, "前提: 閉じたタブと、保存されないままアプリが終了したタブは戻らない")
-    let opened = try openTab(wc).id
+    let given = [try homeTabId(wc), try openTab(wc).id]
 
-    XCTAssertNotEqual(opened, closed, "閉じたタブの番号は使わない")
-    XCTAssertNotEqual(opened, unsaved, "保存されないままアプリが終了したタブの番号は使わない")
+    XCTAssertFalse(given.contains(closed), "閉じたタブの番号は使わない")
+    XCTAssertFalse(given.contains(unsaved), "保存されないままアプリが終了したタブの番号は使わない")
+  }
+
+  @MainActor func testATabSentFromHomeKeepsItsNumberAndNoLaterHomeTabTakesIt() throws {
+    let sent: Int
+    do {
+      let wc = WindowController()
+      defer { wc.finalizeHarnessForTermination() }
+      sent = try homeTabId(wc)
+      wc.advanceHomeTab()
+      XCTAssertNotEqual(try homeTabId(wc), sent, "交代した固定のタブには、別の番号を付ける")
+      wc.flushSave()
+    }
+
+    let wc = WindowController()
+    defer { wc.finalizeHarnessForTermination() }
+    let home = wc.workspaces[try XCTUnwrap(wc.store.homeIndex)]
+
+    XCTAssertEqual(home.tabs.map(\.id), [sent], "並びへ移ったタブは、開き直しても同じ番号を保つ")
+    XCTAssertNotEqual(try homeTabId(wc), sent, "開き直して作った固定のタブには、別の番号を付ける")
   }
 
   @MainActor func testNumberingContinuesFromTheHighestSavedNumberWhenTheRecordIsLostOrBehind()
     throws
   {
     for isLost in [true, false] {
-      let (kept, closed, following) = (TestTabIds.next(), TestTabIds.next(), TestTabIds.next())
+      let (kept, closed) = (TestTabIds.next(), TestTabIds.next())
+      var given: [Int] = []
       WorkspacePersistence.save(
         WorkspacesFile(
           version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -53,17 +77,18 @@ extension WindowControllerRestoreTests {
       do {
         let wc = WindowController()
         defer { wc.finalizeHarnessForTermination() }
+        given.append(try homeTabId(wc))
         wc.closeTab(wc.current.tabs.first { $0.id == closed }, origin: .controlAPI)
         wc.flushSave()
       }
 
       let wc = WindowController()
       defer { wc.finalizeHarnessForTermination() }
-      let opened = try openTab(wc).id
+      given += [try homeTabId(wc), try openTab(wc).id]
 
-      XCTAssertEqual(
-        opened, following,
-        "記録が\(isLost ? "失われた" : "遅れている")とき、残っているタブの番号も、その後に閉じたタブの番号も使わない")
+      XCTAssertGreaterThan(
+        try XCTUnwrap(given.min()), closed,
+        "記録が\(isLost ? "失われた" : "遅れている")ときは、保存されていた最大の番号の続きから付け、そのタブを閉じた後も戻らない")
     }
   }
 
