@@ -33,13 +33,16 @@ final class AgentLauncherTests: OrbeTestCase {
     try Data(text.utf8).write(to: url)
   }
 
-  private var registeredDigest: String? { AppStatePersistence.load()?.registeredAgentPluginDigest }
+  private var registeredDigest: String? {
+    AppStatePersistence.load()?.registeredAgentPluginDigests?["claude"]
+  }
 
   private var runCount: Int {
     ((try? String(contentsOf: runs, encoding: .utf8)) ?? "").split(separator: "\n").count
   }
 
   func testInstallerRunsOnlyOnLaunchesWhosePackageContentsChanged() throws {
+    _ = try stageFakeAgent("claude")
     let launcher = AgentLauncher()
     launcher.registersPlugin = true
 
@@ -62,6 +65,7 @@ final class AgentLauncherTests: OrbeTestCase {
   }
 
   func testIsolatedLauncherNeitherMaterializesNorRegisters() throws {
+    _ = try stageFakeAgent("claude")
     let launcher = AgentLauncher()
     XCTAssertFalse(launcher.registersPlugin, "ORBE_STATE_DIR を持つ Orbe は既定で登録しない")
 

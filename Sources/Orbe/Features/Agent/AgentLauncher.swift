@@ -1,5 +1,11 @@
 import AppKit
 
+private struct MaterializedPlugin {
+  let dir: URL
+  let name: String
+  let digest: String
+}
+
 final class AgentLauncher {
   weak var appModel: AppShellModel?
   var localization = LocalizationStore(language: .systemDefault)
@@ -13,7 +19,8 @@ final class AgentLauncher {
 
   private let catalog = AgentCatalog()
   private var installProc: Process?
-  private var materializedPluginDir: URL?
+  private var materializedPlugin: MaterializedPlugin?
+  private var attemptedPluginSyncCommands: Set<String> = []
 
   init() {
     catalog.onChange = { [weak self] in self?.reloadPalettes() }
@@ -124,25 +131,62 @@ final class AgentLauncher {
   }
 
   func syncAgentPluginOnLaunch() {
-    guard registersPlugin, let dir = AgentPluginInstaller.materializeStablePlugin() else { return }
-    materializedPluginDir = dir
-    let state = AppStatePersistence.load()
-    guard state?.agentPluginsInstalled == true,
-      let name = AgentPluginInstaller.pluginName(in: dir),
-      let digest = AgentPluginInstaller.digest(of: dir),
-      state?.registeredAgentPluginDigest != digest
+    guard registersPlugin, let dir = AgentPluginInstaller.materializeStablePlugin() else {
+      materializedPlugin = nil
+      attemptedPluginSyncCommands.removeAll()
+      return
+    }
+    attemptedPluginSyncCommands.removeAll()
+    guard let name = AgentPluginInstaller.pluginName(in: dir),
+      let digest = AgentPluginInstaller.digest(of: dir)
+    else {
+      materializedPlugin = nil
+      return
+    }
+    materializedPlugin = MaterializedPlugin(dir: dir, name: name, digest: digest)
+    if catalog.hasResolved {
+      syncRegisteredPluginsIfNeeded()
+    }
+  }
+
+  private func syncRegisteredPluginsIfNeeded() {
+    guard registersPlugin,
+      appModel?.onboarding == nil,
+      installProc == nil,
+      catalog.hasResolved,
+      let plugin = materializedPlugin
     else { return }
-    var registered = false
-    var failed = false
+    let state = AppStatePersistence.load()
+    guard state?.agentPluginsInstalled == true else { return }
+    let registered = state?.registeredAgentPluginDigests ?? [:]
+    let targets = catalog.agents.map(\.command).filter { cli in
+      registered[cli] != plugin.digest && !attemptedPluginSyncCommands.contains(cli)
+    }
+    guard !targets.isEmpty else { return }
+    attemptedPluginSyncCommands.formUnion(targets)
+    let targetSet = Set(targets)
+    let digest = plugin.digest
+    var succeeded: [String] = []
     installProc = AgentPluginInstaller.run(
-      pluginDir: dir, pluginName: name, shellPATH: ShellPATH.shared.value(),
+      pluginDir: plugin.dir, pluginName: plugin.name, commands: targets,
+      shellPATH: catalog.resolvedPATH,
       onEvent: { event in
-        if case .done(_, let ok) = event { if ok { registered = true } else { failed = true } }
+        if case .done(let cli, true) = event, targetSet.contains(cli) {
+          succeeded.append(cli)
+        }
       },
       onComplete: { [weak self] in
+        if !succeeded.isEmpty {
+          AppStatePersistence.update { state in
+            var digests = state.registeredAgentPluginDigests ?? [:]
+            for cli in succeeded {
+              digests[cli] = digest
+            }
+            state.registeredAgentPluginDigests = digests
+          }
+        }
         self?.installProc = nil
-        guard registered, !failed else { return }
-        AppStatePersistence.update { $0.registeredAgentPluginDigest = digest }
+        self?.syncRegisteredPluginsIfNeeded()
       })
   }
 
@@ -163,52 +207,63 @@ final class AgentLauncher {
 
   private func beginOnboardingInstall() {
     guard let model = appModel?.onboarding else { return }
-    let agent =
-      catalog.agents.indices.contains(model.selected) ? catalog.agents[model.selected] : nil
-    guard let agent else {
+    let commands = model.agentCommands
+    let selectedCommand =
+      commands.indices.contains(model.selected) ? commands[model.selected] : nil
+    guard let selectedCommand, let plugin = materializedPlugin else {
       dismissOnboarding()
       return
     }
-    guard let stableDir = materializedPluginDir,
-      let name = AgentPluginInstaller.pluginName(in: stableDir),
-      let digest = AgentPluginInstaller.digest(of: stableDir)
-    else {
-      dismissOnboarding()
-      return
-    }
-    onSetGlobalDefault?(agent.command)
+    onSetGlobalDefault?(selectedCommand)
     model.beginInstalling()
+    let shellPATH =
+      catalog.resolvedPATH.isEmpty ? ShellPATH.shared.value() : catalog.resolvedPATH
+    let commandSet = Set(commands)
+    var succeeded: [String] = []
     installProc = AgentPluginInstaller.run(
-      pluginDir: stableDir, pluginName: name, shellPATH: ShellPATH.shared.value(),
+      pluginDir: plugin.dir, pluginName: plugin.name, commands: commands,
+      shellPATH: shellPATH,
       onEvent: { [weak self] event in
         switch event {
         case .start(let cli): self?.appModel?.onboarding?.setStatus(cli, .installing)
         case .done(let cli, let ok):
+          if ok, commandSet.contains(cli) {
+            succeeded.append(cli)
+          }
           self?.appModel?.onboarding?.setStatus(cli, ok ? .done : .failed)
         case .skip(let cli): self?.appModel?.onboarding?.setStatus(cli, .skipped)
         }
       },
-      onComplete: { [weak self] in self?.completeOnboarding(digest: digest) })
+      onComplete: { [weak self] in
+        self?.completeOnboarding(digest: plugin.digest, succeededCommands: succeeded)
+      })
   }
 
-  private func completeOnboarding(digest: String) {
+  private func completeOnboarding(digest: String, succeededCommands: [String]) {
+    installProc = nil
     if let model = appModel?.onboarding, model.hasInstalls, !model.hasFailures {
-      AppStatePersistence.update {
-        $0.agentPluginsInstalled = true
-        $0.registeredAgentPluginDigest = digest
+      AppStatePersistence.update { state in
+        state.agentPluginsInstalled = true
+        var digests = state.registeredAgentPluginDigests ?? [:]
+        for cli in succeededCommands {
+          digests[cli] = digest
+        }
+        state.registeredAgentPluginDigests = digests
       }
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.dismissOnboarding()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+      self?.dismissOnboarding()
     }
   }
 
   private func dismissOnboarding() {
-    installProc = nil
     let owned = appModel?.overlay == .onboarding
     appModel?.onboarding = nil
-    guard owned else { return }
-    appModel?.overlay = .none
-    onDismissPalette?()
+    if owned {
+      appModel?.overlay = .none
+      onDismissPalette?()
+    }
+    syncRegisteredPluginsIfNeeded()
   }
 
   func resumeSpawn(
@@ -233,12 +288,13 @@ final class AgentLauncher {
   }
 
   private func handleResolved() {
-    if let m = appModel?.onboarding {
+    if let m = appModel?.onboarding, m.phase == .select {
       m.setCommands(catalog.agents.map(\.command))
       m.detecting = false
     }
     reloadPalettes()
     onDetect?(detectedCommands)
+    syncRegisteredPluginsIfNeeded()
   }
 
   private func reloadPalettes() {
