@@ -14,7 +14,8 @@ extension WorktreeCleanClassifierTests {
     let r = row(
       WorktreeCleanFacts(
         path: "/wt/flow", branch: "feat/flow", upstream: "origin/feat/flow", track: .gone,
-        openPR: .none, status: clean, containment: .reachable(mergedInto: nil), operation: .none))
+        openPR: .none, status: clean, containment: .reachable(mergedInto: nil), operation: .none,
+        submoduleCommits: 0))
     XCTAssertEqual(r.group, .safe)
     XCTAssertEqual(r.chips, [.onRemote, .gone])
     XCTAssertFalse(
@@ -30,7 +31,8 @@ extension WorktreeCleanClassifierTests {
     let r = row(
       WorktreeCleanFacts(
         path: "/wt/old", branch: "feat/old", upstream: "origin/feat/old", track: .gone,
-        openPR: .none, status: clean, containment: .reachable(mergedInto: "main"), operation: .none)
+        openPR: .none, status: clean, containment: .reachable(mergedInto: "main"), operation: .none,
+        submoduleCommits: 0)
     )
     XCTAssertEqual(r.group, .safe)
     XCTAssertEqual(r.chips, [.mergedInto("main"), .gone])
@@ -45,7 +47,7 @@ extension WorktreeCleanClassifierTests {
         path: "/wt/x", branch: "big/x", upstream: "origin/big/x", track: .gone,
         closedPR: WorktreeCleanPR(number: 123, isMerged: true, base: "develop"),
         openPR: .none, status: self.clean, containment: .patchEquivalent(target: target),
-        operation: .none)
+        operation: .none, submoduleCommits: 0)
     }
     let same = row(facts("origin/develop"))
     XCTAssertEqual(same.group, .safe)
@@ -65,14 +67,14 @@ extension WorktreeCleanClassifierTests {
     let synced = row(
       WorktreeCleanFacts(
         path: "/wt/x", branch: "feat/x", upstream: "origin/feat/x", openPR: .none, status: clean,
-        containment: nil, operation: .none))
+        containment: nil, operation: .none, submoduleCommits: 0))
     XCTAssertEqual(
       synced.vocabulary.filter { $0 == .onRemote }, [.onRemote], "upstream 一致だけでも 1 枚立つ")
 
     let both = row(
       WorktreeCleanFacts(
         path: "/wt/x", branch: "feat/x", upstream: "origin/feat/x", openPR: .none, status: clean,
-        containment: .reachable(mergedInto: nil), operation: .none))
+        containment: .reachable(mergedInto: nil), operation: .none, submoduleCommits: 0))
     XCTAssertEqual(
       both.vocabulary.filter { $0 == .onRemote }, [.onRemote], "両方立っても重ならない")
 
@@ -80,7 +82,7 @@ extension WorktreeCleanClassifierTests {
       WorktreeCleanFacts(
         path: "/wt/x", branch: "feat/x", upstream: "origin/feat/x",
         closedPR: WorktreeCleanPR(number: 142, isMerged: true, base: "main"), openPR: .none,
-        status: clean, containment: nil, operation: .none))
+        status: clean, containment: nil, operation: .none, submoduleCommits: 0))
     XCTAssertFalse(mergedPR.vocabulary.contains(.onRemote), "PR merged の行でも重ねない")
   }
 
@@ -92,21 +94,28 @@ extension WorktreeCleanClassifierTests {
     let status = row(
       WorktreeCleanFacts(
         path: "/wt/x", branch: "feat/x", track: .gone, openPR: .none, status: nil,
-        containment: .patchEquivalent(target: "main"), operation: .none))
+        containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: 0))
     XCTAssertEqual(status.group, .caution)
     XCTAssertTrue(status.vocabulary.contains(.unverified))
 
     let operation = row(
       WorktreeCleanFacts(
         path: "/wt/x", branch: "feat/x", track: .gone, openPR: .none, status: clean,
-        containment: .patchEquivalent(target: "main"), operation: .unknown))
+        containment: .patchEquivalent(target: "main"), operation: .unknown, submoduleCommits: 0))
     XCTAssertEqual(operation.group, .caution)
     XCTAssertTrue(operation.vocabulary.contains(.unverified))
+
+    let submoduleCommits = row(
+      WorktreeCleanFacts(
+        path: "/wt/x", branch: "feat/x", track: .gone, openPR: .none, status: clean,
+        containment: .patchEquivalent(target: "main"), operation: .none, submoduleCommits: nil))
+    XCTAssertEqual(submoduleCommits.group, .caution)
+    XCTAssertTrue(submoduleCommits.vocabulary.contains(.unverified))
 
     let containment = row(
       WorktreeCleanFacts(
         path: "/wt/x", branch: "feat/x", upstream: "origin/feat/x", track: .gone, openPR: .none,
-        status: clean, containment: nil, operation: .none))
+        status: clean, containment: nil, operation: .none, submoduleCommits: 0))
     XCTAssertEqual(containment.group, .caution)
     XCTAssertEqual(
       containment.chips, [.gone, .unverified], "件数を名乗れないので独自コミットの語は出さない")

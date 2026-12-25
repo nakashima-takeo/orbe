@@ -31,8 +31,8 @@ struct WorktreeCleaner {
   /// 1 件ずつ撃ち、**各件の頭で中断の札を見る**。撃った 1 件は完走させる（途中で殺すと管理ディレクトリが
   /// 半端に残る）ので、中断が止めるのはまだ撃っていない残りだけ。
   ///
-  /// 削除の直前に status・停止中の git 操作・占有をもう一度確かめるのは、分類時の値が取得した時点のもので、その後の
-  /// 変化を含まないから。**確かめる述語は `WorktreeCleanClassifier.passesSafety` が見る作業ツリー側の 2 つと占有**——
+  /// 削除の直前に status・停止中の git 操作・submodule のコミット・占有をもう一度確かめるのは、分類時の値が
+  /// 取得した時点のもので、その後の変化を含まないから。**確かめる述語は `WorktreeCleanClassifier.passesSafety` が見る作業ツリー側の 3 つと占有**——
   /// 「初期チェックに入る条件」と「撃つ直前に確かめる条件」を食い違わせない
   /// （status が空でも rebase 途中の worktree は消さない）。
   /// ブランチ側は「確定した時点の先端であるときだけ消す」を `repo.deleteBranch` の `expectedOid`
@@ -104,8 +104,13 @@ struct WorktreeCleaner {
       guard GitWorktreeOperationProbe.detect(worktreeAt: request.path) == .none else {
         return verdict(CleanFailure(step: .operationInProgress, log: ""))
       }
-      // status の結果を待つ間にもタブは開くので、占有は `worktree remove` と同じメインスレッドの処理の中で見る。
-      verdict(checkOccupancy())
+      repo.unpushedSubmoduleCommitCount(at: request.path) { count in
+        guard let count, count <= request.submoduleCommits ?? 0 else {
+          return verdict(CleanFailure(step: .submoduleCommits(count), log: ""))
+        }
+        // status の結果を待つ間にもタブは開くので、占有は `worktree remove` と同じメインスレッドの処理の中で見る。
+        verdict(checkOccupancy())
+      }
     }
   }
 

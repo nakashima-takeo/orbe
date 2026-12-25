@@ -96,6 +96,47 @@ final class WorktreeCleanerTests: OrbeTestCase {
     XCTAssertTrue(git(["branch"]).stdoutText.contains("feat/rebase"), "ブランチにも触らない")
   }
 
+  func testSubmoduleCommitsMadeAfterTheChoiceKeepTheWorktree() throws {
+    let fixture = try TempGitRepo()
+    try fixture.addSubmodule("lib")
+    let path = fixture.addWorktree("wt", branch: "topic")
+    XCTAssertTrue(
+      fixture.git(
+        ["-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init"], in: path
+      ).isSuccess)
+    let lib = path + "/lib"
+    func commit(_ message: String) {
+      let identity = ["-c", "user.email=t@example.com", "-c", "user.name=t"]
+      XCTAssertTrue(
+        fixture.git(identity + ["commit", "-q", "--allow-empty", "-m", message], in: lib).isSuccess)
+    }
+    func delete(confirming count: Int?) throws -> CleanOutcome? {
+      try run([
+        CleanDeleteRequest(
+          path: path, branch: "topic", head: "", submoduleCommits: count, deleteBranch: false)
+      ])[path]
+    }
+    XCTAssertTrue(fixture.git(["checkout", "-qb", "work"], in: lib).isSuccess)
+    commit("one")
+    XCTAssertTrue(fixture.git(["checkout", "-q", "--detach", "origin/main"], in: lib).isSuccess)
+    repo = try fixture.open()
+    cleaner = makeCleaner()
+    for confirmed in [nil, 0] {
+      XCTAssertEqual(
+        try delete(confirming: confirmed),
+        .failed(CleanFailure(step: .submoduleCommits(1), log: "")))
+    }
+    let gitDir = try XCTUnwrap(GitWorktreeOperationProbe.gitDir(worktreeAt: path))
+    let broken = gitDir + "/modules/broken"
+    try fixture.write("HEAD", "", in: broken)
+    try fixture.write("x", "", in: broken + "/objects")
+    XCTAssertEqual(
+      try delete(confirming: 1), .failed(CleanFailure(step: .submoduleCommits(nil), log: "")))
+    try FileManager.default.removeItem(atPath: broken)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: path))
+    XCTAssertEqual(try delete(confirming: 1), .succeeded(branch: nil, pruned: false))
+  }
+
   /// 実体の消えた worktree（prunable）は status のゲートを省いて登録だけを掃除する。
   /// **省かないと必ず失敗する**——実体の無いパスへの status は起動できず「clean でない」に倒れる。
   func testPrunableWorktreeSkipsTheStatusGate() throws {

@@ -226,9 +226,7 @@ extension GitRepo {
   /// `--force` 1 個が外すのは「dirty」と「submodule」の 2 つ。dirty は呼び出し側が `check` の中で
   /// status で検証する。submodule は作業コピーと**その worktree 固有の submodule gitdir
   /// （`<common>/worktrees/<id>/modules/…`。common dir 直下ではなく、alternates も持たない独立の
-  /// オブジェクトストア）ごと消える**——safe 行は super のブランチのコミットが世界に残ること
-  /// （`refs/remotes/origin/*` からの到達性、または比較先への patch 等価）を通っており、
-  /// その前提のもとで submodule 側にだけ未 push が残る状態は成立しない。
+  /// オブジェクトストア）ごと消える**ので、そこにだけあるコミットも `check` の中で数える。
   /// locked は `-f` 1 個では外れないため、locked な worktree はそもそも安全確認を通さない。
   func removeWorktree<Refusal>(
     path: String, unless check: @escaping (_ verdict: @escaping (Refusal?) -> Void) -> Void,

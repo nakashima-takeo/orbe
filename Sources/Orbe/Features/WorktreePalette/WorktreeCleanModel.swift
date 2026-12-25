@@ -166,7 +166,8 @@ import Foundation
   func requests() -> [CleanDeleteRequest] {
     checkedRows.map {
       CleanDeleteRequest(
-        path: $0.id, branch: $0.branch, head: $0.head, deleteBranch: deletesBranch($0))
+        path: $0.id, branch: $0.branch, head: $0.head, submoduleCommits: $0.submoduleCommits,
+        deleteBranch: deletesBranch($0))
     }
   }
 
