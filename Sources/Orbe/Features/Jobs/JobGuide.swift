@@ -109,7 +109,8 @@ enum JobGuide {
     のどちらか一方。ほかに env、cwd、idleTimeoutSeconds、retry {count, delaySeconds}。
     command は、/ が無ければ PATH から探す。./check.sh のような相対パスは、cwd（無ければ作業フォルダ）\#
     から見る。
-    cwd の相対パスは、作業フォルダから見る。command と cwd に、~ で始まるパスは書けない。
+    cwd の相対パスは、作業フォルダから見る。~ をホームのパスに展開するのは、shell の文字列だけ。\#
+    command と cwd に、~ で始まるパスは書けない。
     idleTimeoutSeconds は、標準出力にも標準エラーにも何も出ないまま、打ち切るまでの時間。
     retry の count は、最初の 1 回の後に試す回数。0 以外の終了コードと打ち切りを対象にする。
     kind: harness は AI エージェント。prompt が必須。ほかに skill、role、cli（claude・codex・agy）、\#
