@@ -98,9 +98,9 @@ extension WindowController {
     let missed = missedJobNotices.notices.filter { notification(for: $0) != nil }
     missedJobNotices.notices = []
     guard let latest = missed.last,
-      let notification = notification(for: latest, others: missed.count - 1)
+      let reminder = notification(for: latest, others: missed.count - 1)
     else { return false }
-    showTransient(notification)
+    showTransient(reminder)
     return true
   }
 
