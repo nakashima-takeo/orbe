@@ -170,11 +170,15 @@ extension HarnessHub {
   /// 親の今の CLI が、まだ指示を受け取っていないか。受け取るまでは CLI に記録が無く、再開できない。
   private static func isUnprompted(_ session: HarnessSavedSession) -> Bool {
     guard session.parentId == nil else { return false }
+    var hasHandedOff = false
     for entry in session.entries.reversed() {
       switch entry {
       case .delivered: return false
-      // 自動の引き継ぎは、続けて新しい CLI へ指示を送る。
-      case .parentHandoff(let handoff): return handoff.trigger == .manual
+      case .parentHandoff(let handoff):
+        if handoff.trigger == .manual { return true }
+        hasHandedOff = true
+      case .outcome, .cancelled:
+        if hasHandedOff { return true }
       default: continue
       }
     }
