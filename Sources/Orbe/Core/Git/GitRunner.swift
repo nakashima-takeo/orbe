@@ -27,7 +27,8 @@ final class GitRunner {
   /// git が自力で終わった後の両方でこの猶予を使う。**無期限に待つと、待ちそのものが新しい
   /// ハングになる**（切ったのに返らない／終わったのに返らない）。EOF が来ればそこで抜けるので、
   /// 孫を残さない実行がこの猶予を消費することはない。
-  private static let terminationGrace: TimeInterval = 2
+  static let terminationGrace: TimeInterval = 2
+  static let exitLimit: TimeInterval = 60
 
   init(clock: WaitClock = .wall) {
     self.clock = clock
@@ -200,8 +201,10 @@ final class GitRunner {
     // transport helper）にも届く。届かないのはセッションごと抜けた孫（daemon 化した hook の子・
     // gpg-agent 等）だけで、そいつらは pipe を握ったまま残る。だから下の猶予が要る。
     process.terminate()
+    let exitDeadline = clock.now() + Self.exitLimit
+    while !state.hasExited, clock.now() < exitDeadline { state.wait(until: exitDeadline) }
     // 握られたままなら EOF は二度と来ない。猶予だけ与え、来なければ集めた分を持って返る。
-    let grace = clock.now() + Self.terminationGrace
+    let grace = (state.progress().exitedAt ?? clock.now()) + Self.terminationGrace
     while !state.progress().finished, clock.now() < grace { state.wait(until: grace) }
     return cancelled ? .cancelled : .timedOut
   }
