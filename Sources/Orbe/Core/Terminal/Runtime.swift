@@ -10,11 +10,11 @@ final class Ghostty {
   let app: ghostty_app_t
   private(set) var config: ghostty_config_t
 
-  private final class WeakView {
-    weak var view: SurfaceView?
-    init(_ v: SurfaceView) { view = v }
+  private final class WeakSurface {
+    weak var surface: GhosttySurface?
+    init(_ s: GhosttySurface) { surface = s }
   }
-  nonisolated(unsafe) private var registry: [UnsafeMutableRawPointer: WeakView] = [:]
+  nonisolated(unsafe) private var registry: [UnsafeMutableRawPointer: WeakSurface] = [:]
 
   private init() {
     if ghostty_init(UInt(CommandLine.argc), CommandLine.unsafeArgv) != GHOSTTY_SUCCESS {
@@ -34,7 +34,7 @@ final class Ghostty {
     }
     rt.read_clipboard_cb = { userdata, location, state, mimes, mimesLen, list in
       guard location != GHOSTTY_CLIPBOARD_PRIMARY, let userdata,
-        let surface = SurfaceView.from(userdata).surfacePtr
+        let surface = GhosttySurface.from(userdata).ptr
       else {
         return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED
       }
@@ -48,7 +48,7 @@ final class Ghostty {
       return GHOSTTY_CLIPBOARD_READ_STARTED
     }
     rt.confirm_read_clipboard_cb = { userdata, confirm, state, request in
-      guard let userdata, let surface = SurfaceView.from(userdata).surfacePtr else { return }
+      guard let userdata, let surface = GhosttySurface.from(userdata).ptr else { return }
       guard request == GHOSTTY_CLIPBOARD_REQUEST_PASTE, let confirm else {
         ghostty_surface_deny_clipboard_request(surface, state)
         return
@@ -67,7 +67,7 @@ final class Ghostty {
     }
     rt.close_surface_cb = { userdata, _ in
       guard let userdata else { return }
-      SurfaceView.from(userdata).tab?.close(origin: .process)
+      GhosttySurface.from(userdata).view?.tab?.close(origin: .process)
     }
 
     guard let a = ghostty_app_new(&rt, config) else { fatalError("ghostty_app_new failed") }
@@ -127,15 +127,15 @@ final class Ghostty {
     }
   }
 
-  func register(_ surface: ghostty_surface_t, view: SurfaceView) {
-    registry[surface] = WeakView(view)
+  func register(_ ptr: ghostty_surface_t, as surface: GhosttySurface) {
+    registry[ptr] = WeakSurface(surface)
   }
 
-  func unregister(_ surface: ghostty_surface_t) {
-    registry.removeValue(forKey: surface)
+  func unregister(_ ptr: ghostty_surface_t) {
+    registry.removeValue(forKey: ptr)
   }
 
-  func view(for surface: ghostty_surface_t) -> SurfaceView? {
-    registry[surface]?.view
+  func view(for ptr: ghostty_surface_t) -> SurfaceView? {
+    registry[ptr]?.surface?.view
   }
 }
