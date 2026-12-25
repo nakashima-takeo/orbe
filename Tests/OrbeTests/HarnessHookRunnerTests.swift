@@ -107,6 +107,14 @@ final class HarnessHookRunnerTests: OrbeTestCase {
     XCTAssertFalse(runner.hasActiveRuns, "時間切れの子は回収済み")
     XCTAssertEqual(
       try evaluate(
+        [
+          hook(
+            "late",
+            "late() { \(decide("allow")); exit 0; }; trap late TERM; sleep 60 & wait")
+        ], runner: runner),
+      .decided(.delegate), "時間切れの後に出した裁定は採らない")
+    XCTAssertEqual(
+      try evaluate(
         [hook("long", #"printf '{"decision": "allow"}%200s' ''"#)], runner: runner),
       .decided(.delegate), "出力上限を超えた出力は、先頭が裁定として読めても採らない")
   }

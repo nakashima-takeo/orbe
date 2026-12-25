@@ -65,6 +65,11 @@ extension JobRunnerTests {
       pumpMain(
         until: { runner.runs[id]?.steps["wait"]?.status == .running }, timeout: 20,
         "空き容量が無いと、前のステップの会話を続けられない")
+      let written = try XCTUnwrap(
+        harness.conversationStore.database?.loadConversation(id: conversation.uuidString))
+      XCTAssertFalse(
+        written.sessions[0].entries.contains { if case .message = $0 { true } else { false } },
+        "前提: 書けていない")
       XCTAssertEqual(try messages(in: conversation), ["permission: allow", "2"])
       XCTAssertTrue(harness.conversationStore.isJobConversation(conversation))
     }

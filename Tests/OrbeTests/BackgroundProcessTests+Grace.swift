@@ -67,6 +67,21 @@ extension BackgroundProcessTests {
     }
   }
 
+  func testTheOutputUpToTheLeaderExitIsKeptApart() throws {
+    let (ready, write) = (scratch("ready"), scratch("write"))
+    let run = try startDraining(
+      "(: > '\(ready)'; until [ -e '\(write)' ]; do sleep 0.02; done; echo late) & echo early",
+      ready: ready)
+
+    touch(write)
+
+    let outcome = try outcome(of: run.pending)
+    XCTAssertEqual(outcome.stdout.data, Data("early\nlate\n".utf8))
+    XCTAssertEqual(
+      outcome.leaderExit,
+      .init(ending: .exited(0), stdout: .init(data: Data("early\n".utf8))))
+  }
+
   func testStopOfARunningCommandDoesNotStartTheDrain() throws {
     let ready = scratch("ready")
     var spec = spec("\(escapedChild(ready)); \(exitOnSignal)")
