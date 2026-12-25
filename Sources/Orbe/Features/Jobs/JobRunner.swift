@@ -65,7 +65,7 @@ final class JobRunner {
   private(set) var worktrees: [UUID: JobWorktree] = [:]
   /// 作っている途中の作業場。キーは、作る実行。
   var creations: [UUID: WorktreeCreation] = [:]
-  var isReclaiming = false
+  var reclaimingRepositories: Set<String> = []
   var cancelReclaimRetry: (() -> Void)?
   /// 前の Orbe が残し、止められなかったかもしれないプロセス。
   var leftoverProcesses: [LeftoverProcesses] = []

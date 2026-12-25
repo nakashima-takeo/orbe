@@ -253,6 +253,10 @@ struct WorktreeCleanRunRow: View {
           count, one: .worktreeCleanFailedSubmoduleCommitsOne,
           other: .worktreeCleanFailedSubmoduleCommitsOther)
       case .submoduleCommits(nil): return l10n.string(.worktreeCleanFailedSubmoduleUnverified)
+      case .unreferencedCommits(let count?):
+        return l10n.plural(
+          count, one: .worktreeCleanFailedOwnCommitsOne, other: .worktreeCleanFailedOwnCommitsOther)
+      case .unreferencedCommits(nil): return l10n.string(.worktreeCleanFailedOwnCommitsUnverified)
       case .inUse(.tab): return l10n.string(.worktreeCleanFailedTabOpen)
       case .inUse(.unsavedDocument): return l10n.string(.worktreeCleanFailedUnsavedDocument)
       case .inUse(.job): return l10n.string(.worktreeCleanFailedUsedByJob)

@@ -14,6 +14,7 @@ struct CleanDeleteRequest: Equatable {
   /// 分類した時点の HEAD の oid。ブランチ削除はこの先端のときだけ通す。
   let head: String
   var submoduleCommits: Int?
+  var unreferencedCommits: Int?
   let deleteBranch: Bool
   /// worktree は前の試行で消えている（`.branch` で失敗した行の再試行）。**残りはブランチ削除だけ**なので、
   /// 実体の無いパスへ status を実行して「未コミットの変更がある」と誤った理由で失敗するのを防ぐ。
@@ -39,6 +40,7 @@ enum CleanFailureStep: Equatable {
   /// 削除の直前に見た gitdir に停止中の git 操作が残っており、削除を実行する前に中止した。
   case operationInProgress
   case submoduleCommits(Int?)
+  case unreferencedCommits(Int?)
   /// 削除の直前に見た worktree の中に占有があり、削除を実行する前に中止した。
   case inUse(WorktreeOccupancy)
   /// `git worktree remove` が拒否された。
@@ -48,7 +50,7 @@ enum CleanFailureStep: Equatable {
 }
 
 /// 失敗 1 件。`log` は失敗行の 2 段目へ出す git の生 stderr（打ち切りならその文言、
-/// 実行前に止めた `.dirty`・`.operationInProgress`・`.submoduleCommits`・`.inUse` では空）。
+/// 実行前に止めた `.dirty`・`.operationInProgress`・`.submoduleCommits`・`.unreferencedCommits`・`.inUse` では空）。
 struct CleanFailure: Equatable {
   let step: CleanFailureStep
   let log: String

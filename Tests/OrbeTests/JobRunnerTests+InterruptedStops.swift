@@ -262,7 +262,7 @@ extension JobRunnerTests {
       restarted = try reopenStoppingLeftovers()
 
       XCTAssertNil(try XCTUnwrap(runner.store.run(callee)).endedAt, "前提: 保存できていない")
-      XCTAssertFalse(runner.isReclaiming, "中断にしたことを保存する前に、片付けている")
+      XCTAssertEqual(runner.reclaimingRepositories, [], "中断にしたことを保存する前に、片付けている")
       XCTAssertEqual(Set(runner.worktrees.keys), owners)
     }
     restarted.advance(by: JobRunner.saveRetryInterval)

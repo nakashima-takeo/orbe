@@ -293,7 +293,7 @@ final class HarnessHub: HarnessSessionHost {
     return try body()
   }
 
-  func flushDatabaseIfReady() {
+  func flushDatabaseIfReady(isFinal: Bool = false) {
     guard !isBatchingDB, recorderAttached, isMaterialized, let store else { return }
     let now = HarnessConversationPersistence.storedInstant(Date())
     updatedAt = now
@@ -333,7 +333,7 @@ final class HarnessHub: HarnessSessionHost {
       origin: origin,
       sessions: syncItems
     )
-    if store.syncConversation(batch) {
+    if store.syncConversation(batch, isFinal: isFinal) {
       pendingClearClosure = false
       for item in syncItems {
         writtenCounts[item.id] = item.startSeq + item.newEntries.count

@@ -10,6 +10,9 @@ final class HarnessConversationStore {
   private(set) var modelCaches: [HarnessAgentKind: HarnessModelCacheRecord]
   /// DB に書けていない Stash の最新の一覧（会話 ID ごと）。
   var unsavedStashes: [String: [HarnessStashItem]] = [:]
+  var unsavedChanges: [String: UnsavedChanges] = [:]
+  let clock: TimerClock
+  var cancelSaveRetry: (@Sendable () -> Void)?
   var onFault: ((String) -> Void)?
   private var didNotifyFault = false
 
@@ -18,9 +21,11 @@ final class HarnessConversationStore {
   init(
     opening: HarnessConversationPersistence.Opening,
     retention: HarnessConversationPersistence.Retention = .default,
+    clock: TimerClock = .uptime,
     onFault: ((String) -> Void)? = nil
   ) {
     self.retention = retention
+    self.clock = clock
     self.onFault = onFault
     switch opening {
     case .opened(let opened):
@@ -52,38 +57,52 @@ final class HarnessConversationStore {
   /// 接続を解放して排他ロック解除と WAL 書き戻しを明示実行する。
   func close() {
     guard database != nil else { return }
+    saveUnsaved()
+    disconnect("database closed")
+  }
+
+  private func disconnect(_ reason: String) {
     database = nil
-    unavailableReason = "database closed"
+    unavailableReason = reason
+    if !unsavedChanges.isEmpty {
+      NSLog("%@", "[harness] changes to \(unsavedChanges.count) conversations are lost: \(reason)")
+    }
+    unsavedChanges = [:]
+    cancelSaveRetry?()
+    cancelSaveRetry = nil
   }
 
   @discardableResult
   func pruneClosedConversations(holding: Set<String> = [], limit: Int? = nil) -> Int {
-    guard let database else { return 0 }
+    guard isAvailable else { return 0 }
     let normalized = Set(holding.compactMap(HarnessConversationPersistence.canonicalUUIDString))
     let targetLimit = limit ?? retention.maxClosedConversations
     do {
-      return try database.transaction {
-        try database.pruneClosedConversations(holding: normalized, limit: targetLimit)
+      return try save(Array(unsavedChanges.keys)) {
+        try $0.pruneClosedConversations(holding: normalized, limit: targetLimit)
       }
     } catch {
       NSLog("%@", "[harness] failed to prune closed conversations: \(error)")
-      faultIfBroken(error)
       return 0
     }
   }
 
   @discardableResult
-  func syncConversation(_ batch: ConversationSyncBatch) -> Bool {
-    guard let database else { return false }
+  func syncConversation(_ batch: ConversationSyncBatch, isFinal: Bool = false) -> Bool {
+    guard isAvailable else { return false }
     guard
       let canonicalId = HarnessConversationPersistence.canonicalUUIDString(batch.conversationId),
       !batch.workspaceRootPath.isEmpty
     else {
       return false
     }
+    if batch.clearClosure { unsavedChanges[canonicalId]?.closures = [] }
+    let content: ConversationChange = {
+      try Self.writeSyncBatch(batch, canonicalId: canonicalId, into: $0)
+    }
     do {
-      try database.transaction {
-        try Self.writeSyncBatch(batch, canonicalId: canonicalId, into: database)
+      try save([canonicalId]) { database in
+        try content(database)
         if let stash = unsavedStashes[canonicalId] {
           try database.replaceStash(stash, conversationId: canonicalId)
         }
@@ -92,8 +111,7 @@ final class HarnessConversationStore {
       return true
     } catch {
       NSLog("%@", "[harness] failed to sync conversation \(canonicalId): \(error)")
-      faultIfBroken(error)
-      return false
+      return isFinal && hold(canonicalId) { $0.contents.append(content) }
     }
   }
 
@@ -105,42 +123,39 @@ final class HarnessConversationStore {
     matchingWorkspaceId: UUID? = nil,
     onlyIfOpen: Bool = false
   ) -> Bool {
-    guard let database, let canonical = HarnessConversationPersistence.canonicalUUIDString(id)
+    guard isAvailable, let canonical = HarnessConversationPersistence.canonicalUUIDString(id)
     else {
       return false
     }
+    let marking: ConversationChange = {
+      try $0.markClosed(
+        id: canonical,
+        closure: closure,
+        workspaceRootPath: workspaceRootPath,
+        matchingWorkspaceId: matchingWorkspaceId,
+        onlyIfOpen: onlyIfOpen
+      )
+    }
     do {
-      try database.transaction {
-        try database.markClosed(
-          id: canonical,
-          closure: closure,
-          workspaceRootPath: workspaceRootPath,
-          matchingWorkspaceId: matchingWorkspaceId,
-          onlyIfOpen: onlyIfOpen
-        )
-      }
+      try save([canonical], marking)
       return true
     } catch {
       NSLog("%@", "[harness] failed to mark conversation closed \(canonical): \(error)")
-      faultIfBroken(error)
-      return false
+      return hold(canonical) { $0.closures.append(marking) }
     }
   }
 
   @discardableResult
   func markOpened(id: String) -> Bool {
-    guard let database, let canonical = HarnessConversationPersistence.canonicalUUIDString(id)
+    guard isAvailable, let canonical = HarnessConversationPersistence.canonicalUUIDString(id)
     else {
       return false
     }
     do {
-      try database.transaction {
-        try database.markOpened(id: canonical)
-      }
+      try save([canonical]) { try $0.markOpened(id: canonical) }
       return true
     } catch {
       NSLog("%@", "[harness] failed to mark conversation opened \(canonical): \(error)")
-      faultIfBroken(error)
       return false
     }
   }
@@ -149,13 +164,7 @@ final class HarnessConversationStore {
     guard let canonical = HarnessConversationPersistence.canonicalUUIDString(id) else {
       throw HarnessStoreError.invalidConversationId(id)
     }
-    let database = try requireDatabase()
-    do {
-      try database.transaction {
-        try database.deleteConversation(id: canonical)
-      }
-    } catch {
-      faultIfBroken(error)
+    do { try save([canonical]) { try $0.deleteConversation(id: canonical) } } catch {
       throw mapError(error)
     }
   }
@@ -166,14 +175,15 @@ final class HarnessConversationStore {
     cwd: String? = nil,
     restorableOnly: Bool = false
   ) throws -> [HarnessConversationSummary] {
-    let database = try requireDatabase()
     do {
-      return try database.listConversations(
-        workspaceId: workspaceId,
-        workspaceRootPath: workspaceRootPath,
-        cwd: cwd,
-        restorableOnly: restorableOnly
-      )
+      return try read {
+        try $0.listConversations(
+          workspaceId: workspaceId,
+          workspaceRootPath: workspaceRootPath,
+          cwd: cwd,
+          restorableOnly: restorableOnly
+        )
+      }
     } catch {
       faultIfBroken(error)
       throw mapError(error)
@@ -183,26 +193,21 @@ final class HarnessConversationStore {
   /// 休眠ハーネスタブの占有判定向けに、エントリ復号や `faultIfBroken` 副作用を伴わず
   /// 会話 DB の正本 `cwd` のみを読み取り専用で軽量参照する。DB 不可・未存在・エラー時は `nil`。
   func readOnlyCanonicalCwd(for conversationId: String) -> String? {
-    guard let database,
-      let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId)
-    else {
+    guard let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId) else {
       return nil
     }
-    return try? database.readOnlyCanonicalCwd(for: canonical)
+    return try? read(canonical) { try $0.readOnlyCanonicalCwd(for: canonical) }
   }
 
   func loadConversation(id: String) throws -> HarnessSavedConversation {
     guard let canonical = HarnessConversationPersistence.canonicalUUIDString(id) else {
       throw HarnessStoreError.invalidConversationId(id)
     }
-    let database = try requireDatabase()
     do {
-      guard let saved = try database.loadConversation(id: canonical) else {
+      guard let saved = try read(canonical, { try $0.loadConversation(id: canonical) }) else {
         throw HarnessStoreError.conversationNotFound(canonical)
       }
       return saved
-    } catch let error as HarnessStoreError {
-      throw error
     } catch {
       faultIfBroken(error)
       throw mapError(error)
@@ -277,8 +282,7 @@ final class HarnessConversationStore {
     guard database != nil else { return }
     let reason = "harness conversation database broke while running: \(sqliteError)"
     NSLog("%@", "[harness] \(reason)")
-    database = nil
-    unavailableReason = reason
+    disconnect(reason)
     if !didNotifyFault {
       didNotifyFault = true
       onFault?(reason)

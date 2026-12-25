@@ -97,6 +97,10 @@ final class WorktreeCleanerTests: OrbeTestCase {
   }
 
   func testSubmoduleCommitsMadeAfterTheChoiceKeepTheWorktree() throws {
+    for isLost in [false, true] { try checkSubmoduleCommitsMadeAfterTheChoice(isLost: isLost) }
+  }
+
+  private func checkSubmoduleCommitsMadeAfterTheChoice(isLost: Bool) throws {
     let fixture = try TempGitRepo()
     try fixture.addSubmodule("lib")
     let path = fixture.addWorktree("wt", branch: "topic")
@@ -120,21 +124,59 @@ final class WorktreeCleanerTests: OrbeTestCase {
     commit("one")
     XCTAssertTrue(fixture.git(["checkout", "-q", "--detach", "origin/main"], in: lib).isSuccess)
     repo = try fixture.open()
-    cleaner = makeCleaner()
+    cleaner = makeCleaner(prunablePaths: isLost ? [path] : [])
+    let gitDir = try XCTUnwrap(GitWorktreeOperationProbe.gitDir(worktreeAt: path))
+    if isLost { try FileManager.default.removeItem(atPath: path) }
     for confirmed in [nil, 0] {
       XCTAssertEqual(
         try delete(confirming: confirmed),
         .failed(CleanFailure(step: .submoduleCommits(1), log: "")))
     }
-    let gitDir = try XCTUnwrap(GitWorktreeOperationProbe.gitDir(worktreeAt: path))
     let broken = gitDir + "/modules/broken"
     try fixture.write("HEAD", "", in: broken)
     try fixture.write("x", "", in: broken + "/objects")
     XCTAssertEqual(
       try delete(confirming: 1), .failed(CleanFailure(step: .submoduleCommits(nil), log: "")))
     try FileManager.default.removeItem(atPath: broken)
-    XCTAssertTrue(FileManager.default.fileExists(atPath: path))
-    XCTAssertEqual(try delete(confirming: 1), .succeeded(branch: nil, pruned: false))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: gitDir))
+    XCTAssertEqual(try delete(confirming: 1), .succeeded(branch: nil, pruned: isLost))
+  }
+
+  func testCommitsOnlyTheHeadHoldsKeepTheWorktreeUnlessConfirmed() throws {
+    for isLost in [false, true] { try checkCommitsOnlyTheHeadHolds(isLost: isLost) }
+  }
+
+  private func checkCommitsOnlyTheHeadHolds(isLost: Bool) throws {
+    let wt = try addWorktree("wt-\(isLost)", branch: "feat/left-\(isLost)")
+    func delete(confirming count: Int?) throws -> CleanOutcome? {
+      try run([
+        CleanDeleteRequest(
+          path: wt.path, branch: nil, head: wt.head, unreferencedCommits: count,
+          deleteBranch: false)
+      ])[wt.path]
+    }
+    XCTAssertTrue(gitIn(wt.path, ["checkout", "-q", "--detach"]).isSuccess)
+    for message in ["one", "two"] {
+      XCTAssertTrue(
+        gitIn(wt.path, ["commit", "-q", "--allow-empty", "-m", "\(message) \(isLost)"]).isSuccess)
+    }
+    let first = gitIn(wt.path, ["rev-parse", "HEAD~1"]).stdoutText
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let gitDir = try XCTUnwrap(GitWorktreeOperationProbe.gitDir(worktreeAt: wt.path))
+    cleaner = makeCleaner(prunablePaths: isLost ? [wt.path] : [])
+    if isLost { try FileManager.default.removeItem(atPath: wt.path) }
+    for confirmed in [nil, 0, 1] {
+      XCTAssertEqual(
+        try delete(confirming: confirmed),
+        .failed(CleanFailure(step: .unreferencedCommits(2), log: "")))
+    }
+    let object = dir.path + "/.git/objects/\(first.prefix(2))/\(first.dropFirst(2))"
+    try FileManager.default.moveItem(atPath: object, toPath: object + ".away")
+    XCTAssertEqual(
+      try delete(confirming: 2), .failed(CleanFailure(step: .unreferencedCommits(nil), log: "")))
+    try FileManager.default.moveItem(atPath: object + ".away", toPath: object)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: gitDir))
+    XCTAssertEqual(try delete(confirming: 2), .succeeded(branch: nil, pruned: isLost))
   }
 
   /// 実体の消えた worktree（prunable）は status のゲートを省いて登録だけを掃除する。
@@ -161,6 +203,35 @@ final class WorktreeCleanerTests: OrbeTestCase {
 
     XCTAssertEqual(outcomes[wt.path], .failed(CleanFailure(step: .dirty, log: "")))
     XCTAssertTrue(FileManager.default.fileExists(atPath: wt.path))
+  }
+
+  func testAWorktreeThatComesBackDuringTheChecksIsCheckedFromTheStart() throws {
+    let wt = try addWorktree("wt-back", branch: "feat/back")
+    try write("a.txt", "edited", in: wt.path)
+    let away = wt.path + "-away"
+    try FileManager.default.moveItem(atPath: wt.path, toPath: away)
+    cleaner = makeCleaner(prunablePaths: [wt.path]) { path in
+      try? FileManager.default.moveItem(atPath: away, toPath: path)
+      return nil
+    }
+
+    let outcomes = try run([wt.request(deleteBranch: false)])
+
+    XCTAssertEqual(outcomes[wt.path], .failed(CleanFailure(step: .dirty, log: "")))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: wt.path + "/a.txt"))
+  }
+
+  func testAWorktreePrunedAfterTheChoiceIsNotListedAgain() throws {
+    let wt = try addWorktree("wt-pruned", branch: "feat/pruned")
+    try FileManager.default.removeItem(atPath: wt.path)
+    cleaner = makeCleaner(prunablePaths: [wt.path])
+    XCTAssertTrue(git(["worktree", "prune", "--expire", "now"]).isSuccess)
+
+    guard case .failed(let failure) = try run([wt.request(deleteBranch: true)])[wt.path] else {
+      return XCTFail("登録が無いので git が断る")
+    }
+    XCTAssertEqual(failure.step, .worktree)
+    XCTAssertEqual(try gitResult { repo.worktrees(completion: $0) }.map(\.isMain), [true])
   }
 
   /// ブランチ削除だけが落ちた行の再試行は、**worktree のステップを飛ばしてブランチ削除から撃つ**。
@@ -235,10 +306,13 @@ final class WorktreeCleanerTests: OrbeTestCase {
     }
   }
 
-  private func makeCleaner(prunablePaths: Set<String> = []) -> WorktreeCleaner {
+  private func makeCleaner(
+    prunablePaths: Set<String> = [],
+    occupancy: @escaping (String) -> WorktreeOccupancy? = { _ in nil }
+  ) -> WorktreeCleaner {
     WorktreeCleaner(
       repo: repo, localization: LocalizationStore(language: .ja), prunablePaths: prunablePaths,
-      occupancy: { _ in nil })
+      occupancy: occupancy)
   }
 
   private func addWorktree(_ name: String, branch: String) throws -> Worktree {

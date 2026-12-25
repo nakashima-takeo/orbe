@@ -85,8 +85,38 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
     XCTAssertEqual(try count(), 0, "タグが持っている")
     try repo.write("HEAD", "x\n", in: path)
     XCTAssertEqual(try count(), 0, "HEAD という名前のファイルがあっても数える")
-    XCTAssertEqual(
-      try gitResult { git.unreferencedCommitCount(at: path + "-gone", completion: $0) }, nil)
+    XCTAssertTrue(repo.git(["checkout", "-q", "--orphan", "empty"], in: path).isSuccess)
+    XCTAssertEqual(try count(), 0, "コミットの無いブランチ")
+    try FileManager.default.removeItem(atPath: path + "/.git")
+    try repo.write(".git", "gitdir: \(repo.root)/gone\n", in: path)
+    XCTAssertEqual(try count(), nil, "管理フォルダとのつながりが切れている")
+  }
+
+  func testCommitsOfAWorktreeWhoseFolderIsGoneAreCountedUntilItIsPruned() throws {
+    let repo = try TempGitRepo()
+    let paths = ["a": "one", "b": "two", "line\nbreak": "three"].sorted { $0.key < $1.key }
+      .map { repo.addWorktree($0.key, branch: $0.value) }
+    let git = try repo.open()
+    let count = { path in
+      try gitResult { git.unreferencedCommitCount(at: path, completion: $0) }
+    }
+    for (index, path) in paths.enumerated() {
+      XCTAssertTrue(repo.git(["checkout", "-q", "--detach"], in: path).isSuccess)
+      for _ in 0...index { commit(repo, at: path) }
+      try FileManager.default.removeItem(atPath: path)
+    }
+    XCTAssertEqual(try paths.map(count), [1, 2, 3])
+    let worktrees = repo.root + "/.git/worktrees"
+    try repo.write("a/gitdir", "../../../a/.git\n", in: worktrees)
+    XCTAssertEqual(try count(paths[0]), 1, "相対パスの登録")
+    try FileManager.default.removeItem(atPath: worktrees + "/b/gitdir")
+    XCTAssertEqual(try count(paths[0]), 1, "登録の壊れた、ほかの管理フォルダ")
+    try repo.write("b/gitdir/unreadable", "", in: worktrees)
+    XCTAssertNil(try count(paths[0]), "どの worktree のものか分からない管理フォルダがある")
+    XCTAssertTrue(repo.git(["worktree", "prune", "--expire", "now"]).isSuccess)
+    XCTAssertEqual(try paths.map(count), [0, 0, 0])
+    try repo.write("worktrees", "", in: repo.root + "/.git")
+    XCTAssertNil(try count(paths[0]), "管理フォルダの一覧を読めない")
   }
 
   func testUnpushedCommitsOfSubmodulesAreCountedEvenAfterDeinit() throws {
@@ -116,6 +146,26 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
     XCTAssertEqual(try count(), stashed, "作業ツリーから外しても、コミットは残っている")
   }
 
+  func testCommitsOfASubmoduleTakenOutOfTheWorktreeAreCounted() throws {
+    let repo = try TempGitRepo()
+    try repo.addSubmodule("lib")
+    let path = repo.addWorktree("wt", branch: "topic")
+    let git = try repo.open()
+    let count = { try gitResult { git.unpushedSubmoduleCommitCount(at: path, completion: $0) } }
+    for (args, cwd) in [
+      (["-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q"], path),
+      (["config", "user.email", "t@example.com"], path + "/lib"),
+      (["config", "user.name", "t"], path + "/lib"),
+    ] {
+      XCTAssertTrue(repo.git(args, in: cwd).isSuccess, "\(args)")
+    }
+    commit(repo, at: path + "/lib")
+    XCTAssertEqual(try count(), 1)
+    XCTAssertTrue(repo.git(["rm", "-q", "-f", "lib"], in: path).isSuccess)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: path + "/lib"))
+    XCTAssertEqual(try count(), 1)
+  }
+
   func testCommitsOfRepositoriesMadeInsideAWorktreeAreCounted() throws {
     let repo = try TempGitRepo()
     try repo.addSubmodule("lib")
@@ -135,15 +185,7 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
       XCTAssertTrue(repo.git(["clone", "-q", source, path + "/made here"]).isSuccess)
     }
     XCTAssertEqual(
-      try count("init") { path in
-        let made = path + "/made here"
-        try repo.write("t.txt", "t\n", in: made)
-        for args in [
-          ["init", "-q", "-b", "main"], ["add", "-A"], identity + ["commit", "-qm", "x"],
-        ] {
-          XCTAssertTrue(repo.git(args, in: made).isSuccess, "\(args)")
-        }
-      }, 1)
+      try count("init") { try makeRepository(at: $0 + "/made here", in: repo) }, 1)
     XCTAssertEqual(try count("clone", clone), 0)
     XCTAssertEqual(
       try count("commit") { path in
@@ -154,6 +196,34 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
           )
           .isSuccess)
       }, 1)
+    XCTAssertEqual(
+      try count("inner") { path in
+        let lib = path + "/lib"
+        let allow = ["-c", "protocol.file.allow=always"]
+        XCTAssertTrue(
+          repo.git(allow + ["submodule", "update", "--init", "-q"], in: path).isSuccess)
+        try makeRepository(at: lib + "/made", in: repo)
+        for args in [
+          ["add", "made"], identity + ["commit", "-qm", "made"],
+          ["push", "-q", "origin", "HEAD:refs/heads/pushed"],
+        ] {
+          XCTAssertTrue(repo.git(args, in: lib).isSuccess, "\(args)")
+        }
+      }, 1)
+  }
+
+  func testARepositoryThatCannotBeReadInsideAWorktreeLeavesTheCountUnknown() throws {
+    let repo = try TempGitRepo()
+    let path = repo.addWorktree("wt", branch: "topic")
+    try makeRepository(at: path + "/made", in: repo)
+    XCTAssertTrue(repo.git(["add", "made"], in: path).isSuccess)
+    let git = try repo.open()
+    let count = { try gitResult { git.unpushedSubmoduleCommitCount(at: path, completion: $0) } }
+    XCTAssertEqual(try count(), 1)
+    try FileManager.default.removeItem(atPath: path + "/made/.git/HEAD")
+    XCTAssertNil(try count())
+    try FileManager.default.removeItem(atPath: path + "/made/.git")
+    XCTAssertEqual(try count(), 0)
   }
 
   func testUntrackedFilesInSubmodulesAreCountedWhateverTheSettings() throws {
@@ -166,6 +236,34 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
     XCTAssertEqual(
       try gitResult { git.worktreeStatusCounts(at: repo.root, completion: $0) },
       GitWorktreeStatusCounts(modified: 1, untracked: 0))
+  }
+
+  func testChangesInNestedSubmodulesAreCountedWhateverTheSettings() throws {
+    let repo = try TempGitRepo()
+    try repo.addSubmodule("lib")
+    let git = try repo.open()
+    let lib = repo.root + "/lib"
+    try makeRepository(at: lib + "/made", in: repo)
+    for (args, cwd) in [
+      (["add", "made"], lib), (["commit", "-qm", "nested"], lib),
+      (["config", "diff.ignoreSubmodules", "dirty"], lib), (["commit", "-qam", "lib"], repo.root),
+    ] {
+      XCTAssertTrue(repo.git(args, in: cwd).isSuccess, "\(args)")
+    }
+    let counts = { try gitResult { git.worktreeStatusCounts(at: repo.root, completion: $0) } }
+    XCTAssertEqual(try counts(), GitWorktreeStatusCounts(modified: 0, untracked: 0))
+    try repo.write("made/t.txt", "changed\n", in: lib)
+    XCTAssertEqual(try counts(), GitWorktreeStatusCounts(modified: 1, untracked: 0))
+  }
+
+  private func makeRepository(at path: String, in repo: TempGitRepo) throws {
+    try repo.write("t.txt", "t\n", in: path)
+    for args in [
+      ["init", "-q", "-b", "main"], ["add", "-A"],
+      ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "x"],
+    ] {
+      XCTAssertTrue(repo.git(args, in: path).isSuccess, "\(args)")
+    }
   }
 }
 

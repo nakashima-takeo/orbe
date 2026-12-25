@@ -8,8 +8,7 @@ extension HarnessConversationStore {
   }
 
   func jobConversations() throws -> [JobConversation] {
-    let database = try requireDatabase()
-    do { return try database.jobConversations() } catch {
+    do { return try read { try $0.jobConversations() } } catch {
       faultIfBroken(error)
       throw mapError(error)
     }
@@ -17,18 +16,14 @@ extension HarnessConversationStore {
 
   /// 保存されていない会話と、読めない会話は false。
   func isJobConversation(_ id: UUID) -> Bool {
-    (try? database?.isJobConversation(id)) ?? false
+    (try? read(id.uuidString) { try $0.isJobConversation(id) }) ?? false
   }
 
   /// 手動の会話の ID が混ざっていても、ジョブの会話だけを消す。
   func deleteJobConversations(_ ids: [UUID]) throws {
-    let database = try requireDatabase()
     do {
-      try database.transaction { for id in ids { try database.deleteJobConversation(id) } }
-    } catch {
-      faultIfBroken(error)
-      throw mapError(error)
-    }
+      try save(ids.map(\.uuidString)) { for id in ids { try $0.deleteJobConversation(id) } }
+    } catch { throw mapError(error) }
   }
 }
 

@@ -223,47 +223,36 @@ final class GitHangFixture {
     return kill(pid, 0) == 0
   }
 
-  /// `clock` を渡した `GitRunner` で止まった実行を、手で進める時計の上で、無出力の上限で切る。止まった git の待ち手が眠るのを
-  /// 待って、その期限まで進め、`settled` が成り立つまで待つ。上限の長さは、本番の定数を書き写さず、眠った期限から読む（眠ってから
-  /// 時刻は進めていないので、期限 − いま が上限）。
+  /// `clock` を渡した `GitRunner` で止まった実行を、手で進める時計の上で、無出力の上限で切り、`settled` が成り立つまで待つ。
   ///
   /// git が止まる前に書いた出力（`Cloning into …` など）は、読みが遅れて、時計を進めた後に届くことがある。その場合
-  /// `GitRunner` は最後の出力の時刻を付け直して眠り直す。いまから上限ぶん先の期限で眠り直したら、もう一度進める（3 回まで）。
-  /// 上限より手前の期限（猶予）で眠っている待ち手は進めない（git の後始末を待たずに返らせないため）。
+  /// `GitRunner` は最後の出力の時刻を付け直して眠り直すので、もう一度進める。上限より手前の期限（猶予）で眠っている待ち手が
+  /// いる間は進めない（git の後始末を待たずに返らせないため）。
   func expireIdleLimit(
     on clock: ManualClock, until settled: () -> Bool, file: StaticString = #filePath,
     line: UInt = #line
   ) {
-    guard clock.awaitSleeper(where: { $0.deadline != nil }) != nil,
-      var deadline = clock.asleep.compactMap(\.deadline).max()
-    else { return XCTFail("止まった git の待ち手が、期限つきで眠らない", file: file, line: line) }
-    let limit = deadline - clock.now
-    func resleeping(_ sleeper: ManualClock.Sleeper) -> Bool {
-      sleeper.deadline.map { abs(($0 - clock.now) - limit) < 0.001 } ?? false
-    }
-    for _ in 0..<3 {
+    var hasAdvanced = false
+    let isSettled = waitUntil(30) {
+      if hasAdvanced, settled() { return true }
+      guard let woken = clock.advance(ifNextDeadlineIsAfter: GitRunner.idleTimeout) else {
+        return false
+      }
+      hasAdvanced = true
       XCTAssertGreaterThanOrEqual(
-        clock.advance(to: deadline), 1,
+        woken, 1,
         "無出力の上限の期限まで進めると、眠っている待ち手を、進めた呼び出しの中で起こす。"
           + "進めた呼び出しが戻った時点で、まだ起こし終えていない形になったら、次のテストも、切らないことを確かめられなくなる: "
           + "RootFilesWriteStopTests の、見ている手の書き込みにある「期限なしで眠った待ち手が、時刻を進めた後も眠ったまま」"
           + "という確認と、"
           + "GitRunnerTimeoutTests.testStreamingCommandIsNotStopped にある「最後の出力から数え直した期限で眠り直す」という確認",
         file: file, line: line)
-      var again: ManualClock.Sleeper?
-      guard
-        waitUntil(
-          10,
-          {
-            again = clock.asleep.first(where: resleeping)
-            return settled() || again != nil
-          })
-      else { return XCTFail("上限まで進めた後、終わりも眠り直しも来ない", file: file, line: line) }
-      if settled() { return }
-      guard let next = again?.deadline else { return }
-      deadline = next
+      return false
     }
-    XCTFail("3 回進めても、遅れた出力で眠り直し続ける", file: file, line: line)
+    XCTAssertTrue(
+      isSettled,
+      hasAdvanced ? "上限まで進めた後、終わりが来ない" : "止まった git の待ち手が、無出力の上限の期限で眠らない",
+      file: file, line: line)
   }
 
   /// `expireIdleLimit` と同じく切り、git が終わった後の猶予で眠る待ち手の期限を返す。手で進める時計と runner

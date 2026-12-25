@@ -23,7 +23,7 @@ enum GitWorktreeDiscard {
 
 extension GitRepo {
   /// 順番（`GitWorktreeQueue`）が来たら、ブランチと、それを checkout した worktree を、どちらにも印を付けて作る。成功なら nil、
-  /// 失敗なら理由。ブランチか場所が既にあれば失敗する。失敗しても、作りかけは消さない。
+  /// 失敗なら理由。ブランチか場所が既にあれば失敗する。失敗したら、作りかけの worktree を消してから、次に順番を渡す。
   func addWorktree(
     _ new: GitMarkedWorktree, handle: GitRunner.Handle,
     completion: @escaping (GitFailure?) -> Void
@@ -33,8 +33,12 @@ extension GitRepo {
     ) { done in
       self.createBranch(new, handle: handle) { failure in
         if let failure = failure ?? new.mark.createFolder(at: new.path) { return done(failure) }
-        self.runWorktreeAdd(
-          path: new.path, base: new.branch, newBranch: nil, handle: handle, completion: done)
+        self.runWorktreeAdd(path: new.path, base: new.branch, newBranch: nil, handle: handle) {
+          guard let failure = $0 else { return done(nil) }
+          self.removeUnfinished(new.path, mark: new.mark, gitHasWritten: false) { _ in
+            done(failure)
+          }
+        }
       }
     }
   }
@@ -75,26 +79,38 @@ extension GitRepo {
     path: String, mark: GitCreationMark, gitHasWritten: Bool,
     completion: @escaping (GitWorktreeDiscard) -> Void
   ) {
-    let isOccupied = { (try? FileManager.default.attributesOfItem(atPath: path)) != nil }
     let discard = {
       GitWorktreeQueue.enter(self.commonDir, handle: .init()) { leave in
-        let finish = {
+        self.removeUnfinished(path, mark: mark, gitHasWritten: gitHasWritten) { result in
           leave()
-          guard isOccupied() else { return completion(.discarded) }
-          completion(mark.isOn(folder: path) ? .failed : .foreign)
-        }
-        guard mark.isOn(folder: path) || !isOccupied() else { return finish() }
-        self.removeUnlocking(path) {
-          guard mark.isOn(folder: path) else { return finish() }
-          self.removeDetachedFolder(at: path, gitHasWritten: gitHasWritten, completion: finish)
+          completion(result)
         }
       }
     }
     guard !mark.isOn(folder: path) else { return discard() }
     isRegistered(path) { isRegistered in
       guard isRegistered == false else { return discard() }
-      completion(isOccupied() ? .foreign : .discarded)
+      completion(Self.isOccupied(path) ? .foreign : .discarded)
     }
+  }
+
+  private func removeUnfinished(
+    _ path: String, mark: GitCreationMark, gitHasWritten: Bool,
+    completion: @escaping (GitWorktreeDiscard) -> Void
+  ) {
+    let finish = {
+      guard Self.isOccupied(path) else { return completion(.discarded) }
+      completion(mark.isOn(folder: path) ? .failed : .foreign)
+    }
+    guard mark.isOn(folder: path) || !Self.isOccupied(path) else { return finish() }
+    removeUnlocking(path) {
+      guard mark.isOn(folder: path) else { return finish() }
+      self.removeDetachedFolder(at: path, gitHasWritten: gitHasWritten, completion: finish)
+    }
+  }
+
+  private static func isOccupied(_ path: String) -> Bool {
+    (try? FileManager.default.attributesOfItem(atPath: path)) != nil
   }
 
   private func isRegistered(_ path: String, completion: @escaping (Bool?) -> Void) {

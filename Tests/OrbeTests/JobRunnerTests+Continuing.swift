@@ -46,6 +46,46 @@ extension JobRunnerTests {
     XCTAssertEqual(try messages(in: conversation), ["1", "2", "2"])
   }
 
+  func testAStepContinuesAConversationThatEndedOnAFullDisk() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    let gate = try CommandGate()
+    try register(
+      "job",
+      steps: [
+        Self.agent("a", "!permission deploy"), Self.continuing("b", "!say 2"),
+        Self.shell("wait", gate.wait, ["dependsOn": ["b"]]),
+        Self.continuing("c", "!say 3", ["dependsOn": ["wait"]]),
+      ])
+    let id = try start("job")
+    awaitStatus(.waitingInput, id)
+    let conversation = try XCTUnwrap(UUID(uuidString: self.conversation().conversationId))
+
+    try withFullDisk(in: harnessConversationsFolder()) {
+      let hub = try self.conversation()
+      try hub.answer(
+        inquiryId: XCTUnwrap(hub.currentInquiry).id, with: .permission(optionId: "allow"))
+      pumpMain(
+        until: { runner.runs[id]?.steps["wait"]?.status == .running }, timeout: 20,
+        "空き容量が無いと、前のステップの会話を続けられない")
+      XCTAssertEqual(try messages(in: conversation), ["permission: allow", "2"])
+      XCTAssertTrue(harness.conversationStore.isJobConversation(conversation))
+    }
+    try gate.open()
+
+    XCTAssertEqual(try ended(id).status, .succeeded)
+    harness.conversationStore.close()
+    let saved = HarnessConversationStore.open(pruneOnOpen: false)
+    defer { saved.close() }
+    let entries = try saved.loadConversation(id: conversation.uuidString).sessions[0].entries
+    XCTAssertEqual(
+      entries.compactMap { if case .message(let text) = $0 { text } else { nil } },
+      ["permission: allow", "2", "3"])
+    XCTAssertFalse(
+      entries.contains { if case .cancelled = $0 { true } else { false } },
+      "終わったステップを、中断されたものとして続けている")
+  }
+
   /// 同じ会話を続けるステップは、受け付けた順に 1 つずつ動く。待っている間は、時間の上限に数えない。
   func testStepsContinuingOneConversationTakeTurns() throws {
     try Support.stageBundledOrbeMcp()

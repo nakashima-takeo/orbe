@@ -75,11 +75,16 @@ extension GitRepo {
     countCommits(["refs/heads/\(branch)", "--not", commit], completion: completion)
   }
 
-  /// worktree の HEAD から辿れて、どのブランチ・タグ・リモートからも辿れないコミットの数。確かめられなければ nil。
+  /// worktree の HEAD から辿れて、どのブランチ・タグ・リモートからも辿れないコミットの数。HEAD のブランチにまだコミットが
+  /// 無ければ 0。確かめられなければ nil。
   func unreferencedCommitCount(at path: String, completion: @escaping (Int?) -> Void) {
-    countCommits(
-      ["HEAD", "--not", "--branches", "--tags", "--remotes"], options: ["-C", path],
-      completion: completion)
+    let revisions = ["--ignore-missing", "HEAD", "--not", "--branches", "--tags", "--remotes"]
+    guard !Self.worktreeIsPresent(at: path) else {
+      return countCommits(revisions, options: ["-C", path], completion: completion)
+    }
+    gitDirs(ofLostWorktreeAt: path) {
+      self.countCommits(revisions, inEach: $0, completion: completion)
+    }
   }
 
   /// worktree のサブモジュールの、リモートに無いコミットの数（スタッシュを含む）。確かめられなければ nil。
@@ -87,45 +92,95 @@ extension GitRepo {
   /// サブモジュールの git dir は worktree の git dir の中にあり、ブランチもスタッシュも worktree と一緒に消える。
   /// `git submodule foreach` は `deinit` したサブモジュールを飛ばすので、git dir を直接数える。
   func unpushedSubmoduleCommitCount(at path: String, completion: @escaping (Int?) -> Void) {
-    submoduleGitDirs(ofWorktreeAt: path) { submodules in
-      guard let submodules else { return completion(nil) }
-      var total: Int? = 0
-      let group = DispatchGroup()
-      for submodule in submodules {
-        group.enter()
-        self.countCommits(
-          ["HEAD", "--branches", "--glob=refs/stas[h]", "--not", "--remotes"],
-          options: ["--git-dir=\(submodule)"]
-        ) { count in
-          total = total.flatMap { total in count.map { total + $0 } }
-          group.leave()
-        }
-      }
-      group.notify(queue: .main) { completion(total) }
+    submoduleGitDirs(ofWorktreeAt: path) {
+      self.countCommits(
+        ["HEAD", "--branches", "--glob=refs/stas[h]", "--not", "--remotes"], inEach: $0,
+        completion: completion)
     }
   }
 
   private func submoduleGitDirs(
     ofWorktreeAt path: String, completion: @escaping ([String]?) -> Void
   ) {
+    guard Self.worktreeIsPresent(at: path) else {
+      return gitDirs(
+        ofLostWorktreeAt: path, inside: Self.submoduleGitDirs(in:), completion: completion)
+    }
     guard let gitDir = GitWorktreeOperationProbe.gitDir(worktreeAt: path) else {
       return completion(nil)
     }
+    submoduleGitDirs(ofRepositoryAt: path, gitDir: gitDir, completion: completion)
+  }
+
+  private func gitDirs(
+    ofLostWorktreeAt path: String, inside: @escaping (String) -> [String]? = { [$0] },
+    completion: @escaping ([String]?) -> Void
+  ) {
+    let worktrees = (commonDir as NSString).appendingPathComponent("worktrees")
+    DispatchQueue.global(qos: .userInitiated).async {
+      let found = Self.gitDirs(ofLostWorktreeAt: path, in: worktrees, inside: inside)
+      DispatchQueue.main.async { completion(found) }
+    }
+  }
+
+  private static func gitDirs(
+    ofLostWorktreeAt path: String, in worktrees: String, inside: (String) -> [String]?
+  ) -> [String]? {
+    let manager = FileManager.default
+    guard manager.fileExists(atPath: worktrees) else { return [] }
+    guard let names = try? manager.contentsOfDirectory(atPath: worktrees) else { return nil }
+    let lost = GitWorktreeRoot.normalizedPath(evenIfMissing: path)
+    var found: [String] = []
+    for name in names {
+      let gitDir = "\(worktrees)/\(name)"
+      guard manager.fileExists(atPath: gitDir + "/gitdir") else { continue }
+      guard
+        var worktree = GitWorktreeOperationProbe.readSmallRegularFile(atPath: gitDir + "/gitdir")
+      else { return nil }
+      while worktree.last?.isWhitespace == true { worktree.removeLast() }
+      if worktree.hasSuffix("/.git") { worktree.removeLast("/.git".count) }
+      if !worktree.hasPrefix("/") { worktree = "\(gitDir)/\(worktree)" }
+      guard GitWorktreeRoot.normalizedPath(evenIfMissing: worktree) == lost else { continue }
+      guard let gitDirs = inside(gitDir) else { return nil }
+      found += gitDirs
+    }
+    return found
+  }
+
+  private func submoduleGitDirs(
+    ofRepositoryAt folder: String, gitDir: String?, completion: @escaping ([String]?) -> Void
+  ) {
+    typealias Submodule = (folder: String, gitDir: String?)
     runner.run(
-      ["-C", path, "ls-files", "--stage", "-z"], cwd: root,
-      transform: { output -> [String]? in
-        guard output.isSuccess, var found = Self.submoduleGitDirs(in: gitDir) else { return nil }
-        for submodule in Self.submodulePaths(inIndex: output.stdout) {
-          let gitDir = "\(path)/\(submodule)/.git"
+      ["-C", folder, "--git-dir=.git", "ls-files", "--stage", "-z"], cwd: root,
+      transform: { output -> (gitDirs: [String], submodules: [Submodule])? in
+        guard output.isSuccess, let modules = gitDir.map(Self.submoduleGitDirs(in:)) ?? []
+        else { return nil }
+        var submodules: [Submodule] = []
+        for name in Self.submodulePaths(inIndex: output.stdout) {
+          let submodule = "\(folder)/\(name)"
+          let gitDir = submodule + "/.git"
           var isDirectory: ObjCBool = false
-          guard FileManager.default.fileExists(atPath: gitDir, isDirectory: &isDirectory),
-            isDirectory.boolValue
+          guard FileManager.default.fileExists(atPath: gitDir, isDirectory: &isDirectory)
           else { continue }
-          guard let nested = Self.submoduleGitDirs(in: gitDir) else { return nil }
-          found += [gitDir] + nested
+          submodules.append((submodule, isDirectory.boolValue ? gitDir : nil))
         }
-        return found
-      }, completion: completion)
+        return (modules + submodules.compactMap(\.gitDir), submodules)
+      },
+      completion: { found in
+        guard let found else { return completion(nil) }
+        var total: [String]? = found.gitDirs
+        let group = DispatchGroup()
+        for submodule in found.submodules {
+          group.enter()
+          self.submoduleGitDirs(ofRepositoryAt: submodule.folder, gitDir: submodule.gitDir) {
+            let nested = $0
+            total = total.flatMap { total in nested.map { total + $0 } }
+            group.leave()
+          }
+        }
+        group.notify(queue: .main) { completion(total) }
+      })
   }
 
   private static func submodulePaths(inIndex entries: Data) -> Set<String> {
@@ -158,6 +213,22 @@ extension GitRepo {
       return found
     }
     return search(modules)
+  }
+
+  private func countCommits(
+    _ revisions: [String], inEach gitDirs: [String]?, completion: @escaping (Int?) -> Void
+  ) {
+    guard let gitDirs else { return completion(nil) }
+    var total: Int? = 0
+    let group = DispatchGroup()
+    for gitDir in gitDirs {
+      group.enter()
+      countCommits(revisions, options: ["--git-dir=\(gitDir)", "--work-tree=\(gitDir)"]) { count in
+        total = total.flatMap { total in count.map { total + $0 } }
+        group.leave()
+      }
+    }
+    group.notify(queue: .main) { completion(total) }
   }
 
   private func countCommits(

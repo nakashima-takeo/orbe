@@ -66,11 +66,12 @@ extension JobNotice {
     }
   }
 
-  /// ジョブの作業が行われないのは、実行が失敗したときと同じなので、`notify` では失敗として扱う。
+  /// 止めたきっかけのほかは、ジョブの作業が行われないのは実行が失敗したときと同じなので、`notify` では失敗として扱う。
   init?(_ problem: EventTriggerState.Problem, of trigger: EventTrigger) {
     self.init(
       trigger.address.job, trigger.definition,
-      .triggerProblem(problem, trigger: trigger.address.trigger), .failed)
+      .triggerProblem(problem, trigger: trigger.address.trigger),
+      problem == .stopped ? .triggerStopped : .failed)
   }
 }
 

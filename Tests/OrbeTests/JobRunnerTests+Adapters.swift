@@ -185,6 +185,7 @@ extension JobRunnerTests {
         {
           _ = try self.runner.rerun(continued, from: ["b"])
           pumpMain(until: { self.isConnecting }, "前提: 起動コマンドを待っている")
+          nextTurn()
           return continued
         }
       ),

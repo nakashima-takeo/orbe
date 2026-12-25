@@ -48,6 +48,30 @@ extension JobRunnerTests {
     XCTAssertFalse(exists("ran"))
   }
 
+  func testCancellingTheCreationEndsTheRunBeforeTheNextInLineFinishes() throws {
+    let fixture = try openHangingRepository()
+    try register("job", Self.location(), steps: [Self.shell("a", "true")])
+    let id = try start("job")
+    XCTAssertTrue(fixture.pumpUntilHung())
+    let path = try worktree(of: id).path
+    let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
+    var leave: (() -> Void)?
+    var isRemoved: Bool?
+    GitWorktreeQueue.enter(repo.commonDir, handle: .init()) {
+      isRemoved = !FileManager.default.fileExists(atPath: path)
+      leave = $0
+    }
+    defer { leave?() }
+    XCTAssertNil(leave, "前提: 作成の後ろに並んでいる")
+
+    try runner.cancel(id)
+
+    XCTAssertEqual(try ended(id).status, .cancelled)
+    XCTAssertEqual(isRemoved, true)
+    XCTAssertNil(try runner.store.worktree(of: id))
+    assertOnlyMain(in: fixture.root)
+  }
+
   /// 終了は、作りかけを片付けるのを待つ。
   func testQuittingWaitsForTheHalfMadeWorktreeToBeRemoved() throws {
     let fixture = try openHangingRepository()

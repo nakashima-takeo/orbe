@@ -50,6 +50,10 @@ final class HarnessConversationDatabase {
     try db.transaction(body)
   }
 
+  func withoutSaving<T>(_ body: () throws -> T) throws -> T {
+    try db.withoutSaving(body)
+  }
+
   /// 由来は `workspace_id` と同じく、行を作るときにだけ書く。
   func upsertConversation(_ input: ConversationRowInput) throws {
     let sanitizedTitle = HarnessTextSanitizer.sanitizeTitle(input.title)

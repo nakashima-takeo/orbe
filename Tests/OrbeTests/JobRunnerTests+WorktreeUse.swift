@@ -74,17 +74,20 @@ extension JobRunnerTests {
 
   func testARunRerunWhileTheRemovalWaitsKeepsItsWorktree() throws {
     let repo = try openRepository()
-    let again = try CommandGate("again")
+    let (gate, again) = (try CommandGate(), try CommandGate("again"))
     try register(
       "job", Self.location("removeAlways"),
       steps: [
         Self.shell(
-          "a", "[ -e '\(path("first"))' ] && \(again.wait) || { : > '\(path("first"))'; exit 1; }")
+          "a",
+          "\(gate.wait); [ -e '\(path("first"))' ] && \(again.wait)"
+            + " || { : > '\(path("first"))'; exit 1; }")
       ])
     let id = try start("job")
     pumpMain(until: { runner.runs[id]?.directory != nil }, timeout: 20)
     let path = try worktree(of: id).path
     let leave = try occupyQueue(of: repo)
+    try gate.open()
     _ = try ended(id)
     XCTAssertTrue(holds(for: 0.5) { (try? worktree(of: id))?.state == .ready })
     _ = try runner.rerun(id)
