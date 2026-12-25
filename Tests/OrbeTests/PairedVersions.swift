@@ -1,4 +1,5 @@
 import OrbeEditorCore
+import XCTest
 
 @testable import Orbe
 
@@ -47,8 +48,12 @@ extension LineComparison {
   }
 }
 
+extension DiffRows.Side {
+  init(_ lines: [String]) { self.init(TextRope(lines.joined(separator: "\n"))) }
+}
+
 /// インラインの並びの行を、上から順にたどったもの。
-struct InlineRow {
+struct InlineRow: Equatable {
   /// 面の中の位置（文書の行か、その前に差し込んだ行）。
   let position: LineRow
   /// 行を取る出どころの番号（文書の行なら nil）。
@@ -86,9 +91,8 @@ struct InlineRow {
           line: row.line ?? -1, style: row.style, otherLine: nil,
           selectGroup: row.numberSelectGroup, override: row.override)
       }
-      guard line < count, let span = rows.spans.last(where: { $0.line <= line }) else {
-        return result
-      }
+      guard line < count else { return result }
+      let span = rows.spans.last { $0.line <= line } ?? LineSpan(line: 0)
       result.append(
         InlineRow(
           position: LineRow(line: line), source: nil, line: line, style: span.style,
@@ -96,6 +100,51 @@ struct InlineRow {
           selectGroup: span.numberSelectGroup, override: span.override))
       return result
     }
+  }
+}
+
+enum SideItem: Equatable, CustomStringConvertible {
+  case row(InlineRow, text: String?)
+  case band(Int)
+  case zone(ObjectIdentifier)
+  case gap(ObjectIdentifier)
+
+  var row: InlineRow? { if case .row(let row, _) = self { row } else { nil } }
+  var text: String? { if case .row(_, let text) = self { text } else { nil } }
+  var isPad: Bool { row != nil && text == nil }
+  var description: String {
+    switch self {
+    case .row(_, let text): text ?? "詰め物"
+    case .band(let band): "帯 \(band)"
+    case .zone: "絵"
+    case .gap: "空き"
+    }
+  }
+
+  static func all(
+    _ rows: SurfaceRows, document: [String], middle: [String] = []
+  ) -> [SideItem] {
+    let boundaries = rows.insertions.map(\.line)
+    XCTAssertEqual(boundaries, boundaries.sorted(), "差し込みは境の昇順")
+    var rest = InlineRow.all(rows, lines: document.count).map { row in
+      let text = row.source == nil ? document[row.line] : row.line < 0 ? nil : middle[row.line]
+      return SideItem.row(row, text: text)
+    }[...]
+    var items: [SideItem] = []
+    for insertion in rows.insertions {
+      let above = rest.prefix { ($0.row?.position.line ?? 0) < insertion.line }
+      items += above
+      rest = rest.dropFirst(above.count)
+      switch insertion.content {
+      case .lines(let lines):
+        items += rest.prefix(lines.count)
+        rest = rest.dropFirst(lines.count)
+      case .rowBand(let band): items.append(.band(band))
+      case .zone(let zone): items.append(.zone(ObjectIdentifier(zone)))
+      case .gap(let zone): items.append(.gap(ObjectIdentifier(zone)))
+      }
+    }
+    return items + rest
   }
 }
 

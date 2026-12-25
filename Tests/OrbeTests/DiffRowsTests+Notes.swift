@@ -15,8 +15,7 @@ extension DiffRowsTests {
     let new = (["a", ""] + (0..<8).map { "add \($0)" } + ["ctx", "}", "end"])
       .map { $0 + "\n" }.joined()
     return Noted(
-      hunks: LineDiff.hunks(base: old, current: TextRope(new)), old: DiffRows.Side(TextRope(old)),
-      new: DiffRows.Side(TextRope(new)))
+      hunks: LineDiff.hunks(base: old, current: TextRope(new)), new: DiffRows.Side(TextRope(new)))
   }
 
   /// インライン: 新しい側の行の絵はその行の後（次の区間の削除行より上）、削除行の絵はその削除行の直後で塊を割り、文脈の行
@@ -55,36 +54,47 @@ extension DiffRowsTests {
     XCTAssertEqual(rows.spans.first { $0.line == 10 }?.otherNumber, 5, "割っても旧番号は続く")
   }
 
-  /// 並列: 古い側の行の絵は左、新しい側の行の絵は右の行の後に置き、反対側の同じ段の後に相手と同じ高さの空きを置く。短い側の
-  /// 段は区間の後ろの詰め物の塊の途中になる。同じ段の左右の絵は、両側で同じ順に並ぶ。
-  func testSideNotesPutGapsAtTheSameRowOnTheOtherSide() {
-    let (hunks, old, new) = (noted.hunks, noted.old, noted.new)
-    let (left, right, padded) = (StubZone(), StubZone(), StubZone())
-    var notes = DiffRows.Notes()
-    notes.zones = [
-      DiffRows.Zone(version: .old, line: 2, zone: left),
-      DiffRows.Zone(version: .new, line: 2, zone: right),
-      DiffRows.Zone(version: .new, line: 5, zone: padded),
-    ]
-    let rows = DiffRows.side(hunks, old: old, new: new, notes: notes)
-    let pad = InsertedLine(style: DiffStyle.pad)
-    XCTAssertEqual(
-      rows.left.insertions,
-      [
-        RowInsertion(line: 3, content: .zone(left)),
-        RowInsertion(line: 3, content: .gap(right)),
-        RowInsertion(line: 4, content: .lines([pad, pad])),
-        RowInsertion(line: 4, content: .gap(padded)),
-        RowInsertion(line: 4, content: .lines([pad, pad, pad, pad])),
-        RowInsertion(line: 5, content: .lines([pad])),
-      ])
-    XCTAssertEqual(
-      rows.right.insertions,
-      [
-        RowInsertion(line: 3, content: .gap(left)),
-        RowInsertion(line: 3, content: .zone(right)),
-        RowInsertion(line: 6, content: .zone(padded)),
-      ])
+  func testSideNotesSitUnderTheirRowsWithGapsOnTheOtherSide() {
+    var versions = PairedVersions(seed: 0x46)
+    var gapsInsidePads = 0
+    for round in 0..<150 {
+      let old = versions.lines(12)
+      let new = versions.edited(versions.edited(old))
+      let lines = LineCorrespondence(from: old, to: new)
+      let zones = [(DiffRows.Version.old, old), (.new, new)].flatMap { version, texts in
+        texts.indices.filter { ($0 + round) % 2 == 0 }.map {
+          DiffRows.Zone(version: version, line: $0, zone: StubZone())
+        }
+      }
+      let items = { (notes: DiffRows.Notes) in
+        let side = DiffRows.side(
+          lines, old: DiffRows.Side(old), new: DiffRows.Side(new), notes: notes)
+        return (
+          left: SideItem.all(side.left, document: old),
+          right: SideItem.all(side.right, document: new)
+        )
+      }
+      let plain = items(DiffRows.Notes())
+      let rows = Array(zip(plain.left, plain.right))
+      var expected = (left: [SideItem](), right: [SideItem]())
+      for (index, row) in rows.enumerated() {
+        expected.left.append(row.0)
+        expected.right.append(row.1)
+        for zone in zones {
+          let own = zone.version == .old ? row.0 : row.1
+          guard !own.isPad, own.row?.line == zone.line else { continue }
+          let id = ObjectIdentifier(zone.zone)
+          expected.left.append(zone.version == .old ? .zone(id) : .gap(id))
+          expected.right.append(zone.version == .old ? .gap(id) : .zone(id))
+          let below = index + 1 < rows.count ? rows[index + 1] : row
+          if row.0.isPad && below.0.isPad || row.1.isPad && below.1.isPad { gapsInsidePads += 1 }
+        }
+      }
+      let noted = items(DiffRows.Notes(zones: zones))
+      XCTAssertEqual(noted.left, expected.left, "回 \(round)")
+      XCTAssertEqual(noted.right, expected.right, "回 \(round)")
+    }
+    XCTAssertGreaterThan(gapsInsidePads, 20, "前提: 詰め物の塊の途中に空きを置く")
   }
 
   /// 印の組はコメントできる行のまとまりの行（とその中の削除行）にだけ付き、まとまりの端で文書の行の区間が割れる。注記が
@@ -150,7 +160,6 @@ extension DiffRowsTests {
 /// 注記の場の行差分と両側の大きさ。
 private struct Noted {
   let hunks: [LineHunk]
-  let old: DiffRows.Side
   let new: DiffRows.Side
 }
 

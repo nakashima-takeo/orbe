@@ -178,6 +178,38 @@ extension DiffStageTests {
     }
   }
 
+  func testSelectingLinesOnlyChangesTheirGroundSideBySide() {
+    var versions = PairedVersions(seed: 0x49)
+    for round in 0..<100 {
+      let old = versions.lines(10)
+      let new = versions.edited(old)
+      let lines = LineCorrespondence(from: old, to: new)
+      let picked = (
+        old: lines.hunks.flatMap(\.oldLines).filter { ($0 + round) % 3 == 0 },
+        new: lines.hunks.flatMap(\.newLines).filter { ($0 + round) % 4 == 0 }
+      )
+      let selection = DiffLineSelection(
+        key: key, bucket: .unstaged, oldLines: Set(picked.old), newLines: Set(picked.new), in: lines
+      )
+      let side = { (selection: DiffLineSelection?) in
+        let built = DiffRows.stagedSide(
+          lines, old: DiffRows.Side(old), new: DiffRows.Side(new),
+          stage: .init(
+            mode: .twoWay(bucket: .unstaged, valid: .unrestricted), selection: selection))
+        return [(built.left, old), (built.right, new)].map { InlineRow.all($0, lines: $1.count) }
+      }
+      for (rows, selected) in zip(side(nil), side(selection)) {
+        XCTAssertEqual(selected.map(\.position), rows.map(\.position), "回 \(round)")
+        XCTAssertEqual(selected.map(\.line), rows.map(\.line), "回 \(round)")
+        XCTAssertEqual(selected.map(\.style), rows.map(\.style), "回 \(round)")
+      }
+      let grounded = side(selection).map { rows in
+        rows.filter { $0.override == DiffStyle.selectedOverride }.map(\.line)
+      }
+      XCTAssertEqual(grounded, [picked.old, picked.new], "回 \(round)")
+    }
+  }
+
   /// 乱数の 3 つの版で、右クリックのメニューが使うかたまりは、ガターのボタンの対象・行数と一致し、選べる行はどれも、ちょうど 1 つの
   /// かたまりに（対なら両側とも）入る。
   func testRandomBlocksMatchTheGutterButtonsAndHoldEverySelectableRow() {
