@@ -4,6 +4,7 @@ struct HarnessRepositoryTrustModel: Equatable {
   enum State: Equatable {
     case unresolved
     case databaseUnavailable
+    case trustedAsWorkspace
     case trusted(Date?)
     case untrusted
   }
@@ -77,8 +78,11 @@ struct HarnessRepositoryTrustModel: Equatable {
   static func state(target: HarnessRepositoryTarget?, config: HarnessConfigSnapshot) -> State {
     guard let target else { return .unresolved }
     guard config.isAvailable else { return .databaseUnavailable }
-    guard config.isRepositoryTrusted(scope: target.scope) else { return .untrusted }
-    return .trusted(config.extensions.trustedRepositories[target.scope]?.trustedAt)
+    return switch config.trustBasis(of: target) {
+    case .workspace: .trustedAsWorkspace
+    case .recorded(let record): .trusted(record.trustedAt)
+    case nil: .untrusted
+    }
   }
 
   private static func pluginCard(

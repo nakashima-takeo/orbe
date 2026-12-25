@@ -34,6 +34,11 @@ extension DesignGallerySnapshotTests {
     try renderExtensionPalette(
       context: context, open: .harnessRepositoryTrust, size: NSSize(width: 560, height: 600),
       name: "palette_settings_harness_repo_trust_trusted.png", dir: dir)
+    store.workspaceRoots = { [repoDir.path] }
+    try renderExtensionPalette(
+      context: context, open: .harnessRepositoryTrust, size: NSSize(width: 560, height: 600),
+      name: "palette_settings_harness_repo_trust_workspace.png", dir: dir)
+    store.workspaceRoots = { [] }
     try renderExtensionPalette(
       context: context, open: .harnessPlugins, size: NSSize(width: 560, height: 420),
       name: "palette_settings_harness_plugins_list_trusted.png", dir: dir)

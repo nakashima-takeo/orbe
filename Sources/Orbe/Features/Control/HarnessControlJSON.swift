@@ -225,6 +225,20 @@ enum HarnessControlJSON {
     ["kind": scope.kind.rawValue, "path": scope.path]
   }
 
+  static func stillTrustedScope(
+    _ scope: HarnessRepositoryScope, basis: HarnessTrustBasis
+  ) -> [String: Any] {
+    self.scope(scope).merging(trust(basis)) { _, new in new }
+  }
+
+  static func trust(_ basis: HarnessTrustBasis) -> [String: Any] {
+    switch basis {
+    case .workspace: ["trustedBy": "workspace"]
+    case .recorded(let record):
+      ["trustedBy": "record", "trustedAt": SessionEvent.iso8601(record.trustedAt)]
+    }
+  }
+
   static func trustedRepository(_ repository: HarnessTrustedRepository) -> [String: Any] {
     [
       "kind": repository.scope.kind.rawValue, "path": repository.scope.path,

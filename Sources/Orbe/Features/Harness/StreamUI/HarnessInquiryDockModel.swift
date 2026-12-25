@@ -3,13 +3,8 @@ import Foundation
 @MainActor
 @Observable
 final class HarnessInquiryDockModel {
-  static let confirmGuardInterval: TimeInterval = 0.35
-
   @ObservationIgnored weak var stream: HarnessStreamModel?
-  @ObservationIgnored var monotonicNow: () -> TimeInterval = {
-    ProcessInfo.processInfo.systemUptime
-  }
-  @ObservationIgnored private var confirmGuardActivatedAt: TimeInterval?
+  @ObservationIgnored let confirmGuard = HarnessConfirmGuard()
   @ObservationIgnored private var permissionDiffCache = HarnessBoundedCache<
     HarnessDiffCacheKey, HarnessDiffResult
   >(limit: 32)
@@ -26,15 +21,6 @@ final class HarnessInquiryDockModel {
 
   var isApprovalPolicyBusy: Bool {
     stream?.isApprovalPolicySwitching == true || isElevatingApprovalPolicy
-  }
-
-  var isConfirmGuardActive: Bool {
-    guard let activatedAt = confirmGuardActivatedAt else { return false }
-    return monotonicNow() - activatedAt < Self.confirmGuardInterval
-  }
-
-  func armConfirmGuard() {
-    confirmGuardActivatedAt = monotonicNow()
   }
 
   func attach(stream: HarnessStreamModel) {
@@ -109,10 +95,10 @@ final class HarnessInquiryDockModel {
     otherTextProgrammaticSerial &+= 1
     if let previousId { draft(of: previousId)?.permission.selectedButtonIndex = nil }
     guard let inquiry = activeInquiry else {
-      confirmGuardActivatedAt = nil
+      confirmGuard.disarm()
       return
     }
-    armConfirmGuard()
+    confirmGuard.arm()
     switch inquiry.kind {
     case .question:
       ensureInitialSelectionForCurrentTab(inquiryId: inquiry.id)
@@ -210,7 +196,7 @@ extension HarnessInquiryDockModel {
         draft.currentQuestionIndex = index
       }
       ensureInitialSelectionForCurrentTab(inquiryId: inquiry.id)
-      armConfirmGuard()
+      confirmGuard.arm()
       otherTextProgrammaticSerial &+= 1
     }
     stream?.focusInquiryDock()

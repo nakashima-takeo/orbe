@@ -84,6 +84,8 @@ struct HarnessWorkspaceInspection {
       case .allCandidatesUnavailable(let resolution):
         return .allFallbackCandidatesUnavailable(resolution)
       }
+    case .repositoryUntrusted:
+      return currentFailure
     case .folderMissing, .other:
       return kindChanged ? nil : currentFailure
     }

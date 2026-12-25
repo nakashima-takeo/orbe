@@ -13,6 +13,15 @@ extension HarnessFocusCoordinator {
     applyFocusIfOwned(dockFocusView, in: hostView)
   }
 
+  func landOnDockPrompt(in hostView: HarnessTabHostView?) {
+    clearPendingComposerFocus()
+    guard !holdsSearchFocus(in: hostView) else { return }
+    preferInquiryDock(otherInput: false)
+    guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
+    let target: NSResponder = (dockFocusView?.window != nil ? dockFocusView : nil) ?? hostView
+    evacuateResponder(to: target, fallback: hostView, in: window)
+  }
+
   func focusDockOther(in hostView: HarnessTabHostView?) {
     preferInquiryDock(otherInput: true)
     applyFocusIfOwned(dockOtherTextView, in: hostView)
@@ -21,7 +30,7 @@ extension HarnessFocusCoordinator {
   func resolvePendingAutoDockLanding(context: FocusResolutionContext) -> PendingAutoDockResult {
     guard pendingAutoDockLanding else { return .notPending }
     let canLand =
-      context.hasActiveInquiry
+      context.hasDockPrompt
       && !context.showsComposerInput
       && context.isComposerDraftEmpty
       && !context.isComposerComposing
@@ -51,7 +60,7 @@ extension HarnessFocusCoordinator {
     case .notPending:
       break
     }
-    guard context.hasActiveInquiry, preferredRegion == .inquiryDock else { return }
+    guard context.hasDockPrompt, preferredRegion == .inquiryDock else { return }
     if prefersOtherInput, !context.isOtherInputAvailable {
       prefersOtherInput = false
     }
@@ -64,10 +73,10 @@ extension HarnessFocusCoordinator {
 
   func applyPendingDockOtherFocusIfOwned(
     in hostView: HarnessTabHostView?,
-    hasActiveInquiry: Bool,
+    hasDockPrompt: Bool,
     isOtherInputAvailable: Bool
   ) {
-    guard hasActiveInquiry, preferredRegion == .inquiryDock,
+    guard hasDockPrompt, preferredRegion == .inquiryDock,
       prefersOtherInput, isOtherInputAvailable,
       let other = dockOtherTextView, other.window != nil
     else { return }
@@ -126,7 +135,7 @@ extension HarnessFocusCoordinator {
     case .aborted, .notPending:
       break
     }
-    if context.hasActiveInquiry, preferredRegion == .inquiryDock {
+    if context.hasDockPrompt, preferredRegion == .inquiryDock {
       return resolveDockFocusTarget(isOtherInputAvailable: context.isOtherInputAvailable)
     }
     if context.canCompose, context.showsComposerInput,
@@ -134,7 +143,7 @@ extension HarnessFocusCoordinator {
     {
       return prepareComposerForFocus(composer)
     }
-    if context.hasActiveInquiry, !context.showsComposerInput,
+    if context.hasDockPrompt, !(context.canCompose && context.showsComposerInput),
       !context.hasActiveHarnessTextSelection,
       let dock = dockFocusView, dock.window != nil
     {
@@ -147,7 +156,8 @@ extension HarnessFocusCoordinator {
     in hostView: HarnessTabHostView?,
     context: FocusResolutionContext
   ) {
-    guard context.canCompose, let hostView, hostView.ownsKeyRouting,
+    guard context.canCompose || context.hasDockPrompt,
+      let hostView, hostView.ownsKeyRouting,
       let window = hostView.window, window.firstResponder === hostView
     else { return }
     guard let target = resolveFocusTarget(context: context) else { return }

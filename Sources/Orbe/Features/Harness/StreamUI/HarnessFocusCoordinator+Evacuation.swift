@@ -91,7 +91,7 @@ extension HarnessFocusCoordinator {
     return bestRegion
   }
 
-  func handleInquiriesEmptied(in hostView: HarnessTabHostView?, canCompose: Bool) {
+  func handleDockPromptDismissed(in hostView: HarnessTabHostView?, canCompose: Bool) {
     clearPendingAutoDockLanding()
     let wasInDock =
       preferredRegion == .inquiryDock || activeFocus == .dock || activeFocus == .dockOther
@@ -171,7 +171,7 @@ extension HarnessFocusCoordinator {
   func evacuateOtherInStream(
     in hostView: HarnessTabHostView?,
     canCompose: Bool,
-    hasActiveInquiry: Bool,
+    hasDockPrompt: Bool,
     showsComposerInput: Bool
   ) {
     guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
@@ -179,7 +179,7 @@ extension HarnessFocusCoordinator {
       return
     }
     let target = composeFocusTargetOrHost(
-      in: hostView, canCompose: canCompose, hasActiveInquiry: hasActiveInquiry,
+      in: hostView, canCompose: canCompose, hasDockPrompt: hasDockPrompt,
       showsComposerInput: showsComposerInput)
     evacuateResponder(to: target, fallback: hostView, in: window)
   }
@@ -197,7 +197,7 @@ extension HarnessFocusCoordinator {
   func evacuateOtherInBanner(
     in hostView: HarnessTabHostView?,
     canCompose: Bool,
-    hasActiveInquiry: Bool,
+    hasDockPrompt: Bool,
     showsComposerInput: Bool
   ) {
     guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
@@ -205,7 +205,7 @@ extension HarnessFocusCoordinator {
       return
     }
     let target = composeFocusTargetOrHost(
-      in: hostView, canCompose: canCompose, hasActiveInquiry: hasActiveInquiry,
+      in: hostView, canCompose: canCompose, hasDockPrompt: hasDockPrompt,
       showsComposerInput: showsComposerInput)
     evacuateResponder(to: target, fallback: hostView, in: window)
   }
@@ -241,13 +241,13 @@ extension HarnessFocusCoordinator {
   private func composeFocusTargetOrHost(
     in hostView: HarnessTabHostView,
     canCompose: Bool,
-    hasActiveInquiry: Bool,
+    hasDockPrompt: Bool,
     showsComposerInput: Bool
   ) -> NSResponder {
     if canCompose, showsComposerInput, let composer = composerTextView, composer.window != nil {
       return prepareComposerForFocus(composer)
     }
-    if hasActiveInquiry, !showsComposerInput || preferredRegion == .inquiryDock,
+    if hasDockPrompt, !(canCompose && showsComposerInput) || preferredRegion == .inquiryDock,
       let dock = dockFocusView, dock.window != nil
     {
       preferInquiryDock(otherInput: false)

@@ -20,6 +20,7 @@ extension JobRunnerTests {
   }
 
   func launchRunner(clock: TimerClock = .uptime, now: @escaping () -> Date = { Date() }) {
+    harness.configStore.workspaceRoots = { [unowned self] in Array(folders.values) }
     runners.append(
       JobRunner(
         now: now, clock: clock,

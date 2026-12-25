@@ -202,7 +202,7 @@ extension WindowController {
     switch failure {
     case .adapterNotInstalled, .adapterSetupRequired: true
     case .allFallbackCandidatesUnavailable(_, let hasAdapterProblemOnly): hasAdapterProblemOnly
-    case .folderMissing, .other: false
+    case .folderMissing, .repositoryUntrusted, .other: false
     }
   }
 
@@ -230,7 +230,7 @@ extension WindowController {
     case .adapterNotInstalled(let kind): kind
     case .adapterSetupRequired(let error):
       error.focusKind ?? saved.sessions.first(where: { $0.id == "s1" })?.kind
-    case .allFallbackCandidatesUnavailable, .folderMissing, .other: nil
+    case .allFallbackCandidatesUnavailable, .folderMissing, .repositoryUntrusted, .other: nil
     }
   }
 }

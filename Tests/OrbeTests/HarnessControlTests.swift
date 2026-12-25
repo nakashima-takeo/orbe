@@ -163,7 +163,7 @@ final class HarnessControlTests: OrbeTestCase {
     XCTAssertTrue(store.isAvailable, "前提: 設定 DB は開いたまま")
     XCTAssertEqual(snapshot.extensions.plugins.globalDisabled, [])
     XCTAssertEqual(snapshot.fallback.globalChain, [])
-    XCTAssertTrue(store.isRepositoryTrusted(scope: trusted))
+    XCTAssertTrue(store.trustedRepositories().contains { $0.scope == trusted })
   }
 
   func testTrustListAndRevokeIncludingADeletedDirectory() throws {
@@ -187,10 +187,49 @@ final class HarnessControlTests: OrbeTestCase {
     let revoked = success(wc.controlHarnessTrustRevoke(path: "/gone/project", kind: .git))
     XCTAssertEqual(revoked["revoked"] as? Bool, true)
     XCTAssertEqual((revoked["scope"] as? [String: Any])?["path"] as? String, "/gone/project/.git")
-    XCTAssertFalse(store.isRepositoryTrusted(scope: deleted))
+    XCTAssertFalse(store.trustedRepositories().contains { $0.scope == deleted })
     XCTAssertNil(revoked["stillTrustedScope"], "残る信頼が無ければキーを省く")
     XCTAssertEqual(
       success(wc.controlHarnessTrustRevoke(path: "/gone/project", kind: nil))["revoked"] as? Bool,
       false, "取り消し済みは冪等に revoked: false")
+  }
+
+  func testTheBasisOfTrustIsReportedAndOutlivesARevocation() throws {
+    let repo = try TempGitRepo(name: "workspace")
+    let library = try TempGitRepo(name: "library")
+    let wc = try makeController(rootPath: repo.root)
+    defer { wc.finalizeHarnessForTermination() }
+    let store = wc.harnessConfigStore
+    func repository(_ dir: String) -> [String: Any] {
+      success(wc.controlHarnessStatus(workspaceId: nil, dir: dir))["repository"]
+        as? [String: Any] ?? [:]
+    }
+    func scope(_ path: String) throws -> HarnessRepositoryScope {
+      try XCTUnwrap(HarnessRepositoryTarget.resolve(path: path)).scope
+    }
+
+    XCTAssertEqual(repository(repo.root)["trusted"] as? Bool, true)
+    XCTAssertEqual(repository(repo.root)["trustedBy"] as? String, "workspace")
+    XCTAssertNil(repository(repo.root)["trustedAt"])
+    XCTAssertEqual(repository(library.root)["trusted"] as? Bool, false)
+    XCTAssertNil(repository(library.root)["trustedBy"])
+    try store.setRepositoryTrust(
+      scope: try scope(library.root), at: Date(timeIntervalSince1970: 1_700_000_000))
+    XCTAssertEqual(repository(library.root)["trustedBy"] as? String, "record")
+    XCTAssertEqual(repository(library.root)["trustedAt"] as? String, "2023-11-14T22:13:20.000Z")
+
+    XCTAssertNil(
+      success(wc.controlHarnessTrustRevoke(path: library.root, kind: nil))["stillTrustedScope"])
+    try store.setRepositoryTrust(scope: try scope(repo.root))
+    for revoked in [true, false] {
+      let result = success(wc.controlHarnessTrustRevoke(path: repo.root, kind: nil))
+      XCTAssertEqual(result["revoked"] as? Bool, revoked)
+      let still = result["stillTrustedScope"] as? [String: Any]
+      XCTAssertEqual(still?["path"] as? String, try scope(repo.root).path, "\(revoked)")
+      XCTAssertEqual(still?["trustedBy"] as? String, "workspace", "\(revoked)")
+      XCTAssertNil(still?["trustedAt"])
+    }
+    XCTAssertEqual(
+      success(wc.controlHarnessTrustList())["repositories"] as? [[String: String]], [])
   }
 }

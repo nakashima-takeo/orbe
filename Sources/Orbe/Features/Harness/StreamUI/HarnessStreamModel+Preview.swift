@@ -25,6 +25,7 @@ extension HarnessStreamModel {
     var draftPresentation: HarnessDraftPresentation?
     var isFreshConnecting = false
     var isFreshFailure = false
+    var trustRequest: HarnessTrustRequest?
     var pendingFirstInput: HarnessHumanInput?
     var connectingStartedAt: Date?
     var rootExhaustedStop: HarnessFallbackExhaustedDetail?
@@ -58,6 +59,7 @@ extension HarnessStreamModel {
     fileReferenceStore: HarnessFileReferenceStore = HarnessFileReferenceStore(
       fileExists: { _ in false }),
     fresh: PreviewFreshState? = nil,
+    trustRequest: HarnessTrustRequest? = nil,
     rootExhaustedStop: HarnessFallbackExhaustedDetail? = nil,
     stashItems: [HarnessStashItem] = [],
     actions: HarnessStreamActions = .none,
@@ -83,6 +85,7 @@ extension HarnessStreamModel {
       draftPresentation: fresh?.presentation,
       isFreshConnecting: fresh?.isConnecting ?? false,
       isFreshFailure: fresh?.isFailure ?? false,
+      trustRequest: trustRequest,
       pendingFirstInput: fresh?.pendingFirstInput,
       connectingStartedAt: fresh?.connectingStartedAt,
       rootExhaustedStop: rootExhaustedStop,

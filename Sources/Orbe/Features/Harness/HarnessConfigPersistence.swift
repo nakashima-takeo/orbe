@@ -102,6 +102,8 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
   let extensions: HarnessExtensionConfigState
   let fallback: HarnessFallbackConfigState
   let instructions: HarnessConfigInstructionState
+  let workspaceRoots: [String]
+  let homeDirectory: String
 
   init(
     isAvailable: Bool,
@@ -110,7 +112,9 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
       [HarnessSharedInstructionTrustKey: HarnessSharedInstructionTrustRecord] = [:],
     extensions: HarnessExtensionConfigState = .empty,
     fallback: HarnessFallbackConfigState = .empty,
-    instructions: HarnessConfigInstructionState = .empty
+    instructions: HarnessConfigInstructionState = .empty,
+    workspaceRoots: [String] = [],
+    homeDirectory: String = NSHomeDirectory()
   ) {
     self.isAvailable = isAvailable
     self.unavailableReason = unavailableReason
@@ -118,10 +122,15 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
     self.extensions = extensions
     self.fallback = fallback
     self.instructions = instructions
+    self.workspaceRoots = workspaceRoots
+    self.homeDirectory = homeDirectory
   }
 
-  static func unavailable(reason: String? = nil) -> HarnessConfigSnapshot {
-    HarnessConfigSnapshot(isAvailable: false, unavailableReason: reason)
+  static func unavailable(
+    reason: String? = nil, workspaceRoots: [String] = []
+  ) -> HarnessConfigSnapshot {
+    HarnessConfigSnapshot(
+      isAvailable: false, unavailableReason: reason, workspaceRoots: workspaceRoots)
   }
 
   static let emptyAvailable = HarnessConfigSnapshot(isAvailable: true, unavailableReason: nil)
@@ -134,8 +143,26 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
       .digestSHA256
   }
 
-  func isRepositoryTrusted(scope: HarnessRepositoryScope) -> Bool {
-    isAvailable && extensions.trustedRepositories[scope] != nil
+  func trustBasis(of target: HarnessRepositoryTarget) -> HarnessTrustBasis? {
+    if workspaceRoots.contains(where: { workspaceRoot($0, covers: target) }) { return .workspace }
+    guard isAvailable, let repository = extensions.trustedRepositories[target.scope] else {
+      return nil
+    }
+    return .recorded(repository)
+  }
+
+  private func workspaceRoot(_ root: String, covers target: HarnessRepositoryTarget) -> Bool {
+    guard let workspace = HarnessRepositoryTarget.resolve(path: root),
+      workspace.scope == target.scope
+    else { return false }
+    let reachesHomeDirectory =
+      isHomeDirectory(workspace.worktreeRoot) || isHomeDirectory(target.worktreeRoot)
+    return !reachesHomeDirectory || workspace == target
+  }
+
+  private func isHomeDirectory(_ path: String) -> Bool {
+    HarnessRepositoryTarget.expandPathResolvingSymlinks(homeDirectory)
+      .map(HarnessRepositoryScope.canonicalizeMacOSPrefix) == path
   }
 
   func disabledPlugins(workspaceId: UUID?) -> Set<String> {
@@ -156,7 +183,7 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
       return .unavailable(reason: unavailableReason ?? "設定データベースを利用できません。")
     }
     return .available(
-      isRepositoryTrusted: target.map { isRepositoryTrusted(scope: $0.scope) } ?? false,
+      isRepositoryTrusted: target.flatMap(trustBasis) != nil,
       disabledPlugins: disabledPlugins(workspaceId: workspaceId))
   }
 
@@ -211,6 +238,11 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
       repository: instructions.repositorySharedPolicies
     )
   }
+}
+
+enum HarnessTrustBasis: Equatable, Sendable {
+  case workspace
+  case recorded(HarnessTrustedRepository)
 }
 
 struct HarnessTrustedRepository: Equatable, Sendable {

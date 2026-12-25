@@ -80,7 +80,7 @@ extension HarnessWindowFocusAndRoutingTests {
       wc.finalizeHarnessForTermination()
     }
     var clock: TimeInterval = 7_000
-    stream.inquiryDock.monotonicNow = { clock }
+    stream.inquiryDock.confirmGuard.monotonicNow = { clock }
 
     try verifyCardButtonsCollapseEmptyComposerAndKeepDraft(
       env: env, advanceClock: { clock += $0 })

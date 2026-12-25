@@ -63,7 +63,7 @@ struct HarnessStandaloneDetailView: View {
     switch model.repositoryState {
     case .unresolved: nil
     case .databaseUnavailable: (.settingsHarnessExtDbUnavailable, .danger)
-    case .trusted: (.settingsHarnessExtTrusted, .success)
+    case .trustedAsWorkspace, .trusted: (.settingsHarnessExtTrusted, .success)
     case .untrusted: (.settingsHarnessExtUntrusted, .waiting)
     }
   }

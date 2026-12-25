@@ -107,15 +107,12 @@ extension HarnessControlJSON {
     guard let target = inspection.catalog.full.repositoryTarget else {
       return ["resolved": false, "path": inspection.targetPath, "trusted": false]
     }
-    let trusted =
-      inspection.config.isAvailable
-      ? inspection.config.extensions.trustedRepositories[target.scope] : nil
-    var json: [String: Any] = [
+    let basis = inspection.config.trustBasis(of: target)
+    let json: [String: Any] = [
       "resolved": true, "worktreeRoot": target.worktreeRoot, "scope": scope(target.scope),
-      "trusted": trusted != nil,
+      "trusted": basis != nil,
     ]
-    json["trustedAt"] = trusted.map { SessionEvent.iso8601($0.trustedAt) }
-    return json
+    return json.merging(basis.map(trust) ?? [:]) { _, new in new }
   }
 
   private static func plugins(_ inspection: HarnessControlInspection) -> [[String: Any]] {

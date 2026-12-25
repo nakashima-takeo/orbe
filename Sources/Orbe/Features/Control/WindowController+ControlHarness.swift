@@ -102,19 +102,22 @@ extension WindowController {
         } catch {
           return .failure(Self.harnessConfigFailure(error, store))
         }
-        var json: [String: Any] = [
-          "ok": true, "revoked": true, "scope": HarnessControlJSON.scope(scope),
-        ]
-        json["stillTrustedScope"] = HarnessRepositoryTrustRevocation.stillTrustedScope(
-          forPath: path, revoked: scope, remainingTrusted: trusted.subtracting([scope])
-        ).map(HarnessControlJSON.scope)
-        return .success(json)
+        return .success(harnessTrustRevocation(path: path, scope: scope, revoked: true))
       case .notTrusted(let resolved):
-        var json: [String: Any] = ["ok": true, "revoked": false]
-        json["scope"] = resolved.map(HarnessControlJSON.scope)
-        return .success(json)
+        return .success(harnessTrustRevocation(path: path, scope: resolved, revoked: false))
       }
     }
+  }
+
+  @MainActor private func harnessTrustRevocation(
+    path: String, scope: HarnessRepositoryScope?, revoked: Bool
+  ) -> [String: Any] {
+    var json: [String: Any] = ["ok": true, "revoked": revoked]
+    json["scope"] = scope.map(HarnessControlJSON.scope)
+    json["stillTrustedScope"] = HarnessRepositoryTrustRevocation.remainingTrust(
+      forPath: path, config: harnessConfigStore.snapshot()
+    ).map { HarnessControlJSON.stillTrustedScope($0.scope, basis: $0.basis) }
+    return json
   }
 
   func harnessRuntimeCatalog(workspaceId: UUID) -> HarnessExtensionRuntimeView? {

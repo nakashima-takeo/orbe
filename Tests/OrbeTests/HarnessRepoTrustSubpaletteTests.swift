@@ -38,17 +38,17 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertTrue(env.palette.render.rows.isEmpty)
 
     env.palette.render.onDelete()
-    XCTAssertFalse(env.store.isRepositoryTrusted(scope: env.target.scope), "未信頼の ⌫ は何もしない")
+    XCTAssertFalse(env.isTrusted, "未信頼の ⌫ は何もしない")
 
     env.palette.render.onActivate()
-    XCTAssertTrue(env.store.isRepositoryTrusted(scope: env.target.scope))
+    XCTAssertTrue(env.isTrusted)
     XCTAssertTrue(ctrl.model.canRevoke)
 
     env.palette.render.onActivate()
-    XCTAssertTrue(env.store.isRepositoryTrusted(scope: env.target.scope), "信頼済みの Enter は取消しない")
+    XCTAssertTrue(env.isTrusted, "信頼済みの Enter は取消しない")
 
     env.palette.render.onDelete()
-    XCTAssertFalse(env.store.isRepositoryTrusted(scope: env.target.scope))
+    XCTAssertFalse(env.isTrusted)
     XCTAssertEqual(ctrl.model.state, .untrusted)
 
     env.palette.render.onEscape()
@@ -164,6 +164,22 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertFalse(model.isEmpty)
   }
 
+  func testTheLocationOfAWorkspaceIsShownAsTrustedWithoutARevocation() throws {
+    let env = try makeEnv()
+    defer { env.store.close() }
+    try env.store.setRepositoryTrust(scope: env.target.scope)
+    env.store.workspaceRoots = { [env.target.folder] }
+    let ctrl = try controller(env)
+    XCTAssertEqual(ctrl.model.state, .trustedAsWorkspace, "記録があっても workspace の根拠を示す")
+    XCTAssertFalse(ctrl.model.canTrust)
+    XCTAssertFalse(ctrl.model.canRevoke)
+
+    env.palette.render.onDelete()
+    env.palette.render.onActivate()
+    XCTAssertEqual(env.store.trustedRepositories().map(\.scope), [env.target.scope])
+    XCTAssertNil(ctrl.errorMessage)
+  }
+
   func testOwnTrustWriteDoesNotNotifyListeners() throws {
     let env = try makeEnv()
     defer { env.store.close() }
@@ -174,7 +190,7 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     defer { session.removeListener(listener) }
 
     env.palette.render.onActivate()
-    XCTAssertTrue(env.store.isRepositoryTrusted(scope: env.target.scope))
+    XCTAssertTrue(env.isTrusted)
     XCTAssertEqual(notified, 0)
 
     _ = try env.store.revokeRepositoryTrust(scope: env.target.scope)

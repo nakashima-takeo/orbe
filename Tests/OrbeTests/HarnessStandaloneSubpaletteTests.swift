@@ -51,7 +51,7 @@ final class HarnessStandaloneSubpaletteTests: OrbeTestCase {
     env.palette.render.onActivate()
     XCTAssertEqual(ctrl.page, .repositoryTrust)
     env.palette.render.onActivate()
-    XCTAssertTrue(env.store.isRepositoryTrusted(scope: env.target.scope))
+    XCTAssertTrue(env.isTrusted)
 
     env.palette.render.onEscape()
     XCTAssertEqual(ctrl.page, .overview)

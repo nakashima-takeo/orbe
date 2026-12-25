@@ -21,6 +21,7 @@ final class JobConversationTabTests: OrbeTestCase {
     window.isKey = true
     wc = WindowController(window: window)
     JobRunnerTests.useFakeCLIs(in: wc)
+    wc.harnessConfigStore.workspaceRoots = { [unowned self] in [folder] }
     runner = makeRunner()
     wc.connectJobs(runner)
     var isReady = false

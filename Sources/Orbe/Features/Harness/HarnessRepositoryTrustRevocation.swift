@@ -34,16 +34,15 @@ enum HarnessRepositoryTrustRevocation {
     return matches(gitScopes, in: trusted) ?? .notTrusted(resolvedScope: nil)
   }
 
-  static func stillTrustedScope(
-    forPath path: String, revoked: HarnessRepositoryScope,
-    remainingTrusted: Set<HarnessRepositoryScope>
-  ) -> HarnessRepositoryScope? {
+  static func remainingTrust(
+    forPath path: String, config: HarnessConfigSnapshot
+  ) -> (scope: HarnessRepositoryScope, basis: HarnessTrustBasis)? {
     var st = stat()
     guard stat(path, &st) == 0, st.st_mode & S_IFMT == S_IFDIR,
-      let scope = HarnessRepositoryTarget.resolve(path: path)?.scope,
-      scope != revoked, remainingTrusted.contains(scope)
+      let target = HarnessRepositoryTarget.resolve(path: path),
+      let basis = config.trustBasis(of: target)
     else { return nil }
-    return scope
+    return (target.scope, basis)
   }
 
   private static func isWorktreeRootCandidate(_ path: String) -> Bool {

@@ -40,7 +40,7 @@ extension HarnessInquiryDockTests {
     let stream = DesignSceneFixtures.makeLiveStreamModel(
       inquiries: [qTwo, pEmpty, pThree], hasRunningTurn: true)
     let dock = stream.inquiryDock
-    dock.monotonicNow = { 1_000 }
+    dock.confirmGuard.monotonicNow = { 1_000 }
 
     XCTAssertEqual(dock.questionDraft(for: "q-two", count: 2).items[0].selectedOptionIndex, 0)
     dock.handleDockKey(.up, isRepeat: false)
@@ -111,7 +111,7 @@ extension HarnessInquiryDockTests {
     pumpMain(until: { stream.inquiryDock.activeInquiry != nil }, timeout: Support.timeout)
     let dock = stream.inquiryDock
     var clock: TimeInterval = 2_000
-    dock.monotonicNow = { clock }
+    dock.confirmGuard.monotonicNow = { clock }
     let (window, focusView) = try mountDockWindow(dock: dock, stream: stream)
     defer {
       window.onFirstResponderChange = nil
@@ -152,7 +152,7 @@ extension HarnessInquiryDockTests {
     }
     let dock = stream.inquiryDock
     var clock: TimeInterval = 10_000
-    dock.monotonicNow = { clock }
+    dock.confirmGuard.monotonicNow = { clock }
 
     hub.submitHuman("!permission perm-guard")
     let perm = try Support.waitForPermission(in: hub, title: "perm-guard", sessionId: "s1")
@@ -179,7 +179,7 @@ extension HarnessInquiryDockTests {
     }
     let dock = stream.inquiryDock
     var clock: TimeInterval = 12_000
-    dock.monotonicNow = { clock }
+    dock.confirmGuard.monotonicNow = { clock }
 
     let askLine = try Support.toolLine(
       "AskUserQuestion",

@@ -27,7 +27,7 @@ extension HarnessStreamModel {
   }
 
   func openStashPopover() {
-    guard !screenMode.isStatePanel else { return }
+    guard !screenMode.isStatePanel, !asksTrust else { return }
     actions.onOpenStashPopover()
   }
 

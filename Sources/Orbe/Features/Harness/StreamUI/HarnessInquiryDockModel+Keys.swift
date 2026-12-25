@@ -59,7 +59,7 @@ extension HarnessInquiryDockModel {
     if questions.count > 1, idx < questions.count - 1 {
       mutateQuestionDraft(inquiryId) { $0.currentQuestionIndex = idx + 1 }
       ensureInitialSelectionForCurrentTab(inquiryId: inquiryId)
-      armConfirmGuard()
+      confirmGuard.arm()
       bumpOtherTextProgrammaticSerial()
       stream?.focusInquiryDock()
       return
@@ -71,7 +71,7 @@ extension HarnessInquiryDockModel {
         $0.currentQuestionIndex = firstMissing
       }
       ensureInitialSelectionForCurrentTab(inquiryId: inquiryId)
-      armConfirmGuard()
+      confirmGuard.arm()
       bumpOtherTextProgrammaticSerial()
       stream?.focusInquiryDock()
       return
@@ -114,13 +114,13 @@ extension HarnessInquiryDockModel {
     case .space:
       handleQuestionSpace(inquiryId: inquiryId, questions: questions, qIdx: qIdx)
     case .confirm:
-      guard !isConfirmGuardActive else { return }
+      guard !confirmGuard.isActive else { return }
       handleQuestionConfirm(inquiryId: inquiryId, questions: questions, qIdx: qIdx)
     }
   }
 
   func handleDockEscape() {
-    guard !isConfirmGuardActive, let inquiry = activeInquiry else { return }
+    guard !confirmGuard.isActive, let inquiry = activeInquiry else { return }
     switch inquiry.kind {
     case .question:
       stream?.interruptConversation()
@@ -206,17 +206,9 @@ extension HarnessInquiryDockModel {
     guard count > 0 else { return }
     var draft = permissionDraft(for: inquiryId)
     switch key {
-    case .left, .up:
-      draft.selectedButtonIndex =
-        draft.selectedButtonIndex.map { ($0 - 1 + count) % count } ?? (count - 1)
-      updatePermissionDraft(inquiryId, draft: draft)
-    case .right, .down:
-      draft.selectedButtonIndex =
-        draft.selectedButtonIndex.map { ($0 + 1) % count } ?? 0
-      updatePermissionDraft(inquiryId, draft: draft)
-    case .digit(let idx):
-      guard idx < count else { return }
-      draft.selectedButtonIndex = idx
+    case .left, .up, .right, .down, .digit:
+      draft.selectedButtonIndex = key.movedButtonIndex(
+        from: draft.selectedButtonIndex, count: count)
       updatePermissionDraft(inquiryId, draft: draft)
     case .space:
       if draft.selectedButtonIndex == nil {
@@ -224,7 +216,7 @@ extension HarnessInquiryDockModel {
         updatePermissionDraft(inquiryId, draft: draft)
       }
     case .confirm:
-      guard !isConfirmGuardActive else { return }
+      guard !confirmGuard.isActive else { return }
       guard let selected = draft.selectedButtonIndex,
         permission.options.indices.contains(selected)
       else { return }
@@ -236,7 +228,7 @@ extension HarnessInquiryDockModel {
   }
 
   func handleOtherTextCommit(inquiryId: String) {
-    guard !isConfirmGuardActive else { return }
+    guard !confirmGuard.isActive else { return }
     guard let inquiry = activeInquiry, inquiry.id == inquiryId,
       case .question(let questions) = inquiry.kind
     else { return }
@@ -258,7 +250,7 @@ extension HarnessInquiryDockModel {
   }
 
   func triggerPrimaryQuestionButton(inquiryId: String) {
-    guard !isConfirmGuardActive else { return }
+    guard !confirmGuard.isActive else { return }
     guard let inquiry = activeInquiry, inquiry.id == inquiryId,
       case .question(let questions) = inquiry.kind
     else { return }
@@ -267,7 +259,7 @@ extension HarnessInquiryDockModel {
   }
 
   func interruptFromClick(inquiryId: String) {
-    guard !isConfirmGuardActive else { return }
+    guard !confirmGuard.isActive else { return }
     guard let inquiry = activeInquiry, inquiry.id == inquiryId else { return }
     stream?.interruptConversation()
   }
@@ -290,7 +282,7 @@ extension HarnessInquiryDockModel {
   }
 
   func submitPermissionFromClick(inquiryId: String, optionId: String) {
-    guard !isApprovalPolicyBusy, !isConfirmGuardActive else { return }
+    guard !isApprovalPolicyBusy, !confirmGuard.isActive else { return }
     guard let inquiry = activeInquiry, inquiry.id == inquiryId, inquiry.isPermission else { return }
     stream?.collapseEmptyComposerIfNeeded(movingToOther: false)
     submitAnswer(inquiryId: inquiry.id, answer: .permission(optionId: optionId))
@@ -308,7 +300,7 @@ extension HarnessInquiryDockModel {
   }
 
   func elevateToNoConfirmationFromClick(inquiryId: String) {
-    guard !isApprovalPolicyBusy, !isConfirmGuardActive, let stream, stream.isLive,
+    guard !isApprovalPolicyBusy, !confirmGuard.isActive, let stream, stream.isLive,
       stream.approvalPolicy != .never
     else { return }
     guard let inquiry = activeInquiry,

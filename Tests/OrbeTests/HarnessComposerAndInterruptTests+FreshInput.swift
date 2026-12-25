@@ -130,7 +130,7 @@ extension HarnessComposerAndInterruptTests {
     var returned = 0
     var cancelled = 0
     var actions = HarnessStreamActions()
-    actions.onReturnToDraft = { returned += 1 }
+    actions.onClearConnectFailure = { returned += 1 }
     actions.onCancelFreshConnect = { cancelled += 1 }
     let presentation = DesignSceneFixtures.harnessDraftPresentation(
       kind: .claude, available: Set(HarnessAgentKind.allCases))

@@ -33,7 +33,8 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
     ) throws {
       let scope = try XCTUnwrap(HarnessRepositoryScope(kind: kind, path: path))
       XCTAssertEqual(
-        HarnessRepositoryTarget(worktreeRoot: root, scope: scope).displayName, expected)
+        HarnessRepositoryTarget(folder: root, worktreeRoot: root, scope: scope).displayName,
+        expected)
     }
     try checkName("/tmp/wt", .git, "/tmp/app/.git", "app")
     try checkName("/tmp/wt", .git, "/tmp/app.git", "app.git")
@@ -93,7 +94,7 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
     XCTAssertEqual(allSnap.entries[1].status, .skippedCliNative, "AGENTS.md は未読込")
 
     let rootTarget = HarnessRepositoryTarget(
-      worktreeRoot: "/", scope: try XCTUnwrap(.directory("/")))
+      folder: "/", worktreeRoot: "/", scope: try XCTUnwrap(.directory("/")))
     let rootSnap = HarnessSharedInstructionLoader.loadForCLI(
       .claude, target: rootTarget, config: .emptyAvailable)
     XCTAssertEqual(rootSnap.entries.map(\.filePath), ["/CLAUDE.md", "/AGENTS.md"])

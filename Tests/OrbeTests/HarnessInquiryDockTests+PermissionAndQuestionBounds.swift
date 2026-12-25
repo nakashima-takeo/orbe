@@ -19,7 +19,7 @@ extension HarnessInquiryDockTests {
     }
     let dock = stream.inquiryDock
     var clock: TimeInterval = 20_000
-    dock.monotonicNow = { clock }
+    dock.confirmGuard.monotonicNow = { clock }
 
     let c1 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission p-one"])
     let c2 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission p-two"])
