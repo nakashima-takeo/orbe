@@ -1,6 +1,7 @@
 extension ControlServer {
   /// ジョブの登録と確認の動詞。
   static let jobDefinitionVerbs: [String: ControlVerb] = [
+    "job_guide": ControlVerb(.connection(explainDefinitions)),
     "calendar_list": ControlVerb(
       ["calendarId": .string], .jobs(missing: "calendar", listCalendars)),
     "calendar_set": ControlVerb(

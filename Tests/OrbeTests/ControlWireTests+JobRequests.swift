@@ -12,6 +12,7 @@ extension ControlWireTests {
     let ws = Self.workspace
     let target = Self.jobTarget
     return [
+      ("job_guide", [:]),
       ("calendar_list", ["calendarId": target]),
       ("calendar_set", ["definition": ["id": UUID().uuidString]]),
       ("calendar_delete", ["calendarId": target]),

@@ -157,7 +157,8 @@ public enum EventSource: Equatable, Sendable {
   }
 
   /// 監視コマンドを動かす間隔の下限。
-  static let shortestWatchInterval = 10
+  public static let shortestWatchInterval = 10
+  public static let defaultWatchTimeoutSeconds = 10 * 60
 
   var kind: TriggerKind {
     switch self {
@@ -171,7 +172,7 @@ public enum EventSource: Equatable, Sendable {
     let line = CommandLineSpec.read(fields)
     let interval = fields.required("intervalSeconds")?.seconds(from: shortestWatchInterval)
     // 応答しなくなったコマンドで、監視が止まったままにならないようにする。
-    let timeout = fields.optional("timeoutSeconds")?.seconds() ?? 10 * 60
+    let timeout = fields.optional("timeoutSeconds")?.seconds() ?? defaultWatchTimeoutSeconds
     let on = fields.required("on")?.choice(WatchCondition.self)
     guard let line, let interval, let on else { return nil }
     return .watchCommand(line, intervalSeconds: interval, timeoutSeconds: timeout, on: on)

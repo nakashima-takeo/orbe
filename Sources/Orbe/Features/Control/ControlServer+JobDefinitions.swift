@@ -6,6 +6,17 @@ extension ControlServer {
   /// ドライランが返す予定の、件数の上限。
   private static let longestPlan = 1000
 
+  func explainDefinitions(id: Any?, params _: ControlParams, conn: Connection) {
+    let sections = JobGuide.sections.map {
+      ["title": $0.title, "lines": $0.lines] as [String: Any]
+    }
+    let examples = JobGuide.examples.map {
+      ["title": $0.title, "tool": $0.tool, "definition": $0.definition.controlValue]
+        as [String: Any]
+    }
+    conn.respond(id: id, result: .success(["sections": sections, "examples": examples]))
+  }
+
   private static func requireFound(_ isFound: Bool) throws -> [String: Any] {
     guard isFound else { throw JobStoreError.notFound }
     return ["ok": true]
