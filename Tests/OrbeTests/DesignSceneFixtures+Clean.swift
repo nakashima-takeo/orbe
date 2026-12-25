@@ -173,7 +173,8 @@ extension DesignSceneFixtures {
       WorktreeCleanFacts(
         path: path("render-batching"), branch: "perf/render-batching", isPrunable: true,
         upstream: "origin/perf/render-batching", track: .gone,
-        openPR: .none, containment: .patchEquivalent(target: "main")),
+        openPR: .none, containment: .patchEquivalent(target: "main"), submoduleCommits: 0,
+        unreferencedCommits: 0),
       // 軸B: PR merged（2 本目の安全行）
       WorktreeCleanFacts(
         path: path("tab-focus"), branch: "fix/tab-focus", upstream: "origin/fix/tab-focus",

@@ -111,8 +111,8 @@ enum WorktreeCleanClassifier {
   }
 
   /// 消えて困るものが無いことの直接確認。**すべて**通ってはじめて safe。
-  /// 実体が無い（prunable）ときは「ディスク上に失うものが無い」ので、作業ツリー側の 4 項目
-  /// （status・停止中の操作・submodule のコミット・HEAD だけが指すコミット）は自動的に満たす。
+  /// 実体が無い（prunable）ときは作業ツリーに失うものが無いので、その 2 項目（status・停止中の操作）は
+  /// 自動的に満たす。
   ///
   /// **open PR のある行は safe に入れない。** 安全群はブランチ削除が無条件になる群だが、
   /// レビュー中のブランチの既定は「残す」——初期チェック済みで並べると、確認の機会が無いまま
@@ -128,8 +128,8 @@ enum WorktreeCleanClassifier {
     // **status が clean でも rebase 途中の worktree は safe に入れない。** コンフリクトの無い停止点では
     // status が空になりうるので、status だけを見ていると初期チェック済みのまま消える。
     guard f.isPrunable || f.operation == .none else { return false }
-    guard f.isPrunable || f.submoduleCommits == 0 else { return false }
-    guard f.isPrunable || f.unreferencedCommits == 0 else { return false }
+    guard f.submoduleCommits == 0 else { return false }
+    guard f.unreferencedCommits == 0 else { return false }
     return isContained(f.containment)
   }
 
@@ -234,7 +234,7 @@ enum WorktreeCleanClassifier {
       if status.modified > 0 { out.append(.uncommitted(status.modified)) }
       if status.untracked > 0 { out.append(.untracked(status.untracked)) }
     }
-    if !f.isPrunable, let count = f.submoduleCommits, count > 0 {
+    if let count = f.submoduleCommits, count > 0 {
       out.append(.submoduleCommits(count))
     }
     if f.isPrunable { out.append(.prunable) }
@@ -260,7 +260,7 @@ enum WorktreeCleanClassifier {
   /// `merged → \<X\>` ／ `リモート反映済み` ／ `未 push · ローカルのみ` は排他になる。同じ理由で、
   /// merged PR のマージ先と同じ相手の `merged → \<X\>` も名乗らない（違う相手なら別の事実なので名乗る）。
   private static func axisB(_ f: WorktreeCleanFacts) -> [CleanChip] {
-    var ownCommits = f.isPrunable ? 0 : f.unreferencedCommits ?? 0
+    var ownCommits = f.unreferencedCommits ?? 0
     if f.branch != nil, case .unmerged(let count) = f.containment { ownCommits += count }
     var out: [CleanChip] = ownCommits > 0 ? [.ownCommits(ownCommits)] : []
     guard f.branch != nil else { return out }
@@ -301,13 +301,13 @@ enum WorktreeCleanClassifier {
     // も nil になる。そこを失敗と読むと、行頭の回転グリフ（まだ動いている）とチップ（取得に
     // 失敗した）が同じ行で食い違う。取得中を語るのは行頭 1 箇所——PR 軸の `.pending` と同じ規則。
     guard group == .caution, !f.isProbing else { return [] }
-    // prunable は作業ツリー側（status・停止中の操作）を意図的に問わない（失うものが無く、
-    // 確認の対象ですらない）。取り込み判定は detached も oid で問うので branch の有無を問わない。
+    // prunable は作業ツリー側（status・停止中の操作）を意図的に問わない（作業ツリーが
+    // もう無い）。取り込み判定は detached も oid で問うので branch の有無を問わない。
     // PR 取得の失敗もここが受ける——「情報取得に失敗」はまさにこの意味で、語を増やす理由が無い。
     let status = !f.isPrunable && f.status == nil
     let operation = !f.isPrunable && f.operation == .unknown
-    let submoduleCommits = !f.isPrunable && f.submoduleCommits == nil
-    let unreferencedCommits = !f.isPrunable && f.unreferencedCommits == nil
+    let submoduleCommits = f.submoduleCommits == nil
+    let unreferencedCommits = f.unreferencedCommits == nil
     let containment = f.containment == nil
     let pullRequest = f.openPR == .unverified
     guard
