@@ -13,7 +13,14 @@ final class TerminalTabIdentityTests: OrbeTestCase {
     return { log }
   }
 
-  private let claude = SessionEvent.Agent(command: "claude", sessionId: "s-1")
+  private static func agent(_ command: String, _ sessionId: String) -> SessionEvent.Agent {
+    guard let agent = SessionEvent.Agent(command: command, sessionId: sessionId) else {
+      preconditionFailure("unsafe fixture sessionId: \(sessionId)")
+    }
+    return agent
+  }
+
+  private let claude = TerminalTabIdentityTests.agent("claude", "s-1")
 
   func testFirstReportWithSessionIdOpens() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
@@ -36,7 +43,7 @@ final class TerminalTabIdentityTests: OrbeTestCase {
       log(),
       [
         .closed(claude, origin: .agent, reason: nil),
-        .opened(SessionEvent.Agent(command: "claude", sessionId: "s-2")),
+        .opened(Self.agent("claude", "s-2")),
       ], "A→B はこの順で closed(A, agent) → opened(B)")
 
     tab.terminalBody!.applyReport(AgentHookReport(agent: "codex", state: "idle"))

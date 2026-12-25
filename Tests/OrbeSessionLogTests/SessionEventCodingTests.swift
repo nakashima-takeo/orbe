@@ -99,4 +99,70 @@ final class SessionEventCodingTests: XCTestCase {
       """
     XCTAssertThrowsError(try JSONDecoder().decode(SessionEvent.self, from: Data(line.utf8)))
   }
+
+  func testAgentSessionIdAcceptsSafeIdentifiersAndRejectsLeadingDashOrUnsafeCharacters() {
+    for valid in [
+      "27d05777-57b4-4baa-9532-bc4cac1375cb",
+      "s-1",
+      "_sess-1",
+      ".sess_2",
+      "my_session.1",
+      "セッション1",
+      "セッションカ\u{3099}1",
+      "cafe\u{0301}",
+    ] {
+      XCTAssertTrue(AgentSessionId.isSafe(valid), valid)
+    }
+
+    for invalid in [
+      "",
+      "-",
+      "-r",
+      "--",
+      "--resume",
+      "--dangerously-skip-permissions",
+      "-\u{0301}",
+      "-\u{0301}abc",
+      "a b",
+      "a;rm",
+      "a/b",
+      "a\nb",
+      "a\0b",
+      "\u{0D4E};",
+      "\u{0D4E}'\u{0301}\u{0D4E};.\u{0D4E}/pwn\u{0D4E}'\u{0301}",
+      "\u{0D4E}'\u{0301}\u{0D4E} -p\u{0D4E}'\u{0301}",
+      "a\u{200D}b",
+    ] {
+      XCTAssertFalse(AgentSessionId.isSafe(invalid), invalid)
+    }
+  }
+
+  func testAgentInitValidatesSessionId() {
+    let valid = SessionEvent.Agent(command: "claude", sessionId: "s-1")
+    XCTAssertEqual(valid?.command, "claude")
+    XCTAssertEqual(valid?.sessionId, "s-1")
+
+    for bad in ["", "-", "-r", "--dangerously-skip-permissions", "-\u{0301}a", "a;b", "a b"] {
+      XCTAssertNil(SessionEvent.Agent(command: "claude", sessionId: bad), bad)
+    }
+  }
+
+  func testUnsafeSessionIdIsUndecodable() throws {
+    for bad in ["", "-", "-r", "--dangerously-skip-permissions", "-\u{0301}a", "a;b", "a b"] {
+      let agentPayload: [String: Any] = ["command": "claude", "sessionId": bad]
+      let agentData = try JSONSerialization.data(withJSONObject: agentPayload)
+      XCTAssertThrowsError(
+        try JSONDecoder().decode(SessionEvent.Agent.self, from: agentData), bad)
+
+      let eventPayload: [String: Any] = [
+        "ts": "2027-01-15T08:00:00Z",
+        "event": "opened",
+        "workspace": ["name": "w", "rootPath": "/r"],
+        "cwd": "/r",
+        "agent": agentPayload,
+      ]
+      let eventData = try JSONSerialization.data(withJSONObject: eventPayload)
+      XCTAssertThrowsError(try JSONDecoder().decode(SessionEvent.self, from: eventData), bad)
+    }
+  }
 }

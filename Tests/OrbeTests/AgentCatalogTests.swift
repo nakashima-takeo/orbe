@@ -69,20 +69,31 @@ final class AgentCatalogTests: OrbeTestCase {
   }
 
   func testResumeCommandRejectsUnsafeSessionId() {
-    XCTAssertNil(
-      AgentCatalog.resumeCommand(detected("claude", path: "/bin/claude"), sessionId: ""),
-      "空は不可")
-    XCTAssertNil(
-      AgentCatalog.resumeCommand(
-        detected("claude", path: "/bin/claude"), sessionId: "a b"), "空白は不可")
-    XCTAssertNil(
-      AgentCatalog.resumeCommand(
-        detected("claude", path: "/bin/claude"), sessionId: "x; rm -rf /"), "メタ文字は不可")
+    for unsafe in [
+      "",
+      "-",
+      "-r",
+      "--",
+      "--resume",
+      "--dangerously-skip-permissions",
+      "-\u{0301}x",
+      "a b",
+      "x; rm -rf /",
+    ] {
+      for command in AgentCatalog.supported {
+        XCTAssertNil(
+          AgentCatalog.resumeCommand(detected(command, path: "/bin/\(command)"), sessionId: unsafe),
+          "\(command): \(unsafe)")
+      }
+    }
     XCTAssertEqual(
       AgentCatalog.resumeCommand(
         detected("claude", path: "/bin/claude"),
         sessionId: "27d05777-57b4-4baa-9532-bc4cac1375cb"),
       "/bin/claude --resume 27d05777-57b4-4baa-9532-bc4cac1375cb", "UUID は許可")
+    XCTAssertEqual(
+      AgentCatalog.resumeCommand(detected("claude", path: "/bin/claude"), sessionId: "_s.1-2"),
+      "/bin/claude --resume _s.1-2", "先頭 _ や中間 -・. は許可")
   }
 
   func testResumeCommandUsesEachCLIsResumeForm() {

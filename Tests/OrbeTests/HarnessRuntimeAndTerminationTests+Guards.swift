@@ -106,7 +106,8 @@ extension HarnessRuntimeAndTerminationTests {
       SessionEvent(
         ts: Date(), kind: .closed(origin: .process, reason: nil, title: nil),
         workspace: .init(name: "main", rootPath: repo.root), cwd: repo.root,
-        agent: .init(command: "orbe-test-agent", sessionId: "term-guard-1")))
+        agent: try XCTUnwrap(
+          SessionEvent.Agent(command: "orbe-test-agent", sessionId: "term-guard-1"))))
 
     wc.showWorktreePalette()
     pumpMain(

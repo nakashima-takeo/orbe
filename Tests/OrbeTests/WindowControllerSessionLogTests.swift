@@ -26,11 +26,11 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
     try SessionLogReader.read(XCTUnwrap(AgentSessionLog.fileURL)).events
   }
 
-  private func opened(_ sessionId: String, secondsAgo: TimeInterval) -> SessionEvent {
+  private func opened(_ sessionId: String, secondsAgo: TimeInterval) throws -> SessionEvent {
     SessionEvent(
       ts: Date().addingTimeInterval(-secondsAgo), kind: .opened,
       workspace: .init(name: "w", rootPath: "/tmp"), cwd: "/tmp",
-      agent: .init(command: "claude", sessionId: sessionId))
+      agent: try XCTUnwrap(SessionEvent.Agent(command: "claude", sessionId: sessionId)))
   }
 
   func testReportAndGestureCloseWriteOpenedThenClosedWithWorkspaceAndCwd() throws {
@@ -55,8 +55,8 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
       events.map(\.workspace),
       Array(repeating: .init(name: "main", rootPath: "/tmp/root"), count: 2))
     XCTAssertEqual(events.map(\.cwd), ["/tmp/root/src", "/tmp/root/src"])
-    XCTAssertEqual(
-      events.map(\.agent), Array(repeating: .init(command: "claude", sessionId: "s-1"), count: 2))
+    let expectedAgent = try XCTUnwrap(SessionEvent.Agent(command: "claude", sessionId: "s-1"))
+    XCTAssertEqual(events.map(\.agent), [expectedAgent, expectedAgent])
     XCTAssertEqual(wc.sessionLog.events, events, "メモリとファイルは同じものを見る")
 
     let named = try XCTUnwrap(wc.current.tabs.first)
@@ -155,8 +155,8 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
 
   func testInitPrunesOldRowsAndRewritesAtomically() throws {
     let url = try XCTUnwrap(AgentSessionLog.fileURL)
-    let old = opened("old", secondsAgo: 40 * 86400)
-    let recent = opened("recent", secondsAgo: 60)
+    let old = try opened("old", secondsAgo: 40 * 86400)
+    let recent = try opened("recent", secondsAgo: 60)
     try SessionLogWriter.append(old, to: url)
     try SessionLogWriter.append(recent, to: url)
     try FileManager.default.setAttributes(
@@ -181,7 +181,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
 
   func testInitWithoutChangesDoesNotRewrite() throws {
     let url = try XCTUnwrap(AgentSessionLog.fileURL)
-    let recent = opened("recent", secondsAgo: 60)
+    let recent = try opened("recent", secondsAgo: 60)
     try SessionLogWriter.append(recent, to: url)
     try FileManager.default.setAttributes(
       [.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: url.path)
@@ -197,8 +197,8 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
 
   func testInitKeepsPrunedEventsInMemoryWhenRewriteFails() throws {
     let url = try XCTUnwrap(AgentSessionLog.fileURL)
-    let old = opened("old", secondsAgo: 40 * 86400)
-    let recent = opened("recent", secondsAgo: 60)
+    let old = try opened("old", secondsAgo: 40 * 86400)
+    let recent = try opened("recent", secondsAgo: 60)
     try SessionLogWriter.append(old, to: url)
     try SessionLogWriter.append(recent, to: url)
 
