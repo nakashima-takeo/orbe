@@ -92,6 +92,30 @@ extension JobRunnerTests {
     try assertTheRerunWorksInItsWorktree(id, at: path, until: again)
   }
 
+  func testARerunThatFailedWhileTheRemovalWaitsKeepsItsWorktree() throws {
+    let repo = try openRepository()
+    let gate = try CommandGate()
+    try register(
+      "job", Self.location(),
+      steps: [
+        Self.shell(
+          "a", "[ ! -e '\(path("second"))' ] && { : > '\(path("second"))'; \(gate.wait); }")
+      ])
+    let id = try start("job")
+    pumpMain(until: { runner.runs[id]?.directory != nil }, timeout: 20)
+    let leave = try occupyQueue(of: repo)
+    try gate.open()
+    XCTAssertEqual(try ended(id).status, .succeeded)
+    XCTAssertTrue(holds(for: 0.5) { (try? worktree(of: id))?.state == .ready })
+    _ = try runner.rerun(id, from: ["a"])
+    XCTAssertEqual(try ended(id).status, .failed)
+    leave()
+    let kept = try settledWorktree(of: id)
+    XCTAssertEqual(kept.state, .kept)
+    XCTAssertEqual(kept.reason, "the run failed")
+    XCTAssertEqual(GitWorktreeCondition(ofWorktreeAt: kept.path), .intact)
+  }
+
   private func assertTheRerunWorksInItsWorktree(
     _ id: UUID, at path: String, until gate: CommandGate, file: StaticString = #filePath,
     line: UInt = #line

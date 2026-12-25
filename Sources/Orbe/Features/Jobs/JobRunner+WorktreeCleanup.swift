@@ -71,7 +71,7 @@ extension JobRunner {
     let condition = worktree.condition(of: run)
     let isInterrupted = worktree.state != .ready && condition != .intact
     if !isInterrupted {
-      guard let policy else { return keep(run, "the job definition cannot be read") }
+      guard let policy else { return keep(run, Self.unreadableDefinition) }
       if case .keep(let reason) = JobWorktree.verdict(policy.cleanup, after: policy.status) {
         return keep(run, reason)
       }
@@ -83,12 +83,14 @@ extension JobRunner {
     }
     if isInterrupted || condition == .missing {
       finishRemoval(of: worktree, run, left: await git.discard(worktree, of: run, in: repo))
-    } else if condition == .intact, let policy {
-      await removeIfSafe(worktree, of: run, policy, in: repo)
+    } else if condition == .intact {
+      await removeIfSafe(worktree, of: run, in: repo)
     } else {
       keep(run, "its link to the repository is broken")
     }
   }
+
+  private static let unreadableDefinition = "the job definition cannot be read"
 
   private struct Policy {
     let cleanup: JobLocation.Cleanup
@@ -108,11 +110,9 @@ extension JobRunner {
     return Policy(cleanup: cleanup, status: ended.status)
   }
 
-  private func removeIfSafe(
-    _ worktree: JobWorktree, of run: UUID, _ policy: Policy, in repo: GitRepo
-  ) async {
+  private func removeIfSafe(_ worktree: JobWorktree, of run: UUID, in repo: GitRepo) async {
     let removal: GitWorktreeRemoval<Refusal> = await git.remove(worktree, in: repo) { verdict in
-      self.check(worktree, of: run, policy, in: repo, verdict)
+      self.check(worktree, of: run, in: repo, verdict)
     }
     switch removal {
     case .removed:
@@ -132,7 +132,7 @@ extension JobRunner {
 
   /// 削除の順番が来てから、消してよいかを確かめる。
   private func check(
-    _ worktree: JobWorktree, of run: UUID, _ policy: Policy, in repo: GitRepo,
+    _ worktree: JobWorktree, of run: UUID, in repo: GitRepo,
     _ verdict: @escaping (Refusal?) -> Void
   ) {
     guard isReclaimable(run) else { return verdict(.outdated) }
@@ -144,10 +144,13 @@ extension JobRunner {
       guard isReclaimable(run), worktree.condition(of: run) == .intact else {
         return verdict(.outdated)
       }
-      let answer = JobWorktree.verdict(
-        policy.cleanup, after: policy.status, occupant: occupant(of: worktree, run), findings)
-      if case .keep(let reason) = answer { return verdict(.keep(reason)) }
       do {
+        guard let policy = try self.policy(for: worktree, of: run) else {
+          return verdict(.keep(Self.unreadableDefinition))
+        }
+        let answer = JobWorktree.verdict(
+          policy.cleanup, after: policy.status, occupant: occupant(of: worktree, run), findings)
+        if case .keep(let reason) = answer { return verdict(.keep(reason)) }
         if worktree.state != .creating {
           try record(.init(worktrees: [run: worktree.with(.removing)]))
         }
