@@ -36,7 +36,7 @@ extension JobGuide {
     """#)
 
   private static let nightlyFix = Example(
-    "営業日の夜にテストし、失敗したら AI が直す。もう一度テストして見直し、"
+    "営業日の夜にテストし、失敗したら AI が直して見直す。もう一度テストし、"
       + "問題が無ければ新しいブランチを push する。直せなければ失敗で終わり、知らせる",
     tool: "job_set",
     #"""
@@ -68,26 +68,26 @@ extension JobGuide {
           "prompt": "テストが失敗しています。直してコミットしてください。\n{{steps.test.output}}"
         },
         {
-          "id": "retest",
-          "kind": "command",
-          "dependsOn": ["fix"],
-          "shell": "make test 2>&1",
-          "timeoutSeconds": 1800
-        },
-        {
           "id": "review",
           "kind": "harness",
-          "dependsOn": ["retest"],
+          "dependsOn": ["fix"],
           "continueFrom": "fix",
           "prompt": "直したコミットを見直し、問題が無ければ {\"ok\": true}、あれば {\"ok\": false} だけを返してください。"
         },
         {
-          "id": "push",
+          "id": "retest",
           "kind": "command",
           "dependsOn": ["review"],
+          "shell": "make test 2>&1",
+          "timeoutSeconds": 1800
+        },
+        {
+          "id": "push",
+          "kind": "command",
+          "dependsOn": ["retest"],
           "env": {"OK": "{{steps.review.json.ok}}"},
           "shell": "[ \"$OK\" = true ] && [ -z \"$(git status --porcelain | tee /dev/stderr)\" ] \#
-    && git push origin HEAD"
+    && [ -n \"$(git rev-list origin/main..HEAD)\" ] && git push origin HEAD"
         }
       ]
     }
@@ -118,9 +118,10 @@ extension JobGuide {
           "id": "check",
           "kind": "command",
           "env": {"TARGET": "{{trigger.payload.env ?? params.env}}"},
-          "shell": "git fetch -q origin \"$TARGET\" && count=$(git rev-list --count \#
-    FETCH_HEAD..HEAD) && printf '{\"target\": \"%s\", \"commits\": %d}' \"$TARGET\" \"$count\" \#
-    > \"$ORBE_JOB_OUTPUT\""
+          "shell": "case \"$TARGET\" in staging|production) ;; \#
+    *) echo \"unknown env: $TARGET\" >&2; exit 1;; esac && git fetch -q origin \"refs/heads/$TARGET\" \#
+    && count=$(git rev-list --count FETCH_HEAD..HEAD) \#
+    && printf '{\"commits\": %d}' \"$count\" > \"$ORBE_JOB_OUTPUT\""
         },
         {
           "id": "deploy",
@@ -128,7 +129,7 @@ extension JobGuide {
           "dependsOn": ["check"],
           "when": "steps.check.json.commits > 0",
           "command": "git",
-          "args": ["push", "origin", "HEAD:{{steps.check.json.target}}"],
+          "args": ["push", "origin", "HEAD:refs/heads/{{trigger.payload.env ?? params.env}}"],
           "retry": {"count": 2, "delaySeconds": 30}
         },
         {
@@ -144,7 +145,7 @@ extension JobGuide {
     """#)
 
   private static let followMain = Example(
-    "昼の間に main が進んだら、別のジョブを呼ぶ",
+    "main が進んだら、昼の間に別のジョブを呼ぶ（夜に進んだ分は朝に呼ぶ）",
     tool: "job_set",
     #"""
     {
@@ -171,13 +172,15 @@ extension JobGuide {
     #"""
     {
       "id": "investigate-deploy",
+      "notify": "always",
       "triggers": [{"id": "failed", "kind": "jobCompleted", "job": "deploy", "on": "failed"}],
       "steps": [
         {
           "id": "investigate",
           "kind": "harness",
-          "prompt": "ジョブ deploy の実行 {{trigger.payload.runId ?? '（手動の起動）'}} が失敗しました。job_run_log \#
-    で記録を読み、原因と直し方をまとめてください。ファイルは変えないでください。"
+          "prompt": "ジョブ deploy の実行 {{trigger.payload.runId ?? '（手動の起動）'}} が失敗しました。job_run_get \#
+    と job_run_log で理由と出力を読み、原因と直し方をまとめてください。ファイルとジョブの定義は変えず、\#
+    ジョブの起動とやり直しもしないでください。"
         }
       ]
     }

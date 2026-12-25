@@ -68,7 +68,7 @@ extension JobRunnerTests {
 
   func testTheNightlyExamplePushesOnlyAFixThatPassesTheTestAndTheReview() throws {
     try Support.stageBundledOrbeMcp()
-    let repository = try openRepository()
+    let repository = try openRepository { Self.at("10:00") }
     let failure = "a.txt is not two"
     try repository.write(
       "Makefile", "test:\n\t@grep -qx two a.txt || { echo '\(failure)'; exit 1; }\n")
@@ -79,17 +79,23 @@ extension JobRunnerTests {
     try registerExample("nightly-fix")
     let edit = "echo two > a.txt"
     let fix = "\(edit) && git commit -qam fix && git rev-parse HEAD"
-    let (approval, refusal) = (#"{"ok": true}"#, #"{"ok": false}"#)
+    let (approval, refusal) = (#"echo '{"ok": true}'"#, #"echo '{"ok": false}'"#)
     let cases = [
       NightlyRun(fix: fix, review: approval, failing: nil),
       NightlyRun(fix: fix, review: refusal, failing: "push"),
       NightlyRun(fix: "echo x", review: approval, failing: "retest"),
       NightlyRun(fix: edit, review: approval, failing: "push"),
       NightlyRun(fix: "\(fix) && touch b.txt", review: approval, failing: "push"),
+      NightlyRun(
+        fix: fix, review: "echo one > a.txt && git commit -qam x && \(approval)",
+        failing: "retest"),
+      NightlyRun(
+        fix: "\(edit) && git update-index --assume-unchanged a.txt", review: approval,
+        failing: "push"),
     ]
 
     for nightly in cases {
-      try answerPrompts([failure: nightly.fix, "見直し": "echo '\(nightly.review)'"])
+      try answerPrompts([failure: nightly.fix, "見直し": nightly.review])
       let id = try start("nightly-fix")
       let worktree = try settledWorktree(of: id)
       let run = try stored(id)
@@ -115,7 +121,8 @@ extension JobRunnerTests {
     let repository = try TempGitRepo()
     let hook = URL(fileURLWithPath: repository.addOrigin()).appendingPathComponent(
       "hooks/pre-receive")
-    XCTAssertTrue(repository.git(["push", "-q", "origin", "main:staging"]).isSuccess)
+    XCTAssertTrue(
+      repository.git(["push", "-q", "origin", "main:staging", "main:refs/tags/staging"]).isSuccess)
     try repository.advanceOrigin(writing: "b.txt", "two\n")
     folders[Self.workspace] = repository.root
     openRunner(isTimed: true)
@@ -149,12 +156,14 @@ extension JobRunnerTests {
     let deployed = try requested("staging")
     try assertEnded(deployed, .succeeded, "deploy: succeeded\n")
     XCTAssertEqual(
-      try stored(deployed).result("check")?.json,
-      .object(["target": .string("staging"), "commits": .number(1)]))
+      try stored(deployed).result("check")?.json, .object(["commits": .number(1)]))
     XCTAssertEqual(
       remoteHead("staging", of: repository), try XCTUnwrap(remoteHead("main", of: repository)))
 
     try assertEnded(start("deploy"), .succeeded, "deploy: skipped\n")
+    let unknown = try start("deploy", ["env": .string("main")])
+    try assertEnded(unknown, .failed, "deploy: skipped\n")
+    XCTAssertEqual(try stored(unknown).statuses["check"], .failed)
     XCTAssertEqual(try request("test"), .notMatched)
   }
 
