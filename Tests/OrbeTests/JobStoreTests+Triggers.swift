@@ -28,7 +28,8 @@ extension JobStoreTests {
       mayBeOwnChange: true),
     repeats: .init(count: 3, since: base), conditionError: "cannot compare",
     lastCheck: WatchCheck(
-      at: hours(1), succeeded: false, exitCode: 2, reason: "exited with 2", outputDigest: "ab",
+      at: hours(1), folder: "/repo", succeeded: false, exitCode: 2, reason: "exited with 2",
+      outputDigest: "ab",
       failures: 4, isFollowedByRun: true))
 
   private func registerEvents(in store: JobStore) throws -> JobKey {

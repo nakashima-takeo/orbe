@@ -214,8 +214,10 @@ extension JobRunner {
     let calendars = try readableCalendars()
     let time = currentTime()
     var loaded: [TriggerAddress: EventTrigger] = [:]
-    for job in try store.jobs() where job.isEnabled && hasWorkspace(job.key.workspace) {
-      guard let definition = try? job.definition.get() else { continue }
+    for job in try store.jobs() where job.isEnabled {
+      guard let folder = workspaceFolder(job.key.workspace),
+        let definition = try? job.definition.get()
+      else { continue }
       let rules = definition.triggers.compactMap {
         EventRules($0, of: definition, calendars: calendars, localTimeZone: localTimeZone)
       }
@@ -227,6 +229,7 @@ extension JobRunner {
           address: address, definition: definition, rules: rules,
           state: states[rules.trigger.id] ?? EventTriggerState())
         trigger.state.clamp(to: time)
+        trigger.state.discardPending(notFrom: folder)
         if let previous = eventTriggers[address] {
           trigger.inheritRun(from: previous)
           if previous.rules.trigger == rules.trigger {

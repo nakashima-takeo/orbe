@@ -106,6 +106,28 @@ extension JobConversationTabTests {
     try XCTUnwrap(runner.store.worktree(of: run), "作業場の記録が無い")
   }
 
+  func testMovingAWorkspaceRunsItsWatchCommandsThereAtOnce() throws {
+    let workspace = wc.current.id
+    let watch: JobFields = [
+      "id": "w", "kind": "watchCommand", "shell": "true", "intervalSeconds": 3600,
+      "on": "outputChanged",
+    ]
+    _ = try runner.setJob(
+      JobStoreTests.define(
+        "job", ["triggers": [watch]], steps: [JobRunnerTests.shell("a", "true")]),
+      in: workspace, basedOn: nil)
+    let trigger = TriggerAddress(job: JobKey(workspace: workspace, id: "job"), trigger: "w")
+    let checked = { [unowned self] in runner.eventTriggers[trigger]?.state.lastCheck?.folder }
+    pumpMain(until: { checked() != nil }, "前提: 登録した直後に動く")
+
+    let moved = TestScratch.caseDir.appendingPathComponent("moved")
+    try FileManager.default.createDirectory(at: moved, withIntermediateDirectories: true)
+    folder = moved.path
+    wc.setWorkspaceDir(wc.activeWorkspace, to: folder)
+
+    pumpMain(until: { checked() == folder }, "新しいフォルダで動かない")
+  }
+
   private func settledWorktree(of run: UUID) throws -> JobWorktree {
     try awaitRun(run)
     pumpMain(

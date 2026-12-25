@@ -23,6 +23,7 @@ final class WindowController: NSObject, NSWindowDelegate {
       ?? .systemDefault)
   var onLanguageChanged: (() -> Void)?
   var onWorkspaceRemoved: ((UUID) -> Void)?
+  var onWorkspaceDirChanged: (() -> Void)?
   var whenJobsReady: (@escaping () -> Void) -> Void = { $0() }
   var jobsToConfirm: ((UUID) -> HarnessCloseGate.WorkspaceJobs)?
   var jobConversations: ((_ run: UUID) throws -> [StepConversation])?

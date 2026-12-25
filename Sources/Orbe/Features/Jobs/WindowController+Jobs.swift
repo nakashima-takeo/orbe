@@ -7,6 +7,7 @@ extension WindowController {
     onWorkspaceRemoved = { workspace in
       MainActor.assumeIsolated { runner.removeWorkspace(workspace) }
     }
+    onWorkspaceDirChanged = { MainActor.assumeIsolated { runner.reloadEventTriggers() } }
     foldersUsedByJobs = { MainActor.assumeIsolated { runner.foldersInUse() } }
     whenJobsReady = { body in MainActor.assumeIsolated { runner.whenReady(body) } }
     jobsToConfirm = { workspace in

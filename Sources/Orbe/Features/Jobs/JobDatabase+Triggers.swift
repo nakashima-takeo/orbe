@@ -160,20 +160,20 @@ extension PendingEvent {
 
 extension WatchCheck {
   fileprivate init?(at: Date, json: String) {
-    guard let fields = JSONValue.fields(json: json),
+    guard let fields = JSONValue.fields(json: json), let folder = fields["folder"]?.text,
       case .bool(let succeeded)? = fields["succeeded"],
       case .bool(let isFollowedByRun)? = fields["isFollowedByRun"]
     else { return nil }
     self.init(
-      at: at, succeeded: succeeded, exitCode: fields["exitCode"]?.integer,
+      at: at, folder: folder, succeeded: succeeded, exitCode: fields["exitCode"]?.integer,
       reason: fields["reason"]?.text, outputDigest: fields["outputDigest"]?.text,
       failures: fields["failures"]?.integer ?? 0, isFollowedByRun: isFollowedByRun)
   }
 
   fileprivate var json: String {
     var fields: [String: JSONValue] = [
-      "succeeded": .bool(succeeded), "failures": .number(Decimal(failures)),
-      "isFollowedByRun": .bool(isFollowedByRun),
+      "folder": .string(folder), "succeeded": .bool(succeeded),
+      "failures": .number(Decimal(failures)), "isFollowedByRun": .bool(isFollowedByRun),
     ]
     fields["exitCode"] = exitCode.map { .number(Decimal($0)) }
     fields["reason"] = reason.map(JSONValue.string)
