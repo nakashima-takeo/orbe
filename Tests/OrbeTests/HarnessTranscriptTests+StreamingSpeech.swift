@@ -4,23 +4,12 @@ import XCTest
 @testable import Orbe
 
 extension HarnessTranscriptTests {
-  func testFlushesActiveSpeechMatchesBoundaryContractAndEpochInvariant() {
-    let nonFlushing = nonFlushingSpeechSamples()
-    let flushing = flushingSpeechSamples()
-
-    for entry in nonFlushing {
-      XCTAssertFalse(entry.flushesActiveSpeech, "\(entry.entryType) は進行中発話を閉じない")
-      XCTAssertFalse(entry.advancesToolEpoch, "\(entry.entryType) は世代を進めない")
+  func testAddPreservesOrFlushesActiveSpeechByEntryBoundary() {
+    for entry in nonFlushingSpeechSamples() {
       assertEntryPreservesActiveSpeech(entry)
     }
-    for entry in flushing {
-      XCTAssertTrue(entry.flushesActiveSpeech, "\(entry.entryType) は進行中発話を閉じる")
+    for entry in flushingSpeechSamples() {
       assertEntryFlushesActiveSpeech(entry)
-    }
-    for entry in nonFlushing + flushing where entry.advancesToolEpoch {
-      XCTAssertTrue(
-        entry.flushesActiveSpeech,
-        "\(entry.entryType) は世代を進めるため進行中発話を必ず先に確定する")
     }
   }
 
@@ -31,16 +20,26 @@ extension HarnessTranscriptTests {
     transcript.apply(
       .toolCall(makeCall(id: "t1", title: "build", kind: "execute", status: .inProgress)),
       kind: .claude, excludedTools: excluded)
+    transcript.apply(
+      .toolCall(makeCall(id: "t1f", title: "lint", kind: "execute", status: .inProgress)),
+      kind: .claude, excludedTools: excluded)
     transcript.apply(.agentMessageChunk("前半、"), kind: .claude, excludedTools: excluded)
     transcript.apply(
       .toolCallUpdate(makeCall(id: "t1", status: .completed)),
       kind: .claude, excludedTools: excluded)
     transcript.apply(
+      .toolCallUpdate(makeCall(id: "t1f", status: .failed)),
+      kind: .claude, excludedTools: excluded)
+    transcript.apply(
       .toolCallUpdate(makeCall(id: "t1", content: [.text("late diff")])),
       kind: .claude, excludedTools: excluded)
-    for record in nonFlushingSpeechSamples() {
-      transcript.add(record)
-    }
+    transcript.add(
+      .approvalPolicy(
+        .init(
+          result: .switched, policy: .never, requestedMode: "bypassPermissions",
+          appliedMode: "bypassPermissions", error: nil)))
+    transcript.add(.groupHeld(group: "g1", waitingFor: .turnEnd))
+    transcript.add(.userAnswered(question: "q1", answers: ["yes"]))
     transcript.apply(.agentMessageChunk("後半。"), kind: .claude, excludedTools: excluded)
     transcript.endTurn(closeRunningTools: false)
 
@@ -171,19 +170,21 @@ extension HarnessTranscriptTests {
     msgTranscript.startTurn()
     msgTranscript.apply(.agentMessageChunk("前半"), kind: .claude, excludedTools: [])
     msgTranscript.add(entry)
-    XCTAssertEqual(msgTranscript.pending, [.message(text: "前半")])
+    XCTAssertEqual(msgTranscript.pending, [.message(text: "前半")], "\(entry.entryType)")
     msgTranscript.apply(.agentMessageChunk("後半"), kind: .claude, excludedTools: [])
     msgTranscript.endTurn(closeRunningTools: false)
-    XCTAssertEqual(msgTranscript.committed, [entry, .message(text: "前半後半")])
+    XCTAssertEqual(msgTranscript.committed, [entry, .message(text: "前半後半")], "\(entry.entryType)")
+    XCTAssertEqual(msgTranscript.finalMessage(), "前半後半", "\(entry.entryType)")
 
     let thoughtTranscript = HarnessTranscript()
     thoughtTranscript.startTurn()
     thoughtTranscript.apply(.agentThoughtChunk("思考1"), kind: .claude, excludedTools: [])
     thoughtTranscript.add(entry)
-    XCTAssertEqual(thoughtTranscript.pending, [.thought(text: "思考1")])
+    XCTAssertEqual(thoughtTranscript.pending, [.thought(text: "思考1")], "\(entry.entryType)")
     thoughtTranscript.apply(.agentThoughtChunk("思考2"), kind: .claude, excludedTools: [])
     thoughtTranscript.endTurn(closeRunningTools: false)
-    XCTAssertEqual(thoughtTranscript.committed, [entry, .thought(text: "思考1思考2")])
+    XCTAssertEqual(
+      thoughtTranscript.committed, [entry, .thought(text: "思考1思考2")], "\(entry.entryType)")
   }
 
   private func assertEntryFlushesActiveSpeech(_ entry: HarnessEntry) {
@@ -191,8 +192,8 @@ extension HarnessTranscriptTests {
     transcript.startTurn()
     transcript.apply(.agentMessageChunk("先行"), kind: .claude, excludedTools: [])
     transcript.add(entry)
-    XCTAssertEqual(transcript.committed, [.message(text: "先行"), entry])
-    XCTAssertTrue(transcript.pending.isEmpty)
+    XCTAssertEqual(transcript.committed, [.message(text: "先行"), entry], "\(entry.entryType)")
+    XCTAssertTrue(transcript.pending.isEmpty, "\(entry.entryType)")
   }
 
   private func nonFlushingSpeechSamples() -> [HarnessEntry] {

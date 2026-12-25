@@ -112,6 +112,10 @@ extension HarnessStreamWorkGroupTests {
     }
     XCTAssertEqual(copySource, "前半、後半。")
 
+    try assertSingleToolAndForcedClosePreserveWorkGroupBeforeSpeech()
+  }
+
+  private func assertSingleToolAndForcedClosePreserveWorkGroupBeforeSpeech() throws {
     let fresh = HarnessTranscript(restored: [human("依頼")])
     let freshModel = makeModel(entries: fresh.committed, pending: fresh.pending)
     drive(
@@ -129,6 +133,31 @@ extension HarnessStreamWorkGroupTests {
       fresh.apply(.agentMessageChunk("B"), kind: .claude, excludedTools: []))
     drive(freshModel, fresh, fresh.endTurn(closeRunningTools: false))
     XCTAssertEqual(freshModel.displayedItems.map(\.id), ["c-0-0", "wg-1", "c-2"])
+
+    let forced = HarnessTranscript(restored: [human("依頼")])
+    let forcedModel = makeModel(entries: forced.committed, pending: forced.pending)
+    drive(
+      forcedModel, forced,
+      forced.apply(.toolCall(call("t1", status: .completed)), kind: .claude, excludedTools: []))
+    try assertGroup(forcedModel, id: "wg-1", stepIds: ["wg-1-tool-t1"])
+    forcedModel.toggleLogExpanded("wg-1")
+    drive(
+      forcedModel, forced,
+      forced.apply(.toolCall(call("t2", status: .inProgress)), kind: .claude, excludedTools: []))
+    drive(
+      forcedModel, forced,
+      forced.apply(.agentMessageChunk("途中回答"), kind: .claude, excludedTools: []))
+    drive(forcedModel, forced, forced.endTurn(closeRunningTools: true))
+
+    XCTAssertEqual(forcedModel.displayedItems.map(\.id), ["c-0-0", "wg-1", "c-3"])
+    XCTAssertEqual(
+      try unwrapWorkGroup(forcedModel.displayedItems[1]).steps.map(\.id),
+      ["wg-1-tool-t1", "wg-1-tool-t2"])
+    XCTAssertTrue(forcedModel.isLogExpanded("wg-1"), "強制クローズ時も作業グループの手動展開が閉じない")
+    guard case .assistantMessage(_, let forcedCopy) = forcedModel.displayedItems.last?.kind else {
+      return XCTFail("強制クローズ後も末尾が確定回答ではない")
+    }
+    XCTAssertEqual(forcedCopy, "途中回答")
   }
 
   func testPendingEmptyFlipSyncsTurnSpineWithoutRebuildingDisplayedItems() {

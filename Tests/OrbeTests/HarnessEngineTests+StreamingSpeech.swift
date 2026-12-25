@@ -7,7 +7,7 @@ import XCTest
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  func testApprovalPolicySwitchDuringStreamingKeepsSingleMessageInTranscriptAndDB() throws {
+  func testApprovalPolicySwitchAndPermissionDrainDuringStreamingPreserveSingleSpeechInDB() throws {
     let dir = TestScratch.caseDir
     let entered = dir.appendingPathComponent("stream-policy.in").path
     let release = dir.appendingPathComponent("stream-policy.go").path
@@ -23,17 +23,23 @@ extension HarnessEngineTests {
       Support.shutdown(hub)
     }
 
-    hub.submitHuman("say:前半、\nsignal:\(entered)\nwait:\(release)\nsay:後半。")
+    hub.submitHuman(
+      "tool-start:t1:Bash\nperm-bg:t1:Bash\nsay:前半、\nsignal:\(entered)\nwait:\(release)\n"
+        + "wait-perm:t1\ntool-done:t1\nsay:後半。")
     pumpMain(
       until: {
         FileManager.default.fileExists(atPath: entered)
-          && hub.pendingEntries(forSession: "s1") == [.message(text: "前半、")]
+          && hub.inquiries.count == 1
+          && hub.pendingEntries(forSession: "s1").last == .message(text: "前半、")
       },
       timeout: Support.timeout)
 
     let switched = try Support.awaitMain { await hub.setApprovalPolicy(.never) }
     XCTAssertEqual(switched, .switched(.never))
-    XCTAssertEqual(hub.pendingEntries(forSession: "s1"), [.message(text: "前半、")])
+    XCTAssertTrue(hub.inquiries.isEmpty, "Allow all 昇格で滞留許可を一括解消する")
+    XCTAssertEqual(
+      hub.pendingEntries(forSession: "s1").last, .message(text: "前半、"),
+      "ポリシー切替と一括自動許可のバッチでも進行中発話を閉じない")
 
     try touchFlag(atPath: release)
     Support.waitForOutcomes(in: hub, atLeast: 1)
@@ -49,24 +55,39 @@ extension HarnessEngineTests {
         if case .approvalPolicy(let item) = $0 { return item.result == .switched }
         return false
       })
+    let autoIndex = try XCTUnwrap(entries.firstIndex(of: .autoApproved(title: "Bash")))
+    let toolIndex = try XCTUnwrap(
+      entries.firstIndex {
+        if case .tool(let tool) = $0 { return tool.id == "t1" && tool.status == .completed }
+        return false
+      })
     let messageIndex = try XCTUnwrap(entries.firstIndex(of: .message(text: "前半、後半。")))
-    XCTAssertLessThan(policyIndex, messageIndex, "承認ポリシー記録は回答直前に置かれ回答を分断しない")
-    XCTAssertEqual(try store.loadConversation(id: convId).sessions.first?.entries, entries)
+    XCTAssertLessThan(policyIndex, messageIndex)
+    XCTAssertLessThan(autoIndex, messageIndex)
+    XCTAssertLessThan(toolIndex, messageIndex)
+
+    Support.shutdown(hub)
+    store.close()
+    try assertReopenedEntriesMatch(conversationId: convId, expected: entries)
   }
 
-  func testPermissionBoundariesInHubKeepTrackedParallelSpeechAndFlushUntrackedSelfTool() throws {
+  func testPermissionBoundariesInHubKeepTrackedParallelSpeechAndFlushUntrackedToolsInDB() throws {
     let provider = StubHarnessContextProvider()
     provider.skills["demo"] = HarnessSkillDefinition(
       name: "demo", directory: "/tmp", body: "body")
     let cmd = try makeStreamingSpeechStub(named: "stream_perm")
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    let convId = UUID().uuidString
     let hub = try openHub(
       Support.makeOptions(
-        approvalPolicy: .never, launcher: { _ in cmd }, contextProvider: provider))
+        conversationId: convId, approvalPolicy: .never, launcher: { _ in cmd },
+        contextProvider: provider, store: store))
     defer { Support.shutdown(hub) }
 
     hub.submitHuman(
       "tool-start:t1:Bash\nsay:前半\nperm:t1:Bash\ntool-done:t1\nsay:後半\n"
-        + "perm-self:p-skill:Skill\nskill:demo\nsay:スキル後")
+        + "perm-self:p-skill:Skill\nskill:demo\nsay:スキル後\nperm:u1:Read\nsay:最後")
     Support.waitForOutcomes(in: hub, atLeast: 1)
 
     let entries = hub.entries(forSession: "s1")
@@ -76,12 +97,78 @@ extension HarnessEngineTests {
     }).dropFirst().map(\.entryType)
     XCTAssertEqual(
       bodyTypes,
-      ["auto-approved", "tool", "message", "auto-approved", "skill-accepted", "message", "outcome"])
+      [
+        "auto-approved", "tool", "message", "auto-approved", "skill-accepted",
+        "message", "auto-approved", "message", "outcome",
+      ])
     let messages = entries.compactMap { entry -> String? in
       if case .message(let text) = entry { return text }
       return nil
     }
-    XCTAssertEqual(messages, ["前半後半", "スキル後"])
+    XCTAssertEqual(messages, ["前半後半", "スキル後", "最後"])
+
+    Support.shutdown(hub)
+    store.close()
+    try assertReopenedEntriesMatch(conversationId: convId, expected: entries)
+  }
+
+  func testForcedShutdownDuringParallelToolAndStreamingPersistsToolBeforeSpeechInDB() throws {
+    let dir = TestScratch.caseDir
+    let entered = dir.appendingPathComponent("stream-shutdown.in").path
+    let release = dir.appendingPathComponent("stream-shutdown.go").path
+    let cmd = try makeStreamingSpeechStub(named: "stream_shutdown")
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    let convId = UUID().uuidString
+    let hub = try openHub(
+      Support.makeOptions(
+        conversationId: convId, approvalPolicy: .ask, launcher: { _ in cmd }, store: store))
+    defer {
+      try? touchFlag(atPath: release)
+      Support.shutdown(hub)
+    }
+
+    hub.submitHuman("tool-start:t1:Bash\nsay:途中回答\nsignal:\(entered)\nwait:\(release)")
+    pumpMain(
+      until: {
+        FileManager.default.fileExists(atPath: entered)
+          && hub.pendingEntries(forSession: "s1").count == 2
+          && hub.pendingEntries(forSession: "s1").last == .message(text: "途中回答")
+      },
+      timeout: Support.timeout)
+
+    Support.shutdown(hub)
+    store.close()
+
+    let reopened = HarnessConversationStore.open(pruneOnOpen: false)
+    defer { reopened.close() }
+    let saved = try reopened.loadConversation(id: convId)
+    let savedEntries = try XCTUnwrap(saved.sessions.first?.entries)
+    let body = Array(
+      savedEntries.drop(while: {
+        if case .delivered = $0 { return false }
+        return true
+      }).dropFirst())
+    XCTAssertEqual(body.count, 3)
+    guard case .tool(let closed) = body[0] else {
+      return XCTFail("強制終了の永続履歴でも実行中ツールを進行中発話より先に確定する")
+    }
+    XCTAssertEqual(closed.id, "t1")
+    XCTAssertEqual(closed.status, .unknown)
+    XCTAssertEqual(body[1], .message(text: "途中回答"))
+    XCTAssertEqual(body[2], .cancelled(cause: .exit, waits: []))
+    XCTAssertEqual(HarnessHandoffContext.finalResponse(of: savedEntries), "途中回答")
+  }
+
+  private func assertReopenedEntriesMatch(
+    conversationId: String, expected: [HarnessEntry]
+  ) throws {
+    let reopened = HarnessConversationStore.open(pruneOnOpen: false)
+    defer { reopened.close() }
+    let saved = try reopened.loadConversation(id: conversationId)
+    XCTAssertEqual(saved.sessions.first?.entries, expected)
+    let resumed = try HarnessHub.makeResumed(saved: saved, options: Support.makeResumeOptions())
+    XCTAssertEqual(resumed.entries(forSession: "s1"), expected)
   }
 
   private func makeStreamingSpeechStub(named name: String) throws -> HarnessAdapterCommand {
@@ -97,7 +184,7 @@ extension HarnessEngineTests {
     import json, os, socket, sys, threading, time
     \(HarnessTestSupport.signalSafeStdinReader)
     lock = threading.Lock()
-    state = {"mode": "default", "mcp_sock": None, "perm_events": {}}
+    state = {"mode": "default", "mcp_sock": None, "perm_events": {}, "perm_bg": {}}
     def send(obj):
       with lock: print(json.dumps(obj), flush=True)
     def update(payload):
@@ -147,6 +234,17 @@ extension HarnessEngineTests {
         elif line.startswith("perm:"):
           _, tid, title = line.split(":", 2)
           request_perm(f"p-{mid}-{tid}", {"toolCallId": tid, "title": title})
+        elif line.startswith("perm-bg:"):
+          _, tid, title = line.split(":", 2)
+          done = threading.Event()
+          state["perm_bg"][tid] = done
+          def run_bg(req_id=f"p-bg-{mid}-{tid}", tc={"toolCallId": tid, "title": title}, d=done):
+            request_perm(req_id, tc)
+            d.set()
+          threading.Thread(target=run_bg, daemon=True).start()
+        elif line.startswith("wait-perm:"):
+          tid = line.split(":", 1)[1]
+          state["perm_bg"][tid].wait(15)
         elif line.startswith("perm-self:"):
           _, tid, tool = line.split(":", 2)
           request_perm(f"p-{mid}-{tid}", {
