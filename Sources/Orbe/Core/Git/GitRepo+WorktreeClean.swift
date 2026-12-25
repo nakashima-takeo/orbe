@@ -198,7 +198,8 @@ extension GitRepo {
     // 実体が消えた worktree でも起動できるよう、cwd は main worktree に置いて `-C` で対象を指す。
     runner.run(
       [
-        "--no-optional-locks", "-C", path, "status", "--porcelain",
+        "--no-optional-locks", "-c", "status.showUntrackedFiles=normal", "-C", path, "status",
+        "--porcelain",
         "--untracked-files=normal", "--ignore-submodules=none",
       ], cwd: root
     ) { output in
