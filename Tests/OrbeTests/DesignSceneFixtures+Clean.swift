@@ -159,6 +159,6 @@ extension WorktreeCleanFacts {
       lockReason: lockReason, upstream: upstream, track: track, closedPR: closedPR,
       openPR: openPR, status: status, containment: containment, operation: operation,
       submoduleCommits: submoduleCommits, unreferencedCommits: unreferencedCommits,
-      occupancy: occupancy, isProbing: isProbing)
+      innerWorktrees: innerWorktrees, occupancy: occupancy, isProbing: isProbing)
   }
 }

@@ -63,6 +63,12 @@ extension WorktreeCleanClassifierTests {
     }
   }
 
+  private struct Leftovers {
+    var submodules: Int? = 0
+    var unreferenced: Int? = 0
+    var innerWorktrees: Set<String> = []
+  }
+
   private func forEachDetail(
     _ branch: String?, _ isPrunable: Bool, _ isMain: Bool, _ occupancy: WorktreeOccupancy?,
     _ body: (WorktreeCleanFacts) -> Void
@@ -75,10 +81,11 @@ extension WorktreeCleanClassifierTests {
       nil, .patchEquivalent(target: "main"), .reachable(mergedInto: "main"),
       .reachable(mergedInto: nil), .unmerged(count: 4),
     ]
-    let commits: [(submodules: Int?, unreferenced: Int?)] = [
-      (nil, 0), (0, nil), (0, 0), (2, 0), (0, 2),
+    let leftovers: [Leftovers] = [
+      .init(submodules: nil), .init(unreferenced: nil), .init(), .init(submodules: 2),
+      .init(unreferenced: 2), .init(innerWorktrees: ["/wt/x/in"]),
     ]
-    for (status, commits) in statuses.flatMap({ status in commits.map { (status, $0) } }) {
+    for (status, left) in statuses.flatMap({ status in leftovers.map { (status, $0) } }) {
       for operation in operations {
         for lockReason in [nil, "USB"] as [String?] {
           for upstream in [nil, "origin/feat/x"] as [String?] {
@@ -93,8 +100,9 @@ extension WorktreeCleanClassifierTests {
                         WorktreeCleanPR(number: 142, isMerged: $0, base: "main")
                       },
                       openPR: openPR, status: status, containment: containment,
-                      operation: operation, submoduleCommits: commits.submodules,
-                      unreferencedCommits: commits.unreferenced, occupancy: occupancy)
+                      operation: operation, submoduleCommits: left.submodules,
+                      unreferencedCommits: left.unreferenced,
+                      innerWorktrees: left.innerWorktrees, occupancy: occupancy)
                     body(facts)
                   }
                 }
@@ -112,6 +120,7 @@ extension WorktreeCleanClassifierTests {
     tab=\(f.occupancy != nil) status=\(String(describing: f.status)) op=\(f.operation) \
     submodules=\(String(describing: f.submoduleCommits)) \
     unreferenced=\(String(describing: f.unreferencedCommits)) \
+    inner=\(f.innerWorktrees.count) \
     lock=\(f.lockReason != nil) up=\(f.upstream ?? "nil") track=\(String(describing: f.track)) \
     containment=\(String(describing: f.containment)) openPR=\(f.openPR) \
     closedPR=\(String(describing: f.closedPR))

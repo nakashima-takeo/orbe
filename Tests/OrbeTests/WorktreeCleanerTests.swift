@@ -4,14 +4,15 @@ import XCTest
 @testable import Orbe
 
 final class WorktreeCleanerTests: OrbeTestCase {
-  private var dir: URL!
+  private(set) var dir: URL!
   private var repo: GitRepo!
   private var cleaner: WorktreeCleaner!
 
   override func setUpWithError() throws {
-    dir = TestScratch.caseDir
+    let created = TestScratch.caseDir
       .appendingPathComponent("orbe-cleaner-repo-\(UUID().uuidString)")
-    try TempGitRepo.place(at: dir)
+    try TempGitRepo.place(at: created)
+    dir = URL(fileURLWithPath: String(cString: realpath(created.path, nil)))
     repo = try open()
     cleaner = makeCleaner()
   }
@@ -92,7 +93,7 @@ final class WorktreeCleanerTests: OrbeTestCase {
   private func checkSubmoduleCommitsMadeAfterTheChoice(isLost: Bool) throws {
     let fixture = try TempGitRepo()
     try fixture.addSubmodule("lib")
-    let path = fixture.addWorktree("wt", branch: "topic")
+    let path = String(cString: realpath(fixture.addWorktree("wt", branch: "topic"), nil))
     XCTAssertTrue(
       fixture.git(
         ["-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init"], in: path
@@ -277,7 +278,7 @@ final class WorktreeCleanerTests: OrbeTestCase {
       })
   }
 
-  private struct Worktree {
+  struct Worktree {
     let path: String
     let branch: String
     let head: String
@@ -295,7 +296,7 @@ final class WorktreeCleanerTests: OrbeTestCase {
       occupancy: occupancy)
   }
 
-  private func addWorktree(_ name: String, branch: String) throws -> Worktree {
+  func addWorktree(_ name: String, branch: String) throws -> Worktree {
     let path = dir.appendingPathComponent(name).path
     XCTAssertTrue(git(["worktree", "add", "-q", path, "-b", branch]).isSuccess)
     let head = git(["rev-parse", branch]).stdoutText
@@ -303,7 +304,7 @@ final class WorktreeCleanerTests: OrbeTestCase {
     return Worktree(path: path, branch: branch, head: head)
   }
 
-  private func run(_ requests: [CleanDeleteRequest]) throws -> [String: CleanOutcome] {
+  func run(_ requests: [CleanDeleteRequest]) throws -> [String: CleanOutcome] {
     var outcomes: [String: CleanOutcome] = [:]
     let done = expectation(description: "cleaner.run")
     cleaner.run(requests, token: CleanRunToken()) { progress in
@@ -316,7 +317,7 @@ final class WorktreeCleanerTests: OrbeTestCase {
   }
 
   @discardableResult
-  private func git(_ args: [String]) -> GitRunner.Output {
+  func git(_ args: [String]) -> GitRunner.Output {
     GitRunner.shared.runSync(args, cwd: dir.path)
   }
 
@@ -325,7 +326,7 @@ final class WorktreeCleanerTests: OrbeTestCase {
     GitRunner.shared.runSync(args, cwd: cwd)
   }
 
-  private func write(_ name: String, _ text: String, in cwd: String? = nil) throws {
+  func write(_ name: String, _ text: String, in cwd: String? = nil) throws {
     try text.write(
       toFile: ((cwd ?? dir.path) as NSString).appendingPathComponent(name), atomically: true,
       encoding: .utf8)
