@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 「合成プレビュー」サブパレットの単一入場スナップショット契約——入場後の外部 DB 破損に対し、
-/// 同一入場中の切替では入場時スナップショットを一貫維持し、再入場で信頼・指示層を一括 fail-closed する。
 extension HarnessPromptPreviewSettingsTests {
   private struct CorruptiblePreviewFixture {
     let store: HarnessConfigStore
@@ -80,9 +78,6 @@ extension HarnessPromptPreviewSettingsTests {
     try? fx.store.setInstruction("external-trigger", scope: .global)
   }
 
-  /// 入場後に外部 DB 破損（`store.isAvailable: true -> false`）が起きても、同一入場中の CLI・役割切替は
-  /// `isConfigAvailable == true` と入場時スナップショットを一貫維持し、再入場で `isConfigAvailable == false`
-  /// かつローカル指示・信頼済み共有補完・信頼済みリポジトリ資産を一括 fail-closed する。
   func testPreviewKeepsSingleSnapshotAcrossExternalDbCorruptionAndFailsClosedOnReentry() throws {
     let fx = try makeCorruptibleTrustedFixture(subdir: "preview-corrupt-ssot")
     defer { fx.store.close() }
@@ -99,7 +94,6 @@ extension HarnessPromptPreviewSettingsTests {
     try corruptDatabaseExternally(fx)
     XCTAssertFalse(fx.store.isAvailable, "前提: 外部 DB 破損で store が利用不可になった")
 
-    // 同一入場中の CLI・役割切替は入場時の単一スナップショットを一貫維持する（2 時点混在しない）。
     model.selectAgent(.codex)
     model.selectTarget(.role(fx.repoRoleId))
     XCTAssertTrue(model.isConfigAvailable)
@@ -113,7 +107,6 @@ extension HarnessPromptPreviewSettingsTests {
     XCTAssertTrue(model.preview.text.contains("claude-shared-body"), "信頼済み共有補完も維持する")
     XCTAssertTrue(model.preview.text.contains("REPO_ROLE_BODY"))
 
-    // 再入場では DB 利用不可となり、ローカル指示・信頼済み共有補完・信頼済みリポジトリ資産を一括遮断する。
     let reentered = HarnessPromptPreviewModel(context: fx.context)
     XCTAssertFalse(reentered.isConfigAvailable)
     XCTAssertEqual(reentered.repositoryExtensionsState, .databaseUnavailable)
@@ -129,8 +122,6 @@ extension HarnessPromptPreviewSettingsTests {
     XCTAssertEqual(reentered.preview.roleCount, 1, "ユーザー層役割のみ残る")
   }
 
-  /// 未信頼の `.orbe/` は読まずにその理由を状態で示し、開封時に対象を解決できなかったときは作業ディレクトリから
-  /// 解決し直さずユーザー層だけを読む。
   func testUntrustedAndUnresolvedRepositoryLoadOnlyUserLayer() throws {
     let base = TestScratch.caseDir.appendingPathComponent(
       "preview-orbe-\(UUID().uuidString)", isDirectory: true)

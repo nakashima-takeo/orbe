@@ -4,10 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の並びが描く絵の選べる文と、主の行き先。並びは、選べる文 2 つ（題と説明）と重なる押せる場所を持つ高さ 100 の
-/// 絵だけの区画と、30 行の面（上端 100）。壊れると、概要の題や説明を選んでコピーできない、選んでいる間に打った字が本文に
-/// 入る、本文を押したり入力欄を開いたりしても選択が残る、変更ファイルが 0 の PR で ⌘C が効かない、高さの変わらない
-/// 描き直しで全区画を渡し直す。
 @MainActor
 final class SurfaceStackTextTests: EngineTestCase {
   struct Hosted {
@@ -45,7 +41,6 @@ final class SurfaceStackTextTests: EngineTestCase {
     return Hosted(stack: stack, lead: lead, a: a, board: board)
   }
 
-  /// 絵 `zone` のまとまり `text` の位置 `offset` の点（並びの view の座標）。
   func point(
     _ h: Hosted, in zone: SurfaceZone, _ text: AnyHashable, _ offset: Int, top: CGFloat = 0
   ) throws -> CGPoint {
@@ -91,8 +86,6 @@ final class SurfaceStackTextTests: EngineTestCase {
     view.validateMenuItem(NSMenuItem(title: "", action: selector, keyEquivalent: ""))
   }
 
-  /// 絵の文をドラッグで選ぶと、⌘C はその部分をコピーし、打鍵・入力文脈・スクロールキーは本文へ届かず、キーの行き先の面は
-  /// 焦点の無い姿になる。本文を押すと主は面へ戻り、選択は解けて打鍵できる。
   func testDraggingSelectsPictureTextAndPressingTheBodyReturnsThePrimary() throws {
     let h = try hosted()
     h.stack.keySurface = h.a.surface
@@ -118,7 +111,6 @@ final class SurfaceStackTextTests: EngineTestCase {
     XCTAssertEqual(copyString(h), "let a0 = 0\n", "本文を押せば絵の文の選択が解け、本文のコピーに戻る")
   }
 
-  /// ダブルクリック・⇧クリック・⌘A で選び、メニューはコピーと全選択だけが有効。Esc で選択が解けて本文へ戻る。
   func testSelectAllShiftClickAndEscape() throws {
     let h = try hosted()
     h.stack.keySurface = h.a.surface
@@ -142,8 +134,6 @@ final class SurfaceStackTextTests: EngineTestCase {
     XCTAssertEqual(copyString(h), "let a0 = 0\n", "Esc で絵の文の選択が解け、本文のコピーに戻る")
   }
 
-  /// キーの行き先の面が主を名乗る（同じ主の再設定・入力欄を開く・別面をキーの行き先にする）と、絵の文の選択は解けて
-  /// 主が面へ移る（入力欄へ打鍵できる）。
   func testSurfaceClaimingThePrimaryOrFocusingAFieldReturnsIt() throws {
     let h = try hosted()
     h.stack.keySurface = h.a.surface
@@ -179,7 +169,6 @@ final class SurfaceStackTextTests: EngineTestCase {
     XCTAssertEqual(copyString(h), "let b0 = 0\n")
   }
 
-  /// キーの行き先の面が無い並び（変更ファイル 0 の PR）でも、選んで ⌘C・⌘A・Esc とメニュー判定が働く。
   func testCopyingSelectAllAndEscapeWorkWithoutAKeySurface() throws {
     let h = try hosted(withSurface: false)
     let view = h.stack.place.view
@@ -194,7 +183,6 @@ final class SurfaceStackTextTests: EngineTestCase {
     XCTAssertNil(copyString(h), "Esc で選択が解ける")
   }
 
-  /// 描き直しで選んだまとまりが残れば選択も残り、まとまりが消える・区画が消える・並びを閉じると選択は解ける。
   func testRedrawingOrRemovingDropsTheSelectionWhenTheTextIsGone() throws {
     let h = try hosted()
     h.stack.keySurface = h.a.surface
@@ -220,7 +208,6 @@ final class SurfaceStackTextTests: EngineTestCase {
     XCTAssertNil(copyString(h), "並びを閉じれば選択は解ける")
   }
 
-  /// 選べる文の上だけが焦点を取り I ビームになる（押せる場所と重なる点はボタン優先で焦点を取らない）。見出しの絵の文も選べる。
   func testOnlyPressesOnPictureTextTakeFocusAndHeaderTextIsSelectable() throws {
     let h = try hosted()
     let view = h.stack.place.view
@@ -244,7 +231,6 @@ final class SurfaceStackTextTests: EngineTestCase {
     XCTAssertEqual(copyString(h), "Header")
   }
 
-  /// 選択の地は絵区画に描画され、焦点の有無で描かれる色が変わる。
   func testSelectionDrawsWithFocusedAndUnfocusedColors() throws {
     let h = try hosted()
     let band = { (shot: PixelShot) -> [UInt8] in
@@ -262,8 +248,6 @@ final class SurfaceStackTextTests: EngineTestCase {
     XCTAssertNotEqual(unfocused, plain, "焦点が外れても選択の地自体は残る")
   }
 
-  /// 高さの変わらない絵の描き直しは、絵の材料だけを更新して区画を描画スレッドへ渡し直さず、高さが変われば、その区画だけを
-  /// 渡し直して下の区画の位置を更新する。
   func testRedrawingAPictureOfTheSameHeightKeepsTheSectionList() throws {
     let h = try hosted()
     let before = try h.stack.pixelShot()
@@ -282,7 +266,6 @@ final class SurfaceStackTextTests: EngineTestCase {
     XCTAssertEqual(h.stack.geometry.top(1), 60, accuracy: 0.001, "高さが変われば下の区画の位置が詰まる")
   }
 
-  /// 見出しの選べる文を選んだままスクロールして見出しが近くの区画から外れると、選択が解けて主が面へ戻る。
   func testHeaderTextSelectionDropsWhenHeaderLeavesNearby() throws {
     let h = try hosted()
     let header = HeaderTextZone()
@@ -311,7 +294,6 @@ final class SurfaceStackTextTests: EngineTestCase {
   }
 }
 
-/// 題と説明の 2 つの選べる文と、重なる押せる場所を持つ絵（高さ 100。説明を隠せば高さ 60）。
 @MainActor
 final class TitleZone: SurfaceZone {
   static let title: AnyHashable = "title"

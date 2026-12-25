@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// SQLite の包みが、束縛した値をそのまま読み返させ、失敗したトランザクションを何も残さず終えること。
-///
-/// 壊れると何が起きるか: 文字列の束縛の長さや寿命を取り違えると、日本語を含む保存の中身が黙って欠けたり化けたりする。
-/// 失敗したトランザクションを巻き戻さないと、途中まで書いた行が残り、「DB が通ってからメモリ」に乗る呼び手の
-/// メモリと DB がずれる。
 final class SQLiteDatabaseTests: OrbeTestCase {
   private func openDatabase() throws -> SQLiteDatabase {
     try SQLiteDatabase(url: TestScratch.caseDir.appendingPathComponent("test.sqlite"))
@@ -36,7 +31,6 @@ final class SQLiteDatabaseTests: OrbeTestCase {
     XCTAssertFalse(try select.step(), "行は 1 つだけ")
   }
 
-  /// 先頭 UTF-8 BOM（単独・接頭）が読み戻し時に剥離されず生 UTF-8 のまま保持される。
   func testLeadingUTF8BomRoundTripsUnchanged() throws {
     let db = try openDatabase()
     try db.exec("CREATE TABLE bom (t TEXT)")
@@ -50,7 +44,6 @@ final class SQLiteDatabaseTests: OrbeTestCase {
     }
   }
 
-  /// 本体の途中の文が失敗すると、それより前に書いた行も残らない。
   func testFailingTransactionLeavesNothingWritten() throws {
     let db = try openDatabase()
     try db.exec("CREATE TABLE item (name TEXT UNIQUE)")

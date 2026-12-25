@@ -4,15 +4,10 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 絵の差し込み（載せる側が描いた絵を、本文と同じコマに描く差し込み）——絵を問う幅と高さ・本文と同じ位置への描き方・
-/// 幅や載せる側の中身の変化での問い直し・上端の影と横スクロールバーとの重ね順・点の下の行き先（入力欄・押せる場所・
-/// 選べる文・ほかに当たらない所）・押せる場所のホバーと押下。壊れると、PR のスレッドが本文の行に重なる・ずれて動く・
-/// 幅を変えても高さが絵に合わない・ボタンが効かない。
 @MainActor
 final class SurfaceZonesTests: EngineTestCase {
   let size = CGSize(width: 600, height: 400)
 
-  /// ミニマップを出さない面を窓に載せる（`count` 行）。
   func hostedRows(_ count: Int = 80, long: Bool = false) throws -> Opened {
     let opened = try open(rows(count, width: long ? 400 : 10), size: size, wraps: !long)
     opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
@@ -24,8 +19,6 @@ final class SurfaceZonesTests: EngineTestCase {
     SurfaceRows(insertions: [RowInsertion(line: line, content: .zone(zone))])
   }
 
-  /// 絵の差し込みの高さは、本文の区画の幅で問うた絵の高さで、下の文書の行はその高さだけ下がる。絵の差し込みの箱は
-  /// 並びの y − スクロールの位置に、本文と同じコマに描かれる。
   func testAZoneIsAskedAtTheTextWidthAndDrawnWithTheText() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -47,8 +40,6 @@ final class SurfaceZonesTests: EngineTestCase {
     XCTAssertNotEqual(shot.rgb(x, top - 2.5 * 18 - 1), [255, 0, 0])
   }
 
-  /// 載せる側が描き直すと言えば絵を問い直し、見えている先頭の文書の行より上の絵の差し込みが伸びても、その行の画面上の
-  /// 位置は変わらない。置いていない絵の差し込みは何もしない。
   func testRedrawingAZoneAboveKeepsTheFirstVisibleLine() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -66,9 +57,6 @@ final class SurfaceZonesTests: EngineTestCase {
     XCTAssertEqual(surface.rows.heights, [90], "置いていない絵の差し込みは何もしない")
   }
 
-  /// 塊の中の差し込んだ行を先頭に読んでいる間に、その行と次の文書の行の間の絵の差し込みが外れても、置き直されて高さが
-  /// 変わっても、読んでいる行の画面上の位置は変わらない（PR への push で削除行のスレッドが一度外れる間も、読んでいる削除行が
-  /// ずれない）。
   func testAZoneBelowTheTopInsideABlockKeepsTheReadLine() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -98,8 +86,6 @@ final class SurfaceZonesTests: EngineTestCase {
     XCTAssertEqual(read(), offset, accuracy: 1e-9, "高さの違う絵の差し込みが戻っても u5 は動かない")
   }
 
-  /// 高さが端数（30.3pt）の絵の差し込みが並ぶ 1,000 行の文書で、どの行を先頭に置いても、その上の絵の差し込みの高さを
-  /// 変えた後に先頭に見えている行は同じ（行の上端に置いた位置が、行と y の丸めで上の項目に化けない）。
   func testFractionalZoneHeightsKeepTheFirstVisibleLine() throws {
     let opened = try hostedRows(1_000)
     let surface = opened.surface
@@ -122,7 +108,6 @@ final class SurfaceZonesTests: EngineTestCase {
     XCTAssertEqual(moved, [])
   }
 
-  /// 本文の区画の幅が変われば（窓の幅・行番号の桁）絵を問い直す（折り返しが変わり、高さが合う）。
   func testAZoneIsAskedAgainWhenTheTextWidthChanges() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -140,7 +125,6 @@ final class SurfaceZonesTests: EngineTestCase {
     XCTAssertEqual(thread.widths.last, surface.surfaceLayout.text.width, "桁が増えた幅で問い直す")
   }
 
-  /// 絵の差し込みは上端の影と横スクロールバーの下に描かれる（絵の差し込みのある面でも影は Metal が描く）。
   func testTheTopShadowAndTheHorizontalScrollbarStayAboveZones() throws {
     let opened = try hostedRows(long: true)
     let surface = opened.surface
@@ -156,8 +140,6 @@ final class SurfaceZonesTests: EngineTestCase {
     XCTAssertNotEqual(shot.rgb(x, bar.maxY - 1), [255, 255, 255], "横スクロールバーの縁が絵の差し込みの上に出る")
   }
 
-  /// 点の下の行き先——絵の差し込みの上では、入力欄 → 押せる場所 → 選べる文 → ほかに当たらない所。絵の差し込みの外は
-  /// 本文。ほかに当たらない所の当たりは次の文書の行の行頭で、絵の差し込みの字には当たらない。
   func testPointsOverAZoneTargetFieldsButtonsTextAndSpace() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -189,8 +171,6 @@ final class SurfaceZonesTests: EngineTestCase {
     }
   }
 
-  /// 押せる場所——ポインタが入る・出るを知らせ、押して同じ押せる場所で離せば押下を知らせる（ずらして離せば知らせない）。
-  /// 押下は主を変えない。
   func testButtonsGetHoverAndPress() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -214,7 +194,6 @@ final class SurfaceZonesTests: EngineTestCase {
     XCTAssertEqual(thread.events.count, count, "外で離せば押下でない")
   }
 
-  /// 絵の差し込みの中の座標 `local` の、並びの view の座標。
   func viewPoint(_ surface: MetalTextSurface, _ zone: SurfaceZone, _ local: CGPoint) -> CGPoint {
     let block = surface.rows.block(ofZone: ObjectIdentifier(zone)) ?? 0
     return CGPoint(

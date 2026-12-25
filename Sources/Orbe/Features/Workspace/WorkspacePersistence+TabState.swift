@@ -1,6 +1,5 @@
 import Foundation
 
-/// 1 タブの永続表現。`kind` 必須の 2 形態（端末／ハーネス）と `cwd`・明示タイトル。
 struct TabState: Codable, Equatable {
   enum Kind: String, Codable, Equatable {
     case terminal
@@ -12,7 +11,6 @@ struct TabState: Codable, Equatable {
     case harness(conversationId: UUID)
   }
 
-  /// v4 移行デコード中であることを `TabState.init(from:)` へ伝えるフラグ。
   static let legacyV4UserInfoKey = CodingUserInfoKey(rawValue: "dev.orbe.workspaces.legacyV4")!
 
   var cwd: String
@@ -36,7 +34,6 @@ struct TabState: Codable, Equatable {
     return nil
   }
 
-  /// `CaseIterable` は encode / decode 漏れを検出する seam（`WorkspacePersistenceTests` が全キー往復を見る）。
   enum CodingKeys: String, CodingKey, CaseIterable {
     case kind, cwd, agent, conversationId, explicitTitle
   }

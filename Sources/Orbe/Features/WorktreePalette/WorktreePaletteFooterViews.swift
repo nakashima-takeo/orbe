@@ -1,10 +1,5 @@
 import SwiftUI
 
-// worktree パレットのフッターの部品。busy 表示は一覧と最新化が共有し、↵ の説明は一覧
-// （`PaletteActionLine`）と最新化（`LaunchLine`）で描き方が分かれる。
-
-/// フッターの busy 表示（作成中・最新化中・リモートのブランチの確かめ待ち・Issue・PR のブランチの確かめ待ち）。左端の `↵` を出さず、gh「読み込み中…」行と同語彙の
-/// working スピナ＋muted ラベルのみ。
 struct WorktreePaletteBusyLabel: View {
   let text: String
 
@@ -17,8 +12,6 @@ struct WorktreePaletteBusyLabel: View {
   }
 }
 
-/// 最新化画面のフッターの実行説明。`↵ <target> <前置> <agent> を新しいタブで起動` の骨を 1 つの Text に
-/// 連結して単位で truncate する（狭幅で個々に折り返して崩れるのを防ぐ）。
 struct WorktreePaletteLaunchLine: View {
   let target: String
   let preposition: L10nKey
@@ -39,9 +32,6 @@ struct WorktreePaletteLaunchLine: View {
   }
 }
 
-/// 一覧と掃除が共有するフッター。左に起動先（⇥ で巡回・クリックで選択）、中央に今の画面で ↵（掃除では ⌘↵）が
-/// 何をするか、右に esc。作成中と、預かった作成がリモートのブランチを待つ間と、預かった Issue・PR の行き先が決まるまでは
-/// busy 表示にし、効かない esc と ⇥ を出さない。一覧の失敗は赤。
 struct WorktreePaletteFooter: View {
   @Bindable var model: WorktreePaletteModel
   @Environment(\.localization) private var l10n
@@ -67,7 +57,6 @@ struct WorktreePaletteFooter: View {
     .padding(.vertical, Theme.Space.step)
   }
 
-  /// 起動先のボタン。既定の agent には点の印を付ける。
   private var targets: some View {
     HStack(spacing: 3) {
       Text(l10n.string(.worktreePaletteTargetLabel) + ":")
@@ -162,7 +151,6 @@ struct WorktreePaletteFooter: View {
     }
   }
 
-  /// 選択行の ↵ の説明。
   private func line(_ item: WorktreePaletteItem) -> (
     template: String, slots: [PaletteActionLine.Slot]
   ) {
@@ -212,11 +200,8 @@ struct WorktreePaletteFooter: View {
   }
 }
 
-/// 起動先のボタン（名前の長さ）。選択中は accent の淡塗りと枠。フォーカスは取らない——クリックで入力欄からフォーカスを
-/// 奪わず、キーはいつも入力欄（掃除ではカード）が受ける。
 struct WorktreePaletteTargetButton: View {
   let title: String
-  /// 既定の agent（点の印を付ける）。
   let isDefault: Bool
   let selected: Bool
   let action: () -> Void
@@ -251,7 +236,6 @@ struct WorktreePaletteTargetButton: View {
   }
 }
 
-/// 掃除の実行・失敗分再試行ボタン。`key` は実際にキー操作が効く状態のときだけ渡す。
 private struct WorktreeCleanActionButton: View {
   let key: String?
   let label: String
@@ -263,8 +247,6 @@ private struct WorktreeCleanActionButton: View {
 
   var body: some View {
     Button(action: action) {
-      // ラベルが読める幅に満たないときはキー表記ごと枠全体を畳み、無説明のボタンを残さない。
-      // TruncatingSlot は幅 0 でも子を padding 分の幅で配置するため、ヒット領域を外側 bounds に固定する。
       TruncatingSlot(label) { text in
         surface {
           HStack(spacing: 4) {
@@ -315,7 +297,6 @@ private struct WorktreeCleanActionButton: View {
   }
 }
 
-/// 掃除の削除中の中断ボタン。初回実行中・再試行中を問わず常時押下可能（`clean.cancelRun()` は `.deleting` に閉じた冪等操作）。
 private struct WorktreeCleanCancelButton: View {
   let label: String
   let action: () -> Void

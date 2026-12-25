@@ -6,14 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// ファイル内検索の、欄の外に現れる結果——全一致の地と現在の一致の地、選択から導く件数、閉じた後の
-/// 開き直し、文書を汚さないこと。
-///
-/// 壊れると何が起きるか。一致の地が出ず、選ばれた 1 つ以外どこに一致があるか分からない。現在の一致が他の一致と見分け
-/// られない、本文をクリックしても現在の地が残る。本文をクリックしても件数が前の位置のまま。Esc の後の ⌘F で検索が効かない。
-/// 検索しただけで文書が未保存になり、⌘Z が検索を戻す。
 extension EditorSearchTests {
-  /// 全一致に地が敷かれる（現在でない一致も）。一致の無い行は地のまま。needle が変われば敷き直す。
   func testEveryMatchGetsAGroundAndTextWithoutAMatchDoesNot() throws {
     let hosted = try host("x a b y\nx a b y\nx c d y\n")
     let pane = hosted.pane
@@ -35,8 +28,6 @@ extension EditorSearchTests {
     XCTAssertTrue(PaneProbe.same(try moved.rgb(other.x, y: other.y), ground), "前の needle の地は残らない")
   }
 
-  /// 現在の一致（選択がちょうど一致）は他の一致と違う地で見分けられ、その行全体にも地が付く。選択が一致から外れると
-  /// （本文のクリック）、その一致は他の一致と同じ地に戻り、行の地も消える。
   func testTheCurrentMatchStandsOutUntilTheSelectionLeavesIt() throws {
     let hosted = try host("x a b y\nx a b y\n")
     let pane = hosted.pane
@@ -46,7 +37,6 @@ extension EditorSearchTests {
     catchUp(pane)
     XCTAssertEqual(
       hosted.document.surface.selectedRange, NSRange(location: 2, length: 3), "前提: 1 行目の一致が現在")
-    // 現在の一致（1 行目）と他の一致（2 行目）の組——一致の中の空白のセルと、行の右の空きのセル。
     let pairs = [
       (cellCenter(hosted, line: 1, column: 3), cellCenter(hosted, line: 2, column: 3)),
       (cellCenter(hosted, line: 1, column: 12), cellCenter(hosted, line: 2, column: 12)),
@@ -65,7 +55,6 @@ extension EditorSearchTests {
     XCTAssertEqual(left, [true, true], "外れた一致は他の一致と同じ地に戻り、行の地も消える")
   }
 
-  /// 一致の地は本文に付いてスクロールする——見えていなかった一致も、スクロールで現れればその行に地がある。
   func testTheGroundStaysOnItsMatchWhileTheTextScrolls() throws {
     var source = Array(repeating: "", count: 60)
     source[5] = "x a b y"
@@ -86,8 +75,6 @@ extension EditorSearchTests {
     _ = try probe(pane) { try !PaneProbe.same($0.rgb(scrolled.x, y: scrolled.y), ground) }
   }
 
-  /// 件数の位置は選択から導く——選択がちょうど一致ならその番号、一致でなければ位置は無い（欄は「?/N」）。本文を
-  /// クリックして一致から外れても同じ。Enter はキャレットの先の一致へ進む。
   func testTheCountPositionFollowsTheSelection() throws {
     let hosted = try host("foo bar\nfoo baz\nFOO\n")
     let pane = hosted.pane
@@ -110,7 +97,6 @@ extension EditorSearchTests {
     XCTAssertEqual(hosted.document.surface.selectedRange, NSRange(location: 16, length: 3))
   }
 
-  /// 件数は欄に届く——一致なしは欄の件数が danger（赤）になり、一致が戻れば赤は消える。
   func testNoMatchShowsInTheFieldInDangerAndClearsWhenAMatchReturns() throws {
     let hosted = try host("foo bar\n")
     let pane = hosted.pane
@@ -128,7 +114,6 @@ extension EditorSearchTests {
     let lead =
       Theme.Layout.editorFieldPadLeading + Theme.Layout.editorFieldGlyph
       + Theme.Layout.editorFieldGap
-    /// 欄の矩形（入力の左端から欄の右端）の中に赤い画素があるか（字の縁の有無でなく、件数の字の色を領域で見る）。
     func barHasRed(_ probe: PaneProbe) throws -> Bool {
       let frame = CGRect(
         x: inputFrame.minX, y: pane.barHost.frame.minY,
@@ -148,7 +133,6 @@ extension EditorSearchTests {
     _ = try probe(pane) { try !barHasRed($0) }
   }
 
-  /// Esc で閉じた後の ⌘F は空の needle で開き直り、もう一度同じ文書を検索できる。
   func testReopeningAfterClosingSearchesTheSameDocumentAgain() throws {
     let hosted = try host("one two one\n")
     let pane = hosted.pane
@@ -169,7 +153,6 @@ extension EditorSearchTests {
     XCTAssertEqual(hosted.document.surface.selectedRange, NSRange(location: 4, length: 3))
   }
 
-  /// 一致の地と選択は本文にも undo にも載らない——検索しても未保存にならず、⌘Z が戻すものも無い。
   func testSearchingDoesNotDirtyTheDocumentOrEnterTheUndoHistory() throws {
     let text = "foo bar\nfoo baz\n"
     let hosted = try host(text)

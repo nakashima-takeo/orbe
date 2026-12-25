@@ -1,6 +1,5 @@
 import Foundation
 
-/// Home の画面の tips の文言分冊。`%@` は、文の中のキーの位置。
 extension L10n {
   static let homeTable: [L10nKey: (ja: String, en: String)] = [
     .homeTipLabel: ("Tip", "Tip"),

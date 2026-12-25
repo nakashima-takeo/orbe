@@ -6,10 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// diff——作業ツリー（index の版 ↔ 文書）とステージ済み（HEAD の版 ↔ index の版）の側と並び、片側だけの diff、
-/// 表示できない理由、git と外の書き換えへの追従、インライン / 並列の面。壊れると、diff の削除行が古い版の別の行を指す・
-/// ステージ済みの rename が元のパスの版で比べられない・git add しても diff が古いまま・並列の 2 面が揃わない・大きな
-/// ファイルの離れた変更が 1 つの区間にまとまる・ほかのファイルが次々に変わる間、ステージ済み diff の中身が届かない。
 @MainActor
 final class EditorDiffTests: OrbeTestCase {
   var repo: TempGitRepo!
@@ -22,11 +18,6 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["commit", "-qm", "four lines"]).isSuccess)
   }
 
-  // MARK: - 作業ツリー
-
-  /// 作業ツリー diff は index の版 ↔ 文書。インラインでは削除行が古い側（index の本文）の行を指す差し込みになり、追加の
-  /// 区間に型が付く。新しい側の面は開いている文書と同じ文書の面で、Files の画面でその文書に戻ればコードの見え方に戻る。
-  /// diff は開いている文書の列に入らず、同じ diff をもう一度開いても開き直さない。
   func testAWorkingTreeDiffShowsTheIndexAgainstTheDocument() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\nfive\n")
     let (tab, _) = tab()
@@ -60,8 +51,6 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertEqual(surface.presentation, pane.documentLook.presentation)
   }
 
-  /// diff の間は、ガターなら 1 つの区間にまとめる大きさでも、離れた変更を行ごとに出す。文書の本体へ戻れば、ガターは
-  /// 同じ変更を 1 つの区間にまとめる（打鍵ごとの手間を抑える上限に戻る）。
   func testADiffShowsDistantChangesLineByLineBeyondTheGutterLimit() throws {
     var lines = (0..<(LineDiff.maximumComparedLines + 200)).map { "line \($0)" }
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
@@ -79,7 +68,6 @@ final class EditorDiffTests: OrbeTestCase {
     pumpMain(until: { document.hunksAreCurrent && document.hunks.count == 1 }, "ガターは 1 つの区間")
   }
 
-  /// 中身が届く前に本体（pane）にあった焦点は差分の面の並びへ移り、面ができたときに面がキーの行き先になる。
   func testTheFocusMovesToTheDiffSurfaceWhenItArrives() throws {
     try repo.write("a.txt", "changed\n")
     let (tab, window) = tab()
@@ -94,8 +82,6 @@ final class EditorDiffTests: OrbeTestCase {
       }, "焦点は差分の面の並びへ移り、キーの行き先は面")
   }
 
-  /// 未追跡のファイルは全部の行（改行で終わる本文の末尾の空の行も）が追加、作業ツリーで消したファイルは全部の行が削除になる。
-  /// 版が無い側の面は、エディターの都合で持つ空の行に番号を描かない。
   func testOneSidedWorkingTreeDiffs() throws {
     try repo.write("new.txt", "x\ny\n")
     let (tab, _) = tab()
@@ -113,8 +99,6 @@ final class EditorDiffTests: OrbeTestCase {
       try engine(removed.newSurface).presentation.numbersOwnLines, "存在しない行に番号を描かない")
   }
 
-  /// 先頭の行から始まる最初の変更区間は、文書の先頭から見せる——先頭の行の前に差し込んだ削除行が見えている高さより長く
-  /// ても、その頭が上へ外れない（消したファイルは全部の行がこの形）。
   func testAChangeFromTheFirstLineOpensAtTheTopOfTheDocument() throws {
     let lines = (0..<200).map { "line \($0)" }
     try repo.write("gone.txt", lines.joined(separator: "\n") + "\n")
@@ -135,8 +119,6 @@ final class EditorDiffTests: OrbeTestCase {
     }
   }
 
-  /// ステージ済みの新しいファイル・消したファイルも、版が無い側を 0 行として全部の行が追加・削除になる——存在しない空の行は
-  /// 出ず、並列の無い側は詰め物だけで、番号を描かない。
   func testOneSidedStagedDiffsShowNoLineThatDoesNotExist() throws {
     try repo.write("n.txt", "aaa")
     XCTAssertTrue(repo.git(["add", "n.txt"]).isSuccess)
@@ -164,7 +146,6 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertTrue(try engine(reopened.newSurface).presentation.numbersOwnLines)
   }
 
-  /// バイナリ・シンボリックリンク・追跡中のファイルを置き換えたディレクトリ・競合中は、diff は開き、本体に理由の一文が出る。
   func testUnavailableDiffsShowAReason() throws {
     try Data([0xFF, 0xFE, 0x00, 0x01]).write(to: repo.url("bin.dat"))
     try repo.write("d.txt", "d\n")
@@ -195,10 +176,6 @@ final class EditorDiffTests: OrbeTestCase {
     pumpMain(until: { conflicted.content == .unavailable(.conflicted) }, "競合中")
   }
 
-  // MARK: - ステージ済み
-
-  /// ステージ済み diff は HEAD の版 ↔ index の版で、rename なら古い側は元のパスの HEAD の版。同じパスの作業ツリー diff は
-  /// 別の diff で、開けば Changes の diff が入れ替わる。
   func testAStagedRenameComparesTheOriginalPathsHeadVersion() throws {
     XCTAssertTrue(repo.git(["mv", "a.txt", "b.txt"]).isSuccess)
     try repo.write("b.txt", "one\ntwo\nthree\nfour\nfive\n")
@@ -214,10 +191,6 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertTrue(tab.group.editor.diff(on: .changes) === working)
   }
 
-  // MARK: - 並列
-
-  /// 並列は古い側の面と新しい側の面を左右に並べて相手どうしにし、インラインへ戻せば古い側の面は閉じる。切り替えても
-  /// 見えている先頭の新しい側の行と開いた畳みは保たれ、選んだ見せ方は全部の diff に効く。
   func testSideBySideSharesTheScrollAndSwitchingKeepsTheFirstVisibleLine() throws {
     let lines = (0..<200).map { "line \($0)" }
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
@@ -270,10 +243,6 @@ final class EditorDiffTests: OrbeTestCase {
     pane.diff.map { $0.shownSurfaces.count } ?? 0
   }
 
-  // MARK: - 文書の持ち主
-
-  /// 同じファイルの Files の文書と個別の作業ツリー diff は、読んでいる位置を共有する——diff で読んでいた行が Files でも
-  /// 先頭に出て、Files で読んでいた行が、もう一度出した diff でも先頭に出る。
   func testTheFilesDocumentAndItsDiffShareTheReadingPosition() throws {
     let lines = (0..<80).map { "line \($0)" }
     try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
@@ -307,10 +276,6 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertEqual(surface.viewport.top.line, 50, "Files で読んでいた行が diff でも先頭に出る")
   }
 
-  // MARK: - 永続と現在地
-
-  /// diff は永続に書かない。Changes の画面で diff を出していても、書くのは開いている文書の列と今の文書と選んだ画面。現在地は
-  /// 根だけ。
   func testDiffsAreNotPersistedAndTheLocationIsTheRoot() throws {
     try repo.write("b.txt", "b\n")
     let (tab, _) = tab()

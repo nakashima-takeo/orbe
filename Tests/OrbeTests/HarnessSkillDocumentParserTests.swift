@@ -3,8 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `SKILL.md` の文書枠（`---` 行・改行）と frontmatter の上限、`name`・`description` 検証、他ツール向けキー（入れ子含む）の
-/// 読み飛ばし、読み飛ばし中も止める不正構文を守る。
 final class HarnessSkillDocumentParserTests: OrbeTestCase {
   func testOtherToolKeysIncludingNestedBlocksAreIgnored() {
     let document = """

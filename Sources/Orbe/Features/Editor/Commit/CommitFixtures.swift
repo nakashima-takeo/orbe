@@ -2,9 +2,6 @@
   import AppKit
 
   extension EditorPaneView {
-    /// 本体に出しているコミット一覧が撮影できる姿に揃った（gallery / flow の待ち合わせ）——詳細が確定し、左列の行に読み込み中が
-    /// 残らず、一覧のファイル列が詳細と揃って組み立て待ちが無く、見えている区画の差分を描き終え、先頭の概要の本文を組み終えた。
-    /// 本体がコミット一覧でなければ偽。
     var isShownCommitListSettled: Bool {
       guard let list = diffList, case .commit(let oid, let origin)? = shownDiffList,
         let entry = commitDetails.entries[oid], entry != .loading, !list.preparingScheduled

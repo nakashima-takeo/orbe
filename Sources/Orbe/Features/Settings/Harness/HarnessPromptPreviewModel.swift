@@ -1,8 +1,5 @@
 import Foundation
 
-/// 「合成プレビュー」サブパレットの状態モデル。
-/// 入場時に単一の設定スナップショットと実行用カタログを 1 回だけ取得して保持し、
-/// CLI・役割切替時はその入場スナップショット基準で再合成する（外部変更や DB 状態の再評価は再入場で反映）。
 @MainActor
 @Observable
 final class HarnessPromptPreviewModel {
@@ -38,7 +35,6 @@ final class HarnessPromptPreviewModel {
 
   var isConfigAvailable: Bool { configSnapshot.isAvailable }
 
-  /// 入場時の対象と設定で見た `.orbe/` の状態（実行用カタログへ含めたかの理由）。
   var repositoryExtensionsState: HarnessRepositoryTrustModel.State {
     HarnessRepositoryTrustModel.state(target: catalog.repositoryTarget, config: configSnapshot)
   }

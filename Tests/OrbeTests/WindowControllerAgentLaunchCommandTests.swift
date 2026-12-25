@@ -4,15 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// エージェントのカスタム起動コマンドに対する `WindowController` 各経路の結合検証。
-/// 制御 API（`list_agents` / `config_list` / `config_set` / `resume_agent`）・休眠タブ起床時の最新 WS 設定解決・
-/// worktree パレットのすべてで、PATH 未検出でも対象 workspace の実効カスタム起動コマンドが効き、別 workspace と混線しないことを固定する。
-///
-/// 壊れると何が起きるか: アクティブ WS と別 WS のカスタム設定が混線する、休眠タブ起床時に古い設定や素シェルで起きる、
-/// `resume_agent` が別 WS の既存ライブタブを返せず失敗したり別 WS の `launchCommand` を返す、
-/// PATH 未検出のカスタム設定エージェントで worktree パレットが失敗する。
-///
-/// 重要: 実 NSWindow に SurfaceView を接続するため libghostty ランタイムを起動する（GhosttyKit 必須）。
 final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
   let wsAId = UUID()
   let wsBId = UUID()
@@ -38,8 +29,6 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     return WindowController()
   }
 
-  /// `list_agents` / `config_list` / `config_set` が対象 WS の実効カスタム起動コマンドを解決し、
-  /// `config_set` が前後スペース正規化後の値を返し構文エラー・未知 WS を拒否する。
   func testControlListConfigAndSetResolveCustomAgentPerWorkspace() throws {
     let wc = try launch()
 
@@ -85,8 +74,6 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
       (codexCmd["domain"] as? [String: Any])?["default"] as? String, "codex --no-daemon")
   }
 
-  /// `config_list` が ACP アダプタ 3 キーに端末タブ用でなく ACP 既定コマンドと `string` 型を返し、
-  /// `config_set` が前後 ASCII スペース正規化・workspace 上書き・`/bin/sh -n` 構文違反拒否（`-32602`）を行う。
   func testControlConfigListAndSetExposeHarnessAdapterCommands() throws {
     let wc = try launch()
     let expectedDefaults: [(String, String)] = [
@@ -131,9 +118,6 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     XCTAssertEqual(codexB["value"] as? String, "FOO=1 custom-codex-acp")
   }
 
-  /// `resume_agent` は全 WS 横断で既存ライブタブを先に検出し、アクティブ WS に設定が無くても
-  /// そのライブタブを返し、応答の `workspaceId` と `agent` をそのライブタブ所属 WS の実効設定へ揃える。
-  /// 所属 WS のカスタム解除後（再解決不能）は `path: null`・`launchCommand` なしで返す。
   func testControlResumeAgentReusesLiveTabAcrossWorkspacesWithOwningWorkspaceAgent() throws {
     var wsBOverride = SettingsLayer()
     wsBOverride[SettingKeys.agentCommandClaude] = "WSB=1 claude"
@@ -146,7 +130,6 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     wc.controlReportAgent(
       tab: liveTab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-live"))
 
-    // アクティブ WS A は claude 未設定だが、WS B のライブタブ s-live を再利用し WS B の agent を返す。
     let reused = try wc.controlResumeAgent(
       command: "claude", sessionId: "s-live", workspaceId: nil, cwd: nil
     ).get()
@@ -155,7 +138,6 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     XCTAssertEqual(reused.agent?.customCommand, "WSB=1 claude", "所属 WS B の launchCommand を返す")
     XCTAssertEqual(reused.readyAsOpened, true)
 
-    // WS B のカスタム設定を解除しても、既存ライブタブ再利用は成立し path: null / launchCommand なしで返す。
     _ = try wc.controlConfigSet(
       key: "agent-command-claude", value: NSNull(), scope: "workspace", workspaceId: wsBId
     ).get()
@@ -169,8 +151,6 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     XCTAssertNil(agentDict["launchCommand"])
   }
 
-  /// 復元された休眠タブは、起床前に所属 WS のカスタム起動コマンドを変更すると、
-  /// 起床時点で最新の所属 WS 実効設定（PATH 未検出でも素シェル化せず再開）で起動する。
   func testDormantTabResolvesLatestWorkspaceCustomCommandOnMaterialization() throws {
     var wsAOverride = SettingsLayer()
     wsAOverride[SettingKeys.agentCommandClaude] = "WSA=1 claude"
@@ -188,7 +168,6 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
         for: AgentSession(command: "claude", sessionId: "s-dormant"), customCommand: nil),
       "カスタム起動コマンドが無く PATH でも見つからない CLI は再開できない（素のシェルで開く）")
 
-    // 起床直前に WS B のカスタム起動コマンドを設定する。
     _ = try wc.controlConfigSet(
       key: "agent-command-claude", value: "WSB_LATE=1 my-claude",
       scope: "workspace", workspaceId: wsBId
@@ -202,8 +181,6 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
       "起床時点の所属 WS B の最新設定で再開し、WS A の設定とは混線しない: \(command)")
   }
 
-  /// worktree パレットの起動先（agent と shell の選択肢）は、パレットを開いた時点でアクティブな WS の実効カスタム起動
-  /// コマンドで組む（別 WS の設定は混ざらない）。
   func testWorktreePaletteUsesTheOpenedWorkspaceAgents() throws {
     var wsAOverride = SettingsLayer()
     wsAOverride[SettingKeys.agentCommandAgy] = "WSA=1 agy --dangerously-skip-permissions"

@@ -2,7 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// porcelain v2 の解析とバッジの導出。壊れるとツリーの M / U / A の印が違うファイルに付く。
 final class GitStatusTests: OrbeTestCase {
   private func parse(_ tokens: [String]) -> GitStatus {
     GitStatus.parse(Data((tokens.joined(separator: "\u{0}") + "\u{0}").utf8))
@@ -10,17 +9,14 @@ final class GitStatusTests: OrbeTestCase {
 
   private let zero = String(repeating: "0", count: 40)
 
-  /// `1 XY sub mH mI mW hH hI path`
   private func ordinary(_ xy: String, _ path: String, head: String = "100644") -> String {
     "1 \(xy) N... \(head) 100644 100644 \(zero) \(zero) \(path)"
   }
 
-  /// `2 XY sub mH mI mW hH hI Xscore path`（元パスは次のトークン）
   private func renamed(_ xy: String, _ path: String, head: String = "100644") -> String {
     "2 \(xy) N... \(head) 100644 100644 \(zero) \(zero) R100 \(path)"
   }
 
-  /// `u XY sub m1 m2 m3 mW h1 h2 h3 path`
   private func unmerged(
     _ path: String, xy: String = "UU", m1: String = "100644", m2: String = "100644"
   ) -> String {
@@ -59,8 +55,6 @@ final class GitStatusTests: OrbeTestCase {
     XCTAssertEqual(status.entries.count, 6, "ヘッダ・不正なトークン・空は捨てる")
   }
 
-  /// 新パスか元パスが UTF-8 でない rename の行は捨てる。元パスのトークンは読み飛ばし、次の行として読まない——元パスが
-  /// `? ../sib` の形でも、根の外を指す未追跡の行にならない。
   func testARenameWithANonUTF8PathIsDroppedWithoutReadingItsOriginalAsALine() {
     var data = Data()
     for token in [
@@ -76,8 +70,6 @@ final class GitStatusTests: OrbeTestCase {
     XCTAssertEqual(Array(status.entries.keys), ["after.txt"], "後の行はそのまま読む")
   }
 
-  /// index 側に変化のあるパスは index の版を持ち（ステージした削除・rename の元パスは index に無い）、作業ツリー側だけの
-  /// 変化・未追跡は持たない。XY が同じまま index の中身だけ変わっても、status は別の値になる（行が古い版のまま残らない）。
   func testStagedPathsCarryTheirIndexVersion() {
     let blob = String(repeating: "b", count: 40)
     func line(_ xy: String, _ mode: String, _ object: String, _ path: String) -> String {
@@ -102,8 +94,6 @@ final class GitStatusTests: OrbeTestCase {
     XCTAssertNotEqual(restaged, status)
   }
 
-  /// サブモジュールのままの作業ツリー側の変化は、チェックアウトしたコミットの移動（`git add` でステージできる。中も変わったか
-  /// も持つ）か、中身だけ（ステージできない）かを持つ。作業ツリーで消した・置き換えたサブモジュールと、作業ツリー側に変化の無い行は持たない。
   func testASubmoduleChangedInTheWorkingTreeIsMarkedWithHowItChanged() {
     func submodule(_ xy: String, _ sub: String, _ path: String) -> String {
       "1 \(xy) \(sub) 160000 160000 160000 \(zero) \(zero) \(path)"
@@ -148,8 +138,6 @@ final class GitStatusTests: OrbeTestCase {
     XCTAssertNil(status.badge(of: "clean.txt"))
   }
 
-  /// ブランチのヘッダ: 名前・HEAD・upstream と先行/遅れ。detached と初回コミット前を区別し、upstream が在って
-  /// `branch.ab` が無ければ数は不明（upstream の ref が消えた）。
   func testParsesTheBranchHeaders() {
     XCTAssertEqual(
       parse([
@@ -173,8 +161,6 @@ final class GitStatusTests: OrbeTestCase {
     XCTAssertNil(parse([ordinary(".M", "m.txt")]).branch, "ヘッダの無い出力")
   }
 
-  /// `existsInHead` は porcelain v2 の HEAD 側 mode（`1`/`2` の `mH`、`u` の `m2`）から直接読む。`git add -N`・`DU` 競合・
-  /// 未追跡は false、`AA` 競合（ours あり）や `C.` コピーや `git rm --cached` の `1 D.` と `?` の併合（行順不問）は true。
   func testParsesExistsInHeadFromPorcelainV2Modes() {
     let status = parse([
       ordinary("A.", "added.txt", head: "000000"),
@@ -213,13 +199,10 @@ final class GitStatusTests: OrbeTestCase {
 }
 
 extension GitStatus {
-  /// その相対パスの行（rename・copy なら元パスも。テストの略記）。
   func row(_ path: String) -> Row {
     Row(path: path, originalPath: entries[path]?.originalPath)
   }
 
-  /// 今の status から組んだ「変更」の行のうち `paths` の行を、パネルと同じ口で破棄する中身（テストの略記）。「変更」の行に
-  /// 無いパスがあれば落とす（まだ監視が届いていない status から組むと、黙って何も破棄しない）。
   @MainActor
   func discarding(_ paths: String...) -> GitDiscardContent {
     let files = ScmChanges.build(self).changes.filter { paths.contains($0.path) }

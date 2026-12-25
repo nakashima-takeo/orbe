@@ -1,14 +1,10 @@
 import Markdown
 import SwiftUI
 
-/// 変更内容シート。トーストの「変更内容」と設定の「変更内容」が同じここへ着地する。
-/// ノートは appcast description の Markdown を、その構造（見出し・箇条書き・段落）のまま描く。
 struct UpdateChangesCard: View {
   let state: UpdateState
-  /// カード全体の高さ上限（窓に収める。UpdateChangesOverlay が窓高から算出して渡す）。
   let maxHeight: CGFloat
   @Environment(\.localization) private var l10n
-  /// ノート内容の実測高（ノート部をこれで頭打ちにして内容にハグさせる）。
   @State private var notesContentHeight: CGFloat = 0
 
   var body: some View {
@@ -22,12 +18,9 @@ struct UpdateChangesCard: View {
       .padding(.horizontal, Theme.Space.span)
       .frame(width: 450, alignment: .leading)
     }
-    // 窓に収める上限はここだけが持つ。中の配分は VStack に任せる。
     .frame(maxHeight: maxHeight)
   }
 
-  /// ノート部。長いノートはここだけがスクロールし、見出し・検証済み行・ボタンは常に見える。
-  /// 上の余白はスクロール内容側に持たせ、実測高＝ノート部の占有高に一致させる。
   private func notesScroll(_ markdown: String) -> some View {
     ScrollView {
       UpdateNotesView(markdown: markdown)
@@ -38,14 +31,11 @@ struct UpdateChangesCard: View {
             Color.clear.preference(key: UpdateNotesHeightKey.self, value: geo.size.height)
           })
     }
-    // 内容高までしか伸びない可変高。剛体の見出し・検証済み行・ボタンが先に高さを取り、
-    // 残った分だけがここへ来る——収まれば内容ぴったり、溢れればカードの上限で頭打ちになる。
     .frame(maxHeight: notesContentHeight)
     .scrollIndicators(.automatic)
     .onPreferenceChange(UpdateNotesHeightKey.self) { notesContentHeight = $0 }
   }
 
-  /// 検証済み行＋ボタン行＋脚注。スクロール領域の外に置き、ノートの長さによらず常に見える。
   private var footer: some View {
     VStack(alignment: .leading, spacing: 0) {
       verifiedLine
@@ -92,7 +82,6 @@ struct UpdateChangesCard: View {
     }
   }
 
-  /// 「2026年7月13日 · 13 MB」（日付・サイズは不明分を落として · で結ぶ）。
   private var metaLine: String {
     var parts: [String] = []
     if let date = state.ready?.date {
@@ -108,7 +97,6 @@ struct UpdateChangesCard: View {
     return parts.joined(separator: " · ")
   }
 
-  /// 「✓ Developer ID 署名と公証を検証済み」——更新経路への信頼シグナル。
   private var verifiedLine: some View {
     HStack(spacing: Theme.Space.note) {
       Text("✓").foregroundStyle(Color.theme.success)
@@ -123,7 +111,6 @@ struct UpdateChangesCard: View {
   }
 }
 
-/// ノート内容の実測高（内容ハグ用）。
 private struct UpdateNotesHeightKey: PreferenceKey {
   static let defaultValue: CGFloat = 0
   static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
@@ -131,27 +118,18 @@ private struct UpdateNotesHeightKey: PreferenceKey {
   }
 }
 
-/// appcast description（Markdown）を変更内容シートの描画要素へ写した値型。
-/// Markdown が持つ区別——見出し＝セクション、箇条書き＝項目、それ以外＝段落——だけを保ち、
-/// 意味は入力の内容（見出しの語）からだけ決める（出現順からは何も作らない）。
-/// 描画と分けてあるのは変換結果をテストで見るため。
 struct UpdateNotes: Equatable {
-  /// 要素の由来。Markdown の箇条書き項目か、それ以外の段落か——表示側はこれ以上を足さない。
   enum ElementKind: Equatable {
     case item
     case paragraph
   }
 
-  /// セクションの分類。見出しの語だけで決まり、並び順・個数には依存しない。
-  /// 語彙の出所は release スキルが固定するリリースノートの見出し 3 種（`### 新機能` / `### 改善` / `### 修正`）。
-  /// 規約外の見出し・見出し無しは `.neutral` へ落ちる。意匠（色・マーカー）はここではなく View が持つ。
   enum Category: Equatable {
     case feature
     case improvement
     case fix
     case neutral
 
-    /// 見出し語 → 分類の対応表。表示側がこの語彙を知る唯一の点。
     init(title: String?) {
       switch title?.trimmingCharacters(in: .whitespaces) {
       case "新機能": self = .feature
@@ -162,13 +140,11 @@ struct UpdateNotes: Equatable {
     }
   }
 
-  /// セクション配下の 1 要素。由来と、インライン Markdown を解釈した本文を持つ。
   struct Element: Equatable {
     let kind: ElementKind
     let text: AttributedString
   }
 
-  /// 見出し 1 つとその配下の要素列。見出しより前の要素は title なしのセクションに入る。
   struct Section: Equatable {
     let title: String?
     let category: Category
@@ -177,20 +153,17 @@ struct UpdateNotes: Equatable {
 
   let sections: [Section]
 
-  /// インラインの見た目。コードスパンは背景を敷かず、本文と同じ地の上に等幅で置く。
   private static let inlineStyle = MarkdownInlineStyle(inlineCodeBackground: .clear)
 
   init(markdown: String) {
     var built: [(title: String?, elements: [Element])] = []
     func append(_ kind: ElementKind, _ text: AttributedString) {
-      // 中身のない要素は積まない（マーカーだけの行は項目ではない）。
       guard !String(text.characters).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
         return
       }
       if built.isEmpty { built.append((title: nil, elements: [])) }
       built[built.count - 1].elements.append(Element(kind: kind, text: text))
     }
-    /// 箇条書きを項目へ。入れ子は同じ並びの項目として続ける——階層は持たないが、落としもしない。
     func appendItems(_ list: UnorderedList) {
       for item in list.listItems {
         var text = AttributedString()
@@ -222,8 +195,6 @@ struct UpdateNotes: Equatable {
   }
 }
 
-/// リリースノートの描画。分類が持つ色とマーカーを見出しと項目マーカーが共有し、本文は常に textSecondary。
-/// 分類は見出しの語から決まるので、「修正」しか無いノートでも修正は修正の意匠で描かれる。
 struct UpdateNotesView: View {
   private let notes: UpdateNotes
 
@@ -231,8 +202,6 @@ struct UpdateNotesView: View {
     notes = UpdateNotes(markdown: markdown)
   }
 
-  /// 分類の色（見出しとマーカーが共有する）。新機能=working(青) / 改善=waiting(黄) / 修正=muted、
-  /// 規約外は中立の textPrimary——色数を増やさず「知らない見出し」を素の見出しとして描く。
   private static func accent(_ category: UpdateNotes.Category) -> Color {
     switch category {
     case .feature: Color.theme.stateWorking
@@ -242,7 +211,6 @@ struct UpdateNotesView: View {
     }
   }
 
-  /// 分類のマーカー。増えるもの（新機能・改善）は `＋`、直したもの（修正）は `✓`、中立は `•`。
   private static func marker(_ category: UpdateNotes.Category) -> String {
     switch category {
     case .feature, .improvement: "＋"
@@ -269,9 +237,6 @@ struct UpdateNotesView: View {
                 Text(Self.marker(section.category))
                   .font(Font.theme.body)
                   .foregroundStyle(accent)
-                  // マーカー列は固定幅。`＋`（全角）・`✓`・`•` は字幅が 5pt 以上違うので、
-                  // 素で並べると分類ごとに本文の左端が動く。列を beat で固定して中央に置き、
-                  // 本文の左端をどの分類でも内容左＋span に揃える。
                   .frame(width: Theme.Space.beat)
                 noteText(element.text)
               }
@@ -284,12 +249,9 @@ struct UpdateNotesView: View {
     }
   }
 
-  /// 本文の行送りは design-system §2.3 の `line.body` 1.6。本文フォントの素の行高 15 との差。
   private static let bodyLineSpacing: CGFloat =
     Theme.Typography.body.pointSize * Theme.Typography.lineBody - 15
 
-  /// 上下の余白は行送りの半分——lineSpacing は行と行の間しか広げないので、これを足して初めて
-  /// 1 行の要素も複数行の要素も同じ行ボックスを持ち、要素間の余白（spacing）が素の値のまま効く。
   private func noteText(_ text: AttributedString) -> some View {
     Text(text)
       .font(Font.theme.body)
@@ -300,7 +262,6 @@ struct UpdateNotesView: View {
   }
 }
 
-/// バイト数の表示（"13 MB" / "8.3 MB"）。DL 進捗と変更内容シートが共有する mono 表記の語彙。
 enum UpdateByteText {
   static func string(_ bytes: UInt64) -> String {
     let mb = Double(bytes) / 1_000_000
@@ -308,15 +269,11 @@ enum UpdateByteText {
   }
 }
 
-/// フルウィンドウ overlay。dim scrim ＋ 中央のシート。scrim タップ / Esc / 閉じる＝同じ着地
-/// （閉じても終了時に自動適用——どのボタンを押しても損しない）。↵ は「再起動して更新」。
 struct UpdateChangesOverlay: View {
   @Bindable var model: UpdateState
   @FocusState private var focused: Bool
 
   var body: some View {
-    // 窓高からカードの高さ上限を作る（上下に span の余白を残す）。項目の多いノートはカード内で
-    // スクロールへ回り、シートが窓外へはみ出さない。
     GeometryReader { geo in
       ZStack {
         Scrim(strength: .strong)

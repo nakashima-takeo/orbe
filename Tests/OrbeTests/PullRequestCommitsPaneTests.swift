@@ -5,10 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// PR のコミットタブの結合検証——初回先頭コミット自動展開、複数展開・再クリック畳み・個別⇔一覧往復、
-/// マージ注記・空コミット・未 push 札なし。タブ往復・`v`/`c`・レビューポップアップ・⌘P は `+Navigation`、
-/// タブ切替の焦点退避・間引き破棄は `+Focus`、詳細の共有・タブ復帰の同期・`bounds` 回復は `+Recovery`、
-/// PR 切替・未 fetch 回復は `+Edges`、列から押し出されたコミットと範囲外のコミットは `+Removal`。
 @MainActor
 final class PullRequestCommitsPaneTests: OrbeTestCase {
   @MainActor
@@ -147,8 +143,6 @@ final class PullRequestCommitsPaneTests: OrbeTestCase {
     }
   }
 
-  /// 初回コミットタブ表示で古い順の先頭コミットが自動展開・表示され（未 push 札なし）、
-  /// マージコミットの 1 つ目の親注記・複数展開・空コミットの空カードが正しく出る。
   func testCommitsTabAutoOpensFirstMultiExpandsAndRendersMergeAndEmpty() throws {
     let repo = try TempGitRepo()
     let base = repo.head()
@@ -211,8 +205,6 @@ final class PullRequestCommitsPaneTests: OrbeTestCase {
     )
   }
 
-  /// 表示中コミットの再クリックで子行だけ畳み、見出しパス押下で個別差分へ移り、戻りボタン `<sha> 一覧` で
-  /// 元の位置・折りたたみを保った一覧へ戻る。
   func testReclickCollapsesAndPathToSingleRoundTripsBackToCommitList() throws {
     let repo = try TempGitRepo()
     let base = repo.head()
@@ -236,14 +228,12 @@ final class PullRequestCommitsPaneTests: OrbeTestCase {
       "2 ファイルのコミット一覧が出る")
     let c1List = try XCTUnwrap(hosted.pane.diffList)
 
-    // 同じコミット行の再クリックで子行を畳み、本体一覧と選択は維持する。
     let c1Row = try XCTUnwrap(tree.layout.index[.commit(oid: c1)])
     tree.click(c1Row, in: tree.layout)
     XCTAssertFalse(tree.expanded.contains(c1))
     XCTAssertTrue(hosted.pane.diffList === c1List)
     XCTAssertEqual(tree.selection, .commit(oid: c1))
 
-    // 区画を畳んでから 2 件目の見出しパスを押すと個別へ移り、親が展開され子ファイルが選ばれる。
     let firstKey = c1List.files[0]
     let secondKey = c1List.files[1]
     c1List.setCollapsed(true, of: firstKey)
@@ -255,7 +245,6 @@ final class PullRequestCommitsPaneTests: OrbeTestCase {
     XCTAssertEqual(
       single.headerValue(secondKey)?.navigation, .back(.commit(String(c1.prefix(7)))))
 
-    // 戻りボタン `<sha> 一覧` で保持一覧へ戻り、折りたたみが保たれる。
     try XCTUnwrap(single.header(of: secondKey)).zone(.pressed(DiffHeaderControl.back))
     XCTAssertNil(hosted.pane.diff)
     XCTAssertTrue(hosted.pane.diffList === c1List)

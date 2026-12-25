@@ -3,21 +3,14 @@ import XCTest
 
 @testable import Orbe
 
-/// chrome が先取りするキー（surface へ転送しない操作）を守る。壊れると、ヘルプに載っているのに
-/// 押しても効かないショートカットや、ヘルプに無いまま端末から奪われるキーが生まれる。
 final class KeybindingsTests: OrbeTestCase {
-  /// 矢印キーは specialKey の unicode（charactersIgnoringModifiers）から判定されるため、その文字で生成する。
   private func arrow(_ k: NSEvent.SpecialKey, _ flags: NSEvent.ModifierFlags = .command) -> NSEvent
   {
     .key(String(UnicodeScalar(k.rawValue)!), flags)
   }
 
-  /// 意図してヘルプに載せない従のキー。⌘⇧= は `+` の字として文字を大きくする（同じ命令の ⌘+ の行が載っている）。
   private let unlistedSecondaryKeys: Set = ["⌘⇧="]
 
-  /// ヘルプの各行が名乗る命令と、そのキーを押したときに chrome が先取りする命令は一致する（命令を持たない行のキーは
-  /// 先取りしない）。ヘルプ（人が読む掲載）と Keybindings（キーの振り分け）は別々に書かれた 2 つの正本で、どちらか片方だけを
-  /// 変えると落ちる。
   func testEachHelpRowNamesTheCommandItsKeyTakes() throws {
     for row in HelpCatalog.all.flatMap(\.rows) {
       XCTAssertEqual(
@@ -26,10 +19,6 @@ final class KeybindingsTests: OrbeTestCase {
     }
   }
 
-  /// キーボードのどのキーも、⌘・⌘⇧・⌘⌥ で押して chrome が先取りするなら、そのキーの行がヘルプにある。キーごとと命令ごとの
-  /// 両方で見る。キーごとに見るので、載っている命令に別のキーを足しただけでも落ちる。命令ごとに見るので、物理キーを共有する
-  /// 行（⌘↑・⌘↓）の片方を消したときや、許可一覧のキーをヘルプに無い命令へ振り直したときも落ちる。許可一覧に挙げたキーは、
-  /// 今も先取りしていることまで確かめる（使われなくなった許可を残さない）。
   func testEveryKeyChromeTakesHasAHelpRow() {
     let rows = HelpCatalog.all.flatMap(\.rows)
     let listed = Set(
@@ -57,23 +46,18 @@ final class KeybindingsTests: OrbeTestCase {
       takenActions, Set(rows.compactMap(\.action)), "chrome が先取りするのに、ヘルプに載っていない命令がある")
   }
 
-  /// 端末やエディターに届くべきキーは奪わない。⌘ の無いキー、Opt / Ctrl を併せたキーは奪わない
-  /// （surface 側の super+alt 系の keybind を遮蔽しない）。
   func testKeysOwnedByTheFaceAreNotTaken() {
     XCTAssertNil(Keybindings.chromeAction(for: .key("t", [])))
     XCTAssertNil(Keybindings.chromeAction(for: .key("t", [.control])))
-    // ⌘← / ⌘→ は行頭・行末移動。
     XCTAssertNil(Keybindings.chromeAction(for: arrow(.rightArrow)))
     XCTAssertNil(Keybindings.chromeAction(for: arrow(.leftArrow)))
     XCTAssertNil(Keybindings.chromeAction(for: arrow(.upArrow, [.command, .shift])))
     XCTAssertNil(Keybindings.chromeAction(for: arrow(.downArrow, [.command, .shift])))
-    // 全選択・切り取り・分割など、mac と端末の慣習のキー。
     for chars in ["a", "d"] {
       XCTAssertNil(Keybindings.chromeAction(for: .key(chars)), "⌘\(chars)")
     }
     XCTAssertNil(Keybindings.chromeAction(for: .key("D", [.command, .shift])))
     XCTAssertNil(Keybindings.chromeAction(for: .key("H", [.command, .shift])))
-    // Opt / Ctrl 併用。⌘⌥H は macOS の「ほかを隠す」。
     XCTAssertNil(Keybindings.chromeAction(for: .key("h", [.command, .option])))
     XCTAssertNil(Keybindings.chromeAction(for: .key("e", [.command, .option])))
     XCTAssertNil(Keybindings.chromeAction(for: .key(",", [.command, .option])))
@@ -81,10 +65,6 @@ final class KeybindingsTests: OrbeTestCase {
     XCTAssertNil(Keybindings.chromeAction(for: .key("f", [.command, .control])))
   }
 
-  /// ChromeHostingView は window レベルでタブ非依存 window コマンド（availableWithoutTabs）だけを
-  /// 横取りし、surface 操作系（⌘W closeTab）や content 依存コマンド（⌘R renameTab）は
-  /// 素通しする（0タブでもタブ非依存キーが届き、他は surface 経由 no-op のまま、の切り分けの機構部分）。
-  /// libghostty 非依存（surface を作らず AppShell の SwiftUI ルートだけ構築する）。
   func testChromeHostingViewInterceptsTabIndependentCommandsOnly() {
     let model = AppShellModel(statusModel: StatusRowModel(), content: NSView())
     let view = ChromeHostingView(
@@ -122,16 +102,12 @@ final class KeybindingsTests: OrbeTestCase {
       "⌘R（renameTab・content 依存）は横取りせず subtree へ流す")
   }
 
-  // MARK: - 補助
-
-  /// US 配列で ⇧ を併せたときの文字（記号キー）。
   private static let shiftedSymbols: [String: String] = [
     "`": "~", "1": "!", "2": "@", "3": "#", "4": "$", "5": "%", "6": "^", "7": "&", "8": "*",
     "9": "(", "0": ")", "-": "_", "=": "+", "[": "{", "]": "}", "\\": "|", ";": ":", "'": "\"",
     ",": "<", ".": ">", "/": "?",
   ]
 
-  /// 修飾キーの id（`HelpCatalog` の combo の語彙）と、打鍵のフラグ・表示の記号。
   private struct Modifier {
     let id: String
     let flag: NSEvent.ModifierFlags
@@ -145,7 +121,6 @@ final class KeybindingsTests: OrbeTestCase {
     Modifier(id: "ctrl", flag: .control, symbol: "⌃"),
   ]
 
-  /// 物理キー 1 つ（`HelpCatalog.keyboard` の id）を修飾つきで押したイベント。文字を持たないキーは空。
   private func events(key id: String, _ flags: NSEvent.ModifierFlags) -> [NSEvent] {
     let shift = flags.contains(.shift)
     switch id {
@@ -161,7 +136,6 @@ final class KeybindingsTests: OrbeTestCase {
     }
   }
 
-  /// ヘルプの 1 行を押したイベント。↑ と ↓ は同じ物理キー `ud` を共有するので、表示キーで分ける。修飾だけの行は文字の無い打鍵。
   private func event(for row: HelpCatalog.Row) throws -> NSEvent {
     let flags = modifiers(of: row)
     guard let main = row.combo.first(where: { !HelpCatalog.modifierKeys.contains($0) }) else {
@@ -176,7 +150,6 @@ final class KeybindingsTests: OrbeTestCase {
     NSEvent.ModifierFlags(Self.modifiers.filter { row.combo.contains($0.id) }.map(\.flag))
   }
 
-  /// 物理キー 1 つを修飾つきで書いた表示（`⌘⇧=` など。許可一覧と失敗メッセージに使う）。
   private func label(key id: String, _ flags: NSEvent.ModifierFlags) -> String {
     Self.modifiers.filter { flags.contains($0.flag) }.map(\.symbol).joined() + id
   }

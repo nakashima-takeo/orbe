@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `hooks.json` の 2 層合算・プラグインの順序・ハンドラ単位の隔離・起動コマンドの解決と、統一カタログを読む前の軽量判定を守る。
-///
-/// 壊れると何が起きるか。未信頼リポジトリのスクリプトが Orbe の権限で動く。壊れたハンドラ 1 件で同じファイルの他の
-/// ハンドラまで止まる。実行権限の無いファイルを起動して失敗し続ける。フックの無い利用者でも発火のたびにカタログを読む。
 final class HarnessExtensionCatalogHooksTests: OrbeTestCase {
   typealias Fixture = ExtensionCatalogFixture
 
@@ -105,7 +101,6 @@ final class HarnessExtensionCatalogHooksTests: OrbeTestCase {
       "イベント名の昇順")
   }
 
-  /// venv の `python` のように、リンク名で起動されることを前提とする実行ファイルがある。
   func testRelativeCommandThroughSymlinkKeepsLinkNameInBothLayers() throws {
     for root in [home, orbe] {
       try Fixture.executable(at: root.appendingPathComponent("venv/real/python3"))
@@ -128,7 +123,6 @@ final class HarnessExtensionCatalogHooksTests: OrbeTestCase {
       })
   }
 
-  /// `${PLUGIN_DATA}` は対応しないため、文字のまま渡さず定義ごと除外する。
   func testPluginDataPlaceholderExcludesHandlersAndMCPServers() throws {
     try Fixture.hooks(
       in: home,
@@ -168,7 +162,6 @@ final class HarnessExtensionCatalogHooksTests: OrbeTestCase {
     }
   }
 
-  /// 解決成分の予算が尽きた時点で読み込みを打ち切り、手前のハンドラは残して、後続のハンドラと後続のイベントは読まない。
   func testBudgetExhaustedMidManifestKeepsEarlierHandlers() throws {
     try Fixture.executable(at: home.appendingPathComponent("bin/tool"))
     let dotComponents = 2_000

@@ -1,6 +1,5 @@
 import AppKit
 
-/// アクティブ workspace の選択（タブ・空）を選ぶ命令と巡回、今の状態を画面へ反映する描画、選んでいるものへのフォーカスの戻し。
 extension WindowController {
   func nextTab() {
     guard let selection = store.nextSelection() else { return }
@@ -11,23 +10,15 @@ extension WindowController {
     select(selection)
   }
 
-  /// アクティブ workspace の位置 `index` のタブを選ぶ（タブ行の位置を渡す入口）。範囲外は無視。
   func select(_ index: Int) {
     guard current.tabs.indices.contains(index) else { return }
     select(.tab(current.tabs[index]))
   }
 
-  /// アクティブ workspace の選択を選ぶ（クリック・巡回・新しいタブ・閉じたエージェントを戻す・端末に参照を入力）。
-  /// エディターを閉じて描く——タブは端末で出る。
   func select(_ selection: Workspace.Selection) {
     select(selection, inWorkspaceAt: activeWorkspace)
   }
 
-  /// `index` の workspace で `selection` を選び（前面でなければ、その workspace へ移る）、1 回だけ描く。`inEditor` なら選んだ
-  /// タブをエディターで見せ、そうでなければエディターを閉じる（タブは端末で出る）。workspace・選択・エディターで見せるタブを
-  /// すべて書いてから描く——先に workspace の切替を描くと、移り先ではないタブが一瞬「見ているタブ」になり、その done が消える。
-  /// 動きを付けるのは、同じ workspace で選択が替わらず見せ方だけが変わるときだけ。範囲外の index と、不変条件に反する選択は
-  /// 何もしない。workspace を替えたら、実効設定を反映して保存を予約する。
   func select(
     _ selection: Workspace.Selection, inWorkspaceAt index: Int, inEditor: Bool = false
   ) {
@@ -41,23 +32,13 @@ extension WindowController {
     scheduleSave()
   }
 
-  /// アクティブ workspace の今の状態を画面へ反映する（冪等。状態を変えた経路の終わりに 1 回呼ぶ）。最初に、エディターで見せて
-  /// いるタブが今選んでいるタブでなければ無しにする（見せるタブが替わればエディターは閉じる）。`animated` なら、選んでいる
-  /// タブの連の器へ見せ方を動きつきで写す（同じタブのまま開閉が変わる命令だけが渡す）。選んでいるタブを即時に materialize
-  /// してから content を照合し（`reconcileContent`。見せるものは照合が状態から導く）、フォーカスを見せているものへ戻す。
-  /// 未 materialize の隠れタブは後続 tick へ分割して materialize する（surface 誕生を 1 turn で N 個積まない）。選択を記録し直さない
-  /// ので、選ぶ命令を通らずに見せるものが替わった経路（選んでいたタブの閉鎖の後・workspace のアクティブ化・空の workspace に
-  /// 選ばずにタブを足した後）はこれだけを呼ぶ。選択も見せ方も替わらない経路（選んでいないタブの閉鎖）は呼ばない。
   func renderSelection(animated: Bool = false) {
     let ws = current
     if let shown = editorShownTab, shown !== ws.selectedTab { editorShownTab = nil }
     if animated, let tab = ws.selectedTab {
       tab.group.view.show(facesMode(of: tab.group), animated: true)
     }
-    // 選択が動きうる＝インライン改名の文脈が崩れる。編集中なら畳む（DragSession と同じ「集合/選択が
-    // 変わったら継続は不正」不変条件。blur 自己修復に頼らず SSOT 遷移点で決定的に解除する）。
     if statusModel.editingIndex != nil { endTabRename() }
-    // タブ追加メニューとハーネス補助パレットは開いた時点の workspace・タブ・面に結び付く。替わっていれば閉じる。
     dismissTabAddMenuIfDetached()
     dismissHarnessPalettesIfDetached()
     if let tab = ws.selectedTab { store.recordMaterialization(of: tab, in: ws) }
@@ -72,15 +53,11 @@ extension WindowController {
     syncHomeScreen()
   }
 
-  /// タブ 1 枚を materialize し（休眠チケットの消費と起動指示の確定）、content を照合する。端末はそこで連の器へ差さり、
-  /// 窓に付いた時点で surface が生まれる（冪等に 1 度）。
   func mountTab(_ tab: WorkspaceTab, in ws: Workspace) {
     guard store.recordMaterialization(of: tab, in: ws) else { return }
     reconcileContent()
   }
 
-  /// 未 materialize の隠れ端末タブを後続 runloop tick で 1 枚ずつ materialize する。
-  /// ハーネスタブは選択時にのみ会話 DB へ再結合するため対象外。
   private func scheduleHiddenMounts(for ws: Workspace) {
     guard ws.tabs.contains(where: { !$0.activated && $0.isTerminal }) else { return }
     DispatchQueue.main.async { [weak self, weak ws] in
@@ -91,8 +68,6 @@ extension WindowController {
     }
   }
 
-  /// 見せているものへフォーカスを戻す。前面に overlay がある間は動かさない——キー入力の受け手は overlay で、閉じる側が
-  /// overlay を下ろした後にここを呼び直す。
   func focusSelection() {
     if model.overlay == .none {
       switch presentation {

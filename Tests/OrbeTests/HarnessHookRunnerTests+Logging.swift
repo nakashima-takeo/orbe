@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// フックのアプリログの受け口。どのスレッドからでも書ける。
 final class HookLogRecorder: @unchecked Sendable {
   private let lock = NSLock()
   private var stored: [String] = []
@@ -16,9 +15,6 @@ final class HookLogRecorder: @unchecked Sendable {
   }
 }
 
-/// 裸コマンドの未検出・非ゼロ終了・時間切れ・出力上限超過・不正出力・`deny` の理由をアプリログへ 1 行ずつ残すことを守る。
-///
-/// 壊れると何が起きるか。フックが動かない理由や拒否した理由を、利用者が調べる手段が無くなる。
 extension HarnessHookRunnerTests {
   func testFailuresMalformedOutputAndDenyReasonAreLogged() throws {
     let logs = HookLogRecorder()

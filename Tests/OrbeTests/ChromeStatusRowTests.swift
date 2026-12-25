@@ -4,22 +4,12 @@ import XCTest
 
 @testable import Orbe
 
-/// 常駐 chrome（ネイティブ SwiftUI `StatusRowView` ＋ `StatusRowModel`）の完了条件を検証する。
-///
-/// 条件1: macOS のウィンドウタイトルバーを表示しない。
-/// 条件2: chrome に workspace 名・タブ・アクティブタブの cwd が同居し、タブ 1 枚でも見える。
-///
-/// 描画は SwiftUI なので、行レベルの状態は `WindowController.statusModel`（SSOT）で検証する。
-/// タブの shrink-to-fit は純関数 `StatusTabLayout.widths` を単体検査する。
 final class ChromeStatusRowTests: OrbeTestCase {
 
   override func setUp() {
     super.setUp()
-    // 言語確定済み（returning user）として起動し、初回言語選択 overlay を出さない。
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
   }
-
-  // MARK: - 検査ヘルパ
 
   private func rootHost(_ wc: WindowController) throws -> NSView {
     try XCTUnwrap(wc.window.contentView, "SwiftUI ルートの contentView")
@@ -31,8 +21,6 @@ final class ChromeStatusRowTests: OrbeTestCase {
     for sub in view.subviews { found += findAll(type, in: sub) }
     return found
   }
-
-  // MARK: - 条件1: タイトルバー非表示
 
   func testTitlebarIsNotShown() {
     let wc = WindowController()
@@ -46,15 +34,11 @@ final class ChromeStatusRowTests: OrbeTestCase {
     XCTAssertEqual(content, frame, "フレーム全体がコンテンツ領域＝タイトルバー帯ゼロ")
   }
 
-  // MARK: - 条件2: workspace 名・タブ・cwd が同居し、タブ 1 枚でも常に見える
-
-  /// 起動直後（workspace 1・タブ 1 枚）でも chrome が最上段に高さ付きで存在し、本文と重ならない。
   func testChromeRowIsVisibleEvenWithSingleTab() throws {
     let wc = WindowController()
     let host = try rootHost(wc)
     host.layoutSubtreeIfNeeded()
 
-    // chrome はターミナル本文（SurfaceView）より上に位置し、重ならない。本文は chrome の真下から始まる。
     let surface = try XCTUnwrap(findAll(SurfaceView.self, in: host).first, "アクティブタブの surface")
     let surfaceInHost = surface.convert(surface.bounds, to: host)
     let contentTop = Chrome.barHeight
@@ -62,28 +46,23 @@ final class ChromeStatusRowTests: OrbeTestCase {
     let surfaceTop = host.isFlipped ? surfaceInHost.minY : surfaceInHost.maxY
     XCTAssertEqual(surfaceTop, expectedTop, accuracy: 1, "本文は chrome の真下から始まる＝chrome は常時占有")
 
-    // タブ 1 枚でも 1 タブぶんのタイトルが chrome 状態に出る。
-    wc.flushChrome()  // chrome は coalesce 済み——同期読み前に最終状態を確定させる
+    wc.flushChrome()
     XCTAssertEqual(wc.statusModel.strip.count, 1, "タブ 1 枚でもタブが 1 つ見える")
   }
 
-  /// workspace 名・各タブのタイトル・cwd が同じ chrome（statusModel）に同居する。
   func testWorkspaceNameTabsAndCwdCohabitTheRow() throws {
     let wc = WindowController()
     let host = try rootHost(wc)
 
-    wc.flushChrome()  // chrome は coalesce 済み——同期読み前に最終状態を確定させる
+    wc.flushChrome()
     XCTAssertEqual(wc.statusModel.workspace, "default", "workspace 名が chrome に出る")
 
-    // アクティブタブの surface が cwd を報告すると、chrome 行に実 cwd が 1 箇所だけ出る（OSC 7 経路）。
     let surface = try XCTUnwrap(findAll(SurfaceView.self, in: host).first, "アクティブタブの surface")
     surface.currentPwd = "/private/var/orbe-cwd-probe"
     wc.flushChrome()
     XCTAssertEqual(
       wc.statusModel.location, [.dim("/private/var/orbe-cwd-probe")], "cwd は chrome 行に 1 箇所だけ出る")
 
-    // タブタイトルは ③ 派生で cwd の fish 圧縮名になる（root 外＝home 外なので絶対 compact）。
-    // 行の実 cwd（フルパス）とは別表現＝同じ文字列の埋め込みではない。
     XCTAssertEqual(
       wc.statusModel.strip.titles.first, "/p/v/orbe-cwd-probe",
       "タブタイトルは cwd の派生圧縮名: \(wc.statusModel.strip.titles)")
@@ -92,7 +71,6 @@ final class ChromeStatusRowTests: OrbeTestCase {
       "タブタイトルは行の実 cwd フルパスとは別表現")
   }
 
-  /// workspace 切替で chrome の workspace 名も追従する。
   func testRowWorkspaceNameFollowsActiveWorkspace() throws {
     let wc = WindowController()
     wc.createWorkspace(name: "infra", rootPath: "/tmp/ws-infra")
@@ -104,9 +82,6 @@ final class ChromeStatusRowTests: OrbeTestCase {
     XCTAssertEqual(wc.statusModel.workspace, "default", "戻すと default が chrome に出る")
   }
 
-  // MARK: - 横断エージェント状態ロールアップ
-
-  /// workspace が activated でも、未起床 sibling タブの注入状態をタブグリフや横断集計へ漏らさない。
   func testMixedWorkspaceGlyphsAndRollupGateEachTabIndependently() throws {
     let tab = TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)
     WorkspacePersistence.save(
@@ -131,24 +106,19 @@ final class ChromeStatusRowTests: OrbeTestCase {
     XCTAssertEqual(wc.statusModel.rollup.map(\.count), [1])
   }
 
-  // MARK: - タブ shrink-to-fit（純関数）
-
   private let gap = Chrome.tabGap
   private let trailing = Chrome.tabHeight
   private let minW = Chrome.tabMinWidth
 
-  /// 全タブ単独（セグメント化なし）の幅計算。
   private func widths(_ naturals: [CGFloat], available: CGFloat) -> [CGFloat] {
     StatusTabLayout.widths(
       naturals: naturals, segments: StatusTabLayout.singletons(count: naturals.count),
       available: available, accessories: .init(plusSegment: nil, trailingWidth: trailing))
   }
 
-  /// 溢れ（比例縮小）: 全タブが自然幅に比例して縮み、短いタブも縮む（CSS flex shrink と同じ）。
-  /// 床に達したタブは凍結され、残りへ再配分されて合計はちょうど room に収まる。
   func testOverflowShrinksProportionallyAndRedistributes() {
     let naturals: [CGFloat] = [100, 50, 100, 50]
-    let available: CGFloat = 260  // 自然幅の合計 300 が room を超える幅
+    let available: CGFloat = 260
     let widths = widths(naturals, available: available)
     let room = available - gap * 4 - trailing
     XCTAssertEqual(widths.reduce(0, +), room, accuracy: 0.5, "床に達しない限り合計は room に一致")
@@ -156,8 +126,6 @@ final class ChromeStatusRowTests: OrbeTestCase {
     XCTAssertGreaterThan(widths[0], widths[1], "縮小後も自然幅の大小関係を保つ")
   }
 
-  /// 多数タブ（狭い）: 各タブは最小幅まで縮み、最小幅でも収まらなければ合計が available を超えて
-  /// 横スクロールが成立する。
   func testManyTabsShrinkToMinWidth() {
     let naturals = Array(repeating: CGFloat(120), count: 8)
     let widths = widths(naturals, available: 300)

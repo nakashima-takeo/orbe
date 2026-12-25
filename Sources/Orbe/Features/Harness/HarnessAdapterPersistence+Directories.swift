@@ -281,7 +281,6 @@ extension HarnessAdapterPersistence {
     throw HarnessAdapterError.ioFailure("\(label) の確認が並行更新により確定できませんでした")
   }
 
-  /// 並行する退避→再作成を表記不一致・解決不能と区別するため、`fd` を閉じる前に inode を照合する。
   private static func verifyOpenedFDExactName(
     fd: Int32,
     parentFD: Int32,

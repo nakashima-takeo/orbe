@@ -1,18 +1,14 @@
 import Foundation
 
-/// 確定ターンメタ・表示列・ライブ状態・配下の問い合わせから発言ジャンプバーのターン一覧を単一経路で組む純関数群。
 enum HarnessTurnSpineBuilder {
-  /// 表示中セッションのライブ状態。
   struct LiveContext {
     let isLive: Bool
     let sessionId: String
     let sessions: [HarnessStreamSessionSummary]
     let inquiries: [HarnessInquiry]
-    /// 進行中出力（実行中ツール・進行中回答）があるか。
     let hasPendingItems: Bool
   }
 
-  /// 表示列から集計するターン単位の作業統計。
   struct TurnStats: Equatable {
     var workStepCount = 0
     var diffAdded = 0
@@ -78,7 +74,6 @@ enum HarnessTurnSpineBuilder {
     return stats
   }
 
-  /// 発言ジャンプバーのターン重み集計用ブロック数（リスト・引用の内部を再帰合算する）。
   private static func weightBlockCount(_ block: HarnessMarkdownBlock) -> Int {
     switch block {
     case .heading, .paragraph, .codeBlock, .table, .thematicBreak:
@@ -94,7 +89,6 @@ enum HarnessTurnSpineBuilder {
     }
   }
 
-  /// 離散ターン重み。ストリーミング中の 1 文字変化では揺れない段階値だけで決める。
   static func weight(_ stats: TurnStats) -> Double {
     let stepScore = min(1.2, Double(stats.workStepCount) * 0.25)
     let structuralScore = min(0.4, Double(stats.structuralLogCount) * 0.15)
@@ -148,7 +142,6 @@ enum HarnessTurnSpineBuilder {
     }
   }
 
-  /// ライブ中の最終ターンの確認待ち・稼働中判定（既存の `isWaitingInput` / `isWorkingState` 2 軸に揃える）。
   private static func liveStatus(
     record: HarnessStreamEntryMapper.CommittedTurnRecord,
     current: HarnessStreamSessionSummary?,
@@ -174,7 +167,6 @@ enum HarnessTurnSpineBuilder {
     }
   }
 
-  /// 表示中セッション自身と、その子孫セッションに属する問い合わせの件数。
   private static func scopedInquiryCount(live: LiveContext) -> Int {
     guard !live.inquiries.isEmpty else { return 0 }
     let parentById = Dictionary(
@@ -190,8 +182,6 @@ enum HarnessTurnSpineBuilder {
     }.count
   }
 
-  /// 現在ターンの解決。ジャンプ直後 → 実測下端到達 → 最上可視ターン → 未計測時のフォールバックの順。
-  /// `topVisibleTurnIndex` は最上可視アイテムのターン番号（最初の発言より前は 0、可視アイテムなしは nil）。
   static func resolveActiveTurnIndex(
     turnCount: Int,
     lastJumpedTurnIndex: Int?,

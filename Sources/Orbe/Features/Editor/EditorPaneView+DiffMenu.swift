@@ -1,11 +1,8 @@
 import AppKit
 import OrbeEditorCore
 
-/// 差分の本文と、差分のファイルの見出しの右クリックのメニュー（PR の画面の差分は持たない）。
 extension EditorPaneView {
-  // MARK: - 本文
 
-  /// 差分の面 `surface` の本文のメニュー（PR の画面の差分なら nil）。
   func diffBodyMenu(_ pressed: SurfaceMenuTarget.Body, on surface: any TextSurface) -> NSMenu? {
     guard let list = diffList, let diff = list.diff(on: surface) else { return nil }
     if diff.id.kind.screen == .pullRequest { return nil }
@@ -34,7 +31,6 @@ extension EditorPaneView {
     ])
   }
 
-  /// カットとペーストは、編集できる面で、差し込んだ行の上でないときに出す。
   private func diffEditItems(
     _ pressed: SurfaceMenuTarget.Body, _ target: DiffMenuTarget?, isEditable: Bool
   ) -> [ActionMenu.Item] {
@@ -55,7 +51,6 @@ extension EditorPaneView {
     ]
   }
 
-  /// 部分操作の項目。対象と期待値は、項目を組む時点で決める。
   private func partialItems(
     _ operation: DiffStageAction.Operation, of target: DiffMenuTarget, _ key: EditorDiff.Key,
     in list: EditorDiffList
@@ -83,9 +78,6 @@ extension EditorPaneView {
     return L10n.format(key, language, count)
   }
 
-  // MARK: - 見出し
-
-  /// 差分のファイル `key` の見出しのメニュー（PR の画面の差分なら nil）。「ファイルを開く」は、見出しのボタンと同じ経路で開く。
   func diffHeaderMenu(_ key: EditorDiff.Key, in list: EditorDiffList) -> NSMenu? {
     if key.kind.screen == .pullRequest { return nil }
     let path = key.path

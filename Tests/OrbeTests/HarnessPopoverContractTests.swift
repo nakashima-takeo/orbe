@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// カード直結ポップオーバーまわりの純粋な契約——Usage の閾値と整形、`<model> (<cli>)` の表記の部品、
-/// ポップオーバーの配置計算、`⌘M` の判定、親ハンドオフ境界線の投影、切替失敗の一時バナー——を守る。
-///
-/// 壊れると何が起きるか。使用率に余裕があるのに警告色で出る、バーが使用率と逆向きに伸びる、ポップオーバーが
-/// カードからずれて窓外へはみ出す、
-/// `⌘M` が他のキーで誤発火する、境界線に生のパスや不正な表記が出る、閉じた後の切替失敗が利用者に届かない。
 @MainActor
 final class HarnessPopoverContractTests: OrbeTestCase {
   private let now = Date(timeIntervalSince1970: 1_780_000_000)
@@ -22,8 +16,6 @@ final class HarnessPopoverContractTests: OrbeTestCase {
       status: status)!
   }
 
-  /// しきい値を越えたときだけ色を付け（コンテキストは 70% / 90%、プランは使用率 80% / 95%・退避しきい値と CLI の警告・超過状態）、
-  /// 枠名を UI 言語に依らず `5h` / `7d` とし、トークン・コスト・リセット残り時間をロケール非依存で整形する。
   func testUsageTonesAndFormatting() {
     typealias Usage = HarnessUsagePresentation
     XCTAssertEqual(
@@ -56,7 +48,6 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     XCTAssertNil(reset(-1), "失効済みのリセット時刻は出さない")
   }
 
-  /// 複数プールは指定モデルの代表プールを先頭に、残りを元の順で並べる。
   func testOrderedActivePoolsPutsPrimaryFirst() {
     let pools = DesignSceneFixtures.harnessPreviewQuotaPools(tight: false)[.agy] ?? []
     let quota = HarnessCLIQuota(
@@ -70,8 +61,6 @@ final class HarnessPopoverContractTests: OrbeTestCase {
       ).map(\.id), ["claude", "gemini"])
   }
 
-  /// 基本の枠グループは ID の規則で CLI 名の行へ置き、ラベルの無い枠グループが複数あっても残りをすべて小見出しの行
-  /// （温存トグル付き）で並べ、現在の利用枠に無い温存中の枠グループも行を残す。
   func testUsagePoolLayoutListsEveryUnlabeledPoolWithReserveToggle() {
     let pools = [
       HarnessQuotaPool(
@@ -99,8 +88,6 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     XCTAssertEqual(layout.subheads.map { $0.pool?.id }, ["gpt-5.4", "gpt-5.3-codex", nil])
   }
 
-  /// 表示用の `<cli>-` 接頭辞除去（大小無視・除去後空維持・ハイフンなし維持・別 CLI 非除去・制御文字無害化・
-  /// `nil`/空・上限切り詰め）と、それを共有する `<model> (<cli>)` の部品生成を守る。
   func testModelPairParts() {
     XCTAssertEqual(
       HarnessModelPairParts.displayModelName(kind: .claude, model: "claude-opus-4-7"), "opus-4-7")
@@ -144,8 +131,6 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     XCTAssertEqual(plain(.codex, "gpt\u{202E}-5"), "gpt-5 (codex)")
   }
 
-  /// モデル・承認ポリシー・セッション・Stash はトリガー左端に揃えてカード内へ収め、Usage はカード右端に揃える。上向きは下端をカード直上に、
-  /// 下向きは上端をカード直下に置き、高さの上限は窓の余白から決める。
   func testPopoverLayoutAnchorsToCardAndClampsInside() {
     let windowSize = CGSize(width: 920, height: 680)
     let card = CGRect(x: 90, y: 520, width: 740, height: 120)
@@ -189,7 +174,6 @@ final class HarnessPopoverContractTests: OrbeTestCase {
       below.maxHeight, windowSize.height - Theme.Layout.harnessPopoverWindowInset - below.frameMinY)
   }
 
-  /// Stash は、カードの上の余白が足りないときだけ、最小の高さに足りない分を下端の側で補ってカードへ重なる。
   func testStashPopoverKeepsMinimumHeightByOverlappingCard() {
     let minHeight = Theme.Layout.harnessPopoverStashMinHeight
     let windowSize = CGSize(width: 920, height: 480)
@@ -210,7 +194,6 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     XCTAssertGreaterThan(roomy.maxHeight, minHeight)
   }
 
-  /// カードが最小幅より狭い窓でもポップオーバーは窓の内側に収まり、アンカー未取得時の仮置きも下部中央から窓内に開く。
   func testPopoverLayoutStaysInsideNarrowWindowAndFallsBackToBottomCenter() {
     let inset = Theme.Layout.harnessPopoverWindowInset
     let narrow = CGSize(width: 260, height: 400)
@@ -239,7 +222,6 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     XCTAssertLessThanOrEqual(frame.edgeY, fallback.card.minY)
   }
 
-  /// `⌘M` は文字 `m`、または文字の無い入力源での仮想キー 46 で判定し、他の修飾や他のキーは扱わない。
   func testCommandMKeyEquivalent() throws {
     func event(_ chars: String, _ flags: NSEvent.ModifierFlags, keyCode: UInt16 = 46) throws
       -> NSEvent
@@ -261,8 +243,6 @@ final class HarnessPopoverContractTests: OrbeTestCase {
       Key.keyEquivalent(for: try event(",", .command)), "仮想キー 46 が別の文字になる配列（AZERTY の `,`）では扱わない")
   }
 
-  /// モデルポップオーバー専用のキー分類は `⌘M` を閉鎖、`⌘R`（文字または空文字の物理キー 15）を候補取得へ割り当て、
-  /// 余分な修飾・別文字写像を拒否する。通常画面の `HarnessStreamKeyAction` は `⌘R` を拾わない。
   func testModelPopoverKeyActionHandlesCommandMAndCommandRWithoutLeakingToStream() throws {
     func event(_ chars: String, _ flags: NSEvent.ModifierFlags, keyCode: UInt16 = 15) throws
       -> NSEvent
@@ -294,8 +274,6 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     XCTAssertNil(HarnessStreamKeyAction.keyEquivalent(for: try event("", .command)))
   }
 
-  /// 親ハンドオフは境界線 1 行へ投影し、旧・新の `<model> (<cli>)`、要約の件数、開ける子だけを示す。
-  /// 展開状態は個別クリックと `⌃O` の全展開の双方で切り替わる。
   func testParentHandoffDividerProjectionAndExpansion() throws {
     let model = DesignSceneFixtures.harnessHandoffStreamModel()
     let found: [(String, HarnessParentHandoffItem)] = model.displayedItems.compactMap {
@@ -320,7 +298,6 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     XCTAssertFalse(model.isLogExpanded(id), "⌃O の全折りたたみで境界線も畳む")
   }
 
-  /// 閉じた後に届いた切替失敗は無害化して一時バナーに出し、閉じる操作で消える。
   func testTransientHandoffErrorBanner() throws {
     let model = DesignSceneFixtures.harnessUsageStreamModel()
     XCTAssertNil(model.transientHandoffBanner)

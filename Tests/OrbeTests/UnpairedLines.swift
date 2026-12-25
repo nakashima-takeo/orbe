@@ -2,7 +2,6 @@ import OrbeEditorCore
 
 @testable import Orbe
 
-/// 対の無い行の対応で組む省略形——区間の並べ方と位置だけを確かめるテストが、区間の列から直に組む。
 extension LayeredCorrespondence {
   init(unpaired segments: [DiffLayers.Segment]) {
     var (staged, unstaged) = ([LineHunk](), [LineHunk]())

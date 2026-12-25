@@ -2,9 +2,7 @@ import Foundation
 
 @testable import Orbe
 
-/// ログからファイルを開く「開く ›」の撮影用フィクスチャ。
 extension DesignSceneFixtures {
-  /// 実在するファイル・実在しないファイル・コマンド実行・検索が混ざる会話。まとめ行と CLI 切替は展開済み。
   static func harnessOpenFileModel() -> HarnessStreamModel {
     let cwd = "/Users/demo/github/orbe"
     let existing: Set<String> = [

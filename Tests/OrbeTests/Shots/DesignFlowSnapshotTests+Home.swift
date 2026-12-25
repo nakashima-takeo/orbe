@@ -7,7 +7,6 @@ import XCTest
 extension DesignFlowSnapshotTests {
   static let homeWindowSize = NSSize(width: 1120, height: 720)
 
-  /// Home の画面を見せている窓の chrome。`tabs` は固定セルの右に並ぶ会話。
   static func homeStatus(tabs: [String] = []) -> StatusRowModel {
     let status = StatusRowModel()
     status.workspace = "Home"
@@ -21,7 +20,6 @@ extension DesignFlowSnapshotTests {
     return status
   }
 
-  /// Home の固定のタブの画面。場所は git の外の専用フォルダ。
   static func homeStream(
     _ base: HarnessStreamModel? = nil, tip: HomeTip = .waitingAgents
   ) -> HarnessStreamModel {
@@ -55,8 +53,6 @@ extension DesignFlowSnapshotTests {
       fontResolver: ChromeFontResolver(), localization: localization)
   }
 
-  /// Home: 会話が 1 つも無い Home の画面 → 会話が並んだタブ行 → 一覧（最上段が Home 行（タブが無く減光）、2 段目が
-  /// default、以下他）と、行ごとに出し分ける詳細メニュー（Home 行は改名だけ・通常行は改名／ディレクトリ／削除）を撮る。
   func testWorkspaceHome() throws {
     let localization = LocalizationStore(language: .ja)
     let workspace = WorkspacePaletteModel(localization: localization)
@@ -100,7 +96,7 @@ extension DesignFlowSnapshotTests {
         (
           "home_submenu",
           {
-            workspace.render.selected = 0  // Home 行へ
+            workspace.render.selected = 0
             _ = workspace.render.onRight()
           }
         ),
@@ -108,14 +104,13 @@ extension DesignFlowSnapshotTests {
         (
           "regular_submenu",
           {
-            workspace.render.selected = 1  // default 行へ
+            workspace.render.selected = 1
             _ = workspace.render.onRight()
           }
         ),
       ])
   }
 
-  /// tips: 日英・レア・折り返し・始められない理由の知らせが出ている間の画面と、全文の一覧を撮る。
   func testHomeTips() throws {
     let stage = HomeTipsStage()
     try flow(
@@ -165,7 +160,6 @@ private final class HomeTipsStage {
       .environment(\.localization, LocalizationStore(language: language)))
   }
 
-  /// 全 CLI 未導入で始められなかった Home。
   static func failedModel() -> HarnessStreamModel {
     let failed = DesignSceneFixtures.harnessFreshConnectFailedModel()
     return HarnessStreamModel.preview(

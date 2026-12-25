@@ -4,18 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessHub` の u9 公開状態契約——`modelSwitchBlocker` 4 分類、中断専用述語
-/// `hasRunningTurn`（子単独稼働を含み、非ターン質問待ち・静止膠着を除外）、および
-/// 待機中限定 `queuedHumanInputs`（アイドル送信・`.childDone` 混在を除外）を守る。
-///
-/// 壊れると何が起きるか。確認ドックや静止膠着中にキーボード中断が誤爆する、
-/// 子単独稼働中に中断できなくなる、アイドル送信や子報告ごとに送信待ち帯が誤表示される。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// `modelSwitchBlocker` の状態分類、`hasRunningTurn`（子単独稼働を含み非ターン質問待ち・
-  /// 膠着を除外）、`queuedHumanInputs`（アイドル送信と `.childDone` を除外）、および
-  /// 稼働中＋待機入力ありからの `prepareShutdown()` 同期遷移を守る。
   func testModelSwitchBlockerHasRunningTurnAndQueuedHumanInputsContracts() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
@@ -25,7 +16,6 @@ extension HarnessEngineTests {
     let hub = try HarnessHub.makeNew(Support.makeOptions(contextProvider: provider))
     defer { Support.shutdown(hub) }
 
-    // 1. 未接続（makeNew 直後）
     XCTAssertEqual(hub.modelSwitchBlocker, .notReady)
     XCTAssertFalse(hub.hasRunningTurn)
     XCTAssertEqual(hub.queuedHumanInputs, [])
@@ -35,7 +25,6 @@ extension HarnessEngineTests {
     XCTAssertFalse(hub.hasRunningTurn)
     XCTAssertEqual(hub.queuedHumanInputs, [])
 
-    // 2. アイドル通常送信の同期直後: queuedHumanInputs は明滅しない（対: hasRunningTurn / .turnActive は同期に立つ）。
     hub.submitHuman("!say quick-turn")
     XCTAssertEqual(hub.queuedHumanInputs, [], "アイドル通常送信の同期直後は送信待ち帯を出さない")
     XCTAssertTrue(hub.hasRunningTurn, "投入同期直後は hasStartingInbox により稼働中扱い")
@@ -47,7 +36,6 @@ extension HarnessEngineTests {
     try verifyChildOnlyRunningAndQueuedHumanInputs(hub: hub)
     try verifyNonTurnWaitingAndDeadlockExcludeHasRunningTurn(hub: hub)
 
-    // 5. 稼働中＋待機入力ありからの閉鎖同期遷移（対照状態から closing へ落ちることを検証）。
     hub.submitHuman("!permission gate-before-close")
     _ = try Support.waitForPermission(in: hub, title: "gate-before-close", sessionId: "s1")
     hub.submitHuman("!say queued-before-close")
@@ -61,10 +49,7 @@ extension HarnessEngineTests {
     XCTAssertEqual(hub.queuedHumanInputs, [])
   }
 
-  // MARK: - Helpers
-
   private func verifyChildOnlyRunningAndQueuedHumanInputs(hub: HarnessHub) throws {
-    // 親ターン終了後に子セッションのみ稼働中: modelSwitchBlocker == nil でも hasRunningTurn == true。
     let s1Outcomes = Support.outcomeCount(in: hub, sessionId: "s1")
     hub.submitHuman(
       try Support.toolLine(
@@ -81,7 +66,6 @@ extension HarnessEngineTests {
     XCTAssertTrue(hub.hasRunningTurn)
     XCTAssertEqual(hub.modelSwitchBlocker, .turnActive)
 
-    // 親ターン進行中に子を完了させて .childDone を親受信箱へ混在させても queuedHumanInputs から除外される。
     try hub.answer(inquiryId: gateS2.id, with: .permission(optionId: "allow"))
     Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 1)
     hub.submitHuman("!say queued-plain")
@@ -102,7 +86,6 @@ extension HarnessEngineTests {
   }
 
   private func verifyNonTurnWaitingAndDeadlockExcludeHasRunningTurn(hub: HarnessHub) throws {
-    // 非ターン質問待ち（AskUserQuestion 完了後の .waitingUser）: hasActiveOrWaitingWork は true だが hasRunningTurn は false。
     let askUser = try Support.toolLine(
       "AskUserQuestion",
       [
@@ -126,7 +109,6 @@ extension HarnessEngineTests {
     Support.waitForOutcomes(in: hub, atLeast: outcomesBeforeAnswer + 1)
     pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout)
 
-    // 静止した親待ち膠着: deadlockedChildIds 非空・hasActiveOrWaitingWork == true でも hasRunningTurn == false。
     let s1Outcomes = Support.outcomeCount(in: hub, sessionId: "s1")
     let askParent = try Support.toolLine("AskParent", ["question": "help"])
     hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": askParent]))
@@ -141,8 +123,6 @@ extension HarnessEngineTests {
     XCTAssertFalse(hub.hasRunningTurn, "静止した膠着中はキーボード中断条件 hasRunningTurn == false")
   }
 
-  /// `setModel(_:)` の選択肢不在拒否経路で、未無害化の `value` を無害化・有界化し、
-  /// 無害化後空文字を `"（空）"` へフォールバックして返り値と永続履歴の双方へ記録する。
   func testSetModelRejectsUnknownValueWithSanitizationAndEmptyFallback() throws {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions())

@@ -1,21 +1,15 @@
 import Foundation
 
-/// diff のどちらの側か（GitHub の `DiffSide`）。
 enum GitHubDiffSide: String, Equatable {
-  /// 古い側（マージベースの版）。
   case old = "LEFT"
-  /// 新しい側（PR の先頭のコミットの版）。
   case new = "RIGHT"
 }
 
-/// GitHub の diff の 1 行——側と、その側の版の行（1 始まり）。
 struct GitHubLine: Hashable {
   let side: GitHubDiffSide
   let line: Int
 }
 
-/// GitHub の diff の行の範囲（スレッドが付いた行）——終わりの行と、始まりの行（1 行なら nil。GitHub の `line`・`side` が
-/// 終わり、`startLine`・`startSide` が始まり）。作る口は 1 つで、始まりと終わりが同じ行なら始まりを持たない。
 struct GitHubLineRange: Hashable {
   let start: GitHubLine?
   let end: GitHubLine
@@ -26,27 +20,20 @@ struct GitHubLineRange: Hashable {
   }
 }
 
-/// レビューの種類（GitHub の `PullRequestReviewEvent`）。
 enum GitHubReviewEvent: String, Equatable {
   case approve = "APPROVE"
   case comment = "COMMENT"
   case requestChanges = "REQUEST_CHANGES"
 }
 
-/// PR のレビューのやりとり（GitHub 上の一時点のもの）——行に付いたスレッド、自分の未送信のレビュー。
 struct GitHubPullRequestReview: Equatable {
   struct Comment: Equatable {
     let id: String
-    /// GitHub のページの、このコメントの位置の URL。
     let url: String
-    /// 書いた人の login。消えたアカウントなら nil。
     let author: String?
-    /// 本文（書かれた Markdown のまま）。
     let body: String
     let createdAt: Date
-    /// 未送信のレビューのコメント（レビューを送信するまで他の人に見えない）。
     let isPending: Bool
-    /// 自分が書いたコメントで、GitHub が本文の更新・削除を許す（人のコメントは、GitHub が許しても偽）。
     let canEdit: Bool
     let canDelete: Bool
 
@@ -68,16 +55,13 @@ struct GitHubPullRequestReview: Equatable {
   struct Thread: Equatable {
     let id: String
     let path: String
-    /// 付いた行の範囲。今の diff に置けない（古い版に付いた・ファイル単位）なら nil。
     let lines: GitHubLineRange?
     let isResolved: Bool
     let canReply: Bool
     let canResolve: Bool
     let canUnresolve: Bool
-    /// 古い順に 100 件まで。
     let comments: [Comment]
 
-    /// 付いた行の範囲の、終わりの行の側（行を持たなければ新しい側）。
     var side: GitHubDiffSide { lines?.end.side ?? .new }
   }
 
@@ -86,19 +70,13 @@ struct GitHubPullRequestReview: Equatable {
     let commentCount: Int
   }
 
-  /// 自分が PR の作者か。
   let viewerIsAuthor: Bool
-  /// 読んだ時点の PR の先頭のコミット。
   let headCommit: String
-  /// 自分の未送信のレビュー。無ければ nil。
   let pendingReview: PendingReview?
   var threads: [Thread]
 }
 
-/// レビューのやりとりの問い合わせの引数と、レスポンスの読み方。スレッドは `pageSize` 件ずつのページで読み、1 ページを 1 回の gh
-/// 呼び出しにする。どのページでも PR の先頭のコミットを読み、読み手が 1 ページ目と比べられるようにする。
 enum GitHubReviewQuery {
-  /// 1 ページのスレッドの件数と、1 スレッドのコメントの件数（GitHub GraphQL の上限）。
   static let pageSize = 100
 
   private static let threadsFields =
@@ -108,8 +86,6 @@ enum GitHubReviewQuery {
     + "viewerDidAuthor viewerCanUpdate viewerCanDelete}}} "
     + "pageInfo{hasNextPage endCursor}"
 
-  /// 1 ページ目。PR の先頭のコミット・自分が作者か・未送信のレビューと、スレッドの先頭のページ。GitHub は未送信の
-  /// レビューを書いた本人にしか返さないので、載るのは自分のもの（多くて 1 つ）だけとして、作者で絞らずに読む。
   static func firstPageArguments(_ id: GitHubItemID) -> [String] {
     arguments(
       id,
@@ -118,14 +94,12 @@ enum GitHubReviewQuery {
         + "reviewThreads(first:\(pageSize)){\(threadsFields)}", after: nil)
   }
 
-  /// スレッドの続きの 1 ページ。`after` は前のページの `endCursor`。
   static func nextPageArguments(_ id: GitHubItemID, after: String) -> [String] {
     arguments(
       id, fields: "headRefOid reviewThreads(first:\(pageSize),after:$after){\(threadsFields)}",
       after: after)
   }
 
-  /// owner・name・カーソルは `-f`（文字列のまま）、番号は `-F`（整数）で渡す（`GitHubPullRequestQuery` と同じ）。
   private static func arguments(
     _ id: GitHubItemID, fields: String, after: String?
   ) -> [String] {
@@ -141,8 +115,6 @@ enum GitHubReviewQuery {
     return args
   }
 
-  /// すぐ公開する返信の宛先の問い合わせ。スレッドの最初のコメント（いま残っている最も古いもの）・PR の番号・自分の未送信の
-  /// レビュー・リポジトリの正式名を読む。
   static func replyTargetArguments(thread: String) -> [String] {
     [
       "api", "graphql", "--hostname", "github.com", "-f",
@@ -154,12 +126,9 @@ enum GitHubReviewQuery {
     ]
   }
 
-  /// すぐ公開する返信の宛先と、書く直前の自分の未送信のレビュー。スレッドが無い・コメントが無いレスポンスは読めない。
   struct ReplyTarget: Decodable {
-    /// リポジトリの正式名（`owner/name`）。
     let repository: String
     let number: Int
-    /// スレッドの最初のコメントの数値の ID。
     let comment: String
     let pendingReview: String?
 
@@ -176,7 +145,6 @@ enum GitHubReviewQuery {
     }
   }
 
-  /// 1 ページ目のレスポンス。
   struct FirstPage: Decodable {
     let review: GitHubPullRequestReview
     let threads: GitHubPage<GitHubPullRequestReview.Thread>.PageInfo
@@ -193,7 +161,6 @@ enum GitHubReviewQuery {
     }
   }
 
-  /// 続きの 1 ページのレスポンス。
   struct NextPage: Decodable {
     let headCommit: String
     let threads: GitHubPage<GitHubPullRequestReview.Thread>
@@ -206,7 +173,6 @@ enum GitHubReviewQuery {
   }
 }
 
-/// レスポンスの `data`。
 private struct ReviewResponse<Payload: Decodable>: Decodable { let data: Payload }
 
 private struct RepositoryNode<Node: Decodable>: Decodable { let pullRequest: Node }
@@ -217,7 +183,6 @@ private struct NextPayload: Decodable { let repository: RepositoryNode<NextNode>
 
 private struct TotalCount: Decodable { let totalCount: Int }
 
-/// 未送信のレビュー（`reviews(states:[PENDING])` の 1 項目）。
 private struct PendingNode: Decodable {
   let id: String
   let comments: TotalCount
@@ -233,7 +198,6 @@ private struct FirstNode: Decodable {
 
 private struct ReplyTargetPayload: Decodable { let node: ReplyTargetThread }
 
-/// すぐ公開する返信の宛先の問い合わせの、スレッドのレスポンス。
 private struct ReplyTargetThread: Decodable {
   struct Comments: Decodable { let nodes: [DatabaseComment] }
   struct PullRequest: Decodable {
@@ -267,10 +231,6 @@ extension GitHubPullRequestReview.Thread: Decodable {
 
   private struct Comments: Decodable { let nodes: [GitHubPullRequestReview.Comment] }
 
-  /// 古い版に付いた（outdated の）スレッド・ファイル単位のスレッド・Orbe が知らない側のスレッドは、行を持たない（今の diff に
-  /// 置けない）として読む。outdated は行の値が残っていても置かない（GitHub の diff でも古い版の行のスレッドとして扱われる）。
-  /// 知らない側でも一覧ごと読めなくしない。始まりの行は、終わりの行を持つスレッドだけが持ち、始まりの側が Orbe の知らない
-  /// 側なら持たない（1 行のスレッドとして読む）。
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     let side = { (key: CodingKeys) in
@@ -307,7 +267,6 @@ extension GitHubPullRequestReview.Comment: Decodable {
 
   private struct Author: Decodable { let login: String? }
 
-  /// 編集と削除は、自分が書いたコメントだけに許す——リポジトリの管理者には、GitHub が人のコメントの更新・削除も許す。
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     let isOwn = try c.decode(Bool.self, forKey: .viewerDidAuthor)

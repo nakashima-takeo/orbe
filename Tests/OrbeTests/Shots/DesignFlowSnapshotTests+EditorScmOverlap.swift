@@ -6,10 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 「すべての変更」の重なり箇所 2 ステップ連結の flow（fixture は `ScmFixtures.allChangesScene`、Dark / Light 両方）。
-/// `Settings.swift`（ステージ済みのみ・①再編集・②元に戻す・③足して消す・未ステージ）の
-/// 並列・インライン、右ペインでの 1⇄2 ステップ編集遷移、④消して戻す・複数行部分重なり（折り返し含む）・隣接分離、
-/// ファイル単位の重なり（`AM`・`AD`・`DU`）、`RM`・`git add -N`・`U`・`D`、狭幅ステップ見出しを連番で撮る。
 extension DesignFlowSnapshotTests {
   func testEditorScmOverlap() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -128,7 +124,6 @@ extension DesignFlowSnapshotTests {
       ScrollBox.Commit(material: nil, remeasure: nil, limits: nil, position: SIMD2(0, y)))
     stack.place.scrollDidAdvance()
     settleOverlap(pane)
-    // 上の区画の高さが確定して位置がずれた場合はもう一度頭へ合わせる。
     let aligned = stack.geometry.top(index)
     if abs(aligned - y) > 0.5 {
       stack.place.scroll.commit(

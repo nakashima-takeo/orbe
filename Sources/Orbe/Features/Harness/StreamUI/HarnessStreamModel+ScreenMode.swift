@@ -1,6 +1,5 @@
 import Foundation
 
-/// `HarnessStreamModel` の画面モード導出（タブ本体の結合状態から状態パネル・ドラフト・ストリームとバナーを決める）。
 extension HarnessStreamModel {
   func deriveScreenMode(from body: HarnessTabBody) -> HarnessStreamScreenMode {
     switch body.binding {
@@ -10,7 +9,6 @@ extension HarnessStreamModel {
       if body.isConnecting { return .stream(banner: nil) }
       guard let failure else { return .draft(banner: nil) }
       let banner = freshFailureBanner(failure)
-      // 会話はまだ無いので、Home では会話の画面へ移らずに知らせる。
       if home?.isPresented == true { return .draft(banner: banner) }
       if case .allFallbackCandidatesUnavailable = failure { return .draft(banner: banner) }
       return .stream(banner: banner)
@@ -76,8 +74,6 @@ extension HarnessStreamModel {
     }
   }
 
-  /// 全候補不可のドラフト上端バナー。アダプタ起因だけならアダプタ設定と再試行、それ以外は Usage とモデルの選び直しを
-  /// 示し、最短回復時刻が分かれば残り時間を添える。
   func fallbackUnavailableBanner(
     earliestRecoveryAt: Date?,
     hasAdapterProblemOnly: Bool
@@ -99,7 +95,6 @@ extension HarnessStreamModel {
       dismissAction: .returnToDraft)
   }
 
-  /// 初回接続の失敗バナー。再試行は入力欄の内容を送り直し、閉じるとドラフトへ戻る。
   private func freshFailureBanner(_ failure: HarnessConnectFailure) -> HarnessStreamBanner {
     switch failure {
     case .adapterNotInstalled(let kind):

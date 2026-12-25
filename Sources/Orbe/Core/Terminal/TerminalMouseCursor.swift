@@ -1,7 +1,6 @@
 import AppKit
 import GhosttyKit
 
-/// `GHOSTTY_ACTION_MOUSE_SHAPE` のポインタ形状を公開 AppKit の `NSCursor` へ写像する純関数。
 enum TerminalMouseCursor {
   static func cursor(for shape: ghostty_action_mouse_shape_e) -> NSCursor {
     switch shape {

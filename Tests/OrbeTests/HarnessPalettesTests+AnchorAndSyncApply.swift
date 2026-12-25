@@ -4,15 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// カード直結ポップオーバーのアンカー記録（カード外枠と配置を組で記録し、表示中だけ通知する）と、承認ポリシー
-/// ポップオーバーの同期確定（ドラフト）の契約を守る。
-///
-/// 壊れると何が起きるか。ドラフトとストリームを行き来してカードの位置が同じでも配置だけ変わったとき、開いている
-/// ポップオーバーが逆向きのまま残る。汎用の記録経路でカードを書き換えて配置と矩形の世代がずれる。ドラフトで
-/// 承認ポリシーを選んでも切替中表示が出たまま閉じない。
 extension HarnessPalettesTests {
-  /// `recordCard` は配置だけの変化でも表示中なら通知し、表示していなければ記録だけする。
-  /// 汎用の `record(_:for: .card)` はカードの変化を通知しない。
   func testRecordCardNotifiesPlacementChangeOnlyWhileTracking() {
     let host = HarnessPopoverAnchorHost()
     let card = CGRect(x: 10, y: 20, width: 600, height: 120)
@@ -37,7 +29,6 @@ extension HarnessPalettesTests {
     XCTAssertEqual(host.placement, .above, "表示していなくても記録は更新する")
   }
 
-  /// 同期の確定（ドラフト）は切替中表示を出さず、確定と同じターンで閉じる。拒否は閉じずに理由を示す。
   func testApprovalPolicySyncApplyDismissesInSameTurnWithoutSubmitting() throws {
     let state = HarnessApprovalPolicyTargetState(
       kind: .claude, currentPolicy: .auto, blocker: nil, hasRunningNextTurnApprovalSession: false)

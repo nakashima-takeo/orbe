@@ -4,13 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// タブ行を実際に描画（NSHostingView に載せて layout）した状態でタブ集合を減らし、SwiftUI の入れ子
-/// ForEach の子更新が古いセグメント構造で新しいタブ集合を引かず、行が新しい集合を描くことを固定する。
-///
-/// 壊れると何が起きるか。単独セグメントのタブを閉じる（タブ数もセグメント数も減る）と、
-/// 「タブ集合」と「セグメント構造」を View が別々の observable から読む構造では、子更新が
-/// 古い index で新しい配列を引いて Index out of range で即死する。純関数テストでは描画経路が
-/// 走らないため、ここだけが検出できる。
 @MainActor
 final class StatusRowViewRenderTests: OrbeTestCase {
   private func snapshot(_ keys: [String], active: Int) -> StatusRowModel.Snapshot {
@@ -28,7 +21,6 @@ final class StatusRowViewRenderTests: OrbeTestCase {
       selection: .tab(active), location: nil, rollup: [])
   }
 
-  /// タブ行を並べない窓に載せて描く。
   private func host(_ model: StatusRowModel) -> NSWindow {
     let window = NSWindow(
       contentRect: NSRect(origin: Self.offscreenOrigin, size: NSSize(width: 800, height: 500)),
@@ -40,7 +32,6 @@ final class StatusRowViewRenderTests: OrbeTestCase {
     return holdUntilTestEnds(window)
   }
 
-  /// 描いているタブの枚数（タブ 1 枚に中クリックの受け口が 1 つ載る）。
   private func drawnTabs(_ window: NSWindow) -> Int {
     func count(_ view: NSView) -> Int {
       (view is MiddleClickCatcher.CatcherView ? 1 : 0) + view.subviews.reduce(0) { $0 + count($1) }
@@ -48,7 +39,6 @@ final class StatusRowViewRenderTests: OrbeTestCase {
     return window.contentView.map(count) ?? 0
   }
 
-  /// [home][alpha][beta beta][plain] から単独セグメント alpha を閉じる（タブ数・セグメント数とも減る）。
   func testClosingSingletonSegmentWhileRenderedDrawsTheRemainingTabs() {
     let model = StatusRowModel()
     model.update(snapshot(["home", "alpha", "beta", "beta", "plain"], active: 1))

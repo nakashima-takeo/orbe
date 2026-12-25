@@ -3,7 +3,6 @@ import Foundation
 extension BackgroundProcess {
   struct Spec {
     var executable: String
-    /// argv[1...]。
     var arguments: [String]
     var environment: [String: String]
     var directory: String
@@ -13,7 +12,6 @@ extension BackgroundProcess {
     var stderr: Capture
   }
 
-  /// 貯める出力の上限。`overflowStops` が偽なら、超えた分を捨てて走らせ続ける。
   struct Capture {
     var limit: Int
     var overflowStops: Bool
@@ -41,7 +39,6 @@ extension BackgroundProcess {
     case signaled(Int32)
     case limited(Limit)
     case stopped
-    /// `posix_spawn` の失敗（errno）。
     case launchFailed(Int32)
   }
 
@@ -53,7 +50,6 @@ extension BackgroundProcess {
 }
 
 extension BackgroundProcess.Capture {
-  /// 上限超過時に先頭・末尾のどちらを保持するか。
   enum Retention: Sendable, Equatable {
     case head
     case tail

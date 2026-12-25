@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 質問型確認カードの下端 1 行フッター（左: 中断、右: 戻る・次へ／回答を送信）。
 struct HarnessInquiryQuestionFooterView: View {
   let inquiryId: String
   let questions: [HarnessUserQuestion]

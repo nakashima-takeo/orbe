@@ -6,10 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 「すべての変更」におけるサブモジュール解決経路（入れ子コミット追従・3 層統一・ファイル⇄サブモジュール置換）。
 extension EditorDiffTests {
-  /// サブモジュールの 3 層統一——`A → B → B` は 1 ステップ、`A → B → C`・`A → B → A` は 2 ステップ連結となり、
-  /// `HEAD == index` の 2 層 `.revisions` へ戻った時点で `middle` を解放する。
   func testAllChangesUnifiesSubmoduleThreeWayAndDropsMiddleOnTwoWayReturn() throws {
     try repo.addSubmodule("sub")
     let commitA = subHead("sub")
@@ -19,7 +16,6 @@ extension EditorDiffTests {
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
     let diff = try tab.group.editor.openDiff(id("sub", .allChanges))
-    // 1. A → B → B: index == worktree なので 1 ステップ（.staged、帯なし、middle なし）
     pumpMain(
       until: {
         if case .layered(let layers, _)? = diff.applied?.plan, diff.isCaughtUp {
@@ -31,7 +27,6 @@ extension EditorDiffTests {
     XCTAssertEqual(diff.oldSource, .some(EditorDiff.subproject(commitA)))
     XCTAssertEqual(text(diff.newRevision), EditorDiff.subproject(commitB))
 
-    // 2. A → B → C: 3 コミット異なるため 2 ステップ連結
     let commitC = try commitInSub("sub", message: "C")
     pumpMain(
       until: {
@@ -40,7 +35,6 @@ extension EditorDiffTests {
       }, "A → B → C は 2 ステップ連結")
     XCTAssertTrue(try engine(diff.newSurface).rows.hasRowBands)
 
-    // 3. A → B → A: ステージ済み変更が消えず 2 ステップ連結を保つ
     XCTAssertTrue(repo.git(["-C", "sub", "checkout", "-q", commitA]).isSuccess)
     pumpMain(
       until: { self.text(diff.newRevision) == EditorDiff.subproject(commitA) && diff.isCaughtUp },
@@ -48,7 +42,6 @@ extension EditorDiffTests {
     XCTAssertEqual(diff.middleSource, EditorDiff.subproject(commitB))
     XCTAssertTrue(try engine(diff.newSurface).rows.hasRowBands)
 
-    // 4. ステージ解除で HEAD=A == index=A、作業ツリーも B へ戻せば非同期 2 層 .revisions になり middle が解放される。
     XCTAssertTrue(repo.git(["restore", "--staged", "sub"]).isSuccess)
     XCTAssertTrue(repo.git(["-C", "sub", "checkout", "-q", commitB]).isSuccess)
     pumpMain(
@@ -59,15 +52,12 @@ extension EditorDiffTests {
     XCTAssertNil(diff.middle, "2 層遷移後に middle がリーク残留しない")
   }
 
-  /// サブモジュール → 通常ファイル置換（2 層・3 層・通常ディレクトリ化時の表示不可）と、
-  /// 通常ファイル → サブモジュール置換（2 層・3 層・`unstagedReplaces == true` の両経路）が `.allChanges` で正しく解決される。
   func testAllChangesHandlesSubmoduleFileTypeSwaps() throws {
     try repo.addSubmodule("sub")
     let commitA = subHead("sub")
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
 
-    // 1. サブモジュール → 通常ファイル置換（HEAD == index == .submodule → .documentReplacing）
     try FileManager.default.removeItem(at: repo.url("sub"))
     try repo.write("sub", "f1\nf2\n")
     let subToFile = try tab.group.editor.openDiff(id("sub", .allChanges))
@@ -76,7 +66,6 @@ extension EditorDiffTests {
     XCTAssertEqual(subToFile.oldSource, .some(EditorDiff.subproject(commitA)))
     XCTAssertNil(subToFile.middle)
 
-    // 通常ファイルをステージしてさらに編集すると HEAD=.submodule, index=.text, work=.text の 3 層 2 ステップになる。
     XCTAssertTrue(repo.git(["add", "sub"]).isSuccess)
     try repo.write("sub", "f1\nF2\n")
     pumpMain(
@@ -84,14 +73,12 @@ extension EditorDiffTests {
       "サブモジュール→ファイル置換のステージ後編集は 3 層 2 ステップ")
     XCTAssertTrue(try engine(subToFile.newSurface).rows.hasRowBands)
 
-    // HEAD=.submodule, index=.text の状態で作業ツリーが .git 無しの通常ディレクトリ（TD）になれば表示不可（架空の 3 層を作らない）。
     try FileManager.default.removeItem(at: repo.url("sub"))
     try repo.write("sub/plain.txt", "plain\n")
     pumpMain(
       until: { subToFile.content == .unavailable(.directory) },
       "HEAD がサブモジュールでも index がテキストなら通常ディレクトリは表示不可")
 
-    // 2. 通常ファイル → サブモジュール置換（HEAD == index == .text → .revisionsReplacing）
     let nested = try makeStandaloneRepo("nested-swap")
     try FileManager.default.removeItem(at: repo.url("a.txt"))
     try FileManager.default.moveItem(atPath: nested, toPath: repo.root + "/a.txt")
@@ -105,7 +92,6 @@ extension EditorDiffTests {
     XCTAssertEqual(fileToSub.oldSource, .some("one\ntwo\nthree\nfour\n"))
     XCTAssertEqual(fileToSub.revisionHunks, [LineHunk(old: 0..<5, new: 0..<1)])
 
-    // ステージして中で新コミットすると HEAD=.text, index=.submodule(c1), work=.submodule(c2) の 3 層 2 ステップになる。
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     let c2 = try commitInSub("a.txt", message: "c2")
     pumpMain(
@@ -116,14 +102,10 @@ extension EditorDiffTests {
     XCTAssertTrue(try engine(fileToSub.newSurface).rows.hasRowBands)
   }
 
-  /// 3 層の下段ファイル⇄サブモジュール丸ごと置換（`unstagedReplaces == true`）の 2 経路——
-  /// `HEAD=.text, index=.submodule, work=.document`（右面編集追従含む）と
-  /// `HEAD=.text(v1), index=.text(v2), work=.submodule`（裏計算経路）——を検証する。
   func testAllChangesHandlesUnstagedSubmoduleFileTypeSwaps() throws {
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
 
-    // 1. HEAD=.text, index=.submodule(c1), work=.document（.layeredDocument の unstagedReplaces == true と右面編集追従）
     let nested = try makeStandaloneRepo("nested-unstaged-doc")
     try FileManager.default.removeItem(at: repo.url("a.txt"))
     try FileManager.default.moveItem(atPath: nested, toPath: repo.root + "/a.txt")
@@ -143,7 +125,6 @@ extension EditorDiffTests {
       until: { docSwap.applied?.plan.newSide.lines == 4 },
       "unstagedReplaces == true の 3 層文書は本文編集で並びが即追従する")
 
-    // 2. HEAD=.text(v1), index=.text(v2), work=.submodule（.layeredRevisions の unstagedReplaces == true・裏計算経路）
     try repo.write("swap.txt", "v1\nline2\n")
     XCTAssertTrue(repo.git(["add", "swap.txt"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "swap base"]).isSuccess)

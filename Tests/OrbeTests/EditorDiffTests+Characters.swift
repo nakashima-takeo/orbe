@@ -5,18 +5,12 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 並列の diff の、変わった字の濃い地。壊れると、左右の地が入れ替わる・別の行の字に付く・打った後に前の版の字に付いた
-/// ままになる・diff でなくなった面に範囲が残り、見え方の表に無い番号を指してアプリが落ちる。
 extension EditorDiffTests {
-  /// 面の濃い地の付いた行。消えた字を `[-` と `-]`、増えた字を `{+` と `+}` で囲む。
   private struct Marked: Equatable {
-    /// 文書の行。
     var document: [String] = []
-    /// 差し込んだ行が指す出どころの行。
     var inserted: [String] = []
   }
 
-  /// 面 `surface` の濃い地（面がまだ無ければ nil）。
   private func marked(_ surface: (any TextSurface)?) -> Marked? {
     guard let surface = surface as? MetalTextSurface, let content = surface.bodySite.sourceContent
     else { return nil }
@@ -42,7 +36,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// 並列の左右の面の濃い地が `left` と `right` になるまで待つ。
   private func waitMarked(
     _ diff: EditorDiff, left: Marked, right: Marked, _ message: String,
     file: StaticString = #filePath, line: UInt = #line
@@ -54,7 +47,6 @@ extension EditorDiffTests {
     XCTAssertEqual(marked(diff.newSurface), right, message, file: file, line: line)
   }
 
-  /// 左の面は消えた字、右の面は増えた字——新しい側が文書の diff でも、両側とも git の版の diff でも。
   func testTheLeftMarksRemovedAndTheRightMarksAddedCharacters() throws {
     let kinds: [(path: String, kind: EditorDiff.Kind)] = [
       ("work.txt", .workingTree), ("index.txt", .staged),
@@ -73,9 +65,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// 行の区間が変わらず、変わった字だけが届いても、地が付く——コードの見え方で開いていたファイルの diff を出したときも、
-  /// 行の中だけを書き換えたときも。インラインでは、消えた字も同じ行に差し込み、並列に戻せば差し込みは残らない。コードの
-  /// 見え方の面には、どちらも残らない。
   func testTheMarksFollowTheResultsAndThePresentation() throws {
     try repo.write("n.txt", "let area = measure(width, height, 64)\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
@@ -94,7 +83,6 @@ extension EditorDiffTests {
     document.surface.replaceAll(with: "let area = measure(depth, height, 256)\n")
     let left = Marked(document: ["let area = measure([-width-], height, [-64-])"])
     let right = Marked(document: ["let area = measure({+depth+}, height, {+256+})"])
-    // 同期で受け取り、git の状態の知らせによる並びの作り直しを挟まずに見る。
     XCTAssertTrue(document.waitUntilCaughtUp(), "前提: 打った後の裏の結果を受け取っている")
     XCTAssertEqual(marked(diff.oldSurface), left, "行の中だけを書き換えた結果が届いた直後の左")
     XCTAssertEqual(marked(diff.newSurface), right, "行の中だけを書き換えた結果が届いた直後の右")
@@ -116,9 +104,6 @@ extension EditorDiffTests {
     XCTAssertTrue(surface.rows.insertedCharacters.characters.isEmpty, "コードの見え方の面には、差し込みが残らない")
   }
 
-  /// 「すべての変更」は、ステージ済みだけの区間と重なりの上段に HEAD → index、未ステージだけの区間と重なりの下段に
-  /// index → 作業ツリーの変わった字を出す。3 つの版の行の番号が食い違っていても、上の行で改行した直後の、裏の結果が
-  /// 届く前でも、同じ字に付く。
   func testAllChangesMarksEachStepAgainstItsOwnVersion() throws {
     let text = { (lines: [String]) in lines.joined(separator: "\n") + "\n" }
     let work = text([

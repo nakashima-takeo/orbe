@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Home の下端の tips。見えていて手を止めている間だけ、一定の間隔で次の 1 本に替える。
 struct HomeTipsView: View {
   let home: HomeScreenModel
   let composer: HarnessComposerModel
@@ -33,7 +32,6 @@ struct HomeTipsView: View {
 }
 
 extension View {
-  /// 画面の下端の中央に置くための余白。
   func homeTipsPlacement() -> some View {
     frame(maxWidth: Theme.Layout.homeTipsMaxWidth, minHeight: Theme.Layout.homeTipsMinHeight)
       .padding(.horizontal, Theme.Layout.homeTipsMarginX)
@@ -41,7 +39,6 @@ extension View {
   }
 }
 
-/// tip 1 本（札と、キーを枠付きで挟んだ文）。1 行に収まらない幅では、キーの前後で折り返す。
 struct HomeTipLine: View {
   let tip: HomeTip
 
@@ -81,7 +78,6 @@ struct HomeTipLine: View {
     let parts = localization.string(tip.text).components(separatedBy: "%@")
     Text(verbatim: parts[0])
     if let key = tip.key, parts.count > 1 {
-      // 単語の間の空白はキーに付け、折り返した行の頭に残さない。
       let rest = parts[1].drop(while: \.isWhitespace)
       HStack(spacing: 0) {
         keyCap(name(of: key))
@@ -116,7 +112,6 @@ struct HomeTipLine: View {
   }
 }
 
-/// レア tip の札の、四方に尖った星。
 private struct RareTipStar: Shape {
   func path(in rect: CGRect) -> Path {
     let k = rect.width / 10

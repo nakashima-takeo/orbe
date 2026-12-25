@@ -4,15 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// PR の画面の上のバーにある、今の項目のボタンと変更ファイルの一覧。左の列を閉じている間、本体の PR の diff のファイルか
-/// 「概要（すべての変更）」のボタンが出て、押すと、先頭の「概要（すべての変更）」の行と「変更ファイル N」の一覧が出る。一覧の並びは左の列の今の表示と同じ
-/// （ツリー表示ならツリーを全部開いたときの順、リスト表示ならパスの順）で、表示を替えれば開いている一覧も並び替わる。
-/// 確認済みのファイルは名前を弱い色にし、開いている間に付け外しすれば、その行も替わる。ファイルの行を決めると、その PR の
-/// diff が本体に出て、左の列の一覧でもその行が選ばれる。「概要（すべての変更）」の行を決めると、本体が概要の一覧に戻る。
-///
-/// 壊れると何が起きるか。左の列を閉じた PR の画面で、別のファイルの差分へ移れない・概要へ戻れない。左の列を開いているときと
-/// 閉じているときで「次のファイル」が違う。一覧で確認済みかどうかが読めない・古いまま。一覧から選んだファイルと、左の列で
-/// 選ばれているファイルが食い違う。ブランチを切り替えた直後の一覧に作業ツリーの変更が並び、決めると Changes の画面へ移る。
 extension PullRequestPaneTests {
   func testTheChangedFilesListOpensThePullRequestDiffAndShowsTheViewedFiles() throws {
     let hosted = host(try registeredRoot())
@@ -45,8 +36,6 @@ extension PullRequestPaneTests {
     XCTAssertEqual(file(2)?.isDimmed, false)
     XCTAssertEqual(itemList.selection, hosted.pane.diff.map { AnyHashable($0.id) })
 
-    // 左の列を閉じた知らせは main のキューで遅れて届き、届いたときにも一覧の中身を作り直す。その知らせを先に処理し終えてから、
-    // 確認済みの変化だけで行が替わることを見る。
     nextTurn()
     state.setViewed(false, paths: ["b.swift"])
     pumpMain(until: { file(3)?.isDimmed == false }, "開いたままの一覧も替わる")
@@ -67,8 +56,6 @@ extension PullRequestPaneTests {
     XCTAssertEqual(hosted.pane.pullRequest.selection, .file("b.swift"), "左の列の一覧でも選ばれる")
   }
 
-  /// 左の列を閉じていて本体が概要の一覧なら、今の項目のボタンは一覧で、一覧を開くと「概要（すべての変更）」の親の行が選ばれている。
-  /// ファイルの行で個別差分へ行き、親の行を決めると、本体が概要の一覧に戻り、左の列でも「概要」の行が選ばれる。
   func testTheOverviewRowOfTheChangedFilesListBringsBackTheOverview() throws {
     let hosted = host(try registeredRoot())
     shownWithRows(hosted)
@@ -97,8 +84,6 @@ extension PullRequestPaneTests {
     XCTAssertEqual(hosted.pane.shell.currentItem, .list(overview))
   }
 
-  /// 左の列で閉じたフォルダの中のファイルを一覧から選ぶと、左の列はそのフォルダを開いて、そのファイルの行を選ぶ（本体の diff と
-  /// 左の列の選択が食い違わない）。
   func testChoosingAFileInAClosedFolderOpensTheFolderAndSelectsTheRow() throws {
     let hosted = host(try registeredRoot())
     shownWithRows(hosted)
@@ -118,8 +103,6 @@ extension PullRequestPaneTests {
     XCTAssertEqual(panel.selection, .file("src/a.swift"), "左の列でもそのファイルの行を選ぶ")
   }
 
-  /// ブランチを切り替えて今の PR を読み直している間も、開いたままの一覧は本体の PR の diff の PR の行を出す（作業ツリーの
-  /// 変更の行に替わらない）。
   func testTheChangedFilesListKeepsThePullRequestRowsWhileThePullRequestIsRead() throws {
     let root = try registeredRoot()
     let hosted = host(root)
@@ -147,7 +130,6 @@ extension PullRequestPaneTests {
     gitHub.release()
   }
 
-  /// 変更ファイルが 0 件の PR でも、左の列を閉じると今の項目は概要の一覧になり、⌘P は親行「概要（すべての変更）」を選んで開く。
   func testZeroChangedFilesPullRequestShowsOnlyTheOverviewRowInChangedFilesList() throws {
     gitHub.files = []
     let hosted = host(try registeredRoot())
@@ -174,7 +156,6 @@ extension PullRequestPaneTests {
     XCTAssertEqual(itemList.selection, AnyHashable(overview), "親行が初期選択されている")
   }
 
-  /// 上のバーの一覧を開き、名前 `name` のファイルの行を押す（製品の押下と同じ入口）。
   private func choose(_ name: String, _ hosted: Hosted) {
     hosted.pane.shell.toggleItemList()
     let itemList = hosted.pane.itemList

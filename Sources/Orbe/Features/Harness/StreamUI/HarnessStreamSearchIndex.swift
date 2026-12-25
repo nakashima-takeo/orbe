@@ -1,7 +1,6 @@
 import Foundation
 import OrbeEditorCore
 
-/// 検索対象の文字列 1 つの、会話の中での所在。
 struct HarnessSearchFragmentID: Hashable, Sendable {
   enum Part: Hashable, Sendable {
     case step(String)
@@ -33,17 +32,13 @@ struct HarnessSearchFragmentID: Hashable, Sendable {
 }
 
 struct HarnessSearchMatch: Equatable, Sendable {
-  /// 一致を隠しうる折りたたみ。
   struct Expansion: Equatable, Sendable {
     let id: String
-    /// 畳まれていても見えている行の文字列。
     let row: HarnessSearchFragmentID
   }
 
   let fragment: HarnessSearchFragmentID
-  /// 同じ文字列の中で何番目の一致か。
   let ordinal: Int
-  /// 見せるために開く折りたたみ（外側から順）。
   let expansions: [Expansion]
 
   func isSameLocation(as other: Self) -> Bool {
@@ -51,18 +46,14 @@ struct HarnessSearchMatch: Equatable, Sendable {
   }
 }
 
-/// 画面に出る文字列を会話の順にたどり、一致の数と所在を求める純関数。
 enum HarnessStreamSearchIndex {
-  /// 会話全体で集める一致の上限。
   static let limit = TextSearch.limit
 
-  /// 1 つの文字列の中の一致。一致を数える側と画面に描く側が共用する。
   static func ranges(of needle: String, in string: String) -> [NSRange] {
     guard !needle.isEmpty, !string.isEmpty else { return [] }
     return TextSearch.matches(of: needle, in: TextRope(string))
   }
 
-  /// 表示項目 1 件の一致（会話の順）。呼び出し側が項目ごとにキャッシュする。
   static func matches(
     of needle: String, in item: HarnessStreamItem, language: Language, now: Date
   ) -> [HarnessSearchMatch] {
@@ -72,7 +63,6 @@ enum HarnessStreamSearchIndex {
     return collector.matches
   }
 
-  /// 描画時刻で文字列が変わる項目か（一致を使い回せない）。
   static func dependsOnTime(_ item: HarnessStreamItem) -> Bool {
     switch item.kind {
     case .userTurn, .assistantMessage, .turnMeta:
@@ -138,8 +128,6 @@ private struct Collector {
     add(text.resolve(with: localization, now: now), at: fragment, expanding: expansions)
   }
 
-  // MARK: - 回答
-
   private mutating func collect(
     _ blocks: [HarnessMarkdownBlock], at parent: HarnessSearchFragmentID
   ) {
@@ -168,8 +156,6 @@ private struct Collector {
     }
   }
 
-  // MARK: - 作業まとめ行・ログ
-
   private mutating func collect(_ group: HarnessWorkGroup, at root: HarnessSearchFragmentID) {
     add(group.headline(localization), at: root.appending(.headline))
     if let summary = group.summary(localization, now: now) {
@@ -182,7 +168,6 @@ private struct Collector {
       if !group.usesSingleStepDirectBody {
         collectHeader(step.log, at: fragment, expanding: [steps])
       }
-      // 直出しの詳細でもステップを開く。次のステップが加わって一覧へ変わったときに、詳細が畳まれないようにする。
       let details = HarnessSearchMatch.Expansion(id: step.id, row: fragment.appending(.verb))
       collectBody(step.log, at: fragment, expanding: [steps, details])
     }
@@ -223,8 +208,6 @@ private struct Collector {
       }
     }
   }
-
-  // MARK: - 完了メタ・CLI 切替の境界線
 
   private mutating func collect(
     _ display: HarnessTurnMetaDisplay, at root: HarnessSearchFragmentID

@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 「ローカル単発」の 2 層投影（並び・補助ピル・減光・論理件数・組単位の表示上限）と、root 要約の単発判定を守る。
-///
-/// 壊れると何が起きるか: 破損したリポジトリ層の定義が実行中のように見える、上書きの関係が読めない、
-/// 同名の組が表示上限で分断されて見出しの件数と食い違う、プラグインだけの不具合で単発に要確認が付く。
 @MainActor
 final class HarnessStandaloneModelTests: OrbeTestCase {
   typealias Fixture = ExtensionCatalogFixture
@@ -44,8 +40,6 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     item.badges.map(\.text)
   }
 
-  /// 信頼済みのリポジトリ層の有効な定義は上書きして先に並び、破損した定義はユーザー層を残して後ろに並ぶ
-  /// （ユーザー層がプラグインと衝突していても並びは変わらない）。フックは上書きせず、ユーザー層 → リポジトリ層の順に合算する。
   func testTrustedLayersOrderByCompositionAndKeepUserOnBrokenRepository() throws {
     let layers = try makeLayers()
     let kit = layers.userRoot.appendingPathComponent("plugins/kit")
@@ -84,7 +78,6 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     XCTAssertNotNil(model.items.hooksNote)
   }
 
-  /// 上書き中のリポジトリ層の MCP サーバーも、有効なプラグインと同名で衝突すれば接続しないため減光する。
   func testCollidingOverridingMCPServerIsDimmed() throws {
     let layers = try makeLayers()
     let kit = layers.userRoot.appendingPathComponent("plugins/kit")
@@ -101,7 +94,6 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     XCTAssertEqual(mcp.map(\.isInactive), [true, true])
   }
 
-  /// 信頼済みのリポジトリ層だけにある定義・フックは、破損していれば成功の色を付けず減光する。
   func testTrustedRepositoryOnlyBrokenDefinitionsAreNotShownAsActive() throws {
     let layers = try makeLayers()
     try Fixture.roles(in: layers.orbe, #"{"Bad Name": {"description": "不正な名前"}}"#)
@@ -118,7 +110,6 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     XCTAssertEqual(hooks.map(\.isInactive), [false, true])
   }
 
-  /// 未信頼のリポジトリ層は同名でもユーザー層を先に並べ、両方に未信頼の関係を示して無効として減光する。
   func testUntrustedRepositoryIsInactiveAndMarksUserCandidate() throws {
     let layers = try makeLayers()
     try Fixture.roles(in: layers.userRoot, #"{"reviewer": {"description": "個人"}}"#)
@@ -136,7 +127,6 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     XCTAssertEqual(model.repositoryState, .untrusted)
   }
 
-  /// 表示上限は同名の組単位で数え、組を分断しない。表示しなかった組も不可視文字を走査する。
   func testGroupedLimitKeepsPairsTogetherAndScansOmittedGroups() throws {
     let layers = try makeLayers()
     let userRoles = (0...50).map { index in
@@ -156,7 +146,6 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     XCTAssertTrue(model.containsHiddenCharacters, "表示しなかった組の不可視文字も警告する")
   }
 
-  /// root の単発要約はプラグインだけの不具合を要確認に含めず、単発の定義エラーだけを要確認にする。
   func testSummaryStandaloneAttentionExcludesPluginOnlyIssues() throws {
     let layers = try makeLayers()
     try Fixture.write("{", to: layers.userRoot.appendingPathComponent("plugins/broken/plugin.json"))
@@ -180,7 +169,6 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     XCTAssertEqual(summary.standaloneDetail(l10n: l10n), "2 件 · 要確認")
   }
 
-  /// 有効なプラグインどうしの MCP サーバー名の衝突はプラグインだけの要確認にし、単発の要確認に含めない。
   func testSummaryPluginOnlyCollisionDoesNotMarkStandalone() throws {
     let layers = try makeLayers()
     for name in ["alpha", "beta"] {
@@ -195,7 +183,6 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     XCTAssertFalse(summary.hasStandaloneAttention)
   }
 
-  /// 単発の MCP サーバーが有効なプラグインと同名で衝突したら、単発の要確認にする。
   func testSummaryStandaloneCollisionWithPluginMarksStandalone() throws {
     let layers = try makeLayers()
     try Fixture.mcp(
@@ -214,7 +201,6 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     XCTAssertTrue(load().hasStandaloneAttention)
   }
 
-  /// 単発の `roles.json` だけが壊れていても、root「プラグイン」に要確認を付けない。
   func testSummaryStandaloneOnlyBreakageDoesNotMarkPlugins() throws {
     let layers = try makeLayers()
     try Fixture.roles(in: layers.userRoot, "{")

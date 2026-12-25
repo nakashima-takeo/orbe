@@ -4,9 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス面へのファイル・フォルダのドロップ（Dark / Light 両外観）。ドラフトへ複数ファイル → 会話の下書きの途中へ
-/// フォルダ → 確認カード単体では受けない、の順に、実 `WindowController` と実 `HarnessTabHostView` の受け口を
-/// `FakeDraggingInfo` で駆動して撮る。
 extension DesignFlowSnapshotTests {
   func testHarnessFileDrop() throws {
     let dir = previewDir("flows")
@@ -40,7 +37,6 @@ extension DesignFlowSnapshotTests {
     }
   }
 
-  /// 見出し・コード・表のある回答で始まり、発言ジャンプバーが出る長い会話。
   private static func longConversationWithCode() throws -> HarnessStreamModel.PreviewSource {
     let long = try XCTUnwrap(DesignSceneFixtures.harnessKeyboardScrollModel().previewSource)
     let code = try XCTUnwrap(DesignSceneFixtures.harnessMarkdownConversationModel().previewSource)
@@ -100,7 +96,6 @@ private final class HarnessFileDropFlowStage {
     RunLoop.current.run(until: Date().addingTimeInterval(0.02))
   }
 
-  /// 下書きを空にしてから、`source` の会話へ切り替える。
   func show(_ source: HarnessStreamModel.PreviewSource) {
     stream.composer.updateDraftFromUser("")
     settle()

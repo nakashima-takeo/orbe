@@ -5,31 +5,10 @@ import XCTest
 
 @testable import Orbe
 
-/// 「パレットの器は窓に収まる」という契約の検証。4 段で押さえる:
-///
-/// 1. **逆算そのもの**（`PaletteOverlay.layout`）を代数で。余白が同じ比率で詰まること・上限が
-///    窓高について単調で窓を超えず負にならないことを、描画に依らず固定する。
-/// 2. **プローブの被覆**——本番が引く chrome（プローブを当てたスロットの和）が、実描画で測った
-///    chrome そのものと一致すること。ここが代数と実体の唯一の接合で、覆い漏れたスロットがあれば
-///    そのぶんだけ本番はリストを過大に取る。代数からは原理的に届かない。
-/// 3. **実測 chrome を通した鎖**——2 の値を 1 の逆算へ通し、「窓 → 余白 → カード上限 → リスト上限
-///    → カード高」が窓を超えないことを面ごとに確かめる。
-/// 4. **実描画で内容ぶんに止まること**——窓が余ってもカードが提案された高さまで伸びない。
-///
-/// カード全体の `.frame(maxHeight:)` は ideal を上限で**丸めた**値を `fittingSize` に返すため、
-/// 内側が上限を超えていても実描画の高さは常に上限どおりに見える（丸めではなく切り取りになる）。
-/// 超過の有無は 2＋3 で押さえ、切り取られていない見え方は gallery の `palette_fit_*` が撮る。
-/// ビュー階層を歩いて実 frame を拾う方向へは行かない（脆く、腐る）。
 @MainActor
 final class PaletteFitTests: OrbeTestCase {
-  /// 代数の検証に使う chrome。逆算は chrome の**値に依らず**成り立つので実測値である必要はない
-  /// （実測は面ごとに違う——設定 root / フォント / 改名が 84、通知音が 143）。ただし下の窓高の
-  /// 並びは「窓が chrome ＋ 余白 82 を割る」領域を狙って選んであるので、ここを動かすなら一緒に動かす。
   private let sampleChrome: CGFloat = 83
 
-  // MARK: - 1. 逆算の代数
-
-  /// 窓が chrome ＋ 余白を割ると、上下が**同じ比率で**詰まる（片側だけ潰れない）。
   func testLayoutYieldsMarginsProportionally() {
     let chrome = sampleChrome
     for windowHeight in [CGFloat(160), 140, 120, 100, 90] {
@@ -43,7 +22,6 @@ final class PaletteFitTests: OrbeTestCase {
     }
   }
 
-  /// 窓を高くして上限が縮むことは無い（連続なドラッグでカードが跳ねない）。
   func testLayoutIsMonotonicInWindowHeight() {
     var previous: CGFloat = -1
     for height in stride(from: CGFloat(0), through: 700, by: 5) {
@@ -55,12 +33,6 @@ final class PaletteFitTests: OrbeTestCase {
     }
   }
 
-  // MARK: - 2. プローブの被覆（代数と実体の接合）
-
-  /// 本番が `maxHeight` から引く chrome は**プローブを当てたスロットの和**（`ChromeHeightKey` の
-  /// 遡上値）で、行を落として測った実描画高＝chrome そのものとは別経路で出る。両者が一致しなければ、
-  /// 覆い漏れたスロットのぶんだけ本番はリストを過大に取り、カードが窓を突き抜ける。
-  /// 下の代数（3）は chrome の値を所与として組むので、この一致だけは直接見るしかない。
   func testChromeProbeCoversEveryChromeSlot() {
     for (name, model) in fitCases() {
       let probed = probedChromeHeight(model)
@@ -70,14 +42,6 @@ final class PaletteFitTests: OrbeTestCase {
     }
   }
 
-  // MARK: - 3. 実測 chrome を通した鎖
-
-  /// 面ごとに chrome を実描画で測り、窓高 → 余白 → カード上限 → リスト上限 → カード高を組み上げて、
-  /// **ヘッダとヒントが入る限りカードが窓を超えない**ことを確かめる。面は 通知音（最も背が高い＝
-  /// セグメント＋一文＋多数行・cap 到達）・フォント（cap 未満でハグ）・設定 root（cap 到達）・
-  /// 改名（行ゼロ＝chrome だけ）。
-  /// chrome すら入らない窓は器の側で救う対象ではない（＝退化域）ので、そこではカードが chrome の
-  /// ままであること（それ以上は縮まないこと）だけを確かめる。
   func testCardFitsWindowForEveryFace() {
     for (name, model) in fitCases() {
       let chrome = measuredChromeHeight(model)
@@ -100,11 +64,6 @@ final class PaletteFitTests: OrbeTestCase {
     }
   }
 
-  // MARK: - 4. 実描画で内容ぶんに止まること
-
-  /// 窓が余ってもカードは提案された高さまで伸びず、**内容ぶんで止まる**。
-  /// 面ごとの天井は、リスト面なら「chrome ＋ リスト上限 ＋ 帯の余白」、customBody 面は
-  /// 320pt で切られずに内容高で止まりつつ 2000pt まで膨らまないことを確かめる。
   func testCardStopsAtContentWhenWindowIsGenerous() {
     for (name, model) in fitCases() {
       let height = renderedHeight(model, maxHeight: 2000)
@@ -120,7 +79,6 @@ final class PaletteFitTests: OrbeTestCase {
     }
   }
 
-  /// customBody 面は行リスト用の `capHeight = 320` に縛られず、十分な窓高では 320pt を超える本文をそのまま見せる。
   func testCustomBodyIsNotClippedToListCapHeight() {
     let model = PaletteModel()
     model.breadcrumb = "‹ 起動コマンド"
@@ -133,7 +91,6 @@ final class PaletteFitTests: OrbeTestCase {
       "customBody 面は行リスト上限 320pt で切られない")
   }
 
-  /// 行リストと `customBody` を併存させる面も固定上限 320pt ではなく `customBodyMaxHeight` を適用する。
   func testCombinedRowsAndCustomBodyUsesWindowMaxHeightInsteadOfListCap() {
     let model = PaletteModel()
     model.breadcrumb = "‹ ACP アダプタ › claude"
@@ -148,10 +105,6 @@ final class PaletteFitTests: OrbeTestCase {
     XCTAssertLessThanOrEqual(height, 800, "窓上限を超えない")
   }
 
-  // MARK: - 補助
-
-  /// カード高の組み立て（実描画の逆——`fittingSize` は上限で丸めた値しか返さないため、
-  /// 「超過していないか」はここで組んで確かめる）。リストの取り分が 0 なら帯ごと畳む。
   private func cardHeight(_ model: PaletteModel, chromeHeight: CGFloat, maxHeight: CGFloat)
     -> CGFloat
   {
@@ -163,9 +116,6 @@ final class PaletteFitTests: OrbeTestCase {
     return list > 0 ? chromeHeight + list + PaletteCard.listPadding * 2 : chromeHeight
   }
 
-  /// 面の chrome 高の実測。行やカスタム本文の高さを 0 に落とせばカードは chrome そのものになる。
-  /// `isCustomOnly`（`customBody != nil && rows.isEmpty`）の面だけ `customBody` を残して高さを 0 にし、
-  /// `rows`＋`customBody` 併存面では `customBody = nil` にしてセグメント余白条件を本番と一致させる。
   private func measuredChromeHeight(_ model: PaletteModel) -> CGFloat {
     let rows = model.rows
     let customBody = model.customBody
@@ -179,9 +129,6 @@ final class PaletteFitTests: OrbeTestCase {
     return renderedHeight(model, maxHeight: 2000)
   }
 
-  /// カードから遡上する `ChromeHeightKey` の合算値＝**本番が `maxHeight` から引く chrome**。
-  /// `.onPreferenceChange` はカード自身が読んでも伝播を止めないので、外から重ねて掴める
-  /// （`PaletteOverlay` が overlay 側で受け取っているのと同じ性質）。
   private func probedChromeHeight(_ model: PaletteModel) -> CGFloat {
     let box = ChromeProbeBox()
     _ = renderedHeight(
@@ -191,13 +138,10 @@ final class PaletteFitTests: OrbeTestCase {
     return box.value
   }
 
-  /// preference の遡上値をビューの外へ持ち出す箱。
   @MainActor private final class ChromeProbeBox {
     var value: CGFloat = -1
   }
 
-  /// 検証に使う面。`maxHeight` を絞ったときの振る舞いが面の構成（セグメント・一文・行数）で変わるため、
-  /// 背の高い順に代表を並べる。
   private func fitCases() -> [(String, PaletteModel)] {
     [
       ("combined_detail", combinedDetailModel()),
@@ -209,7 +153,6 @@ final class PaletteFitTests: OrbeTestCase {
     ]
   }
 
-  /// セグメント・キャプション・行リスト・`customBody` をすべて備えた併存面（ACP アダプタ詳細と同型）。
   private func combinedDetailModel() -> PaletteModel {
     let model = PaletteModel()
     model.fieldVisible = false
@@ -231,7 +174,6 @@ final class PaletteFitTests: OrbeTestCase {
     return model
   }
 
-  /// 面へは行ラベルで潜る（添字だと設定行が 1 本増えただけで別の面を測り始め、テストが黙って嘘をつく）。
   private func drill(_ settings: SettingsPaletteModel, into labelPrefix: String) {
     guard let index = settings.render.rows.firstIndex(where: { $0.label.hasPrefix(labelPrefix) })
     else { return XCTFail("設定 root に「\(labelPrefix)」で始まる行が無い") }
@@ -257,7 +199,6 @@ final class PaletteFitTests: OrbeTestCase {
     return settings.render
   }
 
-  /// 行ゼロの面（入力欄だけのプロンプト）。リストを縮める余地が最初から無い最小の器。
   private func renameModel() -> PaletteModel {
     let model = PaletteModel()
     model.fieldVisible = true
@@ -266,7 +207,6 @@ final class PaletteFitTests: OrbeTestCase {
     return model
   }
 
-  /// カードを実描画し、上限で丸めた高さを返す（`.frame(maxHeight:)` は ideal を上限で丸める）。
   private func renderedHeight(_ model: PaletteModel, maxHeight: CGFloat) -> CGFloat {
     renderedHeight(PaletteCard(model: model, maxHeight: maxHeight), maxHeight: maxHeight)
   }
@@ -279,7 +219,6 @@ final class PaletteFitTests: OrbeTestCase {
     window.contentView = host
     holdUntilTestEnds(window)
     host.layoutSubtreeIfNeeded()
-    // chrome の実測は preference で遡上し、次のレイアウトでリスト上限へ反映される。
     host.layoutSubtreeIfNeeded()
     return host.fittingSize.height
   }

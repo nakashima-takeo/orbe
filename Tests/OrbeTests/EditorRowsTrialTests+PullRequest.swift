@@ -6,15 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 試しの場の PR の型（→ `EditorRowsTrialTests`）。
 extension EditorRowsTrialTests {
-  /// PR の型（`ORBE_EDITOR_ROWS_MODE=pr`）: fixture の PR（`PrFixtures`。未送信のレビューが無い所から始める）の
-  /// StateHooks.swift の diff を窓に出し、`ORBE_EDITOR_ROWS_SECONDS` 秒（既定 180）前面に置く。書き込みは本物の GitHub に
-  /// 届かず、fixture が答える。答え方は `ORBE_EDITOR_ROWS_WRITES` で選ぶ——`succeed`（既定。通す）・`hold`（答えを返さない。
-  /// 送信中の姿のまま）・`fail`（接続できない失敗）・`conflict`（窓を出した後に、ほかの画面で未送信のレビューが作られた
-  /// 状況にする。次の「返信」が競合になる）・`resolve-fail`（解決だけを失敗させる）。見るのは、返信欄にフォーカスを入れたときに
-  /// 入力欄の下へボタンの並び（操作の段）が開く動きとその下の diff の行の動き・送信中の見え方・失敗と競合の帯・競合の後の
-  /// ⌘↵・日本語入力の変換中の ⌘↵・窓の幅を変えたときの操作の段の折り返し。
   func pullRequest() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
     let scene = try PrFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
@@ -48,15 +40,7 @@ extension EditorRowsTrialTests {
   }
 }
 
-/// 試しの場の、概要の一覧の型（→ `EditorRowsTrialTests`）。
 extension EditorRowsTrialTests {
-  /// 概要の一覧の型（`ORBE_EDITOR_ROWS_MODE=pr-list`）: fixture の PR（未解決のスレッドの付いた概要
-  /// の見本）の、先頭に概要の絵の区画を置いた一覧を、pane ごと窓に出す。一覧の区画の数は
-  /// `ORBE_EDITOR_ROWS_FILES`（既定 50。足りない分は、一覧の前の方にどれも同じ 60 行の本文の偽のフ
-  /// ァイルを足す）で決め、`ORBE_EDITOR_ROWS_SECONDS` 秒（既定 180）前面に置く。概要の未解決のスレ
-  /// ッドの場所（ファイルのパスと行番号）か「表示」を押すと、一覧のままそのスレッドへなめらかに送っ
-  /// て強調し、左の列で確認済みを付け外しすると、一覧の区画の畳みが追従する。見るのは、送る動きと強
-  /// 調の出方と消え方・確認済みでの畳み・概要から一覧へ続くスクロール。
   func pullRequestList() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
     let scene = try PrFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)

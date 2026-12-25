@@ -1,33 +1,23 @@
 import SwiftUI
 
-/// 左の列（エクスプローラー・検索パネル・ソース管理パネル・PR のパネル）の SwiftUI ルート。器の中の別 root なので環境は明示
-/// 注入する。中身は画面で決まる（`EditorShellModel.Panel`）。幅は pane が決める（左の列の表示幅 ＋ hairline）——左の列の幅の
-/// 持ち主は pane で、ここは与えられた幅を埋めるだけ。左の列を閉じている間は中身を置かない（パネルは隠れたことになる）。
 struct EditorSideRoot: View {
   let shell: EditorShellModel
   let tree: FileTree
   let search: ProjectSearch
-  /// 検索結果の列（pane が持ち、パネルが隠れても捨てない）。
   let searchResults: RowList<SearchResultsSource>
   let scm: ScmPanel
-  /// ソース管理の変更の列とグラフの列（検索結果の列と同じく pane が持つ）。
   let scmList: RowList<ScmListSource>
   let scmGraphList: RowList<CommitListSource>
-  /// PR のパネルの状態と、変更ファイルの列とコミットの列（ソース管理と同じく pane が持つ）。
   let pullRequest: PrPanel
   let pullRequestList: RowList<PrListSource>
   let pullRequestCommitList: RowList<CommitListSource>
-  /// 開閉の持ち主（pane と同じ 1 つ。写しを挟まない）。
   let sidebar: EditorSidebarState
   let localization: LocalizationStore
   let fontResolver: ChromeFontResolver
 
-  /// host 全体の座標空間（左上が原点。host の座標と一致する）。中の部品が、自分の枠を面へ渡すときに使う。
   static let space = "editorSide"
 
   var body: some View {
-    // GeometryReader は中身の最小幅に縛られず host の幅を取る——エクスプローラーの上の行（絞り込みの欄と 3 つのツール）より
-    // 狭く切り詰められても root が中央寄せで左へずれない。溢れは右で、切り落とす。
     GeometryReader { _ in
       if sidebar.isOpen {
         switch shell.panel {
@@ -50,7 +40,6 @@ struct EditorSideRoot: View {
   }
 }
 
-/// 左の列のパネルの器: 上から積む中身と右の hairline。地は沈み面（`editorSidebarGround`）、ぼかしは持たない。
 struct EditorSidebarPanel<Content: View>: View {
   @ViewBuilder let content: Content
   @Environment(\.colorScheme) private var scheme
@@ -69,13 +58,10 @@ struct EditorSidebarPanel<Content: View>: View {
   }
 }
 
-/// 左の列のタブの行（ソース管理と PR のパネルが共有する。余白 上 8・左右 8・下 6、タブの間 2）。右端に `trailing` を置く。
-/// タブをキーで替える操作は持たない。
 struct EditorSidebarTabs<Tab: Hashable, Trailing: View>: View {
   struct Item {
     let tab: Tab
     let title: String
-    /// 題に添える数（無ければ出さない）。
     let count: Int?
   }
 
@@ -102,8 +88,6 @@ struct EditorSidebarTabs<Tab: Hashable, Trailing: View>: View {
   }
 }
 
-/// 左の列のタブ 1 つ（高さ 24・左右 9・角丸 6・sans 12.5 medium と数 mono 10.5）。出している側は地 editorListSelection・字
-/// primary、ほかは字 muted（ホバーで secondary）。
 private struct EditorSidebarTab: View {
   let title: String
   let count: Int?
@@ -142,7 +126,6 @@ private struct EditorSidebarTab: View {
   }
 }
 
-/// 22 角のアイコンボタン（radius 4。ホバーで地 fill .08 ＋ 文字が上がる）。
 struct EditorIconButton: View {
   let glyph: EditorGlyphs.Glyph
   let help: String
@@ -171,7 +154,6 @@ struct EditorIconButton: View {
   }
 }
 
-/// 折りたたみのシェブロン。開いていると 90° 回る。
 struct TreeChevron: View {
   let open: Bool
   let size: CGFloat

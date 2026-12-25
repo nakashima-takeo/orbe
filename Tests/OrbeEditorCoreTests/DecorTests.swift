@@ -3,11 +3,8 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 装備の規則——インデント単位の検出・見せる空白・行の URL。壊れるとタブが違う幅で開く、単語間の 1 個の
-/// スペースに点が出る、URL の末尾の句読点までブラウザへ渡る。
 @MainActor
 final class DecorTests: XCTestCase {
-  // MARK: - インデント単位
 
   func testIndentUnitIsTheMostFrequentNeighbourDifference() {
     XCTAssertEqual(Indentation.detect(in: "a\n  b\n    c\n  d\ne\n".utf16).unit, 2)
@@ -18,8 +15,6 @@ final class DecorTests: XCTestCase {
     XCTAssertEqual(Indentation.detect(in: "a\n   b\n      c\n".utf16).unit, 4, "3 の段は候補に無い")
   }
 
-  /// 同数は小さい方。空行・空白だけの行は隣として数えず（飛ばして前後の非空行が対になる）、タブの行は
-  /// その前後の非空行の対も切る。
   func testIndentUnitTiesPreferTheSmallerAndSkipBlankAndTabLines() {
     XCTAssertEqual(Indentation.detect(in: "a\n  b\n      c\n".utf16).unit, 2, "2 と 4 が 1 回ずつなら 2")
     XCTAssertEqual(
@@ -30,8 +25,6 @@ final class DecorTests: XCTestCase {
     XCTAssertEqual(Indentation.detect(in: "a\n\tb\n  c\n".utf16).unit, 4, "タブの行は前後の対を切る（切らなければ 2）")
   }
 
-  /// タブかは、行頭の空白にタブを含む行とスペース 2 個以上で始まる行の数の比べ（VS Code の推定）。同数なら空白、
-  /// スペース 1 個の行と空白だけの行は数えない。
   func testIndentationUsesTabsWhenTabIndentedLinesOutnumberSpaceIndentedOnes() {
     XCTAssertTrue(Indentation.detect(in: "a\n\tb\n\t\tc\n    d\n".utf16).usesTabs)
     XCTAssertFalse(Indentation.detect(in: "a\n\tb\n    c\n".utf16).usesTabs, "同数なら空白")
@@ -40,10 +33,6 @@ final class DecorTests: XCTestCase {
     XCTAssertFalse(Indentation.detect(in: "".utf16).usesTabs)
   }
 
-  // MARK: - 改行
-
-  /// 改行の作法は CRLF と LF の多い方（同数と改行の無い本文は LF）。揃えるときは `\r\n`・`\r`・`\n` のどれも作法の改行に
-  /// する。
   func testLineBreakIsTheMajorityAndNormalizesEveryBreak() {
     func detect(_ text: String) -> LineBreak { LineBreak.detect(in: text.utf16) }
     XCTAssertEqual(detect("a\r\nb\r\nc\n"), .crlf)
@@ -54,8 +43,6 @@ final class DecorTests: XCTestCase {
     XCTAssertEqual(LineBreak.lf.normalize("a\r\nb\rc\n"), "a\nb\nc\n")
     XCTAssertEqual(LineBreak.lf.normalize("🇯🇵\r\n"), "🇯🇵\n", "書記素を割らない")
   }
-
-  // MARK: - 空白
 
   func testBoundaryWhitespaceOnly() {
     XCTAssertEqual(WhitespaceRuns.runs(in: "a b".utf16), [], "単語間の 1 個には出ない")
@@ -70,8 +57,6 @@ final class DecorTests: XCTestCase {
     XCTAssertEqual(WhitespaceRuns.runs(in: " \r".utf16), [0..<1])
     XCTAssertEqual(WhitespaceRuns.runs(in: "a  b \r".utf16), [1..<3, 4..<5])
   }
-
-  // MARK: - URL
 
   private func urls(_ line: String, schemes: LinkDetector.Schemes = .all) -> [String] {
     LinkDetector.links(in: line, schemes: schemes).map(\.raw)
@@ -98,7 +83,6 @@ final class DecorTests: XCTestCase {
       ["file:///tmp/a.txt"], ".file 指定時は http(s):// を検出しない")
   }
 
-  /// コード本文や日本語文書中の非リンク記述・スキーム途中一致を誤検出せず、元記述文字列をそのまま保持する。
   func testFileURLBoundariesAndRawPreservation() {
     XCTAssertEqual(
       urls("\"file://\\(file.path)\" \"https://\\(host)/api\" https://[invalid https://。"),
@@ -127,7 +111,6 @@ final class DecorTests: XCTestCase {
       "不可視・Bidi 制御文字はパーセント符号化せず元記述文字列のまま返す")
   }
 
-  /// 字を読まずに単位だけで見分ける口は URL を取りこぼさない——URL のある行を「無い」と答えない。
   func testTheQuickCheckNeverMissesALink() {
     for line in [
       "see https://example.com/a and http://x.y", "file:///tmp/a.txt", "https:/a.b", "a :// b",
@@ -137,7 +120,6 @@ final class DecorTests: XCTestCase {
     }
   }
 
-  /// 刈った後の区間も刈った長さになる（下線と ⌘クリックの当たりが句読点まで伸びない）。
   func testTrailingPunctuationAndUnbalancedClosersAreTrimmed() {
     XCTAssertEqual(urls("https://a.b/c."), ["https://a.b/c"])
     XCTAssertEqual(

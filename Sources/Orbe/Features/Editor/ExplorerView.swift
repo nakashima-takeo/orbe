@@ -1,17 +1,9 @@
 import SwiftUI
 
-/// 左の列: エクスプローラー（上の行・文の行・ツリー）。ツリーは根の直下の行から始まる。2 つの入力（絞り込みの欄・行内入力）の
-/// フォーカスは、欄の first responder の出入りから、ツリーの 1 つの値（`explorerFocus`）へ写す。ツリーのスクロール位置は
-/// ツリーが覚え、画面を切り替えて・左の列を閉じて・検索パネルから戻って作り直されても戻す。隠れている間に選択が替わって
-/// いれば、位置を戻す代わりに選択の行を見せる。
 struct ExplorerView: View {
   let shell: EditorShellModel
   let tree: FileTree
-  /// 作り直した一覧を戻す位置（作られた時点でツリーが覚えていた位置。戻し終えたら nil）。中身が溢れるまで戻さずに待ち、その間の
-  /// 位置の知らせで覚えた位置を書き換えない。
   @State private var pendingFraction: CGFloat?
-  /// 作り直した一覧で見せる選択の行の同一性（隠れている間に選択が替わったとき）。最初のレイアウトの後に 1 度だけ中ほどへ送って
-  /// 終える——行を宛先に送るので、中身が溢れるのを待たない（収まっていれば何も動かない）。
   @State private var pendingReveal: String?
 
   init(shell: EditorShellModel, tree: FileTree) {
@@ -25,10 +17,8 @@ struct ExplorerView: View {
   }
   @Environment(\.localization) private var l10n
 
-  /// ツリーの中身全体の id（つまみのドラッグと位置の戻しが比の anchor で送る先。行の id と型で分ける）。
   private enum Content: Hashable { case tree }
 
-  /// 送れる範囲（pt）。
   private static func range(_ geometry: ScrollGeometry) -> CGFloat {
     geometry.contentSize.height - geometry.containerSize.height
   }
@@ -56,7 +46,6 @@ struct ExplorerView: View {
             shell.updateExplorerLayout { $0.rows.contentTop = top }
           }
           .padding(.horizontal, Theme.Layout.editorTreeInset)
-          // 最後の行の下に行 1 つ分の空き（末尾まで送っても最後の行が下端に付かない）。つまみが測る中身に含める。
           .padding(.bottom, Theme.Layout.editorRow)
           .sidebarScrollContent(id: Content.tree)
         }
@@ -69,14 +58,11 @@ struct ExplorerView: View {
         .onScrollGeometryChange(for: ScrollGeometry.self, of: \.self) { _, geometry in
           let range = Self.range(geometry)
           if let path = pendingReveal {
-            // 位置の戻しと同じく、レイアウトを終えてから送る。
             pendingReveal = nil
             Task { @MainActor in proxy.scrollTo(path, anchor: .center) }
           }
           if let pending = pendingFraction {
             guard range > 0 else { return }
-            // 作り直した一覧を、覚えた位置へ送る（比の anchor はつまみのドラッグと同じ送り方）。位置の知らせはレイアウトの
-            // 最中に届き、その場で送る要求は捨てられることがあるので、レイアウトを終えてから送る。
             pendingFraction = nil
             Task { @MainActor in proxy.scrollTo(Content.tree, anchor: UnitPoint(x: 0, y: pending)) }
             return
@@ -85,7 +71,6 @@ struct ExplorerView: View {
           tree.scrolledSelection = tree.selected
         }
         .sidebarScrollbar(proxy, contentID: Content.tree)
-        // 行は遅延で生まれる（可視域外の行は無い）ので、入力行と選択行は可視位置へ送る。
         .onChange(of: tree.input?.generation) { _, _ in
           if let input = tree.input { proxy.scrollTo(FileTree.inputRowID(input)) }
         }
@@ -93,8 +78,6 @@ struct ExplorerView: View {
           if let id = tree.selectedRowID { proxy.scrollTo(id) }
           tree.scrolledSelection = path
         }
-        // 絞り込みの結果が替わったら（字が替わった結果）一覧の先頭へ、絞り込みを解いたら、行内入力の行（無ければ選択を含む
-        // 行）を中ほどへ送る。
         .onChange(of: tree.filter.shown?.text) { _, text in
           guard text != nil else { return }
           Task { @MainActor in proxy.scrollTo(Content.tree, anchor: .top) }
@@ -109,8 +92,6 @@ struct ExplorerView: View {
     .onDisappear { tree.explorerFocus = nil }
   }
 
-  /// 上の行: 左に絞り込みの欄、右に 3 つのツール（新規ファイル／新規フォルダ／すべて折りたたむ）。結果を 0.3 秒より長く
-  /// 待っている間は、下端に進捗の細い線。
   private var topRow: some View {
     HStack(spacing: Theme.Space.hair) {
       ExplorerFilterField(tree: tree, shell: shell)
@@ -132,9 +113,6 @@ struct ExplorerView: View {
   }
 }
 
-/// 絞り込みの欄（入力欄の枠の高さ 26）。字はツリーの状態に束ねる（view が作り直されても残る）。esc は、字があれば空にし
-/// （フォーカスは欄のまま）、空なら本体の行き先へフォーカスを移す（キーリピートの esc も同じ）。変換中の esc は変換の取り消し。
-/// ↵ は何もしない。フォーカスは押して入り、出入りをツリーの `explorerFocus` へ写す。
 private struct ExplorerFilterField: View {
   let tree: FileTree
   let shell: EditorShellModel
@@ -166,7 +144,6 @@ private struct ExplorerFilterField: View {
   }
 }
 
-/// 文の行（上の行のすぐ下。sans 11・弱い色）: 0 件・一致の打ち切り・一覧の打ち切り・一覧を取れずにいる。
 private struct ExplorerFilterNotes: View {
   let filter: FileTreeFilter
   @Environment(\.localization) private var l10n

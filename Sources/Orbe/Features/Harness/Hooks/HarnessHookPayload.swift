@@ -1,8 +1,6 @@
 import Foundation
 
-/// フックの標準入力（UTF-8 の JSON オブジェクト 1 つ）の構築と、`PermissionRequest` の標準出力の解釈。
 enum HarnessHookPayload {
-  /// 標準入力の上限。超える場合は JSON として有効なまま、イベントごとに決まった項目を順に切り詰める。
   static let maxStdinBytes = 1_048_576
 
   private static let decisionKeys: Set<String> = ["decision", "reason"]
@@ -53,8 +51,6 @@ enum HarnessHookPayload {
     return truncating(object, replacing: ["tool_input"], maxBytes: maxBytes)
   }
 
-  /// 終了コード 0 の `{"decision": "allow" | "deny" | "ask", "reason": "..."}` だけを裁定として読む。起動失敗・
-  /// 時間切れ・出力上限超過・非ゼロ終了・空出力は意見なし、形式に合わない出力は不正出力として意見なし。
   static func permissionOutput(from outcome: BackgroundProcess.Outcome)
     -> HarnessHookPermissionOutput
   {
@@ -111,7 +107,6 @@ enum HarnessHookPayload {
     }
   }
 
-  /// `keys` の順に、値を元の大きさだけを示すオブジェクトへ置き換えていく。
   private static func truncating(
     _ object: [String: HarnessJSONValue], replacing keys: [String], maxBytes: Int
   ) -> Data {
@@ -127,8 +122,6 @@ enum HarnessHookPayload {
     return data
   }
 
-  /// 上限を超えていれば、`key` の本文を UTF-8 の文字境界で短くしていき `<key>_truncated` を付ける。空まで短くしても
-  /// 収まらなければ空のまま返す。
   private static func shortening(
     _ object: inout [String: HarnessJSONValue], text: String, key: String, maxBytes: Int
   ) -> Data {

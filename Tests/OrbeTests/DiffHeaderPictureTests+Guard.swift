@@ -4,9 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 見出しの誤破棄防止（`DiffHeaderZone` 単体）と抑止中カーソル（`.arrow`）の検証。
 extension DiffHeaderPictureTests {
-  /// 誤破棄防止抑止中（`discardBlocked: true`）は `.discardFile` のホバー強調を抑止し、ポインタ形も `.arrow` にする。
   func testDiscardBlockedUsesArrowCursorAndSuppressesHoverHighlight() throws {
     let header = DiffFileHeader(
       headerKey("Sources/a.swift"),
@@ -30,19 +28,15 @@ extension DiffHeaderPictureTests {
       containsImage(DiffHeaderGlyphs.headerDiscard, in: blocked), "抑止中は通常アイコンのまま強調しない")
   }
 
-  /// `.partial` 見出しの `−`（`.unstageFile`）押下直後に同一スロットの `.unstaged`（`.discardFile`）へ差し替わったとき、
-  /// `redraw` 内の同期 `.entered(.discardFile)` で `.blocking` を確定し、非同期・別スロット（`.staged`）では残留しない。
   func testUnstagePressGuardsSameSlotDiscardUntilPointerExits() throws {
     let rig = makeGuardRig()
 
-    // 1. 同一スロット遷移＋同期 .entered(.discardFile) → 抑止確定（ホバーなし・.arrow・押下抑止）
     rig.pressUnstageAndSwapToUnstaged()
     XCTAssertNil(rig.zone.hovered)
     XCTAssertEqual(rig.discardCursor(), NSCursor.arrow)
     rig.zone.zone(.pressed(AnyHashable(DiffHeaderControl.discardFile)))
     XCTAssertEqual(rig.pressed, [.unstageFile], "抑止中は .discardFile 押下を無視")
 
-    // 離脱→再進入で通常復帰
     rig.currentControl = nil
     rig.zone.zone(.exited(AnyHashable(DiffHeaderControl.discardFile)))
     XCTAssertEqual(rig.discardCursor(), NSCursor.pointingHand)
@@ -52,7 +46,6 @@ extension DiffHeaderPictureTests {
     rig.zone.zone(.pressed(AnyHashable(DiffHeaderControl.discardFile)))
     XCTAssertEqual(rig.pressed, [.unstageFile, .discardFile])
 
-    // 2. redraw 時に枠外（同期 .entered(.discardFile) なし）なら即解除し残留しない
     rig.zone.update(rig.value(.partial(DiffStageProgress(staged: 1, total: 2), canStage: true)))
     rig.pointerOnSlot = false
     rig.pressUnstageAndSwapToUnstaged()
@@ -60,14 +53,12 @@ extension DiffHeaderPictureTests {
     rig.zone.zone(.entered(AnyHashable(DiffHeaderControl.discardFile)))
     XCTAssertEqual(rig.zone.hovered, .discardFile)
 
-    // 3. `.staged`（スロット 0）→ `.unstaged(canStage: true, canDiscard: true)`（スロット 1）は別スロットのため非発動
     rig.pointerOnSlot = true
     rig.zone.update(rig.value(.staged))
     rig.pressUnstageAndSwapToUnstaged()
     XCTAssertEqual(rig.zone.hovered, .discardFile, ".staged からの別スロット遷移では誤発動しない")
     XCTAssertEqual(rig.discardCursor(), NSCursor.pointingHand)
 
-    // 4. `.armed` 中（差し替え前）に `.exited(.unstageFile)` で離脱済みならガード解除され、差し替え後も通常通りホバー・押下できる
     rig.pointerOnSlot = true
     rig.zone.update(rig.value(.partial(DiffStageProgress(staged: 1, total: 2), canStage: true)))
     rig.currentControl = .unstageFile
@@ -84,7 +75,6 @@ extension DiffHeaderPictureTests {
     XCTAssertEqual(rig.pressed.last, .discardFile)
   }
 
-  /// 見出しの持ち主の代わり——押下を覚え、描き直しのたびにポインタの乗る押せる場所を差し替え後の絵で引き直して知らせる。
   @MainActor
   private final class HeaderGuardRig: DiffHeaderZoneOwner {
     let key: EditorDiff.Key

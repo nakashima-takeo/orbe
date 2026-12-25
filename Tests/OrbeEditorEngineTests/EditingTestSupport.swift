@@ -4,8 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 編集の規則（純関数）のテストの足場。本文と「|」で書いたキャレット（「[」「]」で書いた選択。`[` が動かない側）から
-/// 状態を作り、コマンドを当てた結果を同じ書き方で返す。横位置は描画と同じ組版の規則（等幅の字の 1 桁は 12pt の SF Mono）。
 @MainActor
 enum Editing {
   static let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular) as CTFont
@@ -17,7 +15,6 @@ enum Editing {
     .width
   }
 
-  /// 「|」（キャレット）か「[」「]」（選択。`[` が動かない側、`]` がキャレット）を含む本文の、状態と本文。
   static func parse(_ marked: String) -> (TextRope, EditState) {
     var text = ""
     var anchor: Int?
@@ -40,7 +37,6 @@ enum Editing {
     return (TextRope(text), EditState(cursors: CursorList(cursor)))
   }
 
-  /// 状態を本文に書き戻す（`parse` の逆）。
   static func render(_ text: TextRope, _ state: EditState) -> String {
     let cursor = state.cursors.primary
     var units = Array(text.units(in: NSRange(location: 0, length: text.length)))
@@ -67,7 +63,6 @@ enum Editing {
       lineBreak: lineBreak, killBuffer: killBuffer)
   }
 
-  /// コマンドを順に当て、最後の本文と状態を書いたもの。
   static func run(
     _ commands: [EditCommand], on marked: String, indentation: Indentation = .fallback,
     lineBreak: LineBreak = .lf, killBuffer: String = ""
@@ -94,8 +89,6 @@ enum Editing {
       killBuffer: killBuffer)
   }
 
-  /// カーソルを何本でも書いた本文（「|」がキャレット、「[」「]」が選択で `[` が動かない側）の、本文と状態。列の並びは文書の
-  /// 順で、`primary` 番目（文書の順）が主になって先頭に来る。
   static func parseAll(_ marked: String, primary: Int = 0) -> (TextRope, EditState) {
     var text = ""
     var cursors: [Cursor] = []
@@ -128,12 +121,10 @@ enum Editing {
     return (TextRope(text), EditState(cursors: CursorList(first, others: cursors)))
   }
 
-  /// 全カーソルを本文に書き戻す（`parseAll` の逆。主かどうかは書かない）。
   static func renderAll(_ text: TextRope, _ cursors: CursorList) -> String {
     struct Mark {
       let offset: Int
       let text: String
-      /// 選択の始まりの印か（同じ位置の印は、選択の始まりを後ろに書く）。
       let starts: Bool
     }
     var units = Array(text.units(in: NSRange(location: 0, length: text.length)))
@@ -155,7 +146,6 @@ enum Editing {
     return String(decoding: units, as: UTF16.self)
   }
 
-  /// コマンドを順に当て、最後の本文と全カーソルを書いたものと、最後の状態。
   static func runAll(_ commands: [EditCommand], on marked: String, primary: Int = 0) -> (
     String, EditState
   ) {

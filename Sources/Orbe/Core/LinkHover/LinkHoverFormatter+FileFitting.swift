@@ -1,8 +1,5 @@
 import Foundation
 
-/// `file://` URL の構造保護中央省略。
-/// クエリ／フラグメントを除いたファイル名セグメントを最優先保護し、非空ホスト付き（`file://<host>/...`）は
-/// 先頭側のホスト名も優先保護したうえで、クエリ／フラグメントを余剰幅で表示する。
 struct FileFitter {
   let units: [LinkHoverFormatter.Unit]
   let hasRemoteHost: Bool
@@ -62,7 +59,6 @@ struct FileFitter {
       b.append(units)
       return b
     }
-    // パス全体（ホスト＋親ディレクトリ＋ファイル名）が収まる場合は、残幅でクエリ／フラグメントを収める。
     if !suffix.isEmpty, pathWidth + suffixMin <= budget {
       var b = LinkHoverPieceBuilder()
       b.append(path)
@@ -72,7 +68,6 @@ struct FileFitter {
       return b
     }
 
-    // 段 1: hostBlock（file:/// または file://<host>）と filename を両方完全保護し、余剰で dir・suffix を配分。
     let dirEllipsis: CGFloat = middleDir.isEmpty ? 0 : ellipsis.width
     let hostBlockWidth = LinkHoverFormatter.totalWidth(hostBlock)
     let fileWidth = LinkHoverFormatter.totalWidth(filename)
@@ -83,12 +78,10 @@ struct FileFitter {
         budget: budget)
     }
 
-    // 段 2: 非空ホストがある場合は `file://` を畳んでホストとファイル名の双方を守る。
     if hasRemoteHost {
       return fitRemoteTight(fileWidth: fileWidth, suffixMin: suffixMin, budget: budget)
     }
 
-    // 段 3: 空ホストで `file:///…<filename>` すら収まらない狭幅はファイル名を最優先保護する。
     return fitFilenameTight(suffixMin: suffixMin, budget: budget)
   }
 
@@ -148,7 +141,6 @@ struct FileFitter {
       return noScheme
     }
 
-    // ホストとファイル名の双方が長いときは、ホスト末尾（ドメイン側）とファイル名を分け合って残す。
     let sepWidth = ellipsis.width * 2 + suffixMin
     let avail = max(0, budget - sepWidth)
     let hostTotal = LinkHoverFormatter.totalWidth(hostOnly)
@@ -213,8 +205,6 @@ struct FileFitter {
     builder.append(filename[(filename.count - tailCount)..<filename.count])
   }
 }
-
-// MARK: - 省略区間へ落ちた危険文字の単方向露出
 
 extension FileFitter {
   fileprivate func injectUnsafe(

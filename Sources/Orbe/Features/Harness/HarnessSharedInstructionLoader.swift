@@ -33,7 +33,6 @@ enum HarnessSharedInstructionStatus: Equatable, Sendable {
   }
 }
 
-/// 全 CLI 横断のチーム共有ファイル評価結果（設定画面・バッジ用）。
 struct HarnessSharedInstructionEntry: Equatable, Sendable {
   let file: HarnessSharedInstructionFile
   let filePath: String?
@@ -59,7 +58,6 @@ struct HarnessSharedInstructionEntry: Equatable, Sendable {
   }
 }
 
-/// 全 CLI 横断のチーム共有ファイル評価スナップショット（常に `[CLAUDE.md, AGENTS.md]` 順）。
 struct HarnessSharedInstructionsSnapshot: Equatable, Sendable {
   let repositoryTarget: HarnessRepositoryTarget?
   let isConfigAvailable: Bool
@@ -71,7 +69,6 @@ struct HarnessSharedInstructionsSnapshot: Equatable, Sendable {
   }
 }
 
-/// 単一 CLI 向けのチーム共有ファイル評価結果（プロンプト合成・プレビュー用）。
 struct HarnessCLISharedInstructionEntry: Equatable, Sendable {
   let file: HarnessSharedInstructionFile
   let filePath: String?
@@ -95,7 +92,6 @@ struct HarnessCLISharedInstructionEntry: Equatable, Sendable {
   }
 }
 
-/// 単一 CLI 向けのチーム共有ファイル評価スナップショット（常に `[CLAUDE.md, AGENTS.md]` 順）。
 struct HarnessCLISharedInstructionsSnapshot: Equatable, Sendable {
   let agent: HarnessAgentKind
   let repositoryTarget: HarnessRepositoryTarget?
@@ -104,8 +100,6 @@ struct HarnessCLISharedInstructionsSnapshot: Equatable, Sendable {
   let entries: [HarnessCLISharedInstructionEntry]
 }
 
-/// worktree ルート直下の `CLAUDE.md` / `AGENTS.md` を `orbe-append` 対象に限り FD 閉じ込め単一読込し、
-/// 生バイト SHA-256 信頼照合・UTF-8/NUL 検証・BOM 除去・改行正規化を行う。
 enum HarnessSharedInstructionLoader {
   static func loadForCLI(
     _ kind: HarnessAgentKind,

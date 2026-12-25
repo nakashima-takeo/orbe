@@ -4,11 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ローカル指示エディタ（`HarnessInstructionsEditorModel`）の追加境界——未設定層への空白入力・
-/// 未保存下書きクリアでの不要 DB 削除と「削除済み」誤表示の抑止、および外部要因での DB 破損同期を守る。
 extension HarnessInstructionsSettingsTests {
-  /// 未設定層へ空白・改行のみを入力・消去しても、未保存下書きをクリアしても、あるいは空白削除後に
-  /// 残った空白を消去しても、不要な DB DELETE や「削除済み」バッジが発生しないことを検証する。
   func testUnsetLayerWhitespaceAndDraftClearNeverDeleteOrShowDeletedFeedback() throws {
     let folder = TestScratch.caseDir.appendingPathComponent(
       "inst-noop-del/config", isDirectory: true)
@@ -28,10 +24,8 @@ extension HarnessInstructionsSettingsTests {
     let model = HarnessInstructionsEditorModel(
       context: ctx, localization: LocalizationStore(language: .ja))
 
-    // query_only = ON により、不要な DB 書込・DELETE が 1 回でも走れば saveError で即検出する。
     try raw.exec("PRAGMA query_only = ON;")
 
-    // 1. 未設定層へ空白のみ入力・消去しても dirty / デバウンス予約 / DELETE / .deleted は起きない。
     model.currentDraft = " \u{3000}\n\t"
     XCTAssertFalse(model.isDirty(for: .repository), "未設定層への空白のみは未保存変更とみなさない")
     XCTAssertEqual(debounce.activeCount, 0, "不要なデバウンス予約を作らない")
@@ -45,7 +39,6 @@ extension HarnessInstructionsSettingsTests {
     XCTAssertNil(model.feedback)
     XCTAssertNil(model.saveError)
 
-    // 2. 未設定層の未保存下書きをクリアしても DB DELETE を発行せず .deleted も出さない。
     model.currentDraft = "未保存の下書き"
     XCTAssertTrue(model.canClear)
     XCTAssertEqual(debounce.activeCount, 1)
@@ -57,7 +50,6 @@ extension HarnessInstructionsSettingsTests {
     XCTAssertNil(model.feedback, "未保存下書きクリアでは「削除済み」を出さない")
     XCTAssertNil(model.saveError, "未保存下書きクリアでは DB DELETE を行わない")
 
-    // 3. 保存済み値を空白にして削除完了した直後、残った空白を空文字へ消しても再度 DELETE されない。
     try raw.exec("PRAGMA query_only = OFF;")
     model.currentDraft = "保存する指示"
     debounce.fireAllPending()
@@ -107,8 +99,6 @@ extension HarnessInstructionsSettingsTests {
     try? fx.store.setInstruction("external-trigger", scope: .global)
   }
 
-  /// ローカル指示を開いたまま外部経路で DB 破損（`configStore.isAvailable == false`）が起きたとき、
-  /// 次回の編集・未保存下書きクリア操作で `isConfigAvailable` を同期し再構築を要求して操作を抑止する。
   func testExternalDbCorruptionSyncsAvailabilityAndBlocksEdits() throws {
     let fx = try openCorruptibleStore(subdir: "inst-ext-corrupt")
     defer { fx.store.close() }
@@ -144,8 +134,6 @@ extension HarnessInstructionsSettingsTests {
     XCTAssertEqual(draftRebuilds, [true], "未保存下書きクリアでも再構築を要求して編集不可面へ切り替える")
   }
 
-  /// デバウンス予約中や層切替前に外部経路で DB 破損が起きたとき、`flushLayer` 冒頭の事前同期で
-  /// `isConfigAvailable == false` と再構築要求を反映し、不要な DB 書込や `saveError` を起こさない。
   func testExternalDbCorruptionSyncsBeforeDebouncedFlushAndLayerSwitch() throws {
     let fx = try openCorruptibleStore(subdir: "inst-pre-flush-corrupt")
     defer { fx.store.close() }
@@ -170,13 +158,11 @@ extension HarnessInstructionsSettingsTests {
     try corruptDatabaseExternally(fx)
     XCTAssertFalse(fx.store.isAvailable, "前提: 外部経路で DB が利用不可になった")
 
-    // 1. デバウンス発火時は事前同期で転落を通知し、不要な DB 書込・saveError を出さない。
     debouncedQueue.fireAllPending()
     XCTAssertFalse(debouncedModel.isConfigAvailable)
     XCTAssertEqual(debouncedRebuilds, [true])
     XCTAssertNil(debouncedModel.saveError, "事前同期により不要な DB 書込と saveError を起こさない")
 
-    // 2. selectLayer 前の外部 DB 破損も flushLayer 冒頭で事前同期し、旧層へ saveError を残さない。
     switchModel.selectLayer(.workspace)
     XCTAssertEqual(switchModel.activeLayer, .workspace)
     XCTAssertFalse(switchModel.isConfigAvailable)

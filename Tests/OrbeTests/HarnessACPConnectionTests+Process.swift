@@ -5,9 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessProcess` の異常終了理由・UTF-8 末尾保持・環境変数分離・サイズ上限超過を守る。
 extension HarnessACPConnectionTests {
-  /// 子クラッシュ時に保留 RPC が終了コード付きで失敗し、2000B 末尾で分断された UTF-8 先頭継続バイトを捨てる。
   func testCrashReportsExitCodeAndDecodesTruncatedUtf8Stderr() throws {
     let script = try HarnessTestSupport.makePythonScript(
       named: "crash_utf8.py",
@@ -47,8 +45,6 @@ extension HarnessACPConnectionTests {
     }
   }
 
-  /// `stdout` EOF 後の居座りは `exitWaitGrace` 満了で `.stdoutEOFTimedOut` になり、
-  /// `waitingExit` 遷移確定後の早期 `terminate(.requested)` は `.requested` で即停止する。
   func testStdoutEofTimeoutAndEarlyCloseWithRequestedCause() throws {
     let script = try HarnessTestSupport.makePythonScript(
       named: "stdout_eof.py",
@@ -91,7 +87,6 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(exit2.get()?.cause, .requested)
   }
 
-  /// `stdin` 破損は後続の停止要求で上書きされず最初の原因 `.stdinBroken` を保持する。
   func testStdinBrokenPreservesFirstCause() throws {
     let stdinClosedFlag = TestScratch.caseDir.appendingPathComponent("stdin-closed").path
     let stdinScript = try HarnessTestSupport.makePythonScript(
@@ -126,8 +121,6 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(exitBox.get()?.cause, .stdinBroken(EPIPE), "最初の原因が .requested で上書きされない")
   }
 
-  /// ACP 子プロセスは渡された環境を、この Orbe への接続先（`ORBE_SOCK`）も含めてそのまま受け取り、`/` 無しコマンド名は
-  /// その `PATH` から解決される。
   func testChildEnvironmentIsPassedThroughAndResolvesFromCustomPath() throws {
     let binDir = TestScratch.caseDir.appendingPathComponent("custom-bin")
     try FileManager.default.createDirectory(at: binDir, withIntermediateDirectories: true)
@@ -177,7 +170,6 @@ extension HarnessACPConnectionTests {
     }
   }
 
-  /// 改行ありの `stdout` 32 MiB 超行と `stdin` 32 MiB 超滞留で即座に停止し、該当の停止原因を返す。
   func testProcessStopsOnOversizedStdoutLineAndStdinBuffer() throws {
     let overLineScript = try HarnessTestSupport.makePythonScript(
       named: "over_stdout.py",

@@ -3,11 +3,7 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 本文の写し（ロープ）と、その下の要約付き B 木。乱択の置換を NSString と同じに追い、行とオフセットの変換と、行頭の
-/// UTF-8 の位置が行の定義（`\n` だけで割る）どおりになる。壊れると色・印・検索が字からずれ、保存した内容が面の本文と
-/// 違う、インラインの diff が折り返すかを誤った量で決める。
 final class TextRopeTests: XCTestCase {
-  /// 行頭オフセットの素朴な答え（`\n` の直後）。
   private func lineStarts(_ text: NSString) -> [Int] {
     var starts = [0]
     for offset in 0..<text.length where text.character(at: offset) == 0x0A {
@@ -74,7 +70,6 @@ final class TextRopeTests: XCTestCase {
     assertUTF8Starts(rope, text, file: file, line: line)
   }
 
-  /// 行頭の UTF-8 の位置が、本文を頭から数えた値と同じ。
   private func assertUTF8Starts(
     _ rope: TextRope, _ text: NSString, file: StaticString, line: UInt
   ) {
@@ -108,8 +103,6 @@ final class TextRopeTests: XCTestCase {
     XCTAssertEqual(rope.utf8Starts(ofAscendingRows: []), [], "空の列", file: file, line: line)
   }
 
-  /// 多数の塊にまたがる本文への疎な昇順問い合わせ（木探索経路）で、同一塊内の別行・重複行・塊境界跨ぎ・範囲外行が
-  /// 頭からの累積と一致する。
   func testSparseUTF8StartsAcrossManyChunksMatchesFullScan() {
     let lines = (0..<2_000).map { "line-\($0)-あいうえお-😀-\($0 * 17)" }
     let text = lines.joined(separator: "\n") + "\n"
@@ -123,7 +116,6 @@ final class TextRopeTests: XCTestCase {
       "木探索経路で同一塊内の別行・重複行・境界跨ぎ・範囲外行が一致する")
   }
 
-  /// 乱択の置換（挿入・削除・置換・大きな貼り付け・改行と CRLF とサロゲートを含む）を NSString と同じに追う。
   func testRandomEditsMatchAStringReference() {
     var generator = SeededGenerator(seed: 7)
     let pieces = [
@@ -151,8 +143,6 @@ final class TextRopeTests: XCTestCase {
     assertMatches(rope, "")
   }
 
-  /// 行の区間の UTF-8 のバイト数は、区間の行（行の終わりの改行を含む）を UTF-8 にしたバイト数と同じ——塊をまたぐ区間でも、
-  /// 行の数を越える行は本文の終わりまで（インラインの diff の折り返す字の量に、削除行の分を足すのに使う）。
   func testUTF8LengthOfRowsCountsTheRowsWithTheirNewlines() {
     let lines = (0..<400).map { "\($0) a é 漢字 😀" }
     let rope = TextRope(lines.joined(separator: "\n"))
@@ -179,8 +169,6 @@ final class TextRopeTests: XCTestCase {
     XCTAssertEqual(TextRope().utf8Length(ofRows: 0..<3), 0, "空の本文")
   }
 
-  /// 置換の中身は UTF-16 の単位のまま入る——サロゲートの対の片割れも化けずに残り、戻せば元の対になる。編集の絞り込みも
-  /// 片割れを単位のまま運ぶ。
   func testReplacingWithUnitsKeepsALoneSurrogate() {
     var rope = TextRope("a😀b")
     let lead = ContiguousArray<UInt16>([0xD83D])
@@ -197,7 +185,6 @@ final class TextRopeTests: XCTestCase {
       "片割れを単位のまま運ぶ")
   }
 
-  /// 写しは変わらない——写した後に元を置換しても、写しの本文は写したときのまま。
   func testCopiesAreUnaffectedByLaterEdits() {
     var rope = TextRope(String(repeating: "abc\n", count: 5000))
     let snapshot = rope
@@ -210,8 +197,6 @@ final class TextRopeTests: XCTestCase {
     XCTAssertEqual(snapshot.lineCount, 5001)
   }
 
-  /// 中身が同じかは塊の切れ目に依らない——打って消した後は、中身が同じでも塊の切れ目が元と違う。違いが末尾 1 字でも、
-  /// 長さだけが違っても見分ける。
   func testSameContentIgnoresChunkBoundaries() {
     let text = String(repeating: "abcdefg\n", count: 3000)
     let original = TextRope(text)
@@ -232,8 +217,6 @@ final class TextRopeTests: XCTestCase {
     XCTAssertFalse(TextRope(text + "x").hasSameContent(as: original))
   }
 
-  /// 行は `\n` だけで割る——CRLF の `\r` は行の中身、単独の `\r` と U+2028 は行を割らない。末尾の改行の後は空行が 1 つ。
-  /// `contentRange(ofRow:)` は行末の `\n` とその直前の `\r` を除き、範囲外の行は先頭・末尾の空区間へ丸める。
   func testLinesSplitOnlyOnLineFeed() {
     let rope = TextRope("a\r\nb\rc\u{2028}d\n")
     XCTAssertEqual(rope.lineCount, 3)
@@ -256,8 +239,6 @@ final class TextRopeTests: XCTestCase {
       noTrailingLF.contentRange(ofRow: 1), NSRange(location: 2, length: 2), "末尾改行なしの最終行")
   }
 
-  /// tree-sitter の読み口は、オフセットからその塊の終わりまでをバッファへ写し、続けて読めば本文全体になる。サロゲートの
-  /// 対は塊の境で割れない。
   func testChunkReadsCoverTheTextAndKeepSurrogatePairsTogether() {
     let text = String(repeating: "x😀", count: 3000)
     let rope = TextRope(text)
@@ -271,7 +252,6 @@ final class TextRopeTests: XCTestCase {
     XCTAssertEqual(rope.utf8Data(), Data(text.utf8))
   }
 
-  /// 読み口で先頭から塊を順に読む。
   private func chunks(of rope: TextRope) -> [[UInt16]] {
     let buffer = UnsafeMutableBufferPointer<UInt16>.allocate(capacity: TextRope.chunkCapacity)
     defer { buffer.deallocate() }
@@ -285,7 +265,6 @@ final class TextRopeTests: XCTestCase {
   }
 }
 
-/// 再現できる乱数（テストの乱択を毎回同じにする）。
 struct SeededGenerator: RandomNumberGenerator {
   private var state: UInt64
 

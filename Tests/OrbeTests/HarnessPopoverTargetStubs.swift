@@ -2,14 +2,12 @@ import Foundation
 
 @testable import Orbe
 
-/// 状態と確定結果を差し替えられるモデルポップオーバーの接続口。
 @MainActor
 final class HarnessModelTargetStub {
   var state: HarnessModelTargetState?
   var catalog: HarnessModelCatalogSnapshot
   var options: [HarnessAgentKind: HarnessModelCatalogResolvedOptions]
   var isDraft = false
-  /// 確定ごとに先頭から取り出す結果（空なら切替成功）。
   var results: [HarnessModelTargetResult] = []
   private(set) var applied: [HarnessModelTargetSelection] = []
   private(set) var openedSettings: [HarnessAgentKind] = []
@@ -24,7 +22,6 @@ final class HarnessModelTargetStub {
       uniqueKeysWithValues: catalog.entries.map { ($0.kind, $0.resolvedOptions) })
   }
 
-  /// ライブは非同期・ドラフトは同期で確定する（本番の接続口と同じ）。
   var target: HarnessModelPaletteTarget {
     let apply: (HarnessModelTargetSelection) -> HarnessModelTargetResult = { [self] selection in
       applied.append(selection)
@@ -44,7 +41,6 @@ final class HarnessModelTargetStub {
     )
   }
 
-  /// `catalog` の各 CLI の候補を `options` で差し替えたカタログ（追従時の I/O なし再構築に相当）。
   private func currentCatalog() -> HarnessModelCatalogSnapshot {
     HarnessModelCatalogSnapshot(
       entries: catalog.entries.map {
@@ -62,7 +58,6 @@ final class HarnessModelTargetStub {
   }
 }
 
-/// 状態と確定結果を差し替えられる承認ポリシーポップオーバーの接続口。
 @MainActor
 final class HarnessApprovalPolicyTargetStub {
   var state: HarnessApprovalPolicyTargetState?

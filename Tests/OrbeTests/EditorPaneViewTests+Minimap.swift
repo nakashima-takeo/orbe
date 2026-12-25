@@ -5,11 +5,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// Files の文書のミニマップは、エディター面の幅が 1080 以下の間は出ず、広げれば戻る。条件は面の幅で、左の列の幅に依らない。
-/// 面が隠れている間はミニマップを出し入れせず、見えたときにその幅に合わせる。
-///
-/// 壊れると何が起きるか: 狭い窓で本文の幅をミニマップが食う。広げてもミニマップが戻らない。左の列を閉じるとミニマップが
-/// 出たり消えたりする。
 extension EditorPaneViewTests {
   func testTheMinimapHidesWhileTheFaceIsAtMost1080Wide() throws {
     let tab = WorkspaceTab.alone(

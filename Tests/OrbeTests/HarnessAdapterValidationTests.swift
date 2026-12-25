@@ -5,15 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// パス検証の UTF-8 バイト境界・O(1) FD 走査/削除・長大 UTF-8 名列挙・環境変数検証・
-/// エラー URL 無害化・ZIP リトルエンディアン読取のスライス対応を守る。
-///
-/// 壊れると何が起きるか: Unicode 結合文字や Prepend 文字で Zip-Slip / symlink 検証が迂回される、
-/// 深い階層や 256B 超ファイル名で `EMFILE` / 範囲外読込が起きる、危険な環境変数が流入する、
-/// 資格情報やクエリ文字列がエラー文言に平文露出する、または非 0 起点 `Data` スライスでクラッシュする。
 final class HarnessAdapterValidationTests: OrbeTestCase {
-  /// UTF-8 `0x2F`/`0x2E` バイト基準で書記素結合（`U+0301` / ZWJ / `U+0600`）による迂回を拒否し、
-  /// 正当な結合文字ファイル名と包含判定を誤拒否しない。
   func testUTF8ByteBoundaryRejectsGraphemeBypassAndAcceptsCombiningNames() throws {
     let rejectedPaths = [
       "../\u{0301}pwn",
@@ -76,8 +68,6 @@ final class HarnessAdapterValidationTests: OrbeTestCase {
     XCTAssertTrue(HarnessAdapterPathValidator.isStrictlyInside(realPath: "/child", realRoot: "/"))
   }
 
-  /// ASCII `[A-Za-z_][A-Za-z0-9_]*` 外のキー・拡充禁止キー/接頭辞・値制御文字を拒否し、
-  /// `NODE_ENV` と `DISABLE_MCP_CONFIG_FILTERING` は許可する。
   func testEnvValidatorEnforcesASCIIKeyAndExpandedForbiddenLists() throws {
     let badKeys = [
       "", "1ABC", "A B", "A=B", "BASH_FUNC_ls%%", "あ",
@@ -111,8 +101,6 @@ final class HarnessAdapterValidationTests: OrbeTestCase {
     ])
   }
 
-  /// `redactForError` と `HarnessAdapterError.errorDescription` が URL 資格情報・クエリ・フラグメント
-  /// （結合文字隣接含む）・制御文字・Bidi 文字を除去し、長大文字列を制限内に収める。
   func testRedactForErrorAndErrorDescriptionStripSecretsAndControlChars() {
     let basic = HarnessAdapterURLPolicy.redactForError(
       "https://user:s3cr3t@cdn.example.com/a.zip?sig=tok&jwt=abc#frag")
@@ -125,7 +113,6 @@ final class HarnessAdapterValidationTests: OrbeTestCase {
       "https://user:sec@\u{0301}cdn.example.com/a.zip?\u{0301}sig=tok#\u{0301}frag")
     XCTAssertEqual(combining, "https://\u{0301}cdn.example.com/a.zip")
 
-    // 制御文字・Bidi を ? や 500 スカラ切り詰め位置より前に置き、配線が空振りしないようにする。
     let urlErr = HarnessAdapterError.insecureURL(
       "https://u:pw@host.example/a\n\u{202E}b.zip?token=xyz")
     let urlDesc = urlErr.errorDescription ?? ""
@@ -144,16 +131,12 @@ final class HarnessAdapterValidationTests: OrbeTestCase {
     XCTAssertLessThan(longDesc.unicodeScalars.count, 600)
   }
 
-  /// `MAXPATHLEN`（1024B）および既定 `RLIMIT_NOFILE`（256）を超える深い階層でも
-  /// `validateSymlinks` と `removeTreeRelative`（`0o555` 復旧含む）が完走し、
-  /// 256B 超 UTF-8 ファイル名も欠損なく列挙できる。
   func testValidateSymlinksAndRemoveTreeHandleDeepHierarchyAndLongUTF8Names() throws {
     let base = TestScratch.caseDir
     let baseFD = Darwin.open(base.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     XCTAssertGreaterThanOrEqual(baseFD, 0)
     defer { Darwin.close(baseFD) }
 
-    // 260 段 × "ddddd/" (> 1,500B > MAXPATHLEN かつ > 256 既定 NOFILE)
     let deepName = "deep-tree"
     let depth = 260
     try buildDeepTree(parentFD: baseFD, rootName: deepName, segment: "ddddd", depth: depth)
@@ -165,10 +148,9 @@ final class HarnessAdapterValidationTests: OrbeTestCase {
     try HarnessAdapterPersistence.removeTreeRelative(parentFD: baseFD, name: deepName)
     XCTAssertFalse(FileManager.default.fileExists(atPath: deepURL.path))
 
-    // MAXNAMLEN (255B) を超える 300B UTF-8 ファイル名の列挙と独立 FD による再列挙
     let longDir = base.appendingPathComponent("long-utf8", isDirectory: true)
     try FileManager.default.createDirectory(at: longDir, withIntermediateDirectories: true)
-    let longName = String(repeating: "あ", count: 100)  // 300 bytes in UTF-8
+    let longName = String(repeating: "あ", count: 100)
     XCTAssertEqual(longName.utf8.count, 300)
     try Data("ok".utf8).write(to: longDir.appendingPathComponent(longName))
     let longFD = Darwin.open(longDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
@@ -178,7 +160,6 @@ final class HarnessAdapterValidationTests: OrbeTestCase {
     XCTAssertEqual(names, [longName])
     XCTAssertEqual(try HarnessAdapterPathValidator.listDirectoryNames(dirFD: longFD), [longName])
 
-    // 中間 symlink 経由 bounce-back が realpath ではなく advanceResolution の escapedRoot で拒否される。
     let symRoot = base.appendingPathComponent("sym-bounce-direct", isDirectory: true)
     try FileManager.default.createDirectory(
       at: symRoot.appendingPathComponent("r"), withIntermediateDirectories: true)
@@ -197,15 +178,14 @@ final class HarnessAdapterValidationTests: OrbeTestCase {
     }
   }
 
-  /// 非 0 起点の `Data` スライスでも `readUInt*LE` と `resolveZip64Extra` が範囲外トラップせず正しく復号する。
   func testZipLittleEndianReadersAndZip64ExtraSupportNonZeroStartIndexSlices() throws {
     let raw = Data([
-      0xEE, 0xEE, 0xEE,  // prefix (dropFirst(3) で startIndex == 3)
+      0xEE, 0xEE, 0xEE,
       0x34, 0x12,
       0x78, 0x56, 0x34, 0x12,
-      0x01, 0x00, 0x10, 0x00,  // ZIP64 header 0x0001, len 16
-      0x10, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,  // uncomp = 0x1_0000_0010
-      0x20, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,  // comp = 0x2_0000_0020
+      0x01, 0x00, 0x10, 0x00,
+      0x10, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+      0x20, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
     ])
     let slice = raw.dropFirst(3)
     XCTAssertEqual(slice.startIndex, 3)
@@ -255,7 +235,6 @@ final class HarnessAdapterValidationTests: OrbeTestCase {
     XCTAssertGreaterThanOrEqual(fileFD, 0)
     Darwin.close(fileFD)
     XCTAssertEqual(symlinkat("leaf.txt", curFD, "leaf-link"), 0)
-    // 末端ディレクトリを読取専用にして removeTreeRelative の権限復旧も併せて確認する。
     XCTAssertEqual(fchmod(curFD, 0o555), 0)
   }
 }

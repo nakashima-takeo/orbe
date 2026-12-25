@@ -4,13 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 行内の新規作成を本物の入力欄で駆動する——出せば入力欄が焦点を取って打鍵が入り、
-/// Enter で作ってファイルなら開いて焦点はテキスト面へ、Esc で取り消して焦点は面の行き先へ、入力欄の外を
-/// 押して抜ければ取り消すだけで焦点は引き戻さない（窓へ落ちただけでは取り消さない）。深い行や入力行は
-/// 可視位置へ送られる。
-///
-/// 壊れると何が起きるか。「新規ファイル」を押しても打鍵が 1 文字も入らない（入力欄が焦点を取らない・画面外に
-/// 生まれて見えない）。Esc の後に焦点が窓へ落ちて打鍵と ⌘S が死ぬ。端末へ抜けたのに焦点がエディターへ引き戻される。
 @MainActor
 final class EditorPaneViewInlineInputTests: OrbeTestCase {
   private func escape(in window: NSWindow) -> NSEvent {
@@ -59,7 +52,6 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
     XCTAssertTrue(pane.tree.rows.allSatisfy { $0.name != "" }, "入力行は消える")
   }
 
-  /// 入力欄は面の配下なので、入力中も chrome キーは面が先取りして上位へ届き、通常の打鍵は入力欄に入る。
   func testChromeKeysStillWorkWhileTheInputHasTheFocus() throws {
     let dir = TestScratch.caseDir
     let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
@@ -77,7 +69,6 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
     XCTAssertNotNil(pane.tree.input, "chrome キーで入力は終わらない")
   }
 
-  /// 入力欄の外（端末）を押して抜ければ取り消しになるが、焦点はそこに居るので面へ引き戻さない。
   func testLeavingTheInputForAnotherViewCancelsWithoutPullingTheFocusBack() throws {
     let dir = TestScratch.caseDir
     let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
@@ -97,7 +88,6 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
     _ = try inputField(pane, in: window)
     window.makeFirstResponder(nil)
     pumpMain(until: { window.firstResponder === window }, "前提: 焦点が窓へ落ちる")
-    // 抜けた後の扱いは、フォーカスの行き先が決まった次のターンに走る。
     nextTurn()
     XCTAssertNotNil(pane.tree.input, "窓へ落ちただけ（人の操作ではない）では取り消さない")
     XCTAssertTrue(window.firstResponder === pane, "入力は生かしたまま面が焦点を預かる")
@@ -106,7 +96,6 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
     pumpMain(until: { pane.tree.input == nil }, "預かっている間に面の外へ移れば取り消す")
   }
 
-  /// 入力中に別種の「新規」を押すと、前の入力欄が焦点を手放し、新しい入力行が焦点を取って打鍵が入る。
   func testSwitchingTheKindWhileTypingFocusesTheNewInput() throws {
     let dir = TestScratch.caseDir
     let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
@@ -126,8 +115,6 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
     XCTAssertEqual(pane.tree.input?.name, "dir", "新しい入力行が焦点を取って打鍵が入る")
   }
 
-  /// 焦点が面の外にある状態で入力を出すと面自身が焦点を取る。行が焦点を取る前に入力が落ちれば（同じターンで
-  /// すべて折りたたむ）、焦点は面に残らず文書のテキスト面へ移る。
   func testInputEndingBeforeTheRowTakesFocusHandsTheFocusToTheTextSurface() throws {
     let dir = TestScratch.caseDir
     let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
@@ -145,8 +132,6 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
     XCTAssertTrue(window.firstResponder === document.surface.placeView, "面に残らずテキスト面へ")
   }
 
-  /// 低い窓で深い文書をアクティブにするとツリーがその行まで送り、深い挿し先の入力行も可視位置へ送られて
-  /// 焦点を取る。
   func testDeepRowsAndTheInputRowAreScrolledIntoView() throws {
     let dir = TestScratch.caseDir
     for index in 0..<20 {
@@ -164,7 +149,7 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
     pane.shell.open(deep, .preview)
     pumpMain(until: { scroll.documentVisibleRect.minY > 0 }, "アクティブにした深い行へ送る")
 
-    scroll.contentView.scroll(to: .zero)  // 先頭へ戻してから出す（送りが起きたことを位置で見る）
+    scroll.contentView.scroll(to: .zero)
     scroll.reflectScrolledClipView(scroll.contentView)
     pane.shell.createFile()
     XCTAssertEqual(pane.tree.input?.directory, "d19", "選択したファイルの親（画面外だった深い場所）に挿す")

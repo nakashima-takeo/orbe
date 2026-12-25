@@ -1,15 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// 左の列: PR のパネル（デザインの見本の `.tree`）。PR があって中身が読めていれば、上から切り替え（「変更ファイル N」
-/// 「コミット N」）、変更ファイルなら絞り込みの行・進み具合・変更ファイルの列（「概要」の行とツリー。AppKit）、コミットなら
-/// コミットの列（AppKit）。PR が無い・表示できない・中身の最初の読みが失敗したときは短い一言だけ（見出しと理由、作成と
-/// 再読込のボタンは本体が出す）。根が変わると面はパネルと列を組で作り直すので、中身はパネルで同一視する。
 struct PrPanelView: View {
   let panel: PrPanel
   let list: RowList<PrListSource>
   let commitList: RowList<CommitListSource>
-  /// フォーカスを本体の行き先へ移す（空の絞り込みの欄の esc）。
   let focusBody: () -> Void
   @Environment(\.chromeFontResolver) private var fontResolver
   @Environment(\.localization) private var l10n
@@ -62,13 +57,11 @@ struct PrPanelView: View {
     }
   }
 
-  /// コミットの列（Changes のグラフと共有の `CommitListHost`）。
   private var commits: some View {
     CommitListHost(list: commitList, model: panel.commitTree)
   }
 }
 
-/// 切り替え（左の列のタブ）: 「変更ファイル N」「コミット N」。
 private struct PrPanelTabs: View {
   let panel: PrPanel
   let content: GitHubPullRequestContent
@@ -84,9 +77,6 @@ private struct PrPanelTabs: View {
   }
 }
 
-/// 絞り込みの行（padding 0 8 8・間 2）: 欄（高さ 26。右 4）と、押している間だけ効く 3 つのボタン（未確認だけ・コメントの
-/// あるだけ・リスト表示）。欄はエクスプローラーの絞り込みの欄と同じ決まり——枠のどこを押しても焦点が入る・esc は字が在れば
-/// 消し、空なら本体へ・変換中の字は確定まで入らない・↵ と ⇥ は何もしない。焦点の出入りはパネルへ写す。
 private struct PrFilterRow: View {
   let panel: PrPanel
   let focusBody: () -> Void
@@ -126,7 +116,6 @@ private struct PrFilterRow: View {
   }
 }
 
-/// 押している間だけ効くボタン（24 角・角丸 6・印 14）。素の姿は字 muted、押している間とホバーは地 ink .08・字 primary。
 private struct PrFilterToggle: View {
   let glyph: EditorGlyphs.Glyph
   let help: String
@@ -158,8 +147,6 @@ private struct PrFilterToggle: View {
   }
 }
 
-/// 進み具合（padding 0 12 10・間 10）: 「M/N 確認済み」（mono 10.5 secondary）と棒（高さ 3・角丸 2。地 ink .1、確認済みの
-/// 割合を accent）。数は絞り込みに依らない。
 private struct PrProgress: View {
   let state: PullRequestState
   @Environment(\.colorScheme) private var scheme
@@ -189,7 +176,6 @@ private struct PrProgress: View {
   }
 }
 
-/// PR のパネルの文言（理由・失敗・帯）。
 enum PrPanelText {
   static func unavailable(_ reason: BranchPullRequest.Unavailable, _ l10n: LocalizationStore)
     -> String
@@ -206,8 +192,6 @@ enum PrPanelText {
     }
   }
 
-  /// PR の中身がまだ読めていない間の失敗の文——中身の読みの失敗か、PR を保ったまま今のブランチの PR を引き直せなかった理由
-  /// （閉じた印に依らない）。
   @MainActor
   static func failure(of panel: PrPanel, _ state: PullRequestState, _ l10n: LocalizationStore)
     -> String?
@@ -216,12 +200,10 @@ enum PrPanelText {
     return panel.pullRequest.lookupFailure.map { unavailable($0, l10n) }
   }
 
-  /// PR の中身の読みの失敗の文。
   static func contentFailure(_ failure: GitHubFailure, _ l10n: LocalizationStore) -> String {
     text(failure, empty: .editorPrFailedRead, l10n.language)
   }
 
-  /// 確認済みの書き込みの失敗の文。
   static func viewedFailure(_ failure: GitHubFailure, _ l10n: LocalizationStore) -> String {
     text(failure, empty: .editorPrFailedWrite, l10n.language)
   }
@@ -238,14 +220,10 @@ enum PrPanelText {
     }
   }
 
-  /// レビューのやりとりの読みの失敗の文。
   static func reviewReadFailure(_ failure: GitHubFailure, _ l10n: LocalizationStore) -> String {
     l10n.format(.editorPrReviewReadFailed, text(failure, empty: .editorPrFailedRead, l10n.language))
   }
 
-  /// スレッドの場所 `ファイル名:行`（範囲なら `ファイル名:始まりの行-終わりの行`。番号はスレッドの頭と同じ規則で、側をまたぐ
-  /// 範囲だけ差分の記号 − ＋ を付ける。行を持たなければ `ファイル名`）。レビューのポップアップの場所の札と、概要の未解決の
-  /// スレッドの行が使う。
   @MainActor
   static func place(_ path: String, _ lines: GitHubLineRange?) -> String {
     let name = (path as NSString).lastPathComponent
@@ -255,20 +233,16 @@ enum PrPanelText {
     return "\(name):\(start)-\(end)"
   }
 
-  /// レビューとチェックの結果の読みの失敗の文。
   static func resultsReadFailure(_ failure: GitHubFailure, _ l10n: LocalizationStore) -> String {
     l10n.format(
       .editorPrResultsReadFailed, text(failure, empty: .editorPrFailedRead, l10n.language))
   }
 
-  /// レビューへの書き込み（コメント・返信・解決・レビューの送信）の失敗の文。時間切れは、GitHub に届いていたかもしれないことを
-  /// 告げる。
   static func writeFailure(_ failure: GitHubFailure, _ language: Language) -> String {
     if failure == .timedOut { return L10n.string(.editorPrWriteTimedOut, language) }
     return text(failure, empty: .editorPrFailedWrite, language)
   }
 
-  /// gh の失敗の文。決まった文の種類はその文、それ以外は gh のエラー文の要点（空なら `empty`）。
   private static func text(_ failure: GitHubFailure, empty: L10nKey, _ language: Language)
     -> String
   {

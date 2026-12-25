@@ -1,14 +1,9 @@
 import SwiftUI
 
-/// 本体に PR の案内（読み込み中・作成の入口・表示できない理由・最初の読み込みの失敗・コミットタブで PR のコミットが 0 件）を
-/// 出す SwiftUI ルート（器の中の別 root なので環境は明示注入する）。PR の中身が読めているときは、本体が変更ファイルタブでは概要と
-/// 全変更ファイルの差分の並び、コミットタブではコミットの一覧になるので、ここは隠れる（コミットが 0 件のときだけ案内を出す）。
-/// ボタンの外を押すと面が焦点を取る。
 struct PrNoticeRoot: View {
   let panel: PrPanel
   let localization: LocalizationStore
   let fontResolver: ChromeFontResolver
-  /// ボタンの外を押した（pane が焦点を取る）。
   var onPress: () -> Void = {}
 
   var body: some View {
@@ -25,7 +20,6 @@ private struct PrNoticeContent: View {
   let panel: PrPanel
   @Environment(\.localization) private var l10n
 
-  /// 案内の一文とボタンの間。
   private static let buttonTop: CGFloat = 12
 
   var body: some View {
@@ -64,7 +58,6 @@ private struct PrNoticeContent: View {
     }
   }
 
-  /// 読み込みの失敗——見出しと失敗の文に「再読込」を添える。
   private func failed(_ text: String) -> some View {
     EditorMessage(title: l10n.string(.editorPrUnavailableTitle), lead: text) {
       EditorLargeButton(title: l10n.string(.editorPrRefresh), action: panel.refresh)

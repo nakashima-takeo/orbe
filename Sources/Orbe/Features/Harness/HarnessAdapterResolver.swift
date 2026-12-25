@@ -1,7 +1,5 @@
 import Foundation
 
-/// 3 段階優先順（カスタム設定 → 管理導入先 `harness/adapters/<kind>/versions/<UUID>/` → `ShellPATH` 検出）で
-/// 外部 ACP アダプタの起動コマンドを一貫解決する。カスタム不正・管理導入物破損・`node` 欠落は fail-closed。
 struct HarnessAdapterResolver: Sendable {
   private let customAdaptersFolder: (@Sendable () -> URL?)?
   let pathProvider: @Sendable () -> String
@@ -24,15 +22,12 @@ struct HarnessAdapterResolver: Sendable {
     try resolveCommand(for: kind, settings: settings, path: pathProvider())
   }
 
-  /// 取得済みのアダプタ診断から `claude > codex > agy` 順で利用できる最初の CLI を返す（I/O なし）。
   static func resolveFirstAvailableKind(
     from statuses: [HarnessAgentKind: HarnessAdapterStatus]
   ) -> HarnessAgentKind? {
     HarnessAgentKind.allCases.first { statuses[$0]?.isAvailable == true }
   }
 
-  /// 利用できる CLI が無いときの代表エラー。未導入より設定エラー（管理導入物破損・`node` 欠落など）を優先し、
-  /// `claude > codex > agy` 順の最初を返す。設定エラーが無ければ `.noAdapterInstalled`。
   static func representativeError(
     from statuses: [HarnessAgentKind: HarnessAdapterStatus]
   ) -> HarnessAdapterError {
@@ -41,7 +36,6 @@ struct HarnessAdapterResolver: Sendable {
       .first { !$0.isMissingAdapter } ?? .noAdapterInstalled
   }
 
-  /// `installingKinds` は導入の操作が進行中の CLI。
   func inspect(
     for kind: HarnessAgentKind,
     settings: EffectiveSettings,
@@ -94,7 +88,6 @@ struct HarnessAdapterResolver: Sendable {
     )
   }
 
-  /// 3 CLI のアダプタを 1 回の `ShellPATH` で診断する。
   func inspectAll(
     settings: EffectiveSettings,
     installingKinds: Set<HarnessAgentKind>,
@@ -123,7 +116,6 @@ struct HarnessAdapterResolver: Sendable {
     )
   }
 
-  /// 設定済みカスタムコマンド（`nil` は未設定）と解決済み `ShellPATH` から起動コマンドを解決する。
   func resolveCommand(
     for kind: HarnessAgentKind,
     customCommand: String?,
@@ -209,8 +201,6 @@ struct HarnessAdapterResolver: Sendable {
     return HarnessAdapterPersistence.loadManagedAdapter(for: kind, in: root)
   }
 
-  /// アダプタ（会話用と、モデル候補・プラン使用量の取得用）が受け取る環境。継承したマーカーを外した後に、この Orbe への接続情報を
-  /// 入れる（逆順では接続情報も外れる）。
   private func composeEnvironment(
     for kind: HarnessAgentKind,
     manifestEnv: [String: String],

@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// Home の画面の、Orbe の印とその背後の光。
 struct HomeMarkView: View {
   var body: some View {
-    // 字形は外枠の 30/32 の円なので、円の直径を印の大きさに合わせる。
     OrbeMarkGlyph(size: Theme.Layout.homeMarkSize * 32 / 30, color: Color.theme.textPrimary)
       .frame(width: Theme.Layout.homeMarkSize, height: Theme.Layout.homeMarkSize)
       .background(alignment: .top) {
@@ -25,7 +23,6 @@ struct HomeMarkView: View {
   }
 }
 
-/// Home から会話の画面へ移る間、Home での位置で消える印と tips。
 struct HomeLeavingBackdrop: View {
   let home: HomeScreenModel
   let card: CGRect

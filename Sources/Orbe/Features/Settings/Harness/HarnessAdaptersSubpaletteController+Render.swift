@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 「ACP アダプタ」サブパレットの各面描画・状態検査補助。
 @MainActor
 extension HarnessAdaptersSubpaletteController {
   func renderList(into palette: PaletteModel) -> Int? {

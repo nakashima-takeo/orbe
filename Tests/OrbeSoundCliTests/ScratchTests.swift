@@ -3,12 +3,8 @@ import XCTest
 @testable import OrbeSound
 @testable import orbe_sound
 
-/// Scratch エントリの整合性。壊れると resolve / board が黙って別の音へ化ける・そのカードだけ
-/// 鳴らない・無音や破裂音が聴き比べに載る——制作ループの判断材料が静かに狂う。
-/// Scratch は頻繁に編集する前提のファイルなので、規約はエントリを足すたびここが自動で守る。
 final class ScratchTests: XCTestCase {
 
-  /// カタログ名と衝突しない（resolve はカタログを優先するので、衝突した scratch には一生届かない）。
   func testEntryNamesDoNotShadowCatalogNames() {
     let catalog = Set(NotificationSound.allCases.map(\.rawValue))
     for entry in Scratch.entries {
@@ -16,8 +12,6 @@ final class ScratchTests: XCTestCase {
     }
   }
 
-  /// 名前は互いに一意で、ファイル名・URL・HTML 属性へ無加工で埋め込める字種だけを使う
-  /// （board は名前をエスケープせず data-src / data-name / <name>.wav に流す）。
   func testEntryNamesAreUniqueAndSafeForFileURLAndHTML() {
     let names = Scratch.entries.map(\.name)
     XCTAssertEqual(Set(names).count, names.count, "名前が重複している: \(names)")
@@ -28,7 +22,6 @@ final class ScratchTests: XCTestCase {
     }
   }
 
-  /// 全エントリが有限・非無音・非クリップで合成される（カタログ側の同名の網の scratch 版）。
   func testEntriesRenderFiniteAndUnclipped() {
     for entry in Scratch.entries {
       let samples = SoundRenderer.render(

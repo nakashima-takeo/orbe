@@ -1,8 +1,6 @@
 import Darwin
 import Foundation
 
-/// 3 パス検証と `openat`/`mkdirat`/`symlinkat`（`O_NOFOLLOW | O_EXCL`）による FD 相対 ZIP 展開器。
-/// Pass 2（通常ファイル）と Pass 3（symlink ターゲット）で単一のペイロード検証・展開ヘルパを共用する。
 enum HarnessZipExtractor {
   static let chunkBytes = 64 * 1024
   private static let defaultFileMode: mode_t = 0o644

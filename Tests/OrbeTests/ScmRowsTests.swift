@@ -2,13 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// status → 2 区分の行と、変更の列の行の組。
-///
-/// 壊れると何が起きるか。ステージした後に編集したファイルが片方の区分にしか出ない・競合がステージ済みに並んで一括で
-/// 解決済みにされる・`git rm --cached` のファイルを解除できない・削除したファイルを「ファイルを開く」で開こうとする・
-/// 未追跡を確認なしで捨てる側に数える・git が何も変えない行を一括操作に数える・ボタンの姿が古い行のまま残る・パスの順に
-/// 並ばない・Changes の件数が変更のあるファイルの数と食い違う（両方の区分に出るファイルを 2 つに数える）・空の区分の見出しが
-/// 消えて一括操作の場所が動く・絞り込みで一致の無い区分が何も言わずに空になる・注記の行に選択が止まる。
 final class ScmRowsTests: OrbeTestCase {
   private func entry(
     _ staged: GitStatus.Change?, _ unstaged: GitStatus.Change?, from original: String? = nil
@@ -52,7 +45,6 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertEqual(ScmChanges.count(status), changes.count)
   }
 
-  /// 合わせた列 `all` は 2 区分をパス順に 1 件ずつへまとめ、状態の字を競合・作業ツリー存否・`existsInHead` から決める。
   func testAllColumnDerivesBadgesFromHeadAndWorktree() {
     let zero = String(repeating: "0", count: 40)
     func line(_ xy: String, _ modes: String, _ path: String) -> String {
@@ -92,7 +84,6 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertNil(changes.file(inAll: "missing.txt"))
   }
 
-  /// 一覧の集合ハッシュは、ステージ・解除でファイル集合が変わらない間は「すべての変更」で同じ値を保つ。
   func testAllChangesSetHashStaysUnchangedWhenStagingDoesNotChangeTheFileSet() {
     let before = ScmChanges.build(
       GitStatus(
@@ -133,9 +124,6 @@ final class ScmRowsTests: OrbeTestCase {
       "ファイルが減ればハッシュが変わる")
   }
 
-  /// 「ファイルを開く」が押せるのは、作業ツリーにファイルとして在る行だけ——作業ツリーに無い競合（`DD`・競合中に消した
-  /// `UU`）・rename の後に消したファイルとサブモジュールの行（ステージ済みも変更も）は開けない。シンボリックリンク・ファイルに
-  /// 置き換えたサブモジュール・index から外して作業ツリーに残したファイル（`?` 行が出る場合）は開ける。
   func testOnlyRowsThatAreFilesInTheWorkingTreeOpenAsFiles() {
     let zero = String(repeating: "0", count: 40)
     func line(_ xy: String, _ sub: String, _ modes: String, _ path: String) -> String {
@@ -172,9 +160,6 @@ final class ScmRowsTests: OrbeTestCase {
       ["moved.txt": false, "added-sub": false, "sub-as-file": true, "cached.txt": true])
   }
 
-  /// 破棄でゴミ箱へ移る行は、作業ツリー側が未追跡か intent-to-add（作業ツリー側の追加・rename）の行。確認が要るのは戻す
-  /// パスを含む破棄——ゴミ箱へ移らない行か、元パスを持つ行（intent-to-add の rename の元パスは戻す）。確認の文はゴミ箱へ移る
-  /// 行を数える。
   @MainActor
   func testIntentToAddRowsGoToTheTrashAndTheGateCountsThem() {
     let changes = ScmChanges.build(
@@ -200,9 +185,6 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertTrue(one.message.hasSuffix(" 1 file goes to the Trash."), one.message)
   }
 
-  /// すべてステージ・ステージ済みが無いときのコミットに入る行は「変更」の行から、競合と中身だけ変わったサブモジュールを
-  /// 除いたもの。すべて破棄に入る行は、競合とサブモジュールのままの変化（コミットが動いたものも）を除いたもの。どれも行と
-  /// しては出る。
   func testBulkRowsLeaveOutConflictsAndSubmodulesGitDoesNotChange() {
     let changes = ScmChanges.build(
       GitStatus(
@@ -217,9 +199,6 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertEqual(changes.discardable.map(\.path), ["a.txt"])
   }
 
-  /// 同じ行の枠に、ボタンの押せる・押せないだけが違う行を描き直させると、ボタンの姿が入れ替わる（パス・印は同じなので、
-  /// 中身の同一性にボタンの可否が入っていないと前の姿のまま残る）。列が部品の位置から読み取る可否も、描いたボタンと同じ（列は
-  /// 押せない部品の押下を源へ渡さない）。
   @MainActor
   func testARowRedrawnWithOnlyItsButtonsChangedShowsTheNewButtons() {
     let view = ScmRowView(frame: NSRect(x: 0, y: 0, width: 300, height: 22))
@@ -243,8 +222,6 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertEqual(enabled(.content), [false, false])
   }
 
-  /// 「変更」の見出しのすべてステージ・すべて破棄は、入る行が無ければ押せない姿になる（競合とサブモジュールの行しか無い
-  /// とき、押せる姿のままだと何も起きない）。
   @MainActor
   func testBulkButtonsOfTheChangesHeaderAreDisabledWithoutRowsToTake() {
     let view = ScmRowView(frame: .zero)
@@ -266,9 +243,6 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertEqual(enabled(["c.txt": conflict, "a.txt": entry(nil, .modified)]), [true, true])
   }
 
-  /// 変更の列はいつも 2 区分の見出しを出し、ファイルの行が無い区分には注記の行を置く（絞り込む前は「なし」、絞り込んで一致が
-  /// 無ければ「一致するファイルがありません。」）。絞り込みは、大文字小文字を区別せず、パスに絞り込みの文字列を含むファイルを
-  /// 残す。注記の行は選べない。
   func testBothHeadersAlwaysShowAndRowlessSectionsGetANote() {
     let srcEntries = status.entries.filter { $0.key.hasPrefix("src/") }.mapValues {
       GitStatus.Entry(
@@ -313,7 +287,6 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertEqual(emptyLayout.index[.allChanges], 0)
   }
 
-  /// ブランチ表示は名前（detached 時は短縮 SHA）を写し、情報不足時は nil になる。
   func testScmBranchExtractsNameOrDetachedSha() {
     let named = ScmBranch(status.branch)
     XCTAssertEqual(named?.label, "main")
@@ -326,8 +299,6 @@ final class ScmRowsTests: OrbeTestCase {
 }
 
 extension ScmRowsTests {
-  /// `ScmRowView` の帯は左右に 6pt の余白を取り、見出しの一括操作ボタンは右端のスクロールバー（幅 10）と重ならない。
-  /// 狭い幅（0〜24pt）で選択・ホバーを描画しても角丸クランプで落ちない。
   @MainActor
   func testScmRowBandAvoidsScrollbarAndDrawsSafelyAtNarrowWidths() throws {
     let changes = ScmChanges.build(status)

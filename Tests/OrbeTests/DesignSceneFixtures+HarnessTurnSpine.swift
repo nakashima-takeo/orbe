@@ -2,9 +2,7 @@ import Foundation
 
 @testable import Orbe
 
-/// 発言ジャンプバー（親ハンドオフ境界・作業ステップ・diff・失敗ターン・長大会話）の撮影用フィクスチャ。
 extension DesignSceneFixtures {
-  /// 6 ターンの会話。3 ターン目が失敗終了し、続いて Claude から Codex へ親を切り替える。
   static func harnessTurnSpineModel() -> HarnessStreamModel {
     harnessLiveStageModel(
       sessions: [
@@ -14,7 +12,6 @@ extension DesignSceneFixtures {
       hasRunningTurn: false)
   }
 
-  /// 60 ターンの長大会話（30 ターン目で親を切り替える）。
   static func harnessTurnSpineLongModel() -> HarnessStreamModel {
     harnessLiveStageModel(
       sessions: [
@@ -24,7 +21,6 @@ extension DesignSceneFixtures {
       hasRunningTurn: false)
   }
 
-  /// 同じ長大会話の最終ターンを稼働中にした、キーボード移動の確認用モデル。
   static func harnessKeyboardScrollModel() -> HarnessStreamModel {
     harnessLiveStageModel(
       sessions: [

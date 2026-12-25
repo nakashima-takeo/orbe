@@ -4,15 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 0 ターン目ドラフト待機（遅延接続・初回送信時接続）の `WindowController` 結線——初回入力なし起動のドラフト待機と
-/// 未送信閉鎖の非永続、初回送信 → 接続中 → `.live`、接続中の中断と直後の再送信、同期診断による即時失敗と入力欄の保持、
-/// 失敗バナーの閉じる操作、モデル選択と `/model <id>`——を守る。
-///
-/// 壊れると何が起きるか。タブを開いただけで ACP プロセスが起動し、未送信のまま閉じたタブが会話 DB と閉じた会話一覧を
-/// 汚す。初回送信の直後に何も表示されない、または中断・失敗で書いた依頼が消える。中断直後の再送信が衝突エラーになる。
-/// 未導入 CLI への送信で偽の「接続中」が一瞬出る。別 CLI のモデルを選んだときに他 CLI の手動選択モデル記憶が消える。
 extension HarnessLaunchAndFirstInputTests {
-  /// 初回入力なしの起動は ACP を起動せずドラフトで待機し、未送信のまま閉じても会話 DB と閉じた会話一覧に残らない。
   func testDraftLaunchStaysUnconnectedAndUnsentCloseLeavesNoTrace() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
@@ -48,8 +40,6 @@ extension HarnessLaunchAndFirstInputTests {
       "未送信のタブは閉じた会話一覧（⌘⇧T）に出さない")
   }
 
-  /// 初回送信は同じターンで接続中（バナーなしのストリーム・仮の発話カード・停止ボタン）へ移り、入力欄を消して
-  /// ドラフト用のモデルポップオーバーを閉じる。接続完了で初回入力が送られて `.live` になる。
   func testFirstSubmitShowsConnectingStreamThenGoesLive() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
@@ -91,8 +81,6 @@ extension HarnessLaunchAndFirstInputTests {
       "本物の発話が届いたら仮の発話カードを外す")
   }
 
-  /// 接続中の中断は入力欄へ初回入力を戻してドラフトへ戻り、ハブを同じターンで停止へ移すため、
-  /// 直後の再送信が会話の二重オープンで失敗せず接続できる。
   func testCancelDuringFreshConnectRestoresInputAndImmediateResubmitConnects() throws {
     let dir = TestScratch.caseDir
     let holdInit = dir.appendingPathComponent("cancel-hold").path
@@ -147,8 +135,6 @@ extension HarnessLaunchAndFirstInputTests {
       "再送信した初回入力が親へ配信される")
   }
 
-  /// 同期診断で利用できない CLI への送信は、接続中を経由せずに失敗バナーへ移り、入力欄を消さない。
-  /// バナーの `×` でドラフトへ戻り、未導入 CLI を選ぶと 1 行案内が出て、送信は同じ CLI の失敗になる。
   func testUnavailableCLISubmitFailsWithoutConnectingAndKeepsComposer() throws {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
@@ -192,8 +178,6 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertEqual(stream.screenMode, .draft(banner: nil))
   }
 
-  /// ドラフトの `/model <id>` とモデル選択は接続せず現在の CLI・モデルへ即時反映し、直近の手動選択として記録する。
-  /// 別 CLI へ切り替えても他 CLI のモデル記憶を保つ。
   func testDraftModelSelectionAndSlashModelUpdateDraftWithoutConnecting() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
@@ -228,8 +212,6 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertFalse(body.isConnecting)
   }
 
-  /// 接続中に導入済み CLI が入れ替わっても、中断・非同期失敗でドラフトへ戻るとき選択中の CLI を保ち、
-  /// 選択中の CLI が利用できなければ最新の診断を失敗バナーに出す。どちらも初回入力を入力欄へ戻す。
   func testFreshConnectExitKeepsSelectedCLIWhenAdaptersChangeWhileConnecting() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
@@ -268,7 +250,6 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertEqual(stream.composer.draft, "!say failed")
   }
 
-  /// ACP の起動直後の終了（`.other`）は、CLI が変わらない限り失敗バナーを保ち、送った原文を入力欄へ戻す。
   func testAsyncOtherFailureKeepsBannerAndRestoresInput() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] =
@@ -293,8 +274,6 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertEqual(stream.composer.draft, "!say crashed", "送った原文を入力欄へ戻す")
     XCTAssertTrue(stream.canCompose, "失敗中も入力欄を編集・再送信できる")
   }
-
-  // MARK: - Helpers
 
   func launchDraft(in wc: WindowController) throws -> (HarnessTabBody, HarnessStreamModel) {
     let opened = try XCTUnwrap(

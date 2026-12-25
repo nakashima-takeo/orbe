@@ -1,46 +1,24 @@
 import Foundation
 
-/// 名前付きの、プロジェクト/文脈レベルのコンテナ。
-/// root path（拠点）を持ち、複数タブ（WorkspaceTab）を束ねる。
-/// 非アクティブな間も生存し続け、配下 surface は生きたまま（keep-alive）。
 final class Workspace {
-  /// workspace の ID。起動をまたいで変わらず、改名・root の変更でも変わらず、使い回さない。制御チャネルの宛先も
-  /// これ。
   let id: UUID
   var name: String
   var rootPath: String
-  /// タブ行の並び。Home の固定のタブは入らない——居るタブすべてに効かせる処理は `SessionStore.allTabs(in:)` を読む。
-  /// 並びは「同じ `groupKey` のタブは配列上で必ず隣接する」不変条件を持ち、保証者は `SessionStore` だけ
-  /// ——変異は SessionStore 経由（復元の組み立てだけは直接 append し、直後の `SessionStore.load` の
-  /// 正規化を必ず通す）。
   var tabs: [WorkspaceTab] = []
-  /// 選んでいるもの。不変条件（`.tab` のタブは `SessionStore.allTabs(in:)` にある・`.empty` はそれが空のときだけ）の
-  /// 保証者は `SessionStore`。
   var selection: Selection = .empty
-  /// 選んでいるタブ。空なら nil。
   var selectedTab: WorkspaceTab? {
     if case .tab(let tab) = selection { return tab }
     return nil
   }
-  /// 選んでいるタブの、並びの中の位置。空か、Home の固定のタブなら nil。chrome・保存へ位置で出すときだけ使う。
   var selectedTabIndex: Int? {
     selectedTab.flatMap { tab in tabs.firstIndex { $0 === tab } }
   }
-  /// 配下に materialize 開始済みのタブが 1 枚以上あるか。
-  /// タブ状態から導出する現在値で、0タブまたは全タブ未activatedなら false。永続化しない。
   var activated: Bool { tabs.contains(where: \.activated) }
-  /// この workspace に最後に切り替えてフォーカスした時刻（MRU 並べ替えのキー）。永続化する。
-  /// 旧データ・未使用は nil（並べ替えで最古扱い）。
   var lastUsedAt: Date?
-  /// この workspace の設定上書き層（全設定を上書き可）。nil＝上書き無し（global 継承）。永続化する。
   var settingsOverride: SettingsLayer?
-  /// worktree パレットで前回新しいブランチを作ったときのベース（ブランチ名）。次の作成行で最初に選ぶ。
-  /// 書き手は起動時の復元と `WindowController.rememberWorktreeBase` だけ。永続化する。
   var lastWorktreeBase: String?
 
-  /// workspace の選択。タブは位置ではなくタブそのもので指す（並びが変わっても同じタブを指し続ける）。
   enum Selection: Equatable {
-    /// 選べるタブが無い。
     case empty
     case tab(WorkspaceTab)
 

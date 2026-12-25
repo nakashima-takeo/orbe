@@ -6,13 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 書き換えた行を 1 行にまとめた差分の右クリックのメニュー——まとまった行は、本文・行番号・消えた字のどこを押しても、ステージと破棄では
-/// 古い側の行と新しい側の行の両方、コピーと行番号では新しい側の 1 行になる。
-///
-/// 壊れると何が起きるか。書き換えた行をステージすると、古い行と新しい行が index に並ぶか、行が消える。コピーした行に、本文に無い字が
-/// 混ざる。エージェントに渡した行番号が、古い側の行を指す。
 extension EditorDiffStageTests {
-  /// 本文・行番号・消えた字のどこを押しても、メニューの項目と対象が同じ。ステージは、古い行を新しい行に置き換える。
   func testAMergedLineIsTheSameTargetWhereverItIsPressed() throws {
     try commitSource()
     try writeSource(["// NEW"] + source([3: "depth", 8: "depth"]))
@@ -44,7 +38,6 @@ extension EditorDiffStageTests {
       index("m.txt"), source([3: "depth"]) + [""], "古い行と入れ替わり、ほかのかたまりは入らない")
   }
 
-  /// 消えた字の上からの破棄は、新しい行を古い行へ戻す。
   func testDiscardingFromARemovedCharacterRestoresTheOldLine() throws {
     try commitSource()
     try writeSource(source([3: "depth", 8: "depth"]))
@@ -60,7 +53,6 @@ extension EditorDiffStageTests {
       source([8: "depth"]).joined(separator: "\n") + "\n", "行は増えも減りもしない")
   }
 
-  /// 続くまとまった行のうち番号で選んだ行の、消えた字の上を押すと、選んだ行だけが対象になる。件数は、まとまった行を 1 行と数える。
   func testOnlyTheMergedLinesSelectedByNumberAreTheTarget() throws {
     try commitSource()
     try writeSource(source([3: "depth", 4: "depth", 5: "depth"]))
@@ -89,7 +81,6 @@ extension EditorDiffStageTests {
       index("m.txt"), source([3: "depth", 4: "depth"]) + [""], "選んでいない行は、古い行のまま")
   }
 
-  /// 本文の選択の中の、消えた字の上を押しても、選択は残り、コピーに消えた字は入らない。
   func testCopyingASelectionOverRemovedCharactersTakesOnlyTheText() throws {
     try commitSource()
     try writeSource(source([3: "depth", 4: "depth"]))
@@ -107,7 +98,6 @@ extension EditorDiffStageTests {
     XCTAssertEqual(try reference(menu), "m.txt:4-5")
   }
 
-  /// 折り返したまとまった行は、2 段目の本文と行番号の列でも、1 段目と同じ対象になる。
   func testTheSecondSegmentOfAWrappedMergedLineIsTheSameTarget() throws {
     let tail = (0..<60).map { "word\($0)" }.joined(separator: " ")
     let lines = { (name: String) in ["head", "let v = compute(\(name)) // \(tail)", "tail"] }
@@ -128,10 +118,6 @@ extension EditorDiffStageTests {
     }
   }
 
-  // MARK: - ステージ済みと未ステージの重なり
-
-  /// ステージした後にもう一度書き換えた行は、上段がステージ済み（HEAD → index）、下段が未ステージ（index → 作業ツリー）の対象になる。
-  /// どちらも、コピーはその段の新しい側の行、行番号は今の行の番号。重なりの外のステージ済みの行も同じ。
   func testEachStepOfAnOverlapTargetsItsOwnChange() throws {
     let opened = try openOverlap(width: 900)
     XCTAssertEqual(opened.diff.presented, .inline, "前提: インライン")
@@ -169,7 +155,6 @@ extension EditorDiffStageTests {
     XCTAssertEqual(work("m.txt", 4), code(3, "count"), "作業ツリーは変わらない")
   }
 
-  /// 番号で選んだ上段のまとまった行は、index の行 1 つとしてコピーする。
   func testTheUpperStepSelectedByNumberIsCopiedAsTheIndexLine() throws {
     let opened = try openOverlap(width: 900)
     let surface = try XCTUnwrap(opened.diff.newSurface as? MetalTextSurface)
@@ -184,7 +169,6 @@ extension EditorDiffStageTests {
     XCTAssertEqual(try reference(menu), "m.txt:5")
   }
 
-  /// 左右の差分では、押した側の行をコピーする。行番号は、どちらの側でも、書き換えた今の行の番号。
   func testTheSidesOfAnOverlapCopyThePressedSide() throws {
     let opened = try openOverlap(width: 1280, waitForSide: true)
     struct Case {
@@ -211,7 +195,6 @@ extension EditorDiffStageTests {
     }
   }
 
-  /// 続けて書き換えた行の先頭でない行を、左右の差分の左か重なりの上段で押しても、行番号は、その行を書き換えた今の行の番号になる。
   func testALaterMergedLineRefersToItsOwnCurrentLine() throws {
     try commitSource()
     try writeSource(["// NEW"] + source([3: "count", 4: "count"]))
@@ -240,9 +223,6 @@ extension EditorDiffStageTests {
     XCTAssertEqual(try reference(upper), "m.txt:6", "重なりの上段")
   }
 
-  // MARK: - 足場
-
-  /// 押す所と、面の横の位置。消えた字は、`compute(` の直後に差し込まれる。
   private var places: [(label: String, x: (MetalTextSurface) -> CGFloat)] {
     [
       ("本文", { $0.surfaceLayout.column + 2 }),
@@ -261,7 +241,6 @@ extension EditorDiffStageTests {
     "let v\(line) = compute(\(name), \(line))"
   }
 
-  /// 10 行の本文。`names` の行だけ、引数の名前を替える（ほかは width）。
   private func source(_ names: [Int: String] = [:]) -> [String] {
     (0..<10).map { code($0, names[$0] ?? "width") }
   }
@@ -276,7 +255,6 @@ extension EditorDiffStageTests {
     XCTAssertTrue(repo.git(["commit", "-qm", "m"]).isSuccess)
   }
 
-  /// 行 3 をステージした後にもう一度書き換え、行 8 はステージだけした「すべての変更」。作業ツリーの先頭には 1 行を足す。
   private func openOverlap(width: CGFloat, waitForSide: Bool = false) throws -> OpenedAllChanges {
     try commitSource()
     try writeSource(source([3: "depth", 8: "depth"]))

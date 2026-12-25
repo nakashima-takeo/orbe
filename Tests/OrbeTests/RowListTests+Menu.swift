@@ -3,15 +3,10 @@ import XCTest
 
 @testable import Orbe
 
-/// 右クリックのメニューの入口——⌃クリックは行のクリックにならず、⌃↩ と読み上げからのメニューは、見えている選択の行に出る。
-///
-/// 壊れると何が起きるか。⌃クリックでメニューを出すと、行のファイルが開くか、打っていた欄から焦点が抜ける。⌃↩ のメニューが、
-/// 選んでいない行に出る。
 extension RowListTests {
   func testAControlClickIsNotAClick() {
     let hosted = host(rowCount: 3)
     placeOffscreen(hosted.window)
-    // 並べた窓は、最初の焦点を列へ入れる。
     hosted.window.makeFirstResponder(nil)
     let point = hosted.list.convert(NSPoint(x: 40, y: 1.5 * rowHeight), to: nil)
 
@@ -24,7 +19,6 @@ extension RowListTests {
     XCTAssertTrue(hosted.window.firstResponder === hosted.list)
   }
 
-  /// 選択が無いか見えていなければ、メニューを出す場所を持たない。
   func testTheKeyboardMenuIsAnchoredToTheVisiblePartOfTheSelection() {
     let hosted = host()
     let list = hosted.list

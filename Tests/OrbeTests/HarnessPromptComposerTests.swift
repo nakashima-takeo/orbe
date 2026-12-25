@@ -4,19 +4,10 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessPromptComposer` と `HarnessPromptTemplate` の合成順・実行時/プレビュー一致・
-/// 空見出し省略・ツール節と接続採用済み役割の整合・未信頼リポジトリ除外一覧・`description` 無害化・
-/// 利用不可役割プレビュー・不正 `tabCwd` の fail-closed を守る。
-///
-/// 壊れると何が起きるか: プレビューと実送信プロンプトが食い違う、指示の追記順が崩れる、
-/// 未信頼リポジトリのスキルや共有ファイルがプロンプトへ漏れる、または子のツール説明と
-/// MCP 登録境界が不一致になりエージェントが未公開ツールを呼び続ける。
 @MainActor
 final class HarnessPromptComposerTests: OrbeTestCase {
   private static let wsId = UUID(uuidString: "33333333-3333-4333-8333-333333333333")!
 
-  /// 実行時合成とプレビューの完全一致、固定追記順、改行正規化/トリム、会話の workspace の ID の案内、
-  /// および空層・非 git・`workspaceId == nil`・DB 利用不可時の省略を守る。
   func testRuntimeAndPreviewMatchOrderHeadingsAndOmitEmptyLayers() throws {
     let fx = try makeFullFixture()
     defer { fx.store.close() }
@@ -59,7 +50,6 @@ final class HarnessPromptComposerTests: OrbeTestCase {
     XCTAssertEqual(childRuntime.sections.last?.kind, .roleBody(childRole.identity))
     XCTAssertEqual(childRuntime.sections.last?.text, "# あなたの役割: worker\n\nr1\nr2")
 
-    // 空・非 git・workspaceId nil・DB 利用不可時は該当見出しごと省略する。
     XCTAssertEqual(HarnessPromptComposer.assemble(sections: []), "")
     let plain = fx.base.appendingPathComponent("plain", isDirectory: true)
     try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
@@ -83,7 +73,6 @@ final class HarnessPromptComposerTests: OrbeTestCase {
     XCTAssertFalse(unavail.sharedInstructions.isConfigAvailable)
   }
 
-  /// `CLAUDE.md -> AGENTS.md` の両方信頼時は重複排除せず両見出しを出力し、片方信頼なら信頼側のみ出力する。
   func testSymlinkedSharedFilesAreNotDeduplicatedAndRequireIndividualTrust() throws {
     let base = TestScratch.caseDir.appendingPathComponent("sym-dup", isDirectory: true)
     let dir = base.appendingPathComponent("dir", isDirectory: true)
@@ -126,8 +115,6 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       [.baseTemplate, .sharedInstruction(.claudeMd), .sharedInstruction(.agentsMd)])
   }
 
-  /// ベーステンプレートの結合契約（`orbeharness`・`HarnessDeliveryKind` 8 種・境界タグ・親の `AskParent` 不可）と、
-  /// 子実行時合成が接続時に採用した役割の定義を正本とし、ツール節・一覧を MCP 公開境界と一致させることを守る。
   func testTemplateContractsAndAdoptedChildRoleAuthoritativeness() throws {
     let base = TestScratch.caseDir.appendingPathComponent("adopted-role", isDirectory: true)
     let userRoot = base.appendingPathComponent("home", isDirectory: true)
@@ -156,7 +143,6 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       tabCwd: repo.path, workspaceRootPath: repo.path, workspaceId: nil, userRoot: userRoot,
       config: .emptyAvailable)
 
-    // 1. 採用済みの役割の指示が空なら役割の節を出さず、ディスク上の指示も使わない。
     let blank = HarnessRoleDefinition(
       identity: .init(name: "worker", source: .user), instructions: "   ")
     let outBlank = HarnessPromptComposer.composeForRuntime(
@@ -174,7 +160,6 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       }, "空の指示は役割の節を出さない")
     XCTAssertFalse(outBlank.text.contains("disk-body"))
 
-    // 2. 深さ上限の役割ありの子は Agent の節と役割の一覧を持たず、スキルの一覧は保つ。
     let deepest = HarnessPromptComposer.composeForRuntime(
       kind: .claude, session: .roleChild(blank, canSpawnAgent: false), workspaceId: nil,
       preloaded: catalog, config: .emptyAvailable)
@@ -183,7 +168,6 @@ final class HarnessPromptComposerTests: OrbeTestCase {
     XCTAssertTrue(deepest.sections.contains { $0.kind == .skills })
     XCTAssertFalse(deepest.sections.contains { $0.kind == .roles })
 
-    // 3. 採用済みの役割が再走査で失効・別層へ切り替わっても、ツール節と採用時の指示を保つ。
     let staleRepoRole = HarnessRoleDefinition(
       identity: .init(name: "worker", source: .repository), instructions: "pinned-repo")
     let outStale = HarnessPromptComposer.composeForRuntime(
@@ -194,7 +178,6 @@ final class HarnessPromptComposerTests: OrbeTestCase {
     XCTAssertEqual(outStale.sections.last?.text, "# あなたの役割: worker\n\npinned-repo")
   }
 
-  /// `orbecontrol` の案内は、そのサーバーを会話へ送るときだけ出ることを守る。
   func testControlServerGuidanceAppearsOnlyWhenServerIsSent() {
     for isSent in [true, false] {
       let text = HarnessPromptTemplate.render(
@@ -203,8 +186,6 @@ final class HarnessPromptComposerTests: OrbeTestCase {
     }
   }
 
-  /// 一覧の未信頼リポジトリ除外・`description` 単一行無害化・利用不可役割プレビュー理由・
-  /// および非空不正 `tabCwd` の fail-closed（`workspaceRootPath` 非フォールバック）を守る。
   func testListsExcludeUntrustedSanitizeDescriptionsAndRejectUnavailableOrBadTabCwd() throws {
     let base = TestScratch.caseDir.appendingPathComponent("lists-badcwd", isDirectory: true)
     let userRoot = base.appendingPathComponent("home", isDirectory: true)
@@ -363,7 +344,6 @@ extension HarnessPromptComposerTests {
       policyForTarget: { config.extensionCatalogPolicy(target: $0, workspaceId: workspaceId) })
   }
 
-  /// `<packageRoot>/roles.json` を書く。
   func writeRoles(in packageRoot: URL, _ json: String) throws {
     try FileManager.default.createDirectory(at: packageRoot, withIntermediateDirectories: true)
     try Data(json.utf8).write(to: packageRoot.appendingPathComponent("roles.json"))

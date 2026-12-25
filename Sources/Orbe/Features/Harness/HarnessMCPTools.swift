@@ -40,8 +40,6 @@ struct HarnessAskUserInput: Equatable, Sendable {
   let questions: [HarnessUserQuestion]
 }
 
-/// 親セッションは 5 ツールを常時公開する。子セッションはネスト深さの上限に達したセッションの `Agent` を登録しない
-/// （`ListModels` は `Agent` と常に対で公開する）。
 enum HarnessToolExposure {
   typealias SkillHandler = (HarnessSkillInput) async throws -> String
   typealias AgentHandler = (HarnessAgentInput) async throws -> String
@@ -78,16 +76,13 @@ struct HarnessMCPToolRegistry {
   }
 
   static let listModelsToolName = "ListModels"
-  /// 自前ツールの全種（公開の有無によらない）。
   static let allToolNames: Set<String> = [
     "Skill", "Agent", listModelsToolName, "AskParent", "AskUserQuestion",
   ]
 
   let toolDefinitions: [HarnessJSONValue]
   let toolNames: [String]
-  /// 公開中の全ツール（自動許可の対象）。
   let toolNameSet: Set<String>
-  /// 専用の確定エントリを持ち、通常のツール履歴へ記録しないツール（`ListModels` は通常どおり記録する）。
   let transcriptExcludedToolNameSet: Set<String>
   private let skill: HarnessToolExposure.SkillHandler
   private let agent: HarnessToolExposure.AgentHandler?

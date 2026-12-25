@@ -4,13 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessTranscript`・`HarnessTextSanitizer`・`HarnessInquiryQueue` の純ロジック境界
-/// （`toolEpoch` と最終発言抽出、遅延 `tool-content` 統合、3 CLI ツール補完・後発自前ツール除外、
-/// 制御文字/Bidi/ANSI 無害化、問い合わせ回答の除去前検証とキャンセル競合防止）を守る。
-///
-/// 壊れると何が起きるか: 子の途中経過発言が最終報告に混ざる・消える、完了後の遅延差分が欠落する、
-/// 後発更新で自前ツールと判明した項目が実行中一覧にゴミ残りする、Bidi/ANSI で表示が壊れるか
-/// コード差分が改変される、または誤回答・キャンセル競合で問い合わせ待ちが永久ハングする。
 @MainActor
 final class HarnessTranscriptTests: OrbeTestCase {
   private static let excludedTools: Set<String> = [
@@ -38,9 +31,6 @@ final class HarnessTranscriptTests: OrbeTestCase {
     .deadlock(waitingChildren: ["s2"]),
   ]
 
-  /// 世代更新契機（ターン開始・非自前ツール開始・6 種のツール受付/拒否）と非更新契機
-  /// （思考・ツール完了・遅延差分・自動許可・組通知・モデル・回答）に従い最終発言を抽出し、
-  /// 遅延 `.toolContent` では進行中発話を閉じない。
   func testToolEpochAndFinalMessageBoundaries() {
     let transcript = HarnessTranscript()
     transcript.startTurn()
@@ -52,7 +42,6 @@ final class HarnessTranscriptTests: OrbeTestCase {
     )
     XCTAssertEqual(transcript.finalMessage(), "", "非自前ツール開始で世代が進む")
 
-    // 非更新契機を挟んでも同一世代の通常発言は連結される。
     transcript.apply(
       .agentMessageChunk("  前半 "), kind: .claude, excludedTools: Self.excludedTools)
     transcript.apply(.agentThoughtChunk("思考"), kind: .claude, excludedTools: Self.excludedTools)
@@ -66,7 +55,6 @@ final class HarnessTranscriptTests: OrbeTestCase {
     }
     transcript.apply(.agentMessageChunk("後半"), kind: .claude, excludedTools: Self.excludedTools)
 
-    // 完了済みツールへの遅延 tool-content では進行中発話を確定しない。
     transcript.apply(
       .toolCallUpdate(makeCall(id: "t1", content: [.text("delayed")])),
       kind: .claude,
@@ -75,7 +63,6 @@ final class HarnessTranscriptTests: OrbeTestCase {
     XCTAssertEqual(transcript.pending, [.message(text: "後半")])
     XCTAssertEqual(transcript.finalMessage(), "前半 後半")
 
-    // 6 種のツール受付/拒否エントリはいずれも世代を進める。
     let advancing: [HarnessEntry] = [
       .skillAccepted(skill: "s", args: nil),
       .agentStarted(
@@ -99,8 +86,6 @@ final class HarnessTranscriptTests: OrbeTestCase {
     XCTAssertEqual(transcript.finalMessage(), "最終")
   }
 
-  /// 完了済みツールへの後続更新は非空 `content` のみ `.toolContent` として追記され（復元後も維持）、
-  /// `applyToolContents` が元 `.tool` を後勝ち置換しつつ孤立 `.toolContent` を残す。
   func testDelayedToolContentAppendsAndApplyToolContentsMergesLastWriteWins() {
     let initial = HarnessToolEntry(
       id: "t1", title: "edit", kind: "edit", status: .completed,
@@ -129,7 +114,6 @@ final class HarnessTranscriptTests: OrbeTestCase {
     )
     transcript.add(.toolContent(id: "orphan", title: "missing", content: [.text("keep")]))
 
-    // 元 .tool は上書きせず追記専用を保つ。
     if case .tool(let original) = transcript.committed[0] {
       XCTAssertEqual(original.content, initial.content)
     } else {
@@ -153,8 +137,6 @@ final class HarnessTranscriptTests: OrbeTestCase {
     let second: HarnessACPToolCallInfo
   }
 
-  /// 3 CLI（`claude` / `codex` / `agy`）で 2 回目以降の更新により自前 `orbeharness` ツールと判明した場合は
-  /// 実行中一覧から除去し、`codex` の追加端末出力は ANSI/CR 無害化付きで二重追記せず連結する。
   func testThreeCliToolMergeLateSelfToolRemovalAndCodexExtraOutput() {
     let cases: [LateSelfToolCase] = [
       .init(
@@ -216,8 +198,6 @@ final class HarnessTranscriptTests: OrbeTestCase {
     XCTAssertEqual(closed.output, "ok\nprogdone")
   }
 
-  /// タイトルは制御文字・Bidi・Tag・ANSI/OSC を除いて単一行・上限内に収め、端末出力は
-  /// ANSI/CR/Bidi/Tag を除きつつ `\n`/`\t` を保持する。本文と diff 前後テキストは原本のまま保持する。
   func testTextSanitizerStripsControlsBidiAndAnsiWhileKeepingDiffRaw() {
     let dirtyTitle = "a\u{202E}b\n\r\t\u{2028}\u{2029}c\u{0007}\u{E0041}d"
     XCTAssertEqual(HarnessTextSanitizer.sanitizeTitle(dirtyTitle), "ab cd")
@@ -259,8 +239,6 @@ final class HarnessTranscriptTests: OrbeTestCase {
     }
   }
 
-  /// 不正な問い合わせ回答はキューから項目を除かずにエラーを返し、
-  /// 既にキャンセル済みの `Task` による許可登録は永久待機せず即 `.cancelled` を返す。
   func testInquiryQueueValidatesBeforeRemovalAndHandlesPreCancelledPermission() throws {
     let queue = HarnessInquiryQueue()
     let permOption = HarnessACPPermissionOption(optionId: "allow", name: "Allow", kind: .allowOnce)
@@ -306,7 +284,6 @@ final class HarnessTranscriptTests: OrbeTestCase {
     permTask.cancel()
     queue.closeAll()
 
-    // 事前キャンセル済み Task での enqueuePermission は登録せず即 .cancelled で返る。
     var cancelledOutcome: HarnessACPPermissionOutcome?
     var notified = false
     let gate = AsyncGate()

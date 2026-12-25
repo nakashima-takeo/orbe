@@ -4,13 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `WindowController` のハーネスの 8 動詞（target 層）を、隔離された設定 DB で固定する。明示の `dir` の実在確認・
-/// workspace の解決・workspace の rootPath が消えたときに親リポジトリへ遡上しないこと・設定 DB への即時永続化と解除・
-/// 削除済みディレクトリの信頼の取消・設定 DB を使えないときと終了中の拒否。
-///
-/// 壊れると何が起きるか: 存在しない `--dir` のタイポが親の git リポジトリへ黙って解決される。`unset` が workspace の
-/// 上書きを残す、または全体の既定を消してしまう。削除済みディレクトリの信頼が取り消せず DB に残り続ける。設定 DB を
-/// 使えないときに一覧が空や偽の状態で成功する。終了処理中の書込が DB に届く。
 @MainActor
 final class HarnessControlTests: OrbeTestCase {
   private func makeController(rootPath: String) throws -> WindowController {
@@ -118,7 +111,6 @@ final class HarnessControlTests: OrbeTestCase {
         .code, -32004)
   }
 
-  /// 設定 DB を使えないとき、`harness_status` だけが理由を添えて成功し、他の 7 動詞は空一覧や偽の状態を返さずに拒否する。
   func testOnlyStatusAnswersWhileTheConfigDatabaseIsUnavailable() throws {
     let repo = try TempGitRepo(name: "unavailable")
     let wc = try makeController(rootPath: repo.root)
@@ -145,7 +137,6 @@ final class HarnessControlTests: OrbeTestCase {
     }
   }
 
-  /// アプリの終了中は書込の 3 動詞を拒否し、設定 DB に何も書かない。
   func testWritesAreRefusedWhileTerminatingAndNothingIsPersisted() throws {
     let repo = try TempGitRepo(name: "terminating")
     let wc = try makeController(rootPath: repo.root)

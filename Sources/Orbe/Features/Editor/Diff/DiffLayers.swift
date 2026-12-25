@@ -1,8 +1,6 @@
 import Foundation
 import OrbeEditorCore
 
-/// 3 版（HEAD・index・作業ツリー）の 2 つの行差分（`HEAD → index` と `index → 作業ツリー`）を、
-/// 昇順・非重複の区間列（ステージ済みのみ／未ステージのみ／重なり）へ分解する純関数。
 enum DiffLayers {
   struct Segment: Equatable {
     var head: Range<Int>
@@ -17,10 +15,6 @@ enum DiffLayers {
     case overlap(staged: [LineHunk], unstaged: [LineHunk])
   }
 
-  /// ステージ済み行差分 `staged`（`HEAD → index`）と未ステージ行差分 `unstaged`（`index → 作業ツリー`）を
-  /// O(|staged| + |unstaged|) で分解する。
-  /// `HEAD` 不在時の `index` 有効行上限 `stagedIndexValidLimit`（末尾 `\n` センチネル行を除いた行数）を与えると、
-  /// センチネル行だけの単独 `.staged` セグメントや上段ステージ済みハンクを切り出さず直前の有効行とまとめる。
   static func merge(
     staged: [LineHunk], unstaged: [LineHunk], stagedIndexValidLimit: Int? = nil
   ) -> [Segment] {
@@ -30,8 +24,6 @@ enum DiffLayers {
     return merger.run()
   }
 
-  /// 純粋追加ハンク（`HEAD` 側が空で `index` 側が非空）を、その厳密内部に掛かる未ステージハンクの端点で分割する。
-  /// 新規ファイル（`AM`）や新規追加ブロックで手元編集が重なった行だけを `.overlap` にし、触っていない行を `.staged` のまま保つ。
   private static func splitPureAdditions(
     _ staged: [LineHunk], by unstaged: [LineHunk], indexValidLimit: Int?
   ) -> [LineHunk] {
@@ -45,7 +37,6 @@ enum DiffLayers {
         continue
       }
       let range = hunk.newLines
-      // 片側不在の末尾改行センチネル領域（sentinelLimit..<upperBound）だけを独立片にしないための境界。
       let sentinelLimit: Int? =
         if let limit = indexValidLimit, range.lowerBound < limit, limit < range.upperBound {
           limit
@@ -77,7 +68,6 @@ enum DiffLayers {
     return result
   }
 
-  /// index 座標の 2 区間が重なるか。端が接するだけの隣接ハンクは重ならない。
   private static func overlaps(_ p: Range<Int>, _ q: Range<Int>) -> Bool {
     if p.isEmpty && q.isEmpty { return p.lowerBound == q.lowerBound }
     if p.isEmpty { return q.lowerBound < p.lowerBound && p.lowerBound < q.upperBound }
@@ -85,7 +75,6 @@ enum DiffLayers {
     return max(p.lowerBound, q.lowerBound) < min(p.upperBound, q.upperBound)
   }
 
-  /// 非重なりの 2 区間のうち `p` が先か（開始位置が等しければ、行の手前の境である空区間が先）。
   private static func stagedComesFirst(_ p: Range<Int>, _ q: Range<Int>) -> Bool {
     p.lowerBound != q.lowerBound ? p.lowerBound < q.lowerBound : p.isEmpty
   }
@@ -144,7 +133,6 @@ enum DiffLayers {
       return segment
     }
 
-    /// 先頭の重なる 2 ハンクから推移閉包で 1 つの `.overlap` 区間をまとめる。
     private mutating func collectOverlap() -> Segment {
       let firstS = staged[si]
       let firstU = unstaged[ui]

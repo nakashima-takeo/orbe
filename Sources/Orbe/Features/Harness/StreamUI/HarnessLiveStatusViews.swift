@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 進行中状態（`HarnessStreamLiveActivity.Mode`）からストリーム末尾 1 行とコンポーザー上段 1 行の
-/// 表示要素を単一導出する表示モデル。
 struct HarnessLiveStatusPresentation: Equatable {
   struct BackgroundTarget: Equatable {
     let id: String
@@ -91,8 +89,6 @@ struct HarnessLiveStatusPresentation: Equatable {
   }
 }
 
-/// 進行中フェーズ語の穏やかな光沢シマー（`textSecondary → textPrimary → textSecondary`）。
-/// Reduce Motion・固定時刻プレビュー時は `TimelineView` を張らず完全静止にする。
 struct HarnessLiveShimmerText: View {
   let text: String
   let isStatic: Bool
@@ -135,7 +131,6 @@ struct HarnessLiveShimmerText: View {
   }
 }
 
-/// 1 秒更新の等幅経過秒（`m:ss`、1 時間以上は `h:mm:ss`）。起点は不変の開始時刻で、チャンク更新でリセットされない。
 struct HarnessElapsedTimeText: View {
   let startedAt: Date
   let fixedNow: Date?
@@ -170,8 +165,6 @@ struct HarnessElapsedTimeText: View {
   }
 }
 
-/// ストリーム末尾の独立進行中 1 行（`LazyVStack` 外で `stream.liveActivity` のみを直接購読）。
-/// 高さ変化と表示有無だけを親スクロールビューへ通知し、自動追従の要否判定はモデル起点へ一本化する。
 struct HarnessStreamLiveInlineView: View {
   let stream: HarnessStreamModel
   let onHeightChange: (CGFloat) -> Void
@@ -237,8 +230,6 @@ struct HarnessStreamLiveInlineView: View {
   }
 }
 
-/// スクロール離脱時・別セッション裏稼働時のみコンポーザー上段へ現れる静かな 1 行。
-/// 高頻度に変わる `stream.liveActivity` はこのビューの中だけで購読し、カード本体と入力欄を再評価させない。
 struct HarnessComposerLiveStatusView: View {
   let stream: HarnessStreamModel
 

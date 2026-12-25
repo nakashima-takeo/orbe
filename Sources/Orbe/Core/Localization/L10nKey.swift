@@ -2,17 +2,8 @@ import Foundation
 
 // swiftlint:disable file_length
 
-/// UI 文言の型付きキー。フラット enum・`CaseIterable`（辞書欠落を `L10nCompletenessTests` が機械検出できる）。
-/// 命名はドメイン接頭辞つき（衝突と重複を避ける）。粒度は「1 つの UI 文言 = 1 キー」。値は `L10n.table`。
-///
-/// 複数形は `xxxOne`/`xxxOther` の 2 キーで持ち、`LocalizationStore.plural(_:one:other:)` が件数で選ぶ。
-/// 位置引数付きテンプレート（`%@`/`%lld`）は `format(_:_:)` で埋める。
-///
-/// 行数上限は適用外（`file_length`・`type_body_length` を disable）——ここは「文言を 1 つ増やせば 1 行増える」台帳で、長さは複雑さでなく
-/// 製品の文言数そのもの。分割もできない（enum の case は extension に置けない）。
 enum L10nKey: String, CaseIterable, Sendable {
   // swiftlint:disable:previous type_body_length
-  // MARK: - Menu（AppKit メインメニュー）
   case menuServices
   case menuHide
   case menuHideOthers
@@ -26,7 +17,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case menuPaste
   case menuSelectAll
 
-  // MARK: - Quit confirm（実行中プロセスの終了確認）
   case quitConfirmTitle
   case quitConfirmMessage
   case quitConfirmHarnessTitle
@@ -36,21 +26,17 @@ enum L10nKey: String, CaseIterable, Sendable {
   case quitConfirmQuit
   case quitConfirmCancel
 
-  // MARK: - Language select（初回言語選択カード・設定の言語ドリルイン）
   case languageSelectTitle
   case languageSelectHint
   case settingsLanguageLabel
   case settingsLanguageBreadcrumb
   case settingsSubHintApply
 
-  // MARK: - Common（複数ドメインで共有）
   case commonLoading
   case commonCancel
 
-  // MARK: - Git（実行層の共通失敗）
   case gitTimedOut
 
-  // MARK: - Relative date
   case relativeJustNow
   case relativeAgo
   case elapsedMinutes
@@ -60,7 +46,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case durationMinutes
   case durationHours
 
-  // MARK: - Agent（共有: 状態名・検出無し）
   case agentNotFoundCLI
   case agentStateWorking
   case agentStateWaiting
@@ -68,7 +53,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case agentStateIdle
   case agentStateDormant
 
-  // MARK: - worktree パレット
   case worktreePaletteLaunchSuffix
   case worktreePaletteQueryPlaceholder
   case worktreePalettePreparing
@@ -246,7 +230,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanSelectHint
   case worktreeCleanAlsoDeleteBranch
 
-  // MARK: - Onboarding
   case onboardingBegin
   case onboardingDetecting
   case onboardingIntro
@@ -261,7 +244,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case onboardingStatusFailed
   case onboardingStatusSkipped
 
-  // MARK: - Workspace 作成カード
   case wsCreateTitle
   case wsCreateEscBack
   case wsFieldPath
@@ -286,7 +268,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case wsLinkedFollowing
   case wsUnlinkRelink
 
-  // MARK: - Workspace パレット
   case wsPalettePlaceholder
   case wsPaletteHintList
   case wsPaletteHintSubmenu
@@ -300,7 +281,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case wsActionSetDir
   case wsActionClose
 
-  // MARK: - Settings パレット（root / サブ）
   case settingsScopeGlobal
   case settingsScopeWorkspace
   case settingsScopeWord
@@ -502,7 +482,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPreviewOrbeDbUnavailable
   case settingsHarnessPreviewPartiallyLoaded
 
-  // MARK: - リポジトリの信頼・プラグイン（L10nTable+HarnessExtensions）
   case settingsHarnessRepoTrustLabel
   case settingsHarnessPluginsLabel
   case settingsHarnessExtDbUnavailable
@@ -628,7 +607,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessStandaloneTruncatedWarn
   case settingsHarnessStandaloneHooksNote
 
-  // MARK: - ACP アダプタ管理（L10nTable+HarnessAdapters）
   case harnessAdapterLabel
   case harnessAdapterBreadcrumb
   case harnessAdapterDetailBreadcrumb
@@ -736,7 +714,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessAdapterCmdPreviewTruncWarn
   case harnessAdapterCmdWarnCompound
 
-  // MARK: - ACP アダプタエラー・回復案内（L10nTable+HarnessAdapterErrors）
   case harnessAdapterErrStateDir
   case harnessAdapterErrMutationUnavail
   case harnessAdapterErrTestBlocked
@@ -783,17 +760,14 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessAdapterRecNpmFailed
   case harnessAdapterRecIO
   case harnessAdapterRecMutationUnavail
-  // MARK: - Search バー
   case searchPlaceholder
   case searchNoMatch
   case searchMatchesOne
   case searchMatchesOther
 
-  // MARK: - Editor 起動
   case editorNotFoundTitle
   case editorNotFoundMessage
 
-  // MARK: - Editor 面（空・使えないときの表示）
   case editorEmptyLead
   case editorEmptySearchProject
   case editorEmptyBackToTerminal
@@ -806,7 +780,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrNoneLead
   case editorPrUnavailableTitle
 
-  // MARK: - Editor 面（diff）
   case editorDiffNotText
   case editorDiffSymlink
   case editorDiffDirectory
@@ -838,7 +811,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorDiffDiscardSelectedOther
   case editorDiffClearSelection
 
-  // MARK: - Editor 面（PR）
   case editorPrRefresh
   case editorPrOpenOnGitHub
   case editorPrBarChip
@@ -957,7 +929,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrResolvedThreads
   case editorPrShowThread
 
-  // MARK: - Editor 面（骨: 上のバー）
   case editorScreenChanges
   case editorScreenPullRequest
   case editorScreenFiles
@@ -978,7 +949,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorItemUnsaved
   case editorItemDiskChanged
 
-  // MARK: - Editor 面（骨: 一覧の器）
   case editorItemListSwitch
   case editorItemListDetail
   case editorItemListRun
@@ -991,10 +961,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorOpenFilesKeepOpen
   case editorOpenFilesCloseFile
 
-  // MARK: - Editor 面（骨: 上のバーの右下の置き場）
   case editorDockCardClose
 
-  // MARK: - Editor 面（骨: エクスプローラー）
   case editorNewFile
   case editorNewFolder
   case editorCollapseAll
@@ -1005,7 +973,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorFilterTooManyFiles
   case editorFilterListFailed
 
-  // MARK: - Editor 面（プロジェクト検索）
   case editorSearchTitle
   case editorSearchPlaceholder
   case editorSearchMatchCase
@@ -1023,7 +990,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorSearchInvalidRegex
   case editorSearchCouldNotStart
 
-  // MARK: - Editor 面（ソース管理。L10nTable+SourceControl）
   case editorScmAllChanges
   case editorScmStaged
   case editorScmChanges
@@ -1132,7 +1098,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmFailureRewriteDuringNetwork
   case editorScmFailurePushDuringRewrite
 
-  // MARK: - Editor 面（未保存の確認・外部変更の上書き）
   case editorUnsavedTitle
   case editorUnsavedMessageOne
   case editorUnsavedMessageOther
@@ -1142,10 +1107,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorOverwriteMessage
   case editorOverwriteConfirm
 
-  // MARK: - Editor 面（コード）
   case editorOmittedCharacters
 
-  // MARK: - Editor 面（右クリックのメニュー。L10nTable+EditorMenu）
   case editorMenuFindInFile
   case editorMenuFindInProject
   case editorMenuSelectAllOccurrences
@@ -1167,7 +1130,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorMenuCopyMessage
   case editorMenuCopyBranchName
 
-  // MARK: - Link（リンクの確認・ブロック）
   case linkConfirmTitle
   case linkConfirmTitleEditor
   case linkConfirmTitleHarness
@@ -1188,10 +1150,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case linkBlockedInaccessibleFile
   case linkBlockedUnsafeFile
 
-  // MARK: - Tab context menu（タブ行の右クリック）
   case tabMenuResetAgentState
 
-  // MARK: - Settings registry（descriptor ラベル・値語彙）
   case settingsFontSize
   case settingsFontFamily
   case settingsEmojiFont
@@ -1273,7 +1233,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsIconsCustomOther
   case settingsDefaultFont
 
-  // MARK: - Notification sound（12 案の名前）
   case soundGlass
   case soundPulse
   case soundWood
@@ -1287,11 +1246,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case soundWhistle
   case soundDeep
 
-  // MARK: - Agent palette
   case agentPaletteSetDefault
   case agentPaletteHintList
 
-  // MARK: - Tab add menu
   case tabAddMenuHeading
   case tabAddMenuDefaultTag
   case tabAddMenuSetDefault
@@ -1299,7 +1256,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case tabAddMenuHintOpen
   case tabAddMenuHintClose
 
-  // MARK: - Update（メニュー・トースト・変更内容シート・設定›アップデート）
   case menuCheckForUpdates
   case settingsUpdateLabel
   case settingsUpdateBreadcrumb
@@ -1336,7 +1292,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case updateAutoInstallSub
   case updateCheckNow
 
-  // MARK: - Attention（パレット・メニューバー投影・グローバル ⌘⌘ の権限）
   case attentionHintJump
   case attentionHintSelect
   case attentionHintClose
@@ -1350,7 +1305,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsGlobalCmdTapDenied
   case settingsGlobalCmdTapRestartNote
 
-  // MARK: - Closed agents（⇧⌘T パレット）
   case closedAgentsEmpty
   case closedAgentsHintRestore
   case closedAgentsHintSelect
@@ -1361,7 +1315,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case closedAgentsOriginControlAPI
   case closedAgentsOriginUnresolved
 
-  // MARK: - Home（tips。L10nTable+Home）
   case homeTipLabel
   case homeTipRareLabel
   case homeTipCommandClick
@@ -1384,7 +1337,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case homeTipRareAskAgent
   case homeTipRareOdds
 
-  // MARK: - Help（⌘H チートシート）
   case helpSearchPlaceholder
   case helpHitCountOne
   case helpHitCountOther
@@ -1445,7 +1397,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutFontSmaller
   case helpShortcutFontReset
 
-  // MARK: Harness
   case harnessAgentName
   case harnessAttentionDeadlock
   case harnessAttentionTurnFailed
@@ -1604,7 +1555,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessDiffInputTooLarge
   case harnessDiffInputTooLargePreview
   case harnessDiffEmpty
-  // MARK: Harness Interaction（確認ドック・入力欄・補完・パレット）
   case harnessInquiryDefaultTitle
   case harnessInquiryOpenSourceHelp
   case harnessInquiryMoreCount

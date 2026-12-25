@@ -3,15 +3,10 @@ import XCTest
 
 @testable import Orbe
 
-/// ブランチが GitHub に在るかの問い合わせ（`GitHubCLI.branchExists`）。答えは在る・無い・失敗の 3 つ。
-///
-/// 壊れると何が起きるか: 失敗や見えないリポジトリを「無い」と読む。無いブランチを「在る」と読む。ブランチ名が、ブランチの
-/// 外の ref（タグなど）の名前として渡る。
 final class GitHubCLIBranchExistsTests: OrbeTestCase {
   private let ref = GitHubBranchRef(
     repo: GitHubRepoName(nameWithOwner: "o/2048"), branch: "feat/a")
 
-  /// owner・name・ref の名前は文字列のまま（`-f`）渡し、ref はブランチの完全な名前（`refs/heads/`）で名指しする。
   func testQueryPassesTheFullBranchNameAsStrings() throws {
     let arguments = GitHubCLI.branchExistsArguments(ref)
     XCTAssertEqual(Array(arguments.prefix(4)), ["api", "graphql", "--hostname", "github.com"])
@@ -31,7 +26,6 @@ final class GitHubCLIBranchExistsTests: OrbeTestCase {
     XCTAssertEqual(try branchExists(), .success(false))
   }
 
-  /// 見えないリポジトリは、ブランチの有無を確かめられないので「無い」ではなく失敗。
   func testAnUnseenRepositoryIsAFailure() throws {
     try stageGh(
       stdout: """
@@ -42,9 +36,6 @@ final class GitHubCLIBranchExistsTests: OrbeTestCase {
     guard case .failure = try branchExists() else { return XCTFail("失敗として返る") }
   }
 
-  // MARK: - ヘルパ
-
-  /// 決まった出力と終了コードを返す偽 `gh` を PATH に置く。
   private func stageGh(stdout: String, exit: Int32, stderr: String = "") throws {
     let dir = TestScratch.caseDir.appendingPathComponent("orbe-gh-branch-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

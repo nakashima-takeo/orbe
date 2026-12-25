@@ -1,6 +1,5 @@
 import Foundation
 
-/// 全候補枯渇時に 1 候補が使えなかった理由（日英ロケールに依らない構造で保存し、表示時に整形する）。
 enum HarnessFallbackExhaustedCandidateReason: Equatable, Sendable {
   case quotaExhausted(poolLabel: String?, resetAtMs: Int64?)
   case thresholdReached(poolLabel: String?, thresholdPercent: Int, resetAtMs: Int64?)
@@ -8,7 +7,6 @@ enum HarnessFallbackExhaustedCandidateReason: Equatable, Sendable {
   case adapterUnavailable
   case switchFailed(detail: String)
 
-  /// 回復を待てば使えるようになる（上限・しきい値到達）。
   var isRecoverableQuota: Bool {
     switch self {
     case .quotaExhausted, .thresholdReached: true
@@ -26,12 +24,10 @@ enum HarnessFallbackExhaustedCandidateReason: Equatable, Sendable {
 
 struct HarnessFallbackExhaustedCandidate: Equatable, Sendable {
   let kind: HarnessAgentKind
-  /// `nil` は CLI 標準のモデル（モデルを報告しない CLI で、モデルを指定せずに起動した子）。
   let model: String?
   let reason: HarnessFallbackExhaustedCandidateReason
 }
 
-/// 優先順の全候補が使えなかったときの試行結果（最短回復時刻と候補ごとの理由）。
 struct HarnessFallbackExhaustedDetail: Equatable, Sendable {
   let earliestRecoveryAtMs: Int64?
   let candidates: [HarnessFallbackExhaustedCandidate]
@@ -41,7 +37,6 @@ struct HarnessFallbackExhaustedDetail: Equatable, Sendable {
     self.candidates = candidates
   }
 
-  /// 最短回復時刻を、回復を待てば使える候補の解除時刻から求める。
   init(candidates: [HarnessFallbackExhaustedCandidate]) {
     let resetAts = candidates.filter(\.reason.isRecoverableQuota).compactMap(\.reason.resetAtMs)
     self.init(earliestRecoveryAtMs: resetAts.min(), candidates: candidates)
@@ -51,7 +46,6 @@ struct HarnessFallbackExhaustedDetail: Equatable, Sendable {
     earliestRecoveryAtMs.map(HarnessConversationPersistence.date)
   }
 
-  /// 回復を待てば使える候補が 1 件以上ある。
   var hasRecoverableQuotaCandidate: Bool {
     candidates.contains { $0.reason.isRecoverableQuota }
   }
@@ -74,7 +68,6 @@ struct HarnessFallbackExhaustedDetail: Equatable, Sendable {
   }
 }
 
-/// 全候補枯渇ログ（`entry_type = "fallback-exhausted"`）。回復待ちへの移行と、未配信時の即停止で記録する。
 struct HarnessFallbackExhaustedEntry: Equatable, Sendable {
   enum Mode: String, Codable, Equatable, Sendable {
     case waitingRecovery
@@ -163,7 +156,6 @@ extension HarnessFallbackExhaustedDetail: Codable {
 }
 
 extension HarnessFallbackExhaustedCandidateReason {
-  /// 評価器の結果から、保存用の理由を作る（定額枠の範囲で使える候補は `nil`）。
   init?(evaluation: HarnessCandidateEvaluation, threshold: HarnessFallbackThreshold) {
     switch evaluation.unavailability {
     case nil:

@@ -4,8 +4,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 編集でずらしたハンクと対（裏の結果が届く前）が、底と今の本文の正しい対応であること。壊れると並列の diff が precondition
-/// で落ちる・ガターや diff の並びが本文の外や違う行を指す・行の中で改行した行が、結果が届くまで削除と追加の 2 行に分かれる。
 @MainActor
 final class HunkTrackTests: XCTestCase {
   private func opened(
@@ -30,8 +28,6 @@ final class HunkTrackTests: XCTestCase {
     text.split(separator: "\n", omittingEmptySubsequences: false)
   }
 
-  /// `LineDiff` の出力と同じ形か: 空の区間が無く・昇順・重ならない（間に文脈を挟む）・両側とも本文の中・区間の外の行は両側で 1 対 1 で
-  /// 同じ中身（`contents` が false なら中身は見ない——行の数を変えない編集は、届くまで区間を変えない）。
   private func assertShape(
     _ hunks: [LineHunk], base: String, text: String, contents: Bool = true, _ context: String,
     file: StaticString = #filePath, line: UInt = #line
@@ -72,7 +68,6 @@ final class HunkTrackTests: XCTestCase {
     }
   }
 
-  /// 対が、両側とも昇順で、両端が同じ区間に入っているか。
   private func assertPairs(
     _ comparison: LineComparison, _ context: String, file: StaticString = #filePath,
     line: UInt = #line
@@ -90,8 +85,6 @@ final class HunkTrackTests: XCTestCase {
     }
   }
 
-  /// 変わっていない行を途中で割る・つなぐと、中身の残る行は、範囲を持たない対として区間に入る。中身の残らない行は対に
-  /// ならない。離れた区間と、その対には触れない。
   func testARowEnteringAHunkStaysPairedWithTheRowThatKeepsItsText() throws {
     let base = "zero\nlet a = 1\nabcdef\nghij\nlet z = 1\n"
     let text = "zero\nlet a = 2\nabcdef\nghij\nlet z = 2\n"
@@ -132,7 +125,6 @@ final class HunkTrackTests: XCTestCase {
     }
   }
 
-  /// 空行の先頭から次の行の終わりまでを消しても、どの対も両端が同じ区間に入り、消した行だけが対の無い行になる。
   func testDeletingABlankLineTogetherWithAPairedLineKeepsBothEndsOfEveryPairInOneHunk() throws {
     let (document, surface) = try opened(
       "a\n\nlet limit = 256\nz", base: "a\n\nfoo()\nlet limit = 64\nz", purpose: .diff)
@@ -145,7 +137,6 @@ final class HunkTrackTests: XCTestCase {
       LineCorrespondence(document.comparison).remainders, [LineHunk(old: 2..<4, new: 2..<2)])
   }
 
-  /// 行数を変えながら 2 つの区間をまたぐ外の書き換え（差し替えは 1 つの縮めた編集になる）。
   func testAReplacementSpanningTwoHunksKeepsTheShape() throws {
     let base = "a\nb\nc\nd\ne\nf\ng\nh\n"
     let (document, surface) = try opened("a\nb\nC\nd\nE\nf\ng\nh\n", base: base)
@@ -156,7 +147,6 @@ final class HunkTrackTests: XCTestCase {
     XCTAssertEqual(document.hunks, [LineHunk(oldStart: 2, oldCount: 6, newStart: 2, newCount: 7)])
   }
 
-  /// 最後の行の途中から末尾まで消す外の書き換え。
   func testCuttingTheLastLinesFromTheMiddleOfALineKeepsTheShape() throws {
     let base = "a\nb\nX\nY"
     let (document, surface) = try opened("a\nb\nc", base: base)
@@ -170,8 +160,6 @@ final class HunkTrackTests: XCTestCase {
     assertShape(other.hunks, base: longBase, text: "0\n1\n2\n3\n4\n5", "末尾を縮める")
   }
 
-  /// 行末の Enter・行ごとの挿入と削除は、変えていない行を区間に入れない（届く結果と同じ印）。行の中の Enter は、割った
-  /// 行を変更に入れる。
   func testLineBreaksAtTheEndOfALineAddOnlyTheNewRow() throws {
     let base = "a\nbc\n"
     let (document, surface) = try opened(base, base: base)
@@ -203,8 +191,6 @@ final class HunkTrackTests: XCTestCase {
     assertShape(document.hunks, base: base, text: surface.text, "行の中の Enter")
   }
 
-  /// 編集より前にあって接しない区間は、間の文脈が 1 行でもそのまま残る——届いた結果を今の版へ写すときの、前の編集より
-  /// 後ろへ続く編集でも（飲み込むと、離れた所に変更がある状態の Enter で、間の文脈がまとめて 1 つの変更に出る）。
   func testHunksBeforeAnEditStayAsTheyAre() throws {
     let (document, surface) = try opened("A\nb\nc\nd\ne\n", base: "a\nb\nc\nd\ne\n")
     let arrived = document.hunks
@@ -221,7 +207,6 @@ final class HunkTrackTests: XCTestCase {
       VersionedEdit.track(arrived, through: since).hunks, expected, "届いた版から 2 つの Enter をまとめて写す")
   }
 
-  /// CRLF の文書でも、行末（`\r` の前）の Enter と行末から行末までの削除は、始まりの行を区間に入れない（届く結果と同じ印）。
   func testCRLFLineEndEditsKeepTheStartRow() throws {
     let base = "a\r\nbc\r\n"
     let (document, surface) = try opened(base, base: base)
@@ -247,7 +232,6 @@ final class HunkTrackTests: XCTestCase {
     XCTAssertEqual(other.hunks, tracked, "届く結果と同じ")
   }
 
-  /// 複数のカーソルで、連続する行を同時に消す・戻すときも、変えていない始まりの行を区間に入れない（届く結果と同じ印）。
   func testABatchOnConsecutiveRowsKeepsTheStartRow() throws {
     let cases = [
       (
@@ -279,7 +263,6 @@ final class HunkTrackTests: XCTestCase {
     }
   }
 
-  /// 行をつなぐ削除は、始まりの行と終わりの行の残りが違えば、始まりの行を変更に入れる（つないだ行は中身が変わる）。
   func testADeletionJoiningRowsWithDifferentRestsChangesTheStartRow() throws {
     let base = "ab\ncd\n"
     let (document, surface) = try opened(base, base: base)
@@ -291,9 +274,6 @@ final class HunkTrackTests: XCTestCase {
     XCTAssertEqual(document.hunks, tracked, "届く結果と同じ")
   }
 
-  /// 乱数の編集の束（複数の区間を変える操作を含み、届く前に重ねる）で、ずらしたハンクと対がいつでも正しい対応の形を保つ。
-  /// 届いた結果を今の版へ写す道——届いた版の後の束をまたぐ編集の列をまとめてずらす——も同じ形になる。中身の対応は、届いて
-  /// から行の数を変えない編集が無い間だけ見る。
   func testRandomEditsKeepTheHunksAValidCorrespondence() throws {
     var random = SeededGenerator(seed: 0x5eed)
     let pieces = ["a", "b", "\n", "\n", "ab\n", "\nb", ""]

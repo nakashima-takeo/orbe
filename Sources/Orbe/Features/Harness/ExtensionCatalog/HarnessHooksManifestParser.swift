@@ -1,8 +1,5 @@
 import Foundation
 
-/// `hooks.json`（`{ "hooks": { "<イベント名>": [ { "command", "args", "extensions" } ] } }`、agent-plugins.org v1.1）
-/// パーサ。イベント単位・ハンドラ単位で隔離して検証し、不正な部分だけを除外する。ハンドラは閉じたスキーマとし、
-/// 未知キーを持つハンドラは実行しない。
 enum HarnessHooksManifestParser {
   struct Section: Equatable, Sendable {
     var handlers: [HarnessExtensionHookHandler] = []
@@ -32,7 +29,6 @@ enum HarnessHooksManifestParser {
     var diagnostics: [HarnessExtensionDiagnostic] = []
   }
 
-  /// トップレベルが壊れている場合はハンドラ 0 件の不完全セクションを返す。予算が尽きたハンドラ以降は読み込まない。
   static func parse(
     data: Data, context: Context, budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> Section {
@@ -159,7 +155,6 @@ enum HarnessHooksManifestParser {
     }
   }
 
-  /// `command` が `nil` のハンドラは実行しない。
   private static func handler(
     _ event: HarnessHookEvent, _ context: Context, command: HarnessExtensionCommand?,
     args: [String] = [], diagnostics: [HarnessExtensionDiagnostic] = []
@@ -171,7 +166,6 @@ enum HarnessHooksManifestParser {
         validity: command == nil ? .invalid : .valid, diagnostics: diagnostics))
   }
 
-  /// `command` は未解決のまま返す。`args` 各要素の `${PLUGIN_ROOT}` は `pluginRoot` へ置換する。
   private static func handlerFields(
     _ object: [String: HarnessJSONValue], pluginRoot: String
   ) -> Fields {
@@ -205,7 +199,6 @@ enum HarnessHooksManifestParser {
     return fields
   }
 
-  /// 中身は解釈しない（他クライアント向けの拡張領域）。
   private static func extensionsDiagnostic(_ value: HarnessJSONValue?)
     -> HarnessExtensionDiagnostic?
   {

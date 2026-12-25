@@ -2,7 +2,6 @@ import CoreGraphics
 import Foundation
 import OrbeEditorCore
 
-/// 移動と選択の規則。
 extension EditCommands {
   static func move(
     _ movement: Movement, extending: Bool, _ state: EditState, _ env: EditingEnvironment
@@ -23,7 +22,6 @@ extension EditCommands {
     return CommandResult(state: EditState(cursors: cursors, mark: state.mark), reveal: reveal)
   }
 
-  /// カーソル 1 本の移動。`alone` はカーソルが 1 本だけか（⌥← の止まり方が変わる）。
   static func move(
     _ cursor: Cursor, _ movement: Movement, extending: Bool, alone: Bool,
     _ env: EditingEnvironment
@@ -73,8 +71,6 @@ extension EditCommands {
     }
   }
 
-  /// 移動の出口——動く端が畳んだ行（→ `RowLayout.landing`）に着いたら、動いた向き（動く前の端 `origin` からの）の先の最初の
-  /// 見えている行の行頭へ（先に無ければ、手前の最後の見えている行の行末へ）着け直す。
   static func landed(
     _ cursor: Cursor, from origin: Int, extending: Bool, _ env: EditingEnvironment
   ) -> Cursor {
@@ -88,7 +84,6 @@ extension EditCommands {
     return cursor.moved(to: offset, extending: extending, desiredX: cursor.desiredX)
   }
 
-  /// ⌘←——最初の非空白と 1 列目を行き来する。折り返した行の続きの段では段の頭へ動き、段の頭に居れば文書の行の端へ進む。
   private static func home(_ cursor: Cursor, extending: Bool, _ env: EditingEnvironment) -> Cursor {
     let text = env.text
     let row = text.row(containing: cursor.position)
@@ -104,7 +99,6 @@ extension EditCommands {
     return cursor.moved(to: target, extending: extending)
   }
 
-  /// ⌘→——行末へ。折り返した行の、後ろに本文の字が続く段では段の終わり（付き）へ動き、段の終わりに居れば文書の行末へ進む。
   private static func end(_ cursor: Cursor, extending: Bool, _ env: EditingEnvironment) -> Cursor {
     let text = env.text
     let row = text.row(containing: cursor.position)
@@ -120,11 +114,6 @@ extension EditCommands {
     return cursor.moved(to: NSMaxRange(content), extending: extending)
   }
 
-  /// ↑↓とページ送り（VS Code の `MoveOperations.vertical`）。横位置は覚えた x（無ければ今の位置の x。行の左端から）で、先頭の
-  /// 段より上は文書の先頭、最後の段より下は文書の末尾。選択があって伸ばさないなら、↑は始まり・↓は終わりから動く。↑↓は段を
-  /// 1 つ（折り返さない行は 1 行が 1 段）、ページ送りは縦の並びでページの高さだけ離れた所の段（差し込みの上なら、進む向きの
-  /// 先の段）へ。着く段が畳んだ行か差し込んだ字だけの段なら、横位置を保って進む向きの先の段へ（→ `RowLayout.stop`）。着いた
-  /// 位置に描く所が 2 つあれば、付きは x とその段で決まる（→ `Cursor.upstream`）。
   private static func vertical(
     _ cursor: Cursor, by lines: Int, extending: Bool, _ env: EditingEnvironment
   ) -> Cursor {
@@ -156,8 +145,6 @@ extension EditCommands {
       upstream: found.upstream)
   }
 
-  /// 文書の行 `from.row` の段 `from.segment` から `lines`（1 か −1）の向きに、上下の移動が止まる次の段（→ `RowLayout.stop`）。
-  /// 文書の外は、その外の行の段 0。
   static func stepped(
     from: (row: Int, segment: Int), by lines: Int, skipsFolds: Bool, _ rows: RowLayout,
     _ text: TextRope
@@ -172,9 +159,6 @@ extension EditCommands {
     return rows.stop(from: next, toward: lines, skipsFolds: skipsFolds, in: text)
   }
 
-  /// 文書の行 `from.row` の段 `from.segment` から縦の並びで `lines` 段の高さだけ離れた所の段。行の高さのうち段の数を超える
-  /// 所（字の無い段）なら、下向きは次の行の段 0（ページより高い字の無い段を越えて進む）、上向きはその行の最後の段。
-  /// 差し込みか帯の上なら進む向きの先の段（ページより高い塊を飛び越える。帯の下の畳んだ行は、移動の出口が飛び越える）。
   private static func paged(
     from: (row: Int, segment: Int), by lines: Int, _ rows: RowLayout
   ) -> (row: Int, segment: Int) {
@@ -192,7 +176,6 @@ extension EditCommands {
     }
   }
 
-  /// 境 `boundary` から進む向き（`down`）の先の段——下向きは境の行の段 0、上向きは境の前の行の最後の段。
   private static func beyond(boundary: Int, down: Bool, _ rows: RowLayout) -> (
     row: Int, segment: Int
   ) {
@@ -201,9 +184,6 @@ extension EditCommands {
     return (line, line >= 0 ? rows.segments(ofLine: line) - 1 : 0)
   }
 
-  /// ⌥←（VS Code の `cursorWordLeft`、`WordStartFast`）——前の語の始まりへ。カーソルが 1 本（`alone`）なら、1 字の区切りの
-  /// 直前が通常の字のとき、その区切りを飛ばす（複数なら飛ばさず、カーソルごとに止まる所の種類をそろえる）。行頭なら前の行の
-  /// 行末から探す。
   static func wordLeft(from offset: Int, _ text: TextRope, alone: Bool) -> Int {
     var row = text.row(containing: offset)
     var column = offset - text.lineStart(row)
@@ -221,8 +201,6 @@ extension EditCommands {
     return line.start + (word?.start ?? line.local(0))
   }
 
-  /// ⌥→（VS Code の `cursorWordEndRight`、`WordEnd`）——次の語の終わりへ。1 字の区切りの直後が通常の字なら、その区切りを
-  /// 飛ばす。行末なら次の行の行頭から探す。
   static func wordRight(from offset: Int, _ text: TextRope) -> Int {
     var row = text.row(containing: offset)
     var column = offset - text.lineStart(row)
@@ -240,21 +218,18 @@ extension EditCommands {
     return line.start + (word?.end ?? line.words.units.count)
   }
 
-  /// 行の最初の空白でない字（空白だけの行は nil）。
   static func firstNonWhitespace(ofRow row: Int, _ text: TextRope) -> Int? {
     let content = text.contentRange(ofRow: row)
     let units = text.units(in: content)
     return units.firstIndex { $0 != 0x20 && $0 != 0x09 }.map { content.location + $0 }
   }
 
-  /// macOS の `moveParagraphBackward`——段落（行）の始まりへ。既に始まりなら前の行の始まり。
   private static func paragraphBackward(from offset: Int, _ text: TextRope) -> Int {
     let row = text.row(containing: offset)
     let start = text.lineStart(row)
     return offset == start && row > 0 ? text.lineStart(row - 1) : start
   }
 
-  /// macOS の `moveParagraphForward`——段落（行）の終わりへ。既に終わりなら次の行の終わり。
   private static func paragraphForward(from offset: Int, _ text: TextRope) -> Int {
     let row = text.row(containing: offset)
     let end = NSMaxRange(text.contentRange(ofRow: row))
@@ -262,9 +237,6 @@ extension EditCommands {
       ? NSMaxRange(text.contentRange(ofRow: row + 1)) : end
   }
 
-  // MARK: - 語・行の選択
-
-  /// 選択を行（改行まで）へ広げる（VS Code の `expandLineSelection`）。単位は行。
   static func lineSelection(_ cursor: Cursor, _ text: TextRope) -> Cursor {
     let rows = text.rows(of: cursor.selection)
     let range = NSRange(
@@ -273,8 +245,6 @@ extension EditCommands {
     return Cursor(selectionStart: range, unit: .line, position: NSMaxRange(range))
   }
 
-  /// 位置の語を選ぶ（VS Code の `WordOperations.word` の初回）。通常の字の語に触れていればその語（語の終わりでは左を
-  /// 優先）、区切りの並びの内側ならその並び、どちらでもなければ前後の語の間（空白の並び）。単位は語。
   static func wordSelection(at offset: Int, _ text: TextRope) -> Cursor {
     let range = wordRange(at: offset, text)
     return Cursor(selectionStart: range, unit: .word, position: NSMaxRange(range))
@@ -300,7 +270,6 @@ extension EditCommands {
     return NSRange(location: line.start + start, length: end - start)
   }
 
-  /// 位置に接する通常の字の語（VS Code の `getWordAtPosition`——前の語を先に見る）。区切りと空白の上なら nil。
   static func regularWord(at offset: Int, _ text: TextRope) -> NSRange? {
     let row = text.row(containing: offset)
     let line = LineWindow(row: row, around: offset - text.lineStart(row), text)
@@ -314,8 +283,6 @@ extension EditCommands {
     return nil
   }
 
-  /// 語の単位のまま動く端を `offset`（付き `upstream`）へ伸ばす（VS Code の `WordOperations.word` の選択中）——語の内側なら
-  /// 語の端へ揃え、起点の範囲の中なら起点の範囲を保つ。付きは、動く端が `offset` に着いたときだけ持つ。
   static func extendByWord(
     _ cursor: Cursor, to offset: Int, upstream: Bool = false, _ text: TextRope
   ) -> Cursor {
@@ -345,8 +312,6 @@ extension EditCommands {
     return cursor.moved(to: target, extending: true, upstream: upstream && target == offset)
   }
 
-  /// 行の単位のまま動く端を行 `row` へ伸ばす（VS Code の `cursorMoveCommands.line` の選択中）——起点の行より上ならその行頭、
-  /// 下なら次の行頭（最終行なら本文の終わり）、同じ行なら起点の範囲の終わり。
   static func extendByLine(_ cursor: Cursor, toRow row: Int, _ text: TextRope) -> Cursor {
     let entering = text.row(containing: cursor.selectionStart.location)
     let target =
@@ -356,13 +321,9 @@ extension EditCommands {
   }
 }
 
-/// 語の規則が読む 1 行の窓。長い行ではキャレットの前後だけを読む（窓の端に掛かる語は窓で切れる）。窓の端は外側の書記素の
-/// 境へ広げ、窓の中の位置が書記素を割らない。
 struct LineWindow {
   static let maxLength = 2048
-  /// 窓の始まり（本文のオフセット）。
   let start: Int
-  /// 行頭から窓の始まりまで。
   let skipped: Int
   let words: LineWords
 
@@ -383,7 +344,6 @@ struct LineWindow {
     words = LineWords(text.units(in: range))
   }
 
-  /// 行頭からの距離を窓の中の距離へ（窓の外は窓の端）。
   func local(_ column: Int) -> Int {
     min(max(0, column - skipped), words.units.count)
   }

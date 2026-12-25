@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 会話内検索の静止画（一致あり・一致なし・背景透過）。
 extension DesignGallerySnapshotTests {
   func renderHarnessSearchSnapshots(size: NSSize, dir: URL) throws {
     try writeInteractiveHarnessPair(
@@ -34,7 +33,6 @@ extension DesignGallerySnapshotTests {
   }
 }
 
-/// 透けた面の上の検索バー。後ろの模様で透け方を見せる。
 private struct HarnessSearchTranslucentStage: View {
   let blur: Bool
   private let model: HarnessStreamModel

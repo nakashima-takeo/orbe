@@ -3,7 +3,6 @@ import SwiftUI
 @testable import Orbe
 
 extension DesignSceneFixtures {
-  /// 端末リンク ⌘ ホバーの visual-check 用ステージ（幅 800pt の端末面＋実 `UpdateToastView`＋実 `LinkHoverCanvas`）。
   struct LinkHoverStageView: View {
     let model: LinkHoverModel
     let updateState: UpdateState

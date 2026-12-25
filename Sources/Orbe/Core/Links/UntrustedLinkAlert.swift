@@ -1,7 +1,5 @@
 import AppKit
 
-/// リンクの confirm / block を NSAlert で見せる（終了確認・エディタ未検出と同じ作法・現在言語）。
-/// 対象文字列は等幅・選択可の accessory に出す。surface の窓があればシートで、無ければアプリモーダル。
 enum UntrustedLinkAlert {
   enum Origin {
     case terminal
@@ -57,7 +55,6 @@ enum UntrustedLinkAlert {
     alert.addButton(withTitle: L10n.string(.linkBlockedOK, language))
     alert.addButton(withTitle: L10n.string(.linkCopy, language))
     present(alert, in: window) { response in
-      // コピーするのは無害化した文字列。開く近道は作らない。
       guard response == .alertSecondButtonReturn else { return }
       let pasteboard = NSPasteboard.general
       pasteboard.clearContents()

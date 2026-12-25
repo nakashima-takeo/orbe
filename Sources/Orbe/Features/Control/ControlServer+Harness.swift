@@ -1,39 +1,26 @@
 import Foundation
 
-/// ハーネス設定の書き込み先。`workspace` の `nil` はアクティブな workspace。
 enum HarnessControlScope: Equatable {
   case global
   case workspace(UUID?)
 }
 
-/// ハーネスの統一カタログと設定 DB の 8 動詞の domain 操作（`ControlTarget` の一部。main スレッドでのみ呼ぶ）。socket 専用で
-/// `orbe-mcp` には出さず、リポジトリの信頼を付与する動詞は持たない。
-///
-/// 読取の 4 動詞は `workspaceId`（設定の上書きを重ねる workspace。省略はアクティブ WS）と `dir`（リポジトリを探すパス。
-/// 省略は対象 workspace の rootPath）を独立に受ける。明示の `dir` が実在ディレクトリでなければ -32602、知らない workspace は
-/// -32004、設定 DB を使えなければ -32000（`harness_status` だけは理由を添えて成功する）。
 protocol ControlHarnessTarget: AnyObject {
   func controlHarnessStatus(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError>
   func controlHarnessPluginList(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError>
-  /// プラグインの有効／無効を書く（harness_plugin_set）。`.clear` はグローバルなら有効へ戻し、workspace なら上書きを外す。
   func controlHarnessPluginSet(
     plugin: String, enabled: ClearableValue<Bool>, scope: HarnessControlScope
   ) -> Result<Any, ControlError>
   func controlHarnessRoleList(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError>
   func controlHarnessPriorityList(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError>
-  /// 全体（`role == nil`）または役割の優先順を書く（harness_priority_set）。`.clear` はその層の設定を外す。
   func controlHarnessPrioritySet(
     role: String?, chain: ClearableValue<[HarnessFallbackCandidate]>, scope: HarnessControlScope
   ) -> Result<Any, ControlError>
   func controlHarnessTrustList() -> Result<Any, ControlError>
-  /// 信頼を取り消す（harness_trust_revoke）。取り消す信頼が無ければ `revoked: false` で成功する。取り消したあとも
-  /// `path` の実在ディレクトリに別スコープの信頼が効いていれば、そのスコープを `stillTrustedScope` に添える。
   func controlHarnessTrustRevoke(path: String, kind: HarnessRepositoryScopeKind?)
     -> Result<Any, ControlError>
 }
 
-/// ハーネスの 8 動詞。ハンドラは全引数の型を先に読み、必須・語彙・識別子（違反は -32602）までを検証して、
-/// 型の決まった値だけを target へ渡す。ディレクトリの実在・workspace の解決・終了中・設定 DB は target が決める。
 extension ControlServer {
   static func harnessStatus(_ target: ControlHarnessTarget, _ p: ControlParams)
     throws(ControlError) -> Result<Any, ControlError>
@@ -119,7 +106,6 @@ extension ControlServer {
 }
 
 extension ControlParams {
-  /// 読取 4 動詞の `workspaceId` と `dir`。
   fileprivate func harnessInspectionTarget() throws(ControlError) -> (UUID?, String?) {
     (try optionalWorkspaceId(), try optionalAbsolutePath("dir"))
   }
@@ -144,7 +130,6 @@ extension ControlParams {
     return label.isEmpty ? invalid(key) : invalid(key, label)
   }
 
-  /// 優先順の候補列（`[{cli, model}]`、64 件まで、重複なし）。`null` はその層の設定を外す。
   fileprivate func fallbackChain(_ raw: ClearableValue<[[String: Any]]>) throws(ControlError)
     -> ClearableValue<[HarnessFallbackCandidate]>
   {

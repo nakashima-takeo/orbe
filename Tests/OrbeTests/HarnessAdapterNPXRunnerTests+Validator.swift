@@ -5,15 +5,10 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessAdapterNPXValidator` の `package.json`・`bin` 解決・`node_modules/<pkg>` 境界・
-/// 1 回ラップ・I/O 透過・shebang `env` オプション判定を守る。
 extension HarnessAdapterNPXRunnerTests {
-  /// `name`/`version` 一致・`bin` 解決・`node_modules/<pkg>` 境界・1 回ラップ（`.invalidInstalledPackage`）・
-  /// I/O 透過（`.ioFailure`）・`.node`/`.direct` 判定と `0o100` 補完を一貫検証する。
   func testValidatorVerifiesPackageBinSymlinksAndRuntime() throws {
     let ver = HarnessSemVer(major: 1, minor: 2, patch: 3)
 
-    // unscoped 名一致優先 + .mjs -> .node
     let p1 = try freshPayload("p1")
     try Support.writeNPXPackage(
       in: p1,
@@ -25,7 +20,6 @@ extension HarnessAdapterNPXRunnerTests {
     XCTAssertEqual(r1.entryRelativePath, "node_modules/@scope/my-cli/bin/main.mjs")
     XCTAssertEqual(r1.runtime, .node)
 
-    // 1 件辞書 + 単純 node shebang -> .node
     let p2 = try freshPayload("p2")
     try Support.writeNPXPackage(
       in: p2,
@@ -37,7 +31,6 @@ extension HarnessAdapterNPXRunnerTests {
         in: p2, packageName: "tool", expectedVersion: ver
       ).runtime, .node)
 
-    // 非 node shebang (0o644) -> .direct かつ 0o100 補完
     let p3 = try freshPayload("p3")
     try Support.writeNPXPackage(
       in: p3,
@@ -54,8 +47,6 @@ extension HarnessAdapterNPXRunnerTests {
     try assertNPXBoundarySymlinkRejections(expectedVersion: ver)
   }
 
-  /// `isNodeShebangLine` が単純な `node` / `env node` shebang のみ受理し、
-  /// オプション・`KEY=VAL`・追加引数付き shebang を `.direct` 側へ回す。
   func testNodeShebangDetectsEnvOptionsWithoutFalsePositives() {
     let accepted = [
       "/usr/local/bin/node",
@@ -98,8 +89,6 @@ extension HarnessAdapterNPXRunnerTests {
     }
   }
 
-  /// 単純 shebang 判定の `.js`/`.mjs`/`.cjs` 分岐・512B 境界（改行/EOF/超過）・BOM/NUL/不正 UTF-8、
-  /// および `0o000` 拒否・`0o111` 実行専用バイナリ許容（非 `.js` のみ）を守る。
   func testValidatorShebang512ByteBoundaryExtensionsAndPermissions() throws {
     let ver = HarnessSemVer(major: 1, minor: 2, patch: 3)
     try assertNodeExtensionShebangPrecedence(expectedVersion: ver)

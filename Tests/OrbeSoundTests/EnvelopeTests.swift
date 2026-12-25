@@ -2,11 +2,8 @@ import XCTest
 
 @testable import OrbeSound
 
-/// エンベロープ語彙の数値検証。純ロジック・決定論。
-/// `.percussive` が、立ち上がりと減衰をどちらも指数で結ぶことが要——ここが崩れると既存 12 案の聴感が一斉に変わる。
 final class EnvelopeTests: XCTestCase {
 
-  /// ADSR: 各ブレークポイントに到達し、サステインは発音終了まで保持され、リリースで 0 へ落ちる。
   func testADSRReachesEveryBreakpointAndHoldsSustain() {
     let sustain = 0.6
     let param = Envelope.adsr(attack: 0.05, decay: 0.1, sustain: sustain, release: 0.2)
@@ -23,7 +20,6 @@ final class EnvelopeTests: XCTestCase {
     XCTAssertEqual(param.value(at: 1.2), AudioParam.zero, accuracy: 1e-12, "リリースの端点")
   }
 
-  /// ゲート形（glide の既定）: 素早く立ち上がり、全長の 7 割まで平坦、終了 + release で消える。
   func testGateHoldsBetweenAttackAndSustainFraction() {
     let duration = 0.4
     let gain = 0.12
@@ -32,13 +28,11 @@ final class EnvelopeTests: XCTestCase {
     XCTAssertEqual(param.value(at: 0.02), gain, accuracy: 1e-12)
     XCTAssertEqual(param.value(at: 0.15), gain, accuracy: 1e-12, "平坦区間")
     XCTAssertEqual(param.value(at: duration * 0.7), gain, accuracy: 1e-12)
-    // 減衰区間 [0.7d, d + 0.15] の中点は幾何平均（指数）。
     let middle = (duration * 0.7 + duration + 0.15) / 2
     XCTAssertEqual(
       param.value(at: middle), (gain * AudioParam.zero).squareRoot(), accuracy: 1e-9)
   }
 
-  /// `.sweep` は始値から終値へ 1 本の指数で移り、以降は保持する。
   func testSweepMovesExponentiallyThenHolds() {
     let param = Envelope.sweep(from: 200, to: 800, endFraction: 0.5)
       .automation(start: 0, duration: 1.0)
@@ -48,8 +42,6 @@ final class EnvelopeTests: XCTestCase {
     XCTAssertEqual(param.value(at: 0.9), 800, accuracy: 1e-12, "到達後は保持")
   }
 
-  /// 点の時刻は fraction * duration + offset。比率と絶対秒を同じ列に混在させられる。`.percussive` は、秒で指定した立ち上がりと、
-  /// 発音終了までの減衰を、どちらも指数で結ぶ。
   func testPointTimeMixesFractionAndOffset() {
     let envelope = Envelope.breakpoints([
       Envelope.Point(value: 0, curve: .step),
@@ -68,8 +60,6 @@ final class EnvelopeTests: XCTestCase {
     }
   }
 
-  /// `end` は最後の点まで（リリースぶん伸びる）。ただし duration を下回らない
-  /// ——部品の長さは指定した duration を保つため。
   func testEndCoversTheTailButNeverUndercutsDuration() {
     XCTAssertEqual(Envelope.percussive(attack: 0.004).end(duration: 0.5), 0.5, accuracy: 1e-12)
     XCTAssertEqual(

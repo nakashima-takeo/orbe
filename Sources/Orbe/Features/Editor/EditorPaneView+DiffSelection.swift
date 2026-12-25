@@ -1,16 +1,13 @@
 import AppKit
 import OrbeEditorCore
 
-/// 差分の変更行選択バナー・スクロール補正・操作ガターからの部分操作の結線。
 extension EditorPaneView {
-  /// 選択バナー出現・消失に伴う 1 回の縦スクロール補正指示。
   enum SelectionScrollTransition {
     case appear(clickedY: CGFloat?)
     case disappear
     case reset
   }
 
-  /// 行選択バナーの SwiftUI ルート。
   func selectionBannerRoot() -> DiffSelectionBanner {
     DiffSelectionBanner(
       state: selectionBanner, localization: localization, fontResolver: fontResolver,
@@ -24,15 +21,12 @@ extension EditorPaneView {
       })
   }
 
-  /// 操作ガターまたは選択バナーからの部分操作を、用意してすぐ実行する。
   func stageActionDidOccur(
     _ key: EditorDiff.Key, _ action: DiffStageAction, in list: EditorDiffList
   ) {
     preparedStageAction(key, action, in: list)()
   }
 
-  /// 部分操作 `action` の期待値を今の表示から構築し、実行するクロージャを返す。実行までに index か作業ツリーが変われば、
-  /// 期待値と合わないので書き込みが拒否される。用意できなければ、実行したときに失敗の札を出す。破棄は常に面内確認を挟む。
   func preparedStageAction(
     _ key: EditorDiff.Key, _ action: DiffStageAction, in list: EditorDiffList
   ) -> () -> Void {
@@ -63,9 +57,6 @@ extension EditorPaneView {
     selectionBanner.count = selection.count
   }
 
-  /// 同一 `EditorDiffList` での行選択変化——バナー内容を更新し、空⇄非空遷移時だけスクロール補正を同期反映する。
-  /// `EditorDocument.receive()` 内の `onPlanChange` からも呼ばれるため、pane 全体の `layoutSubtreeIfNeeded()`
-  /// （末尾で `prepareBodyIfVisible()` を呼ぶ）は通さず、バナー・面の並びの枠と補正・`dock` の帯高さだけを確定させる。
   func diffLineSelectionDidChange(
     in list: EditorDiffList, change: EditorDiffList.LineSelectionChange
   ) {
@@ -83,7 +74,6 @@ extension EditorPaneView {
     layoutDock()
   }
 
-  /// バナー出現・消失スクロール補正を `stack.view.frame` 更新直後の同一取引内で適用する。
   func applySelectionScroll(
     _ transition: SelectionScrollTransition?, for list: EditorDiffList, previousScrollY: CGFloat
   ) {

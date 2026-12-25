@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// カード直結の承認ポリシーポップオーバー（固定 3 行）。`HarnessApprovalPolicyPaletteTarget` へ確定する。
 @MainActor
 @Observable
 final class HarnessApprovalPolicyPaletteModel {
@@ -17,10 +16,8 @@ final class HarnessApprovalPolicyPaletteModel {
   var onDismiss: (() -> Void)?
 
   @ObservationIgnored private let localization: LocalizationStore
-  /// 同期の適用中か（適用が起こす投影の更新から `sync()` へ再入させない）。
   @ObservationIgnored private var isApplyingSync = false
 
-  /// 対象が既に消えている（`readState() == nil`）ときは `nil`。
   init?(
     workspaceId: UUID,
     tabId: Int,

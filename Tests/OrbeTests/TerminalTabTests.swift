@@ -3,16 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// タブ（surface 1 枚と「タブの状態」の所有者）の不変条件を守る。
-/// window に未接続なら SurfaceView は libghostty surface を生成しない
-/// （生成は viewDidMoveToWindow 依存）ため、libghostty を起動せず検証できる。
 final class TerminalTabTests: OrbeTestCase {
-  /// 閉鎖要求は onClose を発火し、**発火源を判断せずそのまま素通しする**。
-  /// 全ケースを回すのは、素通しがどれか 1 つへの決め打ちに化けるのを止めるため——化けても
-  /// コンパイルは通り、「⌘W で閉じたタブが戻らない」か「shell exit まで積む」が静かに起きる。
-  ///
-  /// 発火は要求の中では起きない——⌘W の keyDown・シェル exit の libghostty コールバックの最中に
-  /// 上位が surface を解放すると、戻った先が解放済みの view を触る。
   func testCloseFiresOnCloseCarryingOrigin() {
     for origin in [TabCloseOrigin.gesture, .process, .controlAPI] {
       let tab = WorkspaceTab.alone(cwd: "/tmp")
@@ -29,17 +20,14 @@ final class TerminalTabTests: OrbeTestCase {
     }
   }
 
-  /// ⌘W（`.closeTab`）は端末面からタブ水準の window コマンドとして上位へ届く。閉じる実体と発火源（`.gesture`）は
-  /// `WindowController.handleWindowCommand` が持つ。
   func testCloseTabChromeActionRequestsWindowCommand() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     var received: [WindowCommand] = []
     tab.onWindowCommand = { received.append($0) }
-    tab.surface!.perform(.closeTab)  // ⌘W の届き先（Keybindings → SurfaceView.perform）
+    tab.surface!.perform(.closeTab)
     XCTAssertEqual(received, [.closeTab], "⌘W は window コマンドとして上位へ渡す")
   }
 
-  /// 変化判定は値を持つ surface 側にある——同値の再代入は通知しない。
   func testPwdChangeForwardsOnlyOnRealChange() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     var fired = 0
@@ -59,20 +47,17 @@ final class TerminalTabTests: OrbeTestCase {
     XCTAssertEqual(fired, 1)
   }
 
-  /// chrome の再投影はスロットの実変化で鳴る（状態語が同じでも文言・sessionId の更新は変化）。
   func testAgentSlotChangeFiresOnAgentStateChange() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     var fired = 0
     tab.terminalBody!.onAgentStateChange = { fired += 1 }
     let at = Date(timeIntervalSince1970: 1000)
     setReportedState(tab, "working", at: at)
-    setReportedState(tab, "working", at: at)  // 同値の再代入
+    setReportedState(tab, "working", at: at)
     XCTAssertEqual(fired, 1)
     setReportedState(tab, "working", at: at, message: AgentMessage(text: "x", source: "tool"))
     XCTAssertEqual(fired, 2, "文言の更新はスロットの変化")
   }
-
-  // MARK: - displayTitle の precedence（① explicitTitle ?? ② title ?? ③ derived）
 
   func testDisplayTitleExplicitWins() {
     let tab = WorkspaceTab.alone(cwd: "/Users/me/proj/src")
@@ -85,23 +70,20 @@ final class TerminalTabTests: OrbeTestCase {
   func testDisplayTitleEmptyExplicitFallsThrough() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     tab.surface!.title = "vim"
-    tab.explicitTitle = ""  // 空は採用しない（②③へ戻る）
+    tab.explicitTitle = ""
     XCTAssertEqual(tab.displayTitle(workspaceRoot: nil), "vim", "空の explicitTitle は無視し ② へ")
   }
 
   func testDisplayTitleIgnoresPwdFallbackTitle() {
-    // libghostty は明示タイトル未受信の間、生 pwd を title に入れる（OSC 7 フォールバック）。
-    // title == currentPwd ならそれは pwd フォールバックなので②を飛ばし③で圧縮整形する。
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     tab.surface!.currentPwd = "/Users/me/proj/src/app"
-    tab.surface!.title = "/Users/me/proj/src/app"  // Ghostty の pwd フォールバックと同値
+    tab.surface!.title = "/Users/me/proj/src/app"
     XCTAssertEqual(
       tab.displayTitle(workspaceRoot: "/Users/me/proj"), "p/s/app",
       "title == currentPwd（pwd フォールバック）は ② にせず ③ で圧縮")
   }
 
   func testDisplayTitleKeepsAppTitleDifferingFromPwd() {
-    // 本物のアプリタイトル（pwd と異なる）は②としてそのまま採用する。
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     tab.surface!.currentPwd = "/Users/me/proj/src/app"
     tab.surface!.title = "vim"
@@ -109,8 +91,6 @@ final class TerminalTabTests: OrbeTestCase {
       tab.displayTitle(workspaceRoot: "/Users/me/proj"), "vim",
       "title != currentPwd は本物のアプリタイトル → ②")
   }
-
-  // MARK: - tabState（復元単位）
 
   func testTabStateCarriesCwdSessionAndExplicitTitle() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")

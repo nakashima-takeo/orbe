@@ -5,14 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスタブの状態投影が全表示面・通知へ一貫反映される契約を守る:
-/// - 複数問い合わせ時も `StatusRollupView`・`⌘⌘` Attention（1 タブ 1 行・`inquirySessionId`/`inquiryCount`）・
-///   メニューバー・通知音（エッジのみ）の件数が一致し、`focusAttentionRow` が届く。
-/// - 前面タブの `done` は `done → idle` 順で同期消費され、背面タブの `done` は視認まで通知保持する。
-/// - UI 言語切替で構造化メッセージ（`.turnFailed`）が即追従し、余計な emit を起こさない。
-///
-/// 壊れると何が起きるか。TopBar と Attention とメニューバーで件数が食い違う。2 件目の問い合わせで
-/// 通知音が再鳴動する。前面タブで `done` がイベント履歴から消えるか音が鳴る。言語切替後に古い言語が残る。
 @MainActor
 final class WindowControllerHarnessStatusTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -79,8 +71,6 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     (response?["result"] as? [String: Any])?["event"] as? [String: Any]
   }
 
-  /// 複数問い合わせ時も全表示面が「1 タブ = 1 件」で一致し、通知音・emit は初回エッジのみ、
-  /// `focusAttentionRow` で対象タブへ移動し `onFocusInquiry` 経由でストリームモデルへ即届く。
   func testMultipleInquiriesAggregateAsOneTabAcrossSurfacesAndFocusRoutesToInquiry() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(
@@ -95,7 +85,6 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(harnessTab.harnessBody)
     let hub = try attachWorkerHub(to: harnessTab, in: wc, workspace: wc.current)
-    // 背面タブ扱いにして通知エッジを観測する。
     wc.select(.tab(wc.current.tabs[0]))
 
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
@@ -119,7 +108,6 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     let waitingResp = try XCTUnwrap(stateEvent(wire.nextResponse()))
     XCTAssertEqual(waitingResp["value"] as? String, "waiting")
 
-    // 2 件目到着（waiting → waiting）では waiting イベント以降の追加 agent_state emit が起きていない。
     let waitingSeq = try XCTUnwrap(waitingResp["seq"] as? Int)
     wire.send([
       "jsonrpc": "2.0", "id": 3, "method": "wait_for_event",
@@ -136,7 +124,6 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     XCTAssertEqual(row.inquirySessionId, head.sessionId)
     XCTAssertEqual(row.inquiryCount, 2)
 
-    // focusAttentionRow: 実ストリームモデル結線後は即時セッション切替＋問い合わせフォーカストークン発行を行う。
     let streamModel = try XCTUnwrap(body.hostView.streamModel)
     wc.focusAttentionRow(row)
     XCTAssertTrue(wc.activeTab === harnessTab)
@@ -153,7 +140,6 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     try verifyAnsweredRowFocusesRemainingInquiry(row, wc: wc, hub: hub, stream: streamModel)
   }
 
-  /// 先頭の問い合わせを回答しても待ちが続く間、回答前の行からは残りの問い合わせのセッションへ移る。
   private func verifyAnsweredRowFocusesRemainingInquiry(
     _ row: AttentionRow, wc: WindowController, hub: HarnessHub, stream: HarnessStreamModel
   ) throws {
@@ -165,8 +151,6 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     XCTAssertEqual(stream.activeDisplayedSessionId, remaining.sessionId)
   }
 
-  /// 前面視認中ハーネスタブの `done` は `done → idle` 順で emit して音を出さず同期消費し、
-  /// 背面タブの `done` は通知音とメニューバー②ピルを出し視認復帰で消費する。
   func testVisibleTabDoneConsumesInOrderAndBackgroundDoneNotifiesUntilViewed() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(
@@ -183,7 +167,6 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
     let soundsBefore = sound.played.count
 
-    // 1. 前面視認中の完了: done → idle の履歴順で emit、音と②ピルは抑止。
     let wire = ControlWire(target: nil)
     defer { wire.teardown() }
     for (id, value) in [(1, "done"), (2, "idle")] {
@@ -206,7 +189,6 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     XCTAssertEqual(sound.played.count, soundsBefore, "前面タブの done は通知音を鳴らさない")
     XCTAssertNil(wc.attentionStore.transient, "前面タブの done は②ピルを出さない")
 
-    // 2. 背面タブの完了: 通知音・②ピルが出て done を保持、選択すると idle へ消費され②ピルが消える。
     wc.select(.tab(wc.current.tabs[0]))
     let beforeBg = Support.outcomeCount(in: hub)
     hub.submitHuman("!say background-turn")
@@ -222,8 +204,6 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     XCTAssertEqual(wc.attentionStore.transient?.retracted, true, "消費で②ピルを取り下げる")
   }
 
-  /// UI 言語切替で構造化メッセージ（`.turnFailed`）が即座に新言語へ再展開され、余計な `agent_state` emit や
-  /// 通知音は起きない。
   func testLanguageSwitchImmediatelyReprojectsHarnessMessage() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(

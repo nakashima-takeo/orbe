@@ -5,14 +5,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// PR の diff のコメントの書きかけは、PR ごとの状態が持ち、その PR の diff ならどれにも出て、diff を閉じても残る。
-///
-/// 壊れると何が起きるか: diff を閉じる・別の連のタブで開き直すと、打っていた返信や新しいコメントが消える。同じファイルを
-/// 2 か所で開くと、片方の書きかけがもう片方に出ない。片方から送ったコメントを、もう片方から送り直せて、同じコメントが 2 つ付く。
-/// 送った直後に diff を閉じると、通った返信が書きかけに残り、開き直して送ると同じ返信が 2 つ付く。GitHub から消えたスレッドへの
-/// 返信の書きかけが、開き直した diff で見えなくなる。
 extension EditorDiffTests {
-  /// 新しい側の行 3 に付いた、返信できるスレッド T。コメント C は、自分が編集できる。
   private var replyable: GitHubPullRequestReview.Thread {
     GitHubPullRequestReview.Thread(
       id: "T", path: "a.txt", lines: .at(.new, 3), isResolved: false, canReply: true,
@@ -23,7 +16,6 @@ extension EditorDiffTests {
       ])
   }
 
-  /// diff `diff` の新しい側の面に、絵の差し込み（`PrCommentZone`）`zones` が全部置かれるまで待つ。
   private func waitPlaced(
     _ diff: EditorDiff, _ zones: [PrCommentZone], _ message: String,
     file: StaticString = #filePath, line: UInt = #line
@@ -35,8 +27,6 @@ extension EditorDiffTests {
       }, message, file: file, line: line)
   }
 
-  /// 返信と新しいコメントの書きかけは、diff を閉じて同じファイルを開き直すと、同じスレッドの返信欄と、同じ行の欄に出る。
-  /// 「キャンセル」で閉じた欄の書きかけは出ない。
   func testDraftsSurviveClosingTheDiff() throws {
     let remote = Remote()
     remote.threads = [replyable]
@@ -66,8 +56,6 @@ extension EditorDiffTests {
     XCTAssertNil(next.draft(at: .at(.new, 0)), "取り消した欄は出ない")
   }
 
-  /// 同じ PR の同じファイルの diff を 2 か所（別の連のタブ）で開くと、片方で打った返信・編集・新しいコメントの書きかけは、
-  /// 後から開いた diff にも出る。開いている diff の片方で打ち直すと、もう片方の欄も同じ本文になる。
   func testADraftShowsInEveryDiffOfTheSameFile() throws {
     let remote = Remote()
     remote.threads = [replyable]
@@ -101,8 +89,6 @@ extension EditorDiffTests {
     XCTAssertEqual(mine.editors["C"]?.composer.text, "二つ目で直した本文")
   }
 
-  /// 同じ PR の同じファイルを 2 か所で開いているとき、片方から送った返信と新しいコメントは、書き込みの最中にもう片方から
-  /// 押しても送られない。通ると、両方の diff で返信欄が空になり、新しいコメントの欄が閉じる。
   func testADraftSentFromOneDiffIsSentOnceAndLeavesEveryDiff() throws {
     let remote = Remote()
     remote.threads = [replyable]
@@ -140,8 +126,6 @@ extension EditorDiffTests {
       ])
   }
 
-  /// 返信を送った直後、結果が届く前にその diff を閉じても、通れば書きかけは消え、開き直した diff の返信欄は空（送り直して
-  /// 同じ返信を 2 つ付けない）。
   func testAReplySentJustBeforeTheDiffClosesIsGoneOnceItGoesThrough() throws {
     let remote = Remote()
     remote.threads = [replyable]
@@ -175,8 +159,6 @@ extension EditorDiffTests {
       ])
   }
 
-  /// GitHub から消えたスレッドへの返信の書きかけは、開き直した diff でも、消える前にスレッドを置いていた行の下に、削除された旨と
-  /// 一緒に出る。
   func testAReplyDraftToADeletedThreadReappearsInTheReopenedDiff() throws {
     let remote = Remote()
     remote.threads = [replyable]

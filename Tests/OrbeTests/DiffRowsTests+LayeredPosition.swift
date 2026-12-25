@@ -3,10 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 3 層差分の位置変換・可視行（`DiffRows+LayeredPosition`）の検証。
 extension DiffRowsTests {
-  /// 同一 `head.upperBound` を共有する連続セグメント（`AM` 分割・変更直後の純粋追加）で、
-  /// すべての行がインライン・並列とも `layeredAnchor` → `layeredLineRow` の往復で元の行へ戻る。
   func testLayeredAnchorRoundTripsAcrossSegmentsSharingHeadBoundary() {
     let index = (0..<10).map { "l\($0)" }.joined(separator: "\n") + "\n"
     var workLines = (0..<10).map { "l\($0)" }
@@ -29,7 +26,6 @@ extension DiffRowsTests {
         rows, lineCount: TextRope(work).lineCount, segments: amSegs, side: side)
     }
 
-    // 既存ファイルで変更直後に純粋追加（head.upperBound == 4 を共有する 2 セグメント）
     let adjSegs = [
       DiffLayers.Segment(head: 2..<4, index: 2..<5, worktree: 2..<5, kind: .staged),
       DiffLayers.Segment(head: 4..<4, index: 5..<5, worktree: 5..<7, kind: .unstaged),
@@ -41,8 +37,6 @@ extension DiffRowsTests {
     }
   }
 
-  /// 重なり上段の `index` 行や `worktree` が空のブロック（`AD`・`MD`・③足して消す）の下段差し込み行、
-  /// 複数行部分重なりを含む全パターンで、全行がブロック内外へ飛ばず厳密に往復一致する。
   func testLayeredAnchorForUpperIndexAndEmptyWorktreeInsertionsStaysInBlock() {
     let head = "k0\na=1\nk2\nk3\n"
     let index = "k0\na=2\nk2\nk3\n"
@@ -106,8 +100,6 @@ extension DiffRowsTests {
     }
   }
 
-  /// 巨大重なり（1,000 行 `AD`・`MD`）のスクロール途中で `runs.isEmpty && top.offset < 0` のとき、
-  /// `layeredIndexLines` がインライン・並列とも見えている上段・下段の `index` 行範囲を正確に返す。
   func testLayeredIndexLinesTracksVisibleSliceInLargeOverlap() {
     let lines = (0..<1_000).map { "line\($0)" }.joined(separator: "\n") + "\n"
     let adSegs = DiffLayers.merge(
@@ -115,13 +107,11 @@ extension DiffRowsTests {
       unstaged: DiffRows.hunks(old: TextRope(lines), new: nil, limit: LineDiff.diff))
     let count = adSegs[0].index.count
     for side in [false, true] {
-      // 下段先頭は offset = -count（index 行 0 付近）
       let lowerStart = LineRow(line: 0, offset: -count)
       let visible = DiffRows.layeredIndexLines(
         from: lowerStart, runs: [], count: 40, adSegs, side: side)
       XCTAssertEqual(visible, [0...40], "下段先頭の index 行 0...40 が返る (side=\(side))")
 
-      // 上段末尾と下段先頭を跨ぐ位置では両方の可視区間を返す
       let straddle = LineRow(line: 0, offset: -(count + 10))
       let both = DiffRows.layeredIndexLines(
         from: straddle, runs: [], count: 30, adSegs, side: side)
@@ -129,7 +119,6 @@ extension DiffRowsTests {
         both, [(count - 10)...(count - 1), 0...20], "上段末尾と下段先頭の 2 区間を返す (side=\(side))")
     }
 
-    // 巨大 MD（インライン: HEAD 削除 + index 追加 + index 削除）で上段 index 先頭・下段 index 先頭を追う
     let headLines = (0..<1_000).map { "head\($0)" }.joined(separator: "\n") + "\n"
     let mdSegs = DiffLayers.merge(
       staged: DiffRows.hunks(
@@ -146,10 +135,7 @@ extension DiffRowsTests {
       [0...40], "MD 下段 index 先頭")
   }
 
-  /// 同一 `worktree` 境に複数セグメント（先行削除＋後続 `.overlap`、先行 `.overlap`＋後続削除）が並ぶとき、
-  /// 表示窓が `.overlap` と交差しない前後両方向のスクロールでも `layeredIndexLines` がクラッシュせず空を返す。
   func testLayeredIndexLinesAtMultiSegmentBoundaryDoesNotCrashWhenOutsideOverlap() {
-    // 先行 .unstaged 削除 50 行 + 後続 .overlap（同一 worktree 境 0 に並ぶ）
     let beforeOverlap = [
       DiffLayers.Segment(head: 0..<50, index: 0..<50, worktree: 0..<0, kind: .unstaged),
       DiffLayers.Segment(
@@ -158,7 +144,6 @@ extension DiffRowsTests {
           staged: [LineHunk(old: 50..<52, new: 50..<52)],
           unstaged: [LineHunk(old: 50..<52, new: 0..<0)])),
     ]
-    // 先行 .overlap + 後続 .staged 削除 50 行（同一 worktree 境 0 に並ぶ）
     let afterOverlap = [
       DiffLayers.Segment(
         head: 0..<2, index: 0..<2, worktree: 0..<0,
@@ -183,8 +168,6 @@ extension DiffRowsTests {
     }
   }
 
-  /// 古い側（`HEAD`）が同じで新しい側が変わる作り直しで、異なる `segments` 間に見えている位置（折り返し段を含む）を
-  /// インライン・並列とも引き継ぐ。
   func testLayeredAnchorCarriesPositionAcrossDifferentSegments() {
     let head = "k0\na=1\nk2\nb=10\nk4\n"
     let index = "k0\na=2\nk2\nb=20\nk4\n"
@@ -218,7 +201,6 @@ extension DiffRowsTests {
     }
   }
 
-  /// 余剰行の縮小・消滅や `Int.min` 境界では先頭へクランプして折り返し段を 0 に戻す。
   func testLayeredAnchorClampsWhenExtraRunsShrinkOrVanish() {
     let head = "k0\na=1\nk2\n"
     let index = "k0\na=2\nk2\n"
@@ -265,8 +247,6 @@ extension DiffRowsTests {
     DiffRows.layeredLineRow(of: DiffRows.layeredAnchor(at: top, from, side: side), to, side: side)
   }
 
-  /// 3 層インラインの `layeredOldLines` が、差し込み先頭（`top.offset < 0`）・複数 `runs`（畳み分断）・
-  /// 最初の `run` より上の帯先頭・`runs: []`（全削除 `MD` の途中と `offset: .min`）を正しく `HEAD` 行へ写す。
   func testLayeredOldLinesHandlesEmptyRunsMultipleRunsAndNegativeOffset() {
     let head = "c0\na=1\nc1\nb=10\nc2\n"
     let index = "c0\na=2\nc1\nb=20\nc2\n"
@@ -298,8 +278,6 @@ extension DiffRowsTests {
         from: LineRow(line: 0), runs: [2...4], count: 3, segments),
       [2...5], "先頭が最初の run より上なら最初の run の先頭から写す")
 
-    // 全行削除 MD（runs: []）: 末尾の空行が HEAD/index で共通のため、
-    // 上段（HEAD 200 + index 200 + 共通空行 1）+ 下段（index 201）= 602 差し込み行。
     let mdHead = (0..<200).map { "h\($0)" }.joined(separator: "\n") + "\n"
     let mdIndex = (0..<200).map { "i\($0)" }.joined(separator: "\n") + "\n"
     let mdSegs = DiffLayers.merge(
@@ -316,8 +294,6 @@ extension DiffRowsTests {
       [0...40], "runs: [] の先頭（offset: .min）は HEAD 0 から返す")
   }
 
-  /// `SurfaceRows` に並ぶ全行（差し込み行＋文書行）が `layeredAnchor` ↔ `layeredLineRow` で厳密に往復一致し、
-  /// 錨の `(line, added)` が上から下へ狭義単調増加することを検証する。
   private func assertEveryRowRoundTrips(
     _ rows: SurfaceRows, lineCount: Int, segments: [DiffLayers.Segment], side: Bool,
     label: String = ""

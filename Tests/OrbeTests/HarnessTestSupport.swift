@@ -5,7 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス実行層テスト用の共通足場（同期待機・決定論ゲート・一時スクリプト・raw AF_UNIX クライアント）。
 enum HarnessTestSupport {
   static let timeout: TimeInterval = 15
   static let shortTiming = HarnessProcess.Timing(
@@ -148,7 +147,6 @@ enum HarnessTestSupport {
     queue.sync {}
   }
 
-  /// インライン Python スタブ向けの最小 `mode` configOption 定義（`auto` 既定一致で不要 RPC を避ける）。
   static let defaultModeConfigOptionPython: String = [
     #"{"id":"mode","name":"Mode","category":"mode","type":"select","currentValue":"auto","#,
     #""options":[{"value":"default","name":"default"},{"value":"auto","name":"auto"},"#,
@@ -182,7 +180,6 @@ final class LockedBox<Value>: @unchecked Sendable {
   }
 }
 
-/// 並行 `Task` の開始・解除・キャンセルを決定論的に待ち合わせるゲート。
 final class AsyncGate: @unchecked Sendable {
   private let lock = NSLock()
   private var entered = false
@@ -202,7 +199,6 @@ final class AsyncGate: @unchecked Sendable {
     return cancelled
   }
 
-  /// `resumeOnCancel == false` の場合、Task キャンセルを記録しつつ `release()` まで戻らない。
   func wait(resumeOnCancel: Bool = true) async -> Bool {
     await withTaskCancellationHandler {
       await withCheckedContinuation { cont in
@@ -241,7 +237,6 @@ final class AsyncGate: @unchecked Sendable {
   }
 }
 
-/// テスト用の同期 `AF_UNIX` NDJSON クライアント（`SO_NOSIGPIPE`・`poll` タイムアウト付き）。
 final class RawUnixSocketClient {
   private(set) var fd: Int32
   private var buffer = Data()
@@ -366,7 +361,6 @@ private func makeUnixSocketAddress(path: String) throws -> sockaddr_un {
   return addr
 }
 
-/// `orbe-mcp --relay` 単体検証用の最小 `AF_UNIX` 待ち受けソケット（`TestScratch.root` 直下）。
 func bindTemporaryUnixListener(at path: String) throws -> Int32 {
   var addr = try makeUnixSocketAddress(path: path)
   _ = unlink(path)

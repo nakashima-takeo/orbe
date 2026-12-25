@@ -6,11 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 差分のステージ操作統合テスト——`EditorDiff.stageProgress` 境界・サブモジュール抑止・
-/// `EditorDiffList` の単一選択所有と各種解除条件を検証する。
-///
-/// 壊れると何が起きるか。サブモジュールで押せないガター操作が出る、スクロールアウトで選択バナー操作が空振りする、
-/// 折りたたみ・脱落後に古い選択が残る。
 @MainActor
 final class EditorDiffStageTests: OrbeTestCase {
   var repo: TempGitRepo!
@@ -23,7 +18,6 @@ final class EditorDiffStageTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["commit", "-qm", "init"]).isSuccess)
   }
 
-  /// サブモジュール区画（`Subproject commit` 仮想テキスト）は 2 層・3 層（並列含む）ともガター・行番号選択・進捗比を抑止する。
   func testSubmoduleDiffSuppressesStageGutterAndSelection() throws {
     try repo.addSubmodule("sub")
     try repo.write("sub/t.txt", "dirty\n")
@@ -42,7 +36,6 @@ final class EditorDiffStageTests: OrbeTestCase {
     XCTAssertFalse(surface.rows.hasNumberSelect, "サブモジュールには行番号選択を付けない")
     XCTAssertNil(diff.stageProgress)
 
-    // 3 層（A → B → C）の並列でもサブモジュールは進捗比 nil・ガター／両面の行番号選択抑止
     XCTAssertTrue(repo.git(["-C", "sub", "add", "t.txt"]).isSuccess)
     XCTAssertTrue(repo.git(["-C", "sub", "commit", "-qm", "b"]).isSuccess)
     XCTAssertTrue(repo.git(["add", "sub"]).isSuccess)
@@ -67,7 +60,6 @@ final class EditorDiffStageTests: OrbeTestCase {
     XCTAssertFalse(rightSubSurface.rows.hasNumberSelect, "3 層並列サブモジュール右面に行番号選択を付けない")
   }
 
-  /// 一覧の単一 `lineSelection` 排他所有と、スクロールアウトしても選択区画が `wanted` に保たれることを検証する。
   func testDiffListSingleSelectionExclusivityAndWantedRetention() throws {
     let base = EditorSurfaces(queriesRoot: nil)
     let keys = (0..<40).map { EditorDiff.Key(root: "/work", path: "f\($0).swift", kind: .staged) }
@@ -96,12 +88,10 @@ final class EditorDiffStageTests: OrbeTestCase {
     XCTAssertEqual(list.lineSelection?.key, keys[0])
     XCTAssertEqual(list.lineSelection?.newLines, [0])
 
-    // 別ファイル選択で排他切替
     diff1.surface(
       surf1, didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.staged.rawValue))
     XCTAssertEqual(list.lineSelection?.key, keys[1], "一覧全体で 1 ファイルのみ選択")
 
-    // 遠くへスクロールアウトして nearby から外れても選択区画 keys[1] は wanted・prepared に残る
     stack.scroll(toSection: AnyHashable(keys[39]))
     stack.place.flush()
     pumpMain(until: {
@@ -111,7 +101,6 @@ final class EditorDiffStageTests: OrbeTestCase {
     XCTAssertTrue(list.wanted.contains(keys[1]), "選択中区画はスクロールアウトしても wanted に残る")
     XCTAssertNotNil(list.prepared[keys[1]], "選択中区画は破棄されない")
 
-    // 画面外の選択保持区画 keys[1] から現在表示中の keys[39] へ直接排他切替すると keys[1] が即解放される
     let diff39 = try XCTUnwrap(list.prepared[keys[39]])
     let surf39 = try XCTUnwrap(diff39.newSurface)
     diff39.surface(
@@ -120,14 +109,11 @@ final class EditorDiffStageTests: OrbeTestCase {
     XCTAssertFalse(list.wanted.contains(keys[1]), "排他切替で画面外の旧選択区画は wanted から外れる")
     XCTAssertNil(list.prepared[keys[1]], "排他切替直後に画面外の旧選択区画が prepared から解放される")
 
-    // トグル全解除で空になる
     diff39.surface(
       surf39, didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.staged.rawValue))
     XCTAssertNil(list.lineSelection)
   }
 
-  /// `stack(_:didInteractWithBodyOf:)` で並列左面・非 `keySection` 区画から選択が解除され、
-  /// ガターボタン押下やスクロールでは解除されないことを検証する。
   func testDiffListSelectionClearsOnBodyInteractionAndPreservesOnGutter() throws {
     let fixture = try makeTwoSectionSideList()
     defer { fixture.list.close() }
@@ -161,7 +147,6 @@ final class EditorDiffStageTests: OrbeTestCase {
     XCTAssertNotNil(fixture.list.lineSelection, "スクロールでは解除しない")
   }
 
-  /// 折りたたみ・`RowPlan` 変化・`setFiles` からの脱落で選択が解除されることを検証する。
   func testDiffListSelectionClearsOnCollapsePlanChangeAndDrop() throws {
     let fixture = try makeTwoSectionSideList()
     defer { fixture.list.close() }
@@ -241,8 +226,6 @@ final class EditorDiffStageTests: OrbeTestCase {
     return TwoSectionSideFixture(
       list: list, stack: stack, keyA: keyA, keyB: keyB, sourceA: sourceA)
   }
-
-  // MARK: - 足場
 
   func makeTab(width: CGFloat = 900, height: CGFloat = 500) -> (WorkspaceTab, NSWindow) {
     let surfaces = EditorSurfaces(queriesRoot: nil, language: { .ja }, style: EditorStyle.make)

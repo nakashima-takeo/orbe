@@ -5,8 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// diff の複数行選択と横スクロール、回答のコピーボタン（非表示 → ポインタを載せて表示 → コピー直後）の視覚 flow。
-/// 実 `WindowController` と実 `HarnessTabHostView` の上で Dark / Light の対を撮る。
 extension DesignFlowSnapshotTests {
   func testHarnessCopyFlow() throws {
     enableSwiftUIAccessibility()
@@ -38,7 +36,6 @@ extension DesignFlowSnapshotTests {
     }
   }
 
-  /// 画面のいちばん上の回答のコピーボタンを押す。
   private func pressResponseCopyButton(in window: NSWindow) throws {
     let title = L10n.string(.harnessCopyResponse, .ja)
     let frames = try accessibilityNodes(in: window)
@@ -125,7 +122,6 @@ private final class HarnessCopyFlowStage: HarnessWindowShotStage {
       })
   }
 
-  /// 画面から外れた行のビューは階層に残りうるので、見えている点のヒットテストで実際に当たるビューだけを対象にする。
   private func isFrontmost(_ view: NSView) -> Bool {
     let visible = view.visibleRect
     let point = view.convert(NSPoint(x: visible.minX + 1, y: visible.minY + 1), to: nil)

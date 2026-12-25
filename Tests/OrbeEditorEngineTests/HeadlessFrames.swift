@@ -5,9 +5,6 @@ import os
 
 @testable import OrbeEditorEngine
 
-/// 窓を出さない計測の刻み。専用のスレッドが実際の表示の刻み（120Hz）で起き、止められていない面の 1 コマを描画スレッドへ
-/// 頼む。画面外のテクスチャの「画面に出た」は、GPU が描き終えた時刻（命令の列の `gpuEndTime`。完了の知らせが届いた
-/// 時刻ではない）を次の刻みに切り上げた時刻で、その刻みが来たときに知らせる（画面と同じく、出る前に次のコマを描かせない）。
 final class HeadlessDriver: @unchecked Sendable {
   static let period = 1.0 / 120
 
@@ -19,12 +16,10 @@ final class HeadlessDriver: @unchecked Sendable {
   private struct State {
     var paused: [Int: Bool] = [:]
     var presents: [Present] = []
-    /// 面ごとに、刻みを頼んだ回数。
     var ticks: [Int: Int] = [:]
     var running = true
   }
 
-  /// 刻み 1 つで知らせる「画面に出た」と、刻みを頼む面。
   private struct Step {
     let due: [Present]
     let ids: [Int]
@@ -43,8 +38,6 @@ final class HeadlessDriver: @unchecked Sendable {
     state.withLock { $0.running = false }
   }
 
-  /// 面に画面外の出し先と刻みを結び、その出し先を返す。`holdsPresents` なら、その面のコマは画面に出ない（出た知らせが
-  /// 来ない）。
   @discardableResult
   func bind(_ id: Int, holdsPresents: Bool = false) -> OffscreenTarget {
     let clock = VirtualClock(id: id, driver: self)
@@ -64,9 +57,6 @@ final class HeadlessDriver: @unchecked Sendable {
 
   func invalidate(_ id: Int) { state.withLock { $0.paused[id] = nil } }
 
-  /// 面の刻みが止まるまで待ち、止まったかを返す。出す前の変化を描画スレッドへ渡し、止まったら、描いたコマが main へ積んだ
-  /// 知らせを走らせる。知らせへの反応が刻みを再開させれば、また止まるまで待つ。止まったと返した時点で、main を経て刻みを
-  /// 再開させる知らせは残っていない。
   @MainActor
   func waitUntilStopped(_ surface: MetalTextSurface) -> Bool {
     let id = surface.placed.id
@@ -80,8 +70,6 @@ final class HeadlessDriver: @unchecked Sendable {
     return false
   }
 
-  /// 表示の刻みと同じく時刻どおりに起きるよう、刻みのスレッドを時間制約つきにする（普通の優先度だと
-  /// `mach_wait_until` がタイマーの合体で数 ms 遅れて起き、描画スレッドのせいでない遅れを数えてしまう）。
   private static func makeRealtime(_ timebase: mach_timebase_info_data_t) {
     func ticks(_ seconds: Double) -> UInt32 {
       UInt32(seconds * 1e9 * Double(timebase.denom) / Double(timebase.numer))
@@ -128,7 +116,6 @@ final class HeadlessDriver: @unchecked Sendable {
   }
 }
 
-/// 計測の刻み（止める・再開するは描画スレッドから、刻みそのものは `HeadlessDriver` が打つ）。
 final class VirtualClock: FrameClock {
   private let id: Int
   private let driver: HeadlessDriver
@@ -152,8 +139,6 @@ final class VirtualClock: FrameClock {
   func invalidate() { driver.invalidate(id) }
 }
 
-/// 自分では刻まない刻み。テストが `Renderer.tick` を呼んで刻みを打つ。次に画面に出る刻みは、いつ問われても `lead` 秒後
-/// （既定の 0 なら、起こされてもその場では描かない）。止まっているかは描画スレッドだけが書く。
 final class ManualClock: FrameClock, @unchecked Sendable {
   private let lead: Double
   var isPaused = false
@@ -168,8 +153,6 @@ final class ManualClock: FrameClock, @unchecked Sendable {
   func invalidate() {}
 }
 
-/// 画面外のテクスチャ 3 枚へ出す。画面に出ていないコマは drawable 2 枚の画面と同じく 1 つまで。描く先を取った回数
-/// （描いたコマの数）と、そのうち画面に出た（出ずに捨てられた）数を数える。
 final class OffscreenTarget: FrameTarget, @unchecked Sendable {
   private let textures: [MTLTexture]
   private let driver: HeadlessDriver
@@ -177,9 +160,7 @@ final class OffscreenTarget: FrameTarget, @unchecked Sendable {
   private var next = 0
   private let counts = OSAllocatedUnfairLock(initialState: (acquired: 0, settled: 0))
 
-  /// 描く先を取った回数（描いたコマの数）。
   var acquired: Int { counts.withLock { $0.acquired } }
-  /// 取った描く先のうち、画面に出た（出ずに捨てられた）数。
   var settled: Int { counts.withLock { $0.settled } }
 
   init(device: MTLDevice, driver: HeadlessDriver, holds: Bool) {
@@ -208,7 +189,6 @@ final class OffscreenTarget: FrameTarget, @unchecked Sendable {
       }
       commands.addCompletedHandler { commands in
         guard !holds else { return }
-        // エラーで終わった命令の列は描き終えた時刻を持たない（0）。画面に出なかったコマとして知らせる。
         guard commands.status == .completed, commands.gpuEndTime > 0 else {
           done(nil)
           return

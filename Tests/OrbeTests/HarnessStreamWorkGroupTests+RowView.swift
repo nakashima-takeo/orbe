@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `HarnessWorkGroupRowView` の描画契約（まとめ行の単一ステップ詳細 vs 複数ステップのロール一覧・
-/// 展開ステップ行の短縮モデル名と `開く ›` ボタン独立動作・長い `note` でのボタン保護）を守る。
 extension HarnessStreamWorkGroupTests {
   private static var noFileLinks: HarnessFileLinkContext {
     HarnessFileLinkContext(
@@ -18,9 +16,6 @@ extension HarnessStreamWorkGroupTests {
     let expectedDetail: String
   }
 
-  /// 実 `HarnessWorkGroupRowView` で、見出し詳細へ委譲先ロール一覧が並び、展開ステップ行へ短縮モデル名
-  /// （`(<CLI>)` 非併記・`<CLI>-` 接頭辞除去）と `開く ›` ボタンが描画され、ステップ行の開閉トグルと
-  /// `開く ›` の子遷移が干渉せず独立動作すること、および長い動的 `note` でも `開く ›` が右端外へ押し出されないことを守る。
   func testWorkGroupRowViewShowsDelegatedRolesHeaderAndExpandedStepModelAndOpenButton() throws {
     enableSwiftUIAccessibility()
     let group = try unwrapWorkGroup(
@@ -56,8 +51,6 @@ extension HarnessStreamWorkGroupTests {
       openedIds: { openedIds })
   }
 
-  /// 単一ステップの委譲・子報告・子質問はまとめ行見出しの詳細が `<動詞> · <要約>` になり、
-  /// 複数ステップ時（ツール＋委譲など）のみ委譲先ロール一覧へ切り替わることを守る。
   func testWorkGroupRowViewSingleStepDetailUsesVerbAndSummaryWhileMultiStepUsesRoles() throws {
     enableSwiftUIAccessibility()
     let singleCases: [SingleStepDetailCase] = [
@@ -94,7 +87,6 @@ extension HarnessStreamWorkGroupTests {
         "\(item.label): まとめ行詳細に '\(item.expectedDetail)' が出る: \(header)")
     }
 
-    // 複数ステップ（ツール + 委譲）は単一ステップ要約ではなく委譲ロール一覧を併記する。
     let multiGroup = try unwrapWorkGroup(
       mapCommitted([
         .tool(tool("t1", kind: "read", output: "ok")),

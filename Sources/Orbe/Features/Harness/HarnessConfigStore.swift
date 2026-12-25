@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-/// 設定 DB の変更の種類（変更通知で配る）。
 enum HarnessConfigChangeKind: Equatable, Sendable {
   case fallbackPriorities
   case reservedPools
@@ -11,9 +10,6 @@ enum HarnessConfigChangeKind: Equatable, Sendable {
   case databaseFault
 }
 
-/// ハーネス設定 DB の `@MainActor` 窓口。
-/// 起動時の拒否・`close()`・実行中の破損時は接続とメモリ上の全キャッシュを同時に空にして安全側へ倒す。
-/// 書き込みの確定・破損の検知・`close()` のたびに、変更の種類を同期で通知する。
 @MainActor
 @Observable
 final class HarnessConfigStore {
@@ -72,7 +68,6 @@ final class HarnessConfigStore {
     changeObservers.removeValue(forKey: id)
   }
 
-  /// 書き込みの確定後に呼ぶ。全購読者へ同期で配る。
   func notifyChange(_ kind: HarnessConfigChangeKind) {
     for handler in Array(changeObservers.values) {
       handler(kind)
@@ -86,7 +81,6 @@ final class HarnessConfigStore {
     HarnessConfigStore(opening: HarnessConfigPersistence.open(folder: folder), onFault: onFault)
   }
 
-  /// 接続を解放して排他ロックを解除し、メモリキャッシュを空にする。
   func close() {
     guard database != nil else { return }
     database = nil
@@ -148,7 +142,6 @@ final class HarnessConfigStore {
     snapshot().trustedSharedInstructionDigest(scope: scope, file: file)
   }
 
-  /// スコープ、ファイル名の順に生 UTF-8 昇順。
   func sharedInstructionTrustRecords(
     scope: HarnessRepositoryScope? = nil
   ) -> [HarnessSharedInstructionTrustRecord] {

@@ -1,16 +1,12 @@
 import Foundation
 
-/// Home の下端に出す tips の 1 本。
 enum HomeTip: CaseIterable {
   case waitingAgents, reopenAgent, startIssue, stash, peekTerminal, pinWindow, openPath
   case cleanUpWorktrees, practiceShortcuts, notificationSound, menuBar, resumeOnReopen
   case rareGearPointer, rareGearRoute, rareSounds, rareWorktreeColor, rareAskAgent, rareOdds
 
-  /// 文の中に枠付きで出すキー。
   enum Key {
-    /// 割り当てのあるコマンド。表記はヘルプの一覧から引く。
     case action(ChromeAction)
-    /// 割り当ての表に無い押し方。
     case literal(String)
     case localized(L10nKey)
   }
@@ -47,7 +43,6 @@ enum HomeTip: CaseIterable {
     }
   }
 
-  /// `text` の `%@` に入るキー。`%@` の無い文では nil。
   var key: Key? {
     switch self {
     case .waitingAgents: .literal("⌘⌘")
@@ -66,9 +61,6 @@ enum HomeTip: CaseIterable {
   }
 }
 
-/// tips の順番。Home の固定のタブは送るたびに替わるので、画面ごとではなくアプリで 1 つ持つ。
-/// 20 回を 1 組とし、組の中の無作為な 1 回だけレアを出す。操作の tip もレアの tip も、それぞれ一巡するまで同じ tip を 2 度出さない。
-/// 組や巡が替わるときも、直前と同じ tip は出さない。
 final class HomeTipRotation {
   static let groupSize = 20
 
@@ -83,7 +75,6 @@ final class HomeTipRotation {
     return position == rarePosition ? rares.draw() : operations.draw()
   }
 
-  /// 一巡するまで重ならない無作為な順。
   private struct Deck {
     let all: [HomeTip]
     private var rest: [HomeTip] = []

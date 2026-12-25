@@ -1,6 +1,5 @@
 import Foundation
 
-/// ターン終了の記録と、子の完了・失敗の親への報告。
 extension HarnessHub {
   func onSessionTurnEnded(_ session: HarnessSession, result: HarnessTurnResult) {
     guard !closing else { return }
@@ -84,7 +83,6 @@ extension HarnessHub {
     return false
   }
 
-  /// 全候補枯渇の即停止は、親なら停止バナーを立て、子ならサブツリーを止めて失敗を親へ返す。
   private func handleTurnFailed(_ session: HarnessSession, failure: HarnessTurnFailure) -> Bool {
     var exhausted: HarnessFallbackExhaustedDetail?
     if case .fallbackExhausted(let detail) = failure.kind { exhausted = detail }
@@ -107,7 +105,6 @@ extension HarnessHub {
     return false
   }
 
-  /// ターンを開始しないまま子を失敗で閉じる（明示指定の子の利用枠不可・未配信の全候補枯渇）。
   func failChildWithoutTurn(
     _ session: HarnessSession,
     reason: String,

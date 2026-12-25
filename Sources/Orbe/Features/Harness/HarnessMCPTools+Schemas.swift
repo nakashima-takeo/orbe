@@ -12,8 +12,6 @@ extension HarnessMCPToolRegistry {
     return .object(dict)
   }
 
-  /// 返事を後から受け取るツールの注意。CLI 自身のサブエージェントにもツールは見えるが、システムプロンプトは届かないため、
-  /// 説明文に書く。
   private static let repliesToSessionNote =
     "返事は会話の本体へ届くため、CLI 自身のサブエージェントからは使用しないでください。"
 

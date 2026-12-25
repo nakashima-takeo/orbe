@@ -1,8 +1,6 @@
 import Darwin
 import Foundation
 
-/// `harness/adapters/` の世代別不変配置・`current.json` 原子置換・FD 相対安全削除。
-/// `harness/conversations/`（`StateDatabase` 管轄）の兄弟に配置し、DB 破損退避の影響外に置く。
 enum HarnessAdapterPersistence {
   static let stagingDirectoryName = ".staging"
   static let versionsDirectoryName = "versions"
@@ -15,7 +13,6 @@ enum HarnessAdapterPersistence {
   static let maxCurrentPointerBytes = 64 * 1024
   static let maxManifestBytes = 1 * 1024 * 1024
 
-  /// テスト専用 seam。`TestIsolation.beginCase()` が `caseDir/harness/adapters` へ無条件設定する。
   nonisolated(unsafe) static var folderOverride: URL?
 
   static var folder: URL? {
@@ -25,7 +22,6 @@ enum HarnessAdapterPersistence {
       .appendingPathComponent("adapters", isDirectory: true)
   }
 
-  /// 親 `harness/` の `O_NOFOLLOW` 検査は本番既定経路のみ行い、DI パス（`/tmp/...` 等）での誤拒否を避ける。
   struct RootLocation: Sendable {
     let url: URL
     let checkParentHarnessDir: Bool
@@ -99,8 +95,6 @@ enum HarnessAdapterPersistence {
     )
   }
 
-  /// 新世代 `versions/<UUID>` を排他配置して `current.json` を原子置換する。
-  /// 置換後に `@MainActor` で `isKindInUse` を評価し、非稼働時のみ旧世代を回収する。
   static func activateStaging(
     _ job: StagingJob,
     for kind: HarnessAgentKind,
@@ -134,10 +128,8 @@ enum HarnessAdapterPersistence {
       try? removeTreeRelative(parentFD: versionsFD, name: newGeneration, checkCancellation: false)
       throw error
     }
-    // ポインタ置換済みのため、事後正規化が失敗しても参照先となる newGeneration は削除しない。
     try normalizePlacedCurrentPointerCase(in: kindFD, expectedID: placed.pointerID)
 
-    // ここから先は新世代確定済みのため、キャンセル検査も throw も行わない。
     if let evictedCurrentTrash = placed.evictedTrash {
       removeTreeBestEffort(
         parentFD: stagingFD, name: evictedCurrentTrash,

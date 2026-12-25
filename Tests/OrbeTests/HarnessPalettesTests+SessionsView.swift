@@ -6,17 +6,12 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `HarnessSessionsPopoverCard` / `HarnessSessionPaletteRowView` の描画・レイアウト契約
-/// （短縮名・重複時のみ ID 併記・短縮モデル名／未設定時 CLI フォールバック・待ち件数表示位置・
-/// 深さ 0〜4 等間隔インデント・幅 288pt 深さ 4 での短い役割名保護と現在閲覧中チェック印占有）を守る。
 extension HarnessPalettesTests {
   private struct SessionTextNode {
     let text: String
     let frame: NSRect
   }
 
-  /// 幅 288pt のセッション一覧カードは、短縮名・重複時のみ ID 併記・短縮モデル名（未設定時は CLI 名）・
-  /// 未回答待ち件数（非 0 時のみモデル名直前）を描画し、状態語や閲覧中タグを出さない。
   func testSessionsPopoverCardShowsShortNamesDisambiguationWaitingAndUnsetCli() throws {
     enableSwiftUIAccessibility()
     let sessions = [
@@ -76,9 +71,6 @@ extension HarnessPalettesTests {
       waitingNode.frame.maxX, s2Model.frame.minX, "待ち件数は右端短縮モデル名の左隣へ配置する")
   }
 
-  /// 深さ 0〜4 の主表示名は段あたり 12pt ずつ等間隔にインデントされ、幅 288pt・深さ 4・重複 ID・
-  /// 現在チェック印付きの行でも短い役割名と重複 ID を縮めず長いモデル名側を省略して枠内へ収め、
-  /// 現在閲覧中行にのみチェック印分の幅が確保されることを守る。
   func testSessionsPopoverCardEqualDepthIndent288ptBalanceAndCurrentCheck() throws {
     enableSwiftUIAccessibility()
     let longModel = "sonnet-4-6-extended-preview"
@@ -101,7 +93,6 @@ extension HarnessPalettesTests {
     let narrowOther = try renderSessionsCard(
       sessions: sessions, inquiries: [], activeSessionId: "s1", width: popoverWidth)
 
-    // 1. 深さ 0〜4 の主表示名 x 座標が 12pt 刻みで等間隔に増える。
     let depthNames = ["メイン", "d1", "d2", "d3", roleName]
     let depthMinXs: [CGFloat] = try depthNames.map { name in
       let node = try XCTUnwrap(
@@ -115,7 +106,6 @@ extension HarnessPalettesTests {
         "深さ \(depth - 1)→\(depth) のインデント差が \(indentStep)pt になる")
     }
 
-    // 2. 幅 288pt 深さ 4 でも短い役割名と重複 ID が非省略で保護され、長いモデル名だけが縮んで収まる。
     let wideRole = try XCTUnwrap(wide.first { $0.text == roleName })
     let wideId = try XCTUnwrap(wide.first { $0.text == "s5" })
     let wideModel = try XCTUnwrap(wide.first { $0.text == longModel })
@@ -136,7 +126,6 @@ extension HarnessPalettesTests {
     XCTAssertLessThanOrEqual(
       currentModel.frame.maxX, popoverWidth + 1, "深さ 4 行がポップオーバー幅 288pt 内へ収まる")
 
-    // 3. 現在閲覧中行にチェック印（9pt + 左余白 4pt = 13pt）が描画され、非現在行よりモデル名幅がその分狭い。
     XCTAssertGreaterThanOrEqual(
       otherModel.frame.width - currentModel.frame.width,
       Theme.Layout.harnessPopoverSessionCheckSize,

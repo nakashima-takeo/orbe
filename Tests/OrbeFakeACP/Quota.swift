@@ -1,6 +1,5 @@
 import Foundation
 
-/// `--quota-defer` で応答を保留している `quota/status` 要求の ID（受信順）。
 final class FakeDeferredQuotaRequests {
   private let lock = NSLock()
   private var ids: [Any] = []
@@ -36,7 +35,6 @@ extension FakeACPServer {
     send(["jsonrpc": "2.0", "method": "quota/status_update", "params": quotaStatusBody()])
   }
 
-  /// 保留中の `quota/status` 要求へ、受信順に応答する。
   func releaseDeferredQuota() {
     for id in deferredQuotaRequests.drain() {
       sendResult(id: id, result: quotaStatusBody())

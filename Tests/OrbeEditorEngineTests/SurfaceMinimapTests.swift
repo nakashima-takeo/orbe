@@ -4,17 +4,12 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面のミニマップ——字の形を構文の色で GPU に描き、装飾（選択・検索の一致・語の出現・git の印）を重ね、描いた配置を
-/// main へ渡す。字の列はチャンクごとに覚え、変わった行のチャンクだけ捨てる。壊れるとミニマップが空・字が構文の色でない・
-/// 滑っている間に字や一致が別の行に出る・一致や出現や git の印や選択がミニマップに出ない・打鍵のたびに全部組み直す・色だけ
-/// 変わった行が古い色のまま・長い文書を通すと覚えた字の列が溜まり続ける・押下が描いた配置と違う行を指す。
 @MainActor
 final class SurfaceMinimapTests: EngineTestCase {
   private func rows(_ count: Int) -> String {
     (0..<count).map { "let value\($0) = \"text\" // note" }.joined(separator: "\n") + "\n"
   }
 
-  /// 装飾の種類ごとに見分けられる不透明な色の見え方（行の地は半分の濃さになる）。
   var style: TextSurfaceStyle {
     var style = EngineTestCase.style()
     style.overview.minimap.findMatch = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
@@ -23,13 +18,11 @@ final class SurfaceMinimapTests: EngineTestCase {
     return style
   }
 
-  /// 撮った絵とミニマップの配置。点はミニマップの行と桁で引く。
   struct Minimap {
     let shot: PixelShot
     let area: CGRect
     let placement: MinimapLayout
 
-    /// 行 `row`・桁 `column` の字の升（1pt × 2pt）の、いちばん明るい画素。
     func cell(_ row: Int, _ column: Int) -> [Int] {
       let x = area.minX + CGFloat(MinimapLine.gutter) / 2 + CGFloat(column)
       let y = area.minY + placement.y(ofLine: row)
@@ -39,7 +32,6 @@ final class SurfaceMinimapTests: EngineTestCase {
       return pixels.max { $0.reduce(0, +) < $1.reduce(0, +) } ?? [0, 0, 0]
     }
 
-    /// 行 `row` の右端（字の届かない所。行の地だけが出る）の画素。
     func rowEnd(_ row: Int) -> [Int] {
       shot.rgb(area.maxX - 2, area.minY + placement.y(ofLine: row) + 1)
     }
@@ -52,7 +44,6 @@ final class SurfaceMinimapTests: EngineTestCase {
       placement: try XCTUnwrap(opened.surface.placementBox.read()))
   }
 
-  /// ミニマップの区画に字が描かれ、描いた配置が箱に置かれる。
   func testDrawsTheCharactersAndHandsThePlacementToMain() throws {
     let opened = try open(rows(400), size: CGSize(width: 800, height: 300))
     let shot = try pixelShot(opened)
@@ -70,8 +61,6 @@ final class SurfaceMinimapTests: EngineTestCase {
     XCTAssertEqual(placement.startLine, 0)
   }
 
-  /// 打鍵で組み直すのは変わった行のチャンクだけ。行の数が増減した編集はその後ろのチャンクを全部捨てる。役割だけが変わった
-  /// 区間は、その行のチャンクだけを捨てる。
   func testOnlyTheChangedChunksAreRebuilt() throws {
     let opened = try open(rows(400), size: CGSize(width: 800, height: 600))
     let surface = opened.surface
@@ -99,8 +88,6 @@ final class SurfaceMinimapTests: EngineTestCase {
       "役割の変わった行のチャンク")
   }
 
-  /// 前の行で字の数が変わる打鍵（行の数は変わらない）の後も、その後ろの覚えたまとまりの上の装飾は今の本文の位置に出る——
-  /// 同じ本文・選択・一致で新しく開いた面と同じ装飾になる。
   func testDecorationsFollowTheTextAfterAnEditThatKeepsTheLineCount() throws {
     func matches(_ text: String) -> [NSRange] {
       let string = text as NSString
@@ -144,8 +131,6 @@ final class SurfaceMinimapTests: EngineTestCase {
     }
   }
 
-  /// ミニマップが動いた向きの先（同じ向きに 1〜2 倍動いた先まで）のまとまりのうち、覚えていないものを動く向きの近い方から
-  /// 上限まで先に作る。
   func testPrefetchBuildsTheChunksAheadInTheDirectionOfMotion() {
     let text = TextRope(String(repeating: "x\n", count: MinimapCells.lines * 40))
     let roles = RoleRuns(length: text.length)
@@ -168,8 +153,6 @@ final class SurfaceMinimapTests: EngineTestCase {
     XCTAssertEqual(far.cached.min(), 1000 / MinimapCells.lines, "近い方から")
   }
 
-  /// 字の列は上限のチャンク数までしか覚えない——上限の 3 倍のチャンクを先頭から末尾まで通しても上限を超えず、最後に描いた
-  /// チャンクは残り、最初に描いたチャンクは捨てられている。
   func testTheChunksStayWithinTheCapacity() throws {
     let chunks = MinimapCells.capacity * 3
     let opened = try open(
@@ -188,7 +171,6 @@ final class SurfaceMinimapTests: EngineTestCase {
     XCTAssertFalse(kept.contains(0), "最初に描いたチャンクは捨てられている")
   }
 
-  /// 字は役割の色で描く（keyword は keyword の色、記号は本文の色）。
   func testGlyphsTakeTheColorOfTheirRole() throws {
     let opened = try open("struct S {}\n", size: CGSize(width: 800, height: 300))
     XCTAssertFalse(
@@ -201,8 +183,6 @@ final class SurfaceMinimapTests: EngineTestCase {
     XCTAssertLessThan(abs(brace[2] - brace[0]), 10, "{ は本文の灰色: \(brace)")
   }
 
-  /// 文書がミニマップに収まらず滑っている間も、字と一致の地はその行の段に出る（帯と同じ座標）。行 i は `x` を i % 8 + 1 個
-  /// 持つので、字の最後の桁で行を見分ける。
   func testGlyphsAndMatchesStayOnTheirRowsWhileTheMinimapSlides() throws {
     let text = (0..<1000).map {
       [700, 704].contains($0) ? "needle\n" : String(repeating: "x", count: $0 % 8 + 1) + "\n"
@@ -222,7 +202,6 @@ final class SurfaceMinimapTests: EngineTestCase {
     XCTAssertEqual(map.rowEnd(703), [0, 0, 0])
   }
 
-  /// 検索の一致は、範囲と、その行の薄い地で出る。選択のある行には行の地を付けない（VS Code と同じ）。
   func testFindMatchesShowAsRangesOnAGroundOfTheirRows() throws {
     let text = (0..<40).map { [12, 20].contains($0) ? "has needle here\n" : "plain line\n" }
       .joined()
@@ -239,7 +218,6 @@ final class SurfaceMinimapTests: EngineTestCase {
     XCTAssertGreaterThan(map.cell(20, 6)[0], ground[0] + 60, "一致の範囲は行の地より濃い")
   }
 
-  /// 一致が多い（1000 件を超える）と、現在の一致だけが出る。
   func testManyFindMatchesLeaveOnlyTheCurrentMatch() throws {
     let text = String(repeating: "a a a a a a a a a a\n", count: 120)
     let opened = try open(text, size: CGSize(width: 800, height: 300), style: style)
@@ -255,7 +233,6 @@ final class SurfaceMinimapTests: EngineTestCase {
     XCTAssertGreaterThan(map.cell(50, 4)[0], map.cell(50, 8)[0] + 60, "範囲は現在の一致だけ")
   }
 
-  /// 語の出現は、範囲と、その行の薄い地で出る。
   func testWordOccurrencesShowInTheMinimap() throws {
     let text = String(repeating: "plain line\n", count: 20)
     let opened = try open(text, size: CGSize(width: 800, height: 300), style: style)
@@ -268,8 +245,6 @@ final class SurfaceMinimapTests: EngineTestCase {
     XCTAssertGreaterThan(map.cell(7, 2)[2], map.rowEnd(7)[2] + 60, "範囲は行の地より濃い")
   }
 
-  /// git の印は左端（x 2 デバイス px・幅 2 デバイス px）に、追加・変更・削除の色で 1 行ぶんの高さに出る。削除はその境の
-  /// 上の行に出る。
   func testGitMarksShowAtTheLeftEdge() throws {
     let lines = (1...20).map { "line \($0)\n" }.joined()
     let opened = try open(lines, size: CGSize(width: 800, height: 300), waitForColors: false)
@@ -288,7 +263,6 @@ final class SurfaceMinimapTests: EngineTestCase {
     XCTAssertEqual(mark(2), [0, 0, 0], "印の無い行")
   }
 
-  /// 行を丸ごと選ぶと（改行まで）、その行に選択の行の地が付く（VS Code は範囲の終わりの行まで数える）。
   func testSelectingAWholeLineGroundsItsRow() throws {
     let text = String(repeating: "plain line\n", count: 20)
     let opened = try open(text, size: CGSize(width: 800, height: 300), style: style)
@@ -301,7 +275,6 @@ final class SurfaceMinimapTests: EngineTestCase {
     XCTAssertEqual(map.rowEnd(3), [0, 0, 0])
   }
 
-  /// ミニマップは全カーソルの選択を出す。
   func testEveryCursorsSelectionShowsInTheMinimap() throws {
     let text = String(repeating: "plain line\n", count: 20)
     let opened = try open(text, size: CGSize(width: 800, height: 300), style: style)
@@ -320,8 +293,6 @@ final class SurfaceMinimapTests: EngineTestCase {
     XCTAssertEqual(map.rowEnd(6), [0, 0, 0])
   }
 
-  /// 複数行の選択は、途中の行を行末（本文の終わり）まで選択の色で塗り、その先は行の薄い地だけ（VS Code
-  /// `renderDecorationOnLine`）。終わりの行は選択の終わりまで。
   func testAMultiLineSelectionFillsTheMiddleRowsUpToTheirEnds() throws {
     let text = String(repeating: "plain line\n", count: 40)
     let opened = try open(text, size: CGSize(width: 800, height: 300), style: style)

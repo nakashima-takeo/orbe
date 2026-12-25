@@ -1,6 +1,5 @@
 import Foundation
 
-/// 「ローカル単発」サブパレットのキー操作。役割の優先順編集面では `HarnessRolePriorityPage` へ委ねる。
 extension HarnessStandaloneSubpaletteController {
   private var selectedRow: HarnessStandaloneRows.RowKind? {
     rows.indices.contains(host.selectedIndex) ? rows[host.selectedIndex] : nil
@@ -44,7 +43,6 @@ extension HarnessStandaloneSubpaletteController {
     return true
   }
 
-  /// 1 段上の画面へ戻る。ピッカーを開いた優先順編集では、まずピッカーだけを閉じる。
   private func goBack() {
     switch page {
     case .overview:

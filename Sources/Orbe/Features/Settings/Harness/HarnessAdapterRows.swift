@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// ACP アダプタ管理サブパレット（一覧面・CLI 詳細面）の行種別・行生成補助。
 @MainActor
 enum HarnessAdapterRows {
   enum ListRowKind: Equatable {

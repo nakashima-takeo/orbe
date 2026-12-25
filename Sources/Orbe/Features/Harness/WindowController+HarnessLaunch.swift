@@ -1,7 +1,5 @@
 import Foundation
 
-/// ハーネスタブの新規起動（0 ターン目ドラフト待機・初回入力付き即接続）・初回接続の単一経路・中断・再試行・
-/// 既定再開接続・アダプタ launcher 結線。
 extension WindowController {
   @discardableResult
   func launchHarnessTab(
@@ -40,7 +38,6 @@ extension WindowController {
     return opened
   }
 
-  /// 新規タブ・空会話復元の 0 ターン目ドラフト初期値と、その時点の診断。
   func makeInitialDraft(
     for workspace: Workspace?
   ) -> (HarnessDraftConfig, HarnessWorkspaceInspection) {
@@ -48,7 +45,6 @@ extension WindowController {
     return (inspection.makeInitialDraft(), inspection)
   }
 
-  /// workspace の実効設定に対する 3 CLI のアダプタ診断と、起動時解決の材料。
   func inspectHarnessWorkspace(
     _ workspace: Workspace?,
     path: String? = nil
@@ -61,7 +57,6 @@ extension WindowController {
     }
   }
 
-  /// ドラフトの初回送信。実際に接続タスクを開始できたときだけ `true` を返す。
   @MainActor
   func submitFreshFirstInput(_ input: HarnessHumanInput, for tab: WorkspaceTab) -> Bool {
     guard !isTerminatingHarness, let body = tab.harnessBody, !body.isClosed,
@@ -73,10 +68,6 @@ extension WindowController {
     return body.isConnecting
   }
 
-  /// 初回接続の単一経路。接続前に起動先を同期で解決する。選択中のモデルが使えなければ全体の優先順の先頭から
-  /// 利用可能な候補へフォールバックし（ドラフトと直近選択は書き換えない）、アダプタの未導入・設定エラーや全候補不可は
-  /// 接続中を経由せず失敗として確定する。送信を始めたドラフトの CLI とモデルの選択は、ここで固定する。
-  /// Home の固定のタブは、接続が始まったら交代する。
   @MainActor
   func startFreshHarnessConnect(
     body: HarnessTabBody,
@@ -116,8 +107,6 @@ extension WindowController {
     if let tab, body.isConnecting, store.isHomeTab(tab) { advanceHomeTab() }
   }
 
-  /// 初回接続中の中断。同じターンで接続中のハブを停止へ移し（直後の再送信と衝突させない）、
-  /// 未送信の初回入力を出どころへ戻して、接続中に変わった設定・環境を引き取ったドラフトへ戻す。
   @MainActor
   func cancelFreshHarnessConnect(for tab: WorkspaceTab) {
     guard let body = tab.harnessBody, !body.isClosed, case .fresh = body.binding,
@@ -166,7 +155,6 @@ extension WindowController {
     }
   }
 
-  /// タブが属する workspace の実効設定（workspace から外れていればグローバル）。
   func harnessTabSettings(for tab: WorkspaceTab) -> EffectiveSettings {
     let override = store.workspaceIndex(of: tab).flatMap { workspaces[$0].settingsOverride }
     return settingsStore.effective(override: override)

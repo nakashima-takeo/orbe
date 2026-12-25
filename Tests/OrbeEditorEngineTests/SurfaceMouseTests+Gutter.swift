@@ -4,15 +4,9 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 行番号の列の操作の細部を VS Code の既定に照らす——押せば焦点が本文へ移り、⇧クリックは選択の動かない側の端
-/// （元の区間）から伸ばし、選んだ後は動く側の端を最小限のスクロールで見せる。右クリックは押した行をメニューの対象にする。
-/// ポインタの形は列と本文で分かれる。壊れると、行番号を押しても打鍵が本文に入らない、⇧クリックがキャレットの側から伸びて選んだ行や
-/// 語が外れる、押した行の次の行頭が画面の外に残る、右クリックのメニューが押した所と違う行に効く、行番号の上で I ビームが
-/// 出る。
 extension SurfaceMouseTests {
   private var twenty: String { (0..<20).map { "line \($0) text" }.joined(separator: "\n") + "\n" }
 
-  /// 行 `row`（0 始まり）を改行まで。
   private func line(_ row: Int, _ opened: Opened) -> NSRange {
     let text = opened.document.text
     return NSRange(location: text.lineStart(row), length: text.lineEnd(row) - text.lineStart(row))
@@ -27,7 +21,6 @@ extension SurfaceMouseTests {
     try mouse(opened, .leftMouseUp, at: gutter(opened, row), flags: flags)
   }
 
-  /// 番号を押すとその行を改行まで選び、焦点は本文へ移る。最終行は本文の終わりまで。
   func testPressingANumberSelectsTheLineAndFocusesTheText() throws {
     let opened = try open(twenty)
     let window = host(opened)
@@ -42,8 +35,6 @@ extension SurfaceMouseTests {
     XCTAssertEqual(tail.surface.selectedRange, NSRange(location: 2, length: 1), "最終行は本文の終わりまで")
   }
 
-  /// ⇧クリックは選択の動かない側の端から押した行まで伸ばす——キャレットからなら押した行の終わりまで、列で選んだ直後なら
-  /// その行が起点、列で上へ伸ばした選択なら押した行が起点、本文で左へ伸ばした選択なら右端が起点。
   func testShiftPressingANumberExtendsFromTheFixedEnd() throws {
     let opened = try open(twenty)
     _ = host(opened)
@@ -78,7 +69,6 @@ extension SurfaceMouseTests {
       NSRange(location: end, length: NSMaxRange(line(5, opened)) - end), "本文で左へ伸ばした選択は右端が起点")
   }
 
-  /// 語を選んだ（ダブルクリック）後に上の行を ⇧クリックすると、語の終わりから伸ばす——語は選択に残る。
   func testShiftPressingANumberAfterAWordKeepsTheWord() throws {
     let opened = try open(twenty)
     _ = host(opened)
@@ -91,8 +81,6 @@ extension SurfaceMouseTests {
       opened.surface.selectedRange, NSRange(location: start, length: NSMaxRange(word) - start))
   }
 
-  /// 見えている最後の行の番号を押すと、動く側の端（次の行頭）が見えるところまで縦に、行頭が見えるところまで横に、
-  /// 最小限スクロールする。
   func testPressingANumberRevealsTheMovingEnd() throws {
     let long =
       (1...60).map { "line \($0) " + String(repeating: "x", count: 200) }
@@ -114,8 +102,6 @@ extension SurfaceMouseTests {
     XCTAssertLessThanOrEqual(position.y, 2 * lineHeight, "最小限")
   }
 
-  /// 行番号の列と git の印の列の右クリックは、押した行が選んだ行の中なら選択を保ち、それ以外はその行を改行まで選ぶ。キャレットが
-  /// あるだけの行は選んだ行ではなく、選択を終える改行の次の行も選んだ行に入らない。
   func testRightPressingANumberKeepsTheSelectedLinesOrSelectsTheLine() throws {
     let opened = try open(twenty)
     let window = host(opened)
@@ -147,7 +133,6 @@ extension SurfaceMouseTests {
     }
   }
 
-  /// ポインタは、行番号と印の列では矢印、本文と最終行の下の空き地では I ビーム、⌘ を押した URL の上では指（焦点があるとき）。
   func testThePointerShapeFollowsTheArea() throws {
     let opened = try open("see https://example.com/a now\n")
     _ = host(opened)

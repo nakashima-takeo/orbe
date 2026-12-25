@@ -3,11 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ストリームログの `BodyBlock.diff(..., source:)` が適用済み diff
-/// （完了済み `.tool` および統合済み遅延 `.toolContent`）でのみ原本を持つことを守る（#24）。
 extension HarnessStreamStateAndMappingTests {
-  /// `.tool(.completed)`（遅延 `.toolContent` 統合含む）のみ原本を持ち、
-  /// 非完了ステータス・`mapPending`・孤立 `.toolContent` はすべて持たないことを守る。
   func testDiffCarriesSourceOnlyForCompletedTools() {
     let sessions = [makeSummary(id: "s1", seq: 1, parentId: nil, state: .working)]
     let ctx = makeMapperContext(sessions: sessions)

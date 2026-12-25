@@ -1,13 +1,11 @@
 import AppKit
 import Foundation
 
-/// 省略候補の組み立て単位（元 URL の単位と合成省略記号を型で区別し `"……"` を構造的に防ぐ）。
 enum LinkHoverPiece {
   case unit(LinkHoverFormatter.Unit)
   case ellipsis
 }
 
-/// 連続する `.ellipsis` を自動的に 1 つへ畳む安全なビルダ。
 struct LinkHoverPieceBuilder {
   private(set) var pieces: [LinkHoverPiece] = []
 
@@ -43,10 +41,7 @@ struct LinkHoverPieceBuilder {
   }
 }
 
-/// `LinkHoverFormatter` の構造保護中央省略と実描画幅収束。
 extension LinkHoverFormatter {
-  /// 許容テキスト幅に収まるよう、構造（実ホスト名・ファイル名・`\u{XXXX}`）を保護しつつ中央省略する。
-  /// 実描画幅（`CTLine`）で省略要否と最終収まりを検証し、和欧間スペース等による幅超過を防ぐ。
   static func fitted(_ parsed: Parsed, maxTextWidth: CGFloat) -> LinkHoverDisplay {
     guard parsed.fullTextWidth > maxTextWidth else { return parsed.display }
     guard maxTextWidth > 0 else {
@@ -102,8 +97,6 @@ extension LinkHoverFormatter {
     }
   }
 
-  // MARK: - 共通補助（`WebFitter`・`FileFitter` と共有）
-
   static func totalWidth(_ units: some Sequence<Unit>) -> CGFloat {
     units.reduce(CGFloat(0)) { $0 + $1.width }
   }
@@ -128,7 +121,6 @@ extension LinkHoverFormatter {
     return count
   }
 
-  /// 後続区間（パスやクエリ／フラグメント）を許容幅内で収める。非空で収まらない場合は省略記号を付ける。
   static func fitTrailingRest(
     _ units: [Unit], budget: CGFloat, keepLeading: Bool, ellipsis: Unit
   ) -> [LinkHoverPiece] {

@@ -1,13 +1,9 @@
 import Foundation
 
-/// 設定パレット 1 開封ごとの拡張カタログ要約。開封時の初回集計をメインスレッド外で 1 回だけ走らせ、
-/// 設定 DB の外部変更（信頼・プラグイン有効化・優先順・破損）を root と開いているサブパレットへ通知する。
-/// サブパレット自身の書込は `performMutation` で囲み、同期通知による二重走査を起こさない。
 @MainActor
 final class HarnessExtensionSummarySession {
   private let context: HarnessSettingsContext
   private(set) var summary: HarnessExtensionSummary?
-  /// 要約または優先順が変わったとき（root の再描画契機）。
   var onChange: () -> Void = {}
 
   private var hasStarted = false
@@ -26,10 +22,8 @@ final class HarnessExtensionSummarySession {
     activeTask?.cancel()
   }
 
-  /// 走査中か（テストと撮影が完了を待つために読む）。
   var isScanning: Bool { activeTask != nil }
 
-  /// root「リポジトリの信頼」行の補足（初回集計の完了前は出さない）。
   func repositoryTrustDetail(l10n: LocalizationStore) -> String? {
     guard context.configStore.isAvailable else {
       return l10n.string(.settingsHarnessExtDbUnavailable)
@@ -37,7 +31,6 @@ final class HarnessExtensionSummarySession {
     return summary?.repositoryTrustDetail(l10n: l10n)
   }
 
-  /// root「プラグイン」行の補足（初回集計の完了前は出さない）。
   func pluginsDetail(l10n: LocalizationStore) -> String? {
     guard context.configStore.isAvailable else {
       return l10n.string(.settingsHarnessExtDbUnavailable)
@@ -45,7 +38,6 @@ final class HarnessExtensionSummarySession {
     return summary?.pluginsDetail(l10n: l10n)
   }
 
-  /// root「ローカル単発」行の補足（初回集計の完了前は出さない）。
   func standaloneDetail(l10n: LocalizationStore) -> String? {
     guard context.configStore.isAvailable else {
       return l10n.string(.settingsHarnessExtDbUnavailable)
@@ -53,7 +45,6 @@ final class HarnessExtensionSummarySession {
     return summary?.standaloneDetail(l10n: l10n)
   }
 
-  /// 開封時の初回集計。2 回目以降の呼び出しは何もしない。
   func startInitialLoadIfNeeded() {
     guard !hasStarted else { return }
     hasStarted = true
@@ -61,7 +52,6 @@ final class HarnessExtensionSummarySession {
     scheduleScan()
   }
 
-  /// サブパレット入場・書込直後の同期読込。要約も同時に確定する。
   func loadNow() -> (config: HarnessConfigSnapshot, catalog: HarnessExtensionCatalog) {
     let config = context.configStore.snapshot()
     let catalog = context.extensionScanRequest(config: config).load()
@@ -69,21 +59,18 @@ final class HarnessExtensionSummarySession {
     return (config, catalog)
   }
 
-  /// 同期で読み込んだカタログで要約を確定し、進行中の走査を無効にする。
   private func update(from catalog: HarnessExtensionCatalog, config: HarnessConfigSnapshot) {
     invalidateScan()
     lastObservedExtensions = config.extensions
     apply(HarnessExtensionSummary(catalog: catalog))
   }
 
-  /// サブパレット自身の書込。書込中に同期で届く変更通知は外部変更として扱わない。
   func performMutation(_ write: () throws -> Void) rethrows {
     isPerformingSelfMutation = true
     defer { isPerformingSelfMutation = false }
     try write()
   }
 
-  /// 外部変更の購読（サブパレットが `willLeave()` で解除する）。
   func addListener(_ handler: @escaping (HarnessConfigChangeKind) -> Void) -> UUID {
     ensureObserving()
     let id = UUID()
@@ -95,7 +82,6 @@ final class HarnessExtensionSummarySession {
     listeners.removeValue(forKey: id)
   }
 
-  /// パレットの閉鎖・別オーバーレイへの切替・終了時の後始末（冪等）。
   func cancel() {
     invalidateScan()
     listeners = [:]

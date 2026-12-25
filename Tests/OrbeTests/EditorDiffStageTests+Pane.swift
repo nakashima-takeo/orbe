@@ -6,14 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// `EditorPaneView` の行選択バナー配置・同一取引スクロール補正・`Esc` 優先順・見出し `stageState` 導出と
-/// ファイル単位操作配線・PR/Files 非退行の統合テスト。
-///
-/// 壊れると何が起きるか。選択バナーが張り付き見出しや失敗札と重なる、スクロール補正でクリック行が見出し裏に潜る、
-/// `Esc` が確認ダイアログ・IME・⌘P・左列の絞り込み欄を飛び越えて行選択を消す、見出しのファイル操作が誤作動する、PR/Files に退行する。
 extension EditorDiffStageTests {
-  /// `Esc` 優先順: `confirm` ＞ IME 変換中 ＞ `popup` / `itemList` ＞ `scm.isFilterFocused` ＞
-  /// `diffList.lineSelection` ＞ キャレット解除、左列フォーカス中の `Esc` 解除、および押し続けリピート消費を検証する。
   func testEscapePriorityOrder() throws {
     try repo.write("a.txt", "CHANGED 0\nline 1\n")
     let (tab, window) = makeTab()
@@ -30,14 +23,12 @@ extension EditorDiffStageTests {
       surface, didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
     let esc = try makeEscapeEvent(window: window, isRepeat: false)
 
-    // 1. 確認ダイアログ表示中は消費しない
     pane.confirm.show(
       EditorConfirmContent(title: "確認", message: "本文", confirmTitle: "破棄", label: "破棄"),
       confirm: {})
     XCTAssertFalse(pane.handleDiffEscapeKey(esc), "確認ダイアログ優先")
     pane.confirm.close(.escape)
 
-    // 2. IME 変換中（hasMarkedText == true）かつ行選択ありの同時状態では消費しない
     surface.placed.view.setMarkedText(
       "あ", selectedRange: NSRange(location: 1, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -50,11 +41,9 @@ extension EditorDiffStageTests {
     XCTAssertFalse(pane.handleDiffEscapeKey(esc), "IME 変換中優先")
     XCTAssertNotNil(list.lineSelection, "IME 変換中は行選択が維持される")
     surface.placed.view.unmarkText()
-    // IME 確定で本文操作解除が走ったため行選択を再設定
     diff.surface(
       surface, didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
 
-    // 3. popup・itemList（⌘P）・ソース管理パネルの絞り込み欄フォーカス中は消費しない
     pane.commitPopup.open()
     XCTAssertFalse(pane.handleDiffEscapeKey(esc), "ポップアップ優先")
     pane.popup.close(.escape)
@@ -95,7 +84,6 @@ extension EditorDiffStageTests {
     let esc = try makeEscapeEvent(window: window, isRepeat: false)
     let escRepeat = try makeEscapeEvent(window: window, isRepeat: true)
 
-    // 本文選択が残る状態で Esc → 本文選択より先に lineSelection だけが解除される
     surface.selectedRange = NSRange(location: 0, length: 4)
     window.makeFirstResponder(list.stack.responder)
     XCTAssertTrue(pane.handleDiffEscapeKey(esc), "行選択を本文選択より先に消費")
@@ -104,7 +92,6 @@ extension EditorDiffStageTests {
     XCTAssertTrue(pane.keyRepeatIsSwallowed(escRepeat), "押し続け Esc リピートを消費する")
     XCTAssertFalse(pane.keyRepeatIsSwallowed(esc), "非リピート Esc で消費状態が解ける")
 
-    // 左列（scmList）フォーカス中でも focusIsInside == true のため Esc で解除できる
     window.makeFirstResponder(pane.scmList.list)
     XCTAssertTrue(pane.focusIsInSourceControl)
     diff.surface(
@@ -121,7 +108,6 @@ extension EditorDiffStageTests {
         charactersIgnoringModifiers: "\u{1b}", isARepeat: isRepeat, keyCode: 53))
   }
 
-  /// 並びの外で受けた、並びの中身への操作——選択バナーのボタンと、変更行の選択を解く `Esc`——は、並びが見せた区画を忘れる。
   func testBannerButtonsAndEscapeForgetTheRevealedSection() throws {
     try repo.write("a.txt", "CHANGED 0\nline 1\n")
     let (tab, window) = makeTab()
@@ -150,8 +136,6 @@ extension EditorDiffStageTests {
     }
   }
 
-  /// 一覧で最後の区画が畳まれて下端が本体下端に着いた状態でも、画面下部の変更行選択→解除で
-  /// 同一取引の `frame` 縮小／拡大と `adjustScroll` が噛み合い、上へ跳ばず元の位置へ戻る。
   func testSelectionBannerAtCollapsedBottomEndReturnsToExactPositionOnClear() throws {
     let lines = (0..<60).map { "line \($0)" }
     try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
@@ -189,21 +173,17 @@ extension EditorDiffStageTests {
       stack.verticalPosition, bottomY, accuracy: 1.0, "解除時は元の最下端位置へ正確に戻る")
   }
 
-  /// 行選択中に `EditorDocument.receive()` 経由のハンク更新が届いても `prepareToShow()` 再入でクラッシュせず、
-  /// 行選択・バナー・`bodyBandHeight`・スクロール位置が整合する。
   func testDocumentReceiveHunkUpdateDuringLineSelectionDoesNotCrashAndClearsBanner() throws {
     let lines = (0..<60).map { "line \($0)" }
     try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "many"]).isSuccess)
-    // 畳み帯が入らない密度で変更行を置き、ハンク更新後も折り返し・畳み高の変動抜きでスクロール復帰を確かめる。
     var changed = lines
     for i in stride(from: 0, to: lines.count, by: 4) { changed[i] = "CHANGED \(i)" }
     try repo.write("a.txt", changed.joined(separator: "\n") + "\n")
 
     let (tab, _) = makeTab(width: 900, height: 420)
     let pane = tab.group.view.editor
-    // 初回表示の `prepareToShow()` を済ませないまま diff を配置して行選択し、可視化直後に `receive()` を起こす。
     pane.isHidden = true
     let diff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
     tab.group.editor.selectScreen(.changes)
@@ -231,14 +211,10 @@ extension EditorDiffStageTests {
       stack.verticalPosition, beforeScrollY + Theme.Layout.editorDiffSelectionBanner, accuracy: 1.0)
     XCTAssertFalse(diff.hasBeenShown, "前提: まだ非表示なので hasBeenShown は false")
 
-    // pane を可視化（次の `layout()` 前なので `hasBeenShown == false` かつ `isFaceVisible == true`）
     pane.isHidden = false
     XCTAssertTrue(pane.isFaceVisible)
     XCTAssertFalse(diff.hasBeenShown)
 
-    // `baseline` 更新 → `waitUntilCaughtUp()` が `EditorDocument.receive()`（`isReceiving == true`）内で
-    // `announceHunks` → `onPlanChange` → `clearLineSelection` → `diffLineSelectionDidChange` を駆動する。
-    // 末尾側の行だけ差を変えることで、表示中の上端より上の行高を保ったまま `RowPlan` を変化させる。
     var updatedBase = lines
     updatedBase[58] = "BASE 58"
     document.baseline = updatedBase.joined(separator: "\n") + "\n"
@@ -252,7 +228,6 @@ extension EditorDiffStageTests {
       "bodyBandHeight が見出し高さへ戻る")
     XCTAssertEqual(stack.verticalPosition, beforeScrollY, accuracy: 1.0, "スクロール補正が元に戻る")
 
-    // `receive()` の外での通常配置で初めて `prepareToShow()` が完了する。
     pane.layoutSubtreeIfNeeded()
     XCTAssertTrue(diff.hasBeenShown)
   }

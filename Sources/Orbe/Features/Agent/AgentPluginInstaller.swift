@@ -1,26 +1,19 @@
 import CryptoKit
 import Foundation
 
-/// `.app` 同梱のエージェントプラグイン（状態追跡 hooks と MCP サーバー）を、検出された各 CLI へ
-/// 同梱の `install.sh` 経由で導入する。導入機構は各 CLI のプラグイン機構に委ね、ユーザー設定
-/// ファイルは直接書き換えない。`install.sh` が CLI ごとに出す 1 行を Event として流す。
 enum AgentPluginInstaller {
-  /// install.sh の 1 行イベント（CLI 名つき）。
   enum Event {
-    case start(String)  // 導入開始
-    case done(String, ok: Bool)  // installed/unchanged=ok・error=失敗
-    case skip(String)  // skip-no-cli（未検出）
+    case start(String)
+    case done(String, ok: Bool)
+    case skip(String)
   }
 
-  /// install.sh が各 CLI のコマンドに掛ける時限（秒）。
   struct TimeLimits {
-    var register: TimeInterval = 30  // marketplace add
-    var list: TimeInterval = 15  // plugin list
-    var install: TimeInterval = 60  // plugin install / plugin add
+    var register: TimeInterval = 30
+    var list: TimeInterval = 15
+    var install: TimeInterval = 60
   }
 
-  /// 同梱プラグインのディレクトリ（`<bundle>/Contents/Resources/agent-plugin`）。
-  /// `swift run`（バンドル無し）では nil。同梱が在るかのゲート判定に使う。
   static var bundledPluginDir: URL? {
     guard let resources = BundledResources.root else { return nil }
     let dir = resources.appendingPathComponent("agent-plugin", isDirectory: true)
@@ -28,20 +21,13 @@ enum AgentPluginInstaller {
     return FileManager.default.isExecutableFile(atPath: script.path) ? dir : nil
   }
 
-  /// テスト用に実体化先を差し替える（設定時はこちらを使う）。本番は nil。
-  /// 張らないと、テストの `WindowController()` が起動同期でテスト間共有の state フォルダへ書く。
   static var stablePluginDirOverride: URL?
 
-  /// 実体化先。state フォルダの下に置くので、隔離起動のものは常用のものに触れない。常用の実体化先は marketplace への
-  /// 登録先でもあり、ビルド固有の ephemeral パスを焼き付けないための固定の置き場になる。
   static var stablePluginDir: URL? {
     if let stablePluginDirOverride { return stablePluginDirOverride }
     return StateDir.base()?.appendingPathComponent("agent-plugin", isDirectory: true)
   }
 
-  /// パッケージのプラグイン名（＝marketplace 名＝`plugins/` 直下の唯一のサブディレクトリ名）。
-  /// 名前はビルド時にチャネルから導出されるため Swift には焼かず、パッケージ自身から読む。
-  /// サブディレクトリが 1 つでなければ nil（壊れたパッケージで誤った名前を登録しない）。
   static func pluginName(in packageDir: URL) -> String? {
     let fm = FileManager.default
     guard
@@ -54,14 +40,6 @@ enum AgentPluginInstaller {
     return entries[0].lastPathComponent
   }
 
-  /// 同梱プラグインを安定パスへ実体化（コピー）し、その安定パスを返す。失敗時は nil。
-  /// claude は登録した安定パスをライブ参照するため、これが `.app` 同梱の更新を届ける経路になる
-  /// （起動ごとに呼ぶ）。codex / agy は導入時にコピーを取るので、更新が届くのは次に登録し直した
-  /// ときで、そのときのコピー元が最新であることをこの実体化が保証する。
-  /// 一時ディレクトリへコピーしてから原子的に差し替える: コピー途中で失敗しても
-  /// 既存の安定コピー（marketplace 登録先）を消さないため、止血時の再実行で dangling を作らない。
-  /// 冪等で古いファイルの残置も無い。`copyItem`/`replaceItemAt` は POSIX permission を
-  /// 保持するため install.sh / hooks の +x も残る。
   static func materializeStablePlugin() -> URL? {
     guard let src = bundledPluginDir, let dst = stablePluginDir else { return nil }
     let fm = FileManager.default
@@ -69,10 +47,6 @@ enum AgentPluginInstaller {
       .appendingPathComponent("agent-plugin.tmp-\(UUID().uuidString)", isDirectory: true)
     do {
       try fm.copyItem(at: src, to: tmp)
-      // このビルドのチャネル identity を 2 つのプラグインのルート（claude・agy が読む `plugins/<名前>/` と
-      // codex 専用の `codex/<名前>/`）へ刻む。状態追跡と MCP の両シムがこれとタブの ORBE_BUNDLE_ID を
-      // 突き合わせ、他チャネルの Orbe から来た呼び出しを通さない。
-      // 差し替えの前に書くので、実体化先が channel を持たない瞬間は生じない。
       guard let name = pluginName(in: tmp) else {
         try? fm.removeItem(at: tmp)
         return nil
@@ -93,8 +67,6 @@ enum AgentPluginInstaller {
     }
   }
 
-  /// 実体化したパッケージの中身の指紋（全ファイルの相対パスと中身から作る SHA-256）。
-  /// 名前も刻印もパッケージの中にあるので、CLI に登録するものが変わればこれも変わる。読めなければ nil。
   static func digest(of packageDir: URL) -> String? {
     let fm = FileManager.default
     guard let walker = fm.enumerator(atPath: packageDir.path) else { return nil }
@@ -115,13 +87,6 @@ enum AgentPluginInstaller {
     digest.map { String(format: "%02x", $0) }.joined()
   }
 
-  /// 同梱 `install.sh <pluginDir> <pluginName> <limits の 3 つの時限>` をバックグラウンド実行し、
-  /// stdout の各行を Event としてメインスレッドで `onEvent` に渡し、読み取りの完了を `onComplete` に通知する。
-  /// 子プロセスは呼び出し側が戻り値で保持する（実行中の Process 寿命を UI に紐付ける）。
-  ///
-  /// 完了は stdout の EOF で発火する: 全行を読み切ってから同じ読み取りキューで `onComplete` を
-  /// main へ投入するので、`onComplete` は必ず最後の `onEvent` の後に届く。呼び出し側はこの順序に
-  /// 依って完了時点で失敗の有無を判定する（`AgentLauncher` は 1 つでも失敗すれば指紋を記録しない）。
   @discardableResult
   static func run(
     pluginDir: URL, pluginName: String, shellPATH: String, limits: TimeLimits = TimeLimits(),
@@ -150,9 +115,9 @@ enum AgentPluginInstaller {
     var buffer = Data()
     pipe.fileHandleForReading.readabilityHandler = { handle in
       let chunk = handle.availableData
-      guard !chunk.isEmpty else {  // EOF: 書き手が全て閉じた＝これ以上 1 行も来ない
+      guard !chunk.isEmpty else {
         handle.readabilityHandler = nil
-        emit(buffer)  // 改行で終わらない最後の 1 行
+        emit(buffer)
         DispatchQueue.main.async { onComplete() }
         return
       }
@@ -163,7 +128,7 @@ enum AgentPluginInstaller {
       }
     }
     do { try proc.run() } catch {
-      pipe.fileHandleForReading.readabilityHandler = nil  // 起動できなければ EOF も来ない
+      pipe.fileHandleForReading.readabilityHandler = nil
       DispatchQueue.main.async { onComplete() }
     }
     return proc

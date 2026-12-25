@@ -51,7 +51,6 @@ extension HarnessSession {
     emitPostToolUseHooks(effect.completedTools, host: host)
   }
 
-  /// 自前ツールは公開の有無と履歴への記録によらず全種を除く。
   private func emitPostToolUseHooks(
     _ completed: [HarnessTranscript.CompletedTool], host: HarnessSessionHost
   ) {
@@ -185,7 +184,6 @@ extension HarnessSession {
     }
   }
 
-  /// ターン開始直前に承認ポリシー世代のずれを収束させる。失敗時は旧モードのままターンへ進まない。
   func syncApprovalPolicyBeforeTurnIfNeeded() async -> Bool {
     while !isRoot, let host, appliedApprovalRevision != host.approvalPolicyRevision {
       guard !stopped, !host.isClosing, !host.isApprovalPolicySwitching, !isModelSwitching,

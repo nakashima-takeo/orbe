@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// Changes の上のバーとコミットのポップアップの flow（fixture は `ScmFixtures`——本物の git の場。窓に付けた面の中で撮る）:
-/// バー（ブランチ名・同期 ↑N ↓M・コミットとステージ済みの行数）→ 開く（空の欄・押せない「コミット」）→ 打つ → 複数行 →
-/// ▾ のメニュー（↓ で「コミットしてプッシュ」を選ぶ）→ esc でメニューだけ閉じる → 失敗する pre-commit hook で赤い行 →
-/// 閉じる（失敗は置き場の失敗の札に出る）→ 開き直す（赤い行に戻る）→ 札の × で消して、狭い窓（添え書き → ブランチ名の
-/// 省略 → ブランチ名の札の順に譲る）。
 extension DesignFlowSnapshotTests {
   func testEditorScmCommit() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -61,7 +56,6 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 落ちる pre-commit hook（理由の行を出して 1 で終わる）。
   private static func failingHook(in directory: URL) throws {
     let hook = directory.appendingPathComponent(".git/hooks/pre-commit")
     try Data("#!/bin/sh\necho 'pre-commit: lint に失敗しました' >&2\nexit 1\n".utf8).write(to: hook)

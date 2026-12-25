@@ -6,17 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 一覧の差分の並びの計測——差分 1 つを作る関数を差し替え、偽の出どころ（両側とも 60 行の版の本文で、30 行目を書き換えた
-/// もの）で作った 50 ファイルと 5,000 ファイルの一覧を、窓 1200（インライン）の Changes の本体に開く。測るのは、開く 1 回
-/// （並びを作って見せ、見えている区画の差分が出るまで）、スクロールの 1 歩（区画 1 つぶん進み、近くの区画を用意し直し終える
-/// まで）、ファイルの集合が変わる 1 回（1 ファイルが抜けた列へ替えて出すまで）の main のスレッドの CPU 時間。最初の面を作る
-/// 仕事は小さな一覧を 1 回開いて閉じて済ませ、50 ファイルと 5,000 ファイルを同じプロセスの中で交互に数回測り、回の最小どうしを
-/// 比べる。関門は、5,000 ファイルの値が 50 ファイルの値に対して、開く 1 回は + 8ms 以内、1 歩は + 1ms 以内、集合が変わる 1 回は
-/// + 8ms 以内。測る回とは別にファイル数ごとに 1 回、5,000 ファイルの一覧を端から端までスクロールする間（途中で見えている区画の
-/// 帯を開いても）、用意している差分の数が、近くの区画の数 + キーの行き先の区画 + 見せる頼みの宛先の区画を超えないことを確かめる。
-/// Changes の画面は変更が 1 件も無いと保持した一覧を閉じるので、作業ツリーに変更 1 件を置いて読ませてから一覧を開く。
 extension EditorDiffPerfTests {
-  /// 一覧 1 つを測った値（ms）——開く 1 回、1 歩の中央値、集合が変わる 1 回の中央値。
   private struct ListTimes {
     var open: Double
     var step: Double
@@ -69,7 +59,6 @@ extension EditorDiffPerfTests {
       large.setFiles - small.setFiles, 8, "1 ファイルが抜ける集合の差し替え 1 回の、ファイル数に比例する仕事")
   }
 
-  /// 開いた一覧——一覧・並び・ファイルの識別の列・開く 1 回の main の CPU 時間（ms）。
   private struct OpenedList {
     let list: EditorDiffList
     let stack: MetalSurfaceStack
@@ -78,8 +67,6 @@ extension EditorDiffPerfTests {
     let wall: Double
   }
 
-  /// `count` ファイルの一覧を開き、見えている区画の差分が出て近くを用意し終えるまで main を回す。前に保持していた一覧
-  /// （閉じた後に Changes が出し直した既定の一覧）は、測る前に手放す。
   private func openList(_ tab: WorkspaceTab, _ repo: TempGitRepo, count: Int) throws -> OpenedList {
     let editor = tab.group.editor
     let pane = tab.group.view.editor
@@ -112,8 +99,6 @@ extension EditorDiffPerfTests {
     return OpenedList(list: list, stack: stack, keys: keys, cpu: open.cpu, wall: open.wall)
   }
 
-  /// `count` ファイルの一覧を開いて、開く 1 回・1 歩・集合が変わる 1 回の main の CPU 時間（ms）を返す。1 歩は先頭から 20 歩
-  /// 送った中央値、集合が変わる 1 回は末尾のファイルが抜けた列へ替えて出す 1 回（間に元の列へ戻す）を 5 回測った中央値。
   private func measureList(_ tab: WorkspaceTab, _ repo: TempGitRepo, count: Int) throws
     -> ListTimes
   {
@@ -147,8 +132,6 @@ extension EditorDiffPerfTests {
     return ListTimes(open: opened.cpu, step: step, setFiles: replace)
   }
 
-  /// `count` ファイルの一覧を開き、全部の区画を 1 歩ずつではなく約 50 か所に分けて端まで送り、送るたびに（5 か所ごとに
-  /// 見えている区画の帯を開いて）用意している差分の数を上限と比べる。
   private func checkPreparedBound(_ tab: WorkspaceTab, _ repo: TempGitRepo, count: Int) throws {
     let opened = try openList(tab, repo, count: count)
     let (list, stack, keys) = (opened.list, opened.stack, opened.keys)
@@ -173,7 +156,6 @@ extension EditorDiffPerfTests {
     tab.group.editor.closeDiff(on: .changes)
   }
 
-  /// 並びの頭を区画 `key` の頭へ送り、近くの区画を用意し直し終えるまで main を回す。
   private static func move(
     _ list: EditorDiffList, _ stack: MetalSurfaceStack, to key: EditorDiff.Key
   ) {
@@ -182,7 +164,6 @@ extension EditorDiffPerfTests {
     pumpMain(until: { !list.preparingScheduled && visibleReady(list) }, timeout: 60, "近くを用意する")
   }
 
-  /// 見えている区画の差分が全部出ている。
   private static func visibleReady(_ list: EditorDiffList) -> Bool {
     let visible = list.stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }
     return !visible.isEmpty && visible.allSatisfy { list.diff(of: $0)?.content == .ready }

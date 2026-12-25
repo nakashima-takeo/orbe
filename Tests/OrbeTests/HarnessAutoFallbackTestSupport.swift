@@ -3,8 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 自動引き継ぎ・回復待ちのテストが動かす判定材料（優先順・利用枠・温存・アダプタの可否）と、手動で発火する
-/// 再確認タイマー。ハブへ結線すると、評価器はこの材料を最新の判定文脈として読む（ハブが材料を保持する）。
 @MainActor
 final class HarnessFallbackWorld {
   typealias Fixture = HarnessFallbackFixtures
@@ -19,16 +17,12 @@ final class HarnessFallbackWorld {
   var roleChains: [String: [HarnessFallbackCandidate]] = [:]
   var quotas: [HarnessAgentKind: HarnessCLIQuota] = [:]
   var reserved: Set<HarnessQuotaPoolKey> = []
-  /// `nil` ならアダプタの可否を判定に含めない。
   var availableAdapters: Set<HarnessAgentKind>?
   var now = Fixture.now
   private(set) var timers: [ScheduledTimer] = []
   private(set) var refreshRequests: [[HarnessAgentKind]] = []
-  /// 再確認の取り直しで稼働中の接続から取得できた CLI。
   var liveVerifiedKinds: Set<HarnessAgentKind> = []
-  /// 再確認の取り直しで反映する利用枠（取り直しのたびに 1 件ずつ取り出す）。
   var refreshedQuotas: [[HarnessAgentKind: HarnessCLIQuota]] = []
-  /// `true` の間、再確認の取り直しを `releaseRefresh()` まで完了させない。
   var holdsRefresh = false
   private var heldRefresh: CheckedContinuation<Void, Never>?
 
@@ -77,16 +71,13 @@ final class HarnessFallbackWorld {
     hub.recoveryServices = services
   }
 
-  /// 保留中の取り直しがあるか。
   var isRefreshHeld: Bool { heldRefresh != nil }
 
-  /// 保留した取り直しを完了させる。
   func releaseRefresh() {
     heldRefresh?.resume()
     heldRefresh = nil
   }
 
-  /// 最後に予約された有効なタイマーを発火する。
   func fireLatestTimer(file: StaticString = #filePath, line: UInt = #line) {
     guard let index = timers.lastIndex(where: { !$0.isCancelled }) else {
       return XCTFail("発火できる再確認の予約がない", file: file, line: line)
@@ -95,7 +86,6 @@ final class HarnessFallbackWorld {
     timers[index].onFire()
   }
 
-  /// 5h 枠が上限に達した利用枠（`resetsIn` が `nil` なら解除時刻不明）。
   func exhaust(_ kind: HarnessAgentKind, resetsIn: TimeInterval? = 3_600) {
     quotas[kind] = Self.quota(kind, percent: 100, resetsIn: resetsIn)
   }
@@ -113,7 +103,6 @@ final class HarnessFallbackWorld {
   }
 }
 
-/// 自動引き継ぎのテストが読む履歴の要約。
 @MainActor
 enum HarnessAutoFallbackProbe {
   static func entries(_ hub: HarnessHub, _ sessionId: String = "s1") -> [HarnessEntry] {

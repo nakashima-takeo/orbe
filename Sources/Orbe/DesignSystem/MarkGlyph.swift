@@ -1,73 +1,36 @@
 import SwiftUI
 
-// 成否・状態・操作の印（自作。形の正はこのファイルの座標で、SwiftUI `Path` を直接組む）。`StatusGlyph` と同じ流儀で、各印の viewBox
-// の座標を描く大きさへ乗算して組み、線の太さも同じ比で掛ける（`scaleEffect` は線をぼかすため使わない）。色は呼び手が
-// トークンで渡す。文字コードの記号・システムのアイコンは使わない——字形がフォントで変わり、無いことがあるため。
-// 実行中の回る輪はエージェントの状態の印（`StatusGlyphView` の working）を使う。
-
-/// 印の種類。
 enum MarkGlyphKind: Equatable {
-  /// 成功（チェック）。viewBox 10×10。
   case success
-  /// 失敗（斜めの十字）。viewBox 10×10。
   case failure
-  /// 停止中（縦の 2 本線）。viewBox 10×10。
   case paused
-  /// 外へ開く（右上向きの矢印）。viewBox 9×9。
   case openOut
-  /// 左向きの矢印。viewBox 10×8。
   case arrowLeft
-  /// 右向きの矢印（親 CLI 切替の境界線）。viewBox 10×8。
   case arrowRight
-  /// 上向きの矢印（スキル上書きインジケータ）。viewBox 8×10。
   case arrowUp
-  /// 下向きの矢印（優先順の並べ替え）。viewBox 8×10。
   case arrowDown
-  /// 警告（三角＋感嘆符）。viewBox 12×12。
   case warning
-  /// エラー（円＋斜めの十字）。viewBox 12×12。
   case errorCircle
-  /// 足す（十字）。viewBox 12×12。
   case plus
-  /// ブランチ（3 つの輪と枝）。viewBox 16×16。
   case branch
-  /// 端末（プロンプトとカーソル）。viewBox 16×16。
   case terminal
-  /// 一覧（長さ違いの 3 本線）。viewBox 16×16。
   case list
-  /// リモートのブランチ（上下逆向きの 2 本の矢印）。viewBox 16×16。
   case remote
-  /// Issue（輪と中心の点）。viewBox 16×16。
   case issue
-  /// プルリクエスト（3 つの輪と、戻る矢印の枝）。viewBox 16×16。
   case pullRequest
-  /// 掃除（ごみ箱）。viewBox 16×16。
   case trash
-  /// リポジトリ（綴じた本）。viewBox 16×16。
   case repository
-  /// フォルダ（つまみ付きの角丸の箱）。viewBox 16×16。
   case folder
-  /// 左向きのシェブロン（複数問い合わせの戻る操作）。viewBox 12×12。
   case chevronLeft
-  /// 右向きのシェブロン（折りたたみ閉）。viewBox 12×12。
   case chevronRight
-  /// 下向きのシェブロン（折りたたみ開）。viewBox 12×12。
   case chevronDown
-  /// 設定（歯車）。viewBox 16×16。
   case gear
-  /// 履歴（戻る矢印の円弧と時計の針）。viewBox 16×16。
   case history
-  /// 検索（虫眼鏡）。viewBox 12×12。
   case search
-  /// 更新（矢印付きの円弧）。viewBox 12×12。
   case refresh
-  /// コピー（重なった 2 枚の紙）。viewBox 16×16。
   case copy
-  /// Stash（重なった控え）。viewBox 16×16。
   case stash
-  /// Stash へ保存（しおりに十字）。viewBox 16×16。
   case stashSave
-  /// 家（Home の固定セル）。viewBox 12×12。
   case home
 
   fileprivate var box: CGSize {
@@ -100,7 +63,6 @@ enum MarkGlyphKind: Equatable {
     }
   }
 
-  /// viewBox の座標の折れ線（どれも塗らない線）。
   fileprivate var strokes: [[CGPoint]] {
     func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
     switch self {
@@ -150,7 +112,6 @@ enum MarkGlyphKind: Equatable {
     }
   }
 
-  /// viewBox の座標を `k` 倍したパスと、その線の描き方。
   fileprivate func stroke(scale k: CGFloat) -> (path: Path, style: StrokeStyle) {
     var path = Path()
     switch self {
@@ -182,7 +143,6 @@ enum MarkGlyphKind: Equatable {
         control2: CGPoint(x: 9.5 * k, y: 10.5 * k))
     case .issue:
       path.addEllipse(in: CGRect(x: 2.5 * k, y: 2.5 * k, width: 11 * k, height: 11 * k))
-      // 中心の点（半径 1.45 の塗り）は、半径 0.7 の輪を線幅 1.5 で描いて塗りにする。
       path.addEllipse(in: CGRect(x: 7.3 * k, y: 7.3 * k, width: 1.4 * k, height: 1.4 * k))
     case .pullRequest:
       Self.addPullRequest(to: &path, scale: k)
@@ -230,7 +190,6 @@ enum MarkGlyphKind: Equatable {
     path.addLine(to: CGPoint(x: 9.4 * k, y: 5.3 * k))
   }
 
-  /// 左上につまみを持つ角丸の箱（角は半径 1.3 相当の 2 次曲線）。
   private static func addFolder(to path: inout Path, scale k: CGFloat) {
     func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
     path.move(to: p(2.2, 4.5))
@@ -288,8 +247,6 @@ enum MarkGlyphKind: Equatable {
     path.addLine(to: CGPoint(x: 10.3 * k, y: 9.4 * k))
   }
 
-  /// 文の中に置く印。文の 1 字として並ぶので、文の色に染まり、幅に収まらなければ文の末尾と一緒に省かれる。`font` の大文字の
-  /// 高さの中ほどに揃える。
   func inline(_ font: NSFont) -> Text {
     let box = self.box
     let image = NSImage(size: box, flipped: true) { _ in
@@ -306,7 +263,6 @@ enum MarkGlyphKind: Equatable {
   }
 }
 
-/// 印 1 つ。`width` は描く幅（高さは viewBox の比で決まる）。
 struct MarkGlyph: View {
   let kind: MarkGlyphKind
   var width: CGFloat?

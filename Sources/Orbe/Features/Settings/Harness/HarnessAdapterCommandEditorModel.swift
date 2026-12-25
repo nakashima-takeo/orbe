@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-/// ACP アダプタのカスタムコマンド編集画面（1 CLI 固定・グローバル / この workspace 切替）の観測可能状態。
 @MainActor
 @Observable
 final class HarnessAdapterCommandEditorModel {
@@ -130,7 +129,6 @@ final class HarnessAdapterCommandEditorModel {
     displayedError == nil ? (liveInspection?.warnings ?? []) : []
   }
 
-  /// プレビュー欄へ表示する実効カスタムコマンド。空かつ下位フォールバック着地時は nil。
   var previewCustomCommand: String? {
     if isDraftEmpty {
       let fallback = fallbackCommand(for: activeScope)

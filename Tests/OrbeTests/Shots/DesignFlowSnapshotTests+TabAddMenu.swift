@@ -4,8 +4,6 @@ import XCTest
 @testable import Orbe
 
 extension DesignFlowSnapshotTests {
-  /// タブ追加メニュー: 製品の根（`AppShell`）で、履歴あり／選択／履歴 0 件減光（選択退避）／agent 0 個／英語表示／
-  /// 1 枚の連での表示を Dark と Light で撮る。
   func testTabAddMenu() throws {
     let size = NSSize(width: 760, height: 300)
     let status = Self.makeTabAddMenuStatus()

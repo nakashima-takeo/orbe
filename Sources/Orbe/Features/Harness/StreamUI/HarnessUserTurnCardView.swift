@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 電紫の面で区切るユーザー発話カード（上端の内側ハイライト＋1px 枠）。発言ジャンプバーの着地ハイライトを
-/// この末端だけで購読し、点灯・フェードの時間遷移はモデルの単一状態機械に従って描く（ビュー側にタイマーを持たない）。
 struct HarnessUserTurnCardView: View {
   let itemId: String
   let skill: String?
@@ -16,7 +14,6 @@ struct HarnessUserTurnCardView: View {
   @Environment(\.homeExitMotion) private var homeExitMotion
   @State private var highlightOpacity: Double = 0
 
-  /// カードの左端から文の左端まで。
   nonisolated static func textInset(_ textMetrics: HarnessTextMetrics) -> CGFloat {
     let font = textMetrics.nsFont(Theme.Typography.harnessUserPrompt)
     let prompt = NSAttributedString(string: promptMark, attributes: [.font: font])
@@ -124,7 +121,6 @@ struct HarnessUserTurnCardView: View {
       .allowsHitTesting(false)
   }
 
-  /// 現在フェーズへ合わせる。`.fading` は開始時刻からの経過に応じた値から残余時間で消す。
   private func syncHighlight(_ active: HarnessTurnLandingHighlight?) {
     guard !reduceMotion, !isStaticPreview else { return }
     var instant = Transaction()
@@ -141,7 +137,6 @@ struct HarnessUserTurnCardView: View {
         withAnimation(.easeOut(duration: remaining)) { highlightOpacity = 0 }
         return
       }
-      // フェード途中で遅延マウントされたカードは、残余に応じた値を一度描いてから残り時間で消す。
       withTransaction(instant) { highlightOpacity = start }
       Task { @MainActor in
         withAnimation(.easeOut(duration: remaining)) { highlightOpacity = 0 }

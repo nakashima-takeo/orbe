@@ -2,16 +2,12 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 行の対を選ぶときに、字を足しただけの語を探す量の上限。
 extension LineComparisonTests {
-  /// どの語にも字を足した行は、両側の語の数の積が上限の 36 までなら元の行と対になり、越えれば対にならない（似ていない行が続く大きな
-  /// 書き換えで、裏の計算が長引き、diff の更新が待たされるのを防ぐ）。
   func testLinesOfExtendedWordsArePairedUpToTheLimit() {
     let cases = [
       (name: "6 語と 6 語（積 36）", words: 6, added: 0, pairs: 1),
       (name: "1 語と 37 語（積 37）", words: 1, added: 36, pairs: 0),
     ]
-    // 足す 1 字の語が増えても、残る字の割合が対にする基準に届く長さの語。
     let word = String(repeating: "k", count: 40)
     for item in cases {
       let words = Array(repeating: word, count: item.words)

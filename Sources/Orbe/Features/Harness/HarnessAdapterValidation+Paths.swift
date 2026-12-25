@@ -2,7 +2,6 @@ import Darwin
 import Foundation
 
 extension HarnessAdapterPathValidator {
-  /// パス・シンボリックリンク検証の文脈非依存エラー。各呼出境界で 1 回だけ `HarnessAdapterError` へ変換する。
   enum PathResolutionError: Error, Equatable, Sendable {
     case entryNotFound(path: String, viaSymlink: Bool)
     case pathTooLong(path: String, viaSymlink: Bool)
@@ -176,7 +175,6 @@ extension HarnessAdapterPathValidator {
     return (String(cString: resolved), 0)
   }
 
-  /// 1 要素ずつ `openat(..., O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)` をリレーし、同時保持 FD 最大 2 本で開く。
   static func openRelativeDirectory(
     rootFD: Int32,
     components: ArraySlice<String>,
@@ -205,7 +203,6 @@ extension HarnessAdapterPathValidator {
     return currentFD
   }
 
-  /// `O_RDONLY | O_NOFOLLOW | O_NONBLOCK` で開いた FD の通常ファイル検証とサイズ上限付き読込。
   static func readRegularFileFD(fd: Int32, maxBytes: Int, label: String) throws -> Data {
     var st = stat()
     guard fstat(fd, &st) == 0 else {
@@ -241,7 +238,6 @@ extension HarnessAdapterPathValidator {
     return zip(prefix, components).allSatisfy { $0.utf8.elementsEqual($1.utf8) }
   }
 
-  /// `node_modules` および `@scope` / `<name>` を `O_NOFOLLOW` で開き、`realNodeModules` 厳密包含を検証する。
   static func verifyNPXPackageDirectory(
     payloadFD: Int32,
     realPayload: String,

@@ -1,9 +1,6 @@
 import Foundation
 import Observation
 
-/// アプリ全体寿命で `HarnessAdapterManager` の操作実行・進捗観測・公式 Registry スナップショット保持・
-/// 使えるかどうかの変化の通知・終了ガード合流を一元所有するコーディネータ。
-/// 外部通信は、利用者の操作と自動導入が呼ぶ `fetchRegistry()`・導入・更新でだけ行う。
 @MainActor
 @Observable
 final class HarnessAdapterCoordinator {
@@ -14,10 +11,8 @@ final class HarnessAdapterCoordinator {
     case cancelled
   }
 
-  /// アダプタが使えるかどうかの変化。
   struct AvailabilityChange: Equatable {
     let kinds: Set<HarnessAgentKind>
-    /// 導入物が変わった（導入・更新・削除の成功）か。
     let replacedInstallation: Bool
   }
 
@@ -29,7 +24,6 @@ final class HarnessAdapterCoordinator {
   private struct Operation {
     let isInstall: Bool
     let task: Task<Void, Never>
-    /// 操作の開始を受けて自動再接続を始めたか。
     var autoRetriedOnStart = false
   }
 
@@ -46,7 +40,6 @@ final class HarnessAdapterCoordinator {
   private(set) var noticeByKind: [HarnessAgentKind: Notice] = [:]
   private(set) var isTerminating = false
 
-  /// 導入の開始・成功・失敗・キャンセルと、更新・削除の成功を知らせる。戻り値は自動再接続を始めた CLI。
   @ObservationIgnored
   var onAvailabilityChange: (@MainActor (AvailabilityChange) -> Set<HarnessAgentKind>)?
   @ObservationIgnored var onOperationsBecameIdle: (@MainActor () -> Void)?
@@ -75,12 +68,10 @@ final class HarnessAdapterCoordinator {
     fetchTask != nil || !operations.isEmpty
   }
 
-  /// 導入の操作が進行中の CLI（更新・削除は含めない）。
   var installingKinds: Set<HarnessAgentKind> {
     Set(operations.filter(\.value.isInstall).keys)
   }
 
-  /// 進行中の導入の操作。変化の通知まで済んだ後に終わる。
   func installTask(for kind: HarnessAgentKind) -> Task<Void, Never>? {
     guard let operation = operations[kind], operation.isInstall else { return nil }
     return operation.task
@@ -94,7 +85,6 @@ final class HarnessAdapterCoordinator {
     activeOperationKinds.contains(kind)
   }
 
-  /// 公式 Registry を確認する。進行中の確認があれば合流する。戻り値のタスクは、最新の内容を得られたかを返す。
   @discardableResult
   func fetchRegistry() -> Task<Bool, Never>? {
     guard !isTerminating else { return nil }
@@ -136,7 +126,6 @@ final class HarnessAdapterCoordinator {
     onMilestoneChange?()
   }
 
-  /// 利用者の操作による導入。自動導入の対象へ戻す。
   func install(kind: HarnessAgentKind, wasUnavailable: Bool = true) {
     guard canStartOperation(for: kind), let entry = registrySnapshot?.entry(for: kind) else {
       return
@@ -145,7 +134,6 @@ final class HarnessAdapterCoordinator {
     startInstalls([entry], autoExpireErrorOnAvailability: wasUnavailable)
   }
 
-  /// 自動導入。
   func installAutomatically(_ entries: [HarnessRegistryEntry]) {
     startInstalls(
       entries.filter { canStartOperation(for: $0.kind) }, autoExpireErrorOnAvailability: true)
@@ -168,7 +156,6 @@ final class HarnessAdapterCoordinator {
     onMilestoneChange?()
   }
 
-  /// 利用者の操作による削除。自動導入の対象から外す。
   func uninstall(kind: HarnessAgentKind) {
     guard canStartOperation(for: kind) else { return }
     recordDeclined(true, for: kind)
@@ -184,7 +171,6 @@ final class HarnessAdapterCoordinator {
     onMilestoneChange?()
   }
 
-  /// 利用者の操作による取消。導入の取消は、自動導入の対象から外す。
   func cancel(kind: HarnessAgentKind) {
     guard isOperationActive(for: kind), !cancellingKinds.contains(kind) else { return }
     if installingKinds.contains(kind) { recordDeclined(true, for: kind) }
@@ -222,8 +208,6 @@ final class HarnessAdapterCoordinator {
     !isTerminating && !isOperationActive(for: kind)
   }
 
-  /// 渡された CLI をすべて導入中にしてから、変化を 1 回で知らせる。CLI ごとに知らせると、先の通知による
-  /// 調停が、まだ導入中になっていない CLI を使えないものとして扱う。
   private func startInstalls(
     _ entries: [HarnessRegistryEntry],
     autoExpireErrorOnAvailability: Bool
@@ -255,7 +239,6 @@ final class HarnessAdapterCoordinator {
     onAvailabilityChange?(.init(kinds: kinds, replacedInstallation: replacedInstallation)) ?? []
   }
 
-  /// 利用者が導入しないと決めた CLI の記録を追加・削除する。
   private func recordDeclined(_ isDeclined: Bool, for kind: HarnessAgentKind) {
     AppStatePersistence.update { file in
       var declined = file.declinedHarnessAdapters ?? []
@@ -334,13 +317,11 @@ final class HarnessAdapterCoordinator {
 }
 
 extension HarnessAdapterCoordinator {
-  /// 詳細面からの離脱時に該当 CLI の通知・操作エラーを消費する（遷移側で再描画するため `onMilestoneChange` は発火しない）。
   func consumeResult(for kind: HarnessAgentKind) {
     noticeByKind[kind] = nil
     recordedErrors[kind] = nil
   }
 
-  /// 3 段目からの直接離脱時に、2 段目で表示済みだった結果と一致する項目だけを消費する（`onMilestoneChange` は発火しない）。
   func consumeResultIfMatching(
     for kind: HarnessAgentKind,
     notice: Notice?,
@@ -354,19 +335,16 @@ extension HarnessAdapterCoordinator {
     }
   }
 
-  /// サブパレット離脱時に、一覧・詳細面で表示済みだった Registry 取得エラーと一致する場合だけ消費する（`onMilestoneChange` は発火しない）。
   func consumeRegistryErrorIfMatching(_ error: HarnessAdapterError?) {
     guard let error, registryError == error else { return }
     registryError = nil
   }
 
-  /// カスタムコマンド保存・解除時に該当 CLI の操作エラーを消去する（開中バナーの即時反映のため変更時のみ `onMilestoneChange` を発火する）。
   func clearError(for kind: HarnessAgentKind) {
     guard recordedErrors.removeValue(forKey: kind) != nil else { return }
     onMilestoneChange?()
   }
 
-  /// 描画時の状態検査で自動失効対象の操作エラーを回収する（描画途中の再入を防ぐため `onMilestoneChange` は発火しない）。
   func expireResolvedErrorIfNeeded(for kind: HarnessAgentKind, isAvailable: Bool) {
     guard isAvailable, recordedErrors[kind]?.expiresOnAvailability == true else { return }
     recordedErrors[kind] = nil

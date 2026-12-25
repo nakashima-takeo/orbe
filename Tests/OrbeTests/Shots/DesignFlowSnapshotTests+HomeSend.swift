@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// Home の画面から送って会話の画面へ移る間の姿。動きは時点を止めて撮る。
 extension DesignFlowSnapshotTests {
   func testHomeSend() throws {
     for dark in [true, false] {
@@ -19,7 +18,6 @@ extension DesignFlowSnapshotTests {
     }
   }
 
-  /// 送ると、接続中の会話の画面へ移る Home の画面。
   static func homeSendModel(now: Date?) -> HarnessStreamModel {
     weak var model: HarnessStreamModel?
     let stream = DesignSceneFixtures.harnessDraftModel(

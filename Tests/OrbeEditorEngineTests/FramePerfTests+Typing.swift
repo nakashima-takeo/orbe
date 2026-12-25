@@ -5,11 +5,7 @@ import os
 
 @testable import OrbeEditorEngine
 
-/// 面の打鍵とライブ変換の計測（`FramePerfTests` と同じ場で、`ORBE_EDITOR_PERF=1` のときだけ走る）。
 extension FramePerfTests {
-  /// 打鍵→画面に出たとみなす時刻（本文が入ったコマが出た刻み）が中央値 12.5ms・p95 17ms 以下で、1MB と 200KB で差が
-  /// 無い（打鍵の間隔 100ms と 33ms）。打鍵 1 回の main の仕事（面の編集係と文書。main のスレッドの CPU 時間で、壁時計は
-  /// 参考）は p99 1ms 以下で、1 万字近い長い行の行末で打っても同じ。焦点のある面は、止まっている間は点滅の刻みだけ起きる。
   func testTyping() throws {
     try measureStrokes("typing", Self.type)
     let long = try attach(String(repeating: "a", count: 9_990) + "\nnext\n")
@@ -24,20 +20,12 @@ extension FramePerfTests {
     XCTAssertLessThanOrEqual(Self.quantile(main.cpu, 0.99), 1, "長い行の行末の打鍵 1 回の main の仕事")
   }
 
-  /// ライブ変換の打鍵——未確定が 1 打鍵ごとに 1 字伸びて全体が置き換わり、20 字で確定する、を繰り返す。関門は打鍵と同じ
-  /// （打鍵→present の中央値 12.5ms・p95 17ms、IME の呼び出し 1 回の main のスレッドの CPU 時間 p99 1ms（壁時計は参考）、
-  /// 1MB と 200KB で差が無い）。ここの面は窓に載せないので、main の仕事は IME の呼び出しそのもの（面の編集係と文書）
-  /// だけ——IME が呼び出しの直後に読み返す文字の矩形と点の下の字を含めた main の仕事は、窓に載せた面で
-  /// `EditorTypingPerfTests` の `composition-main` が測る。プロセスで最初の変換（入力の仕組みと文字列の橋渡しの初期化）は
-  /// 数えないので、測る文書を開く前に別の文書で変換する。
   func testComposition() throws {
     let warm = try attach("warm\n")
     for k in 0..<20 { Self.compose(warm.surface, k) }
     try measureStrokes("composition", Self.compose)
   }
 
-  /// カーソル 1 万本（1MB の 4 行ごとの頭）で止まっている間の 1 コマ——点滅の刻みで描くコマの CPU を記録し、1 刻みに収まる
-  /// （目に見えて詰まらない）。描画は見えている行のキャレットだけを引く。
   func testManyCursorsDoNotStallTheBlink() throws {
     let opened = try attach(Self.swiftSource(bytes: 1_000_000))
     let surface = opened.surface
@@ -59,7 +47,6 @@ extension FramePerfTests {
     XCTAssertLessThan(cpu.last ?? 0, HeadlessDriver.period, "1 刻みに収まる")
   }
 
-  /// 200KB・1MB の文書の中ほどで、打鍵の間隔 100ms と 33ms で `stroke` を流して関門にかける。
   private func measureStrokes(
     _ scenario: String, _ stroke: @escaping @MainActor (MetalTextSurface, Int) -> Void
   ) throws {
@@ -77,9 +64,6 @@ extension FramePerfTests {
     }
   }
 
-  /// 面 `opened` の文書の位置 `caret`（省けば中ほどの行の頭から 4 字）にキャレットを置き、打鍵の間隔 100ms と 33ms で
-  /// `stroke` を流して関門（打鍵→present の中央値 12.5ms・p95 17ms、打鍵 1 回の main の仕事 p99 1ms）にかける。
-  /// 打鍵→present の中央値を、`label` に間隔を付けた名前（`1MB 100ms` など）ごとに返す。
   func gateStrokes(
     _ opened: Opened, scenario: String, label: String, caret: Int? = nil,
     stroke: @escaping @MainActor (MetalTextSurface, Int) -> Void
@@ -114,12 +98,10 @@ extension FramePerfTests {
     return medians
   }
 
-  /// 打鍵 `k`——7 打鍵に 1 回は空白、それ以外は字。
   static func type(_ surface: MetalTextSurface, _ k: Int) {
     surface.editor.perform(.insert(k % 7 == 6 ? " " : "x"))
   }
 
-  /// ライブ変換の打鍵 `k`——未確定を 1 字伸ばして全体を置き換え、20 字目で確定する。
   private static func compose(_ surface: MetalTextSurface, _ k: Int) {
     let length = k % 20 + 1
     let reading = String(repeating: "か", count: length)
@@ -132,7 +114,6 @@ extension FramePerfTests {
     }
   }
 
-  /// 焦点のある面は、止まっている間は点滅の刻み（1 秒に 2 回）だけ起きる。焦点が無ければ起きない。
   private func measureBlinkWakes(_ surface: MetalTextSurface) throws {
     waitUntilIdle(surface)
     let before = wakes(surface)
@@ -148,16 +129,12 @@ extension FramePerfTests {
     XCTAssertEqual(unfocused, 0, "焦点の無い面は起きない")
   }
 
-  /// 描画スレッドが面のために起きた回数——刻みの数と、起こされてその場で描いたコマの数の和（その場で描くコマは刻みの外）。
   private func wakes(_ surface: MetalTextSurface) -> Int {
     let id = surface.placed.id
     let drawn = RenderThread.shared.performAndWait { $0.place(id)?.recorder.drawnCount ?? 0 }
     return driver.ticks(id) + drawn
   }
 
-  /// 打鍵を別のスレッドから実時間で main へ流す（時刻は流した時刻）。人の打鍵は表示の刻みと揃わないので、間隔に 1 刻み
-  /// までの揺らぎを足す（揺らぎが無いと、打鍵が刻みに対していつも同じ位相に来て、遅れが位相で決まってしまう）。打鍵 1 回
-  /// ぶんの main の仕事（秒）を、main のスレッドの CPU 時間と壁時計の時間でそれぞれ昇順に返す。
   func typeKeys(
     _ surface: MetalTextSurface, count: Int, interval: Double,
     stroke: @escaping @MainActor (MetalTextSurface, Int) -> Void

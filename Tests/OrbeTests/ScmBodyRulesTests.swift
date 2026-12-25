@@ -2,13 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// Changes の本体の決まり（戻り先・区分を移ったファイルの追従・一覧のファイルの列）。既定の一覧（本体が空のときに出す一覧）と、
-/// 本体の表示に合う左の列の行は、pane のテスト（`SourceControlPaneTests+ChangesDiff`）が、本体に出た一覧と左の列の選択を
-/// 見て守る。
-///
-/// 壊れると何が起きるか。左の列に行の無いファイルの個別から、「一覧」で戻れない。ステージしたファイルの個別が行の無い
-/// ファイルとして扱われ、左の列の選択が外れる。区分に残っているファイルまで追従で開き直す。一覧に別の区分のファイルや別の
-/// 種類の差分が混ざる。
 final class ScmBodyRulesTests: OrbeTestCase {
   private let root = "/repo"
 
@@ -80,7 +73,6 @@ final class ScmBodyRulesTests: OrbeTestCase {
     XCTAssertNil(
       ScmBodyRules.follow(key("a", .workingTree), from: changes(staged: ["a"]), to: staged),
       "前の区分の中身でも「変更」の区分に無かった")
-    // 逆向き（ステージ解除）と両区分（MM）からのステージ追従
     XCTAssertEqual(
       ScmBodyRules.follow(key("a", .staged), from: staged, to: before), key("a", .workingTree),
       "ステージ解除で「変更」へ移れば作業ツリー diff へ追従")

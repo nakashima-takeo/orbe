@@ -5,17 +5,9 @@ import XCTest
 
 @testable import Orbe
 
-/// u6 で追加したハーネス実行エンジン契約——`titleChanged`（DB 同期後・実変化のみ）、
-/// `beginShutdown` / `beginShutdownAll` の同一ターン同期整理、不可逆 `isTerminating`、
-/// 同期 `SIGTERM` 安全網・MCP ソケット閉鎖、`hasActiveOrWaitingWork` 集計を守る。
-///
-/// 壊れると何が起きるか。タイトル通知が欠落または重複発火する。
-/// 閉鎖直後の強制終了で未配信報告や閉鎖記録が失われ、アプリ終了で会話が閉鎖扱いになる。
-/// `.terminateLater` を経ない終了やハンドシェイク取消で ACP 子プロセスと MCP ソケットが残留する。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// 30 秒の自己終了時限を持つ gated SIGTERM ACP スクリプト（任意で MCP ソケットパスと PID も記録）。
   static func makeTimedGatedACPScript(
     named name: String,
     termFlag: String,
@@ -70,7 +62,6 @@ extension HarnessEngineTests {
     return try HarnessTestSupport.makePythonScript(named: name, body: lines.joined(separator: "\n"))
   }
 
-  /// `titleChanged` は DB 同期後に実変化時のみ発火し、初回 `human` / `skill` 自動命名・`updateTitle` を網羅する。
   func testTitleChangedEmitsOnlyOnRealChangeAfterDatabaseFlush() throws {
     let store = HarnessConversationStore.open(pruneOnOpen: false)
     defer { store.close() }
@@ -87,31 +78,26 @@ extension HarnessEngineTests {
       observed.append((next, persisted))
     }
 
-    // 初回 human 配信で自動命名され、通知時点で DB に同期済み。
     hub.submitHuman("設計方針の相談")
     Support.waitForOutcomes(in: hub, atLeast: 1)
     XCTAssertEqual(observed.count, 1)
     XCTAssertEqual(observed[0].title, observed[0].dbTitle)
 
-    // 2 回目配信・同値・空白サニタイズ同値では発火しない。
     hub.submitHuman("追加の質問")
     Support.waitForOutcomes(in: hub, atLeast: 2)
     hub.updateTitle(observed[0].title)
     hub.updateTitle("  \(observed[0].title)  ")
     XCTAssertEqual(observed.count, 1)
 
-    // 実変化する updateTitle は DB 同期後に発火する。
     hub.updateTitle("改題後")
     XCTAssertEqual(observed.count, 2)
     XCTAssertEqual(observed[1].title, "改題後")
     XCTAssertEqual(observed[1].dbTitle, "改題後")
 
-    // closing 中の updateTitle は無視する。
     _ = registry.beginShutdown(conversationId: hub.conversationId)
     hub.updateTitle("終了後")
     XCTAssertEqual(observed.count, 2)
 
-    // 初回 skill 配信でも自動命名が発火する。
     let provider = StubHarnessContextProvider()
     provider.skills["review"] = HarnessSkillDefinition(
       name: "review", directory: TestScratch.caseDir.path, body: "レビューする")
@@ -144,8 +130,6 @@ extension HarnessEngineTests {
     }
   }
 
-  /// `beginShutdown` / `beginShutdownAll` は `await` 前の同一ターンで DB 確定・`.stopping` 遷移を完了し、
-  /// 個別閉鎖のみ閉鎖マークを付ける。`markTerminating()` は不可逆で新規起動と `markClosed` を永続遮断する。
   func testBeginShutdownSyncTurnGuaranteeAndIrreversibleTermination() throws {
     let dir = TestScratch.caseDir
     let allow = dir.appendingPathComponent("allow-exit").path
@@ -167,7 +151,6 @@ extension HarnessEngineTests {
     Support.waitForOutcomes(in: hubA, atLeast: 1)
     Support.waitForOutcomes(in: hubB, atLeast: 1)
 
-    // 1. beginShutdown: 返却直後（同一ターン・子未終了）に isClosing / .stopping / DB closure が確定する。
     let waitA = registry.beginShutdown(
       conversationId: hubA.conversationId,
       closure: HarnessConversationClosure(origin: .gesture, title: "A閉鎖"),
@@ -181,12 +164,10 @@ extension HarnessEngineTests {
     XCTAssertEqual(savedA.closure?.title, "A閉鎖")
     XCTAssertEqual(savedA.workspaceRootPath, "/orig-root", "nil 指定時は既存 workspaceRootPath を保持")
 
-    // 2. beginShutdownAll: 同一ターンで hubB を .stopping にしつつ閉鎖マークは付けない（既 .stopping の A も合流）。
     let waitAll = registry.beginShutdownAll()
     XCTAssertTrue(hubB.isClosing)
     XCTAssertNil(try store.loadConversation(id: hubB.conversationId).closure, "一括終了は閉鎖マーク無し")
 
-    // 3. markTerminating() 後の .stopping 残存中・完了後とも markClosed と openNew を永続遮断する。
     registry.markTerminating()
     _ = registry.beginShutdown(
       conversationId: hubB.conversationId,
@@ -213,8 +194,6 @@ extension HarnessEngineTests {
       "isTerminating 後の beginShutdown は markClosed しない")
   }
 
-  /// 同期 `SIGTERM` 安全網（`forceImmediateShutdownForExit` とハンドシェイク中取消）が
-  /// 子プロセスへ `SIGTERM` を届け MCP ソケットを削除する。
   func testForceImmediateShutdownAndHandshakeCancelDeliverSyncSIGTERMAndCloseMCP() throws {
     let dir = TestScratch.caseDir
     let termLive = dir.appendingPathComponent("term-live").path
@@ -254,7 +233,6 @@ extension HarnessEngineTests {
       .trimmingCharacters(in: .whitespacesAndNewlines)
     XCTAssertTrue(FileManager.default.fileExists(atPath: mcpSocketPath), "前提: MCP ソケット存在")
 
-    // ハンドシェイク中接続を起動して Task.cancel() で同期 SIGTERM を確認。
     let hsTask = Task {
       try await HarnessACPConnection.start(
         HarnessTestSupport.makeOptions(
@@ -269,7 +247,6 @@ extension HarnessEngineTests {
       until: { FileManager.default.fileExists(atPath: termHandshake) },
       "ハンドシェイク中 cancel で SIGTERM が届く")
 
-    // forceImmediateShutdownForExit で同期 SIGTERM + MCP ソケット即時削除 + isTerminating。
     registry.forceImmediateShutdownForExit()
     XCTAssertTrue(registry.isTerminating)
     XCTAssertTrue(hub.isClosing)
@@ -283,8 +260,6 @@ extension HarnessEngineTests {
     XCTAssertTrue(HarnessTestSupport.waitForProcessExit(hsPid))
   }
 
-  /// `hasActiveOrWaitingWork` / `activeOrWaitingConversationCount` が `.starting`・問い合わせ無しの `.working`・
-  /// 問い合わせ待ち・`.idle`・`.stopping` を正しく集計する。
   func testHasActiveOrWaitingWorkTracksStartingWorkingInquiryIdleAndStopping() throws {
     let dir = TestScratch.caseDir
     let initRelease = dir.appendingPathComponent("init-release").path
@@ -365,7 +340,6 @@ extension HarnessEngineTests {
       registry.hasActiveOrWaitingWork(conversationId: hub.conversationId), "中断後は対象外")
   }
 
-  /// `HarnessSessionState.requiresCloseConfirmation` の 10 値分類（稼働・待ち 6 値が true、静止 4 値が false）を守る。
   func testHarnessSessionStateRequiresCloseConfirmationClassification() {
     let required: [HarnessSessionState] = [
       .connecting, .working, .permission, .waitingUser, .waitingParent, .waitingChild,

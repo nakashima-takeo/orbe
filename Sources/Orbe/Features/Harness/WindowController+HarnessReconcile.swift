@@ -1,9 +1,6 @@
 import Foundation
 
-/// ハーネス設定・アダプタ変更後の単一調停口。0 ターン目ドラフトの環境と未解決・未明示項目を最新へそろえ、
-/// アダプタ起因で止まったタブは条件がそろえば 1 回の操作で自動再接続する。
 extension WindowController {
-  /// 戻り値は自動再接続を実際に始めた CLI。
   @MainActor
   @discardableResult
   func reconcileHarnessTabsAfterChange(
@@ -26,7 +23,6 @@ extension WindowController {
     return retriedKinds
   }
 
-  /// 承認ポリシーだけの変更。アダプタ診断は保ったまま（ファイル I/O なし）ドラフトへ反映する。
   @MainActor
   private func refreshDraftSettingsWithoutInspection(
     _ trigger: HarnessSettingsOrAdapterChangeTrigger
@@ -45,8 +41,6 @@ extension WindowController {
     }
   }
 
-  /// フォールバックの判定材料（優先順・温存・使用量・切替条件・アダプタ構成）の変更後、全候補不可で止まった
-  /// 0 ターン目ドラフトの起動時解決をやり直し、起動できるようになったものは失敗を解除する。
   @MainActor
   func refreshFallbackUnavailableHarnessTabs() {
     guard !isTerminatingHarness else { return }
@@ -73,8 +67,6 @@ extension WindowController {
     rescheduleFallbackRecoveryCheck()
   }
 
-  /// 全候補不可で止まったドラフトの最短回復時刻へ再評価を 1 回だけ予約し直す（該当が無ければ予約を取り消す）。
-  /// 結合状態の変化・タブの閉鎖・再評価のたびに呼ぶ。
   @MainActor
   func rescheduleFallbackRecoveryCheck() {
     let scheduler = harnessRuntime.fallbackRecoveryScheduler
@@ -93,7 +85,6 @@ extension WindowController {
     }
   }
 
-  /// 対象 workspace ごとの最新診断（`.fresh` タブを持つ workspace だけを 1 回の `ShellPATH` で調べる）。
   @MainActor
   private func inspectHarnessWorkspaces(
     for trigger: HarnessSettingsOrAdapterChangeTrigger
@@ -111,7 +102,6 @@ extension WindowController {
     return result
   }
 
-  /// 自動再接続の候補（アダプタ設定へ遷移した元のタブと前面タブ）を裁定する。戻り値は再接続を始めた CLI。
   @MainActor
   private func autoRetryHarnessCandidates(
     _ trigger: HarnessSettingsOrAdapterChangeTrigger,
@@ -160,14 +150,10 @@ extension WindowController {
 
   private enum AutoRetryOutcome: Equatable {
     case started(HarnessAgentKind)
-    /// 送信せず失敗を解除してドラフトへ戻した（0 ターン目ドラフトのみ）。
     case returnedToDraft
-    /// 接続を開始できなかった（失敗と入力欄の内容は保つ）。
     case notStarted
   }
 
-  /// 失敗した初回入力が原文のまま出どころ（入力欄・Stash）に残っていれば、その原文で接続をやり直す。書き換え中・
-  /// 変換中・編集中・空・`/model` なら送信せず、失敗を解除してドラフトへ戻すだけにする（書きかけを奪わない）。
   @MainActor
   private func autoRetryFreshTab(
     _ tab: WorkspaceTab,
@@ -196,7 +182,6 @@ extension WindowController {
     return .started(target.kind)
   }
 
-  /// 自動再接続の対象にならなかった `.fresh` タブへ最新環境を反映し、失敗バナーを整合させる。
   @MainActor
   private func refreshFreshHarnessTabs(
     inspections: [ObjectIdentifier: HarnessWorkspaceInspection],
@@ -214,7 +199,6 @@ extension WindowController {
     }
   }
 
-  /// アダプタの導入・コマンド変更で解消し得る初回接続の失敗（単一 CLI のアダプタ失敗と、全候補がアダプタ起因の全候補不可）。
   private static func isAdapterRetryableFailure(_ failure: HarnessConnectFailure) -> Bool {
     switch failure {
     case .adapterNotInstalled, .adapterSetupRequired: true
@@ -223,9 +207,6 @@ extension WindowController {
     }
   }
 
-  /// アダプタの導入・コマンド変更で原因が解消したか。単一 CLI の失敗は、失敗した CLI（CLI なしで送信したときの失敗は、
-  /// 変わった CLI のどれか）が使えるようになったとき、全候補不可は起動時解決で起動できるようになったときに
-  /// 解消とみなす。
   private static func canAutoRetryFreshTab(
     draft: HarnessDraftConfig,
     failure: HarnessConnectFailure,
@@ -243,7 +224,6 @@ extension WindowController {
     }
   }
 
-  /// アダプタ起因で再開に失敗した会話が必要とする CLI。
   static func requiredAdapterKind(
     of saved: HarnessSavedConversation, failure: HarnessConnectFailure
   ) -> HarnessAgentKind? {
@@ -256,7 +236,6 @@ extension WindowController {
   }
 }
 
-/// ハーネスタブの調停を起こす変更（ハーネス設定 6 項目とアダプタの使えるかどうかの変化）。
 enum HarnessSettingsOrAdapterChangeTrigger: Equatable {
   case adapterAvailabilityChanged(Set<HarnessAgentKind>)
   case adapterCommandChanged(kind: HarnessAgentKind, scope: SettingsScope, workspaceId: UUID)
@@ -282,8 +261,6 @@ enum HarnessSettingsOrAdapterChangeTrigger: Equatable {
     }
   }
 
-  /// 全 workspace のアダプタ診断を取り直して自動再接続を裁定する変更か（承認ポリシーはファイル I/O なしで反映し、
-  /// 切替条件は判定材料の変更通知を経て、全候補不可で止まったタブを持つ workspace だけを診断し直す）。
   var reinspectAdapters: Bool {
     switch self {
     case .adapterAvailabilityChanged, .adapterCommandChanged: true
@@ -291,7 +268,6 @@ enum HarnessSettingsOrAdapterChangeTrigger: Equatable {
     }
   }
 
-  /// 使えるかどうかが変わり得る CLI。
   var changedAdapterKinds: Set<HarnessAgentKind> {
     switch self {
     case .adapterAvailabilityChanged(let kinds): kinds

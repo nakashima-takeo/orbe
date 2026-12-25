@@ -5,7 +5,6 @@ private typealias Size = Theme.Layout
 private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
-/// 見出しの戻りボタンとテキストボタンの描画。
 extension DiffHeaderRow {
   mutating func backButton(_ back: DiffHeaderNavigation.Back) {
     switch back {
@@ -22,7 +21,6 @@ extension DiffHeaderRow {
     }
   }
 
-  /// コミット個別の戻りボタン（アイコンなし・`<shortSha>` mono ＋ `" "` ＋ 「一覧」sans）。
   private mutating func commitBackButton(_ shortSha: String) {
     let padX = Size.editorDiffHeaderBackPadX
     let shaFont = Fonts.editorDiffHeaderBackSha
@@ -55,8 +53,6 @@ extension DiffHeaderRow {
     x += width
   }
 
-  /// テキストボタン（エディター面の `EditorTextButton` と同じ形——高さ 22・左右の余白 7・角丸 6・フォントサイズ 11.5。前にアイコン 14 と間隔 5、後ろに
-  /// 間隔 11 とキーキャップ）。ホバーで `surfaceInk` の α .08 の背景と primary の文字色。無効状態は全体を薄め、ヒット領域を置かない。
   mutating func textButton(
     _ control: DiffHeaderControl, _ title: String, glyph: DiffHeaderGlyphs.Set?, keyCap: String?,
     enabled: Bool, padX: CGFloat = Size.editorTextButtonPadX
@@ -116,7 +112,6 @@ extension DiffHeaderRow {
     return width
   }
 
-  /// キーキャップの幅（文字と左右の余白 4。最小 18）。
   private static func keyCapWidth(_ key: String) -> CGFloat {
     max(
       Size.editorKeyCap,

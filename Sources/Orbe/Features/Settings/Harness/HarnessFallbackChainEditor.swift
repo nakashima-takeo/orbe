@@ -1,9 +1,6 @@
 import Observation
 import SwiftUI
 
-/// 優先順 1 本（全体または役割 × グローバルまたはこの workspace）の編集。一覧の行・並べ替え・削除・上書きの
-/// 作成と解除・検索ピッカーでの追加と置換を持つ。
-/// 書き込みは 1 操作ごとに設定 DB へ即時保存する。
 @MainActor
 final class HarnessFallbackChainEditor {
   enum Target: Equatable {
@@ -14,10 +11,8 @@ final class HarnessFallbackChainEditor {
   let target: Target
   let context: HarnessSettingsContext
   let host: SettingsSubpaletteHost
-  /// 切替条件（退避しきい値・従量課金枠）を読む実効設定。
   let conditions: () -> EffectiveSettings
 
-  /// 保存先のスコープ。全体はパレットのスコープに従う。
   var scope: SettingsScope = .global {
     didSet {
       guard scope != oldValue else { return }
@@ -25,11 +20,8 @@ final class HarnessFallbackChainEditor {
       pickerMode = nil
     }
   }
-  /// 開いているピッカー（nil は優先順の一覧）。
   var pickerMode: HarnessFallbackPickerRows.Mode?
-  /// 直前の書き込みの失敗理由（一覧の先頭に出す）。
   var writeError: String?
-  /// 書き込みで設定 DB の破損が分かったとき（呼び出し元が優先順を失敗理由の表示へ切り替える）。
   var onDatabaseBroken: (String) -> Void = { _ in }
 
   var pickerKinds: [HarnessFallbackPickerRows.RowKind] = []
@@ -61,7 +53,6 @@ final class HarnessFallbackChainEditor {
     scope == .global ? .global : .workspace(context.workspaceId)
   }
 
-  /// この保存先に保存された優先順。workspace スコープで未上書きなら nil。
   func storedChain(in config: HarnessConfigSnapshot) -> [HarnessFallbackCandidate]? {
     let fallback = config.fallback
     switch (target, scope) {
@@ -73,7 +64,6 @@ final class HarnessFallbackChainEditor {
     }
   }
 
-  /// 利用枠・温存・優先順・切替条件・モデル候補取得の変化で面を組み直す。`stop()` まで続く。
   func start() {
     guard !isObserving else { return }
     isObserving = true
@@ -103,7 +93,6 @@ final class HarnessFallbackChainEditor {
     }
   }
 
-  /// 優先順の一覧の行（呼び出し元が自分の見出しの後ろへ並べる）。
   func buildList(config: HarnessConfigSnapshot) -> HarnessFallbackPriorityRows.BuildResult {
     let l10n = host.localization
     let catalog = context.modelCatalog(settings: host.effectiveWorkspaceSettings)
@@ -141,7 +130,6 @@ final class HarnessFallbackChainEditor {
         onRemove: { [weak self] index in self?.remove(index) }))
   }
 
-  /// 次の描画で選ぶ一覧の行（1 回だけ返す）。
   func takePendingListRow() -> HarnessFallbackPriorityRows.RowKind? {
     defer { pendingListRow = nil }
     return pendingListRow
@@ -157,7 +145,6 @@ final class HarnessFallbackChainEditor {
     }
   }
 
-  /// `⌥↑` / `⌥↓`。候補行でだけ消費する。
   func moveSelected(_ row: HarnessFallbackPriorityRows.RowKind, up: Bool) -> Bool {
     guard case .candidate(let index) = row else { return false }
     move(index, by: up ? -1 : 1)
@@ -189,7 +176,6 @@ final class HarnessFallbackChainEditor {
     host.requestRebuild(refocus: true)
   }
 
-  /// 現在のグローバル側の優先順をコピーして、この workspace の上書きを作る。
   private func createOverride() {
     let fallback = context.configStore.snapshot().fallback
     let base: [HarnessFallbackCandidate]
@@ -233,7 +219,6 @@ final class HarnessFallbackChainEditor {
     }
   }
 
-  /// 書き込み 1 回。成功なら `row`、失敗なら操作した `origin` を次の描画で選ぶ。再描画は呼び出し側が行う。
   @discardableResult
   private func perform(
     from origin: HarnessFallbackPriorityRows.RowKind,

@@ -4,29 +4,20 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// diff の装備——番号の列（2 列ならもう一方の番号）・記号の列・印の列の有無と番号の列の寸法で決まる行番号の列の配置、行の型の
-/// 地と記号、差し込んだ行の字（出どころの行・出どころの役割の色・空白の点・番号）、区間の始まりの追従。壊れると、旧番号が
-/// 編集でずれる・行の地が行番号の列やスクロールバーの下に掛からない・削除行が素の字で出る・裏から届いた色が削除行に出ない・
-/// 差し込んだ削除行の番号を押して隣の行が選ばれる・diff の版が無い側の面に、存在しない行の番号が出る・折り返した追加の行の
-/// 続きの段に地が出ない・記号と番号が続きの段にも出る。
 @MainActor
 final class SurfaceDiffGearTests: EngineTestCase {
   private let size = CGSize(width: 600, height: 300)
   private let red = NSColor(srgbRed: 0.5, green: 0, blue: 0, alpha: 1)
   private let blue = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
 
-  /// インラインの diff の構成——番号 2 列・記号の列 18・印の列なし・型 0（地・記号）。
   private var inline: SurfacePresentation {
     SurfacePresentation(
       showsMinimap: false, numberColumns: 2, signWidth: 18, showsMarks: false,
       lineStyles: [LineStyle(background: .color(red), sign: "+", signColor: blue)])
   }
 
-  /// 字の色が鍵語（`EngineTestCase.style` の keyword）か。
   private let isKeyword = { (rgb: [Int]) in rgb[2] > 180 && rgb[0] < 120 && rgb[1] > 120 }
 
-  /// 番号の列はどれも最小の幅か最大の番号が収まる幅の広い方で、2 列・記号の列が並び、印の列を持たなければその幅は 0。本文の
-  /// 区画はその右から始まる。
   func testTheGutterLaysOutTwoNumberColumnsAndTheSignColumn() throws {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface
@@ -43,8 +34,6 @@ final class SurfaceDiffGearTests: EngineTestCase {
     XCTAssertEqual(surface.surfaceLayout.column, code, "コードの構成に戻せる")
   }
 
-  /// 区間の始まりは差し込みの境と同じく上の行に付いて動き、もう一方の番号は区間の始まりの絶対値なので、上に行を足しても
-  /// 変わらない。
   func testOtherNumbersStayWhenLinesAreAddedAbove() throws {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface
@@ -63,7 +52,6 @@ final class SurfaceDiffGearTests: EngineTestCase {
     XCTAssertNil(surface.rows.style(ofLine: 5))
   }
 
-  /// 構成が番号の列の最小の幅と右の余白を持てば、見え方の値に代わってそれで列を組む。
   func testThePresentationSetsTheNumberColumnSize() throws {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface
@@ -79,9 +67,6 @@ final class SurfaceDiffGearTests: EngineTestCase {
     XCTAssertEqual(surface.surfaceLayout.column, own * 2 + 18)
   }
 
-  /// 行の型の地は行番号の列の左端から面の右端（縦スクロールバーの列の下）まで塗られ、記号は記号の列に描かれ、字は型に依らず
-  /// 構文の色。差し込んだ行は出どころの行の字を出どころの役割の色で描き、2 列の面の左の列に出どころの行の番号が出る。何も
-  /// 指さない差し込んだ行（詰め物）は地と記号だけ。型の無い行に地と記号は無い。
   func testLineStylesPaintTheWholeRowAndInsertedLinesDrawTheSource() throws {
     let lines = (0..<20).map { "let v\($0) = \($0)" }.joined(separator: "\n") + "\n"
     let opened = try open(lines, size: size)
@@ -132,8 +117,6 @@ final class SurfaceDiffGearTests: EngineTestCase {
     XCTAssertEqual(layout.gutter.other, max(config.gutterWidth, ceil(config.numberWidth(21)) + 16))
   }
 
-  /// 折り返す面で、型のある文書の行（インラインの diff の追加の行）が折り返すと、地は全部の段に出て、記号と番号（行の
-  /// 番号・もう一方の番号）は 1 段目にだけ出る。
   func testAWrappedStyledLineShowsItsGroundOnEverySegmentAndItsGearOnTheFirst() throws {
     let words = (0..<60).map { "w\($0)" }.joined(separator: " ")
     let opened = try open("\(words)\nshort\n", name: "a.txt", size: size)
@@ -163,8 +146,6 @@ final class SurfaceDiffGearTests: EngineTestCase {
     XCTAssertFalse(isRed(shot.rgb(0.5, middle(wrap.segments))), "前提: 型の無い次の行に地は無い")
   }
 
-  /// 文書の行に番号を描かない面は、文書の行の番号の列を空けたまま、差し込んだ行の出どころの番号は描く（diff の版が無い側の
-  /// 面の空の行に、存在しない行の番号を出さない）。
   func testAFaceThatDoesNotNumberItsOwnLinesStillNumbersTheInsertedLines() throws {
     let opened = try open("", size: size)
     let surface = opened.surface
@@ -193,7 +174,6 @@ final class SurfaceDiffGearTests: EngineTestCase {
     XCTAssertTrue(inked(try pixelShot(opened), own, row: 1), "前提: 描く面なら文書の行に番号")
   }
 
-  /// 差し込んだ行の空白にも、文書の行と同じ規則で点が出る。
   func testInsertedLinesShowWhitespaceDots() throws {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface
@@ -213,7 +193,6 @@ final class SurfaceDiffGearTests: EngineTestCase {
       }, "差し込んだ行の空白の点")
   }
 
-  /// 出どころの役割が変わったと知らせると、差し込んだ行が新しい役割の色で描き直される（知らせるまでは前の色のまま）。
   func testSourceRolesRedrawTheInsertedLines() throws {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface
@@ -237,8 +216,6 @@ final class SurfaceDiffGearTests: EngineTestCase {
     XCTAssertTrue(keyword(try pixelShot(opened)), "知らせを受けて出どころの写しを引き直す")
   }
 
-  /// 差し込みの形が同じでも出どころを替えて置き直せば、差し込んだ行は新しい出どころの字と色で描かれる（版が変わって削除行の
-  /// 数が同じでも、古い版の字が残らない）。
   func testReplacingTheSourceRedrawsTheInsertedLines() throws {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface
@@ -263,7 +240,6 @@ final class SurfaceDiffGearTests: EngineTestCase {
     XCTAssertFalse(keyword(try pixelShot(opened)), "新しい出どころの写しで描く")
   }
 
-  /// 差し込んだ行の番号を押しても行は選ばれない（行番号の列での行の選択は文書の行だけ）。
   func testClickingTheNumbersOfAnInsertedLineSelectsNothing() throws {
     let opened = try hosted(rows(20), size: size)
     let surface = opened.surface
@@ -290,7 +266,6 @@ final class SurfaceDiffGearTests: EngineTestCase {
       "文書の行の番号は行を選ぶ")
   }
 
-  /// 番号の列の数が変わって本文の区画の幅が変われば、絵の差し込みに新しい幅で絵を問い直す。
   func testChangingTheColumnsAsksZonesAgain() throws {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface
@@ -302,8 +277,6 @@ final class SurfaceDiffGearTests: EngineTestCase {
     XCTAssertLessThan(zone.widths.last ?? 0, zone.widths.first ?? 0)
   }
 
-  /// 絵の差し込みが無い間に本文の区画の幅が変わっても、後で置いた絵の差し込みは、置いた取引の終わりの幅で問い直される
-  /// （置き換え前の番号の列の幅で問うた絵のまま残らない）。
   func testAZonePlacedAfterAWidthChangeWithoutZonesIsAskedAtTheFinalWidth() throws {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface
@@ -321,8 +294,6 @@ final class SurfaceDiffGearTests: EngineTestCase {
     XCTAssertEqual(zone.widths.last, surface.surfaceLayout.text.width)
   }
 
-  /// 載せる側が描いた絵の高さが変わって並びを組み直しても、文書の行の区間（行の型・もう一方の番号）と行の地と番号の列の
-  /// 幅は残る。
   func testRegrowingAZoneKeepsTheLineSpans() throws {
     let opened = try open(rows(20), size: size)
     let surface = opened.surface

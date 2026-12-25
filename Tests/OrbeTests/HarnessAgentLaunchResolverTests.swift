@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `Agent` の新規起動で `role`・`cli`・`model` の組み合わせから起動先を決める規則。
-///
-/// 壊れると何が起きるか: `cli` や `model` を明示したのに利用枠不足・選択肢外で別の CLI・モデルへ勝手に切り替わる、
-/// 選択肢外のモデル名で外部プロセスを起動して失敗する、`cli` だけ・`model` だけの指定が予期しない CLI で起動する、
-/// 明示指定の子が枠切れで自動引き継ぎされる。
 final class HarnessAgentLaunchResolverTests: OrbeTestCase {
   private typealias Fixture = HarnessFallbackFixtures
 
@@ -47,7 +42,6 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
   private let codexExhausted = Fixture.quota(
     .codex, pools: [Fixture.pool("codex", fiveHour: 100, resetsIn: 1_800)])
 
-  /// `cli` と `model` の両方を指定すると、その組だけを使い、自動引き継ぎを止めた子として起動する。
   func testExplicitCLIAndModelLaunchesOnlyThatTarget() {
     let chain = [Fixture.candidate(.agy, "gemini-3-pro")]
     XCTAssertEqual(
@@ -57,7 +51,6 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
       explicit(.codex, "gpt-5.4"))
   }
 
-  /// 選択肢外の明示モデルは、別のモデルへ切り替えずに対象 CLI の有効な候補を添えて失敗を返す。
   func testExplicitModelOutsideOptionsFailsWithAvailableModels() {
     let options = ["gpt-5.4", "gpt-5.4-mini"]
     XCTAssertEqual(
@@ -65,7 +58,6 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
       .explicitModelInvalid(kind: .codex, requested: "gpt-9", availableModels: options))
   }
 
-  /// 候補が未取得なら取得を求め、取得後も無ければ照合できない失敗として返す（照合せずに起動しない）。
   func testUncachedOptionsRequireProbeAndFailClosedAfterProbe() {
     let explicitRequest = request(cli: .agy, model: "gemini-3-pro")
     XCTAssertEqual(resolve(explicitRequest), .needsModelProbe(kind: .agy))
@@ -77,7 +69,6 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
       explicit(.agy, "gemini-3-pro"))
   }
 
-  /// アダプタが使えない CLI は候補の取得を始める前に失敗を返す。
   func testExplicitTargetWithUnavailableAdapterFailsBeforeProbe() {
     let resolution = resolve(
       request(cli: .agy, model: "gemini-3-pro", policy: Fixture.policy(available: [.claude])))
@@ -87,7 +78,6 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
     XCTAssertFalse(evaluation.isAdapterAvailable)
   }
 
-  /// 明示指定の起動先が利用枠の上限なら、優先順に使える候補があっても切り替えずに失敗を返す。
   func testExplicitTargetAtQuotaLimitDoesNotFallBack() {
     let chain = [Fixture.candidate(.claude, "claude-opus-4-6")]
     let resolution = resolve(
@@ -102,7 +92,6 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
     XCTAssertTrue(evaluation.isThresholdReached)
   }
 
-  /// `cli` だけの指定は、優先順にあるその CLI の先頭のモデル → 直近の手動選択モデル → CLI の既定モデルの順に決める。
   func testCLIOnlyResolvesChainThenLastManualThenDefault() {
     let chain = [
       Fixture.candidate(.claude, "claude-opus-4-6"), Fixture.candidate(.codex, "gpt-5.4"),
@@ -116,7 +105,6 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
       resolve(request(cli: .agy, chain: chain)), explicit(.agy, nil, mode: .fallbackToCurrent))
   }
 
-  /// `cli` だけの指定で決まったモデルが使えなければ、同じ CLI の次のモデルへも切り替えずに失敗を返す。
   func testCLIOnlyDoesNotFallBackWithinSameCLI() {
     let chain = [Fixture.candidate(.codex, "gpt-5.4"), Fixture.candidate(.codex, "gpt-5.4-mini")]
     let resolution = resolve(
@@ -127,7 +115,6 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
     XCTAssertEqual(evaluation.model, "gpt-5.4")
   }
 
-  /// `model` だけの指定は、役割専用の優先順があればその先頭の CLI、無ければ呼び出し元の CLI のモデルとして照合する。
   func testModelOnlyUsesRoleSpecificHeadOrCallerCLI() {
     let globalChain = [Fixture.candidate(.agy, "gemini-3-pro")]
     let roleChain = [Fixture.candidate(.codex, "gpt-5.4-mini")]
@@ -149,7 +136,6 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
       "呼び出し元の CLI の選択肢に無ければ別の CLI を探さない")
   }
 
-  /// 明示指定の起動先も、全候補の定額枠が使えないときの従量課金枠（定額後に使う）で起動できる。
   func testExplicitTargetUsesOverageWhenPlanReached() {
     let codexWithOverage = Fixture.quota(
       .codex, pools: [Fixture.pool("codex", fiveHour: 100, resetsIn: 1_800)],
@@ -163,7 +149,6 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
       explicit(.codex, "gpt-5.4"))
   }
 
-  /// 判定材料が無いときの明示指定は利用枠を評価せず、候補の照合だけで起動する。
   func testExplicitTargetWithoutPolicySkipsQuotaEvaluation() {
     XCTAssertEqual(
       resolve(
@@ -171,7 +156,6 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
       explicit(.codex, "gpt-5.4"))
   }
 
-  /// 選択肢外の拒否理由は有効な候補を上限件数まで並べ、残りは件数と全件の確認方法で示す。
   func testExplicitModelInvalidErrorListsCandidatesUpToLimit() {
     let models = (1...35).map { "m\($0)" }
     let message = HarnessMessages.agentExplicitModelInvalidError(

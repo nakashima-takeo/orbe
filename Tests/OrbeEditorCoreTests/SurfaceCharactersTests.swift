@@ -4,13 +4,8 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 裏の結果が届くまで、変わった字の範囲が編集に付いて動くことと、面が自分の編集でずらした範囲が、文書が同じ編集でずらした
-/// 対から作る範囲と一致すること。壊れると、打つたびに濃い地が字からずれる・日本語の変換の途中で濃い地が未確定文字列の全体へ
-/// 広がり、裏の結果が届くと戻る（ちらつく）・範囲の順が崩れて面が契約の違反で止まる（アプリが落ちる）。
 @MainActor
 final class SurfaceCharactersTests: XCTestCase {
-  /// 編集の例。書き換え前の本文 `base` に対する本文 `text` の、最初の `from` を `to` に替える。`marked` は、裏の結果が届く前の
-  /// 本文の行（`«` と `»` で囲んだ字に地が付く）。
   private struct Case {
     let name: String
     var base = "a\n\n    let limit = 64"
@@ -51,9 +46,6 @@ final class SurfaceCharactersTests: XCTestCase {
       marked: ["let alphabet = «gamma»f(256)"]),
   ]
 
-  /// 濃い地の付いた字の中とすぐ隣で打った字には地が付き、手前を書き換えれば地が字と一緒に動き、離れた上の行の増減では行ごと
-  /// 移る。1 行が割れる・2 行がつながる編集では、残った字（空白を除く）の多い側の行の地だけが、その字に付いて残る。行を消せば
-  /// その行の地も消える。地は、置き換えの前後で変わらない先頭と末尾の字には広がらない。
   func testTheMarksFollowTheCharactersUntilTheResultArrives() throws {
     for item in Self.cases {
       let (document, surface) = try opened(
@@ -66,9 +58,6 @@ final class SurfaceCharactersTests: XCTestCase {
     }
   }
 
-  /// 乱数の編集の束（複数の区間・元の字の一部だけを変える置き換え・本文の丸ごとの差し替え）を、裏の結果が届く前に重ねても
-  /// 字の範囲を持つ行で一致し続け、対と範囲は面に置ける形を保つ。打ち続けている間に遅れて届いた結果を、その後の編集でまとめて
-  /// ずらしても、1 束ずつずらした結果と同じになる。
   func testRandomBatchesMoveTheRangesLikeTheDocumentsPairs() throws {
     var random = SeededGenerator(seed: 0xc4a2)
     var moved = 0
@@ -132,7 +121,6 @@ final class SurfaceCharactersTests: XCTestCase {
       (0..<count).flatMap { _ in pieces[Int.random(in: pieces.indices, using: &random)] })
   }
 
-  /// 途中の何字かを別の字に替えた列。
   private static func tweaked(
     _ units: ContiguousArray<UInt16>, _ random: inout SeededGenerator
   ) -> ContiguousArray<UInt16> {
@@ -144,7 +132,6 @@ final class SurfaceCharactersTests: XCTestCase {
     return result
   }
 
-  /// `text` への編集の束。4 回に 1 回は本文の丸ごとの差し替え。
   private static func batch(_ text: TextRope, _ random: inout SeededGenerator) -> [TextEdit] {
     let edit = { (range: NSRange, random: inout SeededGenerator) in
       TextEdit(
@@ -170,7 +157,6 @@ final class SurfaceCharactersTests: XCTestCase {
 }
 
 extension RowRanges {
-  /// 範囲を持つ行だけ（面に描かれる行）。編集で区間に入った行の対は範囲を持たないので、文書の対だけにあり、面の側には無い。
   var drawn: RowRanges {
     var drawn = RowRanges()
     for entry in entries where !entry.spans.isEmpty { drawn.append(entry.row, spans[entry.spans]) }

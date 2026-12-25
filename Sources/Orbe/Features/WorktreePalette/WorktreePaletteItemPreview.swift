@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// Issue・PR の行の下部プレビュー。見出し（番号とタイトル）と右の補足、本文の先頭 2 行、下の操作欄。操作欄は、↵ で
-/// どのブランチをどう用意するか（`WorktreeBranchPlan`。ベースブランチの並び・開くブランチ・扱えない理由）と、`⌘I` が
-/// 効くときだけ出す「プロンプトに渡す」のチェック。表示だけでクリックは受けない（チェックの切り替えは `⌘I`、
-/// ベースブランチの切り替えは `⇧⇥`）。
 struct WorktreePaletteItemPreview: View {
   @Bindable var model: WorktreePaletteModel
   let item: GitHubOpenItem
@@ -33,7 +29,6 @@ struct WorktreePaletteItemPreview: View {
     }
   }
 
-  /// 本文を、空白をまとめた平文にしたもの。
   private var excerpt: String {
     item.bodyText.split(whereSeparator: \.isWhitespace).joined(separator: " ")
   }
@@ -56,7 +51,6 @@ struct WorktreePaletteItemPreview: View {
     }
   }
 
-  /// 下書きか、レビュー状態。下書きならレビュー状態は出さない。
   @ViewBuilder private func reviewStage(_ pullRequest: GitHubOpenItem.PullRequest) -> some View {
     if pullRequest.isDraft {
       WorktreePaletteTag(text: l10n.string(.worktreePalettePRDraft), tone: .plain)
@@ -70,14 +64,12 @@ struct WorktreePaletteItemPreview: View {
     }
   }
 
-  /// head のリポジトリが一覧のリポジトリと違えば `<owner>:<head>`。
   private func headLabel(_ pullRequest: GitHubOpenItem.PullRequest) -> String {
     guard let head = pullRequest.headRepository, head != model.source.repository?.gitHub.repo
     else { return pullRequest.headRefName }
     return "\(head.owner):\(pullRequest.headRefName)"
   }
 
-  /// 「担当: <担当者>（自分なら「自分」） · <更新の相対日時>」。担当者がいなければ相対日時だけ。
   private var issueMeta: String {
     let login = model.source.repository?.gitHub.login
     let assignees = item.assignees.map {
@@ -89,7 +81,6 @@ struct WorktreePaletteItemPreview: View {
       + " · " + updated
   }
 
-  /// ↵ でどのブランチをどう用意するか（ベースブランチの並び・開くブランチ・扱えない理由）と、右寄せの「プロンプトに渡す」。
   private var controls: some View {
     HStack(spacing: 6) {
       plan
@@ -102,7 +93,6 @@ struct WorktreePaletteItemPreview: View {
     }
   }
 
-  /// 狭い窓では、ベースの並びと開くブランチの言葉が先に縮む（「プロンプトに渡す」は縮めない）。
   @ViewBuilder private var plan: some View {
     switch model.selectedItemPlan {
     case .create?, .pending?, nil:
@@ -128,7 +118,6 @@ struct WorktreePaletteItemPreview: View {
     }
   }
 
-  /// チェックと「#N をプロンプトに渡す」と `⌘I`（表示だけ）。
   private var passToggle: some View {
     let on = model.passesFirstInput
     return HStack(spacing: 5) {
@@ -177,7 +166,6 @@ struct WorktreePaletteItemPreview: View {
 }
 
 extension WorktreeBranchUnavailable {
-  /// 扱えない理由。長い形（下部プレビュー）は、なぜ開けないかを示し、直せるものは直し方も示す。短い形はフッター用。
   func text(_ l10n: LocalizationStore, short: Bool) -> String {
     switch self {
     case .noRemote(let repo):

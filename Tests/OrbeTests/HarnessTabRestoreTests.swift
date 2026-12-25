@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスタブの起動時復元（`holding` 保護・重複 `conversationId` 除去・`activeTab` 写像・休眠維持）と
-/// 選択時 DB 再結合・一意性・生成配置契約を守る。
-///
-/// 壊れると何が起きるか。開きっぱなしの古い会話が起動時回収で消失する。
-/// 同一会話の二重タブ化で片方の閉鎖が稼働中会話を巻き添え停止する。
-/// 未選択ハーネスタブが起動時に無断起床し、あるいはキャッシュ `cwd` 乖離で連・制御 API と実行先が分裂する。
 @MainActor
 final class HarnessTabRestoreTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -79,7 +73,6 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     return url.path
   }
 
-  /// 起動時の 100 件保持上限回収で、`workspaces.json` に載っている古い閉鎖済み会話だけが保護される。
   func testLaunchHoldsPersistedHarnessConversationsAcrossPruneOnOpen() throws {
     let dir = try makeDir("hold")
     let heldId = UUID()
@@ -122,7 +115,6 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     }
   }
 
-  /// 全 workspace 横断で重複する `conversationId`（大小文字混在含む）は 2 個目以降が除去され、`activeTab` と `groups` が整合する。
   func testRestoreDeduplicatesConversationIdsAcrossWorkspacesAndMapsActiveTab() throws {
     let dirA = try makeDir("dedup-a")
     let dirB = try makeDir("dedup-b")
@@ -187,7 +179,6 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     XCTAssertEqual(ws3.selection, .empty, "全タブ除去で .empty になる")
   }
 
-  /// 前面 workspace の隠れ端末タブは自動起床するが、隠れ・背景ハーネスタブは休眠を維持し保存で失われない。
   func testHiddenAndBackgroundHarnessTabsStayDormantWhileHiddenTerminalsMount() throws {
     let dir = try makeDir("dormant")
     let hiddenHarnessId = UUID()
@@ -218,7 +209,6 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     let bgHarness = bg.tabs[0]
 
     XCTAssertEqual(front.dormantAgentCount(), 2, "dormantAgentCount は休眠端末と休眠ハーネスの双方を数える")
-    // 対の確認: 同居する隠れ端末タブは後続 tick で自動起床する。
     pumpMain(until: { hiddenTerminal.activated }, "隠れ端末タブの自動起床")
     nextTurn()
 
@@ -243,7 +233,6 @@ final class HarnessTabRestoreTests: OrbeTestCase {
       .harness(cwd: dir, conversationId: bgHarnessId, explicitTitle: "bg-h"))
   }
 
-  /// 生成・復元口は重複 `conversationId`・範囲外・終了確定後を拒否し、空の前面 WS 選択時のみ即描画する。
   func testOpenAndRestoreHarnessTabEnforceUniquenessAndPlacementRules() throws {
     let dir = try makeDir("place")
     try writeWorkspaces(
@@ -260,7 +249,6 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     let id1 = UUID()
     let id2 = UUID()
     let id3 = UUID()
-    // 背景 WS への新規作成（place 経路）は即時 materialize する。
     let bgOpened = try XCTUnwrap(
       wc.openHarnessTab(workspaceIndex: 1, cwd: dir, conversationId: id1, selects: true))
     let bgTab = try XCTUnwrap(wc.controlResolveTab(bgOpened.tabId))
@@ -268,22 +256,18 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     XCTAssertTrue(wc.store.containsHarnessConversation(id1))
     XCTAssertTrue(wc.store.presentSessionIds.isEmpty, "presentSessionIds にハーネスを含めない")
 
-    // 全 WS 横断の重複・範囲外 index は nil。
     XCTAssertNil(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, conversationId: id1))
     XCTAssertNil(wc.restoreDormantHarnessTab(cwd: dir, conversationId: id1, intoWorkspaceAt: 0))
     XCTAssertNil(wc.openHarnessTab(workspaceIndex: 99, cwd: dir, conversationId: id2))
 
-    // 空の前面 WS へ restoreDormantHarnessTab すると選択されて即 materialize する。
     let firstRef = try XCTUnwrap(
       wc.restoreDormantHarnessTab(cwd: dir, conversationId: id2, intoWorkspaceAt: 0))
     XCTAssertTrue(firstRef.tab.activated, "空の前面 WS の選択になったハーネスは即描画する")
 
-    // 非空の前面 WS へ非選択追加したハーネスは休眠維持。
     let secondRef = try XCTUnwrap(
       wc.restoreDormantHarnessTab(cwd: dir, conversationId: id3, intoWorkspaceAt: 0))
     XCTAssertFalse(secondRef.tab.activated, "非空の前面 WS の非選択ハーネスは休眠維持")
 
-    // 終了確定後は新規生成・復元を拒否する。
     wc.beginTerminationGuard()
     XCTAssertNil(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, conversationId: UUID()))
     XCTAssertNil(wc.restoreDormantHarnessTab(cwd: dir, conversationId: UUID(), intoWorkspaceAt: 0))

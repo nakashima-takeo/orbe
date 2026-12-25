@@ -3,7 +3,6 @@ import OrbeTestSupport
 
 @testable import Orbe
 
-/// 呼び出しを記録し、呼ぶたびに `gates` の先頭で止まり、`outcomes` の結果を返すモデル候補プロバイダ。
 final class StubHarnessModelProbeProvider: HarnessModelProbeProvider, @unchecked Sendable {
   let outcomes = LockedBox<[HarnessAgentKind: HarnessModelProbeOutcome]>([:])
   let gates = LockedBox<[AsyncGate]>([])
@@ -22,15 +21,12 @@ final class StubHarnessModelProbeProvider: HarnessModelProbeProvider, @unchecked
   func signalImmediateStopAll() {}
 }
 
-/// `⌘M` のモデル候補取得と利用枠の積評価の見本。`claude` は現在の親（Opus 週間枠だけ上限）、`codex` は未取得、
-/// `agy` は Gemini 枠と Claude & GPT 枠の 2 プールに分かれるキャッシュ候補。取得の結果は候補一覧へ書き戻す。
 @MainActor
 final class HarnessModelFetchScene {
   let usageStore: HarnessUsageStore
   let probeStore: HarnessModelProbeStore
   let provider = StubHarnessModelProbeProvider()
   let stream: HarnessStreamModel
-  /// 本番の `HarnessRuntime` と同じく、利用枠の変化を判定材料の変更リビジョンへ集約する。
   let policySignals = HarnessFallbackPolicySignals()
   var parentHandoffBlocker: HarnessParentHandoffBlocker?
   private(set) var palette: HarnessModelPaletteModel!
@@ -76,7 +72,6 @@ final class HarnessModelFetchScene {
       localization: LocalizationStore(language: .ja))
   }
 
-  /// `claude` の 5 時間枠を上限到達（残り 42 分）にし、`agy` の Claude & GPT 枠も週間上限にする。
   func exhaustPlans() {
     usageStore.handleSignal(
       .claudeRateLimitReceived(
@@ -103,14 +98,12 @@ final class HarnessModelFetchScene {
       localization: LocalizationStore(language: language))!
   }
 
-  /// 取得を始め、取得中になるまで待って一覧へ反映する。
   func beginFetch(_ kind: HarnessAgentKind, force: Bool) {
     palette.fetchModels(for: kind, force: force)
     pumpMain(until: { self.probeStore.status(for: kind) == .fetching })
     palette.sync()
   }
 
-  /// 止めていた取得を `gate` で再開し、完了まで待って一覧へ反映する。
   func finishFetch(_ kind: HarnessAgentKind, releasing gate: AsyncGate) {
     gate.release()
     pumpMain(until: { self.probeStore.status(for: kind) != .fetching })

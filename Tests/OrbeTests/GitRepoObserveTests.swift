@@ -2,8 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 git 層: `gitDir` の解決と観測（status・index の OID・blob）。壊れると linked worktree で index の変化を
-/// 監視できない、status がユーザー設定で変わる、baseline が別の版になる。
 final class GitRepoObserveTests: OrbeTestCase {
   private var repo: TempGitRepo!
 
@@ -11,7 +9,6 @@ final class GitRepoObserveTests: OrbeTestCase {
     repo = try TempGitRepo()
   }
 
-  /// 本体では `<root>/.git`、linked worktree では `<commonDir>/worktrees/<name>`。綴りは git のまま。
   func testGitDirResolvesForMainAndLinkedWorktrees() throws {
     let main = try repo.open()
     XCTAssertEqual(
@@ -32,9 +29,6 @@ final class GitRepoObserveTests: OrbeTestCase {
     XCTAssertEqual(GitWorktreeRoot.normalizedPath(opened.commonDir), repo.root + "/.git")
   }
 
-  /// status は M / A / 未追跡を相対パスで返す。未追跡は新しいフォルダの中もファイル 1 件ずつで、ディレクトリの形で
-  /// 出るのは未追跡の入れ子のリポジトリだけ（前方一致で引ける）。ユーザーの `status.showUntrackedFiles=no` が
-  /// あっても未追跡は出る。
   func testStatusReflectsTheWorktreeRegardlessOfUserSettings() throws {
     let git = try repo.open()
     XCTAssertTrue(repo.git(["config", "status.showUntrackedFiles", "no"]).isSuccess)
@@ -59,7 +53,6 @@ final class GitRepoObserveTests: OrbeTestCase {
     XCTAssertEqual(status.badge(of: "nested/n.txt"), .untracked)
   }
 
-  /// index から外して作業ツリーに残したファイル（`git rm --cached`）は、ステージ済みの削除と未追跡の両方を持つ。
   func testAFileRemovedOnlyFromTheIndexIsBothAStagedDeletionAndUntracked() throws {
     let git = try repo.open()
     XCTAssertTrue(repo.git(["rm", "-q", "--cached", "a.txt"]).isSuccess)
@@ -70,7 +63,6 @@ final class GitRepoObserveTests: OrbeTestCase {
     XCTAssertEqual(status.badge(of: "a.txt"), .untracked, "ツリーの印は未追跡のまま")
   }
 
-  /// 前の値と比べて読む——同じなら「同じ」、違えば新しい値、git が失敗すれば「失敗」（前の値を変えさせない）。
   func testStatusIsComparedWithThePreviousValue() throws {
     let git = try repo.open()
     let first = try XCTUnwrap(status(git))
@@ -86,8 +78,6 @@ final class GitRepoObserveTests: OrbeTestCase {
     XCTAssertEqual(read(git, comparedTo: second), .failed)
   }
 
-  /// status はブランチを読む——名前・HEAD・upstream と先行/遅れ・rename の元パス。ユーザーの `status.aheadBehind=false`・
-  /// `status.renames=false` でも数と rename は出る。detached・初回コミット前・upstream が消えた（数は不明）を区別する。
   func testStatusReadsTheBranchRegardlessOfUserSettings() throws {
     let git = try repo.open()
     XCTAssertTrue(repo.git(["config", "status.aheadBehind", "false"]).isSuccess)
@@ -125,8 +115,6 @@ final class GitRepoObserveTests: OrbeTestCase {
       GitStatus.Branch(name: "main", commit: nil, upstream: nil))
   }
 
-  /// 観測は index を書き換えない。stat だけ変わったファイル（同じ内容で mtime が違う）を見ても、
-  /// キャッシュの更新で index を書き直さない——ユーザーが作業中のリポジトリを見るだけでロックを取らない。
   func testStatusDoesNotRewriteTheIndex() throws {
     let git = try repo.open()
     let index = repo.root + "/.git/index"
@@ -138,7 +126,6 @@ final class GitRepoObserveTests: OrbeTestCase {
     XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: index)), before)
   }
 
-  /// index の OID は `git add` で変わり、blob はその版の生の中身。index に無い・競合中は引けない。
   func testIndexEntriesAndBlobFollowTheIndex() throws {
     let git = try repo.open()
     let before = try XCTUnwrap(indexEntries(git, ["a.txt", "missing.txt"]))
@@ -158,10 +145,6 @@ final class GitRepoObserveTests: OrbeTestCase {
     XCTAssertNil(blob(git, "0000000000000000000000000000000000000000"), "無い OID は nil")
   }
 
-  /// ファイル名は pathspec として解釈しない——`:` 始まり（magic）・`[` `*`（glob）でもそのファイルの
-  /// OID が引け、`:(` 始まりで git が fatal にならない（fatal だと根の全 baseline が凍る）。環境が
-  /// `GIT_LITERAL_PATHSPECS` を持っていても（`:(literal)` ごと literal にされる）結果は同じ。大文字と小文字の違う綴りは、
-  /// 区別しない規則のときだけ引け、求めた綴りの鍵で返る。
   func testIndexEntriesTakeFileNamesLiterally() throws {
     let git = try repo.open()
     let names = [":colon.txt", ":(x)weird.txt", "brackets[1].txt", "star*.txt", ":^neg.txt"]
@@ -190,8 +173,6 @@ final class GitRepoObserveTests: OrbeTestCase {
       "一致する綴りの結果は、規則に依らない")
   }
 
-  /// サブモジュールの項目は、index・HEAD ともファイルと分けて、gitlink が指すコミットで返す。作業ツリーで取り出している
-  /// コミットは、中のリポジトリの最上位がそのパスのときだけ引ける。
   func testVersionEntriesTellASubmoduleFromAFile() throws {
     try repo.addSubmodule("sub")
     let git = try repo.open()
@@ -208,7 +189,6 @@ final class GitRepoObserveTests: OrbeTestCase {
     XCTAssertNil(submoduleHead(git, "plain"), "親のリポジトリの HEAD を答えない")
   }
 
-  /// HEAD の版は、ディスク上の NFD の綴りで問うても引ける（index と同じ照合）。
   func testHeadEntriesFindANameAskedInNFD() throws {
     let git = try repo.open()
     try repo.write("\u{304C}.txt", "ga\n")
@@ -218,7 +198,6 @@ final class GitRepoObserveTests: OrbeTestCase {
     XCTAssertEqual(try XCTUnwrap(headEntries(git, [nfd])).count, 1)
   }
 
-  /// index の観測は作業ツリーに存在する `git add -N` を通常の空ファイルと区別して `.intentToAdd` で返す。
   func testIndexEntriesDistinguishIntentToAddFromEmptyFile() throws {
     let git = try repo.open()
     try repo.write("ita.txt", "hello\n")
@@ -232,7 +211,6 @@ final class GitRepoObserveTests: OrbeTestCase {
     XCTAssertEqual(first["empty.txt"], .file(emptyOid))
     XCTAssertNotNil(files(first)?["a.txt"])
 
-    // 作業ツリーを空にして `git add` すると同じ空 blob OID でも通常ファイルへ変わる。
     try repo.write("ita.txt", "")
     XCTAssertTrue(repo.git(["add", "ita.txt"]).isSuccess)
     let second = try XCTUnwrap(indexVersions(git, ["ita.txt"]))
@@ -255,7 +233,6 @@ final class GitRepoObserveTests: OrbeTestCase {
     return result
   }
 
-  /// ファイルの項目の OID（サブモジュールは除く）。
   private func headEntries(_ git: GitRepo, _ paths: [String]) -> [String: String]? {
     files(headVersions(git, paths))
   }

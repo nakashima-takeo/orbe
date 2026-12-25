@@ -16,9 +16,6 @@ extension HarnessAdapterPathValidator {
     }
   }
 
-  /// `rootDir` 配下の全シンボリックリンクについて、要素単位の展開追跡（ホップ上限・総ステップ上限・
-  /// 絶対パス/脱出/ぶら下がり拒否）、`realpath(3)` 厳密包含（`ENAMETOOLONG` 時は FD 再検証）、
-  /// および `(st_dev, st_ino)` ベースの 3 色 DFS 閉路検査を行う。
   static func validateSymlinks(
     under rootDir: URL,
     maxHops: Int = defaultMaxSymlinkHops,
@@ -79,7 +76,6 @@ extension HarnessAdapterPathValidator {
     try assertAcyclic(directoryEdges: scan.directoryEdges)
   }
 
-  /// 単一の相対パスについて、要素単位の symlink 追跡と `realpath(3)` 厳密包含を検証して実体パスと `st_mode` を返す。
   static func resolveContainedRegularFile(
     components: [String],
     rootFD: Int32,

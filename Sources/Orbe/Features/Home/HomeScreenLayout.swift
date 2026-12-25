@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Home の画面の縦の並び。上端の知らせと下端の tips の間に、印から CLI の注意書きまでを 1 つのかたまりとして置き、残った
-/// 余白を上下へ決まった割合で配る。
 struct HomeScreenLayout: Layout {
   enum Slot: LayoutValueKey {
     case top
@@ -36,7 +34,6 @@ struct HomeScreenLayout: Layout {
       minY: bounds.minY + height(.top), maxY: bounds.maxY - height(.bottom)
     )
     let middle = height(.middle)
-    // tips が折り返しても、入力カードは動かさない。余白が無くなったときだけ上へ寄せる。
     let share = Theme.Layout.homeTopSpaceShare
     let oneLineTips = Theme.Layout.homeTipsMinHeight + Theme.Layout.homeTipsBottomGap
     let space = bounds.maxY - oneLineTips - area.minY - middle

@@ -6,12 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// エディター面のコード本文での `file://`・`http(s)://` リンク統合（`⌘` ホバープレビュー・実 `MetalTextView`
-/// 経由の `⌘` クリックによる Orbe エディター内オープン／行ジャンプ中央寄せ／不可視文字防御・ワークスペース外／
-/// symlink／読めないファイル・diff 画面遷移・確認／ブロックシートのタイトル／理由／対象欄）を守る。
 extension EditorLinkHoverTests {
-  /// 仮の文書上の `file://` に `⌘` ホバーするとオーバーレイへ届き、実 `MetalTextView` 経由で `⌘` クリックすると
-  /// ホバーが消えて参照元の仮文書を失わずに普通の文書として開き、行指定・CRLF 範囲指定を中央へ送り、超過行は最終行へ丸める。
   func testCodeBodyFileURLCommandHoverAndClickOpensPinnedDocumentAndCentersTargetLines() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let dir = TestScratch.caseDir.appendingPathComponent("ws-jump", isDirectory: true)
@@ -48,7 +43,6 @@ extension EditorLinkHoverTests {
       opened.surface.selectedRange, NSRange(location: opened.text.lineStart(54), length: 0))
     try assertCentered(row: 54, in: opened, context: "#L55")
 
-    // CRLF の \r を含まない行末まで選択し、対象範囲を画面中央へ送る。
     fx.pane.openLink("file://\(target.path)#L25-L27")
     flush(fx.window)
     let rangeStart = opened.text.lineStart(24)
@@ -65,8 +59,6 @@ extension EditorLinkHoverTests {
       opened.surface.selectedRange, NSRange(location: opened.text.lineStart(lastRow), length: 0))
   }
 
-  /// コード本文の不可視・Bidi 文字入り `file://`・`https://` を実 `MetalTextView` 経由で `⌘` クリックしても、
-  /// パーセント符号化ですり抜けずホバーを消して「不可視文字」理由と可視化対象欄のブロックシートを提示する。
   func testCodeBodyCommandClickBlocksInvisibleCharactersWithoutPercentBypass() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let dir = TestScratch.caseDir.appendingPathComponent("ws-unsafe", isDirectory: true)
@@ -107,8 +99,6 @@ extension EditorLinkHoverTests {
     }
   }
 
-  /// symlink 経由でも既存文書と重複せず、ワークスペース外はツリー選択を解除して開き、
-  /// UTF-8 として読めないテキストファイルでは Changes 画面のまま Files へ切り替わらない。
   func testFileURLOutsideWorkspaceSymlinkAndUnreadablePreservesScreen() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let ws = TestScratch.caseDir.appendingPathComponent("ws-root", isDirectory: true)
@@ -137,7 +127,6 @@ extension EditorLinkHoverTests {
     XCTAssertEqual(fx.group.editor.activeURL, outsideFile.resolvingSymlinksInPath())
     XCTAssertNil(fx.pane.tree.selected, "ワークスペース外ではツリー選択を解除する")
 
-    // Changes 画面上で UTF-8 不正ファイルを開こうとしても、画面も今の文書も変わらない。
     let before = fx.group.editor.activeURL
     fx.group.editor.selectScreen(.changes)
     fx.pane.openLink("file://\(invalidUTF8.path)")
@@ -145,8 +134,6 @@ extension EditorLinkHoverTests {
     XCTAssertEqual(fx.group.editor.activeURL, before, "読めないファイルでは今の文書が変わらない")
   }
 
-  /// Changes（diff）画面のコード本文からテキスト `file://` を実 `MetalTextView` 経由で `⌘` クリックすると
-  /// Files 画面へ遷移して普通の文書として開き、行指定へ移動する。
   func testDiffBodyFileURLCommandClickSwitchesToFilesAndOpensDocument() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let repo = try TempGitRepo()
@@ -176,7 +163,6 @@ extension EditorLinkHoverTests {
       opened.surface.selectedRange, NSRange(location: opened.text.lineStart(1), length: 0))
   }
 
-  /// エディター面の確認シートはエディター用タイトルと解決済み実体パス、ブロックシートはブロックタイトル・理由・元文字列を出す。
   func testEditorLinkConfirmAndBlockSheetsPresentEditorTitleReasonAndTarget() throws {
     let dir = TestScratch.caseDir.appendingPathComponent("ws-sheets", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -209,8 +195,6 @@ extension EditorLinkHoverTests {
     XCTAssertEqual(blocked.targetText, malformedRaw, "ブロックシートの対象欄は #L0 を含む元文字列")
   }
 }
-
-// MARK: - Helpers
 
 extension EditorLinkHoverTests {
   struct BarePaneFixture {

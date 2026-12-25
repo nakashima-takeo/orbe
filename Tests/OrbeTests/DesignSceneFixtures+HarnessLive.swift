@@ -2,9 +2,7 @@ import Foundation
 
 @testable import Orbe
 
-/// 浮遊コンポーザーカードのライブ表示・確認待ち展開・パンくず表示の撮影用フィクスチャ。
 extension DesignSceneFixtures {
-  /// ライブ表示の撮影用に、セッション・進行中出力・待ち条件・問い合わせを差し替えた稼働中モデルを作る。
   static func harnessLiveStageModel(
     sessions: [HarnessStreamSessionSummary],
     entriesBySession: [String: [HarnessEntry]]? = nil,
@@ -51,8 +49,6 @@ extension DesignSceneFixtures {
     "Dark / Light 両方の PNG を撮影して差分を確認してください。",
   ]
 
-  /// 表示中セッションがツールを実行中で、予約入力 2 件を伴う稼働中の画面。確定済みの Read は
-  /// 完了済み作業まとめ行へ、実行中ツールはストリーム末尾の進行中 1 行へ表示する。
   static func harnessLiveRunningModel() -> HarnessStreamModel {
     harnessLiveStageModel(
       sessions: [harnessLiveSession("s1", seq: 1, state: .working)],
@@ -91,7 +87,6 @@ extension DesignSceneFixtures {
     ]
   }
 
-  /// 表示中の親が並列子 2 件の完了を待ち、子がそれぞれ別のツールを実行中の画面。
   static func harnessLiveWaitingChildrenModel() -> HarnessStreamModel {
     harnessLiveStageModel(
       sessions: harnessLiveParallelSessions(parentState: .waitingChild),
@@ -129,7 +124,6 @@ extension DesignSceneFixtures {
     ]
   }
 
-  /// 許可要求の確認カードの下に、下書き入りの最小入力欄が残っている画面。
   static func harnessInquiryPermissionExpandedModel() -> HarnessStreamModel {
     let model = makeLiveStreamModel(inquiries: [], hasRunningTurn: true)
     model.composer.updateDraftFromUser("許可後に差分のテストも追加してください")
@@ -138,7 +132,6 @@ extension DesignSceneFixtures {
     return model
   }
 
-  /// 中断した孫セッションを閲覧するパンくず表示の画面。
   static func harnessBreadcrumbStatesModel() -> HarnessStreamModel {
     let entries: [HarnessEntry] = [
       .delivered(items: [
@@ -163,7 +156,6 @@ extension DesignSceneFixtures {
       hasRunningTurn: true)
   }
 
-  /// 会話内に同一役割が重複するパンくず表示の画面（標準幅と 470pt 狭幅の長名省略確認用）。
   static func harnessBreadcrumbDuplicateModel(longRoles: Bool = false) -> HarnessStreamModel {
     let role = longRoles ? "architecture-reviewer-primary" : "reviewer"
     let model = longRoles ? "claude-sonnet-4-6-extended" : "claude-sonnet-4-6"
@@ -213,7 +205,6 @@ extension DesignSceneFixtures {
     ]
   }
 
-  /// 2 ターン目まで着地し、末尾に完了メタ行が付いた会話。
   static func harnessLiveCompletedEntries() -> [HarnessEntry] {
     harnessLiveConversationEntries() + [
       .message(

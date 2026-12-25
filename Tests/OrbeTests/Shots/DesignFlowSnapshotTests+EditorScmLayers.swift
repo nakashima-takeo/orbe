@@ -4,9 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ソース管理パネルの左の列の flow（fixture は `ScmFixtures`）: 変更の行を選ぶ → 別のファイルの行に乗る（ホバーの地と「破棄」）
-/// → 区分の見出しを選ぶ → 見出しの一括操作に乗る → グラフのタブ → 変更のタブへ戻して左の列を幅 190 に狭める。左の列の見た目を
-/// 確かめるので、各手順を dark と light（`_light`）の両方で撮る。
 extension DesignFlowSnapshotTests {
   func testEditorScmLayers() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -71,11 +68,8 @@ extension DesignFlowSnapshotTests {
     }
   }
 
-  /// 最初の手順で押し、以降の手順でも本体に出ている diff のファイル。
   private static let opened = "src/agent/StateHooks.swift"
 
-  /// 行 `id` を描いている行の view にポインタを乗せる（`control` があればそのボタンの上、無ければ行の中央）。行がまだ描かれて
-  /// いなければ false。
   private static func hover(_ id: ScmRowID, _ control: ScmControl?, in pane: EditorPaneView)
     -> Bool
   {
@@ -93,7 +87,6 @@ extension DesignFlowSnapshotTests {
     for view in rows(in: pane) where view.pointer != nil { view.pointer = nil }
   }
 
-  /// 変更の列に載っている行の view。
   private static func rows(in pane: EditorPaneView) -> [ScmRowView] {
     pane.scmList.list.subviews.compactMap { $0 as? ScmRowView }
   }

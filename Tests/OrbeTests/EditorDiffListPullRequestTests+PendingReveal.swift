@@ -5,10 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// PR 概要の一覧の保留中 reveal と PR 非 open 化、および版不一致中のスレッド消失＋`stoppedAligning` 破棄。
 extension EditorDiffListPullRequestTests {
-  /// `alignHeads` 中に一覧外パスを `pendingReveal` に保留した状態で、PR が非 open（`.closed`）化と同時にそのパスが変更ファイルに
-  /// 入っても誤って `reveal`・畳み展開・`revealing` 残留が起きない。
   func testClosingPullRequestDiscardsPendingRevealWhenPathArrivesSimultaneously() throws {
     let env = try makeTwoPullRequestHost()
     defer { env.cleanup() }
@@ -43,8 +40,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertNil(held.diff(of: addedKey), "畳まれた区画の diff が誤って用意されない")
   }
 
-  /// 旧版 diff を表示中で版不一致の間に reveal 待機しているスレッドが `review.threads` から消えつつ `alignHeads` が停止したとき、
-  /// `revealRequest` と `EditorDiffList.revealing` が残留せず破棄される。
   func testDisappearedThreadDiscardsRevealRequestWhenAlignmentStopsAtMismatchedHead() throws {
     let env = try makeTwoPullRequestHost()
     defer { env.cleanup() }

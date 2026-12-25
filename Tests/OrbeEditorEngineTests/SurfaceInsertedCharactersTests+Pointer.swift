@@ -4,16 +4,11 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 差し込んだ字の上の当たりと、IME が問う位置。壊れると、差し込みの後ろの字を押すと差し込みの字数ぶん先の字が選ばれる・消えた字を
-/// ダブルクリックすると無関係な語が選ばれる・URL の途中の消えた字を ⌘クリックすると URL が開く・候補窓が差し込みの幅だけ
-/// 左に出る。
 extension SurfaceInsertedCharactersTests {
-  /// 行 0 の列 3 の前に「XYZXYZ」を差し込んだ「abcdef」の面。
   private func inserted() throws -> Opened {
     try opened("abcdef\n", source: ["XYZXYZ"], inserting(0..<6, ofLine: 0, at: 3..<3, line: 0))
   }
 
-  /// 行 0 の描いた桁 `column`（半角）の点（view の座標）。
   private func spot(_ opened: Opened, column: CGFloat) -> CGPoint {
     let config = opened.surface.config
     return CGPoint(
@@ -27,14 +22,12 @@ extension SurfaceInsertedCharactersTests {
     try mouse(opened, .leftMouseUp, at: at)
   }
 
-  /// 差し込んだ字の上を押すと、左半分なら前、右半分なら後ろにキャレットが立つ。その上に、選べる字は無い。
   func testClickingAnInsertionPlacesTheCaretAtItsNearerEnd() throws {
     let opened = try inserted()
     let surface = opened.surface
     struct Case {
       let column: CGFloat
       let cursor: Cursor
-      /// 点の下の字。
       var character: Int?
     }
     let cases = [
@@ -55,8 +48,6 @@ extension SurfaceInsertedCharactersTests {
     }
   }
 
-  /// 差し込んだ字の上の右クリックは、左のボタンで押したときと同じ所にキャレットを置き、選択の中なら選択を保つ。後ろの字を押しても、
-  /// 差し込みの字数ぶんずれない。
   func testRightClickingAnInsertionPlacesTheCaretLikeALeftClick() throws {
     let opened = try inserted()
     let (surface, host) = (opened.surface, RecordingHost())
@@ -85,8 +76,6 @@ extension SurfaceInsertedCharactersTests {
     }
   }
 
-  /// 差し込んだ字の上のダブルクリックは、1 回押したときと同じ所にキャレットを置くだけで、⌥ なら足すだけ。トリプルクリックは行を、
-  /// 差し込みの隣の字のダブルクリックは語を選ぶ。
   func testDoubleClickingAnInsertionSelectsNothing() throws {
     let opened = try opened(
       "abc def\nnext\n", source: ["XYZXYZ"], inserting(0..<6, ofLine: 0, at: 4..<4, line: 0))
@@ -119,7 +108,6 @@ extension SurfaceInsertedCharactersTests {
       editor.state.cursors.primary.selection, NSRange(location: 4, length: 3), "隣の字の語")
   }
 
-  /// URL の途中の差し込みの上は URL ではなく、その前後は 1 つの URL のまま。
   func testAnInsertionInsideALinkIsNotTheLink() throws {
     let url = "https://example.com/path"
     let opened = try open("a \(url) b\n", name: "a.txt")
@@ -140,7 +128,6 @@ extension SurfaceInsertedCharactersTests {
     XCTAssertNil(hit(29), "後ろの空白")
   }
 
-  /// 未確定は差し込みの後ろから始まり、その矩形と点の下の字も同じ所を答える。未確定の途中に差し込みがあれば、矩形はそれを含む。
   func testTheInputMethodSeesTheMarkedTextBehindTheInsertion() throws {
     let opened = try inserted()
     let window = try XCTUnwrap(opened.surface.placed.view.window)
@@ -173,7 +160,6 @@ extension SurfaceInsertedCharactersTests {
     XCTAssertEqual([1, 5, 9, 10].map(character), [1, NSNotFound, 3, 4])
   }
 
-  /// 折り返しに依らない操作の列を、差し込みの有る面と無い面に送ると、本文・カーソル・undo・コピーする字が同じになる。
   func testOperationsActTheSameWithAndWithoutInsertions() throws {
     let commands: [EditCommand] = [
       .insert("a"), .insert("日本"), .newline(indents: true), .tab, .deleteBackward, .deleteForward,

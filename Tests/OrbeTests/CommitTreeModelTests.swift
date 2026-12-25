@@ -4,9 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 共有コミットツリー（`CommitTreeModel`・`CommitListLayout`・`CommitRowView`）——複数同時展開、クリック・
-/// ダブルクリック規則、`↑↓←→`/`Enter`/`Esc` の操作、`trackedOids`・`panelDidHide`・`setCommits` の整理、
-/// 可変行高、狭幅での描画安全性。
 @MainActor
 final class CommitTreeModelTests: OrbeTestCase {
   struct Fixture {
@@ -21,7 +18,7 @@ final class CommitTreeModelTests: OrbeTestCase {
 
   func makeFixture() throws -> Fixture {
     let repo = try TempGitRepo()
-    let oid1 = repo.head()  // a.txt
+    let oid1 = repo.head()
     try repo.write("b.txt", "b1\nb2\n")
     try repo.write("dir/c.swift", "let x = 1\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
@@ -59,8 +56,6 @@ final class CommitTreeModelTests: OrbeTestCase {
     let opening: ScmPanel.Opening
   }
 
-  /// 複数コミットの同時展開、一覧表示中の再クリックによる折りたたみ、個別表示中の親クリックによる一覧復帰、
-  /// 子ファイル行のみのダブルクリックを検証する。
   func testClickAndDoubleClickRulesAndMultiExpansion() throws {
     let f = try makeFixture()
     var openedCommits: [(String, ScmPanel.Opening)] = []
@@ -76,51 +71,43 @@ final class CommitTreeModelTests: OrbeTestCase {
     }
     f.model.onShowMore = { moreClicks += 1 }
 
-    // 1 つ目のコミットをクリック → 展開＋読み込み＋一覧表示。
     f.model.click(0, in: f.model.layout)
     pumpMain(until: { f.store.detail(oid: f.oid2) != nil }, "oid2 読み込み")
     pumpMain(until: { f.model.layout.index[.file(oid: f.oid2, path: "b.txt")] != nil }, "子行反映")
     XCTAssertTrue(f.model.expanded.contains(f.oid2))
     XCTAssertEqual(openedCommits.count, 1)
 
-    // 2 つ目のコミットをクリック → 両方展開されたまま。
     let oid1Row = try XCTUnwrap(f.model.layout.index[.commit(oid: f.oid1)])
     f.model.click(oid1Row, in: f.model.layout)
     pumpMain(until: { f.store.detail(oid: f.oid1) != nil }, "oid1 読み込み")
     pumpMain(until: { f.model.layout.index[.file(oid: f.oid1, path: "a.txt")] != nil }, "oid1 子行")
     XCTAssertEqual(f.model.expanded, [f.oid2, f.oid1], "他コミットの展開を維持する")
 
-    // 一覧表示中の同じコミット（oid1）を再クリック → 畳むが本体は開き直さない。
     let oid1RowBeforeCollapse = try XCTUnwrap(f.model.layout.index[.commit(oid: f.oid1)])
     f.model.click(oid1RowBeforeCollapse, in: f.model.layout)
     XCTAssertEqual(f.model.expanded, [f.oid2])
     XCTAssertEqual(f.model.selection, .commit(oid: f.oid1))
     XCTAssertEqual(openedCommits.count, 2, "折りたたみ時に onOpenCommit を呼ばない")
 
-    // 親コミット行のダブルクリックは無操作。
     f.model.doubleClick(0, in: f.model.layout)
     XCTAssertEqual(openedCommits.count, 2)
     XCTAssertTrue(openedFiles.isEmpty)
 
-    // 子ファイル行クリック → 個別 (.browse)、ダブルクリック → 個別 (.commit)。
     let fileRow = try XCTUnwrap(f.model.layout.index[.file(oid: f.oid2, path: "b.txt")])
     f.model.click(fileRow, in: f.model.layout)
     f.model.doubleClick(fileRow, in: f.model.layout)
     XCTAssertEqual(openedFiles.map(\.path), ["b.txt", "b.txt"])
     XCTAssertEqual(openedFiles.map(\.opening), [.browse, .commit])
 
-    // 個別表示中に親コミット（oid2）をクリック → 畳まずに一覧表示へ戻る。
     f.model.click(0, in: f.model.layout)
     XCTAssertTrue(f.model.expanded.contains(f.oid2), "個別表示中の親クリックは畳まない")
     XCTAssertEqual(openedCommits.last?.0, f.oid2)
 
-    // 「さらに表示」クリック。
     let moreRow = f.model.layout.items.count - 1
     f.model.click(moreRow, in: f.model.layout)
     XCTAssertEqual(moreClicks, 1)
   }
 
-  /// `↑↓←→`/`Enter`/`Esc` の移動・開閉・子注記およびさらに表示のスキップ・リピート無視を検証する。
   func testKeyboardNavigationAndExpansion() throws {
     let f = try makeFixture()
     f.model.navigation.delay.schedule = { _, fire in fire() }
@@ -129,49 +116,39 @@ final class CommitTreeModelTests: OrbeTestCase {
     f.model.onOpenCommit = { openedCommits.append(($0, $1)) }
     f.model.onOpenFile = { openedFiles.append(OpenedFile(oid: $0, path: $1.path, opening: $2)) }
 
-    // 未選択から ↓ で先頭を選択し、自動展開せずに本体を開く。
     f.model.moveSelection(by: 1, isRepeat: false, in: f.model.layout)
     XCTAssertEqual(f.model.selection, .commit(oid: f.oid2))
     XCTAssertTrue(f.model.expanded.isEmpty, "↑↓ は自動展開しない")
     XCTAssertEqual(openedCommits.count, 1)
 
-    // → で未展開コミットを展開（選択はコミット行のまま）。
     f.model.moveRight(isRepeat: false, in: f.model.layout)
     XCTAssertEqual(f.model.expanded, [f.oid2])
     XCTAssertEqual(f.model.selection, .commit(oid: f.oid2))
     pumpMain(until: { f.model.layout.index[.file(oid: f.oid2, path: "b.txt")] != nil }, "子ファイル展開")
 
-    // 展開済みで → を押すと最初の子ファイルへ移動。
     f.model.moveRight(isRepeat: false, in: f.model.layout)
     XCTAssertEqual(f.model.selection, .file(oid: f.oid2, path: "b.txt"))
 
-    // 子ファイルで → は無操作。
     f.model.moveRight(isRepeat: false, in: f.model.layout)
     XCTAssertEqual(f.model.selection, .file(oid: f.oid2, path: "b.txt"))
 
-    // Enter で子ファイルを .commit で開く。
     f.model.activateSelection()
     XCTAssertEqual(openedFiles.last?.path, "b.txt")
     XCTAssertEqual(openedFiles.last?.opening, .commit)
 
-    // 子ファイル選択中に親を畳むと選択が親コミットへ戻る。
     f.model.collapse(f.oid2)
     XCTAssertEqual(f.model.selection, .commit(oid: f.oid2))
 
-    // reveal(.file) は閉じていた親を展開して子ファイルを選ぶ。
     XCTAssertTrue(f.model.reveal(.file(oid: f.oid2, path: "dir/c.swift")))
     XCTAssertTrue(f.model.expanded.contains(f.oid2))
     XCTAssertEqual(f.model.selection, .file(oid: f.oid2, path: "dir/c.swift"))
 
-    // 子ファイルで ← を押すと親コミットへ戻る。
     f.model.moveLeft(isRepeat: false)
     XCTAssertEqual(f.model.selection, .commit(oid: f.oid2))
 
-    // 展開済みコミットで ← を押すと畳む。
     f.model.moveLeft(isRepeat: false)
     XCTAssertTrue(f.model.expanded.isEmpty)
 
-    // 空コミット展開時は子注記が出ても ↑↓ で子注記と「さらに表示」を飛ばし末尾で止まる。
     f.model.expand(f.emptyOid)
     pumpMain(
       until: { f.model.layout.items.contains(.childNote(oid: f.emptyOid, kind: .empty)) },
@@ -186,15 +163,12 @@ final class CommitTreeModelTests: OrbeTestCase {
     f.model.moveSelection(by: -1, isRepeat: false, in: f.model.layout)
     XCTAssertEqual(f.model.selection, .commit(oid: f.oid1), "↑ でも選択可能行へ戻る")
 
-    // Esc のキーリピートは無視、単発で選択解除。
     f.model.escape(isRepeat: true)
     XCTAssertEqual(f.model.selection, .commit(oid: f.oid1))
     f.model.escape(isRepeat: false)
     XCTAssertNil(f.model.selection)
   }
 
-  /// `↑↓` 長押し（キーリピート）では押し始めと離して窓が閉じた最後の行だけを開き、
-  /// 焦点喪失・非表示・Esc で待っている開きを破棄する。
   func testArrowHoldThrottlesOpeningAndDropsWhenAttentionLeaves() throws {
     let f = try makeFixture()
     var fireWindow: (() -> Void)?
@@ -235,7 +209,6 @@ final class CommitTreeModelTests: OrbeTestCase {
     }
   }
 
-  /// `trackedOids`・`panelDidHide`・`setCommits` の消えた OID 整理・可変行高・狭幅描画を検証する。
   func testTrackedOidsPruningHeightsAndNarrowDrawing() throws {
     let f = try makeFixture()
     XCTAssertTrue(f.model.hasSelectableRows)
@@ -257,7 +230,6 @@ final class CommitTreeModelTests: OrbeTestCase {
     XCTAssertLessThan(
       f.model.layout.heights[emptyRow + 1], f.model.layout.heights[emptyRow], "子注記はコミット行より低い")
 
-    // 全行種別（未 push・push 済み中抜き・local/remote ref・.file・.childNote(.empty)・.more）が揃った状態で狭幅描画する。
     let allItems = f.model.layout.items
     XCTAssertTrue(
       allItems.contains {
@@ -288,14 +260,12 @@ final class CommitTreeModelTests: OrbeTestCase {
       }
     }
 
-    // panelDidHide で焦点と焦点要求を落とす。
     f.model.requestFocus()
     f.model.focusDidChange(true)
     f.model.panelDidHide()
     XCTAssertFalse(f.model.isFocused)
     XCTAssertFalse(f.model.wantsFocus)
 
-    // 一覧更新で消えた OID は expanded / selection / activeDisplay から落ちる。
     f.model.select(.commit(oid: f.emptyOid))
     f.model.setCommits([f.commits[0]], hasMore: false)
     XCTAssertEqual(f.model.expanded, [f.oid2])

@@ -5,28 +5,20 @@ import XCTest
 
 @testable import Orbe
 
-/// 整形表示が、文書を信頼しない入力として扱うこと——書かれた HTML の作り直し・外部への接続・画像の範囲。
-///
-/// 壊れると何が起きるか。人からもらった Markdown を開いただけで、書かれたスクリプトが動く。開いたことや手元のファイルの中身が、
-/// 知らないサーバーへ伝わる。作業ツリーの外の画像が、文書の中に出る。
 @MainActor
 final class RenderedSafetyTests: OrbeTestCase {
-  // MARK: - 書かれた HTML
 
-  /// 面に在ってはならない要素（スクリプト・フレーム・埋め込み・CSS・入力部品）。
   private static let forbiddenElements = [
     "script", "noscript", "template", "iframe", "frame", "frameset", "object", "embed", "applet",
     "video", "audio", "track", "canvas", "svg", "math", "style", "link", "meta", "base", "form",
     "button", "select", "option", "textarea",
   ]
 
-  /// 面に在ってはならない属性（`on…` のほか）。WebKit が自分で開ける行き先・CSS・ページの名前空間に入るもの。
   private static let forbiddenAttributes = [
     "style", "href", "xlink:href", "id", "name", "srcdoc", "action", "formaction", "background",
     "ping", "target", "data", "poster",
   ]
 
-  /// 動いたら、ページの根に印を付けるスクリプト。
   private static let mark = "document.documentElement.setAttribute('data-ran','1')"
 
   private static let hostile = """
@@ -72,7 +64,6 @@ final class RenderedSafetyTests: OrbeTestCase {
     <math><mtext><table><mglyph><style><!--</style><img title="--&gt;&lt;img src=1 onerror=\(mark)&gt;">
     """
 
-  /// 面に在ってはならない要素と属性を挙げる。
   private static let leftovers = """
     const found = [];
     for (const element of document.body.querySelectorAll("*")) {
@@ -94,7 +85,6 @@ final class RenderedSafetyTests: OrbeTestCase {
     """
 
   func testDocumentHTMLLeavesNothingThatRunsLoadsOrNavigates() throws {
-    // 読めない画像は代替テキストに替わり、`picture` ごと無くなるので、本物の画像を置く。
     for name in ["a.png", "c.png"] { try pngImage(side: 2).write(to: try caseFile(name, "")) }
     let hosted = try hostRendered()
     hosted.window.appearance = NSAppearance(named: .darkAqua)
@@ -125,7 +115,6 @@ final class RenderedSafetyTests: OrbeTestCase {
     XCTAssertEqual(layout as? [String], ["center", "240"], "寄せと幅は効く")
   }
 
-  /// 閉じていないタグや引用符の後ろの本文は消えない。タグの名前を囲みなしで書いた技術文書が、そこで終わって見えないように。
   func testTextAfterAnUnclosedTagStaysVisible() throws {
     let hosted = try hostRendered()
     let following = "# 後ろの見出し\n\n後ろの段落\n"
@@ -137,7 +126,6 @@ final class RenderedSafetyTests: OrbeTestCase {
     let picture = "<picture>\n\(image)\n\n\(following)\n\(image)\n"
     let pictures = [picture, "<p>\n\(picture)</p>\n", "<div>\n\(picture)</div>\n"]
     for (index, text) in (openings.map { "\($0)\n\n\(following)" } + pictures).enumerated() {
-      // この文書は開いたものとして数えないので、外部の画像は枠になる。
       try hosted.session.open(try caseFile("\(index).md", text), as: .pinned)
       hosted.waitShown()
       let isVisible = try hosted.view.run(
@@ -151,7 +139,6 @@ final class RenderedSafetyTests: OrbeTestCase {
     }
   }
 
-  /// コードの囲みを付けずに書いた要素の名前は、閉じタグを持たない要素でも、書かれた字で読める。チェックリストの箱は箱のまま。
   func testTagNamesWrittenAsProseStayReadable() throws {
     let hosted = try hostRendered()
     let prose = "List<object> の <base> に、<input> と <meta> を足す"
@@ -163,18 +150,6 @@ final class RenderedSafetyTests: OrbeTestCase {
       "チェックリストの箱と、書かれた箱")
   }
 
-  // MARK: - 外部への接続
-
-  /// 作り直しをすり抜けた要素が面に在っても、つなぐ先は `https` の画像だけで、書かれたスクリプトは動かず、別のページへ移らない。
-  ///
-  /// 守りが 1 つだけ失われても落ちるように、それぞれだけが止めるものを確かめる。読み込みの規則は `preconnect`、CSP は文書の
-  /// CSS と `<base>`、スクリプトの停止は `<noscript>` の中身、移動の拒否は殻のページ自身への移動。
-  ///
-  /// 接続が無いことは、動画と音声の読み込みが終わり、後から置いた画像の接続が 2 回届いた時点で確かめる。先に置いた要素の接続が
-  /// それより前に届くことが前提。並べる要素・規則・CSP のどれかを変えたら、種類ごとに、規則と CSP の両方を外すと接続がこの時点
-  /// までに届くことと、付けたままでは届かないことを確かめ直す。
-  /// 別のページへの移動（`<meta http-equiv="refresh">` とフォームの送信）は、この時点より後に接続するので並べない。
-  /// `https` のリンクは押さない。WebKit は押された行き先へ先に接続し、それは規則でも CSP でも止まらない。
   func testOnlySecureImagesReachAServerEvenIfTheRebuildIsBypassed() throws {
     let images = try ConnectionCounter()
     let others = try ConnectionCounter()
@@ -206,14 +181,12 @@ final class RenderedSafetyTests: OrbeTestCase {
       state["base"] as? String, RenderedPage.url.absoluteString, "相対の行き先の基準は替わらない")
     XCTAssertEqual(state["isStyled"] as? Bool, false, "文書の CSS は効かない")
 
-    // 殻のページへの移動は規則も CSP も通すので、止めるのは移動の拒否だけ。移ると殻が読み直され、本文が消える。
     let web = try XCTUnwrap(hosted.view.responder as? WKWebView)
     web.load(URLRequest(url: RenderedPage.url))
     pumpMain(until: { !web.isLoading }, "移動の要求が終わる")
     XCTAssertTrue(try hosted.view.text().contains("本文"), "別のページへ移らない")
   }
 
-  /// 作り直しを通さずに、外部へつなぐ要素と、書かれたスクリプト・CSS・`<base>` を面に置くスクリプト。
   private static let bypass = """
     const html = `
       <img src="http://${other}/a.png">
@@ -238,10 +211,6 @@ final class RenderedSafetyTests: OrbeTestCase {
     document.querySelector("body > a").click();
     """
 
-  /// SVG は画像として描くので、中の画像を読み込まない。ページの守りは `https` の画像を通すので、これを止めているのは描き方だけ。
-  ///
-  /// 接続が無いことは、後から置いた画像の接続が 2 回届いた時点で確かめる。SVG の描き方を変えたら、画像ではなくページに直接置いて描くと
-  /// 接続がこの時点までに届くことを、確かめ直す。
   func testAnSvgLoadsNothingItRefersTo() throws {
     let server = try ConnectionCounter()
     let svg = """
@@ -258,10 +227,6 @@ final class RenderedSafetyTests: OrbeTestCase {
     pumpMain(until: { server.connections > 0 }, "対照の確認: ページに直接置いた SVG の画像の接続が届く")
   }
 
-  // MARK: - 画像
-
-  /// 出る画像は、実体が文書の属する作業ツリーの中に在るものだけ。ほかは代替テキストになり、代替テキストが無ければファイル名に
-  /// なる。`<image>` は、HTML の決まりどおり `<img>` と同じに扱う。
   func testOnlyImagesInsideTheWorktreeAreShown() throws {
     let repo = try TempGitRepo(name: "rendered")
     let picture = try pngImage(side: 2)
@@ -321,8 +286,6 @@ final class RenderedSafetyTests: OrbeTestCase {
     XCTAssertEqual(Set(alternatives), Set(hidden.keys).union(unnamed.keys))
   }
 
-  /// 代替テキストもファイル名も無い画像は、欠けていることが分かるように行き先を出す（`data:` は種類まで）。行き先の無い `img` は
-  /// 何も出さない。
   func testAnImageWithoutAnyNameShowsItsDestination() throws {
     let hosted = try hostRendered()
     try hosted.show(

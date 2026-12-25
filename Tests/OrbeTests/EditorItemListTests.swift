@@ -5,16 +5,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 一覧の器——載せる側の中身と口だけで動く器そのもの。↑↓ は見出しを飛ばして端で止まり、↵・→・←・esc は載せる側の口と
-/// 詳細の出入りに当たる。中身が替わっても選択は同一性で保ち、無くなれば同じ位置の行へ移る。閉じ方ごとにフォーカスを本体へ
-/// 戻すかが決まる。行が数万でも、開く操作と ↑↓ で引く行は見えている行だけ。
-///
-/// 壊れると何が起きるか。↑↓ が見出しに止まって ↵ が効かない。× で行が消えるたびに選択が先頭へ跳ぶ。esc で閉じた後に
-/// 打鍵がどこにも届かない。端末をクリックして一覧を閉じると、エディターがフォーカスを奪い返す。数万行の変更ファイルの一覧を
-/// 開くたびに全行を組んで止まる。
 @MainActor
 final class EditorItemListTests: OrbeTestCase {
-  /// 偽物の行の組。行 `i` は、`headings` に含まれれば見出し、それ以外はファイルの行（同一性は番号）。引いた行の数を数える。
   final class Rows: EditorItemListRows {
     let count: Int
     let headings: Set<Int>
@@ -41,7 +33,6 @@ final class EditorItemListTests: OrbeTestCase {
     }
   }
 
-  /// 偽物の載せる側。詳細は「詳細の見出し」と操作の行 2 つ（同一性は文字列）。受けた口を記録する。
   final class Owner: EditorItemListOwner {
     var rows: Rows
     var initial: AnyHashable?
@@ -89,7 +80,6 @@ final class EditorItemListTests: OrbeTestCase {
     var itemList: EditorItemList { pane.itemList }
   }
 
-  /// 文書を 1 つ開いた面を窓に載せ、本文にフォーカスを置く。タブは返す値が持つ（テストの終わりまで持つ）。
   func host() throws -> Hosted {
     let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
@@ -103,10 +93,6 @@ final class EditorItemListTests: OrbeTestCase {
     hosted.itemList.perform(action)
   }
 
-  // MARK: - 開く・キー
-
-  /// 開くと行の列がフォーカスを持ち、開いたときに選ぶ行が選ばれる。↑↓ は見出しを飛ばし、端で止まる。↵ は選んでいる行を
-  /// 載せる側へ渡し、「閉じる」なら閉じて本文へフォーカスが戻る。
   func testKeysMoveAmongSelectableRowsAndEnterCommits() throws {
     let hosted = try host()
     let owner = Owner(rows: Rows(count: 5, headings: [0, 3]))
@@ -133,8 +119,6 @@ final class EditorItemListTests: OrbeTestCase {
     XCTAssertTrue(hosted.pane.itemListHost.isHidden)
   }
 
-  /// → で選んでいる行の詳細に入り、詳細の開いたときに選ぶ行が選ばれる。← で一覧へ戻り、詳細に入っていた行が選ばれる。
-  /// 載せる側が「一覧へ戻る」と答えても戻る。詳細を作れない行では → は何もしない。
   func testRightEntersTheDetailAndLeftOrBackReturns() throws {
     let hosted = try host()
     let owner = Owner(rows: Rows(count: 6))
@@ -162,10 +146,6 @@ final class EditorItemListTests: OrbeTestCase {
     XCTAssertNil(hosted.itemList.detail, "詳細を作れなければ入らない")
   }
 
-  // MARK: - 中身の差し替え
-
-  /// 中身が替わっても選択は同一性で保ち、選んでいた行が無くなれば同じ位置の選べる行へ移る。詳細に入っている間に、その行の
-  /// 詳細を作れなくなれば一覧へ戻る。行の数が変われば器の高さが行の数に合う。
   func testTheSelectionSurvivesContentChanges() throws {
     let hosted = try host()
     let owner = Owner(rows: Rows(count: 6))
@@ -193,7 +173,6 @@ final class EditorItemListTests: OrbeTestCase {
     XCTAssertEqual(hosted.itemList.selection, AnyHashable(4))
   }
 
-  /// 行が 0 件の一覧は開かず、開いている間に 0 件へ変わったら閉じる。
   func testAnEmptyItemListDoesNotOpenAndClosesWhenEmptied() throws {
     let hosted = try host()
     let owner = Owner(rows: Rows(count: 0), initial: nil)
@@ -210,9 +189,6 @@ final class EditorItemListTests: OrbeTestCase {
     XCTAssertFalse(hosted.itemList.isOpen, "開いている間に 0 行になったら閉じる")
   }
 
-  // MARK: - 閉じ方とフォーカス
-
-  /// esc は閉じて本文へフォーカスを戻す。フォーカスが一覧の外へ移って閉じたときは、移った先から動かさない。
   func testEscapeReturnsTheFocusAndLeavingKeepsItWhereItWent() throws {
     let hosted = try host()
     hosted.itemList.open(Owner(rows: Rows(count: 4)))
@@ -231,7 +207,6 @@ final class EditorItemListTests: OrbeTestCase {
     XCTAssertTrue(hosted.itemList.list.isHidden, "行の列は次のターンに隠れる")
   }
 
-  /// 一覧の外の押下は閉じて本文へフォーカスを戻す。一覧の上の押下と、⌥ で透かしている間の押下では閉じない。
   func testAPressOutsideClosesUnlessItIsOnTheListOrWhilePeeking() throws {
     let hosted = try host()
     hosted.itemList.open(Owner(rows: Rows(count: 4)))
@@ -251,8 +226,6 @@ final class EditorItemListTests: OrbeTestCase {
     XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.placeView)
   }
 
-  /// 上バーの項目ボタン座標の押下はボタン自身が露出していれば閉じないが、前面オーバーレイが重なっているときは
-  /// `hitTest` により `.outsidePress` で閉じて本文へ焦点を戻す。
   func testAPressOnItemButtonCoveredByOverlayClosesTheItemList() throws {
     let hosted = try host()
     let pane = hosted.pane
@@ -273,9 +246,6 @@ final class EditorItemListTests: OrbeTestCase {
     XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.placeView)
   }
 
-  // MARK: - 性能
-
-  /// 行が数万でも、開く操作と ↑↓ で引く行の数は、見えている行の数で決まる（行が百倍でも、引く行の数は変わらない）。
   func testOpeningAndMovingReadOnlyTheVisibleRows() throws {
     let hosted = try host()
     func reads(_ count: Int) -> (open: Int, move: Int) {

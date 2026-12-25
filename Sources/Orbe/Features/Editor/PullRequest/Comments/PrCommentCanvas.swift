@@ -1,13 +1,9 @@
 import AppKit
 import OrbeEditorCore
 
-/// スレッドの絵の層を積む。描き直しのたびに組む要素（頭・メタの行・欄のブロック・帯。座標は絵の差し込みの左上から）は
-/// 本文の層の間ごとに 1 つの層にまとめ、コメントの本文は組んだ本文の層をそのまま置く——箱の重ね順（層の順）は要素を積んだ
-/// 順のまま。
 @MainActor
 struct PrCommentCanvas {
   let state: PrCommentPicture.State
-  /// 今の層に積んでいる要素。
   var elements: [ZoneElement] = []
   private var layers: [(origin: CGPoint, layer: ZoneLayer)] = []
   private var links: [String: [Int: URL]] = [:]
@@ -16,7 +12,6 @@ struct PrCommentCanvas {
     self.state = state
   }
 
-  /// 選べない字の行。
   mutating func label(_ string: String, font: NSFont, color: NSColor, x: CGFloat, baseline: CGFloat)
   {
     guard !string.isEmpty else { return }
@@ -31,27 +26,22 @@ struct PrCommentCanvas {
     elements.append(.button(ZoneButton(id: control, frame: frame)))
   }
 
-  /// 押せる姿なら `color`、押せない姿なら薄めた色。
   func enabled(_ color: NSColor, _ enabled: Bool) -> NSColor {
     enabled ? color : EditorStyle.scaledAlpha(color, Theme.Opacity.disabled)
   }
 
-  /// コメント `comment` の組んだ本文の層を、左上 `origin` に置く（それまでに積んだ要素は 1 つの層にして閉じる）。
   mutating func place(_ body: PrCommentBody, comment: String, at origin: CGPoint) {
     close()
     layers.append((origin, body.layer))
     links[comment] = body.links
   }
 
-  /// 積んでいる要素を 1 つの層にして閉じる。
   private mutating func close() {
     guard !elements.isEmpty else { return }
     layers.append((.zero, ZoneLayer(elements: elements)))
     elements = []
   }
 
-  /// 箱（地・枠・影）と、`headLine` なら頭の下縁の線を下に敷き、絵にする。`bottom` は箱の下端。強調している間は、箱の外側に
-  /// 輪を足し、枠を内側の強調の枠に、影を強調の影に替える。
   mutating func finish(_ frame: CGRect, bottom: CGFloat, headLine: Bool)
     -> PrCommentPicture.Composed
   {

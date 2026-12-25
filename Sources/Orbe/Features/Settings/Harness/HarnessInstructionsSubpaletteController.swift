@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 「ローカル指示」サブパレットのコントローラ。
 @MainActor
 final class HarnessInstructionsSubpaletteController: SettingsSubpaletteController {
   let id: SettingsSubpaletteID = .harnessInstructions

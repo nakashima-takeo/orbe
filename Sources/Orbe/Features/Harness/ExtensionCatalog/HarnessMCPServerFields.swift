@@ -1,6 +1,5 @@
 import Foundation
 
-/// `mcp.json` のサーバー定義 1 件の項目検証（ファイルシステムに触れない部分）。
 enum HarnessMCPServerFields {
   enum Parsed<Value> {
     case valid(Value)
@@ -18,10 +17,8 @@ enum HarnessMCPServerFields {
 
   private static let stdioKeys: Set<String> = ["type", "command", "args", "env", "extensions"]
   private static let httpKeys: Set<String> = ["type", "url", "headers", "extensions"]
-  /// RFC 9110 `tchar` の記号部分。
   private static let headerSymbols = Set("!#$%&'*+-.^_`|~".utf8)
 
-  /// `command` は未解決のまま返す。`args` 各要素と `env` 各値の `${PLUGIN_ROOT}` は `pluginRoot` へ置換する。
   static func stdio(_ object: [String: HarnessJSONValue], pluginRoot: String) -> Parsed<Stdio> {
     var diagnostics = unknownKeyDiagnostics(object, allowed: stdioKeys)
     var command: String?
@@ -49,7 +46,6 @@ enum HarnessMCPServerFields {
     return .valid(Stdio(command: command, args: args, env: env))
   }
 
-  /// `url`・`headers` の値には `${PLUGIN_ROOT}` を展開しない。
   static func http(_ object: [String: HarnessJSONValue]) -> Parsed<HarnessExtensionMCPTransport> {
     var diagnostics = unknownKeyDiagnostics(object, allowed: httpKeys)
     var url: String?
@@ -68,7 +64,6 @@ enum HarnessMCPServerFields {
     return .valid(.http(url: url, headers: headers))
   }
 
-  /// ACP の stdio 定義は作業ディレクトリを持たないため、`cwd` は無視せず拒否する。
   private static func unknownKeyDiagnostics(
     _ object: [String: HarnessJSONValue], allowed: Set<String>
   ) -> [HarnessExtensionDiagnostic] {
@@ -141,7 +136,6 @@ enum HarnessMCPServerFields {
     return .success(entries)
   }
 
-  /// 前後の空白を含め、空白文字・制御文字を一切含まない `http`/`https` の URL（認証情報とフラグメントなし）。
   private static func validateURL(
     _ value: HarnessJSONValue
   ) -> Result<String, HarnessExtensionDiagnostic> {

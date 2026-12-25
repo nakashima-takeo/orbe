@@ -5,13 +5,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 項目の高さのうち段の数を超える分（字の無い段）——面が作る空きの地で塗られ、行の型の地は字の段にだけ出て、押せば
-/// その行の最後の段に当たり、Page Down はその下の行へ進み、先頭に見えているときに折り返しが変わっても、相手の面の字を
-/// 手がかりに同じ所が残る。壊れると、短い行の下の空きが追加・削除の色で塗られて行が長く見える・空きを押すとキャレットが
-/// 別の行へ飛ぶ・相手の行が 1 ページより高い所で、Page Down を押しても先へ進まない・幅を変えると、長い行の途中を読んで
-/// いた並列の差分が、行の頭へ戻る。
 extension SurfacePairTests {
-  /// 字の無い段と、詰め物の高さの全部と、相手と同じ高さの空きは、空きの地（斜線）。行の型の地は字の段だけ。
   func testBlankSegmentsPadsAndGapsDrawTheGapFill() throws {
     let both = try pair(text([10, 10, 10]), text([10, 160, 10, 160]))
     let (left, right) = (both.left.surface, both.right.surface)
@@ -30,7 +24,6 @@ extension SurfacePairTests {
     let shot = try pixelShot(both.left)
     let config = left.config
     let xs = 500..<600
-    /// 縦の位置 `unit`（表示の単位）の段の、右寄りの画素のうち、赤い地・それ以外の色の画素の数。
     let count = { (unit: Double) -> (red: Int, other: Int) in
       let y = (config.topInset + CGFloat(unit + 0.5) * config.lineHeight) * 2
       var (red, other) = (0, 0)
@@ -58,8 +51,6 @@ extension SurfacePairTests {
     XCTAssertEqual(count(rows.unit(ofLine: 0)).other, 0, "前提: 型の無い 1 段の行は塗らない")
   }
 
-  /// 字の無い段を押すと、その行の最後の段の、押した横の位置の字（字より右なら行末）に当たる。字の無い段の上には、
-  /// 点の下の字が無い。
   func testPressingABlankSegmentHitsTheLinesLastSegment() throws {
     let both = try pair(text([10, 10]), text([160, 10]))
     let left = both.left.surface
@@ -77,7 +68,6 @@ extension SurfacePairTests {
       "前提: 字の段の上には、点の下の字が在る")
   }
 
-  /// 相手の面の対の行が 1 ページより高い行から、Page Down は、字の無い段の下に在る次の行へ進む。
   func testPageDownMovesPastTheBlankSegmentsOfALineTallerThanAPage() throws {
     let both = try pair(text([10, 3000, 10, 10]), text([10, 10, 10, 10]))
     let right = both.right.surface
@@ -90,8 +80,6 @@ extension SurfacePairTests {
     XCTAssertEqual(text.row(containing: right.selectedRange.location), 2)
   }
 
-  /// 先頭に見えている段が、自分の面では字の無い段（字は相手の面の長い行の途中）のとき、幅を変えて折り返しが変わっても、
-  /// 2 面とも、相手の面で読んでいた字の段が先頭に残る。
   func testABlankSegmentAtTheTopFollowsThePartnersText() throws {
     let lines = [10, 10, 10, 10, 10, 600] + [Int](repeating: 10, count: 40)
     var short = lines

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 確認カードの許可型コンテンツ（枠なし単一プレビュー面・右上 `JSON` トグル・動的 3 段ボタン＋キーボード選択輪郭・右端自動許可リンク）。
 struct HarnessInquiryPermissionView: View {
   let inquiryId: String
   let permission: HarnessPermissionInquiry
