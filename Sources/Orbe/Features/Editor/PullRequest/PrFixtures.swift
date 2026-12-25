@@ -88,10 +88,10 @@
 
       var view: some View { PrPane(pane: pane) }
 
-      /// PR に push する——`PrFixtureReview.path` の本文を `text` にしたコミットを PR のブランチに足し（差し替えの GitHub の
+      /// PR に push する——変更ファイル `path` の本文を `text` にしたコミットを PR のブランチに足し（差し替えの GitHub の
       /// 先頭も進む）、PR の状態を読み直す。
-      func push(_ text: String, subject: String) throws {
-        try Data(text.utf8).write(to: directory.appendingPathComponent(PrFixtureReview.path))
+      func push(_ text: String, to path: String = PrFixtureReview.path, subject: String) throws {
+        try Data(text.utf8).write(to: directory.appendingPathComponent(path))
         try FixtureGit(directory: directory)(["commit", "-qam", subject])
         panel.state?.reload()
       }

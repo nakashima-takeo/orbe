@@ -14,6 +14,7 @@ extension DesignFlowSnapshotTests {
   func renderEntry(queriesRoot: URL) throws {
     let scene = try PrFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
     defer { scene.cleanup() }
+    try Self.pushRemovedLines(to: scene)
     // ポインタの位置を答える窓に載せる（面は窓の今のポインタの位置で ＋ を引き直すので、撮る間も ＋ が残る）。
     let window = PointerWindow(
       contentRect: NSRect(origin: .zero, size: Self.entrySize), styleMask: [.borderless],
@@ -34,6 +35,28 @@ extension DesignFlowSnapshotTests {
         ("range_draft", steps.release), ("range_thread", steps.rangeThread),
         ("side_hover", steps.sideHover), ("wrapped_hover", steps.wrappedHover),
       ])
+  }
+
+  /// 新しい側に対になる行の無い削除行を、StateHooks.swift（古い側の行 9）と README.md（折り返す行 3）に作る。
+  @MainActor
+  private static func pushRemovedLines(to scene: PrFixtures.Scene) throws {
+    try scene.push(
+      EditorDiffFixtures.edited
+        .replacingOccurrences(
+          of: "coalesce: Bool = true)", with: "coalesce: Bool = true, qos: DispatchQoS = .utility)"
+        )
+        .replacingOccurrences(of: "queue.async {", with: "queue.async(qos: qos) {"),
+      subject: "StateHooks: emit に優先度を渡す")
+    try scene.push(
+      """
+      # agent hooks
+
+      エージェントの状態の知らせを、畳んでから描画へ渡す。
+
+      - 同じ種類の知らせは、最後の 1 つに畳む
+      - 種類の違う知らせは、順序を保ったまま積む
+
+      """, to: "README.md", subject: "README: 畳み方を箇条書きにする")
   }
 
   private static let entrySize = NSSize(width: 1100, height: 760)
@@ -60,7 +83,7 @@ private struct EntrySteps {
   private func rowPoint(_ surface: MetalTextSurface, row: Int, x: CGFloat) -> CGPoint {
     CGPoint(
       x: x,
-      y: surface.config.topInset + CGFloat(surface.rows.y(ofLine: row) - surface.scrollPosition.y)
+      y: surface.topInset + CGFloat(surface.rows.y(ofLine: row) - surface.scrollPosition.y)
         + surface.config.lineHeight / 2)
   }
 
@@ -79,7 +102,7 @@ private struct EntrySteps {
     else { return nil }
     return CGPoint(
       x: x,
-      y: surface.config.topInset + CGFloat(rows.top(ofBlock: block) - surface.scrollPosition.y)
+      y: surface.topInset + CGFloat(rows.top(ofBlock: block) - surface.scrollPosition.y)
         + (CGFloat(line) + 0.5) * surface.config.lineHeight)
   }
 
@@ -109,11 +132,9 @@ private struct EntrySteps {
   func open() {
     scene.openDiff()
     settle()
-    surface?.scroll(toFirstLine: 4)
-    settle()
   }
 
-  /// 新しい側の行 7（空の文脈の行）にポインタを乗せる。
+  /// 新しい側の行 7（文脈の行）にポインタを乗せる。
   func hover() {
     guard let surface else { return XCTFail("前提: 面がある") }
     point(surface, at: rowPoint(surface, row: 6, x: 300))
@@ -139,12 +160,16 @@ private struct EntrySteps {
     mouse(.leftMouseUp, at: rowPoint(surface, row: 9, x: 200))
     point(surface, at: nil)
     settle()
+    XCTAssertNotNil(diff?.comments?.draft(at: range), "前提: 範囲の欄が開く")
+  }
+
+  private var range: DiffLineRange {
+    DiffLineRange(
+      start: DiffLine(version: .old, line: 8), end: DiffLine(version: .new, line: 9))
   }
 
   /// 範囲の欄を閉じ、範囲のスレッド（新しい側の行 14〜16）を見せる。
   func rangeThread() {
-    let range = DiffLineRange(
-      start: DiffLine(version: .old, line: 8), end: DiffLine(version: .new, line: 9))
     diff?.comments?.draft(at: range)?.zone(.pressed(PrCommentControl.cancel))
     surface?.scroll(to: RowPosition(line: 12))
     settle()
@@ -176,5 +201,7 @@ private struct EntrySteps {
     XCTAssertNotNil(surface.rows.wrap(ofInserted: 0, inBlock: 0), "前提: 削除行は折り返す")
     point(surface, at: CGPoint(x: head.x, y: head.y + surface.config.lineHeight))
     settle()
+    XCTAssertEqual(
+      surface.leadingMarkHover?.line, .source(2), "前提: 削除行に ＋ が出る")
   }
 }
