@@ -48,33 +48,41 @@ struct WorktreeCleaner {
         return
       }
       let request = requests[index]
-      progress(.started(path: request.path))
-      delete(request) { outcome in
-        progress(.finished(path: request.path, outcome: outcome))
-        step(index + 1)
-      }
+      delete(
+        request, waiting: token.waiting, begin: { progress(.started(path: request.path)) },
+        finish: { outcome in
+          guard let outcome else { return completion() }
+          progress(.finished(path: request.path, outcome: outcome))
+          step(index + 1)
+        })
     }
     step(0)
   }
 
   /// 1 件を撃つ。関門 → `worktree remove` → ブランチ削除の順で、途中で落ちたらそこで結果を返す。関門は、作成と削除の
   /// 順番（`GitWorktreeQueue`）が来てから通す。
-  private func delete(_ request: CleanDeleteRequest, finish: @escaping (CleanOutcome) -> Void) {
+  private func delete(
+    _ request: CleanDeleteRequest, waiting: GitRunner.Handle, begin: @escaping () -> Void,
+    finish: @escaping (CleanOutcome?) -> Void
+  ) {
     // 前の試行で worktree が消えた行の再試行は、残りのブランチ削除だけを撃つ。実体の無いパスへ
     // status を撃てば必ず失敗し、「未コミットの変更がある」という事実と逆の理由が出る。
     guard !request.worktreeAlreadyRemoved else {
+      begin()
       return deleteBranch(request, pruned: hasLostWorktree(request), finish: finish)
     }
     var pruned = false
     repo.removeWorktree(
-      path: request.path,
+      path: request.path, waiting: waiting,
       unless: { verdict in
+        begin()
         pruned = hasLostWorktree(request)
         check(request, pruned: pruned, verdict: verdict)
       },
       completion: { removal in
         switch removal {
         case .removed: deleteBranch(request, pruned: pruned, finish: finish)
+        case .cancelled: finish(nil)
         case .refused(let failure): finish(.failed(failure))
         case .failed(let failure): finish(.failed(cleanFailure(.worktree, failure)))
         }

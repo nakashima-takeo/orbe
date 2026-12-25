@@ -202,6 +202,28 @@ final class WorktreeCleanerTests: OrbeTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: second.path))
   }
 
+  func testCancelStopsTheRequestWaitingForItsTurn() throws {
+    let wt = try addWorktree("wt", branch: "feat/wait")
+    var leave: (() -> Void)?
+    GitWorktreeQueue.enter(repo.commonDir, handle: .init()) { leave = $0 }
+    let token = CleanRunToken()
+    var progress: [CleanProgress] = []
+    var isDone = false
+    cleaner.run([wt.request(deleteBranch: true)], token: token) {
+      progress.append($0)
+    } completion: {
+      isDone = true
+    }
+    XCTAssertTrue(holds(for: 0.3) { progress.isEmpty && !isDone })
+    token.cancel()
+    pumpMain(until: { isDone })
+    try XCTUnwrap(leave)()
+    XCTAssertTrue(
+      holds(for: 0.3) {
+        FileManager.default.fileExists(atPath: wt.path + "/.git") && progress.isEmpty
+      })
+  }
+
   // MARK: - ヘルパ
 
   private struct Worktree {

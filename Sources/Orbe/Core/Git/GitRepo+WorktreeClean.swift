@@ -174,6 +174,7 @@ enum GitWorktreeRemoval<Refusal> {
   case removed
   case refused(Refusal)
   case failed(GitWorktreeCleanFailure)
+  case cancelled
 }
 
 extension GitRepo {
@@ -229,10 +230,15 @@ extension GitRepo {
   /// オブジェクトストア）ごと消える**ので、そこにだけあるコミットも `check` の中で数える。
   /// locked は `-f` 1 個では外れないため、locked な worktree はそもそも安全確認を通さない。
   func removeWorktree<Refusal>(
-    path: String, unless check: @escaping (_ verdict: @escaping (Refusal?) -> Void) -> Void,
+    path: String, waiting: GitRunner.Handle = .init(),
+    unless check: @escaping (_ verdict: @escaping (Refusal?) -> Void) -> Void,
     completion: @escaping (GitWorktreeRemoval<Refusal>) -> Void
   ) {
-    GitWorktreeQueue.enter(commonDir, handle: .init()) { leave in
+    GitWorktreeQueue.enter(commonDir, handle: waiting) { leave in
+      guard !waiting.isCancelled else {
+        leave()
+        return completion(.cancelled)
+      }
       check { refusal in
         if let refusal {
           leave()

@@ -119,7 +119,7 @@ extension JobRunner {
       let left = await git.deleteUnusedBranch(of: worktree, run, in: repo)
       finishRemoval(of: worktree, run, left: [left].compactMap(\.self))
     case .refused(.keep(let reason)): keep(run, reason)
-    case .refused(.outdated): return
+    case .refused(.outdated), .cancelled: return
     case .failed(let failure):
       guard worktree.condition(of: run) != .intact else {
         return keep(run, "could not remove it: \(failure.text)")

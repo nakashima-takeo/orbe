@@ -80,6 +80,7 @@ enum CleanPhase: Equatable {
 
 /// 中断の唯一の入力。`cancel()` 後は次の 1 件を実行しない（実行を始めた分は追いかけない）。
 final class CleanRunToken {
-  private(set) var isCancelled = false
-  func cancel() { isCancelled = true }
+  let waiting = GitRunner.Handle()
+  var isCancelled: Bool { waiting.isCancelled }
+  func cancel() { waiting.cancel() }
 }
